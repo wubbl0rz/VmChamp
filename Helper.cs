@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Net.NetworkInformation;
 using Spectre.Console;
+using System.Text.RegularExpressions;
+
 
 namespace VmChamp;
 
@@ -115,11 +117,11 @@ public class Helper
     return true;
   }
 
-  public static void ResizeImage(string file, double size)
+  public static void ResizeImage(string file, long sizeInBytes)
   {
     var startInfo = new ProcessStartInfo("qemu-img")
     {
-      Arguments = $"resize {file} {size}",
+      Arguments = $"resize {file} {sizeInBytes}",
       RedirectStandardOutput = true
     };
 
@@ -130,4 +132,41 @@ public class Helper
     Directory.GetDirectories(path)
       .Select(Path.GetFileName)
       .ToArray();
+
+  /// <summary>
+  /// If the value is a plain number (e.g. "3.5"), appends "GiB" so ByteSize can parse it.
+  /// </summary>
+  public static string NormalizeSizeString(string value) =>
+    double.TryParse(value, System.Globalization.NumberStyles.Any,
+      System.Globalization.CultureInfo.InvariantCulture, out _)
+      ? value + "GiB"
+      : value;
+
+  public static string GetUserFromIso(string vmDir)
+    {
+        var isoPath = Path.Combine(vmDir, "cloudInit.iso");
+        if (!File.Exists(isoPath))
+        {
+            return "N/A";
+        }
+
+        try
+        {
+            var content = File.ReadAllText(isoPath);
+            var userPattern = new Regex(@"^\s*- name\s*:\s*(\w+)", RegexOptions.Multiline);
+            var match = userPattern.Match(content);
+
+            if (match.Success)
+            {
+                return match.Groups[1].Value;
+            }
+
+            return "N/A";
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error reading user from ISO: {ex.Message}");
+            return "N/A";
+        }
+    }
 }

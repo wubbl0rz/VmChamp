@@ -6,6 +6,16 @@ public class DistroInfo
   {
     new()
     {
+      Name = "Debian13",
+      Family = "Debian",
+      ImageName = "debian-13-generic-amd64.qcow2",
+      Url = "https://cloud.debian.org/images/cloud/trixie/latest/",
+      Aliases = new[] { "Trixie" },
+      ChecksumFile = "SHA512SUMS",
+      ChecksumType = "sha512"
+    },
+    new()
+    {
       Name = "Debian12",
       Family = "Debian",
       ImageName = "debian-12-genericcloud-amd64-daily.qcow2",
@@ -76,6 +86,16 @@ public class DistroInfo
     },
     new()
     {
+      Name = "Ubuntu2404",
+      Family = "Ubuntu",
+      ImageName = "noble-server-cloudimg-amd64.img",
+      Url = "https://cloud-images.ubuntu.com/noble/current/",
+      Aliases = new[] { "Noble Numbat", "Noble" },
+      ChecksumFile = "SHA256SUMS",
+      ChecksumType = "sha256"
+    },
+    new()
+    {
       Name = "Arch",
       Family = "Arch",
       ImageName = "Arch-Linux-x86_64-cloudimg.qcow2",
@@ -106,6 +126,76 @@ public class DistroInfo
     },
     new()
     {
+      Name = "Fedora38",
+      Family = "Fedora",
+      ImageName = "Fedora-Cloud-Base-38-1.6.x86_64.qcow2",
+      Url = "https://download.fedoraproject.org/pub/fedora/linux/releases/38/Cloud/x86_64/images/",
+      Aliases = Array.Empty<string>(),
+      ChecksumFile = "Fedora-Cloud-38-1.6-x86_64-CHECKSUM",
+      ChecksumType = "sha256"
+    },
+    new()
+    {
+      Name = "Fedora39",
+      Family = "Fedora",
+      ImageName = "Fedora-Cloud-Base-39-1.5.x86_64.qcow2",
+      Url = "https://download.fedoraproject.org/pub/fedora/linux/releases/39/Cloud/x86_64/images/",
+      Aliases = Array.Empty<string>(),
+      ChecksumFile = "Fedora-Cloud-39-1.5-x86_64-CHECKSUM",
+      ChecksumType = "sha256"
+    },
+    new()
+    {
+      Name = "Fedora40",
+      Family = "Fedora",
+      ImageName = "Fedora-Cloud-Base-Generic.x86_64-40-1.14.qcow2",
+      Url = "https://download.fedoraproject.org/pub/fedora/linux/releases/40/Cloud/x86_64/images/",
+      Aliases = Array.Empty<string>(),
+      ChecksumFile = "Fedora-Cloud-40-1.14-x86_64-CHECKSUM",
+      ChecksumType = "sha256"
+    },
+    new()
+    {
+      Name = "Fedora41",
+      Family = "Fedora",
+      ImageName = "Fedora-Cloud-Base-Generic-41-1.4.x86_64.qcow2",
+      Url = "https://download.fedoraproject.org/pub/fedora/linux/releases/41/Cloud/x86_64/images/",
+      Aliases = Array.Empty<string>(),
+      ChecksumFile = "Fedora-Cloud-41-1.4-x86_64-CHECKSUM",
+      ChecksumType = "sha256"
+    },
+    new()
+    {
+      Name = "Fedora42",
+      Family = "Fedora",
+      ImageName = "Fedora-Cloud-Base-Generic-42-1.1.x86_64.qcow2",
+      Url = "https://download.fedoraproject.org/pub/fedora/linux/releases/42/Cloud/x86_64/images/",
+      Aliases = Array.Empty<string>(),
+      ChecksumFile = "Fedora-Cloud-42-1.1-x86_64-CHECKSUM",
+      ChecksumType = "sha256"
+    },
+    new()
+    {
+      Name = "Fedora43",
+      Family = "Fedora",
+      ImageName = "Fedora-Cloud-Base-Generic-43-1.6.x86_64.qcow2",
+      Url = "https://download.fedoraproject.org/pub/fedora/linux/releases/43/Cloud/x86_64/images/",
+      Aliases = Array.Empty<string>(),
+      ChecksumFile = "Fedora-Cloud-43-1.6-x86_64-CHECKSUM",
+      ChecksumType = "sha256"
+    },
+    new()
+    {
+      Name = "Fedora44",
+      Family = "Fedora",
+      ImageName = "Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2",
+      Url = "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images/",
+      Aliases = Array.Empty<string>(),
+      ChecksumFile = "Fedora-Cloud-44-1.7-x86_64-CHECKSUM",
+      ChecksumType = "sha256"
+    },
+    new()
+    {
       Name = "CentOS7",
       Family = "RHEL",
       ImageName = "CentOS-7-x86_64-GenericCloud.qcow2",
@@ -130,6 +220,16 @@ public class DistroInfo
       Family = "RHEL",
       ImageName = "Rocky-9-GenericCloud.latest.x86_64.qcow2",
       Url = "https://download.rockylinux.org/pub/rocky/9/images/x86_64/",
+      Aliases = Array.Empty<string>(),
+      ChecksumFile = "CHECKSUM",
+      ChecksumType = "sha256"
+    },
+    new()
+    {
+      Name = "Rocky10",
+      Family = "RHEL",
+      ImageName = "Rocky-10-GenericCloud-Base.latest.x86_64.qcow2",
+      Url = "https://download.rockylinux.org/pub/rocky/10/images/x86_64/",
       Aliases = Array.Empty<string>(),
       ChecksumFile = "CHECKSUM",
       ChecksumType = "sha256"

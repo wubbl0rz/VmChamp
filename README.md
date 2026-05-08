@@ -4,89 +4,137 @@
 
 <div align="center" width="100%">
     <h2>VmChamp</h2>
-    <p>Simple and fast creation of throwaway VMs on your local machine. Connect via SSH in just a few seconds.</p>
-    <a target="_blank" href="https://aur.archlinux.org/packages/vmchamp-bin"><img src="https://img.shields.io/aur/version/vmchamp-bin" /></a>
-    <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/actions"><img src="https://img.shields.io/github/actions/workflow/status/wubbl0rz/VmChamp/build.yml" /></a>
+    <p>Simple and fast creation of throwaway VMs on your local machine. Connect via SSH seconds.</p>
+    <a target="_blank" href="https://github.com/mzwoelfer/VmChamp/actions"><img src="https://img.shields.io/github/actions/workflow/status/mzwoelfer/VmChamp/build.yml" /></a>
     <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/stargazers"><img src="https://img.shields.io/github/stars/wubbl0rz/VmChamp" /></a>
-    <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/releases"><img src="https://img.shields.io/github/v/release/wubbl0rz/VmChamp?display_name=tag" /></a>
-    <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/commits/master"><img src="https://img.shields.io/github/last-commit/wubbl0rz/VmChamp" /></a>
+    <a target="_blank" href="https://github.com/mzwoelfer/VmChamp/releases"><img src="https://img.shields.io/github/v/release/mzwoelfer/VmChamp?display_name=tag" /></a>
+    <a target="_blank" href="https://github.com/mzwoelfer/VmChamp/commits/master"><img src="https://img.shields.io/github/last-commit/mzwoelfer/VmChamp" /></a>
 </div>
 
-## ✨ Features
+## � Table of Contents
+- [✨ Features](#-features)
+- [🤔 Why?](#-why)
+- [🚀 Usage](#-usage)
+- [🔑 How it works](#-how-it-works)
+  - [Default VM User & SSH Access](#default-vm-user--ssh-access)
+  - [QEMU User Session](#qemu-user-session)
+  - [Add Shell Completion](#add-shell-completion)
+- [🛠️ Installation](#️-installation)
+- [🏗️ Build](#️-build)
 
-- Create throwaway VMs on your local machine and connect via SSH in just a few seconds.
-- Fast and easy to use.
-- Fast boot times because by default uses minimal cloud images.
-- On demand download of latest Debian, Ubuntu, Arch, Fedora, CentOS and Alma cloud images.
-- Shell completion.
-- Customizable cloud-init commands if needed.
-- Uses KVM, QEMU and libvirt.
+## ✨ Features
+- Quickly create and SSH into throwaway VMs.
+- Fast boot times using minimal cloud images.
+- On-demand downloads for `Debian`, `Ubuntu`, `Arch`, `Fedora`, `CentOS`, `Rocky` and `Alma` cloud images.
+- Automatically injects your `~/.ssh/*.pub` keys into the VM's `authorized_keys`. for passwordless ssh access.
+- Shell completion
+- Utilizes `KVM`, `QEMU`, and `libvirt` in the **user session** (`qemu:///session`) — no root required.
 
 ## 🤔 Why?
+`VmChamp` creates local VMs `in seconds` and provides SSH access.
 
-Sometimes Docker containers are not sufficient for all use cases. For example when you want to load or unload kernel modules, test grub configs or doing low level networking stuff. Also when Systemd is needed to test unit files or install and test applications that require an init system. In this case a VM is often the better choice. Unfortunately it usually takes far too long to create a local VM for quick tests. Download ISO, create VM, run installer, network config, reboot, ssh login. This usually takes at least 5-15 minutes. VmChamp can create local VMs within seconds and then establish a network connection via SSH.
+Bypassing a lengthy manual VM setup process.
+Especially useful when Containers do not suffice.
 
-## 🔧 Prerequisites
-
-Your local linux machine needs to support virtualization and KVM must be installed and working.
-
-A default network interface defined in libvirt must be present. Usually it comes with one by default named "default". 
-If your default interface is not started (https://github.com/wubbl0rz/VmChamp/issues/3) try:
-
-```
-# use sudo if your user is not in the libvirt group
-virsh --connect qemu:///system net-start --network default
-virsh --connect qemu:///system net-autostart default
-```
 
 ## 🚀 Usage
-
-``` bash
-VmChamp run mytestvm
-# or VmChamp run mytestvm --os debian11 --mem 256MB --disk 4GB
+RUN:
+```BASH
+vmchamp run mytestvm
+# or for more options
+vmchamp run mytestvm --os debian11 --mem 512MiB --disk 20GiB
 ```
 
-<img src="https://user-images.githubusercontent.com/30373916/227714582-0338020d-6d84-4bd8-b3cd-a753cc19e3fa.png" width="700px">
-
-For shell completion put this in your ~.zshrc:
-
+> **Defaults:** OS = `Debian13` · Memory = `512MiB` · Disk = `8GiB` · CPUs = `1` · User = `user`
+>
+> Plain numbers for `--mem` and `--disk` are interpreted as **GiB** (e.g. `--disk 20` → 20 GiB, `--mem 0.5` → 0.5 GiB).
+```BASH
+vmchamp run mytestvm --os debian11 --mem 0.512 --disk 20
 ```
-source <(VmChamp --completion zsh)
+
+Which leads to output:
+```BASH
+️👉 Creating VM: mytestvm
+💻 Using OS: Debian11
+📔 Memory size: 512 MiB
+💽 Disk size: 20 GiB
+
+...output omitted...
+
+⣷ Waiting for network...
+
+...output omitted...
+
+user@testvm:~$
 ```
 
+## 🔑 How it works
+
+### Default VM User & SSH Access
+
+Every VM is provisioned via **cloud-init** ([IsoImager.cs](IsoImager.cs)) with:
+
+- A user named **`user`** (override with `--user`).
+- All `*.pub` files found in your **`~/.ssh/`** directory are copied into the VM's `authorized_keys` — SSH works immediately without a password.
+- The user has **passwordless sudo** (`ALL=(ALL) NOPASSWD:ALL`).
+
+> No SSH password is set by default. See the [FAQ](docs/FAQ.md) for how to set one if needed.
+
+### QEMU User Session
+
+VmChamp runs VMs in the **QEMU/KVM user session** (`qemu:///session`) — no root required.
+
+To list your VMs from the terminal:
+```bash
+virsh --connect qemu:///session list --all
 ```
-Description:
 
-Usage:
-  vmchamp [command] [options]
+To view them in Virtual Machine Manager: **File → Add Connection → QEMU/KVM user session**.
 
-Options:
-  --completion <completion>  generate shell completion. (zsh or bash)
-  --version                  Show version information
-  -?, -h, --help             Show help and usage information
+### Add Shell completion
+Add the following to your `.bashrc` or `.zshrc` file
+```BASH
+# For BASH
+source <(vmchamp --completion bash)
 
-Commands:
-  run, start <name>                      start a new VM [default: testvm]
-  clean                                  delete all vms and images
-  remove, rm <debiantestvm>              removes a vm [default: testvm]
-  reboot, reset, restart <debiantestvm>  force restarts a vm [default: testvm]
-  ssh <debiantestvm>                     connect to vm via ssh [default: testvm]
-  list, ls, ps                           list all existing vms
-  images, os                             get a list of all available os images
+# For ZSH
+source <(vmchamp --completion zsh)
+```
+
+
+## 🛠️ Installation
+TESTED on: `Ubuntu 22.04`; `Debian 12`
+
+For details see [Installation Guide](/docs/Install.md)
+
+**🔧 Prerequisites**:
+- Your machine supports `virtualization with KVM`
+
+```BASH
+# Installing requirements
+sudo apt update
+sudo apt install qemu-kvm libvirt-daemon-system
+
+# Download latest VmChamp:
+wget -qO- https://api.github.com/repos/mzwoelfer/VmChamp/releases/latest | grep "browser_download_url" | cut -d '"' -f 4 | wget -i - -O vmchamp
+
+# Install VmChamp rootless
+chmod +x vmchamp
+mkdir -p ~/.local/bin
+mv vmchamp ~/.local/bin/
+
+export PATH="$PATH:$HOME/.local/bin"
+
+vmchamp run testvm
 ```
 
 ## 🏗️ Build
 
-Simply use the included bash script as follows:
+To build **VmChamp** run:
 
-```bash
+```BASH
 ./build.sh <version> <output dir>
-```
-
-For example:
-
-```bash
-./build.sh 1.2.3 ~/build/
+# ./build.sh 1.2.3 ~/build/
 ```
 
 Output dir defaults to `./build/`.

@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Invocation;
 using System.CommandLine.Completions;
 using System.Diagnostics;
 using ByteSizeLib;
@@ -33,6 +34,10 @@ public class RunCommand : Command
       () => appConfig.DefaultVmDistro,
       "The operating system image to use.");
 
+    var userOption = new Option<string>("--user",
+      () => appConfig.DefaultUser,
+      "Default user on VM.");
+
     var localImageOption = new Option<string?>("--local-image",
       "Provide your own local image in .qcow2 format.");
 
@@ -47,6 +52,9 @@ public class RunCommand : Command
     var nameArgument = new Argument<string>("name",
       () => appConfig.DefaultVmName,
       "Name of the new VM");
+
+
+
 
     osOption.AddCompletions((ctx) =>
       DistroInfo.Distros.Select(distro => new CompletionItem(distro.Name)));
@@ -90,34 +98,49 @@ public class RunCommand : Command
     this.AddOption(memOption);
     this.AddOption(diskOption);
     this.AddOption(cpuOption);
+    this.AddOption(userOption);
     this.AddOption(backgroundOption);
     this.AddOption(localImageOption);
     this.AddOption(customCmdOption);
 
-    this.SetHandler(async (os,
-        background,
-        vmName,
-        mem,
-        disk,
-        cpuCount,
-        localImagePath,
-        customCmd) =>
+    this.SetHandler(async (InvocationContext context) =>
       {
+        var vmName = context.ParseResult.GetValueForArgument(nameArgument);
+        var os = context.ParseResult.GetValueForOption(osOption);
+        var background = context.ParseResult.GetValueForOption(backgroundOption);
+        var mem = context.ParseResult.GetValueForOption(memOption);
+        var disk = context.ParseResult.GetValueForOption(diskOption);
+        var cpuCount = context.ParseResult.GetValueForOption(cpuOption);
+        var user = context.ParseResult.GetValueForOption(userOption);
+        var localImagePath = context.ParseResult.GetValueForOption(localImageOption);
+        var customCmd = context.ParseResult.GetValueForOption(customCmdOption);
+
         if (!Helper.CheckDefaultNetwork())
           return;
 
-        var distro = localImagePath is null ? 
-          this.GetDistro(os) : 
-          DistroInfo.CreateLocal(new FileInfo(localImagePath));
-
-        var diskSize = ByteSize.Parse(disk);
-        var memSize = ByteSize.Parse(mem);
-
-        if (distro == null)
+        DistroInfo distro;
+        if (localImagePath is null)
         {
-          AnsiConsole.WriteLine($"OS: {os} not found.");
-          return;
+          distro = this.GetDistro(os);
+          if (distro == null)
+          {
+            AnsiConsole.WriteLine($"OS: {os} not found.");
+            return;
+          }
         }
+        else
+        {
+          var localImageFileInfo = new FileInfo(localImagePath);
+          if (!localImageFileInfo.Exists)
+          {
+            AnsiConsole.WriteLine($"[red]Error: Local image '{localImagePath}' not found.[/]");
+            return;
+          }
+          distro = DistroInfo.CreateLocal(localImageFileInfo);
+        }
+
+        var diskSize = ByteSize.Parse(Helper.NormalizeSizeString(disk));
+        var memSize = ByteSize.Parse(Helper.NormalizeSizeString(mem));
 
         AnsiConsole.MarkupLine($"️👉 Creating VM: {vmName}");
         AnsiConsole.MarkupLine($"💻 Using OS: {distro.Name}");
@@ -140,24 +163,24 @@ public class RunCommand : Command
 
         Directory.CreateDirectory(vmDir);
 
-        var sourceOsImage = await this._downloader.DownloadAsync(distro);
-        var targetOsImage = Path.Combine(vmDir, sourceOsImage.Name);
-        sourceOsImage.CopyTo(targetOsImage);
+        string targetOsImage;
+        if (localImagePath is null)
+        {
+          var sourceOsImage = await this._downloader.DownloadAsync(distro);
+          targetOsImage = Path.Combine(vmDir, sourceOsImage.Name);
+          sourceOsImage.CopyTo(targetOsImage);
+        }
+        else
+        {
+          targetOsImage = localImagePath;
+        }
 
-        Helper.ResizeImage(targetOsImage, diskSize.Bytes);
+        Helper.ResizeImage(targetOsImage, (long)diskSize.Bytes);
 
-        var initImage = _imager.CreateImage(vmName, new DirectoryInfo(vmDir), customCmd ?? "");
+        var initImage = _imager.CreateImage(vmName, user, new DirectoryInfo(vmDir), customCmd ?? "");
 
-        await this.CreateVm(vmName, new FileInfo(targetOsImage), initImage, background, memSize.Bytes, cpuCount);
-      },
-      osOption,
-      backgroundOption,
-      nameArgument,
-      memOption,
-      diskOption,
-      cpuOption,
-      localImageOption,
-      customCmdOption);
+        await this.CreateVm(vmName, user, new FileInfo(targetOsImage), initImage, background, (long)memSize.Bytes, cpuCount);
+      });
   }
 
   private DistroInfo? GetDistro(string name) =>
@@ -165,15 +188,16 @@ public class RunCommand : Command
       .FirstOrDefault(distro => distro.Name.ToLower() == name.ToLower());
 
   private async Task CreateVm(string vmName,
+    string user,
     FileInfo osImage,
     FileInfo initImage,
     bool background,
-    double memSize,
+    long memSizeInBytes,
     int cpuCount)
   {
     using var libvirtConnection = LibvirtConnection.CreateForSession();
 
-    var xml = this.GenXml(vmName, osImage.FullName, initImage.FullName, memSize, cpuCount);
+    var xml = this.GenXml(vmName, osImage.FullName, initImage.FullName, memSizeInBytes, cpuCount);
 
     var vmId = Interop.virDomainCreateXML(libvirtConnection.NativePtr, xml, 0);
 
@@ -182,14 +206,14 @@ public class RunCommand : Command
       AnsiConsole.MarkupLine($"[red]Error while creating: {vmName}[/]");
       return;
     }
-    
+
     string? vmIp = null;
 
     if (background)
     {
       return;
     }
-  
+
     await AnsiConsole.Progress()
       .Columns(new SpinnerColumn(), new TaskDescriptionColumn())
       .StartAsync(async ctx =>
@@ -197,14 +221,14 @@ public class RunCommand : Command
         ctx.AddTask($"Waiting for network...");
 
         var src = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-      
+
         do
         {
           await Task.Delay(1000);
           vmIp = Interop.GetFirstIpById(vmId);
         } while (vmIp == null && !src.IsCancellationRequested);
       });
-    
+
     if (vmIp == null)
     {
       AnsiConsole.WriteLine("🤔 No network found. Maybe your VM takes too long to boot or network is not ready?");
@@ -213,9 +237,9 @@ public class RunCommand : Command
 
     AnsiConsole.WriteLine("🚀 Your VM is ready.");
     AnsiConsole.WriteLine($"IP: {vmIp}");
-    AnsiConsole.WriteLine($"Connect with 'VmChamp ssh {_appConfig.DefaultUser}@{vmIp}'");
+    AnsiConsole.WriteLine($"Connect with 'VmChamp ssh {user}@{vmIp}'");
 
-    Helper.ConnectViaSsh(_appConfig.DefaultUser, vmIp)?.WaitForExit();
+    Helper.ConnectViaSsh(user, vmIp)?.WaitForExit();
   }
 
   private void RemoveVm(string vmName, string vmDir)
@@ -227,7 +251,7 @@ public class RunCommand : Command
     Interop.DestroyVm(vmId, vmName, vmDir);
   }
 
-  private string GenXml(string vmName, string diskImage, string initImage, double memSizeInBytes, int cpuCount)
+  private string GenXml(string vmName, string diskImage, string initImage, long memSizeInBytes, int cpuCount)
   {
     var guid = Guid.NewGuid();
     var xml = $"""
