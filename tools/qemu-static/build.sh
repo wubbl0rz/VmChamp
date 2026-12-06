@@ -3,6 +3,10 @@
 # vhost-device-vsock for goarch
 # (default: the host's) into out/<goarch>/ and out/vmassets-<goarch>.tar.xz.
 # The engine is $VMASSETS_ENGINE, else docker if it answers, else podman.
+# ../../build.sh downloads the bundle from the GitHub release instead
+# (tools/release.sh puts it there) and runs this only with
+# VMASSETS_BUILD=1; either way the bundle is checked against the
+# vmassets-<goarch>.sha256 recorded here.
 #
 # The build must give what vmassets-<goarch>.versions (the bundle's
 # VERSIONS: pins, patches, every package) and vmassets-<goarch>.sha256
