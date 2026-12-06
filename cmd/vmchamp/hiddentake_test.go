@@ -18,7 +18,7 @@ import (
 // takeWarning is the warning that vmchamp's @github would take
 // github.com in rule n of hidingRules-like rules.
 func takeWarning(n string) string {
-	return "@github: vmchamp's @github would take github.com in rule " + n + ", but yours (line 1) hides it; rename yours to use vmchamp's"
+	return "@github: vmchamp's @github would take github.com in rule " + n + ", but yours (the global groups) hides it; rename yours to use vmchamp's"
 }
 
 // filter test, on the host and through the bridge, warns when the
@@ -26,17 +26,18 @@ func takeWarning(n string) string {
 // rule naming it: denied, or decided by a later rule; not when
 // vmchamp's would not take it either.
 func TestFilterTestHiddenTakes(t *testing.T) {
-	const later = "group @github\n  include git.example\n\nallow name/https @github:@https\ndeny name/https *:@https\n"
+	const later = "allow name/https @github:@https\ndeny name/https *:@https\n"
 	for _, c := range []struct {
-		what, rules, target string
-		want                string // "": no such warning
+		what, groups, rules, target string
+		want                        string // "": no such warning
 	}{
-		{"denied", hidingRules, "github.com", takeWarning("1")},
-		{"a later rule decides", later, "github.com", takeWarning("1")},
-		{"vmchamp's would not either", hidingRules, "nothing.example", ""},
-		{"nothing hidden", "allow name/https @github:@https\n", "github.com", ""},
+		{"denied", hidingGroups, hidingRules, "github.com", takeWarning("1")},
+		{"a later rule decides", hidingGroups, later, "github.com", takeWarning("1")},
+		{"vmchamp's would not either", hidingGroups, hidingRules, "nothing.example", ""},
+		{"nothing hidden", "", "allow name/https @github:@https\n", "github.com", ""},
 	} {
 		p := netProject(t, c.rules)
+		writeGlobalGroups(t, c.groups)
 		var out bytes.Buffer
 		q := egress.Query{Proto: "tcp", Name: c.target, Port: 443, Carries: egress.WhatTLS}
 		if _, err := filterTest(context.Background(), p, &out, c.target, q); err != nil {
@@ -79,6 +80,7 @@ func TestBlockedHiddenTakes(t *testing.T) {
 	if err := os.WriteFile(path, []byte(hidingRules), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	writeGlobalGroups(t, hidingGroups)
 	want := takeWarning("1")
 	var out bytes.Buffer
 	if err := filterBlocked(context.Background(), p, &out, blockedOpts{}); err != nil {

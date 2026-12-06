@@ -50,15 +50,15 @@ func (rs *Rules) Shadowed() []Shadow {
 	return ss
 }
 
-// Duplicates are what the user's groups (the project's, the global
-// ones) list twice, in words, sorted: harmless, but likely a slip.
+// Duplicates are what the user's global groups list twice, in words,
+// sorted: harmless, but likely a slip.
 func (rs *Rules) Duplicates() []string {
 	if rs == nil || rs.groups == nil {
 		return nil
 	}
 	var out []string
 	for _, g := range rs.groups.byName {
-		if g.Origin != OriginProject && g.Origin != OriginGlobal {
+		if g.Origin != OriginGlobal {
 			continue
 		}
 		for _, part := range []struct {

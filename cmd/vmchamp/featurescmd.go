@@ -415,17 +415,6 @@ func checkFeatureFilter(name string, b []byte, builtin map[string]*guest.Feature
 			hides = append(hides, h.String())
 		}
 	}
-	var names []string
-	for _, g := range guest.FilterGroups(map[string]*guest.Feature{name: f}) {
-		names = append(names, g.Name)
-	}
-	uses := projectGroupUses(names)
-	for _, n := range names {
-		if d := uses[n].definers; len(d) > 0 {
-			slices.Sort(d)
-			errs = append(errs, fmt.Errorf("feature %s: filter: %s is a group of the rules of %s too: a name means the same everywhere, name one differently", name, n, strings.Join(d, ", ")))
-		}
-	}
 	return hides, errors.Join(errs...)
 }
 

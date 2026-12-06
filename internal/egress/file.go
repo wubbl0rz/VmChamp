@@ -111,7 +111,7 @@ func (f *RulesFile) fail(err error) {
 }
 
 func (f *RulesFile) reparse(levels []level) {
-	l, errs := parse(f.data, levels)
+	l, errs := parse(f.data, levels, "")
 	f.revs = l.revs
 	for _, err := range errs {
 		if lineOf(err) == 0 {
@@ -134,7 +134,7 @@ func (f *RulesFile) reparse(levels []level) {
 	}
 	// The last good version, with the groups as they are now if it
 	// still reads so; else as it was.
-	if g, gerrs := parse(f.good.data, levels); len(lineErrors(gerrs)) == 0 {
+	if g, gerrs := parse(f.good.data, levels, ""); len(lineErrors(gerrs)) == 0 {
 		f.cur = g
 	}
 	f.log("rules %s: the file has errors: keeping the last good version (from %s, %s)", f.path, f.good.mod.Local().Format("15:04:05"), count(f.cur.Len()))
@@ -154,7 +154,7 @@ func (f *RulesFile) Rules() *Rules {
 				f.log("rules %s: no file, nothing is allowed", f.path)
 			}
 			f.seen, f.data, f.failed, f.errs, f.good = stamp{}, nil, "", nil, nil
-			f.cur, _ = parse(nil, levels)
+			f.cur, _ = parse(nil, levels, "")
 			f.revs = f.cur.revs
 		}
 		return f.cur

@@ -13,14 +13,17 @@
 // address group, or a name: the addresses netd's DNS gave out for it);
 // name/ by the name the connection carries (TLS server name, HTTP Host):
 // a name, *.name, * or a name group. Ports are mandatory (a port, a
-// range or a port group) but for ip/icmp. Groups are blocks:
+// range or a port group) but for ip/icmp. A rules file has rules only:
+// groups come from levels (GroupSource), the user's own from the global
+// groups file, as blocks:
 //
 //	group @office
 //	  include 10.10.0.0/16
 //	  exclude 10.10.5.0/24
 //
 // all includes first, then the excludes; a blank line or the next
-// allow, deny or group line ends one.
+// group line ends one. A group block in a rules file is an error
+// (ErrGroupInRules).
 package egress
 
 import (
@@ -301,18 +304,22 @@ func (e *LineError) Error() string {
 // Format is a rule line in short, for errors.
 const Format = "allow|deny <kind>/<proto> <target>:<ports>, as allow name/https example.com:@https"
 
-// Parse reads a rules file with the groups of srcs besides its own (nil:
-// none; vmchamp's are Shipped). A bad line is skipped and given as an
-// error with its number (all of them, in order of lines; those of other
-// levels' groups first, line 0): it never changes what the others do but
-// for its own place. A rule with a broken group stays (Rule.Broken).
+// ErrGroupInRules is the error of a group block in a rules file (its
+// group line; its include and exclude lines go with it): groups go in
+// the global groups file.
+var ErrGroupInRules = errors.New("groups go in the global groups file")
+
+// Parse reads a rules file with the groups of srcs (nil: none; vmchamp's
+// are Shipped). A bad line is skipped and given as an error with its
+// number (all of them, in order of lines; those of other levels' groups
+// first, line 0): it never changes what the others do but for its own
+// place. A rule with a broken group stays (Rule.Broken).
 func Parse(b []byte, srcs []GroupSource) (*Rules, []error) {
-	return parse(b, fetch(srcs))
+	return parse(b, fetch(srcs), "")
 }
 
-// ParseRule reads one rule, without a comment, with the groups of srcs
-// (no project groups): its Text compares with the Text of the rules of a
-// file.
+// ParseRule reads one rule, without a comment, with the groups of srcs:
+// its Text compares with the Text of the rules of a file.
 func ParseRule(s string, srcs []GroupSource) (Rule, error) {
 	rs, _ := Parse(nil, srcs)
 	return rs.ParseLine(s)
@@ -337,7 +344,7 @@ func (rs *Rules) ParseLine(s string) (Rule, error) {
 	case "allow", "deny":
 		return parseRule(f, gs)
 	case "group", "include", "exclude":
-		return Rule{}, errors.New("a rule, not a group line: want " + Format)
+		return Rule{}, errors.New("a rule, not a group line (groups go in the global groups file, vmchamp filter groups): want " + Format)
 	}
 	return Rule{}, wordError(f)
 }
@@ -377,22 +384,26 @@ func wordError(f []string) error {
 	if reservedWords[f[0]] {
 		return reservedError(f[0])
 	}
-	return fmt.Errorf("%s: want allow or deny (%s), or group @name, include, exclude", f[0], Format)
+	return fmt.Errorf("%s: want allow or deny (%s)", f[0], Format)
 }
 
-// parse is Parse with the levels read.
-func parse(b []byte, levels []level) (*Rules, []error) {
+// parse is Parse with the levels read. origin "": a rules file, whose
+// group blocks are errors (ErrGroupInRules); else a groups file (rules in
+// it are ParseGroups's to refuse), whose groups get origin and their
+// lines (Group.Line).
+func parse(b []byte, levels []level, origin string) (*Rules, []error) {
 	type raw struct {
 		line int
 		f    []string
 	}
 	var (
-		defs    []def
-		cur     *def
-		seenEx  bool
-		rawRule []raw
-		errs    []*LineError
-		texts   = map[int]string{}
+		defs      []def
+		cur       *def
+		seenEx    bool
+		inRefused bool // a rules file: in a group block, refused at its group line
+		rawRule   []raw
+		errs      []*LineError
+		texts     = map[int]string{}
 	)
 	fail := func(line int, msg string) {
 		errs = append(errs, &LineError{Line: line, Text: texts[line], Msg: msg})
@@ -410,7 +421,23 @@ func parse(b []byte, levels []level) (*Rules, []error) {
 		texts[n] = line
 		if line == "" {
 			end()
+			inRefused = false
 			continue
+		}
+		if origin == "" {
+			w := strings.ToLower(strings.Fields(line)[0])
+			switch {
+			case w == "group":
+				inRefused = true
+				errs = append(errs, &LineError{Line: n, Msg: ErrGroupInRules.Error(), Err: ErrGroupInRules})
+				continue
+			case inRefused && (w == "include" || w == "exclude"):
+				continue
+			case w == "include" || w == "exclude":
+				errs = append(errs, &LineError{Line: n, Msg: ErrGroupInRules.Error(), Err: ErrGroupInRules})
+				continue
+			}
+			inRefused = false
 		}
 		f, err := lineFields(line)
 		if err != nil {
@@ -439,7 +466,7 @@ func parse(b []byte, levels []level) (*Rules, []error) {
 			case !groupName(f[1]):
 				fail(n, fmt.Sprintf("%s: a group's name is @ and letters, digits, - or _ (@office)", f[1]))
 			default:
-				cur, seenEx = &def{Group: Group{Name: f[1], Origin: OriginProject, Line: n}}, false
+				cur, seenEx = &def{Group: Group{Name: f[1], Origin: origin, Line: n}}, false
 			}
 		case "include", "exclude":
 			switch {

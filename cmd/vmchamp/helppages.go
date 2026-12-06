@@ -145,22 +145,18 @@ machine needs to run. It exits 0 if allowed, 1 if denied, 2 on errors.`,
 	},
 	"filter groups": {
 		usage: []string{
-			"filter groups [name | dir]",
-			"filter groups --global",
+			"filter groups",
 			"filter groups show [name | dir] [--verbose] @GROUP",
 		},
-		about: `The groups the network rules may use. In a terminal it opens the
-filter view on them (? there shows its keys), where your own are made
-and changed; else it lists them, each with its kind, where it comes
-from and its content in short.`,
+		about: `The groups the network rules may use, the same for every project (no
+project needed). In a terminal it opens the filter view on them (?
+there shows its keys), where your own, the global ones, are made and
+changed; else it lists them, each with its kind, where it comes from
+and its content in short.`,
 		cmds:  groupsSubOrder,
 		descs: subDescs(groupsSubOrder, groupsSubDescs),
-		opts: [][2]string{
-			{"--global", "only the global groups, for every project; also outside one"},
-		},
 		examples: []string{
 			"vmchamp filter groups",
-			"vmchamp filter groups --global",
 			"vmchamp filter groups show @debian",
 		},
 	},

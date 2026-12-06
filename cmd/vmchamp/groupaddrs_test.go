@@ -26,7 +26,8 @@ func addrsProject(t *testing.T, as []netd.NameAddr, err error) *project.Project 
 	p := isolatedProject(t)
 	path, _ := p.RulesFile()
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	rules := "group @x\n  include a.example\n  include *.cdn.example\n  include b.example\n  exclude bad.cdn.example\n\ngroup @y\n  include c.example\n\nallow name/https @x:@https\nallow ip/tcp @y:22\nallow name/https other.example:@https\n"
+	writeGlobalGroups(t, "group @x\n  include a.example\n  include *.cdn.example\n  include b.example\n  exclude bad.cdn.example\n\ngroup @y\n  include c.example\n")
+	rules := "allow name/https @x:@https\nallow ip/tcp @y:22\nallow name/https other.example:@https\n"
 	if werr := os.WriteFile(path, []byte(rules), 0o600); werr != nil {
 		t.Fatal(werr)
 	}

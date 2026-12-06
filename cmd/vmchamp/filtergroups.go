@@ -1,11 +1,12 @@
 package main
 
-// vmchamp filter groups: the groups the network rules may use. Those of
-// the project live in its rules file, the global ones in
-// project.GroupsFile, both as group blocks; vmchamp's own and the
-// features' are shown only. In a terminal it opens the filter view on
-// the groups, which changes the project's and the global ones;
-// without one it lists them.
+// vmchamp filter groups: the groups the network rules may use, the
+// same for every project. The user's own are the global ones, in
+// project.GroupsFile as group blocks (a rules file has none); vmchamp's
+// own and the features' are shown only. In a terminal it opens the
+// filter view on the groups, which changes the global ones; without
+// one it lists them. filter groups show is of a project: which of its
+// rules use the group.
 
 import (
 	"cmp"
@@ -21,7 +22,6 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
-	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -31,21 +31,21 @@ var groupsSubs = []string{"show"}
 
 // globalGroupsHead is what a new global groups file starts as.
 const globalGroupsHead = `# Your groups, for the network rules of every project (vmchamp filter
-# groups --global). Only group blocks, as in a rules file:
+# groups). Only group blocks:
 #
 #   group @office
 #     include 10.10.0.0/16
 #     exclude 10.10.5.0/24
 #
 # all includes first, then what is excluded; a blank line ends a group.
-# A name means the same everywhere: no project or feature of yours may
-# have it too; a group of vmchamp's of the same name is hidden by yours.
+# A name means the same everywhere: no feature of yours may have it
+# too; a group of vmchamp's of the same name is hidden by yours.
 # A change applies to every project that uses the group, running
 # machines at once.
 `
 
-// filterGroupsCmd is filter groups [show] [name | dir] [--global]
-// [--verbose] [@group].
+// filterGroupsCmd is filter groups, or filter groups show [name | dir]
+// [--verbose] @group.
 func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 	sub := ""
 	if len(pos) > 0 && slices.Contains(groupsSubs, pos[0]) {
@@ -54,25 +54,21 @@ func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 	if *o.verbose && sub != "show" {
 		commandError("filter", "--verbose is an option of filter groups show")
 	}
-	if *o.global && sub == "show" {
-		// show finds a group wherever it is and says where it is from.
-		commandError("filter", "filter groups show takes no --global: it shows any group, a global one too, and says where it is from")
-	}
-	if *o.global {
-		if sub != "" || len(pos) > 0 {
-			commandError("filter", "--global takes nothing else: vmchamp filter groups --global")
+	if sub == "" {
+		if len(pos) > 0 {
+			commandError("filter", "filter groups takes nothing else: the groups are the same for every project (one in full: vmchamp filter groups show @name)")
 		}
 		if tuiTerminal() {
 			return globalGroupsTUI(ctx)
 		}
-		return globalGroupsList(os.Stdout)
+		return groupsList(os.Stdout)
 	}
 	// The machine: a first word that is no group, before one.
 	tgt := ""
 	if len(pos) > 0 && !strings.HasPrefix(pos[0], "@") && (sub == "" || len(pos) > 1) {
 		tgt, pos = pos[0], pos[1:]
 	}
-	if tgt != "" && sub == "show" && len(pos) == 0 {
+	if tgt != "" && len(pos) == 0 {
 		if _, err := target(ctx, tgt); err != nil {
 			commandError("filter", "%s: a group's name starts with @ (@%s)", tgt, strings.ToLower(tgt))
 		}
@@ -83,9 +79,7 @@ func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 		}
 	}
 	switch {
-	case sub == "" && len(pos) > 0:
-		commandError("filter", "unexpected arguments %q", pos)
-	case sub == "show" && len(pos) != 1:
+	case len(pos) != 1:
 		commandError("filter", "which group? As in: vmchamp filter groups show @office")
 	case len(pos) > 0 && !strings.HasPrefix(pos[0], "@"):
 		commandError("filter", "%s: a group's name starts with @, as @office", pos[0])
@@ -97,14 +91,7 @@ func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 	if err := isProject(p); err != nil {
 		return err
 	}
-	w := os.Stdout
-	if sub == "show" {
-		return groupsShow(ctx, p, w, pos[0], *o.verbose)
-	}
-	if tuiTerminal() {
-		return filterTUI(ctx, p, 0, true)
-	}
-	return groupsList(p, w)
+	return groupsShow(ctx, p, os.Stdout, pos[0], *o.verbose)
 }
 
 // isProject refuses p if it is no vmchamp project: it has no settings
@@ -132,12 +119,10 @@ func projectRules(p *project.Project) (path string, data []byte, rs *egress.Rule
 	return path, data, rs, errs, nil
 }
 
-// originRank orders groups for the list: the project's, the global
-// ones, the features', vmchamp's.
+// originRank orders groups for the list: the global ones, the
+// features', vmchamp's.
 func originRank(g egress.Group) int {
 	switch {
-	case g.Origin == egress.OriginProject:
-		return 0
 	case g.Origin == egress.OriginGlobal:
 		return 1
 	case g.Origin == egress.OriginShipped:
@@ -175,44 +160,31 @@ func groupShort(g egress.Group) string {
 	return s
 }
 
-// groupsList is filter groups without a terminal: every group p's
-// rules may use, with kind, origin and content in short.
-func groupsList(p *project.Project, w io.Writer) error {
-	path, _, rs, _, err := projectRules(p)
-	if err != nil {
-		return err
-	}
-	home, _ := os.UserHomeDir()
-	fmt.Fprintln(w, ui.Bold(p.Name)+"  groups of the rules"+ui.Aside(tildeHome(path, home)))
+// groupsList is filter groups without a terminal: every group the
+// rules may use (the same for every project; no @distro, which is a
+// machine's), with kind, origin and content in short. No project
+// needed.
+func groupsList(w io.Writer) error {
+	rs, _ := egress.Parse(nil, hostGroupSources(nil))
 	gs := rs.Groups()
 	// vmchamp's hidden ones too, marked, after the user's.
 	for _, h := range rs.Hidden() {
 		gs = append(gs, h.Group)
 	}
-	writeGroups(w, rs, sortedGroups(gs), false)
-	ui.Problem(w, ui.KindHint, "one group in full, and in a terminal a view that changes them", "vmchamp filter groups show @name")
-	ui.Fix(w, "vmchamp filter groups")
-	return nil
-}
-
-// globalGroupsList is filter groups --global without a terminal: the
-// global groups, no project needed.
-func globalGroupsList(w io.Writer) error {
-	rs, _ := egress.Parse(nil, hostGroupSources(plan.Distros[0]))
-	gs := slices.DeleteFunc(sortedGroups(rs.Groups()), func(g egress.Group) bool { return g.Origin != egress.OriginGlobal })
 	gpath, _ := project.GroupsFile()
 	home, _ := os.UserHomeDir()
-	fmt.Fprintln(w, ui.Bold("global groups")+ui.Aside(tildeHome(gpath, home)))
-	writeGroups(w, rs, gs, true)
-	if len(gs) == 0 {
-		ui.Problem(w, ui.KindHint, "no global groups yet: in a terminal this makes one", "vmchamp filter groups --global")
+	fmt.Fprintln(w, ui.Bold("groups")+"  of the network rules"+ui.Aside(tildeHome(gpath, home)))
+	writeGroups(w, rs, sortedGroups(gs))
+	if !slices.ContainsFunc(gs, func(g egress.Group) bool { return g.Origin == egress.OriginGlobal }) {
+		ui.Problem(w, ui.KindHint, "no groups of yours yet: in a terminal this makes one", "vmchamp filter groups")
 	}
+	ui.Problem(w, ui.KindHint, "one group in full, with the rules that use it", "vmchamp filter groups show @name")
 	return nil
 }
 
 // writeGroups writes the table of gs of rs, then what is wrong with
-// them and what they hide (global: only what the global ones hide).
-func writeGroups(w io.Writer, rs *egress.Rules, gs []egress.Group, global bool) {
+// them and what they hide.
+func writeGroups(w io.Writer, rs *egress.Rules, gs []egress.Group) {
 	var rows [][]string
 	for _, g := range gs {
 		origin := originWords(g)
@@ -230,9 +202,7 @@ func writeGroups(w io.Writer, rs *egress.Rules, gs []egress.Group, global bool) 
 		}
 	}
 	for _, h := range rs.Hidden() {
-		if !global || h.By.Origin == egress.OriginGlobal {
-			ui.Warn(w, "%s", h)
-		}
+		ui.Warn(w, "%s", h)
 	}
 }
 
@@ -348,7 +318,7 @@ func indent(ls []string, in string) []string {
 // otherUsers are the projects but p whose rules use the group name.
 func otherUsers(name string, p *project.Project) []string {
 	var out []string
-	for _, u := range projectGroupUses([]string{name})[name].users {
+	for _, u := range projectGroupUses([]string{name})[name] {
 		if p == nil || u != p.Name {
 			out = append(out, u)
 		}

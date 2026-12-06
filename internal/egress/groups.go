@@ -3,9 +3,10 @@ package egress
 // Groups of the rules: named sets of addresses, names or ports, written
 // as blocks (group @x, its include lines, then its exclude lines). They
 // come from levels (GroupSource): vmchamp's own (Shipped), the user's
-// global ones, those of features, and the project's rules file itself.
+// global ones (the global groups file, ParseGroups) and those of
+// features; a rules file has none of its own (ErrGroupInRules).
 // A name means the same everywhere: one the user defines twice (global,
-// project, the user's features) is an error, so is one vmchamp has
+// the user's features) is an error, so is one vmchamp has
 // twice (shipped, its built-in features); one of the user's with the
 // name of one of vmchamp's hides vmchamp's (Hidden), so a vmchamp
 // update that ships a new group never breaks a user's rules. A group
@@ -59,7 +60,6 @@ func (k GroupKind) String() string {
 const (
 	OriginShipped = "vmchamp"
 	OriginGlobal  = "global"
-	OriginProject = "project"
 )
 
 // FeatureOrigin is the origin of the groups of the feature name.
@@ -72,8 +72,8 @@ type Group struct {
 	Kind    GroupKind // what it holds (set by the parser; a source may leave it 0)
 	Include []string  // as written, normalised (lower case)
 	Exclude []string
-	Origin  string // OriginShipped, OriginGlobal, FeatureOrigin(..) or OriginProject
-	Line    int    // the project's: the line of its group line; else 0
+	Origin  string // OriginShipped, OriginGlobal or FeatureOrigin(..)
+	Line    int    // while its groups file is parsed: the line of its group line; else 0
 	// Note says what a shipped group is for (comments, completion).
 	Note string
 	// Dynamic: @lan and @host, which netd resolves when it decides (the
@@ -113,8 +113,8 @@ func (h Hidden) String() string {
 		h.By.Name, originText(h.By.Origin, h.By.Line), whose(h.Group), h.Group.Name, whose(h.Group))
 }
 
-// GroupSource is a level of groups besides the project's rules file:
-// vmchamp's own (Shipped), the user's global file, a feature's. Groups
+// GroupSource is a level of groups: vmchamp's own (Shipped), the
+// user's global file, a feature's. Groups
 // gives its groups now and a revision that changes whenever they do
 // (File parses the rules again then); err: the source does not read,
 // which never opens anything (a rule with a group no level defines
@@ -366,17 +366,17 @@ func parseLiteral(s string) (literal, error) {
 	return literal{kind: GroupName, name: n}, err
 }
 
-// groupErr is an error of a group: of the line of the rules file it
-// is on, or (line 0) of a group of another level.
+// groupErr is an error of a group: of the line of the groups file
+// being parsed it is on, or (line 0) of a group of another level.
 type groupErr struct {
-	line int    // 0: not in the rules file
+	line int    // 0: not in the groups file being parsed
 	text string // the line as written
 	msg  string
 	err  error // a level's own error (line 0), as it gave it
 }
 
 // compileGroup reads g; inLines and exLines are the lines of its
-// entries in the rules file (nil: not of it). The errors say which line
+// entries in the groups file being parsed (nil: not of it). The errors say which line
 // (or which group of which level) is wrong; any makes the group broken.
 func compileGroup(g Group, inLines, exLines []int, texts map[int]string) (*rgroup, []groupErr) {
 	rg := &rgroup{Group: g}
@@ -489,11 +489,13 @@ func compileGroup(g Group, inLines, exLines []int, texts map[int]string) (*rgrou
 }
 
 // originText is where a group of origin is defined, for errors: line N
-// of the rules file, the global groups, a feature, vmchamp.
+// of the groups file being parsed, the global groups, a feature,
+// vmchamp.
 func originText(origin string, line int) string {
-	switch origin {
-	case OriginProject:
+	if line > 0 {
 		return fmt.Sprintf("line %d", line)
+	}
+	switch origin {
 	case OriginGlobal:
 		return "the global groups"
 	case OriginShipped:
@@ -542,7 +544,8 @@ func (g *rgroup) matchName(n string) (ok bool, entry, excl string) {
 	return true, g.Include[i], ""
 }
 
-// groupSet are the groups a rules file can use: every level's, by name.
+// groupSet are the groups a rules file can use: every level's, by name
+// (or those of a groups file being parsed).
 type groupSet struct {
 	byName map[string]*rgroup
 	// failed: a source did not read; a group no level defines may be
@@ -567,14 +570,14 @@ func fetch(srcs []GroupSource) []level {
 	return ls
 }
 
-// def is a group of the rules file being read, with its lines.
+// def is a group of the groups file being read, with its lines.
 type def struct {
 	Group
 	inLines, exLines []int
 }
 
-// resolve reads the groups of the levels and of the rules file (defs);
-// errors are the rules file's by line and the levels' (line 0).
+// resolve reads the groups of the levels and of the groups file being
+// read (defs); errors are that file's by line and the levels' (line 0).
 func resolve(levels []level, defs []def, texts map[int]string) (*groupSet, []groupErr) {
 	gs := &groupSet{byName: map[string]*rgroup{}}
 	var errs []groupErr
@@ -623,7 +626,7 @@ func resolve(levels []level, defs []def, texts map[int]string) (*groupSet, []gro
 		}
 		d := lines[name]
 		var inL, exL []int
-		if ds[0].Origin == OriginProject {
+		if ds[0].Line > 0 {
 			inL, exL = d.inLines, d.exLines
 		}
 		rg, ges := compileGroup(ds[0], inL, exL, texts)
@@ -631,9 +634,9 @@ func resolve(levels []level, defs []def, texts map[int]string) (*groupSet, []gro
 		for _, o := range ds[1:] {
 			msg := collision(name, ds[0], o)
 			line := 0
-			if o.Origin == OriginProject {
+			if o.Line > 0 {
 				line = o.Line
-			} else if ds[0].Origin == OriginProject {
+			} else if ds[0].Line > 0 {
 				line = ds[0].Line
 			}
 			errs = append(errs, groupErr{line: line, text: texts[line], msg: msg})
@@ -650,7 +653,7 @@ func resolve(levels []level, defs []def, texts map[int]string) (*groupSet, []gro
 // collision is the error of a group a and o both define (both the
 // user's, or both vmchamp's).
 func collision(name string, a, o Group) string {
-	if a.Origin == OriginProject && o.Origin == OriginProject {
+	if a.Line > 0 && o.Line > 0 {
 		return fmt.Sprintf("%s is defined twice, lines %d and %d: a name means the same everywhere", name, a.Line, o.Line)
 	}
 	return fmt.Sprintf("%s is defined twice, in %s and %s: a name means the same everywhere, name one differently", name, originText(a.Origin, a.Line), originText(o.Origin, o.Line))

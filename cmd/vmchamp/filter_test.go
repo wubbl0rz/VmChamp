@@ -287,14 +287,18 @@ func TestWarnRuleErrorsFix(t *testing.T) {
 	defer func(f func(context.Context, *project.Project) map[string]time.Time) { netdFiles = f }(netdFiles)
 	netdFiles = func(context.Context, *project.Project) map[string]time.Time { return nil }
 	errs := []error{
+		&egress.LineError{Line: 1, Msg: egress.ErrGroupInRules.Error(), Err: egress.ErrGroupInRules},
 		&egress.LineError{Line: 3, Text: "x!", Msg: "bad"},
 		&egress.GroupsFileError{What: "the global groups (g)", Errs: []error{errors.New("line 2: y")}},
 	}
 	var out strings.Builder
 	warnRuleErrors(context.Background(), isolatedProject(t), &out, errs, "vmchamp filter")
+	if !strings.HasPrefix(out.String(), "error: rules file line 1: groups go in the global groups file\n  vmchamp filter groups\nwarning: line 3: x!: bad\n") {
+		t.Errorf("a group block in the rules file:\n%s", out.String())
+	}
 	for _, want := range []string{
 		"\nwarning: the rules file has errors: no machine runs in filtered: one started now denies everything until it reads (netd keeps no last good version over a restart)\n  vmchamp filter\n",
-		"\nwarning: the global groups file has errors: no machine of this project runs in filtered: one started now counts its groups as broken until it reads (netd keeps no last good version over a restart)\n  vmchamp filter groups --global\n",
+		"\nwarning: the global groups file has errors: no machine of this project runs in filtered: one started now counts its groups as broken until it reads (netd keeps no last good version over a restart)\n  vmchamp filter groups\n",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("lacks %q:\n%s", want, out.String())

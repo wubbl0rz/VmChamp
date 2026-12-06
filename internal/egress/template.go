@@ -43,11 +43,9 @@ const templateHead = `# What this project's machine may reach in network mode fi
 # Ports: 443, 8000-8100 or a port group; ip/icmp has none. Every name a
 # rule allows resolves through the machine's DNS (netd's), others not.
 #
-# A group, used left of the : (addresses, names) or right of it (ports):
-#   group @office
-#     include 10.10.0.0/16
-#     exclude 10.10.5.0/24
-# all includes first, then what is excluded; a blank line ends it.
+# A group is used left of the : (addresses, names) or right of it
+# (ports). Your own go in the global groups file (vmchamp filter groups),
+# not in this file.
 #
 # Examples:
 #   allow name/https github.com:@https     # HTTPS to github.com

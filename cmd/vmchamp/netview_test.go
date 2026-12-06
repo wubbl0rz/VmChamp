@@ -15,7 +15,8 @@ import (
 )
 
 // A rules file full of comments: a comment line, comments after rules,
-// in a group, and one on a line with an error.
+// in a group block (an error: groups go in the global groups file), and
+// one on a line with an error.
 const commentedRules = `# SECRET-HEAD the project's rules
 allow name/https example.com:@https  # SECRET-1 for the docs
 # SECRET-2 between
@@ -66,6 +67,7 @@ func TestNetAnswerNoComments(t *testing.T) {
 
 func TestNetRulesView(t *testing.T) {
 	p := netProject(t, commentedRules)
+	writeGlobalGroups(t, "group @mine\n  include api.mine.example\n")
 	v, err := netRulesView(context.Background(), p)
 	if err != nil {
 		t.Fatal(err)
@@ -86,11 +88,11 @@ func TestNetRulesView(t *testing.T) {
 			mine = &v.Groups[i]
 		}
 	}
-	if mine == nil || mine.Content != "api.mine.example" || !strings.Contains(mine.Origin, "project") {
+	if mine == nil || mine.Content != "api.mine.example" || mine.Origin != "global" {
 		t.Errorf("groups %+v", v.Groups)
 	}
 	w := strings.Join(v.Warnings, "\n")
-	if !strings.Contains(w, "line 7: ") || !strings.Contains(w, "netd keeps the last good version (from 15:04)") {
+	if !strings.Contains(w, "line 4: groups go in the global groups file") || !strings.Contains(w, "line 7: ") || !strings.Contains(w, "netd keeps the last good version (from 15:04)") {
 		t.Errorf("warnings:\n%s", w)
 	}
 }

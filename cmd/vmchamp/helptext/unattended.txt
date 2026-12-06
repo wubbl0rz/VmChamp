@@ -78,11 +78,12 @@ Suggest a rule to the person. vmchamp filter add is theirs to run.
 ## Its fields
 The groups the project's rules may use, as vmchamp filter groups
 and filter groups show show them: name, rules_file, global_file and
-groups. Each group has:
+groups. A rules file has no groups: the user's own are global.
+Each group has:
   - name, kind (addresses, names, ports), dynamic (@lan, @host)
-  - source: project, global, feature (with feature) or vmchamp
+  - source: global, feature (with feature) or vmchamp
   - vmchamps: vmchamp's own; one of yours of its name hides it
-  - origin in words, with line for the project's
+  - origin in words
   - description, include, exclude
   - holds: what an address or port group holds
   - broken: why it cannot be used

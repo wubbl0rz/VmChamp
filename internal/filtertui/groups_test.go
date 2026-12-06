@@ -22,6 +22,12 @@ group @npm
   include npm.example.com
 `
 
+// officeFile is globalFile with an address group.
+const officeFile = globalFile + `
+group @office
+  include 10.10.0.0/16
+`
+
 // groupsModel is a model of sample and globalFile, on the groups.
 func groupsModel(t *testing.T, env *fakeEnv) Model {
 	t.Helper()
@@ -84,18 +90,18 @@ group @db
 	}
 }
 
-// The pane lists every group by origin: the project's, the global ones
-// (with their users), the features', vmchamp's (dim, read-only); an own
-// group of the name of one of vmchamp's hides it, marked.
+// The pane lists every group by origin: the global ones (with their
+// users), the features', vmchamp's (dim, read-only); an own group of the
+// name of one of vmchamp's hides it, marked.
 func TestGroupsPane(t *testing.T) {
-	env := &fakeEnv{file: []byte(sample), global: []byte(globalFile), users: map[string][]string{"@mirrors": {"a", "b", "myproj"}}}
+	env := &fakeEnv{file: []byte(sample), global: []byte(officeFile), users: map[string][]string{"@mirrors": {"a", "b", "myproj"}}}
 	m := groupsModel(t, env)
 	rows := m.rows()
-	if rows[0].Name != "@office" || rows[0].Origin != "project" || rows[1].Name != "@mirrors" || rows[2].Name != "@npm" || rows[3].Origin != "vmchamp" {
+	if rows[0].Name != "@mirrors" || rows[0].Origin != "global" || rows[1].Name != "@npm" || rows[2].Name != "@office" || rows[3].Origin != "vmchamp" {
 		t.Fatalf("rows %v", rows[:4])
 	}
 	v := m.View()
-	for _, w := range []string{"groups", "@office            project          addresses 10.10.0.0/16", "@mirrors           global           names     mirror.example.org, *.cdn.example.org",
+	for _, w := range []string{"groups", "@office            global           addresses 10.10.0.0/16", "@mirrors           global           names     mirror.example.org, *.cdn.example.org",
 		"used by 2 projects", "⚠ hides", "@https             vmchamp          ports     443", "hidden"} {
 		if !strings.Contains(v, w) {
 			t.Errorf("view lacks %q:\n%s", w, v)
@@ -117,11 +123,11 @@ func TestGroupsPane(t *testing.T) {
 }
 
 // e on an own group shows its entries; a, e, d change them, staged;
-// S writes the project's group into the rules file, nothing else.
+// S writes the group into the global groups file, nothing else.
 func TestGroupsEditStaged(t *testing.T) {
-	env := &fakeEnv{file: []byte(sample), global: []byte(globalFile)}
+	env := &fakeEnv{file: []byte(sample), global: []byte(officeFile)}
 	m := groupsModel(t, env)
-	m = cursorOn(t, m, "project", "@office")
+	m = cursorOn(t, m, "global", "@office")
 	m, _ = press(m, "e")
 	if g, ok := m.openGroup(); !ok || g.Name != "@office" {
 		t.Fatal("not open")
@@ -155,7 +161,7 @@ func TestGroupsEditStaged(t *testing.T) {
 	if env.writes != 0 || !m.Dirty() || !strings.Contains(m.header(), "+1") {
 		t.Fatalf("staged: writes %d dirty %v %q", env.writes, m.Dirty(), m.header())
 	}
-	if !strings.Contains(m.View(), "@office · project") {
+	if !strings.Contains(m.View(), "@office · global") {
 		t.Errorf("title:\n%s", m.View())
 	}
 	// The last include cannot go alone.
@@ -166,36 +172,27 @@ func TestGroupsEditStaged(t *testing.T) {
 	if m.flash != "the last include: d on the group deletes it" {
 		t.Errorf("last include: %q", m.flash)
 	}
-	m, _ = press(m, "S")
-	if env.writes != 1 || env.gwrites != 0 {
+	m, _ = press(m, "S", "y")
+	if env.writes != 0 || env.gwrites != 1 {
 		t.Fatalf("writes %d %d", env.writes, env.gwrites)
 	}
-	if !strings.Contains(string(env.file), "\ngroup @office\n  include 10.20.0.0/16  # lab\n  exclude 10.10.5.0/24\ndeny ip/tcp @private:@allports\n") {
-		t.Errorf("rules file:\n%s", env.file)
+	if !strings.HasSuffix(string(env.global), "\ngroup @office\n  include 10.20.0.0/16  # lab\n  exclude 10.10.5.0/24\n") {
+		t.Errorf("global groups file:\n%s", env.global)
 	}
 }
 
-// a asks project or global, then the name (checked); the new group's
-// first entry is edited at once; Esc on it drops the group again.
+// a asks for the name of a new global group (checked); its first entry
+// is edited at once; Esc on it drops the group again.
 func TestGroupsNew(t *testing.T) {
 	env := &fakeEnv{file: []byte(sample), global: nil}
 	m := groupsModel(t, env)
 	m, _ = press(m, "a")
-	if !m.gview.ask || !strings.Contains(m.questionLine(100), "new group in") {
-		t.Fatalf("no question: %q", m.questionLine(100))
-	}
-	m, _ = press(m, "g")
-	if !m.gview.naming || m.edit.Value() != "@" {
-		t.Fatalf("naming %v %q", m.gview.naming, m.edit.Value())
+	if !m.gview.naming || m.edit.Value() != "@" || !strings.Contains(m.questionLine(100), "new global group") {
+		t.Fatalf("naming %v %q %q", m.gview.naming, m.edit.Value(), m.questionLine(100))
 	}
 	m = typeText(m, "Office")
 	if !strings.Contains(m.editErr, "lower case") {
 		t.Errorf("name check: %q", m.editErr)
-	}
-	m.edit.SetValue("@office")
-	m.checkName()
-	if !strings.Contains(m.editErr, "a group of this project already") {
-		t.Errorf("taken name: %q", m.editErr)
 	}
 	m.edit.SetValue("@corp")
 	m.checkName()
@@ -209,7 +206,7 @@ func TestGroupsNew(t *testing.T) {
 	}
 	// Again, with an entry: S asks first (a global group), then writes
 	// the global groups file (from its head).
-	m, _ = press(m, "a", "g")
+	m, _ = press(m, "a")
 	m.edit.SetValue("@corp")
 	m.checkName()
 	m, _ = press(m, "enter")
@@ -258,15 +255,15 @@ func TestGroupsGlobalWarning(t *testing.T) {
 
 // d on a group rules use warns first; d again deletes it.
 func TestGroupsDeleteInUse(t *testing.T) {
-	env := &fakeEnv{file: []byte(sample + "allow ip/tcp @office:@ssh\n"), global: []byte(globalFile), users: map[string][]string{"@npm": {"a"}}}
+	env := &fakeEnv{file: []byte(sample + "allow ip/tcp @office:@ssh\n"), global: []byte(officeFile), users: map[string][]string{"@npm": {"a"}}}
 	m := groupsModel(t, env)
-	m = cursorOn(t, m, "project", "@office")
+	m = cursorOn(t, m, "global", "@office")
 	m, _ = press(m, "d")
 	if k, h := m.hint(); k != warnHint || !strings.Contains(h, "@office is used by rule 5: without it those rules do not read; d again deletes it") {
 		t.Fatalf("hint %v %q", k, h)
 	}
 	m, _ = press(m, "d")
-	if m.ownIndex(gkey{"project", "@office"}) >= 0 || m.flash != "deleted" {
+	if m.ownIndex(gkey{"global", "@office"}) >= 0 || m.flash != "deleted" {
 		t.Fatal("not deleted")
 	}
 	// A global one other projects use.
@@ -282,7 +279,7 @@ func TestGroupsDeleteInUse(t *testing.T) {
 		t.Error("unused not deleted at once")
 	}
 	m, _ = press(m, "S", "y")
-	if strings.Contains(string(env.file), "group @office") || strings.Contains(string(env.global), "@mirrors") {
+	if strings.Contains(string(env.global), "@office") || strings.Contains(string(env.global), "@mirrors") {
 		t.Errorf("files:\n%s\n%s", env.file, env.global)
 	}
 }
@@ -292,25 +289,26 @@ func TestGroupsCopy(t *testing.T) {
 	env := &fakeEnv{file: []byte(sample)}
 	m := groupsModel(t, env)
 	m = cursorOn(t, m, "vmchamp", "@pypi")
-	m, _ = press(m, "c", "enter")
+	m, _ = press(m, "c")
 	if !m.gview.naming || m.edit.Value() != "@pypi-extra" {
 		t.Fatalf("naming %q", m.edit.Value())
 	}
 	m, _ = press(m, "enter")
 	g, ok := m.openGroup()
-	if !ok || g.Origin != "project" || len(g.Entries) != 2 || g.Entries[0].Value != "pypi.org" || m.flash != "copied" {
+	if !ok || g.Origin != "global" || len(g.Entries) != 2 || g.Entries[0].Value != "pypi.org" || m.flash != "copied" {
 		t.Fatalf("copy %+v", g)
 	}
 	// A copy under vmchamp's name hides vmchamp's.
 	m, _ = press(m, "esc")
 	m = cursorOn(t, m, "vmchamp", "@npm")
-	m, _ = press(m, "c", "enter")
+	m, _ = press(m, "c")
 	m.edit.SetValue("@npm")
 	m.checkName()
 	m, _ = press(m, "enter", "esc")
-	m = cursorOn(t, m, "project", "@npm")
-	if k, h := m.hint(); k != warnHint || !strings.Contains(h, "hides vmchamp's @npm") {
-		t.Errorf("hint %v %q", k, h)
+	m = cursorOn(t, m, "global", "@npm")
+	cur, _ := m.curGroup()
+	if _, ok := m.hides(cur); !ok {
+		t.Errorf("%s hides nothing", cur.Name)
 	}
 	m = cursorOn(t, m, "vmchamp", "@lan")
 	m, _ = press(m, "c")
@@ -341,8 +339,8 @@ func TestGroupsJump(t *testing.T) {
 }
 
 // At a rule's target the last completion is + new group…: it makes a
-// group (project or global, its name, its entries) and comes back to
-// the rule with its name there.
+// global group (its name, its entries) and comes back to the rule with
+// its name there.
 func TestGroupsNewFromRule(t *testing.T) {
 	env := &fakeEnv{file: []byte(sample), blks: []blocks.Target{{Target: "pkg.example.net", Allow: "allow name/https pkg.example.net:@https", Count: 3, Last: now}}}
 	m := newModel(t, env, RulesPane)
@@ -354,10 +352,9 @@ func TestGroupsNewFromRule(t *testing.T) {
 	}
 	m.sugSel = len(items) - 1
 	m, _ = press(m, "tab")
-	if !m.gview.on || !m.gview.ask {
+	if !m.gview.on || !m.gview.naming {
 		t.Fatalf("no question: %+v", m.gview)
 	}
-	m, _ = press(m, "enter") // project
 	if m.edit.Value() != "@pk" {
 		t.Errorf("name %q", m.edit.Value())
 	}
@@ -377,9 +374,9 @@ func TestGroupsNewFromRule(t *testing.T) {
 	if m.editing {
 		t.Fatalf("rule not taken: %q", m.editErr)
 	}
-	m, _ = press(m, "S")
-	if !strings.Contains(string(env.file), "\nallow name/https @pkgs:@https\n") || !strings.HasSuffix(string(env.file), "\ngroup @pkgs\n  include pkg.example.net\n") {
-		t.Errorf("rules file:\n%s", env.file)
+	m, _ = press(m, "S", "y")
+	if !strings.Contains(string(env.file), "\nallow name/https @pkgs:@https\n") || string(env.global) != "group @pkgs\n  include pkg.example.net\n" {
+		t.Errorf("rules file:\n%s\nglobal groups file:\n%s", env.file, env.global)
 	}
 	// Cancelled: back to the rule as it was.
 	m, _ = press(m, "a")
@@ -392,8 +389,9 @@ func TestGroupsNewFromRule(t *testing.T) {
 	}
 }
 
-// --global: only the global, the features' and vmchamp's groups; a
-// new group goes into the global file without asking; Esc quits.
+// The groups alone (filter groups): the global, the features' and
+// vmchamp's groups, no rules; a name of a global group is taken; Esc
+// quits.
 func TestGroupsGlobalOnly(t *testing.T) {
 	env := &fakeEnv{global: []byte(globalFile)}
 	m, err := New(Config{Name: "", Fixed: srcs, Global: true, GlobalHead: "# head\n", Now: func() time.Time { return now }}, env)
@@ -402,15 +400,17 @@ func TestGroupsGlobalOnly(t *testing.T) {
 	}
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 	m = mm.(Model)
-	if !m.gview.on || slices.ContainsFunc(m.rows(), func(g GroupRow) bool { return g.Origin == "project" }) {
-		t.Fatal("project groups in --global")
+	if !m.gview.on {
+		t.Fatal("not on the groups")
 	}
 	if !strings.Contains(m.View(), "global groups · 2 own") {
 		t.Errorf("header:\n%s", m.View())
 	}
 	m, _ = press(m, "a")
-	if m.gview.ask || !m.gview.naming {
-		t.Error("asked where in --global")
+	m.edit.SetValue("@mirrors")
+	m.checkName()
+	if !m.gview.naming || m.editErr != "@mirrors is a global group already: a name means the same everywhere" {
+		t.Errorf("naming %v %q", m.gview.naming, m.editErr)
 	}
 	m, _ = press(m, "esc", "@")
 	if !m.gview.on {

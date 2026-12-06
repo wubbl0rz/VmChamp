@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -59,7 +60,7 @@ func TestParse(t *testing.T) {
 		{"  ALLOW   IP/TCP   @host:5432  ", "allow ip/tcp @host 5432"},
 		{"allow\tname/https\tgithub.com:@https", "allow name/https github.com 443"},
 	} {
-		rs, errs := Parse([]byte(c.in), testSrcs)
+		rs, errs := parseG([]byte(c.in), testSrcs)
 		if errs != nil || rs.Len() != 1 {
 			t.Errorf("%q: %d rules, %v", c.in, rs.Len(), errs)
 			continue
@@ -68,7 +69,7 @@ func TestParse(t *testing.T) {
 			t.Errorf("%q = %s, want %s", c.in, got, c.want)
 		}
 	}
-	rs, _ := Parse([]byte("allow name/https GitHub.COM:@https"), testSrcs)
+	rs, _ := parseG([]byte("allow name/https GitHub.COM:@https"), testSrcs)
 	if r := rs.rules[0]; r.Text != "allow name/https github.com:@https" || r.Target != "github.com" || r.Ports != "@https" || r.Kind != KindName || r.Proto != HTTPS {
 		t.Errorf("rule %+v", r)
 	}
@@ -77,7 +78,7 @@ func TestParse(t *testing.T) {
 // Every error of a rule line, with its text.
 func TestParseErrors(t *testing.T) {
 	for _, c := range []struct{ in, err string }{
-		{"github.com", "line 2: github.com: want allow or deny (allow|deny <kind>/<proto> <target>:<ports>, as allow name/https example.com:@https), or group @name, include, exclude"},
+		{"github.com", "line 2: github.com: want allow or deny (allow|deny <kind>/<proto> <target>:<ports>, as allow name/https example.com:@https)"},
 		{"allow github.com", "want allow|deny <kind>/<proto> <target>:<ports>"},
 		{"allow tcp github.com:22", "tcp: want ip/tcp, ip/udp, ip/icmp, name/https or name/http"},
 		{"allow any", "want allow|deny"},
@@ -141,7 +142,7 @@ func TestParseErrors(t *testing.T) {
 		{"group @ipv4", "@ipv4 is reserved for a later version"},
 		{"group @a @b", "want group @name, then its include lines"},
 	} {
-		rs, errs := Parse([]byte("\n"+c.in), testSrcs)
+		rs, errs := parseG([]byte("\n"+c.in), testSrcs)
 		if rs.Len() != 0 || len(errs) != 1 || !strings.Contains(errs[0].Error(), c.err) || !strings.HasPrefix(errs[0].Error(), "line 2: ") {
 			t.Errorf("%q: %d rules, %v; want %q", c.in, rs.Len(), errs, c.err)
 		}
@@ -178,7 +179,7 @@ func TestParseGroupErrors(t *testing.T) {
 		{"group @n\n include *.x.com\n exclude a.x.com\nallow ip/tcp @n:22", 4, "@n excludes names, which ip/ rules cannot do (addresses are shared, a CDN's serve many names): use it in name/ rules, or a group without excludes"},
 		{"group @o\n include a.com\nallow ip/tcp x.com:@o", 3, "@o is a group of names: after the : go ports"},
 	} {
-		_, errs := Parse([]byte(c.in), testSrcs)
+		_, errs := parseG([]byte(c.in), testSrcs)
 		if len(errs) != 1 {
 			t.Errorf("%q: %v, want %q", c.in, errs, c.err)
 			continue
@@ -194,7 +195,7 @@ func TestParseGroupErrors(t *testing.T) {
 // group defined below it; one with an error is broken but its rules
 // stay, denying.
 func TestParseGroups(t *testing.T) {
-	rs, errs := Parse([]byte(`allow name/https @mine:@https   # used above its block
+	rs, errs := parseG([]byte(`allow name/https @mine:@https   # used above its block
 group @mine
   include github.com
   include *.github.com   # a comment
@@ -217,7 +218,7 @@ allow ip/tcp @office:@ports
 		t.Fatalf("%d rules", rs.Len())
 	}
 	g, broken, ok := rs.Group("@office")
-	if !ok || broken != "" || g.Kind != GroupAddr || g.Origin != OriginProject || g.Line != 7 || strings.Join(g.Include, " ") != "10.10.0.0/16 10.20.0.0/16" || strings.Join(g.Exclude, " ") != "10.10.5.0/24" {
+	if !ok || broken != "" || g.Kind != GroupAddr || g.Origin != OriginGlobal || strings.Join(g.Include, " ") != "10.10.0.0/16 10.20.0.0/16" || strings.Join(g.Exclude, " ") != "10.10.5.0/24" {
 		t.Errorf("@office %+v %q", g, broken)
 	}
 	if got := desc(rs.rules[2]); got != "allow ip/tcp @office 8000-8100,9000" {
@@ -228,14 +229,43 @@ allow ip/tcp @office:@ports
 	}
 	// An exclude that removes nothing breaks its group: its allow
 	// matches nothing, its deny all.
-	rs, errs = Parse([]byte("group @o\n include 10.0.0.0/8\n exclude 11.0.0.0/8\ndeny ip/tcp @o:22\nallow ip/tcp @o:443\n"), testSrcs)
+	rs, errs = parseG([]byte("group @o\n include 10.0.0.0/8\n exclude 11.0.0.0/8\ndeny ip/tcp @o:22\nallow ip/tcp @o:443\n"), testSrcs)
 	if len(errs) != 1 || rs.Len() != 2 || rs.rules[0].Broken() == "" {
 		t.Errorf("%d rules, %v, broken %q", rs.Len(), errs, rs.rules[0].Broken())
 	}
 }
 
+// A rules file has rules only: a group block is one error at its group
+// line (its include and exclude lines go with it), a stray include or
+// exclude one each; the rules around stay, and a group of the block is
+// not defined.
+func TestParseGroupInRules(t *testing.T) {
+	rs, errs := Parse([]byte("allow ip/tcp @office:22\ngroup @office\n  include 10.10.0.0/16\n  exclude 10.10.5.0/24\nallow name/https github.com:@https\n\n  include 10.0.0.0/8\n"), testSrcs)
+	var msgs []string
+	for _, e := range errs {
+		msgs = append(msgs, e.Error())
+		if !errors.Is(e, ErrGroupInRules) && lineOf(e) != 1 {
+			t.Errorf("%v: not ErrGroupInRules", e)
+		}
+	}
+	want := []string{
+		"line 1: allow ip/tcp @office:22: @office: no such group (vmchamp filter groups lists them)",
+		"line 2: groups go in the global groups file",
+		"line 7: groups go in the global groups file",
+	}
+	if !slices.Equal(msgs, want) {
+		t.Errorf("errors\n%s\nwant\n%s", strings.Join(msgs, "\n"), strings.Join(want, "\n"))
+	}
+	if rs.Len() != 1 || rs.rules[0].Line != 5 {
+		t.Errorf("%d rules", rs.Len())
+	}
+	if _, _, ok := rs.Group("@office"); ok {
+		t.Error("@office defined")
+	}
+}
+
 func TestParseComments(t *testing.T) {
-	rs, errs := Parse([]byte("# a comment\n\n   # indented\nallow name/https github.com:@https # trailing\ndeny ip/tcp @internet:25#tight\n#allow ip/tcp @internet:@allports\n"), testSrcs)
+	rs, errs := parseG([]byte("# a comment\n\n   # indented\nallow name/https github.com:@https # trailing\ndeny ip/tcp @internet:25#tight\n#allow ip/tcp @internet:@allports\n"), testSrcs)
 	if errs != nil || rs.Len() != 2 {
 		t.Fatalf("%d rules, %v", rs.Len(), errs)
 	}
@@ -250,11 +280,11 @@ func TestParseComments(t *testing.T) {
 // A bad line is skipped; the others keep their order and line numbers.
 // The old syntax is only errors.
 func TestParseSkipsBadLines(t *testing.T) {
-	rs, errs := Parse([]byte("deny name/https ads.example.com:@https\ngithub.com\nallow name/https *.example.com:@https\n"), testSrcs)
+	rs, errs := parseG([]byte("deny name/https ads.example.com:@https\ngithub.com\nallow name/https *.example.com:@https\n"), testSrcs)
 	if rs.Len() != 2 || len(errs) != 1 || rs.rules[1].Line != 3 || rs.rules[1].Num != 2 {
 		t.Errorf("%d rules, %v", rs.Len(), errs)
 	}
-	rs, errs = Parse([]byte("allow github.com\nallow tcp host:5432\nallow any\nallow github.com:22\n"), testSrcs)
+	rs, errs = parseG([]byte("allow github.com\nallow tcp host:5432\nallow any\nallow github.com:22\n"), testSrcs)
 	if rs.Len() != 0 || len(errs) != 4 {
 		t.Errorf("old syntax: %d rules, %v", rs.Len(), errs)
 	}
@@ -262,7 +292,7 @@ func TestParseSkipsBadLines(t *testing.T) {
 
 // ParseLine reads a rule with the file's groups; ParseRule without.
 func TestParseLine(t *testing.T) {
-	rs, _ := Parse([]byte("group @mine\n include a.example\n"), testSrcs)
+	rs, _ := parseG([]byte("group @mine\n include a.example\n"), testSrcs)
 	if r, err := rs.ParseLine("allow name/https @mine:@https # c"); err == nil {
 		t.Errorf("a comment is not the caller's: %+v", r)
 	}
@@ -289,7 +319,7 @@ func TestTemplate(t *testing.T) {
 		},
 	}
 	tmpl := Template(info)
-	rs, errs := Parse([]byte(tmpl), testSrcs)
+	rs, errs := parseG([]byte(tmpl), testSrcs)
 	if rs.Len() != 0 || len(errs) != 0 {
 		t.Fatalf("Template: %d rules, errors %v", rs.Len(), errs)
 	}
@@ -299,7 +329,7 @@ func TestTemplate(t *testing.T) {
 		ex, ok := strings.CutPrefix(line, "# ")
 		ex = strings.TrimSpace(ex)
 		if ok && (strings.HasPrefix(ex, "allow ") || strings.HasPrefix(ex, "deny ")) {
-			one, errs := Parse([]byte(ex), testSrcs)
+			one, errs := parseG([]byte(ex), testSrcs)
 			if one.Len() != 1 || errs != nil {
 				t.Errorf("example %q: %v", ex, errs)
 				continue
@@ -366,7 +396,7 @@ func TestShadowed(t *testing.T) {
 		{"group @g\n include *.x.com\n exclude a.x.com\nallow name/https @g:443\ndeny name/https b.x.com:443", "5 4"},
 		{"allow name/https a.example.com:443\nallow name/https *.example.com:443\ndeny name/https b.example.com:443", "3 2"},
 	} {
-		rs, errs := Parse([]byte(c.rules), testSrcs)
+		rs, errs := parseG([]byte(c.rules), testSrcs)
 		if errs != nil {
 			t.Fatal(c.rules, errs)
 		}
@@ -378,14 +408,14 @@ func TestShadowed(t *testing.T) {
 			t.Errorf("%q: shadowed %q, want %q", c.rules, g, c.want)
 		}
 	}
-	rs, _ := Parse([]byte("allow name/https *.google.com:@https\ndeny name/https ads.google.com:@https"), testSrcs)
+	rs, _ := parseG([]byte("allow name/https *.google.com:@https\ndeny name/https ads.google.com:@https"), testSrcs)
 	if s := rs.Shadowed()[0].String(); s != "rule 2 (deny name/https ads.google.com:@https) never matches: rule 1 (allow name/https *.google.com:@https) above takes all it would" {
 		t.Errorf("String %q", s)
 	}
 }
 
 func TestResolvers(t *testing.T) {
-	rs, errs := Parse([]byte(`allow name/https github.com:@https
+	rs, errs := parseG([]byte(`allow name/https github.com:@https
 allow ip/udp 8.8.8.8/32:@dns
 allow ip/tcp 9.9.9.9/32:53
 allow ip/tcp 9.9.9.9/32:443
@@ -407,7 +437,7 @@ allow ip/icmp 8.8.8.8/32
 }
 
 func TestSharedHosts(t *testing.T) {
-	rs, errs := Parse([]byte(`allow name/https storage.googleapis.com:@https
+	rs, errs := parseG([]byte(`allow name/https storage.googleapis.com:@https
 allow name/https *.googleapis.com:@https
 allow name/https my-bucket.s3.amazonaws.com:@https
 allow name/https *.amazonaws.com:@https
@@ -445,7 +475,7 @@ allow name/https @gh:@https
 }
 
 func TestExplain(t *testing.T) {
-	rs, errs := Parse([]byte(`deny ip/tcp @lan:@allports
+	rs, errs := parseG([]byte(`deny ip/tcp @lan:@allports
 group @cdn
   include *.example.com
   exclude ads.example.com
@@ -504,7 +534,7 @@ func TestOpens(t *testing.T) {
 		{"allow ip/tcp @internet:@allports\nallow name/https *:@https", "192.168.7.1", false},
 		{"", "192.168.7.1", false},
 	} {
-		rs, _ := Parse([]byte(c.rules), testSrcs)
+		rs, _ := parseG([]byte(c.rules), testSrcs)
 		if got := rs.Opens(netip.MustParseAddr(c.addr), lan); got != c.want {
 			t.Errorf("%q %s: %v", c.rules, c.addr, got)
 		}

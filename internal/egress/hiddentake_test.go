@@ -47,9 +47,9 @@ func TestHiddenTakes(t *testing.T) {
 			q:     https("github.com")},
 		{what: "a port group", rules: "allow ip/tcp 10.0.0.0/8:@ssh\n\ngroup @ssh\n  include 2222\n",
 			q:    Query{Proto: "tcp", Addr: mustAddr("10.1.2.3"), Port: 22},
-			want: []string{"@ssh: vmchamp's @ssh would take 10.1.2.3 in rule 1, but yours (line 3) hides it; rename yours to use vmchamp's"}},
+			want: []string{"@ssh: vmchamp's @ssh would take 10.1.2.3 in rule 1, but yours (the global groups) hides it; rename yours to use vmchamp's"}},
 	} {
-		rs, errs := Parse([]byte(c.rules), []GroupSource{Shipped(nil, ""), StaticSource(c.levels...)})
+		rs, errs := parseG([]byte(c.rules), []GroupSource{Shipped(nil, ""), StaticSource(c.levels...)})
 		if errs != nil {
 			t.Fatalf("%s: %v", c.what, errs)
 		}

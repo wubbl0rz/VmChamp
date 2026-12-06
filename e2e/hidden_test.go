@@ -16,13 +16,13 @@ import (
 
 // TestHiddenGroups: groups of the user's that hide vmchamp's of the same
 // name, one at each of the user's levels: the global groups file
-// (@quay), the project's rules file (@pypi) and a feature of the user's
+// (@quay, @pypi) and a feature of the user's
 // (@chrome, the built-in feature chrome's). filter, filter groups (with
 // vmchamp's listed as hidden), filter test (of the deciding rule) and
 // status warn of each; netd goes by the user's: in a running filtered
 // machine (vm, Debian) the user's names resolve and answer HTTPS,
-// vmchamp's do not resolve; without the global file vmchamp's @quay is
-// back, at once. The global files go at the end (no other test runs
+// vmchamp's do not resolve; without the global file vmchamp's @quay
+// and @pypi are back, at once. The global files go at the end (no other test runs
 // meanwhile: the top-level tests run one after the other).
 func TestHiddenGroups(t *testing.T) {
 	if !slices.Contains(cfg.backends, "vm") {
@@ -44,22 +44,19 @@ func TestHiddenGroups(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(global, "# the live test's\ngroup @quay\n  include example.com\n")
+	write(global, "# the live test's\ngroup @quay\n  include example.com\n\ngroup @pypi\n  include example.org\n")
 	write(feature, `summary = "the live test's: a group that hides the built-in feature chrome's"
 script = { default = "true\n" }
 filter = { groups = { chrome = ["example.net"] } }
 `)
 	write(m.rulesFile(), `# the live test's
-group @pypi
-  include example.org
-
 allow name/https @quay:@https
 allow name/https @pypi:@https
 allow name/https @chrome:@https
 `)
 	warns := []string{
 		"@quay: yours (the global groups) hides vmchamp's @quay; rename yours to use vmchamp's",
-		"@pypi: yours (line 2) hides vmchamp's @pypi; rename yours to use vmchamp's",
+		"@pypi: yours (the global groups) hides vmchamp's @pypi; rename yours to use vmchamp's",
 		"@chrome: yours (feature hidetest) hides feature chrome's @chrome; rename yours to use feature chrome's",
 	}
 	allWarned := func(cmd string, out string) {
@@ -76,7 +73,7 @@ allow name/https @chrome:@https
 	allWarned("filter groups", out)
 	for _, re := range []string{`@quay +names +vmchamp, hidden +quay\.io`, `@pypi +names +vmchamp, hidden +pypi\.org`,
 		`@chrome +names +feature chrome, hidden +dl\.google\.com`, `@quay +names +global +example\.com`,
-		`@pypi +names +project, line 2 +example\.org`, `@chrome +names +feature hidetest +example\.net`} {
+		`@pypi +names +global +example\.org`, `@chrome +names +feature hidetest +example\.net`} {
 		if !regexp.MustCompile(re).MatchString(out) {
 			t.Errorf("filter groups: no line %q:\n%s", re, indent(out))
 		}
@@ -116,8 +113,8 @@ allow name/https @chrome:@https
 	})
 	fetch("example.com", false)
 	out, _ = m.run(t, cmdTimeout, "filter")
-	if strings.Contains(out, warns[0]) || !strings.Contains(out, warns[1]) || !strings.Contains(out, "@quay (vmchamp)") {
-		t.Errorf("filter without the global groups: no warning of @quay, vmchamp's in use:\n%s", indent(out))
+	if strings.Contains(out, warns[0]) || strings.Contains(out, warns[1]) || !strings.Contains(out, "@quay (vmchamp)") || !strings.Contains(out, "@pypi (vmchamp)") {
+		t.Errorf("filter without the global groups: no warning of @quay or @pypi, vmchamp's in use:\n%s", indent(out))
 	}
 	rmAndCheck(t, m)
 }

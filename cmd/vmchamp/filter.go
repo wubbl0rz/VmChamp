@@ -38,11 +38,11 @@ import (
 var filterSubs = []string{"add", "blocked", "groups", "rm", "test"}
 
 // filterOpts are the options of filter: add's --top, --at and --for, blocked's
-// --recent, --since, --kind, --follow and --clear, groups' --global,
-// test's --udp (the others take none).
+// --recent, --since, --kind, --follow and --clear, test's --udp (the
+// others take none).
 type filterOpts struct {
 	top, recent, follow, clear *bool
-	global, udp                *bool
+	udp                        *bool
 	verbose                    *bool
 	at                         *int
 	since                      *time.Duration
@@ -62,7 +62,6 @@ func filterFlags() (*flag.FlagSet, filterOpts) {
 	o.top = fl.Bool("top", false, "add: as the first rule")
 	o.note = fl.String("note", "", "add: a note on the rule, written after it into the rules file (# `TEXT`)")
 	o.forDur = fl.String("for", "", "add: only for `DURATION` (as 10m, 1h or 1h30m; 1m to 24h): a timed allow, before the rules file's rules and not written into it; it ends by itself")
-	o.global = fl.Bool("global", false, "groups: the global groups (for every project), not the project's")
 	o.verbose = fl.Bool("verbose", false, "filter, filter add: a line for each shared host a rule opens; groups show: every network an address group holds")
 	o.udp = fl.Bool("udp", false, "test: a udp connection, not tcp")
 	return fl, o
@@ -101,9 +100,6 @@ func filter(ctx context.Context, args []string) error {
 	}
 	if sub != "blocked" && (*o.recent || *o.follow || *o.clear || *o.since != 0 || *o.kind != "") {
 		commandError("filter", "--recent, --since, --kind, --follow and --clear are options of filter blocked")
-	}
-	if sub != "groups" && *o.global {
-		commandError("filter", "--global is an option of filter groups")
 	}
 	if !slices.Contains([]string{"", "add", "groups"}, sub) && *o.verbose {
 		commandError("filter", "--verbose is an option of filter, filter add and filter groups show")
@@ -155,7 +151,7 @@ func filter(ctx context.Context, args []string) error {
 	switch sub {
 	case "add":
 		if len(rest) == 0 {
-			return filterTUI(ctx, p, filtertui.BlockedPane, false)
+			return filterTUI(ctx, p, filtertui.BlockedPane)
 		}
 		if dur != 0 {
 			return timedAdd(p, w, strings.Join(rest, " "), dur, *o.verbose)
@@ -167,12 +163,12 @@ func filter(ctx context.Context, args []string) error {
 		return rulesAdd(p, w, strings.Join(rest, " "), *o.note, n, *o.verbose)
 	case "rm":
 		if len(rest) == 0 {
-			return filterTUI(ctx, p, filtertui.RulesPane, false)
+			return filterTUI(ctx, p, filtertui.RulesPane)
 		}
 		return rulesRm(p, w, strings.Join(rest, " "))
 	}
 	if !*o.verbose && tuiTerminal() {
-		return filterTUI(ctx, p, filtertui.RulesPane, false)
+		return filterTUI(ctx, p, filtertui.RulesPane)
 	}
 	return rulesList(ctx, p, w, *o.verbose)
 }

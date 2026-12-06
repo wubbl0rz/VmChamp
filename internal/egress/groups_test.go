@@ -48,17 +48,13 @@ func global(name string, include ...string) Group {
 // Groups of every level are usable; a name on two levels is an error,
 // and broken in rules.
 func TestSources(t *testing.T) {
-	glob := fakeSource{groups: []Group{global("@office", "10.10.0.0/16"), global("@shared", "a.example")}}
+	glob := fakeSource{groups: []Group{global("@office", "10.10.0.0/16"), global("@shared", "a.example"), global("@ssh", "2222")}}
 	feat := fakeSource{groups: []Group{{Name: "@registry", Include: []string{"registry-1.docker.io", "*.docker.io"}, Origin: FeatureOrigin("docker"), BuiltIn: true},
 		{Name: "@shared", Include: []string{"b.example"}, Origin: FeatureOrigin("x")}}}
 	srcs := []GroupSource{Shipped(nil, ""), glob, feat}
-	rs, errs := Parse([]byte(`allow ip/tcp @office:@ssh
+	rs, errs := parseG([]byte(`allow ip/tcp @office:@ssh
 allow name/https @registry:@https
 allow name/https @shared:@https
-group @ssh
-  include 2222
-group @office
-  include 10.0.0.0/8
 `), srcs)
 	var msgs []string
 	for _, e := range errs {
@@ -66,7 +62,6 @@ group @office
 	}
 	want := []string{
 		"@shared is defined twice, in the global groups and feature x: a name means the same everywhere, name one differently",
-		"line 6: group @office: @office is defined twice, in the global groups and line 6: a name means the same everywhere, name one differently",
 	}
 	if !slices.Equal(msgs, want) {
 		t.Errorf("errors\n%s\nwant\n%s", strings.Join(msgs, "\n"), strings.Join(want, "\n"))
@@ -74,14 +69,14 @@ group @office
 	if rs.Len() != 3 {
 		t.Fatalf("%d rules", rs.Len())
 	}
-	if rs.rules[0].Broken() == "" || rs.rules[1].Broken() != "" || rs.rules[2].Broken() == "" {
+	if rs.rules[0].Broken() != "" || rs.rules[1].Broken() != "" || rs.rules[2].Broken() == "" {
 		t.Errorf("broken: %q %q %q", rs.rules[0].Broken(), rs.rules[1].Broken(), rs.rules[2].Broken())
 	}
 	if g, _, _ := rs.Group("@registry"); g.Origin != "feature docker" || g.Kind != GroupName {
 		t.Errorf("@registry %+v", g)
 	}
-	// The project's @ssh hides vmchamp's.
-	if hs := rs.Hidden(); len(hs) != 1 || hs[0].String() != "@ssh: yours (line 4) hides vmchamp's @ssh; rename yours to use vmchamp's" {
+	// The global @ssh hides vmchamp's.
+	if hs := rs.Hidden(); len(hs) != 1 || hs[0].String() != "@ssh: yours (the global groups) hides vmchamp's @ssh; rename yours to use vmchamp's" {
 		t.Errorf("hidden %v", hs)
 	}
 	// A level's group with an error says which level.
@@ -92,13 +87,13 @@ group @office
 	}
 	// A level that does not read: its error, and an unknown group is
 	// broken, not skipped.
-	rs, errs = Parse([]byte("allow ip/tcp @office:@ssh\nallow ip/tcp @nope:@ssh\n"), []GroupSource{Shipped(nil, ""), fakeSource{err: errTest}})
+	rs, errs = parseG([]byte("allow ip/tcp @office:@ssh\nallow ip/tcp @nope:@ssh\n"), []GroupSource{Shipped(nil, ""), fakeSource{err: errTest}})
 	if len(errs) != 1 || errs[0] != errTest && errs[0].Error() != errTest.Error() || rs.Len() != 2 || rs.rules[0].Broken() == "" {
 		t.Errorf("%d rules, %v", rs.Len(), errs)
 	}
 }
 
-// A group of the user's (global, project, the user's features) with the
+// A group of the user's (global, the user's features) with the
 // name of one of vmchamp's (shipped, a built-in feature's) hides it:
 // rules use the user's, Hidden says so. Two of the user's, or two of
 // vmchamp's, of one name stay an error.
@@ -123,11 +118,8 @@ func TestHidden(t *testing.T) {
 			rules:  "allow name/https @debian:@https\n",
 			hidden: []string{"@debian: yours (the global groups) hides vmchamp's @debian; rename yours to use vmchamp's"},
 			takes:  "mirror.example", leaves: "deb.debian.org"},
-		{what: "project vs shipped", rules: "allow name/https @quay:@https\n\ngroup @quay\n  include q.example\n",
-			hidden: []string{"@quay: yours (line 3) hides vmchamp's @quay; rename yours to use vmchamp's"},
-			takes:  "q.example", leaves: "quay.io"},
-		{what: "project port group vs shipped", rules: "allow ip/tcp 10.0.0.0/8:@ssh\n\ngroup @ssh\n  include 2222\n",
-			hidden: []string{"@ssh: yours (line 3) hides vmchamp's @ssh; rename yours to use vmchamp's"}},
+		{what: "global port group vs shipped", levels: []Group{global("@ssh", "2222")}, rules: "allow ip/tcp 10.0.0.0/8:@ssh\n",
+			hidden: []string{"@ssh: yours (the global groups) hides vmchamp's @ssh; rename yours to use vmchamp's"}},
 		{what: "user feature vs shipped", levels: []Group{userFeat("mine", "@ghcr", "g.example")},
 			rules:  "allow name/https @ghcr:@https\n",
 			hidden: []string{"@ghcr: yours (feature mine) hides vmchamp's @ghcr; rename yours to use vmchamp's"},
@@ -136,17 +128,10 @@ func TestHidden(t *testing.T) {
 			rules:  "allow name/https @docker-ce:@https\n",
 			hidden: []string{"@docker-ce: yours (the global groups) hides feature docker's @docker-ce; rename yours to use feature docker's"},
 			takes:  "d.example", leaves: "download.docker.com"},
-		{what: "project vs built-in feature", levels: []Group{builtin("docker", "@docker-ce", "download.docker.com")},
-			rules:  "allow name/https @docker-ce:@https\ngroup @docker-ce\n  include d.example\n",
-			hidden: []string{"@docker-ce: yours (line 2) hides feature docker's @docker-ce; rename yours to use feature docker's"},
-			takes:  "d.example", leaves: "download.docker.com"},
 		{what: "user feature vs built-in feature", levels: []Group{builtin("docker", "@docker-ce", "download.docker.com"), userFeat("mine", "@docker-ce", "d.example")},
 			rules:  "allow name/https @docker-ce:@https\n",
 			hidden: []string{"@docker-ce: yours (feature mine) hides feature docker's @docker-ce; rename yours to use feature docker's"},
 			takes:  "d.example", leaves: "download.docker.com"},
-		{what: "global vs project", levels: []Group{global("@office", "a.example")},
-			rules: "allow name/https @office:@https\ngroup @office\n  include b.example\n",
-			errs:  []string{"line 2: group @office: @office is defined twice, in the global groups and line 2: a name means the same everywhere, name one differently"}},
 		{what: "user feature vs global", levels: []Group{global("@office", "a.example"), userFeat("mine", "@office", "b.example")},
 			rules: "allow name/https @office:@https\n",
 			errs:  []string{"@office is defined twice, in the global groups and feature mine: a name means the same everywhere, name one differently"}},
@@ -183,12 +168,6 @@ func TestHidden(t *testing.T) {
 				t.Errorf("%s: HiddenOf %s", c.what, h.Group.Name)
 			}
 		}
-	}
-	// Global and project both have one of vmchamp's names: the hide, and
-	// their own collision (the project's is broken).
-	rs, errs := Parse([]byte("allow name/https @debian:@https\ngroup @debian\n  include b.example\n"), []GroupSource{ship, StaticSource(global("@debian", "a.example"))})
-	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "@debian is defined twice, in the global groups and line 2") || len(rs.Hidden()) != 1 || rs.Resolves("deb.debian.org") {
-		t.Errorf("both levels: %v, hidden %v", errs, rs.Hidden())
 	}
 }
 
@@ -305,7 +284,7 @@ func TestPortsSub(t *testing.T) {
 // Content computes a group's includes without its excludes; GroupsOf
 // names the name groups that take a name.
 func TestContentGroupsOf(t *testing.T) {
-	rs, errs := Parse([]byte("group @a\n include 10.0.0.0/8\n include 10.1.0.0/16\n exclude 10.0.0.0/9\n\ngroup @p\n include 8000-8100\n exclude 8050\n\ngroup @n\n include *.x.org\n include y.org\n exclude a.x.org\n"),
+	rs, errs := parseG([]byte("group @a\n include 10.0.0.0/8\n include 10.1.0.0/16\n exclude 10.0.0.0/9\n\ngroup @p\n include 8000-8100\n exclude 8050\n\ngroup @n\n include *.x.org\n include y.org\n exclude a.x.org\n"),
 		[]GroupSource{Shipped(map[string][]string{"debian": {"deb.debian.org"}}, "debian")})
 	if errs != nil {
 		t.Fatal(errs)

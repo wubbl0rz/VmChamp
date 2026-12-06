@@ -1,11 +1,11 @@
 package filtertui
 
-// The groups of the view (@): every group the project's rules can use,
-// by origin. The project's live in its rules file, the global ones in
-// the global groups file, both as group blocks (group @x, its include
-// lines, then its exclude lines); those are the user's own and can be
-// changed here, staged as the rules are. vmchamp's and the features'
-// are shown only (c copies one into an own group).
+// The groups of the view (@): every group the rules can use, by origin.
+// The user's own are the global ones, in the global groups file as
+// group blocks (group @x, its include lines, then its exclude lines);
+// they can be changed here, staged as the rules are. vmchamp's and the
+// features' are shown only (c copies one into an own group). A rules
+// file has no groups.
 
 import (
 	"slices"
@@ -40,12 +40,12 @@ func (e Entry) text() string {
 	return s
 }
 
-// GroupRow is a row of the groups pane: an own group (the project's or
-// a global one: its entries as written, staged) or one shown only (G as
-// its source gives it).
+// GroupRow is a row of the groups pane: an own group (a global one:
+// its entries as written, staged) or one shown only (G as its source
+// gives it).
 type GroupRow struct {
 	Name    string
-	Origin  string // egress.OriginProject, OriginGlobal, a FeatureOrigin or OriginShipped
+	Origin  string // egress.OriginGlobal, a FeatureOrigin or OriginShipped
 	Entries []Entry
 	G       egress.Group // of a group shown only
 
@@ -55,13 +55,8 @@ type GroupRow struct {
 	isNew bool
 }
 
-// own tells whether g is the user's own, to change here.
-func (g GroupRow) own() bool {
-	return g.Origin == egress.OriginProject || g.Origin == egress.OriginGlobal
-}
-
-// global tells whether g is in the global groups file.
-func (g GroupRow) global() bool { return g.Origin == egress.OriginGlobal }
+// own tells whether g is the user's own (a global one), to change here.
+func (g GroupRow) own() bool { return g.Origin == egress.OriginGlobal }
 
 // changed tells whether g is new or not as read.
 func (g GroupRow) changed() bool { return g.own() && (g.isNew || !slices.Equal(g.Entries, g.orig)) }
@@ -93,7 +88,7 @@ func words(l string) ([]string, string) {
 	return strings.Fields(strings.ToLower(body)), strings.TrimSpace(note)
 }
 
-// readGroups are the group blocks of a rules or groups file b, as own
+// readGroups are the group blocks of the global groups file b, as own
 // groups of origin. A block is its group line and the include and
 // exclude lines right after it (a blank or comment line ends it, as
 // egress reads it).
@@ -247,12 +242,10 @@ func ruleGroup(text string) string {
 	return ""
 }
 
-// originRank orders the groups: the project's, the global ones, the
-// features', vmchamp's.
+// originRank orders the groups: the global ones, the features',
+// vmchamp's.
 func originRank(g GroupRow) int {
 	switch {
-	case g.Origin == egress.OriginProject:
-		return 0
 	case g.Origin == egress.OriginGlobal:
 		return 1
 	case g.Origin == egress.OriginShipped:

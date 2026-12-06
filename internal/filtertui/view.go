@@ -382,7 +382,7 @@ func (m Model) header() string {
 	if m.cfg.Global {
 		n := 0
 		for _, g := range m.groups {
-			if g.global() {
+			if g.own() {
 				n++
 			}
 		}

@@ -174,7 +174,7 @@ func (m Model) suggestions() (tok string, items []sugg) {
 		all = m.targetSuggestions(kind)
 		// Last: a new group, while no name is typed or a group's is.
 		if tok == "" || strings.HasPrefix(tok, "@") {
-			return tok, append(filterSugg(all, tok), sugg{newGroup, "make one, project or global"})
+			return tok, append(filterSugg(all, tok), sugg{newGroup, "make a global one"})
 		}
 	default:
 		return tok, nil
