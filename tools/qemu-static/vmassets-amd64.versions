@@ -136,8 +136,8 @@ ssl_client-1.38.0-r9
 util-linux-dev-2.42.4-r3
 util-linux-static-2.42.4-r3
 utmps-libs-0.1.3.4-r1
-xz-5.8.4-r0
-xz-libs-5.8.4-r0
+xz-5.8.5-r0
+xz-libs-5.8.5-r0
 zlib-1.4-r0
 zlib-dev-1.4-r0
 zlib-static-1.4-r0
