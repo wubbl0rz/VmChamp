@@ -1,0 +1,39 @@
+VmChamp runs a dev machine for the project in the current directory
+and connects to it with ssh.
+
+Usage: vmchamp <command> [options] [name | dir]
+
+Commands:
+  start        start the machine (building it if needed) and connect
+  scratch      start a scratch machine (making it if needed) and connect
+  stop         stop the machine, it keeps everything
+  pull         fetch the branches of a cloned machine's /work into the project
+  rm           remove the machine, its settings, rules, home and ssh config
+  ls           list all machines, with their project directory
+  status       show the machine, its settings and what is wrong with it
+  self         vmchamp itself: check the host, its settings, upgrade
+  logs         show the logs vmchamp keeps of the machine on the host
+  setup        ask the settings again
+  features     list the features; make, edit, remove and test your own
+  network      show or change the network mode, also only for a while
+  filter       list or change the network rules of network mode filtered
+  skill        print the skill that teaches AI agents to use vmchamp
+  completion   print the shell completion script (bash, zsh or fish)
+
+[name | dir] is a project: by its machine's name or by its directory.
+Without it, the project of the current directory.
+
+vmchamp unattended <command> is for scripts and agents: it asks
+nothing and prints JSON (vmchamp help unattended).
+
+Environment:
+  VMCHAMP_DIR  an absolute path for vmchamp's own files: its
+               config, cache and data directories take the place
+               of ~/.config/vmchamp, ~/.cache/vmchamp and
+               ~/.local/share/vmchamp (else of the XDG_CONFIG_HOME,
+               XDG_CACHE_HOME and XDG_DATA_HOME ones). With
+               another path vmchamp sees other projects and
+               machines: theirs are under the old one.
+
+More: vmchamp <command> --help is a command's short page,
+vmchamp help <command> its full page.

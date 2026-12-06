@@ -1,0 +1,23 @@
+# How it stops
+A vm gets the power button: its Linux shuts down cleanly. If it is
+not off after 60 seconds, vmchamp ends QEMU.
+
+A container gets the signal that shuts systemd down. If it has not
+stopped after 30 seconds, the engine kills it.
+
+Every program in the machine ends: ssh sessions, editors' remote
+servers, builds, the containers in it. What they did not save is
+lost. The ports of vmchamp-forward close. A timed network switch
+(vmchamp network --for) ends early. The helper on the host ends too,
+so vmchamp-open, vmchamp-copy and vmchamp-forward stop working.
+
+# What stays
+Everything stays: the machine with all that is installed in it,
+/work, the home, the settings, the network rules and the ssh config
+entry. vmchamp start starts it again. vmchamp rm removes it.
+
+stop waits while another vmchamp starts or stops the same machine.
+For a machine that is stopped already, or for none, it says so and
+changes nothing.
+
+poweroff in the machine stops it too: vmchamp help start.

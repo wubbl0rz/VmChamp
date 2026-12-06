@@ -1,0 +1,69 @@
+summary = "rootless Podman for the user, docker as its alias (podman-docker), storage on the machine disk"
+
+# Rootless containers: user namespaces, and newuidmap and newgidmap
+# (file capabilities) to map the subordinate ids.
+# alma8 in a container machine: EL 8's podman (4.9 of the rolling
+# container-tools:rhel8, the newest there) runs no container with a
+# network of its own: runc 1.2 cannot mount /sys, crun 1.14 fails
+# mount_setattr (live 2026-12-06; --network host works).
+[requires]
+userns = true
+setuid = true
+unfit = [{ backend = ["docker"], linux = ["alma8"], why = "EL 8's runc and crun cannot run its containers in a container machine; take alma9 or newer, or the vm backend" }]
+
+# nftables: netavark's bridge networks (the API's default network,
+# which a build through the Docker API uses: an inner vmchamp's) run
+# nft; Debian has it as a recommendation only (found live 2026-12-05).
+[packages]
+"ubuntu-22.04" = ["podman", "podman-docker", "uidmap", "slirp4netns", "fuse-overlayfs", "dbus-user-session", "libcap2-bin"]
+debian = ["podman", "podman-docker", "uidmap", "passt", "slirp4netns", "fuse-overlayfs", "dbus-user-session", "catatonit", "libcap2-bin", "nftables"]
+fedora = ["podman", "podman-docker", "passt", "fuse-overlayfs", "libcap"]
+almalinux-8 = ["podman", "podman-docker", "slirp4netns", "fuse-overlayfs", "libcap"]
+rhel = ["podman", "podman-docker", "passt", "slirp4netns", "fuse-overlayfs", "libcap"]
+arch = ["podman", "podman-docker", "passt", "fuse-overlayfs", "libcap"]
+
+# ''' is a literal string: its backslashes (printf's \n, sed's \[) as
+# they are.
+[script]
+default = '''
+# Rootless storage on the machine's own disk, not in the home (the
+# host's: virtiofs in a vm, where it fails; a bind mount in a container).
+c=/etc/containers/storage.conf
+mkdir -p /etc/containers/registries.conf.d /var/lib/vmchamp-podman
+chmod 755 /var/lib/vmchamp-podman
+if [ ! -e $c ]; then
+  if [ -f /usr/share/containers/storage.conf ]; then cp /usr/share/containers/storage.conf $c
+  else printf '[storage]\ndriver = "overlay"\n' > $c; fi
+fi
+sed -i -e '/^[[:space:]]*rootless_storage_path[[:space:]]*=/d' -e '/^# vmchamp: /d' $c
+sed -i 's|^\[storage\][[:space:]]*$|&\n# vmchamp: rootless storage on the machine disk, not in the home\nrootless_storage_path = "/var/lib/vmchamp-podman/$USER/storage"|' $c
+grep -q '^rootless_storage_path = "/var/lib/vmchamp-podman/' $c
+# Short names (hello-world) from Docker Hub, as docker has them.
+printf '%s\n' '# vmchamp: short names from Docker Hub, as docker has them' 'unqualified-search-registries = ["docker.io"]' > /etc/containers/registries.conf.d/50-vmchamp-docker-io.conf
+# podman-docker's docker without its notice on every run.
+touch /etc/containers/nodocker
+# The API socket for docker's clients (compose, SDKs), per user.
+if [ -f /usr/lib/systemd/user/podman.socket ] && command -v systemctl >/dev/null; then systemctl --global enable podman.socket; fi
+# newuidmap and newgidmap need the setuid bit or file capabilities:
+# some images lost the latter (Fedora's). vmchamp's repair script puts
+# them back, now and after every package transaction.
+/opt/vmchamp/repair
+u=${VMCHAMP_USER:-}
+[ -n "$u" ] || exit 0
+for f in /etc/subuid /etc/subgid; do
+  touch $f
+  if ! grep -q -e "^$u:" -e "^$(id -u "$u"):" $f; then
+    m=100000
+    while IFS=: read -r _ s n; do
+      if [ -n "$s" ] && [ -n "$n" ] && [ $((s + n)) -gt $m ]; then m=$((s + n)); fi
+    done < $f
+    echo "$u:$m:65536" >> $f
+  fi
+done
+install -d -m 700 -o "$u" -g "$(id -g "$u")" /var/lib/vmchamp-podman/"$u"
+'''
+
+# Network mode filtered: short names (hello-world) come from Docker
+# Hub (registries.conf.d above); @docker-hub is vmchamp's (shipped).
+[filter]
+suggest = ["allow name/https @docker-hub:@https  # podman pull from Docker Hub"]

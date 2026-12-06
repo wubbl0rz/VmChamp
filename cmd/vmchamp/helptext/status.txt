@@ -1,0 +1,22 @@
+# What it shows
+status shows the project's machine:
+  - its state: running, stopped or none, and whether it is outdated
+  - its settings and the ssh command
+  - what it uses while it runs
+  - its image's Linux and age; start offers a rebuild at 7 days
+  - in network mode filtered its rules; in closed its isolation
+Then each problem of the machine, or of the host for it, with what
+to do. On vm that is /dev/kvm and the virtiofsd sandbox; on docker
+the engine; on both the free disk space.
+
+--verbose adds the settings without a value and a files section:
+where the project's files are on the host. --ssh-config prints only
+the ssh config entry of the running machine.
+
+status changes nothing and writes no file. It exits 1 if something
+fails.
+
+# Other views
+vmchamp self status checks the whole host and all machines.
+vmchamp unattended status gives the machine as JSON, for programs.
+In the machine, vmchamp-info shows the machine's own view.

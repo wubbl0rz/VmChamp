@@ -1,0 +1,123 @@
+# Commands for programs
+The unattended commands ask nothing, also in a terminal, and print
+JSON. They only look: they make, lock and change nothing. In a
+terminal use vmchamp start, filter and status.
+
+They are not in the overview of vmchamp --help, nor in the shell
+completion: these pages are all there is of them. Each command's
+section below lists the fields of its JSON.
+
+# status
+## Its fields
+The project's machine as JSON, seen from the host, for programs.
+  - name, backend, Linux
+  - state: none, running or stopped; unknown if the engine of a
+    container machine does not answer
+  - error: only with state unknown: engine (the engine's address),
+    message (what is wrong) and hint (what to do about it)
+  - outdated: what makes it outdated, empty if current
+  - resize: what the next start resizes
+  - the network mode, with network_timed during vmchamp network
+    --for: mode, until, then
+  - the ssh config entry: aliases, user, the port on 127.0.0.1 if
+    it has one, the config file
+  - the paths of its files on the host
+It only looks, as vmchamp status does. Inside the machine
+vmchamp-info --json is the machine's own view.
+
+## Made by a newer vmchamp
+made_by_newer is there only for a machine a newer vmchamp made (a
+higher machine or container rev than this one's): by (the vmchamp
+that made it, if it says), kind (machine or container), rev, this_rev
+(this vmchamp's) and fix (what to install). This vmchamp neither
+starts nor replaces such a machine, and calls it neither outdated nor
+resized: vmchamp self upgrade first.
+
+## Exit status
+It exits 0 when it could look at the machine. It exits 1 if the
+engine does not answer, after the JSON with the error. Any other
+error exits 1 too, with a message on stderr and no JSON.
+
+# ls
+## Its fields
+machines: each machine, sorted by name:
+  - name: also its ssh host
+  - machine: its own name, vmchamp-<name>
+  - scratch: true for a scratch machine
+  - dir: the project directory, none for a scratch machine
+  - state: running or stopped
+  - backend: vm or docker
+  - other_user: true for a machine of a project you cannot read
+vmchamp unattended status <name> tells more of one machine.
+
+## Exit status
+It exits 0 when it could list every machine. If an engine does not
+answer, its containers are missing: error then says which engine
+(engine), what is wrong (message) and what to do (hint), and it exits
+1 after the JSON. Any other error exits 1 too, with a message on
+stderr and no JSON.
+
+# blocked
+## Its fields
+What the rules of network mode filtered refused, as vmchamp filter
+blocked shows it:
+  - targets: target, kinds, count, first and last seen;
+    suggest: the rule line that would allow it;
+    rule and rule_text if a deny rule refused it;
+    group: the group of the project's rules a name is in, and
+    group_suggest: the rule line for that group;
+    hidden: warnings that one of your groups hides a group of
+    vmchamp's that would take it
+  - offers: allow *.domain for names of one domain
+  - live: from the running machine, else from the record on the host
+  - file
+  - with --events also the refusals one by one, the last 10000
+Suggest a rule to the person. vmchamp filter add is theirs to run.
+
+# groups
+## Its fields
+The groups the project's rules may use, as vmchamp filter groups
+and filter groups show show them: name, rules_file, global_file and
+groups. Each group has:
+  - name, kind (addresses, names, ports), dynamic (@lan, @host)
+  - source: project, global, feature (with feature) or vmchamp
+  - vmchamps: vmchamp's own; one of yours of its name hides it
+  - origin in words, with line for the project's
+  - description, include, exclude
+  - holds: what an address or port group holds
+  - broken: why it cannot be used
+  - hidden, with hidden_by: a group of vmchamp's hidden by one of
+    the user's; the rules use the user's
+  - hides: on the user's group, the warning
+  - used_by: the rules with it, num or timed, and text
+  - used_by_projects: a global group's
+
+## One group
+With @group only those groups. A name group then also has live: the
+addresses the running machine's netd gave for its names lately.
+live has running, error, hold_for_seconds, names with entry and
+addresses (with answered and open_until), and not_asked.
+
+# filter
+## Its fields
+The network rules, as vmchamp filter shows them:
+  - name, network, file
+  - rules: num, line, text, words, comment (after # on its line),
+    broken
+  - timed: ref as t1, text, until, words, error
+  - groups_used
+  - errors: file (rules, global or the level), line, error; with
+    goes_by, what the machine's netd goes by meanwhile, and
+    last_good, when it last read each file without errors
+  - warnings: rules that never match, broken groups, outside
+    resolvers, entries twice, hidden groups of vmchamp's
+  - shared_hosts: rule, text, line, hosts (host, entry, opens)
+
+# self status
+## Its fields
+vmchamp self status as JSON:
+  - errors and warnings: their counts
+  - sections: title, and items. Each item has status (info, ok,
+    warning or error), label, detail, hint and brief.
+Every item is there, the fine ones too. It exits 1 if an item is an
+error, as self status does.

@@ -1,0 +1,214 @@
+vhost-device-vsock: read TX packets that a guest splits over more than two
+descriptors. Linux guests (6.12, 7.x, nonlinear vsock skbs) do; the
+virtio-vsock crate (<= 0.12) refuses them with DescriptorLengthTooSmall and
+the data is lost (ssh breaks after ~24 KB). On that error the chain is
+copied into one buffer and parsed from there. The copy never grows beyond
+the header plus the data the header announces (at most tx_buffer_size),
+whatever lengths the guest's descriptors claim (test_read_tx_chain).
+
+--- a/vhost-device-vsock/src/vhu_vsock_thread.rs
++++ b/vhost-device-vsock/src/vhu_vsock_thread.rs
+@@ -22,7 +22,7 @@
+ use vhost_user_backend::{VringEpollHandler, VringRwLock, VringT};
+ use virtio_queue::{QueueOwnedT, QueueT};
+ use virtio_vsock::packet::{VsockPacket, PKT_HEADER_SIZE};
+-use vm_memory::{GuestAddressSpace, GuestMemoryAtomic, GuestMemoryMmap};
++use vm_memory::{Bytes, GuestAddressSpace, GuestMemoryAtomic, GuestMemoryMmap};
+ use vmm_sys_util::{
+     epoll::EventSet,
+     eventfd::{EventFd, EFD_NONBLOCK},
+@@ -734,6 +734,59 @@
+         Ok(())
+     }
+ 
++    /// Sends pkt to the backend once the device is active, else drops it.
++    fn send_if_active<B: vm_memory::bitmap::BitmapSlice>(
++        active: bool,
++        backend: &mut VsockThreadBackend,
++        pkt: &VsockPacket<B>,
++    ) -> Result<()> {
++        if !active {
++            // A tx packet can only arrive before we're active if it was sent before a
++            // transport reset completed.
++            warn!("vsock: Dropping tx packet received before reset completes");
++            return Ok(());
++        }
++        backend.send_pkt(pkt)
++    }
++
++    /// Copies the device-readable descriptors of a TX chain into one
++    /// buffer: the header and the data it announces. Returns None if the
++    /// chain is shorter than that, a descriptor is not in guest memory, or
++    /// the packet's data is larger than tx_buffer_size. The buffer never
++    /// grows beyond what the header announces (at most PKT_HEADER_SIZE +
++    /// tx_buffer_size), whatever lengths the descriptors claim.
++    fn read_tx_chain<M, I>(mem: &M, chain: I, tx_buffer_size: u32) -> Option<Vec<u8>>
++    where
++        M: Bytes<vm_memory::GuestAddress> + ?Sized,
++        I: Iterator<Item = virtio_queue::desc::split::Descriptor>,
++    {
++        // Until the header is in, read at most a header plus the largest
++        // packet; then exactly what the header announces.
++        let mut want = PKT_HEADER_SIZE.checked_add(tx_buffer_size as usize)?;
++        let mut raw = Vec::new();
++        for desc in chain {
++            if desc.is_write_only() || raw.len() >= want {
++                break;
++            }
++            let start = raw.len();
++            let n = (desc.len() as usize).min(want - start);
++            raw.resize(start + n, 0);
++            mem.read_slice(&mut raw[start..], desc.addr()).ok()?;
++            if start < PKT_HEADER_SIZE && raw.len() >= PKT_HEADER_SIZE {
++                let len = u32::from_le_bytes(raw[24..28].try_into().unwrap());
++                if len > tx_buffer_size {
++                    return None;
++                }
++                want = PKT_HEADER_SIZE + len as usize;
++            }
++        }
++        if raw.len() < want {
++            return None;
++        }
++        raw.truncate(want);
++        Some(raw)
++    }
++
+     /// Process tx queue and send requests to the backend for processing.
+     fn process_tx_queue(&mut self, vring: &VringRwLock) -> Result<()> {
+         let atomic_mem = match &self.mem {
+@@ -751,20 +804,43 @@
+             let mem = atomic_mem.clone().memory();
+ 
+             let head_idx = avail_desc.head_index();
+-            let pkt = match VsockPacket::from_tx_virtq_chain(
++            let chain_copy = avail_desc.clone();
++            let sent = match VsockPacket::from_tx_virtq_chain(
+                 mem.deref(),
+                 &mut avail_desc,
+                 self.tx_buffer_size,
+             ) {
+-                Ok(pkt) => pkt,
++                Ok(pkt) => Self::send_if_active(self.active, &mut self.thread_backend, &pkt),
+                 Err(e) => {
+-                    log::debug!("vsock: error reading TX packet: {e:?}");
+-                    continue;
++                    // A guest may split header and data over any number of
++                    // descriptors (Linux does since its nonlinear vsock
++                    // skbs); from_tx_virtq_chain wants at most two. Copy
++                    // the chain into one buffer instead.
++                    let Some(mut raw) =
++                        Self::read_tx_chain(mem.deref(), chain_copy, self.tx_buffer_size)
++                    else {
++                        log::debug!("vsock: error reading TX packet: {e:?}");
++                        continue;
++                    };
++                    let len = raw.len() - PKT_HEADER_SIZE;
++                    let (hdr, data) = raw.split_at_mut(PKT_HEADER_SIZE);
++                    let hdr_copy: Vec<u8> = hdr.to_vec();
++                    // SAFETY: raw outlives the packet, which is sent here.
++                    let mut pkt = match unsafe {
++                        VsockPacket::new(hdr, if len > 0 { Some(data) } else { None })
++                    } {
++                        Ok(pkt) => pkt,
++                        Err(_) => continue,
++                    };
++                    if pkt.set_header_from_raw(&hdr_copy).is_err() {
++                        continue;
++                    }
++                    Self::send_if_active(self.active, &mut self.thread_backend, &pkt)
+                 }
+             };
+ 
+-            if self.active {
+-                if self.thread_backend.send_pkt(&pkt).is_err() {
++            {
++                if sent.is_err() {
+                     vring
+                         .get_mut()
+                         .get_queue_mut()
+@@ -773,10 +849,6 @@
+                         .go_to_previous_position();
+                     break;
+                 }
+-            } else {
+-                // A tx packet can only arrive before we're active if it was sent before a
+-                // transport reset completed.
+-                warn!("vsock: Dropping tx packet received before reset completes");
+             }
+ 
+             // TODO: Check if the protocol requires read length to be correct
+@@ -979,6 +1051,73 @@
+     }
+ 
+     #[test]
++    fn test_read_tx_chain() {
++        use virtio_queue::desc::split::Descriptor;
++        const WRITE: u16 = virtio_bindings::bindings::virtio_ring::VRING_DESC_F_WRITE as u16;
++
++        let mem = GuestMemoryMmap::<()>::from_ranges(&[(GuestAddress(0), 0x20000)]).unwrap();
++        // A header announcing 100 bytes of data at 0x1000, the data at 0x2000.
++        let mut hdr = [0u8; PKT_HEADER_SIZE];
++        hdr[24..28].copy_from_slice(&100u32.to_le_bytes());
++        mem.write_slice(&hdr, GuestAddress(0x1000)).unwrap();
++        let data: Vec<u8> = (0..100u8).collect();
++        mem.write_slice(&data, GuestAddress(0x2000)).unwrap();
++        let read = |descs: Vec<Descriptor>, tx: u32| {
++            VhostUserVsockThread::read_tx_chain(&mem, descs.into_iter(), tx)
++        };
++
++        // Header and data split over five descriptors.
++        let split = vec![
++            Descriptor::new(0x1000, 10, 0, 0),
++            Descriptor::new(0x100a, (PKT_HEADER_SIZE - 10) as u32, 0, 0),
++            Descriptor::new(0x2000, 30, 0, 0),
++            Descriptor::new(0x201e, 30, 0, 0),
++            Descriptor::new(0x203c, 40, 0, 0),
++        ];
++        let raw = read(split, CONN_TX_BUF_SIZE).unwrap();
++        assert_eq!(&raw[..PKT_HEADER_SIZE], &hdr);
++        assert_eq!(&raw[PKT_HEADER_SIZE..], &data[..]);
++
++        // Descriptors claiming ~4 GiB each: only the announced bytes are read.
++        let mut huge = vec![Descriptor::new(0x1000, PKT_HEADER_SIZE as u32, 0, 0)];
++        huge.extend((0..256).map(|_| Descriptor::new(0x2000, u32::MAX, 0, 0)));
++        assert_eq!(read(huge, CONN_TX_BUF_SIZE).unwrap().len(), PKT_HEADER_SIZE + 100);
++
++        // A chain of huge descriptors at an address outside guest memory,
++        // header included: refused without allocating their lengths.
++        let bad: Vec<_> = (0..256)
++            .map(|_| Descriptor::new(0x1_0000_0000, u32::MAX, 0, 0))
++            .collect();
++        assert!(read(bad, CONN_TX_BUF_SIZE).is_none());
++
++        // A huge first descriptor inside memory: at most header + tx_buffer_size
++        // is read before the header is known.
++        let first: Vec<_> = (0..256).map(|_| Descriptor::new(0x1000, u32::MAX, 0, 0)).collect();
++        assert_eq!(read(first, CONN_TX_BUF_SIZE).unwrap().len(), PKT_HEADER_SIZE + 100);
++
++        // Data larger than tx_buffer_size.
++        let split = vec![
++            Descriptor::new(0x1000, PKT_HEADER_SIZE as u32, 0, 0),
++            Descriptor::new(0x2000, 100, 0, 0),
++        ];
++        assert!(read(split, 99).is_none());
++
++        // Chain shorter than the header announces, or stopped by a
++        // device-writable descriptor.
++        let short = vec![
++            Descriptor::new(0x1000, PKT_HEADER_SIZE as u32, 0, 0),
++            Descriptor::new(0x2000, 99, 0, 0),
++        ];
++        assert!(read(short, CONN_TX_BUF_SIZE).is_none());
++        let writable = vec![
++            Descriptor::new(0x1000, PKT_HEADER_SIZE as u32, 0, 0),
++            Descriptor::new(0x2000, 100, WRITE, 0),
++        ];
++        assert!(read(writable, CONN_TX_BUF_SIZE).is_none());
++        assert!(read(vec![Descriptor::new(0x1000, 10, 0, 0)], CONN_TX_BUF_SIZE).is_none());
++    }
++
++    #[test]
+     fn test_vsock_thread_unix() {
+         let test_dir = tempdir().expect("Could not create a temp test directory.");
+         let backend_info =

@@ -1,0 +1,236 @@
+QEMU: vhost-user-vsock reconnects to its backend.
+
+Upstream's vhost-user-vsock-pci sets up its backend once, at realize: a
+backend that dies (vmchamp's vhost-device-vsock) leaves the guest without
+vsock until QEMU restarts. With this patch it reconnects as vhost-user-blk
+does, given reconnect-ms on its chardev: on the next connect the new
+backend gets the device's state, the device reads its config anew (which
+is what makes vhost-device-vsock serve) and sends the guest a transport
+reset, which ends the guest's connections, as after a migration. realize
+waits for the first connect, which reconnect-ms makes asynchronous.
+
+diff -ruN a/hw/virtio/vhost-user-vsock.c b/hw/virtio/vhost-user-vsock.c
+--- a/hw/virtio/vhost-user-vsock.c
++++ b/hw/virtio/vhost-user-vsock.c
+@@ -57,9 +57,14 @@
+ static int vuv_set_status(VirtIODevice *vdev, uint8_t status)
+ {
+     VHostVSockCommon *vvc = VHOST_VSOCK_COMMON(vdev);
++    VHostUserVSock *vsock = VHOST_USER_VSOCK(vdev);
+     bool should_start = virtio_device_should_start(vdev, status);
+     int ret;
+ 
++    if (!vsock->connected) {
++        return 0;
++    }
++
+     if (vhost_dev_is_started(&vvc->vhost_dev) == should_start) {
+         return 0;
+     }
+@@ -69,7 +74,9 @@
+         if (ret < 0) {
+             return ret;
+         }
++        vsock->started_vu = true;
+     } else {
++        vsock->started_vu = false;
+         ret = vhost_vsock_common_stop(vdev);
+         if (ret < 0) {
+             return ret;
+@@ -94,11 +101,118 @@
+     .unmigratable = 1,
+ };
+ 
+-static void vuv_device_realize(DeviceState *dev, Error **errp)
++/*
++ * Reconnecting: when the backend goes away (a crash, a restart) and the
++ * chardev has reconnect-ms, a new backend gets the device's state on the
++ * next connect, as vhost-user-blk does. Its connections are gone: the
++ * guest gets a transport reset, which ends its sockets' connections and
++ * makes it read the config (and the backend start serving) anew.
++ */
++static int vuv_connect(DeviceState *dev, Error **errp)
+ {
+     VHostVSockCommon *vvc = VHOST_VSOCK_COMMON(dev);
+     VirtIODevice *vdev = VIRTIO_DEVICE(dev);
+     VHostUserVSock *vsock = VHOST_USER_VSOCK(dev);
++    int ret, i;
++
++    if (vsock->connected) {
++        return 0;
++    }
++
++    vvc->vhost_dev.nvqs = ARRAY_SIZE(vvc->vhost_vqs);
++    vvc->vhost_dev.vqs = vvc->vhost_vqs;
++    vhost_dev_set_config_notifier(&vvc->vhost_dev, &vsock_ops);
++
++    ret = vhost_dev_init(&vvc->vhost_dev, &vsock->vhost_user,
++                         VHOST_BACKEND_TYPE_USER, 0, errp);
++    if (ret < 0) {
++        return ret;
++    }
++
++    ret = vhost_dev_get_config(&vvc->vhost_dev, (uint8_t *)&vsock->vsockcfg,
++                               sizeof(struct virtio_vsock_config), errp);
++    if (ret < 0) {
++        vhost_dev_cleanup(&vvc->vhost_dev);
++        return ret;
++    }
++    vsock->connected = true;
++
++    if (virtio_device_started(vdev, vdev->status)) {
++        ret = vhost_vsock_common_start(vdev);
++        if (ret < 0) {
++            error_setg_errno(errp, -ret, "vhost-user-vsock: start failed");
++            return ret;
++        }
++        vsock->started_vu = true;
++        /* Kick right away: the rings may hold buffers already. */
++        for (i = 0; i < vvc->vhost_dev.nvqs; i++) {
++            if (virtio_queue_get_desc_addr(vdev, i)) {
++                event_notifier_set(virtio_queue_get_host_notifier(
++                                       virtio_get_queue(vdev, i)));
++            }
++        }
++        vhost_vsock_common_send_transport_reset(vvc);
++    }
++    return 0;
++}
++
++static void vuv_event(void *opaque, QEMUChrEvent event);
++
++static void vuv_disconnect(DeviceState *dev)
++{
++    VHostVSockCommon *vvc = VHOST_VSOCK_COMMON(dev);
++    VirtIODevice *vdev = VIRTIO_DEVICE(dev);
++    VHostUserVSock *vsock = VHOST_USER_VSOCK(dev);
++
++    if (!vsock->connected) {
++        goto done;
++    }
++    vsock->connected = false;
++
++    if (vsock->started_vu) {
++        vsock->started_vu = false;
++        vhost_vsock_common_stop(vdev);
++    }
++    vhost_dev_cleanup(&vvc->vhost_dev);
++
++done:
++    /* Re-instate the event handler for new connections */
++    qemu_chr_fe_set_handlers(&vsock->conf.chardev, NULL, NULL, vuv_event,
++                             NULL, dev, NULL, true);
++}
++
++static void vuv_event(void *opaque, QEMUChrEvent event)
++{
++    DeviceState *dev = opaque;
++    VHostVSockCommon *vvc = VHOST_VSOCK_COMMON(dev);
++    VHostUserVSock *vsock = VHOST_USER_VSOCK(dev);
++    Error *local_err = NULL;
++
++    switch (event) {
++    case CHR_EVENT_OPENED:
++        if (vuv_connect(dev, &local_err) < 0) {
++            error_report_err(local_err);
++            qemu_chr_fe_disconnect(&vsock->conf.chardev);
++            return;
++        }
++        break;
++    case CHR_EVENT_CLOSED:
++        /* defer close until later to avoid circular close */
++        vhost_user_async_close(dev, &vsock->conf.chardev, &vvc->vhost_dev,
++                               vuv_disconnect);
++        break;
++    case CHR_EVENT_BREAK:
++    case CHR_EVENT_MUX_IN:
++    case CHR_EVENT_MUX_OUT:
++        /* Ignore */
++        break;
++    }
++}
++
++static void vuv_device_realize(DeviceState *dev, Error **errp)
++{
++    VirtIODevice *vdev = VIRTIO_DEVICE(dev);
++    VHostUserVSock *vsock = VHOST_USER_VSOCK(dev);
+     int ret;
+ 
+     if (!vsock->conf.chardev.chr) {
+@@ -112,24 +226,22 @@
+ 
+     vhost_vsock_common_realize(vdev);
+ 
+-    vhost_dev_set_config_notifier(&vvc->vhost_dev, &vsock_ops);
+-
+-    ret = vhost_dev_init(&vvc->vhost_dev, &vsock->vhost_user,
+-                         VHOST_BACKEND_TYPE_USER, 0, errp);
++    /* With reconnect-ms the first connect is asynchronous: wait for it. */
++    ret = qemu_chr_fe_wait_connected(&vsock->conf.chardev, errp);
+     if (ret < 0) {
+         goto err_virtio;
+     }
+ 
+-    ret = vhost_dev_get_config(&vvc->vhost_dev, (uint8_t *)&vsock->vsockcfg,
+-                               sizeof(struct virtio_vsock_config), errp);
++    vsock->connected = false;
++    ret = vuv_connect(dev, errp);
+     if (ret < 0) {
+-        goto err_vhost_dev;
++        goto err_virtio;
+     }
+ 
++    qemu_chr_fe_set_handlers(&vsock->conf.chardev, NULL, NULL, vuv_event,
++                             NULL, dev, NULL, true);
+     return;
+ 
+-err_vhost_dev:
+-    vhost_dev_cleanup(&vvc->vhost_dev);
+ err_virtio:
+     vhost_vsock_common_unrealize(vdev);
+     vhost_user_cleanup(&vsock->vhost_user);
+@@ -141,6 +253,9 @@
+     VirtIODevice *vdev = VIRTIO_DEVICE(dev);
+     VHostUserVSock *vsock = VHOST_USER_VSOCK(dev);
+ 
++    qemu_chr_fe_set_handlers(&vsock->conf.chardev, NULL, NULL, NULL,
++                             NULL, NULL, NULL, false);
++
+     /* This will stop vhost backend if appropriate. */
+     vuv_set_status(vdev, 0);
+ 
+diff -ruN a/hw/virtio/vhost-vsock-common.c b/hw/virtio/vhost-vsock-common.c
+--- a/hw/virtio/vhost-vsock-common.c
++++ b/hw/virtio/vhost-vsock-common.c
+@@ -158,7 +158,7 @@
+     return vhost_virtqueue_pending(&vvc->vhost_dev, idx);
+ }
+ 
+-static void vhost_vsock_common_send_transport_reset(VHostVSockCommon *vvc)
++void vhost_vsock_common_send_transport_reset(VHostVSockCommon *vvc)
+ {
+     VirtQueueElement *elem;
+     VirtQueue *vq = vvc->event_vq;
+diff -ruN a/include/hw/virtio/vhost-user-vsock.h b/include/hw/virtio/vhost-user-vsock.h
+--- a/include/hw/virtio/vhost-user-vsock.h
++++ b/include/hw/virtio/vhost-user-vsock.h
+@@ -29,6 +29,8 @@
+     VhostUserState vhost_user;
+     VHostUserVSockConf conf;
+     struct virtio_vsock_config vsockcfg;
++    bool connected;
++    bool started_vu;
+ 
+     /*< public >*/
+ };
+diff -ruN a/include/hw/virtio/vhost-vsock-common.h b/include/hw/virtio/vhost-vsock-common.h
+--- a/include/hw/virtio/vhost-vsock-common.h
++++ b/include/hw/virtio/vhost-vsock-common.h
+@@ -47,6 +47,7 @@
+ int vhost_vsock_common_post_load(void *opaque, int version_id);
+ void vhost_vsock_common_realize(VirtIODevice *vdev);
+ void vhost_vsock_common_unrealize(VirtIODevice *vdev);
++void vhost_vsock_common_send_transport_reset(VHostVSockCommon *vvc);
+ uint64_t vhost_vsock_common_get_features(VirtIODevice *vdev, uint64_t features,
+                                          Error **errp);
+ 

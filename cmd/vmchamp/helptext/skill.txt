@@ -1,0 +1,25 @@
+# The skill for the host
+skill prints an Agent Skill, a SKILL.md as agentskills.io describes
+it. It is for an AI agent on this host that drives vmchamp. It
+covers start, ssh NAME and NAME.root, stop and vmchamp unattended
+status. It also says what only you do, which the agent suggests to
+you: setup, features, network rules, rm. It comes with this vmchamp,
+so it matches it.
+
+To have an agent use it, save it as:
+    ~/.claude/skills/vmchamp/SKILL.md     Claude Code
+    ~/.agents/skills/vmchamp/SKILL.md     most other agents
+Save it again after an upgrade of vmchamp.
+
+# The skill for the machine
+--machine prints the skill for agents inside a machine instead. It
+covers the helpers there (vmchamp-info, vmchamp-open, vmchamp-copy,
+vmchamp-forward), the network modes, sudo, features and the limits.
+When something is blocked, it says which rules to ask you for, and
+never to get around the block.
+
+Every start puts it into the machine, renewed, at
+{{skill-dir}}/SKILL.md.
+In the machine's home it links ~/.agents/skills/vmchamp and
+~/.claude/skills/vmchamp to that directory where they are missing.
+It never replaces a directory, file or link of yours.

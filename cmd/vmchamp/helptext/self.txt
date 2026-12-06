@@ -1,0 +1,184 @@
+# What self is about
+vmchamp self is about vmchamp itself, not about a project: what it
+needs on this host, what it keeps here, its settings and its own
+version. It works outside a project too, and takes no name or
+directory. Each of its commands has its section below.
+
+# status
+## What it checks
+self status checks the host for vmchamp:
+  - the host itself: KVM, the virtiofsd sandbox, Landlock
+  - the tools vmchamp uses
+  - every engine
+  - disk use
+  - all machines, on all engines
+  - what gone projects left
+It works outside a project too. It prints one line when all is fine;
+each problem comes with what to do. --verbose also shows what is fine,
+in sections: host, vm, the engine, bases, machines and disk.
+
+vmchamp rm --leftovers removes what gone projects left.
+vmchamp status checks one project's machine.
+vmchamp unattended self status gives the same as JSON, for programs.
+
+self status changes nothing. It exits 1 if something fails.
+
+# upgrade
+## What it checks
+self upgrade fetches the latest release's SHA256SUMS and its
+signature (SHA256SUMS.minisig2: minisign 2, SLH-DSA), from GitHub.
+VMCHAMP_UPGRADE_URL names another place; the signature decides
+either way. The release key is built into vmchamp.
+
+The version comes from the signed comment. Only a newer one is
+installed. The same one is up to date; an older one is refused. A
+development build takes any release. The binary for this OS and
+architecture must have its sum in SHA256SUMS.
+
+--check only says whether there is a newer release.
+
+## How it replaces vmchamp
+The new binary goes into a new file beside this one, gets its mode
+and is renamed over it. So it changes all at once, or nothing.
+
+It refuses a vmchamp that a package manager installed (apt, rpm,
+pacman, Homebrew, Nix): update it with that. It refuses before the
+download if you cannot write the directory. For a vmchamp in
+/usr/local/bin run sudo vmchamp self upgrade. self upgrade runs as
+root for that; the commands for machines and projects refuse root.
+
+## The machines
+Machines get the new vmchamp at their next start. A start says if
+one needs a new machine. An older vmchamp does not start a machine
+that a newer one made: vmchamp status says which to install.
+
+# config
+## The file
+vmchamp's own settings are for every project. They are in
+~/.config/vmchamp/config, or $VMCHAMP_DIR/config/config, else
+$XDG_CONFIG_HOME/vmchamp/config. Each line is key=value; # starts a
+comment. The file need not be there, nor any key: a key left out
+has its default. An unknown key or a bad value is an error naming
+its line.
+
+A file that does not read makes start, status and the other
+commands for machines fail until it does: self config edit fixes
+it.
+
+## Reading and changing it
+    self config                list every key: its value, from the
+                               file or the default, and what it is
+    self config KEY            print the key's value, the default if
+                               unset
+    self config KEY VALUE      set it
+    self config --unset KEY    set it back to its default
+    self config edit           open the file in the editor
+
+self config KEY VALUE checks the value as the file's is, and refuses a
+bad one with the reason. Only the key's line changes; if there are
+more, the last one, which counts. Without one, a line is added at
+the end. Comments, order and blank lines stay. The file and its
+directory are made if missing. --unset removes the key's lines.
+
+## The keys
+{{config-keys}}
+
+## The machine user
+The machine user is named champ by default, with the home
+/home/champ, on every Linux and backend. It has your uid on the
+host, so what it writes in /work and the home is yours. An image's
+own user with that uid, as ubuntu's ubuntu, is removed.
+
+user=NAME names it otherwise: a Linux user name, not root, nor a
+system user or group of the machines (daemon, sshd, ubuntu, ...).
+
+# config edit
+## The editor
+edit opens vmchamp's config file in $VISUAL or $EDITOR, else vi. If
+there is no file yet, it makes one first, with every key commented
+out and explained.
+
+## After the editor
+Once the editor is closed, edit checks the file. For each key whose
+value changed it prints the old and the new value, and what the
+change means: "The keys" in self config above.
+
+If the file does not read, edit says what and where. In a terminal
+it offers the editor again. Without a terminal, or if you say no,
+the file stays as it is. Then start, status and the other commands
+for machines fail until it reads.
+
+# rebuild
+## What it builds
+A base is the image a machine is made of: one per Linux, user, kind
+(vm or container) and timezone, shared by every project that uses it.
+self rebuild builds each base anew that a project with a machine uses,
+from the distro's image pulled fresh, with the packages of the day:
+one after the other, each shown as start shows its build. For vm the
+base disk is made anew too. Name distros (debian, fedora, …) to
+build only their bases; without one it builds them all. The build log
+goes to the first project of each base (vmchamp logs build).
+
+## What happens to the machines
+Nothing at once. At the next start of each project vmchamp says that
+a newer base is ready and asks: y rebuilds the machine on it now
+(all in it but /work, and the home if it lives on the host, is lost),
+n asks again next time, w not for 7 days. A running machine, or a
+start without a terminal, only gets a hint. vmchamp status shows
+"a newer base is ready" on the image line. vmchamp start --recreate
+moves a stopped machine to it without asking.
+
+A feature layer is built on its base: a machine with features gets
+its layer anew with the machine, on the new base.
+
+# repair
+## What it sets up anew
+At once, without asking:
+- the vm tools (qemu, virtiofsd, vhost-device-vsock) built into this
+  vmchamp: extracted anew into the cache and checked against their
+  sums. While a vm machine runs from them they are only checked.
+- the Include line in ~/.ssh/config: added if it is missing, moved to
+  the top if it is below a Host or Match line (there ssh reads it for
+  that block only).
+
+After asking (--yes: without, also without a terminal):
+- the builder vm: removed; the next vm build sets it up anew.
+- build containers a killed build left on the host's engines: only
+  vmchamp's (their label names this host, user and the run, which is
+  gone).
+- what older vmchamps left: files in the cache, project images and
+  package caches on the host's engine; and ssh entries of machines
+  that are gone.
+
+## What it never touches
+Machines, projects, their settings and homes. What gone projects left
+(their homes and settings) is the user's: vmchamp rm --leftovers
+removes it.
+
+# uninstall
+## What it removes
+Everything this vmchamp keeps on the host: the machines, the base
+images and feature layers it built, its boot volumes, the builder vm,
+the cache (base disks, downloads, logs), the config (settings, rules,
+features, groups), the data (the machines' homes, the root key),
+~/.ssh/vmchamp and the Include line it put in ~/.ssh/config. With
+VMCHAMP_DIR set, that dir's.
+
+It lists all of it with sizes first, then asks: "This removes all of
+the above, for good. Type uninstall to go on:". Anything but the word
+removes nothing. --yes is the only way around the question (for
+scripts); the list is printed then too.
+
+## What it leaves
+- this vmchamp itself: it says how to remove it (rm, or the package
+  manager that installed it).
+- on an engine, whatever this setup did not make: other users' and
+  other setups' (another VMCHAMP_DIR) containers and images.
+- the AppArmor profile for virtiofsd, if you put it in /etc: it says
+  the commands.
+- with --keep-homes, the machines' homes (your files there, a cloned
+  repo: push it first, else it goes too).
+
+## Running machines
+It refuses while a machine runs: stop them (vmchamp stop), or --stop
+stops and removes them too.

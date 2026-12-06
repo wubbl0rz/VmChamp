@@ -1,0 +1,552 @@
+package filtertui
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/wubbl0rz/VmChamp/internal/blocks"
+	"github.com/wubbl0rz/VmChamp/internal/egress"
+)
+
+var srcs = []egress.GroupSource{egress.Shipped(nil, "")}
+
+const sample = `# my rules
+allow name/https github.com:@https  # CI
+allow name/https @pypi:@https # pip
+
+group @office
+  include 10.10.0.0/16
+deny ip/tcp @private:@allports
+allow ip/tcp 10.0.0.5/32:8080
+# allow name/https @npm:@https  # later
+#   allow name/https example.com:@https   # an example, not a rule
+allow bogus
+`
+
+// fakeEnv is an Env in memory.
+type fakeEnv struct {
+	file    []byte
+	timed   []egress.TimedRule
+	ended   []string
+	blks    []blocks.Target
+	writes  int
+	global  []byte
+	gwrites int
+	users   map[string][]string
+}
+
+func (e *fakeEnv) ReadGlobal() ([]byte, error) { return bytes.Clone(e.global), nil }
+func (e *fakeEnv) WriteGlobal(b []byte) error {
+	e.global = bytes.Clone(b)
+	e.gwrites++
+	return nil
+}
+func (e *fakeEnv) GroupUsers(names []string) map[string][]string {
+	out := map[string][]string{}
+	for _, n := range names {
+		out[n] = e.users[n]
+	}
+	return out
+}
+
+func (e *fakeEnv) ReadRules() ([]byte, error) { return bytes.Clone(e.file), nil }
+func (e *fakeEnv) WriteRules(b []byte) error {
+	e.file = bytes.Clone(b)
+	e.writes++
+	return nil
+}
+func (e *fakeEnv) Timed() []egress.TimedRule { return e.timed }
+func (e *fakeEnv) EndTimed(ts []string) error {
+	e.ended = append(e.ended, ts...)
+	e.timed = slices.DeleteFunc(e.timed, func(t egress.TimedRule) bool { return slices.Contains(ts, t.Text) })
+	return nil
+}
+func (e *fakeEnv) Blocks() []blocks.Target { return e.blks }
+
+var now = time.Date(2026, 12, 5, 18, 0, 0, 0, time.UTC)
+
+func newModel(t *testing.T, env *fakeEnv, focus Pane) Model {
+	t.Helper()
+	m, err := New(Config{Name: "myproj", Mode: "filtered", Running: true, Template: "# template\n", Fixed: srcs, Focus: focus, Now: func() time.Time { return now }}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
+	return mm.(Model)
+}
+
+// keyMsg is the key message of k: a name (tab, enter, esc, up, down,
+// shift+up, shift+down, home, end, ctrl+c) or text typed.
+func keyMsg(k string) tea.KeyMsg {
+	named := map[string]tea.KeyType{"tab": tea.KeyTab, "enter": tea.KeyEnter, "esc": tea.KeyEsc, "up": tea.KeyUp, "down": tea.KeyDown,
+		"shift+up": tea.KeyShiftUp, "shift+down": tea.KeyShiftDown, "home": tea.KeyHome, "end": tea.KeyEnd, "ctrl+c": tea.KeyCtrlC, "backspace": tea.KeyBackspace}
+	if t, ok := named[k]; ok {
+		return tea.KeyMsg{Type: t}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+}
+
+// press sends the keys to m; the last command's message tells whether
+// it quit.
+func press(m Model, keys ...string) (Model, bool) {
+	quit := false
+	for _, k := range keys {
+		m.done = false
+		mm, _ := m.Update(keyMsg(k))
+		m = mm.(Model)
+		quit = m.done
+	}
+	return m, quit
+}
+
+func texts(m Model) []string {
+	var out []string
+	for _, it := range m.items {
+		s := it.Text
+		if it.Off {
+			s = "off " + s
+		}
+		if it.Timed {
+			s = "timed " + s
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// The rows of a file: rules, off rules (# allow …, not an example
+// indented in a comment), broken lines; and back unchanged.
+func TestLoadBuildRoundTrip(t *testing.T) {
+	items := load([]byte(sample), srcs, nil)
+	got := texts(Model{items: items})
+	want := []string{"allow name/https github.com:@https", "allow name/https @pypi:@https", "deny ip/tcp @private:@allports",
+		"allow ip/tcp 10.0.0.5/32:8080", "off allow name/https @npm:@https", "allow bogus"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("rows %q", got)
+	}
+	if items[0].Note != "CI" || items[4].Note != "later" || items[5].Err == "" {
+		t.Errorf("notes/errors: %+v", items)
+	}
+	if b := build([]byte(sample), items, items); string(b) != sample {
+		t.Errorf("round trip:\n%s", b)
+	}
+	// A file without a last newline gets one only where it changes.
+	if b := build([]byte("allow ip/tcp 1.2.3.4/32:22"), nil, nil); string(b) != "allow ip/tcp 1.2.3.4/32:22\n" {
+		t.Errorf("%q", b)
+	}
+}
+
+// Edits keep every other line: a deleted rule loses its line, a changed
+// one is written anew, a new one goes after the row above it, moved
+// rows swap their lines, an off rule is written as a comment.
+func TestBuildChanges(t *testing.T) {
+	read := load([]byte(sample), srcs, nil)
+	items := slices.Clone(read)
+	items[1].Note = "pip and uv"            // changed
+	items[4].Off = false                    // on
+	items = slices.Delete(items, 5, 6)      // bogus goes
+	items[2], items[3] = items[3], items[2] // moved
+	items = slices.Insert(items, 1, Item{Text: "allow name/https a.org:@https", orig: -1})
+	items = slices.Insert(items, 0, Item{Text: "deny name/https ads.org:@https", Off: true, orig: -1})
+	got := string(build([]byte(sample), read, items))
+	want := `# my rules
+# deny name/https ads.org:@https
+allow name/https github.com:@https  # CI
+allow name/https a.org:@https
+allow name/https @pypi:@https  # pip and uv
+
+group @office
+  include 10.10.0.0/16
+allow ip/tcp 10.0.0.5/32:8080
+deny ip/tcp @private:@allports
+allow name/https @npm:@https  # later
+#   allow name/https example.com:@https   # an example, not a rule
+`
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	// Into a file without rules: at the end, after a blank line if it
+	// ends in a group.
+	b := []byte("# x\ngroup @a\n  include 10.0.0.0/8\n")
+	got = string(build(b, nil, []Item{{Text: "allow ip/tcp @a:22", orig: -1}}))
+	if got != "# x\ngroup @a\n  include 10.0.0.0/8\n\nallow ip/tcp @a:22\n" {
+		t.Errorf("%q", got)
+	}
+}
+
+// Nothing is written before Shift+S; the header counts; S writes as
+// build does, comments kept.
+func TestStagingAndSave(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample)}
+	m := newModel(t, env, RulesPane)
+	m, _ = press(m, "down", "d")
+	if env.writes != 0 || !m.Dirty() || !strings.Contains(m.header(), "−1") {
+		t.Fatalf("staged: writes %d, header %q", env.writes, m.header())
+	}
+	m, _ = press(m, "t") // the row now at the cursor: deny @private, off
+	if !m.items[1].Off || !strings.Contains(ansiStrip(m.header()), "+1 −1") {
+		t.Fatalf("toggle: %q %q", texts(m), ansiStrip(m.header()))
+	}
+	m, _ = press(m, "S")
+	if env.writes != 1 || m.Dirty() || m.flash != "saved" {
+		t.Fatalf("save: writes %d dirty %v flash %q", env.writes, m.Dirty(), m.flash)
+	}
+	if !strings.Contains(string(env.file), "# my rules\n") || strings.Contains(string(env.file), "@pypi") || !strings.Contains(string(env.file), "# deny ip/tcp @private:@allports\n") {
+		t.Errorf("file:\n%s", env.file)
+	}
+	// Nothing changed: no write.
+	m, _ = press(m, "S")
+	if env.writes != 1 || m.flash != "nothing changed" {
+		t.Errorf("again: %d %q", env.writes, m.flash)
+	}
+}
+
+// Moving rows only: "~order"; Shift+↑ on the first file rule below a
+// timed one does nothing.
+func TestMoveOrder(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample), timed: []egress.TimedRule{{Text: "allow name/https x.org:@https", Until: now.Add(8 * time.Minute)}}}
+	m := newModel(t, env, RulesPane)
+	m, _ = press(m, "down", "shift+up")
+	if m.items[0].Timed != true || m.Dirty() {
+		t.Fatalf("moved above a timed rule: %q", texts(m))
+	}
+	m, _ = press(m, "shift+down")
+	if !strings.Contains(m.header(), "~order") || m.cur[RulesPane] != 2 {
+		t.Fatalf("header %q cur %d", m.header(), m.cur[RulesPane])
+	}
+	if v := ansiStrip(m.View()); !strings.Contains(v, "t1  allow name/https x.org:@https") || !strings.Contains(v, "  8m  ") {
+		t.Errorf("timed row:\n%s", v)
+	}
+}
+
+// a adds an empty row, typed with completion: Tab takes the pick,
+// Enter too while the rule does not read; a rule that reads Enter takes
+// as it is.
+func TestAddWithCompletion(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample), blks: []blocks.Target{{Target: "files.example.net", Allow: "allow name/https files.example.net:@https", Count: 41, Last: now.Add(-13 * time.Second)}}}
+	m := newModel(t, env, RulesPane)
+	m, _ = press(m, "a")
+	if !m.editing || !m.adding || m.editAt != 1 {
+		t.Fatalf("a: editing %v at %d", m.editing, m.editAt)
+	}
+	if k, h := m.hint(); k != infoHint || !strings.Contains(h, "allow|deny") {
+		t.Errorf("empty hint %v %q", k, h)
+	}
+	_, items := m.suggestions()
+	if len(items) != 2 || items[0].text != "allow" {
+		t.Fatalf("first word: %+v", items)
+	}
+	m, _ = press(m, "tab") // allow + space
+	m, _ = press(m, "n")
+	if _, items := m.suggestions(); len(items) != 2 || items[0].text != "name/https" {
+		t.Fatalf("kinds: %+v", items)
+	}
+	m, _ = press(m, "enter") // not a rule yet: Enter takes the pick
+	if m.edit.Value() != "allow name/https " {
+		t.Fatalf("after kind: %q", m.edit.Value())
+	}
+	// At the target the blocked names come first, then the groups.
+	_, items = m.suggestions()
+	if len(items) < 3 || items[0].text != "files.example.net" || items[0].desc != "blocked 41×" || !slices.ContainsFunc(items, func(s sugg) bool { return s.text == "@pypi" }) {
+		t.Fatalf("targets: %+v", items[:min(3, len(items))])
+	}
+	if slices.ContainsFunc(items, func(s sugg) bool { return s.text == "@private" || s.text == "@https" }) {
+		t.Errorf("an address or port group for name/: %+v", items)
+	}
+	m, _ = press(m, "enter") // the blocked name, and the colon
+	if m.edit.Value() != "allow name/https files.example.net:" {
+		t.Fatalf("after target: %q", m.edit.Value())
+	}
+	_, items = m.suggestions()
+	if items[0].text != "@https" {
+		t.Errorf("ports: %+v", items)
+	}
+	// ↓ picks the next one; Tab takes it.
+	m, _ = press(m, "down", "tab")
+	if m.edit.Value() != "allow name/https files.example.net:"+items[1].text {
+		t.Fatalf("down+tab: %q", m.edit.Value())
+	}
+	m, _ = press(m, "backspace")
+	for range len(items[1].text) - 1 {
+		m, _ = press(m, "backspace")
+	}
+	m, _ = press(m, "@https  # docs")
+	if m.editErr != "" {
+		t.Fatalf("valid rule: %q", m.editErr)
+	}
+	m, _ = press(m, "enter") // reads: taken as it is
+	if m.editing || m.items[1].Text != "allow name/https files.example.net:@https" || m.items[1].Note != "docs" || m.flash != "added" {
+		t.Fatalf("taken: %+v", m.items[1])
+	}
+	// Staged: the blocked pane does not offer it any more.
+	if len(m.shownBlocks()) != 0 || env.writes != 0 {
+		t.Errorf("blocks %d writes %d", len(m.shownBlocks()), env.writes)
+	}
+}
+
+// Errors are those of the rule parser; a rule there already is one.
+func TestEditErrors(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample)}
+	m := newModel(t, env, RulesPane)
+	m, _ = press(m, "a", "allow name/https @pypy:@https")
+	if !strings.Contains(m.editErr, "@pypy: no such group") {
+		t.Errorf("group: %q", m.editErr)
+	}
+	m, _ = press(m, "esc")
+	if m.editing || len(m.items) != 6 || m.Dirty() {
+		t.Fatalf("esc drops the new row: %q", texts(m))
+	}
+	m, _ = press(m, "a", "allow name/https github.com:@https")
+	if m.editErr != "there already: rule 1" {
+		t.Errorf("dup: %q", m.editErr)
+	}
+	m, _ = press(m, "enter")
+	if !m.editing {
+		t.Errorf("a duplicate was taken")
+	}
+	m, _ = press(m, "esc", "home", "e") // edit rule 1 in place
+	if !m.editing || m.edit.Value() != "allow name/https github.com:@https  # CI" {
+		t.Fatalf("e: %q", m.edit.Value())
+	}
+	m, _ = press(m, "enter")
+	if m.Dirty() {
+		t.Errorf("unchanged edit is a change")
+	}
+}
+
+// Enter on a block stages its rule above the rule that denied it.
+func TestAllowBlock(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample), blks: []blocks.Target{
+		{Target: "10.0.0.9:22", Allow: "allow ip/tcp 10.0.0.9/32:22", Count: 3, Last: now.Add(-time.Minute), Rule: 3, RuleText: "deny ip/tcp @private:@allports"},
+		{Target: "new.org", Allow: "allow name/https new.org:@https", Count: 1, Last: now.Add(-time.Second)},
+	}}
+	m := newModel(t, env, BlockedPane)
+	if v := ansiStrip(m.View()); !strings.Contains(v, "new.org") || !strings.Contains(v, "1×  now") || !strings.Contains(v, "3×  1m") {
+		t.Fatalf("blocked pane:\n%s", v)
+	}
+	m, _ = press(m, "down", "enter") // newest first: the second is 10.0.0.9
+	if m.items[2].Text != "allow ip/tcp 10.0.0.9/32:22" || m.items[3].Text != "deny ip/tcp @private:@allports" {
+		t.Fatalf("above the deny: %q", texts(m))
+	}
+	m, _ = press(m, "enter")
+	if m.items[len(m.items)-1].Text != "allow name/https new.org:@https" {
+		t.Errorf("last: %q", texts(m))
+	}
+	if len(m.shownBlocks()) != 0 || env.writes != 0 {
+		t.Errorf("blocks %d writes %d", len(m.shownBlocks()), env.writes)
+	}
+}
+
+// Quit with changes asks: Esc back, n discards, y saves.
+func TestQuitAsks(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample)}
+	m := newModel(t, env, RulesPane)
+	m, quit := press(m, "q")
+	if !quit {
+		t.Fatal("q without changes did not quit")
+	}
+	m, _ = press(m, "d")
+	m, quit = press(m, "q")
+	if quit || !m.confirm || !strings.Contains(ansiStrip(m.View()), "Save the changes?") {
+		t.Fatalf("no question")
+	}
+	m, _ = press(m, "esc")
+	if m.confirm {
+		t.Fatal("esc")
+	}
+	_, quit = press(m, "q", "n")
+	if !quit || env.writes != 0 {
+		t.Fatalf("n: quit %v writes %d", quit, env.writes)
+	}
+	_, quit = press(m, "q", "y")
+	if !quit || env.writes != 1 {
+		t.Fatalf("y: quit %v writes %d", quit, env.writes)
+	}
+}
+
+// The file changed on disk since it was read: save asks; r reloads, y
+// overwrites.
+func TestSaveConflict(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample)}
+	m := newModel(t, env, RulesPane)
+	m, _ = press(m, "d")
+	env.file = append(env.file, "allow name/https other.org:@https\n"...)
+	m, _ = press(m, "S")
+	if !m.conflict || env.writes != 0 || !strings.Contains(ansiStrip(m.View()), "changed meanwhile") {
+		t.Fatalf("no question")
+	}
+	m, _ = press(m, "esc")
+	m, _ = press(m, "S", "r")
+	if m.Dirty() || m.items[len(m.items)-1].Text != "allow name/https other.org:@https" || env.writes != 0 {
+		t.Fatalf("reload: %q", texts(m))
+	}
+	m, _ = press(m, "d")
+	env.file = []byte("# changed\n" + sample)
+	m, _ = press(m, "S", "y")
+	if env.writes != 1 || strings.Contains(string(env.file), "# changed") || strings.Contains(string(env.file), "github.com") {
+		t.Errorf("overwrite:\n%s", env.file)
+	}
+	// From the quit question: it quits once overwritten.
+	m, _ = press(m, "d", "q")
+	env.file = append(env.file, "# x\n"...)
+	m, _ = press(m, "y")
+	if !m.conflict {
+		t.Fatal("no conflict from quit")
+	}
+	if _, quit := press(m, "y"); !quit {
+		t.Error("did not quit after the overwrite")
+	}
+}
+
+// Timed rules: delete ends them on save; e and t only say so.
+func TestTimed(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample), timed: []egress.TimedRule{{Text: "allow name/https x.org:@https", Until: now.Add(8 * time.Minute)}}}
+	m := newModel(t, env, RulesPane)
+	if k, h := m.hint(); k != infoHint || !strings.Contains(h, "8m") || !strings.Contains(h, "not editable") {
+		t.Errorf("hint %v %q", k, h)
+	}
+	m, _ = press(m, "e")
+	if m.editing {
+		t.Fatal("a timed rule is edited")
+	}
+	m, _ = press(m, "d", "S")
+	if !slices.Equal(env.ended, []string{"allow name/https x.org:@https"}) || env.writes != 0 {
+		t.Errorf("ended %q writes %d", env.ended, env.writes)
+	}
+}
+
+// Hints: ! for a rule that never matches and a shared host, the groups
+// written out dim, ✘ for a line that does not read.
+func TestHints(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample)}
+	m := newModel(t, env, RulesPane)
+	want := []struct {
+		k    hintKind
+		text string
+	}{{warnHint, "shared host github.com"}, {infoHint, "@pypi = pypi.org"}, {infoHint, "@private = "}, {warnHint, "never matches: rule 3 above"}, {infoHint, "@npm"}, {errHint, "want allow|deny"}}
+	for i, w := range want {
+		k, h := m.hint()
+		if k != w.k || !strings.Contains(h, w.text) {
+			t.Errorf("row %d: %v %q, want %v %q", i, k, h, w.k, w.text)
+		}
+		m, _ = press(m, "down")
+	}
+	if v := ansiStrip(m.View()); !strings.Contains(v, "⚠ 3") {
+		t.Errorf("no ⚠ 3:\n%s", v)
+	}
+}
+
+// Search narrows both panes; Esc clears it.
+func TestSearch(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample), blks: []blocks.Target{{Target: "pypi.org", Allow: "allow name/https pypi.org:@https", Count: 1, Last: now}}}
+	m := newModel(t, env, RulesPane)
+	m, _ = press(m, "/", "pyp", "enter")
+	if len(m.visible(RulesPane)) != 1 || len(m.visible(BlockedPane)) != 1 {
+		t.Fatalf("rules %d blocks %d", len(m.visible(RulesPane)), len(m.visible(BlockedPane)))
+	}
+	m, _ = press(m, "esc")
+	if m.search.Value() != "" || len(m.visible(RulesPane)) != 6 {
+		t.Errorf("esc: %q", m.search.Value())
+	}
+}
+
+// The layout by size, and L by hand.
+func TestLayout(t *testing.T) {
+	for _, c := range []struct {
+		w, h int
+		want string
+	}{{170, 30, "side"}, {150, 12, "side"}, {120, 30, "stacked"}, {149, 20, "tabs"}, {60, 40, "tabs"}} {
+		if got := autoLayout(c.w, c.h); got != c.want {
+			t.Errorf("%dx%d: %s, want %s", c.w, c.h, got, c.want)
+		}
+	}
+	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
+	m, _ = press(m, "L")
+	if m.layout() != "side" {
+		t.Errorf("L: %s", m.layout())
+	}
+	m, _ = press(m, "L", "L")
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	v := ansiStrip(mm.(Model).View())
+	if !strings.Contains(v, "╭─ rules ─ blocked ─") {
+		t.Errorf("tabs:\n%s", v)
+	}
+	for _, l := range strings.Split(v, "\n") {
+		if w := len([]rune(l)); w > 80 {
+			t.Errorf("line of %d: %q", w, l)
+		}
+	}
+	if n := strings.Count(v, "\n") + 1; n > 20 {
+		t.Errorf("%d lines", n)
+	}
+}
+
+// The texts are short: header, help line, flash.
+func TestQuietTexts(t *testing.T) {
+	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
+	v := ansiStrip(m.View())
+	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d del  S save  / find  ? keys", "/ find"} {
+		if !strings.Contains(v, s) {
+			t.Errorf("no %q in\n%s", s, v)
+		}
+	}
+	m, _ = press(m, "tab")
+	if v := ansiStrip(m.View()); !strings.Contains(v, " Enter allow  S save") || !strings.Contains(v, "nothing blocked yet") {
+		t.Errorf("blocked pane:\n%s", v)
+	}
+}
+
+// A new file starts as the template; nothing saved, nothing written.
+func TestNoFile(t *testing.T) {
+	env := &fakeEnv{}
+	m, err := New(Config{Name: "p", Mode: "filtered", Template: "# t\n# allow name/https @pypi:@https  # pip\n", Fixed: srcs, Now: func() time.Time { return now }}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.items) != 1 || !m.items[0].Off {
+		t.Fatalf("%q", texts(m))
+	}
+	m, _ = press(m, "S")
+	if env.writes != 0 {
+		t.Error("wrote the template unchanged")
+	}
+	m, _ = press(m, "t", "S")
+	if string(env.file) != "# t\nallow name/https @pypi:@https  # pip\n" {
+		t.Errorf("%q", env.file)
+	}
+}
+
+// The program on a pipe: keys in, the file written on S, quit on q.
+func TestProgram(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample)}
+	m := newModel(t, env, RulesPane)
+	r, w := io.Pipe()
+	go func() {
+		for _, k := range []string{"a", "allow name/https new.org:@https", "\r", "S", "q"} {
+			time.Sleep(50 * time.Millisecond)
+			w.Write([]byte(k))
+		}
+	}()
+	p := tea.NewProgram(m, tea.WithInput(r), tea.WithOutput(io.Discard), tea.WithContext(context.Background()))
+	done := make(chan error, 1)
+	go func() { _, err := p.Run(); done <- err }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		p.Kill()
+		t.Fatal("did not quit")
+	}
+	if !strings.Contains(string(env.file), "allow name/https github.com:@https  # CI\nallow name/https new.org:@https\n") {
+		t.Errorf("file:\n%s", env.file)
+	}
+}

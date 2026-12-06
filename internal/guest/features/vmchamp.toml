@@ -1,0 +1,27 @@
+summary = "vmchamp in the machine, for machines of its own (the host's vmchamp, at every start); the first inner start builds a base inside: minutes, GBs of disk"
+
+# Inner machines are containers of the machine's Docker or Podman, or
+# VMs on its /dev/kvm (vm with nested). vmchamp never turns either on
+# by itself. vm only: in a container machine Podman's containers get
+# no /proc and PID namespace of their own and cannot set sysctls
+# (no CAP_SYS_ADMIN; plan's podmanConf), so an inner machine (systemd
+# as PID 1) cannot run there; live 2026-12-05: the inner base build
+# already fails at netavark's sysctls.
+[requires]
+backend = ["vm"]
+hint = "a container machine cannot run machines of its own"
+any = [{ features = ["docker"] }, { features = ["podman"] }, { kvm = true }]
+
+# The binary is not in the layer: it is the guest binary the host
+# mounts read-only at /.vmchamp at every start (plan.GuestBin), so
+# it is always the host's version. Only the link is ours.
+[script]
+default = """
+ln -sfn /.vmchamp/vmchamp /usr/local/bin/vmchamp
+"""
+
+# Network mode filtered: an inner machine's first start builds its
+# base inside (the distro's image from Docker Hub, its packages from
+# the distro's mirrors); its features' hosts come on top.
+[filter]
+suggest = ["allow name/https @docker-hub:@https  # the base image of inner machines"]

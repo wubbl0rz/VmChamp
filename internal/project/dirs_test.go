@@ -1,0 +1,134 @@
+package project
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestDirsVMChampDir(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "/x/config")
+	t.Setenv("XDG_CACHE_HOME", "/x/cache")
+	t.Setenv("XDG_DATA_HOME", "/x/data")
+	t.Setenv(DirEnv, "/v/d/")
+	p := &Project{Name: "demo", Dir: "/src/demo"}
+	for _, c := range []struct {
+		name string
+		f    func() (string, error)
+		want string
+	}{
+		{"ConfigDir", ConfigDir, "/v/d/config"},
+		{"CacheDir", CacheDir, "/v/d/cache"},
+		{"DataDir", DataDir, "/v/d/data"},
+		{"ConfigFile", ConfigFile, "/v/d/config/config"},
+		{"FeaturesDir", FeaturesDir, "/v/d/config/features"},
+		{"GroupsFile", GroupsFile, "/v/d/config/groups"},
+		{"SettingsDir", SettingsDir, "/v/d/config/projects"},
+		{"HomesDir", HomesDir, "/v/d/data/home"},
+		{"KeysDir", KeysDir, "/v/d/data/keys"},
+		{"ProjectsCacheDir", ProjectsCacheDir, "/v/d/cache/projects"},
+		{"HomeDir", p.HomeDir, "/v/d/data/home/" + p.key()},
+		{"SettingsFile", p.SettingsFile, "/v/d/config/projects/" + p.key() + ".conf"},
+		{"RulesFile", p.RulesFile, "/v/d/config/projects/" + p.key() + ".rules"},
+		{"BlockedFile", p.BlockedFile, "/v/d/config/projects/" + p.key() + ".blocked"},
+		{"TimedRulesFile", p.TimedRulesFile, "/v/d/config/projects/" + p.key() + ".timed"},
+		{"BuildLogFile", p.BuildLogFile, "/v/d/cache/projects/" + p.key() + ".build.log"},
+	} {
+		got, err := c.f()
+		if err != nil || got != c.want {
+			t.Errorf("%s = %q, %v; want %q", c.name, got, err, c.want)
+		}
+	}
+	// What netd derives from the rules path stays beside it.
+	rules, _ := p.RulesFile()
+	if got := GroupsFileOfRules(rules); got != "/v/d/config/groups" {
+		t.Errorf("GroupsFileOfRules = %q", got)
+	}
+	if got := FeaturesDirOfRules(rules); got != "/v/d/config/features" {
+		t.Errorf("FeaturesDirOfRules = %q", got)
+	}
+	if got, want := SettingsOfRules(rules), "/v/d/config/projects/"+p.key()+".conf"; got != want {
+		t.Errorf("SettingsOfRules = %q, want %q", got, want)
+	}
+}
+
+func TestDirsXDG(t *testing.T) {
+	t.Setenv(DirEnv, "")
+	t.Setenv("XDG_CONFIG_HOME", "/x/config")
+	t.Setenv("XDG_CACHE_HOME", "/x/cache")
+	t.Setenv("XDG_DATA_HOME", "/x/data")
+	for _, c := range []struct {
+		name string
+		f    func() (string, error)
+		want string
+	}{
+		{"ConfigDir", ConfigDir, "/x/config/vmchamp"},
+		{"CacheDir", CacheDir, "/x/cache/vmchamp"},
+		{"DataDir", DataDir, "/x/data/vmchamp"},
+		{"KeysDir", KeysDir, "/x/data/vmchamp/keys"},
+		{"ProjectsCacheDir", ProjectsCacheDir, "/x/cache/vmchamp/projects"},
+	} {
+		got, err := c.f()
+		if err != nil || got != c.want {
+			t.Errorf("%s = %q, %v; want %q", c.name, got, err, c.want)
+		}
+	}
+	// Neither set: under HOME.
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("HOME", "/h")
+	if got, _ := ConfigDir(); got != "/h/.config/vmchamp" {
+		t.Errorf("ConfigDir = %q", got)
+	}
+	if got, _ := DataDir(); got != "/h/.local/share/vmchamp" {
+		t.Errorf("DataDir = %q", got)
+	}
+}
+
+func TestDirsRelative(t *testing.T) {
+	t.Setenv(DirEnv, "rel/dir")
+	p := &Project{Name: "demo", Dir: "/src/demo"}
+	for name, f := range map[string]func() (string, error){
+		"ConfigDir": ConfigDir, "CacheDir": CacheDir, "DataDir": DataDir,
+		"RulesFile": p.RulesFile, "BuildLogFile": p.BuildLogFile, "HomeDir": p.HomeDir,
+	} {
+		if got, err := f(); err == nil || !strings.Contains(err.Error(), "VMCHAMP_DIR") {
+			t.Errorf("%s = %q, %v; want an error naming VMCHAMP_DIR", name, got, err)
+		}
+	}
+}
+
+// TestDirsOnlyHere: no other source reads the XDG dirs of vmchamp's
+// files, or asks Go for the user's cache or config dir: all go through
+// ConfigDir, CacheDir and DataDir, else VMCHAMP_DIR would miss them.
+func TestDirsOnlyHere(t *testing.T) {
+	bad := regexp.MustCompile(`(Getenv|LookupEnv)\("XDG_(CONFIG|CACHE|DATA)_HOME"\)|os\.User(Cache|Config)Dir\(`)
+	root := filepath.Join("..", "..")
+	for _, top := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			if filepath.ToSlash(path) == "../../internal/project/dirs.go" {
+				return nil
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for i, line := range strings.Split(string(b), "\n") {
+				if bad.MatchString(line) {
+					t.Errorf("%s:%d: %s: use project.ConfigDir, CacheDir or DataDir", path, i+1, strings.TrimSpace(line))
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

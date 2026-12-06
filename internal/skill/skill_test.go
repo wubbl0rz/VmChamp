@@ -1,0 +1,86 @@
+package skill
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// Both skills follow the Agent Skills spec (agentskills.io/specification):
+// frontmatter with name (1-64 of [a-z0-9-], no leading, trailing or
+// double -, the dir's name) and description (1-1024 characters), no other
+// keys (claude.ai and the Skills API reject unknown ones), a body under
+// 500 lines. The values are plain YAML scalars on one line each, so
+// nothing in them may make YAML read them otherwise.
+func TestFrontmatter(t *testing.T) {
+	nameRE := regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	for kind, s := range map[string]string{"machine": Machine, "host": Host} {
+		t.Run(kind, func(t *testing.T) {
+			rest, ok := strings.CutPrefix(s, "---\n")
+			if !ok {
+				t.Fatal("no frontmatter at the start")
+			}
+			front, body, ok := strings.Cut(rest, "\n---\n")
+			if !ok {
+				t.Fatal("frontmatter does not end")
+			}
+			keys := map[string]string{}
+			for _, l := range strings.Split(front, "\n") {
+				k, v, ok := strings.Cut(l, ": ")
+				if !ok {
+					t.Fatalf("not a key: value line: %q", l)
+				}
+				if _, dup := keys[k]; dup {
+					t.Errorf("key %s twice", k)
+				}
+				keys[k] = v
+				if strings.Contains(v, ": ") || strings.Contains(v, " #") || strings.ContainsAny(v[:1], "[]{}'\"&*!|>%@`#,?:-") || v != strings.TrimSpace(v) {
+					t.Errorf("%s is not a plain YAML scalar: %q", k, v)
+				}
+			}
+			if len(keys) != 2 || keys["name"] == "" || keys["description"] == "" {
+				t.Errorf("want exactly name and description, got %q", keys)
+			}
+			if n := keys["name"]; n != Name || len(n) > 64 || !nameRE.MatchString(n) {
+				t.Errorf("name %q: want %q", n, Name)
+			}
+			if n := utf8.RuneCountInString(keys["description"]); n > 1024 {
+				t.Errorf("description has %d characters, more than 1024", n)
+			}
+			if n := strings.Count(body, "\n"); n >= 500 {
+				t.Errorf("body has %d lines, 500 or more", n)
+			}
+			if !strings.HasSuffix(body, "\n") || strings.TrimSpace(body) == "" {
+				t.Error("body empty or without a final newline")
+			}
+		})
+	}
+}
+
+// The machine skill names what the agent may need to find it by, and
+// tells it never to get around the network rules.
+func TestMachineContent(t *testing.T) {
+	_, rest, _ := strings.Cut(Machine, "description: ")
+	desc, _, _ := strings.Cut(rest, "\n")
+	for _, w := range []string{"vmchamp", "vmchamp-info", "filtered", "pip", "npm", "git", "curl", "network rules", "docker", "port forward", "clipboard", "editor"} {
+		if !strings.Contains(strings.ToLower(desc), w) {
+			t.Errorf("description lacks the trigger %q", w)
+		}
+	}
+	for _, w := range []string{
+		"vmchamp-info --json", "vmchamp-open", "vmchamp-copy", "vmchamp-forward [hostport:]port", "--stop", "--list",
+		"vmchamp filter add allow name/https pypi.org:@https", "vmchamp filter add --top", "allow ip/tcp github.com:@ssh", "allow ip/tcp @host:5432",
+		"Do NOT try to get around it", "never add, approve or edit rules", "vmchamp setup", "ssh NAME.root", "IPv6",
+	} {
+		if !strings.Contains(Machine, w) {
+			t.Errorf("the machine skill lacks %q", w)
+		}
+	}
+	// Not the old ways: vmchamp-install and vmchamp edit --rules are gone.
+	for _, w := range []string{"vmchamp-install", "edit --rules"} {
+		if strings.Contains(Machine, w) || strings.Contains(Host, w) {
+			t.Errorf("a skill still names %q", w)
+		}
+	}
+}

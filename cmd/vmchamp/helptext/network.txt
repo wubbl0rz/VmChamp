@@ -1,0 +1,121 @@
+# The network modes
+The network mode is what the machine reaches:
+    all       the internet, the LAN, and the host's localhost at
+              the host alias 10.0.2.254. docker's default.
+    internet  the internet only, not the LAN or the host. vm's
+              default.
+    filtered  only what this project's network rules allow:
+              vmchamp help filter. No proxy, nothing to set up in
+              the machine.
+    closed    nothing at all: no network card, no DNS.
+setup asks it. vmchamp network shows or changes it without
+questions, so it works from a script too.
+
+# Changing the mode
+vmchamp network MODE changes the setting, as setup does.
+
+Between all, internet and filtered a running machine switches at
+once, on vm and on docker alike. Only the helper's rules change.
+Connections the new mode refuses end; into filtered, all of them
+end. setup and start say so: "network filtered → internet, applied
+now". The machine's prompt and vmchamp-info show the new mode in a
+new shell.
+
+Into or out of closed a running machine cannot switch: closed has
+no network card and no helper. The setting is saved, and vmchamp
+stop, then start, applies it. A stopped machine gets any new mode
+at its next start, without a new machine.
+
+# Only for a while
+vmchamp network MODE --for DURATION switches only for a while:
+    vmchamp network internet --for 10m
+DURATION is 1m to 24h, as 10m, 1h or 1h30m. The setting stays. When
+the time is up, the machine goes back to its own mode by itself.
+The helper on the host keeps the time, so vmchamp need not run then.
+
+It works only for a running machine, and never into or out of
+closed. A stop or a new start ends it early, as does any other
+switch. vmchamp network with the machine's own mode ends it too.
+
+vmchamp network shows a timed switch with its end, the time left and
+the mode after:
+    internet until 14:32 (7 min left), then filtered
+In the machine the prompt shows it after user@machine, in the
+mode's color, with its end in the machine's local time:
+(internet until 14:32). vmchamp-info says it too. vmchamp status
+shows the time left. Only the host can switch: nothing in the
+machine changes its network.
+
+# vmchamp's own network
+In modes all, internet and filtered the machine is on vmchamp's own
+network, on vm and on docker alike. A helper on the host, vmchamp
+netd, lets through what the mode allows. In internet that is only
+public addresses: not the LAN, not the host or its localhost. The
+bridge log names what it refused (vmchamp logs --bridge). start
+checks that the machine cannot reach the LAN.
+
+The machine's network is 10.0.2.0/24: the helper at 10.0.2.1 as
+gateway and DNS, the machine at 10.0.2.15, the host alias at .254.
+The host may be on 10.0.2.0/24 itself, or route it: inside another
+vmchamp machine, behind VirtualBox's or QEMU's NAT, on many cloud
+and CI machines. Then a machine gets the first of 10.0.3.0/24,
+10.0.4.0/24, 10.0.5.0/24, 172.16.2.0/24 and 172.16.3.0/24 that
+clashes with none of the host's networks. It keeps it while it does
+not clash. vmchamp status shows it at the network.
+
+# DNS
+The helper's DNS uses the host's resolver in all and internet. In
+all it also gives the LAN's and the host's names, as ssh nas or
+printer.local. In internet it gives none of them:
+  - reverse lookups of private and other special addresses, of the
+    host's own, of .local, home.arpa and single-label names (as
+    _gateway or the host's name) do not exist (NXDOMAIN). So the
+    host asks nothing on its LAN for the machine.
+  - no answer gives a private or other special address, nor the
+    host's own. Such addresses are left out. A name that has only
+    those does not exist: the names a router gives LAN addresses, a
+    public name that points into the LAN.
+In filtered the DNS answers only the names the rules allow:
+vmchamp help filter, "Names and DNS".
+
+# The host alias
+Through the host alias a machine reaches what listens on the host's
+localhost: in mode all, and in filtered with a rule for @host. It
+never reaches the ssh port of a vmchamp machine, its own or
+another's: that would reach their sshd with your forwarded ssh
+agent. Nor a port of vmchamp-forward, as another project's dev
+server or database. The helper refuses those, and the bridge log
+says so.
+
+# Containers
+A container has no network of the engine's: the helper reaches it
+through a tap device in it. For that every container gets
+/dev/net/tun and NET_ADMIN in its own network namespace, in every
+mode, so that its mode can change in place. It never gets
+CAP_SYS_ADMIN. In closed no helper runs: a tap its root makes has
+nobody at the other end.
+
+So the engine's host needs /dev/net/tun (sudo modprobe tun).
+Rootless Podman needs one you may read and write. Without it no
+container machine starts, and vmchamp status says so.
+
+# Network mode closed
+In mode closed the machine has no network of its own and nothing
+gets out: start checks that. Packages come only from the image, or
+you copy them in through /work or scp. vmchamp-open, vmchamp-copy
+and vmchamp-forward still work, through the helper on the host.
+Editors whose remote server downloads from its vendor need the
+editor to upload it: vmchamp-open --help in the machine.
+
+On vm, closed has no network card: ssh goes over a vsock device.
+vmchamp embeds it: vmchamp help setup, "The backend vm".
+
+# The clock
+A VM keeps its own clock, and no mode runs NTP in it. A VM that
+stood still, because the host slept or it was paused, would stay
+behind. So the helper on the host sets the VM's clock to the host's
+whenever it is off by more than 2 seconds. It checks once the VM
+answers after a start, a reboot or a pause, when the host wakes up
+or its clock jumps, and every 15 minutes anyway. This is the VM's
+only time sync, in every network mode. The bridge log says when it
+set the clock. A container has the host's clock.

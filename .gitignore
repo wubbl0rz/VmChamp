@@ -1,6 +1,11 @@
-bin
-obj
-build
-build_*
-.idea
-Folder.DotSettings.user
+build/
+/vmchamp
+.claude/worktrees/
+/internal/engine/vmassets/*.tar.xz
+/tools/qemu-static/dl/
+/tools/qemu-static/out/
+/cmd/vmchamp/vmchamp
+# The maintainer's own, not part of the repository
+/docs/
+/.claude/
+/mise.toml

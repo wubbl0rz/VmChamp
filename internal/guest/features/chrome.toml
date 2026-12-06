@@ -1,0 +1,63 @@
+summary = "Google Chrome from Google's repository (Arch: Arch's chromium); chromium is the command everywhere"
+
+# Its sandbox is a user namespace (chrome-sandbox, setuid root, is
+# stripped without sudo).
+[requires]
+userns = true
+
+[packages]
+debian = ["google-chrome-stable"]
+fedora = ["google-chrome-stable"]
+rhel = ["google-chrome-stable"]
+arch = ["chromium"]
+
+# Named chrome, not google-chrome: the package's own repository file
+# (the script removes it) has the dnf id google-chrome.
+[[repos.debian]]
+name = "chrome"
+url = "https://dl.google.com/linux/chrome-stable/deb/"
+suites = "stable"
+components = "main"
+key = "https://dl.google.com/linux/linux_signing_key.pub"
+fingerprint = "EB4C 1BFD 4F04 2F6D DDCC EC91 7721 F63B D38B 4796"
+
+[[repos.fedora]]
+name = "chrome"
+url = "https://dl.google.com/linux/chrome/rpm/stable/$basearch"
+key = "https://dl.google.com/linux/linux_signing_key.pub"
+fingerprint = "EB4C 1BFD 4F04 2F6D DDCC EC91 7721 F63B D38B 4796"
+
+[[repos.rhel]]
+name = "chrome"
+url = "https://dl.google.com/linux/chrome/rpm/stable/$basearch"
+key = "https://dl.google.com/linux/linux_signing_key.pub"
+fingerprint = "EB4C 1BFD 4F04 2F6D DDCC EC91 7721 F63B D38B 4796"
+
+[script]
+default = """
+# Arch: its chromium package has the command.
+[ -e /usr/bin/google-chrome ] || exit 0
+# Google's package adds its own source for the same repository, with
+# its own key file (google-chrome.sources, google-chrome.repo; again at
+# upgrades and from /etc/cron.daily/google-chrome while repo_add_once
+# is true): vmchamp's, with the pinned key, is the one.
+d=/etc/default/google-chrome
+if grep -q '^[[:space:]]*repo_add_once=' $d 2>/dev/null; then
+  sed -i 's/^[[:space:]]*repo_add_once=.*/repo_add_once="false"/' $d
+else
+  echo 'repo_add_once="false"' >> $d
+fi
+rm -f /etc/apt/sources.list.d/google-chrome.sources /etc/yum.repos.d/google-chrome.repo
+# chromium runs Chrome, unless there is a chromium already.
+l=/usr/local/bin/chromium
+if [ ! -e $l ] && [ ! -L $l ] && ! command -v chromium >/dev/null 2>&1; then
+  mkdir -p /usr/local/bin
+  ln -s /usr/bin/google-chrome $l
+fi
+"""
+
+# Network mode filtered: Google's repository (Arch's chromium comes
+# from Arch's mirrors, @arch).
+[filter]
+groups = { chrome = ["dl.google.com"] }
+suggest = ["allow name/https @chrome:@https  # Chrome's package updates"]

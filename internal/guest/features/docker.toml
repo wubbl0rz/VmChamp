@@ -1,0 +1,96 @@
+summary = "Docker Engine with compose and buildx; the user joins group docker"
+services = ["docker"]
+groups = ["docker"]
+
+# dockerd cannot run without CAP_SYS_ADMIN, which a container machine
+# has not: vm only.
+[requires]
+backend = ["vm"]
+hint = "in a container take podman (docker as its alias)"
+
+[[sources.ubuntu]]
+name = "docker-ce from download.docker.com"
+probe = "https://download.docker.com/linux/ubuntu/dists/$codename/Release"
+packages = ["docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"]
+
+[[sources.ubuntu.repos]]
+name = "docker-ce"
+url = "https://download.docker.com/linux/ubuntu"
+components = "stable"
+key = "https://download.docker.com/linux/ubuntu/gpg"
+fingerprint = "9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88"
+
+[[sources.ubuntu]]
+name = "Ubuntu's docker.io (Docker has no packages for this release yet)"
+packages = ["docker.io", "docker-compose-v2", "docker-buildx"]
+
+[[sources.debian]]
+name = "docker-ce from download.docker.com"
+probe = "https://download.docker.com/linux/debian/dists/$codename/Release"
+packages = ["docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"]
+
+[[sources.debian.repos]]
+name = "docker-ce"
+url = "https://download.docker.com/linux/debian"
+components = "stable"
+key = "https://download.docker.com/linux/debian/gpg"
+fingerprint = "9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88"
+
+[[sources.debian]]
+name = "Debian's docker.io (Docker has no packages for this release)"
+packages = ["docker.io", "docker-cli", "docker-compose", "docker-buildx"]
+
+[[sources.fedora]]
+name = "docker-ce from download.docker.com"
+probe = "https://download.docker.com/linux/fedora/$version_id/$arch/stable/repodata/repomd.xml"
+packages = ["docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"]
+
+[[sources.fedora.repos]]
+name = "docker-ce"
+url = "https://download.docker.com/linux/fedora/$releasever/$basearch/stable"
+key = "https://download.docker.com/linux/fedora/gpg"
+fingerprint = "060A 61C5 1B55 8A7F 742B 77AA C52F EB6B 621E 9F35"
+
+[[sources.fedora]]
+name = "Fedora's moby-engine (Docker has no packages for this release)"
+packages = ["moby-engine", "docker-cli", "docker-compose", "docker-buildx"]
+
+[[sources.rhel]]
+name = "docker-ce from download.docker.com"
+probe = "https://download.docker.com/linux/rhel/$major/$arch/stable/repodata/repomd.xml"
+packages = ["docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"]
+
+[[sources.rhel.repos]]
+name = "docker-ce"
+url = "https://download.docker.com/linux/rhel/$releasever/$basearch/stable"
+key = "https://download.docker.com/linux/rhel/gpg"
+fingerprint = "060A 61C5 1B55 8A7F 742B 77AA C52F EB6B 621E 9F35"
+
+[[sources.arch]]
+name = "Arch's docker"
+packages = ["docker", "docker-compose", "docker-buildx"]
+
+# ''' is a literal string: its backslashes (printf's \n) as they are.
+[script]
+default = '''
+# Docker's networks in the machine (docker0, compose's) in 10.123.0.0/16,
+# not Docker's defaults (172.17-31, 192.168), which would hide the
+# host's networks there. Only if there is no daemon.json: yours stays.
+f=/etc/docker/daemon.json
+[ ! -e $f ] || exit 0
+mkdir -p /etc/docker
+printf '%s\n' '{' '  "bip": "10.123.0.1/24",' '  "default-address-pools": [{"base": "10.123.0.0/16", "size": 24}]' '}' > $f
+# The service started already (services come first).
+if command -v systemctl >/dev/null 2>&1; then systemctl try-restart docker.service >/dev/null 2>&1 || true; fi
+'''
+
+# Network mode filtered: @docker-ce is Docker's package repository;
+# @docker-hub (and @ghcr, @quay) are vmchamp's.
+[filter]
+suggest = [
+  "allow name/https @docker-ce:@https  # Docker's package updates",
+  "allow name/https @docker-hub:@https  # docker pull from Docker Hub",
+]
+
+[filter.groups]
+docker-ce = ["download.docker.com"]

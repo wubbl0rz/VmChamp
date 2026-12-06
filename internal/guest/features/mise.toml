@@ -1,0 +1,44 @@
+summary = "mise (tools and runtimes: node, python, go, …) from mise's own repository (Arch's package there), active in every interactive bash"
+
+[packages]
+debian = ["mise"]
+fedora = ["mise"]
+rhel = ["mise"]
+arch = ["mise"]
+
+[[repos.debian]]
+name = "mise"
+url = "https://mise.jdx.dev/deb"
+suites = "stable"
+components = "main"
+key = "https://mise.jdx.dev/gpg-key.pub"
+fingerprint = "2485 3EC9 F655 CE80 B48E 6C3A 8B81 C9D1 7413 A06D"
+
+[[repos.fedora]]
+name = "mise"
+url = "https://mise.jdx.dev/rpm"
+key = "https://mise.jdx.dev/gpg-key.pub"
+fingerprint = "2485 3EC9 F655 CE80 B48E 6C3A 8B81 C9D1 7413 A06D"
+
+[[repos.rhel]]
+name = "mise"
+url = "https://mise.jdx.dev/rpm"
+key = "https://mise.jdx.dev/gpg-key.pub"
+fingerprint = "2485 3EC9 F655 CE80 B48E 6C3A 8B81 C9D1 7413 A06D"
+
+# ''' is a literal string: its backslashes (printf's \n) as they are.
+[script]
+default = '''
+# mise active in every interactive bash: a snippet of vmchamp's bashrc
+# (/etc/vmchamp/bashrc sources /etc/vmchamp/bash.d/*.sh); no bashrc of
+# the distro's is changed.
+mkdir -p /etc/vmchamp/bash.d
+printf '%s\n' 'command -v mise >/dev/null && eval "$(mise activate bash)"' > /etc/vmchamp/bash.d/50-mise.sh
+'''
+
+# Network mode filtered: mise itself (its packages, version lists),
+# not the downloads of the tools it installs (GitHub, the tools' own
+# hosts: vmchamp filter blocked shows them).
+[filter]
+groups = { mise = ["mise.jdx.dev", "mise-versions.jdx.dev"] }
+suggest = ["allow name/https @mise:@https  # mise's package updates and version lists"]

@@ -1,0 +1,27 @@
+# What a scratch machine is
+A scratch machine is a machine without a project, for trying
+something out. No directory is mounted and there is no /work: ssh
+lands in its home. The home lives on the host, as a project's does.
+Its settings and network rules live on the host too, beside the
+projects'.
+
+Everything else works as for a project's machine. The other
+commands take its name: vmchamp stop try, vmchamp setup try,
+vmchamp network internet try. vmchamp ls --scratch lists them.
+
+# Making one
+Without a name, scratch makes one: scratch-, then 4 hex digits. A
+name is lowercase letters, digits, - and _, at most 32.
+
+If there is no scratch machine of that name, setup runs first and
+proposes the name. For a new scratch machine it proposes the
+smallest size: 2 CPUs and 4 GiB if the host has them. Then scratch
+starts it as start does. Without a terminal setup cannot ask, and
+scratch fails.
+
+# When it goes away
+A scratch machine stays until you remove it. stop keeps all of it,
+as for any machine. vmchamp rm NAME removes the machine, its home,
+its settings and its rules, after asking: everything in it is lost.
+vmchamp rm --all removes, without asking, what is left of scratch
+machines whose machine is gone: their settings and homes.

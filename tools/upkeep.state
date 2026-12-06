@@ -1,0 +1,9 @@
+# tools/upkeep.sh's state: review dates and hashes (key=value).
+# Changed by tools/upkeep.sh --reviewed; commit it.
+advisories_accepted=RUSTSEC-2021-0145,RUSTSEC-2024-0404,RUSTSEC-2026-0009,RUSTSEC-2026-0097,RUSTSEC-2026-0574,RUSTSEC-2026-0575,RUSTSEC-2026-0576,RUSTSEC-2026-0577,RUSTSEC-2026-0578,RUSTSEC-2026-0579,RUSTSEC-2026-0580,RUSTSEC-2026-0581,RUSTSEC-2026-0582
+advisories_reviewed=2026-12-05
+claude_code_hosts=api.anthropic.com,bridge.claudeusercontent.com,browser-intake-us5-datadoghq.com,claude.ai,claude.com,code.claude.com,downloads.claude.ai,formulae.brew.sh,*.frame.claudeusercontent.com,github.com,*.hcaptcha.com,hcaptcha.com,http-intake.logs.us5.datadoghq.com,mcp-proxy.anthropic.com,platform.claude.com,raw.githubusercontent.com,registry.npmjs.org,*-review.googlesource.com,sso.claude.com,storage.googleapis.com
+claude_code_reviewed=2026-12-04
+claude_code_table_sha256=f1fcbabf0c9118c1bf7d9d3308888d9adf1694fedd2badc1db74a9cb78f07524
+groups_reviewed=2026-12-04
+shared_reviewed=2026-12-04

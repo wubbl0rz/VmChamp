@@ -1,0 +1,331 @@
+# The network rules
+In network mode filtered the machine has a network card as in
+internet. The helper on the host (netd) lets through only what the
+project's network rules allow. Nothing in the machine is set up for
+it, no proxy: every tool works as usual (apt, dnf, pip, npm, go, git,
+docker, curl).
+
+The rules are outbound only, one per line. The first rule that
+matches decides; nothing matched is denied. # starts a comment.
+    allow|deny ip/tcp|ip/udp|ip/icmp <target>:<ports>    by address
+    allow|deny name/https|name/http <target>:<ports>     by name
+
+The rules are this project's own. They live on the host, in
+~/.config/vmchamp/projects, beside the project's settings, where no
+machine writes. A scratch machine has its own too. Rules that lie in
+the project or its home on the host, through a symlink, are refused:
+the machine writes there.
+
+A new rules file starts as comments with suggestions for the machine:
+its Linux's package mirrors and its features' hosts. So nothing is
+reachable until a line is used. A running machine goes by every
+change at once, for new connections, without a restart. The rules
+work in every network mode but are used only in filtered: each
+filter command says so for a machine in another mode.
+
+In the machine, vmchamp-info filter shows the rules without their
+comments. vmchamp-info filter test and vmchamp-info filter blocked
+answer as filter test and filter blocked do, read only, through the
+bridge.
+
+# Targets and ports
+ip/ goes by the destination address. Its target is one of:
+  - a network with its prefix: 8.8.8.8/32, 10.1.0.0/16, 0.0.0.0/0
+  - an address group: @internet, @private, @lan (the host's networks)
+    or @host (the host's localhost at the machine's host alias, which
+    vmchamp-info shows)
+  - a name: then the addresses the machine's DNS handed out for it,
+    whatever answers there. allow ip/tcp github.com:@ssh is git over
+    ssh. A CDN's address serves many names.
+
+name/https checks the TLS server name of a connection. name/http
+checks the HTTP Host of each request on it: a request for another
+Host ends the connection. Both on the rule's ports. Their target is a
+name, *.name (its subdomains, any depth, not the name itself), * (any
+name) or a name group (@debian). An allow takes only a connection to
+an address the machine's DNS handed out for a name of that same rule,
+not one handed out for another rule's name. An address carries no
+name: clients send none for one.
+
+Ports are mandatory, but for ip/icmp: 22, 8000-8100 or a port group
+(@https, @http, @web, @ssh, @dns, @allports).
+
+@internet is every address but the special networks: private,
+loopback, link-local, CGNAT, multicast, reserved. It is fixed, so a
+LAN in public address space is in it. Write deny ip/tcp @lan:@allports
+above an allow of @internet to keep the LAN out. The host is reached
+only by @host, its 127.0.0.1. The host's own addresses are refused
+whatever the rules say.
+
+On the backend docker the machine is isolated less than on vm: it
+shares the host's kernel.
+
+# Groups
+Groups are blocks in the rules file. For every project they go in
+~/.config/vmchamp/groups (the global groups). Features bring their
+own, and vmchamp has its own. vmchamp filter groups shows them all
+and, in a terminal, makes and changes yours.
+    group @office
+      include 10.10.0.0/16
+      exclude 10.10.5.0/24
+All includes come first, then the excludes. A blank line ends a
+group. A group holds addresses, names or ports, never other groups.
+Its kind is its first entry's. A name means the same everywhere. A
+group allows nothing by itself: a rule does (allow ip/tcp
+@office:@allports).
+
+One of your groups with the name of one of vmchamp's, or of a
+built-in feature's, hides that one. Rules with the name use yours,
+and filter, filter groups and status warn of it. vmchamp's groups and
+the features' can only be shown: make your own, as @debian-extra.
+
+# Package mirrors and vmchamp's groups
+For packages the rules must allow the mirror group of the machine's
+Linux: allow name/http @debian:@http and allow name/https
+@debian:@https, or @distro. These are the fixed hosts its package
+manager is pointed at:
+{{repo-hosts}}
+vmchamp points only the Linux's own repos there. A repo you add
+yourself (Microsoft, ...) keeps its own hosts, which the rules must
+allow.
+
+The docker feature brings its group @docker-ce, for its package
+updates. Pulls from the registries need vmchamp's @docker-hub, @ghcr,
+@quay, @gcr or @mcr (docker, podman, buildah, skopeo), all for
+name/https. For forges and language packages vmchamp has @github,
+@gitlab, @codeberg, @pypi, @npm, @nodejs, @go (modules), @crates,
+@rustup, @rubygems, @maven and @gradle. @gradle also needs @github and
+@maven. vmchamp filter groups says what each is for.
+
+# Names and DNS
+Names work through the machine's DNS, which is the helper's. It
+answers only the names an allow rule mentions: a name, a wildcard or
+a group that takes it. An ip/ allow of the whole internet opens only
+its own protocol and ports. Other names do not exist (NXDOMAIN). It
+answers only with IPv4 addresses. An address it handed out for a name
+stays open for that name 15 minutes after the last answer; open
+connections stay.
+
+So deny name/https ads.example.com:@https above allow name/https
+*.example.com:@https holds. A name that shares its address with
+others, as on a CDN, gets through only if allowed.
+
+allow name/https *:@https is HTTPS to any name and nothing else. It
+means encrypted only, not that nothing leaves: the machine can send
+data to any HTTPS server. To limit what leaves, keep the names narrow.
+
+A wildcard (*.example.com) also lets the machine send data to
+example.com's name servers, through lookups of made-up names under
+it. The helper asks the host's resolver for them, at most 40 a
+second. It is a way out only to whoever runs those name servers.
+filter add says so.
+
+A name behind a big CDN can be fronted, another site inside the TLS
+session: a known gap. HTTP/3 (QUIC, udp 443) is blocked unless an
+ip/udp rule allows it; programs fall back to tcp. Machines have no
+IPv6.
+
+Other DNS servers are reached only by a rule, as allow ip/udp
+8.8.8.8/32:@dns. What they answer opens no address, but they are a
+way out past the rules: vmchamp filter warns of them.
+
+# Shared hosts
+Some hosts serve anyone's files and take anyone's uploads:
+github.com, gitlab.com, codeberg.org, storage.googleapis.com,
+s3.<region>.amazonaws.com, cdn.jsdelivr.net, ... vmchamp filter says,
+one line per rule, which of them a rule opens, also through a group
+such as @github. With --verbose it says each host. That is fine if
+you mean it.
+
+A package or container registry is not counted among them. It serves
+anyone's packages, but a rule for it means them. A registry you can
+publish to is a way out too, with any account's token (npm publish,
+docker push). vmchamp does not mark registries.
+
+# Errors in the files
+A file with an error in any line is not gone by at all: the rules
+file, the global groups file or a feature of yours. The machine's
+network keeps its last version without errors until it reads again,
+so a typo never opens more than before. If there was none since the
+machine started (it keeps none over a restart), the rules deny
+everything. The groups of a groups file then count as broken: an
+allow with one opens nothing, a deny with one takes everything on its
+ports. vmchamp filter, filter test and status say which.
+
+# Listing the rules
+vmchamp filter in a terminal opens the filter view: the rules on one
+side, what the machine's network refused on the other, live while it
+runs, and the groups (filter groups). Changes there are staged.
+Nothing applies before you save, which writes the rules file as add
+and rm do: comments and other lines stay. If the file changed
+meanwhile, it asks first. Quitting with changes not saved asks too.
+Press ? in the view for its keys. filter add without a rule opens it
+on the blocks, filter rm without one on the rules.
+
+Without a terminal, or with --verbose, filter lists the rules,
+numbered: the numbers add --at and rm take. Each rule is explained in
+words (allow name/https github.com:@https: HTTPS to github.com, name
+checked) with its comment. Lines of only a comment are left out. Then
+come the groups the rules use and where they come from.
+
+Then what is wrong or worth knowing:
+  - lines it cannot read, and what the machine's network goes by
+    meanwhile
+  - rules that never match because one above takes all they would,
+    or that are redundant
+  - rules whose group cannot be used: an allow then opens nothing
+  - outside resolvers
+  - rules for shared hosts: one line a rule, with --verbose one a host
+  - a group file with errors, a group with an entry twice
+  - the rules the project's features suggest that it has not; with
+    no rules yet, the rules for the distro's package mirrors
+The timed rules in force follow in their own section, as t1, t2 ...,
+each with its end (timed · until 10:42, 8 min left).
+
+
+# Timed rules
+filter add --for DURATION allows a rule only for a while: 1m to 24h,
+as 10m, 1h or 1h30m. A timed rule is not written into the rules file,
+which stays as you wrote it. vmchamp keeps it beside the file
+(<key>.timed) with its end, without a note: no --note with --for.
+
+A running machine goes by it within a second. Its network puts the
+timed rules before the file's rules, so a timed allow wins over a
+deny there: "let this through now". It drops each rule at its end by
+itself, by the clock. No command is needed, also if vmchamp does not
+run then; a stop does not hold the clock. Connections opened
+meanwhile are not cut at the end, as with an edit of the file.
+
+Only an allow is timed. Adding one that is there already sets its end
+anew: the last --for counts, longer or shorter. A rule the file has
+already is refused. filter rm t1 (or the rule's text) ends one early.
+filter test and filter blocked name the timed rule that allows
+something; status and vmchamp-info in the machine show them.
+
+
+# add
+## Where it puts the rule
+filter add puts the rule last, --top first, --at N as rule N
+(counted from 1). --note "TEXT" writes TEXT after it as its comment
+(# TEXT). A # in the rule itself is refused. A rule with a * goes in
+quotes: '*.example.com:@https'. A rule it cannot read (with the
+file's own groups) is refused with the reason, as is one that is
+there already. It warns if the rule never matches: add it higher,
+with --top or --at, if a rule above decides the other way. It warns
+too if the rule makes one below never match, and says which shared
+hosts it opens. Comments and the other lines of the file stay as they
+are.
+
+## Timed rules
+--for DURATION makes a timed rule, kept beside the file, not in it.
+How they work: "Timed rules" above.
+
+# rm
+## Numbers and text
+filter rm N removes rule N as filter numbers it; Tab offers the
+numbers, each with its rule. filter rm RULE removes every rule of
+that text. A number changes when a rule above goes: a program reads
+them from vmchamp unattended filter first, or gives the rule's text.
+
+filter rm t1 (or the rule's text) ends the timed rule t1 early.
+
+# blocked
+## What was blocked
+filter blocked lists what the rules refused, by target: a name,
+name:port or address:port. For each: how often, when last, as what
+(dns, tcp, udp, icmp) and the rule line that would allow it:
+  allow name/https pypi.org:@https
+  allow name/https example.com:8443      HTTPS on another port
+  allow ip/tcp github.com:@ssh
+  allow ip/tcp 1.2.3.4/32:5432
+For names of one domain it also offers *.domain. A name in a group
+shows the group with its rule: deb.debian.org (in @debian): allow
+name/http @debian:@http. A target a deny rule refused says which.
+
+What the rules allow by now, as filter test decides it, comes last,
+marked allowed by now: rule N, or timed rule t1 with its end. The
+list is sorted by count, with --recent by last seen. --since 1h shows
+only those seen within the hour, --kind only those of that kind. A
+text shows only the targets it fits: its letters in order, in the
+target only.
+
+--follow shows each new block as it happens, until Ctrl+C. Of those
+before it shows only how many. --clear empties the record; it asks
+first in a terminal.
+
+The machine's network records the blocks in network mode filtered:
+the last 10000 blocks, a summary per target. It is a record of what
+the machine tried to reach. It is on the host only, beside the rules
+(<key>.blocked), capped, emptied by --clear and removed by rm. What
+the helper refuses also goes to the bridge log (vmchamp logs
+--bridge), with the rule that denied it.
+
+# test
+## How it decides
+filter test says which rule decides a connection, and why: the rule
+(its number and line), the entry of its group that took the target,
+the excludes that kept a rule above from taking it. If none allows
+it: the rule that would, and the group the name is in. A timed rule
+that allows it is named with its end, and what the file's rules say
+after it.
+
+The target is one of:
+  - a URL: https://pypi.org/simple is tcp 443 carrying the TLS server
+    name pypi.org; http:// is the HTTP Host on 80
+  - name:port: 443 is TLS, 80 HTTP, any other port has no name, as
+    ssh or a database. Where it changes the answer, it gives each:
+    as HTTPS with the TLS server name, as HTTP with the Host, and
+    without a name.
+  - a name: 443, TLS
+  - address:port
+  - host:port: the host, @host
+--udp tests a udp connection to host:port. A name taken by an ip/
+rule is decided by the addresses the machine's DNS hands out for it.
+
+It reads the rules and groups only: no machine needs to run. For a
+file with errors the answer is of the file as it is, and it says what
+the machine's network goes by meanwhile. It exits 0 if it allows the
+target (where it gives several answers: if any allows it), 1 if
+denied, 2 if it cannot read the target, the project or the rules.
+
+# groups
+## The view
+In a terminal filter groups opens the filter view on its groups: every
+group the project's rules can use, one a line, with where it comes
+from (project, global, feature NAME, vmchamp). Your own, the
+project's (in its rules file) and the global ones
+(~/.config/vmchamp/groups), are made and changed there, one entry a
+line, checked as the rules read them. vmchamp's and the features' are
+shown only; you can copy one into your own. A global group says how
+many projects use it, and saving a change of one says which. One of
+yours with the name of one of vmchamp's is marked: it hides that one.
+Changes are staged until you save them, as the rules are.
+
+--global opens it on the global groups alone, with the features' and
+vmchamp's, without a project: also in a directory that is none. In a
+directory that is no vmchamp project (no settings: vmchamp setup makes
+them), filter groups without --global says so.
+
+## The list
+Without a terminal filter groups lists each group with its kind
+(addresses, names, ports), its origin (project with its line, global,
+feature NAME, vmchamp) and its content in short; --global only the
+global ones. What a group is and how it is written: "Groups"
+above.
+
+A change of the global groups applies to running machines at once.
+
+# groups show
+## What it shows
+filter groups show shows a group as written, what it holds and where
+it is from, and the rules that use it. For an address group with
+excludes: how many networks, each with --verbose. @lan is shown as it
+is now, @host at the machine's address while it runs.
+
+## A name group, live
+A name group is also shown live, from the netd of the running machine
+in network mode filtered: the IPv4 addresses its DNS gave for the
+group's names in the last 15 minutes, and the names asked for under a
+*.name. Up to 3 addresses per name and 5 names per *.name; all of
+them, with when each was answered and until when it stays open, with
+--verbose.

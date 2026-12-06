@@ -1,0 +1,197 @@
+package guest
+
+import (
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The feature podman on every distro vmchamp has: rootless Podman,
+// podman-docker, what rootless needs that is only a recommendation or a
+// weak dependency (the user namespace's tools, its network, the overlay
+// in FUSE for old kernels), and its script.
+func TestResolvePodman(t *testing.T) {
+	c := testCatalog(t)
+	ubuntu22 := Target{ID: "ubuntu", VersionID: "22.04", Codename: "jammy", IDLike: []string{"debian"}, Systemd: true, PM: "apt"}
+	debianSid := Target{ID: "debian", Codename: "sid", Systemd: true, PM: "apt"}
+	rawhide := Target{ID: "fedora", VersionID: "46", Systemd: true, PM: "dnf"}
+	alma10 := Target{ID: "almalinux", VersionID: "10.1", IDLike: []string{"rhel", "centos", "fedora"}, Systemd: true, PM: "dnf"}
+	const apt = "podman podman-docker uidmap passt slirp4netns fuse-overlayfs dbus-user-session catatonit libcap2-bin nftables"
+	for _, tc := range []struct {
+		t    Target
+		pkgs string
+	}{
+		{debian13, apt},
+		{debianSid, apt},
+		{ubuntu24, apt},
+		// No passt in jammy: slirp4netns is Podman 3's network anyway.
+		{ubuntu22, "podman podman-docker uidmap slirp4netns fuse-overlayfs dbus-user-session libcap2-bin"},
+		{fedora45, "podman podman-docker passt fuse-overlayfs libcap"},
+		{rawhide, "podman podman-docker passt fuse-overlayfs libcap"},
+		// No passt in EL 8: Podman 4 there takes slirp4netns.
+		{alma8, "podman podman-docker slirp4netns fuse-overlayfs libcap"},
+		{alma9, "podman podman-docker passt slirp4netns fuse-overlayfs libcap"},
+		{alma10, "podman podman-docker passt slirp4netns fuse-overlayfs libcap"},
+		{arch, "podman podman-docker passt fuse-overlayfs libcap"},
+		{cachyos, "podman podman-docker passt fuse-overlayfs libcap"},
+	} {
+		p, err := Resolve(c, []string{"podman"}, tc.t)
+		if err != nil {
+			t.Errorf("%s: %v", tc.t, err)
+			continue
+		}
+		if got := strings.Join(p.Packages, " "); got != tc.pkgs {
+			t.Errorf("%s: packages %q, want %q", tc.t, got, tc.pkgs)
+		}
+		if !slices.Equal(p.Scripts, []string{"podman"}) || p.scripts["podman"] != c["podman"].Script["default"] {
+			t.Errorf("%s: scripts %v", tc.t, p.Scripts)
+		}
+		if len(p.Services) != 0 || len(p.Groups) != 0 || len(p.Repos) != 0 || len(p.Hosts()) != 0 {
+			t.Errorf("%s: services %v, groups %v, repos %v", tc.t, p.Services, p.Groups, p.Repos)
+		}
+	}
+}
+
+// A key with packages only takes the script of a less specific key; a
+// key with a script of its own keeps it.
+func TestResolveScriptOfLessSpecificKey(t *testing.T) {
+	f, err := ParseFeature("x", []byte(`summary = "x"
+[packages]
+debian = ["a"]
+fedora = ["b"]
+[script]
+fedora = "echo fedora"
+default = "echo default"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := map[string]*Feature{"x": f}
+	for _, tc := range []struct {
+		t            Target
+		pkgs, script string
+	}{
+		{debian13, "a", "echo default"},
+		{fedora45, "b", "echo fedora"},
+		{arch, "", "echo default"},
+	} {
+		p, err := Resolve(c, []string{"x"}, tc.t)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.t, err)
+		}
+		if got := strings.Join(p.Packages, " "); got != tc.pkgs || p.scripts["x"] != tc.script {
+			t.Errorf("%s: packages %q script %q, want %q %q", tc.t, got, p.scripts["x"], tc.pkgs, tc.script)
+		}
+	}
+}
+
+// podmanStorageDir is plan.PodmanStorageDir (the engine's volume in a
+// container machine); plan imports nothing of guest, nor guest of plan.
+const podmanStorageDir = "/var/lib/vmchamp-podman"
+
+// The podman feature's script, with its paths under a dir of the test's
+// (as the user running the test, who stands for the machine's user):
+// the rootless storage path in storage.conf's [storage] table, the
+// distro's file kept otherwise, docker.io for short names, subordinate
+// ids for the user after those there are, the user's storage dir; a
+// second run changes nothing.
+func TestPodmanScript(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	me, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	c := testCatalog(t)
+	script := c["podman"].Script["default"]
+	if !strings.Contains(script, `rootless_storage_path = "`+podmanStorageDir+`/$USER/storage"`) {
+		t.Fatalf("the script's storage path is not %s:\n%s", podmanStorageDir, script)
+	}
+	distro := "[storage]\ndriver = \"overlay\"\n#rootless_storage_path = \"$HOME/x\"\nrootless_storage_path = \"$HOME/y\"\n\n[storage.options]\nmount_program = \"\"\n"
+	for _, tc := range []struct {
+		name          string
+		etc, usrShare string // storage.conf there, "": none
+		subuid        string
+		want          string // storage.conf after
+		wantSub       string
+	}{
+		{"none", "", "", "", "[storage]\n# vmchamp: rootless storage on the machine disk, not in the home\nrootless_storage_path = \"R/var/lib/vmchamp-podman/$USER/storage\"\ndriver = \"overlay\"\n",
+			"U:100000:65536\n"},
+		{"usr-share", "", distro, "root:100000:65536\nother:165536:65536\n",
+			"[storage]\n# vmchamp: rootless storage on the machine disk, not in the home\nrootless_storage_path = \"R/var/lib/vmchamp-podman/$USER/storage\"\ndriver = \"overlay\"\n#rootless_storage_path = \"$HOME/x\"\n\n[storage.options]\nmount_program = \"\"\n",
+			"root:100000:65536\nother:165536:65536\nU:231072:65536\n"},
+		{"etc", distro, "ignored", "U:524288:65536\n",
+			"[storage]\n# vmchamp: rootless storage on the machine disk, not in the home\nrootless_storage_path = \"R/var/lib/vmchamp-podman/$USER/storage\"\ndriver = \"overlay\"\n#rootless_storage_path = \"$HOME/x\"\n\n[storage.options]\nmount_program = \"\"\n",
+			"U:524288:65536\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := t.TempDir()
+			for _, d := range []string{"etc/containers", "usr/share/containers", "opt/vmchamp"} {
+				if err := os.MkdirAll(filepath.Join(r, d), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write := func(f, s string) {
+				if s != "" {
+					if err := os.WriteFile(filepath.Join(r, f), []byte(strings.ReplaceAll(s, "U:", me.Username+":")), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			write("etc/containers/storage.conf", tc.etc)
+			write("usr/share/containers/storage.conf", tc.usrShare)
+			write("etc/subuid", tc.subuid)
+			// vmchamp's repair script (the base's), for newuidmap's capabilities.
+			if err := os.WriteFile(filepath.Join(r, "opt/vmchamp/repair"), []byte("#!/bin/sh\necho ran >> "+filepath.Join(r, "repair.log")+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			s := regexp.MustCompile(`(^|[ "'(=\n])/(etc|usr|var|opt)/`).ReplaceAllString(script, "${1}"+r+"/${2}/")
+			for range 2 {
+				cmd := exec.Command("sh", "-euc", s)
+				cmd.Env = append(os.Environ(), "VMCHAMP_FEATURE=podman", "VMCHAMP_USER="+me.Username)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+			}
+			if b, _ := os.ReadFile(filepath.Join(r, "repair.log")); string(b) != "ran\nran\n" {
+				t.Errorf("the repair script: %q", b)
+			}
+			b, _ := os.ReadFile(filepath.Join(r, "etc/containers/storage.conf"))
+			if got := strings.ReplaceAll(string(b), r, "R"); got != tc.want {
+				t.Errorf("storage.conf:\n%s\nwant:\n%s", got, tc.want)
+			}
+			wantSub := strings.ReplaceAll(tc.wantSub, "U:", me.Username+":")
+			for _, f := range []string{"subuid", "subgid"} {
+				b, _ := os.ReadFile(filepath.Join(r, "etc", f))
+				want := wantSub
+				if f == "subgid" {
+					want = me.Username + ":100000:65536\n"
+				}
+				if string(b) != want {
+					t.Errorf("%s:\n%s\nwant:\n%s", f, b, want)
+				}
+			}
+			b, _ = os.ReadFile(filepath.Join(r, "etc/containers/registries.conf.d/50-vmchamp-docker-io.conf"))
+			if !strings.Contains(string(b), "\nunqualified-search-registries = [\"docker.io\"]\n") {
+				t.Errorf("registries.conf.d: %q", b)
+			}
+			if _, err := os.Stat(filepath.Join(r, "etc/containers/nodocker")); err != nil {
+				t.Error(err)
+			}
+			// No runtime choice of ours: EL 8 keeps runc.
+			if _, err := os.Stat(filepath.Join(r, "etc/containers/containers.conf.d")); err == nil {
+				t.Error("a containers.conf.d drop-in")
+			}
+			fi, err := os.Stat(filepath.Join(r, podmanStorageDir, me.Username))
+			if err != nil || fi.Mode().Perm() != 0o700 || !fi.IsDir() {
+				t.Errorf("the user's storage dir: %v %v", fi, err)
+			}
+		})
+	}
+}

@@ -1,0 +1,579 @@
+//go:build vmlive
+
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/plan"
+)
+
+// Timeouts of single commands; a test's whole run is bounded by the
+// distro's (VMCHAMP_LIVE_DISTRO_TO) and go test's -timeout.
+const (
+	buildTimeout = 30 * time.Minute // a start that builds the base
+	startTimeout = 5 * time.Minute  // a start of a machine made already
+	cmdTimeout   = 2 * time.Minute  // stop, status, logs, rm, edit
+	sshTimeout   = 90 * time.Second // one ssh command
+)
+
+// machineOpts says what machine a test wants.
+type machineOpts struct {
+	backend string // vm, docker or podman
+	distro  *plan.Distro
+	role    string // a few letters, in the name: main, filt, ...
+	network string // "": the backend's default
+	clone   bool
+	nested  bool
+}
+
+// machine is one project of the run: its dir, its settings, and the
+// commands a user would type for it.
+type machine struct {
+	machineOpts
+	s      *suite
+	name   string // the machine's name and ssh alias
+	dir    string // the project dir
+	key    string // what names its files on the host
+	env    []string
+	slotMu sync.Mutex
+	slot   bool
+
+	mu        sync.Mutex
+	outputs   []string // of each vmchamp command, for the diagnosis
+	removed   bool
+	diagnosed bool
+}
+
+// shortNames keep machine names within 32 characters.
+var shortNames = map[string]string{
+	"debian": "deb", "debian-oldstable": "dold", "debian-testing": "dtest", "debian-sid": "dsid",
+	"ubuntu": "ubu", "ubuntu24": "u24", "ubuntu22": "u22",
+	"fedora": "fed", "fedora-rawhide": "fraw", "arch": "arch", "cachyos": "cachy",
+	"alma8": "al8", "alma9": "al9", "alma10": "al10",
+}
+
+var backendShort = map[string]string{"vm": "v", "docker": "d", "podman": "p"}
+
+// newMachine makes the project of o (a dir with settings, no machine
+// yet) and takes a slot of the machines that may run at once (until
+// rm). Its cleanup removes the machine and kills what is left of it;
+// a failed test first logs its logs.
+func newMachine(t *testing.T, o machineOpts) *machine {
+	t.Helper()
+	d := shortNames[o.distro.Name]
+	if d == "" {
+		d = o.distro.Name
+	}
+	m := &machine{machineOpts: o, s: live}
+	m.name = fmt.Sprintf("l%s-%s%s-%s", live.id, backendShort[o.backend], d, o.role)
+	if !regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`).MatchString(m.name) {
+		t.Fatalf("machine name %q is not valid", m.name)
+	}
+	m.dir = filepath.Join(live.root, "p", m.name)
+	if err := os.MkdirAll(m.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(m.dir))
+	m.key = m.name + "-" + hex.EncodeToString(sum[:4])
+	m.env = live.environ(o.backend)
+	if err := os.MkdirAll(filepath.Dir(m.settingsFile()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(m.settingsFile(), []byte(m.settings()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	live.mu.Lock()
+	live.machines[m.name] = m
+	live.mu.Unlock()
+	select {
+	case live.slots <- struct{}{}:
+		m.slot = true
+	case <-time.After(cfg.distroTO):
+		t.Fatalf("no slot for a machine in %v (%s=%d)", cfg.distroTO, envMachines, cfg.machines)
+	}
+	t.Cleanup(func() { m.finish(t) })
+	return m
+}
+
+func (m *machine) settings() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# vmchamp live test\nname=%s\ndistro=%s\nbackend=%s\n", m.name, m.distro.Name, m.engineBackend())
+	if m.backend == "vm" {
+		fmt.Fprintf(&b, "cpus=2\nmemory=%d\ndisk=10\nnested=%t\n", cfg.memMiB, m.nested)
+	}
+	if m.network != "" {
+		fmt.Fprintf(&b, "network=%s\n", m.network)
+	}
+	fmt.Fprintf(&b, "ssh_agent=false\nclone=%t\ngit_name=vmchamp live\ngit_email=live@vmchamp.invalid\n", m.clone)
+	return b.String()
+}
+
+// engineBackend is the settings' backend: podman is docker's on
+// Podman's socket.
+func (m *machine) engineBackend() string {
+	if m.backend == "podman" {
+		return "docker"
+	}
+	return m.backend
+}
+
+func (m *machine) settingsFile() string {
+	return filepath.Join(live.config, "vmchamp", "projects", m.key+".conf")
+}
+
+// rulesFile is the project's network rules (vmchamp filter's file).
+func (m *machine) rulesFile() string {
+	return filepath.Join(live.config, "vmchamp", "projects", m.key+".rules")
+}
+
+// setSetting changes key in the settings file, as setup would.
+func (m *machine) setSetting(t testing.TB, key, value string) {
+	t.Helper()
+	b, err := os.ReadFile(m.settingsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(b), "\n")
+	found := false
+	for i, l := range lines {
+		if strings.HasPrefix(l, key+"=") {
+			lines[i], found = key+"="+value, true
+		}
+	}
+	if !found {
+		lines = append(lines[:len(lines)-1], key+"="+value, "")
+	}
+	if err := os.WriteFile(m.settingsFile(), []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Files of the machine on the host.
+func (m *machine) cacheFile(ext string) string {
+	return filepath.Join(live.cache, "vmchamp", "projects", m.key+ext)
+}
+func (m *machine) bridgeLogPath() string { return m.cacheFile(".bridge.log") }
+func (m *machine) homeDir() string       { return filepath.Join(live.data, "vmchamp", "home", m.key) }
+func (m *machine) sshConf() string {
+	return filepath.Join(live.home, ".ssh", "vmchamp", m.name+".conf")
+}
+func (m *machine) vmName() string { return "vmchamp-" + m.name }
+func (m *machine) vmDir() string {
+	return filepath.Join(live.cache, "vmchamp", "vm", "machines", m.vmName())
+}
+
+// runtimeDir is the vm machine's runtime dir (engine.vmRuntimePath).
+func (m *machine) runtimeDir() string {
+	sum := sha256.Sum256([]byte(m.vmName()))
+	return filepath.Join(live.run, "vmchamp", hex.EncodeToString(sum[:])[:12])
+}
+
+// pidOf is the pid in the runtime dir's pidfile name, 0 if none.
+func (m *machine) pidOf(name string) int {
+	b, err := os.ReadFile(filepath.Join(m.runtimeDir(), name))
+	if err != nil {
+		return 0
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	return pid
+}
+
+// run runs vmchamp args in the project dir, stdin /dev/null (no
+// terminal), and returns its output (escapes taken out).
+func (m *machine) run(t testing.TB, timeout time.Duration, args ...string) (string, error) {
+	t.Helper()
+	return m.runEnv(t, timeout, nil, args...)
+}
+
+func (m *machine) runEnv(t testing.TB, timeout time.Duration, env []string, args ...string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, live.bin, args...)
+	cmd.Dir = m.dir
+	cmd.Env = append(append([]string{}, m.env...), env...)
+	cmd.Stdin = nil
+	cmd.WaitDelay = 10 * time.Second // a helper it left holding the pipe
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	t0 := time.Now()
+	err := cmd.Run()
+	text := clean(out.String())
+	if ctx.Err() != nil {
+		err = fmt.Errorf("timed out after %v: %w", timeout, err)
+	}
+	m.record(fmt.Sprintf("$ vmchamp %s (%v, err %v)\n%s", strings.Join(args, " "), time.Since(t0).Round(100*time.Millisecond), err, text))
+	t.Logf("%s: vmchamp %s: %v%s", m.name, strings.Join(args, " "), time.Since(t0).Round(100*time.Millisecond), errText(err))
+	return text, err
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return " (" + err.Error() + ")"
+}
+
+func (m *machine) record(s string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.outputs = append(m.outputs, s)
+	if len(m.outputs) > 12 {
+		m.outputs = m.outputs[len(m.outputs)-12:]
+	}
+}
+
+// must is run that fails the test on an error.
+func (m *machine) must(t testing.TB, timeout time.Duration, args ...string) string {
+	t.Helper()
+	out, err := m.run(t, timeout, args...)
+	if err != nil {
+		t.Fatalf("%s: vmchamp %s: %v\n%s", m.name, strings.Join(args, " "), err, indent(out))
+	}
+	return out
+}
+
+// start runs vmchamp start and checks it says ready.
+func (m *machine) start(t testing.TB, timeout time.Duration) string {
+	t.Helper()
+	out := m.must(t, timeout, "start")
+	if !strings.Contains(out, m.name+"  ready in") {
+		t.Fatalf("%s: start did not say ready:\n%s", m.name, indent(out))
+	}
+	return out
+}
+
+// ssh runs cmd in the machine (sh -c of the login shell), through the
+// ssh config entry vmchamp wrote.
+func (m *machine) ssh(t testing.TB, timeout time.Duration, cmd string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	c := exec.CommandContext(ctx, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+		"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", m.name, cmd)
+	c.Env = m.env
+	c.WaitDelay = 5 * time.Second
+	var out bytes.Buffer
+	c.Stdout, c.Stderr = &out, &out
+	err := c.Run()
+	if ctx.Err() != nil {
+		err = fmt.Errorf("timed out after %v: %w", timeout, err)
+	}
+	return clean(out.String()), err
+}
+
+// sh is ssh that fails the test on an error.
+func (m *machine) sh(t testing.TB, cmd string) string {
+	t.Helper()
+	out, err := m.ssh(t, sshTimeout, cmd)
+	if err != nil {
+		t.Fatalf("%s: ssh %q: %v\n%s", m.name, cmd, err, indent(out))
+	}
+	return out
+}
+
+// bootIDCmd prints what tells one boot of a machine from the next: the
+// kernel's boot id (a VM's own; a container's is the host's) and when
+// its PID 1 started (a container's new one, a VM's maybe the same).
+const bootIDCmd = `echo "$(cat /proc/sys/kernel/random/boot_id)-$(cut -d' ' -f22 /proc/1/stat)"`
+
+var bootIDRe = regexp.MustCompile(`^[0-9a-f-]{36}-[0-9]+$`)
+
+// bootID is the machine's boot id (bootIDCmd), "" if ssh fails.
+func (m *machine) bootID(t testing.TB) string {
+	out, err := m.ssh(t, 15*time.Second, bootIDCmd)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// bridgeMark is where the bridge log ends now, for bridgeSince.
+func (m *machine) bridgeMark() int64 {
+	fi, err := os.Stat(m.bridgeLogPath())
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
+}
+
+// bridgeSince is what the bridge logged after mark, also across a
+// rotation (into .1).
+func (m *machine) bridgeSince(mark int64) string {
+	cur, _ := os.ReadFile(m.bridgeLogPath())
+	if int64(len(cur)) >= mark {
+		return string(cur[mark:])
+	}
+	old, _ := os.ReadFile(m.bridgeLogPath() + ".1")
+	if int64(len(old)) >= mark {
+		return string(old[mark:]) + string(cur)
+	}
+	return string(cur)
+}
+
+// waitBridge waits until the bridge logged each of res, in that order,
+// after mark, and returns what it logged.
+func (m *machine) waitBridge(t testing.TB, mark int64, timeout time.Duration, res ...string) string {
+	t.Helper()
+	var log string
+	waitUntil(t, timeout, "the bridge log to show "+strings.Join(res, " → "), func() (bool, string) {
+		log = m.bridgeSince(mark)
+		_, ok := inOrder(log, res...)
+		return ok, "bridge log since the mark:\n" + indent(tail(log, 30))
+	})
+	return log
+}
+
+// inOrder tells whether text matches each of res, one after another; it
+// returns the index after the last match.
+func inOrder(text string, res ...string) (int, bool) {
+	at := 0
+	for _, r := range res {
+		loc := regexp.MustCompile(r).FindStringIndex(text[at:])
+		if loc == nil {
+			return at, false
+		}
+		at += loc[1]
+	}
+	return at, true
+}
+
+// waitUntil polls f every half second (backing off to 2 s) until it is
+// true or timeout passed; then the test fails with f's last detail.
+func waitUntil(t testing.TB, timeout time.Duration, what string, f func() (bool, string)) {
+	t.Helper()
+	end := time.Now().Add(timeout)
+	wait := 500 * time.Millisecond
+	for {
+		ok, detail := f()
+		if ok {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("waited %v for %s%s", timeout, what, prefixed("\n", detail))
+		}
+		time.Sleep(wait)
+		wait = min(wait*3/2, 2*time.Second)
+	}
+}
+
+func prefixed(p, s string) string {
+	if s == "" {
+		return ""
+	}
+	return p + s
+}
+
+// diagnose logs what tells why a test of m failed: the last commands'
+// output, the bridge log's end and, on vm, the console's.
+func (m *machine) diagnose(t testing.TB) {
+	m.mu.Lock()
+	outs := append([]string{}, m.outputs...)
+	m.mu.Unlock()
+	var b strings.Builder
+	fmt.Fprintf(&b, "==== diagnosis of %s (%s %s, network %q)\n", m.name, m.backend, m.distro.Name, m.network)
+	for _, o := range outs[max(0, len(outs)-4):] {
+		fmt.Fprintf(&b, "---- %s\n", tail(o, 25))
+	}
+	if log, err := os.ReadFile(m.bridgeLogPath()); err == nil {
+		fmt.Fprintf(&b, "---- bridge log (end)\n%s\n", tail(string(log), 40))
+	}
+	if m.backend == "vm" {
+		if log, err := os.ReadFile(filepath.Join(m.vmDir(), "console.log")); err == nil {
+			fmt.Fprintf(&b, "---- console (end)\n%s\n", tail(clean(string(log)), 30))
+		}
+		// How the forwards to the guest failed: refused (no sshd) or a
+		// timeout (no network).
+		if log, err := os.ReadFile(filepath.Join(m.vmDir(), "netd.log")); err == nil && len(log) > 0 {
+			fmt.Fprintf(&b, "---- netd.log (end)\n%s\n", tail(string(log), 15))
+		}
+		for _, f := range []string{"vsockd.log", "qemu.err", "netd.err"} {
+			if log, err := os.ReadFile(filepath.Join(m.runtimeDir(), f)); err == nil && len(log) > 0 {
+				fmt.Fprintf(&b, "---- %s (end)\n%s\n", f, tail(string(log), 10))
+			}
+		}
+	}
+	t.Log(b.String())
+}
+
+// finish ends the machine's part in t: on a failure, the diagnosis
+// (once, while the logs are there), then forceRemove.
+func (m *machine) finish(t testing.TB) {
+	m.mu.Lock()
+	diagnose := t.Failed() && !m.diagnosed
+	m.diagnosed = m.diagnosed || diagnose
+	m.mu.Unlock()
+	if diagnose {
+		m.diagnose(t)
+	}
+	m.forceRemove()
+}
+
+// forceRemove removes the machine if the run made it and it is not
+// gone yet: rm in a terminal (it asks), then whatever is left of its
+// processes and, on an engine, its container.
+func (m *machine) forceRemove() {
+	m.mu.Lock()
+	removed := m.removed
+	m.removed = true
+	m.mu.Unlock()
+	if !removed {
+		if !live.hurry.Load() {
+			rmTerminal(m, 3*time.Minute, "rm", "--force")
+		}
+		killUnder(m.markers()...)
+		if m.backend != "vm" {
+			engineCmd(m.backend, 30*time.Second, "rm", "-f", m.vmName())
+		} else if live.hurry.Load() {
+			// Its disk, in a cache kept across runs (else the root goes).
+			removeAll(m.vmDir())
+		}
+	}
+	m.releaseSlot()
+}
+
+func (m *machine) releaseSlot() {
+	m.slotMu.Lock()
+	defer m.slotMu.Unlock()
+	if m.slot {
+		<-live.slots
+		m.slot = false
+	}
+}
+
+// markers are paths in the argv of the machine's processes on the host.
+func (m *machine) markers() []string {
+	marks := []string{m.dir + "/", m.sshConf(), m.homeDir() + "/"}
+	if m.backend == "vm" {
+		marks = append(marks, m.runtimeDir()+"/", m.vmDir()+"/")
+	} else {
+		// A container's netd (network internet or all).
+		marks = append(marks, m.netdMark())
+	}
+	return marks
+}
+
+// clean takes terminal escapes and carriage returns out of s.
+func clean(s string) string {
+	s = ansiRe.ReplaceAllString(s, "")
+	return strings.ReplaceAll(s, "\r", "")
+}
+
+var ansiRe = regexp.MustCompile(`\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[()][0-9A-Za-z]|[=>78])`)
+
+func indent(s string) string {
+	s = strings.TrimRight(s, "\n")
+	if s == "" {
+		return "    (nothing)"
+	}
+	return "    " + strings.ReplaceAll(s, "\n", "\n    ")
+}
+
+// tail is the last n lines of s.
+func tail(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = append([]string{fmt.Sprintf("[... %d lines]", len(lines)-n)}, lines[len(lines)-n:]...)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// environ is the environment of vmchamp for backend: the user's, with
+// everything that would reach outside the run replaced.
+func (s *suite) environ(backend string) []string {
+	passVMChamp := map[string]bool{"VMCHAMP_QEMU": true, "VMCHAMP_VIRTIOFSD": true, "VMCHAMP_VSOCKD": true}
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		switch {
+		case strings.HasPrefix(k, "VMCHAMP_") && !passVMChamp[k],
+			strings.HasPrefix(k, "XDG_"), strings.HasPrefix(k, "DOCKER_"), strings.HasPrefix(k, "CONTAINER_"),
+			strings.HasPrefix(k, "GIT_"), strings.HasPrefix(k, "SSH_"):
+			continue
+		}
+		switch k {
+		case "HOME", "PATH", "DISPLAY", "WAYLAND_DISPLAY", "EDITOR", "VISUAL", "PAGER", "LESS", "TERM":
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env,
+		"HOME="+s.home,
+		"XDG_CACHE_HOME="+s.cache,
+		"XDG_CONFIG_HOME="+s.config,
+		"XDG_DATA_HOME="+s.data,
+		"XDG_RUNTIME_DIR="+s.run,
+		"PATH="+s.fakeBin+":"+os.Getenv("PATH"),
+		"WAYLAND_DISPLAY=vmchamp-live-fake",
+		"VMCHAMP_EDITOR=zed",
+		"EDITOR="+filepath.Join(s.fakeBin, "editor-none"),
+		"PAGER=cat",
+		"TERM=dumb",
+		// The images and volumes it makes carry the run (cleanEngine).
+		engine.TestRunEnv+"="+s.root,
+	)
+	switch backend {
+	case "vm":
+		// The base is built in the QEMU builder, never on an engine of
+		// the host. The console log is cut at consoleMax (consoleCap).
+		env = append(env, "VMCHAMP_ENGINE=vm", "VMCHAMP_CONSOLE_MAX="+strconv.Itoa(consoleMax))
+	case "docker":
+		env = append(env, "DOCKER_HOST="+cfg.dockerURL, "DOCKER_CONFIG="+filepath.Join(s.root, "dockercfg"))
+	case "podman":
+		env = append(env, "DOCKER_HOST="+cfg.podmanURL, "DOCKER_CONFIG="+filepath.Join(s.root, "dockercfg"))
+	}
+	return env
+}
+
+// stepper runs the steps of one machine's story in order: once one
+// fails, the rest are skipped (they build on it); so are those after
+// the deadline.
+type stepper struct {
+	t        *testing.T
+	deadline time.Time
+	failed   string
+}
+
+func (s *stepper) step(name string, f func(t *testing.T)) bool {
+	why := ""
+	switch {
+	case s.failed != "":
+		why = "after " + s.failed + " failed"
+	case s.late() != "":
+		why = s.late()
+	}
+	if why != "" {
+		s.t.Run(name, func(t *testing.T) { t.Skip(why) })
+		return false
+	}
+	if !s.t.Run(name, f) {
+		s.failed = name
+		return false
+	}
+	return true
+}
+
+// check is step for what the later steps do not build on: its failure
+// skips nothing.
+func (s *stepper) check(name string, f func(t *testing.T)) {
+	failed := s.failed
+	s.step(name, f)
+	if failed == "" {
+		s.failed = ""
+	}
+}

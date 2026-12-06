@@ -1,0 +1,303 @@
+package engine
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// TestConfineHelper is the confined process of the tests below, this
+// test binary run again with VMCHAMP_CONFINE_TEST set.
+func TestConfineHelper(t *testing.T) {
+	switch os.Getenv("VMCHAMP_CONFINE_TEST") {
+	case "":
+		t.Skip("run by the other confine tests")
+	case "cli":
+		// `vmchamp internal confine` as ConfineProfile.Flags writes it, after
+		// "-- confine": confineCLI (a confined virtiofsd's start).
+		i := slices.Index(os.Args, "confine")
+		var p ConfineProfile
+		a := os.Args[i+1:]
+		for len(a) > 0 && a[0] != "--" {
+			switch a[0] {
+			case "--no-connect":
+				p.NoConnect = true
+			case "--need-landlock":
+				p.NeedLandlock = true
+			case "--rw":
+				p.RW, a = append(p.RW, a[1]), a[1:]
+			case "--ro":
+				p.RO, a = append(p.RO, a[1]), a[1:]
+			}
+			a = a[1:]
+		}
+		fmt.Fprintln(os.Stderr, Confine(p, a[1], a[1:]))
+		os.Exit(3)
+	case "exec":
+		// VMCHAMP_CONFINE_RW, then bin and its args after "--".
+		i := slices.Index(os.Args, "--")
+		err := Confine(ConfineProfile{RW: []string{os.Getenv("VMCHAMP_CONFINE_RW")}}, os.Args[i+1], os.Args[i+1:])
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(3)
+	case "vsockd":
+		// Confined as vsockd confines vhost-device-vsock for the runtime
+		// dir VMCHAMP_CONFINE_RW; this binary again, as "cage".
+		run := os.Getenv("VMCHAMP_CONFINE_RW")
+		os.Setenv("VMCHAMP_CONFINE_TEST", "cage")
+		self, _ := os.Executable()
+		err := Confine(VsockdConfine(run), self, []string{self, "-test.run=^TestConfineHelper$"})
+		fmt.Println(err)
+		os.Exit(3)
+	case "cage":
+		run := os.Getenv("VMCHAMP_CONFINE_RW")
+		for _, p := range []string{"qmp.sock", "qmp-stats.sock", "vsock/vsock.sock"} {
+			c, err := net.Dial("unix", filepath.Join(run, p))
+			if err == nil {
+				c.Close()
+			}
+			fmt.Printf("connect %s: %v\n", p, unwrapOp(err))
+		}
+		for _, p := range []string{"qemu.pid", "vsock/new"} {
+			f, err := os.OpenFile(filepath.Join(run, p), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+			if err == nil {
+				f.Close()
+			}
+			fmt.Printf("write %s: %v\n", p, unwrapOp(err))
+		}
+		// VV-2: no unix datagram (or seqpacket) socket, whose sendto
+		// reaches a path without a connect (journald's, the user's).
+		for _, ty := range []struct {
+			name string
+			ty   int
+		}{{"dgram", unix.SOCK_DGRAM}, {"seqpacket", unix.SOCK_SEQPACKET}} {
+			fd, err := unix.Socket(unix.AF_UNIX, ty.ty|unix.SOCK_CLOEXEC, 0)
+			if err == nil {
+				err = unix.Sendto(fd, []byte("cage"), 0, &unix.SockaddrUnix{Name: filepath.Join(run, "dgram.sock")})
+				unix.Close(fd)
+			}
+			fmt.Printf("%s dgram.sock: %v\n", ty.name, err)
+		}
+		// vhost-device-vsock makes its sockets in its dir only.
+		for _, p := range []string{"vsock/l.sock", "l.sock"} {
+			ln, err := net.Listen("unix", filepath.Join(run, p))
+			if err == nil {
+				ln.Close()
+			}
+			fmt.Printf("listen %s: %v\n", p, unwrapOp(err))
+		}
+		os.Exit(0)
+	case "seccomp":
+		runtime.LockOSThread()
+		if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+			fmt.Println("nnp:", err)
+			os.Exit(3)
+		}
+		if err := seccompDeny(false); err != nil {
+			fmt.Println("seccomp:", err)
+			os.Exit(3)
+		}
+		try := func(name string, err error) { fmt.Printf("%s: %v\n", name, err) }
+		fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+		try("unix", err)
+		unix.Close(fd)
+		_, err = unix.Socket(unix.AF_INET, unix.SOCK_STREAM, 0)
+		try("inet", err)
+		_, err = unix.Socket(unix.AF_VSOCK, unix.SOCK_STREAM, 0)
+		try("vsock", err)
+		try("unshare", unix.Unshare(unix.CLONE_NEWUSER))
+		_, _, e := unix.RawSyscall(unix.SYS_CLONE, unix.CLONE_NEWUSER|uintptr(unix.SIGCHLD), 0, 0)
+		try("clone", errnoErr(e))
+		_, _, e = unix.RawSyscall(unix.SYS_PTRACE, unix.PTRACE_TRACEME, 0, 0)
+		try("ptrace", errnoErr(e))
+		_, _, e = unix.RawSyscall(unix.SYS_IO_URING_SETUP, 1, 0, 0)
+		try("io_uring", errnoErr(e))
+		os.Exit(0)
+	}
+}
+
+func errnoErr(e unix.Errno) error {
+	if e == 0 {
+		return nil
+	}
+	return e
+}
+
+func confineHelper(t *testing.T, mode, rw string, argv ...string) *exec.Cmd {
+	cmd := exec.Command(os.Args[0], append([]string{"-test.run=^TestConfineHelper$", "--"}, argv...)...)
+	cmd.Env = append(os.Environ(), "VMCHAMP_CONFINE_TEST="+mode, "VMCHAMP_CONFINE_RW="+rw)
+	return cmd
+}
+
+func needLandlock(t *testing.T) {
+	if _, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION); e != 0 {
+		t.Skipf("no Landlock: %v", e)
+	}
+}
+
+func TestConfineFiles(t *testing.T) {
+	needLandlock(t)
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		t.Skip(err)
+	}
+	cat, _ = filepath.EvalSymlinks(cat)
+	ok, home := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(ok, "a"), []byte("in the runtime dir\n"), 0o600)
+	os.WriteFile(filepath.Join(home, "b"), []byte("secret\n"), 0o600)
+	var stdout, stderr bytes.Buffer
+	cmd := confineHelper(t, "exec", ok, cat, filepath.Join(ok, "a"), filepath.Join(home, "b"))
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+		t.Fatalf("want cat's exit 1, got %v; stderr: %s", err, stderr.String())
+	}
+	if stdout.String() != "in the runtime dir\n" || !strings.Contains(stderr.String(), "Permission denied") {
+		t.Fatalf("stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
+}
+
+func TestConfineStatus(t *testing.T) {
+	needLandlock(t)
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip(err)
+	}
+	sleep, _ = filepath.EvalSymlinks(sleep)
+	cmd := confineHelper(t, "exec", t.TempDir(), sleep, "30")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	proc := fmt.Sprintf("/proc/%d/", cmd.Process.Pid)
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if exe, _ := os.Readlink(proc + "exe"); exe == sleep {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("no exec of %s: %s", sleep, stderr.String())
+		}
+	}
+	b, err := os.ReadFile(proc + "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\nNoNewPrivs:\t1\n", "\nSeccomp:\t2\n"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("status has no %q:\n%s", strings.TrimSpace(want), b)
+		}
+	}
+}
+
+// unwrapOp is err without its op and path: the bare errno.
+func unwrapOp(err error) error {
+	for {
+		u := errors.Unwrap(err)
+		if u == nil {
+			return err
+		}
+		err = u
+	}
+}
+
+// TestConfineVsockd (VM-F1): confined as vhost-device-vsock is, a
+// process reaches its own sockets, but neither QEMU's QMP sockets nor
+// the pidfiles in the runtime dir.
+func TestConfineVsockd(t *testing.T) {
+	needLandlock(t)
+	if _, err := seccompArch(); err != nil {
+		t.Skip(err)
+	}
+	run := t.TempDir()
+	if _, err := vsockdMakeDir(run); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"qmp.sock", "qmp-stats.sock", "vsock/vsock.sock"} {
+		ln, err := net.Listen("unix", filepath.Join(run, p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+	}
+	if err := os.WriteFile(filepath.Join(run, "qemu.pid"), []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dg, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: filepath.Join(run, "dgram.sock"), Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dg.Close()
+	out, err := confineHelper(t, "vsockd", run).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	want := `connect qmp.sock: operation not permitted
+connect qmp-stats.sock: operation not permitted
+connect vsock/vsock.sock: operation not permitted
+write qemu.pid: permission denied
+write vsock/new: <nil>
+dgram dgram.sock: operation not permitted
+seqpacket dgram.sock: operation not permitted
+listen vsock/l.sock: <nil>
+listen l.sock: permission denied
+`
+	if !strings.HasSuffix(string(out), want) {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+	if b, _ := os.ReadFile(filepath.Join(run, "qemu.pid")); string(b) != "1\n" {
+		t.Errorf("qemu.pid: %q", b)
+	}
+	dg.SetReadDeadline(time.Now())
+	if n, _, err := dg.ReadFrom(make([]byte, 64)); err == nil {
+		t.Errorf("a datagram of %d bytes from the cage arrived", n)
+	}
+}
+
+func TestConfineSeccomp(t *testing.T) {
+	if _, err := seccompArch(); err != nil {
+		t.Skip(err)
+	}
+	out, err := confineHelper(t, "seccomp", "").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	want := `unix: <nil>
+inet: address family not supported by protocol
+vsock: address family not supported by protocol
+unshare: operation not permitted
+clone: operation not permitted
+ptrace: operation not permitted
+io_uring: operation not permitted
+`
+	if !strings.HasSuffix(string(out), want) {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestSeccompFilterJumps(t *testing.T) {
+	for _, arch := range []uint32{unix.AUDIT_ARCH_X86_64, unix.AUDIT_ARCH_AARCH64} {
+		f := seccompFilter(arch, true)
+		last := f[len(f)-1]
+		if last.Code != bpfRet {
+			t.Fatalf("%x: ends with %+v", arch, last)
+		}
+		for i, in := range f {
+			if in.Code&0x07 == unix.BPF_JMP && (i+1+int(in.Jt) >= len(f) || i+1+int(in.Jf) >= len(f)) {
+				t.Fatalf("%x: %d jumps out", arch, i)
+			}
+		}
+	}
+}

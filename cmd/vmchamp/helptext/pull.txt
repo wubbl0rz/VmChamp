@@ -1,0 +1,32 @@
+# Cloned projects
+pull is for a project with the setting clone: its /work is a git
+repo of the machine's own, not the project directory. vmchamp help
+setup, "clone", says why. For other projects pull has nothing to do.
+
+# The branches
+pull fetches every branch of the machine's repo into the project's
+repo, as <name>-<id>/<branch>, as in app-3f9a01c2/main. The first
+pull makes the id; every later pull updates the same branches.
+
+What is not committed in /work becomes a commit on its HEAD, the
+branch <name>-<id>/wip: changed, staged and untracked files, not
+ignored ones. wip is a new snapshot each time. It goes once all of
+/work is committed. If the machine has a branch wip or wip/..., or
+had one that pull kept, the snapshot is wip-2.
+
+Unlike git pull, nothing is merged into your branches, and nothing
+goes into the machine. Take what you want with git merge or git
+cherry-pick. git push vmchamp gives the machine your commits.
+
+# Rewritten and gone branches
+A branch the machine rewrote, by commit --amend or rebase, is
+overwritten anyway. A warning names the commit it was. A branch gone
+from the machine stays, with a note: git branch -D removes it.
+
+pull changes no branch that is checked out on the host. Nor one that
+is in the way, as feat when the machine now has feat/x. Switch away
+or remove it first.
+
+# A stopped machine
+pull starts a stopped machine for it and stops it again. vmchamp rm
+pulls first too, before it removes a cloned project's home.

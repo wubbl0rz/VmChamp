@@ -1,0 +1,44 @@
+# The logs
+vmchamp keeps these logs on the host, for each project:
+    build     the output of the last build of the image
+    bridge    what the machine asked of the host: vmchamp-open,
+              vmchamp-copy, vmchamp-forward; the helper's connection;
+              what the machine's network refused, in mode filtered
+              also the names its DNS refused and each new reading of
+              the rules; and each time the vm's clock was set to the
+              host's
+    console   only on the backend vm: the machine's serial console,
+              with the kernel's and the boot's messages, and the last
+              words of a crash
+The machine's own logs (journalctl and the like) are in the machine:
+start it and read them there.
+
+# What it shows
+Without an option, logs shows each log with when it last changed,
+its path and its last 20 lines. A line longer than 300 characters is
+cut, saying how much more it has.
+
+--build, --bridge and --console show only that log, in whole. On a
+terminal that goes through $PAGER, else less. --console on the
+backend docker is an error.
+
+--path prints only the paths. For a log that rotated, its older
+part comes first.
+
+# Following
+--follow, or -f, shows the last 20 lines of the logs asked for, of
+all without an option. Then it shows new lines as they come, until
+Ctrl+C. Each line starts with the name of its log, as
+"build  │ ...", also with one log. A log that is not there yet is
+waited for. Without a machine yet, it waits for one to start. When
+vmchamp rm removes the machine, it shows what the logs still hold
+and ends with exit 0.
+
+# Escape sequences
+logs takes the escape sequences out of what the machine wrote: no
+colors, no moving the cursor, no setting the clipboard (OSC 52) or
+the title. That holds also into a pipe or a file. --raw, with a log
+asked for, gives its bytes as they are:
+    vmchamp logs --console --raw | less -R
+
+logs changes nothing.

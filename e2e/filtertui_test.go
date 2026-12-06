@@ -1,0 +1,144 @@
+//go:build vmlive
+
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestFilterTUI: a docker machine in filtered; what it was refused shows
+// in the filter view (vmchamp filter add, in a terminal) live; Enter
+// stages its rule, S writes it into the rules file, and the machine
+// reaches it at once.
+//
+// Then the groups (filterTUIGroups).
+//
+//	DOCKER_HOST=unix:///var/run/docker.sock VMCHAMP_LIVE_BACKENDS=docker go test -tags vmlive -count=1 -v -timeout 40m -run TestFilterTUI ./e2e/
+func TestFilterTUI(t *testing.T) {
+	b := "docker"
+	if !slices.Contains(cfg.backends, b) {
+		t.Skipf("%s is not in %s", b, envBackends)
+	}
+	if why := engineReady(b); why != "" {
+		t.Skipf("%s: %s", b, why)
+	}
+	needInternet(t)
+	m := newMachine(t, machineOpts{backend: b, distro: cfg.distros[0], role: "tui", network: "filtered"})
+	m.start(t, buildTimeout)
+	denied := hostOf(cfg.denied)
+	if code, out := curl(t, m, "", cfg.denied); okCode(code) {
+		t.Fatalf("%s before any rule: %s", cfg.denied, out)
+	}
+	tm := m.startTerm(t, 2*time.Minute, "filter", "add")
+	tm.expect(t, 30*time.Second, `blocked`)
+	tm.expect(t, 30*time.Second, regexp.QuoteMeta(denied))
+	tm.send("\r") // Enter: its rule, staged
+	tm.expect(t, 10*time.Second, `added`)
+	if b, _ := os.ReadFile(m.rulesFile()); strings.Contains(string(b), denied) {
+		t.Errorf("the rule is in the file before S:\n%s", b)
+	}
+	tm.send("S")
+	tm.expect(t, 10*time.Second, `saved`)
+	tm.send("q")
+	if err := tm.wait(30 * time.Second); err != nil {
+		t.Errorf("filter view: %v\n%s", err, indent(tail(tm.text(), 30)))
+	}
+	b2, _ := os.ReadFile(m.rulesFile())
+	if !strings.Contains(string(b2), "\nallow name/https "+denied+":@https\n") {
+		t.Errorf("the rules file:\n%s", indent(string(b2)))
+	}
+	if code, out := curl(t, m, "", cfg.denied); !okCode(code) {
+		t.Errorf("%s after the filter view added it: %s", cfg.denied, out)
+	}
+	t.Run("groups", func(t *testing.T) { filterTUIGroups(t, m) })
+}
+
+// filterTUIGroups: in the filter view on the groups (vmchamp filter
+// groups, in a terminal) a new project group (the allowed URL's host)
+// and a new global group (port 443), a rule with both from the rules
+// pane (@), saved after the question a global group asks: the rules
+// file and the global groups file have them, and the machine reaches
+// the allowed URL through the rule at once.
+func filterTUIGroups(t *testing.T, m *machine) {
+	host := hostOf(allowedURL())
+	proj, glob := "@e2e-tui", "@e2e-tui-"+strings.ToLower(m.name)
+	gfile := filepath.Join(live.config, "vmchamp", "groups")
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(gfile); err == nil {
+			writeAtomic(t, gfile, dropGroup(string(b), glob))
+		}
+	})
+	if code, out := curl(t, m, "", allowedURL()); okCode(code) {
+		t.Fatalf("%s before its rule: %s", allowedURL(), out)
+	}
+	tm := m.startTerm(t, 3*time.Minute, "filter", "groups")
+	key := func(k string) { // a key (or text) alone, as typed
+		time.Sleep(150 * time.Millisecond)
+		tm.send(k)
+	}
+	tm.expect(t, 30*time.Second, `groups`)
+	tm.expect(t, 10*time.Second, `@allports`)
+	// The project's group.
+	key("a")
+	tm.expect(t, 10*time.Second, `new group in`)
+	key("p")
+	tm.expect(t, 10*time.Second, `new project group`)
+	key(strings.TrimPrefix(proj, "@"))
+	key("\r")
+	tm.expect(t, 10*time.Second, regexp.QuoteMeta(proj+" · project"))
+	key(host)
+	key("\r")
+	// The taken entry's row (a flash of the same word would not show
+	// again: the screen redraws only lines that changed).
+	tm.expect(t, 10*time.Second, `\+ include `+regexp.QuoteMeta(host))
+	key("\x1b")
+	// The global one.
+	key("a")
+	tm.expect(t, 10*time.Second, `new group in`)
+	key("g")
+	tm.expect(t, 10*time.Second, `new global group`)
+	key(strings.TrimPrefix(glob, "@"))
+	key("\r")
+	tm.expect(t, 10*time.Second, regexp.QuoteMeta(glob+" · global"))
+	key("443")
+	key("\r")
+	tm.expect(t, 10*time.Second, `\+ include 443`)
+	key("\x1b")
+	// The rule, in the rules pane.
+	key("@")
+	tm.expect(t, 10*time.Second, `rules`)
+	key("a")
+	rule := "allow name/https " + proj + ":" + glob
+	key(rule)
+	key("\r")
+	tm.expect(t, 10*time.Second, `[0-9]+  `+regexp.QuoteMeta(rule)) // numbered: taken
+	if b, _ := os.ReadFile(m.rulesFile()); strings.Contains(string(b), proj) {
+		t.Errorf("the group is in the rules file before S:\n%s", b)
+	}
+	key("S")
+	tm.expect(t, 10*time.Second, regexp.QuoteMeta(glob+" applies to 1 project"))
+	key("y")
+	tm.expect(t, 10*time.Second, `saved`)
+	key("q")
+	if err := tm.wait(30 * time.Second); err != nil {
+		t.Errorf("filter view: %v\n%s", err, indent(tail(tm.text(), 30)))
+	}
+	rb, _ := os.ReadFile(m.rulesFile())
+	for _, w := range []string{"\n" + rule + "\n", "\ngroup " + proj + "\n  include " + host + "\n"} {
+		if !strings.Contains(string(rb), w) {
+			t.Errorf("the rules file lacks %q:\n%s", w, indent(string(rb)))
+		}
+	}
+	if gb, err := os.ReadFile(gfile); err != nil || !strings.Contains(string(gb), "group "+glob+"\n  include 443\n") {
+		t.Errorf("the global groups file lacks %s: %v\n%s", glob, err, indent(string(gb)))
+	}
+	if code, out := curl(t, m, "", allowedURL()); !okCode(code) {
+		t.Errorf("%s through %s after the filter view saved it: %s", allowedURL(), rule, out)
+	}
+}

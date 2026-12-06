@@ -1,0 +1,561 @@
+package settings
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
+)
+
+// Rows are the rows of the setup form (ui.Form) for what Ask asks, on h:
+// each changes s. Pass Proposal's settings, as Ask starts from.
+func Rows(s *Settings, h Host) []ui.Row {
+	fs, ps := supportedFamilies(), Presets(h)
+	fam := func() int {
+		return slices.IndexFunc(fs, func(f family) bool {
+			return slices.ContainsFunc(f.ds, func(d *plan.Distro) bool { return d.Name == s.Distro })
+		})
+	}
+	preset := func() int {
+		return slices.IndexFunc(ps, func(p Preset) bool { return p.CPUs == s.CPUs && p.MemMiB == s.MemMiB })
+	}
+	// Typed on either row: a Linux's name, or a family's for its first.
+	setDistro := func(a string) error {
+		if i := slices.IndexFunc(fs, func(f family) bool { return f.name == a }); i >= 0 {
+			s.Distro = fs[i].ds[0].Name
+			s.dropMisfitFeatures(h)
+			return nil
+		}
+		d, err := distroNamed(a)
+		if err == nil {
+			s.Distro = d.Name
+			s.dropMisfitFeatures(h)
+		}
+		return err
+	}
+	vmOnly := s.Container
+	backend := ui.Row{
+		Label: "backend", Value: func() string { return s.Backend },
+		Help: backendHelp,
+	}
+	if bs := h.Backends(); len(bs) > 1 {
+		backend.Move = func(d int) {
+			s.Backend = bs[cycle(slices.Index(bs, s.Backend), d, len(bs))]
+			s.fixNetwork(h.Vsock)
+			s.dropMisfitFeatures(h)
+		}
+		backend.Set = func(a string) error {
+			b, err := parseBackend(h, a)
+			if err == nil {
+				s.Backend = b
+				s.fixNetwork(h.Vsock)
+				s.dropMisfitFeatures(h)
+			}
+			return err
+		}
+	} else if h.NoMachines() {
+		backend.Note = func() string { return "this host can run no machines: no container engine, no VMs" + noVMsWhy(h) }
+		backend.Help = "nothing can run a machine here: " + engine.NoMachinesHint
+	} else {
+		backend.Note = func() string { return "this host cannot run VMs" + noVMsWhy(h) }
+		backend.Help = "a container of the host's engine: this host cannot run VMs" + noVMsWhy(h) + "; vmchamp self status says what to do"
+	}
+	rows := []ui.Row{
+		backend,
+		{
+			Label: "linux",
+			Value: func() string {
+				if i := fam(); i >= 0 {
+					return fs[i].name
+				}
+				return s.Distro
+			},
+			Help: "the Linux the machine runs, its version below",
+			// Another family starts at its first version.
+			Move: func(d int) {
+				s.Distro = fs[cycle(fam(), d, len(fs))].ds[0].Name
+				s.dropMisfitFeatures(h)
+			},
+			Set: setDistro,
+		},
+		{
+			Label: "version", Value: func() string { return s.Linux().Title },
+			Help: "the version of that Linux",
+			Move: func(d int) {
+				i := fam()
+				if i < 0 {
+					return
+				}
+				ds := fs[i].ds
+				j := slices.IndexFunc(ds, func(x *plan.Distro) bool { return x.Name == s.Distro })
+				s.Distro = ds[cycle(j, d, len(ds))].Name
+				s.dropMisfitFeatures(h)
+			},
+			Set: setDistro,
+		},
+		{
+			Label: "size",
+			Value: func() string {
+				if i := preset(); i >= 0 {
+					return ps[i].Name
+				}
+				return custom
+			},
+			Help: "cpus and memory together; change those below for a size of your own",
+			Move: func(d int) {
+				p := ps[cycle(preset(), d, len(ps))]
+				s.CPUs, s.MemMiB = p.CPUs, p.MemMiB
+			},
+			Hidden: vmOnly, // a container takes what the host has
+		},
+		{
+			Label: "cpus", Value: func() string { return strconv.Itoa(s.CPUs) },
+			Note: func() string { return fmt.Sprintf("host: %d", h.CPUs) },
+			Help: cpusHelp(h),
+			Move: func(d int) {
+				s.CPUs = max(s.CPUs+d, 1)
+				if h.CPUs > 0 {
+					s.CPUs = min(s.CPUs, h.CPUs)
+				}
+			},
+			Set:    setInt(&s.CPUs, cpusParser(h)),
+			Hidden: vmOnly,
+		},
+		{
+			Label: "memory", Value: func() string { return FormatMem(s.MemMiB) },
+			Note: func() string {
+				if c := MemCap(h); c > 0 && s.MemMiB >= c {
+					return fmt.Sprintf("max · host: %s, %s stay free", hostMem(h), FormatMem(hostReserveMiB))
+				}
+				return "host: " + hostMem(h)
+			},
+			Help: memHelp(h),
+			Move: func(d int) {
+				step := 1024 // GiB steps, below 2 GiB 256 MiB ones
+				if s.MemMiB < 2048 || (d < 0 && s.MemMiB == 2048) {
+					step = 256
+				}
+				m := max(next(s.MemMiB, step, d), minMemMiB)
+				if c := MemCap(h); c > 0 {
+					m = min(m, c)
+				}
+				s.MemMiB = m
+			},
+			Set:    setInt(&s.MemMiB, memParser(h)),
+			Hidden: vmOnly,
+		},
+		{
+			Label: "disk", Value: func() string { return strconv.Itoa(s.DiskGiB) + " GiB" },
+			Help:   diskHelp,
+			Move:   func(d int) { s.DiskGiB = min(max(next(s.DiskGiB, 5, d), minDiskGiB), MaxDiskGiB) },
+			Set:    setInt(&s.DiskGiB, parseDisk),
+			Hidden: vmOnly,
+		},
+	}
+	if h.GitName != "" && h.GitEmail != "" {
+		rows = append(rows, ui.Row{
+			Label: "git", Value: func() string { return yesNo(s.GitName != "") },
+			Note: func() string {
+				if s.GitName == "" {
+					return ""
+				}
+				return fmt.Sprintf("%s <%s>", s.GitName, s.GitEmail)
+			},
+			Help: fmt.Sprintf("take over the git identity %s <%s>", h.GitName, h.GitEmail),
+			Move: func(int) {
+				if s.GitName != "" {
+					s.GitName, s.GitEmail = "", ""
+				} else {
+					s.GitName, s.GitEmail = h.GitName, h.GitEmail
+				}
+			},
+		})
+	}
+	toggle := func(label string, b *bool, help string, hidden func() bool) ui.Row {
+		return ui.Row{Label: label, Value: func() string { return yesNo(*b) }, Help: help, Move: func(int) { *b = !*b }, Hidden: hidden}
+	}
+	// Without a git repo clone is locked, as off.
+	clone := toggle("clone", &s.Clone, cloneHelp, nil)
+	if !h.Git {
+		clone.Locked = func() string { return noGitNote }
+		clone.Help = noGitHelp
+	}
+	return append(append(rows,
+		toggle("ssh_agent", &s.SSHAgent, agentHelp, nil),
+		ui.Row{
+			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Help: nestedHelp, Hidden: vmOnly,
+			// Off takes out the features that need it (kvm).
+			Move: func(int) { s.Nested = !s.Nested; s.dropMisfitFeatures(h) },
+		},
+		ui.Row{
+			Label: "network", Value: func() string { return s.Network },
+			Help: networkHelp,
+			Note: func() string {
+				if s.Backend == engine.BackendVM && !h.Vsock {
+					return "closed needs vhost-device-vsock"
+				}
+				return ""
+			},
+			Move: func(d int) {
+				ns := engine.Networks(s.Backend, h.Vsock)
+				s.Network = ns[cycle(slices.Index(ns, s.Network), d, len(ns))]
+			},
+			Set: func(a string) error {
+				n, err := parseNetwork(s.Backend, h.Vsock, a)
+				if err == nil {
+					s.Network = n
+				}
+				return err
+			},
+		},
+		clone,
+		ui.Row{
+			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) }, Help: sudoHelp,
+			Move: func(int) {
+				s.NoSudo = !s.NoSudo
+				if s.NoSudo {
+					s.dropGroupFeatures(h)
+				}
+			},
+		},
+		ui.Row{Label: "clipboard", Value: func() string { return yesNo(!s.NoClipboard) }, Help: clipboardHelp, Move: func(int) { s.NoClipboard = !s.NoClipboard }}),
+		featureRows(s, h)...)
+}
+
+// GroupsOf are the groups feature n of h puts the user in.
+func (h Host) GroupsOf(n string) []string {
+	for _, c := range h.Features {
+		if c.Name == n {
+			return c.Groups
+		}
+	}
+	return nil
+}
+
+// RequiresOf is where feature n of h fits and what it needs (nil:
+// everywhere, nothing), ok false if h has no such feature: a
+// guest.Lookup.
+func (h Host) RequiresOf(n string) (*guest.Requires, bool) {
+	for _, c := range h.Features {
+		if c.Name == n {
+			return c.Requires, true
+		}
+	}
+	return nil, false
+}
+
+// dropMisfitFeatures takes the features out of s that do not fit its
+// backend and Linux or lack what they need (FeatureMisfit), after one of
+// those changed: a feature switched off takes those that need it with
+// it at once (and those that need those). It never switches one on.
+func (s *Settings) dropMisfitFeatures(h Host) {
+	for {
+		m := s.Machine()
+		fs := slices.DeleteFunc(s.FeatureNames(), func(n string) bool {
+			r, _ := h.RequiresOf(n)
+			return r.Misfit(m, h.RequiresOf) != ""
+		})
+		if len(fs) == len(m.Features) {
+			return
+		}
+		s.Features = strings.Join(fs, ",")
+	}
+}
+
+// dropGroupFeatures takes the features out of s that cannot be on
+// without sudo (NoSudoConflict).
+func (s *Settings) dropGroupFeatures(h Host) {
+	fs := slices.DeleteFunc(s.FeatureNames(), func(n string) bool { return len(h.GroupsOf(n)) > 0 })
+	s.Features = strings.Join(fs, ",")
+}
+
+// featureRows are the form's row of the features, none if there are
+// none: what is on, how many of how many, and a Sub of them all, one
+// row each, on or off, with its summary, under a heading per kind
+// (shipped, yours, and one s has that is not there, a feature of the
+// user's removed since, to take it out) when there is more than one
+// kind. Typing on any of them sets all at once ("docker build", "none").
+func featureRows(s *Settings, h Host) []ui.Row {
+	cs := slices.Clone(h.Features)
+	for _, n := range s.FeatureNames() {
+		if !slices.ContainsFunc(cs, func(c FeatureChoice) bool { return c.Name == n }) {
+			cs = append(cs, FeatureChoice{Name: n, Summary: "not found: neither built in nor in ~/.config/vmchamp/features", Gone: true})
+		}
+	}
+	if len(cs) == 0 {
+		return nil
+	}
+	set := func(a string) error {
+		fs, err := ParseFeatures(a)
+		if err != nil {
+			return err
+		}
+		for _, n := range fs {
+			if !slices.ContainsFunc(cs, func(c FeatureChoice) bool { return c.Name == n }) {
+				return fmt.Errorf("no feature %s", n)
+			}
+		}
+		try := &Settings{NoSudo: s.NoSudo, Backend: s.Backend, Distro: s.Distro, Nested: s.Nested, Features: strings.Join(fs, ",")}
+		if err := try.NoSudoConflict(h.GroupsOf); err != nil {
+			return err
+		}
+		if err := try.FeatureMisfit(h.RequiresOf); err != nil {
+			return err
+		}
+		s.Features = strings.Join(fs, ",")
+		return nil
+	}
+	kinds := []struct {
+		heading string
+		of      func(FeatureChoice) bool
+	}{
+		{"shipped", func(c FeatureChoice) bool { return !c.User && !c.Gone }},
+		{"yours", func(c FeatureChoice) bool { return c.User }},
+		{"not found", func(c FeatureChoice) bool { return c.Gone }},
+	}
+	headings := 0
+	for _, k := range kinds {
+		if slices.ContainsFunc(cs, k.of) {
+			headings++
+		}
+	}
+	var sub []ui.Row
+	for _, k := range kinds {
+		first := true
+		for _, c := range cs {
+			if !k.of(c) {
+				continue
+			}
+			if first && headings > 1 {
+				sub = append(sub, ui.Row{Heading: k.heading})
+			}
+			first = false
+			sub = append(sub, featureRow(s, h, c, set))
+		}
+	}
+	return []ui.Row{{
+		Label: "features",
+		Value: func() string { return cmp.Or(strings.Join(s.FeatureNames(), " "), "none") },
+		Note:  func() string { return fmt.Sprintf("%d of %d", len(s.FeatureNames()), len(cs)) },
+		Help:  "→ opens the list to switch them on and off; " + featuresHelp,
+		Set:   set,
+		Sub:   sub,
+	}}
+}
+
+// featureRow is feature c's row in the features' Sub: on or off, its
+// summary beside it; set takes what is typed. One that does not fit, or
+// lacks what it needs (another feature, nested), is locked off with
+// why; switching on what it needs makes it choosable, off again takes
+// it out at once (dropMisfitFeatures).
+func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui.Row {
+	on := func() bool { return slices.Contains(s.FeatureNames(), c.Name) }
+	help := featuresHelp
+	if c.User {
+		help = "yours, from ~/.config/vmchamp/features/" + c.Name + ".toml; " + help
+	}
+	return ui.Row{
+		Label: c.Name,
+		Value: func() string { return yesNo(on()) },
+		Note: func() string {
+			// On, from a settings file, where it does not fit: setup's
+			// save refuses it until it is off.
+			if !on() {
+				return c.Summary // locked: Locked's why stands instead
+			}
+			if why := c.Requires.Misfit(s.Machine(), h.RequiresOf); why != "" {
+				return "does not fit: " + why
+			}
+			return c.Summary
+		},
+		Help: help,
+		Locked: func() string {
+			if on() {
+				return ""
+			}
+			if why := c.Requires.Possible(s.Backend, s.Linux().Name, h.RequiresOf); why != "" {
+				return why
+			}
+			if why := c.Requires.Missing(s.Machine(), h.RequiresOf); why != "" {
+				return why
+			}
+			if s.NoSudo && len(c.Groups) > 0 {
+				return "not with sudo no: group " + strings.Join(c.Groups, ", ") + " can be root"
+			}
+			return ""
+		},
+		Move: func(int) {
+			fs := s.FeatureNames()
+			if on() {
+				fs = slices.DeleteFunc(fs, func(n string) bool { return n == c.Name })
+			} else {
+				fs = append(fs, c.Name)
+			}
+			slices.Sort(fs)
+			s.Features = strings.Join(fs, ",")
+			s.dropMisfitFeatures(h)
+		},
+		Set: set,
+	}
+}
+
+// featuresHelp is the features' help in setup.
+const featuresHelp = "installed once per Linux and set of features into a cache every project with them shares; typed: all at once, as docker build or none"
+
+// noVMsWhy is h.NoVMs for after a note, as " (no /dev/kvm)".
+func noVMsWhy(h Host) string {
+	if h.NoVMs == "" {
+		return ""
+	}
+	return " (" + h.NoVMs + ")"
+}
+
+// family is a group of Linuxes, for the form's linux row; its version
+// row picks one of ds, the first when the family is chosen.
+type family struct {
+	name string
+	ds   []*plan.Distro
+}
+
+// families hold every Linux of plan.Distros and plan.MoreDistros, once:
+// guest.Families' (a feature's requires names them too).
+var families = func() []family {
+	var fs []family
+	for _, gf := range guest.Families {
+		f := family{name: gf.Name}
+		for _, n := range gf.Distros {
+			if d := plan.DistroByName(n); d != nil {
+				f.ds = append(f.ds, d)
+			}
+		}
+		fs = append(fs, f)
+	}
+	return fs
+}()
+
+// supportedFamilies are the families with what this host can run of them.
+func supportedFamilies() []family {
+	var fs []family
+	for _, f := range families {
+		if ds := supported(f.ds); len(ds) > 0 {
+			fs = append(fs, family{f.name, ds})
+		}
+	}
+	return fs
+}
+
+// cycle is the index d (±1) from i of n choices, around the end; from
+// none (i < 0) the first or the last.
+func cycle(i, d, n int) int {
+	if i < 0 && d < 0 {
+		i = n
+	}
+	return (i + d + n) % n
+}
+
+// next is the multiple of step after n (d > 0) or before it.
+func next(n, step, d int) int {
+	if d > 0 {
+		return n/step*step + step
+	}
+	return (n - 1) / step * step
+}
+
+// setInt is a Row's Set of *p: what parse reads, p untouched if it fails.
+func setInt(p *int, parse func(string) (int, error)) func(string) error {
+	return func(a string) error {
+		n, err := parse(a)
+		if err == nil {
+			*p = n
+		}
+		return err
+	}
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+var diskHelp = fmt.Sprintf("GiB for the image, packages and Docker's data, e.g. 100 GiB or 200, %d to %d GiB; the host holds only what is written; a disk only grows, a smaller one is a new machine", minDiskGiB, MaxDiskGiB)
+
+const (
+	backendHelp   = "vm: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; docker: a container of the host's engine (Docker or Podman), for hosts without VMs: it shares the host's kernel"
+	agentHelp     = "forward the ssh agent into the machine: git over ssh with your keys"
+	clipboardHelp = "let vmchamp-copy in the machine set this host's clipboard (a desktop notification tells each time); no: it is refused; applies at once"
+	nestedHelp    = "allow VMs inside the machine (nested KVM)"
+	networkHelp   = "all: the internet, the LAN and the host's localhost; internet: the internet only, not the LAN or the host; filtered: only what this project's network rules allow (vmchamp filter), names by name, no proxy needed; closed: no network at all, packages only from the image; on vm, closed needs vhost-device-vsock, which vmchamp embeds (vmchamp self status)"
+	sudoHelp      = "yes: sudo without a password in the machine; no: no root in it at all (no sudo, no su, no group docker), packages only from the features (your own too), root only from the host with ssh NAME.root; changing it makes a new machine. In a container on a rootful engine (Docker) root in the machine is root on /work and the home on the host"
+	cloneHelp     = "/work is a git repo of the machine's own, not this directory: vmchamp pull fetches its commits, git push vmchamp gives it yours, so the machine cannot plant git hooks or config the host runs"
+	// noGitNote stands by clone where the project directory is no git repo.
+	noGitNote = "no .git found"
+	noGitHelp = "clone needs the project directory to be a git repo: git init there, then vmchamp setup again"
+)
+
+func cpusHelp(h Host) string {
+	if h.CPUs > 0 {
+		return fmt.Sprintf("a number from 1 to %d, the host's CPUs", h.CPUs)
+	}
+	return "a number, at least 1"
+}
+
+func memHelp(h Host) string {
+	if c := MemCap(h); c > 0 {
+		return fmt.Sprintf("e.g. 8 GiB, 512 MiB or 4096 (MiB), 256 MiB to %s; the host has %s, %s stay free for it", FormatMem(c), hostMem(h), FormatMem(hostReserveMiB))
+	}
+	return fmt.Sprintf("e.g. 8 GiB, 512 MiB or 4096 (MiB), at least 256 MiB; the host has %s", hostMem(h))
+}
+
+// parseDisk reads a disk size in GiB: "20 GiB", "20g", "20gb" or "20",
+// minDiskGiB to MaxDiskGiB.
+func parseDisk(a string) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(a), "b"), "i"), "g")))
+	if err != nil || n < minDiskGiB {
+		return 0, fmt.Errorf("%q is not a disk size", a)
+	}
+	if n > MaxDiskGiB {
+		return 0, fmt.Errorf("%d GiB is more than a disk may have (at most %d GiB): a disk never shrinks", n, MaxDiskGiB)
+	}
+	return n, nil
+}
+
+// cpusParser reads a number of CPUs for a machine on h: at least 1, at
+// most h's.
+func cpusParser(h Host) func(string) (int, error) {
+	return func(a string) (int, error) {
+		n, err := strconv.Atoi(strings.TrimSpace(a))
+		if err != nil || n <= 0 {
+			return 0, fmt.Errorf("%q is not a number of CPUs", a)
+		}
+		if h.CPUs > 0 && n > h.CPUs {
+			return 0, fmt.Errorf("%d CPUs are more than the host has (at most %d)", n, h.CPUs)
+		}
+		return n, nil
+	}
+}
+
+// memParser reads an amount of memory for a machine on h: at least
+// minMemMiB, at most MemCap.
+func memParser(h Host) func(string) (int, error) {
+	return func(a string) (int, error) {
+		b, err := runcfg.ParseMemory(a)
+		if err != nil || b < minMemMiB<<20 {
+			return 0, errors.New(strconv.Quote(a) + " is not an amount of memory")
+		}
+		n := int(b >> 20)
+		if c := MemCap(h); c > 0 && n > c {
+			return 0, fmt.Errorf("%s leaves less than %s to the host (at most %s)", FormatMem(n), FormatMem(hostReserveMiB), FormatMem(c))
+		}
+		return n, nil
+	}
+}

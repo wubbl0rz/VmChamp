@@ -1,0 +1,42 @@
+package main
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+)
+
+// unattended ls lists vmchamp's machines sorted, each with its scratch
+// flag and dir; --scratch only the scratch ones.
+func TestLsMachines(t *testing.T) {
+	dir := t.TempDir()
+	ms := []engine.Machine{
+		{Name: "vmchamp-zed", State: "running", Backend: engine.BackendDocker, Labels: map[string]string{engine.ProjectLabel: dir}},
+		{Name: "someone-elses", State: "running", Backend: engine.BackendDocker},
+		{Name: "vmchamp-try", State: "exited", Backend: engine.BackendVM, Labels: map[string]string{engine.ScratchLabel: "true"}},
+	}
+	got := lsMachines(ms, false)
+	want := []lsMachine{
+		{Name: "try", Machine: "vmchamp-try", Scratch: true, State: "stopped", Backend: engine.BackendVM},
+		{Name: "zed", Machine: "vmchamp-zed", Dir: dir, State: "running", Backend: engine.BackendDocker},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("lsMachines = %+v, want %+v", got, want)
+	}
+	if got := lsMachines(ms, true); !slices.Equal(got, want[:1]) {
+		t.Errorf("lsMachines scratch = %+v, want %+v", got, want[:1])
+	}
+	if got := lsMachines(nil, false); got == nil || len(got) != 0 {
+		t.Errorf("lsMachines(nil) = %#v, want an empty list (JSON [])", got)
+	}
+}
+
+// An error other than an engine down is the message alone.
+func TestLsEngineError(t *testing.T) {
+	e := lsEngineError(errors.New("boom"))
+	if e == nil || e.Message != "the containers are missing: boom" || e.Engine != "" {
+		t.Errorf("lsEngineError = %+v", e)
+	}
+}

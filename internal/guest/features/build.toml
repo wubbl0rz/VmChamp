@@ -1,0 +1,7 @@
+summary = "C/C++ build tools, the distro's own set (build-essential; dnf groups development-tools + c-development, Development Tools on EL; base-devel)"
+
+[packages]
+debian = ["build-essential"]
+fedora = ["@development-tools", "@c-development"]
+rhel = ["@development"]
+arch = ["base-devel"]

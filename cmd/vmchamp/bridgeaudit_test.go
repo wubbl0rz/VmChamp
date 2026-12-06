@@ -1,0 +1,130 @@
+package main
+
+// Tests of the host side of the bridge's security audit fixes B1
+// (clipboard) and B5 in package main.
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/wubbl0rz/VmChamp/internal/bridge"
+	"github.com/wubbl0rz/VmChamp/internal/project"
+)
+
+// stdoutOf runs f with os.Stdout a pipe (not a terminal) and returns
+// what it wrote.
+func stdoutOf(t *testing.T, f func() error) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	got := make(chan string)
+	go func() { b, _ := io.ReadAll(r); got <- string(b) }()
+	ferr := f()
+	os.Stdout = old
+	w.Close()
+	out := <-got
+	if ferr != nil {
+		t.Fatal(ferr)
+	}
+	return out
+}
+
+// B5: vmchamp logs --console (and --bridge) take the machine's escape
+// sequences out also into a pipe (vmchamp logs --console | less -R);
+// --raw gives the bytes as they are.
+func TestPageLogsFiltered(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p := project.Scratch("toy")
+	console := logSources[len(logSources)-1]
+	path, _ := consoleFile(p)
+	text := "boot \x1b]52;c;ZXZpbA==\x07ok\n\x1b]0;title\x07\x1b[2Jfaked line\n\x9b31mC1\n"
+	writeLog(t, path, text)
+	out := stdoutOf(t, func() error { return pageLogs(context.Background(), p, []logSource{console}, false) })
+	if strings.ContainsAny(out, "\x1b\x07\u009b") || strings.IndexByte(out, 0x9b) >= 0 {
+		t.Errorf("escape sequences in the output: %q", out)
+	}
+	if !strings.Contains(out, "boot ok\n") || !strings.Contains(out, "faked line\n") {
+		t.Errorf("output: %q", out)
+	}
+	if raw := stdoutOf(t, func() error { return pageLogs(context.Background(), p, []logSource{console}, true) }); raw != text {
+		t.Errorf("--raw: %q, want %q", raw, text)
+	}
+}
+
+func TestLogsRawCommandLine(t *testing.T) {
+	for _, args := range [][]string{{"logs", "--raw"}, {"logs", "--raw", "--console", "-f"}, {"logs", "--raw", "--bridge", "--path"}} {
+		_, stderr, code := runMain(t, args...)
+		if code != 2 || !strings.Contains(stderr, "--raw goes with a log asked for") {
+			t.Errorf("%q: exit %d, %q", args, code, stderr)
+		}
+	}
+	stdout, _, code := runMain(t, "logs", "--help")
+	if code != 0 || !strings.Contains(stdout, "--raw") {
+		t.Errorf("logs --help: exit %d, %q", code, stdout)
+	}
+}
+
+// B1: the project's setting clipboard=false refuses copies, read at
+// each copy; on (the default, also without settings) takes the host's
+// clipboard command.
+func TestProjectClipboard(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := project.Scratch("toy")
+	path, err := p.SettingsFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clip := func() ([]string, error) { return []string{"wl-copy"}, nil }
+	if argv, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" {
+		t.Errorf("no settings: %q %v", argv, err)
+	}
+	writeLog(t, path, "backend=docker\nclipboard=false\n")
+	if _, err := projectClipboard(p, clip); !errors.Is(err, errCopyOff) {
+		t.Errorf("clipboard=false: %v", err)
+	}
+	writeLog(t, path, "backend=docker\nclipboard=true\n")
+	if argv, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" {
+		t.Errorf("clipboard=true: %q %v", argv, err)
+	}
+	writeLog(t, path, "backend=docker\nclipboard=maybe\n")
+	if _, err := projectClipboard(p, clip); err == nil {
+		t.Error("unreadable settings: no error")
+	}
+}
+
+// B3: status lists the bridge's forwards at their URLs.
+func TestForwardsText(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	p := project.Scratch("my_toy")
+	lockPath, err := p.BridgeLockFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := forwardsText(p); got != "" {
+		t.Errorf("no bridge: %q", got)
+	}
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	release, ok, err := bridge.Lock(lockPath)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	defer release()
+	if err := bridge.SetForwards(lockPath, []bridge.Fwd{{Port: 8080, HostPort: 5000}, {Port: 3000, HostPort: 13000}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := forwardsText(p), "http://my-toy.localhost:5000 → 8080, http://my-toy.localhost:13000 → 3000"; got != want {
+		t.Errorf("forwardsText %q, want %q", got, want)
+	}
+}

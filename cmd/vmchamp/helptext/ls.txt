@@ -1,0 +1,15 @@
+# What it lists
+Each machine has a line: its name, its state and its project
+directory, or scratch. The name is also its ssh host: ssh NAME.
+
+A running machine also shows what it uses: CPU of all its CPUs,
+memory of its limit. Then the backend: container, or vm with its
+disk use. A vm's disk use is what its own layer on the shared base
+disk took, of its size. A machine of a project you cannot read, on
+an engine other users share, is marked another user's.
+
+ls lists the containers of every engine vmchamp knows: the host's
+sockets (Docker, rootless Podman), DOCKER_HOST, and the
+engines the projects' settings record.
+
+ls changes nothing. ps and list are other names of ls.

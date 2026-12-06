@@ -1,0 +1,109 @@
+vhost-device-vsock: answer a guest packet nobody takes (no host listener on
+the port, an unknown CID, a connection the backend does not know) with a
+RST, so that the guest's connect fails at once instead of timing out. At
+most 1024 packets wait in the queue the RSTs go to: a guest that provokes
+RSTs without reading its rx queue cannot make the backend grow without
+bound.
+
+--- a/vhost-device-vsock/src/thread_backend.rs
++++ b/vhost-device-vsock/src/thread_backend.rs
+@@ -32,6 +32,10 @@
+ 
+ pub(crate) type RawPktsQ = VecDeque<RawVsockPacket>;
+ 
++/// enq_rst queues no more RSTs while the raw packet queue holds this many
++/// packets.
++const MAX_QUEUED_RSTS: usize = 1024;
++
+ pub(crate) struct RawVsockPacket {
+     pub header: [u8; PKT_HEADER_SIZE],
+     pub data: Vec<u8>,
+@@ -362,6 +366,8 @@
+                     }
+                 } else {
+                     warn!("vsock: dropping packet for unknown cid: {dst_cid:?}");
++                    drop(cid_map);
++                    self.enq_rst(pkt);
+                 }
+ 
+                 return Ok(());
+@@ -383,7 +389,7 @@
+             if pkt.op() == VSOCK_OP_REQUEST {
+                 self.handle_new_guest_conn(pkt);
+             } else {
+-                // TODO: send back RST
++                self.enq_rst(pkt);
+             }
+             return Ok(());
+         }
+@@ -465,7 +471,7 @@
+                     .and_then(|stream| stream.set_nonblocking(true).map(|_| stream))
+                     .map_err(Error::UnixConnect)
+                     .and_then(|stream| self.add_new_guest_conn(StreamType::Unix(stream), pkt))
+-                    .unwrap_or_else(|_| self.enq_rst());
++                    .unwrap_or_else(|_| self.enq_rst(pkt));
+             }
+             #[cfg(feature = "backend_vsock")]
+             BackendType::Vsock(vsock_info) => {
+@@ -473,7 +479,7 @@
+                     .and_then(|stream| stream.set_nonblocking(true).map(|_| stream))
+                     .map_err(Error::VsockConnect)
+                     .and_then(|stream| self.add_new_guest_conn(StreamType::Vsock(stream), pkt))
+-                    .unwrap_or_else(|_| self.enq_rst());
++                    .unwrap_or_else(|_| self.enq_rst(pkt));
+             }
+         }
+     }
+@@ -518,10 +524,31 @@
+         Ok(())
+     }
+ 
+-    /// Enqueue RST packets to be sent to guest.
+-    fn enq_rst(&mut self) {
+-        // TODO
++    /// Enqueue a RST for pkt to be sent to the guest: a connection to a
++    /// port or CID nobody serves is refused at once instead of timing out.
++    fn enq_rst<B: BitmapSlice>(&mut self, pkt: &VsockPacket<B>) {
++        if pkt.op() == VSOCK_OP_RST {
++            return;
++        }
++        let mut queue = self.raw_pkts_queue.write().unwrap();
++        // The guest controls how many of these it provokes; while it does
++        // not read its rx queue they would pile up without bound.
++        if queue.len() >= MAX_QUEUED_RSTS {
++            log::debug!("vsock: raw packet queue full, dropping RST");
++            return;
++        }
+         log::debug!("New guest conn error: Enqueue RST");
++        let mut header = [0u8; PKT_HEADER_SIZE];
++        header[0..8].copy_from_slice(&pkt.dst_cid().to_le_bytes());
++        header[8..16].copy_from_slice(&pkt.src_cid().to_le_bytes());
++        header[16..20].copy_from_slice(&pkt.dst_port().to_le_bytes());
++        header[20..24].copy_from_slice(&pkt.src_port().to_le_bytes());
++        header[28..30].copy_from_slice(&pkt.type_().to_le_bytes());
++        header[30..32].copy_from_slice(&VSOCK_OP_RST.to_le_bytes());
++        queue.push_back(RawVsockPacket {
++            header,
++            data: Vec::new(),
++        });
+     }
+ }
+ 
+@@ -598,8 +625,15 @@
+ 
+         vtp.recv_pkt(&mut packet).unwrap();
+ 
+-        // TODO: it is a nop for now
+-        vtp.enq_rst();
++        vtp.enq_rst(&packet);
++        assert!(vtp.pending_raw_pkts());
++
++        // RSTs the guest never collects stop piling up at MAX_QUEUED_RSTS.
++        packet.set_op(VSOCK_OP_RW);
++        for _ in 0..2 * MAX_QUEUED_RSTS {
++            vtp.enq_rst(&packet);
++        }
++        assert_eq!(vtp.raw_pkts_queue.read().unwrap().len(), MAX_QUEUED_RSTS);
+     }
+ 
+     #[test]
