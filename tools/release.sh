@@ -1,8 +1,10 @@
 #!/bin/sh
 # Builds a vmchamp release of the tag at HEAD (v1.4.2) into
 # build/release/v1.4.2/: vmchamp-linux-amd64 (with qemu and virtiofsd
-# embedded, as build.sh builds them; no arm64 release), SHA256SUMS of
-# it and SHA256SUMS.minisig2, the signature with the release key
+# embedded; no arm64 release), vmassets-amd64.tar.xz (that bundle,
+# which build.sh downloads; it must match the recorded
+# tools/qemu-static/vmassets-amd64.sha256), SHA256SUMS of them and
+# SHA256SUMS.minisig2, the signature with the release key
 # (minisign 2, SLH-DSA; trusted comment "vmchamp 1.4.2"), which vmchamp
 # self upgrade checks, and vmchamp-1.4.2-sources.tar.xz (tools/sources.sh:
 # the source of the programs embedded, which their GPL asks for; in
@@ -51,19 +53,23 @@ if [ ! -f "$bundle" ]; then
 	mkdir -p internal/engine/vmassets
 	cp "tools/qemu-static/out/vmassets-$arch.tar.xz" "$bundle"
 fi
+# The bundle released is the one build.sh's download is checked against.
+[ "$(sha256sum "$bundle" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "tools/qemu-static/vmassets-$arch.sha256")" ] ||
+	die "$bundle does not match tools/qemu-static/vmassets-$arch.sha256: remove it to build it anew"
+cp "$bundle" "$out/vmassets-$arch.tar.xz"
 CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -tags vmassets \
 	-ldflags "-X github.com/wubbl0rz/VmChamp/internal/version.release=$version" \
 	-o "$out/vmchamp-linux-$arch" ./cmd/vmchamp
 echo "built $out/vmchamp-linux-$arch"
 # The sources of the bundle just embedded (its VERSIONS).
 tools/sources.sh "$version" "$out"
-(cd "$out" && sha256sum "vmchamp-linux-$arch" "vmchamp-$version-sources.tar.xz" >SHA256SUMS)
+(cd "$out" && sha256sum "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" "vmchamp-$version-sources.tar.xz" >SHA256SUMS)
 # Asks for the key's password. minisign 2 writes SHA256SUMS.minisig2.
 minisign -S -s "${VMCHAMP_RELEASE_SECKEY:-$HOME/.minisign/minisign2.key}" -m "$out/SHA256SUMS" -t "vmchamp $version"
 [ -f "$out/SHA256SUMS.minisig2" ] || die "no $out/SHA256SUMS.minisig2: is ${VMCHAMP_RELEASE_SECKEY:-$HOME/.minisign/minisign2.key} an SLH-DSA (minisign 2) key?"
 minisign -V -P "$pub" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig2"
-echo "release $tag in $out: upload these 4 files to the GitHub release $tag:"
-for f in "vmchamp-linux-$arch" SHA256SUMS SHA256SUMS.minisig2 "vmchamp-$version-sources.tar.xz"; do
+echo "release $tag in $out: upload these 5 files to the GitHub release $tag:"
+for f in "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" SHA256SUMS SHA256SUMS.minisig2 "vmchamp-$version-sources.tar.xz"; do
 	[ -f "$out/$f" ] || die "no $out/$f"
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
 done

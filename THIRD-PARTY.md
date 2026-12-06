@@ -20,7 +20,11 @@ corresponding source of everything below (the QEMU release tarball, our
 patches, the build scripts, virtiofsd and vhost-device with their
 vendored crates, the Alpine package sources with their distfiles).
 `tools/sources.sh` builds it; `tools/qemu-static/` is how the binaries
-are built.
+are built. The bundle itself is a release asset too,
+`vmassets-amd64.tar.xz` (in the signed `SHA256SUMS`); `build.sh`
+downloads it and checks it against the recorded
+`tools/qemu-static/vmassets-amd64.sha256`, or builds it with
+`VMASSETS_BUILD=1 ./build.sh`.
 
 ## The programs in the bundle
 
