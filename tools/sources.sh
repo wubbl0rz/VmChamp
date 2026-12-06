@@ -1,9 +1,15 @@
 #!/bin/sh
-# Builds vmchamp-<version>-sources.tar.xz: the complete corresponding
-# source of the programs embedded in vmchamp (QEMU with SeaBIOS and its
-# ROMs, virtiofsd, vhost-device-vsock, and the Alpine libraries linked
-# statically into them), as GPLv2 section 3 and the LGPL ask of a binary
-# release. release.sh runs it; it also runs on its own:
+# Builds vmchamp-<version>-sources.tar.xz: the source that the licenses
+# of the programs embedded in vmchamp ask a binary release to offer, and
+# only that: QEMU (GPLv2, with SeaBIOS and its ROMs in its tarball) with
+# our patches and build scripts, virtiofsd with its crates (it links the
+# LGPL libseccomp and libcap-ng statically: LGPL-2.1 section 6 asks for
+# what lets one relink it), and the LGPL libraries linked statically
+# (glib, libintl of gettext, libseccomp, libcap-ng). Not in it: the
+# permissive parts (musl, PCRE2, zlib, pixman, vhost-device-vsock and
+# its crates, the Rust standard library) and GCC (libgcc, libatomic: GCC
+# Runtime Library Exception); the README in the tarball says why.
+# release.sh runs it; it also runs on its own:
 #
 #   tools/sources.sh <version> [outdir]    (default outdir: build/release/v<version>)
 #
@@ -141,7 +147,9 @@ cargo_vendor() {
 		die "cargo vendor in $1 failed"
 }
 
-# 2. virtiofsd at the pinned tag, with its crates.
+# 2. virtiofsd at the pinned tag, with its crates: it links the LGPL
+# libseccomp and libcap-ng statically, so its source and all it takes to
+# build it go along (LGPL-2.1 section 6: to relink with a changed library).
 echo "sources.sh: virtiofsd $virtiofsd_tag"
 d=$stage/virtiofsd/virtiofsd-$virtiofsd_tag
 timeout 300 git clone -q -c advice.detachedHead=false --depth 1 --branch "$virtiofsd_tag" \
@@ -150,31 +158,38 @@ timeout 300 git clone -q -c advice.detachedHead=false --depth 1 --branch "$virti
 rm -rf "$d/.git"
 cargo_vendor "$d"
 
-# 3. vhost-device at the pinned commit (unpatched, as upstream has it; the
-# patches are in tools/qemu-static/patches), with its crates.
-echo "sources.sh: vhost-device $vsock_commit"
-d=$stage/vhost-device/vhost-device-$vsock_commit
-git init -q "$d"
-timeout 300 git -C "$d" fetch -q --depth 1 https://github.com/rust-vmm/vhost-device.git "$vsock_commit" ||
-	die "cannot fetch vhost-device $vsock_commit"
-git -C "$d" -c advice.detachedHead=false checkout -q FETCH_HEAD
-[ "$(git -C "$d" rev-parse HEAD)" = "$vsock_commit" ] || die "vhost-device: not $vsock_commit"
-rm -rf "$d/.git"
-cargo_vendor "$d"
-
-# 4. The Alpine packages linked statically into the binaries: their aport
+# 3. The LGPL libraries linked statically into the binaries: their aport
 # (APKBUILD, patches) at the aports commit that built the version in
 # VERSIONS, and their distfiles. <origin>:<a package of it in VERSIONS>:<stage>
 # (stage: the "# ..." section of VERSIONS: apk = qemu, virtiofsd).
+# alpine_named: linked too, but permissive (or GCC's, with its runtime
+# library exception): not shipped, only checked to be in THIRD-PARTY.md.
+# The build installs libffi and util-linux too; QEMU links neither (no
+# gobject, and no gio, which would pull in libmount and libblkid).
 api=https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository
-alpine_pkgs="musl:musl-dev:apk glib:glib-static:apk pcre2:pcre2-static:apk
-libffi:libffi-dev:apk zlib:zlib-static:apk pixman:pixman-static:apk
-gettext:gettext-static:apk util-linux:util-linux-static:apk
-libseccomp:libseccomp-static:apk gcc:libgcc-static:apk
+alpine_pkgs="glib:glib-static:apk gettext:gettext-static:apk
+libseccomp:libseccomp-static:apk
 libseccomp:libseccomp-static:virtiofsd libcap-ng:libcap-ng-static:virtiofsd"
+alpine_named="musl:musl-dev:apk pcre2:pcre2-static:apk zlib:zlib-static:apk
+pixman:pixman-static:apk gcc:libgcc-static:apk"
 section() { # section <stage>: the lines of that VERSIONS section
 	awk -v s="$1" '/^# / { w = $2; sub(/,$/, "", w); on = (w == s) } on && !/^#/' "$versions"
 }
+# pkg_version <spec>: sets origin, pkg, pv (<ver>-rN) and rel (3.25) of
+# a spec; notes it in $stale if THIRD-PARTY.md does not name it.
+pkg_version() {
+	origin=${1%%:*}
+	rest=${1#*:}
+	pkg=${rest%%:*}
+	sec=${rest#*:}
+	pv=$(section "$sec" | sed -n "s/^$pkg-\([0-9].*-r[0-9]*\)\$/\1/p")
+	rel=$(section "$sec" | sed -n 's/^alpine-release-\([0-9]*\.[0-9]*\)\..*/\1/p')
+	[ -n "$pv" ] && [ -n "$rel" ] || die "VERSIONS: no $pkg or alpine-release in section $sec"
+	grep -qF "$origin $pv (" THIRD-PARTY.md || stale="$stale $origin-$pv"
+}
+for spec in $alpine_named; do
+	pkg_version "$spec"
+done
 # aport_commit <origin> <release> <pkg> <ver-rN>: the aports commit that
 # built that package version. Alpine's APKINDEX records it (c:) for the
 # versions in the repository; for one that is no longer there, the
@@ -217,14 +232,7 @@ aport_commit() {
 }
 missing=
 for spec in $alpine_pkgs; do
-	origin=${spec%%:*}
-	rest=${spec#*:}
-	pkg=${rest%%:*}
-	sec=${rest#*:}
-	pv=$(section "$sec" | sed -n "s/^$pkg-\([0-9].*-r[0-9]*\)\$/\1/p")
-	rel=$(section "$sec" | sed -n 's/^alpine-release-\([0-9]*\.[0-9]*\)\..*/\1/p')
-	[ -n "$pv" ] && [ -n "$rel" ] || die "VERSIONS: no $pkg or alpine-release in section $sec"
-	grep -qF "$origin $pv (" THIRD-PARTY.md || stale="$stale $origin-$pv"
+	pkg_version "$spec"
 	d=$stage/alpine/v$rel/$origin-$pv
 	[ -d "$d" ] && continue
 	echo "sources.sh: alpine v$rel $origin $pv"
@@ -266,36 +274,64 @@ done
 [ -z "$missing" ] || die "no aport found for:$missing"
 [ -z "$stale" ] || die "THIRD-PARTY.md does not name:$stale (update it to VERSIONS)"
 
-# 5. The license texts and the notes.
+# 4. The license texts and the notes.
 cp LICENSE THIRD-PARTY.md "$stage/"
 cat >"$stage/README" <<EOF
-vmchamp $version: the corresponding source of the programs embedded in
-vmchamp's binary (the vm assets: qemu-system-x86_64 with its firmware,
-virtiofsd, vhost-device-vsock). THIRD-PARTY.md lists them and their
-licenses; LICENSE is vmchamp's own (GPLv3). vmchamp's own source is the
-git tag v$version of https://github.com/wubbl0rz/VmChamp.
+vmchamp $version: the source that the licenses of the programs embedded
+in vmchamp's binary ask to come with it (the vm assets:
+qemu-system-x86_64 with its firmware, virtiofsd, vhost-device-vsock).
+THIRD-PARTY.md lists every program and library in them and its license;
+LICENSE is vmchamp's own (GPLv3). vmchamp's own source is the git tag
+v$version of https://github.com/wubbl0rz/VmChamp.
+
+In here:
 
 VERSIONS              the bundle's record: pins, patches, every package
-qemu/                 the QEMU release tarball (holds roms/seabios and the
-                      other ROM sources) and its signature
-tools/qemu-static/    the build: Dockerfile, build.sh, device lists,
-                      patches/ (ours, to QEMU and vhost-device-vsock)
-virtiofsd/            virtiofsd at $virtiofsd_tag, vendor/ = its crates
-vhost-device/         rust-vmm/vhost-device at $vsock_commit
-                      (unpatched), vendor/ = its crates
-alpine/v<release>/    the Alpine packages linked statically into the
-                      binaries: aport/ (APKBUILD and patches, at the aports
-                      commit in APORTS-COMMIT) and distfiles/
+qemu/                 the QEMU release tarball and its signature: QEMU is
+                      GPLv2, which asks for its complete source. It holds
+                      roms/seabios (LGPL-3.0) and pc-bios/optionrom, the
+                      source of the firmware in the bundle.
+tools/qemu-static/    the build (GPLv2 section 3: the scripts to build):
+                      Dockerfile, build.sh, device lists, patches/ (ours,
+                      to QEMU and vhost-device-vsock)
+virtiofsd/            virtiofsd at $virtiofsd_tag, vendor/ = its crates:
+                      virtiofsd itself is Apache-2.0 AND BSD-3-Clause, but
+                      it links libseccomp and libcap-ng (LGPL) statically,
+                      and LGPL-2.1 section 6 asks for what lets one relink
+                      it with a changed library: here, its source and all
+                      that builds it
+alpine/v<release>/    the LGPL libraries linked statically: GLib and
+                      libintl (gettext) into QEMU, libseccomp into QEMU
+                      and virtiofsd, libcap-ng into virtiofsd. aport/ =
+                      APKBUILD and patches, at the aports commit in
+                      APORTS-COMMIT; distfiles/ = the upstream sources.
+
+Not in here, as their licenses ask for no source with a binary (each is
+public, at the version in VERSIONS and THIRD-PARTY.md):
+
+- vhost-device-vsock (rust-vmm/vhost-device at $vsock_commit,
+  Apache-2.0 OR BSD-3-Clause; our patches to it are in
+  tools/qemu-static/patches) and its crates: permissive, and it links no
+  LGPL or GPL library (only Rust's standard library and musl).
+- The Rust crates beyond virtiofsd's (vendor/ above has those), the Rust
+  standard library and the musl and libunwind Rust ships: MIT OR
+  Apache-2.0, MIT, Apache-2.0 WITH LLVM-exception.
+- musl (MIT), PCRE2 (BSD-3-Clause), zlib (Zlib), pixman (MIT), linked
+  into QEMU: permissive.
+- libgcc and libatomic (GCC): GPL-3.0-or-later WITH GCC-exception-3.1.
+  The exception allows conveying a program built with an unmodified GCC
+  and linked with these under the program's own terms.
+- libffi and util-linux: the build installs them, but QEMU links neither
+  (no gobject, no gio).
 
 Building: tools/qemu-static/build.sh $arch (needs docker or podman), with
 qemu/qemu-$qemu_version.tar.xz copied to tools/qemu-static/dl/. It
-clones virtiofsd and vhost-device itself; to build them offline from
-here instead: cargo build --offline --config cargo-vendor.toml (after
-applying tools/qemu-static/patches/vhost-device-vsock-*.patch with
-git apply to vhost-device).
+fetches virtiofsd and vhost-device itself; to build virtiofsd offline
+from here instead: cargo build --offline --config cargo-vendor.toml, with
+the RUSTFLAGS and LIBSECCOMP_*/LIBCAPNG_* of the Dockerfile.
 EOF
 
-# 6. Pack: sorted, no owners, one mtime, one xz thread.
+# 5. Pack: sorted, no owners, one mtime, one xz thread.
 tarball=$out/$name.tar.xz
 echo "sources.sh: packing $tarball"
 tar -C "$work/stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \

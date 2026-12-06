@@ -15,12 +15,20 @@ bundle's `VERSIONS` (`tools/qemu-static/vmassets-amd64.versions`).
 ## Where the source is
 
 Each release on https://github.com/wubbl0rz/VmChamp/releases has, next to
-the binary, `vmchamp-<version>-sources.tar.xz`: the complete
-corresponding source of everything below (the QEMU release tarball, our
-patches, the build scripts, virtiofsd and vhost-device with their
-vendored crates, the Alpine package sources with their distfiles).
-`tools/sources.sh` builds it; `tools/qemu-static/` is how the binaries
-are built. The bundle itself is a release asset too,
+the binary, `vmchamp-<version>-sources.tar.xz` with the source the
+copyleft licenses below ask for: the QEMU release tarball (GPL; it holds
+SeaBIOS and the option ROM sources), our patches and the build scripts;
+the Alpine sources (aport and distfiles) of the LGPL libraries linked
+statically (GLib, libintl, libseccomp, libcap-ng); and virtiofsd with its
+vendored crates, since it links libseccomp and libcap-ng statically and
+the LGPL asks for what lets one relink it. It leaves out the parts under
+permissive licenses (vhost-device-vsock and its crates, the Rust
+standard library, musl, PCRE2, zlib, pixman), whose licenses ask for no
+source with a binary, and GCC: libgcc is covered by the GCC Runtime
+Library Exception. All of these are public at the versions in
+`VERSIONS`. `tools/sources.sh` builds the tarball; its `README` lists
+what is in it and why; `tools/qemu-static/` is how the binaries are
+built. The bundle itself is a release asset too,
 `vmassets-amd64.tar.xz` (in the signed `SHA256SUMS`); `build.sh`
 downloads it and checks it against the recorded
 `tools/qemu-static/vmassets-amd64.sha256`, or builds it with
@@ -35,7 +43,7 @@ downloads it and checks it against the recorded
 | QEMU option ROM `linuxboot_dma.bin` (source in QEMU's tarball, `pc-bios/optionrom`) | from QEMU 11.1.4 | GPL-2.0-or-later | https://www.qemu.org |
 | virtiofsd | v1.15.0 (commit 697f63cebc85d7fa06995599116e0e15b4591d7c) | Apache-2.0 AND BSD-3-Clause | https://gitlab.com/virtio-fs/virtiofsd |
 | vhost-device-vsock (rust-vmm/vhost-device), patched | main at ff9c67975d2b87d4e4ba7132a1ae36c4bb09b769 | Apache-2.0 OR BSD-3-Clause | https://github.com/rust-vmm/vhost-device |
-| The Rust crates virtiofsd and vhost-device-vsock are built with (`Cargo.lock`; `vendor/` in the sources tarball) | as locked | each crate's own (MIT, Apache-2.0, BSD-3-Clause and similar) | https://crates.io |
+| The Rust crates virtiofsd and vhost-device-vsock are built with (`Cargo.lock`; virtiofsd's in `vendor/` in the sources tarball) | as locked | each crate's own (MIT, Apache-2.0, BSD-3-Clause and similar) | https://crates.io |
 | The Rust standard library, and the musl and libunwind Rust ships for its musl target, in virtiofsd and vhost-device-vsock | Rust 1.100.1 | MIT OR Apache-2.0; musl MIT; libunwind Apache-2.0 WITH LLVM-exception | https://www.rust-lang.org |
 
 Our patches (`tools/qemu-static/patches/`) are under the license of the
@@ -48,18 +56,17 @@ BSD-3-Clause.
 From Alpine Linux (https://alpinelinux.org); the sources are the aports
 at the commit that built that version
 (https://gitlab.alpinelinux.org/alpine/aports) plus the upstream
-distfiles.
+distfiles. The build also installs libffi and util-linux, but QEMU links
+neither (it uses no gobject and, built as it is, no gio).
 
 | Library | Alpine package | Linked into | License |
 |---|---|---|---|
 | musl | musl 1.2.6-r7 (3.25) | qemu | MIT |
 | GLib | glib 2.90.2-r0 (3.25) | qemu | LGPL-2.1-or-later |
 | PCRE2 | pcre2 10.49-r0 (3.25) | qemu | BSD-3-Clause |
-| libffi | libffi 3.8.2-r1 (3.25) | qemu | MIT |
 | zlib | zlib 1.4-r0 (3.25) | qemu | Zlib |
 | pixman | pixman 0.46.4-r0 (3.25) | qemu | MIT |
 | libintl (gettext) | gettext 1.0-r0 (3.25) | qemu | LGPL-2.1-or-later |
-| libmount, libblkid (util-linux) | util-linux 2.42.4-r3 (3.25) | qemu | LGPL-2.1-or-later |
 | libseccomp | libseccomp 2.6.1-r0 (3.25 and 3.24) | qemu, virtiofsd | LGPL-2.1-only |
 | libgcc (GCC) | gcc 15.2.0-r9 (3.25) | qemu | GPL-3.0-or-later WITH GCC-exception-3.1 |
 | libcap-ng | libcap-ng 0.8.5-r2 (3.24) | virtiofsd | LGPL-2.1-or-later |
@@ -67,4 +74,5 @@ distfiles.
 The versions are those of the current bundle; `VERSIONS` in the bundle
 and in each sources tarball is the record for that release.
 The LGPL libraries are linked statically: the sources tarball holds what
-is needed to relink them (their source and the build of the programs).
+is needed to relink them (their source, and the source and build of
+QEMU and virtiofsd).
