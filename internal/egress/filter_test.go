@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,9 +19,39 @@ var (
 // testSrcs are vmchamp's groups with a distro, as netd has them.
 var testSrcs = []GroupSource{Shipped(map[string][]string{"debian": {"deb.debian.org"}}, "debian")}
 
+// parseG reads src, a rules file with group blocks among its lines, as
+// a rules file and a global groups file: the blocks (and stray include
+// and exclude lines) go to the groups file, the rest to the rules file,
+// each line in its place (blank in the other), so the errors keep their
+// lines. The groups are a level after srcs.
+func parseG(b []byte, srcs []GroupSource) (*Rules, []error) {
+	lines := strings.Split(string(b), "\n")
+	rules, groups := make([]string, len(lines)), make([]string, len(lines))
+	for i, l := range lines {
+		body, _, _ := strings.Cut(l, "#")
+		f := strings.Fields(strings.ToLower(body))
+		switch {
+		case len(f) == 0:
+			rules[i], groups[i] = l, l
+		case f[0] == "group" || f[0] == "include" || f[0] == "exclude":
+			groups[i] = l
+		default:
+			rules[i] = l
+		}
+	}
+	gs, gerrs := ParseGroups([]byte(strings.Join(groups, "\n")), OriginGlobal)
+	rs, errs := Parse([]byte(strings.Join(rules, "\n")), append(slices.Clone(srcs), StaticSource(gs...)))
+	all := append(gerrs, errs...)
+	slices.SortStableFunc(all, func(a, b error) int { return lineOf(a) - lineOf(b) })
+	if len(all) == 0 {
+		return rs, nil
+	}
+	return rs, all
+}
+
 func testFilter(t *testing.T, src string) (*Filter, *time.Time) {
 	t.Helper()
-	rs, errs := Parse([]byte(src), testSrcs)
+	rs, errs := parseG([]byte(src), testSrcs)
 	if errs != nil {
 		t.Fatal(errs)
 	}
@@ -149,7 +180,7 @@ func TestFilterHeld(t *testing.T) {
 }
 
 func TestGroupMatch(t *testing.T) {
-	rs, errs := Parse([]byte("group @x\n  include a.example\n  include *.b.example\n  exclude no.b.example\n\nallow name/https @x:@https\n"), testSrcs)
+	rs, errs := parseG([]byte("group @x\n  include a.example\n  include *.b.example\n  exclude no.b.example\n\nallow name/https @x:@https\n"), testSrcs)
 	if errs != nil {
 		t.Fatal(errs)
 	}
@@ -458,7 +489,7 @@ allow ip/tcp @nets:@ssh
 // everything of its protocol and ports.
 func TestFilterBroken(t *testing.T) {
 	failing := fakeSource{err: errTest}
-	rs, errs := Parse([]byte("deny ip/tcp @office:@ssh\nallow ip/tcp @internet:@allports\nallow ip/tcp @office:@https\n"), []GroupSource{Shipped(nil, ""), failing})
+	rs, errs := parseG([]byte("deny ip/tcp @office:@ssh\nallow ip/tcp @internet:@allports\nallow ip/tcp @office:@https\n"), []GroupSource{Shipped(nil, ""), failing})
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "test failure") {
 		t.Fatalf("errs %v", errs)
 	}
@@ -549,7 +580,7 @@ func TestFilterLive(t *testing.T) {
 // The host's networks are read at most once per lanEvery.
 func TestFilterLANCached(t *testing.T) {
 	calls := 0
-	rs, _ := Parse([]byte("allow ip/tcp @lan:@allports"), testSrcs)
+	rs, _ := parseG([]byte("allow ip/tcp @lan:@allports"), testSrcs)
 	f := NewFilter(func() *Rules { return rs }, func() []netip.Prefix { calls++; return []netip.Prefix{testLAN} })
 	f.host = &internet{addrs: func() ([]netip.Addr, error) { return nil, nil }}
 	for range 10 {

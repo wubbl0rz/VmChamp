@@ -3,9 +3,8 @@ package main
 // vmchamp filter in a terminal: the full-screen view (package
 // filtertui) of the project's rules and what its machine's network
 // refused, live, and of the groups (@). filter add without a rule opens
-// it on the blocks, filter rm without one on the rules, filter groups
-// on the groups; filter groups --global on the global groups alone, no
-// project needed.
+// it on the blocks, filter rm without one on the rules; filter groups
+// on the groups alone, no project needed.
 
 import (
 	"context"
@@ -81,11 +80,7 @@ func (e *tuiEnv) WriteGlobal(b []byte) error {
 }
 
 func (e *tuiEnv) GroupUsers(names []string) map[string][]string {
-	out := map[string][]string{}
-	for n, u := range projectGroupUses(names) {
-		out[n] = u.users
-	}
-	return out
+	return projectGroupUses(names)
 }
 
 func (e *tuiEnv) Timed() []egress.TimedRule {
@@ -121,17 +116,22 @@ func (e *tuiEnv) Blocks() []blocks.Target {
 }
 
 // fixedSources are the levels of groups the view shows only, for
-// distro d: vmchamp's and the features'.
+// distro d (nil: no @distro): vmchamp's and the features'.
 func fixedSources(d *plan.Distro) []egress.GroupSource {
 	fd, _ := project.FeaturesDir()
-	return []egress.GroupSource{egress.Shipped(distroGroups(), distroGroup(d)), featureSource(fd)}
+	own := ""
+	if d != nil {
+		own = distroGroup(d)
+	}
+	return []egress.GroupSource{egress.Shipped(distroGroups(), own), featureSource(fd)}
 }
 
-// globalGroupsTUI opens the view on the global groups alone (filter
-// groups --global): no project, no rules.
+// globalGroupsTUI opens the view on the groups alone (filter groups):
+// the global ones to change, the features' and vmchamp's; no project,
+// no rules.
 func globalGroupsTUI(ctx context.Context) error {
 	m, err := filtertui.New(filtertui.Config{
-		Fixed:      fixedSources(plan.Distros[0]),
+		Fixed:      fixedSources(nil),
 		GlobalHead: globalGroupsHead,
 		LAN:        netd.HostNetworks(),
 		Global:     true,
@@ -144,9 +144,8 @@ func globalGroupsTUI(ctx context.Context) error {
 	return filtertui.Run(ctx, m, none)
 }
 
-// filterTUI opens the view of p's rules, in pane focus (groups: on the
-// groups).
-func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane, groups bool) error {
+// filterTUI opens the view of p's rules, in pane focus.
+func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane) error {
 	src, err := blockedSourceOf(ctx, p)
 	if err != nil {
 		return err
@@ -185,7 +184,6 @@ func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane, gr
 		GlobalHead: globalGroupsHead,
 		LAN:        netd.HostNetworks(),
 		Focus:      focus,
-		Groups:     groups,
 	}, env)
 	if err != nil {
 		return err

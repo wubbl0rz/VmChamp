@@ -121,7 +121,8 @@ func TestFilterBlockedAllowedNow(t *testing.T) {
 		blocks.Event{Time: now, Kind: "dns", Name: "host.docker.internal"})
 	p := blockedProject(t, es)
 	path, _ := p.RulesFile()
-	os.WriteFile(path, []byte("group @gl\n  include 1.2.3.0/24\n\nallow ip/tcp @gl:@allports\nallow name/https @claude-code:@https\n"), 0o600)
+	writeGlobalGroups(t, "group @gl\n  include 1.2.3.0/24\n")
+	os.WriteFile(path, []byte("allow ip/tcp @gl:@allports\nallow name/https @claude-code:@https\n"), 0o600)
 	var out bytes.Buffer
 	if err := filterBlocked(context.Background(), p, &out, blockedOpts{}); err != nil {
 		t.Fatal(err)

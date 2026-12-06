@@ -4,7 +4,6 @@ package main
 // filter test.
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/egress"
@@ -117,11 +116,8 @@ func groupKindWords(g egress.Group) string {
 }
 
 // originWords is where group g comes from: "vmchamp", "global",
-// "feature docker", "this project, line 12".
+// "feature docker".
 func originWords(g egress.Group) string {
-	if g.Origin == egress.OriginProject {
-		return fmt.Sprintf("project, line %d", g.Line)
-	}
 	return g.Origin
 }
 

@@ -21,8 +21,6 @@ const sample = `# my rules
 allow name/https github.com:@https  # CI
 allow name/https @pypi:@https # pip
 
-group @office
-  include 10.10.0.0/16
 deny ip/tcp @private:@allports
 allow ip/tcp 10.0.0.5/32:8080
 # allow name/https @npm:@https  # later
@@ -162,8 +160,6 @@ allow name/https github.com:@https  # CI
 allow name/https a.org:@https
 allow name/https @pypi:@https  # pip and uv
 
-group @office
-  include 10.10.0.0/16
 allow ip/tcp 10.0.0.5/32:8080
 deny ip/tcp @private:@allports
 allow name/https @npm:@https  # later
@@ -172,11 +168,10 @@ allow name/https @npm:@https  # later
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
-	// Into a file without rules: at the end, after a blank line if it
-	// ends in a group.
-	b := []byte("# x\ngroup @a\n  include 10.0.0.0/8\n")
-	got = string(build(b, nil, []Item{{Text: "allow ip/tcp @a:22", orig: -1}}))
-	if got != "# x\ngroup @a\n  include 10.0.0.0/8\n\nallow ip/tcp @a:22\n" {
+	// Into a file without rules: at the end.
+	b := []byte("# x\n")
+	got = string(build(b, nil, []Item{{Text: "allow ip/tcp 10.0.0.0/8:22", orig: -1}}))
+	if got != "# x\nallow ip/tcp 10.0.0.0/8:22\n" {
 		t.Errorf("%q", got)
 	}
 }

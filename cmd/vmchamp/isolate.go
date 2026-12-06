@@ -458,7 +458,7 @@ func rulesStatus(r rulesReport, target string) (line string, items []check.Item)
 		for i, e := range r.global.Errs {
 			msgs[i] = e.Error()
 		}
-		items = append(items, check.Item{Status: check.Warn, Label: "groups", Detail: fmt.Sprintf("%s: %s: the file has errors, %s", r.global.What, strings.Join(msgs, "; "), keepsWords("groups", r.netd)), Hint: "vmchamp filter groups --global"})
+		items = append(items, check.Item{Status: check.Warn, Label: "groups", Detail: fmt.Sprintf("%s: %s: the file has errors, %s", r.global.What, strings.Join(msgs, "; "), keepsWords("groups", r.netd)), Hint: "vmchamp filter groups"})
 	}
 	for _, e := range r.groupErrs {
 		detail := e.Error()

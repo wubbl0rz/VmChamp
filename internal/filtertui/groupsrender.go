@@ -30,7 +30,7 @@ func kindWord(k egress.GroupKind) string {
 // one), that it hides one of vmchamp's or is hidden, an error.
 func (m Model) groupRight(g GroupRow) string {
 	var parts []string
-	if g.global() {
+	if g.own() {
 		if n := len(m.usersOf(g.Name)); n > 0 {
 			parts = append(parts, dim.Render("used by "+projects(n)))
 		}
@@ -184,7 +184,7 @@ func (m *Model) entriesLines(g GroupRow, w, rows int) []string {
 // groupsPaneHint is the hint bar on the groups pane.
 func (m Model) groupsPaneHint() (hintKind, string) {
 	switch {
-	case m.gview.ask, m.gview.naming:
+	case m.gview.naming:
 		return noHint, "" // the question has the line
 	case m.gview.editing:
 		e, _ := m.typedEntry()
@@ -211,7 +211,7 @@ func (m Model) groupsPaneHint() (hintKind, string) {
 			return errHint, e
 		}
 	}
-	if g.global() && g.changed() {
+	if g.own() && g.changed() {
 		us := m.usersOf(g.Name)
 		if len(us) > 0 {
 			return warnHint, fmt.Sprintf("global: saving applies it to %s: %s", projects(len(us)), strings.Join(us, ", "))
@@ -232,19 +232,11 @@ func (m Model) groupsPaneHint() (hintKind, string) {
 	return noHint, ""
 }
 
-// questionLine is the line of a question of the groups pane (where a
-// new group goes, its name), "" if none.
+// questionLine is the line of a question of the groups pane (a new
+// group's name), "" if none.
 func (m Model) questionLine(w int) string {
-	k := func(key, what string) string { return keyS.Render(key) + " " + dim.Render(what) }
 	switch {
-	case m.gview.ask:
-		what := "new group"
-		if m.gview.copyOf != nil {
-			what = "copy " + m.gview.copyOf.Name
-		}
-		return lipgloss.NewStyle().MaxWidth(w).Render(bold.Render(what+" in") + "  " + k("p", "project") + "  " + k("g", "global"))
 	case m.gview.naming:
-		where := map[bool]string{true: "global", false: "project"}[m.gview.where == egress.OriginGlobal]
 		v := m.edit.Value()
 		pos := min(m.edit.Position(), len(v))
 		cur := lipgloss.NewStyle().Reverse(true)
@@ -252,7 +244,11 @@ func (m Model) questionLine(w int) string {
 		if pos < len(v) {
 			view = v[:pos] + cur.Render(v[pos:pos+1]) + v[pos+1:]
 		}
-		line := bold.Render("new "+where+" group") + "  " + view
+		what := "new global group"
+		if m.gview.copyOf != nil {
+			what = "copy " + m.gview.copyOf.Name + " as global group"
+		}
+		line := bold.Render(what) + "  " + view
 		if m.editErr != "" {
 			line += "  " + denyS.Render("✘ "+m.editErr)
 		}
@@ -264,8 +260,6 @@ func (m Model) questionLine(w int) string {
 func (m Model) groupsHelp() string {
 	k := func(key, what string) string { return keyS.Render(key) + " " + dim.Render(what) }
 	switch {
-	case m.gview.ask:
-		return " " + strings.Join([]string{k("Enter", "project"), k("Esc", "cancel")}, "  ")
 	case m.gview.naming:
 		return " " + strings.Join([]string{k("Enter", "take"), k("Esc", "cancel")}, "  ")
 	case m.gview.editing:

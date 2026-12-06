@@ -16,14 +16,26 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// A project's group (in its rules file): filter groups show says what
-// it holds and which rules use it; the list without a terminal names
-// its origin.
+// writeGlobalGroups writes the global groups file (of the isolated
+// home).
+func writeGlobalGroups(t *testing.T, text string) {
+	t.Helper()
+	gf, _ := project.GroupsFile()
+	os.MkdirAll(filepath.Dir(gf), 0o700)
+	if err := os.WriteFile(gf, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A global group: filter groups show says what it holds and which of
+// the project's rules use it; the list without a terminal names its
+// origin.
 func TestFilterGroupsShowList(t *testing.T) {
 	p := isolatedProject(t)
 	path, _ := p.RulesFile()
 	os.MkdirAll(filepath.Dir(path), 0o700)
-	os.WriteFile(path, []byte("group @office\n  include 10.10.0.0/16\n  include 10.20.0.0/16\n  exclude 10.10.5.0/24\n\nallow ip/tcp @office:@allports\n"), 0o600)
+	writeGlobalGroups(t, "group @office\n  include 10.10.0.0/16\n  include 10.20.0.0/16\n  exclude 10.10.5.0/24\n")
+	os.WriteFile(path, []byte("allow ip/tcp @office:@allports\n"), 0o600)
 	var out strings.Builder
 	must := func(err error) {
 		t.Helper()
@@ -32,7 +44,7 @@ func TestFilterGroupsShowList(t *testing.T) {
 		}
 	}
 	must(groupsShow(context.Background(), p, &out, "@office", false))
-	for _, s := range []string{"@office · addresses · project, line", "  exclude 10.10.5.0/24\n", "holds: 10.10.0.0/16, 10.20.0.0/16 without 10.10.5.0/24 = 9 networks", "used by rule 1: allow ip/tcp @office:@allports"} {
+	for _, s := range []string{"@office · addresses · global\n", "  exclude 10.10.5.0/24\n", "holds: 10.10.0.0/16, 10.20.0.0/16 without 10.10.5.0/24 = 9 networks", "used by rule 1: allow ip/tcp @office:@allports"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("show lacks %q:\n%s", s, out.String())
 		}
@@ -43,14 +55,14 @@ func TestFilterGroupsShowList(t *testing.T) {
 		t.Errorf("show --verbose:\n%s", out.String())
 	}
 	out.Reset()
-	must(groupsList(p, &out))
-	if !strings.Contains(out.String(), "@office       addresses            project, line") || !strings.Contains(out.String(), "\n  vmchamp filter groups\n") {
+	must(groupsList(&out))
+	if !strings.Contains(out.String(), "@office       addresses            global") || !strings.Contains(out.String(), "\n  vmchamp filter groups show @name\n") {
 		t.Errorf("list:\n%s", out.String())
 	}
 }
 
 // The global groups file: a project's rules use its groups; filter
-// groups --global lists them without a project.
+// groups lists them (and the others) without a project.
 func TestFilterGroupsGlobal(t *testing.T) {
 	p := isolatedProject(t)
 	gf, _ := project.GroupsFile()
@@ -65,18 +77,18 @@ func TestFilterGroupsGlobal(t *testing.T) {
 		t.Errorf("show: %v\n%s", err, out.String())
 	}
 	out.Reset()
-	if err := globalGroupsList(&out); err != nil || !strings.Contains(out.String(), "@corp  names  global  corp.example.com") || strings.Contains(out.String(), "@https") {
-		t.Errorf("list --global: %v\n%s", err, out.String())
+	if err := groupsList(&out); err != nil || !strings.Contains(out.String(), "@corp ") || !strings.Contains(out.String(), " corp.example.com") || strings.Contains(out.String(), "@distro") || !strings.Contains(out.String(), "@https") || strings.Contains(out.String(), "no groups of yours") {
+		t.Errorf("list: %v\n%s", err, out.String())
 	}
 	os.Remove(gf)
 	out.Reset()
-	if err := globalGroupsList(&out); err != nil || !strings.Contains(out.String(), "hint: no global groups yet: in a terminal this makes one\n  vmchamp filter groups --global\n") {
-		t.Errorf("list --global, none: %v\n%s", err, out.String())
+	if err := groupsList(&out); err != nil || !strings.Contains(out.String(), "hint: no groups of yours yet: in a terminal this makes one\n  vmchamp filter groups\n") {
+		t.Errorf("list, none: %v\n%s", err, out.String())
 	}
 }
 
-// filter groups in a directory that is no vmchamp project (no
-// settings) fails and names --global; --global works there too.
+// A directory that is no vmchamp project (no settings) is refused
+// where a project is needed (filter groups show).
 func TestFilterGroupsNoProject(t *testing.T) {
 	p := isolatedProject(t)
 	err := isProject(p)
@@ -112,16 +124,12 @@ func TestFilterGroupsHidden(t *testing.T) {
 		t.Fatalf("rules: %v %v", err, errs)
 	}
 	out.Reset()
-	if err := groupsList(p, &out); err != nil {
+	if err := groupsList(&out); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "@quay         names                global") || !strings.Contains(out.String(), "vmchamp, hidden") ||
 		!strings.Contains(out.String(), info) {
 		t.Errorf("list:\n%s", out.String())
-	}
-	out.Reset()
-	if err := globalGroupsList(&out); err != nil || !strings.Contains(out.String(), info) || strings.Contains(out.String(), "vmchamp, hidden") {
-		t.Errorf("list --global: %v\n%s", err, out.String())
 	}
 	out.Reset()
 	if err := groupsShow(context.Background(), p, &out, "@quay", false); err != nil ||
@@ -183,7 +191,8 @@ func TestFilterTest(t *testing.T) {
 	p := isolatedProject(t)
 	path, _ := p.RulesFile()
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	os.WriteFile(path, []byte("group @office\n  include 10.10.0.0/16\n  exclude 10.10.5.0/24\n\nallow ip/tcp @office:@allports\nallow name/http @debian:@http\nallow ip/tcp github.com:@ssh\nallow name/https httpbin.org:8443\n"), 0o600)
+	writeGlobalGroups(t, "group @office\n  include 10.10.0.0/16\n  exclude 10.10.5.0/24\n")
+	os.WriteFile(path, []byte("allow ip/tcp @office:@allports\nallow name/http @debian:@http\nallow ip/tcp github.com:@ssh\nallow name/https httpbin.org:8443\n"), 0o600)
 	run := func(arg string, allow bool, want ...string) {
 		t.Helper()
 		q, err := testQuery(arg, false)
@@ -205,7 +214,7 @@ func TestFilterTest(t *testing.T) {
 			}
 		}
 	}
-	run("10.10.6.1:22", true, "allowed by rule 1 (line 5): allow ip/tcp @office:@allports", "by @office's entry 10.10.0.0/16")
+	run("10.10.6.1:22", true, "allowed by rule 1 (line 1): allow ip/tcp @office:@allports", "by @office's entry 10.10.0.0/16")
 	run("10.10.5.1:22", false, "rule 1 (allow ip/tcp @office:@allports) would take it by @office's entry 10.10.0.0/16, but exclude 10.10.5.0/24 takes it out",
 		"denied: no rule allows it", "vmchamp filter add allow ip/tcp 10.10.5.1/32:@ssh")
 	run("http://deb.debian.org/x", true, "allowed by rule 2", "by @debian's entry deb.debian.org")
@@ -243,7 +252,8 @@ func TestFilterComplete(t *testing.T) {
 	t.Chdir(p.Dir)
 	path, _ := p.RulesFile()
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	os.WriteFile(path, []byte("group @office\n  include 10.10.0.0/16\n\nallow ip/tcp @office:@allports\n"), 0o600)
+	writeGlobalGroups(t, "group @office\n  include 10.10.0.0/16\n")
+	os.WriteFile(path, []byte("allow ip/tcp @office:@allports\n"), 0o600)
 	comp := func(words ...string) []string {
 		var b strings.Builder
 		filterComplete(context.Background(), &b, words)
@@ -285,9 +295,11 @@ func TestFilterComplete(t *testing.T) {
 		}
 	}
 	has(comp("groups", "show", "@"), "@office", "@internet")
-	has(comp("groups", "--"), "--global")
-	if got := comp("groups", "--global", ""); len(got) > 0 {
-		t.Errorf("filter groups --global offers %q", got)
+	if got := comp("groups", "--"); slices.Contains(got, "--global") || slices.Contains(got, "--verbose") {
+		t.Errorf("filter groups offers %q", got)
+	}
+	if got := comp("groups", ""); slices.Contains(got, "plain") {
+		t.Errorf("filter groups offers a machine: %q", got)
 	}
 	has(comp("test", "--"), "--udp")
 	has(comp("blocked", "--kind", ""), "dns", "tcp")
@@ -335,9 +347,9 @@ _vmchamp; printf '[%s]' "${COMPREPLY[@]}"`).CombinedOutput()
 	}
 }
 
-// vmchamp filter groups without a terminal: in a directory that is no
-// vmchamp project it fails (exit 1) and names --global; --global lists
-// the global groups there.
+// vmchamp filter groups without a terminal lists the groups in a
+// directory that is no vmchamp project too; show fails there (exit 1);
+// --global is gone.
 func TestFilterGroupsCLI(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "plain")
@@ -357,13 +369,13 @@ func TestFilterGroupsCLI(t *testing.T) {
 		}
 		return string(out), code
 	}
-	if out, code := run("filter", "groups"); code != 1 || !strings.Contains(out, "error: plain has no settings yet\n  vmchamp setup\n") {
+	if out, code := run("filter", "groups"); code != 0 || !strings.Contains(out, "@corp") || !strings.Contains(out, "@https") {
 		t.Errorf("filter groups outside a project: exit %d\n%s", code, out)
 	}
-	if out, code := run("filter", "groups", "--global"); code != 0 || !strings.Contains(out, "@corp") || strings.Contains(out, "@https") {
-		t.Errorf("filter groups --global outside a project: exit %d\n%s", code, out)
+	if out, code := run("filter", "groups", "show", "@corp"); code != 1 || !strings.Contains(out, "error: plain has no settings yet\n  vmchamp setup\n") {
+		t.Errorf("filter groups show outside a project: exit %d\n%s", code, out)
 	}
-	for _, args := range [][]string{{"filter", "edit"}, {"filter", "groups", "add", "@x", "1.2.3.4/32"}, {"filter", "groups", "rm", "@x"}, {"filter", "groups", "edit"}} {
+	for _, args := range [][]string{{"filter", "groups", "--global"}, {"filter", "groups", "@corp"}, {"filter", "edit"}, {"filter", "groups", "add", "@x", "1.2.3.4/32"}, {"filter", "groups", "rm", "@x"}, {"filter", "groups", "edit"}} {
 		if _, code := run(args...); code == 0 {
 			t.Errorf("vmchamp %q works still", args)
 		}

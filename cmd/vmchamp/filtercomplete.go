@@ -1,7 +1,7 @@
 package main
 
 // The shell completion of vmchamp filter, which depends on what is
-// typed and on the project's groups: the scripts ask vmchamp
+// typed and on the project's rules and the groups: the scripts ask vmchamp
 // internal complete filter WORD... (the words after filter, the last one the
 // word being completed) and get a line per candidate: the whole word, a
 // tab, its description. A candidate ending in : (a target, its ports
@@ -150,9 +150,8 @@ func filterFlagNames(sub, gsub string) []string {
 	case "blocked":
 		names = []string{"recent", "since", "kind", "follow", "clear"}
 	case "groups":
-		names = []string{"global"}
 		if gsub == "show" {
-			names = []string{"verbose"} // show takes no --global
+			names = []string{"verbose"}
 		}
 	case "test":
 		names = []string{"udp"}
@@ -199,16 +198,12 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 			takesValue["--"+f.Name], takesValue["-"+f.Name] = true, true
 		}
 	})
-	var global bool
 	prev := words[:len(words)-1]
 	for i := 0; i < len(prev); i++ {
 		a := prev[i]
 		switch {
 		case a == "--":
 		case strings.HasPrefix(a, "-"):
-			if a == "--global" || a == "-global" {
-				global = true
-			}
 			if takesValue[a] {
 				i++
 			}
@@ -306,16 +301,12 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 			machines()
 		}
 	case "groups":
-		if global {
-			return // --global takes nothing else
-		}
 		rest = rest[min(len(rest), 1):] // the subcommand of groups
 		if gsub == "" {
 			if len(pos) == 1 {
 				for _, s := range groupsSubs {
 					cs = append(cs, cand{s, groupsSubDescs[s]})
 				}
-				machines()
 			}
 			return
 		}

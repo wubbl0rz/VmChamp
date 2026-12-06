@@ -114,8 +114,16 @@ func warnRuleErrors(ctx context.Context, p *project.Project, w io.Writer, errs [
 	}
 	lines, global, others := ruleErrors(errs)
 	got := netdFiles(ctx, p)
+	// Group blocks first: errors (the file has rules only).
 	for _, e := range lines {
-		ui.Warn(w, "%v", e)
+		if errors.Is(e, egress.ErrGroupInRules) {
+			ui.Problem(w, ui.KindError, "rules file "+e.Error(), "vmchamp filter groups")
+		}
+	}
+	for _, e := range lines {
+		if !errors.Is(e, egress.ErrGroupInRules) {
+			ui.Warn(w, "%v", e)
+		}
 	}
 	if len(lines) > 0 {
 		ui.Problem(w, ui.KindWarning, "the rules file has errors: "+keepsWords("rules", got), fix)
@@ -124,7 +132,7 @@ func warnRuleErrors(ctx context.Context, p *project.Project, w io.Writer, errs [
 		for _, e := range global.Errs {
 			ui.Warn(w, "%s: %v", global.What, e)
 		}
-		ui.Problem(w, ui.KindWarning, "the global groups file has errors: "+keepsWords("groups", got), "vmchamp filter groups --global")
+		ui.Problem(w, ui.KindWarning, "the global groups file has errors: "+keepsWords("groups", got), "vmchamp filter groups")
 	}
 	for _, e := range others {
 		var gfe *egress.GroupsFileError

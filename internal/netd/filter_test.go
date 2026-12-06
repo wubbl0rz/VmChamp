@@ -57,10 +57,11 @@ func (filterResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr
 // addresses (Go's resolver: "not found").
 func mxOnly(_ context.Context, fqdn string) bool { return fqdn == "mx.test." }
 
-// filter is network filtered's Policy of the rules src.
-func filter(t *testing.T, src string) *egress.Filter {
+// filter is network filtered's Policy of the rules src, with the
+// global groups global.
+func filter(t *testing.T, src string, global ...egress.Group) *egress.Filter {
 	t.Helper()
-	rs, errs := egress.Parse([]byte(src), []egress.GroupSource{egress.Shipped(nil, "")})
+	rs, errs := egress.Parse([]byte(src), []egress.GroupSource{egress.Shipped(nil, ""), egress.StaticSource(global...)})
 	if errs != nil {
 		t.Fatal(errs)
 	}
@@ -558,7 +559,8 @@ func TestFilteredHost(t *testing.T) {
 // TestFilteredDNSRate: past the burst, lookups get SERVFAIL (logged
 // once); what is answered from the rules alone does not count.
 func TestFilteredDNSRate(t *testing.T) {
-	_, c, l := vm(t, Config{Policy: filter(t, "group @t\n include *.test\n exclude evil.test\nallow name/https @t:@https\n"),
+	_, c, l := vm(t, Config{Policy: filter(t, "allow name/https @t:@https\n",
+		egress.Group{Name: "@t", Include: []string{"*.test"}, Exclude: []string{"evil.test"}, Origin: egress.OriginGlobal}),
 		upstream: filterResolver{net.DefaultResolver}, lookupRate: 0.001, lookupBurst: 4})
 	s := guest(t, c)
 

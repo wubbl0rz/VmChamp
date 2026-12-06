@@ -37,15 +37,14 @@ type groupJSON struct {
 	Kind string `json:"kind"` // addresses, names or ports
 	// Dynamic: @lan and @host, which netd resolves when it decides.
 	Dynamic bool `json:"dynamic"`
-	// Source: project (its rules file), global (the global groups
-	// file), feature (Feature names it) or vmchamp (shipped).
+	// Source: global (the global groups file), feature (Feature names
+	// it) or vmchamp (shipped).
 	Source  string `json:"source"`
 	Feature string `json:"feature,omitempty"`
 	// Vmchamps: vmchamp's own (shipped or of a built-in feature): a
 	// group of the user's of its name hides it.
 	Vmchamps    bool     `json:"vmchamps"`
-	Origin      string   `json:"origin"`         // as vmchamp filter groups shows it
-	Line        int      `json:"line,omitempty"` // a project group's line in the rules file
+	Origin      string   `json:"origin"` // as vmchamp filter groups shows it
 	Description string   `json:"description,omitempty"`
 	Include     []string `json:"include"`
 	Exclude     []string `json:"exclude"`
@@ -85,7 +84,7 @@ func groupSource(g egress.Group) (source, feature string) {
 func groupOf(p *project.Project, rs *egress.Rules, g egress.Group, hidden bool, by egress.Group) groupJSON {
 	src, feat := groupSource(g)
 	v := groupJSON{Name: g.Name, Kind: g.Kind.String(), Dynamic: g.Dynamic, Source: src, Feature: feat, Vmchamps: g.Vmchamps(),
-		Origin: originWords(g), Line: g.Line, Description: g.Note,
+		Origin: originWords(g), Description: g.Note,
 		Include: append([]string{}, g.Include...), Exclude: append([]string{}, g.Exclude...), UsedBy: []ruleRefJSON{}}
 	if hidden {
 		v.Hidden, v.HiddenBy, v.Broken = true, originWords(by), g.Broken

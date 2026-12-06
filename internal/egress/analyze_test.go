@@ -12,7 +12,7 @@ import (
 // What vmchamp filter says beside the errors: redundant and identical
 // rules, entries twice, no resolver warning for @host.
 func TestAnalyzeMore(t *testing.T) {
-	rs, errs := Parse([]byte("group @dup\n  include 1.2.3.4/32\n  include 1.2.3.4/32\n\nallow name/https *.debian.org:@https\nallow name/https deb.debian.org:@https\ndeny name/https x.debian.org:@https\nallow ip/tcp @dup:22\nallow ip/tcp @dup:22\nallow ip/tcp @host:@allports\nallow ip/udp 1.1.1.1/32:@dns\n"), testSrcs)
+	rs, errs := parseG([]byte("group @dup\n  include 1.2.3.4/32\n  include 1.2.3.4/32\n\nallow name/https *.debian.org:@https\nallow name/https deb.debian.org:@https\ndeny name/https x.debian.org:@https\nallow ip/tcp @dup:22\nallow ip/tcp @dup:22\nallow ip/tcp @host:@allports\nallow ip/udp 1.1.1.1/32:@dns\n"), testSrcs)
 	if errs != nil {
 		t.Fatal(errs)
 	}
@@ -28,7 +28,7 @@ func TestAnalyzeMore(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("shadowed:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if d := rs.Duplicates(); len(d) != 1 || d[0] != "@dup (line 1) lists include 1.2.3.4/32 twice" {
+	if d := rs.Duplicates(); len(d) != 1 || d[0] != "@dup (the global groups) lists include 1.2.3.4/32 twice" {
 		t.Errorf("duplicates %q", d)
 	}
 	if r := rs.Resolvers(); !slices.Equal(r, []string{"allow ip/udp 1.1.1.1/32:@dns"}) {
@@ -92,7 +92,7 @@ func TestSharedHostsByHost(t *testing.T) {
 			"allow name/https @crates:@https\nallow name/https @rubygems:@https\nallow name/https @maven:@https\nallow name/https @go:@https\n" +
 			"allow name/https registry.gitlab.com:@https\nallow name/https *.pkg.dev:@https\nallow name/https npm.pkg.github.com:@https\n", ""},
 	} {
-		rs, errs := Parse([]byte(c.rules), testSrcs)
+		rs, errs := parseG([]byte(c.rules), testSrcs)
 		if errs != nil {
 			t.Fatalf("%s: %v", c.what, errs)
 		}
@@ -174,7 +174,7 @@ func TestSharedHostsByName(t *testing.T) {
 		{"plugins.gradle.org", ""},
 		{"cdnjs.cloudflare.com", ""},
 	} {
-		rs, errs := Parse([]byte("allow name/https "+c.name+":@https\n"), testSrcs)
+		rs, errs := parseG([]byte("allow name/https "+c.name+":@https\n"), testSrcs)
 		if errs != nil {
 			t.Fatalf("%s: %v", c.name, errs)
 		}
@@ -197,7 +197,7 @@ func TestSharedHostsByName(t *testing.T) {
 // out, one that takes only part of it does not. Lines: one per host,
 // the column aligned.
 func TestSharedHostsLine(t *testing.T) {
-	rs, errs := Parse([]byte(`allow name/https @github:@https
+	rs, errs := parseG([]byte(`allow name/https @github:@https
 allow name/https *.eu-central-1.amazonaws.com:@https
 group @s3
   include *.amazonaws.com
@@ -288,7 +288,7 @@ func TestSharedHostsShippedLine(t *testing.T) {
 		if g.Kind != GroupName {
 			continue
 		}
-		rs, errs := Parse([]byte("allow name/https "+g.Name+":@https\n"), testSrcs)
+		rs, errs := parseG([]byte("allow name/https "+g.Name+":@https\n"), testSrcs)
 		if errs != nil {
 			t.Fatalf("%s: %v", g.Name, errs)
 		}

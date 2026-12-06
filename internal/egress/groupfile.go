@@ -47,8 +47,8 @@ func CheckGroup(g Group) (GroupKind, []error) {
 }
 
 // ParseGroups reads a file of group blocks only (the global groups:
-// group @x, its include lines, then its exclude lines, comments), as
-// the rules file has them; origin is its groups' Origin. A group with an
+// group @x, its include lines, then its exclude lines, comments);
+// origin is its groups' Origin. A group with an
 // error is given Broken (it never opens anything); the errors say the
 // line. A rule in it is an error. A collision with another level is
 // not seen here, but when a rules file is read with it (Parse).
@@ -63,7 +63,7 @@ func ParseGroups(b []byte, origin string) ([]Group, []error) {
 			lines[i] = ""
 		}
 	}
-	rs, errs := parse([]byte(strings.Join(lines, "\n")), nil)
+	rs, errs := parse([]byte(strings.Join(lines, "\n")), nil, origin)
 	for _, e := range ruleErrs {
 		errs = append(errs, e)
 	}
@@ -78,17 +78,14 @@ func ParseGroups(b []byte, origin string) ([]Group, []error) {
 	})
 	var gs []Group
 	for _, rg := range rs.groups.byName {
-		if rg.Origin != OriginProject {
-			continue
-		}
 		g := rg.Group
-		g.Origin, g.Broken = origin, rg.broken
+		g.Broken = rg.broken
 		g.Include, g.Exclude = slices.Clone(g.Include), slices.Clone(g.Exclude)
 		gs = append(gs, g)
 	}
 	slices.SortFunc(gs, func(a, b Group) int { return a.Line - b.Line })
 	for i := range gs {
-		gs[i].Line = 0 // the project's only (Group.Line)
+		gs[i].Line = 0 // of the file being parsed only (Group.Line)
 	}
 	return gs, errs
 }

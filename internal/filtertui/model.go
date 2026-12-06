@@ -59,8 +59,8 @@ type Config struct {
 	LAN        []netip.Prefix // what @lan holds now
 	Focus      Pane           // the pane to start in
 	Groups     bool           // start on the groups (filter groups)
-	// Global: the global groups alone (filter groups --global): the
-	// global, the features' and vmchamp's groups, no rules.
+	// Global: the groups alone (filter groups): the global, the
+	// features' and vmchamp's groups, no rules.
 	Global bool
 	Now    func() time.Time
 }
@@ -166,14 +166,11 @@ func (m *Model) reload() error {
 		m.gbase = []byte(m.cfg.GlobalHead)
 	}
 	m.groupsRead = readGroups(m.gbase, egress.OriginGlobal)
-	if !m.cfg.Global {
-		m.groupsRead = append(readGroups(m.base, egress.OriginProject), m.groupsRead...)
-	}
 	m.groups = slices.Clone(m.groupsRead)
 	m.fixed = fixedGroups(m.cfg.Fixed)
 	var names []string
 	for _, g := range m.groupsRead {
-		if g.global() {
+		if g.own() {
 			names = append(names, g.Name)
 		}
 	}
@@ -351,8 +348,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.confirmKey(msg.String())
 		case m.gview.save:
 			return m.saveAskKey(msg.String())
-		case m.gview.ask:
-			return m.askKey(msg.String())
 		case m.gview.naming:
 			return m.nameKey(msg)
 		case m.gview.editing:

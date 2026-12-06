@@ -95,8 +95,9 @@ with the exact command, and let the human run them.
 - Network rules (mode filtered): `vmchamp filter` lists them, numbered
   and explained; `vmchamp filter add [--top|--at N] [--note "why"] <rule>`
   (a note only with --note, never a `#` in the rule),
-  `vmchamp filter rm <N|rule>`; groups: `vmchamp filter groups
-  [--global]` lists them, `vmchamp filter groups show @name` shows one.
+  `vmchamp filter rm <N|rule>`; groups: `vmchamp filter groups` lists
+  them (the same for every project: your own are global, a rules file
+  has none), `vmchamp filter groups show @name` shows one.
   Groups are made and changed only in the filter view (`vmchamp filter`
   or `vmchamp filter groups` in a terminal, `@` there), a full-screen
   view for the human. Format:

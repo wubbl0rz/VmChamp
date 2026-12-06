@@ -11,18 +11,20 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
-// A project group @github hides vmchamp's; a rule with a comment uses it.
-const hidingRules = `group @github
-  include git.example
-
-allow name/https @github:@https  # for the mirror
+// A global group @github hides vmchamp's (hidingGroups); a rule with a
+// comment uses it.
+const (
+	hidingGroups = "group @github\n  include git.example\n"
+	hidingRules  = `allow name/https @github:@https  # for the mirror
 allow name/https example.com:@https
 `
+)
 
 // unattended groups lists every group, vmchamp's hidden one marked;
 // with @group only those, a name group with its live part.
 func TestUnattendedGroups(t *testing.T) {
 	p := netProject(t, hidingRules)
+	writeGlobalGroups(t, hidingGroups)
 	var out bytes.Buffer
 	if err := groupsJSON(context.Background(), &out, p, nil); err != nil {
 		t.Fatal(err)
@@ -45,11 +47,11 @@ func TestUnattendedGroups(t *testing.T) {
 			t.Errorf("%s has live without @group", g.Name)
 		}
 	}
-	if mine == nil || mine.Source != "project" || mine.Kind != "names" || mine.Line != 1 || !strings.Contains(mine.Hides, "hides vmchamp's @github") ||
+	if mine == nil || mine.Source != "global" || mine.Kind != "names" || !strings.Contains(mine.Hides, "hides vmchamp's @github") ||
 		len(mine.UsedBy) != 1 || mine.UsedBy[0].Num != 1 {
-		t.Errorf("@github (project): %+v", mine)
+		t.Errorf("@github (global): %+v", mine)
 	}
-	if hidden == nil || hidden.Source != "vmchamp" || !hidden.Vmchamps || hidden.HiddenBy != "project, line 1" || hidden.Description == "" || len(hidden.UsedBy) != 0 {
+	if hidden == nil || hidden.Source != "vmchamp" || !hidden.Vmchamps || hidden.HiddenBy != "global" || hidden.Description == "" || len(hidden.UsedBy) != 0 {
 		t.Errorf("@github (vmchamp): %+v", hidden)
 	}
 	if https == nil || https.Kind != "ports" || len(https.Holds) == 0 || len(https.UsedBy) != 2 {
@@ -77,6 +79,7 @@ func TestUnattendedGroups(t *testing.T) {
 // file), errors with what netd goes by, the hidden group's warning.
 func TestUnattendedFilter(t *testing.T) {
 	p := netProject(t, hidingRules+"allow bad host!\n")
+	writeGlobalGroups(t, hidingGroups)
 	var out bytes.Buffer
 	if err := filterJSON(context.Background(), &out, p); err != nil {
 		t.Fatal(err)
@@ -85,10 +88,10 @@ func TestUnattendedFilter(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &v); err != nil {
 		t.Fatal(err, out.String())
 	}
-	if len(v.Rules) != 2 || v.Rules[0].Comment != "for the mirror" || v.Rules[0].Line != 4 || v.Rules[0].Words == "" || v.Rules[1].Comment != "" {
+	if len(v.Rules) != 2 || v.Rules[0].Comment != "for the mirror" || v.Rules[0].Line != 1 || v.Rules[0].Words == "" || v.Rules[1].Comment != "" {
 		t.Errorf("rules: %+v", v.Rules)
 	}
-	if len(v.Errors) != 1 || v.Errors[0].File != "rules" || v.Errors[0].Line != 6 || len(v.GoesBy) != 1 || v.LastGood["rules"] == "" {
+	if len(v.Errors) != 1 || v.Errors[0].File != "rules" || v.Errors[0].Line != 3 || len(v.GoesBy) != 1 || v.LastGood["rules"] == "" {
 		t.Errorf("errors: %+v, goes by %q, last good %v", v.Errors, v.GoesBy, v.LastGood)
 	}
 	if !strings.Contains(strings.Join(v.Warnings, "\n"), "hides vmchamp's @github") {
@@ -103,6 +106,7 @@ func TestUnattendedFilter(t *testing.T) {
 // the deciding rule's group hides one of vmchamp's, as on the host.
 func TestNetViewHidden(t *testing.T) {
 	p := netProject(t, hidingRules)
+	writeGlobalGroups(t, hidingGroups)
 	got, err := netAnswer(context.Background(), p, bridge.Request{Op: "net", Net: bridge.NetTest, Proto: "tcp", Target: "git.example"})
 	if err != nil {
 		t.Fatal(err)

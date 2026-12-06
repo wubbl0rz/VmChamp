@@ -61,9 +61,10 @@ On the backend docker the machine is isolated less than on vm: it
 shares the host's kernel.
 
 # Groups
-Groups are blocks in the rules file. For every project they go in
-~/.config/vmchamp/groups (the global groups). Features bring their
-own, and vmchamp has its own. vmchamp filter groups shows them all
+Your groups are blocks in ~/.config/vmchamp/groups (the global
+groups), for the rules of every project. A rules file holds rules
+only: a group block there is an error. Features bring their own
+groups, and vmchamp has its own. vmchamp filter groups shows them all
 and, in a terminal, makes and changes yours.
     group @office
       include 10.10.0.0/16
@@ -208,8 +209,8 @@ something; status and vmchamp-info in the machine show them.
 filter add puts the rule last, --top first, --at N as rule N
 (counted from 1). --note "TEXT" writes TEXT after it as its comment
 (# TEXT). A # in the rule itself is refused. A rule with a * goes in
-quotes: '*.example.com:@https'. A rule it cannot read (with the
-file's own groups) is refused with the reason, as is one that is
+quotes: '*.example.com:@https'. A rule it cannot read (a group
+no level has, say) is refused with the reason, as is one that is
 there already. It warns if the rule never matches: add it higher,
 with --top or --at, if a rule above decides the other way. It warns
 too if the rule makes one below never match, and says which shared
@@ -290,28 +291,23 @@ denied, 2 if it cannot read the target, the project or the rules.
 
 # groups
 ## The view
-In a terminal filter groups opens the filter view on its groups: every
-group the project's rules can use, one a line, with where it comes
-from (project, global, feature NAME, vmchamp). Your own, the
-project's (in its rules file) and the global ones
-(~/.config/vmchamp/groups), are made and changed there, one entry a
-line, checked as the rules read them. vmchamp's and the features' are
-shown only; you can copy one into your own. A global group says how
-many projects use it, and saving a change of one says which. One of
-yours with the name of one of vmchamp's is marked: it hides that one.
-Changes are staged until you save them, as the rules are.
-
---global opens it on the global groups alone, with the features' and
-vmchamp's, without a project: also in a directory that is none. In a
-directory that is no vmchamp project (no settings: vmchamp setup makes
-them), filter groups without --global says so.
+In a terminal filter groups opens the filter view on the groups, the
+same for every project (no project needed): every group a rule can
+use, one a line, with where it comes from (global, feature NAME,
+vmchamp). Your own, the global ones (~/.config/vmchamp/groups), are
+made and changed there, one entry a line, checked as the rules read
+them. vmchamp's and the features' are shown only; you can copy one
+into your own. A global group says how many projects use it, and
+saving a change of one says which. One of yours with the name of one
+of vmchamp's is marked: it hides that one. Changes are staged until
+you save them. The view of a project's rules (vmchamp filter) shows
+the groups too (@).
 
 ## The list
 Without a terminal filter groups lists each group with its kind
-(addresses, names, ports), its origin (project with its line, global,
-feature NAME, vmchamp) and its content in short; --global only the
-global ones. What a group is and how it is written: "Groups"
-above.
+(addresses, names, ports), its origin (global, feature NAME, vmchamp)
+and its content in short. What a group is and how it is written:
+"Groups" above.
 
 A change of the global groups applies to running machines at once.
 

@@ -59,53 +59,50 @@ func TestFilterTUI(t *testing.T) {
 	t.Run("groups", func(t *testing.T) { filterTUIGroups(t, m) })
 }
 
-// filterTUIGroups: in the filter view on the groups (vmchamp filter
-// groups, in a terminal) a new project group (the allowed URL's host)
-// and a new global group (port 443), a rule with both from the rules
-// pane (@), saved after the question a global group asks: the rules
-// file and the global groups file have them, and the machine reaches
-// the allowed URL through the rule at once.
+// filterTUIGroups: in the filter view of the project (vmchamp filter,
+// in a terminal), on its groups (@), two new global groups (the allowed
+// URL's host, port 443), then a rule with both in the rules pane (@),
+// saved after the question global groups ask: the rules file has the
+// rule (no group), the global groups file the groups, and the machine
+// reaches the allowed URL through the rule at once.
 func filterTUIGroups(t *testing.T, m *machine) {
 	host := hostOf(allowedURL())
-	proj, glob := "@e2e-tui", "@e2e-tui-"+strings.ToLower(m.name)
+	hostG, portG := "@e2e-tui-h-"+strings.ToLower(m.name), "@e2e-tui-"+strings.ToLower(m.name)
 	gfile := filepath.Join(live.config, "vmchamp", "groups")
 	t.Cleanup(func() {
 		if b, err := os.ReadFile(gfile); err == nil {
-			writeAtomic(t, gfile, dropGroup(string(b), glob))
+			writeAtomic(t, gfile, dropGroup(dropGroup(string(b), hostG), portG))
 		}
 	})
 	if code, out := curl(t, m, "", allowedURL()); okCode(code) {
 		t.Fatalf("%s before its rule: %s", allowedURL(), out)
 	}
-	tm := m.startTerm(t, 3*time.Minute, "filter", "groups")
+	tm := m.startTerm(t, 3*time.Minute, "filter")
 	key := func(k string) { // a key (or text) alone, as typed
 		time.Sleep(150 * time.Millisecond)
 		tm.send(k)
 	}
-	tm.expect(t, 30*time.Second, `groups`)
+	tm.expect(t, 30*time.Second, `rules`)
+	key("@")
 	tm.expect(t, 10*time.Second, `@allports`)
-	// The project's group.
+	// The group of the host.
 	key("a")
-	tm.expect(t, 10*time.Second, `new group in`)
-	key("p")
-	tm.expect(t, 10*time.Second, `new project group`)
-	key(strings.TrimPrefix(proj, "@"))
+	tm.expect(t, 10*time.Second, `new global group`)
+	key(strings.TrimPrefix(hostG, "@"))
 	key("\r")
-	tm.expect(t, 10*time.Second, regexp.QuoteMeta(proj+" · project"))
+	tm.expect(t, 10*time.Second, regexp.QuoteMeta(hostG+" · global"))
 	key(host)
 	key("\r")
 	// The taken entry's row (a flash of the same word would not show
 	// again: the screen redraws only lines that changed).
 	tm.expect(t, 10*time.Second, `\+ include `+regexp.QuoteMeta(host))
 	key("\x1b")
-	// The global one.
+	// The group of the port.
 	key("a")
-	tm.expect(t, 10*time.Second, `new group in`)
-	key("g")
 	tm.expect(t, 10*time.Second, `new global group`)
-	key(strings.TrimPrefix(glob, "@"))
+	key(strings.TrimPrefix(portG, "@"))
 	key("\r")
-	tm.expect(t, 10*time.Second, regexp.QuoteMeta(glob+" · global"))
+	tm.expect(t, 10*time.Second, regexp.QuoteMeta(portG+" · global"))
 	key("443")
 	key("\r")
 	tm.expect(t, 10*time.Second, `\+ include 443`)
@@ -114,15 +111,15 @@ func filterTUIGroups(t *testing.T, m *machine) {
 	key("@")
 	tm.expect(t, 10*time.Second, `rules`)
 	key("a")
-	rule := "allow name/https " + proj + ":" + glob
+	rule := "allow name/https " + hostG + ":" + portG
 	key(rule)
 	key("\r")
 	tm.expect(t, 10*time.Second, `[0-9]+  `+regexp.QuoteMeta(rule)) // numbered: taken
-	if b, _ := os.ReadFile(m.rulesFile()); strings.Contains(string(b), proj) {
-		t.Errorf("the group is in the rules file before S:\n%s", b)
+	if b, _ := os.ReadFile(gfile); strings.Contains(string(b), hostG) {
+		t.Errorf("the group is in the global groups file before S:\n%s", b)
 	}
 	key("S")
-	tm.expect(t, 10*time.Second, regexp.QuoteMeta(glob+" applies to 1 project"))
+	tm.expect(t, 10*time.Second, regexp.QuoteMeta(portG+" applies to 1 project"))
 	key("y")
 	tm.expect(t, 10*time.Second, `saved`)
 	key("q")
@@ -130,13 +127,14 @@ func filterTUIGroups(t *testing.T, m *machine) {
 		t.Errorf("filter view: %v\n%s", err, indent(tail(tm.text(), 30)))
 	}
 	rb, _ := os.ReadFile(m.rulesFile())
-	for _, w := range []string{"\n" + rule + "\n", "\ngroup " + proj + "\n  include " + host + "\n"} {
-		if !strings.Contains(string(rb), w) {
-			t.Errorf("the rules file lacks %q:\n%s", w, indent(string(rb)))
-		}
+	if !strings.Contains(string(rb), "\n"+rule+"\n") || strings.Contains(string(rb), "group ") {
+		t.Errorf("the rules file lacks %q, or has a group:\n%s", rule, indent(string(rb)))
 	}
-	if gb, err := os.ReadFile(gfile); err != nil || !strings.Contains(string(gb), "group "+glob+"\n  include 443\n") {
-		t.Errorf("the global groups file lacks %s: %v\n%s", glob, err, indent(string(gb)))
+	gb, err := os.ReadFile(gfile)
+	for _, w := range []string{"group " + hostG + "\n  include " + host + "\n", "group " + portG + "\n  include 443\n"} {
+		if err != nil || !strings.Contains(string(gb), w) {
+			t.Errorf("the global groups file lacks %q: %v\n%s", w, err, indent(string(gb)))
+		}
 	}
 	if code, out := curl(t, m, "", allowedURL()); !okCode(code) {
 		t.Errorf("%s through %s after the filter view saved it: %s", allowedURL(), rule, out)

@@ -71,14 +71,18 @@ func projectDistro(p *project.Project) *plan.Distro {
 }
 
 // groupSources are the levels of groups of rules of a machine of
-// distro d (@distro): vmchamp's, the user's global groups file and the
+// distro d (@distro; nil: none): vmchamp's, the user's global groups file and the
 // features' (every feature's, built-in and the user's in featuresDir:
 // their groups are global, a name means the same everywhere). The last
 // two follow their files (egress.Watched): a running netd applies a
 // change at once.
 func groupSources(d *plan.Distro, groupsFile, featuresDir string) []egress.GroupSource {
+	own := ""
+	if d != nil {
+		own = distroGroup(d)
+	}
 	return []egress.GroupSource{
-		egress.Shipped(distroGroups(), distroGroup(d)),
+		egress.Shipped(distroGroups(), own),
 		egress.GlobalSource(groupsFile),
 		featureSource(featuresDir),
 	}
@@ -298,16 +302,11 @@ func addedFeatures(before, s *settings.Settings) []string {
 	return added
 }
 
-// groupUse is how the projects' rules files have a group: the projects
-// that use it in a rule, those that define a group of its name.
-type groupUse struct {
-	users, definers []string
-}
-
-// projectGroupUses scans every project's rules file (beside its saved
-// settings) for the groups names (with @), as text: cheap, no parse.
-func projectGroupUses(names []string) map[string]groupUse {
-	uses := map[string]groupUse{}
+// projectGroupUses are, for each of the groups names (with @), the
+// projects whose rules use it: it scans every project's rules file
+// (beside its saved settings) as text, cheap, no parse.
+func projectGroupUses(names []string) map[string][]string {
+	uses := map[string][]string{}
 	for _, sn := range savedNames() {
 		b, err := os.ReadFile(strings.TrimSuffix(sn.path, ".conf") + ".rules")
 		if err != nil {
@@ -320,18 +319,13 @@ func projectGroupUses(names []string) map[string]groupUse {
 		for l := range strings.Lines(strings.ToLower(string(b))) {
 			l, _, _ = strings.Cut(l, "#")
 			f := strings.Fields(l)
-			if len(f) < 2 {
+			if len(f) < 3 || f[0] != "allow" && f[0] != "deny" {
 				continue
 			}
 			for _, n := range names {
-				u := uses[n]
-				switch {
-				case f[0] == "group" && f[1] == n && !slices.Contains(u.definers, who):
-					u.definers = append(u.definers, who)
-				case (f[0] == "allow" || f[0] == "deny") && len(f) > 2 && usesGroup(f[2], n) && !slices.Contains(u.users, who):
-					u.users = append(u.users, who)
+				if usesGroup(f[2], n) && !slices.Contains(uses[n], who) {
+					uses[n] = append(uses[n], who)
 				}
-				uses[n] = u
 			}
 		}
 	}
@@ -351,7 +345,7 @@ func groupChangeInfo(changed []string, verb string) []string {
 	uses := projectGroupUses(changed)
 	var lines []string
 	for _, n := range changed {
-		users := slices.Sorted(slices.Values(uses[n].users))
+		users := slices.Sorted(slices.Values(uses[n]))
 		if len(users) == 0 {
 			continue
 		}

@@ -28,9 +28,7 @@ type groupsState struct {
 	adding  bool // it is a new one
 	editAt  int  // its index in the group's entries
 
-	ask    bool      // asks where a new group goes: project or global
 	naming bool      // a new group's name is typed (in Model.edit)
-	where  string    // the new group's origin
 	copyOf *GroupRow // the group a new one copies (c)
 	armed  gkey      // d once on a group rules use: d again deletes it
 	rule   *ruleSave // a rule edit waiting for its new group (+ new group…)
@@ -72,9 +70,9 @@ func (m Model) sources() []egress.GroupSource {
 	return append(slices.Clone(m.cfg.Fixed), egress.StaticSource(m.globalGroups()...))
 }
 
-// stagedRules is the rules file with the staged rows and project groups.
+// stagedRules is the rules file with the staged rows.
 func (m Model) stagedRules() []byte {
-	return applyGroups(build(m.base, m.read, m.items), egress.OriginProject, m.groupsRead, m.groups)
+	return build(m.base, m.read, m.items)
 }
 
 // stagedGlobal is the global groups file with the staged global groups.
@@ -106,12 +104,12 @@ func (m Model) ownIndex(k gkey) int {
 func (m Model) globalChanged() []string {
 	var out []string
 	for _, g := range m.groups {
-		if g.global() && g.changed() {
+		if g.own() && g.changed() {
 			out = append(out, g.Name)
 		}
 	}
 	for _, g := range m.groupsRead {
-		if g.global() && m.ownIndex(keyOf(g)) < 0 {
+		if g.own() && m.ownIndex(keyOf(g)) < 0 {
 			out = append(out, g.Name)
 		}
 	}
@@ -390,7 +388,7 @@ func (m Model) usedBy(g GroupRow) string {
 			who = append(who, "an off rule")
 		}
 	}
-	if g.global() {
+	if g.own() {
 		others := slices.DeleteFunc(m.usersOf(g.Name), func(u string) bool { return u == m.cfg.Name && !m.cfg.Global })
 		switch {
 		case len(others) == 0:
@@ -536,37 +534,11 @@ func (m Model) closeGroup() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// startNew asks for a new group (a copy of cp, if not nil): where it
-// goes, then its name.
+// startNew asks for the name of a new global group (a copy of cp, if
+// not nil).
 func (m *Model) startNew(cp *GroupRow) tea.Cmd {
 	m.gview.copyOf = cp
-	if m.cfg.Global {
-		return m.startNaming(egress.OriginGlobal)
-	}
-	m.gview.ask = true
-	return nil
-}
-
-func (m Model) askKey(k string) (tea.Model, tea.Cmd) {
-	switch k {
-	case "p", "enter":
-		m.gview.ask = false
-		return m, m.startNaming(egress.OriginProject)
-	case "g":
-		m.gview.ask = false
-		return m, m.startNaming(egress.OriginGlobal)
-	case "esc", "q", "ctrl+c":
-		m.gview.ask = false
-		if m.gview.rule != nil {
-			return m, m.backToRule("")
-		}
-	}
-	return m, nil
-}
-
-// startNaming asks for the new group's name; it goes to where.
-func (m *Model) startNaming(where string) tea.Cmd {
-	m.gview.naming, m.gview.where = true, where
+	m.gview.naming = true
 	m.edit = textinput.New()
 	m.edit.Prompt = ""
 	m.edit.CharLimit = 64
@@ -598,8 +570,8 @@ func (m *Model) checkName() {
 	}
 	for _, g := range slices.Concat(m.groups, m.fixed) {
 		if g.Name == name && !g.vmchamps() {
-			m.editErr = fmt.Sprintf("%s is a group of %s already: a name means the same everywhere", name, map[bool]string{true: "this project", false: g.Origin}[g.Origin == egress.OriginProject])
-			if g.global() {
+			m.editErr = fmt.Sprintf("%s is a group of %s already: a name means the same everywhere", name, g.Origin)
+			if g.own() {
 				m.editErr = name + " is a global group already: a name means the same everywhere"
 			}
 			return
@@ -624,7 +596,7 @@ func (m Model) nameKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.editErr != "" {
 			return m, nil
 		}
-		g := GroupRow{Name: name, Origin: m.gview.where, isNew: true}
+		g := GroupRow{Name: name, Origin: egress.OriginGlobal, isNew: true}
 		if cp := m.gview.copyOf; cp != nil {
 			eg := cp.group()
 			for _, e := range eg.Include {
@@ -890,7 +862,7 @@ func (m *Model) toNewGroup(tok string) tea.Cmd {
 func (m *Model) backToRule(name string) tea.Cmd {
 	r := m.gview.rule
 	m.gview.rule = nil
-	m.gview.on, m.gview.open, m.gview.naming, m.gview.ask = false, gkey{}, false, false
+	m.gview.on, m.gview.open, m.gview.naming = false, gkey{}, false
 	m.edit, m.editAt, m.adding, m.editing = r.edit, r.at, r.adding, true
 	if name != "" {
 		v := m.edit.Value()

@@ -1036,36 +1036,40 @@ func filterTestRun(t *testing.T, m *machine, arg string, allowed bool) (string, 
 	return out, nil
 }
 
-// filteredGroups: groups, live. A project group with an include and an
-// exclude (1.0.0.0/15 without 1.1.1.1/32): an address it includes is
-// reached, the excluded one refused, filter test names the group's
-// entry and the exclude. A global group (the run's groups file in its
-// XDG config, as the filter view saves it) of ports for @host, changed
+// filteredGroups: groups, live (global ones: the run's groups file in
+// its XDG config, as the filter view saves it). A group with an include
+// and an exclude (1.0.0.0/15 without 1.1.1.1/32): an address it
+// includes is reached, the excluded one refused, filter test names the
+// group's entry and the exclude. A group of ports for @host, changed
 // while the machine runs: the same netd goes by it at once.
 func filteredGroups(t *testing.T, m *machine) {
 	_, alias := netdNet(t, m)
 	a, b := listenOn(t, "127.0.0.1"), listenOn(t, "127.0.0.1")
-	g := "@ports-" + m.name // the run's machines share the global file
+	// The run's machines share the global file.
+	g, ng := "@ports-"+m.name, "@e2e-net-"+m.name
 	gfile := filepath.Join(live.config, "vmchamp", "groups")
-	setGlobal := func(entries ...string) {
+	// setGlobal makes the group name of lines (include X, exclude Y);
+	// none: it goes.
+	setGlobal := func(name string, lines ...string) {
 		t.Helper()
 		globalGroupsMu.Lock()
 		defer globalGroupsMu.Unlock()
 		old, _ := os.ReadFile(gfile)
-		text := dropGroup(string(old), g)
-		if len(entries) > 0 {
-			text += "\ngroup " + g + "\n"
-			for _, e := range entries {
-				text += "  include " + e + "\n"
+		text := dropGroup(string(old), name)
+		if len(lines) > 0 {
+			text += "\ngroup " + name + "\n"
+			for _, l := range lines {
+				text += "  " + l + "\n"
 			}
 		}
 		writeAtomic(t, gfile, text)
 	}
-	setGlobal(a.port())
+	setGlobal(g, "include "+a.port())
+	setGlobal(ng, "include 1.0.0.0/15", "exclude 1.1.1.1/32   # Cloudflare's resolver, out again")
 	if out, err := m.run(t, cmdTimeout, "filter", "groups", "show", g); err != nil || !strings.Contains(out, g+" · ports · global") {
 		t.Errorf("filter groups show %s: %v\n%s", g, err, indent(out))
 	}
-	r := strings.Join([]string{"group @e2e-net", "  include 1.0.0.0/15", "  exclude 1.1.1.1/32   # Cloudflare's resolver, out again", "", "allow ip/tcp @e2e-net:@https", "allow ip/tcp @host:" + g}, "; ")
+	r := strings.Join([]string{"allow ip/tcp " + ng + ":@https", "allow ip/tcp @host:" + g}, "; ")
 	saveRules(t, m, strings.Split(r, "; "))
 	reach := func(addr string, want bool, h *hostListener) {
 		t.Helper()
@@ -1090,7 +1094,7 @@ func filteredGroups(t *testing.T, m *machine) {
 
 	// The global group changed while the machine runs.
 	pid := netdPid(m)
-	setGlobal(b.port())
+	setGlobal(g, "include "+b.port())
 	waitUntil(t, 15*time.Second, "netd going by the changed global group "+g, func() (bool, string) {
 		out, ok := probeTCP(t, m, alias+":"+b.port())
 		return ok, out
@@ -1100,18 +1104,18 @@ func filteredGroups(t *testing.T, m *machine) {
 		t.Errorf("netd %d, was %d: the global group's change took a new netd", got, pid)
 	}
 
-	// The project's group: an include and an exclude.
+	// The group with an include and an exclude.
 	in, ex := "1.0.0.1:443", "1.1.1.1:443"
 	if c, err := net.DialTimeout("tcp4", in, 5*time.Second); err != nil {
-		t.Logf("the host does not reach %s (%v): no try of @e2e-net from the machine", in, err)
+		t.Logf("the host does not reach %s (%v): no try of %s from the machine", in, err, ng)
 	} else {
 		c.Close()
 		reach(in, true, nil)
 		reach(ex, false, nil)
 	}
 	for arg, want := range map[string][]string{
-		in: {"allowed by rule 1 (line ", "by @e2e-net's entry 1.0.0.0/15"},
-		ex: {"rule 1 (allow ip/tcp @e2e-net:@https) would take it by @e2e-net's entry 1.0.0.0/15, but exclude 1.1.1.1/32 takes it out", "denied: no rule allows it"},
+		in: {"allowed by rule 1 (line ", "by " + ng + "'s entry 1.0.0.0/15"},
+		ex: {"rule 1 (allow ip/tcp " + ng + ":@https) would take it by " + ng + "'s entry 1.0.0.0/15, but exclude 1.1.1.1/32 takes it out", "denied: no rule allows it"},
 	} {
 		out, err := filterTestRun(t, m, arg, arg == in)
 		for _, w := range want {
@@ -1122,9 +1126,10 @@ func filteredGroups(t *testing.T, m *machine) {
 		}
 	}
 
-	// Rules without it, then the global group goes.
+	// Rules without them, then the global groups go.
 	saveRules(t, m, []string{allowedRule()})
-	setGlobal()
+	setGlobal(g)
+	setGlobal(ng)
 }
 
 // globalGroupsMu: the run's machines share the global groups file.

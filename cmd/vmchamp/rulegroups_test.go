@@ -82,7 +82,7 @@ func TestFeatureRules(t *testing.T) {
 		t.Errorf("no rules file: %q", info)
 	}
 	rp, _ := p.RulesFile()
-	os.WriteFile(rp, []byte("allow name/https @docker-ce:@https\ngroup @mine\n  include a.example\n"), 0o600)
+	os.WriteFile(rp, []byte("allow name/https @docker-ce:@https\n"), 0o600)
 	info := strings.Join(featureRulesInfo(p, []string{"build", "docker"}), "\n")
 	if !strings.HasPrefix(info, "feature docker suggests rules for network filtered:\n  ") ||
 		!strings.Contains(info, `vmchamp filter add --note "feature docker: docker pull from Docker Hub" allow name/https @docker-hub:@https`) || strings.Contains(info, "@docker-ce") ||
@@ -96,8 +96,8 @@ func TestFeatureRules(t *testing.T) {
 
 	// The saved settings name the project, its rules file beside them.
 	os.WriteFile(sp, []byte("backend=docker\nname=app\nfeatures=docker\n"), 0o644)
-	uses := projectGroupUses([]string{"@docker-ce", "@mine", "@none"})
-	if !slices.Equal(uses["@docker-ce"].users, []string{"app"}) || !slices.Equal(uses["@mine"].definers, []string{"app"}) || len(uses["@none"].users) != 0 {
+	uses := projectGroupUses([]string{"@docker-ce", "@none"})
+	if !slices.Equal(uses["@docker-ce"], []string{"app"}) || len(uses["@none"]) != 0 {
 		t.Errorf("uses %+v", uses)
 	}
 	if got := groupChangeInfo([]string{"@docker-ce", "@none"}, "changed"); !slices.Equal(got, []string{"@docker-ce changed: used by app (running machines apply it at once)"}) {
@@ -129,7 +129,7 @@ func TestCheckFeatureFilter(t *testing.T) {
 	os.MkdirAll(filepath.Dir(sp), 0o755)
 	os.WriteFile(sp, []byte("backend=docker\nname=app\n"), 0o644)
 	rp, _ := p.RulesFile()
-	os.WriteFile(rp, []byte("allow name/https @tools:@https\ngroup @shared\n  include s.example\n"), 0o600)
+	os.WriteFile(rp, []byte("allow name/https @tools:@https\n"), 0o600)
 	feature := func(groups, suggest string) []byte {
 		return []byte("summary = \"t\"\npackages = { default = [\"t\"] }\n\n[filter]\ngroups = { " + groups + " }\nsuggest = [" + suggest + "]\n")
 	}
@@ -142,7 +142,6 @@ func TestCheckFeatureFilter(t *testing.T) {
 		want string
 	}{
 		{feature(`office = ["x.example"]`, ``), "@office is defined twice, in the global groups and feature t"},
-		{feature(`shared = ["x.example"]`, ``), "@shared is a group of the rules of app too"},
 		{feature(``, `"allow name/https @nope:@https"`), "@nope: no such group"},
 	} {
 		if _, err := checkFeatureFilter("t", c.in, b, dir, gf); err == nil || !strings.Contains(err.Error(), c.want) {

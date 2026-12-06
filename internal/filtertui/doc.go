@@ -2,7 +2,7 @@
 // the rules of a project's rules file on one side, what its machine's
 // network refused (live) on the other. Changes are staged and written
 // only on Shift+S, as filter add, rm and edit write the file: every
-// other line (comments, groups, blank lines) stays as it is.
+// other line (comments, blank lines) stays as it is.
 //
 // The model (Model) is plain data driven by messages: it needs no
 // terminal, the tests drive it with key messages. The command's glue
@@ -62,8 +62,8 @@ func ruleWord(s string) bool {
 	return strings.HasPrefix(l, "allow ") || strings.HasPrefix(l, "deny ")
 }
 
-// load reads the items of a rules file b (srcs: the groups besides its
-// own) and the timed rules ts. A line "# allow …" whose rule reads is an
+// load reads the items of a rules file b (srcs: the groups its rules
+// may use) and the timed rules ts. A line "# allow …" whose rule reads is an
 // off rule (as the suggestions of a new file are written); a line
 // starting with allow or deny that does not read stays, with its error.
 func load(b []byte, srcs []egress.GroupSource, ts []egress.TimedRule) []Item {
@@ -197,19 +197,7 @@ func build(b []byte, read, items []Item) []byte {
 		text += "\n"
 	}
 	if len(before) > 0 {
-		if endsInGroup(text) {
-			text += "\n" // the rule ends the group anyway; a blank line shows it
-		}
 		text += strings.Join(before, "\n") + "\n"
 	}
 	return []byte(text)
-}
-
-// endsInGroup tells whether the last line of s (a rules file) is of a
-// group block (group, include or exclude).
-func endsInGroup(s string) bool {
-	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
-	last, _, _ := strings.Cut(lines[len(lines)-1], "#")
-	w, _, _ := strings.Cut(strings.TrimSpace(strings.ToLower(last)), " ")
-	return w == "group" || w == "include" || w == "exclude"
 }
