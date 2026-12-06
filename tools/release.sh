@@ -5,8 +5,8 @@
 # it and SHA256SUMS.minisig2, the signature with the release key
 # (minisign 2, SLH-DSA; trusted comment "vmchamp 1.4.2"), which vmchamp
 # self upgrade checks, and vmchamp-1.4.2-sources.tar.xz (tools/sources.sh:
-# the source of the programs embedded, which their GPL asks for; in
-# SHA256SUMS too). The key is offline and has a password: run it on your
+# the source the GPL and LGPL of the programs embedded ask for, and no
+# more; in SHA256SUMS too). The key is offline and has a password: run it on your
 # own machine, never in CI. docs/dev/release.md has the steps.
 #
 #   VMCHAMP_RELEASE_SECKEY  the secret key (default: minisign 2's own,
