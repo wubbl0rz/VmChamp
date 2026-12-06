@@ -11,6 +11,11 @@
     <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/commits/master"><img src="https://img.shields.io/github/last-commit/wubbl0rz/VmChamp" /></a>
 </div>
 
+<p align="center">
+    <br>
+    <img src="assets/demo.gif" alt="vmchamp demo: setup, start a Debian VM, unblock a host live in the network filter" width="100%" />
+</p>
+
 ## Old version
 
 The old C# version (up to v0.0.7) is in [`legacy/`](legacy/).
