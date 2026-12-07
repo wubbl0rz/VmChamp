@@ -196,26 +196,19 @@ func smallestFile(dir string) (name string, b []byte, ok bool) {
 	return name, b, err == nil
 }
 
-// RootlessPodman tells whether the host's engine is rootless Podman,
-// false without one.
-func RootlessPodman(ctx context.Context) bool {
-	podman, rootless, _ := EngineKindOf(ctx)
-	return podman && rootless
-}
-
-// EngineKindOf tells whether the host's engine (this run's) is Podman
-// and whether it runs rootless; ok false without one or if it does not
+// EngineCapsOf asks the host's engine (this run's) what it is: Podman,
+// rootless; none (rootful Docker) without one or if it does not
 // answer. It asks the engine twice (info, version).
-func EngineKindOf(ctx context.Context) (podman, rootless, ok bool) {
+func EngineCapsOf(ctx context.Context) EngineCaps {
 	cli, err := dockerClient(ctx)
 	if err != nil {
-		return false, false, false
+		return EngineCaps{}
 	}
 	k, err := kindOf(cli)
 	if err != nil {
-		return false, false, false
+		return EngineCaps{}
 	}
-	return k.podman, k.rootless, true
+	return EngineCaps{Podman: k.podman, Rootless: k.rootless}
 }
 
 // EngineRefusal is what status says when container machines cannot run

@@ -19,8 +19,21 @@ const (
 	BackendDocker = "docker"
 )
 
-// Backends are the names of all backends.
-var Backends = []string{BackendVM, BackendDocker}
+// allBackends are all backends, in the order setup offers them (the
+// default first where it runs).
+var allBackends = []Backend{VMBackend{}, DockerBackend{}}
+
+// Backends are the names of all backends (allBackends).
+var Backends = func() []string {
+	var ns []string
+	for _, b := range allBackends {
+		ns = append(ns, b.Name())
+	}
+	return ns
+}()
+
+// Registered are all backends, vm first (Backends).
+func Registered() []Backend { return slices.Clone(allBackends) }
 
 // vmReady: the vm backend can run machines on this architecture: amd64
 // only (q35, the builder's kernel; arm64 has neither yet,
@@ -85,6 +98,9 @@ type Backend interface {
 	// Stats says what the running machines names use; one that fails is
 	// missing from the map.
 	Stats(ctx context.Context, names []string) map[string]Usage
+	// Machines are all its machines: a host engine's (Caps.HostEngine)
+	// on every engine vmchamp knows, each with its Engine.
+	Machines(ctx context.Context) ([]Machine, error)
 	// Resize gives the stopped machine name the sizes of s that are set
 	// and sets labels (the new SettingLabels), from the next start. What
 	// a backend changes so: Resizable.
@@ -118,13 +134,29 @@ func Resizable(backend, key string) bool {
 
 // BackendNamed returns the backend of that name (Backends).
 func BackendNamed(name string) (Backend, error) {
-	switch name {
-	case BackendDocker:
-		return DockerBackend{}, nil
-	case BackendVM:
-		return VMBackend{}, nil
+	for _, b := range allBackends {
+		if b.Name() == name {
+			return b, nil
+		}
 	}
 	return nil, fmt.Errorf("unknown backend %q", name)
+}
+
+// Preflighter is a backend that checks the host before anything is
+// built for a machine of it (start, setup).
+type Preflighter interface {
+	Preflight(ctx context.Context) error
+}
+
+// OwnMachine tells whether m is of the setup whose projects' settings
+// are in settingsDir (project.SettingsDir): a container's engine may
+// hold another setup's or user's (OwnContainer); other machines are
+// the user's own.
+func OwnMachine(m *Machine, settingsDir string) bool {
+	if m.Caps().HostEngine {
+		return OwnContainer(m, settingsDir)
+	}
+	return true
 }
 
 // BackendOf is the backend m runs on: vm unless it is a container, on

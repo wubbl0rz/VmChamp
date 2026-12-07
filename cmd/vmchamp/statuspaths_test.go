@@ -110,7 +110,7 @@ func TestStatusPathsVM(t *testing.T) {
 	p := &project.Project{Name: "app", Dir: dir}
 	m := &engine.Machine{Name: p.VM(), State: "running", Backend: engine.BackendVM, Image: "0123abcd"}
 	vmMachine(t, m.Name, 8<<30, 1<<20, "booted\n")
-	console, _ := vmConsoleLog(m.Name)
+	console, _ := engine.ConsoleLog(m.Backend, m.Name)
 	writeLog(t, bridge.Old(console), "older\n")
 	bridgeLog, _ := p.BridgeLogFile()
 	writeLog(t, bridgeLog, "bridge\n")

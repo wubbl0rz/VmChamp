@@ -350,7 +350,7 @@ func (h Host) RequiresOf(n string) (*guest.Requires, bool) {
 // containers not in a container machine on rootless Podman
 // (NestedContainersMisfit, which start refuses).
 func (h Host) engineMisfit(backend string, r *guest.Requires) string {
-	if why := nestedContainersWhy(backend, r, h.RootlessPodman()); why != "" {
+	if why := nestedContainersWhy(backend, r, h.EngineCaps); why != "" {
 		return "not in " + why
 	}
 	return ""
@@ -367,7 +367,7 @@ func (s *Settings) SaveMisfit(h Host) error {
 	if err := s.FeatureMisfit(h.RequiresOf); err != nil {
 		return err
 	}
-	return s.NestedContainersMisfit(h.RequiresOf, h.RootlessPodman())
+	return s.NestedContainersMisfit(h.RequiresOf, h.EngineCaps)
 }
 
 // dropMisfitFeatures takes the features out of s that do not fit its
@@ -429,7 +429,7 @@ func featureRows(s *Settings, h Host) []ui.Row {
 		if err := try.FeatureMisfit(h.RequiresOf); err != nil {
 			return err
 		}
-		if err := try.NestedContainersMisfit(h.RequiresOf, h.RootlessPodman()); err != nil {
+		if err := try.NestedContainersMisfit(h.RequiresOf, h.EngineCaps); err != nil {
 			return err
 		}
 		s.Features = strings.Join(fs, ",")
@@ -717,9 +717,9 @@ func memParser(h Host) func(string) (int, error) {
 // ids on the host.
 func SudoHelp(backend string, h Host) string {
 	switch {
-	case backend != engine.BackendDocker || h.EngineRootless:
+	case !engine.CapsOf(backend).HostEngine || h.EngineCaps.Rootless:
 		return sudoHelp
-	case h.EnginePodman:
+	case h.EngineCaps.Podman:
 		return sudoHelp + fmt.Sprintf(sudoRootfulHelp, "rootful Podman")
 	}
 	return sudoHelp + fmt.Sprintf(sudoRootfulHelp, "Docker")

@@ -361,7 +361,7 @@ func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Se
 			err = try.FeatureMisfit(h.RequiresOf)
 		}
 		if err == nil {
-			err = try.NestedContainersMisfit(h.RequiresOf, h.RootlessPodman())
+			err = try.NestedContainersMisfit(h.RequiresOf, h.EngineCaps)
 		}
 		if err != nil {
 			ui.Invalid(w, err.Error(), help.String())

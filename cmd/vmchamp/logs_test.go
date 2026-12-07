@@ -183,7 +183,7 @@ func TestConsoleSource(t *testing.T) {
 	if err := checkSources(p, engine.BackendVM, []logSource{console}); err != nil {
 		t.Errorf("vm --console: %v", err)
 	}
-	path, _ := consoleFile(p)
+	path, _ := consoleFile(engine.BackendVM)(p)
 	if want := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "vmchamp", "vm", "machines", p.VM(), "console.log"); path != want {
 		t.Errorf("console at %s, want %s", path, want)
 	}
@@ -614,7 +614,7 @@ func TestLogsOverviewRotated(t *testing.T) {
 	br, _ := p.BridgeLogFile()
 	writeLog(t, bridge.Old(br), "old 1\nold 2\n")
 	writeLog(t, br, "new 1\n")
-	console, _ := consoleFile(p)
+	console, _ := consoleFile(engine.BackendVM)(p)
 	writeLog(t, bridge.Old(console), "Linux version 6.12\n")
 	writeLog(t, console, "login:\n")
 	var out strings.Builder

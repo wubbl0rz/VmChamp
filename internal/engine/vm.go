@@ -955,3 +955,34 @@ func (VMBackend) recordNetwork(ctx context.Context, m *Machine, mode string) err
 	s.Labels[SettingLabel("network")] = mode
 	return s.save(dir)
 }
+
+// Machines: VMMachines.
+func (VMBackend) Machines(ctx context.Context) ([]Machine, error) { return VMMachines(ctx) }
+
+// Preflight is start's and setup's check, before a build: VirtiofsdReady.
+func (VMBackend) Preflight(ctx context.Context) error { return VirtiofsdReady(ctx) }
+
+// paths of a vm machine: its machine dir and console, base disk,
+// runtime dir and guest binary dir.
+func (VMBackend) paths(m *Machine, _ string) MachinePaths {
+	var p MachinePaths
+	dir, err := vmDir(m.Name)
+	if err != nil {
+		return p
+	}
+	p.Dir = dir
+	p.Console = filepath.Join(dir, vmConsoleFile)
+	// A vm machine's Image is the base disk dir's name (vmState.Base).
+	if b := m.Image; b != "" && b != "." && b != ".." && !strings.ContainsAny(b, "/\x00") {
+		if bases, err := VMBasesDir(); err == nil {
+			p.Base = filepath.Join(bases, b)
+		}
+	}
+	p.Run, _ = vmRuntimeDirRead(m.Name)
+	if p.Run != "" {
+		if b, err := os.ReadFile(filepath.Join(p.Run, guestBinRef)); err == nil {
+			p.GuestBin = strings.TrimSpace(string(b))
+		}
+	}
+	return p
+}

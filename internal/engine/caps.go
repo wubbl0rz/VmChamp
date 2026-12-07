@@ -6,6 +6,9 @@ import "fmt"
 // the backends: it asks these (Backend.Caps, CapsOf, Machine.Caps), not
 // the backend's name. A new backend declares its own.
 type Caps struct {
+	// Kind is what a machine is: a VM (its own kernel; the host runs
+	// those only where it can: CanQEMU) or a container.
+	Kind Kind
 	// Noun is what a machine of the backend is called in what vmchamp
 	// says: "vm", "container".
 	Noun string
@@ -30,7 +33,51 @@ type Caps struct {
 	// NetdApart: a machine's netd runs apart from it: it can be down
 	// while the machine runs (Machine.NetdDown), and is started again.
 	NetdApart bool
+	// Artifact is what a machine is made of, and its base and features'
+	// layer are.
+	Artifact Artifact
+	// HostDisk: a machine's root disk is a file of the host, in
+	// vmchamp's cache: what it takes shows (ls, status), and the cache's
+	// free space counts.
+	HostDisk bool
+	// HostGuestBin: the guest binary a machine runs is the host's,
+	// shared into it at boot (MachinePaths.GuestBin).
+	HostGuestBin bool
+	// HostEngine: a machine is a container of a container engine
+	// (the host's, or one its settings record): it runs only with one,
+	// that engine's errors are its own, and an engine may hold another
+	// setup's machines (OwnMachine).
+	HostEngine bool
 }
+
+// Artifact is what a backend's machines are made of.
+type Artifact uint8
+
+const (
+	// ArtifactImage: an image of the machine's engine.
+	ArtifactImage Artifact = iota + 1
+	// ArtifactDisk: a disk the builder makes of the image (a base disk,
+	// a features' layer on it), which the machine's own disk is a
+	// layer on.
+	ArtifactDisk
+)
+
+// EngineCaps are what the host's container engine (this run's) is, as
+// far as it answered (EngineCapsOf): none is taken as rootful Docker.
+type EngineCaps struct {
+	Podman, Rootless bool
+}
+
+// RootlessPodman: the engine is rootless Podman.
+func (e EngineCaps) RootlessPodman() bool { return e.Podman && e.Rootless }
+
+// Kind is what a backend's machines are.
+type Kind uint8
+
+const (
+	KindVM Kind = iota + 1
+	KindContainer
+)
 
 // ClosedVia is how a machine without any network (NetClosed) is reached.
 type ClosedVia uint8
@@ -46,19 +93,26 @@ const (
 // The caps of vm and docker.
 var (
 	vmCaps = Caps{
-		Noun:        "vm",
-		Console:     true,
-		OwnClock:    true,
-		ClosedVia:   ClosedVsock,
-		ClosedNeeds: vsockdName,
+		Kind:         KindVM,
+		Noun:         "vm",
+		Console:      true,
+		OwnClock:     true,
+		ClosedVia:    ClosedVsock,
+		ClosedNeeds:  vsockdName,
+		Artifact:     ArtifactDisk,
+		HostDisk:     true,
+		HostGuestBin: true,
 	}
 	dockerCaps = Caps{
-		Noun:      "container",
-		Aside:     "the host's kernel",
-		RevLabel:  ContainerRevLabel,
-		Rev:       ContainerRev,
-		ClosedVia: ClosedExec,
-		NetdApart: true,
+		Kind:       KindContainer,
+		Noun:       "container",
+		Aside:      "the host's kernel",
+		RevLabel:   ContainerRevLabel,
+		Rev:        ContainerRev,
+		ClosedVia:  ClosedExec,
+		NetdApart:  true,
+		Artifact:   ArtifactImage,
+		HostEngine: true,
 	}
 )
 
@@ -72,6 +126,17 @@ func CapsOf(name string) Caps {
 		return b.Caps()
 	}
 	return Caps{}
+}
+
+// BackendsWith are the names of the backends whose caps have has.
+func BackendsWith(has func(Caps) bool) []string {
+	var ns []string
+	for _, b := range allBackends {
+		if has(b.Caps()) {
+			ns = append(ns, b.Name())
+		}
+	}
+	return ns
 }
 
 // Caps are the caps of m's backend.

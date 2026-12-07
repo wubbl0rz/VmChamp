@@ -144,7 +144,7 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 		return nil, fmt.Errorf("the containers: %w (vmchamp self uninstall needs to see them)", cErr)
 	}
 	for _, m := range ms {
-		if m.Backend == engine.BackendDocker && !engine.OwnContainer(&m, settingsDir) {
+		if !engine.OwnMachine(&m, settingsDir) {
 			continue // another setup's, another user's
 		}
 		if project.NameOf(m.Name) == m.Name {

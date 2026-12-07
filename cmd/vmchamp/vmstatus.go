@@ -23,15 +23,6 @@ func vmMachineDir(name string) (string, error) {
 	return filepath.Join(dir, name), nil
 }
 
-// vmConsoleLog is the serial console log of the vm machine name.
-func vmConsoleLog(name string) (string, error) {
-	dir, err := vmMachineDir(name)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "console.log"), nil
-}
-
 // vmDiskUse is what the root disk of the vm machine name takes of its
 // size: its own overlay's blocks (what it wrote; the base and a
 // features' layer below it are shared) of its virtual size, or an old
@@ -94,8 +85,8 @@ func crashTail(m *engine.Machine) []string {
 	if !m.Caps().Console || m.Running() {
 		return nil
 	}
-	path, err := vmConsoleLog(m.Name)
-	if err != nil {
+	path := engine.PathsOf(m, "").Console
+	if path == "" {
 		return nil
 	}
 	// Its rotated part too, if the crash came just after a rotation.

@@ -145,7 +145,7 @@ func TestNestedContainersMisfit(t *testing.T) {
 		{Settings{Backend: engine.BackendDocker, Distro: "alma9", Features: "podman"}, false, ""},
 		{Settings{Backend: engine.BackendVM, Distro: "alma8", Features: "podman"}, true, ""},
 	} {
-		err := c.s.NestedContainersMisfit(of, c.rootless)
+		err := c.s.NestedContainersMisfit(of, engine.EngineCaps{Podman: true, Rootless: c.rootless})
 		switch {
 		case c.want == "" && err != nil:
 			t.Errorf("%+v rootless %v: %v", c.s, c.rootless, err)

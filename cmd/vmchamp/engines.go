@@ -43,7 +43,7 @@ func useSavedEngine(p *project.Project) {
 // telling w once if the user names another. restore (for tests) puts
 // back the engine before.
 func useEngine(p *project.Project, s *settings.Settings, w io.Writer) (restore func()) {
-	if !s.Container() || s.EngineHost == "" {
+	if !s.OnEngine() || s.EngineHost == "" {
 		return func() {}
 	}
 	ep := engine.RecordedEndpoint(s.Engine, s.EngineHost)
@@ -68,7 +68,7 @@ func engineConflictNote(p *project.Project, named, rec engine.Endpoint) string {
 // else the first (as ResolveEndpoint). It saves s if it changed it and
 // makes the run use the engine (useEngine).
 func recordEngine(ctx context.Context, p *project.Project, s *settings.Settings, path, where string, ask bool) error {
-	if !s.Container() {
+	if !s.OnEngine() {
 		return nil
 	}
 	if s.EngineHost == "" {

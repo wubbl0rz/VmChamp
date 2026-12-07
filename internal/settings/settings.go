@@ -130,6 +130,10 @@ func (s *Settings) Image() plan.Host {
 // backend), not a VM.
 func (s *Settings) Container() bool { return s.Backend == engine.BackendDocker }
 
+// OnEngine tells whether the machine is a container of a container
+// engine (Caps.HostEngine), which the settings' engine keys record.
+func (s *Settings) OnEngine() bool { return engine.CapsOf(s.Backend).HostEngine }
+
 // VM is what of s the backend fixes when it creates the machine, named
 // and valued like engine.SettingLabel records it (memory in MiB): changing
 // it means a new machine, from the same image. A container has only what
@@ -194,7 +198,7 @@ func (s *Settings) Format(dir string) []byte {
 	}, dir)
 	fmt.Fprintf(&b, "# vmchamp setup for %s; change it with: vmchamp setup\n", dir)
 	for _, kv := range s.pairs() {
-		if s.Container() && vmKeys[kv[0]] || !s.Container() && engineKeys[kv[0]] {
+		if s.Container() && vmKeys[kv[0]] || !s.OnEngine() && engineKeys[kv[0]] {
 			continue
 		}
 		if engineKeys[kv[0]] && kv[1] == "" {
@@ -256,7 +260,7 @@ func (s *Settings) pairs() [][2]string {
 	}
 }
 
-// canVM tells whether the vm backend runs here (engine.CanQEMU); a var
+// canVM tells whether VMs (Caps.Kind KindVM) run here (engine.CanQEMU); a var
 // for tests.
 var canVM = engine.CanQEMU
 
@@ -300,7 +304,7 @@ func Parse(b []byte) (*Settings, error) {
 			switch {
 			case !slices.Contains(engine.Backends, v):
 				err = fmt.Errorf("%q is not a backend: %s", v, strings.Join(engine.Backends, ", "))
-			case v == engine.BackendVM && !canVM():
+			case engine.CapsOf(v).Kind == engine.KindVM && !canVM():
 				err = fmt.Errorf("%s is not available on this host (%s)", v, engine.NoVMsReason())
 			}
 			s.Backend = v
@@ -373,7 +377,7 @@ func Parse(b []byte) (*Settings, error) {
 		// vsock true: start says what the host lacks for a mode.
 		return nil, fmt.Errorf("line %d: network: %q is not a network on %s: %s", netLine, s.Network, s.Backend, ns)
 	}
-	if !s.Container() {
+	if !s.OnEngine() {
 		s.Engine, s.EngineHost = "", ""
 	}
 	if s.Container() {
@@ -484,17 +488,18 @@ func (s *Settings) FeatureMisfit(of guest.Lookup) error {
 // NestedContainersMisfit says why a feature of s for rootless
 // containers in the machine (it needs user namespaces and setuid
 // helpers: podman's subordinate ids, guest.Requires) cannot work in s's
-// container machine, nil if it can or s is a vm: on a rootless Podman
-// engine (rootlessPodman) the machine's user namespace has no ids left
-// to map. (alma8, where EL 8's runc and crun cannot either, says so in
-// the podman feature's requires: unfit.) of looks a feature's up.
-func (s *Settings) NestedContainersMisfit(of guest.Lookup, rootlessPodman bool) error {
-	if s.Backend != engine.BackendDocker {
+// container machine, nil if it can or s is no container of an engine
+// (Caps.HostEngine): on a rootless Podman engine (ec) the machine's
+// user namespace has no ids left to map. (alma8, where EL 8's runc and
+// crun cannot either, says so in the podman feature's requires:
+// unfit.) of looks a feature's up.
+func (s *Settings) NestedContainersMisfit(of guest.Lookup, ec engine.EngineCaps) error {
+	if !s.OnEngine() {
 		return nil
 	}
 	for _, n := range s.FeatureNames() {
 		r, _ := of(n)
-		if why := nestedContainersWhy(s.Backend, r, rootlessPodman); why != "" {
+		if why := nestedContainersWhy(s.Backend, r, ec); why != "" {
 			return fmt.Errorf("feature %s does not fit %s, or turn %s off, in vmchamp setup", n, why, n)
 		}
 	}
@@ -502,11 +507,11 @@ func (s *Settings) NestedContainersMisfit(of guest.Lookup, rootlessPodman bool) 
 }
 
 // nestedContainersWhy says why a feature (where it fits: r) cannot be in
-// a machine of backend on a rootless Podman engine (rootlessPodman), ""
-// if it can (NestedContainersMisfit): setup's form and questions show
-// it as start refuses it.
-func nestedContainersWhy(backend string, r *guest.Requires, rootlessPodman bool) string {
-	if backend != engine.BackendDocker || !rootlessPodman || r == nil || !r.UserNS || !r.Setuid {
+// a machine of backend on the engine ec (rootless Podman), "" if it can
+// (NestedContainersMisfit): setup's form and questions show it as start
+// refuses it.
+func nestedContainersWhy(backend string, r *guest.Requires, ec engine.EngineCaps) string {
+	if !engine.CapsOf(backend).HostEngine || !ec.RootlessPodman() || r == nil || !r.UserNS || !r.Setuid {
 		return ""
 	}
 	return "a container machine on rootless Podman: rootless containers in it would need subordinate ids its user namespace does not have; use rootful Docker or the vm backend"

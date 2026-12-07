@@ -37,11 +37,11 @@ type Host struct {
 	// Engine: the host has a container engine (engine.HasEngine), for
 	// containers and to build images in.
 	Engine bool
-	// EnginePodman, EngineRootless: what the engine is, Podman and
-	// rootless (engine.EngineKindOf); both false when not known (no
-	// engine, or it did not answer: taken as rootful Docker). Not
-	// DetectHost's: setup asks the engine (SetEngineKind).
-	EnginePodman, EngineRootless bool
+	// EngineCaps: what the engine is, Podman, rootless
+	// (engine.EngineCapsOf); none when not known (no engine, or it did
+	// not answer: taken as rootful Docker). Not DetectHost's: setup asks
+	// the engine (SetEngineCaps).
+	EngineCaps engine.EngineCaps
 	// Git: the project's directory is a git repo, which clone needs
 	// (Settings.Clone). Not DetectHost's: the caller sets it.
 	Git bool
@@ -49,29 +49,25 @@ type Host struct {
 	Features []FeatureChoice
 }
 
-// SetEngineKind asks this run's engine what it is (EnginePodman,
-// EngineRootless), when h has one (Engine): for what does not fit a
-// container machine on rootless Podman (NestedContainersMisfit) and
-// the sudo help's warning on a rootful engine (SudoHelp).
-func (h *Host) SetEngineKind(ctx context.Context) {
+// SetEngineCaps asks this run's engine what it is (EngineCaps), when h
+// has one (Engine): for what does not fit a container machine on
+// rootless Podman (NestedContainersMisfit) and the sudo help's warning
+// on a rootful engine (SudoHelp).
+func (h *Host) SetEngineCaps(ctx context.Context) {
 	if h.Engine {
-		h.EnginePodman, h.EngineRootless, _ = engine.EngineKindOf(ctx)
+		h.EngineCaps = engine.EngineCapsOf(ctx)
 	}
 }
-
-// RootlessPodman tells whether h's engine is rootless Podman, as far as
-// setup asked it (SetEngineKind).
-func (h Host) RootlessPodman() bool { return h.EnginePodman && h.EngineRootless }
 
 // NoMachines tells whether no machine can run on h: no VMs, no engine.
 func (h Host) NoMachines() bool { return !h.VMs && !h.Engine }
 
-// Backends are the backends setup offers on h, of engine.Backends: vm
-// where it runs, and docker.
+// Backends are the backends setup offers on h, of engine.Backends: one
+// of VMs (vm) where they run, a container's (docker) always.
 func (h Host) Backends() []string {
 	var bs []string
 	for _, b := range engine.Backends {
-		if b == engine.BackendVM && !h.VMs {
+		if engine.CapsOf(b).Kind == engine.KindVM && !h.VMs {
 			continue
 		}
 		bs = append(bs, b)
@@ -226,17 +222,13 @@ func (s *Settings) Fit(h Host) []string {
 	return notes
 }
 
-// DefaultBackend is the backend setup proposes on h: vm where it runs
+// DefaultBackend is the backend setup proposes on h, the first it
+// offers (Backends): vm where it runs
 // (h.VMs: /dev/kvm usable, and the QEMU built into vmchamp for this
 // architecture, else a host's QEMU 7.2+ with virtiofsd), else docker, a
 // container. Without either setup offers nothing to run (NoMachines);
 // docker is still what it names then.
-func DefaultBackend(h Host) string {
-	if h.VMs {
-		return engine.BackendVM
-	}
-	return engine.BackendDocker
-}
+func DefaultBackend(h Host) string { return h.Backends()[0] }
 
 // Defaults are the settings setup proposes the first time: the backend
 // DefaultBackend, the size defaultPreset, or the largest preset when it

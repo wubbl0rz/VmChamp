@@ -28,7 +28,7 @@ const baseMaxAge = 7 * 24 * time.Hour
 // Verbose. It never starts the builder.
 func Engine(e *Env) Section {
 	s := Section{Title: "engine"}
-	vm := e.Backend != engine.BackendDocker
+	vm := !engine.CapsOf(e.Backend).HostEngine
 	qb := func(why string) []Item {
 		qi, err := engine.QBuilderStatus()
 		n, used := engine.VMBaseDisks()
@@ -138,7 +138,7 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 		brief = "engine"
 	}
 	items = append(items, Item{Status: OK, Label: "container engine", Brief: brief})
-	if r, elsewhere := engine.EngineRefusal(cli); e.Backend != engine.BackendVM {
+	if r, elsewhere := engine.EngineRefusal(cli); e.Backend == "" || engine.CapsOf(e.Backend).HostEngine {
 		// It may still build the vm backend's bases.
 		switch {
 		case r != "":
@@ -155,7 +155,7 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 	}
 	if d, h := engine.TunProblem(cli); d != "" {
 		it := Item{Status: Fail, Label: "/dev/net/tun", Detail: d, Hint: h}
-		if e.Backend != engine.BackendDocker {
+		if !engine.CapsOf(e.Backend).HostEngine {
 			// Only the project's builds use the engine.
 			it.Status = Warn
 		}
@@ -185,7 +185,7 @@ func unusableItems(ep engine.Endpoint, err error, backend string, b builder) (it
 	desc := ep.Host + " (" + ep.Source + ")"
 	reason := engine.DownReason(err)
 	hint := DownHint(ep, err)
-	if errors.Is(err, engine.ErrDefaultEngineDown) && b.can && backend != engine.BackendDocker {
+	if errors.Is(err, engine.ErrDefaultEngineDown) && b.can && !engine.CapsOf(backend).HostEngine {
 		it := Item{Status: Warn, Label: "container engine",
 			Detail: desc + " not usable (" + reason + "); builds use the " + b.name, Hint: hint}
 		return append([]Item{it}, b.items("host engine not usable")...), true
@@ -288,14 +288,15 @@ func hasTagPrefix(tags []string, prefix string) bool {
 // root on the host's /work and home (a warning). A vm project's machine
 // is no container: nothing.
 func hostNoteItems(backend, apparmor, rootful string) []Item {
-	if backend == engine.BackendVM {
+	onEngine := engine.CapsOf(backend).HostEngine
+	if backend != "" && !onEngine {
 		return nil
 	}
 	var items []Item
 	if apparmor != "" {
 		items = append(items, Item{Status: Info, Label: "AppArmor", Detail: apparmor, Hint: "for a machine AppArmor confines, use the vm backend"})
 	}
-	if rootful != "" && backend == engine.BackendDocker {
+	if rootful != "" && onEngine {
 		items = append(items, Item{Status: Warn, Label: "rootful engine", Detail: rootful,
 			Hint: "sudo no in vmchamp setup leaves no root in the machine; the vm backend or rootless Podman keep it off the host"})
 	}

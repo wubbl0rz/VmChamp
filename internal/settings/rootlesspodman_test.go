@@ -17,7 +17,7 @@ const rootlessWhy = "not in a container machine on rootless Podman: rootless con
 
 // podmanHost has a feature for rootless containers (podman) and one
 // that only makes user namespaces (chrome), on rootless Podman.
-var podmanHost = Host{CPUs: 4, MemMiB: 8192, VMs: true, Engine: true, EnginePodman: true, EngineRootless: true, Features: []FeatureChoice{
+var podmanHost = Host{CPUs: 4, MemMiB: 8192, VMs: true, Engine: true, EngineCaps: engine.EngineCaps{Podman: true, Rootless: true}, Features: []FeatureChoice{
 	{Name: "build", Summary: "b"},
 	{Name: "chrome", Summary: "c", Requires: &guest.Requires{UserNS: true}},
 	{Name: "podman", Summary: "p", Requires: &guest.Requires{UserNS: true, Setuid: true}},
@@ -71,7 +71,7 @@ func TestFeatureRowsRootlessPodman(t *testing.T) {
 	}
 
 	rootful := podmanHost
-	rootful.EngineRootless = false
+	rootful.EngineCaps.Rootless = false
 	s = Proposal(Defaults(rootful), rootful)
 	s.Backend, s.Features = engine.BackendDocker, ""
 	for _, r := range Rows(&s, rootful) {
@@ -112,7 +112,7 @@ func TestSaveMisfitRootlessPodman(t *testing.T) {
 		t.Errorf("rootless Podman: %v", err)
 	}
 	rootful := podmanHost
-	rootful.EngineRootless = false
+	rootful.EngineCaps.Rootless = false
 	if err := s.SaveMisfit(rootful); err != nil {
 		t.Errorf("rootful Podman: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestSudoHelpEngine(t *testing.T) {
 		{"rootless docker", engine.BackendDocker, false, true, ""},
 		{"vm", engine.BackendVM, false, false, ""},
 	} {
-		h := SudoHelp(c.backend, Host{EnginePodman: c.podman, EngineRootless: c.rootless})
+		h := SudoHelp(c.backend, Host{EngineCaps: engine.EngineCaps{Podman: c.podman, Rootless: c.rootless}})
 		switch {
 		case c.want == "" && strings.Contains(h, warn):
 			t.Errorf("%s: %q warns", c.name, h)

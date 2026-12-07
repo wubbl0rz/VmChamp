@@ -110,14 +110,14 @@ func engineNoteItems(e *Env) []Item {
 		items = append(items, Item{Status: Warn, Label: "SELinux", Detail: d, Hint: "for a machine SELinux confines, use the vm backend"})
 	}
 	apparmor, rootful := engine.HostNotes(cli)
-	return append(items, hostNoteItems(engine.BackendDocker, apparmor, rootful)...)
+	return append(items, hostNoteItems(e.Backend, apparmor, rootful)...)
 }
 
 // projectFreeItems is the free space where the project's files go: the
 // cache dir (a vm machine's disk) and its home's dir.
 func projectFreeItems(e *Env) []Item {
 	var places []place
-	if e.Backend == engine.BackendVM {
+	if engine.CapsOf(e.Backend).HostDisk {
 		if cache, err := project.CacheDir(); err == nil {
 			places = append(places, place{"cache", cache})
 		}

@@ -369,7 +369,7 @@ func runTestJob(ctx context.Context, j *testJob, fs plan.FeatureSet, nonce strin
 		return fmt.Errorf("%s%s", lastLines(strings.Join(ls, ""), 5), first)
 	}
 	task.Phase("installing %s", fs[0].Name)
-	if j.backend == engine.BackendVM {
+	if engine.CapsOf(j.backend).Artifact == engine.ArtifactDisk {
 		// The engine only made the base: let go of it (a builder VM).
 		closeEngine()
 		closeEngine = func() {}
