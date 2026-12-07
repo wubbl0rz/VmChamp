@@ -215,7 +215,7 @@ func TestMachineHash(t *testing.T) {
 // someone decides whether the machines made by the old ones may stay
 // (MachineRev): then baseGolden is set anew, MachineRev bumped or not.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 3, "3c7a873192d85676"
+	const rev, baseGolden = 4, "f2a0376d362733fd"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}

@@ -5,27 +5,39 @@ import (
 	"testing"
 )
 
-// clipboard: on by default, only its opt-out written; changing it is no
-// new machine (not in VM).
+// clipboard: yes by default and then not written; quiet and no are
+// written and read back; changing it is no new machine (not in VM).
 func TestClipboardSetting(t *testing.T) {
 	s, err := Parse([]byte("backend=docker\n"))
-	if err != nil || s.NoClipboard {
+	if err != nil || s.Clipboard != ClipboardYes {
 		t.Fatalf("default: %+v %v", s, err)
 	}
 	if strings.Contains(string(s.Format("/p")), "clipboard") {
-		t.Errorf("on is written:\n%s", s.Format("/p"))
+		t.Errorf("yes is written:\n%s", s.Format("/p"))
 	}
-	s, err = Parse([]byte("backend=docker\nclipboard=false\n"))
-	if err != nil || !s.NoClipboard {
-		t.Fatalf("clipboard=false: %+v %v", s, err)
+	for _, c := range []Clipboard{ClipboardQuiet, ClipboardNo} {
+		line := "clipboard=" + c.String()
+		s, err = Parse([]byte("backend=docker\n" + line + "\n"))
+		if err != nil || s.Clipboard != c {
+			t.Fatalf("%s: %+v %v", line, s, err)
+		}
+		f := s.Format("/p")
+		if !strings.Contains(string(f), "\n"+line+"\n") {
+			t.Errorf("%s is not written:\n%s", line, f)
+		}
+		if back, err := Parse(f); err != nil || back.Clipboard != c {
+			t.Errorf("%s read back: %v %v", line, back.Clipboard, err)
+		}
 	}
-	if !strings.Contains(string(s.Format("/p")), "\nclipboard=false\n") {
-		t.Errorf("off is not written:\n%s", s.Format("/p"))
+	if s, err := Parse([]byte("backend=docker\nclipboard=yes\n")); err != nil || s.Clipboard != ClipboardYes {
+		t.Errorf("clipboard=yes: %v", err)
 	}
 	if _, ok := s.VM()["clipboard"]; ok {
 		t.Error("clipboard makes a new machine")
 	}
-	if _, err := Parse([]byte("backend=docker\nclipboard=x\n")); err == nil {
-		t.Error("clipboard=x: no error")
+	for _, bad := range []string{"x", "false", "true", "Quiet"} {
+		if _, err := Parse([]byte("backend=docker\nclipboard=" + bad + "\n")); err == nil {
+			t.Errorf("clipboard=%s: no error", bad)
+		}
 	}
 }

@@ -1977,7 +1977,7 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 		kv("git", ui.Dim("-"))
 	}
 	kv("ssh agent", onOff(s.SSHAgent))
-	kv("clipboard", onOff(!s.NoClipboard))
+	kv("clipboard", s.Clipboard.String())
 	if s.NoSudo {
 		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+cmp.Or(s.Name, "NAME")+".root"))
 	} else {

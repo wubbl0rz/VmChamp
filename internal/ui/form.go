@@ -19,7 +19,10 @@ type Row struct {
 	Note   func() string // dimmed after the value; nil: none
 	Help   string        // below the rows while the row is chosen
 	HelpFn func() string // Help computed when shown; takes the place of Help
-	// Move changes the value with ← (-1) and → or space (+1); nil: no choice.
+	// Move changes the value with ← (-1), → (+1) and space (0): it
+	// stops at the first and the last value, a yes/no row's ← is no, →
+	// yes and space the other, any other row's space is →. nil: no
+	// choice.
 	Move func(d int)
 	// Set takes what is typed on the row, on Enter or ↑↓; nil: no typing.
 	Set func(typed string) error
@@ -208,11 +211,7 @@ func (f *form) key(k string) bool {
 				f.sub, f.err = newMenu(r.Sub), ""
 			}
 		case r.Move != nil:
-			d := 1
-			if k == "left" {
-				d = -1
-			}
-			r.Move(d)
+			r.Move(map[string]int{"left": -1, "right": 1, " ": 0}[k])
 		}
 	case "esc":
 		if f.typing || f.err != "" {
@@ -279,8 +278,12 @@ func (f *form) frame(final bool) []string {
 			more = " ›"
 		}
 		if r.Sub != nil {
-			// Room for the note too.
-			v = Cut(v, max(wd-lw-5-16, 8))
+			// Room for the note too, if there is one.
+			room := wd - lw - 5 - 2
+			if r.Note != nil {
+				room -= 14
+			}
+			v = cutWords(v, max(room, 8))
 		}
 		if chosen {
 			mark = paint(bold+cyan, "›")
@@ -347,8 +350,10 @@ func (f *form) frame(final bool) []string {
 	switch {
 	case sub:
 		keys = "↑↓ choose · ←→ change · or type a value · Enter or Esc back · Ctrl+C cancels"
-	case m.rows[m.sel].Sub != nil:
+	case m.rows[m.sel].Sub != nil && m.rows[m.sel].Set != nil:
 		keys = "↑↓ choose · → opens · or type a value · Enter saves · Ctrl+C cancels"
+	case m.rows[m.sel].Sub != nil:
+		keys = "↑↓ choose · → opens · Enter saves · Ctrl+C cancels"
 	}
 	lines = append(append(head, lines...), foot...)
 	return append(lines, paint(dim, Cut("    "+scroll+keys, wd)))
@@ -386,6 +391,20 @@ func keys(b []byte) []string {
 		}
 	}
 	return ks
+}
+
+// cutWords is s cut to n runes as Cut does, but at a space, without
+// the separator before it: "2 changed · nested yes…".
+func cutWords(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n || n <= 1 {
+		return Cut(s, n)
+	}
+	t := string(r[:n-1])
+	if i := strings.LastIndexByte(t, ' '); i > 0 {
+		t = t[:i]
+	}
+	return strings.TrimRight(t, " ,·") + "…"
 }
 
 // wrap breaks s into lines of at most n runes, at spaces.

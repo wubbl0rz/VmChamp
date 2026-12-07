@@ -252,3 +252,41 @@ func TestFormNoPad(t *testing.T) {
 		t.Errorf("short row %q", l)
 	}
 }
+
+// ← → and space reach Move as -1, +1 and 0: a yes/no row tells space
+// (the other value) from → (yes).
+func TestFormMoveKeys(t *testing.T) {
+	var got []int
+	f := newForm([]Row{{Label: "a", Value: func() string { return "x" }, Move: func(d int) { got = append(got, d) }}})
+	for _, k := range []string{"left", "right", " "} {
+		f.key(k)
+	}
+	if !slices.Equal(got, []int{-1, 1, 0}) {
+		t.Errorf("Move got %v", got)
+	}
+}
+
+// A Sub row's value is cut at a space, without the separator before it;
+// without a note it has the note's room too.
+func TestCutWords(t *testing.T) {
+	for _, tc := range []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{"default", 20, "default"},
+		{"2 changed · nested yes, clipboard no", 30, "2 changed · nested yes…"},
+		{"2 changed · nested yes, clipboard no", 14, "2 changed…"},
+		{"docker build go", 10, "docker…"},
+		{"abcdefghijkl", 6, "abcde…"},
+	} {
+		if got := cutWords(tc.s, tc.n); got != tc.want {
+			t.Errorf("cutWords(%q, %d) = %q, want %q", tc.s, tc.n, got, tc.want)
+		}
+	}
+	long := "3 changed · ssh_agent yes, nested yes, clipboard quiet"
+	f := newForm([]Row{{Label: "advanced", Value: func() string { return long }, Sub: []Row{{Label: "x", Value: func() string { return "" }}}}})
+	if l := f.frame(true)[0]; !strings.Contains(l, long) {
+		t.Errorf("without a note, cut at 80 columns: %q", l)
+	}
+}

@@ -57,13 +57,16 @@ func TestFeatureMisfitNeeds(t *testing.T) {
 }
 
 // formRows are the rows of the form of s on needsHost by label, the
-// features' Sub ones too.
+// features' Sub ones too ("f:" and the name), and advanced's.
 func formRows(s *Settings) map[string]ui.Row {
 	rs := map[string]ui.Row{}
 	for _, r := range Rows(s, needsHost) {
 		rs[r.Label] = r
 		for _, sub := range r.Sub {
-			if sub.Label != "" {
+			switch {
+			case r.Label == "advanced":
+				rs[sub.Label] = sub
+			case sub.Label != "":
 				rs["f:"+sub.Label] = sub
 			}
 		}
@@ -94,7 +97,7 @@ func TestFeatureRowsNeeds(t *testing.T) {
 	if s.Features != "docker,vmchamp" {
 		t.Fatalf("vmchamp on: %q", s.Features)
 	}
-	docker.Move(1)
+	docker.Move(-1)
 	if s.Features != "" || inner.Locked() != innerNeeds {
 		t.Errorf("docker off: %q, locked %q", s.Features, inner.Locked())
 	}
@@ -104,7 +107,7 @@ func TestFeatureRowsNeeds(t *testing.T) {
 	if s.Features != "podman,vmchamp" {
 		t.Fatalf("podman: %q", s.Features)
 	}
-	podman.Move(1)
+	podman.Move(-1)
 	if s.Features != "" {
 		t.Errorf("podman off: %q", s.Features)
 	}
@@ -121,7 +124,7 @@ func TestFeatureRowsNeeds(t *testing.T) {
 	if s.Features != "kvmonly,vmchamp" {
 		t.Fatalf("nested: %q", s.Features)
 	}
-	nested.Move(1)
+	nested.Move(-1)
 	if s.Nested || s.Features != "" || inner.Locked() != innerNeeds || rs["f:kvmonly"].Locked() != "needs nested" {
 		t.Errorf("nested off: %v %q locked %q", s.Nested, s.Features, inner.Locked())
 	}
@@ -129,13 +132,13 @@ func TestFeatureRowsNeeds(t *testing.T) {
 	docker.Move(1)
 	podman.Move(1)
 	inner.Move(1)
-	docker.Move(1)
+	docker.Move(-1)
 	if s.Features != "podman,vmchamp" {
 		t.Errorf("one of two off: %q", s.Features)
 	}
 	// The backend: docker in a vm goes with it in a container, and so
 	// does vmchamp that needed it; there it needs podman.
-	podman.Move(1)
+	podman.Move(-1)
 	docker.Move(1)
 	inner.Move(1)
 	if err := rs["backend"].Set("docker"); err != nil {
@@ -150,7 +153,7 @@ func TestFeatureRowsNeeds(t *testing.T) {
 	if s.Features != "build,needsbuild" {
 		t.Fatalf("chain: %q", s.Features)
 	}
-	rs["f:build"].Move(1)
+	rs["f:build"].Move(-1)
 	if s.Features != "" {
 		t.Errorf("build off: %q", s.Features)
 	}

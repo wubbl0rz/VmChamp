@@ -65,10 +65,11 @@ type Settings struct {
 	// only (ssh NAME.root). Changing it is a new machine: one that had
 	// sudo may hold whatever root left there.
 	NoSudo bool
-	// NoClipboard: vmchamp-copy in the machine may not set the host's
-	// clipboard (clipboard=false; the default is on). The bridge reads
-	// it at each copy: no new machine.
-	NoClipboard bool
+	// Clipboard is whether vmchamp-copy in the machine may set the
+	// host's clipboard: yes (the default, a desktop notification tells
+	// each copy), quiet (without one) or no. The bridge reads it at
+	// each copy: no new machine.
+	Clipboard Clipboard
 	// DiskGiB is the size of the VM's storage disk: the image, what
 	// changes on its root (packages) and
 	// guest-only volumes such as Docker's data.
@@ -205,7 +206,7 @@ func (s *Settings) Format(dir string) []byte {
 		if kv[0] == "sudo" && !s.NoSudo {
 			continue // the same
 		}
-		if kv[0] == "clipboard" && !s.NoClipboard {
+		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes {
 			continue // the same
 		}
 		fmt.Fprintf(&b, "%s=%s\n", kv[0], kv[1])
@@ -249,7 +250,7 @@ func (s *Settings) pairs() [][2]string {
 		{"clone", strconv.FormatBool(s.Clone)},
 		{"clone_id", s.CloneID},
 		{"sudo", strconv.FormatBool(!s.NoSudo)},
-		{"clipboard", strconv.FormatBool(!s.NoClipboard)},
+		{"clipboard", s.Clipboard.String()},
 		{"git_name", s.GitName},
 		{"git_email", s.GitEmail},
 	}
@@ -341,9 +342,7 @@ func Parse(b []byte) (*Settings, error) {
 			sudo, err = parseBool(v)
 			s.NoSudo = !sudo
 		case "clipboard":
-			var clip bool
-			clip, err = parseBool(v)
-			s.NoClipboard = !clip
+			s.Clipboard, err = ParseClipboard(v)
 		case "ssh_agent":
 			s.SSHAgent, err = parseBool(v)
 		case "git_name":
@@ -401,6 +400,41 @@ func Parse(b []byte) (*Settings, error) {
 		s.DiskGiB = DefaultDiskGiB // settings from before it was asked
 	}
 	return s, sc.Err()
+}
+
+// Clipboard is what vmchamp-copy in the machine may do with the host's
+// clipboard; the zero value is the default, ClipboardYes.
+type Clipboard int
+
+const (
+	ClipboardYes   Clipboard = iota // set it, a desktop notification tells each time
+	ClipboardQuiet                  // set it without a notification
+	ClipboardNo                     // refused
+)
+
+// Clipboards are the values of the setting clipboard, from no to yes:
+// the order the form's ←→ go.
+var Clipboards = []Clipboard{ClipboardNo, ClipboardQuiet, ClipboardYes}
+
+// String is c as the settings file and setup name it.
+func (c Clipboard) String() string {
+	switch c {
+	case ClipboardQuiet:
+		return "quiet"
+	case ClipboardNo:
+		return "no"
+	}
+	return "yes"
+}
+
+// ParseClipboard reads a value of the setting clipboard: yes, quiet or no.
+func ParseClipboard(v string) (Clipboard, error) {
+	for _, c := range Clipboards {
+		if v == c.String() {
+			return c, nil
+		}
+	}
+	return ClipboardYes, fmt.Errorf("%q is not yes, quiet or no", v)
 }
 
 // FeatureNames are s's Features, by name.

@@ -802,7 +802,7 @@ func TestRunCopy(t *testing.T) {
 		err := Run(context.Background(), Config{
 			SSH: []string{exe, "forwarding"}, Alias: "m", Editor: zedAt(exe),
 			Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
-			Clipboard: func() ([]string, error) { return []string{exe, "clip"}, nil },
+			Clipboard: func() ([]string, bool, error) { return []string{exe, "clip"}, false, nil },
 			Running:   func() (bool, error) { return false, nil }, Log: &log,
 		})
 		if err != nil {
@@ -845,7 +845,7 @@ func TestRunCopy(t *testing.T) {
 	Run(context.Background(), Config{
 		SSH: []string{exe, "forwarding"}, Alias: "m", Editor: zedAt(exe),
 		Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
-		Clipboard: func() ([]string, error) { return nil, errors.New("no clipboard here") },
+		Clipboard: func() ([]string, bool, error) { return nil, false, errors.New("no clipboard here") },
 		Running:   func() (bool, error) { return false, nil }, Log: io.Discard,
 	})
 	b, _ := os.ReadFile(filepath.Join(out, "answers"))
@@ -982,7 +982,7 @@ func TestRunCopySlow(t *testing.T) {
 		Run(context.Background(), Config{
 			SSH: []string{exe, "forwarding"}, Alias: "m", Editor: zedAt(exe),
 			Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
-			Clipboard: func() ([]string, error) { return []string{exe, c.clip}, nil },
+			Clipboard: func() ([]string, bool, error) { return []string{exe, c.clip}, false, nil },
 			Running:   func() (bool, error) { return false, nil }, Log: io.Discard,
 		})
 		if d := time.Since(start); d > 5*time.Second {

@@ -4,20 +4,35 @@ setup asks these, in one form:
     backend    vm: a VM of its own; docker: a container of the
                host's engine
     linux      the Linux and its version
-    cpus       vm only; default 4, if the host has room
-    memory     vm only; default 8 GiB, if the host has room
+    size       vm only: small, medium, large or max, cpus and
+               memory together; default medium, if the host has room
+    network    all, internet, filtered or closed:
+               vmchamp help network
+    sudo       sudo without a password; default yes. See below.
+    features   what is installed: vmchamp help features
+    advanced   the rest, below. It says default, or which of them
+               differ from the defaults.
+→ opens advanced, Enter or Esc goes back. In it:
+    cpus       vm only; with memory a size of your own (custom)
+    memory     vm only
     disk       vm only; 10 to 2048 GiB, default 100
-    git        take over the host's git identity
+    git        take over the host's git identity; default yes
     ssh_agent  forward the host's ssh agent: git over ssh with your
                keys. Default no.
     nested     vm only: VMs inside the machine (nested KVM)
-    network    all, internet, filtered or closed:
-               vmchamp help network
     clone      /work is a repo of the machine's own; see below
-    sudo       sudo without a password; default yes. See below.
-    clipboard  vmchamp-copy may set the host's clipboard; default
-               yes
-    features   what is installed: vmchamp help features
+    clipboard  yes: vmchamp-copy in the machine sets the host's
+               clipboard, a notification tells each time. quiet:
+               the same without notification. no: refused. Default
+               yes.
+←→ stop at the first and the last value. On a yes/no row → is yes,
+← no and space the other. From size custom, → goes to the next
+size with at least those cpus and memory, ← to the next with at
+most.
+
+Where the form cannot be drawn (stdout no terminal), setup asks the
+same in lines, without advanced: those stay as they were, the
+defaults the first time.
 Timezone and locale are always the host's; setup does not ask them.
 
 setup saves them in the project's settings file on the host, in

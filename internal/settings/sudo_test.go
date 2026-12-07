@@ -84,7 +84,7 @@ func TestSudoRow(t *testing.T) {
 	if sudo.Value() != "yes" || docker.Locked() != "" {
 		t.Fatalf("sudo %q, docker locked %q", sudo.Value(), docker.Locked())
 	}
-	sudo.Move(1)
+	sudo.Move(-1)
 	if !s.NoSudo || s.Features != "build" || sudo.Value() != "no" {
 		t.Errorf("sudo off: %+v", s)
 	}
@@ -107,8 +107,7 @@ func TestSudoRow(t *testing.T) {
 // without it.
 func TestAskSudo(t *testing.T) {
 	s := Settings{Backend: engine.BackendDocker, Network: engine.NetAll, Features: "docker"}
-	in := "\n" + // agent
-		"\n" + // network
+	in := "\n" + // network
 		"n\n" + // sudo
 		"docker\n" + // refused
 		"podman\n"

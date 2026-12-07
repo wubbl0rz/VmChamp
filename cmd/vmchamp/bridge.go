@@ -154,7 +154,7 @@ func runBridge(ctx context.Context, args []string) error {
 		Log:       logf,
 		Forward:   func(spec string) []string { return forwardSSH(ssh, conf, p.Name, spec) },
 		Fetch:     func(id string) []string { return fetchSSH(ssh, conf, p.Name, id) },
-		Clipboard: func() ([]string, error) { return projectClipboard(p, bridge.Clipboard) },
+		Clipboard: func() ([]string, bool, error) { return projectClipboard(p, bridge.Clipboard) },
 		Name:      p.Name,
 		Notify:    bridge.Notify,
 		BootID:    func(ctx context.Context) (string, error) { return machineBootID(ctx, b, p) },
@@ -474,22 +474,23 @@ func machineState(ctx context.Context, b engine.Backend, p *project.Project) (st
 var errCopyOff = errors.New("copying into the host's clipboard is off for this project (setting clipboard, vmchamp setup on the host)")
 
 // projectClipboard is bridge.Config.Clipboard for p: clip's command,
-// unless p's settings turn copying off (clipboard=false), read anew at
-// each copy so that a change applies at once. Settings that do not
-// read refuse it too.
-func projectClipboard(p *project.Project, clip func() ([]string, error)) ([]string, error) {
+// unless p's settings turn copying off (clipboard=no), and quiet for
+// clipboard=quiet (no notification); read anew at each copy so that a
+// change applies at once. Settings that do not read refuse it too.
+func projectClipboard(p *project.Project, clip func() ([]string, error)) (argv []string, quiet bool, err error) {
 	path, err := p.SettingsFile()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	s, err := settings.Load(path)
 	switch {
 	case err != nil:
-		return nil, fmt.Errorf("the project's settings on the host do not read: %w", err)
-	case s != nil && s.NoClipboard:
-		return nil, errCopyOff
+		return nil, false, fmt.Errorf("the project's settings on the host do not read: %w", err)
+	case s != nil && s.Clipboard == settings.ClipboardNo:
+		return nil, false, errCopyOff
 	}
-	return clip()
+	argv, err = clip()
+	return argv, s != nil && s.Clipboard == settings.ClipboardQuiet, err
 }
 
 // bootIDFile is where Linux has the id of the boot it runs.

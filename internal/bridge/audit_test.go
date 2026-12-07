@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -70,7 +71,7 @@ func TestRunCopyAudit(t *testing.T) {
 		if err := Run(context.Background(), Config{
 			SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
 			Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
-			Clipboard: func() ([]string, error) { return []string{exe, "clip"}, nil },
+			Clipboard: func() ([]string, bool, error) { return []string{exe, "clip"}, false, nil },
 			Notify: func(summary, body string) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -122,6 +123,47 @@ func TestRunCopyAudit(t *testing.T) {
 	}
 	if l := log.String(); !strings.Contains(l, "invisible character U+202E at byte 3") {
 		t.Errorf("log:\n%s", l)
+	}
+}
+
+// The setting clipboard quiet: the copies go into the clipboard without
+// a notification, the copy rate holds for them as well.
+func TestRunCopyQuiet(t *testing.T) {
+	exe, out := helper(t)
+	for i := 1; i <= 4; i++ {
+		t.Setenv("BRIDGE_COPY_"+strconv.Itoa(i), "text "+strconv.Itoa(i))
+	}
+	var log syncBuf
+	var mu sync.Mutex
+	var notes []string
+	at := time.Unix(1_700_000_000, 0)
+	t.Setenv("BRIDGE_REQS", "copy 1\ncopy 2\ncopy 3\ncopy 4")
+	t.Setenv("BRIDGE_PAUSE", "1100ms") // past the fetches' own limit
+	if err := Run(context.Background(), Config{
+		SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
+		Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
+		Clipboard: func() ([]string, bool, error) { return []string{exe, "clip"}, true, nil },
+		Notify: func(summary, body string) {
+			mu.Lock()
+			defer mu.Unlock()
+			notes = append(notes, summary)
+		},
+		Running: func() (bool, error) { return false, nil }, Log: &log,
+		Now: func() time.Time { at = at.Add(100 * time.Millisecond); return at },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := answersOf(t, out)
+	if len(got) < 4 || got[0] != "1 ok" || got[1] != "2 ok" || got[2] != "3 ok" || !strings.HasPrefix(got[3], "4 err too many copies") {
+		t.Errorf("answers %q", got)
+	}
+	if clips, _ := filepath.Glob(filepath.Join(out, "clip-*")); len(clips) != CopyBurst {
+		t.Errorf("%d copies into the clipboard, want %d", len(clips), CopyBurst)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(notes) != 0 {
+		t.Errorf("quiet, yet notified: %q", notes)
 	}
 }
 
@@ -372,7 +414,7 @@ func TestCopyBlankAndCR(t *testing.T) {
 		if err := Run(context.Background(), Config{
 			SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
 			Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
-			Clipboard: func() ([]string, error) { return []string{exe, "clip"}, nil },
+			Clipboard: func() ([]string, bool, error) { return []string{exe, "clip"}, false, nil },
 			Notify: func(summary, body string) {
 				mu.Lock()
 				defer mu.Unlock()

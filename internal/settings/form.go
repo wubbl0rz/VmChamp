@@ -15,8 +15,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Rows are the rows of the setup form (ui.Form) for what Ask asks, on h:
-// each changes s. Pass Proposal's settings, as Ask starts from.
+// Rows are the rows of the setup form (ui.Form), on h: each changes s.
+// Pass Proposal's settings, as Ask starts from. The form's own are those
+// Ask asks: backend, linux, version, size, network, sudo and features;
+// the rest is in the Sub of the last row, advanced (advancedRow).
 func Rows(s *Settings, h Host) []ui.Row {
 	fs, ps := supportedFamilies(), Presets(h)
 	fam := func() int {
@@ -41,14 +43,13 @@ func Rows(s *Settings, h Host) []ui.Row {
 		}
 		return err
 	}
-	vmOnly := s.Container
 	backend := ui.Row{
 		Label: "backend", Value: func() string { return s.Backend },
 		Help: backendHelp,
 	}
 	if bs := h.Backends(); len(bs) > 1 {
 		backend.Move = func(d int) {
-			s.Backend = bs[cycle(slices.Index(bs, s.Backend), d, len(bs))]
+			s.Backend = bs[stop(slices.Index(bs, s.Backend), d, len(bs))]
 			s.fixNetwork(h.Vsock)
 			s.dropMisfitFeatures(h)
 		}
@@ -81,7 +82,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 			Help: "the Linux the machine runs, its version below",
 			// Another family starts at its first version.
 			Move: func(d int) {
-				s.Distro = fs[cycle(fam(), d, len(fs))].ds[0].Name
+				s.Distro = fs[stop(fam(), d, len(fs))].ds[0].Name
 				s.dropMisfitFeatures(h)
 			},
 			Set: setDistro,
@@ -96,7 +97,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 				}
 				ds := fs[i].ds
 				j := slices.IndexFunc(ds, func(x *plan.Distro) bool { return x.Name == s.Distro })
-				s.Distro = ds[cycle(j, d, len(ds))].Name
+				s.Distro = ds[stop(j, d, len(ds))].Name
 				s.dropMisfitFeatures(h)
 			},
 			Set: setDistro,
@@ -109,19 +110,102 @@ func Rows(s *Settings, h Host) []ui.Row {
 				}
 				return custom
 			},
-			Help: "cpus and memory together; change those below for a size of your own",
+			Help: "cpus and memory together; set those in advanced for a size of your own",
+			// From custom → is the next size with at least its cpus and
+			// memory, ← the next with at most; none: it stays.
 			Move: func(d int) {
-				p := ps[cycle(preset(), d, len(ps))]
-				s.CPUs, s.MemMiB = p.CPUs, p.MemMiB
+				i := preset()
+				switch {
+				case i >= 0:
+					i = stop(i, d, len(ps))
+				case d < 0:
+					for j, p := range ps { // the last one, the sizes grow
+						if p.CPUs <= s.CPUs && p.MemMiB <= s.MemMiB {
+							i = j
+						}
+					}
+				default:
+					i = slices.IndexFunc(ps, func(p Preset) bool { return p.CPUs >= s.CPUs && p.MemMiB >= s.MemMiB })
+				}
+				if i >= 0 {
+					s.CPUs, s.MemMiB = ps[i].CPUs, ps[i].MemMiB
+				}
 			},
-			Hidden: vmOnly, // a container takes what the host has
+			Hidden: s.Container, // a container takes what the host has
 		},
+		{
+			Label: "network", Value: func() string { return s.Network },
+			Help: networkHelp,
+			Note: func() string {
+				if s.Backend == engine.BackendVM && !h.Vsock {
+					return "closed needs vhost-device-vsock"
+				}
+				return ""
+			},
+			Move: func(d int) {
+				ns := engine.Networks(s.Backend, h.Vsock)
+				s.Network = ns[stop(slices.Index(ns, s.Network), d, len(ns))]
+			},
+			Set: func(a string) error {
+				n, err := parseNetwork(s.Backend, h.Vsock, a)
+				if err == nil {
+					s.Network = n
+				}
+				return err
+			},
+		},
+		{
+			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) }, HelpFn: func() string { return SudoHelp(s.Backend) },
+			Move: func(d int) {
+				s.NoSudo = !toggle(!s.NoSudo, d)
+				if s.NoSudo {
+					s.dropGroupFeatures(h)
+				}
+			},
+		},
+	}
+	return append(append(rows, featureRows(s, h)...), advancedRow(s, h))
+}
+
+// advancedRow is the form's row of what Ask does not ask: a Sub of
+// advancedRows; its value names those that differ from the defaults
+// (advancedChanges), "default" if none does.
+func advancedRow(s *Settings, h Host) ui.Row {
+	sub := advancedRows(s, h)
+	return ui.Row{
+		Label: "advanced",
+		Value: func() string {
+			cs := advancedChanges(s, h)
+			if len(cs) == 0 {
+				return "default"
+			}
+			return fmt.Sprintf("%d changed · %s", len(cs), strings.Join(cs, ", "))
+		},
+		HelpFn: func() string {
+			var ls []string
+			for _, r := range sub {
+				if r.Hidden == nil || !r.Hidden() {
+					ls = append(ls, r.Label)
+				}
+			}
+			return "→ opens the rest: " + strings.Join(ls, ", ") + "; the value names those that differ from the defaults"
+		},
+		Sub: sub,
+	}
+}
+
+// advancedRows are the rows of the form's advanced Sub: the size by
+// hand, the disk, git, ssh_agent, nested, clone and clipboard; a vm's
+// hidden on docker.
+func advancedRows(s *Settings, h Host) []ui.Row {
+	vmOnly := s.Container
+	rows := []ui.Row{
 		{
 			Label: "cpus", Value: func() string { return strconv.Itoa(s.CPUs) },
 			Note: func() string { return fmt.Sprintf("host: %d", h.CPUs) },
 			Help: cpusHelp(h),
 			Move: func(d int) {
-				s.CPUs = max(s.CPUs+d, 1)
+				s.CPUs = max(s.CPUs+cmp.Or(d, 1), 1)
 				if h.CPUs > 0 {
 					s.CPUs = min(s.CPUs, h.CPUs)
 				}
@@ -139,6 +223,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 			},
 			Help: memHelp(h),
 			Move: func(d int) {
+				d = cmp.Or(d, 1)
 				step := 1024 // GiB steps, below 2 GiB 256 MiB ones
 				if s.MemMiB < 2048 || (d < 0 && s.MemMiB == 2048) {
 					step = 256
@@ -155,7 +240,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 		{
 			Label: "disk", Value: func() string { return strconv.Itoa(s.DiskGiB) + " GiB" },
 			Help:   diskHelp,
-			Move:   func(d int) { s.DiskGiB = min(max(next(s.DiskGiB, 5, d), minDiskGiB), MaxDiskGiB) },
+			Move:   func(d int) { s.DiskGiB = min(max(next(s.DiskGiB, 5, cmp.Or(d, 1)), minDiskGiB), MaxDiskGiB) },
 			Set:    setInt(&s.DiskGiB, parseDisk),
 			Hidden: vmOnly,
 		},
@@ -170,64 +255,75 @@ func Rows(s *Settings, h Host) []ui.Row {
 				return fmt.Sprintf("%s <%s>", s.GitName, s.GitEmail)
 			},
 			Help: fmt.Sprintf("take over the git identity %s <%s>", h.GitName, h.GitEmail),
-			Move: func(int) {
-				if s.GitName != "" {
-					s.GitName, s.GitEmail = "", ""
-				} else {
+			Move: func(d int) {
+				if toggle(s.GitName != "", d) {
 					s.GitName, s.GitEmail = h.GitName, h.GitEmail
+				} else {
+					s.GitName, s.GitEmail = "", ""
 				}
 			},
 		})
 	}
-	toggle := func(label string, b *bool, help string, hidden func() bool) ui.Row {
-		return ui.Row{Label: label, Value: func() string { return yesNo(*b) }, Help: help, Move: func(int) { *b = !*b }, Hidden: hidden}
+	yesNoRow := func(label string, b *bool, help string) ui.Row {
+		return ui.Row{Label: label, Value: func() string { return yesNo(*b) }, Help: help, Move: func(d int) { *b = toggle(*b, d) }}
 	}
 	// Without a git repo clone is locked, as off.
-	clone := toggle("clone", &s.Clone, cloneHelp, nil)
+	clone := yesNoRow("clone", &s.Clone, cloneHelp)
 	if !h.Git {
 		clone.Locked = func() string { return noGitNote }
 		clone.Help = noGitHelp
 	}
-	return append(append(rows,
-		toggle("ssh_agent", &s.SSHAgent, agentHelp, nil),
+	return append(rows,
+		yesNoRow("ssh_agent", &s.SSHAgent, agentHelp),
 		ui.Row{
 			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Help: nestedHelp, Hidden: vmOnly,
 			// Off takes out the features that need it (kvm).
-			Move: func(int) { s.Nested = !s.Nested; s.dropMisfitFeatures(h) },
-		},
-		ui.Row{
-			Label: "network", Value: func() string { return s.Network },
-			Help: networkHelp,
-			Note: func() string {
-				if s.Backend == engine.BackendVM && !h.Vsock {
-					return "closed needs vhost-device-vsock"
-				}
-				return ""
-			},
-			Move: func(d int) {
-				ns := engine.Networks(s.Backend, h.Vsock)
-				s.Network = ns[cycle(slices.Index(ns, s.Network), d, len(ns))]
-			},
-			Set: func(a string) error {
-				n, err := parseNetwork(s.Backend, h.Vsock, a)
-				if err == nil {
-					s.Network = n
-				}
-				return err
-			},
+			Move: func(d int) { s.Nested = toggle(s.Nested, d); s.dropMisfitFeatures(h) },
 		},
 		clone,
 		ui.Row{
-			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) }, HelpFn: func() string { return SudoHelp(s.Backend) },
-			Move: func(int) {
-				s.NoSudo = !s.NoSudo
-				if s.NoSudo {
-					s.dropGroupFeatures(h)
-				}
+			Label: "clipboard", Value: func() string { return s.Clipboard.String() }, Help: clipboardHelp,
+			Move: func(d int) {
+				s.Clipboard = Clipboards[stop(slices.Index(Clipboards, s.Clipboard), d, len(Clipboards))]
 			},
-		},
-		ui.Row{Label: "clipboard", Value: func() string { return yesNo(!s.NoClipboard) }, Help: clipboardHelp, Move: func(int) { s.NoClipboard = !s.NoClipboard }}),
-		featureRows(s, h)...)
+			Set: func(a string) error {
+				c, err := ParseClipboard(strings.ToLower(strings.TrimSpace(a)))
+				if err == nil {
+					s.Clipboard = c
+				}
+				return err
+			},
+		})
+}
+
+// advancedChanges are the settings of the advanced Sub where s differs
+// from the defaults (Defaults), as "nested yes": cpus and memory only
+// for a size of no preset (custom), and only those that apply to s's
+// backend.
+func advancedChanges(s *Settings, h Host) []string {
+	d := Defaults(h)
+	var cs []string
+	add := func(differs bool, label, value string) {
+		if differs {
+			cs = append(cs, label+" "+value)
+		}
+	}
+	if !s.Container() {
+		custom := !slices.ContainsFunc(Presets(h), func(p Preset) bool { return p.CPUs == s.CPUs && p.MemMiB == s.MemMiB })
+		add(custom && s.CPUs != d.CPUs, "cpus", strconv.Itoa(s.CPUs))
+		add(custom && s.MemMiB != d.MemMiB, "memory", FormatMem(s.MemMiB))
+		add(s.DiskGiB != d.DiskGiB, "disk", strconv.Itoa(s.DiskGiB)+" GiB")
+	}
+	if h.GitName != "" && h.GitEmail != "" {
+		add((s.GitName != "") != (d.GitName != ""), "git", yesNo(s.GitName != ""))
+	}
+	add(s.SSHAgent != d.SSHAgent, "ssh_agent", yesNo(s.SSHAgent))
+	if !s.Container() {
+		add(s.Nested != d.Nested, "nested", yesNo(s.Nested))
+	}
+	add(s.Clone != d.Clone, "clone", yesNo(s.Clone))
+	add(s.Clipboard != d.Clipboard, "clipboard", s.Clipboard.String())
+	return cs
 }
 
 // GroupsOf are the groups feature n of h puts the user in.
@@ -392,7 +488,10 @@ func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui
 			}
 			return ""
 		},
-		Move: func(int) {
+		Move: func(d int) {
+			if toggle(on(), d) == on() {
+				return
+			}
 			fs := s.FeatureNames()
 			if on() {
 				fs = slices.DeleteFunc(fs, func(n string) bool { return n == c.Name })
@@ -452,13 +551,28 @@ func supportedFamilies() []family {
 	return fs
 }
 
-// cycle is the index d (±1) from i of n choices, around the end; from
-// none (i < 0) the first or the last.
-func cycle(i, d, n int) int {
-	if i < 0 && d < 0 {
-		i = n
+// stop is the index d (-1 ←, +1 →; 0, space, as →) from i of n
+// choices, stopping at the first and the last; from none (i < 0) the
+// first, with d < 0 the last.
+func stop(i, d, n int) int {
+	switch {
+	case i < 0 && d < 0:
+		return n - 1
+	case i < 0:
+		return 0
+	case d < 0:
+		return max(i-1, 0)
 	}
-	return (i + d + n) % n
+	return min(i+1, n-1)
+}
+
+// toggle is a yes/no row's new value of b, by Move's d: → (+1) yes,
+// ← (-1) no, space (0) the other.
+func toggle(b bool, d int) bool {
+	if d == 0 {
+		return !b
+	}
+	return d > 0
 }
 
 // next is the multiple of step after n (d > 0) or before it.
@@ -492,7 +606,7 @@ var diskHelp = fmt.Sprintf("GiB for the image, packages and Docker's data, e.g. 
 const (
 	backendHelp   = "vm: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; docker: a container of the host's engine (Docker or Podman), for hosts without VMs: it shares the host's kernel"
 	agentHelp     = "forward the ssh agent into the machine: git over ssh with your keys"
-	clipboardHelp = "let vmchamp-copy in the machine set this host's clipboard (a desktop notification tells each time); no: it is refused; applies at once"
+	clipboardHelp = "yes: vmchamp-copy in the machine sets this host's clipboard, a notification tells each time · quiet: the same without notification · no: refused; applies at once"
 	nestedHelp    = "allow VMs inside the machine (nested KVM)"
 	networkHelp   = "all: everything is allowed · internet: the internet only, no LAN or host · filtered: only what you allow (vmchamp filter) · closed: no network"
 	sudoHelp      = "yes: sudo without a password · no: no sudo, no root at all"
