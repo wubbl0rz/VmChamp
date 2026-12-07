@@ -6,13 +6,17 @@ import (
 	"time"
 )
 
+// WaitSSH's pause between tries, and the least time a try has (vars:
+// tests make them short).
+var waitSSHPoll, waitSSHTry = 300 * time.Millisecond, 500 * time.Millisecond
+
 // WaitSSH waits until m's sshd answers with its "SSH-" banner (SSHUp),
 // through boot: until then a port may take connections without sshd, and
 // an exec'd sshd fails without /run/sshd or its host keys.
 func WaitSSH(ctx context.Context, m *Machine, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
-		err := SSHUp(ctx, m, min(3*time.Second, max(time.Until(deadline), 500*time.Millisecond)))
+		err := SSHUp(ctx, m, min(3*time.Second, max(time.Until(deadline), waitSSHTry)))
 		if err == nil {
 			return nil
 		}
@@ -25,7 +29,7 @@ func WaitSSH(ctx context.Context, m *Machine, timeout time.Duration) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(waitSSHPoll):
 		}
 	}
 }

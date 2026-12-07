@@ -27,6 +27,7 @@ import (
 
 // Every distro's image gets vmchamp-open, root's, 0755, byte for byte.
 func TestOpenStep(t *testing.T) {
+	t.Parallel()
 	script := openScriptText()
 	if regexp.MustCompile(`@[A-Z]+@`).MatchString(script) {
 		t.Fatalf("placeholder left in the script:\n%s", script)
@@ -101,16 +102,24 @@ func TestOpenStep(t *testing.T) {
 }
 
 // openShells are the shells the script is tested with: sh always, the
-// others if there.
+// others if there, each binary once (sh is dash on Debian).
 func openShells(t *testing.T) map[string][]string {
 	shells := map[string][]string{}
-	for name, argv := range map[string][]string{
-		"sh": {"sh"}, "bash": {"bash", "--posix"}, "dash": {"dash"}, "busybox": {"busybox", "sh"},
-	} {
-		if _, err := exec.LookPath(argv[0]); err == nil {
-			shells[name] = argv
-		} else {
+	seen := map[string]string{}
+	for _, argv := range [][]string{{"sh"}, {"bash", "--posix"}, {"dash"}, {"busybox", "sh"}} {
+		name := argv[0]
+		p, err := exec.LookPath(name)
+		if err == nil {
+			p, err = filepath.EvalSymlinks(p)
+		}
+		switch {
+		case err != nil:
 			t.Logf("no %s, skipped", name)
+		case seen[p] != "":
+			t.Logf("%s is %s, skipped", name, seen[p])
+		default:
+			seen[p] = name
+			shells[name] = argv
 		}
 	}
 	if len(shells) == 0 {
@@ -138,11 +147,17 @@ type openEnv struct {
 
 var errNoAnswer = errors.New("no answer")
 
+// testAnswerWait is the answer wait of newOpenEnv's script: far over
+// open's limit, so a run that waits for an answer fails it, and a run
+// on a busy host does not.
+const testAnswerWait = 30
+
 func newOpenEnv(t *testing.T, shell []string) *openEnv {
 	t.Helper()
 	bin := t.TempDir()
 	script := filepath.Join(bin, "vmchamp-open")
-	if err := os.WriteFile(script, []byte(openScriptWaits(0, 0, 0)), 0o755); err != nil {
+	text := strings.Replace(openScriptWaits(0, 0, 0), "\naw="+strconv.Itoa(answerWait)+"\n", "\naw="+strconv.Itoa(testAnswerWait)+"\n", 1)
+	if err := os.WriteFile(script, []byte(text), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	run := t.TempDir()
@@ -287,7 +302,7 @@ func (s *serve) ended(t *testing.T) {
 // open runs vmchamp-open in dir, returns stderr and the error.
 func (e *openEnv) open(dir string, args ...string) (string, error) {
 	e.t.Helper()
-	return e.openWithin(4*time.Second, dir, args...)
+	return e.openWithin(10*time.Second, dir, args...)
 }
 
 // openWithin is open for a run that may take up to limit.
@@ -327,6 +342,7 @@ func mkdir(t *testing.T, p string) string {
 }
 
 func TestOpenScript(t *testing.T) {
+	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -465,6 +481,7 @@ func TestOpenScript(t *testing.T) {
 }
 
 func TestOpenScriptServe(t *testing.T) {
+	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -543,6 +560,7 @@ func TestOpenScriptServe(t *testing.T) {
 // --serve <boot> serves only in that boot: in another it says
 // "rebooted" and makes nothing, which the bridge (Parse) takes.
 func TestOpenScriptServeBoot(t *testing.T) {
+	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -572,41 +590,63 @@ func TestOpenScriptServeBoot(t *testing.T) {
 // vmchamp-open waits a moment for a bridge on its way, and says so after
 // a second.
 func TestOpenScriptWaits(t *testing.T) {
+	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newOpenEnv(t, shell)
-			if err := os.WriteFile(e.script, []byte(openScriptWaits(3, 3, 0)), 0o755); err != nil {
+			// A long wait: the bridge comes once it says it waits, the
+			// wait's length costs nothing.
+			if err := os.WriteFile(e.script, []byte(openScriptWaits(10, 10, 0)), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			c := e.cmd(e.work, e.work)
-			var out bytes.Buffer
-			c.Stdout, c.Stderr = &out, &out
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			c.Stdout, c.Stderr = w, w
+			start := time.Now()
 			if err := c.Start(); err != nil {
 				t.Fatal(err)
 			}
-			time.Sleep(1500 * time.Millisecond)
+			w.Close()
+			said := make(chan string, 1)
+			go func() {
+				l, _ := bufio.NewReader(r).ReadString('\n')
+				said <- l
+			}()
+			select {
+			case l := <-said:
+				if l != "vmchamp-open: waiting for the bridge (vmchamp start on the host)\n" {
+					t.Fatalf("said %q", l)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("did not say it waits")
+			}
+			if d := time.Since(start); d < time.Second {
+				t.Errorf("said it waits after %s, want a second", d)
+			}
 			s := e.serve()
 			if err := c.Wait(); err != nil {
-				t.Fatalf("%v %q", err, out.String())
+				t.Fatal(err)
 			}
 			if got := decode(t, s.next(t)); got != e.work {
 				t.Errorf("got %q", got)
 			}
-			if !strings.Contains(out.String(), "vmchamp-open: waiting for the bridge") {
-				t.Errorf("said %q", out.String())
-			}
 			s.stdin.Close()
 			s.ended(t)
-			// Without one in time: no bridge, after the wait. Its 30
-			// rounds of sleep 0.1 and a few forks take longer on a busy
-			// host: only an end far later counts as not giving up.
-			start := time.Now()
+			// Without one in time: no bridge, after the wait (here 1s).
+			if err := os.WriteFile(e.script, []byte(openScriptWaits(1, 1, 0)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			start = time.Now()
 			if out, err := e.openWithin(20*time.Second, e.work); err == nil || !strings.Contains(out, "no bridge") {
 				t.Errorf("after the end: %v %q", err, out)
 			}
-			if d := time.Since(start); d < 3*time.Second {
-				t.Errorf("gave up after %s, want about 3s", d)
+			if d := time.Since(start); d < time.Second {
+				t.Errorf("gave up after %s, want about 1s", d)
 			}
 		})
 	}
@@ -615,6 +655,7 @@ func TestOpenScriptWaits(t *testing.T) {
 // The runtime dir must be there and the user's, the vmchamp dir no
 // symlink.
 func TestOpenScriptServeRefuses(t *testing.T) {
+	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -660,19 +701,21 @@ func TestOpenScriptServeRefuses(t *testing.T) {
 // the helpers say so: at once, instead of a missing XDG_RUNTIME_DIR or
 // waiting for a bridge that does not come.
 func TestOpenScriptShutdown(t *testing.T) {
+	// The fake systemctl before t.Parallel: see TestHelperHelp.
+	bin := t.TempDir()
+	fake := "#!/bin/sh\n[ \"$*\" = is-system-running ] && cat \"$FAKE_STATE\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newOpenEnv(t, shell)
-			if err := os.WriteFile(e.script, []byte(openScriptWaits(3, 3, 0)), 0o755); err != nil {
+			if err := os.WriteFile(e.script, []byte(openScriptWaits(30, 30, 0)), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			bin := t.TempDir()
-			state := filepath.Join(bin, "state")
-			fake := "#!/bin/sh\n[ \"$*\" = is-system-running ] && cat \"" + state + "\"\n"
-			if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte(fake), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			state := filepath.Join(t.TempDir(), "state")
 			link := filepath.Join(filepath.Dir(e.script), "vmchamp-copy")
 			if err := os.Symlink(e.script, link); err != nil {
 				t.Fatal(err)
@@ -683,7 +726,7 @@ func TestOpenScriptShutdown(t *testing.T) {
 				c := exec.Command(shell[0], slices.Concat(shell[1:], []string{link})...)
 				c.Env = append(slices.DeleteFunc(os.Environ(), func(s string) bool {
 					return strings.HasPrefix(s, "XDG_RUNTIME_DIR=") || strings.HasPrefix(s, "PATH=")
-				}), append(env, "PATH="+bin+":"+os.Getenv("PATH"))...)
+				}), append(env, "PATH="+bin+":"+os.Getenv("PATH"), "FAKE_STATE="+state)...)
 				c.Stdin = strings.NewReader("x")
 				out, err := c.CombinedOutput()
 				return string(out), err
@@ -702,9 +745,13 @@ func TestOpenScriptShutdown(t *testing.T) {
 			if out, err := run("stopping", "XDG_RUNTIME_DIR="+e.run); err == nil || out != "vmchamp-copy: the machine is shutting down\n" {
 				t.Errorf("no bridge, stopping: %v %q", err, out)
 			}
-			// At once, not after the 3s wait (some slack for a busy host).
-			if d := time.Since(start); d > 2*time.Second {
+			// At once, not after the 30s wait (much slack for a busy host).
+			if d := time.Since(start); d > 10*time.Second {
 				t.Errorf("no bridge, stopping: took %s, want at once", d)
+			}
+			// Running, it waits (here 1s) and gives up.
+			if err := os.WriteFile(e.script, []byte(openScriptWaits(1, 1, 0)), 0o755); err != nil {
+				t.Fatal(err)
 			}
 			if out, err := run("running", "XDG_RUNTIME_DIR="+e.run); err == nil || !strings.Contains(out, "no bridge") {
 				t.Errorf("no bridge, running: %v %q", err, out)
@@ -716,6 +763,7 @@ func TestOpenScriptShutdown(t *testing.T) {
 // The real bridge and the real script: vmchamp-open hears why the host could
 // not open its path.
 func TestOpenScriptWithBridge(t *testing.T) {
+	t.Parallel()
 	e := newOpenEnv(t, []string{"sh"})
 	e.withBridge(func(string) (bridge.Editor, string, []string, error) {
 		return bridge.Editor{}, "", nil, errors.New("no editor on the host")
@@ -733,6 +781,7 @@ func TestOpenScriptWithBridge(t *testing.T) {
 // shows the host's choice and asks for the one picked; without a
 // terminal it leaves the choice to the host.
 func TestOpenScriptEditors(t *testing.T) {
+	t.Parallel()
 	e := newOpenEnv(t, []string{"sh"})
 	// A terminal, for the menu: stdin is a pipe here.
 	b, _ := os.ReadFile(e.script)
@@ -787,18 +836,20 @@ func TestOpenScriptEditors(t *testing.T) {
 func (e *openEnv) withBridge(editor func(string) (bridge.Editor, string, []string, error)) {
 	t := e.t
 	t.Helper()
-	t.Setenv("XDG_RUNTIME_DIR", e.run) // for the --serve the bridge runs
+	// The --serve and --copied the bridge runs get the runtime dir from
+	// env, not from the test's environment: the tests run in parallel.
+	env := []string{"env", "XDG_RUNTIME_DIR=" + e.run, "sh", e.script}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
 	go func() {
 		done <- bridge.Run(ctx, bridge.Config{
-			SSH:     []string{"sh", e.script, "--serve"},
+			SSH:     slices.Concat(env, []string{"--serve"}),
 			Alias:   "m",
 			Name:    "m_1",
 			Editor:  editor,
 			Running: func() (bool, error) { return true, nil }, Log: io.Discard,
 			Forward:   e.forward,
-			Fetch:     func(id string) []string { return []string{"sh", e.script, "--copied", id} },
+			Fetch:     func(id string) []string { return slices.Concat(env, []string{"--copied", id}) },
 			Clipboard: e.clipboard,
 		})
 	}()
@@ -821,6 +872,7 @@ func (e *openEnv) withBridge(editor func(string) (bridge.Editor, string, []strin
 // vmchamp-open says what the host answers, nothing without an answer, and
 // leaves no FIFO of its own behind.
 func TestOpenScriptAnswer(t *testing.T) {
+	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -836,8 +888,8 @@ func TestOpenScriptAnswer(t *testing.T) {
 				}
 				return nil
 			}
-			// Waiting 1s, not answerWait, for a host that does not answer.
-			wait := "\naw=" + strconv.Itoa(answerWait) + "\n"
+			// Waiting 1s, not testAnswerWait, for a host that does not answer.
+			wait := "\naw=" + strconv.Itoa(testAnswerWait) + "\n"
 			b, _ := os.ReadFile(e.script)
 			if !strings.Contains(string(b), wait) {
 				t.Fatalf("no %q in the script", wait)
@@ -878,6 +930,7 @@ func TestOpenScriptAnswer(t *testing.T) {
 // vmchamp-copy, through --serve, the bridge and --copied: stdin into the
 // clipboard, refusals said, nothing left behind.
 func TestCopyScript(t *testing.T) {
+	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) { testCopyScript(t, shell) })
 	}
@@ -932,7 +985,9 @@ func testCopyScript(t *testing.T, shell []string) {
 	}
 	// --copied reads only an id's file of the user's.
 	for _, id := range []string{"", "x", "../open", "1 2"} {
-		if _, err := exec.Command("sh", e.script, "--copied", id).CombinedOutput(); err == nil {
+		c := exec.Command("sh", e.script, "--copied", id)
+		c.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+e.run)
+		if _, err := c.CombinedOutput(); err == nil {
 			t.Errorf("--copied %q: no error", id)
 		}
 	}
@@ -979,6 +1034,8 @@ func TestForwardCompletion(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "vmchamp-forward"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	t.Parallel() // only now: see TestHelperHelp
+
 	listen := func() string {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -1071,7 +1128,7 @@ func TestForwardCompletion(t *testing.T) {
 // vmchamp-forward, through --serve and the bridge: forwards, lists, stops,
 // and says what the host refuses.
 func TestForwardScript(t *testing.T) {
-	// Not parallel: withBridge sets the environment.
+	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) { testForwardScript(t, shell) })
 	}
@@ -1097,9 +1154,8 @@ func testForwardScript(t *testing.T, shell []string) {
 		t.Errorf("--list without a bridge: %v %q", err, out)
 	}
 
-	t.Setenv("FORWARD_HELPER", "1")
 	e.forward = func(spec string) []string {
-		return []string{os.Args[0], "-test.run=^TestForwardHelper$", "--", spec}
+		return []string{"env", "FORWARD_HELPER=1", os.Args[0], "-test.run=^TestForwardHelper$", "--", spec}
 	}
 	e.withBridge(func(string) (bridge.Editor, string, []string, error) {
 		return bridge.Editor{}, "", nil, errors.New("no editor")
@@ -1253,6 +1309,9 @@ func TestHelperHelp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Parallel only now: an executable written while another test forks
+	// is busy (ETXTBSY) until that child execs.
+	t.Parallel()
 	for _, tc := range []struct {
 		cmd, usage string
 		details    []string

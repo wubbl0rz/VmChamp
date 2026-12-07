@@ -6,17 +6,13 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	docker "github.com/fsouza/go-dockerclient"
 
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 )
@@ -98,29 +94,17 @@ func fakeNetd(t *testing.T, eng, name string, port int, args ...string) {
 // its requests.
 func fakeEngine(t *testing.T, ctrs map[string]string) (calls *atomic.Int32) {
 	calls = new(atomic.Int32)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	useDocker(t, engineClient(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/info"):
-			fmt.Fprint(w, `{"ID":"ENG1","Name":"h"}`)
-		case strings.HasSuffix(r.URL.Path, "/version"):
-			fmt.Fprint(w, `{"Version":"27.0.0"}`)
-		default:
-			parts := strings.Split(r.URL.Path, "/")
-			if c, ok := ctrs[parts[len(parts)-2]]; ok && parts[len(parts)-1] == "json" {
-				fmt.Fprint(w, c)
-				return
-			}
-			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `{"message":"No such container"}`)
+		if engineMeta(w, r, dockerVersion, `{"ID":"ENG1","Name":"h"}`) {
+			return
 		}
+		if c, ok := ctrs[inspected(r)]; ok {
+			io.WriteString(w, c)
+			return
+		}
+		noSuchContainer(w)
 	}))
-	t.Cleanup(srv.Close)
-	cli, err := docker.NewClient(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	useDocker(t, cli)
 	return calls
 }
 
@@ -211,7 +195,7 @@ func TestContainerSSHStale(t *testing.T) {
 		{"closed at once", func(t *testing.T) { fakeNetd(t, "docker:ENG1", "vmchamp-a", bannerSSHD(t, true)) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("XDG_RUNTIME_DIR", shortRunDir(t))
+			t.Setenv("XDG_RUNTIME_DIR", sockDir(t))
 			rememberEngineID(ep, "docker:ENG1")
 			calls := fakeEngine(t, map[string]string{"vmchamp-a": ctrJSON("vmchamp-a", "exited")})
 			tc.set(t)

@@ -120,6 +120,7 @@ func ask(t *testing.T, s *stack.Stack, tcp bool, name string, qt uint16, edns ui
 }
 
 func TestFilteredDNS(t *testing.T) {
+	t.Parallel()
 	_, c, l := vm(t, Config{Policy: filter(t, "allow name/https ok.test:@https\nallow name/https many.test:@https\nallow name/https lan.test:@https\nallow name/https gone.test:@https\nallow name/https v6.test:@https\nallow name/https mx.test:@https\n"),
 		upstream: filterResolver{net.DefaultResolver}, exists: mxOnly})
 	s := guest(t, c)
@@ -200,6 +201,7 @@ func TestFilteredDNS(t *testing.T) {
 }
 
 func TestFiltered(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	var mu sync.Mutex
 	var dialed []netip.AddrPort
@@ -285,6 +287,7 @@ func TestFiltered(t *testing.T) {
 // A flow that ends before it shows a name (one that sends nothing waits
 // up to peekWait) is refused without a dial.
 func TestFilteredSilent(t *testing.T) {
+	t.Parallel()
 	dialed := 0
 	dial := func(ctx context.Context, network string, ap netip.AddrPort) (net.Conn, error) {
 		dialed++
@@ -313,6 +316,7 @@ func TestFilteredSilent(t *testing.T) {
 // too), or a server that speaks first while the client waits, go to the
 // ip/ rules below.
 func TestFilteredOtherPorts(t *testing.T) {
+	t.Parallel()
 	echo := echoTCP(t)
 	banner, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -427,6 +431,7 @@ allow ip/tcp ok.test:3306
 // (DNS goes by the allows: the name resolves); ip/tcp @internet lets
 // hard addresses through.
 func TestFilteredRules(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	dial := func(ctx context.Context, network string, ap netip.AddrPort) (net.Conn, error) {
 		return dialNet(ctx, network, ln.Addr().(*net.TCPAddr).AddrPort())
@@ -477,6 +482,7 @@ func TestFilteredRules(t *testing.T) {
 // last good rules stay live, the control command files says so; fixed,
 // the file counts at once.
 func TestFilteredBadEdit(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	dial := func(ctx context.Context, network string, ap netip.AddrPort) (net.Conn, error) {
 		return dialNet(ctx, network, ln.Addr().(*net.TCPAddr).AddrPort())
@@ -538,6 +544,7 @@ func TestFilteredBadEdit(t *testing.T) {
 // @host is the host's 127.0.0.1 at the host alias, for rules for @host
 // only; the guest's own loopback never leaves it.
 func TestFilteredHost(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	port := uint16(ln.Addr().(*net.TCPAddr).Port)
 	_, c, l := vm(t, Config{Policy: filter(t, fmt.Sprintf("allow ip/tcp @host:%d\nallow ip/tcp @internet:@allports\n", port)), HostAlias: true})
@@ -559,6 +566,7 @@ func TestFilteredHost(t *testing.T) {
 // TestFilteredDNSRate: past the burst, lookups get SERVFAIL (logged
 // once); what is answered from the rules alone does not count.
 func TestFilteredDNSRate(t *testing.T) {
+	t.Parallel()
 	_, c, l := vm(t, Config{Policy: filter(t, "allow name/https @t:@https\n",
 		egress.Group{Name: "@t", Include: []string{"*.test"}, Exclude: []string{"evil.test"}, Origin: egress.OriginGlobal}),
 		upstream: filterResolver{net.DefaultResolver}, lookupRate: 0.001, lookupBurst: 4})

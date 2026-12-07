@@ -19,13 +19,7 @@ func deniedSocket(t *testing.T) string {
 	if os.Geteuid() == 0 {
 		t.Skip("root connects to any socket")
 	}
-	// Short: a socket path has a limit of about 100 bytes.
-	dir, err := os.MkdirTemp("", "vmc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "d.sock")
+	sock := filepath.Join(sockDir(t), "d.sock")
 	l, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -40,12 +34,7 @@ func deniedSocket(t *testing.T) string {
 // refusedSocket is a socket file nothing listens on.
 func refusedSocket(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "vmc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "r.sock")
+	sock := filepath.Join(sockDir(t), "r.sock")
 	l, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)

@@ -96,6 +96,7 @@ func fakeRootfs(t *testing.T) func() (io.ReadCloser, error) {
 }
 
 func TestBootstrapInitramfs(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	deb := writeDeb(t, "data.tar", kernelTar(t, true))
 	k, err := ExtractKernel(deb, dir, []string{"virtio_pci", "virtio_net", "virtio_blk", "ext4"})
@@ -166,6 +167,7 @@ func TestBootstrapInitramfs(t *testing.T) {
 }
 
 func TestDebModulesMissing(t *testing.T) {
+	t.Parallel()
 	deb := writeDeb(t, "data.tar", kernelTar(t, false))
 	k, err := ExtractKernel(deb, t.TempDir(), []string{"virtio_blk"})
 	if err != nil {
@@ -178,6 +180,7 @@ func TestDebModulesMissing(t *testing.T) {
 }
 
 func TestBootstrapScript(t *testing.T) {
+	t.Parallel()
 	s := bootstrapScript
 	for _, want := range []string{
 		"exit 101\\n' > /usr/sbin/policy-rc.d",
@@ -269,6 +272,7 @@ func TestBuilderFiles(t *testing.T) {
 // TestMkdisk runs vmchamp-mkdisk with a stub mkfs.ext4 that records its
 // arguments and the tree it gets.
 func TestMkdisk(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("tar"); err != nil {
 		t.Skip("no tar")
 	}
@@ -277,23 +281,23 @@ func TestMkdisk(t *testing.T) {
 	os.MkdirAll(bin, 0o755)
 	os.MkdirAll(tmp, 0o755)
 	script := filepath.Join(dir, "mkdisk")
-	os.WriteFile(script, []byte(mkdiskScript), 0o755)
+	writeExe(t, script, []byte(mkdiskScript))
 	// args, then the tree (-d) as "find" lists it, then the image
-	os.WriteFile(filepath.Join(bin, "mkfs.ext4"), []byte(`#!/bin/sh
+	writeExe(t, filepath.Join(bin, "mkfs.ext4"), []byte(`#!/bin/sh
 echo "$@" > "$MKFS_LOG"
 while [ $# -gt 2 ]; do [ "$1" = -d ] && d=$2; shift; done
 (cd "$d" && find . | sort; cat etc/resolv.conf etc/hosts; readlink etc/resolv.conf; wc -c < etc/machine-id) >> "$MKFS_LOG"
 echo IMAGE > "$1"
-`), 0o755)
+`))
 	// setfiles records its args (and that /etc/hosts, written by mkdisk,
 	// is there to label); SETFILES_FAIL makes it fail.
 	setfilesLog := filepath.Join(dir, "setfiles.log")
-	os.WriteFile(filepath.Join(bin, "setfiles"), []byte(`#!/bin/sh
+	writeExe(t, filepath.Join(bin, "setfiles"), []byte(`#!/bin/sh
 echo "$@" > "$SETFILES_LOG"
 [ -f "$4/etc/hosts" ] && echo hosts >> "$SETFILES_LOG"
 [ -z "$SETFILES_FAIL" ] || { echo "warning: file_contexts.bin"; echo SETFILES FAILED >&2; exit 1; }
 echo "warning: file_contexts.bin" >&2
-`), 0o755)
+`))
 	setfilesFail := ""
 	rootfs := makeTar(t, []tarEntry{
 		{h: tar.Header{Name: ".dockerenv", Typeflag: tar.TypeReg, Mode: 0o755}},
@@ -493,6 +497,7 @@ func TestBootstrapResult(t *testing.T) {
 }
 
 func TestExtractBoot(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	tb := makeTar(t, []tarEntry{
 		{h: tar.Header{Name: "vmlinuz-6.1", Typeflag: tar.TypeReg, Mode: 0o644}, data: "K"},

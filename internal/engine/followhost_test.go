@@ -6,7 +6,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -74,7 +73,7 @@ func TestFollowHost(t *testing.T) {
 	var posts []string
 	var bodies []map[string]int64
 	fail := false
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cli := engineClient(t, func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		posts = append(posts, r.Method+" "+r.URL.Path)
@@ -90,12 +89,7 @@ func TestFollowHost(t *testing.T) {
 			return
 		}
 		io.WriteString(w, `{"Warnings":null}`)
-	}))
-	defer srv.Close()
-	cli, err := docker.NewClient(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	ctx := context.Background()
 	pids := int64(containerPids)
 	hc := &docker.HostConfig{Memory: 14 * gib, MemorySwap: 28 * gib, PidsLimit: &pids}
@@ -110,7 +104,7 @@ func TestFollowHost(t *testing.T) {
 		t.Errorf("posts %v, bodies %v", posts, bodies)
 	}
 	fail = true
-	err = followHost(ctx, cli, "vmchamp-a", hc, engineKind{memTotal: 8 * gib, memLimit: true})
+	err := followHost(ctx, cli, "vmchamp-a", hc, engineKind{memTotal: 8 * gib, memLimit: true})
 	if err == nil || !strings.Contains(err.Error(), "Minimum memory limit") {
 		t.Errorf("an engine's refusal: %v", err)
 	}

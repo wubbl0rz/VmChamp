@@ -161,7 +161,7 @@ func TestSharedLockExclusive(t *testing.T) {
 	select {
 	case <-got:
 		t.Fatal("exclusive while a run uses it")
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(5 * lockPollMax):
 	}
 	releaseShared(h, th.idle) // the waiter is in the queue: not stopped by this one
 	if !th.running.Load() {
@@ -189,7 +189,7 @@ func TestSharedLockExclusive(t *testing.T) {
 	select {
 	case <-held:
 		t.Fatal("shared while another holds it exclusive")
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(5 * lockPollMax):
 	}
 	if s, _ := said.Load().(string); !strings.Contains(s, fmt.Sprintf("pid %d", os.Getpid())) || !strings.HasSuffix(s, " removing it") {
 		t.Errorf("waiting said %q", s)
@@ -220,7 +220,7 @@ func TestSharedLockBroken(t *testing.T) {
 	select {
 	case <-held:
 		t.Fatal("started again under a user")
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(5 * lockPollMax):
 	}
 	releaseShared(a, th.idle)
 	b := <-held

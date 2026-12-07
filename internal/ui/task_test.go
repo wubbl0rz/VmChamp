@@ -37,12 +37,14 @@ func TestTaskNotLive(t *testing.T) {
 
 // The time a question waits (Ask) is not part of Elapsed.
 func TestTaskAskHoldsClock(t *testing.T) {
-	task := NewTask("app", time.Now())
+	start := time.Now()
+	task := NewTask("app", start)
 	defer task.Stop()
 	resume := task.Ask()
-	time.Sleep(50 * time.Millisecond)
+	const asked = 50 * time.Millisecond
+	time.Sleep(asked)
 	resume()
-	if e := task.Elapsed(); e >= 40*time.Millisecond {
-		t.Errorf("elapsed %v counts the question", e)
+	if e, all := task.Elapsed(), time.Since(start); e > all-asked {
+		t.Errorf("elapsed %v of %v counts the question", e, all)
 	}
 }

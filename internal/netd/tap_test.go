@@ -58,6 +58,7 @@ func testFrame(n int, b byte) []byte {
 // up to MTU's; framed ones from the stream come out of the tap as they
 // went in; the end of the stream ends the pump without an error.
 func TestPumpTap(t *testing.T) {
+	t.Parallel()
 	tap, kernel := fakeTap(t)
 	stream, pump := streamPair(t)
 	done := make(chan error, 1)
@@ -109,6 +110,7 @@ func TestPumpTap(t *testing.T) {
 
 // TestPumpTapBigFrame: a frame larger than netd takes ends the pump.
 func TestPumpTapBigFrame(t *testing.T) {
+	t.Parallel()
 	tap, _ := fakeTap(t)
 	stream, pump := streamPair(t)
 	done := make(chan error, 1)
@@ -127,6 +129,7 @@ func TestPumpTapBigFrame(t *testing.T) {
 // TestTapNetd: the tap client speaks netd's link: an ARP request for
 // the gateway from the tap gets the gateway's answer back on it.
 func TestTapNetd(t *testing.T) {
+	t.Parallel()
 	_, c, _ := vm(t, Config{Policy: egress.All(), MTU: MTU})
 	tap, kernel := fakeTap(t)
 	go pumpTap(tap, c, c, MTU)
@@ -170,6 +173,7 @@ func TestTapNetd(t *testing.T) {
 // TestWriteResolv: a file is written in place, a symlink is replaced by
 // a file (its target stays as it was).
 func TestWriteResolv(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	w := Network{netip.MustParsePrefix("10.0.3.0/24")}
 	want := "nameserver 10.0.3.1\n"

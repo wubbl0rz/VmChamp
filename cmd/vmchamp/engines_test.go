@@ -59,9 +59,10 @@ func fakeUnixEngine(t *testing.T, dir, sub, id string, podman bool, ctrs map[str
 	return "unix://" + sock
 }
 
-// engineSockDir is a temp dir short enough for unix sockets.
+// engineSockDir is a temp dir short enough for unix sockets (108 bytes):
+// in /tmp, as $TMPDIR may be long.
 func engineSockDir(t *testing.T) string {
-	d, err := os.MkdirTemp("", "vmc")
+	d, err := os.MkdirTemp("/tmp", "vmc")
 	if err != nil {
 		t.Fatal(err)
 	}

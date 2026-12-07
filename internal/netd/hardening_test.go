@@ -31,6 +31,7 @@ import (
 // switch if the new mode refuses it: not left to complete afterwards,
 // vetted by the old mode (NETD-3).
 func TestSwitchEndsFlowsStillDialing(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	port := uint16(ln.Addr().(*net.TCPAddr).Port)
 	release, entered := make(chan struct{}), make(chan struct{}, 1)
@@ -72,6 +73,7 @@ func TestSwitchEndsFlowsStillDialing(t *testing.T) {
 // yet (it sends its ClientHello late) is ended by a switch to rules
 // that do not allow it, at once, not after peekWait (NETD-3).
 func TestSwitchEndsFlowsInPeek(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	dial := func(ctx context.Context, network string, ap netip.AddrPort) (net.Conn, error) {
 		return dialNet(ctx, network, ln.Addr().(*net.TCPAddr).AddrPort())
@@ -99,6 +101,7 @@ func TestSwitchEndsFlowsInPeek(t *testing.T) {
 // smaller ones as the budget runs out, the least past it; a release
 // gives them back.
 func TestTCPBudget(t *testing.T) {
+	t.Parallel()
 	b := &tcpBudget{total: 16 << 20}
 	first := b.reserve()
 	if first.stack != maxStackBuf || first.pipe != maxPipeBuf {
@@ -182,7 +185,7 @@ func TestStalledFlowsMemory(t *testing.T) {
 		}
 		conns = append(conns, gc)
 		for {
-			gc.SetWriteDeadline(time.Now().Add(150 * time.Millisecond))
+			gc.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
 			k, err := gc.Write(buf)
 			sent += int64(k)
 			if err != nil {
@@ -250,11 +253,22 @@ func (hs *hostServer) seen() []string {
 	return slices.Clone(hs.hosts)
 }
 
+// since is what the server saw past its first before requests, once it
+// saw n of them or 5 s passed: a request may reach it only after the
+// guest's flow ended.
+func (hs *hostServer) since(before, n int) []string {
+	for end := time.Now().Add(5 * time.Second); len(hs.seen()) < before+n && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	return hs.seen()[before:]
+}
+
 // TestFilteredHTTPEveryRequest: on a flow a name/http rule takes, each
 // request's Host is checked, not only the first one's (keep-alive,
 // pipelining): a request for a Host the rules do not allow ends the
 // flow before a byte of it reaches the server (NETD-5, LC-5).
 func TestFilteredHTTPEveryRequest(t *testing.T) {
+	t.Parallel()
 	hs := newHostServer(t)
 	dial := func(ctx context.Context, network string, ap netip.AddrPort) (net.Conn, error) {
 		return dialNet(ctx, network, hs.ln.Addr().(*net.TCPAddr).AddrPort())
@@ -267,8 +281,8 @@ func TestFilteredHTTPEveryRequest(t *testing.T) {
 	ask(t, s, false, "ok.test.", dns.TypeA, 0)
 	ask(t, s, false, "ads.test.", dns.TypeA, 0)
 
-	// conn sends each of reqs (one write each), reads what comes back
-	// until the flow ends or a second passes without a byte.
+	// conn sends each of reqs (one write each) and reads a response
+	// for each request in it, until the flow ends.
 	conn := func(reqs ...string) string {
 		gc, err := dialGuest(ctx, s, netip.AddrPortFrom(okIP, 80))
 		if err != nil {
@@ -282,13 +296,13 @@ func TestFilteredHTTPEveryRequest(t *testing.T) {
 			if _, err := gc.Write([]byte(r)); err != nil {
 				break
 			}
-			for {
-				gc.SetReadDeadline(time.Now().Add(time.Second))
-				line, err := br.ReadString('\n')
-				got.WriteString(line)
+			for range requests(r) {
+				resp, err := http.ReadResponse(br, nil)
 				if err != nil {
-					break
+					return got.String()
 				}
+				body, _ := io.ReadAll(resp.Body)
+				fmt.Fprintf(&got, "%s: %s", resp.Status, body)
 			}
 		}
 		return got.String()
@@ -316,7 +330,7 @@ func TestFilteredHTTPEveryRequest(t *testing.T) {
 	} {
 		before := len(hs.seen())
 		out := conn(c.reqs...)
-		got := hs.seen()[before:]
+		got := hs.since(before, len(c.hosts))
 		if !slices.Equal(got, c.hosts) {
 			t.Errorf("%s: the server saw %q, want %q (got back %q)", c.name, got, c.hosts, out)
 		}
@@ -354,15 +368,27 @@ func TestFilteredHTTPEveryRequest(t *testing.T) {
 	// Not as the first request: refused.
 	before := len(hs.seen())
 	conn(get("ok.test"), "GET /up HTTP/1.1\r\nHost: ok.test\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n")
-	if got := hs.seen()[before:]; !slices.Equal(got, []string{"ok.test"}) {
+	if got := hs.since(before, 1); !slices.Equal(got, []string{"ok.test"}) {
 		t.Errorf("a later Upgrade reached the server: %q", got)
 	}
 	l.waitLog(t, "an HTTP Upgrade or CONNECT that is not the first request")
 	// An Upgrade the server does not take: still HTTP, still checked.
 	before = len(hs.seen())
 	conn("GET /no HTTP/1.1\r\nHost: ok.test\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n", get("evil.test"))
-	if got := hs.seen()[before:]; !slices.Equal(got, []string{"ok.test"}) {
+	if got := hs.since(before, 1); !slices.Equal(got, []string{"ok.test"}) {
 		t.Errorf("after an Upgrade not taken the server saw %q", got)
+	}
+}
+
+// requests is how many HTTP requests s holds, read as a server does.
+func requests(s string) int {
+	br := bufio.NewReader(strings.NewReader(s))
+	for n := 0; ; n++ {
+		r, err := http.ReadRequest(br)
+		if err != nil {
+			return n
+		}
+		io.Copy(io.Discard, r.Body)
 	}
 }
 
@@ -397,6 +423,7 @@ func TestDNSTCPConnsCapped(t *testing.T) {
 // say: Linux takes 0.0.0.0 for the host itself. TCP and UDP never get
 // to a forwarder (gVisor drops them), a ping did (NETD-8).
 func TestUnspecifiedDst(t *testing.T) {
+	t.Parallel()
 	ports := NewPorts(t.TempDir())
 	srv := echoTCP(t)
 	echoPort := uint16(srv.Addr().(*net.TCPAddr).Port)
@@ -428,22 +455,31 @@ func TestUnspecifiedDst(t *testing.T) {
 			for _, a := range []string{"0.0.0.0", "0.1.2.3"} {
 				dst := netip.MustParseAddr(a)
 				writeFrame(t, c, ipFrame(GuestIP, dst, header.ICMPv4ProtocolNumber, echo(77, 1), gwMAC()))
-				select {
-				case got := <-fp.sent:
-					t.Errorf("pinged %s", got)
-				case <-time.After(300 * time.Millisecond):
-				}
 				writeFrame(t, c, synFrame(netip.AddrPortFrom(dst, echoPort), 40000))
 			}
-			timeout := time.After(time.Second)
+			synAck := func(ip header.IPv4) {
+				if ip.TransportProtocol() == header.TCPProtocolNumber && header.TCP(ip.Payload()).Flags().Contains(header.TCPFlagSyn|header.TCPFlagAck) {
+					t.Errorf("a SYN to %s answered with SYN-ACK", netipAddr(ip.SourceAddress()))
+				}
+			}
+			// The link hands frames on in order and a ping out at once:
+			// past the gateway's answer to a ping the frames above are
+			// through.
+			writeFrame(t, c, ipFrame(GuestIP, Gateway, header.ICMPv4ProtocolNumber, echo(78, 1), gwMAC()))
+			await(t, c, ch, func(ip header.IPv4) bool {
+				synAck(ip)
+				return icmpFrom(Gateway)(ip) && header.ICMPv4(ip.Payload()).Type() == header.ICMPv4EchoReply
+			})
+			for len(fp.sent) > 0 {
+				t.Errorf("pinged %s", <-fp.sent)
+			}
+			// A moment more for a forwarder's dial and its SYN-ACK.
+			timeout := time.After(200 * time.Millisecond)
 			for {
 				select {
 				case f := <-ch:
 					if len(f) > header.EthernetMinimumSize && header.Ethernet(f).Type() == header.IPv4ProtocolNumber {
-						ip := header.IPv4(f[header.EthernetMinimumSize:])
-						if ip.TransportProtocol() == header.TCPProtocolNumber && header.TCP(ip.Payload()).Flags().Contains(header.TCPFlagSyn|header.TCPFlagAck) {
-							t.Errorf("a SYN to %s answered with SYN-ACK", netipAddr(ip.SourceAddress()))
-						}
+						synAck(header.IPv4(f[header.EthernetMinimumSize:]))
 					}
 					continue
 				case <-timeout:

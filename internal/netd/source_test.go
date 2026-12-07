@@ -53,6 +53,7 @@ func arpRequest(sender, target netip.Addr) []byte {
 // from another sender (but 0.0.0.0, a probe) gets no reply. From the machine's address all of
 // it works (and DHCP from 0.0.0.0: TestDHCP).
 func TestForgedSource(t *testing.T) {
+	t.Parallel()
 	srv := echoTCP(t)
 	port := uint16(srv.Addr().(*net.TCPAddr).Port)
 	var mu sync.Mutex

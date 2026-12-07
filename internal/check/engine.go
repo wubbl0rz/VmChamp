@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -174,12 +173,6 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 	} else {
 		items = append(items, imageItems(imgs, time.Now())...)
 	}
-	// Only what an older vmchamp left: builds keep no caches any more.
-	if vols, err := cli.ListVolumes(docker.ListVolumesOptions{Context: ctx}); err == nil {
-		if it, ok := oldCachesItem(vols); ok {
-			items = append(items, it)
-		}
-	}
 	return items, false
 }
 
@@ -236,7 +229,7 @@ func (c imageCount) String() string { return fmt.Sprintf("%d (%s)", c.n, ui.Byte
 // imageItems sums up vmchamp's images, and the dangling ones, at now.
 // Sizes count shared layers once per image: an upper bound.
 func imageItems(imgs []docker.APIImages, now time.Time) []Item {
-	var proj, base, dangling imageCount
+	var base, dangling imageCount
 	var oldest int64
 	for _, img := range imgs {
 		switch tags := realTags(img.RepoTags); {
@@ -249,18 +242,9 @@ func imageItems(imgs []docker.APIImages, now time.Time) []Item {
 			if oldest == 0 || img.Created < oldest {
 				oldest = img.Created
 			}
-		case img.Labels[plan.LegacyImageLabel] != "" || hasTagPrefix(tags, plan.LegacyStateRepo+":"):
-			// What self repair removes (engine.RemoveTags of these).
-			proj.n++
-			proj.size += img.Size
 		}
 	}
 	var items []Item
-	if proj.n > 0 {
-		// vmchamp builds none any more: machines are made of the base.
-		items = append(items, Item{Status: Warn, Label: "old project images", Detail: proj.String() + " · an older vmchamp built one per project",
-			Hint: "vmchamp self repair · removes them, after asking"})
-	}
 	if base.n > 0 {
 		built := time.Unix(oldest, 0)
 		b := Item{Status: Info, Label: "base images", Brief: plural(base.n, "base image")}
@@ -296,22 +280,6 @@ func hasTagPrefix(tags []string, prefix string) bool {
 		}
 	}
 	return false
-}
-
-// oldCachesItem tells which of plan.OldCaches, the package caches of an
-// older vmchamp, are in vols; ok is false if none is.
-func oldCachesItem(vols []docker.Volume) (it Item, ok bool) {
-	var left []string
-	for _, v := range vols {
-		if slices.Contains(plan.OldCaches, v.Name) {
-			left = append(left, v.Name)
-		}
-	}
-	if len(left) == 0 {
-		return Item{}, false
-	}
-	return Item{Status: Warn, Label: "old package caches", Detail: strings.Join(left, ", ") + " · no longer used",
-		Hint: "vmchamp self repair · removes them, after asking"}, true
 }
 
 // hostNoteItems are the engine's notes (engine.HostNotes) for a project

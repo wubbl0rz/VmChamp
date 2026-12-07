@@ -142,6 +142,17 @@ func waitCalls(t *testing.T, c *clockCalls, n int, log *syncBuf) {
 	}
 }
 
+// waitLogged waits until the log has s n times: a check's line comes
+// after its SetClock returned.
+func waitLogged(t *testing.T, log *syncBuf, s string, n int) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); strings.Count(log.String(), s) < n; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("log has %q fewer than %d times:\n%s", s, n, log.String())
+		}
+	}
+}
+
 // The session's check: once, when it is ready; a clock it set is
 // logged, one that was right is not. A jump of the host's clocks
 // checks it again, and says so.
@@ -157,10 +168,7 @@ func TestRunSetClock(t *testing.T) {
 		waitCalls(t, calls, 2, log)
 		real.Add(int64(-time.Hour))
 		waitCalls(t, calls, 3, log)
-		// Its line comes after it returned.
-		for end := time.Now().Add(5 * time.Second); strings.Count(log.String(), "is right") < 2 && time.Now().Before(end); {
-			time.Sleep(time.Millisecond)
-		}
+		waitLogged(t, log, "is right", 2)
 		stop()
 		l := log.String()
 		for _, want := range []string{
@@ -185,7 +193,8 @@ func TestRunSetClockFails(t *testing.T) {
 	fakeHostClocks(t)
 	runClock(t, []clockAnswer{{err: errors.New("ssh: no answer")}}, nil, func(calls *clockCalls, log *syncBuf, stop func()) {
 		waitCalls(t, calls, clockTries, log)
-		time.Sleep(100 * time.Millisecond)
+		waitLogged(t, log, "(gave up)", 1)
+		time.Sleep(50 * time.Millisecond) // no more tries
 		stop()
 		if calls.count() != clockTries {
 			t.Errorf("SetClock called %d times, want %d", calls.count(), clockTries)
@@ -211,9 +220,7 @@ func TestRunSetClockShortPause(t *testing.T) {
 		}
 		paused.Store(false)
 		waitCalls(t, calls, 2, log)
-		for end := time.Now().Add(5 * time.Second); !strings.Contains(log.String(), "set it") && time.Now().Before(end); {
-			time.Sleep(time.Millisecond)
-		}
+		waitLogged(t, log, "set it", 1)
 		stop()
 		l := log.String()
 		for _, want := range []string{"machine was paused: checking its clock", "machine's clock was 20s behind the host: set it"} {
@@ -233,7 +240,8 @@ func TestRunSetClockSlow(t *testing.T) {
 	slow := clockAnswer{off: time.Millisecond, delay: 2 * slowSetClock}
 	runClock(t, []clockAnswer{slow, {off: -40 * time.Second, set: true}, {}}, nil, func(calls *clockCalls, log *syncBuf, stop func()) {
 		waitCalls(t, calls, 2, log)
-		time.Sleep(50 * time.Millisecond)
+		waitLogged(t, log, "set it", 1)
+		time.Sleep(50 * time.Millisecond) // no third check
 		stop()
 		l := log.String()
 		if calls.count() != 2 || !strings.Contains(l, "checking again") || !strings.Contains(l, "was 40s behind the host: set it") {

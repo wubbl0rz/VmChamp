@@ -31,7 +31,7 @@ func TestStartVirtiofsdPinned(t *testing.T) {
 	}
 	t.Setenv("VMCHAMP_VIRTIOFSD", bin)
 	t.Setenv("VMCHAMP_QEMU", "/bin/true")
-	run := shortDir(t)
+	run := sockDir(t)
 	tmp, _ := filepath.EvalSymlinks(t.TempDir())
 	proj := filepath.Join(tmp, "src", "proj")
 	os.MkdirAll(proj, 0o755)
@@ -73,7 +73,7 @@ func TestStartVirtiofsdPinOther(t *testing.T) {
 	old := pinWait
 	pinWait = 300 * time.Millisecond
 	defer func() { pinWait = old }()
-	run := shortDir(t)
+	run := sockDir(t)
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	err = startVirtiofsd(context.Background(), run, VMShare{Tag: "vol0", Dir: dir, Pin: true}, filepath.Join(run, "fs.sock"))
 	if err == nil || !strings.Contains(err.Error(), "does not serve the directory checked") {
@@ -90,14 +90,4 @@ func TestStartVirtiofsdPinOther(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unpinned: %v", err)
 	}
-}
-
-// shortDir is a temp dir short enough for unix sockets.
-func shortDir(t *testing.T) string {
-	d, err := os.MkdirTemp("", "vp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(d) })
-	return d
 }

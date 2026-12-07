@@ -293,6 +293,10 @@ func newSession(ctx context.Context, t *SSHTarget) (*ssh.Session, error) {
 	}
 }
 
+// sshLoginPoll is SSHWaitLogin's pause between tries (a var: tests make
+// it short).
+var sshLoginPoll = 500 * time.Millisecond
+
 // SSHWaitLogin waits up to timeout until a login on t runs `sudo -n
 // true`, as root until there is no /run/nologin. A banner, or even a
 // login, alone is not enough: the user's logins fail until
@@ -316,7 +320,7 @@ func SSHWaitLogin(ctx context.Context, t *SSHTarget, timeout time.Duration) erro
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("no login in %s: %w", timeout, err)
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(sshLoginPoll):
 		}
 	}
 }

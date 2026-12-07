@@ -20,6 +20,7 @@ import (
 )
 
 func TestPorts(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p, q := NewPorts(dir), NewPorts(dir) // two netds
 	if p.Has(2222) {
@@ -74,6 +75,7 @@ func TestPorts(t *testing.T) {
 // (a machine started while logind's dir was not there), a missing dir
 // claims nothing; claims go to the first dir only (LC-3).
 func TestPortsAlso(t *testing.T) {
+	t.Parallel()
 	a, b := t.TempDir(), t.TempDir()
 	p := NewPorts(a, a, b, filepath.Join(b, "none"))
 	other := NewPorts(b)
@@ -104,6 +106,7 @@ func TestPortsAlso(t *testing.T) {
 // TestPortsProcess: a claim of another process holds while it lives,
 // and ends with it, killed too.
 func TestPortsProcess(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestPortsHelper$")
 	cmd.Env = append(os.Environ(), "NETD_PORTS_HELPER="+dir)
@@ -155,6 +158,7 @@ func TestPortsHelper(t *testing.T) {
 // for the ssh forwards of all machines, another's and its own, also of
 // one that starts while a dial is under way.
 func TestHostAliasSSHPort(t *testing.T) {
+	t.Parallel()
 	ports := NewPorts(t.TempDir())
 	echo := echoTCP(t)
 	echoPort := uint16(echo.Addr().(*net.TCPAddr).Port)
@@ -165,10 +169,10 @@ func TestHostAliasSSHPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	otherPort := uint16(freePort(t))
-	if err := other.AddForward(Forward{Local: fmt.Sprintf("127.0.0.1:%d", otherPort), Guest: netip.AddrPortFrom(GuestIP, 22)}); err != nil {
-		t.Fatal(err)
-	}
+	otherLocal := freeLocal(t, func(local string) error {
+		return other.AddForward(Forward{Local: local, Guest: netip.AddrPortFrom(GuestIP, 22)})
+	})
+	otherPort := netip.MustParseAddrPort(otherLocal).Port()
 
 	// A port claimed during the dial: a netd that started meanwhile.
 	late := uint16(freePort(t))
@@ -190,10 +194,9 @@ func TestHostAliasSSHPort(t *testing.T) {
 		return dialNet(ctx, network, ap)
 	}
 	n, c, l := vm(t, Config{Policy: egress.All(), HostAlias: true, Ports: ports, Dial: dial})
-	ownPort := uint16(freePort(t))
-	if err := n.AddForward(Forward{Local: fmt.Sprintf("127.0.0.1:%d", ownPort), Guest: netip.AddrPortFrom(GuestIP, 22)}); err != nil {
-		t.Fatal(err)
-	}
+	ownPort := netip.MustParseAddrPort(freeLocal(t, func(local string) error {
+		return n.AddForward(Forward{Local: local, Guest: netip.AddrPortFrom(GuestIP, 22)})
+	})).Port()
 	if !ports.Has(ownPort) || !ports.Has(otherPort) {
 		t.Fatal("the forwards' ports are not claimed")
 	}
@@ -223,7 +226,7 @@ func TestHostAliasSSHPort(t *testing.T) {
 	gc.Close()
 
 	// A removed forward gives its port up.
-	if err := other.RemoveForward(fmt.Sprintf("127.0.0.1:%d", otherPort)); err != nil {
+	if err := other.RemoveForward(otherLocal); err != nil {
 		t.Fatal(err)
 	}
 	if ports.Has(otherPort) {
@@ -242,6 +245,7 @@ func TestHostAliasSSHPort(t *testing.T) {
 // Only TCP: an ssh forward is one; a UDP port of the same number is
 // another.
 func TestHostAliasSSHPortUDP(t *testing.T) {
+	t.Parallel()
 	ports := NewPorts(t.TempDir())
 	release, err := ports.Claim(2222)
 	if err != nil {

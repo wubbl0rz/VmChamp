@@ -159,22 +159,6 @@ func TestSSHAlive(t *testing.T) {
 	}
 }
 
-func TestBridgeHidden(t *testing.T) {
-	for _, name := range []string{"bridge", "ssh-stdio"} {
-		if _, ok := findDoc(name); ok {
-			t.Errorf("%s is in docs", name)
-		}
-		for _, c := range compCommands() {
-			if c.name == name || slices.Contains(c.args, name) {
-				t.Errorf("%s in completion: %+v", name, c)
-			}
-		}
-	}
-	if b, _ := helpFiles.ReadFile(helpFile("start")); !strings.Contains(string(b), "vmchamp-open") {
-		t.Error("start's help says nothing about vmchamp-open")
-	}
-}
-
 func TestOpenBridgeLog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "app.bridge.log")
 	f, err := openBridgeLog(path)
@@ -348,7 +332,7 @@ func TestShutDownSlowEngine(t *testing.T) {
 		engineWait, engineRetryMin, engineRetryMax, engineAskTimeout, settleWait, settlePoll = a, b, c, d, e, f
 	}(engineWait, engineRetryMin, engineRetryMax, engineAskTimeout, settleWait, settlePoll)
 	engineRetryMin, engineRetryMax, engineAskTimeout, settlePoll = time.Millisecond, 5*time.Millisecond, 20*time.Millisecond, time.Millisecond
-	engineWait, settleWait = time.Second, 200*time.Millisecond
+	engineWait, settleWait = 200*time.Millisecond, 100*time.Millisecond
 	p := isolatedProject(t)
 	for _, tc := range []struct {
 		name             string
@@ -456,7 +440,7 @@ func startHolder(t *testing.T, p *project.Project, ready bool) (cmd *exec.Cmd, e
 // stops, and starts a new one, logging why, instead of waiting for it.
 func TestStartBridgeTakeover(t *testing.T) {
 	defer func(r, o time.Duration) { bridgeReady, bridgeTakeover = r, o }(bridgeReady, bridgeTakeover)
-	bridgeReady, bridgeTakeover = 5*time.Second, 300*time.Millisecond
+	bridgeReady, bridgeTakeover = 5*time.Second, 100*time.Millisecond
 	for _, tc := range []struct {
 		name          string
 		ready, booted bool
@@ -465,9 +449,9 @@ func TestStartBridgeTakeover(t *testing.T) {
 		why           string
 	}{
 		{"ready", true, false, false, true, ""},
-		{"not ready", false, false, false, false, "it is not ready after 300ms"},
-		{"stopped", false, false, true, false, "it is not ready after 300ms"},
-		{"stopped ready", true, false, true, false, "it is not ready after 300ms"},
+		{"not ready", false, false, false, false, "it is not ready after 100ms"},
+		{"stopped", false, false, true, false, "it is not ready after 100ms"},
+		{"stopped ready", true, false, true, false, "it is not ready after 100ms"},
 		{"stopped ready, booted", true, true, true, false, "before this start"},
 		{"ready, booted", true, true, false, false, "before this start"},
 	} {
@@ -628,7 +612,7 @@ func TestWaitRestart(t *testing.T) {
 		t.Errorf("restartGap %s, want 10s", restartGap)
 	}
 	defer func(g time.Duration) { restartGap = g }(restartGap)
-	restartGap = 300 * time.Millisecond
+	restartGap = 50 * time.Millisecond
 	var said []string
 	say := func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) }
 	ctx := context.Background()
@@ -643,11 +627,12 @@ func TestWaitRestart(t *testing.T) {
 	if d := time.Since(start); d < restartGap {
 		t.Errorf("started again after %s", d)
 	}
-	if len(said) != 1 || !strings.Contains(said[0], "once in 300ms at most") {
+	if len(said) != 1 || !strings.Contains(said[0], "once in 50ms at most") {
 		t.Errorf("said %q", said)
 	}
+	restartGap = time.Minute // the stop comes first
 	ctx, cancel := context.WithCancel(ctx)
-	time.AfterFunc(50*time.Millisecond, cancel)
+	time.AfterFunc(10*time.Millisecond, cancel)
 	if waitRestart(ctx, time.Now(), say) {
 		t.Error("started again after a stop")
 	}
@@ -704,15 +689,20 @@ func TestRemoveLockWhileWaiting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := make(chan func())
+	got, waits := make(chan func()), make(chan struct{}, 1)
 	go func() {
-		u, err := engine.LockFile(context.Background(), mlock, nil)
+		u, err := engine.LockFile(context.Background(), mlock, func(int) {
+			select {
+			case waits <- struct{}{}:
+			default:
+			}
+		})
 		if err != nil {
 			t.Error(err)
 		}
 		got <- u
 	}()
-	time.Sleep(100 * time.Millisecond) // waiting, its file open
+	<-waits // waiting, its file open
 	unlock()
 	// rm between the first's unlock and the second's next try.
 	if held, err := engine.RemoveLock(mlock); err != nil {
@@ -721,7 +711,7 @@ func TestRemoveLockWhileWaiting(t *testing.T) {
 		// Removed; the second must lock a file at the path.
 		u := <-got
 		defer u()
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 		if _, err := engine.LockFile(ctx, mlock, nil); err == nil {
 			t.Error("a third run got the lock the second holds")

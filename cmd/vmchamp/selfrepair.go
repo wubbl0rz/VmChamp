@@ -3,7 +3,7 @@ package main
 // vmchamp self repair: vmchamp's own parts on this host set up anew,
 // never a machine or a project: the vm tools extracted anew, the ssh
 // Include, the builder vm, build containers a killed build left, and
-// what older vmchamps left: files, project images and package caches.
+// ssh entries of gone machines.
 
 import (
 	"bufio"
@@ -16,11 +16,8 @@ import (
 	"strings"
 	"time"
 
-	docker "github.com/fsouza/go-dockerclient"
-
 	"github.com/wubbl0rz/VmChamp/internal/check"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
-	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -51,79 +48,6 @@ type repairEnv struct {
 	orphans  func(ctx context.Context) ([]orphanSet, error)
 	leftover func(ctx context.Context) []check.Leftover
 	remove   func(ctx context.Context, path string) error
-	// old are the images and package caches of older vmchamps on the
-	// host's engine (nil: none, or no engine); nil: not looked for.
-	old func(ctx context.Context) (*oldImages, error)
-}
-
-// oldImages are what older vmchamps left on the host's engine: their
-// project images and saved states (plan.LegacyImageLabel,
-// plan.LegacyStateRepo), n of them taking size, and package caches
-// (plan.OldCaches); rm removes them.
-type oldImages struct {
-	n      int
-	size   int64
-	caches []string
-	rm     func(ctx context.Context) error
-}
-
-// hostOldImages are the oldImages on the host's engine; nil if there are
-// none or no engine answers.
-func hostOldImages(ctx context.Context) (*oldImages, error) {
-	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	cli, err := engine.NewClient(cctx)
-	if err != nil {
-		return nil, nil // none, or not answering: nothing of it to remove now
-	}
-	o := &oldImages{}
-	imgs, err := cli.ListImages(docker.ListImagesOptions{Context: cctx})
-	if err != nil {
-		return nil, err
-	}
-	for _, img := range imgs {
-		state := slices.ContainsFunc(img.RepoTags, func(t string) bool {
-			return strings.HasPrefix(engine.ShortTag(t), plan.LegacyStateRepo+":")
-		})
-		if img.Labels[plan.LegacyImageLabel] != "" || state {
-			o.n++
-			o.size += img.Size
-		}
-	}
-	if vols, err := cli.ListVolumes(docker.ListVolumesOptions{Context: cctx}); err == nil {
-		for _, v := range vols {
-			if slices.Contains(plan.OldCaches, v.Name) {
-				o.caches = append(o.caches, v.Name)
-			}
-		}
-	}
-	if o.n == 0 && len(o.caches) == 0 {
-		return nil, nil
-	}
-	o.rm = func(ctx context.Context) error {
-		engine.RemoveTags(ctx, cli, "", "", []string{plan.LegacyImageLabel}, io.Discard)
-		engine.RemoveTags(ctx, cli, plan.LegacyStateRepo, "", nil, io.Discard)
-		for _, v := range o.caches {
-			if err := engine.RemoveVolume(ctx, cli, v); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	return o, nil
-}
-
-// what is o in words: "6 old project images (7.2 GiB), package caches
-// vmchamp-apt-cache".
-func (o *oldImages) what() string {
-	var parts []string
-	if o.n > 0 {
-		parts = append(parts, fmt.Sprintf("%d old project %s (%s)", o.n, plural(o.n, "image"), ui.Bytes(o.size)))
-	}
-	if len(o.caches) > 0 {
-		parts = append(parts, "package "+plural(len(o.caches), "cache")+" "+strings.Join(o.caches, ", "))
-	}
-	return strings.Join(parts, ", ")
 }
 
 // orphanSet are the build containers OrphanBuilds found on one engine.
@@ -166,7 +90,6 @@ func hostRepairEnv(home string) repairEnv {
 			return ls
 		},
 		remove: removeHome,
-		old:    hostOldImages,
 	}
 }
 
@@ -206,8 +129,8 @@ func hostOrphans(ctx context.Context) ([]orphanSet, error) {
 // (not while a vm machine runs from them: then only checked), the ssh
 // Include at the top of ~/.ssh/config. After asking (--yes: without):
 // the builder vm removed (the next vm build sets it up anew), build
-// containers a killed build left, the files of older vmchamps and ssh
-// entries of gone machines (check.RepairKinds).
+// containers a killed build left and ssh entries of gone machines
+// (check.RepairKinds).
 func selfRepair(ctx context.Context, args []string) error {
 	fl, yes := selfRepairFlags()
 	parseFlags(fl, args)
@@ -282,25 +205,8 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 			})
 		}
 	}
-	if env.old != nil {
-		switch o, err := env.old(ctx); {
-		case err != nil:
-			fail("old images", err)
-		case o == nil:
-			parts = append(parts, repairPart{label: "old images", detail: ui.Dim("none of older vmchamps")})
-		default:
-			parts = append(parts, repairPart{
-				label:  "old images",
-				detail: o.what() + ui.Aside("older vmchamps made them, none uses them"),
-				remove: o.what(),
-				do: func(ctx context.Context) (string, error) {
-					return "removed " + o.what(), o.rm(ctx)
-				},
-			})
-		}
-	}
 	if ls := env.leftover(ctx); len(ls) == 0 {
-		parts = append(parts, repairPart{label: "leftovers", detail: ui.Dim("no files of older vmchamps, no ssh entries of gone machines")})
+		parts = append(parts, repairPart{label: "leftovers", detail: ui.Dim("no ssh entries of gone machines")})
 	} else {
 		for _, l := range ls {
 			parts = append(parts, repairPart{

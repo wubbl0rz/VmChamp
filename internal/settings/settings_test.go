@@ -388,9 +388,8 @@ func TestBackend(t *testing.T) {
 }
 
 // network is saved and read back for each mode a backend offers; empty
-// is the backend's default (also before the backend's line); a container
-// cannot have internet; the old names of the modes (lan, proxy) are
-// refused like any unknown one.
+// is the backend's default (also before the backend's line); Load of an
+// unknown one says what to do about it.
 func TestNetwork(t *testing.T) {
 	for _, b := range []string{engine.BackendVM, engine.BackendDocker} {
 		for _, n := range engine.Networks(b, true) {
@@ -421,21 +420,12 @@ func TestNetwork(t *testing.T) {
 			t.Errorf("%q: %+v, %v; want %s", in, s, err, want)
 		}
 	}
-	for _, n := range []string{"wifi", "lan", "proxy"} {
-		for _, b := range []string{"backend=vm\ncpus=1\nmemory=512\n", "backend=docker\n"} {
-			_, err := Parse([]byte(b + "network=" + n + "\n"))
-			if want := ": network: \"" + n + "\" is not a network on"; err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("network %s, %q: %v, want %s…", n, b, err, want)
-			}
-		}
-	}
-	// Load says what to do about it.
 	path := filepath.Join(t.TempDir(), "p.conf")
-	if err := os.WriteFile(path, []byte("backend=vm\ncpus=1\nmemory=512\nnetwork=lan\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("backend=vm\ncpus=1\nmemory=512\nnetwork=nope\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "vmchamp setup") {
-		t.Errorf("Load of network=lan: %v", err)
+		t.Errorf("Load of network=nope: %v", err)
 	}
 }
 

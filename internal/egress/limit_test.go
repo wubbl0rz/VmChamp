@@ -5,9 +5,25 @@ import (
 	"time"
 )
 
+// summed waits for the summary at the window's end: a line in l.
+func (l *logs) summed(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		l.mu.Lock()
+		n := len(l.lines)
+		l.mu.Unlock()
+		if n > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no summary at the window's end")
+		}
+	}
+}
+
 func TestLimiter(t *testing.T) {
 	old := logWindow
-	logWindow = 200 * time.Millisecond
+	logWindow = 100 * time.Millisecond
 	defer func() { logWindow = old }()
 	var lg logs
 	d := NewLimiter(lg.printf)
@@ -17,7 +33,7 @@ func TestLimiter(t *testing.T) {
 	if n := len(lg.take()); n != logBurst {
 		t.Errorf("%d lines, want %d", n, logBurst)
 	}
-	time.Sleep(400 * time.Millisecond)
+	lg.summed(t)
 	if s := lg.take(); len(s) != 1 || s[0] != "5 more denied" {
 		t.Errorf("summary %q", s)
 	}
@@ -33,7 +49,7 @@ func TestLimiter(t *testing.T) {
 // own), its sum in its own word.
 func TestLogLimiter(t *testing.T) {
 	old := logWindow
-	logWindow = 200 * time.Millisecond
+	logWindow = 100 * time.Millisecond
 	defer func() { logWindow = old }()
 	var lg logs
 	l := NewLogLimiter(lg.printf, "refused")
@@ -43,7 +59,7 @@ func TestLogLimiter(t *testing.T) {
 	if s := lg.take(); len(s) != logBurst || s[1] != "forward 1: refused" {
 		t.Errorf("lines %q", s)
 	}
-	time.Sleep(400 * time.Millisecond)
+	lg.summed(t)
 	if s := lg.take(); len(s) != 1 || s[0] != "3 more refused" {
 		t.Errorf("summary %q", s)
 	}
@@ -82,7 +98,7 @@ func TestDenyOnce(t *testing.T) {
 // the next time it is asked for in a window with room, not a minute on.
 func TestDenyOnceDropped(t *testing.T) {
 	old, oldOnce := logWindow, onceWindow
-	logWindow, onceWindow = 200*time.Millisecond, time.Hour
+	logWindow, onceWindow = 100*time.Millisecond, time.Hour
 	defer func() { logWindow, onceWindow = old, oldOnce }()
 	var lg logs
 	l := NewLimiter(lg.printf)
@@ -93,7 +109,7 @@ func TestDenyOnceDropped(t *testing.T) {
 	if s := lg.take(); len(s) != logBurst {
 		t.Errorf("%d lines, want %d", len(s), logBurst)
 	}
-	time.Sleep(300 * time.Millisecond)
+	lg.summed(t)
 	l.DenyOnce("evil.test", "deny dns %s", "evil.test")
 	l.DenyOnce("evil.test", "deny dns %s", "evil.test")
 	if s := lg.take(); len(s) != 2 || s[0] != "1 more denied" || s[1] != "deny dns evil.test" {

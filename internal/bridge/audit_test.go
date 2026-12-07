@@ -36,6 +36,23 @@ func answersOf(t *testing.T, out string) []string {
 	return got
 }
 
+// rateClock is a clock of the request rates (Config.Now) that is half
+// a second further at each look, whatever the real time between them
+// (a -race build is slow enough for the real one to let a fourth copy
+// through). A copy looks twice, the fetch's start and the copy rate:
+// 1 s a copy is past the fetches' limit (openRate) and within the
+// copy rate's.
+func rateClock() func() time.Time {
+	var mu sync.Mutex
+	at := time.Unix(1_700_000_000, 0)
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		at = at.Add(500 * time.Millisecond)
+		return at
+	}
+}
+
 // B1: format characters are refused like control characters, the line
 // ends at the end are cut off, each copy is told on the desktop with
 // the host's words only, and copies have a rate of their own.
@@ -54,17 +71,7 @@ func TestRunCopyAudit(t *testing.T) {
 	var log syncBuf
 	var mu sync.Mutex
 	var notes []string
-	// The copy rate's clock: 1.1 s further at each copy that would go
-	// into the clipboard, whatever the real time between them (a -race
-	// build is slow enough for the real one to let a fourth through).
-	var clockMu sync.Mutex
-	at := time.Unix(1_700_000_000, 0)
-	clock := func() time.Time {
-		clockMu.Lock()
-		defer clockMu.Unlock()
-		at = at.Add(1100 * time.Millisecond)
-		return at
-	}
+	clock := rateClock()
 	run := func(reqs ...string) []string {
 		t.Helper()
 		t.Setenv("BRIDGE_REQS", strings.Join(reqs, "\n"))
@@ -104,8 +111,7 @@ func TestRunCopyAudit(t *testing.T) {
 		t.Errorf("clipboard got %q, want the text without its line ends at the end", b)
 	}
 	// The copy rate: CopyBurst at once, then one every 1/CopyRate s,
-	// though a request a second passes the fetches' limit.
-	t.Setenv("BRIDGE_PAUSE", "1100ms")
+	// though the fetches' limit lets the fourth through.
 	got := run("copy 7", "copy 8", "copy 9", "copy 10")
 	if len(got) != 4 || got[0] != "7 ok" || got[1] != "8 ok" || got[2] != "9 ok" || !strings.HasPrefix(got[3], "10 err too many copies, one every 5s at most") {
 		t.Errorf("answers %q", got)
@@ -136,9 +142,7 @@ func TestRunCopyQuiet(t *testing.T) {
 	var log syncBuf
 	var mu sync.Mutex
 	var notes []string
-	at := time.Unix(1_700_000_000, 0)
 	t.Setenv("BRIDGE_REQS", "copy 1\ncopy 2\ncopy 3\ncopy 4")
-	t.Setenv("BRIDGE_PAUSE", "1100ms") // past the fetches' own limit
 	if err := Run(context.Background(), Config{
 		SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
 		Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
@@ -148,8 +152,7 @@ func TestRunCopyQuiet(t *testing.T) {
 			defer mu.Unlock()
 			notes = append(notes, summary)
 		},
-		Running: func() (bool, error) { return false, nil }, Log: &log,
-		Now: func() time.Time { at = at.Add(100 * time.Millisecond); return at },
+		Running: func() (bool, error) { return false, nil }, Log: &log, Now: rateClock(),
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -57,6 +57,7 @@ func waitMode(t *testing.T, n *Net, want string, d time.Duration) {
 // control socket; "mode" says it with its end; at the end netd goes back
 // to filtered by itself, and its open flows end (into filtered).
 func TestTimedSwitchReverts(t *testing.T) {
+	t.Parallel()
 	n, ctl, ctx := timedNet(t)
 	until := time.Now().Truncate(time.Second).Add(2 * time.Second)
 	cmd := "mode internet until " + strconv.FormatInt(until.Unix(), 10) + " then filtered"
@@ -90,25 +91,26 @@ func TestTimedSwitchReverts(t *testing.T) {
 // not come back later); a new timed switch replaces one; a switch to
 // the mode after ends it early.
 func TestTimedSwitchCancelled(t *testing.T) {
+	t.Parallel()
 	n, ctl, ctx := timedNet(t)
-	if err := n.SwitchModeUntil("internet", time.Now().Add(300*time.Millisecond), "filtered"); err != nil {
+	if err := n.SwitchModeUntil("internet", time.Now().Add(100*time.Millisecond), "filtered"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Control(ctx, ctl, "mode all"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(600 * time.Millisecond)
+	time.Sleep(250 * time.Millisecond)
 	if st := n.State(); st.Mode != "all" || st.Timed() {
 		t.Errorf("after a switch to all and the old end: %+v", st)
 	}
 
-	if err := n.SwitchModeUntil("internet", time.Now().Add(300*time.Millisecond), "all"); err != nil {
+	if err := n.SwitchModeUntil("internet", time.Now().Add(100*time.Millisecond), "all"); err != nil {
 		t.Fatal(err)
 	}
 	if err := n.SwitchModeUntil("internet", time.Now().Add(time.Hour), "filtered"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(600 * time.Millisecond)
+	time.Sleep(250 * time.Millisecond)
 	if st := n.State(); st.Mode != "internet" || st.After != "filtered" {
 		t.Errorf("a timed switch replaced by another: %+v", st)
 	}
@@ -124,6 +126,7 @@ func TestTimedSwitchCancelled(t *testing.T) {
 // mode without policy (closed) and a malformed command are refused, the
 // mode stays.
 func TestTimedSwitchRefused(t *testing.T) {
+	t.Parallel()
 	n, ctl, ctx := timedNet(t)
 	future := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
 	for _, cmd := range []string{
@@ -144,6 +147,7 @@ func TestTimedSwitchRefused(t *testing.T) {
 }
 
 func TestModeStateString(t *testing.T) {
+	t.Parallel()
 	for _, s := range []ModeState{{Mode: "filtered"}, {Mode: "internet", Until: time.Unix(1764855120, 0), After: "filtered"}} {
 		got, err := ParseModeState(s.String())
 		if err != nil || got.Mode != s.Mode || !got.Until.Equal(s.Until) || got.After != s.After {
@@ -165,6 +169,7 @@ func TestModeStateString(t *testing.T) {
 // deny until its end by the clock (a fake one here), then netd refuses
 // again by itself: no command, no switch.
 func TestTimedRuleExpires(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	rs, errs := egress.Parse([]byte("deny ip/tcp 198.20.0.0/24:443\n"), []egress.GroupSource{egress.Shipped(nil, "")})
 	if errs != nil {

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,7 +20,7 @@ import (
 // A "!key" label keeps the images that have key.
 func TestRemoveTagsWithout(t *testing.T) {
 	var removed []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cli := engineClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/images/json"):
 			if f := r.URL.Query().Get("filters"); strings.Contains(f, "!") || !strings.Contains(f, "vmchamp.base-user=max:1000") {
@@ -35,12 +34,7 @@ func TestRemoveTagsWithout(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	defer srv.Close()
-	cli, err := docker.NewClient(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	RemoveTags(context.Background(), cli, "vmchamp-base", "vmchamp-base:new", []string{"vmchamp.base-user=max:1000", "!vmchamp.base-kind"}, io.Discard)
 	if strings.Join(removed, " ") != "vmchamp-base:old" {
 		t.Errorf("removed %v", removed)
@@ -51,7 +45,7 @@ func TestRemoveTagsWithout(t *testing.T) {
 // others go by the name the engine knows them by.
 func TestRemoveTagsPodman(t *testing.T) {
 	var removed []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cli := engineClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/images/json"):
 			w.Write([]byte(`[{"Id":"a","RepoTags":["localhost/vmchamp-base:old"]},` +
@@ -64,12 +58,7 @@ func TestRemoveTagsPodman(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	defer srv.Close()
-	cli, err := docker.NewClient(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	RemoveTags(context.Background(), cli, "vmchamp-base", "vmchamp-base:new", nil, io.Discard)
 	if got := strings.Join(removed, " "); got != "localhost/vmchamp-base:old docker.io/library/vmchamp-base:tagged" {
 		t.Errorf("removed %v", got)
@@ -108,17 +97,19 @@ func holesWork(t *testing.T, dir string) bool {
 }
 
 func TestCopySparse(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if !holesWork(t, dir) {
 		t.Skip("no holes on", dir)
 	}
 	src := filepath.Join(dir, "src")
+	// Data at the start, holes between and after it.
 	data := map[int64][]byte{
-		0:         bytes.Repeat([]byte("a"), 5000),
-		10 << 20:  bytes.Repeat([]byte("b"), 1<<20),
-		100 << 20: []byte("c"),
+		0:        bytes.Repeat([]byte("a"), 5000),
+		4 << 20:  bytes.Repeat([]byte("b"), 64<<10),
+		12 << 20: []byte("c"),
 	}
-	writeSparseTest(t, src, 200<<20, data)
+	writeSparseTest(t, src, 16<<20, data)
 	in, _ := os.Open(src)
 	defer in.Close()
 	sdir := filepath.Join(dir, "copy")
@@ -133,12 +124,13 @@ func TestCopySparse(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatal("content differs")
 	}
-	if u := diskUsage(sdir); u > 4<<20 {
+	if u := diskUsage(sdir); u > 2<<20 {
 		t.Errorf("holes lost: %d bytes on disk", u)
 	}
 }
 
 func TestCopyVMDisk(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	base := vmBaseFiles(filepath.Join(dir, "base"))
 	os.Mkdir(base.Dir, 0o755)
@@ -201,6 +193,7 @@ func TestCopyVMDisk(t *testing.T) {
 }
 
 func TestWriteSparse(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if !holesWork(t, dir) {
 		t.Skip("no holes on", dir)
@@ -252,6 +245,7 @@ func TestMkdiskArgv(t *testing.T) {
 
 // mkdiskShell's tar, run here with a fake mkdisk, is what untarDisk takes.
 func TestMkdiskShell(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("tar"); err != nil {
 		t.Skip("no tar")
 	}
@@ -315,6 +309,7 @@ func diskTar(t *testing.T, names ...string) []byte {
 }
 
 func TestUntarDisk(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		names []string
 		ok    bool
@@ -484,6 +479,7 @@ func TestMakeVMBaseViaHostRemovesExport(t *testing.T) {
 
 // From the host's engine, the rootfs tar goes in on stdin.
 func TestMkdiskStdin(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSHD(t)
 	var got []byte
 	f.handle = func(cmd string, in io.Reader, out, errw io.Writer) uint32 {
@@ -607,7 +603,7 @@ func TestPruneVMBasesMaking(t *testing.T) {
 // removal of c1.
 func fakeExportEngine(t *testing.T, body []byte, fail bool) (*docker.Client, <-chan string) {
 	removed := make(chan string, 10)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cli := engineClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/containers/create"):
 			var o struct{ Labels map[string]string }
@@ -642,12 +638,7 @@ func fakeExportEngine(t *testing.T, body []byte, fail bool) (*docker.Client, <-c
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	t.Cleanup(srv.Close)
-	cli, err := docker.NewClient(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	return cli, removed
 }
 

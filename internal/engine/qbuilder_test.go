@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -104,23 +104,18 @@ func TestEnsureData(t *testing.T) {
 // The builder's transport: docker.sock on the host, a streamlocal channel
 // to dockerd's socket in the builder per connection.
 func TestQBuilderDocker(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	remote := filepath.Join(dir, "docker.sock")
-	rl, err := net.Listen("unix", remote)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pings := 0
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var pings atomic.Int32
+	serveEngine(t, remote, func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/_ping") {
-			pings++
-			w.Write([]byte("OK"))
-			return
+			pings.Add(1)
 		}
-		http.NotFound(w, r)
-	})}
-	go srv.Serve(rl)
-	defer srv.Close()
+		if !engineMeta(w, r, dockerVersion, "{}") {
+			http.NotFound(w, r)
+		}
+	})
 
 	f := newFakeSSHD(t)
 	b := &QBuilder{ssh: f.target(), sock: filepath.Join(dir, "host", "docker.sock"), log: io.Discard}
@@ -132,8 +127,8 @@ func TestQBuilderDocker(t *testing.T) {
 	if err := b.Client().PingWithContext(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if pings != 2 || f.logins.Load() != 1 {
-		t.Errorf("%d pings, %d logins", pings, f.logins.Load())
+	if pings.Load() != 2 || f.logins.Load() != 1 {
+		t.Errorf("%d pings, %d logins", pings.Load(), f.logins.Load())
 	}
 	b.Stop()
 	if _, err := os.Stat(b.Socket()); !os.IsNotExist(err) {
@@ -143,7 +138,7 @@ func TestQBuilderDocker(t *testing.T) {
 	// No dockerd: it says so.
 	b = &QBuilder{ssh: f.target(), sock: filepath.Join(dir, "host2", "docker.sock"), log: io.Discard}
 	defer b.Stop()
-	ctx, cancel = context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel = context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	if err := b.serveDocker(ctx, filepath.Join(dir, "none.sock")); err == nil {
 		t.Error("no dockerd, no error")

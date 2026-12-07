@@ -19,6 +19,7 @@ import (
 // step's, and out and the log whole, from stdout and stderr at once;
 // the spinner's clock goes on meanwhile.
 func TestLayerScriptOut(t *testing.T) {
+	t.Parallel()
 	var screen, out, log bytes.Buffer
 	sp := ui.NewSpinner(&screen)
 	sp.Set("installing the features build mise")

@@ -164,9 +164,7 @@ After asking (--yes: without, also without a terminal):
 - build containers a killed build left on the host's engines: only
   vmchamp's (their label names this host, user and the run, which is
   gone).
-- what older vmchamps left: files in the cache, project images and
-  package caches on the host's engine; and ssh entries of machines
-  that are gone.
+- ssh entries of machines that are gone.
 
 ## What it never touches
 Machines, projects, their settings and homes. What gone projects left

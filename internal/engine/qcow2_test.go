@@ -7,6 +7,7 @@ import (
 )
 
 func TestQcow2CreateReadGrow(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	base := filepath.Join(dir, "root.raw")
 	if err := os.WriteFile(base, nil, 0o600); err != nil {

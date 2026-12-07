@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -82,26 +81,19 @@ func TestElsewhereOf(t *testing.T) {
 // security, Podman if podman.
 func infoEngine(t *testing.T, name string, podman bool, security ...string) string {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch p := r.URL.Path; {
-		case strings.HasSuffix(p, "/_ping"):
-			w.Write([]byte("OK"))
-		case strings.HasSuffix(p, "/version") && podman:
-			json.NewEncoder(w).Encode(map[string]any{"Version": "5.4.2", "Components": []map[string]string{{"Name": "Podman Engine", "Version": "5.4.2"}}})
-		case strings.HasSuffix(p, "/version"):
-			json.NewEncoder(w).Encode(map[string]any{"Version": "29.1.0", "Components": []map[string]string{{"Name": "Engine", "Version": "29.1.0"}}})
-		case strings.HasSuffix(p, "/info"):
-			kernel := "" // this host's: not looked at
-			if name != thisHostName() {
-				kernel = "0.0.0-another"
-			}
-			json.NewEncoder(w).Encode(map[string]any{"ID": "E1", "Name": name, "KernelVersion": kernel, "DockerRootDir": "/r", "SecurityOptions": security})
-		default:
+	version, kernel := dockerVersion, "" // this host's: not looked at
+	if podman {
+		version = podmanVersion
+	}
+	if name != thisHostName() {
+		kernel = "0.0.0-another"
+	}
+	info, _ := json.Marshal(map[string]any{"ID": "E1", "Name": name, "KernelVersion": kernel, "DockerRootDir": "/r", "SecurityOptions": security})
+	return serveEngine(t, "", func(w http.ResponseWriter, r *http.Request) {
+		if !engineMeta(w, r, version, string(info)) {
 			http.Error(w, "no", http.StatusNotFound)
 		}
-	}))
-	t.Cleanup(srv.Close)
-	return "tcp://" + strings.TrimPrefix(srv.URL, "http://")
+	})
 }
 
 // setup offers no engine container machines cannot run on: with only
@@ -158,14 +150,9 @@ func probeEngine(t *testing.T, root string) string {
 	t.Helper()
 	var mu sync.Mutex
 	mounts := map[string]string{} // target: source
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return serveEngine(t, "", func(w http.ResponseWriter, r *http.Request) {
 		switch p := r.URL.Path; {
-		case strings.HasSuffix(p, "/_ping"):
-			w.Write([]byte("OK"))
-		case strings.HasSuffix(p, "/version"):
-			json.NewEncoder(w).Encode(map[string]any{"Version": "29.1.0", "Components": []map[string]string{{"Name": "Engine", "Version": "29.1.0"}}})
-		case strings.HasSuffix(p, "/info"):
-			json.NewEncoder(w).Encode(map[string]any{"ID": "E1", "Name": "outer", "DockerRootDir": "/r"})
+		case engineMeta(w, r, dockerVersion, `{"ID":"E1","Name":"outer","DockerRootDir":"/r"}`):
 		case strings.HasSuffix(p, "/images/json"):
 			json.NewEncoder(w).Encode([]map[string]any{{"Id": "sha256:img"}})
 		case strings.HasSuffix(p, "/containers/create"):
@@ -204,9 +191,7 @@ func probeEngine(t *testing.T, root string) string {
 		default:
 			http.Error(w, "no", http.StatusNotFound)
 		}
-	}))
-	t.Cleanup(srv.Close)
-	return "tcp://" + strings.TrimPrefix(srv.URL, "http://")
+	})
 }
 
 // An engine elsewhere on this kernel is taken if it sees the machine's

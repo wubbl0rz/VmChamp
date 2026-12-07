@@ -17,6 +17,7 @@ import (
 // before netd serves it, and takes no connection before netd claimed
 // the port and listens.
 func TestBindLoopbackHeld(t *testing.T) {
+	t.Parallel()
 	f, port, err := BindLoopback(0)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +45,8 @@ func TestBindLoopbackHeld(t *testing.T) {
 
 // A container's netd killed and started again on its port (the bridge):
 // the dead netd's connections in TIME_WAIT do not keep the port, yet
-// nothing else can bind it while the new socket holds it.
+// nothing else can bind it while the new socket holds it. Not parallel:
+// the port is free a moment, for another test's socket to take.
 func TestBindLoopbackTimeWait(t *testing.T) {
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -102,6 +104,7 @@ func TestBindLoopbackTimeWait(t *testing.T) {
 }
 
 func TestAddForwardFD(t *testing.T) {
+	t.Parallel()
 	ports := NewPorts(t.TempDir())
 	n, err := New(Config{Policy: egress.Internet(), Network: testNet, Ports: ports})
 	if err != nil {

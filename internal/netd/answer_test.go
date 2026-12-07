@@ -90,6 +90,7 @@ func answerAddrs(m *dns.Msg) []string {
 // name with a public address of the other family is NODATA, a CNAME to
 // a LAN name goes. In all the same answers keep their LAN addresses.
 func TestPlainDNSInternetNoPrivateAnswers(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var names []string
 	r := lanResolver{net.DefaultResolver, &mu, &names}
@@ -148,6 +149,7 @@ func TestPlainDNSInternetNoPrivateAnswers(t *testing.T) {
 // host's and the LAN's names go to the host's resolver, over UDP and
 // TCP; netd answers none of them itself.
 func TestPlainDNSAllHostNames(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var names []string
 	r := lanResolver{net.DefaultResolver, &mu, &names}
@@ -188,6 +190,7 @@ func TestPlainDNSAllHostNames(t *testing.T) {
 // TestStripRefused: answers as the host's DNS servers give them (CNAME
 // chains, SVCB hints, records in every section).
 func TestStripRefused(t *testing.T) {
+	t.Parallel()
 	refused := func(a netip.Addr) string { return egress.Special(a) }
 	rr := func(s string) dns.RR {
 		r, err := dns.NewRR(s)
@@ -250,6 +253,7 @@ func (c *pipeConn) Write(p []byte) (int, error) { return c.out.Write(p) }
 // TestHostNamesConnWrite: answers written in pieces, several at once,
 // each goes to the guest whole and stripped.
 func TestHostNamesConnWrite(t *testing.T) {
+	t.Parallel()
 	pc := &pipeConn{}
 	c := &hostNamesConn{Conn: pc, h: &hostNames{lan: func() egress.LANRefuser { return egress.Internet().(egress.LANRefuser) }}}
 	frame := func(s string) []byte {

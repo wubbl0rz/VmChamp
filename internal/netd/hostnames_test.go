@@ -18,6 +18,7 @@ import (
 )
 
 func TestHostOnly(t *testing.T) {
+	t.Parallel()
 	own := func() []netip.Addr {
 		return []netip.Addr{netip.MustParseAddr("203.0.114.9"), netip.MustParseAddr("2a01:4f8::9")}
 	}
@@ -91,6 +92,7 @@ func (r countResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAdd
 // and the LAN's names itself, NXDOMAIN, over UDP and TCP, without asking
 // the host's resolver; other names go to it (LV-3).
 func TestPlainDNSHostNames(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var names []string
 	_, c, l := vm(t, Config{Policy: egress.Internet(), Mode: "internet", upstream: countResolver{net.DefaultResolver, &mu, &names}})

@@ -244,6 +244,7 @@ func gwMAC() net.HardwareAddr {
 }
 
 func TestDHCP(t *testing.T) {
+	t.Parallel()
 	_, c, _ := vm(t, Config{Policy: egress.All()})
 	ch := frames(c)
 	d, err := dhcpv4.NewDiscovery(guestMAC)
@@ -345,6 +346,7 @@ func (fakeResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, 
 }
 
 func TestDNS(t *testing.T) {
+	t.Parallel()
 	_, c, _ := vm(t, Config{Policy: egress.All(), upstream: fakeResolver{net.DefaultResolver}})
 	s := guest(t, c)
 	r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -397,6 +399,7 @@ func roundTrip(t *testing.T, c net.Conn) {
 }
 
 func TestTCP(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	var dialed []netip.AddrPort
 	var mu sync.Mutex
@@ -423,9 +426,13 @@ func TestTCP(t *testing.T) {
 		t.Errorf("dialed %v", dialed)
 	}
 
-	// No alias: nothing answers ARP for it.
-	if _, err := dialGuest(ctx, s, netip.AddrPortFrom(HostAlias, 80)); err == nil {
-		t.Error("reached the host alias")
+	// No alias: nothing answers ARP for it (the guest's probes short:
+	// it gives up after them).
+	nud := stack.DefaultNUDConfigurations()
+	nud.RetransmitTimer = 50 * time.Millisecond
+	s.SetNUDConfigurations(1, ipv4.ProtocolNumber, nud)
+	if _, err := dialGuest(ctx, s, netip.AddrPortFrom(HostAlias, 80)); err == nil || !strings.Contains(err.Error(), "no route to host") {
+		t.Errorf("the host alias: %v, want no route to host", err)
 	}
 	// 192.0.2.1:53: checkNoLAN's DNS canary, reset at once (not dialed).
 	for _, ap := range []string{"192.168.1.1:80", "10.1.2.3:22", "10.0.2.1:22", "192.0.2.1:53"} {
@@ -441,6 +448,7 @@ func TestTCP(t *testing.T) {
 }
 
 func TestHostAlias(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	_, c, _ := vm(t, Config{Policy: egress.All(), HostAlias: true})
 	s := guest(t, c)
@@ -457,6 +465,7 @@ func TestHostAlias(t *testing.T) {
 // TestBulk moves 2 MiB from the host to the guest and back, on a
 // socketpair (writev) and on a net.Pipe (frames copied).
 func TestBulk(t *testing.T) {
+	t.Parallel()
 	data := make([]byte, 2<<20)
 	for i := range data {
 		data[i] = byte(i * 7 / 3)
@@ -511,6 +520,7 @@ func TestBulk(t *testing.T) {
 }
 
 func TestUDP(t *testing.T) {
+	t.Parallel()
 	pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
@@ -564,7 +574,9 @@ type policyFunc func(netip.AddrPort, string) error
 
 func (f policyFunc) VetAddr(ap netip.AddrPort, proto string) error { return f(ap, proto) }
 
+// freePort is a port of 127.0.0.1 that was free a moment ago.
 func freePort(t *testing.T) int {
+	t.Helper()
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -573,7 +585,26 @@ func freePort(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
+// freeLocal is 127.0.0.1 with a free port that listen took: another
+// free port while listen finds its taken (by another test meanwhile).
+func freeLocal(t *testing.T, listen func(local string) error) string {
+	t.Helper()
+	for range 5 {
+		local := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+		err := listen(local)
+		if err == nil {
+			return local
+		}
+		if !strings.Contains(err.Error(), "address already in use") {
+			t.Fatal(err)
+		}
+	}
+	t.Fatal("no free port")
+	return ""
+}
+
 func TestForward(t *testing.T) {
+	t.Parallel()
 	n, c, _ := vm(t, Config{Policy: egress.All()})
 	s := guest(t, c)
 	gl, err := gonet.ListenTCP(s, tcpip.FullAddress{NIC: 1, Addr: addr(GuestIP), Port: 22}, ipv4.ProtocolNumber)
@@ -600,12 +631,13 @@ func TestForward(t *testing.T) {
 	if err := n.ServeControl(ctx, ctl); err != nil {
 		t.Fatal(err)
 	}
-	tcpLocal := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	tcpLocal := freeLocal(t, func(local string) error {
+		_, err := Control(ctx, ctl, "add "+local+"=22")
+		return err
+	})
 	sock := filepath.Join(t.TempDir(), "ssh.sock")
-	for _, spec := range []string{tcpLocal + "=22", sock + "=" + GuestIP.String() + ":22"} {
-		if _, err := Control(ctx, ctl, "add "+spec); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := Control(ctx, ctl, "add "+sock+"="+GuestIP.String()+":22"); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := Control(ctx, ctl, "add "+tcpLocal+"=23"); err == nil {
 		t.Error("added twice")
@@ -661,6 +693,7 @@ type closeWriter interface {
 // TestForwardHalfClose: each side may stop sending and still receive, as
 // ssh and scp need.
 func TestForwardHalfClose(t *testing.T) {
+	t.Parallel()
 	n, c, _ := vm(t, Config{Policy: egress.All()})
 	s := guest(t, c)
 	const size = 1 << 20
@@ -677,14 +710,17 @@ func TestForwardHalfClose(t *testing.T) {
 		read23 <- got
 	})
 	dir := t.TempDir()
-	tcp22 := fmt.Sprintf("127.0.0.1:%d", freePort(t))
-	tcp23 := fmt.Sprintf("127.0.0.1:%d", freePort(t))
-	for _, spec := range []string{tcp22 + "=22", tcp23 + "=23", dir + "/22.sock=22", dir + "/23.sock=23"} {
+	add := func(spec string) error {
 		f, err := ParseForward(spec, testNet)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := n.AddForward(f); err != nil {
+		return n.AddForward(f)
+	}
+	tcp22 := freeLocal(t, func(local string) error { return add(local + "=22") })
+	tcp23 := freeLocal(t, func(local string) error { return add(local + "=23") })
+	for _, spec := range []string{dir + "/22.sock=22", dir + "/23.sock=23"} {
+		if err := add(spec); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -730,30 +766,36 @@ func TestForwardHalfClose(t *testing.T) {
 
 // TestForwardRemoveOpen: removing a forward stops new connections only.
 func TestForwardRemoveOpen(t *testing.T) {
+	t.Parallel()
 	n, c, _ := vm(t, Config{Policy: egress.All()})
 	s := guest(t, c)
 	serveGuest(t, s, 22, func(c *gonet.TCPConn) { io.Copy(c, c) })
-	tcpLocal := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	add := func(local string) error {
+		return n.AddForward(Forward{Local: local, Guest: netip.AddrPortFrom(GuestIP, 22)})
+	}
 	sock := filepath.Join(t.TempDir(), "ssh.sock")
-	for _, a := range [][2]string{{"tcp", tcpLocal}, {"unix", sock}} {
-		if err := n.AddForward(Forward{Local: a[1], Guest: netip.AddrPortFrom(GuestIP, 22)}); err != nil {
+	for _, network := range []string{"tcp", "unix"} {
+		local := sock
+		if network == "tcp" {
+			local = freeLocal(t, add)
+		} else if err := add(local); err != nil {
 			t.Fatal(err)
 		}
-		hc, err := net.Dial(a[0], a[1])
+		hc, err := net.Dial(network, local)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer hc.Close()
 		roundTrip(t, hc)
-		if err := n.RemoveForward(a[1]); err != nil {
+		if err := n.RemoveForward(local); err != nil {
 			t.Fatal(err)
 		}
-		if err := n.RemoveForward(a[1]); err == nil {
+		if err := n.RemoveForward(local); err == nil {
 			t.Error("removed twice")
 		}
-		if c, err := net.Dial(a[0], a[1]); err == nil {
+		if c, err := net.Dial(network, local); err == nil {
 			c.Close()
-			t.Errorf("%s: removed forward still listens", a[1])
+			t.Errorf("%s: removed forward still listens", local)
 		}
 		roundTrip(t, hc)
 	}
@@ -766,6 +808,7 @@ func TestForwardRemoveOpen(t *testing.T) {
 }
 
 func TestParseForward(t *testing.T) {
+	t.Parallel()
 	good := map[string]string{
 		"127.0.0.1:2222=22":            "127.0.0.1:2222=10.0.2.15:22",
 		"/run/a/ssh.sock=10.0.2.15:22": "/run/a/ssh.sock=10.0.2.15:22",
@@ -828,6 +871,7 @@ func icmpFrom(src netip.Addr) func(header.IPv4) bool {
 }
 
 func TestPing(t *testing.T) {
+	t.Parallel()
 	fp := &fakePing{sent: make(chan netip.Addr, 8), replies: make(chan []byte, 8)}
 	_, c, l := vm(t, Config{Policy: egress.Internet(), ping: func() (pingConn, error) { return fp, nil }})
 	ch := frames(c)
@@ -863,6 +907,7 @@ func TestPing(t *testing.T) {
 }
 
 func TestPingEACCES(t *testing.T) {
+	t.Parallel()
 	_, c, l := vm(t, Config{Policy: egress.All(), ping: func() (pingConn, error) {
 		return nil, os.NewSyscallError("socket", syscall.EACCES)
 	}})
@@ -892,6 +937,7 @@ func TestPingEACCES(t *testing.T) {
 }
 
 func TestDenyLog(t *testing.T) {
+	t.Parallel()
 	l, d := &logs{}, &logs{}
 	n, err := New(Config{Policy: egress.Internet(), Log: l.log, Deny: d.log})
 	if err != nil {
@@ -910,6 +956,7 @@ func TestDenyLog(t *testing.T) {
 }
 
 func TestInternet(t *testing.T) {
+	t.Parallel()
 	n, err := New(Config{Policy: egress.Internet()})
 	if err != nil {
 		t.Fatal(err)

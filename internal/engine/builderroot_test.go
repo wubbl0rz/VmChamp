@@ -29,6 +29,7 @@ func sparseTestFile(t *testing.T, path string, size int64, data map[int64]string
 // The root's sum is the content's, holes or zeros alike, and sees a
 // change anywhere.
 func TestBuilderRootSum(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	data := map[int64]string{0: "boot", 3<<20 + 100: "etc", 40 << 20: "end"}
 	sparse := filepath.Join(dir, "sparse.raw")
@@ -122,6 +123,7 @@ func TestCheckBuilderRoot(t *testing.T) {
 // another boot has), of the root's size; dropBuilderOverlays removes them
 // and nothing else of the builder's dir.
 func TestBuilderOverlay(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	img := builderImageIn(dir, "aaaaaaaaaaaa")
 	os.MkdirAll(filepath.Dir(img.Root), 0o755)

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,7 +19,8 @@ import (
 
 // cloneFixture is a cloned project and its "machine": a fake ssh on
 // PATH runs what it is given here, with /work as the directory work,
-// which is set up as plan.Setup sets up a cloned /work.
+// which is set up as plan.Setup sets up a cloned /work. Each test gets
+// its own copy of the files, made once (cloneTemplate).
 func cloneFixture(t *testing.T) (p *project.Project, work, conf string) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -32,6 +34,33 @@ func cloneFixture(t *testing.T) (p *project.Project, work, conf string) {
 		t.Setenv("GIT_"+k+"_EMAIL", "t@example.com")
 	}
 	work = filepath.Join(tmp, "machine")
+	t.Setenv("PATH", filepath.Join(tmp, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("WORK", work)
+	cloneTemplate.once.Do(func() { cloneTemplate.dir = makeCloneTemplate(t) })
+	if cloneTemplate.dir == "" {
+		t.Fatal("no clone fixture")
+	}
+	if err := os.CopyFS(tmp, os.DirFS(cloneTemplate.dir)); err != nil {
+		t.Fatal(err)
+	}
+	return &project.Project{Name: "proj", Dir: filepath.Join(tmp, "proj")}, work, filepath.Join(tmp, "conf")
+}
+
+// cloneTemplate is cloneFixture's files, made once (git takes long to
+// set up), removed after the tests (TestMain).
+var cloneTemplate struct {
+	once sync.Once
+	dir  string
+}
+
+// makeCloneTemplate makes cloneFixture's files in a new dir: bin/ssh,
+// machine (/work) and proj, the project.
+func makeCloneTemplate(t *testing.T) string {
+	tmp, err := os.MkdirTemp("", "vmchamp-clone-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(tmp, "machine")
 	bin := filepath.Join(tmp, "bin")
 	os.Mkdir(bin, 0o755)
 	// ssh -F conf [-o ...] host command: the command, with /work here (cd
@@ -42,8 +71,6 @@ for a; do cmd=$a; done
 cmd=$(printf '%s' "$cmd" | sed -e "s|cd /work|cd $WORK|g" -e "s|'/work'|'$WORK'|g" -e 's/git-upload-pack/git upload-pack/' -e 's/git-receive-pack/git receive-pack/')
 cd "$HOME" && exec sh -c "$cmd"
 `), 0o755)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("WORK", work)
 	os.Mkdir(work, 0o755)
 	// As plan.Setup, without runuser.
 	setup := strings.ReplaceAll(strings.Join(plan.CloneRepo(), "\n"), `runuser -u "$u" -- `, "")
@@ -55,7 +82,7 @@ cd "$HOME" && exec sh -c "$cmd"
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
 	run(t, dir, "git", "add", "a.txt")
 	run(t, dir, "git", "commit", "-q", "-m", "a")
-	return &project.Project{Name: "proj", Dir: dir}, work, filepath.Join(tmp, "conf")
+	return tmp
 }
 
 func run(t *testing.T, dir string, name string, args ...string) string {

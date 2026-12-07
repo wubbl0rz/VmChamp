@@ -235,6 +235,10 @@ func LockAll(ctx context.Context, log io.Writer) (unlock func(), err error) {
 	return unlock, nil
 }
 
+// lockPollMax is the longest pause of a run waiting for a lock between
+// its looks (a var: tests make it short).
+var lockPollMax = 250 * time.Millisecond
+
 // lockSeq tells this process's tickets apart.
 var lockSeq atomic.Int64
 
@@ -283,7 +287,7 @@ func lockFileHow(ctx context.Context, path string, how int, alt func(f *os.File)
 		return nil, false, err
 	}
 	announced, waited := "", false
-	poll := 10 * time.Millisecond // up to 250ms: short holds cost little
+	poll := 10 * time.Millisecond // up to lockPollMax: short holds cost little
 	for {
 		ahead, err := t.ahead()
 		if err != nil {
@@ -337,7 +341,7 @@ func lockFileHow(ctx context.Context, path string, how int, alt func(f *os.File)
 			return nil, false, ctx.Err()
 		case <-time.After(poll):
 		}
-		poll = min(2*poll, 250*time.Millisecond)
+		poll = min(2*poll, lockPollMax)
 	}
 	t.drop()
 	return f, false, nil

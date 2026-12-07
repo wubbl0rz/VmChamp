@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,8 +13,6 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
-
-	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
 // compWords are the candidates of filterComplete for words (the last
@@ -196,9 +193,12 @@ func TestCompletionCoversCLI(t *testing.T) {
 // durations; features' subcommands and names; machine names with their
 // state. bash lists them as "2  (rule)", cut to $COLUMNS, and gives the
 // bare value where one alone fits (bash inserts it) or in a menu
-// completion; zsh and fish describe them their own way. The scripts
-// are those of the real commands; a fake vmchamp (compExe) answers
-// internal complete with what filterComplete gives for a project with rules.
+// completion; zsh and fish describe them their own way. A word of a
+// command's that is another command's name (filter rm, features rm)
+// does not bring in that command's candidates (rm's machine names): the
+// command is the first word (words). The scripts are those of the real
+// commands; a fake vmchamp (compExe) answers internal complete with what
+// filterComplete gives for a project with rules.
 func TestCompletionDescribed(t *testing.T) {
 	p := isolatedProject(t)
 	t.Chdir(p.Dir)
@@ -212,30 +212,19 @@ func TestCompletionDescribed(t *testing.T) {
 	if err := timedAdd(p, io.Discard, "allow name/https example.org:@https", 10*time.Minute, false); err != nil {
 		t.Fatal(err)
 	}
-	dir, bin := t.TempDir(), t.TempDir()
-	old := compExe
-	compExe = filepath.Join(bin, "vmchamp")
-	t.Cleanup(func() { compExe = old })
 	// The fake answers what filterComplete answers here, two machines,
 	// the features.
-	fake, n := "#!/bin/sh\ncase \"$*\" in\n", 0
-	answer := func(args string, out string) {
-		n++
-		f := filepath.Join(dir, fmt.Sprintf("answer%d", n))
-		os.WriteFile(f, []byte(out), 0o644)
-		fake += shq.Quote(args) + ") cat " + shq.Quote(f) + " ;;\n"
-	}
+	answers := map[string]string{machineNames: "app\trunning · ~/src/app · vm\ntool\tstopped · ~/src/tool · container\n"}
 	for _, words := range [][]string{{"rm", ""}, {"rm", "2"}, {"rm", "1"}, {"add", "--at", ""}} {
 		var b strings.Builder
 		filterComplete(context.Background(), &b, words)
-		answer("internal complete filter "+strings.Join(words, " "), b.String())
+		answers["internal complete filter "+strings.Join(words, " ")] = b.String()
 	}
-	answer(machineNames, "app\trunning · ~/src/app · vm\ntool\tstopped · ~/src/tool · container\n")
 	feats := featureCands()
 	var fb strings.Builder
 	writeCands(&fb, feats, "")
-	answer(featureNames, fb.String())
-	os.WriteFile(compExe, []byte(fake+"esac\n"), 0o755)
+	answers[featureNames] = fb.String()
+	fakeCompExe(t, answers)
 	rm := compWords("rm", "")
 	if want := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "t1"}; !slices.Equal(rm, want) {
 		t.Fatalf("filter rm: %q, want %q", rm, want)
@@ -244,29 +233,18 @@ func TestCompletionDescribed(t *testing.T) {
 		t.Fatalf("features: %q", feats)
 	}
 	cmds := compCommands()
+	words := []struct{ line, want, not string }{
+		{"vmchamp rm ", "tool", ""},
+		{"vmchamp filter rm ", "t1", "~/src/"},
+		{"vmchamp filter rm 1 ", "", "~/src/"},
+		{"vmchamp features rm ", feats[0].word, "~/src/"},
+	}
 
 	t.Run("bash", func(t *testing.T) {
-		if _, err := exec.LookPath("bash"); err != nil {
-			t.Skip("no bash")
-		}
-		var b strings.Builder
-		if err := bashCompletion(&b, cmds); err != nil {
-			t.Fatal(err)
-		}
-		script := filepath.Join(dir, "vmchamp.bash")
-		os.WriteFile(script, []byte(b.String()), 0o644)
+		script := bashScript(t, cmds)
 		complete := func(line string, env ...string) []string {
 			t.Helper()
-			cmd := exec.Command("bash", "--norc", "--noprofile", "-c", `source "$1"
-read -ra COMP_WORDS <<<"$2"; [[ $2 == *" " ]] && COMP_WORDS+=("")
-COMP_CWORD=$((${#COMP_WORDS[@]} - 1)) COMP_LINE=$2 COMP_POINT=${#2}; _vmchamp; printf '%s\n' "${COMPREPLY[@]}"`, "bash", script, line)
-			cmd.Dir = p.Dir
-			cmd.Env = append(os.Environ(), env...)
-			out, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%q: %v\n%s", line, err, out)
-			}
-			return strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+			return bashComplete(t, script, p.Dir, env, line)[0]
 		}
 		got := complete("vmchamp filter rm ", "COLUMNS=200")
 		if len(got) != len(rm) || got[0] != "1   (allow name/https pypi.org:@https)" ||
@@ -295,8 +273,8 @@ COMP_CWORD=$((${#COMP_WORDS[@]} - 1)) COMP_LINE=$2 COMP_POINT=${#2}; _vmchamp; p
 				t.Errorf("COLUMNS=40: %q is %d wide", l, n)
 			}
 		}
-		if narrow[9] != "10  (allow name/https host10.example…)" {
-			t.Errorf("COLUMNS=40: %q", narrow[9])
+		if len(narrow) < 10 || narrow[9] != "10  (allow name/https host10.example…)" {
+			t.Errorf("COLUMNS=40: %q", narrow)
 		}
 		width := len(slices.MaxFunc(feats, func(a, b cand) int { return len(a.word) - len(b.word) }).word)
 		for _, c := range []struct{ line, want string }{
@@ -321,21 +299,13 @@ COMP_CWORD=$((${#COMP_WORDS[@]} - 1)) COMP_LINE=$2 COMP_POINT=${#2}; _vmchamp; p
 				t.Errorf("%q: %q, want only %s", c.line, got, c.want)
 			}
 		}
+		for _, c := range words {
+			checkHits(t, c.line, strings.Join(complete(c.line), "\n"), c.want, c.not)
+		}
 	})
 
 	t.Run("zsh", func(t *testing.T) {
-		zsh, err := exec.LookPath("zsh")
-		if err != nil {
-			t.Skip("no zsh")
-		}
-		var b strings.Builder
-		if err := zshCompletion(&b, cmds); err != nil {
-			t.Fatal(err)
-		}
-		os.WriteFile(filepath.Join(dir, "_vmchamp"), []byte(b.String()), 0o644)
-		os.WriteFile(filepath.Join(dir, "init.zsh"), []byte(zshCompInit), 0o644)
-		os.WriteFile(filepath.Join(dir, "drive.zsh"), []byte(zshDrive), 0o644)
-		for i, c := range []struct{ line, want, not string }{
+		cases := []struct{ line, want, not string }{
 			{"vmchamp filter rm ", "2   -- allow name/http @debian:@http  # for the mirrors", "allow\n"},
 			{"vmchamp filter rm ", "10  -- allow name/https host10.example.com:@https", ""},
 			{"vmchamp filter rm ", "t1  -- allow name/https example.org:@https · timed, ", ""},
@@ -348,62 +318,19 @@ COMP_CWORD=$((${#COMP_WORDS[@]} - 1)) COMP_LINE=$2 COMP_POINT=${#2}; _vmchamp; p
 			// A mode or a machine: one spec (_arguments refuses two).
 			{"vmchamp network ", "app       -- running · ~/src/app · vm", ""},
 			{"vmchamp network ", "all       -- " + networkModeDescs["all"], ""},
-		} {
-			hits := filepath.Join(dir, fmt.Sprintf("hits-%d", i))
-			cmd := exec.Command(zsh, "-f", filepath.Join(dir, "drive.zsh"))
-			cmd.Dir = p.Dir
-			cmd.Env = append(os.Environ(), "ZSH="+zsh, "MODE=source", "DIR="+dir, "HITS="+hits, "LINE="+c.line)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				if cmd.ProcessState.ExitCode() == 3 {
-					t.Skip("zsh without zpty")
-				}
-				t.Fatalf("%q: %v\n%s", c.line, err, out)
-			}
-			if _, err := os.Stat(hits + ".nocompinit"); err == nil {
-				t.Skipf("%s: compinit not found in its fpath", zsh)
-			}
-			got, _ := os.ReadFile(hits)
-			if !strings.Contains(string(got), c.want) {
-				t.Errorf("%q: no %q in:\n%s", c.line, c.want, got)
-			}
-			if c.not != "" && strings.Contains(string(got), c.not) {
-				t.Errorf("%q: unwanted %q in:\n%s", c.line, c.not, got)
-			}
+		}
+		cases = append(cases, words...)
+		var lines []string
+		for _, c := range cases {
+			lines = append(lines, c.line)
+		}
+		for i, got := range zshComplete(t, cmds, "source", p.Dir, lines...) {
+			checkHits(t, cases[i].line, got, cases[i].want, cases[i].not)
 		}
 	})
 
 	t.Run("fish", func(t *testing.T) {
-		fish, err := exec.LookPath("fish")
-		if err != nil {
-			t.Skip("no fish")
-		}
-		var b strings.Builder
-		if err := fishCompletion(&b, cmds); err != nil {
-			t.Fatal(err)
-		}
-		script := filepath.Join(dir, "vmchamp.fish")
-		os.WriteFile(script, []byte(b.String()), 0o644)
-		complete := func(line string) []string {
-			t.Helper()
-			cmd := exec.Command(fish, "--no-config", "-c", "source $argv[1]; complete -C $argv[2]", script, line)
-			cmd.Dir = p.Dir
-			cmd.Env = append(os.Environ(), "HOME="+dir, "XDG_CONFIG_HOME="+dir, "XDG_DATA_HOME="+dir)
-			out, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%q: %v\n%s", line, err, out)
-			}
-			return strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
-		}
-		got := complete("vmchamp filter rm ")
-		var words []string
-		for _, l := range got {
-			w, _, _ := strings.Cut(l, "\t")
-			words = append(words, w)
-		}
-		if !slices.Equal(words, rm) || got[1] != "2\tallow name/http @debian:@http  # for the mirrors" {
-			t.Errorf("filter rm (in order, described): %q", got)
-		}
-		for _, c := range []struct{ line, want string }{
+		cases := []struct{ line, want string }{
 			{"vmchamp filter rm 2", "2\tallow name/http @debian:@http  # for the mirrors"},
 			{"vmchamp filter add --at ", "1\tbefore: allow name/https pypi.org:@https"},
 			{"vmchamp network ", "internet\t" + networkModeDescs["internet"]},
@@ -411,10 +338,31 @@ COMP_CWORD=$((${#COMP_WORDS[@]} - 1)) COMP_LINE=$2 COMP_POINT=${#2}; _vmchamp; p
 			{"vmchamp features ", "test\t" + featuresSubDescs["test"]},
 			{"vmchamp features edit ", feats[0].word + "\t" + feats[0].desc},
 			{"vmchamp start ", "tool\tstopped · ~/src/tool · container"},
-		} {
-			if got := complete(c.line); !slices.Contains(got, c.want) {
+		}
+		lines := []string{"vmchamp filter rm "}
+		for _, c := range cases {
+			lines = append(lines, c.line)
+		}
+		for _, c := range words {
+			lines = append(lines, c.line)
+		}
+		outs := fishComplete(t, cmds, p.Dir, lines...)
+		got := strings.Split(strings.TrimSuffix(outs[0], "\n"), "\n")
+		var rmWords []string
+		for _, l := range got {
+			w, _, _ := strings.Cut(l, "\t")
+			rmWords = append(rmWords, w)
+		}
+		if !slices.Equal(rmWords, rm) || got[1] != "2\tallow name/http @debian:@http  # for the mirrors" {
+			t.Errorf("filter rm (in order, described): %q", got)
+		}
+		for i, c := range cases {
+			if got := strings.Split(strings.TrimSuffix(outs[1+i], "\n"), "\n"); !slices.Contains(got, c.want) {
 				t.Errorf("%q: no %q in %q", c.line, c.want, got)
 			}
+		}
+		for i, c := range words {
+			checkHits(t, c.line, outs[1+len(cases)+i], c.want, c.not)
 		}
 	})
 }

@@ -3,6 +3,7 @@ package settings
 import (
 	"bufio"
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,171 +14,117 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
+// Each row's ←→ (space as →) and what is typed, one after another from
+// the state before (from, if any): linux picks the family at its first
+// version, version within it; a custom size goes → to the next size with
+// at least its cpus and memory, ← the next with at most, none: it stays;
+// the host (16 CPUs, 32 GiB: 30 GiB at most, 2 GiB stay free) caps cpus
+// and memory, MaxDiskGiB disk. Where they stop: TestRowStops.
 func TestRows(t *testing.T) {
 	h := Host{CPUs: 16, MemMiB: 32768, GitName: "A", GitEmail: "a@b"}
 	s := Proposal(Defaults(h), h)
-	rows := map[string]func(int){}
-	all := Rows(&s, h)
-	for _, r := range append(all, rowNamed(all, "advanced").Sub...) {
-		rows[r.Label] = r.Move
-	}
-	linux := rowNamed(all, "linux")
-	// linux picks the family at its first version, version within it;
-	// both stop at their ends.
-	if err := linux.Set("ubuntu"); err != nil || s.Distro != "ubuntu" {
-		t.Errorf("typed ubuntu: %s, %v", s.Distro, err)
-	}
-	if rows["version"](-1); s.Distro != "ubuntu" {
-		t.Errorf("version ← from the first, ubuntu: %s", s.Distro)
-	}
-	if rows["version"](1); s.Distro != "ubuntu24" {
-		t.Errorf("version → from ubuntu: %s", s.Distro)
-	}
-	rows["version"](1)
-	if rows["version"](1); s.Distro != "ubuntu22" {
-		t.Errorf("version → past the last, ubuntu22: %s", s.Distro)
-	}
-	if rows["linux"](-1); s.Distro != "debian" {
-		t.Errorf("linux ← from ubuntu22: %s", s.Distro)
-	}
-	if rows["linux"](-1); s.Distro != "debian" {
-		t.Errorf("linux ← from the first, debian: %s", s.Distro)
-	}
-	if err := linux.Set("alma8"); err != nil || s.Distro != "alma8" {
-		t.Errorf("typed alma8: %s, %v", s.Distro, err)
-	}
-	if rows["version"](1); s.Distro != "alma8" {
-		t.Errorf("version → from the last, alma8: %s", s.Distro)
-	}
-	if rows["linux"](1); s.Distro != "arch" {
-		t.Errorf("linux → from rhel: %s", s.Distro)
-	}
-	if rows["linux"](1); s.Distro != "arch" {
-		t.Errorf("linux → from the last, arch: %s", s.Distro)
-	}
-	// The family arch starts at Arch Linux, CachyOS next.
-	if err := linux.Set("arch"); err != nil || s.Distro != "arch" {
-		t.Errorf("typed arch: %s, %v", s.Distro, err)
-	}
-	if rows["version"](1); s.Distro != "cachyos" {
-		t.Errorf("version → from arch: %s", s.Distro)
-	}
-	if err := linux.Set("alma10"); err != nil {
-		t.Fatal(err)
-	}
-	if err := linux.Set("centos7"); err == nil || s.Distro != "alma10" {
-		t.Errorf("typed centos7: %s, %v", s.Distro, err)
-	}
-	if err := linux.Set("windows"); err == nil || s.Distro != "alma10" {
-		t.Errorf("typed windows: %s, %v", s.Distro, err)
-	}
-	ps := Presets(h)
-	if names := []string{ps[0].Name, ps[len(ps)-1].Name}; names[0] != "small" || names[1] != "max" {
-		t.Fatalf("presets %v", ps)
-	}
-	// The sizes stop at small and max.
-	s.CPUs, s.MemMiB = ps[0].CPUs, ps[0].MemMiB
-	if rows["size"](-1); s.CPUs != ps[0].CPUs || s.MemMiB != ps[0].MemMiB {
-		t.Errorf("size ← from small: %d CPUs, %d MiB", s.CPUs, s.MemMiB)
-	}
-	top := ps[len(ps)-1]
-	s.CPUs, s.MemMiB = top.CPUs, top.MemMiB
-	if rows["size"](1); s.CPUs != top.CPUs || s.MemMiB != top.MemMiB {
-		t.Errorf("size → from max: %d CPUs, %d MiB", s.CPUs, s.MemMiB)
-	}
-	// custom: → the next size with at least its cpus and memory, ← the
-	// next with at most; none: it stays.
-	for _, tc := range []struct {
-		cpus, mem, d      int
-		wantCPUs, wantMem int
+	move := func(d int) func(ui.Row) error { return func(r ui.Row) error { r.Move(d); return nil } }
+	set := func(v string) func(ui.Row) error { return func(r ui.Row) error { return r.Set(v) } }
+	distro := func() any { return s.Distro }
+	size := func() any { return [2]int{s.CPUs, s.MemMiB} }
+	cpus := func() any { return s.CPUs }
+	mem := func() any { return s.MemMiB }
+	disk := func() any { return s.DiskGiB }
+	at := func(d string) func() { return func() { s.Distro = d } }
+	custom := func(c, m int) func() { return func() { s.CPUs, s.MemMiB = c, m } }
+	for i, tc := range []struct {
+		label string
+		from  func()
+		do    func(ui.Row) error
+		err   string // in the error; "" none
+		got   func() any
+		want  any
 	}{
-		{3, 5000, 1, 4, 8192},   // medium
-		{3, 5000, -1, 2, 4096},  // small
-		{6, 8192, 1, 8, 16384},  // large
-		{6, 8192, -1, 4, 8192},  // medium
-		{8, 4096, 1, 8, 16384},  // large: as many cpus, more memory
-		{8, 4096, -1, 2, 4096},  // small: medium has more memory
-		{1, 4096, -1, 1, 4096},  // none smaller
-		{16, 4096, 1, 16, 4096}, // none bigger: the host's 16 CPUs, max has 15
-		{3, 5000, 0, 4, 8192},   // space as →
+		{"linux", nil, set("ubuntu"), "", distro, "ubuntu"},
+		{"version", nil, move(1), "", distro, "ubuntu24"},
+		{"linux", at("ubuntu22"), move(-1), "", distro, "debian"},
+		{"linux", nil, set("alma8"), "", distro, "alma8"},
+		{"linux", nil, move(1), "", distro, "arch"}, // from rhel
+		{"linux", nil, set("arch"), "", distro, "arch"},
+		{"version", nil, move(1), "", distro, "cachyos"}, // Arch Linux, CachyOS next
+		{"linux", at("alma10"), set("centos7"), "centos7", distro, "alma10"},
+		{"linux", nil, set("windows"), "windows", distro, "alma10"},
+		{"size", custom(3, 5000), move(1), "", size, [2]int{4, 8192}},   // medium
+		{"size", custom(3, 5000), move(-1), "", size, [2]int{2, 4096}},  // small
+		{"size", custom(6, 8192), move(1), "", size, [2]int{8, 16384}},  // large
+		{"size", custom(6, 8192), move(-1), "", size, [2]int{4, 8192}},  // medium
+		{"size", custom(8, 4096), move(1), "", size, [2]int{8, 16384}},  // large: as many cpus, more memory
+		{"size", custom(8, 4096), move(-1), "", size, [2]int{2, 4096}},  // small: medium has more memory
+		{"size", custom(1, 4096), move(-1), "", size, [2]int{1, 4096}},  // none smaller
+		{"size", custom(16, 4096), move(1), "", size, [2]int{16, 4096}}, // none bigger: max has 15 CPUs
+		{"size", custom(3, 5000), move(0), "", size, [2]int{4, 8192}},   // space as →
+		{"disk", func() { s.DiskGiB = 22 }, move(1), "", disk, 25},
+		{"disk", nil, move(-1), "", disk, 20},
+		{"memory", func() { s.MemMiB = 2048 }, move(-1), "", mem, 1792},
+		{"memory", func() { s.MemMiB = 29 << 10 }, move(1), "", mem, 30 << 10},
+		{"memory", nil, set("31g"), "at most", mem, 30 << 10},
+		{"memory", nil, set("100000"), "at most", mem, 30 << 10},
+		{"cpus", func() { s.CPUs = 16 }, set("64"), "at most 16", cpus, 16},
+		{"cpus", nil, set("12"), "", cpus, 12},
+		{"disk", func() { s.DiskGiB = MaxDiskGiB }, set("20000"), "at most 2048 GiB", disk, MaxDiskGiB},
 	} {
-		s.CPUs, s.MemMiB = tc.cpus, tc.mem
-		if rows["size"](tc.d); s.CPUs != tc.wantCPUs || s.MemMiB != tc.wantMem {
-			t.Errorf("size %+d from custom %d CPUs, %d MiB: %d, %d", tc.d, tc.cpus, tc.mem, s.CPUs, s.MemMiB)
+		if tc.from != nil {
+			tc.from()
+		}
+		err := tc.do(rowNamed(Rows(&s, h), tc.label))
+		if tc.err == "" && err != nil || tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)) {
+			t.Errorf("%d %s: error %v, want %q", i, tc.label, err, tc.err)
+		}
+		if got := tc.got(); got != tc.want {
+			t.Errorf("%d %s: %v, want %v", i, tc.label, got, tc.want)
 		}
 	}
-	// cpus stops at 1 and the host's.
-	s.CPUs = 1
-	if rows["cpus"](-1); s.CPUs != 1 {
-		t.Errorf("cpus ← from 1: %d", s.CPUs)
-	}
-	s.DiskGiB = 22
-	if rows["disk"](1); s.DiskGiB != 25 {
-		t.Errorf("disk → from 22: %d", s.DiskGiB)
-	}
-	rows["disk"](-1)
-	if s.DiskGiB != 20 {
-		t.Errorf("disk ← from 25: %d", s.DiskGiB)
-	}
-	rows["disk"](-1)
-	rows["disk"](-1)
-	if s.DiskGiB != minDiskGiB {
-		t.Errorf("disk below the least: %d", s.DiskGiB)
-	}
-	s.MemMiB = 2048
-	if rows["memory"](-1); s.MemMiB != 1792 {
-		t.Errorf("memory ← from 2 GiB: %d", s.MemMiB)
-	}
-	// The host has 32 GiB: 30 GiB at most, 2 GiB stay free.
-	s.MemMiB = 29 << 10
-	rows["memory"](1)
-	if rows["memory"](1); s.MemMiB != 30<<10 {
-		t.Errorf("memory → to the cap: %d", s.MemMiB)
-	}
-	if r := rowNamed(Rows(&s, h), "memory"); !strings.HasPrefix(r.Note(), "max") {
+	// At the cap, memory says so.
+	if r := rowNamed(Rows(&s, h), "memory"); s.MemMiB != 30<<10 || !strings.HasPrefix(r.Note(), "max") {
 		t.Errorf("memory at the cap: note %q", r.Note())
-	}
-	if err := rowNamed(Rows(&s, h), "memory").Set("31g"); err == nil || s.MemMiB != 30<<10 {
-		t.Errorf("typed 31g on a 32 GiB host: %d, %v", s.MemMiB, err)
-	}
-	// cpus: up to the host's 16, by → and typed.
-	s.CPUs = 15
-	rows["cpus"](1)
-	if rows["cpus"](1); s.CPUs != 16 {
-		t.Errorf("cpus → past the host's: %d", s.CPUs)
-	}
-	if err := rowNamed(Rows(&s, h), "cpus").Set("64"); err == nil || s.CPUs != 16 || !strings.Contains(err.Error(), "at most 16") {
-		t.Errorf("typed 64 cpus on a 16 CPU host: %d, %v", s.CPUs, err)
-	}
-	if err := rowNamed(Rows(&s, h), "cpus").Set("12"); err != nil || s.CPUs != 12 {
-		t.Errorf("typed 12 cpus: %d, %v", s.CPUs, err)
-	}
-	// disk: up to MaxDiskGiB, by → and typed.
-	s.DiskGiB = MaxDiskGiB - 1
-	rows["disk"](1)
-	if rows["disk"](1); s.DiskGiB != MaxDiskGiB {
-		t.Errorf("disk → past the most: %d", s.DiskGiB)
-	}
-	if err := rowNamed(Rows(&s, h), "disk").Set("20000"); err == nil || s.DiskGiB != MaxDiskGiB || !strings.Contains(err.Error(), "at most 2048 GiB") {
-		t.Errorf("typed 20000 GiB: %d, %v", s.DiskGiB, err)
-	}
-	// memory typed: the cap holds as for →.
-	if err := rowNamed(Rows(&s, h), "memory").Set("100000"); err == nil || s.MemMiB != 30<<10 {
-		t.Errorf("typed 100000 MiB on a 32 GiB host: %d, %v", s.MemMiB, err)
-	}
-	s.MemMiB = minMemMiB
-	if rows["memory"](-1); s.MemMiB != minMemMiB {
-		t.Errorf("memory ← from the least: %d", s.MemMiB)
 	}
 }
 
 // Every row's ←→ stop at its first and last value: a yes/no row's ←
 // is no, → yes, space the other; clipboard goes no, quiet, yes; the
-// backend vm, docker.
+// backend vm, docker; from the first or last linux, version, size,
+// cpus (1, the host's), memory (the least, the host's cap) and disk
+// (the least, MaxDiskGiB) a step further changes nothing.
 func TestRowStops(t *testing.T) {
-	h := Host{CPUs: 8, MemMiB: 16384, GitName: "A", GitEmail: "a@b", VMs: true, Engine: true, Git: true,
+	h := Host{CPUs: 16, MemMiB: 32768, GitName: "A", GitEmail: "a@b", VMs: true, Engine: true, Git: true,
 		Features: []FeatureChoice{{Name: "build", Summary: "b"}}}
 	s := Proposal(Defaults(h), h)
+	ps := Presets(h)
+	if names := []string{ps[0].Name, ps[len(ps)-1].Name}; names[0] != "small" || names[1] != "max" {
+		t.Fatalf("presets %v", ps)
+	}
+	small, top := ps[0], ps[len(ps)-1]
+	for _, tc := range []struct {
+		label string
+		from  func()
+		d     int
+	}{
+		{"linux", func() { s.Distro = "debian" }, -1},
+		{"linux", func() { s.Distro = "arch" }, 1},
+		{"version", func() { s.Distro = "ubuntu" }, -1},
+		{"version", func() { s.Distro = "ubuntu22" }, 1},
+		{"version", func() { s.Distro = "alma8" }, 1},
+		{"size", func() { s.CPUs, s.MemMiB = small.CPUs, small.MemMiB }, -1},
+		{"size", func() { s.CPUs, s.MemMiB = top.CPUs, top.MemMiB }, 1},
+		{"cpus", func() { s.CPUs = 1 }, -1},
+		{"cpus", func() { s.CPUs = 16 }, 1},
+		{"memory", func() { s.MemMiB = minMemMiB }, -1},
+		{"memory", func() { s.MemMiB = 30 << 10 }, 1},
+		{"disk", func() { s.DiskGiB = minDiskGiB }, -1},
+		{"disk", func() { s.DiskGiB = MaxDiskGiB }, 1},
+	} {
+		tc.from()
+		before := s
+		if rowNamed(Rows(&s, h), tc.label).Move(tc.d); !reflect.DeepEqual(s, before) {
+			t.Errorf("%s %+d from the end: %+v, was %+v", tc.label, tc.d, s, before)
+		}
+	}
+	s = Proposal(Defaults(h), h)
 	rows := Rows(&s, h)
 	for _, label := range []string{"sudo", "git", "ssh_agent", "nested", "clone", "build"} {
 		r := rowNamed(rows, label)
@@ -335,10 +282,8 @@ func TestNetworkRow(t *testing.T) {
 		t.Errorf("docker internet: %q, %v", s.Network, err)
 	}
 	network.Set("closed")
-	for _, old := range []string{"lan", "proxy"} {
-		if err := network.Set(old); err == nil || s.Network != engine.NetClosed {
-			t.Errorf("docker %s: %q, %v", old, s.Network, err)
-		}
+	if err := network.Set("nope"); err == nil || s.Network != engine.NetClosed {
+		t.Errorf("docker nope: %q, %v", s.Network, err)
 	}
 	// closed stays across the backends.
 	if err := backend.Set("vm"); err != nil || s.Network != engine.NetClosed {

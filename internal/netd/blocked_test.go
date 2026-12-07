@@ -15,6 +15,7 @@ import (
 // What filtered refuses is recorded with the line that would allow it,
 // and served on the control socket: the record, live, cleared.
 func TestBlockedRecord(t *testing.T) {
+	t.Parallel()
 	echo := echoTCP(t)
 	dial := func(ctx context.Context, network string, ap netip.AddrPort) (net.Conn, error) {
 		return dialNet(ctx, network, echo.Addr().(*net.TCPAddr).AddrPort())
@@ -113,6 +114,7 @@ func TestBlockedRecord(t *testing.T) {
 
 // Without a record (a mode but filtered) blocked is an error.
 func TestBlockedNone(t *testing.T) {
+	t.Parallel()
 	n, _, _ := vm(t, Config{Policy: filter(t, "allow name/https ok.test:@https\n")})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

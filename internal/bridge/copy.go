@@ -40,7 +40,7 @@ func (s *server) copy(id string) error {
 		return err
 	}
 	// Each read is an ssh: as many as editors started.
-	if !s.opens.allow(time.Now()) {
+	if !s.opens.allow(s.now()) {
 		err := errors.New("too many requests, try again in a moment")
 		s.log.requestf("dropped copy request %s: %v", id, err)
 		return err
@@ -73,11 +73,7 @@ func (s *server) copy(id string) error {
 	}
 	// Only what would go into the clipboard counts: a refused text
 	// changed nothing.
-	now := time.Now
-	if s.c.Now != nil {
-		now = s.c.Now
-	}
-	if !s.copies.allow(now()) {
+	if !s.copies.allow(s.now()) {
 		err := fmt.Errorf("too many copies, one every %s at most: try again in a moment", time.Duration(float64(time.Second)/CopyRate))
 		s.log.requestf("dropped copy request %s: %v", id, err)
 		return err

@@ -44,9 +44,7 @@ func TestImageItems(t *testing.T) {
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	day := int64(24 * 3600)
 	imgs := []docker.APIImages{
-		{RepoTags: []string{"vmchamp-app:latest"}, Size: 1 << 30, Labels: map[string]string{plan.LegacyImageLabel: "x"}},
-		{RepoTags: []string{plan.LegacyStateRepo + ":web", "other:1"}, Size: 1 << 30},
-		{RepoTags: []string{plan.LayerRepo + ":abc"}, Size: 1 << 30}, // a feature layer: no old image
+		{RepoTags: []string{plan.LayerRepo + ":abc"}, Size: 1 << 30}, // a feature layer: not counted
 		{RepoTags: []string{plan.BaseRepo + ":abc"}, Size: 512 << 20, Created: now.Unix() - 9*day},
 		{RepoTags: []string{plan.BaseRepo + ":def"}, Size: 512 << 20, Created: now.Unix() - 1*day},
 		{RepoTags: []string{"<none>:<none>"}, Size: 100 << 20},
@@ -59,7 +57,6 @@ func TestImageItems(t *testing.T) {
 		status        Status
 		hint          string
 	}{
-		{"old project images", "2 (2.0 GiB) · an older vmchamp built one per project", Warn, "vmchamp self repair"},
 		{"base images", "2 (1.0 GiB) · oldest built 9d ago", Warn, "vmchamp self rebuild"},
 		{"dangling images", "2 (200 MiB)", Info, "docker image prune · frees 200 MiB, of all untagged images, not only vmchamp's"},
 	}
@@ -73,7 +70,7 @@ func TestImageItems(t *testing.T) {
 		}
 	}
 	// A fresh base, nothing dangling: just the count.
-	if its := imageItems(imgs[4:5], now); len(its) != 1 || its[0].Status != Info || its[0].Hint != "" || its[0].Brief != "1 base image" {
+	if its := imageItems(imgs[2:3], now); len(its) != 1 || its[0].Status != Info || its[0].Hint != "" || its[0].Brief != "1 base image" {
 		t.Errorf("fresh: %+v", its)
 	}
 	if its := imageItems(nil, now); len(its) != 0 {
@@ -87,17 +84,6 @@ func TestImageItems(t *testing.T) {
 	}
 	if its := imageItems(podman, now); len(its) != 1 || its[0].Brief != "2 base images" {
 		t.Errorf("podman: %+v", its)
-	}
-}
-
-func TestOldCachesItem(t *testing.T) {
-	vols := []docker.Volume{{Name: plan.OldCaches[1]}, {Name: "unrelated"}}
-	it, ok := oldCachesItem(vols)
-	if !ok || it.Status != Warn || it.Detail != plan.OldCaches[1]+" · no longer used" || !strings.HasPrefix(it.Hint, "vmchamp self repair") {
-		t.Errorf("got %+v, %v", it, ok)
-	}
-	if _, ok := oldCachesItem([]docker.Volume{{Name: "unrelated"}}); ok {
-		t.Error("no old cache, but an item")
 	}
 }
 
@@ -117,7 +103,7 @@ func TestStartHint(t *testing.T) {
 var fakeSecurity []string
 
 // fakeEngine answers the few Docker API calls Engine makes.
-func fakeEngine(t *testing.T, imgs []docker.APIImages, vols []docker.Volume) string {
+func fakeEngine(t *testing.T, imgs []docker.APIImages) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch p := r.URL.Path; {
@@ -129,8 +115,6 @@ func fakeEngine(t *testing.T, imgs []docker.APIImages, vols []docker.Volume) str
 			json.NewEncoder(w).Encode(map[string]any{"OSType": "linux", "SecurityOptions": fakeSecurity})
 		case strings.HasSuffix(p, "/images/json"):
 			json.NewEncoder(w).Encode(imgs)
-		case strings.HasSuffix(p, "/volumes"):
-			json.NewEncoder(w).Encode(map[string]any{"Volumes": vols})
 		default:
 			t.Errorf("unexpected %s %s", r.Method, p)
 			http.Error(w, "no", http.StatusNotFound)
@@ -144,9 +128,7 @@ func fakeEngine(t *testing.T, imgs []docker.APIImages, vols []docker.Volume) str
 }
 
 func TestEngineHost(t *testing.T) {
-	host := fakeEngine(t,
-		[]docker.APIImages{{RepoTags: []string{"vmchamp-app:latest"}, Size: 1 << 30, Labels: map[string]string{plan.LegacyImageLabel: "x"}}, {Size: 1 << 20}},
-		[]docker.Volume{{Name: plan.OldCaches[0]}})
+	host := fakeEngine(t, []docker.APIImages{{Size: 1 << 20}})
 	t.Setenv("DOCKER_HOST", host)
 	s := Engine(&Env{Ctx: context.Background()})
 	got := map[string]Item{}
@@ -156,14 +138,8 @@ func TestEngineHost(t *testing.T) {
 	if it := got["container engine"]; it.Status != OK || it.Brief != "docker 27.3.1" {
 		t.Errorf("engine: %+v", it)
 	}
-	if it := got["old project images"]; !strings.HasPrefix(it.Detail, "1 (1.0 GiB)") {
-		t.Errorf("images: %+v", it)
-	}
 	if it := got["dangling images"]; !strings.Contains(it.Hint, "docker image prune") {
 		t.Errorf("dangling: %+v", it)
-	}
-	if it := got["old package caches"]; it.Status != Warn || !strings.HasPrefix(it.Detail, plan.OldCaches[0]) {
-		t.Errorf("caches: %+v", it)
 	}
 	if it, ok := got["SELinux"]; ok {
 		t.Errorf("SELinux without it: %+v", it)
@@ -171,7 +147,7 @@ func TestEngineHost(t *testing.T) {
 	// An engine on an SELinux host: machines run with label=disable.
 	fakeSecurity = []string{"name=seccomp,profile=builtin", "name=selinux"}
 	defer func() { fakeSecurity = nil }()
-	t.Setenv("DOCKER_HOST", fakeEngine(t, nil, nil))
+	t.Setenv("DOCKER_HOST", fakeEngine(t, nil))
 	found := false
 	for _, it := range Engine(&Env{Ctx: context.Background()}).Items {
 		if it.Label == "SELinux" {
@@ -194,7 +170,7 @@ func TestEngineRefused(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	fakeSecurity = []string{"name=seccomp,profile=builtin", "name=rootless"}
 	defer func() { fakeSecurity = nil }()
-	t.Setenv("DOCKER_HOST", fakeEngine(t, nil, nil))
+	t.Setenv("DOCKER_HOST", fakeEngine(t, nil))
 	item := func(backend string) (Item, bool) {
 		for _, it := range Engine(&Env{Ctx: context.Background(), Backend: backend}).Items {
 			if it.Label == "container machines" {
@@ -219,7 +195,7 @@ func TestEngineRefused(t *testing.T) {
 func TestEngineVM(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // not the host's running builder
-	t.Setenv("DOCKER_HOST", fakeEngine(t, nil, nil))
+	t.Setenv("DOCKER_HOST", fakeEngine(t, nil))
 	labels := func(s Section) string {
 		var l []string
 		for _, it := range s.Items {

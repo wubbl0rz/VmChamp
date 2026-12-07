@@ -74,7 +74,7 @@ func TestSSHUp(t *testing.T) {
 		t.Errorf("sshd: %v", err)
 	}
 	start := time.Now()
-	if err := SSHUp(ctx, portMachine(listen(t, "")), 300*time.Millisecond); err == nil || time.Since(start) > 2*time.Second {
+	if err := SSHUp(ctx, portMachine(listen(t, "")), 50*time.Millisecond); err == nil || time.Since(start) > 2*time.Second {
 		t.Errorf("silent port: %v after %v", err, time.Since(start))
 	}
 	if err := SSHUp(ctx, portMachine(listen(t, "HTTP/1.1 400\r\n")), time.Second); err == nil {
@@ -83,40 +83,31 @@ func TestSSHUp(t *testing.T) {
 }
 
 func TestWaitSSH(t *testing.T) {
-	// sshd comes up only after a while, on a port taken until then.
+	defer func(p, try time.Duration) { waitSSHPoll, waitSSHTry = p, try }(waitSSHPoll, waitSSHTry)
+	waitSSHPoll, waitSSHTry = 10*time.Millisecond, 50*time.Millisecond
+	// sshd comes up only after a while: until then the port takes
+	// connections and closes them (a forward with nothing behind it).
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := l.Addr().String()
-	port := l.Addr().(*net.TCPAddr).Port
-	l.Close()
-	up := make(chan net.Listener, 1)
-	defer func() {
-		if l := <-up; l != nil {
-			l.Close()
-		}
-	}()
+	defer l.Close()
 	go func() {
-		time.Sleep(700 * time.Millisecond)
-		l, err := net.Listen("tcp", addr)
-		up <- l
-		if err != nil {
-			return
-		}
-		for {
+		for n := 0; ; n++ {
 			c, err := l.Accept()
 			if err != nil {
 				return
 			}
-			c.Write([]byte("SSH-2.0-x\r\n"))
+			if n >= 3 {
+				c.Write([]byte("SSH-2.0-x\r\n"))
+			}
 			c.Close()
 		}
 	}()
-	if err := WaitSSH(context.Background(), portMachine(port), 10*time.Second); err != nil {
+	if err := WaitSSH(context.Background(), portMachine(l.Addr().(*net.TCPAddr).Port), 10*time.Second); err != nil {
 		t.Errorf("WaitSSH: %v", err)
 	}
-	if err := WaitSSH(context.Background(), portMachine(listen(t, "")), time.Second); err == nil || !strings.Contains(err.Error(), "does not answer") {
+	if err := WaitSSH(context.Background(), portMachine(listen(t, "")), 100*time.Millisecond); err == nil || !strings.Contains(err.Error(), "does not answer") {
 		t.Errorf("silent: %v", err)
 	}
 }

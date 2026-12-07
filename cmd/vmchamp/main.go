@@ -2786,7 +2786,7 @@ func result(p *project.Project, removed []string, kept string) string {
 func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool) {
 	fl = newFlags("rm")
 	all = fl.Bool("all", false, "remove every project and scratch machine without a machine\n(running or stopped), asking once for those whose directory\nis there; with no machine left also what they share")
-	leftovers = fl.Bool("leftovers", false, "only delete what is left of projects that are gone and\nfiles of older vmchamps (vmchamp self status shows them), not\nthis project; asks only for a project that may just look\ngone (its drive not mounted)")
+	leftovers = fl.Bool("leftovers", false, "only delete what is left of projects that are gone (vmchamp\nself status shows them), not this project; asks only for a\nproject that may just look gone (its drive not mounted)")
 	force = fl.Bool("force", false, "remove a cloned machine's repo without pulling it\nfirst, also when it cannot be pulled (no machine)")
 	yes = fl.Bool("yes", false, "remove without asking (for scripts, without a terminal too);\nnot with --all or --leftovers")
 	fl.BoolVar(yes, "y", false, "") // -y: hidden, help shows it by --yes
@@ -3161,14 +3161,6 @@ func rmAll(ctx context.Context, home string, force bool) error {
 			// The features' layers first: they are built on the bases.
 			engine.RemoveTags(ctx, cli, plan.LayerRepo, "", nil, io.Discard)
 			engine.RemoveTags(ctx, cli, plan.BaseRepo, "", nil, io.Discard)
-			// The project images of an older vmchamp, of every project.
-			engine.RemoveTags(ctx, cli, "", "", []string{plan.LegacyImageLabel}, io.Discard)
-			engine.RemoveTags(ctx, cli, plan.LegacyStateRepo, "", nil, io.Discard)
-			for _, v := range plan.OldCaches {
-				if err := engine.RemoveVolume(ctx, cli, v); err != nil {
-					return err
-				}
-			}
 			removed = append(removed, "base images")
 		}
 	}

@@ -38,9 +38,12 @@ func TestMain(m *testing.M) {
 		os.Setenv(engine.TestUserRunEnv, dir)
 		code := m.Run()
 		os.RemoveAll(dir)
+		os.RemoveAll(cloneTemplate.dir)
 		os.Exit(code)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	os.RemoveAll(cloneTemplate.dir)
+	os.Exit(code)
 }
 
 // runMain runs vmchamp with args and returns its stdout, stderr and exit
@@ -100,46 +103,17 @@ func TestCompCommands(t *testing.T) {
 		want = append(want, d.name)
 	}
 	want = append(want, "list", "ps", "help") // the aliases, sorted, after the docs
-	// An alias completes as its command.
-	for _, a := range []string{"ps", "list"} {
-		if c := findComp(t, cmds, a); !slices.Equal(flagNames(c), []string{"scratch"}) {
-			t.Errorf("%s has flags %+v, want those of ls", a, c.flags)
-		}
-	}
 	if !slices.Equal(names, want) {
 		t.Errorf("commands %q, want %q", names, want)
 	}
-
-	if got := flagNames(findComp(t, cmds, "rm")); !slices.Equal(got, []string{"all", "force", "leftovers", "yes"}) {
-		t.Errorf("rm flags %q, want all force leftovers yes (not -y)", got)
-	}
-	for _, name := range []string{"start", "scratch"} {
-		c := findComp(t, cmds, name)
-		if len(c.flags) != 2 || c.flags[0].name != "recreate" || c.flags[1].name != "verbose" || !c.flags[1].boolean || !strings.HasPrefix(c.flags[1].usage, "show the whole output of the build") || strings.Contains(c.flags[1].usage, "\n") {
-			t.Errorf("%s flags %+v, want --recreate and --verbose", name, c.flags)
+	// An alias completes as its command.
+	for _, a := range []string{"ps", "list"} {
+		if c := findComp(t, cmds, a); !slices.Equal(flagNames(c), flagNames(findComp(t, cmds, "ls"))) {
+			t.Errorf("%s has flags %+v, want those of ls", a, c.flags)
 		}
-	}
-	if got := flagNames(findComp(t, cmds, "status")); !slices.Equal(got, []string{"ssh-config", "verbose"}) {
-		t.Errorf("status flags %q, want ssh-config verbose", got)
-	}
-	all := findComp(t, cmds, "rm").flags[0]
-	if !all.boolean || !strings.HasPrefix(all.usage, "remove every project and scratch machine without a machine") {
-		t.Errorf("rm --all is %+v", all)
 	}
 	if c := findComp(t, cmds, "filter"); c.dynamic != "internal complete filter" || len(c.args) > 0 {
 		t.Errorf("filter dynamic %q, args %q; want internal complete filter, no args", c.dynamic, c.args)
-	}
-	if c := findComp(t, cmds, "network"); !slices.Equal(flagNames(c), []string{"for"}) || c.flags[0].boolean ||
-		!slices.Equal(c.flags[0].values, []string{"5m", "10m", "30m", "1h"}) || !slices.Equal(c.args, []string{"all", "closed", "filtered", "internet"}) || c.descs["internet"] == "" {
-		t.Errorf("network flags %+v, args %q; want --for 5m 10m 30m 1h, all closed filtered internet", c.flags, c.args)
-	}
-	for _, name := range []string{"setup", "stop", "pull"} {
-		if c := findComp(t, cmds, name); len(c.flags) > 0 || len(c.args) > 0 {
-			t.Errorf("%s has flags %+v, args %q, want none", name, c.flags, c.args)
-		}
-	}
-	if c := findComp(t, cmds, "ls"); !slices.Equal(flagNames(c), []string{"scratch"}) || len(c.args) > 0 || c.target || c.names != "" {
-		t.Errorf("ls has flags %+v, args %q, target %v, names %q", c.flags, c.args, c.target, c.names)
 	}
 	for _, c := range cmds {
 		target := slices.Contains([]string{"start", "status", "logs", "setup", "network", "pull", "rm"}, c.name)

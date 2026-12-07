@@ -43,20 +43,6 @@ func phaseMark(what string) string { return "echo " + shq.Quote(PhaseMarker+what
 // (dlstatus:, pmstatus:) on stdout, for the build's progress.
 const aptGet = "DEBIAN_FRONTEND=noninteractive apt-get -o APT::Status-Fd=1"
 
-// OldCaches are the engine volumes an older vmchamp kept the package
-// downloads of its builds in; self repair and rm --all remove them.
-var OldCaches = []string{"vmchamp-apt-cache", "vmchamp-pacman-cache"}
-
-// LegacyImageLabel is on the project images of an older vmchamp, which
-// built one per project on top of the base; self repair and rm --all
-// remove them.
-const LegacyImageLabel = "vmchamp.base-built"
-
-// LegacyStateRepo is the repository of the saved states of containers
-// (a commit after .vmchamp.sh) an older vmchamp made; self repair and rm
-// --all remove them.
-const LegacyStateRepo = "vmchamp-state"
-
 // WorkDir is where the project is mounted, in the build and in the VM, and
 // the image's working directory. The Dockerfiles never say WORKDIR:
 // imagebuilder then makes sure the directory exists after every later step,

@@ -44,48 +44,56 @@ func TestInternalDispatch(t *testing.T) {
 	}
 }
 
-// The old top-level names are gone: no aliases.
-func TestInternalOldNamesUnknown(t *testing.T) {
-	for _, n := range append(slices.Clone(internalNames), "__complete") {
-		_, stderr, code := runMain(t, n)
-		if code != 2 || !strings.Contains(stderr, "unknown command "+`"`+n+`"`) {
-			t.Errorf("%s: exit %d, %q", n, code, stderr)
+// Commands for vmchamp's own use (internal and its commands) or for
+// programs (unattended): not among the overview's commands (named only
+// in a sentence, overview times; -1: not looked at), in no completion
+// (script: looked for in the shells' scripts, which call only vmchamp
+// internal complete); a help page only where page.
+func TestHiddenCommands(t *testing.T) {
+	var ov bytes.Buffer
+	overview(&ov)
+	scripts := map[string]string{}
+	for sh, gen := range compShells {
+		var b bytes.Buffer
+		if err := gen(&b, compCommands()); err != nil {
+			t.Fatal(err)
+		}
+		scripts[sh] = strings.ReplaceAll(b.String(), "internal complete", "")
+	}
+	type hidden struct {
+		name     string
+		page     bool
+		overview int
+		script   bool
+	}
+	cases := []hidden{{"internal", false, 0, true}, {"unattended", true, 2, true}}
+	for _, n := range internalNames {
+		cases = append(cases, hidden{n, false, -1, false})
+	}
+	for _, tc := range cases {
+		if _, ok := findDoc(tc.name); ok != tc.page {
+			t.Errorf("%s: help page %v, want %v", tc.name, ok, tc.page)
+		}
+		if tc.overview >= 0 && strings.Count(ov.String(), tc.name) != tc.overview || strings.Contains(ov.String(), "\n  "+tc.name+" ") {
+			t.Errorf("the overview names %s other than in its sentence:\n%s", tc.name, ov.String())
+		}
+		for _, c := range compCommands() {
+			if c.name == tc.name || slices.Contains(c.args, tc.name) {
+				t.Errorf("%s in completion: %+v", tc.name, c)
+			}
+		}
+		for sh, script := range scripts {
+			if tc.script && strings.Contains(script, tc.name) {
+				t.Errorf("the %s completion names %s", sh, tc.name)
+			}
 		}
 	}
-}
-
-// internal is in no help page, no completion; apparmor-profile stays
-// top level, with its own page.
-func TestInternalHidden(t *testing.T) {
-	var b bytes.Buffer
-	overview(&b)
-	if strings.Contains(b.String(), "internal") {
-		t.Errorf("internal in the overview:\n%s", b.String())
-	}
-	for _, n := range append([]string{"internal"}, internalNames...) {
-		if _, ok := findDoc(n); ok {
-			t.Errorf("%s has a help page", n)
-		}
-	}
-	if _, stderr, code := runMain(t, "help", "internal"); code != 2 || !strings.Contains(stderr, `unknown command "internal"`) {
-		t.Errorf("help internal: exit %d, %q", code, stderr)
-	}
-	for _, c := range compCommands() {
-		if c.name == "internal" || slices.Contains(c.args, "internal") {
-			t.Errorf("internal in completion: %+v", c)
-		}
-	}
-	for _, sh := range []string{"bash", "zsh", "fish"} {
-		out, _, code := runMain(t, "completion", sh)
-		if code != 0 {
-			t.Fatalf("completion %s: exit %d", sh, code)
-		}
-		// Only the calls of vmchamp internal complete, no candidate.
-		if n, m := strings.Count(out, "internal"), strings.Count(out, "internal complete"); n != m {
-			t.Errorf("completion %s: internal %d times, as internal complete %d", sh, n, m)
-		}
-	}
+	// apparmor-profile stays top level, with its own page; what bridge
+	// gives the machine (vmchamp-open) is on start's.
 	if _, ok := findDoc("apparmor-profile"); !ok {
 		t.Error("apparmor-profile has no help page")
+	}
+	if b, _ := helpFiles.ReadFile(helpFile("start")); !strings.Contains(string(b), "vmchamp-open") {
+		t.Error("start's help says nothing about vmchamp-open")
 	}
 }

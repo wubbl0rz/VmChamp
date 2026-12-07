@@ -22,9 +22,8 @@ import (
 const leftoverBudget = 3 * time.Second
 
 // Leftovers is what is left on the host of projects that are gone: their
-// homes, settings, image records, logs and ssh config entries, and the
-// files older vmchamps left in the cache dir (staleCache), as one item:
-// what rm --leftovers deletes. A project
+// homes, settings, image records, logs and ssh config entries, as one
+// item: what rm --leftovers deletes. A project
 // with neither machine nor settings counts as gone: without them nothing
 // tells its directory, and start would ask setup anew anyway.
 func Leftovers(e *Env) Section {
@@ -35,27 +34,25 @@ func Leftovers(e *Env) Section {
 // alone, and Paths, what rm --leftovers deletes for it.
 type Leftover struct {
 	Item
-	Kind  string // "gone project", "ssh config", "old file"; with all also "idle project", "scratch"
+	Kind  string // "gone project", "ssh config"; with all also "idle project", "scratch"
 	Paths []string
 	// Unsure, of a gone project, tells why its directory may only look
 	// gone (a drive not mounted): rm asks before it deletes it.
 	Unsure string
 }
 
-// RepairKinds are the kinds of Leftover that self repair removes: the
-// files of older vmchamps in the cache and ssh entries of machines that
-// are gone, vmchamp's own. The others (a gone project's home and
-// settings) are the user's: rm --leftovers.
-var RepairKinds = []string{"old file", "ssh config"}
+// RepairKinds are the kinds of Leftover that self repair removes: ssh
+// entries of machines that are gone, vmchamp's own. The others (a gone
+// project's home and settings) are the user's: rm --leftovers.
+var RepairKinds = []string{"ssh config"}
 
 // leftoverItems sums up ls in at most two items, as "2 gone projects (a,
-// b)" with rm --leftovers as fix and "3 files of older vmchamps, 1 ssh
-// config" with self repair (RepairKinds): a Warn if a project is gone or
-// a file old, else a hint.
+// b)" with rm --leftovers as fix and "1 ssh config" with self repair
+// (RepairKinds): a Warn if a project is gone, else a hint.
 func leftoverItems(ls []Leftover) []Item {
 	var items []Item
 	for _, repair := range []bool{false, true} {
-		var kinds, gone, old []string
+		var kinds, gone []string
 		count := map[string]int{}
 		status := Info
 		for _, l := range ls {
@@ -67,11 +64,8 @@ func leftoverItems(ls []Leftover) []Item {
 			}
 			count[l.Kind]++
 			status = max(status, l.Status)
-			switch l.Kind {
-			case "gone project":
+			if l.Kind == "gone project" {
 				gone = append(gone, l.Label)
-			case "old file":
-				old = append(old, filepath.Base(l.Paths[0]))
 			}
 		}
 		if len(kinds) == 0 {
@@ -79,12 +73,9 @@ func leftoverItems(ls []Leftover) []Item {
 		}
 		parts := make([]string, len(kinds))
 		for i, k := range kinds {
-			switch k {
-			case "gone project":
+			if k == "gone project" {
 				parts[i] = plural(count[k], k) + " (" + strings.Join(gone, ", ") + ")"
-			case "old file":
-				parts[i] = plural(count[k], "file") + " of older vmchamps (" + strings.Join(old, ", ") + ")"
-			default:
+			} else {
 				parts[i] = plural(count[k], k)
 			}
 		}
@@ -111,7 +102,6 @@ func FindLeftovers(e *Env, all bool) []Leftover {
 		home:     e.Home,
 		all:      all,
 	}
-	in.root, _ = engine.CacheRoot()
 	in.cache, _ = project.ProjectsCacheDir()
 	in.settings, _ = project.SettingsDir()
 	in.homes, _ = project.HomesDir()
@@ -123,7 +113,6 @@ func FindLeftovers(e *Env, all bool) []Leftover {
 
 // leftoverInput is what leftovers looks at; the dirs may be "" or missing.
 type leftoverInput struct {
-	root                        string // engine.CacheRoot, for staleCache
 	cache, settings, homes, ssh string // project.ProjectsCacheDir, SettingsDir, HomesDir, runcfg.SSHDir
 	home                        string // the user's, for ~/ in hints
 	machines                    []engine.Machine
@@ -144,54 +133,6 @@ var cacheSuffixes = []struct{ ext, what string }{
 	{".rules", "network rules"},      // in the settings dir, next to the .conf
 	{".blocked", "record of blocks"}, // there too
 	{".timed", "timed rules"},        // there too
-}
-
-// staleCache are what older vmchamps made in engine.CacheRoot and no
-// vmchamp makes or reads now, as filepath.Match patterns of names there,
-// with what they were. The current names there: projects, vm, vmassets,
-// s, queues, qbuilder-users, podman-seccomp.json (and its
-// .podman-seccomp.json.tmp-* while written), engine-host-*.lock,
-// engine-qbuilder.lock, bases.lock, base-*.lock, boot-host-*.lock and
-// boot-host-*.filled, containers (a container's network mode).
-var staleCache = []struct{ pattern, what string }{
-	{"oci", "OCI layer cache"},           // the builder's base image, now a deb kernel
-	{"engine.lock", "engine lock"},       // one for all engines, before engine-*.lock
-	{"engine-host.lock", "engine lock"},  // one for all host engines, before engine-host-<id>.lock
-	{"smolvm-state", "smolvm's state"},   // the smolvm backend's
-	{"states", "saved states"},           // after .vmchamp.sh, one per machine
-	{"smolvm-*", "smolvm download"},      // smolvm-<version>-<platform>
-	{"builder-mounts", "smolvm builder"}, // the smolvm builder's mounts
-}
-
-// staleFiles are the leftovers of staleCache in root (engine.CacheRoot),
-// each with its size, by name.
-func staleFiles(ctx context.Context, root, home string) []Leftover {
-	if root == "" {
-		return nil
-	}
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return nil
-	}
-	var ls []Leftover
-	for _, e := range entries {
-		for _, s := range staleCache {
-			if ok, _ := filepath.Match(s.pattern, e.Name()); !ok {
-				continue
-			}
-			path := filepath.Join(root, e.Name())
-			detail := s.what + " of an older vmchamp"
-			if e.IsDir() {
-				detail += ", " + diskUsage(ctx, path).String()
-			}
-			ls = append(ls, Leftover{Item: Item{
-				Status: Warn, Label: tilde(home, path), Detail: detail,
-				Hint: "rm -rf " + hintPath(home, path),
-			}, Kind: "old file", Paths: []string{path}})
-			break
-		}
-	}
-	return ls
 }
 
 // projectKeyRe is a project key (project.Project.Key): name, dash, 8 hex digits.
@@ -294,7 +235,7 @@ func leftovers(ctx context.Context, in leftoverInput) []Leftover {
 			}, Kind: "ssh config", Paths: []string{c}})
 		}
 	}
-	return append(items, staleFiles(ctx, in.root, in.home)...)
+	return items
 }
 
 // leftoverItem is the item for the files k of a project without a machine,

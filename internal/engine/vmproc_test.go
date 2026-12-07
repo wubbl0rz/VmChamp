@@ -146,9 +146,7 @@ func fakeHelper(t *testing.T, dir, exe, pidfile string) *exec.Cmd {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bin, b, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExe(t, bin, b)
 	cmd := exec.Command(bin, "60")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
@@ -243,9 +241,7 @@ func fakeSelf(t *testing.T, dir, name, pidfile string, args ...string) *exec.Cmd
 		t.Fatal(err)
 	}
 	bin := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(bin, b, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExe(t, bin, b)
 	cmd := exec.Command(bin, args...)
 	cmd.Env = append(os.Environ(), fakeSelfEnv+"=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

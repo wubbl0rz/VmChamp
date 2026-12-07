@@ -6,11 +6,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-
-	docker "github.com/fsouza/go-dockerclient"
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
@@ -53,7 +50,7 @@ func TestRebootedStopped(t *testing.T) {
 		"big":       {archive: tarOf(t, tar.TypeReg, "reboot"+strings.Repeat(" ", shutdownFileMax))},
 		"truncated": {archive: tarOf(t, tar.TypeReg, "reboot\n")[:515]},
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	useDocker(t, engineClient(t, func(w http.ResponseWriter, r *http.Request) {
 		// /v…/containers/<name>/json or …/archive?path=…
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		if len(parts) < 3 || parts[len(parts)-3] != "containers" {
@@ -84,20 +81,6 @@ func TestRebootedStopped(t *testing.T) {
 			w.Write(c.archive)
 		}
 	}))
-	defer srv.Close()
-	cli, err := docker.NewClient(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dockerMu.Lock()
-	old := dockerCli
-	dockerCli = cli
-	dockerMu.Unlock()
-	defer func() {
-		dockerMu.Lock()
-		dockerCli = old
-		dockerMu.Unlock()
-	}()
 
 	for name, want := range map[string]bool{
 		"rebooted": true, "poweroff": false, "halt": false, "nofile": false,
@@ -113,28 +96,12 @@ func TestRebootedStopped(t *testing.T) {
 	}
 }
 
-// useDocker makes dockerClient return cli until the test ends.
-func useDocker(t *testing.T, cli *docker.Client) {
-	dockerMu.Lock()
-	old := dockerCli
-	dockerCli = cli
-	dockerMu.Unlock()
-	t.Cleanup(func() {
-		dockerMu.Lock()
-		dockerCli = old
-		dockerMu.Unlock()
-	})
-}
-
 // TestDockerVMInspects: VM takes the state from inspect, not from the
 // list, which Docker updates only after a stop returned.
 func TestDockerVMInspects(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	useDocker(t, engineClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/info"):
-			fmt.Fprint(w, `{"ID":"ENG1","Name":"h"}`)
-		case strings.HasSuffix(r.URL.Path, "/version"):
-			fmt.Fprint(w, `{"Version":"27.0.0"}`)
+		case engineMeta(w, r, dockerVersion, `{"ID":"ENG1","Name":"h"}`):
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
 			// The stale view: all still running.
 			fmt.Fprint(w, `[{"Id":"a","Names":["/stopped"],"State":"running","Labels":{"vmchamp.machine":"true"}},`+
@@ -145,16 +112,9 @@ func TestDockerVMInspects(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/containers/up/json"):
 			fmt.Fprint(w, `{"Id":"c","State":{"Running":true,"Status":"running"}}`)
 		default:
-			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `{"message":"No such container"}`)
+			noSuchContainer(w)
 		}
 	}))
-	defer srv.Close()
-	cli, err := docker.NewClient(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	useDocker(t, cli)
 	ctx := context.Background()
 	for name, want := range map[string]string{"stopped": "stopped", "up": "running", "gone": "", "other": ""} {
 		m, err := DockerBackend{}.VM(ctx, nil, name)

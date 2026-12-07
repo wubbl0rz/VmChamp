@@ -86,9 +86,7 @@ func TestPruneVMAssetsInUse(t *testing.T) {
 	}
 	bin, _ := os.ReadFile(sleep)
 	helper := filepath.Join(dirA, "helper")
-	if err := os.WriteFile(helper, bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExe(t, helper, bin)
 	helperCmd := exec.Command(helper, "60")
 	if err := helperCmd.Start(); err != nil {
 		t.Fatal(err)

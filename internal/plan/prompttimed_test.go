@@ -35,6 +35,7 @@ func TestInfoSetupTimed(t *testing.T) {
 // prompt of the mode after, as without a switch. root's: the same text
 // in the mode's color after the red root@machine.
 func TestPromptTimed(t *testing.T) {
+	t.Parallel()
 	me := whoami(t)
 	until := time.Now().Add(time.Hour)
 	hm := until.Local().Format("15:04")
@@ -52,8 +53,14 @@ func TestPromptTimed(t *testing.T) {
 		t.Errorf("after the end: got %q, want %q", got, want)
 	}
 	// The end comes while the shell runs: the next prompt is filtered's.
-	soon := time.Now().Add(1200 * time.Millisecond)
-	got = promptBash(t, rec(soon), `a=${PS1@P}; sleep 2; for c in "${PROMPT_COMMAND[@]}"; do eval "$c"; done; b=${PS1@P}; `+
+	// The shell writes the record itself, the end over a second ahead of
+	// its own clock (builtins only): a slow start cannot pass the end
+	// before its first prompt.
+	got = promptBash(t, rec(until), `printf -v e '%(%s)T' -1; e=$((e + 2)); `+
+		`printf 'name=m\nnetwork=internet\nnetwork_until=%s\nnetwork_after=filtered\n' "$e" > machine; `+
+		`for c in "${PROMPT_COMMAND[@]}"; do eval "$c"; done; a=${PS1@P}; `+
+		`while printf -v n '%(%s)T' -1; ((n < e)); do sleep 0.1; done; `+
+		`for c in "${PROMPT_COMMAND[@]}"; do eval "$c"; done; b=${PS1@P}; `+
 		`[[ $a == *'(internet until'* && $b != *until* && $b == *'[01;38;5;221m'* ]] && echo ended`, false)
 	if got != "ended\n" {
 		t.Errorf("the end while the shell runs: %q", got)
