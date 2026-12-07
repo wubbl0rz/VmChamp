@@ -191,7 +191,7 @@ func TestCompletionCoversCLI(t *testing.T) {
 // filter rm's rule numbers (in order, 10 after 9, t1 last) with their
 // rule, note and time left; add --at's; network's modes and --for's
 // durations; features' subcommands and names; machine names with their
-// state. bash lists them as "2  (rule)", cut to $COLUMNS, and gives the
+// state (rm's: not those on the line already). bash lists them as "2  (rule)", cut to $COLUMNS, and gives the
 // bare value where one alone fits (bash inserts it) or in a menu
 // completion; zsh and fish describe them their own way. A word of a
 // command's that is another command's name (filter rm, features rm)
@@ -235,6 +235,9 @@ func TestCompletionDescribed(t *testing.T) {
 	cmds := compCommands()
 	words := []struct{ line, want, not string }{
 		{"vmchamp rm ", "tool", ""},
+		// A name on the line already is not offered again.
+		{"vmchamp rm app ", "tool", "running · ~/src/app"},
+		{"vmchamp rm --yes tool ", "app", "stopped · ~/src/tool"},
 		{"vmchamp filter rm ", "t1", "~/src/"},
 		{"vmchamp filter rm 1 ", "", "~/src/"},
 		{"vmchamp features rm ", feats[0].word, "~/src/"},

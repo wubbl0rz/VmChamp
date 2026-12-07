@@ -86,17 +86,22 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 		// is a directory, as vmchamp reads it too; else a name, a
 		// directory only if no name fits.
 		path := "string match -qr '^[.~]|/' -- (commandline -ct)"
+		names := namesCommand(c.names)
+		if c.multi {
+			// The words after the command up to the one completed.
+			names = givenNamesCommand(c.names, "(commandline -opc)[3..-1] (commandline -ct)")
+		}
 		if c.names != "" {
 			ncond := cond
 			if c.target {
 				ncond += "; and not " + path
 			}
-			fmt.Fprintf(&b, "complete -c vmchamp -n %s -a %s\n", fishQuote(ncond), fishQuote("("+namesCommand(c.names)+")"))
+			fmt.Fprintf(&b, "complete -c vmchamp -n %s -a %s\n", fishQuote(ncond), fishQuote("("+names+")"))
 		}
 		if c.target {
 			dcond := cond
 			if c.names != "" {
-				dcond += "; and begin; " + path + "; or not string match -q -- (commandline -ct)'*' (" + namesCommand(c.names) + "); end"
+				dcond += "; and begin; " + path + "; or not string match -q -- (commandline -ct)'*' (" + names + "); end"
 			}
 			fmt.Fprintf(&b, "complete -c vmchamp -n %s -a %s\n", fishQuote(dcond), fishQuote("(__fish_complete_directories (commandline -ct))"))
 		}

@@ -14,6 +14,7 @@ vmchamp's commands and options are there without another step.
 # What it completes
   - the commands, their options and subcommands
   - machine names, as vmchamp ls lists them; directories for a word
-    with a / or starting with . or ~
+    with a / or starting with . or ~; rm leaves out the names given
+    already
   - the keys and values of self config, feature names
   - the network rules of filter, word by word, and their numbers

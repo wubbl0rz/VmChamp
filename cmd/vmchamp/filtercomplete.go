@@ -29,11 +29,18 @@ import (
 // completeCommands are the commands completed by vmchamp internal complete.
 var completeCommands = map[string]func(ctx context.Context, w io.Writer, words []string){
 	"filter":   filterComplete,
-	"machines": func(ctx context.Context, w io.Writer, _ []string) { writeCands(w, machineCands(ctx, false), "") },
-	"scratch":  func(ctx context.Context, w io.Writer, _ []string) { writeCands(w, machineCands(ctx, true), "") },
+	"machines": func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, false) },
+	"scratch":  func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, true) },
 	"features": func(_ context.Context, w io.Writer, _ []string) { writeCands(w, featureCands(), "") },
 	"help":     helpComplete,
 	"self":     selfComplete,
+}
+
+// machinesComplete writes the machine names (scratch: the scratch
+// ones) but those among words before the last (notGiven); words are the
+// words after a command that takes several (rm), or [""].
+func machinesComplete(ctx context.Context, w io.Writer, words []string, scratch bool) {
+	writeCands(w, notGiven(machineCands(ctx, scratch), words), "")
 }
 
 // runComplete is the hidden vmchamp internal complete <command> WORD...
@@ -64,6 +71,14 @@ func writeCands(w io.Writer, cs []cand, cur string) {
 			fmt.Fprintf(w, "%s\t%s\n", c.word, strings.NewReplacer("\t", " ", "\n", " ").Replace(c.desc))
 		}
 	}
+}
+
+// notGiven are the candidates of cs that are none of the words before the
+// last of words (the one completed): a command that takes several names
+// (rm a b) is not offered a name it has already.
+func notGiven(cs []cand, words []string) []cand {
+	given := words[:len(words)-1]
+	return slices.DeleteFunc(cs, func(c cand) bool { return slices.Contains(given, c.word) })
 }
 
 // machineCands are the names of the machines as ls lists them
