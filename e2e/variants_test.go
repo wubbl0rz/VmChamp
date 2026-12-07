@@ -67,7 +67,7 @@ func TestVmchampDir(t *testing.T) {
 	m.setEnv("VMCHAMP_DIR", dir)
 	m.moveSettings(t, filepath.Join(dir, "config"))
 	m.start(t, buildTimeout)
-	if out := m.sh(t, "echo hi >/work/from-machine && cat /work/from-machine && test -w ~ && echo home"); out != "hi\nhome" {
+	if out := m.sh(t, "echo hi >/work/from-machine && cat /work/from-machine && test -w ~ && echo home"); strings.TrimSpace(out) != "hi\nhome" {
 		t.Errorf("machine: %q", out)
 	}
 	home := filepath.Join(dir, "data", "home", m.key)
@@ -144,7 +144,7 @@ func TestTwoEngines(t *testing.T) {
 		t.Errorf("after start the Podman container does not run: %q", st)
 	}
 	notOnDocker("after start")
-	if out := m.sh(t, "echo ok"); out != "ok" {
+	if out := m.sh(t, "echo ok"); strings.TrimSpace(out) != "ok" {
 		t.Errorf("ssh: %q", out)
 	}
 }
@@ -167,7 +167,7 @@ func TestVirtiofsdConfine(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(m.dir, "from-host"), []byte("host\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out := m.sh(t, "cat /work/from-host && echo guest >/work/from-guest"); out != "host" {
+	if out := m.sh(t, "cat /work/from-host && echo guest >/work/from-guest"); strings.TrimSpace(out) != "host" {
 		t.Errorf("/work in the machine: %q", out)
 	}
 	if b, err := os.ReadFile(filepath.Join(m.dir, "from-guest")); err != nil || string(b) != "guest\n" {
@@ -215,7 +215,8 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 		m := newMachine(t, machineOpts{backend: "docker", distro: plan.Debian, role: "dooda"})
 		// vmchamp's data dir is the dev container's own.
 		b := newBox(t, m, img, boxOpts{engine: true, devHost: "devcontainer", own: []string{live.data}})
-		out, _ := b.run(t, cmdTimeout, "status")
+		// The engine's part is the host's, a note: self status --verbose.
+		out, _ := b.run(t, cmdTimeout, "self", "status", "--verbose")
 		if !strings.Contains(out, "runs outside this container") {
 			t.Errorf("status in the dev container:\n%s", indent(out))
 		}

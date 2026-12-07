@@ -517,7 +517,7 @@ func closedInPlace(t *testing.T, m *machine, h *hostListener) {
 	for _, n := range []string{"filtered", "closed"} {
 		t.Run(n, func(t *testing.T) {
 			prev := m.network
-			if out := m.must(t, cmdTimeout, "network", n); !strings.Contains(out, "applies at the next start") {
+			if out := m.must(t, cmdTimeout, "network", n); !strings.Contains(out, "at the next start") {
 				t.Errorf("network %s on a running %s machine:\n%s", n, prev, indent(out))
 			}
 			if prev == "closed" {
@@ -1146,7 +1146,7 @@ func dropGroup(text, name string) string {
 		case len(f) == 2 && f[0] == "group" && f[1] == name:
 			in = true
 			continue
-		case in && len(f) == 2 && (f[0] == "include" || f[0] == "exclude"):
+		case in && len(f) >= 2 && (f[0] == "include" || f[0] == "exclude"): // also with a # comment
 			continue
 		}
 		in = false

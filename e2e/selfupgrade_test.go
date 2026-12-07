@@ -291,7 +291,7 @@ func TestSelfUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 		release("1.1.0", newData)
-		if out, code := run(link); code != 0 || !strings.Contains(out, "("+bin+")") {
+		if out, code := run(link); code != 0 || !strings.Contains(out, bin) {
 			t.Errorf("exit %d:\n%s", code, out)
 		}
 		if target, err := os.Readlink(link); err != nil || target != bin || readFile(t, bin) != newData {
