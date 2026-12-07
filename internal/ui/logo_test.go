@@ -13,7 +13,7 @@ func TestLogo(t *testing.T) {
 	color = true
 	defer func() { color = old }()
 	tc := logo("truecolor")
-	for _, want := range []string{">_", "\033[38;2;232;14;218m", "38;2;"} {
+	for _, want := range []string{">_", "\033[38;2;233;26;224m", "38;2;"} {
 		if !strings.Contains(tc, want) {
 			t.Errorf("truecolor banner lacks %q:\n%q", want, tc)
 		}

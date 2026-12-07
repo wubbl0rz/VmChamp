@@ -168,11 +168,11 @@ func Logo(w io.Writer) {
 	fmt.Fprint(w, logo(os.Getenv("COLORTERM")))
 }
 
-// logoStops are the banner's colors.
-var logoStops = [3]RGB{{0xe8, 0x0e, 0xda}, {0x80, 0x6d, 0xe5}, {0x15, 0xcf, 0xf1}}
-
-// logoSGR is the foreground color at t (0 … 1) of the banner's gradient.
-func logoSGR(t float64, colorterm string) string { return GradientSGR(logoStops, t, colorterm) }
+// logoSGR is the foreground color at t (0 … 1) of the banner's gradient:
+// the logo's colors (LogoStops), the darker ones on a light terminal.
+func logoSGR(t float64, colorterm string) string {
+	return GradientSGR(LogoStops(Light()), t, colorterm)
+}
 
 func logo(colorterm string) string {
 	cup := []string{
