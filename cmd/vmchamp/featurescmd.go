@@ -47,25 +47,10 @@ func featuresFlags() (*flag.FlagSet, featuresOpts) {
 	return fl, o
 }
 
-// parseInterleaved parses args with fl, options also after the
-// positionals (features test build --vm), and returns the positionals.
-func parseInterleaved(fl *flag.FlagSet, args []string) []string {
-	var pos []string
-	for {
-		parseFlags(fl, args)
-		if fl.NArg() == 0 {
-			return pos
-		}
-		rest := fl.Args()
-		pos = append(pos, rest[0])
-		args = rest[1:]
-	}
-}
-
 // features is vmchamp features [new|edit|rm|test <name>].
 func features(ctx context.Context, args []string) error {
 	fl, o := featuresFlags()
-	pos := parseInterleaved(fl, args)
+	pos := parseInterspersed(fl, args)
 	if len(pos) == 0 {
 		if *o.vm || *o.container || *o.all || *o.distro != "" {
 			commandError(fl.Name(), "--vm, --container, --all and --distro are test's: vmchamp features test <name>")

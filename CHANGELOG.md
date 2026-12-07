@@ -81,6 +81,9 @@ section after the version it tags).
   (JSON, exit codes, effects) instead of wording, the wording is pinned in
   unit tests; nightly and weekly runs (`e2e/run.sh`).
 - README: new description and the teaser GIF.
+- Argument parsing: one helper for options after the arguments
+  (`filter`, `network`, `features`, `self config`, `self rebuild`), one
+  subcommand table for `self` and `unattended`.
 
 ## v0.1.0-beta — 2026-12-06
 

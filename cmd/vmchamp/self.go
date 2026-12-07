@@ -23,16 +23,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// selfCmd is a command of vmchamp self.
-type selfCmd struct {
-	name    string
-	summary string
-	run     func(context.Context, []string) error
-	flags   func() *flag.FlagSet // its flag set, as run builds it
-}
-
 // selfCmds are vmchamp self's commands, in the order of its list.
-var selfCmds = []selfCmd{
+var selfCmds = []subcommand{
 	{"status", "what vmchamp needs on this host and what runs here, with fixes", selfStatus,
 		func() *flag.FlagSet { fl, _ := selfStatusFlags(); return fl }},
 	{"upgrade", "the newest release in place of this one, checked by its signature", selfUpgrade,
@@ -65,11 +57,11 @@ func selfComplete(_ context.Context, w io.Writer, words []string) {
 		}
 		return
 	}
-	i := slices.IndexFunc(selfCmds, func(c selfCmd) bool { return c.name == prev[0] })
-	if i < 0 {
+	sc := findSubcommand(selfCmds, prev[0])
+	if sc == nil {
 		return
 	}
-	fl := selfCmds[i].flags()
+	fl := sc.flags()
 	takesValue := func(a string) bool {
 		f := fl.Lookup(strings.TrimLeft(a, "-"))
 		return strings.HasPrefix(a, "-") && !strings.Contains(a, "=") && f != nil && !isBool(f)
@@ -133,19 +125,7 @@ func self(ctx context.Context, args []string) error {
 		commandHelp(os.Stdout, "self", nil)
 		return nil
 	}
-	i := slices.IndexFunc(selfCmds, func(c selfCmd) bool { return c.name == args[0] })
-	if i < 0 {
-		commandError("self", "unknown command %q, one of %s", args[0], strings.Join(selfNames(), ", "))
-	}
-	return selfCmds[i].run(ctx, args[1:])
-}
-
-func selfNames() []string {
-	var names []string
-	for _, c := range selfCmds {
-		names = append(names, c.name)
-	}
-	return names
+	return runSubcommand(ctx, "self", selfCmds, args)
 }
 
 // init puts selfCmds into the page of self: its commands.
