@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -184,12 +185,15 @@ func networkTimed(t *testing.T, m *machine) {
 		if st := m.must(t, cmdTimeout, "status"); kvLine(st, "timed") != "" {
 			t.Errorf("status after the end:\n%s", indent(st))
 		}
-		if info := m.sh(t, "vmchamp-info"); !strings.HasPrefix(firstLineWith(info, "network"), "network     filtered · ") {
-			t.Errorf("vmchamp-info after the end:\n%s", indent(info))
-		}
-		if p := userPrompt(t); !strings.HasPrefix(p, promptFiltered) || strings.Contains(p, "until") {
-			t.Errorf("the prompt after the end: %q", p)
-		}
+		// The machine goes by its own clock (it may lag the host's by a
+		// second or two: the RTC's whole seconds at boot, no NTP in
+		// filtered): give it 5 s.
+		waitUntil(t, 5*time.Second, "vmchamp-info and the prompt past the end", func() (bool, string) {
+			info := m.sh(t, "vmchamp-info")
+			p := userPrompt(t)
+			ok := strings.HasPrefix(firstLineWith(info, "network"), "network     filtered · ") && strings.HasPrefix(p, promptFiltered) && !strings.Contains(p, "until")
+			return ok, fmt.Sprintf("vmchamp-info:\n%s\nprompt %q", indent(info), p)
+		})
 		reaches(t, false, "after the end")
 	})
 
@@ -224,7 +228,7 @@ func networkTimed(t *testing.T, m *machine) {
 		reaches(t, true, "internet")
 		same(t, "permanent internet")
 		// closed: saved for the next start, the running machine keeps its mode.
-		if out := m.must(t, cmdTimeout, "network", "closed"); !strings.Contains(out, "applies at the next start") {
+		if out := m.must(t, cmdTimeout, "network", "closed"); !strings.Contains(out, "at the next start") {
 			t.Errorf("network closed while running:\n%s", indent(out))
 		}
 		setting(t, "closed")

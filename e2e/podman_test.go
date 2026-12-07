@@ -70,7 +70,9 @@ func podmanFeatureStory(t *testing.T, b string, d *plan.Distro) {
 		}
 		if want != "" {
 			out, err := m.run(t, time.Minute, "start")
-			if err == nil || !strings.Contains(out, want) {
+			// alma8 on rootless Podman: either refusal will do (the unfit
+			// one comes first).
+			if err == nil || !(strings.Contains(out, want) || d.Name == "alma8" && strings.Contains(out, "not on docker with alma8")) {
 				t.Errorf("start not refused (%q): %v\n%s", want, err, indent(out))
 			}
 			return

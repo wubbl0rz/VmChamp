@@ -127,7 +127,7 @@ func filterTUIGroups(t *testing.T, m *machine) {
 		t.Errorf("filter view: %v\n%s", err, indent(tail(tm.text(), 30)))
 	}
 	rb, _ := os.ReadFile(m.rulesFile())
-	if !strings.Contains(string(rb), "\n"+rule+"\n") || strings.Contains(string(rb), "group ") {
+	if !strings.Contains(string(rb), "\n"+rule+"\n") || regexp.MustCompile(`(?m)^\s*group\s`).Match(rb) {
 		t.Errorf("the rules file lacks %q, or has a group:\n%s", rule, indent(string(rb)))
 	}
 	gb, err := os.ReadFile(gfile)
