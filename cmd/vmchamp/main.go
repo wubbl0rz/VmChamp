@@ -1412,7 +1412,7 @@ func setup(ctx context.Context, args []string) error {
 	noMachines := !engine.CanQEMU() && !engine.HasEngine()
 	if !noMachines {
 		// A running machine's new network mode, at once where it can.
-		applied, err := setupNetworkNow(ctx, p, s)
+		applied, err := setupNetworkNow(ctx, termOut(), p, s)
 		if err != nil {
 			return err
 		}
@@ -1497,7 +1497,8 @@ func setup(ctx context.Context, args []string) error {
 // so that it says its new mode (vmchamp-info, the prompt); where it
 // cannot, it says why: the next start applies it. A machine that does
 // not run or keeps its mode: nothing. applied: it switched the mode now.
-func setupNetworkNow(ctx context.Context, p *project.Project, s *settings.Settings) (applied bool, err error) {
+// What it says goes to o.
+func setupNetworkNow(ctx context.Context, o netOut, p *project.Project, s *settings.Settings) (applied bool, err error) {
 	m, err := ownVM(ctx, p, io.Discard)
 	if err != nil || m == nil || !m.Running() {
 		return false, nil // setupOffer and start report it
@@ -1508,11 +1509,11 @@ func setupNetworkNow(ctx context.Context, p *project.Project, s *settings.Settin
 	}
 	if ok, why := engine.LiveNetwork(m, rs.Network); !ok {
 		if why != "" {
-			fmt.Printf("%s  %s: %s, applies at the next start\n", ui.Bold(p.Name), sizeChange("network", m.Labels[engine.SettingLabel("network")], rs.Network, ""), why)
+			fmt.Fprintf(o.w, "%s  %s: %s, applies at the next start\n", ui.Bold(p.Name), sizeChange("network", m.Labels[engine.SettingLabel("network")], rs.Network, ""), why)
 		}
 		return false, nil
 	}
-	err = liveChange(ctx, p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
+	err = liveChange(ctx, o, p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
 		_, rs, err := machineDiff(p, s, m)
 		if err != nil || rs.Network == "" {
 			return false, err
@@ -1544,8 +1545,9 @@ func onlyNetwork(cur, s *settings.Settings) bool {
 // machine (true), Setup in it with the settings s, so that the machine
 // says its network mode as it is now (vmchamp-info, the prompt).
 // checkPlace first, as start: netd reads the rules (and the files beside
-// them) again.
-func liveChange(ctx context.Context, p *project.Project, s *settings.Settings, change func(*ui.Task, *engine.Machine) (bool, error)) error {
+// them) again. Its task (netOut.task) says what it does: on the
+// terminal, or quiet to o.w.
+func liveChange(ctx context.Context, o netOut, p *project.Project, s *settings.Settings, change func(*ui.Task, *engine.Machine) (bool, error)) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -1566,7 +1568,7 @@ func liveChange(ctx context.Context, p *project.Project, s *settings.Settings, c
 	if err := checkPlace(ctx, p); err != nil {
 		return err
 	}
-	task := ui.NewTask(p.Name, time.Now())
+	task := o.task(p.Name)
 	defer task.Stop()
 	unlock, err := lockMachine(ctx, task, p)
 	if err != nil {

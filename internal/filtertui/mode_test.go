@@ -2,45 +2,43 @@ package filtertui
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
-
-	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // fakeSwitch is the shared switch (vmchamp network MODE) of a test:
-// it records the modes asked, the settings then have the mode (or err).
+// it records the modes asked and writes a line to the writer it gets,
+// as the command does; the settings then have the mode (or err).
 type fakeSwitch struct {
 	asked []string
 	err   error
 }
 
-func (f *fakeSwitch) switchMode(mode string) (string, error) {
+func (f *fakeSwitch) switchMode(mode string, w io.Writer) (string, error) {
 	f.asked = append(f.asked, mode)
 	if f.err != nil {
 		return "filtered", f.err
 	}
+	fmt.Fprintf(w, "myproj  network filtered → %s, applied now\n", mode)
 	return mode, nil
 }
 
 // modeModel is the view of sample with m offering modes, the switch
-// f's; execute runs the switch at once (no terminal).
+// f's.
 func modeModel(t *testing.T, f *fakeSwitch, modes ...string) Model {
 	t.Helper()
-	old := execute
-	execute = func(c tea.ExecCommand, fn tea.ExecCallback) tea.Cmd {
-		return func() tea.Msg { return fn(c.Run()) }
-	}
-	t.Cleanup(func() { execute = old })
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	m.cfg.Modes, m.cfg.SwitchMode = modes, f.switchMode
 	return m
 }
 
-// run sends the keys; the last command's message (the switch's) too.
+// run sends the keys; the switch's message (its command run at once)
+// too.
 func run(m Model, keys ...string) Model {
 	for _, k := range keys {
 		mm, cmd := m.Update(keyMsg(k))
@@ -78,12 +76,12 @@ func TestModePicker(t *testing.T) {
 	}
 	colored(t, false, "")
 	m = run(m, "m", "up", "enter")
-	if !slices.Equal(f.asked, []string{"internet"}) || m.pick.on {
+	if !slices.Equal(f.asked, []string{"internet"}) || m.pick.result == "" {
 		t.Fatalf("asked %v, pick %+v", f.asked, m.pick)
 	}
 	h, _, _ := strings.Cut(m.View(), "\n")
-	if !strings.Contains(h, "38;5;"+ui.ModeColor("internet", false)+"minternet") || m.flash != "network internet" {
-		t.Errorf("header %q, flash %q", h, m.flash)
+	if !strings.Contains(h, "38;5;"+ui.ModeColor("internet", false)+"minternet") {
+		t.Errorf("header %q", h)
 	}
 	if strings.Contains(m.View(), "38;5;"+ui.ModeColor("filtered", false)+"m") {
 		t.Errorf("the frame keeps filtered's colour")
@@ -129,8 +127,8 @@ func TestModeRefused(t *testing.T) {
 	}
 	f.err = errors.New("the backend docker has no network closed here")
 	m = run(modeModel(t, f, "all", "internet", "filtered", "closed"), "m", "down", "enter")
-	if k, h := m.hint(); k != errHint || !strings.Contains(h, "no network closed") || m.cfg.Mode != "filtered" {
-		t.Errorf("error: %v %q, mode %s", k, h, m.cfg.Mode)
+	if v := ansiStrip(m.View()); !strings.Contains(v, "error: the backend docker has no network closed here") || m.cfg.Mode != "filtered" {
+		t.Errorf("error, mode %s:\n%s", m.cfg.Mode, v)
 	}
 }
 

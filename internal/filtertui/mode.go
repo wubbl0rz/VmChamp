@@ -1,17 +1,19 @@
 package filtertui
 
-// m: the picker of the network mode. It switches as vmchamp network
-// MODE does (Config.SwitchMode, run on the terminal with the view away
-// meanwhile: its messages are the command's), never timed; only with
-// no changes unsaved. To all only after a y.
+// m: the picker of the network mode, a popup over the view. It switches
+// as vmchamp network MODE does (Config.SwitchMode), in the background
+// with the view in place: "Switching…" in the popup meanwhile, then the
+// command's lines in it. Never timed; only with no changes unsaved. To
+// all only after a y.
 
 import (
-	"bufio"
+	"bytes"
 	"io"
 	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -19,20 +21,19 @@ import (
 // pickState is the picker's state.
 type pickState struct {
 	on      bool
-	sel     int  // into Config.Modes
-	confirm bool // the question before all
+	sel     int    // into Config.Modes
+	confirm bool   // the question before all
+	busy    string // the mode it switches to now; keys wait
+	result  string // what the switch said, until Enter or Esc
 }
 
 // modeSwitched: the switch to mode ran; now the mode of the settings
-// after it ("" if unknown), err what failed.
+// after it ("" if unknown), out what it said (an error as the CLI's
+// error: line at its end), err what failed.
 type modeSwitched struct {
-	mode, now string
-	err       error
+	mode, now, out string
+	err            error
 }
-
-// execute runs c on the terminal, the view away meanwhile (tea.Exec);
-// a test's fake runs it at once.
-var execute = tea.Exec
 
 // modeKey is m: the picker, on the mode in force.
 func (m Model) modeKey() (tea.Model, tea.Cmd) {
@@ -54,10 +55,17 @@ func (m Model) modeKey() (tea.Model, tea.Cmd) {
 // pickKey is a key in the picker.
 func (m Model) pickKey(k string) (tea.Model, tea.Cmd) {
 	mode := m.cfg.Modes[m.pick.sel]
-	if m.pick.confirm {
-		if k == "y" || k == "Y" {
+	switch {
+	case m.pick.busy != "":
+		return m, nil // the switch runs: it does not stop half way
+	case m.pick.result != "":
+		if k == "enter" || k == "esc" || k == "q" {
 			m.pick = pickState{}
-			return m, m.switchTo(mode)
+		}
+		return m, nil
+	case m.pick.confirm:
+		if k == "y" || k == "Y" {
+			return m.switchTo(mode)
 		}
 		m.pick.confirm = false // N: back to the picker
 		return m, nil
@@ -74,66 +82,64 @@ func (m Model) pickKey(k string) (tea.Model, tea.Cmd) {
 			m.pick.confirm = true
 			return m, nil
 		}
-		m.pick = pickState{}
-		return m, m.switchTo(mode)
+		return m.switchTo(mode)
 	}
 	return m, nil
 }
 
-// switchTo runs the switch to mode on the terminal.
-func (m Model) switchTo(mode string) tea.Cmd {
-	r := &switchRun{fn: m.cfg.SwitchMode, mode: mode}
-	return execute(r, func(err error) tea.Msg { return modeSwitched{mode: mode, now: r.now, err: err} })
+// switchTo starts the switch to mode in the background: the popup says
+// it switches until it is done (switched).
+func (m Model) switchTo(mode string) (tea.Model, tea.Cmd) {
+	m.pick = pickState{on: true, sel: m.pick.sel, busy: mode}
+	return m, switchCmd(m.cfg.SwitchMode, mode)
+}
+
+// switchCmd runs fn, the shared switch, to mode: what it says collected,
+// an error after it as the CLI says it (error:).
+func switchCmd(fn func(mode string, w io.Writer) (string, error), mode string) tea.Cmd {
+	return func() tea.Msg {
+		var b bytes.Buffer
+		now, err := fn(mode, &b)
+		if err != nil {
+			ui.Error(&b, err)
+		}
+		return modeSwitched{mode: mode, now: now, out: strings.Trim(b.String(), "\n"), err: err}
+	}
 }
 
 // switched takes the outcome of a switch: the mode of the settings now
-// in the header and the frames at once, an error in the hint.
+// in the header and the frames at once, what it said in the popup.
 func (m Model) switched(s modeSwitched) Model {
 	if s.now != "" {
 		m.cfg.Mode = s.now
 		m.search.PromptStyle = accentStyle(s.now)
 	}
-	if s.err != nil {
-		m.errText = s.err.Error()
-		return m
+	out := s.out
+	if out == "" {
+		out = "network " + m.cfg.Mode
 	}
-	m.say("network " + m.cfg.Mode)
+	m.pick = pickState{on: true, sel: m.pick.sel, result: out}
 	return m
 }
 
-// switchRun is the switch as tea.Exec runs it: the command's messages
-// on the terminal, then Enter back to the view.
-type switchRun struct {
-	fn       func(mode string) (string, error)
-	mode     string
-	now      string
-	in       io.Reader
-	out, err io.Writer
-}
-
-func (r *switchRun) SetStdin(in io.Reader)   { r.in = in }
-func (r *switchRun) SetStdout(out io.Writer) { r.out = out }
-func (r *switchRun) SetStderr(w io.Writer)   { r.err = w }
-
-func (r *switchRun) Run() error {
-	now, err := r.fn(r.mode)
-	r.now = now
-	if err != nil && r.err != nil {
-		ui.Error(r.err, err)
-	}
-	if r.out != nil && r.in != nil {
-		io.WriteString(r.out, "\n"+ui.Dim("Enter: back to the filter view")+" ")
-		bufio.NewReader(r.in).ReadString('\n')
-	}
-	return err
-}
-
 // pickDialog is the picker: the modes the machine can have, each in
-// its colour, * before the one in force; or the question before all.
+// its colour, * before the one in force; or the question before all;
+// or the switch running, or what it said.
 func (m Model) pickDialog() string {
 	k := func(key, what string) string { return ui.Key(key) + " " + what }
 	mode := m.cfg.Modes[m.pick.sel]
-	if m.pick.confirm {
+	switch {
+	case m.pick.busy != "":
+		return dialogS.Render(bold.Render("Switching the network to ") + accentStyle(m.pick.busy).Bold(true).Render(m.pick.busy) + bold.Render("…"))
+	case m.pick.result != "":
+		out := m.pick.result
+		if inner := m.w - 10; inner > 10 && lipgloss.Width(out) > inner {
+			// Long lines wrap in the frame (its border and padding: 6),
+			// two columns of the view beside it.
+			out = lipgloss.NewStyle().Width(inner).Render(out)
+		}
+		return dialogS.Render(out + "\n\n" + k("Enter", "close"))
+	case m.pick.confirm:
 		q := bold.Render("Switch to network ") + accentStyle(mode).Bold(true).Render(mode) + bold.Render("?")
 		if n := m.cfg.ModeNotes[mode]; n != "" {
 			q += "\n" + dim.Render("the machine reaches "+n)

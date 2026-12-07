@@ -418,9 +418,6 @@ func (m Model) View() string {
 		return ""
 	}
 	w := m.w
-	if q := m.dialog(); q != "" {
-		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, q)
-	}
 	help := m.helpLine()
 	below := 1 + 1 + lipgloss.Height(help) + 1
 	H := max(6, m.h-1-below) // the boxes' height, borders included
@@ -434,10 +431,15 @@ func (m Model) View() string {
 	default:
 		boxes = m.rulesBoxes(box, w, H)
 	}
-	return m.finish(boxes, help, w)
+	v := m.finish(boxes, help, w)
+	if q := m.dialog(); q != "" {
+		return overlay(v, q, m.w, m.h)
+	}
+	return v
 }
 
-// dialog is the question asked now, framed, "" if none.
+// dialog is the question asked now, framed, "" if none: a popup over
+// the view.
 func (m Model) dialog() string {
 	k := func(key, what string) string { return ui.Key(key) + " " + what }
 	switch {
