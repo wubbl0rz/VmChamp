@@ -38,7 +38,7 @@ func TestContainer(t *testing.T) {
 }
 
 func containerStory(t *testing.T, b string, d *plan.Distro) {
-	m := newMachine(t, machineOpts{backend: b, distro: d, role: "main"})
+	m := newMachine(t, machineOpts{backend: b, distro: d, role: "main", network: "all"})
 	installProbe(t, m)
 	deadline := time.Now().Add(cfg.distroTO)
 	st := &stepper{t: t, deadline: deadline}
@@ -87,7 +87,7 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 	st := &stepper{t: t, deadline: deadline}
 	st.step("no-sys-admin", func(t *testing.T) { noSysAdmin(t, m) })
 	st.check("dns", func(t *testing.T) {
-		// Network all (a container's default).
+		// Network all (set for this story; the default is internet).
 		needInternet(t)
 		wantDNS(t, m, "8.8.8.8", false, true)
 	})

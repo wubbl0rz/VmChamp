@@ -1,9 +1,9 @@
 # The network modes
 The network mode is what the machine reaches:
     all       the internet, the LAN, and the host's localhost at
-              the host alias 10.0.2.254. docker's default.
-    internet  the internet only, not the LAN or the host. vm's
-              default.
+              the host alias 10.0.2.254.
+    internet  the internet only, not the LAN or the host. The
+              default, on every backend.
     filtered  only what this project's network rules allow:
               vmchamp help filter. No proxy, nothing to set up in
               the machine.

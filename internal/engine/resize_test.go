@@ -41,14 +41,14 @@ func TestNetworks(t *testing.T) {
 	}{
 		{BackendDocker, false, "all internet filtered closed"},
 		{BackendDocker, true, "all internet filtered closed"},
-		{BackendVM, true, "internet all filtered closed"},
-		{BackendVM, false, "internet all filtered"},
+		{BackendVM, true, "all internet filtered closed"},
+		{BackendVM, false, "all internet filtered"},
 	} {
 		if got := strings.Join(Networks(tc.backend, tc.vsock), " "); got != tc.want {
 			t.Errorf("%s vsock %v: %s, want %s", tc.backend, tc.vsock, got, tc.want)
 		}
 	}
-	if DefaultNetwork(BackendVM) != NetInternet || DefaultNetwork(BackendDocker) != NetAll {
+	if DefaultNetwork(BackendVM) != NetInternet || DefaultNetwork(BackendDocker) != NetInternet {
 		t.Error("DefaultNetwork")
 	}
 }

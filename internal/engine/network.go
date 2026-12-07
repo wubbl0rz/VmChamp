@@ -19,22 +19,20 @@ const (
 	NetClosed   = "closed"   // no network at all
 )
 
-// Networks are the modes backend offers, its default first: a
-// container's is NetAll, a vm's NetInternet. A vm without a NIC
-// (NetClosed) is reached over vsock: without vhost-device-vsock (vsock
-// false, HasVsock) no NetClosed. Only vm looks at vsock.
+// Networks are the modes backend offers, from open to closed, the same
+// order on every backend. A vm without a NIC (NetClosed) is reached over
+// vsock: without vhost-device-vsock (vsock false, HasVsock) no NetClosed.
+// Only vm looks at vsock.
 func Networks(backend string, vsock bool) []string {
-	switch {
-	case backend == BackendDocker:
-		return []string{NetAll, NetInternet, NetFiltered, NetClosed}
-	case backend == BackendVM && !vsock:
-		return []string{NetInternet, NetAll, NetFiltered}
+	if backend == BackendVM && !vsock {
+		return []string{NetAll, NetInternet, NetFiltered}
 	}
-	return []string{NetInternet, NetAll, NetFiltered, NetClosed}
+	return []string{NetAll, NetInternet, NetFiltered, NetClosed}
 }
 
-// DefaultNetwork is backend's default mode.
-func DefaultNetwork(backend string) string { return Networks(backend, false)[0] }
+// DefaultNetwork is the default mode of a new project, on every backend:
+// the internet, not the LAN nor the host.
+func DefaultNetwork(string) string { return NetInternet }
 
 // IsolatedNetwork tells whether mode gives the machine no network at
 // all: NetClosed. (NetFiltered has netd's, which lets through the

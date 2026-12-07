@@ -348,10 +348,10 @@ func TestBackend(t *testing.T) {
 		t.Fatalf("docker: %+v, %v", s, err)
 	}
 	// What applies only to a VM is neither kept nor saved for a container.
-	if s.CPUs != 0 || s.MemMiB != 0 || s.DiskGiB != 0 || s.Nested || s.Network != engine.NetAll {
+	if s.CPUs != 0 || s.MemMiB != 0 || s.DiskGiB != 0 || s.Nested || s.Network != engine.NetInternet {
 		t.Errorf("a container's VM settings: %+v", s)
 	}
-	if got := s.VM(); len(got) != 5 || got["sudo"] != "true" || got["features"] != "" || got["persist"] != "true" || got["clone"] != "false" || got["network"] != "all" {
+	if got := s.VM(); len(got) != 5 || got["sudo"] != "true" || got["features"] != "" || got["persist"] != "true" || got["clone"] != "false" || got["network"] != "internet" {
 		t.Errorf("a container's VM() = %v", got)
 	}
 	full := Settings{Backend: engine.BackendDocker, CPUs: 2, MemMiB: 4096, DiskGiB: 50, Nested: true, Network: engine.NetFiltered}
@@ -409,7 +409,7 @@ func TestNetwork(t *testing.T) {
 	}
 	for in, want := range map[string]string{
 		"backend=vm\ncpus=1\nmemory=512\n":                 engine.NetInternet,
-		"backend=docker\n":                                 engine.NetAll,
+		"backend=docker\n":                                 engine.NetInternet,
 		"network=filtered\nbackend=docker\n":               engine.NetFiltered,
 		"network=closed\nbackend=docker\n":                 engine.NetClosed,
 		"network=internet\nbackend=docker\n":               engine.NetInternet,

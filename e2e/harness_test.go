@@ -36,7 +36,7 @@ type machineOpts struct {
 	backend string // vm, docker or podman
 	distro  *plan.Distro
 	role    string // a few letters, in the name: main, filt, ...
-	network string // "": the backend's default
+	network string // "": the default (internet)
 	clone   bool
 	nested  bool
 }
