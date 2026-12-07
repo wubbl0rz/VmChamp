@@ -82,7 +82,7 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		copyNow(t, m)
 	})
 	st.step("kill-netd", func(t *testing.T) {
-		// The bridge starts it again, on the same port.
+		// The bridge starts it again, on a new port (ssh reads it at connect).
 		pid, _ := m.netd()
 		if !pidAlive(pid) {
 			t.Fatal("no netd")

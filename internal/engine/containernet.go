@@ -350,7 +350,7 @@ func containerNetdArgs(name, run string, c ctrNetd, ep Endpoint, w netd.Network,
 	args := []string{"internal", "netd", "--container", name, "--engine", ep.Host,
 		"--network", w.String(),
 		"--mode", netdMode(c.mode),
-		// The socket startContainerNetd bound on port, fd 3 (audit VM-F3).
+		// The socket startContainerNetd bound, on port, fd 3 (audit VM-F3).
 		"--forward-fd", "3@" + netd.Forward{Local: "127.0.0.1:" + strconv.Itoa(port), Guest: netip.AddrPortFrom(w.Guest(), 22)}.String(),
 		"--control", filepath.Join(run, ctrNetdCtl),
 		"--log", filepath.Join(run, ctrNetdLog)}
@@ -365,21 +365,18 @@ func containerNetdArgs(name, run string, c ctrNetd, ep Endpoint, w netd.Network,
 }
 
 // startContainerNetd starts the netd of the running container name on
-// eng, ending one that runs, with its ssh forward on port (0, or taken
-// meanwhile: a free one), bound here and handed to netd as a socket, on
-// its network (guestNetwork of the one it had, recorded: setSubnet), and
-// waits until it serves.
-func startContainerNetd(ctx context.Context, eng, name string, c ctrNetd, port int) error {
+// eng, ending one that runs, with its ssh forward on a free port, bound
+// here and handed to netd as a socket, on its network (guestNetwork of
+// the one it had, recorded: setSubnet), and waits until it serves. A
+// netd started again gets a new port (netd.BindLoopback): ssh reads it
+// from the port file at each connect (ssh-stdio), never from its config.
+func startContainerNetd(ctx context.Context, eng, name string, c ctrNetd) error {
 	run, err := containerRunDir(eng, name)
 	if err != nil {
 		return err
 	}
 	killHelpers(run, "netd")
-	sock, got, err := netd.BindLoopback(port)
-	if err != nil && port != 0 { // taken: another one
-		sock, got, err = netd.BindLoopback(0)
-	}
-	port = got
+	sock, port, err := netd.BindLoopback()
 	if err != nil {
 		return fmt.Errorf("the ssh port of %s: %w", name, err)
 	}
@@ -435,8 +432,7 @@ func (DockerBackend) recordNetwork(ctx context.Context, m *Machine, mode string)
 }
 
 // RestartContainerNetd starts the netd of the running container m again
-// (Machine.NetdDown), on the port it had if that is free: the ssh config
-// names it.
+// (Machine.NetdDown), its ssh forward on a new port (startContainerNetd).
 func RestartContainerNetd(ctx context.Context, m *Machine) error {
 	cli, err := dockerClient(ctx)
 	if err != nil {
@@ -446,11 +442,7 @@ func RestartContainerNetd(ctx context.Context, m *Machine) error {
 	if err != nil {
 		return err
 	}
-	port := 0
-	if run, err := containerRunDirRead(eng, m.Name); err == nil {
-		port = readPort(filepath.Join(run, ctrSSHPort))
-	}
-	return startContainerNetd(ctx, eng, m.Name, ctrNetdOf(m.Labels[SettingLabel("network")], m.Labels), port)
+	return startContainerNetd(ctx, eng, m.Name, ctrNetdOf(m.Labels[SettingLabel("network")], m.Labels))
 }
 
 // readPort reads a port file, 0 if there is none.
