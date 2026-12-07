@@ -276,7 +276,7 @@ func freeItem(free uint64) Item {
 		it.Hint = "vmchamp rm --all · removes all that projects share"
 	case free < freeWarn:
 		it.Status = Warn
-		it.Hint = "vmchamp rm --leftovers · removes what gone projects left (vmchamp self repair: what older vmchamps left)"
+		it.Hint = "vmchamp rm --leftovers · removes what gone projects left"
 	}
 	return it
 }

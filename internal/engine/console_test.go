@@ -61,6 +61,7 @@ func TestRunConsoled(t *testing.T) {
 }
 
 func TestRunConsoledStopped(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	run := t.TempDir()

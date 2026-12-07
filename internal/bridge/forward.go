@@ -156,7 +156,7 @@ func (s *server) startForwards(fwds []Fwd) error {
 	if len(todo) == 0 {
 		return nil
 	}
-	if !s.opens.allow(time.Now()) {
+	if !s.opens.allow(s.now()) {
 		releaseAll()
 		return errors.New("too many requests, try again in a moment")
 	}

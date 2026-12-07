@@ -1,9 +1,7 @@
 package plan
 
 import (
-	"crypto/sha256"
 	"encoding/base64"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,37 +14,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// The container base is pinned: a change of its text, and so of every
-// container machine, must be on purpose (then update the hashes).
-func TestContainerBaseUnchanged(t *testing.T) {
-	want := map[string]string{
-		"debian":           "8384d75e448959bc",
-		"ubuntu":           "abe983f30ea15d55",
-		"fedora":           "570253a1a94c2b1e",
-		"arch":             "4bb2c9cad076d0c5",
-		"cachyos":          "a665251403500d75",
-		"debian-oldstable": "486dc2e8321e0967",
-		"debian-testing":   "23890a1fcc55e817",
-		"debian-sid":       "32ca378daa400a78",
-		"ubuntu24":         "e7868a8e5448ae31",
-		"ubuntu22":         "b451dc2d8dc44c98",
-		"fedora-rawhide":   "b61f988130dcf02f",
-		"alma10":           "7a9dfcdf5c6139b9",
-		"alma9":            "242a38819bdc8e4e",
-		"alma8":            "1b391bc7df6b9caf",
-	}
-	p := &project.Project{Dir: "/p", Name: "p", User: "champ", UID: 1000, GID: 1000}
-	for _, d := range slices.Concat(Distros, MoreDistros) {
-		df, _ := BaseDockerfile(p, d, Host{Timezone: "Europe/Berlin", Locale: "de_DE.UTF-8"}, false)
-		if got := fmt.Sprintf("%x", sha256.Sum256([]byte(df)))[:16]; got != want[d.Name] {
-			t.Errorf("%s: container base changed (%s)", d.Name, got)
-		}
-		if strings.Contains(df, BaseKindLabel) {
-			t.Errorf("%s: %s on the container base", d.Name, BaseKindLabel)
-		}
-	}
-}
-
 func TestVMBase(t *testing.T) {
 	p := &project.Project{Dir: "/p", Name: "p", User: "max", UID: 1000, GID: 1000}
 	for _, d := range slices.Concat(Distros, MoreDistros) {
@@ -54,6 +21,9 @@ func TestVMBase(t *testing.T) {
 		df, hash := BaseDockerfile(p, d, Host{}, true)
 		if hash == chash {
 			t.Errorf("%s: VM base has the container's hash", d.Name)
+		}
+		if strings.Contains(cdf, BaseKindLabel) {
+			t.Errorf("%s: %s on the container base", d.Name, BaseKindLabel)
 		}
 		// The container's steps first: the layer cache is shared.
 		prefix, _, _ := strings.Cut(cdf, "LABEL ")

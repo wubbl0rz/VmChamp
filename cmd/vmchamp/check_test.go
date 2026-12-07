@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,8 +20,13 @@ import (
 // The sections run at once, in their order; one that panics is a Fail,
 // one that takes longer than the timeout a Warn, the others unharmed.
 func TestRunSections(t *testing.T) {
+	// The slow ones end once all three run: one after the other, they
+	// would take longer than the timeout.
+	var slowRun sync.WaitGroup
+	slowRun.Add(3)
 	slow := func(*check.Env) check.Section {
-		time.Sleep(300 * time.Millisecond)
+		slowRun.Done()
+		slowRun.Wait()
 		return check.Section{Title: "slow"}
 	}
 	fns := []func(*check.Env) check.Section{
@@ -33,8 +39,8 @@ func TestRunSections(t *testing.T) {
 		slow, slow, slow,
 	}
 	t0 := time.Now()
-	got := runSections(&check.Env{}, fns, time.Second)
-	if d := time.Since(t0); d > 2*time.Second {
+	got := runSections(&check.Env{}, fns, 200*time.Millisecond)
+	if d := time.Since(t0); d > time.Second {
 		t.Errorf("took %v: not at once, or the hung one was waited for", d)
 	}
 	if len(got) != len(fns) {
@@ -64,8 +70,8 @@ func TestRunSections(t *testing.T) {
 func TestGoAt(t *testing.T) {
 	t0 := time.Now()
 	fast := goAt(time.Second, func() string { return "fast" })
-	hung := goAt(200*time.Millisecond, func() string { time.Sleep(5 * time.Second); return "hung" })
-	late := goAt(time.Second, func() int { time.Sleep(100 * time.Millisecond); return 7 })
+	hung := goAt(50*time.Millisecond, func() string { time.Sleep(5 * time.Second); return "hung" })
+	late := goAt(time.Second, func() int { time.Sleep(10 * time.Millisecond); return 7 })
 	if v, ok := fast.wait(); !ok || v != "fast" {
 		t.Errorf("fast: %q %v", v, ok)
 	}
@@ -93,16 +99,27 @@ func TestSectionName(t *testing.T) {
 // first.
 const fakeSectionsEnv = "VMCHAMP_TEST_FAKE_SECTIONS"
 
-// fakeSections puts in place of check.Sections three that take half a
-// second, say on stderr that they ran and fail: status must not run
-// them, self status runs them all at once.
+// fakeSections puts in place of check.Sections three that say on stderr
+// that they ran and fail: status must not run them, self status runs
+// them all at once. Each ends once all three run; not at once, its
+// failure is another.
 func fakeSections() {
 	var fns []func(*check.Env) check.Section
+	var started sync.WaitGroup
+	started.Add(3)
+	all := make(chan struct{})
+	go func() { started.Wait(); close(all) }()
 	for _, name := range []string{"one", "two", "three"} {
 		fns = append(fns, func(*check.Env) check.Section {
 			fmt.Fprintln(os.Stderr, "fake section ran: "+name)
-			time.Sleep(500 * time.Millisecond)
-			return check.Section{Title: name, Items: []check.Item{{Status: check.Fail, Label: name, Detail: "fake failure"}}}
+			started.Done()
+			detail := "fake failure"
+			select {
+			case <-all:
+			case <-time.After(5 * time.Second):
+				detail = "not at once"
+			}
+			return check.Section{Title: name, Items: []check.Item{{Status: check.Fail, Label: name, Detail: detail}}}
 		})
 	}
 	check.Sections = fns
@@ -121,7 +138,6 @@ func TestStatusLeavesHostToSelf(t *testing.T) {
 	t.Setenv(fakeSectionsEnv, "1")
 	t.Chdir(dir)
 
-	t0 := time.Now()
 	stdout, stderr, code := runMain(t, "status")
 	if code != 0 || strings.Contains(stderr, "fake section ran") || strings.Contains(stdout, "fake failure") {
 		t.Errorf("status ran the host's sections: exit %d\n%s\n%s", code, stdout, stderr)
@@ -129,21 +145,15 @@ func TestStatusLeavesHostToSelf(t *testing.T) {
 	if !strings.Contains(stdout, "no settings") || !strings.Contains(stdout, "vmchamp setup") {
 		t.Errorf("status: %s", stdout)
 	}
-	t.Logf("status took %v", time.Since(t0))
 
-	t0 = time.Now()
 	stdout, stderr, code = runMain(t, "self", "status")
-	took := time.Since(t0)
 	if code != 1 {
 		t.Errorf("self status: exit %d, want 1\n%s\n%s", code, stdout, stderr)
 	}
 	for _, name := range []string{"one", "two", "three"} {
 		if !strings.Contains(stderr, "fake section ran: "+name) || !strings.Contains(stdout, "error: "+name+": fake failure") {
-			t.Errorf("self status did not run %s:\n%s\n%s", name, stdout, stderr)
+			t.Errorf("self status did not run %s at once with the others:\n%s\n%s", name, stdout, stderr)
 		}
-	}
-	if took > 1400*time.Millisecond {
-		t.Errorf("self status took %v: its sections did not run at once", took)
 	}
 }
 
@@ -160,6 +170,9 @@ func TestSelfCommand(t *testing.T) {
 	}
 	if _, stderr, code := runMain(t, "self", "nope"); code != 2 || !strings.Contains(stderr, `unknown command "nope"`) {
 		t.Errorf("self nope: exit %d, %q", code, stderr)
+	}
+	if _, stderr, code := runMain(t, "nope"); code != 2 || !strings.Contains(stderr, `unknown command "nope"`) {
+		t.Errorf("nope: exit %d, %q", code, stderr)
 	}
 	if _, stderr, code := runMain(t, "self", "status", "x"); code != 2 || !strings.Contains(stderr, "unexpected arguments") {
 		t.Errorf("self status x: exit %d, %q", code, stderr)
@@ -206,11 +219,6 @@ func TestStatusCommand(t *testing.T) {
 	_, stderr, code = runMain(t, "status", "--x")
 	if code != 2 || !strings.Contains(stderr, "unknown option --x") {
 		t.Errorf("--x: exit %d, stderr %q", code, stderr)
-	}
-	for _, gone := range []string{"check", "build", "ssh-config"} {
-		if _, stderr, code := runMain(t, gone); code != 2 || !strings.Contains(stderr, "unknown command") {
-			t.Errorf("%s: exit %d, stderr %q", gone, code, stderr)
-		}
 	}
 }
 

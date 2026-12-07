@@ -52,7 +52,7 @@ func (c closeConn) Close() error {
 // longest (not the oldest); they end after limits.udpUnanswered.
 func TestUDPFlowLimit(t *testing.T) {
 	setVar(t, &limits.maxUDP, 4)
-	setVar(t, &limits.udpUnanswered, 2*time.Second)
+	setVar(t, &limits.udpUnanswered, time.Second)
 	silent, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)

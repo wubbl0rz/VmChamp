@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -94,26 +95,55 @@ for i in {1..100}; do [[ -e $HITS.done ]] && break; sleep 0.05; done
 zpty -d z
 `
 
-// TestZshReal checks the script with a real zsh, if there is one: syntax,
-// and the candidates of a few lines, from $fpath and sourced.
-func TestZshReal(t *testing.T) {
+// zshComplete types each line plus tab into an interactive zsh in dir
+// (the script's if "") with the script for cmds (mode fpath: found in
+// $fpath; source: sourced), after zsh -n of it, and returns the
+// candidates zsh offers for each, described where they are.
+func zshComplete(t *testing.T, cmds []compCommand, mode, dir string, lines ...string) []string {
+	t.Helper()
 	zsh, err := exec.LookPath("zsh")
 	if err != nil {
 		t.Skip("no zsh")
 	}
-	dir := t.TempDir()
-	for _, cmds := range [][]compCommand{compCommands(), compFixture()} {
-		var b strings.Builder
-		if err := zshCompletion(&b, cmds); err != nil {
-			t.Fatal(err)
-		}
-		os.WriteFile(filepath.Join(dir, "_vmchamp"), []byte(b.String()), 0o644)
-		if out, err := exec.Command(zsh, "-n", filepath.Join(dir, "_vmchamp")).CombinedOutput(); err != nil {
-			t.Fatalf("zsh -n: %v\n%s", err, out)
-		}
+	var b strings.Builder
+	if err := zshCompletion(&b, cmds); err != nil {
+		t.Fatal(err)
 	}
-	os.WriteFile(filepath.Join(dir, "init.zsh"), []byte(zshCompInit), 0o644)
-	os.WriteFile(filepath.Join(dir, "drive.zsh"), []byte(zshDrive), 0o644)
+	sdir := t.TempDir()
+	os.WriteFile(filepath.Join(sdir, "_vmchamp"), []byte(b.String()), 0o644)
+	if out, err := exec.Command(zsh, "-n", filepath.Join(sdir, "_vmchamp")).CombinedOutput(); err != nil {
+		t.Fatalf("zsh -n: %v\n%s", err, out)
+	}
+	os.WriteFile(filepath.Join(sdir, "init.zsh"), []byte(zshCompInit), 0o644)
+	os.WriteFile(filepath.Join(sdir, "drive.zsh"), []byte(zshDrive), 0o644)
+	var got []string
+	for i, line := range lines {
+		hits := filepath.Join(sdir, fmt.Sprintf("hits-%d", i))
+		cmd := exec.Command(zsh, "-f", filepath.Join(sdir, "drive.zsh"))
+		cmd.Dir = cmp.Or(dir, sdir)
+		cmd.Env = append(os.Environ(), "ZSH="+zsh, "MODE="+mode, "DIR="+sdir, "HITS="+hits, "LINE="+line)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			if cmd.ProcessState.ExitCode() == 3 {
+				t.Skip("zsh without zpty")
+			}
+			t.Fatalf("%s %q: %v\n%s", mode, line, err, out)
+		}
+		if _, err := os.Stat(hits + ".nocompinit"); err == nil {
+			t.Skipf("%s: compinit not found in its fpath (set FPATH to zsh's functions dir)", zsh)
+		}
+		if _, err := os.Stat(hits + ".ready"); err != nil {
+			t.Fatalf("%s %q: zsh did not get ready in time", mode, line)
+		}
+		hit, _ := os.ReadFile(hits)
+		got = append(got, string(hit))
+	}
+	return got
+}
+
+// TestZshReal checks the script with a real zsh, if there is one: syntax,
+// and the candidates of a few lines, from $fpath and sourced.
+func TestZshReal(t *testing.T) {
+	zshComplete(t, compCommands(), "source", "") // syntax
 	cases := []struct{ line, want, not string }{
 		{"vmchamp ", `-- start it: "now" [fast] $HOME 'x'`, "--help"},
 		{"vmchamp up --", `--cpus     -- cpus: "n" [1-8] $X 'y'`, `\:`},
@@ -127,30 +157,13 @@ func TestZshReal(t *testing.T) {
 		{"vmchamp completion ", "fish", ""},
 		{"vmchamp completion zsh --", "", "--"},
 	}
+	var lines []string
+	for _, c := range cases {
+		lines = append(lines, c.line)
+	}
 	for _, mode := range []string{"fpath", "source"} {
-		for i, c := range cases {
-			hits := filepath.Join(dir, fmt.Sprintf("hits-%s-%d", mode, i))
-			cmd := exec.Command(zsh, "-f", filepath.Join(dir, "drive.zsh"))
-			cmd.Env = append(os.Environ(), "ZSH="+zsh, "MODE="+mode, "DIR="+dir, "HITS="+hits, "LINE="+c.line)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				if cmd.ProcessState.ExitCode() == 3 {
-					t.Skip("zsh without zpty")
-				}
-				t.Fatalf("%s %q: %v\n%s", mode, c.line, err, out)
-			}
-			if _, err := os.Stat(hits + ".nocompinit"); err == nil {
-				t.Skipf("%s: compinit not found in its fpath (set FPATH to zsh's functions dir)", zsh)
-			}
-			if _, err := os.Stat(hits + ".ready"); err != nil {
-				t.Fatalf("%s %q: zsh did not get ready in time", mode, c.line)
-			}
-			got, _ := os.ReadFile(hits)
-			if c.want != "" && !strings.Contains(string(got), c.want) {
-				t.Errorf("%s %q: no %q in:\n%s", mode, c.line, c.want, got)
-			}
-			if c.not != "" && strings.Contains(string(got), c.not) {
-				t.Errorf("%s %q: unwanted %q in:\n%s", mode, c.line, c.not, got)
-			}
+		for i, got := range zshComplete(t, compFixture(), mode, "", lines...) {
+			checkHits(t, mode+" "+cases[i].line, got, cases[i].want, cases[i].not)
 		}
 	}
 }

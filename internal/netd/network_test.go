@@ -13,6 +13,7 @@ import (
 )
 
 func TestNetworkAddresses(t *testing.T) {
+	t.Parallel()
 	w, err := ParseNetwork("10.0.3.0/24")
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +33,7 @@ func TestNetworkAddresses(t *testing.T) {
 }
 
 func TestChoose(t *testing.T) {
+	t.Parallel()
 	p := netip.MustParsePrefix
 	n := func(s string) Network { return Network{p(s)} }
 	for _, c := range []struct {
@@ -60,6 +62,7 @@ func TestChoose(t *testing.T) {
 }
 
 func TestParseRoutes(t *testing.T) {
+	t.Parallel()
 	route := `Iface	Destination	Gateway 	Flags	RefCnt	Use	Metric	Mask		MTU	Window	IRTT
 eth0	00000000	0102000A	0003	0	0	0	00000000	0	0	0
 eth0	0002000A	00000000	0001	0	0	0	00FFFFFF	0	0	0
@@ -77,6 +80,7 @@ bad	0000000A	00000000	0001	0	0	0	FF00FFFF	0	0	0
 // TestHostNetworks: what Choose avoids here has this host's own
 // addresses in it.
 func TestHostNetworks(t *testing.T) {
+	t.Parallel()
 	nets := HostNetworks()
 	ifas, _ := net.InterfaceAddrs()
 	for _, ifa := range ifas {

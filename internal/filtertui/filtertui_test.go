@@ -518,18 +518,40 @@ func TestNoFile(t *testing.T) {
 	}
 }
 
-// The program on a pipe: keys in, the file written on S, quit on q.
+// keysCounted is a model that sends the bytes of each key it handled to
+// n.
+type keysCounted struct {
+	tea.Model
+	n chan<- int
+}
+
+func (c keysCounted) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m, cmd := c.Model.Update(msg)
+	if k, ok := msg.(tea.KeyMsg); ok {
+		c.n <- max(len(string(k.Runes)), 1)
+	}
+	return keysCounted{m, c.n}, cmd
+}
+
+// The program on a pipe: keys in, the file written on S, quit on q. Each
+// write waits until the keys before it are handled: two in one read
+// would be one key.
 func TestProgram(t *testing.T) {
 	env := &fakeEnv{file: []byte(sample)}
 	m := newModel(t, env, RulesPane)
 	r, w := io.Pipe()
+	handled := make(chan int, 100)
 	go func() {
+		sent, got := 0, 0
 		for _, k := range []string{"a", "allow name/https new.org:@https", "\r", "S", "q"} {
-			time.Sleep(50 * time.Millisecond)
+			for got < sent {
+				got += <-handled
+			}
 			w.Write([]byte(k))
+			sent += len(k)
 		}
 	}()
-	p := tea.NewProgram(m, tea.WithInput(r), tea.WithOutput(io.Discard), tea.WithContext(context.Background()))
+	p := tea.NewProgram(keysCounted{m, handled}, tea.WithInput(r), tea.WithOutput(io.Discard), tea.WithContext(context.Background()))
 	done := make(chan error, 1)
 	go func() { _, err := p.Run(); done <- err }()
 	select {

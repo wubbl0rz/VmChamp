@@ -63,15 +63,3 @@ func TestContainerRunDirStable(t *testing.T) {
 		t.Errorf("fallback %s, want %s", base, want)
 	}
 }
-
-// shortRunDir is a runtime dir for a test, short: a socket path in it has
-// a limit of about 100 bytes, which t.TempDir's long names may pass.
-func shortRunDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "r")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	return dir
-}

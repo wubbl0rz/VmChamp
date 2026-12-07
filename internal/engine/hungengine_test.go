@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -54,7 +53,7 @@ func TestDockerMachinesHungEngines(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	freshClients(t)
 	old := otherEngineTimeout
-	otherEngineTimeout = 500 * time.Millisecond
+	otherEngineTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { otherEngineTimeout = old })
 	dir := sockDir(t)
 	good := unixEngine(t, dir, "docker", "DOCKER1", false, "vmchamp-a")
@@ -72,8 +71,8 @@ func TestDockerMachinesHungEngines(t *testing.T) {
 	if err != nil || len(ms) != 2 || ms[0].Name != "vmchamp-a" || ms[1].Name != "vmchamp-b" {
 		t.Errorf("machines: %+v %v", ms, err)
 	}
-	// One after the other they would take 1.5 s.
-	if took < otherEngineTimeout || took > otherEngineTimeout+700*time.Millisecond {
+	// One after the other they would take three timeouts.
+	if took < otherEngineTimeout || took >= 3*otherEngineTimeout {
 		t.Errorf("took %v with three hung engines, want about one timeout (%v)", took, otherEngineTimeout)
 	}
 }
@@ -83,20 +82,13 @@ func TestDockerMachinesHungEngines(t *testing.T) {
 // taken as it answers.
 func TestQuickStats(t *testing.T) {
 	freshClients(t)
-	dir := sockDir(t)
-	sock := filepath.Join(dir, "s.sock")
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
+	defer func(d time.Duration) { quickGap = d }(quickGap)
+	quickGap = 20 * time.Millisecond
 	var calls atomic.Int64
 	oneShot := true
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	host := serveEngine(t, filepath.Join(sockDir(t), "s.sock"), func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/_ping"):
-			fmt.Fprint(w, "OK")
-		case strings.HasSuffix(r.URL.Path, "/version"):
-			fmt.Fprint(w, `{"Version":"29.1.0","ApiVersion":"1.47"}`)
+		case engineMeta(w, r, dockerVersion, "{}"):
 		case strings.HasSuffix(r.URL.Path, "/containers/vmchamp-x/stats"):
 			if r.URL.Query().Get("stream") != "false" {
 				t.Errorf("stats query %q", r.URL.RawQuery)
@@ -112,13 +104,10 @@ func TestQuickStats(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	srv.Listener = l
-	srv.Start()
-	t.Cleanup(srv.Close)
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cli, err := NewClientAt(ctx, Endpoint{Host: "unix://" + sock})
+	cli, err := NewClientAt(ctx, Endpoint{Host: host})
 	if err != nil {
 		t.Fatal(err)
 	}

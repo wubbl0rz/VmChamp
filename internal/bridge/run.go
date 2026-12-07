@@ -36,8 +36,9 @@ type Config struct {
 	// Running should be true for it.
 	Paused func() bool
 	Log    io.Writer // what happens, one line each, with a time
-	// Now is the clock of the copy rate (CopyBurst, CopyRate); nil:
-	// time.Now. Tests set it so the rate does not hang on how fast the
+	// Now is the clock of the request rates (editors and forwards
+	// started, the copy rate CopyBurst, CopyRate, the others); nil:
+	// time.Now. Tests set it so the rates do not hang on how fast the
 	// machine (or a -race build) is.
 	Now func() time.Time
 	// Forward is the argv of an ssh that forwards as `ssh -L spec` does
@@ -506,7 +507,7 @@ func (s *server) confirmReboot(claimed string) bool {
 	if s.c.BootID == nil {
 		return true
 	}
-	if !s.bootChecks.allow(time.Now()) {
+	if !s.bootChecks.allow(s.now()) {
 		s.log.requestf("machine says it rebooted (boot %.8s), not checked: too many such lines", claimed)
 		return false
 	}
@@ -587,7 +588,7 @@ func (s *server) open(req Request) (choices []string, err error) {
 		return nil, err
 	}
 	// Only starts count: a refusal or a choice starts nothing.
-	if !s.opens.allow(time.Now()) {
+	if !s.opens.allow(s.now()) {
 		err = errors.New("too many requests, try again in a moment")
 		s.log.requestf("dropped open %q: %v", path, err)
 		return nil, err
@@ -610,7 +611,7 @@ func (s *server) net(req Request) (string, error) {
 	if s.c.Net == nil {
 		return "", errors.New("this vmchamp on the host has no network views")
 	}
-	if !s.nets.allow(time.Now()) {
+	if !s.nets.allow(s.now()) {
 		err := errors.New("too many requests, try again in a moment")
 		s.log.requestf("dropped net %s request %s: %v", req.Net, req.ID, err)
 		return "", err
@@ -790,6 +791,14 @@ func (e *stderrLog) Write(p []byte) (int, error) {
 		e.log.requestf("ssh: more on stderr, not logged")
 	}
 	return n, nil
+}
+
+// now is the time on the rates' clock (Config.Now).
+func (s *server) now() time.Time {
+	if s.c.Now != nil {
+		return s.c.Now()
+	}
+	return time.Now()
 }
 
 // limiter is a token bucket: burst at once, then rate a second.

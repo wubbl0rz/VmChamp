@@ -76,6 +76,7 @@ func kernelTar(t *testing.T, withDep bool) []byte {
 }
 
 func TestDebFiles(t *testing.T) {
+	t.Parallel()
 	tb := kernelTar(t, false)
 	for name, data := range map[string][]byte{
 		"data.tar":     tb,
@@ -115,6 +116,7 @@ func TestDebFiles(t *testing.T) {
 }
 
 func TestExtractKernel(t *testing.T) {
+	t.Parallel()
 	for _, withDep := range []bool{false, true} {
 		dir := t.TempDir()
 		k, err := ExtractKernel(writeDeb(t, "data.tar.xz", xzBytes(t, kernelTar(t, withDep))), dir,
@@ -153,6 +155,7 @@ func TestExtractKernel(t *testing.T) {
 }
 
 func TestDownloadPinned(t *testing.T) {
+	t.Parallel()
 	body := "deb contents"
 	s := sha256.Sum256([]byte(body))
 	sum := hex.EncodeToString(s[:])

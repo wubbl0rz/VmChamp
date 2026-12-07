@@ -15,6 +15,7 @@ import (
 // The control command names: what filtered's DNS handed out, by name;
 // an error in another mode.
 func TestControlNames(t *testing.T) {
+	t.Parallel()
 	f := filter(t, "allow name/https ok.test:@https\nallow name/https many.test:@https\n")
 	modes := func(m string) (Policy, bool, error) {
 		if m == "internet" {
@@ -64,6 +65,7 @@ func TestControlNames(t *testing.T) {
 }
 
 func TestNameLine(t *testing.T) {
+	t.Parallel()
 	h := egress.HeldAddr{Name: "a.test", Addr: okIP, Answered: time.Unix(5, 7), Until: time.Unix(905, 7)}
 	if got, want := nameLine(h), "a.test 93.184.0.7 5000000007 905000000007"; got != want {
 		t.Errorf("nameLine = %q, want %q", got, want)

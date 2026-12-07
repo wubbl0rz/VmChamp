@@ -12,6 +12,7 @@ import (
 // --serve passes on vmchamp-info filter's net requests (base64 in
 // them), and drops those with other characters.
 func TestOpenScriptServeNet(t *testing.T) {
+	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

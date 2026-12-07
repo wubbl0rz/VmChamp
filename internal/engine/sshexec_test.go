@@ -268,6 +268,8 @@ func TestSSHRunErrors(t *testing.T) {
 }
 
 func TestSSHWaitLogin(t *testing.T) {
+	defer func(d time.Duration) { sshLoginPoll = d }(sshLoginPoll)
+	sshLoginPoll = 10 * time.Millisecond
 	f := newFakeSSHD(t)
 	sudoOK := atomic.Bool{}
 	f.handle = func(cmd string, _ io.Reader, _, errw io.Writer) uint32 {
@@ -288,8 +290,8 @@ func TestSSHWaitLogin(t *testing.T) {
 	}
 
 	f.refuse.Store(1 << 30)
-	err := SSHWaitLogin(context.Background(), f.target(), time.Second)
-	if err == nil || !strings.Contains(err.Error(), "no login in 1s") {
+	err := SSHWaitLogin(context.Background(), f.target(), 100*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "no login in 100ms") {
 		t.Errorf("timeout: %v", err)
 	}
 }

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,49 +25,27 @@ func unixEngine(t *testing.T, dir, sub, id string, podman bool, names ...string)
 	if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(dir, sub, "e.sock")
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
+	version, info := dockerVersion, fmt.Sprintf(`{"ID":%q,"Name":%q}`, id, thisHostName())
+	if podman {
+		version = podmanVersion
+		info = fmt.Sprintf(`{"ID":"","Name":%q,"DockerRootDir":%q,"SecurityOptions":["name=rootless"]}`, thisHostName(), id)
 	}
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := r.URL.Path
+	sock := filepath.Join(dir, sub, "e.sock")
+	serveEngine(t, sock, func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.HasSuffix(p, "/_ping"):
-			fmt.Fprint(w, "OK")
-		case strings.HasSuffix(p, "/info"):
-			if podman {
-				fmt.Fprintf(w, `{"ID":"","Name":%q,"DockerRootDir":%q,"SecurityOptions":["name=rootless"]}`, thisHostName(), id)
-			} else {
-				fmt.Fprintf(w, `{"ID":%q,"Name":%q}`, id, thisHostName())
-			}
-		case strings.HasSuffix(p, "/version"):
-			if podman {
-				fmt.Fprint(w, `{"Version":"5.4.2","Components":[{"Name":"Podman Engine","Version":"5.4.2"}]}`)
-			} else {
-				fmt.Fprint(w, `{"Version":"29.1.0","Components":[{"Name":"Engine","Version":"29.1.0"}]}`)
-			}
-		case strings.HasSuffix(p, "/containers/json"):
+		case engineMeta(w, r, version, info):
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
 			var cs []string
 			for _, n := range names {
 				cs = append(cs, fmt.Sprintf(`{"Id":"x","Names":["/%s"],"Image":"img","State":"exited","Labels":{"vmchamp.machine":"true"}}`, n))
 			}
 			fmt.Fprint(w, "["+strings.Join(cs, ",")+"]")
+		case slices.Contains(names, inspected(r)):
+			fmt.Fprint(w, ctrJSON(inspected(r), "exited"))
 		default:
-			parts := strings.Split(p, "/")
-			for _, n := range names {
-				if len(parts) > 1 && parts[len(parts)-2] == n && parts[len(parts)-1] == "json" {
-					fmt.Fprint(w, ctrJSON(n, "exited"))
-					return
-				}
-			}
-			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `{"message":"No such container"}`)
+			noSuchContainer(w)
 		}
-	}))
-	srv.Listener = l
-	srv.Start()
-	t.Cleanup(srv.Close)
+	})
 	return sock
 }
 
@@ -90,17 +68,6 @@ func freshClients(t *testing.T) {
 		known = oldKnown
 		knownMu.Unlock()
 	})
-}
-
-// sockDir is a temp dir with a short path: a socket path has a limit
-// of about 100 bytes.
-func sockDir(t *testing.T) string {
-	dir, err := os.MkdirTemp("", "vmc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	return dir
 }
 
 // F2: rootless Podman next to Docker. DockerMachines lists the machines

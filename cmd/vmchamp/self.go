@@ -41,7 +41,7 @@ var selfCmds = []selfCmd{
 		func() *flag.FlagSet { fl, _ := configFlags(); return fl }},
 	{"rebuild", "the bases anew with fresh packages; each start then asks", selfRebuild,
 		selfRebuildFlags},
-	{"repair", "vmchamp's own parts set up anew, what older vmchamps left removed", selfRepair,
+	{"repair", "vmchamp's own parts set up anew, its leftovers removed", selfRepair,
 		func() *flag.FlagSet { fl, _ := selfRepairFlags(); return fl }},
 	{"uninstall", "remove everything vmchamp keeps on this host, after asking", selfUninstall,
 		func() *flag.FlagSet { fl, _, _, _ := selfUninstallFlags(); return fl }},

@@ -23,6 +23,7 @@ import (
 // filtered over its control socket: each time the DNS, the host alias
 // and the open flows go by the new mode.
 func TestModeSwitch(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	port := uint16(ln.Addr().(*net.TCPAddr).Port)
 	host := netip.AddrPortFrom(Default.HostAlias(), port)
@@ -134,6 +135,7 @@ func TestModeSwitch(t *testing.T) {
 // TestModeSwitchCuts: a switch ends exactly the flows the new mode
 // refuses (all → internet: the host's, not the internet's).
 func TestModeSwitchCuts(t *testing.T) {
+	t.Parallel()
 	ln := echoTCP(t)
 	port := uint16(ln.Addr().(*net.TCPAddr).Port)
 	// Public addresses reach the echo server; the host alias too (all).

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"flag"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -343,34 +342,5 @@ func TestTestDistros(t *testing.T) {
 		if distroFamily(d.Name) == "" {
 			t.Errorf("%s has no family", d.Name)
 		}
-	}
-}
-
-// The second positional after a subcommand (features edit <name>): the
-// names of subNames, then nothing.
-func TestBashCompletionSubNames(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
-	bin := filepath.Join(t.TempDir(), "vmchamp")
-	old := compExe
-	compExe = bin
-	t.Cleanup(func() { compExe = old })
-	os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$*\" = 'internal complete features' ] && printf 'build\\nrg\\n'\n"), 0o755)
-	fixture := []compCommand{{name: "features", flags: []compFlag{{name: "vm", boolean: true}}, args: featuresCommands, subNames: featureNames}}
-	var b strings.Builder
-	if err := bashCompletion(&b, fixture); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command("bash", "--norc", "--noprofile", "-c", b.String()+`
-COMP_WORDS=(vmchamp features "") COMP_CWORD=2; _vmchamp; echo "${COMPREPLY[*]}"
-COMP_WORDS=(vmchamp features edit "") COMP_CWORD=3; _vmchamp; echo "${COMPREPLY[*]}"
-COMP_WORDS=(vmchamp features test --vm r) COMP_CWORD=4; _vmchamp; echo "${COMPREPLY[*]}"
-COMP_WORDS=(vmchamp features test rg "") COMP_CWORD=4; _vmchamp; echo "[${COMPREPLY[*]}]"`).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if got, want := string(out), "new edit rm test\nbuild rg\nrg\n[]\n"; got != want {
-		t.Errorf("got %q, want %q", got, want)
 	}
 }

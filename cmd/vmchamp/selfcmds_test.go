@@ -124,14 +124,14 @@ func (f *fakeRepair) env() repairEnv {
 				rm:     func(o engine.OrphanBuild) error { f.removed = append(f.removed, "build "+o.ID); return nil }}}, nil
 		},
 		leftover: func(context.Context) []check.Leftover {
-			return []check.Leftover{{Item: check.Item{Label: "~/.cache/vmchamp/oci", Detail: "OCI layer cache of an older vmchamp"}, Kind: "old file", Paths: []string{"/x/oci"}}}
+			return []check.Leftover{{Item: check.Item{Label: "ssh config gone", Detail: "no machine and no project named gone"}, Kind: "ssh config", Paths: []string{"/x/gone.conf"}}}
 		},
 		remove: func(_ context.Context, p string) error { f.removed = append(f.removed, p); return nil },
 	}
 }
 
 // self repair: the vm tools and the Include at once; the builder, the
-// build containers and the old files only after a yes (or --yes); no
+// build containers and the ssh entries of gone machines only after a yes (or --yes); no
 // terminal keeps them and says --yes.
 func TestRunRepair(t *testing.T) {
 	ctx := context.Background()
@@ -147,7 +147,7 @@ func TestRunRepair(t *testing.T) {
 	out := run(f, false, true, "n\n")
 	for _, w := range []string{"vm tools", "extracted anew into ~/.cache/vmchamp/vmassets/abc", "there was none",
 		"moved to the top of ~/.ssh/config", "vmchamp-builder-vm", "3.0 GiB", "1 left by a killed build", "0123456789ab",
-		"remove the builder vm (3.0 GiB), 1 build container, ~/.cache/vmchamp/oci?", "nothing removed"} {
+		"remove the builder vm (3.0 GiB), 1 build container, ssh config gone?", "nothing removed"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("no %q in:\n%s", w, out)
 		}
@@ -157,7 +157,7 @@ func TestRunRepair(t *testing.T) {
 	}
 	f = &fakeRepair{builder: true}
 	run(f, false, true, "y\n")
-	if want := []string{"builder", "build 0123456789abcdef", "/x/oci"}; !slices.Equal(f.removed, want) {
+	if want := []string{"builder", "build 0123456789abcdef", "/x/gone.conf"}; !slices.Equal(f.removed, want) {
 		t.Errorf("y removed %q, want %q", f.removed, want)
 	}
 	f = &fakeRepair{}

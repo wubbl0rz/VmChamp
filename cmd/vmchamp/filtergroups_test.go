@@ -289,11 +289,6 @@ func TestFilterComplete(t *testing.T) {
 		}
 	}
 	has(comp("groups", ""), "show")
-	for _, gone := range []string{"add", "rm", "edit"} {
-		if slices.Contains(comp("groups", ""), gone) || slices.Contains(comp(""), gone) && gone == "edit" {
-			t.Errorf("filter groups %s offered", gone)
-		}
-	}
 	has(comp("groups", "show", "@"), "@office", "@internet")
 	if got := comp("groups", "--"); slices.Contains(got, "--global") || slices.Contains(got, "--verbose") {
 		t.Errorf("filter groups offers %q", got)
@@ -348,8 +343,7 @@ _vmchamp; printf '[%s]' "${COMPREPLY[@]}"`).CombinedOutput()
 }
 
 // vmchamp filter groups without a terminal lists the groups in a
-// directory that is no vmchamp project too; show fails there (exit 1);
-// --global is gone.
+// directory that is no vmchamp project too; show fails there (exit 1).
 func TestFilterGroupsCLI(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "plain")
@@ -374,10 +368,5 @@ func TestFilterGroupsCLI(t *testing.T) {
 	}
 	if out, code := run("filter", "groups", "show", "@corp"); code != 1 || !strings.Contains(out, "error: plain has no settings yet\n  vmchamp setup\n") {
 		t.Errorf("filter groups show outside a project: exit %d\n%s", code, out)
-	}
-	for _, args := range [][]string{{"filter", "groups", "--global"}, {"filter", "groups", "@corp"}, {"filter", "edit"}, {"filter", "groups", "add", "@x", "1.2.3.4/32"}, {"filter", "groups", "rm", "@x"}, {"filter", "groups", "edit"}} {
-		if _, code := run(args...); code == 0 {
-			t.Errorf("vmchamp %q works still", args)
-		}
 	}
 }

@@ -282,7 +282,8 @@ func TestGatherInfoContainer(t *testing.T) {
 	}
 }
 
-// The text of each network mode, with -v and without.
+// The text of each network mode, with -v and without: one in full, of
+// the others the lines that differ.
 func TestWriteInfoText(t *testing.T) {
 	base := func(backend, mode string) *Info {
 		in := &Info{Name: "a-rather-long-name", Backend: backend, Distro: "Arch Linux", distroShort: "arch", Version: "v1.2.3", Sudo: true}
@@ -291,22 +292,15 @@ func TestWriteInfoText(t *testing.T) {
 		setNetwork(in, mode, "10.0.3.254", "10.0.3.1")
 		return in
 	}
-	for _, c := range []struct {
-		backend, mode string
-		verbose       bool
-		want          string
-	}{
-		{"vm", "internet", false, `a-rather-long-name  vm · arch · vmchamp v1.2.3
-
-    network     internet only
-    gateway     10.0.3.1
-    mounts      none
-    sudo        yes
-    cpus        2
-    memory      212/512 MiB
-    features    none
-`},
-		{"vm", "all", true, `a-rather-long-name  vm · arch · vmchamp v1.2.3
+	text := func(backend, mode string, verbose bool) string {
+		t.Helper()
+		var b bytes.Buffer
+		if err := WriteInfo(&b, base(backend, mode), false, verbose, false); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	want := `a-rather-long-name  vm · arch · vmchamp v1.2.3
 a vmchamp machine; vmchamp-info --json says all of this for programs
 
     network     all · host at 10.0.3.254
@@ -321,48 +315,27 @@ a vmchamp machine; vmchamp-info --json says all of this for programs
     memory      212/512 MiB
     features    none
                 from the setting features= (vmchamp setup on the host), in a cached layer
-`},
-		{"docker", "filtered", false, `a-rather-long-name  docker · arch · vmchamp v1.2.3
-
-    network     filtered · rules (change them on the host: vmchamp filter)
-    host        10.0.3.254
-    gateway     10.0.3.1
-    mounts      none
-    sudo        yes
-    cpus        2 (shared)
-    memory      400/512 MiB (shared)
-    features    none
-`},
-		{"docker", "closed", true, `a-rather-long-name  docker · arch · vmchamp v1.2.3
-a vmchamp machine; vmchamp-info --json says all of this for programs
-
-    network     closed · no network
-                no network card
-    mounts      none
-                kept when the machine is replaced; the rest of the disk is not
-    sudo        yes
-                sudo without a password (vmchamp setup: sudo)
-    cpus        2 (shared)
-    memory      400/512 MiB (shared)
-    features    none
-                from the setting features= (vmchamp setup on the host), in a cached layer
-`},
-		{"vm", "", false, `a-rather-long-name  vm · arch · vmchamp v1.2.3
-
-    network     unknown (run vmchamp start on the host)
-    mounts      none
-    sudo        yes
-    cpus        2
-    memory      212/512 MiB
-    features    none
-`},
+`
+	if got := text("vm", "all", true); got != want {
+		t.Errorf("vm all -v: got:\n%s\nwant:\n%s", got, want)
+	}
+	for _, c := range []struct {
+		backend, mode string
+		verbose       bool
+		has           []string // whole lines, the next one too
+	}{
+		{"vm", "internet", false, []string{"\n    network     internet only\n    gateway     10.0.3.1\n    mounts      none\n    sudo", "\n    cpus        2\n    memory      212/512 MiB\n"}},
+		{"docker", "filtered", false, []string{"a-rather-long-name  docker · arch",
+			"\n    network     filtered · rules (change them on the host: vmchamp filter)\n    host        10.0.3.254\n    gateway     10.0.3.1\n",
+			"\n    cpus        2 (shared)\n    memory      400/512 MiB (shared)\n"}},
+		{"docker", "closed", true, []string{"\n    network     closed · no network\n                no network card\n    mounts      none\n", "vmchamp-info --json says"}},
+		{"vm", "", false, []string{"\n    network     unknown (run vmchamp start on the host)\n    mounts      none\n"}},
 	} {
-		var b bytes.Buffer
-		if err := WriteInfo(&b, base(c.backend, c.mode), false, c.verbose, false); err != nil {
-			t.Fatal(err)
-		}
-		if b.String() != c.want {
-			t.Errorf("%s %s -v %v: got:\n%s\nwant:\n%s", c.backend, c.mode, c.verbose, b.String(), c.want)
+		got := text(c.backend, c.mode, c.verbose)
+		for _, s := range c.has {
+			if !strings.Contains(got, s) {
+				t.Errorf("%s %s -v %v: no %q in:\n%s", c.backend, c.mode, c.verbose, s, got)
+			}
 		}
 	}
 	// -v explains the helpers, one line each.

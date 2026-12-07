@@ -278,15 +278,10 @@ func TestParseComments(t *testing.T) {
 }
 
 // A bad line is skipped; the others keep their order and line numbers.
-// The old syntax is only errors.
 func TestParseSkipsBadLines(t *testing.T) {
 	rs, errs := parseG([]byte("deny name/https ads.example.com:@https\ngithub.com\nallow name/https *.example.com:@https\n"), testSrcs)
 	if rs.Len() != 2 || len(errs) != 1 || rs.rules[1].Line != 3 || rs.rules[1].Num != 2 {
 		t.Errorf("%d rules, %v", rs.Len(), errs)
-	}
-	rs, errs = parseG([]byte("allow github.com\nallow tcp host:5432\nallow any\nallow github.com:22\n"), testSrcs)
-	if rs.Len() != 0 || len(errs) != 4 {
-		t.Errorf("old syntax: %d rules, %v", rs.Len(), errs)
 	}
 }
 

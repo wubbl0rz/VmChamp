@@ -278,6 +278,7 @@ func TestVMUpCopiesAndRefuses(t *testing.T) {
 }
 
 func TestResizeVMState(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s, _ := newVMState(testUp())
 	root := filepath.Join(dir, vmOverlayFile)

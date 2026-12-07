@@ -146,7 +146,7 @@ func TestStartVirtiofsdConfined(t *testing.T) {
 	confineExe = func() (string, error) { return cli, nil }
 	VirtiofsdSandbox = config.VirtiofsdConfine
 	t.Cleanup(func() { confineExe = oldExe; VirtiofsdSandbox = config.VirtiofsdNamespace })
-	run := shortDir(t)
+	run := sockDir(t)
 	tmp, _ := filepath.EvalSymlinks(t.TempDir())
 	proj := filepath.Join(tmp, "src", "proj")
 	os.MkdirAll(proj, 0o755)

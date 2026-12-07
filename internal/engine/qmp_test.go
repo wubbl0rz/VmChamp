@@ -117,6 +117,7 @@ func TestQMP(t *testing.T) {
 }
 
 func TestQMPContext(t *testing.T) {
+	t.Parallel()
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })
 	sock, _ := fakeQMP(t, func(string, json.RawMessage) (any, string, bool) {

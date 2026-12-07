@@ -13,8 +13,11 @@ import (
 )
 
 // runTap is `vmchamp internal tap [--network NET] [--mtu N]`: frames on stdin
-// and stdout.
+// and stdout; a signal ends it at once (defaultSignals).
 func runTap(_ context.Context, args []string) error {
+	// Nothing to clean up, and RunTap blocks in reads: the container's
+	// shutdown (SIGTERM) ends it at once.
+	defaultSignals()
 	fl := newFlags("internal tap")
 	network := fl.String("network", netd.Default.String(), "netd's network, an IPv4 /24")
 	mtu := fl.Int("mtu", netd.MTU, "tap0's MTU")

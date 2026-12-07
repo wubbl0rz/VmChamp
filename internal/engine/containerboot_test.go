@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -26,7 +25,7 @@ func TestFillBootVolume(t *testing.T) {
 		removed  int
 		mountsOK = true
 	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cli := engineClient(t, func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		path := r.URL.Path
@@ -90,12 +89,7 @@ func TestFillBootVolume(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	defer srv.Close()
-	cli, err := docker.NewClient(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	bin := []byte(strings.Repeat("x", 1000))
 	for range 2 {
 		if err := fillBootVolume(context.Background(), cli, "img", "vmchamp-boot-x", bin); err != nil {

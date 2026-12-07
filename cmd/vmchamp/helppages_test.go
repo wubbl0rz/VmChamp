@@ -380,14 +380,17 @@ func TestHelpOverview(t *testing.T) {
 	}
 }
 
-// help of something that is no page: an error, exit 2. The topics are
-// gone: rules and settings are no commands.
+// help of something that is no page: an error, exit 2; so is an
+// unknown command itself.
 func TestHelpUnknown(t *testing.T) {
-	for _, args := range [][]string{{"nope"}, {"rules"}, {"settings"}, {"filter", "nope"}, {"internal"}, {"internal", "bridge"}} {
+	for _, args := range [][]string{{"nope"}, {"filter", "nope"}, {"internal"}, {"internal", "bridge"}} {
 		_, stderr, code := runMain(t, append([]string{"help"}, args...)...)
 		if code != 2 || !strings.Contains(stderr, "unknown command") {
 			t.Errorf("help %q: exit %d %s", args, code, stderr)
 		}
+	}
+	if _, stderr, code := runMain(t, "nope"); code != 2 || !strings.Contains(stderr, `unknown command "nope"`) {
+		t.Errorf("nope: exit %d %s", code, stderr)
 	}
 	// Other names of commands work there too.
 	if out, _, code := runMain(t, "help", "ps"); code != 0 || !strings.HasPrefix(out, "Usage: vmchamp ls") {

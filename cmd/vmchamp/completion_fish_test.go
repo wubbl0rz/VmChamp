@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,33 +49,43 @@ func TestFishArg(t *testing.T) {
 	}
 }
 
-// TestFishReal checks the script with a real fish, if there is one: syntax,
-// and the candidates of a few lines (complete -C).
-func TestFishReal(t *testing.T) {
+// fishComplete gives what fish's complete -C offers for each line, in
+// dir (the script's if "") with the script for cmds, after fish -n of it.
+func fishComplete(t *testing.T, cmds []compCommand, dir string, lines ...string) []string {
+	t.Helper()
 	fish, err := exec.LookPath("fish")
 	if err != nil {
 		t.Skip("no fish")
 	}
-	dir := t.TempDir()
-	script := filepath.Join(dir, "vmchamp.fish")
+	var b strings.Builder
+	if err := fishCompletion(&b, cmds); err != nil {
+		t.Fatal(err)
+	}
+	sdir := t.TempDir()
+	script := filepath.Join(sdir, "vmchamp.fish")
+	os.WriteFile(script, []byte(b.String()), 0o644)
 	run := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(fish, append([]string{"--no-config"}, args...)...)
-		cmd.Env = append(os.Environ(), "HOME="+dir, "XDG_CONFIG_HOME="+dir, "XDG_DATA_HOME="+dir)
+		cmd.Env = append(os.Environ(), "HOME="+sdir, "XDG_CONFIG_HOME="+sdir, "XDG_DATA_HOME="+sdir)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("fish %q: %v\n%s", args, err, out)
 		}
 		return string(out)
 	}
-	for _, cmds := range [][]compCommand{compCommands(), compFixture()} {
-		var b strings.Builder
-		if err := fishCompletion(&b, cmds); err != nil {
-			t.Fatal(err)
-		}
-		os.WriteFile(script, []byte(b.String()), 0o644)
-		run("-n", script)
+	run("-n", script)
+	var got []string
+	for _, line := range lines {
+		got = append(got, run("-c", "cd $argv[1]; source $argv[2]; complete -C $argv[3]", cmp.Or(dir, sdir), script, line))
 	}
+	return got
+}
+
+// TestFishReal checks the script with a real fish, if there is one: syntax,
+// and the candidates of a few lines (complete -C).
+func TestFishReal(t *testing.T) {
+	fishComplete(t, compCommands(), "") // syntax
 	cases := []struct{ line, want, not string }{
 		{"vmchamp ", "up\tstart it: \"now\" [fast] $HOME 'x'", "--help\t"},
 		{"vmchamp up --", "--cpus\tcpus: \"n\" [1-8] $X 'y'", `\`},
@@ -90,19 +101,12 @@ func TestFishReal(t *testing.T) {
 		{"vmchamp completion zsh ", "", "bash"},
 		{"vmchamp completion zsh --", "", "--"},
 	}
+	var lines []string
 	for _, c := range cases {
-		cmd := exec.Command(fish, "--no-config", "-c", "cd $argv[1]; source $argv[2]; complete -C $argv[3]", dir, script, c.line)
-		cmd.Env = append(os.Environ(), "HOME="+dir, "XDG_CONFIG_HOME="+dir, "XDG_DATA_HOME="+dir)
-		got, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%q: %v\n%s", c.line, err, got)
-		}
-		if c.want != "" && !strings.Contains(string(got), c.want) {
-			t.Errorf("%q: no %q in:\n%s", c.line, c.want, got)
-		}
-		if c.not != "" && strings.Contains(string(got), c.not) {
-			t.Errorf("%q: unwanted %q in:\n%s", c.line, c.not, got)
-		}
+		lines = append(lines, c.line)
+	}
+	for i, got := range fishComplete(t, compFixture(), "", lines...) {
+		checkHits(t, cases[i].line, got, cases[i].want, cases[i].not)
 	}
 }
 

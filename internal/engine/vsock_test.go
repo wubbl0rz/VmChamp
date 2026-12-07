@@ -127,6 +127,7 @@ func fakeHybrid(t *testing.T, dir string) string {
 }
 
 func TestDialHybridVsock(t *testing.T) {
+	t.Parallel()
 	uds := fakeHybrid(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -240,8 +241,11 @@ func (s *syncBuf) String() string {
 }
 
 // testSupervisor is a vsockSupervisor of bin in a fresh runtime dir whose
-// qemu runs while up.
+// qemu runs while up; its backoff is 20 to 80 ms.
 func testSupervisor(t *testing.T, bin string, up *atomic.Bool) (*vsockSupervisor, *syncBuf) {
+	oldMin, oldMax := vsockBackoffMin, vsockBackoffMax
+	vsockBackoffMin, vsockBackoffMax = 20*time.Millisecond, 80*time.Millisecond
+	t.Cleanup(func() { vsockBackoffMin, vsockBackoffMax = oldMin, oldMax })
 	run := t.TempDir()
 	log := &syncBuf{}
 	return &vsockSupervisor{
@@ -334,7 +338,7 @@ func TestVsockSupervisorStop(t *testing.T) {
 func TestVsockSupervisorNoQemu(t *testing.T) {
 	var up atomic.Bool
 	v, log := testSupervisor(t, fakeVsockd(t), &up)
-	v.qemuWait = 300 * time.Millisecond
+	v.qemuWait = 100 * time.Millisecond
 	t0 := time.Now()
 	if err := v.serve(context.Background()); err != nil {
 		t.Fatal(err)
@@ -347,8 +351,6 @@ func TestVsockSupervisorNoQemu(t *testing.T) {
 // A vhost-device-vsock that ends at once is started again, slower each
 // time.
 func TestVsockSupervisorBackoff(t *testing.T) {
-	defer func(a, b time.Duration) { vsockBackoffMin, vsockBackoffMax = a, b }(vsockBackoffMin, vsockBackoffMax)
-	vsockBackoffMin, vsockBackoffMax = 50*time.Millisecond, 200*time.Millisecond
 	falseBin, err := exec.LookPath("false")
 	if err != nil {
 		t.Skip("no false")
@@ -358,14 +360,14 @@ func TestVsockSupervisorBackoff(t *testing.T) {
 	v, log := testSupervisor(t, falseBin, &up)
 	done := make(chan error, 1)
 	go func() { done <- v.serve(context.Background()) }()
-	time.Sleep(time.Second)
+	time.Sleep(400 * time.Millisecond)
 	up.Store(false)
 	<-done
-	// 0, 50, 100, 200, 200, … ms apart: about 6 runs in a second, not
+	// 0, 20, 40, 80, 80, … ms apart: about 7 runs in 400 ms, not
 	// hundreds.
 	n := strings.Count(log.String(), "vhost-device-vsock ended")
 	if n < 3 || n > 12 {
-		t.Errorf("%d runs in a second, log:\n%s", n, log)
+		t.Errorf("%d runs in 400 ms, log:\n%s", n, log)
 	}
 }
 
@@ -376,7 +378,7 @@ func TestVsockSupervisorNoBinary(t *testing.T) {
 	v, log := testSupervisor(t, filepath.Join(t.TempDir(), "none"), &up)
 	done := make(chan error, 1)
 	go func() { done <- v.serve(context.Background()) }()
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(200 * time.Millisecond)
 	up.Store(false)
 	<-done
 	if n := strings.Count(log.String(), "starting "); n < 2 || n > 10 {
@@ -396,6 +398,7 @@ func TestHelperOrder(t *testing.T) {
 // Without its supervisor, a machine's vsock device counts as down even if
 // vhost-device-vsock still runs.
 func TestVsockUp(t *testing.T) {
+	t.Parallel()
 	run := t.TempDir()
 	if vsockUp(run) {
 		t.Fatal("up without pidfiles")

@@ -13,34 +13,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// vmchamp unattended has its own help page: the overview names it once,
-// in a sentence, not among the commands; no shell's completion has it;
-// vmchamp approve is gone.
-func TestUnattendedHidden(t *testing.T) {
-	var ov bytes.Buffer
-	overview(&ov)
-	if strings.Count(ov.String(), "unattended") != 2 || strings.Contains(ov.String(), "\n  unattended") || strings.Contains(ov.String(), "approve") {
-		t.Errorf("the overview names it other than in its sentence:\n%s", ov.String())
-	}
-	for _, c := range compCommands() {
-		if strings.Contains(c.name, "unattended") || c.name == "approve" || slices.Contains(c.args, "unattended") {
-			t.Errorf("completion has %+v", c)
-		}
-	}
-	for sh, gen := range compShells {
-		var b bytes.Buffer
-		if err := gen(&b, compCommands()); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(b.String(), "unattended") {
-			t.Errorf("the %s completion names unattended", sh)
-		}
-	}
-	for _, name := range []string{"approve", "unattended approve"} {
-		if _, ok := findDoc(name); ok {
-			t.Errorf("vmchamp %s is still documented", name)
-		}
-	}
+// vmchamp unattended has its own help pages (hidden otherwise:
+// TestHiddenCommands).
+func TestUnattendedPages(t *testing.T) {
 	for name, want := range map[string][]string{
 		"unattended":        {"Usage: vmchamp unattended <command>", "  status ", "JSON"},
 		"unattended status": {"Usage: vmchamp unattended status [name | dir]", "JSON"},

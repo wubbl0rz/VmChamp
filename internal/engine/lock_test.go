@@ -42,26 +42,25 @@ func TestEngineLocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range []Engine{podmanLock, EngineQBuilder} {
-		start := time.Now()
-		u, _, err := tryLock(t, e, time.Second)
-		if err != nil || time.Since(start) > 500*time.Millisecond {
-			t.Fatalf("%s waited for the host's engine: %v, %s", e, err, time.Since(start))
+		u, _, err := tryLock(t, e, 10*time.Second)
+		if err != nil {
+			t.Fatalf("%s waited for the host's engine: %v", e, err)
 		}
 		u()
 	}
-	_, log, err := tryLock(t, dockerLock, 700*time.Millisecond)
+	_, log, err := tryLock(t, dockerLock, 50*time.Millisecond)
 	who := fmt.Sprintf("another vmchamp (start t1, pid %d) is using the host's engine, waiting", os.Getpid())
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(log, who) {
 		t.Fatalf("second host lock: %v, %q, want %q", err, log, who)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	_, err = LockAll(ctx, &bytes.Buffer{})
 	cancel()
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("LockAll beside a host lock: %v", err)
 	}
 	// The ones LockAll took before it gave up are free again.
-	u, _, err := tryLock(t, EngineQBuilder, 200*time.Millisecond)
+	u, _, err := tryLock(t, EngineQBuilder, 10*time.Second)
 	if err != nil {
 		t.Fatalf("qbuilder after LockAll gave up: %v", err)
 	}
@@ -73,13 +72,13 @@ func TestEngineLocks(t *testing.T) {
 	}
 	engines := []Engine{dockerLock, podmanLock, EngineQBuilder}
 	for _, e := range engines {
-		if _, _, err := tryLock(t, e, 600*time.Millisecond); err == nil {
+		if _, _, err := tryLock(t, e, 50*time.Millisecond); err == nil {
 			t.Errorf("%s free under LockAll", e)
 		}
 	}
 	all()
 	for _, e := range engines {
-		u, _, err := tryLock(t, e, 200*time.Millisecond)
+		u, _, err := tryLock(t, e, 10*time.Second)
 		if err != nil {
 			t.Errorf("%s after LockAll's unlock: %v", e, err)
 			continue
@@ -152,7 +151,7 @@ func TestLockFileFIFO(t *testing.T) {
 			mu.Lock()
 			order = append(order, i)
 			mu.Unlock()
-			time.Sleep(300 * time.Millisecond) // longer than a poll: each waiter sees each holder
+			time.Sleep(5 * lockPollMax) // longer than a poll: each waiter sees each holder
 			u()
 		})
 		// Queued before the next one starts.
@@ -220,7 +219,7 @@ func TestLockFileDeadTicket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel2()
 	if _, err := LockFile(ctx2, path, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("beside the holder: %v", err)

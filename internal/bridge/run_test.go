@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"os"
 	"os/signal"
@@ -102,9 +103,7 @@ func TestMain(m *testing.M) {
 		reqs := strings.Split(os.Getenv("BRIDGE_REQS"), "\n")
 		sc := bufio.NewScanner(os.Stdin)
 		var got []string
-		pause, _ := time.ParseDuration(os.Getenv("BRIDGE_PAUSE"))
 		for _, r := range reqs {
-			time.Sleep(pause)
 			fmt.Println(Prefix + r)
 			if !sc.Scan() {
 				break
@@ -614,15 +613,24 @@ func TestRunAnswers(t *testing.T) {
 	}
 }
 
-// freePort is a port of 127.0.0.1 that was free a moment ago.
-func freePort(t *testing.T) int {
+// freePorts are n ports of localhost, not kept, that were free a moment
+// ago (hostPortFree). They are below the ports the kernel picks itself
+// (for a listen on port 0, a connect; Linux from 32768, macOS from
+// 49152): a socket of another test or process takes one meanwhile only
+// if it asks for it by number.
+func freePorts(t *testing.T, n int) []int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	var ports []int
+	for range 1000 {
+		port := 20000 + rand.IntN(12000)
+		if !slices.Contains(ports, port) && keptFor(port) == "" && hostPortFree(port) == nil {
+			if ports = append(ports, port); len(ports) == n {
+				return ports
+			}
+		}
 	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
+	t.Fatalf("no %d free ports", n)
+	return nil
 }
 
 // Forwards: started once per host port, several at once, all or none:
@@ -630,10 +638,11 @@ func freePort(t *testing.T) int {
 // all ended with Run.
 func TestRunForwards(t *testing.T) {
 	exe, out := helper(t)
-	hs := []int{freePort(t), freePort(t), freePort(t), freePort(t), freePort(t)}
+	hs := freePorts(t, 6)
+	hc := hs[5] // claimed by another
+	hs = hs[:5]
 	slices.Sort(hs) // forwards lists by host port
 	h1, h2, h3, h4, hf := hs[0], hs[1], hs[2], hs[3], hs[4]
-	hc := freePort(t) // claimed by another
 	// The registry of claims: what is claimed now, and every claim.
 	var claimMu sync.Mutex
 	claimed, claims := map[int]bool{hc: true}, map[int]int{}
@@ -857,7 +866,7 @@ func TestRunCopy(t *testing.T) {
 // Without Config.Forward, a forward is refused, not crashed on.
 func TestRunNoForward(t *testing.T) {
 	exe, out := helper(t)
-	t.Setenv("BRIDGE_REQS", fmt.Sprintf("forward 3000 %d 1", freePort(t)))
+	t.Setenv("BRIDGE_REQS", fmt.Sprintf("forward 3000 %d 1", freePorts(t, 1)[0]))
 	Run(context.Background(), Config{
 		SSH: []string{exe, "forwarding"}, Alias: "m", Editor: zedAt(exe),
 		Running: func() (bool, error) { return false, nil }, Log: io.Discard,
