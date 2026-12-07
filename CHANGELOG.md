@@ -10,8 +10,9 @@ section after the version it tags).
 
 - **Switch the network mode in the filter view**: `m` opens a picker of the
   modes the machine's backend allows; it switches the running machine
-  through the same code as `vmchamp network` (`all` asks first). Only with
-  no unsaved changes.
+  through the same code as `vmchamp network` (`all` asks first) without
+  leaving the view: the result shows in a popup, the frame takes the new
+  mode's colour at once. Only with no unsaved changes.
 - **Light terminals**: `vmchamp self config` has a `theme` (dark/light);
   the network mode colours, the prompt, the filter view and the login
   greeting use darker colours on light terminals. The machine never asks
@@ -33,7 +34,8 @@ section after the version it tags).
 - **The filter view looks like the rest of vmchamp**: no own palette (your
   terminal's red and yellow, faint, reverse selection), words instead of
   symbols (`shadowed by 3`, `invalid`, `hides`), the project name in the
-  logo gradient.
+  logo gradient. Every question in it (save, conflict, the mode picker)
+  is a popup over the view instead of a screen of its own.
 - **`vmchamp --help`'s banner** uses the logo's exact colours (darker on
   light terminals); the tagline is the new project description.
 - **The podman feature** no longer installs podman-docker: docker and
