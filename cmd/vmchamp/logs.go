@@ -35,19 +35,37 @@ type logSource struct {
 	// projects: listed for a project whose backend builds disks
 	// (Caps.Artifact), asked for of any.
 	builder bool
+	// none says why a builder's log is not there yet (noLogYet).
+	none string
 }
+
+// Why the builder's logs may not be there yet.
+const (
+	noBuilderYet   = "the builder of the backend vm, the VM " + engine.QBuilderName + ", starts when vmchamp makes a vm's disk"
+	noBootstrapYet = "vmchamp bootstraps the builder of the backend vm at the first build of a vm's base, and again when its image is old"
+)
 
 // logSources are the project's logs, in the order the overview shows them.
 var logSources = []logSource{
-	{"build", "the output of the last build of the image", (*project.Project).BuildLogFile, false, false, false},
-	{"bridge", "what the machine asked of the host\n(vmchamp-open, -copy, -forward), the helper's connection,\nwhat the machine's network refused (filtered: by its rules)\nand the vm's clock set to the host's", (*project.Project).BridgeLogFile, false, true, false},
-	{"console", "the serial console of a machine of the backend vm\n(the kernel's and the boot's messages)", nil, true, true, false},
-	{"bootstrap", "the console of the last bootstrap of the builder\nof the backend vm, of all projects", bootstrapFile, false, false, true},
+	{name: "build", about: "the output of the last build of the image", file: (*project.Project).BuildLogFile},
+	{name: "bridge", about: "what the machine asked of the host\n(vmchamp-open, -copy, -forward), the helper's connection,\nwhat the machine's network refused (filtered: by its rules)\nand the vm's clock set to the host's",
+		file: (*project.Project).BridgeLogFile, rotates: true},
+	{name: "console", about: "the serial console of a machine of the backend vm\n(the kernel's and the boot's messages)", console: true, rotates: true},
+	{name: "builder", about: "the serial console of the builder of the backend vm,\nthe VM that makes the vms' disks, of all projects: its last boot",
+		file: builderFile(engine.BuilderConsoleLog), rotates: true, builder: true, none: noBuilderYet},
+	{name: "builder-net", about: "the log of the network helper (netd) of the builder\nof the backend vm, of all projects",
+		file: builderFile(engine.BuilderNetLog), builder: true, none: noBuilderYet},
+	{name: "bootstrap", about: "the console of the last bootstrap of the builder\nof the backend vm, of all projects",
+		file: builderFile(engine.BootstrapLog), builder: true, none: noBootstrapYet},
+	{name: "bootstrap-net", about: "the log of the network helper (netd) of the last\nbootstrap of the builder of the backend vm, of all projects",
+		file: builderFile(engine.BootstrapNetLog), builder: true, none: noBootstrapYet},
 }
 
-// bootstrapFile is the builder's bootstrap log (engine.BootstrapLog),
-// the same for each project.
-func bootstrapFile(*project.Project) (string, error) { return engine.BootstrapLog() }
+// builderFile is a log source's file of one of the builder's logs
+// (engine.BuilderConsoleLog and the like): the same for each project.
+func builderFile(path func() (string, error)) func(*project.Project) (string, error) {
+	return func(*project.Project) (string, error) { return path() }
+}
 
 // buildsDisks tells whether a machine of backend ("": not known) has its
 // disk made by the builder: then the builder's logs are its too.
@@ -237,7 +255,7 @@ func logs(ctx context.Context, args []string) error {
 }
 
 // logOptions are the options of the logs, for an error: "--build,
-// --bridge, --console or --bootstrap".
+// --bridge, ..., --bootstrap or --bootstrap-net".
 func logOptions() string {
 	var o []string
 	for _, s := range logSources {
@@ -248,8 +266,8 @@ func logOptions() string {
 
 // noLogYet is the error for the log of source s, which is not there.
 func noLogYet(p *project.Project, s logSource) error {
-	if s.name == "bootstrap" {
-		return errors.New("no bootstrap log yet: vmchamp bootstraps the builder of the backend vm at the first build of a vm's base, and again when its image is old")
+	if s.builder {
+		return fmt.Errorf("no %s log yet: %s", s.name, s.none)
 	}
 	return fmt.Errorf("%s has no %s log yet", p.Name, s.name)
 }
@@ -530,11 +548,16 @@ type logFile struct {
 // logLabel goes before each line of the log name when following: the
 // name dimmed and as wide as the longest, so the lines stay aligned.
 func logLabel(name string) string {
+	return ui.Dim(fmt.Sprintf("%-*s │", logNameWidth(), name)) + " "
+}
+
+// logNameWidth is the length of the longest name of logSources.
+func logNameWidth() int {
 	wd := 0
 	for _, s := range logSources {
 		wd = max(wd, len(s.name))
 	}
-	return ui.Dim(fmt.Sprintf("%-*s │", wd, name)) + " "
+	return wd
 }
 
 // machineThere returns whether p's own machine is there, on either

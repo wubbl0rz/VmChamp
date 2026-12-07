@@ -11,6 +11,10 @@ section after the version it tags).
 - **`vmchamp logs --bootstrap`** shows the console log of the vm builder's
   last bootstrap, which now stays after a failed one; the overview lists it
   on the backend vm, and a failed bootstrap names the command.
+  `--bootstrap-net` shows the bootstrap's network helper log, now kept
+  beside it too, and `--builder` and
+  `--builder-net` the builder VM's serial console and network helper; a
+  builder that does not boot names `vmchamp logs --builder`.
 - **Switch the network mode in the filter view**: `m` opens a picker of the
   modes the machine's backend allows; it switches the running machine
   through the same code as `vmchamp network` (`all` asks first) without

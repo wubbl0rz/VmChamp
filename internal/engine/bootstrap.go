@@ -126,10 +126,23 @@ func BootstrapLog() (string, error) {
 	return filepath.Join(dir, bootstrapLogFile), nil
 }
 
-// bootstrapLogFile is BootstrapLog's name; BootstrapLogCommand the
-// command that shows it, for errors.
+// BootstrapNetLog is the log of the last bootstrap's netd, beside
+// BootstrapLog and for the same reason (vmchamp logs --bootstrap-net).
+// Not netd.log: that is the builder VM's (BuilderNetLog).
+func BootstrapNetLog() (string, error) {
+	_, dir, err := builderDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, bootstrapNetLogFile), nil
+}
+
+// bootstrapLogFile is BootstrapLog's name, bootstrapNetLogFile
+// BootstrapNetLog's; BootstrapLogCommand the command that shows the
+// first, for errors.
 const (
 	bootstrapLogFile    = "bootstrap.log"
+	bootstrapNetLogFile = "bootstrap-netd.log"
 	BootstrapLogCommand = "vmchamp logs --bootstrap"
 )
 
@@ -364,12 +377,14 @@ func bootstrapBuilder(ctx context.Context, log io.Writer, cache, dir, rev string
 		}
 	}
 	ui.Sub(log, "builder %s: installing Debian in the bootstrap VM", rev)
-	// Under the bootstrap lock: one bootstrap at a time writes it, anew.
-	console := filepath.Join(dir, bootstrapLogFile)
-	if err := os.Remove(console); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	// Under the bootstrap lock: one bootstrap at a time writes them, anew.
+	console, netdLog := filepath.Join(dir, bootstrapLogFile), filepath.Join(dir, bootstrapNetLogFile)
+	for _, f := range []string{console, netdLog} {
+		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
-	if err := runBootstrapVM(ctx, log, k.Vmlinuz, initrd, root, out, console); err != nil {
+	if err := runBootstrapVM(ctx, log, k.Vmlinuz, initrd, root, out, console, netdLog); err != nil {
 		return err
 	}
 	if err := extractBoot(out, k.Version, work); err != nil {
@@ -561,9 +576,9 @@ func bootstrapCmdline(w netd.Network) (string, error) {
 }
 
 // runBootstrapVM boots the bootstrap with netd (internet only) in
-// process, waits for it to power off and checks the script's rc on the
-// console. The script's progress lines go to log.
-func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, out, console string) error {
+// process, its log netdLog, waits for it to power off and checks the
+// script's rc on the console. The script's progress lines go to log.
+func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, out, console, netdLog string) error {
 	rdir, err := vmRuntimeDir(bootstrapName)
 	if err != nil {
 		return err
@@ -574,7 +589,7 @@ func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, ou
 	}
 	defer vmCleanup(rdir)
 
-	nlog, err := os.Create(filepath.Join(filepath.Dir(console), "netd.log"))
+	nlog, err := os.Create(netdLog)
 	if err != nil {
 		return err
 	}
