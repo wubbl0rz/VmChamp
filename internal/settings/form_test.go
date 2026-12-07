@@ -306,19 +306,17 @@ func TestNetworkRow(t *testing.T) {
 	if s.Backend != engine.BackendVM || s.Network != engine.NetInternet || network.Hidden != nil {
 		t.Fatalf("vm: %s %q, hidden %v", s.Backend, s.Network, network.Hidden != nil)
 	}
-	if network.Move(-1); s.Network != engine.NetInternet {
-		t.Errorf("vm ← from the first: %q", s.Network)
-	}
-	for _, want := range []string{"all", "filtered", "closed", "closed"} {
+	for _, want := range []string{"filtered", "closed", "closed"} {
 		if network.Move(1); s.Network != want {
 			t.Errorf("vm → %q, want %q", s.Network, want)
 		}
 	}
-	for _, want := range []string{"filtered", "all", "internet", "internet"} {
+	for _, want := range []string{"filtered", "internet", "all", "all"} {
 		if network.Move(-1); s.Network != want {
 			t.Errorf("vm ← %q, want %q", s.Network, want)
 		}
 	}
+	network.Move(1) // back to internet
 	// A container has internet too: it stays.
 	if backend.Move(1); s.Backend != engine.BackendDocker || s.Network != engine.NetInternet {
 		t.Errorf("to docker: %s %q", s.Backend, s.Network)
@@ -398,9 +396,6 @@ func TestVMBackendRow(t *testing.T) {
 	if backend.Move(-1); s.Backend != engine.BackendVM || s.Network != engine.NetInternet {
 		t.Errorf("closed to vm without vsock: %s %q", s.Backend, s.Network)
 	}
-	if network.Move(1); s.Network != engine.NetAll {
-		t.Errorf("vm → %q", s.Network)
-	}
 	if network.Move(1); s.Network != engine.NetFiltered {
 		t.Errorf("vm → %q", s.Network)
 	}
@@ -420,7 +415,7 @@ func TestVMBackendRow(t *testing.T) {
 	if network.Note() != "" {
 		t.Fatalf("vm with vsock: note %q", network.Note())
 	}
-	for _, want := range []string{"all", "filtered", "closed", "closed"} {
+	for _, want := range []string{"filtered", "closed", "closed"} {
 		if network.Move(1); s.Network != want {
 			t.Errorf("vm with vsock → %q, want %q", s.Network, want)
 		}
