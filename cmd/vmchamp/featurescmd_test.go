@@ -304,10 +304,10 @@ func TestListFeatures(t *testing.T) {
 	}
 }
 
-func TestParseInterleaved(t *testing.T) {
+func TestParseInterspersedFeatures(t *testing.T) {
 	fl, o := featuresFlags()
 	fl.Init("features", flag.ContinueOnError)
-	pos := parseInterleaved(fl, []string{"test", "--vm", "build", "--distro", "debian,alma9"})
+	pos := parseInterspersed(fl, []string{"test", "--vm", "build", "--distro", "debian,alma9"})
 	if !slices.Equal(pos, []string{"test", "build"}) || !*o.vm || *o.distro != "debian,alma9" {
 		t.Errorf("%q vm=%v distro=%q", pos, *o.vm, *o.distro)
 	}

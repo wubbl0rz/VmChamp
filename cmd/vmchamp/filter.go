@@ -215,24 +215,6 @@ func blockedTextHint(w io.Writer, text string) {
 	}
 }
 
-// parseInterspersed parses fl's options anywhere among args (until --)
-// and returns the other arguments: filter add app --top allow x.
-func parseInterspersed(fl *flag.FlagSet, args []string) []string {
-	var pos []string
-	for {
-		parseFlags(fl, args)
-		rest := fl.Args()
-		if len(rest) == 0 {
-			return pos
-		}
-		// fl stops at a positional, or right after a "--" (all positional).
-		if i := len(args) - len(rest); i > 0 && args[i-1] == "--" {
-			return append(pos, rest...)
-		}
-		pos, args = append(pos, rest[0]), rest[1:]
-	}
-}
-
 // filterTarget splits the arguments of filter sub into the machine they
 // name ("" for the current directory) and the rest. A rule starts with
 // allow or deny and a number is a rule's, so a first argument that is

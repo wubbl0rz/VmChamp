@@ -232,7 +232,7 @@ func TestCompletionHelpWords(t *testing.T) {
 		{[]string{"filter", "groups", ""}, groupsSubOrder},
 		{[]string{"features", ""}, featuresCommands},
 		{[]string{"self", "config", ""}, []string{"edit"}},
-		{[]string{"self", ""}, selfNames()},
+		{[]string{"self", ""}, subcommandNames(selfCmds)},
 		{[]string{"start", ""}, nil},
 		{[]string{"unattended", ""}, nil},
 		{[]string{"rules"}, nil},

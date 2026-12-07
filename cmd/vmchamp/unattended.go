@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -21,21 +20,15 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// unattendedCmd is a command of vmchamp unattended.
-type unattendedCmd struct {
-	name string
-	run  func(context.Context, []string) error
-}
-
 // unattendedCmds are vmchamp unattended's commands, in the order of its
 // help page.
-var unattendedCmds = []unattendedCmd{
-	{"status", unattendedStatus},
-	{"ls", unattendedLs},
-	{"blocked", unattendedBlocked},
-	{"groups", unattendedGroups},
-	{"filter", unattendedFilter},
-	{"self", unattendedSelf},
+var unattendedCmds = []subcommand{
+	{name: "status", run: unattendedStatus},
+	{name: "ls", run: unattendedLs},
+	{name: "blocked", run: unattendedBlocked},
+	{name: "groups", run: unattendedGroups},
+	{name: "filter", run: unattendedFilter},
+	{name: "self", run: unattendedSelf},
 }
 
 // unattended is vmchamp unattended <command> [options] [name | dir].
@@ -43,24 +36,12 @@ func unattended(ctx context.Context, args []string) error {
 	fl := newFlags("unattended")
 	args = helpFirst("unattended", args)
 	if len(args) == 0 {
-		commandError(fl.Name(), "which command? One of %s", unattendedNames())
+		commandError(fl.Name(), "which command? One of %s", strings.Join(subcommandNames(unattendedCmds), ", "))
 	}
 	if isHelp(args[0]) {
 		parseFlags(fl, args) // the help page, and exit
 	}
-	i := slices.IndexFunc(unattendedCmds, func(c unattendedCmd) bool { return c.name == args[0] })
-	if i < 0 {
-		commandError(fl.Name(), "unknown command %q, one of %s", args[0], unattendedNames())
-	}
-	return unattendedCmds[i].run(ctx, args[1:])
-}
-
-func unattendedNames() string {
-	var names []string
-	for _, c := range unattendedCmds {
-		names = append(names, c.name)
-	}
-	return strings.Join(names, ", ")
+	return runSubcommand(ctx, fl.Name(), unattendedCmds, args)
 }
 
 // unattendedState is what vmchamp unattended status prints, as JSON.

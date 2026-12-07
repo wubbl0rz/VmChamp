@@ -30,7 +30,7 @@ func configFlags() (fl *flag.FlagSet, unset *string) {
 // runConfig is vmchamp self config [<key> [<value>] | --unset <key> | edit].
 func runConfig(ctx context.Context, args []string) error {
 	fl, unset := configFlags()
-	pos := parseInterleaved(fl, args)
+	pos := parseInterspersed(fl, args)
 	unsetGiven := false
 	fl.Visit(func(f *flag.Flag) { unsetGiven = unsetGiven || f.Name == "unset" })
 	path, err := project.ConfigFile()

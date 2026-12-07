@@ -217,7 +217,7 @@ func TestHelpPages(t *testing.T) {
 			t.Errorf("features %s has no page", s)
 		}
 	}
-	for _, s := range selfNames() {
+	for _, s := range subcommandNames(selfCmds) {
 		if !slices.Contains(names, "self "+s) {
 			t.Errorf("self %s has no page", s)
 		}

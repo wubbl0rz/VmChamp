@@ -170,7 +170,7 @@ func TestConfigCompletion(t *testing.T) {
 		words []string
 		want  []string
 	}{
-		{[]string{""}, selfNames()},
+		{[]string{""}, subcommandNames(selfCmds)},
 		{[]string{"co"}, []string{"config"}},
 		{[]string{"config", ""}, []string{"user", "virtiofsd_sandbox", "theme", "edit"}},
 		{[]string{"config", "user", ""}, []string{"champ"}},
