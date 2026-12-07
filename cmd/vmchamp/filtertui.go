@@ -17,10 +17,12 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/blocks"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
+	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/filtertui"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
@@ -144,6 +146,23 @@ func globalGroupsTUI(ctx context.Context) error {
 	return filtertui.Run(ctx, m, none)
 }
 
+// filterModes are the network modes m offers in p's view: its
+// backend's on this host; none without settings, why then.
+func filterModes(p *project.Project) (modes []string, why string) {
+	path, err := p.SettingsFile()
+	if err != nil {
+		return nil, err.Error()
+	}
+	s, err := settings.Load(path)
+	switch {
+	case err != nil:
+		return nil, err.Error()
+	case s == nil:
+		return nil, noSettingsYet(p).Error()
+	}
+	return backendNetworks(s.Backend, engine.HasVsock()), ""
+}
+
 // filterTUI opens the view of p's rules, in pane focus.
 func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane) error {
 	src, err := blockedSourceOf(ctx, p)
@@ -175,6 +194,7 @@ func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane) er
 	} else {
 		close(changed)
 	}
+	modes, noModes := filterModes(p)
 	m, err := filtertui.New(filtertui.Config{
 		Name:       p.Name,
 		Mode:       projectNetwork(p),
@@ -184,6 +204,13 @@ func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane) er
 		GlobalHead: globalGroupsHead,
 		LAN:        netd.HostNetworks(),
 		Focus:      focus,
+		Modes:      modes,
+		ModeNotes:  networkModeDescs,
+		NoModes:    noModes,
+		SwitchMode: func(mode string) (string, error) {
+			err := switchNetwork(ctx, p, mode)
+			return projectNetwork(p), err
+		},
 	}, env)
 	if err != nil {
 		return err

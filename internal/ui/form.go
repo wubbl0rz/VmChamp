@@ -286,7 +286,7 @@ func (f *form) frame(final bool) []string {
 			v = cutWords(v, max(room, 8))
 		}
 		if chosen {
-			mark = paint(bold+cyan, "›")
+			mark = Key("›")
 			if f.typing {
 				v = f.typed + "▏"
 			} else if r.Move != nil && r.Sub == nil && why == "" {
@@ -309,7 +309,7 @@ func (f *form) frame(final bool) []string {
 		if note != "" && room > 3 {
 			line += pad + "  " + paint(dim, Cut(note, room))
 		}
-		lines = append(lines, line+paint(bold+cyan, more))
+		lines = append(lines, line+Key(more))
 	}
 	if final {
 		return lines

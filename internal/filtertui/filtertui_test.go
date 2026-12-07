@@ -417,8 +417,9 @@ func TestTimed(t *testing.T) {
 	}
 }
 
-// Hints: ! for a rule that never matches and a shared host, the groups
-// written out dim, ✘ for a line that does not read.
+// Hints: warning: for a rule that never matches and a shared host, the groups
+// written out dim, error: for a line that does not read; the rows say
+// "shadowed by N" and "invalid", no symbols.
 func TestHints(t *testing.T) {
 	env := &fakeEnv{file: []byte(sample)}
 	m := newModel(t, env, RulesPane)
@@ -433,8 +434,8 @@ func TestHints(t *testing.T) {
 		}
 		m, _ = press(m, "down")
 	}
-	if v := ansiStrip(m.View()); !strings.Contains(v, "⚠ 3") {
-		t.Errorf("no ⚠ 3:\n%s", v)
+	if v := ansiStrip(m.View()); !strings.Contains(v, "10.0.0.5/32:8080    shadowed by 3") || !strings.Contains(v, "allow bogus                          invalid") || strings.ContainsAny(v, "▶✘⚠") {
+		t.Errorf("not shadowed by 3, invalid:\n%s", v)
 	}
 }
 
@@ -487,7 +488,7 @@ func TestLayout(t *testing.T) {
 func TestQuietTexts(t *testing.T) {
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	v := ansiStrip(m.View())
-	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d del  S save  / find  ? keys", "/ find"} {
+	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d del  S save  m network  / find  ? keys", "/ find"} {
 		if !strings.Contains(v, s) {
 			t.Errorf("no %q in\n%s", s, v)
 		}

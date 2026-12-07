@@ -12,45 +12,20 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// One accent colour, the mode's (as the machine's prompt has it), plus
-// dim; deny red. The colours of the terminal's theme (ui.Light, as the
-// prompt's), set by usePalette.
+// No colours of its own: the terminal's, as the CLI's (internal/ui):
+// deny and what does not read ANSI red (ui.Red), what to look at ANSI
+// yellow (ui.Yellow), the hint's tags the CLI's (ui.Tag), keys bold
+// cyan (ui.Key), the project's name the logo's gradient (ui.Name).
+// What is secondary is faint, the selection reverse video. The one
+// colour of a theme (ui.Light): the mode's, the accent (as the
+// machine's prompt has it).
 var (
-	red, grey, warn, selBg lipgloss.Color
-
-	bold                     = lipgloss.NewStyle().Bold(true)
-	dim                      = lipgloss.NewStyle().Faint(true)
-	keyS                     = lipgloss.NewStyle().Bold(true)
-	warnS, denyS, selS, offS lipgloss.Style
+	bold = lipgloss.NewStyle().Bold(true)
+	dim  = lipgloss.NewStyle().Faint(true)
+	rev  = lipgloss.NewStyle().Reverse(true)
+	// dialogS is the frame of a question: ANSI yellow.
+	dialogS = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("3")).Padding(0, 2)
 )
-
-// palette is the colours beside the mode's (accentColor), of a dark
-// terminal or a light one.
-type palette struct{ red, grey, warn, selBg lipgloss.Color }
-
-var (
-	// darkPalette: on a dark background.
-	darkPalette = palette{red: "203", grey: "245", warn: "215", selBg: "237"}
-	// lightPalette: on a light one, darker and stronger colours, a light
-	// selection; like the prompt's light palette.
-	lightPalette = palette{red: "160", grey: "243", warn: "166", selBg: "253"}
-)
-
-func init() { usePalette(false) }
-
-// usePalette sets the colours of the dark terminal or the light one.
-// Not concurrent with a View: before the program runs (Run).
-func usePalette(light bool) {
-	p := darkPalette
-	if light {
-		p = lightPalette
-	}
-	red, grey, warn, selBg = p.red, p.grey, p.warn, p.selBg
-	warnS = lipgloss.NewStyle().Foreground(warn)
-	denyS = lipgloss.NewStyle().Foreground(red)
-	selS = lipgloss.NewStyle().Background(selBg)
-	offS = lipgloss.NewStyle().Foreground(grey)
-}
 
 // accentColor is the colour of network mode mode (ui.ModeColor, of the
 // terminal's theme), filtered's for an unknown one.
@@ -109,28 +84,25 @@ func (m Model) ruleLine(i, w int, sel bool) string {
 	act, kind, rest := cols(it.Text)
 	actS := fmt.Sprintf("%-5s", act)
 	if act == "deny" {
-		actS = denyS.Render(actS)
+		actS = ui.Red(actS)
 	}
 	mark := "  "
 	if !it.Timed && it.changed() {
 		mark = m.accent().Render("+ ")
 	}
-	cursor := " "
-	if sel {
-		cursor = m.accent().Render("▶")
-	}
-	left := fmt.Sprintf("%s%s%s  %s %-10s %s", cursor, mark, dim.Render(fmt.Sprintf("%2s", num)), actS, kind, rest)
+	// No cursor: the selection's reverse bar marks the row.
+	left := fmt.Sprintf(" %s%s  %s %-10s %s", mark, dim.Render(fmt.Sprintf("%2s", num)), actS, kind, rest)
 	var right string
 	s, shadowed := m.shadow[i]
 	switch {
 	case it.Err != "":
-		right = denyS.Render("✘")
+		right = ui.Red("invalid")
 	case it.Off:
 		right = "off"
 	case it.Timed:
 		right = dim.Render(timeLeft(it.Until.Sub(m.cfg.Now())))
 	case shadowed:
-		right = warnS.Render(fmt.Sprintf("⚠ %d", s.By.Num))
+		right = ui.Yellow(fmt.Sprintf("shadowed by %d", s.By.Num))
 	case it.Note != "":
 		right = dim.Render("# " + it.Note)
 	}
@@ -139,19 +111,15 @@ func (m Model) ruleLine(i, w int, sel bool) string {
 	}
 	line := pad(left, 44) + right
 	if it.Off {
-		line = offS.Faint(true).Render(ansiStrip(line))
+		line = dim.Render(ansiStrip(line))
 	}
 	return m.row(line, w, sel)
 }
 
 func (m Model) blockLine(i, w int, sel bool) string {
 	t := m.shownBlocks()[i]
-	cursor := " "
-	if sel {
-		cursor = m.accent().Render("▶")
-	}
 	_, kind, _ := cols(t.Allow)
-	left := fmt.Sprintf("%s %-10s %s", cursor, kind, t.Target)
+	left := fmt.Sprintf("  %-10s %s", kind, t.Target)
 	d := m.cfg.Now().Sub(t.Last)
 	right := dim.Render(fmt.Sprintf("%3d×  %s", t.Count, ago(d)))
 	if d < 2*time.Second {
@@ -185,12 +153,12 @@ func ansiStrip(s string) string {
 	return b.String()
 }
 
-// row is s cut or filled to w columns; the cursor's row plain on the
-// cursor's background, readable everywhere.
+// row is s cut or filled to w columns; the cursor's row plain in
+// reverse video, readable on every theme.
 func (m Model) row(s string, w int, sel bool) string {
 	s = lipgloss.NewStyle().MaxWidth(w).Render(pad(s, w))
 	if sel {
-		return selS.Render(ansiStrip(s))
+		return rev.Render(ansiStrip(s))
 	}
 	return s
 }
@@ -249,7 +217,7 @@ func (m *Model) editLines(w int) []string {
 // in, its words in columns widths wide, with the candidates of sf.
 func (m *Model) editLinesWith(w, lead int, widths []int, sf func() (string, []sugg)) []string {
 	m.edit.Width = w - 8
-	col := m.accent().Render("▶")
+	col := ui.Key("›") // the CLI form's cursor
 	tok, items := sf()
 	v := m.edit.Value()
 	pos := min(m.edit.Position(), len(v))
@@ -279,7 +247,7 @@ func (m *Model) editLinesWith(w, lead int, widths []int, sf func() (string, []su
 		c := items[n]
 		line := " " + pad(c.text, 22) + dim.Render(c.desc)
 		if n == sel {
-			line = lipgloss.NewStyle().Background(selBg).Foreground(accentColor(m.cfg.Mode)).Render(" " + pad(c.text, 22) + c.desc + " ")
+			line = rev.Render(" " + pad(c.text, 22) + c.desc + " ")
 		}
 		out = append(out, lipgloss.NewStyle().MaxWidth(w).Render(pad(strings.Repeat(" ", max(0, indent-1))+line, w)))
 	}
@@ -325,6 +293,9 @@ func (m Model) groupsHint(text string) string {
 func (m Model) hint() (hintKind, string) {
 	if m.errText != "" {
 		return errHint, m.errText
+	}
+	if m.warnText != "" {
+		return warnHint, m.warnText
 	}
 	if m.gview.on {
 		return m.groupsPaneHint()
@@ -380,7 +351,8 @@ func (m Model) hint() (hintKind, string) {
 	return noHint, ""
 }
 
-// hintLine is the hint, cut to w columns: a badge only for ! and ✘.
+// hintLine is the hint, cut to w columns: info faint, a warning and an
+// error with the CLI's tags (warning:, error:).
 func (m Model) hintLine(w int) string {
 	k, text := m.hint()
 	cut := lipgloss.NewStyle().MaxWidth(w)
@@ -390,11 +362,9 @@ func (m Model) hintLine(w int) string {
 	case infoHint:
 		return dim.Render(cut.Render(text))
 	case warnHint:
-		b := lipgloss.NewStyle().Background(warn).Foreground(lipgloss.Color("16")).Bold(true).Render(" ! ")
-		return cut.Render(b + " " + warnS.Render(text))
+		return cut.Render(ui.Tag(ui.KindWarning) + " " + text)
 	}
-	b := lipgloss.NewStyle().Background(red).Foreground(lipgloss.Color("16")).Bold(true).Render(" ✘ ")
-	return cut.Render(b + " " + denyS.Render(text))
+	return cut.Render(ui.Tag(ui.KindError) + " " + text)
 }
 
 // header is "myproj · filtered · 7 rules  +2 −1".
@@ -418,7 +388,7 @@ func (m Model) header() string {
 			n++
 		}
 	}
-	h := bold.Render(m.cfg.Name) + dim.Render(" · ") + m.accent().Render(m.cfg.Mode) +
+	h := ui.Name(m.cfg.Name) + dim.Render(" · ") + m.accent().Render(m.cfg.Mode) +
 		dim.Render(fmt.Sprintf(" · %d %s", n, map[bool]string{true: "rule", false: "rules"}[n == 1]))
 	if d := m.counts(); d != "" {
 		h += "  " + d
@@ -434,7 +404,7 @@ func (m Model) counts() string {
 		parts = append(parts, m.accent().Render(fmt.Sprintf("+%d", c)))
 	}
 	if g > 0 {
-		parts = append(parts, denyS.Render(fmt.Sprintf("−%d", g)))
+		parts = append(parts, ui.Red(fmt.Sprintf("−%d", g)))
 	}
 	if len(parts) == 0 && moved {
 		parts = append(parts, m.accent().Render("~order"))
@@ -448,79 +418,94 @@ func (m Model) View() string {
 		return ""
 	}
 	w := m.w
-	if m.conflict {
-		q := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(warn).Padding(0, 2).Render(
-			bold.Render(m.conflictWhat+" changed meanwhile.") + "\n\n" +
-				keyS.Render("y") + " overwrite   " + keyS.Render("r") + " reload, drop mine   " + keyS.Render("Esc") + " back")
-		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, q)
-	}
-	if m.confirm || m.gview.save {
-		keys := keyS.Render("y") + " save   " + keyS.Render("n") + " discard   " + keyS.Render("Esc") + " back"
-		if m.gview.save {
-			keys = keyS.Render("y") + " save   " + keyS.Render("Esc") + " back"
-		}
-		notes := ""
-		for _, l := range m.globalNote() {
-			notes += "\n" + warnS.Render(l)
-		}
-		q := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(warn).Padding(0, 2).Render(
-			bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + keys)
+	if q := m.dialog(); q != "" {
 		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, q)
 	}
 	help := m.helpLine()
 	below := 1 + 1 + lipgloss.Height(help) + 1
 	H := max(6, m.h-1-below) // the boxes' height, borders included
-	acc := accentColor(m.cfg.Mode)
-	boxOf := func(title string, focused bool, bw, bh int, list func(w, rows int) []string) string {
-		col, ts := lipgloss.Color(grey), lipgloss.NewStyle().Foreground(grey)
-		if focused {
-			col, ts = acc, lipgloss.NewStyle().Foreground(acc).Bold(true)
-		}
-		inner := bw - 2
-		lines := list(inner, bh-2)
-		st := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(col).Width(inner).Height(bh - 2)
-		body := st.Render(lipgloss.NewStyle().MaxHeight(bh - 2).Render(strings.Join(lines, "\n")))
-		_, rest, _ := strings.Cut(body, "\n")
-		t := " " + ts.Render(title) + " "
-		bc := lipgloss.NewStyle().Foreground(col)
-		top := bc.Render("╭─") + t + bc.Render(strings.Repeat("─", max(0, inner-lipgloss.Width(t)-1))+"╮")
-		return top + "\n" + rest
-	}
-	box := func(title string, p Pane, bw, bh int) string {
-		return boxOf(title, m.focus == p, bw, bh, func(w, rows int) []string { return (&m).list(p, w, rows) })
+	box := func(title, tab string, p Pane, bw, bh int) string {
+		return m.frame(title, tab, m.focus == p, bw, bh, func(w, rows int) []string { return (&m).list(p, w, rows) })
 	}
 	var boxes string
 	switch {
 	case m.gview.on:
-		boxes = boxOf(m.groupsTitle(), true, w, H, (&m).groupsLines)
+		boxes = m.frame(m.groupsTitle(), "", true, w, H, (&m).groupsLines)
 	default:
 		boxes = m.rulesBoxes(box, w, H)
 	}
 	return m.finish(boxes, help, w)
 }
 
+// dialog is the question asked now, framed, "" if none.
+func (m Model) dialog() string {
+	k := func(key, what string) string { return ui.Key(key) + " " + what }
+	switch {
+	case m.conflict:
+		return dialogS.Render(bold.Render(m.conflictWhat+" changed meanwhile.") + "\n\n" +
+			strings.Join([]string{k("y", "overwrite"), k("r", "reload, drop mine"), k("Esc", "back")}, "   "))
+	case m.confirm || m.gview.save:
+		keys := []string{k("y", "save"), k("n", "discard"), k("Esc", "back")}
+		if m.gview.save {
+			keys = []string{k("y", "save"), k("Esc", "back")}
+		}
+		notes := ""
+		for _, l := range m.globalNote() {
+			notes += "\n" + ui.Yellow(l)
+		}
+		return dialogS.Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
+	case m.pick.on:
+		return m.pickDialog()
+	}
+	return ""
+}
+
+// frame is a box bw wide and bh high, borders included, titled title
+// (beside it tab, the name of the pane not shown, faint), around the
+// lines of list: focused in the mode's colour, else faint (drawn here:
+// lipgloss only colours a border).
+func (m Model) frame(title, tab string, focused bool, bw, bh int, list func(w, rows int) []string) string {
+	bs, ts := dim, dim
+	if focused {
+		bs, ts = m.accent(), m.accent().Bold(true)
+	}
+	inner, rows := bw-2, bh-2
+	head := bs.Render("╭─") + " " + ts.Render(title) + " "
+	if tab != "" {
+		head += bs.Render("─") + " " + dim.Render(tab) + " "
+	}
+	head += bs.Render(strings.Repeat("─", max(0, bw-lipgloss.Width(head)-1)) + "╮")
+	out := []string{head}
+	lines := strings.Split(strings.Join(list(inner, rows), "\n"), "\n")
+	cut := lipgloss.NewStyle().MaxWidth(inner)
+	side := bs.Render("│")
+	for r := range rows {
+		l := ""
+		if r < len(lines) {
+			l = cut.Render(lines[r])
+		}
+		out = append(out, side+l+strings.Repeat(" ", max(0, inner-lipgloss.Width(l)))+side)
+	}
+	out = append(out, bs.Render("╰"+strings.Repeat("─", max(0, inner))+"╯"))
+	return strings.Join(out, "\n")
+}
+
 // rulesBoxes are the rules and the blocked panes, laid out.
-func (m Model) rulesBoxes(box func(title string, p Pane, bw, bh int) string, w, H int) string {
-	var boxes string
+func (m Model) rulesBoxes(box func(title, tab string, p Pane, bw, bh int) string, w, H int) string {
 	switch m.layout() {
 	case "side":
 		lw := w * 11 / 20
-		boxes = lipgloss.JoinHorizontal(lipgloss.Top, box("rules", RulesPane, lw, H), box("blocked", BlockedPane, w-lw, H))
+		return lipgloss.JoinHorizontal(lipgloss.Top, box("rules", "", RulesPane, lw, H), box("blocked", "", BlockedPane, w-lw, H))
 	case "stacked":
 		rh := max(3, H*3/5)
-		boxes = box("rules", RulesPane, w, rh) + "\n" + box("blocked", BlockedPane, w, H-rh)
-	default: // tabs: one pane, the other's name beside it
-		on, off := "rules", "blocked"
-		if m.focus == BlockedPane {
-			on, off = off, on
-		}
-		b := box(on, m.focus, w, H)
-		top, rest, _ := strings.Cut(b, "\n")
-		tab := lipgloss.NewStyle().Foreground(grey).Render(" " + off + " ")
-		top = strings.Replace(top, strings.Repeat("─", lipgloss.Width(tab)+2), "─"+tab+"─", 1)
-		boxes = top + "\n" + rest
+		return box("rules", "", RulesPane, w, rh) + "\n" + box("blocked", "", BlockedPane, w, H-rh)
 	}
-	return boxes
+	// tabs: one pane, the other's name beside it
+	on, off := "rules", "blocked"
+	if m.focus == BlockedPane {
+		on, off = off, on
+	}
+	return box(on, off, m.focus, w, H)
 }
 
 // finish is the view: the header, the boxes, the search, the hint, the
@@ -565,7 +550,7 @@ func (m Model) helpLine() string {
 	if m.gview.on {
 		return m.groupsHelp()
 	}
-	k := func(key, what string) string { return keyS.Render(key) + " " + dim.Render(what) }
+	k := keyHelp
 	if m.editing {
 		return " " + strings.Join([]string{k("Tab", "complete"), k("Enter", "take"), k("Esc", "cancel")}, "  ")
 	}
@@ -578,10 +563,14 @@ func (m Model) helpLine() string {
 	} else {
 		own = []string{k("Enter", "allow")}
 	}
-	line := " " + strings.Join(slices.Concat(own, []string{k("S", "save"), k("/", "find"), k("?", "keys")}), "  ")
+	line := " " + strings.Join(slices.Concat(own, []string{k("S", "save"), k("m", "network"), k("/", "find"), k("?", "keys")}), "  ")
 	if !m.full {
 		return line
 	}
 	all := []string{k("Tab", "pane"), k("@", "groups"), k("↑↓", "move"), k("t", "on/off"), k("Shift+↑↓", "move rule"), k("Home/End", "top/bottom"), k("L", "layout"), k("q", "quit")}
 	return line + "\n " + strings.Join(all, "  ")
 }
+
+// keyHelp is a key of the help line, bold cyan (as the CLI's), and
+// what it does, faint.
+func keyHelp(key, what string) string { return ui.Key(key) + " " + dim.Render(what) }

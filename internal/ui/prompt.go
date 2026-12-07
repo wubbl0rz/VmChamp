@@ -30,7 +30,7 @@ func Ask(ctx context.Context, r *bufio.Reader, w io.Writer, q, def string) (stri
 // empty answer is def; "?" shows help and asks again. Ctrl+C as in Ask.
 func Field(ctx context.Context, r *bufio.Reader, w io.Writer, label, def, help string) (string, error) {
 	for {
-		a, err := ask(ctx, r, w, fmt.Sprintf("    %s %s %s ", paint(dim, fmt.Sprintf("%-10s", label)), def, paint(bold+cyan, "›")), def)
+		a, err := ask(ctx, r, w, fmt.Sprintf("    %s %s %s ", paint(dim, fmt.Sprintf("%-10s", label)), def, Key("›")), def)
 		if err != nil || a != "?" {
 			return a, err
 		}

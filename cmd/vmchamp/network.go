@@ -87,30 +87,51 @@ func network(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if mode != "" && dur == 0 {
+		return switchNetwork(ctx, p, mode)
+	}
 	engine.SetLockOwner("network " + p.Name)
-	path, err := p.SettingsFile()
+	s, m, err := networkOf(ctx, p)
 	if err != nil {
 		return err
+	}
+	if mode == "" {
+		networkReport(ctx, os.Stdout, p, s, m)
+		return nil
+	}
+	return networkFor(ctx, p, s, m, mode, dur)
+}
+
+// switchNetwork is vmchamp network MODE of p (networkSet), also m in
+// the filter view.
+func switchNetwork(ctx context.Context, p *project.Project, mode string) error {
+	engine.SetLockOwner("network " + p.Name)
+	s, m, err := networkOf(ctx, p)
+	if err != nil {
+		return err
+	}
+	return networkSet(ctx, p, s, m, mode)
+}
+
+// networkOf are p's settings, which it must have, and its machine (nil:
+// none).
+func networkOf(ctx context.Context, p *project.Project) (*settings.Settings, *engine.Machine, error) {
+	path, err := p.SettingsFile()
+	if err != nil {
+		return nil, nil, err
 	}
 	s, err := settings.Load(path)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	if s == nil {
-		return noSettingsYet(p)
+		return nil, nil, noSettingsYet(p)
 	}
 	m, err := ownVM(ctx, p, io.Discard)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	switch {
-	case mode == "":
-		networkReport(ctx, os.Stdout, p, s, m)
-		return nil
-	case dur != 0:
-		return networkFor(ctx, p, s, m, mode, dur)
-	}
-	return networkSet(ctx, p, s, m, mode)
+	return s, m, nil
 }
 
 // networkReport is vmchamp network without a mode: p's network now (s
@@ -354,10 +375,16 @@ func durText(d time.Duration) string {
 // backendHas checks that s's backend offers network mode (a vm without
 // vsock has no closed).
 func backendHas(s *settings.Settings, mode string) error {
-	if have := engine.CapsOf(s.Backend).Networks(engine.HasVsock()); !slices.Contains(have, mode) {
+	if have := backendNetworks(s.Backend, engine.HasVsock()); !slices.Contains(have, mode) {
 		return fmt.Errorf("the backend %s has no network %s here (it has %v)", s.Backend, mode, have)
 	}
 	return nil
+}
+
+// backendNetworks are the network modes backend offers, vsock telling
+// whether the host has what closed needs (engine.HasVsock).
+func backendNetworks(backend string, vsock bool) []string {
+	return engine.CapsOf(backend).Networks(vsock)
 }
 
 // saveSettings saves s as p's settings, as setup does.

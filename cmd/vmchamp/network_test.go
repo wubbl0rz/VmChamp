@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +126,29 @@ func TestNetworkReport(t *testing.T) {
 		if !strings.HasPrefix(head, p.Name+"  ") || !strings.HasPrefix(rest, "\nhint: "+what+"\n  vmchamp start") || !strings.HasSuffix(rest, " · starts it in this network\n") {
 			t.Errorf("%s:\n%s", what, out.String())
 		}
+	}
+}
+
+// The modes the filter view's m offers: the backend's on this host (a
+// vm without vsock has no closed); none without settings, saying why.
+func TestFilterModes(t *testing.T) {
+	all := []string{"all", "internet", "filtered", "closed"}
+	for _, c := range []struct {
+		backend string
+		vsock   bool
+		want    []string
+	}{{"docker", false, all}, {"docker", true, all}, {"vm", true, all}, {"vm", false, all[:3]}} {
+		if got := backendNetworks(c.backend, c.vsock); !slices.Equal(got, c.want) {
+			t.Errorf("%s vsock %t: %v", c.backend, c.vsock, got)
+		}
+	}
+	p, _, path := networkProject(t, "backend=docker\nnetwork=filtered\n")
+	if modes, why := filterModes(p); !slices.Equal(modes, all) || why != "" {
+		t.Errorf("docker: %v %q", modes, why)
+	}
+	os.Remove(path)
+	if modes, why := filterModes(p); modes != nil || !strings.Contains(why, "no settings yet") {
+		t.Errorf("no settings: %v %q", modes, why)
 	}
 }
 

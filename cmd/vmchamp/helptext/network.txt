@@ -26,6 +26,9 @@ no network card and no helper. The setting is saved, and vmchamp
 stop, then start, applies it. A stopped machine gets any new mode
 at its next start, without a new machine.
 
+The filter view (vmchamp filter) switches it too: m, the same as
+vmchamp network MODE, never for a while.
+
 # Only for a while
 vmchamp network MODE --for DURATION switches only for a while:
     vmchamp network internet --for 10m

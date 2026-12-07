@@ -64,6 +64,15 @@ type Config struct {
 	// features' and vmchamp's groups, no rules.
 	Global bool
 	Now    func() time.Time
+	// Modes are the network modes the machine can have (the backend's
+	// on this host), for m; none: m says NoModes.
+	Modes     []string
+	ModeNotes map[string]string // what each mode reaches, short
+	NoModes   string            // why m switches nothing here
+	// SwitchMode switches the network mode as vmchamp network MODE does,
+	// on the terminal; now the mode of the settings after it ("" if
+	// unknown).
+	SwitchMode func(mode string) (now string, err error)
 }
 
 // BlocksChanged tells the model that the record of blocks changed.
@@ -107,9 +116,12 @@ type Model struct {
 	w, h   int
 	lay    string // "" auto, else side, stacked or tabs (L)
 
-	flash   string
-	flashAt time.Time
-	errText string // a save that failed
+	flash    string
+	flashAt  time.Time
+	errText  string // a save that failed
+	warnText string // why a key did nothing, until the next key
+
+	pick pickState // the picker of the network mode (m)
 
 	editing bool
 	adding  bool
@@ -340,13 +352,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.blks = m.env.Blocks()
 		m.clamp()
 		return m, nil
+	case modeSwitched:
+		return m.switched(msg), nil
 	case tea.KeyMsg:
-		m.errText = ""
+		m.errText, m.warnText = "", ""
 		switch {
 		case m.conflict:
 			return m.conflictKey(msg.String())
 		case m.confirm:
 			return m.confirmKey(msg.String())
+		case m.pick.on:
+			return m.pickKey(msg.String())
 		case m.gview.save:
 			return m.saveAskKey(msg.String())
 		case m.gview.naming:
@@ -471,6 +487,8 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		return m.quit()
 	case "S":
 		return m.saveKey()
+	case "m":
+		return m.modeKey()
 	case "@":
 		name := ""
 		if rules && at >= 0 {
@@ -656,8 +674,8 @@ func fuzzy(s, q string) bool {
 // (the record of blocks changed) refreshes the blocks.
 func Run(ctx context.Context, m Model, changed <-chan struct{}) error {
 	// The theme (it may ask the terminal) before the program reads the
-	// terminal itself: the mode's colour and the others.
-	usePalette(ui.Light())
+	// terminal itself: the mode's colour and the name's.
+	ui.Light()
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
 	go func() {
 		for range changed {
