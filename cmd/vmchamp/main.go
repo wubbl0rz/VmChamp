@@ -679,7 +679,7 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 		// Running, its netd gone (killed, the host's session ended): no
 		// network, no ssh port until it runs again.
 		task.Phase("starting its network again")
-		if err := engine.RestartContainerNetd(ctx, m); err != nil {
+		if err := netdRestart(ctx, m); err != nil {
 			return err
 		}
 		if m, err = engine.BackendOf(m).VM(ctx, task.Log(), p.VM()); err != nil {
@@ -860,7 +860,7 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 func setupMachine(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine, pub, rootPub string, userFeatures map[string][]byte) error {
 	mc := setupOf(p, s, m, pub, userFeatures)
 	mc.RootPubKey = rootPub
-	if st, ok := engine.NetworkState(ctx, m); ok && st.Timed() {
+	if st, ok := netdState(ctx, m); ok && st.Timed() {
 		// The machine tells by its clock when it ends.
 		mc = withTimed(mc, m, st)
 	}
@@ -887,7 +887,7 @@ func networkNow(ctx context.Context, t *ui.Task, p *project.Project, m *engine.M
 	}
 	from := m.Labels[engine.SettingLabel("network")]
 	t.Phase("switching the network to %s", rs.Network)
-	if err := engine.SwitchNetwork(ctx, m, rs.Network); err != nil {
+	if err := netdSwitch(ctx, m, rs.Network); err != nil {
 		return rs, err
 	}
 	t.Print(func(w io.Writer) {
@@ -2125,7 +2125,7 @@ func status(ctx context.Context, args []string) error {
 		usage = goAt(usageTimeout, func() string { return usageText(ctx, m) })
 		timed = goAt(quickTimeout, func() string {
 			// A timed switch (vmchamp network --for), as netd has it.
-			if st, ok := engine.NetworkState(ctx, m); ok && st.Timed() {
+			if st, ok := netdState(ctx, m); ok && st.Timed() {
 				return timedText(st, time.Now(), ui.Color()) + " " + ui.Dim("· vmchamp network "+st.After+" ends it")
 			}
 			return ""
