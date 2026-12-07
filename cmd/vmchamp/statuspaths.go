@@ -99,7 +99,7 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 		if err != nil {
 			continue
 		}
-		kv(key, "%-8s %s", src.name, logText(file, src.rotates))
+		kv(key, "%-9s %s", src.name, logText(file, src.rotates))
 	}
 	if lock, err := p.BridgeLockFile(); err == nil {
 		kv("lock", "%s", lockText(lock))
