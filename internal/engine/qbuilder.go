@@ -107,6 +107,38 @@ func qbuilderDir() (string, error) {
 	return filepath.Join(cache, "vm", "builder"), nil
 }
 
+// The builder's logs in qbuilderDir, which DeleteQBuilder removes with
+// them. The console's holds its last boot only: consoled writes it anew
+// at each boot and cuts it at consoleMax to bridge.Old's name
+// (console.log.1), so two files at most. netd appends to its own across
+// boots, uncut (it logs little: its start, end and errors).
+// BuilderLogCommand shows the console's, for errors.
+const (
+	qbuilderConsoleFile = "console.log"
+	qbuilderNetdLog     = "netd.log"
+	BuilderLogCommand   = "vmchamp logs --builder"
+)
+
+// BuilderConsoleLog is the builder VM's console log (vmchamp logs
+// --builder), there or not.
+func BuilderConsoleLog() (string, error) {
+	dir, err := qbuilderDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, qbuilderConsoleFile), nil
+}
+
+// BuilderNetLog is the builder VM's netd log (vmchamp logs
+// --builder-net), there or not.
+func BuilderNetLog() (string, error) {
+	dir, err := qbuilderDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, qbuilderNetdLog), nil
+}
+
 // qbuilderLock is EngineQBuilder's lock file, and the dir of its users
 // (sharedUsers).
 func qbuilderLock() (path, users string, err error) {
@@ -183,7 +215,7 @@ func qbuilderNetdArgs(runDir, dir string, w netd.Network) []string {
 		"--network", w.String(),
 		"--mode", "internet",
 		"--forward", netd.Forward{Local: filepath.Join(runDir, qbuilderSSHSock), Guest: netip.AddrPortFrom(w.Guest(), 22)}.String(),
-		"--log", filepath.Join(dir, "netd.log"),
+		"--log", filepath.Join(dir, qbuilderNetdLog),
 	}
 }
 
@@ -261,7 +293,7 @@ func StartQBuilder(ctx context.Context, log io.Writer) (*QBuilder, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &QBuilder{run: run, sock: sock, log: log, ConsoleLog: filepath.Join(dir, "console.log")}
+	b := &QBuilder{run: run, sock: sock, log: log, ConsoleLog: filepath.Join(dir, qbuilderConsoleFile)}
 	// The image of this rev stays while this run may boot or use it, also
 	// while it waits for a builder of another rev to be done.
 	if b.releaseRev, err = useBuilderRev(dir, qbuilderWantRev()); err != nil {
@@ -346,7 +378,7 @@ func bootQBuilder(ctx context.Context, log io.Writer, run, dir, pub string, t *S
 	if err != nil {
 		return err
 	}
-	spec, err := qbuilderSpec(img, root, pub, data, run, filepath.Join(dir, "console.log"))
+	spec, err := qbuilderSpec(img, root, pub, data, run, filepath.Join(dir, qbuilderConsoleFile))
 	if err != nil {
 		return err
 	}
@@ -361,7 +393,10 @@ func bootQBuilder(ctx context.Context, log io.Writer, run, dir, pub string, t *S
 		return err
 	}
 	if err := waitLogin(ctx, QBuilderName, pid, t, 3*time.Minute, run, spec.ConsoleLog); err != nil {
-		return err
+		if ctx.Err() != nil {
+			return err
+		}
+		return fmt.Errorf("%w\nthe whole log: %s", err, BuilderLogCommand)
 	}
 	// dockerd, before the others are let in.
 	var out HeadBuffer
@@ -369,7 +404,7 @@ func bootQBuilder(ctx context.Context, log io.Writer, run, dir, pub string, t *S
 		Command: []string{"sh", "-c", "timeout 60 sh -c 'until docker info >/dev/null 2>&1; do sleep 0.2; done'"},
 		Stdout:  &out, Stderr: &out,
 	}, NoSudo: true}); err != nil {
-		return fmt.Errorf("dockerd in %s does not answer: %w%s", QBuilderName, err, logTail(spec.ConsoleLog))
+		return fmt.Errorf("dockerd in %s does not answer: %w%s\nthe whole log: %s", QBuilderName, err, logTail(spec.ConsoleLog), BuilderLogCommand)
 	}
 	if err := os.WriteFile(filepath.Join(run, qbuilderReady), []byte(strconv.Itoa(pid)+" "+img.Rev+"\n"), 0o600); err != nil {
 		return err

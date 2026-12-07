@@ -173,7 +173,7 @@ func TestConsoleSource(t *testing.T) {
 	if got := strings.Join(names(sourcesOf(engine.BackendContainer, logSources)), " "); got != "build bridge" {
 		t.Errorf("docker: %s", got)
 	}
-	if got := strings.Join(names(sourcesOf(engine.BackendVM, logSources)), " "); got != "build bridge console bootstrap" {
+	if got := strings.Join(names(sourcesOf(engine.BackendVM, logSources)), " "); got != "build bridge console builder builder-net bootstrap bootstrap-net" {
 		t.Errorf("vm: %s", got)
 	}
 	console := sourceNamed(t, "console")
@@ -208,41 +208,76 @@ func sourceNamed(t *testing.T, name string) logSource {
 	return logSources[i]
 }
 
-// The bootstrap log is the builder's, one for all projects: listed for a
-// vm or a project without a backend yet, not for a container; asked for,
-// of any; its hint and command name no project.
-func TestBootstrapSource(t *testing.T) {
+// The builder's logs (its console and netd, the bootstrap's console and
+// netd) are one for all projects, each a file of its own in the
+// builder's dir: listed for a vm or a project without a backend yet, not
+// for a container; asked for, of any; their hint and command name no
+// project; a missing one says why.
+func TestBuilderSources(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
-	bs := sourceNamed(t, "bootstrap")
-	path, err := bs.file(p)
-	if want := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "vmchamp", "vm", "builder", "bootstrap.log"); err != nil || path != want {
-		t.Errorf("bootstrap at %s (%v), want %s", path, err, want)
-	}
-	if other, _ := bs.file(project.Scratch("other")); other != path {
-		t.Errorf("of another project: %s, want %s", other, path)
-	}
-	for backend, want := range map[string]bool{engine.BackendVM: true, "": true, engine.BackendContainer: false} {
-		got := slices.ContainsFunc(sourcesOf(backend, logSources), func(s logSource) bool { return s.name == "bootstrap" })
-		if got != want {
-			t.Errorf("backend %q lists bootstrap: %v, want %v", backend, got, want)
+	dir := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "vmchamp", "vm", "builder")
+	for _, c := range []struct {
+		name, file string
+		rotates    bool
+		none       string
+	}{
+		{"builder", "console.log", true, "no builder log yet: the builder of the backend vm, the VM vmchamp-builder-vm, starts when vmchamp makes a vm's disk"},
+		{"builder-net", "netd.log", false, "no builder-net log yet: the builder of the backend vm, the VM vmchamp-builder-vm, starts when vmchamp makes a vm's disk"},
+		{"bootstrap", "bootstrap.log", false, "no bootstrap log yet: vmchamp bootstraps the builder of the backend vm at the first build of a vm's base, and again when its image is old"},
+		{"bootstrap-net", "bootstrap-netd.log", false, "no bootstrap-net log yet: vmchamp bootstraps the builder of the backend vm at the first build of a vm's base, and again when its image is old"},
+	} {
+		s := sourceNamed(t, c.name)
+		path, err := s.file(p)
+		if want := filepath.Join(dir, c.file); err != nil || path != want {
+			t.Errorf("%s at %s (%v), want %s", c.name, path, err, want)
+		}
+		if other, _ := s.file(project.Scratch("other")); other != path {
+			t.Errorf("%s of another project: %s, want %s", c.name, other, path)
+		}
+		if !s.builder || s.rotates != c.rotates {
+			t.Errorf("%s: builder %v, rotates %v", c.name, s.builder, s.rotates)
+		}
+		for backend, want := range map[string]bool{engine.BackendVM: true, "": true, engine.BackendContainer: false} {
+			got := slices.ContainsFunc(sourcesOf(backend, logSources), func(h logSource) bool { return h.name == c.name })
+			if got != want {
+				t.Errorf("backend %q lists %s: %v, want %v", backend, c.name, got, want)
+			}
+		}
+		if err := checkSources(p, engine.BackendContainer, []logSource{s}); err != nil {
+			t.Errorf("container --%s: %v", c.name, err)
+		}
+		if got := askedOf(engine.BackendContainer, []logSource{sourceNamed(t, "build"), s}); len(got) != 2 || got[1].name != c.name {
+			t.Errorf("container --build --%s: %v", c.name, got)
+		}
+		if !onlyBuilder([]logSource{s}) || onlyBuilder([]logSource{s, sourceNamed(t, "build")}) {
+			t.Errorf("onlyBuilder %s", c.name)
+		}
+		if got := ui.Plain(logsCommand(project.At(t.TempDir()), c.name)); got != "vmchamp logs --"+c.name {
+			t.Errorf("logsCommand: %q", got)
+		}
+		if err := pageLogs(context.Background(), p, []logSource{s}, false); err == nil || err.Error() != c.none {
+			t.Errorf("no %s log: %v", c.name, err)
 		}
 	}
-	if err := checkSources(p, engine.BackendContainer, []logSource{bs}); err != nil {
-		t.Errorf("container --bootstrap: %v", err)
-	}
-	if got := askedOf(engine.BackendContainer, []logSource{sourceNamed(t, "build"), bs}); len(got) != 2 || got[1].name != "bootstrap" {
-		t.Errorf("container --build --bootstrap: %v", got)
-	}
-	if !onlyBuilder([]logSource{bs}) || onlyBuilder([]logSource{bs, sourceNamed(t, "build")}) {
-		t.Error("onlyBuilder")
+	if got := ui.Plain(logsCommand(project.At(t.TempDir()), "builder")); got != engine.BuilderLogCommand {
+		t.Errorf("logsCommand builder: %q, want %q", got, engine.BuilderLogCommand)
 	}
 	if got := ui.Plain(logsCommand(project.At(t.TempDir()), "bootstrap")); got != engine.BootstrapLogCommand {
-		t.Errorf("logsCommand: %q, want %q", got, engine.BootstrapLogCommand)
+		t.Errorf("logsCommand bootstrap: %q, want %q", got, engine.BootstrapLogCommand)
 	}
-	if err := pageLogs(context.Background(), p, []logSource{bs}, false); err == nil || !strings.HasPrefix(err.Error(), "no bootstrap log yet: ") {
-		t.Errorf("no log: %v", err)
-	}
+}
+
+// The overview shows the bootstrap log's end with the command of the
+// whole, and the builder's console with its rotated part (of the same
+// boot) before.
+func TestBuilderLogsOverview(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p := project.Scratch("toy")
+	path, _ := sourceNamed(t, "bootstrap").file(p)
+	console, _ := sourceNamed(t, "builder").file(p)
+	writeLog(t, bridge.Old(console), "Linux version 6.12\n")
+	writeLog(t, console, "vmchamp-builder login:\n")
 
 	var b strings.Builder
 	for i := range logsTail + 3 {
@@ -254,8 +289,36 @@ func TestBootstrapSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "bootstrap  just now  "+path) || !strings.Contains(out.String(), "the whole log: vmchamp logs --bootstrap\n") ||
-		!strings.Contains(out.String(), "  [bootstrap] step 22\n") {
+		!strings.Contains(out.String(), "  [bootstrap] step 22\n") ||
+		!strings.Contains(out.String(), "builder  just now  "+console+"\n  Linux version 6.12\n  vmchamp-builder login:\n") ||
+		!strings.Contains(out.String(), "builder-net  none yet\n") || !strings.Contains(out.String(), "bootstrap-net  none yet\n") {
 		t.Errorf("overview:\n%s", out.String())
+	}
+}
+
+// --builder, --builder-net and --bootstrap-net go like --bootstrap: of
+// the project's backend, a container's too; the builder's console
+// has its rotated part first.
+func TestLogsBuilderOfContainer(t *testing.T) {
+	p := isolatedProject(t)
+	path, _ := p.SettingsFile()
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := os.WriteFile(path, []byte("backend="+engine.BackendContainer+"\ncpus=1\nmemory=512\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := logsMachine
+	t.Cleanup(func() { logsMachine = old })
+	logsMachine = func(context.Context, *project.Project, io.Writer) (*engine.Machine, error) { return nil, nil }
+	for _, name := range []string{"builder", "builder-net", "bootstrap-net"} {
+		if err := logs(context.Background(), []string{"--" + name, p.Dir}); err == nil || !strings.HasPrefix(err.Error(), "no "+name+" log yet: ") {
+			t.Errorf("logs --%s of a container: %v", name, err)
+		}
+	}
+	console, _ := engine.BuilderConsoleLog()
+	writeLog(t, console, "login:\n")
+	writeLog(t, bridge.Old(console), "Linux\n")
+	if got := logParts(console, sourceNamed(t, "builder").rotates); !slices.Equal(got, []string{bridge.Old(console), console}) {
+		t.Errorf("builder parts: %v", got)
 	}
 }
 
@@ -489,10 +552,10 @@ func appendLog(t *testing.T, path, s string) {
 // The labels are as wide as the longest name, so the lines align.
 func TestLogLabel(t *testing.T) {
 	for name, want := range map[string]string{
-		"build":     "build     │ ",
-		"bridge":    "bridge    │ ",
-		"console":   "console   │ ",
-		"bootstrap": "bootstrap │ ",
+		"build":         "build         │ ",
+		"console":       "console       │ ",
+		"builder-net":   "builder-net   │ ",
+		"bootstrap-net": "bootstrap-net │ ",
 	} {
 		if got := ui.Plain(logLabel(name)) + " "; got != want {
 			t.Errorf("logLabel(%q) = %q, want %q", name, got, want)
