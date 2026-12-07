@@ -1,0 +1,77 @@
+# Changelog
+
+What changed in each release of vmchamp. The newest is on top; entries
+under "Unreleased" go into the next release (tools/release.sh names the
+section after the version it tags).
+
+## Unreleased
+
+### New
+
+- **Switch the network mode in the filter view**: `m` opens a picker of the
+  modes the machine's backend allows; it switches the running machine
+  through the same code as `vmchamp network` (`all` asks first) without
+  leaving the view: the result shows in a popup, the frame takes the new
+  mode's colour at once. Only with no unsaved changes.
+- **Light terminals**: `vmchamp self config` has a `theme` (dark/light);
+  the network mode colours, the prompt, the filter view and the login
+  greeting use darker colours on light terminals. The machine never asks
+  the terminal: the theme comes from the settings, `VMCHAMP_THEME`, or what
+  `vmchamp start` saw on the host.
+- **The login greeting in the logo's colours**: fastfetch's title, line
+  and keys run through the vmchamp gradient, on every distro. Your own
+  fastfetch config always wins.
+- **`vmchamp setup` has an advanced section**; it stops at the ends
+  instead of wrapping around.
+
+### Changed
+
+- **`internet` is the default network mode** on every backend; the modes
+  are listed in one order everywhere.
+- **Filter groups are global only**: a group block in a project's rules
+  file is an error; groups live in the global groups file
+  (`vmchamp filter groups`). `filter groups --global` is gone.
+- **The filter view looks like the rest of vmchamp**: no own palette (your
+  terminal's red and yellow, faint, reverse selection), words instead of
+  symbols (`shadowed by 3`, `invalid`, `hides`), the project name in the
+  logo gradient. Every question in it (save, conflict, the mode picker)
+  is a popup over the view instead of a screen of its own.
+- **`vmchamp --help`'s banner** uses the logo's exact colours (darker on
+  light terminals); the tagline is the new project description.
+- **The podman feature** no longer installs podman-docker: docker and
+  podman go together in one machine.
+- Help texts, setup texts, the AlmaLinux greeting and the `ls` / `network`
+  output were reworded in places.
+
+### Fixed
+
+- **Containers stopped slowly (~90 s)**: the network helper ignored
+  SIGTERM; now they stop at once.
+- **`vmchamp logs --console`** picks the machine's own backend (it used the
+  default backend before).
+- **`vmchamp setup` recognises rootless Podman.**
+- **`self status --verbose`** shows the note that the engine runs outside
+  this container again.
+- A race in the signal handling.
+
+### Internal
+
+- Backends describe what they can (`engine.Caps`): ~130 backend-name
+  compares are gone; machine records say `kind=vm|container`, feature
+  files `kind = ["vm"]`. Machine revision 7: machines are rebuilt at their
+  next start (asked).
+- Release in one command (`tools/release.sh`: preflight, tag suggestions,
+  the asset bundle by its checksum, fetched from the release); a faster,
+  smaller sources tarball; `build.sh` fetches the release's bundle.
+- The old-vmchamp cleanup is gone.
+- Tests: unit tests about twice as fast; the live suite checks behaviour
+  (JSON, exit codes, effects) instead of wording, the wording is pinned in
+  unit tests; nightly and weekly runs (`e2e/run.sh`).
+- README: new description and the teaser GIF.
+
+## v0.1.0-beta — 2026-12-06
+
+- The first beta: per-project dev machines as a VM (QEMU, embedded) or a
+  container (Docker, Podman), network modes all, internet, filtered and
+  closed, network rules and the filter view, features, the host bridge
+  (clipboard, open, forward), `vmchamp self upgrade`.

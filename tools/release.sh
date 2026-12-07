@@ -15,7 +15,11 @@
 # from suggestions after the newest tag (v0.1.0-beta: v0.1.0-beta.1,
 # v0.1.0-rc.1, v0.1.0; v1.4.2: v1.4.3, v1.5.0, v2.0.0). A new tag is
 # made, annotated and local only, after the preflight passed and you said
-# yes (`git tag -a v1.4.2 -m "vmchamp 1.4.2"`). Without a terminal and
+# yes (`git tag -a v1.4.2 -m "vmchamp 1.4.2"`); before it, CHANGELOG.md's
+# "## Unreleased" becomes "## v1.4.2 — <date>" (tools/changelog.sh), in a
+# commit of its own; that section is the release's notes (NOTES.md, for
+# gh release create --notes-file). Unreleased without entries is a
+# problem of the preflight. Without a terminal and
 # without a tag it refuses. Nothing is pushed: the end prints the
 # commands to publish.
 #
@@ -211,6 +215,28 @@ if [ -n "$tag_new" ]; then
 fi
 version=${tag#v}
 
+# --- the changelog ---
+# A new tag takes CHANGELOG.md's "## Unreleased" (tools/changelog.sh):
+# it becomes "## <tag> — <date>", committed before the tag; a tag made
+# already needs its section. The section is the release's notes.
+if [ -n "$tag_new" ] || [ -z "$tag" ]; then
+	if ! entries=$(tools/changelog.sh count 2>&1); then
+		err "${entries#error: }" "add a \"## Unreleased\" section to CHANGELOG.md"
+		changelog="CHANGELOG.md: no Unreleased"
+	elif [ "$entries" -eq 0 ]; then
+		err "CHANGELOG.md's \"## Unreleased\" has no entries" \
+			"write what changed since the last release there (\"- \" lines), commit it"
+		changelog="CHANGELOG.md: Unreleased empty"
+	else
+		changelog="CHANGELOG.md: $entries entries under Unreleased, become ${tag:-the new version} (a commit before the tag)"
+	fi
+elif tools/changelog.sh notes "$tag" >/dev/null 2>&1; then
+	changelog="CHANGELOG.md: section $tag"
+else
+	err "CHANGELOG.md has no section $tag" "add \"## $tag — <date>\" with its changes, or release a new version"
+	changelog="CHANGELOG.md: no section $tag"
+fi
+
 # --- the tree ---
 changes=$(git status --porcelain | wc -l)
 if [ "$changes" -gt 0 ]; then
@@ -330,6 +356,7 @@ outline=$out
 
 echo "release ${tag:-(no version yet)}"
 echo "  tag        ${tag_line:-$tag}, $tree"
+echo "  changelog  ${changelog#CHANGELOG.md: }"
 echo "  vmassets   $vm_text"
 echo "  key        $keyline"
 echo "  sources    $sources"
@@ -348,6 +375,11 @@ fi
 
 # --- go ---
 if [ -n "$tag_new" ]; then
+	tools/changelog.sh release "$tag"
+	git add CHANGELOG.md
+	git commit -q -m "changelog: $tag" -- CHANGELOG.md
+	head_short=$(git rev-parse --short HEAD)
+	echo "CHANGELOG.md: Unreleased is $tag now (commit $head_short, here only)"
 	git tag -a "$tag" -m "vmchamp $version"
 	echo "tagged $tag at HEAD ($head_short), here only"
 fi
@@ -370,8 +402,9 @@ minisign -S -s "$key" -m "$out/SHA256SUMS" -t "vmchamp $version"
 minisign -V -P "$pub" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig2" ||
 	die "the signature does not verify with the release key in internal/upgrade/release.go ($pubid)" \
 		"sign with that key (VMCHAMP_RELEASE_SECKEY), or put this key's public key in"
+tools/changelog.sh notes "$tag" >"$out/NOTES.md"
 files=
-echo "release $tag in $out:"
+echo "release $tag in $out (notes: $out/NOTES.md, from CHANGELOG.md):"
 for f in "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" SHA256SUMS SHA256SUMS.minisig2 "vmchamp-$version-sources.tar.xz"; do
 	[ -f "$out/$f" ] || die "no $out/$f"
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
@@ -381,6 +414,8 @@ remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ 
 pre=
 case $version in *-*) pre=" (a pre-release: GitHub marks it \"latest\" unless you add --prerelease, and self upgrade takes only \"latest\")" ;; esac
 echo "nothing is pushed. To publish$pre:"
-echo "  git push ${remote:-origin} $tag"
+branch=$(git branch --show-current)
+echo "  git push ${remote:-origin} ${branch:+$branch }$tag"
 echo "  gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" \\"
+echo "   --notes-file $out/NOTES.md \\"
 echo "   $files"
