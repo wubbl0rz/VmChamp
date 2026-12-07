@@ -28,12 +28,13 @@ var fetchWait, clipWait = CopyFetchWait, CopyClipWait
 // without control or format characters, blank letters and lone
 // combining marks (blank) or a carriage return outside \r\n (loneCR):
 // those are refused; the line ends at its end cut off (Trim). At most CopyBurst, then one every 1/CopyRate
-// seconds; each is told on the host's desktop (Config.Notify).
+// seconds; each is told on the host's desktop (Config.Notify), unless
+// Config.Clipboard says quiet.
 func (s *server) copy(id string) error {
 	if s.c.Fetch == nil || s.c.Clipboard == nil {
 		return errors.New("this vmchamp copies nothing")
 	}
-	clip, err := s.c.Clipboard()
+	clip, quiet, err := s.c.Clipboard()
 	if err != nil {
 		s.log.requestf("not copying: %v", err)
 		return err
@@ -98,7 +99,7 @@ func (s *server) copy(id string) error {
 		return fmt.Errorf("%s failed on the host (the bridge log there says why)", filepath.Base(clip[0]))
 	}
 	s.log.requestf("copy request %s: %d bytes into the clipboard with %s", id, len(b), clip[0])
-	if s.c.Notify != nil {
+	if s.c.Notify != nil && !quiet {
 		// Host-made words only, nothing of the machine's text.
 		lines := lineCount(b)
 		n := func(k int, one, more string) string {

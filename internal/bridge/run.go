@@ -45,10 +45,11 @@ type Config struct {
 	Forward func(spec string) []string
 	// Fetch is the argv of an ssh that prints what vmchamp-copy id wants
 	// copied (`vmchamp-open --copied id`); Clipboard finds the host's
-	// command that puts its stdin into the clipboard (Clipboard). Either
-	// nil refuses copies.
+	// command that puts its stdin into the clipboard (Clipboard), and
+	// whether the copy is quiet: without Notify (the setting clipboard
+	// quiet). Either nil refuses copies.
 	Fetch     func(id string) []string
-	Clipboard func() ([]string, error)
+	Clipboard func() (argv []string, quiet bool, err error)
 	// Ready, if set, is told when a session's --serve says it is ready
 	// (true) and when that session ends (false).
 	Ready func(bool)
@@ -70,8 +71,8 @@ type Config struct {
 	// (ForwardURL) and the notes of Notify.
 	Name string
 	// Notify, if set, tells the user on the host's desktop that the
-	// machine set the clipboard (Notify): summary and body, the host's
-	// own words. It must not wait.
+	// machine set the clipboard (Notify), unless Clipboard says quiet:
+	// summary and body, the host's own words. It must not wait.
 	Notify func(summary, body string)
 	// BootID, if set, is the machine's boot id as the host learns it
 	// itself (as root, through the engine), not from what the machine

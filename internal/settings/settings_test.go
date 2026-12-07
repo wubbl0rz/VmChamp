@@ -175,32 +175,27 @@ func TestAsk(t *testing.T) {
 		t.Errorf("Proposal: %+v, Ask: %+v, %v", Proposal(cur, h), s, err)
 	}
 	// backend, linux: Enter; size: a bad answer, then custom by number (small, medium, max,
-	// custom); cpus: a bad answer, then 2; memory 6g; disk too small, then
-	// 30gb; git no; ssh_agent yes;
-	// nested, network: end of input (defaults). Timezone and locale
-	// are not asked: the host's.
+	// custom); cpus: a bad answer, then 2; memory 6g; network, sudo:
+	// end of input (defaults). Timezone and locale are not asked: the
+	// host's.
 	cur.Timezone, cur.Locale = "", ""
-	s, err = ask("\n\nhuge\n4\nzero\n2\n6g\n5\n30gb\nn\ny\n", cur)
+	s, err = ask("\n\nhuge\n4\nzero\n2\n6g\n", cur)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := cur
-	want.CPUs, want.MemMiB, want.DiskGiB, want.GitName, want.GitEmail, want.SSHAgent = 2, 6144, 30, "", "", true
+	want.CPUs, want.MemMiB = 2, 6144
 	want.TakeHost(h)
 	if s != want {
 		t.Errorf("Ask = %+v, want %+v", s, want)
-	}
-	// No question about the home: the "y" after git and ssh_agent is nested.
-	if s, err = ask("\n\n\n\n\n\ny\n", cur); err != nil || !s.Nested {
-		t.Errorf("nested: %+v, %v", s, err)
 	}
 	// A preset by name.
 	if s, err = ask("\n\nsmall\n", cur); err != nil || s.CPUs != 2 || s.MemMiB != 4096 {
 		t.Errorf("small: %+v, %v", s, err)
 	}
-	// Too many cpus for the 8 CPU host, too big a disk: asked again.
-	if s, err = ask("\n\ncustom\n9\n8\n\n9999\n40\n", cur); err != nil || s.CPUs != 8 || s.DiskGiB != 40 {
-		t.Errorf("cpus 9, then 8; disk 9999, then 40: %+v, %v", s, err)
+	// Too many cpus for the 8 CPU host: asked again.
+	if s, err = ask("\n\ncustom\n9\n8\n", cur); err != nil || s.CPUs != 8 {
+		t.Errorf("cpus 9, then 8: %+v, %v", s, err)
 	}
 	// Saved values no preset has: custom is proposed, with them.
 	odd := cur
@@ -254,19 +249,20 @@ func TestAskContainer(t *testing.T) {
 	if cur.Backend != engine.BackendDocker || !cur.Container() {
 		t.Fatalf("Defaults without VMs: %+v", cur)
 	}
-	// linux: Enter (no size: a container has none); git: no; ssh_agent: yes.
+	// linux: Enter (no size: a container has none); network: internet.
 	// Then the input ends.
 	var out strings.Builder
-	s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader("\nn\ny\n")), &out, cur, h)
-	if err != nil || s.GitName != "" || !s.SSHAgent || s.DiskGiB != cur.DiskGiB {
+	s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader("\ninternet\n")), &out, cur, h)
+	if err != nil || s.Network != engine.NetInternet || s.GitName != cur.GitName || s.DiskGiB != cur.DiskGiB {
 		t.Errorf("Ask = %+v, %v", s, err)
 	}
 	if strings.Contains(out.String(), "size") || strings.Contains(out.String(), "cpus") {
 		t.Errorf("a container's size asked:\n%s", out.String())
 	}
-	for _, r := range Rows(&s, h) {
-		if (r.Label == "size" || r.Label == "cpus" || r.Label == "memory") && !r.Hidden() {
-			t.Errorf("form row %s shown for a container", r.Label)
+	rows := Rows(&s, h)
+	for _, l := range []string{"size", "cpus", "memory", "disk", "nested"} {
+		if r := rowNamed(rows, l); r.Hidden == nil || !r.Hidden() {
+			t.Errorf("form row %s shown for a container", l)
 		}
 	}
 	// Saved for a container (no size), now for a VM: the default size.
@@ -443,22 +439,39 @@ func TestNetwork(t *testing.T) {
 	}
 }
 
-// The wizard asks clone of a git repo; without one it shows it locked,
-// off, and asks nothing.
-func TestAskClone(t *testing.T) {
-	h := Host{CPUs: 8, MemMiB: 16384, Engine: true, Git: true}
-	// linux: Enter; ssh_agent: no; network: Enter; clone: yes.
-	s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader("\nn\n\ny\n")), io.Discard, Defaults(h), h)
-	if err != nil || !s.Clone {
-		t.Errorf("clone asked: %+v, %v", s, err)
+// The wizard asks only what the form shows first: backend, linux,
+// size, network, sudo, features; the advanced ones (disk, git,
+// ssh_agent, nested, clone, clipboard) stay as they were, the defaults
+// the first time; clone off without a git repo.
+func TestAskNoAdvanced(t *testing.T) {
+	h := Host{CPUs: 8, MemMiB: 16384, GitName: "M", GitEmail: "m@x", VMs: true, Engine: true, Git: true}
+	// Enter at each question there is, then answers for questions that
+	// must not come (they would be refused as a network, sudo, ...).
+	in := strings.Repeat("\n", 6)
+	var out strings.Builder
+	s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader(in)), &out, Defaults(h), h)
+	if err != nil || s != Proposal(Defaults(h), h) || s.GitName != "M" || s.SSHAgent || s.Nested || s.Clone || s.Clipboard != ClipboardYes || s.DiskGiB != DefaultDiskGiB {
+		t.Errorf("first time: %+v, %v", s, err)
+	}
+	for _, l := range []string{"disk", "git", "ssh_agent", "nested", "clone", "clipboard"} {
+		if strings.Contains(out.String(), " "+l+" ") {
+			t.Errorf("%s asked:\n%s", l, out.String())
+		}
+	}
+	for _, l := range []string{"backend", "linux", "size", "network", "sudo"} {
+		if !strings.Contains(out.String(), " "+l+" ") {
+			t.Errorf("%s not asked:\n%s", l, out.String())
+		}
+	}
+	cur := Defaults(h)
+	cur.DiskGiB, cur.GitName, cur.GitEmail, cur.SSHAgent, cur.Nested, cur.Clone, cur.Clipboard = 200, "", "", true, true, true, ClipboardQuiet
+	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader(in)), io.Discard, cur, h)
+	if err != nil || s.DiskGiB != 200 || s.GitName != "" || !s.SSHAgent || !s.Nested || !s.Clone || s.Clipboard != ClipboardQuiet {
+		t.Errorf("saved ones: %+v, %v", s, err)
 	}
 	h.Git = false
-	cur := Defaults(h)
-	cur.Clone = true
-	var out strings.Builder
-	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("\nn\n\n")), &out, cur, h)
-	if err != nil || s.Clone || !strings.Contains(out.String(), noGitNote) {
-		t.Errorf("no git repo: %+v, %v\n%s", s, err, out.String())
+	if s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader(in)), io.Discard, cur, h); err != nil || s.Clone {
+		t.Errorf("no git repo: %+v, %v", s, err)
 	}
 }
 
@@ -466,9 +479,9 @@ func TestAskClone(t *testing.T) {
 // a change to docker keeps internet.
 func TestAskNetwork(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384, Engine: true}
-	// linux: Enter; ssh_agent: no; network: lan (no network), then internet.
+	// linux: Enter; network: lan (no network), then internet.
 	var out strings.Builder
-	s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader("\nn\nlan\ninternet\n")), &out, Defaults(h), h)
+	s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader("\nlan\ninternet\n")), &out, Defaults(h), h)
 	if err != nil || s.Network != engine.NetInternet || !strings.Contains(out.String(), "is not a network") {
 		t.Errorf("docker: %+v, %v\n%s", s, err, out.String())
 	}
@@ -477,13 +490,13 @@ func TestAskNetwork(t *testing.T) {
 	if cur.Network != engine.NetInternet {
 		t.Fatalf("vm default: %+v", cur)
 	}
-	// backend: docker; linux: Enter; ssh_agent: no; network: Enter.
-	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("docker\n\nn\n\n")), io.Discard, cur, h)
+	// backend: docker; linux: Enter; network: Enter.
+	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("docker\n\n\n")), io.Discard, cur, h)
 	if err != nil || s.Backend != engine.BackendDocker || s.Network != engine.NetInternet {
 		t.Errorf("vm to docker: %+v, %v", s, err)
 	}
-	// backend: docker; linux: Enter; ssh_agent: no; network: closed.
-	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("docker\n\nn\nclosed\n")), io.Discard, cur, h)
+	// backend: docker; linux: Enter; network: closed.
+	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("docker\n\nclosed\n")), io.Discard, cur, h)
 	if err != nil || s.Network != engine.NetClosed {
 		t.Errorf("docker closed: %+v, %v", s, err)
 	}

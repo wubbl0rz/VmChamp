@@ -26,7 +26,7 @@ import (
 //   - B1, LV-6, LC-9: vmchamp-copy of a bidi override (U+202E) fails,
 //     nothing reaches the fake wl-copy, the bridge log names U+202E; a
 //     text's line end at its end does not reach the clipboard; each
-//     copy is told by notify-send (faked); the setting clipboard=false
+//     copy is told by notify-send (faked); the setting clipboard=no
 //     refuses copies at once, without a new start; past 3 copies, one
 //     every 5 s ("too many copies").
 //   - B2, B3: vmchamp-forward prints http://<name>.localhost:H, the
@@ -131,15 +131,15 @@ func auditCopy(t *testing.T, m *machine) {
 	})
 
 	// Turned off: refused at once, no start needed; on again.
-	m.setSetting(t, "clipboard", "false")
+	m.setSetting(t, "clipboard", "no")
 	out, err = m.ssh(t, sshTimeout, "printf off | vmchamp-copy")
 	if err == nil || !strings.Contains(out, "copying into the host's clipboard is off for this project") {
-		t.Errorf("copy with clipboard=false: %v\n%s", err, indent(out))
+		t.Errorf("copy with clipboard=no: %v\n%s", err, indent(out))
 	}
 	if copied("off") {
-		t.Error("clipboard=false: the clipboard got the text")
+		t.Error("clipboard=no: the clipboard got the text")
 	}
-	m.setSetting(t, "clipboard", "true")
+	m.setSetting(t, "clipboard", "yes")
 }
 
 // auditCopyCR (VV-3): a lone carriage return (Enter in a terminal

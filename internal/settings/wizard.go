@@ -52,7 +52,11 @@ func Proposal(cur Settings, h Host) Settings {
 
 // Ask is the setup dialog: it asks on w, reads the answers from r and
 // returns the new settings. Each question proposes Proposal's answer.
-// Ctrl+C (ctx done) ends it with ctx's error.
+// It asks what the form shows first (backend, linux, size, network,
+// sudo, features), not what is in its advanced Sub: those stay as
+// Proposal has them (cur's, or the defaults the first time). Only the
+// size custom asks cpus and memory. Ctrl+C (ctx done) ends it with
+// ctx's error.
 func Ask(ctx context.Context, r *bufio.Reader, w io.Writer, cur Settings, h Host) (Settings, error) {
 	s := Proposal(cur, h)
 	switch {
@@ -82,9 +86,6 @@ func Ask(ctx context.Context, r *bufio.Reader, w io.Writer, cur Settings, h Host
 		if p != nil {
 			s.CPUs, s.MemMiB = p.CPUs, p.MemMiB
 		} else if s, err = askCustom(ctx, r, w, s, h); err != nil {
-			return s, err
-		}
-		if s.DiskGiB, err = askDisk(ctx, r, w, s.DiskGiB); err != nil {
 			return s, err
 		}
 	}
@@ -166,22 +167,6 @@ func parseBackend(h Host, a string) (string, error) {
 // minDiskGiB: the disk holds the image (a dev image is a few GiB) and
 // all that is installed on top; less would soon be full.
 const minDiskGiB = 10
-
-// askDisk asks the disk size in GiB ("20 GiB", "20g", "20gb" or "20"),
-// proposing def.
-func askDisk(ctx context.Context, r *bufio.Reader, w io.Writer, def int) (int, error) {
-	for {
-		a, err := ui.Field(ctx, r, w, "disk", strconv.Itoa(def)+" GiB", diskHelp)
-		if err != nil {
-			return def, err
-		}
-		n, err := parseDisk(a)
-		if err == nil {
-			return n, nil
-		}
-		ui.Invalid(w, err.Error(), diskHelp)
-	}
-}
 
 // supportedDistros are the plan.Distros this host can run, moreDistros
 // the plan.MoreDistros.
@@ -310,48 +295,23 @@ func hostMem(h Host) string {
 	return "?"
 }
 
-// askRest asks the yes/no questions, proposing s's answers.
+// askRest asks network, sudo and features, proposing s's answers.
 func askRest(ctx context.Context, r *bufio.Reader, w io.Writer, s Settings, h Host) (Settings, error) {
 	var err error
-	yes := func(label string, def bool, help string) bool {
-		if err != nil {
-			return def
-		}
-		var ok bool
-		ok, err = ui.FieldYes(ctx, r, w, label, def, help)
-		return ok
+	if s.Network, err = askNetwork(ctx, r, w, s.Backend, h.Vsock, s.Network); err != nil {
+		return s, err
 	}
-	if h.GitName != "" && h.GitEmail != "" {
-		if !yes("git", s.GitName != "", fmt.Sprintf("take over the git identity %s <%s>", h.GitName, h.GitEmail)) {
-			s.GitName, s.GitEmail = "", ""
-		} else {
-			s.GitName, s.GitEmail = h.GitName, h.GitEmail
-		}
+	sudo, err := ui.FieldYes(ctx, r, w, "sudo", !s.NoSudo, SudoHelp(s.Backend))
+	if err != nil {
+		return s, err
 	}
-	s.SSHAgent = yes("ssh_agent", s.SSHAgent, agentHelp)
-	if !s.Container() {
-		s.Nested = yes("nested", s.Nested, nestedHelp)
+	if s.NoSudo = !sudo; s.NoSudo {
+		s.dropGroupFeatures(h)
 	}
-	if err == nil {
-		s.Network, err = askNetwork(ctx, r, w, s.Backend, h.Vsock, s.Network)
-	}
-	// As in the form: locked, as off, without a git repo.
-	if h.Git {
-		s.Clone = yes("clone", s.Clone, cloneHelp)
-	} else if err == nil {
-		ui.KV(w, "clone", "%s  %s", ui.Dim("no"), ui.Dim(noGitNote))
-	}
-	if err == nil {
-		s.NoSudo = !yes("sudo", !s.NoSudo, SudoHelp(s.Backend))
-		if s.NoSudo {
-			s.dropGroupFeatures(h)
-		}
-	}
-	if err == nil && len(h.Features) > 0 {
+	if len(h.Features) > 0 {
 		s.dropMisfitFeatures(h)
 		s.Features, err = askFeatures(ctx, r, w, h, s)
 	}
-	s.NoClipboard = !yes("clipboard", !s.NoClipboard, clipboardHelp)
 	return s, err
 }
 

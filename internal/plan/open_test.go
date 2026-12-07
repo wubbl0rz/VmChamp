@@ -133,7 +133,7 @@ type openEnv struct {
 	// forward is the Config.Forward of withBridge's bridge.
 	forward func(spec string) []string
 	// clipboard is its Config.Clipboard; Fetch is the script's --copied.
-	clipboard func() ([]string, error)
+	clipboard func() ([]string, bool, error)
 }
 
 var errNoAnswer = errors.New("no answer")
@@ -902,7 +902,7 @@ func testCopyScript(t *testing.T, shell []string) {
 	}
 
 	clip := filepath.Join(t.TempDir(), "clip")
-	e.clipboard = func() ([]string, error) { return []string{"sh", "-c", `cat > "$0"`, clip}, nil }
+	e.clipboard = func() ([]string, bool, error) { return []string{"sh", "-c", `cat > "$0"`, clip}, false, nil }
 	e.withBridge(func(string) (bridge.Editor, string, []string, error) {
 		return bridge.Editor{}, "", nil, errors.New("no editor")
 	})

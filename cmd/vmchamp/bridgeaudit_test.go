@@ -73,9 +73,9 @@ func TestLogsRawCommandLine(t *testing.T) {
 	}
 }
 
-// B1: the project's setting clipboard=false refuses copies, read at
-// each copy; on (the default, also without settings) takes the host's
-// clipboard command.
+// B1: the project's setting clipboard=no refuses copies, read at each
+// copy; yes (the default, also without settings) takes the host's
+// clipboard command, quiet too, without a notification.
 func TestProjectClipboard(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -84,19 +84,23 @@ func TestProjectClipboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	clip := func() ([]string, error) { return []string{"wl-copy"}, nil }
-	if argv, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" {
-		t.Errorf("no settings: %q %v", argv, err)
+	if argv, quiet, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" || quiet {
+		t.Errorf("no settings: %q %v %v", argv, quiet, err)
 	}
-	writeLog(t, path, "backend=docker\nclipboard=false\n")
-	if _, err := projectClipboard(p, clip); !errors.Is(err, errCopyOff) {
-		t.Errorf("clipboard=false: %v", err)
+	writeLog(t, path, "backend=docker\nclipboard=no\n")
+	if _, _, err := projectClipboard(p, clip); !errors.Is(err, errCopyOff) {
+		t.Errorf("clipboard=no: %v", err)
 	}
-	writeLog(t, path, "backend=docker\nclipboard=true\n")
-	if argv, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" {
-		t.Errorf("clipboard=true: %q %v", argv, err)
+	writeLog(t, path, "backend=docker\nclipboard=quiet\n")
+	if argv, quiet, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" || !quiet {
+		t.Errorf("clipboard=quiet: %q %v %v", argv, quiet, err)
+	}
+	writeLog(t, path, "backend=docker\nclipboard=yes\n")
+	if argv, quiet, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" || quiet {
+		t.Errorf("clipboard=yes: %q %v %v", argv, quiet, err)
 	}
 	writeLog(t, path, "backend=docker\nclipboard=maybe\n")
-	if _, err := projectClipboard(p, clip); err == nil {
+	if _, _, err := projectClipboard(p, clip); err == nil {
 		t.Error("unreadable settings: no error")
 	}
 }

@@ -131,8 +131,9 @@ they need on the host:
   - vmchamp-open: VMCHAMP_EDITOR on the host names the editor: zed,
     vscode, cursor or jetbrains. Without it vmchamp-open asks.
   - vmchamp-copy: wl-copy, xclip, xsel or pbcopy, so start must have
-    run in a desktop session. The setting clipboard turns it off
-    for the project (vmchamp setup).
+    run in a desktop session. The setting clipboard quiet leaves
+    out the notification, no turns it off for the project (vmchamp
+    setup).
   - vmchamp-forward: vmchamp status lists the forwards.
 
 # X11

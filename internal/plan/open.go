@@ -184,9 +184,10 @@ refuses invisible characters too: bidi controls such as U+202E,
 zero-width spaces, line separators, blank letters such as U+3164 or
 U+2800, and a combining mark at the start of a line.
 
-The host shows a notification for each copy: @COPYBURST@ at once, then one
-every @COPYEVERY@ seconds. The setting clipboard turns copying off for
-the project, at once (vmchamp setup on the host).
+Copies: @COPYBURST@ at once, then one every @COPYEVERY@ seconds. The
+host shows a notification for each. With the setting clipboard quiet
+it does not; no turns copying off. Both apply at once (vmchamp setup
+on the host).
 
 The host must run the machine with vmchamp start, in a desktop
 session: it needs wl-copy, xclip, xsel or pbcopy.
