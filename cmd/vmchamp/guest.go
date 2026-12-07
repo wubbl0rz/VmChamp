@@ -108,6 +108,7 @@ func runGuestInfo(args []string) error {
 		return err
 	}
 	guest.AskFilter(in, *asJSON)
+	ui.SetTheme(guest.Theme())
 	return guest.WriteInfo(os.Stdout, in, *asJSON, *verbose, !*asJSON && ui.Color())
 }
 

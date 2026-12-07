@@ -12,7 +12,7 @@ import (
 // Every key is whole: a description, a default it takes, completion
 // values it takes; none is called as a subcommand of vmchamp self config.
 func TestKeys(t *testing.T) {
-	if !slices.Equal(KeyNames(), []string{"user", "virtiofsd_sandbox"}) {
+	if !slices.Equal(KeyNames(), []string{"user", "virtiofsd_sandbox", "theme"}) {
 		t.Errorf("KeyNames = %q", KeyNames())
 	}
 	for _, k := range Keys {
@@ -35,7 +35,7 @@ func TestKeys(t *testing.T) {
 	if err != nil || k.Default != project.DefaultUser || k.Consequence == "" {
 		t.Errorf("Lookup(user) = %+v, %v", k, err)
 	}
-	if _, err := Lookup("foo"); err == nil || err.Error() != `unknown key "foo": the keys are user, virtiofsd_sandbox` {
+	if _, err := Lookup("foo"); err == nil || err.Error() != `unknown key "foo": the keys are user, virtiofsd_sandbox, theme` {
 		t.Errorf("Lookup(foo): %v", err)
 	}
 }

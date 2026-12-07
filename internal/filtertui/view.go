@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/wubbl0rz/VmChamp/internal/egress"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // One accent colour, the mode's (as the machine's prompt has it), plus
@@ -28,17 +29,13 @@ var (
 	offS  = lipgloss.NewStyle().Foreground(grey)
 )
 
-// accentColor is the colour of network mode mode (ui.ModeSGR's).
+// accentColor is the colour of network mode mode (ui.ModeColor, of the
+// terminal's theme), filtered's for an unknown one.
 func accentColor(mode string) lipgloss.Color {
-	switch mode {
-	case "internet":
-		return "114"
-	case "all":
-		return "176"
-	case "closed":
-		return "245"
+	if ui.ModeColor(mode, false) == "" {
+		mode = "filtered"
 	}
-	return "221"
+	return lipgloss.Color(ui.ModeColor(mode, ui.Light()))
 }
 
 func accentStyle(mode string) lipgloss.Style {

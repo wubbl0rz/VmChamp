@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // Config is what the file says, the defaults for what it does not.
@@ -24,6 +25,9 @@ type Config struct {
 	// sandboxed: VirtiofsdNamespace or VirtiofsdConfine
 	// (engine.VirtiofsdSandbox).
 	VirtiofsdSandbox string
+	// Theme is the colors of the network modes: ui.ThemeAuto (the
+	// terminal's), ui.ThemeDark or ui.ThemeLight (ui.SetTheme).
+	Theme string
 }
 
 // The values of virtiofsd_sandbox.
@@ -88,6 +92,21 @@ var Keys = []Key{
 			"namespace with the AppArmor profile is better: vmchamp help apparmor-profile.",
 		get: func(c *Config) string { return c.VirtiofsdSandbox },
 		set: func(c *Config, v string) { c.VirtiofsdSandbox = v },
+	},
+	{
+		Name:        "theme",
+		Description: "the colors of the network modes: auto (asks the terminal), dark or light",
+		Default:     ui.ThemeAuto,
+		Validate: func(v string) error {
+			if v != ui.ThemeAuto && v != ui.ThemeDark && v != ui.ThemeLight {
+				return fmt.Errorf("%q: want %s, %s or %s", v, ui.ThemeAuto, ui.ThemeDark, ui.ThemeLight)
+			}
+			return nil
+		},
+		Values:      []string{ui.ThemeAuto, ui.ThemeDark, ui.ThemeLight},
+		Consequence: "vmchamp's output takes the new colors at once, a machine's prompt at its next start.",
+		get:         func(c *Config) string { return c.Theme },
+		set:         func(c *Config, v string) { c.Theme = v },
 	},
 }
 

@@ -104,6 +104,12 @@ own user with that uid, as ubuntu's ubuntu, is removed.
 user=NAME names it otherwise: a Linux user name, not root, nor a
 system user or group of the machines (daemon, sshd, ubuntu, ...).
 
+## The theme
+theme=auto asks the terminal for its background, once per command
+that colors a network mode; no answer means dark. dark or light
+skips the question: for a terminal that does not answer, or answers
+wrong. vmchamp help network, "The colors".
+
 # config edit
 ## The editor
 edit opens vmchamp's config file in $VISUAL or $EDITOR, else vi. If
