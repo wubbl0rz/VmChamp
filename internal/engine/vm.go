@@ -247,15 +247,6 @@ func (VMBackend) VM(ctx context.Context, log io.Writer, name string) (*Machine, 
 	return m, err
 }
 
-// VMNetworkOK tells whether a vm machine of network mode runs here:
-// closed has no NIC, only vsock (vhost-device-vsock).
-func VMNetworkOK(network string) error {
-	if IsolatedNetwork(network) && !HasVsock() {
-		return fmt.Errorf("network %s needs %s: see vmchamp self status", network, vsockdName)
-	}
-	return nil
-}
-
 // newVMState is the state of a new machine of o.
 func newVMState(o UpOptions) (*vmState, error) {
 	if o.User == "" {
@@ -297,7 +288,7 @@ func (VMBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := VMNetworkOK(s.Network); err != nil {
+	if err := NetworkOK(BackendVM, s.Network); err != nil {
 		return err
 	}
 	if !o.Disk.complete() {
@@ -351,7 +342,7 @@ func (VMBackend) Boot(ctx context.Context, log io.Writer, m *Machine) error {
 // (without), qemu; then waits for a login. A boot that fails stops what
 // it started.
 func vmBoot(ctx context.Context, dir string, s *vmState) error {
-	if err := VMNetworkOK(s.Network); err != nil {
+	if err := NetworkOK(BackendVM, s.Network); err != nil {
 		return err
 	}
 	run, err := vmRuntimeDir(s.Name)
@@ -836,8 +827,8 @@ func (VMBackend) Resize(ctx context.Context, log io.Writer, name string, sz Size
 	return resizeVMState(dir, s, sz, labels)
 }
 
-// vmNetworkOK is VMNetworkOK, for tests.
-var vmNetworkOK = VMNetworkOK
+// vmNetworkOK is NetworkOK of a vm, for tests.
+var vmNetworkOK = func(network string) error { return NetworkOK(BackendVM, network) }
 
 // machineRoot is the root disk of the machine in dir: its qcow2 overlay
 // (CopyVMDisk), or the raw disk of a machine of an older vmchamp (which
@@ -930,4 +921,68 @@ func RootKey() (priv, pub string, err error) {
 		return "", "", err
 	}
 	return runcfg.EnsureRootKey(dir)
+}
+
+// netdControl of a vm: its runtime dir's, unless it is on vsock.
+func (VMBackend) netdControl(_ context.Context, m *Machine) (string, error) {
+	if m.Vsock {
+		return "", nil
+	}
+	run, err := vmRuntimeDirRead(m.Name)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(run, vmNetdCtl), nil
+}
+
+// recordNetwork of a vm: its state, its next boot's.
+func (VMBackend) recordNetwork(ctx context.Context, m *Machine, mode string) error {
+	_, s, err := vmMachine(ctx, m.Name)
+	if err != nil {
+		return err
+	}
+	if s == nil {
+		return fmt.Errorf("vm %s: there is no such machine", m.Name)
+	}
+	dir, err := vmDir(m.Name)
+	if err != nil {
+		return err
+	}
+	s.Network = mode
+	if s.Labels == nil {
+		s.Labels = map[string]string{}
+	}
+	s.Labels[SettingLabel("network")] = mode
+	return s.save(dir)
+}
+
+// Machines: VMMachines.
+func (VMBackend) Machines(ctx context.Context) ([]Machine, error) { return VMMachines(ctx) }
+
+// Preflight is start's and setup's check, before a build: VirtiofsdReady.
+func (VMBackend) Preflight(ctx context.Context) error { return VirtiofsdReady(ctx) }
+
+// paths of a vm machine: its machine dir and console, base disk,
+// runtime dir and guest binary dir.
+func (VMBackend) paths(m *Machine, _ string) MachinePaths {
+	var p MachinePaths
+	dir, err := vmDir(m.Name)
+	if err != nil {
+		return p
+	}
+	p.Dir = dir
+	p.Console = filepath.Join(dir, vmConsoleFile)
+	// A vm machine's Image is the base disk dir's name (vmState.Base).
+	if b := m.Image; b != "" && b != "." && b != ".." && !strings.ContainsAny(b, "/\x00") {
+		if bases, err := VMBasesDir(); err == nil {
+			p.Base = filepath.Join(bases, b)
+		}
+	}
+	p.Run, _ = vmRuntimeDirRead(m.Name)
+	if p.Run != "" {
+		if b, err := os.ReadFile(filepath.Join(p.Run, guestBinRef)); err == nil {
+			p.GuestBin = strings.TrimSpace(string(b))
+		}
+	}
+	return p
 }

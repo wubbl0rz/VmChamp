@@ -5,7 +5,7 @@ groups = ["docker"]
 # dockerd cannot run without CAP_SYS_ADMIN, which a container machine
 # has not: vm only.
 [requires]
-backend = ["vm"]
+kind = ["vm"]
 hint = "in a container take podman"
 
 [[sources.ubuntu]]

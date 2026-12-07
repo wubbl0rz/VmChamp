@@ -86,7 +86,7 @@ func rebuildTargets(es []rebuildEntry, distros []string, recorded func(ref strin
 			continue
 		}
 		var ep *engine.Endpoint
-		if e.s.Container() && e.s.EngineHost != "" {
+		if e.s.OnEngine() && e.s.EngineHost != "" {
 			r := engine.RecordedEndpoint(e.s.Engine, e.s.EngineHost)
 			ep = &r
 		}
@@ -116,7 +116,7 @@ func rebuildEntries(ms []engine.Machine) (es []rebuildEntry, skipped []string) {
 		if project.NameOf(m.Name) == m.Name {
 			continue // not a project's
 		}
-		if m.Backend == engine.BackendDocker && !engine.OwnContainer(m, settingsDir) {
+		if !engine.OwnMachine(m, settingsDir) {
 			continue // another setup's (VMCHAMP_DIR), another user's
 		}
 		var p *project.Project

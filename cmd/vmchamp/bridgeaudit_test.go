@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
+	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
@@ -44,8 +45,8 @@ func stdoutOf(t *testing.T, f func() error) string {
 func TestPageLogsFiltered(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
-	console := logSources[len(logSources)-1]
-	path, _ := consoleFile(p)
+	console := sourcesOf(engine.BackendVM, logSources)[2]
+	path, _ := consoleFile(engine.BackendVM)(p)
 	text := "boot \x1b]52;c;ZXZpbA==\x07ok\n\x1b]0;title\x07\x1b[2Jfaked line\n\x9b31mC1\n"
 	writeLog(t, path, text)
 	out := stdoutOf(t, func() error { return pageLogs(context.Background(), p, []logSource{console}, false) })

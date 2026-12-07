@@ -20,13 +20,13 @@ func TestParseRequires(t *testing.T) {
 	}
 	for _, ok := range []string{
 		`requires = { }`,
-		`requires = { backend = ["vm"] }`,
-		`requires = { backend = ["vm", "docker"], linux = ["debian", "ubuntu24", "rhel", "cachyos", "fedora-rawhide"], hint = "take y" }`,
+		`requires = { kind = ["vm"] }`,
+		`requires = { kind = ["vm", "container"], linux = ["debian", "ubuntu24", "rhel", "cachyos", "fedora-rawhide"], hint = "take y" }`,
 		`requires = { features = ["docker", "build"] }`,
 		`requires = { kvm = true }`,
 		`requires = { any = [{ features = ["docker"] }, { features = ["podman"] }, { kvm = true }] }`,
 		`requires = { features = ["mise"], any = [{ features = ["build"], kvm = true }] }`,
-		`requires = { unfit = [{ backend = ["docker"], linux = ["alma8"], why = "w" }, { linux = ["rhel"], why = "v" }] }`,
+		`requires = { unfit = [{ kind = ["container"], linux = ["alma8"], why = "w" }, { linux = ["rhel"], why = "v" }] }`,
 	} {
 		f, err := ParseFeature("x", []byte(strings.Replace(base, "%s", ok, 1)))
 		if err != nil {
@@ -38,8 +38,9 @@ func TestParseRequires(t *testing.T) {
 		}
 	}
 	for bad, want := range map[string]string{
-		`requires = { backend = ["podman"] }`:                          `backend "podman": want one of vm, docker`,
-		`requires = { backend = ["container"] }`:                       `backend "container"`,
+		`requires = { kind = ["podman"] }`:                             `kind "podman": want one of vm, container`,
+		`requires = { kind = ["docker"] }`:                             `kind "docker"`,
+		`requires = { backend = ["vm"] }`:                              `unknown key backend`,
 		`requires = { linux = ["alma"] }`:                              `linux "alma": want a family (debian, ubuntu, fedora, rhel, arch)`,
 		`requires = { linux = ["almalinux"] }`:                         `linux "almalinux"`,
 		`requires = { os = ["debian"] }`:                               `line 2: unknown key os`,
@@ -52,11 +53,11 @@ func TestParseRequires(t *testing.T) {
 		`requires = { any = [{ kvm = false }] }`:                       `any[0]: empty`,
 		`requires = { any = [{ kvm = true }, { features = ["x"] }] }`:  `any[1]: features: itself`,
 		`requires = { any = [{ features = ["a b"] }] }`:                `any[0]: features: "a b"`,
-		`requires = { any = [{ backend = ["vm"] }] }`:                  `unknown key backend`,
+		`requires = { any = [{ kind = ["vm"] }] }`:                     `unknown key kind`,
 		`requires = { any = [{ hint = "x" }] }`:                        `unknown key hint`,
 		`requires = { any = [{ any = [] }] }`:                          `unknown key any`,
 		`requires = { any = { kvm = true } }`:                          `cannot decode TOML inline table`,
-		`requires = { unfit = [{ backend = ["podman"], why = "w" }] }`: `unfit[0]: backend "podman"`,
+		`requires = { unfit = [{ kind = ["podman"], why = "w" }] }`:    `unfit[0]: kind "podman"`,
 		`requires = { unfit = [{ linux = ["alma"], why = "w" }] }`:     `unfit[0]: linux "alma"`,
 		`requires = { unfit = [{ why = "w" }] }`:                       `unfit[0]: names no machine`,
 		`requires = { unfit = [{ linux = ["alma8"] }] }`:               `unfit[0]: why: one line`,
@@ -71,42 +72,42 @@ func TestParseRequires(t *testing.T) {
 }
 
 func TestRequiresFits(t *testing.T) {
-	vm := &Requires{Backend: []string{"vm"}, Hint: "take z"}
+	vm := &Requires{Kind: []string{"vm"}, Hint: "take z"}
 	lin := &Requires{Linux: []string{"debian", "alma9", "arch"}}
-	al8 := &Requires{Unfit: []Unfit{{Backend: []string{"docker"}, Linux: []string{"alma8"}, Why: "EL 8 fails"}}}
+	al8 := &Requires{Unfit: []Unfit{{Kind: []string{"container"}, Linux: []string{"alma8"}, Why: "EL 8 fails"}}}
 	for _, tc := range []struct {
-		r               *Requires
-		backend, distro string
-		want            string
+		r            *Requires
+		kind, distro string
+		want         string
 	}{
-		{nil, "docker", "debian", ""},
-		{&Requires{}, "docker", "debian", ""},
+		{nil, "container", "debian", ""},
+		{&Requires{}, "container", "debian", ""},
 		{vm, "vm", "fedora", ""},
-		{vm, "docker", "fedora", "vm only: take z"},
-		{&Requires{Backend: []string{"vm", "docker"}}, "docker", "x", ""},
-		{lin, "docker", "debian", ""},
-		{lin, "docker", "debian-sid", ""}, // the family
+		{vm, "container", "fedora", "vm only: take z"},
+		{&Requires{Kind: []string{"vm", "container"}}, "container", "x", ""},
+		{lin, "container", "debian", ""},
+		{lin, "container", "debian-sid", ""}, // the family
 		{lin, "vm", "alma9", ""},
 		{lin, "vm", "alma10", "only on debian, alma9, arch"},
 		{lin, "vm", "ubuntu", "only on debian, alma9, arch"},
 		{lin, "vm", "cachyos", ""}, // arch's family
 		{&Requires{Linux: []string{"cachyos"}}, "vm", "arch", "only on cachyos"},
-		{&Requires{Backend: []string{"vm"}, Linux: []string{"fedora"}}, "docker", "debian", "vm only"},
-		{&Requires{Backend: []string{"vm"}, Linux: []string{"fedora"}}, "vm", "debian", "only on fedora"},
-		{al8, "docker", "alma8", "not on docker with alma8: EL 8 fails"},
-		{al8, "docker", "alma9", ""},
+		{&Requires{Kind: []string{"vm"}, Linux: []string{"fedora"}}, "container", "debian", "vm only"},
+		{&Requires{Kind: []string{"vm"}, Linux: []string{"fedora"}}, "vm", "debian", "only on fedora"},
+		{al8, "container", "alma8", "not on a container with alma8: EL 8 fails"},
+		{al8, "container", "alma9", ""},
 		{al8, "vm", "alma8", ""},
-		{&Requires{Unfit: []Unfit{{Linux: []string{"rhel"}, Why: "w"}}}, "vm", "alma9", "not on vm with alma9: w"},
-		{&Requires{Backend: []string{"vm"}, Unfit: []Unfit{{Backend: []string{"docker"}, Why: "w"}}}, "docker", "debian", "vm only"},
+		{&Requires{Unfit: []Unfit{{Linux: []string{"rhel"}, Why: "w"}}}, "vm", "alma9", "not on a vm with alma9: w"},
+		{&Requires{Kind: []string{"vm"}, Unfit: []Unfit{{Kind: []string{"container"}, Why: "w"}}}, "container", "debian", "vm only"},
 	} {
-		if got := tc.r.Fits(tc.backend, tc.distro); got != tc.want {
-			t.Errorf("%+v on %s %s: %q, want %q", tc.r, tc.backend, tc.distro, got, tc.want)
+		if got := tc.r.Fits(tc.kind, tc.distro); got != tc.want {
+			t.Errorf("%+v on %s %s: %q, want %q", tc.r, tc.kind, tc.distro, got, tc.want)
 		}
 	}
-	if got := (&Requires{Backend: []string{"vm"}, Linux: []string{"debian", "fedora"}}).Text(); got != "vm; debian,fedora" {
+	if got := (&Requires{Kind: []string{"vm"}, Linux: []string{"debian", "fedora"}}).Text(); got != "vm; debian,fedora" {
 		t.Errorf("text %q", got)
 	}
-	if got := al8.Text(); got != "not docker on alma8" {
+	if got := al8.Text(); got != "not container on alma8" {
 		t.Errorf("text %q", got)
 	}
 }
@@ -134,10 +135,10 @@ func TestFamilyOf(t *testing.T) {
 // crun, live 2026-12-06); a vm with alma8 and alma9 anywhere it does.
 func TestPodmanRequiresAlma8(t *testing.T) {
 	r := testCatalog(t)["podman"].Requires
-	if got := r.Fits("docker", "alma8"); !strings.HasPrefix(got, "not on docker with alma8: EL 8's runc and crun") {
+	if got := r.Fits("container", "alma8"); !strings.HasPrefix(got, "not on a container with alma8: EL 8's runc and crun") {
 		t.Errorf("docker alma8: %q", got)
 	}
-	for _, m := range [][2]string{{"vm", "alma8"}, {"docker", "alma9"}, {"docker", "debian"}} {
+	for _, m := range [][2]string{{"vm", "alma8"}, {"container", "alma9"}, {"container", "debian"}} {
 		if got := r.Fits(m[0], m[1]); got != "" {
 			t.Errorf("%s %s: %q", m[0], m[1], got)
 		}
@@ -147,14 +148,14 @@ func TestPodmanRequiresAlma8(t *testing.T) {
 // docker is vm only (dockerd needs CAP_SYS_ADMIN), with the way out.
 func TestDockerRequires(t *testing.T) {
 	c := testCatalog(t)
-	if got := c["docker"].Requires.Fits("docker", "debian"); got != "vm only: in a container take podman" {
+	if got := c["docker"].Requires.Fits("container", "debian"); got != "vm only: in a container take podman" {
 		t.Errorf("docker on docker: %q", got)
 	}
 	if got := c["docker"].Requires.Fits("vm", "alma8"); got != "" {
 		t.Errorf("docker on vm: %q", got)
 	}
 	for _, n := range []string{"podman", "build", "mise", "chrome"} {
-		if why := c[n].Requires.Fits("docker", "debian"); why != "" {
+		if why := c[n].Requires.Fits("container", "debian"); why != "" {
 			t.Errorf("%s: requires %+v: %s", n, c[n].Requires, why)
 		}
 	}

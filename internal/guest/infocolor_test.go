@@ -13,7 +13,7 @@ import (
 func TestWriteInfoColor(t *testing.T) {
 	ui.SetTheme(ui.ThemeDark)
 	defer ui.SetTheme(ui.ThemeAuto)
-	in := &Info{Name: "m", Backend: "vm", Version: "v1"}
+	in := &Info{Name: "m", Backend: "vm", Kernel: InfoKernelOwn, Version: "v1"}
 	setNetwork(in, "filtered", "", "10.0.3.1")
 	var b bytes.Buffer
 	WriteInfo(&b, in, false, false, true)
@@ -53,7 +53,7 @@ func TestInfoTheme(t *testing.T) {
 	t.Setenv(ui.ThemeEnv, "")
 	fakeMachine(t, map[string]string{"/proc/cmdline": vmCmdline, InfoFile: "name=m\nnetwork=filtered\ntheme=light\n"})
 	ui.SetTheme(Theme())
-	in := &Info{Name: "m", Backend: "vm", Version: "v1"}
+	in := &Info{Name: "m", Backend: "vm", Kernel: InfoKernelOwn, Version: "v1"}
 	setNetwork(in, "filtered", "", "10.0.3.1")
 	var b bytes.Buffer
 	WriteInfo(&b, in, false, false, true)

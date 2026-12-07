@@ -74,12 +74,13 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 			eng = m.Labels[engineLabel]
 		}
 		mp = engine.PathsOf(mm, eng)
-		if backend == engine.BackendVM {
-			kv("machine", "%s", dirText(mp.Dir))
-		} else {
+		c := engine.CapsOf(backend)
+		if c.HostEngine {
 			kv("machine", "%s", containerText(mm.Name, m != nil, eng))
+		} else {
+			kv("machine", "%s", dirText(mp.Dir))
 		}
-		if backend != engine.BackendVM && !isDir(mp.Run) {
+		if c.NetdApart && !isDir(mp.Run) {
 			// A container's is its netd's: only on network internet or all.
 			kv("runtime", "%s", ui.Dim("none · no netd"))
 		} else if !isDir(mp.Run) {
@@ -89,11 +90,7 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 		}
 	}
 
-	sources := logSources
-	if backend != "" {
-		sources = sourcesOf(backend, logSources)
-	}
-	for i, src := range sources {
+	for i, src := range sourcesOf(backend, logSources) {
 		key := ""
 		if i == 0 {
 			key = "logs"
@@ -115,13 +112,13 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 		if m != nil && m.Labels[plan.LayerLabel] != "" {
 			// A vm's disk is on the layer, a container's image is it.
 			key = "layer"
-			if m.Backend != engine.BackendVM {
+			if m.Caps().Artifact == engine.ArtifactImage {
 				b = plan.LayerImage(m.Labels[plan.LayerLabel]) + " " + ui.Dim("on "+b)
 			}
 		}
 		kv(key, "%s", b)
 	}
-	if m != nil && m.Backend == engine.BackendVM && mp.Dir != "" {
+	if m != nil && m.Caps().HostDisk && mp.Dir != "" {
 		for i, l := range diskChainLines(mp.Dir) {
 			key := ""
 			if i == 0 {
@@ -130,7 +127,7 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 			kv(key, "%s", l)
 		}
 	}
-	if backend == engine.BackendVM {
+	if engine.CapsOf(backend).HostGuestBin {
 		bin := ui.Dim("none · the machine does not run")
 		if mp.GuestBin != "" {
 			bin = pathText(filepath.Join(mp.GuestBin, plan.GuestBinName), "")
@@ -295,7 +292,7 @@ func cacheSizes(total check.DirUse, parts []cachePart) string {
 // be made of (ref, as recorded). "" if not known.
 func baseText(m *engine.Machine, s *settings.Settings, ref string, mp engine.MachinePaths) string {
 	switch {
-	case m != nil && m.Backend == engine.BackendVM:
+	case m != nil && m.Caps().Artifact == engine.ArtifactDisk:
 		if mp.Base == "" {
 			return ""
 		}
@@ -306,7 +303,7 @@ func baseText(m *engine.Machine, s *settings.Settings, ref string, mp engine.Mac
 		return ""
 	}
 	_, b, ok := engine.NewestBase(ref)
-	if s.Backend == engine.BackendVM {
+	if engine.CapsOf(s.Backend).Artifact == engine.ArtifactDisk {
 		if f, has := engine.VMBaseOf(b); ok && has {
 			return dirText(f.Dir)
 		}

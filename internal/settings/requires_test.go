@@ -15,7 +15,7 @@ const dockerWhy = "vm only: in a container take podman (docker as its alias)"
 
 var requiresHost = Host{CPUs: 4, MemMiB: 8192, VMs: true, Engine: true, Features: []FeatureChoice{
 	{Name: "build", Summary: "b"},
-	{Name: "docker", Summary: "d", Requires: &guest.Requires{Backend: []string{"vm"}, Hint: "in a container take podman (docker as its alias)"}},
+	{Name: "docker", Summary: "d", Requires: &guest.Requires{Kind: []string{"vm"}, Hint: "in a container take podman (docker as its alias)"}},
 	{Name: "fed", Summary: "f", Requires: &guest.Requires{Linux: []string{"fedora"}}},
 	{Name: "podman", Summary: "p"},
 }}

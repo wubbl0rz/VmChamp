@@ -23,15 +23,6 @@ func vmMachineDir(name string) (string, error) {
 	return filepath.Join(dir, name), nil
 }
 
-// vmConsoleLog is the serial console log of the vm machine name.
-func vmConsoleLog(name string) (string, error) {
-	dir, err := vmMachineDir(name)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "console.log"), nil
-}
-
 // vmDiskUse is what the root disk of the vm machine name takes of its
 // size: its own overlay's blocks (what it wrote; the base and a
 // features' layer below it are shared) of its virtual size, or an old
@@ -74,14 +65,13 @@ func vmStatusLines(w io.Writer, m *engine.Machine) {
 	}
 }
 
-// vmLsNote is what ls adds after the owner of the vm machine name: the
-// backend and its disk use.
-func vmLsNote(name string) string {
-	n := " · vm"
+// vmDiskNote is what ls adds after the kind of the vm machine name: its
+// disk use, "" without a disk.
+func vmDiskNote(name string) string {
 	if used, size, ok := vmDiskUse(name); ok {
-		n += " · disk " + diskText(used, size, " of ")
+		return " · disk " + diskText(used, size, " of ")
 	}
-	return n
+	return ""
 }
 
 // consoleTailLines is how much of a crashed machine's console status
@@ -92,11 +82,11 @@ const consoleTailLines = 15
 // without powering off (a crash, a kill), nil if it did not or there is
 // no console log.
 func crashTail(m *engine.Machine) []string {
-	if m.Backend != engine.BackendVM || m.Running() {
+	if !m.Caps().Console || m.Running() {
 		return nil
 	}
-	path, err := vmConsoleLog(m.Name)
-	if err != nil {
+	path := engine.PathsOf(m, "").Console
+	if path == "" {
 		return nil
 	}
 	// Its rotated part too, if the crash came just after a rotation.

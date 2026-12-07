@@ -159,7 +159,7 @@ const vmCmdline = "root=/dev/vda rw vmchamp.host=smol vmchamp.mounts=vmchamp:/.v
 func TestGatherInfoVM(t *testing.T) {
 	fakeMachine(t, map[string]string{
 		"/proc/cmdline":             vmCmdline,
-		InfoFile:                    "name=smol_x\nuser=max\nbackend=vm\nnetwork=internet\nmount=/work\nmount=/home/max\nbogus=1\n",
+		InfoFile:                    "name=smol_x\nuser=max\nkind=vm\nkernel=own\nnetwork=internet\nmount=/work\nmount=/home/max\nbogus=1\n",
 		"/proc/77/cmdline":          "/.vmchamp/vmchamp\x00internal\x00reclaimd\x00",
 		"/proc/self/cmdline":        "x",
 		"/sys/fs/cgroup/memory.max": "max\n",
@@ -216,7 +216,7 @@ func TestGatherInfoVM(t *testing.T) {
 func TestGatherInfoVMSwitched(t *testing.T) {
 	fakeMachine(t, map[string]string{
 		"/proc/cmdline": vmCmdline, // vmchamp.net=internet
-		InfoFile:        "name=smol\nuser=max\nbackend=vm\nnetwork=filtered\nhost_alias=10.0.2.254\n",
+		InfoFile:        "name=smol\nuser=max\nkind=vm\nkernel=own\nnetwork=filtered\nhost_alias=10.0.2.254\n",
 	})
 	in, err := GatherInfo()
 	if err != nil {
@@ -238,7 +238,7 @@ func TestGatherInfoContainer(t *testing.T) {
 	fakeMachine(t, map[string]string{
 		"/proc/cmdline":                 vmCmdline,
 		"/run/.containerenv":            "",
-		InfoFile:                        "name=c\nuser=max\nbackend=container\nlinux=debian\nnetwork=all\nhost_alias=10.0.2.254\n",
+		InfoFile:                        "name=c\nuser=max\nkind=container\nkernel=host\nlinux=debian\nnetwork=all\nhost_alias=10.0.2.254\n",
 		"/sys/fs/cgroup/memory.max":     "1073741824\n",
 		"/sys/fs/cgroup/memory.current": "429496730\n",
 		"/proc/self/mountinfo":          "1 0 0:1 / / rw - overlay overlay rw\n2 1 0:2 / /work rw - ext4 /dev/sda rw\n",
@@ -287,6 +287,10 @@ func TestGatherInfoContainer(t *testing.T) {
 func TestWriteInfoText(t *testing.T) {
 	base := func(backend, mode string) *Info {
 		in := &Info{Name: "a-rather-long-name", Backend: backend, Distro: "Arch Linux", distroShort: "arch", Version: "v1.2.3", Sudo: true}
+		in.Kernel = InfoKernelHost
+		if backend == KindVM {
+			in.Kernel = InfoKernelOwn
+		}
 		in.Resources.CPUs, in.Resources.MemTotalMiB, in.Resources.MemAvailableMiB = 2, 512, 300
 		in.Resources.MemUsedMiB = 400
 		setNetwork(in, mode, "10.0.3.254", "10.0.3.1")
@@ -351,7 +355,7 @@ a vmchamp machine; vmchamp-info --json says all of this for programs
 func TestGatherInfoFilteredDocker(t *testing.T) {
 	fakeMachine(t, map[string]string{
 		"/.dockerenv": "",
-		InfoFile:      "name=f\nuser=max\nbackend=container\nnetwork=filtered\nhost_alias=\n",
+		InfoFile:      "name=f\nuser=max\nkind=container\nkernel=host\nnetwork=filtered\nhost_alias=\n",
 	})
 	in, err := GatherInfo()
 	if err != nil {
@@ -397,12 +401,11 @@ func TestGatherInfoNested(t *testing.T) {
 		dev, access bool
 		kvm, line   string
 	}{
-		{"backend=vm\nnested=yes\n", "kvm:x:993:max\n", true, true, KVMUsable, "nested      yes · /dev/kvm usable\n"},
-		{"backend=vm\nnested=yes\n", "kvm:x:993:other,max\n", true, false, KVMNextLogin, "nested      yes · /dev/kvm from the next login (group kvm)\n"},
-		{"backend=vm\nnested=yes\n", "kvm:x:993:maxi\n", true, false, KVMDenied, "nested      yes · /dev/kvm not usable (not in group kvm)\n"},
-		{"backend=vm\nnested=yes\n", "kvm:x:993:max\n", false, false, KVMMissing, "nested      yes · no /dev/kvm (the host's nested virtualization is off)\n"},
-		{"backend=vm\nnested=no\n", "kvm:x:993:max\n", true, true, "", ""},
-		{"backend=container\nnested=yes\n", "kvm:x:993:max\n", true, true, "", ""},
+		{"kind=vm\nkernel=own\nnested=yes\n", "kvm:x:993:max\n", true, true, KVMUsable, "nested      yes · /dev/kvm usable\n"},
+		{"kind=vm\nkernel=own\nnested=yes\n", "kvm:x:993:other,max\n", true, false, KVMNextLogin, "nested      yes · /dev/kvm from the next login (group kvm)\n"},
+		{"kind=vm\nkernel=own\nnested=yes\n", "kvm:x:993:maxi\n", true, false, KVMDenied, "nested      yes · /dev/kvm not usable (not in group kvm)\n"},
+		{"kind=vm\nkernel=own\nnested=yes\n", "kvm:x:993:max\n", false, false, KVMMissing, "nested      yes · no /dev/kvm (the host's nested virtualization is off)\n"},
+		{"kind=vm\nkernel=own\nnested=no\n", "kvm:x:993:max\n", true, true, "", ""},
 	} {
 		files := map[string]string{"/proc/cmdline": vmCmdline, InfoFile: "name=smol\nuser=max\n" + c.info, "/etc/group": c.group}
 		if c.dev {
@@ -431,10 +434,9 @@ func TestGatherInfoNested(t *testing.T) {
 // recorded it; a vm, and a container without the record, say nothing.
 func TestGatherInfoUserNS(t *testing.T) {
 	for _, c := range []struct{ info, line string }{
-		{"backend=container\nuserns=no\n", "userns      no · unshare -U and rootless containers are refused\n"},
-		{"backend=container\nuserns=yes\n", "userns      yes · for a feature (podman, chrome)"},
-		{"backend=container\n", ""},
-		{"backend=vm\nuserns=no\n", ""},
+		{"kind=container\nkernel=host\nuserns=no\n", "userns      no · unshare -U and rootless containers are refused\n"},
+		{"kind=container\nkernel=host\nuserns=yes\n", "userns      yes · for a feature (podman, chrome)"},
+		{"kind=container\nkernel=host\n", ""},
 	} {
 		fakeMachine(t, map[string]string{"/proc/cmdline": vmCmdline, "/run/.containerenv": "", InfoFile: "name=c\nuser=max\n" + c.info})
 		in, err := GatherInfo()

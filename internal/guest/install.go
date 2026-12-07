@@ -541,10 +541,10 @@ func ReadTarget() (Target, error) {
 	rec := readKV(path(InfoFile))
 	t.Systemd = exists("/run/systemd/system")
 	t.Network = rec[InfoNetwork]
-	// A vm's kernel command line has its network mode; a container's
-	// is the host's, not its own.
-	container := rec[InfoBackend] == InfoBackendContainer || exists("/.dockerenv") || exists("/run/.containerenv")
-	if !container {
+	// Its own kernel's command line has its network mode (a vm's); a
+	// container's is the host's.
+	hostKernel := rec[InfoKernel] == InfoKernelHost || exists("/.dockerenv") || exists("/run/.containerenv")
+	if !hostKernel {
 		if m := parseCmdline(readString("/proc/cmdline"))[cmdlineNet]; m != "" {
 			t.Network = m
 		}

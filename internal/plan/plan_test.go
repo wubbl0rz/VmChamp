@@ -215,7 +215,7 @@ func TestMachineHash(t *testing.T) {
 // someone decides whether the machines made by the old ones may stay
 // (MachineRev): then baseGolden is set anew, MachineRev bumped or not.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 5, "70e283a1092b6419"
+	const rev, baseGolden = 6, "70e283a1092b6419"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -1003,7 +1003,7 @@ func TestUnitsExecAbsolute(t *testing.T) {
 // container machine only, and removes it in a vm.
 func TestSetupPodmanConf(t *testing.T) {
 	m := newSetupMachine(t)
-	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "h", Backend: InfoBackendContainer}
+	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "h", Kind: InfoKindContainer}
 	m.run(mc)
 	conf := "containers/" + filepath.Base(podmanConfFile)
 	got := m.read(conf)
@@ -1015,7 +1015,7 @@ func TestSetupPodmanConf(t *testing.T) {
 	if strings.Contains(got, "utsns") {
 		t.Errorf("container: the UTS namespace stays the inner container's own: %q", got)
 	}
-	mc.Backend = InfoBackendVM
+	mc.Kind, mc.OwnKernel = InfoKindVM, true
 	m.run(mc)
 	if got := m.read(conf); got != "<missing>" {
 		t.Errorf("vm: %q", got)

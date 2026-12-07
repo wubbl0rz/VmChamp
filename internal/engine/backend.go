@@ -19,8 +19,21 @@ const (
 	BackendDocker = "docker"
 )
 
-// Backends are the names of all backends.
-var Backends = []string{BackendVM, BackendDocker}
+// allBackends are all backends, in the order setup offers them (the
+// default first where it runs).
+var allBackends = []Backend{VMBackend{}, DockerBackend{}}
+
+// Backends are the names of all backends (allBackends).
+var Backends = func() []string {
+	var ns []string
+	for _, b := range allBackends {
+		ns = append(ns, b.Name())
+	}
+	return ns
+}()
+
+// Registered are all backends, vm first (Backends).
+func Registered() []Backend { return slices.Clone(allBackends) }
 
 // vmReady: the vm backend can run machines on this architecture: amd64
 // only (q35, the builder's kernel; arm64 has neither yet,
@@ -68,6 +81,8 @@ func HasEngine() bool {
 // Backend runs machines. Machine.Backend names the one a machine is on.
 type Backend interface {
 	Name() string
+	// Caps are what its machines are and have.
+	Caps() Caps
 	// VM returns the machine called name, nil if there is none.
 	VM(ctx context.Context, log io.Writer, name string) (*Machine, error)
 	// Up creates and starts a machine; the name must be free.
@@ -83,6 +98,9 @@ type Backend interface {
 	// Stats says what the running machines names use; one that fails is
 	// missing from the map.
 	Stats(ctx context.Context, names []string) map[string]Usage
+	// Machines are all its machines: a host engine's (Caps.HostEngine)
+	// on every engine vmchamp knows, each with its Engine.
+	Machines(ctx context.Context) ([]Machine, error)
 	// Resize gives the stopped machine name the sizes of s that are set
 	// and sets labels (the new SettingLabels), from the next start. What
 	// a backend changes so: Resizable.
@@ -97,7 +115,8 @@ type Sizes struct {
 }
 
 // Resizable tells whether a stopped machine of backend takes a new value
-// of the setting key (settings.Settings.VM) without a new machine. A disk
+// of the setting key (settings.Settings.VM) without a new machine: its
+// sizes (Caps.Sizes) and its network mode do. A disk
 // only grows: a smaller one is a new machine on every backend. A vm's
 // network mode is the host's side (netd, the NIC or vsock) and what Setup
 // and vmchamp-boot write in it, at every boot; a container's is whether
@@ -105,24 +124,34 @@ type Sizes struct {
 // running machine changes between internet, all and filtered without
 // either (LiveNetwork, SwitchNetwork).
 func Resizable(backend, key string) bool {
-	switch key {
-	case "network":
-		return true
-	case "cpus", "memory", "disk", "nested", "balloon":
-		return backend == BackendVM
-	}
-	return false
+	return key == "network" || CapsOf(backend).Sizes.Has(key)
 }
 
 // BackendNamed returns the backend of that name (Backends).
 func BackendNamed(name string) (Backend, error) {
-	switch name {
-	case BackendDocker:
-		return DockerBackend{}, nil
-	case BackendVM:
-		return VMBackend{}, nil
+	for _, b := range allBackends {
+		if b.Name() == name {
+			return b, nil
+		}
 	}
 	return nil, fmt.Errorf("unknown backend %q", name)
+}
+
+// Preflighter is a backend that checks the host before anything is
+// built for a machine of it (start, setup).
+type Preflighter interface {
+	Preflight(ctx context.Context) error
+}
+
+// OwnMachine tells whether m is of the setup whose projects' settings
+// are in settingsDir (project.SettingsDir): a container's engine may
+// hold another setup's or user's (OwnContainer); other machines are
+// the user's own.
+func OwnMachine(m *Machine, settingsDir string) bool {
+	if m.Caps().HostEngine {
+		return OwnContainer(m, settingsDir)
+	}
+	return true
 }
 
 // BackendOf is the backend m runs on: vm unless it is a container, on
@@ -149,7 +178,7 @@ func (b DockerBackend) Resize(ctx context.Context, log io.Writer, name string, s
 	if s.CPUs != 0 || s.MemMiB != 0 || s.DiskGiB != 0 || s.Nested != nil || s.Balloon != nil || s.Network == "" {
 		return errors.New("a container has no sizes")
 	}
-	if !slices.Contains(Networks(BackendDocker, true), s.Network) {
+	if !slices.Contains(b.Caps().Networks(true), s.Network) {
 		return fmt.Errorf("no network mode %q", s.Network)
 	}
 	m, err := b.VM(ctx, log, name)

@@ -77,7 +77,7 @@ func Ask(ctx context.Context, r *bufio.Reader, w io.Writer, cur Settings, h Host
 		return s, err
 	}
 	s.Distro = d.Name
-	if !s.Container() {
+	if sz := s.Sizes(); sz.Has(engine.SizeCPUs) || sz.Has(engine.SizeMemory) {
 		// A container has no size: it takes what the host has.
 		p, err := askSize(ctx, r, w, s, h)
 		if err != nil {
@@ -109,12 +109,12 @@ func askBackend(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, def s
 }
 
 // askNetwork asks what the machine reaches, proposing def, until it
-// gets one of engine.Networks(backend, vsock).
+// gets one of backend's networks (Caps.Networks, vsock).
 func askNetwork(ctx context.Context, r *bufio.Reader, w io.Writer, backend string, vsock bool, def string) (string, error) {
 	help := networkHelp
-	if backend == engine.BackendVM && !vsock {
+	if n := engine.ClosedNeeds(backend, vsock); n != "" {
 		// The form shows it as the row's note; the line mode has none.
-		help += " · on vm, closed needs vhost-device-vsock (vmchamp self status)"
+		help += " · on " + backend + ", " + n + " (vmchamp self status)"
 	}
 	for {
 		a, err := ui.Field(ctx, r, w, "network", def, help)
@@ -129,15 +129,16 @@ func askNetwork(ctx context.Context, r *bufio.Reader, w io.Writer, backend strin
 	}
 }
 
-// parseNetwork reads the name of one of engine.Networks(backend, vsock).
+// parseNetwork reads the name of one of backend's networks
+// (Caps.Networks, vsock).
 func parseNetwork(backend string, vsock bool, a string) (string, error) {
 	a = strings.ToLower(strings.TrimSpace(a))
-	ns := engine.Networks(backend, vsock)
+	ns := engine.CapsOf(backend).Networks(vsock)
 	switch {
 	case slices.Contains(ns, a):
 		return a, nil
-	case backend == engine.BackendVM && engine.IsolatedNetwork(a):
-		return "", fmt.Errorf("%s needs vhost-device-vsock: %s", a, strings.Join(ns, ", "))
+	case engine.IsolatedNetwork(a) && engine.ClosedNeeds(backend, vsock) != "":
+		return "", fmt.Errorf("%s: %s", engine.ClosedNeeds(backend, vsock), strings.Join(ns, ", "))
 	}
 	return "", fmt.Errorf("%q is not a network: %s", a, strings.Join(ns, ", "))
 }
@@ -146,7 +147,7 @@ func parseNetwork(backend string, vsock bool, a string) (string, error) {
 // not): none, or closed for a vm without vsock, becomes the
 // backend's default.
 func (s *Settings) fixNetwork(vsock bool) {
-	if !slices.Contains(engine.Networks(s.Backend, vsock), s.Network) {
+	if !slices.Contains(engine.CapsOf(s.Backend).Networks(vsock), s.Network) {
 		s.Network = engine.DefaultNetwork(s.Backend)
 	}
 }
@@ -331,7 +332,7 @@ func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Se
 		if c.User {
 			yours = " (yours)"
 		}
-		if why := c.Requires.Possible(s.Backend, s.Linux().Name, h.RequiresOf); why != "" {
+		if why := c.Requires.Possible(s.Machine(), h.RequiresOf); why != "" {
 			yours += " (not here: " + why + ")"
 		} else if why := h.engineMisfit(s.Backend, c.Requires); why != "" {
 			yours += " (not here: " + why + ")"
@@ -360,7 +361,7 @@ func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Se
 			err = try.FeatureMisfit(h.RequiresOf)
 		}
 		if err == nil {
-			err = try.NestedContainersMisfit(h.RequiresOf, h.RootlessPodman())
+			err = try.NestedContainersMisfit(h.RequiresOf, h.EngineCaps)
 		}
 		if err != nil {
 			ui.Invalid(w, err.Error(), help.String())

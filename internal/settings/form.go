@@ -131,19 +131,16 @@ func Rows(s *Settings, h Host) []ui.Row {
 					s.CPUs, s.MemMiB = ps[i].CPUs, ps[i].MemMiB
 				}
 			},
-			Hidden: s.Container, // a container takes what the host has
+			Hidden: lacks(s, engine.SizeCPUs, engine.SizeMemory), // a container takes what the host has
 		},
 		{
 			Label: "network", Value: func() string { return s.Network },
 			Help: networkHelp,
 			Note: func() string {
-				if s.Backend == engine.BackendVM && !h.Vsock {
-					return "closed needs vhost-device-vsock"
-				}
-				return ""
+				return engine.ClosedNeeds(s.Backend, h.Vsock)
 			},
 			Move: func(d int) {
-				ns := engine.Networks(s.Backend, h.Vsock)
+				ns := engine.CapsOf(s.Backend).Networks(h.Vsock)
 				s.Network = ns[stop(slices.Index(ns, s.Network), d, len(ns))]
 			},
 			Set: func(a string) error {
@@ -198,7 +195,6 @@ func advancedRow(s *Settings, h Host) ui.Row {
 // hand, the disk, git, ssh_agent, nested, clone and clipboard; a vm's
 // hidden on docker.
 func advancedRows(s *Settings, h Host) []ui.Row {
-	vmOnly := s.Container
 	rows := []ui.Row{
 		{
 			Label: "cpus", Value: func() string { return strconv.Itoa(s.CPUs) },
@@ -211,7 +207,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				}
 			},
 			Set:    setInt(&s.CPUs, cpusParser(h)),
-			Hidden: vmOnly,
+			Hidden: lacks(s, engine.SizeCPUs),
 		},
 		{
 			Label: "memory", Value: func() string { return FormatMem(s.MemMiB) },
@@ -235,14 +231,14 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				s.MemMiB = m
 			},
 			Set:    setInt(&s.MemMiB, memParser(h)),
-			Hidden: vmOnly,
+			Hidden: lacks(s, engine.SizeMemory),
 		},
 		{
 			Label: "disk", Value: func() string { return strconv.Itoa(s.DiskGiB) + " GiB" },
 			Help:   diskHelp,
 			Move:   func(d int) { s.DiskGiB = min(max(next(s.DiskGiB, 5, cmp.Or(d, 1)), minDiskGiB), MaxDiskGiB) },
 			Set:    setInt(&s.DiskGiB, parseDisk),
-			Hidden: vmOnly,
+			Hidden: lacks(s, engine.SizeDisk),
 		},
 	}
 	if h.GitName != "" && h.GitEmail != "" {
@@ -276,7 +272,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 	return append(rows,
 		yesNoRow("ssh_agent", &s.SSHAgent, agentHelp),
 		ui.Row{
-			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Help: nestedHelp, Hidden: vmOnly,
+			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Help: nestedHelp, Hidden: lacks(s, engine.SizeNested),
 			// Off takes out the features that need it (kvm).
 			Move: func(d int) { s.Nested = toggle(s.Nested, d); s.dropMisfitFeatures(h) },
 		},
@@ -308,19 +304,16 @@ func advancedChanges(s *Settings, h Host) []string {
 			cs = append(cs, label+" "+value)
 		}
 	}
-	if !s.Container() {
-		custom := !slices.ContainsFunc(Presets(h), func(p Preset) bool { return p.CPUs == s.CPUs && p.MemMiB == s.MemMiB })
-		add(custom && s.CPUs != d.CPUs, "cpus", strconv.Itoa(s.CPUs))
-		add(custom && s.MemMiB != d.MemMiB, "memory", FormatMem(s.MemMiB))
-		add(s.DiskGiB != d.DiskGiB, "disk", strconv.Itoa(s.DiskGiB)+" GiB")
-	}
+	sz := s.Sizes()
+	custom := !slices.ContainsFunc(Presets(h), func(p Preset) bool { return p.CPUs == s.CPUs && p.MemMiB == s.MemMiB })
+	add(sz.Has(engine.SizeCPUs) && custom && s.CPUs != d.CPUs, "cpus", strconv.Itoa(s.CPUs))
+	add(sz.Has(engine.SizeMemory) && custom && s.MemMiB != d.MemMiB, "memory", FormatMem(s.MemMiB))
+	add(sz.Has(engine.SizeDisk) && s.DiskGiB != d.DiskGiB, "disk", strconv.Itoa(s.DiskGiB)+" GiB")
 	if h.GitName != "" && h.GitEmail != "" {
 		add((s.GitName != "") != (d.GitName != ""), "git", yesNo(s.GitName != ""))
 	}
 	add(s.SSHAgent != d.SSHAgent, "ssh_agent", yesNo(s.SSHAgent))
-	if !s.Container() {
-		add(s.Nested != d.Nested, "nested", yesNo(s.Nested))
-	}
+	add(sz.Has(engine.SizeNested) && s.Nested != d.Nested, "nested", yesNo(s.Nested))
 	add(s.Clone != d.Clone, "clone", yesNo(s.Clone))
 	add(s.Clipboard != d.Clipboard, "clipboard", s.Clipboard.String())
 	return cs
@@ -353,7 +346,7 @@ func (h Host) RequiresOf(n string) (*guest.Requires, bool) {
 // containers not in a container machine on rootless Podman
 // (NestedContainersMisfit, which start refuses).
 func (h Host) engineMisfit(backend string, r *guest.Requires) string {
-	if why := nestedContainersWhy(backend, r, h.RootlessPodman()); why != "" {
+	if why := nestedContainersWhy(backend, r, h.EngineCaps); why != "" {
 		return "not in " + why
 	}
 	return ""
@@ -370,7 +363,7 @@ func (s *Settings) SaveMisfit(h Host) error {
 	if err := s.FeatureMisfit(h.RequiresOf); err != nil {
 		return err
 	}
-	return s.NestedContainersMisfit(h.RequiresOf, h.RootlessPodman())
+	return s.NestedContainersMisfit(h.RequiresOf, h.EngineCaps)
 }
 
 // dropMisfitFeatures takes the features out of s that do not fit its
@@ -432,7 +425,7 @@ func featureRows(s *Settings, h Host) []ui.Row {
 		if err := try.FeatureMisfit(h.RequiresOf); err != nil {
 			return err
 		}
-		if err := try.NestedContainersMisfit(h.RequiresOf, h.RootlessPodman()); err != nil {
+		if err := try.NestedContainersMisfit(h.RequiresOf, h.EngineCaps); err != nil {
 			return err
 		}
 		s.Features = strings.Join(fs, ",")
@@ -509,7 +502,7 @@ func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui
 			if on() {
 				return ""
 			}
-			if why := c.Requires.Possible(s.Backend, s.Linux().Name, h.RequiresOf); why != "" {
+			if why := c.Requires.Possible(s.Machine(), h.RequiresOf); why != "" {
 				return why
 			}
 			if why := h.engineMisfit(s.Backend, c.Requires); why != "" {
@@ -720,10 +713,18 @@ func memParser(h Host) func(string) (int, error) {
 // ids on the host.
 func SudoHelp(backend string, h Host) string {
 	switch {
-	case backend != engine.BackendDocker || h.EngineRootless:
+	case !engine.CapsOf(backend).HostEngine || h.EngineCaps.Rootless:
 		return sudoHelp
-	case h.EnginePodman:
+	case h.EngineCaps.Podman:
 		return sudoHelp + fmt.Sprintf(sudoRootfulHelp, "rootful Podman")
 	}
 	return sudoHelp + fmt.Sprintf(sudoRootfulHelp, "Docker")
+}
+
+// lacks is a row's Hidden: s's backend takes none of the size settings
+// keys (Caps.Sizes).
+func lacks(s *Settings, keys ...string) func() bool {
+	return func() bool {
+		return !slices.ContainsFunc(keys, s.Sizes().Has)
+	}
 }

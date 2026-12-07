@@ -12,20 +12,20 @@ var ErrNotVM = errors.New("not in a vmchamp vm")
 // a vm run as root (vmchamp internal reclaimd, vmchamp internal guest hostname and
 // settime): elsewhere, on a host, they would change its clock, its
 // hostname or shrink its page cache. A vm is one whose InfoFile says
-// backend=vm or, before the first start's Setup wrote InfoFile (its
+// kernel=own (its own kernel) or, before the first start's Setup wrote InfoFile (its
 // units run at boot), whose kernel command line has vmchamp's network
 // mode (vmchamp.net) without a container engine's marker (a container
 // sees its host's command line). The error wraps ErrNotVM and names
 // what it found.
 func CheckVM() error {
 	if exists(InfoFile) {
-		switch b := readKV(path(InfoFile))[InfoBackend]; b {
-		case InfoBackendVM:
+		switch k := readKV(path(InfoFile))[InfoKernel]; k {
+		case InfoKernelOwn:
 			return nil
-		case InfoBackendContainer:
-			return fmt.Errorf("%w: this is a vmchamp container machine (%s says %s=%s)", ErrNotVM, InfoFile, InfoBackend, b)
+		case InfoKernelHost:
+			return fmt.Errorf("%w: this is a vmchamp container machine, the host's kernel (%s says %s=%s)", ErrNotVM, InfoFile, InfoKernel, k)
 		default:
-			return fmt.Errorf("%w: %s says %s=%q", ErrNotVM, InfoFile, InfoBackend, b)
+			return fmt.Errorf("%w: %s says %s=%q", ErrNotVM, InfoFile, InfoKernel, k)
 		}
 	}
 	for _, f := range []string{"/.dockerenv", "/run/.containerenv"} {

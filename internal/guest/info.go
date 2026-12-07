@@ -35,12 +35,13 @@ const InfoFile = "/etc/vmchamp/machine"
 const (
 	InfoName      = "name"       // the machine's name on the host (ssh <name>)
 	InfoUser      = "user"       // the login user
-	InfoBackend   = "backend"    // InfoBackendVM or InfoBackendContainer
+	InfoKind      = "kind"       // KindVM or KindContainer: what Requires.Kind names
+	InfoKernel    = "kernel"     // InfoKernelOwn (a vm's) or InfoKernelHost (a container's)
 	InfoNetwork   = "network"    // the network mode: all, internet, filtered, closed
 	InfoHostAlias = "host_alias" // network all: where the host's 127.0.0.1 is; "": none
 	InfoSudo      = "sudo"       // yes: the user has sudo; no: no root at all (setting sudo)
-	InfoNested    = "nested"     // a vm's: yes, it runs VMs itself (setting nested; the user in group kvm)
-	InfoUserNS    = "userns"     // a container's: yes, it allows new user namespaces (a feature needs them)
+	InfoNested    = "nested"     // where it can be (a vm's): yes, it runs VMs itself (setting nested; the user in group kvm); no
+	InfoUserNS    = "userns"     // where it is asked (a container's): yes, it allows new user namespaces (a feature needs them)
 	InfoLinux     = "linux"      // the Linux by its settings name (debian-oldstable): what Requires.Linux names
 	InfoTheme     = "theme"      // vmchamp's config key theme: dark or light; "": auto (ThemeFile, what start found)
 
@@ -87,11 +88,13 @@ func Theme() string {
 	return ui.ThemeDark
 }
 
-// The backends InfoFile says; a container is told apart further
-// (Docker, Podman) by what its engine leaves in it.
+// What InfoFile's kernel says: the machine's own (a vm's: its command
+// line, CPUs, memory, disk, clock and hostname are its own) or the
+// host's (a container's: those are its host's, its memory its
+// cgroup's).
 const (
-	InfoBackendVM        = "vm"
-	InfoBackendContainer = "container"
+	InfoKernelOwn  = "own"
+	InfoKernelHost = "host"
 )
 
 // What the guest knows of its kernel command line (plan's Cmdline...).
@@ -116,6 +119,7 @@ var infoHelpers = []infoHelper{
 type Info struct {
 	Name    string `json:"name"`
 	Backend string `json:"backend"` // vm, docker, podman (container: neither known)
+	Kernel  string `json:"kernel"`  // own (a vm's), host (a container's): InfoKernelOwn, InfoKernelHost
 	Distro  string `json:"distro"`
 	Version string `json:"vmchamp_version"` // of the guest binary, which is the host's vmchamp
 	Network struct {
@@ -230,34 +234,35 @@ var (
 func GatherInfo() (*Info, error) {
 	rec := readKV(path(InfoFile))
 	cmdline := parseCmdline(readString("/proc/cmdline"))
-	backend := rec[InfoBackend]
-	if backend == "" {
+	kind, kernel := rec[InfoKind], rec[InfoKernel]
+	if kind == "" {
 		// A machine Setup has not recorded yet: a vm by its cmdline
 		// (not a container's: it would see its host's).
 		switch {
 		case exists("/run/.containerenv") || exists("/.dockerenv"):
-			backend = InfoBackendContainer
+			kind, kernel = KindContainer, InfoKernelHost
 		case cmdline[cmdlineNet] != "":
-			backend = InfoBackendVM
+			kind, kernel = KindVM, InfoKernelOwn
 		}
 	}
-	if backend == "" || (!exists(InfoFile) && !exists("/etc/vmchamp/hostname") && !exists("/.vmchamp/vmchamp")) {
+	if kind == "" || (!exists(InfoFile) && !exists("/etc/vmchamp/hostname") && !exists("/.vmchamp/vmchamp")) {
 		return nil, ErrNotMachine
 	}
-	if backend != InfoBackendVM {
-		// Only a vm's own.
+	if kernel != InfoKernelOwn {
+		// Only its own kernel's.
 		cmdline = map[string]string{}
+		kernel = InfoKernelHost
 	}
-	in := &Info{Version: guestVersion(buildInfo())}
+	in := &Info{Version: guestVersion(buildInfo()), Kernel: kernel}
 	switch {
-	case backend == InfoBackendVM:
-		in.Backend = InfoBackendVM
+	case kind == KindVM:
+		in.Backend = KindVM
 	case exists("/run/.containerenv"):
 		in.Backend = "podman"
 	case exists("/.dockerenv"):
 		in.Backend = "docker"
 	default:
-		in.Backend = InfoBackendContainer
+		in.Backend = KindContainer
 	}
 	in.Name = rec[InfoName]
 	if in.Name == "" {
@@ -293,11 +298,11 @@ func GatherInfo() (*Info, error) {
 	}
 	in.Persist = persistence(in.Mounts)
 	in.Sudo = rec[InfoSudo] != "no"
-	if in.Backend == InfoBackendVM && rec[InfoNested] == "yes" {
+	if rec[InfoNested] == "yes" {
 		in.Nested = true
 		in.KVM = kvmState(rec[InfoUser])
 	}
-	if v, ok := rec[InfoUserNS]; ok && in.Backend != InfoBackendVM {
+	if v, ok := rec[InfoUserNS]; ok {
 		userns := v == "yes"
 		in.UserNS = &userns
 	}
@@ -309,7 +314,7 @@ func GatherInfo() (*Info, error) {
 	if l, err := strconv.ParseUint(strings.TrimSpace(readString("/sys/fs/cgroup/memory.max")), 10, 64); err == nil {
 		r.MemLimitMiB = l >> 20
 	}
-	if in.Backend != InfoBackendVM {
+	if kernel != InfoKernelOwn {
 		if u, err := strconv.ParseUint(strings.TrimSpace(readString("/sys/fs/cgroup/memory.current")), 10, 64); err == nil {
 			r.MemUsedMiB = u >> 20
 		}
@@ -332,25 +337,18 @@ func GatherInfo() (*Info, error) {
 		in.Features = append(in.Features, n)
 	}
 	slices.Sort(in.Features)
-	in.Available, in.Own = availableFeatures(applied, requiresBackend(backend), rec[InfoLinux])
+	// Nested is recorded where it can be on (InfoNested).
+	_, canKVM := rec[InfoNested]
+	in.Available, in.Own = availableFeatures(applied, Machine{Kind: kind, Distro: rec[InfoLinux], CanKVM: canKVM})
 	return in, nil
 }
 
-// requiresBackend is the backend Requires.Backend names of InfoFile's
-// backend: a container's is docker (Docker or Podman alike).
-func requiresBackend(infoBackend string) string {
-	if infoBackend == InfoBackendVM {
-		return backendVM
-	}
-	return backendDocker
-}
-
 // availableFeatures are the features of the machine's catalog not in
-// applied that resolve on its distro and that a machine of backend
-// (RequireBackends) and linux (settings name) can have at all
+// applied that resolve on its distro and that a machine like m (its
+// Kind, Distro: the settings name, CanKVM) can have at all
 // (Requires.Possible, as setup checks it), and the user's own of the
 // catalog, each sorted; none if the catalog or distro is unknown.
-func availableFeatures(applied map[string]AppliedFeature, backend, linux string) (avail, own []string) {
+func availableFeatures(applied map[string]AppliedFeature, m Machine) (avail, own []string) {
 	cat, err := Catalog()
 	if err != nil {
 		return nil, nil
@@ -366,7 +364,7 @@ func availableFeatures(applied map[string]AppliedFeature, backend, linux string)
 		if _, ok := applied[n]; ok {
 			continue
 		}
-		if cat[n].Requires.Possible(backend, linux, CatalogLookup(cat)) != "" {
+		if cat[n].Requires.Possible(m, CatalogLookup(cat)) != "" {
 			continue
 		}
 		if _, err := Resolve(cat, []string{n}, t); err == nil {
@@ -481,7 +479,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 			kv.Add("", "%s", ui.Dim(s))
 		}
 	}
-	vm := in.Backend == InfoBackendVM
+	vm := in.Kernel == InfoKernelOwn // its CPUs, memory and disk are its own
 
 	head := []string{in.Backend}
 	if d := in.distroShort; d != "" {

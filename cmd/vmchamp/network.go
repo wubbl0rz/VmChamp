@@ -354,7 +354,7 @@ func durText(d time.Duration) string {
 // backendHas checks that s's backend offers network mode (a vm without
 // vsock has no closed).
 func backendHas(s *settings.Settings, mode string) error {
-	if have := engine.Networks(s.Backend, engine.HasVsock()); !slices.Contains(have, mode) {
+	if have := engine.CapsOf(s.Backend).Networks(engine.HasVsock()); !slices.Contains(have, mode) {
 		return fmt.Errorf("the backend %s has no network %s here (it has %v)", s.Backend, mode, have)
 	}
 	return nil

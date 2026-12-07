@@ -43,8 +43,8 @@ func TestSettingsItem(t *testing.T) {
 // networkItem: a vm project whose network start refuses here fails;
 // any other has no item.
 func TestNetworkItem(t *testing.T) {
-	noVsock := func(n string) error {
-		if engine.IsolatedNetwork(n) {
+	noVsock := func(b, n string) error {
+		if b == engine.BackendVM && engine.IsolatedNetwork(n) {
 			return errors.New("network " + n + " needs vhost-device-vsock: see vmchamp self status")
 		}
 		return nil
@@ -64,7 +64,7 @@ func TestNetworkItem(t *testing.T) {
 			t.Errorf("%+v: %+v", s, it)
 		}
 	}
-	if _, ok := networkItem(vm, func(string) error { return nil }); ok {
+	if _, ok := networkItem(vm, func(string, string) error { return nil }); ok {
 		t.Error("with vsock")
 	}
 }

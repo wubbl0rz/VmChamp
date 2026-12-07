@@ -64,10 +64,10 @@ func madeByNewer(name string, m *engine.Machine) error {
 		e.kind, e.rev, e.own = "machine", r, plan.MachineRev
 		return e
 	}
-	if m.Backend == engine.BackendDocker {
-		own, _ := strconv.Atoi(engine.ContainerRev)
-		if r, err := strconv.Atoi(m.Labels[engine.ContainerRevLabel]); err == nil && r > own {
-			e.kind, e.rev, e.own = "container", r, own
+	if c := m.Caps(); c.RevLabel != "" {
+		own, _ := strconv.Atoi(c.Rev)
+		if r, err := strconv.Atoi(m.Labels[c.RevLabel]); err == nil && r > own {
+			e.kind, e.rev, e.own = c.Noun, r, own
 			return e
 		}
 	}

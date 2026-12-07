@@ -111,7 +111,7 @@ func innerStory(t *testing.T, m *machine) {
 		t.Errorf("inner status:\n%s", indent(stOut))
 	}
 	in := m.sh(t, "ssh inner 'cat /etc/vmchamp/machine; . /etc/os-release; echo $ID'")
-	if !strings.Contains(in, "name=inner\n") || !strings.Contains(in, "backend=container\n") || !strings.HasSuffix(in, "debian\n") {
+	if !strings.Contains(in, "name=inner\n") || !strings.Contains(in, "kind=container\n") || !strings.HasSuffix(in, "debian\n") {
 		t.Errorf("in the inner machine:\n%s", indent(in))
 	}
 	// No bridge from an inner machine to the host: its helpers talk to

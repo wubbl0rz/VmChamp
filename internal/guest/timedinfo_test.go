@@ -18,7 +18,7 @@ func TestGatherInfoTimed(t *testing.T) {
 	t.Cleanup(func() { time.Local = loc })
 	time.Local = time.FixedZone("CET", 3600)
 	until := time.Date(2026, 12, 4, 13, 32, 0, 0, time.UTC) // 14:32 CET
-	rec := "name=smol\nuser=max\nbackend=vm\nnetwork=internet\nhost_alias=10.0.2.254\nnetwork_until=" +
+	rec := "name=smol\nuser=max\nkind=vm\nkernel=own\nnetwork=internet\nhost_alias=10.0.2.254\nnetwork_until=" +
 		strconv.FormatInt(until.Unix(), 10) + "\nnetwork_after=filtered\n"
 	old := now
 	t.Cleanup(func() { now = old })

@@ -22,21 +22,22 @@ func Project(e *Env) Section {
 	}
 	s, settingsIt := settingsItem(p)
 	sec.Items = []Item{settingsIt}
-	if it, ok := networkItem(s, engine.VMNetworkOK); ok {
+	if it, ok := networkItem(s, engine.NetworkOK); ok {
 		sec.Items = append(sec.Items, it)
 	}
 	return sec
 }
 
 // networkItem is a Fail if the network mode of s (nil: no settings)
-// cannot run here, as start finds it by networkOK (engine.VMNetworkOK):
-// on vm, closed without vhost-device-vsock.
-func networkItem(s *settings.Settings, networkOK func(string) error) (Item, bool) {
-	if s == nil || s.Backend != engine.BackendVM {
+// cannot run here, as start finds it by networkOK (engine.NetworkOK):
+// closed without what it needs (engine.ClosedNeeds; a vm's
+// vhost-device-vsock).
+func networkItem(s *settings.Settings, networkOK func(backend, network string) error) (Item, bool) {
+	if s == nil {
 		return Item{}, false
 	}
-	if err := networkOK(s.Network); err != nil {
-		return Item{Status: Fail, Label: "network", Detail: s.Network + " needs " + engine.VsockdName + ", missing here: start refuses",
+	if err := networkOK(s.Backend, s.Network); err != nil {
+		return Item{Status: Fail, Label: "network", Detail: engine.ClosedNeeds(s.Backend, false) + ", missing here: start refuses",
 			Hint: "use a vmchamp from build.sh, which embeds it, or set VMCHAMP_VSOCKD (see host); or pick another network in vmchamp setup"}, true
 	}
 	return Item{}, false

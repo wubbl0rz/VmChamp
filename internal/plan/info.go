@@ -21,10 +21,10 @@ const InfoCommand = "/usr/local/bin/vmchamp-info"
 // key=value lines.
 const InfoFile = "/etc/vmchamp/machine"
 
-// The backends InfoFile records (guest.InfoBackendVM, ...).
+// The kinds InfoFile records (guest.KindVM, ...): engine.Kind's names.
 const (
-	InfoBackendVM        = "vm"
-	InfoBackendContainer = "container"
+	InfoKindVM        = "vm"
+	InfoKindContainer = "container"
 )
 
 // InfoMount is a dir of the machine (Guest) that is the host's, for
@@ -114,7 +114,8 @@ func infoSetup(m Machine) []string {
 	kv := []string{
 		"name=" + m.Name,
 		"user=" + m.User,
-		"backend=" + m.Backend,
+		"kind=" + m.Kind,
+		"kernel=" + kernelText(m.OwnKernel),
 		"linux=" + m.Linux,
 		"network=" + m.Network,
 		"host_alias=" + m.HostAlias,
@@ -125,10 +126,11 @@ func infoSetup(m Machine) []string {
 		// A timed switch: network until then, then network_after.
 		kv = append(kv, "network_until="+strconv.FormatInt(m.NetworkUntil, 10), "network_after="+m.NetworkAfter)
 	}
-	if m.Backend == InfoBackendVM {
+	if m.CanNest {
 		kv = append(kv, "nested="+yesNo(m.Nested))
-	} else {
-		kv = append(kv, "userns="+yesNo(m.UserNS))
+	}
+	if m.UserNS != nil {
+		kv = append(kv, "userns="+yesNo(*m.UserNS))
 	}
 	for _, mt := range m.Mounts {
 		kv = append(kv, "mount="+mt.Guest)
@@ -156,4 +158,12 @@ func yesNo(b bool) string {
 		return "yes"
 	}
 	return "no"
+}
+
+// kernelText is InfoFile's kernel (guest.InfoKernelOwn, InfoKernelHost).
+func kernelText(own bool) string {
+	if own {
+		return "own"
+	}
+	return "host"
 }

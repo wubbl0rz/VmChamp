@@ -1304,3 +1304,17 @@ func containerUsage(s *docker.Stats, cpus float64) Usage {
 	u.UsedBytes = int64(mem)
 	return u
 }
+
+// Machines of the docker backend: DockerMachines, on every engine
+// vmchamp knows (not only its own).
+func (DockerBackend) Machines(ctx context.Context) ([]Machine, error) { return DockerMachines(ctx) }
+
+// paths of a container on eng (BaseEngine, "" not known): its netd's
+// runtime dir, if eng is known.
+func (DockerBackend) paths(m *Machine, eng string) MachinePaths {
+	var p MachinePaths
+	if eng != "" {
+		p.Run, _ = containerRunDirRead(eng, m.Name)
+	}
+	return p
+}

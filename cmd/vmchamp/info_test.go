@@ -55,18 +55,18 @@ func TestSetupOfInfo(t *testing.T) {
 		wantBackend      string
 		wantAlias        string
 	}{
-		{engine.BackendVM, engine.NetAll, net3, plan.InfoBackendVM, "10.0.3.254"},
-		{engine.BackendVM, engine.NetAll, netd.Default, plan.InfoBackendVM, "10.0.2.254"},
+		{engine.BackendVM, engine.NetAll, net3, plan.InfoKindVM, "10.0.3.254"},
+		{engine.BackendVM, engine.NetAll, netd.Default, plan.InfoKindVM, "10.0.2.254"},
 		// Its network unknown: no alias rather than a wrong one.
-		{engine.BackendVM, engine.NetAll, netd.Network{}, plan.InfoBackendVM, ""},
-		{engine.BackendVM, engine.NetInternet, net3, plan.InfoBackendVM, ""},
-		{engine.BackendDocker, engine.NetAll, net3, plan.InfoBackendContainer, "10.0.3.254"},
-		{engine.BackendDocker, engine.NetFiltered, net3, plan.InfoBackendContainer, "10.0.3.254"},
-		{engine.BackendDocker, engine.NetAll, netd.Network{}, plan.InfoBackendContainer, ""},
+		{engine.BackendVM, engine.NetAll, netd.Network{}, plan.InfoKindVM, ""},
+		{engine.BackendVM, engine.NetInternet, net3, plan.InfoKindVM, ""},
+		{engine.BackendDocker, engine.NetAll, net3, plan.InfoKindContainer, "10.0.3.254"},
+		{engine.BackendDocker, engine.NetFiltered, net3, plan.InfoKindContainer, "10.0.3.254"},
+		{engine.BackendDocker, engine.NetAll, netd.Network{}, plan.InfoKindContainer, ""},
 	} {
 		m := &engine.Machine{Backend: c.backend, Net: c.net, Labels: map[string]string{engine.SettingLabel("network"): c.network}}
 		got := setupOf(p, &settings.Settings{}, m, "key", nil)
-		if got.Name != "my_app" || got.Backend != c.wantBackend || got.Network != c.network || got.HostAlias != c.wantAlias {
+		if got.Name != "my_app" || got.Kind != c.wantBackend || got.Network != c.network || got.HostAlias != c.wantAlias {
 			t.Errorf("%s %s %v: %+v", c.backend, c.network, c.net, got)
 		}
 	}
