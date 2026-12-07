@@ -19,15 +19,8 @@
 ## Prerequisites
 
 - Linux on x86-64
-- For VMs (the default): virtualization turned on in the BIOS/UEFI
-  (Intel VT-x or AMD-V), and your user in the group `kvm`:
-  ```bash
-  sudo usermod -aG kvm $USER   # then log out and in again
-  ```
-- Or for containers instead of VMs: Docker (your user in the group
-  `docker`) or rootless Podman
-
-`vmchamp setup` checks all of this and tells you what is missing.
+- For VMs: virtualization turned on in the BIOS/UEFI. Your user needs access to /dev/kvm.
+- Or containers: Docker or rootless Podman
 
 ## Install
 
@@ -36,39 +29,14 @@ mkdir -p ~/.local/bin
 curl -fL -o ~/.local/bin/vmchamp \
   https://github.com/wubbl0rz/VmChamp/releases/latest/download/vmchamp-linux-amd64
 chmod +x ~/.local/bin/vmchamp
-vmchamp --version
 ```
 
 If `vmchamp` is not found, add `~/.local/bin` to your `PATH`.
 
-To check the download against the release's checksums:
+Later updates (with signature check): `vmchamp self upgrade`.
 
-```bash
-cd ~/.local/bin
-curl -fsSL https://github.com/wubbl0rz/VmChamp/releases/latest/download/SHA256SUMS \
-  | sed 's/vmchamp-linux-amd64$/vmchamp/' | sha256sum --check --ignore-missing
-```
-
-Later updates: `vmchamp self upgrade` (it checks the release's signature).
-
-## First steps
-
-```bash
-vmchamp setup     # once: choose VM or container, Linux, size, network
-cd ~/my-project
-vmchamp start     # builds the machine on the first start, then you are in it
-```
-
-Inside the machine your project is in `/work`. Leave with `exit`; the
-machine keeps running, and `ssh <name>` gets you back in from the host
-(the name `setup` gave it).
-
-```bash
-vmchamp ls        # your machines
-vmchamp stop      # stop this project's machine
-vmchamp rm        # remove it (the project's files stay)
-vmchamp help      # everything else, e.g. vmchamp help network
-```
+You can verify the release with minisign2 if you want. `SHA256SUMS` is signed (`SHA256SUMS.minisig2`) with this key:
+`U0xfGBbPLWwyTZZ/LSDnvTdr/rksLI3FM5+oNnsp67AfGdtZ8vcFVp7n`
 
 ## Old version
 
