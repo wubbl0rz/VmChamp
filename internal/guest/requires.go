@@ -87,6 +87,13 @@ const (
 	KindContainer = "container"
 )
 
+// The engines a container machine can be on (engine.KindDocker's names),
+// as Info.Engine says them.
+const (
+	EngineDocker = "docker"
+	EnginePodman = "podman"
+)
+
 // Lookup is a feature's Requires by name (nil: everywhere), ok false if
 // there is no such feature.
 type Lookup func(name string) (r *Requires, ok bool)

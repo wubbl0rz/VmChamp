@@ -38,7 +38,7 @@ var testRules = &NetRules{Network: "filtered", Rules: []NetRule{
 // Plain vmchamp-info in filtered: the count on the network line, no
 // rule list; without a bridge it says so; --json has the rules.
 func TestInfoFilterCount(t *testing.T) {
-	in := &Info{Name: "m", Backend: "vm", Kernel: InfoKernelOwn, Version: "v1"}
+	in := &Info{Name: "m", Kind: "vm", Kernel: InfoKernelOwn, Version: "v1"}
 	setNetwork(in, "filtered", "", "10.0.3.1")
 	fakeNet(t, map[string]any{bridge.NetRules: testRules, bridge.NetBlocked: &NetBlocked{Live: true, Targets: []NetBlock{{Target: "x.org:443", Count: 2}}}}, nil)
 	AskFilter(in, true)
@@ -56,7 +56,7 @@ func TestInfoFilterCount(t *testing.T) {
 		t.Errorf("--json lacks the rules or blocked:\n%s", b.String())
 	}
 
-	in = &Info{Name: "m", Backend: "vm", Kernel: InfoKernelOwn, Version: "v1"}
+	in = &Info{Name: "m", Kind: "vm", Kernel: InfoKernelOwn, Version: "v1"}
 	setNetwork(in, "filtered", "", "10.0.3.1")
 	fakeNet(t, nil, ErrNoBridge)
 	AskFilter(in, false)

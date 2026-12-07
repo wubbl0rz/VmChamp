@@ -118,8 +118,9 @@ var infoHelpers = []infoHelper{
 // Info is what vmchamp-info says, its --json as is.
 type Info struct {
 	Name    string `json:"name"`
-	Backend string `json:"backend"` // vm, docker, podman (container: neither known)
-	Kernel  string `json:"kernel"`  // own (a vm's), host (a container's): InfoKernelOwn, InfoKernelHost
+	Kind    string `json:"kind"`             // KindVM or KindContainer
+	Engine  string `json:"engine,omitempty"` // a container's: EngineDocker or EnginePodman; "": a vm, or neither known
+	Kernel  string `json:"kernel"`           // own (a vm's), host (a container's): InfoKernelOwn, InfoKernelHost
 	Distro  string `json:"distro"`
 	Version string `json:"vmchamp_version"` // of the guest binary, which is the host's vmchamp
 	Network struct {
@@ -254,15 +255,14 @@ func GatherInfo() (*Info, error) {
 		kernel = InfoKernelHost
 	}
 	in := &Info{Version: guestVersion(buildInfo()), Kernel: kernel}
+	in.Kind = KindContainer
 	switch {
 	case kind == KindVM:
-		in.Backend = KindVM
+		in.Kind = KindVM
 	case exists("/run/.containerenv"):
-		in.Backend = "podman"
+		in.Engine = EnginePodman
 	case exists("/.dockerenv"):
-		in.Backend = "docker"
-	default:
-		in.Backend = KindContainer
+		in.Engine = EngineDocker
 	}
 	in.Name = rec[InfoName]
 	if in.Name == "" {
@@ -481,7 +481,10 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	}
 	vm := in.Kernel == InfoKernelOwn // its CPUs, memory and disk are its own
 
-	head := []string{in.Backend}
+	head := []string{in.Kind}
+	if in.Engine != "" {
+		head[0] = in.Engine + " " + in.Kind
+	}
 	if d := in.distroShort; d != "" {
 		head = append(head, d)
 	} else if in.Distro != "" {
