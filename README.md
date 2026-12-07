@@ -4,7 +4,7 @@
 
 <div align="center" width="100%">
     <h2>VmChamp</h2>
-    <p>Simple and fast creation of sandboxed VMs and containers on your local machine, for your projects or a quick test. Rewritten in Go 🐹 (not in Rust 🦀). Currently Beta.</p>
+    <p>Simple and fast sandboxed VMs and containers for your projects, quick tests and AI agents. Single static binary, no dependencies. 🐹</p>
     <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/releases"><img src="https://img.shields.io/github/v/release/wubbl0rz/VmChamp?display_name=tag&include_prereleases" /></a>
     <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/blob/master/LICENSE"><img src="https://img.shields.io/github/license/wubbl0rz/VmChamp" /></a>
     <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/stargazers"><img src="https://img.shields.io/github/stars/wubbl0rz/VmChamp" /></a>
