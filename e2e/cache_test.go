@@ -48,12 +48,22 @@ func cacheDir(v, dir string) (string, error) {
 // cacheLock is the kept cache's lock file, open while the run lasts.
 var cacheLock *os.File
 
+// freshCache: the kept cache is new (or was emptied: rm -rf, as the
+// weekly run does), so the images and volumes on Docker and Podman
+// labeled with it (suite.runLabel) are an earlier cache's: the first
+// use of an engine removes them (engineReady), and the run starts from
+// nothing there too.
+var freshCache bool
+
 // openCache takes the kept cache for this run (one run at a time: an
 // flock held until the process ends) and prunes it: what earlier runs
 // left of their machines and projects (a run killed, say), and the
 // builder's data disk once it takes more than VMCHAMP_LIVE_CACHE_MAX
 // GiB (the next build pulls again; the base disks stay).
 func openCache(dir string, maxGiB int) error {
+	if _, err := os.Stat(filepath.Join(dir, ".suite.lock")); err != nil {
+		freshCache = true
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}

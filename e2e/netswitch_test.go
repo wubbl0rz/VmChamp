@@ -96,8 +96,10 @@ func networkLive(t *testing.T, m *machine, h *hostListener) {
 // by itself (polled through vmchamp network), and the machine says
 // filtered again without being told. Then vmchamp network filtered ends
 // a timed switch early, and vmchamp network internet (no --for) changes
-// the setting and applies at once; filtered again at the end.
-func networkTimed(t *testing.T, m *machine) {
+// the setting and applies at once; filtered again at the end. Without
+// expiry the first part (the timed switch's end, a minute) is left out:
+// live only on the vm of hostSideDistro.
+func networkTimed(t *testing.T, m *machine, expiry bool) {
 	boot := strings.TrimSpace(m.sh(t, "cat /proc/sys/kernel/random/boot_id"))
 	pid := netdPid(m)
 	if pid == 0 {
@@ -144,6 +146,9 @@ func networkTimed(t *testing.T, m *machine) {
 	}
 
 	t.Run("for", func(t *testing.T) {
+		if !expiry {
+			t.Skip("the end of a timed switch is checked live on the vm of " + hostSideDistro().Name + " only")
+		}
 		t0 := time.Now()
 		out := m.must(t, cmdTimeout, "network", "internet", "--for", "1m")
 		t.Logf("network internet --for 1m: %v", time.Since(t0).Round(100*time.Millisecond))

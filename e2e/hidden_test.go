@@ -8,34 +8,48 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
-
-	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestHiddenGroups: groups of the user's that hide vmchamp's of the same
-// name, one at each of the user's levels: the global groups file
-// (@quay, @pypi) and a feature of the user's
-// (@chrome, the built-in feature chrome's). filter, filter groups (with
-// vmchamp's listed as hidden), filter test (of the deciding rule) and
-// status warn of each; netd goes by the user's: in a running filtered
-// machine (vm, Debian) the user's names resolve and answer HTTPS,
-// vmchamp's do not resolve; without the global file vmchamp's @quay
-// and @pypi are back, at once. The global files go at the end (no other test runs
-// meanwhile: the top-level tests run one after the other).
-func TestHiddenGroups(t *testing.T) {
+// TestGroups: the user's groups, live, once (vm, hostSideDistro: they
+// are netd's and the host's, not the guest's), on a filtered machine
+// with a config dir of its own (ownConfig), so that its global groups
+// file is no other machine's.
+//
+//   - hidden: groups of the user's that hide vmchamp's of the same name,
+//     one at each of the user's levels: the global groups file (@quay,
+//     @pypi) and a feature of the user's (@chrome, the built-in feature
+//     chrome's). filter, filter groups (with vmchamp's listed as
+//     hidden), filter test (of the deciding rule) and status warn of
+//     each; netd goes by the user's: the user's names resolve and answer
+//     HTTPS, vmchamp's do not resolve; without the global file
+//     vmchamp's @quay and @pypi are back, at once.
+//   - global: filteredGroups (a group with an include and an exclude, a
+//     group of ports changed while the machine runs).
+func TestGroups(t *testing.T) {
 	if !slices.Contains(cfg.backends, "vm") {
 		t.Skipf("vm is not in %s", envBackends)
 	}
+	if err := syscall.Access("/dev/kvm", 6); err != nil { // R_OK|W_OK
+		t.Skipf("/dev/kvm: %v", err)
+	}
 	needInternet(t)
-	m := newMachine(t, machineOpts{backend: "vm", distro: plan.Debian, role: "hid", network: "filtered"})
-	cdir := filepath.Join(live.config, "vmchamp")
-	global, feature := filepath.Join(cdir, "groups"), filepath.Join(cdir, "features", "hidetest.toml")
-	t.Cleanup(func() {
-		os.Remove(global)
-		os.Remove(feature)
-	})
+	m := newMachine(t, machineOpts{backend: "vm", distro: hostSideDistro(), role: "grp", network: "filtered", ownConfig: true})
+	installProbe(t, m)
+	st := &stepper{t: t, deadline: time.Now().Add(cfg.distroTO)}
+	if !st.step("hidden", func(t *testing.T) { hiddenGroups(t, m) }) {
+		return
+	}
+	st.check("global", func(t *testing.T) { filteredGroups(t, m) })
+	st.step("rm", func(t *testing.T) { rmAndCheck(t, m) })
+}
+
+// hiddenGroups: TestGroups' hidden; it starts m.
+func hiddenGroups(t *testing.T, m *machine) {
+	cdir := filepath.Join(m.config, "vmchamp")
+	global, feature := m.groupsFile(), filepath.Join(cdir, "features", "hidetest.toml")
 	if err := os.MkdirAll(filepath.Dir(feature), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -116,5 +130,4 @@ allow name/https @chrome:@https
 	if strings.Contains(out, warns[0]) || strings.Contains(out, warns[1]) || !strings.Contains(out, "@quay (vmchamp)") || !strings.Contains(out, "@pypi (vmchamp)") {
 		t.Errorf("filter without the global groups: no warning of @quay or @pypi, vmchamp's in use:\n%s", indent(out))
 	}
-	rmAndCheck(t, m)
 }

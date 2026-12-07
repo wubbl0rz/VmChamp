@@ -32,14 +32,14 @@ const (
 	envBin       = "VMCHAMP_LIVE_BIN"       // a vmchamp to test instead of building one
 	envDistros   = "VMCHAMP_LIVE_DISTROS"   // debian (default), a list, or all
 	envBackends  = "VMCHAMP_LIVE_BACKENDS"  // vm (default), docker, podman, comma-separated
-	envMode      = "VMCHAMP_LIVE_MODE"      // short (default) or full
+	envMode      = "VMCHAMP_LIVE_MODE"      // short (default), full or weekly
 	envDir       = "VMCHAMP_LIVE_DIR"       // where the suite's root goes (default /var/tmp)
 	envCache     = "VMCHAMP_LIVE_CACHE"     // 1 or a dir: a cache kept across runs (builder, bases)
 	envKeep      = "VMCHAMP_LIVE_KEEP"      // 1: keep the root (logs) after the run
 	envInternet  = "VMCHAMP_LIVE_INTERNET"  // a URL the internet modes must reach
 	envDenied    = "VMCHAMP_LIVE_DENIED"    // a URL filtered must refuse
 	envMachines  = "VMCHAMP_LIVE_MACHINES"  // how many machines run at once
-	envReboots   = "VMCHAMP_LIVE_REBOOTS"   // reboots inside in a row
+	envReboots   = "VMCHAMP_LIVE_REBOOTS"   // reboots inside in a row (vm and container)
 	envPodman    = "VMCHAMP_LIVE_PODMAN"    // podman's API socket (unix://...)
 	envMemory    = "VMCHAMP_LIVE_MEMORY"    // MiB per vm machine (default 1536)
 	envParallelD = "VMCHAMP_LIVE_PARALLEL"  // distros at once (default 1)
@@ -49,23 +49,25 @@ const (
 
 // config is the suite's scope, read once by TestMain.
 type config struct {
-	distros   []*plan.Distro
-	backends  []string
-	full      bool
-	dir       string
-	cache     string
-	keep      bool
-	internet  string // URL
-	denied    string // URL
-	machines  int
-	reboots   int
-	memMiB    int
-	parallel  int
-	prune     bool
-	cacheMax  int // GiB
-	distroTO  time.Duration
-	dockerURL string // DOCKER_HOST of the docker backend
-	podmanURL string
+	distros    []*plan.Distro
+	backends   []string
+	full       bool // full or weekly
+	weekly     bool // weekly: full, and what only the weekly run does
+	dir        string
+	cache      string
+	keep       bool
+	internet   string // URL
+	denied     string // URL
+	machines   int
+	reboots    int // a vm's reboots inside in a row
+	ctrReboots int // a container's (each takes about 1m45s)
+	memMiB     int
+	parallel   int
+	prune      bool
+	cacheMax   int // GiB
+	distroTO   time.Duration
+	dockerURL  string // DOCKER_HOST of the docker backend
+	podmanURL  string
 }
 
 var cfg config
@@ -95,6 +97,14 @@ type suite struct {
 
 	cleanOnce sync.Once
 	hurry     atomic.Bool // the cleanup kills, no time for rm
+
+	// stories is how many distro or backend stories of any test run
+	// now (busy): while more than one does, the others' starts and
+	// boots write shared files meanwhile (buildingElsewhere).
+	stories atomic.Int32
+	// baseUsers counts, per vm distro, the stories of this run that
+	// will still use its base disk (holdBase, dropBase).
+	baseUsers map[string]int
 }
 
 func TestMain(m *testing.M) {
@@ -148,10 +158,56 @@ func runSuite(m *testing.M) int {
 }
 
 func mode() string {
-	if cfg.full {
+	switch {
+	case cfg.weekly:
+		return "weekly"
+	case cfg.full:
 		return "full"
 	}
 	return "short"
+}
+
+// hostSideDistro is the distro of the checks of vmchamp's host side
+// (its commands, the bridge, netd and its rules, the files on the
+// host), which do not depend on the machine's distro: Debian, or the
+// first distro of the run without it. The other distros get the checks
+// of the guest (its boot, network setup, shells, packages and kernel).
+func hostSideDistro() *plan.Distro {
+	for _, d := range cfg.distros {
+		if d.Name == plan.Debian.Name {
+			return d
+		}
+	}
+	return cfg.distros[0]
+}
+
+// busy counts a story (a distro's, a backend's) as running until t
+// ends: see suite.stories.
+func busy(t *testing.T) {
+	live.stories.Add(1)
+	t.Cleanup(func() { live.stories.Add(-1) })
+}
+
+// holdBase notes that a story of this run will use d's vm base disk;
+// called for each distro before the stories start (before t.Parallel),
+// so that one test's distro story ending does not prune a base another
+// test's story of the distro still waits for (dropBase).
+func holdBase(d *plan.Distro) {
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	live.baseUsers[d.Name]++
+}
+
+// dropBase ends a story holdBase counted: the last one of the distro
+// frees its base disk base (pruneBase).
+func dropBase(d *plan.Distro, base string) {
+	live.mu.Lock()
+	live.baseUsers[d.Name]--
+	last := live.baseUsers[d.Name] <= 0
+	live.mu.Unlock()
+	if last {
+		pruneBase(base)
+	}
 }
 
 func distroNames(ds []*plan.Distro) string {
@@ -174,8 +230,10 @@ func loadConfig() (config, error) {
 	case "short":
 	case "full":
 		c.full = true
+	case "weekly":
+		c.full, c.weekly = true, true
 	default:
-		return c, fmt.Errorf("%s=%q: short or full", envMode, m)
+		return c, fmt.Errorf("%s=%q: short, full or weekly", envMode, m)
 	}
 	names := strings.Split(cmpEnv(envDistros, "debian"), ",")
 	if len(names) == 1 && names[0] == "all" {
@@ -220,6 +278,10 @@ func loadConfig() (config, error) {
 		return c, err
 	}
 	if c.reboots, err = intEnv(envReboots, map[bool]int{false: 1, true: 3}[c.full]); err != nil {
+		return c, err
+	}
+	// A container's reboot takes about 1m45s: one, three in the weekly run.
+	if c.ctrReboots, err = intEnv(envReboots, map[bool]int{false: 1, true: 3}[c.weekly]); err != nil {
 		return c, err
 	}
 	if c.parallel, err = intEnv(envParallelD, 1); err != nil {
@@ -305,7 +367,7 @@ func memAvailableMiB() int {
 func newSuite() (*suite, error) {
 	b := make([]byte, 2)
 	rand.Read(b)
-	s := &suite{id: hex.EncodeToString(b), machines: map[string]*machine{}, engines: map[string]bool{}}
+	s := &suite{id: hex.EncodeToString(b), machines: map[string]*machine{}, engines: map[string]bool{}, baseUsers: map[string]int{}}
 	s.slots = make(chan struct{}, cfg.machines)
 	var err error
 	if s.root, err = os.MkdirTemp(cfg.dir, "vmchamp-live-"+s.id+"-"); err != nil {

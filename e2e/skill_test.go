@@ -30,6 +30,7 @@ func TestSkill(t *testing.T) {
 					t.Skipf("%s: %s", b, why)
 				}
 			}
+			t.Parallel() // the backends at once
 			skillStory(t, b, plan.Debian)
 		})
 	}

@@ -66,6 +66,7 @@ func TestVmchampFeature(t *testing.T) {
 			if err := syscall.Access("/dev/kvm", 6); err != nil { // R_OK|W_OK
 				t.Skipf("/dev/kvm: %v", err)
 			}
+			t.Parallel() // both at once: 3 GiB each
 			m := newMachine(t, machineOpts{backend: "vm", distro: plan.Debian, role: "vc" + eng[:1], network: "internet"})
 			m.setSetting(t, "features", eng+",vmchamp")
 			m.setSetting(t, "memory", "3072")

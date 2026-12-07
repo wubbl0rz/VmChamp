@@ -24,7 +24,9 @@ import (
 // setuid helpers (podman unshare works, but on a rootless engine).
 // Then sudo=true again: a new machine (in a terminal, yes to the
 // replace question) where sudo works.
+// The backends at once.
 func TestNoSudo(t *testing.T) {
+	userFeatureFile(t, "nstree", "summary = \"tree\"\npackages = { default = [\"tree\"] }\n")
 	for _, b := range []string{"vm", "docker", "podman"} {
 		t.Run(b, func(t *testing.T) {
 			if !slices.Contains(cfg.backends, b) {
@@ -35,13 +37,13 @@ func TestNoSudo(t *testing.T) {
 					t.Skipf("%s: %s", b, why)
 				}
 			}
+			t.Parallel()
 			noSudoStory(t, b, plan.Debian)
 		})
 	}
 }
 
 func noSudoStory(t *testing.T, b string, d *plan.Distro) {
-	userFeatureFile(t, "nstree", "summary = \"tree\"\npackages = { default = [\"tree\"] }\n")
 	m := newMachine(t, machineOpts{backend: b, distro: d, role: "ns"})
 	m.setSetting(t, "sudo", "false")
 

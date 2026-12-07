@@ -20,12 +20,17 @@ import (
 // with the same takes it (faster), one with other features makes
 // another; a vm's disk is a qcow2 chain (machine → layer → base) with
 // a small machine disk; a user's feature that writes into /root fails
-// its layer; rm leaves a layer machines are on.
+// its layer; rm leaves a layer machines are on. Podman (the same
+// engine code as Docker's) only in the weekly run. The backends one
+// after the other: each holds up to four machines at once.
 func TestFeatures(t *testing.T) {
 	for _, b := range []string{"vm", "docker", "podman"} {
 		t.Run(b, func(t *testing.T) {
 			if !slices.Contains(cfg.backends, b) {
 				t.Skipf("%s is not in %s", b, envBackends)
+			}
+			if b == "podman" && !cfg.weekly {
+				t.Skipf("podman: in the weekly run (%s=weekly)", envMode)
 			}
 			if b != "vm" {
 				if why := engineReady(b); why != "" {
@@ -37,65 +42,12 @@ func TestFeatures(t *testing.T) {
 	}
 }
 
-// TestFeaturesBuildMise is the features build and mise on each distro
-// of VMCHAMP_LIVE_DISTROS and each backend: features=build,mise makes
-// the machine; gcc, g++ and make there (the distro's own set: dnf
-// groups on Fedora and EL), mise active in an interactive bash;
-// vmchamp-info lists them and the others as available; the machine
-// has no vmchamp-install (features come only from the setting).
-func TestFeaturesBuildMise(t *testing.T) {
-	for _, b := range []string{"vm", "docker", "podman"} {
-		t.Run(b, func(t *testing.T) {
-			if !slices.Contains(cfg.backends, b) {
-				t.Skipf("%s is not in %s", b, envBackends)
-			}
-			if b != "vm" {
-				if why := engineReady(b); why != "" {
-					t.Skipf("%s: %s", b, why)
-				}
-			}
-			sem := make(chan struct{}, cfg.parallel)
-			for _, d := range cfg.distros {
-				t.Run(d.Name, func(t *testing.T) {
-					t.Parallel()
-					sem <- struct{}{}
-					defer func() { <-sem }()
-					buildMiseStory(t, b, d)
-				})
-			}
-		})
-	}
-}
-
 // pkgInstall is a shell command that installs pkg with the machine's
 // package manager, as the user with sudo.
 func pkgInstall(pkg string) string {
 	return `if command -v apt-get >/dev/null; then sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q ` + pkg +
 		`; elif command -v dnf >/dev/null; then sudo dnf install -y -q ` + pkg +
 		`; else sudo pacman -Syu --needed --noconfirm ` + pkg + `; fi`
-}
-
-func buildMiseStory(t *testing.T, b string, d *plan.Distro) {
-	m := newMachine(t, machineOpts{backend: b, distro: d, role: "bm"})
-	m.setSetting(t, "features", "build,mise")
-	featureSuggestions(t, m)
-	t0 := time.Now()
-	out := m.start(t, buildTimeout)
-	t.Logf("%s on %s: start with features=build,mise %v", d.Name, b, time.Since(t0).Round(time.Second))
-	installedOrCached(t, m, out, "build mise")
-	if out, err := m.ssh(t, sshTimeout, "gcc --version && g++ --version && make --version && echo 'int main(void){return 0;}' > /tmp/t.c && gcc -o /tmp/t /tmp/t.c && /tmp/t && echo compiled"); err != nil || !strings.Contains(out, "compiled") {
-		t.Errorf("build: %v\n%s", err, indent(tail(out, 20)))
-	}
-	if out, err := m.ssh(t, sshTimeout, "mise --version && bash -ic 'echo shell=$MISE_SHELL' 2>/dev/null"); err != nil || !strings.Contains(out, "shell=bash") {
-		diag, _ := m.ssh(t, sshTimeout, "ls -la ~ /etc/vmchamp/bash.d; tail -n 3 /etc/bash.bashrc /etc/profile.d/vmchamp.sh; bash -ic 'echo shell=$MISE_SHELL; type mise' 2>&1; bash -xic true 2>&1 | tail -n 30")
-		t.Errorf("mise, active in an interactive bash: %v\n%s\n%s", err, indent(out), indent(diag))
-	}
-	if out, err := m.ssh(t, sshTimeout, "vmchamp-info; command -v vmchamp-install || echo no-install"); err != nil ||
-		!regexp.MustCompile(`(?m)^\s+features\s+build mise$`).MatchString(out) || !strings.Contains(out, "more via vmchamp setup on the host") ||
-		!strings.Contains(out, "docker") || !strings.Contains(out, "no-install") {
-		t.Errorf("vmchamp-info (features, available), no vmchamp-install: %v\n%s", err, indent(out))
-	}
-	rmAndCheck(t, m)
 }
 
 // featureSuggestions: m's project (features=build,mise, no rules file

@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,7 +28,8 @@ func TestFilterTUI(t *testing.T) {
 		t.Skipf("%s: %s", b, why)
 	}
 	needInternet(t)
-	m := newMachine(t, machineOpts{backend: b, distro: cfg.distros[0], role: "tui", network: "filtered"})
+	// Its own config: the global groups it saves are no other machine's.
+	m := newMachine(t, machineOpts{backend: b, distro: cfg.distros[0], role: "tui", network: "filtered", ownConfig: true})
 	m.start(t, buildTimeout)
 	denied := hostOf(cfg.denied)
 	if code, out := curl(t, m, "", cfg.denied); okCode(code) {
@@ -68,12 +68,7 @@ func TestFilterTUI(t *testing.T) {
 func filterTUIGroups(t *testing.T, m *machine) {
 	host := hostOf(allowedURL())
 	hostG, portG := "@e2e-tui-h-"+strings.ToLower(m.name), "@e2e-tui-"+strings.ToLower(m.name)
-	gfile := filepath.Join(live.config, "vmchamp", "groups")
-	t.Cleanup(func() {
-		if b, err := os.ReadFile(gfile); err == nil {
-			writeAtomic(t, gfile, dropGroup(dropGroup(string(b), hostG), portG))
-		}
-	})
+	gfile := m.groupsFile()
 	if code, out := curl(t, m, "", allowedURL()); okCode(code) {
 		t.Fatalf("%s before its rule: %s", allowedURL(), out)
 	}

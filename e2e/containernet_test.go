@@ -141,7 +141,11 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		copyNow(t, m)
 	})
 	st.step("reboot-inside", func(t *testing.T) {
+		t0 := time.Now()
 		rebootInside(t, m, `checking that the machine keeps out of the LAN`)
+		if took := time.Since(t0); took > ctrRebootMax {
+			t.Errorf("the reboot took %v, want under %v (a unit holding up the stop? the tap client must end on SIGTERM)", took.Round(time.Second), ctrRebootMax)
+		}
 		checkBooted(t, m)
 		if got := m.ifaces(t); got != "lo tap0" {
 			t.Errorf("interfaces after the reboot %q", got)
@@ -409,7 +413,8 @@ func containerModesInPlace(t *testing.T, m *machine) {
 				case "all":
 					netdAllChecks(t, m)
 				default:
-					filteredChecks(t, m, listenHost(t))
+					// The core: the rest is the filtered machine's.
+					filteredChecks(t, m, listenHost(t), false, false)
 				}
 			case "closed":
 				if pid != 0 {

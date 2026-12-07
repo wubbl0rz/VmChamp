@@ -520,7 +520,11 @@ func assertRemoved(t testing.TB, m *machine) {
 		}
 	}
 	// Whatever else is named after the project.
-	for _, dir := range []string{live.cache, live.config, live.data, live.run, filepath.Join(live.home, ".ssh")} {
+	dirs := []string{live.cache, live.config, live.data, live.run, filepath.Join(live.home, ".ssh")}
+	if m.config != live.config {
+		dirs = append(dirs, m.config)
+	}
+	for _, dir := range dirs {
 		filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err == nil && (strings.Contains(d.Name(), m.key) || strings.Contains(d.Name(), m.name+".")) {
 				t.Errorf("%s: rm left %s", m.name, p)
@@ -687,18 +691,24 @@ func othersQueued(after treeState) func(string) bool {
 	}
 }
 
-// buildingElsewhere: with distros at once (VMCHAMP_LIVE_PARALLEL), the
-// paths another distro's base build (the shared builder, its kernel and
-// OCI caches, its lock, users and runtime dirs), its machines' boots
-// (the guest binary's dir) or its prune may write meanwhile: these, the
-// base disks but m's own, runtime dirs but m's. Without distros at once
-// nothing else runs while m's checks do: all of it counts.
+// buildingElsewhere: with other stories at once (distros at once,
+// VMCHAMP_LIVE_PARALLEL, or the backends' matrices, which run side by
+// side: TestVM, TestContainer, TestFeatureMachine), the paths another
+// story's base build (the shared builder, its kernel and OCI caches,
+// its lock, users and runtime dirs, the bases' record), its machines'
+// boots (the guest binary's dir, a container's network files) or its
+// prune may write meanwhile: these, the base disks but m's own, runtime
+// dirs but m's. With nothing else running while m's checks do, all of
+// it counts.
 func buildingElsewhere(m *machine) func(string) bool {
-	if cfg.parallel < 2 || len(cfg.distros) < 2 || m.backend != "vm" {
+	distrosAtOnce := cfg.parallel >= 2 && len(cfg.distros) >= 2 && m.backend == "vm"
+	if !distrosAtOnce && live.stories.Load() < 2 {
 		return func(string) bool { return false }
 	}
 	ours := filepath.Join(live.cache, "vmchamp")
 	shared := []string{
+		filepath.Join(ours, "vm", "vmchamp-bases.json"),
+		filepath.Join(ours, "containers"),
 		filepath.Join(ours, "vm", "builder"),
 		filepath.Join(ours, "vm", "kernel"),
 		filepath.Join(ours, "oci"),

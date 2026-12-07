@@ -15,8 +15,10 @@ import (
 // rules file; filter, filter test, status and, in the machine,
 // vmchamp-info and vmchamp-info filter (test) show the timed rule with
 // its end; at its end netd refuses it again by itself, no command run.
-// Then filter rm t1 ends another one early.
-func filteredTimed(t *testing.T, m *machine) {
+// Then filter rm t1 ends another one early. Without expiry (the minute
+// waited is the host side's: live only on the vm of hostSideDistro)
+// filter rm t1 ends the first one early.
+func filteredTimed(t *testing.T, m *machine, expiry bool) {
 	denied := hostOf(cfg.denied)
 	rule := "allow name/https " + denied + ":@https"
 	if code, out := curl(t, m, "", cfg.denied); okCode(code) {
@@ -66,6 +68,10 @@ func filteredTimed(t *testing.T, m *machine) {
 		t.Errorf("vmchamp-info filter test %s:\n%s", cfg.denied, indent(got))
 	}
 
+	if !expiry {
+		filteredTimedRm(t, m)
+		return
+	}
 	// Its end: nothing run on the host, netd refuses again.
 	if wait := time.Until(added.Add(62 * time.Second)); wait > 0 {
 		time.Sleep(wait)
@@ -90,6 +96,13 @@ func filteredTimed(t *testing.T, m *machine) {
 	if code, out := curl(t, m, "", cfg.denied); !okCode(code) {
 		t.Errorf("%s with a new timed rule: %s", cfg.denied, out)
 	}
+	filteredTimedRm(t, m)
+}
+
+// filteredTimedRm: filter rm t1 ends m's timed rule t1 (an allow of the
+// denied name's HTTPS) early: netd refuses it again.
+func filteredTimedRm(t *testing.T, m *machine) {
+	rule := "allow name/https " + hostOf(cfg.denied) + ":@https"
 	if out, err := m.run(t, cmdTimeout, "filter", "rm", "t1"); err != nil || !strings.Contains(out, "removed timed rule t1: "+rule) {
 		t.Errorf("filter rm t1: %v\n%s", err, indent(out))
 	}

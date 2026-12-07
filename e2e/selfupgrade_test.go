@@ -28,12 +28,12 @@ import (
 // local HTTP server, signed with the test key (internal/upgrade/
 // testdata/test.key, minisign 2 SLH-DSA), by vmchamp builds with that
 // key compiled in (-ldflags, as only test builds do). A newer release
-// installs and the new binary runs and says its version; a bad
-// signature, another key, a changed binary, a binary missing from the
-// sums, an older release, a package manager's binary and an unwritable
-// directory are refused, and after each refusal the directory is as it
-// was; the same version is up to date; --check changes nothing; the
-// suite's build (the real release key) refuses the test key. No machine.
+// installs and the new binary runs and says its version; a changed
+// binary, a binary missing from the sums, an older release, a package
+// manager's binary and an unwritable directory are refused, and after
+// each refusal the directory is as it was; the same version is up to
+// date; --check changes nothing. The signature's own cases are unit
+// tests (internal/upgrade). No machine.
 func TestSelfUpgrade(t *testing.T) {
 	root, err := repoRoot()
 	if err != nil {
@@ -145,41 +145,12 @@ func TestSelfUpgrade(t *testing.T) {
 		}
 	}
 
-	t.Run("the real release key", func(t *testing.T) {
-		release("1.1.0", newData)
-		refused(t, live.bin, "signed with another key (E07F0BF911C5E05E, not the release key 4D326C2DCF16185F)", "--check")
-	})
-	t.Run("bad signature", func(t *testing.T) {
-		bin := install(binDir)
-		release("1.1.0", newData)
-		mu.Lock()
-		files["SHA256SUMS"] = append(bytes.Clone(files["SHA256SUMS"]), "0000000000000000000000000000000000000000000000000000000000000000  extra\n"...)
-		mu.Unlock()
-		refused(t, bin, "SHA256SUMS: bad signature: the file or its trusted comment is not what the release key signed")
-	})
-	t.Run("changed trusted comment", func(t *testing.T) {
-		bin := install(binDir)
-		release("1.1.0", newData)
-		mu.Lock()
-		files["SHA256SUMS.minisig2"] = bytes.Replace(files["SHA256SUMS.minisig2"], []byte("trusted comment: vmchamp 1.1.0"), []byte("trusted comment: vmchamp 9.0.0"), 1)
-		mu.Unlock()
-		refused(t, bin, "SHA256SUMS: bad signature")
-	})
-	t.Run("an Ed25519 signature", func(t *testing.T) {
-		bin := install(binDir)
-		release("1.1.0", newData)
-		mu.Lock()
-		files["SHA256SUMS.minisig2"] = []byte(readFile(t, filepath.Join(root, "internal/upgrade/testdata/SHA256SUMS.ed25519.minisig")))
-		mu.Unlock()
-		refused(t, bin, "not a minisign 2 signature: an Ed25519 one")
-	})
-	t.Run("another key", func(t *testing.T) {
-		bin := install(binDir)
-		other := newTestKey(t)
-		sums := sumsOf(map[string]string{asset: newData})
-		serve(sums, other.sign(t, sums, "vmchamp 1.1.0"), []byte(newData))
-		refused(t, bin, "signed with another key")
-	})
+	// The signature's cases (a changed file or trusted comment, another
+	// key or key ID, Ed25519, minisign's own comment, the release key
+	// compiled in) are internal/upgrade's unit tests: TestTamperedFile,
+	// TestTamperedTrustedComment, TestTamperedSignature, TestOtherKey,
+	// TestWrongKeyID, TestEd25519Refused, TestNotVmchampComment,
+	// TestReleaseKey, TestFetch. Here what self upgrade does around them.
 	t.Run("changed binary", func(t *testing.T) {
 		bin := install(binDir)
 		release("1.1.0", newData)
@@ -198,12 +169,6 @@ func TestSelfUpgrade(t *testing.T) {
 		bin := install(binDir)
 		release("0.9.0", newData)
 		refused(t, bin, "is vmchamp 0.9.0, older than this 1.0.0: no downgrade")
-	})
-	t.Run("not a vmchamp comment", func(t *testing.T) {
-		bin := install(binDir)
-		sums := sumsOf(map[string]string{asset: newData})
-		serve(sums, key.sign(t, sums, "timestamp:1796501097\tfile:SHA256SUMS\thashed"), []byte(newData))
-		refused(t, bin, "is no vmchamp release")
 	})
 	t.Run("same version", func(t *testing.T) {
 		bin := install(binDir)
@@ -354,16 +319,6 @@ func readSecretKey(t *testing.T, path string) signKey {
 	if err := k.sk.UnmarshalBinary(b[62:126]); err != nil {
 		t.Fatalf("%s: %v", path, err)
 	}
-	return k
-}
-
-func newTestKey(t *testing.T) signKey {
-	_, sk, err := slhdsa.GenerateKey(rand.Reader, slhdsa.SHA2_128s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	k := signKey{sk: sk}
-	rand.Read(k.id[:])
 	return k
 }
 

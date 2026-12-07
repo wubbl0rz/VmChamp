@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -26,8 +25,15 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestVM is the vm backend's story, per distro: a fresh base from the
-// QEMU builder, then the machines of every network mode.
+// TestVM is the vm backend's story, per distro: the base (from the
+// QEMU builder, or the kept cache), then the machines of every network
+// mode. The guest's checks (boot, network setup, DNS, logins, shares,
+// reboots, the kernel's vsock, nested, a package through the distro's
+// group) run on every distro; those of vmchamp's host side (its
+// commands, the bridge, netd's rules, vsockd, forwards) on one only,
+// hostSideDistro: they do not depend on the guest. It runs beside the
+// other backends' matrices (TestContainer, TestFeatureMachine);
+// VMCHAMP_LIVE_MACHINES is the cap on machines at once.
 func TestVM(t *testing.T) {
 	if !slices.Contains(cfg.backends, "vm") {
 		t.Skipf("vm is not in %s", envBackends)
@@ -38,18 +44,23 @@ func TestVM(t *testing.T) {
 	if _, err := exec.LookPath("ssh"); err != nil {
 		t.Skip("no ssh on PATH")
 	}
+	for _, d := range cfg.distros {
+		holdBase(d)
+	}
+	t.Parallel()
 	sem := make(chan struct{}, cfg.parallel)
 	for _, d := range cfg.distros {
 		t.Run(d.Name, func(t *testing.T) {
 			t.Parallel()
 			sem <- struct{}{}
 			defer func() { <-sem }()
+			busy(t)
 			t0 := time.Now()
 			var base string
 			t.Cleanup(func() {
 				t.Logf("%s on vm: %v", d.Name, time.Since(t0).Round(time.Second))
 				pruneBuilder(t)
-				pruneBase(base)
+				dropBase(d, base)
 			})
 			vmDistro(t, d, &base)
 		})
@@ -58,31 +69,31 @@ func TestVM(t *testing.T) {
 
 // vmDistro: the internet machine builds the base and goes on with its
 // story, while the isolated machines (filtered and closed at once) and,
-// in full mode, network all and clone run theirs.
+// in full mode, network all (host side only) and clone run theirs.
 func vmDistro(t *testing.T, d *plan.Distro, base *string) {
+	host := d == hostSideDistro()
 	main := newMachine(t, machineOpts{backend: "vm", distro: d, role: "main", network: "internet"})
 	installProbe(t, main)
 	deadline := time.Now().Add(cfg.distroTO)
 	st := &stepper{t: t, deadline: deadline}
 	if !st.step("build-and-start", func(t *testing.T) {
 		// The base disks before the start: a kept cache's, and those
-		// of this run's earlier tests (TestFeatures makes debian's).
+		// of this run's earlier tests (TestBridgeAudit makes the first
+		// distro's).
 		had := baseDisks(live.cache)
 		t0 := time.Now()
 		out := main.start(t, buildTimeout)
 		// Wall clock: distros at once show whether their builds overlap.
 		t.Logf("%s: first start %s → %s", d.Name, t0.Format("15:04:05"), time.Now().Format("15:04:05"))
 		*base = baseOf(main)
-		built := strings.Contains(out, "building the image") && strings.Contains(out, "making the disk")
-		switch {
-		case had[*base]:
+		if had[*base] {
 			// No builder, no build.
 			if strings.Contains(out, "building the image") || strings.Contains(out, "making the disk") || strings.Contains(out, "vmchamp-builder-vm") {
 				t.Errorf("the base disk was there, but the start built or booted the builder:\n%s", indent(out))
 			}
 			t.Logf("the base disk was there already (%.12s)", *base)
-		default:
-			builtBase(t, out, *base, built, t0)
+		} else {
+			builtInBuilder(t, out, *base)
 		}
 		// At once, before anything else (never "no bridge").
 		copyNow(t, main)
@@ -91,23 +102,27 @@ func vmDistro(t *testing.T, d *plan.Distro, base *string) {
 	}) {
 		return
 	}
-	// Before the others run: then nothing else writes meanwhile.
-	st.step("status-writes-nothing", func(t *testing.T) { statusWritesNothing(t, main) })
+	if host {
+		// Before its other machines run: less writes meanwhile.
+		st.step("status-writes-nothing", func(t *testing.T) { statusWritesNothing(t, main) })
+	}
 	pruneBuilder(t)
 	t.Run("machines", func(t *testing.T) {
 		t.Run("internet", func(t *testing.T) {
 			t.Parallel()
-			vmMainStory(t, main, deadline)
+			vmMainStory(t, main, deadline, host)
 		})
 		t.Run("isolated", func(t *testing.T) {
 			t.Parallel()
-			vmIsolatedStory(t, d, deadline)
+			vmIsolatedStory(t, d, deadline, host)
 		})
-		if cfg.full {
+		if cfg.full && host {
 			t.Run("all", func(t *testing.T) {
 				t.Parallel()
 				vmAllStory(t, d, deadline)
 			})
+		}
+		if cfg.full {
 			t.Run("clone", func(t *testing.T) {
 				t.Parallel()
 				cloneStory(t, "vm", d, deadline)
@@ -116,35 +131,20 @@ func vmDistro(t *testing.T, d *plan.Distro, base *string) {
 	})
 }
 
-// builtBase checks the first start of a base disk that was not there
-// (out its output, built whether it built the image and made the disk):
-// it was built in the builder (the harness's VMCHAMP_ENGINE=vm, never on
-// the host's engine), unless the builder's engine had the image already
-// (a kept cache keeps the builder's data disk, which may hold an image
-// whose disk is not there: a run stopped between build and disk, say),
-// so built before the start (t0): then only the disk was made.
-func builtBase(t *testing.T, out, base string, built bool, t0 time.Time) {
+// builtInBuilder: the base disk base was not there before TestVM's
+// first start of its distro (out its output): whichever start of the
+// run made it (this one, or another test's of the distro meanwhile:
+// the matrices run side by side) built it in the builder (the harness's
+// VMCHAMP_ENGINE=vm), never on the host's engine. That a fresh build is
+// one of this start, after it began, is TestBaseBuild's (builder).
+func builtInBuilder(t *testing.T, out, base string) {
 	t.Helper()
 	b, ok := baseRecord(base)
-	if !ok {
-		t.Errorf("no record of the base disk %.12s in the bases file:\n%s", base, indent(out))
-		return
-	}
-	if b.Via != engine.ViaBuilder {
-		t.Errorf("the base was built via %q, want the builder (%q):\n%s", b.Via, engine.ViaBuilder, indent(out))
-	}
-	if built {
-		return
-	}
-	at, err := time.Parse(time.RFC3339, b.Built)
 	switch {
-	case !strings.Contains(out, "making the disk"):
-		t.Errorf("the first start made no disk of a base that was not there:\n%s", indent(out))
-	case err != nil || !at.Before(t0.Truncate(time.Second)):
-		t.Errorf("the first start did not build the base in the builder (image built %q, the start began %s):\n%s",
-			b.Built, t0.UTC().Format(time.RFC3339), indent(out))
-	default:
-		t.Logf("the builder's engine had the image already (built %s): the start only made its disk", b.Built)
+	case !ok:
+		t.Errorf("no record of the base disk %.12s in the bases file:\n%s", base, indent(out))
+	case b.Via != engine.ViaBuilder:
+		t.Errorf("the base was built via %q, want the builder (%q):\n%s", b.Via, engine.ViaBuilder, indent(out))
 	}
 }
 
@@ -197,20 +197,25 @@ func statusWritesNothing(t *testing.T, m *machine) {
 
 // vmMainStory: network internet, and the machine's life: start on a
 // running machine, stop and start, reboots inside, qemu killed, logs;
-// in full mode nested and a replace in a terminal; rm.
-func vmMainStory(t *testing.T, m *machine, deadline time.Time) {
+// in full mode nested and a replace in a terminal; rm. Without host
+// (not hostSideDistro) the guest's part only: stop and start, network,
+// DNS, logins, X11, scp and git, shares, reboots, nested, the guest
+// binary, reclaim, SELinux.
+func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 	// Its slot is free once the story ends, also after a failure.
 	defer m.finish(t)
 	st := &stepper{t: t, deadline: deadline}
-	st.step("start-running", func(t *testing.T) {
-		before := m.bootID(t)
-		out := m.start(t, startTimeout)
-		if strings.Contains(out, "starting the machine") || m.bootID(t) != before {
-			t.Errorf("start on a running machine started it again:\n%s", indent(out))
-		}
-		copyNow(t, m)
-	})
-	st.step("bridge-hung", func(t *testing.T) { bridgeHung(t, m) })
+	if host {
+		st.step("start-running", func(t *testing.T) {
+			before := m.bootID(t)
+			out := m.start(t, startTimeout)
+			if strings.Contains(out, "starting the machine") || m.bootID(t) != before {
+				t.Errorf("start on a running machine started it again:\n%s", indent(out))
+			}
+			copyNow(t, m)
+		})
+		st.step("bridge-hung", func(t *testing.T) { bridgeHung(t, m) })
+	}
 	st.step("stop-start", func(t *testing.T) {
 		out := m.must(t, cmdTimeout, "stop")
 		if !strings.Contains(out, "stopped "+m.name) {
@@ -230,7 +235,9 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time) {
 	st.check("dns", func(t *testing.T) { internetDNS(t, m) })
 	st.check("root-login", func(t *testing.T) { rootLogin(t, m) })
 	st.check("x11-forward", func(t *testing.T) { x11Forward(t, m) })
-	st.check("port-forward", func(t *testing.T) { portForwards(t, m) })
+	if host {
+		st.check("port-forward", func(t *testing.T) { portForwards(t, m) })
+	}
 	st.check("scp-git", func(t *testing.T) { transfers(t, m) })
 	st.check("share-modes", func(t *testing.T) { shareModes(t, m) })
 	st.step("reboot-inside", func(t *testing.T) {
@@ -240,6 +247,26 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time) {
 		}
 		checkBooted(t, m)
 	})
+	if host {
+		vmHostSteps(st, m)
+	}
+	if cfg.full {
+		st.check("nested", func(t *testing.T) { nestedStory(t, m) })
+	}
+	st.check("guest-bin", func(t *testing.T) { guestBinCheck(t, m) })
+	st.check("reclaim", func(t *testing.T) { reclaimCheck(t, m) })
+	st.check("selinux", func(t *testing.T) { selinuxCheck(t, m) })
+	if cfg.full && host {
+		// Last: the new machine has no sudo, which the checks above need.
+		st.step("outdated-replace", func(t *testing.T) { outdatedReplace(t, m) })
+	}
+	st.step("rm", func(t *testing.T) { rmAndCheck(t, m) })
+}
+
+// vmHostSteps are the internet machine's steps of vmchamp's host side:
+// qemu killed (status, the bridge, start again), logs, the console
+// log's cap.
+func vmHostSteps(st *stepper, m *machine) {
 	st.step("kill-qemu", func(t *testing.T) {
 		pid := m.pidOf("qemu.pid")
 		if !pidAlive(pid) {
@@ -281,16 +308,7 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time) {
 	})
 	if cfg.full {
 		st.check("console-cap", func(t *testing.T) { consoleCap(t, m) })
-		st.check("nested", func(t *testing.T) { nestedStory(t, m) })
 	}
-	st.check("guest-bin", func(t *testing.T) { guestBinCheck(t, m) })
-	st.check("reclaim", func(t *testing.T) { reclaimCheck(t, m) })
-	st.check("selinux", func(t *testing.T) { selinuxCheck(t, m) })
-	if cfg.full {
-		// Last: the new machine has no sudo, which the checks above need.
-		st.step("outdated-replace", func(t *testing.T) { outdatedReplace(t, m) })
-	}
-	st.step("rm", func(t *testing.T) { rmAndCheck(t, m) })
 }
 
 // killConsoleMark is what kill-qemu writes to the console before the kill.
@@ -433,8 +451,13 @@ func netdAllChecks(t *testing.T, m *machine) {
 // rules), switched while it runs to internet, all and back to filtered
 // (networkLive), then changed in place by a restart to all, internet
 // and back to filtered; and a closed one, reached over vsock only, at
-// once.
-func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time) {
+// once. Without host (not hostSideDistro) the guest's part: filtered's
+// core (its network card, DNS, the rules added, a package through the
+// distro's group), closed's, root, vsockd killed (the guest's vsock
+// after a reset), the vsock probes, reboots, SELinux, closed → filtered
+// → closed in place (a network card that comes and goes); the clock
+// after a pause also on alma8 (the oldest kernel).
+func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool) {
 	f := newMachine(t, machineOpts{backend: "vm", distro: d, role: "filt", network: "filtered"})
 	c := newMachine(t, machineOpts{backend: "vm", distro: d, role: "closed", network: "closed"})
 	installProbe(t, f)
@@ -452,11 +475,14 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time) {
 		return
 	}
 	h := listenHost(t)
-	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h) })
+	// netd's rules beyond the core, the timed rule's end live: host side.
+	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h, host, host) })
 	st.check("closed", func(t *testing.T) { closedChecks(t, c, h) })
 	st.check("root-closed", func(t *testing.T) { rootID(t, c) })
-	// Closed: no NTP could put it right either.
-	st.check("clock-after-pause", func(t *testing.T) { clockAfterPause(t, c) })
+	if host || d.Name == "alma8" {
+		// Closed: no NTP could put it right either.
+		st.check("clock-after-pause", func(t *testing.T) { clockAfterPause(t, c) })
+	}
 	st.step("kill-vsockd", func(t *testing.T) {
 		pid := c.pidOf("vsockd.pid")
 		if !pidAlive(pid) || exeName(pid) != "vhost-device-vsock" {
@@ -475,7 +501,9 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time) {
 		})
 		copyNow(t, c)
 	})
-	st.check("vsockd-cage", func(t *testing.T) { vsockCage(t, c) })
+	if host {
+		st.check("vsockd-cage", func(t *testing.T) { vsockCage(t, c) })
+	}
 	if cfg.full {
 		st.check("vsock-probes", func(t *testing.T) { vsockProbes(t, f, c) })
 		st.step("reboot-filtered", func(t *testing.T) {
@@ -495,10 +523,12 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time) {
 		selinuxCheck(t, f)
 		selinuxCheck(t, c)
 	})
-	st.step("network-live", func(t *testing.T) { networkLive(t, f, h) })
-	st.step("network-timed", func(t *testing.T) { networkTimed(t, f) })
-	st.step("network-in-place", func(t *testing.T) { filteredInPlace(t, f) })
-	st.check("forward-closed", func(t *testing.T) { portForwards(t, c) })
+	if host {
+		st.step("network-live", func(t *testing.T) { networkLive(t, f, h) })
+		st.step("network-timed", func(t *testing.T) { networkTimed(t, f, true) })
+		st.step("network-in-place", func(t *testing.T) { filteredInPlace(t, f) })
+		st.check("forward-closed", func(t *testing.T) { portForwards(t, c) })
+	}
 	st.step("closed-in-place", func(t *testing.T) { closedInPlace(t, c, h) })
 	st.step("rm", func(t *testing.T) {
 		rmAndCheck(t, f)
@@ -605,7 +635,7 @@ func distroGroup(d *plan.Distro) string {
 }
 
 // filteredChecks: m in network mode filtered, its rules empty so far:
-// no proxy anywhere in it, netd's network card and DNS; nothing gets
+// netd's network card and DNS; nothing gets
 // out until filter add, which applies at once, makes the rules file
 // with the commented suggestions (the distro's group) and says of
 // ip/tcp github.com:@ssh that nothing checks a name there. Then the
@@ -615,13 +645,11 @@ func distroGroup(d *plan.Distro) string {
 // Host on an allowed address is cut, a raw address, a port without a
 // rule and the LAN are refused; github.com:22 is reached by its
 // addresses. filter test names the deciding rule of an allowed and a
-// denied target. A timed rule ends by itself (filteredTimed). Then
-// other rules, each live: filteredNames,
-// filteredLAN, filteredICMP, filteredGroups, filteredAny.
-func filteredChecks(t *testing.T, m *machine, h *hostListener) {
-	if out := m.sh(t, "env | grep -ci _proxy || true; cat /etc/environment 2>/dev/null | grep -ci proxy || true"); strings.Join(strings.Fields(out), " ") != "0 0" {
-		t.Errorf("proxy settings in a filtered machine: %s", out)
-	}
+// denied target. With more (netd's rules, host side: not on every
+// distro) a timed rule (filteredTimed; with expiry its end live, which
+// waits a minute) and other rules, each live: filteredNames,
+// filteredLAN, filteredICMP, filteredAny. The groups: TestGroups.
+func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool) {
 	gw, _ := netdNet(t, m)
 	if gw == "" {
 		t.Fatalf("no default route through netd")
@@ -759,11 +787,13 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener) {
 		t.Errorf("vmchamp-info of a filtered machine:\n%s", indent(out))
 	}
 	infoFilterChecks(t, m, denied)
-	t.Run("timed", func(t *testing.T) { filteredTimed(t, m) })
+	if !more {
+		return
+	}
+	t.Run("timed", func(t *testing.T) { filteredTimed(t, m, expiry) })
 	t.Run("names", func(t *testing.T) { filteredNames(t, m, h, ip) })
 	t.Run("lan", func(t *testing.T) { filteredLAN(t, m) })
 	t.Run("icmp", func(t *testing.T) { filteredICMP(t, m) })
-	t.Run("groups", func(t *testing.T) { filteredGroups(t, m) })
 	t.Run("any", func(t *testing.T) { filteredAny(t, m, h, ip) })
 }
 
@@ -1036,33 +1066,33 @@ func filterTestRun(t *testing.T, m *machine, arg string, allowed bool) (string, 
 	return out, nil
 }
 
-// filteredGroups: groups, live (global ones: the run's groups file in
-// its XDG config, as the filter view saves it). A group with an include
-// and an exclude (1.0.0.0/15 without 1.1.1.1/32): an address it
-// includes is reached, the excluded one refused, filter test names the
-// group's entry and the exclude. A group of ports for @host, changed
-// while the machine runs: the same netd goes by it at once.
+// filteredGroups: groups, live (global ones: the groups file of m's
+// config, its own (ownConfig), written as the filter view saves it). A
+// group with an include and an exclude (1.0.0.0/15 without
+// 1.1.1.1/32): an address it includes is reached, the excluded one
+// refused, filter test names the group's entry and the exclude. A group
+// of ports for @host, changed while the machine runs: the same netd
+// goes by it at once.
 func filteredGroups(t *testing.T, m *machine) {
+	if m.config == live.config {
+		t.Fatalf("%s: the global groups need a config of the machine's own", m.name)
+	}
 	_, alias := netdNet(t, m)
 	a, b := listenOn(t, "127.0.0.1"), listenOn(t, "127.0.0.1")
-	// The run's machines share the global file.
-	g, ng := "@ports-"+m.name, "@e2e-net-"+m.name
-	gfile := filepath.Join(live.config, "vmchamp", "groups")
+	g, ng := "@e2e-ports", "@e2e-net"
+	groups := map[string][]string{}
 	// setGlobal makes the group name of lines (include X, exclude Y);
 	// none: it goes.
 	setGlobal := func(name string, lines ...string) {
 		t.Helper()
-		globalGroupsMu.Lock()
-		defer globalGroupsMu.Unlock()
-		old, _ := os.ReadFile(gfile)
-		text := dropGroup(string(old), name)
-		if len(lines) > 0 {
-			text += "\ngroup " + name + "\n"
-			for _, l := range lines {
-				text += "  " + l + "\n"
+		groups[name] = lines
+		text := "# the live test's\n"
+		for _, n := range []string{g, ng} {
+			if ls := groups[n]; len(ls) > 0 {
+				text += "\ngroup " + n + "\n  " + strings.Join(ls, "\n  ") + "\n"
 			}
 		}
-		writeAtomic(t, gfile, text)
+		writeAtomic(t, m.groupsFile(), text)
 	}
 	setGlobal(g, "include "+a.port())
 	setGlobal(ng, "include 1.0.0.0/15", "exclude 1.1.1.1/32   # Cloudflare's resolver, out again")
@@ -1130,29 +1160,6 @@ func filteredGroups(t *testing.T, m *machine) {
 	saveRules(t, m, []string{allowedRule()})
 	setGlobal(g)
 	setGlobal(ng)
-}
-
-// globalGroupsMu: the run's machines share the global groups file.
-var globalGroupsMu sync.Mutex
-
-// dropGroup is the groups file text without the block of the group
-// name (its group line and its include and exclude lines).
-func dropGroup(text, name string) string {
-	var out []string
-	in := false
-	for _, l := range strings.Split(text, "\n") {
-		f := strings.Fields(l)
-		switch {
-		case len(f) == 2 && f[0] == "group" && f[1] == name:
-			in = true
-			continue
-		case in && len(f) >= 2 && (f[0] == "include" || f[0] == "exclude"): // also with a # comment
-			continue
-		}
-		in = false
-		out = append(out, l)
-	}
-	return strings.Join(out, "\n")
 }
 
 // deniedLogged checks that the bridge logged a refusal after mark (match

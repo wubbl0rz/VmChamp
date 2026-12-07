@@ -19,9 +19,11 @@ import (
 )
 
 // TestContainer is the docker backend's story on Docker and on Podman,
-// where their engine answers: Debian only (the distros differ in the
-// VM's kernel and boot, not here).
+// where their engine answers, both at once: Debian only (the distros
+// differ in the VM's kernel and boot, not here). It runs beside the
+// other backends' matrices (TestVM, TestFeatureMachine).
 func TestContainer(t *testing.T) {
+	t.Parallel()
 	for _, b := range []string{"docker", "podman"} {
 		t.Run(b, func(t *testing.T) {
 			if !slices.Contains(cfg.backends, b) {
@@ -30,12 +32,18 @@ func TestContainer(t *testing.T) {
 			if why := engineReady(b); why != "" {
 				t.Skipf("%s: %s", b, why)
 			}
+			t.Parallel()
+			busy(t)
 			t0 := time.Now()
 			defer func() { t.Logf("%s: %v", b, time.Since(t0).Round(time.Second)) }()
 			containerStory(t, b, plan.Debian)
 		})
 	}
 }
+
+// ctrRebootMax is the bound on a container's reboot inside (7–12 s
+// measured): systemd waiting out a stop timeout goes over it.
+const ctrRebootMax = 45 * time.Second
 
 func containerStory(t *testing.T, b string, d *plan.Distro) {
 	m := newMachine(t, machineOpts{backend: b, distro: d, role: "main", network: "all"})
@@ -137,25 +145,41 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 		copyNow(t, m)
 	})
 	st.step("reboot-inside", func(t *testing.T) {
-		for i := range cfg.reboots {
-			t.Logf("reboot %d of %d", i+1, cfg.reboots)
+		for i := range cfg.ctrReboots {
+			t.Logf("reboot %d of %d", i+1, cfg.ctrReboots)
+			t0 := time.Now()
 			rebootInside(t, m)
+			// 7–12 s; a unit that ignores SIGTERM makes systemd wait
+			// out its 90 s stop timeout (the tap client did).
+			if took := time.Since(t0); took > ctrRebootMax {
+				t.Errorf("reboot %d took %v, want under %v (a unit holding up the stop?)", i+1, took.Round(time.Second), ctrRebootMax)
+			}
 		}
 		checkBooted(t, m)
 		noSysAdmin(t, m)
 	})
 	st.step("poweroff-stays-off", func(t *testing.T) {
 		mark := m.bridgeMark()
+		t0 := time.Now()
 		m.ssh(t, 30*time.Second, "sudo systemctl poweroff")
-		waitUntil(t, 2*time.Minute, "the container to stop", func() (bool, string) {
+		// About 3 s.
+		waitUntil(t, 30*time.Second, "the container to stop", func() (bool, string) {
 			s := containerState(t, m)
 			return s == "exited", s
 		})
+		t.Logf("poweroff: the container stopped after %v", time.Since(t0).Round(100*time.Millisecond))
 		m.waitBridge(t, mark, time.Minute, `bridge: ended`)
-		// It stays off: nothing starts it again.
-		time.Sleep(20 * time.Second)
-		if s := containerState(t, m); s != "exited" {
-			t.Errorf("container %s 20 s after poweroff", s)
+		// It stays off: nothing starts it again. The bridge, which
+		// starts a rebooted container again, has ended; the engine
+		// would at once by a restart policy, which it must not have.
+		if p, err := engineCmd(m.backend, 30*time.Second, "inspect", "--format", "{{.HostConfig.RestartPolicy.Name}}", m.vmName()); err != nil || (p != "" && p != "no") {
+			t.Errorf("the container's restart policy: %q %v", p, err)
+		}
+		for range 5 {
+			time.Sleep(time.Second)
+			if s := containerState(t, m); s != "exited" {
+				t.Fatalf("container %s after poweroff", s)
+			}
 		}
 		if strings.Contains(m.bridgeSince(mark), "starting it again") {
 			t.Errorf("the bridge started it again after poweroff:\n%s", indent(m.bridgeSince(mark)))
@@ -172,7 +196,7 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 // anew; but the machine refuses user namespaces (no feature needs
 // them), so podman unshare fails. Root then leaves files of other host
 // users in the home (a dir of uid 4321, mode 700), which the rm step
-// must remove. Rootless Podman itself: TestPodmanFeature.
+// must remove. Rootless Podman itself: TestFeatureMachine.
 func podmanWithoutFeature(t *testing.T, m *machine) {
 	const apt = "sudo DEBIAN_FRONTEND=noninteractive apt-get -q -y"
 	if out, err := m.ssh(t, 10*time.Minute, apt+" update >/dev/null && "+apt+" install podman uidmap >/dev/null"); err != nil {
@@ -291,7 +315,8 @@ func containerIsolatedStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		return
 	}
 	h := listenHost(t)
-	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h) })
+	// All of netd's rules, but the timed ones' end (a minute, vm only).
+	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h, true, false) })
 	st.check("closed", func(t *testing.T) { closedChecks(t, c, h) })
 	st.check("root-closed", func(t *testing.T) { rootID(t, c) })
 	st.check("netd-filtered", func(t *testing.T) {
@@ -305,7 +330,7 @@ func containerIsolatedStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		}
 	})
 	st.step("network-live", func(t *testing.T) { networkLive(t, f, h) })
-	st.step("network-timed", func(t *testing.T) { networkTimed(t, f) })
+	st.step("network-timed", func(t *testing.T) { networkTimed(t, f, false) })
 	st.check("tap-escape", func(t *testing.T) { tapEscape(t, c) })
 	st.check("forward-closed", func(t *testing.T) { portForwards(t, c) })
 	st.step("network-in-place", func(t *testing.T) { containerModesInPlace(t, c) })
