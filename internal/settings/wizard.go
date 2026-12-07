@@ -301,7 +301,7 @@ func askRest(ctx context.Context, r *bufio.Reader, w io.Writer, s Settings, h Ho
 	if s.Network, err = askNetwork(ctx, r, w, s.Backend, h.Vsock, s.Network); err != nil {
 		return s, err
 	}
-	sudo, err := ui.FieldYes(ctx, r, w, "sudo", !s.NoSudo, SudoHelp(s.Backend))
+	sudo, err := ui.FieldYes(ctx, r, w, "sudo", !s.NoSudo, SudoHelp(s.Backend, h))
 	if err != nil {
 		return s, err
 	}
@@ -333,6 +333,8 @@ func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Se
 		}
 		if why := c.Requires.Possible(s.Backend, s.Linux().Name, h.RequiresOf); why != "" {
 			yours += " (not here: " + why + ")"
+		} else if why := h.engineMisfit(s.Backend, c.Requires); why != "" {
+			yours += " (not here: " + why + ")"
 		} else if why := c.Requires.Missing(alone, h.RequiresOf); why != "" {
 			yours += " (" + why + ")"
 		}
@@ -356,6 +358,9 @@ func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Se
 		}
 		if err == nil {
 			err = try.FeatureMisfit(h.RequiresOf)
+		}
+		if err == nil {
+			err = try.NestedContainersMisfit(h.RequiresOf, h.RootlessPodman())
 		}
 		if err != nil {
 			ui.Invalid(w, err.Error(), help.String())

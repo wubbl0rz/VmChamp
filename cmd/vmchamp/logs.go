@@ -54,6 +54,20 @@ func sourcesOf(backend string, sources []logSource) []logSource {
 	return slices.DeleteFunc(slices.Clone(sources), func(s logSource) bool { return s.vm })
 }
 
+// logsMachine finds p's machine for logs; the tests stub it.
+var logsMachine = ownVM
+
+// logsBackend is the backend of p's machine, the one its saved settings
+// name only without a machine (or when it cannot be found): after setup
+// changed the backend, the machine there until the next start is still
+// of the old one, and its logs are its backend's.
+func logsBackend(ctx context.Context, p *project.Project) string {
+	if m, err := logsMachine(ctx, p, io.Discard); err == nil && m != nil {
+		return m.Backend
+	}
+	return savedBackend(p)
+}
+
 // checkSources fails for the first of picked that p, on backend, lacks.
 func checkSources(p *project.Project, backend string, picked []logSource) error {
 	has := sourcesOf(backend, picked)
@@ -123,7 +137,7 @@ func logs(ctx context.Context, args []string) error {
 	if *raw && (*path || *follow || len(picked) == 0) {
 		commandError("logs", "--raw goes with a log asked for (--build, --bridge or --console), not with --path or --follow")
 	}
-	backend := savedBackend(p)
+	backend := logsBackend(ctx, p)
 	if err := checkSources(p, backend, picked); err != nil {
 		return err
 	}
