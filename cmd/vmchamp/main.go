@@ -916,16 +916,20 @@ func setupOf(p *project.Project, s *settings.Settings, m *engine.Machine, pub st
 		Clone:    p.Dir != "" && m.Labels[engine.SettingLabel("clone")] == "true",
 		NoSudo:   noSudo(m),
 		Filtered: m.Filtered(),
-		Name:     p.Name, Backend: plan.InfoBackendVM, Network: network, HostAlias: alias,
+		Name:     p.Name, Network: network, HostAlias: alias,
 		Linux:        s.Linux().Name,
 		UserFeatures: userFeatures,
 	}
-	if m.Backend == engine.BackendDocker {
-		mc.Backend = plan.InfoBackendContainer
-		mc.UserNS = m.Labels[engine.UserNSLabel] == "true"
-	} else {
+	c := m.Caps()
+	mc.Kind, mc.OwnKernel = c.Kind.String(), c.Kind == engine.KindVM
+	if mc.CanNest = c.Sizes.Has(engine.SizeNested); mc.CanNest {
 		// As the machine has it now (Resize changes it in place).
-		mc.Nested = m.Labels[engine.SettingLabel("nested")] == "true"
+		mc.Nested = m.Labels[engine.SettingLabel(engine.SizeNested)] == "true"
+	}
+	if v, ok := m.Labels[engine.UserNSLabel]; ok {
+		// A container's: whether a feature had them turned on.
+		userns := v == "true"
+		mc.UserNS = &userns
 	}
 	mc.Mounts = hostMounts(p)
 	if t := ui.ThemeSetting(); t == ui.ThemeDark || t == ui.ThemeLight {
@@ -1974,9 +1978,14 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 		kv("engine", cmp.Or(s.Engine, "engine")+ui.Aside(s.EngineHost))
 	}
 	kv("linux", s.Linux().Title)
-	if !s.Container() {
+	sz := s.Sizes()
+	if sz.Has(engine.SizeCPUs) {
 		kv("cpus", strconv.Itoa(s.CPUs))
+	}
+	if sz.Has(engine.SizeMemory) {
 		kv("memory", settings.FormatMem(s.MemMiB))
+	}
+	if sz.Has(engine.SizeDisk) {
 		kv("disk", fmt.Sprintf("%d GiB", s.DiskGiB))
 	}
 	if s.GitName != "" {
@@ -1991,8 +2000,10 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	} else {
 		kv("sudo", onOff(true))
 	}
-	if !s.Container() {
+	if sz.Has(engine.SizeNested) {
 		kv("nested", onOff(s.Nested))
+	}
+	if sz.Has(engine.SizeBalloon) {
 		kv("balloon", onOff(s.Balloon))
 	}
 	network := ui.Mode(s.Network, ui.Color())
@@ -2243,8 +2254,8 @@ func status(ctx context.Context, args []string) error {
 		kvs.Add(key, "%s", v)
 	}
 	if s != nil {
-		if s.Container() {
-			c := engine.CapsOf(s.Backend)
+		if c := engine.CapsOf(s.Backend); len(c.Sizes) == 0 {
+			// It takes what the host has.
 			kv("machine", c.Noun+ui.Aside(c.Aside))
 		} else {
 			what := fmt.Sprintf("%d %s · %s", s.CPUs, plural(s.CPUs, "cpu"), settings.FormatMem(s.MemMiB))

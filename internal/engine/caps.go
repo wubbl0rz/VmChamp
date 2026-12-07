@@ -1,14 +1,22 @@
 package engine
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Caps are what a backend's machines are and have, for the code outside
 // the backends: it asks these (Backend.Caps, CapsOf, Machine.Caps), not
 // the backend's name. A new backend declares its own.
 type Caps struct {
 	// Kind is what a machine is: a VM (its own kernel; the host runs
-	// those only where it can: CanQEMU) or a container.
+	// those only where it can: CanQEMU) or a container (the host's).
 	Kind Kind
+	// Sizes are the size settings a machine takes (SizeCPUs, ...), each
+	// of which Resize changes on the stopped machine (a disk only
+	// grows); none: it takes what the host has. SizeNested is nested
+	// virtualization: /dev/kvm in the machine.
+	Sizes SizeSet
 	// Noun is what a machine of the backend is called in what vmchamp
 	// says: "vm", "container".
 	Noun string
@@ -79,6 +87,34 @@ const (
 	KindContainer
 )
 
+// String is the kind's name, what a feature's requires name (guest's
+// KindVM, KindContainer) and InfoFile records: "vm", "container"; ""
+// for none.
+func (k Kind) String() string {
+	switch k {
+	case KindVM:
+		return "vm"
+	case KindContainer:
+		return "container"
+	}
+	return ""
+}
+
+// The size settings (settings' keys, SettingLabel's).
+const (
+	SizeCPUs    = "cpus"
+	SizeMemory  = "memory"
+	SizeDisk    = "disk"
+	SizeNested  = "nested"
+	SizeBalloon = "balloon"
+)
+
+// SizeSet are size settings (SizeCPUs, ...).
+type SizeSet []string
+
+// Has tells whether key is one of z.
+func (z SizeSet) Has(key string) bool { return slices.Contains(z, key) }
+
 // ClosedVia is how a machine without any network (NetClosed) is reached.
 type ClosedVia uint8
 
@@ -94,6 +130,7 @@ const (
 var (
 	vmCaps = Caps{
 		Kind:         KindVM,
+		Sizes:        SizeSet{SizeCPUs, SizeMemory, SizeDisk, SizeNested, SizeBalloon},
 		Noun:         "vm",
 		Console:      true,
 		OwnClock:     true,

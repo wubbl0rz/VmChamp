@@ -77,7 +77,7 @@ func Ask(ctx context.Context, r *bufio.Reader, w io.Writer, cur Settings, h Host
 		return s, err
 	}
 	s.Distro = d.Name
-	if !s.Container() {
+	if sz := s.Sizes(); sz.Has(engine.SizeCPUs) || sz.Has(engine.SizeMemory) {
 		// A container has no size: it takes what the host has.
 		p, err := askSize(ctx, r, w, s, h)
 		if err != nil {
@@ -332,7 +332,7 @@ func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Se
 		if c.User {
 			yours = " (yours)"
 		}
-		if why := c.Requires.Possible(s.Backend, s.Linux().Name, h.RequiresOf); why != "" {
+		if why := c.Requires.Possible(s.Machine(), h.RequiresOf); why != "" {
 			yours += " (not here: " + why + ")"
 		} else if why := h.engineMisfit(s.Backend, c.Requires); why != "" {
 			yours += " (not here: " + why + ")"

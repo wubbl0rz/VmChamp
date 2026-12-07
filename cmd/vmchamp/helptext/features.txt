@@ -3,7 +3,8 @@ features lists the features there are: vmchamp's built-in ones and
 yours. Each line has:
   - the distro families it has an entry for: debian, ubuntu,
     fedora, rhel, arch, or all
-  - where it fits, its requires: backends and Linuxes, or any
+  - where it fits, its requires: kinds of machine and Linuxes, or
+    any
   - its summary
 * marks those of the current directory's project.
 
@@ -19,12 +20,12 @@ row opens the list of them all. There ←→ switches one, Enter or Esc
 goes back. Typed on any of their rows, it sets them all at once:
 "docker build" or "none".
 
-A feature may fit only some backends or Linuxes, or need other
-features, nested, or one of several of those: its "requires". setup
-shows it dimmed until what it needs is on, with the reason. setup
-never turns anything on for it, nested neither. Turning off what it
-needs turns it off too. start refuses a settings file that names a
-feature where it does not fit.
+A feature may fit only a vm or only a container, or some Linuxes, or
+need other features, nested, or one of several of those: its
+"requires". setup shows it dimmed until what it needs is on, with
+the reason. setup never turns anything on for it, nested neither.
+Turning off what it needs turns it off too. start refuses a settings
+file that names a feature where it does not fit.
 
 # How they are installed
 start installs them once per Linux, image and set of features, into
@@ -186,13 +187,14 @@ feature suggests, commented out. # after the rule says what for.
 "requires" says where the feature fits and what it needs. setup
 shows it dimmed where it does not fit, with the reason and "hint".
 start refuses it there. It is not part of the layer.
-  "backend"   the backends it fits: vm, docker
+  "kind"      the kinds of machine it fits: vm (its own kernel: the
+              backend vm), container (the host's: docker)
   "linux"     the Linuxes it fits: a family (debian, ubuntu, fedora,
               rhel, arch: all of its versions) or the name setup
               gives one, as debian-oldstable, alma9, cachyos
   "hint"      what to take instead, after the reason
-  "unfit"     machines it does not work on although backend and
-              linux take them: each a "backend", a "linux" or both,
+  "unfit"     machines it does not work on although kind and linux
+              take them: each a "kind", a "linux" or both,
               and "why", the reason setup and start give
   "features"  other features the machine must have on
   "kvm"       true: the machine needs /dev/kvm, a vm with nested
@@ -206,7 +208,7 @@ A container machine refuses userns and setuid otherwise:
 no-new-privileges ignores such helpers. setup keeps the feature
 dimmed until what it needs is on, and never turns that on itself.
   [requires]
-  backend = ["vm"]
+  kind = ["vm"]
   hint = "take podman"
 Or:
   [requires]
@@ -214,7 +216,7 @@ Or:
   any = [{ features = ["docker"] }, { kvm = true }]
 Or:
   [requires]
-  unfit = [{ backend = ["docker"], linux = ["alma8"], why = "too old" }]
+  unfit = [{ kind = ["container"], linux = ["alma8"], why = "too old" }]
 
 # The feature docker
 docker is vm only. dockerd needs CAP_SYS_ADMIN, which a container

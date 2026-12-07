@@ -251,7 +251,7 @@ func TestDockerAndPodmanTogether(t *testing.T) {
 	}
 	of := CatalogLookup(c)
 	for _, d := range []string{"debian", "ubuntu22", "fedora", "alma9", "alma8", "arch", "cachyos"} {
-		m := Machine{Backend: "vm", Distro: d, Features: []string{"docker", "podman"}}
+		m := Machine{Kind: "vm", CanKVM: true, Distro: d, Features: []string{"docker", "podman"}}
 		for _, n := range m.Features {
 			if why := c[n].Requires.Misfit(m, of); why != "" {
 				t.Errorf("vm %s with docker and podman: %s: %s", d, n, why)

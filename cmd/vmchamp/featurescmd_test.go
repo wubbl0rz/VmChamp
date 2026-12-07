@@ -296,7 +296,7 @@ func TestListFeatures(t *testing.T) {
 	if strings.Contains(got, "Families") {
 		t.Errorf("list %q names the families", got)
 	}
-	for _, want := range []string{"rg       yours     debian,ubuntu,fedora  any                    ripgrep", "build    built-in  all                   any                    C/C++", "docker   built-in  all                   vm                     Docker", "vmchamp  built-in  all                   vm; docker|podman|kvm  vmchamp", "bad.toml",
+	for _, want := range []string{"rg       yours     debian,ubuntu,fedora  any                     ripgrep", "build    built-in  all                   any                     C/C++", "docker   built-in  all                   vm                      Docker", "vmchamp  built-in  all                   vm; docker|podman|kvm   vmchamp", "podman   built-in  all                   not container on alma8  rootless", "bad.toml",
 		"\nyours are in " + dir + " · vmchamp features new NAME\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("list %q, want %q", got, want)

@@ -194,24 +194,25 @@ const MaxDiskGiB = 2048
 // e.g. "cpus 64 → 16 (the host has 16)". For settings saved on a bigger
 // host or edited by hand: start and status take them as Fit makes them,
 // setup proposes them so; the file stays as it is until setup saves it.
-// A container has no sizes.
+// Only the sizes s's backend takes (Sizes): a container has none.
 func (s *Settings) Fit(h Host) []string {
-	if s.Container() {
-		return nil
-	}
+	sz := s.Sizes()
 	var notes []string
-	if h.CPUs > 0 && s.CPUs > h.CPUs {
+	if sz.Has(engine.SizeCPUs) && h.CPUs > 0 && s.CPUs > h.CPUs {
 		notes = append(notes, fmt.Sprintf("cpus %d → %d (the host has %d)", s.CPUs, h.CPUs, h.CPUs))
 		s.CPUs = h.CPUs
 	}
-	if c := MemCap(h); c > 0 && s.MemMiB > c {
+	switch c := MemCap(h); {
+	case !sz.Has(engine.SizeMemory):
+	case c > 0 && s.MemMiB > c:
 		notes = append(notes, fmt.Sprintf("memory %s → %s (at most: %s stay free for the host)", FormatMem(s.MemMiB), FormatMem(c), FormatMem(hostReserveMiB)))
 		s.MemMiB = c
-	} else if s.MemMiB > 0 && s.MemMiB < minMemMiB {
+	case s.MemMiB > 0 && s.MemMiB < minMemMiB:
 		notes = append(notes, fmt.Sprintf("memory %s → %s (at least)", FormatMem(s.MemMiB), FormatMem(minMemMiB)))
 		s.MemMiB = minMemMiB
 	}
 	switch {
+	case !sz.Has(engine.SizeDisk):
 	case s.DiskGiB > MaxDiskGiB:
 		notes = append(notes, fmt.Sprintf("disk %d → %d GiB (at most)", s.DiskGiB, MaxDiskGiB))
 		s.DiskGiB = MaxDiskGiB

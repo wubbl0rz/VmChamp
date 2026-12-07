@@ -15,7 +15,7 @@ import (
 // is not.
 func testLookup() Lookup {
 	rs := map[string]*Requires{
-		"docker":      {Backend: []string{"vm"}, Hint: "take podman"},
+		"docker":      {Kind: []string{"vm"}, Hint: "take podman"},
 		"podman":      nil,
 		"build":       nil,
 		"inner":       {Any: []Alternative{{Features: []string{"docker"}}, {Features: []string{"podman"}}, {KVM: true}}},
@@ -38,9 +38,9 @@ func TestRequiresMissing(t *testing.T) {
 	of := testLookup()
 	r := func(n string) *Requires { x, _ := of(n); return x }
 	vm := func(nested bool, fs ...string) Machine {
-		return Machine{Backend: "vm", Distro: "debian", Nested: nested, Features: fs}
+		return Machine{Kind: "vm", CanKVM: true, Distro: "debian", Nested: nested, Features: fs}
 	}
-	ct := func(fs ...string) Machine { return Machine{Backend: "docker", Distro: "debian", Features: fs} }
+	ct := func(fs ...string) Machine { return Machine{Kind: "container", Distro: "debian", Features: fs} }
 	for _, tc := range []struct {
 		feature string
 		m       Machine
@@ -56,7 +56,7 @@ func TestRequiresMissing(t *testing.T) {
 		{"kvmonly", vm(true), ""},
 		{"kvmonly", vm(false), "needs nested"},
 		{"kvmonly", ct(), "needs a vm with nested"},
-		{"kvmonly", Machine{Backend: "docker", Nested: true}, "needs a vm with nested"}, // nested is vm's
+		{"kvmonly", Machine{Kind: "container", Nested: true}, "needs a vm with nested"}, // nested is vm's
 		// features and kvm together
 		{"both", vm(true, "build"), ""},
 		{"both", vm(true), "needs build"},
@@ -92,10 +92,10 @@ func TestRequiresMissing(t *testing.T) {
 	if got := lin.Misfit(vm(false), of); got != "only on fedora" {
 		t.Errorf("linux first: %q", got)
 	}
-	if got := lin.Misfit(Machine{Backend: "vm", Distro: "fedora"}, of); got != "needs nested" {
+	if got := lin.Misfit(Machine{Kind: "vm", CanKVM: true, Distro: "fedora"}, of); got != "needs nested" {
 		t.Errorf("then kvm: %q", got)
 	}
-	if got := lin.Misfit(Machine{Backend: "vm", Distro: "fedora", Nested: true}, of); got != "" {
+	if got := lin.Misfit(Machine{Kind: "vm", CanKVM: true, Distro: "fedora", Nested: true}, of); got != "" {
 		t.Errorf("fits: %q", got)
 	}
 }
@@ -106,32 +106,32 @@ func TestRequiresPossible(t *testing.T) {
 	of := testLookup()
 	r := func(n string) *Requires { x, _ := of(n); return x }
 	for _, tc := range []struct {
-		feature, backend, want string
+		feature, kind, want string
 	}{
 		{"inner", "vm", ""},
-		{"inner", "docker", ""}, // podman
+		{"inner", "container", ""}, // podman
 		{"kvmonly", "vm", ""},
-		{"kvmonly", "docker", "needs a vm with nested"},
+		{"kvmonly", "container", "needs a vm with nested"},
 		{"needsdocker", "vm", ""},
-		{"needsdocker", "docker", "needs docker (vm only: take podman)"},
-		{"both", "docker", "needs a vm with nested"},
+		{"needsdocker", "container", "needs docker (vm only: take podman)"},
+		{"both", "container", "needs a vm with nested"},
 		{"ghost", "vm", "needs nope (no such feature)"},
 		{"loop", "vm", ""},
-		{"docker", "docker", "vm only: take podman"},
-		{"build", "docker", ""},
+		{"docker", "container", "vm only: take podman"},
+		{"build", "container", ""},
 	} {
-		if got := r(tc.feature).Possible(tc.backend, "debian", of); got != tc.want {
-			t.Errorf("%s on %s: %q, want %q", tc.feature, tc.backend, got, tc.want)
+		if got := r(tc.feature).Possible(Machine{Kind: tc.kind, Distro: "debian", CanKVM: tc.kind == "vm"}, of); got != tc.want {
+			t.Errorf("%s on %s: %q, want %q", tc.feature, tc.kind, got, tc.want)
 		}
 	}
 	only := &Requires{Any: []Alternative{{Features: []string{"docker"}}, {KVM: true}}}
-	if got := only.Possible("docker", "debian", of); got != "needs docker or a vm with nested" {
+	if got := only.Possible(Machine{Kind: "container", Distro: "debian"}, of); got != "needs docker or a vm with nested" {
 		t.Errorf("no alternative in a container: %q", got)
 	}
-	if got := only.Possible("vm", "debian", of); got != "" {
+	if got := only.Possible(Machine{Kind: "vm", Distro: "debian", CanKVM: true}, of); got != "" {
 		t.Errorf("on vm: %q", got)
 	}
-	if got := only.Missing(Machine{Backend: "docker", Distro: "debian"}, of); got != "needs docker or a vm with nested" {
+	if got := only.Missing(Machine{Kind: "container", Distro: "debian"}, of); got != "needs docker or a vm with nested" {
 		t.Errorf("missing, none possible: %q", got)
 	}
 }
@@ -165,32 +165,32 @@ func TestVmchampFeature(t *testing.T) {
 	if got := f.Requires.Text(); got != "vm; docker|podman|kvm" {
 		t.Errorf("requires %q", got)
 	}
-	if got := f.Requires.Missing(Machine{Backend: "vm", Distro: "debian"}, of); got != "needs docker or podman, or nested" {
+	if got := f.Requires.Missing(Machine{Kind: "vm", CanKVM: true, Distro: "debian"}, of); got != "needs docker or podman, or nested" {
 		t.Errorf("vm alone: %q", got)
 	}
 	// A container machine cannot run machines of its own: vm only.
 	const ct = "vm only: a container machine cannot run machines of its own"
 	for _, m := range []Machine{
-		{Backend: "docker", Distro: "fedora"},
-		{Backend: "docker", Distro: "debian", Features: []string{"podman"}},
+		{Kind: "container", Distro: "fedora"},
+		{Kind: "container", Distro: "debian", Features: []string{"podman"}},
 	} {
 		if got := f.Requires.Misfit(m, of); got != ct {
 			t.Errorf("%+v: %q", m, got)
 		}
 	}
-	if got := f.Requires.Possible("docker", "debian", of); got != ct {
+	if got := f.Requires.Possible(Machine{Kind: "container", Distro: "debian"}, of); got != ct {
 		t.Errorf("possible in a container: %q", got)
 	}
 	for _, m := range []Machine{
-		{Backend: "vm", Distro: "debian", Features: []string{"docker"}},
-		{Backend: "vm", Distro: "fedora", Features: []string{"podman"}},
-		{Backend: "vm", Distro: "debian", Nested: true},
+		{Kind: "vm", CanKVM: true, Distro: "debian", Features: []string{"docker"}},
+		{Kind: "vm", CanKVM: true, Distro: "fedora", Features: []string{"podman"}},
+		{Kind: "vm", CanKVM: true, Distro: "debian", Nested: true},
 	} {
 		if got := f.Requires.Misfit(m, of); got != "" {
 			t.Errorf("%+v: %q", m, got)
 		}
 	}
-	if why := f.Requires.Possible("vm", "alma9", of); why != "" {
+	if why := f.Requires.Possible(Machine{Kind: "vm", Distro: "alma9", CanKVM: true}, of); why != "" {
 		t.Errorf("vm: %s", why)
 	}
 	if fs := f.Families(); len(fs) != len(Families) {

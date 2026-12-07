@@ -8,7 +8,7 @@ summary = "vmchamp in the machine, for machines of its own (the host's vmchamp, 
 # as PID 1) cannot run there; live 2026-12-05: the inner base build
 # already fails at netavark's sysctls.
 [requires]
-backend = ["vm"]
+kind = ["vm"]
 hint = "a container machine cannot run machines of its own"
 any = [{ features = ["docker"] }, { features = ["podman"] }, { kvm = true }]
 

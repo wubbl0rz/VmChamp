@@ -20,16 +20,16 @@ func TestCheckVM(t *testing.T) {
 	}{
 		{"host", map[string]string{"/proc/cmdline": hostCmdline}, false, "no /etc/vmchamp/machine"},
 		{"host without /proc", nil, false, "no /etc/vmchamp/machine"},
-		{"vm", map[string]string{InfoFile: "name=web\nbackend=vm\n", "/proc/cmdline": vmCmdline}, true, ""},
+		{"vm", map[string]string{InfoFile: "name=web\nkind=vm\nkernel=own\n", "/proc/cmdline": vmCmdline}, true, ""},
 		{"vm before its first Setup", map[string]string{"/proc/cmdline": vmCmdline}, true, ""},
-		{"vm, the command line of another", map[string]string{InfoFile: "backend=vm\n", "/proc/cmdline": hostCmdline}, true, ""},
-		{"container machine", map[string]string{InfoFile: "backend=container\n", "/.dockerenv": "", "/proc/cmdline": hostCmdline}, false, "container machine"},
+		{"vm, the command line of another", map[string]string{InfoFile: "kind=vm\nkernel=own\n", "/proc/cmdline": hostCmdline}, true, ""},
+		{"container machine", map[string]string{InfoFile: "kind=container\nkernel=host\n", "/.dockerenv": "", "/proc/cmdline": hostCmdline}, false, "container machine"},
 		// A container machine on a host that is a vmchamp vm sees the
 		// vm's command line.
-		{"container machine in a vm", map[string]string{InfoFile: "backend=container\n", "/proc/cmdline": vmCmdline}, false, "container machine"},
+		{"container machine in a vm", map[string]string{InfoFile: "kind=container\nkernel=host\n", "/proc/cmdline": vmCmdline}, false, "container machine"},
 		{"docker container in a vm", map[string]string{"/.dockerenv": "", "/proc/cmdline": vmCmdline}, false, "/.dockerenv"},
 		{"podman container in a vm", map[string]string{"/run/.containerenv": "", "/proc/cmdline": vmCmdline}, false, "/run/.containerenv"},
-		{"no backend recorded", map[string]string{InfoFile: "name=web\n", "/proc/cmdline": vmCmdline}, false, `backend=""`},
+		{"no kernel recorded", map[string]string{InfoFile: "name=web\n", "/proc/cmdline": vmCmdline}, false, `kernel=""`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeRoot(t, tc.files)

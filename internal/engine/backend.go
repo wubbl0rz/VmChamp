@@ -115,7 +115,8 @@ type Sizes struct {
 }
 
 // Resizable tells whether a stopped machine of backend takes a new value
-// of the setting key (settings.Settings.VM) without a new machine. A disk
+// of the setting key (settings.Settings.VM) without a new machine: its
+// sizes (Caps.Sizes) and its network mode do. A disk
 // only grows: a smaller one is a new machine on every backend. A vm's
 // network mode is the host's side (netd, the NIC or vsock) and what Setup
 // and vmchamp-boot write in it, at every boot; a container's is whether
@@ -123,13 +124,7 @@ type Sizes struct {
 // running machine changes between internet, all and filtered without
 // either (LiveNetwork, SwitchNetwork).
 func Resizable(backend, key string) bool {
-	switch key {
-	case "network":
-		return true
-	case "cpus", "memory", "disk", "nested", "balloon":
-		return backend == BackendVM
-	}
-	return false
+	return key == "network" || CapsOf(backend).Sizes.Has(key)
 }
 
 // BackendNamed returns the backend of that name (Backends).

@@ -125,7 +125,7 @@ func TestKVMSetupNotNested(t *testing.T) {
 
 // Setup does it in a vm only, and records nested for vmchamp-info.
 func TestSetupKVMOnlyVM(t *testing.T) {
-	mc := Machine{User: "max", PubKey: "ssh-ed25519 AAAA", Hostname: "p", Backend: InfoBackendVM, Nested: true}
+	mc := Machine{User: "max", PubKey: "ssh-ed25519 AAAA", Hostname: "p", Kind: InfoKindVM, OwnKernel: true, CanNest: true, Nested: true}
 	s := Setup(mc)
 	if !strings.Contains(s, `gpasswd -a "$u" kvm`) || !strings.Contains(s, "'nested=yes'") {
 		t.Errorf("vm with nested:\n%s", s)
@@ -134,7 +134,7 @@ func TestSetupKVMOnlyVM(t *testing.T) {
 	if s := Setup(mc); !strings.Contains(s, `gpasswd -d "$u" kvm`) || !strings.Contains(s, "'nested=no'") {
 		t.Errorf("vm without nested:\n%s", s)
 	}
-	mc.Backend = InfoBackendContainer
+	mc.Kind, mc.OwnKernel, mc.CanNest, mc.Nested = InfoKindContainer, false, false, false
 	if s := Setup(mc); strings.Contains(s, "kvm") || strings.Contains(s, "nested=") {
 		t.Errorf("container:\n%s", s)
 	}

@@ -131,7 +131,7 @@ func featureRequires(f *guest.Feature) string {
 
 // listFeatures prints the features there are: this project's marked,
 // built-in or the user's own, the distro families each has entries for,
-// where it fits (requires: backends, Linuxes) and its summary; names:
+// where it fits (requires: kinds, Linuxes) and its summary; names:
 // only the names.
 func listFeatures(w io.Writer, names bool) error {
 	b, err := guest.Builtin()

@@ -173,8 +173,8 @@ func testFeature(ctx context.Context, name string, o featuresOpts) error {
 				j.result, j.why = "skipped", "not on this architecture"
 			case !slices.Contains(fams, distroFamily(d.Name)):
 				j.result, j.why = "skipped", "no entry for "+distroFamily(d.Name)
-			case f.Requires.Possible(be, d.Name, guest.CatalogLookup(cat)) != "":
-				j.result, j.why = "skipped", "not here: "+f.Requires.Possible(be, d.Name, guest.CatalogLookup(cat))
+			case f.Requires.Possible(settings.MachineOf(be, d.Name), guest.CatalogLookup(cat)) != "":
+				j.result, j.why = "skipped", "not here: "+f.Requires.Possible(settings.MachineOf(be, d.Name), guest.CatalogLookup(cat))
 			}
 			jobs = append(jobs, j)
 		}

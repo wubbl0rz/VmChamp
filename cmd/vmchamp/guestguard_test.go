@@ -62,7 +62,7 @@ func TestGuestCommandsOnlyInVM(t *testing.T) {
 	}
 
 	// A vm's (its InfoFile): reclaimd runs until its context ends.
-	vm := map[string]string{"/etc/vmchamp/machine": "name=web\nbackend=vm\n"}
+	vm := map[string]string{"/etc/vmchamp/machine": "name=web\nkind=vm\nkernel=own\n"}
 	for k, v := range host {
 		vm[k] = v
 	}

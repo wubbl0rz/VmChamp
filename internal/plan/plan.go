@@ -218,7 +218,7 @@ func localeStep(d *Distro, h Host) string {
 // it reads), not for what only new machines need to have.
 // TestMachineRev fails on every change of the base instructions until
 // someone has looked at it.
-const MachineRev = 5 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 6 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash identifies what a machine is made for, as far as that takes
 // a new machine: MachineRev, what of the base the user chose (d, its
@@ -269,13 +269,20 @@ type Machine struct {
 	// NoSudo: the user gets no sudo, nor another way to root (setting
 	// sudo no, sudoSetup); root is the host's only (ssh NAME.root).
 	NoSudo bool
-	// Nested: a vm with the setting nested, which can run VMs itself:
-	// the user is in group kvm (kvmSetup), without it not.
-	Nested bool
-	// UserNS: a container that allows new user namespaces (a feature
-	// needs them), which vmchamp-info says; a container without them
-	// refuses unshare -U (engine.UserNSLabel).
-	UserNS bool
+	// Kind is what the machine is (InfoKindVM, InfoKindContainer: its
+	// backend's engine.Kind), OwnKernel whether the kernel is its own (a
+	// vm's) or the host's (a container's, which gets podman's config for
+	// rootless containers in it: podmanSetup).
+	Kind      string
+	OwnKernel bool
+	// CanNest: its backend has nested (a vm's); Nested: the setting is
+	// on, it can run VMs itself: the user is in group kvm (kvmSetup),
+	// without it not. Neither: nothing of it is set up or recorded.
+	CanNest, Nested bool
+	// UserNS, if not nil: a container that allows new user namespaces
+	// (a feature needs them) or not, which vmchamp-info says; a
+	// container without them refuses unshare -U (engine.UserNSLabel).
+	UserNS *bool
 	// GitName and GitEmail are the git identity (git config --system);
 	// "" removes it.
 	GitName, GitEmail string
@@ -288,10 +295,10 @@ type Machine struct {
 	// repositories to fixed hosts (pinReposFile), which a rule can name.
 	Filtered bool
 	// What vmchamp-info says (InfoFile): the machine's name on the
-	// host, its backend (InfoBackendVM, InfoBackendContainer), network
-	// mode, and in network all and filtered where it reaches the host's
-	// 127.0.0.1 (filtered: as far as the rules allow; "": nowhere).
-	Name, Backend, Network, HostAlias string
+	// host, network mode, and in network all and filtered where it
+	// reaches the host's 127.0.0.1 (filtered: as far as the rules
+	// allow; "": nowhere).
+	Name, Network, HostAlias string
 	// Linux is the machine's Linux by its settings name (Distro's
 	// Name), for vmchamp-info's features available (guest.Requires).
 	Linux string
@@ -342,8 +349,8 @@ func Setup(m Machine) string {
 	lines = append(lines, infoSetup(m)...)
 	lines = append(lines, themeSetup())
 	lines = append(lines, repairSetup)
-	lines = append(lines, podmanSetup(m.Backend == InfoBackendContainer)...)
-	if m.Backend == InfoBackendVM {
+	lines = append(lines, podmanSetup(!m.OwnKernel)...)
+	if m.CanNest {
 		lines = append(lines, kvmSetup(m.Nested)...)
 	}
 	lines = append(lines, userFeaturesSetup(m.UserFeatures)...)
