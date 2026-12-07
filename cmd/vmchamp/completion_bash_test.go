@@ -266,7 +266,7 @@ func TestBashCompletion(t *testing.T) {
 		}
 		for j, got := range bashComplete(t, script, dir, nil, lines...) {
 			c := cases[idx[j]]
-			if strings.HasSuffix(c.line, "/") {
+			if strings.HasSuffix(c.line, "/") || allDirs(dir, got) {
 				slices.Sort(got) // directories, in the order of the dir
 			}
 			if strings.Join(got, " ") != c.want {
@@ -274,4 +274,15 @@ func TestBashCompletion(t *testing.T) {
 			}
 		}
 	}
+}
+
+// allDirs reports whether every name in names is a directory in dir:
+// bash lists those in the order of the file system.
+func allDirs(dir string, names []string) bool {
+	for _, n := range names {
+		if fi, err := os.Stat(filepath.Join(dir, strings.TrimSuffix(n, "/"))); err != nil || !fi.IsDir() {
+			return false
+		}
+	}
+	return len(names) > 0
 }
