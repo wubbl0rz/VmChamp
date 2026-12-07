@@ -337,11 +337,13 @@ settings, homes, its ssh files. It shows what goes and asks first.`,
 	"logs": {
 		usage: []string{"logs [options] [name | dir]"},
 		about: `Shows the logs vmchamp keeps on the host for the project: build,
-bridge and, on vm, console. Without an option, the end of each.`,
+bridge and, on vm, console and the builder's bootstrap. Without an
+option, the end of each.`,
 		opts: [][2]string{
 			{"--build", "only the last build of the image, in whole"},
 			{"--bridge", "only what the machine asked of the host, in whole"},
 			{"--console", "only the vm's serial console, in whole"},
+			{"--bootstrap", "only the last bootstrap of the vm builder, in whole"},
 			{"-f, --follow", "the end, then new lines, until Ctrl+C"},
 			{"--path", "only print the paths of the logs"},
 			{"--raw", "with a log asked for: its bytes as they are"},

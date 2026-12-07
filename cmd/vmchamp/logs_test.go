@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -172,10 +173,10 @@ func TestConsoleSource(t *testing.T) {
 	if got := strings.Join(names(sourcesOf(engine.BackendContainer, logSources)), " "); got != "build bridge" {
 		t.Errorf("docker: %s", got)
 	}
-	if got := strings.Join(names(sourcesOf(engine.BackendVM, logSources)), " "); got != "build bridge console" {
+	if got := strings.Join(names(sourcesOf(engine.BackendVM, logSources)), " "); got != "build bridge console bootstrap" {
 		t.Errorf("vm: %s", got)
 	}
-	console := logSources[len(logSources)-1]
+	console := sourceNamed(t, "console")
 	if err := checkSources(p, engine.BackendContainer, []logSource{logSources[0], console}); err == nil ||
 		err.Error() != "toy is on the backend container: only machines of the backend vm have a console log" {
 		t.Errorf("docker --console: %v", err)
@@ -194,6 +195,84 @@ func TestConsoleSource(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "console  just now  "+path) || !strings.Contains(out.String(), "  Welcome to Debian\n") {
 		t.Errorf("overview:\n%s", out.String())
+	}
+}
+
+// sourceNamed is the log source called name.
+func sourceNamed(t *testing.T, name string) logSource {
+	t.Helper()
+	i := slices.IndexFunc(logSources, func(s logSource) bool { return s.name == name })
+	if i < 0 {
+		t.Fatalf("no log source %s", name)
+	}
+	return logSources[i]
+}
+
+// The bootstrap log is the builder's, one for all projects: listed for a
+// vm or a project without a backend yet, not for a container; asked for,
+// of any; its hint and command name no project.
+func TestBootstrapSource(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p := project.Scratch("toy")
+	bs := sourceNamed(t, "bootstrap")
+	path, err := bs.file(p)
+	if want := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "vmchamp", "vm", "builder", "bootstrap.log"); err != nil || path != want {
+		t.Errorf("bootstrap at %s (%v), want %s", path, err, want)
+	}
+	if other, _ := bs.file(project.Scratch("other")); other != path {
+		t.Errorf("of another project: %s, want %s", other, path)
+	}
+	for backend, want := range map[string]bool{engine.BackendVM: true, "": true, engine.BackendContainer: false} {
+		got := slices.ContainsFunc(sourcesOf(backend, logSources), func(s logSource) bool { return s.name == "bootstrap" })
+		if got != want {
+			t.Errorf("backend %q lists bootstrap: %v, want %v", backend, got, want)
+		}
+	}
+	if err := checkSources(p, engine.BackendContainer, []logSource{bs}); err != nil {
+		t.Errorf("container --bootstrap: %v", err)
+	}
+	if got := askedOf(engine.BackendContainer, []logSource{sourceNamed(t, "build"), bs}); len(got) != 2 || got[1].name != "bootstrap" {
+		t.Errorf("container --build --bootstrap: %v", got)
+	}
+	if !onlyBuilder([]logSource{bs}) || onlyBuilder([]logSource{bs, sourceNamed(t, "build")}) {
+		t.Error("onlyBuilder")
+	}
+	if got := ui.Plain(logsCommand(project.At(t.TempDir()), "bootstrap")); got != engine.BootstrapLogCommand {
+		t.Errorf("logsCommand: %q, want %q", got, engine.BootstrapLogCommand)
+	}
+	if err := pageLogs(context.Background(), p, []logSource{bs}, false); err == nil || !strings.HasPrefix(err.Error(), "no bootstrap log yet: ") {
+		t.Errorf("no log: %v", err)
+	}
+
+	var b strings.Builder
+	for i := range logsTail + 3 {
+		fmt.Fprintf(&b, "[bootstrap] step %d\n", i)
+	}
+	writeLog(t, path, b.String())
+	var out strings.Builder
+	if err := logsOverview(&out, p, sourcesOf(engine.BackendVM, logSources)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "bootstrap  just now  "+path) || !strings.Contains(out.String(), "the whole log: vmchamp logs --bootstrap\n") ||
+		!strings.Contains(out.String(), "  [bootstrap] step 22\n") {
+		t.Errorf("overview:\n%s", out.String())
+	}
+}
+
+// --bootstrap is the builder's log of whatever backend the project is on,
+// a container's too.
+func TestLogsBootstrapOfContainer(t *testing.T) {
+	p := isolatedProject(t)
+	path, _ := p.SettingsFile()
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := os.WriteFile(path, []byte("backend="+engine.BackendContainer+"\ncpus=1\nmemory=512\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := logsMachine
+	t.Cleanup(func() { logsMachine = old })
+	logsMachine = func(context.Context, *project.Project, io.Writer) (*engine.Machine, error) { return nil, nil }
+	if err := logs(context.Background(), []string{"--bootstrap", p.Dir}); err == nil || !strings.HasPrefix(err.Error(), "no bootstrap log yet: ") {
+		t.Errorf("logs --bootstrap of a container: %v", err)
 	}
 }
 
@@ -410,9 +489,10 @@ func appendLog(t *testing.T, path, s string) {
 // The labels are as wide as the longest name, so the lines align.
 func TestLogLabel(t *testing.T) {
 	for name, want := range map[string]string{
-		"build":   "build   │ ",
-		"bridge":  "bridge  │ ",
-		"console": "console │ ",
+		"build":     "build     │ ",
+		"bridge":    "bridge    │ ",
+		"console":   "console   │ ",
+		"bootstrap": "bootstrap │ ",
 	} {
 		if got := ui.Plain(logLabel(name)) + " "; got != want {
 			t.Errorf("logLabel(%q) = %q, want %q", name, got, want)

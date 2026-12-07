@@ -31,13 +31,48 @@ type logSource struct {
 	// rotates: the log, cut at a size, has its older part in
 	// bridge.Old(file) (the bridge's and the console's).
 	rotates bool
+	// builder: the log is the builder's (backend vm), one for all
+	// projects: listed for a project whose backend builds disks
+	// (Caps.Artifact), asked for of any.
+	builder bool
 }
 
 // logSources are the project's logs, in the order the overview shows them.
 var logSources = []logSource{
-	{"build", "the output of the last build of the image", (*project.Project).BuildLogFile, false, false},
-	{"bridge", "what the machine asked of the host\n(vmchamp-open, -copy, -forward), the helper's connection,\nwhat the machine's network refused (filtered: by its rules)\nand the vm's clock set to the host's", (*project.Project).BridgeLogFile, false, true},
-	{"console", "the serial console of a machine of the backend vm\n(the kernel's and the boot's messages)", nil, true, true},
+	{"build", "the output of the last build of the image", (*project.Project).BuildLogFile, false, false, false},
+	{"bridge", "what the machine asked of the host\n(vmchamp-open, -copy, -forward), the helper's connection,\nwhat the machine's network refused (filtered: by its rules)\nand the vm's clock set to the host's", (*project.Project).BridgeLogFile, false, true, false},
+	{"console", "the serial console of a machine of the backend vm\n(the kernel's and the boot's messages)", nil, true, true, false},
+	{"bootstrap", "the console of the last bootstrap of the builder\nof the backend vm, of all projects", bootstrapFile, false, false, true},
+}
+
+// bootstrapFile is the builder's bootstrap log (engine.BootstrapLog),
+// the same for each project.
+func bootstrapFile(*project.Project) (string, error) { return engine.BootstrapLog() }
+
+// buildsDisks tells whether a machine of backend ("": not known) has its
+// disk made by the builder: then the builder's logs are its too.
+func buildsDisks(backend string) bool {
+	return backend == "" || engine.CapsOf(backend).Artifact == engine.ArtifactDisk
+}
+
+// onlyBuilder tells whether all of sources are the builder's: they do not
+// end with the project's machine.
+func onlyBuilder(sources []logSource) bool {
+	return !slices.ContainsFunc(sources, func(s logSource) bool { return !s.builder })
+}
+
+// askedOf are the sources asked for, of a machine of backend: as
+// sourcesOf, but the builder's of any backend (checkSources let them).
+func askedOf(backend string, picked []logSource) []logSource {
+	var out []logSource
+	for _, s := range picked {
+		if s.builder {
+			out = append(out, s)
+		} else {
+			out = append(out, sourcesOf(backend, []logSource{s})...)
+		}
+	}
+	return out
 }
 
 // consoleFile is the console log of p's machine of backend
@@ -49,9 +84,9 @@ func consoleFile(backend string) func(*project.Project) (string, error) {
 }
 
 // sourcesOf are those of sources a machine of backend has, for it: the
-// console only with Caps.Console (vm), the backend's. Of backend "" (not
-// known: no machine, no settings) the console of each backend that has
-// one.
+// console only with Caps.Console (vm), the backend's; the builder's only
+// with buildsDisks. Of backend "" (not known: no machine, no settings)
+// the console of each backend that has one.
 func sourcesOf(backend string, sources []logSource) []logSource {
 	consoles := []string{backend}
 	if backend == "" {
@@ -61,6 +96,12 @@ func sourcesOf(backend string, sources []logSource) []logSource {
 	}
 	var out []logSource
 	for _, s := range sources {
+		if s.builder {
+			if buildsDisks(backend) {
+				out = append(out, s)
+			}
+			continue
+		}
 		if !s.console {
 			out = append(out, s)
 			continue
@@ -88,10 +129,11 @@ func logsBackend(ctx context.Context, p *project.Project) string {
 }
 
 // checkSources fails for the first of picked that p, on backend, lacks.
+// The builder's are there for any.
 func checkSources(p *project.Project, backend string, picked []logSource) error {
 	has := sourcesOf(backend, picked)
 	for _, s := range picked {
-		if !slices.ContainsFunc(has, func(h logSource) bool { return h.name == s.name }) {
+		if !s.builder && !slices.ContainsFunc(has, func(h logSource) bool { return h.name == s.name }) {
 			return fmt.Errorf("%s is on the backend %s: only machines of the backend %s have a %s log", p.Name, backend,
 				strings.Join(engine.BackendsWith(func(c engine.Caps) bool { return c.Console }), " or "), s.name)
 		}
@@ -155,17 +197,22 @@ func logs(ctx context.Context, args []string) error {
 		commandError("logs", "--path and --follow do not go together")
 	}
 	if *raw && (*path || *follow || len(picked) == 0) {
-		commandError("logs", "--raw goes with a log asked for (--build, --bridge or --console), not with --path or --follow")
+		commandError("logs", "--raw goes with a log asked for (%s), not with --path or --follow", logOptions())
 	}
 	backend := logsBackend(ctx, p)
 	if err := checkSources(p, backend, picked); err != nil {
 		return err
 	}
-	picked = sourcesOf(backend, picked)
+	picked = askedOf(backend, picked)
 	has := sourcesOf(backend, logSources)
 	if *follow {
 		if len(picked) == 0 {
 			picked = has
+		}
+		there := machineThere(p, backend)
+		if onlyBuilder(picked) {
+			// Not the project's: they go on without its machine.
+			there = nil
 		}
 		var files []logFile
 		for _, s := range picked {
@@ -175,7 +222,7 @@ func logs(ctx context.Context, args []string) error {
 			}
 			files = append(files, logFile{s.name, file, s.rotates})
 		}
-		return followLogs(ctx, os.Stdout, os.Stderr, files, machineThere(p, backend))
+		return followLogs(ctx, os.Stdout, os.Stderr, files, there)
 	}
 	if len(picked) == 0 {
 		if *path {
@@ -187,6 +234,24 @@ func logs(ctx context.Context, args []string) error {
 		return printLogPaths(p, picked)
 	}
 	return pageLogs(ctx, p, picked, *raw)
+}
+
+// logOptions are the options of the logs, for an error: "--build,
+// --bridge, --console or --bootstrap".
+func logOptions() string {
+	var o []string
+	for _, s := range logSources {
+		o = append(o, "--"+s.name)
+	}
+	return strings.Join(o[:len(o)-1], ", ") + " or " + o[len(o)-1]
+}
+
+// noLogYet is the error for the log of source s, which is not there.
+func noLogYet(p *project.Project, s logSource) error {
+	if s.name == "bootstrap" {
+		return errors.New("no bootstrap log yet: vmchamp bootstraps the builder of the backend vm at the first build of a vm's base, and again when its image is old")
+	}
+	return fmt.Errorf("%s has no %s log yet", p.Name, s.name)
 }
 
 // printLogPaths prints the path of each of the sources, there yet or not.
@@ -338,7 +403,7 @@ func pageLogs(ctx context.Context, p *project.Project, sources []logSource, raw 
 		}
 		if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
 			if len(sources) == 1 {
-				return fmt.Errorf("%s has no %s log yet", p.Name, s.name)
+				return noLogYet(p, s)
 			}
 		} else if err != nil {
 			return err
@@ -707,7 +772,7 @@ func copyFrom(w io.Writer, path string, off int64) (int64, error) {
 // directory's.
 func logsCommand(p *project.Project, source string) string {
 	c := "vmchamp logs --" + source
-	if otherProject(p) != "" {
+	if !slices.ContainsFunc(logSources, func(s logSource) bool { return s.name == source && s.builder }) && otherProject(p) != "" {
 		c += " " + projectArgs(p)[0]
 	}
 	return ui.Cyan(c)

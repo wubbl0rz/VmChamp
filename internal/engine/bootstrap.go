@@ -114,6 +114,25 @@ func builderDir() (cache, dir string, err error) {
 	return cache, filepath.Join(cache, "vm", "builder"), nil
 }
 
+// BootstrapLog is the console log of the last builder bootstrap (of any
+// rev), whether it is there or not: in <cache>/vmchamp/vm/builder, beside
+// the image dirs, so that it stays after a failed bootstrap (its work
+// dir goes) for vmchamp logs --bootstrap.
+func BootstrapLog() (string, error) {
+	_, dir, err := builderDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, bootstrapLogFile), nil
+}
+
+// bootstrapLogFile is BootstrapLog's name; BootstrapLogCommand the
+// command that shows it, for errors.
+const (
+	bootstrapLogFile    = "bootstrap.log"
+	BootstrapLogCommand = "vmchamp logs --bootstrap"
+)
+
 func builderImageIn(dir, rev string) BuilderImage {
 	d := filepath.Join(dir, rev)
 	return BuilderImage{Root: filepath.Join(d, "root.raw"), Kernel: filepath.Join(d, "vmlinuz"), Initrd: filepath.Join(d, "initrd"), Rev: rev}
@@ -345,12 +364,16 @@ func bootstrapBuilder(ctx context.Context, log io.Writer, cache, dir, rev string
 		}
 	}
 	ui.Sub(log, "builder %s: installing Debian in the bootstrap VM", rev)
-	console := filepath.Join(work, "bootstrap.log")
+	// Under the bootstrap lock: one bootstrap at a time writes it, anew.
+	console := filepath.Join(dir, bootstrapLogFile)
+	if err := os.Remove(console); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	if err := runBootstrapVM(ctx, log, k.Vmlinuz, initrd, root, out, console); err != nil {
 		return err
 	}
 	if err := extractBoot(out, k.Version, work); err != nil {
-		return fmt.Errorf("%w (console: %s)", err, console)
+		return fmt.Errorf("%w (the whole log: %s)", err, BootstrapLogCommand)
 	}
 	for _, p := range []string{out, initrd, k.Vmlinuz} {
 		os.Remove(p)
@@ -599,7 +622,7 @@ func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, ou
 				return ctx.Err()
 			}
 			if time.Now().After(end) {
-				return fmt.Errorf("the bootstrap VM still runs after %s (console: %s)", bootstrapTimeout, console)
+				return fmt.Errorf("the bootstrap VM still runs after %s (its log: %s)", bootstrapTimeout, BootstrapLogCommand)
 			}
 		}
 		tail.progress(log)
@@ -611,9 +634,9 @@ func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, ou
 	rc, ok := bootstrapResult(out, b)
 	switch {
 	case !ok:
-		return fmt.Errorf("the bootstrap VM ended without a result%s", consoleEnd(b, console))
+		return fmt.Errorf("the bootstrap VM ended without a result%s", consoleEnd(b))
 	case rc != 0:
-		return fmt.Errorf("the bootstrap failed (rc %d)%s", rc, consoleEnd(b, console))
+		return fmt.Errorf("the bootstrap failed (rc %d)%s", rc, consoleEnd(b))
 	}
 	return nil
 }
@@ -657,7 +680,7 @@ func bootstrapRC(console []byte) (int, bool) {
 }
 
 // consoleEnd is the console's last lines, for an error.
-func consoleEnd(b []byte, path string) string {
+func consoleEnd(b []byte) string {
 	ls := strings.Split(strings.TrimSpace(string(b)), "\n")
 	if len(ls) > 15 {
 		ls = ls[len(ls)-15:]
@@ -665,7 +688,7 @@ func consoleEnd(b []byte, path string) string {
 	for i, l := range ls {
 		ls[i] = ui.Clean(l)
 	}
-	return fmt.Sprintf("; console %s ends:\n%s", path, strings.Join(ls, "\n"))
+	return fmt.Sprintf("; the whole log: %s; its last lines:\n%s", BootstrapLogCommand, strings.Join(ls, "\n"))
 }
 
 // consoleTail passes the script's progress lines ("[bootstrap …") from
