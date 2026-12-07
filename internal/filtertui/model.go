@@ -13,6 +13,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/blocks"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // Pane is one of the two lists.
@@ -654,6 +655,9 @@ func fuzzy(s, q string) bool {
 // Run shows m on the terminal until it quits; each value on changed
 // (the record of blocks changed) refreshes the blocks.
 func Run(ctx context.Context, m Model, changed <-chan struct{}) error {
+	// The theme (it may ask the terminal) before the program reads the
+	// terminal itself.
+	ui.Light()
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
 	go func() {
 		for range changed {

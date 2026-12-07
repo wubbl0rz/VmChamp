@@ -13,7 +13,7 @@
 
 <p align="center">
     <br>
-    <img src="assets/demo.gif" alt="vmchamp demo: setup, start a Debian VM, unblock a host live in the network filter" width="100%" />
+    <img src="assets/demo.gif" alt="vmchamp demo: vmchamp start in a project dir, ready in under a second, inside the machine with the project in /work" width="100%" />
 </p>
 
 ## Old version

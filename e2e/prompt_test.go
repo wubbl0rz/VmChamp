@@ -86,6 +86,14 @@ sudo sed -i 's/^network=.*/network=internet/' /etc/vmchamp/machine
 	if out, _ := sshRaw(t, m, []string{m.name, "vmchamp-info"}, ""); strings.Contains(out, "\x1b") || !strings.Contains(out, "internet") {
 		t.Errorf("vmchamp-info in a pipe: %q", out)
 	}
+	// A light terminal, as vmchamp start passes it (VMCHAMP_THEME, which
+	// the machine's sshd accepts): the light colors.
+	if out, _ := sshRaw(t, m, []string{"-o", "SetEnv=VMCHAMP_THEME=light", m.name, "exec bash -li"}, `printf 'P:%s\n' "${PS1@P}"`+"\nexit\n"); !strings.Contains(out, "P:\x01\x1b[01;38;5;71m\x02") {
+		t.Errorf("the prompt with VMCHAMP_THEME=light: %q", out)
+	}
+	if out, _ := sshRaw(t, m, []string{"-tt", m.name, "TERM=xterm-256color VMCHAMP_THEME=light vmchamp-info"}, ""); !strings.Contains(out, "\x1b[01;38;5;71minternet\x1b[0m") {
+		t.Errorf("vmchamp-info with VMCHAMP_THEME=light: %q", out)
+	}
 
 	// In place: internet → closed, the same machine.
 	m.must(t, cmdTimeout, "stop")

@@ -132,13 +132,13 @@ func TestSetupInfo(t *testing.T) {
 		Name: "my_proj", Backend: InfoBackendVM, Linux: "debian-oldstable", Network: "all", HostAlias: "10.0.2.254",
 		Mounts: []InfoMount{{"/work"}, {"/home/vmchamp-nobody"}}}
 	m.run(mc)
-	want := "name=my_proj\nuser=vmchamp-nobody\nbackend=vm\nlinux=debian-oldstable\nnetwork=all\nhost_alias=10.0.2.254\nsudo=yes\nnested=no\nmount=/work\nmount=/home/vmchamp-nobody\n"
+	want := "name=my_proj\nuser=vmchamp-nobody\nbackend=vm\nlinux=debian-oldstable\nnetwork=all\nhost_alias=10.0.2.254\nsudo=yes\ntheme=\nnested=no\nmount=/work\nmount=/home/vmchamp-nobody\n"
 	if got := m.read("vmchamp/machine"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	mc.Backend, mc.Network, mc.HostAlias, mc.Name, mc.Mounts, mc.NoSudo = InfoBackendContainer, "filtered", "", "a\nb", nil, true
+	mc.Backend, mc.Network, mc.HostAlias, mc.Name, mc.Mounts, mc.NoSudo, mc.Theme = InfoBackendContainer, "filtered", "", "a\nb", nil, true, "light"
 	m.run(mc)
-	want = "name=ab\nuser=vmchamp-nobody\nbackend=container\nlinux=debian-oldstable\nnetwork=filtered\nhost_alias=\nsudo=no\nuserns=no\n"
+	want = "name=ab\nuser=vmchamp-nobody\nbackend=container\nlinux=debian-oldstable\nnetwork=filtered\nhost_alias=\nsudo=no\ntheme=light\nuserns=no\n"
 	if got := m.read("vmchamp/machine"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

@@ -44,27 +44,46 @@ func paint(code, s string) string {
 // terminal, NO_COLOR is unset and TERM is not dumb.
 func Color() bool { return color }
 
-// ModeSGR is the SGR parameters of the color of a network mode (all,
-// internet, filtered, closed), as the machine's prompt has them, "" for
-// another (unknown).
-func ModeSGR(mode string) string {
+// ModeColor is the 256-color number of a network mode (all, internet,
+// filtered, closed), as the machine's prompt has it: pastel on a dark
+// terminal, darker on a light one (light); "" for another (unknown).
+func ModeColor(mode string, light bool) string {
 	switch mode {
 	case "internet":
-		return "01;38;5;114" // sage green
+		if light {
+			return "71" // green
+		}
+		return "114" // sage green
 	case "filtered":
-		return "01;38;5;221" // gold
+		if light {
+			return "172" // orange
+		}
+		return "221" // gold
 	case "closed":
-		return "01;38;5;245" // mid grey, on dark and light themes
+		return "245" // mid grey, on dark and light themes
 	case "all":
-		return "01;38;5;176" // old rose
+		if light {
+			return "133" // plum
+		}
+		return "176" // old rose
 	}
 	return ""
 }
 
-// Mode is the network mode in its color (ModeSGR) with on, else plain.
+// ModeSGR is the SGR parameters of a network mode's color (ModeColor),
+// bold; "" for an unknown mode.
+func ModeSGR(mode string, light bool) string {
+	if c := ModeColor(mode, light); c != "" {
+		return "01;38;5;" + c
+	}
+	return ""
+}
+
+// Mode is the network mode in its color with on, else plain: the
+// palette of the terminal's theme (Light), resolved only then.
 func Mode(mode string, on bool) string {
-	if c := ModeSGR(mode); on && c != "" {
-		return "\033[" + c + "m" + mode + reset
+	if on && ModeColor(mode, false) != "" {
+		return "\033[" + ModeSGR(mode, Light()) + "m" + mode + reset
 	}
 	return mode
 }

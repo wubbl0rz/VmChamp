@@ -41,7 +41,7 @@ func TestParseUser(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	for in, want := range map[string]string{
-		"user=alice\nfoo=1\n": "line 2: foo: unknown key: the keys are user, virtiofsd_sandbox",
+		"user=alice\nfoo=1\n": "line 2: foo: unknown key: the keys are user, virtiofsd_sandbox, theme",
 		"user\n":              "line 1: want key=value",
 	} {
 		if _, err := Parse([]byte(in)); err == nil || err.Error() != want {
@@ -81,6 +81,23 @@ func TestParseVirtiofsdSandbox(t *testing.T) {
 	}
 	for _, v := range []string{"", "none", "Confine", "chroot"} {
 		if _, err := Parse([]byte("virtiofsd_sandbox=" + v + "\n")); err == nil || !strings.HasPrefix(err.Error(), "line 1: virtiofsd_sandbox: ") {
+			t.Errorf("%q: %v", v, err)
+		}
+	}
+}
+
+// theme: auto (the default), dark or light, nothing else.
+func TestParseTheme(t *testing.T) {
+	if c := Default(); c.Theme != "auto" {
+		t.Errorf("default %q", c.Theme)
+	}
+	for _, v := range []string{"auto", "dark", "light"} {
+		if c, err := Parse([]byte("theme=" + v + "\n")); err != nil || c.Theme != v {
+			t.Errorf("%s: %+v, %v", v, c, err)
+		}
+	}
+	for _, v := range []string{"", "Light", "solarized", "bright"} {
+		if _, err := Parse([]byte("theme=" + v + "\n")); err == nil || !strings.HasPrefix(err.Error(), "line 1: theme: ") {
 			t.Errorf("%q: %v", v, err)
 		}
 	}

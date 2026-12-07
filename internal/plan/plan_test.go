@@ -32,7 +32,7 @@ func TestBaseDockerfile(t *testing.T) {
 		"systemctl mask systemd-networkd-wait-online.service NetworkManager-wait-online.service",
 		"useradd -m -u 1000 -g 1000 -N -s /bin/bash champ && mkdir -p /work && chown champ:1000 /work\n",
 		"RUN set -e; echo '::vmchamp::step ssh and boot'; umask 022;",
-		"'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' > /etc/ssh/sshd_config.d/10-vmchamp.conf;",
+		"'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' 'AcceptEnv VMCHAMP_THEME' > /etc/ssh/sshd_config.d/10-vmchamp.conf;",
 		// Network mode filtered's script, run only by Setup in that mode:
 		// Debian has nothing to pin.
 		"printf '%s\\n' '#!/bin/sh' '# vmchamp: network mode filtered, run by Setup' 'set -e' > /opt/vmchamp/pin-repos; chmod 755 /opt/vmchamp/pin-repos;",
@@ -215,7 +215,7 @@ func TestMachineHash(t *testing.T) {
 // someone decides whether the machines made by the old ones may stay
 // (MachineRev): then baseGolden is set anew, MachineRev bumped or not.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 3, "b0ae5160b86ef7cd"
+	const rev, baseGolden = 4, "f2a0376d362733fd"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
