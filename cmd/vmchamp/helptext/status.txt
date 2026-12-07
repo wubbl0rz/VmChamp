@@ -6,7 +6,7 @@ status shows the project's machine:
   - its image's Linux and age; start offers a rebuild at 7 days
   - in network mode filtered its rules; in closed its isolation
 Then each problem of the machine, or of the host for it, with what
-to do. On vm that is /dev/kvm and the virtiofsd sandbox; on docker
+to do. On vm that is /dev/kvm and the virtiofsd sandbox; on container
 the engine; on both the free disk space.
 
 --verbose adds the settings without a value and a files section:

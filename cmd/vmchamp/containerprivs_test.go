@@ -30,7 +30,7 @@ func TestContainerPrivs(t *testing.T) {
 		{"build,podman", true, true, false},
 		{"podman", false, true, false},
 	} {
-		s := &settings.Settings{Backend: engine.BackendDocker, Features: c.features, NoSudo: c.noSudo}
+		s := &settings.Settings{Backend: engine.BackendContainer, Features: c.features, NoSudo: c.noSudo}
 		if u, n := containerPrivs(s, cat); u != c.userns || n != c.noPriv {
 			t.Errorf("features %q sudo no %v: userns %v no-new-privileges %v", c.features, c.noSudo, u, n)
 		}
@@ -49,7 +49,7 @@ func TestContainerStatusLines(t *testing.T) {
 		{nil, nil},
 	} {
 		var b strings.Builder
-		for _, l := range containerStatusLines(&engine.Machine{Backend: engine.BackendDocker, Labels: c.labels}) {
+		for _, l := range containerStatusLines(&engine.Machine{Backend: engine.BackendContainer, Labels: c.labels}) {
 			b.WriteString(l.key + " " + l.value + "\n")
 		}
 		got := b.String()

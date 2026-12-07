@@ -179,8 +179,8 @@ func TestReplaceReasons(t *testing.T) {
 	// Another backend: only that, the rest does not matter.
 	m := &engine.Machine{Labels: labels(map[string]string{engine.SettingLabel("cpus"): "2"}), Backend: engine.BackendVM}
 	c := *s
-	c.Backend = engine.BackendDocker
-	if got, rs := replaceReasons(m, &c, "champ", "h", ""); !slices.Equal(got, []string{"backend changed to docker"}) || rs.any() {
+	c.Backend = engine.BackendContainer
+	if got, rs := replaceReasons(m, &c, "champ", "h", ""); !slices.Equal(got, []string{"backend changed to container"}) || rs.any() {
 		t.Errorf("other backend: %q %+v", got, rs)
 	}
 	// A container's settings: no sizes, nested to differ; nothing to
@@ -191,7 +191,7 @@ func TestReplaceReasons(t *testing.T) {
 	for k, v := range c.VM() {
 		cl[engine.SettingLabel(k)] = v
 	}
-	m = &engine.Machine{Labels: cl, Backend: engine.BackendDocker}
+	m = &engine.Machine{Labels: cl, Backend: engine.BackendContainer}
 	if got, rs := replaceReasons(m, &c, "champ", "h", ""); got != nil || rs.any() {
 		t.Errorf("container: %q %+v", got, rs)
 	}
@@ -281,7 +281,7 @@ func TestStaleSince(t *testing.T) {
 func TestSetupOffer(t *testing.T) {
 	deb := &settings.Settings{Distro: plan.Debian.Name, Backend: engine.BackendVM}
 	fed := &settings.Settings{Distro: plan.Fedora.Name, Backend: engine.BackendVM}
-	dock := &settings.Settings{Distro: plan.Debian.Name, Backend: engine.BackendDocker}
+	dock := &settings.Settings{Distro: plan.Debian.Name, Backend: engine.BackendContainer}
 	debNoSudo := &settings.Settings{Distro: plan.Debian.Name, Backend: engine.BackendVM, NoSudo: true}
 	running, stopped := &engine.Machine{State: "running"}, &engine.Machine{State: "stopped"}
 	failed := errors.New("docker does not answer")
@@ -497,7 +497,7 @@ func TestReplaceLoss(t *testing.T) {
 func TestBaseOwnerVariants(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := &project.Project{Dir: "/p", Name: "p", User: "max", UID: 1000, GID: 1000}
-	normal := &settings.Settings{Backend: engine.BackendDocker, Distro: "debian", Timezone: "Europe/Berlin", Locale: "de_DE.UTF-8"}
+	normal := &settings.Settings{Backend: engine.BackendContainer, Distro: "debian", Timezone: "Europe/Berlin", Locale: "de_DE.UTF-8"}
 	fiji := *normal
 	fiji.Timezone = "Pacific/Fiji"
 	vm := *normal
@@ -560,12 +560,12 @@ func TestReplaceNoSSH(t *testing.T) {
 	p := &project.Project{Name: "app", Dir: "/src/app"}
 	ssh := []engine.PortMapping{{Guest: 22, Host: 40022, Protocol: "tcp"}}
 	isolated := map[string]string{engine.SettingLabel("network"): engine.NetClosed}
-	none := &engine.Machine{Name: p.VM(), State: "running", Backend: engine.BackendDocker,
+	none := &engine.Machine{Name: p.VM(), State: "running", Backend: engine.BackendContainer,
 		PortMappings: []engine.PortMapping{{Guest: 80, Host: 8080, Protocol: "tcp"}}}
 	for _, m := range []*engine.Machine{
-		{Name: p.VM(), State: "running", Backend: engine.BackendDocker, PortMappings: ssh},
-		{Name: p.VM(), State: "running", Backend: engine.BackendDocker, Labels: isolated}, // sshd by exec
-		{Name: p.VM(), State: "running", Backend: engine.BackendVM, Vsock: true},          // vsock
+		{Name: p.VM(), State: "running", Backend: engine.BackendContainer, PortMappings: ssh},
+		{Name: p.VM(), State: "running", Backend: engine.BackendContainer, Labels: isolated}, // sshd by exec
+		{Name: p.VM(), State: "running", Backend: engine.BackendVM, Vsock: true},             // vsock
 	} {
 		ok, err := replaceNoSSH(p, m, func([]string) (bool, error) {
 			t.Errorf("%+v: asked", m)
@@ -613,11 +613,11 @@ func TestEnsureSettingsNoTerminal(t *testing.T) {
 	if _, err := ensureSettings(context.Background(), project.Scratch("tmp1")); err == nil || !strings.Contains(err.Error(), "vmchamp scratch tmp1") {
 		t.Errorf("scratch: %v", err)
 	}
-	s := &settings.Settings{Backend: engine.BackendDocker, Network: engine.NetAll}
+	s := &settings.Settings{Backend: engine.BackendContainer, Network: engine.NetAll}
 	if err := s.Save(path, p.Dir); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ensureSettings(context.Background(), p); err != nil || got.Backend != engine.BackendDocker {
+	if got, err := ensureSettings(context.Background(), p); err != nil || got.Backend != engine.BackendContainer {
 		t.Errorf("saved: %+v %v", got, err)
 	}
 }

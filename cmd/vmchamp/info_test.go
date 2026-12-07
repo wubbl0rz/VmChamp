@@ -60,9 +60,9 @@ func TestSetupOfInfo(t *testing.T) {
 		// Its network unknown: no alias rather than a wrong one.
 		{engine.BackendVM, engine.NetAll, netd.Network{}, plan.InfoKindVM, ""},
 		{engine.BackendVM, engine.NetInternet, net3, plan.InfoKindVM, ""},
-		{engine.BackendDocker, engine.NetAll, net3, plan.InfoKindContainer, "10.0.3.254"},
-		{engine.BackendDocker, engine.NetFiltered, net3, plan.InfoKindContainer, "10.0.3.254"},
-		{engine.BackendDocker, engine.NetAll, netd.Network{}, plan.InfoKindContainer, ""},
+		{engine.BackendContainer, engine.NetAll, net3, plan.InfoKindContainer, "10.0.3.254"},
+		{engine.BackendContainer, engine.NetFiltered, net3, plan.InfoKindContainer, "10.0.3.254"},
+		{engine.BackendContainer, engine.NetAll, netd.Network{}, plan.InfoKindContainer, ""},
 	} {
 		m := &engine.Machine{Backend: c.backend, Net: c.net, Labels: map[string]string{engine.SettingLabel("network"): c.network}}
 		got := setupOf(p, &settings.Settings{}, m, "key", nil)
@@ -72,7 +72,7 @@ func TestSetupOfInfo(t *testing.T) {
 	}
 	// The Linux by its settings name (the default without one), for
 	// vmchamp-info's features available.
-	m := &engine.Machine{Backend: engine.BackendDocker, Labels: map[string]string{}}
+	m := &engine.Machine{Backend: engine.BackendContainer, Labels: map[string]string{}}
 	if got := setupOf(p, &settings.Settings{Distro: "alma9"}, m, "key", nil); got.Linux != "alma9" {
 		t.Errorf("linux %q", got.Linux)
 	}

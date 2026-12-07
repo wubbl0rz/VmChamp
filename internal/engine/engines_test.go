@@ -204,7 +204,7 @@ func TestPermissionHints(t *testing.T) {
 	}
 }
 
-// F3, end to end: the docker backend's error for rootful Podman's
+// F3, end to end: the container backend's error for rootful Podman's
 // socket (not the user's) says rootless Podman, not group docker.
 func TestDeniedPodmanSocket(t *testing.T) {
 	if os.Geteuid() == 0 {

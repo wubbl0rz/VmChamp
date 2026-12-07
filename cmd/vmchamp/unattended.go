@@ -73,7 +73,7 @@ type unattendedState struct {
 	// Settings: saved (setup ran); without, start asks first (in a
 	// terminal).
 	Settings bool   `json:"settings"`
-	Backend  string `json:"backend,omitempty"` // vm or docker: the machine's, else the settings'
+	Backend  string `json:"backend,omitempty"` // vm or container: the machine's, else the settings'
 	Distro   string `json:"distro,omitempty"`  // the settings' Linux
 	// State is none (no machine), running or stopped; unknown when the
 	// engine of the container machine does not answer (Error says why).

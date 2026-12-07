@@ -33,7 +33,7 @@ const (
 
 // machineOpts says what machine a test wants.
 type machineOpts struct {
-	backend string // vm, docker or podman
+	backend string // vm, docker or podman: the vm backend, or container on that engine
 	distro  *plan.Distro
 	role    string // a few letters, in the name: main, filt, ...
 	network string // "": the default (internet)
@@ -135,13 +135,13 @@ func (m *machine) settings() string {
 	return b.String()
 }
 
-// engineBackend is the settings' backend: podman is docker's on
-// Podman's socket.
+// engineBackend is the settings' backend: vm, or container for docker
+// and podman (the engine, by the socket of m.env).
 func (m *machine) engineBackend() string {
-	if m.backend == "podman" {
-		return "docker"
+	if m.backend == "vm" {
+		return engine.BackendVM
 	}
-	return m.backend
+	return engine.BackendContainer
 }
 
 func (m *machine) settingsFile() string {

@@ -193,7 +193,7 @@ func advancedRow(s *Settings, h Host) ui.Row {
 
 // advancedRows are the rows of the form's advanced Sub: the size by
 // hand, the disk, git, ssh_agent, nested, clone and clipboard; a vm's
-// hidden on docker.
+// hidden on container.
 func advancedRows(s *Settings, h Host) []ui.Row {
 	rows := []ui.Row{
 		{
@@ -632,13 +632,13 @@ func yesNo(b bool) string {
 var diskHelp = fmt.Sprintf("GiB for the image, packages and Docker's data, e.g. 100 GiB or 200, %d to %d GiB; the host holds only what is written; a disk only grows, a smaller one is a new machine", minDiskGiB, MaxDiskGiB)
 
 const (
-	backendHelp   = "vm: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; docker: a container of the host's engine (Docker or Podman), for hosts without VMs: it shares the host's kernel"
+	backendHelp   = "vm: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; container: a container of the host's engine (Docker or Podman), for hosts without VMs: it shares the host's kernel"
 	agentHelp     = "forward the ssh agent into the machine: git over ssh with your keys"
 	clipboardHelp = "yes: vmchamp-copy in the machine sets this host's clipboard, a notification tells each time · quiet: the same without notification · no: refused; applies at once"
 	nestedHelp    = "allow VMs inside the machine (nested KVM)"
 	networkHelp   = "all: everything is allowed · internet: the internet only, no LAN or host · filtered: only what you allow (vmchamp filter) · closed: no network"
 	sudoHelp      = "yes: sudo without a password · no: no sudo, no root at all"
-	// sudoRootfulHelp follows sudoHelp on backend docker on a rootful
+	// sudoRootfulHelp follows sudoHelp on backend container on a rootful
 	// engine (named by %s), where root in the machine owns the bind
 	// mounts.
 	sudoRootfulHelp = " · careful on %s: root in the machine is root on the host for /work and the home"
@@ -707,7 +707,7 @@ func memParser(h Host) func(string) (int, error) {
 }
 
 // SudoHelp is the help on the sudo setting for backend on h's engine: on
-// docker with a rootful engine (Docker, rootful Podman; one setup did
+// container with a rootful engine (Docker, rootful Podman; one setup did
 // not ask counts as Docker) it warns what root in the machine means on
 // the host. On a rootless engine root in the machine is the user's own
 // ids on the host.

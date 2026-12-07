@@ -57,7 +57,7 @@ above an allow of @internet to keep the LAN out. The host is reached
 only by @host, its 127.0.0.1. The host's own addresses are refused
 whatever the rules say.
 
-On the backend docker the machine is isolated less than on vm: it
+On the backend container the machine is isolated less than on vm: it
 shares the host's kernel.
 
 # Groups

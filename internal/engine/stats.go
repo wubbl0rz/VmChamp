@@ -19,6 +19,6 @@ type GuestMem struct {
 	CacheBytes int64 // the page cache
 }
 
-// statsTimeout bounds each machine's sample of the docker backend's
+// statsTimeout bounds each machine's sample of the container backend's
 // Stats; a var for tests.
 var statsTimeout = 3 * time.Second

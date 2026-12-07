@@ -16,7 +16,7 @@ import (
 // other vmchamp runs that connect to the same engine wait (LockHost).
 func Connect(ctx context.Context, log io.Writer) (cli *docker.Client, desc string, close func(), err error) {
 	if BuildInVM() {
-		return nil, "", nil, errors.New("the docker backend runs on the host's engine, not on VMCHAMP_ENGINE=vm")
+		return nil, "", nil, errors.New("the container backend runs on the host's engine, not on VMCHAMP_ENGINE=vm")
 	}
 	cli, err = NewClient(ctx)
 	if err != nil {
@@ -29,7 +29,7 @@ func Connect(ctx context.Context, log io.Writer) (cli *docker.Client, desc strin
 	return cli, cli.Endpoint(), unlock, nil
 }
 
-// connectError is the docker backend's error (Connect, dockerClient)
+// connectError is the container backend's error (Connect, dockerClient)
 // after NewClient failed with err, canVM whether vm machines run here
 // (VMHost.OK). Without an engine and without VMs no machine runs on this
 // host at all: ErrNoMachines says what helps (still errors.Is

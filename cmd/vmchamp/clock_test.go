@@ -50,7 +50,7 @@ func (c *clockBackend) Exec(_ context.Context, _ io.Writer, _ string, o engine.E
 // clock as it was sent; a container has the host's: nothing to set.
 func TestGuestClock(t *testing.T) {
 	p := isolatedProject(t)
-	if guestClock(&engine.Machine{Backend: engine.BackendDocker}, &clockBackend{}, p) != nil {
+	if guestClock(&engine.Machine{Backend: engine.BackendContainer}, &clockBackend{}, p) != nil {
 		t.Error("a container's clock is set")
 	}
 	if guestClock(nil, &clockBackend{}, p) != nil {

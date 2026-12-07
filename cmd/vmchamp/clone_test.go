@@ -547,12 +547,12 @@ func TestKeepClones(t *testing.T) {
 	}
 }
 
-// rm --all without the host's engine keeps the projects on the docker
+// rm --all without the host's engine keeps the projects on the container
 // backend: their containers may be there.
 func TestKeepContainers(t *testing.T) {
 	dir := t.TempDir()
 	dock, vm := filepath.Join(dir, "d-12345678.conf"), filepath.Join(dir, "v-12345678.conf")
-	os.WriteFile(dock, []byte("backend=docker\ncpus=1\nmemory=512\n"), 0o644)
+	os.WriteFile(dock, []byte("backend=container\ncpus=1\nmemory=512\n"), 0o644)
 	os.WriteFile(vm, []byte("backend=vm\ncpus=1\nmemory=512\n"), 0o644)
 	ls := []check.Leftover{
 		{Item: check.Item{Label: "d"}, Paths: []string{"/homes/d-12345678", dock}},
@@ -560,7 +560,7 @@ func TestKeepContainers(t *testing.T) {
 		{Item: check.Item{Label: "gone"}, Paths: []string{"/homes/gone-12345678"}},
 	}
 	rest, kept := keepContainers(ls)
-	if len(rest) != 2 || rest[0].Label != "v" || rest[1].Label != "gone" || len(kept) != 1 || kept[0] != "d (docker backend)" {
+	if len(rest) != 2 || rest[0].Label != "v" || rest[1].Label != "gone" || len(kept) != 1 || kept[0] != "d (container backend)" {
 		t.Errorf("rest %v, kept %q", rest, kept)
 	}
 	// ls warns about the engine only then.

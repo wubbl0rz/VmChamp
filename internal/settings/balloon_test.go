@@ -22,7 +22,7 @@ func TestBalloon(t *testing.T) {
 	if _, err := Parse([]byte("backend=vm\ncpus=1\nmemory=512\nballoon=no\n")); err == nil {
 		t.Error("balloon=no taken")
 	}
-	c, err := Parse([]byte("backend=docker\nballoon=true\n"))
+	c, err := Parse([]byte("backend=container\nballoon=true\n"))
 	if err != nil || c.Balloon || strings.Contains(string(c.Format("/p")), "balloon") {
 		t.Errorf("container: %+v %v", c, err)
 	}

@@ -46,7 +46,7 @@ machines: each machine, sorted by name:
   - scratch: true for a scratch machine
   - dir: the project directory, none for a scratch machine
   - state: running or stopped
-  - backend: vm or docker
+  - backend: vm or container
   - other_user: true for a machine of a project you cannot read
 vmchamp unattended status <name> tells more of one machine.
 

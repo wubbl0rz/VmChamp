@@ -3057,11 +3057,11 @@ func rmAll(ctx context.Context, home string, force bool) error {
 	defer unlock()
 	// A container left out would count as no machine: its home would go.
 	// Without the host's default engine (not usable, say permission
-	// denied) the projects on the docker backend are kept instead.
+	// denied) the projects on the container backend are kept instead.
 	cs, err := engine.DockerMachines(ctx)
 	noContainers := errors.Is(err, engine.ErrDefaultEngineDown)
 	if noContainers {
-		task.Warn("the host's engine does not answer (%s): projects on the docker backend are kept", engine.DownReason(err))
+		task.Warn("the host's engine does not answer (%s): projects on the container backend are kept", engine.DownReason(err))
 	} else if err != nil {
 		return err
 	}
@@ -3200,13 +3200,13 @@ func rmAll(ctx context.Context, home string, force bool) error {
 	return nil
 }
 
-// keepContainers takes out of ls what has settings of the docker
+// keepContainers takes out of ls what has settings of the container
 // backend: without the host's engine rm --all cannot see whether its
 // container is there. It returns the rest and the labels of those kept.
 func keepContainers(ls []check.Leftover) (rest []check.Leftover, kept []string) {
 	for _, l := range ls {
 		if slices.ContainsFunc(l.Paths, dockerSettings) {
-			kept = append(kept, l.Label+" (docker backend)")
+			kept = append(kept, l.Label+" (container backend)")
 		} else {
 			rest = append(rest, l)
 		}
@@ -3214,7 +3214,7 @@ func keepContainers(ls []check.Leftover) (rest []check.Leftover, kept []string) 
 	return rest, kept
 }
 
-// dockerSettings tells whether path is a settings file of the docker
+// dockerSettings tells whether path is a settings file of the container
 // backend.
 func dockerSettings(path string) bool {
 	if !strings.HasSuffix(path, ".conf") {
@@ -3225,7 +3225,7 @@ func dockerSettings(path string) bool {
 }
 
 // anyDockerSettings tells whether a settings file in dir (project.SettingsDir)
-// is of the docker backend: a machine of it would be a container.
+// is of the container backend: a machine of it would be a container.
 func anyDockerSettings(dir string) bool {
 	confs, _ := filepath.Glob(filepath.Join(dir, "*.conf"))
 	return slices.ContainsFunc(confs, dockerSettings)

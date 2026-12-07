@@ -80,7 +80,7 @@ func TestSavedEngineUsed(t *testing.T) {
 	// Last: the run's engine as before (target pins one).
 	defer engine.UseEndpoint(engine.Endpoint{})()
 	p := &project.Project{Dir: t.TempDir(), Name: "app"}
-	s := &settings.Settings{Name: "app", Backend: engine.BackendDocker, Engine: engine.KindPodman, EngineHost: "unix:///x/podman/podman.sock"}
+	s := &settings.Settings{Name: "app", Backend: engine.BackendContainer, Engine: engine.KindPodman, EngineHost: "unix:///x/podman/podman.sock"}
 	var note strings.Builder
 	defer useEngine(p, s, &note)()
 	ep, err := engine.HostEndpoint()
@@ -169,7 +169,7 @@ func TestRecordEngine(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s := &settings.Settings{Name: "app", Backend: engine.BackendDocker}
+	s := &settings.Settings{Name: "app", Backend: engine.BackendContainer}
 	if err := recordEngine(context.Background(), p, s, path, p.Dir, false); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestRecordEngine(t *testing.T) {
 	// No machine: DOCKER_HOST's (named) alone.
 	other := &project.Project{Dir: t.TempDir(), Name: "other"}
 	opath, _ := other.SettingsFile()
-	os2 := &settings.Settings{Name: "other", Backend: engine.BackendDocker}
+	os2 := &settings.Settings{Name: "other", Backend: engine.BackendContainer}
 	if err := recordEngine(context.Background(), other, os2, opath, other.Dir, true); err != nil || os2.EngineHost != dockerHost || os2.Engine != engine.KindDocker {
 		t.Errorf("no machine: %s %s %v", os2.Engine, os2.EngineHost, err)
 	}
@@ -223,11 +223,11 @@ func TestAskEngine(t *testing.T) {
 func TestSavedEngine(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "a.conf")
-	os.WriteFile(f, []byte("backend=docker\nengine=podman\nengine_host=unix:///run/user/1/podman/podman.sock\nbogus\n"), 0o600)
+	os.WriteFile(f, []byte("backend=container\nengine=podman\nengine_host=unix:///run/user/1/podman/podman.sock\nbogus\n"), 0o600)
 	if ep, ok := savedEngine(f); !ok || ep.Host != "unix:///run/user/1/podman/podman.sock" || ep.Kind != "podman" {
 		t.Errorf("%+v %v", ep, ok)
 	}
-	os.WriteFile(f, []byte("backend=docker\nengine_host=ssh://x\n"), 0o600)
+	os.WriteFile(f, []byte("backend=container\nengine_host=ssh://x\n"), 0o600)
 	if _, ok := savedEngine(f); ok {
 		t.Error("ssh")
 	}

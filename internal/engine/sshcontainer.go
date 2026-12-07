@@ -112,7 +112,7 @@ func inspectedMachine(c *docker.Container, name string) (m Machine, ok bool) {
 	if c == nil || c.Config == nil || c.Config.Labels[DockerLabel] != "true" || strings.TrimPrefix(c.Name, "/") != name {
 		return m, false
 	}
-	m = Machine{Name: name, Image: c.Config.Image, Labels: c.Config.Labels, Backend: BackendDocker, State: containerState(c.State.Status)}
+	m = Machine{Name: name, Image: c.Config.Image, Labels: c.Config.Labels, Backend: BackendContainer, State: containerState(c.State.Status)}
 	if c.State.Status == "" && c.State.Running {
 		m.State = "running"
 	}
@@ -242,7 +242,7 @@ func rememberEngineID(ep Endpoint, id string) {
 // ContainerSSH), if it is connected already and m is a container: start
 // asked for it, so it costs nothing.
 func RememberEngine(m *Machine) {
-	if m.Backend != BackendDocker {
+	if m.Backend != BackendContainer {
 		return
 	}
 	ep, err := hostEndpoint()

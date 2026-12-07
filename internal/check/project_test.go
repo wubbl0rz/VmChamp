@@ -32,7 +32,7 @@ func TestSettingsItem(t *testing.T) {
 	if s, it := settingsItem(p); s != nil || it.Status != Fail || !strings.Contains(it.Hint, "vmchamp setup") || strings.Contains(it.Detail, "\n") {
 		t.Errorf("broken: %+v", it)
 	}
-	good := &settings.Settings{Backend: engine.BackendDocker}
+	good := &settings.Settings{Backend: engine.BackendContainer}
 	os.WriteFile(path, good.Format(p.Dir), 0o644)
 	s, it := settingsItem(p)
 	if s == nil || it.Status != OK {
@@ -58,7 +58,7 @@ func TestNetworkItem(t *testing.T) {
 		nil,
 		{Backend: engine.BackendVM, Network: engine.NetInternet},
 		{Backend: engine.BackendVM, Network: engine.NetFiltered},
-		{Backend: engine.BackendDocker, Network: engine.NetFiltered},
+		{Backend: engine.BackendContainer, Network: engine.NetFiltered},
 	} {
 		if it, ok := networkItem(s, noVsock); ok {
 			t.Errorf("%+v: %+v", s, it)

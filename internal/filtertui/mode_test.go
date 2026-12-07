@@ -125,9 +125,9 @@ func TestModeRefused(t *testing.T) {
 	if m = run(m, "m"); m.pick.on || !strings.Contains(m.warnText, "no settings yet") {
 		t.Errorf("no modes: %+v %q", m.pick, m.warnText)
 	}
-	f.err = errors.New("the backend docker has no network closed here")
+	f.err = errors.New("the backend container has no network closed here")
 	m = run(modeModel(t, f, "all", "internet", "filtered", "closed"), "m", "down", "enter")
-	if v := ansiStrip(m.View()); !strings.Contains(v, "error: the backend docker has no network closed here") || m.cfg.Mode != "filtered" {
+	if v := ansiStrip(m.View()); !strings.Contains(v, "error: the backend container has no network closed here") || m.cfg.Mode != "filtered" {
 		t.Errorf("error, mode %s:\n%s", m.cfg.Mode, v)
 	}
 }

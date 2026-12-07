@@ -29,7 +29,7 @@ func madeByLabels() map[string]string {
 
 // newerError is madeByNewer's: machine name was made by vmchamp by
 // (builtByLabel, "" unknown), of machine rev rev (container rev on
-// docker, kind says which), newer than this one's, own.
+// container, kind says which), newer than this one's, own.
 type newerError struct {
 	name, by   string
 	kind       string

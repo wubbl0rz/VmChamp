@@ -1,7 +1,7 @@
 # The settings
 setup asks these, in one form:
     name       the machine's name and ssh host
-    backend    vm: a VM of its own; docker: a container of the
+    backend    vm: a VM of its own; container: a container of the
                host's engine
     linux      the Linux and its version
     size       vm only: small, medium, large or max, cpus and
@@ -94,14 +94,14 @@ policy and container-selinux. The home is labeled user_home_t, /work
 container_file_t: you write both, and containers may mount /work
 without label=disable. sudo journalctl | grep avc: shows what it
 denied. sudo setenforce 0 makes it permissive until the next boot.
-The other Linuxes, and every Linux on docker, have no SELinux in the
+The other Linuxes, and every Linux on container, have no SELinux in the
 machine.
 
 # The backend vm
 vm is a QEMU VM that boots the distro's own kernel. It is the
 default where the host can run it. It needs /dev/kvm and an x86-64
 host (amd64), no Docker or Podman. QEMU and virtiofsd are built into
-vmchamp; it never runs the host's. On arm64 for now only docker
+vmchamp; it never runs the host's. On arm64 for now only container
 works.
 
 Its base disks are made in a QEMU builder VM that runs dockerd. Its
@@ -140,8 +140,8 @@ next start, without a new machine.
 The tools in a VM run from vmchamp's own binary, which every VM gets
 read-only at /.vmchamp/vmchamp. So they update with vmchamp.
 
-# The backend docker
-docker runs the machine as a container of the host's engine, Docker
+# The backend container
+container runs the machine as a container of the host's engine, Docker
 or Podman, for hosts that cannot run VMs. Where the host cannot,
 setup says what it lacks, as no /dev/kvm.
 
@@ -235,7 +235,7 @@ sudo yes, the default: the machine's user has sudo without a
 password.
 
 sudo no: the user has no way to root in the machine at all, on vm
-and docker alike. No sudo, no su (root has no password), none of
+and container alike. No sudo, no su (root has no password), none of
 the groups sudo, wheel, admin and docker. Every setuid and setgid
 program loses the bits, so a bug in one is no way to root either:
 sudo, su, pkexec, fusermount3, chrome-sandbox. Only the dbus helper,
@@ -248,7 +248,7 @@ A feature that puts the user in a group cannot be on: group docker
 is root by its socket. Take podman, which is rootless. Root stays
 the host's: ssh NAME.root.
 
-The gain is largest on docker, where root in the machine is root on
+The gain is largest on container, where root in the machine is root on
 the host's kernel. It could leave setuid-root files in /work or the
 home, which are the host's directories. Changing sudo makes a new
 machine: in one that had sudo, root may have left anything behind.

@@ -31,7 +31,7 @@ func SettingLabel(flag string) string { return "vmchamp." + flag }
 
 type UpOptions struct {
 	Name string // machine name
-	// Hostname is the machine's hostname, for the Docker backend; a VM
+	// Hostname is the machine's hostname, for the container backend; a VM
 	// gets it from plan.Setup.
 	Hostname string
 	Image    string            // Docker: the image in the engine
@@ -83,7 +83,7 @@ type Machine struct {
 	Labels       map[string]string `json:"labels"`
 	PortMappings []PortMapping     `json:"port_mappings"`
 	// Backend is the backend the machine runs on (BackendVM,
-	// BackendDocker), set by whoever listed it.
+	// BackendContainer), set by whoever listed it.
 	Backend string `json:"-"`
 	// Engine is the engine a container was listed on (DockerMachines);
 	// BackendOf acts on it there.

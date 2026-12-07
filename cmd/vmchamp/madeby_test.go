@@ -38,9 +38,9 @@ func TestMadeByNewer(t *testing.T) {
 			"myapp was made by vmchamp dev-3516242ab12c (machine rev " + up(rev) + ", this one has " + rev + "), this is " + this + ": install a newer vmchamp"},
 		{"newer rev, no built-by", engine.BackendVM, map[string]string{machineRevLabel: up(rev)},
 			"myapp was made by a newer vmchamp (machine rev " + up(rev) + ", this one has " + rev + "), this is " + this + ": install a newer vmchamp"},
-		{"newer container rev", engine.BackendDocker, map[string]string{machineRevLabel: rev, engine.ContainerRevLabel: up(crev), builtByLabel: "2.0.0"},
+		{"newer container rev", engine.BackendContainer, map[string]string{machineRevLabel: rev, engine.ContainerRevLabel: up(crev), builtByLabel: "2.0.0"},
 			"myapp was made by vmchamp 2.0.0, this is " + this + ": install vmchamp 2.0.0 or newer"},
-		{"older container rev", engine.BackendDocker, map[string]string{machineRevLabel: rev, engine.ContainerRevLabel: down(crev)}, ""},
+		{"older container rev", engine.BackendContainer, map[string]string{machineRevLabel: rev, engine.ContainerRevLabel: down(crev)}, ""},
 		{"container rev on a vm says nothing", engine.BackendVM, map[string]string{engine.ContainerRevLabel: up(crev)}, ""},
 		{"no number", engine.BackendVM, map[string]string{machineRevLabel: "x"}, ""},
 	} {

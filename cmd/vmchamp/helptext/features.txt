@@ -31,12 +31,12 @@ file that names a feature where it does not fit.
 start installs them once per Linux, image and set of features, into
 a cached layer. Every project with the same ones starts from it. On
 vm the layer is a qcow2 overlay of the base disk; the machine's own
-disk is an overlay of that, holding only what it writes. On docker
+disk is an overlay of that, holding only what it writes. On container
 the layer is an image on the base image.
 
 The layer is built like the image, not under the project's network
 mode. On vm it is built in a VM of its own on network internet; on
-docker in the engine's build container. A feature that writes into
+container in the engine's build container. A feature that writes into
 /home or /root fails its layer: the home in a machine is the
 host's. A service that does not start is a warning, not an error.
 
@@ -188,7 +188,8 @@ feature suggests, commented out. # after the rule says what for.
 shows it dimmed where it does not fit, with the reason and "hint".
 start refuses it there. It is not part of the layer.
   "kind"      the kinds of machine it fits: vm (its own kernel: the
-              backend vm), container (the host's: docker)
+              backend vm), container (the host's: the
+              backend container)
   "linux"     the Linuxes it fits: a family (debian, ubuntu, fedora,
               rhel, arch: all of its versions) or the name setup
               gives one, as debian-oldstable, alma9, cachyos
@@ -245,7 +246,7 @@ Its storage is on the machine's own disk, at
 host's, and on vm it is virtiofs, where Podman cannot chown. In a
 container machine it puts its storage into a volume of the
 machine's, gone with it. On a rootless Podman engine it cannot work
-in a container machine: vmchamp help setup, "The backend docker".
+in a container machine: vmchamp help setup, "The backend container".
 
 docker and podman go together in one vm machine: the docker
 command is Docker's, podman Podman's.

@@ -9,7 +9,7 @@ import (
 // a VM's neither save nor read them; settings without them are not
 // recorded yet.
 func TestEngineSettings(t *testing.T) {
-	s := &Settings{Name: "app", Backend: "docker", Network: "internet", Engine: "podman", EngineHost: "unix:///run/user/1000/podman/podman.sock"}
+	s := &Settings{Name: "app", Backend: "container", Network: "internet", Engine: "podman", EngineHost: "unix:///run/user/1000/podman/podman.sock"}
 	b := s.Format("/src/app")
 	if !strings.Contains(string(b), "\nengine=podman\nengine_host=unix:///run/user/1000/podman/podman.sock\n") {
 		t.Errorf("format:\n%s", b)
@@ -23,7 +23,7 @@ func TestEngineSettings(t *testing.T) {
 	if b := s.Format("/src/app"); strings.Contains(string(b), "engine") {
 		t.Errorf("unrecorded:\n%s", b)
 	}
-	if got, err := Parse([]byte("backend=docker\n")); err != nil || got.EngineHost != "" {
+	if got, err := Parse([]byte("backend=container\n")); err != nil || got.EngineHost != "" {
 		t.Errorf("old settings: %+v %v", got, err)
 	}
 	// A VM's: neither.
@@ -31,10 +31,10 @@ func TestEngineSettings(t *testing.T) {
 	if b := vm.Format("/x"); strings.Contains(string(b), "engine") {
 		t.Errorf("vm:\n%s", b)
 	}
-	if got, err := Parse([]byte("backend=docker\nengine=lxd\n")); err == nil {
+	if got, err := Parse([]byte("backend=container\nengine=lxd\n")); err == nil {
 		t.Errorf("engine lxd: %+v", got)
 	}
-	if got, err := Parse([]byte("backend=docker\nengine_host=ssh://h\n")); err == nil {
+	if got, err := Parse([]byte("backend=container\nengine_host=ssh://h\n")); err == nil {
 		t.Errorf("engine_host ssh: %+v", got)
 	}
 }

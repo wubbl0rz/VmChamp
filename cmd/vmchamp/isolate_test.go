@@ -109,7 +109,7 @@ func TestRulesStatus(t *testing.T) {
 // The network line names the machine's subnet when it is not netd's
 // usual one.
 func TestShowSettingsSubnet(t *testing.T) {
-	s := &settings.Settings{Backend: engine.BackendDocker, Distro: "debian", Network: engine.NetAll}
+	s := &settings.Settings{Backend: engine.BackendContainer, Distro: "debian", Network: engine.NetAll}
 	var out bytes.Buffer
 	showSettings(&out, s, nil, false, netd.Network{})
 	if strings.Contains(out.String(), "subnet") {

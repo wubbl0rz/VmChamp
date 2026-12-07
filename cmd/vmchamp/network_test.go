@@ -111,14 +111,14 @@ func savedNetwork(t *testing.T, path string) string {
 }
 
 func machine(state, network string) *engine.Machine {
-	return &engine.Machine{Name: "vmchamp-p", Backend: engine.BackendDocker, State: state,
+	return &engine.Machine{Name: "vmchamp-p", Backend: engine.BackendContainer, State: state,
 		Labels: map[string]string{engine.SettingLabel("network"): network}}
 }
 
 // vmchamp network without a mode: the head line, then after a blank line
 // the hint to start a machine that does not run.
 func TestNetworkReport(t *testing.T) {
-	p, s, _ := networkProject(t, "backend=docker\nnetwork=filtered\n")
+	p, s, _ := networkProject(t, "backend=container\nnetwork=filtered\n")
 	for m, what := range map[*engine.Machine]string{nil: "no machine yet", machine("exited", "filtered"): "the machine does not run"} {
 		var out strings.Builder
 		networkReport(context.Background(), &out, p, s, m)
@@ -137,12 +137,12 @@ func TestFilterModes(t *testing.T) {
 		backend string
 		vsock   bool
 		want    []string
-	}{{"docker", false, all}, {"docker", true, all}, {"vm", true, all}, {"vm", false, all[:3]}} {
+	}{{"container", false, all}, {"container", true, all}, {"vm", true, all}, {"vm", false, all[:3]}} {
 		if got := backendNetworks(c.backend, c.vsock); !slices.Equal(got, c.want) {
 			t.Errorf("%s vsock %t: %v", c.backend, c.vsock, got)
 		}
 	}
-	p, _, path := networkProject(t, "backend=docker\nnetwork=filtered\n")
+	p, _, path := networkProject(t, "backend=container\nnetwork=filtered\n")
 	if modes, why := filterModes(p); !slices.Equal(modes, all) || why != "" {
 		t.Errorf("docker: %v %q", modes, why)
 	}
@@ -157,7 +157,7 @@ func TestFilterModes(t *testing.T) {
 // of a running machine (it cannot switch at once).
 func TestNetworkSetNotLive(t *testing.T) {
 	ctx := context.Background()
-	p, s, path := networkProject(t, "backend=docker\nnetwork=filtered\n")
+	p, s, path := networkProject(t, "backend=container\nnetwork=filtered\n")
 	for _, m := range []*engine.Machine{nil, machine("exited", "filtered")} {
 		for _, mode := range []string{"internet", "closed", "filtered"} {
 			if err := networkSet(ctx, termOut(), p, s, m, mode); err != nil {
@@ -189,7 +189,7 @@ func TestNetworkSetNotLive(t *testing.T) {
 // setting stays either way.
 func TestNetworkForRefused(t *testing.T) {
 	ctx := context.Background()
-	p, s, path := networkProject(t, "backend=docker\nnetwork=filtered\n")
+	p, s, path := networkProject(t, "backend=container\nnetwork=filtered\n")
 	for _, c := range []struct {
 		m    *engine.Machine
 		mode string

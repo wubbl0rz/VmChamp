@@ -153,7 +153,7 @@ func TestSSHAlive(t *testing.T) {
 	}
 	// Isolated but stopped: no way in, and no engine asked.
 	if sshAlive(ctx, func(context.Context) (*engine.Machine, error) {
-		return &engine.Machine{Backend: engine.BackendDocker, State: "stopped", Labels: map[string]string{engine.SettingLabel("network"): engine.NetFiltered}}, nil
+		return &engine.Machine{Backend: engine.BackendContainer, State: "stopped", Labels: map[string]string{engine.SettingLabel("network"): engine.NetFiltered}}, nil
 	}) {
 		t.Error("stopped isolated: alive")
 	}
@@ -293,7 +293,7 @@ type slowEngine struct {
 	asks             int
 }
 
-func (*slowEngine) Caps() engine.Caps { return engine.CapsOf(engine.BackendDocker) }
+func (*slowEngine) Caps() engine.Caps { return engine.CapsOf(engine.BackendContainer) }
 
 func (f *slowEngine) next(ctx context.Context, script *[]string) (string, error) {
 	f.asks++

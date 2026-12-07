@@ -14,14 +14,14 @@ import (
 // sudo: on unless the file says sudo=false, which alone is written; the
 // machine records it (VM: a change is a new machine).
 func TestSudoSetting(t *testing.T) {
-	s, err := Parse([]byte("backend=docker\n"))
+	s, err := Parse([]byte("backend=container\n"))
 	if err != nil || s.NoSudo || s.VM()["sudo"] != "true" {
 		t.Fatalf("default: %+v %v", s, err)
 	}
 	if strings.Contains(string(s.Format("/p")), "sudo") {
 		t.Errorf("sudo=true written:\n%s", s.Format("/p"))
 	}
-	s, err = Parse([]byte("backend=docker\nsudo=false\n"))
+	s, err = Parse([]byte("backend=container\nsudo=false\n"))
 	if err != nil || !s.NoSudo || s.VM()["sudo"] != "false" {
 		t.Fatalf("sudo=false: %+v %v", s, err)
 	}
@@ -32,7 +32,7 @@ func TestSudoSetting(t *testing.T) {
 	if err != nil || !back.NoSudo {
 		t.Errorf("round trip: %+v %v", back, err)
 	}
-	if _, err := Parse([]byte("backend=docker\nsudo=maybe\n")); err == nil || !strings.Contains(err.Error(), "sudo") {
+	if _, err := Parse([]byte("backend=container\nsudo=maybe\n")); err == nil || !strings.Contains(err.Error(), "sudo") {
 		t.Errorf("sudo=maybe: %v", err)
 	}
 	vm := Settings{Backend: engine.BackendVM, CPUs: 1, MemMiB: 512, NoSudo: true}
@@ -106,7 +106,7 @@ func TestSudoRow(t *testing.T) {
 // The questions: sudo no, then docker refused until the answer is
 // without it.
 func TestAskSudo(t *testing.T) {
-	s := Settings{Backend: engine.BackendDocker, Network: engine.NetAll, Features: "docker"}
+	s := Settings{Backend: engine.BackendContainer, Network: engine.NetAll, Features: "docker"}
 	in := "\n" + // network
 		"n\n" + // sudo
 		"docker\n" + // refused
@@ -139,10 +139,10 @@ func TestNestedContainersMisfit(t *testing.T) {
 		rootless bool
 		want     string
 	}{
-		{Settings{Backend: engine.BackendDocker, Features: "build,podman"}, false, ""},
-		{Settings{Backend: engine.BackendDocker, Features: "build,podman"}, true, "feature podman does not fit a container machine on rootless Podman"},
-		{Settings{Backend: engine.BackendDocker, Features: "chrome"}, true, ""},
-		{Settings{Backend: engine.BackendDocker, Distro: "alma9", Features: "podman"}, false, ""},
+		{Settings{Backend: engine.BackendContainer, Features: "build,podman"}, false, ""},
+		{Settings{Backend: engine.BackendContainer, Features: "build,podman"}, true, "feature podman does not fit a container machine on rootless Podman"},
+		{Settings{Backend: engine.BackendContainer, Features: "chrome"}, true, ""},
+		{Settings{Backend: engine.BackendContainer, Distro: "alma9", Features: "podman"}, false, ""},
 		{Settings{Backend: engine.BackendVM, Distro: "alma8", Features: "podman"}, true, ""},
 	} {
 		err := c.s.NestedContainersMisfit(of, engine.EngineCaps{Podman: true, Rootless: c.rootless})
@@ -156,15 +156,15 @@ func TestNestedContainersMisfit(t *testing.T) {
 }
 
 // TestSudoHelp: the warning about root in the machine shows on backend
-// docker only, and the help stays short.
+// container only, and the help stays short.
 func TestSudoHelp(t *testing.T) {
-	if h := SudoHelp(engine.BackendDocker, Host{}); !strings.Contains(h, "root on the host") {
+	if h := SudoHelp(engine.BackendContainer, Host{}); !strings.Contains(h, "root on the host") {
 		t.Errorf("docker: %q lacks the warning", h)
 	}
 	if h := SudoHelp(engine.BackendVM, Host{}); strings.Contains(h, "Docker") {
 		t.Errorf("vm: %q has the docker warning", h)
 	}
-	for _, h := range []string{networkHelp, SudoHelp(engine.BackendDocker, Host{})} {
+	for _, h := range []string{networkHelp, SudoHelp(engine.BackendContainer, Host{})} {
 		if len([]rune(h)) > 160 {
 			t.Errorf("help of %d chars, want at most two lines: %q", len([]rune(h)), h)
 		}

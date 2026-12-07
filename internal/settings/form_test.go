@@ -87,7 +87,7 @@ func TestRows(t *testing.T) {
 
 // Every row's ←→ stop at its first and last value: a yes/no row's ←
 // is no, → yes, space the other; clipboard goes no, quiet, yes; the
-// backend vm, docker; from the first or last linux, version, size,
+// backend vm, container; from the first or last linux, version, size,
 // cpus (1, the host's), memory (the least, the host's cap) and disk
 // (the least, MaxDiskGiB) a step further changes nothing.
 func TestRowStops(t *testing.T) {
@@ -159,7 +159,7 @@ func TestRowStops(t *testing.T) {
 	for _, step := range []struct {
 		d    int
 		want string
-	}{{-1, "vm"}, {1, "docker"}, {1, "docker"}, {0, "docker"}, {-1, "vm"}} {
+	}{{-1, "vm"}, {1, "container"}, {1, "container"}, {0, "container"}, {-1, "vm"}} {
 		if backend.Move(step.d); s.Backend != step.want {
 			t.Errorf("backend: Move(%d) %s, want %s", step.d, s.Backend, step.want)
 		}
@@ -271,48 +271,48 @@ func TestNetworkRow(t *testing.T) {
 	}
 	network.Move(1) // back to internet
 	// A container has internet too: it stays.
-	if backend.Move(1); s.Backend != engine.BackendDocker || s.Network != engine.NetInternet {
-		t.Errorf("to docker: %s %q", s.Backend, s.Network)
+	if backend.Move(1); s.Backend != engine.BackendContainer || s.Network != engine.NetInternet {
+		t.Errorf("to container: %s %q", s.Backend, s.Network)
 	}
 	for _, want := range []string{"filtered", "closed", "closed"} {
 		if network.Move(1); s.Network != want {
-			t.Errorf("docker → %q, want %q", s.Network, want)
+			t.Errorf("container → %q, want %q", s.Network, want)
 		}
 	}
 	for _, want := range []string{"filtered", "internet", "all", "all"} {
 		if network.Move(-1); s.Network != want {
-			t.Errorf("docker ← %q, want %q", s.Network, want)
+			t.Errorf("container ← %q, want %q", s.Network, want)
 		}
 	}
 	if err := network.Set("internet"); err != nil || s.Network != engine.NetInternet {
-		t.Errorf("docker internet: %q, %v", s.Network, err)
+		t.Errorf("container internet: %q, %v", s.Network, err)
 	}
 	network.Set("closed")
 	if err := network.Set("nope"); err == nil || s.Network != engine.NetClosed {
-		t.Errorf("docker nope: %q, %v", s.Network, err)
+		t.Errorf("container nope: %q, %v", s.Network, err)
 	}
 	// closed stays across the backends.
 	if err := backend.Set("vm"); err != nil || s.Network != engine.NetClosed {
 		t.Errorf("closed to vm: %q, %v", s.Network, err)
 	}
-	if err := backend.Set("docker"); err != nil || s.Network != engine.NetClosed {
-		t.Errorf("closed to docker: %q, %v", s.Network, err)
+	if err := backend.Set("container"); err != nil || s.Network != engine.NetClosed {
+		t.Errorf("closed to container: %q, %v", s.Network, err)
 	}
 	if err := network.Set(" Filtered "); err != nil || s.Network != engine.NetFiltered {
 		t.Errorf("typed filtered: %q, %v", s.Network, err)
 	}
-	// Back to vm, the network stays; internet too, to docker.
+	// Back to vm, the network stays; internet too, to container.
 	if err := backend.Set("vm"); err != nil || s.Network != engine.NetFiltered {
 		t.Errorf("to vm: %q, %v", s.Network, err)
 	}
 	if err := network.Set("internet"); err != nil || s.Network != engine.NetInternet {
 		t.Errorf("vm internet: %q, %v", s.Network, err)
 	}
-	if err := backend.Set("docker"); err != nil || s.Network != engine.NetInternet {
-		t.Errorf("typed docker: %q, %v", s.Network, err)
+	if err := backend.Set("container"); err != nil || s.Network != engine.NetInternet {
+		t.Errorf("typed container: %q, %v", s.Network, err)
 	}
 	// kvm is no backend any more.
-	if err := backend.Set("kvm"); err == nil || s.Backend != engine.BackendDocker {
+	if err := backend.Set("kvm"); err == nil || s.Backend != engine.BackendContainer {
 		t.Errorf("kvm: %s, %v", s.Backend, err)
 	}
 }
@@ -322,12 +322,12 @@ func TestNetworkRow(t *testing.T) {
 func TestVMBackendRow(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384, Engine: true}
 	s := Proposal(Defaults(h), h)
-	if s.Backend != engine.BackendDocker {
+	if s.Backend != engine.BackendContainer {
 		t.Errorf("without VMs: %s", s.Backend)
 	}
 	rows := Rows(&s, h)
 	if r := rowNamed(rows, "backend"); r.Set != nil {
-		if err := r.Set("vm"); err == nil || s.Backend != engine.BackendDocker {
+		if err := r.Set("vm"); err == nil || s.Backend != engine.BackendContainer {
 			t.Errorf("vm without VMs: %s, %v", s.Backend, err)
 		}
 	}
@@ -338,7 +338,7 @@ func TestVMBackendRow(t *testing.T) {
 	if s.Backend != engine.BackendVM || s.Network != engine.NetInternet || network.Note() != "closed needs vhost-device-vsock" {
 		t.Errorf("vm without vsock: %s %q, note %q", s.Backend, s.Network, network.Note())
 	}
-	if err := backend.Set("docker"); err != nil {
+	if err := backend.Set("container"); err != nil {
 		t.Fatal(err)
 	}
 	if err := network.Set("closed"); err != nil {
@@ -378,9 +378,9 @@ func TestHostBackends(t *testing.T) {
 		h    Host
 		want string
 	}{
-		{Host{}, "docker"},
-		{Host{VMs: true}, "vm docker"},
-		{Host{Engine: true}, "docker"},
+		{Host{}, "container"},
+		{Host{VMs: true}, "vm container"},
+		{Host{Engine: true}, "container"},
 	} {
 		if got := strings.Join(tc.h.Backends(), " "); got != tc.want {
 			t.Errorf("%+v: %s, want %s", tc.h, got, tc.want)
@@ -391,7 +391,7 @@ func TestHostBackends(t *testing.T) {
 	}
 }
 
-// DefaultBackend: vm where it runs (whatever the engine), else docker.
+// DefaultBackend: vm where it runs (whatever the engine), else container.
 func TestDefaultBackend(t *testing.T) {
 	for _, tc := range []struct {
 		h    Host
@@ -400,9 +400,9 @@ func TestDefaultBackend(t *testing.T) {
 		{Host{VMs: true, Engine: true}, engine.BackendVM},
 		{Host{VMs: true}, engine.BackendVM},
 		{Host{VMs: true, Vsock: true}, engine.BackendVM},
-		{Host{Engine: true, NoVMs: "no /dev/kvm"}, engine.BackendDocker},
-		{Host{Engine: true, NoVMs: "no QEMU 7.2 or newer (this vmchamp has none built in for linux/arm64)"}, engine.BackendDocker},
-		{Host{}, engine.BackendDocker},
+		{Host{Engine: true, NoVMs: "no /dev/kvm"}, engine.BackendContainer},
+		{Host{Engine: true, NoVMs: "no QEMU 7.2 or newer (this vmchamp has none built in for linux/arm64)"}, engine.BackendContainer},
+		{Host{}, engine.BackendContainer},
 	} {
 		if got := DefaultBackend(tc.h); got != tc.want {
 			t.Errorf("%+v: %s, want %s", tc.h, got, tc.want)
@@ -496,7 +496,7 @@ func TestFeatureRows(t *testing.T) {
 }
 
 // The form's own rows are those Ask asks, then advanced: a Sub of the
-// rest; a vm's are hidden there on docker.
+// rest; a vm's are hidden there on container.
 func TestAdvancedRows(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384, GitName: "A", GitEmail: "a@b", VMs: true, Engine: true, Git: true,
 		Features: []FeatureChoice{{Name: "build", Summary: "b"}}}
@@ -520,23 +520,23 @@ func TestAdvancedRows(t *testing.T) {
 	if !strings.Contains(adv.HelpFn(), "cpus, memory, disk, git, ssh_agent, nested, clone, clipboard") {
 		t.Errorf("vm: advanced help %q", adv.HelpFn())
 	}
-	if err := rowNamed(rows, "backend").Set("docker"); err != nil {
+	if err := rowNamed(rows, "backend").Set("container"); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := labels(rows), []string{"backend", "linux", "version", "network", "sudo", "features", "advanced"}; !slices.Equal(got, want) {
-		t.Errorf("docker: rows %q, want %q", got, want)
+		t.Errorf("container: rows %q, want %q", got, want)
 	}
 	if got, want := labels(adv.Sub), []string{"git", "ssh_agent", "clone", "clipboard"}; !slices.Equal(got, want) {
-		t.Errorf("docker: advanced %q, want %q", got, want)
+		t.Errorf("container: advanced %q, want %q", got, want)
 	}
 	if strings.Contains(adv.HelpFn(), "nested") {
-		t.Errorf("docker: advanced help %q", adv.HelpFn())
+		t.Errorf("container: advanced help %q", adv.HelpFn())
 	}
 }
 
 // advanced sums up what differs from the defaults: "default", else how
 // many and which; a preset size is no change, cpus and memory of no
-// preset are; a vm's do not count on docker.
+// preset are; a vm's do not count on container.
 func TestAdvancedSummary(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384, GitName: "A", GitEmail: "a@b", VMs: true, Engine: true, Git: true}
 	s := Proposal(Defaults(h), h)
@@ -556,8 +556,8 @@ func TestAdvancedSummary(t *testing.T) {
 	if v := adv.Value(); v != "7 changed · cpus 6, disk 200 GiB, git no, ssh_agent yes, nested yes, clone yes, clipboard no" {
 		t.Errorf("all: %q", v)
 	}
-	s.Backend = engine.BackendDocker
+	s.Backend = engine.BackendContainer
 	if v := adv.Value(); v != "4 changed · git no, ssh_agent yes, clone yes, clipboard no" {
-		t.Errorf("docker: %q", v)
+		t.Errorf("container: %q", v)
 	}
 }

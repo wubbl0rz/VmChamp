@@ -86,7 +86,7 @@ func saveAs(t *testing.T, p *project.Project) {
 	if where == "" {
 		where = "the scratch machine " + p.Name
 	}
-	if err := (&settings.Settings{Name: p.Name, Backend: engine.BackendDocker, Distro: "debian"}).Save(path, where); err != nil {
+	if err := (&settings.Settings{Name: p.Name, Backend: engine.BackendContainer, Distro: "debian"}).Save(path, where); err != nil {
 		t.Fatal(err)
 	}
 }

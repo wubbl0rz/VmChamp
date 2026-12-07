@@ -407,13 +407,13 @@ func TestNetworkOK(t *testing.T) {
 	if err := NetworkOK(BackendVM, NetClosed); (err == nil) != HasVsock() {
 		t.Errorf("vm closed (vsock %v): %v", HasVsock(), err)
 	}
-	if err := NetworkOK(BackendDocker, NetClosed); err != nil {
+	if err := NetworkOK(BackendContainer, NetClosed); err != nil {
 		t.Errorf("docker closed: %v", err)
 	}
 	if got := ClosedNeeds(BackendVM, false); got != "closed needs vhost-device-vsock" {
 		t.Errorf("ClosedNeeds vm: %q", got)
 	}
-	if got := ClosedNeeds(BackendVM, true) + ClosedNeeds(BackendDocker, false); got != "" {
+	if got := ClosedNeeds(BackendVM, true) + ClosedNeeds(BackendContainer, false); got != "" {
 		t.Errorf("ClosedNeeds: %q", got)
 	}
 }

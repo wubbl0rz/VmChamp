@@ -146,7 +146,7 @@ func dockerOnlyStory(t *testing.T, img string) {
 	if err != nil || strings.TrimSpace(out) != mark {
 		t.Errorf("ssh from the box: %v, want %q\n%s", err, mark, indent(out))
 	}
-	if st := b.stateJSON(t); st.State != "running" || st.Backend != "docker" {
+	if st := b.stateJSON(t); st.State != "running" || st.Backend != engine.BackendContainer {
 		t.Errorf("unattended status in the box: %+v", st)
 	}
 

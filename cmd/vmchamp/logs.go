@@ -475,7 +475,7 @@ func logLabel(name string) string {
 // machineThere returns whether p's own machine is there, on either
 // backend. When it is not found and a
 // backend failed to answer, that is the error: not a machine gone. The
-// host's engine counts only for backend docker (p's at the start): one
+// host's engine counts only for backend container (p's at the start): one
 // that does not answer (no permission, say) does not keep a VM's logs
 // from stopping.
 func machineThere(p *project.Project, backend string) func(ctx context.Context) (bool, error) {

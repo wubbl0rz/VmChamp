@@ -30,7 +30,7 @@ func TestNetworkSetOutput(t *testing.T) {
 	ctx := context.Background()
 	for _, quiet := range []bool{false, true} {
 		for _, c := range networkSetCases {
-			p, s, _ := networkProject(t, "backend=docker\nnetwork="+c.from+"\n")
+			p, s, _ := networkProject(t, "backend=container\nnetwork="+c.from+"\n")
 			want := strings.NewReplacer("NAME", p.Name, "DIR", p.Dir).Replace(c.want)
 			var w strings.Builder
 			stdout := stdoutOf(t, func() error {

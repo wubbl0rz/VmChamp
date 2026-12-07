@@ -79,7 +79,7 @@ func TestCrashTail(t *testing.T) {
 	for _, m := range []*engine.Machine{
 		{Name: "clean-0123abcd", State: "stopped", Backend: engine.BackendVM},
 		{Name: "crash-0123abcd", State: "running", Backend: engine.BackendVM},
-		{Name: "crash-0123abcd", State: "stopped", Backend: engine.BackendDocker},
+		{Name: "crash-0123abcd", State: "stopped", Backend: engine.BackendContainer},
 		{Name: "none-0123abcd", State: "stopped", Backend: engine.BackendVM},
 	} {
 		if tail := crashTail(m); tail != nil {

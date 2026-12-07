@@ -45,7 +45,7 @@ func TestContainerRunDirStable(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	t.Setenv("TMPDIR", t.TempDir())
 	netdLabels := map[string]string{SettingLabel("network"): NetInternet}
-	m := Machine{Name: "vmchamp-p", State: "running", Labels: netdLabels, Backend: BackendDocker}
+	m := Machine{Name: "vmchamp-p", State: "running", Labels: netdLabels, Backend: BackendContainer}
 	netdPorts(&m, "docker:x")
 	if m.NetdDown || m.SSHPort() != p {
 		t.Errorf("from another runtime dir: NetdDown %v, port %d, want %d", m.NetdDown, m.SSHPort(), p)
