@@ -12,6 +12,7 @@
 # release.sh runs it; it also runs on its own:
 #
 #   tools/sources.sh <version> [outdir]    (default outdir: build/release/v<version>)
+#   tools/sources.sh --check <version>     only checks what a run needs
 #
 # What goes in follows the VERSIONS of the bundle that is embedded
 # (internal/engine/vmassets/vmassets-amd64.tar.xz, else the recorded
@@ -32,7 +33,24 @@ die() {
 	exit 1
 }
 
-[ $# -ge 1 ] || die "usage: tools/sources.sh <version> [outdir]"
+# --check: only what a run needs (tools, docker or podman, THIRD-PARTY.md
+# up to date, the hosts it downloads from answering), all problems at
+# once, git-style on stdout; nothing is downloaded or written.
+check=
+if [ "${1:-}" = --check ]; then
+	check=1
+	shift
+fi
+errs=
+# problem <message> <fix>: fatal, but noted and gone on with in --check.
+problem() {
+	[ -n "$check" ] || die "$1 ($2)"
+	errs="${errs}error: $1
+  $2
+"
+}
+
+[ $# -ge 1 ] || die "usage: tools/sources.sh [--check] <version> [outdir]"
 version=$1
 out=${2:-build/release/v$version}
 arch=amd64
@@ -41,11 +59,11 @@ work=${VMCHAMP_SOURCES_WORK:-build/sources}
 case $work in /*) ;; *) work=$root/$work ;; esac
 case $out in /*) ;; *) out=$root/$out ;; esac
 for t in bash curl git tar xz sha256sum sha512sum timeout; do
-	command -v $t >/dev/null || die "needs $t"
+	command -v $t >/dev/null || problem "no $t" "install $t"
 done
-bash=$(command -v bash)
-[ -f LICENSE ] || die "no LICENSE"
-[ -f THIRD-PARTY.md ] || die "no THIRD-PARTY.md"
+bash=$(command -v bash || echo bash)
+[ -f LICENSE ] || problem "no LICENSE" "restore it: git checkout LICENSE"
+[ -f THIRD-PARTY.md ] || problem "no THIRD-PARTY.md" "restore it: git checkout THIRD-PARTY.md"
 
 engine=${VMASSETS_ENGINE:-}
 if [ -z "$engine" ]; then
@@ -54,24 +72,27 @@ if [ -z "$engine" ]; then
 	elif command -v podman >/dev/null; then
 		engine=podman
 	else
-		die "needs docker or podman (or VMASSETS_ENGINE) for cargo vendor"
+		problem "no docker or podman for cargo vendor (tools/sources.sh)" \
+			"install one, start docker, or set VMASSETS_ENGINE"
 	fi
 fi
 
 dl=$work/dl
 name=vmchamp-$version-sources
 stage=$work/stage/$name
-rm -rf "$work/stage" "$work/tmp" "$work"/APKINDEX-v*
-mkdir -p "$dl" "$stage" "$work/tmp" "$work/cargo" "$out"
 
-# The VERSIONS of what is embedded.
-versions=$work/VERSIONS
+# The VERSIONS of what is embedded: the bundle's, when it is the
+# recorded one (tools/vmassets.sh puts it there), else the record (the
+# same text: tools/qemu-static/build.sh checks that).
+versions=$qs/vmassets-$arch.versions
 bundle=internal/engine/vmassets/vmassets-$arch.tar.xz
-if [ -f "$bundle" ]; then
-	tar -xOJf "$bundle" VERSIONS >"$versions"
-else
-	cp "$qs/vmassets-$arch.versions" "$versions"
+if [ -z "$check" ] && [ -f "$bundle" ] &&
+	[ "$(sha256sum "$bundle" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$qs/vmassets-$arch.sha256")" ]; then
+	mkdir -p "$work"
+	tar -xOJf "$bundle" VERSIONS >"$work/VERSIONS"
+	versions=$work/VERSIONS
 fi
+[ -f "$versions" ] || die "no $versions"
 field() { # field <first word> <n>: the n-th word of that VERSIONS line
 	awk -v k="$1" -v n="$2" '$1 == k { print $n; exit }' "$versions"
 }
@@ -85,11 +106,67 @@ for v in qemu_version qemu_sha256 virtiofsd_tag virtiofsd_commit vsock_commit ru
 	eval "[ -n \"\$$v\" ]" || die "VERSIONS has no $v"
 done
 
-# THIRD-PARTY.md names the versions embedded.
+# The LGPL libraries linked statically into the binaries: their aport
+# (APKBUILD, patches) at the aports commit that built the version in
+# VERSIONS, and their distfiles. <origin>:<a package of it in VERSIONS>:<stage>
+# (stage: the "# ..." section of VERSIONS: apk = qemu, virtiofsd).
+# alpine_named: linked too, but permissive (or GCC's, with its runtime
+# library exception): not shipped, only checked to be in THIRD-PARTY.md.
+# The build installs libffi and util-linux too; QEMU links neither (no
+# gobject, and no gio, which would pull in libmount and libblkid).
+alpine_pkgs="glib:glib-static:apk gettext:gettext-static:apk
+libseccomp:libseccomp-static:apk
+libseccomp:libseccomp-static:virtiofsd libcap-ng:libcap-ng-static:virtiofsd"
+alpine_named="musl:musl-dev:apk pcre2:pcre2-static:apk zlib:zlib-static:apk
+pixman:pixman-static:apk gcc:libgcc-static:apk"
+section() { # section <stage>: the lines of that VERSIONS section
+	awk -v s="$1" '/^# / { w = $2; sub(/,$/, "", w); on = (w == s) } on && !/^#/' "$versions"
+}
+# pkg_version <spec>: sets origin, pkg, pv (<ver>-rN) and rel (3.25) of
+# a spec; notes it in $stale if THIRD-PARTY.md does not name it.
+pkg_version() {
+	origin=${1%%:*}
+	rest=${1#*:}
+	pkg=${rest%%:*}
+	sec=${rest#*:}
+	pv=$(section "$sec" | sed -n "s/^$pkg-\([0-9].*-r[0-9]*\)\$/\1/p")
+	rel=$(section "$sec" | sed -n 's/^alpine-release-\([0-9]*\.[0-9]*\)\..*/\1/p')
+	[ -n "$pv" ] && [ -n "$rel" ] || die "VERSIONS: no $pkg or alpine-release in section $sec"
+	grep -qF "$origin $pv (" THIRD-PARTY.md 2>/dev/null || stale="$stale $origin-$pv"
+}
+
+# THIRD-PARTY.md names the versions embedded: checked first, before
+# anything is downloaded.
 stale=
 for v in "$qemu_version" "$virtiofsd_tag" "$vsock_commit" "Rust $(awk '$1 == "rustc" { print $2; exit }' "$versions")"; do
-	grep -qF "$v" THIRD-PARTY.md || stale="$stale $v"
+	grep -qF "$v" THIRD-PARTY.md 2>/dev/null || stale="$stale $v"
 done
+for spec in $alpine_named $alpine_pkgs; do
+	pkg_version "$spec"
+done
+[ -z "$stale" ] || problem "THIRD-PARTY.md does not name:$stale" "update THIRD-PARTY.md to $versions"
+
+if [ -n "$check" ]; then
+	# Every host a run downloads from answers (any HTTP status will do);
+	# the Rust image comes through the engine.
+	down=
+	for h in download.qemu.org gitlab.com gitlab.alpinelinux.org dl-cdn.alpinelinux.org \
+		distfiles.alpinelinux.org index.crates.io static.crates.io; do
+		code=$(curl -s -o /dev/null -I --connect-timeout 10 --max-time 20 -w '%{http_code}' "https://$h/" 2>/dev/null) || true
+		[ "${code:-000}" != 000 ] || down="$down $h"
+	done
+	[ -z "$down" ] || problem "no answer from:$down (tools/sources.sh downloads from them)" \
+		"check the network (a filtered machine: allow these hosts)"
+	if [ -n "$errs" ]; then
+		printf '%s' "$errs"
+		exit 1
+	fi
+	echo "qemu $qemu_version, virtiofsd $virtiofsd_tag, $engine for cargo vendor, its hosts answer"
+	exit 0
+fi
+
+rm -rf "$work/stage" "$work/tmp" "$work"/APKINDEX-v*
+mkdir -p "$dl" "$stage" "$work/tmp" "$work/cargo" "$out"
 
 # Every network step is time-boxed: a mirror that hangs fails the run
 # instead of stalling it. get <url> <file>: one download, at most 5 min.
@@ -158,38 +235,8 @@ timeout 300 git clone -q -c advice.detachedHead=false --depth 1 --branch "$virti
 rm -rf "$d/.git"
 cargo_vendor "$d"
 
-# 3. The LGPL libraries linked statically into the binaries: their aport
-# (APKBUILD, patches) at the aports commit that built the version in
-# VERSIONS, and their distfiles. <origin>:<a package of it in VERSIONS>:<stage>
-# (stage: the "# ..." section of VERSIONS: apk = qemu, virtiofsd).
-# alpine_named: linked too, but permissive (or GCC's, with its runtime
-# library exception): not shipped, only checked to be in THIRD-PARTY.md.
-# The build installs libffi and util-linux too; QEMU links neither (no
-# gobject, and no gio, which would pull in libmount and libblkid).
+# 3. The LGPL libraries linked statically (alpine_pkgs above).
 api=https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository
-alpine_pkgs="glib:glib-static:apk gettext:gettext-static:apk
-libseccomp:libseccomp-static:apk
-libseccomp:libseccomp-static:virtiofsd libcap-ng:libcap-ng-static:virtiofsd"
-alpine_named="musl:musl-dev:apk pcre2:pcre2-static:apk zlib:zlib-static:apk
-pixman:pixman-static:apk gcc:libgcc-static:apk"
-section() { # section <stage>: the lines of that VERSIONS section
-	awk -v s="$1" '/^# / { w = $2; sub(/,$/, "", w); on = (w == s) } on && !/^#/' "$versions"
-}
-# pkg_version <spec>: sets origin, pkg, pv (<ver>-rN) and rel (3.25) of
-# a spec; notes it in $stale if THIRD-PARTY.md does not name it.
-pkg_version() {
-	origin=${1%%:*}
-	rest=${1#*:}
-	pkg=${rest%%:*}
-	sec=${rest#*:}
-	pv=$(section "$sec" | sed -n "s/^$pkg-\([0-9].*-r[0-9]*\)\$/\1/p")
-	rel=$(section "$sec" | sed -n 's/^alpine-release-\([0-9]*\.[0-9]*\)\..*/\1/p')
-	[ -n "$pv" ] && [ -n "$rel" ] || die "VERSIONS: no $pkg or alpine-release in section $sec"
-	grep -qF "$origin $pv (" THIRD-PARTY.md || stale="$stale $origin-$pv"
-}
-for spec in $alpine_named; do
-	pkg_version "$spec"
-done
 # aport_commit <origin> <release> <pkg> <ver-rN>: the aports commit that
 # built that package version. Alpine's APKINDEX records it (c:) for the
 # versions in the repository; for one that is no longer there, the
@@ -272,7 +319,6 @@ for spec in $alpine_pkgs; do
 	done
 done
 [ -z "$missing" ] || die "no aport found for:$missing"
-[ -z "$stale" ] || die "THIRD-PARTY.md does not name:$stale (update it to VERSIONS)"
 
 # 4. The license texts and the notes.
 cp LICENSE THIRD-PARTY.md "$stage/"
@@ -331,13 +377,17 @@ from here instead: cargo build --offline --config cargo-vendor.toml, with
 the RUSTFLAGS and LIBSECCOMP_*/LIBCAPNG_* of the Dockerfile.
 EOF
 
-# 5. Pack: sorted, no owners, one mtime, one xz thread.
+# 5. Pack: sorted, no owners, one mtime. xz in threaded mode with a fixed
+# block size: its output does not depend on the number of threads (-T0:
+# all cores; -T1 would be the single-threaded mode, other bytes), and it
+# is about 4 times faster than -T1 on 15 cores. XZ_DEFAULTS and XZ_OPT
+# are dropped: they could change the bytes.
 tarball=$out/$name.tar.xz
 echo "sources.sh: packing $tarball"
 tar -C "$work/stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
 	--mode='u+rwX,go+rX,go-w' --format=posix \
 	--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime \
-	-cf - "$name" | xz -6 -T1 -c >"$tarball.part"
+	-cf - "$name" | env -u XZ_DEFAULTS -u XZ_OPT xz -6 -T0 --block-size=16MiB -c >"$tarball.part"
 mv "$tarball.part" "$tarball"
 rm -rf "$work/stage" "$work/tmp" "$work"/APKINDEX-v*
 ls -l "$tarball"

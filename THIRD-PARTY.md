@@ -30,7 +30,8 @@ Library Exception. All of these are public at the versions in
 what is in it and why; `tools/qemu-static/` is how the binaries are
 built. The bundle itself is a release asset too,
 `vmassets-amd64.tar.xz` (in the signed `SHA256SUMS`); `build.sh`
-downloads it and checks it against the recorded
+(`tools/vmassets.sh`) downloads it, or cuts it out of a release's
+binary, and checks it against the recorded
 `tools/qemu-static/vmassets-amd64.sha256`, or builds it with
 `VMASSETS_BUILD=1 ./build.sh`.
 
