@@ -1673,9 +1673,14 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (
 		propose.CPUs, propose.MemMiB = small.CPUs, small.MemMiB
 	}
 	s := propose
-	ms, err, _ := installedMachines(ctx)
+	ms, err, cerr := installedMachines(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if cerr == nil {
+		// The engine answered (if there is one): what it is, for what
+		// does not fit a container machine there and the sudo help.
+		h.SetEngineKind(ctx)
 	}
 	fixed := nameFixed(p, cur != nil, ms)
 	name, taken := p.Name, nameTaken(p, ms)
@@ -1744,11 +1749,8 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (
 	if !h.Git {
 		s.Clone = false // the form locks it
 	}
-	if err := s.NoSudoConflict(h.GroupsOf); err != nil {
+	if err := s.SaveMisfit(h); err != nil {
 		return nil, err // the form and the questions refuse it already
-	}
-	if err := s.FeatureMisfit(h.RequiresOf); err != nil {
-		return nil, err // the form and the questions too
 	}
 	if err := s.Save(path, where); err != nil {
 		return nil, err

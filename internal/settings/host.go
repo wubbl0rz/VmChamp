@@ -37,12 +37,31 @@ type Host struct {
 	// Engine: the host has a container engine (engine.HasEngine), for
 	// containers and to build images in.
 	Engine bool
+	// EnginePodman, EngineRootless: what the engine is, Podman and
+	// rootless (engine.EngineKindOf); both false when not known (no
+	// engine, or it did not answer: taken as rootful Docker). Not
+	// DetectHost's: setup asks the engine (SetEngineKind).
+	EnginePodman, EngineRootless bool
 	// Git: the project's directory is a git repo, which clone needs
 	// (Settings.Clone). Not DetectHost's: the caller sets it.
 	Git bool
 	// Features are those setup offers (FeatureChoices).
 	Features []FeatureChoice
 }
+
+// SetEngineKind asks this run's engine what it is (EnginePodman,
+// EngineRootless), when h has one (Engine): for what does not fit a
+// container machine on rootless Podman (NestedContainersMisfit) and
+// the sudo help's warning on a rootful engine (SudoHelp).
+func (h *Host) SetEngineKind(ctx context.Context) {
+	if h.Engine {
+		h.EnginePodman, h.EngineRootless, _ = engine.EngineKindOf(ctx)
+	}
+}
+
+// RootlessPodman tells whether h's engine is rootless Podman, as far as
+// setup asked it (SetEngineKind).
+func (h Host) RootlessPodman() bool { return h.EnginePodman && h.EngineRootless }
 
 // NoMachines tells whether no machine can run on h: no VMs, no engine.
 func (h Host) NoMachines() bool { return !h.VMs && !h.Engine }

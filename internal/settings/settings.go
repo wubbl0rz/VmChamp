@@ -493,14 +493,22 @@ func (s *Settings) NestedContainersMisfit(of guest.Lookup, rootlessPodman bool) 
 	}
 	for _, n := range s.FeatureNames() {
 		r, _ := of(n)
-		if r == nil || !r.UserNS || !r.Setuid {
-			continue
-		}
-		if rootlessPodman {
-			return fmt.Errorf("feature %s does not fit a container machine on rootless Podman: rootless containers in it would need subordinate ids its user namespace does not have; use rootful Docker or the vm backend, or turn %s off, in vmchamp setup", n, n)
+		if why := nestedContainersWhy(s.Backend, r, rootlessPodman); why != "" {
+			return fmt.Errorf("feature %s does not fit %s, or turn %s off, in vmchamp setup", n, why, n)
 		}
 	}
 	return nil
+}
+
+// nestedContainersWhy says why a feature (where it fits: r) cannot be in
+// a machine of backend on a rootless Podman engine (rootlessPodman), ""
+// if it can (NestedContainersMisfit): setup's form and questions show
+// it as start refuses it.
+func nestedContainersWhy(backend string, r *guest.Requires, rootlessPodman bool) string {
+	if backend != engine.BackendDocker || !rootlessPodman || r == nil || !r.UserNS || !r.Setuid {
+		return ""
+	}
+	return "a container machine on rootless Podman: rootless containers in it would need subordinate ids its user namespace does not have; use rootful Docker or the vm backend"
 }
 
 // Machine is what features' requires are checked against: s's

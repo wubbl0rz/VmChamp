@@ -155,7 +155,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 			},
 		},
 		{
-			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) }, HelpFn: func() string { return SudoHelp(s.Backend) },
+			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) }, HelpFn: func() string { return SudoHelp(s.Backend, h) },
 			Move: func(d int) {
 				s.NoSudo = !toggle(!s.NoSudo, d)
 				if s.NoSudo {
@@ -348,16 +348,42 @@ func (h Host) RequiresOf(n string) (*guest.Requires, bool) {
 	return nil, false
 }
 
+// engineMisfit says why a feature (where it fits: r) cannot be on a
+// machine of backend on h's engine, "" if it can: one for rootless
+// containers not in a container machine on rootless Podman
+// (NestedContainersMisfit, which start refuses).
+func (h Host) engineMisfit(backend string, r *guest.Requires) string {
+	if why := nestedContainersWhy(backend, r, h.RootlessPodman()); why != "" {
+		return "not in " + why
+	}
+	return ""
+}
+
+// SaveMisfit says why setup cannot save s on h, nil if it can: a feature
+// that cannot be on without sudo (NoSudoConflict), that does not fit s's
+// machine (FeatureMisfit) or h's engine (NestedContainersMisfit). The
+// form and the questions refuse these already.
+func (s *Settings) SaveMisfit(h Host) error {
+	if err := s.NoSudoConflict(h.GroupsOf); err != nil {
+		return err
+	}
+	if err := s.FeatureMisfit(h.RequiresOf); err != nil {
+		return err
+	}
+	return s.NestedContainersMisfit(h.RequiresOf, h.RootlessPodman())
+}
+
 // dropMisfitFeatures takes the features out of s that do not fit its
-// backend and Linux or lack what they need (FeatureMisfit), after one of
-// those changed: a feature switched off takes those that need it with
-// it at once (and those that need those). It never switches one on.
+// backend and Linux or lack what they need (FeatureMisfit), or do not
+// fit h's engine (engineMisfit), after one of those changed: a feature
+// switched off takes those that need it with it at once (and those that
+// need those). It never switches one on.
 func (s *Settings) dropMisfitFeatures(h Host) {
 	for {
 		m := s.Machine()
 		fs := slices.DeleteFunc(s.FeatureNames(), func(n string) bool {
 			r, _ := h.RequiresOf(n)
-			return r.Misfit(m, h.RequiresOf) != ""
+			return r.Misfit(m, h.RequiresOf) != "" || h.engineMisfit(s.Backend, r) != ""
 		})
 		if len(fs) == len(m.Features) {
 			return
@@ -404,6 +430,9 @@ func featureRows(s *Settings, h Host) []ui.Row {
 			return err
 		}
 		if err := try.FeatureMisfit(h.RequiresOf); err != nil {
+			return err
+		}
+		if err := try.NestedContainersMisfit(h.RequiresOf, h.RootlessPodman()); err != nil {
 			return err
 		}
 		s.Features = strings.Join(fs, ",")
@@ -470,6 +499,9 @@ func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui
 			if why := c.Requires.Misfit(s.Machine(), h.RequiresOf); why != "" {
 				return "does not fit: " + why
 			}
+			if why := h.engineMisfit(s.Backend, c.Requires); why != "" {
+				return "does not fit: " + why
+			}
 			return c.Summary
 		},
 		Help: help,
@@ -478,6 +510,9 @@ func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui
 				return ""
 			}
 			if why := c.Requires.Possible(s.Backend, s.Linux().Name, h.RequiresOf); why != "" {
+				return why
+			}
+			if why := h.engineMisfit(s.Backend, c.Requires); why != "" {
 				return why
 			}
 			if why := c.Requires.Missing(s.Machine(), h.RequiresOf); why != "" {
@@ -610,10 +645,11 @@ const (
 	nestedHelp    = "allow VMs inside the machine (nested KVM)"
 	networkHelp   = "all: everything is allowed · internet: the internet only, no LAN or host · filtered: only what you allow (vmchamp filter) · closed: no network"
 	sudoHelp      = "yes: sudo without a password · no: no sudo, no root at all"
-	// sudoDockerHelp follows sudoHelp on backend docker: on a rootful
-	// engine root in the machine owns the bind mounts.
-	sudoDockerHelp = " · careful on Docker: root in the machine is root on the host for /work and the home"
-	cloneHelp      = "/work is a git repo of the machine's own, not this directory: vmchamp pull fetches its commits, git push vmchamp gives it yours, so the machine cannot plant git hooks or config the host runs"
+	// sudoRootfulHelp follows sudoHelp on backend docker on a rootful
+	// engine (named by %s), where root in the machine owns the bind
+	// mounts.
+	sudoRootfulHelp = " · careful on %s: root in the machine is root on the host for /work and the home"
+	cloneHelp       = "/work is a git repo of the machine's own, not this directory: vmchamp pull fetches its commits, git push vmchamp gives it yours, so the machine cannot plant git hooks or config the host runs"
 	// noGitNote stands by clone where the project directory is no git repo.
 	noGitNote = "no .git found"
 	noGitHelp = "clone needs the project directory to be a git repo: git init there, then vmchamp setup again"
@@ -677,11 +713,17 @@ func memParser(h Host) func(string) (int, error) {
 	}
 }
 
-// SudoHelp is the help on the sudo setting for backend: on docker it
-// warns what root in the machine means on the host.
-func SudoHelp(backend string) string {
-	if backend == engine.BackendDocker {
-		return sudoHelp + sudoDockerHelp
+// SudoHelp is the help on the sudo setting for backend on h's engine: on
+// docker with a rootful engine (Docker, rootful Podman; one setup did
+// not ask counts as Docker) it warns what root in the machine means on
+// the host. On a rootless engine root in the machine is the user's own
+// ids on the host.
+func SudoHelp(backend string, h Host) string {
+	switch {
+	case backend != engine.BackendDocker || h.EngineRootless:
+		return sudoHelp
+	case h.EnginePodman:
+		return sudoHelp + fmt.Sprintf(sudoRootfulHelp, "rootful Podman")
 	}
-	return sudoHelp
+	return sudoHelp + fmt.Sprintf(sudoRootfulHelp, "Docker")
 }
