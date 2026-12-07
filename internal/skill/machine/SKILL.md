@@ -208,7 +208,7 @@ root; install into the home, or ask the human.
 - Container machines (`backend` not `vm`): no Docker daemon can run
   in them; the docker feature is vm only (setup refuses it there). For
   containers in a container machine use the podman feature (rootless;
-  it also brings a `docker` command).
+  run `podman`, there is no `docker` command).
 - Container machines with `userns no` in `vmchamp-info`: new user
   namespaces are refused (`unshare -U`, bubblewrap, Flatpak, the
   sandboxes of Chrome and Electron, rootless containers: "Operation not
@@ -221,10 +221,9 @@ root; install into the home, or ask the human.
 - Fedora and AlmaLinux: a non-login `bash` gets the prompt and mise
   only if `~/.bashrc` sources `/etc/bashrc`; `bash -l` always does.
 - Podman cannot run containers in an AlmaLinux 8 container machine.
-- The features docker and podman both bring a `docker` command: a
-  machine should have only one of them. Together the start fails on
-  Debian, Ubuntu, Fedora and AlmaLinux (package conflict); on Arch
-  `docker` is Podman's (pacman leaves Docker out).
+- The feature podman brings `podman` only, no `docker` command: with
+  podman alone, run `podman` (`podman run`, `podman build`, `podman
+  compose`), not `docker`. With both features `docker` is Docker's.
 - No IPv6 in any network mode.
 - GUI (X11) programs show on the host only when the human logged in
   with `ssh -X NAME` (untrusted: limited access to the host's display,

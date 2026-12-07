@@ -72,6 +72,7 @@ func TestMachineContent(t *testing.T) {
 		"vmchamp-info --json", "vmchamp-open", "vmchamp-copy", "vmchamp-forward [hostport:]port", "--stop", "--list",
 		"vmchamp filter add allow name/https pypi.org:@https", "vmchamp filter add --top", "allow ip/tcp github.com:@ssh", "allow ip/tcp @host:5432",
 		"Do NOT try to get around it", "never add, approve or edit rules", "vmchamp setup", "ssh NAME.root", "IPv6",
+		"no `docker` command", // the feature podman: run podman
 	} {
 		if !strings.Contains(Machine, w) {
 			t.Errorf("the machine skill lacks %q", w)

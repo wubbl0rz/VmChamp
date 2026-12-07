@@ -1,6 +1,7 @@
 package guest
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"os/user"
@@ -11,17 +12,18 @@ import (
 	"testing"
 )
 
-// The feature podman on every distro vmchamp has: rootless Podman,
-// podman-docker, what rootless needs that is only a recommendation or a
-// weak dependency (the user namespace's tools, its network, the overlay
-// in FUSE for old kernels), and its script.
+// The feature podman on every distro vmchamp has: rootless Podman
+// (without podman-docker: no docker command), what rootless needs that
+// is only a recommendation or a weak dependency (the user namespace's
+// tools, its network, the overlay in FUSE for old kernels), and its
+// script.
 func TestResolvePodman(t *testing.T) {
 	c := testCatalog(t)
 	ubuntu22 := Target{ID: "ubuntu", VersionID: "22.04", Codename: "jammy", IDLike: []string{"debian"}, Systemd: true, PM: "apt"}
 	debianSid := Target{ID: "debian", Codename: "sid", Systemd: true, PM: "apt"}
 	rawhide := Target{ID: "fedora", VersionID: "46", Systemd: true, PM: "dnf"}
 	alma10 := Target{ID: "almalinux", VersionID: "10.1", IDLike: []string{"rhel", "centos", "fedora"}, Systemd: true, PM: "dnf"}
-	const apt = "podman podman-docker uidmap passt slirp4netns fuse-overlayfs dbus-user-session catatonit libcap2-bin nftables"
+	const apt = "podman uidmap passt slirp4netns fuse-overlayfs dbus-user-session catatonit libcap2-bin nftables"
 	for _, tc := range []struct {
 		t    Target
 		pkgs string
@@ -30,15 +32,15 @@ func TestResolvePodman(t *testing.T) {
 		{debianSid, apt},
 		{ubuntu24, apt},
 		// No passt in jammy: slirp4netns is Podman 3's network anyway.
-		{ubuntu22, "podman podman-docker uidmap slirp4netns fuse-overlayfs dbus-user-session libcap2-bin"},
-		{fedora45, "podman podman-docker passt fuse-overlayfs libcap"},
-		{rawhide, "podman podman-docker passt fuse-overlayfs libcap"},
+		{ubuntu22, "podman uidmap slirp4netns fuse-overlayfs dbus-user-session libcap2-bin"},
+		{fedora45, "podman passt fuse-overlayfs libcap"},
+		{rawhide, "podman passt fuse-overlayfs libcap"},
 		// No passt in EL 8: Podman 4 there takes slirp4netns.
-		{alma8, "podman podman-docker slirp4netns fuse-overlayfs libcap"},
-		{alma9, "podman podman-docker passt slirp4netns fuse-overlayfs libcap"},
-		{alma10, "podman podman-docker passt slirp4netns fuse-overlayfs libcap"},
-		{arch, "podman podman-docker passt fuse-overlayfs libcap"},
-		{cachyos, "podman podman-docker passt fuse-overlayfs libcap"},
+		{alma8, "podman slirp4netns fuse-overlayfs libcap"},
+		{alma9, "podman passt slirp4netns fuse-overlayfs libcap"},
+		{alma10, "podman passt slirp4netns fuse-overlayfs libcap"},
+		{arch, "podman passt fuse-overlayfs libcap"},
+		{cachyos, "podman passt fuse-overlayfs libcap"},
 	} {
 		p, err := Resolve(c, []string{"podman"}, tc.t)
 		if err != nil {
@@ -181,9 +183,6 @@ func TestPodmanScript(t *testing.T) {
 			if !strings.Contains(string(b), "\nunqualified-search-registries = [\"docker.io\"]\n") {
 				t.Errorf("registries.conf.d: %q", b)
 			}
-			if _, err := os.Stat(filepath.Join(r, "etc/containers/nodocker")); err != nil {
-				t.Error(err)
-			}
 			// No runtime choice of ours: EL 8 keeps runc.
 			if _, err := os.Stat(filepath.Join(r, "etc/containers/containers.conf.d")); err == nil {
 				t.Error("a containers.conf.d drop-in")
@@ -193,5 +192,70 @@ func TestPodmanScript(t *testing.T) {
 				t.Errorf("the user's storage dir: %v %v", fi, err)
 			}
 		})
+	}
+}
+
+// dockerCLIs are packages that ship a docker command (/usr/bin/docker):
+// only the feature docker may bring one. podman-docker clashes with
+// Docker's packages (dnf and apt refuse the pair; on Arch pacman leaves
+// Docker out).
+var dockerCLIs = []string{"podman-docker", "docker", "docker-ce", "docker-ce-cli", "docker-cli", "docker.io", "moby-engine"}
+
+// The features docker and podman go together in one machine: no
+// feature but docker has a package with a docker command, the pair
+// resolves on every distro with podman's packages free of one, and
+// the requires let a vm machine have both.
+func TestDockerAndPodmanTogether(t *testing.T) {
+	c := testCatalog(t)
+	for _, n := range slices.Sorted(maps.Keys(c)) {
+		if n == "docker" {
+			continue
+		}
+		f := c[n]
+		for k, ps := range f.Packages {
+			for _, p := range ps {
+				if slices.Contains(dockerCLIs, p) {
+					t.Errorf("feature %s, %s: package %s has a docker command", n, k, p)
+				}
+			}
+		}
+		for k, ss := range f.Sources {
+			for _, s := range ss {
+				for _, p := range s.Packages {
+					if slices.Contains(dockerCLIs, p) {
+						t.Errorf("feature %s, %s (%s): package %s has a docker command", n, k, s.Name, p)
+					}
+				}
+			}
+		}
+	}
+	for _, tg := range []Target{debian13, ubuntu24, fedora45, alma9, alma8, arch, cachyos} {
+		p, err := Resolve(c, []string{"docker", "podman"}, tg)
+		if err != nil {
+			t.Errorf("%s: docker and podman: %v", tg, err)
+			continue
+		}
+		if !slices.Contains(p.Packages, "podman") || !slices.ContainsFunc(p.Packages, func(s string) bool { return slices.Contains(dockerCLIs, s) }) {
+			t.Errorf("%s: docker and podman: packages %q", tg, p.Packages)
+		}
+		pp, err := Resolve(c, []string{"podman"}, tg)
+		if err != nil {
+			t.Errorf("%s: podman: %v", tg, err)
+			continue
+		}
+		for _, s := range pp.Packages {
+			if slices.Contains(dockerCLIs, s) {
+				t.Errorf("%s: podman brings %s, which clashes with docker's", tg, s)
+			}
+		}
+	}
+	of := CatalogLookup(c)
+	for _, d := range []string{"debian", "ubuntu22", "fedora", "alma9", "alma8", "arch", "cachyos"} {
+		m := Machine{Backend: "vm", Distro: d, Features: []string{"docker", "podman"}}
+		for _, n := range m.Features {
+			if why := c[n].Requires.Misfit(m, of); why != "" {
+				t.Errorf("vm %s with docker and podman: %s: %s", d, n, why)
+			}
+		}
 	}
 }

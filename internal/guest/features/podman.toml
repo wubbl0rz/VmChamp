@@ -1,4 +1,4 @@
-summary = "rootless Podman for the user, docker as its alias (podman-docker), storage on the machine disk"
+summary = "rootless Podman for the user, storage on the machine disk"
 
 # Rootless containers: user namespaces, and newuidmap and newgidmap
 # (file capabilities) to map the subordinate ids.
@@ -15,12 +15,12 @@ unfit = [{ backend = ["docker"], linux = ["alma8"], why = "EL 8's runc and crun 
 # which a build through the Docker API uses: an inner vmchamp's) run
 # nft; Debian has it as a recommendation only (found live 2026-12-05).
 [packages]
-"ubuntu-22.04" = ["podman", "podman-docker", "uidmap", "slirp4netns", "fuse-overlayfs", "dbus-user-session", "libcap2-bin"]
-debian = ["podman", "podman-docker", "uidmap", "passt", "slirp4netns", "fuse-overlayfs", "dbus-user-session", "catatonit", "libcap2-bin", "nftables"]
-fedora = ["podman", "podman-docker", "passt", "fuse-overlayfs", "libcap"]
-almalinux-8 = ["podman", "podman-docker", "slirp4netns", "fuse-overlayfs", "libcap"]
-rhel = ["podman", "podman-docker", "passt", "slirp4netns", "fuse-overlayfs", "libcap"]
-arch = ["podman", "podman-docker", "passt", "fuse-overlayfs", "libcap"]
+"ubuntu-22.04" = ["podman", "uidmap", "slirp4netns", "fuse-overlayfs", "dbus-user-session", "libcap2-bin"]
+debian = ["podman", "uidmap", "passt", "slirp4netns", "fuse-overlayfs", "dbus-user-session", "catatonit", "libcap2-bin", "nftables"]
+fedora = ["podman", "passt", "fuse-overlayfs", "libcap"]
+almalinux-8 = ["podman", "slirp4netns", "fuse-overlayfs", "libcap"]
+rhel = ["podman", "passt", "slirp4netns", "fuse-overlayfs", "libcap"]
+arch = ["podman", "passt", "fuse-overlayfs", "libcap"]
 
 # ''' is a literal string: its backslashes (printf's \n, sed's \[) as
 # they are.
@@ -40,9 +40,8 @@ sed -i 's|^\[storage\][[:space:]]*$|&\n# vmchamp: rootless storage on the machin
 grep -q '^rootless_storage_path = "/var/lib/vmchamp-podman/' $c
 # Short names (hello-world) from Docker Hub, as docker has them.
 printf '%s\n' '# vmchamp: short names from Docker Hub, as docker has them' 'unqualified-search-registries = ["docker.io"]' > /etc/containers/registries.conf.d/50-vmchamp-docker-io.conf
-# podman-docker's docker without its notice on every run.
-touch /etc/containers/nodocker
-# The API socket for docker's clients (compose, SDKs), per user.
+# The API socket for Docker API clients (compose, SDKs, an inner
+# vmchamp), per user.
 if [ -f /usr/lib/systemd/user/podman.socket ] && command -v systemctl >/dev/null; then systemctl --global enable podman.socket; fi
 # newuidmap and newgidmap need the setuid bit or file capabilities:
 # some images lost the latter (Fedora's). vmchamp's repair script puts

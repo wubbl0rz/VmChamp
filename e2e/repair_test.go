@@ -241,7 +241,7 @@ func TestDockerFeature(t *testing.T) {
 				t0 := time.Now()
 				out, err := m.run(t, cmdTimeout, "start")
 				if err == nil || !strings.Contains(out, "feature docker does not fit this machine") ||
-					!strings.Contains(out, "vm only: in a container take podman (docker as its alias)") || strings.Contains(out, "building") {
+					!strings.Contains(out, "vm only: in a container take podman") || strings.Contains(out, "building") {
 					t.Errorf("features=docker on %s: %v\n%s", b, err, indent(out))
 				}
 				t.Logf("%s: docker refused in %v", b, time.Since(t0).Round(100*time.Millisecond))
