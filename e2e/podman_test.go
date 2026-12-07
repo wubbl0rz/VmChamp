@@ -15,8 +15,8 @@ import (
 
 // TestPodmanFeature is the feature podman (features=podman) on each
 // distro of VMCHAMP_LIVE_DISTROS and each backend: rootless Podman as
-// the user, without sudo; podman run and docker run (podman-docker) of
-// hello-world, a container as root of its user namespace that reads
+// the user, without sudo; podman run of hello-world and no docker
+// command (no podman-docker: it clashes with the feature docker), a container as root of its user namespace that reads
 // /work and reaches the internet; the storage on the machine's own disk
 // (plan.PodmanStorageDir), nothing in the home; subordinate ids for the
 // user; newuidmap without the setuid bit; the API socket enabled for
@@ -116,15 +116,16 @@ func podmanFeatureStory(t *testing.T, b string, d *plan.Distro) {
 		t.Errorf("podman info: %v, want %q in:\n%s", err, want, indent(out))
 	}
 	t.Logf("podman info: %s", strings.TrimSpace(out))
-	for _, c := range []string{"podman", "docker"} {
-		t1 := time.Now()
-		out, err := m.ssh(t, 5*time.Minute, c+" run --rm hello-world 2>&1")
-		if err != nil || !helloRe.MatchString(out) {
-			t.Errorf("%s run --rm hello-world: %v\n%s", c, err, indent(out))
-		}
-		t.Logf("%s run --rm hello-world: %v", c, time.Since(t1).Round(100*time.Millisecond))
+	t1 := time.Now()
+	out, err = m.ssh(t, 5*time.Minute, "podman run --rm hello-world 2>&1")
+	if err != nil || !helloRe.MatchString(out) {
+		t.Errorf("podman run --rm hello-world: %v\n%s", err, indent(out))
 	}
-	out, err = m.ssh(t, 5*time.Minute, "docker run --rm -v /work:/w:ro docker.io/library/alpine:latest sh -c 'id -u; ls /w; wget -q -O /dev/null https://deb.debian.org/ && echo reached' 2>&1")
+	t.Logf("podman run --rm hello-world: %v", time.Since(t1).Round(100*time.Millisecond))
+	if out, err := m.ssh(t, sshTimeout, "command -v docker"); err == nil {
+		t.Errorf("a docker command with podman alone: %s", out)
+	}
+	out, err = m.ssh(t, 5*time.Minute, "podman run --rm -v /work:/w:ro docker.io/library/alpine:latest sh -c 'id -u; ls /w; wget -q -O /dev/null https://deb.debian.org/ && echo reached' 2>&1")
 	if err != nil || !regexp.MustCompile(`(?m)^0$`).MatchString(out) || !regexp.MustCompile(`(?m)^probe$`).MatchString(out) || !strings.Contains(out, "reached") {
 		t.Errorf("a container with /work and the internet: %v\n%s", err, indent(out))
 	}
@@ -136,5 +137,47 @@ func podmanFeatureStory(t *testing.T, b string, d *plan.Distro) {
 		if out, err := engineCmd(b, 30*time.Second, "volume", "inspect", vol); err == nil {
 			t.Errorf("the storage volume %s is still there after rm:\n%s", vol, indent(out))
 		}
+	}
+}
+
+// TestDockerPodmanFeatures is the features docker and podman together
+// in one vm machine (docker is vm only) on each distro of
+// VMCHAMP_LIVE_DISTROS: both install (podman brings no docker command
+// of its own, so no package clash), docker is Docker's, and docker run
+// and podman run of hello-world both work, rootful Docker through its
+// group, rootless Podman as the user.
+func TestDockerPodmanFeatures(t *testing.T) {
+	if !slices.Contains(cfg.backends, "vm") {
+		t.Skipf("vm is not in %s", envBackends)
+	}
+	if err := syscall.Access("/dev/kvm", 6); err != nil { // R_OK|W_OK
+		t.Skipf("/dev/kvm: %v", err)
+	}
+	sem := make(chan struct{}, cfg.parallel)
+	for _, d := range cfg.distros {
+		t.Run(d.Name, func(t *testing.T) {
+			t.Parallel()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			m := newMachine(t, machineOpts{backend: "vm", distro: d, role: "dp"})
+			m.setSetting(t, "features", "docker,podman")
+			t0 := time.Now()
+			m.start(t, buildTimeout)
+			t.Logf("%s: start with features=docker,podman %v", d.Name, time.Since(t0).Round(time.Second))
+			// docker is Docker's: client and server, no Podman in them
+			// (podman-docker's says "Podman Engine").
+			if out, err := m.ssh(t, time.Minute, "docker version 2>&1"); err != nil || strings.Contains(out, "Podman") || !strings.Contains(out, "Server:") {
+				t.Errorf("docker version: %v\n%s", err, indent(out))
+			}
+			for _, c := range []string{"docker", "podman"} {
+				t1 := time.Now()
+				out, err := m.ssh(t, 5*time.Minute, c+" run --rm hello-world 2>&1")
+				if err != nil || !helloRe.MatchString(out) {
+					t.Errorf("%s run --rm hello-world: %v\n%s", c, err, indent(out))
+				}
+				t.Logf("%s run --rm hello-world: %v", c, time.Since(t1).Round(100*time.Millisecond))
+			}
+			rmAndCheck(t, m)
+		})
 	}
 }

@@ -147,7 +147,7 @@ func TestPodmanRequiresAlma8(t *testing.T) {
 // docker is vm only (dockerd needs CAP_SYS_ADMIN), with the way out.
 func TestDockerRequires(t *testing.T) {
 	c := testCatalog(t)
-	if got := c["docker"].Requires.Fits("docker", "debian"); got != "vm only: in a container take podman (docker as its alias)" {
+	if got := c["docker"].Requires.Fits("docker", "debian"); got != "vm only: in a container take podman" {
 		t.Errorf("docker on docker: %q", got)
 	}
 	if got := c["docker"].Requires.Fits("vm", "alma8"); got != "" {

@@ -218,7 +218,7 @@ Or:
 
 # The feature docker
 docker is vm only. dockerd needs CAP_SYS_ADMIN, which a container
-machine has not; there take podman, which has docker as its alias.
+machine has not; there take podman.
 
 Docker in the machine has its networks in 10.123.0.0/16, docker0 at
 10.123.0.1/24. Docker's own 172.17+ and 192.168 would hide the
@@ -233,9 +233,9 @@ The bases use iptables-nft. The feature brings the network group
 
 # The feature podman
 podman is rootless Podman for the machine's user, without sudo, in
-vm and container machines. docker runs it (podman-docker). Short
-names such as hello-world come from Docker Hub. docker's clients,
-as compose or the SDKs, find its API at
+vm and container machines: the podman command, no docker command
+of its own. Short names such as hello-world come from Docker Hub.
+Docker API clients, as compose or the SDKs, find its API at
 $XDG_RUNTIME_DIR/podman/podman.sock.
 
 Its storage is on the machine's own disk, at
@@ -245,10 +245,8 @@ container machine it puts its storage into a volume of the
 machine's, gone with it. On a rootless Podman engine it cannot work
 in a container machine: vmchamp help setup, "The backend docker".
 
-docker and podman both have a docker command: take one of them.
-Together they fail on Debian, Ubuntu, Fedora and AlmaLinux: the
-package manager refuses podman-docker beside Docker's docker-ce. On
-Arch pacman leaves docker out, and docker is Podman's.
+docker and podman go together in one vm machine: the docker
+command is Docker's, podman Podman's.
 
 # The features build, mise and chrome
 build is the distro's own set of build tools: build-essential, dnf's

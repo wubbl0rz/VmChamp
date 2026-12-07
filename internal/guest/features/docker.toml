@@ -6,7 +6,7 @@ groups = ["docker"]
 # has not: vm only.
 [requires]
 backend = ["vm"]
-hint = "in a container take podman (docker as its alias)"
+hint = "in a container take podman"
 
 [[sources.ubuntu]]
 name = "docker-ce from download.docker.com"
