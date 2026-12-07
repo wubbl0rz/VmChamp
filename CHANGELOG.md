@@ -23,6 +23,8 @@ section after the version it tags).
   fastfetch config always wins.
 - **`vmchamp setup` has an advanced section**; it stops at the ends
   instead of wrapping around.
+- **`vmchamp setup` says what each size gives**: the size row's help
+  lists every size with its CPUs and memory on this host.
 
 ### Changed
 

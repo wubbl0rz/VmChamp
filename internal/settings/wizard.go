@@ -248,7 +248,7 @@ func askSize(ctx context.Context, r *bufio.Reader, w io.Writer, s Settings, h Ho
 		}
 	}
 	for i, p := range ps {
-		fmt.Fprintf(w, "               %d) %-8s %d CPUs, %s\n", i+1, p.Name, p.CPUs, FormatMem(p.MemMiB))
+		fmt.Fprintf(w, "               %d) %-8s %s, %s\n", i+1, p.Name, cpusCount(p.CPUs), FormatMem(p.MemMiB))
 	}
 	fmt.Fprintf(w, "               %d) %-8s %s\n", len(ps)+1, custom, ui.Dim(fmt.Sprintf("host: %d CPUs, %s", h.CPUs, hostMem(h))))
 	help := fmt.Sprintf("a number from 1 to %d, or the name", len(ps)+1)
