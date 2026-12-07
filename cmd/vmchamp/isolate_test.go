@@ -194,7 +194,7 @@ func TestIsolationStatus(t *testing.T) {
 // fakeBackend runs no machine: Exec answers the probes as a machine that
 // gets out nowhere, and records them.
 type fakeBackend struct {
-	engine.Backend
+	fakeBase
 	scripts []string
 }
 
@@ -337,7 +337,7 @@ func TestNoLANResult(t *testing.T) {
 // probe names when leaky, as a machine whose network lets it through would;
 // Stop records.
 type lanBackend struct {
-	engine.Backend
+	fakeBase
 	leaky   bool
 	scripts []string
 	stopped bool

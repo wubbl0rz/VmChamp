@@ -137,13 +137,10 @@ func Rows(s *Settings, h Host) []ui.Row {
 			Label: "network", Value: func() string { return s.Network },
 			Help: networkHelp,
 			Note: func() string {
-				if s.Backend == engine.BackendVM && !h.Vsock {
-					return "closed needs vhost-device-vsock"
-				}
-				return ""
+				return engine.ClosedNeeds(s.Backend, h.Vsock)
 			},
 			Move: func(d int) {
-				ns := engine.Networks(s.Backend, h.Vsock)
+				ns := engine.CapsOf(s.Backend).Networks(h.Vsock)
 				s.Network = ns[stop(slices.Index(ns, s.Network), d, len(ns))]
 			},
 			Set: func(a string) error {

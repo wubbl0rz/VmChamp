@@ -364,11 +364,12 @@ func Parse(b []byte) (*Settings, error) {
 	if s.Backend == "" {
 		return nil, errors.New("backend is missing")
 	}
-	ns := strings.Join(engine.Networks(s.Backend, true), ", ")
+	nets := engine.CapsOf(s.Backend).Networks(true)
+	ns := strings.Join(nets, ", ")
 	switch {
 	case s.Network == "":
 		s.Network = engine.DefaultNetwork(s.Backend)
-	case !slices.Contains(engine.Networks(s.Backend, true), s.Network):
+	case !slices.Contains(nets, s.Network):
 		// vsock true: start says what the host lacks for a mode.
 		return nil, fmt.Errorf("line %d: network: %q is not a network on %s: %s", netLine, s.Network, s.Backend, ns)
 	}

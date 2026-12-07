@@ -499,11 +499,11 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 	if err != nil {
 		return err
 	}
+	// Before a build: closed may need what the host lacks (a vm's vsock).
+	if err := engine.NetworkOK(s.Backend, s.Network); err != nil {
+		return err
+	}
 	if s.Backend == engine.BackendVM {
-		// Before a build: closed has only vsock.
-		if err := engine.VMNetworkOK(s.Network); err != nil {
-			return err
-		}
 		// Before a build too: virtiofsd's sandbox (AppArmor's userns
 		// restriction).
 		if err := engine.VirtiofsdReady(ctx); err != nil {
@@ -978,9 +978,9 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 		// Another backend makes it anew: what it says beside does not matter.
 		return []string{"backend changed to " + s.Backend}, resize{}
 	}
-	if m.Backend == engine.BackendDocker && m.Labels[engine.ContainerRevLabel] != engine.ContainerRev {
-		// Docker's of an older vmchamp keeps CAP_SYS_ADMIN.
-		why = append(why, "container of an older vmchamp")
+	if c := m.Caps(); c.RevLabel != "" && m.Labels[c.RevLabel] != c.Rev {
+		// The backend's of an older vmchamp (Docker's keeps CAP_SYS_ADMIN).
+		why = append(why, c.Noun+" of an older vmchamp")
 	}
 	userChanged := m.Labels[userLabel] != "" && m.Labels[userLabel] != user
 	if userChanged {
@@ -1962,13 +1962,13 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 		}
 		return "no"
 	}
-	if s.Container() {
-		kv("backend", s.Backend+ui.Aside("a container, the host's kernel"))
-		if s.EngineHost != "" {
-			kv("engine", cmp.Or(s.Engine, "engine")+ui.Aside(s.EngineHost))
-		}
+	if c := engine.CapsOf(s.Backend); c.Aside != "" {
+		kv("backend", s.Backend+ui.Aside("a "+c.Noun+", "+c.Aside))
 	} else {
 		kv("backend", s.Backend)
+	}
+	if s.Container() && s.EngineHost != "" {
+		kv("engine", cmp.Or(s.Engine, "engine")+ui.Aside(s.EngineHost))
 	}
 	kv("linux", s.Linux().Title)
 	if !s.Container() {
@@ -2241,7 +2241,8 @@ func status(ctx context.Context, args []string) error {
 	}
 	if s != nil {
 		if s.Container() {
-			kv("machine", "container"+ui.Aside("the host's kernel"))
+			c := engine.CapsOf(s.Backend)
+			kv("machine", c.Noun+ui.Aside(c.Aside))
 		} else {
 			what := fmt.Sprintf("%d %s · %s", s.CPUs, plural(s.CPUs, "cpu"), settings.FormatMem(s.MemMiB))
 			if used, size, ok := vmDiskUse(p.VM()); m != nil && m.Backend == engine.BackendVM && ok {
@@ -2575,11 +2576,11 @@ func lsWhere(m *engine.Machine, home string) string {
 	if d := m.Labels[engine.ProjectLabel]; d != "" && project.NotOurs(d) {
 		who += " · another user's"
 	}
-	switch m.Backend {
-	case engine.BackendDocker:
-		who += " · container"
-	case engine.BackendVM:
-		who += vmLsNote(m.Name)
+	if n := m.Caps().Noun; n != "" {
+		who += " · " + n
+	}
+	if m.Backend == engine.BackendVM {
+		who += vmDiskNote(m.Name)
 	}
 	return who
 }

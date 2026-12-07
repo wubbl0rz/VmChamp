@@ -238,7 +238,7 @@ func TestBridgeLogStdio(t *testing.T) {
 
 // shutBackend is a machine for shutDown: running until stopped.
 type shutBackend struct {
-	engine.Backend
+	fakeBase
 	running bool
 	stops   int
 }
@@ -288,10 +288,12 @@ func TestShutDown(t *testing.T) {
 // for the ask's deadline, "err" fails at once, else VM's state or
 // RebootedStopped's "true"/"false".
 type slowEngine struct {
-	engine.Backend
+	fakeBase
 	states, rebooted []string
 	asks             int
 }
+
+func (*slowEngine) Caps() engine.Caps { return engine.CapsOf(engine.BackendDocker) }
 
 func (f *slowEngine) next(ctx context.Context, script *[]string) (string, error) {
 	f.asks++

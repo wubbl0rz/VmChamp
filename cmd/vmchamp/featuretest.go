@@ -102,12 +102,7 @@ func testBackends(o featuresOpts, h settings.Host) ([]string, error) {
 }
 
 // backendText is how test names a backend.
-func backendText(b string) string {
-	if b == engine.BackendVM {
-		return "vm"
-	}
-	return "container"
-}
+func backendText(b string) string { return engine.CapsOf(b).Noun }
 
 // testJob is one install of test: a Linux on a backend, and how it went.
 type testJob struct {

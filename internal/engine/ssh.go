@@ -40,7 +40,7 @@ func routeOf(m *Machine) sshRoute {
 		return sshTCP
 	case m.Vsock:
 		return sshVsock
-	case m.Backend == BackendDocker && m.Isolated():
+	case m.Caps().ClosedVia == ClosedExec && m.Isolated():
 		return sshExec
 	}
 	return sshNone

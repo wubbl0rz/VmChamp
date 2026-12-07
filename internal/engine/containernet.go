@@ -70,10 +70,11 @@ func netdNetwork(mode string) bool {
 	return mode == NetInternet || mode == NetAll || mode == NetFiltered
 }
 
-// OnNetd tells whether the container m is on netd's network now: in
-// network internet, all or filtered.
+// OnNetd tells whether m, a machine whose netd runs apart from it
+// (Caps.NetdApart: a container), is on netd's network now: in network
+// internet, all or filtered.
 func OnNetd(m *Machine) bool {
-	return m.Backend == BackendDocker && netdNetwork(m.Labels[SettingLabel("network")])
+	return m.Caps().NetdApart && netdNetwork(m.Labels[SettingLabel("network")])
 }
 
 // What the host keeps of the container name on eng (containerFile), a
@@ -162,7 +163,7 @@ func guestNetwork(prev netd.Network) netd.Network {
 // copy, if it changes them) the network mode setNetwork recorded.
 func containerNetwork(eng, name string, labels map[string]string) map[string]string {
 	mode := readContainerFile(eng, name, networkExt)
-	if !slices.Contains(Networks(BackendDocker, true), mode) || mode == labels[SettingLabel("network")] {
+	if !slices.Contains(dockerCaps.Networks(true), mode) || mode == labels[SettingLabel("network")] {
 		return labels
 	}
 	l := maps.Clone(labels)
@@ -400,21 +401,9 @@ func startContainerNetd(ctx context.Context, eng, name string, c ctrNetd, port i
 	return nil
 }
 
-// NetdControl is the control socket of the netd of the machine m
-// (netd.ServeControl), there while it runs; "" if m has no netd (network
-// closed, a vm on vsock).
-func NetdControl(ctx context.Context, m *Machine) (string, error) {
-	switch {
-	case m.Backend == BackendVM:
-		if m.Vsock {
-			return "", nil
-		}
-		run, err := vmRuntimeDirRead(m.Name)
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(run, vmNetdCtl), nil
-	case !OnNetd(m):
+// netdControl of a container: its netd's, on netd's network only.
+func (DockerBackend) netdControl(ctx context.Context, m *Machine) (string, error) {
+	if !OnNetd(m) {
 		return "", nil
 	}
 	cli, err := dockerClient(ctx)
@@ -430,6 +419,19 @@ func NetdControl(ctx context.Context, m *Machine) (string, error) {
 		return "", err
 	}
 	return filepath.Join(run, ctrNetdCtl), nil
+}
+
+// recordNetwork of a container: the host's file of it (setNetwork).
+func (DockerBackend) recordNetwork(ctx context.Context, m *Machine, mode string) error {
+	cli, err := dockerClient(ctx)
+	if err != nil {
+		return err
+	}
+	eng, err := EngineID(cli)
+	if err != nil {
+		return err
+	}
+	return setNetwork(eng, m.Name, mode)
 }
 
 // RestartContainerNetd starts the netd of the running container m again

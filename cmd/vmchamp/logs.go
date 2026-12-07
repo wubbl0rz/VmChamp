@@ -24,10 +24,10 @@ import (
 
 // logSource is one of the logs vmchamp keeps on the host for a project.
 type logSource struct {
-	name  string // also its option: --build
-	about string // for the option's help
-	file  func(p *project.Project) (string, error)
-	vm    bool // only of the backend vm
+	name    string // also its option: --build
+	about   string // for the option's help
+	file    func(p *project.Project) (string, error)
+	console bool // only of a backend with a console (Caps.Console)
 	// rotates: the log, cut at a size, has its older part in
 	// bridge.Old(file) (the bridge's and the console's).
 	rotates bool
@@ -46,12 +46,12 @@ var logSources = []logSource{
 func consoleFile(p *project.Project) (string, error) { return vmConsoleLog(p.VM()) }
 
 // sourcesOf are those of sources a machine of backend has: the console
-// only on vm.
+// only with Caps.Console (vm).
 func sourcesOf(backend string, sources []logSource) []logSource {
-	if backend == engine.BackendVM {
+	if engine.CapsOf(backend).Console {
 		return sources
 	}
-	return slices.DeleteFunc(slices.Clone(sources), func(s logSource) bool { return s.vm })
+	return slices.DeleteFunc(slices.Clone(sources), func(s logSource) bool { return s.console })
 }
 
 // logsMachine finds p's machine for logs; the tests stub it.

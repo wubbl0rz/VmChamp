@@ -392,7 +392,7 @@ func TestBackend(t *testing.T) {
 // unknown one says what to do about it.
 func TestNetwork(t *testing.T) {
 	for _, b := range []string{engine.BackendVM, engine.BackendDocker} {
-		for _, n := range engine.Networks(b, true) {
+		for _, n := range engine.CapsOf(b).Networks(true) {
 			s := Settings{Distro: plan.Distros[0].Name, Backend: b, CPUs: 1, MemMiB: 512, DiskGiB: 20, Network: n}
 			if s.Container() {
 				s.CPUs, s.MemMiB, s.DiskGiB = 0, 0, 0

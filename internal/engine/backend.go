@@ -68,6 +68,8 @@ func HasEngine() bool {
 // Backend runs machines. Machine.Backend names the one a machine is on.
 type Backend interface {
 	Name() string
+	// Caps are what its machines are and have.
+	Caps() Caps
 	// VM returns the machine called name, nil if there is none.
 	VM(ctx context.Context, log io.Writer, name string) (*Machine, error)
 	// Up creates and starts a machine; the name must be free.
@@ -149,7 +151,7 @@ func (b DockerBackend) Resize(ctx context.Context, log io.Writer, name string, s
 	if s.CPUs != 0 || s.MemMiB != 0 || s.DiskGiB != 0 || s.Nested != nil || s.Balloon != nil || s.Network == "" {
 		return errors.New("a container has no sizes")
 	}
-	if !slices.Contains(Networks(BackendDocker, true), s.Network) {
+	if !slices.Contains(b.Caps().Networks(true), s.Network) {
 		return fmt.Errorf("no network mode %q", s.Network)
 	}
 	m, err := b.VM(ctx, log, name)
