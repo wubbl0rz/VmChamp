@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -449,5 +450,21 @@ func TestCopyBlankAndCR(t *testing.T) {
 	defer mu.Unlock()
 	if len(notes) != 1 || !strings.HasPrefix(notes[0], "8 bytes, 2 lines,") {
 		t.Errorf("notifications %q", notes)
+	}
+	if !strings.Contains(log.String(), "not copying (request 1): a lone carriage return at byte 8") {
+		t.Errorf("log:\n%s", log.String())
+	}
+}
+
+// Clipboard on a host without a display: no command to look for, it
+// says why.
+func TestClipboardNoDisplay(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("pbcopy needs no display")
+	}
+	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("DISPLAY", "")
+	if _, err := Clipboard(); err == nil || err.Error() != "the host has no display for a clipboard (vmchamp start ran without one)" {
+		t.Errorf("no display: %v", err)
 	}
 }

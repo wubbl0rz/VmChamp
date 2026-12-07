@@ -12,6 +12,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // fakeTimedClock makes the timed rules go by *now.
@@ -137,6 +138,23 @@ func TestTimedFilterTest(t *testing.T) {
 	out.Reset()
 	if allowed, _ := filterTest(context.Background(), p, &out, "https://a.example.com", q); allowed || !strings.Contains(out.String(), "denied by rule 1") {
 		t.Errorf("after the end: %v\n%s", allowed, out.String())
+	}
+}
+
+// A timed allow of what no rule of the file mentions: after it, denied
+// for want of a rule.
+func TestTimedFilterTestNoFileRule(t *testing.T) {
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.Local)
+	p := timedProject(t, "allow name/https other.example:@https\n", &now)
+	var out strings.Builder
+	if err := timedAdd(p, &out, "allow name/https a.example.com:@https", 10*time.Minute, false); err != nil {
+		t.Fatal(err)
+	}
+	q, _ := testQuery("https://a.example.com", false)
+	out.Reset()
+	if allowed, err := filterTest(context.Background(), p, &out, "https://a.example.com", q); err != nil || !allowed ||
+		!strings.Contains(ui.Plain(out.String()), "after it: denied, no rule of the file allows it") {
+		t.Errorf("allowed %v %v\n%s", allowed, err, out.String())
 	}
 }
 

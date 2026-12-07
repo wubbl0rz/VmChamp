@@ -227,11 +227,17 @@ func TestStartNetwork(t *testing.T) {
 		b := &fakeBackend{}
 		m := &engine.Machine{Labels: map[string]string{engine.SettingLabel("network"): tc.network}}
 		bridged := false
-		if err := startNetwork(context.Background(), ui.NewTask("t", time.Now()), p, m, b, func() { bridged = true }); err != nil {
+		var phases bytes.Buffer
+		if err := startNetwork(context.Background(), ui.NewLineTask("t", time.Now(), &phases, io.Discard), p, m, b, func() { bridged = true }); err != nil {
 			t.Errorf("%s: %v", tc.network, err)
 		}
 		if !slices.Equal(b.scripts, tc.want) || !bridged {
 			t.Errorf("%s: probes %q, bridge %v", tc.network, b.scripts, bridged)
+		}
+		// The LAN check is a phase of its own where it probes.
+		lan := strings.Contains(phases.String(), "t: checking that the machine keeps out of the LAN\n")
+		if want := tc.network == engine.NetInternet || tc.network == engine.NetFiltered; lan != want {
+			t.Errorf("%s: LAN phase %v, want %v:\n%s", tc.network, lan, want, phases.String())
 		}
 	}
 }
