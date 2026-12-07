@@ -87,8 +87,9 @@ func TestVmchampDir(t *testing.T) {
 			t.Errorf("with VMCHAMP_DIR, files in the XDG dirs: %v", fs)
 		}
 	}
-	if out := m.must(t, cmdTimeout, "status"); !strings.Contains(out, m.name) {
-		t.Errorf("status:\n%s", indent(out))
+	m.must(t, cmdTimeout, "status")
+	if st := m.statusJSON(t); st.Name != m.name || st.State != "running" || !strings.HasPrefix(st.Paths["settings"], dir+"/") {
+		t.Errorf("unattended status with VMCHAMP_DIR: %+v", st)
 	}
 	if out, err := rmTerminal(m, 3*time.Minute, "rm"); err != nil {
 		t.Fatalf("rm: %v\n%s", err, indent(out))
@@ -115,7 +116,9 @@ func TestTwoEngines(t *testing.T) {
 		t.Fatalf("settings do not record the engine:\n%s", indent(string(b)))
 	}
 	docker := []string{"DOCKER_HOST=" + cfg.dockerURL}
-	note := "$DOCKER_HOST names " + cfg.dockerURL + ", but " + m.name + "'s machine is on podman at " + cfg.podmanURL
+	// The note that $DOCKER_HOST is not the machine's engine: named by
+	// both engines' addresses (its wording: cmd/vmchamp/engines_test.go).
+	noted := func(out string) bool { return hasWords(out, "$DOCKER_HOST", cfg.dockerURL, cfg.podmanURL) }
 	notOnDocker := func(when string) {
 		t.Helper()
 		if out, _ := engineCmd("docker", 30*time.Second, "ps", "-a", "-q", "--filter", "name=^"+m.vmName()+"$"); out != "" {
@@ -123,8 +126,12 @@ func TestTwoEngines(t *testing.T) {
 		}
 	}
 	out, err := m.runEnv(t, cmdTimeout, docker, "status")
-	if err != nil || !strings.Contains(out, note) || !strings.Contains(out, "running") {
+	if err != nil || !noted(out) {
 		t.Errorf("status with DOCKER_HOST at Docker: %v\n%s", err, indent(out))
+	}
+	sto, _, err := m.runSplit(t, cmdTimeout, "unattended", "status") // m.env: the run's DOCKER_HOST is Podman's
+	if st := parseState(t, m, sto); err != nil || st.State != "running" {
+		t.Errorf("unattended status: %v, %+v", err, st)
 	}
 	out, err = m.runEnv(t, cmdTimeout, docker, "ls")
 	if err != nil || !strings.Contains(out, m.name) {
@@ -137,7 +144,7 @@ func TestTwoEngines(t *testing.T) {
 		t.Errorf("after stop the Podman container runs: %q", st)
 	}
 	out, err = m.runEnv(t, startTimeout, docker, "start")
-	if err != nil || !strings.Contains(out, m.name+"  ready in") || strings.Count(out, note) != 1 {
+	if err != nil || !noted(out) || strings.Count(out, cfg.dockerURL) != 1 {
 		t.Fatalf("start with DOCKER_HOST at Docker: %v\n%s", err, indent(out))
 	}
 	if st, _ := engineCmd("podman", 30*time.Second, "inspect", "--format", "{{.State.Running}}", m.vmName()); st != "true" {
@@ -195,8 +202,8 @@ func TestVirtiofsdConfine(t *testing.T) {
 			}
 		}
 	}
-	if out := m.must(t, cmdTimeout, "status", "--verbose"); !strings.Contains(out, "warning: virtiofsd sandbox: the weaker one") {
-		t.Errorf("status does not say the weaker sandbox:\n%s", indent(out))
+	if it, ok := m.selfJSON(t).item("virtiofsd sandbox"); !ok || it.Status != "warning" {
+		t.Errorf("unattended self status: virtiofsd sandbox %+v (found %v), want a warning (the weaker one)", it, ok)
 	}
 }
 
@@ -216,15 +223,14 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 		// vmchamp's data dir is the dev container's own.
 		b := newBox(t, m, img, boxOpts{engine: true, devHost: "devcontainer", own: []string{live.data}})
 		// The engine's part is the host's, a note: self status --verbose.
-		out, _ := b.run(t, cmdTimeout, "self", "status", "--verbose")
-		if !strings.Contains(out, "runs outside this container") {
-			t.Errorf("status in the dev container:\n%s", indent(out))
+		js, _ := b.exec(t, cmdTimeout, "sh", "-c", live.bin+" unattended self status 2>/dev/null")
+		if it, ok := parseSelfReport(t, js).item("container machines"); !ok || it.Status != "info" {
+			t.Errorf("unattended self status in the dev container: container machines %+v (found %v), want info (the engine elsewhere)", it, ok)
 		}
+		// Refused, naming the dir the engine does not see; no container
+		// (below).
 		out, err := b.run(t, cmdTimeout, "start")
-		if err == nil || !strings.Contains(out, "does not see "+filepath.Join(live.data, "vmchamp", "home")) || !strings.Contains(out, "same paths") ||
-			strings.Contains(out, "building") {
-			t.Errorf("start without the data dir shared: %v\n%s", err, indent(out))
-		}
+		wantRefused(t, "start without the data dir shared", out, err, filepath.Join(live.data, "vmchamp", "home"))
 		if got, _ := engineCmd("docker", time.Minute, "ps", "-a", "-q", "--filter", "name=^"+m.vmName()+"$"); got != "" {
 			t.Errorf("refused, but the engine has %s", m.vmName())
 		}
@@ -238,7 +244,7 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 			t.Fatal(err)
 		}
 		out, err := b.run(t, buildTimeout, "start")
-		if err != nil || !strings.Contains(out, m.name+"  ready in") {
+		if err != nil {
 			t.Fatalf("start in the dev container: %v\n%s", err, indent(out))
 		}
 		out, err = b.exec(t, sshTimeout, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.name, "cat /work/mark && echo hi >/work/back")
@@ -249,8 +255,11 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 			t.Errorf("/work of the machine is not the project: %q %v", b, err)
 		}
 		out, err = b.rmTerminal(t, 3*time.Minute, "rm", "--force", m.name)
-		if err != nil || !strings.Contains(out, "removed "+m.name) {
+		if err != nil {
 			t.Errorf("rm in the dev container: %v\n%s", err, indent(tail(out, 20)))
+		}
+		if got, _ := engineCmd("docker", time.Minute, "ps", "-a", "-q", "--filter", "name=^"+m.vmName()+"$"); got != "" {
+			t.Errorf("rm in the dev container left %s on the engine", m.vmName())
 		}
 	})
 }

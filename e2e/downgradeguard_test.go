@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,7 +40,7 @@ func TestDowngradeGuard(t *testing.T) {
 		}
 		// The image line only with --verbose while the base is not due.
 		out := m.must(t, cmdTimeout, "status", "--verbose")
-		if !regexp.MustCompile(`(?m)^\s+image\s+built .* · made by vmchamp ` + regexp.QuoteMeta(by) + `\b`).MatchString(out) {
+		if !hasWords(out, "vmchamp "+by) {
 			t.Errorf("status's image line lacks vmchamp %s:\n%s", by, indent(out))
 		}
 	})
@@ -64,11 +63,12 @@ func TestDowngradeGuard(t *testing.T) {
 	if err := os.WriteFile(path, newer, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want := m.name + " was made by vmchamp 9.9.9, this is " + by + ": install vmchamp 9.9.9 or newer"
+	// The words of the refusal: cmd/vmchamp/madeby_test.go.
 	st.check("start refused", func(t *testing.T) {
 		out, err := m.run(t, cmdTimeout, "start")
-		if err == nil || !strings.Contains(out, want) {
-			t.Errorf("start: %v, want %q:\n%s", err, want, indent(out))
+		wantRefused(t, "start", out, err, m.name, "9.9.9")
+		if s := m.statusJSON(t); s.State != "stopped" {
+			t.Errorf("start went on: the machine is %q", s.State)
 		}
 		if after, _ := os.ReadFile(path); string(after) != string(newer) {
 			t.Error("start changed the machine's record")
@@ -78,10 +78,16 @@ func TestDowngradeGuard(t *testing.T) {
 		}
 	})
 	st.check("status error", func(t *testing.T) {
+		// status says it as an error; unattended status as made_by_newer,
+		// neither outdated nor resized.
 		out, err := m.run(t, cmdTimeout, "status")
-		if err == nil || !strings.Contains(out, "made by vmchamp 9.9.9 (machine rev "+strconv.Itoa(plan.MachineRev+1)+"), this is "+by) ||
-			!strings.Contains(out, "install vmchamp 9.9.9 or newer") || strings.Contains(out, "outdated") {
+		if exitCode(err) == 0 || !hasTag(out, "error") || !hasWords(out, "9.9.9") {
 			t.Errorf("status: %v:\n%s", err, indent(out))
+		}
+		s := m.statusJSON(t)
+		if n := s.MadeByNewer; n == nil || n.By != "9.9.9" || n.Kind != "machine" || n.Rev != plan.MachineRev+1 || n.ThisRev != plan.MachineRev ||
+			len(s.Outdated) != 0 || len(s.Resize) != 0 {
+			t.Errorf("unattended status: made_by_newer %+v, outdated %q, resize %q", n, s.Outdated, s.Resize)
 		}
 		if after, _ := os.ReadFile(path); string(after) != string(newer) {
 			t.Error("status changed the machine's record")

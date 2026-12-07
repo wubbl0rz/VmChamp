@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,9 +58,7 @@ func TestNetdAudit(t *testing.T) {
 			m.start(t, buildTimeout) // the base may be built first
 			netdAuditFiltered(t, m)
 			out := m.must(t, cmdTimeout, "network", "all")
-			if !strings.Contains(out, "applied now") {
-				t.Fatalf("network all:\n%s", indent(out))
-			}
+			m.wantNetworkNow(t, "all", "network all", out)
 			m.network = "all"
 			netdAuditAll(t, m)
 		})
@@ -114,7 +113,8 @@ true
 			t.Errorf("%d answers on the connection, want 1 (the second request cut)", n)
 		}
 		deniedLogged(t, m, mark, "the refusal of the second request", func(log string) bool {
-			return strings.Contains(log, ":80: HTTP Host "+denied+": no rule allows it")
+			// The log line's key: the flow and the name it carried.
+			return strings.Contains(log, ":80: HTTP Host "+denied+":")
 		}, func() { m.ssh(t, sshTimeout, "bash /work/keepalive.sh") })
 	})
 	t.Run("dns-tcp-cap", func(t *testing.T) {
@@ -146,7 +146,9 @@ func netdAuditAll(t *testing.T, m *machine) {
 			t.Errorf("ping 0.1.2.3: %s", out)
 		}
 		deniedLogged(t, m, mark, "the refusal of the ping", func(log string) bool {
-			return strings.Contains(log, "deny icmp 0.1.2.3: an unspecified address")
+			// The log's key and the reason's keyword (network all keeps
+			// no refusal record).
+			return regexp.MustCompile(`deny icmp 0\.1\.2\.3: .*unspecified`).MatchString(log)
 		}, func() { pings(t, m, "0.1.2.3") })
 	})
 	t.Run("forged-source", func(t *testing.T) {
@@ -287,9 +289,7 @@ echo "rc=$?" >>/work/dial.out
 	m.sh(t, "nohup bash /work/dial.sh </dev/null >/dev/null 2>&1 &")
 	time.Sleep(2 * time.Second) // the SYN is at netd, its dial waits
 	out := m.must(t, cmdTimeout, "network", "internet")
-	if !strings.Contains(out, "applied now") {
-		t.Fatalf("network internet:\n%s", indent(out))
-	}
+	m.wantNetworkNow(t, "internet", "network internet", out)
 	fl.drain()
 	var res string
 	waitUntil(t, 45*time.Second, "the dial's end in the machine", func() (bool, string) {
@@ -303,9 +303,7 @@ echo "rc=$?" >>/work/dial.out
 		t.Errorf("a flow vetted by all reached the host's localhost after the switch to internet: %q", fl.received())
 	}
 	out = m.must(t, cmdTimeout, "network", "all")
-	if !strings.Contains(out, "applied now") {
-		t.Fatalf("network all again:\n%s", indent(out))
-	}
+	m.wantNetworkNow(t, "all", "network all again", out)
 }
 
 // netdStalledFlows: m (all) opens 128 connections to a host listener
@@ -407,7 +405,8 @@ func netdForgedSource(t *testing.T, m *machine, alias string) {
 		t.Errorf("forged sources: %d connections at the host's listener, want none", n)
 	}
 	deniedLogged(t, m, mark, "the forged source", func(log string) bool {
-		return strings.Contains(log, "deny ipv4 from 192.168.7.7: not the machine's address")
+		// The log line's key: a source not the machine's is dropped.
+		return strings.Contains(log, "deny ipv4 from 192.168.7.7:")
 	}, func() { m.ssh(t, sshTimeout, "sudo /work/probe spoof 192.168.7.7 "+dst) })
 	own := netip.AddrFrom4(guest).String()
 	if out, err := m.ssh(t, sshTimeout, "sudo /work/probe spoof "+own+" "+dst); err != nil {

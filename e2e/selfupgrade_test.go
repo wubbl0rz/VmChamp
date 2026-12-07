@@ -133,12 +133,14 @@ func TestSelfUpgrade(t *testing.T) {
 		t.Logf("$ %s self upgrade %s (exit %d)\n%s", filepath.Base(bin), strings.Join(args, " "), code, out)
 		return string(out), code
 	}
-	// refused: the run fails saying want, and binDir is as it was.
-	refused := func(t *testing.T, bin, want string, args ...string) {
+	// refused: the run fails (exit 1, error:) naming words (what it
+	// refuses: the asset, a version, a path), and binDir is as it was.
+	// The wording is internal/upgrade's unit tests'.
+	refused := func(t *testing.T, bin string, words []string, args ...string) {
 		before := dirState(t, filepath.Dir(bin))
 		out, code := run(bin, args...)
-		if code == 0 || !strings.Contains(out, want) {
-			t.Errorf("exit %d, want a refusal with %q:\n%s", code, want, out)
+		if code != 1 || !hasTag(out, "error") || !hasWords(out, words...) {
+			t.Errorf("exit %d, want a refusal (exit 1, error:) naming %q:\n%s", code, words, out)
 		}
 		if after := dirState(t, filepath.Dir(bin)); after != before {
 			t.Errorf("the directory changed:\nbefore %s\nafter  %s", before, after)
@@ -157,25 +159,25 @@ func TestSelfUpgrade(t *testing.T) {
 		mu.Lock()
 		files[asset] = append([]byte(newData), 0)
 		mu.Unlock()
-		refused(t, bin, asset+"'s sha256 is not the one SHA256SUMS has: the binary is not the signed one")
+		refused(t, bin, []string{asset, "sha256"})
 	})
 	t.Run("binary not in the sums", func(t *testing.T) {
 		bin := install(binDir)
 		sums := sumsOf(map[string]string{"vmchamp-other-arch": "x"})
 		serve(sums, key.sign(t, sums, "vmchamp 1.1.0"), []byte(newData))
-		refused(t, bin, "vmchamp 1.1.0 has no "+asset+" in its SHA256SUMS: none for "+runtime.GOOS+"/"+runtime.GOARCH)
+		refused(t, bin, []string{asset, "SHA256SUMS"})
 	})
 	t.Run("older release", func(t *testing.T) {
 		bin := install(binDir)
 		release("0.9.0", newData)
-		refused(t, bin, "is vmchamp 0.9.0, older than this 1.0.0: no downgrade")
+		refused(t, bin, []string{"0.9.0", "1.0.0"})
 	})
 	t.Run("same version", func(t *testing.T) {
 		bin := install(binDir)
 		release("1.0.0", oldData)
 		before := dirState(t, binDir)
 		out, code := run(bin)
-		if code != 0 || !strings.Contains(out, "vmchamp 1.0.0 is up to date: the newest release") {
+		if code != 0 || !hasWords(out, "1.0.0") {
 			t.Errorf("exit %d:\n%s", code, out)
 		}
 		if dirState(t, binDir) != before {
@@ -186,7 +188,7 @@ func TestSelfUpgrade(t *testing.T) {
 		cellar := filepath.Join(dir, "Cellar", "vmchamp", "1.0.0", "bin")
 		bin := install(cellar)
 		release("1.1.0", newData)
-		refused(t, bin, bin+" is installed by Homebrew: update it with brew upgrade vmchamp")
+		refused(t, bin, []string{bin, "brew"})
 	})
 	t.Run("unwritable dir", func(t *testing.T) {
 		if os.Geteuid() == 0 {
@@ -198,14 +200,14 @@ func TestSelfUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer os.Chmod(binDir, 0o755)
-		refused(t, bin, "cannot replace "+bin+": "+binDir+" is not writable for you (permission denied)")
+		refused(t, bin, []string{binDir})
 	})
 	t.Run("check", func(t *testing.T) {
 		bin := install(binDir)
 		release("1.1.0", newData)
 		before := dirState(t, binDir)
 		out, code := run(bin, "--check")
-		if code != 0 || !strings.Contains(out, "vmchamp 1.1.0 is out, this is 1.0.0") || !strings.Contains(out, "vmchamp self upgrade installs it") {
+		if code != 0 || !hasWords(out, "1.1.0") {
 			t.Errorf("exit %d:\n%s", code, out)
 		}
 		if dirState(t, binDir) != before {
@@ -216,7 +218,7 @@ func TestSelfUpgrade(t *testing.T) {
 		bin := install(binDir)
 		release("1.1.0", newData)
 		out, code := run(bin)
-		if code != 0 || !strings.Contains(out, "upgraded vmchamp 1.0.0 → 1.1.0 · "+bin) || !strings.Contains(out, "machines get the new vmchamp at their next start") {
+		if code != 0 || !hasWords(out, "1.1.0") {
 			t.Fatalf("exit %d:\n%s", code, out)
 		}
 		es, _ := os.ReadDir(binDir)
@@ -224,10 +226,15 @@ func TestSelfUpgrade(t *testing.T) {
 		if len(es) != 1 || err != nil || fi.Mode().Perm() != 0o751 || readFile(t, bin) != newData {
 			t.Errorf("after: %d files, mode %v, %v, the release's binary: %v", len(es), fi.Mode(), err, readFile(t, bin) == newData)
 		}
-		// The new one runs and knows itself.
+		// The new one runs and knows itself; it is the newest: it
+		// changes nothing.
+		if v, err := exec.Command(bin, "--version").Output(); err != nil || strings.TrimSpace(string(v)) != "vmchamp 1.1.0" {
+			t.Errorf("the new binary's --version: %q (%v)", v, err)
+		}
+		before := dirState(t, binDir)
 		out, code = run(bin)
-		if code != 0 || !strings.Contains(out, "vmchamp 1.1.0 is up to date") {
-			t.Errorf("the new binary: exit %d:\n%s", code, out)
+		if code != 0 || dirState(t, binDir) != before {
+			t.Errorf("the new binary: exit %d, the directory changed: %v:\n%s", code, dirState(t, binDir) != before, out)
 		}
 	})
 	t.Run("from a development build", func(t *testing.T) {
@@ -236,12 +243,13 @@ func TestSelfUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 		release("1.1.0", newData)
+		before := dirState(t, binDir)
 		out, code := run(bin, "--check")
-		if code != 0 || !strings.Contains(out, "vmchamp 1.1.0 is out, this is a development build (dev") || !strings.Contains(out, "), not a release") {
-			t.Errorf("--check: exit %d:\n%s", code, out)
+		if code != 0 || !hasWords(out, "1.1.0", "dev") || dirState(t, binDir) != before {
+			t.Errorf("--check: exit %d, the directory changed: %v:\n%s", code, dirState(t, binDir) != before, out)
 		}
 		out, code = run(bin)
-		if code != 0 || !strings.Contains(out, "upgraded vmchamp dev") || !strings.Contains(out, "→ 1.1.0") || readFile(t, bin) != newData {
+		if code != 0 || readFile(t, bin) != newData {
 			t.Errorf("exit %d:\n%s", code, out)
 		}
 	})

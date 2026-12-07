@@ -51,8 +51,11 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	m.setSetting(t, "features", "docker")
 	t0 := time.Now()
 	out, err := m.run(t, cmdTimeout, "start")
-	if err == nil || !strings.Contains(out, "feature docker puts you in group docker") || strings.Contains(out, "building") {
-		t.Errorf("features=docker with sudo=false: %v\n%s", err, indent(out))
+	// Refused naming the feature and its group (the words:
+	// internal/settings/sudo_test.go), and no machine made.
+	wantRefused(t, "features=docker with sudo=false", out, err, "docker", "group docker")
+	if st := m.statusJSON(t); st.State != "none" {
+		t.Errorf("features=docker with sudo=false: the machine is %q, want none made", st.State)
 	}
 	t.Logf("%s: docker refused in %v", b, time.Since(t0).Round(100*time.Millisecond))
 
@@ -68,14 +71,15 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 		{"no setuid helpers", "find -L /usr/bin/sudo /usr/bin/sudoedit /usr/bin/su /usr/bin/passwd /usr/bin/mount -perm /6000 | wc -l; stat -c %A /usr/bin/sudo", "0\n-rwxr-xr-x"},
 		{"no sudoers of vmchamp's", "ls /etc/sudoers.d/ 2>&1 | grep vmchamp; echo none", "none"},
 		{"logins open", "test -e /run/nologin && echo nologin || echo open", "open"},
-		{"vmchamp-info", "vmchamp-info | grep -E '^ *sudo '", "sudo        no · root only from the host (ssh " + m.name + ".root)"},
-		{"vmchamp-info --json", "vmchamp-info --json | grep '\"sudo\"'", `"sudo": false`},
-		{"vmchamp-info available", "vmchamp-info | grep -E '^ *available '", "more via vmchamp setup on the host"},
 	}
 	for _, c := range checks {
 		if got := m.sh(t, c.cmd); !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q gave\n%s\nwant %q", c.what, c.cmd, indent(got), c.want)
 		}
+	}
+	// What vmchamp-info says of it (its text: internal/guest's tests).
+	if in := m.infoJSON(t); in.Sudo || len(in.Available) == 0 {
+		t.Errorf("vmchamp-info --json: sudo %v, features available %q; want no sudo and some features", in.Sudo, in.Available)
 	}
 	t.Logf("%s: ping without setuid helpers: %s", b, strings.TrimSpace(m.sh(t, "ping -c1 -W3 1.1.1.1 >/dev/null 2>&1 && echo ok || echo fails; mkdir -p ~/x && cd ~/x && git init -q && echo git-ok")))
 	if got := m.sh(t, "id -nG"); slices.ContainsFunc(strings.Fields(got), func(g string) bool { return slices.Contains(plan.RootGroups, g) }) {
@@ -93,7 +97,7 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 		if got := m.sh(t, "grep NoNewPrivs /proc/self/status; unshare -Ur true 2>&1; echo exit=$?"); !strings.Contains(got, "NoNewPrivs:\t1") || !strings.Contains(got, "exit=1") {
 			t.Errorf("no_new_privs, user namespaces:\n%s", indent(got))
 		}
-		if out := m.must(t, cmdTimeout, "status"); !strings.Contains(out, "no-new-privileges") {
+		if out := m.must(t, cmdTimeout, "status"); !hasWords(out, "no-new-privileges") {
 			t.Errorf("status:\n%s", indent(out))
 		}
 	}
@@ -104,8 +108,12 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	m.setSetting(t, "features", "nstree,podman")
 	m.must(t, cmdTimeout, "stop")
 	if info, _ := engineCmd(b, 30*time.Second, "info", "--format", "{{json .SecurityOptions}}"); b != "vm" && strings.Contains(info, "rootless") {
-		if out, err := m.run(t, time.Minute, "start"); err == nil || !strings.Contains(out, "does not fit a container machine on rootless Podman") {
-			t.Errorf("podman on a rootless engine not refused: %v\n%s", err, indent(out))
+		// Refused naming the feature and the engine (the words:
+		// internal/settings/sudo_test.go); the machine stays stopped.
+		out, err := m.run(t, time.Minute, "start")
+		wantRefused(t, "podman on a rootless engine", out, err, "podman", "rootless")
+		if st := m.statusJSON(t); st.State != "stopped" {
+			t.Errorf("podman on a rootless engine: the machine is %q, want stopped", st.State)
 		}
 		m.setSetting(t, "features", "nstree")
 	} else {
@@ -117,9 +125,12 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 			t.Errorf("setuid programs with podman:\n%s", indent(out))
 		}
 		if b != "vm" {
-			got := m.sh(t, "grep NoNewPrivs /proc/self/status; unshare -Ur id -u 2>&1; vmchamp-info | grep -E '^ *userns '")
-			if !strings.Contains(got, "NoNewPrivs:\t0") || !strings.Contains(got, "\n0\n") || !strings.Contains(got, "userns      yes") {
+			got := m.sh(t, "grep NoNewPrivs /proc/self/status; unshare -Ur id -u 2>&1")
+			if !strings.Contains(got, "NoNewPrivs:\t0") || !strings.Contains(got, "\n0\n") {
 				t.Errorf("podman: no_new_privs off, user namespaces on:\n%s", indent(got))
+			}
+			if in := m.infoJSON(t); in.UserNS == nil || !*in.UserNS {
+				t.Errorf("podman: vmchamp-info --json userns %v, want true", in.UserNS)
 			}
 		}
 		if got, err := m.ssh(t, 2*time.Minute, "podman unshare id -u 2>/dev/null"); err != nil || strings.TrimSpace(got) != "0" {
@@ -130,16 +141,21 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	// sudo again: a new machine, then sudo works.
 	m.setSetting(t, "sudo", "true")
 	m.must(t, cmdTimeout, "stop")
+	// Without a terminal start keeps the machine as it is: outdated,
+	// by sudo.
 	out = m.start(t, startTimeout)
-	if !strings.Contains(out, "replaces it, /work and the home stay") || !strings.Contains(out, "sudo changed") {
-		t.Errorf("start without a terminal, sudo changed:\n%s", indent(out))
+	if st := m.statusJSON(t); !hasWords(strings.Join(st.Outdated, "\n"), "sudo") {
+		t.Errorf("start without a terminal, sudo changed: outdated %q:\n%s", st.Outdated, indent(out))
 	}
 	m.must(t, cmdTimeout, "stop")
 	t0 = time.Now()
 	termStart(t, m, "start")
 	t.Logf("%s: the new machine with sudo %v", b, time.Since(t0).Round(100*time.Millisecond))
-	if got := m.sh(t, "sudo -n true && echo sudo-ok; vmchamp-info | grep -E '^ *sudo '"); !strings.Contains(got, "sudo-ok") || !strings.Contains(got, "sudo        yes") {
+	if got := m.sh(t, "sudo -n true && echo sudo-ok"); !strings.Contains(got, "sudo-ok") {
 		t.Errorf("sudo=true again:\n%s", indent(got))
+	}
+	if in := m.infoJSON(t); !in.Sudo {
+		t.Error("sudo=true again: vmchamp-info --json sudo false")
 	}
 }
 
@@ -155,9 +171,9 @@ const setuidLeft = `find / -xdev -path /var/lib/vmchamp-podman -prune -o -type f
 func termStart(t testing.TB, m *machine, args ...string) string {
 	t.Helper()
 	tm := m.startTerm(t, 30*time.Minute, args...)
-	tm.expect(t, 30*time.Minute, `Replace it\?.*\[y/N\]`)
+	tm.expect(t, 30*time.Minute, `Replace\b.*\[y/N\]`) // the replace question, by its keyword
 	tm.send("y\r")
-	tm.expect(t, 15*time.Minute, m.name+`  ready in`)
+	tm.expect(t, 15*time.Minute, readyRe(m.name))
 	tm.expect(t, time.Minute, `[$#] *$|\$ `)
 	tm.send("exit\r")
 	if err := tm.wait(time.Minute); err != nil {

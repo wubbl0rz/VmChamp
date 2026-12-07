@@ -167,9 +167,9 @@ func hostKeySwapped(t *testing.T, m *machine, pinned string) {
 	if m.backend == "vm" {
 		// vmchamp's own ssh (setup over ssh as root).
 		out, err := m.run(t, startTimeout, "start")
-		if err == nil || !strings.Contains(out, "answered with another ssh host key") {
-			t.Errorf("start on the swapped key: %v\n%s", err, indent(out))
-		}
+		// Refused, naming the machine and the host key (the words:
+		// internal/engine/sshexec_test.go).
+		wantRefused(t, "start on the swapped key", out, err, m.vmName(), "host key")
 		// The next boot brings the pinned key back.
 		m.must(t, cmdTimeout, "stop")
 		m.start(t, startTimeout)
@@ -200,12 +200,12 @@ func projectSwapped(t *testing.T, m *machine, pp pinPaths) {
 	refused := func(what string) {
 		t.Helper()
 		out, err := m.run(t, startTimeout, "start")
-		want := "now leads to " + filepath.Join(pp.other, m.name)
-		if err == nil || !strings.Contains(out, want) || !strings.Contains(out, "vmchamp rm "+m.name) {
-			t.Errorf("%s: start %v, want %q:\n%s", what, err, want, indent(out))
-		}
-		if strings.Contains(out, "ready in") {
-			t.Errorf("%s: start went on", what)
+		// Refused, naming where the path leads now and how to start
+		// anew (the words: cmd/vmchamp/projectreal_test.go); the
+		// stopped machine stays stopped.
+		wantRefused(t, what+": start", out, err, filepath.Join(pp.other, m.name), "vmchamp rm "+m.name)
+		if st := m.statusJSON(t); st.State != "stopped" {
+			t.Errorf("%s: start went on: the machine is %q", what, st.State)
 		}
 	}
 	// A part of the real path swapped for a link.

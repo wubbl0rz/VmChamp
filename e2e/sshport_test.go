@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"regexp"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
@@ -19,7 +19,32 @@ type machineState struct {
 	State    string   `json:"state"`
 	Network  string   `json:"network"`
 	Outdated []string `json:"outdated"`
-	SSH      struct {
+	Resize   []string `json:"resize"`
+	Settings bool     `json:"settings"`
+	Distro   string   `json:"distro"`
+	// NewerBase: a newer base is ready (vmchamp self rebuild); start
+	// asks unless snoozed.
+	NewerBase        bool `json:"newer_base"`
+	NewerBaseSnoozed bool `json:"newer_base_snoozed"`
+	// MadeByNewer: the downgrade guard's (made by a newer vmchamp).
+	MadeByNewer *struct {
+		By      string `json:"by"`
+		Kind    string `json:"kind"`
+		Rev     int    `json:"rev"`
+		ThisRev int    `json:"this_rev"`
+		Fix     string `json:"fix"`
+	} `json:"made_by_newer"`
+	// NetworkTimed: a timed switch (vmchamp network --for) in force.
+	NetworkTimed *struct {
+		Mode  string `json:"mode"`
+		Until string `json:"until"`
+		Then  string `json:"then"`
+	} `json:"network_timed"`
+	Error *struct {
+		Engine  string `json:"engine"`
+		Message string `json:"message"`
+	} `json:"error"`
+	SSH struct {
 		Aliases []string `json:"aliases"`
 		Port    int      `json:"port"`
 	} `json:"ssh"`
@@ -72,7 +97,9 @@ func hostReaches(port int) bool {
 func sshPortDenied(t *testing.T, a *machine, alias string, port int, stillThere func() bool) bool {
 	t.Helper()
 	target := alias + ":" + strconv.Itoa(port)
-	line := "deny tcp " + target + ": a forward of a vmchamp machine on the host"
+	// The netd log key and the reason's keyword (no refusal record:
+	// not a rule's, and network all keeps none).
+	line := regexp.MustCompile("deny tcp " + regexp.QuoteMeta(target) + ": .*forward")
 	mark := a.bridgeMark()
 	if out, ok := probeTCP(t, a, target); ok {
 		if !stillThere() {
@@ -84,7 +111,7 @@ func sshPortDenied(t *testing.T, a *machine, alias string, port int, stillThere 
 	found := false
 	end := time.Now().Add(30 * time.Second)
 	for !found && time.Now().Before(end) {
-		found = strings.Contains(a.bridgeSince(mark), line)
+		found = line.MatchString(a.bridgeSince(mark))
 		if !found {
 			time.Sleep(500 * time.Millisecond)
 		}
@@ -93,7 +120,7 @@ func sshPortDenied(t *testing.T, a *machine, alias string, port int, stillThere 
 		if !stillThere() {
 			return false
 		}
-		t.Errorf("%s: the bridge log lacks %q:\n%s", a.name, line, indent(tail(a.bridgeSince(mark), 20)))
+		t.Errorf("%s: the bridge log lacks %s:\n%s", a.name, line, indent(tail(a.bridgeSince(mark), 20)))
 	}
 	return true
 }

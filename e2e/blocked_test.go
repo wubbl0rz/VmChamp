@@ -4,8 +4,6 @@ package e2e
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -40,20 +38,7 @@ func (s *syncBuffer) String() string {
 // through at once (removed again after).
 func blockedChecks(t *testing.T, m *machine, denied string) {
 	t.Helper()
-	type target struct {
-		Target  string   `json:"target"`
-		Kinds   []string `json:"kinds"`
-		Count   int      `json:"count"`
-		Suggest string   `json:"suggest"`
-	}
-	var rec struct {
-		Live    bool     `json:"live"`
-		Targets []target `json:"targets"`
-	}
-	out, err := m.run(t, cmdTimeout, "unattended", "blocked")
-	if err != nil || json.Unmarshal([]byte(out), &rec) != nil {
-		t.Fatalf("unattended blocked: %v\n%s", err, indent(out))
-	}
+	rec := m.blockedJSON(t)
 	suggest := ""
 	for _, tg := range rec.Targets {
 		if tg.Target == denied {
@@ -61,9 +46,10 @@ func blockedChecks(t *testing.T, m *machine, denied string) {
 		}
 	}
 	if !rec.Live || suggest != "allow name/https "+denied+":@https" {
-		t.Errorf("unattended blocked: live %v, %s suggests %q:\n%s", rec.Live, denied, suggest, indent(out))
+		t.Errorf("unattended blocked: live %v, %s suggests %q: %+v", rec.Live, denied, suggest, rec.Targets)
 	}
-	if out, err := m.run(t, cmdTimeout, "filter", "blocked"); err != nil || !strings.Contains(out, "allow name/https "+denied+":@https") || !strings.Contains(out, "suggestion") {
+	// The view names the target with its suggested rule.
+	if out, err := m.run(t, cmdTimeout, "filter", "blocked"); err != nil || !hasWords(out, denied, "allow name/https "+denied+":@https") {
 		t.Errorf("filter blocked: %v\n%s", err, indent(out))
 	}
 
@@ -79,33 +65,37 @@ func blockedChecks(t *testing.T, m *machine, denied string) {
 		cmd.Process.Kill()
 		cmd.Wait()
 	}()
-	// Only once it follows: a refusal before is one of the "earlier" it
-	// counts, and netd records the same name again only after
-	// blocks.Repeat, so the stream would never show it.
+	// A refusal before it follows is one of the "earlier" it counts,
+	// not shown: a new name each try (none cached in the machine) until
+	// the stream shows one.
+	base, fresh := time.Now().UnixNano(), ""
+	var asked []string
 	deadline := time.Now().Add(30 * time.Second)
-	for !strings.Contains(follow.String(), "following what the rules refuse") && time.Now().Before(deadline) {
-		time.Sleep(100 * time.Millisecond)
-	}
-	fresh := fmt.Sprintf("follow-%d.example.org", time.Now().UnixNano())
-	deadline = time.Now().Add(30 * time.Second)
-	for !strings.Contains(follow.String(), fresh) {
-		if time.Now().After(deadline) {
-			t.Errorf("filter blocked --follow did not show %s:\n%s", fresh, indent(follow.String()))
+	for fresh == "" {
+		for _, n := range asked {
+			if strings.Contains(follow.String(), n) {
+				fresh = n
+			}
+		}
+		if fresh != "" {
 			break
 		}
-		m.ssh(t, sshTimeout, "getent hosts "+fresh)
+		if time.Now().After(deadline) {
+			t.Errorf("filter blocked --follow did not show any of %q:\n%s", asked, indent(follow.String()))
+			break
+		}
+		n := fmt.Sprintf("follow-%d-%d.example.org", base, len(asked))
+		asked = append(asked, n)
+		m.ssh(t, sshTimeout, "getent hosts "+n)
 		time.Sleep(500 * time.Millisecond)
 	}
-	if !strings.Contains(follow.String(), "allow name/https "+fresh+":@https") {
+	if fresh != "" && !strings.Contains(follow.String(), "allow name/https "+fresh+":@https") {
 		t.Errorf("--follow without the suggestion:\n%s", indent(follow.String()))
 	}
 
 	// No terminal, no rule: a usage error.
-	out, err = m.run(t, cmdTimeout, "filter", "add")
-	var ee *exec.ExitError
-	if !errors.As(err, &ee) || ee.ExitCode() != 2 || !strings.Contains(out, "which rule?") {
-		t.Errorf("filter add without a rule and terminal: %v\n%s", err, indent(out))
-	}
+	out, err := m.run(t, cmdTimeout, "filter", "add")
+	wantExit(t, "filter add without a rule and terminal", out, err, 2)
 
 	// The suggestion lets it through at once.
 	addRule(t, m, strings.Fields(suggest)...)

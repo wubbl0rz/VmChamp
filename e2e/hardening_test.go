@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
-	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // TestContainerHardening is what a container machine (Debian, sudo on,
@@ -76,10 +75,11 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 		}
 		// Threads, fork and the rest of clone work (the machine booted,
 		// ssh runs); a mount namespace fails for want of the capability.
-		if got := m.sh(t, "vmchamp-info | grep -E '^ *userns '"); !strings.Contains(got, "userns      no") {
-			t.Errorf("vmchamp-info: %q", got)
+		if in := m.infoJSON(t); in.UserNS == nil || *in.UserNS {
+			t.Errorf("vmchamp-info --json userns %v, want false", in.UserNS)
 		}
-		if out := m.must(t, cmdTimeout, "status"); !strings.Contains(out, "userns") || !strings.Contains(out, "unshare -U refused") {
+		// status shows it (its words: cmd/vmchamp/containerprivs_test.go).
+		if out := m.must(t, cmdTimeout, "status"); !hasWords(out, "userns", "unshare -U") {
 			t.Errorf("status:\n%s", indent(out))
 		}
 	})
@@ -156,15 +156,14 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 
 	t.Run("status-notes", func(t *testing.T) {
 		out := m.must(t, cmdTimeout, "status", "--verbose")
-		if got := strings.Contains(out, "rootful engine: root in a container machine is root on /work"); got == rootless {
+		// By the items' labels (check.hostNoteItems: "rootful engine" a
+		// warning, "AppArmor"); their words are internal/check's and
+		// internal/engine's.
+		if got := hasWords(out, "rootful engine"); got == rootless {
 			t.Errorf("rootless %v, rootful warning %v:\n%s", rootless, got, indent(out))
 		}
-		// VF-4: the label says it, the text not again.
-		if strings.Contains(out, "(rootful engine)") {
-			t.Errorf("rootful engine said twice:\n%s", indent(out))
-		}
 		apparmor := b == "docker" && strings.Contains(security, "apparmor")
-		if got := strings.Contains(out, "machines on Docker run without AppArmor"); got != apparmor {
+		if got := hasWords(out, "AppArmor"); got != apparmor {
 			t.Errorf("AppArmor on the host %v, said %v:\n%s", apparmor, got, indent(out))
 		}
 	})
@@ -206,9 +205,6 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 		swap, _ := engineCmd(b, 30*time.Second, "inspect", "--format", "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}", m.vmName())
 		if g := strings.Fields(swap); len(g) != 2 || g[1] != strconv.FormatInt(2*mem, 10) {
 			t.Errorf("memory, memory+swap after the start: %q", swap)
-		}
-		if st := m.must(t, cmdTimeout, "status"); !strings.Contains(st, " of "+bytesText(mem)) {
-			t.Logf("status (memory of %s):\n%s", bytesText(mem), indent(st))
 		}
 		userLimitsCheck(t, m, rootless)
 	})
@@ -252,9 +248,6 @@ func userLimitsCheck(t *testing.T, m *machine, rootless bool) {
 		}
 	}
 }
-
-// bytesText is n as ui.Bytes shows it, for status's memory.
-func bytesText(n int64) string { return ui.Bytes(n) }
 
 // capBit tells whether the capability bit n is set in hexCaps (as in
 // /proc/<pid>/status), true if it cannot be read.

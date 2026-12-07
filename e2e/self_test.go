@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
 // selfSetup is an isolated setup of vmchamp for one machine: its own
@@ -140,18 +141,17 @@ func TestSelfCommands(t *testing.T) {
 	st.check("no newer base", func(t *testing.T) {
 		b1 = su.baseIDs(t)
 		c1, _ = containerOf(m)
-		if out := m.must(t, cmdTimeout, "status"); strings.Contains(out, "newer base") {
-			t.Errorf("status before a rebuild:\n%s", indent(out))
+		if st := m.statusJSON(t); st.NewerBase {
+			t.Errorf("unattended status before a rebuild: newer_base")
 		}
-		if out := m.must(t, cmdTimeout, "self", "rebuild", "fedora"); !strings.Contains(out, "no base to rebuild") {
-			t.Errorf("--distro fedora:\n%s", indent(out))
+		// No machine of fedora: nothing to rebuild, no base made.
+		m.must(t, cmdTimeout, "self", "rebuild", "fedora")
+		if b := su.baseIDs(t); !slices.Equal(b, b1) {
+			t.Errorf("self rebuild fedora changed the bases %q → %q", b1, b)
 		}
 	})
 	if !st.step("self rebuild", func(t *testing.T) {
-		out := m.must(t, buildTimeout, "self", "rebuild")
-		if !strings.Contains(out, "rebuilt debian, docker") || !strings.Contains(out, "next vmchamp start asks") {
-			t.Errorf("self rebuild:\n%s", indent(out))
-		}
+		m.must(t, buildTimeout, "self", "rebuild")
 		if b2 := su.baseIDs(t); len(b2) != 1 || slices.Equal(b2, b1) {
 			t.Fatalf("bases %q → %q", b1, b2)
 		}
@@ -162,19 +162,15 @@ func TestSelfCommands(t *testing.T) {
 		return
 	}
 	st.check("status says so", func(t *testing.T) {
-		if out := m.must(t, cmdTimeout, "status"); !strings.Contains(out, "· a newer base is ready") {
-			t.Errorf("status:\n%s", indent(out))
-		}
-		out := m.must(t, cmdTimeout, "unattended", "status")
-		var js map[string]any
-		if err := json.Unmarshal([]byte(out), &js); err != nil || js["newer_base"] != true {
-			t.Errorf("unattended status (%v):\n%s", err, indent(out))
+		m.must(t, cmdTimeout, "status")
+		if st := m.statusJSON(t); !st.NewerBase || st.NewerBaseSnoozed {
+			t.Errorf("unattended status: newer_base %v, snoozed %v", st.NewerBase, st.NewerBaseSnoozed)
 		}
 	})
 	st.check("start hints", func(t *testing.T) {
 		out := m.must(t, startTimeout, "start")
-		if !strings.Contains(out, "a newer base is ready") {
-			t.Errorf("start of a running machine:\n%s", indent(out))
+		if !hasWords(out, "newer base") {
+			t.Errorf("start of a running machine does not hint at the newer base:\n%s", indent(out))
 		}
 		if c, _ := containerOf(m); c != c1 {
 			t.Error("start replaced a running machine")
@@ -185,9 +181,9 @@ func TestSelfCommands(t *testing.T) {
 	}
 	st.check("w snoozes", func(t *testing.T) {
 		tm := m.startTerm(t, startTimeout, "start")
-		tm.expect(t, startTimeout, `A newer base is ready \(built [^)]*\)\. Rebuild `+m.name+` on it now\?`)
+		tm.expect(t, startTimeout, `(?i)newer base[^\n]*`+regexp.QuoteMeta(m.name))
 		tm.send("w\r")
-		tm.expect(t, startTimeout, m.name+"  ready in")
+		tm.expect(t, startTimeout, readyRe(m.name))
 		tm.cancel()
 		tm.wait(10 * time.Second)
 		if c, _ := containerOf(m); c != c1 {
@@ -202,17 +198,17 @@ func TestSelfCommands(t *testing.T) {
 		if !snoozed {
 			t.Error("w recorded no snooze")
 		}
-		if out := m.must(t, cmdTimeout, "status"); !strings.Contains(out, "a newer base is ready (snoozed") {
-			t.Errorf("status snoozed:\n%s", indent(out))
+		if st := m.statusJSON(t); !st.NewerBase || !st.NewerBaseSnoozed {
+			t.Errorf("unattended status after w: newer_base %v, snoozed %v", st.NewerBase, st.NewerBaseSnoozed)
 		}
 		m.must(t, cmdTimeout, "stop")
 	})
 	if !st.step("y rebuilds", func(t *testing.T) {
 		su.unsnooze(t)
 		tm := m.startTerm(t, buildTimeout, "start")
-		tm.expect(t, startTimeout, `A newer base is ready`)
+		tm.expect(t, startTimeout, `(?i)newer base`)
 		tm.send("y\r")
-		tm.expect(t, buildTimeout, m.name+"  ready in")
+		tm.expect(t, buildTimeout, readyRe(m.name))
 		tm.cancel()
 		tm.wait(10 * time.Second)
 		c, img := containerOf(m)
@@ -222,8 +218,8 @@ func TestSelfCommands(t *testing.T) {
 		if b := su.baseIDs(t); len(b) != 1 || b[0] != img {
 			t.Errorf("the new machine's image %s, the base %q", img, b)
 		}
-		if out := m.must(t, cmdTimeout, "status"); strings.Contains(out, "newer base") {
-			t.Errorf("status after y:\n%s", indent(out))
+		if st := m.statusJSON(t); st.NewerBase {
+			t.Errorf("unattended status after y: newer_base")
 		}
 	}) {
 		return
@@ -261,12 +257,12 @@ func TestSelfCommands(t *testing.T) {
 		}
 		// Not --yes, no terminal: kept.
 		out := m.must(t, cmdTimeout, "self", "repair")
-		if !strings.Contains(out, "1 left by a killed build") || !strings.Contains(out, "kept 1 build container") {
-			t.Errorf("self repair:\n%s", indent(out))
+		if left, _ := listLines("docker", "ps", "-aq", "--no-trunc", "--filter", "label="+label); len(left) != 1 {
+			t.Errorf("self repair without --yes removed the build container: %q\n%s", left, indent(out))
 		}
-		out = m.must(t, cmdTimeout, "self", "repair", "--yes")
-		if !strings.Contains(out, "removed 1 build container") || !regexp.MustCompile(`ssh Include +at the top of ~/.ssh/config`).MatchString(out) {
-			t.Errorf("self repair --yes:\n%s", indent(out))
+		m.must(t, cmdTimeout, "self", "repair", "--yes")
+		if b, err := os.ReadFile(filepath.Join(su.home, ".ssh", "config")); err != nil || strings.SplitN(string(b), "\n", 2)[0] != runcfg.IncludeLine {
+			t.Errorf("after self repair --yes ~/.ssh/config does not start with %q (%v):\n%s", runcfg.IncludeLine, err, b)
 		}
 		if left, _ := listLines("docker", "ps", "-aq", "--no-trunc", "--filter", "label="+label); len(left) != 0 {
 			t.Errorf("left: %q", left)
@@ -306,31 +302,35 @@ func selfUninstallCheck(t *testing.T, m *machine, su *selfSetup) {
 	}
 	before := snap()
 
-	if out, err := m.run(t, cmdTimeout, "self", "uninstall", "--yes"); err == nil || !strings.Contains(out, "--stop") {
-		t.Errorf("running, no --stop: %v\n%s", err, indent(out))
-	}
-	if out, err := m.run(t, cmdTimeout, "self", "uninstall", "--stop"); err == nil || !strings.Contains(out, "--yes") {
-		t.Errorf("no terminal, no --yes: %v\n%s", err, indent(out))
+	out, err := m.run(t, cmdTimeout, "self", "uninstall", "--yes")
+	wantRefused(t, "self uninstall of a running machine without --stop", out, err, "--stop")
+	out, err = m.run(t, cmdTimeout, "self", "uninstall", "--stop")
+	wantRefused(t, "self uninstall without a terminal or --yes", out, err, "--yes")
+	if c2, _ := containerOf(m); c2 != c {
+		t.Fatal("a refused uninstall removed the machine")
 	}
 	tm := m.startTerm(t, cmdTimeout, "self", "uninstall", "--stop")
-	tm.expect(t, cmdTimeout, `this removes all of the above, for good; type uninstall to go on:`)
+	// The question (the word to type, the default no), at the end of
+	// what it showed.
+	tm.expect(t, cmdTimeout, `uninstall[^\n]*\[no\][ \t]*$`)
 	tm.send("nope\r")
-	tm.expect(t, cmdTimeout, "nothing removed")
-	tm.wait(10 * time.Second)
+	if err := tm.wait(10 * time.Second); exitCode(err) != 0 {
+		t.Errorf("a wrong word: exit %d (%v)", exitCode(err), err)
+	}
 	if c2, _ := containerOf(m); c2 != c {
 		t.Fatal("a wrong word removed the machine")
 	}
+	if _, err := os.Stat(su.dir); err != nil {
+		t.Fatalf("a wrong word removed %s: %v", su.dir, err)
+	}
+	// The list names what goes: the machine, its base, the setup's
+	// dir, the ssh entries and the Include.
 	list := tm.text()
-	for _, w := range []string{"vmchamp self uninstall removes:", "1 machine: " + m.name + " (docker, running)", "base debian", su.dir, "~/.ssh/vmchamp", "the Include line", "it leaves:", "this vmchamp itself"} {
-		if !strings.Contains(list, w) {
-			t.Errorf("the list lacks %q:\n%s", w, indent(list))
-		}
+	if !hasWords(list, m.name, "debian", su.dir, "~/.ssh/vmchamp", "Include") {
+		t.Errorf("the list lacks the machine, the base, %s, ~/.ssh/vmchamp or the Include:\n%s", su.dir, indent(list))
 	}
 
-	out := m.must(t, cmdTimeout, "self", "uninstall", "--stop", "--yes")
-	if !strings.Contains(out, "removed vmchamp's files") {
-		t.Errorf("uninstall:\n%s", indent(out))
-	}
+	m.must(t, cmdTimeout, "self", "uninstall", "--stop", "--yes")
 	if c2, _ := containerOf(m); c2 != "" {
 		t.Error("the container is still there")
 	}

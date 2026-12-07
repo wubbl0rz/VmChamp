@@ -3,10 +3,10 @@
 package e2e
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,9 +61,7 @@ func containerStory(t *testing.T, b string, d *plan.Distro) {
 	// Before the others run: then nothing else writes meanwhile.
 	st.step("status-writes-nothing", func(t *testing.T) {
 		out := writesNothing(t, m, "status")
-		if !regexp.MustCompile(m.name + `\s+running`).MatchString(out) {
-			t.Errorf("status:\n%s", indent(out))
-		}
+		wantWords(t, "status", out, m.name, "running")
 		writesNothing(t, m, "status", "--verbose")
 		writesNothing(t, m, "ls")
 		checkState(t, m, parseState(t, m, writesNothing(t, m, "unattended", "status")))
@@ -168,7 +166,10 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 			return s == "exited", s
 		})
 		t.Logf("poweroff: the container stopped after %v", time.Since(t0).Round(100*time.Millisecond))
-		m.waitBridge(t, mark, time.Minute, `bridge: ended`)
+		waitUntil(t, time.Minute, "the bridge to end", func() (bool, string) {
+			p := m.bridgePid()
+			return p == 0, fmt.Sprintf("bridge pid %d", p)
+		})
 		// It stays off: nothing starts it again. The bridge, which
 		// starts a rebooted container again, has ended; the engine
 		// would at once by a restart policy, which it must not have.
