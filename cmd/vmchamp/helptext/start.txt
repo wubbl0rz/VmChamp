@@ -166,3 +166,9 @@ On Fedora and AlmaLinux /etc/profile.d/vmchamp.sh reads it. A bash
 that is no login shell reads that only if your ~/.bashrc sources
 /etc/bashrc, as their own ~/.bashrc does. One from Debian does not:
 then only login shells have it, as tmux windows and ssh.
+
+An ssh login greets you with fastfetch, once, not in tmux, in
+vmchamp's colors for a dark or light terminal (the theme: vmchamp
+help network, "The colors"). Your own fastfetch config
+(~/.config/fastfetch/config.jsonc) wins: then it is fastfetch as
+you set it up.

@@ -104,7 +104,7 @@ var Keys = []Key{
 			return nil
 		},
 		Values:      []string{ui.ThemeAuto, ui.ThemeDark, ui.ThemeLight},
-		Consequence: "vmchamp's output takes the new colors at once, a machine's prompt at its next start.",
+		Consequence: "vmchamp's output takes the new colors at once, a machine's prompt and login greeting at its next start.",
 		get:         func(c *Config) string { return c.Theme },
 		set:         func(c *Config, v string) { c.Theme = v },
 	},

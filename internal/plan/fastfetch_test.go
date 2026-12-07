@@ -1,0 +1,230 @@
+package plan
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// gradient begins and ends at the stops and passes the middle one.
+func TestGradient(t *testing.T) {
+	s := logoStops(false)
+	if g := gradient(s, 3); g[0] != s[0] || g[1] != s[1] || g[2] != s[2] {
+		t.Errorf("3: %v, want the stops %v", g, s)
+	}
+	g := gradient(s, 9)
+	if g[0] != s[0] || g[4] != s[1] || g[8] != s[2] {
+		t.Errorf("9: %v", g)
+	}
+	if g := gradient(s, 1); len(g) != 1 || g[0] != s[0] {
+		t.Errorf("1: %v", g)
+	}
+}
+
+// ffModule is a module of the greeting's config.
+type ffModule struct {
+	Type     string            `json:"type"`
+	KeyColor string            `json:"keyColor"`
+	Format   string            `json:"format"`
+	Color    map[string]string `json:"color"`
+}
+
+// parseFastfetch parses the greeting's config (JSONC: comment lines
+// first), its plain modules ("break") as types.
+func parseFastfetch(t *testing.T, s string) []ffModule {
+	t.Helper()
+	var lines []string
+	for _, l := range strings.Split(s, "\n") {
+		if !strings.HasPrefix(l, "//") {
+			lines = append(lines, l)
+		}
+	}
+	var c struct{ Modules []json.RawMessage }
+	if err := json.Unmarshal([]byte(strings.Join(lines, "\n")), &c); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, s)
+	}
+	ms := make([]ffModule, len(c.Modules))
+	for i, raw := range c.Modules {
+		if err := json.Unmarshal(raw, &ms[i].Type); err == nil {
+			continue
+		}
+		if err := json.Unmarshal(raw, &ms[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ms
+}
+
+// The greeting's config: the title in the logo's magenta and cyan, the
+// line under it as long as the title, a gradient from magenta to cyan,
+// each module's key one step of the gradient, and fastfetch's own end
+// (break, colors). Every color 24-bit as SGR: the oldest fastfetch
+// knows no #rrggbb.
+func TestFastfetchJSON(t *testing.T) {
+	const title = "champ@my-proj"
+	for _, light := range []bool{false, true} {
+		s := logoStops(light)
+		c := fastfetchJSON(title, light)
+		if strings.Contains(c, "#") {
+			t.Errorf("light %v: a #color: %s", light, c)
+		}
+		ms := parseFastfetch(t, c)
+		if len(ms) != 2+len(fastfetchModules)+2 {
+			t.Fatalf("light %v: %d modules: %+v", light, len(ms), ms)
+		}
+		if m := ms[0]; m.Type != "title" || m.Color["user"] != s[0].sgr() || m.Color["host"] != s[2].sgr() || m.Color["at"] != "" {
+			t.Errorf("light %v: title %+v", light, m)
+		}
+		sep := ms[1]
+		if sep.Type != "custom" || strings.Count(sep.Format, "─") != len(title) ||
+			!strings.HasPrefix(sep.Format, "\033["+s[0].sgr()+"m─") || !strings.HasSuffix(sep.Format, "\033["+s[2].sgr()+"m─\033[0m") ||
+			strings.ContainsAny(sep.Format, "{}") {
+			t.Errorf("light %v: separator %q", light, sep.Format)
+		}
+		keys := ms[2 : 2+len(fastfetchModules)]
+		for i, m := range keys {
+			if m.Type != fastfetchModules[i] || !strings.HasPrefix(m.KeyColor, "38;2;") {
+				t.Errorf("light %v: module %d: %+v", light, i, m)
+			}
+		}
+		if keys[0].KeyColor != s[0].sgr() || keys[len(keys)-1].KeyColor != s[2].sgr() {
+			t.Errorf("light %v: keys from %s to %s", light, keys[0].KeyColor, keys[len(keys)-1].KeyColor)
+		}
+		if ms[len(ms)-2].Type != "break" || ms[len(ms)-1].Type != "colors" {
+			t.Errorf("light %v: ends with %+v", light, ms[len(ms)-2:])
+		}
+	}
+	if fastfetchJSON(title, false) == fastfetchJSON(title, true) {
+		t.Error("light is dark")
+	}
+	if s := logoStops(true); s[0].sgr() != "38;2;196;22;158" || s[2].sgr() != "38;2;11;135;168" {
+		t.Errorf("light stops %v", s)
+	}
+}
+
+// Setup writes both configs for the user and the short hostname.
+func TestSetupFastfetch(t *testing.T) {
+	m := newSetupMachine(t)
+	m.run(Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA k", Hostname: "my-proj.lan"})
+	for f, light := range map[string]bool{FastfetchConfig: false, FastfetchConfigLight: true} {
+		got := m.read(strings.Replace(f, "/etc/vmchamp/", "vmchamp/", 1))
+		if want := fastfetchJSON("vmchamp-nobody@my-proj", light); got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", f, got, want)
+		}
+	}
+}
+
+// The login greeting shows only once, in an interactive shell on an ssh
+// terminal, outside tmux. A bash -c that reads profile.d into /dev/null
+// (RHEL's /etc/bashrc, for ssh's command before vmchamp start's login
+// shell) neither shows it nor marks the session greeted. It is
+// vmchamp's config, the theme's (as the prompt decides it), unless a
+// fastfetch config of the user's (or an admin's) is there: then plain
+// fastfetch.
+func TestFastfetchLogin(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	writeFile(t, filepath.Join(bin, "fastfetch"), "#!/bin/sh\necho \"FETCH $*\"\n", 0o755)
+	home := filepath.Join(dir, "home")
+	info, theme := filepath.Join(dir, "machine"), filepath.Join(dir, "theme")
+	dark, light := filepath.Join(dir, "ff-dark.jsonc"), filepath.Join(dir, "ff-light.jsonc")
+	sys := filepath.Join(dir, "etc-fastfetch", "config.jsonc")
+	writeFile(t, dark, "{}", 0o644)
+	writeFile(t, light, "{}", 0o644)
+	script := filepath.Join(dir, "vmchamp-fastfetch.sh")
+	writeFile(t, script, fastfetchScript(info, theme, dark, light, append(fastfetchUserConfigs[:2:2], sys)), 0o644)
+	if s := fastfetchLogin; !strings.Contains(s, FastfetchConfig) || !strings.Contains(s, FastfetchConfigLight) ||
+		!strings.Contains(s, "/etc/fastfetch/config.jsonc") || !strings.Contains(s, ThemeFile) || !strings.Contains(s, InfoFile) {
+		t.Errorf("fastfetchLogin:\n%s", s)
+	}
+	shells := []string{"bash"}
+	if _, err := exec.LookPath("dash"); err == nil {
+		shells = append(shells, "dash") // POSIX: a login shell of the user's
+	}
+	run := func(sh, flag, cmdline string, env ...string) string {
+		t.Helper()
+		var cmd *exec.Cmd
+		if sh == "bash" {
+			cmd = exec.Command("bash", "--norc", "--noprofile", flag, cmdline)
+		} else {
+			cmd = exec.Command(sh, flag, cmdline)
+		}
+		cmd.Env = append([]string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + home, "ENV="}, env...)
+		out, err := cmd.Output() // stdin is /dev/null
+		if err != nil {
+			t.Fatalf("%s %s %q: %v %s", sh, flag, cmdline, err, out)
+		}
+		return string(out)
+	}
+	ssh := "SSH_TTY=/dev/pts/0"
+	twice := ". " + script + "; . " + script
+	for _, sh := range shells {
+		if got := run(sh, "-ic", twice, ssh); got != "FETCH -c "+dark+"\n" {
+			t.Errorf("%s: ssh login: %q, want it once, dark", sh, got)
+		}
+		for _, env := range [][]string{nil, {ssh, "TMUX=x"}, {ssh, "VMCHAMP_GREETED=1"}} {
+			if got := run(sh, "-ic", twice, env...); got != "" {
+				t.Errorf("%s: %v: %q, want nothing", sh, env, got)
+			}
+		}
+		if got := run(sh, "-c", ". "+script+` >/dev/null; echo "g=$VMCHAMP_GREETED"`, ssh); got != "g=\n" {
+			t.Errorf("%s: non-interactive: %q, want it ungreeted", sh, got)
+		}
+	}
+
+	// The theme: the config's (info), else VMCHAMP_THEME, else the
+	// remembered one (theme), else dark.
+	for _, c := range []struct {
+		info, theme string
+		env         []string
+		want        string
+	}{
+		{"name=x\ntheme=light\n", "", nil, light},
+		{"theme=dark\n", "light\n", []string{"VMCHAMP_THEME=light"}, dark},
+		{"theme=\n", "dark\n", []string{"VMCHAMP_THEME=light"}, light},
+		{"", "light\n", []string{"VMCHAMP_THEME=bogus"}, light},
+		{"", "", nil, dark},
+	} {
+		os.Remove(info)
+		os.Remove(theme)
+		if c.info != "" {
+			writeFile(t, info, c.info, 0o644)
+		}
+		if c.theme != "" {
+			writeFile(t, theme, c.theme, 0o644)
+		}
+		for _, sh := range shells {
+			if got := run(sh, "-ic", ". "+script, append([]string{ssh}, c.env...)...); got != "FETCH -c "+c.want+"\n" {
+				t.Errorf("%s: info %q theme %q %v: %q, want %s", sh, c.info, c.theme, c.env, got, c.want)
+			}
+		}
+	}
+	os.Remove(info)
+	os.Remove(theme)
+
+	// A config of the user's: plain fastfetch, which reads it.
+	for _, f := range []string{
+		filepath.Join(home, ".config", "fastfetch", "config.jsonc"),
+		filepath.Join(dir, "xdg", "fastfetch", "config.jsonc"),
+		sys,
+	} {
+		writeFile(t, f, "{}", 0o644)
+		for _, sh := range shells {
+			if got := run(sh, "-ic", ". "+script, ssh, "XDG_CONFIG_HOME="+filepath.Join(dir, "xdg")); got != "FETCH \n" {
+				t.Errorf("%s: with %s: %q, want plain fastfetch", sh, f, got)
+			}
+		}
+		os.Remove(f)
+	}
+	// vmchamp's config not there (Setup has not written it): plain.
+	os.Remove(dark)
+	if got := run("bash", "-ic", ". "+script, ssh); got != "FETCH \n" {
+		t.Errorf("without vmchamp's config: %q", got)
+	}
+}

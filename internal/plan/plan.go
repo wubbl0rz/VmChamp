@@ -83,21 +83,6 @@ func BaseVariant(h Host) string {
 	return Hash("timezone " + h.Timezone + "\nlocale " + h.Locale)[:8]
 }
 
-// fastfetchLogin is /etc/profile.d's script that shows fastfetch on an ssh
-// login: once per session, not in tmux's shells nor without a terminal
-// (scp, an editor's remote shell, ssh running a command). Only an
-// interactive shell counts: RHEL's /etc/bashrc reads profile.d into
-// /dev/null for the bash -c that ssh runs before the login shell of
-// vmchamp start, which would else take the greeting.
-var fastfetchLogin = []string{
-	`case $- in *i*)`,
-	`  if [ -n "$SSH_TTY" ] && [ -z "$TMUX" ] && [ -z "$VMCHAMP_GREETED" ] && command -v fastfetch >/dev/null; then`,
-	`    export VMCHAMP_GREETED=1`,
-	`    fastfetch`,
-	`  fi`,
-	`esac`,
-}
-
 // vimrc and tmuxConf go to /etc/skel, so the user's home gets them (a
 // mounted one by seedHome). vim keeps its defaults but not the mouse, so
 // the terminal selects and copies; tmux passes truecolor through.
@@ -138,7 +123,7 @@ func BaseDockerfile(p *project.Project, d *Distro, h Host, vm bool) (df, hash st
 		// without taking over.
 		b.WriteString(" && alternatives --set iptables " + d.iptablesNft)
 	}
-	b.WriteString(" && printf '%s\\n' " + quoteAll(fastfetchLogin) + " > /etc/profile.d/vmchamp-fastfetch.sh" +
+	b.WriteString(" && printf '%s' " + shq.Quote(fastfetchLogin) + " > /etc/profile.d/vmchamp-fastfetch.sh" +
 		// ssh starts each session afresh: an ENV of the image would not reach it.
 		" && echo 'export COLORTERM=truecolor' > /etc/profile.d/vmchamp-colorterm.sh" +
 		" && mkdir -p /etc/skel && printf '%s\\n' " + quoteAll(vimrc) + " > /etc/skel/.vimrc" +
@@ -218,7 +203,7 @@ func localeStep(d *Distro, h Host) string {
 // it reads), not for what only new machines need to have.
 // TestMachineRev fails on every change of the base instructions until
 // someone has looked at it.
-const MachineRev = 6 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 7 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash identifies what a machine is made for, as far as that takes
 // a new machine: MachineRev, what of the base the user chose (d, its
@@ -348,6 +333,7 @@ func Setup(m Machine) string {
 	lines = append(lines, setHostname...)
 	lines = append(lines, infoSetup(m)...)
 	lines = append(lines, themeSetup())
+	lines = append(lines, fastfetchSetup(m)...)
 	lines = append(lines, repairSetup)
 	lines = append(lines, podmanSetup(!m.OwnKernel)...)
 	if m.CanNest {
