@@ -543,7 +543,7 @@ func TestAdvancedRows(t *testing.T) {
 	if err := rowNamed(rows, "backend").Set("container"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := labels(rows), []string{"backend", "linux", "version", "network", "sudo", "features", "advanced"}; !slices.Equal(got, want) {
+	if got, want := labels(rows), []string{"backend", "engine", "linux", "version", "network", "sudo", "features", "advanced"}; !slices.Equal(got, want) {
 		t.Errorf("container: rows %q, want %q", got, want)
 	}
 	if got, want := labels(adv.Sub), []string{"git", "ssh_agent", "clone", "clipboard"}; !slices.Equal(got, want) {

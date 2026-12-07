@@ -52,8 +52,8 @@ func Proposal(cur Settings, h Host) Settings {
 
 // Ask is the setup dialog: it asks on w, reads the answers from r and
 // returns the new settings. Each question proposes Proposal's answer.
-// It asks what the form shows first (backend, linux, size, network,
-// sudo, features), not what is in its advanced Sub: those stay as
+// It asks what the form shows first (backend, engine, linux, size,
+// network, sudo, features), not what is in its advanced Sub: those stay as
 // Proposal has them (cur's, or the defaults the first time). Only the
 // size custom asks cpus and memory. Ctrl+C (ctx done) ends it with
 // ctx's error.
@@ -71,6 +71,12 @@ func Ask(ctx context.Context, r *bufio.Reader, w io.Writer, cur Settings, h Host
 			return s, err
 		}
 		s.fixNetwork(h.Vsock)
+	}
+	if s.OnEngine() && h.Engine {
+		var err error
+		if s, err = askEngine(ctx, r, w, s, h); err != nil {
+			return s, err
+		}
 	}
 	d, err := askDistro(ctx, r, w, s)
 	if err != nil {
@@ -302,7 +308,7 @@ func askRest(ctx context.Context, r *bufio.Reader, w io.Writer, s Settings, h Ho
 	if s.Network, err = askNetwork(ctx, r, w, s.Backend, h.Vsock, s.Network); err != nil {
 		return s, err
 	}
-	sudo, err := ui.FieldYes(ctx, r, w, "sudo", !s.NoSudo, SudoHelp(s.Backend, h))
+	sudo, err := ui.FieldYes(ctx, r, w, "sudo", !s.NoSudo, SudoHelp(s.Backend, h.onEngineOf(&s)))
 	if err != nil {
 		return s, err
 	}
@@ -334,7 +340,7 @@ func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Se
 		}
 		if why := c.Requires.Possible(s.Machine(), h.RequiresOf); why != "" {
 			yours += " (not here: " + why + ")"
-		} else if why := h.engineMisfit(s.Backend, c.Requires); why != "" {
+		} else if why := h.engineMisfit(&s, c.Requires); why != "" {
 			yours += " (not here: " + why + ")"
 		} else if why := c.Requires.Missing(alone, h.RequiresOf); why != "" {
 			yours += " (" + why + ")"
@@ -361,7 +367,7 @@ func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Se
 			err = try.FeatureMisfit(h.RequiresOf)
 		}
 		if err == nil {
-			err = try.NestedContainersMisfit(h.RequiresOf, h.EngineCaps)
+			err = try.NestedContainersMisfit(h.RequiresOf, h.onEngineOf(&s).EngineCaps)
 		}
 		if err != nil {
 			ui.Invalid(w, err.Error(), help.String())

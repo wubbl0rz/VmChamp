@@ -39,6 +39,13 @@ section after the version it tags).
 
 ### Changed
 
+- **`vmchamp setup` always shows the engine of a container machine**: an
+  `engine` row lists the engines that answer on the host (Docker, rootless
+  Podman, the one `DOCKER_HOST` names), the recorded one chosen; engines
+  that take no container machine (rootful Podman, rootless Docker) are
+  named with why. Picking another one moves the machine: setup asks, then
+  removes the machine on the old engine and starts it anew on the new one;
+  `/work`, the home and the settings stay. No `vmchamp rm` needed any more.
 - **The backend `docker` is now called `container`**: the backend says
   whether the machine is a VM or a container; the `engine` setting says
   which engine runs the container, `docker` or `podman`. A settings file
