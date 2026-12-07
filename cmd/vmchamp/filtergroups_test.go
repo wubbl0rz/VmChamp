@@ -67,7 +67,7 @@ func TestFilterGroupsGlobal(t *testing.T) {
 	p := isolatedProject(t)
 	gf, _ := project.GroupsFile()
 	os.MkdirAll(filepath.Dir(gf), 0o700)
-	os.WriteFile(gf, []byte(globalGroupsHead+"\ngroup @corp\n  include corp.example.com\n"), 0o600)
+	os.WriteFile(gf, []byte(globalGroupsHead+"\ngroup @corp\n  include corp.example.com\n\ngroup @alt-web\n  include 8443\n"), 0o600)
 	var out strings.Builder
 	if err := rulesAdd(p, &out, "allow name/https @corp:@https", "", 0, false); err != nil {
 		t.Fatal(err)
@@ -75,6 +75,10 @@ func TestFilterGroupsGlobal(t *testing.T) {
 	out.Reset()
 	if err := groupsShow(context.Background(), p, &out, "@corp", false); err != nil || !strings.Contains(out.String(), "@corp · names · global") {
 		t.Errorf("show: %v\n%s", err, out.String())
+	}
+	out.Reset()
+	if err := groupsShow(context.Background(), p, &out, "@alt-web", false); err != nil || !strings.Contains(out.String(), "@alt-web · ports · global") {
+		t.Errorf("show a ports group: %v\n%s", err, out.String())
 	}
 	out.Reset()
 	if err := groupsList(&out); err != nil || !strings.Contains(out.String(), "@corp ") || !strings.Contains(out.String(), " corp.example.com") || strings.Contains(out.String(), "@distro") || !strings.Contains(out.String(), "@https") || strings.Contains(out.String(), "no groups of yours") {
@@ -216,10 +220,10 @@ func TestFilterTest(t *testing.T) {
 	}
 	run("10.10.6.1:22", true, "allowed by rule 1 (line 1): allow ip/tcp @office:@allports", "by @office's entry 10.10.0.0/16")
 	run("10.10.5.1:22", false, "rule 1 (allow ip/tcp @office:@allports) would take it by @office's entry 10.10.0.0/16, but exclude 10.10.5.0/24 takes it out",
-		"denied: no rule allows it", "vmchamp filter add allow ip/tcp 10.10.5.1/32:@ssh")
+		"denied: no rule allows it", "to allow it: vmchamp filter add allow ip/tcp 10.10.5.1/32:@ssh")
 	run("http://deb.debian.org/x", true, "allowed by rule 2", "by @debian's entry deb.debian.org")
-	run("https://deb.debian.org", false, "denied", "vmchamp filter add allow name/https deb.debian.org:@https", "deb.debian.org is in @debian: vmchamp filter add allow name/https @debian:@https")
-	run("github.com:22", true, "allowed by rule 3", "the addresses netd hands out for github.com")
+	run("https://deb.debian.org", false, "denied", "vmchamp filter add allow name/https deb.debian.org:@https", "to allow it: vmchamp filter add allow name/https deb.debian.org:@https", "deb.debian.org is in @debian: vmchamp filter add allow name/https @debian:@https")
+	run("github.com:22", true, "tcp to github.com:22, carrying no name (as ssh or a database; https://github.com:22 for TLS)", "allowed by rule 3", "the addresses netd hands out for github.com")
 	run("httpbin.org:9999", false, "denied: no rule allows it")
 	run("httpbin.org:8443", true, "the answer depends on what it carries", "  as HTTPS (TLS server name httpbin.org):\n    allowed by rule 4", "  without a name (ssh, a database …):\n    denied: no rule allows it")
 }

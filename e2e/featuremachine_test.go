@@ -142,15 +142,17 @@ func featureMachineStory(t *testing.T, b string, d *plan.Distro, base *string) {
 		}
 	})
 	st.check("info", func(t *testing.T) {
-		out, err := m.ssh(t, sshTimeout, "vmchamp-info; command -v vmchamp-install || echo no-install")
-		line := firstLineWith(out, "features")
+		in := m.infoJSON(t)
 		for _, f := range features {
-			if !slices.Contains(strings.Fields(line), f) {
-				t.Errorf("vmchamp-info's features line lacks %s: %q", f, line)
+			if !slices.Contains(in.Features, f) {
+				t.Errorf("vmchamp-info --json: features %q lack %s", in.Features, f)
 			}
 		}
-		if err != nil || !strings.Contains(out, "more via vmchamp setup on the host") || !strings.Contains(out, "no-install") {
-			t.Errorf("vmchamp-info (available), no vmchamp-install: %v\n%s", err, indent(out))
+		if len(in.Available) == 0 {
+			t.Errorf("vmchamp-info --json: no features available (more via vmchamp setup)")
+		}
+		if out, err := m.ssh(t, sshTimeout, "command -v vmchamp-install || echo no-install"); err != nil || strings.TrimSpace(out) != "no-install" {
+			t.Errorf("vmchamp-install in the machine: %v\n%s", err, indent(out))
 		}
 	})
 	var vol string

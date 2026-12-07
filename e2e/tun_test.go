@@ -49,12 +49,16 @@ func TestNoTun(t *testing.T) {
 			t0 := time.Now()
 			out, err := runNoTun(t, m, fake, "start")
 			t.Logf("%s: start without a tun device refused in %v", b, time.Since(t0).Round(time.Millisecond))
-			if err == nil || !strings.Contains(out, "container machines need /dev/net/tun, and this host has none: sudo modprobe tun") ||
-				strings.Contains(out, "building") || strings.Contains(out, "creating the machine") {
-				t.Errorf("start without a tun device: %v\n%s", err, indent(out))
+			// Refused naming the device and the fix (the words:
+			// internal/engine's and internal/check's tests), before
+			// anything: no machine made.
+			wantRefused(t, "start without a tun device", out, err, "/dev/net/tun", "modprobe tun")
+			if st := m.statusJSON(t); st.State != "none" {
+				t.Errorf("start without a tun device went on: the machine is %q", st.State)
 			}
+			// status: an error of the item /dev/net/tun, with the fix.
 			out, _ = runNoTun(t, m, fake, "status")
-			if !strings.Contains(out, "error: /dev/net/tun: missing: container machines cannot start") || !strings.Contains(out, "sudo modprobe tun") {
+			if !hasTag(out, "error") || !hasWords(out, "/dev/net/tun", "modprobe tun") {
 				t.Errorf("status without a tun device:\n%s", indent(out))
 			}
 			if fi, err := os.Stat(notRW); err != nil || fi.Mode()&os.ModeCharDevice == 0 || fi.Mode().Perm()&0o002 != 0 {
@@ -62,13 +66,14 @@ func TestNoTun(t *testing.T) {
 				return
 			}
 			out, err = runNoTun(t, m, notRW, "start")
-			const why = "container machines on rootless Podman need /dev/net/tun readable and writable for you: sudo chmod 0666 /dev/net/tun"
 			if rootless {
-				if err == nil || !strings.Contains(out, why) || strings.Contains(out, "building") {
-					t.Errorf("start on rootless Podman with a tun device not writable: %v\n%s", err, indent(out))
+				// Refused with the other fix (chmod, not modprobe).
+				wantRefused(t, "start on rootless Podman with a tun device not writable", out, err, "/dev/net/tun", "chmod 0666 /dev/net/tun")
+				if st := m.statusJSON(t); st.State != "none" {
+					t.Errorf("start on rootless Podman with a tun device not writable went on: the machine is %q", st.State)
 				}
 				out, _ = runNoTun(t, m, notRW, "status")
-				if !strings.Contains(out, "error: /dev/net/tun: not readable and writable for you: container machines on rootless Podman cannot start") {
+				if !hasTag(out, "error") || !hasWords(out, "/dev/net/tun", "chmod 0666 /dev/net/tun") {
 					t.Errorf("status on rootless Podman with a tun device not writable:\n%s", indent(out))
 				}
 				return

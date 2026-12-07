@@ -117,7 +117,10 @@ func TestGuestGuard(t *testing.T) {
 		}
 		text := string(out)
 		t.Logf("as root, not in a vmchamp vm: vmchamp %s: exit %d: %s", strings.Join(args, " "), code, strings.TrimSpace(text))
-		if code != 1 || !strings.Contains(text, "runs only in a vmchamp vm") || strings.Contains(text, "reclaimd: every") || timedOut {
+		// Refused at once (exit 1, error:, naming where it runs; the
+		// words: cmd/vmchamp/guestguard_test.go), not run: reclaimd
+		// would run on (the timeout), settime and hostname exit 0.
+		if code != 1 || !hasTag(text, "error") || !hasWords(text, "vmchamp vm") || timedOut {
 			t.Errorf("vmchamp %s: exit %d (%v), want 1 with the error:\n%s", strings.Join(args, " "), code, err, text)
 		}
 	}

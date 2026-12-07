@@ -5,9 +5,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -68,40 +66,57 @@ allow name/https @quay:@https
 allow name/https @pypi:@https
 allow name/https @chrome:@https
 `)
-	warns := []string{
-		"@quay: yours (the global groups) hides vmchamp's @quay; rename yours to use vmchamp's",
-		"@pypi: yours (the global groups) hides vmchamp's @pypi; rename yours to use vmchamp's",
-		"@chrome: yours (feature hidetest) hides feature chrome's @chrome; rename yours to use feature chrome's",
-	}
-	allWarned := func(cmd string, out string) {
+	hiders := []string{"@quay", "@pypi", "@chrome"}
+	// unattended filter warns of each (a warning naming the group).
+	allWarned := func() {
 		t.Helper()
-		for _, w := range warns {
-			if !strings.Contains(out, w) {
-				t.Errorf("%s does not warn %q:\n%s", cmd, w, indent(out))
+		f := m.filterJSON(t)
+		for _, g := range hiders {
+			if !f.warned(g) {
+				t.Errorf("unattended filter does not warn of %s: %q", g, f.Warnings)
 			}
 		}
 	}
-	out, _ := m.run(t, cmdTimeout, "filter")
-	allWarned("filter", out)
-	out, _ = m.run(t, cmdTimeout, "filter", "groups")
-	allWarned("filter groups", out)
-	for _, re := range []string{`@quay +names +vmchamp, hidden +quay\.io`, `@pypi +names +vmchamp, hidden +pypi\.org`,
-		`@chrome +names +feature chrome, hidden +dl\.google\.com`, `@quay +names +global +example\.com`,
-		`@pypi +names +global +example\.org`, `@chrome +names +feature hidetest +example\.net`} {
-		if !regexp.MustCompile(re).MatchString(out) {
-			t.Errorf("filter groups: no line %q:\n%s", re, indent(out))
+	allWarned()
+	if out, err := m.run(t, cmdTimeout, "filter", "groups"); err != nil || !hasWords(out, hiders...) {
+		t.Errorf("filter groups: %v\n%s", err, indent(out))
+	}
+	// Each name twice: the user's, which hides, and vmchamp's (or the
+	// feature chrome's), hidden.
+	for _, c := range []struct{ name, source, feature, include, hiddenSource, hiddenFeature, hiddenInclude string }{
+		{"@quay", "global", "", "example.com", "vmchamp", "", "quay.io"},
+		{"@pypi", "global", "", "example.org", "vmchamp", "", "pypi.org"},
+		{"@chrome", "feature", "hidetest", "example.net", "feature", "chrome", "dl.google.com"},
+	} {
+		var mine, hidden *groupInfo
+		gs := m.groupsJSON(t, c.name)
+		for i, g := range gs {
+			if g.Hidden {
+				hidden = &gs[i]
+			} else {
+				mine = &gs[i]
+			}
+		}
+		switch {
+		case mine == nil || hidden == nil:
+			t.Errorf("unattended groups %s: want the user's and the hidden one: %+v", c.name, gs)
+		case mine.Kind != "names" || mine.Source != c.source || mine.Feature != c.feature || !slices.Contains(mine.Include, c.include) || mine.Hides == "":
+			t.Errorf("unattended groups %s, the user's: %+v", c.name, *mine)
+		case hidden.Source != c.hiddenSource || hidden.Feature != c.hiddenFeature || !slices.Contains(hidden.Include, c.hiddenInclude) || hidden.HiddenBy == "":
+			t.Errorf("unattended groups %s, the hidden one: %+v", c.name, *hidden)
 		}
 	}
-	out, _ = m.run(t, cmdTimeout, "filter", "test", "example.org")
-	if !strings.Contains(out, "allowed by rule 2") || !strings.Contains(out, warns[1]) || strings.Contains(out, warns[0]) {
-		t.Errorf("filter test example.org: allowed by rule 2, the warning of @pypi only:\n%s", indent(out))
+	// filter test: allowed (exit 0) by rule 2, the warning of @pypi.
+	if out, err := m.run(t, cmdTimeout, "filter", "test", "example.org"); err != nil || !hasWords(out, "rule 2", "@pypi") {
+		t.Errorf("filter test example.org: %v, want rule 2 and @pypi's warning:\n%s", err, indent(out))
 	}
 
 	t0 := time.Now()
 	m.start(t, startTimeout)
 	t.Logf("start %v", time.Since(t0).Round(100*time.Millisecond))
-	out, _ = m.run(t, cmdTimeout, "status")
-	allWarned("status", out)
+	if out, _ := m.run(t, cmdTimeout, "status"); !hasWords(out, hiders...) {
+		t.Errorf("status does not warn of %q:\n%s", hiders, indent(out))
+	}
 	// netd: the user's names, not vmchamp's.
 	fetch := func(host string, want bool) {
 		t.Helper()
@@ -126,8 +141,38 @@ allow name/https @chrome:@https
 		return err == nil, out
 	})
 	fetch("example.com", false)
-	out, _ = m.run(t, cmdTimeout, "filter")
-	if strings.Contains(out, warns[0]) || strings.Contains(out, warns[1]) || !strings.Contains(out, "@quay (vmchamp)") || !strings.Contains(out, "@pypi (vmchamp)") {
-		t.Errorf("filter without the global groups: no warning of @quay or @pypi, vmchamp's in use:\n%s", indent(out))
+	if f := m.filterJSON(t); f.warned("@quay") || f.warned("@pypi") || !f.warned("@chrome") {
+		t.Errorf("unattended filter without the global groups: want the warning of @chrome only: %q", f.Warnings)
 	}
+	for _, g := range []string{"@quay", "@pypi"} {
+		if gs := m.groupsJSON(t, g); len(gs) != 1 || gs[0].Hidden || gs[0].Source != "vmchamp" {
+			t.Errorf("unattended groups %s without the global groups: want vmchamp's only: %+v", g, gs)
+		}
+	}
+}
+
+// groupInfo is a group of vmchamp unattended groups (the fields the
+// tests look at).
+type groupInfo struct {
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind"`   // addresses, names or ports
+	Source   string   `json:"source"` // global, feature, vmchamp
+	Feature  string   `json:"feature"`
+	Origin   string   `json:"origin"`
+	Include  []string `json:"include"`
+	Exclude  []string `json:"exclude"`
+	Hidden   bool     `json:"hidden"`
+	HiddenBy string   `json:"hidden_by"`
+	Hides    string   `json:"hides"`
+}
+
+// groupsJSON is vmchamp unattended groups of m, of the groups names (all
+// without).
+func (m *machine) groupsJSON(t testing.TB, names ...string) []groupInfo {
+	t.Helper()
+	var out struct {
+		Groups []groupInfo `json:"groups"`
+	}
+	m.unattended(t, &out, append([]string{"groups"}, names...)...)
+	return out.Groups
 }

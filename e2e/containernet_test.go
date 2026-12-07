@@ -3,7 +3,11 @@
 package e2e
 
 import (
+	"bytes"
+	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -31,7 +35,7 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		t0 := time.Now()
 		out := m.start(t, startTimeout)
 		t.Logf("first start (the base there): %v", time.Since(t0).Round(100*time.Millisecond))
-		if !strings.Contains(out, "checking that the machine keeps out of the LAN") {
+		if !checkedLAN(out) {
 			t.Errorf("start did not check that it keeps out of the LAN:\n%s", indent(out))
 		}
 		copyNow(t, m)
@@ -86,13 +90,15 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		mark := m.bridgeMark()
 		t0 := time.Now()
 		syscall.Kill(pid, syscall.SIGKILL)
-		m.waitBridge(t, mark, time.Minute, `its network \(netd\) was gone: started it again`,
-			`--serve ready`) // the management session again: copies work
+		// A new netd (only the bridge starts one here), then its
+		// management session again (--serve ready): copies work.
+		waitUntil(t, time.Minute, "a new netd", func() (bool, string) {
+			n, _ := m.netd()
+			return n != 0 && n != pid && pidAlive(n), fmt.Sprintf("netd %d", n)
+		})
+		m.waitBridge(t, mark, time.Minute, `--serve ready`)
 		d := m.sshBack(t, time.Minute)
 		t.Logf("ssh back %v after netd was killed (%v after the bridge)", time.Since(t0).Round(100*time.Millisecond), d.Round(100*time.Millisecond))
-		if n, _ := m.netd(); n == pid || !pidAlive(n) {
-			t.Errorf("netd %d after %d was killed", n, pid)
-		}
 		copyNow(t, m)
 	})
 	st.step("kill-netd-start", func(t *testing.T) {
@@ -108,18 +114,20 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 			got := m.ifaces(t)
 			return got == "lo", got
 		})
-		out, _ := m.run(t, cmdTimeout, "status")
-		if !strings.Contains(out, "its network (netd) does not run") {
-			t.Errorf("status does not say netd is down:\n%s", indent(out))
+		if it, ok := m.netdDownItem(t); !ok {
+			t.Errorf("unattended self status has no warning that netd is down: %+v", it)
 		}
 		if out, err := m.ssh(t, 20*time.Second, "true"); err == nil {
 			t.Errorf("ssh works without netd: %s", out)
 		}
 		t0 := time.Now()
-		out = m.start(t, startTimeout)
+		m.start(t, startTimeout)
 		t.Logf("start brought netd back in %v", time.Since(t0).Round(100*time.Millisecond))
-		if !strings.Contains(out, "starting its network again") {
-			t.Errorf("start did not say it started the network:\n%s", indent(out))
+		if n, _ := m.netd(); n == 0 || n == pid || !pidAlive(n) {
+			t.Errorf("netd %d after start (the killed one %d)", n, pid)
+		}
+		if it, ok := m.netdDownItem(t); ok {
+			t.Errorf("unattended self status after start still warns netd is down: %+v", it)
 		}
 		copyNow(t, m)
 	})
@@ -132,8 +140,8 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		if s := containerState(t, m); s != "exited" {
 			t.Errorf("container %s after stop", s)
 		}
-		if out := m.must(t, cmdTimeout, "status"); !regexp.MustCompile(m.name + `\s+stopped`).MatchString(out) {
-			t.Errorf("status after stop:\n%s", indent(out))
+		if st := m.statusJSON(t); st.State != "stopped" {
+			t.Errorf("unattended status after stop: %q", st.State)
 		}
 		t0 := time.Now()
 		m.start(t, startTimeout)
@@ -142,7 +150,7 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 	})
 	st.step("reboot-inside", func(t *testing.T) {
 		t0 := time.Now()
-		rebootInside(t, m, `checking that the machine keeps out of the LAN`)
+		rebootInside(t, m, lanCheckKey)
 		if took := time.Since(t0); took > ctrRebootMax {
 			t.Errorf("the reboot took %v, want under %v (a unit holding up the stop? the tap client must end on SIGTERM)", took.Round(time.Second), ctrRebootMax)
 		}
@@ -159,9 +167,7 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 			m.setSetting(t, "network", n)
 			m.must(t, cmdTimeout, "stop")
 			out := m.start(t, startTimeout)
-			if !strings.Contains(out, "resizing (network ") || strings.Contains(out, "creating the machine") {
-				t.Errorf("start after the change to %s:\n%s", n, indent(out))
-			}
+			// In place (resized): the same container, the new mode.
 			if got := containerID(t, m); got != id {
 				t.Errorf("a new container for network %s: %s, was %s", n, got, id)
 			}
@@ -170,13 +176,13 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 			if !strings.Contains(string(cl), "\x00--mode\x00"+n+"\x00") {
 				t.Errorf("netd for %s: %q", n, cl)
 			}
-			if out := m.must(t, cmdTimeout, "status"); !strings.Contains(out, n) {
-				t.Errorf("status after the change to %s:\n%s", n, indent(out))
+			if st := m.statusJSON(t); st.Network != n || len(st.Resize) != 0 || len(st.Outdated) != 0 {
+				t.Errorf("unattended status after the change to %s: network %q, resize %q, outdated %q", n, st.Network, st.Resize, st.Outdated)
 			}
 			if n == "all" {
 				netdAllChecks(t, m)
 			} else {
-				if !strings.Contains(out, "checking that the machine keeps out of the LAN") {
+				if !checkedLAN(out) {
 					t.Errorf("start did not check the LAN in internet:\n%s", indent(out))
 				}
 				internetChecks(t, m)
@@ -221,11 +227,10 @@ func otherRuntimeDir(t *testing.T, m *machine) {
 	defer os.RemoveAll(other)
 	os.Chmod(other, 0o700)
 	env := []string{"XDG_RUNTIME_DIR=" + other, "TMPDIR=" + other}
-	out, err := m.runEnv(t, cmdTimeout, env, "status")
-	if err != nil || strings.Contains(out, "does not run") {
-		t.Errorf("status with another runtime dir: %v\n%s", err, indent(out))
+	if it, ok := m.netdDownItemEnv(t, env); ok {
+		t.Errorf("unattended self status with another runtime dir says netd is down: %+v", it)
 	}
-	out, err = m.runEnv(t, startTimeout, env, "start")
+	out, err := m.runEnv(t, startTimeout, env, "start")
 	if err != nil {
 		t.Errorf("start with another runtime dir: %v\n%s", err, indent(out))
 	}
@@ -235,6 +240,41 @@ func otherRuntimeDir(t *testing.T, m *machine) {
 	if out, err := m.ssh(t, sshTimeout, "true"); err != nil {
 		t.Errorf("ssh after: %v %s", err, out)
 	}
+}
+
+// netdDownItem is the item of vmchamp unattended self status that says
+// m's netd does not run (a warning on m's machine naming netd); ok
+// false if there is none.
+func (m *machine) netdDownItem(t testing.TB) (selfCheck, bool) {
+	t.Helper()
+	return m.netdDownItemEnv(t, nil)
+}
+
+func (m *machine) netdDownItemEnv(t testing.TB, env []string) (selfCheck, bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, live.bin, "unattended", "self", "status")
+	cmd.Dir, cmd.Env = m.dir, append(append([]string{}, m.env...), env...)
+	var o, e bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &o, &e
+	// Exit 1 with a failed check anywhere: the JSON all the same.
+	if err := cmd.Run(); exitCode(err) != 0 && exitCode(err) != 1 {
+		t.Fatalf("%s: unattended self status: %v\n%s", m.name, err, indent(clean(o.String()+e.String())))
+	}
+	r := parseSelfReport(t, o.String())
+	var mine []selfCheck
+	for _, s := range r.Sections {
+		for _, it := range s.Items {
+			if it.Label == m.vmName() {
+				if it.Status == "warning" && hasWords(it.Detail, "netd") {
+					return it, true
+				}
+				mine = append(mine, it)
+			}
+		}
+	}
+	return selfCheck{Label: fmt.Sprintf("none; of %s: %+v", m.vmName(), mine)}, false
 }
 
 // netdMark is in the argv of a container's netd.
@@ -381,17 +421,15 @@ func containerModesInPlace(t *testing.T, m *machine) {
 			t0 := time.Now()
 			out := m.start(t, startTimeout)
 			t.Logf("start into %s in place: %v", n, time.Since(t0).Round(100*time.Millisecond))
-			if !strings.Contains(out, "resizing (network ") || strings.Contains(out, "creating the machine") {
-				t.Errorf("start after the change to %s:\n%s", n, indent(out))
-			}
+			// In place (resized): the same container.
 			if got := containerID(t, m); got != id {
 				t.Fatalf("a new container for network %s: %s, was %s", n, got, id)
 			}
 			if mode, _ := engineCmd(m.backend, 30*time.Second, "inspect", "--format", "{{.HostConfig.NetworkMode}}", m.vmName()); mode != "none" {
 				t.Errorf("the engine's network mode %q", mode)
 			}
-			if st := m.must(t, cmdTimeout, "status"); !regexp.MustCompile(`network\s+` + n).MatchString(st) {
-				t.Errorf("status after the change to %s:\n%s", n, indent(st))
+			if st := m.statusJSON(t); st.Network != n || len(st.Resize) != 0 || len(st.Outdated) != 0 {
+				t.Errorf("unattended status after the change to %s: network %q, resize %q, outdated %q", n, st.Network, st.Resize, st.Outdated)
 			}
 			copyNow(t, m)
 			pid, _ := m.netd()
@@ -404,7 +442,7 @@ func containerModesInPlace(t *testing.T, m *machine) {
 				if got := m.ifaces(t); got != "lo tap0" {
 					t.Errorf("interfaces %q, want lo tap0", got)
 				}
-				if n != "all" && !strings.Contains(out, "checking that the machine keeps out of the LAN") {
+				if n != "all" && !checkedLAN(out) {
 					t.Errorf("start did not check the LAN:\n%s", indent(out))
 				}
 				switch n {

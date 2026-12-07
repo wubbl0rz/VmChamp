@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // replaceReasons: a machine that matches has none; another hash, a newer
@@ -654,5 +656,26 @@ func TestNetworkResize(t *testing.T) {
 	r.notLive = "network closed has no network card"
 	if got := resized(p, r); !strings.Contains(got, "network internet → closed (network closed has no network card: applies at the next start)") {
 		t.Errorf("resized: %q", got)
+	}
+}
+
+// The phases of start that change a machine's disk: a resize names
+// what changes, a base without its vm disk makes it first. (Both fail
+// at once here: a name and an ID no machine or base can have.)
+func TestStartDiskPhases(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	var phases strings.Builder
+	task := ui.NewLineTask("app", time.Now(), &phases, io.Discard)
+	r := resize{CPUs: 4, what: []string{"cpus 2 → 4"}}
+	if err := r.apply(context.Background(), task, &engine.Machine{Name: "no/such", Backend: engine.BackendVM}); err == nil {
+		t.Error("resize of no machine: no error")
+	}
+	c := &engineConn{vm: &engine.VMEngine{}}
+	if _, err := ensureVMDisk(context.Background(), task, c, &settings.Settings{}, "vmchamp-base:x", engine.Base{ID: "sha256:no/such"}, false); err == nil {
+		t.Error("disk of no image: no error")
+	}
+	if want := "app: resizing (cpus 2 → 4)\napp: making the disk\n"; phases.String() != want {
+		t.Errorf("phases %q, want %q", phases.String(), want)
 	}
 }

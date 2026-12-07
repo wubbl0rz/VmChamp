@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,39 +73,41 @@ func TestHostFiles(t *testing.T) {
 		return
 	}
 
-	// refused: vmchamp start (args) fails, before anything, saying want.
-	refused := func(t *testing.T, env []string, want string, args ...string) {
+	// refused: vmchamp start (args) is refused (exit 1, error:) naming
+	// words (the paths and machine that tell why; the wording is
+	// internal/project's and cmd/vmchamp's place tests'), before
+	// anything: no machine made, none gone.
+	refused := func(t *testing.T, env []string, words []string, args ...string) {
 		t.Helper()
+		before := machineNames(t, m)
 		out, err := m.runEnv(t, cmdTimeout, env, append([]string{"start"}, args...)...)
-		if err == nil || !strings.Contains(out, want) {
-			t.Errorf("start %v: %v, want an error with %q:\n%s", args, err, want, indent(out))
-		}
-		if strings.Contains(out, "building") || strings.Contains(out, "ready in") {
-			t.Errorf("start %v went on:\n%s", args, indent(out))
+		wantRefused(t, fmt.Sprintf("start %v", args), out, err, words...)
+		if after := machineNames(t, m); !slices.Equal(before, after) {
+			t.Errorf("start %v went on: machines %v → %v:\n%s", args, before, after, indent(out))
 		}
 	}
-	nested := "nested projects are not allowed: remove that machine (vmchamp rm " + m.name + ")"
 
 	st.check("hooks the machine wrote (HF-3)", func(t *testing.T) {
 		m.git(t, "init", "-q")
-		if out := m.start(t, startTimeout); strings.Contains(out, ".git has hooks") {
+		// The warning by its keywords: the hook's path and the dir to
+		// look at (its wording: cmd/vmchamp/place_test.go).
+		hook, hooks := ".git/hooks/pre-commit", filepath.Join(m.dir, ".git", "hooks")
+		if out := m.start(t, startTimeout); hasWords(out, ".git/hooks") {
 			t.Errorf("start after git init (only samples): warned:\n%s", indent(out))
 		}
 		m.sh(t, `printf '#!/bin/sh\necho planted\n' > /work/.git/hooks/pre-commit && chmod +x /work/.git/hooks/pre-commit`)
-		want := ".git has hooks or settings that git on the host runs, new since the last start: .git/hooks/pre-commit"
-		hint := "ls -la " + filepath.Join(m.dir, ".git", "hooks")
 		out, _ := m.run(t, cmdTimeout, "status")
-		if !strings.Contains(out, want) || !strings.Contains(out, hint) {
-			t.Errorf("status does not warn %q:\n%s", want, indent(out))
+		if !hasWords(out, hook, hooks) {
+			t.Errorf("status does not warn of %s:\n%s", hook, indent(out))
 		}
-		if out := m.start(t, startTimeout); !strings.Contains(out, want) || !strings.Contains(out, hint) {
-			t.Errorf("start does not warn %q:\n%s", want, indent(out))
+		if out := m.start(t, startTimeout); !hasTag(out, "warning") || !hasWords(out, hook, hooks) {
+			t.Errorf("start does not warn of %s:\n%s", hook, indent(out))
 		}
 		// Said once: the next start and status are quiet.
-		if out := m.start(t, startTimeout); strings.Contains(out, ".git has hooks") {
+		if out := m.start(t, startTimeout); hasWords(out, hook) {
 			t.Errorf("start again: warned again:\n%s", indent(out))
 		}
-		if out, _ := m.run(t, cmdTimeout, "status"); strings.Contains(out, ".git has hooks") {
+		if out, _ := m.run(t, cmdTimeout, "status"); hasWords(out, hook) {
 			t.Errorf("status after it: warned again:\n%s", indent(out))
 		}
 	})
@@ -114,7 +117,7 @@ func TestHostFiles(t *testing.T) {
 		if err := os.MkdirAll(inner, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, nil, "lies in "+m.dir+", the project directory of the machine "+m.name+": "+nested, inner)
+		refused(t, nil, []string{m.dir, m.name, "vmchamp rm " + m.name}, inner)
 		// The audit's attack: the machine makes a dir of its /work a
 		// link to a host dir outside every project; a project there
 		// would mount that dir. It lies in m's tree all the same.
@@ -123,9 +126,9 @@ func TestHostFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.sh(t, "ln -sfn "+outside+" /work/evil")
-		refused(t, nil, "lies in "+m.dir+", the project directory of the machine "+m.name, filepath.Join(m.dir, "evil"))
+		refused(t, nil, []string{m.dir, m.name}, filepath.Join(m.dir, "evil"))
 		// A dir that holds the running machine's project dir.
-		refused(t, nil, "holds "+m.dir+", the project directory of the machine "+m.name+": "+nested, filepath.Join(live.root, "p"))
+		refused(t, nil, []string{m.dir, m.name, "vmchamp rm " + m.name}, filepath.Join(live.root, "p"))
 		// A project with settings but no machine yet counts too: its
 		// first start mounts its dir.
 		s := newMachine(t, machineOpts{backend: "vm", distro: plan.Debian, role: "hfs"})
@@ -138,15 +141,15 @@ func TestHostFiles(t *testing.T) {
 		if err := os.MkdirAll(in, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, nil, "lies in "+s.dir+", the project directory of "+s.name+" (settings, no machine yet): nested projects are not allowed: remove its settings (vmchamp rm "+s.dir+")", in)
+		refused(t, nil, []string{s.dir, s.name, "vmchamp rm " + s.dir}, in)
 		s.releaseSlot()
 	})
 
 	st.check("root, home and above (HF-2)", func(t *testing.T) {
-		refused(t, nil, "/ is the root directory", "/")
-		refused(t, nil, live.home+" holds your home "+live.home, live.home)
-		refused(t, nil, live.root+" holds your home "+live.home, live.root)
-		refused(t, nil, "vmchamp's or ssh's own", filepath.Join(live.home, ".ssh"))
+		refused(t, nil, []string{"root"}, "/")
+		refused(t, nil, []string{live.home}, live.home)
+		refused(t, nil, []string{live.root, live.home}, live.root)
+		refused(t, nil, []string{filepath.Join(live.home, ".ssh")}, filepath.Join(live.home, ".ssh"))
 	})
 
 	st.check("vmchamp's files through the project (NETD-6, HF-2)", func(t *testing.T) {
@@ -156,7 +159,7 @@ func TestHostFiles(t *testing.T) {
 		if err := os.Symlink(live.config, link); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, []string{"XDG_CONFIG_HOME=" + link}, "is reached through "+link+", which lies in the project directory "+m.dir)
+		refused(t, []string{"XDG_CONFIG_HOME=" + link}, []string{link, m.dir})
 		os.Remove(link)
 		// A feature of the user's linked into /work.
 		feat := filepath.Join(live.config, "vmchamp", "features", "hflink.toml")
@@ -166,7 +169,7 @@ func TestHostFiles(t *testing.T) {
 		if err := os.Symlink(filepath.Join(m.dir, "f.toml"), feat); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, nil, feat+" is reached through "+filepath.Join(m.dir, "f.toml"))
+		refused(t, nil, []string{feat, filepath.Join(m.dir, "f.toml")})
 		os.Remove(feat)
 		// As it was: start goes on.
 		m.start(t, startTimeout)
@@ -184,7 +187,7 @@ func TestHostFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer os.Remove(set)
-		refused(t, nil, "the project directory "+dir+` has a ":" in its path, which no machine can mount at /work`, dir)
+		refused(t, nil, []string{dir}, dir)
 	})
 
 	st.check("ssh agent (LV-2)", func(t *testing.T) {
@@ -328,11 +331,8 @@ func cloneGitSafe(t *testing.T, deadline time.Time) {
 	}
 	st := &stepper{t: t, deadline: deadline}
 	if !st.step("clone start", func(t *testing.T) {
-		out := c.start(t, startTimeout+buildTimeout)
+		c.start(t, startTimeout+buildTimeout)
 		ran(t, "start")
-		if !strings.Contains(out, "changes not committed stay on the host") {
-			t.Logf("start said nothing of the change (status):\n%s", indent(out))
-		}
 	}) {
 		return
 	}
@@ -347,9 +347,7 @@ func cloneGitSafe(t *testing.T, deadline time.Time) {
 	st.check("clone filter driver refused", func(t *testing.T) {
 		c.git(t, "config", "filter.hf.clean", "sh -c 'echo filter >> "+marker+"'")
 		out, err := c.run(t, startTimeout, "pull")
-		if err == nil || !strings.Contains(out, "filter.hf.clean") {
-			t.Errorf("pull with a filter driver in the repo's config: %v\n%s", err, indent(out))
-		}
+		wantRefused(t, "pull with a filter driver in the repo's config", out, err, "filter.hf.clean")
 		ran(t, "pull with a filter driver")
 		c.git(t, "config", "--unset", "filter.hf.clean")
 	})

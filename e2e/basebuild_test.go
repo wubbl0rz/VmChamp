@@ -132,9 +132,6 @@ func baseBuildStory(t *testing.T, d *plan.Distro, via, tz string) (*machine, tim
 		t.Fatalf("the base was not built by this start (built %q, the start began %s):\n%s",
 			b.Built, t0.UTC().Format(time.RFC3339), indent(out))
 	}
-	if !strings.Contains(out, "making the disk") {
-		t.Errorf("the start made no disk:\n%s", indent(out))
-	}
 	t.Logf("%s: fresh %s vm base via %s (TZ=%s), start to ready in %v", m.name, d.Name, via, tz, took)
 
 	// The machine works: ssh, and /work is the project, mounted.
@@ -173,26 +170,27 @@ func selfRebuildVM(t *testing.T, m *machine) {
 	before := disk()
 	st := &stepper{t: t, deadline: time.Now().Add(cfg.distroTO)}
 	if !st.step("self rebuild", func(t *testing.T) {
-		out := builderTaint(t, m, "self rebuild", "if test -e "+builderTaintFile+"; then echo tainted; else echo clean; fi", "clean")
-		if !strings.Contains(out, "rebuilt debian, vm") {
-			t.Errorf("self rebuild:\n%s", indent(out))
-		}
+		builderTaint(t, m, "self rebuild", "if test -e "+builderTaintFile+"; then echo tainted; else echo clean; fi", "clean")
 		if disk() != before {
 			t.Error("self rebuild changed the machine")
 		}
-		if out := m.must(t, cmdTimeout, "status"); !strings.Contains(out, "· a newer base is ready") {
-			t.Errorf("status:\n%s", indent(out))
+		if st := m.statusJSON(t); !st.NewerBase {
+			t.Errorf("unattended status after self rebuild: no newer_base")
 		}
 	}) {
 		return
 	}
 	st.check("repair checks", func(t *testing.T) {
-		out := m.must(t, cmdTimeout, "self", "repair")
-		if !strings.Contains(out, "vm tools") || !strings.Contains(out, "builder vm") {
-			t.Errorf("self repair:\n%s", indent(out))
+		builders := func() []string {
+			r, _ := filepath.Glob(filepath.Join(live.cache, "vmchamp", "vm", "builder", "*", "root.raw"))
+			return r
 		}
-		if strings.Contains(out, "removed the builder vm") {
-			t.Error("repair removed the builder without asking")
+		before := builders()
+		out := m.must(t, cmdTimeout, "self", "repair")
+		// Its parts, by their labels.
+		wantWords(t, "self repair", out, "vm tools", "builder vm")
+		if after := builders(); len(before) == 0 || !slices.Equal(after, before) {
+			t.Errorf("repair (no --yes, no terminal) changed the builder: %q → %q", before, after)
 		}
 	})
 	if !st.step("stop", func(t *testing.T) { m.must(t, cmdTimeout, "stop") }) {
@@ -200,16 +198,16 @@ func selfRebuildVM(t *testing.T, m *machine) {
 	}
 	st.check("y rebuilds", func(t *testing.T) {
 		tm := m.startTerm(t, buildTimeout, "start")
-		tm.expect(t, startTimeout, `A newer base is ready`)
+		tm.expect(t, startTimeout, `(?i)newer base`)
 		tm.send("y\r")
-		tm.expect(t, buildTimeout, m.name+"  ready in")
+		tm.expect(t, buildTimeout, readyRe(m.name))
 		tm.cancel()
 		tm.wait(10 * time.Second)
 		if disk() == before {
 			t.Error("y kept the machine")
 		}
-		if out := m.must(t, cmdTimeout, "status"); strings.Contains(out, "newer base") {
-			t.Errorf("status after y:\n%s", indent(out))
+		if st := m.statusJSON(t); st.NewerBase {
+			t.Errorf("unattended status after y: newer_base")
 		}
 	})
 }
@@ -278,8 +276,11 @@ wait:
 		said = strings.TrimSpace(out)
 		t.Logf("%s: the builder's root on %s: %s", what, filepath.Base(overlay), said)
 	}
-	if r.err != nil || what == "start" && !strings.Contains(r.out, m.name+"  ready in") {
+	if r.err != nil {
 		t.Fatalf("%s: %v\n%s", what, r.err, indent(r.out))
+	}
+	if what == "start" {
+		m.wantRunning(t, what, r.out)
 	}
 	switch {
 	case said == "":

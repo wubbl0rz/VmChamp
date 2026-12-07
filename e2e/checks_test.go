@@ -39,12 +39,13 @@ func token(m *machine, what string) string {
 }
 
 // copyNow copies a token with vmchamp-copy in the machine, at once
-// (right after a start, say): it must work, never "no bridge".
+// (right after a start, say): it must work (exit 0, the clipboard has
+// the token).
 func copyNow(t testing.TB, m *machine) {
 	t.Helper()
 	tok := token(m, "copy")
 	out, err := m.ssh(t, sshTimeout, "printf %s "+tok+" | vmchamp-copy")
-	if err != nil || strings.Contains(out, "no bridge") {
+	if err != nil {
 		t.Fatalf("%s: vmchamp-copy: %v\n%s", m.name, err, indent(out))
 	}
 	waitCopied(t, tok)
@@ -95,7 +96,7 @@ func rebootInside(t testing.TB, m *machine, after ...string) {
 		tok := token(m, "reboot")
 		out, err := m.ssh(t, 60*time.Second, bootIDCmd+" && printf %s "+tok+" | vmchamp-copy")
 		last = fmt.Sprintf("try %d: %v\n%s", tries, err, indent(out))
-		if strings.Contains(out, "no bridge") {
+		if hasWords(out, noBridge) {
 			t.Fatalf("%s: vmchamp-copy said no bridge during the reboot (%v in):\n%s", m.name, time.Since(t0).Round(time.Second), indent(out))
 		}
 		id, _, _ := strings.Cut(out, "\n")
@@ -121,17 +122,41 @@ func rebootInside(t testing.TB, m *machine, after ...string) {
 		return good >= 3, last
 	})
 	t.Logf("%s: back after the reboot in %v (%d tries)", m.name, time.Since(t0).Round(time.Second), tries)
-	// start's own lines (after, in order, and its result) and the new
-	// bridge's: two writers, in no fixed order between them.
+	// The bridge log's keys: the reboot, start run again (after, its
+	// own checks, in order, and its result: the machine's name and
+	// ready) and the new bridge's session (--serve ready); two writers,
+	// in no fixed order between them.
+	ready := readyRe(m.name)
 	waitUntil(t, 2*time.Minute, "the bridge log to show the reboot, start again ("+strings.Join(after, ", ")+") and a new bridge", func() (bool, string) {
 		log := m.bridgeSince(mark)
-		at, ok := inOrder(log, `machine rebooted inside`, `starting it again`)
+		at, ok := inOrder(log, `rebooted inside`, `starting it again`)
 		rest := log[at:]
 		_, ok2 := inOrder(rest, after...)
-		return ok && ok2 && strings.Contains(rest, "--serve ready") && strings.Contains(rest, m.name+"  ready in"),
+		_, ok3 := inOrder(rest, ready)
+		return ok && ok2 && ok3 && strings.Contains(rest, "--serve ready"),
 			"bridge log since the reboot:\n" + indent(tail(log, 30))
 	})
 }
+
+// Keys of start's checks in its output and the bridge log (rebootInside's
+// after): the one that the machine keeps out of the LAN (internet,
+// filtered) and that it is isolated (closed). Their wording is
+// cmd/vmchamp's (isolate.go).
+const (
+	lanCheckKey      = `\bLAN\b`
+	isolatedCheckKey = `\bisolated\b`
+)
+
+// checkedLAN tells whether start's output out shows the check that the
+// machine keeps out of the LAN.
+func checkedLAN(out string) bool {
+	return regexp.MustCompile(lanCheckKey).MatchString(out)
+}
+
+// noBridge is what vmchamp's guest helpers fail with when no bridge
+// answers (plan/open.go's nobridge): the one keyword that tells it from
+// ssh down during a reboot.
+const noBridge = "no bridge"
 
 // guestJournalCmd prints the guest's boots and, for the last three, the
 // whole journal (short-monotonic); then the units the reboot is about.
@@ -545,8 +570,16 @@ func assertRemoved(t testing.TB, m *machine) {
 			t.Errorf("%s: the container is still there: %s", m.name, out)
 		}
 	}
-	if out, _ := m.run(t, cmdTimeout, "ls"); strings.Contains(out, m.name+" ") {
-		t.Errorf("%s: ls still lists it:\n%s", m.name, indent(out))
+	var ls struct {
+		Machines []struct {
+			Name string `json:"name"`
+		} `json:"machines"`
+	}
+	m.unattended(t, &ls, "ls")
+	for _, x := range ls.Machines {
+		if x.Name == m.name {
+			t.Errorf("%s: unattended ls still lists it: %+v", m.name, ls.Machines)
+		}
 	}
 }
 

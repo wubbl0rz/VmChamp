@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -69,7 +70,12 @@ func featureSuggestions(t *testing.T, m *machine) {
 			t.Errorf("the new rules file of a machine with features=build,mise lacks %q: %v\n%s", w, err, indent(string(b)))
 		}
 	}
-	if out, err := m.run(t, cmdTimeout, "filter"); err != nil || !strings.Contains(out, "feature mise suggests a rule\n  vmchamp filter add --note \"feature mise: ") || !strings.Contains(out, `" allow name/https @mise:@https`) || !strings.Contains(out, "hint: no rules yet") {
+	if f := m.filterJSON(t); len(f.Rules) != 0 {
+		t.Errorf("unattended filter: rules %q after add and rm", f.ruleTexts())
+	}
+	// No rules: a hint, and the command that adds mise's suggestion
+	// (the wording: cmd/vmchamp/filter_test.go).
+	if out, err := m.run(t, cmdTimeout, "filter"); err != nil || !hasTag(out, "hint") || !hasWords(out, "mise", "vmchamp filter add", "allow name/https @mise:@https") {
 		t.Errorf("filter of a machine with features=build,mise and no rules: %v\n%s", err, indent(out))
 	}
 }
@@ -99,11 +105,9 @@ func featuresStory(t *testing.T, b string, d *plan.Distro) {
 	out := first.start(t, buildTimeout)
 	firstTook := time.Since(t0)
 	installedOrCached(t, first, out, "build")
-	if got := first.sh(t, "gcc --version >/dev/null && make --version >/dev/null && vmchamp-info | grep features"); !strings.Contains(got, "build") {
-		t.Errorf("vmchamp-info: %s", got)
-	}
-	if got := first.sh(t, "vmchamp-info | grep -E '^ *available'"); !strings.Contains(got, "f3tree (yours)") || !strings.Contains(got, "vmchamp setup") {
-		t.Errorf("vmchamp-info, the user's feature available:\n%s", indent(got))
+	first.sh(t, "gcc --version >/dev/null && make --version >/dev/null")
+	if in := first.infoJSON(t); !slices.Contains(in.Features, "build") || !slices.Contains(in.Available, "f3tree") || !slices.Contains(in.Own, "f3tree") {
+		t.Errorf("vmchamp-info --json: features %q, available %q, own %q; want build installed, f3tree available and the user's", in.Features, in.Available, in.Own)
 	}
 	layer := first.layerKey(t)
 	if b == "vm" {
@@ -112,12 +116,13 @@ func featuresStory(t *testing.T, b string, d *plan.Distro) {
 
 	second := newMachine(t, machineOpts{backend: b, distro: d, role: "fb"})
 	second.setSetting(t, "features", "build")
+	stamp := layerStamp(t, b, layer)
 	t0 = time.Now()
 	out = second.start(t, startTimeout)
 	secondTook := time.Since(t0)
 	t.Logf("%s: first start with features=build %v, second (the cached layer) %v", b, firstTook.Round(100*time.Millisecond), secondTook.Round(100*time.Millisecond))
-	if strings.Contains(out, "installed the features") {
-		t.Errorf("the second start installed the features again:\n%s", indent(out))
+	if now := layerStamp(t, b, layer); now != stamp {
+		t.Errorf("the second start made the layer anew (%s → %s), not the cached one:\n%s", stamp, now, indent(out))
 	}
 	if k := second.layerKey(t); k != layer {
 		t.Errorf("the second machine is on layer %s, the first on %s", k, layer)
@@ -138,9 +143,11 @@ func featuresStory(t *testing.T, b string, d *plan.Distro) {
 	// The guard.
 	bad := newMachine(t, machineOpts{backend: b, distro: d, role: "fx"})
 	bad.setSetting(t, "features", "f3bad"+b)
+	// Refused with the guard's marker (plan.LayerHomeWrite, which the
+	// layer script prints and the engine looks for) and the path.
 	out, err := bad.run(t, buildTimeout, "start")
-	if err == nil || !strings.Contains(out, plan.LayerHomeWrite) || !strings.Contains(out, "/root/.vmchamp-feature-was-here") {
-		t.Errorf("a feature writing into /root: %v\n%s", err, indent(out))
+	if !wantRefused(t, "a feature writing into /root", out, err, "/root/.vmchamp-feature-was-here") || !strings.Contains(out, plan.LayerHomeWrite) {
+		t.Errorf("a feature writing into /root: no guard marker %q:\n%s", plan.LayerHomeWrite, indent(out))
 	}
 
 	// rm of the third: the first's and second's layer stays, so does
@@ -168,18 +175,32 @@ var layerLabelRe = regexp.MustCompile(`"` + regexp.QuoteMeta(plan.LayerLabel) + 
 
 // layerKey is the features' layer the machine was made of (its label).
 // installedOrCached: m's start (out) installed the features names, or
-// took their layer from the cache a run before made (a kept cache: no
-// "installed" line then), so m is on a layer either way.
+// took their layer from the cache a run before made (a kept cache), so
+// m is on a layer either way.
 func installedOrCached(t *testing.T, m *machine, out, names string) {
 	t.Helper()
-	if strings.Contains(out, "installed the features "+names) {
-		return
-	}
 	if m.layerKey(t) == "" {
-		t.Errorf("the start neither installed the features %s nor took a cached layer:\n%s", names, indent(out))
-		return
+		t.Errorf("the start of features %s left the machine on no layer:\n%s", names, indent(out))
 	}
-	t.Logf("features %s: the layer came from the cache", names)
+}
+
+// layerStamp tells one making of the features' layer from another: a
+// vm's layer disk (its mtime and size), a container's layer image (its
+// ID).
+func layerStamp(t *testing.T, b, layer string) string {
+	t.Helper()
+	if b == "vm" {
+		fi, err := os.Stat(filepath.Join(live.cache, "vmchamp", "vm", "bases", engine.VMLayerName(layer), "root.qcow2"))
+		if err != nil {
+			t.Fatalf("the layer's disk: %v", err)
+		}
+		return fmt.Sprintf("%s %d", fi.ModTime().Format(time.RFC3339Nano), fi.Size())
+	}
+	id, err := engineCmd(b, 30*time.Second, "image", "inspect", "--format", "{{.Id}}", plan.LayerImage(layer))
+	if err != nil {
+		t.Fatalf("the layer image: %v\n%s", err, id)
+	}
+	return strings.TrimSpace(id)
 }
 
 func (m *machine) layerKey(t *testing.T) string {

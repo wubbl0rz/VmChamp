@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -101,8 +102,12 @@ func TestCloneRepo(t *testing.T) {
 	ctx := context.Background()
 	// Not committed on the host: not in the machine.
 	os.WriteFile(filepath.Join(p.Dir, "local.txt"), []byte("mine\n"), 0o644)
-	if err := cloneRepo(ctx, ui.NewTask("t", time.Now()), p, conf); err != nil {
+	var log strings.Builder
+	if err := cloneRepo(ctx, ui.NewLineTask("t", time.Now(), io.Discard, &log), p, conf); err != nil {
 		t.Fatal(err)
+	}
+	if got := ui.Plain(log.String()); !strings.Contains(got, "changes not committed stay on the host: /work has the last commit of trunk") {
+		t.Errorf("warning:\n%s", got)
 	}
 	if b, err := os.ReadFile(filepath.Join(work, "a.txt")); err != nil || string(b) != "a\n" {
 		t.Fatalf("a.txt in the machine: %q, %v", b, err)

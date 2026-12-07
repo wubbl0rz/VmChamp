@@ -89,6 +89,16 @@ func TestFeatureRules(t *testing.T) {
 		!strings.Contains(info, "vmchamp filter groups show @docker-hub") {
 		t.Errorf("info:\n%s", info)
 	}
+	// vmchamp filter: a hint for each suggested rule the file has not.
+	rs, _ := parseRules(p, []byte("allow name/https @docker-ce:@https\n"))
+	var hints []string
+	for _, h := range featureSuggestionsMissing(p, rs) {
+		hints = append(hints, h[0]+": "+h[1])
+	}
+	if got := strings.Join(hints, "\n"); !strings.Contains(got, `feature docker suggests a rule: vmchamp filter add --note "feature docker: docker pull from Docker Hub" allow name/https @docker-hub:@https`) ||
+		strings.Contains(got, "@docker-ce") {
+		t.Errorf("filter's hints:\n%s", got)
+	}
 	before, _ := settings.ParseFeatures("podman")
 	if got := addedFeatures(&settings.Settings{Features: strings.Join(before, ",")}, &settings.Settings{Features: "podman,docker"}); !slices.Equal(got, []string{"docker"}) {
 		t.Errorf("added %q", got)

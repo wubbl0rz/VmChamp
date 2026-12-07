@@ -44,14 +44,18 @@ func TestVmchampFeature(t *testing.T) {
 			}
 			m := newMachine(t, machineOpts{backend: b, distro: plan.Debian, role: "vcr"})
 			m.setSetting(t, "features", "vmchamp")
-			want := "feature vmchamp needs docker or podman, or nested; turn on what it needs, or turn vmchamp off, in vmchamp setup"
+			// Refused naming the feature and what it lacks (the wording:
+			// internal/settings/requires_needs_test.go), before any
+			// machine is made.
+			words := []string{"vmchamp", "nested"}
 			if b == "docker" {
 				m.setSetting(t, "features", "podman,vmchamp")
-				want = "feature vmchamp does not fit this machine (backend docker, linux debian): vm only: a container machine cannot run machines of its own; turn it off, or change backend or linux, in vmchamp setup"
+				words = []string{"vmchamp", "docker"}
 			}
 			out, err := m.run(t, cmdTimeout, "start")
-			if err == nil || !strings.Contains(out, want) || strings.Contains(out, "building") || strings.Contains(out, "installing") {
-				t.Errorf("features=vmchamp on %s: %v\n%s", b, err, indent(out))
+			wantRefused(t, "features=vmchamp on "+b, out, err, words...)
+			if st := m.statusJSON(t); st.State != "none" {
+				t.Errorf("features=vmchamp on %s: refused, but the machine is %q", b, st.State)
 			}
 			if strings.Contains(m.settingsText(t), "nested=true") {
 				t.Errorf("%s: nested switched on", b)
@@ -99,12 +103,12 @@ func innerStory(t *testing.T, m *machine) {
 	t1 := time.Now()
 	out, err := m.ssh(t, buildTimeout, "cd ~/inner && vmchamp start </dev/null 2>&1")
 	t.Logf("%s: inner start (builds its base) %v:\n%s", m.name, time.Since(t1).Round(time.Second), indent(out))
-	if err != nil || !strings.Contains(out, "inner  ready in") {
+	if err != nil {
 		t.Fatalf("inner start: %v", err)
 	}
-	st := m.sh(t, "cd ~/inner && vmchamp unattended status")
-	if !strings.Contains(st, `"state": "running"`) && !strings.Contains(st, `"state":"running"`) {
-		t.Errorf("inner status:\n%s", indent(st))
+	stOut := m.sh(t, "cd ~/inner && vmchamp unattended status 2>/dev/null")
+	if st := parseState(t, m, stOut); st.Name != "inner" || st.State != "running" {
+		t.Errorf("inner status:\n%s", indent(stOut))
 	}
 	in := m.sh(t, "ssh inner 'cat /etc/vmchamp/machine; . /etc/os-release; echo $ID'")
 	if !strings.Contains(in, "name=inner\n") || !strings.Contains(in, "kind=container\n") || !strings.HasSuffix(in, "debian\n") {
@@ -113,7 +117,7 @@ func innerStory(t *testing.T, m *machine) {
 	// No bridge from an inner machine to the host: its helpers talk to
 	// the vmchamp in this machine at most, which has no clipboard.
 	out, err = m.ssh(t, sshTimeout, "echo x | ssh inner vmchamp-copy 2>&1")
-	if err == nil || !strings.Contains(out, "has no display for a clipboard") {
+	if err == nil || !hasWords(out, "display") {
 		t.Errorf("vmchamp-copy in the inner machine: %v\n%s", err, indent(out))
 	}
 	out, err = m.ssh(t, cmdTimeout, "cd ~/inner && vmchamp rm --yes </dev/null 2>&1")

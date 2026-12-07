@@ -82,10 +82,10 @@ func filterTUIGroups(t *testing.T, m *machine) {
 	tm.expect(t, 10*time.Second, `@allports`)
 	// The group of the host.
 	key("a")
-	tm.expect(t, 10*time.Second, `new global group`)
+	tm.expect(t, 10*time.Second, `global`) // asks the new group's name
 	key(strings.TrimPrefix(hostG, "@"))
 	key("\r")
-	tm.expect(t, 10*time.Second, regexp.QuoteMeta(hostG+" · global"))
+	tm.expect(t, 10*time.Second, regexp.QuoteMeta(hostG)+`[^\n]*\bglobal\b`) // its view
 	key(host)
 	key("\r")
 	// The taken entry's row (a flash of the same word would not show
@@ -94,10 +94,10 @@ func filterTUIGroups(t *testing.T, m *machine) {
 	key("\x1b")
 	// The group of the port.
 	key("a")
-	tm.expect(t, 10*time.Second, `new global group`)
+	tm.expect(t, 10*time.Second, `global`) // asks the new group's name
 	key(strings.TrimPrefix(portG, "@"))
 	key("\r")
-	tm.expect(t, 10*time.Second, regexp.QuoteMeta(portG+" · global"))
+	tm.expect(t, 10*time.Second, regexp.QuoteMeta(portG)+`[^\n]*\bglobal\b`)
 	key("443")
 	key("\r")
 	tm.expect(t, 10*time.Second, `\+ include 443`)
@@ -114,7 +114,9 @@ func filterTUIGroups(t *testing.T, m *machine) {
 		t.Errorf("the group is in the global groups file before S:\n%s", b)
 	}
 	key("S")
-	tm.expect(t, 10*time.Second, regexp.QuoteMeta(portG+" applies to 1 project"))
+	// The question before saving names the global group and the one
+	// project it applies to.
+	tm.expect(t, 10*time.Second, regexp.QuoteMeta(portG)+`[^\n]*\b1 project\b`)
 	key("y")
 	tm.expect(t, 10*time.Second, `saved`)
 	key("q")

@@ -535,6 +535,22 @@ func TestStartBridgeOldEnds(t *testing.T) {
 	}
 }
 
+// A bridge that does not start is a warning on start's line, in its own
+// phase: the terminal works without it.
+func TestEnsureBridgeFails(t *testing.T) {
+	p := isolatedProject(t)
+	defer func(f func(*project.Project, string) (<-chan struct{}, error)) { spawnBridgeProc = f }(spawnBridgeProc)
+	spawnBridgeProc = func(*project.Project, string) (<-chan struct{}, error) { return nil, errors.New("no process today") }
+	var phases, log strings.Builder
+	ensureBridge(ui.NewLineTask("app", time.Now(), &phases, &log), p, false)
+	if phases.String() != "app: starting the bridge\n" {
+		t.Errorf("phases %q", phases.String())
+	}
+	if got := ui.Plain(log.String()); !strings.Contains(got, "bridge not started: no process today") {
+		t.Errorf("warning %q", got)
+	}
+}
+
 // A bridge that finds the lock held says so in the log, with the holder,
 // and ends at once.
 func TestRunBridgeLockHeld(t *testing.T) {

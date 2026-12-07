@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"context"
-	"encoding/json"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -67,12 +66,17 @@ func TestStatusFast(t *testing.T) {
 				if times[1] > statusBound {
 					t.Errorf("status took %v (median), want under %v", times[1], statusBound)
 				}
-				if !regexp.MustCompile(m.name + `\s+running`).MatchString(out) {
-					t.Errorf("status does not say running:\n%s", indent(out))
+				// What it shows, by keywords: the state, the distro, the
+				// image, and the network's line (vm closed: the isolation
+				// probed, which a leak makes an error; a container in
+				// filtered: its rules). The words: cmd/vmchamp's tests
+				// (isolate_test.go, status's).
+				if !hasWords(out, m.name, "running", "image") || !regexp.MustCompile(`\bDebian \d+`).MatchString(out) {
+					t.Errorf("status lacks the machine running, its distro or image:\n%s", indent(out))
 				}
-				want := map[string]string{"vm": `isolation\s+direct egress blocked`, "docker": `rules\s+\d+ rules?`, "podman": `rules\s+\d+ rules?`}[b]
-				if !regexp.MustCompile(want).MatchString(out) || !regexp.MustCompile(`running · \w+ · Debian \d+ · image \S+ ago`).MatchString(out) {
-					t.Errorf("status lacks %q or the image's age:\n%s", want, indent(out))
+				want := map[string]string{"vm": "isolation", "docker": "rules", "podman": "rules"}[b]
+				if !hasWords(out, want) || hasTag(out, "error") {
+					t.Errorf("status lacks %q, or has an error:\n%s", want, indent(out))
 				}
 				for _, not := range []string{"leftovers", "storage", "version"} {
 					if strings.Contains(out, not) {
@@ -92,27 +96,22 @@ func TestStatusFast(t *testing.T) {
 				out, err := m.run(t, cmdTimeout, "self", "status", "--verbose")
 				t.Logf("%s self status --verbose: %v", b, time.Since(t0).Round(time.Millisecond))
 				// It may find problems of the host (exit 1): its report is there.
-				for _, want := range []string{"vmchamp  ", "\nhost\n", "\nmachines\n", "\ndisk\n", m.name} {
-					if !strings.Contains(out, want) {
-						t.Errorf("self status --verbose lacks %q: %v\n%s", want, err, indent(out))
-					}
+				// Its sections by their titles (keywords), the machine
+				// among the machines.
+				if !hasWords(out, "vmchamp", "host", "machines", m.name) {
+					t.Errorf("self status --verbose lacks a section or %s: %v\n%s", m.name, err, indent(out))
 				}
 				// Outside any project too.
-				if out := runAt(t, m, live.root, "self", "status", "--verbose"); !strings.Contains(out, "\nmachines\n") {
+				if out := runAt(t, m, live.root, "self", "status", "--verbose"); !hasWords(out, "machines") {
 					t.Errorf("self status outside a project:\n%s", indent(out))
 				}
-				out, _ = m.run(t, cmdTimeout, "unattended", "self", "status")
-				var r struct {
-					Errors   int `json:"errors"`
-					Sections []struct {
-						Title string `json:"title"`
-						Items []struct {
-							Status string `json:"status"`
-						} `json:"items"`
-					} `json:"sections"`
+				r := m.selfJSON(t)
+				var titles []string
+				for _, s := range r.Sections {
+					titles = append(titles, s.Title)
 				}
-				if err := json.Unmarshal([]byte(out), &r); err != nil || len(r.Sections) < 5 {
-					t.Errorf("unattended self status: %v\n%s", err, indent(out))
+				if len(r.Sections) < 5 || !slices.Contains(titles, "host") || !slices.Contains(titles, "machines") {
+					t.Errorf("unattended self status: sections %q", titles)
 				}
 			})
 		})

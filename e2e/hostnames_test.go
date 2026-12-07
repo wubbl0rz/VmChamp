@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -99,7 +100,9 @@ func TestInternetDNSNoHostNames(t *testing.T) {
 				}
 			}
 			deniedLogged(t, m, mark, "the NXDOMAIN of _gateway", func(log string) bool {
-				return strings.Contains(log, "deny dns _gateway: a single-label name")
+				// The log's key and the reason's keyword (network
+				// internet keeps no refusal record).
+				return regexp.MustCompile(`deny dns _gateway: .*single-label`).MatchString(log)
 			}, func() { probe(t, m, "dns", gw, "_gateway") })
 
 			// A name the host's resolver gives only special addresses
@@ -148,9 +151,8 @@ func TestInternetDNSNoHostNames(t *testing.T) {
 
 			// Network all reaches the LAN: its names resolve, the
 			// host's too (LV-3 is internet's only).
-			if out := m.must(t, cmdTimeout, "network", "all"); !strings.Contains(out, "applied now") {
-				t.Fatalf("network all:\n%s", indent(out))
-			}
+			out := m.must(t, cmdTimeout, "network", "all")
+			m.wantNetworkNow(t, "all", "network all", out)
 			m.network = "all"
 			all := priv
 			if host != "" {

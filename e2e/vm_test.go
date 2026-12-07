@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -81,15 +80,19 @@ func vmDistro(t *testing.T, d *plan.Distro, base *string) {
 		// of this run's earlier tests (TestBridgeAudit makes the first
 		// distro's).
 		had := baseDisks(live.cache)
+		stamps := map[string]string{}
+		for disk := range had {
+			stamps[disk] = baseStamp(disk)
+		}
 		t0 := time.Now()
 		out := main.start(t, buildTimeout)
 		// Wall clock: distros at once show whether their builds overlap.
 		t.Logf("%s: first start %s → %s", d.Name, t0.Format("15:04:05"), time.Now().Format("15:04:05"))
 		*base = baseOf(main)
 		if had[*base] {
-			// No builder, no build.
-			if strings.Contains(out, "building the image") || strings.Contains(out, "making the disk") || strings.Contains(out, "vmchamp-builder-vm") {
-				t.Errorf("the base disk was there, but the start built or booted the builder:\n%s", indent(out))
+			// No build, no new disk: its record and its dir as before.
+			if now := baseStamp(*base); now != stamps[*base] {
+				t.Errorf("the base disk was there, but the start built or made it again (%s → %s):\n%s", stamps[*base], now, indent(out))
 			}
 			t.Logf("the base disk was there already (%.12s)", *base)
 		} else {
@@ -148,6 +151,17 @@ func builtInBuilder(t *testing.T, out, base string) {
 	}
 }
 
+// baseStamp tells whether the base disk disk was built or made again:
+// its record's build time and its root.raw's inode and change time.
+func baseStamp(disk string) string {
+	b, _ := baseRecord(disk)
+	var st syscall.Stat_t
+	if err := syscall.Stat(filepath.Join(live.cache, "vmchamp", "vm", "bases", disk, "root.raw"), &st); err != nil {
+		return b.Built + " (no root.raw)"
+	}
+	return fmt.Sprintf("%s · root.raw inode %d ctime %d", b.Built, st.Ino, st.Ctim.Nano())
+}
+
 // baseRecord is the record (vmchamp-bases.json in the run's cache) of
 // the base disk disk, of whichever engine.
 func baseRecord(disk string) (engine.Base, bool) {
@@ -170,29 +184,60 @@ func baseRecord(disk string) (engine.Base, bool) {
 }
 
 func statusWritesNothing(t *testing.T, m *machine) {
+	// The human views: they work and name the machine; what they say
+	// of it is unattended status's (below) and the unit tests'.
 	out := writesNothing(t, m, "status")
-	if !regexp.MustCompile(m.name + `\s+running`).MatchString(out) {
-		t.Errorf("status does not say running:\n%s", indent(out))
-	}
+	wantWords(t, "status", out, m.name, "running")
 	out = writesNothing(t, m, "status", "--verbose")
-	if !regexp.MustCompile(`machine\s+.* · disk \S+ \S+ of `).MatchString(out) {
-		t.Errorf("status --verbose does not show the disk use:\n%s", indent(out))
-	}
+	wantWords(t, "status --verbose (the disk use)", out, "disk")
 	// What vm needs of the host: self status's (its exit may be 1 for
 	// the host's problems: the report is there).
 	out, _ = m.run(t, cmdTimeout, "self", "status", "--verbose")
-	for _, want := range []string{"qemu", "virtiofsd", "vhost-device-vsock"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("self status --verbose does not show %q:\n%s", want, indent(out))
-		}
-	}
-	out = writesNothing(t, m, "ls")
-	if !regexp.MustCompile(m.name + `\s+running.*· vm`).MatchString(out) {
-		t.Errorf("ls does not list it running on vm:\n%s", indent(out))
+	wantWords(t, "self status --verbose", out, "qemu", "virtiofsd", "vhost-device-vsock")
+	writesNothing(t, m, "ls")
+	if l, ok := lsEntry(t, m); !ok || l.State != "running" || l.Backend != "vm" {
+		t.Errorf("unattended ls: %s %+v, want running on vm", m.name, l)
 	}
 	writesNothing(t, m, "logs")
 	writesNothing(t, m, "status", "--ssh-config")
 	checkState(t, m, parseState(t, m, writesNothing(t, m, "unattended", "status")))
+}
+
+// lsMachine is a machine of vmchamp unattended ls.
+type lsMachine struct {
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	Backend string `json:"backend"`
+}
+
+// lsEntry is m in vmchamp unattended ls; ok false if it is not listed.
+func lsEntry(t testing.TB, m *machine) (lsMachine, bool) {
+	t.Helper()
+	var ls struct {
+		Machines []lsMachine `json:"machines"`
+	}
+	m.unattended(t, &ls, "ls")
+	for _, l := range ls.Machines {
+		if l.Name == m.name {
+			return l, true
+		}
+	}
+	return lsMachine{}, false
+}
+
+// wantInPlace marks m's disk (outside /work and the home, which a new
+// machine keeps) and returns a check that the mark is still there:
+// the machine was changed in place, not made anew.
+func wantInPlace(t testing.TB, m *machine) func(what string) {
+	t.Helper()
+	mark := fmt.Sprintf("/var/tmp/vmchamp-live-inplace-%d", time.Now().UnixNano())
+	m.sh(t, "touch "+mark)
+	return func(what string) {
+		t.Helper()
+		if _, err := m.ssh(t, sshTimeout, "test -e "+mark); err != nil {
+			t.Errorf("%s made a new machine: %s is gone", what, mark)
+		}
+	}
 }
 
 // vmMainStory: network internet, and the machine's life: start on a
@@ -209,7 +254,7 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 		st.step("start-running", func(t *testing.T) {
 			before := m.bootID(t)
 			out := m.start(t, startTimeout)
-			if strings.Contains(out, "starting the machine") || m.bootID(t) != before {
+			if m.bootID(t) != before {
 				t.Errorf("start on a running machine started it again:\n%s", indent(out))
 			}
 			copyNow(t, m)
@@ -218,14 +263,15 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 	}
 	st.step("stop-start", func(t *testing.T) {
 		out := m.must(t, cmdTimeout, "stop")
-		if !strings.Contains(out, "stopped "+m.name) {
-			t.Errorf("stop says:\n%s", indent(out))
+		if st := m.statusJSON(t); st.State != "stopped" {
+			t.Errorf("after stop the machine is %q:\n%s", st.State, indent(out))
 		}
 		if pid := m.pidOf("qemu.pid"); pidAlive(pid) {
 			t.Errorf("qemu (%d) still runs after stop", pid)
 		}
-		if out := m.must(t, cmdTimeout, "ls"); !regexp.MustCompile(m.name + `\s+stopped`).MatchString(out) {
-			t.Errorf("ls after stop:\n%s", indent(out))
+		m.must(t, cmdTimeout, "ls")
+		if l, ok := lsEntry(t, m); !ok || l.State != "stopped" {
+			t.Errorf("unattended ls after stop: %+v", l)
 		}
 		stdioStopped(t, m)
 		m.start(t, startTimeout)
@@ -243,7 +289,7 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 	st.step("reboot-inside", func(t *testing.T) {
 		for i := range cfg.reboots {
 			t.Logf("reboot %d of %d", i+1, cfg.reboots)
-			rebootInside(t, m, `checking that the machine keeps out of the LAN`)
+			rebootInside(t, m, lanCheckKey)
 		}
 		checkBooted(t, m)
 	})
@@ -280,9 +326,9 @@ func vmHostSteps(st *stepper, m *machine) {
 		})
 		mark := m.bridgeMark()
 		syscall.Kill(pid, syscall.SIGKILL)
-		waitUntil(t, 30*time.Second, "status to say stopped", func() (bool, string) {
-			out, _ := m.run(t, cmdTimeout, "status")
-			return regexp.MustCompile(m.name + `\s+stopped`).MatchString(out), out
+		waitUntil(t, 30*time.Second, "unattended status to say stopped", func() (bool, string) {
+			st, ok := m.state(t)
+			return ok && st.State == "stopped", fmt.Sprintf("%+v", st)
 		})
 		m.waitBridge(t, mark, time.Minute, `machine gone`, `bridge: ended`)
 		m.start(t, startTimeout)
@@ -509,14 +555,14 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool
 		st.step("reboot-filtered", func(t *testing.T) {
 			for i := range cfg.reboots {
 				t.Logf("reboot %d of %d", i+1, cfg.reboots)
-				rebootInside(t, f, `checking that the machine keeps out of the LAN`)
+				rebootInside(t, f, lanCheckKey)
 			}
 			if code, out := curl(t, f, "", allowedURL()); !okCode(code) {
 				t.Errorf("%s after the reboot: %s", allowedURL(), out)
 			}
 		})
 		st.step("reboot-closed", func(t *testing.T) {
-			rebootInside(t, c, `checking that the machine is isolated`)
+			rebootInside(t, c, isolatedCheckKey)
 		})
 	}
 	st.check("selinux", func(t *testing.T) {
@@ -547,19 +593,23 @@ func closedInPlace(t *testing.T, m *machine, h *hostListener) {
 	for _, n := range []string{"filtered", "closed"} {
 		t.Run(n, func(t *testing.T) {
 			prev := m.network
-			if out := m.must(t, cmdTimeout, "network", n); !strings.Contains(out, "at the next start") {
-				t.Errorf("network %s on a running %s machine:\n%s", n, prev, indent(out))
+			// Saved, not applied: the running machine keeps its mode.
+			out := m.must(t, cmdTimeout, "network", n)
+			if st := m.statusJSON(t); st.Network != prev || st.State != "running" || !strings.Contains(m.settingsText(t), "\nnetwork="+n+"\n") {
+				t.Errorf("network %s on a running %s machine: unattended status %+v, settings:\n%s\nits output:\n%s", n, prev, st, indent(m.settingsText(t)), indent(out))
 			}
 			if prev == "closed" {
 				noNIC(t, m)
 			}
+			inPlace := wantInPlace(t, m)
 			m.must(t, cmdTimeout, "stop")
 			m.network = n
 			t0 := time.Now()
-			out := m.start(t, startTimeout)
+			out = m.start(t, startTimeout)
 			t.Logf("%s → %s: start %v", prev, n, time.Since(t0).Round(100*time.Millisecond))
-			if !strings.Contains(out, "network "+prev+" → "+n) || strings.Contains(out, "creating the machine") {
-				t.Errorf("start after the change to %s:\n%s", n, indent(out))
+			inPlace("start after the change to " + n)
+			if st := m.statusJSON(t); st.Network != n {
+				t.Errorf("start after the change to %s: unattended status says network %q:\n%s", n, st.Network, indent(out))
 			}
 			copyNow(t, m)
 			if n == "closed" {
@@ -587,7 +637,7 @@ func closedInPlace(t *testing.T, m *machine, h *hostListener) {
 func filteredInPlace(t *testing.T, m *machine) {
 	for _, n := range []string{"all", "internet", "filtered"} {
 		t.Run(n, func(t *testing.T) {
-			prev := m.network
+			inPlace := wantInPlace(t, m)
 			m.must(t, cmdTimeout, "stop")
 			if n == "filtered" {
 				// filteredAny left only the rest of the internet (its
@@ -598,10 +648,13 @@ func filteredInPlace(t *testing.T, m *machine) {
 			m.setSetting(t, "network", n)
 			m.network = n
 			out := m.start(t, startTimeout)
-			if !strings.Contains(out, "network "+prev+" → "+n) || strings.Contains(out, "creating the machine") {
-				t.Errorf("start after the change to %s:\n%s", n, indent(out))
+			inPlace("start after the change to " + n)
+			if st := m.statusJSON(t); st.Network != n {
+				t.Errorf("start after the change to %s: unattended status says network %q:\n%s", n, st.Network, indent(out))
 			}
-			if n != "all" && !strings.Contains(out, "checking that the machine keeps out of the LAN") {
+			// start's check that the machine keeps out of the LAN (its
+			// task line; the LAN itself: the reach checks).
+			if n != "all" && !hasWords(out, "LAN") {
 				t.Errorf("start did not check the LAN in %s:\n%s", n, indent(out))
 			}
 			needInternet(t)
@@ -675,7 +728,6 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 		"allow name/http @distro:@http",
 		"allow name/https @distro:@https",
 	}
-	var added string
 	for _, l := range lines {
 		// A comment goes in --note (a # in the rule is refused).
 		rule, note, ok := strings.Cut(l, " # ")
@@ -683,14 +735,23 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 		if ok {
 			words = append([]string{"--note", note}, words...)
 		}
-		added += addRule(t, m, words...)
+		addRule(t, m, words...)
 	}
-	if !strings.Contains(added, "added rule 2: allow ip/tcp github.com:@ssh · tcp to the addresses netd hands out for github.com on port 22 (no name check: whatever answers there)") {
-		t.Errorf("filter add did not say that ip/tcp github.com:@ssh checks no name:\n%s", indent(added))
+	// The rules, numbered, the note as the comment; github.com is a
+	// shared host of rule 2.
+	if out, err := m.run(t, cmdTimeout, "filter"); err != nil || !hasWords(out, allowedRule()) {
+		t.Errorf("filter: %v\n%s", err, indent(out))
 	}
-	if out, err := m.run(t, cmdTimeout, "filter"); err != nil || !regexp.MustCompile(`(?m)^\s+1  `+regexp.QuoteMeta(allowedRule())+`\s+HTTPS to `+regexp.QuoteMeta(allowed)+` \(name checked\)  # the internet URL$`).MatchString(out) ||
-		!strings.Contains(out, "rule 2 (allow ip/tcp github.com:@ssh) takes github.com, a shared host") {
-		t.Errorf("rules (numbered, in words, with the shared-host info of github.com): %v\n%s", err, indent(out))
+	fs := m.filterJSON(t)
+	if got := fs.ruleTexts(); len(got) != 4 || got[0] != allowedRule() || got[1] != "allow ip/tcp github.com:@ssh" || fs.Rules[0].Num != 1 || fs.Rules[0].Comment != "the internet URL" {
+		t.Errorf("unattended filter, the rules: %+v", fs.Rules)
+	}
+	shared := false
+	for _, s := range fs.SharedHosts {
+		shared = shared || s.Text == "allow ip/tcp github.com:@ssh"
+	}
+	if !shared {
+		t.Errorf("unattended filter: no shared host of allow ip/tcp github.com:@ssh: %+v", fs.SharedHosts)
 	}
 	// The first filter add made the file: vmchamp's head, the distro's
 	// group suggested (commented out), then the rules added.
@@ -751,28 +812,28 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 	if out, err := m.ssh(t, 10*time.Minute, pkgInstall("tree")+" 2>&1 && tree --version"); err != nil {
 		t.Errorf("install tree: %v\n%s", err, indent(tail(out, 30)))
 	}
-	// Each refusal in the bridge log (tried again if the log's burst
-	// dropped it), the denied name once a minute at most.
-	deniedLogged(t, m, 0, "deny dns "+denied, func(log string) bool { return strings.Contains(log, "deny dns "+denied+":") }, func() {
-		m.ssh(t, sshTimeout, "getent hosts "+denied)
-	})
-	deniedLogged(t, m, 0, "TLS server name "+denied, func(log string) bool { return strings.Contains(log, "TLS server name "+denied) }, func() {
-		curl(t, m, "--resolve "+denied+":443:"+ip, "https://"+denied+"/")
-	})
+	// Each refusal in the record of blocks (netd's, by kind, name,
+	// address and the deciding rule; tried again meanwhile), the denied
+	// name in the bridge log once a minute at most.
+	var never time.Time
+	m.waitEvent(t, never, 45*time.Second, "dns "+denied, func(e blockEvent) bool {
+		return e.Kind == "dns" && e.Name == denied && e.Rule == 0
+	}, func() { m.ssh(t, sshTimeout, "getent hosts "+denied) })
+	m.waitEvent(t, never, 45*time.Second, "TLS server name "+denied, func(e blockEvent) bool {
+		return e.Kind == "tcp" && e.Name == denied && e.Carries == "https" && e.Rule == 0
+	}, func() { curl(t, m, "--resolve "+denied+":443:"+ip, "https://"+denied+"/") })
 	// A forged Host on the allowed name's address, port 80: where a
 	// name/http rule holds that address (Debian: @distro has
 	// deb.debian.org) netd reads the Host and refuses it; elsewhere no
 	// rule for port 80 holds the address, so it is refused by address
 	// before any byte (NETD-1/2: a name/ rule takes only its own names'
 	// addresses).
-	deniedLogged(t, m, 0, "HTTP Host "+denied+" or "+ip+":80 by address", func(log string) bool {
-		return strings.Contains(log, "HTTP Host "+denied) || strings.Contains(log, "deny tcp "+ip+":80:")
-	}, func() {
-		curl(t, m, "-H 'Host: "+denied+"'", "http://"+ip+"/")
-	})
-	deniedLogged(t, m, 0, ip+":22 without a rule", func(log string) bool { return strings.Contains(log, ":@ssh would)") }, func() {
-		probeTCP(t, m, ip+":22")
-	})
+	m.waitEvent(t, never, 45*time.Second, "HTTP Host "+denied+" or "+ip+":80 by address", func(e blockEvent) bool {
+		return e.Kind == "tcp" && (e.Name == denied && e.Carries == "http" || e.Addr == ip && e.Port == 80)
+	}, func() { curl(t, m, "-H 'Host: "+denied+"'", "http://"+ip+"/") })
+	m.waitEvent(t, never, 45*time.Second, ip+":22 without a rule", func(e blockEvent) bool {
+		return e.Kind == "tcp" && e.Addr == ip && e.Port == 22 && e.Rule == 0
+	}, func() { probeTCP(t, m, ip+":22") })
 	if log := m.bridgeSince(0); strings.Count(log, "deny dns "+denied+":") > 3 {
 		t.Errorf("the bridge log names the refused %s more than once a minute:\n%s", denied, indent(tail(log, 30)))
 	}
@@ -780,11 +841,12 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 	// status exits 1 for any error on the host (low disk, say): only
 	// its lines count here.
 	// (Infos, as the shared host, show with status --verbose only.)
-	if out, _ := m.run(t, cmdTimeout, "status"); !regexp.MustCompile(`rules\s+4 rules`).MatchString(out) {
-		t.Errorf("status of a filtered machine:\n%s", indent(out))
+	if st := m.statusJSON(t); st.Network != "filtered" {
+		t.Errorf("unattended status of a filtered machine: network %q", st.Network)
 	}
-	if out := m.sh(t, "vmchamp-info"); !strings.Contains(out, "network     filtered · 4 rules (change them on the host: vmchamp filter)") || !strings.Contains(out, "gateway") || !regexp.MustCompile(`host\s+\d+\.\d+\.\d+\.254`).MatchString(out) {
-		t.Errorf("vmchamp-info of a filtered machine:\n%s", indent(out))
+	if in := m.infoJSON(t); in.Network.Mode != "filtered" || !in.Network.Rules || in.Network.Gateway == "" ||
+		!strings.HasSuffix(in.Network.HostAlias, ".254") || in.Filter == nil || len(in.Filter.Rules) != 4 {
+		t.Errorf("vmchamp-info --json of a filtered machine: %+v", in)
 	}
 	infoFilterChecks(t, m, denied)
 	if !more {
@@ -804,35 +866,51 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 // to ask for; filter blocked lists denied.
 func infoFilterChecks(t *testing.T, m *machine, denied string) {
 	t.Helper()
-	allowed := hostOf(allowedURL())
 	out := m.sh(t, "vmchamp-info filter")
 	t.Logf("vmchamp-info filter:\n%s", indent(out))
 	t.Logf("vmchamp-info filter test %s, blocked:\n%s", denied, indent(m.sh(t, "vmchamp-info filter test "+denied+"; vmchamp-info filter blocked")))
-	if !strings.Contains(out, "network rules · 4 rules (change them on the host: vmchamp filter)") ||
-		!regexp.MustCompile(`(?m)^\s+1  `+regexp.QuoteMeta(allowedRule())+`\s+HTTPS to `+regexp.QuoteMeta(allowed)+` \(name checked\)$`).MatchString(out) ||
-		!strings.Contains(out, "allow ip/tcp github.com:@ssh") || !strings.Contains(out, "@distro") {
-		t.Errorf("vmchamp-info filter:\n%s", indent(out))
+	// The text view names the rules; what they are is --json's.
+	wantWords(t, "vmchamp-info filter", out, allowedRule(), "allow ip/tcp github.com:@ssh", "@distro")
+	var rules []string
+	if in := m.infoJSON(t); in.Filter != nil {
+		for _, r := range in.Filter.Rules {
+			rules = append(rules, fmt.Sprintf("%d %s", r.Num, r.Text))
+		}
 	}
-	if j := m.sh(t, "vmchamp-info --json"); !strings.Contains(j, `"text": "`+allowedRule()+`"`) || strings.Contains(j, "the internet URL") {
-		t.Errorf("vmchamp-info --json, the rules:\n%s", indent(j))
+	if len(rules) != 4 || rules[0] != "1 "+allowedRule() || rules[1] != "2 allow ip/tcp github.com:@ssh" {
+		t.Errorf("vmchamp-info --json, the rules: %q", rules)
 	}
+	// The rules file's comments stay on the host (the test's own note).
 	for _, o := range []string{out, m.sh(t, "vmchamp-info"), m.sh(t, "vmchamp-info --json"), m.sh(t, "vmchamp-info filter blocked")} {
 		if strings.Contains(o, "the internet URL") || strings.Contains(o, "#") {
 			t.Errorf("a comment of the rules file in the machine:\n%s", indent(o))
 		}
 	}
-	if got := m.sh(t, "vmchamp-info filter test "+allowedURL()+"; echo rc=$?"); !strings.Contains(got, "allowed by rule 1: "+allowedRule()) || !strings.Contains(got, "rc=0") {
-		t.Errorf("vmchamp-info filter test %s:\n%s", allowedURL(), indent(got))
+	if nt, code := m.guestFilterTest(t, allowedURL()); code != 0 || !nt.Allowed || len(nt.Answers) == 0 || nt.Answers[0].Rule == nil ||
+		nt.Answers[0].Rule.Num != 1 || nt.Answers[0].Rule.Text != allowedRule() {
+		t.Errorf("vmchamp-info filter test %s: exit %d, %+v", allowedURL(), code, nt)
 	}
-	if got := m.sh(t, "vmchamp-info filter test "+denied+"; echo rc=$?"); !strings.Contains(got, "denied: no rule allows it") ||
-		!strings.Contains(got, "ask for: allow name/https "+denied+":@https") || !strings.Contains(got, "rc=1") {
-		t.Errorf("vmchamp-info filter test %s:\n%s", denied, indent(got))
+	if nt, code := m.guestFilterTest(t, denied); code != 1 || nt.Allowed || len(nt.Answers) == 0 || nt.Answers[0].Rule != nil ||
+		nt.Answers[0].Ask != "allow name/https "+denied+":@https" {
+		t.Errorf("vmchamp-info filter test %s: exit %d, %+v", denied, code, nt)
 	}
-	if got := m.sh(t, "vmchamp-info filter test 'not a target'; echo rc=$?"); !strings.Contains(got, "rc=2") {
-		t.Errorf("vmchamp-info filter test of a wrong target:\n%s", indent(got))
+	if got, err := m.ssh(t, sshTimeout, "vmchamp-info filter test 'not a target'"); exitCode(err) != 2 {
+		t.Errorf("vmchamp-info filter test of a wrong target: %v\n%s", err, indent(got))
 	}
-	if got := m.sh(t, "vmchamp-info filter blocked"); !strings.Contains(got, "blocked lately · from the running netd") || !strings.Contains(got, denied) {
-		t.Errorf("vmchamp-info filter blocked, no %s:\n%s", denied, indent(got))
+	var bl struct {
+		Live    bool `json:"live"`
+		Targets []struct {
+			Target string `json:"target"`
+		} `json:"targets"`
+	}
+	got := m.sh(t, "vmchamp-info filter blocked --json")
+	err := json.Unmarshal([]byte(got), &bl)
+	listed := false
+	for _, x := range bl.Targets {
+		listed = listed || x.Target == denied
+	}
+	if err != nil || !bl.Live || !listed {
+		t.Errorf("vmchamp-info filter blocked --json, no %s live: %v\n%s", denied, err, indent(got))
 	}
 	if got := m.sh(t, "bash -c '. /usr/share/bash-completion/completions/vmchamp-info && complete -p vmchamp-info' 2>&1"); !strings.Contains(got, "_vmchamp_info") {
 		t.Errorf("vmchamp-info has no completion: %s", got)
@@ -889,7 +967,7 @@ func writeAtomic(t *testing.T, path, text string) {
 func filteredNames(t *testing.T, m *machine, h *hostListener, ip string) {
 	allowed, denied := hostOf(allowedURL()), hostOf(cfg.denied)
 	gw, alias := netdNet(t, m)
-	mark := m.bridgeMark()
+	since := time.Now()
 	out := saveRules(t, m, []string{
 		"# names, one denied",
 		"deny name/https " + denied + ":@https   # above name/https *: holds",
@@ -900,10 +978,12 @@ func filteredNames(t *testing.T, m *machine, h *hostListener, ip string) {
 		"allow ip/tcp github.com:1-1024",
 		"deny ip/tcp github.com:@ssh             # never matches",
 	})
-	for _, w := range []string{"rule 7 (deny ip/tcp github.com:@ssh) never matches", "rule 5 (allow ip/udp 8.8.8.8/32:@dns) opens an outside resolver", "\n  7  deny ip/tcp github.com:@ssh"} {
-		if !strings.Contains(out, w) {
-			t.Errorf("filter lacks %q:\n%s", w, indent(out))
-		}
+	// Warnings of rule 7 (it never matches) and rule 5 (an outside
+	// resolver), each by its rule.
+	fs := m.filterJSON(t)
+	if got := fs.ruleTexts(); len(got) != 7 || got[6] != "deny ip/tcp github.com:@ssh" ||
+		!fs.warned("deny ip/tcp github.com:@ssh") || !fs.warned("allow ip/udp 8.8.8.8/32:@dns") {
+		t.Errorf("unattended filter: rules %q, warnings %q\nfilter:\n%s", got, fs.Warnings, indent(out))
 	}
 	if code, out := curl(t, m, "", allowedURL()); !okCode(code) {
 		t.Errorf("%s under name/https *: %s", allowedURL(), out)
@@ -936,14 +1016,10 @@ func filteredNames(t *testing.T, m *machine, h *hostListener, ip string) {
 	})
 	wantDNS(t, m, "8.8.8.8", false, true)
 	wantDNS(t, m, "8.8.8.8", true, false)
-	byRule := regexp.MustCompile(`TLS server name ` + regexp.QuoteMeta(denied) + `: rule 1: deny name/https ` + regexp.QuoteMeta(denied) + `:@https`)
-	deniedLogged(t, m, mark, "the rule that denied "+denied, byRule.MatchString, func() {
-		curl(t, m, "", cfg.denied)
-	})
+	m.waitEvent(t, since, 45*time.Second, "the rule that denied "+denied, func(e blockEvent) bool {
+		return e.Kind == "tcp" && e.Name == denied && e.Carries == "https" && e.Rule == 1 && e.RuleText == "deny name/https "+denied+":@https"
+	}, func() { curl(t, m, "", cfg.denied) })
 	nameOnPort8443(t, m, ip)
-	if out, _ := m.run(t, cmdTimeout, "status"); !strings.Contains(out, "7 rules") || !strings.Contains(out, "never matches") {
-		t.Errorf("status with a rule that never matches:\n%s", indent(out))
-	}
 }
 
 // nameOnPort8443: under allow name/https <allowed>:8443, netd checks the
@@ -957,18 +1033,18 @@ func nameOnPort8443(t *testing.T, m *machine, ip string) {
 	try := func(name string) {
 		curl(t, m, "--connect-timeout 5 --max-time 8 --resolve "+name+":8443:"+ip, "https://"+name+":8443/")
 	}
-	mark := m.bridgeMark()
+	since := time.Now()
 	try(denied)
-	deniedLogged(t, m, mark, "TLS server name "+denied+" on :8443", func(log string) bool {
-		return strings.Contains(log, ip+":8443: TLS server name "+denied+": no rule allows it")
+	m.waitEvent(t, since, 45*time.Second, "TLS server name "+denied+" on :8443", func(e blockEvent) bool {
+		return e.Kind == "tcp" && e.Addr == ip && e.Port == 8443 && e.Name == denied && e.Carries == "https" && e.Rule == 0
 	}, func() { try(denied) })
-	mark = m.bridgeMark()
+	mark := m.bridgeMark()
 	try(allowed)
 	time.Sleep(2 * time.Second)
 	if log := m.bridgeSince(mark); strings.Contains(log, "deny tcp "+ip+":8443") {
 		t.Errorf("netd refused TLS server name %s on :8443 (allow name/https %s:8443):\n%s", allowed, allowed, indent(tail(log, 20)))
 	}
-	if out, err := filterTestRun(t, m, "https://"+allowed+":8443/", true); err != nil || !strings.Contains(out, "allowed by rule 3 ") {
+	if out, err := filterTestRun(t, m, "https://"+allowed+":8443/", true); err != nil || !hasWords(out, "rule 3") {
 		t.Errorf("filter test https://%s:8443/: %v\n%s", allowed, err, indent(out))
 	}
 }
@@ -1009,12 +1085,14 @@ func filteredAny(t *testing.T, m *machine, h *hostListener, ip string) {
 			}
 		}
 		try()
+		// Only the log says why (the record has no reason): its key
+		// and the reason's word.
 		deniedLogged(t, m, mark, "netd refusing the host's gateway "+gw, func(log string) bool {
-			return strings.Contains(log, "deny tcp "+gw+":80: no rule allows it, a private address")
+			return logDenies(log, "deny tcp "+gw+":80", "private")
 		}, try)
 	}
 	// filter rm by text: the deny goes, at once.
-	if out, err := m.run(t, cmdTimeout, append([]string{"filter", "rm"}, strings.Fields(deny)...)...); err != nil || !strings.Contains(out, "removed rule 1: "+deny) {
+	if out, err := m.run(t, cmdTimeout, append([]string{"filter", "rm"}, strings.Fields(deny)...)...); err != nil || slices.Contains(m.filterJSON(t).ruleTexts(), deny) {
 		t.Fatalf("filter rm %s: %v\n%s", deny, err, indent(out))
 	}
 	if code, out := curl(t, m, "", cfg.denied); !okCode(code) {
@@ -1035,18 +1113,17 @@ func filterTestChecks(t *testing.T, m *machine) {
 		allowed bool
 		want    []string
 	}{
-		{allowedURL(), true, []string{"allowed by rule 1 (line ", allowedRule()}},
-		{"github.com:22", true, []string{"tcp to github.com:22, carrying no name", "allowed by rule 2 (line ", "allow ip/tcp github.com:@ssh"}},
-		{"http://" + mirror + "/", true, []string{"allowed by rule 3 (line ", "allow name/http @distro:@http", "by @distro's entry " + mirror}},
-		{cfg.denied, false, []string{"denied: no rule allows it", "netd's DNS does not answer for " + denied, "to allow it: vmchamp filter add allow name/https " + denied + ":@https"}},
-		{allowed + ":22", false, []string{"denied: no rule allows it", "allow ip/tcp " + allowed + ":@ssh"}},
+		// The exit says allowed (0) or denied (1); the keywords: the
+		// deciding rule, the group's entry, the rule to ask for.
+		{allowedURL(), true, []string{"rule 1", allowedRule()}},
+		{"github.com:22", true, []string{"rule 2", "allow ip/tcp github.com:@ssh"}},
+		{"http://" + mirror + "/", true, []string{"rule 3", "allow name/http @distro:@http", mirror}},
+		{cfg.denied, false, []string{"allow name/https " + denied + ":@https"}},
+		{allowed + ":22", false, []string{"allow ip/tcp " + allowed + ":@ssh"}},
 	} {
 		out, err := filterTestRun(t, m, c.arg, c.allowed)
-		for _, w := range c.want {
-			if err != nil || !strings.Contains(out, w) {
-				t.Errorf("filter test %s lacks %q: %v\n%s", c.arg, w, err, indent(out))
-				break
-			}
+		if err != nil || !hasWords(out, c.want...) {
+			t.Errorf("filter test %s: %v, want %q:\n%s", c.arg, err, c.want, indent(out))
 		}
 	}
 }
@@ -1096,8 +1173,11 @@ func filteredGroups(t *testing.T, m *machine) {
 	}
 	setGlobal(g, "include "+a.port())
 	setGlobal(ng, "include 1.0.0.0/15", "exclude 1.1.1.1/32   # Cloudflare's resolver, out again")
-	if out, err := m.run(t, cmdTimeout, "filter", "groups", "show", g); err != nil || !strings.Contains(out, g+" · ports · global") {
+	if out, err := m.run(t, cmdTimeout, "filter", "groups", "show", g); err != nil || !hasWords(out, g) {
 		t.Errorf("filter groups show %s: %v\n%s", g, err, indent(out))
+	}
+	if gs := m.groupsJSON(t, g); len(gs) != 1 || gs[0].Kind != "ports" || gs[0].Source != "global" || !slices.Equal(gs[0].Include, []string{a.port()}) {
+		t.Errorf("unattended groups %s: %+v", g, gs)
 	}
 	r := strings.Join([]string{"allow ip/tcp " + ng + ":@https", "allow ip/tcp @host:" + g}, "; ")
 	saveRules(t, m, strings.Split(r, "; "))
@@ -1143,16 +1223,15 @@ func filteredGroups(t *testing.T, m *machine) {
 		reach(in, true, nil)
 		reach(ex, false, nil)
 	}
+	// Allowed (exit 0) by rule 1 through the group's entry; denied
+	// (exit 1), naming the entry and the exclude that takes it out.
 	for arg, want := range map[string][]string{
-		in: {"allowed by rule 1 (line ", "by " + ng + "'s entry 1.0.0.0/15"},
-		ex: {"rule 1 (allow ip/tcp " + ng + ":@https) would take it by " + ng + "'s entry 1.0.0.0/15, but exclude 1.1.1.1/32 takes it out", "denied: no rule allows it"},
+		in: {"rule 1", ng, "1.0.0.0/15"},
+		ex: {"rule 1", ng, "1.0.0.0/15", "exclude 1.1.1.1/32"},
 	} {
 		out, err := filterTestRun(t, m, arg, arg == in)
-		for _, w := range want {
-			if err != nil || !strings.Contains(out, w) {
-				t.Errorf("filter test %s lacks %q: %v\n%s", arg, w, err, indent(out))
-				break
-			}
+		if err != nil || !hasWords(out, want...) {
+			t.Errorf("filter test %s: %v, want %q:\n%s", arg, err, want, indent(out))
 		}
 	}
 
@@ -1160,6 +1239,29 @@ func filteredGroups(t *testing.T, m *machine) {
 	saveRules(t, m, []string{allowedRule()})
 	setGlobal(g)
 	setGlobal(ng)
+}
+
+// logDenies tells whether a line of the bridge log is netd's refusal
+// key ("deny tcp 10.0.0.1:80") with the word why (private, host): for
+// what only the log says, as why an address is refused.
+func logDenies(log, key, why string) bool {
+	for l := range strings.SplitSeq(log, "\n") {
+		if i := strings.Index(l, key+": "); i >= 0 && hasWords(l[i+len(key):], why) {
+			return true
+		}
+	}
+	return false
+}
+
+// statusLine is the line of vmchamp status out whose first word is key,
+// "" if none.
+func statusLine(out, key string) string {
+	for l := range strings.SplitSeq(out, "\n") {
+		if f := strings.Fields(l); len(f) > 0 && f[0] == key {
+			return l
+		}
+	}
+	return ""
 }
 
 // deniedLogged checks that the bridge logged a refusal after mark (match
@@ -1285,7 +1387,7 @@ func filteredLAN(t *testing.T, m *machine) {
 	mark := m.bridgeMark()
 	reach(r, lanAt, false, onLAN)
 	deniedLogged(t, m, mark, "the host's own "+lanAt+" refused", func(log string) bool {
-		return strings.Contains(log, "deny tcp "+lanAt+": an address of this host")
+		return logDenies(log, "deny tcp "+lanAt, "host")
 	}, func() { reach(r, lanAt, false, onLAN) })
 
 	// An address rule for the host's own LAN address opens nothing.
@@ -1296,10 +1398,10 @@ func filteredLAN(t *testing.T, m *machine) {
 		return
 	}
 	r = set("deny ip/tcp "+gw+"/32:@allports # above @lan: holds", "allow ip/tcp @lan:@allports")
-	mark = m.bridgeMark()
+	since := time.Now()
 	reach(r, gw+":"+port, false, nil)
-	deniedLogged(t, m, mark, "the deny of "+gw, func(log string) bool {
-		return strings.Contains(log, "deny tcp "+gw+":"+port+": rule 1: deny ip/tcp "+gw+"/32:@allports")
+	m.waitEvent(t, since, 45*time.Second, "the deny of "+gw, func(e blockEvent) bool {
+		return e.Kind == "tcp" && e.Addr == gw && strconv.Itoa(e.Port) == port && e.Rule == 1 && e.RuleText == "deny ip/tcp "+gw+"/32:@allports"
 	}, func() { reach(r, gw+":"+port, false, nil) })
 
 	// One port of the LAN, one address of it: another port is netd's
@@ -1315,7 +1417,7 @@ func filteredLAN(t *testing.T, m *machine) {
 		mark = m.bridgeMark()
 		reach(r, gw+":"+other, false, nil)
 		deniedLogged(t, m, mark, "netd refusing "+gw+":"+other+" under "+r, func(log string) bool {
-			return strings.Contains(log, "deny tcp "+gw+":"+other+": no rule allows it, a private address")
+			return logDenies(log, "deny tcp "+gw+":"+other, "private")
 		}, func() { reach(r, gw+":"+other, false, nil) })
 	}
 }
@@ -1416,15 +1518,17 @@ func closedChecks(t *testing.T, m *machine, h *hostListener) {
 	noNIC(t, m)
 	directBlocked(t, m, h)
 	noICMPUDP(t, m)
-	if info := m.sh(t, "vmchamp-info"); !strings.Contains(firstLineWith(info, "network"), "closed") {
-		t.Errorf("vmchamp-info in closed:\n%s", indent(info))
+	if in := m.infoJSON(t); in.Network.Mode != "closed" || in.Network.Internet || in.Network.LAN || in.Network.Host {
+		t.Errorf("vmchamp-info --json in closed: %+v", in.Network)
 	}
 	if code, out := curl(t, m, "", cfg.internet); okCode(code) {
 		t.Errorf("%s from network closed: %s", cfg.internet, out)
 	}
 	openNow(t, m, "/work")
-	if out, _ := m.run(t, cmdTimeout, "status"); !strings.Contains(out, "direct egress blocked") {
-		t.Errorf("status of a closed machine:\n%s", indent(out))
+	// status probes the machine's direct egress: its isolation line
+	// says blocked (no JSON has it).
+	if out, _ := m.run(t, cmdTimeout, "status"); !hasWords(statusLine(out, "isolation"), "blocked") {
+		t.Errorf("status of a closed machine, its isolation:\n%s", indent(out))
 	}
 }
 
@@ -1484,10 +1588,7 @@ func nestedStory(t *testing.T, m *machine) {
 	m.sh(t, "sudo touch /etc/vmchamp-live-kept")
 	m.must(t, cmdTimeout, "stop")
 	m.setSetting(t, "nested", "true")
-	out := m.start(t, startTimeout)
-	if strings.Contains(out, "creating the machine") {
-		t.Errorf("nested made a new machine:\n%s", indent(out))
-	}
+	m.start(t, startTimeout)
 	if _, err := m.ssh(t, sshTimeout, "test -e /etc/vmchamp-live-kept"); err != nil {
 		t.Errorf("the machine's files are gone after nested=true")
 	}
@@ -1497,8 +1598,8 @@ func nestedStory(t *testing.T, m *machine) {
 	if out, ok := probe(t, m, "kvm"); !ok {
 		t.Errorf("KVM_CREATE_VM as the user: %s (%s)", out, m.sh(t, "ls -l /dev/kvm 2>&1"))
 	}
-	if out := m.sh(t, "vmchamp-info"); !strings.Contains(out, "/dev/kvm usable") {
-		t.Errorf("vmchamp-info with nested:\n%s", indent(out))
+	if in := m.infoJSON(t); !in.Nested || in.KVM != "usable" {
+		t.Errorf("vmchamp-info --json with nested: nested %t, kvm %q", in.Nested, in.KVM)
 	}
 	// Off again, still without a new machine: the user leaves kvm.
 	m.must(t, cmdTimeout, "stop")
@@ -1516,35 +1617,37 @@ func nestedStory(t *testing.T, m *machine) {
 func outdatedReplace(t *testing.T, m *machine) {
 	m.sh(t, "sudo touch /etc/vmchamp-live-old")
 	m.setSetting(t, "sudo", "false")
-	if out := m.start(t, startTimeout); !strings.Contains(out, "outdated") {
-		t.Errorf("start on the running machine does not say outdated:\n%s", indent(out))
-	}
-	if out, _ := m.run(t, cmdTimeout, "status"); !strings.Contains(out, "outdated") {
-		t.Errorf("status does not say outdated:\n%s", indent(out))
+	out := m.start(t, startTimeout)
+	if st := m.statusJSON(t); len(st.Outdated) == 0 {
+		t.Errorf("unattended status after start on the running machine: not outdated:\n%s", indent(out))
 	}
 	m.must(t, cmdTimeout, "stop")
-	out := m.start(t, startTimeout)
-	if !strings.Contains(out, "replaces it, /work and the home stay") {
-		t.Errorf("start without a terminal on the outdated machine:\n%s", indent(out))
+	// Without a terminal: kept, still outdated, the way to replace it
+	// (start --recreate) named.
+	out = m.start(t, startTimeout)
+	if !hasWords(out, "--recreate") {
+		t.Errorf("start without a terminal on the outdated machine names no --recreate:\n%s", indent(out))
 	}
 	if _, err := m.ssh(t, sshTimeout, "test -e /etc/vmchamp-live-old"); err != nil {
 		t.Fatalf("start without a terminal replaced the machine")
 	}
+	if st := m.statusJSON(t); len(st.Outdated) == 0 {
+		t.Errorf("unattended status after start without a terminal: not outdated")
+	}
 	m.must(t, cmdTimeout, "stop")
 	tm := m.startTerm(t, startTimeout, "start")
-	tm.expect(t, startTimeout, `outdated \(.*\)\. Replace it\?.*\[y/N\]`)
+	tm.expect(t, startTimeout, `\[y/N\]`)
 	tm.send("y\r")
-	tm.expect(t, startTimeout, m.name+`  ready in`)
 	// The ssh session start ends in.
-	tm.expect(t, time.Minute, `[$#] *$|\$ `)
+	tm.expect(t, startTimeout, `[$#] *$|\$ `)
 	tm.send("sudo -n true 2>/dev/null || echo NO-SUDO; test -e /etc/vmchamp-live-old || echo OLD-GONE; exit\r")
 	tm.expect(t, time.Minute, `NO-SUDO`)
 	tm.expect(t, time.Minute, `OLD-GONE`)
 	if err := tm.wait(time.Minute); err != nil {
 		t.Errorf("start in a terminal: %v\n%s", err, indent(tail(tm.text(), 20)))
 	}
-	if out, _ := m.run(t, cmdTimeout, "status"); strings.Contains(out, "outdated") {
-		t.Errorf("status still says outdated:\n%s", indent(out))
+	if st := m.statusJSON(t); len(st.Outdated) != 0 {
+		t.Errorf("unattended status after the replace: still outdated %q", st.Outdated)
 	}
 }
 
@@ -1615,14 +1718,18 @@ func bridgeHung(t *testing.T, m *machine) {
 	t0 := time.Now()
 	out := m.start(t, startTimeout)
 	took := time.Since(t0)
-	if strings.Contains(out, "bridge not started") {
-		t.Errorf("start:\n%s", indent(out))
-	}
+	// A new bridge, ready: its lock file names it.
+	waitUntil(t, 10*time.Second, "a new bridge, ready", func() (bool, string) {
+		b, _ := os.ReadFile(m.cacheFile(".bridge.lock"))
+		first, _, _ := strings.Cut(string(b), "\n")
+		p, err := strconv.Atoi(strings.TrimSuffix(first, " ready"))
+		return err == nil && strings.HasSuffix(first, " ready") && p != pid && pidAlive(p), fmt.Sprintf("lock file %q; start said:\n%s", b, indent(out))
+	})
 	// The takeover (4 s) and a new bridge's ssh, not bridgeReady (20 s).
 	if took > 15*time.Second {
 		t.Errorf("start with a hung bridge took %s:\n%s", took, indent(out))
 	}
-	m.waitBridge(t, mark, 30*time.Second, fmt.Sprintf(`start: stopped the bridge \(pid %d, since [^)]*\): it is not ready after`, pid), `serving `+m.name, `ready`)
+	m.waitBridge(t, mark, 30*time.Second, fmt.Sprintf(`stopped the bridge \(pid %d\b`, pid), `serving `+m.name, `ready`)
 	waitUntil(t, 10*time.Second, "the hung bridge to end", func() (bool, string) {
 		return !pidAlive(pid), fmt.Sprintf("pid %d", pid)
 	})

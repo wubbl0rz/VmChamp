@@ -5,7 +5,7 @@ package e2e
 import (
 	"fmt"
 	"os"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,9 +37,10 @@ func networkLive(t *testing.T, m *machine, h *hostListener) {
 			t0 := time.Now()
 			out := m.start(t, startTimeout)
 			t.Logf("start switching %s → %s: %v", prev, n, time.Since(t0).Round(100*time.Millisecond))
-			if !strings.Contains(out, "network "+prev+" → "+n+", applied now") ||
-				strings.Contains(out, "starting the machine") || strings.Contains(out, "resizing") || strings.Contains(out, "creating the machine") {
-				t.Errorf("start after the change to %s:\n%s", n, indent(out))
+			// Applied live: the same boot and netd (below), the machine's
+			// mode is n and nothing is left for the next start.
+			if st := m.statusJSON(t); st.Network != n || len(st.Resize) != 0 || len(st.Outdated) != 0 {
+				t.Errorf("unattended status after the switch %s → %s: network %q, resize %q, outdated %q\n%s", prev, n, st.Network, st.Resize, st.Outdated, indent(out))
 			}
 			if got := strings.TrimSpace(m.sh(t, "cat /proc/sys/kernel/random/boot_id")); got != boot {
 				t.Errorf("the machine booted again (boot id %s, was %s)", got, boot)
@@ -47,11 +48,8 @@ func networkLive(t *testing.T, m *machine, h *hostListener) {
 			if got := netdPid(m); got != pid {
 				t.Errorf("netd %d, was %d: started anew", got, pid)
 			}
-			if info := m.sh(t, "vmchamp-info"); !strings.Contains(firstLineWith(info, "network"), n) {
-				t.Errorf("vmchamp-info in %s:\n%s", n, indent(info))
-			}
-			if st := m.must(t, cmdTimeout, "status"); strings.Contains(st, "applied at the next start") || strings.Contains(st, "outdated") {
-				t.Errorf("status after the switch to %s:\n%s", n, indent(st))
+			if in := m.infoJSON(t); in.Network.Mode != n {
+				t.Errorf("vmchamp-info --json in %s: mode %q", n, in.Network.Mode)
 			}
 			copyNow(t, m)
 
@@ -150,36 +148,27 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 			t.Skip("the end of a timed switch is checked live on the vm of " + hostSideDistro().Name + " only")
 		}
 		t0 := time.Now()
-		out := m.must(t, cmdTimeout, "network", "internet", "--for", "1m")
+		m.must(t, cmdTimeout, "network", "internet", "--for", "1m")
 		t.Logf("network internet --for 1m: %v", time.Since(t0).Round(100*time.Millisecond))
-		if !strings.Contains(out, "network internet until ") || !strings.Contains(out, "then filtered again by itself") {
-			t.Errorf("network internet --for 1m:\n%s", indent(out))
-		}
 		same(t, "timed internet")
 		setting(t, "filtered")
-		now := m.must(t, cmdTimeout, "network")
-		hm := regexp.MustCompile(`^internet until (\d\d:\d\d) \(1 min left\), then filtered`).FindStringSubmatch(strings.TrimPrefix(strings.TrimSpace(now), m.name+"  "))
-		if hm == nil {
-			t.Fatalf("vmchamp network during the switch: %q", now)
+		until := timedUntil(t, m.statusJSON(t), "internet", "filtered")
+		if d := time.Until(until); d < 30*time.Second || d > 70*time.Second {
+			t.Errorf("the timed switch ends at %v, in %v: want about 1m", until, d)
 		}
-		if st := m.must(t, cmdTimeout, "status"); !strings.Contains(kvLine(st, "timed"), "internet until "+hm[1]) {
-			t.Errorf("status during the switch:\n%s", indent(st))
+		hm := until.Local().Format("15:04") // the machine's zone is the host's
+		if in := m.infoJSON(t); in.Network.Mode != "internet" || in.Network.Then != "filtered" || in.Network.Until == "" {
+			t.Errorf("vmchamp-info --json during the switch: %+v", in.Network)
 		}
-		if info := m.sh(t, "vmchamp-info"); firstLineWith(info, "network") != "network     internet until "+hm[1]+", then filtered" {
-			t.Errorf("vmchamp-info during the switch:\n%s", indent(info))
-		}
-		if j := m.sh(t, "vmchamp-info --json"); !strings.Contains(j, `"then": "filtered"`) || !strings.Contains(j, `"until": "`) {
-			t.Errorf("vmchamp-info --json during the switch:\n%s", indent(j))
-		}
-		if p := userPrompt(t); !strings.HasPrefix(p, promptInternet) || !strings.Contains(p, "@"+m.name+" (internet until "+hm[1]+")") {
-			t.Errorf("the prompt during the switch: %q", p)
+		if p := userPrompt(t); !strings.HasPrefix(p, promptInternet) || !hasWords(p, "@"+m.name, "internet", hm) {
+			t.Errorf("the prompt during the switch (until %s): %q", hm, p)
 		}
 		reaches(t, true, "timed internet")
 
 		// The end: netd's own, nobody tells it.
 		waitUntil(t, 3*time.Minute, "the end of the timed switch", func() (bool, string) {
-			out, err := m.run(t, cmdTimeout, "network")
-			return err == nil && strings.HasPrefix(strings.TrimSpace(out), m.name+"  filtered"), out
+			st := m.statusJSON(t)
+			return st.NetworkTimed == nil && st.Network == "filtered", fmt.Sprintf("network %q, timed %+v", st.Network, st.NetworkTimed)
 		})
 		t.Logf("back to filtered after %v", time.Since(t0).Round(time.Second))
 		if time.Since(t0) < 50*time.Second {
@@ -187,17 +176,14 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 		}
 		same(t, "after the end")
 		setting(t, "filtered")
-		if st := m.must(t, cmdTimeout, "status"); kvLine(st, "timed") != "" {
-			t.Errorf("status after the end:\n%s", indent(st))
-		}
 		// The machine goes by its own clock (it may lag the host's by a
 		// second or two: the RTC's whole seconds at boot, no NTP in
 		// filtered): give it 5 s.
 		waitUntil(t, 5*time.Second, "vmchamp-info and the prompt past the end", func() (bool, string) {
-			info := m.sh(t, "vmchamp-info")
+			in := m.infoJSON(t)
 			p := userPrompt(t)
-			ok := strings.HasPrefix(firstLineWith(info, "network"), "network     filtered · ") && strings.HasPrefix(p, promptFiltered) && !strings.Contains(p, "until")
-			return ok, fmt.Sprintf("vmchamp-info:\n%s\nprompt %q", indent(info), p)
+			ok := in.Network.Mode == "filtered" && in.Network.Until == "" && strings.HasPrefix(p, promptFiltered) && !hasWords(p, "until")
+			return ok, fmt.Sprintf("vmchamp-info --json network %+v\nprompt %q", in.Network, p)
 		})
 		reaches(t, false, "after the end")
 	})
@@ -205,15 +191,13 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 	t.Run("ended-early", func(t *testing.T) {
 		m.must(t, cmdTimeout, "network", "internet", "--for", "10m")
 		reaches(t, true, "timed internet")
-		out := m.must(t, cmdTimeout, "network", "filtered")
-		if !strings.Contains(out, "network internet → filtered now, the timed switch ended early") {
-			t.Errorf("network filtered during a timed switch:\n%s", indent(out))
+		timedUntil(t, m.statusJSON(t), "internet", "filtered")
+		m.must(t, cmdTimeout, "network", "filtered")
+		if st := m.statusJSON(t); st.NetworkTimed != nil || st.Network != "filtered" {
+			t.Errorf("unattended status after the early end: network %q, timed %+v", st.Network, st.NetworkTimed)
 		}
-		if out := m.must(t, cmdTimeout, "network"); strings.TrimSpace(out) != m.name+"  filtered" {
-			t.Errorf("vmchamp network after the early end: %q", out)
-		}
-		if info := m.sh(t, "vmchamp-info"); !strings.HasPrefix(firstLineWith(info, "network"), "network     filtered · ") {
-			t.Errorf("vmchamp-info after the early end:\n%s", indent(info))
+		if in := m.infoJSON(t); in.Network.Mode != "filtered" || in.Network.Until != "" {
+			t.Errorf("vmchamp-info --json after the early end: %+v", in.Network)
 		}
 		same(t, "after the early end")
 		setting(t, "filtered")
@@ -221,22 +205,23 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 	})
 
 	t.Run("permanent", func(t *testing.T) {
-		out := m.must(t, cmdTimeout, "network", "internet")
-		if !strings.Contains(out, "network filtered → internet, applied now") {
-			t.Errorf("network internet:\n%s", indent(out))
-		}
+		m.must(t, cmdTimeout, "network", "internet")
 		m.network = "internet"
 		setting(t, "internet")
-		if out := m.must(t, cmdTimeout, "network"); strings.TrimSpace(out) != m.name+"  internet" {
-			t.Errorf("vmchamp network after the change: %q", out)
+		// Applied now: the machine's mode, nothing left for the next start.
+		if st := m.statusJSON(t); st.Network != "internet" || st.NetworkTimed != nil || len(st.Resize) != 0 {
+			t.Errorf("unattended status after network internet: network %q, timed %+v, resize %q", st.Network, st.NetworkTimed, st.Resize)
 		}
 		reaches(t, true, "internet")
 		same(t, "permanent internet")
 		// closed: saved for the next start, the running machine keeps its mode.
-		if out := m.must(t, cmdTimeout, "network", "closed"); !strings.Contains(out, "at the next start") {
-			t.Errorf("network closed while running:\n%s", indent(out))
-		}
+		m.must(t, cmdTimeout, "network", "closed")
 		setting(t, "closed")
+		// Saved for the next start: the machine keeps internet, the
+		// change waits (resize).
+		if st := m.statusJSON(t); st.Network != "internet" || !slices.ContainsFunc(st.Resize, func(r string) bool { return hasWords(r, "network", "closed") }) {
+			t.Errorf("unattended status with closed saved: network %q (want the machine's internet), resize %q (want the change to closed)", st.Network, st.Resize)
+		}
 		reaches(t, true, "closed saved, still internet")
 		same(t, "closed saved")
 		m.must(t, cmdTimeout, "network", "filtered")
@@ -253,6 +238,21 @@ func netdPid(m *machine) int {
 	}
 	pid, _ := m.netd()
 	return pid
+}
+
+// timedUntil is the end of st's timed switch to mode, then then; the
+// test fails (fatally) without one.
+func timedUntil(t testing.TB, st machineState, mode, then string) time.Time {
+	t.Helper()
+	tm := st.NetworkTimed
+	if tm == nil || tm.Mode != mode || tm.Then != then {
+		t.Fatalf("unattended status: network_timed %+v, want %s then %s", tm, mode, then)
+	}
+	until, err := time.Parse(time.RFC3339, tm.Until)
+	if err != nil {
+		t.Fatalf("unattended status: network_timed until %q: %v", tm.Until, err)
+	}
+	return until
 }
 
 // kvLine is the first line of status s whose key is key, "" if none.

@@ -3,7 +3,6 @@
 package e2e
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -200,18 +199,7 @@ func groupCheck(t *testing.T, m *machine, c groupCase) {
 	t0 := time.Now()
 	out, err := m.ssh(t, 10*time.Minute, "bash /work/groups/"+c.name+".sh 2>&1")
 	took := time.Since(t0).Round(100 * time.Millisecond)
-	var rec struct {
-		Targets []struct {
-			Target  string   `json:"target"`
-			Kinds   []string `json:"kinds"`
-			Count   int      `json:"count"`
-			Suggest string   `json:"suggest"`
-		} `json:"targets"`
-	}
-	bout, berr := m.run(t, cmdTimeout, "unattended", "blocked")
-	if berr != nil || json.Unmarshal([]byte(bout), &rec) != nil {
-		t.Fatalf("unattended blocked: %v\n%s", berr, indent(bout))
-	}
+	rec := m.blockedJSON(t)
 	var blocked []string
 	for _, tg := range rec.Targets {
 		blocked = append(blocked, tg.Target+" ("+strings.Join(tg.Kinds, ",")+"): "+tg.Suggest)

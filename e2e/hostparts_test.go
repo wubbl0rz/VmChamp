@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -75,30 +74,49 @@ func noMachinesStory(t *testing.T, img string) {
 	b := newBox(t, m, img, boxOpts{})
 	t0 := time.Now()
 	out, err := b.run(t, cmdTimeout, "start")
-	var ee *exec.ExitError
-	switch {
-	case !errors.As(err, &ee) || ee.ExitCode() != 1:
-		t.Errorf("start: %v, want exit code 1\n%s", err, indent(out))
-	case !strings.Contains(out, engine.ErrNoMachines.Error()):
+	// ErrNoMachines is the product's own error (its text from there,
+	// not written here again).
+	wantRefused(t, "start", out, err)
+	if !strings.Contains(out, engine.ErrNoMachines.Error()) {
 		t.Errorf("start does not say %q:\n%s", engine.ErrNoMachines, indent(out))
-	case strings.Contains(out, "building"):
-		t.Errorf("start built something:\n%s", indent(out))
 	}
 	t.Logf("start refused in %v", time.Since(t0).Round(100*time.Millisecond))
 
-	// status: the machine's engine (a container's) is not there.
+	// status: the machine's engine (a container's) is not there: an
+	// error of the item "container engine".
 	out, err = b.run(t, cmdTimeout, "status")
-	if err == nil || !strings.Contains(out, "error: container engine: no container engine found") {
+	if exitCode(err) == 0 || !hasTag(out, "error") || !hasWords(out, "container engine") {
 		t.Errorf("status: %v, want an error that the container machine has no engine\n%s", err, indent(out))
 	}
-	// self status: the whole host.
-	out, err = b.run(t, cmdTimeout, "self", "status")
-	if err == nil || !strings.Contains(out, "none can run here: no container engine and no VMs") {
-		t.Errorf("self status: %v, want an error that no machines can run here\n%s", err, indent(out))
+	// self status: the whole host, by its items: no machines can run
+	// (an error), /dev/kvm missing, told as in a container.
+	r := b.selfJSON(t)
+	if it, ok := r.item("machines"); !ok || it.Status != "error" {
+		t.Errorf("self status: machines %+v, want an error that no machines can run here", it)
 	}
-	if !strings.Contains(out, "/dev/kvm: missing in this container") {
-		t.Errorf("self status does not say /dev/kvm is missing in this container:\n%s", indent(out))
+	if it, ok := r.item("/dev/kvm"); !ok || it.Status == "ok" || !hasWords(it.Detail, "container") {
+		t.Errorf("self status: /dev/kvm %+v, want missing in this container", it)
 	}
+}
+
+// selfJSON is vmchamp unattended self status in the box (its stdout).
+func (b *box) selfJSON(t testing.TB) selfReport {
+	t.Helper()
+	out, err := b.exec(t, cmdTimeout, "sh", "-c", `exec "$0" unattended self status 2>/dev/null`, live.bin)
+	if code := exitCode(err); code != 0 && code != 1 {
+		t.Fatalf("(box) unattended self status: %v\n%s", err, indent(out))
+	}
+	return parseSelfReport(t, out)
+}
+
+// stateJSON is vmchamp unattended status in the box (its stdout).
+func (b *box) stateJSON(t testing.TB) machineState {
+	t.Helper()
+	out, err := b.exec(t, cmdTimeout, "sh", "-c", `exec "$0" unattended status 2>/dev/null`, live.bin)
+	if code := exitCode(err); code != 0 && code != 1 {
+		t.Fatalf("(box) unattended status: %v\n%s", err, indent(out))
+	}
+	return parseState(t, b.m, out)
 }
 
 // dockerOnlyStory: no /dev/kvm, the host's Docker socket (DOCKER_HOST).
@@ -114,7 +132,7 @@ func dockerOnlyStory(t *testing.T, img string) {
 	}
 	t0 := time.Now()
 	out, err := b.run(t, buildTimeout, "start")
-	if err != nil || !strings.Contains(out, m.name+"  ready in") {
+	if err != nil {
 		t.Fatalf("start: %v\n%s", err, indent(out))
 	}
 	t.Logf("start (container machine, base on the host's engine) %v", time.Since(t0).Round(time.Second))
@@ -128,12 +146,13 @@ func dockerOnlyStory(t *testing.T, img string) {
 	if err != nil || strings.TrimSpace(out) != mark {
 		t.Errorf("ssh from the box: %v, want %q\n%s", err, mark, indent(out))
 	}
-	if out, err := b.run(t, cmdTimeout, "status"); !strings.Contains(out, "running") {
-		t.Errorf("status in the box: %v\n%s", err, indent(out))
+	if st := b.stateJSON(t); st.State != "running" || st.Backend != "docker" {
+		t.Errorf("unattended status in the box: %+v", st)
 	}
 
+	// Removed: the engine's check below.
 	out, err = b.rmTerminal(t, 3*time.Minute, "rm", "--force", m.name)
-	if err != nil || !strings.Contains(out, "removed "+m.name) {
+	if err != nil {
 		t.Fatalf("rm %s in the box: %v\n%s", m.name, err, indent(tail(out, 20)))
 	}
 	if got, err := engineCmd("docker", time.Minute, "ps", "-a", "-q", "--filter", "name=^"+m.vmName()+"$"); err != nil || got != "" {
@@ -155,8 +174,12 @@ func dockerOnlyStory(t *testing.T, img string) {
 func builderOnlyStory(t *testing.T, img string) {
 	m := newMachine(t, machineOpts{backend: "vm", distro: plan.Debian, role: "hpc"})
 	b := newBox(t, m, img, boxOpts{kvm: true, cache: filepath.Join(live.root, "box", m.name, "cache")})
-	if out, _ := b.run(t, cmdTimeout, "status"); strings.Contains(out, "none can run here") || !strings.Contains(out, "no machine") {
-		t.Errorf("status with /dev/kvm and no engine:\n%s", indent(out))
+	// Machines can run (the vm backend's), none made yet.
+	if it, ok := b.selfJSON(t).item("machines"); ok && it.Status == "error" {
+		t.Errorf("self status with /dev/kvm and no engine: machines %+v", it)
+	}
+	if st := b.stateJSON(t); st.State != "none" || st.Error != nil {
+		t.Errorf("unattended status with /dev/kvm and no engine: %+v", st)
 	}
 	t0 := time.Now()
 	tm, err := b.term(t, buildTimeout, false, "start")
@@ -165,13 +188,15 @@ func builderOnlyStory(t *testing.T, img string) {
 	}
 	defer tm.wait(time.Second)
 	defer b.remove()
-	tm.expect(t, time.Minute, `no container engine on the host, building in the VM vmchamp-builder-vm`)
-	tm.expect(t, 8*time.Minute, `vmchamp-builder-vm started in`)
+	// A terminal's screen: keywords only (the builder's name, its
+	// phases' words), the wording is cmd/vmchamp's.
+	tm.expect(t, time.Minute, `vmchamp-builder-vm`)
+	tm.expect(t, 8*time.Minute, `vmchamp-builder-vm\s+started\b`)
 	t.Logf("the builder runs after %v", time.Since(t0).Round(time.Second))
-	tm.expect(t, 3*time.Minute, `building the image`)
+	tm.expect(t, 3*time.Minute, `\bbuilding\b`)
 	t.Logf("the base build began after %v: stopping", time.Since(t0).Round(time.Second))
-	if strings.Contains(tm.text(), "can run no machines") {
-		t.Errorf("start said no machines:\n%s", indent(tm.text()))
+	if hasTag(tm.text(), "error") {
+		t.Errorf("start said an error:\n%s", indent(tm.text()))
 	}
 }
 

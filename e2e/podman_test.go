@@ -13,10 +13,12 @@ import (
 
 var helloRe = regexp.MustCompile(`Hello (from Docker!|Podman World)`)
 
-// podmanRefused is why start refuses the feature podman on backend b
-// with distro d before any build, "" if it does not: on a rootless
-// Podman engine (settings.NestedContainersMisfit), and alma8 in a
-// container machine (the feature's requires: unfit).
+// podmanRefused is the keyword of why start refuses the feature podman
+// on backend b with distro d before any build, "" if it does not: on a
+// rootless Podman engine (settings.NestedContainersMisfit: "rootless"),
+// and alma8 in a container machine (the feature's requires: unfit,
+// "alma8"). The wording: internal/settings/rootlesspodman_test.go,
+// internal/guest/requires_test.go.
 func podmanRefused(b string, d *plan.Distro) string {
 	if b == "vm" {
 		return ""
@@ -24,23 +26,26 @@ func podmanRefused(b string, d *plan.Distro) string {
 	info, _ := engineCmd(b, 30*time.Second, "info", "--format", "{{json .SecurityOptions}}")
 	switch {
 	case strings.Contains(info, "rootless"):
-		return "does not fit a container machine on rootless Podman"
+		return "rootless"
 	case d.Name == "alma8":
-		return "not on docker with alma8: EL 8's runc and crun"
+		return "alma8"
 	}
 	return ""
 }
 
-// podmanRefusal: start of m (features with podman) is refused, before
-// any build, saying want (podmanRefused).
+// podmanRefusal: start of m (features with podman) is refused (exit 1,
+// error: naming podman and want, podmanRefused's keyword), before any
+// build: no machine made.
 func podmanRefusal(t *testing.T, m *machine, want string) {
 	t.Helper()
 	out, err := m.run(t, time.Minute, "start")
 	// alma8 on rootless Podman: either refusal will do (the unfit one
 	// comes first).
-	if err == nil || !(strings.Contains(out, want) || m.distro.Name == "alma8" && strings.Contains(out, "not on docker with alma8")) ||
-		strings.Contains(out, "building") {
-		t.Errorf("start not refused before a build (%q): %v\n%s", want, err, indent(out))
+	if !refusedErr(out, err) || !hasWords(out, "podman") || !(hasWords(out, want) || m.distro.Name == "alma8" && hasWords(out, "alma8")) {
+		t.Errorf("start not refused (want exit 1, error: naming podman and %q): %v\n%s", want, err, indent(out))
+	}
+	if st := m.statusJSON(t); st.State != "none" {
+		t.Errorf("a machine (%s) after the refused start", st.State)
 	}
 }
 

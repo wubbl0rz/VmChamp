@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -156,7 +157,12 @@ func TestRunRepair(t *testing.T) {
 		t.Errorf("n removed %q", f.removed)
 	}
 	f = &fakeRepair{builder: true}
-	run(f, false, true, "y\n")
+	out = run(f, false, true, "y\n")
+	for _, w := range []string{"ssh Include", "removed 1 build container"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("y: no %q in:\n%s", w, out)
+		}
+	}
 	if want := []string{"builder", "build 0123456789abcdef", "/x/gone.conf"}; !slices.Equal(f.removed, want) {
 		t.Errorf("y removed %q, want %q", f.removed, want)
 	}
@@ -178,6 +184,35 @@ func TestRunRepair(t *testing.T) {
 	err := runRepair(ctx, env, "/home/u", true, false, bufio.NewReader(strings.NewReader("")), &o)
 	if err == nil || !strings.Contains(err.Error(), "ssh Include") || len(f.removed) != 2 {
 		t.Errorf("failing part: %v, removed %q", err, f.removed)
+	}
+}
+
+// self rebuild with no machine anywhere (no engine, no vm): nothing to
+// build, it says so and succeeds.
+func TestSelfRebuildNothing(t *testing.T) {
+	home := t.TempDir()
+	cmd := exec.Command(os.Args[0], "self", "rebuild")
+	cmd.Env = append(os.Environ(), "VMCHAMP_TEST_MAIN=1", "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
+		"XDG_CACHE_HOME="+filepath.Join(home, ".cache"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
+		"XDG_STATE_HOME="+filepath.Join(home, ".local", "state"), "VMCHAMP_DIR="+filepath.Join(home, "vmchamp"),
+		"DOCKER_HOST=unix://"+filepath.Join(home, "no-docker.sock"))
+	cmd.Dir = home
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "no base to rebuild: no project has a machine\n") {
+		t.Errorf("self rebuild: %v\n%s", err, out)
+	}
+}
+
+// repair's line of the ssh Include, of each state it found.
+func TestIncludeText(t *testing.T) {
+	for state, want := range map[runcfg.IncludeState]string{
+		runcfg.IncludeTop:     "at the top of ~/.ssh/config",
+		runcfg.IncludeMissing: "added at the top of ~/.ssh/config · it was missing",
+		runcfg.IncludeLate:    "moved to the top of ~/.ssh/config · it was " + runcfg.IncludeLate.String(),
+	} {
+		if got := ui.Plain(includeText(state)); got != want {
+			t.Errorf("%v: %q, want %q", state, got, want)
+		}
 	}
 }
 
@@ -300,10 +335,10 @@ func TestRunUninstall(t *testing.T) {
 		err := runUninstall(ctx, pl, stop, yes, interactive, bufio.NewReader(strings.NewReader(answer)), &out)
 		return ui.Plain(out.String()), err
 	}
-	if _, err := run(&uninstallPlan{home: home, running: []string{"app"}}, false, true, true, ""); err == nil || !strings.Contains(err.Error(), "app runs: stop it first") {
+	if _, err := run(&uninstallPlan{home: home, running: []string{"app"}}, false, true, true, ""); err == nil || !strings.Contains(err.Error(), "app runs: stop it first (vmchamp stop), or vmchamp self uninstall --stop") {
 		t.Errorf("running: %v", err)
 	}
-	if _, err := run(&uninstallPlan{home: home}, false, false, false, ""); err == nil || !strings.Contains(err.Error(), "--yes") {
+	if _, err := run(&uninstallPlan{home: home}, false, false, false, ""); err == nil || !strings.Contains(err.Error(), "no terminal to ask: vmchamp self uninstall --yes removes it without asking") {
 		t.Errorf("no terminal: %v", err)
 	}
 
@@ -319,7 +354,7 @@ func TestRunUninstall(t *testing.T) {
 	os.WriteFile(cfg, append(b, "Host mine\n  User me\n"...), 0o600)
 	pl := &uninstallPlan{home: home, dirs: []pathItem{{path: cache}}, sshDir: true, include: true}
 	out, err := run(pl, false, false, true, "yes\n")
-	if err != nil || !strings.Contains(out, "nothing removed") {
+	if err != nil || !strings.Contains(out, "nothing removed") || !strings.Contains(out, "type uninstall to go on") {
 		t.Fatalf("wrong word: %v\n%s", err, out)
 	}
 	if _, err := os.Stat(cache); err != nil {

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,15 +47,17 @@ func clockAfterPause(t *testing.T, m *machine) {
 		return err == nil && off.Abs() <= time.Second, fmt.Sprintf("off by %v (%v); bridge log:\n%s", off, err, indent(m.bridgeSince(mark)))
 	})
 	t.Logf("%s: clock right %v after cont", m.name, time.Since(cont).Round(time.Second))
+	// The bridge set it (its log's keys: it saw the pause, then the
+	// clock off by the pause's minute; the wording is
+	// internal/bridge/clock_test.go's), and goes on serving.
 	log := m.bridgeSince(mark)
-	for _, re := range []string{`machine is paused, waiting for it`, `machine's clock was 1m[0-9.]+s behind the host: set it to the host's`} {
-		if !regexp.MustCompile(re).MatchString(log) {
-			t.Errorf("the bridge log lacks %q:\n%s", re, indent(log))
-		}
+	if _, ok := inOrder(log, `\bpaused\b`, `\bclock\b.*\b1m[0-9.]+s\b`); !ok {
+		t.Errorf("the bridge log lacks the pause and the clock 1m off, in order:\n%s", indent(log))
 	}
-	if strings.Contains(log, "bridge ends") || strings.Contains(log, "gave up") {
-		t.Errorf("the bridge log:\n%s", indent(log))
+	if m.bridgePid() == 0 {
+		t.Errorf("the bridge ended after the pause:\n%s", indent(log))
 	}
+	copyNow(t, m)
 }
 
 // guestClockOff is m's clock minus the host's, the host's taken halfway

@@ -124,6 +124,7 @@ func TestPlainDNSHostNames(t *testing.T) {
 	}
 	mu.Unlock()
 	l.waitLog(t, "deny dns smolbake.local: an mDNS name (.local, the host's LAN), answered NXDOMAIN")
+	l.waitLog(t, "deny dns workpc7: a single-label name (the host's own names, LLMNR on its LAN), answered NXDOMAIN")
 
 	// Several queries on one TCP connection: refused and passed mixed,
 	// each answered in turn.

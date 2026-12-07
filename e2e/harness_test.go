@@ -265,14 +265,22 @@ func (m *machine) must(t testing.TB, timeout time.Duration, args ...string) stri
 	return out
 }
 
-// start runs vmchamp start and checks it says ready.
+// start runs vmchamp start and checks that it worked: exit 0 and the
+// machine running (unattended status).
 func (m *machine) start(t testing.TB, timeout time.Duration) string {
 	t.Helper()
 	out := m.must(t, timeout, "start")
-	if !strings.Contains(out, m.name+"  ready in") {
-		t.Fatalf("%s: start did not say ready:\n%s", m.name, indent(out))
-	}
+	m.wantRunning(t, "start", out)
 	return out
+}
+
+// wantRunning fails t (fatally) unless unattended status says m runs;
+// what and out are the command before it, for the log.
+func (m *machine) wantRunning(t testing.TB, what, out string) {
+	t.Helper()
+	if st := m.statusJSON(t); st.State != "running" {
+		t.Fatalf("%s: after %s the machine is %q, not running:\n%s", m.name, what, st.State, indent(out))
+	}
 }
 
 // ssh runs cmd in the machine (sh -c of the login shell), through the

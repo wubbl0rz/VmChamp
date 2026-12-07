@@ -78,8 +78,14 @@ func TestOfferNewerBase(t *testing.T) {
 	if got := ui.Plain(newerBaseText(m, time.Now())); got != " · a newer base is ready" {
 		t.Errorf("status before: %q", got)
 	}
-	if fresh, agreed := ask("y"); fresh != "img2" || !agreed {
+	var fresh string
+	var agreed bool
+	q := ui.Plain(stdoutOf(t, func() error { fresh, agreed = ask("y"); return nil }))
+	if fresh != "img2" || !agreed {
 		t.Errorf("y: %q %v", fresh, agreed)
+	}
+	if !strings.HasPrefix(q, "A newer base is ready (built ") || !strings.Contains(q, " ago). Rebuild nb on it now? Everything in it is lost") || !strings.Contains(q, "(w: don't ask for 7 days)") {
+		t.Errorf("the question: %q", q)
 	}
 	if fresh, agreed := ask("n"); fresh != "" || agreed {
 		t.Errorf("n: %q %v", fresh, agreed)

@@ -105,9 +105,8 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 
 	// All or none: h3 is free, ht taken: nothing forwarded.
 	out, err = m.ssh(t, sshTimeout, "vmchamp-forward "+h3+":8080 "+ht+":1234")
-	if err == nil || !strings.Contains(out, "localhost:"+ht+" is taken on the host (none of the 2 done)") {
-		t.Errorf("forward with a taken port: %v\n%s", err, indent(out))
-	}
+	// Refused (exit 1) naming the taken port; h3 below not forwarded.
+	wantFailed(t, "forward with a taken port", out, err, 1, "localhost:"+ht, "taken")
 	if l := reach(h3); l != "" {
 		t.Errorf("localhost:%s forwarded (%q), though one of its request was taken", h3, l)
 	}
@@ -115,7 +114,7 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 	t0 := time.Now()
 	// Each at the machine's own *.localhost (audit B2).
 	url := "http://" + bridge.LocalHost(m.name) + ":"
-	if out, err := m.ssh(t, sshTimeout, "vmchamp-forward "+h1+":8080 "+h2+":1234"); err != nil || out != url+h1+" -> 8080\n"+url+h2+" -> 1234\n" {
+	if out, err := m.ssh(t, sshTimeout, "vmchamp-forward "+h1+":8080 "+h2+":1234"); err != nil || !hasWords(out, url+h1, url+h2) {
 		t.Fatalf("vmchamp-forward %s:8080 %s:1234: %v\n%s", h1, h2, err, indent(out))
 	}
 	t.Logf("two forwards up in %v", time.Since(t0).Round(time.Millisecond))
@@ -137,10 +136,14 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 		t.Errorf("completion of --stop: %q, want %q", got, hs)
 	}
 	// Two fit: each described with the machine's port it reaches.
-	desc := []string{h1 + "  (to the machine's port 8080)", h2 + "  (to the machine's port 1234)"}
-	slices.Sort(desc)
-	if got := forwardCompLines(t, m, "vmchamp-forward --stop "); !slices.Equal(got, desc) {
-		t.Errorf("completion lines of --stop: %q, want %q", got, desc)
+	lines := forwardCompLines(t, m, "vmchamp-forward --stop ")
+	for _, w := range [][2]string{{h1, "8080"}, {h2, "1234"}} {
+		if !slices.ContainsFunc(lines, func(l string) bool {
+			f := strings.Fields(l)
+			return len(f) > 1 && f[0] == w[0] && hasWords(strings.Join(f[1:], " "), w[1])
+		}) {
+			t.Errorf("completion lines of --stop: %q, want %s described with port %s", lines, w[0], w[1])
+		}
 	}
 	if got := forwardComp(t, m, "vmchamp-forward --stop "+h1+" "); !slices.Equal(got, []string{h2}) {
 		t.Errorf("completion of --stop %s: %q, want %q", h1, got, h2)
@@ -155,8 +158,8 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 	if l1, l2 := reach(h1), reach(h2); l1 != "" || l2 != "" {
 		t.Errorf("still forwarded after --stop: %q %q", l1, l2)
 	}
-	if out, err := m.ssh(t, sshTimeout, "vmchamp-forward"); err != nil || strings.TrimSpace(out) != "no ports forwarded" {
-		t.Errorf("list after --stop: %v\n%s", err, indent(out))
+	if out, err := m.ssh(t, sshTimeout, "vmchamp-forward --list"); err != nil || strings.TrimSpace(out) != "" {
+		t.Errorf("--list after --stop: %v\n%s", err, indent(out))
 	}
 	if got := forwardComp(t, m, "vmchamp-forward --stop "); len(got) != 0 {
 		t.Errorf("completion of --stop without forwards: %q", got)

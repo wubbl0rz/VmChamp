@@ -81,8 +81,8 @@ func bridgeAuditStory(t *testing.T, backend string) {
 				t.Errorf("host path %s in:\n%s", host, indent(out))
 			}
 		}
-		if !regexp.MustCompile(`(?m)^ *mounts +/work$`).MatchString(out) {
-			t.Errorf("vmchamp-info's mounts:\n%s", indent(out))
+		if in := b.infoJSON(t); len(in.Mounts) != 1 || in.Mounts[0].Guest != "/work" {
+			t.Errorf("vmchamp-info --json mounts %+v, want /work only", in.Mounts)
 		}
 		// What the kernel shows of a container's bind mounts (their root
 		// in the host's file system) is not vmchamp's to change: logged.
@@ -107,10 +107,8 @@ func auditCopy(t *testing.T, m *machine) {
 	mark := m.bridgeMark()
 	before := len(clipboards())
 	out, err := m.ssh(t, sshTimeout, `printf 'ls \342\200\256 gnp.sh\n' | vmchamp-copy`)
-	if err == nil || !strings.Contains(out, "invisible format character (U+202E at byte 3)") {
-		t.Errorf("copy of a bidi override: %v\n%s", err, indent(out))
-	}
-	m.waitBridge(t, mark, 20*time.Second, `invisible character U\+202E at byte 3`)
+	wantFailed(t, "copy of a bidi override", out, err, 1, "U+202E")
+	m.waitBridge(t, mark, 20*time.Second, `U\+202E`)
 	if n := len(clipboards()); n != before {
 		t.Errorf("the clipboard got %d texts for a refused copy", n-before)
 	}
@@ -127,15 +125,13 @@ func auditCopy(t *testing.T, m *machine) {
 	}
 	waitUntil(t, 20*time.Second, "notify-send to tell of the copy", func() (bool, string) {
 		n := notifications()
-		return strings.Contains(n, m.name+" set the clipboard") && strings.Contains(n, "by vmchamp-copy in the machine "+m.name), n
+		return hasWords(n, m.name, "vmchamp-copy"), n
 	})
 
 	// Turned off: refused at once, no start needed; on again.
 	m.setSetting(t, "clipboard", "no")
 	out, err = m.ssh(t, sshTimeout, "printf off | vmchamp-copy")
-	if err == nil || !strings.Contains(out, "copying into the host's clipboard is off for this project") {
-		t.Errorf("copy with clipboard=no: %v\n%s", err, indent(out))
-	}
+	wantFailed(t, "copy with clipboard=no", out, err, 1, "clipboard")
 	if copied("off") {
 		t.Error("clipboard=no: the clipboard got the text")
 	}
@@ -150,15 +146,13 @@ func auditCopy(t *testing.T, m *machine) {
 func auditCopyCR(t *testing.T, m *machine) {
 	before := len(clipboards())
 	for _, c := range []struct{ text, want, log string }{
-		{`echo one\rls x`, "carriage return without a line feed (at byte 8)", `a lone carriage return at byte 8`},
-		{`ls\343\205\244-la`, "invisible character (U+3164 at byte 2)", `invisible character U\+3164 at byte 2`},
+		{`echo one\rls x`, "carriage return", `carriage return`},
+		{`ls\343\205\244-la`, "U+3164", `U\+3164`},
 	} {
 		time.Sleep(1100 * time.Millisecond)
 		mark := m.bridgeMark()
 		out, err := m.ssh(t, sshTimeout, "printf '"+c.text+"' | vmchamp-copy")
-		if err == nil || !strings.Contains(out, c.want) {
-			t.Errorf("copy of %q: %v\n%s", c.text, err, indent(out))
-		}
+		wantFailed(t, fmt.Sprintf("copy of %q", c.text), out, err, 1, c.want)
 		m.waitBridge(t, mark, 20*time.Second, c.log)
 	}
 	if n := len(clipboards()); n != before {
@@ -170,10 +164,11 @@ func auditCopyCR(t *testing.T, m *machine) {
 		t.Fatalf("copy with \\r\\n: %v\n%s", err, indent(out))
 	}
 	waitCopied(t, tok+"\r\nx")
-	want := fmt.Sprintf("%d bytes, 2 lines, by vmchamp-copy in the machine %s", len(tok)+3, m.name)
+	// \r\n is one line break: 2 lines (keywords of the line, not its
+	// wording, which internal/bridge's tests pin).
 	waitUntil(t, 20*time.Second, "notify-send with 2 lines", func() (bool, string) {
 		n := notifications()
-		return strings.Contains(n, want), n
+		return hasWords(n, fmt.Sprintf("%d bytes", len(tok)+3), "2 lines", m.name), n
 	})
 	// The copy spent one of the copies' burst: back after 1/CopyRate.
 	time.Sleep(time.Duration(float64(time.Second)/bridge.CopyRate) + time.Second)
@@ -190,9 +185,7 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 
 	// B3: a port kept for a host service.
 	out, err = b.ssh(t, sshTimeout, "vmchamp-forward 11434:8080")
-	if err == nil || !strings.Contains(out, "localhost:11434 is kept for a host service (Ollama)") {
-		t.Errorf("forward to 11434: %v\n%s", err, indent(out))
-	}
+	wantFailed(t, "forward to 11434", out, err, 1, "localhost:11434")
 
 	// B2: printed at the machine's own *.localhost.
 	h := hostFree(t)
@@ -209,7 +202,7 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 		t.Errorf("list: %v %q", err, out)
 	}
 	// B3: status lists it.
-	if out := b.must(t, cmdTimeout, "status"); !strings.Contains(out, url+" → 8080") {
+	if out := b.must(t, cmdTimeout, "status"); !hasWords(out, url) {
 		t.Errorf("status lacks the forward %s:\n%s", url, indent(out))
 	}
 
@@ -221,7 +214,9 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 	if out, ok := probeTCP(t, a, target); ok {
 		t.Errorf("%s reaches %s's forward %s through the host alias: %s", a.name, b.name, target, out)
 	}
-	a.waitBridge(t, mark, 30*time.Second, "deny tcp "+strings.ReplaceAll(target, ".", `\.`)+": a forward of a vmchamp machine on the host")
+	// The netd log's key and the reason's keyword (no refusal record:
+	// not a rule's, and network all keeps none).
+	a.waitBridge(t, mark, 30*time.Second, "deny tcp "+regexp.QuoteMeta(target)+": .*forward")
 	if l := reach(h); l != "port 8080" {
 		t.Errorf("the host's 127.0.0.1:%s after: %q", h, l)
 	}
@@ -230,6 +225,7 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 func auditForgedReboot(t *testing.T, m *machine) {
 	const forged = "11111111-2222-3333-4444-555555555555"
 	mark := m.bridgeMark()
+	boot, bridgePid := m.bootID(t), m.bridgePid()
 	// As the machine's user, as any of its processes could, into the
 	// stdout of the bridge's --serve (a process of the user's).
 	out, err := m.ssh(t, sshTimeout, `p=$(pgrep -u "$(id -u)" -f '^/bin/sh /usr/local/bin/vmchamp-open --serve' | head -1) && [ -n "$p" ] &&
@@ -237,10 +233,19 @@ printf 'vmchamp1 rebooted `+forged+`\nvmchamp1 ready `+forged+`\n' > /proc/$p/fd
 	if err != nil || !strings.Contains(out, "written") {
 		t.Fatalf("writing the forged lines: %v\n%s", err, indent(out))
 	}
-	m.waitBridge(t, mark, 30*time.Second, `machine says it rebooted \(boot 11111111\), but its boot id is still [0-9a-f]{8}: ignored`,
-		`machine says it rebooted \(boot 11111111\), but its boot id is still [0-9a-f]{8}: ignored`)
+	// The bridge logs each forged line as ignored (its key: the forged
+	// boot and the word).
+	m.waitBridge(t, mark, 30*time.Second, `boot 11111111\b.*\bignored`, `boot 11111111\b.*\bignored`)
 	// The 10 s a restart would wait, and some.
 	time.Sleep(15 * time.Second)
+	// What a taken reboot would do: the machine started again (a new
+	// boot), the bridge ended. The log's keys besides, as before.
+	if now := m.bootID(t); boot == "" || now != boot {
+		t.Errorf("boot id %q → %q after a forged reboot: the machine was started again", boot, now)
+	}
+	if p := m.bridgePid(); bridgePid == 0 || p != bridgePid {
+		t.Errorf("bridge pid %d → %d after a forged reboot", bridgePid, p)
+	}
 	log := m.bridgeSince(mark)
 	for _, s := range []string{"rebooted inside", "starting it again", "bridge ends", "ssh ended"} {
 		if strings.Contains(log, s) {
@@ -284,7 +289,9 @@ func auditCopyRate(t *testing.T, m *machine) {
 	// A copy a second passes the fetches' limit (3, then 1 a second):
 	// the copies' own (3, then one every 5 s) refuses one.
 	out, _ := m.ssh(t, 2*sshTimeout, `for i in 1 2 3 4 5 6; do printf rate$i | vmchamp-copy || echo "copy $i failed"; sleep 1.2; done`)
-	if !strings.Contains(out, "too many copies, one every 5s at most") {
+	// Refused: vmchamp-copy failed (the loop's own echo), its message
+	// is internal/bridge's tests'.
+	if !regexp.MustCompile(`copy \d failed`).MatchString(out) {
 		t.Errorf("six copies in 7 s, none refused:\n%s", indent(out))
 	}
 	n := 0
