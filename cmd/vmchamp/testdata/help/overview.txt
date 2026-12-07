@@ -1,5 +1,5 @@
-VmChamp dev · Simple and fast creation of sandboxed VMs and containers
-on your local machine, for your projects or a quick test.
+VmChamp dev · Simple and fast sandboxed VMs and containers for your
+projects, quick tests and AI agents.
 
 Usage: vmchamp <command> [options] [name | dir]
 

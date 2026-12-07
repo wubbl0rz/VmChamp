@@ -78,7 +78,7 @@ func isHelp(arg string) bool {
 }
 
 // tagline is what vmchamp is, as the README says it.
-const tagline = "Simple and fast creation of sandboxed VMs and containers on your local machine, for your projects or a quick test."
+const tagline = "Simple and fast sandboxed VMs and containers for your projects, quick tests and AI agents."
 
 // overview prints the help of vmchamp itself.
 func overview(w io.Writer) {
