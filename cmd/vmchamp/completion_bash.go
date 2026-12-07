@@ -75,8 +75,9 @@ _vmchamp() {
 	# (lines of word, tab, description, as all candidates below);
 	# target: the positional may be a directory; names: the command for the
 	# machine names it may be; multi: every positional is one, not only
-	# the first; sub: the command for the candidates of the second
-	# positional, after one of args; fv: the values of an option, by
+	# the first (names then leaves out those on the line); sub: the
+	# command for the candidates of the second positional, after one of
+	# args; fv: the values of an option, by
 	# option; fn: the command for the values of an option, by option;
 	# dyn: the
 	# command that completes all after the command itself
@@ -115,7 +116,10 @@ _vmchamp() {
 		if c.multi {
 			b.WriteString("\t\tmulti=1\n")
 		}
-		if c.names != "" {
+		if c.names != "" && c.multi {
+			// The words after the command up to the one completed.
+			b.WriteString("\t\tnames=" + shq.Quote(givenNamesCommand(c.names, `"${COMP_WORDS[@]:2:COMP_CWORD-1}"`)) + "\n")
+		} else if c.names != "" {
 			b.WriteString("\t\tnames=" + shq.Quote(namesCommand(c.names)) + "\n")
 		}
 		if c.subNames != "" {

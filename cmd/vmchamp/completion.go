@@ -28,7 +28,10 @@ type compCommand struct {
 	// namesCommand), lines of name, tab, description.
 	target bool
 	names  string
-	multi  bool // every positional is one of them, not only the first
+	// multi: every positional is one of them, not only the first; the
+	// scripts then run names with the words after the command
+	// (givenNamesCommand), so a name given already is not offered again.
+	multi bool
 	// optsAfter: its options also after the positionals (network
 	// internet --for 10m); else zsh and fish offer them only before.
 	optsAfter bool
@@ -82,6 +85,13 @@ var compExe = func() string {
 // args (a compCommand's names) asks for. bash, zsh and fish all read it.
 func namesCommand(args string) string {
 	return shq.Quote(compExe) + " " + args + " 2>/dev/null"
+}
+
+// givenNamesCommand is namesCommand for a multi command: words are the
+// shell words for the words after the command, the last the one
+// completed; vmchamp leaves out the names among the others (notGiven).
+func givenNamesCommand(args, words string) string {
+	return shq.Quote(compExe) + " " + args + " " + words + " 2>/dev/null"
 }
 
 // dynamicCommand is the shell words that run vmchamp for the

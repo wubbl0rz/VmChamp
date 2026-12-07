@@ -53,6 +53,8 @@ section after the version it tags).
 - **`self status --verbose`** shows the note that the engine runs outside
   this container again.
 - A race in the signal handling.
+- **Shell completion of `vmchamp rm`** no longer offers a machine name
+  that is on the command line already (bash, zsh and fish).
 
 ### Internal
 

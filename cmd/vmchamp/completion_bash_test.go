@@ -30,20 +30,30 @@ var bashFixture = []compCommand{
 
 // fakeCompExe makes compExe a fake vmchamp (not on PATH, in a dir whose
 // name needs quoting) that prints answers[args] for its arguments: the
-// scripts generated after it call it for internal complete.
+// scripts generated after it call it for internal complete. Given words
+// after machineNames or scratchNames, it leaves out the names among them
+// but the last, as vmchamp does (notGiven).
 func fakeCompExe(t *testing.T, answers map[string]string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "it's built")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fake, n := "#!/bin/sh\ncase \"$*\" in\n", 0
+	fake, given, n := "#!/bin/sh\ncase \"$*\" in\n", "", 0
 	for args, out := range answers {
 		n++
 		f := filepath.Join(dir, fmt.Sprintf("answer%d", n))
 		os.WriteFile(f, []byte(out), 0o644)
 		fake += shq.Quote(args) + ") cat " + shq.Quote(f) + " ;;\n"
+		if args == machineNames || args == scratchNames {
+			given += shq.Quote(args+" ") + "*) shift " + fmt.Sprint(len(strings.Fields(args))) + `
+	g=; while [ $# -gt 1 ]; do g="$g$1
+"; shift; done
+	G=$g awk -F '\t' 'BEGIN { n = split(ENVIRON["G"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") g[a[i]] } !($1 in g)' ` +
+				shq.Quote(f) + " ;;\n"
+		}
 	}
+	fake += given
 	old := compExe
 	compExe = filepath.Join(dir, "vmchamp")
 	t.Cleanup(func() { compExe = old })
@@ -159,6 +169,12 @@ func TestBashCompletion(t *testing.T) {
 			args: []string{"user", "edit"}, descs: descs}}, nil},
 		"value names": {[]compCommand{{name: "features", flags: []compFlag{{name: "from", valueNames: featureNames}}, args: []string{"new"}}},
 			map[string]string{featureNames: "docker\tDocker\nbuild\tC\n"}},
+		// rm takes several names: one given already is not offered
+		// again, the others are (also one that another starts with).
+		"multi": {[]compCommand{
+			{name: "rm", flags: []compFlag{{name: "yes", boolean: true}}, target: true, names: machineNames, multi: true},
+			{name: "up", target: true, names: machineNames},
+		}, map[string]string{machineNames: "app\ns-1\ns-10\n"}},
 		"sub names": {[]compCommand{{name: "features", flags: []compFlag{{name: "vm", boolean: true}}, args: featuresCommands, subNames: featureNames}},
 			map[string]string{featureNames: "build\nrg\n"}},
 	}
@@ -201,7 +217,18 @@ func TestBashCompletion(t *testing.T) {
 		{"target", "scratch p", ""},
 		{"target", "up proj ", ""},
 		{"target", "up --", "--rebuild --help"},
-		{"target", "rm app ", "app tmp"},
+		{"target", "rm app ", "tmp"},
+		{"target", "rm tmp ", "app"},
+		{"target", "rm app tmp ", "app proj"}, // no name left: directories
+		{"multi", "rm ", "app s-1 s-10"},
+		{"multi", "rm s", "s-1 s-10"},
+		{"multi", "rm app ", "s-1 s-10"},
+		{"multi", "rm s-10 s", "s-1"},
+		{"multi", "rm s-1 s", "s-10"},
+		{"multi", "rm s-1 --yes s-10 ", "app"},
+		{"multi", "rm app s-1 s-", "s-10"},
+		{"multi", "rm app s-1 --", "--yes --help"},
+		{"multi", "up app ", ""},
 		{"target", "rm app ./p", "./proj"},
 		{"after value", "x --v 1 ", "a b"},
 		{"after value", "x --v = 1 ", "a b"},

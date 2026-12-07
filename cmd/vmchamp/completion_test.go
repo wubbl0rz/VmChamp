@@ -141,6 +141,63 @@ func TestCompCommands(t *testing.T) {
 	}
 }
 
+// internal complete machines (and scratch) given the words after a
+// command: the names among them but the last (the one completed) are
+// left out, the others stay in their order with their descriptions; a
+// name another starts with (s-1, s-10) is left out only itself.
+func TestNotGiven(t *testing.T) {
+	cs := []cand{{"app", "vm"}, {"s-1", "container"}, {"s-10", "vm"}}
+	for _, c := range []struct {
+		words []string
+		want  []cand
+	}{
+		{[]string{""}, cs},
+		{[]string{"app"}, cs}, // the one completed
+		{[]string{"app", ""}, cs[1:]},
+		{[]string{"s-1", "s"}, []cand{cs[0], cs[2]}},
+		{[]string{"s-10", "s"}, cs[:2]},
+		{[]string{"--yes", "s-1", "app", ""}, cs[2:]},
+		{[]string{"app", "s-1", "s-10", ""}, nil},
+		{[]string{"s-", "ap", ""}, cs}, // only whole names
+	} {
+		if got := notGiven(slices.Clone(cs), c.words); !slices.Equal(got, c.want) {
+			t.Errorf("notGiven %q = %q, want %q", c.words, got, c.want)
+		}
+	}
+}
+
+// The scripts give the words after a multi command (rm) to the names
+// command (the last the one completed), so vmchamp can leave out those
+// given; a command with one name runs it without them. bash runs the
+// scripts in TestBashCompletion, zsh and fish in TestCompletionDescribed
+// where they are installed; this checks their text everywhere.
+func TestCompletionMultiWords(t *testing.T) {
+	cmds := []compCommand{
+		{name: "rm", summary: "remove", target: true, names: machineNames, multi: true},
+		{name: "up", summary: "start", target: true, names: machineNames},
+	}
+	for _, c := range []struct {
+		sh, words string
+		n         int // rm's names: fish runs them twice (names, then dirs if none fits)
+	}{
+		{"bash", `"${COMP_WORDS[@]:2:COMP_CWORD-1}"`, 1},
+		{"zsh", `"${(@)words[2,CURRENT]}"`, 1},
+		{"fish", `(commandline -opc)[3..-1] (commandline -ct)`, 2},
+	} {
+		var b strings.Builder
+		if err := compShells[c.sh](&b, cmds); err != nil {
+			t.Fatal(err)
+		}
+		out := b.String()
+		if n := strings.Count(out, machineNames+" "+c.words+" 2>/dev/null"); n != c.n {
+			t.Errorf("%s: names with the words %d times, want %d (rm only):\n%s", c.sh, n, c.n, out)
+		}
+		if !strings.Contains(out, machineNames+" 2>/dev/null") {
+			t.Errorf("%s: up's names not without the words:\n%s", c.sh, out)
+		}
+	}
+}
+
 // vmchamp help <TAB> offers the commands, then after a command its
 // subcommands, after filter groups theirs; no topics, nothing hidden.
 func TestCompletionHelpWords(t *testing.T) {

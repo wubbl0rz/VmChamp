@@ -113,7 +113,10 @@ _vmchamp() {
 			if len(c.args) > 0 {
 				lines = append(lines, zshDollar(bashLines(c.args, c.descs)+"\n"))
 			}
-			if c.names != "" {
+			if c.names != "" && c.multi {
+				// The words after the command up to the one completed.
+				lines = append(lines, `"$(`+givenNamesCommand(c.names, `"${(@)words[2,CURRENT]}"`)+`)"`)
+			} else if c.names != "" {
 				lines = append(lines, `"$(`+namesCommand(c.names)+`)"`)
 			}
 			if len(lines) > 0 {
