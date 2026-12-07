@@ -50,7 +50,7 @@ func TestVmchampFeature(t *testing.T) {
 			words := []string{"vmchamp", "nested"}
 			if b == "docker" {
 				m.setSetting(t, "features", "podman,vmchamp")
-				words = []string{"vmchamp", "docker"}
+				words = []string{"vmchamp", "container"}
 			}
 			out, err := m.run(t, cmdTimeout, "start")
 			wantRefused(t, "features=vmchamp on "+b, out, err, words...)
