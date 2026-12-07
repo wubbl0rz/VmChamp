@@ -110,13 +110,18 @@ func askBackend(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, def s
 // askNetwork asks what the machine reaches, proposing def, until it
 // gets one of engine.Networks(backend, vsock).
 func askNetwork(ctx context.Context, r *bufio.Reader, w io.Writer, backend string, vsock bool, def string) (string, error) {
+	help := networkHelp
+	if backend == engine.BackendVM && !vsock {
+		// The form shows it as the row's note; the line mode has none.
+		help += " · on vm, closed needs vhost-device-vsock (vmchamp self status)"
+	}
 	for {
-		a, err := ui.Field(ctx, r, w, "network", def, networkHelp)
+		a, err := ui.Field(ctx, r, w, "network", def, help)
 		if err != nil {
 			return "", err
 		}
 		if n, err := parseNetwork(backend, vsock, a); err != nil {
-			ui.Invalid(w, err.Error(), networkHelp)
+			ui.Invalid(w, err.Error(), help)
 		} else {
 			return n, nil
 		}
@@ -337,7 +342,7 @@ func askRest(ctx context.Context, r *bufio.Reader, w io.Writer, s Settings, h Ho
 		ui.KV(w, "clone", "%s  %s", ui.Dim("no"), ui.Dim(noGitNote))
 	}
 	if err == nil {
-		s.NoSudo = !yes("sudo", !s.NoSudo, sudoHelp)
+		s.NoSudo = !yes("sudo", !s.NoSudo, SudoHelp(s.Backend))
 		if s.NoSudo {
 			s.dropGroupFeatures(h)
 		}

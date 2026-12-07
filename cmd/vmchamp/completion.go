@@ -47,6 +47,10 @@ type compCommand struct {
 	dynamic string
 }
 
+// topOptions are vmchamp's own options, completed as the first word
+// only (zsh and fish name them in their scripts too).
+var topOptions = []string{"--help", "--version"}
+
 // machineNames and scratchNames are the arguments for the names of all
 // machines and of the scratch ones, featureNames for those of the
 // features: lines of name, tab, description (vmchamp internal complete, see

@@ -8,12 +8,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 func TestParseNetworkFor(t *testing.T) {
@@ -199,5 +201,28 @@ func TestNetworkNowText(t *testing.T) {
 	// Running without netd (closed): its own mode, and the setting's.
 	if got := networkNowText(ctx, s, machine("running", "closed"), time.Now()); !strings.HasPrefix(got, "closed") || !strings.Contains(got, "the setting is filtered") {
 		t.Errorf("running closed: %q", got)
+	}
+}
+
+// network's lines fit 77 columns for a machine name of 8, and keep
+// what they say: the modes, the end and the way back.
+func TestNetworkLinesFit(t *testing.T) {
+	until := time.Date(2026, 1, 2, 9, 0, 0, 0, time.Local)
+	lines := map[string][]string{
+		networkForText("notesapp", "filtered", "internet", until, 90*time.Minute): {"internet until 09:00 (1h30m)", "then filtered again"},
+		networkEndedText("notesapp", "internet", "filtered"):                      {"internet → filtered now", "timed switch ended early"},
+		networkSavedText("notesapp", "internet", "filtered", "vmchamp start"):     {"internet → filtered saved", "next start: vmchamp start"},
+		networkSavedText("notesapp", "internet", "filtered", ""):                  {"internet → filtered saved", "applies at the next start"},
+	}
+	for line, want := range lines {
+		line = ui.Plain(line)
+		if n := utf8.RuneCountInString(line); n > 77 {
+			t.Errorf("%d columns: %q", n, line)
+		}
+		for _, w := range want {
+			if !strings.Contains(line, w) {
+				t.Errorf("%q lacks %q", line, w)
+			}
+		}
 	}
 }

@@ -17,6 +17,7 @@ func TestFishCompletion(t *testing.T) {
 	up := `'__vmchamp_using \'up\'; and not __fish_contains_opt help`
 	for _, want := range []string{
 		"complete -c vmchamp -f\n",
+		`complete -c vmchamp -n __fish_use_subcommand -l version -d 'print vmchamp\'s version'`,
 		`complete -c vmchamp -n __fish_use_subcommand -a up -d 'start it: "now" [fast] $HOME \'x\''`,
 		`complete -c vmchamp -n __fish_use_subcommand -a completion -d 'print a completion script'`,
 		"complete -c vmchamp -n " + up + `' -l help -d 'show help'`,

@@ -125,7 +125,8 @@ func TestHelpPages(t *testing.T) {
 				t.Errorf("%s --help: line over 80: %q", name, l)
 			}
 		}
-		for _, s := range []string{"Usage: vmchamp " + name, "\nOptions:\n", "\nExamples:\n  vmchamp "} {
+		// An example may pipe vmchamp into the shell (completion).
+		for _, s := range []string{"Usage: vmchamp " + name, "\nOptions:\n", "\nExamples:\n  ", "\n  vmchamp "} {
 			if !strings.Contains(out, s) {
 				t.Errorf("%s --help: no %q", name, s)
 			}
@@ -337,8 +338,28 @@ func TestHelpOverview(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	golden(t, filepath.Join("testdata", "help", "overview.txt"), out)
-	if got, _, _ := runMain(t, "--help"); got != out {
-		t.Errorf("vmchamp --help differs from vmchamp help")
+	for _, h := range []string{"--help", "-h"} {
+		if got, _, _ := runMain(t, h); got != out {
+			t.Errorf("vmchamp %s differs from vmchamp help", h)
+		}
+	}
+	// The version as --version says it, then the README's tagline; the
+	// options vmchamp itself takes; VMCHAMP_DIR in one line.
+	ver, _, _ := runMain(t, "--version")
+	head := "VmChamp " + strings.TrimPrefix(strings.TrimSpace(ver), "vmchamp ") + " · " + tagline
+	if got := strings.Join(strings.Fields(strings.SplitN(out, "\n\n", 2)[0]), " "); got != head {
+		t.Errorf("overview starts with %q, want %q", got, head)
+	}
+	for _, s := range []string{"\nOptions:\n  -h, --help   this page\n  --version    print vmchamp's version\n",
+		"\nEnvironment:\n  VMCHAMP_DIR  keep vmchamp's files in another directory (vmchamp help self)\n\nMore:"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("overview lacks %q", s)
+		}
+	}
+	for _, l := range strings.Split(out, "\n") {
+		if n := len([]rune(l)); n > 80 {
+			t.Errorf("overview: line of %d: %q", n, l)
+		}
 	}
 	// help --help and help help are help's own pages, not the overview.
 	short, _, code := runMain(t, "help", "--help")
@@ -446,10 +467,10 @@ func TestHelpExamples(t *testing.T) {
 			}
 		}
 	}
-	// Every page has examples of vmchamp.
+	// Every page has examples of vmchamp (completion's run it in a source line).
 	for _, name := range pageNames() {
 		p := pages[name]
-		if len(p.examples) == 0 || !strings.HasPrefix(p.examples[0], "vmchamp ") {
+		if len(p.examples) == 0 || !strings.Contains(p.examples[0], "vmchamp ") {
 			t.Errorf("%s: no example, or the first is not of vmchamp", name)
 		}
 	}

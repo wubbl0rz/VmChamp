@@ -2,33 +2,18 @@
 bash, in ~/.bashrc:
     source <(vmchamp completion bash)
 
-zsh, into a directory of $fpath, then run compinit:
-    vmchamp completion zsh > "${fpath[1]}/_vmchamp"
-or in ~/.zshrc, after compinit:
+zsh, in ~/.zshrc, after compinit:
     source <(vmchamp completion zsh)
 
-fish:
-    vmchamp completion fish > ~/.config/fish/completions/vmchamp.fish
+fish, in ~/.config/fish/config.fish:
+    vmchamp completion fish | source
+
+Each shell then loads the script of the vmchamp it runs: a new
+vmchamp's commands and options are there without another step.
 
 # What it completes
-  - the commands and their options
-  - after help: the commands and subcommands
-  - after completion: the shells
-  - the keys and values of self config, and feature names
-  - machine names, as vmchamp ls lists them, each with its state
-    and project. After scratch only the scratch machines.
-  - directories, for a word with a / or starting with . or ~, or
-    when no name fits
-  - after filter: the subcommands, then the rules word by word:
-    allow or deny, the kind (ip/tcp ...), the groups of that kind as
-    targets, after the : the port groups. Rule numbers for rm and
-    add --at, groups and their entries for filter groups.
-
-# Values with a meaning
-A number or name that stands for something is shown with what it
-stands for: rule 2, t1, a machine, a group, a network mode. Only the
-number or name goes into the command line. zsh and fish show it as
-their own descriptions. bash lists each with it in parentheses, cut
-to the terminal's width:
-    2  (allow name/https pypi.org:@https)
-and inserts only the value once a single one fits what is typed.
+  - the commands, their options and subcommands
+  - machine names, as vmchamp ls lists them; directories for a word
+    with a / or starting with . or ~
+  - the keys and values of self config, feature names
+  - the network rules of filter, word by word, and their numbers

@@ -4,6 +4,18 @@ needs on this host, what it keeps here, its settings and its own
 version. It works outside a project too, and takes no name or
 directory. Each of its commands has its section below.
 
+# Where vmchamp keeps its files
+vmchamp keeps its own files in ~/.config/vmchamp, ~/.cache/vmchamp
+and ~/.local/share/vmchamp, or in the vmchamp directories of
+XDG_CONFIG_HOME, XDG_CACHE_HOME and XDG_DATA_HOME where those are
+set.
+
+VMCHAMP_DIR, an absolute path, keeps them in another directory: its
+config, cache and data directories take the place of those three,
+whatever the XDG ones say.
+With another path vmchamp sees other projects and machines: the
+ones made before are under the old one.
+
 # status
 ## What it checks
 self status checks the host for vmchamp:

@@ -42,7 +42,7 @@ func TestPrompt(t *testing.T) {
 // The colors of the prompt, as ${PS1@P} renders them.
 const (
 	promptInternet = "\x01\x1b[01;38;5;114m\x02"
-	promptClosed   = "\x01\x1b[01;90m\x02"
+	promptClosed   = "\x01\x1b[01;38;5;245m\x02"
 	promptFiltered = "\x01\x1b[01;38;5;221m\x02"
 	promptRoot     = "\x01\x1b[01;31m\x02root@"
 )

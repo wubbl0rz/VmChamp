@@ -402,7 +402,7 @@ func TestSettle(t *testing.T) {
 	// Answered no in a terminal: the next start asks again; without one
 	// only a terminal can replace it.
 	const declined = "toy keeps its old sizes: " + reason + " (a new machine applies them: answer yes at the next vmchamp start)"
-	const noTerminal = "toy keeps its old sizes: " + reason + " · vmchamp start in a terminal replaces it"
+	const noTerminal = "toy keeps its old sizes: " + reason + " · vmchamp scratch --recreate toy replaces it, the home stays"
 	for _, c := range []struct {
 		name        string
 		m           *engine.Machine

@@ -238,17 +238,22 @@ func TestCompletionHelp(t *testing.T) {
 		if code != 0 || stderr != "" {
 			t.Errorf("%q: exit %d, stderr %q", args, code, stderr)
 		}
+		// Each shell's line, and where it goes; not the internals.
 		wants := []string{
 			"vmchamp completion <shell>",
-			`vmchamp completion zsh > "${fpath[1]}/_vmchamp"`,
-			"vmchamp completion fish > ~/.config/fish/completions/vmchamp.fish",
-		}
-		if args[0] == "help" { // the full page
-			wants = append(wants, "source <(vmchamp completion bash)", "source <(vmchamp completion zsh)")
+			"  source <(vmchamp completion bash)\n",
+			"  source <(vmchamp completion zsh)\n",
+			"  vmchamp completion fish | source\n",
+			"~/.bashrc", "~/.zshrc", "after compinit", "~/.config/fish/config.fish",
 		}
 		for _, want := range wants {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("%q: help lacks %q:\n%s", args, want, stdout)
+			}
+		}
+		for _, not := range []string{"fpath", "Values with a meaning"} {
+			if strings.Contains(stdout, not) {
+				t.Errorf("%q: help has %q:\n%s", args, not, stdout)
 			}
 		}
 	}

@@ -155,3 +155,19 @@ func TestNestedContainersMisfit(t *testing.T) {
 		}
 	}
 }
+
+// TestSudoHelp: the warning about root in the machine shows on backend
+// docker only, and the help stays short.
+func TestSudoHelp(t *testing.T) {
+	if h := SudoHelp(engine.BackendDocker); !strings.Contains(h, "root on the host") {
+		t.Errorf("docker: %q lacks the warning", h)
+	}
+	if h := SudoHelp(engine.BackendVM); strings.Contains(h, "Docker") {
+		t.Errorf("vm: %q has the docker warning", h)
+	}
+	for _, h := range []string{networkHelp, SudoHelp(engine.BackendDocker)} {
+		if len([]rune(h)) > 160 {
+			t.Errorf("help of %d chars, want at most two lines: %q", len([]rune(h)), h)
+		}
+	}
+}

@@ -1,5 +1,5 @@
-VmChamp runs a dev machine for the project in the current directory
-and connects to it with ssh.
+VmChamp dev · Simple and fast creation of sandboxed VMs and containers
+on your local machine, for your projects or a quick test.
 
 Usage: vmchamp <command> [options] [name | dir]
 
@@ -20,6 +20,10 @@ Commands:
   skill        print the skill that teaches AI agents to use vmchamp
   completion   print the shell completion script (bash, zsh or fish)
 
+Options:
+  -h, --help   this page
+  --version    print vmchamp's version
+
 [name | dir] is a project: by its machine's name or by its directory.
 Without it, the project of the current directory.
 
@@ -27,13 +31,7 @@ vmchamp unattended <command> is for scripts and agents: it asks
 nothing and prints JSON (vmchamp help unattended).
 
 Environment:
-  VMCHAMP_DIR  an absolute path for vmchamp's own files: its
-               config, cache and data directories take the place
-               of ~/.config/vmchamp, ~/.cache/vmchamp and
-               ~/.local/share/vmchamp (else of the XDG_CONFIG_HOME,
-               XDG_CACHE_HOME and XDG_DATA_HOME ones). With
-               another path vmchamp sees other projects and
-               machines: theirs are under the old one.
+  VMCHAMP_DIR  keep vmchamp's files in another directory (vmchamp help self)
 
 More: vmchamp <command> --help is a command's short page,
 vmchamp help <command> its full page.

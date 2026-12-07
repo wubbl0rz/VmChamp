@@ -8,10 +8,12 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/wubbl0rz/VmChamp/internal/config"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
+	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
 // doc is a command in the overview: its name and its line there. Its
@@ -75,20 +77,35 @@ func isHelp(arg string) bool {
 	return arg == "-h" || arg == "--help" || arg == "-help"
 }
 
+// tagline is what vmchamp is, as the README says it.
+const tagline = "Simple and fast creation of sandboxed VMs and containers on your local machine, for your projects or a quick test."
+
 // overview prints the help of vmchamp itself.
 func overview(w io.Writer) {
 	ui.Logo(w)
-	fmt.Fprintf(w, "%s runs a dev machine for the project in the current directory\n", ui.Bold("VmChamp"))
-	fmt.Fprintf(w, "and connects to it with ssh.\n\n")
-	fmt.Fprintf(w, "%s vmchamp <command> [options] [name | dir]\n", ui.Bold("Usage:"))
+	for i, l := range wrapWords("VmChamp "+version.String()+" · "+tagline, 70) {
+		if i == 0 {
+			l = ui.Bold("VmChamp") + strings.TrimPrefix(l, "VmChamp")
+		}
+		fmt.Fprintln(w, l)
+	}
+	fmt.Fprintf(w, "\n%s vmchamp <command> [options] [name | dir]\n", ui.Bold("Usage:"))
 	width := len("VMCHAMP_DIR")
 	for _, d := range docs {
 		width = max(width, len(d.name))
 	}
-	fmt.Fprintf(w, "\n%s\n", ui.Bold("Commands:"))
-	for _, d := range docs {
-		fmt.Fprintf(w, "  %s  %s\n", ui.Cyan(pad(d.name, width)), d.summary)
+	column := func(title string, rows [][2]string) {
+		fmt.Fprintf(w, "\n%s\n", ui.Bold(title))
+		for _, r := range rows {
+			fmt.Fprintf(w, "  %s  %s\n", ui.Cyan(pad(r[0], width)), r[1])
+		}
 	}
+	var cmds [][2]string
+	for _, d := range docs {
+		cmds = append(cmds, [2]string{d.name, d.summary})
+	}
+	column("Commands:", cmds)
+	column("Options:", [][2]string{{"-h, --help", "this page"}, {"--version", "print vmchamp's version"}})
 	fmt.Fprint(w, `
 [name | dir] is a project: by its machine's name or by its directory.
 Without it, the project of the current directory.
@@ -96,20 +113,29 @@ Without it, the project of the current directory.
 vmchamp unattended <command> is for scripts and agents: it asks
 nothing and prints JSON (vmchamp help unattended).
 `)
-	fmt.Fprintf(w, "\n%s\n", ui.Bold("Environment:"))
-	fmt.Fprintf(w, "  %s  %s\n", ui.Cyan(pad("VMCHAMP_DIR", width)), strings.ReplaceAll(dirEnvHelp, "\n", "\n"+strings.Repeat(" ", width+4)))
+	column("Environment:", [][2]string{{"VMCHAMP_DIR", "keep vmchamp's files in another directory (vmchamp help self)"}})
 	fmt.Fprintf(w, "\n%s vmchamp <command> --help is a command's short page,\n", ui.Bold("More:"))
 	fmt.Fprintf(w, "vmchamp help <command> its full page.\n")
 }
 
-// dirEnvHelp is VMCHAMP_DIR in the overview.
-const dirEnvHelp = `an absolute path for vmchamp's own files: its
-config, cache and data directories take the place
-of ~/.config/vmchamp, ~/.cache/vmchamp and
-~/.local/share/vmchamp (else of the XDG_CONFIG_HOME,
-XDG_CACHE_HOME and XDG_DATA_HOME ones). With
-another path vmchamp sees other projects and
-machines: theirs are under the old one.`
+// wrapWords breaks s into lines of at most n runes, at spaces.
+func wrapWords(s string, n int) []string {
+	var lines []string
+	line := ""
+	for _, word := range strings.Fields(s) {
+		if line != "" && utf8.RuneCountInString(line)+1+utf8.RuneCountInString(word) > n {
+			lines, line = append(lines, line), ""
+		}
+		if line != "" {
+			line += " "
+		}
+		line += word
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	return lines
+}
 
 // newFlags returns the flag set of command name, whose usage is the
 // command's help page.

@@ -238,7 +238,8 @@ func networkSet(ctx context.Context, p *project.Project, s *settings.Settings, m
 	if running && own != mode {
 		if ok, why := engine.LiveNetwork(m, mode); !ok {
 			// Saved as setup saves it: the next start applies it.
-			fmt.Printf("%s  %s saved %s\n", ui.Bold(p.Name), sizeChange("network", own, mode, ""), ui.Aside("not at once ("+why+"), at the next start: ")+ui.Cyan("vmchamp stop && vmchamp start"))
+			fmt.Println(networkSavedText(p.Name, own, mode, ""))
+			ui.Problem(ui.Problems(os.Stdout), ui.KindHint, "not at once: "+why, "vmchamp stop && vmchamp start")
 			return nil
 		}
 	}
@@ -247,7 +248,7 @@ func networkSet(ctx context.Context, p *project.Project, s *settings.Settings, m
 			fmt.Printf("%s  network %s already %s %s\n", ui.Bold(p.Name), ui.Mode(mode, ui.Color()), ui.Dim("·"), ui.Dim("the setting"))
 			return nil
 		}
-		fmt.Printf("%s  %s saved %s\n", ui.Bold(p.Name), sizeChange("network", from, mode, ""), ui.Aside("applies at the next start: ")+ui.Cyan(startCommand(p)))
+		fmt.Println(networkSavedText(p.Name, from, mode, startCommand(p)))
 		return nil
 	}
 	if own != mode {
@@ -265,7 +266,7 @@ func networkSet(ctx context.Context, p *project.Project, s *settings.Settings, m
 				return false, err
 			}
 			task.Print(func(w io.Writer) {
-				fmt.Fprintf(w, "%s  network %s → %s, applied now (the timed switch ended early)\n", ui.Bold(p.Name), st.Mode, mode)
+				fmt.Fprintln(w, networkEndedText(p.Name, st.Mode, mode))
 			})
 			return true, nil
 		})
@@ -310,10 +311,33 @@ func networkFor(ctx context.Context, p *project.Project, s *settings.Settings, m
 			return false, err
 		}
 		task.Print(func(w io.Writer) {
-			fmt.Fprintf(w, "%s  network %s → %s until %s (%s), then %s again by itself\n", ui.Bold(p.Name), own, mode, until.Format("15:04"), durText(dur), own)
+			fmt.Fprintln(w, networkForText(p.Name, own, mode, until, dur))
 		})
 		return true, nil
 	})
+}
+
+// networkSavedText says that name's network setting changed from from
+// to mode and applies at the next start: with start, the command that
+// starts it, else the line ends there (a hint follows).
+func networkSavedText(name, from, mode, start string) string {
+	line := ui.Bold(name) + "  " + sizeChange("network", from, mode, "") + " saved"
+	if start == "" {
+		return line + ui.Aside("applies at the next start")
+	}
+	return line + ui.Aside("next start: ") + ui.Cyan(start)
+}
+
+// networkForText says that name's machine switched from its own mode
+// own to mode until until, for dur.
+func networkForText(name, own, mode string, until time.Time, dur time.Duration) string {
+	return fmt.Sprintf("%s  network %s until %s (%s), then %s again by itself", ui.Bold(name), mode, until.Format("15:04"), durText(dur), own)
+}
+
+// networkEndedText says that name's timed switch to from ended early:
+// the machine is in mode, its own, again.
+func networkEndedText(name, from, mode string) string {
+	return fmt.Sprintf("%s  network %s → %s now, the timed switch ended early", ui.Bold(name), from, mode)
 }
 
 // durText is dur as --for gave it, short: "10m", "1h30m".

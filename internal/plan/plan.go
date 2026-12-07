@@ -98,12 +98,17 @@ func BaseVariant(h Host) string {
 
 // fastfetchLogin is /etc/profile.d's script that shows fastfetch on an ssh
 // login: once per session, not in tmux's shells nor without a terminal
-// (scp, an editor's remote shell, ssh running a command).
+// (scp, an editor's remote shell, ssh running a command). Only an
+// interactive shell counts: RHEL's /etc/bashrc reads profile.d into
+// /dev/null for the bash -c that ssh runs before the login shell of
+// vmchamp start, which would else take the greeting.
 var fastfetchLogin = []string{
-	`if [ -n "$SSH_TTY" ] && [ -z "$TMUX" ] && [ -z "$VMCHAMP_GREETED" ] && command -v fastfetch >/dev/null; then`,
-	`  export VMCHAMP_GREETED=1`,
-	`  fastfetch`,
-	`fi`,
+	`case $- in *i*)`,
+	`  if [ -n "$SSH_TTY" ] && [ -z "$TMUX" ] && [ -z "$VMCHAMP_GREETED" ] && command -v fastfetch >/dev/null; then`,
+	`    export VMCHAMP_GREETED=1`,
+	`    fastfetch`,
+	`  fi`,
+	`esac`,
 }
 
 // vimrc and tmuxConf go to /etc/skel, so the user's home gets them (a
@@ -226,7 +231,7 @@ func localeStep(d *Distro, h Host) string {
 // it reads), not for what only new machines need to have.
 // TestMachineRev fails on every change of the base instructions until
 // someone has looked at it.
-const MachineRev = 1 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 2 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash identifies what a machine is made for, as far as that takes
 // a new machine: MachineRev, what of the base the user chose (d, its

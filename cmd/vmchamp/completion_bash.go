@@ -63,7 +63,12 @@ _vmchamp() {
 	local -A seen=()
 	COMPREPLY=()
 	if ((COMP_CWORD == 1)); then
-		mapfile -t COMPREPLY < <(compgen -W ` + shq.Quote(strings.Join(names, " ")) + ` -- "$cur")
+		# vmchamp's own options for a word that starts with -, else the commands.
+		if [[ $cur == -* ]]; then
+			mapfile -t COMPREPLY < <(compgen -W ` + shq.Quote(strings.Join(topOptions, " ")) + ` -- "$cur")
+		else
+			mapfile -t COMPREPLY < <(compgen -W ` + shq.Quote(strings.Join(names, " ")) + ` -- "$cur")
+		fi
 		return
 	fi
 	# opts: all options; vals: options that take a value; args: positionals

@@ -215,7 +215,7 @@ func TestMachineHash(t *testing.T) {
 // someone decides whether the machines made by the old ones may stay
 // (MachineRev): then baseGolden is set anew, MachineRev bumped or not.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 1, "6eef748fbb100a25"
+	const rev, baseGolden = 2, "51b649fe8c24928b"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -649,34 +649,44 @@ func TestDistros(t *testing.T) {
 	}
 }
 
-// The login greeting shows only once, on an ssh terminal, outside tmux.
+// The login greeting shows only once, in an interactive shell on an ssh
+// terminal, outside tmux. A bash -c that reads profile.d into /dev/null
+// (RHEL's /etc/bashrc, for ssh's command before vmchamp start's login
+// shell) neither shows it nor marks the session greeted.
 func TestFastfetchLogin(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("no sh")
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
 	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "fastfetch")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho FETCH\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	script := strings.Join(fastfetchLogin, "\n") + "\n"
-	run := func(env ...string) string {
+	script := filepath.Join(dir, "vmchamp-fastfetch.sh")
+	if err := os.WriteFile(script, []byte(strings.Join(fastfetchLogin, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(flag, cmdline string, env ...string) string {
 		t.Helper()
-		cmd := exec.Command("sh", "-c", script+script)
+		cmd := exec.Command("bash", "--norc", "--noprofile", flag, cmdline)
 		cmd.Env = append([]string{"PATH=" + dir + ":/usr/bin:/bin"}, env...)
-		out, err := cmd.CombinedOutput()
+		out, err := cmd.Output() // stdin is /dev/null
 		if err != nil {
-			t.Fatalf("%v %s", err, out)
+			t.Fatalf("%s %q: %v %s", flag, cmdline, err, out)
 		}
 		return string(out)
 	}
-	if got := run("SSH_TTY=/dev/pts/0"); got != "FETCH\n" {
+	twice := ". " + script + "; . " + script
+	if got := run("-ic", twice, "SSH_TTY=/dev/pts/0"); got != "FETCH\n" {
 		t.Errorf("ssh login: %q, want it once", got)
 	}
 	for _, env := range [][]string{nil, {"SSH_TTY=/dev/pts/0", "TMUX=x"}, {"SSH_TTY=/dev/pts/0", "VMCHAMP_GREETED=1"}} {
-		if got := run(env...); got != "" {
+		if got := run("-ic", twice, env...); got != "" {
 			t.Errorf("%v: %q, want nothing", env, got)
 		}
+	}
+	if got := run("-c", ". "+script+` >/dev/null; echo "g=$VMCHAMP_GREETED"`, "SSH_TTY=/dev/pts/0"); got != "g=\n" {
+		t.Errorf("non-interactive bash: %q, want it ungreeted", got)
 	}
 }
 

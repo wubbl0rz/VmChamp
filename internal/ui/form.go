@@ -14,10 +14,11 @@ import (
 
 // Row is one line of a Form: a setting, what it is now and how it changes.
 type Row struct {
-	Label string
-	Value func() string
-	Note  func() string // dimmed after the value; nil: none
-	Help  string        // below the rows while the row is chosen
+	Label  string
+	Value  func() string
+	Note   func() string // dimmed after the value; nil: none
+	Help   string        // below the rows while the row is chosen
+	HelpFn func() string // Help computed when shown; takes the place of Help
 	// Move changes the value with ← (-1) and → or space (+1); nil: no choice.
 	Move func(d int)
 	// Set takes what is typed on the row, on Enter or ↑↓; nil: no typing.
@@ -316,7 +317,11 @@ func (f *form) frame(final bool) []string {
 			foot = append(foot, "    "+paint(red, l))
 		}
 	}
-	for _, l := range wrap(m.rows[m.sel].Help, wd-4) {
+	help := m.rows[m.sel].Help
+	if f := m.rows[m.sel].HelpFn; f != nil {
+		help = f()
+	}
+	for _, l := range wrap(help, wd-4) {
 		foot = append(foot, "    "+l)
 	}
 	foot = append(foot, "")
