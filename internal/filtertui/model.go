@@ -656,8 +656,8 @@ func fuzzy(s, q string) bool {
 // (the record of blocks changed) refreshes the blocks.
 func Run(ctx context.Context, m Model, changed <-chan struct{}) error {
 	// The theme (it may ask the terminal) before the program reads the
-	// terminal itself.
-	ui.Light()
+	// terminal itself: the mode's colour and the others.
+	usePalette(ui.Light())
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
 	go func() {
 		for range changed {

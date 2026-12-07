@@ -232,7 +232,7 @@ func localeStep(d *Distro, h Host) string {
 // it reads), not for what only new machines need to have.
 // TestMachineRev fails on every change of the base instructions until
 // someone has looked at it.
-const MachineRev = 4 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 5 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash identifies what a machine is made for, as far as that takes
 // a new machine: MachineRev, what of the base the user chose (d, its
@@ -354,6 +354,7 @@ func Setup(m Machine) string {
 	)
 	lines = append(lines, setHostname...)
 	lines = append(lines, infoSetup(m)...)
+	lines = append(lines, themeSetup())
 	lines = append(lines, repairSetup)
 	lines = append(lines, podmanSetup(m.Backend == InfoBackendContainer)...)
 	if m.Backend == InfoBackendVM {

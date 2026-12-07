@@ -108,7 +108,9 @@ system user or group of the machines (daemon, sshd, ubuntu, ...).
 theme=auto asks the terminal for its background, once per command
 that colors a network mode; no answer means dark. dark or light
 skips the question: for a terminal that does not answer, or answers
-wrong. vmchamp help network, "The colors".
+wrong. In a machine the colors are those vmchamp start found last,
+on the host: the machine never asks the terminal. vmchamp help
+network, "The colors".
 
 # config edit
 ## The editor

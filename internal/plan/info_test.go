@@ -19,6 +19,7 @@ func TestInfoMatchesGuest(t *testing.T) {
 		{InfoBackendVM, guest.InfoBackendVM},
 		{InfoBackendContainer, guest.InfoBackendContainer},
 		{hostnameFile, guest.HostnameFile},
+		{ThemeFile, guest.ThemeFile},
 	} {
 		if c[0] != c[1] {
 			t.Errorf("plan %q, guest %q", c[0], c[1])

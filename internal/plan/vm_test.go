@@ -20,20 +20,20 @@ import (
 // container machine, must be on purpose (then update the hashes).
 func TestContainerBaseUnchanged(t *testing.T) {
 	want := map[string]string{
-		"debian":           "8384d75e448959bc",
-		"ubuntu":           "abe983f30ea15d55",
-		"fedora":           "570253a1a94c2b1e",
-		"arch":             "4bb2c9cad076d0c5",
-		"cachyos":          "a665251403500d75",
-		"debian-oldstable": "486dc2e8321e0967",
-		"debian-testing":   "23890a1fcc55e817",
-		"debian-sid":       "32ca378daa400a78",
-		"ubuntu24":         "e7868a8e5448ae31",
-		"ubuntu22":         "b451dc2d8dc44c98",
-		"fedora-rawhide":   "b61f988130dcf02f",
-		"alma10":           "7a9dfcdf5c6139b9",
-		"alma9":            "242a38819bdc8e4e",
-		"alma8":            "1b391bc7df6b9caf",
+		"debian":           "2c57a2c4457225bf",
+		"ubuntu":           "ba4bff0844446ad4",
+		"fedora":           "ad84b7fb26cc8cd9",
+		"arch":             "48a9f80268e28d43",
+		"cachyos":          "562570b1057db982",
+		"debian-oldstable": "84e29d9cf181198e",
+		"debian-testing":   "08ef0e163f5add45",
+		"debian-sid":       "980ceaada0d57ab9",
+		"ubuntu24":         "3b9803b3fcbeda21",
+		"ubuntu22":         "df7e6c5d9f14bd76",
+		"fedora-rawhide":   "55ffc72c7449aa03",
+		"alma10":           "4eaa2d4c728f2877",
+		"alma9":            "cd8745b19fad2616",
+		"alma8":            "e119cb01543c0aab",
 	}
 	p := &project.Project{Dir: "/p", Name: "p", User: "champ", UID: 1000, GID: 1000}
 	for _, d := range slices.Concat(Distros, MoreDistros) {

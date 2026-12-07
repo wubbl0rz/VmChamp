@@ -215,7 +215,7 @@ func TestMachineHash(t *testing.T) {
 // someone decides whether the machines made by the old ones may stay
 // (MachineRev): then baseGolden is set anew, MachineRev bumped or not.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 4, "f2a0376d362733fd"
+	const rev, baseGolden = 5, "70e283a1092b6419"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -294,6 +294,7 @@ func (m *setupMachine) run(mc Machine) {
 		{`h=$(awk -F: -v u="$u" '$1==u{print $6}' /etc/passwd)`, "h=" + filepath.Join(m.dir, "home")},
 		{seedAs, ""},
 		{RepairFile, filepath.Join(m.dir, "bin", "repair")},
+		{`chown "$u" ` + ThemeFile + ";", ""}, {ThemeFile, filepath.Join(m.dir, "theme")},
 	} {
 		if !strings.Contains(s, r[0]) {
 			m.t.Fatalf("Setup has no %q", r[0])
