@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/shq"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // The login greeting: fastfetch, once per ssh session (fastfetchLogin),
@@ -42,15 +43,14 @@ type rgb struct{ r, g, b uint8 }
 // newer ones).
 func (c rgb) sgr() string { return fmt.Sprintf("38;2;%d;%d;%d", c.r, c.g, c.b) }
 
-// logoStops are the stops of the logo's gradient, magenta, purple,
-// cyan: the dark terminal's (the logo's own), and the light one's
-// (same hues, darker: contrast on white 5.3, 6.1, 4.2). Same as
-// ui.LogoStops (tui branch).
+// logoStops are the stops of the logo's gradient (ui.LogoStops: the
+// logo's own on a dark terminal, darker on a light one).
 func logoStops(light bool) [3]rgb {
-	if light {
-		return [3]rgb{{0xc4, 0x16, 0x9e}, {0x74, 0x45, 0xcc}, {0x0b, 0x87, 0xa8}}
+	var out [3]rgb
+	for i, c := range ui.LogoStops(light) {
+		out[i] = rgb{c.R, c.G, c.B}
 	}
-	return [3]rgb{{0xe9, 0x1a, 0xe0}, {0x96, 0x59, 0xe3}, {0x15, 0xcf, 0xf1}}
+	return out
 }
 
 // gradient is n colors running through stops, the first the first stop,
