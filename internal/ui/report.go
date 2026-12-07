@@ -45,6 +45,16 @@ func Warn(w io.Writer, f string, a ...any) {
 	Problem(w, KindWarning, fmt.Sprintf(f, a...), "")
 }
 
+// WarnTo is Warn on w, a step's log (Task.Log): on a terminal above the
+// task's line, which goes on, else a line of its own.
+func WarnTo(w io.Writer, f string, a ...any) {
+	if p, ok := w.(interface{ Print(func(io.Writer)) }); ok {
+		p.Print(func(w io.Writer) { Warn(w, f, a...) })
+		return
+	}
+	Warn(w, f, a...)
+}
+
 // Hint points at something worth doing: "hint: text".
 func Hint(w io.Writer, f string, a ...any) {
 	Problem(w, KindHint, fmt.Sprintf(f, a...), "")

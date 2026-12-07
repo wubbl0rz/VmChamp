@@ -32,6 +32,11 @@ On the backend vm the image is built in a QEMU builder VM, with no
 engine needed. New machines then start from a disk made of it. On
 the backend container the machine is a container of the image.
 
+A slow package mirror makes a build take long. When the packages
+come at under 200 KB/s for 20 seconds or more, the build warns once,
+naming the mirror when apt says it, and with apt the progress line
+shows the rate. The builder's bootstrap warns the same way.
+
 # When the machine is outdated
 A machine is outdated when its settings changed, its features or a
 feature's file changed, or a new vmchamp puts other things into
