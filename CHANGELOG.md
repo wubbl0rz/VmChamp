@@ -8,6 +8,10 @@ section after the version it tags).
 
 ### New
 
+- **Slow package mirrors show**: a base's build and the builder's bootstrap
+  warn once when packages come at under 200 KB/s for 20 seconds or more,
+  naming the mirror (`warning: deb.debian.org gives 80 KB/s; the build may
+  take long`); with apt the progress line shows the rate.
 - **`vmchamp logs --bootstrap`** shows the console log of the vm builder's
   last bootstrap, which now stays after a failed one; the overview lists it
   on the backend vm, and a failed bootstrap names the command.

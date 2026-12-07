@@ -147,6 +147,9 @@ func (w spinnerDetails) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// Print is the spinner's Print, for WarnTo.
+func (w spinnerDetails) Print(f func(w io.Writer)) { w.s.Print(f) }
+
 // Print writes lines that stay above the spinner's line, such as a
 // warning, and draws the line again below them.
 func (s *Spinner) Print(f func(w io.Writer)) {

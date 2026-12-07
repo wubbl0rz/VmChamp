@@ -157,6 +157,18 @@ func Bytes(n int64) string {
 	return fmt.Sprintf("%.1f %s", v, suffix)
 }
 
+// Rate formats a download rate in bytes per second, in the decimal units
+// apt counts in: 512 B/s, 80 KB/s, 2.7 MB/s.
+func Rate(bps float64) string {
+	switch {
+	case bps < 1000:
+		return fmt.Sprintf("%.0f B/s", max(bps, 0))
+	case bps < 1000*1000:
+		return fmt.Sprintf("%.0f KB/s", bps/1000)
+	}
+	return fmt.Sprintf("%.1f MB/s", bps/1000/1000)
+}
+
 // Logo prints the vmchamp banner, for the overview of the help. It is
 // skipped when output is not a terminal. The cup holds a shell prompt;
 // the name runs through the logo's gradient (assets/logo.png), slanted

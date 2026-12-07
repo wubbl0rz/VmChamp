@@ -21,7 +21,8 @@ const tailLines = 30
 // step's title from plan.StepMarker and what it does now: the phase from
 // plan.PhaseMarker and apt's status or else the last line of output. A
 // finished step leaves nothing behind, a failed one shows the end of its
-// output. Elsewhere it is a line per step; verbose, the output goes
+// output. A slow download (dlMeter) gets a warning and its rate on the
+// line. Elsewhere it is a line per step; verbose, the output goes
 // through as it comes, without apt's status lines. All of it, raw, goes
 // to log.
 type progress struct {
@@ -39,6 +40,7 @@ type progress struct {
 	apt     bool // the phase has apt's status: it alone is shown
 	started time.Time
 	tail    []string // the current step's last lines of output
+	dl      *dlMeter // the step's downloads: a slow mirror's rate
 }
 
 // newProgress shows the build on sp, the command's line, which keeps its
@@ -52,7 +54,7 @@ func newProgress(sp *ui.Spinner, verbose bool, log io.Writer, logPath string) *p
 	if !live {
 		sp = nil
 	}
-	return &progress{live: live, sp: sp, verbose: verbose, log: log, logPath: logPath, out: os.Stdout}
+	return &progress{live: live, sp: sp, verbose: verbose, log: log, logPath: logPath, out: os.Stdout, dl: newDLMeter("the build")}
 }
 
 // logf is imagebuilder's LogFn: the instructions, pulls, commits. Only
@@ -84,6 +86,7 @@ func (p *progress) start(instruction string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.phase, p.apt, p.tail, p.started = "", false, nil, time.Now()
+	p.dl.reset()
 	p.title = strings.TrimSpace(strings.TrimPrefix(instruction, "RUN"))
 	if _, t, ok := strings.Cut(instruction, plan.StepMarker); ok {
 		t, _, _ = strings.Cut(t, "'")
@@ -143,6 +146,9 @@ func (p *progress) fail(err error) error {
 func (p *progress) line(l string, stderr bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if w := p.dl.line(l); w != "" {
+		p.warn(w)
+	}
 	if t, ok := strings.CutPrefix(l, plan.StepMarker); ok {
 		// start took the title from the instruction already.
 		if t = ui.Clean(t); t != p.title {
@@ -167,6 +173,9 @@ func (p *progress) line(l string, stderr bool) {
 	if s, ok := aptStatus(l); ok {
 		p.apt = true
 		if p.live {
+			if r := p.dl.slow(); r != "" && strings.HasPrefix(l, "dlstatus:") {
+				s += ", " + r
+			}
 			p.sp.Output(join(p.phase, s))
 		}
 		return
@@ -191,6 +200,17 @@ func (p *progress) line(l string, stderr bool) {
 	} else {
 		fmt.Println(l)
 	}
+}
+
+// warn shows a warning of the step's that does not end it (dlMeter's),
+// above the spinner's line.
+func (p *progress) warn(msg string) {
+	fmt.Fprintln(p.log, "--> warning: "+msg)
+	if p.live {
+		p.sp.Print(func(w io.Writer) { ui.Warn(w, "%s", msg) })
+		return
+	}
+	ui.Warn(p.out, "%s", msg)
 }
 
 func join(phase, s string) string {

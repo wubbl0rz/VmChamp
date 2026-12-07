@@ -707,12 +707,17 @@ func consoleEnd(b []byte) string {
 }
 
 // consoleTail passes the script's progress lines ("[bootstrap …") from
-// the growing console log to log.
+// the growing console log to log, and a warning when apt downloads slowly
+// (dlMeter, by its Get and Fetched lines).
 type consoleTail struct {
 	path    string
 	off     int64
 	partial []byte
+	dl      *dlMeter
 }
+
+// kernelPrefix starts a kernel message on the console.
+var kernelPrefix = regexp.MustCompile(`^\[ *\d+\.\d+\] `)
 
 func (t *consoleTail) progress(log io.Writer) {
 	f, err := os.Open(t.path)
@@ -732,9 +737,19 @@ func (t *consoleTail) progress(log io.Writer) {
 		return
 	}
 	t.partial = append([]byte(nil), b[i+1:]...)
+	if t.dl == nil {
+		t.dl = newDLMeter("the builder's bootstrap")
+	}
 	for _, l := range strings.Split(string(b[:i]), "\n") {
 		if j := strings.Index(l, "[bootstrap "); j >= 0 {
 			ui.Sub(log, "%s", bootstrapLine(l[j:]))
+			continue
+		}
+		if l = strings.TrimRight(l, "\r"); kernelPrefix.MatchString(l) {
+			continue
+		}
+		if w := t.dl.line(l); w != "" {
+			ui.WarnTo(log, "%s", w)
 		}
 	}
 }
