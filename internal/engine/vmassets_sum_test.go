@@ -29,6 +29,6 @@ func TestVMAssetsRecorded(t *testing.T) {
 	}
 	sum := sha256.Sum256(vmAssets)
 	if got := hex.EncodeToString(sum[:]); got != f[0] {
-		t.Fatalf("embedded %s is %s, recorded %s: take the bundle of tools/qemu-static/out/ (build.sh) or record the new one (VMASSETS_UPDATE=1)", name, got, f[0])
+		t.Fatalf("embedded %s is %s, recorded %s: tools/vmassets.sh get (or ./build.sh) puts the recorded one there", name, got, f[0])
 	}
 }
