@@ -108,7 +108,6 @@ func runGuestInfo(args []string) error {
 		return err
 	}
 	guest.AskFilter(in, *asJSON)
-	ui.SetTheme(guest.Theme())
 	return guest.WriteInfo(os.Stdout, in, *asJSON, *verbose, !*asJSON && ui.Color())
 }
 
@@ -150,3 +149,7 @@ func runReclaimd(ctx context.Context, args []string) error {
 
 // inGuest are the commands that run in a machine, not on the host.
 var inGuest = map[string]bool{"container-boot": true, "container-limits": true, "guest": true, "reclaimd": true}
+
+// guestTheme sets ui's theme in a machine (inGuest) as the prompt has
+// it (guest.Theme): never auto, so nothing there asks the terminal.
+func guestTheme() { ui.SetTheme(guest.Theme()) }

@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"path"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/shq"
@@ -14,12 +15,14 @@ import (
 // root@machine bold red. No terminal title: that is the terminal's and
 // its programs'.
 //
-// The colors are the dark terminal's or the light one's (ui.ModeSGR):
-// the theme InfoFile records (vmchamp's config key theme, dark or
-// light), else VMCHAMP_THEME (ui.ThemeEnv: vmchamp start sends the
-// theme it found with ssh), else the shell asks the terminal itself,
-// once (OSC 11 and DA1, as ui does; for a plain ssh NAME), and exports
-// VMCHAMP_THEME for what runs in it (vmchamp-info). No answer is dark.
+// The colors are the dark terminal's or the light one's (ui.ModeSGR),
+// decided at every prompt: the theme InfoFile records (vmchamp's config
+// key theme, dark or light), else VMCHAMP_THEME (ui.ThemeEnv: vmchamp
+// start sends the theme it found with ssh), else ThemeFile (what
+// vmchamp start found last: for a plain ssh NAME), else dark. The
+// machine never asks the terminal (OSC 11): keys typed while it waits
+// for the answer would be lost, and a late answer would land in the
+// shell. vmchamp-info decides the same way (guest.Theme).
 //
 // The mode is read from InfoFile at every prompt (Setup writes it anew
 // at every start, a changed mode included), by bash itself: no program
@@ -39,66 +42,49 @@ import (
 // PS1 the user set (~/.bashrc, by hand) is none of those and stays.
 const PromptFile = BashDir + "/10-prompt.sh"
 
+// ThemeFile is the theme vmchamp start found last on the host (theme
+// auto: the terminal's), one line, dark or light: what the prompt and
+// vmchamp-info take when neither the config nor the session says
+// (a plain ssh NAME). vmchamp's own file, not the user's: Setup makes
+// it, the user's, so that start's ssh session writes it (RememberTheme).
+const ThemeFile = "/var/lib/vmchamp/theme"
+
+// themeSetup is Setup's part that makes ThemeFile, the user's ($u),
+// keeping what it holds.
+func themeSetup() string {
+	return `mkdir -p ` + path.Dir(ThemeFile) + `; [ -f ` + ThemeFile + ` ] && [ ! -L ` + ThemeFile + ` ] || { rm -rf ` + ThemeFile + ` && : > ` + ThemeFile +
+		`; }; chown "$u" ` + ThemeFile + `; chmod 644 ` + ThemeFile
+}
+
+// RememberTheme is what vmchamp start's ssh session runs first, before
+// the shell: theme (dark or light) into ThemeFile, only when it holds
+// another. No round trip of its own, one sh, quiet: where it cannot
+// write (an older machine), nothing happens. Through sh -c, for any
+// login shell. "" for another theme (not known).
+func RememberTheme(theme string) string {
+	if theme != ui.ThemeDark && theme != ui.ThemeLight {
+		return ""
+	}
+	s := `{ read -r t <` + ThemeFile + `; } 2>/dev/null; [ "$t" = ` + theme + ` ] || printf "%s\n" ` + theme + ` >` + ThemeFile
+	return `sh -c ` + shq.Quote(s) + ` 2>/dev/null; `
+}
+
 // promptScript is PromptFile, reading the machine's record from
-// infoFile (InfoFile; another in tests).
-func promptScript(infoFile string) string {
+// infoFile (InfoFile) and the remembered theme from themeFile
+// (ThemeFile); others in tests.
+func promptScript(infoFile, themeFile string) string {
 	color := func(mode string, light bool) string { return `$'\e[` + ui.ModeSGR(mode, light) + `m'` }
 	s := `# vmchamp's default prompt (installed by vmchamp): user@machine:path$,
 # user@machine in the color of the machine's network mode (internet,
 # filtered, closed, all), read from @INFO@ at every prompt.
 # The colors suit the terminal's theme, dark or light: vmchamp's config
-# (theme in @INFO@), else VMCHAMP_THEME, else the terminal is asked.
+# (theme in @INFO@), else VMCHAMP_THEME (vmchamp start sends it), else
+# the theme vmchamp start last found (@THEME@), else dark. The terminal
+# is never asked: its answer could eat what you type meanwhile.
 # A PS1 of your own (in ~/.bashrc) wins: this one replaces only the
 # distros' default prompts.
 [ -n "${BASH_VERSION-}" ] || return 0
 case $- in *i*) ;; *) return 0 ;; esac
-
-# __vmchamp_bg_light tells whether the terminal's answer $1 to OSC 11
-# ("\e]11;rgb:RRRR/GGGG/BBBB") is a light background.
-__vmchamp_bg_light() {
-	local x='([0-9a-fA-F]{1,4})' c v l=0 w
-	[[ $1 =~ $'\e]11;rgb:'$x/$x/$x($'\a'|$'\e\\') ]] || return 2
-	# Rec. 709 luminance, in 1/10000 of 0 … 255.
-	for c in 1:2126 2:7152 3:722; do
-		v=${BASH_REMATCH[${c%%:*}]} w=${c#*:}
-		((${#v} == 1)) && v=$v$v
-		l=$((l + 16#${v:0:2} * w))
-	done
-	((l > 1275000))
-}
-
-# __vmchamp_ask_theme asks the terminal its background (OSC 11), then
-# its attributes (DA1), which every terminal answers: that answer ends
-# the wait. VMCHAMP_THEME light or dark, dark without an answer.
-__vmchamp_ask_theme() {
-	local r= c s
-	VMCHAMP_THEME=dark
-	[[ -t 0 && -t 1 && ${TERM-} != dumb ]] || return 0
-	s=$(stty -g 2>/dev/null) || return 0
-	stty -echo -icanon 2>/dev/null
-	printf '\e]11;?\a\e[c'
-	while IFS= read -r -s -n 1 -d '' -t 0.2 c; do
-		r+=$c
-		[[ $r == *$'\e[?'*c ]] && break
-	done
-	stty "$s" 2>/dev/null
-	! __vmchamp_bg_light "$r" || VMCHAMP_THEME=light
-}
-
-# The theme vmchamp's config sets, from @INFO@ ("": auto).
-__vmchamp_info_theme=
-if [[ -r @INFO@ ]]; then
-	while IFS='=' read -r __vmchamp_k __vmchamp_v; do
-		[[ $__vmchamp_k == theme ]] && __vmchamp_info_theme=$__vmchamp_v
-	done <@INFO@
-	unset __vmchamp_k __vmchamp_v
-fi
-case $__vmchamp_info_theme in
-dark | light) VMCHAMP_THEME=$__vmchamp_info_theme ;;
-*) case ${VMCHAMP_THEME-} in dark | light) ;; *) __vmchamp_ask_theme ;; esac ;;
-esac
-export VMCHAMP_THEME
-unset __vmchamp_info_theme
 
 # __vmchamp_default tells whether $1 is a distro's default PS1.
 __vmchamp_default() {
@@ -145,8 +131,10 @@ __vmchamp_prompt() {
 			mode=$after
 		fi
 	fi
-	# The config's theme (a start may change it), else the shell's.
+	# The config's theme (a start may change it), else the session's,
+	# else the one vmchamp start remembered.
 	case $theme in dark | light) ;; *) theme=${VMCHAMP_THEME-} ;; esac
+	case $theme in dark | light) ;; *) { read -r theme <@THEME@; } 2>/dev/null || : ;; esac
 	case $theme/$mode in
 	light/internet) __vmchamp_color=@INTERNET_LIGHT@ ;;
 	light/filtered) __vmchamp_color=@FILTERED_LIGHT@ ;;
@@ -180,7 +168,7 @@ if [[ " ${PROMPT_COMMAND[*]-} " != *" __vmchamp_prompt "* ]]; then
 fi
 `
 	return strings.NewReplacer(
-		"@INFO@", shq.Quote(infoFile),
+		"@INFO@", shq.Quote(infoFile), "@THEME@", shq.Quote(themeFile),
 		"@INTERNET@", color("internet", false), "@FILTERED@", color("filtered", false),
 		"@CLOSED@", color("closed", false), "@ALL@", color("all", false),
 		"@INTERNET_LIGHT@", color("internet", true), "@FILTERED_LIGHT@", color("filtered", true),

@@ -18,9 +18,10 @@ const (
 )
 
 // ThemeEnv carries the resolved theme (ThemeDark, ThemeLight) into a
-// machine: vmchamp start sends it with ssh (SendEnv), the machine's
-// prompt exports it, and with theme auto Light takes it before asking
-// the terminal.
+// machine: vmchamp start sends it with ssh (SendEnv) and remembers it
+// there (plan.ThemeFile); the machine's prompt and vmchamp-info take
+// it (guest.Theme), which never ask the terminal. On the host, with
+// theme auto, Light takes it before asking the terminal.
 const ThemeEnv = "VMCHAMP_THEME"
 
 var (

@@ -13,21 +13,44 @@ import (
 )
 
 // One accent colour, the mode's (as the machine's prompt has it), plus
-// dim; deny red.
+// dim; deny red. The colours of the terminal's theme (ui.Light, as the
+// prompt's), set by usePalette.
 var (
-	red   = lipgloss.Color("203")
-	grey  = lipgloss.Color("245")
-	warn  = lipgloss.Color("215")
-	selBg = lipgloss.Color("237")
+	red, grey, warn, selBg lipgloss.Color
 
-	bold  = lipgloss.NewStyle().Bold(true)
-	dim   = lipgloss.NewStyle().Faint(true)
+	bold                     = lipgloss.NewStyle().Bold(true)
+	dim                      = lipgloss.NewStyle().Faint(true)
+	keyS                     = lipgloss.NewStyle().Bold(true)
+	warnS, denyS, selS, offS lipgloss.Style
+)
+
+// palette is the colours beside the mode's (accentColor), of a dark
+// terminal or a light one.
+type palette struct{ red, grey, warn, selBg lipgloss.Color }
+
+var (
+	// darkPalette: on a dark background.
+	darkPalette = palette{red: "203", grey: "245", warn: "215", selBg: "237"}
+	// lightPalette: on a light one, darker and stronger colours, a light
+	// selection; like the prompt's light palette.
+	lightPalette = palette{red: "160", grey: "243", warn: "166", selBg: "253"}
+)
+
+func init() { usePalette(false) }
+
+// usePalette sets the colours of the dark terminal or the light one.
+// Not concurrent with a View: before the program runs (Run).
+func usePalette(light bool) {
+	p := darkPalette
+	if light {
+		p = lightPalette
+	}
+	red, grey, warn, selBg = p.red, p.grey, p.warn, p.selBg
 	warnS = lipgloss.NewStyle().Foreground(warn)
 	denyS = lipgloss.NewStyle().Foreground(red)
-	keyS  = lipgloss.NewStyle().Bold(true)
-	selS  = lipgloss.NewStyle().Background(selBg)
-	offS  = lipgloss.NewStyle().Foreground(grey)
-)
+	selS = lipgloss.NewStyle().Background(selBg)
+	offS = lipgloss.NewStyle().Foreground(grey)
+}
 
 // accentColor is the colour of network mode mode (ui.ModeColor, of the
 // terminal's theme), filtered's for an unknown one.

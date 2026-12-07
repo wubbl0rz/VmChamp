@@ -31,7 +31,7 @@ func promptBashEnv(t *testing.T, info []byte, code string, root bool, env ...str
 		}
 	}
 	script := filepath.Join(dir, "prompt.bash")
-	if err := os.WriteFile(script, []byte(promptScript(infoFile)), 0o644); err != nil {
+	if err := os.WriteFile(script, []byte(promptScript(infoFile, filepath.Join(dir, "theme"))), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"bash", "--norc", "--noprofile", "-i", "-c", `. "$1"; ` + code, "bash", script}

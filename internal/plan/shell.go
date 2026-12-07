@@ -229,7 +229,7 @@ func shellStep(d *Distro) string {
 		"set -e", "umask 022", stepMark("bash, repair"),
 		"mkdir -p " + BashDir + " " + path.Dir(RepairFile),
 		b64(bashrcScript, BashrcFile),
-		b64(promptScript(InfoFile), PromptFile),
+		b64(promptScript(InfoFile, ThemeFile), PromptFile),
 		"chmod 644 " + BashrcFile + " " + PromptFile,
 		b64(repairScript(d), RepairFile),
 		"chmod 755 " + RepairFile,

@@ -53,8 +53,10 @@ one for light ones. vmchamp asks the terminal for its background; a
 terminal that does not answer gets the dark set. vmchamp self config
 theme dark or light sets it for good.
 
-vmchamp start passes the set it found to the machine's shell. A
-plain ssh NAME asks the terminal from the machine, once per shell.
+vmchamp start passes the set it found to the machine's shell and
+the machine remembers it: a plain ssh NAME and vmchamp-info take
+the one of the last start, dark before any. The machine itself never
+asks the terminal.
 
 # vmchamp's own network
 In modes all, internet and filtered the machine is on vmchamp's own

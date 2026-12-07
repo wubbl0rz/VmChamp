@@ -27,22 +27,30 @@ func TestWriteInfoColor(t *testing.T) {
 	}
 }
 
-// The theme Setup recorded (the config's) colors vmchamp-info: theme
-// light the light colors; none or garbage is auto.
+// vmchamp-info's theme, as the prompt's: the one Setup recorded (the
+// config's), else VMCHAMP_THEME, else the one vmchamp start remembered
+// (ThemeFile), else dark; never auto (that would ask the terminal).
 func TestInfoTheme(t *testing.T) {
 	defer ui.SetTheme(ui.ThemeAuto)
-	for rec, want := range map[string]string{
-		"theme=light\n": ui.ThemeLight,
-		"theme=dark\n":  ui.ThemeDark,
-		"theme=\n":      ui.ThemeAuto,
-		"theme=pink\n":  ui.ThemeAuto,
-		"":              ui.ThemeAuto,
+	for _, c := range []struct{ rec, env, file, want string }{
+		{"theme=light\n", "dark", "dark\n", ui.ThemeLight},
+		{"theme=dark\n", "light", "light\n", ui.ThemeDark},
+		{"theme=\n", "light", "dark\n", ui.ThemeLight},
+		{"", "dark", "light\n", ui.ThemeDark},
+		{"theme=pink\n", "", "light\n", ui.ThemeLight},
+		{"", "pink", "light", ui.ThemeLight},
+		{"", "", " dark \n", ui.ThemeDark},
+		{"", "", "pink\n", ui.ThemeDark},
+		{"", "", "-", ui.ThemeDark},
+		{"theme=pink\n", "", "-", ui.ThemeDark},
 	} {
-		fakeMachine(t, map[string]string{"/proc/cmdline": vmCmdline, InfoFile: "name=m\nnetwork=filtered\n" + rec})
-		if got := Theme(); got != want {
-			t.Errorf("%q: %q, want %q", rec, got, want)
+		t.Setenv(ui.ThemeEnv, c.env)
+		fakeMachine(t, map[string]string{"/proc/cmdline": vmCmdline, InfoFile: "name=m\nnetwork=filtered\n" + c.rec, ThemeFile: c.file})
+		if got := Theme(); got != c.want {
+			t.Errorf("%+v: %q, want %q", c, got, c.want)
 		}
 	}
+	t.Setenv(ui.ThemeEnv, "")
 	fakeMachine(t, map[string]string{"/proc/cmdline": vmCmdline, InfoFile: "name=m\nnetwork=filtered\ntheme=light\n"})
 	ui.SetTheme(Theme())
 	in := &Info{Name: "m", Backend: "vm", Version: "v1"}

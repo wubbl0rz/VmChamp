@@ -173,6 +173,9 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	if inGuest[args[0]] {
+		guestTheme()
+	}
 	ctx, cancel := commandContext()
 	defer cancel()
 	if err := cmd(ctx, args[1:]); err != nil {
@@ -3998,13 +4001,16 @@ func execSSH(conf, alias string, scratch bool) error {
 // sshArgs are execSSH's ssh command line and environment (env, the
 // host's): with theme (ui.Theme; "": not known) the machine's shell
 // gets it as ui.ThemeEnv (SendEnv; the machine's sshd accepts it), for
-// the prompt's colors.
+// the prompt's colors, and the session first remembers it in the
+// machine (plan.RememberTheme, in the same ssh: no round trip of its
+// own) for a later plain ssh NAME and vmchamp-info.
 func sshArgs(conf, alias, command, theme string, env []string) ([]string, []string) {
 	argv := []string{"ssh", "-F", conf, "-t"}
 	if theme != "" {
 		env = append(slices.DeleteFunc(slices.Clone(env), func(e string) bool { return strings.HasPrefix(e, ui.ThemeEnv+"=") }),
 			ui.ThemeEnv+"="+theme)
 		argv = append(argv, "-o", "SendEnv="+ui.ThemeEnv)
+		command = plan.RememberTheme(theme) + command
 	}
 	return append(argv, alias, command), env
 }

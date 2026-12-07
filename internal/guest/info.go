@@ -42,7 +42,7 @@ const (
 	InfoNested    = "nested"     // a vm's: yes, it runs VMs itself (setting nested; the user in group kvm)
 	InfoUserNS    = "userns"     // a container's: yes, it allows new user namespaces (a feature needs them)
 	InfoLinux     = "linux"      // the Linux by its settings name (debian-oldstable): what Requires.Linux names
-	InfoTheme     = "theme"      // vmchamp's config key theme: dark or light; "": auto (the terminal's)
+	InfoTheme     = "theme"      // vmchamp's config key theme: dark or light; "": auto (ThemeFile, what start found)
 
 	// A timed switch (vmchamp network --for): network is in force until
 	// network_until (Unix seconds), then network_after; "": none.
@@ -62,13 +62,29 @@ const (
 // (setting sudo no): the user has no way to root.
 func NoSudo() bool { return readKV(path(InfoFile))[InfoSudo] == "no" }
 
-// Theme is the theme Setup recorded (vmchamp's config key theme, for
-// ui.SetTheme): dark or light, else auto.
+// ThemeFile is plan's ThemeFile: the theme vmchamp start found last on
+// the host, dark or light.
+const ThemeFile = "/var/lib/vmchamp/theme"
+
+// Theme is the theme for ui.SetTheme, as the prompt decides it: the one
+// Setup recorded (vmchamp's config key theme), else ui.ThemeEnv (the
+// session vmchamp start opened), else ThemeFile, else dark. Never auto:
+// the machine never asks the terminal (its answer could eat keys typed
+// meanwhile, or land in the output).
 func Theme() string {
-	if t := readKV(path(InfoFile))[InfoTheme]; t == ui.ThemeDark || t == ui.ThemeLight {
+	theme := func(t string) bool { return t == ui.ThemeDark || t == ui.ThemeLight }
+	if t := readKV(path(InfoFile))[InfoTheme]; theme(t) {
 		return t
 	}
-	return ui.ThemeAuto
+	if t := os.Getenv(ui.ThemeEnv); theme(t) {
+		return t
+	}
+	if b, err := os.ReadFile(path(ThemeFile)); err == nil {
+		if t := strings.TrimSpace(string(b)); theme(t) {
+			return t
+		}
+	}
+	return ui.ThemeDark
 }
 
 // The backends InfoFile says; a container is told apart further
