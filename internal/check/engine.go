@@ -149,7 +149,9 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 			}
 			items = append(items, it)
 		case elsewhere != "":
-			items = append(items, Item{Status: Info, Label: "container machines", Detail: elsewhere})
+			// Brief too: self status --verbose shows only Briefs of the
+			// items that are fine.
+			items = append(items, Item{Status: Info, Label: "container machines", Brief: elsewhere, Detail: elsewhere})
 		}
 	}
 	if d, h := engine.TunProblem(cli); d != "" {
