@@ -85,6 +85,26 @@ func TestRows(t *testing.T) {
 	}
 }
 
+// The size row's help names each size with the CPUs and memory it
+// gives on the host: the fixed ones that fit, then max.
+func TestSizeHelp(t *testing.T) {
+	for _, tc := range []struct {
+		h    Host
+		want string
+	}{
+		{Host{CPUs: 16, MemMiB: 32768}, "small: 2 CPUs, 4 GiB · medium: 4 CPUs, 8 GiB · large: 8 CPUs, 16 GiB · max: 15 CPUs, 21 GiB; "},
+		{Host{CPUs: 6, MemMiB: 16384}, "small: 2 CPUs, 4 GiB · medium: 4 CPUs, 8 GiB · max: 5 CPUs, 10.5 GiB; "},
+		{Host{CPUs: 2, MemMiB: 4096}, "max: 1 CPU, 2 GiB; "},
+	} {
+		s := Proposal(Defaults(tc.h), tc.h)
+		s.Backend = engine.BackendVM
+		r := rowNamed(Rows(&s, tc.h), "size")
+		if !strings.HasPrefix(r.Help, tc.want) || !strings.Contains(r.Help, "advanced") {
+			t.Errorf("%d CPUs, %d MiB: help %q, want %q...", tc.h.CPUs, tc.h.MemMiB, r.Help, tc.want)
+		}
+	}
+}
+
 // Every row's ←→ stop at its first and last value: a yes/no row's ←
 // is no, → yes, space the other; clipboard goes no, quiet, yes; the
 // backend vm, container; from the first or last linux, version, size,

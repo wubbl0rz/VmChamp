@@ -110,7 +110,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 				}
 				return custom
 			},
-			Help: "cpus and memory together; set those in advanced for a size of your own",
+			Help: sizeHelp(ps),
 			// From custom → is the next size with at least its cpus and
 			// memory, ← the next with at most; none: it stays.
 			Move: func(d int) {
@@ -647,6 +647,24 @@ const (
 	noGitNote = "no .git found"
 	noGitHelp = "clone needs the project directory to be a git repo: git init there, then vmchamp setup again"
 )
+
+// sizeHelp is the size row's help: each of ps (Presets, which depend on
+// the host) with its CPUs and memory, then how to set a size of one's own.
+func sizeHelp(ps []Preset) string {
+	ls := make([]string, len(ps))
+	for i, p := range ps {
+		ls[i] = fmt.Sprintf("%s: %s, %s", p.Name, cpusCount(p.CPUs), FormatMem(p.MemMiB))
+	}
+	return strings.Join(ls, " · ") + "; cpus and memory in advanced for a size of your own"
+}
+
+// cpusCount is n CPUs in words: "1 CPU", "4 CPUs".
+func cpusCount(n int) string {
+	if n == 1 {
+		return "1 CPU"
+	}
+	return strconv.Itoa(n) + " CPUs"
+}
 
 func cpusHelp(h Host) string {
 	if h.CPUs > 0 {

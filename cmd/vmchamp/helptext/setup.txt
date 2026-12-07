@@ -57,6 +57,17 @@ which keeps all of it. What a new machine keeps: vmchamp help start,
 "When the machine is outdated".
 
 # Sizes
+The sizes on vm; the form's help lists them with this host's values:
+    small    2 CPUs, 4 GiB
+    medium   4 CPUs, 8 GiB
+    large    8 CPUs, 16 GiB
+    max      all of the host's CPUs but one and 2/3 of its memory,
+             rounded down to 512 MiB, at most all of it but 2 GiB
+Only those up to max are offered, and max only if it is more than
+the largest of them. cpus and memory in advanced give a size of
+your own (custom). A container has no size: it takes what the host
+has.
+
 CPUs go up to the host's. Memory goes up to all of the host's but
 2 GiB. The disk is 10 to 2048 GiB; the host holds only what is
 written. A size saved beyond that, from another host or a
