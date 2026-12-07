@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/wubbl0rz/VmChamp/internal/egress"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // The groups pane: a line per group (name, origin, kind, content in
@@ -37,10 +38,10 @@ func (m Model) groupRight(g GroupRow) string {
 	}
 	switch {
 	case g.own() && m.groupErr(g) != "":
-		parts = append(parts, denyS.Render("✘"))
+		parts = append(parts, ui.Red("invalid"))
 	case g.own():
 		if _, ok := m.hides(g); ok {
-			parts = append(parts, warnS.Render("⚠ hides"))
+			parts = append(parts, ui.Yellow("hides"))
 		}
 	default:
 		if _, ok := m.hiddenBy(g); ok {
@@ -51,15 +52,11 @@ func (m Model) groupRight(g GroupRow) string {
 }
 
 func (m Model) groupLine(g GroupRow, w int, sel bool) string {
-	cursor := " "
-	if sel {
-		cursor = m.accent().Render("▶")
-	}
 	mark := "  "
 	if g.changed() {
 		mark = m.accent().Render("+ ")
 	}
-	left := fmt.Sprintf("%s%s%-18s %-16s %-9s ", cursor, mark, g.Name, g.Origin, kindWord(kindOf(g)))
+	left := fmt.Sprintf(" %s%-18s %-16s %-9s ", mark, g.Name, g.Origin, kindWord(kindOf(g)))
 	right := m.groupRight(g)
 	rw := lipgloss.Width(right)
 	room := max(10, w-lipgloss.Width(left)-rw-2)
@@ -72,7 +69,7 @@ func (m Model) groupLine(g GroupRow, w int, sel bool) string {
 		line += " " + right
 	}
 	if !g.own() {
-		line = offS.Faint(true).Render(ansiStrip(line))
+		line = dim.Render(ansiStrip(line))
 	}
 	return m.row(line, w, sel)
 }
@@ -95,24 +92,20 @@ func entries(g GroupRow) []Entry {
 
 func (m Model) entryLine(g GroupRow, i, w int, sel bool) string {
 	e := entries(g)[i]
-	cursor := " "
-	if sel {
-		cursor = m.accent().Render("▶")
-	}
 	mark := "  "
 	if g.own() && !slices.Contains(g.orig, e) {
 		mark = m.accent().Render("+ ")
 	}
 	word := fmt.Sprintf("%-7s", e.Word)
 	if e.Word == "exclude" {
-		word = denyS.Render(word)
+		word = ui.Red(word)
 	}
-	line := pad(fmt.Sprintf("%s%s%s %s", cursor, mark, word, e.Value), 44)
+	line := pad(fmt.Sprintf(" %s%s %s", mark, word, e.Value), 44)
 	if e.Note != "" {
 		line += dim.Render("# " + e.Note)
 	}
 	if !g.own() {
-		line = offS.Faint(true).Render(ansiStrip(line))
+		line = dim.Render(ansiStrip(line))
 	}
 	return m.row(line, w, sel)
 }
@@ -250,7 +243,7 @@ func (m Model) questionLine(w int) string {
 		}
 		line := bold.Render(what) + "  " + view
 		if m.editErr != "" {
-			line += "  " + denyS.Render("✘ "+m.editErr)
+			line += "  " + ui.Tag(ui.KindError) + " " + m.editErr
 		}
 		return lipgloss.NewStyle().MaxWidth(w).Render(line)
 	}
@@ -258,7 +251,7 @@ func (m Model) questionLine(w int) string {
 }
 
 func (m Model) groupsHelp() string {
-	k := func(key, what string) string { return keyS.Render(key) + " " + dim.Render(what) }
+	k := keyHelp
 	switch {
 	case m.gview.naming:
 		return " " + strings.Join([]string{k("Enter", "take"), k("Esc", "cancel")}, "  ")

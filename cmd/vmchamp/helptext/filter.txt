@@ -161,7 +161,15 @@ Nothing applies before you save, which writes the rules file as add
 and rm do: comments and other lines stay. If the file changed
 meanwhile, it asks first. Quitting with changes not saved asks too.
 Press ? in the view for its keys. filter add without a rule opens it
-on the blocks, filter rm without one on the rules.
+on the blocks, filter rm without one on the rules. A rule that never
+matches says "shadowed by N" (the rule above that takes all it
+would), one that does not read "invalid".
+
+m in the view switches the network mode as vmchamp network MODE
+does: a running machine at once where it can, else at its next start.
+It offers the modes the backend has on this host, asks before all and
+switches only with nothing unsaved (save first, S). A switch for a
+while is vmchamp network --for only.
 
 Without a terminal, or with --verbose, filter lists the rules,
 numbered: the numbers add --at and rm take. Each rule is explained in

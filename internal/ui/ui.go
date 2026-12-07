@@ -44,6 +44,13 @@ func paint(code, s string) string {
 // terminal, NO_COLOR is unset and TERM is not dumb.
 func Color() bool { return color }
 
+// SetColor sets whether the output is in color, old what it was: for
+// tests of other packages that check the colors.
+func SetColor(on bool) (old bool) {
+	old, color = color, on
+	return old
+}
+
 // ModeColor is the 256-color number of a network mode (all, internet,
 // filtered, closed), as the machine's prompt has it: pastel on a dark
 // terminal, darker on a light one (light); "" for another (unknown).
@@ -91,6 +98,9 @@ func Mode(mode string, on bool) string {
 func Bold(s string) string { return paint(bold, s) }
 func Dim(s string) string  { return paint(dim, s) }
 func Cyan(s string) string { return paint(cyan, s) }
+
+// Key is a key to press, or the form's cursor (›): bold cyan.
+func Key(s string) string { return paint(bold+cyan, s) }
 
 // Sub is a line of what a step does along the way, plain: on a terminal
 // it usually goes to a Task's detail (Task.Log), elsewhere to a log.
@@ -158,33 +168,11 @@ func Logo(w io.Writer) {
 	fmt.Fprint(w, logo(os.Getenv("COLORTERM")))
 }
 
-// logoStops are the logo's colors: magenta, violet, cyan.
-var logoStops = [3][3]float64{{0xe8, 0x0e, 0xda}, {0x80, 0x6d, 0xe5}, {0x15, 0xcf, 0xf1}}
+// logoStops are the banner's colors.
+var logoStops = [3]RGB{{0xe8, 0x0e, 0xda}, {0x80, 0x6d, 0xe5}, {0x15, 0xcf, 0xf1}}
 
-// logoSGR is the foreground color at t (0 … 1) of the logo's gradient:
-// 24-bit when the terminal says it takes that (COLORTERM truecolor or
-// 24bit), else the nearest of the 256-color cube.
-func logoSGR(t float64, colorterm string) string {
-	t = max(0, min(1, t))
-	a, z, u := logoStops[0], logoStops[1], t*2
-	if t > 0.5 {
-		a, z, u = logoStops[1], logoStops[2], (t-0.5)*2
-	}
-	var c [3]int
-	for i := range c {
-		c[i] = int(a[i] + (z[i]-a[i])*u + 0.5)
-	}
-	if colorterm == "truecolor" || colorterm == "24bit" {
-		return fmt.Sprintf("\033[38;2;%d;%d;%dm", c[0], c[1], c[2])
-	}
-	q := func(v int) int { // the cube's levels: 0, 95, 135, 175, 215, 255
-		if v < 48 {
-			return 0
-		}
-		return min(5, (v-35)/40)
-	}
-	return fmt.Sprintf("\033[38;5;%dm", 16+36*q(c[0])+6*q(c[1])+q(c[2]))
-}
+// logoSGR is the foreground color at t (0 … 1) of the banner's gradient.
+func logoSGR(t float64, colorterm string) string { return GradientSGR(logoStops, t, colorterm) }
 
 func logo(colorterm string) string {
 	cup := []string{

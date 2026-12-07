@@ -102,7 +102,7 @@ func TestGroupsPane(t *testing.T) {
 	}
 	v := m.View()
 	for _, w := range []string{"groups", "@office            global           addresses 10.10.0.0/16", "@mirrors           global           names     mirror.example.org, *.cdn.example.org",
-		"used by 2 projects", "⚠ hides", "@https             vmchamp          ports     443", "hidden"} {
+		"used by 2 projects", "hides", "@https             vmchamp          ports     443", "hidden"} {
 		if !strings.Contains(v, w) {
 			t.Errorf("view lacks %q:\n%s", w, v)
 		}

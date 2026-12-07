@@ -3,6 +3,7 @@ package filtertui
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -13,10 +14,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// paletteView is the editor's view of sample with blocks, in 256
-// colours, of the dark terminal or the light one (ui's theme and the
-// palette, as Run sets them).
-func paletteView(t *testing.T, light bool) string {
+// colored makes the test's views in colour, of the dark terminal or the
+// light one, as on a terminal of 256 colours (COLORTERM colorterm).
+func colored(t *testing.T, light bool, colorterm string) {
 	t.Helper()
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)
@@ -25,59 +25,115 @@ func paletteView(t *testing.T, light bool) string {
 		theme = ui.ThemeLight
 	}
 	ui.SetTheme(theme)
-	usePalette(ui.Light())
+	oldColor := ui.SetColor(true)
+	t.Setenv("COLORTERM", colorterm)
 	t.Cleanup(func() {
 		lipgloss.SetColorProfile(old)
 		ui.SetTheme(ui.ThemeAuto)
-		usePalette(false)
+		ui.SetColor(oldColor)
 	})
+}
+
+// paletteView is the editor's view of sample with blocks, in colour,
+// of the dark terminal or the light one; with pick the picker of the
+// network mode open.
+func paletteView(t *testing.T, light, pick bool) string {
+	t.Helper()
+	colored(t, light, "")
 	env := &fakeEnv{file: []byte(sample), blks: []blocks.Target{{Target: "evil.example.com:443", Kinds: []string{"https"}, Count: 3, First: now.Add(-300e9), Last: now.Add(-90e9), Allow: "allow name/https evil.example.com:@https"}}}
-	m, _ := press(newModel(t, env, RulesPane), "down")
+	m := newModel(t, env, RulesPane)
+	m.cfg.Modes = []string{"all", "internet", "filtered", "closed"}
+	m.cfg.ModeNotes = map[string]string{"all": "the internet, the LAN and the host", "internet": "the internet, not the LAN or the host",
+		"filtered": "only what the network rules allow", "closed": "no network"}
+	m.cfg.SwitchMode = func(string) (string, error) { return "", nil }
+	m, _ = press(m, "down")
+	if pick {
+		m, _ = press(m, "m", "up")
+	}
 	v := m.View()
 	if dir := os.Getenv("VMCHAMP_TUI_PREVIEW"); dir != "" {
-		// For a picture of both: the view as the terminal gets it.
-		os.WriteFile(filepath.Join(dir, theme+".ans"), []byte(v), 0o644)
+		// For a picture: the view as the terminal gets it.
+		name := map[bool]string{true: "light", false: "dark"}[light]
+		if pick {
+			name += "-pick"
+		}
+		os.WriteFile(filepath.Join(dir, name+".ans"), []byte(v), 0o644)
 	}
 	return v
 }
 
-// The light palette: the dark one stays as it was (selection 237, grey
-// 245, the mode filtered's 221); on a light terminal the selection is
-// light (253), grey darker (243), the mode's colour the prompt's light
-// one (172), none of the dark-only colours left.
-func TestLightPalette(t *testing.T) {
-	sgr := func(fg bool, c string) string {
-		if fg {
-			return "38;5;" + c + "m"
+// The colours are the terminal's (ANSI) beside the mode's: dark and
+// light differ only in the mode's colour (and the name's gradient);
+// none of the old palette's 256 colours are left; the selection is
+// reverse video; deny red, the hint's tags the CLI's.
+func TestNoOwnPalette(t *testing.T) {
+	for _, pick := range []bool{false, true} {
+		dark, light := paletteView(t, false, pick), paletteView(t, true, pick)
+		for i, v := range []string{dark, light} {
+			// closed's colour is 245 too, on both
+			v = strings.ReplaceAll(v, "38;5;"+ui.ModeColor("closed", i == 1)+"mclosed", "")
+			for _, c := range []string{"237", "253", "203", "215", "160", "166", "245", "243"} {
+				if strings.Contains(v, "5;"+c+"m") {
+					t.Errorf("pick %t: the old palette's %s:\n%q", pick, c, v)
+				}
+			}
+			want := []string{"\x1b[7m", "\x1b[31m"} // reverse, ANSI red
+			if pick {
+				want = want[:1]
+			}
+			for _, want := range want {
+				if !strings.Contains(v, want) {
+					t.Errorf("pick %t: no %q:\n%q", pick, want, v)
+				}
+			}
 		}
-		return "48;5;" + c + "m"
-	}
-	dark := paletteView(t, false)
-	for _, want := range []string{sgr(false, "237"), sgr(true, "245"), sgr(true, ui.ModeColor("filtered", false))} {
-		if !strings.Contains(dark, want) {
-			t.Errorf("dark: no %q", want)
+		if !strings.Contains(dark, "38;5;"+ui.ModeColor("filtered", false)) || !strings.Contains(light, "38;5;"+ui.ModeColor("filtered", true)) {
+			t.Errorf("pick %t: not the mode's colours", pick)
+		}
+		// The same but for the mode's colours and the name's gradient.
+		norm := func(v string, light bool) string {
+			for _, md := range []string{"all", "internet", "filtered", "closed"} {
+				v = strings.ReplaceAll(v, "38;5;"+ui.ModeColor(md, light)+"m", "MODE-"+md)
+			}
+			return regexp.MustCompile(`38;5;\d+m`).ReplaceAllString(v, "GRAD")
+		}
+		if norm(dark, false) != norm(light, true) {
+			t.Errorf("pick %t: dark and light differ beyond the mode's colours:\n%q\n%q", pick, norm(dark, false), norm(light, true))
 		}
 	}
-	if darkPalette != (palette{red: "203", grey: "245", warn: "215", selBg: "237"}) {
-		t.Errorf("the dark palette changed: %+v", darkPalette)
-	}
-	light := paletteView(t, true)
-	for _, want := range []string{sgr(false, "253"), sgr(true, "243"), sgr(true, ui.ModeColor("filtered", true))} {
-		if !strings.Contains(light, want) {
-			t.Errorf("light: no %q", want)
+	colored(t, false, "")
+	m, _ := press(newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane), "down", "down", "down")
+	v := m.View()
+	for _, want := range []string{"\x1b[1m\x1b[33mwarning:\x1b[0m", "\x1b[1m\x1b[36mS\x1b[0m"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("no %q:\n%q", want, v)
 		}
 	}
-	for _, not := range []string{sgr(false, "237"), sgr(true, "245"), sgr(true, "203"), sgr(true, "215"), sgr(true, ui.ModeColor("filtered", false))} {
-		if strings.Contains(light, not) {
-			t.Errorf("light: the dark %q", not)
-		}
+}
+
+// The project's name runs through the logo's gradient: 24-bit with
+// COLORTERM truecolor, else the 256-colour cube; plain without colour.
+func TestNameGradient(t *testing.T) {
+	head := func() string {
+		m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
+		h, _, _ := strings.Cut(m.View(), "\n")
+		return h
 	}
-	if ui.ModeColor("filtered", true) != "172" {
-		t.Errorf("the prompt's light filtered is %s", ui.ModeColor("filtered", true))
+	colored(t, false, "truecolor")
+	h := head()
+	if !strings.Contains(h, "\x1b[1m\x1b[38;2;233;26;224mm") || !strings.Contains(h, "\x1b[38;2;21;207;241mj") {
+		t.Errorf("truecolor: %q", h)
 	}
-	// Every colour of the light palette differs from the dark one's.
-	if lightPalette.red == darkPalette.red || lightPalette.grey == darkPalette.grey ||
-		lightPalette.warn == darkPalette.warn || lightPalette.selBg == darkPalette.selBg {
-		t.Errorf("light %+v, dark %+v", lightPalette, darkPalette)
+	colored(t, true, "truecolor")
+	if h := head(); !strings.Contains(h, "\x1b[38;2;196;22;158mm") || !strings.Contains(h, "\x1b[38;2;11;135;168mj") {
+		t.Errorf("light: %q", h)
+	}
+	colored(t, false, "")
+	if h := head(); strings.Contains(h, "38;2;") || !strings.Contains(h, "\x1b[38;5;") {
+		t.Errorf("no 256-colour fallback: %q", h)
+	}
+	ui.SetColor(false) // NO_COLOR, not a terminal
+	if h := head(); !strings.HasPrefix(h, "myproj") {
+		t.Errorf("without colour: %q", h)
 	}
 }
