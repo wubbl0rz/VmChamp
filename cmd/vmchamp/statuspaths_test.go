@@ -157,9 +157,9 @@ func TestStatusPathsContainer(t *testing.T) {
 	pathsEnv(t)
 	t.Setenv("DOCKER_HOST", "unix:///run/test-docker.sock")
 	p := &project.Project{Name: "app", Dir: t.TempDir()}
-	m := &engine.Machine{Name: p.VM(), State: "running", Backend: engine.BackendDocker, Image: "vmchamp-base:abc",
+	m := &engine.Machine{Name: p.VM(), State: "running", Backend: engine.BackendContainer, Image: "vmchamp-base:abc",
 		Labels: map[string]string{engineLabel: "docker:XYZ", imageLabel: "sha256:0123456789abcdef0123"}}
-	_, l := pathsOut(t, p, &settings.Settings{Backend: engine.BackendDocker}, m, "vmchamp-base:abc")
+	_, l := pathsOut(t, p, &settings.Settings{Backend: engine.BackendContainer}, m, "vmchamp-base:abc")
 	if l["machine"] != "container vmchamp-app · engine unix:///run/test-docker.sock ($DOCKER_HOST), docker:XYZ\n" {
 		t.Errorf("machine: %q", l["machine"])
 	}

@@ -149,7 +149,7 @@ func TestPodmanRequiresAlma8(t *testing.T) {
 func TestDockerRequires(t *testing.T) {
 	c := testCatalog(t)
 	if got := c["docker"].Requires.Fits("container", "debian"); got != "vm only: in a container take podman" {
-		t.Errorf("docker on docker: %q", got)
+		t.Errorf("docker in a container: %q", got)
 	}
 	if got := c["docker"].Requires.Fits("vm", "alma8"); got != "" {
 		t.Errorf("docker on vm: %q", got)

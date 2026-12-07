@@ -92,7 +92,7 @@ const sshdStartTimeout = 15 * time.Second
 
 // DialSSH connects to the sshd of the running machine m: its port on
 // 127.0.0.1, or for an isolated container an sshd exec'd as root through
-// the engine (the docker backend's client, see UseEndpoint). The exec
+// the engine (the container backend's client, see UseEndpoint). The exec
 // lives as long as ctx and the connection; Close ends it. An sshd that
 // exits before it says anything (as right after boot, until ssh.service
 // made /run/sshd and the host keys are there) is an error with what it

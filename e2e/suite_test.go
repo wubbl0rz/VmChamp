@@ -66,7 +66,7 @@ type config struct {
 	prune      bool
 	cacheMax   int // GiB
 	distroTO   time.Duration
-	dockerURL  string // DOCKER_HOST of the docker backend
+	dockerURL  string // DOCKER_HOST of backend container on Docker
 	podmanURL  string
 }
 

@@ -18,7 +18,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// TestContainer is the docker backend's story on Docker and on Podman,
+// TestContainer is the container backend's story on Docker and on Podman,
 // where their engine answers, both at once: Debian only (the distros
 // differ in the VM's kernel and boot, not here). It runs beside the
 // other backends' matrices (TestVM, TestFeatureMachine).

@@ -50,7 +50,7 @@ func TestSaveLoad(t *testing.T) {
 	}
 	// An unknown key is refused (downgrade guard): a newer vmchamp's,
 	// which this one would drop, or one no vmchamp writes any more.
-	for _, in := range []string{"future=1\nbackend=vm\ncpus=1\nmemory=512\n", "backend=vm\ncpus=1\nmemory=512\ntimezone=UTC\n", "backend=docker\nlan=true\n"} {
+	for _, in := range []string{"future=1\nbackend=vm\ncpus=1\nmemory=512\n", "backend=vm\ncpus=1\nmemory=512\ntimezone=UTC\n", "backend=container\nlan=true\n"} {
 		_, err := Parse([]byte(in))
 		if err == nil || !strings.Contains(err.Error(), ": unknown key (known: name, distro,") || !strings.Contains(err.Error(), "written by a newer vmchamp? this is ") {
 			t.Errorf("%q: %v, want unknown key", in, err)
@@ -92,7 +92,7 @@ func TestFit(t *testing.T) {
 		t.Errorf("unknown host: %+v, %q", big, notes)
 	}
 	// A container has no sizes.
-	c := Settings{Backend: engine.BackendDocker}
+	c := Settings{Backend: engine.BackendContainer}
 	if notes := c.Fit(h); notes != nil {
 		t.Errorf("container: %q", notes)
 	}
@@ -246,7 +246,7 @@ func TestDistro(t *testing.T) {
 func TestAskContainer(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384, GitName: "M", GitEmail: "m@x"}
 	cur := Defaults(h)
-	if cur.Backend != engine.BackendDocker || len(cur.Sizes()) != 0 {
+	if cur.Backend != engine.BackendContainer || len(cur.Sizes()) != 0 {
 		t.Fatalf("Defaults without VMs: %+v", cur)
 	}
 	// linux: Enter (no size: a container has none); network: internet.
@@ -279,14 +279,15 @@ func TestAskContainer(t *testing.T) {
 	if p := Proposal(vm, h); len(p.Sizes()) != 0 {
 		t.Errorf("Proposal without VMs: %+v", p)
 	}
-	// With VMs: vm by default, docker when asked for.
+	// With VMs: vm by default, container when asked for (docker is no
+	// backend: the engine's name).
 	h.VMs = true
 	if d := Defaults(h); d.Backend != engine.BackendVM {
 		t.Errorf("Defaults with VMs: %+v", d)
 	}
-	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("lxc\ndocker\n")), io.Discard, Defaults(h), h)
+	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("lxc\ndocker\ncontainer\n")), io.Discard, Defaults(h), h)
 	if err != nil || len(s.Sizes()) != 0 {
-		t.Errorf("asked for docker: %+v, %v", s, err)
+		t.Errorf("asked for container: %+v, %v", s, err)
 	}
 	// Neither VMs nor an engine: setup says so first, on Engine alone not.
 	for _, tc := range []struct {
@@ -299,12 +300,12 @@ func TestAskContainer(t *testing.T) {
 			t.Errorf("%+v: warned %v, NoMachines %v; output %q", tc.h, got, tc.h.NoMachines(), out.String())
 		}
 	}
-	// Only docker: setup says why.
+	// Only container: setup says why.
 	out.Reset()
 	noKVM := Host{CPUs: 8, Engine: true, NoVMs: "no /dev/kvm"}
 	_, _ = Ask(context.Background(), bufio.NewReader(strings.NewReader("")), &out, Defaults(noKVM), noKVM)
-	if !strings.Contains(out.String(), "backend docker: this host cannot run VMs (no /dev/kvm)") {
-		t.Errorf("only docker: %q", out.String())
+	if !strings.Contains(out.String(), "backend container: this host cannot run VMs (no /dev/kvm)") {
+		t.Errorf("only container: %q", out.String())
 	}
 }
 
@@ -319,7 +320,7 @@ func TestCloneID(t *testing.T) {
 	if other := NewCloneID(); other == id {
 		t.Errorf("NewCloneID twice %q", id)
 	}
-	for _, backend := range []string{engine.BackendVM, engine.BackendDocker} {
+	for _, backend := range []string{engine.BackendVM, engine.BackendContainer} {
 		want := Settings{Distro: "debian", Backend: backend, Network: engine.DefaultNetwork(backend), Clone: true, CloneID: id}
 		if backend == engine.BackendVM {
 			want.CPUs, want.MemMiB, want.DiskGiB = 1, 512, DefaultDiskGiB
@@ -343,9 +344,9 @@ func TestCloneID(t *testing.T) {
 // (smolvm is no backend's name); a container's VM settings are only
 // what applies to it.
 func TestBackend(t *testing.T) {
-	s, err := Parse([]byte("backend=docker\ncpus=2\nmemory=4096\ndisk=50\nnested=true\n"))
+	s, err := Parse([]byte("backend=container\ncpus=2\nmemory=4096\ndisk=50\nnested=true\n"))
 	if err != nil || len(s.Sizes()) != 0 {
-		t.Fatalf("docker: %+v, %v", s, err)
+		t.Fatalf("container: %+v, %v", s, err)
 	}
 	// What applies only to a VM is neither kept nor saved for a container.
 	if s.CPUs != 0 || s.MemMiB != 0 || s.DiskGiB != 0 || s.Nested || s.Network != engine.NetInternet {
@@ -354,9 +355,9 @@ func TestBackend(t *testing.T) {
 	if got := s.VM(); len(got) != 5 || got["sudo"] != "true" || got["features"] != "" || got["persist"] != "true" || got["clone"] != "false" || got["network"] != "internet" {
 		t.Errorf("a container's VM() = %v", got)
 	}
-	full := Settings{Backend: engine.BackendDocker, CPUs: 2, MemMiB: 4096, DiskGiB: 50, Nested: true, Network: engine.NetFiltered}
+	full := Settings{Backend: engine.BackendContainer, CPUs: 2, MemMiB: 4096, DiskGiB: 50, Nested: true, Network: engine.NetFiltered}
 	f := string(full.Format("/p"))
-	if !strings.Contains(f, "\nbackend=docker\n") || !strings.Contains(f, "\nnetwork=filtered\n") {
+	if !strings.Contains(f, "\nbackend=container\n") || !strings.Contains(f, "\nnetwork=filtered\n") {
 		t.Errorf("Format:\n%s", f)
 	}
 	for _, k := range []string{"cpus=", "memory=", "disk=", "nested="} {
@@ -364,14 +365,18 @@ func TestBackend(t *testing.T) {
 			t.Errorf("Format of a container has %s:\n%s", k, f)
 		}
 	}
-	if _, err := Parse([]byte("backend=docker\n")); err != nil {
-		t.Errorf("docker without a size: %v", err)
+	if _, err := Parse([]byte("backend=container\n")); err != nil {
+		t.Errorf("container without a size: %v", err)
 	}
 	if _, err := Parse([]byte("backend=vm\n")); err == nil {
 		t.Error("vm without a size must fail")
 	}
 	if s, err := Parse([]byte("backend=vm\ncpus=1\nmemory=512\n")); err != nil || s.Backend != engine.BackendVM || len(s.Sizes()) == 0 {
 		t.Errorf("vm: %+v, %v", s, err)
+	}
+	// docker is the container backend's old name: refused, no alias.
+	if _, err := Parse([]byte("backend=docker\n")); err == nil || !strings.Contains(err.Error(), `"docker" is not a backend: vm, container`) {
+		t.Errorf("backend=docker: %v", err)
 	}
 	// kvm (smolvm's) is gone: no backend like any other.
 	for _, in := range []string{"", "backend=\n", "backend=kvm\n", "backend=smolvm\n", "backend=lxc\n"} {
@@ -391,7 +396,7 @@ func TestBackend(t *testing.T) {
 // is the backend's default (also before the backend's line); Load of an
 // unknown one says what to do about it.
 func TestNetwork(t *testing.T) {
-	for _, b := range []string{engine.BackendVM, engine.BackendDocker} {
+	for _, b := range []string{engine.BackendVM, engine.BackendContainer} {
 		for _, n := range engine.CapsOf(b).Networks(true) {
 			s := Settings{Distro: plan.Distros[0].Name, Backend: b, CPUs: 1, MemMiB: 512, DiskGiB: 20, Network: n}
 			if len(s.Sizes()) == 0 {
@@ -408,10 +413,10 @@ func TestNetwork(t *testing.T) {
 	}
 	for in, want := range map[string]string{
 		"backend=vm\ncpus=1\nmemory=512\n":                 engine.NetInternet,
-		"backend=docker\n":                                 engine.NetInternet,
-		"network=filtered\nbackend=docker\n":               engine.NetFiltered,
-		"network=closed\nbackend=docker\n":                 engine.NetClosed,
-		"network=internet\nbackend=docker\n":               engine.NetInternet,
+		"backend=container\n":                              engine.NetInternet,
+		"network=filtered\nbackend=container\n":            engine.NetFiltered,
+		"network=closed\nbackend=container\n":              engine.NetClosed,
+		"network=internet\nbackend=container\n":            engine.NetInternet,
 		"network=closed\nbackend=vm\ncpus=1\nmemory=512\n": engine.NetClosed,
 		"network=\nbackend=vm\ncpus=1\nmemory=512\n":       engine.NetInternet,
 		"network=all\nbackend=vm\ncpus=1\nmemory=512\n":    engine.NetAll,
@@ -466,29 +471,29 @@ func TestAskNoAdvanced(t *testing.T) {
 }
 
 // The wizard asks network on both backends, from what the backend offers;
-// a change to docker keeps internet.
+// a change to container keeps internet.
 func TestAskNetwork(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384, Engine: true}
 	// linux: Enter; network: lan (no network), then internet.
 	var out strings.Builder
 	s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader("\nlan\ninternet\n")), &out, Defaults(h), h)
 	if err != nil || s.Network != engine.NetInternet || !strings.Contains(out.String(), "is not a network") {
-		t.Errorf("docker: %+v, %v\n%s", s, err, out.String())
+		t.Errorf("container: %+v, %v\n%s", s, err, out.String())
 	}
 	h.VMs = true
 	cur := Defaults(h)
 	if cur.Network != engine.NetInternet {
 		t.Fatalf("vm default: %+v", cur)
 	}
-	// backend: docker; linux: Enter; network: Enter.
-	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("docker\n\n\n")), io.Discard, cur, h)
-	if err != nil || s.Backend != engine.BackendDocker || s.Network != engine.NetInternet {
-		t.Errorf("vm to docker: %+v, %v", s, err)
+	// backend: container; linux: Enter; network: Enter.
+	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("container\n\n\n")), io.Discard, cur, h)
+	if err != nil || s.Backend != engine.BackendContainer || s.Network != engine.NetInternet {
+		t.Errorf("vm to container: %+v, %v", s, err)
 	}
-	// backend: docker; linux: Enter; network: closed.
-	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("docker\n\nclosed\n")), io.Discard, cur, h)
+	// backend: container; linux: Enter; network: closed.
+	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("container\n\nclosed\n")), io.Discard, cur, h)
 	if err != nil || s.Network != engine.NetClosed {
-		t.Errorf("docker closed: %+v, %v", s, err)
+		t.Errorf("container closed: %+v, %v", s, err)
 	}
 }
 
@@ -511,7 +516,7 @@ func TestParseErrors(t *testing.T) {
 		"distro=plan9\nbackend=vm\n":                     `line 1: distro: "plan9" is not a known Linux`,
 		"clone_id=xyz\nbackend=vm\n":                     `line 1: clone_id: "xyz" is not 8 hex digits`,
 		"backend=vm\ncpus=1\nmemory=512\nnetwork=wifi\n": `line 4: network: "wifi" is not a network on vm: `,
-		"# c\nnetwork=lan\nbackend=docker\n":             `line 2: network: "lan" is not a network on docker: `,
+		"# c\nnetwork=lan\nbackend=container\n":          `line 2: network: "lan" is not a network on container: `,
 		"backend=vm\ncpus\n":                             `line 2: want key=value`,
 	} {
 		_, err := Parse([]byte(in))
@@ -523,16 +528,16 @@ func TestParseErrors(t *testing.T) {
 		}
 	}
 	// A container reads none of the VM's keys, so it does not check them.
-	s, err := Parse([]byte("cpus=abc\nmemory=2G\ndisk=0\nnested=maybe\nbackend=docker\n"))
+	s, err := Parse([]byte("cpus=abc\nmemory=2G\ndisk=0\nnested=maybe\nbackend=container\n"))
 	if err != nil || s.CPUs != 0 || s.MemMiB != 0 || s.DiskGiB != 0 || s.Nested {
-		t.Errorf("docker with bad vm keys: %+v, %v", s, err)
+		t.Errorf("container with bad vm keys: %+v, %v", s, err)
 	}
 }
 
 // HF-5: a project dir with a newline (an archive unpacked) adds no line
 // to the settings file: its comment line stays one line.
 func TestFormatDirNewline(t *testing.T) {
-	s := Settings{Backend: engine.BackendDocker, Network: engine.NetClosed}
+	s := Settings{Backend: engine.BackendContainer, Network: engine.NetClosed}
 	b := s.Format("/src/x\nnetwork=all\r\nssh_agent=true\u0085y")
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 	if !strings.HasPrefix(lines[0], "# vmchamp setup for /src/x?network=all??ssh_agent=true?y;") {

@@ -43,7 +43,7 @@ var (
 	pinned   *Endpoint
 )
 
-// UseEndpoint makes NewClient, and so the docker backend, connect to ep
+// UseEndpoint makes NewClient, and so the container backend, connect to ep
 // instead of resolving one: a helper (vmchamp internal ssh-stdio, run by ssh from
 // an editor with another environment) reaches the engine start used; a
 // command for a project the engine its settings record. restore puts
@@ -63,7 +63,7 @@ func UseEndpoint(ep Endpoint) (restore func()) {
 // endpointKey is the context key of WithEndpoint.
 type endpointKey struct{}
 
-// WithEndpoint is ctx in which NewClient and the docker backend connect
+// WithEndpoint is ctx in which NewClient and the container backend connect
 // to ep, whatever the run's engine is: a machine listed on another
 // engine (Machine.Engine).
 func WithEndpoint(ctx context.Context, ep Endpoint) context.Context {

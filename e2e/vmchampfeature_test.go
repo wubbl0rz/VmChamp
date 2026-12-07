@@ -86,7 +86,7 @@ func TestVmchampFeature(t *testing.T) {
 const innerSettings = `set -e; mkdir -p ~/inner; cd ~/inner
 k=inner-$(printf %s "$PWD" | sha256sum | cut -c1-8)
 mkdir -p ~/.config/vmchamp/projects
-printf '%s\n' name=inner distro=debian backend=docker network=internet ssh_agent=false clone=false > ~/.config/vmchamp/projects/$k.conf`
+printf '%s\n' name=inner distro=debian backend=container network=internet ssh_agent=false clone=false > ~/.config/vmchamp/projects/$k.conf`
 
 // innerStory starts m (its features with vmchamp), checks that vmchamp
 // there is the host's guest binary, and starts, uses and removes an

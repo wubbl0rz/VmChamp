@@ -26,11 +26,11 @@ func TestRouteOf(t *testing.T) {
 		{"vm with port", Machine{Backend: BackendVM, PortMappings: port, Labels: all}, sshTCP},
 		{"vm closed over vsock", Machine{Backend: BackendVM, Vsock: true, Labels: closed}, sshVsock},
 		{"vm stopped", Machine{Backend: BackendVM, Labels: filtered}, sshNone},
-		{"docker all", Machine{Backend: BackendDocker, PortMappings: port, Labels: all}, sshTCP},
-		{"docker stopped", Machine{Backend: BackendDocker, Labels: all}, sshNone},
-		{"docker filtered", Machine{Backend: BackendDocker, PortMappings: port, Labels: filtered}, sshTCP},
-		{"docker filtered, netd down", Machine{Backend: BackendDocker, Labels: filtered}, sshNone},
-		{"docker closed", Machine{Backend: BackendDocker, Labels: closed}, sshExec},
+		{"docker all", Machine{Backend: BackendContainer, PortMappings: port, Labels: all}, sshTCP},
+		{"docker stopped", Machine{Backend: BackendContainer, Labels: all}, sshNone},
+		{"docker filtered", Machine{Backend: BackendContainer, PortMappings: port, Labels: filtered}, sshTCP},
+		{"docker filtered, netd down", Machine{Backend: BackendContainer, Labels: filtered}, sshNone},
+		{"docker closed", Machine{Backend: BackendContainer, Labels: closed}, sshExec},
 	} {
 		if got := routeOf(&c.m); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)

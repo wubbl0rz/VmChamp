@@ -115,7 +115,7 @@ func TestLogsOverview(t *testing.T) {
 	}
 	writeLog(t, build, b.String())
 	var out strings.Builder
-	if err := logsOverview(&out, p, sourcesOf(engine.BackendDocker, logSources)); err != nil {
+	if err := logsOverview(&out, p, sourcesOf(engine.BackendContainer, logSources)); err != nil {
 		t.Fatal(err)
 	}
 	got := out.String()
@@ -138,7 +138,7 @@ func TestLogsOverview(t *testing.T) {
 	long := "#5 RUN echo " + strings.Repeat("QUJD", 2600)
 	writeLog(t, build, "before\n"+long+"\nafter\n")
 	out.Reset()
-	if err := logsOverview(&out, p, sourcesOf(engine.BackendDocker, logSources)); err != nil {
+	if err := logsOverview(&out, p, sourcesOf(engine.BackendContainer, logSources)); err != nil {
 		t.Fatal(err)
 	}
 	got = out.String()
@@ -169,15 +169,15 @@ func TestConsoleSource(t *testing.T) {
 		}
 		return n
 	}
-	if got := strings.Join(names(sourcesOf(engine.BackendDocker, logSources)), " "); got != "build bridge" {
+	if got := strings.Join(names(sourcesOf(engine.BackendContainer, logSources)), " "); got != "build bridge" {
 		t.Errorf("docker: %s", got)
 	}
 	if got := strings.Join(names(sourcesOf(engine.BackendVM, logSources)), " "); got != "build bridge console" {
 		t.Errorf("vm: %s", got)
 	}
 	console := logSources[len(logSources)-1]
-	if err := checkSources(p, engine.BackendDocker, []logSource{logSources[0], console}); err == nil ||
-		err.Error() != "toy is on the backend docker: only machines of the backend vm have a console log" {
+	if err := checkSources(p, engine.BackendContainer, []logSource{logSources[0], console}); err == nil ||
+		err.Error() != "toy is on the backend container: only machines of the backend vm have a console log" {
 		t.Errorf("docker --console: %v", err)
 	}
 	if err := checkSources(p, engine.BackendVM, []logSource{console}); err != nil {

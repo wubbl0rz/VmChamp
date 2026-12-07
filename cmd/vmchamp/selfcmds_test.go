@@ -34,11 +34,11 @@ func TestRebuildTargets(t *testing.T) {
 	}
 	es := []rebuildEntry{
 		mk("a", "debian", engine.BackendVM, "UTC", ""),
-		mk("b", "debian", engine.BackendVM, "UTC", ""),                            // a's base
-		mk("c", "debian", engine.BackendDocker, "UTC", ""),                        // a container's base
-		mk("d", "debian", engine.BackendVM, "Europe/Berlin", ""),                  // another timezone
-		mk("e", "fedora", engine.BackendVM, "UTC", ""),                            // never built
-		mk("f", "debian", engine.BackendDocker, "UTC", "unix:///run/podman.sock"), // c's ref, another engine
+		mk("b", "debian", engine.BackendVM, "UTC", ""),                               // a's base
+		mk("c", "debian", engine.BackendContainer, "UTC", ""),                        // a container's base
+		mk("d", "debian", engine.BackendVM, "Europe/Berlin", ""),                     // another timezone
+		mk("e", "fedora", engine.BackendVM, "UTC", ""),                               // never built
+		mk("f", "debian", engine.BackendContainer, "UTC", "unix:///run/podman.sock"), // c's ref, another engine
 	}
 	never := baseRef(es[4].p, es[4].s)
 	recorded := func(ref string) bool { return ref != never }
@@ -47,7 +47,7 @@ func TestRebuildTargets(t *testing.T) {
 	for _, tg := range ts {
 		got = append(got, tg.title()+": "+strings.Join(tg.names, " "))
 	}
-	want := []string{"debian, vm: a b", "debian, docker: c", "debian, vm: d", "debian, docker: f"}
+	want := []string{"debian, vm: a b", "debian, container: c", "debian, vm: d", "debian, container: f"}
 	if !slices.Equal(got, want) {
 		t.Errorf("targets %q, want %q", got, want)
 	}
@@ -284,7 +284,7 @@ func TestUninstallList(t *testing.T) {
 		home: "/home/u",
 		machines: []engine.Machine{
 			{Name: "vmchamp-app", Backend: engine.BackendVM, State: "running"},
-			{Name: "vmchamp-web", Backend: engine.BackendDocker, State: "exited"},
+			{Name: "vmchamp-web", Backend: engine.BackendContainer, State: "exited"},
 		},
 		images: []imageSet{{engine: "unix:///var/run/docker.sock",
 			imgs: []engine.OwnImage{{ID: "sha256:aaaaaaaaaaaaaaaa", What: "base debian", Size: 500 << 20}, {ID: "sha256:bbbbbbbbbbbbbbbb", What: "features layer", Size: 100 << 20}},
@@ -304,7 +304,7 @@ func TestUninstallList(t *testing.T) {
 	}
 	got := strings.Join(plain, "\n")
 	want := `vmchamp self uninstall removes:
-    2 machines: app (vm, running), web (docker)
+    2 machines: app (vm, running), web (container)
     image aaaaaaaaaaaa base debian, 500 MiB on unix:///var/run/docker.sock
     image bbbbbbbbbbbb features layer, 100 MiB on unix:///var/run/docker.sock
     1 boot volume on unix:///var/run/docker.sock

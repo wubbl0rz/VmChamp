@@ -60,14 +60,14 @@ func TestNewBuildKeepsMachine(t *testing.T) {
 // Another user name (vmchamp's config) outdates the machine, saying so
 // once: its hash differs too, which is no second reason.
 func TestUserNameOutdates(t *testing.T) {
-	s := &settings.Settings{Backend: engine.BackendDocker, Network: engine.NetInternet}
+	s := &settings.Settings{Backend: engine.BackendContainer, Network: engine.NetInternet}
 	p := &project.Project{Name: "app", Dir: "/src/app", User: "champ", UID: 1000, GID: 1000}
 	l := map[string]string{plan.HashLabel: machineHash(p, s, nil), userLabel: "champ"}
 	for k, v := range s.VM() {
 		l[engine.SettingLabel(k)] = v
 	}
 	l[engine.ContainerRevLabel] = engine.ContainerRev
-	m := &engine.Machine{Labels: l, Backend: engine.BackendDocker}
+	m := &engine.Machine{Labels: l, Backend: engine.BackendContainer}
 	if why, _ := replaceReasons(m, s, p.User, machineHash(p, s, nil), ""); why != nil {
 		t.Errorf("same user: %q", why)
 	}

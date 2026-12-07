@@ -37,7 +37,7 @@ func TestMachinesSection(t *testing.T) {
 	// A vm machine in network closed whose vsock device is gone.
 	ms[5].Backend, ms[5].Vsock, ms[5].VsockDown = engine.BackendVM, true, true
 	// A container in network internet whose netd is gone.
-	ms[6].Backend, ms[6].NetdDown = engine.BackendDocker, true
+	ms[6].Backend, ms[6].NetdDown = engine.BackendContainer, true
 	pr := probes{
 		dirExists: func(d string) bool { return d != "/src/my gone" },
 		sshUp:     map[string]bool{"vmchamp-web": true, "vmchamp-api": false, "vmchamp-tmp": false},
@@ -86,7 +86,7 @@ func TestMachinesSectionErrors(t *testing.T) {
 		t.Errorf("empty: %+v", s.Items)
 	}
 	// Containers count.
-	cs := []engine.Machine{{Name: "vmchamp-c", State: "stopped", Backend: engine.BackendDocker, Labels: map[string]string{engine.ScratchLabel: "true"}}}
+	cs := []engine.Machine{{Name: "vmchamp-c", State: "stopped", Backend: engine.BackendContainer, Labels: map[string]string{engine.ScratchLabel: "true"}}}
 	s = machinesSection(cs, nil, probes{})
 	if len(s.Items) != 1 || s.Items[0].Brief != "1 machine, 0 running" {
 		t.Errorf("containers: %+v", s.Items)

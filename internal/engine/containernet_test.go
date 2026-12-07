@@ -90,18 +90,18 @@ func TestContainerNetdArgs(t *testing.T) {
 func TestNetdPorts(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	netd := map[string]string{SettingLabel("network"): NetInternet}
-	m := Machine{Name: "vmchamp-p", State: "running", Labels: netd, Backend: BackendDocker}
+	m := Machine{Name: "vmchamp-p", State: "running", Labels: netd, Backend: BackendContainer}
 	netdPorts(&m, "docker:x")
 	if !m.NetdDown || m.HasSSH() || m.SSHPort() != 0 {
 		t.Errorf("running, no netd: %+v", m)
 	}
-	m = Machine{Name: "vmchamp-p", State: "stopped", Labels: netd, Backend: BackendDocker}
+	m = Machine{Name: "vmchamp-p", State: "stopped", Labels: netd, Backend: BackendContainer}
 	netdPorts(&m, "docker:x")
 	if m.NetdDown {
 		t.Errorf("stopped: %+v", m)
 	}
 	// In closed: no netd to miss, ssh by exec.
-	closed := Machine{Name: "vmchamp-c", State: "running", Backend: BackendDocker,
+	closed := Machine{Name: "vmchamp-c", State: "running", Backend: BackendContainer,
 		Labels: map[string]string{SettingLabel("network"): NetClosed}}
 	netdPorts(&closed, "docker:x")
 	if closed.NetdDown || !closed.HasSSH() || closed.SSHPort() != 0 {
@@ -114,7 +114,7 @@ func TestNetdPorts(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(run, ctrNetdPid), "1\n")
 	writeTestFile(t, filepath.Join(run, ctrSSHPort), "40000\n")
-	m = Machine{Name: "vmchamp-p", State: "running", Labels: netd, Backend: BackendDocker}
+	m = Machine{Name: "vmchamp-p", State: "running", Labels: netd, Backend: BackendContainer}
 	netdPorts(&m, "docker:x")
 	if !m.NetdDown {
 		t.Errorf("pid 1 taken for netd: %+v", m)

@@ -50,15 +50,15 @@ func TestStateOf(t *testing.T) {
 	if st.Paths["settings"] == "" || st.Paths["home"] == "" || st.Paths["bridge_log"] == "" {
 		t.Errorf("paths: %v", st.Paths)
 	}
-	s := &settings.Settings{Backend: engine.BackendDocker, Network: engine.NetAll}
-	m := &engine.Machine{Name: p.VM(), State: "exited", Backend: engine.BackendDocker,
+	s := &settings.Settings{Backend: engine.BackendContainer, Network: engine.NetAll}
+	m := &engine.Machine{Name: p.VM(), State: "exited", Backend: engine.BackendContainer,
 		Labels:       map[string]string{engine.SettingLabel("network"): engine.NetInternet},
 		PortMappings: []engine.PortMapping{{Guest: 22, Host: 40022, Protocol: "tcp"}}}
 	st, err = stateOf(p, "/home/u", s, m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.State != "stopped" || !st.Settings || st.Backend != engine.BackendDocker || st.Network != engine.NetInternet || st.SSH.Port != 40022 {
+	if st.State != "stopped" || !st.Settings || st.Backend != engine.BackendContainer || st.Network != engine.NetInternet || st.SSH.Port != 40022 {
 		t.Errorf("stopped machine: %+v", st)
 	}
 	if len(st.Outdated) == 0 {

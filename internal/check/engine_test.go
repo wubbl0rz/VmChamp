@@ -179,7 +179,7 @@ func TestEngineRefused(t *testing.T) {
 		}
 		return Item{}, false
 	}
-	if it, ok := item(engine.BackendDocker); !ok || it.Status != Fail || !strings.Contains(it.Detail, "rootless Docker is not supported") {
+	if it, ok := item(engine.BackendContainer); !ok || it.Status != Fail || !strings.Contains(it.Detail, "rootless Docker is not supported") {
 		t.Errorf("docker: %+v %v", it, ok)
 	}
 	if it, ok := item(""); !ok || it.Status != Warn {
@@ -214,12 +214,12 @@ func TestEngineVM(t *testing.T) {
 	if got := labels(s); got != "container engine, qemu builder, builder data disk, vm base disks" {
 		t.Errorf("no project: %s", got)
 	}
-	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendDocker})
+	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer})
 	// Rootful (the fake): root in the machine is root on /work.
 	if got := labels(s); got != "container engine, rootful engine" {
 		t.Errorf("docker: %s", got)
 	}
-	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendDocker, Verbose: true})
+	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer, Verbose: true})
 	if got := labels(s); got != "container engine, rootful engine, qemu builder, builder data disk, vm base disks" {
 		t.Errorf("docker verbose: %s", got)
 	}
@@ -235,14 +235,14 @@ func TestEngineUnreachable(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("DOCKER_HOST", "tcp://"+addr)
 	start := time.Now()
-	s := Engine(&Env{Ctx: context.Background(), Backend: engine.BackendDocker})
+	s := Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer})
 	it := s.Items[len(s.Items)-1]
 	if it.Status != Fail || !strings.Contains(it.Detail, "does not answer (connection refused)") || it.Hint == "" || time.Since(start) > engineTimeout+time.Second {
 		t.Errorf("got %+v after %v", it, time.Since(start))
 	}
 
 	t.Setenv("DOCKER_HOST", "ssh://me@box")
-	s = Engine(&Env{Backend: engine.BackendDocker})
+	s = Engine(&Env{Backend: engine.BackendContainer})
 	if it := s.Items[len(s.Items)-1]; it.Status != Warn || !strings.Contains(it.Detail, "not supported") {
 		t.Errorf("ssh: %+v", it)
 	}
@@ -279,7 +279,7 @@ func TestUnusableItems(t *testing.T) {
 	}{
 		{"default, denied, vm", def, deny, "vm", true, Warn, "(default socket) not usable (permission denied); builds use the qemu builder", "usermod -aG docker", true},
 		{"default, denied, no project", def, deny, "", true, Warn, "not usable (permission denied)", "sg docker", true},
-		{"default, denied, docker backend", def, deny, "docker", true, Fail, "does not answer (permission denied)", "usermod -aG docker", false},
+		{"default, denied, container backend", def, deny, "container", true, Fail, "does not answer (permission denied)", "usermod -aG docker", false},
 		{"DOCKER_HOST, denied", dh, deny, "vm", true, Fail, "($DOCKER_HOST) does not answer (permission denied)", "usermod -aG docker", false},
 		{"default, refused, vm", def, refused, "vm", true, Warn, "not usable (connection refused)", "systemctl start docker", true},
 		{"default, denied, no kvm", def, deny, "vm", false, Fail, "does not answer (permission denied)", "usermod -aG docker", false},
@@ -355,7 +355,7 @@ func TestQBuilderItems(t *testing.T) {
 // and the home (a warning), and that machines run without AppArmor (a
 // hint); a vm project nothing of it.
 func TestHostNoteItems(t *testing.T) {
-	items := hostNoteItems(engine.BackendDocker, "no apparmor", "root is root")
+	items := hostNoteItems(engine.BackendContainer, "no apparmor", "root is root")
 	if len(items) != 2 || items[0].Status != Info || items[0].Label != "AppArmor" || items[1].Status != Warn ||
 		items[1].Detail != "root is root" || !strings.Contains(items[1].Hint, "sudo no") {
 		t.Errorf("docker: %+v", items)
@@ -366,7 +366,7 @@ func TestHostNoteItems(t *testing.T) {
 	if items := hostNoteItems("", "", "root is root"); len(items) != 0 {
 		t.Errorf("no project: %+v", items)
 	}
-	if items := hostNoteItems(engine.BackendDocker, "", ""); len(items) != 0 {
+	if items := hostNoteItems(engine.BackendContainer, "", ""); len(items) != 0 {
 		t.Errorf("rootless: %+v", items)
 	}
 }

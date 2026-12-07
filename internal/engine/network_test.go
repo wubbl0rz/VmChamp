@@ -13,7 +13,7 @@ func TestLiveNetwork(t *testing.T) {
 			Labels: map[string]string{SettingLabel("network"): network}}
 	}
 	ctr := func(network string) *Machine {
-		return &Machine{Name: "vmchamp-p", Backend: BackendDocker, State: "running",
+		return &Machine{Name: "vmchamp-p", Backend: BackendContainer, State: "running",
 			Labels: map[string]string{SettingLabel("network"): network}}
 	}
 	down := ctr(NetAll)

@@ -20,9 +20,9 @@ func TestLogsMachineBackend(t *testing.T) {
 		saved, machine string // machine "": none
 		wantErr        bool
 	}{
-		{engine.BackendDocker, engine.BackendVM, false},
-		{engine.BackendVM, engine.BackendDocker, true},
-		{engine.BackendDocker, "", true},
+		{engine.BackendContainer, engine.BackendVM, false},
+		{engine.BackendVM, engine.BackendContainer, true},
+		{engine.BackendContainer, "", true},
 		{engine.BackendVM, "", false},
 	} {
 		t.Run(c.saved+"-"+c.machine, func(t *testing.T) {

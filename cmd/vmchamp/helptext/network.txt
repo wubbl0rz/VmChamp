@@ -15,7 +15,7 @@ questions, so it works from a script too.
 vmchamp network MODE changes the setting, as setup does.
 
 Between all, internet and filtered a running machine switches at
-once, on vm and on docker alike. Only the helper's rules change.
+once, on vm and on container alike. Only the helper's rules change.
 Connections the new mode refuses end; into filtered, all of them
 end. setup and start say so: "network filtered → internet, applied
 now". The machine's prompt and vmchamp-info show the new mode in a
@@ -63,7 +63,7 @@ asks the terminal.
 
 # vmchamp's own network
 In modes all, internet and filtered the machine is on vmchamp's own
-network, on vm and on docker alike. A helper on the host, vmchamp
+network, on vm and on container alike. A helper on the host, vmchamp
 netd, lets through what the mode allows. In internet that is only
 public addresses: not the LAN, not the host or its localhost. The
 bridge log names what it refused (vmchamp logs --bridge). start

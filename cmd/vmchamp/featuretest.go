@@ -83,7 +83,7 @@ func testBackends(o featuresOpts, h settings.Host) ([]string, error) {
 				return nil, fmt.Errorf("no container engine here (docker or podman): try --vm")
 			}
 		} else {
-			bs = append(bs, engine.BackendDocker)
+			bs = append(bs, engine.BackendContainer)
 		}
 	}
 	if *o.all || *o.vm {

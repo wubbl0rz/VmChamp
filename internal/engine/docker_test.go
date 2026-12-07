@@ -227,7 +227,7 @@ func TestContainerMachine(t *testing.T) {
 		Labels: map[string]string{ProjectLabel: "/p"},
 	})
 	// Its ssh port is its netd's (netdPorts), none of the engine's.
-	if m.Name != "vmchamp-p" || m.Backend != BackendDocker || !m.Running() || m.SSHPort() != 0 {
+	if m.Name != "vmchamp-p" || m.Backend != BackendContainer || !m.Running() || m.SSHPort() != 0 {
 		t.Errorf("running: %+v", m)
 	}
 	m = containerMachine(docker.APIContainers{Names: []string{"/vmchamp-p"}, State: "exited"})
@@ -306,17 +306,17 @@ func TestExitedError(t *testing.T) {
 }
 
 func TestBackendNamed(t *testing.T) {
-	for name, want := range map[string]string{"vm": BackendVM, "docker": BackendDocker} {
+	for name, want := range map[string]string{"vm": BackendVM, "container": BackendContainer} {
 		if b, err := BackendNamed(name); err != nil || b.Name() != want {
 			t.Errorf("BackendNamed(%q) = %v, %v", name, b, err)
 		}
 	}
-	for _, name := range []string{"lxc", "kvm", "smolvm", ""} {
+	for _, name := range []string{"docker", "lxc", "kvm", "smolvm", ""} {
 		if _, err := BackendNamed(name); err == nil {
 			t.Errorf("unknown backend %q must fail", name)
 		}
 	}
-	if b := BackendOf(&Machine{Backend: BackendDocker}); b.Name() != BackendDocker {
+	if b := BackendOf(&Machine{Backend: BackendContainer}); b.Name() != BackendContainer {
 		t.Errorf("BackendOf a container: %s", b.Name())
 	}
 	if b := BackendOf(&Machine{}); b.Name() != BackendVM {

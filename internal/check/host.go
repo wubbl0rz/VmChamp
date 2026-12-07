@@ -220,7 +220,7 @@ func statKVM(path string) kvmState {
 }
 
 // kvmItem: the vm backend needs /dev/kvm, read- and writable for the user. Without
-// it machines can still be containers (the docker backend): a warning.
+// it machines can still be containers (the container backend): a warning.
 func kvmItem(st kvmState) (it Item) {
 	it = Item{Status: Warn, Label: "/dev/kvm"}
 	defer func() {
@@ -229,7 +229,7 @@ func kvmItem(st kvmState) (it Item) {
 			if ui.IsCommand(it.Hint) && !strings.Contains(it.Hint, " · ") {
 				sep = " · "
 			}
-			it.Hint = strings.TrimPrefix(it.Hint+sep+"until then machines can only be containers (setup's backend docker)", sep)
+			it.Hint = strings.TrimPrefix(it.Hint+sep+"until then machines can only be containers (setup's backend container)", sep)
 		}
 	}()
 	group := st.group

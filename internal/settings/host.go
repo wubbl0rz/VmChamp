@@ -27,7 +27,7 @@ type Host struct {
 	Locale            string
 	// VMs: the vm backend runs here (engine.CanQEMU: /dev/kvm, a QEMU
 	// and virtiofsd, built in or the host's), so the machine can be a
-	// VM; else only a container (docker backend). Vsock: there is a
+	// VM; else only a container (container backend). Vsock: there is a
 	// vhost-device-vsock (engine.HasVsock), which vm's network closed
 	// needs.
 	VMs, Vsock bool

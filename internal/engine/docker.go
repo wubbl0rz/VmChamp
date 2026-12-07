@@ -21,7 +21,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// A machine of the Docker backend is a container of the host's engine
+// A machine of the container backend is a container of the host's engine
 // (NewClient: Docker, or Podman through its Docker API), made from the base
 // image in that engine: no archive, no copy. It boots systemd like a VM.
 // What only a VM can do (a disk of its own size, nested virtualization)
@@ -92,7 +92,7 @@ type DockerBackend struct {
 	ep *Endpoint // nil: the run's engine
 }
 
-// DockerBackendAt is the docker backend on the engine at ep.
+// DockerBackendAt is the container backend on the engine at ep.
 func DockerBackendAt(ep Endpoint) DockerBackend { return DockerBackend{ep: &ep} }
 
 // bind is ctx for the backend's engine (WithEndpoint).
@@ -103,7 +103,7 @@ func (b DockerBackend) bind(ctx context.Context) context.Context {
 	return WithEndpoint(ctx, *b.ep)
 }
 
-func (DockerBackend) Name() string { return BackendDocker }
+func (DockerBackend) Name() string { return BackendContainer }
 
 var (
 	dockerMu sync.Mutex
@@ -228,7 +228,7 @@ func dockerMachinesOn(ctx context.Context) ([]Machine, error) {
 // containerMachine is the Machine of container c: no ports of the
 // engine's, its ssh port is its netd's (netdPorts).
 func containerMachine(c docker.APIContainers) Machine {
-	m := Machine{Image: c.Image, Labels: c.Labels, Backend: BackendDocker, State: containerState(c.State)}
+	m := Machine{Image: c.Image, Labels: c.Labels, Backend: BackendContainer, State: containerState(c.State)}
 	if len(c.Names) > 0 {
 		m.Name = strings.TrimPrefix(c.Names[0], "/")
 	}
@@ -1305,7 +1305,7 @@ func containerUsage(s *docker.Stats, cpus float64) Usage {
 	return u
 }
 
-// Machines of the docker backend: DockerMachines, on every engine
+// Machines of the container backend: DockerMachines, on every engine
 // vmchamp knows (not only its own).
 func (DockerBackend) Machines(ctx context.Context) ([]Machine, error) { return DockerMachines(ctx) }
 

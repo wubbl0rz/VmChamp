@@ -25,7 +25,7 @@ var podmanHost = Host{CPUs: 4, MemMiB: 8192, VMs: true, Engine: true, EngineCaps
 
 // The form on rootless Podman: podman is locked with start's reason in
 // a container machine (typed: refused), choosable in a vm; switching the
-// backend to docker takes it out; on from a settings file it says it
+// backend to container takes it out; on from a settings file it says it
 // does not fit. On rootful Podman it is choosable.
 func TestFeatureRowsRootlessPodman(t *testing.T) {
 	s := Proposal(Defaults(podmanHost), podmanHost)
@@ -50,11 +50,11 @@ func TestFeatureRowsRootlessPodman(t *testing.T) {
 	if podman.Locked() != "" || podman.Note() != "p" {
 		t.Fatalf("vm: podman locked %q note %q", podman.Locked(), podman.Note())
 	}
-	if err := backend.Set("docker"); err != nil {
+	if err := backend.Set("container"); err != nil {
 		t.Fatal(err)
 	}
 	if s.Features != "build" || podman.Locked() != rootlessWhy {
-		t.Errorf("backend docker: features %q, podman locked %q", s.Features, podman.Locked())
+		t.Errorf("backend container: features %q, podman locked %q", s.Features, podman.Locked())
 	}
 	if chrome.Locked() != "" {
 		t.Errorf("chrome locked %q", chrome.Locked())
@@ -73,7 +73,7 @@ func TestFeatureRowsRootlessPodman(t *testing.T) {
 	rootful := podmanHost
 	rootful.EngineCaps.Rootless = false
 	s = Proposal(Defaults(rootful), rootful)
-	s.Backend, s.Features = engine.BackendDocker, ""
+	s.Backend, s.Features = engine.BackendContainer, ""
 	for _, r := range Rows(&s, rootful) {
 		if r.Label == "features" {
 			features = r
@@ -87,7 +87,7 @@ func TestFeatureRowsRootlessPodman(t *testing.T) {
 // The questions on rootless Podman: podman listed as not here with
 // start's reason, refused until the answer is without it.
 func TestAskFeaturesRootlessPodman(t *testing.T) {
-	s := Settings{Backend: engine.BackendDocker, Distro: "debian", Features: "build"}
+	s := Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "build"}
 	var out strings.Builder
 	got, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("podman\nchrome\n")), &out, podmanHost, s)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestAskFeaturesRootlessPodman(t *testing.T) {
 // Setup's save refuses podman in a container machine on rootless
 // Podman as start does; in a vm or on rootful Podman it saves.
 func TestSaveMisfitRootlessPodman(t *testing.T) {
-	s := Settings{Backend: engine.BackendDocker, Distro: "debian", Features: "build,podman"}
+	s := Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "build,podman"}
 	if err := s.SaveMisfit(podmanHost); err == nil || !strings.Contains(err.Error(), "feature podman does not fit a container machine on rootless Podman") {
 		t.Errorf("rootless Podman: %v", err)
 	}
@@ -133,10 +133,10 @@ func TestSudoHelpEngine(t *testing.T) {
 		podman, rootless bool
 		want             string // "": no warning
 	}{
-		{"docker", engine.BackendDocker, false, false, "careful on Docker"},
-		{"rootful podman", engine.BackendDocker, true, false, "careful on rootful Podman"},
-		{"rootless podman", engine.BackendDocker, true, true, ""},
-		{"rootless docker", engine.BackendDocker, false, true, ""},
+		{"docker", engine.BackendContainer, false, false, "careful on Docker"},
+		{"rootful podman", engine.BackendContainer, true, false, "careful on rootful Podman"},
+		{"rootless podman", engine.BackendContainer, true, true, ""},
+		{"rootless docker", engine.BackendContainer, false, true, ""},
 		{"vm", engine.BackendVM, false, false, ""},
 	} {
 		h := SudoHelp(c.backend, Host{EngineCaps: engine.EngineCaps{Podman: c.podman, Rootless: c.rootless}})

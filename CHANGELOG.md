@@ -26,6 +26,11 @@ section after the version it tags).
 
 ### Changed
 
+- **The backend `docker` is now called `container`**: the backend says
+  whether the machine is a VM or a container; the `engine` setting says
+  which engine runs the container, `docker` or `podman`. A settings file
+  with `backend = docker` is refused; run `vmchamp setup` again or change
+  it to `backend = container`.
 - **`internet` is the default network mode** on every backend; the modes
   are listed in one order everywhere.
 - **Filter groups are global only**: a group block in a project's rules

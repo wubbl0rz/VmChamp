@@ -19,7 +19,7 @@ func TestStatusEngineDown(t *testing.T) {
 	t.Setenv("DOCKER_HOST", sock)
 	path, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	conf := "backend=docker\nengine=docker\nengine_host=" + sock + "\ncpus=1\nmemory=512\n"
+	conf := "backend=container\nengine=docker\nengine_host=" + sock + "\ncpus=1\nmemory=512\n"
 	if err := os.WriteFile(path, []byte(conf), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestStatusEngineDown(t *testing.T) {
 	if code != 1 {
 		t.Errorf("exit %d, want 1", code)
 	}
-	for _, want := range []string{p.Name + "  unknown · engine " + sock + " does not answer · docker", "machine     container", "error: container engine: " + sock + " (the project's settings) does not answer"} {
+	for _, want := range []string{p.Name + "  unknown · engine " + sock + " does not answer · container", "machine     container", "error: container engine: " + sock + " (the project's settings) does not answer"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("no %q in:\n%s\nstderr:\n%s", want, stdout, stderr)
 		}
@@ -49,7 +49,7 @@ func TestUnattendedStatusEngineDown(t *testing.T) {
 	t.Setenv("DOCKER_HOST", sock)
 	path, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	conf := "backend=docker\nengine=docker\nengine_host=" + sock + "\ncpus=1\nmemory=512\n"
+	conf := "backend=container\nengine=docker\nengine_host=" + sock + "\ncpus=1\nmemory=512\n"
 	if err := os.WriteFile(path, []byte(conf), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestUnattendedStatusEngineDown(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &st); err != nil {
 		t.Fatalf("not JSON: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
 	}
-	if st.Name != p.Name || st.State != "unknown" || st.Backend != "docker" {
+	if st.Name != p.Name || st.State != "unknown" || st.Backend != "container" {
 		t.Errorf("name %q state %q backend %q, want %q unknown docker", st.Name, st.State, st.Backend, p.Name)
 	}
 	if st.Error == nil {

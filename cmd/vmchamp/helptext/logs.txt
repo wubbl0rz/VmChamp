@@ -20,7 +20,7 @@ cut, saying how much more it has.
 
 --build, --bridge and --console show only that log, in whole. On a
 terminal that goes through $PAGER, else less. --console on the
-backend docker is an error.
+backend container is an error.
 
 --path prints only the paths. For a log that rotated, its older
 part comes first.

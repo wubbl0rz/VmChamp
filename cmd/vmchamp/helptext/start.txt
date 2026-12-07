@@ -14,7 +14,7 @@ machine user has your uid and your primary group, so the files in
 /work and in the home stay yours. As root every command refuses,
 except help, completion, skill and self upgrade.
 
-The backend vm needs you in group kvm. The backend docker needs you
+The backend vm needs you in group kvm. The backend container needs you
 in group docker, or rootless Podman:
     systemctl --user enable --now podman.socket
     loginctl enable-linger $USER     # runs without a login, too
@@ -30,7 +30,7 @@ layer on it, shared by all projects with the same features.
 
 On the backend vm the image is built in a QEMU builder VM, with no
 engine needed. New machines then start from a disk made of it. On
-the backend docker the machine is a container of the image.
+the backend container the machine is a container of the image.
 
 # When the machine is outdated
 A machine is outdated when its settings changed, its features or a

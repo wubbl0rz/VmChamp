@@ -28,7 +28,7 @@ type lsMachine struct {
 	Scratch   bool   `json:"scratch"`       // a scratch machine
 	Dir       string `json:"dir,omitempty"` // the project dir; none for a scratch machine
 	State     string `json:"state"`         // running or stopped
-	Backend   string `json:"backend"`       // vm or docker
+	Backend   string `json:"backend"`       // vm or container
 	OtherUser bool   `json:"other_user,omitempty"`
 }
 

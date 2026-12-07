@@ -27,9 +27,9 @@ func TestFeatureMisfit(t *testing.T) {
 	if err := s.FeatureMisfit(requiresHost.RequiresOf); err != nil {
 		t.Errorf("vm: %v", err)
 	}
-	s.Backend = engine.BackendDocker
+	s.Backend = engine.BackendContainer
 	if err := s.FeatureMisfit(requiresHost.RequiresOf); err == nil || !strings.Contains(err.Error(), "feature docker") || !strings.Contains(err.Error(), dockerWhy) {
-		t.Errorf("docker on docker: %v", err)
+		t.Errorf("docker on container: %v", err)
 	}
 	s.Features = "fed"
 	if err := s.FeatureMisfit(requiresHost.RequiresOf); err == nil || !strings.Contains(err.Error(), "only on fedora") {
@@ -59,7 +59,7 @@ func TestFeatureMisfit(t *testing.T) {
 	}
 }
 
-// The form: docker is dimmed with the reason on backend docker (it
+// The form: docker is dimmed with the reason on backend container (it
 // cannot be switched on, typed it is refused); changing the backend or
 // the Linux takes out what no longer fits; one on from the file that
 // does not fit says so.
@@ -91,14 +91,14 @@ func TestFeatureRowsRequires(t *testing.T) {
 	if fed.Locked() != "only on fedora" {
 		t.Errorf("fed on debian: %q", fed.Locked())
 	}
-	if err := backend.Set("docker"); err != nil {
+	if err := backend.Set("container"); err != nil {
 		t.Fatal(err)
 	}
 	if s.Features != "build" || docker.Locked() != dockerWhy {
-		t.Errorf("backend docker: features %q, docker locked %q", s.Features, docker.Locked())
+		t.Errorf("backend container: features %q, docker locked %q", s.Features, docker.Locked())
 	}
 	if err := features.Set("build docker"); err == nil || !strings.Contains(err.Error(), dockerWhy) || s.Features != "build" {
-		t.Errorf("typed docker on docker: %v, %q", err, s.Features)
+		t.Errorf("typed docker on container: %v, %q", err, s.Features)
 	}
 	// From a settings file: on where it does not fit.
 	s.Features = "docker"
@@ -123,10 +123,10 @@ func TestFeatureRowsRequires(t *testing.T) {
 	}
 }
 
-// The questions: docker refused on backend docker until the answer is
+// The questions: docker refused on backend container until the answer is
 // without it.
 func TestAskFeaturesRequires(t *testing.T) {
-	s := Settings{Backend: engine.BackendDocker, Distro: "debian", Features: "build"}
+	s := Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "build"}
 	var out strings.Builder
 	got, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("docker\npodman\n")), &out, requiresHost, s)
 	if err != nil {

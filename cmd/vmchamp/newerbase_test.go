@@ -62,7 +62,7 @@ func TestOfferNewerBase(t *testing.T) {
 	t.Cleanup(func() { canAsk = old; stdin = bufio.NewReader(strings.NewReader("")) })
 	canAsk = func() bool { return true }
 	p := project.Scratch("nb")
-	m := &engine.Machine{Name: p.VM(), State: "exited", Backend: engine.BackendDocker,
+	m := &engine.Machine{Name: p.VM(), State: "exited", Backend: engine.BackendContainer,
 		Labels: map[string]string{engineLabel: eng, refLabel: ref, imageLabel: "img1"}}
 	task := ui.NewTask("t", time.Now())
 	defer task.Stop()

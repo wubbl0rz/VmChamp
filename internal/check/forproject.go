@@ -15,7 +15,7 @@ const projectDialTimeout = 2 * time.Second
 
 // ForProject is what of the host touches the project's machine, for
 // vmchamp status: on vm /dev/kvm and virtiofsd's sandbox; network closed
-// without what it needs (engine.ClosedNeeds); on docker what the machine's engine says
+// without what it needs (engine.ClosedNeeds); on container what the machine's engine says
 // of its host (tun, SELinux, rootful); the free space where its files
 // go (a statfs, no walk); and the machine itself (e.Machine): its sshd,
 // netd and vsock device. Only problems, Warn and Fail (verbose also
@@ -37,7 +37,7 @@ func ForProject(e *Env) Section {
 		}, func() []Item {
 			return []Item{sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), true)}
 		})
-	case engine.BackendDocker:
+	case engine.BackendContainer:
 		parts = append(parts, func() []Item { return engineNoteItems(e) })
 	}
 	parts = append(parts, func() []Item {

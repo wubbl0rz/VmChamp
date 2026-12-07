@@ -101,7 +101,7 @@ func TestFilterGroupsNoProject(t *testing.T) {
 	}
 	set, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(set), 0o700)
-	os.WriteFile(set, []byte("backend=docker\n"), 0o600)
+	os.WriteFile(set, []byte("backend=container\n"), 0o600)
 	if err := isProject(p); err != nil {
 		t.Errorf("a project: %v", err)
 	}

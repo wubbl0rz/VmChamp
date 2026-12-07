@@ -19,7 +19,7 @@ func TestResizable(t *testing.T) {
 		backend, keys string
 	}{
 		{BackendVM, "cpus memory disk nested network"},
-		{BackendDocker, "network"},
+		{BackendContainer, "network"},
 	} {
 		var got []string
 		for _, k := range []string{"cpus", "memory", "disk", "nested", "network", "clone", "persist"} {
@@ -39,8 +39,8 @@ func TestNetworks(t *testing.T) {
 		vsock   bool
 		want    string
 	}{
-		{BackendDocker, false, "all internet filtered closed"},
-		{BackendDocker, true, "all internet filtered closed"},
+		{BackendContainer, false, "all internet filtered closed"},
+		{BackendContainer, true, "all internet filtered closed"},
 		{BackendVM, true, "all internet filtered closed"},
 		{BackendVM, false, "all internet filtered"},
 	} {
@@ -48,7 +48,7 @@ func TestNetworks(t *testing.T) {
 			t.Errorf("%s vsock %v: %s, want %s", tc.backend, tc.vsock, got, tc.want)
 		}
 	}
-	if DefaultNetwork(BackendVM) != NetInternet || DefaultNetwork(BackendDocker) != NetInternet {
+	if DefaultNetwork(BackendVM) != NetInternet || DefaultNetwork(BackendContainer) != NetInternet {
 		t.Error("DefaultNetwork")
 	}
 }

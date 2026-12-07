@@ -15,8 +15,8 @@ import (
 // container of the host's engine (Docker, Podman), for hosts that
 // cannot. Both boot the same base image with systemd.
 const (
-	BackendVM     = "vm"
-	BackendDocker = "docker"
+	BackendVM        = "vm"
+	BackendContainer = "container"
 )
 
 // allBackends are all backends, in the order setup offers them (the
@@ -157,7 +157,7 @@ func OwnMachine(m *Machine, settingsDir string) bool {
 // BackendOf is the backend m runs on: vm unless it is a container, on
 // the engine it was listed on.
 func BackendOf(m *Machine) Backend {
-	if m.Backend == BackendDocker {
+	if m.Backend == BackendContainer {
 		if m.Engine.Host != "" {
 			return DockerBackendAt(m.Engine)
 		}
