@@ -53,6 +53,9 @@ section after the version it tags).
 - **`self status --verbose`** shows the note that the engine runs outside
   this container again.
 - A race in the signal handling.
+- **The port of a machine's ssh forward is its own**: another local
+  process could bind it too (with SO_REUSEADDR) and take it over before
+  vmchamp listened on it.
 
 ### Internal
 

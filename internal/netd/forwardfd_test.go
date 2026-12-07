@@ -41,6 +41,19 @@ func TestBindLoopbackHeld(t *testing.T) {
 		g.Close()
 		t.Error("bound twice")
 	}
+	// Nor any socket with SO_REUSEADDR (Linux shares a port among
+	// sockets that bound it with SO_REUSEADDR and do not listen).
+	s, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(s)
+	if err := syscall.SetsockoptInt(s, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Bind(s, &syscall.SockaddrInet4{Port: port, Addr: [4]byte{127, 0, 0, 1}}); err == nil {
+		t.Error("another socket with SO_REUSEADDR bound the port")
+	}
 }
 
 // A container's netd killed and started again on its port (the bridge):
