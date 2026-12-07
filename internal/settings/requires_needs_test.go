@@ -18,7 +18,7 @@ const innerNeeds = "needs docker or podman, or nested"
 // needsbuild (build).
 var needsHost = Host{CPUs: 4, MemMiB: 8192, VMs: true, Engine: true, Features: []FeatureChoice{
 	{Name: "build", Summary: "b"},
-	{Name: "docker", Summary: "d", Requires: &guest.Requires{Backend: []string{"vm"}, Hint: "in a container take podman (docker as its alias)"}},
+	{Name: "docker", Summary: "d", Requires: &guest.Requires{Kind: []string{"vm"}, Hint: "in a container take podman (docker as its alias)"}},
 	{Name: "kvmonly", Summary: "k", Requires: &guest.Requires{KVM: true}},
 	{Name: "needsbuild", Summary: "n", Requires: &guest.Requires{Features: []string{"build"}}},
 	{Name: "podman", Summary: "p"},

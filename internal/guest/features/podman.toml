@@ -9,7 +9,7 @@ summary = "rootless Podman for the user, storage on the machine disk"
 [requires]
 userns = true
 setuid = true
-unfit = [{ backend = ["docker"], linux = ["alma8"], why = "EL 8's runc and crun cannot run its containers in a container machine; take alma9 or newer, or the vm backend" }]
+unfit = [{ kind = ["container"], linux = ["alma8"], why = "EL 8's runc and crun cannot run its containers in a container machine; take alma9 or newer, or the vm backend" }]
 
 # nftables: netavark's bridge networks (the API's default network,
 # which a build through the Docker API uses: an inner vmchamp's) run

@@ -14,8 +14,8 @@ import (
 const projectDialTimeout = 2 * time.Second
 
 // ForProject is what of the host touches the project's machine, for
-// vmchamp status: on vm /dev/kvm, virtiofsd's sandbox and network closed
-// without vhost-device-vsock; on docker what the machine's engine says
+// vmchamp status: on vm /dev/kvm and virtiofsd's sandbox; network closed
+// without what it needs (engine.ClosedNeeds); on docker what the machine's engine says
 // of its host (tun, SELinux, rootful); the free space where its files
 // go (a statfs, no walk); and the machine itself (e.Machine): its sshd,
 // netd and vsock device. Only problems, Warn and Fail (verbose also
@@ -36,16 +36,22 @@ func ForProject(e *Env) Section {
 			return []Item{kvmItem(st)}
 		}, func() []Item {
 			return []Item{sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), true)}
-		}, func() []Item {
-			s, _ := settingsItem(e.Project)
-			if it, ok := networkItem(s, engine.VMNetworkOK); ok {
-				return []Item{it}
-			}
-			return nil
 		})
 	case engine.BackendDocker:
 		parts = append(parts, func() []Item { return engineNoteItems(e) })
 	}
+	parts = append(parts, func() []Item {
+		// Only settings of the machine's backend (e.Backend): with
+		// another one (setup changed it), start makes a new machine.
+		s, _ := settingsItem(e.Project)
+		if s == nil || s.Backend != e.Backend {
+			return nil
+		}
+		if it, ok := networkItem(s, engine.NetworkOK); ok {
+			return []Item{it}
+		}
+		return nil
+	})
 	parts = append(parts, func() []Item { return projectFreeItems(e) })
 	if m := e.Machine; m != nil {
 		parts = append(parts, func() []Item {
@@ -104,14 +110,14 @@ func engineNoteItems(e *Env) []Item {
 		items = append(items, Item{Status: Warn, Label: "SELinux", Detail: d, Hint: "for a machine SELinux confines, use the vm backend"})
 	}
 	apparmor, rootful := engine.HostNotes(cli)
-	return append(items, hostNoteItems(engine.BackendDocker, apparmor, rootful)...)
+	return append(items, hostNoteItems(e.Backend, apparmor, rootful)...)
 }
 
 // projectFreeItems is the free space where the project's files go: the
 // cache dir (a vm machine's disk) and its home's dir.
 func projectFreeItems(e *Env) []Item {
 	var places []place
-	if e.Backend == engine.BackendVM {
+	if engine.CapsOf(e.Backend).HostDisk {
 		if cache, err := project.CacheDir(); err == nil {
 			places = append(places, place{"cache", cache})
 		}

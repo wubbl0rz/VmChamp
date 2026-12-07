@@ -44,7 +44,7 @@ func TestNetworks(t *testing.T) {
 		{BackendVM, true, "all internet filtered closed"},
 		{BackendVM, false, "all internet filtered"},
 	} {
-		if got := strings.Join(Networks(tc.backend, tc.vsock), " "); got != tc.want {
+		if got := strings.Join(CapsOf(tc.backend).Networks(tc.vsock), " "); got != tc.want {
 			t.Errorf("%s vsock %v: %s, want %s", tc.backend, tc.vsock, got, tc.want)
 		}
 	}

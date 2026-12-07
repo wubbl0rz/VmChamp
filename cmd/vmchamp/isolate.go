@@ -331,7 +331,9 @@ type isolationReport struct {
 	egress  int    // plan.EgressProbe's code, -1: it could not run
 	leaked  string // what got out, for egress 1
 	netMode string // the container's network mode, docker only; "" else
-	docker  bool
+	// docker: closed by its engine's network "none" (Caps.ClosedVia
+	// ClosedExec), which netMode is checked against.
+	docker bool
 }
 
 // statusTimeout bounds each of status's probes of the isolation.
@@ -340,7 +342,7 @@ const statusTimeout = 10 * time.Second
 // probeIsolation finds out isolationReport for p's running machine m,
 // the probes in parallel.
 func probeIsolation(ctx context.Context, p *project.Project, m *engine.Machine) isolationReport {
-	r := isolationReport{egress: -1, docker: m.Backend == engine.BackendDocker}
+	r := isolationReport{egress: -1, docker: m.Caps().ClosedVia == engine.ClosedExec}
 	b := engine.BackendOf(m)
 	var wg sync.WaitGroup
 	var probed int

@@ -18,7 +18,7 @@ import (
 // clockBackend answers vmchamp internal guest settime as a machine whose clock
 // is off by off, and records the command and its user.
 type clockBackend struct {
-	engine.Backend
+	fakeBase
 	off  time.Duration
 	argv []string
 	user string

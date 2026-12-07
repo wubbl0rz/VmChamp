@@ -246,7 +246,7 @@ func TestDistro(t *testing.T) {
 func TestAskContainer(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384, GitName: "M", GitEmail: "m@x"}
 	cur := Defaults(h)
-	if cur.Backend != engine.BackendDocker || !cur.Container() {
+	if cur.Backend != engine.BackendDocker || len(cur.Sizes()) != 0 {
 		t.Fatalf("Defaults without VMs: %+v", cur)
 	}
 	// linux: Enter (no size: a container has none); network: internet.
@@ -276,7 +276,7 @@ func TestAskContainer(t *testing.T) {
 	// Saved for a VM, on a host without: a container is proposed.
 	vm := cur
 	vm.Backend = engine.BackendVM
-	if p := Proposal(vm, h); !p.Container() {
+	if p := Proposal(vm, h); len(p.Sizes()) != 0 {
 		t.Errorf("Proposal without VMs: %+v", p)
 	}
 	// With VMs: vm by default, docker when asked for.
@@ -285,7 +285,7 @@ func TestAskContainer(t *testing.T) {
 		t.Errorf("Defaults with VMs: %+v", d)
 	}
 	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("lxc\ndocker\n")), io.Discard, Defaults(h), h)
-	if err != nil || !s.Container() {
+	if err != nil || len(s.Sizes()) != 0 {
 		t.Errorf("asked for docker: %+v, %v", s, err)
 	}
 	// Neither VMs nor an engine: setup says so first, on Engine alone not.
@@ -344,7 +344,7 @@ func TestCloneID(t *testing.T) {
 // what applies to it.
 func TestBackend(t *testing.T) {
 	s, err := Parse([]byte("backend=docker\ncpus=2\nmemory=4096\ndisk=50\nnested=true\n"))
-	if err != nil || !s.Container() {
+	if err != nil || len(s.Sizes()) != 0 {
 		t.Fatalf("docker: %+v, %v", s, err)
 	}
 	// What applies only to a VM is neither kept nor saved for a container.
@@ -370,7 +370,7 @@ func TestBackend(t *testing.T) {
 	if _, err := Parse([]byte("backend=vm\n")); err == nil {
 		t.Error("vm without a size must fail")
 	}
-	if s, err := Parse([]byte("backend=vm\ncpus=1\nmemory=512\n")); err != nil || s.Backend != engine.BackendVM || s.Container() {
+	if s, err := Parse([]byte("backend=vm\ncpus=1\nmemory=512\n")); err != nil || s.Backend != engine.BackendVM || len(s.Sizes()) == 0 {
 		t.Errorf("vm: %+v, %v", s, err)
 	}
 	// kvm (smolvm's) is gone: no backend like any other.
@@ -392,9 +392,9 @@ func TestBackend(t *testing.T) {
 // unknown one says what to do about it.
 func TestNetwork(t *testing.T) {
 	for _, b := range []string{engine.BackendVM, engine.BackendDocker} {
-		for _, n := range engine.Networks(b, true) {
+		for _, n := range engine.CapsOf(b).Networks(true) {
 			s := Settings{Distro: plan.Distros[0].Name, Backend: b, CPUs: 1, MemMiB: 512, DiskGiB: 20, Network: n}
-			if s.Container() {
+			if len(s.Sizes()) == 0 {
 				s.CPUs, s.MemMiB, s.DiskGiB = 0, 0, 0
 			}
 			got, err := Parse(s.Format("/p"))

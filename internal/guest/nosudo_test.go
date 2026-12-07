@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const noSudoInfo = "name=smol\nuser=max\nbackend=vm\nnetwork=internet\nhost_alias=\nsudo=no\n"
+const noSudoInfo = "name=smol\nuser=max\nkind=vm\nkernel=own\nnetwork=internet\nhost_alias=\nsudo=no\n"
 
 // vmchamp-info says whether the user has sudo: Setup's sudo=no, else yes.
 func TestInfoSudo(t *testing.T) {

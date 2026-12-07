@@ -97,14 +97,14 @@ func TestCatalogUserFeatures(t *testing.T) {
 	if c["search"] == nil || !c["search"].User || c["docker"] == nil {
 		t.Fatalf("catalog %v", c)
 	}
-	avail, own := availableFeatures(map[string]AppliedFeature{"build": {}}, "vm", "debian")
+	avail, own := availableFeatures(map[string]AppliedFeature{"build": {}}, Machine{Kind: KindVM, Distro: "debian", CanKVM: true})
 	if !slices.Contains(avail, "search") || !slices.Contains(avail, "docker") || !slices.Contains(avail, "vmchamp") ||
 		slices.Contains(avail, "build") || !slices.Equal(own, []string{"search"}) {
 		t.Errorf("available %v, own %v", avail, own)
 	}
 	// A container machine: not what can never be there (docker and
 	// vmchamp are vm only), as setup checks it.
-	avail, _ = availableFeatures(map[string]AppliedFeature{"build": {}}, "docker", "debian")
+	avail, _ = availableFeatures(map[string]AppliedFeature{"build": {}}, Machine{Kind: KindContainer, Distro: "debian"})
 	if slices.Contains(avail, "docker") || slices.Contains(avail, "vmchamp") || !slices.Contains(avail, "podman") || !slices.Contains(avail, "search") {
 		t.Errorf("container: available %v", avail)
 	}

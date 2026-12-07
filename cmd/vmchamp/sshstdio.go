@@ -138,7 +138,7 @@ func sshStdioCommand(m *engine.Machine) string {
 	if env := dirsEnv(); len(env) > 0 {
 		argv = append(append([]string{"env"}, env...), argv...)
 	}
-	if m.Backend != engine.BackendDocker {
+	if !m.Caps().HostEngine {
 		return runcfg.ProxyCommand(append(argv, m.Name)...)
 	}
 	engine.RememberEngine(m) // for ssh-stdio's fast path

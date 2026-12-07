@@ -16,8 +16,10 @@ import (
 func TestInfoMatchesGuest(t *testing.T) {
 	for _, c := range [][2]string{
 		{InfoFile, guest.InfoFile},
-		{InfoBackendVM, guest.InfoBackendVM},
-		{InfoBackendContainer, guest.InfoBackendContainer},
+		{InfoKindVM, guest.KindVM},
+		{InfoKindContainer, guest.KindContainer},
+		{kernelText(true), guest.InfoKernelOwn},
+		{kernelText(false), guest.InfoKernelHost},
 		{hostnameFile, guest.HostnameFile},
 		{ThemeFile, guest.ThemeFile},
 	} {
@@ -25,7 +27,7 @@ func TestInfoMatchesGuest(t *testing.T) {
 			t.Errorf("plan %q, guest %q", c[0], c[1])
 		}
 	}
-	for _, k := range []string{guest.InfoName, guest.InfoUser, guest.InfoBackend, guest.InfoNetwork, guest.InfoHostAlias, guest.InfoSudo, guest.InfoMountKey} {
+	for _, k := range []string{guest.InfoName, guest.InfoUser, guest.InfoKind, guest.InfoKernel, guest.InfoNetwork, guest.InfoHostAlias, guest.InfoSudo, guest.InfoMountKey} {
 		found := false
 		for _, l := range infoSetup(Machine{Mounts: []InfoMount{{}}}) {
 			found = found || strings.Contains(l, "'"+k+"=")
@@ -130,20 +132,23 @@ func TestInfoScript(t *testing.T) {
 func TestSetupInfo(t *testing.T) {
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "my-proj",
-		Name: "my_proj", Backend: InfoBackendVM, Linux: "debian-oldstable", Network: "all", HostAlias: "10.0.2.254",
+		Name: "my_proj", Kind: InfoKindVM, OwnKernel: true, CanNest: true, Linux: "debian-oldstable", Network: "all", HostAlias: "10.0.2.254",
 		Mounts: []InfoMount{{"/work"}, {"/home/vmchamp-nobody"}}}
 	m.run(mc)
-	want := "name=my_proj\nuser=vmchamp-nobody\nbackend=vm\nlinux=debian-oldstable\nnetwork=all\nhost_alias=10.0.2.254\nsudo=yes\ntheme=\nnested=no\nmount=/work\nmount=/home/vmchamp-nobody\n"
+	want := "name=my_proj\nuser=vmchamp-nobody\nkind=vm\nkernel=own\nlinux=debian-oldstable\nnetwork=all\nhost_alias=10.0.2.254\nsudo=yes\ntheme=\nnested=no\nmount=/work\nmount=/home/vmchamp-nobody\n"
 	if got := m.read("vmchamp/machine"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	mc.Backend, mc.Network, mc.HostAlias, mc.Name, mc.Mounts, mc.NoSudo, mc.Theme = InfoBackendContainer, "filtered", "", "a\nb", nil, true, "light"
+	no := false
+	mc.Kind, mc.OwnKernel, mc.CanNest, mc.UserNS = InfoKindContainer, false, false, &no
+	mc.Network, mc.HostAlias, mc.Name, mc.Mounts, mc.NoSudo, mc.Theme = "filtered", "", "a\nb", nil, true, "light"
 	m.run(mc)
-	want = "name=ab\nuser=vmchamp-nobody\nbackend=container\nlinux=debian-oldstable\nnetwork=filtered\nhost_alias=\nsudo=no\ntheme=light\nuserns=no\n"
+	want = "name=ab\nuser=vmchamp-nobody\nkind=container\nkernel=host\nlinux=debian-oldstable\nnetwork=filtered\nhost_alias=\nsudo=no\ntheme=light\nuserns=no\n"
 	if got := m.read("vmchamp/machine"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	mc.UserNS = true
+	yes := true
+	mc.UserNS = &yes
 	m.run(mc)
 	want = strings.Replace(want, "userns=no", "userns=yes", 1)
 	if got := m.read("vmchamp/machine"); got != want {

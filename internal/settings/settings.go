@@ -126,36 +126,50 @@ func (s *Settings) Image() plan.Host {
 	return plan.Host{GitName: s.GitName, GitEmail: s.GitEmail, Timezone: s.Timezone, Locale: s.Locale}
 }
 
-// Container tells whether the machine is a container (the docker
-// backend), not a VM.
-func (s *Settings) Container() bool { return s.Backend == engine.BackendDocker }
+// Sizes are the size settings s's backend takes (Caps.Sizes): a vm's
+// cpus, memory, disk, nested and balloon; a container's none, it takes
+// what the host has.
+func (s *Settings) Sizes() engine.SizeSet { return engine.CapsOf(s.Backend).Sizes }
+
+// OnEngine tells whether the machine is a container of a container
+// engine (Caps.HostEngine), which the settings' engine keys record.
+func (s *Settings) OnEngine() bool { return engine.CapsOf(s.Backend).HostEngine }
 
 // VM is what of s the backend fixes when it creates the machine, named
 // and valued like engine.SettingLabel records it (memory in MiB): changing
-// it means a new machine, from the same image. A container has only what
-// applies to it: no size, it takes what the host has.
+// it means a new machine, from the same image, but for what Resize
+// changes (engine.Resizable). The sizes only those its backend takes
+// (Sizes): a container has none, it takes what the host has.
 func (s *Settings) VM() map[string]string {
-	if s.Container() {
-		return map[string]string{
-			"network":  s.Network,
-			"clone":    strconv.FormatBool(s.Clone),
-			"persist":  "true",
-			"sudo":     strconv.FormatBool(!s.NoSudo),
-			"features": s.Features,
-		}
-	}
-	return map[string]string{
+	vm := map[string]string{
 		"features": s.Features,
-		"cpus":     strconv.Itoa(s.CPUs),
-		"memory":   strconv.Itoa(s.MemMiB),
-		"disk":     strconv.Itoa(s.DiskGiB),
-		"nested":   strconv.FormatBool(s.Nested),
-		"balloon":  strconv.FormatBool(s.Balloon),
 		"network":  s.Network,
 		"clone":    strconv.FormatBool(s.Clone),
 		"persist":  "true", // the home is always on the host
 		"sudo":     strconv.FormatBool(!s.NoSudo),
 	}
+	for _, k := range s.Sizes() {
+		vm[k] = s.sizeValue(k)
+	}
+	return vm
+}
+
+// sizeValue is s's size setting k (engine.SizeCPUs, ...) as VM and
+// engine.SettingLabel have it.
+func (s *Settings) sizeValue(k string) string {
+	switch k {
+	case engine.SizeCPUs:
+		return strconv.Itoa(s.CPUs)
+	case engine.SizeMemory:
+		return strconv.Itoa(s.MemMiB)
+	case engine.SizeDisk:
+		return strconv.Itoa(s.DiskGiB)
+	case engine.SizeNested:
+		return strconv.FormatBool(s.Nested)
+	case engine.SizeBalloon:
+		return strconv.FormatBool(s.Balloon)
+	}
+	return ""
 }
 
 // Load reads path; a missing file is nil without error (setup has not run).
@@ -194,7 +208,7 @@ func (s *Settings) Format(dir string) []byte {
 	}, dir)
 	fmt.Fprintf(&b, "# vmchamp setup for %s; change it with: vmchamp setup\n", dir)
 	for _, kv := range s.pairs() {
-		if s.Container() && vmKeys[kv[0]] || !s.Container() && engineKeys[kv[0]] {
+		if sizeKeys[kv[0]] && !s.Sizes().Has(kv[0]) || !s.OnEngine() && engineKeys[kv[0]] {
 			continue
 		}
 		if engineKeys[kv[0]] && kv[1] == "" {
@@ -224,9 +238,10 @@ func unknownKey() error {
 		strings.Join(known, ", "), version.String())
 }
 
-// vmKeys are the keys of what applies only to a VM: a container's
-// settings neither save nor read them.
-var vmKeys = map[string]bool{"cpus": true, "memory": true, "disk": true, "nested": true, "balloon": true}
+// sizeKeys are the keys of the size settings (engine.SizeCPUs, ...):
+// the settings of a backend without one (Caps.Sizes; a container has
+// none) neither save nor read it.
+var sizeKeys = map[string]bool{engine.SizeCPUs: true, engine.SizeMemory: true, engine.SizeDisk: true, engine.SizeNested: true, engine.SizeBalloon: true}
 
 // engineKeys are the keys of what applies only to a container: the
 // engine it is on.
@@ -256,22 +271,28 @@ func (s *Settings) pairs() [][2]string {
 	}
 }
 
-// canVM tells whether the vm backend runs here (engine.CanQEMU); a var
+// canVM tells whether VMs (Caps.Kind KindVM) run here (engine.CanQEMU); a var
 // for tests.
 var canVM = engine.CanQEMU
 
 // Parse reads key=value lines; # starts a comment line. An unknown key
 // is refused (unknownKey): a newer vmchamp may have written it, which an
 // older one must not drop. Missing ones are zero;
-// for a container the VM's keys (vmKeys) are not checked either. backend
+// the size keys a backend does not take (sizeKeys, Caps.Sizes; a
+// container none) are not checked either. backend
 // vm is refused where it does not run (canVM), saying why.
 func Parse(b []byte) (*Settings, error) {
 	// balloon: on unless it says otherwise.
 	s := &Settings{Balloon: true}
 	netLine := 0
-	// vmErr is the first error in what applies only to a VM (vmKeys):
-	// the backend, maybe on a later line, says whether it counts.
-	var vmErr error
+	// sizeErrs are the errors in the size settings (sizeKeys), in
+	// their order: the backend, maybe on a later line, says whether
+	// they count (Caps.Sizes).
+	type sizeErr struct {
+		key string
+		err error
+	}
+	var sizeErrs []sizeErr
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for n := 1; sc.Scan(); n++ {
 		line := strings.TrimSpace(sc.Text())
@@ -300,7 +321,7 @@ func Parse(b []byte) (*Settings, error) {
 			switch {
 			case !slices.Contains(engine.Backends, v):
 				err = fmt.Errorf("%q is not a backend: %s", v, strings.Join(engine.Backends, ", "))
-			case v == engine.BackendVM && !canVM():
+			case engine.CapsOf(v).Kind == engine.KindVM && !canVM():
 				err = fmt.Errorf("%s is not available on this host (%s)", v, engine.NoVMsReason())
 			}
 			s.Backend = v
@@ -353,10 +374,8 @@ func Parse(b []byte) (*Settings, error) {
 			err = unknownKey()
 		}
 		switch {
-		case err != nil && vmKeys[k]:
-			if vmErr == nil {
-				vmErr = fmt.Errorf("line %d: %s: %v", n, k, err)
-			}
+		case err != nil && sizeKeys[k]:
+			sizeErrs = append(sizeErrs, sizeErr{k, fmt.Errorf("line %d: %s: %v", n, k, err)})
 		case err != nil:
 			return nil, fmt.Errorf("line %d: %s: %v", n, k, err)
 		}
@@ -364,30 +383,36 @@ func Parse(b []byte) (*Settings, error) {
 	if s.Backend == "" {
 		return nil, errors.New("backend is missing")
 	}
-	ns := strings.Join(engine.Networks(s.Backend, true), ", ")
+	nets := engine.CapsOf(s.Backend).Networks(true)
+	ns := strings.Join(nets, ", ")
 	switch {
 	case s.Network == "":
 		s.Network = engine.DefaultNetwork(s.Backend)
-	case !slices.Contains(engine.Networks(s.Backend, true), s.Network):
+	case !slices.Contains(nets, s.Network):
 		// vsock true: start says what the host lacks for a mode.
 		return nil, fmt.Errorf("line %d: network: %q is not a network on %s: %s", netLine, s.Network, s.Backend, ns)
 	}
-	if !s.Container() {
+	if !s.OnEngine() {
 		s.Engine, s.EngineHost = "", ""
 	}
-	if s.Container() {
-		// What applies only to a VM is not a container's.
-		s.CPUs, s.MemMiB, s.DiskGiB, s.Nested, s.Balloon = 0, 0, 0, false, false
-		return s, sc.Err()
+	// A size the backend does not take is not its machine's (a
+	// container has none).
+	sz := s.Sizes()
+	for k := range sizeKeys {
+		if !sz.Has(k) {
+			s.setZero(k)
+		}
 	}
-	if vmErr != nil {
-		return nil, vmErr
+	for _, e := range sizeErrs {
+		if sz.Has(e.key) {
+			return nil, e.err
+		}
 	}
 	var missing []string
-	if s.CPUs == 0 {
+	if sz.Has(engine.SizeCPUs) && s.CPUs == 0 {
 		missing = append(missing, "cpus")
 	}
-	if s.MemMiB == 0 {
+	if sz.Has(engine.SizeMemory) && s.MemMiB == 0 {
 		missing = append(missing, "memory")
 	}
 	switch len(missing) {
@@ -396,10 +421,26 @@ func Parse(b []byte) (*Settings, error) {
 	case 2:
 		return nil, errors.New("cpus and memory are missing")
 	}
-	if s.DiskGiB == 0 {
+	if sz.Has(engine.SizeDisk) && s.DiskGiB == 0 {
 		s.DiskGiB = DefaultDiskGiB // settings from before it was asked
 	}
 	return s, sc.Err()
+}
+
+// setZero sets s's size setting k (sizeKeys) to its zero value.
+func (s *Settings) setZero(k string) {
+	switch k {
+	case engine.SizeCPUs:
+		s.CPUs = 0
+	case engine.SizeMemory:
+		s.MemMiB = 0
+	case engine.SizeDisk:
+		s.DiskGiB = 0
+	case engine.SizeNested:
+		s.Nested = false
+	case engine.SizeBalloon:
+		s.Balloon = false
+	}
 }
 
 // Clipboard is what vmchamp-copy in the machine may do with the host's
@@ -470,8 +511,8 @@ func (s *Settings) FeatureMisfit(of guest.Lookup) error {
 	m := s.Machine()
 	for _, n := range s.FeatureNames() {
 		r, _ := of(n)
-		if why := r.Possible(m.Backend, m.Distro, of); why != "" {
-			return fmt.Errorf("feature %s does not fit this machine (backend %s, linux %s): %s; turn it off, or change backend or linux, in vmchamp setup", n, m.Backend, m.Distro, why)
+		if why := r.Possible(m, of); why != "" {
+			return fmt.Errorf("feature %s does not fit this machine (backend %s, linux %s): %s; turn it off, or change backend or linux, in vmchamp setup", n, s.Backend, m.Distro, why)
 		}
 		if why := r.Missing(m, of); why != "" {
 			return fmt.Errorf("feature %s %s; turn on what it needs, or turn %s off, in vmchamp setup", n, why, n)
@@ -483,17 +524,18 @@ func (s *Settings) FeatureMisfit(of guest.Lookup) error {
 // NestedContainersMisfit says why a feature of s for rootless
 // containers in the machine (it needs user namespaces and setuid
 // helpers: podman's subordinate ids, guest.Requires) cannot work in s's
-// container machine, nil if it can or s is a vm: on a rootless Podman
-// engine (rootlessPodman) the machine's user namespace has no ids left
-// to map. (alma8, where EL 8's runc and crun cannot either, says so in
-// the podman feature's requires: unfit.) of looks a feature's up.
-func (s *Settings) NestedContainersMisfit(of guest.Lookup, rootlessPodman bool) error {
-	if s.Backend != engine.BackendDocker {
+// container machine, nil if it can or s is no container of an engine
+// (Caps.HostEngine): on a rootless Podman engine (ec) the machine's
+// user namespace has no ids left to map. (alma8, where EL 8's runc and
+// crun cannot either, says so in the podman feature's requires:
+// unfit.) of looks a feature's up.
+func (s *Settings) NestedContainersMisfit(of guest.Lookup, ec engine.EngineCaps) error {
+	if !s.OnEngine() {
 		return nil
 	}
 	for _, n := range s.FeatureNames() {
 		r, _ := of(n)
-		if why := nestedContainersWhy(s.Backend, r, rootlessPodman); why != "" {
+		if why := nestedContainersWhy(s.Backend, r, ec); why != "" {
 			return fmt.Errorf("feature %s does not fit %s, or turn %s off, in vmchamp setup", n, why, n)
 		}
 	}
@@ -501,11 +543,11 @@ func (s *Settings) NestedContainersMisfit(of guest.Lookup, rootlessPodman bool) 
 }
 
 // nestedContainersWhy says why a feature (where it fits: r) cannot be in
-// a machine of backend on a rootless Podman engine (rootlessPodman), ""
-// if it can (NestedContainersMisfit): setup's form and questions show
-// it as start refuses it.
-func nestedContainersWhy(backend string, r *guest.Requires, rootlessPodman bool) string {
-	if backend != engine.BackendDocker || !rootlessPodman || r == nil || !r.UserNS || !r.Setuid {
+// a machine of backend on the engine ec (rootless Podman), "" if it can
+// (NestedContainersMisfit): setup's form and questions show it as start
+// refuses it.
+func nestedContainersWhy(backend string, r *guest.Requires, ec engine.EngineCaps) string {
+	if !engine.CapsOf(backend).HostEngine || !ec.RootlessPodman() || r == nil || !r.UserNS || !r.Setuid {
 		return ""
 	}
 	return "a container machine on rootless Podman: rootless containers in it would need subordinate ids its user namespace does not have; use rootful Docker or the vm backend"
@@ -515,7 +557,18 @@ func nestedContainersWhy(backend string, r *guest.Requires, rootlessPodman bool)
 // backend, Linux (the default without one), nested (a vm's) and
 // features.
 func (s *Settings) Machine() guest.Machine {
-	return guest.Machine{Backend: s.Backend, Distro: s.Linux().Name, Nested: s.Nested && s.Backend == engine.BackendVM, Features: s.FeatureNames()}
+	m := MachineOf(s.Backend, s.Linux().Name)
+	m.Nested, m.Features = s.Nested && m.CanKVM, s.FeatureNames()
+	return m
+}
+
+// MachineOf is what features' requires are checked against of a machine
+// of backend with the Linux distro, whatever its features and nested
+// (guest.Requires.Possible): its kind, and whether it can have /dev/kvm
+// (its backend has nested).
+func MachineOf(backend, distro string) guest.Machine {
+	c := engine.CapsOf(backend)
+	return guest.Machine{Kind: c.Kind.String(), Distro: distro, CanKVM: c.Sizes.Has(engine.SizeNested)}
 }
 
 // ParseFeatures reads a features= value: names by commas (or spaces),

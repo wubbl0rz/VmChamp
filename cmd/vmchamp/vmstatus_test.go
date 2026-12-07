@@ -37,7 +37,7 @@ func TestVMDiskUse(t *testing.T) {
 	if _, _, ok := vmDiskUse("app-0123abcd"); ok {
 		t.Error("disk use without a disk")
 	}
-	if n := vmLsNote("app-0123abcd"); n != " · vm" {
+	if n := vmDiskNote("app-0123abcd"); n != "" {
 		t.Errorf("ls without a disk: %q", n)
 	}
 	vmMachine(t, "app-0123abcd", 20<<30, 1<<20, "")
@@ -45,7 +45,7 @@ func TestVMDiskUse(t *testing.T) {
 	if !ok || size != 20<<30 || used < 1<<20 || used > 2<<20 {
 		t.Errorf("disk use %d of %d, %v", used, size, ok)
 	}
-	if n := ui.Plain(vmLsNote("app-0123abcd")); !strings.HasPrefix(n, " · vm · disk 1.0 MiB of 20.0 GiB") {
+	if n := ui.Plain(vmDiskNote("app-0123abcd")); !strings.HasPrefix(n, " · disk 1.0 MiB of 20.0 GiB") {
 		t.Errorf("ls: %q", n)
 	}
 	// An overlay: its own blocks, of its virtual size.

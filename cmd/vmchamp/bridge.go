@@ -529,9 +529,10 @@ func forwardClaim(say func(string, ...any)) func(int) (func(), error) {
 // guestClock is bridge.Config.SetClock for p's machine m: a vm's runs
 // `vmchamp internal guest settime <the host's clock>` in it as root, over ssh
 // (b.Exec), which sets the guest's clock if it is off by more than
-// guest.ClockSlack. A container has the host's clock: nil.
+// guest.ClockSlack. A container has the host's clock (no
+// Caps.OwnClock): nil.
 func guestClock(m *engine.Machine, b engine.Backend, p *project.Project) func(context.Context) (time.Duration, bool, error) {
-	if m == nil || m.Backend != engine.BackendVM {
+	if m == nil || !m.Caps().OwnClock {
 		return nil
 	}
 	return func(ctx context.Context) (time.Duration, bool, error) {

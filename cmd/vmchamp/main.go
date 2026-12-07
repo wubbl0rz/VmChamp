@@ -47,6 +47,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -499,14 +500,14 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 	if err != nil {
 		return err
 	}
-	if s.Backend == engine.BackendVM {
-		// Before a build: closed has only vsock.
-		if err := engine.VMNetworkOK(s.Network); err != nil {
-			return err
-		}
-		// Before a build too: virtiofsd's sandbox (AppArmor's userns
-		// restriction).
-		if err := engine.VirtiofsdReady(ctx); err != nil {
+	// Before a build: closed may need what the host lacks (a vm's vsock).
+	if err := engine.NetworkOK(s.Backend, s.Network); err != nil {
+		return err
+	}
+	if pf, ok := backend.(engine.Preflighter); ok {
+		// Before a build too: a vm's virtiofsd's sandbox (AppArmor's
+		// userns restriction).
+		if err := pf.Preflight(ctx); err != nil {
 			return err
 		}
 	}
@@ -566,13 +567,13 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 			return err
 		}
 	}
-	if s.Backend == engine.BackendDocker {
+	if s.OnEngine() {
 		// Before any build: an engine container machines cannot run on
 		// (engine.CheckEngine), no container starts without the tun device.
 		if err := engine.CheckEngine(ctx, machineDirs(p, s)...); err != nil {
 			return err
 		}
-		if err := s.NestedContainersMisfit(guest.CatalogLookup(cat), engine.RootlessPodman(ctx)); err != nil {
+		if err := s.NestedContainersMisfit(guest.CatalogLookup(cat), engine.EngineCapsOf(ctx)); err != nil {
 			return err
 		}
 	}
@@ -770,8 +771,8 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 		if o.RulesFile, err = p.RulesFile(); err != nil {
 			return err
 		}
-		switch {
-		case s.Container():
+		switch engine.CapsOf(s.Backend).Artifact {
+		case engine.ArtifactImage:
 			// The container is made of the image in the engine itself, and
 			// takes what the host has: no CPU limit, the backend's memory
 			// limit (all but what the host keeps).
@@ -794,7 +795,7 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 		}
 	}
 
-	if recreate && s.Backend == engine.BackendVM {
+	if recreate && vmBase(s) {
 		// The old layer, superseded, once no machine is on it.
 		engine.PruneVMBases(task.Log())
 	}
@@ -915,16 +916,20 @@ func setupOf(p *project.Project, s *settings.Settings, m *engine.Machine, pub st
 		Clone:    p.Dir != "" && m.Labels[engine.SettingLabel("clone")] == "true",
 		NoSudo:   noSudo(m),
 		Filtered: m.Filtered(),
-		Name:     p.Name, Backend: plan.InfoBackendVM, Network: network, HostAlias: alias,
+		Name:     p.Name, Network: network, HostAlias: alias,
 		Linux:        s.Linux().Name,
 		UserFeatures: userFeatures,
 	}
-	if m.Backend == engine.BackendDocker {
-		mc.Backend = plan.InfoBackendContainer
-		mc.UserNS = m.Labels[engine.UserNSLabel] == "true"
-	} else {
+	c := m.Caps()
+	mc.Kind, mc.OwnKernel = c.Kind.String(), c.Kind == engine.KindVM
+	if mc.CanNest = c.Sizes.Has(engine.SizeNested); mc.CanNest {
 		// As the machine has it now (Resize changes it in place).
-		mc.Nested = m.Labels[engine.SettingLabel("nested")] == "true"
+		mc.Nested = m.Labels[engine.SettingLabel(engine.SizeNested)] == "true"
+	}
+	if v, ok := m.Labels[engine.UserNSLabel]; ok {
+		// A container's: whether a feature had them turned on.
+		userns := v == "true"
+		mc.UserNS = &userns
 	}
 	mc.Mounts = hostMounts(p)
 	if t := ui.ThemeSetting(); t == ui.ThemeDark || t == ui.ThemeLight {
@@ -978,9 +983,9 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 		// Another backend makes it anew: what it says beside does not matter.
 		return []string{"backend changed to " + s.Backend}, resize{}
 	}
-	if m.Backend == engine.BackendDocker && m.Labels[engine.ContainerRevLabel] != engine.ContainerRev {
-		// Docker's of an older vmchamp keeps CAP_SYS_ADMIN.
-		why = append(why, "container of an older vmchamp")
+	if c := m.Caps(); c.RevLabel != "" && m.Labels[c.RevLabel] != c.Rev {
+		// The backend's of an older vmchamp (Docker's keeps CAP_SYS_ADMIN).
+		why = append(why, c.Noun+" of an older vmchamp")
 	}
 	userChanged := m.Labels[userLabel] != "" && m.Labels[userLabel] != user
 	if userChanged {
@@ -1392,10 +1397,12 @@ func setup(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if s.Backend == engine.BackendVM {
-		// Before it offers a start (and its build).
-		if err := engine.VirtiofsdReady(ctx); err != nil {
-			return fmt.Errorf("settings saved, but %w", err)
+	if b, err := engine.BackendNamed(s.Backend); err == nil {
+		if pf, ok := b.(engine.Preflighter); ok {
+			// Before it offers a start (and its build).
+			if err := pf.Preflight(ctx); err != nil {
+				return fmt.Errorf("settings saved, but %w", err)
+			}
 		}
 	}
 	// A rules file made before has not the new features' suggestions.
@@ -1683,7 +1690,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (
 	if cerr == nil {
 		// The engine answered (if there is one): what it is, for what
 		// does not fit a container machine there and the sudo help.
-		h.SetEngineKind(ctx)
+		h.SetEngineCaps(ctx)
 	}
 	fixed := nameFixed(p, cur != nil, ms)
 	name, taken := p.Name, nameTaken(p, ms)
@@ -1746,7 +1753,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (
 	// A container stays on the engine it is on; one without it (vm
 	// before) is asked below.
 	s.Engine, s.EngineHost = "", ""
-	if cur != nil && cur.Container() && s.Container() {
+	if cur != nil && cur.OnEngine() && s.OnEngine() {
 		s.Engine, s.EngineHost = cur.Engine, cur.EngineHost
 	}
 	if !h.Git {
@@ -1962,18 +1969,23 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 		}
 		return "no"
 	}
-	if s.Container() {
-		kv("backend", s.Backend+ui.Aside("a container, the host's kernel"))
-		if s.EngineHost != "" {
-			kv("engine", cmp.Or(s.Engine, "engine")+ui.Aside(s.EngineHost))
-		}
+	if c := engine.CapsOf(s.Backend); c.Aside != "" {
+		kv("backend", s.Backend+ui.Aside("a "+c.Noun+", "+c.Aside))
 	} else {
 		kv("backend", s.Backend)
 	}
+	if s.OnEngine() && s.EngineHost != "" {
+		kv("engine", cmp.Or(s.Engine, "engine")+ui.Aside(s.EngineHost))
+	}
 	kv("linux", s.Linux().Title)
-	if !s.Container() {
+	sz := s.Sizes()
+	if sz.Has(engine.SizeCPUs) {
 		kv("cpus", strconv.Itoa(s.CPUs))
+	}
+	if sz.Has(engine.SizeMemory) {
 		kv("memory", settings.FormatMem(s.MemMiB))
+	}
+	if sz.Has(engine.SizeDisk) {
 		kv("disk", fmt.Sprintf("%d GiB", s.DiskGiB))
 	}
 	if s.GitName != "" {
@@ -1988,8 +2000,10 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	} else {
 		kv("sudo", onOff(true))
 	}
-	if !s.Container() {
+	if sz.Has(engine.SizeNested) {
 		kv("nested", onOff(s.Nested))
+	}
+	if sz.Has(engine.SizeBalloon) {
 		kv("balloon", onOff(s.Balloon))
 	}
 	network := ui.Mode(s.Network, ui.Color())
@@ -2240,11 +2254,12 @@ func status(ctx context.Context, args []string) error {
 		kvs.Add(key, "%s", v)
 	}
 	if s != nil {
-		if s.Container() {
-			kv("machine", "container"+ui.Aside("the host's kernel"))
+		if c := engine.CapsOf(s.Backend); len(c.Sizes) == 0 {
+			// It takes what the host has.
+			kv("machine", c.Noun+ui.Aside(c.Aside))
 		} else {
 			what := fmt.Sprintf("%d %s · %s", s.CPUs, plural(s.CPUs, "cpu"), settings.FormatMem(s.MemMiB))
-			if used, size, ok := vmDiskUse(p.VM()); m != nil && m.Backend == engine.BackendVM && ok {
+			if used, size, ok := vmDiskUse(p.VM()); m != nil && m.Caps().HostDisk && ok {
 				what += " · disk " + diskText(used, size, " of ")
 			} else {
 				what += fmt.Sprintf(" · disk %d GiB", s.DiskGiB)
@@ -2294,7 +2309,8 @@ func status(ctx context.Context, args []string) error {
 			}
 		}
 	}
-	if m != nil && m.Backend == engine.BackendDocker {
+	if m != nil {
+		// A container's (only those have the labels).
 		for _, l := range containerStatusLines(m) {
 			kv(l.key, l.value)
 		}
@@ -2306,7 +2322,7 @@ func status(ctx context.Context, args []string) error {
 		fmt.Fprintln(&out)
 		kvs.Write(&out)
 	}
-	if m != nil && m.Backend == engine.BackendVM && *verbose {
+	if m != nil && *verbose {
 		vmStatusLines(&out, m)
 	}
 	if *verbose {
@@ -2440,7 +2456,7 @@ func statusMachine(ctx context.Context, p *project.Project, s *settings.Settings
 	if msErr != nil {
 		return nil, nil, nil, msErr
 	}
-	if cErr != nil && s != nil && s.Container() {
+	if cErr != nil && s != nil && s.OnEngine() {
 		return nil, nil, nil, cErr
 	}
 	// The one on the settings' backend, if both have one of the name.
@@ -2575,11 +2591,11 @@ func lsWhere(m *engine.Machine, home string) string {
 	if d := m.Labels[engine.ProjectLabel]; d != "" && project.NotOurs(d) {
 		who += " · another user's"
 	}
-	switch m.Backend {
-	case engine.BackendDocker:
-		who += " · container"
-	case engine.BackendVM:
-		who += vmLsNote(m.Name)
+	if n := m.Caps().Noun; n != "" {
+		who += " · " + n
+	}
+	if m.Caps().HostDisk {
+		who += vmDiskNote(m.Name)
 	}
 	return who
 }
@@ -3203,7 +3219,7 @@ func dockerSettings(path string) bool {
 		return false
 	}
 	s, err := settings.Load(path)
-	return err == nil && s != nil && s.Container()
+	return err == nil && s != nil && s.OnEngine()
 }
 
 // anyDockerSettings tells whether a settings file in dir (project.SettingsDir)
@@ -3309,10 +3325,10 @@ type engineConn struct {
 	engine string // what its bases are recorded under: engine.BaseEngine
 }
 
-// connectFor is connect for a machine of backend: the vm backend's
-// engine is engine.ConnectVM's.
+// connectFor is connect for a machine of backend: one made of a disk
+// (Caps.Artifact, vm) has engine.ConnectVM's, which makes the disks.
 func connectFor(ctx context.Context, t *ui.Task, backend string) (*engineConn, func(), error) {
-	if backend != engine.BackendVM {
+	if engine.CapsOf(backend).Artifact != engine.ArtifactDisk {
 		cli, done, err := connect(ctx, t)
 		if err != nil {
 			return nil, nil, err
@@ -3448,8 +3464,10 @@ func baseOwner(p *project.Project, s *settings.Settings) string {
 }
 
 // vmBase tells whether s's machine boots a VM base (plan.BaseDockerfile's
-// vm): on the vm backend.
-func vmBase(s *settings.Settings) bool { return s.Backend == engine.BackendVM }
+// vm): one made of a disk (Caps.Artifact; the vm backend).
+func vmBase(s *settings.Settings) bool {
+	return engine.CapsOf(s.Backend).Artifact == engine.ArtifactDisk
+}
 
 // vmDiskOptions are the base disk's options for s's Linux.
 func vmDiskOptions(s *settings.Settings) engine.MkdiskOptions {
@@ -3509,18 +3527,21 @@ func findVM(ctx context.Context, p *project.Project, want string, log io.Writer)
 	if err != nil || m != nil {
 		return m, err
 	}
-	var others []engine.Machine
-	if want != engine.BackendVM {
-		others, _ = engine.VMMachines(ctx)
-	}
-	// On docker also p's container on another engine than this run's
-	// (settings that record none).
+	// The other backends'; on a host engine's (docker) also p's
+	// container on another engine than this run's (settings that record
+	// none).
 	registerSavedEngines()
-	cs, _ := engine.DockerMachines(ctx)
-	others = append(others, cs...)
+	var others []engine.Machine
+	for _, o := range engine.Registered() {
+		if o.Name() == want && !o.Caps().HostEngine {
+			continue
+		}
+		ms, _ := o.Machines(ctx)
+		others = append(others, ms...)
+	}
 	if i := slices.IndexFunc(others, func(m engine.Machine) bool { return m.Name == p.VM() }); i >= 0 {
 		m := &others[i]
-		if want == engine.BackendDocker && m.Backend == want && m.Engine.Host != "" && takenBy(p, m) == "" {
+		if m.Backend == want && m.Caps().HostEngine && m.Engine.Host != "" && takenBy(p, m) == "" {
 			// The rest of the run on its engine too.
 			engine.UseEndpoint(m.Engine)
 		}
@@ -3529,22 +3550,31 @@ func findVM(ctx context.Context, p *project.Project, want string, log io.Writer)
 	return nil, nil
 }
 
-// installedMachines are the machines of both backends: the vm machines
-// (err, if they cannot be listed) and the host engine's containers (cerr,
-// if the engine fails; none without an engine).
+// installedMachines are the machines of all backends (engine.Registered,
+// in their order): the vm machines (err, if they cannot be listed) and
+// the containers of the host's engines (Caps.HostEngine; cerr, if the
+// engine fails; none without an engine).
 //
 // The backends are asked at once.
 func installedMachines(ctx context.Context) (ms []engine.Machine, err, cerr error) {
 	registerSavedEngines()
-	var cs []engine.Machine
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		cs, cerr = engine.DockerMachines(ctx)
-	}()
-	ms, err = engine.VMMachines(ctx)
-	<-done
-	return append(ms, cs...), err, cerr
+	bs := engine.Registered()
+	got := make([][]engine.Machine, len(bs))
+	errs := make([]error, len(bs))
+	var wg sync.WaitGroup
+	for i, b := range bs {
+		wg.Go(func() { got[i], errs[i] = b.Machines(ctx) })
+	}
+	wg.Wait()
+	for i, b := range bs {
+		ms = append(ms, got[i]...)
+		if b.Caps().HostEngine {
+			cerr = cmp.Or(cerr, errs[i])
+		} else {
+			err = cmp.Or(err, errs[i])
+		}
+	}
+	return ms, err, cerr
 }
 
 // own returns m, the VM of p's name or nil, unless it is another

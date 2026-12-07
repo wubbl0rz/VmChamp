@@ -19,17 +19,6 @@ const (
 	NetClosed   = "closed"   // no network at all
 )
 
-// Networks are the modes backend offers, from open to closed, the same
-// order on every backend. A vm without a NIC (NetClosed) is reached over
-// vsock: without vhost-device-vsock (vsock false, HasVsock) no NetClosed.
-// Only vm looks at vsock.
-func Networks(backend string, vsock bool) []string {
-	if backend == BackendVM && !vsock {
-		return []string{NetAll, NetInternet, NetFiltered}
-	}
-	return []string{NetAll, NetInternet, NetFiltered, NetClosed}
-}
-
 // DefaultNetwork is the default mode of a new project, on every backend:
 // the internet, not the LAN nor the host.
 func DefaultNetwork(string) string { return NetInternet }
@@ -66,7 +55,9 @@ func LiveNetwork(m *Machine, to string) (bool, string) {
 	if !m.Running() || from == to {
 		return false, ""
 	}
-	ctr := m.Backend == BackendDocker
+	// A container's netd runs apart from it (else the network card is
+	// netd's).
+	ctr := m.Caps().NetdApart
 	switch {
 	case !netdNetwork(to) && ctr:
 		return false, "network " + to + " has no netd"
@@ -183,35 +174,30 @@ func EndTimedNetwork(ctx context.Context, m *Machine) error {
 	return nil
 }
 
+// netdBackend is a backend whose machines can be on netd's network.
+type netdBackend interface {
+	// netdControl is NetdControl of its machine m.
+	netdControl(ctx context.Context, m *Machine) (string, error)
+	// recordNetwork records mode as the network of its machine m, for
+	// its next start.
+	recordNetwork(ctx context.Context, m *Machine, mode string) error
+}
+
+// NetdControl is the control socket of the netd of the machine m
+// (netd.ServeControl), there while it runs; "" if m has no netd (network
+// closed, a vm on vsock, a backend without netd).
+func NetdControl(ctx context.Context, m *Machine) (string, error) {
+	if b, ok := BackendOf(m).(netdBackend); ok {
+		return b.netdControl(ctx, m)
+	}
+	return "", nil
+}
+
 // recordNetwork records mode as the network of m: a vm's state (its
 // next boot's), a container's file of the host (setNetwork).
 func recordNetwork(ctx context.Context, m *Machine, mode string) error {
-	if m.Backend == BackendDocker {
-		cli, err := dockerClient(ctx)
-		if err != nil {
-			return err
-		}
-		eng, err := EngineID(cli)
-		if err != nil {
-			return err
-		}
-		return setNetwork(eng, m.Name, mode)
+	if b, ok := BackendOf(m).(netdBackend); ok {
+		return b.recordNetwork(ctx, m, mode)
 	}
-	_, s, err := vmMachine(ctx, m.Name)
-	if err != nil {
-		return err
-	}
-	if s == nil {
-		return fmt.Errorf("vm %s: there is no such machine", m.Name)
-	}
-	dir, err := vmDir(m.Name)
-	if err != nil {
-		return err
-	}
-	s.Network = mode
-	if s.Labels == nil {
-		s.Labels = map[string]string{}
-	}
-	s.Labels[SettingLabel("network")] = mode
-	return s.save(dir)
+	return fmt.Errorf("%s: its network cannot be switched", m.Name)
 }

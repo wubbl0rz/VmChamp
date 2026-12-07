@@ -203,9 +203,15 @@ func TestFamilies(t *testing.T) {
 			}
 		}
 	}
-	// A feature's requires takes the settings' backends.
-	if !slices.Equal(guest.RequireBackends, engine.Backends) {
-		t.Errorf("guest.RequireBackends %v, engine.Backends %v", guest.RequireBackends, engine.Backends)
+	// A feature's requires takes the kinds of the settings' backends.
+	var kinds []string
+	for _, b := range engine.Backends {
+		if k := engine.CapsOf(b).Kind.String(); !slices.Contains(kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	if !slices.Equal(guest.RequireKinds, kinds) {
+		t.Errorf("guest.RequireKinds %v, the backends' kinds %v", guest.RequireKinds, kinds)
 	}
 	var names []string
 	for _, f := range families {

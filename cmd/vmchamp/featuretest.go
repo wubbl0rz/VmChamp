@@ -102,12 +102,7 @@ func testBackends(o featuresOpts, h settings.Host) ([]string, error) {
 }
 
 // backendText is how test names a backend.
-func backendText(b string) string {
-	if b == engine.BackendVM {
-		return "vm"
-	}
-	return "container"
-}
+func backendText(b string) string { return engine.CapsOf(b).Noun }
 
 // testJob is one install of test: a Linux on a backend, and how it went.
 type testJob struct {
@@ -178,8 +173,8 @@ func testFeature(ctx context.Context, name string, o featuresOpts) error {
 				j.result, j.why = "skipped", "not on this architecture"
 			case !slices.Contains(fams, distroFamily(d.Name)):
 				j.result, j.why = "skipped", "no entry for "+distroFamily(d.Name)
-			case f.Requires.Possible(be, d.Name, guest.CatalogLookup(cat)) != "":
-				j.result, j.why = "skipped", "not here: "+f.Requires.Possible(be, d.Name, guest.CatalogLookup(cat))
+			case f.Requires.Possible(settings.MachineOf(be, d.Name), guest.CatalogLookup(cat)) != "":
+				j.result, j.why = "skipped", "not here: "+f.Requires.Possible(settings.MachineOf(be, d.Name), guest.CatalogLookup(cat))
 			}
 			jobs = append(jobs, j)
 		}
@@ -374,7 +369,7 @@ func runTestJob(ctx context.Context, j *testJob, fs plan.FeatureSet, nonce strin
 		return fmt.Errorf("%s%s", lastLines(strings.Join(ls, ""), 5), first)
 	}
 	task.Phase("installing %s", fs[0].Name)
-	if j.backend == engine.BackendVM {
+	if engine.CapsOf(j.backend).Artifact == engine.ArtifactDisk {
 		// The engine only made the base: let go of it (a builder VM).
 		closeEngine()
 		closeEngine = func() {}

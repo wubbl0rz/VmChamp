@@ -82,11 +82,7 @@ func machineCands(ctx context.Context, scratch bool) []cand {
 		if name == m.Name || scratch && m.Labels[engine.ScratchLabel] != "true" {
 			continue
 		}
-		kind := "vm"
-		if m.Backend == engine.BackendDocker {
-			kind = "container"
-		}
-		cs = append(cs, cand{name, m.State + " · " + tildeHome(owner(&m), home) + " · " + kind})
+		cs = append(cs, cand{name, m.State + " · " + tildeHome(owner(&m), home) + " · " + m.Caps().Noun})
 	}
 	slices.SortFunc(cs, func(a, b cand) int { return strings.Compare(a.word, b.word) })
 	return cs

@@ -24,10 +24,10 @@ import (
 
 // logSource is one of the logs vmchamp keeps on the host for a project.
 type logSource struct {
-	name  string // also its option: --build
-	about string // for the option's help
-	file  func(p *project.Project) (string, error)
-	vm    bool // only of the backend vm
+	name    string // also its option: --build
+	about   string // for the option's help
+	file    func(p *project.Project) (string, error)
+	console bool // only of a backend with a console (Caps.Console)
 	// rotates: the log, cut at a size, has its older part in
 	// bridge.Old(file) (the bridge's and the console's).
 	rotates bool
@@ -37,21 +37,40 @@ type logSource struct {
 var logSources = []logSource{
 	{"build", "the output of the last build of the image", (*project.Project).BuildLogFile, false, false},
 	{"bridge", "what the machine asked of the host\n(vmchamp-open, -copy, -forward), the helper's connection,\nwhat the machine's network refused (filtered: by its rules)\nand the vm's clock set to the host's", (*project.Project).BridgeLogFile, false, true},
-	{"console", "the serial console of a machine of the backend vm\n(the kernel's and the boot's messages)", consoleFile, true, true},
+	{"console", "the serial console of a machine of the backend vm\n(the kernel's and the boot's messages)", nil, true, true},
 }
 
-// consoleFile is the console log of p's machine. It holds the current
-// boot only: consoled starts it anew and removes its rotated part at each
-// boot, so a rotated part there is of the same boot, its start.
-func consoleFile(p *project.Project) (string, error) { return vmConsoleLog(p.VM()) }
+// consoleFile is the console log of p's machine of backend
+// (engine.ConsoleLog). It holds the current boot only: consoled starts
+// it anew and removes its rotated part at each boot, so a rotated part
+// there is of the same boot, its start.
+func consoleFile(backend string) func(*project.Project) (string, error) {
+	return func(p *project.Project) (string, error) { return engine.ConsoleLog(backend, p.VM()) }
+}
 
-// sourcesOf are those of sources a machine of backend has: the console
-// only on vm.
+// sourcesOf are those of sources a machine of backend has, for it: the
+// console only with Caps.Console (vm), the backend's. Of backend "" (not
+// known: no machine, no settings) the console of each backend that has
+// one.
 func sourcesOf(backend string, sources []logSource) []logSource {
-	if backend == engine.BackendVM {
-		return sources
+	consoles := []string{backend}
+	if backend == "" {
+		consoles = engine.BackendsWith(func(c engine.Caps) bool { return c.Console })
+	} else if !engine.CapsOf(backend).Console {
+		consoles = nil
 	}
-	return slices.DeleteFunc(slices.Clone(sources), func(s logSource) bool { return s.vm })
+	var out []logSource
+	for _, s := range sources {
+		if !s.console {
+			out = append(out, s)
+			continue
+		}
+		for _, b := range consoles {
+			s.file = consoleFile(b)
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // logsMachine finds p's machine for logs; the tests stub it.
@@ -73,7 +92,8 @@ func checkSources(p *project.Project, backend string, picked []logSource) error 
 	has := sourcesOf(backend, picked)
 	for _, s := range picked {
 		if !slices.ContainsFunc(has, func(h logSource) bool { return h.name == s.name }) {
-			return fmt.Errorf("%s is on the backend %s: only machines of the backend vm have a %s log", p.Name, backend, s.name)
+			return fmt.Errorf("%s is on the backend %s: only machines of the backend %s have a %s log", p.Name, backend,
+				strings.Join(engine.BackendsWith(func(c engine.Caps) bool { return c.Console }), " or "), s.name)
 		}
 	}
 	return nil
@@ -141,6 +161,7 @@ func logs(ctx context.Context, args []string) error {
 	if err := checkSources(p, backend, picked); err != nil {
 		return err
 	}
+	picked = sourcesOf(backend, picked)
 	has := sourcesOf(backend, logSources)
 	if *follow {
 		if len(picked) == 0 {
@@ -466,7 +487,7 @@ func machineThere(p *project.Project, backend string) func(ctx context.Context) 
 		if err != nil {
 			return false, err
 		}
-		if backend != engine.BackendDocker {
+		if !engine.CapsOf(backend).HostEngine {
 			return false, nil
 		}
 		return false, cerr
