@@ -126,6 +126,7 @@ var places = map[string]string{
 	"builder data disk":  "vm/builder",
 	"vm base disks":      "vm/builder",
 	"container engine":   "engine/engine",
+	"container machines": "engine/machines",
 	"base images":        Skip, // the bases table
 	"machines":           Skip, // the machines table
 	"project":            Skip,

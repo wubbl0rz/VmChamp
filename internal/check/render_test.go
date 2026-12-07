@@ -83,14 +83,14 @@ func TestBlocks(t *testing.T) {
 			{Status: Info, Label: "landlock", Brief: "ABI 6"},
 			{Status: Warn, Label: "qemu", Brief: "qemu 1", Detail: "old"},
 		}},
-		{Title: "engine", Items: []Item{{Status: OK, Label: "container engine", Brief: "podman 5.4.2"}, {Status: Info, Label: "base images", Brief: "2 base images"}}},
+		{Title: "engine", Items: []Item{{Status: OK, Label: "container engine", Brief: "podman 5.4.2"}, {Status: Info, Label: "container machines", Brief: "the engine runs outside this container"}, {Status: Info, Label: "base images", Brief: "2 base images"}}},
 		{Title: "storage", Items: []Item{{Status: Info, Label: "total", Brief: "3.0 GiB"}, {Status: OK, Label: "free space", Brief: "9 GiB"}}},
 		{Title: "version", Items: []Item{{Status: Info, Label: "vmchamp", Brief: "dev"}}},
 	}
 	want := []Block{
 		{"host", []Line{{"system", []string{"linux/amd64", "16 cpus"}}, {"landlock", []string{"ABI 6"}}}},
 		{"vm", []Line{{"kvm", []string{"kvm"}}}},
-		{"podman", []Line{{"engine", []string{"5.4.2"}}}},
+		{"podman", []Line{{"engine", []string{"5.4.2"}}, {"machines", []string{"the engine runs outside this container"}}}},
 		{"disk", []Line{{"used", []string{"3.0 GiB"}}, {"free", []string{"9 GiB"}}}},
 	}
 	if got := Blocks(sections); !reflect.DeepEqual(got, want) {
