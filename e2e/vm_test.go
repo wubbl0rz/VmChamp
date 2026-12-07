@@ -1517,7 +1517,7 @@ func outdatedReplace(t *testing.T, m *machine) {
 	}
 	m.must(t, cmdTimeout, "stop")
 	out := m.start(t, startTimeout)
-	if !strings.Contains(out, "in a terminal replaces it") {
+	if !strings.Contains(out, "replaces it, /work and the home stay") {
 		t.Errorf("start without a terminal on the outdated machine:\n%s", indent(out))
 	}
 	if _, err := m.ssh(t, sshTimeout, "test -e /etc/vmchamp-live-old"); err != nil {

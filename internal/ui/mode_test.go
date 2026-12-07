@@ -8,7 +8,7 @@ func TestMode(t *testing.T) {
 	for mode, want := range map[string]string{
 		"internet": "\x1b[01;38;5;114minternet\x1b[0m",
 		"filtered": "\x1b[01;38;5;221mfiltered\x1b[0m",
-		"closed":   "\x1b[01;90mclosed\x1b[0m",
+		"closed":   "\x1b[01;38;5;245mclosed\x1b[0m",
 		"all":      "\x1b[01;38;5;176mall\x1b[0m",
 		"bogus":    "bogus",
 	} {

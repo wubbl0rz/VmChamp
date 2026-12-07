@@ -40,3 +40,21 @@ func TestLsEngineError(t *testing.T) {
 		t.Errorf("lsEngineError = %+v", e)
 	}
 }
+
+// ls's where column shows a project in the home with ~.
+func TestLsWhere(t *testing.T) {
+	home := t.TempDir()
+	for dir, want := range map[string]string{
+		home + "/repos/app": "~/repos/app · container",
+		"/srv/app":          "/srv/app · container",
+	} {
+		m := engine.Machine{Name: "vmchamp-app", Backend: engine.BackendDocker, Labels: map[string]string{engine.ProjectLabel: dir}}
+		if got := lsWhere(&m, home); got != want {
+			t.Errorf("%s: got %q, want %q", dir, got, want)
+		}
+	}
+	scratch := engine.Machine{Name: "vmchamp-try", Backend: engine.BackendDocker, Labels: map[string]string{engine.ScratchLabel: "true"}}
+	if got := lsWhere(&scratch, home); got != "scratch · container" {
+		t.Errorf("scratch: got %q", got)
+	}
+}

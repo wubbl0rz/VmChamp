@@ -47,6 +47,7 @@ _vmchamp() {
 
   _arguments -C \
     '(- *)--help[show help]' \
+    '(- *)--version[print vmchamp'\''s version]' \
     '1: :->command' \
     '*:: :->args' && ret=0
 

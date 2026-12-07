@@ -65,7 +65,7 @@ func TestPromptModes(t *testing.T) {
 	}{
 		{"name=myproj\nuser=x\nbackend=vm\nnetwork=internet\nhost_alias=\n", "\x1b[01;38;5;114m", "myproj"},
 		{"name=myproj\nbackend=container\nnetwork=filtered\nmount=/work:~/p=x\n", "\x1b[01;38;5;221m", "myproj"},
-		{"network=closed\nname=a$(id)`b`\n", "\x1b[01;90m", "a$(id)`b`"},
+		{"network=closed\nname=a$(id)`b`\n", "\x1b[01;38;5;245m", "a$(id)`b`"},
 		{"name=myproj\nnetwork=all\n", "\x1b[01;38;5;176m", "myproj"},
 		{"name=myproj\nnetwork=bogus\n", "", "myproj"},
 		{"", "", host},
@@ -95,7 +95,7 @@ func TestPromptRoot(t *testing.T) {
 func TestPromptModeChanges(t *testing.T) {
 	got := promptBash(t, []byte("name=m\nnetwork=internet\n"),
 		`a=${PS1@P}; printf 'name=m\nnetwork=closed\n' > machine; for c in "${PROMPT_COMMAND[@]}"; do eval "$c"; done; b=${PS1@P}; `+
-			`[[ $a == *'[01;38;5;114m'* && $b == *'[01;90m'* ]] && echo changed`, false)
+			`[[ $a == *'[01;38;5;114m'* && $b == *'[01;38;5;245m'* ]] && echo changed`, false)
 	if got != "changed\n" {
 		t.Errorf("got %q", got)
 	}

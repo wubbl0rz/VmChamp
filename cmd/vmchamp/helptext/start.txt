@@ -39,7 +39,8 @@ machines. Not every new vmchamp does: one that does says so.
 
 A running outdated machine is used as it is: start only says so.
 vmchamp stop, then start, replaces it. A stopped one is replaced
-after asking. Without a terminal it stays as it is.
+after asking. Without a terminal it stays as it is; start
+--recreate replaces it without asking.
 
 A new machine keeps /work and the home: they live on the host.
 Everything else in the machine is lost, Docker's data too.

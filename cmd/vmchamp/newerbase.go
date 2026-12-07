@@ -104,10 +104,11 @@ var canAsk = ui.Interactive
 // newerBaseHint is start's hint at a newer base for p's machine m when
 // it cannot ask: m runs, or there is no terminal.
 func newerBaseHint(p *project.Project, m *engine.Machine) string {
+	stop, start := recreateCommands(p)
 	if m.Running() {
-		return fmt.Sprintf("a newer base is ready · %s, then %s in a terminal rebuilds %s on it", ui.Cyan("vmchamp stop"), ui.Cyan("vmchamp start"), p.Name)
+		start = stop + " && " + start
 	}
-	return fmt.Sprintf("a newer base is ready · %s in a terminal rebuilds %s on it", ui.Cyan("vmchamp start"), p.Name)
+	return fmt.Sprintf("a newer base is ready · %s rebuilds %s on it", ui.Cyan(start), p.Name)
 }
 
 // newerBaseText is what status says of a newer base on the image line:

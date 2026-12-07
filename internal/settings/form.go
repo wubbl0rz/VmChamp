@@ -218,7 +218,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 		},
 		clone,
 		ui.Row{
-			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) }, Help: sudoHelp,
+			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) }, HelpFn: func() string { return SudoHelp(s.Backend) },
 			Move: func(int) {
 				s.NoSudo = !s.NoSudo
 				if s.NoSudo {
@@ -494,9 +494,12 @@ const (
 	agentHelp     = "forward the ssh agent into the machine: git over ssh with your keys"
 	clipboardHelp = "let vmchamp-copy in the machine set this host's clipboard (a desktop notification tells each time); no: it is refused; applies at once"
 	nestedHelp    = "allow VMs inside the machine (nested KVM)"
-	networkHelp   = "all: the internet, the LAN and the host's localhost; internet: the internet only, not the LAN or the host; filtered: only what this project's network rules allow (vmchamp filter), names by name, no proxy needed; closed: no network at all, packages only from the image; on vm, closed needs vhost-device-vsock, which vmchamp embeds (vmchamp self status)"
-	sudoHelp      = "yes: sudo without a password in the machine; no: no root in it at all (no sudo, no su, no group docker), packages only from the features (your own too), root only from the host with ssh NAME.root; changing it makes a new machine. In a container on a rootful engine (Docker) root in the machine is root on /work and the home on the host"
-	cloneHelp     = "/work is a git repo of the machine's own, not this directory: vmchamp pull fetches its commits, git push vmchamp gives it yours, so the machine cannot plant git hooks or config the host runs"
+	networkHelp   = "all: everything is allowed · internet: the internet only, no LAN or host · filtered: only what you allow (vmchamp filter) · closed: no network"
+	sudoHelp      = "yes: sudo without a password · no: no sudo, no root at all"
+	// sudoDockerHelp follows sudoHelp on backend docker: on a rootful
+	// engine root in the machine owns the bind mounts.
+	sudoDockerHelp = " · careful on Docker: root in the machine is root on the host for /work and the home"
+	cloneHelp      = "/work is a git repo of the machine's own, not this directory: vmchamp pull fetches its commits, git push vmchamp gives it yours, so the machine cannot plant git hooks or config the host runs"
 	// noGitNote stands by clone where the project directory is no git repo.
 	noGitNote = "no .git found"
 	noGitHelp = "clone needs the project directory to be a git repo: git init there, then vmchamp setup again"
@@ -558,4 +561,13 @@ func memParser(h Host) func(string) (int, error) {
 		}
 		return n, nil
 	}
+}
+
+// SudoHelp is the help on the sudo setting for backend: on docker it
+// warns what root in the machine means on the host.
+func SudoHelp(backend string) string {
+	if backend == engine.BackendDocker {
+		return sudoHelp + sudoDockerHelp
+	}
+	return sudoHelp
 }

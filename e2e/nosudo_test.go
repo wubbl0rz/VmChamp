@@ -129,7 +129,7 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	m.setSetting(t, "sudo", "true")
 	m.must(t, cmdTimeout, "stop")
 	out = m.start(t, startTimeout)
-	if !strings.Contains(out, "in a terminal replaces it") || !strings.Contains(out, "sudo changed") {
+	if !strings.Contains(out, "replaces it, /work and the home stay") || !strings.Contains(out, "sudo changed") {
 		t.Errorf("start without a terminal, sudo changed:\n%s", indent(out))
 	}
 	m.must(t, cmdTimeout, "stop")

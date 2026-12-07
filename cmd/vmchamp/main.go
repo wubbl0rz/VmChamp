@@ -1206,7 +1206,22 @@ func keptSizes(p *project.Project, failed string, declined bool) string {
 	if declined {
 		return fmt.Sprintf("%s keeps its old sizes: %s (a new machine applies them: answer yes at the next %s)", p.Name, failed, ui.Cyan("vmchamp start"))
 	}
-	return fmt.Sprintf("%s keeps its old sizes: %s · %s in a terminal replaces it", p.Name, failed, ui.Cyan("vmchamp start"))
+	return fmt.Sprintf("%s keeps its old sizes: %s · %s", p.Name, failed, recreateHint(p, false))
+}
+
+// recreateHint says which command replaces p's machine without asking,
+// also without a terminal (start --recreate, after stop if it runs), and
+// what of it stays.
+func recreateHint(p *project.Project, running bool) string {
+	stop, start := recreateCommands(p)
+	if running {
+		start = stop + " && " + start
+	}
+	stays := "the home stays"
+	if p.Dir != "" {
+		stays = "/work and the home stay"
+	}
+	return ui.Cyan(start) + " replaces it, " + stays
 }
 
 // sizeChange is "key old → new unit"; "key new unit" without an old one.
@@ -1294,8 +1309,8 @@ func outdated(p *project.Project, why []string) string {
 // ask, m stays.
 func confirmReplace(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, why []string) (bool, error) {
 	if !ui.Interactive() {
-		// m is stopped (settle): stop has nothing to do, a terminal does.
-		t.Warn("%s is outdated (%s) · %s in a terminal replaces it", p.Name, strings.Join(why, ", "), ui.Cyan("vmchamp start"))
+		// m is stopped (settle), or runs without an ssh port (replaceNoSSH).
+		t.Warn("%s is outdated (%s) · %s", p.Name, strings.Join(why, ", "), recreateHint(p, m.Running()))
 		return false, nil
 	}
 	defer t.Ask()()
@@ -2523,26 +2538,17 @@ func ls(ctx context.Context, args []string) error {
 		}
 	}
 	var rows [][]string
+	home := homeDir()
 	for _, m := range ms {
 		state := m.State
 		if m.Running() {
 			state = ui.Green(state)
 		}
-		who := owner(&m)
-		if d := m.Labels[engine.ProjectLabel]; d != "" && project.NotOurs(d) {
-			who += " · another user's"
-		}
-		switch m.Backend {
-		case engine.BackendDocker:
-			who += " · container"
-		case engine.BackendVM:
-			who += vmLsNote(m.Name)
-		}
 		row := []string{ui.Bold(project.NameOf(m.Name)), state}
 		if anyUsage {
 			row = append(row, cpus[m.Name], mems[m.Name])
 		}
-		rows = append(rows, append(row, ui.Dim(who)))
+		rows = append(rows, append(row, ui.Dim(lsWhere(&m, home))))
 	}
 	head := []string{"name", "state"}
 	var right []int
@@ -2551,6 +2557,22 @@ func ls(ctx context.Context, args []string) error {
 	}
 	ui.Table(os.Stdout, append(head, "where"), rows, right...)
 	return nil
+}
+
+// lsWhere is ls's where of m: its project's directory (~ for home),
+// whose it is and what kind.
+func lsWhere(m *engine.Machine, home string) string {
+	who := tildeHome(owner(m), home)
+	if d := m.Labels[engine.ProjectLabel]; d != "" && project.NotOurs(d) {
+		who += " · another user's"
+	}
+	switch m.Backend {
+	case engine.BackendDocker:
+		who += " · container"
+	case engine.BackendVM:
+		who += vmLsNote(m.Name)
+	}
+	return who
 }
 
 // cpuText is the CPU of u as ls and status show it: "34%".

@@ -147,7 +147,7 @@ func networkTimed(t *testing.T, m *machine) {
 		t0 := time.Now()
 		out := m.must(t, cmdTimeout, "network", "internet", "--for", "1m")
 		t.Logf("network internet --for 1m: %v", time.Since(t0).Round(100*time.Millisecond))
-		if !strings.Contains(out, "network filtered → internet until ") || !strings.Contains(out, "then filtered again by itself") {
+		if !strings.Contains(out, "network internet until ") || !strings.Contains(out, "then filtered again by itself") {
 			t.Errorf("network internet --for 1m:\n%s", indent(out))
 		}
 		same(t, "timed internet")
@@ -201,7 +201,7 @@ func networkTimed(t *testing.T, m *machine) {
 		m.must(t, cmdTimeout, "network", "internet", "--for", "10m")
 		reaches(t, true, "timed internet")
 		out := m.must(t, cmdTimeout, "network", "filtered")
-		if !strings.Contains(out, "network internet → filtered, applied now (the timed switch ended early)") {
+		if !strings.Contains(out, "network internet → filtered now, the timed switch ended early") {
 			t.Errorf("network filtered during a timed switch:\n%s", indent(out))
 		}
 		if out := m.must(t, cmdTimeout, "network"); strings.TrimSpace(out) != m.name+"  filtered" {

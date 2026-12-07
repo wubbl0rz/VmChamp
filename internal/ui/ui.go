@@ -54,7 +54,7 @@ func ModeSGR(mode string) string {
 	case "filtered":
 		return "01;38;5;221" // gold
 	case "closed":
-		return "01;90" // the terminal's dark grey, bold
+		return "01;38;5;245" // mid grey, on dark and light themes
 	case "all":
 		return "01;38;5;176" // old rose
 	}

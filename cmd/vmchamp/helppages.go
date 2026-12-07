@@ -495,11 +495,13 @@ drives vmchamp. It comes with this vmchamp, so it matches it.`,
 	"completion": {
 		usage: []string{"completion <shell>"},
 		about: `Prints the completion script for bash, zsh or fish. It completes
-commands, options, machine names and network rules.`,
+commands, options, machine names and network rules. Each shell loads
+it with one line in its config: bash in ~/.bashrc, zsh in ~/.zshrc
+after compinit, fish in ~/.config/fish/config.fish.`,
 		examples: []string{
-			"vmchamp completion bash",
-			`vmchamp completion zsh > "${fpath[1]}/_vmchamp"`,
-			"vmchamp completion fish > ~/.config/fish/completions/vmchamp.fish",
+			"source <(vmchamp completion bash)",
+			"source <(vmchamp completion zsh)",
+			"vmchamp completion fish | source",
 		},
 	},
 	"unattended": {
