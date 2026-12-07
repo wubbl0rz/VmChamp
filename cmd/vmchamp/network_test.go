@@ -160,7 +160,7 @@ func TestNetworkSetNotLive(t *testing.T) {
 	p, s, path := networkProject(t, "backend=docker\nnetwork=filtered\n")
 	for _, m := range []*engine.Machine{nil, machine("exited", "filtered")} {
 		for _, mode := range []string{"internet", "closed", "filtered"} {
-			if err := networkSet(ctx, p, s, m, mode); err != nil {
+			if err := networkSet(ctx, termOut(), p, s, m, mode); err != nil {
 				t.Fatalf("%s: %v", mode, err)
 			}
 			if got := savedNetwork(t, path); got != mode {
@@ -173,14 +173,14 @@ func TestNetworkSetNotLive(t *testing.T) {
 		if err := saveSettings(p, s); err != nil {
 			t.Fatal(err)
 		}
-		if err := networkSet(ctx, p, s, machine("running", own), mode); err != nil {
+		if err := networkSet(ctx, termOut(), p, s, machine("running", own), mode); err != nil {
 			t.Errorf("%s → %s while running: %v", own, mode, err)
 		}
 		if got := savedNetwork(t, path); got != mode {
 			t.Errorf("%s → %s while running: setting %s, want it saved for the next start", own, mode, got)
 		}
 	}
-	if err := networkSet(ctx, p, s, nil, "bogus"); err == nil {
+	if err := networkSet(ctx, termOut(), p, s, nil, "bogus"); err == nil {
 		t.Error("network bogus: no error")
 	}
 }

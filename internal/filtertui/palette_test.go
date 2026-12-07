@@ -1,6 +1,7 @@
 package filtertui
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,7 +46,7 @@ func paletteView(t *testing.T, light, pick bool) string {
 	m.cfg.Modes = []string{"all", "internet", "filtered", "closed"}
 	m.cfg.ModeNotes = map[string]string{"all": "the internet, the LAN and the host", "internet": "the internet, not the LAN or the host",
 		"filtered": "only what the network rules allow", "closed": "no network"}
-	m.cfg.SwitchMode = func(string) (string, error) { return "", nil }
+	m.cfg.SwitchMode = func(string, io.Writer) (string, error) { return "", nil }
 	m, _ = press(m, "down")
 	if pick {
 		m, _ = press(m, "m", "up")

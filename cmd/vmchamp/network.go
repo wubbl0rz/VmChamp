@@ -88,7 +88,7 @@ func network(ctx context.Context, args []string) error {
 		return err
 	}
 	if mode != "" && dur == 0 {
-		return switchNetwork(ctx, p, mode)
+		return switchNetwork(ctx, termOut(), p, mode)
 	}
 	engine.SetLockOwner("network " + p.Name)
 	s, m, err := networkOf(ctx, p)
@@ -102,15 +102,38 @@ func network(ctx context.Context, args []string) error {
 	return networkFor(ctx, p, s, m, mode, dur)
 }
 
+// netOut is where a network switch says what it does: its lines (what
+// vmchamp network prints) to w; quiet: no spinner and no phases, as
+// the filter view runs it under its own view (m).
+type netOut struct {
+	w     io.Writer
+	quiet bool
+}
+
+// termOut is vmchamp network's: stdout, the spinner on a terminal.
+func termOut() netOut { return netOut{w: os.Stdout} }
+
+// quietOut is the filter view's: the lines to w, nothing else.
+func quietOut(w io.Writer) netOut { return netOut{w: w, quiet: true} }
+
+// task is the line of the switch of name's machine: ui.NewTask, quiet
+// ui.NewQuietTask.
+func (o netOut) task(name string) *ui.Task {
+	if o.quiet {
+		return ui.NewQuietTask(name, time.Now(), o.w)
+	}
+	return ui.NewTask(name, time.Now())
+}
+
 // switchNetwork is vmchamp network MODE of p (networkSet), also m in
-// the filter view.
-func switchNetwork(ctx context.Context, p *project.Project, mode string) error {
+// the filter view (quietOut).
+func switchNetwork(ctx context.Context, o netOut, p *project.Project, mode string) error {
 	engine.SetLockOwner("network " + p.Name)
 	s, m, err := networkOf(ctx, p)
 	if err != nil {
 		return err
 	}
-	return networkSet(ctx, p, s, m, mode)
+	return networkSet(ctx, o, p, s, m, mode)
 }
 
 // networkOf are p's settings, which it must have, and its machine (nil:
@@ -240,7 +263,7 @@ func leftText(d time.Duration) string {
 // switch ends with it. Into or out of closed a running machine cannot
 // switch: saved, as setup saves it, for the next start. A machine that
 // does not run takes it at its next start.
-func networkSet(ctx context.Context, p *project.Project, s *settings.Settings, m *engine.Machine, mode string) error {
+func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.Settings, m *engine.Machine, mode string) error {
 	if err := backendHas(s, mode); err != nil {
 		return err
 	}
@@ -259,26 +282,26 @@ func networkSet(ctx context.Context, p *project.Project, s *settings.Settings, m
 	if running && own != mode {
 		if ok, why := engine.LiveNetwork(m, mode); !ok {
 			// Saved as setup saves it: the next start applies it.
-			fmt.Println(networkSavedText(p.Name, own, mode, ""))
-			ui.Problem(ui.Problems(os.Stdout), ui.KindHint, "not at once: "+why, "vmchamp stop && vmchamp start")
+			fmt.Fprintln(o.w, networkSavedText(p.Name, own, mode, ""))
+			ui.Problem(ui.Problems(o.w), ui.KindHint, "not at once: "+why, "vmchamp stop && vmchamp start")
 			return nil
 		}
 	}
 	if !running {
 		if from == mode {
-			fmt.Printf("%s  network %s already %s %s\n", ui.Bold(p.Name), ui.Mode(mode, ui.Color()), ui.Dim("·"), ui.Dim("the setting"))
+			fmt.Fprintf(o.w, "%s  network %s already %s %s\n", ui.Bold(p.Name), ui.Mode(mode, ui.Color()), ui.Dim("·"), ui.Dim("the setting"))
 			return nil
 		}
-		fmt.Println(networkSavedText(p.Name, from, mode, startCommand(p)))
+		fmt.Fprintln(o.w, networkSavedText(p.Name, from, mode, startCommand(p)))
 		return nil
 	}
 	if own != mode {
 		// As setup: netd at once, then Setup for the machine's view.
-		_, err := setupNetworkNow(ctx, p, s)
+		_, err := setupNetworkNow(ctx, o, p, s)
 		return err
 	}
 	if st, ok := engine.NetworkState(ctx, m); ok && st.Timed() {
-		return liveChange(ctx, p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
+		return liveChange(ctx, o, p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
 			if st, ok := engine.NetworkState(ctx, m); !ok || !st.Timed() {
 				return false, nil // ended meanwhile
 			}
@@ -293,10 +316,10 @@ func networkSet(ctx context.Context, p *project.Project, s *settings.Settings, m
 		})
 	}
 	if from != mode {
-		fmt.Printf("%s  %s saved %s the machine has it already\n", ui.Bold(p.Name), sizeChange("network", from, mode, ""), ui.Dim("·"))
+		fmt.Fprintf(o.w, "%s  %s saved %s the machine has it already\n", ui.Bold(p.Name), sizeChange("network", from, mode, ""), ui.Dim("·"))
 		return nil
 	}
-	fmt.Printf("%s  network %s already\n", ui.Bold(p.Name), ui.Mode(mode, ui.Color()))
+	fmt.Fprintf(o.w, "%s  network %s already\n", ui.Bold(p.Name), ui.Mode(mode, ui.Color()))
 	return nil
 }
 
@@ -323,7 +346,7 @@ func networkFor(ctx context.Context, p *project.Project, s *settings.Settings, m
 		}
 		return fmt.Errorf("%s runs in network %s: it cannot switch to %s for a while (%s)%s", p.Name, own, mode, why, hint)
 	}
-	return liveChange(ctx, p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
+	return liveChange(ctx, termOut(), p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
 		own := m.Labels[engine.SettingLabel("network")]
 		// The end, in whole seconds (the machine's record has them).
 		until := time.Now().Add(dur).Truncate(time.Second)

@@ -207,8 +207,8 @@ func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane) er
 		Modes:      modes,
 		ModeNotes:  networkModeDescs,
 		NoModes:    noModes,
-		SwitchMode: func(mode string) (string, error) {
-			err := switchNetwork(ctx, p, mode)
+		SwitchMode: func(mode string, w io.Writer) (string, error) {
+			err := switchNetwork(ctx, quietOut(w), p, mode)
 			return projectNetwork(p), err
 		},
 	}, env)

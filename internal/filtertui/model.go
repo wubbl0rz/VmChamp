@@ -3,6 +3,7 @@ package filtertui
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/netip"
 	"slices"
 	"strings"
@@ -70,9 +71,9 @@ type Config struct {
 	ModeNotes map[string]string // what each mode reaches, short
 	NoModes   string            // why m switches nothing here
 	// SwitchMode switches the network mode as vmchamp network MODE does,
-	// on the terminal; now the mode of the settings after it ("" if
-	// unknown).
-	SwitchMode func(mode string) (now string, err error)
+	// its lines to w (no spinner: the view stays); now the mode of the
+	// settings after it ("" if unknown).
+	SwitchMode func(mode string, w io.Writer) (now string, err error)
 }
 
 // BlocksChanged tells the model that the record of blocks changed.
