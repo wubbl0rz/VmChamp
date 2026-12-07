@@ -215,7 +215,7 @@ func TestMachineHash(t *testing.T) {
 // someone decides whether the machines made by the old ones may stay
 // (MachineRev): then baseGolden is set anew, MachineRev bumped or not.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 7, "435bc51f04fca1fc"
+	const rev, baseGolden = 7, "29c95be89297c30d"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -978,5 +978,25 @@ func TestSetupPodmanConf(t *testing.T) {
 	m.run(mc)
 	if got := m.read(conf); got != "<missing>" {
 		t.Errorf("vm: %q", got)
+	}
+}
+
+// A Dockerfile instruction ends at a newline: every line of every
+// distro's base must start one (a multi-line string inside a RUN broke
+// the build: /bin/sh: Unterminated quoted string).
+func TestBaseDockerfileLines(t *testing.T) {
+	p := &project.Project{Dir: "/p", Name: "p", User: "champ", UID: 1000, GID: 1000}
+	for _, d := range slices.Concat(Distros, MoreDistros) {
+		for _, vm := range []bool{false, true} {
+			df, _ := BaseDockerfile(p, d, Host{Timezone: "Europe/Berlin", Locale: "de_DE.UTF-8"}, vm)
+			for i, l := range strings.Split(strings.TrimSuffix(df, "\n"), "\n") {
+				word, _, _ := strings.Cut(l, " ")
+				switch word {
+				case "FROM", "RUN", "ENV", "LABEL", "COPY", "ARG", "EXPOSE", "STOPSIGNAL", "CMD", "ENTRYPOINT", "WORKDIR", "USER", "SHELL", "VOLUME":
+				default:
+					t.Errorf("%s vm=%v line %d is no instruction: %.80q", d.Name, vm, i+1, l)
+				}
+			}
+		}
 	}
 }
