@@ -123,7 +123,8 @@ func BaseDockerfile(p *project.Project, d *Distro, h Host, vm bool) (df, hash st
 		// without taking over.
 		b.WriteString(" && alternatives --set iptables " + d.iptablesNft)
 	}
-	b.WriteString(" && printf '%s' " + shq.Quote(fastfetchLogin) + " > /etc/profile.d/vmchamp-fastfetch.sh" +
+	// The script line by line: a Dockerfile instruction ends at a newline.
+	b.WriteString(" && printf '%s\\n' " + quoteAll(strings.Split(strings.TrimSuffix(fastfetchLogin, "\n"), "\n")) + " > /etc/profile.d/vmchamp-fastfetch.sh" +
 		// ssh starts each session afresh: an ENV of the image would not reach it.
 		" && echo 'export COLORTERM=truecolor' > /etc/profile.d/vmchamp-colorterm.sh" +
 		" && mkdir -p /etc/skel && printf '%s\\n' " + quoteAll(vimrc) + " > /etc/skel/.vimrc" +
