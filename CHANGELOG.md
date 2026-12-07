@@ -8,6 +8,14 @@ section after the version it tags).
 
 ### New
 
+- **`vmchamp move NAME NEWDIR`** moves a project's directory on this host
+  and what vmchamp keeps of it by its path (settings, network rules, the
+  home, logs), so a moved project keeps its home and name. A stopped
+  machine is made anew at the next start (after asking), a running one is
+  refused. After a plain `mv`, `vmchamp start` in the new directory asks
+  whether to take over the project whose directory is gone and had the
+  same name (only with one such project and a terminal; else a hint
+  names `vmchamp move`).
 - **Slow package mirrors show**: a base's build and the builder's bootstrap
   warn once when packages come at under 200 KB/s for 20 seconds or more,
   naming the mirror (`warning: deb.debian.org gives 80 KB/s; the build may

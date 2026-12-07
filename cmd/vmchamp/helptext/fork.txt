@@ -1,0 +1,52 @@
+# What goes
+The project directory, the home vmchamp keeps of the machine on the
+host, the settings, the network rules, and of the global groups and
+your own features those that the rules and settings use. The home
+goes whole: also ssh keys, tokens and shell history in it. Sockets,
+fifos and devices stay.
+
+The directory on the target is always given, after host:, as scp
+takes it: ~/src/app and src/app are in the home of the user ssh logs
+in as there. It must not be there: fork never writes into one. With
+--no-dir it must be there already (a git clone), and only the rest
+goes. A scratch machine has no directory: host: with nothing after
+the colon.
+
+Not the machine: vmchamp start on the target builds it anew. Not the
+timed rules, the record of what the filter refused, nor the logs.
+
+# Before it sends
+fork shows what goes and asks. A running machine is refused: stop it
+first, its home must not change while it goes.
+
+The target checks before anything goes, and changes nothing if:
+- it has the project already, or its machine: fork never replaces
+  them, vmchamp rm there first
+- another project there has the machine's name
+- a global group or your own feature there has the name of one that
+  goes, with other content: all of them are listed. Other projects
+  there may use them, so fork never changes them
+- the rules or a feature do not read there (an older vmchamp)
+- it has too little room
+- its vmchamp speaks another version of fork, or there is none:
+  --vmchamp names it if it is not on the PATH of ssh's commands
+
+Another machine user there (vmchamp self config user=) is only
+noted: the home is mounted at that user's home, paths in it stay as
+they are.
+
+# How it goes
+One ssh connection: fork runs vmchamp internal fork-receive on the
+target, as git runs git-receive-pack. ssh asks for a password or key
+as it would for a login.
+
+The target unpacks each part into a new directory beside where it
+goes and moves them into place only once all came; the settings come
+last. A cut connection leaves the target as it was; run fork again
+(there is no resume). What a receive that was killed left behind goes
+at the next one, and vmchamp self status names it. The files belong
+to the target's user, whatever their owner was here.
+
+# Afterwards
+The project here stays as it was: vmchamp rm removes it. Nothing
+goes back: a fork is a copy of its own.

@@ -30,6 +30,7 @@ var docs = []doc{
 	{"stop", "stop the machine, it keeps everything"},
 	{"pull", "fetch the branches of a cloned machine's /work into the project"},
 	{"rm", "remove the machine, its settings, rules, home and ssh config"},
+	{"move", "move the project's directory, and what vmchamp keeps of it"},
 	{"ls", "list all machines, with their project directory"},
 	{"status", "show the machine, its settings and what is wrong with it"},
 	{"self", "vmchamp itself: check the host, its settings, upgrade"},
@@ -54,6 +55,7 @@ var helpDoc = doc{"help", "how the help works: short pages, full pages, the over
 var hiddenDocs = []doc{
 	{"unattended", "the commands for programs (agents, scripts, CI)"},
 	{"apparmor-profile", "the AppArmor profile for vmchamp's virtiofsd"},
+	{"fork", "copy the project to another host over ssh (a preview)"},
 }
 
 // findDoc is the doc of command name, hidden ones too.
@@ -140,7 +142,7 @@ func wrapWords(s string, n int) []string {
 // newFlags returns the flag set of command name, whose usage is the
 // command's help page.
 // shortFlags are the short names of options, "command short": long.
-var shortFlags = map[string]string{"rm y": "yes"}
+var shortFlags = map[string]string{"rm y": "yes", "move y": "yes", "fork y": "yes"}
 
 func newFlags(name string) *flag.FlagSet {
 	fl := flag.NewFlagSet(name, flag.ContinueOnError)

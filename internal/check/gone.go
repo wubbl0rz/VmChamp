@@ -85,6 +85,12 @@ func deviceOf(path string) (uint64, error) {
 	return uint64(st.Dev), nil
 }
 
+// MayOnlyLookGone is why the project directory dir, which os.Stat does
+// not find, may still be there (a drive not mounted, ...), "" if it is
+// gone for sure: for start's takeover of a project whose directory is
+// gone.
+func MayOnlyLookGone(dir string) string { return hostGoneCheck().why(dir) }
+
 // why tells why dir, which os.Stat does not find, may still be there,
 // "" if it is gone for sure: its nearest existing parent is a dir that
 // is no mount point waiting for its drive (in fstab but not mounted,

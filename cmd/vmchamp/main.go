@@ -87,6 +87,7 @@ func main() {
 		"stop":       stop,
 		"pull":       pull,
 		"rm":         rm,
+		"move":       moveCmd,
 		"filter":     filter,
 		"network":    network,
 		"features":   features,
@@ -95,6 +96,8 @@ func main() {
 		"unattended": unattended, // for programs: only its own help page
 		// only its own help page: start and status print the line
 		"apparmor-profile": runAppArmorProfile,
+		// hidden for now: only its own help page
+		"fork": forkCmd,
 		// hidden, not in docs: vmchamp's own commands (internalCommands),
 		// replaced by the one it names below
 		"internal": nil,
@@ -412,6 +415,14 @@ func start(ctx context.Context, args []string) error {
 // agreed already (setup asked), so it does not ask again.
 func startArgs(ctx context.Context, args []string, replace bool) error {
 	p, home, err := load(ctx, startFlags("start"), args)
+	if err != nil {
+		return err
+	}
+	// A directory with no project yet: a project moved here by hand
+	// (mv) may be taken over.
+	task := ui.NewQuietTask(p.Name, time.Now(), io.Discard)
+	p, err = takeover(ctx, hostMoveEnv(ctx, task), p)
+	task.Stop()
 	if err != nil {
 		return err
 	}

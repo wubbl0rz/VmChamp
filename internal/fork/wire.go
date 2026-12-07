@@ -1,0 +1,183 @@
+// Package fork copies a project to another host (vmchamp fork): its
+// settings, network rules, the global groups and own features they
+// use, its home kept on the host and, unless the target has it already,
+// the project directory. Not the machine: the target's vmchamp start
+// builds it anew. The source stays as it is: a fork, never a move nor a
+// sync back.
+//
+// Both ends are vmchamp, as git's over ssh: the source runs
+// `vmchamp internal fork-receive` on the target and talks to it over
+// that one connection, stdin one way, stdout the other:
+//
+//	source → target  "vmchamp-fork <Proto>\n", then the Manifest (one JSON line)
+//	target → source  a Reply (one JSON line): ok with its notes, or why not (nothing changed)
+//	source → target  each of Manifest.Parts in order: a tar stream, then its Trailer (one JSON line)
+//	target → source  a Reply: done, or why not (nothing changed)
+//
+// The target checks everything it can before a part goes (Check): the
+// project there, its machine, its name, the directory, the groups and
+// features, the room. It unpacks each part into a temp dir beside where
+// it goes, and moves them into place only once all came; settings last.
+// A receiver killed on the way leaves its temp dirs, listed in a
+// journal (stale.go) that the next receive cleans up.
+//
+// The project's re-keying on this host (vmchamp move, start's
+// takeover) is in rekey.go: what is named by the project's directory.
+package fork
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+// Magic starts the stream, followed by a space, Proto and a newline.
+const Magic = "vmchamp-fork"
+
+// Proto is the version of the stream. A target that reads another one
+// refuses (both ends say theirs: the error names the side to upgrade).
+const Proto = 1
+
+// The parts a Manifest may send, in this order.
+const (
+	PartHome = "home" // the home kept on the host
+	PartDir  = "dir"  // the project directory
+)
+
+// Part is a tree the source sends after the target's ok: what Measure
+// found in it.
+type Part struct {
+	Name  string `json:"name"` // PartHome, PartDir
+	Bytes int64  `json:"bytes"`
+	Files int    `json:"files"`
+}
+
+// Manifest is everything but the trees, sent first.
+type Manifest struct {
+	Proto   int    `json:"proto"`
+	Version string `json:"version"` // the source's vmchamp (version.String)
+	From    string `json:"from"`    // the source's host name, for the notes
+
+	Name    string `json:"name"`    // the machine's name
+	Scratch bool   `json:"scratch"` // a scratch machine: no directory
+	// Dir is the project directory on the target as the user wrote it
+	// (after host:): absolute, ~/…, or relative to the target user's
+	// home, as scp takes it. The target resolves it (ResolveDir).
+	Dir string `json:"dir"`
+	// NoDir: the directory is on the target already (a git clone);
+	// it must be there. Else it must not be, and PartDir brings it.
+	NoDir bool   `json:"no_dir"`
+	User  string `json:"user"` // the machine user's name on the source
+
+	Settings string  `json:"settings"`        // the settings file
+	Rules    *string `json:"rules,omitempty"` // the rules file, nil: none
+	// RulesErrors is how many lines of Rules the source's vmchamp does
+	// not read itself: the target refuses only lines it reads worse.
+	RulesErrors int               `json:"rules_errors,omitempty"`
+	Groups      string            `json:"groups,omitempty"`   // the global groups the rules use, as blocks
+	Features    map[string]string `json:"features,omitempty"` // the user's own features the settings use: name → file
+
+	Parts []Part `json:"parts,omitempty"` // in the order they follow
+}
+
+// Part is the part name of m, nil if it sends none.
+func (m *Manifest) Part(name string) *Part {
+	for i := range m.Parts {
+		if m.Parts[i].Name == name {
+			return &m.Parts[i]
+		}
+	}
+	return nil
+}
+
+// Reply is the target's answer: OK, or Error (and the command that fixes
+// it, Fix: to run on the target, or "" none). Notes say what it did or
+// will do.
+type Reply struct {
+	OK      bool     `json:"ok"`
+	Proto   int      `json:"proto"`
+	Version string   `json:"version"`
+	Error   string   `json:"error,omitempty"`
+	Fix     string   `json:"fix,omitempty"`
+	Notes   []string `json:"notes,omitempty"`
+	Dir     string   `json:"dir,omitempty"`  // the project directory there, resolved
+	Home    string   `json:"home,omitempty"` // where the home is (done)
+}
+
+// Trailer follows each part's tar stream: what the source sent, which
+// the target checks against what it got.
+type Trailer struct {
+	Files  int    `json:"files"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"` // of the tar stream
+}
+
+// RemoteError is a Reply's error, for the source to print; Fix is a
+// command to run on the target, or "".
+type RemoteError struct{ Msg, Fix string }
+
+func (e *RemoteError) Error() string {
+	if e.Fix != "" {
+		return e.Msg + ": " + e.Fix
+	}
+	return e.Msg
+}
+
+// writeLine writes v as one JSON line.
+func writeLine(w io.Writer, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append(b, '\n'))
+	return err
+}
+
+// maxLine bounds a JSON line (the manifest holds files, not the trees).
+const maxLine = 16 << 20
+
+// readLine reads one JSON line into v.
+func readLine(r *bufio.Reader, v any) error {
+	var line []byte
+	for {
+		chunk, isPrefix, err := r.ReadLine()
+		if err != nil {
+			return err
+		}
+		line = append(line, chunk...)
+		if len(line) > maxLine {
+			return errors.New("line too long")
+		}
+		if !isPrefix {
+			break
+		}
+	}
+	return json.Unmarshal(line, v)
+}
+
+// writeHello starts the stream.
+func writeHello(w io.Writer) error {
+	_, err := fmt.Fprintf(w, "%s %d\n", Magic, Proto)
+	return err
+}
+
+// readHello reads the stream's start: the peer's Proto.
+func readHello(r *bufio.Reader) (int, error) {
+	line, err := r.ReadString('\n')
+	if err != nil {
+		return 0, err
+	}
+	rest, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), Magic+" ")
+	if !ok {
+		return 0, errors.New("not a vmchamp fork stream")
+	}
+	n, err := strconv.Atoi(rest)
+	if err != nil {
+		return 0, errors.New("not a vmchamp fork stream")
+	}
+	return n, nil
+}
