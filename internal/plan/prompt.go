@@ -69,6 +69,18 @@ func RememberTheme(theme string) string {
 	return `sh -c ` + shq.Quote(s) + ` 2>/dev/null; `
 }
 
+// themeFallback is the theme's order after the config's (InfoFile's
+// theme, which the caller has put into the shell variable v): unless v
+// is dark or light, VMCHAMP_THEME (ui.ThemeEnv), else what themeFile
+// (ThemeFile) holds. The prompt's, and the greeting's (fastfetchScript):
+// POSIX sh.
+func themeFallback(v, themeFile string) []string {
+	return []string{
+		`case $` + v + ` in dark | light) ;; *) ` + v + `=${` + ui.ThemeEnv + `-} ;; esac`,
+		`case $` + v + ` in dark | light) ;; *) { read -r ` + v + ` <` + shq.Quote(themeFile) + `; } 2>/dev/null || : ;; esac`,
+	}
+}
+
 // promptScript is PromptFile, reading the machine's record from
 // infoFile (InfoFile) and the remembered theme from themeFile
 // (ThemeFile); others in tests.
@@ -133,8 +145,7 @@ __vmchamp_prompt() {
 	fi
 	# The config's theme (a start may change it), else the session's,
 	# else the one vmchamp start remembered.
-	case $theme in dark | light) ;; *) theme=${VMCHAMP_THEME-} ;; esac
-	case $theme in dark | light) ;; *) { read -r theme <@THEME@; } 2>/dev/null || : ;; esac
+	@FALLBACK@
 	case $theme/$mode in
 	light/internet) __vmchamp_color=@INTERNET_LIGHT@ ;;
 	light/filtered) __vmchamp_color=@FILTERED_LIGHT@ ;;
@@ -168,7 +179,7 @@ if [[ " ${PROMPT_COMMAND[*]-} " != *" __vmchamp_prompt "* ]]; then
 fi
 `
 	return strings.NewReplacer(
-		"@INFO@", shq.Quote(infoFile), "@THEME@", shq.Quote(themeFile),
+		"@INFO@", shq.Quote(infoFile), "@THEME@", shq.Quote(themeFile), "@FALLBACK@", strings.Join(themeFallback("theme", themeFile), "\n\t"),
 		"@INTERNET@", color("internet", false), "@FILTERED@", color("filtered", false),
 		"@CLOSED@", color("closed", false), "@ALL@", color("all", false),
 		"@INTERNET_LIGHT@", color("internet", true), "@FILTERED_LIGHT@", color("filtered", true),
