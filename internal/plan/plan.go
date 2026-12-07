@@ -21,6 +21,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 	"github.com/wubbl0rz/VmChamp/internal/skill"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // HashLabel is the label holding Hash on the base image, and MachineHash
@@ -231,7 +232,7 @@ func localeStep(d *Distro, h Host) string {
 // it reads), not for what only new machines need to have.
 // TestMachineRev fails on every change of the base instructions until
 // someone has looked at it.
-const MachineRev = 2 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 3 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash identifies what a machine is made for, as far as that takes
 // a new machine: MachineRev, what of the base the user chose (d, its
@@ -317,6 +318,10 @@ type Machine struct {
 	NetworkAfter string
 	// Mounts are its dirs from the host (the machine's paths only).
 	Mounts []InfoMount
+	// Theme is vmchamp's config key theme, dark or light, for the
+	// colors of the prompt and vmchamp-info (InfoFile); "": auto, the
+	// terminal's (PromptFile).
+	Theme string
 	// UserFeatures are the user's own features (manifests by name, the
 	// host's ~/.config/vmchamp/features): Setup puts them where the
 	// machine's vmchamp-info finds them (guest.UserFeaturesDir).
@@ -780,7 +785,9 @@ func bootStep(d *Distro, u string) string {
 		// display listens on localhost (X11UseLocalhost) of each family
 		// sshd uses, and a machine has no IPv6: without ::1 the bind fails
 		// and with it the forwarding, so sshd keeps to IPv4.
-		`printf '%s\n' 'PasswordAuthentication no' '` + kbd + ` no' 'PermitRootLogin prohibit-password' "AllowUsers $u root" 'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' > /etc/ssh/sshd_config.d/10-vmchamp.conf`,
+		// AcceptEnv: the terminal's theme, which vmchamp start sends
+		// (ui.ThemeEnv, for the prompt's colors).
+		`printf '%s\n' 'PasswordAuthentication no' '` + kbd + ` no' 'PermitRootLogin prohibit-password' "AllowUsers $u root" 'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' 'AcceptEnv ` + ui.ThemeEnv + `' > /etc/ssh/sshd_config.d/10-vmchamp.conf`,
 		// useradd leaves a locked password ("!"), which can make sshd refuse
 		// key logins; "*" means no password but not locked.
 		// Root's too: it logs in with its key (ssh NAME.root). An empty

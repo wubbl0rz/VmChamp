@@ -204,6 +204,7 @@ func loadConfig() error {
 	}
 	project.UserName = c.User
 	engine.VirtiofsdSandbox = c.VirtiofsdSandbox
+	ui.SetTheme(c.Theme)
 	return nil
 }
 
@@ -923,6 +924,9 @@ func setupOf(p *project.Project, s *settings.Settings, m *engine.Machine, pub st
 		mc.Nested = m.Labels[engine.SettingLabel("nested")] == "true"
 	}
 	mc.Mounts = hostMounts(p)
+	if t := ui.ThemeSetting(); t == ui.ThemeDark || t == ui.ThemeLight {
+		mc.Theme = t
+	}
 	return mc
 }
 
@@ -3993,7 +3997,22 @@ func execSSH(conf, alias string, scratch bool) error {
 	if scratch {
 		cd = ""
 	}
-	return syscall.Exec(ssh, []string{"ssh", "-F", conf, "-t", alias, cd + `exec "$SHELL" -l`}, os.Environ())
+	argv, env := sshArgs(conf, alias, cd+`exec "$SHELL" -l`, ui.Theme(), os.Environ())
+	return syscall.Exec(ssh, argv, env)
+}
+
+// sshArgs are execSSH's ssh command line and environment (env, the
+// host's): with theme (ui.Theme; "": not known) the machine's shell
+// gets it as ui.ThemeEnv (SendEnv; the machine's sshd accepts it), for
+// the prompt's colors.
+func sshArgs(conf, alias, command, theme string, env []string) ([]string, []string) {
+	argv := []string{"ssh", "-F", conf, "-t"}
+	if theme != "" {
+		env = append(slices.DeleteFunc(slices.Clone(env), func(e string) bool { return strings.HasPrefix(e, ui.ThemeEnv+"=") }),
+			ui.ThemeEnv+"="+theme)
+		argv = append(argv, "-o", "SendEnv="+ui.ThemeEnv)
+	}
+	return append(argv, alias, command), env
 }
 
 // ensureInclude puts vmchamp's Include into ~/.ssh/config, quietly, so

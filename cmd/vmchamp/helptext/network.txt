@@ -46,6 +46,16 @@ mode's color, with its end in the machine's local time:
 shows the time left. Only the host can switch: nothing in the
 machine changes its network.
 
+# The colors
+Each mode has its color, in vmchamp's output, in the machine's
+prompt and in vmchamp-info. There is one set for dark terminals and
+one for light ones. vmchamp asks the terminal for its background; a
+terminal that does not answer gets the dark set. vmchamp self config
+theme dark or light sets it for good.
+
+vmchamp start passes the set it found to the machine's shell. A
+plain ssh NAME asks the terminal from the machine, once per shell.
+
 # vmchamp's own network
 In modes all, internet and filtered the machine is on vmchamp's own
 network, on vm and on docker alike. A helper on the host, vmchamp

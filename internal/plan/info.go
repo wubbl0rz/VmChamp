@@ -119,6 +119,7 @@ func infoSetup(m Machine) []string {
 		"network=" + m.Network,
 		"host_alias=" + m.HostAlias,
 		"sudo=" + yesNo(!m.NoSudo),
+		"theme=" + m.Theme,
 	}
 	if m.NetworkUntil != 0 {
 		// A timed switch: network until then, then network_after.

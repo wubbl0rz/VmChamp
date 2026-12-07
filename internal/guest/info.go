@@ -42,6 +42,7 @@ const (
 	InfoNested    = "nested"     // a vm's: yes, it runs VMs itself (setting nested; the user in group kvm)
 	InfoUserNS    = "userns"     // a container's: yes, it allows new user namespaces (a feature needs them)
 	InfoLinux     = "linux"      // the Linux by its settings name (debian-oldstable): what Requires.Linux names
+	InfoTheme     = "theme"      // vmchamp's config key theme: dark or light; "": auto (the terminal's)
 
 	// A timed switch (vmchamp network --for): network is in force until
 	// network_until (Unix seconds), then network_after; "": none.
@@ -60,6 +61,15 @@ const (
 // NoSudo tells whether Setup recorded the machine as one without sudo
 // (setting sudo no): the user has no way to root.
 func NoSudo() bool { return readKV(path(InfoFile))[InfoSudo] == "no" }
+
+// Theme is the theme Setup recorded (vmchamp's config key theme, for
+// ui.SetTheme): dark or light, else auto.
+func Theme() string {
+	if t := readKV(path(InfoFile))[InfoTheme]; t == ui.ThemeDark || t == ui.ThemeLight {
+		return t
+	}
+	return ui.ThemeAuto
+}
 
 // The backends InfoFile says; a container is told apart further
 // (Docker, Podman) by what its engine leaves in it.

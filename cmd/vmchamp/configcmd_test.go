@@ -73,7 +73,7 @@ func TestConfigCommand(t *testing.T) {
 		{[]string{"user", "root"}, 1, `user: "root" is a system user`},
 		{[]string{"user", "Bob"}, 1, `user: "Bob" is not a Linux user name`},
 		{[]string{"user", ""}, 1, "user: empty"},
-		{[]string{"foo"}, 2, `unknown key "foo": the keys are user, virtiofsd_sandbox`},
+		{[]string{"foo"}, 2, `unknown key "foo": the keys are user, virtiofsd_sandbox, theme`},
 		{[]string{"foo", "x"}, 2, `unknown key "foo"`},
 		{[]string{"--unset", "foo"}, 2, `unknown key "foo"`},
 		{[]string{"--unset", "user", "x"}, 2, "--unset takes the key alone"},
@@ -164,7 +164,7 @@ func TestConfigEdit(t *testing.T) {
 		t.Errorf("unchanged: %d %q", code, out)
 	}
 	out, code = cmd(ed("bad", `echo bogus=1 >> "$1"`))
-	if code != 1 || !strings.Contains(out, path+": line 11: bogus: unknown key") || !strings.Contains(out, "does not read") {
+	if code != 1 || !strings.Contains(out, path+": line 14: bogus: unknown key") || !strings.Contains(out, "does not read") {
 		t.Errorf("bad edit: %d %q", code, out)
 	}
 }
@@ -196,13 +196,13 @@ func TestConfigCompletion(t *testing.T) {
 	}{
 		{[]string{""}, selfNames()},
 		{[]string{"co"}, []string{"config"}},
-		{[]string{"config", ""}, []string{"user", "virtiofsd_sandbox", "edit"}},
+		{[]string{"config", ""}, []string{"user", "virtiofsd_sandbox", "theme", "edit"}},
 		{[]string{"config", "user", ""}, []string{"champ"}},
 		{[]string{"config", "virtiofsd_sandbox", ""}, []string{"namespace", "confine"}},
 		{[]string{"config", "virtiofsd_sandbox", "c"}, []string{"confine"}},
 		{[]string{"config", "user", "bob", ""}, nil},
 		{[]string{"config", "edit", ""}, nil},
-		{[]string{"config", "--unset", ""}, []string{"user", "virtiofsd_sandbox"}},
+		{[]string{"config", "--unset", ""}, []string{"user", "virtiofsd_sandbox", "theme"}},
 		{[]string{"config", "--unset", "user", ""}, nil},
 		{[]string{"config", "--"}, []string{"--unset", "--help"}},
 		{[]string{"upgrade", "--"}, []string{"--check", "--help"}},

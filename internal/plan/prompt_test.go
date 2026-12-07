@@ -14,6 +14,12 @@ import (
 // returns its stdout. root runs it as root of a user namespace.
 func promptBash(t *testing.T, info []byte, code string, root bool) string {
 	t.Helper()
+	return promptBashEnv(t, info, code, root)
+}
+
+// promptBashEnv is promptBash with env added to its environment.
+func promptBashEnv(t *testing.T, info []byte, code string, root bool, env ...string) string {
+	t.Helper()
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}
@@ -34,7 +40,7 @@ func promptBash(t *testing.T, info []byte, code string, root bool) string {
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TERM=xterm-256color"}
+	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TERM=xterm-256color"}, env...)
 	out, err := cmd.Output()
 	if err != nil {
 		if root {
