@@ -143,6 +143,14 @@ func featureMachineStory(t *testing.T, b string, d *plan.Distro, base *string) {
 	})
 	st.check("info", func(t *testing.T) {
 		in := m.infoJSON(t)
+		// kind as the settings' backend; engine the container's.
+		wantEngine := b
+		if b == "vm" {
+			wantEngine = ""
+		}
+		if in.Kind != m.engineBackend() || in.Engine != wantEngine {
+			t.Errorf("vmchamp-info --json: kind %q, engine %q; want %q, %q", in.Kind, in.Engine, m.engineBackend(), wantEngine)
+		}
 		for _, f := range features {
 			if !slices.Contains(in.Features, f) {
 				t.Errorf("vmchamp-info --json: features %q lack %s", in.Features, f)

@@ -31,7 +31,8 @@ Fields of `--json` worth knowing:
 - `mounts`, `persistence`: which dirs live on the host (`/work`, the
   home). Everything else on the machine's disk is lost when the machine
   is replaced (new features, a new Linux, ...).
-- `distro`, `backend` (`vm`, `docker`, `podman`), `resources`, `helpers`.
+- `kind` (`vm` or `container`), `engine` (a container's: `docker` or
+  `podman`), `distro`, `resources`, `helpers`.
 
 ## Helpers
 
@@ -205,7 +206,7 @@ root; install into the home, or ask the human.
 
 ## Limits (do not debug these)
 
-- Container machines (`backend` not `vm`): no Docker daemon can run
+- Container machines (`kind` `container`): no Docker daemon can run
   in them; the docker feature is vm only (setup refuses it there). For
   containers in a container machine use the podman feature (rootless;
   run `podman`, there is no `docker` command).

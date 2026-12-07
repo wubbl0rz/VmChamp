@@ -296,7 +296,8 @@ func (m *machine) waitEvent(t testing.TB, since time.Time, timeout time.Duration
 // fields the tests look at).
 type guestInfo struct {
 	Name    string `json:"name"`
-	Backend string `json:"backend"`
+	Kind    string `json:"kind"`   // vm, container
+	Engine  string `json:"engine"` // a container's: docker, podman
 	Distro  string `json:"distro"`
 	Network struct {
 		Mode      string `json:"mode"`

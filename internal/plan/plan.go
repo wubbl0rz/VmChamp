@@ -204,7 +204,7 @@ func localeStep(d *Distro, h Host) string {
 // it reads), not for what only new machines need to have.
 // TestMachineRev fails on every change of the base instructions until
 // someone has looked at it.
-const MachineRev = 7 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 8 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash identifies what a machine is made for, as far as that takes
 // a new machine: MachineRev, what of the base the user chose (d, its

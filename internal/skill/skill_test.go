@@ -73,6 +73,7 @@ func TestMachineContent(t *testing.T) {
 		"vmchamp filter add allow name/https pypi.org:@https", "vmchamp filter add --top", "allow ip/tcp github.com:@ssh", "allow ip/tcp @host:5432",
 		"Do NOT try to get around it", "never add, approve or edit rules", "vmchamp setup", "ssh NAME.root", "IPv6",
 		"no `docker` command", // the feature podman: run podman
+		"`kind` (`vm` or `container`), `engine` (a container's: `docker` or\n  `podman`)", // vmchamp-info's
 	} {
 		if !strings.Contains(Machine, w) {
 			t.Errorf("the machine skill lacks %q", w)
@@ -83,5 +84,9 @@ func TestMachineContent(t *testing.T) {
 		if strings.Contains(Machine, w) || strings.Contains(Host, w) {
 			t.Errorf("a skill still names %q", w)
 		}
+	}
+	// vmchamp-info has kind and engine, no backend.
+	if strings.Contains(Machine, "`backend`") {
+		t.Error("the machine skill still names vmchamp-info's backend")
 	}
 }

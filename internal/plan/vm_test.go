@@ -45,8 +45,10 @@ func TestVMBase(t *testing.T) {
 			"systemctl set-default multi-user.target;",
 			// nested: /dev/kvm (root:kvm 0660) without sudo.
 			"; getent group kvm >/dev/null || groupadd -r kvm; usermod -aG kvm 'max'\n",
-			// PerSourcePenalties off where sshd has it, and the config checked.
-			`if /usr/sbin/sshd -t -f /dev/null -h "$k" -o PerSourcePenalties=no 2>/dev/null; then sed -i '1i PerSourcePenalties no' /etc/ssh/sshd_config; fi; /usr/sbin/sshd -t -h "$k";`,
+			// PerSourcePenalties off where sshd has it, and the config
+			// checked with throwaway host keys at their places, which go
+			// in the same step.
+			"; ssh-keygen -A; mkdir -p /run/sshd; if /usr/sbin/sshd -t -f /dev/null -h /etc/ssh/ssh_host_ed25519_key -o PerSourcePenalties=no 2>/dev/null; then sed -i '1i PerSourcePenalties no' /etc/ssh/sshd_config; fi; /usr/sbin/sshd -t; rm -f /etc/ssh/ssh_host_*;",
 			// Started as a container, the base skips the VM's units.
 			"'ConditionVirtualization=!vm' > /etc/systemd/system/vmchamp-host-keys.service.d/vm.conf",
 			"LABEL " + BaseUserLabel + "=max:1000:1000 " + BaseDistroLabel + "=" + d.Name + " " + BaseKindLabel + "=vm " + BaseVariantLabel + "=" + BaseVariant(Host{}) + " " + HashLabel + "=" + hash + "\n",

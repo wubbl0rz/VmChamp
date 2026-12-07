@@ -47,6 +47,10 @@ section after the version it tags).
   podman go together in one machine.
 - Help texts, setup texts, the AlmaLinux greeting and the `ls` / `network`
   output were reworded in places.
+- **`vmchamp-info` has `kind` and `engine` instead of `backend`**: `kind`
+  is `vm` or `container`, as in the settings; `engine` is `docker` or
+  `podman` for a container (left out for a VM). The text output says
+  `podman container` or `vm` in its first line.
 
 ### Fixed
 
@@ -64,12 +68,16 @@ section after the version it tags).
   process could bind it too (with SO_REUSEADDR) and take it over before
   vmchamp listened on it. A container's network helper that is started
   again now gets a new port; ssh picks it up by itself.
+- **The VM base build no longer shows "Unable to load host key"** while
+  it checks the ssh configuration: the check now has throwaway host keys
+  at their places, removed in the same step. Real configuration errors
+  still show and fail the build.
 
 ### Internal
 
 - Backends describe what they can (`engine.Caps`): ~130 backend-name
   compares are gone; machine records say `kind=vm|container`, feature
-  files `kind = ["vm"]`. Machine revision 7: machines are rebuilt at their
+  files `kind = ["vm"]`. Machine revision 8: machines are rebuilt at their
   next start (asked).
 - Release in one command (`tools/release.sh`: preflight, tag suggestions,
   the asset bundle by its checksum, fetched from the release); a faster,

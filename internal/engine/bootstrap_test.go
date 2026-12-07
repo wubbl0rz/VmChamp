@@ -190,7 +190,7 @@ func TestBootstrapScript(t *testing.T) {
 		"useradd -m -s /bin/bash -G docker,sudo vmchamp",
 		"systemctl enable systemd-networkd systemd-resolved ssh docker containerd vmchamp-boot vmchamp-growfs",
 		"systemctl set-default multi-user.target",
-		"rm -f /etc/ssh/ssh_host_*",
+		"rm -f /etc/ssh/ssh_host_*\nssh-keygen -A\nmkdir -p /run/sshd\nsshd -t\nrm -f /etc/ssh/ssh_host_*\n",
 		"/sys/block/vd*",
 		"$(disk vmchamp-root)", "$(disk vmchamp-out)",
 		"cp -ax / /mnt",

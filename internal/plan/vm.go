@@ -486,16 +486,18 @@ var reclaimdUnit = []string{
 // sshPenalties turn off sshd's PerSourcePenalties (OpenSSH 9.8) where it
 // has them: in a VM every connection comes from netd's one address, so a
 // few failed or probing ones (waiting for sshd) would lock out everyone.
-// An older sshd refuses the keyword, so it is tried first, with a
-// throwaway host key (the machine has none yet); then the whole config
-// must pass.
+// An older sshd refuses the keyword, so it is tried first; then the whole
+// config must pass. Both need host keys, which the machine has none of
+// yet: throwaway ones of every type at their real places (so that any
+// HostKey line, the distro's too, finds its key and sshd -t says nothing
+// unless the config is wrong), removed in the same step, so no image
+// layer has them. The step's set -e fails the build on a bad config.
 var sshPenalties = []string{
-	`k=$(mktemp -u /tmp/vmchamp-hostkey.XXXXXX)`,
-	`ssh-keygen -q -t ed25519 -N '' -f "$k"`,
+	`ssh-keygen -A`,
 	`mkdir -p /run/sshd`,
-	`if /usr/sbin/sshd -t -f /dev/null -h "$k" -o PerSourcePenalties=no 2>/dev/null; then sed -i '1i PerSourcePenalties no' /etc/ssh/sshd_config; fi`,
-	`/usr/sbin/sshd -t -h "$k"`,
-	`rm -f "$k" "$k.pub"`,
+	`if /usr/sbin/sshd -t -f /dev/null -h ` + hostKey + ` -o PerSourcePenalties=no 2>/dev/null; then sed -i '1i PerSourcePenalties no' /etc/ssh/sshd_config; fi`,
+	`/usr/sbin/sshd -t`,
+	`rm -f /etc/ssh/ssh_host_*`,
 }
 
 // containerMasks are the units container images mask that a VM needs

@@ -173,7 +173,7 @@ func TestGatherInfoVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.Name != "smol_x" || in.Backend != "vm" || in.Distro != "Debian GNU/Linux 13 (trixie)" || in.Version != "dev-0123456789ab" ||
+	if in.Name != "smol_x" || in.Kind != "vm" || in.Engine != "" || in.Distro != "Debian GNU/Linux 13 (trixie)" || in.Version != "dev-0123456789ab" ||
 		in.Network.Mode != "internet" || !in.Network.Internet || in.Network.LAN || in.Network.Host || in.Network.Gateway != "10.0.2.1" {
 		t.Errorf("got %+v", in)
 	}
@@ -247,7 +247,7 @@ func TestGatherInfoContainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.Backend != "podman" || in.Network.Mode != "all" || in.Network.HostAlias != "10.0.2.254" || !in.Network.Host ||
+	if in.Kind != "container" || in.Engine != "podman" || in.Network.Mode != "all" || in.Network.HostAlias != "10.0.2.254" || !in.Network.Host ||
 		in.Resources.Balloon || in.Resources.MemLimitMiB != 1024 || len(in.Mounts) != 1 || in.Mounts[0] != (InfoMount{Guest: "/work"}) || len(in.Helpers) != 3 {
 		t.Errorf("got %+v", in)
 	}
@@ -260,12 +260,12 @@ func TestGatherInfoContainer(t *testing.T) {
 		t.Fatalf("%v: %s", err, b.String())
 	}
 	n := back["network"].(map[string]any)
-	if back["backend"] != "podman" || n["host_alias"] != "10.0.2.254" || n["host"] != true || back["vmchamp_version"] != "dev-0123456789ab" {
+	if back["kind"] != "container" || back["engine"] != "podman" || n["host_alias"] != "10.0.2.254" || n["host"] != true || back["vmchamp_version"] != "dev-0123456789ab" {
 		t.Errorf("json: %s", b.String())
 	}
 	b.Reset()
 	WriteInfo(&b, in, false, false, false)
-	want := `c  podman · debian 13 · vmchamp dev-0123456789ab
+	want := `c  podman container · debian 13 · vmchamp dev-0123456789ab
 
     network     all · host at 10.0.2.254
     gateway     10.0.2.1
@@ -285,21 +285,22 @@ func TestGatherInfoContainer(t *testing.T) {
 // The text of each network mode, with -v and without: one in full, of
 // the others the lines that differ.
 func TestWriteInfoText(t *testing.T) {
-	base := func(backend, mode string) *Info {
-		in := &Info{Name: "a-rather-long-name", Backend: backend, Distro: "Arch Linux", distroShort: "arch", Version: "v1.2.3", Sudo: true}
+	// on: vm, or the engine of a container.
+	base := func(on, mode string) *Info {
+		in := &Info{Name: "a-rather-long-name", Kind: KindContainer, Engine: on, Distro: "Arch Linux", distroShort: "arch", Version: "v1.2.3", Sudo: true}
 		in.Kernel = InfoKernelHost
-		if backend == KindVM {
-			in.Kernel = InfoKernelOwn
+		if on == KindVM {
+			in.Kind, in.Engine, in.Kernel = KindVM, "", InfoKernelOwn
 		}
 		in.Resources.CPUs, in.Resources.MemTotalMiB, in.Resources.MemAvailableMiB = 2, 512, 300
 		in.Resources.MemUsedMiB = 400
 		setNetwork(in, mode, "10.0.3.254", "10.0.3.1")
 		return in
 	}
-	text := func(backend, mode string, verbose bool) string {
+	text := func(on, mode string, verbose bool) string {
 		t.Helper()
 		var b bytes.Buffer
-		if err := WriteInfo(&b, base(backend, mode), false, verbose, false); err != nil {
+		if err := WriteInfo(&b, base(on, mode), false, verbose, false); err != nil {
 			t.Fatal(err)
 		}
 		return b.String()
@@ -324,24 +325,41 @@ a vmchamp machine; vmchamp-info --json says all of this for programs
 		t.Errorf("vm all -v: got:\n%s\nwant:\n%s", got, want)
 	}
 	for _, c := range []struct {
-		backend, mode string
-		verbose       bool
-		has           []string // whole lines, the next one too
+		on, mode string
+		verbose  bool
+		has      []string // whole lines, the next one too
 	}{
 		{"vm", "internet", false, []string{"\n    network     internet only\n    gateway     10.0.3.1\n    mounts      none\n    sudo", "\n    cpus        2\n    memory      212/512 MiB\n"}},
-		{"docker", "filtered", false, []string{"a-rather-long-name  docker · arch",
+		{"docker", "filtered", false, []string{"a-rather-long-name  docker container · arch",
 			"\n    network     filtered · rules (change them on the host: vmchamp filter)\n    host        10.0.3.254\n    gateway     10.0.3.1\n",
 			"\n    cpus        2 (shared)\n    memory      400/512 MiB (shared)\n"}},
-		{"docker", "closed", true, []string{"\n    network     closed · no network\n                no network card\n    mounts      none\n", "vmchamp-info --json says"}},
+		{"", "closed", true, []string{"a-rather-long-name  container · arch", "\n    network     closed · no network\n                no network card\n    mounts      none\n", "vmchamp-info --json says"}},
 		{"vm", "", false, []string{"\n    network     unknown (run vmchamp start on the host)\n    mounts      none\n"}},
 	} {
-		got := text(c.backend, c.mode, c.verbose)
+		got := text(c.on, c.mode, c.verbose)
 		for _, s := range c.has {
 			if !strings.Contains(got, s) {
-				t.Errorf("%s %s -v %v: no %q in:\n%s", c.backend, c.mode, c.verbose, s, got)
+				t.Errorf("%s %s -v %v: no %q in:\n%s", c.on, c.mode, c.verbose, s, got)
 			}
 		}
 	}
+	// The JSON: kind, and engine only for a container's known one, by
+	// the host's names.
+	if EngineDocker != engine.KindDocker || EnginePodman != engine.KindPodman {
+		t.Errorf("engines %q %q, the host's %q %q", EngineDocker, EnginePodman, engine.KindDocker, engine.KindPodman)
+	}
+	for on, want := range map[string]string{
+		KindVM:       `"kind": "vm",`,
+		EngineDocker: `"kind": "container",` + "\n" + `  "engine": "docker",`,
+		"":           `"kind": "container",` + "\n" + `  "kernel"`,
+	} {
+		var b bytes.Buffer
+		WriteInfo(&b, base(on, "internet"), true, false, false)
+		if got := b.String(); !strings.Contains(got, want) || (on != EngineDocker && strings.Contains(got, `"engine"`)) || strings.Contains(got, `"backend"`) {
+			t.Errorf("%q --json:\n%s", on, got)
+		}
+	}
+
 	// -v explains the helpers, one line each.
 	in := base("vm", "internet")
 	in.Helpers = []InfoHelper{{Command: "vmchamp-copy", Usage: "... | vmchamp-copy", What: "puts its stdin into the host's clipboard"}}
@@ -361,7 +379,7 @@ func TestGatherInfoFilteredDocker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.Backend != "docker" || in.Network.Internet || !in.Network.Rules ||
+	if in.Kind != "container" || in.Engine != "docker" || in.Network.Internet || !in.Network.Rules ||
 		strings.Contains(in.Network.Summary, "proxy at") || !strings.Contains(in.Network.Summary, "vmchamp filter") || in.Network.HostAlias != "" {
 		t.Errorf("got %+v", in.Network)
 	}
@@ -372,7 +390,7 @@ func TestGatherInfoFilteredDocker(t *testing.T) {
 func TestGatherInfoUnrecorded(t *testing.T) {
 	fakeMachine(t, map[string]string{"/proc/cmdline": vmCmdline, "/etc/vmchamp/hostname": "smol\n"})
 	in, err := GatherInfo()
-	if err != nil || in.Backend != "vm" || in.Name != "smol" || in.Network.Mode != "internet" {
+	if err != nil || in.Kind != "vm" || in.Engine != "" || in.Name != "smol" || in.Network.Mode != "internet" {
 		t.Errorf("got %+v %v", in, err)
 	}
 }
