@@ -1,7 +1,6 @@
 package netd
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -19,25 +18,25 @@ import (
 // is bound but not listening, so no connection reaches it before netd
 // claimed its port (Ports) and listens.
 
-// BindLoopback is a TCP socket bound to 127.0.0.1:port (0: the kernel's
-// choice), not listening, close-on-exec, and its port. A port that is
-// taken is an error; once bound, no other socket can take the port.
+// BindLoopback is a TCP socket bound to 127.0.0.1 on a port of the
+// kernel's choice, not listening, close-on-exec, and its port. Once
+// bound, no other socket can take the port.
 //
-// The bind is without SO_REUSEADDR: Linux records at the bind whether
-// the port's sockets all have it (the bind bucket's fastreuse), and a
-// port first bound with it lets any later SO_REUSEADDR socket bind it
-// too, unchecked, even after it was turned off again. Only a given port
-// that is taken is tried again with it, for the connections of a netd
-// that died (TIME_WAIT): that port is in use already, its bucket not
-// marked so (netd listened on it), and SO_REUSEADDR off again once bound
-// makes the next bind fail.
-func BindLoopback(port int) (*os.File, int, error) {
-	fd, err := bindLoopback(port, false)
-	if errors.Is(err, unix.EADDRINUSE) && port != 0 {
-		fd, err = bindLoopback(port, true)
-	}
+// SO_REUSEADDR is never set: Linux marks a port's bind bucket at its
+// first bind as shared (fastreuse) if that socket had it, and then lets
+// any later SO_REUSEADDR socket bind the port too, even after it was
+// turned off again. So no port is ever bound again: a netd started anew
+// gets a new one (ssh reads it at each connect), never its old one,
+// which its dead predecessor's connections may still hold (TIME_WAIT).
+func BindLoopback() (*os.File, int, error) {
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, 0)
 	if err != nil {
-		return nil, 0, fmt.Errorf("binding 127.0.0.1:%d: %w", port, err)
+		return nil, 0, fmt.Errorf("a socket for 127.0.0.1: %w", err)
+	}
+	unix.CloseOnExec(fd)
+	if err := unix.Bind(fd, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		unix.Close(fd)
+		return nil, 0, fmt.Errorf("binding 127.0.0.1: %w", err)
 	}
 	sa, err := unix.Getsockname(fd)
 	in, ok := sa.(*unix.SockaddrInet4)
@@ -46,33 +45,6 @@ func BindLoopback(port int) (*os.File, int, error) {
 		return nil, 0, fmt.Errorf("the bound socket: %v", err)
 	}
 	return os.NewFile(uintptr(fd), "ssh-forward"), in.Port, nil
-}
-
-// bindLoopback is BindLoopback's socket, SO_REUSEADDR for the bind if
-// reuse (and off once bound).
-func bindLoopback(port int, reuse bool) (int, error) {
-	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, 0)
-	if err != nil {
-		return -1, err
-	}
-	unix.CloseOnExec(fd)
-	if reuse {
-		if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEADDR, 1); err != nil {
-			unix.Close(fd)
-			return -1, err
-		}
-	}
-	if err := unix.Bind(fd, &unix.SockaddrInet4{Port: port, Addr: [4]byte{127, 0, 0, 1}}); err != nil {
-		unix.Close(fd)
-		return -1, err
-	}
-	if reuse {
-		if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEADDR, 0); err != nil {
-			unix.Close(fd)
-			return -1, err
-		}
-	}
-	return fd, nil
 }
 
 // ParseForwardFD parses FD@LOCAL=GUEST, as in 3@127.0.0.1:40022=22:
@@ -128,12 +100,6 @@ func (n *Net) AddForwardFD(fd int, fw Forward) error {
 			release()
 		}
 		return fmt.Errorf("forward %s: %w", fw, err)
-	}
-	// SO_REUSEADDR back on for the listen (as BindLoopback's bind: a dead
-	// netd's TIME_WAIT); listening, no other socket can bind the port, and
-	// one that bound in between makes this listen fail, not take it.
-	if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEADDR, 1); err != nil {
-		return fail(err)
 	}
 	if err := unix.Listen(fd, 128); err != nil {
 		return fail(err)

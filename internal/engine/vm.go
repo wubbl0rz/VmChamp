@@ -363,7 +363,7 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	s.SSHPort = 0
 	var sshSock *os.File // netd's ssh forward, bound here (netd.BindLoopback)
 	if s.nic() {
-		f, port, err := netd.BindLoopback(0)
+		f, port, err := netd.BindLoopback()
 		if err != nil {
 			return fmt.Errorf("vm %s: its ssh port: %w", s.Name, err)
 		}

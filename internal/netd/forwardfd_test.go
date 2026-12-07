@@ -18,7 +18,7 @@ import (
 // the port and listens.
 func TestBindLoopbackHeld(t *testing.T) {
 	t.Parallel()
-	f, port, err := BindLoopback(0)
+	f, port, err := BindLoopback()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,10 +36,20 @@ func TestBindLoopbackHeld(t *testing.T) {
 		c.Close()
 		t.Fatal("a connection before netd listens")
 	}
-	// The same port again (a container's netd started anew) is taken.
-	if g, _, err := BindLoopback(port); err == nil {
-		g.Close()
+	// Another socket on the port, as BindLoopback binds, fails.
+	s0, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(s0)
+	if err := syscall.Bind(s0, &syscall.SockaddrInet4{Port: port, Addr: [4]byte{127, 0, 0, 1}}); err == nil {
 		t.Error("bound twice")
+	}
+	// Another BindLoopback gets another port.
+	if g, p2, err := BindLoopback(); err != nil || p2 == port {
+		t.Errorf("a second BindLoopback: port %d (%d), %v", p2, port, err)
+	} else {
+		g.Close()
 	}
 	// Nor any socket with SO_REUSEADDR (Linux shares a port among
 	// sockets that bound it with SO_REUSEADDR and do not listen).
@@ -56,61 +66,39 @@ func TestBindLoopbackHeld(t *testing.T) {
 	}
 }
 
-// A container's netd killed and started again on its port (the bridge):
-// the dead netd's connections in TIME_WAIT do not keep the port, yet
-// nothing else can bind it while the new socket holds it. Not parallel:
-// the port is free a moment, for another test's socket to take.
-func TestBindLoopbackTimeWait(t *testing.T) {
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if c, err := ln.Accept(); err == nil {
-			c.Close() // the server side closes first: its TIME_WAIT
+// A container's netd started again (RestartContainerNetd) after the
+// last one ended: its forward gets a new socket on a free port, which the
+// new netd claims and serves, though the last one's port was claimed in
+// the same Ports.
+func TestBindLoopbackRestart(t *testing.T) {
+	t.Parallel()
+	ports := NewPorts(t.TempDir())
+	serve := func() (*Net, string) {
+		n, err := New(Config{Policy: egress.Internet(), Network: testNet, Ports: ports})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}()
-	c, err := net.Dial("tcp4", ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
+		f, port, err := BindLoopback()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close() // netd's is a dup
+		local := fmt.Sprintf("127.0.0.1:%d", port)
+		if err := n.AddForwardFD(mustDup(t, int(f.Fd())), Forward{Local: local, Guest: netip.AddrPortFrom(testNet.Guest(), 22)}); err != nil {
+			t.Fatal(err)
+		}
+		c, err := net.DialTimeout("tcp4", local, time.Second)
+		if err != nil {
+			t.Fatalf("netd does not listen on %s: %v", local, err)
+		}
+		c.Close()
+		return n, local
 	}
-	<-done
-	ln.Close()
-	c.Read(make([]byte, 1))
-	c.Close()
-	f, got, err := BindLoopback(port)
-	if err != nil {
-		t.Fatalf("the port of a dead netd: %v", err)
-	}
-	defer f.Close()
-	if got != port {
-		t.Fatalf("port %d, want %d", got, port)
-	}
-	if ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
-		ln.Close()
-		t.Error("another listened on the port bound for the forward")
-	}
-	if g, _, err := BindLoopback(port); err == nil {
-		g.Close()
-		t.Error("bound twice")
-	}
-	// netd's listen on it (AddForwardFD).
-	n, err := New(Config{Policy: egress.Internet(), Network: testNet, Ports: NewPorts(t.TempDir())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	n, _ := serve()
+	n.Close()
+	n, local := serve()
 	defer n.Close()
-	fd, err := syscall.Dup(int(f.Fd()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := n.AddForwardFD(fd, Forward{Local: fmt.Sprintf("127.0.0.1:%d", port), Guest: netip.MustParseAddrPort("10.0.2.15:22")}); err != nil {
-		t.Errorf("netd on the port of a dead netd: %v", err)
-	}
-	if ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+	if ln, err := net.Listen("tcp4", local); err == nil {
 		ln.Close()
 		t.Error("another listened on the port netd serves")
 	}
@@ -124,7 +112,7 @@ func TestAddForwardFD(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer n.Close()
-	f, port, err := BindLoopback(0)
+	f, port, err := BindLoopback()
 	if err != nil {
 		t.Fatal(err)
 	}

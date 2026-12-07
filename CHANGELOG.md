@@ -55,7 +55,8 @@ section after the version it tags).
 - A race in the signal handling.
 - **The port of a machine's ssh forward is its own**: another local
   process could bind it too (with SO_REUSEADDR) and take it over before
-  vmchamp listened on it.
+  vmchamp listened on it. A container's network helper that is started
+  again now gets a new port; ssh picks it up by itself.
 
 ### Internal
 

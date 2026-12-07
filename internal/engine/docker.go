@@ -799,7 +799,7 @@ func startNetdOf(ctx context.Context, cli *docker.Client, name string, c ctrNetd
 	if err != nil {
 		return err
 	}
-	return startContainerNetd(ctx, eng, name, c, 0)
+	return startContainerNetd(ctx, eng, name, c)
 }
 
 // startContainer starts the container name and makes sure systemd stays
