@@ -54,6 +54,10 @@ func engineReady(backend string) string {
 	if !live.engines[backend] {
 		live.engines[backend] = true
 		cleanStaleEngine(backend)
+		if freshCache {
+			// An emptied kept cache's images and volumes (runLabel).
+			removeRunImages(backend, cfg.cache)
+		}
 	}
 	return ""
 }
@@ -82,7 +86,8 @@ func firstLine(s string) string {
 // volumes, and the images and volumes vmchamp labeled with the run
 // (engine.TestRunLabel, see environ). Never what was there before the
 // run, nor another run's: an image or volume the run found and used has
-// no label of it. One a container still uses stays (rmi fails).
+// no label of it. One a container still uses stays (rmi fails). With a
+// kept cache they carry the cache dir instead (runLabel) and stay.
 func (s *suite) cleanEngine(backend string) {
 	if !s.engines[backend] {
 		return

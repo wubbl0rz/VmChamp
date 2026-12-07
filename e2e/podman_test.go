@@ -4,87 +4,58 @@ package e2e
 
 import (
 	"regexp"
-	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestPodmanFeature is the feature podman (features=podman) on each
-// distro of VMCHAMP_LIVE_DISTROS and each backend: rootless Podman as
-// the user, without sudo; podman run of hello-world and no docker
-// command (no podman-docker: it clashes with the feature docker), a container as root of its user namespace that reads
-// /work and reaches the internet; the storage on the machine's own disk
-// (plan.PodmanStorageDir), nothing in the home; subordinate ids for the
-// user; newuidmap without the setuid bit; the API socket enabled for
-// the user; on docker and podman the storage dir a volume of the
-// machine's, gone with rm. On a rootless Podman engine
-// (settings.NestedContainersMisfit), and with alma8 in a container
-// machine (the feature's requires: unfit), start refuses it before any
-// build.
-func TestPodmanFeature(t *testing.T) {
-	for _, b := range []string{"vm", "docker", "podman"} {
-		t.Run(b, func(t *testing.T) {
-			if !slices.Contains(cfg.backends, b) {
-				t.Skipf("%s is not in %s", b, envBackends)
-			}
-			if b == "vm" {
-				if err := syscall.Access("/dev/kvm", 6); err != nil { // R_OK|W_OK
-					t.Skipf("/dev/kvm: %v", err)
-				}
-			} else if why := engineReady(b); why != "" {
-				t.Skipf("%s: %s", b, why)
-			}
-			sem := make(chan struct{}, cfg.parallel)
-			for _, d := range cfg.distros {
-				t.Run(d.Name, func(t *testing.T) {
-					t.Parallel()
-					sem <- struct{}{}
-					defer func() { <-sem }()
-					podmanFeatureStory(t, b, d)
-				})
-			}
-		})
+var helloRe = regexp.MustCompile(`Hello (from Docker!|Podman World)`)
+
+// podmanRefused is why start refuses the feature podman on backend b
+// with distro d before any build, "" if it does not: on a rootless
+// Podman engine (settings.NestedContainersMisfit), and alma8 in a
+// container machine (the feature's requires: unfit).
+func podmanRefused(b string, d *plan.Distro) string {
+	if b == "vm" {
+		return ""
+	}
+	info, _ := engineCmd(b, 30*time.Second, "info", "--format", "{{json .SecurityOptions}}")
+	switch {
+	case strings.Contains(info, "rootless"):
+		return "does not fit a container machine on rootless Podman"
+	case d.Name == "alma8":
+		return "not on docker with alma8: EL 8's runc and crun"
+	}
+	return ""
+}
+
+// podmanRefusal: start of m (features with podman) is refused, before
+// any build, saying want (podmanRefused).
+func podmanRefusal(t *testing.T, m *machine, want string) {
+	t.Helper()
+	out, err := m.run(t, time.Minute, "start")
+	// alma8 on rootless Podman: either refusal will do (the unfit one
+	// comes first).
+	if err == nil || !(strings.Contains(out, want) || m.distro.Name == "alma8" && strings.Contains(out, "not on docker with alma8")) ||
+		strings.Contains(out, "building") {
+		t.Errorf("start not refused before a build (%q): %v\n%s", want, err, indent(out))
 	}
 }
 
-var helloRe = regexp.MustCompile(`Hello (from Docker!|Podman World)`)
-
-func podmanFeatureStory(t *testing.T, b string, d *plan.Distro) {
-	m := newMachine(t, machineOpts{backend: b, distro: d, role: "pod"})
-	m.setSetting(t, "features", "podman")
-	if b != "vm" {
-		// Refused before any build: on a rootless engine
-		// (settings.NestedContainersMisfit), and alma8 in a container
-		// machine (the feature's requires: unfit).
-		info, _ := engineCmd(b, 30*time.Second, "info", "--format", "{{json .SecurityOptions}}")
-		want := ""
-		switch {
-		case strings.Contains(info, "rootless"):
-			want = "does not fit a container machine on rootless Podman"
-		case d.Name == "alma8":
-			want = "not on docker with alma8: EL 8's runc and crun"
-		}
-		if want != "" {
-			out, err := m.run(t, time.Minute, "start")
-			// alma8 on rootless Podman: either refusal will do (the unfit
-			// one comes first).
-			if err == nil || !(strings.Contains(out, want) || d.Name == "alma8" && strings.Contains(out, "not on docker with alma8")) {
-				t.Errorf("start not refused (%q): %v\n%s", want, err, indent(out))
-			}
-			return
-		}
-	}
-	installProbe(t, m)
-	t0 := time.Now()
-	m.start(t, buildTimeout)
-	t.Logf("%s on %s: start with features=podman %v", d.Name, b, time.Since(t0).Round(time.Second))
+// podmanChecks is the feature podman in m (running, the probe in
+// /work): rootless Podman as the user, without sudo; podman run of
+// hello-world, a container as root of its user namespace that reads
+// /work and reaches the internet; the storage on the machine's own disk
+// (plan.PodmanStorageDir), nothing in the home; subordinate ids for the
+// user; newuidmap without the setuid bit; the API socket enabled for
+// the user. Without the feature docker no docker command (no
+// podman-docker: it clashes with the feature docker). On docker and
+// podman the storage dir is a volume of the machine's: its name, for
+// the check after rm.
+func podmanChecks(t *testing.T, m *machine, withDocker bool) (vol string) {
 	u := strings.TrimSpace(m.sh(t, "id -un"))
-
-	// What the feature set up, as root.
 	conf := m.sh(t, `grep -h '^rootless_storage_path' /etc/containers/storage.conf; grep -c "^`+u+`:" /etc/subuid /etc/subgid; stat -c '%A %U %n' /usr/bin/newuidmap /usr/bin/newgidmap `+plan.PodmanStorageDir+`/`+u)
 	for _, want := range []string{
 		`rootless_storage_path = "` + plan.PodmanStorageDir + `/$USER/storage"`,
@@ -99,9 +70,8 @@ func podmanFeatureStory(t *testing.T, b string, d *plan.Distro) {
 	if out, err := m.ssh(t, sshTimeout, "systemctl --user is-enabled podman.socket"); err != nil || strings.TrimSpace(out) != "enabled" {
 		t.Errorf("the user's podman.socket: %v %s", err, out)
 	}
-	var vol string
-	if b != "vm" {
-		out, err := engineCmd(b, 30*time.Second, "inspect", "--format",
+	if m.backend != "vm" {
+		out, err := engineCmd(m.backend, 30*time.Second, "inspect", "--format",
 			`{{range .Mounts}}{{if eq .Destination "`+plan.PodmanStorageDir+`"}}{{.Type}} {{.Name}}{{end}}{{end}}`, m.vmName())
 		f := strings.Fields(out)
 		if err != nil || len(f) != 2 || f[0] != "volume" {
@@ -110,7 +80,6 @@ func podmanFeatureStory(t *testing.T, b string, d *plan.Distro) {
 			vol = f[1]
 		}
 	}
-
 	out, err := m.ssh(t, 2*time.Minute, "podman info --format '{{.Store.GraphRoot}} {{.Store.GraphDriverName}}' 2>&1")
 	if want := plan.PodmanStorageDir + "/" + u + "/storage overlay"; err != nil || !strings.Contains(out, want) {
 		t.Errorf("podman info: %v, want %q in:\n%s", err, want, indent(out))
@@ -122,8 +91,10 @@ func podmanFeatureStory(t *testing.T, b string, d *plan.Distro) {
 		t.Errorf("podman run --rm hello-world: %v\n%s", err, indent(out))
 	}
 	t.Logf("podman run --rm hello-world: %v", time.Since(t1).Round(100*time.Millisecond))
-	if out, err := m.ssh(t, sshTimeout, "command -v docker"); err == nil {
-		t.Errorf("a docker command with podman alone: %s", out)
+	if !withDocker {
+		if out, err := m.ssh(t, sshTimeout, "command -v docker"); err == nil {
+			t.Errorf("a docker command with podman alone: %s", out)
+		}
 	}
 	out, err = m.ssh(t, 5*time.Minute, "podman run --rm -v /work:/w:ro docker.io/library/alpine:latest sh -c 'id -u; ls /w; wget -q -O /dev/null https://deb.debian.org/ && echo reached' 2>&1")
 	if err != nil || !regexp.MustCompile(`(?m)^0$`).MatchString(out) || !regexp.MustCompile(`(?m)^probe$`).MatchString(out) || !strings.Contains(out, "reached") {
@@ -132,52 +103,29 @@ func podmanFeatureStory(t *testing.T, b string, d *plan.Distro) {
 	if out, err := m.ssh(t, sshTimeout, "ls -d ~/.local/share/containers/storage 2>&1"); err == nil {
 		t.Errorf("Podman's storage in the home: %s", out)
 	}
-	rmAndCheck(t, m)
-	if vol != "" {
-		if out, err := engineCmd(b, 30*time.Second, "volume", "inspect", vol); err == nil {
-			t.Errorf("the storage volume %s is still there after rm:\n%s", vol, indent(out))
-		}
-	}
+	return vol
 }
 
-// TestDockerPodmanFeatures is the features docker and podman together
-// in one vm machine (docker is vm only) on each distro of
-// VMCHAMP_LIVE_DISTROS: both install (podman brings no docker command
-// of its own, so no package clash), docker is Docker's, and docker run
-// and podman run of hello-world both work, rootful Docker through its
-// group, rootless Podman as the user.
-func TestDockerPodmanFeatures(t *testing.T) {
-	if !slices.Contains(cfg.backends, "vm") {
-		t.Skipf("vm is not in %s", envBackends)
+// dockerChecks is the feature docker in m (a vm, with podman too): both
+// installed (podman brings no docker command of its own, so no package
+// clash), docker is Docker's (client and server, no Podman in them:
+// podman-docker's says "Podman Engine"), docker run of hello-world
+// works (rootful Docker through its group); Docker's docker0 is
+// 10.123.0.1/24 (its daemon.json) and a compose-style network is in
+// 10.123.0.0/16.
+func dockerChecks(t *testing.T, m *machine) {
+	if out, err := m.ssh(t, time.Minute, "docker version 2>&1"); err != nil || strings.Contains(out, "Podman") || !strings.Contains(out, "Server:") {
+		t.Errorf("docker version: %v\n%s", err, indent(out))
 	}
-	if err := syscall.Access("/dev/kvm", 6); err != nil { // R_OK|W_OK
-		t.Skipf("/dev/kvm: %v", err)
+	t1 := time.Now()
+	out, err := m.ssh(t, 5*time.Minute, "docker run --rm hello-world 2>&1")
+	if err != nil || !helloRe.MatchString(out) {
+		t.Errorf("docker run --rm hello-world: %v\n%s", err, indent(out))
 	}
-	sem := make(chan struct{}, cfg.parallel)
-	for _, d := range cfg.distros {
-		t.Run(d.Name, func(t *testing.T) {
-			t.Parallel()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			m := newMachine(t, machineOpts{backend: "vm", distro: d, role: "dp"})
-			m.setSetting(t, "features", "docker,podman")
-			t0 := time.Now()
-			m.start(t, buildTimeout)
-			t.Logf("%s: start with features=docker,podman %v", d.Name, time.Since(t0).Round(time.Second))
-			// docker is Docker's: client and server, no Podman in them
-			// (podman-docker's says "Podman Engine").
-			if out, err := m.ssh(t, time.Minute, "docker version 2>&1"); err != nil || strings.Contains(out, "Podman") || !strings.Contains(out, "Server:") {
-				t.Errorf("docker version: %v\n%s", err, indent(out))
-			}
-			for _, c := range []string{"docker", "podman"} {
-				t1 := time.Now()
-				out, err := m.ssh(t, 5*time.Minute, c+" run --rm hello-world 2>&1")
-				if err != nil || !helloRe.MatchString(out) {
-					t.Errorf("%s run --rm hello-world: %v\n%s", c, err, indent(out))
-				}
-				t.Logf("%s run --rm hello-world: %v", c, time.Since(t1).Round(100*time.Millisecond))
-			}
-			rmAndCheck(t, m)
-		})
+	t.Logf("docker run --rm hello-world: %v", time.Since(t1).Round(100*time.Millisecond))
+	// dockerd may start on first use (docker.socket): docker0 after.
+	got := m.sh(t, "docker network create vmchamptest >/dev/null && docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' vmchamptest; docker network rm vmchamptest >/dev/null; ip -4 -o addr show docker0; cat /etc/docker/daemon.json")
+	if !strings.Contains(got, "inet 10.123.0.1/24") || !strings.Contains(got, `"base": "10.123.0.0/16"`) || !strings.HasPrefix(got, "10.123.") {
+		t.Errorf("docker0 and networks in 10.123.0.0/16:\n%s", indent(got))
 	}
 }

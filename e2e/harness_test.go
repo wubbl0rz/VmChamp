@@ -39,6 +39,10 @@ type machineOpts struct {
 	network string // "": the default (internet)
 	clone   bool
 	nested  bool
+	// ownConfig: an XDG_CONFIG_HOME of the machine's own (its settings
+	// and rules there): global files it writes (the groups, the user's
+	// features) are no other machine's.
+	ownConfig bool
 }
 
 // machine is one project of the run: its dir, its settings, and the
@@ -48,6 +52,7 @@ type machine struct {
 	s      *suite
 	name   string // the machine's name and ssh alias
 	dir    string // the project dir
+	config string // its XDG_CONFIG_HOME: the run's, or its own (ownConfig)
 	key    string // what names its files on the host
 	env    []string
 	slotMu sync.Mutex
@@ -91,15 +96,22 @@ func newMachine(t *testing.T, o machineOpts) *machine {
 	sum := sha256.Sum256([]byte(m.dir))
 	m.key = m.name + "-" + hex.EncodeToString(sum[:4])
 	m.env = live.environ(o.backend)
+	m.config = live.config
+	if o.ownConfig {
+		m.config = filepath.Join(live.root, "config-"+m.name)
+		m.env = append(m.env, "XDG_CONFIG_HOME="+m.config) // the last one counts
+	}
+	// Known before its files are there: other tests' writesNothing
+	// leave them out.
+	live.mu.Lock()
+	live.machines[m.name] = m
+	live.mu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(m.settingsFile()), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(m.settingsFile(), []byte(m.settings()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	live.mu.Lock()
-	live.machines[m.name] = m
-	live.mu.Unlock()
 	select {
 	case live.slots <- struct{}{}:
 		m.slot = true
@@ -133,12 +145,17 @@ func (m *machine) engineBackend() string {
 }
 
 func (m *machine) settingsFile() string {
-	return filepath.Join(live.config, "vmchamp", "projects", m.key+".conf")
+	return filepath.Join(m.config, "vmchamp", "projects", m.key+".conf")
 }
 
 // rulesFile is the project's network rules (vmchamp filter's file).
 func (m *machine) rulesFile() string {
-	return filepath.Join(live.config, "vmchamp", "projects", m.key+".rules")
+	return filepath.Join(m.config, "vmchamp", "projects", m.key+".rules")
+}
+
+// groupsFile is the user's global groups file of m's config.
+func (m *machine) groupsFile() string {
+	return filepath.Join(m.config, "vmchamp", "groups")
 }
 
 // setSetting changes key in the settings file, as setup would.
@@ -493,6 +510,18 @@ func tail(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
+// runLabel is what vmchamp labels the images and volumes it makes with
+// (engine.TestRunLabel): the run's root, whose cleanup removes them;
+// with a kept cache the cache dir, so that its bases and feature layers
+// on Docker and Podman stay for the next run as the vm's disks in the
+// cache do (removed when the cache starts empty: freshCache).
+func (s *suite) runLabel() string {
+	if cfg.cache != "" {
+		return cfg.cache
+	}
+	return s.root
+}
+
 // environ is the environment of vmchamp for backend: the user's, with
 // everything that would reach outside the run replaced.
 func (s *suite) environ(backend string) []string {
@@ -524,8 +553,9 @@ func (s *suite) environ(backend string) []string {
 		"EDITOR="+filepath.Join(s.fakeBin, "editor-none"),
 		"PAGER=cat",
 		"TERM=dumb",
-		// The images and volumes it makes carry the run (cleanEngine).
-		engine.TestRunEnv+"="+s.root,
+		// The images and volumes it makes carry the run (cleanEngine),
+		// or the kept cache, which keeps them across runs (runLabel).
+		engine.TestRunEnv+"="+s.runLabel(),
 	)
 	switch backend {
 	case "vm":
