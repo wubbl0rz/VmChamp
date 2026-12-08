@@ -11,7 +11,7 @@ import (
 
 // The login greeting: fastfetch, once per ssh session (fastfetchLogin),
 // in vmchamp's colors rather than the distro's: the title's user in the
-// logo's magenta, its host in the logo's cyan, the line under it and the
+// logo's orange, its host in the logo's gold, the line under it and the
 // module keys running through the logo's gradient, on every distro the
 // same. The distro's logo keeps its own colors (it is the distro's
 // mark), the values the terminal's. A fastfetch config of the user's

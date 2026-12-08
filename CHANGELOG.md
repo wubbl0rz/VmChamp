@@ -46,9 +46,9 @@ section after the version it tags).
   greeting use darker colours on light terminals. The machine never asks
   the terminal: the theme comes from the settings, `VMCHAMP_THEME`, or what
   `vmchamp start` saw on the host.
-- **The login greeting in the logo's colours**: fastfetch's title, line
-  and keys run through the vmchamp gradient, on every distro. Your own
-  fastfetch config always wins.
+- **The login greeting in vmchamp's colours**: fastfetch's title, line
+  and keys run from orange to gold, the colours of the cat in the logo,
+  on every distro. Your own fastfetch config always wins.
 - **`vmchamp setup` has an advanced section**; it stops at the ends
   instead of wrapping around.
 - **`vmchamp setup` says what each size gives**: the size row's help
@@ -75,9 +75,10 @@ section after the version it tags).
   (`vmchamp filter groups`). `filter groups --global` is gone.
 - **The filter view looks like the rest of vmchamp**: no own palette (your
   terminal's red and yellow, faint, reverse selection), words instead of
-  symbols (`shadowed by 3`, `invalid`, `hides`), the project name in the
-  logo gradient. Every question in it (save, conflict, the mode picker)
-  is a popup over the view instead of a screen of its own.
+  symbols (`shadowed by 3`, `invalid`, `hides`), the project name in
+  vmchamp's colours (orange to gold, from the cat in the logo). Every
+  question in it (save, conflict, the mode picker) is a popup over the
+  view instead of a screen of its own.
 - **`vmchamp --help`'s banner** uses the logo's exact colours (darker on
   light terminals); the tagline is the new project description.
 - **The podman feature** no longer installs podman-docker: docker and

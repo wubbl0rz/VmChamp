@@ -9,15 +9,17 @@ import (
 // RGB is a 24-bit color.
 type RGB struct{ R, G, B uint8 }
 
-// LogoStops are the logo's gradient, magenta → violet → cyan: on a dark
-// terminal the logo's own #e91ae0 → #9659e3 → #15cff1; on a light one
-// (light, as Light tells) the same hues darker, #c4169e → #7445cc →
-// #0b87a8, readable on white (contrast 5.3, 6.1, 4.2).
+// LogoStops are vmchamp's gradient, orange → gold, the colours of the
+// logo (the calico cat with the cup in the README), measured from the
+// picture: on a dark terminal the fur's orange #f09648 → the stars'
+// #e8a844 → the cup's gold #fcd23c; on a light one (light, as Light
+// tells) rust orange → amber, #c2410c → #cf5a06 → #ad6300, darker so it
+// reads on white (contrast 5.2, 4.1, 4.6).
 func LogoStops(light bool) [3]RGB {
 	if light {
-		return [3]RGB{{0xc4, 0x16, 0x9e}, {0x74, 0x45, 0xcc}, {0x0b, 0x87, 0xa8}}
+		return [3]RGB{{0xc2, 0x41, 0x0c}, {0xcf, 0x5a, 0x06}, {0xad, 0x63, 0x00}}
 	}
-	return [3]RGB{{0xe9, 0x1a, 0xe0}, {0x96, 0x59, 0xe3}, {0x15, 0xcf, 0xf1}}
+	return [3]RGB{{0xf0, 0x96, 0x48}, {0xe8, 0xa8, 0x44}, {0xfc, 0xd2, 0x3c}}
 }
 
 // GradientSGR is the SGR sequence of the foreground color at t (0 … 1)
@@ -36,8 +38,11 @@ func GradientSGR(stops [3]RGB, t float64, colorterm string) string {
 		return fmt.Sprintf("\033[38;2;%d;%d;%dm", c[0], c[1], c[2])
 	}
 	q := func(v int) int { // the cube's levels: 0, 95, 135, 175, 215, 255
-		if v < 48 {
+		switch {
+		case v < 48: // nearer 0 than 95
 			return 0
+		case v < 115: // nearer 95 than 135
+			return 1
 		}
 		return min(5, (v-35)/40)
 	}
@@ -45,8 +50,8 @@ func GradientSGR(stops [3]RGB, t float64, colorterm string) string {
 }
 
 // Name is s, a project's name, bold in the logo's gradient of the
-// terminal's theme (LogoStops, Light), a color a character from magenta
-// to cyan (the filter view's header); plain without color.
+// terminal's theme (LogoStops, Light), a color a character from orange
+// to gold (the filter view's header); plain without color.
 func Name(s string) string {
 	if !color {
 		return s
