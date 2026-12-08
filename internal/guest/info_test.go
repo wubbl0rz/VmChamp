@@ -203,7 +203,7 @@ func TestGatherInfoVM(t *testing.T) {
     memory      862 MiB/3.8 GiB · balloon, reclaimd
     disk        9.0/40.0 GiB
     features    build
-    available   chrome docker mise podman search (yours) vmchamp · more via vmchamp setup on the host
+    available   chrome docker mise podman search (yours) vmchamp · on the host: vmchamp features add NAME
     helpers     vmchamp-open, vmchamp-copy, vmchamp-forward · each has --help
 `
 	if b.String() != want {
@@ -315,11 +315,11 @@ a vmchamp machine; vmchamp-info --json says all of this for programs
     mounts      none
                 kept when the machine is replaced; the rest of the disk is not
     sudo        yes
-                sudo without a password (vmchamp setup: sudo)
+                sudo without a password (the setting sudo: vmchamp setup sudo=false on the host)
     cpus        2
     memory      212/512 MiB
     features    none
-                from the setting features= (vmchamp setup on the host), in a cached layer
+                the project's features (vmchamp features add or rm NAME on the host), from a cached layer
 `
 	if got := text("vm", "all", true); got != want {
 		t.Errorf("vm all -v: got:\n%s\nwant:\n%s", got, want)

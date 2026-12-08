@@ -15,7 +15,7 @@ import (
 // nothing in them may make YAML read them otherwise.
 func TestFrontmatter(t *testing.T) {
 	nameRE := regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-	for kind, s := range map[string]string{"machine": Machine, "host": Host} {
+	for kind, s := range map[string]string{MachineName: Machine, HostName: Host} {
 		t.Run(kind, func(t *testing.T) {
 			rest, ok := strings.CutPrefix(s, "---\n")
 			if !ok {
@@ -42,8 +42,8 @@ func TestFrontmatter(t *testing.T) {
 			if len(keys) != 2 || keys["name"] == "" || keys["description"] == "" {
 				t.Errorf("want exactly name and description, got %q", keys)
 			}
-			if n := keys["name"]; n != Name || len(n) > 64 || !nameRE.MatchString(n) {
-				t.Errorf("name %q: want %q", n, Name)
+			if n := keys["name"]; n != kind || len(n) > 64 || !nameRE.MatchString(n) {
+				t.Errorf("name %q: want %q", n, kind)
 			}
 			if n := utf8.RuneCountInString(keys["description"]); n > 1024 {
 				t.Errorf("description has %d characters, more than 1024", n)
@@ -88,5 +88,50 @@ func TestMachineContent(t *testing.T) {
 	// vmchamp-info has kind and engine, no backend.
 	if strings.Contains(Machine, "`backend`") {
 		t.Error("the machine skill still names vmchamp-info's backend")
+	}
+}
+
+// Two skills, two names: each description says which side it is for
+// and names the other skill, and so does each text. They speak of the
+// user, never of a human.
+func TestTwoSkills(t *testing.T) {
+	if HostName == MachineName {
+		t.Fatal("the skills have one name")
+	}
+	desc := func(s string) string {
+		_, rest, _ := strings.Cut(s, "description: ")
+		d, _, _ := strings.Cut(rest, "\n")
+		return d
+	}
+	for _, c := range []struct{ s, side, other string }{
+		{Host, "On the host", "the skill " + MachineName},
+		{Machine, "Inside a vmchamp machine", "the skill " + HostName + "."},
+	} {
+		if d := desc(c.s); !strings.HasPrefix(d, c.side) || !strings.Contains(d, c.other) {
+			t.Errorf("description does not start with %q or lacks %q: %s", c.side, c.other, d)
+		}
+		if strings.Contains(strings.ToLower(c.s), "human") {
+			t.Errorf("a skill says human:\n%s", desc(c.s))
+		}
+	}
+	if !strings.Contains(Host, "`vmchamp-machine`") || !strings.Contains(Machine, "The other skill, `vmchamp`,") {
+		t.Error("a skill's text does not name the other")
+	}
+	// In the machine, features come from vmchamp features add on the
+	// host, the network mode from vmchamp network.
+	for _, w := range []string{"`vmchamp features add NAME` on the host", "`vmchamp network MODE`", "`vmchamp features add docker`"} {
+		if !strings.Contains(Machine, w) {
+			t.Errorf("the machine skill lacks %q", w)
+		}
+	}
+	if strings.Contains(Machine, "`vmchamp setup` on the host") || strings.Contains(Machine, "`vmchamp setup` on the\n") {
+		t.Error("the machine skill still sends to vmchamp setup")
+	}
+	// The host skill knows what came lately.
+	for _, w := range []string{"--detach", "pass `--yes` on your own", "`vmchamp features add docker`", "vmchamp setup KEY=VALUE", "projects/NAME-xxxxxxxx.toml",
+		"config.toml", "`vmchamp self config user=champ`", "--console", "journalctl", "experimental", "vmchamp COMMAND --help", "root.NAME.vmchamp"} {
+		if !strings.Contains(Host, w) {
+			t.Errorf("the host skill lacks %q", w)
+		}
 	}
 }

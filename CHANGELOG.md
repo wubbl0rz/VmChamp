@@ -165,6 +165,20 @@ section after the version it tags).
   podman go together in one machine.
 - Help texts, setup texts, the AlmaLinux greeting and the `ls` / `network`
   output were reworded in places.
+- **The skill in every machine is `vmchamp-machine`** (was `vmchamp`, the
+  host skill's name too, which an agent in a machine with the feature
+  vmchamp could not tell apart): at
+  `/usr/share/vmchamp/skills/vmchamp-machine`, linked from
+  `~/.agents/skills/vmchamp-machine` and `~/.claude/skills/vmchamp-machine`.
+  Each skill says which side it is for and names the other. Both are up to
+  date: `start --detach`, never `--yes` unless you said so, `ssh
+  NAME.vmchamp`, `setup KEY=VALUE`, `features add`/`rm`, the TOML settings,
+  `self config KEY=VALUE`, `logs --console`, `scratch`, `pull`, the
+  experimental `move` and `fork`. In the machine, `vmchamp-info`, its help,
+  the feature install's errors and the skill name `vmchamp features add
+  NAME` for features, `vmchamp network MODE` for the mode, and
+  `vmchamp setup KEY=VALUE` for sudo, nested and clipboard, where they said
+  `vmchamp setup`.
 - **`vmchamp-info` has `kind` and `engine` instead of `backend`**: `kind`
   is `vm` or `container`, as in the settings; `engine` is `docker` or
   `podman` for a container (left out for a VM). The text output says
@@ -218,7 +232,7 @@ section after the version it tags).
 
 - Backends describe what they can (`engine.Caps`): ~130 backend-name
   compares are gone; machine records say `kind=vm|container`, feature
-  files `kind = ["vm"]`. Machine revision 8: machines are rebuilt at their
+  files `kind = ["vm"]`. Machine revision 9: machines are rebuilt at their
   next start (asked).
 - Release in one command (`tools/release.sh`: preflight, tag suggestions,
   the asset bundle by its checksum, fetched from the release); a faster,

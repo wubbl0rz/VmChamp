@@ -470,7 +470,7 @@ or closed. It never asks, so scripts can use it.`,
 		about: `Print the Agent Skill (SKILL.md) that teaches an AI agent on this
 host to use vmchamp. It matches this vmchamp.`,
 		opts: [][2]string{
-			{"--machine", "print the skill for agents inside a machine"},
+			{"--machine", "print vmchamp-machine, the skill for agents in a machine"},
 		},
 		examples: []string{
 			"vmchamp skill > ~/.claude/skills/vmchamp/SKILL.md",

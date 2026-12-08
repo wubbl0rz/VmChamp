@@ -186,8 +186,8 @@ U+2800, and a combining mark at the start of a line.
 
 Copies: @COPYBURST@ at once, then one every @COPYEVERY@ seconds. The
 host shows a notification for each. With the setting clipboard quiet
-it does not; no turns copying off. Both apply at once (vmchamp setup
-on the host).
+it does not; no turns copying off. Both apply at once (on the host:
+vmchamp setup clipboard=quiet).
 
 The host must run the machine with vmchamp start, in a desktop
 session: it needs wl-copy, xclip, xsel or pbcopy.

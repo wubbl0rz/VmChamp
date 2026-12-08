@@ -725,7 +725,7 @@ func notFeature(n string, t Target) error {
 			how = "pacman: sudo pacman -Syu " + n
 		}
 	}
-	return fmt.Errorf("%q is not a feature (vmchamp setup lists them); install packages with %s", n, how)
+	return fmt.Errorf("%q is not a feature (vmchamp features on the host lists them); install packages with %s", n, how)
 }
 
 func appendNew(l []string, vs ...string) []string {
@@ -834,14 +834,14 @@ var ErrHelp = errors.New("help")
 // InstallUsage is vmchamp internal guest install --help.
 const InstallUsage = `usage: vmchamp internal guest install [--dry-run] [--user=name] [--] feature…
 Installs features as root, with the distro's package manager: vmchamp
-runs it when it builds a machine's feature layer (the setting features=,
-vmchamp setup on the host). Running it again changes only what is
+runs it when it builds a machine's feature layer (the project's
+features: vmchamp features add NAME on the host). Running it again changes only what is
 missing. --dry-run says what it would do. A service that does not start
 is a warning, not an error.`
 
 // ErrNotRoot is Install's refusal when not run as root: only vmchamp's
 // layer build runs it.
-var ErrNotRoot = errors.New("installs as root only, in vmchamp's layer build: pick features with vmchamp setup on the host")
+var ErrNotRoot = errors.New("installs as root only, in vmchamp's layer build: add features on the host: vmchamp features add NAME")
 
 // Install is vmchamp internal guest install.
 func Install(out io.Writer, args []string) error {

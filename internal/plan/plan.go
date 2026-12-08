@@ -204,7 +204,7 @@ func localeStep(d *Distro, h Host) string {
 // it reads), not for what only new machines need to have.
 // TestMachineRev fails on every change of the base instructions until
 // someone has looked at it.
-const MachineRev = 8 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 9 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash identifies what a machine is made for, as far as that takes
 // a new machine: MachineRev, what of the base the user chose (d, its
@@ -700,9 +700,9 @@ var seedHome = []string{
 // helpers of the vmchamp that started it. SkillLinks, in the user's home,
 // point to it: where agents look for the user's skills (~/.agents/skills
 // most, ~/.claude/skills Claude Code).
-const SkillDir = "/usr/share/vmchamp/skills/" + skill.Name
+const SkillDir = "/usr/share/vmchamp/skills/" + skill.MachineName
 
-var SkillLinks = []string{".agents/skills/" + skill.Name, ".claude/skills/" + skill.Name}
+var SkillLinks = []string{".agents/skills/" + skill.MachineName, ".claude/skills/" + skill.MachineName}
 
 // skillSetup, part of Setup after seedHome (which sets $h, the user's
 // home), writes the machine skill to SkillDir and, as the user, makes
