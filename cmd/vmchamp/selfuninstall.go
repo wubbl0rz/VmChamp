@@ -77,6 +77,7 @@ type uninstallPlan struct {
 	sshOthers []string   // entries kept, of another setup
 	include   bool       // ~/.ssh/config has vmchamp's Include
 	bridges   []string   // bridge lock files of this setup (stopped first)
+	comps     []compItem // what vmchamp completion --install made
 	notes     []string   // what it does not remove, and how to
 }
 
@@ -223,6 +224,13 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 	if _, err := os.Stat(engine.AppArmorProfileFile); err == nil {
 		pl.notes = append(pl.notes, "AppArmor profile "+engine.AppArmorProfileFile+" (root's): sudo apparmor_parser -R "+engine.AppArmorProfileFile+" && sudo rm "+engine.AppArmorProfileFile)
 	}
+	for _, c := range allCompletions(ctx, home) {
+		if c.manual != "" {
+			pl.notes = append(pl.notes, "the vmchamp lines of the "+c.shell+" completion in "+tildeHome(c.manual, home)+" ("+tildeHome(c.path, home)+" links to it): remove them yourself")
+			continue
+		}
+		pl.comps = append(pl.comps, c)
+	}
 	pl.notes = append(pl.notes, binaryNote(ctx))
 	return pl, nil
 }
@@ -367,6 +375,9 @@ func (pl *uninstallPlan) lines() []string {
 	}
 	if pl.include && pl.sshDir {
 		add("the Include line in ~/.ssh/config (the file too if nothing else is in it)")
+	}
+	for _, c := range pl.comps {
+		add("the %s completion: %s", c.shell, c.describe(pl.home))
 	}
 	out = append(out, fmt.Sprintf("    %s", ui.Bold("in all about "+ui.Bytes(pl.total()))))
 	var kept []string
@@ -518,6 +529,11 @@ func (pl *uninstallPlan) remove(ctx context.Context, out io.Writer) error {
 			if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				fail(tildeHome(f, pl.home), err)
 			}
+		}
+	}
+	for _, c := range pl.comps {
+		if err := c.remove(); err != nil {
+			fail("the "+c.shell+" completion", err)
 		}
 	}
 	if root, err := project.Root(); err == nil && root != "" {

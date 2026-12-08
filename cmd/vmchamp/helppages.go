@@ -508,15 +508,20 @@ drives vmchamp. It comes with this vmchamp, so it matches it.`,
 		},
 	},
 	"completion": {
-		usage: []string{"completion <shell>"},
+		usage: []string{
+			"completion <shell>",
+			"completion --install [shell]",
+			"completion --uninstall [shell]",
+		},
 		about: `Prints the completion script for bash, zsh or fish. It completes
-commands, options, machine names and network rules. Each shell loads
-it with one line in its config: bash in ~/.bashrc, zsh in ~/.zshrc
-after compinit, fish in ~/.config/fish/config.fish.`,
+commands, options, machine names and network rules. --install sets it
+up for your shell ($SHELL) or the one given: each new shell then loads
+it from the vmchamp in PATH.`,
 		examples: []string{
+			"vmchamp completion --install",
+			"vmchamp completion --install zsh",
+			"vmchamp completion --uninstall",
 			"source <(vmchamp completion bash)",
-			"source <(vmchamp completion zsh)",
-			"vmchamp completion fish | source",
 		},
 	},
 	"unattended": {

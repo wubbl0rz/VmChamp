@@ -269,23 +269,36 @@ func TestCompletionHelp(t *testing.T) {
 		if code != 0 || stderr != "" {
 			t.Errorf("%q: exit %d, stderr %q", args, code, stderr)
 		}
-		// Each shell's line, and where it goes; not the internals.
+		// --install first, with and without a shell; the full page
+		// also where each shell's goes and the lines by hand.
 		wants := []string{
 			"vmchamp completion <shell>",
-			"  source <(vmchamp completion bash)\n",
-			"  source <(vmchamp completion zsh)\n",
-			"  vmchamp completion fish | source\n",
-			"~/.bashrc", "~/.zshrc", "after compinit", "~/.config/fish/config.fish",
+			"vmchamp completion --install [shell]",
+			"vmchamp completion --uninstall [shell]",
+			"  vmchamp completion --install\n",
+			"  vmchamp completion --install zsh\n",
+			"--uninstall",
+		}
+		if args[0] == "help" {
+			wants = append(wants,
+				"  source <(vmchamp completion bash)\n",
+				"  source <(vmchamp completion zsh)\n",
+				"  vmchamp completion fish | source\n",
+				"~/.bashrc", "~/.zshrc", "after compinit", "~/.config/fish/config.fish",
+				"~/.local/share/bash-completion/completions/vmchamp",
+				"~/.config/fish/completions/vmchamp.fish", "fpath",
+				"vmchamp self uninstall removes it too")
+			if i, j := strings.Index(stdout, "vmchamp completion --install zsh"), strings.Index(stdout, "By hand instead:"); i < 0 || j < i {
+				t.Errorf("%q: --install is not before the lines by hand", args)
+			}
 		}
 		for _, want := range wants {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("%q: help lacks %q:\n%s", args, want, stdout)
 			}
 		}
-		for _, not := range []string{"fpath", "Values with a meaning"} {
-			if strings.Contains(stdout, not) {
-				t.Errorf("%q: help has %q:\n%s", args, not, stdout)
-			}
+		if strings.Contains(stdout, "Values with a meaning") {
+			t.Errorf("%q: help has the values:\n%s", args, stdout)
 		}
 	}
 }
