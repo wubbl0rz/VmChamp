@@ -131,22 +131,50 @@ func forkCmd(ctx context.Context, args []string) error {
 		}
 	}
 
-	// One ssh connection, its stdin and stdout the stream; ssh's own
-	// prompts go to the terminal, its messages to stderr.
 	start := time.Now()
-	remote := shq.Quote(o.vmchamp) + " internal fork-receive"
+	ask := func(q string) (bool, error) {
+		if !ui.Interactive() {
+			return false, fmt.Errorf("%s has no vmchamp, and there is no terminal to ask whether to install this one there: %s", host, again("--yes"))
+		}
+		return ui.Confirm(ctx, stdin, os.Stdout, q, false)
+	}
+	r, err := forkReach(ctx, os.Stdout, host, o, ask, func(vmchamp string) (fork.Reply, error) {
+		return forkSend(ctx, host, vmchamp, p, src, start)
+	})
+	if err != nil {
+		return err
+	}
+	total := src.bytes()
+	line := "forked " + p.Name + " to " + host
+	if r.Dir != "" {
+		line += ":" + r.Dir
+	}
+	fmt.Println(line + ui.Aside(ui.Bytes(total)+" in "+ui.Dur(time.Since(start))))
+	startCmd := "vmchamp start " + shellWord(r.Dir)
+	if src.m.Scratch {
+		startCmd = "vmchamp scratch " + shellWord(p.Name)
+	}
+	ui.Hint(os.Stdout, "on %s, %s builds the machine; here %s stays as it was", host, ui.Cyan(startCmd), p.Name)
+	return nil
+}
+
+// forkSend sends src, p's, to vmchamp (as --vmchamp names it) on host
+// over one ssh connection, its stdin and stdout the stream; ssh's own
+// prompts go to the terminal, its messages to stderr. start is fork's.
+func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src *forkSrc, start time.Time) (fork.Reply, error) {
+	remote := shq.Quote(vmchamp) + " internal fork-receive"
 	cmd := exec.CommandContext(ctx, "ssh", "-T", "-o", "ServerAliveInterval=15", "--", host, remote)
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return fork.Reply{}, err
 	}
 	out, err := cmd.StdinPipe()
 	if err != nil {
-		return err
+		return fork.Reply{}, err
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("ssh: %w", err)
+		return fork.Reply{}, fmt.Errorf("ssh: %w", err)
 	}
 	var task *ui.Task
 	total := src.bytes()
@@ -169,19 +197,13 @@ func forkCmd(ctx context.Context, args []string) error {
 		task.Stop()
 	}
 	if err != nil {
-		return forkError(err, werr, host, o.vmchamp)
+		err = forkError(err, werr, host, vmchamp)
+		if r.Proto > 0 && r.Proto < fork.Proto {
+			err = fmt.Errorf("%w: %s", err, forkUpgrade(host, vmchamp)) // an older vmchamp there
+		}
+		return r, err
 	}
-	line := "forked " + p.Name + " to " + host
-	if r.Dir != "" {
-		line += ":" + r.Dir
-	}
-	fmt.Println(line + ui.Aside(ui.Bytes(total)+" in "+ui.Dur(time.Since(start))))
-	startCmd := "vmchamp start " + shellWord(r.Dir)
-	if src.m.Scratch {
-		startCmd = "vmchamp scratch " + shellWord(p.Name)
-	}
-	ui.Hint(os.Stdout, "on %s, %s builds the machine; here %s stays as it was", host, ui.Cyan(startCmd), p.Name)
-	return nil
+	return r, nil
 }
 
 // forkStopped refuses p's machine m (ownVM's, err its error) if it
@@ -210,9 +232,10 @@ func forkError(err, werr error, host, vmchamp string) error {
 		why := "the connection failed"
 		var xe *exec.ExitError
 		if errors.As(werr, &xe) && xe.ExitCode() == 127 {
-			why = "no " + vmchamp + " there"
+			// forkReach may offer this vmchamp.
+			return &forkMissingError{fmt.Sprintf("%s did not answer as vmchamp (no %s there); install or upgrade vmchamp there, or name it with --vmchamp", host, vmchamp)}
 		} else if errors.As(werr, &xe) && xe.ExitCode() == 2 {
-			why = "its vmchamp does not know fork (older)"
+			return fmt.Errorf("%s did not answer as vmchamp (its vmchamp does not know fork (older)); install or upgrade vmchamp there, or name it with --vmchamp: %s", host, forkUpgrade(host, vmchamp))
 		}
 		return fmt.Errorf("%s did not answer as vmchamp (%s); install or upgrade vmchamp there, or name it with --vmchamp", host, why)
 	}

@@ -29,7 +29,19 @@ The target checks before anything goes, and changes nothing if:
 - the rules or a feature do not read there (an older vmchamp)
 - it has too little room
 - its vmchamp speaks another version of fork, or there is none:
-  --vmchamp names it if it is not on the PATH of ssh's commands
+  --vmchamp names it if it is not on the PATH of ssh's commands. An
+  older one: vmchamp self upgrade there; fork never replaces it
+
+# No vmchamp there
+Without --vmchamp, a target where ssh finds no vmchamp is asked what
+it runs. If ~/.local/bin/vmchamp is there, fork uses it. Else, if the
+target has the same system and architecture as this vmchamp, fork
+offers to install this one there as ~/.local/bin/vmchamp (where the
+README installs it); the default answer is no, --yes says yes. It
+goes into a temp file beside it, is checked (the size, that it runs)
+and only then put in place: a broken connection leaves nothing
+there, and an existing file is never replaced. fork says how to add
+~/.local/bin to the PATH there if a login shell does not find it.
 
 Another machine user there (vmchamp self config user=) is only
 noted: the home is mounted at that user's home, paths in it stay as
