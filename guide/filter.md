@@ -15,7 +15,8 @@ network mode (`m`). The commands below do the same from scripts.
 Usage: vmchamp filter [--verbose] [NAME | DIR]
        vmchamp filter COMMAND [options] [NAME | DIR] ...
 
-Show the network rules of mode filtered; in a terminal, in the filter view.
+Open the filter view, an easy screen for the rules of mode filtered
+and what they blocked. Without a terminal, print the rules.
 
 Commands:
   add      add a rule
@@ -31,7 +32,6 @@ Options:
 Examples:
   vmchamp filter
   vmchamp filter add allow name/https github.com:@https
-  vmchamp filter blocked --recent
 ```
 
 ### How it works

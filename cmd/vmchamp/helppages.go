@@ -60,7 +60,8 @@ var pages = map[string]page{
 			"filter [--verbose] [NAME | DIR]",
 			"filter COMMAND [options] [NAME | DIR] ...",
 		},
-		about: `Show the network rules of mode filtered; in a terminal, in the filter view.`,
+		about: `Open the filter view, an easy screen for the rules of mode filtered
+and what they blocked. Without a terminal, print the rules.`,
 		cmds:  filterSubOrder,
 		descs: subDescs(filterSubOrder, filterSubDescs),
 		opts: [][2]string{
@@ -69,7 +70,6 @@ var pages = map[string]page{
 		examples: []string{
 			"vmchamp filter",
 			"vmchamp filter add allow name/https github.com:@https",
-			"vmchamp filter blocked --recent",
 		},
 	},
 	"filter add": {
