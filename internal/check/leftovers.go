@@ -133,7 +133,7 @@ var cacheSuffixes = []struct{ ext, what string }{
 	{".bridge.lock", "bridge lock"},
 	{".bridge.log", "bridge log"},
 	{".machine.lock", "machine lock"},
-	{".rules", "network rules"},      // in the settings dir, next to the .conf
+	{".rules", "network rules"},      // in the settings dir, next to the settings
 	{".blocked", "record of blocks"}, // there too
 	{".timed", "timed rules"},        // there too
 }
@@ -332,7 +332,7 @@ func collectLeftovers(in leftoverInput) []leftoverFiles {
 			if e.IsDir() {
 				continue
 			}
-			if key, ok := strings.CutSuffix(e.Name(), ".conf"); ok {
+			if key, ok := strings.CutSuffix(e.Name(), project.SettingsExt); ok {
 				if k := get(key); k != nil {
 					k.settings = filepath.Join(in.settings, e.Name())
 				}

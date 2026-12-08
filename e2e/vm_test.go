@@ -595,7 +595,7 @@ func closedInPlace(t *testing.T, m *machine, h *hostListener) {
 			prev := m.network
 			// Saved, not applied: the running machine keeps its mode.
 			out := m.must(t, cmdTimeout, "network", n)
-			if st := m.statusJSON(t); st.Network != prev || st.State != "running" || !strings.Contains(m.settingsText(t), "\nnetwork="+n+"\n") {
+			if st := m.statusJSON(t); st.Network != prev || st.State != "running" || !strings.Contains(m.settingsText(t), "\nnetwork = \""+n+"\"\n") {
 				t.Errorf("network %s on a running %s machine: unattended status %+v, settings:\n%s\nits output:\n%s", n, prev, st, indent(m.settingsText(t)), indent(out))
 			}
 			if prev == "closed" {

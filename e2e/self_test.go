@@ -50,12 +50,12 @@ func isolate(t *testing.T, m *machine, user string) *selfSetup {
 	if err := os.WriteFile(conf, []byte(m.settings()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	m.must(t, cmdTimeout, "self", "config", "user", user)
+	m.must(t, cmdTimeout, "self", "config", "user="+user)
 	return su
 }
 
 func (su *selfSetup) settingsFile(m *machine) string {
-	return filepath.Join(su.dir, "config", "projects", m.key+".conf")
+	return filepath.Join(su.dir, "config", "projects", m.key+".toml")
 }
 
 func (su *selfSetup) basesFile() string {

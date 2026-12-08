@@ -23,7 +23,7 @@ Options:
 Examples:
   vmchamp self status
   vmchamp self upgrade
-  vmchamp self config user champ
+  vmchamp self config user=champ
 ```
 
 `vmchamp self` works outside a project and takes no name or directory.
@@ -101,11 +101,11 @@ whether there is one.
 ## vmchamp self config
 
 ```text
-Usage: vmchamp self config [KEY [VALUE] | --unset KEY]
+Usage: vmchamp self config [KEY=VALUE... | KEY | --unset KEY]
        vmchamp self config edit
 
-Show or change vmchamp's settings in ~/.config/vmchamp/config.
-Without KEY, list every key with its value.
+Show or change vmchamp's settings in ~/.config/vmchamp/config.toml.
+Without arguments, list every key with its value; KEY alone prints it.
 
 Commands:
   edit  open the file in the editor
@@ -116,31 +116,39 @@ Options:
 
 Examples:
   vmchamp self config
-  vmchamp self config user champ
+  vmchamp self config user=champ theme=dark
   vmchamp self config --unset user
 ```
 
 vmchamp's own settings apply to every project. They live in
-`~/.config/vmchamp/config` (or under `VMCHAMP_DIR` / `XDG_CONFIG_HOME`), one
-`key=value` per line, `#` for comments. A missing file or key means the default.
+`~/.config/vmchamp/config.toml` (or under `VMCHAMP_DIR` / `XDG_CONFIG_HOME`),
+TOML: `key = "value"` per line, `#` for comments. A missing file or key means
+the default. An error names the file, the line and the key.
 
 ```sh
-vmchamp self config                  # list every key, value and meaning
-vmchamp self config user alice       # set a key
-vmchamp self config --unset user     # back to the default
-vmchamp self config edit             # open the file in the editor
+vmchamp self config                         # list every key, value and meaning
+vmchamp self config user                    # print one
+vmchamp self config user=alice theme=dark   # set keys
+vmchamp self config --unset user            # back to the default
+vmchamp self config edit                    # open the file in the editor
 ```
 
-`self config KEY VALUE` checks the value, changes only that key's line (the
-last one if there are several) and keeps comments and order. `--unset` removes
-the key's lines. While the file has an error, start, status and the other
-machine commands fail.
+`self config KEY=VALUE...` checks every value first: one bad value and none is
+set. It changes only those keys' lines and keeps comments and order; a new
+key goes last. `--unset` removes the key's line. While the file has an error,
+start, status and the other machine commands fail.
 
-| key | default | meaning |
-|---|---|---|
-| `user` | `champ` | the user in every machine, with your uid; not root or a system user. A change makes every machine outdated: the next start replaces it, the home on the host and `/work` stay |
-| `virtiofsd_sandbox` | `namespace` | the sandbox of virtiofsd, which serves `/work` and the home of vm machines: `namespace` or the weaker `confine` (Landlock and seccomp, no namespaces). Applies at each vm machine's next start |
-| `theme` | `auto` | the colors of the network modes: `auto` asks the terminal, or `dark`, `light`. Applies at once; a machine's prompt at its next start |
+| key | type | default | meaning |
+|---|---|---|---|
+| `user` | string | `champ` | the user in every machine, with your uid; not root or a system user. A change makes every machine outdated: the next start replaces it, the home on the host and `/work` stay |
+| `virtiofsd_sandbox` | string | `namespace` | the sandbox of virtiofsd, which serves `/work` and the home of vm machines: `namespace` or the weaker `confine` (Landlock and seccomp, no namespaces). Applies at each vm machine's next start |
+| `theme` | string | `auto` | the colors of the network modes: `auto` asks the terminal, or `dark`, `light`. Applies at once; a machine's prompt at its next start |
+
+```toml
+# vmchamp's own settings, for every project: TOML.
+user = "champ"
+theme = "dark"
+```
 
 ### AppArmor and virtiofsd
 
@@ -154,7 +162,7 @@ sudo cp ~/.cache/vmchamp/vmchamp-virtiofsd.apparmor /etc/apparmor.d/vmchamp-virt
 ```
 
 Run it again after moving vmchamp's cache directory. Without root, use
-`vmchamp self config virtiofsd_sandbox confine` instead: a weaker sandbox.
+`vmchamp self config virtiofsd_sandbox=confine` instead: a weaker sandbox.
 
 ## vmchamp self config edit
 

@@ -7,11 +7,11 @@ import "testing"
 // the file had none (the new dir's name would else rename the machine).
 func TestRekeyed(t *testing.T) {
 	for _, tc := range []struct{ in, name, want string }{
-		{"# vmchamp setup for /a/app; change it with: vmchamp setup\nname=app\nbackend=vm\nengine=x\n", "other",
-			"# vmchamp setup for /b/new; change it with: vmchamp setup\nname=app\nbackend=vm\nengine=x\n"},
-		{"# vmchamp setup for /a/app; change it with: vmchamp setup\nbackend=vm\n", "app",
-			"# vmchamp setup for /b/new; change it with: vmchamp setup\nname=app\nbackend=vm\n"},
-		{"backend=vm\n", "app", "# vmchamp setup for /b/new; change it with: vmchamp setup\nname=app\nbackend=vm\n"},
+		{"# vmchamp setup for /a/app; change it with: vmchamp setup\nname = \"app\"\nbackend = \"vm\"\nengine = \"x\"\n", "other",
+			"# vmchamp setup for /b/new; change it with: vmchamp setup\nname = \"app\"\nbackend = \"vm\"\nengine = \"x\"\n"},
+		{"# vmchamp setup for /a/app; change it with: vmchamp setup\nbackend = \"vm\"\n", "app",
+			"# vmchamp setup for /b/new; change it with: vmchamp setup\nname = \"app\"\nbackend = \"vm\"\n"},
+		{"backend = \"vm\"\n", "app", "# vmchamp setup for /b/new; change it with: vmchamp setup\nname = \"app\"\nbackend = \"vm\"\n"},
 	} {
 		if got := string(Rekeyed([]byte(tc.in), "/b/new", tc.name)); got != tc.want {
 			t.Errorf("Rekeyed(%q) =\n%s\nwant\n%s", tc.in, got, tc.want)

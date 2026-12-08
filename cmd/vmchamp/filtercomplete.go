@@ -34,6 +34,7 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"features": featuresComplete,
 	"help":     helpComplete,
 	"self":     selfComplete,
+	"setup":    setupComplete,
 }
 
 // machinesComplete writes the machine names (scratch: the scratch

@@ -21,13 +21,16 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// setup asks the settings of the project anew, proposing the saved ones.
+// setup asks the settings of the project anew, proposing the saved ones;
+// with KEY=VALUE pairs it sets those keys without asking.
 func setup(ctx context.Context, args []string) error {
+	args, pairs := splitPairs(args)
+	checkPairs(pairs)
 	p, _, err := load(ctx, newFlags("setup"), args)
 	if err != nil {
 		return err
 	}
-	if !canAsk() {
+	if pairs == nil && !canAsk() {
 		return errors.New(setupNeedsTerminal(p))
 	}
 	if err := checkPlace(ctx, p); err != nil {
@@ -38,9 +41,17 @@ func setup(ctx context.Context, args []string) error {
 		return err
 	}
 	cur, err := settings.Load(path)
-	if err != nil {
+	switch {
+	case err != nil && pairs != nil:
+		return fmt.Errorf("%v; %s without KEY=VALUE asks them anew", err, setupCommand(p))
+	case err != nil:
 		ui.Warn(os.Stdout, "%v", err)
 		cur = nil
+	}
+	if mode, ok := onlyNetworkPair(pairs); ok && cur != nil {
+		// As vmchamp network MODE: saved, and a running machine
+		// switches at once where it can.
+		return switchNetwork(ctx, termOut(), p, mode)
 	}
 	if cur != nil {
 		// The questions propose them fitted (settings.Proposal).
@@ -49,7 +60,7 @@ func setup(ctx context.Context, args []string) error {
 			ui.Warn(os.Stdout, "the saved settings do not fit this host: %s", strings.Join(notes, ", "))
 		}
 	}
-	s, err := runSetup(ctx, p, cur)
+	s, err := runSetup(ctx, p, cur, pairs)
 	if err != nil {
 		return err
 	}
@@ -67,7 +78,8 @@ func setup(ctx context.Context, args []string) error {
 	}
 	// Another engine than the machine is on: asked now, start would
 	// not find it there.
-	if ms, _, _ := installedMachines(ctx); otherEngineMachine(p, s, ms) != nil {
+	// KEY=VALUE without a terminal: start says it then.
+	if ms, _, _ := installedMachines(ctx); otherEngineMachine(p, s, ms) != nil && (pairs == nil || ui.Interactive()) {
 		path, err := p.SettingsFile()
 		if err != nil {
 			return err
@@ -109,6 +121,9 @@ func setup(ctx context.Context, args []string) error {
 	o, m, err := setupOffer(cur, s, noMachines, func() (*engine.Machine, error) { return ownVM(ctx, p, io.Discard) }, diff)
 	if err != nil {
 		return err
+	}
+	if pairs != nil {
+		o = offerNone // KEY=VALUE asks nothing: the line below says what applies them
 	}
 	switch o {
 	case offerRestart:
@@ -331,7 +346,7 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		// user's to choose, not a default's.
 		return nil, noSettingsError(p)
 	}
-	return runSetup(ctx, p, nil)
+	return runSetup(ctx, p, nil, nil)
 }
 
 // setupNeedsTerminal is setup's refusal without a terminal to ask in:
@@ -363,8 +378,10 @@ func outOfRange(p *project.Project, notes []string) string {
 // runSetup asks the settings, proposing cur (nil: the defaults for this
 // host), and saves them; the machine's name too, which sets p.Name, as
 // long as p has no machine (a scratch machine: no settings either); then
-// the name stays, rm resets it. It needs a terminal (ui.Interactive).
-func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (*settings.Settings, error) {
+// the name stays, rm resets it. It needs a terminal (ui.Interactive),
+// but with pairs (KEY=VALUE, setPairs): those it sets on the proposal,
+// without asking.
+func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, pairs []string) (*settings.Settings, error) {
 	h := settings.DetectHost()
 	h.Git = isGitRepo(p.Dir)
 	propose := settings.Defaults(h)
@@ -398,7 +415,13 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (
 	if !fixed {
 		name = freeName(p.Name, taken)
 	}
-	if ui.Live() {
+	if pairs != nil {
+		s = settings.Proposal(propose, h)
+		if name, err = setPairs(&s, h, pairs, name, fixed, taken); err != nil {
+			return nil, err
+		}
+		p.Name = name
+	} else if ui.Live() {
 		// The form redraws its lines: stdout must be a terminal too.
 		s = settings.Proposal(propose, h)
 		if name, err = setupForm(ctx, &s, h, name, fixed, taken, cur != nil); err != nil {
@@ -521,7 +544,7 @@ func savedNames() []savedName {
 	if err != nil {
 		return nil
 	}
-	confs, _ := filepath.Glob(filepath.Join(dir, "*.conf"))
+	confs, _ := filepath.Glob(filepath.Join(dir, "*"+project.SettingsExt))
 	var ns []savedName
 	for _, c := range confs {
 		// Only the name: settings that do not load (a backend not
@@ -530,15 +553,10 @@ func savedNames() []savedName {
 		if err != nil {
 			continue
 		}
-		n := savedName{path: c, owner: settingsOwner(c)}
-		for l := range strings.Lines(string(b)) {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(l), "name="); ok {
-				n.name = v
-			}
-		}
+		n := savedName{path: c, owner: settingsOwner(c), name: settings.Peek(b, "name")}
 		if n.name == "" {
 			// As project.Find names it: after the directory, the key's start.
-			key := strings.TrimSuffix(filepath.Base(c), ".conf")
+			key := strings.TrimSuffix(filepath.Base(c), project.SettingsExt)
 			n.name = key[:max(strings.LastIndexByte(key, '-'), 0)]
 		}
 		ns = append(ns, n)

@@ -44,7 +44,7 @@ func (m *machine) moveSettings(t *testing.T, cfgDir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := filepath.Join(cfgDir, "projects", m.key+".conf")
+	f := filepath.Join(cfgDir, "projects", m.key+".toml")
 	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestVirtiofsdConfine(t *testing.T) {
 	cfgHome := filepath.Join(live.root, "conf-"+m.name)
 	m.setEnv("XDG_CONFIG_HOME", cfgHome)
 	m.moveSettings(t, filepath.Join(cfgHome, "vmchamp"))
-	m.must(t, cmdTimeout, "self", "config", "virtiofsd_sandbox", "confine")
+	m.must(t, cmdTimeout, "self", "config", "virtiofsd_sandbox=confine")
 	m.start(t, buildTimeout)
 	if err := os.WriteFile(filepath.Join(m.dir, "from-host"), []byte("host\n"), 0o644); err != nil {
 		t.Fatal(err)

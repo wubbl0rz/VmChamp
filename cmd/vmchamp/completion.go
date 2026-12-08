@@ -6,10 +6,12 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/config"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
@@ -168,6 +170,11 @@ func compCommands() []compCommand {
 			// (featuresComplete).
 			c.dynamic = "internal complete features"
 		}
+		if d.name == "setup" {
+			// KEY=VALUE pairs, then a key's values; the machine or
+			// directory (setupComplete).
+			c.dynamic = "internal complete setup"
+		}
 		if d.name == "self" {
 			// Its commands, then each one's options and arguments
 			// (selfComplete): self config's keys, then a key's values.
@@ -197,14 +204,120 @@ func distroValues() []string {
 	return append(vs, "all")
 }
 
-// configCands are self config's first arguments: the keys, then
-// edit, each described.
-func configCands() []cand {
+// kvKey is a key of KEY=VALUE arguments (setup, self config) for the
+// completion: its description, its values (nil: free text), and
+// whether the value is a list by commas (features).
+type kvKey struct {
+	name, desc string
+	values     func() []string
+	list       bool
+}
+
+// kvCands are the candidates for cur, a KEY=VALUE argument of keys:
+// before an = each key not among given yet, as KEY= (no space after it);
+// after it, KEY=value for each of the key's values, of a list the
+// values not in it yet after the commas typed.
+func kvCands(cur string, given []string, keys []kvKey) []cand {
+	k, v, ok := strings.Cut(cur, "=")
 	var cs []cand
-	for _, k := range config.Keys {
-		cs = append(cs, cand{k.Name, k.Description})
+	if !ok {
+		for _, key := range keys {
+			if !slices.ContainsFunc(given, func(g string) bool { return strings.HasPrefix(g, key.name+"=") }) {
+				cs = append(cs, cand{key.name + "=", key.desc})
+			}
+		}
+		return cs
 	}
-	return append(cs, cand{"edit", "open the file in the editor"})
+	i := slices.IndexFunc(keys, func(key kvKey) bool { return key.name == k })
+	if i < 0 || keys[i].values == nil {
+		return nil
+	}
+	pre := k + "="
+	var have []string
+	if keys[i].list {
+		if j := strings.LastIndexByte(v, ','); j >= 0 {
+			pre += v[:j+1]
+			have = strings.Split(v[:j], ",")
+		}
+	}
+	for _, val := range keys[i].values() {
+		if !slices.Contains(have, val) && !(len(have) > 0 && val == "none") {
+			cs = append(cs, cand{pre + val, ""})
+		}
+	}
+	return cs
+}
+
+// setupComplete writes the candidates for setup WORD... (the words after
+// setup, the last the one completed): --help; a word like a path the
+// directories; else KEY= for each key not given yet, after KEY= its
+// values, and while no project is given the machines.
+func setupComplete(ctx context.Context, w io.Writer, words []string) {
+	cur, prev := words[len(words)-1], words[:len(words)-1]
+	var cs []cand
+	defer func() { writeCands(w, cs, cur) }()
+	switch {
+	case strings.HasPrefix(cur, "-"):
+		cs = []cand{{"--help", "show help"}}
+		return
+	case strings.Contains(cur, "/") || strings.HasPrefix(cur, ".") || strings.HasPrefix(cur, "~"):
+		cs = dirCands(cur)
+		return
+	}
+	var h *settings.Host
+	host := func() settings.Host {
+		if h == nil {
+			d := settings.DetectHost()
+			h = &d
+		}
+		return *h
+	}
+	var keys []kvKey
+	for _, k := range settings.SetupKeys() {
+		keys = append(keys, kvKey{name: k, desc: settings.KeyHelp(k), list: k == "features",
+			values: func() []string { return settings.KeyValues(host(), k) }})
+	}
+	cs = kvCands(cur, prev, keys)
+	if !strings.Contains(cur, "=") && !slices.ContainsFunc(prev, func(a string) bool { return !pairRe.MatchString(a) && !strings.HasPrefix(a, "-") }) {
+		cs = append(cs, machineCands(ctx, false)...)
+	}
+}
+
+// configKV are the keys of self config KEY=VALUE.
+func configKV() []kvKey {
+	var ks []kvKey
+	for _, k := range config.Keys {
+		ks = append(ks, kvKey{name: k.Name, desc: k.Description, values: func() []string { return k.Values }})
+	}
+	return ks
+}
+
+// dirCands are the directories cur, a path as typed (~ for the home),
+// may complete to, each with a / at its end (no space after it).
+func dirCands(cur string) []cand {
+	home := homeDir()
+	pat := cur
+	if rest, ok := strings.CutPrefix(cur, "~"); ok && home != "" {
+		pat = home + rest
+	}
+	ms, _ := filepath.Glob(globEscape(pat) + "*")
+	var cs []cand
+	hidden := strings.HasPrefix(filepath.Base(pat+"x"), ".") // typed a dot
+	for _, m := range ms {
+		if fi, err := os.Stat(m); err != nil || !fi.IsDir() || !hidden && strings.HasPrefix(filepath.Base(m), ".") {
+			continue
+		}
+		if pat != cur {
+			m = "~" + strings.TrimPrefix(m, home)
+		}
+		cs = append(cs, cand{m + "/", ""})
+	}
+	return cs
+}
+
+// globEscape is s with the glob characters of filepath.Match quoted.
+func globEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(s)
 }
 
 // commandFlags returns the flag set of command name, as the command itself

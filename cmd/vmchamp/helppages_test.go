@@ -378,7 +378,7 @@ func TestHelpExamples(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(set), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(set, []byte("backend=container\n"), 0o600); err != nil {
+	if err := os.WriteFile(set, []byte("backend = \"container\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	env := append(os.Environ(), "VMCHAMP_TEST_MAIN=1", "HOME="+home, "VISUAL=true", "EDITOR=true",

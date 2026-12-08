@@ -532,19 +532,13 @@ func featureUsers(n string) []string {
 		if err != nil {
 			continue
 		}
-		for l := range strings.Lines(string(b)) {
-			v, ok := strings.CutPrefix(strings.TrimSpace(l), "features=")
-			if !ok {
-				continue
+		fs, _ := settings.ParseFeatures(settings.Peek(b, "features"))
+		if slices.Contains(fs, n) {
+			who := sn.owner
+			if who == "scratch" {
+				who = "scratch " + sn.name
 			}
-			fs, _ := settings.ParseFeatures(v)
-			if slices.Contains(fs, n) {
-				who := sn.owner
-				if who == "scratch" {
-					who = "scratch " + sn.name
-				}
-				users = append(users, who)
-			}
+			users = append(users, who)
 		}
 	}
 	slices.Sort(users)

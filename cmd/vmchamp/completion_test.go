@@ -115,8 +115,9 @@ func TestCompCommands(t *testing.T) {
 	if c := findComp(t, cmds, "filter"); c.dynamic != "internal complete filter" || len(c.args) > 0 {
 		t.Errorf("filter dynamic %q, args %q; want internal complete filter, no args", c.dynamic, c.args)
 	}
+	// setup: its own completion (setupComplete), the machine and dirs too.
 	for _, c := range cmds {
-		target := slices.Contains([]string{"start", "status", "logs", "setup", "network", "pull", "rm"}, c.name)
+		target := slices.Contains([]string{"start", "status", "logs", "network", "pull", "rm"}, c.name)
 		names := map[bool]string{true: machineNames}[target]
 		switch c.name {
 		case "scratch":

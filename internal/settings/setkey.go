@@ -1,0 +1,201 @@
+package settings
+
+// vmchamp setup KEY=VALUE…: a key of the settings file set from the
+// command line, checked as the form checks what is typed on its row.
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/project"
+)
+
+// SetupKeys are the keys setup KEY=VALUE sets: those of the settings
+// file but what vmchamp keeps itself (managedKeys), in the file's order.
+func SetupKeys() []string {
+	var ks []string
+	for _, kv := range (&Settings{}).pairs() {
+		if !managedKeys[kv[0]] {
+			ks = append(ks, kv[0])
+		}
+	}
+	return ks
+}
+
+// KeyHelp is what key means, one line without a period: for the shell
+// completion of setup KEY=VALUE.
+func KeyHelp(key string) string { return keyHelp[key] }
+
+var keyHelp = map[string]string{
+	"name":      "the machine's name: its VM or container and ssh alias",
+	"distro":    "the Linux the machine runs",
+	"backend":   "vm (a VM of its own) or container (of the host's engine)",
+	"cpus":      "the VM's CPUs",
+	"memory":    "the VM's memory in MiB (setup takes 8G or 512M too)",
+	"disk":      "the VM's disk in GiB",
+	"nested":    "VMs inside the VM (nested KVM)",
+	"balloon":   "the VM gives the memory it frees back to the host",
+	"network":   "what the machine reaches: all, internet, filtered or closed",
+	"features":  "what is installed into the machine, by commas",
+	"ssh_agent": "ssh forwards your agent into the machine",
+	"clone":     "/work is a git repo of the machine's own",
+	"sudo":      "the machine's user has sudo",
+	"clipboard": "vmchamp-copy may set the host's clipboard: yes, quiet or no",
+	"git_name":  "the git user.name the machine takes over",
+	"git_email": "the git user.email the machine takes over",
+}
+
+// KeyKind names the type of key's value in the file, for the help: "a
+// string", "a whole number", "true or false", a list.
+func KeyKind(key string) string { return keyKinds[key].Want() }
+
+// Set sets key of s to v as setup KEY=VALUE gives it, on the host h,
+// checked as the form checks what is typed: the sizes within h's, a
+// backend and Linux this host runs, a network mode the backend has,
+// features there are and that fit. backend, as on the form, makes the
+// network the backend's default if it has not s's. Booleans take true
+// or false (also yes, no, on, off); features a list by commas, or none.
+// An unknown key, or one vmchamp keeps itself, is an error naming the
+// keys. name is checked as a name only: whether it is free, the caller
+// says.
+func (s *Settings) Set(h Host, key, v string) error {
+	if !slices.Contains(SetupKeys(), key) {
+		return fmt.Errorf("unknown key %q: the keys are %s", key, strings.Join(SetupKeys(), ", "))
+	}
+	if sizeKeys[key] && !s.Sizes().Has(key) {
+		return fmt.Errorf("%s: a machine of backend %s has none, it takes what the host has", key, s.Backend)
+	}
+	err := s.set(h, key, v)
+	if err != nil {
+		return fmt.Errorf("%s: %v", key, err)
+	}
+	return nil
+}
+
+// set is Set without its checks of the key.
+func (s *Settings) set(h Host, key, v string) error {
+	switch key {
+	case "name":
+		if !project.ValidName(v) {
+			return fmt.Errorf("%q is not a valid name (letters, digits, - and _)", v)
+		}
+		s.Name = v
+	case "distro":
+		d, err := distroNamed(strings.TrimSpace(v))
+		if err != nil {
+			return fmt.Errorf("%v: %s", err, strings.Join(KeyValues(h, "distro"), ", "))
+		}
+		s.Distro = d.Name
+	case "backend":
+		b, err := parseBackend(h, v)
+		if err != nil {
+			return err
+		}
+		s.Backend = b
+		s.fixNetwork(h.Vsock)
+	case "cpus":
+		return setInt(&s.CPUs, cpusParser(h))(v)
+	case "memory":
+		return setInt(&s.MemMiB, memParser(h))(v)
+	case "disk":
+		return setInt(&s.DiskGiB, parseDisk)(v)
+	case "network":
+		n, err := parseNetwork(s.Backend, h.Vsock, v)
+		if err != nil {
+			return err
+		}
+		s.Network = n
+	case "features":
+		return s.setFeatures(h, v)
+	case "clipboard":
+		c, err := ParseClipboard(strings.ToLower(strings.TrimSpace(v)))
+		if err != nil {
+			return err
+		}
+		s.Clipboard = c
+	case "git_name", "git_email":
+		if strings.ContainsAny(v, "\n\r") {
+			return fmt.Errorf("%q is more than one line", v)
+		}
+		if key == "git_name" {
+			s.GitName = v
+		} else {
+			s.GitEmail = v
+		}
+	default: // the booleans
+		b, err := parseYesNo(v)
+		if err != nil {
+			return err
+		}
+		switch key {
+		case "nested":
+			s.Nested = b
+		case "balloon":
+			s.Balloon = b
+		case "ssh_agent":
+			s.SSHAgent = b
+		case "clone":
+			if b && !h.Git {
+				return fmt.Errorf("%s", noGitHelp)
+			}
+			s.Clone = b
+		case "sudo":
+			s.NoSudo = !b
+		}
+	}
+	return nil
+}
+
+// parseYesNo reads a boolean of the command line: true or false, yes or
+// no, on or off.
+func parseYesNo(v string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "true", "yes", "on":
+		return true, nil
+	case "false", "no", "off":
+		return false, nil
+	}
+	return false, fmt.Errorf("%q is not true or false", v)
+}
+
+// KeyValues are the values the shell completion offers for key of setup
+// KEY=VALUE on h, none for a key of free text (name, git_name,
+// git_email; cpus, memory and disk take any number in range).
+func KeyValues(h Host, key string) []string {
+	switch key {
+	case "distro":
+		var ns []string
+		for _, d := range append(supportedDistros(), moreDistros()...) {
+			ns = append(ns, d.Name)
+		}
+		return ns
+	case "backend":
+		return h.Backends()
+	case "network":
+		return engine.CapsOf(engine.BackendVM).Networks(true)
+	case "features":
+		var ns []string
+		for _, c := range h.Features {
+			ns = append(ns, c.Name)
+		}
+		return append(ns, "none")
+	case "clipboard":
+		var cs []string
+		for _, c := range Clipboards {
+			cs = append(cs, c.String())
+		}
+		return cs
+	case "cpus":
+		var ns []string
+		for _, p := range Presets(h) {
+			ns = append(ns, strconv.Itoa(p.CPUs))
+		}
+		return slices.Compact(ns)
+	case "nested", "balloon", "ssh_agent", "clone", "sudo":
+		return []string{"true", "false"}
+	}
+	return nil
+}

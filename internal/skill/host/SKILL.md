@@ -83,8 +83,9 @@ These ask questions or change what the machine may do: suggest them,
 with the exact command, and let the human run them.
 
 - `vmchamp setup`: interactive settings (Linux, backend, sizes, network
-  mode, sudo, features). Changing features, the Linux, the backend or
-  sudo replaces the machine on the next start (`/work` and the home
+  mode, sudo, features); `vmchamp setup KEY=VALUE…` sets keys without
+  questions (`vmchamp setup cpus=4 features=docker,mise`). Changing
+  features, the Linux, the backend or sudo replaces the machine on the next start (`/work` and the home
   survive, the rest of its disk does not). A new network mode between
   internet, all and filtered applies to a running machine at once; to
   or from closed at its next start.
@@ -92,9 +93,10 @@ with the exact command, and let the human run them.
   with MODE changes it without questions; `--for 10m` only for a while
   (the setting stays, the machine goes back by itself).
 - `vmchamp self config`: vmchamp's own settings for every project
-  (`~/.config/vmchamp/config`; today `user`, the machine user's name).
-  `vmchamp self config` lists them and `vmchamp self config <key>` prints one: both
-  only read. Setting one (`vmchamp self config user <name>`, `--unset`, `edit`)
+  (`~/.config/vmchamp/config.toml`; `user`, the machine user's name,
+  and more). `vmchamp self config` lists them and
+  `vmchamp self config <key>` prints one: both
+  only read. Setting one (`vmchamp self config user=NAME`, `--unset`, `edit`)
   is the human's: another user makes every machine outdated.
 - Features (docker, podman, build, mise, own ones) come only from the
   settings: `vmchamp features` lists them, `vmchamp features add|rm NAME`

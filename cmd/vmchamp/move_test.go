@@ -57,7 +57,7 @@ func moveSetup(t *testing.T) (*project.Project, string) {
 	p := project.At(filepath.Join(src, "old/app"))
 	mkfiles(t, p.Dir, map[string]string{"main.go": "package main\n"})
 	conf, _ := p.SettingsFile()
-	mkfiles(t, filepath.Dir(conf), map[string]string{filepath.Base(conf): "# vmchamp setup for " + p.Dir + "; change it with: vmchamp setup\nbackend=container\n"})
+	mkfiles(t, filepath.Dir(conf), map[string]string{filepath.Base(conf): "# vmchamp setup for " + p.Dir + "; change it with: vmchamp setup\nbackend = \"container\"\n"})
 	rules, _ := p.RulesFile()
 	mkfiles(t, filepath.Dir(rules), map[string]string{filepath.Base(rules): "allow name/https x.example:443\n"})
 	home, _ := p.HomeDir()
@@ -108,7 +108,7 @@ func TestMoveProject(t *testing.T) {
 		t.Errorf("left at the old key: %v", got)
 	}
 	conf, _ := to.SettingsFile()
-	if b, _ := os.ReadFile(conf); string(b) != "# vmchamp setup for "+newDir+"; change it with: vmchamp setup\nname=app\nbackend=container\n" {
+	if b, _ := os.ReadFile(conf); string(b) != "# vmchamp setup for "+newDir+"; change it with: vmchamp setup\nname = \"app\"\nbackend = \"container\"\n" {
 		t.Errorf("settings:\n%s", b)
 	}
 	// What start then finds there: the same name.

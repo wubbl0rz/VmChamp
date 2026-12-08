@@ -27,6 +27,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/upgrade"
 )
@@ -257,7 +258,7 @@ func (pl *uninstallPlan) planSSH(settingsDir string) {
 	for _, m := range pl.machines {
 		names[project.NameOf(m.Name)] = true
 	}
-	confs, _ := filepath.Glob(filepath.Join(settingsDir, "*.conf"))
+	confs, _ := filepath.Glob(filepath.Join(settingsDir, "*"+project.SettingsExt))
 	for _, c := range confs {
 		names[settingsName(c)] = true
 	}
@@ -285,16 +286,14 @@ func (pl *uninstallPlan) planSSH(settingsDir string) {
 }
 
 // settingsName is the machine name of the project whose settings file
-// is path: its name= line, else the name of its key (name-<8 hex>).
+// is path: its name, else the name of its key (name-<8 hex>).
 func settingsName(path string) string {
 	if b, err := os.ReadFile(path); err == nil {
-		for l := range strings.Lines(string(b)) {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(l), "name="); ok && v != "" {
-				return v
-			}
+		if v := settings.Peek(b, "name"); v != "" {
+			return v
 		}
 	}
-	key := strings.TrimSuffix(filepath.Base(path), ".conf")
+	key := strings.TrimSuffix(filepath.Base(path), project.SettingsExt)
 	if i := strings.LastIndex(key, "-"); i > 0 {
 		return key[:i]
 	}

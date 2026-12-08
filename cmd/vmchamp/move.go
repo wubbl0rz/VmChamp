@@ -79,7 +79,7 @@ func moveSource(ctx context.Context, arg string) (*project.Project, error) {
 // a project that has no machine (yet, or any more) by its name too.
 func savedProject(name string) *project.Project {
 	for _, n := range savedNames() {
-		if n.name == name && filepath.IsAbs(n.owner) && project.At(n.owner).Key() == strings.TrimSuffix(filepath.Base(n.path), ".conf") {
+		if n.name == name && filepath.IsAbs(n.owner) && project.At(n.owner).Key() == strings.TrimSuffix(filepath.Base(n.path), project.SettingsExt) {
 			p := project.At(n.owner)
 			p.Name = n.name
 			useSavedEngine(p)
@@ -292,7 +292,7 @@ func goneProjects(dir string) []goneProject {
 	for _, n := range savedNames() {
 		old := n.owner
 		if !filepath.IsAbs(old) || old == dir ||
-			project.At(old).Key() != strings.TrimSuffix(filepath.Base(n.path), ".conf") {
+			project.At(old).Key() != strings.TrimSuffix(filepath.Base(n.path), project.SettingsExt) {
 			continue
 		}
 		if _, err := os.Lstat(old); !errors.Is(err, fs.ErrNotExist) {
