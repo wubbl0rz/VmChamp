@@ -263,29 +263,30 @@ func TestTakeover(t *testing.T) {
 	}
 	here := project.At(newDir)
 
-	// No terminal: a hint, nothing moved.
+	// No terminal: an error naming --yes, nothing moved.
 	f := &fakeMove{}
-	got, err := takeover(context.Background(), f.env(), here)
-	if err != nil || got != here || !strings.Contains(f.out.String(), "hint: app was at "+p.Dir+", which is gone: vmchamp move app "+newDir+" takes it over here") {
-		t.Errorf("no terminal: %v %v %q", got, err, f.out.String())
+	got, err := takeover(context.Background(), f.env(), here, false)
+	if err == nil || got != nil || !strings.Contains(err.Error(), "start would ask: "+newDir+" has no project yet") || !strings.Contains(err.Error(), "pass --yes") || keyedThere(here) != nil {
+		t.Errorf("no terminal: %v %v", got, err)
 	}
 	// No: nothing moved, setup asks after.
 	f = &fakeMove{interactive: true}
-	if got, err = takeover(context.Background(), f.env(), here); err != nil || got != here || len(f.asked) != 1 || keyedThere(here) != nil {
+	if got, err = takeover(context.Background(), f.env(), here, false); err != nil || got != here || len(f.asked) != 1 || keyedThere(here) != nil {
 		t.Errorf("no: %v %v %v", got, err, f.asked)
-	}
-	// Yes: taken over, the project started is the one moved here.
-	f = &fakeMove{interactive: true, answer: true}
-	got, err = takeover(context.Background(), f.env(), here)
-	if err != nil || got.Dir != newDir || got.Name != "app" || !slices.Equal(keyedThere(got), allKeyed) {
-		t.Fatalf("yes: %+v %v, there %v", got, err, keyedThere(got))
 	}
 	if !strings.Contains(f.asked[0], newDir+" has no project yet, but app was at "+p.Dir+", which is gone. Take it over here") {
 		t.Errorf("asked %q", f.asked)
 	}
+	// --yes, no terminal: taken over, the project started is the one
+	// moved here.
+	f = &fakeMove{}
+	got, err = takeover(context.Background(), f.env(), here, true)
+	if err != nil || got.Dir != newDir || got.Name != "app" || !slices.Equal(keyedThere(got), allKeyed) || len(f.asked) > 0 {
+		t.Fatalf("yes: %+v %v, there %v, asked %v", got, err, keyedThere(got), f.asked)
+	}
 	// It has settings now: no question again.
 	f = &fakeMove{interactive: true, answer: true}
-	if _, err := takeover(context.Background(), f.env(), got); err != nil || len(f.asked) > 0 {
+	if _, err := takeover(context.Background(), f.env(), got, false); err != nil || len(f.asked) > 0 {
 		t.Errorf("again: %v %v", err, f.asked)
 	}
 }
@@ -301,7 +302,7 @@ func TestTakeoverDoubt(t *testing.T) {
 	newDir := filepath.Join(src, "app")
 	os.Rename(p.Dir, newDir)
 	f := &fakeMove{interactive: true}
-	if _, err := takeover(context.Background(), f.env(), project.At(newDir)); err != nil || len(f.asked) != 1 ||
+	if _, err := takeover(context.Background(), f.env(), project.At(newDir), false); err != nil || len(f.asked) != 1 ||
 		!strings.Contains(f.asked[0], ", which is not there. Take it over here") || strings.Contains(f.asked[0], "mounted") {
 		t.Errorf("asked %q, %v", f.asked, err)
 	}
@@ -333,7 +334,7 @@ func TestTakeoverRenamedHint(t *testing.T) {
 	noHint := func(what string, here *project.Project) {
 		t.Helper()
 		f := &fakeMove{interactive: true, answer: true}
-		if got, err := takeover(context.Background(), f.env(), here); err != nil || got != here || f.out.Len() > 0 || len(f.asked) > 0 {
+		if got, err := takeover(context.Background(), f.env(), here, false); err != nil || got != here || f.out.Len() > 0 || len(f.asked) > 0 {
 			t.Errorf("%s: %v %v, asked %v, out %q", what, got, err, f.asked, f.out.String())
 		}
 	}
@@ -344,7 +345,7 @@ func TestTakeoverRenamedHint(t *testing.T) {
 	want := "hint: app was at " + p.Dir + ", which is gone: vmchamp move app " + newDir + " takes it over here\n"
 	for _, interactive := range []bool{false, true} {
 		f := &fakeMove{interactive: interactive, answer: true}
-		got, err := takeover(context.Background(), f.env(), here)
+		got, err := takeover(context.Background(), f.env(), here, false)
 		if err != nil || got != here || len(f.asked) > 0 || f.out.String() != want || keyedThere(here) != nil {
 			t.Errorf("interactive %v: %v %v, asked %v, out %q", interactive, got, err, f.asked, f.out.String())
 		}
@@ -371,7 +372,7 @@ func TestTakeoverSeveral(t *testing.T) {
 	os.MkdirAll(dir, 0o755)
 	f := &fakeMove{interactive: true, answer: true}
 	here := project.At(dir)
-	if got, err := takeover(context.Background(), f.env(), here); err != nil || got != here || len(f.asked) > 0 {
+	if got, err := takeover(context.Background(), f.env(), here, false); err != nil || got != here || len(f.asked) > 0 {
 		t.Errorf("several: %v %v %v", got, err, f.asked)
 	}
 	if strings.Count(f.out.String(), "hint: app") != 2 {

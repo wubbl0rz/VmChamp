@@ -166,7 +166,7 @@ func hostKeySwapped(t *testing.T, m *machine, pinned string) {
 	t.Logf("ssh refused: %s", strings.TrimSpace(tail(out, 2)))
 	if m.backend == "vm" {
 		// vmchamp's own ssh (setup over ssh as root).
-		out, err := m.run(t, startTimeout, "start")
+		out, err := m.run(t, startTimeout, "start", "--detach")
 		// Refused, naming the machine and the host key (the words:
 		// internal/engine/sshexec_test.go).
 		wantRefused(t, "start on the swapped key", out, err, m.vmName(), "host key")
@@ -199,7 +199,7 @@ func projectSwapped(t *testing.T, m *machine, pp pinPaths) {
 	}
 	refused := func(what string) {
 		t.Helper()
-		out, err := m.run(t, startTimeout, "start")
+		out, err := m.run(t, startTimeout, "start", "--detach")
 		// Refused, naming where the path leads now and how to start
 		// anew (the words: cmd/vmchamp/projectreal_test.go); the
 		// stopped machine stays stopped.

@@ -27,8 +27,8 @@ func setup(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !ui.Interactive() {
-		return errors.New("setup asks questions: run it in a terminal")
+	if !canAsk() {
+		return errors.New(setupNeedsTerminal(p))
 	}
 	if err := checkPlace(ctx, p); err != nil {
 		return err
@@ -326,7 +326,7 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		s.TakeHost(h)
 		return s, nil
 	}
-	if !ui.Interactive() {
+	if !canAsk() {
 		// As setup: what the machine is (backend, network, ...) is the
 		// user's to choose, not a default's.
 		return nil, noSettingsError(p)
@@ -334,10 +334,24 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 	return runSetup(ctx, p, nil)
 }
 
+// setupNeedsTerminal is setup's refusal without a terminal to ask in:
+// the settings are given on the command line then (KEY=VALUE).
+func setupNeedsTerminal(p *project.Project) string {
+	cmd := "vmchamp setup"
+	if otherProject(p) != "" {
+		cmd += " " + shellWord(p.Dir)
+	}
+	return "setup needs a terminal, or settings: " + cmd + " KEY=VALUE…"
+}
+
 // noSettingsError is start's (and scratch's) refusal without a terminal
-// when p has no settings yet: what to run in one first.
+// when p has no settings yet, instead of defaults: what to run first.
 func noSettingsError(p *project.Project) error {
-	return fmt.Errorf("%s has no settings yet and there is no terminal to ask them; in a terminal: %s", p.Name, setupCommand(p))
+	if p.Dir == "" {
+		// A scratch machine's questions are scratch's own.
+		return fmt.Errorf("%s has no settings yet and there is no terminal to ask them; in a terminal: %s", p.Name, setupCommand(p))
+	}
+	return fmt.Errorf("%s has no settings yet: %s", p.Name, setupNeedsTerminal(p))
 }
 
 // outOfRange says that p's saved sizes are out of range on this host, as

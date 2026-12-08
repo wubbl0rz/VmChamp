@@ -42,7 +42,7 @@ A feature's script gets `VMCHAMP_FEATURE`, `VMCHAMP_USER`, `ID` and
 
 The shell that `vmchamp start` opens in a machine gets `VMCHAMP_THEME`
 (`dark` or `light`, the host's): the prompt's and `vmchamp-info`'s colors.
-The machine remembers it for a later plain `ssh NAME`.
+The machine remembers it for a later plain `ssh NAME.vmchamp`.
 
 ## For development
 

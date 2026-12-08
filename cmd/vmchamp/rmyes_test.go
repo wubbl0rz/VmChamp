@@ -14,7 +14,7 @@ import (
 )
 
 // F6: rm --yes (-y) removes without asking, also without a terminal,
-// where rm alone refuses; never with --all or --leftovers.
+// where rm alone refuses, naming --yes.
 func TestRmYes(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
@@ -35,7 +35,7 @@ func TestRmYes(t *testing.T) {
 
 	// Without a terminal (stdin not one): refused, nothing removed.
 	_, errOut, code := runMain(t, "rm", "rmyes")
-	if code == 0 || !strings.Contains(errOut, "run rm in a terminal to confirm, or rm --yes") {
+	if code == 0 || !strings.Contains(errOut, "rm would ask: ") || !strings.Contains(errOut, "pass --yes") {
 		t.Errorf("rm without a terminal: %d %q", code, errOut)
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -48,12 +48,6 @@ func TestRmYes(t *testing.T) {
 		}
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("rm %s kept the settings: %v", flag, err)
-		}
-	}
-	// Not with --all or --leftovers (their semantics stay).
-	for _, other := range []string{"--all", "--leftovers"} {
-		if _, errOut, code := runMain(t, "rm", "--yes", other); code != 2 || !strings.Contains(errOut, "--yes is not for --all or --leftovers") {
-			t.Errorf("rm --yes %s: %d %q", other, code, errOut)
 		}
 	}
 }

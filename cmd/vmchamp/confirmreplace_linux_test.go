@@ -40,8 +40,8 @@ func openPTY(t *testing.T) (master, slave *os.File) {
 }
 
 // An outdated machine: on a terminal start asks before it replaces it,
-// with why and what is lost; without one it stays, and a warning says
-// how to replace it.
+// with why and what is lost; without one it is an error naming --yes
+// (not a silent no); --yes replaces it without asking.
 func TestConfirmReplace(t *testing.T) {
 	p := &project.Project{Name: "app", Dir: "/src/app"}
 	m := &engine.Machine{Name: p.VM(), State: "exited", Labels: map[string]string{}}
@@ -55,17 +55,19 @@ func TestConfirmReplace(t *testing.T) {
 	defer null.Close()
 	os.Stdin = null // no terminal, whatever go test runs with
 
-	var log strings.Builder
-	ok, err := confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, &log), p, m, why)
-	if ok || err != nil || !strings.Contains(ui.Plain(log.String()), "app is outdated (cpus 2 → 4) · ") {
-		t.Errorf("no terminal: %v %v\n%s", ok, err, log.String())
+	ok, err := confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, false)
+	if ok || err == nil || !strings.Contains(err.Error(), "start would ask: app is outdated (cpus 2 → 4). Replace it?") || !strings.Contains(err.Error(), "pass --yes") {
+		t.Errorf("no terminal: %v %v", ok, err)
+	}
+	if ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, true); !ok || err != nil {
+		t.Errorf("--yes, no terminal: %v %v", ok, err)
 	}
 
 	_, tty := openPTY(t)
 	os.Stdin = tty
 	stdin = bufio.NewReader(strings.NewReader("y\n"))
 	q := ui.Plain(stdoutOf(t, func() error {
-		ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why)
+		ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, false)
 		return err
 	}))
 	if !ok || err != nil {

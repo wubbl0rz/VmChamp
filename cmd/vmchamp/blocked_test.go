@@ -176,17 +176,28 @@ func TestFilterBlockedEmpty(t *testing.T) {
 	}
 }
 
-// --clear without a terminal clears without asking; the file is gone.
+// --clear without a terminal does not clear silently: an error names
+// --yes, the record stays; --yes clears without asking, the file is
+// gone.
 func TestFilterBlockedClear(t *testing.T) {
 	p := blockedProject(t, sampleEvents(time.Now()))
+	fakeTerminal(t, false)
+	path, _ := p.BlockedFile()
 	var out bytes.Buffer
-	if err := filterBlocked(context.Background(), p, &out, blockedOpts{clear: true}); err != nil {
+	err := filterBlocked(context.Background(), p, &out, blockedOpts{clear: true})
+	if err == nil || !strings.Contains(err.Error(), "filter blocked --clear would ask: Clear the record of 5 blocked targets") || !strings.Contains(err.Error(), "pass --yes") {
+		t.Errorf("no terminal: %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("no terminal: record gone: %v", err)
+	}
+	out.Reset()
+	if err := filterBlocked(context.Background(), p, &out, blockedOpts{clear: true, yes: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "cleared 5 blocked targets") {
 		t.Errorf("%s", out.String())
 	}
-	path, _ := p.BlockedFile()
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("record still there: %v", err)
 	}

@@ -115,9 +115,10 @@ func containerOf(m *machine) (id, image string) {
 
 // TestSelfCommands (docker, one debian container in an isolated setup):
 // self rebuild builds the base anew and touches no machine; status and
-// unattended status say a newer base is ready; start without a terminal
-// only hints, in one asks: w snoozes (recorded), y rebuilds the machine
-// on the newer base. A self rebuild killed (SIGKILL) leaves its build
+// unattended status say a newer base is ready; start of the running
+// machine only hints; of the stopped one, without a terminal it refuses
+// naming --yes, in one it asks: w snoozes (recorded), y rebuilds the
+// machine on the newer base. A self rebuild killed (SIGKILL) leaves its build
 // container, self repair --yes removes it (and only it) and checks the
 // Include. self uninstall refuses a running machine without --stop,
 // without a terminal without --yes, a wrong word removes nothing;
@@ -168,7 +169,7 @@ func TestSelfCommands(t *testing.T) {
 		}
 	})
 	st.check("start hints", func(t *testing.T) {
-		out := m.must(t, startTimeout, "start")
+		out := m.must(t, startTimeout, "start", "--detach")
 		if !hasWords(out, "newer base") {
 			t.Errorf("start of a running machine does not hint at the newer base:\n%s", indent(out))
 		}
@@ -179,6 +180,16 @@ func TestSelfCommands(t *testing.T) {
 	if !st.step("stop", func(t *testing.T) { m.must(t, cmdTimeout, "stop") }) {
 		return
 	}
+	st.check("no terminal refuses", func(t *testing.T) {
+		out, err := m.run(t, startTimeout, "start", "--detach")
+		wantRefused(t, "start of the stopped machine, a newer base ready, no terminal", out, err, "newer base", "--yes")
+		if c, _ := containerOf(m); c != c1 {
+			t.Error("start without a terminal replaced the machine")
+		}
+		if st := m.statusJSON(t); st.State != "stopped" || !st.NewerBase {
+			t.Errorf("after the refusal: %s, newer_base %v", st.State, st.NewerBase)
+		}
+	})
 	st.check("w snoozes", func(t *testing.T) {
 		tm := m.startTerm(t, startTimeout, "start")
 		tm.expect(t, startTimeout, `(?i)newer base[^\n]*`+regexp.QuoteMeta(m.name))
@@ -255,8 +266,9 @@ func TestSelfCommands(t *testing.T) {
 		if left, _ := listLines("docker", "ps", "-aq", "--no-trunc", "--filter", "label="+label); len(left) != 1 {
 			t.Fatalf("after SIGKILL: %q", left)
 		}
-		// Not --yes, no terminal: kept.
-		out := m.must(t, cmdTimeout, "self", "repair")
+		// Not --yes, no terminal: refused naming --yes, kept.
+		out, err := m.run(t, cmdTimeout, "self", "repair")
+		wantRefused(t, "self repair without --yes", out, err, "--yes")
 		if left, _ := listLines("docker", "ps", "-aq", "--no-trunc", "--filter", "label="+label); len(left) != 1 {
 			t.Errorf("self repair without --yes removed the build container: %q\n%s", left, indent(out))
 		}

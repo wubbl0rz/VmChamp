@@ -15,14 +15,19 @@ section after the version it tags).
   now has a tty as its console. Containers of an earlier vmchamp are made
   anew at the next start (after asking).
 - **Guide page of the environment variables** (guide/environment.md).
+- **`vmchamp start -d/--detach`** and **`vmchamp scratch -d/--detach`**
+  start the machine (building it if needed) and print the ready line, with
+  no ssh session; for scripts and agents. **`-y/--yes`** on start and
+  scratch answers yes to each question (replace an outdated machine,
+  rebuild an old or newer base, take over a moved project).
 - **`vmchamp move NAME NEWDIR`** moves a project's directory on this host
   and what vmchamp keeps of it by its path (settings, network rules, the
   home, logs), so a moved project keeps its home and name. A stopped
   machine is made anew at the next start (after asking), a running one is
   refused. After a plain `mv`, `vmchamp start` in the new directory asks
   whether to take over the project whose directory is gone and had the
-  same name (only with one such project and a terminal; else a hint
-  names `vmchamp move`).
+  same name (only with one such project, `--yes` answers it; with
+  several, a hint names `vmchamp move`).
 - **`vmchamp completion --install [shell]`** sets up the shell completion
   for your shell (`$SHELL`) or the one given: a small loader that runs
   `vmchamp completion <shell>` of the vmchamp in PATH, so an upgrade needs
@@ -81,6 +86,23 @@ section after the version it tags).
   stays NAME.
 - **Deleting your own feature is `vmchamp features delete NAME`** (was
   `features rm`, which now takes features out of a project).
+- **No terminal, no silent defaults**: what a command does never depends
+  on whether there is a terminal any more, only how it looks. Where a
+  command would ask and there is none, it fails with an error that names
+  the flag answering it (`rm would ask: … · no terminal to answer: pass
+  --yes`), instead of picking an answer: plain `vmchamp start` and
+  `scratch` need `--detach` (they used to skip the session); start's
+  questions (an outdated stopped machine, a refused resize, an old or
+  newer base, a takeover after `mv`) need `--yes` (they used to keep the
+  machine and hint); `rm` of a home alone needs `--yes` (it kept the home
+  and removed the rest); `rm --all` and `rm --leftovers` take `--yes`
+  and fail without it where they would ask (they kept those);
+  `self repair` fails without `--yes` where it would ask (it kept
+  them); `filter blocked --clear` gets `--yes` and fails without it (it
+  cleared without asking); `setup` and a first start without settings
+  say `setup needs a terminal, or settings: vmchamp setup KEY=VALUE…`.
+  `-y` is short for `--yes` everywhere (`self repair`, `self uninstall`,
+  `filter` too).
 - **The long help pages moved to the guide on GitHub**: `vmchamp help
   TOPIC` and its pager pages are gone. The reference (feature TOML keys,
   filter rule syntax, network modes, settings, JSON fields, file paths)

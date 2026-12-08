@@ -52,7 +52,7 @@ func TestVmchampFeature(t *testing.T) {
 				m.setSetting(t, "features", "podman,vmchamp")
 				words = []string{"vmchamp", "container"}
 			}
-			out, err := m.run(t, cmdTimeout, "start")
+			out, err := m.run(t, cmdTimeout, "start", "--detach")
 			wantRefused(t, "features=vmchamp on "+b, out, err, words...)
 			if st := m.statusJSON(t); st.State != "none" {
 				t.Errorf("features=vmchamp on %s: refused, but the machine is %q", b, st.State)

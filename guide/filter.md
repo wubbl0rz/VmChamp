@@ -205,7 +205,8 @@ Options:
   --since DURATION  show only targets seen in the last DURATION
   --kind KIND       show only refusals of KIND: dns, tcp, udp or icmp
   --follow          show new blocks as they happen
-  --clear           empty the record; asks in a terminal
+  --clear           empty the record; asks first
+  -y, --yes         do not ask
   -h, --help        show this help
 
 Examples:
@@ -223,7 +224,7 @@ come last, marked with the rule that allows them.
 - Sorted by count; `--recent` by last seen. `--since 1h` and `--kind dns`
   narrow it; a TEXT matches targets with its letters in order.
 - `--follow` shows new blocks until Ctrl+C. `--clear` empties the record,
-  asking first in a terminal.
+  asking first; without a terminal it needs `--yes`.
 - The record keeps the last 10000 blocks, on the host only, and goes with
   `vmchamp rm`. Refusals also go to `vmchamp logs --bridge`.
 

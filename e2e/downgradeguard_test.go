@@ -65,7 +65,7 @@ func TestDowngradeGuard(t *testing.T) {
 	}
 	// The words of the refusal: cmd/vmchamp/madeby_test.go.
 	st.check("start refused", func(t *testing.T) {
-		out, err := m.run(t, cmdTimeout, "start")
+		out, err := m.run(t, cmdTimeout, "start", "--detach")
 		wantRefused(t, "start", out, err, m.name, "9.9.9")
 		if s := m.statusJSON(t); s.State != "stopped" {
 			t.Errorf("start went on: the machine is %q", s.State)

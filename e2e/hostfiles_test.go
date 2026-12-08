@@ -80,7 +80,7 @@ func TestHostFiles(t *testing.T) {
 	refused := func(t *testing.T, env []string, words []string, args ...string) {
 		t.Helper()
 		before := machineNames(t, m)
-		out, err := m.runEnv(t, cmdTimeout, env, append([]string{"start"}, args...)...)
+		out, err := m.runEnv(t, cmdTimeout, env, append([]string{"start", "--detach"}, args...)...)
 		wantRefused(t, fmt.Sprintf("start %v", args), out, err, words...)
 		if after := machineNames(t, m); !slices.Equal(before, after) {
 			t.Errorf("start %v went on: machines %v → %v:\n%s", args, before, after, indent(out))

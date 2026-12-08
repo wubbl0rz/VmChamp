@@ -213,7 +213,7 @@ Set up vmchamp's own parts again: vm tools, ssh Include, builder vm.
 Ask, then remove what killed builds left. Machines stay untouched.
 
 Options:
-  --yes       do not ask
+  -y, --yes   do not ask
   -h, --help  show this help
 
 Examples:
@@ -226,6 +226,7 @@ Set up vmchamp's own parts again.
   vhost-device-vsock), and fixes the `Include` line in `~/.ssh/config`.
 - After asking (`--yes` skips the question): removes the builder vm, build
   containers left by killed builds, and ssh entries of removed machines.
+  Without a terminal, that question fails unless `--yes`.
 - Never touches machines, projects, their settings or homes.
 
 ## vmchamp self uninstall
@@ -239,7 +240,7 @@ settings, homes and ssh files. Show what goes and ask first.
 Options:
   --keep-homes  keep the machines' homes on the host
   --stop        stop and remove running machines too
-  --yes         do not ask
+  -y, --yes     do not ask
   -h, --help    show this help
 
 Examples:

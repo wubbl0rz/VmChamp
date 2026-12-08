@@ -35,16 +35,17 @@ rm asks when there is a machine or a home, when the name is not the current
 directory's project, and for scratch machines. Everything in the machine
 outside `/work` is lost; for a scratch machine, everything.
 
-Without a terminal it cannot ask: then the home stays and rm refuses the rest.
-`--yes` answers yes: all of it goes, the home too. Not with `--all` or
-`--leftovers`.
+Without a terminal it cannot ask: rm then fails and names `--yes`. `--yes`
+answers yes: all of it goes, the home too. `--all` and `--leftovers` take it
+too.
 
 ### --all
 
 Removes every project and scratch machine that has no machine. It asks once for
-projects whose directory still exists or only looks gone. If no machine is left
-at all, it also removes the shared builder VMs, base images, base disks and
-downloads, and says how much space each took.
+projects whose directory still exists or only looks gone (without a terminal it
+fails unless `--yes`). If no machine is left at all, it also removes the shared
+builder VMs, base images, base disks and downloads, and says how much space
+each took.
 
 ### --leftovers
 
@@ -52,7 +53,7 @@ Removes, without asking, what is left of gone projects: homes, settings, logs,
 ssh entries, and files older vmchamps left in `~/.cache/vmchamp`. A project is
 gone when its directory is gone, or it has neither a machine nor settings. A
 directory on an unmounted or encrypted mount only looks gone: rm asks then, and
-keeps it without a terminal.
+fails without a terminal, unless `--yes`.
 
 ### Cloned projects
 

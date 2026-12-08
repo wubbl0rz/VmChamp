@@ -230,7 +230,7 @@ func otherRuntimeDir(t *testing.T, m *machine) {
 	if it, ok := m.netdDownItemEnv(t, env); ok {
 		t.Errorf("unattended self status with another runtime dir says netd is down: %+v", it)
 	}
-	out, err := m.runEnv(t, startTimeout, env, "start")
+	out, err := m.runEnv(t, startTimeout, env, "start", "--detach")
 	if err != nil {
 		t.Errorf("start with another runtime dir: %v\n%s", err, indent(out))
 	}
