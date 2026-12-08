@@ -6,14 +6,14 @@ import (
 )
 
 // The banner's name runs through the logo's gradient: 24-bit colors
-// from its magenta to its cyan when the terminal takes them, else the
+// from its orange to its gold when the terminal takes them, else the
 // 256-color cube; the cup holds a prompt.
 func TestLogo(t *testing.T) {
 	old := color
 	color = true
 	defer func() { color = old }()
 	tc := logo("truecolor")
-	for _, want := range []string{">_", "\033[38;2;233;26;224m", "38;2;"} {
+	for _, want := range []string{">_", "\033[38;2;240;150;72m", "38;2;"} {
 		if !strings.Contains(tc, want) {
 			t.Errorf("truecolor banner lacks %q:\n%q", want, tc)
 		}
@@ -24,7 +24,7 @@ func TestLogo(t *testing.T) {
 	if c := logo(""); strings.Contains(c, "38;2;") || !strings.Contains(c, "38;5;") {
 		t.Errorf("without COLORTERM: no 256-color fallback:\n%q", c)
 	}
-	if got := logoSGR(1, "truecolor"); got != "\033[38;2;21;207;241m" {
+	if got := logoSGR(1, "truecolor"); got != "\033[38;2;252;210;60m" {
 		t.Errorf("end of the gradient: %q", got)
 	}
 }
@@ -33,14 +33,14 @@ func TestLogo(t *testing.T) {
 // darker ones on a light one (readable on white); 24-bit or the
 // 256-colour cube; plain without colour.
 func TestName(t *testing.T) {
-	if d := LogoStops(false); d != [3]RGB{{0xe9, 0x1a, 0xe0}, {0x96, 0x59, 0xe3}, {0x15, 0xcf, 0xf1}} {
+	if d := LogoStops(false); d != [3]RGB{{0xf0, 0x96, 0x48}, {0xe8, 0xa8, 0x44}, {0xfc, 0xd2, 0x3c}} {
 		t.Errorf("dark %v", d)
 	}
-	if l := LogoStops(true); l != [3]RGB{{0xc4, 0x16, 0x9e}, {0x74, 0x45, 0xcc}, {0x0b, 0x87, 0xa8}} {
+	if l := LogoStops(true); l != [3]RGB{{0xc2, 0x41, 0x0c}, {0xcf, 0x5a, 0x06}, {0xc7, 0x72, 0x00}} {
 		t.Errorf("light %v", l)
 	}
 	got := nameGradient("abc", LogoStops(false), "truecolor")
-	want := bold + "\033[38;2;233;26;224ma" + bold + "\033[38;2;150;89;227mb" + bold + "\033[38;2;21;207;241mc" + reset
+	want := bold + "\033[38;2;240;150;72ma" + bold + "\033[38;2;232;168;68mb" + bold + "\033[38;2;252;210;60mc" + reset
 	if got != want {
 		t.Errorf("truecolor %q", got)
 	}

@@ -171,8 +171,8 @@ func Rate(bps float64) string {
 
 // Logo prints the vmchamp banner, for the overview of the help. It is
 // skipped when output is not a terminal. The cup holds a shell prompt;
-// the name runs through the logo's gradient (assets/logo.png), slanted
-// as there.
+// the name runs through the logo's gradient (LogoStops: the colours of
+// the cat in the README), slanted.
 func Logo(w io.Writer) {
 	if !color {
 		return

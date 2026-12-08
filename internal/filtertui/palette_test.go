@@ -73,6 +73,9 @@ func TestNoOwnPalette(t *testing.T) {
 		for i, v := range []string{dark, light} {
 			// closed's colour is 245 too, on both
 			v = strings.ReplaceAll(v, "38;5;"+ui.ModeColor("closed", i == 1)+"mclosed", "")
+			// the name's gradient (ui.Name) may fall on one of them (the
+			// light orange on 166): it is the logo's, not the old palette
+			v = regexp.MustCompile(`\x1b\[1m\x1b\[38;5;\d+m`).ReplaceAllString(v, "")
 			for _, c := range []string{"237", "253", "203", "215", "160", "166", "245", "243"} {
 				if strings.Contains(v, "5;"+c+"m") {
 					t.Errorf("pick %t: the old palette's %s:\n%q", pick, c, v)
@@ -122,11 +125,11 @@ func TestNameGradient(t *testing.T) {
 	}
 	colored(t, false, "truecolor")
 	h := head()
-	if !strings.Contains(h, "\x1b[1m\x1b[38;2;233;26;224mm") || !strings.Contains(h, "\x1b[38;2;21;207;241mj") {
+	if !strings.Contains(h, "\x1b[1m\x1b[38;2;240;150;72mm") || !strings.Contains(h, "\x1b[38;2;252;210;60mj") {
 		t.Errorf("truecolor: %q", h)
 	}
 	colored(t, true, "truecolor")
-	if h := head(); !strings.Contains(h, "\x1b[38;2;196;22;158mm") || !strings.Contains(h, "\x1b[38;2;11;135;168mj") {
+	if h := head(); !strings.Contains(h, "\x1b[38;2;194;65;12mm") || !strings.Contains(h, "\x1b[38;2;199;114;0mj") {
 		t.Errorf("light: %q", h)
 	}
 	colored(t, false, "")
