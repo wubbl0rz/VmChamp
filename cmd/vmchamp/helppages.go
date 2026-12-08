@@ -532,9 +532,9 @@ rules, errors and warnings. Read-only.`,
 	},
 	"fork": {
 		usage: []string{"fork [options] (NAME | DIR) [USER@]HOST:DIR"},
-		about: `BETA: copy the project to another host over ssh: directory, home,
-settings, rules and the groups and features they use. Ask first; this copy
-stays.`,
+		about: `EXPERIMENTAL: copy the project to another host over ssh: directory,
+home, settings, rules and the groups and features they use. Ask first; this
+copy stays.`,
 		examples: []string{
 			"vmchamp fork myapp me@desktop:~/src/myapp",
 			"vmchamp fork --no-dir ~/src/app desktop:src/app",
@@ -624,6 +624,9 @@ func filterHelp(args []string) {
 	}
 }
 
+// experimental starts the description of a command that is not finished.
+const experimental = "EXPERIMENTAL:"
+
 // writePage writes page p.
 func writePage(w io.Writer, p page) {
 	for i, u := range p.usage {
@@ -633,7 +636,12 @@ func writePage(w io.Writer, p page) {
 		}
 		fmt.Fprintf(w, "%s vmchamp %s\n", ui.Bold(head), u)
 	}
-	fmt.Fprintf(w, "\n%s\n", strings.TrimSpace(p.about))
+	about := strings.TrimSpace(p.about)
+	// An experimental command says so first, in red.
+	if rest, ok := strings.CutPrefix(about, experimental); ok {
+		about = ui.Bold(ui.Red(experimental)) + rest
+	}
+	fmt.Fprintf(w, "\n%s\n", about)
 	if p.extra[0] != "" {
 		fmt.Fprintf(w, "\n%s\n%s\n", ui.Bold(p.extra[0]), p.extra[1])
 	}

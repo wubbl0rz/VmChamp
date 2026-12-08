@@ -1,17 +1,18 @@
-# vmchamp fork (beta)
+# vmchamp fork (experimental)
 
 Copy the project to another host over ssh.
 
-**Beta:** it works, but rough edges remain; please report problems.
+> [!CAUTION]
+> Experimental: it works, but rough edges remain; please report problems.
 
 ## Usage
 
 ```text
 Usage: vmchamp fork [options] (NAME | DIR) [USER@]HOST:DIR
 
-BETA: copy the project to another host over ssh: directory, home,
-settings, rules and the groups and features they use. Ask first; this copy
-stays.
+EXPERIMENTAL: copy the project to another host over ssh: directory,
+home, settings, rules and the groups and features they use. Ask first; this
+copy stays.
 
 Options:
   --no-dir        do not send the directory; it is on the target already

@@ -44,7 +44,7 @@ var docs = []doc{
 // the overview nor in the shell completion: unattended is for programs.
 var hiddenDocs = []doc{
 	{"unattended", "print JSON for programs (agents, scripts, CI)"},
-	{"fork", "copy the project to another host over ssh (beta)"},
+	{"fork", "copy the project to another host over ssh (experimental)"},
 }
 
 // findDoc is the doc of command name, hidden ones too.
