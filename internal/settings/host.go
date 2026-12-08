@@ -42,6 +42,11 @@ type Host struct {
 	// not answer: taken as rootful Docker). Not DetectHost's: setup asks
 	// the engine (SetEngineCaps).
 	EngineCaps engine.EngineCaps
+	// Engines are the container engines that answer here, for the
+	// engine of a container machine (engine.EngineChoices): those it
+	// cannot run on with their Refused. Not DetectHost's: setup asks
+	// them.
+	Engines []engine.Candidate
 	// Git: the project's directory is a git repo, which clone needs
 	// (Settings.Clone). Not DetectHost's: the caller sets it.
 	Git bool
@@ -57,6 +62,25 @@ func (h *Host) SetEngineCaps(ctx context.Context) {
 	if h.Engine {
 		h.EngineCaps = engine.EngineCapsOf(ctx)
 	}
+}
+
+// onEngineOf is h with the EngineCaps of the engine s records, if it is
+// one of h.Engines (the engine row picks among those); else h as it is
+// (the run's engine).
+func (h Host) onEngineOf(s *Settings) Host {
+	if i := h.engineIndex(s.EngineHost); i >= 0 {
+		h.EngineCaps = h.Engines[i].Caps()
+	}
+	return h
+}
+
+// engineIndex is the index of the engine at host in h.Engines, -1 if
+// none is.
+func (h Host) engineIndex(host string) int {
+	if host == "" {
+		return -1
+	}
+	return slices.IndexFunc(h.Engines, func(c engine.Candidate) bool { return engine.SameHost(c.Host, host) })
 }
 
 // NoMachines tells whether no machine can run on h: no VMs, no engine.

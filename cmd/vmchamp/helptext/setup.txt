@@ -3,6 +3,8 @@ setup asks these, in one form:
     name       the machine's name and ssh host
     backend    vm: a VM of its own; container: a container of the
                host's engine
+    engine     container only: the engine it runs on, of those that
+               answer here. See below.
     linux      the Linux and its version
     size       vm only: small, medium, large or max, cpus and
                memory together; default medium, if the host has room
@@ -49,8 +51,9 @@ next start. clipboard applies at once, also to a running machine.
 The network mode of a running machine changes at once between all,
 internet and filtered.
 
-A new machine is needed for another backend, Linux, sudo, clone or
-set of features, and for a smaller disk. If the backend, the Linux
+A new machine is needed for another backend, engine, Linux, sudo,
+clone or set of features, and for a smaller disk. For another
+engine setup asks at once, see below. If the backend, the Linux
 or sudo changed while the machine runs, setup offers to recreate it
 right away. If only its sizes changed, it offers to restart it,
 which keeps all of it. What a new machine keeps: vmchamp help start,
@@ -176,10 +179,13 @@ engine and engine_host in the settings. Every command then uses that
 engine, whatever DOCKER_HOST says; if it names another, a note says
 so.
 
-The engine is the one DOCKER_HOST or the docker context names. Else
-it is the first of the host's sockets that answers: Docker's
-/var/run/docker.sock, rootless Podman's
-$XDG_RUNTIME_DIR/podman/podman.sock, ... Of several, setup asks.
+setup's engine row lists the engines that answer here: the one
+DOCKER_HOST or the docker context names, and the host's sockets,
+Docker's /var/run/docker.sock, rootless Podman's
+$XDG_RUNTIME_DIR/podman/podman.sock, ... ←→ picks one. It shows the
+recorded one; the first time the one the machine is on, else the
+named one, else the first that answers. Those that answer but take
+no container machine are named beside it, why in its help.
 
 Container machines run on rootful Docker and rootless Podman of this
 host, with cgroup v2. Refused before any build, and named by status:
@@ -187,8 +193,15 @@ rootful Podman, rootless Docker, Docker with userns-remap, a host
 with cgroup v1, and an engine on another host or in a VM of its own
 (DOCKER_HOST=tcp://... of another host, TLS, Docker Desktop, Colima).
 
+To move a machine to another engine, pick that one in setup. setup
+then asks to recreate the machine there: all of it but /work and
+the home is lost, as with another Linux. Yes removes the machine on
+the old engine, as rm removes a machine, and starts the new one. The
+settings, the home and the network rules stay; the images on the old
+engine too. No keeps the machine and its engine.
+
 If the recorded engine does not answer, commands say how to start
-it. To move a machine to another engine: rm, then setup.
+it.
 
 # How a container is kept apart
 A container is kept apart by namespaces, seccomp and capabilities,
