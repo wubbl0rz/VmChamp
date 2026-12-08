@@ -72,6 +72,10 @@ const vmLoginTimeout = 120 * time.Second
 // vmStopTimeout is how long Stop waits for the guest to power off.
 const vmStopTimeout = 60 * time.Second
 
+// vmFailedBootStop is how long a boot that failed waits for its guest
+// to power off before qemu quits (vmStopFailedBoot).
+const vmFailedBootStop = 10 * time.Second
+
 // vmDefaultDiskGiB is the disk of UpOptions.DiskGiB 0.
 const vmDefaultDiskGiB = 100
 
@@ -282,7 +286,8 @@ func newVMState(o UpOptions) (*vmState, error) {
 
 // Up copies o.Disk into a new machine dir, records the machine and boots
 // it; it returns once a login works. A machine that does not
-// boot stays, stopped.
+// boot stays, stopped; one whose first boot ctx ended (Ctrl+C) is
+// removed: it was never made, and the next start makes it anew.
 func (VMBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error {
 	s, err := newVMState(o)
 	if err != nil {
@@ -317,7 +322,26 @@ func (VMBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error {
 		os.RemoveAll(dir)
 		return err
 	}
-	return vmBoot(ctx, dir, s)
+	if err := vmBoot(ctx, dir, s); err != nil {
+		if ctx.Err() != nil {
+			removeUnbooted(dir, s.Name)
+		}
+		return err
+	}
+	return nil
+}
+
+// removeUnbooted removes the machine dir dir of the machine name whose
+// first boot was stopped, unless its qemu still runs.
+func removeUnbooted(dir, name string) {
+	run, err := vmRuntimeDir(name)
+	if err != nil {
+		return
+	}
+	if _, alive := vmAlive(run); alive {
+		return
+	}
+	os.RemoveAll(dir)
 }
 
 // Boot starts the stopped machine m on a fresh ssh port (with a NIC) or
@@ -390,7 +414,7 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	ok := false
 	defer func() {
 		if !ok {
-			vmStop(context.Background(), run, 10*time.Second)
+			vmStopFailedBoot(ctx, run)
 		}
 	}()
 	if s.nic() {
@@ -420,6 +444,19 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	}
 	ok = true
 	return nil
+}
+
+// vmStopFailedBoot stops what a boot in the runtime dir run started,
+// after the boot (or a throwaway VM's work after it) failed. Its guest gets vmFailedBootStop to power off; but not after
+// ctx ended (Ctrl+C): qemu quits at once, without the power button a
+// guest in its boot does not answer anyway, so that vmchamp does not
+// hang for seconds after a Ctrl+C.
+func vmStopFailedBoot(ctx context.Context, run string) {
+	timeout := vmFailedBootStop
+	if ctx.Err() != nil {
+		timeout = 0
+	}
+	vmStop(context.Background(), run, timeout)
 }
 
 // vmSpecOf is the boot of s, in machine dir dir and runtime dir run, the
