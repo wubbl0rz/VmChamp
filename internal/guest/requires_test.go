@@ -27,6 +27,8 @@ func TestParseRequires(t *testing.T) {
 		`requires = { any = [{ features = ["docker"] }, { features = ["podman"] }, { kvm = true }] }`,
 		`requires = { features = ["mise"], any = [{ features = ["build"], kvm = true }] }`,
 		`requires = { unfit = [{ kind = ["container"], linux = ["alma8"], why = "w" }, { linux = ["rhel"], why = "v" }] }`,
+		`requires = { unfit = [{ linux = ["alma8"], features = ["docker"], why = "w" }] }`,
+		`requires = { unfit = [{ features = ["docker", "build"], why = "w" }] }`,
 	} {
 		f, err := ParseFeature("x", []byte(strings.Replace(base, "%s", ok, 1)))
 		if err != nil {
@@ -63,6 +65,9 @@ func TestParseRequires(t *testing.T) {
 		`requires = { unfit = [{ linux = ["alma8"] }] }`:               `unfit[0]: why: one line`,
 		`requires = { unfit = [{ linux = ["alma8"], why = "a\nb" }] }`: `unfit[0]: why: one line`,
 		`requires = { unfit = [{ linux = ["alma8"], hint = "x" }] }`:   `unknown key hint`,
+		`requires = { unfit = [{ features = ["x"], why = "w" }] }`:     `unfit[0]: features: itself`,
+		`requires = { unfit = [{ features = ["A"], why = "w" }] }`:     `unfit[0]: features: "A" is not a feature name`,
+		`requires = { unfit = [{ features = [], why = "w" }] }`:        `unfit[0]: names no machine: want kind, linux or features`,
 	} {
 		_, err := ParseFeature("x", []byte(strings.Replace(base, "%s", bad, 1)))
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -112,6 +117,83 @@ func TestRequiresFits(t *testing.T) {
 	}
 }
 
+// An Unfit with features is a clash: Fits and Possible leave it out
+// (turning the other off makes it fit), Clash and Misfit say it when
+// all of them are on; ClashWith says it from either side.
+func TestRequiresClash(t *testing.T) {
+	pm := &Requires{Unfit: []Unfit{{Linux: []string{"alma8"}, Features: []string{"docker"}, Why: "runc"}}}
+	two := &Requires{Unfit: []Unfit{{Kind: []string{"vm"}, Linux: []string{"rhel"}, Features: []string{"a", "b"}, Why: "w"}}}
+	cat := map[string]*Requires{"podman": pm, "docker": nil, "x": two, "a": nil, "b": nil}
+	of := func(n string) (*Requires, bool) { r, ok := cat[n]; return r, ok }
+	al8 := func(fs ...string) Machine { return Machine{Kind: "vm", Distro: "alma8", CanKVM: true, Features: fs} }
+	if got := pm.Fits("vm", "alma8"); got != "" {
+		t.Errorf("Fits: %q", got)
+	}
+	if got := pm.Possible(al8("docker", "podman"), of); got != "" {
+		t.Errorf("Possible: %q", got)
+	}
+	for _, tc := range []struct {
+		r    *Requires
+		m    Machine
+		want string
+	}{
+		{pm, al8("docker", "podman"), "not with docker on alma8: runc"},
+		{pm, al8("podman"), ""},
+		{pm, Machine{Kind: "vm", Distro: "alma9", Features: []string{"docker", "podman"}}, ""},
+		{pm, Machine{Kind: "container", Distro: "alma8", Features: []string{"docker"}}, "not with docker on alma8: runc"},
+		{two, Machine{Kind: "vm", Distro: "alma9", Features: []string{"a", "b"}}, "not with a and b on a vm with alma9: w"},
+		{two, Machine{Kind: "vm", Distro: "alma9", Features: []string{"a"}}, ""},
+		{two, Machine{Kind: "container", Distro: "alma9", Features: []string{"a", "b"}}, ""},
+		{&Requires{Unfit: []Unfit{{Features: []string{"a"}, Why: "w"}}}, Machine{Kind: "vm", Distro: "debian", Features: []string{"a"}}, "not with a: w"},
+		{nil, al8("docker"), ""},
+	} {
+		if got := tc.r.Clash(tc.m); got != tc.want {
+			t.Errorf("Clash %+v on %+v: %q, want %q", tc.r, tc.m, got, tc.want)
+		}
+		if got := tc.r.Misfit(tc.m, of); got != tc.want {
+			t.Errorf("Misfit %+v on %+v: %q, want %q", tc.r, tc.m, got, tc.want)
+		}
+	}
+	// Fits comes first; Missing after the clash.
+	both := &Requires{Kind: []string{"container"}, Features: []string{"b"}, Unfit: pm.Unfit}
+	if got := both.Misfit(al8("docker"), of); got != "container only" {
+		t.Errorf("Misfit, kind first: %q", got)
+	}
+	both.Kind = nil
+	if got := both.Misfit(al8("docker"), of); got != "not with docker on alma8: runc" {
+		t.Errorf("Misfit, clash before missing: %q", got)
+	}
+	// ClashWith: either side, the other on.
+	for _, tc := range []struct {
+		name string
+		m    Machine
+		want string
+	}{
+		{"podman", al8("docker"), "not with docker on alma8: runc"},
+		{"docker", al8("podman"), "not with podman on alma8: runc"},
+		{"docker", al8("podman", "docker"), "not with podman on alma8: runc"},
+		{"docker", al8(), ""},
+		{"podman", al8(), ""},
+		{"docker", Machine{Kind: "vm", Distro: "alma9", Features: []string{"podman"}}, ""},
+		{"a", Machine{Kind: "vm", Distro: "alma9", Features: []string{"x", "b"}}, "not with x on a vm with alma9: w"},
+		{"a", Machine{Kind: "vm", Distro: "alma9", Features: []string{"x"}}, ""},
+		{"nope", al8("docker"), ""},
+	} {
+		if got := ClashWith(tc.name, tc.m, of); got != tc.want {
+			t.Errorf("ClashWith %s on %+v: %q, want %q", tc.name, tc.m, got, tc.want)
+		}
+	}
+	for r, want := range map[*Requires]string{
+		pm:  "not with docker on alma8",
+		two: "not vm with a,b on rhel",
+		{Unfit: []Unfit{{Features: []string{"a"}, Why: "w"}}}: "not with a",
+	} {
+		if got := r.Text(); got != want {
+			t.Errorf("Text %+v: %q, want %q", r, got, want)
+		}
+	}
+}
+
 // Every Linux of a family is the family's, once; FamilyOf finds it.
 func TestFamilyOf(t *testing.T) {
 	seen := map[string]bool{}
@@ -133,14 +215,35 @@ func TestFamilyOf(t *testing.T) {
 
 // podman does not fit a container machine with alma8 (EL 8's runc and
 // crun, live 2026-12-06); a vm with alma8 and alma9 anywhere it does.
+// Nor alma8 with docker (EL 8's podman needs runc, Docker's
+// containerd.io refuses it, live 2026-12-08): podman's clash, docker's
+// lock from its side; alma9 and alma10 take both.
 func TestPodmanRequiresAlma8(t *testing.T) {
-	r := testCatalog(t)["podman"].Requires
+	c := testCatalog(t)
+	r := c["podman"].Requires
 	if got := r.Fits("container", "alma8"); !strings.HasPrefix(got, "not on a container with alma8: EL 8's runc and crun") {
 		t.Errorf("docker alma8: %q", got)
 	}
 	for _, m := range [][2]string{{"vm", "alma8"}, {"container", "alma9"}, {"container", "debian"}} {
 		if got := r.Fits(m[0], m[1]); got != "" {
 			t.Errorf("%s %s: %q", m[0], m[1], got)
+		}
+	}
+	of := CatalogLookup(c)
+	m := Machine{Kind: "vm", CanKVM: true, Distro: "alma8", Features: []string{"docker", "podman"}}
+	if got := r.Clash(m); !strings.HasPrefix(got, "not with docker on alma8: EL 8's podman needs EL 8's runc") {
+		t.Errorf("podman with docker on alma8: %q", got)
+	}
+	if got := ClashWith("docker", Machine{Kind: "vm", CanKVM: true, Distro: "alma8", Features: []string{"podman"}}, of); !strings.HasPrefix(got, "not with podman on alma8: ") {
+		t.Errorf("docker beside podman on alma8: %q", got)
+	}
+	if got := r.Possible(m, of); got != "" {
+		t.Errorf("podman possible on vm alma8: %q", got)
+	}
+	for _, d := range []string{"alma9", "alma10", "fedora", "debian"} {
+		m.Distro = d
+		if got := r.Clash(m); got != "" {
+			t.Errorf("podman with docker on %s: %q", d, got)
 		}
 	}
 }

@@ -227,6 +227,8 @@ root; install into the home, or ask the human.
 - The feature podman brings `podman` only, no `docker` command: with
   podman alone, run `podman` (`podman run`, `podman build`, `podman
   compose`), not `docker`. With both features `docker` is Docker's.
+  On AlmaLinux 8 the two cannot be on together (EL 8's podman needs runc,
+  which Docker's containerd.io refuses).
 - No IPv6 in any network mode.
 - GUI (X11) programs show on the host only when the human logged in
   with `ssh -X NAME` (untrusted: limited access to the host's display,

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -325,8 +326,9 @@ func askRest(ctx context.Context, r *bufio.Reader, w io.Writer, s Settings, h Ho
 // askFeatures asks for the features, listing them, until it gets names
 // of h.Features ("none" for none), proposing s's; with s's sudo no none
 // that puts the user in a group (NoSudoConflict), none that does not
-// fit s's backend and Linux or lacks what it needs: other features,
-// nested (FeatureMisfit). Nothing is switched on for one.
+// fit s's backend and Linux, clashes with another typed with it, or
+// lacks what it needs: other features, nested (FeatureMisfit). Nothing
+// is switched on for one.
 func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Settings) (string, error) {
 	var help strings.Builder
 	help.WriteString(featuresHelp + ":")
@@ -344,6 +346,17 @@ func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Se
 			yours += " (not here: " + why + ")"
 		} else if why := c.Requires.Missing(alone, h.RequiresOf); why != "" {
 			yours += " (" + why + ")"
+		}
+		// Not with others here (either's unfit): "not with docker on alma8".
+		for _, o := range h.Features {
+			if o.Name == c.Name || strings.Contains(yours, "(not here: ") {
+				continue
+			}
+			beside := alone
+			beside.Features = []string{o.Name}
+			if why, _, _ := strings.Cut(guest.ClashWith(c.Name, beside, h.RequiresOf), ": "); why != "" {
+				yours += " (" + why + ")"
+			}
 		}
 		fmt.Fprintf(&help, "\n%s: %s%s", c.Name, c.Summary, yours)
 	}

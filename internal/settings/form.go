@@ -369,10 +369,12 @@ func (s *Settings) SaveMisfit(h Host) error {
 }
 
 // dropMisfitFeatures takes the features out of s that do not fit its
-// backend and Linux or lack what they need (FeatureMisfit), or do not
-// fit h's engine (engineMisfit), after one of those changed: a feature
-// switched off takes those that need it with it at once (and those that
-// need those). It never switches one on.
+// backend and Linux, clash with another (the one whose unfit names the
+// other: podman beside docker on alma8), or lack what they need
+// (FeatureMisfit), or do not fit h's engine (engineMisfit), after one
+// of those changed: a feature switched off takes those that need it
+// with it at once (and those that need those). It never switches one
+// on.
 func (s *Settings) dropMisfitFeatures(h Host) {
 	for {
 		m := s.Machine()
@@ -472,10 +474,12 @@ func featureRows(s *Settings, h Host) []ui.Row {
 }
 
 // featureRow is feature c's row in the features' Sub: on or off, its
-// summary beside it; set takes what is typed. One that does not fit, or
-// lacks what it needs (another feature, nested), is locked off with
-// why; switching on what it needs makes it choosable, off again takes
-// it out at once (dropMisfitFeatures).
+// summary beside it; set takes what is typed. One that does not fit,
+// clashes with one that is on (either's requires' unfit: podman and
+// docker on alma8, guest.ClashWith), or lacks what it needs (another
+// feature, nested), is locked off with why; switching on what it needs
+// makes it choosable, off again takes it out at once
+// (dropMisfitFeatures).
 func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui.Row {
 	on := func() bool { return slices.Contains(s.FeatureNames(), c.Name) }
 	help := featuresHelp
@@ -508,6 +512,9 @@ func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui
 				return why
 			}
 			if why := h.engineMisfit(s, c.Requires); why != "" {
+				return why
+			}
+			if why := guest.ClashWith(c.Name, s.Machine(), h.RequiresOf); why != "" {
 				return why
 			}
 			if why := c.Requires.Missing(s.Machine(), h.RequiresOf); why != "" {
