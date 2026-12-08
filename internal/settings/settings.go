@@ -1,19 +1,20 @@
 // Package settings holds what vmchamp setup asks for a project: the VM's
 // resources and permissions, whether the machine takes over the host's git
 // identity and whether ssh forwards the agent. They are kept per project on
-// the host (project.SettingsFile), as key=value lines. Timezone and locale
+// the host (project.SettingsFile), as TOML. Timezone and locale
 // are always the host's, neither asked nor kept.
 package settings
 
 import (
-	"bufio"
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 	"io/fs"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -25,6 +26,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
@@ -62,7 +64,7 @@ type Settings struct {
 	// NoSudo: the machine's user gets no sudo, nor any other way to
 	// root (sudo=false; the default is sudo). Packages then come from
 	// Features, installed as root; root is the host's
-	// only (ssh NAME.root). Changing it is a new machine: one that had
+	// only (ssh root.NAME.vmchamp). Changing it is a new machine: one that had
 	// sudo may hold whatever root left there.
 	NoSudo bool
 	// Clipboard is whether vmchamp-copy in the machine may set the
@@ -195,15 +197,17 @@ func (s *Settings) Save(path, dir string) error {
 	return fsutil.WriteFile(path, s.Format(dir), 0o600)
 }
 
-// Format renders s as Parse reads it.
+// Format renders s as Parse reads it: TOML, the header first, then the
+// keys the user sets (setup), then those vmchamp keeps itself
+// (managedKeys) under a comment of their own.
 func (s *Settings) Format(dir string) []byte {
-	var b bytes.Buffer
+	var b, managed bytes.Buffer
 	b.WriteString(Header(dir))
 	for _, kv := range s.pairs() {
 		if sizeKeys[kv[0]] && !s.Sizes().Has(kv[0]) || !s.OnEngine() && engineKeys[kv[0]] {
 			continue
 		}
-		if engineKeys[kv[0]] && kv[1] == "" {
+		if managedKeys[kv[0]] && kv[1] == "" {
 			continue // not recorded yet
 		}
 		if kv[0] == "balloon" && s.Balloon {
@@ -215,10 +219,21 @@ func (s *Settings) Format(dir string) []byte {
 		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes {
 			continue // the same
 		}
-		fmt.Fprintf(&b, "%s=%s\n", kv[0], kv[1])
+		w := &b
+		if managedKeys[kv[0]] {
+			w = &managed
+		}
+		fmt.Fprintf(w, "%s = %s\n", kv[0], tomlkv.Format(keyKinds[kv[0]], kv[1]))
+	}
+	if managed.Len() > 0 {
+		b.WriteString("\n" + managedComment + "\n")
+		b.Write(managed.Bytes())
 	}
 	return b.Bytes()
 }
+
+// managedComment heads the keys vmchamp keeps itself (managedKeys).
+const managedComment = "# managed by vmchamp"
 
 // Header is the first line of the settings of the project in dir (a
 // comment, for whoever opens the file; vmchamp reads the dir from it:
@@ -236,8 +251,8 @@ func Header(dir string) string {
 }
 
 // Rekeyed is the settings file b for the project now in dir (vmchamp
-// move, fork): its first line names dir (Header), and it has a name=
-// line, name if it had none (the machine keeps its name when the
+// move, fork): its first line names dir (Header), and it has a name
+// key, name if it had none (the machine keeps its name when the
 // directory's differs). The rest stays as it is, also what this vmchamp
 // would not write (it is the same host's, or Parse checks it).
 func Rekeyed(b []byte, dir, name string) []byte {
@@ -245,15 +260,9 @@ func Rekeyed(b []byte, dir, name string) []byte {
 	if first, rest, _ := strings.Cut(text, "\n"); strings.HasPrefix(first, "# vmchamp setup for ") {
 		text = rest
 	}
-	hasName := false
-	for l := range strings.Lines(text) {
-		if strings.HasPrefix(strings.TrimSpace(l), "name=") {
-			hasName = true
-		}
-	}
 	out := Header(dir)
-	if !hasName && name != "" {
-		out += "name=" + name + "\n"
+	if tomlkv.Line([]byte(text), "name") == 0 && name != "" {
+		out += "name = " + tomlkv.Quote(name) + "\n"
 	}
 	return []byte(out + text)
 }
@@ -276,6 +285,21 @@ var sizeKeys = map[string]bool{engine.SizeCPUs: true, engine.SizeMemory: true, e
 // engineKeys are the keys of what applies only to a container: the
 // engine it is on.
 var engineKeys = map[string]bool{"engine": true, "engine_host": true}
+
+// managedKeys are the keys vmchamp keeps itself, not setup: the file
+// has them last, under managedComment; setup KEY=VALUE refuses them.
+var managedKeys = map[string]bool{"engine": true, "engine_host": true, "clone_id": true}
+
+// keyKinds are the TOML types of the keys' values.
+var keyKinds = map[string]tomlkv.Kind{
+	"name": tomlkv.String, "distro": tomlkv.String, "backend": tomlkv.String,
+	"engine": tomlkv.String, "engine_host": tomlkv.String,
+	"cpus": tomlkv.Int, "memory": tomlkv.Int, "disk": tomlkv.Int,
+	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
+	"features": tomlkv.List, "ssh_agent": tomlkv.Bool, "clone": tomlkv.Bool,
+	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String,
+	"git_name": tomlkv.String, "git_email": tomlkv.String,
+}
 
 func (s *Settings) pairs() [][2]string {
 	return [][2]string{
@@ -305,16 +329,20 @@ func (s *Settings) pairs() [][2]string {
 // for tests.
 var canVM = engine.CanQEMU
 
-// Parse reads key=value lines; # starts a comment line. An unknown key
-// is refused (unknownKey): a newer vmchamp may have written it, which an
-// older one must not drop. Missing ones are zero;
-// the size keys a backend does not take (sizeKeys, Caps.Sizes; a
-// container none) are not checked either. backend
-// vm is refused where it does not run (canVM), saying why.
+// Parse reads a settings file: TOML, top-level keys of the types
+// keyKinds names. An unknown key is refused (unknownKey): a newer
+// vmchamp may have written it, which an older one must not drop.
+// Missing ones are zero; the size keys a backend does not take
+// (sizeKeys, Caps.Sizes; a container none) are not checked either.
+// backend vm is refused where it does not run (canVM), saying why.
+// Errors name the key and its line.
 func Parse(b []byte) (*Settings, error) {
+	m, err := tomlkv.Decode(b)
+	if err != nil {
+		return nil, err
+	}
 	// balloon: on unless it says otherwise.
 	s := &Settings{Balloon: true}
-	netLine := 0
 	// sizeErrs are the errors in the size settings (sizeKeys), in
 	// their order: the backend, maybe on a later line, says whether
 	// they count (Caps.Sizes).
@@ -323,91 +351,23 @@ func Parse(b []byte) (*Settings, error) {
 		err error
 	}
 	var sizeErrs []sizeErr
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	for n := 1; sc.Scan(); n++ {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			return nil, fmt.Errorf("line %d: want key=value", n)
-		}
+	keys := slices.Collect(maps.Keys(m))
+	slices.SortFunc(keys, func(a, c string) int { return cmp.Compare(tomlkv.Line(b, a), tomlkv.Line(b, c)) })
+	for _, k := range keys {
 		var err error
-		switch k {
-		case "name":
-			if v != "" && !project.ValidName(v) {
-				err = fmt.Errorf("%q is not a valid name", v)
-			}
-			s.Name = v
-		case "distro":
-			if d := plan.DistroByName(v); d == nil {
-				err = fmt.Errorf("%q is not a known Linux", v)
-			} else if e := d.ArchError(runtime.GOARCH); e != nil {
-				err = e
-			}
-			s.Distro = v
-		case "backend":
-			switch {
-			case !slices.Contains(engine.Backends, v):
-				err = fmt.Errorf("%q is not a backend: %s", v, strings.Join(engine.Backends, ", "))
-			case engine.CapsOf(v).Kind == engine.KindVM && !canVM():
-				err = fmt.Errorf("%s is not available on this host (%s)", v, engine.NoVMsReason())
-			}
-			s.Backend = v
-		case "engine":
-			if v != "" && v != engine.KindDocker && v != engine.KindPodman {
-				err = fmt.Errorf("%q is not an engine: %s or %s", v, engine.KindDocker, engine.KindPodman)
-			}
-			s.Engine = v
-		case "engine_host":
-			if v != "" && !strings.HasPrefix(v, "unix:///") && !strings.HasPrefix(v, "tcp://") {
-				err = fmt.Errorf("%q is not a unix:/// or tcp:// address", v)
-			}
-			s.EngineHost = v
-		case "cpus":
-			s.CPUs, err = positive(v, "")
-		case "disk":
-			s.DiskGiB, err = positive(v, "GiB")
-		case "memory":
-			s.MemMiB, err = positive(v, "MiB")
-		case "nested":
-			s.Nested, err = parseBool(v)
-		case "balloon":
-			s.Balloon, err = parseBool(v)
-		case "network":
-			s.Network, netLine = v, n // checked against the backend's below
-		case "features":
-			var fs []string
-			fs, err = ParseFeatures(v)
-			s.Features = strings.Join(fs, ",")
-		case "clone":
-			s.Clone, err = parseBool(v)
-		case "clone_id":
-			if v != "" && !ValidCloneID(v) {
-				err = fmt.Errorf("%q is not 8 hex digits", v)
-			}
-			s.CloneID = v
-		case "sudo":
-			var sudo bool
-			sudo, err = parseBool(v)
-			s.NoSudo = !sudo
-		case "clipboard":
-			s.Clipboard, err = ParseClipboard(v)
-		case "ssh_agent":
-			s.SSHAgent, err = parseBool(v)
-		case "git_name":
-			s.GitName = v
-		case "git_email":
-			s.GitEmail = v
-		default:
+		if kind, ok := keyKinds[k]; !ok {
 			err = unknownKey()
+		} else {
+			var v string
+			if v, err = tomlkv.Text(kind, m[k]); err == nil {
+				err = s.setText(k, v)
+			}
 		}
 		switch {
 		case err != nil && sizeKeys[k]:
-			sizeErrs = append(sizeErrs, sizeErr{k, fmt.Errorf("line %d: %s: %v", n, k, err)})
+			sizeErrs = append(sizeErrs, sizeErr{k, keyError(b, k, err)})
 		case err != nil:
-			return nil, fmt.Errorf("line %d: %s: %v", n, k, err)
+			return nil, keyError(b, k, err)
 		}
 	}
 	if s.Backend == "" {
@@ -420,7 +380,7 @@ func Parse(b []byte) (*Settings, error) {
 		s.Network = engine.DefaultNetwork(s.Backend)
 	case !slices.Contains(nets, s.Network):
 		// vsock true: start says what the host lacks for a mode.
-		return nil, fmt.Errorf("line %d: network: %q is not a network on %s: %s", netLine, s.Network, s.Backend, ns)
+		return nil, keyError(b, "network", fmt.Errorf("%q is not a network on %s: %s", s.Network, s.Backend, ns))
 	}
 	if !s.OnEngine() {
 		s.Engine, s.EngineHost = "", ""
@@ -454,7 +414,110 @@ func Parse(b []byte) (*Settings, error) {
 	if sz.Has(engine.SizeDisk) && s.DiskGiB == 0 {
 		s.DiskGiB = DefaultDiskGiB // settings from before it was asked
 	}
-	return s, sc.Err()
+	return s, nil
+}
+
+// Peek is the value of key in the settings file b as text (tomlkv.Text:
+// a list by commas), "" if it has none: for one key of settings that
+// may not load (a backend not here, say). Of a file that is no TOML
+// (a line broken by hand) it reads key's line alone.
+func Peek(b []byte, key string) string {
+	m, err := tomlkv.Decode(b)
+	if err != nil {
+		n := tomlkv.Line(b, key)
+		if n == 0 {
+			return ""
+		}
+		if m, err = tomlkv.Decode([]byte(tomlkv.Lines(b)[n-1])); err != nil {
+			return ""
+		}
+	}
+	v, _ := tomlkv.Text(keyKinds[key], m[key])
+	return v
+}
+
+// keyError is err of key k in the settings file b, with its line.
+func keyError(b []byte, k string, err error) error {
+	if n := tomlkv.Line(b, k); n > 0 {
+		return fmt.Errorf("line %d: %s: %v", n, k, err)
+	}
+	return fmt.Errorf("%s: %v", k, err)
+}
+
+// setText sets the key k of s to v, the file's value as text
+// (tomlkv.Text), checked as Parse checks it; network only later, with
+// the backend.
+func (s *Settings) setText(k, v string) (err error) {
+	switch k {
+	case "name":
+		if v != "" && !project.ValidName(v) {
+			err = fmt.Errorf("%q is not a valid name", v)
+		}
+		s.Name = v
+	case "distro":
+		if d := plan.DistroByName(v); d == nil {
+			err = fmt.Errorf("%q is not a known Linux", v)
+		} else if e := d.ArchError(runtime.GOARCH); e != nil {
+			err = e
+		}
+		s.Distro = v
+	case "backend":
+		switch {
+		case !slices.Contains(engine.Backends, v):
+			err = fmt.Errorf("%q is not a backend: %s", v, strings.Join(engine.Backends, ", "))
+		case engine.CapsOf(v).Kind == engine.KindVM && !canVM():
+			err = fmt.Errorf("%s is not available on this host (%s)", v, engine.NoVMsReason())
+		}
+		s.Backend = v
+	case "engine":
+		if v != "" && v != engine.KindDocker && v != engine.KindPodman {
+			err = fmt.Errorf("%q is not an engine: %s or %s", v, engine.KindDocker, engine.KindPodman)
+		}
+		s.Engine = v
+	case "engine_host":
+		if v != "" && !strings.HasPrefix(v, "unix:///") && !strings.HasPrefix(v, "tcp://") {
+			err = fmt.Errorf("%q is not a unix:/// or tcp:// address", v)
+		}
+		s.EngineHost = v
+	case "cpus":
+		s.CPUs, err = positive(v, "")
+	case "disk":
+		s.DiskGiB, err = positive(v, "GiB")
+	case "memory":
+		s.MemMiB, err = positive(v, "MiB")
+	case "nested":
+		s.Nested, err = parseBool(v)
+	case "balloon":
+		s.Balloon, err = parseBool(v)
+	case "network":
+		s.Network = v // checked against the backend's by Parse
+	case "features":
+		var fs []string
+		fs, err = ParseFeatures(v)
+		s.Features = strings.Join(fs, ",")
+	case "clone":
+		s.Clone, err = parseBool(v)
+	case "clone_id":
+		if v != "" && !ValidCloneID(v) {
+			err = fmt.Errorf("%q is not 8 hex digits", v)
+		}
+		s.CloneID = v
+	case "sudo":
+		var sudo bool
+		sudo, err = parseBool(v)
+		s.NoSudo = !sudo
+	case "clipboard":
+		s.Clipboard, err = ParseClipboard(v)
+	case "ssh_agent":
+		s.SSHAgent, err = parseBool(v)
+	case "git_name":
+		s.GitName = v
+	case "git_email":
+		s.GitEmail = v
+	default:
+		err = unknownKey()
+	}
+	return err
 }
 
 // setZero sets s's size setting k (sizeKeys) to its zero value.

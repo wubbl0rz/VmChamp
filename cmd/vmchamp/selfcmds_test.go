@@ -133,7 +133,7 @@ func (f *fakeRepair) env() repairEnv {
 
 // self repair: the vm tools and the Include at once; the builder, the
 // build containers and the ssh entries of gone machines only after a yes (or --yes); no
-// terminal keeps them and says --yes.
+// terminal is an error naming --yes, nothing removed.
 func TestRunRepair(t *testing.T) {
 	ctx := context.Background()
 	run := func(f *fakeRepair, yes, interactive bool, answer string) string {
@@ -167,8 +167,12 @@ func TestRunRepair(t *testing.T) {
 		t.Errorf("y removed %q, want %q", f.removed, want)
 	}
 	f = &fakeRepair{}
-	out = run(f, false, false, "")
-	if len(f.removed) != 0 || !strings.Contains(out, "no terminal to ask") || !strings.Contains(out, "  vmchamp self repair --yes") || !strings.Contains(out, "none · the next vm build sets it up") {
+	var o strings.Builder
+	err := runRepair(ctx, f.env(), "/home/u", false, false, bufio.NewReader(strings.NewReader("")), &o)
+	if err == nil || !strings.Contains(err.Error(), "self repair would ask: remove 1 build container, ssh config gone?") || !strings.Contains(err.Error(), "pass --yes") {
+		t.Errorf("no terminal: %v", err)
+	}
+	if out = ui.Plain(o.String()); len(f.removed) != 0 || !strings.Contains(out, "none · the next vm build sets it up") {
 		t.Errorf("no terminal: removed %q\n%s", f.removed, out)
 	}
 	f = &fakeRepair{}
@@ -180,8 +184,8 @@ func TestRunRepair(t *testing.T) {
 	f = &fakeRepair{}
 	env := f.env()
 	env.include = func() (runcfg.IncludeState, error) { return 0, errors.New("read-only") }
-	var o strings.Builder
-	err := runRepair(ctx, env, "/home/u", true, false, bufio.NewReader(strings.NewReader("")), &o)
+	o.Reset()
+	err = runRepair(ctx, env, "/home/u", true, false, bufio.NewReader(strings.NewReader("")), &o)
 	if err == nil || !strings.Contains(err.Error(), "ssh Include") || len(f.removed) != 2 {
 		t.Errorf("failing part: %v, removed %q", err, f.removed)
 	}
@@ -262,8 +266,8 @@ func TestPlanSSH(t *testing.T) {
 	for _, f := range []string{"id_ed25519", "id_ed25519.pub", "mine.conf", "mine.known_hosts", "scr.conf"} {
 		os.WriteFile(filepath.Join(ssh, f), nil, 0o600)
 	}
-	os.WriteFile(filepath.Join(settingsDir, "mine-1234abcd.conf"), []byte("backend=vm\n"), 0o600)
-	os.WriteFile(filepath.Join(settingsDir, "x-89abcdef.conf"), []byte("name=scr\nbackend=vm\n"), 0o600)
+	os.WriteFile(filepath.Join(settingsDir, "mine-1234abcd.toml"), []byte("backend = \"vm\"\n"), 0o600)
+	os.WriteFile(filepath.Join(settingsDir, "x-89abcdef.toml"), []byte("name = \"scr\"\nbackend = \"vm\"\n"), 0o600)
 	pl := &uninstallPlan{home: home}
 	pl.planSSH(settingsDir)
 	if !pl.sshDir || len(pl.sshFiles) != 3 {
@@ -381,9 +385,9 @@ func TestRunUninstall(t *testing.T) {
 func TestSettingsName(t *testing.T) {
 	d := t.TempDir()
 	a := filepath.Join(d, "proj-1234abcd.conf")
-	os.WriteFile(a, []byte("backend=vm\n"), 0o600)
-	b := filepath.Join(d, "x-89abcdef.conf")
-	os.WriteFile(b, []byte("# c\nname=web\n"), 0o600)
+	os.WriteFile(a, []byte("backend = \"vm\"\n"), 0o600)
+	b := filepath.Join(d, "x-89abcdef.toml")
+	os.WriteFile(b, []byte("# c\nname = \"web\"\n"), 0o600)
 	if settingsName(a) != "proj" || settingsName(b) != "web" || settingsName(filepath.Join(d, "my-app-0000aaaa.conf")) != "my-app" {
 		t.Errorf("%q %q", settingsName(a), settingsName(b))
 	}

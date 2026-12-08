@@ -5,17 +5,23 @@ Ask the project settings again.
 ## Usage
 
 ```text
-Usage: vmchamp setup [NAME | DIR]
+Usage: vmchamp setup [NAME | DIR] [KEY=VALUE...]
 
-Ask the project settings again, with the saved ones as defaults:
-name, backend, Linux, sizes, network, features. The next start applies them.
+Ask the project settings again, with the saved ones as defaults. With
+KEY=VALUE, set those keys without asking; network= switches a running
+machine at once. The next start applies the rest.
+
+KEYS:
+  name distro backend cpus memory disk nested balloon network features
+  ssh_agent clone sudo clipboard git_name git_email
 
 Options:
   -h, --help  show this help
 
 Examples:
   vmchamp setup
-  vmchamp setup myapp
+  vmchamp setup cpus=4 memory=8G
+  vmchamp setup myapp network=filtered features=docker,mise
 ```
 
 setup shows one form and saves the answers in the project's settings file on
@@ -24,11 +30,31 @@ terminal; without a form (stdout not a terminal) it asks line by line and
 leaves the advanced settings as they were. Timezone and locale are always the
 host's. Without a machine yet, it offers to start one.
 
+### KEY=VALUE
+
+`vmchamp setup KEY=VALUE...` sets keys of the settings file without the form,
+also without a terminal. Values are checked as the form checks them, and
+applied as the form's save does: what needs a new machine or a restart is said,
+nothing is asked. An unknown key or a bad value is an error; nothing is saved.
+
+```sh
+vmchamp setup cpus=4 memory=8G disk=200
+vmchamp setup features=docker,mise          # the whole list; features=none: none
+vmchamp setup network=filtered              # a running machine switches at once
+vmchamp setup myapp sudo=false clipboard=no
+```
+
+`network=` alone is [`vmchamp network MODE`](network.md): saved, and a
+running machine switches at once where it can. Booleans take `true` or
+`false` (also `yes`, `no`). `memory` takes `8G` or `512M` too, the file holds
+MiB. Without settings yet, the keys go on top of the proposal the form would
+show.
+
 ### Settings
 
 | setting | meaning |
 |---|---|
-| `name` | machine name and ssh host; default: the directory's name. Unique; fixed once the machine exists |
+| `name` | machine name (ssh host NAME.vmchamp); default: the directory's name. Unique; fixed once the machine exists |
 | `backend` | `vm` (a VM of its own) or `container` (on the host's engine) |
 | `engine` | container only: which engine, of those that answer here |
 | `linux` | the Linux and its version |
@@ -52,6 +78,59 @@ Under advanced (→ opens it):
 `max` is all host CPUs but one and 2/3 of its memory. Containers have no size,
 disk or nested. `balloon = false` in the settings file turns off returning
 freed vm memory to the host.
+
+### The settings file
+
+`~/.config/vmchamp/projects/NAME-xxxxxxxx.toml`, TOML, one per project.
+`vmchamp setup` writes it; by hand works too (`vmchamp status --verbose`
+names it). An error names the file, the line and the key.
+
+| key | type | meaning |
+|---|---|---|
+| `name` | string | machine name and ssh host |
+| `distro` | string | the Linux, as `debian`, `ubuntu24`, `alma9` |
+| `backend` | string | `vm` or `container` |
+| `cpus` | number | vm only: CPUs |
+| `memory` | number | vm only: memory in MiB |
+| `disk` | number | vm only: disk in GiB |
+| `nested` | boolean | vm only: VMs inside the machine |
+| `balloon` | boolean | vm only: freed memory goes back to the host; written only when `false` |
+| `network` | string | `all`, `internet`, `filtered` or `closed` |
+| `features` | list of strings | the features, as `["docker", "mise"]` |
+| `ssh_agent` | boolean | forward the host's ssh agent |
+| `clone` | boolean | `/work` is a git repo of the machine's own |
+| `sudo` | boolean | sudo in the machine; written only when `false` |
+| `clipboard` | string | `yes`, `quiet` or `no`; written only when not `yes` |
+| `git_name`, `git_email` | string | the git identity taken over; `""`: none |
+
+Under `# managed by vmchamp` at the end, vmchamp keeps what it records itself;
+setup KEY=VALUE does not set them:
+
+| key | type | meaning |
+|---|---|---|
+| `engine` | string | container only: `docker` or `podman`, the engine the machine is on |
+| `engine_host` | string | container only: that engine's socket, `unix:///…` or `tcp://…` |
+| `clone_id` | string | clone only: names the branches `vmchamp pull` fetches into |
+
+```toml
+# vmchamp setup for /home/me/src/myapp; change it with: vmchamp setup
+name = "myapp"
+distro = "debian"
+backend = "vm"
+cpus = 4
+memory = 8192
+disk = 100
+nested = false
+network = "filtered"
+features = ["docker", "mise"]
+ssh_agent = false
+clone = true
+git_name = "Me"
+git_email = "me@example.org"
+
+# managed by vmchamp
+clone_id = "3f9a12c0"
+```
 
 ### When settings apply
 
@@ -96,7 +175,8 @@ kernel, takes the host's memory minus 2 GiB, and has no disk size or nested.
 
 The user has no way to root: no sudo, no su, no groups sudo/wheel/admin/docker,
 and setuid bits are removed. Software comes only from features. Root stays
-reachable from the host: `ssh NAME.root`. Changing sudo makes a new machine.
+reachable from the host: `ssh root.NAME.vmchamp`. Changing sudo makes a new
+machine.
 
 ### clone
 

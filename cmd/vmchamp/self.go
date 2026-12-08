@@ -105,15 +105,12 @@ func selfComplete(_ context.Context, w io.Writer, words []string) {
 	if prev[0] != "config" || slices.ContainsFunc(prev, func(a string) bool { return strings.HasPrefix(a, "--unset") }) {
 		return
 	}
-	switch len(pos) {
-	case 0:
-		cs = configCands()
-	case 1:
-		if k, err := config.Lookup(pos[0]); err == nil {
-			for _, v := range k.Values {
-				cs = append(cs, cand{v, ""})
-			}
-		}
+	if slices.ContainsFunc(pos, func(a string) bool { return !strings.Contains(a, "=") }) {
+		return // edit, or a KEY to show: nothing follows
+	}
+	cs = kvCands(cur, pos, configKV())
+	if len(pos) == 0 && !strings.Contains(cur, "=") {
+		cs = append(cs, cand{"edit", "open the file in the editor"})
 	}
 }
 

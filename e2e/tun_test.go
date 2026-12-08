@@ -47,7 +47,7 @@ func TestNoTun(t *testing.T) {
 			rootless := strings.Contains(out, "name=rootless")
 			m := newMachine(t, machineOpts{backend: b, distro: plan.Debian, role: "notun"})
 			t0 := time.Now()
-			out, err := runNoTun(t, m, fake, "start")
+			out, err := runNoTun(t, m, fake, "start", "--detach")
 			t.Logf("%s: start without a tun device refused in %v", b, time.Since(t0).Round(time.Millisecond))
 			// Refused naming the device and the fix (the words:
 			// internal/engine's and internal/check's tests), before
@@ -65,7 +65,7 @@ func TestNoTun(t *testing.T) {
 				t.Logf("%s is no character device the user may not write: the case of a tun device not writable is left out", notRW)
 				return
 			}
-			out, err = runNoTun(t, m, notRW, "start")
+			out, err = runNoTun(t, m, notRW, "start", "--detach")
 			if rootless {
 				// Refused with the other fix (chmod, not modprobe).
 				wantRefused(t, "start on rootless Podman with a tun device not writable", out, err, "/dev/net/tun", "chmod 0666 /dev/net/tun")

@@ -26,6 +26,7 @@ import (
 func selfRepairFlags() (fl *flag.FlagSet, yes *bool) {
 	fl = newFlags("self repair")
 	yes = fl.Bool("yes", false, "do not ask")
+	fl.BoolVar(yes, "y", false, "")
 	return fl, yes
 }
 
@@ -243,8 +244,11 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 		switch {
 		case yes:
 		case !interactive:
-			fmt.Fprintf(out, "\nkept %s%s\n", strings.Join(what, ", "), ui.Aside("no terminal to ask"))
-			ui.Problem(out, ui.KindHint, "to remove them without asking", "vmchamp self repair --yes")
+			err := wouldAsk("self repair", "remove "+strings.Join(what, ", ")+"?", "--yes")
+			if len(errs) > 0 {
+				err = fmt.Errorf("not repaired: %s; %w", strings.Join(errs, ", "), err)
+			}
+			return err
 		default:
 			var err error
 			if ok, err = ui.Confirm(ctx, in, out, "remove "+strings.Join(what, ", ")+"?", false); err != nil {

@@ -118,7 +118,7 @@ func TestCloneRepo(t *testing.T) {
 	if got := run(t, work, "git", "symbolic-ref", "--short", "HEAD"); got != "trunk" {
 		t.Errorf("machine's branch %q, want trunk", got)
 	}
-	if got := run(t, p.Dir, "git", "remote", "get-url", remoteName); got != "proj:/work" {
+	if got := run(t, p.Dir, "git", "remote", "get-url", remoteName); got != "proj.vmchamp:/work" {
 		t.Errorf("remote %q", got)
 	}
 
@@ -551,9 +551,9 @@ func TestKeepClones(t *testing.T) {
 // backend: their containers may be there.
 func TestKeepContainers(t *testing.T) {
 	dir := t.TempDir()
-	dock, vm := filepath.Join(dir, "d-12345678.conf"), filepath.Join(dir, "v-12345678.conf")
-	os.WriteFile(dock, []byte("backend=container\ncpus=1\nmemory=512\n"), 0o644)
-	os.WriteFile(vm, []byte("backend=vm\ncpus=1\nmemory=512\n"), 0o644)
+	dock, vm := filepath.Join(dir, "d-12345678.toml"), filepath.Join(dir, "v-12345678.toml")
+	os.WriteFile(dock, []byte("backend = \"container\"\ncpus = 1\nmemory = 512\n"), 0o644)
+	os.WriteFile(vm, []byte("backend = \"vm\"\ncpus = 1\nmemory = 512\n"), 0o644)
 	ls := []check.Leftover{
 		{Item: check.Item{Label: "d"}, Paths: []string{"/homes/d-12345678", dock}},
 		{Item: check.Item{Label: "v"}, Paths: []string{"/homes/v-12345678", vm}},

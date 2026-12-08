@@ -45,19 +45,25 @@ func snoozed(b engine.Base, now time.Time) bool {
 type newerAction int
 
 const (
-	newerNothing newerAction = iota // none, or snoozed
-	newerHint                       // running, or no terminal: only a hint
-	newerAsk                        // stopped, in a terminal: the question
+	newerNothing    newerAction = iota // none, or snoozed
+	newerHint                          // running: only a hint
+	newerAsk                           // stopped, in a terminal: the question
+	newerTake                          // stopped, start --yes: taken
+	newerNoTerminal                    // stopped, no terminal: an error naming --yes
 )
 
 // newerBaseAction is what start does about m's newer base b (ok: there
-// is one) at now: interactive, a terminal to ask in.
-func newerBaseAction(m *engine.Machine, b engine.Base, ok, interactive bool, now time.Time) newerAction {
+// is one) at now: yes, start --yes; interactive, a terminal to ask in.
+func newerBaseAction(m *engine.Machine, b engine.Base, ok, yes, interactive bool, now time.Time) newerAction {
 	switch {
 	case !ok || snoozed(b, now):
 		return newerNothing
-	case m.Running() || !interactive:
+	case m.Running():
 		return newerHint
+	case yes:
+		return newerTake
+	case !interactive:
+		return newerNoTerminal
 	}
 	return newerAsk
 }
@@ -67,20 +73,24 @@ func newerBaseAction(m *engine.Machine, b engine.Base, ok, interactive bool, now
 // base's ID as the image start made (fresh, as replaceReasons takes
 // it) and agreed, so that m is replaced without asking again; n asks
 // again at the next start; w records not to ask for baseMaxAge (the
-// record's Snoozed, as offerRebuild's w). A running m (start never
-// takes it away from under whoever works in it) or no terminal gets a
-// hint.
-func offerNewerBase(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine) (fresh string, agreed bool, err error) {
+// record's Snoozed, as offerRebuild's w); yes (start --yes) is y, and
+// without a terminal (nor yes) an error names --yes. A running m (start
+// never takes it away from under whoever works in it) gets a hint.
+func offerNewerBase(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, yes bool) (fresh string, agreed bool, err error) {
 	eng, ref, b, ok := newerBase(m.Labels)
-	switch newerBaseAction(m, b, ok, canAsk(), time.Now()) {
+	built, _ := time.Parse(time.RFC3339, b.Built)
+	q := fmt.Sprintf("A newer base is ready (built %s). Rebuild %s on it now? %s", ui.Ago(built), p.Name, replaceLoss(p, m))
+	switch newerBaseAction(m, b, ok, yes, canAsk(), time.Now()) {
 	case newerNothing:
 		return "", false, nil
 	case newerHint:
 		t.Hint("%s", newerBaseHint(p, m))
 		return "", false, nil
+	case newerTake:
+		return b.ID, true, nil
+	case newerNoTerminal:
+		return "", false, wouldAsk("start", q, "--yes")
 	}
-	built, _ := time.Parse(time.RFC3339, b.Built)
-	q := fmt.Sprintf("A newer base is ready (built %s). Rebuild %s on it now? %s", ui.Ago(built), p.Name, replaceLoss(p, m))
 	a, err := askRebuild(ctx, t, q)
 	if err != nil {
 		return "", false, err
@@ -102,7 +112,7 @@ func offerNewerBase(ctx context.Context, t *ui.Task, p *project.Project, m *engi
 var canAsk = ui.Interactive
 
 // newerBaseHint is start's hint at a newer base for p's machine m when
-// it cannot ask: m runs, or there is no terminal.
+// it does not ask: m runs.
 func newerBaseHint(p *project.Project, m *engine.Machine) string {
 	stop, start := recreateCommands(p)
 	if m.Running() {

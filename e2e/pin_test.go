@@ -23,7 +23,7 @@ import (
 //   - VM-F3: the machine's ssh host key is the one vmchamp made and
 //     pinned: the entry says StrictHostKeyChecking yes with the
 //     machine's own known_hosts (0600), whose key is the machine's.
-//     Root in the machine swaps its host key: ssh NAME is refused
+//     Root in the machine swaps its host key: ssh NAME.vmchamp is refused
 //     ("Host key verification failed"), and on vm so is vmchamp's own
 //     ssh (start's setup: "another ssh host key"); a vm's next boot
 //     puts the pinned key back. A machine made anew (rm, start) has a
@@ -137,7 +137,7 @@ func hostKeyPinned(t *testing.T, m *machine) string {
 		t.Fatalf("%s: %q", known, b)
 	}
 	key := f[1] + " " + f[2]
-	g, err := exec.Command("ssh", "-G", "-F", m.sshConf(), m.name).Output()
+	g, err := exec.Command("ssh", "-G", "-F", m.sshConf(), m.alias()).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func hostKeySwapped(t *testing.T, m *machine, pinned string) {
 	t.Logf("ssh refused: %s", strings.TrimSpace(tail(out, 2)))
 	if m.backend == "vm" {
 		// vmchamp's own ssh (setup over ssh as root).
-		out, err := m.run(t, startTimeout, "start")
+		out, err := m.run(t, startTimeout, "start", "--detach")
 		// Refused, naming the machine and the host key (the words:
 		// internal/engine/sshexec_test.go).
 		wantRefused(t, "start on the swapped key", out, err, m.vmName(), "host key")
@@ -199,7 +199,7 @@ func projectSwapped(t *testing.T, m *machine, pp pinPaths) {
 	}
 	refused := func(what string) {
 		t.Helper()
-		out, err := m.run(t, startTimeout, "start")
+		out, err := m.run(t, startTimeout, "start", "--detach")
 		// Refused, naming where the path leads now and how to start
 		// anew (the words: cmd/vmchamp/projectreal_test.go); the
 		// stopped machine stays stopped.

@@ -52,12 +52,12 @@ func TestVmchampFeature(t *testing.T) {
 				m.setSetting(t, "features", "podman,vmchamp")
 				words = []string{"vmchamp", "container"}
 			}
-			out, err := m.run(t, cmdTimeout, "start")
+			out, err := m.run(t, cmdTimeout, "start", "--detach")
 			wantRefused(t, "features=vmchamp on "+b, out, err, words...)
 			if st := m.statusJSON(t); st.State != "none" {
 				t.Errorf("features=vmchamp on %s: refused, but the machine is %q", b, st.State)
 			}
-			if strings.Contains(m.settingsText(t), "nested=true") {
+			if strings.Contains(m.settingsText(t), "nested = true") {
 				t.Errorf("%s: nested switched on", b)
 			}
 		}
@@ -86,7 +86,7 @@ func TestVmchampFeature(t *testing.T) {
 const innerSettings = `set -e; mkdir -p ~/inner; cd ~/inner
 k=inner-$(printf %s "$PWD" | sha256sum | cut -c1-8)
 mkdir -p ~/.config/vmchamp/projects
-printf '%s\n' name=inner distro=debian backend=container network=internet ssh_agent=false clone=false > ~/.config/vmchamp/projects/$k.conf`
+printf '%s\n' 'name = "inner"' 'distro = "debian"' 'backend = "container"' 'network = "internet"' 'ssh_agent = false' 'clone = false' > ~/.config/vmchamp/projects/$k.toml`
 
 // innerStory starts m (its features with vmchamp), checks that vmchamp
 // there is the host's guest binary, and starts, uses and removes an

@@ -27,13 +27,40 @@ func machineHash(p *project.Project, s *settings.Settings, fs plan.FeatureSet) s
 	return plan.MachineHash(p, s.Linux(), s.Image(), vmBase(s), fs)
 }
 
+// startYes (start --yes, -y) is the answer yes to each question start
+// would ask: a takeover, an old or newer base rebuilt, an outdated
+// machine replaced.
+var startYes bool
+
+// detach (start --detach, -d): no ssh session, start ends at the ready
+// line. Without it and without a terminal for the session, start refuses
+// (needSession).
+var detach bool
+
 // startFlags returns the flag set of start or scratch (name), which sets
-// recreate and verbose.
+// recreate, verbose, startYes and detach.
 func startFlags(name string) *flag.FlagSet {
 	fl := newFlags(name)
 	fl.BoolVar(&recreate, "recreate", false, "rebuild the machine on the newest base; keep the home")
 	fl.BoolVar(&verbose, "verbose", false, "show the full build output")
+	fl.BoolVar(&detach, "detach", false, "start it, no ssh session")
+	fl.BoolVar(&detach, "d", false, "")
+	fl.BoolVar(&startYes, "yes", false, "do not ask")
+	fl.BoolVar(&startYes, "y", false, "")
 	return fl
+}
+
+// sessionExec is start's ssh session (execSSH); tests replace it.
+var sessionExec = execSSH
+
+// needSession refuses cmd (start or scratch) without --detach when there
+// is no terminal for its ssh session: it never skips the session on its
+// own.
+func needSession(cmd string) error {
+	if detach || canAsk() {
+		return nil
+	}
+	return fmt.Errorf("%s opens an ssh session, and there is no terminal for it: pass --detach to start the machine without one", cmd)
 }
 
 func start(ctx context.Context, args []string) error {
@@ -47,10 +74,13 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 	if err != nil {
 		return err
 	}
+	if err := needSession("start"); err != nil {
+		return err
+	}
 	// A directory with no project yet: a project moved here by hand
 	// (mv) may be taken over.
 	task := ui.NewQuietTask(p.Name, time.Now(), io.Discard)
-	p, err = takeover(ctx, hostMoveEnv(ctx, task), p)
+	p, err = takeover(ctx, hostMoveEnv(ctx, task), p, startYes)
 	task.Stop()
 	if err != nil {
 		return err
@@ -69,6 +99,9 @@ func scratch(ctx context.Context, args []string) error {
 	name := cmp.Or(fl.Arg(0), project.RandomName())
 	if !project.ValidName(name) {
 		commandError(fl.Name(), "%q is no machine name: lowercase letters, digits, - and _, at most 32", name)
+	}
+	if err := needSession("scratch"); err != nil {
+		return err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -91,8 +124,9 @@ func lockMachine(ctx context.Context, t *ui.Task, p *project.Project) (unlock fu
 }
 
 // startProject starts p's machine, building and creating what it needs, and
-// connects to it. replace: an outdated stopped machine is replaced without
-// asking (confirmReplace), as setup asked that already.
+// connects to it (not with --detach). replace: an outdated stopped
+// machine is replaced without asking (confirmReplace), as setup asked
+// that already; startYes answers yes to each question.
 func startProject(ctx context.Context, p *project.Project, home string, replace bool) error {
 	s, err := startSettings(ctx, p)
 	if err != nil {
@@ -334,13 +368,13 @@ func (st *starter) findMachine() error {
 			return err
 		}
 	}
-	if st.fresh, err = offerRebuild(ctx, task, st.engineCli, p, s, st.ref, m); err != nil {
+	if st.fresh, err = offerRebuild(ctx, task, st.engineCli, p, s, st.ref, m, startYes); err != nil {
 		return err
 	}
 	// A newer base is ready (self rebuild): asked as the 7-day question;
 	// yes replaces m without asking again. --recreate takes it anyway.
 	if st.fresh == "" && m != nil && !recreate {
-		if st.fresh, st.newerAgreed, err = offerNewerBase(ctx, task, p, m); err != nil {
+		if st.fresh, st.newerAgreed, err = offerNewerBase(ctx, task, p, m, startYes); err != nil {
 			return err
 		}
 	}
@@ -391,10 +425,9 @@ func (st *starter) replaceOutdated() error {
 			return err
 		}
 		if ok, err = settle(p, m, why, rs, st.replace || st.newerAgreed, settleActions{
-			warn:        func(msg string) { task.Warn("%s", msg) },
-			resize:      func(r resize) error { return r.apply(ctx, task, m) },
-			confirm:     func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why) },
-			interactive: ui.Interactive(),
+			warn:    func(msg string) { task.Warn("%s", msg) },
+			resize:  func(r resize) error { return r.apply(ctx, task, m) },
+			confirm: func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why, startYes) },
 		}); err != nil {
 			return err
 		}
@@ -441,7 +474,7 @@ func (st *starter) wake() error {
 		}
 	}
 	if m := st.m; m != nil {
-		ok, err := replaceNoSSH(p, m, func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why) })
+		ok, err := replaceNoSSH(p, m, func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why, startYes) })
 		if err != nil {
 			return err
 		}
@@ -577,7 +610,7 @@ func (st *starter) setUp() error {
 
 // connect lets go of the engine, waits for ssh, writes p's ssh config,
 // starts the network and clones /work, says it is ready, and becomes
-// ssh into the machine (in a terminal).
+// ssh into the machine (not with --detach).
 func (st *starter) connect() error {
 	ctx, task, p, m := st.ctx, st.task, st.p, st.m
 	st.closeEngine()
@@ -611,12 +644,11 @@ func (st *starter) connect() error {
 	if recreate {
 		fmt.Println(st.rp.result(p.Name))
 	}
-	fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+p.Name))
-	if !ui.Interactive() {
-		// Run from a script: no terminal for the session.
+	fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+runcfg.Alias(p.Name)))
+	if detach {
 		return nil
 	}
-	return execSSH(conf, p.Name, p.Dir == "")
+	return sessionExec(conf, runcfg.Alias(p.Name), p.Dir == "")
 }
 
 // setupMachine runs plan.Setup in p's running machine m, as start does

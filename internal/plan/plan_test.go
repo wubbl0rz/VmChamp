@@ -373,7 +373,7 @@ func TestSetup(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(m.dir, "keys", "root")); err == nil {
 		t.Error("a root key without RootPubKey")
 	}
-	// Root's key (ssh NAME.root), 0644 like the user's; gone without one.
+	// Root's key (ssh root.NAME.vmchamp), 0644 like the user's; gone without one.
 	mc.RootPubKey = "ssh-ed25519 RRRR vmchamp root\n"
 	m.run(mc)
 	if got := m.read("keys/root"); got != "ssh-ed25519 RRRR vmchamp root\n" {

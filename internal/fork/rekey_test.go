@@ -56,7 +56,7 @@ func TestRekey(t *testing.T) {
 		}
 		content := what
 		if what == "settings" {
-			content = "# vmchamp setup for /src/old/app; change it with: vmchamp setup\nbackend=container\n"
+			content = "# vmchamp setup for /src/old/app; change it with: vmchamp setup\nbackend = \"container\"\n"
 		}
 		write(t, filepath.Dir(path), map[string]string{filepath.Base(path): content})
 	}
@@ -81,7 +81,7 @@ func TestRekey(t *testing.T) {
 		}
 	}
 	b, _ := os.ReadFile(tp["settings"])
-	if want := "# vmchamp setup for /src/new/renamed; change it with: vmchamp setup\nname=app\nbackend=container\n"; string(b) != want {
+	if want := "# vmchamp setup for /src/new/renamed; change it with: vmchamp setup\nname = \"app\"\nbackend = \"container\"\n"; string(b) != want {
 		t.Errorf("settings:\n%s\nwant\n%s", b, want)
 	}
 	if b, _ := os.ReadFile(filepath.Join(tp["home"], ".bashrc")); string(b) != "x" {

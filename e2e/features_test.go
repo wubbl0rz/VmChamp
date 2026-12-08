@@ -145,7 +145,8 @@ func featuresStory(t *testing.T, b string, d *plan.Distro) {
 	bad.setSetting(t, "features", "f3bad"+b)
 	// Refused with the guard's marker (plan.LayerHomeWrite, which the
 	// layer script prints and the engine looks for) and the path.
-	out, err := bad.run(t, buildTimeout, "start")
+	// --yes: an old base's question (a kept cache) does not come first.
+	out, err := bad.run(t, buildTimeout, "start", "--detach", "--yes")
 	if !wantRefused(t, "a feature writing into /root", out, err, "/root/.vmchamp-feature-was-here") || !strings.Contains(out, plan.LayerHomeWrite) {
 		t.Errorf("a feature writing into /root: no guard marker %q:\n%s", plan.LayerHomeWrite, indent(out))
 	}

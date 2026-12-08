@@ -14,14 +14,26 @@ section after the version it tags).
   systemd's boot status (`[  OK  ] Started …`, failed units): a container
   now has a tty as its console. Containers of an earlier vmchamp are made
   anew at the next start (after asking).
+- **Guide page of the environment variables** (guide/environment.md).
+- **`vmchamp start -d/--detach`** and **`vmchamp scratch -d/--detach`**
+  start the machine (building it if needed) and print the ready line, with
+  no ssh session; for scripts and agents. **`-y/--yes`** on start and
+  scratch answers yes to each question (replace an outdated machine,
+  rebuild an old or newer base, take over a moved project).
+- **`vmchamp setup KEY=VALUE...`** sets settings without the form, also
+  without a terminal (`vmchamp setup cpus=4 memory=8G
+  features=docker,mise`): checked as the form checks them, applied as its
+  save is. `setup network=MODE` switches a running machine at once, as
+  `vmchamp network MODE` does. The shell completion offers `KEY=`, then
+  the key's values.
 - **`vmchamp move NAME NEWDIR`** moves a project's directory on this host
   and what vmchamp keeps of it by its path (settings, network rules, the
   home, logs), so a moved project keeps its home and name. A stopped
   machine is made anew at the next start (after asking), a running one is
   refused. After a plain `mv`, `vmchamp start` in the new directory asks
   whether to take over the project whose directory is gone and had the
-  same name (only with one such project and a terminal; else a hint
-  names `vmchamp move`).
+  same name (only with one such project, `--yes` answers it; with
+  several, a hint names `vmchamp move`).
 - **`vmchamp completion --install [shell]`** sets up the shell completion
   for your shell (`$SHELL`) or the one given: a small loader that runs
   `vmchamp completion <shell>` of the vmchamp in PATH, so an upgrade needs
@@ -61,9 +73,54 @@ section after the version it tags).
   instead of wrapping around.
 - **`vmchamp setup` says what each size gives**: the size row's help
   lists every size with its CPUs and memory on this host.
+- **`vmchamp features add` and `rm`** change a project's features without
+  setup: `vmchamp features add docker`, `vmchamp features rm myapp podman`
+  (a machine or directory first). They refuse what setup refuses (an
+  unknown feature, one that does not fit the backend or Linux, podman
+  beside docker on alma8); one there already, or not there, is only said.
+  The next start applies them. Completion offers add the features the
+  project has not yet and that fit, rm its own.
 
 ### Changed
 
+- **ssh aliases end in `.vmchamp`**: `ssh NAME.vmchamp` (was `ssh NAME`),
+  root's is `ssh root.NAME.vmchamp` (was `NAME.root`), the editors'
+  `open.NAME.vmchamp`, so a project never takes the name of a real host
+  in your ssh config or network. The old aliases are gone; the next
+  `vmchamp start` rewrites the entry and points a cloned project's git
+  remote `vmchamp` at `NAME.vmchamp:/work`. The hostname in the machine
+  stays NAME.
+- **Deleting your own feature is `vmchamp features delete NAME`** (was
+  `features rm`, which now takes features out of a project).
+- **No terminal, no silent defaults**: what a command does never depends
+  on whether there is a terminal any more, only how it looks. Where a
+  command would ask and there is none, it fails with an error that names
+  the flag answering it (`rm would ask: … · no terminal to answer: pass
+  --yes`), instead of picking an answer: plain `vmchamp start` and
+  `scratch` need `--detach` (they used to skip the session); start's
+  questions (an outdated stopped machine, a refused resize, an old or
+  newer base, a takeover after `mv`) need `--yes` (they used to keep the
+  machine and hint); `rm` of a home alone needs `--yes` (it kept the home
+  and removed the rest); `rm --all` and `rm --leftovers` take `--yes`
+  and fail without it where they would ask (they kept those);
+  `self repair` fails without `--yes` where it would ask (it kept
+  them); `filter blocked --clear` gets `--yes` and fails without it (it
+  cleared without asking); `setup` and a first start without settings
+  say `setup needs a terminal, or settings: vmchamp setup KEY=VALUE…`.
+  `-y` is short for `--yes` everywhere (`self repair`, `self uninstall`,
+  `filter` too).
+- **Settings files are TOML**: a project's settings are
+  `~/.config/vmchamp/projects/NAME-xxxxxxxx.toml` with real types
+  (`cpus = 4`, `nested = false`, `features = ["docker", "mise"]`), what
+  vmchamp records itself (`engine`, `engine_host`, `clone_id`) at the end
+  under `# managed by vmchamp`; vmchamp's own config is
+  `~/.config/vmchamp/config.toml`. Errors name the file, the line and the
+  key. Old `.conf` files and `~/.config/vmchamp/config` are not read: run
+  `vmchamp setup` again (and `vmchamp self config KEY=VALUE` for your
+  config).
+- **`vmchamp self config KEY=VALUE...`** replaces `self config KEY VALUE`
+  and sets several keys at once (none if one value is bad); `KEY` alone
+  still prints one. The completion offers `KEY=` and the values.
 - **The long help pages moved to the guide on GitHub**: `vmchamp help
   TOPIC` and its pager pages are gone. The reference (feature TOML keys,
   filter rule syntax, network modes, settings, JSON fields, file paths)

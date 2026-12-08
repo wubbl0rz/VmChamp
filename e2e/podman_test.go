@@ -38,7 +38,7 @@ func podmanRefused(b string, d *plan.Distro) string {
 // build: no machine made.
 func podmanRefusal(t *testing.T, m *machine, want string) {
 	t.Helper()
-	out, err := m.run(t, time.Minute, "start")
+	out, err := m.run(t, time.Minute, "start", "--detach")
 	// alma8 on rootless Podman: either refusal will do (the unfit one
 	// comes first).
 	if !refusedErr(out, err) || !hasWords(out, "podman") || !(hasWords(out, want) || m.distro.Name == "alma8" && hasWords(out, "alma8")) {

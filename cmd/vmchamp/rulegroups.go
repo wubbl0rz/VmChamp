@@ -308,7 +308,7 @@ func addedFeatures(before, s *settings.Settings) []string {
 func projectGroupUses(names []string) map[string][]string {
 	uses := map[string][]string{}
 	for _, sn := range savedNames() {
-		b, err := os.ReadFile(strings.TrimSuffix(sn.path, ".conf") + ".rules")
+		b, err := os.ReadFile(strings.TrimSuffix(sn.path, project.SettingsExt) + ".rules")
 		if err != nil {
 			continue
 		}

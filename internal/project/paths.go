@@ -31,16 +31,20 @@ func (p *Project) HomeDir() (string, error) {
 	return dataPath("home", p.key())
 }
 
-// SettingsFile holds what vmchamp setup asked: projects/<key>.conf in
-// ConfigDir. On the host, not in the project: the answers fit this machine and user.
+// SettingsFile holds what vmchamp setup asked: projects/<key>.toml in
+// ConfigDir (SettingsExt). On the host, not in the project: the answers
+// fit this machine and user.
 func (p *Project) SettingsFile() (string, error) {
-	return configPath("projects", p.key()+".conf")
+	return configPath("projects", p.key()+SettingsExt)
 }
 
+// SettingsExt is the extension of a SettingsFile.
+const SettingsExt = ".toml"
+
 // ConfigFile is vmchamp's own settings, for every project (package
-// config): config in ConfigDir.
+// config): config.toml in ConfigDir.
 func ConfigFile() (string, error) {
-	return configPath("config")
+	return configPath("config.toml")
 }
 
 // FeaturesDir holds the user's own features, <name>.toml each, in the
@@ -78,7 +82,7 @@ func (p *Project) RulesFile() (string, error) {
 // SettingsOfRules is the SettingsFile beside the RulesFile rulesPath:
 // for netd, which knows only the rules file.
 func SettingsOfRules(rulesPath string) string {
-	return strings.TrimSuffix(rulesPath, ".rules") + ".conf"
+	return strings.TrimSuffix(rulesPath, ".rules") + SettingsExt
 }
 
 // BlockedFile is the record of what network mode filtered refused

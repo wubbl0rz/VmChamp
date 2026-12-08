@@ -170,10 +170,10 @@ func TestUnreachable(t *testing.T) {
 	}
 }
 
-// The entry start writes has NAME.root with the root key from
-// project.KeysDir and the same route as NAME: ssh-stdio gets the
-// machine's name itself (not the alias), so NAME.root reaches the same
-// machine, closed or not.
+// The entry start writes has root.NAME.vmchamp with the root key from
+// project.KeysDir and the same route as NAME.vmchamp: ssh-stdio gets the
+// machine's name itself (not the alias), so root.NAME.vmchamp reaches the
+// same machine, closed or not.
 func TestWriteSSHConfigRoot(t *testing.T) {
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("no ssh-keygen")
@@ -210,12 +210,12 @@ func TestWriteSSHConfigRoot(t *testing.T) {
 			t.Errorf("%d blocks pin the host key:\n%s", n, c)
 		}
 		blocks := strings.Split(c, "\nHost ")
-		if len(blocks) != 4 || !strings.HasPrefix(blocks[3], "app.root\n") {
-			t.Fatalf("want app, app.open, app.root:\n%s", c)
+		if len(blocks) != 4 || !strings.HasPrefix(blocks[3], "root.app.vmchamp\n") {
+			t.Fatalf("want app.vmchamp, open.app.vmchamp, root.app.vmchamp:\n%s", c)
 		}
 		key := filepath.Join(data, "vmchamp", "keys", "root_ed25519")
 		if !strings.Contains(blocks[3], "  IdentityFile \""+key+"\"\n") || !strings.Contains(blocks[3], "  User root\n") || !strings.Contains(blocks[3], "  ForwardAgent no\n") {
-			t.Errorf("app.root:\n%s", c)
+			t.Errorf("root.app.vmchamp:\n%s", c)
 		}
 		if _, err := os.Stat(key); err != nil {
 			t.Errorf("no root key: %v", err)
@@ -230,7 +230,7 @@ func TestWriteSSHConfigRoot(t *testing.T) {
 			return strings.Join(r, "\n")
 		}
 		if route(blocks[3]) != route(blocks[1]) || route(blocks[1]) == "" {
-			t.Errorf("app.root's route differs:\n%s", c)
+			t.Errorf("root.app.vmchamp's route differs:\n%s", c)
 		}
 		if m.SSHPort() == 0 && !strings.HasSuffix(route(blocks[3]), " vmchamp-app") {
 			t.Errorf("ssh-stdio must get the machine's name:\n%s", c)

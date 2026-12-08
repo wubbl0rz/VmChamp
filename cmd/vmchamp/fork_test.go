@@ -84,7 +84,7 @@ func sourceProject(t *testing.T, e forkEnv) *project.Project {
 	mkfiles(t, p.Dir, map[string]string{"main.go": "package main\n", ".git/HEAD": "ref: refs/heads/main\n"})
 	conf, _ := p.SettingsFile()
 	mkfiles(t, filepath.Dir(conf), map[string]string{
-		filepath.Base(conf): "# vmchamp setup for " + p.Dir + "; change it with: vmchamp setup\nname=app\ndistro=debian\nbackend=container\nengine=docker\nengine_host=unix:///run/docker.sock\nnetwork=filtered\nfeatures=mine\n",
+		filepath.Base(conf): "# vmchamp setup for " + p.Dir + "; change it with: vmchamp setup\nname = \"app\"\ndistro = \"debian\"\nbackend = \"container\"\nengine = \"docker\"\nengine_host = \"unix:///run/docker.sock\"\nnetwork = \"filtered\"\nfeatures = [\"mine\"]\n",
 	})
 	rules, _ := p.RulesFile()
 	mkfiles(t, filepath.Dir(rules), map[string]string{filepath.Base(rules): "allow name/https @office:@https\n"})
@@ -158,7 +158,7 @@ func TestForkInProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "# vmchamp setup for " + dir + "; change it with: vmchamp setup\nname=app\ndistro=debian\nbackend=container\nnetwork=filtered\nfeatures=mine\n"
+	want := "# vmchamp setup for " + dir + "; change it with: vmchamp setup\nname = \"app\"\ndistro = \"debian\"\nbackend = \"container\"\nnetwork = \"filtered\"\nfeatures = [\"mine\"]\n"
 	if !strings.HasPrefix(string(b), want) || strings.Contains(string(b), "engine") {
 		t.Errorf("settings there:\n%s\nwant\n%s(and no engine)", b, want)
 	}
@@ -187,7 +187,7 @@ func TestForkInProcess(t *testing.T) {
 		t.Error("the source's dir")
 	}
 	sconf, _ := p.SettingsFile()
-	if b, _ := os.ReadFile(sconf); !strings.Contains(string(b), "engine=docker") {
+	if b, _ := os.ReadFile(sconf); !strings.Contains(string(b), "engine = \"docker\"") {
 		t.Error("the source's settings changed")
 	}
 
@@ -258,12 +258,12 @@ func TestForkPlaceMachines(t *testing.T) {
 	// Another machine user there: a note, nothing refused for it.
 	m := *src.m
 	m.User = "bob"
-	if pl, _ = forkPlace(&m, te.home, func() ([]engine.Machine, error) { return nil, nil }); !strings.Contains(strings.Join(pl.Notes, "\n"), "the machine user here is champ, not bob: the home is mounted at /home/champ, paths in it that name /home/bob stay as they are. vmchamp self config user bob makes bob the user of every machine here: the first start of app builds its machine so, and the next start of each other machine asks to replace it") {
+	if pl, _ = forkPlace(&m, te.home, func() ([]engine.Machine, error) { return nil, nil }); !strings.Contains(strings.Join(pl.Notes, "\n"), "the machine user here is champ, not bob: the home is mounted at /home/champ, paths in it that name /home/bob stay as they are. vmchamp self config user=bob makes bob the user of every machine here: the first start of app builds its machine so, and the next start of each other machine asks to replace it") {
 		t.Errorf("user notes %v", pl.Notes)
 	}
 	// Settings that do not read there; a directory that cannot be one.
 	m = *src.m
-	m.Settings = "backend=container\nnew_key=1\n"
+	m.Settings = "backend = \"container\"\nnew_key=1\n"
 	if _, err := forkPlace(&m, te.home, nil); err == nil || !strings.Contains(err.Error(), "the settings do not fit "+fork.TargetMark) {
 		t.Errorf("settings: %v", err)
 	}
@@ -287,7 +287,7 @@ func TestForkRulesErrors(t *testing.T) {
 	if _, err := guest.ParseFeature("hubby", []byte(feature)); err != nil {
 		t.Fatal(err)
 	}
-	s, err := settings.Parse([]byte("distro=debian\nbackend=container\nnetwork=filtered\n"))
+	s, err := settings.Parse([]byte("distro = \"debian\"\nbackend = \"container\"\nnetwork = \"filtered\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

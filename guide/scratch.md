@@ -11,9 +11,11 @@ Start a scratch machine and connect with ssh, in its home. It has
 no project and no /work, and stays until vmchamp rm.
 
 Options:
-  --recreate  rebuild the machine on the newest base; keep the home
-  --verbose   show the full build output
-  -h, --help  show this help
+  -d, --detach  start it, no ssh session (needed without a terminal)
+  -y, --yes     do not ask
+  --recreate    rebuild the machine on the newest base; keep the home
+  --verbose     show the full build output
+  -h, --help    show this help
 
 Examples:
   vmchamp scratch
@@ -29,5 +31,7 @@ Other commands take its name: `vmchamp stop try`, `vmchamp setup try`,
   lowercase letters, digits, `-` and `_`, at most 32.
 - A new one runs setup first, proposing the smallest size (2 CPUs, 4 GiB).
   Without a terminal it fails.
+- Without a terminal, scratch needs `--detach` (no ssh session), and `--yes`
+  where it would ask, as [start](start.md) does.
 - It stays until you remove it: `vmchamp rm NAME` deletes the machine, its home,
   settings and rules after asking.

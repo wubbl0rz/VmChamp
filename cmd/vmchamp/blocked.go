@@ -32,6 +32,7 @@ type blockedOpts struct {
 	text   string // a fuzzy filter of the targets
 	follow bool
 	clear  bool
+	yes    bool // --clear without asking
 }
 
 // blockedSource is where the record of a machine is: the control socket
@@ -271,7 +272,7 @@ func filterBlocked(ctx context.Context, p *project.Project, w io.Writer, o block
 		return err
 	}
 	if o.clear {
-		return clearBlocked(ctx, p, w, src)
+		return clearBlocked(ctx, p, w, src, o.yes)
 	}
 	if o.follow {
 		return followBlocked(ctx, p, w, src, o)
@@ -407,8 +408,9 @@ func followBlocked(ctx context.Context, p *project.Project, w io.Writer, src blo
 	return nil
 }
 
-// clearBlocked is filter blocked --clear, after asking in a terminal.
-func clearBlocked(ctx context.Context, p *project.Project, w io.Writer, src blockedSource) error {
+// clearBlocked is filter blocked --clear, after asking (yes: --yes,
+// without); without a terminal to ask, an error names --yes.
+func clearBlocked(ctx context.Context, p *project.Project, w io.Writer, src blockedSource, yes bool) error {
 	st, _, err := src.state(ctx)
 	if err != nil {
 		return err
@@ -417,8 +419,12 @@ func clearBlocked(ctx context.Context, p *project.Project, w io.Writer, src bloc
 		fmt.Fprintln(w, "nothing to clear")
 		return nil
 	}
-	if ui.Interactive() {
-		ok, err := ui.Confirm(ctx, stdin, w, fmt.Sprintf("Clear the record of %d blocked %s of %s?", len(st.Targets), plural(len(st.Targets), "target"), p.Name), true)
+	if !yes {
+		q := fmt.Sprintf("Clear the record of %d blocked %s of %s?", len(st.Targets), plural(len(st.Targets), "target"), p.Name)
+		if !canAsk() {
+			return wouldAsk("filter blocked --clear", q, "--yes")
+		}
+		ok, err := ui.Confirm(ctx, stdin, w, q, true)
 		if err != nil {
 			return err
 		}

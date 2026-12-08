@@ -147,11 +147,7 @@ func TestBashCompletionSyntax(t *testing.T) {
 //   - after value: positionals after an option with a value: the value
 //     is no positional;
 //   - values: fixed values of an option (--set <key>), described; the
-//     first positional, also after an option with its value;
-//   - value names: an option's values that vmchamp gives (features new
-//     --from);
-//   - sub names: the second positional after a subcommand (features
-//     edit <name>): the names of subNames, then nothing.
+//     first positional, also after an option with its value.
 func TestBashCompletion(t *testing.T) {
 	descs := map[string]string{"user": "the name of the user in every machine", "edit": "open the file in the editor"}
 	fixtures := map[string]struct {
@@ -167,16 +163,12 @@ func TestBashCompletion(t *testing.T) {
 		"after value": {[]compCommand{{name: "x", flags: []compFlag{{name: "v"}}, args: []string{"a", "b"}}}, nil},
 		"values": {[]compCommand{{name: "conf", flags: []compFlag{{name: "set", values: []string{"user"}}, {name: "v"}},
 			args: []string{"user", "edit"}, descs: descs}}, nil},
-		"value names": {[]compCommand{{name: "features", flags: []compFlag{{name: "from", valueNames: featureNames}}, args: []string{"new"}}},
-			map[string]string{featureNames: "docker\tDocker\nbuild\tC\n"}},
 		// rm takes several names: one given already is not offered
 		// again, the others are (also one that another starts with).
 		"multi": {[]compCommand{
 			{name: "rm", flags: []compFlag{{name: "yes", boolean: true}}, target: true, names: machineNames, multi: true},
 			{name: "up", target: true, names: machineNames},
 		}, map[string]string{machineNames: "app\ns-1\ns-10\n"}},
-		"sub names": {[]compCommand{{name: "features", flags: []compFlag{{name: "vm", boolean: true}}, args: featuresCommands, subNames: featureNames}},
-			map[string]string{featureNames: "build\nrg\n"}},
 	}
 	described := "user  (the name of the user in every machine) edit  (open the file in the editor)"
 	cases := []struct{ fixture, line, want string }{
@@ -243,12 +235,6 @@ func TestBashCompletion(t *testing.T) {
 		{"values", "conf --v ", ""},
 		{"values", "conf --v 1 ", described},
 		{"values", "conf --", "--set --v --help"},
-		{"value names", "features new x --from d", "docker"},
-		{"value names", "features new x --from = b", "build"},
-		{"sub names", "features ", "new edit rm test"},
-		{"sub names", "features edit ", "build rg"},
-		{"sub names", "features test --vm r", "rg"},
-		{"sub names", "features test rg ", ""},
 	}
 	dir := t.TempDir()
 	os.Mkdir(filepath.Join(dir, "proj"), 0o755)

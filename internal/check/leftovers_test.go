@@ -42,8 +42,8 @@ func leftoverFixture(t *testing.T) (leftoverInput, map[string]*project.Project) 
 		k := p.Key()
 		if name != "lost" {
 			s := &settings.Settings{CPUs: 2, MemMiB: 2048}
-			writeSized(t, filepath.Join(in.settings, k+".conf"), 0)
-			os.WriteFile(filepath.Join(in.settings, k+".conf"), s.Format(dir), 0o644)
+			writeSized(t, filepath.Join(in.settings, k+".toml"), 0)
+			os.WriteFile(filepath.Join(in.settings, k+".toml"), s.Format(dir), 0o644)
 		}
 		writeSized(t, filepath.Join(in.cache, k+".build.log"), 10)
 		writeSized(t, filepath.Join(in.cache, k+".image"), 10)
@@ -86,7 +86,7 @@ func TestLeftovers(t *testing.T) {
 	home := filepath.Join(in.homes, k)
 	for _, want := range []string{
 		"chmod -R u+w " + home + " && rm -rf " + home,
-		filepath.Join(in.settings, k+".conf"),
+		filepath.Join(in.settings, k+".toml"),
 		filepath.Join(in.cache, k+".build.log"),
 		filepath.Join(in.ssh, "gone.conf"),
 	} {
@@ -130,7 +130,7 @@ func TestLeftovers(t *testing.T) {
 func TestLeftoversAll(t *testing.T) {
 	in, ps := leftoverFixture(t)
 	s := project.Scratch("tmp")
-	writeSized(t, filepath.Join(in.settings, s.Key()+".conf"), 10)
+	writeSized(t, filepath.Join(in.settings, s.Key()+".toml"), 10)
 	writeSized(t, filepath.Join(in.settings, s.Key()+".sh"), 10)
 	writeSized(t, filepath.Join(in.settings, s.Key()+".rules"), 10)
 	idleScript := filepath.Join(in.settings, ps["idle"].Key()+".sh")
@@ -152,7 +152,7 @@ func TestLeftoversAll(t *testing.T) {
 		t.Errorf("scratch: %+v", l)
 	}
 	if l := got["idle"]; l.Kind != "idle project" || slices.Contains(l.Paths, idleScript) || !slices.Contains(l.Paths, idleAllow) ||
-		!slices.Contains(l.Paths, filepath.Join(in.settings, ps["idle"].Key()+".conf")) || !slices.Contains(l.Paths, filepath.Join(in.ssh, "idle.conf")) {
+		!slices.Contains(l.Paths, filepath.Join(in.settings, ps["idle"].Key()+".toml")) || !slices.Contains(l.Paths, filepath.Join(in.ssh, "idle.conf")) {
 		t.Errorf("idle: %+v", l)
 	}
 	if _, ok := got["live"]; ok {
@@ -206,11 +206,11 @@ func TestLeftoversNone(t *testing.T) {
 func TestSettingsDir(t *testing.T) {
 	p := &project.Project{Name: "app", Dir: "/src/app"}
 	k := leftoverFiles{key: p.Key(), name: "app"}
-	path := filepath.Join(t.TempDir(), "s.conf")
+	path := filepath.Join(t.TempDir(), "s.toml")
 	for content, want := range map[string]string{
 		string((&settings.Settings{CPUs: 1, MemMiB: 1}).Format(p.Dir)):    "/src/app",
 		string((&settings.Settings{CPUs: 1, MemMiB: 1}).Format("/other")): "", // not k's key
-		"cpus=1\n": "",
+		"cpus = 1\n": "",
 		"# vmchamp setup for relative; change it with: vmchamp setup\n": "",
 	} {
 		os.WriteFile(path, []byte(content), 0o644)

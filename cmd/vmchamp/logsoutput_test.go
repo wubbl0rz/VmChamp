@@ -155,7 +155,7 @@ func TestLogsConsoleOfContainer(t *testing.T) {
 	f.text = nil
 	path, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	if err := os.WriteFile(path, []byte("backend="+engine.BackendContainer+"\ncpus=1\nmemory=512\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("backend = \""+engine.BackendContainer+"\"\ncpus = 1\nmemory = 512\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := logs(ctx, []string{"--console", p.Dir}); err == nil ||

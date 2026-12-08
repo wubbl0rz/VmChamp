@@ -214,10 +214,14 @@ func guideBlock(md, head string) (from, to int, ok bool) {
 	return from, from + end, true
 }
 
+// guideTopics are the guide's pages that are of no command.
+var guideTopics = []string{"environment"}
+
 // Each command has its page in guide/ (guide/X.md), each subcommand
 // its section there, each with the command's --help in a ```text block
 // under its heading, as it is now (-update writes them); no section of
-// a command that is gone; guide/README.md links every page.
+// a command that is gone, no page of none (but guideTopics);
+// guide/README.md links every page.
 func TestGuideUsage(t *testing.T) {
 	files := map[string]string{} // guide file: its text
 	for _, name := range pageNames() {
@@ -269,7 +273,7 @@ func TestGuideUsage(t *testing.T) {
 		if !ok || n == "README" {
 			continue
 		}
-		if _, ok := findDoc(n); !ok {
+		if _, ok := findDoc(n); !ok && !slices.Contains(guideTopics, n) {
 			t.Errorf("guide/%s is of no command", e.Name())
 		}
 		if !strings.Contains(string(readme), "("+e.Name()+")") {
@@ -374,7 +378,7 @@ func TestHelpExamples(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(set), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(set, []byte("backend=container\n"), 0o600); err != nil {
+	if err := os.WriteFile(set, []byte("backend = \"container\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	env := append(os.Environ(), "VMCHAMP_TEST_MAIN=1", "HOME="+home, "VISUAL=true", "EDITOR=true",

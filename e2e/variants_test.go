@@ -44,7 +44,7 @@ func (m *machine) moveSettings(t *testing.T, cfgDir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := filepath.Join(cfgDir, "projects", m.key+".conf")
+	f := filepath.Join(cfgDir, "projects", m.key+".toml")
 	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestTwoEngines(t *testing.T) {
 	if st, _ := engineCmd("podman", 30*time.Second, "inspect", "--format", "{{.State.Running}}", m.vmName()); st != "false" {
 		t.Errorf("after stop the Podman container runs: %q", st)
 	}
-	out, err = m.runEnv(t, startTimeout, docker, "start")
+	out, err = m.runEnv(t, startTimeout, docker, "start", "--detach", "--yes")
 	if err != nil || !noted(out) || strings.Count(out, cfg.dockerURL) != 1 {
 		t.Fatalf("start with DOCKER_HOST at Docker: %v\n%s", err, indent(out))
 	}
@@ -169,7 +169,7 @@ func TestVirtiofsdConfine(t *testing.T) {
 	cfgHome := filepath.Join(live.root, "conf-"+m.name)
 	m.setEnv("XDG_CONFIG_HOME", cfgHome)
 	m.moveSettings(t, filepath.Join(cfgHome, "vmchamp"))
-	m.must(t, cmdTimeout, "self", "config", "virtiofsd_sandbox", "confine")
+	m.must(t, cmdTimeout, "self", "config", "virtiofsd_sandbox=confine")
 	m.start(t, buildTimeout)
 	if err := os.WriteFile(filepath.Join(m.dir, "from-host"), []byte("host\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -229,7 +229,7 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 		}
 		// Refused, naming the dir the engine does not see; no container
 		// (below).
-		out, err := b.run(t, cmdTimeout, "start")
+		out, err := b.run(t, cmdTimeout, "start", "--detach")
 		wantRefused(t, "start without the data dir shared", out, err, filepath.Join(live.data, "vmchamp", "home"))
 		if got, _ := engineCmd("docker", time.Minute, "ps", "-a", "-q", "--filter", "name=^"+m.vmName()+"$"); got != "" {
 			t.Errorf("refused, but the engine has %s", m.vmName())
@@ -243,11 +243,11 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(m.dir, "mark"), []byte(mark+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		out, err := b.run(t, buildTimeout, "start")
+		out, err := b.run(t, buildTimeout, "start", "--detach", "--yes")
 		if err != nil {
 			t.Fatalf("start in the dev container: %v\n%s", err, indent(out))
 		}
-		out, err = b.exec(t, sshTimeout, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.name, "cat /work/mark && echo hi >/work/back")
+		out, err = b.exec(t, sshTimeout, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.alias(), "cat /work/mark && echo hi >/work/back")
 		if err != nil || strings.TrimSpace(out) != mark {
 			t.Errorf("ssh from the dev container: %v, want %q\n%s", err, mark, indent(out))
 		}

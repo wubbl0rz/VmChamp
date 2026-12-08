@@ -471,7 +471,7 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 	}
 	slices.Sort(pl.There)
 	if m.User != "" && m.User != p.User {
-		pl.Notes = append(pl.Notes, fmt.Sprintf("the machine user here is %s, not %s: the home is mounted at /home/%s, paths in it that name /home/%s stay as they are. vmchamp self config user %s makes %s the user of every machine here: the first start of %s builds its machine so, and the next start of each other machine asks to replace it",
+		pl.Notes = append(pl.Notes, fmt.Sprintf("the machine user here is %s, not %s: the home is mounted at /home/%s, paths in it that name /home/%s stay as they are. vmchamp self config user=%s makes %s the user of every machine here: the first start of %s builds its machine so, and the next start of each other machine asks to replace it",
 			p.User, m.User, p.User, m.User, m.User, m.User, m.Name))
 	}
 	pl.RulesErrors = func(rules string, add []egress.Group, features map[string]string) []error {

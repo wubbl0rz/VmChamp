@@ -34,7 +34,7 @@ import (
 //   - HF-5: a ":" in a project dir: a clear error before a build; the
 //     ssh entry of a HOME with a space and "%d" in its path works (the
 //     key's path quoted, % doubled);
-//   - LV-2: ssh NAME through the user's own ssh config with a "Host *"
+//   - LV-2: ssh NAME.vmchamp through the user's own ssh config with a "Host *"
 //     ForwardAgent yes after vmchamp's Include gets no agent while
 //     ssh_agent=false, and the agent with ssh_agent=true;
 //   - HF-4: a config dir vmchamp makes is 0700, its config file 0600;
@@ -55,13 +55,13 @@ func TestHostFiles(t *testing.T) {
 
 	st.check("config dir modes (HF-4)", func(t *testing.T) {
 		fresh := filepath.Join(live.root, "hf-config")
-		out, err := m.runEnv(t, cmdTimeout, []string{"XDG_CONFIG_HOME=" + fresh}, "self", "config", "user", "champ")
+		out, err := m.runEnv(t, cmdTimeout, []string{"XDG_CONFIG_HOME=" + fresh}, "self", "config", "user=champ")
 		if err != nil {
 			t.Fatalf("config user champ: %v\n%s", err, indent(out))
 		}
 		for path, want := range map[string]os.FileMode{
-			filepath.Join(fresh, "vmchamp"):           0o700,
-			filepath.Join(fresh, "vmchamp", "config"): 0o600,
+			filepath.Join(fresh, "vmchamp"):                0o700,
+			filepath.Join(fresh, "vmchamp", "config.toml"): 0o600,
 		} {
 			if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != want {
 				t.Errorf("%s: %v, want %v (%v)", path, fi.Mode().Perm(), want, err)
@@ -80,7 +80,7 @@ func TestHostFiles(t *testing.T) {
 	refused := func(t *testing.T, env []string, words []string, args ...string) {
 		t.Helper()
 		before := machineNames(t, m)
-		out, err := m.runEnv(t, cmdTimeout, env, append([]string{"start"}, args...)...)
+		out, err := m.runEnv(t, cmdTimeout, env, append([]string{"start", "--detach"}, args...)...)
 		wantRefused(t, fmt.Sprintf("start %v", args), out, err, words...)
 		if after := machineNames(t, m); !slices.Equal(before, after) {
 			t.Errorf("start %v went on: machines %v → %v:\n%s", args, before, after, indent(out))
@@ -181,8 +181,8 @@ func TestHostFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		sum := sha256.Sum256([]byte(dir))
-		set := filepath.Join(live.config, "vmchamp", "projects", "hf-a-b-"+hex.EncodeToString(sum[:4])+".conf")
-		s := strings.Replace(m.settings(), "name="+m.name+"\n", "", 1)
+		set := filepath.Join(live.config, "vmchamp", "projects", "hf-a-b-"+hex.EncodeToString(sum[:4])+".toml")
+		s := strings.Replace(m.settings(), fmt.Sprintf("name = %q\n", m.name), "", 1)
 		if err := os.WriteFile(set, []byte(s), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -223,13 +223,13 @@ func TestHostFiles(t *testing.T) {
 		agentIn := func() string {
 			ctx, cancel := context.WithTimeout(context.Background(), sshTimeout)
 			defer cancel()
-			c := exec.CommandContext(ctx, "ssh", "-F", user, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.name,
+			c := exec.CommandContext(ctx, "ssh", "-F", user, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.alias(),
 				`echo "agent=${SSH_AUTH_SOCK:-none}"`)
 			c.Env = append(append([]string{}, m.env...), "SSH_AUTH_SOCK="+sock)
 			var out bytes.Buffer
 			c.Stdout, c.Stderr = &out, &out
 			if err := c.Run(); err != nil {
-				t.Fatalf("ssh %s: %v\n%s", m.name, err, indent(out.String()))
+				t.Fatalf("ssh %s: %v\n%s", m.alias(), err, indent(out.String()))
 			}
 			return strings.TrimSpace(clean(out.String()))
 		}
@@ -286,7 +286,7 @@ func TestHostFiles(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), sshTimeout)
 		defer cancel()
-		c := exec.CommandContext(ctx, "ssh", "-F", conf, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.name, "echo hf-in")
+		c := exec.CommandContext(ctx, "ssh", "-F", conf, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.alias(), "echo hf-in")
 		c.Env = append(append([]string{}, m.env...), "HOME="+home)
 		if b, err := c.CombinedOutput(); err != nil || !strings.Contains(string(b), "hf-in") {
 			t.Errorf("ssh with the key under %q: %v\n%s", home, err, indent(string(b)))

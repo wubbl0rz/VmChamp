@@ -37,7 +37,7 @@ func TestDistroGroups(t *testing.T) {
 	if g, _, _ := rs.Group("@distro"); !slices.Equal(g.Include, gs["fedora"]) {
 		t.Errorf("@distro %+v", g)
 	}
-	if got := project.SettingsOfRules("/c/projects/x-1.rules"); got != "/c/projects/x-1.conf" {
+	if got := project.SettingsOfRules("/c/projects/x-1.rules"); got != "/c/projects/x-1.toml" {
 		t.Errorf("SettingsOfRules %s", got)
 	}
 }
@@ -65,7 +65,7 @@ func TestFeatureRules(t *testing.T) {
 	p := isolatedProject(t)
 	sp, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(sp), 0o755)
-	os.WriteFile(sp, []byte("backend=container\nfeatures=podman,docker\n"), 0o644)
+	os.WriteFile(sp, []byte("backend = \"container\"\nfeatures = [\"podman\", \"docker\"]\n"), 0o644)
 	if s, err := settings.Load(sp); err != nil || s == nil {
 		t.Fatalf("settings %v %v", s, err)
 	}
@@ -105,7 +105,7 @@ func TestFeatureRules(t *testing.T) {
 	}
 
 	// The saved settings name the project, its rules file beside them.
-	os.WriteFile(sp, []byte("backend=container\nname=app\nfeatures=docker\n"), 0o644)
+	os.WriteFile(sp, []byte("backend = \"container\"\nname = \"app\"\nfeatures = [\"docker\"]\n"), 0o644)
 	uses := projectGroupUses([]string{"@docker-ce", "@none"})
 	if !slices.Equal(uses["@docker-ce"], []string{"app"}) || len(uses["@none"]) != 0 {
 		t.Errorf("uses %+v", uses)
@@ -137,7 +137,7 @@ func TestCheckFeatureFilter(t *testing.T) {
 	os.WriteFile(gf, []byte("group @office\n  include office.example\n"), 0o600)
 	sp, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(sp), 0o755)
-	os.WriteFile(sp, []byte("backend=container\nname=app\n"), 0o644)
+	os.WriteFile(sp, []byte("backend = \"container\"\nname = \"app\"\n"), 0o644)
 	rp, _ := p.RulesFile()
 	os.WriteFile(rp, []byte("allow name/https @tools:@https\n"), 0o600)
 	feature := func(groups, suggest string) []byte {

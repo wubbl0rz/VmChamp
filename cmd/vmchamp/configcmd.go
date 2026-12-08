@@ -1,8 +1,8 @@
 package main
 
-// vmchamp self config: vmchamp's own settings (package config, the file
-// project.ConfigFile), listed, read, set, unset and edited as git config
-// does it: one key's line changes, the rest of the file stays.
+// vmchamp self config: vmchamp's own settings (package config, the TOML
+// file project.ConfigFile), listed, read, set (KEY=VALUE…), unset and
+// edited: one key's line changes, the rest of the file stays.
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/config"
@@ -27,7 +28,7 @@ func configFlags() (fl *flag.FlagSet, unset *string) {
 	return fl, unset
 }
 
-// runConfig is vmchamp self config [<key> [<value>] | --unset <key> | edit].
+// runConfig is vmchamp self config [KEY=VALUE… | KEY | --unset KEY | edit].
 func runConfig(ctx context.Context, args []string) error {
 	fl, unset := configFlags()
 	pos := parseInterspersed(fl, args)
@@ -41,7 +42,7 @@ func runConfig(ctx context.Context, args []string) error {
 	switch {
 	case unsetGiven:
 		if len(pos) > 0 {
-			commandError(fl.Name(), "--unset takes the key alone: vmchamp self config --unset <key>")
+			commandError(fl.Name(), "--unset takes the key alone: vmchamp self config --unset KEY")
 		}
 		return configUnset(w, path, configKey(fl, *unset))
 	case len(pos) == 0:
@@ -51,13 +52,28 @@ func runConfig(ctx context.Context, args []string) error {
 			commandError(fl.Name(), "unexpected arguments %q", pos[1:])
 		}
 		return configEdit(ctx, w, path)
-	case len(pos) == 1:
+	case len(pos) == 1 && !strings.Contains(pos[0], "="):
 		return configGet(w, path, configKey(fl, pos[0]))
-	case len(pos) == 2:
-		return configSet(w, path, configKey(fl, pos[0]), pos[1])
 	}
-	commandError(fl.Name(), "unexpected arguments %q", pos[2:])
-	return nil
+	var sets []configPair
+	for _, a := range pos {
+		k, v, ok := strings.Cut(a, "=")
+		if !ok {
+			commandError(fl.Name(), "%q is no KEY=VALUE: vmchamp self config KEY=VALUE… sets keys, KEY alone shows one", a)
+		}
+		key := configKey(fl, k)
+		if slices.ContainsFunc(sets, func(p configPair) bool { return p.key == key }) {
+			commandError(fl.Name(), "%s is given twice", k)
+		}
+		sets = append(sets, configPair{key, v})
+	}
+	return configSet(w, path, sets)
+}
+
+// configPair is a KEY=VALUE of vmchamp self config.
+type configPair struct {
+	key   *config.Key
+	value string
 }
 
 // configKey is the key name; an unknown one is a usage error.
@@ -119,23 +135,28 @@ func configGet(w io.Writer, path string, k *config.Key) error {
 	return err
 }
 
-// configSet sets k to value in the file at path (made if missing): its
-// line, the last if more set it, gets the value, else a line is added at
-// the end; the rest of the file stays. A value k refuses, or a file that
-// would not read after it, is refused with the reason.
-func configSet(w io.Writer, path string, k *config.Key, value string) error {
-	if strings.ContainsAny(value, "\n\r") {
-		return fmt.Errorf("%s: a value is one line", k.Name)
-	}
-	if err := k.Validate(value); err != nil {
-		return fmt.Errorf("%s: %v", k.Name, err)
+// configSet sets each key of sets to its value in the file at path
+// (made if missing): its line gets the value, else a line is added at
+// the end; the rest of the file stays. A value its key refuses, or a
+// file that would not read after it, is refused with the reason, and
+// none is set.
+func configSet(w io.Writer, path string, sets []configPair) error {
+	for _, p := range sets {
+		if strings.ContainsAny(p.value, "\n\r") {
+			return fmt.Errorf("%s: a value is one line", p.key.Name)
+		}
+		if err := p.key.Validate(p.value); err != nil {
+			return fmt.Errorf("%s: %v", p.key.Name, err)
+		}
 	}
 	b, err := config.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	old := oldValue(b, k)
-	nb, others := config.Set(b, k.Name, value)
+	nb := b
+	for _, p := range sets {
+		nb = config.Set(nb, p.key.Name, p.value)
+	}
 	if _, err := config.Parse(nb); err != nil {
 		return fmt.Errorf("%s: %v. Fix that first: %s", path, err, ui.Cyan("vmchamp self config edit"))
 	}
@@ -144,19 +165,19 @@ func configSet(w io.Writer, path string, k *config.Key, value string) error {
 			return err
 		}
 	}
-	if len(others) > 0 {
-		ui.Warn(w, "%s is set on %s too. The last line counts: it has %s now", k.Name, lineList(others), value)
+	for _, p := range sets {
+		k, value := p.key, p.value
+		if old := oldValue(b, k); old == value {
+			fmt.Fprintf(w, "%s is %s already\n", k.Name, value)
+		} else {
+			fmt.Fprintf(w, "%s: %s → %s\n", k.Name, old, value)
+			consequence(w, k)
+		}
 	}
-	if old == value {
-		fmt.Fprintf(w, "%s is %s already\n", k.Name, value)
-		return nil
-	}
-	fmt.Fprintf(w, "%s: %s → %s\n", k.Name, old, value)
-	consequence(w, k)
 	return nil
 }
 
-// configUnset removes the lines that set k from the file at path: the
+// configUnset removes the line that sets k from the file at path: the
 // default is its value again.
 func configUnset(w io.Writer, path string, k *config.Key) error {
 	b, err := config.ReadFile(path)
@@ -164,7 +185,7 @@ func configUnset(w io.Writer, path string, k *config.Key) error {
 		return err
 	}
 	nb, removed := config.Unset(b, k.Name)
-	if len(removed) == 0 {
+	if removed == 0 {
 		fmt.Fprintf(w, "%s is not set: it has its default, %s\n", k.Name, k.Default)
 		return nil
 	}
@@ -196,18 +217,6 @@ func consequence(w io.Writer, k *config.Key) {
 	if k.Consequence != "" {
 		ui.Hint(w, "%s", k.Consequence)
 	}
-}
-
-// lineList is the line numbers ns: "line 3", "lines 3, 5".
-func lineList(ns []int) string {
-	s := make([]string, len(ns))
-	for i, n := range ns {
-		s[i] = fmt.Sprint(n)
-	}
-	if len(ns) == 1 {
-		return "line " + s[0]
-	}
-	return "lines " + strings.Join(s, ", ")
 }
 
 // configEdit opens the file at path in $VISUAL or $EDITOR (else vi),

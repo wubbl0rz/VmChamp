@@ -108,7 +108,8 @@ TEXT shows only the targets that contain it.`,
 			{"--since DURATION", "show only targets seen in the last DURATION"},
 			{"--kind KIND", "show only refusals of KIND: dns, tcp, udp or icmp"},
 			{"--follow", "show new blocks as they happen"},
-			{"--clear", "empty the record; asks in a terminal"},
+			{"--clear", "empty the record; asks first"},
+			{"-y, --yes", "do not ask"},
 		},
 		examples: []string{
 			"vmchamp filter blocked",
@@ -160,13 +161,15 @@ A name group also shows the addresses the machine's DNS gave lately.`,
 		about: `Start the project's machine and connect with ssh, in /work. The
 first start asks the settings and builds the machine.`,
 		opts: [][2]string{
+			{"-d, --detach", "start it, no ssh session (needed without a terminal)"},
+			{"-y, --yes", "do not ask"},
 			{"--recreate", "rebuild the machine on the newest base; keep the home"},
 			{"--verbose", "show the full build output"},
 		},
 		examples: []string{
 			"vmchamp start",
 			"vmchamp start ~/src/app",
-			"vmchamp start --recreate",
+			"vmchamp start -d -y",
 		},
 	},
 	"scratch": {
@@ -174,6 +177,8 @@ first start asks the settings and builds the machine.`,
 		about: `Start a scratch machine and connect with ssh, in its home. It has
 no project and no /work, and stays until vmchamp rm.`,
 		opts: [][2]string{
+			{"-d, --detach", "start it, no ssh session (needed without a terminal)"},
+			{"-y, --yes", "do not ask"},
 			{"--recreate", "rebuild the machine on the newest base; keep the home"},
 			{"--verbose", "show the full build output"},
 		},
@@ -226,7 +231,7 @@ and logs. Stop the machine first; the next start rebuilds it.`,
 	},
 	"ls": {
 		usage: []string{"ls [--scratch]"},
-		about: `List all machines: name (also the ssh host), state and project directory.`,
+		about: `List all machines: name (ssh host NAME.vmchamp), state and project directory.`,
 		opts: [][2]string{
 			{"--scratch", "list only the scratch machines"},
 		},
@@ -256,7 +261,7 @@ Exit 1 if a check fails.`,
 		examples: []string{
 			"vmchamp self status",
 			"vmchamp self upgrade",
-			"vmchamp self config user champ",
+			"vmchamp self config user=champ",
 		},
 	},
 	"self upgrade": {
@@ -324,30 +329,51 @@ Inside the machine, use journalctl.`,
 		},
 	},
 	"setup": {
-		usage: []string{"setup [NAME | DIR]"},
-		about: `Ask the project settings again, with the saved ones as defaults:
-name, backend, Linux, sizes, network, features. The next start applies them.`,
+		usage: []string{"setup [NAME | DIR] [KEY=VALUE...]"},
+		about: `Ask the project settings again, with the saved ones as defaults. With
+KEY=VALUE, set those keys without asking; network= switches a running
+machine at once. The next start applies the rest.`,
+		// extra: the keys (setupkv.go)
 		examples: []string{
 			"vmchamp setup",
-			"vmchamp setup myapp",
+			"vmchamp setup cpus=4 memory=8G",
+			"vmchamp setup myapp network=filtered features=docker,mise",
 		},
 	},
 	"features": {
 		usage: []string{
 			"features [--names]",
-			"features COMMAND NAME [options]",
+			"features COMMAND [options] ...",
 		},
-		about: `List the built-in features and yours. Features install software into
-machines; vmchamp setup picks a project's.`,
+		about: `List the features, built-in and yours, the project's marked.`,
 		cmds:  featuresCommands,
 		descs: subDescs(featuresCommands, featuresSubDescs),
 		opts: [][2]string{
 			{"--names", "print only the names, one per line"},
 		},
 		examples: []string{
-			"vmchamp features",
+			"vmchamp features add docker",
 			"vmchamp features new mytools",
-			"vmchamp features test docker",
+		},
+	},
+	"features add": {
+		usage: []string{"features add [NAME | DIR] FEATURE..."},
+		about: `Add features to the project. The next start applies them: a new
+machine, the files in /work and the home stay.`,
+		opts: [][2]string{},
+		examples: []string{
+			"vmchamp features add docker",
+			"vmchamp features add myapp podman mise",
+		},
+	},
+	"features rm": {
+		usage: []string{"features rm [NAME | DIR] FEATURE..."},
+		about: `Remove features from the project. The next start applies it: a new
+machine, the files in /work and the home stay.`,
+		opts: [][2]string{},
+		examples: []string{
+			"vmchamp features rm docker",
+			"vmchamp features rm myapp podman mise",
 		},
 	},
 	"features new": {
@@ -371,13 +397,13 @@ when the editor closes. Built-in features cannot be edited.`,
 			"vmchamp features edit mytools",
 		},
 	},
-	"features rm": {
-		usage: []string{"features rm NAME"},
-		about: `Remove your feature, after asking. Projects that still use it fail
-to start until vmchamp setup drops it.`,
+	"features delete": {
+		usage: []string{"features delete NAME"},
+		about: `Delete your own feature, after asking. Projects that still have it
+fail to start until vmchamp features rm takes it out.`,
 		opts: [][2]string{},
 		examples: []string{
-			"vmchamp features rm mytools",
+			"vmchamp features delete mytools",
 		},
 	},
 	"features test": {
@@ -398,11 +424,11 @@ would, and show a table of the results.`,
 	},
 	"self config": {
 		usage: []string{
-			"self config [KEY [VALUE] | --unset KEY]",
+			"self config [KEY=VALUE... | KEY | --unset KEY]",
 			"self config edit",
 		},
-		about: `Show or change vmchamp's settings in ~/.config/vmchamp/config.
-Without KEY, list every key with its value.`,
+		about: `Show or change vmchamp's settings in ~/.config/vmchamp/config.toml.
+Without arguments, list every key with its value; KEY alone prints it.`,
 		cmds:  []string{"edit"},
 		descs: []string{"open the file in the editor"},
 		opts: [][2]string{
@@ -410,7 +436,7 @@ Without KEY, list every key with its value.`,
 		},
 		examples: []string{
 			"vmchamp self config",
-			"vmchamp self config user champ",
+			"vmchamp self config user=champ theme=dark",
 			"vmchamp self config --unset user",
 		},
 	},

@@ -20,6 +20,8 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
+	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 )
 
 // Timeouts of single commands; a test's whole run is bounded by the
@@ -124,14 +126,14 @@ func newMachine(t *testing.T, o machineOpts) *machine {
 
 func (m *machine) settings() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# vmchamp live test\nname=%s\ndistro=%s\nbackend=%s\n", m.name, m.distro.Name, m.engineBackend())
+	fmt.Fprintf(&b, "# vmchamp live test\nname = %q\ndistro = %q\nbackend = %q\n", m.name, m.distro.Name, m.engineBackend())
 	if m.backend == "vm" {
-		fmt.Fprintf(&b, "cpus=2\nmemory=%d\ndisk=10\nnested=%t\n", cfg.memMiB, m.nested)
+		fmt.Fprintf(&b, "cpus = 2\nmemory = %d\ndisk = 10\nnested = %t\n", cfg.memMiB, m.nested)
 	}
 	if m.network != "" {
-		fmt.Fprintf(&b, "network=%s\n", m.network)
+		fmt.Fprintf(&b, "network = %q\n", m.network)
 	}
-	fmt.Fprintf(&b, "ssh_agent=false\nclone=%t\ngit_name=vmchamp live\ngit_email=live@vmchamp.invalid\n", m.clone)
+	fmt.Fprintf(&b, "ssh_agent = false\nclone = %t\ngit_name = \"vmchamp live\"\ngit_email = \"live@vmchamp.invalid\"\n", m.clone)
 	return b.String()
 }
 
@@ -145,7 +147,7 @@ func (m *machine) engineBackend() string {
 }
 
 func (m *machine) settingsFile() string {
-	return filepath.Join(m.config, "vmchamp", "projects", m.key+".conf")
+	return filepath.Join(m.config, "vmchamp", "projects", m.key+".toml")
 }
 
 // rulesFile is the project's network rules (vmchamp filter's file).
@@ -158,24 +160,24 @@ func (m *machine) groupsFile() string {
 	return filepath.Join(m.config, "vmchamp", "groups")
 }
 
-// setSetting changes key in the settings file, as setup would.
+// setSetting changes key in the settings file to value (features by
+// commas), as setup would, without applying it.
 func (m *machine) setSetting(t testing.TB, key, value string) {
 	t.Helper()
 	b, err := os.ReadFile(m.settingsFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(string(b), "\n")
-	found := false
-	for i, l := range lines {
-		if strings.HasPrefix(l, key+"=") {
-			lines[i], found = key+"="+value, true
-		}
+	kind := tomlkv.String
+	switch key {
+	case "cpus", "memory", "disk":
+		kind = tomlkv.Int
+	case "nested", "balloon", "ssh_agent", "clone", "sudo":
+		kind = tomlkv.Bool
+	case "features":
+		kind = tomlkv.List
 	}
-	if !found {
-		lines = append(lines[:len(lines)-1], key+"="+value, "")
-	}
-	if err := os.WriteFile(m.settingsFile(), []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+	if err := os.WriteFile(m.settingsFile(), tomlkv.Set(b, key, tomlkv.Format(kind, value)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -190,6 +192,10 @@ func (m *machine) sshConf() string {
 	return filepath.Join(live.home, ".ssh", "vmchamp", m.name+".conf")
 }
 func (m *machine) vmName() string { return "vmchamp-" + m.name }
+
+// alias is m's ssh alias (NAME.vmchamp), rootAlias root's (root.NAME.vmchamp).
+func (m *machine) alias() string     { return runcfg.Alias(m.name) }
+func (m *machine) rootAlias() string { return runcfg.RootAlias(m.name) }
 func (m *machine) vmDir() string {
 	return filepath.Join(live.cache, "vmchamp", "vm", "machines", m.vmName())
 }
@@ -265,11 +271,14 @@ func (m *machine) must(t testing.TB, timeout time.Duration, args ...string) stri
 	return out
 }
 
-// start runs vmchamp start and checks that it worked: exit 0 and the
-// machine running (unattended status).
+// start runs vmchamp start --detach --yes (no terminal: no session, and
+// yes to what start would ask, as an old base rebuilt or an outdated
+// stopped machine replaced) and checks that it worked: exit 0 and the
+// machine running (unattended status). A test that wants start's
+// refusal of a question runs start --detach itself.
 func (m *machine) start(t testing.TB, timeout time.Duration) string {
 	t.Helper()
-	out := m.must(t, timeout, "start")
+	out := m.must(t, timeout, "start", "--detach", "--yes")
 	m.wantRunning(t, "start", out)
 	return out
 }
@@ -290,7 +299,7 @@ func (m *machine) ssh(t testing.TB, timeout time.Duration, cmd string) (string, 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-		"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", m.name, cmd)
+		"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", m.alias(), cmd)
 	c.Env = m.env
 	c.WaitDelay = 5 * time.Second
 	var out bytes.Buffer

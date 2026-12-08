@@ -114,7 +114,7 @@ func featureMachineStory(t *testing.T, b string, d *plan.Distro, base *string) {
 	}
 	if docker && d.Name == "alma8" {
 		m.setSetting(t, "features", strings.Join(features, ","))
-		out, err := m.run(t, time.Minute, "start")
+		out, err := m.run(t, time.Minute, "start", "--detach")
 		wantRefused(t, "start with podman and docker on alma8", out, err, "podman", "docker", "alma8")
 		if st := m.statusJSON(t); st.State != "none" {
 			t.Errorf("a machine (%s) after the refused start", st.State)

@@ -249,11 +249,11 @@ type Machine struct {
 	User     string // the user (the base's), who gets PubKey
 	PubKey   string // the only key ssh takes for User
 	Hostname string // Hostname
-	// RootPubKey is the only key ssh takes for root (ssh NAME.root);
+	// RootPubKey is the only key ssh takes for root (ssh root.NAME.vmchamp);
 	// "": none, root cannot log in.
 	RootPubKey string
 	// NoSudo: the user gets no sudo, nor another way to root (setting
-	// sudo no, sudoSetup); root is the host's only (ssh NAME.root).
+	// sudo no, sudoSetup); root is the host's only (ssh root.NAME.vmchamp).
 	NoSudo bool
 	// Kind is what the machine is (InfoKindVM, InfoKindContainer: its
 	// backend's engine.Kind), OwnKernel whether the kernel is its own (a
@@ -747,7 +747,7 @@ func CloneRepo() []string { return slices.Clone(cloneRepo) }
 func Hostname(p *project.Project) string { return strings.ReplaceAll(p.Name, "_", "-") }
 
 // bootStep locks sshd down to key logins of u and root (Setup installs
-// their keys; root's is the root key, ssh NAME.root, on the host only),
+// their keys; root's is the root key, ssh root.NAME.vmchamp, on the host only),
 // installs the units that make the host keys, set the hostname and
 // record a shutdown, and makes systemd the main process, which starts sshd (as root; you log
 // in as u).
@@ -771,7 +771,7 @@ func bootStep(d *Distro, u string) string {
 		`printf '%s\n' 'PasswordAuthentication no' '` + kbd + ` no' 'PermitRootLogin prohibit-password' "AllowUsers $u root" 'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' 'AcceptEnv ` + ui.ThemeEnv + `' > /etc/ssh/sshd_config.d/10-vmchamp.conf`,
 		// useradd leaves a locked password ("!"), which can make sshd refuse
 		// key logins; "*" means no password but not locked.
-		// Root's too: it logs in with its key (ssh NAME.root). An empty
+		// Root's too: it logs in with its key (ssh root.NAME.vmchamp). An empty
 		// password becomes none.
 		`sed -i "s/^$u:![^:]*:/$u:*:/; s/^$u::/$u:*:/; s/^root:![^:]*:/root:*:/; s/^root::/root:*:/" /etc/shadow`,
 		// The package may have made host keys: they would be every

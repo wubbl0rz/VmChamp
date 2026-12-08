@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,8 +37,8 @@ func TestMemTotal(t *testing.T) {
 }
 
 func TestSSHConfig(t *testing.T) {
-	c := SSHConfig(SSHHost{Alias: "proj-dev", User: "dev", Port: 2222, IdentityFile: "~/.ssh/id_ed25519"})
-	for _, want := range []string{"Host proj-dev\n", "Port 2222\n", "User dev\n", "IdentityFile \"~/.ssh/id_ed25519\"\n", "UserKnownHostsFile /dev/null\n"} {
+	c := SSHConfig(SSHHost{Name: "proj-dev", User: "dev", Port: 2222, IdentityFile: "~/.ssh/id_ed25519"})
+	for _, want := range []string{"Host proj-dev.vmchamp\n", "Port 2222\n", "User dev\n", "IdentityFile \"~/.ssh/id_ed25519\"\n", "UserKnownHostsFile /dev/null\n"} {
 		if !strings.Contains(c, want) {
 			t.Errorf("missing %q in:\n%s", want, c)
 		}
@@ -47,39 +48,68 @@ func TestSSHConfig(t *testing.T) {
 	}
 }
 
+// Every host of the entry ends in .vmchamp, none is the bare project
+// name: a project never shadows a real host of that name.
+func TestSSHConfigAliasSuffix(t *testing.T) {
+	if Alias("proj") != "proj.vmchamp" {
+		t.Errorf("Alias = %q", Alias("proj"))
+	}
+	c := SSHConfig(SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k", RootIdentityFile: "/r"})
+	var hosts []string
+	for _, l := range strings.Split(c, "\n") {
+		if h, ok := strings.CutPrefix(l, "Host "); ok {
+			hosts = append(hosts, h)
+		}
+	}
+	if want := []string{"proj.vmchamp", "open.proj.vmchamp", "root.proj.vmchamp"}; !slices.Equal(hosts, want) {
+		t.Errorf("hosts %q, want %q:\n%s", hosts, want, c)
+	}
+	// ssh itself: the bare name is not the machine.
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "proj.conf")
+	os.WriteFile(conf, []byte(c), 0o600)
+	out, err := exec.Command("ssh", "-G", "-F", conf, "proj").Output()
+	if err != nil {
+		t.Skipf("ssh -G: %v", err)
+	}
+	if strings.Contains(string(out), "\nport 2222\n") {
+		t.Errorf("ssh -G proj takes the machine's entry:\n%s", out)
+	}
+}
+
 // The editors' alias never forwards the agent, also where the user's own
 // alias does, and also against a "Host *" in the user's config after the
 // Include (ssh takes the first value it finds).
 func TestSSHConfigOpenAliasNoAgent(t *testing.T) {
 	for _, agent := range []bool{true, false} {
-		c := SSHConfig(SSHHost{Alias: "proj", User: "dev", Port: 2222, IdentityFile: "/k", ForwardAgent: agent})
+		c := SSHConfig(SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k", ForwardAgent: agent})
 		blocks := strings.Split(c, "\nHost ")
-		if len(blocks) != 3 || !strings.HasPrefix(blocks[1], "proj\n") || !strings.HasPrefix(blocks[2], "proj.open\n") {
-			t.Fatalf("agent %v: want blocks proj and proj.open:\n%s", agent, c)
+		if len(blocks) != 3 || !strings.HasPrefix(blocks[1], "proj.vmchamp\n") || !strings.HasPrefix(blocks[2], "open.proj.vmchamp\n") {
+			t.Fatalf("agent %v: want blocks proj and open.proj.vmchamp:\n%s", agent, c)
 		}
 		if got := strings.Contains(blocks[1], "ForwardAgent yes\n"); got != agent {
 			t.Errorf("agent %v: proj forwards: %v\n%s", agent, got, c)
 		}
 		if !strings.Contains(blocks[2], "  ForwardAgent no\n") || strings.Contains(blocks[2], "ForwardAgent yes") {
-			t.Errorf("agent %v: proj.open:\n%s", agent, c)
+			t.Errorf("agent %v: open.proj.vmchamp:\n%s", agent, c)
 		}
 		for _, want := range []string{"Port 2222\n", "User dev\n", "IdentityFile \"/k\"\n"} {
 			if !strings.Contains(blocks[2], want) {
-				t.Errorf("proj.open lacks %q", want)
+				t.Errorf("open.proj.vmchamp lacks %q", want)
 			}
 		}
 	}
-	if OpenAlias("proj") != "proj.open" {
+	if OpenAlias("proj") != "open.proj.vmchamp" {
 		t.Errorf("OpenAlias = %q", OpenAlias("proj"))
 	}
 	if _, err := exec.LookPath("ssh"); err != nil {
 		t.Skip("no ssh")
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "proj.conf"), []byte(SSHConfig(SSHHost{Alias: "proj", User: "dev", Port: 2222, ForwardAgent: true})), 0o600)
+	os.WriteFile(filepath.Join(dir, "proj.conf"), []byte(SSHConfig(SSHHost{Name: "proj", User: "dev", Port: 2222, ForwardAgent: true})), 0o600)
 	user := filepath.Join(dir, "config")
 	os.WriteFile(user, []byte("Include "+filepath.Join(dir, "*.conf")+"\nHost *\n  ForwardAgent yes\n"), 0o600)
-	for alias, want := range map[string]string{"proj": "yes", "proj.open": "no"} {
+	for alias, want := range map[string]string{"proj.vmchamp": "yes", "open.proj.vmchamp": "no"} {
 		out, err := exec.Command("ssh", "-G", "-F", user, alias).Output()
 		if err != nil {
 			t.Fatalf("ssh -G %s: %v", alias, err)
@@ -93,62 +123,62 @@ func TestSSHConfigOpenAliasNoAgent(t *testing.T) {
 	}
 }
 
-// NAME.root: root, the root key alone, never the agent, the machine's
+// root.NAME.vmchamp: root, the root key alone, never the agent, the machine's
 // route; ssh takes those values also against a "Host *" in the user's
 // config that forwards the agent and names other keys. No root key: no
-// NAME.root.
+// root.NAME.vmchamp.
 func TestSSHConfigRootAlias(t *testing.T) {
-	if RootAlias("proj") != "proj.root" {
+	if RootAlias("proj") != "root.proj.vmchamp" {
 		t.Errorf("RootAlias = %q", RootAlias("proj"))
 	}
-	if c := SSHConfig(SSHHost{Alias: "proj", User: "dev", Port: 2222, IdentityFile: "/k"}); strings.Contains(c, "proj.root") {
+	if c := SSHConfig(SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k"}); strings.Contains(c, "root.proj") {
 		t.Errorf("no root key, yet:\n%s", c)
 	}
 	pc := ProxyCommand("/bin/vmchamp", "ssh-stdio", "vmchamp-proj")
 	for _, h := range []SSHHost{
-		{Alias: "proj", User: "dev", Port: 2222, IdentityFile: "/k", RootIdentityFile: "/r", ForwardAgent: true},
-		{Alias: "proj", User: "dev", IdentityFile: "/k", RootIdentityFile: "/r", ProxyCommand: pc},
+		{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k", RootIdentityFile: "/r", ForwardAgent: true},
+		{Name: "proj", User: "dev", IdentityFile: "/k", RootIdentityFile: "/r", ProxyCommand: pc},
 	} {
 		c := SSHConfig(h)
 		blocks := strings.Split(c, "\nHost ")
-		if len(blocks) != 4 || !strings.HasPrefix(blocks[3], "proj.root\n") {
-			t.Fatalf("want blocks proj, proj.open, proj.root:\n%s", c)
+		if len(blocks) != 4 || !strings.HasPrefix(blocks[3], "root.proj.vmchamp\n") {
+			t.Fatalf("want blocks proj, open.proj.vmchamp, root.proj.vmchamp:\n%s", c)
 		}
 		root := blocks[3]
 		for _, want := range []string{"  User root\n", "  IdentityFile \"/r\"\n", "  IdentitiesOnly yes\n", "  ForwardAgent no\n"} {
 			if !strings.Contains(root, want) {
-				t.Errorf("proj.root lacks %q:\n%s", want, c)
+				t.Errorf("root.proj.vmchamp lacks %q:\n%s", want, c)
 			}
 		}
 		if strings.Contains(root, "/k\n") || strings.Contains(root, "User dev") || strings.Contains(blocks[1], "/r\n") || strings.Contains(blocks[2], "/r\n") {
 			t.Errorf("keys or users mixed up:\n%s", c)
 		}
 		if h.ProxyCommand != "" && !strings.Contains(root, "  ProxyCommand "+pc+"\n") {
-			t.Errorf("proj.root without the machine's route:\n%s", c)
+			t.Errorf("root.proj.vmchamp without the machine's route:\n%s", c)
 		}
 		if h.Port != 0 && !strings.Contains(root, "  Port 2222\n") {
-			t.Errorf("proj.root without the port:\n%s", c)
+			t.Errorf("root.proj.vmchamp without the port:\n%s", c)
 		}
 	}
 	if _, err := exec.LookPath("ssh"); err != nil {
 		t.Skip("no ssh")
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "proj.conf"), []byte(SSHConfig(SSHHost{Alias: "proj", User: "dev", Port: 2222, IdentityFile: "/k", RootIdentityFile: "/r", ForwardAgent: true})), 0o600)
+	os.WriteFile(filepath.Join(dir, "proj.conf"), []byte(SSHConfig(SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k", RootIdentityFile: "/r", ForwardAgent: true})), 0o600)
 	user := filepath.Join(dir, "config")
 	os.WriteFile(user, []byte("Include "+filepath.Join(dir, "*.conf")+"\nHost *\n  ForwardAgent yes\n  IdentityFile /mine\n"), 0o600)
-	out, err := exec.Command("ssh", "-G", "-F", user, "proj.root").Output()
+	out, err := exec.Command("ssh", "-G", "-F", user, "root.proj.vmchamp").Output()
 	if err != nil {
 		t.Fatalf("ssh -G: %v", err)
 	}
 	for _, want := range []string{"\nuser root\n", "\nforwardagent no\n", "\nidentitiesonly yes\n", "\nidentityfile /r\n", "\nport 2222\n"} {
 		if !strings.Contains(string(out), want) {
-			t.Errorf("ssh -G proj.root: want %q:\n%s", want, out)
+			t.Errorf("ssh -G root.proj.vmchamp: want %q:\n%s", want, out)
 		}
 	}
 	// ssh adds the IdentityFile of "Host *" too; IdentitiesOnly keeps the agent's keys out, /r comes first.
 	if i, j := strings.Index(string(out), "\nidentityfile /r\n"), strings.Index(string(out), "\nidentityfile /mine\n"); j >= 0 && j < i {
-		t.Errorf("ssh -G proj.root: /mine before /r:\n%s", out)
+		t.Errorf("ssh -G root.proj.vmchamp: /mine before /r:\n%s", out)
 	}
 }
 
@@ -161,7 +191,7 @@ func TestSSHConfigX11(t *testing.T) {
 		t.Skip("no ssh")
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "proj.conf"), []byte(SSHConfig(SSHHost{Alias: "proj", User: "dev", Port: 2222, IdentityFile: "/k", RootIdentityFile: "/r"})), 0o600)
+	os.WriteFile(filepath.Join(dir, "proj.conf"), []byte(SSHConfig(SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k", RootIdentityFile: "/r"})), 0o600)
 	user := filepath.Join(dir, "config")
 	os.WriteFile(user, []byte("Include "+filepath.Join(dir, "*.conf")+"\nHost *\n  ForwardX11Trusted yes\n"), 0o600)
 	userX := filepath.Join(dir, "configx")
@@ -169,12 +199,12 @@ func TestSSHConfigX11(t *testing.T) {
 	for _, c := range []struct {
 		config, alias, flag, x11, trusted string
 	}{
-		{user, "proj", "", "no", "no"},
-		{user, "proj", "-X", "yes", "no"},
-		{user, "proj", "-Y", "yes", "yes"},
-		{userX, "proj", "", "yes", "no"}, // the user's own choice
-		{userX, "proj.open", "", "no", "no"},
-		{userX, "proj.root", "", "no", "no"},
+		{user, "proj.vmchamp", "", "no", "no"},
+		{user, "proj.vmchamp", "-X", "yes", "no"},
+		{user, "proj.vmchamp", "-Y", "yes", "yes"},
+		{userX, "proj.vmchamp", "", "yes", "no"}, // the user's own choice
+		{userX, "open.proj.vmchamp", "", "no", "no"},
+		{userX, "root.proj.vmchamp", "", "no", "no"},
 	} {
 		args := []string{"-G", "-F", c.config}
 		if c.flag != "" {
@@ -220,7 +250,7 @@ func TestSSHConfigProxyCommand(t *testing.T) {
 	if want := `'/opt/my tools/vmchamp' ssh-stdio --engine unix:///run/docker.sock 'it'\''s%%'`; pc != want {
 		t.Errorf("ProxyCommand = %s\nwant           %s", pc, want)
 	}
-	c := SSHConfig(SSHHost{Alias: "proj", User: "dev", Port: 2222, IdentityFile: "/k", ProxyCommand: pc})
+	c := SSHConfig(SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k", ProxyCommand: pc})
 	if !strings.Contains(c, "  ProxyCommand "+pc+"\n") || strings.Contains(c, "HostName") || strings.Contains(c, "Port ") {
 		t.Errorf("entry:\n%s", c)
 	}
@@ -229,7 +259,7 @@ func TestSSHConfigProxyCommand(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "proj.conf")
 	os.WriteFile(path, []byte(c), 0o600)
-	out, err := exec.Command("ssh", "-G", "-F", path, "proj").Output()
+	out, err := exec.Command("ssh", "-G", "-F", path, "proj.vmchamp").Output()
 	if err != nil {
 		t.Fatalf("ssh -G: %v", err)
 	}
@@ -321,10 +351,10 @@ func TestSSHConfigPinned(t *testing.T) {
 	}
 	for _, agent := range []bool{false, true} {
 		dir := t.TempDir()
-		os.WriteFile(filepath.Join(dir, "proj.conf"), []byte(SSHConfig(SSHHost{Alias: "proj", User: "dev", Port: 2222, IdentityFile: "/k", ForwardAgent: agent})), 0o600)
+		os.WriteFile(filepath.Join(dir, "proj.conf"), []byte(SSHConfig(SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k", ForwardAgent: agent})), 0o600)
 		user := filepath.Join(dir, "config")
 		os.WriteFile(user, []byte("Include "+filepath.Join(dir, "*.conf")+"\nHost *\n  ForwardAgent yes\n  ProxyJump jump.example\n"), 0o600)
-		out, err := exec.Command("ssh", "-G", "-F", user, "proj").Output()
+		out, err := exec.Command("ssh", "-G", "-F", user, "proj.vmchamp").Output()
 		if err != nil {
 			t.Fatalf("ssh -G: %v", err)
 		}
@@ -345,7 +375,7 @@ func TestSSHConfigPinned(t *testing.T) {
 // quoted is refused.
 func TestSSHConfigPaths(t *testing.T) {
 	key := "/home/a b/50%d/k"
-	h := SSHHost{Alias: "proj", User: "dev", Port: 2222, IdentityFile: key, RootIdentityFile: "/r x/k", HostKeyAlias: "vmchamp-proj", KnownHostsFile: "/home/a b/50%d/proj.known_hosts"}
+	h := SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: key, RootIdentityFile: "/r x/k", HostKeyAlias: "vmchamp-proj", KnownHostsFile: "/home/a b/50%d/proj.known_hosts"}
 	if err := h.Check(); err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +387,7 @@ func TestSSHConfigPaths(t *testing.T) {
 		dir := t.TempDir()
 		conf := filepath.Join(dir, "c")
 		os.WriteFile(conf, []byte(c), 0o600)
-		out, err := exec.Command("ssh", "-G", "-F", conf, "proj").Output()
+		out, err := exec.Command("ssh", "-G", "-F", conf, "proj.vmchamp").Output()
 		// ssh -G shows IdentityFile before % expansion (doubled), UserKnownHostsFile after it.
 		if err != nil || !strings.Contains(string(out), "\nidentityfile /home/a b/50%%d/k\n") || !strings.Contains(string(out), "\nuserknownhostsfile /home/a b/50%d/proj.known_hosts\n") {
 			t.Errorf("ssh -G: %v\n%s", err, out)

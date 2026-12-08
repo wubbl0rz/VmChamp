@@ -176,12 +176,13 @@ func fromText(b engine.Base, verbose bool) string {
 // offerRebuild asks, before start uses ref's base image, whether to rebuild
 // it once it is older than baseMaxAge: yes builds it now (a machine of the
 // old one is then outdated, replaceReasons; it returns the new image's ID), no asks again at the next start,
-// w not before baseMaxAge has passed. Without a terminal, without a record
+// w not before baseMaxAge has passed; yes (start --yes) is the answer y,
+// without a terminal to ask (nor yes) an error names --yes. Without a record
 // of the base (an older vmchamp built it) or with m running, which a new
 // image would not reach, it only hints at vmchamp self rebuild. The
 // record is that of m's engine (machineBase), without m the newest of any
 // engine.
-func offerRebuild(ctx context.Context, t *ui.Task, cli func() (*engineConn, error), p *project.Project, s *settings.Settings, ref string, m *engine.Machine) (string, error) {
+func offerRebuild(ctx context.Context, t *ui.Task, cli func() (*engineConn, error), p *project.Project, s *settings.Settings, ref string, m *engine.Machine, yes bool) (string, error) {
 	var (
 		eng string
 		b   engine.Base
@@ -199,14 +200,20 @@ func offerRebuild(ctx context.Context, t *ui.Task, cli func() (*engineConn, erro
 	if !stale {
 		return "", nil
 	}
-	if !ok || !ui.Interactive() || (m != nil && m.Running()) {
+	if !ok || (m != nil && m.Running()) {
 		t.Hint("the image was built %s · %s for fresh packages", ui.Ago(built), ui.Cyan(rebuildCommand(s)))
 		return "", nil
 	}
 	q := fmt.Sprintf("The image was built %s. Rebuild it now with fresh packages?", ui.Ago(built))
-	a, err := askRebuild(ctx, t, q)
-	if err != nil {
-		return "", err
+	a := "y"
+	if !yes {
+		if !canAsk() {
+			return "", wouldAsk("start", q, "--yes")
+		}
+		var err error
+		if a, err = askRebuild(ctx, t, q); err != nil {
+			return "", err
+		}
 	}
 	switch a {
 	case "y":

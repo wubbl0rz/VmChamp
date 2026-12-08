@@ -950,7 +950,7 @@ func resizeVMState(dir string, s *vmState, sz Sizes, labels map[string]string) e
 }
 
 // RootKey is the host user's root key pair (project.KeysDir,
-// runcfg.EnsureRootKey), made on first use: ssh NAME.root logs in with
+// runcfg.EnsureRootKey), made on first use: ssh root.NAME.vmchamp logs in with
 // it, and so does vmchamp itself into a vm (vmTarget).
 func RootKey() (priv, pub string, err error) {
 	dir, err := project.KeysDir()

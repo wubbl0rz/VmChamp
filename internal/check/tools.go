@@ -29,7 +29,7 @@ func Tools(e *Env) Section {
 	if e != nil && e.Home != "" {
 		key = statKey(filepath.Join(runcfg.SSHDir(e.Home), "id_ed25519"))
 	}
-	// The root key (ssh NAME.root): $XDG_DATA_HOME, not the home.
+	// The root key (ssh root.NAME.vmchamp): $XDG_DATA_HOME, not the home.
 	root := keyState{}
 	if dir, err := project.KeysDir(); err == nil {
 		root = statKey(runcfg.RootKeyFile(dir))

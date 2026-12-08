@@ -20,8 +20,8 @@ Examples:
 ```
 
 `vmchamp skill` prints an [Agent Skill](https://agentskills.io) (a `SKILL.md`)
-for an agent on this host. It covers start, `ssh NAME` and `NAME.root`, stop and
-`vmchamp unattended status`, and what only you do (setup, features, network
+for an agent on this host. It covers start, `ssh NAME.vmchamp` and
+`ssh root.NAME.vmchamp`, stop and `vmchamp unattended status`, and what only you do (setup, features, network
 rules, rm). It matches this vmchamp: save it again after an upgrade.
 
 ```sh

@@ -31,9 +31,10 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"filter":   filterComplete,
 	"machines": func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, false) },
 	"scratch":  func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, true) },
-	"features": func(_ context.Context, w io.Writer, _ []string) { writeCands(w, featureCands(), "") },
+	"features": featuresComplete,
 	"help":     helpComplete,
 	"self":     selfComplete,
+	"setup":    setupComplete,
 }
 
 // machinesComplete writes the machine names (scratch: the scratch
@@ -159,7 +160,7 @@ func filterFlagNames(sub, gsub string) []string {
 	case "add":
 		names = []string{"top", "at", "note", "for", "verbose"}
 	case "blocked":
-		names = []string{"recent", "since", "kind", "follow", "clear"}
+		names = []string{"recent", "since", "kind", "follow", "clear", "yes"}
 	case "groups":
 		if gsub == "show" {
 			names = []string{"verbose"}

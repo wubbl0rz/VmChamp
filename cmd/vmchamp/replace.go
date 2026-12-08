@@ -189,9 +189,9 @@ type settleActions struct {
 	warn func(string)
 	// resize applies a resize to the stopped machine (resize.apply).
 	resize func(resize) error
-	// confirm asks whether to replace it (confirmReplace).
-	confirm     func(why []string) (bool, error)
-	interactive bool // a terminal to ask in (ui.Interactive)
+	// confirm asks whether to replace it (confirmReplace; without a
+	// terminal it is an error).
+	confirm func(why []string) (bool, error)
 }
 
 // settle decides what start does with p's machine m, why and rs its
@@ -199,10 +199,9 @@ type settleActions struct {
 // one is used as it is, with a note. A stopped one takes new sizes as it
 // is, without a question. If the backend refuses them (a refused resize
 // changes nothing, labels neither, so the next start tries again), that
-// is a reason to replace it as any other: with a terminal the replace
-// question decides, without one it stays and boots with its old sizes,
-// with a warning; as it does when it is kept, outdated, and the sizes
-// still fail.
+// is a reason to replace it as any other: the replace question decides
+// (declined, it boots with its old sizes, with a warning); as it does
+// when it is kept, outdated, and the sizes still fail.
 func settle(p *project.Project, m *engine.Machine, why []string, rs resize, replace bool, a settleActions) (bool, error) {
 	switch {
 	case m.Running() && len(why) > 0:
@@ -232,10 +231,6 @@ func settle(p *project.Project, m *engine.Machine, why []string, rs resize, repl
 		}
 		failed, rs = rs.failed(err), resize{}
 		why = []string{failed}
-		if !replace && !a.interactive {
-			a.warn(keptSizes(p, failed, false))
-			return false, nil
-		}
 	}
 	ok := replace
 	if !ok {
@@ -257,35 +252,16 @@ func settle(p *project.Project, m *engine.Machine, why []string, rs resize, repl
 		}
 	}
 	if failed != "" {
-		// Without a terminal confirm asked nothing.
-		a.warn(keptSizes(p, failed, a.interactive))
+		a.warn(keptSizes(p, failed))
 	}
 	return false, nil
 }
 
 // keptSizes says that p's stopped machine boots with its old sizes, as
-// failed (resize.failed), and how a new machine gets them; declined: the
-// replace question was answered no, in a terminal.
-func keptSizes(p *project.Project, failed string, declined bool) string {
-	if declined {
-		return fmt.Sprintf("%s keeps its old sizes: %s (a new machine applies them: answer yes at the next %s)", p.Name, failed, ui.Cyan("vmchamp start"))
-	}
-	return fmt.Sprintf("%s keeps its old sizes: %s · %s", p.Name, failed, recreateHint(p, false))
-}
-
-// recreateHint says which command replaces p's machine without asking,
-// also without a terminal (start --recreate, after stop if it runs), and
-// what of it stays.
-func recreateHint(p *project.Project, running bool) string {
-	stop, start := recreateCommands(p)
-	if running {
-		start = stop + " && " + start
-	}
-	stays := "the home stays"
-	if p.Dir != "" {
-		stays = "/work and the home stay"
-	}
-	return ui.Cyan(start) + " replaces it, " + stays
+// failed (resize.failed), and how a new machine gets them: the replace
+// question was answered no.
+func keptSizes(p *project.Project, failed string) string {
+	return fmt.Sprintf("%s keeps its old sizes: %s (a new machine applies them: answer yes at the next %s)", p.Name, failed, ui.Cyan("vmchamp start"))
 }
 
 // sizeChange is "key old → new unit"; "key new unit" without an old one.
@@ -369,16 +345,19 @@ func outdated(p *project.Project, why []string) string {
 
 // confirmReplace asks before a new VM replaces m, outdated for why: also
 // with the home on the host, Docker's data (plan.DataVolume, on the VM's
-// disk) and what was installed by hand go with it. Without a terminal to
-// ask, m stays.
-func confirmReplace(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, why []string) (bool, error) {
-	if !ui.Interactive() {
+// disk) and what was installed by hand go with it. yes (start --yes) is
+// the answer yes; without a terminal to ask (nor yes), an error names
+// --yes.
+func confirmReplace(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, why []string, yes bool) (bool, error) {
+	if yes {
+		return true, nil
+	}
+	q := fmt.Sprintf("%s is outdated (%s). Replace it? %s", p.Name, strings.Join(why, ", "), replaceLoss(p, m))
+	if !canAsk() {
 		// m is stopped (settle), or runs without an ssh port (replaceNoSSH).
-		t.Warn("%s is outdated (%s) · %s", p.Name, strings.Join(why, ", "), recreateHint(p, m.Running()))
-		return false, nil
+		return false, wouldAsk("start", q, "--yes")
 	}
 	defer t.Ask()()
-	q := fmt.Sprintf("%s is outdated (%s). Replace it? %s", p.Name, strings.Join(why, ", "), replaceLoss(p, m))
 	return ui.Confirm(ctx, stdin, os.Stdout, q, false)
 }
 

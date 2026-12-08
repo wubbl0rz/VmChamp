@@ -186,9 +186,10 @@ func selfRebuildVM(t *testing.T, m *machine) {
 			return r
 		}
 		before := builders()
-		out := m.must(t, cmdTimeout, "self", "repair")
-		// Its parts, by their labels.
-		wantWords(t, "self repair", out, "vm tools", "builder vm")
+		// It would ask to remove the builder: without a terminal it
+		// refuses, naming --yes, after its parts (by their labels).
+		out, err := m.run(t, cmdTimeout, "self", "repair")
+		wantRefused(t, "self repair without --yes", out, err, "vm tools", "builder vm", "--yes")
 		if after := builders(); len(before) == 0 || !slices.Equal(after, before) {
 			t.Errorf("repair (no --yes, no terminal) changed the builder: %q → %q", before, after)
 		}
@@ -248,7 +249,7 @@ func builderTaint(t *testing.T, m *machine, what, cmd, want string) string {
 		var out string
 		var err error
 		if what == "start" {
-			out, err = m.run(t, buildTimeout, "start")
+			out, err = m.run(t, buildTimeout, "start", "--detach", "--yes")
 		} else {
 			out, err = m.run(t, buildTimeout, "self", "rebuild", "debian")
 		}

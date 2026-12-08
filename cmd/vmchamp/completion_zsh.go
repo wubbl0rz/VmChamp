@@ -16,8 +16,8 @@ func zshCompletion(w io.Writer, cmds []compCommand) error {
 	b.WriteString(`#compdef vmchamp
 
 # The candidates in $1, lines of candidate, tab, description (as vmchamp
-# internal complete gives them), described and in their order; one ending in :
-# or / takes no space.
+# internal complete gives them), described and in their order; one ending in :,
+# / or = takes no space.
 _vmchamp_lines() {
   local -a lines sp nos
   local l c d r=1
@@ -28,7 +28,7 @@ _vmchamp_lines() {
     c=${c//\\/\\\\}
     c=${c//:/\\:}
     [[ -n $d ]] && c+=":$d"
-    if [[ ${l%%$'\t'*} == *[:/] ]]; then nos+=("$c"); else sp+=("$c"); fi
+    if [[ ${l%%$'\t'*} == *[:/=] ]]; then nos+=("$c"); else sp+=("$c"); fi
   done
   (( $#sp )) && _describe -V -t values value sp && r=0
   (( $#nos )) && _describe -V -t values value nos -S '' && r=0
@@ -88,8 +88,6 @@ _vmchamp() {
 				act := "_default"
 				if len(f.values) > 0 {
 					act = zshValues(f.values, c.descs)
-				} else if f.valueNames != "" {
-					act = "{_vmchamp_lines \"$(" + namesCommand(f.valueNames) + ")\"}"
 				}
 				spec += ":" + zshArgEscape(f.name) + ":" + act
 			}
@@ -100,9 +98,6 @@ _vmchamp() {
 		withNames := c.target || c.names != ""
 		if len(c.args) > 0 && !withNames {
 			fmt.Fprintf(&b, " \\\n            %s", shq.Quote("1: :"+zshValues(c.args, c.descs)))
-		}
-		if c.subNames != "" {
-			fmt.Fprintf(&b, " \\\n            %s", shq.Quote("2: :{_vmchamp_lines \"$("+namesCommand(c.subNames)+")\"}"))
 		}
 		if withNames {
 			// A word that looks like a path (with a /, or starting with .

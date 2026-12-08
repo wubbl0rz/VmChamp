@@ -412,29 +412,7 @@ func featureRows(s *Settings, h Host) []ui.Row {
 	if len(cs) == 0 {
 		return nil
 	}
-	set := func(a string) error {
-		fs, err := ParseFeatures(a)
-		if err != nil {
-			return err
-		}
-		for _, n := range fs {
-			if !slices.ContainsFunc(cs, func(c FeatureChoice) bool { return c.Name == n }) {
-				return fmt.Errorf("no feature %s", n)
-			}
-		}
-		try := &Settings{NoSudo: s.NoSudo, Backend: s.Backend, Distro: s.Distro, Nested: s.Nested, Features: strings.Join(fs, ",")}
-		if err := try.NoSudoConflict(h.GroupsOf); err != nil {
-			return err
-		}
-		if err := try.FeatureMisfit(h.RequiresOf); err != nil {
-			return err
-		}
-		if err := try.NestedContainersMisfit(h.RequiresOf, h.onEngineOf(s).EngineCaps); err != nil {
-			return err
-		}
-		s.Features = strings.Join(fs, ",")
-		return nil
-	}
+	set := func(a string) error { return s.setFeatures(h, a) }
 	kinds := []struct {
 		heading string
 		of      func(FeatureChoice) bool
@@ -471,6 +449,40 @@ func featureRows(s *Settings, h Host) []ui.Row {
 		Set:   set,
 		Sub:   sub,
 	}}
+}
+
+// setFeatures sets s's features to those a names (ParseFeatures: by
+// commas or spaces, none), all at once: each one of h's, or one s has
+// already (one of the user's removed since); together they must fit
+// (NoSudoConflict, FeatureMisfit, NestedContainersMisfit), else s
+// stays and the error says why. The form's typed features and setup
+// features=… both take it.
+func (s *Settings) setFeatures(h Host, a string) error {
+	fs, err := ParseFeatures(a)
+	if err != nil {
+		return err
+	}
+	for _, n := range fs {
+		if _, ok := h.RequiresOf(n); !ok && !slices.Contains(s.FeatureNames(), n) {
+			names := make([]string, len(h.Features))
+			for i, c := range h.Features {
+				names[i] = c.Name
+			}
+			return fmt.Errorf("no feature %s (there are: %s)", n, strings.Join(names, ", "))
+		}
+	}
+	try := &Settings{NoSudo: s.NoSudo, Backend: s.Backend, Distro: s.Distro, Nested: s.Nested, Features: strings.Join(fs, ",")}
+	if err := try.NoSudoConflict(h.GroupsOf); err != nil {
+		return err
+	}
+	if err := try.FeatureMisfit(h.RequiresOf); err != nil {
+		return err
+	}
+	if err := try.NestedContainersMisfit(h.RequiresOf, h.onEngineOf(s).EngineCaps); err != nil {
+		return err
+	}
+	s.Features = strings.Join(fs, ",")
+	return nil
 }
 
 // featureRow is feature c's row in the features' Sub: on or off, its

@@ -88,20 +88,20 @@ func TestProjectClipboard(t *testing.T) {
 	if argv, quiet, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" || quiet {
 		t.Errorf("no settings: %q %v %v", argv, quiet, err)
 	}
-	writeLog(t, path, "backend=container\nclipboard=no\n")
+	writeLog(t, path, "backend = \"container\"\nclipboard = \"no\"\n")
 	if _, _, err := projectClipboard(p, clip); !errors.Is(err, errCopyOff) ||
 		!strings.Contains(err.Error(), "copying into the host's clipboard is off for this project (setting clipboard, vmchamp setup on the host)") {
 		t.Errorf("clipboard=no: %v", err)
 	}
-	writeLog(t, path, "backend=container\nclipboard=quiet\n")
+	writeLog(t, path, "backend = \"container\"\nclipboard = \"quiet\"\n")
 	if argv, quiet, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" || !quiet {
 		t.Errorf("clipboard=quiet: %q %v %v", argv, quiet, err)
 	}
-	writeLog(t, path, "backend=container\nclipboard=yes\n")
+	writeLog(t, path, "backend = \"container\"\nclipboard = \"yes\"\n")
 	if argv, quiet, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" || quiet {
 		t.Errorf("clipboard=yes: %q %v %v", argv, quiet, err)
 	}
-	writeLog(t, path, "backend=container\nclipboard=maybe\n")
+	writeLog(t, path, "backend = \"container\"\nclipboard = \"maybe\"\n")
 	if _, _, err := projectClipboard(p, clip); err == nil {
 		t.Error("unreadable settings: no error")
 	}

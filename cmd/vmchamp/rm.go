@@ -27,8 +27,8 @@ import (
 // project than the current directory's or a scratch machine, when it has
 // a machine (running or stopped), or a home kept on the host. It returns
 // whether to go on, and the home to delete ("" for none). Without a
-// terminal it refuses, unless only the home is at stake: that stays.
-// yes (rm --yes) is the answer yes, asked or not: all of it goes.
+// terminal it refuses (wouldAsk). yes (rm --yes) is the answer yes,
+// asked or not: all of it goes.
 func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, yes bool) (bool, string, error) {
 	var why []string
 	if other := otherProject(p); other != "" {
@@ -51,13 +51,6 @@ func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 	if yes {
 		return true, home, nil
 	}
-	if !ui.Interactive() {
-		if len(why) == 1 && home != "" {
-			return true, "", nil
-		}
-		return false, "", fmt.Errorf("%s: run rm in a terminal to confirm, or rm --yes", strings.Join(why, "; "))
-	}
-	defer t.Ask()()
 	q := strings.Join(why, ". ") + ". Remove it?"
 	if m != nil && home == "" {
 		if p.Dir == "" {
@@ -66,6 +59,10 @@ func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 			q += " Everything outside /work is lost"
 		}
 	}
+	if !canAsk() {
+		return false, "", wouldAsk("rm", q, "--yes")
+	}
+	defer t.Ask()()
 	ok, err := ui.Confirm(ctx, stdin, os.Stdout, q, false)
 	if !ok {
 		home = ""
@@ -100,8 +97,8 @@ func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool) {
 
 // rmLeftovers deletes what check.FindLeftovers finds that is gone: for
 // sure without asking, what may only look gone (Leftover.Unsure) after
-// asking; p, the current project, stays.
-func rmLeftovers(ctx context.Context, p *project.Project, home string, force bool) error {
+// asking (yes: without); p, the current project, stays.
+func rmLeftovers(ctx context.Context, p *project.Project, home string, force, yes bool) error {
 	mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
 	defer cancel()
 	ms, msErr, _ := installedMachines(mctx)
@@ -119,14 +116,15 @@ func rmLeftovers(ctx context.Context, p *project.Project, home string, force boo
 		fmt.Println("no leftovers")
 		return nil
 	}
-	return removeLeftovers(ctx, ls, ui.Interactive(), stdin, os.Stdout)
+	return removeLeftovers(ctx, ls, yes, canAsk(), stdin, os.Stdout)
 }
 
 // removeLeftovers removes ls for rmLeftovers: those gone for sure
 // without asking, as rm --all; those that may only look gone
-// (Leftover.Unsure) if interactive and the user says so on in and out,
-// else they are kept.
-func removeLeftovers(ctx context.Context, ls []check.Leftover, interactive bool, in *bufio.Reader, out io.Writer) error {
+// (Leftover.Unsure) if yes, or if interactive and the user says so on
+// in and out. Without a terminal or yes it removes nothing: an error
+// names --yes (wouldAsk).
+func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive bool, in *bufio.Reader, out io.Writer) error {
 	var sure, ask []check.Leftover
 	for _, l := range ls {
 		if l.Unsure != "" {
@@ -135,27 +133,27 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, interactive bool,
 			sure = append(sure, l)
 		}
 	}
+	if len(ask) > 0 && !yes && !interactive {
+		var what []string
+		for _, l := range ask {
+			what = append(what, ui.Clean(l.Label)+" ("+ui.Clean(l.Unsure)+")")
+		}
+		return wouldAsk("rm --leftovers", "remove "+strings.Join(what, ", ")+", not found but maybe not gone?", "--yes")
+	}
 	for _, l := range sure {
 		fmt.Fprintf(out, "    %s: %s\n", ui.Bold(ui.Clean(l.Label)), ui.Clean(l.Detail))
 	}
-	if len(ask) > 0 {
-		if !interactive {
-			for _, l := range ask {
-				fmt.Fprintf(out, "kept %s: %s (no terminal to ask)\n", ui.Clean(l.Label), ui.Clean(l.Unsure))
-			}
+	if len(ask) > 0 && !yes {
+		fmt.Fprintln(out, "not found, but maybe not gone:")
+		for _, l := range ask {
+			fmt.Fprintf(out, "    %s: %s\n", ui.Bold(ui.Clean(l.Label)), ui.Clean(l.Detail))
+		}
+		ok, err := ui.Confirm(ctx, in, out, "remove them? Their homes on the host go too", false)
+		if err != nil {
+			return err
+		}
+		if !ok {
 			ask = nil
-		} else {
-			fmt.Fprintln(out, "not found, but maybe not gone:")
-			for _, l := range ask {
-				fmt.Fprintf(out, "    %s: %s\n", ui.Bold(ui.Clean(l.Label)), ui.Clean(l.Detail))
-			}
-			ok, err := ui.Confirm(ctx, in, out, "remove them? Their homes on the host go too", false)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				ask = nil
-			}
 		}
 	}
 	gone := append(sure, ask...)
@@ -183,10 +181,6 @@ func rm(ctx context.Context, args []string) error {
 	if *all && fl.NArg() > 0 || *leftovers && fl.NArg() > 1 {
 		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
 	}
-	if *yes && (*all || *leftovers) {
-		// Those ask only where a project may just look gone: no --yes.
-		commandError(fl.Name(), "--yes is not for --all or --leftovers")
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -197,10 +191,10 @@ func rm(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		return rmLeftovers(ctx, p, home, *force)
+		return rmLeftovers(ctx, p, home, *force, *yes)
 	}
 	if *all {
-		return rmAll(ctx, home, *force)
+		return rmAll(ctx, home, *force, *yes)
 	}
 	args = fl.Args()
 	if len(args) == 0 {
@@ -325,10 +319,12 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 // rmAll is rm --all: of every project and scratch machine that has
 // no machine (a stopped one counts as one) it deletes all, as rm would:
 // without asking if the directory is gone or for a scratch machine, after
-// asking (once for all) if the directory is still there. Those with a
+// asking (once for all; yes: rm --all --yes, without) if the directory
+// is still there, or it may only look gone. Without a terminal or yes
+// that question is an error (wouldAsk), before anything goes. Those with a
 // machine stay. What projects share, the builder VM, the base disks and
 // their record, and the base images, goes only if no machine is left.
-func rmAll(ctx context.Context, home string, force bool) error {
+func rmAll(ctx context.Context, home string, force, yes bool) error {
 	task := ui.NewTask("rm --all", time.Now())
 	defer task.Stop()
 	engine.SetLockOwner("rm --all")
@@ -376,30 +372,30 @@ func rmAll(ctx context.Context, home string, force bool) error {
 			sure = append(sure, l)
 		}
 	}
-	if len(ask) > 0 {
-		if !ui.Interactive() {
+	if len(ask) > 0 && !yes {
+		if !canAsk() {
+			var what []string
 			for _, l := range ask {
-				kept = append(kept, l.Label+" (no terminal to ask)")
+				what = append(what, ui.Clean(l.Label))
 			}
-			ask = nil
-		} else {
-			resume := task.Ask()
-			fmt.Println("rm --all removes:")
-			for _, l := range ask {
-				fmt.Printf("    %s: %s\n", ui.Bold(ui.Clean(l.Label)), ui.Clean(l.Detail))
-			}
-			if len(kept) > 0 {
-				fmt.Println(ui.Dim("kept, they have a machine (or as noted): " + strings.Join(kept, ", ")))
-			}
-			ok, err := ui.Confirm(ctx, stdin, os.Stdout, "remove them? Their homes on the host go too", false)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				ask = nil
-			}
-			resume()
+			return wouldAsk("rm --all", "remove "+strings.Join(what, ", ")+"? Their homes on the host go too", "--yes")
 		}
+		resume := task.Ask()
+		fmt.Println("rm --all removes:")
+		for _, l := range ask {
+			fmt.Printf("    %s: %s\n", ui.Bold(ui.Clean(l.Label)), ui.Clean(l.Detail))
+		}
+		if len(kept) > 0 {
+			fmt.Println(ui.Dim("kept, they have a machine (or as noted): " + strings.Join(kept, ", ")))
+		}
+		ok, err := ui.Confirm(ctx, stdin, os.Stdout, "remove them? Their homes on the host go too", false)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			ask = nil
+		}
+		resume()
 	}
 
 	task.Phase("removing")
@@ -501,7 +497,7 @@ func keepContainers(ls []check.Leftover) (rest []check.Leftover, kept []string) 
 // dockerSettings tells whether path is a settings file of the container
 // backend.
 func dockerSettings(path string) bool {
-	if !strings.HasSuffix(path, ".conf") {
+	if !strings.HasSuffix(path, project.SettingsExt) {
 		return false
 	}
 	s, err := settings.Load(path)
@@ -511,7 +507,7 @@ func dockerSettings(path string) bool {
 // anyDockerSettings tells whether a settings file in dir (project.SettingsDir)
 // is of the container backend: a machine of it would be a container.
 func anyDockerSettings(dir string) bool {
-	confs, _ := filepath.Glob(filepath.Join(dir, "*.conf"))
+	confs, _ := filepath.Glob(filepath.Join(dir, "*"+project.SettingsExt))
 	return slices.ContainsFunc(confs, dockerSettings)
 }
 
