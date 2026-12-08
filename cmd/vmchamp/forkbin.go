@@ -252,7 +252,7 @@ func forkInstall(ctx context.Context, w io.Writer, host string, yes bool, ask fu
 	fmt.Fprintf(w, "installed vmchamp %s on %s as %s\n", version.String(), host, forkBinShown)
 	if login := res["login"]; login != path {
 		if login == "" {
-			ui.Hint(w, "%s is not on %s's PATH: there, add it in ~/.profile (or your shell's): export PATH=\"$HOME/.local/bin:$PATH\"", "~/.local/bin", host)
+			ui.Problem(w, ui.KindHint, "~/.local/bin is not in your PATH on "+host+"; better add it to your shell's config there:", `export PATH="$HOME/.local/bin:$PATH"`)
 		} else {
 			ui.Hint(w, "a login shell on %s finds %s first, not %s", host, login, forkBinShown)
 		}
@@ -280,4 +280,42 @@ func (c *countReader) Read(b []byte) (int, error) {
 		c.on(c.n)
 	}
 	return n, err
+}
+
+// notFoundFilter passes ssh's stderr on to w a line at a time, without
+// the shell's "vmchamp: not found" (or "command not found") line: fork
+// says itself that vmchamp is missing there and offers to install it.
+type notFoundFilter struct {
+	w   io.Writer
+	buf []byte
+}
+
+func (f *notFoundFilter) Write(b []byte) (int, error) {
+	f.buf = append(f.buf, b...)
+	for {
+		i := bytes.IndexByte(f.buf, '\n')
+		if i < 0 {
+			return len(b), nil
+		}
+		line := f.buf[:i+1]
+		if !notFoundLine(string(line)) {
+			if _, err := f.w.Write(line); err != nil {
+				return len(b), err
+			}
+		}
+		f.buf = f.buf[i+1:]
+	}
+}
+
+// Flush writes what is left without a newline.
+func (f *notFoundFilter) Flush() {
+	if len(f.buf) > 0 && !notFoundLine(string(f.buf)) {
+		f.w.Write(f.buf)
+	}
+	f.buf = nil
+}
+
+func notFoundLine(l string) bool {
+	l = strings.TrimSpace(l)
+	return strings.Contains(l, "vmchamp") && (strings.HasSuffix(l, ": not found") || strings.HasSuffix(l, ": command not found") || strings.HasSuffix(l, "Command not found."))
 }

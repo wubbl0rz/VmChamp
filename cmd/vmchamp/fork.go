@@ -164,7 +164,8 @@ func forkCmd(ctx context.Context, args []string) error {
 func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src *forkSrc, start time.Time) (fork.Reply, error) {
 	remote := shq.Quote(vmchamp) + " internal fork-receive"
 	cmd := exec.CommandContext(ctx, "ssh", "-T", "-o", "ServerAliveInterval=15", "--", host, remote)
-	cmd.Stderr = os.Stderr
+	stderr := &notFoundFilter{w: os.Stderr}
+	cmd.Stderr = stderr
 	in, err := cmd.StdoutPipe()
 	if err != nil {
 		return fork.Reply{}, err
@@ -193,6 +194,7 @@ func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src
 	})
 	out.Close()
 	werr := cmd.Wait()
+	stderr.Flush()
 	if task != nil {
 		task.Stop()
 	}

@@ -166,7 +166,7 @@ func TestForkInstall(t *testing.T) {
 		t.Errorf("a dev build not said: %q", k.qs[0])
 	}
 	out := w.String()
-	for _, want := range []string{"installed vmchamp " + version.String() + " on me@desktop as ~/.local/bin/vmchamp", "~/.local/bin is not on me@desktop's PATH", `export PATH="$HOME/.local/bin:$PATH"`} {
+	for _, want := range []string{"installed vmchamp " + version.String() + " on me@desktop as ~/.local/bin/vmchamp", "~/.local/bin is not in your PATH on me@desktop; better add it to your shell's config there:", `export PATH="$HOME/.local/bin:$PATH"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
@@ -353,5 +353,19 @@ func TestGoArch(t *testing.T) {
 	}
 	if goOS("Darwin") != "darwin" || goOS("Linux") != "linux" {
 		t.Error("goOS")
+	}
+}
+
+// TestForkNotFoundFilter: the shell's "vmchamp: not found" line of the
+// first try is not shown; other ssh messages are, whole.
+func TestForkNotFoundFilter(t *testing.T) {
+	var b strings.Builder
+	f := &notFoundFilter{w: &b}
+	for _, c := range []string{"/bin/sh: 1: vmc", "hamp: not found\nWarning: Permanently added 'desktop'\n", "bash: line 1: vmchamp: command not found\n", "vmchamp: Command not found.\n", "tail"} {
+		f.Write([]byte(c))
+	}
+	f.Flush()
+	if got, want := b.String(), "Warning: Permanently added 'desktop'\ntail"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
