@@ -217,8 +217,8 @@ Ask first. The shared image stays.`,
 	},
 	"move": {
 		usage: []string{"move [options] (NAME | DIR) NEWDIR"},
-		about: `Move a project directory with its settings, rules, home and logs.
-Stop the machine first; the next start rebuilds it.`,
+		about: `EXPERIMENTAL: move a project directory with its settings, rules, home
+and logs. Stop the machine first; the next start rebuilds it.`,
 		examples: []string{
 			"vmchamp move ~/old/app ~/src/app",
 			"vmchamp move myapp ~/src/myapp",

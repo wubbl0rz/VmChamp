@@ -1,14 +1,17 @@
-# vmchamp move
+# vmchamp move (experimental)
 
 Move a project directory and what vmchamp keeps of it.
+
+> [!CAUTION]
+> Experimental: it works, but rough edges remain; please report problems.
 
 ## Usage
 
 ```text
 Usage: vmchamp move [options] (NAME | DIR) NEWDIR
 
-Move a project directory with its settings, rules, home and logs.
-Stop the machine first; the next start rebuilds it.
+EXPERIMENTAL: move a project directory with its settings, rules, home
+and logs. Stop the machine first; the next start rebuilds it.
 
 Options:
   -y, --yes   do not ask

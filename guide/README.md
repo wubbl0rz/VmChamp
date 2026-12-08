@@ -7,7 +7,7 @@ One page per command: its `--help` output, then the details.
 - [stop](stop.md): stop the machine; its disk stays
 - [pull](pull.md): fetch a cloned machine's branches into the project
 - [rm](rm.md): remove the machine and what vmchamp keeps of the project
-- [move](move.md): move a project directory and what vmchamp keeps of it
+- [move](move.md) (experimental): move a project directory and its data
 - [ls](ls.md): list all machines
 - [status](status.md): show the machine, its settings and its problems
 - [self](self.md): check the host, change settings, upgrade vmchamp

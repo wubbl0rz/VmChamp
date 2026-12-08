@@ -9,7 +9,7 @@ Commands:
   stop         stop the machine; its disk stays
   pull         fetch a cloned machine's branches into the project
   rm           remove the machine and what vmchamp keeps of the project
-  move         move a project directory and what vmchamp keeps of it
+  move         move a project directory and its data (experimental)
   ls           list all machines
   status       show the machine, its settings and its problems
   self         check the host, change settings, upgrade vmchamp

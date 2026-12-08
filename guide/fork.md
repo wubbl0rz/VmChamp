@@ -3,7 +3,7 @@
 Copy the project to another host over ssh.
 
 > [!CAUTION]
-> Experimental: it works, but rough edges remain; please report problems.
+> Experimental: it works, but rough edges remain.
 
 ## Usage
 
