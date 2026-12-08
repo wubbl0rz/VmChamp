@@ -25,7 +25,8 @@ home): vmchamp rm removes that one first.
 vmchamp start in a directory with no project asks whether to take
 over a project whose directory is not there any more and had the
 same name (its last element: ~/old/app and ~/src/app). It asks only
-when there is exactly one such project, and only in a terminal; one
-that may only look gone (its drive not mounted) it asks about with
-that said. Without a terminal, or with several, it names the vmchamp
-move that does it.
+when there is exactly one such project, and only in a terminal.
+Without a terminal, or with several, it names the vmchamp move that
+does it. A mv that renamed the directory too gets no question: when
+exactly one project's directory is gone, whatever its name, a hint
+names the vmchamp move that takes it over.

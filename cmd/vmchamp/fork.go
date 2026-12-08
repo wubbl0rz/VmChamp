@@ -150,7 +150,7 @@ func forkCmd(ctx context.Context, args []string) error {
 	}
 	var task *ui.Task
 	total := src.bytes()
-	r, err := fork.Send(in, out, src.m, src.trees, func(r fork.Reply) {
+	r, err := fork.Send(in, out, src.m, host, src.trees, func(r fork.Reply) {
 		task = ui.NewTask(p.Name, start)
 		for _, n := range r.Notes {
 			task.Print(func(w io.Writer) { fmt.Fprintln(w, ui.Dim(host+": "+n)) })
@@ -368,7 +368,6 @@ func (f *forkSrc) show(w io.Writer, to string) {
 // and stdout the stream. Its errors go back in the stream (the source
 // prints them): not again on stderr.
 func forkReceive(ctx context.Context, args []string) error {
-	host, _ := os.Hostname()
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -380,7 +379,7 @@ func forkReceive(ctx context.Context, args []string) error {
 		return ms, errors.Join(err, cerr)
 	}
 	err = fork.Receive(os.Stdin, os.Stdout, version.String(), func(m *fork.Manifest) (*fork.Place, error) {
-		return forkPlace(m, host, home, machines)
+		return forkPlace(m, home, machines)
 	})
 	if err != nil {
 		os.Exit(1)
@@ -388,9 +387,12 @@ func forkReceive(ctx context.Context, args []string) error {
 	return nil
 }
 
-// forkPlace is where m goes on this host, whose name is host and whose
-// user's home is home; machines lists the machines here.
-func forkPlace(m *fork.Manifest, host, home string, machines func() ([]engine.Machine, error)) (*fork.Place, error) {
+// forkPlace is where m goes on this host, whose user's home is home;
+// machines lists the machines here. Its messages name this host
+// fork.TargetMark, which the source says as the user named it (not
+// this host's own name).
+func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine, error)) (*fork.Place, error) {
+	host := fork.TargetMark
 	if !project.ValidName(m.Name) {
 		return nil, fmt.Errorf("%q is not a machine name", m.Name)
 	}
@@ -444,8 +446,8 @@ func forkPlace(m *fork.Manifest, host, home string, machines func() ([]engine.Ma
 	}
 	slices.Sort(pl.There)
 	if m.User != "" && m.User != p.User {
-		pl.Notes = append(pl.Notes, fmt.Sprintf("the machine user here is %s, not %s: the home is mounted at /home/%s, paths in it that name /home/%s stay as they are (vmchamp self config user=%s before the first start keeps %s)",
-			p.User, m.User, p.User, m.User, m.User, m.User))
+		pl.Notes = append(pl.Notes, fmt.Sprintf("the machine user here is %s, not %s: the home is mounted at /home/%s, paths in it that name /home/%s stay as they are. vmchamp self config user %s makes %s the user of every machine here: the first start of %s builds its machine so, and the next start of each other machine asks to replace it",
+			p.User, m.User, p.User, m.User, m.User, m.User, m.Name))
 	}
 	pl.RulesErrors = func(rules string, add []egress.Group, features map[string]string) []error {
 		return forkRulesErrors(rules, s, pl.GroupsFile, pl.FeaturesDir, add, features)

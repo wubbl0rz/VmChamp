@@ -108,7 +108,7 @@ func forkRun(t *testing.T, src *forkSrc, te forkEnv, machines []engine.Machine) 
 	done := make(chan error, 1)
 	go func() {
 		err := fork.Receive(toT, fromT, "test", func(m *fork.Manifest) (*fork.Place, error) {
-			return forkPlace(m, "target", te.home, func() ([]engine.Machine, error) { return machines, nil })
+			return forkPlace(m, te.home, func() ([]engine.Machine, error) { return machines, nil })
 		})
 		toT.CloseWithError(errors.New("target gone"))
 		fromT.Close()
@@ -116,7 +116,7 @@ func forkRun(t *testing.T, src *forkSrc, te forkEnv, machines []engine.Machine) 
 	}()
 	var notes []string
 	m := *src.m
-	r, err := fork.Send(toS, fromS, &m, src.trees, func(r fork.Reply) { notes = r.Notes }, nil)
+	r, err := fork.Send(toS, fromS, &m, "me@target", src.trees, func(r fork.Reply) { notes = r.Notes }, nil)
 	fromS.Close()
 	<-done
 	return r, notes, err
@@ -199,6 +199,10 @@ func TestForkInProcess(t *testing.T) {
 	if !errors.As(err, &re) || re.Fix != "vmchamp rm "+dir || !strings.Contains(re.Msg, "(its home, rules, settings)") {
 		t.Fatalf("again: %v", err)
 	}
+	// The target as the user named it (Send's), not its own host name.
+	if !strings.HasPrefix(re.Msg, "me@target has the project app already") || strings.Contains(re.Msg, fork.TargetMark) {
+		t.Errorf("names the target %q", re.Msg)
+	}
 	if e := forkError(err, nil, "me@target", "vmchamp").Error(); !strings.HasSuffix(e, ": vmchamp rm "+dir+" · on me@target") {
 		t.Errorf("as the source says it: %q", e)
 	}
@@ -228,7 +232,7 @@ func TestForkPlaceMachines(t *testing.T) {
 		{"scratch", map[string]string{engine.ScratchLabel: "true"}, nil, "scratch"},
 	} {
 		ms := []engine.Machine{{Name: "vmchamp-app", State: "exited", Labels: c.labels}}
-		pl, err := forkPlace(src.m, "target", te.home, func() ([]engine.Machine, error) { return ms, nil })
+		pl, err := forkPlace(src.m, te.home, func() ([]engine.Machine, error) { return ms, nil })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -244,7 +248,7 @@ func TestForkPlaceMachines(t *testing.T) {
 	other := project.At("/srv/other")
 	other.Name = "app"
 	saveAs(t, other)
-	pl, err := forkPlace(src.m, "target", te.home, func() ([]engine.Machine, error) { return nil, errors.New("engine down") })
+	pl, err := forkPlace(src.m, te.home, func() ([]engine.Machine, error) { return nil, errors.New("engine down") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,18 +258,18 @@ func TestForkPlaceMachines(t *testing.T) {
 	// Another machine user there: a note, nothing refused for it.
 	m := *src.m
 	m.User = "bob"
-	if pl, _ = forkPlace(&m, "target", te.home, func() ([]engine.Machine, error) { return nil, nil }); !strings.Contains(strings.Join(pl.Notes, "\n"), "the machine user here is champ, not bob") {
+	if pl, _ = forkPlace(&m, te.home, func() ([]engine.Machine, error) { return nil, nil }); !strings.Contains(strings.Join(pl.Notes, "\n"), "the machine user here is champ, not bob: the home is mounted at /home/champ, paths in it that name /home/bob stay as they are. vmchamp self config user bob makes bob the user of every machine here: the first start of app builds its machine so, and the next start of each other machine asks to replace it") {
 		t.Errorf("user notes %v", pl.Notes)
 	}
 	// Settings that do not read there; a directory that cannot be one.
 	m = *src.m
 	m.Settings = "backend=container\nnew_key=1\n"
-	if _, err := forkPlace(&m, "target", te.home, nil); err == nil || !strings.Contains(err.Error(), "the settings do not fit target") {
+	if _, err := forkPlace(&m, te.home, nil); err == nil || !strings.Contains(err.Error(), "the settings do not fit "+fork.TargetMark) {
 		t.Errorf("settings: %v", err)
 	}
 	m = *src.m
 	m.Dir = "~"
-	if _, err := forkPlace(&m, "target", te.home, nil); err == nil {
+	if _, err := forkPlace(&m, te.home, nil); err == nil {
 		t.Error("the home as the project's directory")
 	}
 }

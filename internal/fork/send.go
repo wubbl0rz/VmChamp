@@ -12,12 +12,13 @@ import (
 var ErrNoReceiver = errors.New("no answer from vmchamp on the target")
 
 // Send is the source's end: it sends m to the target (out: what the
-// target reads; in: what it answers), and after the target's ok
+// target reads; in: what it answers; target: its name as the user gave
+// it, for the messages), and after the target's ok
 // (onPlan sees its notes first) each of m.Parts from its dir in trees
 // (part name → dir), and returns the target's last reply. A refusal is
 // a *RemoteError. progress, if not nil, gets the bytes of all parts
 // sent so far.
-func Send(in io.Reader, out io.Writer, m *Manifest, trees map[string]string, onPlan func(Reply), progress func(int64)) (Reply, error) {
+func Send(in io.Reader, out io.Writer, m *Manifest, target string, trees map[string]string, onPlan func(Reply), progress func(int64)) (Reply, error) {
 	br := asBuffered(in)
 	m.Proto = Proto
 	for _, pt := range m.Parts {
@@ -31,7 +32,7 @@ func Send(in io.Reader, out io.Writer, m *Manifest, trees map[string]string, onP
 	if err := writeLine(out, m); err != nil {
 		return Reply{}, err
 	}
-	r, err := reply(br)
+	r, err := reply(br, target)
 	if err != nil {
 		return r, err
 	}
@@ -39,7 +40,7 @@ func Send(in io.Reader, out io.Writer, m *Manifest, trees map[string]string, onP
 		onPlan(r)
 	}
 	if len(m.Parts) == 0 {
-		return reply(br)
+		return reply(br, target)
 	}
 	// The target's last answer may come while a part still goes (it
 	// failed, or is gone): then sending stops, out is closed if it can
@@ -55,7 +56,7 @@ func Send(in io.Reader, out io.Writer, m *Manifest, trees map[string]string, onP
 		}
 	}
 	go func() {
-		r, err := reply(br)
+		r, err := reply(br, target)
 		last <- answer{r, err}
 		if err != nil {
 			closeOut()
@@ -85,7 +86,10 @@ func Send(in io.Reader, out io.Writer, m *Manifest, trees map[string]string, onP
 		if errors.As(a.err, &re) {
 			return a.r, a.err
 		}
-		return Reply{}, fmt.Errorf("the connection broke while the %s went (%v); the target keeps nothing of it, fork again", partWords(pt.Name), ew.err)
+		// Not ew.err itself (a pipe's "file already closed"): no
+		// news to the user. A receiver that ended on its own removed
+		// what came; one killed hard could not.
+		return Reply{}, &BrokeError{Part: pt.Name, Target: target, Err: ew.err}
 	}
 	a := <-last
 	return a.r, a.err
@@ -105,8 +109,23 @@ func (e *errWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// reply reads the target's answer: an error unless it is ok.
-func reply(br io.Reader) (Reply, error) {
+// BrokeError: the connection broke while Part went, with no answer
+// from Target; Err is the write's error (for a log, not the user).
+type BrokeError struct {
+	Part, Target string
+	Err          error
+}
+
+func (e *BrokeError) Error() string {
+	return fmt.Sprintf("the connection broke while the %s went: fork again (%s keeps nothing of it; only a vmchamp killed there leaves a temp dir, which the next fork or vmchamp rm --leftovers there removes)",
+		partWords(e.Part), e.Target)
+}
+
+func (e *BrokeError) Unwrap() error { return e.Err }
+
+// reply reads the target's answer, its messages naming target: an
+// error unless it is ok.
+func reply(br io.Reader, target string) (Reply, error) {
 	var r Reply
 	if err := readLine(asBuffered(br), &r); err != nil {
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
@@ -114,6 +133,7 @@ func reply(br io.Reader) (Reply, error) {
 		}
 		return r, fmt.Errorf("%w (%v)", ErrNoReceiver, err)
 	}
+	r = r.named(target)
 	if !r.OK {
 		return r, &RemoteError{Msg: r.Error, Fix: r.Fix}
 	}
