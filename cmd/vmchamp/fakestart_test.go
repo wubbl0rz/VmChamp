@@ -1,0 +1,440 @@
+package main
+
+// The commands driven on fake backends (engine.SwapBackend) and fakes of
+// netd, the build and the release (seams.go): what start, stop, network,
+// status, self rebuild and self upgrade say, which before only a live
+// run checked.
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"fmt"
+	"io"
+	"maps"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/wubbl0rz/VmChamp/internal/check"
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/netd"
+	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
+)
+
+// cmdBackend is a backend of machines in memory, for the commands: Up
+// labels a vm as the vm backend does (vmLabels), every machine it
+// starts has the ssh port sshPort (a fake sshd's).
+type cmdBackend struct {
+	name    string
+	caps    engine.Caps
+	sshPort int
+	mu      sync.Mutex
+	ms      map[string]*engine.Machine
+	execs   int
+}
+
+// fakeBackends swaps both backends for cmdBackends until the test ends
+// (no engine, no VM), the vm one's sshd answering on sshPort. The vm's
+// caps are the vm backend's but its Kind: settings refuse a backend of
+// KindVM on a host without QEMU, which a fake does not need.
+func fakeBackends(t *testing.T, sshPort int) (vm, ctr *cmdBackend) {
+	t.Helper()
+	vmCaps := engine.CapsOf(engine.BackendVM)
+	vmCaps.Kind = 0
+	vm = &cmdBackend{name: engine.BackendVM, caps: vmCaps, sshPort: sshPort, ms: map[string]*engine.Machine{}}
+	ctr = &cmdBackend{name: engine.BackendContainer, caps: engine.CapsOf(engine.BackendContainer), sshPort: sshPort, ms: map[string]*engine.Machine{}}
+	t.Cleanup(engine.SwapBackend(vm))
+	t.Cleanup(engine.SwapBackend(ctr))
+	return vm, ctr
+}
+
+func (f *cmdBackend) Name() string      { return f.name }
+func (f *cmdBackend) Caps() engine.Caps { return f.caps }
+
+// copyOf is m as a backend lists it: its own labels.
+func (f *cmdBackend) copyOf(m *engine.Machine) *engine.Machine {
+	c := *m
+	c.Labels = maps.Clone(m.Labels)
+	return &c
+}
+
+func (f *cmdBackend) VM(_ context.Context, _ io.Writer, name string) (*engine.Machine, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if m, ok := f.ms[name]; ok {
+		return f.copyOf(m), nil
+	}
+	return nil, nil
+}
+
+// set changes the machine name (it must be there).
+func (f *cmdBackend) set(name string, change func(m *engine.Machine)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f.ms[name])
+}
+
+func (f *cmdBackend) ports() []engine.PortMapping {
+	return []engine.PortMapping{{Guest: 22, Host: f.sshPort, Protocol: "tcp"}}
+}
+
+func (f *cmdBackend) Up(_ context.Context, _ io.Writer, o engine.UpOptions) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l := map[string]string{
+		engine.SettingLabel("nested"):  strconv.FormatBool(o.Nested),
+		engine.SettingLabel("balloon"): strconv.FormatBool(o.Balloon),
+		engine.SettingLabel("network"): o.Network,
+		engine.SettingLabel("persist"): "true",
+		engine.SettingLabel("cpus"):    strconv.Itoa(o.CPUs),
+		engine.SettingLabel("memory"):  strconv.Itoa(o.MemMiB),
+		engine.SettingLabel("disk"):    strconv.Itoa(o.DiskGiB),
+	}
+	maps.Copy(l, o.Labels)
+	// Its host key, pinned as the backends pin it.
+	pk, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	sp, err := ssh.NewPublicKey(pk)
+	if err != nil {
+		return err
+	}
+	l[engine.HostKeyLabel] = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp)))
+	f.ms[o.Name] = &engine.Machine{Name: o.Name, State: "running", Labels: l, Backend: f.name, PortMappings: f.ports()}
+	return nil
+}
+
+func (f *cmdBackend) Boot(_ context.Context, _ io.Writer, m *engine.Machine) error {
+	f.set(m.Name, func(m *engine.Machine) { m.State, m.PortMappings = "running", f.ports() })
+	return nil
+}
+
+func (f *cmdBackend) Stop(_ context.Context, _ io.Writer, name string) error {
+	f.set(name, func(m *engine.Machine) { m.State, m.PortMappings = "exited", nil })
+	return nil
+}
+
+func (f *cmdBackend) Down(_ context.Context, _ io.Writer, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.ms, name)
+	return nil
+}
+
+// Exec runs nothing: Setup's script, as it ran.
+func (f *cmdBackend) Exec(context.Context, io.Writer, string, engine.ExecOptions) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.execs++
+	return nil
+}
+
+func (f *cmdBackend) Stats(context.Context, []string) map[string]engine.Usage { return nil }
+
+func (f *cmdBackend) Machines(context.Context) ([]engine.Machine, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var ms []engine.Machine
+	for _, m := range f.ms {
+		ms = append(ms, *f.copyOf(m))
+	}
+	return ms, nil
+}
+
+func (f *cmdBackend) Resize(context.Context, io.Writer, string, engine.Sizes, map[string]string) error {
+	return nil
+}
+
+// fakeSSHD answers every connection with an ssh banner (engine.SSHUp)
+// until the test ends; it returns its port.
+func fakeSSHD(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			io.WriteString(c, "SSH-2.0-fake\r\n")
+			c.Close()
+		}
+	}()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// plainOut runs f with os.Stdout a pipe and returns what it wrote,
+// without escape sequences, and f's error.
+func plainOut(t *testing.T, f func() error) (string, error) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	got := make(chan string)
+	go func() { b, _ := io.ReadAll(r); got <- string(b) }()
+	ferr := f()
+	os.Stdout = old
+	w.Close()
+	var lines []string
+	for l := range strings.Lines(<-got) {
+		lines = append(lines, ui.Plain(l))
+	}
+	return strings.Join(lines, "\n"), ferr
+}
+
+// wantSaid fails t unless out has each of want.
+func wantSaid(t *testing.T, what, out string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("%s: no %q in:\n%s", what, w, out)
+		}
+	}
+}
+
+// fakeEnv is a project on the fake backends, with its home, settings
+// and a recorded vm base disk: start makes its machine without a build.
+type fakeEnv struct {
+	p      *project.Project
+	vm     *cmdBackend
+	ctr    *cmdBackend
+	ctx    context.Context
+	conf   string // the settings file
+	stdout string // the first start's
+}
+
+// fakeProject is fakeEnv with its machine made by start (created, ready).
+// No terminal: stdin is /dev/null, no bridge process starts.
+func fakeProject(t *testing.T) *fakeEnv {
+	t.Helper()
+	isolatedProject(t) // the XDG dirs
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "none.sock"))
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldIn := os.Stdin
+	os.Stdin = null
+	t.Cleanup(func() { os.Stdin = oldIn; null.Close() })
+	fakeBridgeOff(t)
+
+	e := &fakeEnv{ctx: context.Background()}
+	e.vm, e.ctr = fakeBackends(t, fakeSSHD(t))
+	dir := filepath.Join(t.TempDir(), "fakeapp")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.p = project.At(dir)
+	if e.conf, err = e.p.SettingsFile(); err != nil {
+		t.Fatal(err)
+	}
+	e.writeSettings(t, "all")
+	s, err := settings.Load(e.conf)
+	if err != nil || s == nil {
+		t.Fatalf("settings: %v", err)
+	}
+	s.TakeHost(settings.DetectHost()) // as start: the base's variant
+	// The base disk start takes for a new vm (findBase), built just now.
+	bases, err := engine.VMBasesDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"root.raw", "vmlinuz", "initrd"} {
+		os.MkdirAll(filepath.Join(bases, "d0"), 0o755)
+		if err := os.WriteFile(filepath.Join(bases, "d0", f), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := engine.Base{ID: "sha256:" + strings.Repeat("ab", 32), Built: time.Now().UTC().Format(time.RFC3339), Disk: "d0"}
+	if err := engine.SetBase("docker:fake", baseRef(e.p, s), b, false); err != nil {
+		t.Fatal(err)
+	}
+	if e.stdout, err = plainOut(t, func() error { return start(e.ctx, []string{dir}) }); err != nil {
+		t.Fatalf("first start: %v\n%s", err, e.stdout)
+	}
+	return e
+}
+
+// fakeBridgeOff keeps start from spawning a bridge process for the rest of
+// the test (the bridge is not started: a warning).
+func fakeBridgeOff(t *testing.T) {
+	t.Helper()
+	old := spawnBridgeProc
+	spawnBridgeProc = func(*project.Project, string) (<-chan struct{}, error) { return nil, fmt.Errorf("no bridge in tests") }
+	t.Cleanup(func() { spawnBridgeProc = old })
+}
+
+func (e *fakeEnv) writeSettings(t *testing.T, network string) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(e.conf), 0o755)
+	conf := "backend=vm\ndistro=debian\ncpus=1\nmemory=1024\nnetwork=" + network + "\n"
+	if err := os.WriteFile(e.conf, []byte(conf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// run runs the command cmd with args and returns what it said.
+func (e *fakeEnv) run(t *testing.T, cmd func(context.Context, []string) error, args ...string) string {
+	t.Helper()
+	out, err := plainOut(t, func() error { return cmd(e.ctx, args) })
+	if err != nil {
+		t.Fatalf("%v: %v\n%s", args, err, out)
+	}
+	return out
+}
+
+// start says what it does: the machine created, started, its network
+// started again or switched in place, and that it is ready.
+func TestStartSays(t *testing.T) {
+	e := fakeProject(t)
+	name, dir := e.p.Name, e.p.Dir
+	wantSaid(t, "new machine", e.stdout, name+": creating the machine", name+"  ready in ", "· ssh "+name)
+	if m, _ := e.vm.VM(e.ctx, io.Discard, e.p.VM()); m == nil || !m.Running() || e.vm.execs == 0 {
+		t.Fatalf("no machine running and set up: %+v", m)
+	}
+
+	e.vm.set(e.p.VM(), func(m *engine.Machine) { m.State = "exited" })
+	out := e.run(t, start, dir)
+	wantSaid(t, "stopped machine", out, name+": starting the machine", name+"  ready in ")
+	if strings.Contains(out, "creating the machine") {
+		t.Errorf("stopped machine made anew:\n%s", out)
+	}
+
+	// Its netd gone (a container's: Machine.NetdDown).
+	restarts := 0
+	defer func(f func(context.Context, *engine.Machine) error) { netdRestart = f }(netdRestart)
+	netdRestart = func(_ context.Context, m *engine.Machine) error {
+		restarts++
+		e.vm.set(m.Name, func(m *engine.Machine) { m.NetdDown = false })
+		return nil
+	}
+	e.vm.set(e.p.VM(), func(m *engine.Machine) { m.NetdDown = true })
+	out = e.run(t, start, dir)
+	wantSaid(t, "netd down", out, name+": starting its network again", name+"  ready in ")
+	if restarts != 1 {
+		t.Errorf("netd started %d times", restarts)
+	}
+
+	// Made in network filtered, the settings say all now: netd switches.
+	defer func(f func(context.Context, *engine.Machine, string) error) { netdSwitch = f }(netdSwitch)
+	var switched []string
+	netdSwitch = func(_ context.Context, m *engine.Machine, to string) error {
+		switched = append(switched, to)
+		l := maps.Clone(m.Labels)
+		l[engine.SettingLabel("network")] = to
+		m.Labels = l
+		e.vm.set(m.Name, func(m *engine.Machine) { m.Labels = maps.Clone(l) })
+		return nil
+	}
+	e.vm.set(e.p.VM(), func(m *engine.Machine) { m.Labels[engine.SettingLabel("network")] = engine.NetFiltered })
+	out = e.run(t, start, dir)
+	wantSaid(t, "network switched", out, name+": switching the network to all", name+"  network filtered → all, applied now", name+"  ready in ")
+	if len(switched) != 1 || switched[0] != engine.NetAll {
+		t.Errorf("switched %q", switched)
+	}
+}
+
+// stop says it stopped the machine, and that one stopped is so already.
+func TestStopSays(t *testing.T) {
+	e := fakeProject(t)
+	out := e.run(t, stop, e.p.Dir)
+	if want := "stopped " + e.p.Name; !strings.Contains(out, want) {
+		t.Errorf("no %q in:\n%s", want, out)
+	}
+	if m, _ := e.vm.VM(e.ctx, io.Discard, e.p.VM()); m == nil || m.Running() {
+		t.Errorf("machine %+v", m)
+	}
+	out = e.run(t, stop, e.p.Dir)
+	wantSaid(t, "stopped already", out, e.p.Name+" is exited already")
+}
+
+// vmchamp network MODE switches a running machine at once and says so;
+// status shows a timed switch with the mode that ends it.
+func TestNetworkAndStatusSay(t *testing.T) {
+	e := fakeProject(t)
+	defer func(f func(context.Context, *engine.Machine, string) error) { netdSwitch = f }(netdSwitch)
+	netdSwitch = func(_ context.Context, m *engine.Machine, to string) error {
+		m.Labels = maps.Clone(m.Labels)
+		m.Labels[engine.SettingLabel("network")] = to
+		e.vm.set(m.Name, func(vm *engine.Machine) { vm.Labels = maps.Clone(m.Labels) })
+		return nil
+	}
+	out := e.run(t, network, engine.NetInternet, e.p.Dir)
+	wantSaid(t, "network internet", out, e.p.Name+"  network all → internet, applied now")
+
+	defer func(s []func(*check.Env) check.Section) { statusSections = s }(statusSections)
+	statusSections = nil
+	defer func(f func(context.Context, *engine.Machine) (netd.ModeState, bool)) { netdState = f }(netdState)
+	netdState = func(context.Context, *engine.Machine) (netd.ModeState, bool) {
+		return netd.ModeState{Mode: engine.NetAll, Until: time.Now().Add(10 * time.Minute), After: engine.NetInternet}, true
+	}
+	out = e.run(t, status, e.p.Dir)
+	wantSaid(t, "status", out, "· vmchamp network internet ends it")
+}
+
+// The bridge starts a container's netd again that is gone, and says so.
+func TestWatchNetdSays(t *testing.T) {
+	p := isolatedProject(t)
+	_, ctr := fakeBackends(t, 0)
+	ctr.ms[p.VM()] = &engine.Machine{Name: p.VM(), State: "running", Backend: engine.BackendContainer, NetdDown: true,
+		Labels: map[string]string{engine.SettingLabel("network"): engine.NetInternet}}
+	defer func(f func(context.Context, *engine.Machine) error) { netdRestart = f }(netdRestart)
+	netdRestart = func(_ context.Context, m *engine.Machine) error {
+		ctr.set(m.Name, func(m *engine.Machine) { m.NetdDown = false })
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var said []string
+	watchNetd(ctx, ctr, p, time.Millisecond, func(f string, a ...any) {
+		said = append(said, fmt.Sprintf(f, a...))
+		cancel()
+	})
+	if len(said) != 1 || said[0] != "its network (netd) was gone: started it again" {
+		t.Errorf("said %q", said)
+	}
+}
+
+// self rebuild builds each project's base anew, says so and what the
+// next start asks.
+func TestSelfRebuildSays(t *testing.T) {
+	e := fakeProject(t)
+	defer func(f func(context.Context, *ui.Task, string) (*engineConn, func(), error)) { rebuildConnect = f }(rebuildConnect)
+	rebuildConnect = func(context.Context, *ui.Task, string) (*engineConn, func(), error) {
+		return &engineConn{engine: "docker:fake"}, func() {}, nil
+	}
+	defer func(f func(context.Context, *ui.Task, *engineConn, *project.Project, *settings.Settings) (engine.Base, error)) {
+		rebuildBuild = f
+	}(rebuildBuild)
+	built := 0
+	rebuildBuild = func(context.Context, *ui.Task, *engineConn, *project.Project, *settings.Settings) (engine.Base, error) {
+		built++
+		return engine.Base{ID: "sha256:" + strings.Repeat("cd", 32)}, nil
+	}
+	out := e.run(t, selfRebuild)
+	wantSaid(t, "self rebuild", out, "rebuilt debian, vm", "· cdcdcdcdcdcd · for "+e.p.Name,
+		"Each project's next vmchamp start asks to rebuild its machine on the new base.")
+	if built != 1 {
+		t.Errorf("built %d bases", built)
+	}
+}

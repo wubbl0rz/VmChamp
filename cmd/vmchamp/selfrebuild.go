@@ -225,13 +225,13 @@ func rebuildOne(ctx context.Context, t rebuildTarget) error {
 		return err
 	}
 	defer unlock()
-	c, done, err := connectFor(ctx, task, t.s.Backend)
+	c, done, err := rebuildConnect(ctx, task, t.s.Backend)
 	if err != nil {
 		return err
 	}
 	defer done()
 	task.Phase("building the image")
-	b, err := buildBase(ctx, task, c, t.p, t.s)
+	b, err := rebuildBuild(ctx, task, c, t.p, t.s)
 	if err != nil {
 		return err
 	}
