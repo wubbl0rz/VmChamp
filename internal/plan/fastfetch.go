@@ -78,8 +78,8 @@ func gradient(stops [3]rgb, n int) []rgb {
 // desktop (display, de, wm, wmtheme, theme, icons, font, cursor,
 // terminalfont), which an ssh session into a machine has not: they
 // would show nothing, or a stray cursor theme. The keys' gradient runs
-// over the others, which show: with no battery (a vm's, most hosts'),
-// locale is the last key.
+// over the others, which show (gold to orange): with no battery (a vm's,
+// most hosts'), locale is the last key.
 var fastfetchModules = []string{
 	"os", "host", "kernel", "uptime", "packages", "shell", "terminal",
 	"cpu", "gpu", "memory", "swap", "disk", "localip",
@@ -99,7 +99,11 @@ func fastfetchJSON(title string, light bool) string {
 		map[string]any{"type": "title", "color": map[string]string{"user": stops[0].sgr(), "host": stops[2].sgr()}},
 		map[string]any{"type": "custom", "format": sep.String()},
 	}
-	for i, c := range gradient(stops, len(fastfetchModules)) {
+	// The keys run back, gold to orange: the last key sits above the
+	// prompt, whose filtered gold would else meet the gradient's gold.
+	keys := gradient(stops, len(fastfetchModules))
+	for i := range fastfetchModules {
+		c := keys[len(keys)-1-i]
 		modules = append(modules, map[string]any{"type": fastfetchModules[i], "keyColor": c.sgr()})
 	}
 	modules = append(modules, "break", "colors")
