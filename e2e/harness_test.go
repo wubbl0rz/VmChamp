@@ -112,12 +112,12 @@ func newMachine(t *testing.T, o machineOpts) *machine {
 	if err := os.WriteFile(m.settingsFile(), []byte(m.settings()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case live.slots <- struct{}{}:
-		m.slot = true
-	case <-time.After(cfg.distroTO):
-		t.Fatalf("no slot for a machine in %v (%s=%d)", cfg.distroTO, envMachines, cfg.machines)
+	// Waits while the run makes progress (slotPool.take): a distro's
+	// time without any machine done means a stuck run.
+	if err := live.slots.take(cfg.distroTO); err != nil {
+		t.Fatalf("no slot for a machine: %v (%s=%d)", err, envMachines, cfg.machines)
 	}
+	m.slot = true
 	t.Cleanup(func() { m.finish(t) })
 	return m
 }
@@ -476,7 +476,7 @@ func (m *machine) releaseSlot() {
 	m.slotMu.Lock()
 	defer m.slotMu.Unlock()
 	if m.slot {
-		<-live.slots
+		live.slots.release()
 		m.slot = false
 	}
 }

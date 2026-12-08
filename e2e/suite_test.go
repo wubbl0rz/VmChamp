@@ -89,7 +89,7 @@ type suite struct {
 	fakeBin string // fake wl-copy, zed, xdg-open, editors
 	fakeOut string // what the fakes received
 
-	slots chan struct{} // machines that may run at once
+	slots *slotPool // machines that may run at once
 
 	mu       sync.Mutex
 	machines map[string]*machine // by name, all made (removed or not)
@@ -368,7 +368,7 @@ func newSuite() (*suite, error) {
 	b := make([]byte, 2)
 	rand.Read(b)
 	s := &suite{id: hex.EncodeToString(b), machines: map[string]*machine{}, engines: map[string]bool{}, baseUsers: map[string]int{}}
-	s.slots = make(chan struct{}, cfg.machines)
+	s.slots = newSlotPool(cfg.machines)
 	var err error
 	if s.root, err = os.MkdirTemp(cfg.dir, "vmchamp-live-"+s.id+"-"); err != nil {
 		return nil, err

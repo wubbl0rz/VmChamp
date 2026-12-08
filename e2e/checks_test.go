@@ -652,12 +652,14 @@ func (a treeState) diff(b treeState, ignore func(string) bool) []string {
 func writesNothing(t testing.TB, m *machine, args ...string) string {
 	t.Helper()
 	dirs := []string{live.cache, live.config, live.data, live.run, live.home}
+	slotsBefore := live.slots.state()
 	before := snapshot(dirs...)
 	out, err := m.run(t, cmdTimeout, args...)
 	if err != nil && !strings.Contains(out, m.name) {
 		t.Fatalf("%s: vmchamp %v: %v\n%s", m.name, args, err, indent(out))
 	}
 	after := snapshot(dirs...)
+	slotsAfter := live.slots.state()
 	live.mu.Lock()
 	var others []*machine
 	for _, o := range live.machines {
@@ -668,7 +670,10 @@ func writesNothing(t testing.TB, m *machine, args ...string) string {
 	live.mu.Unlock()
 	// A running machine's: its logs, and its disk.
 	busy := regexp.MustCompile(`\.log(\.1)?$|\.err$|/root\.(raw|qcow2)$`)
-	building := buildingElsewhere(m)
+	m.slotMu.Lock()
+	own := map[bool]int{true: 1}[m.slot]
+	m.slotMu.Unlock()
+	building := buildingElsewhere(m, othersBusy(slotsBefore, slotsAfter, own))
 	queued := othersQueued(after)
 	ignore := func(p string) bool {
 		if busy.MatchString(p) || building(p) || queued(p) {
@@ -726,16 +731,19 @@ func othersQueued(after treeState) func(string) bool {
 
 // buildingElsewhere: with other stories at once (distros at once,
 // VMCHAMP_LIVE_PARALLEL, or the backends' matrices, which run side by
-// side: TestVM, TestContainer, TestFeatureMachine), the paths another
-// story's base build (the shared builder, its kernel and OCI caches,
-// its lock, users and runtime dirs, the bases' record), its machines'
-// boots (the guest binary's dir, a container's network files) or its
-// prune may write meanwhile: these, the base disks but m's own, runtime
-// dirs but m's. With nothing else running while m's checks do, all of
-// it counts.
-func buildingElsewhere(m *machine) func(string) bool {
+// side: TestVM, TestContainer, TestFeatureMachine) or any other machine
+// of the run holding a slot meanwhile (othersBusy: any test's, say
+// TestFeatures' or TestSelfCommands' beside a one-distro story), the
+// paths another story's base build (the shared builder, its kernel and
+// OCI caches, its lock, users and runtime dirs, the bases' record), its
+// machines' boots and removals (the guest binary's dir, a container's
+// network files, the cache's base-, layer-, boot- and engine- locks) or
+// its prune may write meanwhile: these, the base disks but m's own,
+// runtime dirs but m's. With nothing else running while m's command
+// does, all of it counts.
+func buildingElsewhere(m *machine, othersBusy bool) func(string) bool {
 	distrosAtOnce := cfg.parallel >= 2 && len(cfg.distros) >= 2 && m.backend == "vm"
-	if !distrosAtOnce && live.stories.Load() < 2 {
+	if !distrosAtOnce && live.stories.Load() < 2 && !othersBusy {
 		return func(string) bool { return false }
 	}
 	ours := filepath.Join(live.cache, "vmchamp")
@@ -745,7 +753,8 @@ func buildingElsewhere(m *machine) func(string) bool {
 		filepath.Join(ours, "vm", "builder"),
 		filepath.Join(ours, "vm", "kernel"),
 		filepath.Join(ours, "oci"),
-		filepath.Join(ours, "engine-qbuilder.lock"),
+		// The vm tools a start extracts (a vmassets build), their locks.
+		filepath.Join(ours, "vmassets"),
 		// The builder's users (a file per build that uses it).
 		filepath.Join(ours, "qbuilder-users"),
 		// Every boot of a vm machine takes the guest binary's lock,
@@ -766,9 +775,9 @@ func buildingElsewhere(m *machine) func(string) bool {
 				return true
 			}
 		}
-		// Another machine's features layer being installed
-		// (engine.LockLayer: a lock per layer, in the cache).
-		if strings.HasPrefix(p, filepath.Join(ours, "layer-")) && strings.HasSuffix(p, ".lock") {
+		// The engines', bases' and layers' locks, the boot locks of the
+		// container engines (sharedLockFile).
+		if sharedLockFile(ours, p) {
 			return true
 		}
 		if strings.HasPrefix(p, run) && p != mine && !strings.HasPrefix(p, mine+"/") {
