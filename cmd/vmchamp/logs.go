@@ -1117,12 +1117,13 @@ const lineMax = 4 << 10
 
 // plainWriter writes what is written to it to w line by line, each made
 // safe with ui.Plain and after label. A "\r" ends a line too (progress
-// bars); Flush writes a last line without its end.
+// bars), "\r\n" and "\r\r\n" (a tty's, of systemd's "\r\n") one; Flush
+// writes a last line without its end.
 type plainWriter struct {
 	w      io.Writer
 	label  string // goes before each line
 	buf    []byte
-	lastCR bool // the last line ended in "\r": a "\n" right after ends no line
+	lastCR bool // the last line ended in "\r": a "\r" or "\n" right after ends no line
 }
 
 func (p *plainWriter) Write(b []byte) (int, error) {
@@ -1137,8 +1138,8 @@ func (p *plainWriter) Write(b []byte) (int, error) {
 		}
 		line, end := p.buf[:i], p.buf[i]
 		p.buf = p.buf[i+1:]
-		if end == '\n' && i == 0 && p.lastCR {
-			p.lastCR = false
+		if i == 0 && p.lastCR { // "\r\n", "\r\r\n": one line end
+			p.lastCR = end == '\r'
 			continue
 		}
 		p.lastCR = end == '\r'

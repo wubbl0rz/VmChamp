@@ -66,17 +66,18 @@ func TestTailLinesLong(t *testing.T) {
 }
 
 // plainWriter drops escape sequences and control characters, keeps
-// indentation and tabs, ends lines at "\r" too and takes a "\r\n" as one.
+// indentation and tabs, ends lines at "\r" too and takes a "\r\n" as one,
+// also a "\r\r\n" (a container's tty makes systemd's "\r\n" one).
 func TestPlainWriter(t *testing.T) {
 	var out strings.Builder
 	w := &plainWriter{w: &out}
-	in := "\x1b[31mred\x1b[0m\r\n  \tindented\n\x1b]0;title\x07bell\x07\n50%\r100%\rrest"
+	in := "\x1b[31mred\x1b[0m\r\n  \tindented\n\x1b]0;title\x07bell\x07\n50%\r100%\rok\r\r\n\nrest"
 	// In pieces, split inside the sequences too.
 	for _, part := range strings.SplitAfter(in, "\x1b") {
 		w.Write([]byte(part))
 	}
 	w.Flush()
-	want := "red\n  \tindented\nbell\n50%\n100%\nrest\n"
+	want := "red\n  \tindented\nbell\n50%\n100%\nok\n\nrest\n"
 	if out.String() != want {
 		t.Errorf("got %q, want %q", out.String(), want)
 	}

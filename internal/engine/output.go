@@ -53,8 +53,15 @@ func (b DockerBackend) output(ctx context.Context, m *Machine, w io.Writer, o Ou
 	if err != nil {
 		return err
 	}
+	// One with a tty (dockerConfig) has one raw stream, not stdout and
+	// stderr in frames; one of an older vmchamp may have none.
+	c, err := cli.InspectContainerWithOptions(docker.InspectContainerOptions{Context: ctx, ID: m.Name})
+	if err != nil {
+		return outputErr(m, err)
+	}
 	opts := docker.LogsOptions{Context: ctx, Container: m.Name, OutputStream: w, ErrorStream: w,
-		Stdout: true, Stderr: true, Follow: o.Follow, Timestamps: o.Timestamps, Tail: "all"}
+		Stdout: true, Stderr: true, Follow: o.Follow, Timestamps: o.Timestamps, Tail: "all",
+		RawTerminal: c.Config != nil && c.Config.Tty}
 	if o.Tail > 0 {
 		opts.Tail = strconv.Itoa(o.Tail)
 	}
@@ -62,14 +69,18 @@ func (b DockerBackend) output(ctx context.Context, m *Machine, w io.Writer, o Ou
 		opts.Since = o.Since.Unix()
 	}
 	err = cli.Logs(opts)
+	if err == nil || ctx.Err() != nil && o.Follow {
+		return nil
+	}
+	return outputErr(m, err)
+}
+
+// outputErr is the error of Output from err of the engine: ErrNoOutput
+// for a container not there.
+func outputErr(m *Machine, err error) error {
 	var gone *docker.NoSuchContainer
 	var de *docker.Error
-	switch {
-	case err == nil:
-		return nil
-	case ctx.Err() != nil && o.Follow:
-		return nil
-	case errors.As(err, &gone) || errors.As(err, &de) && de.Status == http.StatusNotFound:
+	if errors.As(err, &gone) || errors.As(err, &de) && de.Status == http.StatusNotFound {
 		return ErrNoOutput
 	}
 	return fmt.Errorf("the output of the container %s: %w", m.Name, err)

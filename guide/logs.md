@@ -33,7 +33,7 @@ Examples:
 |---|---|
 | `build` | the last image build |
 | `bridge` | the machine's requests to the host (`vmchamp-open`, `-copy`, `-forward`), network refusals, in filtered also refused DNS names and rule reloads, and clock corrections |
-| `console` | vm: the serial console, with kernel and boot messages and the last words of a crash; container: its output (its init's), what `docker logs` shows, no file |
+| `console` | vm: the serial console, with kernel and boot messages and the last words of a crash; container: its output, what `docker logs` shows, no file: systemd's boot status (`[  OK  ] Started …`, failed units) and its early messages |
 | `builder` | the builder vm's console, last boot (shared by all projects) |
 | `builder-net` | the builder's network helper, all boots |
 | `bootstrap` | the console of the last builder bootstrap |
