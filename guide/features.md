@@ -6,30 +6,31 @@ Install software into machines with features, and write your own.
 
 ```text
 Usage: vmchamp features [--names]
-       vmchamp features COMMAND NAME [options]
+       vmchamp features COMMAND [options] ...
 
-List the built-in features and yours. Features install software into
-machines; vmchamp setup picks a project's.
+List the features, built-in and yours, the project's marked.
 
 Commands:
-  new   make your own feature from a template
-  edit  open your feature in the editor
-  rm    remove your feature
-  test  install it in throwaway layers on each Linux
+  add     add features to the project
+  rm      remove features from the project
+  new     make your own feature from a template
+  edit    open your feature in the editor
+  delete  delete your feature
+  test    install it in throwaway layers on each Linux
 
 Options:
   --names     print only the names, one per line
   -h, --help  show this help
 
 Examples:
-  vmchamp features
+  vmchamp features add docker
   vmchamp features new mytools
-  vmchamp features test docker
 ```
 
 ### How features work
 
-- A project's features are a setting: pick them with `vmchamp setup`.
+- A project's features are a setting: add and remove them with
+  `vmchamp features add` and `rm`, or pick them in `vmchamp setup`.
 - `start` installs them once per Linux, base and set of features into a cached
   layer. Every project with the same set starts from it. On vm the layer is a
   qcow2 overlay of the base disk; on container it is an image.
@@ -45,8 +46,8 @@ Examples:
 ### Your own features
 
 Your features are files in `~/.config/vmchamp/features/NAME.toml`. Make one
-with `vmchamp features new`, try it with `vmchamp features test`, then turn it
-on for a project with `vmchamp setup`. Built-in feature names are refused.
+with `vmchamp features new`, try it with `vmchamp features test`, then add it
+to a project with `vmchamp features add`. Built-in feature names are refused.
 
 ### File format
 
@@ -211,6 +212,59 @@ hint = "take podman"
 - `vmchamp`: the host's vmchamp, read-only, for machines inside the machine.
   vm only; needs docker, podman or nested. Inner machines have no bridge.
 
+## vmchamp features add
+
+```text
+Usage: vmchamp features add [NAME | DIR] FEATURE...
+
+Add features to the project. The next start applies them: a new
+machine, the files in /work and the home stay.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp features add docker
+  vmchamp features add myapp podman mise
+```
+
+Add features to the project's settings, as setup's form would: each must be
+a feature there is, and the set must fit the machine (backend, Linux, sudo,
+the engine). A feature that does not fit is refused with the reason, and
+nothing changes; one the project has already is only said. Add what a feature
+needs in the same command: `vmchamp features add vmchamp podman`.
+
+With more than one argument, a first that is no feature names the project: a
+machine name or a directory, as in other commands.
+
+Nothing changes in a running machine. The next `vmchamp start` finds the
+machine outdated and asks to replace it: `/work` and the home stay, what was
+installed by hand and Docker's data go. A new feature's network suggestions
+are listed if the project has a rules file already.
+
+## vmchamp features rm
+
+```text
+Usage: vmchamp features rm [NAME | DIR] FEATURE...
+
+Remove features from the project. The next start applies it: a new
+machine, the files in /work and the home stay.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp features rm docker
+  vmchamp features rm myapp podman mise
+```
+
+Remove features from the project's settings. A feature another one needs is
+refused while that one stays: remove both. One the project does not have is
+only said. As add, the next `vmchamp start` applies it in a new machine.
+
+Also removes a feature of yours that is not there any more (deleted since),
+which keeps the project from starting.
+
 ## vmchamp features new
 
 ```text
@@ -265,25 +319,26 @@ A change of meaning makes every machine with the feature outdated. A changed
 network group applies to running machines at once; edit names the projects
 whose rules use it.
 
-## vmchamp features rm
+## vmchamp features delete
 
 ```text
-Usage: vmchamp features rm NAME
+Usage: vmchamp features delete NAME
 
-Remove your feature, after asking. Projects that still use it fail
-to start until vmchamp setup drops it.
+Delete your own feature, after asking. Projects that still have it
+fail to start until vmchamp features rm takes it out.
 
 Options:
   -h, --help  show this help
 
 Examples:
-  vmchamp features rm mytools
+  vmchamp features delete mytools
 ```
 
-Remove your feature after asking. It names the projects and scratch machines
-that still use it: they fail to start until setup takes it out. Without a
-terminal it refuses; delete the file yourself then. Running machines lose the
-feature's network groups at once.
+Delete your feature after asking. It names the projects and scratch machines
+that still have it: they fail to start until `vmchamp features rm` takes it
+out. Without a terminal it refuses; delete the file yourself then. Running
+machines lose the feature's network groups at once. A built-in feature cannot
+be deleted; `features rm` takes it out of a project.
 
 ## vmchamp features test
 

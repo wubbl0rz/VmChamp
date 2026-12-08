@@ -55,9 +55,18 @@ section after the version it tags).
   instead of wrapping around.
 - **`vmchamp setup` says what each size gives**: the size row's help
   lists every size with its CPUs and memory on this host.
+- **`vmchamp features add` and `rm`** change a project's features without
+  setup: `vmchamp features add docker`, `vmchamp features rm myapp podman`
+  (a machine or directory first). They refuse what setup refuses (an
+  unknown feature, one that does not fit the backend or Linux, podman
+  beside docker on alma8); one there already, or not there, is only said.
+  The next start applies them. Completion offers add the features the
+  project has not yet and that fit, rm its own.
 
 ### Changed
 
+- **Deleting your own feature is `vmchamp features delete NAME`** (was
+  `features rm`, which now takes features out of a project).
 - **The long help pages moved to the guide on GitHub**: `vmchamp help
   TOPIC` and its pager pages are gone. The reference (feature TOML keys,
   filter rule syntax, network modes, settings, JSON fields, file paths)

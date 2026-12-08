@@ -13,6 +13,10 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
 // compWords are the candidates of filterComplete for words (the last
@@ -148,9 +152,38 @@ func TestCompletionCoversCLI(t *testing.T) {
 	}
 	// The others' subcommands and values are the lists the commands
 	// take.
-	if c := findComp(t, cmds, "features"); !slices.Equal(c.args, featuresCommands) || c.subNames == "" {
-		t.Errorf("features: args %q", c.args)
+	// features: its subcommands, each option after its subcommand,
+	// with values.
+	for _, s := range featuresCommands {
+		if !slices.Contains(featuresWords(t, ""), s) || featuresSubDescs[s] == "" {
+			t.Errorf("features %s: not offered (with a description)", s)
+		}
 	}
+	ffl, _ := featuresFlags()
+	ffl.VisitAll(func(f *flag.Flag) {
+		found := false
+		for _, sub := range append([]string{""}, featuresCommands...) {
+			if !slices.Contains(featuresFlagNames(sub), f.Name) {
+				continue
+			}
+			found = true
+			words := []string{"--"}
+			if sub != "" {
+				words = []string{sub, "x", "--"}
+			}
+			if got := featuresWords(t, words...); !slices.Contains(got, "--"+f.Name) {
+				t.Errorf("features %q: no --%s in %q", words, f.Name, got)
+			}
+			if !isBool(f) {
+				if got := featuresWords(t, sub, "x", "--"+f.Name, ""); len(got) == 0 {
+					t.Errorf("features %s --%s: no value offered", sub, f.Name)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("features --%s: of no subcommand (featuresFlagNames)", f.Name)
+		}
+	})
 	if c := findComp(t, cmds, "network"); !slices.Equal(c.args, networkModes) {
 		t.Errorf("network: args %q", c.args)
 	}
@@ -220,16 +253,26 @@ func TestCompletionDescribed(t *testing.T) {
 		filterComplete(context.Background(), &b, words)
 		answers["internal complete filter "+strings.Join(words, " ")] = b.String()
 	}
-	feats := featureCands()
-	var fb strings.Builder
-	writeCands(&fb, feats, "")
-	answers[featureNames] = fb.String()
+	// A feature of the user's; the project has build and it.
+	fdir, _ := project.FeaturesDir()
+	os.MkdirAll(fdir, 0o700)
+	os.WriteFile(filepath.Join(fdir, "rg.toml"), []byte("summary = \"ripgrep\"\npackages = { default = [\"ripgrep\"] }\n"), 0o600)
+	set, _ := p.SettingsFile()
+	if err := (&settings.Settings{Backend: engine.BackendContainer, Features: "build,rg"}).Save(set, p.Dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, words := range [][]string{{""}, {"edit", ""}, {"edit", "rg"}, {"delete", ""}, {"rm", ""}, {"add", ""}} {
+		var b strings.Builder
+		featuresComplete(context.Background(), &b, words)
+		answers["internal complete features "+strings.Join(words, " ")] = b.String()
+	}
+	feats := slices.DeleteFunc(featureCands(), func(c cand) bool { return c.word != "rg" }) // yours
 	fakeCompExe(t, answers)
 	rm := compWords("rm", "")
 	if want := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "t1"}; !slices.Equal(rm, want) {
 		t.Fatalf("filter rm: %q, want %q", rm, want)
 	}
-	if len(feats) < 2 {
+	if len(feats) != 1 {
 		t.Fatalf("features: %q", feats)
 	}
 	cmds := compCommands()
@@ -240,7 +283,12 @@ func TestCompletionDescribed(t *testing.T) {
 		{"vmchamp rm --yes tool ", "app", "stopped · ~/src/tool"},
 		{"vmchamp filter rm ", "t1", "~/src/"},
 		{"vmchamp filter rm 1 ", "", "~/src/"},
-		{"vmchamp features rm ", feats[0].word, "~/src/"},
+		// rm: the project's; add: the others that fit (not docker:
+		// vm only); delete: yours.
+		{"vmchamp features rm ", "build", "chrome"},
+		{"vmchamp features add ", "chrome", "docker"},
+		{"vmchamp features add ", "podman", "build"},
+		{"vmchamp features delete ", "rg", "build"},
 	}
 
 	t.Run("bash", func(t *testing.T) {
@@ -279,15 +327,14 @@ func TestCompletionDescribed(t *testing.T) {
 		if len(narrow) < 10 || narrow[9] != "10  (allow name/https host10.example…)" {
 			t.Errorf("COLUMNS=40: %q", narrow)
 		}
-		width := len(slices.MaxFunc(feats, func(a, b cand) int { return len(a.word) - len(b.word) }).word)
 		for _, c := range []struct{ line, want string }{
 			{"vmchamp filter add --at ", "2   (before: allow name/http @debian:@http  # for the mirrors)"},
 			{"vmchamp network ", "internet  (" + networkModeDescs["internet"] + ")"},
 			{"vmchamp network --for ", "10m  (this mode for 10m, then back to its own)"},
-			{"vmchamp features ", "test  (" + featuresSubDescs["test"] + ")"},
+			{"vmchamp features ", "test    (" + featuresSubDescs["test"] + ")"},
 			{"vmchamp start ", "tool  (stopped · ~/src/tool · container)"},
 			{"vmchamp network a", "app  (running · ~/src/app · vm)"},
-			{"vmchamp features edit ", fmt.Sprintf("%-*s  (", width, feats[0].word)},
+			{"vmchamp features edit ", feats[0].word},
 		} {
 			if got := complete(c.line, "COLUMNS=500"); !slices.ContainsFunc(got, func(g string) bool { return strings.HasPrefix(g, c.want) }) {
 				t.Errorf("%q: no %q in %q", c.line, c.want, got)
@@ -316,7 +363,7 @@ func TestCompletionDescribed(t *testing.T) {
 			{"vmchamp network ", "internet  -- " + networkModeDescs["internet"], ""},
 			{"vmchamp network --for ", "10m  -- this mode for 10m, then back to its own", ""},
 			{"vmchamp features ", "test  -- " + featuresSubDescs["test"], ""},
-			{"vmchamp features edit ", feats[0].word + " ", ""},
+			{"vmchamp features edit ", feats[0].word, ""},
 			{"vmchamp start ", "tool  -- stopped · ~/src/tool · container", ""},
 			// A mode or a machine: one spec (_arguments refuses two).
 			{"vmchamp network ", "app       -- running · ~/src/app · vm", ""},

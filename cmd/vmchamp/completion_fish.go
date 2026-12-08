@@ -66,11 +66,6 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 				value = " -r -f -a " + fishQuote(fishDescribed(f.values, c.descs))
 				fcond = cond + "; and begin; not __fish_contains_opt " + fishQuote(f.name) +
 					"; or __fish_prev_arg_in " + fishQuote("--"+f.name) + "; end"
-			} else if f.valueNames != "" {
-				// Takes one of what vmchamp gives: those, no files.
-				value = " -r -f -a " + fishQuote("("+namesCommand(f.valueNames)+")")
-				fcond = cond + "; and begin; not __fish_contains_opt " + fishQuote(f.name) +
-					"; or __fish_prev_arg_in " + fishQuote("--"+f.name) + "; end"
 			} else if !f.boolean {
 				// Takes a value, which may be a file; the rule must still
 				// hold right after the option, where its value goes.
@@ -104,12 +99,6 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 				dcond += "; and begin; " + path + "; or not string match -q -- (commandline -ct)'*' (" + names + "); end"
 			}
 			fmt.Fprintf(&b, "complete -c vmchamp -n %s -a %s\n", fishQuote(dcond), fishQuote("(__fish_complete_directories (commandline -ct))"))
-		}
-		if c.subNames != "" && len(args) > 0 {
-			// The second positional: after one of args.
-			scond := using + "; and __fish_seen_subcommand_from " + strings.Join(args, " ") +
-				"; and not __fish_contains_opt help"
-			fmt.Fprintf(&b, "complete -c vmchamp -n %s -a %s\n", fishQuote(scond), fishQuote("("+namesCommand(c.subNames)+")"))
 		}
 		for _, a := range c.args {
 			desc := ""

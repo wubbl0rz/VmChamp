@@ -155,9 +155,9 @@ arch = ["ripgrep"]
 	}
 }
 
-// new, edit and rm of the user's features in a config dir of its own;
+// new, edit and delete of the user's features in a config dir of its own;
 // the editor a script.
-func TestFeaturesNewEditRm(t *testing.T) {
+func TestFeaturesNewEditDelete(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	editor := filepath.Join(t.TempDir(), "ed")
@@ -193,11 +193,18 @@ func TestFeaturesNewEditRm(t *testing.T) {
 	if err := editFeature(ctx, dir, "jq", b); err == nil || !strings.Contains(err.Error(), "fail to start") {
 		t.Errorf("edit jq broken: %v", err)
 	}
-	if err := rmFeature(ctx, dir, "build", b); err == nil || !strings.Contains(err.Error(), "cannot be removed") {
-		t.Errorf("rm build: %v", err)
+	if err := deleteFeature(ctx, dir, "build", b); err == nil || !strings.Contains(err.Error(), "cannot be deleted; vmchamp features rm build takes it out") {
+		t.Errorf("delete build: %v", err)
 	}
-	if err := rmFeature(ctx, dir, "nope", b); err == nil {
-		t.Error("rm nope")
+	if err := deleteFeature(ctx, dir, "nope", b); err == nil {
+		t.Error("delete nope")
+	}
+	// Without a terminal to ask: refused, the file stays.
+	if err := deleteFeature(ctx, dir, "jq", b); err == nil || !strings.Contains(err.Error(), "deleting jq asks first") {
+		t.Errorf("delete jq: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "jq.toml")); err != nil {
+		t.Errorf("jq.toml deleted without asking: %v", err)
 	}
 
 	// Which projects have it: their saved settings.

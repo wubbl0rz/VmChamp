@@ -75,14 +75,11 @@ _vmchamp() {
 	# (lines of word, tab, description, as all candidates below);
 	# target: the positional may be a directory; names: the command for the
 	# machine names it may be; multi: every positional is one, not only
-	# the first (names then leaves out those on the line); sub: the
-	# command for the candidates of the second positional, after one of
-	# args; fv: the values of an option, by
-	# option; fn: the command for the values of an option, by option;
-	# dyn: the
-	# command that completes all after the command itself
-	local opts vals args target names multi sub dyn
-	local -A fv=() fn=()
+	# the first (names then leaves out those on the line); fv: the
+	# values of an option, by option; dyn: the command that completes
+	# all after the command itself
+	local opts vals args target names multi dyn
+	local -A fv=()
 	case ${COMP_WORDS[1]} in
 `)
 	for _, c := range cmds {
@@ -92,7 +89,7 @@ _vmchamp() {
 			b.WriteString("\t\t;;\n")
 			continue
 		}
-		var opts, vals, fv, fn []string
+		var opts, vals, fv []string
 		for _, f := range c.flags {
 			opts = append(opts, "--"+f.name)
 			if !f.boolean {
@@ -100,9 +97,6 @@ _vmchamp() {
 			}
 			if len(f.values) > 0 {
 				fv = append(fv, "["+shq.Quote("--"+f.name)+"]="+shq.Quote(bashLines(f.values, c.descs)))
-			}
-			if f.valueNames != "" {
-				fn = append(fn, "["+shq.Quote("--"+f.name)+"]="+shq.Quote(namesCommand(f.valueNames)))
 			}
 		}
 		opts = append(opts, "--help")
@@ -122,14 +116,8 @@ _vmchamp() {
 		} else if c.names != "" {
 			b.WriteString("\t\tnames=" + shq.Quote(namesCommand(c.names)) + "\n")
 		}
-		if c.subNames != "" {
-			b.WriteString("\t\tsub=" + shq.Quote(namesCommand(c.subNames)) + "\n")
-		}
 		if len(fv) > 0 {
 			b.WriteString("\t\tfv=(" + strings.Join(fv, " ") + ")\n")
-		}
-		if len(fn) > 0 {
-			b.WriteString("\t\tfn=(" + strings.Join(fn, " ") + ")\n")
 		}
 		b.WriteString("\t\t;;\n")
 	}
@@ -159,7 +147,7 @@ _vmchamp() {
 		return
 	fi
 	# Right after an option that takes a value (also --opt=value, as "="
-	# splits words): its values if it has any (fv, fn), else nothing.
+	# splits words): its values if it has any (fv), else nothing.
 	local opt=
 	if [[ $cur == = ]]; then
 		opt=$prev cur=
@@ -174,17 +162,13 @@ _vmchamp() {
 		if [[ -n $opt && -n ${fv[$opt]+x} ]]; then
 			__vmchamp_add "${fv[$opt]}"
 			__vmchamp_reply
-		elif [[ -n $opt && -n ${fn[$opt]+x} ]]; then
-			__vmchamp_add "$(eval "${fn[$opt]}")"
-			__vmchamp_reply
 		fi
 		return
 	fi
 	local i
-	if [[ $cur != -* && ( -n $args || -n $target || -n $names || -n $sub ) ]]; then
-		# Only the first positional is completed, unless multi (or the
-		# second with sub).
-		local w skip= npos=0
+	if [[ $cur != -* && ( -n $args || -n $target || -n $names ) ]]; then
+		# Only the first positional is completed, unless multi.
+		local w skip=
 		for ((i = 2; i < COMP_CWORD; i++)); do
 			w=${COMP_WORDS[i]}
 			if [[ $w == = ]]; then
@@ -193,17 +177,10 @@ _vmchamp() {
 				skip=
 			elif [[ $w == -* ]]; then
 				[[ " $vals " == *" $w "* ]] && skip=1
-			elif [[ -n $sub && $npos == 0 ]]; then
-				npos=1
 			elif [[ -z $multi ]]; then
 				return
 			fi
 		done
-		if ((npos == 1)); then
-			__vmchamp_add "$(eval "$sub")"
-			__vmchamp_reply
-			return
-		fi
 		# A word that looks like a path (with a /, or starting with . or ~)
 		# is a directory, as vmchamp reads it too. Else it is a name;
 		# directories only if no name fits, and never mixed with names,

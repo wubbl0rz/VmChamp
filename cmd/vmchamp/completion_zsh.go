@@ -88,8 +88,6 @@ _vmchamp() {
 				act := "_default"
 				if len(f.values) > 0 {
 					act = zshValues(f.values, c.descs)
-				} else if f.valueNames != "" {
-					act = "{_vmchamp_lines \"$(" + namesCommand(f.valueNames) + ")\"}"
 				}
 				spec += ":" + zshArgEscape(f.name) + ":" + act
 			}
@@ -100,9 +98,6 @@ _vmchamp() {
 		withNames := c.target || c.names != ""
 		if len(c.args) > 0 && !withNames {
 			fmt.Fprintf(&b, " \\\n            %s", shq.Quote("1: :"+zshValues(c.args, c.descs)))
-		}
-		if c.subNames != "" {
-			fmt.Fprintf(&b, " \\\n            %s", shq.Quote("2: :{_vmchamp_lines \"$("+namesCommand(c.subNames)+")\"}"))
 		}
 		if withNames {
 			// A word that looks like a path (with a /, or starting with .
