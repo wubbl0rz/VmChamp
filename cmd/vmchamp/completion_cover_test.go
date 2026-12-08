@@ -264,6 +264,12 @@ func TestCompletionDescribed(t *testing.T) {
 		featuresComplete(context.Background(), &b, words)
 		answers["internal complete features "+strings.Join(words, " ")] = b.String()
 	}
+	// move is completed by vmchamp itself too (its --relink orphans).
+	for _, words := range [][]string{{"app", "--"}} {
+		var b strings.Builder
+		moveComplete(context.Background(), &b, words)
+		answers["internal complete move "+strings.Join(words, " ")] = b.String()
+	}
 	feats := slices.DeleteFunc(featureCands(), func(c cand) bool { return c.word != "rg" }) // yours
 	fakeCompExe(t, answers)
 	rm := compWords("rm", "")
