@@ -13,8 +13,8 @@ import (
 // in vmchamp's colors rather than the distro's: the title's user in the
 // logo's orange, its host in the logo's gold, the line under it and the
 // module keys running through the logo's gradient, on every distro the
-// same. The distro's logo keeps its own colors (it is the distro's
-// mark), the values the terminal's. A fastfetch config of the user's
+// same, beside vmchamp's cup (not the distro's logo), few facts. The
+// values in the terminal's color. A fastfetch config of the user's
 // wins: then it is plain fastfetch.
 //
 // Setup writes the configs at every start (fastfetchSetup): the line
@@ -73,18 +73,19 @@ func gradient(stops [3]rgb, n int) []rgb {
 	return cs
 }
 
-// fastfetchModules are fastfetch's default modules (2.40's, Debian
-// 13's: the oldest a distro of vmchamp's has) without those of a
-// desktop (display, de, wm, wmtheme, theme, icons, font, cursor,
-// terminalfont), which an ssh session into a machine has not: they
-// would show nothing, or a stray cursor theme. The keys' gradient runs
-// over the others, which show (gold to orange): with no battery (a vm's,
-// most hosts'), locale is the last key.
-var fastfetchModules = []string{
-	"os", "host", "kernel", "uptime", "packages", "shell", "terminal",
-	"cpu", "gpu", "memory", "swap", "disk", "localip",
-	"battery", "poweradapter", "locale",
+// fastfetchModules are the greeting's few facts: the system, memory and
+// disk, short (no architecture, no percentages), keyed as here. The keys
+// run back through the gradient, gold to orange: the last key sits above
+// the prompt, whose filtered gold would else meet the gradient's gold.
+var fastfetchModules = []map[string]any{
+	{"type": "os", "key": "OS", "format": "{pretty-name}"},
+	{"type": "memory", "key": "Memory", "format": "{used} / {total}"},
+	{"type": "disk", "key": "Disk", "folders": "/", "format": "{size-used} / {size-total}"},
 }
+
+// fastfetchCup is the greeting's logo: vmchamp's cup with a 1, each line
+// one step of the gradient ($1 to $4, fastfetch's logo colors).
+var fastfetchCup = []string{"┌─────┐", "╰╮ 1 ╭╯", " ╰─┬─╯", "  ═╧═"}
 
 // fastfetchJSON is the fastfetch config of the greeting for title
 // (user@host, the separator's length), light the light terminal's.
@@ -95,19 +96,29 @@ func fastfetchJSON(title string, light bool) string {
 		sep.WriteString("\033[" + c.sgr() + "m─")
 	}
 	sep.WriteString("\033[0m")
+	var cup strings.Builder
+	colors := map[string]string{}
+	for i, c := range gradient(stops, len(fastfetchCup)) {
+		n := fmt.Sprint(i + 1)
+		cup.WriteString("$" + n + fastfetchCup[i] + "\n")
+		colors[n] = c.sgr()
+	}
+	logo := map[string]any{"type": "data", "source": cup.String(), "color": colors,
+		"padding": map[string]int{"left": 1, "right": 2}}
 	modules := []any{
 		map[string]any{"type": "title", "color": map[string]string{"user": stops[0].sgr(), "host": stops[2].sgr()}},
 		map[string]any{"type": "custom", "format": sep.String()},
 	}
-	// The keys run back, gold to orange: the last key sits above the
-	// prompt, whose filtered gold would else meet the gradient's gold.
 	keys := gradient(stops, len(fastfetchModules))
-	for i := range fastfetchModules {
-		c := keys[len(keys)-1-i]
-		modules = append(modules, map[string]any{"type": fastfetchModules[i], "keyColor": c.sgr()})
+	for i, m := range fastfetchModules {
+		mod := map[string]any{"keyColor": keys[len(keys)-1-i].sgr()}
+		for k, v := range m {
+			mod[k] = v
+		}
+		modules = append(modules, mod)
 	}
-	modules = append(modules, "break", "colors")
-	b, err := json.MarshalIndent(map[string]any{"modules": modules}, "", "  ")
+	modules = append(modules, "break")
+	b, err := json.MarshalIndent(map[string]any{"logo": logo, "modules": modules}, "", "  ")
 	if err != nil {
 		panic(err)
 	}
