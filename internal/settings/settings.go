@@ -198,15 +198,7 @@ func (s *Settings) Save(path, dir string) error {
 // Format renders s as Parse reads it.
 func (s *Settings) Format(dir string) []byte {
 	var b bytes.Buffer
-	// A dir name may hold a newline (an archive unpacked): it would make
-	// lines of its own here. Control chars become "?".
-	dir = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return '?'
-		}
-		return r
-	}, dir)
-	fmt.Fprintf(&b, "# vmchamp setup for %s; change it with: vmchamp setup\n", dir)
+	b.WriteString(Header(dir))
 	for _, kv := range s.pairs() {
 		if sizeKeys[kv[0]] && !s.Sizes().Has(kv[0]) || !s.OnEngine() && engineKeys[kv[0]] {
 			continue
@@ -226,6 +218,44 @@ func (s *Settings) Format(dir string) []byte {
 		fmt.Fprintf(&b, "%s=%s\n", kv[0], kv[1])
 	}
 	return b.Bytes()
+}
+
+// Header is the first line of the settings of the project in dir (a
+// comment, for whoever opens the file; vmchamp reads the dir from it:
+// rm --leftovers, setup's taken names).
+func Header(dir string) string {
+	// A dir name may hold a newline (an archive unpacked): it would make
+	// lines of its own here. Control chars become "?".
+	dir = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '?'
+		}
+		return r
+	}, dir)
+	return fmt.Sprintf("# vmchamp setup for %s; change it with: vmchamp setup\n", dir)
+}
+
+// Rekeyed is the settings file b for the project now in dir (vmchamp
+// move, fork): its first line names dir (Header), and it has a name=
+// line, name if it had none (the machine keeps its name when the
+// directory's differs). The rest stays as it is, also what this vmchamp
+// would not write (it is the same host's, or Parse checks it).
+func Rekeyed(b []byte, dir, name string) []byte {
+	text := string(b)
+	if first, rest, _ := strings.Cut(text, "\n"); strings.HasPrefix(first, "# vmchamp setup for ") {
+		text = rest
+	}
+	hasName := false
+	for l := range strings.Lines(text) {
+		if strings.HasPrefix(strings.TrimSpace(l), "name=") {
+			hasName = true
+		}
+	}
+	out := Header(dir)
+	if !hasName && name != "" {
+		out += "name=" + name + "\n"
+	}
+	return []byte(out + text)
 }
 
 // unknownKey is Parse's error for a key it does not know.

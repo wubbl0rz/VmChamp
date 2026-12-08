@@ -10,7 +10,7 @@ import (
 // The names of vmchamp internal: the commands that had them top level
 // before, and none other.
 var internalNames = []string{"bridge", "ssh-stdio", "netd", "vsockd", "confine", "consoled", "tap",
-	"container-boot", "container-limits", "guest", "reclaimd", "complete"}
+	"container-boot", "container-limits", "guest", "reclaimd", "complete", "fork-receive"}
 
 func TestInternalCommands(t *testing.T) {
 	cmds := internalCommands()
@@ -52,6 +52,10 @@ func TestInternalDispatch(t *testing.T) {
 func TestHiddenCommands(t *testing.T) {
 	var ov bytes.Buffer
 	overview(&ov)
+	// The scripts name the test's binary, whose path (TMPDIR) may hold
+	// any word.
+	defer func(e string) { compExe = e }(compExe)
+	compExe = "vmchamp"
 	scripts := map[string]string{}
 	for sh, gen := range compShells {
 		var b bytes.Buffer
@@ -66,7 +70,7 @@ func TestHiddenCommands(t *testing.T) {
 		overview int
 		script   bool
 	}
-	cases := []hidden{{"internal", false, 0, true}, {"unattended", true, 2, true}}
+	cases := []hidden{{"internal", false, 0, true}, {"unattended", true, 2, true}, {"fork", true, 0, true}}
 	for _, n := range internalNames {
 		cases = append(cases, hidden{n, false, -1, false})
 	}

@@ -245,6 +245,12 @@ func commandFlags(name string) *flag.FlagSet {
 	case "skill":
 		fl, _ := skillFlags()
 		return fl
+	case "move":
+		fl, _ := moveFlags()
+		return fl
+	case "fork":
+		_, fl := forkFlags()
+		return fl
 	case "self":
 		// Its commands', all in one (a name once).
 		fl := newFlags("self")

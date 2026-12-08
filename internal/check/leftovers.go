@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/fork"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
@@ -105,6 +106,7 @@ func FindLeftovers(e *Env, all bool) []Leftover {
 	in.cache, _ = project.ProjectsCacheDir()
 	in.settings, _ = project.SettingsDir()
 	in.homes, _ = project.HomesDir()
+	in.forks, _ = project.ForkDir()
 	if e.Home != "" {
 		in.ssh = runcfg.SSHDir(e.Home)
 	}
@@ -114,6 +116,7 @@ func FindLeftovers(e *Env, all bool) []Leftover {
 // leftoverInput is what leftovers looks at; the dirs may be "" or missing.
 type leftoverInput struct {
 	cache, settings, homes, ssh string // project.ProjectsCacheDir, SettingsDir, HomesDir, runcfg.SSHDir
+	forks                       string // project.ForkDir: the journals of fork's receives
 	home                        string // the user's, for ~/ in hints
 	machines                    []engine.Machine
 	merr                        error
@@ -211,6 +214,25 @@ func leftovers(ctx context.Context, in leftoverInput) []Leftover {
 		it, paths := leftoverItem(ctx, k, kind, dir, unsure, in.home)
 		gone[k.name] = append(gone[k.name], len(items))
 		items = append(items, Leftover{Item: it, Kind: kind, Paths: paths, Unsure: unsure})
+	}
+
+	// What a fork's receive that broke off left (killed: it removes its
+	// own otherwise); the next receive removes it too.
+	if in.forks != "" {
+		for _, sf := range fork.Stale(in.forks) {
+			var quoted []string
+			for _, d := range sf.Dirs {
+				quoted = append(quoted, hintPath(in.home, d))
+			}
+			detail := "left by a vmchamp fork to this host that broke off"
+			if len(quoted) > 0 {
+				detail += ": " + strings.Join(quoted, ", ")
+			}
+			items = append(items, Leftover{Item: Item{
+				Status: Info, Label: "fork temp dirs", Detail: detail,
+				Hint: "rm -rf " + strings.Join(append(quoted, hintPath(in.home, sf.Journal)), " "),
+			}, Kind: "broken-off fork", Paths: append(slices.Clone(sf.Dirs), sf.Journal)})
+		}
 	}
 
 	if known && in.ssh != "" {

@@ -264,6 +264,11 @@ func (p *Project) Key() string { return p.key() }
 // HomesDir holds the homes kept on the host, one per HomeDir.
 func HomesDir() (string, error) { return dataPath("home") }
 
+// ForkDir holds the journals of vmchamp fork's receives (package fork):
+// the temp dirs each made, for the next one to remove if it broke off.
+// fork in DataDir.
+func ForkDir() (string, error) { return dataPath("fork") }
+
 // KeysDir holds vmchamp's root key (runcfg.EnsureRootKey):
 // keys in DataDir. Not in ~/.ssh,
 // where an agent might pick it up, nor in ~/.config, which dotfiles

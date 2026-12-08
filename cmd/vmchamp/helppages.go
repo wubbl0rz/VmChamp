@@ -241,6 +241,17 @@ host, logs and ssh config entry. It asks first. The image stays.`,
 			"vmchamp rm --all",
 		},
 	},
+	"move": {
+		usage: []string{"move [options] <name | dir> <new dir>"},
+		about: `Moves the project's directory to a new path on this host, and with
+it what vmchamp keeps of the project by that path: its settings,
+network rules, home on the host and logs. A stopped machine is made
+anew at the next start; a running one is refused.`,
+		examples: []string{
+			"vmchamp move myapp ~/src/myapp",
+			"vmchamp move ~/old/app ~/src/app",
+		},
+	},
 	"ls": {
 		usage: []string{"ls [options]"},
 		about: `Lists the machines of all projects and the scratch ones: the name,
@@ -616,6 +627,17 @@ itself, on hosts whose AppArmor restricts user namespaces, as Ubuntu
 		examples: []string{
 			"vmchamp apparmor-profile",
 			"vmchamp apparmor-profile | sudo tee /etc/apparmor.d/vmchamp-virtiofsd",
+		},
+	},
+	"fork": {
+		usage: []string{"fork [options] <name | dir> <[user@]host:dir>"},
+		about: `Copies the project to another host over ssh: its directory, its
+home, settings, network rules and the global groups and own features
+they use. vmchamp start there builds the machine anew. The project
+here stays as it is. A preview, hidden from the overview.`,
+		examples: []string{
+			"vmchamp fork myapp me@desktop:~/src/myapp",
+			"vmchamp fork --no-dir ~/src/app desktop:src/app",
 		},
 	},
 }
