@@ -151,11 +151,13 @@ func compCommands() []compCommand {
 			}
 		}
 		switch u := pages[d.name].usage[0]; {
-		case strings.HasSuffix(u, " [name | dir]"), strings.HasSuffix(u, " [name | dir]..."):
+		case d.name == "filter":
+			// Its own completion (filterComplete), the machine too.
+		case strings.HasSuffix(u, " [NAME | DIR]"), strings.HasSuffix(u, " [NAME | DIR]..."):
 			// stop takes a dir too, but only a machine can stop.
 			c.target, c.names = d.name != "stop", machineNames
 			c.multi = strings.HasSuffix(u, "...")
-		case strings.HasSuffix(u, " [name]"):
+		case strings.HasSuffix(u, " [NAME]"):
 			c.names = scratchNames
 		}
 		if d.name == "network" {
@@ -191,8 +193,9 @@ func compCommands() []compCommand {
 		c.name, c.summary = a, "same as "+aliases[a]
 		cmds = append(cmds, c)
 	}
-	// help takes the commands, then their subcommands (helpComplete).
-	return append(cmds, compCommand{name: "help", summary: "show the full page of a command", dynamic: "internal complete help"})
+	// help X is X --help: it takes the commands, then their
+	// subcommands (helpComplete).
+	return append(cmds, compCommand{name: "help", summary: "show a command's help", dynamic: "internal complete help"})
 }
 
 // distroValues are the values completion offers for features test
@@ -273,7 +276,7 @@ func commandFlags(name string) *flag.FlagSet {
 // --install and --uninstall.
 func completionFlags() (fl *flag.FlagSet, install, uninstall *bool) {
 	fl = newFlags("completion")
-	install = fl.Bool("install", false, "install the completion for your shell ($SHELL), or the one\ngiven, so that each new shell loads it")
+	install = fl.Bool("install", false, "install it for $SHELL, or for SHELL")
 	uninstall = fl.Bool("uninstall", false, "remove what --install installed")
 	return fl, install, uninstall
 }

@@ -18,7 +18,7 @@ import (
 // lsFlags returns the flag set of ls and its --scratch.
 func lsFlags() (fl *flag.FlagSet, scratch *bool) {
 	fl = newFlags("ls")
-	scratch = fl.Bool("scratch", false, "only the scratch machines")
+	scratch = fl.Bool("scratch", false, "list only the scratch machines")
 	return fl, scratch
 }
 

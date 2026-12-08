@@ -58,6 +58,20 @@ section after the version it tags).
 
 ### Changed
 
+- **The long help pages moved to the guide on GitHub**: `vmchamp help
+  TOPIC` and its pager pages are gone. The reference (feature TOML keys,
+  filter rule syntax, network modes, settings, JSON fields, file paths)
+  is now in [guide/](https://github.com/wubbl0rz/VmChamp/tree/master/guide),
+  one page per command, each starting with its `--help`. `vmchamp help X
+  [Y]` now prints the same as `vmchamp X [Y] --help`; `vmchamp --help`
+  links the guide. Every `--help` is shorter and uses one style: imperative
+  descriptions, one-line options, UPPERCASE placeholders, 1–3 examples,
+  at most 20 lines. `filter add --help` shows the rule syntax. New feature
+  files link guide/features.md.
+- **`vmchamp apparmor-profile` is gone**: where AppArmor blocks virtiofsd
+  (Ubuntu 23.10 and later), `vmchamp start` and `vmchamp self status`
+  write the profile to vmchamp's cache and show the `sudo cp …` line that
+  installs it.
 - **`vmchamp setup` always shows the engine of a container machine**: an
   `engine` row lists the engines that answer on the host (Docker, rootless
   Podman, the one `DOCKER_HOST` names), the recorded one chosen; engines

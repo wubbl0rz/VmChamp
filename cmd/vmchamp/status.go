@@ -25,8 +25,8 @@ import (
 // --ssh-config.
 func statusFlags() (fl *flag.FlagSet, verbose, sshConf *bool) {
 	fl = newFlags("status")
-	sshConf = fl.Bool("ssh-config", false, "only print the ssh config entry of the running machine")
-	verbose = fl.Bool("verbose", false, "also the settings without a value and a files section: where the\nproject's files are")
+	sshConf = fl.Bool("ssh-config", false, "print the running machine's ssh config entry")
+	verbose = fl.Bool("verbose", false, "also show empty settings and where the files are")
 	return fl, verbose, sshConf
 }
 

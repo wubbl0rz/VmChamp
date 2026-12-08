@@ -1,38 +1,38 @@
 VmChamp dev · Simple and fast sandboxed VMs and containers for your
 projects, quick tests and AI agents.
 
-Usage: vmchamp <command> [options] [name | dir]
+Usage: vmchamp COMMAND [options] [NAME | DIR]
 
 Commands:
-  start        start the machine (building it if needed) and connect
-  scratch      start a scratch machine (making it if needed) and connect
-  stop         stop the machine, it keeps everything
-  pull         fetch the branches of a cloned machine's /work into the project
-  rm           remove the machine, its settings, rules, home and ssh config
-  move         move the project's directory, and what vmchamp keeps of it
-  ls           list all machines, with their project directory
-  status       show the machine, its settings and what is wrong with it
-  self         vmchamp itself: check the host, its settings, upgrade
-  logs         show the logs vmchamp keeps of the machine on the host
-  setup        ask the settings again
-  features     list the features; make, edit, remove and test your own
-  network      show or change the network mode, also only for a while
-  filter       list or change the network rules of network mode filtered
+  start        start the machine, building it if needed, and connect
+  scratch      start a scratch machine without a project and connect
+  stop         stop the machine; its disk stays
+  pull         fetch a cloned machine's branches into the project
+  rm           remove the machine and what vmchamp keeps of the project
+  move         move a project directory and its data (experimental)
+  ls           list all machines
+  status       show the machine, its settings and its problems
+  self         check the host, change settings, upgrade vmchamp
+  logs         show the machine's logs on the host
+  setup        ask the project settings again
+  features     list features; make, edit, remove and test your own
+  network      show or change the network mode
+  filter       show or change the network rules of mode filtered
   skill        print the skill that teaches AI agents to use vmchamp
-  completion   print or install the shell completion (bash, zsh or fish)
+  completion   install or print shell completion (bash, zsh or fish)
 
 Options:
-  -h, --help   this page
+  -h, --help   show this help
   --version    print vmchamp's version
 
-[name | dir] is a project: by its machine's name or by its directory.
+[NAME | DIR] is a project: its machine's name or its directory.
 Without it, the project of the current directory.
 
-vmchamp unattended <command> is for scripts and agents: it asks
-nothing and prints JSON (vmchamp help unattended).
+vmchamp unattended COMMAND prints JSON for scripts and agents and
+never asks.
 
 Environment:
-  VMCHAMP_DIR  keep vmchamp's files in another directory (vmchamp help self)
+  VMCHAMP_DIR  keep vmchamp's files in this directory
 
-More: vmchamp <command> --help is a command's short page,
-vmchamp help <command> its full page.
+Run vmchamp COMMAND --help for details.
+Docs: https://github.com/wubbl0rz/VmChamp/tree/master/guide

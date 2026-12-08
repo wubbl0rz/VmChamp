@@ -67,8 +67,9 @@ terminal `vmchamp filter add` alone lets them pick).
 (`ref` as `t1`, `until`), `errors`, `warnings` and `shared_hosts`;
 `groups` each group's `kind`, `source`, `include`/`exclude`, `holds`,
 `hidden`/`hides`, `used_by`, and with `@group` the addresses the
-running machine's netd gave for its names (`live`). `vmchamp help
-unattended <command>` lists all its fields.
+running machine's netd gave for its names (`live`). `vmchamp unattended
+<command> --help` says what each command prints; all fields are in
+https://github.com/wubbl0rz/VmChamp/blob/master/guide/unattended.md.
 
 ## For the human only
 

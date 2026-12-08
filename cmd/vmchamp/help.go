@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -10,14 +9,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/wubbl0rz/VmChamp/internal/config"
-	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
 // doc is a command in the overview: its name and its line there. Its
-// pages are in pages (helppages.go) and helptext/.
+// page is in pages (helppages.go).
 type doc struct {
 	name    string
 	summary string // one line, for the overview
@@ -25,37 +22,29 @@ type doc struct {
 
 // docs lists the commands in the order the overview shows them.
 var docs = []doc{
-	{"start", "start the machine (building it if needed) and connect"},
-	{"scratch", "start a scratch machine (making it if needed) and connect"},
-	{"stop", "stop the machine, it keeps everything"},
-	{"pull", "fetch the branches of a cloned machine's /work into the project"},
-	{"rm", "remove the machine, its settings, rules, home and ssh config"},
-	{"move", "move the project's directory, and what vmchamp keeps of it"},
-	{"ls", "list all machines, with their project directory"},
-	{"status", "show the machine, its settings and what is wrong with it"},
-	{"self", "vmchamp itself: check the host, its settings, upgrade"},
-	{"logs", "show the logs vmchamp keeps of the machine on the host"},
-	{"setup", "ask the settings again"},
-	{"features", "list the features; make, edit, remove and test your own"},
-	{"network", "show or change the network mode, also only for a while"},
-	{"filter", "list or change the network rules of network mode filtered"},
+	{"start", "start the machine, building it if needed, and connect"},
+	{"scratch", "start a scratch machine without a project and connect"},
+	{"stop", "stop the machine; its disk stays"},
+	{"pull", "fetch a cloned machine's branches into the project"},
+	{"rm", "remove the machine and what vmchamp keeps of the project"},
+	{"move", "move a project directory and its data (experimental)"},
+	{"ls", "list all machines"},
+	{"status", "show the machine, its settings and its problems"},
+	{"self", "check the host, change settings, upgrade vmchamp"},
+	{"logs", "show the machine's logs on the host"},
+	{"setup", "ask the project settings again"},
+	{"features", "list features; make, edit, remove and test your own"},
+	{"network", "show or change the network mode"},
+	{"filter", "show or change the network rules of mode filtered"},
 	{"skill", "print the skill that teaches AI agents to use vmchamp"},
-	{"completion", "print or install the shell completion (bash, zsh or fish)"},
+	{"completion", "install or print shell completion (bash, zsh or fish)"},
 }
 
-// helpDoc is help itself: its pages (vmchamp help --help, vmchamp help
-// help) say how the help works. Not in the overview, whose More line
-// says it.
-var helpDoc = doc{"help", "how the help works: short pages, full pages, the overview"}
-
-// hiddenDocs are the commands with pages of their own (vmchamp help
-// unattended) that are not in the overview nor in the shell
-// completion: unattended is for programs, apparmor-profile is named
-// by start and status when it is needed.
+// hiddenDocs are the commands with pages of their own that are not in
+// the overview nor in the shell completion: unattended is for programs.
 var hiddenDocs = []doc{
-	{"unattended", "the commands for programs (agents, scripts, CI)"},
-	{"apparmor-profile", "the AppArmor profile for vmchamp's virtiofsd"},
-	{"fork", "copy the project to another host over ssh (a preview)"},
+	{"unattended", "print JSON for programs (agents, scripts, CI)"},
+	{"fork", "copy the project to another host over ssh (experimental)"},
 }
 
 // findDoc is the doc of command name, hidden ones too.
@@ -68,10 +57,10 @@ func findDoc(name string) (doc, bool) {
 	return all[i], true
 }
 
-// allDocs are the commands with pages: the overview's, help, the
-// hidden ones.
+// allDocs are the commands with pages: the overview's, then the hidden
+// ones.
 func allDocs() []doc {
-	return slices.Concat(docs, []doc{helpDoc}, hiddenDocs)
+	return slices.Concat(docs, hiddenDocs)
 }
 
 // isHelp tells a request for help: -h, --help, -help.
@@ -82,6 +71,10 @@ func isHelp(arg string) bool {
 // tagline is what vmchamp is, as the README says it.
 const tagline = "Simple and fast sandboxed VMs and containers for your projects, quick tests and AI agents."
 
+// guideURL is where the reference docs are: the guide folder of the
+// repo on GitHub.
+const guideURL = "https://github.com/wubbl0rz/VmChamp/tree/master/guide"
+
 // overview prints the help of vmchamp itself.
 func overview(w io.Writer) {
 	ui.Logo(w)
@@ -91,7 +84,7 @@ func overview(w io.Writer) {
 		}
 		fmt.Fprintln(w, l)
 	}
-	fmt.Fprintf(w, "\n%s vmchamp <command> [options] [name | dir]\n", ui.Bold("Usage:"))
+	fmt.Fprintf(w, "\n%s vmchamp COMMAND [options] [NAME | DIR]\n", ui.Bold("Usage:"))
 	width := len("VMCHAMP_DIR")
 	for _, d := range docs {
 		width = max(width, len(d.name))
@@ -107,17 +100,17 @@ func overview(w io.Writer) {
 		cmds = append(cmds, [2]string{d.name, d.summary})
 	}
 	column("Commands:", cmds)
-	column("Options:", [][2]string{{"-h, --help", "this page"}, {"--version", "print vmchamp's version"}})
+	column("Options:", [][2]string{{"-h, --help", "show this help"}, {"--version", "print vmchamp's version"}})
 	fmt.Fprint(w, `
-[name | dir] is a project: by its machine's name or by its directory.
+[NAME | DIR] is a project: its machine's name or its directory.
 Without it, the project of the current directory.
 
-vmchamp unattended <command> is for scripts and agents: it asks
-nothing and prints JSON (vmchamp help unattended).
+vmchamp unattended COMMAND prints JSON for scripts and agents and
+never asks.
 `)
-	column("Environment:", [][2]string{{"VMCHAMP_DIR", "keep vmchamp's files in another directory (vmchamp help self)"}})
-	fmt.Fprintf(w, "\n%s vmchamp <command> --help is a command's short page,\n", ui.Bold("More:"))
-	fmt.Fprintf(w, "vmchamp help <command> its full page.\n")
+	column("Environment:", [][2]string{{"VMCHAMP_DIR", "keep vmchamp's files in this directory"}})
+	fmt.Fprintf(w, "\nRun vmchamp COMMAND --help for details.\n")
+	fmt.Fprintf(w, "%s %s\n", ui.Bold("Docs:"), guideURL)
 }
 
 // wrapWords breaks s into lines of at most n runes, at spaces.
@@ -152,17 +145,9 @@ func newFlags(name string) *flag.FlagSet {
 	return fl
 }
 
-// helpFull is set by vmchamp help <command>: the help a command
-// prints is then its full page, not its short one.
-var helpFull bool
-
-// helpAt is set by vmchamp help <command> <subcommand ...>: the full
-// page opens at the subcommand's section.
-var helpAt string
-
-// commandHelp prints the page of command name: the short one, or with
-// helpFull the full one. fl is the command's flag set, if it has one:
-// a page without options of its own lists those of fl.
+// commandHelp prints the page of command name. fl is the command's
+// flag set, if it has one: a page without options of its own lists
+// those of fl.
 func commandHelp(w io.Writer, name string, fl *flag.FlagSet) {
 	p, ok := pages[name]
 	if !ok {
@@ -174,12 +159,7 @@ func commandHelp(w io.Writer, name string, fl *flag.FlagSet) {
 	if p.opts == nil && fl != nil && fl.Name() == name {
 		p.opts = flagOpts(name, fl)
 	}
-	if !helpFull {
-		writePage(w, name, p)
-		return
-	}
-	text, line := fullPage(name, p, helpAt)
-	showPaged(w, text, line)
+	writePage(w, p)
 }
 
 // flagOpts are the options of fl as a page lists them: --name, with
@@ -210,43 +190,6 @@ func flagOpts(name string, fl *flag.FlagSet) [][2]string {
 		opts = append(opts, [2]string{n, usage})
 	})
 	return opts
-}
-
-// showPaged writes text to w: through $PAGER (else less) if w is a
-// terminal, as git help does. line > 1 is the line, counted from 1,
-// to show first: less opens there (+Ng) and one can scroll back; any
-// other way it shows the text from that line on.
-func showPaged(w io.Writer, text string, line int) {
-	from := func() string {
-		if line <= 1 {
-			return text
-		}
-		lines := strings.SplitAfter(text, "\n")
-		return strings.Join(lines[min(line-1, len(lines)):], "")
-	}
-	if w != io.Writer(os.Stdout) || !stdoutTerminal() {
-		io.WriteString(w, from())
-		return
-	}
-	pg, less := pagerCommand()
-	if pg == "" {
-		io.WriteString(w, from())
-		return
-	}
-	if line > 1 {
-		if less {
-			pg += fmt.Sprintf(" +%dg", line)
-		} else {
-			text = from()
-		}
-	}
-	pw, done, err := startPager(context.Background(), pg)
-	if err != nil {
-		io.WriteString(w, text)
-		return
-	}
-	io.WriteString(pw, text)
-	done()
 }
 
 func isBool(f *flag.Flag) bool {
@@ -281,100 +224,4 @@ func usageError(f string, a ...any) {
 func commandError(name, f string, a ...any) {
 	ui.Problem(os.Stderr, ui.KindError, fmt.Sprintf(f, a...), "vmchamp "+name+" --help")
 	os.Exit(2)
-}
-
-// configKeysHelp lists config.Keys for the config page: each key with
-// its description, default and what a change of it means.
-func configKeysHelp() string {
-	width := 0
-	for _, k := range config.Keys {
-		width = max(width, len(k.Name))
-	}
-	var b strings.Builder
-	for _, k := range config.Keys {
-		text := strings.ToUpper(k.Description[:1]) + k.Description[1:] + ". Default: " + k.Default + "."
-		if k.Consequence != "" {
-			text += " " + k.Consequence
-		}
-		line := "  " + pad(k.Name, width) + " "
-		for _, w := range strings.Fields(text) {
-			if len(line)+1+len(w) > 72 {
-				b.WriteString(line + "\n")
-				line = strings.Repeat(" ", width+4) + w
-				continue
-			}
-			line += " " + w
-		}
-		b.WriteString(line + "\n")
-	}
-	return strings.TrimSuffix(b.String(), "\n")
-}
-
-// repoHostsHelp lists the fixed mirror hosts of each Linux
-// (plan.Distro.RepoHostsFor) on every architecture for the setup page,
-// one line per Linux, indented. A host of
-// only some of the Linux's architectures names them.
-func repoHostsHelp() string {
-	type group struct {
-		label string
-		hosts []string
-	}
-	var groups []*group
-	for _, d := range slices.Concat(plan.Distros, plan.MoreDistros) {
-		label := strings.Fields(d.Title)[0]
-		i := slices.IndexFunc(groups, func(g *group) bool { return g.label == label })
-		if i < 0 {
-			groups = append(groups, &group{label: label})
-			i = len(groups) - 1
-		}
-		g := groups[i]
-		arches := plan.Arches
-		if d.Arches != nil {
-			arches = d.Arches
-		}
-		var hosts []string
-		on := map[string][]string{} // host: its architectures
-		for _, a := range arches {
-			for _, h := range d.RepoHostsFor(a) {
-				if !slices.Contains(hosts, h) {
-					hosts = append(hosts, h)
-				}
-				on[h] = append(on[h], a)
-			}
-		}
-		for _, h := range hosts {
-			if len(on[h]) < len(arches) {
-				h += " (" + strings.Join(on[h], ", ") + ")"
-			}
-			if !slices.Contains(g.hosts, h) {
-				g.hosts = append(g.hosts, h)
-			}
-		}
-	}
-	width := 0
-	for _, g := range groups {
-		width = max(width, len(g.label))
-	}
-	var b strings.Builder
-	for _, g := range groups {
-		line := "    " + pad(g.label, width) + "  "
-		indent := strings.Repeat(" ", len(line))
-		for i, h := range g.hosts {
-			w := h
-			if i < len(g.hosts)-1 {
-				w += ","
-			}
-			if i > 0 && len(line)+1+len(w) > 72 {
-				b.WriteString(line + "\n")
-				line = indent + w
-				continue
-			}
-			if i > 0 {
-				line += " "
-			}
-			line += w
-		}
-		b.WriteString(line + "\n")
-	}
-	return strings.TrimSuffix(b.String(), "\n")
 }

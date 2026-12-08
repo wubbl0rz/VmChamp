@@ -159,11 +159,11 @@ func TestStatusLeavesHostToSelf(t *testing.T) {
 
 func TestSelfCommand(t *testing.T) {
 	stdout, stderr, code := runMain(t, "self")
-	if code != 0 || stderr != "" || !strings.Contains(stdout, "vmchamp self <command>") || !strings.Contains(stdout, "status") {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "vmchamp self COMMAND") || !strings.Contains(stdout, "status") {
 		t.Errorf("self: exit %d, stderr %q\n%s", code, stderr, stdout)
 	}
 	stdout, _, code = runMain(t, "self", "status", "--help")
-	for _, want := range []string{"vmchamp self status", "--verbose", "Examples:", "More:"} {
+	for _, want := range []string{"vmchamp self status", "--verbose", "Examples:", "Exit 1"} {
 		if code != 0 || !strings.Contains(stdout, want) {
 			t.Errorf("self status --help lacks %q: exit %d\n%s", want, code, stdout)
 		}
@@ -209,7 +209,7 @@ func TestImageAge(t *testing.T) {
 
 func TestStatusCommand(t *testing.T) {
 	stdout, stderr, code := runMain(t, "status", "--help")
-	if code != 0 || stderr != "" || !strings.Contains(stdout, "vmchamp status") || !strings.Contains(stdout, "changes nothing") || !strings.Contains(stdout, "--ssh-config") {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "vmchamp status") || !strings.Contains(stdout, "Read-only") || !strings.Contains(stdout, "--ssh-config") {
 		t.Errorf("--help: exit %d, stderr %q\n%s", code, stderr, stdout)
 	}
 	_, stderr, code = runMain(t, "status", "a", "b")

@@ -128,16 +128,16 @@ func featureCands() []cand {
 
 // filterSubDescs describe filter's subcommands.
 var filterSubDescs = map[string]string{
-	"add":     "add a rule (without one: pick from what was blocked)",
-	"blocked": "what the rules refused",
-	"groups":  "the groups the rules may use",
+	"add":     "add a rule",
+	"blocked": "show what the rules refused",
+	"groups":  "list the groups rules can use",
 	"rm":      "remove a rule",
-	"test":    "which rule decides a URL, host:port or address:port",
+	"test":    "show which rule decides a connection",
 }
 
 // groupsSubDescs describe filter groups' subcommands.
 var groupsSubDescs = map[string]string{
-	"show": "show a group: its entries, content and users",
+	"show": "show one group: entries, content, users",
 }
 
 // kindDescs describe the kind/proto of a rule.

@@ -52,7 +52,7 @@ var networkForValues = []string{"5m", "10m", "30m", "1h"}
 // networkFlags is the flag set of network and its --for.
 func networkFlags() (*flag.FlagSet, *string) {
 	fl := newFlags("network")
-	dur := fl.String("for", "", "only for `DURATION` (as 10m, 1h or 1h30m; 1m to 24h): the setting stays, the running machine goes back to it by itself")
+	dur := fl.String("for", "", "switch for `DURATION` only (1m to 24h), then back")
 	return fl, dur
 }
 

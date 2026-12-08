@@ -53,17 +53,17 @@ type filterOpts struct {
 func filterFlags() (*flag.FlagSet, filterOpts) {
 	fl := newFlags("filter")
 	var o filterOpts
-	o.at = fl.Int("at", 0, "add: as rule `N` (vmchamp filter shows the numbers)")
-	o.clear = fl.Bool("clear", false, "blocked: empty the record (asks in a terminal)")
-	o.follow = fl.Bool("follow", false, "blocked: show each block as it happens, until Ctrl+C")
-	o.kind = fl.String("kind", "", "blocked: only those refused as KIND: dns, tcp, udp or icmp")
+	o.at = fl.Int("at", 0, "add: insert as rule `N`")
+	o.clear = fl.Bool("clear", false, "blocked: empty the record; asks in a terminal")
+	o.follow = fl.Bool("follow", false, "blocked: show new blocks as they happen")
+	o.kind = fl.String("kind", "", "blocked: show only refusals of `KIND`: dns, tcp, udp or icmp")
 	o.recent = fl.Bool("recent", false, "blocked: sort by last seen, not by count")
-	o.since = fl.Duration("since", 0, "blocked: only those seen within TIME, as 1h or 30m")
-	o.top = fl.Bool("top", false, "add: as the first rule")
-	o.note = fl.String("note", "", "add: a note on the rule, written after it into the rules file (# `TEXT`)")
-	o.forDur = fl.String("for", "", "add: only for `DURATION` (as 10m, 1h or 1h30m; 1m to 24h): a timed allow, before the rules file's rules and not written into it; it ends by itself")
-	o.verbose = fl.Bool("verbose", false, "filter, filter add: a line for each shared host a rule opens; groups show: every network an address group holds")
-	o.udp = fl.Bool("udp", false, "test: a udp connection, not tcp")
+	o.since = fl.Duration("since", 0, "blocked: show only targets seen in the last `DURATION`")
+	o.top = fl.Bool("top", false, "add: insert as the first rule")
+	o.note = fl.String("note", "", "add: add `TEXT` as a comment")
+	o.forDur = fl.String("for", "", "add: remove the rule after `DURATION` (1m to 24h)")
+	o.verbose = fl.Bool("verbose", false, "filter, filter add: list the shared hosts a rule opens; groups show: list every network, address and name")
+	o.udp = fl.Bool("udp", false, "test: test a udp connection, not tcp")
 	return fl, o
 }
 

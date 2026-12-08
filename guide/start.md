@@ -1,0 +1,105 @@
+# vmchamp start
+
+Start the project's machine, building it if needed, and connect with ssh.
+
+## Usage
+
+```text
+Usage: vmchamp start [options] [NAME | DIR]
+
+Start the project's machine and connect with ssh, in /work. The
+first start asks the settings and builds the machine.
+
+Options:
+  --recreate  rebuild the machine on the newest base; keep the home
+  --verbose   show the full build output
+  -h, --help  show this help
+
+Examples:
+  vmchamp start
+  vmchamp start ~/src/app
+  vmchamp start --recreate
+```
+
+### Which project
+
+A project is a directory: the current one, or the one you name. vmchamp does
+not search parent directories. A word with `/` or `.` is a directory. Any other
+word is first a machine name (`vmchamp ls`), then a directory, then a scratch
+machine. Write `./name` for a directory that has a machine's name.
+
+### Your user
+
+Run vmchamp as your own user. As root every command refuses, except
+`completion`, `skill` and `self upgrade`. The machine user has your uid and
+group, so files in `/work` and the home stay yours.
+
+- The vm backend needs you in group `kvm`.
+- The container backend needs group `docker`, or rootless Podman:
+
+```sh
+systemctl --user enable --now podman.socket
+loginctl enable-linger $USER
+```
+
+### The first start
+
+The first start asks the settings ([setup](setup.md)); without a terminal it
+fails, so run `vmchamp setup` first. It then builds the base image, shared by
+all projects with the same Linux, timezone and locale, plus a cached layer for
+the features. A mirror slower than 200 KB/s for 20 seconds gets a warning.
+
+### Outdated machines
+
+A machine is outdated when its settings, its features or a feature file
+changed, or a new vmchamp changes what goes into machines.
+
+- A running outdated machine is used as it is. Stop and start it to replace it.
+- A stopped one is replaced after asking. Without a terminal it stays.
+- A new machine keeps `/work` and the home (they live on the host). Everything
+  else is lost, Docker's data too.
+- No new machine is needed for the ssh key, git identity, CPUs, memory, a larger
+  disk, nested or the network mode. A disk only grows.
+
+### --recreate
+
+`start --recreate` replaces a stopped machine without asking: from the newest
+base, with fresh feature layers. `/work`, the home and the settings stay;
+everything else is lost. A running machine is refused. To refresh the bases
+themselves, see [self rebuild](self.md). When the image is older than 7 days,
+start offers a rebuild: `y` now, `n` next time, `w` in 7 days.
+
+### What start checks
+
+Once ssh answers, start checks that the machine cannot reach the LAN or host in
+modes `internet` and `filtered`, and nothing at all in `closed`. A machine that
+does is stopped. Then it checks the host helper and the clone of `/work`.
+
+### ssh from the host
+
+`ssh NAME` logs in as start does and runs commands: `ssh NAME 'cd /work && make'`.
+`ssh NAME.root` logs in as root, from the host only, with vmchamp's own root key
+in `~/.local/share/vmchamp/keys` (never the ssh agent). The entries are in a
+file of vmchamp's that `~/.ssh/config` includes.
+
+`poweroff` in the machine stops it; `reboot` restarts it.
+
+`ssh -X NAME` forwards X11 untrusted; `ssh -Y NAME` trusted (anything in the
+machine can then read your keystrokes). vmchamp never forwards X11 by itself.
+
+### Helpers in the machine
+
+Each has `--help` in the machine; `vmchamp-info` lists them.
+
+| helper | does | needs on the host |
+|---|---|---|
+| `vmchamp-open` | open a path in your editor on the host | `VMCHAMP_EDITOR`: `zed`, `vscode`, `cursor` or `jetbrains` |
+| `vmchamp-copy` | copy its input to the host's clipboard | wl-copy, xclip, xsel or pbcopy; setting `clipboard` |
+| `vmchamp-forward` | forward ports to the host's 127.0.0.1 | `vmchamp status` lists the forwards |
+
+### The shell
+
+Every interactive bash reads `/etc/vmchamp/bashrc`, which sources
+`/etc/vmchamp/bash.d/*.sh`. On Fedora and AlmaLinux a non-login bash reads it
+only if your `~/.bashrc` sources `/etc/bashrc`. Your own
+`~/.config/fastfetch/config.jsonc` replaces the login greeting.

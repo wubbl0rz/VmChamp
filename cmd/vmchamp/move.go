@@ -27,7 +27,7 @@ import (
 // moveFlags is move's flag set and its --yes (-y).
 func moveFlags() (*flag.FlagSet, *bool) {
 	fl := newFlags("move")
-	yes := fl.Bool("yes", false, "do not ask before the machine is removed (for scripts,\nwithout a terminal too)")
+	yes := fl.Bool("yes", false, "do not ask")
 	fl.BoolVar(yes, "y", false, "")
 	return fl, yes
 }

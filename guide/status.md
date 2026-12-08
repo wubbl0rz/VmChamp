@@ -1,0 +1,35 @@
+# vmchamp status
+
+Show the machine, its settings and its problems.
+
+## Usage
+
+```text
+Usage: vmchamp status [options] [NAME | DIR]
+
+Show the machine's state, settings and problems with fixes. Read-only.
+Exit 1 if a check fails.
+
+Options:
+  --verbose     also show empty settings and where the files are
+  --ssh-config  print the running machine's ssh config entry
+  -h, --help    show this help
+
+Examples:
+  vmchamp status
+  vmchamp status myapp
+  vmchamp status --ssh-config
+```
+
+status shows the machine's state (running, stopped or none) and whether it is
+outdated, its settings and ssh command, what it uses while running, its image's
+Linux and age, and its network rules or isolation. Then each problem of the
+machine, or of the host for it, with a fix: `/dev/kvm` and the virtiofsd
+sandbox on vm, the engine on container, free disk space on both.
+
+- `--verbose` adds settings without a value and where the project's files are.
+- `--ssh-config` prints only the running machine's ssh entry.
+- It changes nothing and exits 1 if something fails.
+
+For the whole host use [`vmchamp self status`](self.md); for JSON
+[`vmchamp unattended status`](unattended.md); in the machine `vmchamp-info`.

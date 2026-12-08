@@ -23,7 +23,7 @@ import (
 // configFlags is vmchamp self config's flag set; unset: --unset.
 func configFlags() (fl *flag.FlagSet, unset *string) {
 	fl = newFlags("self config")
-	unset = fl.String("unset", "", "set the key back to its default (removes its line)")
+	unset = fl.String("unset", "", "reset KEY to its default")
 	return fl, unset
 }
 

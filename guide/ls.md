@@ -1,0 +1,29 @@
+# vmchamp ls
+
+List all machines.
+
+## Usage
+
+```text
+Usage: vmchamp ls [--scratch]
+
+List all machines: name (also the ssh host), state and project directory.
+
+Options:
+  --scratch   list only the scratch machines
+  -h, --help  show this help
+
+Examples:
+  vmchamp ls
+  vmchamp ls --scratch
+```
+
+Each line has the machine's name (also its ssh host), its state and its project
+directory, or `scratch`. A running machine also shows its CPU and memory use,
+and a vm its disk use: what its own layer on the shared base disk takes. A
+machine of a project you cannot read is marked as another user's.
+
+ls covers every engine vmchamp knows: the host's Docker and rootless Podman
+sockets, `DOCKER_HOST`, and engines recorded in project settings. It changes
+nothing. `ps` and `list` are other names for ls. For JSON use
+[`vmchamp unattended ls`](unattended.md).

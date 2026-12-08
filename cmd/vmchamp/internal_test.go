@@ -2,9 +2,13 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
 // The names of vmchamp internal: the commands that had them top level
@@ -70,7 +74,7 @@ func TestHiddenCommands(t *testing.T) {
 		overview int
 		script   bool
 	}
-	cases := []hidden{{"internal", false, 0, true}, {"unattended", true, 2, true}, {"fork", true, 0, true}}
+	cases := []hidden{{"internal", false, 0, true}, {"unattended", true, 1, true}, {"fork", true, 0, true}}
 	for _, n := range internalNames {
 		cases = append(cases, hidden{n, false, -1, false})
 	}
@@ -92,12 +96,16 @@ func TestHiddenCommands(t *testing.T) {
 			}
 		}
 	}
-	// apparmor-profile stays top level, with its own page; what bridge
-	// gives the machine (vmchamp-open) is on start's.
-	if _, ok := findDoc("apparmor-profile"); !ok {
-		t.Error("apparmor-profile has no help page")
+	// apparmor-profile is gone (start and self status write the profile
+	// to the cache); what bridge gives the machine (vmchamp-open) is on
+	// start's page.
+	if _, ok := findDoc("apparmor-profile"); ok {
+		t.Error("apparmor-profile still has a help page")
 	}
-	if b, _ := helpFiles.ReadFile(helpFile("start")); !strings.Contains(string(b), "vmchamp-open") {
-		t.Error("start's help says nothing about vmchamp-open")
+	if b, _ := os.ReadFile(filepath.Join(guideDir, "start.md")); !strings.Contains(string(b), "vmchamp-open") {
+		t.Error("guide/start.md says nothing about vmchamp-open")
+	}
+	if b, _ := os.ReadFile(filepath.Join(guideDir, "skill.md")); !strings.Contains(string(b), plan.SkillDir+"/SKILL.md") {
+		t.Errorf("guide/skill.md does not name %s", plan.SkillDir)
 	}
 }

@@ -2,8 +2,7 @@ package main
 
 // vmchamp unattended: the commands for programs (agents, scripts, CI),
 // which ask nothing. Not in the overview nor in the shell completion:
-// only its own help page (vmchamp unattended --help, vmchamp help
-// unattended) names them.
+// only its own help page (vmchamp unattended --help) names them.
 
 import (
 	"context"

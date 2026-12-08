@@ -38,10 +38,10 @@ type forkOpts struct {
 func forkFlags() (*forkOpts, *flag.FlagSet) {
 	o := &forkOpts{}
 	fl := newFlags("fork")
-	fl.BoolVar(&o.noDir, "no-dir", false, "the project directory is on the target already (a git clone):\nnot sent, it must be there")
-	fl.BoolVar(&o.yes, "yes", false, "do not ask (for scripts, without a terminal too)")
+	fl.BoolVar(&o.noDir, "no-dir", false, "do not send the directory; it is on the target already")
+	fl.BoolVar(&o.yes, "yes", false, "do not ask")
 	fl.BoolVar(&o.yes, "y", false, "")
-	fl.StringVar(&o.vmchamp, "vmchamp", "vmchamp", "the target's vmchamp at `PATH`, if it is not on the PATH of\nssh's commands there")
+	fl.StringVar(&o.vmchamp, "vmchamp", "vmchamp", "run vmchamp at `PATH` on the target")
 	return o, fl
 }
 

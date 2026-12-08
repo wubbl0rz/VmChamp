@@ -1,0 +1,48 @@
+# vmchamp completion
+
+Install or print shell completion (bash, zsh or fish).
+
+## Usage
+
+```text
+Usage: vmchamp completion --install [SHELL]
+       vmchamp completion --uninstall [SHELL]
+       vmchamp completion SHELL
+
+Set up shell completion for bash, zsh or fish, or print its script.
+
+Options:
+  --install    install it for $SHELL, or for SHELL
+  --uninstall  remove what --install installed
+  -h, --help   show this help
+
+Examples:
+  vmchamp completion --install
+  source <(vmchamp completion bash)
+```
+
+`vmchamp completion --install` sets it up for `$SHELL`, or the shell you name.
+The installed lines run the `vmchamp` in `PATH` each time, so upgrades need
+nothing more. A new shell loads it.
+
+| shell | where |
+|---|---|
+| bash | `~/.local/share/bash-completion/completions/vmchamp` (needs bash-completion) |
+| fish | `~/.config/fish/completions/vmchamp.fish` |
+| zsh | `_vmchamp` in a directory of your `fpath` if you run compinit, else lines at the end of `~/.zshrc` |
+
+It honours `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `ZDOTDIR`, never replaces a
+file it did not install, and prints the lines instead for a `.zshrc` that is a
+symlink. With `compinit -C`, run `rm ~/.zcompdump` once.
+`--uninstall` removes what `--install` added; `vmchamp self uninstall` does too.
+
+By hand:
+
+```sh
+source <(vmchamp completion bash)      # ~/.bashrc
+source <(vmchamp completion zsh)       # ~/.zshrc, after compinit
+vmchamp completion fish | source       # ~/.config/fish/config.fish
+```
+
+It completes commands, options, machine names, directories, `self config` keys
+and values, feature names, and network rules word by word with their numbers.

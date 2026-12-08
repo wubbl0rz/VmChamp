@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"flag"
-	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,17 +15,18 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// helpUpdate writes the golden files and docs/help anew instead of
-// comparing (go generate ./cmd/vmchamp).
-var helpUpdate = os.Getenv("VMCHAMP_HELP_UPDATE") == "1"
+// update writes the overview's golden file and the Usage blocks of
+// guide/ again instead of comparing:
+// go test ./cmd/vmchamp -run 'TestGuideUsage|TestHelpOverview' -update
+var update = flag.Bool("update", false, "write the help goldens and the guide's Usage blocks")
 
-// golden compares got with the file path, or writes it with helpUpdate.
+// guideDir is the guide in the repo.
+var guideDir = filepath.Join("..", "..", "guide")
+
+// golden compares got with the file path, or writes it with -update.
 func golden(t *testing.T, path, got string) {
-	if strings.HasPrefix(path, helpDocs) && !helpUpdate && noHelpDocs() {
-		return
-	}
 	t.Helper()
-	if helpUpdate {
+	if *update {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -38,36 +37,11 @@ func golden(t *testing.T, path, got string) {
 	}
 	want, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("%v (go generate ./cmd/vmchamp writes it)", err)
+		t.Fatalf("%v (-update writes it)", err)
 	}
 	if string(want) != got {
-		t.Errorf("%s is stale (go generate ./cmd/vmchamp). Got:\n%s", path, got)
+		t.Errorf("%s is stale (-update). Got:\n%s", path, got)
 	}
-}
-
-// helpDocs is where the full pages are generated to.
-var helpDocs = filepath.Join("..", "..", "docs", "help")
-
-// noHelpDocs: docs/help is not there (a tree without the generated
-// pages); then they are not checked.
-func noHelpDocs() bool {
-	_, err := os.Stat(helpDocs)
-	return os.IsNotExist(err)
-}
-
-// docFile is the file of command name's full page in helpDocs.
-func docFile(name string) string {
-	return filepath.Join(helpDocs, name+".md")
-}
-
-// docLink is the link to page name in helpDocs: its command's file, at
-// the section of a subcommand.
-func docLink(name string) string {
-	link := filepath.Base(docFile(commandPage(name)))
-	if parentPage(name) != "" {
-		link += "#vmchamp-" + strings.ReplaceAll(name, " ", "-")
-	}
-	return link
 }
 
 // pageOptions are the options the page out lists, by their long name,
@@ -97,13 +71,20 @@ func realOptions(fl *flag.FlagSet) []string {
 	return names
 }
 
-// Every command and subcommand has its short page (X --help): at most
-// 25 lines of at most 80 columns, with Usage, Options, Examples and
-// More: vmchamp help X; the options the command takes. A command has
-// its full page (vmchamp help X): the short one's content, then the
-// details; generated into docs/help/X.md. A subcommand's full page is
-// a section of its command's: vmchamp help X Y prints it from there on,
-// starting with its title and its short page's content.
+// helpOut is the page vmchamp WORDS --help prints.
+func helpOut(t *testing.T, name string) string {
+	t.Helper()
+	out, stderr, code := runMain(t, append(strings.Fields(name), "--help")...)
+	if code != 0 {
+		t.Fatalf("%s --help: exit %d %s", name, code, stderr)
+	}
+	return out
+}
+
+// Every command and subcommand has its page (X --help): at most 20
+// lines of at most 80 columns, with Usage, Options and Examples, the
+// options the command takes, no pointer to the removed help topics;
+// vmchamp help X prints the same page.
 func TestHelpPages(t *testing.T) {
 	names := pageNames()
 	for name := range pages {
@@ -113,12 +94,9 @@ func TestHelpPages(t *testing.T) {
 	}
 	for _, name := range names {
 		words := strings.Fields(name)
-		out, stderr, code := runMain(t, append(slices.Clone(words), "--help")...)
-		if code != 0 {
-			t.Fatalf("%s --help: exit %d %s", name, code, stderr)
-		}
-		if n := strings.Count(out, "\n"); n > 25 {
-			t.Errorf("%s --help: %d lines, at most 25", name, n)
+		out := helpOut(t, name)
+		if n := strings.Count(out, "\n"); n > 20 {
+			t.Errorf("%s --help: %d lines, at most 20", name, n)
 		}
 		for _, l := range strings.Split(out, "\n") {
 			if len([]rune(l)) > 80 {
@@ -131,46 +109,28 @@ func TestHelpPages(t *testing.T) {
 				t.Errorf("%s --help: no %q", name, s)
 			}
 		}
-		more := "\nMore: vmchamp help " + name + "\n"
-		if !strings.HasSuffix(out, more) {
-			t.Errorf("%s --help does not end with %q:\n%s", name, more, out)
+		for _, s := range []string{"vmchamp help ", "More:", "human"} {
+			if strings.Contains(strings.ToLower(out), strings.ToLower(s)) {
+				t.Errorf("%s --help says %q:\n%s", name, s, out)
+			}
 		}
-		if strings.Contains(strings.ToLower(out), "human") {
-			t.Errorf("%s --help says human", name)
+		// Placeholders are UPPERCASE, not <name>.
+		if m := regexp.MustCompile(`<[a-zA-Z]`).FindString(out); m != "" {
+			t.Errorf("%s --help: a placeholder in <>:\n%s", name, out)
 		}
-		// --help between the words gives the same page.
+		if n := strings.Count(strings.SplitN(out, "\nExamples:\n", 2)[1], "\n"); n < 1 || n > 3 {
+			t.Errorf("%s --help: %d examples, want 1 to 3", name, n)
+		}
+		// --help between the words gives the same page, and so does
+		// vmchamp help WORDS.
 		if len(words) > 1 {
 			mixed := append([]string{words[0], "--help"}, words[1:]...)
 			if got, _, _ := runMain(t, mixed...); got != out {
 				t.Errorf("%q: not the page of %s", mixed, name)
 			}
 		}
-
-		// The full page: the short one's content first; a
-		// subcommand's from its section in its command's.
-		head := strings.TrimSuffix(out, more) + "\n"
-		full, stderr, code := runMain(t, append([]string{"help"}, words...)...)
-		if code != 0 {
-			t.Fatalf("help %s: exit %d %s", name, code, stderr)
-		}
-		start := head
-		if parentPage(name) != "" {
-			start = "vmchamp " + name + "\n" + head
-			if cmdFull, _, _ := runMain(t, "help", words[0]); !strings.HasSuffix(cmdFull, "\n"+full) {
-				t.Errorf("help %s is not the end of help %s", name, words[0])
-			}
-		}
-		if !strings.HasPrefix(full, start) || len(full) <= len(start) {
-			t.Errorf("help %s does not start with %q:\n%s", name, start, full)
-		}
-		if !strings.HasSuffix(full, "\nMore: vmchamp help\n") {
-			t.Errorf("help %s: no More at its end", name)
-		}
-		if strings.Contains(full, "{{") || strings.Contains(full, "\n# ") || strings.Contains(full, "\n## ") {
-			t.Errorf("help %s: a placeholder or heading mark left", name)
-		}
-		if parentPage(name) == "" {
-			golden(t, docFile(name), helpMarkdown(name, head))
+		if got, _, code := runMain(t, append([]string{"help"}, words...)...); code != 0 || got != out {
+			t.Errorf("help %s: exit %d, not the page of %s --help:\n%s", name, code, name, got)
 		}
 
 		// The options: those the command takes.
@@ -224,123 +184,121 @@ func TestHelpPages(t *testing.T) {
 	}
 }
 
-// The sources of the details: one per command, starting with a
-// heading, then a section "# Y" per subcommand Y (as many words as it
-// has), in the order of the pages and after the command's own, with
-// "## " headings only in those; within 72 columns, without the word
-// human.
-func TestHelpText(t *testing.T) {
-	names := pageNames()
-	files, err := fs.Glob(helpFiles, "helptext/*.txt")
+// guideHead is the heading in guide/ above the Usage block of page
+// name: ## Usage for a command, ## vmchamp X Y for a subcommand.
+func guideHead(name string) string {
+	if parentPage(name) == "" {
+		return "## Usage"
+	}
+	return "## vmchamp " + name
+}
+
+// guideBlock finds the ```text block after the line head in md: the
+// offsets of its content.
+func guideBlock(md, head string) (from, to int, ok bool) {
+	i := strings.Index(md, "\n"+head+"\n")
+	if i < 0 {
+		return 0, 0, false
+	}
+	rest := md[i+len(head)+2:]
+	open := "\n```text\n"
+	j := strings.Index("\n"+rest, open)
+	if j < 0 || strings.TrimSpace(rest[:j]) != "" {
+		return 0, 0, false
+	}
+	from = i + len(head) + 2 + j + len(open) - 1
+	end := strings.Index(md[from:], "```\n")
+	if end < 0 || (end > 0 && md[from+end-1] != '\n') {
+		return 0, 0, false
+	}
+	return from, from + end, true
+}
+
+// Each command has its page in guide/ (guide/X.md), each subcommand
+// its section there, each with the command's --help in a ```text block
+// under its heading, as it is now (-update writes them); no section of
+// a command that is gone; guide/README.md links every page.
+func TestGuideUsage(t *testing.T) {
+	files := map[string]string{} // guide file: its text
+	for _, name := range pageNames() {
+		path := filepath.Join(guideDir, strings.Fields(name)[0]+".md")
+		md, ok := files[path]
+		if !ok {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Errorf("command %s has no guide page: %v", name, err)
+				continue
+			}
+			md = string(b)
+		}
+		from, to, ok := guideBlock(md, guideHead(name))
+		if !ok {
+			t.Errorf("%s: no %q with a ```text block under it", path, guideHead(name))
+			files[path] = md
+			continue
+		}
+		out := helpOut(t, name)
+		if md[from:to] != out {
+			if *update {
+				md = md[:from] + out + md[to:]
+			} else {
+				t.Errorf("%s: the Usage block of %s is stale (go test ./cmd/vmchamp -run TestGuideUsage -update)", path, name)
+			}
+		}
+		files[path] = md
+	}
+	if *update {
+		for path, md := range files {
+			if err := os.WriteFile(path, []byte(md), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// No section of a subcommand that is not there, no page of a
+	// command that is not there.
+	entries, err := os.ReadDir(guideDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range files {
-		if !slices.ContainsFunc(allDocs(), func(d doc) bool { return helpFile(d.name) == f }) {
-			t.Errorf("%s is of no command", f)
-		}
-		src, _ := helpFiles.ReadFile(f)
-		if !strings.HasPrefix(string(src), "# ") {
-			t.Errorf("%s does not start with a heading", f)
-		}
-		for i, l := range strings.Split(string(src), "\n") {
-			if len([]rune(l)) > 72 {
-				t.Errorf("%s:%d: over 72 columns", f, i+1)
-			}
-		}
-		if strings.Contains(strings.ToLower(string(src)), "human") {
-			t.Errorf("%s says human", f)
-		}
-	}
-	for _, d := range allDocs() {
-		if _, err := helpFiles.ReadFile(helpFile(d.name)); err != nil {
-			t.Errorf("command %s has no %s", d.name, helpFile(d.name))
-			continue
-		}
-		var want, got []string
-		for _, n := range names {
-			if parentPage(n) != "" && commandPage(n) == d.name {
-				want = append(want, strings.TrimPrefix(n, d.name+" "))
-			}
-		}
-		for _, s := range helpSections(d.name) {
-			if _, ok := pages[d.name+" "+s.head]; ok {
-				got = append(got, s.head)
-				continue
-			}
-			if len(got) > 0 {
-				t.Errorf("%s: section %q after a subcommand's", helpFile(d.name), s.head)
-			}
-			if strings.HasPrefix(s.body, "## ") || strings.Contains(s.body, "\n## ") {
-				t.Errorf("%s: a ## heading in %q, not a subcommand's", helpFile(d.name), s.head)
-			}
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s: the sections of the subcommands are %q, want %q", helpFile(d.name), got, want)
-		}
-	}
-}
-
-// docs/help: the index, and no file but the commands'.
-func TestHelpDocs(t *testing.T) {
-	if noHelpDocs() && !helpUpdate {
-		t.Skip("no docs/help here (go generate ./cmd/vmchamp makes it)")
-	}
-	var b strings.Builder
-	b.WriteString("# vmchamp help\n\n")
-	b.WriteString("<!-- Generated by go generate ./cmd/vmchamp: edit cmd/vmchamp/helppages.go and cmd/vmchamp/helptext/, not this file. -->\n\n")
-	b.WriteString("The full page of each command, as `vmchamp help <command>` shows it,\n")
-	b.WriteString("with a section per subcommand (`vmchamp help <command> <subcommand>`).\n")
-	b.WriteString("`vmchamp <command> --help` shows the short page.\n\n")
-	hidden := false
-	for _, name := range pageNames() {
-		depth := 0
-		for p := parentPage(name); p != ""; p = parentPage(p) {
-			depth++
-		}
-		summary := ""
-		if d, ok := findDoc(name); ok {
-			summary = d.summary
-			if !hidden && slices.Contains(hiddenDocs, d) {
-				hidden = true
-				b.WriteString("\nNot in the overview nor in the shell completion:\n\n")
-			}
-		} else if p := parentPage(name); p != "" {
-			pp := pages[p]
-			summary = pp.descs[slices.Index(pp.cmds, strings.TrimPrefix(name, p+" "))]
-		}
-		fmt.Fprintf(&b, "%s- [vmchamp %s](%s): %s\n", strings.Repeat("  ", depth), name, docLink(name), summary)
-	}
-	golden(t, filepath.Join(helpDocs, "README.md"), b.String())
-	entries, err := os.ReadDir(helpDocs)
+	readme, err := os.ReadFile(filepath.Join(guideDir, "README.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if e.Name() == "README.md" {
+		n, ok := strings.CutSuffix(e.Name(), ".md")
+		if !ok || n == "README" {
 			continue
 		}
-		if !slices.ContainsFunc(allDocs(), func(d doc) bool { return filepath.Base(docFile(d.name)) == e.Name() }) {
-			if helpUpdate {
-				os.Remove(filepath.Join(helpDocs, e.Name()))
-				continue
+		if _, ok := findDoc(n); !ok {
+			t.Errorf("guide/%s is of no command", e.Name())
+		}
+		if !strings.Contains(string(readme), "("+e.Name()+")") {
+			t.Errorf("guide/README.md does not link %s", e.Name())
+		}
+		b, _ := os.ReadFile(filepath.Join(guideDir, e.Name()))
+		for _, m := range regexp.MustCompile(`(?m)^## vmchamp (.+)$`).FindAllStringSubmatch(string(b), -1) {
+			if _, ok := pages[m[1]]; !ok || parentPage(m[1]) == "" {
+				t.Errorf("guide/%s: a section of %q, which is no subcommand", e.Name(), m[1])
 			}
-			t.Errorf("docs/help/%s is of no command (go generate ./cmd/vmchamp removes it)", e.Name())
+		}
+		if strings.Contains(string(b), "vmchamp help") {
+			t.Errorf("guide/%s names vmchamp help", e.Name())
 		}
 	}
 }
 
-// The overview: its golden file; it explains [name | dir] and
-// unattended once, and how to get a command's pages.
+// The overview: its golden file; it explains [NAME | DIR] and
+// unattended once, and points to the guide.
 func TestHelpOverview(t *testing.T) {
-	out, _, code := runMain(t, "help")
+	out, _, code := runMain(t, "--help")
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	golden(t, filepath.Join("testdata", "help", "overview.txt"), out)
-	for _, h := range []string{"--help", "-h"} {
-		if got, _, _ := runMain(t, h); got != out {
-			t.Errorf("vmchamp %s differs from vmchamp help", h)
+	// vmchamp help, help --help and help help are the overview too.
+	for _, args := range [][]string{{"-h"}, {"help"}, {"help", "--help"}, {"help", "help"}} {
+		if got, _, _ := runMain(t, args...); got != out {
+			t.Errorf("vmchamp %q differs from vmchamp --help", args)
 		}
 	}
 	// The version as --version says it, then the README's tagline; the
@@ -350,8 +308,9 @@ func TestHelpOverview(t *testing.T) {
 	if got := strings.Join(strings.Fields(strings.SplitN(out, "\n\n", 2)[0]), " "); got != head {
 		t.Errorf("overview starts with %q, want %q", got, head)
 	}
-	for _, s := range []string{"\nOptions:\n  -h, --help   this page\n  --version    print vmchamp's version\n",
-		"\nEnvironment:\n  VMCHAMP_DIR  keep vmchamp's files in another directory (vmchamp help self)\n\nMore:"} {
+	for _, s := range []string{"\nOptions:\n  -h, --help   show this help\n  --version    print vmchamp's version\n",
+		"\nEnvironment:\n  VMCHAMP_DIR  keep vmchamp's files in this directory\n",
+		"\nDocs: " + guideURL + "\n"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("overview lacks %q", s)
 		}
@@ -361,39 +320,29 @@ func TestHelpOverview(t *testing.T) {
 			t.Errorf("overview: line of %d: %q", n, l)
 		}
 	}
-	// help --help and help help are help's own pages, not the overview.
-	short, _, code := runMain(t, "help", "--help")
-	if code != 0 || !strings.HasPrefix(short, "Usage: vmchamp help ") || !strings.HasSuffix(short, "\nMore: vmchamp help help\n") {
-		t.Errorf("help --help: exit %d\n%s", code, short)
-	}
-	full, _, code := runMain(t, "help", "help")
-	if code != 0 || !strings.HasPrefix(full, strings.TrimSuffix(short, "More: vmchamp help help\n")) || !strings.Contains(full, "Two pages per command") {
-		t.Errorf("help help: exit %d\n%s", code, full)
-	}
-	for _, s := range []string{"[name | dir] is a project", "vmchamp unattended <command> is for scripts and agents", "vmchamp help <command>"} {
+	for _, s := range []string{"[NAME | DIR] is a project", "vmchamp unattended COMMAND prints JSON"} {
 		if strings.Count(out, s) != 1 {
 			t.Errorf("overview: %q not once", s)
 		}
 	}
-	if strings.Contains(out, "Topics") {
-		t.Errorf("overview lists topics:\n%s", out)
+	if strings.Contains(out, "vmchamp help") {
+		t.Errorf("overview names vmchamp help:\n%s", out)
 	}
 }
 
-// help of something that is no page: an error, exit 2; so is an
-// unknown command itself.
+// help of something that is no command: an error, exit 2; so is an
+// unknown command itself. Other names of commands work there too.
 func TestHelpUnknown(t *testing.T) {
-	for _, args := range [][]string{{"nope"}, {"filter", "nope"}, {"internal"}, {"internal", "bridge"}} {
+	for _, args := range [][]string{{"nope"}, {"nope", "start"}} {
 		_, stderr, code := runMain(t, append([]string{"help"}, args...)...)
-		if code != 2 || !strings.Contains(stderr, "unknown command") {
+		if code != 2 || !strings.Contains(stderr, `unknown command "nope"`) {
 			t.Errorf("help %q: exit %d %s", args, code, stderr)
 		}
 	}
 	if _, stderr, code := runMain(t, "nope"); code != 2 || !strings.Contains(stderr, `unknown command "nope"`) {
 		t.Errorf("nope: exit %d %s", code, stderr)
 	}
-	// Other names of commands work there too.
-	if out, _, code := runMain(t, "help", "ps"); code != 0 || !strings.HasPrefix(out, "Usage: vmchamp ls") {
+	if out, _, code := runMain(t, "help", "ps"); code != 0 || out != helpOut(t, "ls") {
 		t.Errorf("help ps: exit %d\n%s", code, out)
 	}
 }
@@ -492,25 +441,13 @@ func shellWords(t *testing.T, s string) []string {
 	return words
 }
 
-// vmchamp help X Y opens at Y's section: less (by its name, with
-// arguments too) takes +Ng; elsewhere the page starts at that line.
-func TestHelpAtSection(t *testing.T) {
+// The pager of logs: $PAGER, and whether it is less (by its name, with
+// arguments too).
+func TestPagerCommand(t *testing.T) {
 	for pg, want := range map[string]bool{"less": true, "less -R": true, "/usr/bin/less -FRX": true, "more": false, "most": false, "lessfile": false} {
 		t.Setenv("PAGER", pg)
 		if got, less := pagerCommand(); got != pg || less != want {
 			t.Errorf("PAGER=%q: %q, less %v", pg, got, less)
 		}
-	}
-	text, line := fullPage("features", pages["features"], "test")
-	if lines := strings.Split(text, "\n"); line < 2 || lines[line-1] != "vmchamp features test" {
-		t.Fatalf("line %d is not the section of features test", line)
-	}
-	var b strings.Builder
-	showPaged(&b, text, line)
-	if !strings.HasPrefix(b.String(), "vmchamp features test\nUsage: vmchamp features test ") || !strings.HasSuffix(text, b.String()) {
-		t.Errorf("not from the section on:\n%s", b.String())
-	}
-	if _, line := fullPage("features", pages["features"], ""); line != 0 {
-		t.Errorf("without a subcommand: line %d", line)
 	}
 }

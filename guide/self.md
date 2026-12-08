@@ -1,0 +1,260 @@
+# vmchamp self
+
+Check, configure, upgrade, repair or remove vmchamp itself on this host.
+
+## Usage
+
+```text
+Usage: vmchamp self COMMAND [options]
+
+Manage vmchamp itself on this host. Works outside a project.
+
+Commands:
+  status     check the host and list problems with fixes
+  upgrade    install the newest signed release
+  config     show or change vmchamp's settings
+  rebuild    rebuild the base images with fresh packages
+  repair     set up vmchamp's own parts again
+  uninstall  remove everything vmchamp keeps on this host
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp self status
+  vmchamp self upgrade
+  vmchamp self config user champ
+```
+
+`vmchamp self` works outside a project and takes no name or directory.
+
+### Where vmchamp keeps its files
+
+| directory | holds |
+|---|---|
+| `~/.config/vmchamp` | config, project settings, network rules, groups, features |
+| `~/.cache/vmchamp` | base disks, downloads, logs, the vm tools |
+| `~/.local/share/vmchamp` | the machines' homes, the root key |
+
+`XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` move them when set.
+`VMCHAMP_DIR` (an absolute path) puts all three under one directory instead.
+With another directory vmchamp sees other projects and machines.
+
+## vmchamp self status
+
+```text
+Usage: vmchamp self status [--verbose]
+
+Check the host for vmchamp: KVM, tools, engines, disk use, machines
+and leftovers. Exit 1 if a check fails.
+
+Options:
+  --verbose   also show what is fine
+  -h, --help  show this help
+
+Examples:
+  vmchamp self status
+  vmchamp self status --verbose
+```
+
+Check the host for vmchamp: KVM, the virtiofsd sandbox, Landlock, the
+tools, every engine, disk use, all machines and what removed projects left.
+Each problem comes with a fix. `--verbose` shows what is fine too. It changes
+nothing and exits 1 if something fails. Remove what removed projects left with
+`vmchamp rm --leftovers`.
+
+## vmchamp self upgrade
+
+```text
+Usage: vmchamp self upgrade [--check]
+
+Replace this vmchamp with the newest release. Only a newer release
+signed with vmchamp's built-in key is installed.
+
+Options:
+  --check     only check for a newer release
+  -h, --help  show this help
+
+Examples:
+  vmchamp self upgrade --check
+  vmchamp self upgrade
+```
+
+Install the newest release in place of this vmchamp. `--check` only reports
+whether there is one.
+
+- It fetches the latest release's `SHA256SUMS` and its signature
+  (`SHA256SUMS.minisig2`, minisign 2 with SLH-DSA) from GitHub. The release key
+  is built into vmchamp. `VMCHAMP_UPGRADE_URL` names another source; the
+  signature decides either way.
+- Only a newer version is installed; an older one is refused. A development
+  build takes any release.
+- The new binary is written beside the old one and renamed over it: all or
+  nothing.
+- It refuses a vmchamp installed by a package manager (apt, rpm, pacman,
+  Homebrew, Nix): update it there. For `/usr/local/bin` run
+  `sudo vmchamp self upgrade`.
+- Machines get the new vmchamp at their next start. An older vmchamp does not
+  start a machine that a newer one made.
+
+## vmchamp self config
+
+```text
+Usage: vmchamp self config [KEY [VALUE] | --unset KEY]
+       vmchamp self config edit
+
+Show or change vmchamp's settings in ~/.config/vmchamp/config.
+Without KEY, list every key with its value.
+
+Commands:
+  edit  open the file in the editor
+
+Options:
+  --unset KEY  reset KEY to its default
+  -h, --help   show this help
+
+Examples:
+  vmchamp self config
+  vmchamp self config user champ
+  vmchamp self config --unset user
+```
+
+vmchamp's own settings apply to every project. They live in
+`~/.config/vmchamp/config` (or under `VMCHAMP_DIR` / `XDG_CONFIG_HOME`), one
+`key=value` per line, `#` for comments. A missing file or key means the default.
+
+```sh
+vmchamp self config                  # list every key, value and meaning
+vmchamp self config user alice       # set a key
+vmchamp self config --unset user     # back to the default
+vmchamp self config edit             # open the file in the editor
+```
+
+`self config KEY VALUE` checks the value, changes only that key's line (the
+last one if there are several) and keeps comments and order. `--unset` removes
+the key's lines. While the file has an error, start, status and the other
+machine commands fail.
+
+| key | default | meaning |
+|---|---|---|
+| `user` | `champ` | the user in every machine, with your uid; not root or a system user. A change makes every machine outdated: the next start replaces it, the home on the host and `/work` stay |
+| `virtiofsd_sandbox` | `namespace` | the sandbox of virtiofsd, which serves `/work` and the home of vm machines: `namespace` or the weaker `confine` (Landlock and seccomp, no namespaces). Applies at each vm machine's next start |
+| `theme` | `auto` | the colors of the network modes: `auto` asks the terminal, or `dark`, `light`. Applies at once; a machine's prompt at its next start |
+
+### AppArmor and virtiofsd
+
+virtiofsd's `namespace` sandbox makes a user namespace. Ubuntu 23.10 and later
+restrict those through AppArmor, so virtiofsd needs a profile there.
+`vmchamp start` and `vmchamp self status` say when, and write the profile
+to vmchamp's cache. Install it once with the line they show:
+
+```sh
+sudo cp ~/.cache/vmchamp/vmchamp-virtiofsd.apparmor /etc/apparmor.d/vmchamp-virtiofsd && sudo apparmor_parser -r /etc/apparmor.d/vmchamp-virtiofsd
+```
+
+Run it again after moving vmchamp's cache directory. Without root, use
+`vmchamp self config virtiofsd_sandbox confine` instead: a weaker sandbox.
+
+## vmchamp self config edit
+
+```text
+Usage: vmchamp self config edit
+
+Open vmchamp's config file in $VISUAL or $EDITOR, else vi. When the
+editor closes, report errors and what a change means.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp self config edit
+```
+
+Open the config file in `$VISUAL` or `$EDITOR`, else vi. Without a file it
+creates one first, with every key commented out and explained. When the editor
+closes it checks the file and, for each changed key, prints the old and new
+value and what the change means. On an error, in a terminal, it offers the
+editor again; otherwise the file stays as it is.
+
+## vmchamp self rebuild
+
+```text
+Usage: vmchamp self rebuild [--verbose] [DISTRO ...]
+
+Rebuild the base images in use with today's packages, or only those
+of DISTRO. Machines stay; their next start asks to update.
+
+Options:
+  --verbose   show the full build output
+  -h, --help  show this help
+
+Examples:
+  vmchamp self rebuild
+  vmchamp self rebuild debian fedora
+```
+
+A base is the image a machine is made from: one per Linux, user, kind and
+timezone, shared by projects. Rebuild each base in use from a freshly pulled
+image with today's packages; name distros (e.g. `debian`) to
+rebuild only theirs.
+
+No machine changes at once. At the next start vmchamp asks: `y` rebuilds the
+machine on the new base (everything except `/work`, and the home if it is on
+the host, is lost), `n` asks again next time, `w` waits 7 days.
+`vmchamp start --recreate` moves a stopped machine without asking.
+
+## vmchamp self repair
+
+```text
+Usage: vmchamp self repair [--yes]
+
+Set up vmchamp's own parts again: vm tools, ssh Include, builder vm.
+Ask, then remove what killed builds left. Machines stay untouched.
+
+Options:
+  --yes       do not ask
+  -h, --help  show this help
+
+Examples:
+  vmchamp self repair
+```
+
+Set up vmchamp's own parts again.
+
+- At once: re-extracts and checks the built-in vm tools (QEMU, virtiofsd,
+  vhost-device-vsock), and fixes the `Include` line in `~/.ssh/config`.
+- After asking (`--yes` skips the question): removes the builder vm, build
+  containers left by killed builds, and ssh entries of removed machines.
+- Never touches machines, projects, their settings or homes.
+
+## vmchamp self uninstall
+
+```text
+Usage: vmchamp self uninstall [--stop] [--keep-homes] [--yes]
+
+Remove everything vmchamp keeps on this host: machines, images, caches,
+settings, homes and ssh files. Show what goes and ask first.
+
+Options:
+  --keep-homes  keep the machines' homes on the host
+  --stop        stop and remove running machines too
+  --yes         do not ask
+  -h, --help    show this help
+
+Examples:
+  vmchamp self uninstall
+  vmchamp self uninstall --keep-homes
+```
+
+Remove everything vmchamp keeps on this host: the
+machines, images and feature layers, the builder vm, the cache, the config
+(settings, rules, features, groups), the data (homes, the root key),
+`~/.ssh/vmchamp` and its `Include` line. With `VMCHAMP_DIR` set, that
+directory's.
+
+- It lists everything with sizes, then asks you to type `uninstall`. `--yes`
+  skips the question.
+- It refuses while a machine runs; `--stop` stops and removes them too.
+- `--keep-homes` keeps the machines' homes. Push a cloned repo first.
+- It leaves the vmchamp binary, other setups' containers and images, and an
+  AppArmor profile in `/etc`; it prints how to remove them.

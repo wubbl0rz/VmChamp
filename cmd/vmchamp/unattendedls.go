@@ -58,7 +58,7 @@ func lsMachines(ms []engine.Machine, scratch bool) []lsMachine {
 // all projects and the scratch ones, as JSON. It only looks, as ls.
 func unattendedLs(ctx context.Context, args []string) error {
 	fl := newFlags("unattended ls")
-	scratch := fl.Bool("scratch", false, "only the scratch machines")
+	scratch := fl.Bool("scratch", false, "list only the scratch machines")
 	parseFlags(fl, args)
 	if fl.NArg() > 0 {
 		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
