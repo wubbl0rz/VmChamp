@@ -335,19 +335,37 @@ name, backend, Linux, sizes, network, features. The next start applies them.`,
 	"features": {
 		usage: []string{
 			"features [--names]",
-			"features COMMAND NAME [options]",
+			"features COMMAND [options] ...",
 		},
-		about: `List the built-in features and yours. Features install software into
-machines; vmchamp setup picks a project's.`,
+		about: `List the features, built-in and yours, the project's marked.`,
 		cmds:  featuresCommands,
 		descs: subDescs(featuresCommands, featuresSubDescs),
 		opts: [][2]string{
 			{"--names", "print only the names, one per line"},
 		},
 		examples: []string{
-			"vmchamp features",
+			"vmchamp features add docker",
 			"vmchamp features new mytools",
-			"vmchamp features test docker",
+		},
+	},
+	"features add": {
+		usage: []string{"features add [NAME | DIR] FEATURE..."},
+		about: `Add features to the project. The next start applies them: a new
+machine, the files in /work and the home stay.`,
+		opts: [][2]string{},
+		examples: []string{
+			"vmchamp features add docker",
+			"vmchamp features add myapp podman mise",
+		},
+	},
+	"features rm": {
+		usage: []string{"features rm [NAME | DIR] FEATURE..."},
+		about: `Remove features from the project. The next start applies it: a new
+machine, the files in /work and the home stay.`,
+		opts: [][2]string{},
+		examples: []string{
+			"vmchamp features rm docker",
+			"vmchamp features rm myapp podman mise",
 		},
 	},
 	"features new": {
@@ -371,13 +389,13 @@ when the editor closes. Built-in features cannot be edited.`,
 			"vmchamp features edit mytools",
 		},
 	},
-	"features rm": {
-		usage: []string{"features rm NAME"},
-		about: `Remove your feature, after asking. Projects that still use it fail
-to start until vmchamp setup drops it.`,
+	"features delete": {
+		usage: []string{"features delete NAME"},
+		about: `Delete your own feature, after asking. Projects that still have it
+fail to start until vmchamp features rm takes it out.`,
 		opts: [][2]string{},
 		examples: []string{
-			"vmchamp features rm mytools",
+			"vmchamp features delete mytools",
 		},
 	},
 	"features test": {

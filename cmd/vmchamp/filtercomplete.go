@@ -31,7 +31,7 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"filter":   filterComplete,
 	"machines": func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, false) },
 	"scratch":  func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, true) },
-	"features": func(_ context.Context, w io.Writer, _ []string) { writeCands(w, featureCands(), "") },
+	"features": featuresComplete,
 	"help":     helpComplete,
 	"self":     selfComplete,
 }

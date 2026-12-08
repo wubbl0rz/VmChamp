@@ -1,6 +1,6 @@
 ---
 name: vmchamp
-description: Drive vmchamp on the host - the CLI that runs a per-project dev machine (a QEMU VM or a docker/podman container) for the project in the current directory. Use it to start or stop the project's machine, run commands in it over ssh (ssh NAME.vmchamp, ssh root.NAME.vmchamp), read its state as JSON (vmchamp unattended status), read its logs, and to suggest network rules (vmchamp filter) or features (vmchamp setup) to the human. Trigger words - vmchamp, vmchamp start, vmchamp ssh, machine, dev VM, network mode filtered, network rules, blocked download in the machine, vmchamp features.
+description: Drive vmchamp on the host - the CLI that runs a per-project dev machine (a QEMU VM or a docker/podman container) for the project in the current directory. Use it to start or stop the project's machine, run commands in it over ssh (ssh NAME.vmchamp, ssh root.NAME.vmchamp), read its state as JSON (vmchamp unattended status), read its logs, and to suggest network rules (vmchamp filter) or features (vmchamp features add) to the human. Trigger words - vmchamp, vmchamp start, vmchamp ssh, machine, dev VM, network mode filtered, network rules, blocked download in the machine, vmchamp features.
 ---
 
 # vmchamp on the host
@@ -94,8 +94,9 @@ with the exact command, and let the human run them.
   only read. Setting one (`vmchamp self config user <name>`, `--unset`, `edit`)
   is the human's: another user makes every machine outdated.
 - Features (docker, podman, build, mise, own ones) come only from the
-  settings: `vmchamp setup`, or `vmchamp features` (see its --help).
-  Nothing installs a feature inside a running machine.
+  settings: `vmchamp features` lists them, `vmchamp features add|rm NAME`
+  changes the project's (or `vmchamp setup`). Nothing installs a feature
+  inside a running machine: the next start replaces the machine.
 - Network rules (mode filtered): `vmchamp filter` lists them, numbered
   and explained; `vmchamp filter add [--top|--at N] [--note "why"] <rule>`
   (a note only with --note, never a `#` in the rule),

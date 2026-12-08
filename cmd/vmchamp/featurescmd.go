@@ -1,9 +1,9 @@
 package main
 
 // vmchamp features: the features there are (built-in and the user's own
-// in project.FeaturesDir), and the user's own made, edited, removed and
-// tried (featuretest.go). Which features a project has stays setup's
-// (features=).
+// in project.FeaturesDir), and the user's own made, edited, deleted and
+// tried (featuretest.go). Which features a project has (features=):
+// add and rm (featuresproject.go), or setup.
 
 import (
 	"context"
@@ -25,7 +25,7 @@ import (
 )
 
 // featuresCommands are the subcommands of vmchamp features.
-var featuresCommands = []string{"new", "edit", "rm", "test"}
+var featuresCommands = []string{"add", "rm", "new", "edit", "delete", "test"}
 
 // featuresOpts are vmchamp features' options (those of test).
 type featuresOpts struct {
@@ -46,7 +46,8 @@ func featuresFlags() (*flag.FlagSet, featuresOpts) {
 	return fl, o
 }
 
-// features is vmchamp features [new|edit|rm|test <name>].
+// features is vmchamp features [add|rm [NAME | DIR] FEATURE...] or
+// [new|edit|delete|test NAME].
 func features(ctx context.Context, args []string) error {
 	fl, o := featuresFlags()
 	pos := parseInterspersed(fl, args)
@@ -63,11 +64,17 @@ func features(ctx context.Context, args []string) error {
 	if !slices.Contains(featuresCommands, sub) {
 		commandError(fl.Name(), "unknown %q: one of %s, or none to list them", sub, strings.Join(featuresCommands, ", "))
 	}
-	if len(pos) != 2 {
-		commandError(fl.Name(), "features %s takes one name", sub)
-	}
 	if *o.names || (sub != "test" && (*o.vm || *o.container || *o.all || *o.distro != "")) || (sub != "new" && *o.from != "") {
 		commandError(fl.Name(), "options are test's (--from new's, --names the list's)")
+	}
+	if sub == "add" || sub == "rm" {
+		if len(pos) < 2 {
+			commandError(fl.Name(), "which feature? As in: vmchamp features %s docker", sub)
+		}
+		return featuresChange(ctx, sub, pos[1:])
+	}
+	if len(pos) != 2 {
+		commandError(fl.Name(), "features %s takes one name", sub)
 	}
 	name := pos[1]
 	dir, err := project.FeaturesDir()
@@ -83,8 +90,8 @@ func features(ctx context.Context, args []string) error {
 		return newFeature(ctx, dir, name, *o.from, b)
 	case "edit":
 		return editFeature(ctx, dir, name, b)
-	case "rm":
-		return rmFeature(ctx, dir, name, b)
+	case "delete":
+		return deleteFeature(ctx, dir, name, b)
 	}
 	return testFeature(ctx, name, o)
 }
@@ -159,9 +166,15 @@ func listFeatures(w io.Writer, names bool) error {
 	switch {
 	case pname == "":
 	case len(used) == 0:
-		fmt.Fprintf(w, "\n%s has no features (%s chooses them).\n", pname, ui.Cyan("vmchamp setup"))
+		fmt.Fprintf(w, "\n%s has no features %s %s\n", pname, ui.Dim("·"), ui.Cyan("vmchamp features add NAME"))
 	default:
-		fmt.Fprintf(w, "\n%s %s's (%s chooses them).\n", ui.Cyan("*"), pname, ui.Cyan("vmchamp setup"))
+		fmt.Fprintf(w, "\n%s %s's %s %s\n", ui.Cyan("*"), pname, ui.Dim("·"), ui.Cyan("vmchamp features add|rm NAME"))
+	}
+	for _, n := range used {
+		if cat[n] == nil {
+			// Yours, deleted since: start fails until it is out.
+			ui.Warn(w, "%s has %s, which is not there any more · %s", pname, n, ui.Cyan("vmchamp features rm "+n))
+		}
 	}
 	fmt.Fprintf(w, "yours are in %s %s %s\n", tildeHome(dir, homeDir()), ui.Dim("·"), ui.Cyan("vmchamp features new NAME"))
 	if uerr != nil {
@@ -316,7 +329,7 @@ func editFeatureFile(ctx context.Context, w io.Writer, path, name string, builti
 			for _, l := range groupChangeInfo(changedGroups(name, old, b), "changed") {
 				ui.Hint(w, "%s", l)
 			}
-			fmt.Fprintf(w, "%s saved: %s tries it, %s gives it to a project\n", name, ui.Cyan("vmchamp features test "+name), ui.Cyan("vmchamp setup"))
+			fmt.Fprintf(w, "%s saved: %s tries it, %s gives it to the project\n", name, ui.Cyan("vmchamp features test "+name), ui.Cyan("vmchamp features add "+name))
 			return nil
 		}
 		fmt.Fprintf(w, "%s: %v\n", path, err)
@@ -463,11 +476,15 @@ func installsNothing(f *guest.Feature) bool {
 	return true
 }
 
-// rmFeature removes the user's feature name after asking, naming the
-// projects whose settings still have it (they fail to start until setup
-// takes it out).
-func rmFeature(ctx context.Context, dir, name string, builtin map[string]*guest.Feature) error {
-	if err := ownFeature(name, "removed", builtin); err != nil {
+// deleteFeature deletes the user's feature name after asking, naming
+// the projects whose settings still have it (they fail to start until
+// features rm takes it out).
+func deleteFeature(ctx context.Context, dir, name string, builtin map[string]*guest.Feature) error {
+	if _, ok := builtin[name]; ok {
+		// Meant: out of the project.
+		return fmt.Errorf("%s is a built-in feature: it cannot be deleted; %s takes it out of the project", name, ui.Cyan("vmchamp features rm "+name))
+	}
+	if err := ownFeature(name, "deleted", builtin); err != nil {
 		return err
 	}
 	path := userFeatureFile(dir, name)
@@ -475,17 +492,17 @@ func rmFeature(ctx context.Context, dir, name string, builtin map[string]*guest.
 		return fmt.Errorf("you have no feature %s (%s)", name, path)
 	}
 	users := featureUsers(name)
-	q := "remove your feature " + name + "?"
+	q := "delete your feature " + name + "?"
 	if len(users) > 0 {
-		q = fmt.Sprintf("%s has it in its settings: it fails to start until %s takes it out. Remove %s anyway?",
-			strings.Join(users, ", "), ui.Cyan("vmchamp setup"), name)
+		q = fmt.Sprintf("%s has it in its settings: it fails to start until %s takes it out. Delete %s anyway?",
+			strings.Join(users, ", "), ui.Cyan("vmchamp features rm "+name), name)
 		if len(users) > 1 {
 			q = strings.Replace(q, " has it ", " have it ", 1)
 			q = strings.Replace(q, ": it fails ", ": they fail ", 1)
 		}
 	}
 	if !ui.Interactive() {
-		return fmt.Errorf("removing %s asks first, and there is no terminal to ask: remove %s yourself", name, path)
+		return fmt.Errorf("deleting %s asks first, and there is no terminal to ask: delete %s yourself", name, path)
 	}
 	ok, err := ui.Confirm(ctx, stdin, os.Stdout, q, false)
 	if err != nil {
@@ -499,7 +516,7 @@ func rmFeature(ctx context.Context, dir, name string, builtin map[string]*guest.
 	if err := os.Remove(path); err != nil {
 		return err
 	}
-	fmt.Println("removed", name)
+	fmt.Println("deleted", name)
 	for _, l := range groupChangeInfo(changedGroups(name, old, nil), "is gone") {
 		ui.Warn(os.Stdout, "%s", l)
 	}

@@ -35,10 +35,6 @@ type compCommand struct {
 	// optsAfter: its options also after the positionals (network
 	// internet --for 10m); else zsh and fish offer them only before.
 	optsAfter bool
-	// subNames: the arguments of vmchamp for the candidates of the
-	// second positional, after one of args (features edit <name>), as
-	// names gives them.
-	subNames string
 	// descs: descriptions of candidates in args and of option values,
 	// shown by every shell (bash: see bashCompletion).
 	descs map[string]string
@@ -55,21 +51,21 @@ type compCommand struct {
 var topOptions = []string{"--help", "--version"}
 
 // machineNames and scratchNames are the arguments for the names of all
-// machines and of the scratch ones, featureNames for those of the
-// features: lines of name, tab, description (vmchamp internal complete, see
-// runComplete).
+// machines and of the scratch ones: lines of name, tab, description
+// (vmchamp internal complete, see runComplete).
 const (
 	machineNames = "internal complete machines"
 	scratchNames = "internal complete scratch"
-	featureNames = "internal complete features"
 )
 
 // featuresSubDescs describe the subcommands of features.
 var featuresSubDescs = map[string]string{
-	"new":  "make your own feature from a template",
-	"edit": "open your feature in the editor",
-	"rm":   "remove your feature",
-	"test": "install it in throwaway layers on each Linux",
+	"add":    "add features to the project",
+	"rm":     "remove features from the project",
+	"new":    "make your own feature from a template",
+	"edit":   "open your feature in the editor",
+	"delete": "delete your feature",
+	"test":   "install it in throwaway layers on each Linux",
 }
 
 // compExe is the vmchamp the scripts run for the names: the one that
@@ -107,9 +103,6 @@ type compFlag struct {
 	usage   string   // on one line: the lines of the flag's usage, joined with spaces
 	boolean bool     // false: takes a value (--name <value>)
 	values  []string // fixed candidates of the value, if any (else files)
-	// valueNames: the arguments of vmchamp for the candidates of the
-	// value, as compCommand.names gives them (features new --from).
-	valueNames string
 }
 
 // compShells maps a shell to its script generator. Every generator writes a
@@ -138,21 +131,11 @@ func compCommands() []compCommand {
 		switch d.name {
 		case "completion":
 			c.args = slices.Sorted(maps.Keys(compShells))
-		case "features":
-			c.args, c.subNames, c.descs = featuresCommands, featureNames, featuresSubDescs
-			c.optsAfter = true // features test build --vm --distro all
-			for i := range c.flags {
-				switch c.flags[i].name {
-				case "distro":
-					c.flags[i].values = distroValues()
-				case "from":
-					c.flags[i].valueNames = featureNames
-				}
-			}
 		}
 		switch u := pages[d.name].usage[0]; {
-		case d.name == "filter":
-			// Its own completion (filterComplete), the machine too.
+		case d.name == "filter", d.name == "features":
+			// Its own completion (filterComplete, featuresComplete),
+			// the machine too.
 		case strings.HasSuffix(u, " [NAME | DIR]"), strings.HasSuffix(u, " [NAME | DIR]..."):
 			// stop takes a dir too, but only a machine can stop.
 			c.target, c.names = d.name != "stop", machineNames
@@ -178,6 +161,12 @@ func compCommands() []compCommand {
 			// Rules, groups, ports: what is typed and the project's
 			// groups decide (filterComplete).
 			c.dynamic = "internal complete filter"
+		}
+		if d.name == "features" {
+			// Its commands, then each one's options and names: add
+			// the features the project has not, rm its own
+			// (featuresComplete).
+			c.dynamic = "internal complete features"
 		}
 		if d.name == "self" {
 			// Its commands, then each one's options and arguments
