@@ -81,8 +81,11 @@ func bridgeAuditStory(t *testing.T, backend string) {
 				t.Errorf("host path %s in:\n%s", host, indent(out))
 			}
 		}
-		if in := b.infoJSON(t); len(in.Mounts) != 1 || in.Mounts[0].Guest != "/work" {
-			t.Errorf("vmchamp-info --json mounts %+v, want /work only", in.Mounts)
+		// The mounts are /work and the machine's home (hostMounts), by
+		// their paths in the machine.
+		home := strings.TrimSpace(b.sh(t, "echo $HOME"))
+		if in := b.infoJSON(t); len(in.Mounts) != 2 || in.Mounts[0].Guest != "/work" || in.Mounts[1].Guest != home {
+			t.Errorf("vmchamp-info --json mounts %+v, want /work and %s", in.Mounts, home)
 		}
 		// What the kernel shows of a container's bind mounts (their root
 		// in the host's file system) is not vmchamp's to change: logged.
