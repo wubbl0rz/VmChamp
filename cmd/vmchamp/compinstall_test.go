@@ -523,7 +523,7 @@ func TestCompInstallRealFish(t *testing.T) {
 	if _, err := compRun(t, true, home, "fish"); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("fish", "--no-config", "-c", "complete -C 'vmchamp scr'")
+	cmd := exec.Command("fish", "-c", "complete -C 'vmchamp scr'") // with config: --no-config skips the user's completions dir too
 	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "PATH="+compShim(t)+":/usr/bin:/bin")
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.HasPrefix(string(out), "scratch") {
@@ -554,6 +554,7 @@ func TestCompInstallRealZsh(t *testing.T) {
 			t.Setenv("HOME", home)
 			for _, e := range []string{"ZDOTDIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
 				t.Setenv(e, "")
+				os.Unsetenv(e) // unset, not empty: zsh reads $ZDOTDIR/.zshrc if it is set at all
 			}
 			t.Setenv("PATH", shim+":"+os.Getenv("PATH"))
 			if tc.name == "fpath" {
