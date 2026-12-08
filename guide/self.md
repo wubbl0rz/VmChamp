@@ -39,6 +39,7 @@ Examples:
 `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` move them when set.
 `VMCHAMP_DIR` (an absolute path) puts all three under one directory instead.
 With another directory vmchamp sees other projects and machines.
+All variables: [environment](environment.md).
 
 ## vmchamp self status
 
