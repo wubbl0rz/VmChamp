@@ -516,7 +516,7 @@ func (s *Settings) FeatureMisfit(of guest.Lookup) error {
 		}
 		if why := r.Clash(m); why != "" {
 			// "not with docker on alma8: …": its why says the way out.
-			return fmt.Errorf("feature %s does not go %s; turn one of them off in vmchamp setup", n, strings.TrimPrefix(why, "not "))
+			return fmt.Errorf("feature %s does not go %s; change it in vmchamp setup", n, strings.TrimPrefix(why, "not "))
 		}
 		if why := r.Missing(m, of); why != "" {
 			return fmt.Errorf("feature %s %s; turn on what it needs, or turn %s off, in vmchamp setup", n, why, n)

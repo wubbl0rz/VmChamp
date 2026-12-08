@@ -27,7 +27,7 @@ var clashHost = Host{CPUs: 4, MemMiB: 8192, VMs: true, Engine: true, Features: [
 // podman's why; each alone, and both on alma9, fit.
 func TestFeatureMisfitClash(t *testing.T) {
 	s := Settings{Backend: engine.BackendVM, Distro: "alma8", Features: "build,docker,podman"}
-	want := "feature podman does not go with docker on alma8: " + clashWhy + "; turn one of them off in vmchamp setup"
+	want := "feature podman does not go with docker on alma8: " + clashWhy + "; change it in vmchamp setup"
 	if err := s.FeatureMisfit(clashHost.RequiresOf); err == nil || err.Error() != want {
 		t.Errorf("both on alma8: %v, want %q", err, want)
 	}
