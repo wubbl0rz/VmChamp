@@ -117,7 +117,9 @@ func podmanChecks(t *testing.T, m *machine, withDocker bool) (vol string) {
 // podman-docker's says "Podman Engine"), docker run of hello-world
 // works (rootful Docker through its group); Docker's docker0 is
 // 10.123.0.1/24 (its daemon.json) and a compose-style network is in
-// 10.123.0.0/16.
+// 10.123.0.0/16; its firewall backend is nftables where the kernel has
+// no xt_addrtype, else Docker's default; a container reaches the
+// internet and a published port.
 func dockerChecks(t *testing.T, m *machine) {
 	if out, err := m.ssh(t, time.Minute, "docker version 2>&1"); err != nil || strings.Contains(out, "Podman") || !strings.Contains(out, "Server:") {
 		t.Errorf("docker version: %v\n%s", err, indent(out))
@@ -132,5 +134,23 @@ func dockerChecks(t *testing.T, m *machine) {
 	got := m.sh(t, "docker network create vmchamptest >/dev/null && docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' vmchamptest; docker network rm vmchamptest >/dev/null; ip -4 -o addr show docker0; cat /etc/docker/daemon.json")
 	if !strings.Contains(got, "inet 10.123.0.1/24") || !strings.Contains(got, `"base": "10.123.0.0/16"`) || !strings.HasPrefix(got, "10.123.") {
 		t.Errorf("docker0 and networks in 10.123.0.0/16:\n%s", indent(got))
+	}
+	// Docker's firewall: nftables where the kernel has no xt_addrtype
+	// (EL 10.3), with vmchamp's drop-in for IPv4 forwarding; else
+	// Docker's default (iptables), no drop-in.
+	got = m.sh(t, `if PATH=$PATH:/usr/sbin:/sbin modprobe -n -q xt_addrtype; then echo addrtype; fi; grep -o '"firewall-backend": "[a-z]*"' /etc/docker/daemon.json; cat /etc/sysctl.d/90-vmchamp-docker.conf 2>/dev/null; echo forward=$(cat /proc/sys/net/ipv4/ip_forward)`)
+	nft := !strings.HasPrefix(got, "addrtype\n")
+	if strings.Contains(got, `"firewall-backend": "nftables"`) != nft || strings.Contains(got, "\nnet.ipv4.ip_forward = 1\n") != nft || !strings.Contains(got, "forward=1") {
+		t.Errorf("Docker's firewall backend (nftables: %v):\n%s", nft, indent(got))
+	}
+	t.Logf("Docker's firewall backend nftables: %v", nft)
+	// A container reaches the internet, and a published port (-p) the
+	// container, through the machine's address (Docker's DNAT).
+	out, err = m.ssh(t, 5*time.Minute, `docker run --rm alpine:latest wget -q -O /dev/null https://deb.debian.org/ && echo reached; `+
+		`docker run -d --name vmchamptest-web -p 18080:80 busybox:latest sh -c 'echo served > /i.html; exec httpd -f -p 80 -h /' >/dev/null && `+
+		`ip=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p') && sleep 1 && docker run --rm alpine:latest wget -q -O - http://$ip:18080/i.html; `+
+		`docker rm -f vmchamptest-web >/dev/null 2>&1`)
+	if err != nil || !strings.Contains(out, "reached") || !strings.Contains(out, "served") {
+		t.Errorf("a container with the internet, a published port: %v\n%s", err, indent(out))
 	}
 }

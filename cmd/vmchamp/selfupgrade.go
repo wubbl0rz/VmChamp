@@ -17,7 +17,6 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/upgrade"
-	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
 // selfUpgradeFlags returns the flag set of self upgrade and its --check.
@@ -49,11 +48,11 @@ func selfUpgrade(ctx context.Context, args []string) error {
 	if fl.NArg() > 0 {
 		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
 	}
-	pk, err := upgrade.Key()
+	pk, err := upgradeKey()
 	if err != nil {
 		return err
 	}
-	exe, err := os.Executable()
+	exe, err := upgradeExePath()
 	if err != nil {
 		return err
 	}
@@ -65,7 +64,7 @@ func selfUpgrade(ctx context.Context, args []string) error {
 	if owner != nil && !*check {
 		return errors.New(owner.Message(path))
 	}
-	own := version.String()
+	own := upgradeOwn()
 	var sp *ui.Spinner
 	if ui.Live() {
 		sp = ui.NewSpinner(os.Stdout)
@@ -83,7 +82,7 @@ func selfUpgrade(ctx context.Context, args []string) error {
 		return fmt.Errorf("checking the release at %s: %w", base, err)
 	}
 	newest := rel.Version.String()
-	if !version.Upgrade(rel.Version) {
+	if !upgradeNewer(rel.Version) {
 		stop()
 		if newest == own {
 			fmt.Printf("vmchamp %s is up to date: the newest release\n", own)
@@ -91,13 +90,13 @@ func selfUpgrade(ctx context.Context, args []string) error {
 		}
 		return fmt.Errorf("the release at %s is vmchamp %s, older than this %s: no downgrade", base, newest, own)
 	}
-	asset := upgrade.AssetName()
+	asset := upgradeAsset()
 	sum, ok := rel.Sums[asset]
 	if !ok {
 		return fmt.Errorf("vmchamp %s has no %s in its %s: none for %s/%s", newest, asset, upgrade.SumsName, runtime.GOOS, runtime.GOARCH)
 	}
 	this := "this is " + own
-	if version.Dev() {
+	if upgradeDev() {
 		this = "this is a development build (" + own + "), not a release"
 	}
 	if *check {

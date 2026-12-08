@@ -766,6 +766,11 @@ func buildingElsewhere(m *machine) func(string) bool {
 				return true
 			}
 		}
+		// Another machine's features layer being installed
+		// (engine.LockLayer: a lock per layer, in the cache).
+		if strings.HasPrefix(p, filepath.Join(ours, "layer-")) && strings.HasSuffix(p, ".lock") {
+			return true
+		}
 		if strings.HasPrefix(p, run) && p != mine && !strings.HasPrefix(p, mine+"/") {
 			return true
 		}

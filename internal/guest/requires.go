@@ -33,7 +33,8 @@ type Requires struct {
 	// Linux: what to take instead, say.
 	Hint string `json:"hint,omitempty" toml:"hint,omitempty"`
 	// Unfit are machines it does not work on although Kind and Linux
-	// take them: a kind on certain Linuxes, with why.
+	// take them: a kind on certain Linuxes, with why; or with certain
+	// other features on there (a clash: Clash).
 	Unfit []Unfit `json:"unfit,omitempty" toml:"unfit,omitempty"`
 
 	// What it needs of a container machine, which denies both
@@ -53,18 +54,42 @@ type Alternative struct {
 }
 
 // Unfit is one of Requires.Unfit: machines of one of Kind (none: any)
-// with one of Linux (settings names or families; none: any), and Why
-// it does not work there.
+// with one of Linux (settings names or families; none: any) and, if
+// there are Features, with all of those on too (a clash: turning one
+// of them off makes it fit), and Why it does not work there.
 type Unfit struct {
-	Kind  []string `json:"kind,omitempty" toml:"kind,omitempty"`
-	Linux []string `json:"linux,omitempty" toml:"linux,omitempty"`
-	Why   string   `json:"why" toml:"why"`
+	Kind     []string `json:"kind,omitempty" toml:"kind,omitempty"`
+	Linux    []string `json:"linux,omitempty" toml:"linux,omitempty"`
+	Features []string `json:"features,omitempty" toml:"features,omitempty"`
+	Why      string   `json:"why" toml:"why"`
 }
 
-// takes tells whether u names a machine of kind with the Linux distro.
+// takes tells whether u names a machine of kind with the Linux distro,
+// whatever its features: Fits takes those without Features only.
 func (u Unfit) takes(kind, distro string) bool {
 	return (len(u.Kind) == 0 || slices.Contains(u.Kind, kind)) &&
 		(len(u.Linux) == 0 || slices.Contains(u.Linux, distro) || slices.Contains(u.Linux, FamilyOf(distro)))
+}
+
+// clashes tells whether u is a clash (it has Features) that takes m:
+// its kind and Linux, all of its Features on.
+func (u Unfit) clashes(m Machine) bool {
+	return len(u.Features) > 0 && u.takes(m.Kind, m.Distro) &&
+		!slices.ContainsFunc(u.Features, func(f string) bool { return !slices.Contains(m.Features, f) })
+}
+
+// clashText is u, a clash on m, as "not with docker on alma8: why".
+func (u Unfit) clashText(m Machine) string {
+	t := "not with " + strings.Join(u.Features, " and ")
+	switch {
+	case len(u.Kind) > 0 && len(u.Linux) > 0:
+		t += " on a " + m.Kind + " with " + m.Distro
+	case len(u.Kind) > 0:
+		t += " on a " + m.Kind
+	case len(u.Linux) > 0:
+		t += " on " + m.Distro
+	}
+	return t + ": " + u.Why
 }
 
 // Machine is what a feature's Requires are checked against: a machine's
@@ -177,9 +202,12 @@ func (r *Requires) check(name string) error {
 				return fmt.Errorf("feature %s: requires: unfit[%d]: linux %q: want a family (%s) or a Linux by its settings name", name, i, l, strings.Join(familyNames(), ", "))
 			}
 		}
+		if err := checkFeatures(fmt.Sprintf("unfit[%d]: ", i), u.Features); err != nil {
+			return err
+		}
 		switch {
-		case len(u.Kind) == 0 && len(u.Linux) == 0:
-			return fmt.Errorf("feature %s: requires: unfit[%d]: names no machine: want kind or linux", name, i)
+		case len(u.Kind) == 0 && len(u.Linux) == 0 && len(u.Features) == 0:
+			return fmt.Errorf("feature %s: requires: unfit[%d]: names no machine: want kind, linux or features", name, i)
 		case u.Why == "" || strings.ContainsAny(u.Why, "\n\r\t") || len(u.Why) > 200:
 			return fmt.Errorf("feature %s: requires: unfit[%d]: why: one line of at most 200 characters", name, i)
 		}
@@ -204,7 +232,8 @@ func knownLinux(l string) bool {
 // names) cannot have the feature, "" if it can: "vm only", "only on
 // debian, ubuntu", the Hint after a colon, an Unfit's why ("not on a
 // container with alma8: …"). nil fits everywhere. Only kind and Linux:
-// Possible and Missing say the rest.
+// Possible, Clash and Missing say the rest (an Unfit with Features is a
+// clash, not here: turning those off makes it fit).
 func (r *Requires) Fits(kind, distro string) string {
 	if r == nil {
 		return ""
@@ -217,7 +246,7 @@ func (r *Requires) Fits(kind, distro string) string {
 		why = "only on " + strings.Join(r.Linux, ", ")
 	default:
 		for _, u := range r.Unfit {
-			if u.takes(kind, distro) {
+			if len(u.Features) == 0 && u.takes(kind, distro) {
 				return "not on a " + kind + " with " + distro + ": " + u.Why
 			}
 		}
@@ -324,10 +353,56 @@ func (r *Requires) Missing(m Machine, of Lookup) string {
 	return "needs " + r.anyText(as, m.CanKVM)
 }
 
+// Clash says why the feature cannot be on m beside other features m
+// has on (an Unfit with Features that takes m), "" if it can: "not with
+// docker on alma8: why". Only its own Unfit: ClashWith says both ways.
+func (r *Requires) Clash(m Machine) string {
+	if r == nil {
+		return ""
+	}
+	for _, u := range r.Unfit {
+		if u.clashes(m) {
+			return u.clashText(m)
+		}
+	}
+	return ""
+}
+
+// ClashWith says why feature name (off) cannot go on m beside the
+// features m has on, "" if it can: its own Unfit names them (Clash on
+// m with it on), or one of theirs names it. of looks them up.
+func ClashWith(name string, m Machine, of Lookup) string {
+	on := m
+	on.Features = append(slices.DeleteFunc(slices.Clone(m.Features), func(f string) bool { return f == name }), name)
+	if r, _ := of(name); r != nil {
+		if why := r.Clash(on); why != "" {
+			return why
+		}
+	}
+	for _, o := range on.Features {
+		r, _ := of(o)
+		if o == name || r == nil {
+			continue
+		}
+		for _, u := range r.Unfit {
+			if slices.Contains(u.Features, name) && u.clashes(on) {
+				// o's why, from name's side: "not with podman on alma8".
+				v := u
+				v.Features = []string{o}
+				return v.clashText(on)
+			}
+		}
+	}
+	return ""
+}
+
 // Misfit says why the feature cannot be on m, "" if it can: Fits, else
-// Missing.
+// Clash, else Missing.
 func (r *Requires) Misfit(m Machine, of Lookup) string {
 	if why := r.Fits(m.Kind, m.Distro); why != "" {
+		return why
+	}
+	if why := r.Clash(m); why != "" {
 		return why
 	}
 	return r.Missing(m, of)
@@ -377,7 +452,8 @@ func kvmText(canKVM bool) string {
 
 // Text is r for a list: "vm", "debian,fedora", "vm; debian", "docker",
 // "kvm", "docker|podman|kvm" for alternatives, "not container on
-// alma8" for an Unfit, "" for everywhere.
+// alma8" for an Unfit, "not with docker on alma8" for one with
+// features, "" for everywhere.
 func (r *Requires) Text() string {
 	if r == nil {
 		return ""
@@ -408,6 +484,12 @@ func (r *Requires) Text() string {
 	}
 	for _, u := range r.Unfit {
 		t := strings.Join(u.Kind, ",")
+		if len(u.Features) > 0 {
+			if t != "" {
+				t += " "
+			}
+			t += "with " + strings.Join(u.Features, ",")
+		}
 		if len(u.Linux) > 0 {
 			if t != "" {
 				t += " on "

@@ -211,14 +211,17 @@ func apply(out io.Writer, p *Plan, o InstallOptions) (err error) {
 		}
 	}
 	// A service that does not start is a warning: the packages are
-	// there, and a later run tries it again.
-	var warnings []string
+	// there, and a later run tries it again. One that failed is tried
+	// once more after the scripts ran: a feature's script may make it
+	// startable (docker's daemon.json on a kernel without xt_addrtype).
+	failed := map[string]string{}
 	for _, s := range p.Services {
 		if why := ensureService(r, t, s); why != "" {
-			warnings = append(warnings, fmt.Sprintf("%s installed; the service %s did not start: %s", serviceOwner(p, s), s, why))
+			failed[s] = why
 		}
 	}
 	a := readApplied()
+	scripts := 0
 	for _, n := range p.Scripts {
 		if ap, ok := a.Features[n]; ok && ap.Hash == featureByName(p, n).Hash {
 			continue // ran with this manifest already
@@ -230,6 +233,22 @@ func apply(out io.Writer, p *Plan, o InstallOptions) (err error) {
 		env := []string{"VMCHAMP_FEATURE=" + n, "VMCHAMP_USER=" + who, "ID=" + t.ID, "VERSION_ID=" + t.VersionID}
 		if err := r.run(env, "/bin/sh", "-euc", p.scripts[n]); err != nil {
 			return fmt.Errorf("the script of %s: %w", n, err)
+		}
+		scripts++
+	}
+	var warnings []string
+	for _, s := range p.Services {
+		why, ok := failed[s]
+		if !ok {
+			continue
+		}
+		if scripts > 0 && t.Systemd {
+			// Its start limit may be hit (dockerd's Restart=always).
+			_ = r.run(nil, "systemctl", "reset-failed", s)
+			why = ensureService(r, t, s)
+		}
+		if why != "" {
+			warnings = append(warnings, fmt.Sprintf("%s installed; the service %s did not start: %s", serviceOwner(p, s), s, why))
 		}
 	}
 	if r.steps == 0 {

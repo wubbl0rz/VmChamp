@@ -219,12 +219,16 @@ root; install into the home, or ask the human.
 - Docker (feature docker) uses 10.123.0.0/16 for its networks in the
   machine; if that clashes with a network you need, edit bip and
   default-address-pools in `/etc/docker/daemon.json` and restart docker.
+  Where the kernel lacks `xt_addrtype` (AlmaLinux 10 vm) Docker uses its
+  nftables firewall backend (`nft list ruleset`, not `iptables -L`).
 - Fedora and AlmaLinux: a non-login `bash` gets the prompt and mise
   only if `~/.bashrc` sources `/etc/bashrc`; `bash -l` always does.
 - Podman cannot run containers in an AlmaLinux 8 container machine.
 - The feature podman brings `podman` only, no `docker` command: with
   podman alone, run `podman` (`podman run`, `podman build`, `podman
   compose`), not `docker`. With both features `docker` is Docker's.
+  On AlmaLinux 8 the two cannot be on together (EL 8's podman needs runc,
+  which Docker's containerd.io refuses).
 - No IPv6 in any network mode.
 - GUI (X11) programs show on the host only when the human logged in
   with `ssh -X NAME` (untrusted: limited access to the host's display,

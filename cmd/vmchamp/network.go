@@ -227,7 +227,7 @@ func networkNowText(ctx context.Context, s *settings.Settings, m *engine.Machine
 		return ui.Mode(s.Network, color) + ui.Aside("the machine does not run")
 	}
 	own := m.Labels[engine.SettingLabel("network")]
-	st, ok := engine.NetworkState(ctx, m)
+	st, ok := netdState(ctx, m)
 	if !ok {
 		st = netd.ModeState{Mode: own}
 	}
@@ -300,9 +300,9 @@ func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.S
 		_, err := setupNetworkNow(ctx, o, p, s)
 		return err
 	}
-	if st, ok := engine.NetworkState(ctx, m); ok && st.Timed() {
+	if st, ok := netdState(ctx, m); ok && st.Timed() {
 		return liveChange(ctx, o, p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
-			if st, ok := engine.NetworkState(ctx, m); !ok || !st.Timed() {
+			if st, ok := netdState(ctx, m); !ok || !st.Timed() {
 				return false, nil // ended meanwhile
 			}
 			task.Phase("ending the timed network %s", st.Mode)

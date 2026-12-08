@@ -195,8 +195,11 @@ start refuses it there. It is not part of the layer.
               gives one, as debian-oldstable, alma9, cachyos
   "hint"      what to take instead, after the reason
   "unfit"     machines it does not work on although kind and linux
-              take them: each a "kind", a "linux" or both,
-              and "why", the reason setup and start give
+              take them: each a "kind", a "linux", "features" or
+              more, and "why", the reason setup and start give.
+              With "features" only beside all of those on: setup
+              locks either while the other is on, and drops this
+              one when a change makes them clash
   "features"  other features the machine must have on
   "kvm"       true: the machine needs /dev/kvm, a vm with nested
   "any"       alternatives, each with "features", "kvm" or both: one
@@ -218,6 +221,9 @@ Or:
 Or:
   [requires]
   unfit = [{ kind = ["container"], linux = ["alma8"], why = "too old" }]
+Or, not beside docker on alma8:
+  [requires]
+  unfit = [{ linux = ["alma8"], features = ["docker"], why = "runc" }]
 
 # The feature docker
 docker is vm only. dockerd needs CAP_SYS_ADMIN, which a container
@@ -231,8 +237,12 @@ machine's /etc/docker/daemon.json and restart docker. The feature
 writes that file only where there is none.
 
 On vm the machine runs the distro's own kernel, with its modules.
-The bases use iptables-nft. The feature brings the network group
-@docker-ce, for its package updates.
+The bases use iptables-nft. Where the kernel lacks xt_addrtype
+(AlmaLinux 10.3: it is in kernel-modules-extra, which a vm has
+not), the feature adds "firewall-backend": "nftables" to daemon.json
+(a firewall-backend of yours stays) and turns IPv4 forwarding on in
+/etc/sysctl.d/90-vmchamp-docker.conf. The feature brings the network
+group @docker-ce, for its package updates.
 
 # The feature podman
 podman is rootless Podman for the machine's user, without sudo, in
@@ -249,7 +259,10 @@ machine's, gone with it. On a rootless Podman engine it cannot work
 in a container machine: vmchamp help setup, "The backend container".
 
 docker and podman go together in one vm machine: the docker
-command is Docker's, podman Podman's.
+command is Docker's, podman Podman's. Except on alma8: EL 8's
+podman needs EL 8's runc, which Docker's containerd.io replaces and
+refuses beside it. setup and start refuse the pair there; take one
+of them, or alma9 or newer.
 
 # The features build, mise and chrome
 build is the distro's own set of build tools: build-essential, dnf's

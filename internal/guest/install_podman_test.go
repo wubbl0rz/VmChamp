@@ -204,7 +204,7 @@ var dockerCLIs = []string{"podman-docker", "docker", "docker-ce", "docker-ce-cli
 // The features docker and podman go together in one machine: no
 // feature but docker has a package with a docker command, the pair
 // resolves on every distro with podman's packages free of one, and
-// the requires let a vm machine have both.
+// the requires let a vm machine have both, except on alma8 (podman's clash).
 func TestDockerAndPodmanTogether(t *testing.T) {
 	c := testCatalog(t)
 	for _, n := range slices.Sorted(maps.Keys(c)) {
@@ -250,12 +250,27 @@ func TestDockerAndPodmanTogether(t *testing.T) {
 		}
 	}
 	of := CatalogLookup(c)
-	for _, d := range []string{"debian", "ubuntu22", "fedora", "alma9", "alma8", "arch", "cachyos"} {
+	for _, d := range []string{"debian", "ubuntu22", "fedora", "alma9", "alma10", "arch", "cachyos"} {
 		m := Machine{Kind: "vm", CanKVM: true, Distro: d, Features: []string{"docker", "podman"}}
 		for _, n := range m.Features {
 			if why := c[n].Requires.Misfit(m, of); why != "" {
 				t.Errorf("vm %s with docker and podman: %s: %s", d, n, why)
 			}
+		}
+	}
+	// alma8: EL 8's podman needs runc, docker's containerd.io refuses
+	// it: podman's clash says so, docker beside it fits, each alone too.
+	m := Machine{Kind: "vm", CanKVM: true, Distro: "alma8", Features: []string{"docker", "podman"}}
+	if why := c["podman"].Requires.Misfit(m, of); !strings.HasPrefix(why, "not with docker on alma8: EL 8's podman needs EL 8's runc") {
+		t.Errorf("vm alma8 with docker and podman: podman: %q, want the clash", why)
+	}
+	if why := c["docker"].Requires.Misfit(m, of); why != "" {
+		t.Errorf("vm alma8 with docker and podman: docker: %s", why)
+	}
+	for _, n := range m.Features {
+		alone := Machine{Kind: "vm", CanKVM: true, Distro: "alma8", Features: []string{n}}
+		if why := c[n].Requires.Misfit(alone, of); why != "" {
+			t.Errorf("vm alma8 with %s alone: %s", n, why)
 		}
 	}
 }
