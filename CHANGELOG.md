@@ -19,7 +19,7 @@ section after the version it tags).
   start the machine (building it if needed) and print the ready line, with
   no ssh session; for scripts and agents. **`-y/--yes`** on start and
   scratch answers yes to each question (replace an outdated machine,
-  rebuild an old or newer base, take over a moved project).
+  rebuild an old or newer base).
 - **`vmchamp setup KEY=VALUE...`** sets settings without the form, also
   without a terminal (`vmchamp setup cpus=4 memory=8G
   features=docker,mise`): checked as the form checks them, applied as its
@@ -30,10 +30,15 @@ section after the version it tags).
   and what vmchamp keeps of it by its path (settings, network rules, the
   home, logs), so a moved project keeps its home and name. A stopped
   machine is made anew at the next start (after asking), a running one is
-  refused. After a plain `mv`, `vmchamp start` in the new directory asks
-  whether to take over the project whose directory is gone and had the
-  same name (only with one such project, `--yes` answers it; with
-  several, a hint names `vmchamp move`).
+  refused. start never takes a project over on its own (no guessing from
+  directory names).
+- **`vmchamp move --relink [NAME]`**: after a plain `mv`, run in the new
+  directory, it takes over a project whose directory is gone: settings,
+  network rules, home, logs and name, as `vmchamp move` does. Without
+  NAME it lists those projects (name, backend, last start, old path) to
+  pick one; NAME also works without a terminal. `vmchamp move` without
+  arguments and `vmchamp self status` name it when projects lost their
+  directory; `move --relink <Tab>` completes their names.
 - **`vmchamp completion --install [shell]`** sets up the shell completion
   for your shell (`$SHELL`) or the one given: a small loader that runs
   `vmchamp completion <shell>` of the vmchamp in PATH, so an upgrade needs
@@ -99,7 +104,7 @@ section after the version it tags).
   --yes`), instead of picking an answer: plain `vmchamp start` and
   `scratch` need `--detach` (they used to skip the session); start's
   questions (an outdated stopped machine, a refused resize, an old or
-  newer base, a takeover after `mv`) need `--yes` (they used to keep the
+  newer base) need `--yes` (they used to keep the
   machine and hint); `rm` of a home alone needs `--yes` (it kept the home
   and removed the rest); `rm --all` and `rm --leftovers` take `--yes`
   and fail without it where they would ask (they kept those);

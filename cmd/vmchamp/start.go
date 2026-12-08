@@ -28,8 +28,7 @@ func machineHash(p *project.Project, s *settings.Settings, fs plan.FeatureSet) s
 }
 
 // startYes (start --yes, -y) is the answer yes to each question start
-// would ask: a takeover, an old or newer base rebuilt, an outdated
-// machine replaced.
+// would ask: an old or newer base rebuilt, an outdated machine replaced.
 var startYes bool
 
 // detach (start --detach, -d): no ssh session, start ends at the ready
@@ -75,14 +74,6 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 		return err
 	}
 	if err := needSession("start"); err != nil {
-		return err
-	}
-	// A directory with no project yet: a project moved here by hand
-	// (mv) may be taken over.
-	task := ui.NewQuietTask(p.Name, time.Now(), io.Discard)
-	p, err = takeover(ctx, hostMoveEnv(ctx, task), p, startYes)
-	task.Stop()
-	if err != nil {
 		return err
 	}
 	return startProject(ctx, p, home, replace)

@@ -221,12 +221,14 @@ Ask first. The shared image stays.`,
 		},
 	},
 	"move": {
-		usage: []string{"move [options] (NAME | DIR) NEWDIR"},
+		usage: []string{"move [options] (NAME | DIR) NEWDIR", "move --relink [NAME]"},
 		about: `EXPERIMENTAL: move a project directory with its settings, rules, home
-and logs. Stop the machine first; the next start rebuilds it.`,
+and logs. Stop the machine first; the next start rebuilds it. --relink:
+after a plain mv, take over a project whose directory is gone, here.`,
 		examples: []string{
 			"vmchamp move ~/old/app ~/src/app",
 			"vmchamp move myapp ~/src/myapp",
+			"vmchamp move --relink myapp",
 		},
 	},
 	"ls": {

@@ -114,12 +114,18 @@ func TestLeftovers(t *testing.T) {
 	if len(lost.Paths) != 4 || !slices.Contains(lost.Paths, filepath.Join(in.ssh, "lost.conf")) {
 		t.Errorf("lost paths %q", lost.Paths)
 	}
-	// Gone projects for rm --leftovers, the ssh config for self repair.
+	// Gone projects for move --relink (gone has its settings) and rm
+	// --leftovers, the ssh config for self repair.
 	sum := leftoverItems(items)
-	if len(sum) != 2 || sum[0].Status != Warn || !strings.HasPrefix(sum[0].Hint, "vmchamp rm --leftovers") ||
+	if len(sum) != 2 || sum[0].Status != Warn || sum[0].Hint != "vmchamp move --relink · takes one over in the current directory; vmchamp rm --leftovers removes them" ||
 		sum[0].Detail != "2 gone projects (gone, lost)" ||
 		sum[1].Status != Info || !strings.HasPrefix(sum[1].Hint, "vmchamp self repair") || sum[1].Detail != "1 ssh config" {
 		t.Errorf("summed up: %+v", sum)
+	}
+	// Only lost (no settings: nothing names its directory): rm
+	// --leftovers alone.
+	if sum := leftoverItems([]Leftover{lost}); len(sum) != 1 || !strings.HasPrefix(sum[0].Hint, "vmchamp rm --leftovers · ") {
+		t.Errorf("lost summed up: %+v", sum)
 	}
 }
 

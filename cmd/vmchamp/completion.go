@@ -180,6 +180,12 @@ func compCommands() []compCommand {
 			// (selfComplete): self config's keys, then a key's values.
 			c.dynamic = "internal complete self"
 		}
+		if d.name == "move" {
+			// The machine or directory, then the new directory; after
+			// --relink the projects whose directory is gone
+			// (moveComplete).
+			c.dynamic = "internal complete move"
+		}
 		cmds = append(cmds, c)
 	}
 	// An alias completes as its command does.
@@ -351,7 +357,7 @@ func commandFlags(name string) *flag.FlagSet {
 		fl, _ := skillFlags()
 		return fl
 	case "move":
-		fl, _ := moveFlags()
+		fl, _, _ := moveFlags()
 		return fl
 	case "fork":
 		_, fl := forkFlags()
