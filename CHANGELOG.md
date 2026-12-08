@@ -46,9 +46,10 @@ section after the version it tags).
   greeting use darker colours on light terminals. The machine never asks
   the terminal: the theme comes from the settings, `VMCHAMP_THEME`, or what
   `vmchamp start` saw on the host.
-- **The login greeting in vmchamp's colours**: fastfetch's title, line
-  and keys run from orange to gold, the colours of the cat in the logo,
-  on every distro. Your own fastfetch config always wins.
+- **The login greeting in vmchamp's colours**: fastfetch's title and line
+  run from orange to gold, the colours of the cat in the logo, the keys
+  back from gold to orange (so the last one does not meet the gold
+  prompt of a filtered machine), on every distro. Your own fastfetch config always wins.
 - **`vmchamp setup` has an advanced section**; it stops at the ends
   instead of wrapping around.
 - **`vmchamp setup` says what each size gives**: the size row's help
@@ -139,7 +140,10 @@ section after the version it tags).
 - The old-vmchamp cleanup is gone.
 - Tests: unit tests about twice as fast; the live suite checks behaviour
   (JSON, exit codes, effects) instead of wording, the wording is pinned in
-  unit tests; nightly and weekly runs (`e2e/run.sh`).
+  unit tests; nightly and weekly runs (`e2e/run.sh`). A machine waits for
+  a slot as long as others finish, and run.sh's timeout grows with fewer
+  machines at once; the check that `status` writes nothing ignores the
+  cache's shared locks while other machines of the run are busy.
 - README: new description and the teaser GIF.
 - Argument parsing: one helper for options after the arguments
   (`filter`, `network`, `features`, `self config`, `self rebuild`), one
