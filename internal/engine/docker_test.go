@@ -40,9 +40,14 @@ func TestDockerConfig(t *testing.T) {
 		t.Errorf("init: %+v %+v", conf, host)
 	}
 	init := containerInit[len(containerInit)-1]
-	if !strings.HasPrefix(init, "i=0; while [ ! -e /run/vmchamp-booted ]; do ") || !strings.HasSuffix(init, "; exec /sbin/init") ||
+	if !strings.HasPrefix(init, "i=0; while [ ! -e /run/vmchamp-booted ]; do ") || !strings.HasSuffix(init, "; exec /sbin/init systemd.getty_auto=0") ||
 		strings.Contains(init, "mount") {
 		t.Errorf("init: %s", init)
+	}
+	// A tty: the engine's /dev/console, where systemd writes its boot
+	// status, the container's output (Output); no getty on it.
+	if !conf.Tty || !slices.Equal(initArgs, []string{"systemd.getty_auto=0"}) {
+		t.Errorf("tty %v, init args %q", conf.Tty, initArgs)
 	}
 	// The boot step: vmchamp's own binary, from the boot volume,
 	// read-only; nothing of the image's.
@@ -99,7 +104,7 @@ func TestDockerConfig(t *testing.T) {
 	po := o
 	po.Network = NetClosed // the tun device: TestDockerConfigNetworks
 	c, err = dockerConfig(po, engineKind{podman: true, rootless: true, seccomp: "/c/podman-seccomp.json", boot: "vmchamp-boot-x"})
-	if err != nil || !slices.Equal(c.Config.Cmd, []string{"/sbin/init"}) || c.Config.Entrypoint != nil || c.HostConfig.UsernsMode != "keep-id" || c.Config.User != "root" {
+	if err != nil || !slices.Equal(c.Config.Cmd, []string{"/sbin/init", "systemd.getty_auto=0"}) || !c.Config.Tty || c.Config.Entrypoint != nil || c.HostConfig.UsernsMode != "keep-id" || c.Config.User != "root" {
 		t.Errorf("podman: %+v %+v, %v", c.Config, c.HostConfig, err)
 	}
 	// Podman: the profile that denies vsock, as a path.

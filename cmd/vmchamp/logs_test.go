@@ -66,17 +66,18 @@ func TestTailLinesLong(t *testing.T) {
 }
 
 // plainWriter drops escape sequences and control characters, keeps
-// indentation and tabs, ends lines at "\r" too and takes a "\r\n" as one.
+// indentation and tabs, ends lines at "\r" too and takes a "\r\n" as one,
+// also a "\r\r\n" (a container's tty makes systemd's "\r\n" one).
 func TestPlainWriter(t *testing.T) {
 	var out strings.Builder
 	w := &plainWriter{w: &out}
-	in := "\x1b[31mred\x1b[0m\r\n  \tindented\n\x1b]0;title\x07bell\x07\n50%\r100%\rrest"
+	in := "\x1b[31mred\x1b[0m\r\n  \tindented\n\x1b]0;title\x07bell\x07\n50%\r100%\rok\r\r\n\nrest"
 	// In pieces, split inside the sequences too.
 	for _, part := range strings.SplitAfter(in, "\x1b") {
 		w.Write([]byte(part))
 	}
 	w.Flush()
-	want := "red\n  \tindented\nbell\n50%\n100%\nrest\n"
+	want := "red\n  \tindented\nbell\n50%\n100%\nok\n\nrest\n"
 	if out.String() != want {
 		t.Errorf("got %q, want %q", out.String(), want)
 	}
@@ -116,7 +117,7 @@ func TestLogsOverview(t *testing.T) {
 	}
 	writeLog(t, build, b.String())
 	var out strings.Builder
-	if err := logsOverview(&out, p, sourcesOf(engine.BackendContainer, logSources)); err != nil {
+	if err := logsOverview(context.Background(), &out, p, sourcesOf(engine.BackendContainer, logSources)); err != nil {
 		t.Fatal(err)
 	}
 	got := out.String()
@@ -139,7 +140,7 @@ func TestLogsOverview(t *testing.T) {
 	long := "#5 RUN echo " + strings.Repeat("QUJD", 2600)
 	writeLog(t, build, "before\n"+long+"\nafter\n")
 	out.Reset()
-	if err := logsOverview(&out, p, sourcesOf(engine.BackendContainer, logSources)); err != nil {
+	if err := logsOverview(context.Background(), &out, p, sourcesOf(engine.BackendContainer, logSources)); err != nil {
 		t.Fatal(err)
 	}
 	got = out.String()
@@ -159,8 +160,8 @@ func TestShortLine(t *testing.T) {
 	}
 }
 
-// The console log is vm's: listed only there, asked for elsewhere an
-// error naming the backend; in the overview of a vm machine it is shown.
+// The console is a file on vm, the container's output on docker: listed
+// on both; in the overview of a vm machine its log is shown.
 func TestConsoleSource(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -170,16 +171,19 @@ func TestConsoleSource(t *testing.T) {
 		}
 		return n
 	}
-	if got := strings.Join(names(sourcesOf(engine.BackendContainer, logSources)), " "); got != "build bridge" {
+	if got := strings.Join(names(sourcesOf(engine.BackendContainer, logSources)), " "); got != "build bridge console" {
 		t.Errorf("docker: %s", got)
 	}
 	if got := strings.Join(names(sourcesOf(engine.BackendVM, logSources)), " "); got != "build bridge console builder builder-net bootstrap bootstrap-net" {
 		t.Errorf("vm: %s", got)
 	}
 	console := sourceNamed(t, "console")
-	if err := checkSources(p, engine.BackendContainer, []logSource{logSources[0], console}); err == nil ||
-		err.Error() != "toy is on the backend container: only machines of the backend vm have a console log" {
+	if err := checkSources(p, engine.BackendContainer, []logSource{logSources[0], console}); err != nil {
 		t.Errorf("docker --console: %v", err)
+	}
+	if err := checkSources(p, "nobackend", []logSource{console}); err == nil ||
+		err.Error() != "toy is on the backend nobackend: only machines of the backend vm or container have a console log" {
+		t.Errorf("--console of a backend without: %v", err)
 	}
 	if err := checkSources(p, engine.BackendVM, []logSource{console}); err != nil {
 		t.Errorf("vm --console: %v", err)
@@ -190,7 +194,7 @@ func TestConsoleSource(t *testing.T) {
 	}
 	writeLog(t, path, "[    0.000000] Linux version 6.12\nWelcome to Debian\n")
 	var out strings.Builder
-	if err := logsOverview(&out, p, sourcesOf(engine.BackendVM, logSources)); err != nil {
+	if err := logsOverview(context.Background(), &out, p, sourcesOf(engine.BackendVM, logSources)); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "console  just now  "+path) || !strings.Contains(out.String(), "  Welcome to Debian\n") {
@@ -285,7 +289,7 @@ func TestBuilderLogsOverview(t *testing.T) {
 	}
 	writeLog(t, path, b.String())
 	var out strings.Builder
-	if err := logsOverview(&out, p, sourcesOf(engine.BackendVM, logSources)); err != nil {
+	if err := logsOverview(context.Background(), &out, p, sourcesOf(engine.BackendVM, logSources)); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "bootstrap  just now  "+path) || !strings.Contains(out.String(), "the whole log: vmchamp logs --bootstrap\n") ||
@@ -456,7 +460,7 @@ func TestFollowLogsMachineRemoved(t *testing.T) {
 	writeLog(t, path, "one\n")
 	m := &fakeMachine{here: true}
 	l := logLabel("console")
-	out, errOut, done, stop := followingMachine(t, m.there, logFile{"console", path, false})
+	out, errOut, done, stop := followingMachine(t, m.there, logFile{name: "console", path: path, rotates: false})
 	defer stop()
 	waitFor(t, out, l+"one\n")
 	m.set(false, fmt.Errorf("docker does not answer"))
@@ -485,7 +489,7 @@ func TestFollowLogsMachineAndLogsRemoved(t *testing.T) {
 	writeLog(t, script, "ran\n")
 	writeLog(t, bridge, "ssh started\n")
 	m := &fakeMachine{here: true}
-	out, errOut, done, stop := followingMachine(t, m.there, logFile{"console", script, false}, logFile{"bridge", bridge, false})
+	out, errOut, done, stop := followingMachine(t, m.there, logFile{name: "console", path: script, rotates: false}, logFile{name: "bridge", path: bridge, rotates: false})
 	defer stop()
 	waitFor(t, out, logLabel("console")+"ran\n"+logLabel("bridge")+"ssh started\n")
 	m.set(false, nil)
@@ -504,7 +508,7 @@ func TestFollowLogsNoMachineYet(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	m := &fakeMachine{}
 	l := logLabel("build")
-	out, errOut, done, stop := followingMachine(t, m.there, logFile{"build", path, false})
+	out, errOut, done, stop := followingMachine(t, m.there, logFile{name: "build", path: path, rotates: false})
 	defer stop()
 	waiting := l + ui.Dim("no log yet, waiting for it") + "\n"
 	waitFor(t, errOut, waiting)
@@ -568,7 +572,7 @@ func TestLogLabel(t *testing.T) {
 func TestFollowLogs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	l := logLabel("build")
-	out, errOut, stop := following(t, logFile{"build", path, false})
+	out, errOut, stop := following(t, logFile{name: "build", path: path, rotates: false})
 	waitFor(t, errOut, l+ui.Dim("no log yet, waiting for it")+"\n")
 	writeLog(t, path, "one\n")
 	waitFor(t, out, l+"one\n")
@@ -597,7 +601,7 @@ func TestFollowLogsSeveral(t *testing.T) {
 	writeLog(t, script, b.String())
 	writeLog(t, bridge, "ssh started\n")
 	ls, lb, lr := logLabel("console"), logLabel("build"), logLabel("bridge")
-	out, errOut, stop := following(t, logFile{"console", script, false}, logFile{"build", build, false}, logFile{"bridge", bridge, false})
+	out, errOut, stop := following(t, logFile{name: "console", path: script, rotates: false}, logFile{name: "build", path: build, rotates: false}, logFile{name: "bridge", path: bridge, rotates: false})
 	var want strings.Builder
 	for i := 5; i < logsTail+5; i++ {
 		fmt.Fprintf(&want, "%sstep %d\n", ls, i)
@@ -627,7 +631,7 @@ func TestFollowLogsWholeLines(t *testing.T) {
 	a, c := filepath.Join(dir, "a"), filepath.Join(dir, "c")
 	writeLog(t, a, "a ready\n")
 	writeLog(t, c, "c ready\n")
-	out, _, stop := following(t, logFile{"console", a, false}, logFile{"bridge", c, false})
+	out, _, stop := following(t, logFile{name: "console", path: a, rotates: false}, logFile{name: "bridge", path: c, rotates: false})
 	// Only once following has begun: what is there before counts as the
 	// logs' past, of which it shows only the end (logsTail lines). Under
 	// load the goroutine can start after many lines were written.
@@ -761,7 +765,7 @@ func TestLogsOverviewRotated(t *testing.T) {
 	writeLog(t, bridge.Old(console), "Linux version 6.12\n")
 	writeLog(t, console, "login:\n")
 	var out strings.Builder
-	if err := logsOverview(&out, p, sourcesOf(engine.BackendVM, logSources)); err != nil {
+	if err := logsOverview(context.Background(), &out, p, sourcesOf(engine.BackendVM, logSources)); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"  old 1\n  old 2\n  new 1\n", "  Linux version 6.12\n  login:\n"} {
@@ -780,7 +784,7 @@ func TestFollowLogsRotation(t *testing.T) {
 	writeLog(t, bridge.Old(path), "older\n")
 	writeLog(t, path, "one\n")
 	l := logLabel("bridge")
-	out, errOut, stop := following(t, logFile{"bridge", path, true})
+	out, errOut, stop := following(t, logFile{name: "bridge", path: path, rotates: true})
 	want := l + "older\n" + l + "one\n"
 	waitFor(t, out, want)
 	// Written and rotated within one poll: as the bridge does it.
@@ -818,7 +822,7 @@ func TestFollowLogsMadeAnew(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	writeLog(t, path, "a\n")
 	l := logLabel("build")
-	out, _, stop := following(t, logFile{"build", path, false})
+	out, _, stop := following(t, logFile{name: "build", path: path, rotates: false})
 	waitFor(t, out, l+"a\n")
 	if err := os.Rename(path, path+".gone"); err != nil {
 		t.Fatal(err)

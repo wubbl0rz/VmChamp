@@ -69,12 +69,18 @@ const bootReady = "/run/vmchamp-booted"
 // container gets its own written into its layer, which it keeps over stop
 // and start; systemd would mount a transient one over /etc/machine-id,
 // and without one dbus-broker fails. Podman's systemd makes and keeps the
-// machine ID itself.
+// machine ID itself. systemd starts with initArgs.
 var containerInit = []string{"sh", "-c", "i=0; while [ ! -e " + bootReady + " ]; do " +
 	"i=$((i+1)); if [ $i -gt 600 ]; then echo 'vmchamp: not started by vmchamp start, giving up' >&2; exit 1; fi; sleep 0.1; done; " +
 	"grep -qx '[0-9a-f]\\{32\\}' /etc/machine-id 2>/dev/null || systemd-machine-id-setup >/dev/null 2>&1; " +
 	"mkdir -p /run/systemd/system/service.d && printf '[Service]\\nPrivateNetwork=no\\n' > /run/systemd/system/service.d/vmchamp.conf; " +
-	"exec /sbin/init"}
+	"exec /sbin/init " + strings.Join(initArgs, " ")}
+
+// initArgs are systemd's arguments as PID 1: in a container its kernel
+// command line too (systemd reads /proc/1/cmdline). No getty on the
+// console: systemd-getty-generator starts one on a container's
+// /dev/console, a login prompt in the output.
+var initArgs = []string{"systemd.getty_auto=0"}
 
 // ContainerRevLabel is on the containers of this vmchamp: one without it
 // (or of another value) is of an older one, which start replaces. Bump
@@ -82,7 +88,7 @@ var containerInit = []string{"sh", "-c", "i=0; while [ ! -e " + bootReady + " ];
 const ContainerRevLabel = "vmchamp.container-rev"
 
 // ContainerRev is ContainerRevLabel's value.
-const ContainerRev = "1"
+const ContainerRev = "2"
 
 // DockerBackend is the backend of containers on the host's engine.
 // The zero DockerBackend is on the engine of the run (UseEndpoint, else
@@ -466,6 +472,15 @@ func dockerConfig(o UpOptions, k engineKind) (docker.CreateContainerOptions, err
 		Image: o.Image, Hostname: o.Hostname, Labels: labels,
 		// systemd tells a container by it (systemd-detect-virt).
 		Env: []string{"container=docker"},
+		// A tty, which the engine makes the container's /dev/console:
+		// what is written to it is the container's output (`docker
+		// logs`, Output). systemd as PID 1 puts its stdout and stderr on
+		// /dev/null and writes its boot status ("[  OK  ] Started …",
+		// failed units) and its early log only to /dev/console: without
+		// a tty there is none and the output stays empty (its options
+		// --show-status, --log-target=console change nothing of that).
+		// The output is then one raw stream (Output reads it so).
+		Tty: true,
 	}
 	labels[denyLogLabel] = o.DenyLog
 	labels[rulesLabel] = o.RulesFile
@@ -494,7 +509,7 @@ func dockerConfig(o UpOptions, k engineKind) (docker.CreateContainerOptions, err
 		// Its own default may allow vsock (see machineSeccomp).
 		host.SecurityOpt = []string{"seccomp=" + k.seccomp}
 		// Podman runs /sbin/init in its systemd mode, cgroups and all.
-		conf.Cmd = []string{"/sbin/init"}
+		conf.Cmd = append([]string{"/sbin/init"}, initArgs...)
 		// nosuid,nodev in the machine (Docker's binds take no such
 		// options: bootMounts remounts them there).
 		host.Binds = nosuidBinds(o.Volumes)

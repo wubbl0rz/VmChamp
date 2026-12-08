@@ -305,11 +305,12 @@ settings, homes and ssh files. Show what goes and ask first.`,
 	},
 	"logs": {
 		usage: []string{"logs [options] [NAME | DIR]"},
-		about: `Show the project's logs on the host. Default: the end of each log.`,
+		about: `Show the project's logs on the host. Default: the end of each log.
+Inside the machine, use journalctl.`,
 		opts: [][2]string{
 			{"--build", "show the last image build"},
 			{"--bridge", "show host requests and network refusals"},
-			{"--console", "show the vm's serial console"},
+			{"--console", "show the machine's console (vm) or output (container)"},
 			{"--builder", "show the vm builder's console"},
 			{"--builder-net", "show the vm builder's network helper"},
 			{"--bootstrap", "show the last builder bootstrap"},
@@ -319,7 +320,6 @@ settings, homes and ssh files. Show what goes and ask first.`,
 			{"--raw", "print the log unchanged, with escape codes"},
 		},
 		examples: []string{
-			"vmchamp logs -f",
 			"vmchamp logs --console --raw | less -R",
 		},
 	},

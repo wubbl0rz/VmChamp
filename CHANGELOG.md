@@ -8,6 +8,12 @@ section after the version it tags).
 
 ### New
 
+- **`vmchamp logs --console` on container machines**: the container's
+  output (what `docker logs` shows) through the engine's API, Docker's or
+  Podman's; in the overview, whole, with `-f` and `--raw`. It shows
+  systemd's boot status (`[  OK  ] Started …`, failed units): a container
+  now has a tty as its console. Containers of an earlier vmchamp are made
+  anew at the next start (after asking).
 - **`vmchamp move NAME NEWDIR`** moves a project's directory on this host
   and what vmchamp keeps of it by its path (settings, network rules, the
   home, logs), so a moved project keeps its home and name. A stopped

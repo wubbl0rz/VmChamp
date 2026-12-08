@@ -95,6 +95,11 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 		if i == 0 {
 			key = "logs"
 		}
+		if src.output {
+			// A container's output: no file, its engine's.
+			kv(key, "%-*s %s", logNameWidth(), src.name, ui.Dim("no file · ")+outputCommand(p, m))
+			continue
+		}
 		file, err := src.file(p)
 		if err != nil {
 			continue
