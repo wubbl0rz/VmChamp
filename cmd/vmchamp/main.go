@@ -478,7 +478,7 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 	// The engine of a container: recorded now if not yet, used from here.
 	if path, err := p.SettingsFile(); err != nil {
 		return err
-	} else if err := recordEngine(ctx, p, s, path, settingsWhere(p), false); err != nil {
+	} else if err := recordEngine(ctx, p, s, path, settingsWhere(p)); err != nil {
 		return err
 	}
 	if err := checkMountable(p, s.Clone); err != nil {
@@ -690,7 +690,7 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 		// Running, its netd gone (killed, the host's session ended): no
 		// network, no ssh port until it runs again.
 		task.Phase("starting its network again")
-		if err := engine.RestartContainerNetd(ctx, m); err != nil {
+		if err := netdRestart(ctx, m); err != nil {
 			return err
 		}
 		if m, err = engine.BackendOf(m).VM(ctx, task.Log(), p.VM()); err != nil {
@@ -871,7 +871,7 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 func setupMachine(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine, pub, rootPub string, userFeatures map[string][]byte) error {
 	mc := setupOf(p, s, m, pub, userFeatures)
 	mc.RootPubKey = rootPub
-	if st, ok := engine.NetworkState(ctx, m); ok && st.Timed() {
+	if st, ok := netdState(ctx, m); ok && st.Timed() {
 		// The machine tells by its clock when it ends.
 		mc = withTimed(mc, m, st)
 	}
@@ -898,7 +898,7 @@ func networkNow(ctx context.Context, t *ui.Task, p *project.Project, m *engine.M
 	}
 	from := m.Labels[engine.SettingLabel("network")]
 	t.Phase("switching the network to %s", rs.Network)
-	if err := engine.SwitchNetwork(ctx, m, rs.Network); err != nil {
+	if err := netdSwitch(ctx, m, rs.Network); err != nil {
 		return rs, err
 	}
 	t.Print(func(w io.Writer) {
@@ -1420,6 +1420,27 @@ func setup(ctx context.Context, args []string) error {
 	for _, l := range featureRulesInfo(p, addedFeatures(cur, s)) {
 		fmt.Println(l)
 	}
+	// Another engine than the machine is on: asked now, start would
+	// not find it there.
+	if ms, _, _ := installedMachines(ctx); otherEngineMachine(p, s, ms) != nil {
+		path, err := p.SettingsFile()
+		if err != nil {
+			return err
+		}
+		moved, err := moveEngine(p, s, otherEngineMachine(p, s, ms), path, settingsWhere(p), engineMove{
+			confirm: func(q string) (bool, error) { return ui.Confirm(ctx, stdin, os.Stdout, q, false) },
+			remove:  func(m *engine.Machine) error { return removeMachine(ctx, p, m) },
+			kind:    func(ep engine.Endpoint) string { return engine.EngineKind(ctx, ep) },
+			out:     os.Stdout,
+		})
+		if err != nil {
+			return err
+		}
+		if moved {
+			// Asked above: start makes it anew on the new engine.
+			return startArgs(ctx, args, true)
+		}
+	}
 	noMachines := !engine.CanQEMU() && !engine.HasEngine()
 	if !noMachines {
 		// A running machine's new network mode, at once where it can.
@@ -1705,6 +1726,14 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (
 		// does not fit a container machine there and the sudo help.
 		h.SetEngineCaps(ctx)
 	}
+	if h.Engine {
+		// The engine row: those that answer here, the recorded one
+		// proposed, else the one the machine is on or the run's.
+		h.Engines = engine.EngineChoices(ctx)
+		if !propose.OnEngine() || propose.EngineHost == "" {
+			propose.Engine, propose.EngineHost, _ = proposeEngine(p, ms, h.Engines)
+		}
+	}
 	fixed := nameFixed(p, cur != nil, ms)
 	name, taken := p.Name, nameTaken(p, ms)
 	if !fixed {
@@ -1763,11 +1792,10 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (
 		return nil, err
 	}
 	where := settingsWhere(p)
-	// A container stays on the engine it is on; one without it (vm
-	// before) is asked below.
-	s.Engine, s.EngineHost = "", ""
-	if cur != nil && cur.OnEngine() && s.OnEngine() {
-		s.Engine, s.EngineHost = cur.Engine, cur.EngineHost
+	// A container's engine is the row's (setup asks to move a machine
+	// on another one); none answers: recordEngine below, or start.
+	if !s.OnEngine() {
+		s.Engine, s.EngineHost = "", ""
 	}
 	if !h.Git {
 		s.Clone = false // the form locks it
@@ -1778,7 +1806,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (
 	if err := s.Save(path, where); err != nil {
 		return nil, err
 	}
-	if err := recordEngine(ctx, p, &s, path, where, true); err != nil {
+	if err := recordEngine(ctx, p, &s, path, where); err != nil {
 		return nil, err
 	}
 	return &s, nil
@@ -2136,7 +2164,7 @@ func status(ctx context.Context, args []string) error {
 		usage = goAt(usageTimeout, func() string { return usageText(ctx, m) })
 		timed = goAt(quickTimeout, func() string {
 			// A timed switch (vmchamp network --for), as netd has it.
-			if st, ok := engine.NetworkState(ctx, m); ok && st.Timed() {
+			if st, ok := netdState(ctx, m); ok && st.Timed() {
 				return timedText(st, time.Now(), ui.Color()) + " " + ui.Dim("· vmchamp network "+st.After+" ends it")
 			}
 			return ""

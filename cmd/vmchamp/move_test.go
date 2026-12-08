@@ -258,7 +258,7 @@ func TestTakeover(t *testing.T) {
 	if err := os.Rename(p.Dir, newDir); err != nil {
 		t.Fatal(err)
 	}
-	if got := takeoverCandidates(newDir); len(got) != 1 || got[0] != (goneProject{"app", p.Dir, ""}) {
+	if got := takeoverCandidates(newDir, goneProjects(newDir)); len(got) != 1 || got[0] != (goneProject{"app", p.Dir, ""}) {
 		t.Fatalf("candidates %v", got)
 	}
 	here := project.At(newDir)
@@ -266,7 +266,7 @@ func TestTakeover(t *testing.T) {
 	// No terminal: a hint, nothing moved.
 	f := &fakeMove{}
 	got, err := takeover(context.Background(), f.env(), here)
-	if err != nil || got != here || !strings.Contains(f.out.String(), "hint: the project app was at "+p.Dir+", which is not there: vmchamp move app "+newDir+" takes it over here") {
+	if err != nil || got != here || !strings.Contains(f.out.String(), "hint: app was at "+p.Dir+", which is gone: vmchamp move app "+newDir+" takes it over here") {
 		t.Errorf("no terminal: %v %v %q", got, err, f.out.String())
 	}
 	// No: nothing moved, setup asks after.
@@ -291,18 +291,47 @@ func TestTakeover(t *testing.T) {
 }
 
 // A project whose dir may only look gone (a drive not mounted, its
-// parent left empty): a candidate, the question says the doubt.
+// parent left empty): a candidate; the question says "not there", not
+// the doubt itself (a rare case).
 func TestTakeoverDoubt(t *testing.T) {
 	p, src := moveSetup(t)
 	saveAs(t, &project.Project{Dir: p.Dir, Name: "app"})
 	defer func(f func(string) string) { mayOnlyLookGone = f }(mayOnlyLookGone)
-	mayOnlyLookGone = func(string) string { return "its drive is not mounted" }
+	mayOnlyLookGone = func(string) string { return "nothing is mounted on /media/x" }
 	newDir := filepath.Join(src, "app")
 	os.Rename(p.Dir, newDir)
 	f := &fakeMove{interactive: true}
 	if _, err := takeover(context.Background(), f.env(), project.At(newDir)); err != nil || len(f.asked) != 1 ||
-		!strings.Contains(f.asked[0], "which is not there (its drive is not mounted). Take it over here") {
+		!strings.Contains(f.asked[0], ", which is not there. Take it over here") || strings.Contains(f.asked[0], "mounted") {
 		t.Errorf("asked %q, %v", f.asked, err)
+	}
+}
+
+// A plain mv that renamed the dir too (app2 → app3): no question, but
+// with exactly one project gone (any name) a hint names vmchamp move.
+func TestTakeoverRenamedHint(t *testing.T) {
+	p, src := moveSetup(t)
+	saveAs(t, &project.Project{Dir: p.Dir, Name: "app"})
+	defer func(f func(string) string) { mayOnlyLookGone = f }(mayOnlyLookGone)
+	mayOnlyLookGone = func(string) string { return "" }
+	newDir := filepath.Join(src, "renamed")
+	if err := os.Rename(p.Dir, newDir); err != nil {
+		t.Fatal(err)
+	}
+	here := project.At(newDir)
+	want := "hint: app was at " + p.Dir + ", which is gone: vmchamp move app " + newDir + " takes it over here\n"
+	for _, interactive := range []bool{false, true} {
+		f := &fakeMove{interactive: interactive, answer: true}
+		got, err := takeover(context.Background(), f.env(), here)
+		if err != nil || got != here || len(f.asked) > 0 || f.out.String() != want || keyedThere(here) != nil {
+			t.Errorf("interactive %v: %v %v, asked %v, out %q", interactive, got, err, f.asked, f.out.String())
+		}
+	}
+	// Two projects gone, neither of this name: no hint (which one?).
+	saveAs(t, &project.Project{Dir: filepath.Join(src, "gone/other"), Name: "other"})
+	f := &fakeMove{interactive: true, answer: true}
+	if _, err := takeover(context.Background(), f.env(), here); err != nil || f.out.Len() > 0 || len(f.asked) > 0 {
+		t.Errorf("two gone: %v, asked %v, out %q", err, f.asked, f.out.String())
 	}
 }
 
@@ -321,7 +350,7 @@ func TestTakeoverSeveral(t *testing.T) {
 	if got, err := takeover(context.Background(), f.env(), here); err != nil || got != here || len(f.asked) > 0 {
 		t.Errorf("several: %v %v %v", got, err, f.asked)
 	}
-	if strings.Count(f.out.String(), "hint: the project") != 2 {
+	if strings.Count(f.out.String(), "hint: app") != 2 {
 		t.Errorf("out %q", f.out.String())
 	}
 }

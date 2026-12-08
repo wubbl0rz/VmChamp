@@ -6,10 +6,18 @@ summary = "rootless Podman for the user, storage on the machine disk"
 # container-tools:rhel8, the newest there) runs no container with a
 # network of its own: runc 1.2 cannot mount /sys, crun 1.14 fails
 # mount_setattr (live 2026-12-06; --network host works).
+# alma8 with docker: every EL 8 podman, containers-common and buildah
+# require runc by name; Docker's containerd.io obsoletes and conflicts
+# with runc (its own inside), so dnf cannot install both (live
+# 2026-12-08). Here only, not on docker too: a switch to alma8 in setup
+# drops podman, keeps docker.
 [requires]
 userns = true
 setuid = true
-unfit = [{ kind = ["container"], linux = ["alma8"], why = "EL 8's runc and crun cannot run its containers in a container machine; take alma9 or newer, or the vm backend" }]
+unfit = [
+  { kind = ["container"], linux = ["alma8"], why = "EL 8's runc and crun cannot run its containers in a container machine; take alma9 or newer, or the vm backend" },
+  { linux = ["alma8"], features = ["docker"], why = "EL 8's podman needs EL 8's runc, which Docker's containerd.io replaces and refuses beside it; take one of them, or alma9 or newer" },
+]
 
 # nftables: netavark's bridge networks (the API's default network,
 # which a build through the Docker API uses: an inner vmchamp's) run

@@ -73,7 +73,8 @@ func Measure(dir string) (Stats, error) {
 }
 
 // Pack writes the tree dir to w as a tar stream, then the Trailer as a
-// JSON line: directories, regular files and symlinks (not followed),
+// JSON line: dir itself first (as ".", its mode and time; not counted
+// as a file), directories, regular files and symlinks (not followed),
 // with their modes and times, no owners (the target's user owns
 // them). Hard links become separate files. Sockets, fifos and devices
 // are left out (Stats.Skipped); something it cannot read is an error.
@@ -92,9 +93,6 @@ func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, path)
-		if rel == "." {
-			return nil
-		}
 		fi, err := d.Info()
 		if err != nil {
 			return err
@@ -115,6 +113,11 @@ func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
 			return err
 		}
 		hdr.Name = filepath.ToSlash(rel)
+		if rel == "." {
+			// The tree's own dir, for its mode and time (not a file):
+			// else the temp dir's would stay after the rename.
+			hdr.Name = "."
+		}
 		if fi.IsDir() {
 			hdr.Name += "/"
 		}
@@ -125,7 +128,9 @@ func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
 			if err := tw.WriteHeader(hdr); err != nil {
 				return err
 			}
-			st.Files++
+			if rel != "." {
+				st.Files++
+			}
 			return nil
 		}
 		// Through the root: never a file outside dir.
@@ -161,9 +166,9 @@ func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
 // Unpack reads Pack's stream from r into dir (made, empty), then the
 // Trailer, and checks it: a stream cut off or changed is an error. Every
 // path stays in dir (os.Root: no .., no absolute path, no symlink out);
-// directories get their modes at the end (a read-only one would not
-// take its files). Anything but a directory, file or symlink is
-// skipped.
+// directories, dir itself too ("."), get their modes at the end (a
+// read-only one would not take its files). Anything but a directory,
+// file or symlink is skipped.
 func Unpack(r io.Reader, dir string) (Stats, error) {
 	var st Stats
 	root, err := os.OpenRoot(dir)
@@ -204,6 +209,9 @@ func Unpack(r io.Reader, dir string) (Stats, error) {
 				return st, err
 			}
 			dirs = append(dirs, dirMode{name, mode, hdr.ModTime})
+			if name == "." {
+				continue // dir itself: no file
+			}
 		case tar.TypeReg:
 			f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {

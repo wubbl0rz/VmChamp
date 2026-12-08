@@ -157,6 +157,9 @@ func OwnMachine(m *Machine, settingsDir string) bool {
 // BackendOf is the backend m runs on: vm unless it is a container, on
 // the engine it was listed on.
 func BackendOf(m *Machine) Backend {
+	if b, ok := swapped[m.Backend]; ok {
+		return b // a test's (SwapBackend)
+	}
 	if m.Backend == BackendContainer {
 		if m.Engine.Host != "" {
 			return DockerBackendAt(m.Engine)

@@ -22,7 +22,7 @@ import (
 // files there (by the target's project key, which is of the target's
 // directory) and what it knows there.
 type Place struct {
-	Host string // the target's name, for the messages
+	Host string // the target in the messages: TargetMark (tests: a name)
 	// Dir is the project directory there (ResolveDir), "" for a
 	// scratch machine.
 	Dir                               string

@@ -173,7 +173,8 @@ func TestApplyServiceWarning(t *testing.T) {
 		}
 		ran := []string{"systemctl enable --now docker"}
 		if run == 1 {
-			ran = append(ran, "/bin/sh -euc "+c["docker"].Script["default"])
+			// Once more after the script.
+			ran = append(ran, "/bin/sh -euc "+c["docker"].Script["default"], "systemctl reset-failed docker", "systemctl enable --now docker")
 		}
 		if !strings.HasSuffix(out.String(), want) || !slices.Equal(fs.ran, ran) {
 			t.Errorf("run %d: ran %q\n%s", run, fs.ran, out.String())
@@ -194,6 +195,32 @@ func TestApplyServiceWarning(t *testing.T) {
 	}
 	if !slices.Equal(fs.ran, []string{"/bin/sh -euc " + c["docker"].Script["default"]}) || !strings.HasSuffix(out.String(), "features: warning: docker installed; the service docker did not start: systemd does not run here\n") {
 		t.Errorf("no systemd: ran %q\n%s", fs.ran, out.String())
+	}
+
+	// A service the script makes startable (docker's daemon.json without
+	// xt_addrtype): it starts after the script, no warning.
+	fakeRoot(t, nil)
+	fs.ran = nil
+	p.Target.Systemd = true
+	scriptRan := false
+	runCmd = func(w io.Writer, env []string, argv ...string) error {
+		fs.ran = append(fs.ran, strings.Join(argv, " "))
+		switch {
+		case argv[0] != "systemctl":
+			scriptRan = true
+		case argv[1] == "enable" && !scriptRan:
+			fmt.Fprint(w, "Job for docker.service failed because the control process exited with error code.\n")
+			return errors.New("exit status 1")
+		}
+		return nil
+	}
+	out.Reset()
+	if err := apply(&out, p, InstallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ran := []string{"systemctl enable --now docker", "/bin/sh -euc " + c["docker"].Script["default"], "systemctl reset-failed docker", "systemctl enable --now docker"}
+	if !slices.Equal(fs.ran, ran) || strings.Contains(out.String(), "warning") {
+		t.Errorf("started after the script: ran %q\n%s", fs.ran, out.String())
 	}
 }
 

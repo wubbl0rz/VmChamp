@@ -99,6 +99,9 @@ func withoutFifo(lines []string) []string {
 
 func TestPackUnpack(t *testing.T) {
 	home := sampleTree(t)
+	mtime := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	os.Chmod(home, 0o751)
+	os.Chtimes(home, mtime, mtime)
 	ms, err := Measure(home)
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +128,10 @@ func TestPackUnpack(t *testing.T) {
 	}
 	if got, want := tree(t, dst), withoutFifo(tree(t, home)); !slices.Equal(got, want) {
 		t.Errorf("unpacked\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// The tree's own dir: its mode and time came too.
+	if fi, _ := os.Stat(dst); fi.Mode().Perm() != 0o751 || !fi.ModTime().Equal(mtime) {
+		t.Errorf("the tree's dir %v %v, want drwxr-x--x %v", fi.Mode(), fi.ModTime(), mtime)
 	}
 }
 
@@ -473,7 +480,7 @@ func run(t *testing.T, m Manifest, trees map[string]string, pl *Place) (Reply, [
 		done <- err
 	}()
 	var notes []string
-	r, err := Send(toS, fromS, &m, trees, func(r Reply) { notes = r.Notes }, nil)
+	r, err := Send(toS, fromS, &m, "target", trees, func(r Reply) { notes = r.Notes }, nil)
 	fromS.Close()
 	<-done
 	return r, notes, err
@@ -494,6 +501,10 @@ func temps(t *testing.T, dir string) []string {
 
 func TestSendReceive(t *testing.T) {
 	home, proj := sampleTree(t), sampleTree(t)
+	// The project dir arrives with its own mode, not the temp dir's
+	// (0700); the home as vmchamp makes it (0700), whatever it was.
+	os.Chmod(proj, 0o775)
+	os.Chmod(home, 0o755)
 	hs, _ := Measure(home)
 	ds, _ := Measure(proj)
 	target := t.TempDir()
@@ -520,6 +531,9 @@ func TestSendReceive(t *testing.T) {
 	}
 	if fi, _ := os.Stat(pl.HomeDir); fi.Mode().Perm() != 0o700 {
 		t.Errorf("home's mode %v", fi.Mode())
+	}
+	if fi, _ := os.Stat(pl.Dir); fi.Mode().Perm() != 0o775 {
+		t.Errorf("project dir's mode %v, want the source's 0775", fi.Mode())
 	}
 	for path, want := range map[string]string{pl.SettingsFile: pl.Settings, pl.RulesFile: rules, filepath.Join(pl.FeaturesDir, "mine.toml"): myFeature} {
 		if b, _ := os.ReadFile(path); string(b) != want {
@@ -700,10 +714,10 @@ func TestProtoMismatch(t *testing.T) {
 		t.Errorf("err %v, out %s", err, out.String())
 	}
 	// A target that prints anything else (no vmchamp, an old one).
-	if _, err := Send(strings.NewReader("sh: vmchamp: not found\n"), io.Discard, &Manifest{}, nil, nil, nil); !errors.Is(err, ErrNoReceiver) {
+	if _, err := Send(strings.NewReader("sh: vmchamp: not found\n"), io.Discard, &Manifest{}, "target", nil, nil, nil); !errors.Is(err, ErrNoReceiver) {
 		t.Errorf("no receiver: %v", err)
 	}
-	if _, err := Send(strings.NewReader(""), io.Discard, &Manifest{}, nil, nil, nil); !errors.Is(err, ErrNoReceiver) {
+	if _, err := Send(strings.NewReader(""), io.Discard, &Manifest{}, "target", nil, nil, nil); !errors.Is(err, ErrNoReceiver) {
 		t.Errorf("silent target: %v", err)
 	}
 	// Parts the receiver does not know, or one twice.
@@ -735,7 +749,7 @@ func TestSendTargetFailsMidway(t *testing.T) {
 	}()
 	done := make(chan error, 1)
 	go func() {
-		_, err := Send(toS, fromS, &Manifest{Parts: []Part{{Name: PartHome}}}, map[string]string{PartHome: home}, nil, nil)
+		_, err := Send(toS, fromS, &Manifest{Parts: []Part{{Name: PartHome}}}, "target", map[string]string{PartHome: home}, nil, nil)
 		done <- err
 	}()
 	select {
@@ -746,5 +760,56 @@ func TestSendTargetFailsMidway(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Send hangs")
+	}
+}
+
+// The target's messages name it as the user did on the source (Send's
+// target), not by the target's own host name (TargetMark).
+func TestSendNamesTarget(t *testing.T) {
+	toT, fromS := io.Pipe()
+	toS, fromT := io.Pipe()
+	go func() {
+		br := bufio.NewReader(toT)
+		readHello(br)
+		var m Manifest
+		readLine(br, &m)
+		writeLine(fromT, Reply{OK: true, Notes: []string{"adds to " + TargetMark}})
+		writeLine(fromT, Reply{Error: TargetMark + " has the project app already", Fix: "vmchamp rm app"})
+	}()
+	var notes []string
+	_, err := Send(toS, fromS, &Manifest{}, "me@desktop", nil, func(r Reply) { notes = r.Notes }, nil)
+	var re *RemoteError
+	if !errors.As(err, &re) || re.Msg != "me@desktop has the project app already" || !slices.Equal(notes, []string{"adds to me@desktop"}) {
+		t.Errorf("err %v, notes %v", err, notes)
+	}
+}
+
+// A target killed while a part goes (no answer, the connection gone):
+// the error says what may be left there and what removes it, and no
+// raw error of the pipe.
+func TestSendConnectionBroke(t *testing.T) {
+	home := sampleTree(t)
+	write(t, home, map[string]string{"big": strings.Repeat("x", 1<<20)})
+	toT, fromS := io.Pipe()
+	toS, fromT := io.Pipe()
+	go func() {
+		br := bufio.NewReader(toT)
+		readHello(br)
+		var m Manifest
+		readLine(br, &m)
+		writeLine(fromT, Reply{OK: true})
+		io.CopyN(io.Discard, br, 1000)
+		// Killed: both ends gone, no last answer.
+		toT.CloseWithError(errors.New("file already closed"))
+		fromT.Close()
+	}()
+	_, err := Send(toS, fromS, &Manifest{Parts: []Part{{Name: PartHome}}}, "me@desktop", map[string]string{PartHome: home}, nil, nil)
+	var be *BrokeError
+	if !errors.As(err, &be) {
+		t.Fatalf("err %v", err)
+	}
+	want := "the connection broke while the home went: fork again (me@desktop keeps nothing of it; only a vmchamp killed there leaves a temp dir, which the next fork or vmchamp rm --leftovers there removes)"
+	if err.Error() != want {
+		t.Errorf("err %q\nwant %q", err, want)
 	}
 }

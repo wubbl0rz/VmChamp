@@ -152,7 +152,7 @@ func unattendedStatus(ctx context.Context, args []string) error {
 		}
 	}
 	if m != nil {
-		if ns, ok := engine.NetworkState(ctx, m); ok && ns.Timed() {
+		if ns, ok := netdState(ctx, m); ok && ns.Timed() {
 			st.NetworkTimed = &timedState{Mode: ns.Mode, Until: ns.Until.Format(time.RFC3339), Then: ns.After}
 		}
 	}

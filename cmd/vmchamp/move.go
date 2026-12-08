@@ -270,20 +270,28 @@ func exists(path string) bool {
 // was, and why it may only look gone ("" gone for sure).
 type goneProject struct{ name, dir, doubt string }
 
+// gone says it for the messages: "which is gone", or "which is not
+// there" when it may only look gone (the doubt itself is not said: it
+// is mostly a rare case, a drive not mounted).
+func (c goneProject) gone() string {
+	if c.doubt != "" {
+		return "which is not there"
+	}
+	return "which is gone"
+}
+
 // mayOnlyLookGone is check.MayOnlyLookGone; tests replace it.
 var mayOnlyLookGone = check.MayOnlyLookGone
 
-// takeoverCandidates are the projects start in dir (no project there
-// yet) may take over: those with saved settings whose directory is not
-// there and had dir's name (its last element). The name is the match:
-// a project's files say nothing else of it that a mv keeps. One that
-// may only look gone (its drive not mounted, its parent left empty by
-// the mv) is one too, with its doubt: the question says it.
-func takeoverCandidates(dir string) []goneProject {
+// goneProjects are the projects with saved settings whose directory
+// (another than dir) is not there. One that may only look gone (its
+// drive not mounted, its parent left empty by the mv) is one too, with
+// its doubt.
+func goneProjects(dir string) []goneProject {
 	var out []goneProject
 	for _, n := range savedNames() {
 		old := n.owner
-		if !filepath.IsAbs(old) || old == dir || filepath.Base(old) != filepath.Base(dir) ||
+		if !filepath.IsAbs(old) || old == dir ||
 			project.At(old).Key() != strings.TrimSuffix(filepath.Base(n.path), ".conf") {
 			continue
 		}
@@ -295,22 +303,42 @@ func takeoverCandidates(dir string) []goneProject {
 	return out
 }
 
+// takeoverCandidates are those of gone that start in dir (no project
+// there yet) may take over: whose directory had dir's name (its last
+// element). The name is the match: a project's files say nothing else
+// of it that a mv keeps.
+func takeoverCandidates(dir string, gone []goneProject) []goneProject {
+	var out []goneProject
+	for _, c := range gone {
+		if filepath.Base(c.dir) == filepath.Base(dir) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // takeover is start's question in a directory with no project yet (p):
 // whether to take over a project whose directory is gone and had this
 // one's name (takeoverCandidates), as vmchamp move does. Only with one
-// such project and a terminal; else a hint names vmchamp move. It
-// returns the project to start: the one taken over, or p.
+// such project and a terminal; else a hint names vmchamp move. With
+// none of this name but exactly one project gone (a mv that renamed it
+// too), a hint names it. It returns the project to start: the one
+// taken over, or p.
 func takeover(ctx context.Context, env moveEnv, p *project.Project) (*project.Project, error) {
 	if p.Dir == "" || hasSettings(p) {
 		return p, nil
 	}
-	cands := takeoverCandidates(p.Dir)
-	if len(cands) == 0 {
-		return p, nil
-	}
+	gone := goneProjects(p.Dir)
 	moveHint := func(c goneProject) {
-		ui.Hint(env.out, "the project %s was at %s, which is not there: %s takes it over here", c.name, c.dir,
+		ui.Hint(env.out, "%s was at %s, %s: %s takes it over here", c.name, c.dir, c.gone(),
 			ui.Cyan("vmchamp move "+shellWord(c.name)+" "+shellWord(p.Dir)))
+	}
+	cands := takeoverCandidates(p.Dir, gone)
+	if len(cands) == 0 {
+		if len(gone) == 1 {
+			moveHint(gone[0])
+		}
+		return p, nil
 	}
 	if len(cands) > 1 || !env.interactive {
 		for _, c := range cands {
@@ -321,12 +349,8 @@ func takeover(ctx context.Context, env moveEnv, p *project.Project) (*project.Pr
 	c := cands[0]
 	old := project.At(c.dir)
 	old.Name = c.name
-	gone := "which is gone"
-	if c.doubt != "" {
-		gone = "which is not there (" + c.doubt + ")"
-	}
 	ok, err := env.confirm(fmt.Sprintf("%s has no project yet, but %s was at %s, %s. Take it over here (its settings, rules and home; as vmchamp move %s %s)?",
-		p.Dir, c.name, c.dir, gone, shellWord(c.name), shellWord(p.Dir)))
+		p.Dir, c.name, c.dir, c.gone(), shellWord(c.name), shellWord(p.Dir)))
 	if err != nil {
 		return nil, err
 	}

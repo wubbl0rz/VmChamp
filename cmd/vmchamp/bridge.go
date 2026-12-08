@@ -309,7 +309,7 @@ func watchNetd(ctx context.Context, b engine.Backend, p *project.Project, every 
 			continue
 		}
 		if m := down(); m != nil {
-			if err := engine.RestartContainerNetd(ctx, m); err != nil {
+			if err := netdRestart(ctx, m); err != nil {
 				say("its network (netd) is gone, starting it again: %v", err)
 			} else {
 				say("its network (netd) was gone: started it again")

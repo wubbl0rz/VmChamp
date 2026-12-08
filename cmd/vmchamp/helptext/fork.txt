@@ -43,9 +43,11 @@ and only then put in place: a broken connection leaves nothing
 there, and an existing file is never replaced. fork says how to add
 ~/.local/bin to the PATH there if a login shell does not find it.
 
-Another machine user there (vmchamp self config user=) is only
+Another machine user there (vmchamp self config user) is only
 noted: the home is mounted at that user's home, paths in it stay as
-they are.
+they are. vmchamp self config user NAME there makes NAME the user of
+every machine there: the first start builds the project's machine so,
+and the next start of each other machine asks to replace it.
 
 # How it goes
 One ssh connection: fork runs vmchamp internal fork-receive on the
@@ -55,9 +57,10 @@ as it would for a login.
 The target unpacks each part into a new directory beside where it
 goes and moves them into place only once all came; the settings come
 last. A cut connection leaves the target as it was; run fork again
-(there is no resume). What a receive that was killed left behind goes
-at the next one, and vmchamp self status names it. The files belong
-to the target's user, whatever their owner was here.
+(there is no resume). Only a receive that was killed leaves a temp
+dir behind: the next fork removes it, as does vmchamp rm --leftovers
+there, and vmchamp self status names it. The files belong to the
+target's user, whatever their owner was here.
 
 # Afterwards
 The project here stays as it was: vmchamp rm removes it. Nothing

@@ -17,7 +17,8 @@ import (
 
 // Rows are the rows of the setup form (ui.Form), on h: each changes s.
 // Pass Proposal's settings, as Ask starts from. The form's own are those
-// Ask asks: backend, linux, version, size, network, sudo and features;
+// Ask asks: backend, engine (a container's), linux, version, size,
+// network, sudo and features;
 // the rest is in the Sub of the last row, advanced (advancedRow).
 func Rows(s *Settings, h Host) []ui.Row {
 	fs, ps := supportedFamilies(), Presets(h)
@@ -71,6 +72,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 	}
 	rows := []ui.Row{
 		backend,
+		engineRow(s, h),
 		{
 			Label: "linux",
 			Value: func() string {
@@ -152,7 +154,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 			},
 		},
 		{
-			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) }, HelpFn: func() string { return SudoHelp(s.Backend, h) },
+			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) }, HelpFn: func() string { return SudoHelp(s.Backend, h.onEngineOf(s)) },
 			Move: func(d int) {
 				s.NoSudo = !toggle(!s.NoSudo, d)
 				if s.NoSudo {
@@ -345,8 +347,8 @@ func (h Host) RequiresOf(n string) (*guest.Requires, bool) {
 // machine of backend on h's engine, "" if it can: one for rootless
 // containers not in a container machine on rootless Podman
 // (NestedContainersMisfit, which start refuses).
-func (h Host) engineMisfit(backend string, r *guest.Requires) string {
-	if why := nestedContainersWhy(backend, r, h.EngineCaps); why != "" {
+func (h Host) engineMisfit(s *Settings, r *guest.Requires) string {
+	if why := nestedContainersWhy(s.Backend, r, h.onEngineOf(s).EngineCaps); why != "" {
 		return "not in " + why
 	}
 	return ""
@@ -363,20 +365,22 @@ func (s *Settings) SaveMisfit(h Host) error {
 	if err := s.FeatureMisfit(h.RequiresOf); err != nil {
 		return err
 	}
-	return s.NestedContainersMisfit(h.RequiresOf, h.EngineCaps)
+	return s.NestedContainersMisfit(h.RequiresOf, h.onEngineOf(s).EngineCaps)
 }
 
 // dropMisfitFeatures takes the features out of s that do not fit its
-// backend and Linux or lack what they need (FeatureMisfit), or do not
-// fit h's engine (engineMisfit), after one of those changed: a feature
-// switched off takes those that need it with it at once (and those that
-// need those). It never switches one on.
+// backend and Linux, clash with another (the one whose unfit names the
+// other: podman beside docker on alma8), or lack what they need
+// (FeatureMisfit), or do not fit h's engine (engineMisfit), after one
+// of those changed: a feature switched off takes those that need it
+// with it at once (and those that need those). It never switches one
+// on.
 func (s *Settings) dropMisfitFeatures(h Host) {
 	for {
 		m := s.Machine()
 		fs := slices.DeleteFunc(s.FeatureNames(), func(n string) bool {
 			r, _ := h.RequiresOf(n)
-			return r.Misfit(m, h.RequiresOf) != "" || h.engineMisfit(s.Backend, r) != ""
+			return r.Misfit(m, h.RequiresOf) != "" || h.engineMisfit(s, r) != ""
 		})
 		if len(fs) == len(m.Features) {
 			return
@@ -425,7 +429,7 @@ func featureRows(s *Settings, h Host) []ui.Row {
 		if err := try.FeatureMisfit(h.RequiresOf); err != nil {
 			return err
 		}
-		if err := try.NestedContainersMisfit(h.RequiresOf, h.EngineCaps); err != nil {
+		if err := try.NestedContainersMisfit(h.RequiresOf, h.onEngineOf(s).EngineCaps); err != nil {
 			return err
 		}
 		s.Features = strings.Join(fs, ",")
@@ -470,10 +474,12 @@ func featureRows(s *Settings, h Host) []ui.Row {
 }
 
 // featureRow is feature c's row in the features' Sub: on or off, its
-// summary beside it; set takes what is typed. One that does not fit, or
-// lacks what it needs (another feature, nested), is locked off with
-// why; switching on what it needs makes it choosable, off again takes
-// it out at once (dropMisfitFeatures).
+// summary beside it; set takes what is typed. One that does not fit,
+// clashes with one that is on (either's requires' unfit: podman and
+// docker on alma8, guest.ClashWith), or lacks what it needs (another
+// feature, nested), is locked off with why; switching on what it needs
+// makes it choosable, off again takes it out at once
+// (dropMisfitFeatures).
 func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui.Row {
 	on := func() bool { return slices.Contains(s.FeatureNames(), c.Name) }
 	help := featuresHelp
@@ -492,7 +498,7 @@ func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui
 			if why := c.Requires.Misfit(s.Machine(), h.RequiresOf); why != "" {
 				return "does not fit: " + why
 			}
-			if why := h.engineMisfit(s.Backend, c.Requires); why != "" {
+			if why := h.engineMisfit(s, c.Requires); why != "" {
 				return "does not fit: " + why
 			}
 			return c.Summary
@@ -505,7 +511,10 @@ func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui
 			if why := c.Requires.Possible(s.Machine(), h.RequiresOf); why != "" {
 				return why
 			}
-			if why := h.engineMisfit(s.Backend, c.Requires); why != "" {
+			if why := h.engineMisfit(s, c.Requires); why != "" {
+				return why
+			}
+			if why := guest.ClashWith(c.Name, s.Machine(), h.RequiresOf); why != "" {
 				return why
 			}
 			if why := c.Requires.Missing(s.Machine(), h.RequiresOf); why != "" {

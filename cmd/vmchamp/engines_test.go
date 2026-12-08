@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"net"
@@ -23,6 +22,14 @@ import (
 // (name → project directory). It returns the socket's unix:// host.
 func fakeUnixEngine(t *testing.T, dir, sub, id string, podman bool, ctrs map[string]string) string {
 	t.Helper()
+	return fakeUnixEngineLog(t, dir, sub, id, podman, ctrs, nil)
+}
+
+// fakeUnixEngineLog is fakeUnixEngine that appends each request that
+// changes something (not a GET) to changes, as "METHOD path"; a
+// container's removal succeeds.
+func fakeUnixEngineLog(t *testing.T, dir, sub, id string, podman bool, ctrs map[string]string, changes *engineLog) string {
+	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +40,12 @@ func fakeUnixEngine(t *testing.T, dir, sub, id string, podman bool, ctrs map[str
 	}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
+		if changes != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			changes.add(r.Method + " " + p)
+		}
 		switch {
+		case r.Method == http.MethodDelete && strings.Contains(p, "/containers/") && changes != nil:
+			w.WriteHeader(http.StatusNoContent)
 		case strings.HasSuffix(p, "/_ping"):
 			fmt.Fprint(w, "OK")
 		case strings.HasSuffix(p, "/info"):
@@ -45,7 +57,7 @@ func fakeUnixEngine(t *testing.T, dir, sub, id string, podman bool, ctrs map[str
 		case strings.HasSuffix(p, "/containers/json"):
 			var cs []string
 			for n, dir := range ctrs {
-				cs = append(cs, fmt.Sprintf(`{"Id":"x","Names":["/%s"],"Image":"img","State":"exited","Labels":{"vmchamp.machine":"true","vmchamp.project":%q}}`, n, dir))
+				cs = append(cs, fmt.Sprintf(`{"Id":"x","Names":["/%s"],"Image":"img","State":"exited","Labels":{"vmchamp.machine":"true","vmchamp.persist":"true","vmchamp.project":%q}}`, n, dir))
 			}
 			fmt.Fprint(w, "["+strings.Join(cs, ",")+"]")
 		default:
@@ -147,7 +159,7 @@ func TestEngineEnvRefused(t *testing.T) {
 
 // F2: a container's settings without an engine get the one the
 // project's machine already is on; without a machine the only one that
-// answers, of several the first (no terminal) or the one picked.
+// answers, of several the first (setup picks in its engine row).
 func TestRecordEngine(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
@@ -170,7 +182,7 @@ func TestRecordEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &settings.Settings{Name: "app", Backend: engine.BackendContainer}
-	if err := recordEngine(context.Background(), p, s, path, p.Dir, false); err != nil {
+	if err := recordEngine(context.Background(), p, s, path, p.Dir); err != nil {
 		t.Fatal(err)
 	}
 	defer engine.UseEndpoint(engine.Endpoint{Host: dockerHost, Source: "test"})()
@@ -182,39 +194,20 @@ func TestRecordEngine(t *testing.T) {
 		t.Errorf("saved %+v %v", saved, err)
 	}
 	// Recorded: kept, whatever answers.
-	if err := recordEngine(context.Background(), p, s, path, p.Dir, false); err != nil || s.EngineHost != podmanHost {
+	if err := recordEngine(context.Background(), p, s, path, p.Dir); err != nil || s.EngineHost != podmanHost {
 		t.Errorf("again: %s %v", s.EngineHost, err)
 	}
 	// No machine: DOCKER_HOST's (named) alone.
 	other := &project.Project{Dir: t.TempDir(), Name: "other"}
 	opath, _ := other.SettingsFile()
 	os2 := &settings.Settings{Name: "other", Backend: engine.BackendContainer}
-	if err := recordEngine(context.Background(), other, os2, opath, other.Dir, true); err != nil || os2.EngineHost != dockerHost || os2.Engine != engine.KindDocker {
+	if err := recordEngine(context.Background(), other, os2, opath, other.Dir); err != nil || os2.EngineHost != dockerHost || os2.Engine != engine.KindDocker {
 		t.Errorf("no machine: %s %s %v", os2.Engine, os2.EngineHost, err)
 	}
 	// A vm: nothing.
 	vm := &settings.Settings{Backend: engine.BackendVM}
-	if err := recordEngine(context.Background(), other, vm, opath, other.Dir, true); err != nil || vm.EngineHost != "" {
+	if err := recordEngine(context.Background(), other, vm, opath, other.Dir); err != nil || vm.EngineHost != "" {
 		t.Errorf("vm: %+v %v", vm, err)
-	}
-}
-
-// setup's question when several engines answer: by number, Enter the
-// first, anything else asked again.
-func TestAskEngine(t *testing.T) {
-	cands := []engine.Candidate{
-		{Endpoint: engine.Endpoint{Host: "unix:///var/run/docker.sock", Kind: engine.KindDocker}, Version: "docker 29.1.0"},
-		{Endpoint: engine.Endpoint{Host: "unix:///run/user/1000/podman/podman.sock", Kind: engine.KindPodman}, Version: "podman 5.4.2", Rootless: true},
-	}
-	for in, want := range map[string]int{"\n": 0, "2\n": 1, "x\n3\n2\n": 1} {
-		var out strings.Builder
-		got, err := askEngine(context.Background(), bufio.NewReader(strings.NewReader(in)), &out, cands)
-		if err != nil || got != want {
-			t.Errorf("%q: %d %v", in, got, err)
-		}
-		if !strings.Contains(out.String(), "2  podman 5.4.2 (rootless) at unix:///run/user/1000/podman/podman.sock") {
-			t.Errorf("%q: %s", in, out.String())
-		}
 	}
 }
 

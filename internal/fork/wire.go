@@ -116,6 +116,25 @@ type Trailer struct {
 	SHA256 string `json:"sha256"` // of the tar stream
 }
 
+// TargetMark names the target in the receiver's messages (Place.Host):
+// Send puts in the name the user gave it on the source (me@desktop),
+// as the target's own host name may be another one.
+const TargetMark = "{target}"
+
+// named is r with TargetMark in its messages as target.
+func (r Reply) named(target string) Reply {
+	rp := strings.NewReplacer(TargetMark, target)
+	r.Error, r.Fix = rp.Replace(r.Error), rp.Replace(r.Fix)
+	if r.Notes != nil {
+		notes := make([]string, len(r.Notes))
+		for i, n := range r.Notes {
+			notes[i] = rp.Replace(n)
+		}
+		r.Notes = notes
+	}
+	return r
+}
+
 // RemoteError is a Reply's error, for the source to print; Fix is a
 // command to run on the target, or "".
 type RemoteError struct{ Msg, Fix string }

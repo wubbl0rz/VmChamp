@@ -254,15 +254,25 @@ func otherEngineMachines(ctx context.Context) []engineList {
 	return out
 }
 
-// Candidate is an engine setup can put a new container machine on.
+// Candidate is an engine that answers on this host, for a container
+// machine (EngineCandidates, EngineChoices).
 type Candidate struct {
 	Endpoint
 	Version  string // "podman 5.4.2"
 	Rootless bool
+	// Refused says why container machines cannot run on it
+	// (engineRefusal), "" if they can: setup shows it, not to pick.
+	Refused string
 }
 
-// String is the candidate for setup's question.
+// String is the candidate for setup: "podman 5.4.2 (rootless) at
+// unix://…".
 func (c Candidate) String() string {
+	return c.Name() + " at " + c.Host
+}
+
+// Name is the candidate without its address: "podman 5.4.2 (rootless)".
+func (c Candidate) Name() string {
 	s := c.Version
 	if s == "" {
 		s = cmp.Or(KindOf(c.Endpoint), "engine")
@@ -270,7 +280,13 @@ func (c Candidate) String() string {
 	if c.Rootless {
 		s += " (rootless)"
 	}
-	return s + " at " + c.Host
+	return s
+}
+
+// Caps are what the candidate is, as EngineCapsOf says it of the run's
+// engine.
+func (c Candidate) Caps() EngineCaps {
+	return EngineCaps{Podman: c.Kind == KindPodman, Rootless: c.Rootless}
 }
 
 // EngineCandidates are the engines that answer for a new container
@@ -284,13 +300,58 @@ func EngineCandidates(ctx context.Context) ([]Candidate, error) {
 	}
 	eps := []Endpoint{cur}
 	if cur.Source == defaultSource {
-		eps = nil
-		for _, s := range defaultSocketPaths(os.Getenv, fileExists) {
-			eps = append(eps, Endpoint{Host: "unix://" + s, Source: defaultSource})
-		}
+		eps = defaultEndpoints()
 	}
+	all, first := probeEngines(ctx, eps)
 	var cs []Candidate
-	var first, refused error
+	var refused error
+	for _, c := range all {
+		if c.Refused != "" {
+			// Not offered (supported.go); said if nothing else answers.
+			if refused == nil {
+				refused = fmt.Errorf("engine %s: %s", c.Host, c.Refused)
+			}
+			continue
+		}
+		cs = append(cs, c)
+	}
+	switch {
+	case len(cs) > 0:
+		first = nil
+	case refused != nil:
+		first = refused
+	}
+	return cs, first
+}
+
+// EngineChoices are the engines that answer on this host, for setup's
+// engine row: the one the user names ($DOCKER_HOST, a docker context)
+// first, then each default socket's, a daemon behind two sockets once;
+// those container machines cannot run on with Refused (engineRefusal).
+// An engine that does not answer is left out. It only asks them.
+func EngineChoices(ctx context.Context) []Candidate {
+	var eps []Endpoint
+	if cur, err := ResolveEndpoint(os.Getenv, fileExists); err == nil && cur.Source != defaultSource {
+		eps = append(eps, cur)
+	}
+	cs, _ := probeEngines(ctx, append(eps, defaultEndpoints()...))
+	return cs
+}
+
+// defaultEndpoints are the default sockets that are there (defaultSockets).
+func defaultEndpoints() []Endpoint {
+	var eps []Endpoint
+	for _, s := range defaultSocketPaths(os.Getenv, fileExists) {
+		eps = append(eps, Endpoint{Host: "unix://" + s, Source: defaultSource})
+	}
+	return eps
+}
+
+// probeEngines asks each of eps what it is, at most otherEngineTimeout
+// each: those that answer, a daemon behind two sockets once, each with
+// its Kind and why container machines cannot run on it (Refused). first
+// is the error of the first that does not answer.
+func probeEngines(ctx context.Context, eps []Endpoint) (cs []Candidate, first error) {
 	seen := map[string]bool{}
 	for _, ep := range eps {
 		ectx, cancel := context.WithTimeout(ctx, otherEngineTimeout)
@@ -310,24 +371,15 @@ func EngineCandidates(ctx context.Context) ([]Candidate, error) {
 			continue
 		}
 		seen[id] = true
-		if err := engineRefusal(k); err != nil {
-			// Not offered (supported.go); said if nothing else answers.
-			if refused == nil {
-				refused = fmt.Errorf("engine %s: %w", ep.Host, err)
-			}
-			continue
-		}
 		ep.Kind = KindDocker
 		if k.podman {
 			ep.Kind = KindPodman
 		}
-		cs = append(cs, Candidate{Endpoint: ep, Version: version, Rootless: k.rootless})
-	}
-	switch {
-	case len(cs) > 0:
-		first = nil
-	case refused != nil:
-		first = refused
+		c := Candidate{Endpoint: ep, Version: version, Rootless: k.rootless}
+		if err := engineRefusal(k); err != nil {
+			c.Refused = err.Error()
+		}
+		cs = append(cs, c)
 	}
 	return cs, first
 }

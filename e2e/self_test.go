@@ -261,7 +261,9 @@ func TestSelfCommands(t *testing.T) {
 			t.Errorf("self repair without --yes removed the build container: %q\n%s", left, indent(out))
 		}
 		m.must(t, cmdTimeout, "self", "repair", "--yes")
-		if b, err := os.ReadFile(filepath.Join(su.home, ".ssh", "config")); err != nil || strings.SplitN(string(b), "\n", 2)[0] != runcfg.IncludeLine {
+		// The Include is the first line that is no comment (vmchamp puts
+		// its own comment above it).
+		if b, err := os.ReadFile(filepath.Join(su.home, ".ssh", "config")); err != nil || firstDirective(string(b)) != runcfg.IncludeLine {
 			t.Errorf("after self repair --yes ~/.ssh/config does not start with %q (%v):\n%s", runcfg.IncludeLine, err, b)
 		}
 		if left, _ := listLines("docker", "ps", "-aq", "--no-trunc", "--filter", "label="+label); len(left) != 0 {
@@ -361,4 +363,15 @@ func selfUninstallCheck(t *testing.T, m *machine, su *selfSetup) {
 		// look at.
 		t.Logf("gone from the engine besides the container and the base (its volumes, or another run's own removals?): %q", gone)
 	}
+}
+
+// firstDirective is the first line of an ssh config that is neither blank
+// nor a comment.
+func firstDirective(config string) string {
+	for _, l := range strings.Split(config, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+			return l
+		}
+	}
+	return ""
 }

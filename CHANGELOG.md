@@ -47,6 +47,13 @@ section after the version it tags).
 
 ### Changed
 
+- **`vmchamp setup` always shows the engine of a container machine**: an
+  `engine` row lists the engines that answer on the host (Docker, rootless
+  Podman, the one `DOCKER_HOST` names), the recorded one chosen; engines
+  that take no container machine (rootful Podman, rootless Docker) are
+  named with why. Picking another one moves the machine: setup asks, then
+  removes the machine on the old engine and starts it anew on the new one;
+  `/work`, the home and the settings stay. No `vmchamp rm` needed any more.
 - **The backend `docker` is now called `container`**: the backend says
   whether the machine is a VM or a container; the `engine` setting says
   which engine runs the container, `docker` or `podman`. A settings file
@@ -75,6 +82,22 @@ section after the version it tags).
 
 ### Fixed
 
+- **docker and podman on AlmaLinux 8 failed in the build**: EL 8's podman
+  needs EL 8's runc, which Docker's containerd.io replaces and refuses beside
+  it, so dnf cannot install both. start now refuses the pair on alma8 before
+  any build (`feature podman does not go with docker on alma8: …`); setup
+  locks either while the other is on there and drops podman when the Linux
+  changes to alma8 with both on. Each alone, and both on alma9 and alma10,
+  work as before. A feature's `requires` `unfit` may name `features` for
+  such a clash.
+- **Docker in AlmaLinux 10 VMs did not start**: EL 10.3's kernel has
+  `xt_addrtype`, which Docker's iptables rules need, only in
+  kernel-modules-extra. Where the kernel lacks it, the feature docker now
+  sets Docker's nftables firewall backend in `/etc/docker/daemon.json`
+  (merged into one that is there; a `firewall-backend` of yours stays) and
+  turns IPv4 forwarding on with `/etc/sysctl.d/90-vmchamp-docker.conf`.
+  Other distros keep Docker's default. A feature's service that failed to
+  start is tried once more after the features' scripts ran.
 - **Containers stopped slowly (~90 s)**: the network helper ignored
   SIGTERM; now they stop at once.
 - **`vmchamp logs --console`** picks the machine's own backend (it used the
