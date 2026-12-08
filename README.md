@@ -25,20 +25,53 @@
 ## Install
 
 ```bash
-mkdir -p ~/.local/bin
-curl -fL -o ~/.local/bin/vmchamp \
-  https://github.com/wubbl0rz/VmChamp/releases/latest/download/vmchamp-linux-amd64
-chmod +x ~/.local/bin/vmchamp
+cd "$(mktemp -d)"
+curl -fL --remote-name-all https://github.com/wubbl0rz/VmChamp/releases/latest/download/{vmchamp-linux-amd64,SHA256SUMS,SHA256SUMS.minisig2}
+install -Dm755 vmchamp-linux-amd64 ~/.local/bin/vmchamp
+```
+
+Optional: verify with [minisign](https://github.com/jedisct1/minisign) (v2+):
+
+```bash
+KEY="U0xfGBbPLWwyTZZ/LSDnvTdr/rksLI3FM5+oNnsp67AfGdtZ8vcFVp7n"
+minisign -Vm SHA256SUMS -x SHA256SUMS.minisig2 -P "$KEY" && sha256sum -c --ignore-missing SHA256SUMS
 ```
 
 If `vmchamp` is not found, add `~/.local/bin` to your `PATH`.
 
-Shell completion (bash, zsh, fish): `vmchamp completion --install`.
+Shell completion (bash, zsh, fish): `vmchamp completion --help`.
 
-Later updates (with signature check): `vmchamp self upgrade`.
+Update with `vmchamp self upgrade` (it verifies the signature first).
 
-You can verify the release with minisign2 if you want. `SHA256SUMS` is signed (`SHA256SUMS.minisig2`) with this key:
-`U0xfGBbPLWwyTZZ/LSDnvTdr/rksLI3FM5+oNnsp67AfGdtZ8vcFVp7n`
+## Usage
+
+The first start takes a few minutes because it builds the image once.
+
+Quickly start a test machine from anywhere:
+
+```bash
+# starts a throwaway machine for testing and connects to it
+vmchamp scratch mytest
+# deletes everything associated with it
+vmchamp rm mytest
+```
+
+In a project folder (e.g. ~/src/myproj):
+
+```bash
+# starts the myproj machine and connects to it
+vmchamp start
+# change settings
+vmchamp setup
+# you can use ssh too
+ssh myproj.vmchamp
+# stop and free all memory
+vmchamp stop
+```
+
+## Docs
+
+See the [guide](guide/README.md).
 
 ## Old version
 
