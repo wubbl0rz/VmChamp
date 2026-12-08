@@ -36,14 +36,13 @@ type featuresOpts struct {
 func featuresFlags() (*flag.FlagSet, featuresOpts) {
 	fl := newFlags("features")
 	var o featuresOpts
-	o.names = fl.Bool("names", false, "only the names, one per line (for scripts)")
-	o.from = fl.String("from", "", "new: a copy of this feature, built-in or yours, not the template")
-	o.container = fl.Bool("container", false, "test: in containers (the default)")
-	o.vm = fl.Bool("vm", false, "test: in VMs")
-	o.all = fl.Bool("all", false, "test: in containers and VMs")
-	o.distro = fl.String("distro", "", "test: the Linuxes, by name, comma-separated (debian,alma9),\n"+
-		"or all (every one setup offers); default one of each family:\n"+
-		strings.Join(defaultTestDistros(), " "))
+	o.names = fl.Bool("names", false, "print only the names, one per line")
+	o.from = fl.String("from", "", "new: start from a copy of `FEATURE`")
+	o.container = fl.Bool("container", false, "test: test in containers (default)")
+	o.vm = fl.Bool("vm", false, "test: test in VMs")
+	o.all = fl.Bool("all", false, "test: test in containers and VMs")
+	o.distro = fl.String("distro", "", "test: test on these Linuxes, comma-separated, or all; default: "+
+		strings.Join(defaultTestDistros(), ","))
 	return fl, o
 }
 
@@ -536,15 +535,15 @@ func featureUsers(n string) []string {
 }
 
 // featureTemplate is a new feature's file: a short manifest that
-// works as it is, with the keys one usually needs. vmchamp help
-// features has the rest.
+// works as it is, with the keys one usually needs. guide/features.md
+// in the repo has the rest.
 func featureTemplate(name string) string {
 	return strings.ReplaceAll(featureTemplateText, "NAME", name)
 }
 
 const featureTemplateText = `# Your feature NAME. Change it, then try it on each Linux:
 #   vmchamp features test NAME
-# Every key, with examples: vmchamp help features
+# Every key: https://github.com/wubbl0rz/VmChamp/blob/master/guide/features.md
 
 # One line, shown by vmchamp setup and vmchamp features.
 summary = "TODO: what NAME installs"

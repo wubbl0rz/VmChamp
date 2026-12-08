@@ -25,17 +25,17 @@ import (
 
 // selfCmds are vmchamp self's commands, in the order of its list.
 var selfCmds = []subcommand{
-	{"status", "what vmchamp needs on this host and what runs here, with fixes", selfStatus,
+	{"status", "check the host and list problems with fixes", selfStatus,
 		func() *flag.FlagSet { fl, _ := selfStatusFlags(); return fl }},
-	{"upgrade", "the newest release in place of this one, checked by its signature", selfUpgrade,
+	{"upgrade", "install the newest signed release", selfUpgrade,
 		func() *flag.FlagSet { fl, _ := selfUpgradeFlags(); return fl }},
-	{"config", "show or change vmchamp's own settings (the machine user)", runConfig,
+	{"config", "show or change vmchamp's settings", runConfig,
 		func() *flag.FlagSet { fl, _ := configFlags(); return fl }},
-	{"rebuild", "the bases anew with fresh packages; each start then asks", selfRebuild,
+	{"rebuild", "rebuild the base images with fresh packages", selfRebuild,
 		selfRebuildFlags},
-	{"repair", "vmchamp's own parts set up anew, its leftovers removed", selfRepair,
+	{"repair", "set up vmchamp's own parts again", selfRepair,
 		func() *flag.FlagSet { fl, _ := selfRepairFlags(); return fl }},
-	{"uninstall", "remove everything vmchamp keeps on this host, after asking", selfUninstall,
+	{"uninstall", "remove everything vmchamp keeps on this host", selfUninstall,
 		func() *flag.FlagSet { fl, _, _, _ := selfUninstallFlags(); return fl }},
 }
 
@@ -133,7 +133,6 @@ func init() {
 	p := pages["self"]
 	p.cmds, p.descs = nil, nil
 	for _, c := range selfCmds {
-		subFlags["self "+c.name] = c.flags
 		p.cmds = append(p.cmds, c.name)
 		p.descs = append(p.descs, c.summary)
 	}
@@ -143,7 +142,7 @@ func init() {
 // selfStatusFlags returns the flag set of self status and its --verbose.
 func selfStatusFlags() (fl *flag.FlagSet, verbose *bool) {
 	fl = newFlags("self status")
-	verbose = fl.Bool("verbose", false, "also what is fine, in sections: host, vm, engine, bases,\nmachines, disk")
+	verbose = fl.Bool("verbose", false, "also show what is fine")
 	return fl, verbose
 }
 

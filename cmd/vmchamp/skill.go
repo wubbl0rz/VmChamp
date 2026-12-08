@@ -12,7 +12,7 @@ import (
 // skillFlags is vmchamp skill's flag set; machine: --machine.
 func skillFlags() (fl *flag.FlagSet, machine *bool) {
 	fl = newFlags("skill")
-	machine = fl.Bool("machine", false, "print the skill every machine has (for agents inside one)")
+	machine = fl.Bool("machine", false, "print the skill for agents inside a machine")
 	return fl, machine
 }
 

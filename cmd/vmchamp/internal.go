@@ -1,7 +1,7 @@
 package main
 
 // vmchamp internal NAME …: the commands vmchamp runs itself, not for
-// the user. Hidden: not in vmchamp help, the docs nor the completion.
+// the user. Hidden: not in the help, the guide nor the completion.
 
 import (
 	"context"

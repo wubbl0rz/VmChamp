@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
@@ -27,19 +26,5 @@ func TestUsageText(t *testing.T) {
 	// Under 1 MiB: in KiB, not "0 B".
 	if got := memText(&engine.Machine{}, engine.Usage{UsedBytes: 552960}, " / "); got != "540 KiB" {
 		t.Errorf("small mem %q", got)
-	}
-}
-
-// The setup page's mirror hosts are those of every architecture, each
-// of only some named with them; mise's is none of them (a feature).
-func TestRepoHostsHelp(t *testing.T) {
-	h := repoHostsHelp()
-	for _, want := range []string{"archive.ubuntu.com (amd64)", "security.ubuntu.com (amd64)", "ports.ubuntu.com (arm64)", "deb.debian.org\n", "cdn77.cachyos.org,"} {
-		if !strings.Contains(h, want) {
-			t.Errorf("lacks %q:\n%s", want, h)
-		}
-	}
-	if strings.Contains(h, "mise") {
-		t.Errorf("mise's host:\n%s", h)
 	}
 }

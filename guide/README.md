@@ -1,0 +1,25 @@
+# vmchamp guide
+
+One page per command: its `--help` output, then the details.
+
+- [start](start.md): start the machine, building it if needed, and connect
+- [scratch](scratch.md): start a scratch machine without a project and connect
+- [stop](stop.md): stop the machine; its disk stays
+- [pull](pull.md): fetch a cloned machine's branches into the project
+- [rm](rm.md): remove the machine and what vmchamp keeps of the project
+- [move](move.md): move a project directory and what vmchamp keeps of it
+- [ls](ls.md): list all machines
+- [status](status.md): show the machine, its settings and its problems
+- [self](self.md): check the host, change settings, upgrade vmchamp
+- [logs](logs.md): show the machine's logs on the host
+- [setup](setup.md): ask the project settings again
+- [features](features.md): list features; make, edit, remove and test your own
+- [network](network.md): show or change the network mode
+- [filter](filter.md): show or change the network rules of mode filtered
+- [skill](skill.md): print the skill that teaches AI agents to use vmchamp
+- [completion](completion.md): install or print shell completion (bash, zsh or fish)
+- [unattended](unattended.md): print JSON for programs (agents, scripts, CI)
+- [apparmor-profile](apparmor-profile.md): print the AppArmor profile for vmchamp's virtiofsd
+- [fork](fork.md): copy the project to another host over ssh
+
+The Usage blocks are generated: run `go test ./cmd/vmchamp -run TestGuideUsage -update` after changing a --help text.

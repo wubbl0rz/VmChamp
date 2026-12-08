@@ -1,0 +1,227 @@
+# vmchamp unattended
+
+Get JSON for scripts, CI and AI agents: these commands never ask and change nothing.
+
+## Usage
+
+```text
+Usage: vmchamp unattended COMMAND [options] [NAME | DIR]
+
+Print JSON for agents, scripts and CI. These never ask and change nothing.
+
+Commands:
+  status       print the project's machine
+  ls           print all machines
+  blocked      print what mode filtered refused
+  groups       print the groups network rules can use
+  filter       print the network rules
+  self status  print vmchamp self status
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp unattended status
+  vmchamp unattended blocked --recent
+  vmchamp unattended self status
+```
+
+### Use it
+
+Run one of these commands and parse the JSON. They never ask, also in a
+terminal. Use `vmchamp start`, `filter` and `status` when a person is at the
+terminal.
+
+```sh
+vmchamp unattended status
+vmchamp unattended ls --scratch
+vmchamp unattended blocked --recent --since 1h
+vmchamp unattended groups @debian
+vmchamp unattended filter
+vmchamp unattended self status
+```
+
+Inside a machine, `vmchamp-info --json` is the machine's own view.
+
+## vmchamp unattended status
+
+```text
+Usage: vmchamp unattended status [NAME | DIR]
+
+Print the project's machine as JSON, as seen from the host.
+Read-only; takes no lock.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp unattended status
+  vmchamp unattended status myapp
+```
+
+The project's machine, seen from the host.
+
+- `name`, `machine` (`vmchamp-NAME`), `dir` (none for a scratch machine),
+  `scratch`, `settings` (whether it has settings), `backend`, `distro`
+- `state`: `none`, `running` or `stopped`; `unknown` if a container machine's
+  engine does not answer
+- `error` (only with state `unknown`): `engine`, `message`, `hint`
+- `outdated`: what makes it outdated, empty if current
+- `resize`: what the next start resizes
+- `newer_base`: a newer base is ready; `newer_base_snoozed`
+- `network`: the mode; `network_timed` during `vmchamp network --for`: `mode`,
+  `until`, `then`
+- `ssh`: `aliases`, `user`, `port` (the forward on 127.0.0.1, if any),
+  `config` (the entry)
+- `paths`: its files on the host
+- `made_by_newer`: only for a machine made by a newer vmchamp: `by`, `kind`
+  (`machine` or `container`), `rev`, `this_rev`, `fix`. This vmchamp neither
+  starts nor replaces it: run `vmchamp self upgrade` first.
+
+Exit status: 0 if it could look at the machine. 1 if the engine does not
+answer (after the JSON with `error`). Any other error: 1, a message on stderr,
+no JSON.
+
+## vmchamp unattended ls
+
+```text
+Usage: vmchamp unattended ls [--scratch]
+
+Print all machines as JSON, as vmchamp ls lists them. Read-only.
+
+Options:
+  --scratch   list only the scratch machines
+  -h, --help  show this help
+
+Examples:
+  vmchamp unattended ls
+```
+
+`machines`, sorted by name, each with:
+
+- `name`: also its ssh host
+- `machine`: `vmchamp-NAME`
+- `scratch`: true for a scratch machine
+- `dir`: the project directory (none for scratch machines)
+- `state`: `running` or `stopped`
+- `backend`: `vm` or `container`
+- `other_user`: true for a project you cannot read
+
+Exit status: 0 if every machine was listed. If an engine does not answer, its
+containers are missing, `error` names `engine`, `message` and `hint`, and it
+exits 1 after the JSON. Other errors: 1, stderr, no JSON.
+
+## vmchamp unattended blocked
+
+```text
+Usage: vmchamp unattended blocked [options] [NAME | DIR]
+
+Print what mode filtered refused as JSON, with the rule that would
+allow each target. Read-only.
+
+Options:
+  --events          also list single refusals (the last 10000)
+  --kind KIND       show only refusals of KIND: dns, tcp, udp or icmp
+  --recent          sort by last seen, not by count
+  --since DURATION  show only targets seen in the last DURATION
+  -h, --help        show this help
+
+Examples:
+  vmchamp unattended blocked
+  vmchamp unattended blocked --recent --since 1h
+```
+
+What network mode filtered refused, as `vmchamp filter blocked` shows it.
+
+- `targets`: `target`, `kinds`, `count`, first and last seen; `suggest` (the
+  rule line that would allow it); `rule` and `rule_text` if a deny rule refused
+  it; `group` and `group_suggest` for a name in a group; `hidden`
+- `offers`: `allow *.domain` for names of one domain
+- `live`: true from the running machine, else from the record on the host
+- `file`
+- with `--events`: each refusal, the last 10000
+
+Suggest a rule to the person; `vmchamp filter add` is theirs to run.
+
+## vmchamp unattended groups
+
+```text
+Usage: vmchamp unattended groups [NAME | DIR] [@GROUP ...]
+
+Print the groups the project's rules can use as JSON, or only @GROUP.
+A name group given as @GROUP also lists its DNS addresses. Read-only.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp unattended groups
+  vmchamp unattended groups @debian @github
+```
+
+The groups the project's rules may use: `name`, `rules_file`, `global_file`,
+`groups`. Each group has:
+
+- `name`, `kind` (`addresses`, `names`, `ports`), `dynamic` (`@lan`, `@host`)
+- `source`: `global`, `feature` (with `feature`) or `vmchamp`
+- `vmchamps`, `origin`, `description`, `include`, `exclude`, `holds`
+- `broken`: why it cannot be used
+- `hidden` and `hidden_by`: a vmchamp group hidden by one of the user's;
+  `hides`: the warning on the user's group
+- `used_by` (rules with `num` or timed, and `text`), `used_by_projects`
+
+With `@GROUP` arguments only those groups. A name group then has `live`:
+`running`, `error`, `hold_for_seconds`, `names` (with `entry` and `addresses`,
+each with `answered` and `open_until`) and `not_asked`.
+
+## vmchamp unattended filter
+
+```text
+Usage: vmchamp unattended filter [NAME | DIR]
+
+Print the project's network rules as JSON: rules, comments, timed
+rules, errors and warnings. Read-only.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp unattended filter
+```
+
+The project's network rules, as `vmchamp filter` shows them.
+
+- `name`, `network`, `file`
+- `rules`: `num`, `line`, `text`, `words`, `comment`, `broken`
+- `timed`: `ref` (e.g. `t1`), `text`, `until`, `words`, `error`
+- `groups_used`
+- `errors`: `file`, `line`, `error`; `goes_by` (what the machine's netd uses
+  meanwhile) and `last_good`
+- `warnings`: rules that never match, broken groups, outside resolvers,
+  duplicate entries, hidden groups
+- `shared_hosts`: `rule`, `text`, `line`, `hosts` (`host`, `entry`, `opens`)
+
+Rule numbers change when a rule above is removed: read them right before
+`vmchamp filter rm N`, or remove by the rule's text.
+
+## vmchamp unattended self status
+
+```text
+Usage: vmchamp unattended self status
+
+Print vmchamp self status as JSON, every check included. Read-only.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp unattended self status
+```
+
+`vmchamp self status` as JSON, with every item, also the fine ones.
+
+- `errors`, `warnings`: counts
+- `sections`: `title` and `items`, each with `status` (`info`, `ok`, `warning`,
+  `error`), `label`, `detail`, `hint`, `brief`
+
+Exit status: 1 if any item is an error, else 0.

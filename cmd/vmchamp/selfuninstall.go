@@ -38,9 +38,9 @@ const uninstallWord = "uninstall"
 // --stop, --keep-homes and --yes.
 func selfUninstallFlags() (fl *flag.FlagSet, stop, keepHomes, yes *bool) {
 	fl = newFlags("self uninstall")
-	stop = fl.Bool("stop", false, "stop and remove running machines too (else it refuses)")
-	keepHomes = fl.Bool("keep-homes", false, "keep the machines' homes on the host (your files in them,\na cloned repo)")
-	yes = fl.Bool("yes", false, "remove it all without asking (for scripts, without a\nterminal too)")
+	stop = fl.Bool("stop", false, "stop and remove running machines too")
+	keepHomes = fl.Bool("keep-homes", false, "keep the machines' homes on the host")
+	yes = fl.Bool("yes", false, "do not ask")
 	return fl, stop, keepHomes, yes
 }
 

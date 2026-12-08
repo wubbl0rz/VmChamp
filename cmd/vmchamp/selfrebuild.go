@@ -26,7 +26,7 @@ import (
 // verbose, as start's.
 func selfRebuildFlags() *flag.FlagSet {
 	fl := newFlags("self rebuild")
-	fl.BoolVar(&verbose, "verbose", false, "show each build's whole output, not the progress line")
+	fl.BoolVar(&verbose, "verbose", false, "show the full build output")
 	return fl
 }
 

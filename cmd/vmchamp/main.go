@@ -105,29 +105,13 @@ func main() {
 		overview(os.Stdout)
 		return
 	case args[0] == "help":
-		// vmchamp help [command [subcommand ...]]
-		if len(args) == 1 {
+		// vmchamp help [command [subcommand ...]] is vmchamp command
+		// [subcommand ...] --help, as in git and go.
+		if len(args) == 1 || isHelp(args[1]) || args[1] == "help" {
 			overview(os.Stdout)
 			return
 		}
-		name := strings.Join(args[1:], " ")
-		if isHelp(args[1]) || name == "help" {
-			// help's own pages: --help the short one, help help the full one.
-			helpFull = name == "help"
-			commandHelp(os.Stdout, "help", nil)
-			return
-		}
-		if _, ok := pages[name]; !ok {
-			usageError("unknown command %q", name)
-		}
-		// The command prints its page when asked for help, as for
-		// --help, but the full one; a subcommand's is a section of it,
-		// which it opens at.
-		helpFull = true
-		if len(args) > 2 {
-			helpAt = strings.Join(args[2:], " ")
-		}
-		args = []string{args[1], "--help"}
+		args = append(args[1:], "--help")
 	case args[0] == "--version":
 		fmt.Println("vmchamp " + version.String())
 		return

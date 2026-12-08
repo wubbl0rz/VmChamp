@@ -41,7 +41,7 @@ func TestFeatureTemplate(t *testing.T) {
 	if n := strings.Count(tpl, "\n"); n > 25 {
 		t.Errorf("the template has %d lines, at most 25", n)
 	}
-	for _, k := range []string{"vmchamp help features", "vmchamp features test tools"} {
+	for _, k := range []string{"https://github.com/wubbl0rz/VmChamp/blob/master/guide/features.md", "vmchamp features test tools"} {
 		if !strings.Contains(tpl, k) {
 			t.Errorf("the template does not name %s", k)
 		}
@@ -73,14 +73,17 @@ func TestFeatureTemplate(t *testing.T) {
 	}
 }
 
-// vmchamp help features documents every key of the format, as the
-// template points there.
+// guide/features.md documents every key of the format, as the
+// template points there; the template's link is to it.
 func TestFeatureKeysDocumented(t *testing.T) {
-	var full strings.Builder
-	for _, s := range helpSections("features") {
-		full.WriteString(s.body + "\n")
+	b, err := os.ReadFile(filepath.Join(guideDir, "features.md"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	page := full.String()
+	page := string(b)
+	if !strings.Contains(featureTemplateText, strings.Replace(guideURL, "/tree/", "/blob/", 1)+"/features.md") {
+		t.Error("the template does not link guide/features.md")
+	}
 	var keys []string
 	var walk func(reflect.Type)
 	walk = func(rt reflect.Type) {
@@ -107,8 +110,8 @@ func TestFeatureKeysDocumented(t *testing.T) {
 		t.Fatalf("only the keys %q", keys)
 	}
 	for _, k := range keys {
-		if !strings.Contains(page, `"`+k+`"`) {
-			t.Errorf("vmchamp help features does not document \"%s\"", k)
+		if !strings.Contains(page, "`"+k+"`") {
+			t.Errorf("guide/features.md does not document `%s`", k)
 		}
 	}
 }

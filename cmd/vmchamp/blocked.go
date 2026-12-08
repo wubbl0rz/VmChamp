@@ -439,9 +439,9 @@ func clearBlocked(ctx context.Context, p *project.Project, w io.Writer, src bloc
 func unattendedBlocked(ctx context.Context, args []string) error {
 	fl := newFlags("unattended blocked")
 	recent := fl.Bool("recent", false, "sort by last seen, not by count")
-	since := fl.Duration("since", 0, "only targets seen within this time, as 1h or 30m")
-	kind := fl.String("kind", "", "only targets refused as KIND: dns, tcp, udp or icmp")
-	events := fl.Bool("events", false, "with the refusals one by one (the last 10000)")
+	since := fl.Duration("since", 0, "show only targets seen in the last `DURATION`")
+	kind := fl.String("kind", "", "show only refusals of `KIND`: dns, tcp, udp or icmp")
+	events := fl.Bool("events", false, "also list single refusals (the last 10000)")
 	p, _, err := load(ctx, fl, args)
 	if err != nil {
 		return err

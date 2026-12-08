@@ -25,7 +25,7 @@ import (
 // selfRepairFlags returns the flag set of self repair and its --yes.
 func selfRepairFlags() (fl *flag.FlagSet, yes *bool) {
 	fl = newFlags("self repair")
-	yes = fl.Bool("yes", false, "remove what it found without asking (for scripts, without a\nterminal too)")
+	yes = fl.Bool("yes", false, "do not ask")
 	return fl, yes
 }
 

@@ -47,17 +47,17 @@ const (
 
 // logSources are the project's logs, in the order the overview shows them.
 var logSources = []logSource{
-	{name: "build", about: "the output of the last build of the image", file: (*project.Project).BuildLogFile},
-	{name: "bridge", about: "what the machine asked of the host\n(vmchamp-open, -copy, -forward), the helper's connection,\nwhat the machine's network refused (filtered: by its rules)\nand the vm's clock set to the host's",
+	{name: "build", about: "the last image build", file: (*project.Project).BuildLogFile},
+	{name: "bridge", about: "host requests and network refusals",
 		file: (*project.Project).BridgeLogFile, rotates: true},
-	{name: "console", about: "the serial console of a machine of the backend vm\n(the kernel's and the boot's messages)", console: true, rotates: true},
-	{name: "builder", about: "the serial console of the builder of the backend vm,\nthe VM that makes the vms' disks, of all projects: its last boot",
+	{name: "console", about: "the vm's serial console", console: true, rotates: true},
+	{name: "builder", about: "the vm builder's console",
 		file: builderFile(engine.BuilderConsoleLog), rotates: true, builder: true, none: noBuilderYet},
-	{name: "builder-net", about: "the log of the network helper (netd) of the builder\nof the backend vm, of all projects",
+	{name: "builder-net", about: "the vm builder's network helper",
 		file: builderFile(engine.BuilderNetLog), builder: true, none: noBuilderYet},
-	{name: "bootstrap", about: "the console of the last bootstrap of the builder\nof the backend vm, of all projects",
+	{name: "bootstrap", about: "the last builder bootstrap",
 		file: builderFile(engine.BootstrapLog), builder: true, none: noBootstrapYet},
-	{name: "bootstrap-net", about: "the log of the network helper (netd) of the last\nbootstrap of the builder of the backend vm, of all projects",
+	{name: "bootstrap-net", about: "the last bootstrap's network helper",
 		file: builderFile(engine.BootstrapNetLog), builder: true, none: noBootstrapYet},
 }
 
@@ -179,11 +179,11 @@ func logsFlags() (fl *flag.FlagSet, sources map[string]*bool, follow, path, raw 
 	fl = newFlags("logs")
 	sources = map[string]*bool{}
 	for _, s := range logSources {
-		sources[s.name] = fl.Bool(s.name, false, "show only "+s.about)
+		sources[s.name] = fl.Bool(s.name, false, "show "+s.about)
 	}
-	follow = fl.Bool("follow", false, "show the end, then new lines, until Ctrl+C or the machine\nis removed (-f too): of the logs asked for, else of all,\neach line labeled")
-	path = fl.Bool("path", false, "only print the paths of the logs (of one that rotated\nits older part too, first)")
-	raw = fl.Bool("raw", false, "with a log asked for: its bytes as they are; without it,\nthe escape sequences the machine wrote are taken out,\nalso into a pipe or file")
+	follow = fl.Bool("follow", false, "keep printing new lines")
+	path = fl.Bool("path", false, "print the log paths only")
+	raw = fl.Bool("raw", false, "print the log unchanged, with escape codes")
 	return fl, sources, follow, path, raw
 }
 

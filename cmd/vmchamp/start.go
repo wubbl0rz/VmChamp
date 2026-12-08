@@ -31,8 +31,8 @@ func machineHash(p *project.Project, s *settings.Settings, fs plan.FeatureSet) s
 // recreate and verbose.
 func startFlags(name string) *flag.FlagSet {
 	fl := newFlags(name)
-	fl.BoolVar(&recreate, "recreate", false, "make the stopped machine anew on the newest base, its features\ninstalled anew; the home stays, other projects are untouched")
-	fl.BoolVar(&verbose, "verbose", false, "show the whole output of the build instead of the progress line")
+	fl.BoolVar(&recreate, "recreate", false, "rebuild the machine on the newest base; keep the home")
+	fl.BoolVar(&verbose, "verbose", false, "show the full build output")
 	return fl
 }
 

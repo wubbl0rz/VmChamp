@@ -17,8 +17,8 @@ import (
 // TestHiddenCommands).
 func TestUnattendedPages(t *testing.T) {
 	for name, want := range map[string][]string{
-		"unattended":        {"Usage: vmchamp unattended <command>", "  status ", "JSON"},
-		"unattended status": {"Usage: vmchamp unattended status [name | dir]", "JSON"},
+		"unattended":        {"Usage: vmchamp unattended COMMAND", "  status ", "JSON"},
+		"unattended status": {"Usage: vmchamp unattended status [NAME | DIR]", "JSON"},
 	} {
 		if _, ok := pages[name]; !ok {
 			t.Fatalf("no help page for %s", name)

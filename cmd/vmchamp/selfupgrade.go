@@ -22,7 +22,7 @@ import (
 // selfUpgradeFlags returns the flag set of self upgrade and its --check.
 func selfUpgradeFlags() (fl *flag.FlagSet, check *bool) {
 	fl = newFlags("self upgrade")
-	check = fl.Bool("check", false, "only say whether there is a newer release")
+	check = fl.Bool("check", false, "only check for a newer release")
 	return fl, check
 }
 

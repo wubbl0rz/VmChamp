@@ -89,7 +89,7 @@ var Keys = []Key{
 			"confine is for a host whose AppArmor refuses virtiofsd a user namespace. " +
 			"It runs virtiofsd without namespaces, under Landlock and seccomp. " +
 			"Landlock lets it reach only the files in the shared dir. " +
-			"namespace with the AppArmor profile is better: vmchamp help apparmor-profile.",
+			"namespace with the AppArmor profile is better: vmchamp apparmor-profile prints it.",
 		get: func(c *Config) string { return c.VirtiofsdSandbox },
 		set: func(c *Config, v string) { c.VirtiofsdSandbox = v },
 	},

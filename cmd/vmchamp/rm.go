@@ -90,10 +90,10 @@ func result(p *project.Project, removed []string, kept string) string {
 // --force and --yes (-y).
 func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool) {
 	fl = newFlags("rm")
-	all = fl.Bool("all", false, "remove every project and scratch machine without a machine\n(running or stopped), asking once for those whose directory\nis there; with no machine left also what they share")
-	leftovers = fl.Bool("leftovers", false, "only delete what is left of projects that are gone (vmchamp\nself status shows them), not this project; asks only for a\nproject that may just look gone (its drive not mounted)")
-	force = fl.Bool("force", false, "remove a cloned machine's repo without pulling it\nfirst, also when it cannot be pulled (no machine)")
-	yes = fl.Bool("yes", false, "remove without asking (for scripts, without a terminal too);\nnot with --all or --leftovers")
+	all = fl.Bool("all", false, "remove every project that has no machine left")
+	leftovers = fl.Bool("leftovers", false, "remove only what is left of projects that are gone")
+	force = fl.Bool("force", false, "do not pull a cloned project's work first")
+	yes = fl.Bool("yes", false, "do not ask")
 	fl.BoolVar(yes, "y", false, "") // -y: hidden, help shows it by --yes
 	return fl, all, leftovers, force, yes
 }
