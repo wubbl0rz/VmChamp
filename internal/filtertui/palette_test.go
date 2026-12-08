@@ -96,6 +96,7 @@ func TestNoOwnPalette(t *testing.T) {
 		}
 		// The same but for the mode's colours and the name's gradient.
 		norm := func(v string, light bool) string {
+			v = nameColours.ReplaceAllString(v, "NAME") // first: in 256 colours a name's gold may be a mode's
 			for _, md := range []string{"all", "internet", "filtered", "closed"} {
 				v = strings.ReplaceAll(v, "38;5;"+ui.ModeColor(md, light)+"m", "MODE-"+md)
 			}
@@ -129,7 +130,7 @@ func TestNameGradient(t *testing.T) {
 		t.Errorf("truecolor: %q", h)
 	}
 	colored(t, true, "truecolor")
-	if h := head(); !strings.Contains(h, "\x1b[38;2;194;65;12mm") || !strings.Contains(h, "\x1b[38;2;199;114;0mj") {
+	if h := head(); !strings.Contains(h, "\x1b[38;2;194;65;12mm") || !strings.Contains(h, "\x1b[38;2;173;99;0mj") {
 		t.Errorf("light: %q", h)
 	}
 	colored(t, false, "")
@@ -141,3 +142,6 @@ func TestNameGradient(t *testing.T) {
 		t.Errorf("without colour: %q", h)
 	}
 }
+
+// nameColours are the name's colours, a bold colour a character (ui.Name).
+var nameColours = regexp.MustCompile("\x1b\\[1m\x1b\\[38;5;\\d+m")

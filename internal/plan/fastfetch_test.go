@@ -103,7 +103,7 @@ func TestFastfetchJSON(t *testing.T) {
 	if s := logoStops(false); s[0].sgr() != "38;2;240;150;72" || s[2].sgr() != "38;2;252;210;60" {
 		t.Errorf("dark stops %v", s)
 	}
-	if s := logoStops(true); s[0].sgr() != "38;2;194;65;12" || s[2].sgr() != "38;2;199;114;0" {
+	if s := logoStops(true); s[0].sgr() != "38;2;194;65;12" || s[2].sgr() != "38;2;173;99;0" {
 		t.Errorf("light stops %v", s)
 	}
 }

@@ -83,7 +83,7 @@ func TestModePicker(t *testing.T) {
 	if !strings.Contains(h, "38;5;"+ui.ModeColor("internet", false)+"minternet") {
 		t.Errorf("header %q", h)
 	}
-	if strings.Contains(m.View(), "38;5;"+ui.ModeColor("filtered", false)+"m") {
+	if strings.Contains(nameColours.ReplaceAllString(m.View(), ""), "38;5;"+ui.ModeColor("filtered", false)+"m") {
 		t.Errorf("the frame keeps filtered's colour")
 	}
 }

@@ -13,11 +13,11 @@ type RGB struct{ R, G, B uint8 }
 // logo (the calico cat with the cup in the README), measured from the
 // picture: on a dark terminal the fur's orange #f09648 → the stars'
 // #e8a844 → the cup's gold #fcd23c; on a light one (light, as Light
-// tells) rust orange → amber, #c2410c → #cf5a06 → #c77200, darker so it
-// reads on white (contrast 5.2, 4.1, 3.6).
+// tells) rust orange → amber, #c2410c → #cf5a06 → #ad6300, darker so it
+// reads on white (contrast 5.2, 4.1, 4.6).
 func LogoStops(light bool) [3]RGB {
 	if light {
-		return [3]RGB{{0xc2, 0x41, 0x0c}, {0xcf, 0x5a, 0x06}, {0xc7, 0x72, 0x00}}
+		return [3]RGB{{0xc2, 0x41, 0x0c}, {0xcf, 0x5a, 0x06}, {0xad, 0x63, 0x00}}
 	}
 	return [3]RGB{{0xf0, 0x96, 0x48}, {0xe8, 0xa8, 0x44}, {0xfc, 0xd2, 0x3c}}
 }
@@ -38,8 +38,11 @@ func GradientSGR(stops [3]RGB, t float64, colorterm string) string {
 		return fmt.Sprintf("\033[38;2;%d;%d;%dm", c[0], c[1], c[2])
 	}
 	q := func(v int) int { // the cube's levels: 0, 95, 135, 175, 215, 255
-		if v < 48 {
+		switch {
+		case v < 48: // nearer 0 than 95
 			return 0
+		case v < 115: // nearer 95 than 135
+			return 1
 		}
 		return min(5, (v-35)/40)
 	}
