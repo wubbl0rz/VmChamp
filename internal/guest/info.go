@@ -183,11 +183,11 @@ type Info struct {
 	} `json:"resources"`
 	Helpers []InfoHelper `json:"helpers"`
 	// Features are those installed (AppliedFile): the setting features=
-	// (vmchamp setup on the host), from the cached layer.
+	// (vmchamp features add on the host), from the cached layer.
 	Features []string `json:"features"`
 	// Available are the features not installed that this distro can
 	// have, built-in and the user's own (UserFeaturesDir), which are
-	// Own too: more via vmchamp setup on the host.
+	// Own too: added with vmchamp features add on the host.
 	Available []string `json:"features_available"`
 	Own       []string `json:"features_own,omitempty"`
 
@@ -560,10 +560,10 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 
 	if in.Sudo {
 		line("sudo", "yes")
-		explain("sudo without a password (vmchamp setup: sudo)")
+		explain("sudo without a password (the setting sudo: vmchamp setup sudo=false on the host)")
 	} else {
 		line("sudo", "no · root only from the host (ssh root.%s.vmchamp)", cmp.Or(in.Name, "NAME"))
-		explain("no root in here: packages come from the features (vmchamp setup on the host)")
+		explain("no root in here: packages come from the features (vmchamp features add NAME on the host)")
 		explain("setuid helpers such as sudo, su and pkexec are disabled (no setuid bit)")
 	}
 
@@ -578,7 +578,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		default:
 			line("nested", "yes · /dev/kvm not usable (not in group kvm)")
 		}
-		explain("VMs in here with KVM (QEMU, vmchamp): the user is in group kvm (vmchamp setup: nested)")
+		explain("VMs in here with KVM (QEMU, vmchamp): the user is in group kvm (the setting nested: vmchamp setup nested=true on the host)")
 	}
 
 	if in.UserNS != nil {
@@ -586,7 +586,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 			line("userns", "yes · for a feature (podman, chrome): rootless containers, browser sandboxes")
 		} else {
 			line("userns", "no · unshare -U and rootless containers are refused")
-			explain("the features podman and chrome turn them on (vmchamp setup on the host)")
+			explain("the features podman and chrome turn them on (vmchamp features add podman on the host)")
 		}
 	}
 
@@ -630,7 +630,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	} else {
 		line("features", "none")
 	}
-	explain("from the setting features= (vmchamp setup on the host), in a cached layer")
+	explain("the project's features (vmchamp features add or rm NAME on the host), from a cached layer")
 	if len(in.Available) > 0 {
 		names := make([]string, len(in.Available))
 		for i, n := range in.Available {
@@ -639,7 +639,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 				names[i] += " (yours)"
 			}
 		}
-		line("available", "%s · more via vmchamp setup on the host", strings.Join(names, " "))
+		line("available", "%s · on the host: vmchamp features add NAME", strings.Join(names, " "))
 		explain("features this machine can have; yours are the host's ~/.config/vmchamp/features")
 	}
 	if len(in.Helpers) > 0 {

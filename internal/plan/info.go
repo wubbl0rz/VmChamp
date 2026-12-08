@@ -43,9 +43,9 @@ usage: vmchamp-info [-v] [--json]
        vmchamp-info filter [--json]
        vmchamp-info filter test [--udp] [--json] <target>
        vmchamp-info filter blocked [--json]
-What this vmchamp machine is: its name, backend, distro and vmchamp,
-its network (internet: no LAN, no host; all: also the LAN and the
-host's 127.0.0.1 at the alias shown; filtered: only what the
+What this vmchamp machine is: its name, kind (vm or container),
+distro and vmchamp, its network (internet: no LAN, no host; all: also
+the LAN and the host's 127.0.0.1 at the alias shown; filtered: only what the
 project's network rules allow (names by name, no proxy; the host at
 the alias shown), changed only on the host: vmchamp filter;
 closed: none), the dirs from the host (they survive replacing the

@@ -1,18 +1,22 @@
 ---
-name: vmchamp
-description: You are inside a vmchamp machine (a per-project dev VM or container; /work is the project). Use this skill for anything about the machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the human for, missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), opening files in the human's editor (vmchamp-open). Says what you can do in the machine and what only the human can do on the host.
+name: vmchamp-machine
+description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for, missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), opening files in the user's editor (vmchamp-open). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
 ---
 
 # vmchamp: working inside a vmchamp machine
 
 You are in a vmchamp machine: a dev machine of one project, a VM or a
-container, run by `vmchamp` on the human's computer (the host). The
+container, run by `vmchamp` on the user's computer (the host). The
 project is at `/work`. You cannot run `vmchamp` host commands from here:
-when the host must act, tell the human the exact command to run there.
+when the host must act, tell the user the exact command to run there.
+
+The other skill, `vmchamp`, is for driving the `vmchamp` command (on the
+host, or here for machines of this machine's own with the feature
+vmchamp); this one is about this machine.
 
 ## First: vmchamp-info
 
-    vmchamp-info          # for humans
+    vmchamp-info          # as text
     vmchamp-info -v       # with a line on what each item means
     vmchamp-info --json   # for you: parse this
 
@@ -25,14 +29,15 @@ Fields of `--json` worth knowing:
   (`rules`: `num`, `text`, `words`; `groups`; `warnings`), `blocked`:
   what was refused lately with the rule to ask for (`ask`);
   `filter_error`: why they are missing (no bridge).
-- `sudo`: whether the user has sudo (no password).
-- `features`: features installed; `features_available`: those the human
-  could add on the host.
+- `sudo`: whether you (the machine's user) have sudo (no password).
+- `features`: features installed; `features_available`: those the user
+  could add on the host (`vmchamp features add NAME`).
 - `mounts`, `persistence`: which dirs live on the host (`/work`, the
   home). Everything else on the machine's disk is lost when the machine
   is replaced (new features, a new Linux, ...).
 - `kind` (`vm` or `container`), `engine` (a container's: `docker` or
-  `podman`), `distro`, `resources`, `helpers`.
+  `podman`), `distro`, `resources`, `helpers`; `nested` and `kvm` (VMs
+  in here), `userns` (a container's: new user namespaces allowed).
 
 ## Helpers
 
@@ -41,14 +46,15 @@ Fields of `--json` worth knowing:
   `vmchamp-jetbrains` pick that editor.
 - `... | vmchamp-copy`: puts stdin (UTF-8 text, at most 1 MiB) into the
   host's clipboard, without the line ends at its end. Needs a desktop
-  session on the host; the human sees a notification each time and may
-  have turned it off (setting clipboard). Invisible format characters
+  session on the host; the user sees a notification each time and may
+  have turned it off (setting clipboard: `vmchamp setup clipboard=quiet`
+  or `no` on the host). Invisible format characters
   (bidi controls, zero-width spaces) are refused; 3 copies at once,
   then one every 5 s.
 - `vmchamp-forward [hostport:]port...`: makes port of the machine
   reachable on the host at the URL it prints,
   `http://NAME.localhost:hostport` (NAME: this machine's; tell the
-  human that URL, not `localhost:hostport`: a host name of its own
+  user that URL, not `localhost:hostport`: a host name of its own
   keeps the host's localhost cookies away from the page). Default host
   port: the same; docker's -p order: `vmchamp-forward 5000:8080` is
   machine 8080 at host 5000. The server must listen on 127.0.0.1 or
@@ -75,12 +81,12 @@ work in every network mode, also closed.
 | `filtered` | only what the project's network rules allow |
 | `closed` | nothing: no network card, no DNS |
 
-No mode has IPv6. The mode is the human's choice (`vmchamp setup` on the
-host). Do not ask to change it just to get your task done; ask for a
-rule (filtered) or tell the human what is missing.
+No mode has IPv6. The mode is the user's choice (`vmchamp network MODE`
+on the host). Do not ask to change it just to get your task done; ask
+for a rule (filtered) or tell the user what is missing.
 
-The human may open the network for a while (`vmchamp network internet
---for 10m` on the host; you cannot): then `network.until` and
+The user may open the network for a while (`vmchamp network --for
+10m internet` on the host; you cannot): then `network.until` and
 `network.then` say when it ends and the mode after, and the prompt shows
 `(internet until 14:32)`. It goes back by itself; do not rely on it.
 
@@ -88,7 +94,7 @@ The human may open the network for a while (`vmchamp network internet
 
 Do NOT try to get around it: no other DNS resolvers, no raw IP
 addresses, no proxies, mirrors or tunnels, no downloading through
-another allowed host. That is circumventing the human's decision. Stop
+another allowed host. That is circumventing the user's decision. Stop
 and report instead.
 
 In `filtered`, a denied name does not exist: "Could not resolve host",
@@ -105,11 +111,11 @@ rules):
 
 `filter test` takes a URL, a name, `name:port`, `address:port` or
 `host:port` (`--udp` for udp); it exits 0 if allowed, 1 if denied, 2 if
-it cannot tell (no bridge: the human runs `vmchamp start`). When denied
+it cannot tell (no bridge: the user runs `vmchamp start` on the host). When denied
 it says `ask for: <rule>` and, if the name is in a group, the group's
 rule.
 
-Then ask the human for exactly that rule (or the group), never for
+Then ask the user for exactly that rule (or the group), never for
 "internet" or a wider mode, as commands for the host:
 
     vmchamp filter add allow name/https pypi.org:@https
@@ -131,7 +137,7 @@ Rule format: `allow|deny <kind>/<proto> <target>:<ports>`
 - ports, mandatory (not for `ip/icmp`): `22`, `8000-8100` or a port group
   (`@https`, `@http`, `@ssh`, `@web`, `@dns`, `@allports`).
 - Groups (`@name`) are named sets of names, addresses or ports; the
-  human lists them with `vmchamp filter groups`. vmchamp ships name
+  user lists them with `vmchamp filter groups`. vmchamp ships name
   groups for common services: `@github` `@gitlab` `@codeberg` (git
   hosting), `@pypi` `@npm` `@nodejs` `@go` `@crates` `@rustup`
   `@rubygems` `@maven` `@gradle` (package registries and toolchains),
@@ -168,53 +174,57 @@ Common needs (suggest only what the task needs, the narrowest rule):
 
 Name the host the error shows; do not guess wide rules like
 `allow name/https *:@https` or `allow ip/tcp @internet:@allports`. You only suggest rules: never add, approve or edit rules
-yourself, and never claim a rule was added. The human decides. After the
-human says it is done, retry.
+yourself, and never claim a rule was added. The user decides. After the
+user says it is done, retry.
 
 In `internet`: the LAN and the host are not reachable, rules do not
 apply, and their names do not resolve (NXDOMAIN: `.local`, single
 labels, the host's name, any name with only private addresses). In `closed`: nothing is reachable; files come in through `/work`.
-In both, tell the human what you need; do not work around it.
+In both, tell the user what you need; do not work around it.
 
 ## Software
 
-- Features (docker, podman, build, mise, the human's own) are installed
-  only when the machine is made, from the project's settings. You cannot
-  install a feature in the machine. To get one, tell the human: run
-  `vmchamp setup` on the host and turn it on; the next `vmchamp start`
-  replaces the machine (only `/work` and the home survive).
+- Features (docker, podman, build, mise, chrome, vmchamp, the user's
+  own) are installed only when the machine is made, from the project's
+  settings. You cannot install a feature in the machine. To get one,
+  ask the user to run `vmchamp features add NAME` on the host; the next
+  `vmchamp start` replaces the machine (only `/work` and the home
+  survive).
   `vmchamp-info --json` lists `features` and `features_available`.
 - Machines of your own in this one: the feature vmchamp puts `vmchamp`
   on the PATH. It is vm only and needs the feature docker or podman,
-  or nested (the human turns those on in `vmchamp setup`). An inner machine's first
+  or nested (the user turns those on: `vmchamp features add docker`,
+  `vmchamp setup nested=true`). An inner machine's first
   start builds a base inside: minutes and GBs of disk. Inner machines
   get no more network than this one, and have no vmchamp-open, copy or
   forward to the host.
+- Logs of this machine: `journalctl` (`journalctl -b -p warning`,
+  `systemctl --failed`); `vmchamp logs` is the host's.
 - Packages: with sudo, the distro's package manager (`sudo apt-get
   install ...`, `sudo dnf install ...`, `sudo pacman -S ...`); without
-  network access to its mirrors, ask for a rule (above). Tools for the
-  user alone: mise (if the feature is on), pip/npm/cargo in the home or
+  network access to its mirrors, ask for a rule (above). Tools for
+  your account alone: mise (if the feature is on), pip/npm/cargo in the home or
   the project. Installs outside the home and `/work` are lost when the
   machine is replaced: say so if it matters, or suggest the feature.
 
 ## sudo
 
-`vmchamp-info --json` says `"sudo": true|false`. With false the user has
+`vmchamp-info --json` says `"sudo": true|false`. With false you have
 no way to root in the machine: no sudo, no su, no docker group. Only the
-human can be root, from the host (`ssh root.NAME.vmchamp`). Do not try to get
-root; install into the home, or ask the human.
+user can be root, from the host (`ssh root.NAME.vmchamp`). Do not try to get
+root; install into the home, or ask the user.
 
 ## Limits (do not debug these)
 
 - Container machines (`kind` `container`): no Docker daemon can run
-  in them; the docker feature is vm only (setup refuses it there). For
+  in them; the docker feature is vm only (the host refuses it there). For
   containers in a container machine use the podman feature (rootless;
   run `podman`, there is no `docker` command).
 - Container machines with `userns no` in `vmchamp-info`: new user
   namespaces are refused (`unshare -U`, bubblewrap, Flatpak, the
   sandboxes of Chrome and Electron, rootless containers: "Operation not
-  permitted"); the features podman and chrome turn them on (setup on
-  the host). Kernel keyrings (`keyctl`) are not available in any
+  permitted"); the features podman and chrome turn them on (`vmchamp features
+  add podman` on the host). Kernel keyrings (`keyctl`) are not available in any
   container machine (ENOSYS); /work and the home are nosuid.
 - Docker (feature docker) uses 10.123.0.0/16 for its networks in the
   machine; if that clashes with a network you need, edit bip and
@@ -223,17 +233,18 @@ root; install into the home, or ask the human.
   nftables firewall backend (`nft list ruleset`, not `iptables -L`).
 - Fedora and AlmaLinux: a non-login `bash` gets the prompt and mise
   only if `~/.bashrc` sources `/etc/bashrc`; `bash -l` always does.
-- Podman cannot run containers in an AlmaLinux 8 container machine.
+- The feature podman does not fit an AlmaLinux 8 container machine (the
+  host refuses it).
 - The feature podman brings `podman` only, no `docker` command: with
   podman alone, run `podman` (`podman run`, `podman build`, `podman
   compose`), not `docker`. With both features `docker` is Docker's.
   On AlmaLinux 8 the two cannot be on together (EL 8's podman needs runc,
   which Docker's containerd.io refuses).
 - No IPv6 in any network mode.
-- GUI (X11) programs show on the host only when the human logged in
+- GUI (X11) programs show on the host only when the user logged in
   with `ssh -X NAME.vmchamp` (untrusted: limited access to the host's display,
   some programs misbehave) or `ssh -Y NAME.vmchamp` (trusted: the machine can
-  read the host's keystrokes and screen; only the human chooses it).
+  read the host's keystrokes and screen; only the user chooses it).
   `DISPLAY` is set then (`localhost:10.0` or so); without it there is
-  no display: do not try to get one, ask the human.
+  no display: do not try to get one, ask the user.
 - The machine cannot reach the ssh port of any vmchamp machine.

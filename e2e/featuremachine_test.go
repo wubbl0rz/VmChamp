@@ -171,7 +171,7 @@ func featureMachineStory(t *testing.T, b string, d *plan.Distro, base *string) {
 			}
 		}
 		if len(in.Available) == 0 {
-			t.Errorf("vmchamp-info --json: no features available (more via vmchamp setup)")
+			t.Errorf("vmchamp-info --json: no features available (vmchamp features add on the host)")
 		}
 		if out, err := m.ssh(t, sshTimeout, "command -v vmchamp-install || echo no-install"); err != nil || strings.TrimSpace(out) != "no-install" {
 			t.Errorf("vmchamp-install in the machine: %v\n%s", err, indent(out))

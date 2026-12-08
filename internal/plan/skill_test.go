@@ -18,11 +18,11 @@ func TestSetupSkill(t *testing.T) {
 	if err := os.Mkdir(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if len(SkillLinks) != 2 || SkillLinks[0] != ".agents/skills/vmchamp" || SkillLinks[1] != ".claude/skills/vmchamp" ||
-		SkillDir != "/usr/share/vmchamp/skills/vmchamp" {
+	if len(SkillLinks) != 2 || SkillLinks[0] != ".agents/skills/vmchamp-machine" || SkillLinks[1] != ".claude/skills/vmchamp-machine" ||
+		SkillDir != "/usr/share/vmchamp/skills/vmchamp-machine" {
 		t.Fatalf("places: %q %q", SkillDir, SkillLinks)
 	}
-	dir := filepath.Join(m.dir, "share", "skills", "vmchamp")
+	dir := filepath.Join(m.dir, "share", "skills", "vmchamp-machine")
 	f := filepath.Join(dir, "SKILL.md")
 	agents, claude := filepath.Join(home, SkillLinks[0]), filepath.Join(home, SkillLinks[1])
 	check := func() {
@@ -110,11 +110,11 @@ func TestSetupSkillFails(t *testing.T) {
 		if err != nil || !strings.HasSuffix(string(out), "done\n") {
 			t.Errorf("h=%s: %v %s", h, err, out)
 		}
-		if h == home && !strings.Contains(string(out), "vmchamp: cannot link "+home+"/.agents/skills/vmchamp") {
+		if h == home && !strings.Contains(string(out), "vmchamp: cannot link "+home+"/.agents/skills/vmchamp-machine") {
 			t.Errorf("no warning: %s", out)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(home, ".claude", "skills", "vmchamp")); err != nil {
+	if _, err := os.Lstat(filepath.Join(home, ".claude", "skills", "vmchamp-machine")); err != nil {
 		t.Errorf("the other link not made: %v", err)
 	}
 }

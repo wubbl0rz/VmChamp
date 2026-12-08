@@ -17,7 +17,7 @@ import (
 
 // TestSkill is the machine skill on each backend (Debian): after start
 // it is at plan.SkillDir, the machine's own, and both links in the home
-// lead to it; a real ~/.claude/skills/vmchamp of the user's stays as it
+// lead to it; a real ~/.claude/skills/vmchamp-machine of the user's stays as it
 // is at the next start, and a deleted ~/.agents link comes back.
 func TestSkill(t *testing.T) {
 	for _, b := range []string{"vm", "docker", "podman"} {
@@ -60,15 +60,15 @@ func skillStory(t *testing.T, b string, d *plan.Distro) {
 	}
 
 	// The user's own dir in place of the Claude link; the other link gone.
-	m.sh(t, "rm ~/.claude/skills/vmchamp ~/.agents/skills/vmchamp && mkdir ~/.claude/skills/vmchamp && echo mine > ~/.claude/skills/vmchamp/SKILL.md")
+	m.sh(t, "rm ~/.claude/skills/vmchamp-machine ~/.agents/skills/vmchamp-machine && mkdir ~/.claude/skills/vmchamp-machine && echo mine > ~/.claude/skills/vmchamp-machine/SKILL.md")
 	m.must(t, cmdTimeout, "stop")
 	t0 = time.Now()
 	m.start(t, startTimeout)
 	t.Logf("%s: second start %v", b, time.Since(t0).Round(100*time.Millisecond))
-	if got := m.sh(t, "test -d ~/.claude/skills/vmchamp && test ! -L ~/.claude/skills/vmchamp && cat ~/.claude/skills/vmchamp/SKILL.md"); got != "mine\n" {
-		t.Errorf("the user's ~/.claude/skills/vmchamp changed:\n%s", indent(got))
+	if got := m.sh(t, "test -d ~/.claude/skills/vmchamp-machine && test ! -L ~/.claude/skills/vmchamp-machine && cat ~/.claude/skills/vmchamp-machine/SKILL.md"); got != "mine\n" {
+		t.Errorf("the user's ~/.claude/skills/vmchamp-machine changed:\n%s", indent(got))
 	}
-	if got := m.sh(t, "readlink ~/.agents/skills/vmchamp"); got != plan.SkillDir+"\n" {
-		t.Errorf("~/.agents/skills/vmchamp not made again: %q", got)
+	if got := m.sh(t, "readlink ~/.agents/skills/vmchamp-machine"); got != plan.SkillDir+"\n" {
+		t.Errorf("~/.agents/skills/vmchamp-machine not made again: %q", got)
 	}
 }

@@ -89,7 +89,7 @@ func TestResolveDistros(t *testing.T) {
 		{fedora45, []string{"build", "mise"}, "@development-tools @c-development mise", "mise", "", ""},
 		{alma9, []string{"build", "mise"}, "@development mise", "mise", "", ""},
 		{arch, []string{"build", "mise"}, "base-devel mise", "", "", ""},
-		{debian13, []string{"nope"}, "", "", "", `"nope" is not a feature (vmchamp setup lists them); install packages with apt-get: sudo apt-get install nope`},
+		{debian13, []string{"nope"}, "", "", "", `"nope" is not a feature (vmchamp features on the host lists them); install packages with apt-get: sudo apt-get install nope`},
 		{alma9, []string{"tree"}, "", "", "", "install packages with dnf: sudo dnf install tree"},
 	} {
 		p, err := Resolve(c, tc.names, tc.t)
