@@ -117,7 +117,7 @@ func TestCompCommands(t *testing.T) {
 	}
 	// setup: its own completion (setupComplete), the machine and dirs too.
 	for _, c := range cmds {
-		target := slices.Contains([]string{"start", "status", "logs", "network", "pull", "rm"}, c.name)
+		target := slices.Contains([]string{"start", "status", "logs", "network", "pull", "rm", "move"}, c.name)
 		names := map[bool]string{true: machineNames}[target]
 		switch c.name {
 		case "scratch":

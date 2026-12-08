@@ -88,6 +88,7 @@ section after the version it tags).
 
 ### Changed
 
+- **The help banner's cup** holds a 1 and runs orange to gold, the same cup as the machine's greeting.
 - **ssh aliases end in `.vmchamp`**: `ssh NAME.vmchamp` (was `ssh NAME`),
   root's is `ssh root.NAME.vmchamp` (was `NAME.root`), the editors'
   `open.NAME.vmchamp`, so a project never takes the name of a real host
@@ -176,6 +177,9 @@ section after the version it tags).
 
 ### Fixed
 
+- **Options after the machine name** (`vmchamp logs app --follow`): every
+  command takes them now, and zsh and fish complete them there
+  (`vmchamp logs app -<Tab>` offered nothing in zsh).
 - **Ctrl+C while a VM boots ends at once** (it waited 10 s for the
   half-booted VM to power off while the timer kept counting). A first
   start cancelled this way leaves no half-made machine; the next start

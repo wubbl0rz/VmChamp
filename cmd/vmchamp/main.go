@@ -189,7 +189,7 @@ func loadConfig() error {
 // (target), the current directory's without one. A request for help
 // prints the command's help page and exits.
 func load(ctx context.Context, fl *flag.FlagSet, args []string) (*project.Project, string, error) {
-	parseFlags(fl, args)
+	parseInterspersed(fl, args)
 	if fl.NArg() > 1 {
 		commandError(fl.Name(), "unexpected arguments %q", fl.Args()[1:])
 	}

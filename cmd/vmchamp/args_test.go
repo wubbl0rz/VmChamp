@@ -40,6 +40,15 @@ func TestParseInterspersedUnknown(t *testing.T) {
 		{"network", "--bogus"},
 		{"network", "internet", "--bogus"},
 		{"features", "test", "x", "--bogus"},
+		// Every command: logs app --follow, as completion offers it.
+		{"logs", "x", "--bogus"},
+		{"status", "x", "--bogus"},
+		{"start", "x", "--bogus"},
+		{"stop", "x", "--bogus"},
+		{"setup", "x", "--bogus"},
+		{"pull", "x", "--bogus"},
+		{"scratch", "x", "--bogus"},
+		{"rm", "x", "y", "--bogus"},
 	} {
 		_, stderr, code := runMain(t, args...)
 		if code != 2 || !strings.Contains(stderr, "unknown option --bogus") || !strings.Contains(stderr, "vmchamp "+args[0]+" --help") {

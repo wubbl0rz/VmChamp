@@ -83,9 +83,10 @@ var fastfetchModules = []map[string]any{
 	{"type": "disk", "key": "Disk", "folders": "/", "format": "{size-used} / {size-total}"},
 }
 
-// fastfetchCup is the greeting's logo: vmchamp's cup with a 1, each line
-// one step of the gradient ($1 to $4, fastfetch's logo colors).
-var fastfetchCup = []string{"┌─────┐", "╰╮ 1 ╭╯", " ╰─┬─╯", "  ═╧═"}
+// fastfetchCup is the greeting's logo: vmchamp's cup (ui.Cup, the help
+// banner's), each line one step of the gradient ($1 to $4, fastfetch's
+// logo colors).
+var fastfetchCup = ui.Cup
 
 // fastfetchJSON is the fastfetch config of the greeting for title
 // (user@host, the separator's length), light the light terminal's.
