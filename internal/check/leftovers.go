@@ -48,12 +48,15 @@ type Leftover struct {
 var RepairKinds = []string{"ssh config"}
 
 // leftoverItems sums up ls in at most two items, as "2 gone projects (a,
-// b)" with rm --leftovers as fix and "1 ssh config" with self repair
-// (RepairKinds): a Warn if a project is gone, else a hint.
+// b)" with rm --leftovers as fix (and move --relink when a gone project
+// has its settings, which name its directory: it can be taken over) and
+// "1 ssh config" with self repair (RepairKinds): a Warn if a project is
+// gone, else a hint.
 func leftoverItems(ls []Leftover) []Item {
 	var items []Item
 	for _, repair := range []bool{false, true} {
 		var kinds, gone []string
+		relink := false
 		count := map[string]int{}
 		status := Info
 		for _, l := range ls {
@@ -67,6 +70,7 @@ func leftoverItems(ls []Leftover) []Item {
 			status = max(status, l.Status)
 			if l.Kind == "gone project" {
 				gone = append(gone, l.Label)
+				relink = relink || slices.ContainsFunc(l.Paths, func(p string) bool { return strings.HasSuffix(p, project.SettingsExt) })
 			}
 		}
 		if len(kinds) == 0 {
@@ -82,6 +86,9 @@ func leftoverItems(ls []Leftover) []Item {
 		}
 		it := Item{Status: status, Label: "leftovers", Detail: strings.Join(parts, ", "),
 			Hint: "vmchamp rm --leftovers · removes them, after asking"}
+		if relink {
+			it.Hint = "vmchamp move --relink · takes one over in the current directory; vmchamp rm --leftovers removes them"
+		}
 		if repair {
 			it.Hint = "vmchamp self repair · removes them, after asking"
 		}

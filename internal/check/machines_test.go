@@ -51,7 +51,7 @@ func TestMachinesSection(t *testing.T) {
 	}{
 		{"machines", Info, "7 machines, 5 running", ""},
 		{"vmchamp-api", Warn, "sshd does not answer", "it may still be booting; if it stays so: vmchamp stop /src/api && vmchamp start /src/api"},
-		{"vmchamp-gone", Warn, "project directory gone · /src/my gone", "vmchamp rm gone · removes it, after asking"},
+		{"vmchamp-gone", Warn, "project directory gone · /src/my gone", "vmchamp move --relink gone · in its new directory takes it over; vmchamp rm gone removes it"},
 		{"vmchamp-inet", Warn, "its network (netd) does not run · it reaches nothing, ssh and the bridge cannot reach it", "vmchamp start /src/inet · starts it again"},
 		{"vmchamp-odd", Warn, "not made by this vmchamp", "vmchamp rm odd · removes it"},
 		{"vmchamp-shut", Warn, "its vsock device (vhost-device-vsock) does not run · ssh and the bridge cannot reach it", "vmchamp start /src/shut · starts it again"},

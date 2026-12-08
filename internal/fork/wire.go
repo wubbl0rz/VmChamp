@@ -21,8 +21,8 @@
 // A receiver killed on the way leaves its temp dirs, listed in a
 // journal (stale.go) that the next receive cleans up.
 //
-// The project's re-keying on this host (vmchamp move, start's
-// takeover) is in rekey.go: what is named by the project's directory.
+// The project's re-keying on this host (vmchamp move, move
+// --relink) is in rekey.go: what is named by the project's directory.
 package fork
 
 import (

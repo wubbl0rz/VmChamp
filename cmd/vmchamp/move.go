@@ -2,8 +2,9 @@ package main
 
 // vmchamp move: a project's directory to another path on this host, and
 // what vmchamp keeps of it by that path (package fork's Rekey): its
-// settings, rules, home and logs. start's takeover is the rescue after a
-// plain mv: it offers the same for a project whose directory is gone.
+// settings, rules, home and logs. move --relink (relink.go) is the rescue
+// after a plain mv: the current directory takes over a project whose
+// directory is gone.
 
 import (
 	"context"
@@ -24,20 +25,38 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// moveFlags is move's flag set and its --yes (-y).
-func moveFlags() (*flag.FlagSet, *bool) {
-	fl := newFlags("move")
-	yes := fl.Bool("yes", false, "do not ask")
+// moveFlags is move's flag set, its --yes (-y) and --relink.
+func moveFlags() (fl *flag.FlagSet, yes, relink *bool) {
+	fl = newFlags("move")
+	yes = fl.Bool("yes", false, "do not ask")
 	fl.BoolVar(yes, "y", false, "")
-	return fl, yes
+	relink = fl.Bool("relink", false, "take over a project whose directory is gone, here")
+	return fl, yes, relink
 }
 
-// moveCmd is vmchamp move [options] <name | dir> <new dir>.
+// moveCmd is vmchamp move [options] (NAME | DIR) NEWDIR, and vmchamp
+// move --relink [NAME] (relinkCmd).
 func moveCmd(ctx context.Context, args []string) error {
-	fl, yes := moveFlags()
+	fl, yes, relink := moveFlags()
 	rest := parseInterspersed(fl, args)
+	if *relink {
+		if len(rest) > 1 {
+			commandError("move", "--relink takes one NAME at most: vmchamp move --relink [NAME]")
+		}
+		name := ""
+		if len(rest) == 1 {
+			name = rest[0]
+		}
+		return relinkCmd(ctx, name, *yes)
+	}
 	if len(rest) != 2 {
-		commandError("move", "want the project and its new directory: vmchamp move <name | dir> <new dir>")
+		// The usage error, and where projects lost their directory, the
+		// way to take one over.
+		ui.Problem(os.Stderr, ui.KindError, "want the project and its new directory: vmchamp move (NAME | DIR) NEWDIR", "vmchamp move --help")
+		if line := orphanLine(); len(rest) == 0 && line != "" {
+			fmt.Fprintln(os.Stderr, line)
+		}
+		os.Exit(2)
 	}
 	p, err := moveSource(ctx, rest[0])
 	if err != nil {
@@ -117,7 +136,7 @@ func hostMoveEnv(ctx context.Context, task *ui.Task) moveEnv {
 		},
 		lock:        func(p *project.Project) (func(), error) { return lockMachine(ctx, task, p) },
 		cleanup:     func(p *project.Project) { removeCacheFiles(task, p) },
-		interactive: ui.Interactive(),
+		interactive: canAsk(),
 		confirm: func(q string) (bool, error) {
 			defer task.Ask()()
 			return ui.Confirm(ctx, stdin, os.Stdout, q, false)
@@ -301,89 +320,4 @@ func goneProjects(dir string) []goneProject {
 		out = append(out, goneProject{n.name, old, mayOnlyLookGone(old)})
 	}
 	return out
-}
-
-// takeoverCandidates are those of gone that start in dir (no project
-// there yet) may take over: whose directory had dir's name (its last
-// element). The name is the match: a project's files say nothing else
-// of it that a mv keeps.
-func takeoverCandidates(dir string, gone []goneProject) []goneProject {
-	var out []goneProject
-	for _, c := range gone {
-		if filepath.Base(c.dir) == filepath.Base(dir) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// renamedCandidates are those of gone that a mv in one directory may
-// have renamed to dir: whose directory had dir's parent and a name like
-// dir's (similarNames). An unrelated mkdir elsewhere matches none.
-func renamedCandidates(dir string, gone []goneProject) []goneProject {
-	var out []goneProject
-	for _, c := range gone {
-		if filepath.Dir(c.dir) == filepath.Dir(dir) && similarNames(filepath.Base(c.dir), filepath.Base(dir)) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// takeover is start's question in a directory with no project yet (p):
-// whether to take over a project whose directory is gone and had this
-// one's name (takeoverCandidates), as vmchamp move does. Only with one
-// such project (else a hint names vmchamp move); yes (start --yes) is the
-// answer yes, without a terminal (nor yes) an error names --yes. With
-// none of this name but exactly one gone project that a mv may have
-// renamed to this one (renamedCandidates), a hint names it. It returns
-// the project to start: the one taken over, or p.
-func takeover(ctx context.Context, env moveEnv, p *project.Project, yes bool) (*project.Project, error) {
-	if p.Dir == "" || hasSettings(p) {
-		return p, nil
-	}
-	gone := goneProjects(p.Dir)
-	moveHint := func(c goneProject) {
-		ui.Hint(env.out, "%s was at %s, %s: %s takes it over here", c.name, c.dir, c.gone(),
-			ui.Cyan("vmchamp move "+shellWord(c.name)+" "+shellWord(p.Dir)))
-	}
-	cands := takeoverCandidates(p.Dir, gone)
-	if len(cands) == 0 {
-		if renamed := renamedCandidates(p.Dir, gone); len(renamed) == 1 {
-			moveHint(renamed[0])
-		}
-		return p, nil
-	}
-	if len(cands) > 1 {
-		for _, c := range cands {
-			moveHint(c)
-		}
-		return p, nil
-	}
-	c := cands[0]
-	old := project.At(c.dir)
-	old.Name = c.name
-	if !yes {
-		q := fmt.Sprintf("%s has no project yet, but %s was at %s, %s. Take it over here (its settings, rules and home; as vmchamp move %s %s)?",
-			p.Dir, c.name, c.dir, c.gone(), shellWord(c.name), shellWord(p.Dir))
-		if !env.interactive {
-			return nil, wouldAsk("start", q, "--yes")
-		}
-		ok, err := env.confirm(q)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return p, nil
-		}
-	}
-	to, err := moveProject(ctx, env, old, p.Dir, yes)
-	if err != nil {
-		return nil, err
-	}
-	if to == nil {
-		// Not taken over (its machine's question): setup asks anew.
-		return p, nil
-	}
-	return withSavedName(project.At(p.Dir))
 }

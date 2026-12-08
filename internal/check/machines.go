@@ -116,7 +116,7 @@ func machineProblem(m *engine.Machine, pr probes) (it Item, ok bool) {
 		it.Hint = "vmchamp rm " + project.NameOf(m.Name) + " · removes it, after asking"
 	case !scratch && !pr.dirExists(dir):
 		it.Detail = "project directory gone · " + dir
-		it.Hint = "vmchamp rm " + project.NameOf(m.Name) + " · removes it, after asking"
+		it.Hint = "vmchamp move --relink " + project.NameOf(m.Name) + " · in its new directory takes it over; vmchamp rm " + project.NameOf(m.Name) + " removes it"
 	case m.VsockDown:
 		it.Detail = "its vsock device (" + engine.VsockdName + ") does not run · ssh and the bridge cannot reach it"
 		it.Hint = "vmchamp start " + target + " · starts it again"
