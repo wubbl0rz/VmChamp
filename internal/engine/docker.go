@@ -826,7 +826,11 @@ func startContainer(ctx context.Context, cli *docker.Client, name string, b boot
 			return err
 		}
 	}
-	time.Sleep(time.Second)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Second):
+	}
 	c, err := cli.InspectContainerWithOptions(docker.InspectContainerOptions{ID: name, Context: ctx})
 	if err != nil {
 		return err

@@ -190,7 +190,7 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	stopped := false
 	defer func() {
 		if !stopped {
-			vmStop(context.Background(), run, 10*time.Second)
+			vmStopFailedBoot(ctx, run)
 		}
 	}()
 	key, _, err := RootKey()
