@@ -27,9 +27,13 @@ type Caps struct {
 	// backend's own revision in, and this vmchamp's (a machine of
 	// another is made anew, one of a newer refused); "" for none.
 	RevLabel, Rev string
-	// Console: a machine has a serial console log (logs --console, a
-	// crash's tail in status).
+	// Console: a machine has a serial console log, a file of the host
+	// (logs --console, a crash's tail in status).
 	Console bool
+	// Output: a machine's own output (its init's) is kept by
+	// its engine, read through the engine's API (Output): logs --console
+	// shows it, as `docker logs` does.
+	Output bool
 	// OwnClock: a machine keeps its own clock, which the bridge sets to
 	// the host's (else it has the host's).
 	OwnClock bool
@@ -148,6 +152,7 @@ var (
 		Rev:        ContainerRev,
 		ClosedVia:  ClosedExec,
 		NetdApart:  true,
+		Output:     true,
 		Artifact:   ArtifactImage,
 		HostEngine: true,
 	}

@@ -153,7 +153,8 @@ func TestStatusPathsVM(t *testing.T) {
 }
 
 // A container: its name and engine, its netd's runtime dir if any, its
-// image; no machine dir and no console or guest binary.
+// image; no machine dir, no guest binary, the console's command (its
+// output, no file).
 func TestStatusPathsContainer(t *testing.T) {
 	pathsEnv(t)
 	t.Setenv("DOCKER_HOST", "unix:///run/test-docker.sock")
@@ -170,7 +171,7 @@ func TestStatusPathsContainer(t *testing.T) {
 	if l["base"] != "vmchamp-base:abc (id 0123456789ab)\n" {
 		t.Errorf("base: %q", l["base"])
 	}
-	if strings.Contains(l["logs"], "console") || l["guest bin"] != "" {
+	if w := logNameWidth(); !strings.Contains(l["logs"], fmt.Sprintf("%-*s no file · docker logs vmchamp-app\n", w, "console")) || l["guest bin"] != "" {
 		t.Errorf("a container's console or guest bin: %q %q", l["logs"], l["guest bin"])
 	}
 

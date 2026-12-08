@@ -8,6 +8,9 @@ section after the version it tags).
 
 ### New
 
+- **`vmchamp logs --console` on container machines**: the container's
+  output (what `docker logs` shows) through the engine's API, Docker's or
+  Podman's; in the overview, whole, with `-f` and `--raw`.
 - **`vmchamp move NAME NEWDIR`** moves a project's directory on this host
   and what vmchamp keeps of it by its path (settings, network rules, the
   home, logs), so a moved project keeps its home and name. A stopped
