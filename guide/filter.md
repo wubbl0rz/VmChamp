@@ -2,6 +2,13 @@
 
 Control what a machine in network mode `filtered` may reach.
 
+**The easiest way is the filter view:** run `vmchamp filter` in a terminal.
+It shows the rules and what was blocked; add, edit, delete and reorder
+rules with a key, allow a blocked target in one step, and switch the
+network mode (`m`). The commands below do the same from scripts.
+
+![The filter view](https://raw.githubusercontent.com/wubbl0rz/assets/master/vmchamp/filter-tui.png)
+
 ## Usage
 
 ```text
