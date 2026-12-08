@@ -6,6 +6,8 @@ section after the version it tags).
 
 ## Unreleased
 
+## v0.1.0-beta.1 — 2026-12-08
+
 ### New
 
 - **`vmchamp logs --console` on container machines**: the container's
