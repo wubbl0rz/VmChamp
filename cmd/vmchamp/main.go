@@ -342,7 +342,7 @@ const userLabel = "vmchamp.user"
 
 // userOf is the user of p's machine m: the name it was made with
 // (userLabel), its own until start replaces it (an outdated machine
-// kept, without a terminal); p's for a machine without the label.
+// kept: the replace question answered no); p's for a machine without the label.
 func userOf(p *project.Project, m *engine.Machine) string {
 	if m != nil && m.Labels[userLabel] != "" {
 		return m.Labels[userLabel]

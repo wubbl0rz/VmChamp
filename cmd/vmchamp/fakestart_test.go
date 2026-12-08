@@ -269,7 +269,7 @@ func fakeProject(t *testing.T) *fakeEnv {
 	if err := engine.SetBase("docker:fake", baseRef(e.p, s), b, false); err != nil {
 		t.Fatal(err)
 	}
-	if e.stdout, err = plainOut(t, func() error { return start(e.ctx, []string{dir}) }); err != nil {
+	if e.stdout, err = plainOut(t, func() error { return start(e.ctx, []string{"--detach", dir}) }); err != nil {
 		t.Fatalf("first start: %v\n%s", err, e.stdout)
 	}
 	return e
@@ -314,7 +314,7 @@ func TestStartSays(t *testing.T) {
 	}
 
 	e.vm.set(e.p.VM(), func(m *engine.Machine) { m.State = "exited" })
-	out := e.run(t, start, dir)
+	out := e.run(t, start, "--detach", dir)
 	wantSaid(t, "stopped machine", out, name+": starting the machine", name+"  ready in ")
 	if strings.Contains(out, "creating the machine") {
 		t.Errorf("stopped machine made anew:\n%s", out)
@@ -329,7 +329,7 @@ func TestStartSays(t *testing.T) {
 		return nil
 	}
 	e.vm.set(e.p.VM(), func(m *engine.Machine) { m.NetdDown = true })
-	out = e.run(t, start, dir)
+	out = e.run(t, start, "--detach", dir)
 	wantSaid(t, "netd down", out, name+": starting its network again", name+"  ready in ")
 	if restarts != 1 {
 		t.Errorf("netd started %d times", restarts)
@@ -347,7 +347,7 @@ func TestStartSays(t *testing.T) {
 		return nil
 	}
 	e.vm.set(e.p.VM(), func(m *engine.Machine) { m.Labels[engine.SettingLabel("network")] = engine.NetFiltered })
-	out = e.run(t, start, dir)
+	out = e.run(t, start, "--detach", dir)
 	wantSaid(t, "network switched", out, name+": switching the network to all", name+"  network filtered → all, applied now", name+"  ready in ")
 	if len(switched) != 1 || switched[0] != engine.NetAll {
 		t.Errorf("switched %q", switched)

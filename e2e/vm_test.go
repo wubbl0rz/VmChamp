@@ -1612,8 +1612,8 @@ func nestedStory(t *testing.T, m *machine) {
 
 // outdatedReplace: a changed setting that takes a new machine (sudo
 // false) makes the machine outdated; running, it stays; stopped, start
-// without a terminal keeps it, start in a terminal asks and replaces
-// it, and the new machine has the setting.
+// without a terminal refuses naming --yes (not a silent keep), start in
+// a terminal asks and replaces it, and the new machine has the setting.
 func outdatedReplace(t *testing.T, m *machine) {
 	m.sh(t, "sudo touch /etc/vmchamp-live-old")
 	m.setSetting(t, "sudo", "false")
@@ -1622,19 +1622,13 @@ func outdatedReplace(t *testing.T, m *machine) {
 		t.Errorf("unattended status after start on the running machine: not outdated:\n%s", indent(out))
 	}
 	m.must(t, cmdTimeout, "stop")
-	// Without a terminal: kept, still outdated, the way to replace it
-	// (start --recreate) named.
-	out = m.start(t, startTimeout)
-	if !hasWords(out, "--recreate") {
-		t.Errorf("start without a terminal on the outdated machine names no --recreate:\n%s", indent(out))
+	// Without a terminal: refused naming --yes, the machine stays
+	// stopped and outdated (its file: the terminal's start below).
+	out, err := m.run(t, startTimeout, "start", "--detach")
+	wantRefused(t, "start without a terminal on the outdated machine", out, err, "--yes")
+	if st := m.statusJSON(t); st.State != "stopped" || len(st.Outdated) == 0 {
+		t.Errorf("unattended status after start without a terminal: %s, outdated %q", st.State, st.Outdated)
 	}
-	if _, err := m.ssh(t, sshTimeout, "test -e /etc/vmchamp-live-old"); err != nil {
-		t.Fatalf("start without a terminal replaced the machine")
-	}
-	if st := m.statusJSON(t); len(st.Outdated) == 0 {
-		t.Errorf("unattended status after start without a terminal: not outdated")
-	}
-	m.must(t, cmdTimeout, "stop")
 	tm := m.startTerm(t, startTimeout, "start")
 	tm.expect(t, startTimeout, `\[y/N\]`)
 	tm.send("y\r")

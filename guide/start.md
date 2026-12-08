@@ -11,14 +11,16 @@ Start the project's machine and connect with ssh, in /work. The
 first start asks the settings and builds the machine.
 
 Options:
-  --recreate  rebuild the machine on the newest base; keep the home
-  --verbose   show the full build output
-  -h, --help  show this help
+  -d, --detach  start it, no ssh session (needed without a terminal)
+  -y, --yes     do not ask
+  --recreate    rebuild the machine on the newest base; keep the home
+  --verbose     show the full build output
+  -h, --help    show this help
 
 Examples:
   vmchamp start
   vmchamp start ~/src/app
-  vmchamp start --recreate
+  vmchamp start -d -y
 ```
 
 ### Which project
@@ -45,7 +47,8 @@ loginctl enable-linger $USER
 ### The first start
 
 The first start asks the settings ([setup](setup.md)); without a terminal it
-fails, so run `vmchamp setup` first. It then builds the base image, shared by
+fails, so run `vmchamp setup` first (in a terminal, or with `KEY=VALUE`
+settings). It then builds the base image, shared by
 all projects with the same Linux, timezone and locale, plus a cached layer for
 the features. A mirror slower than 200 KB/s for 20 seconds gets a warning.
 
@@ -55,7 +58,8 @@ A machine is outdated when its settings, its features or a feature file
 changed, or a new vmchamp changes what goes into machines.
 
 - A running outdated machine is used as it is. Stop and start it to replace it.
-- A stopped one is replaced after asking. Without a terminal it stays.
+- A stopped one is replaced after asking. Without a terminal start fails,
+  unless `--yes` answers yes.
 - A new machine keeps `/work` and the home (they live on the host). Everything
   else is lost, Docker's data too.
 - No new machine is needed for the ssh key, git identity, CPUs, memory, a larger
@@ -68,6 +72,12 @@ base, with fresh feature layers. `/work`, the home and the settings stay;
 everything else is lost. A running machine is refused. To refresh the bases
 themselves, see [self rebuild](self.md). When the image is older than 7 days,
 start offers a rebuild: `y` now, `n` next time, `w` in 7 days.
+
+### Without a terminal
+
+What start does never depends on a terminal: without one it needs `--detach`
+(start the machine, print the ready line, no ssh session) and `--yes` where it
+would ask; otherwise it fails and names the flag.
 
 ### What start checks
 

@@ -265,11 +265,14 @@ func (m *machine) must(t testing.TB, timeout time.Duration, args ...string) stri
 	return out
 }
 
-// start runs vmchamp start and checks that it worked: exit 0 and the
-// machine running (unattended status).
+// start runs vmchamp start --detach --yes (no terminal: no session, and
+// yes to what start would ask, as an old base rebuilt or an outdated
+// stopped machine replaced) and checks that it worked: exit 0 and the
+// machine running (unattended status). A test that wants start's
+// refusal of a question runs start --detach itself.
 func (m *machine) start(t testing.TB, timeout time.Duration) string {
 	t.Helper()
-	out := m.must(t, timeout, "start")
+	out := m.must(t, timeout, "start", "--detach", "--yes")
 	m.wantRunning(t, "start", out)
 	return out
 }

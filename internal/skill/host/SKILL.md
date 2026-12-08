@@ -16,16 +16,19 @@ Run vmchamp as the user, never with sudo or as root: it refuses.
 
 ## Run things in the machine
 
-    vmchamp start </dev/null          # start (build if needed), no session
+    vmchamp start --detach            # start (build if needed), no session
     ssh NAME 'cd /work && make test'  # run a command as the user
     ssh NAME.root 'cmd'               # as root (host only; a root key of vmchamp's)
     vmchamp stop                      # stop; everything stays
 
-- `vmchamp start` ends in an interactive ssh session; with stdin not a
-  terminal (`</dev/null`) the session ends at once and the machine keeps
-  running. Without a terminal start asks nothing: with no saved settings
-  it fails (the human runs `vmchamp setup` first), and an outdated
-  stopped machine is kept, not replaced (start says so).
+- `vmchamp start` ends in an interactive ssh session; `--detach` (`-d`)
+  starts the machine without one, and without a terminal start refuses
+  to run without it. Without a terminal start never picks an answer
+  itself: with no saved settings it fails (the human runs `vmchamp
+  setup` first); where it would ask (an outdated stopped machine, an
+  old or newer base image) it fails and names `--yes`. `--yes` replaces
+  the machine (all but `/work` and the home is lost): never pass it on
+  your own; tell the human what start asked.
 - `ssh NAME` needs the machine running; it fails with a hint otherwise.
 - Inside the machine, `vmchamp-info --json` is the machine's own view.
 - X11 programs of the machine on the host's display (Wayland: via

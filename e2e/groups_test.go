@@ -191,7 +191,7 @@ func groupCheck(t *testing.T, m *machine, c groupCase) {
 		rules = append(rules, "allow name/https "+g+":@https")
 	}
 	setRules(t, m, rules...)
-	m.must(t, cmdTimeout, "filter", "blocked", "--clear")
+	m.must(t, cmdTimeout, "filter", "blocked", "--clear", "--yes")
 	script := "set -e\nd=$(mktemp -d)\ncd $d\n" + strings.TrimSpace(c.script) + "\n"
 	if err := os.WriteFile(filepath.Join(m.dir, "groups", c.name+".sh"), []byte(script), 0o644); err != nil {
 		t.Fatal(err)

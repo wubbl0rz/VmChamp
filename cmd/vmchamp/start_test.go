@@ -393,26 +393,26 @@ func TestAppliesBy(t *testing.T) {
 
 // settle: a stopped machine takes new sizes without a question; one whose
 // sizes the backend refuses is a machine to replace, the replace question
-// decides, without a terminal it stays with a warning. A running one is
-// left as it is.
+// decides; without a terminal that is an error (confirmReplace's), the
+// machine stays as it is. A running one is left as it is.
 func TestSettle(t *testing.T) {
 	p := project.Scratch("toy")
 	running, stopped := &engine.Machine{State: "running"}, &engine.Machine{State: "stopped"}
 	rs := resize{CPUs: 64, what: []string{"cpus 2 → 64"}}
 	refused := errors.New("cpus must be at most 16")
 	const reason = "cpus 2 → 64 could not be applied in place (cpus must be at most 16)"
-	// Answered no in a terminal: the next start asks again; without one
-	// only a terminal can replace it.
+	// Answered no in a terminal: the next start asks again.
 	const declined = "toy keeps its old sizes: " + reason + " (a new machine applies them: answer yes at the next vmchamp start)"
-	const noTerminal = "toy keeps its old sizes: " + reason + " · vmchamp scratch --recreate toy replaces it, the home stays"
+	// confirmReplace's error without a terminal (and --yes).
+	noTerm := errors.New("start would ask: … pass --yes")
 	for _, c := range []struct {
-		name        string
-		m           *engine.Machine
-		why         []string
-		replace     bool
-		resizeErr   error
-		interactive bool
-		answer      bool
+		name       string
+		m          *engine.Machine
+		why        []string
+		replace    bool
+		resizeErr  error
+		noTerminal bool
+		answer     bool
 		// What settle did: replace; the replace question's reasons (nil:
 		// not asked); resizes tried; a warning with this in it ("": none).
 		want      bool
@@ -421,25 +421,25 @@ func TestSettle(t *testing.T) {
 		wantWarn  string
 		wantErr   error
 	}{
-		{name: "resized", m: stopped, interactive: true, wantSizes: 1},
-		{name: "resized, no terminal", m: stopped, wantSizes: 1},
-		{name: "refused, replaced", m: stopped, resizeErr: refused, interactive: true, answer: true,
+		{name: "resized", m: stopped, wantSizes: 1},
+		{name: "resized, no terminal", m: stopped, noTerminal: true, wantSizes: 1},
+		{name: "refused, replaced", m: stopped, resizeErr: refused, answer: true,
 			want: true, wantAsked: []string{reason}, wantSizes: 1},
-		{name: "refused, kept", m: stopped, resizeErr: refused, interactive: true,
+		{name: "refused, kept", m: stopped, resizeErr: refused,
 			wantAsked: []string{reason}, wantSizes: 1, wantWarn: declined},
-		{name: "refused, no terminal", m: stopped, resizeErr: refused,
-			wantSizes: 1, wantWarn: noTerminal},
+		{name: "refused, no terminal", m: stopped, resizeErr: refused, noTerminal: true,
+			wantAsked: []string{reason}, wantSizes: 1, wantErr: noTerm},
 		{name: "refused, replace agreed", m: stopped, resizeErr: refused, replace: true, want: true, wantSizes: 1},
-		{name: "refused, canceled", m: stopped, resizeErr: context.Canceled, interactive: true, wantSizes: 1, wantErr: context.Canceled},
-		{name: "outdated, replaced", m: stopped, why: []string{"nested changed"}, interactive: true, answer: true,
+		{name: "refused, replace agreed, no terminal", m: stopped, resizeErr: refused, replace: true, noTerminal: true, want: true, wantSizes: 1},
+		{name: "refused, canceled", m: stopped, resizeErr: context.Canceled, wantSizes: 1, wantErr: context.Canceled},
+		{name: "outdated, replaced", m: stopped, why: []string{"nested changed"}, answer: true,
 			want: true, wantAsked: []string{"nested changed"}},
-		{name: "outdated, kept", m: stopped, why: []string{"nested changed"}, interactive: true,
+		{name: "outdated, kept", m: stopped, why: []string{"nested changed"},
 			wantAsked: []string{"nested changed"}, wantSizes: 1},
-		{name: "outdated, kept, refused", m: stopped, why: []string{"nested changed"}, resizeErr: refused, interactive: true,
+		{name: "outdated, kept, refused", m: stopped, why: []string{"nested changed"}, resizeErr: refused,
 			wantAsked: []string{"nested changed"}, wantSizes: 1, wantWarn: declined},
-		// Without a terminal confirm asks nothing (confirmReplace).
-		{name: "outdated, no terminal, refused", m: stopped, why: []string{"nested changed"}, resizeErr: refused,
-			wantAsked: []string{"nested changed"}, wantSizes: 1, wantWarn: noTerminal},
+		{name: "outdated, no terminal", m: stopped, why: []string{"nested changed"}, resizeErr: refused, noTerminal: true,
+			wantAsked: []string{"nested changed"}, wantErr: noTerm},
 		{name: "running", m: running, wantWarn: "toy: cpus 2 → 64"},
 		{name: "running, outdated", m: running, why: []string{"nested changed"}, wantWarn: "toy is outdated (nested changed, cpus changed)"},
 	} {
@@ -447,10 +447,15 @@ func TestSettle(t *testing.T) {
 		var asked []string
 		sizes := 0
 		got, err := settle(p, c.m, c.why, rs, c.replace, settleActions{
-			warn:        func(s string) { warns = append(warns, s) },
-			resize:      func(r resize) error { sizes++; return c.resizeErr },
-			confirm:     func(why []string) (bool, error) { asked = why; return c.answer, nil },
-			interactive: c.interactive,
+			warn:   func(s string) { warns = append(warns, s) },
+			resize: func(r resize) error { sizes++; return c.resizeErr },
+			confirm: func(why []string) (bool, error) {
+				asked = why
+				if c.noTerminal {
+					return false, noTerm
+				}
+				return c.answer, nil
+			},
 		})
 		if got != c.want || !errors.Is(err, c.wantErr) || (err == nil) != (c.wantErr == nil) {
 			t.Errorf("%s: %v, %v; want %v, %v", c.name, got, err, c.want, c.wantErr)
@@ -589,8 +594,9 @@ func TestReplaceNoSSH(t *testing.T) {
 	}
 }
 
-// Without a terminal and without settings, start makes nothing: it says
-// to run setup (or scratch) in a terminal; with settings it goes on.
+// Without a terminal and without settings, start makes nothing (no
+// defaults): it says to run setup in a terminal or with KEY=VALUE (a
+// scratch machine: scratch in a terminal); with settings it goes on.
 func TestEnsureSettingsNoTerminal(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	null, err := os.Open(os.DevNull)
@@ -603,7 +609,7 @@ func TestEnsureSettingsNoTerminal(t *testing.T) {
 
 	p := &project.Project{Name: "app", Dir: t.TempDir(), User: "dev"}
 	_, err = ensureSettings(context.Background(), p)
-	if err == nil || !strings.Contains(err.Error(), "no terminal to ask") || !strings.Contains(err.Error(), "vmchamp setup "+p.Dir) {
+	if err == nil || !strings.Contains(err.Error(), "app has no settings yet: setup needs a terminal, or settings: vmchamp setup "+p.Dir+" KEY=VALUE…") {
 		t.Errorf("project: %v", err)
 	}
 	path, _ := p.SettingsFile()

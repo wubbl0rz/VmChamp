@@ -41,6 +41,7 @@ func selfUninstallFlags() (fl *flag.FlagSet, stop, keepHomes, yes *bool) {
 	stop = fl.Bool("stop", false, "stop and remove running machines too")
 	keepHomes = fl.Bool("keep-homes", false, "keep the machines' homes on the host")
 	yes = fl.Bool("yes", false, "do not ask")
+	fl.BoolVar(yes, "y", false, "")
 	return fl, stop, keepHomes, yes
 }
 

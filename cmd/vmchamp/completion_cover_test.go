@@ -104,6 +104,9 @@ func TestCompletionCoversCLI(t *testing.T) {
 	fl, _ := filterFlags()
 	ctxRe := regexp.MustCompile(`(?:^|; )([a-z][a-z ,]*): `)
 	fl.VisitAll(func(f *flag.Flag) {
+		if f.Usage == "" && shortFlags["filter "+f.Name] != "" {
+			return // a short name, shown by its long one
+		}
 		ms := ctxRe.FindAllStringSubmatch(strings.Join(strings.Fields(f.Usage), " "), -1)
 		if len(ms) == 0 {
 			t.Errorf("filter --%s: its usage says not of which subcommand (as \"add: …\")", f.Name)

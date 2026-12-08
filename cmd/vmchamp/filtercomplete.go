@@ -159,7 +159,7 @@ func filterFlagNames(sub, gsub string) []string {
 	case "add":
 		names = []string{"top", "at", "note", "for", "verbose"}
 	case "blocked":
-		names = []string{"recent", "since", "kind", "follow", "clear"}
+		names = []string{"recent", "since", "kind", "follow", "clear", "yes"}
 	case "groups":
 		if gsub == "show" {
 			names = []string{"verbose"}

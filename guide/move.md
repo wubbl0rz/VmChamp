@@ -36,3 +36,5 @@ keeps its name.
 - A new path that has a project of its own is refused: `vmchamp rm` it first.
 - After a plain `mv`, `vmchamp start` in the new directory offers to take over
   a single gone project of the same name, or names the `vmchamp move` to run.
+  `vmchamp start --yes` takes it over without asking; without a terminal,
+  start fails unless `--yes`.

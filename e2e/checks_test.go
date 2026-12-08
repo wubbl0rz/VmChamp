@@ -184,7 +184,7 @@ func (m *machine) keepGuestJournal(t testing.TB) {
 		if out, err := m.run(t, cmdTimeout, "stop"); err != nil {
 			fmt.Fprintf(&b, "stop: %v\n%s\n", err, out)
 		}
-		if out, err := m.run(t, startTimeout, "start"); err != nil {
+		if out, err := m.run(t, startTimeout, "start", "--detach", "--yes"); err != nil {
 			fmt.Fprintf(&b, "start: %v\n%s\n", err, out)
 		}
 	}

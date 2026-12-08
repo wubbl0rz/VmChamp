@@ -108,7 +108,8 @@ TEXT shows only the targets that contain it.`,
 			{"--since DURATION", "show only targets seen in the last DURATION"},
 			{"--kind KIND", "show only refusals of KIND: dns, tcp, udp or icmp"},
 			{"--follow", "show new blocks as they happen"},
-			{"--clear", "empty the record; asks in a terminal"},
+			{"--clear", "empty the record; asks first"},
+			{"-y, --yes", "do not ask"},
 		},
 		examples: []string{
 			"vmchamp filter blocked",
@@ -160,13 +161,15 @@ A name group also shows the addresses the machine's DNS gave lately.`,
 		about: `Start the project's machine and connect with ssh, in /work. The
 first start asks the settings and builds the machine.`,
 		opts: [][2]string{
+			{"-d, --detach", "start it, no ssh session (needed without a terminal)"},
+			{"-y, --yes", "do not ask"},
 			{"--recreate", "rebuild the machine on the newest base; keep the home"},
 			{"--verbose", "show the full build output"},
 		},
 		examples: []string{
 			"vmchamp start",
 			"vmchamp start ~/src/app",
-			"vmchamp start --recreate",
+			"vmchamp start -d -y",
 		},
 	},
 	"scratch": {
@@ -174,6 +177,8 @@ first start asks the settings and builds the machine.`,
 		about: `Start a scratch machine and connect with ssh, in its home. It has
 no project and no /work, and stays until vmchamp rm.`,
 		opts: [][2]string{
+			{"-d, --detach", "start it, no ssh session (needed without a terminal)"},
+			{"-y, --yes", "do not ask"},
 			{"--recreate", "rebuild the machine on the newest base; keep the home"},
 			{"--verbose", "show the full build output"},
 		},

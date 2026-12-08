@@ -50,7 +50,7 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	// docker: refused before anything is built.
 	m.setSetting(t, "features", "docker")
 	t0 := time.Now()
-	out, err := m.run(t, cmdTimeout, "start")
+	out, err := m.run(t, cmdTimeout, "start", "--detach")
 	// Refused naming the feature and its group (the words:
 	// internal/settings/sudo_test.go), and no machine made.
 	wantRefused(t, "features=docker with sudo=false", out, err, "docker", "group docker")
@@ -110,7 +110,7 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	if info, _ := engineCmd(b, 30*time.Second, "info", "--format", "{{json .SecurityOptions}}"); b != "vm" && strings.Contains(info, "rootless") {
 		// Refused naming the feature and the engine (the words:
 		// internal/settings/sudo_test.go); the machine stays stopped.
-		out, err := m.run(t, time.Minute, "start")
+		out, err := m.run(t, time.Minute, "start", "--detach")
 		wantRefused(t, "podman on a rootless engine", out, err, "podman", "rootless")
 		if st := m.statusJSON(t); st.State != "stopped" {
 			t.Errorf("podman on a rootless engine: the machine is %q, want stopped", st.State)
@@ -141,13 +141,13 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	// sudo again: a new machine, then sudo works.
 	m.setSetting(t, "sudo", "true")
 	m.must(t, cmdTimeout, "stop")
-	// Without a terminal start keeps the machine as it is: outdated,
-	// by sudo.
-	out = m.start(t, startTimeout)
-	if st := m.statusJSON(t); !hasWords(strings.Join(st.Outdated, "\n"), "sudo") {
-		t.Errorf("start without a terminal, sudo changed: outdated %q:\n%s", st.Outdated, indent(out))
+	// Without a terminal start does not pick an answer: it refuses,
+	// naming --yes; the machine stays stopped, outdated by sudo.
+	out, err = m.run(t, startTimeout, "start", "--detach")
+	wantRefused(t, "start without a terminal, sudo changed", out, err, "--yes")
+	if st := m.statusJSON(t); st.State != "stopped" || !hasWords(strings.Join(st.Outdated, "\n"), "sudo") {
+		t.Errorf("start without a terminal, sudo changed: %s, outdated %q:\n%s", st.State, st.Outdated, indent(out))
 	}
-	m.must(t, cmdTimeout, "stop")
 	t0 = time.Now()
 	termStart(t, m, "start")
 	t.Logf("%s: the new machine with sudo %v", b, time.Since(t0).Round(100*time.Millisecond))

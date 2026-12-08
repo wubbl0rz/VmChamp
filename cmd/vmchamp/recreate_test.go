@@ -96,25 +96,10 @@ func TestPlanRecreate(t *testing.T) {
 	}
 }
 
-// Without a terminal, start names the command that replaces an
-// outdated machine without asking, start --recreate (stop first if it
-// runs), and what stays; so does the hint at a newer base.
-func TestRecreateHint(t *testing.T) {
-	other := &project.Project{Name: "app", Dir: t.TempDir()}
+// The hint at a newer base of a running machine names the command that
+// rebuilds it on it: stop, then start --recreate.
+func TestNewerBaseHint(t *testing.T) {
 	scratch := project.Scratch("toy")
-	for _, c := range []struct {
-		p       *project.Project
-		running bool
-		want    string
-	}{
-		{other, false, "vmchamp start --recreate " + other.Dir + " replaces it, /work and the home stay"},
-		{other, true, "vmchamp stop " + other.Dir + " && vmchamp start --recreate " + other.Dir + " replaces it, /work and the home stay"},
-		{scratch, false, "vmchamp scratch --recreate toy replaces it, the home stays"},
-	} {
-		if got := ui.Plain(recreateHint(c.p, c.running)); got != c.want {
-			t.Errorf("%s running %v: %q, want %q", c.p.Name, c.running, got, c.want)
-		}
-	}
 	m := &engine.Machine{State: "running"}
 	if got := ui.Plain(newerBaseHint(scratch, m)); got != "a newer base is ready · vmchamp stop toy && vmchamp scratch --recreate toy rebuilds toy on it" {
 		t.Errorf("newer base, running: %q", got)

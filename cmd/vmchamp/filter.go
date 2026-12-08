@@ -38,10 +38,11 @@ import (
 var filterSubs = []string{"add", "blocked", "groups", "rm", "test"}
 
 // filterOpts are the options of filter: add's --top, --at and --for, blocked's
-// --recent, --since, --kind, --follow and --clear, test's --udp (the
+// --recent, --since, --kind, --follow, --clear and --yes, test's --udp (the
 // others take none).
 type filterOpts struct {
 	top, recent, follow, clear *bool
+	yes                        *bool
 	udp                        *bool
 	verbose                    *bool
 	at                         *int
@@ -54,7 +55,9 @@ func filterFlags() (*flag.FlagSet, filterOpts) {
 	fl := newFlags("filter")
 	var o filterOpts
 	o.at = fl.Int("at", 0, "add: insert as rule `N`")
-	o.clear = fl.Bool("clear", false, "blocked: empty the record; asks in a terminal")
+	o.clear = fl.Bool("clear", false, "blocked: empty the record; asks first")
+	o.yes = fl.Bool("yes", false, "blocked: do not ask (--clear)")
+	fl.BoolVar(o.yes, "y", false, "")
 	o.follow = fl.Bool("follow", false, "blocked: show new blocks as they happen")
 	o.kind = fl.String("kind", "", "blocked: show only refusals of `KIND`: dns, tcp, udp or icmp")
 	o.recent = fl.Bool("recent", false, "blocked: sort by last seen, not by count")
@@ -100,6 +103,9 @@ func filter(ctx context.Context, args []string) error {
 	}
 	if sub != "blocked" && (*o.recent || *o.follow || *o.clear || *o.since != 0 || *o.kind != "") {
 		commandError("filter", "--recent, --since, --kind, --follow and --clear are options of filter blocked")
+	}
+	if *o.yes && (sub != "blocked" || !*o.clear) {
+		commandError("filter", "--yes is an option of filter blocked --clear")
 	}
 	if !slices.Contains([]string{"", "add", "groups"}, sub) && *o.verbose {
 		commandError("filter", "--verbose is an option of filter, filter add and filter groups show")
@@ -176,7 +182,7 @@ func filter(ctx context.Context, args []string) error {
 // filterBlockedCmd is filter blocked [name | dir] [text]: one argument
 // is the machine if it names one (or a directory), else the text.
 func filterBlockedCmd(ctx context.Context, pos []string, o filterOpts) error {
-	bo := blockedOpts{view: blocks.View{Recent: *o.recent, Since: *o.since, Kind: *o.kind}, follow: *o.follow, clear: *o.clear}
+	bo := blockedOpts{view: blocks.View{Recent: *o.recent, Since: *o.since, Kind: *o.kind}, follow: *o.follow, clear: *o.clear, yes: *o.yes}
 	switch {
 	case bo.view.Kind != "" && !slices.Contains(blocks.Kinds, bo.view.Kind):
 		commandError("filter", "--kind %s: one of %s", bo.view.Kind, strings.Join(blocks.Kinds, ", "))

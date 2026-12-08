@@ -333,11 +333,12 @@ func renamedCandidates(dir string, gone []goneProject) []goneProject {
 // takeover is start's question in a directory with no project yet (p):
 // whether to take over a project whose directory is gone and had this
 // one's name (takeoverCandidates), as vmchamp move does. Only with one
-// such project and a terminal; else a hint names vmchamp move. With
+// such project (else a hint names vmchamp move); yes (start --yes) is the
+// answer yes, without a terminal (nor yes) an error names --yes. With
 // none of this name but exactly one gone project that a mv may have
 // renamed to this one (renamedCandidates), a hint names it. It returns
 // the project to start: the one taken over, or p.
-func takeover(ctx context.Context, env moveEnv, p *project.Project) (*project.Project, error) {
+func takeover(ctx context.Context, env moveEnv, p *project.Project, yes bool) (*project.Project, error) {
 	if p.Dir == "" || hasSettings(p) {
 		return p, nil
 	}
@@ -353,7 +354,7 @@ func takeover(ctx context.Context, env moveEnv, p *project.Project) (*project.Pr
 		}
 		return p, nil
 	}
-	if len(cands) > 1 || !env.interactive {
+	if len(cands) > 1 {
 		for _, c := range cands {
 			moveHint(c)
 		}
@@ -362,15 +363,21 @@ func takeover(ctx context.Context, env moveEnv, p *project.Project) (*project.Pr
 	c := cands[0]
 	old := project.At(c.dir)
 	old.Name = c.name
-	ok, err := env.confirm(fmt.Sprintf("%s has no project yet, but %s was at %s, %s. Take it over here (its settings, rules and home; as vmchamp move %s %s)?",
-		p.Dir, c.name, c.dir, c.gone(), shellWord(c.name), shellWord(p.Dir)))
-	if err != nil {
-		return nil, err
+	if !yes {
+		q := fmt.Sprintf("%s has no project yet, but %s was at %s, %s. Take it over here (its settings, rules and home; as vmchamp move %s %s)?",
+			p.Dir, c.name, c.dir, c.gone(), shellWord(c.name), shellWord(p.Dir))
+		if !env.interactive {
+			return nil, wouldAsk("start", q, "--yes")
+		}
+		ok, err := env.confirm(q)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return p, nil
+		}
 	}
-	if !ok {
-		return p, nil
-	}
-	to, err := moveProject(ctx, env, old, p.Dir, false)
+	to, err := moveProject(ctx, env, old, p.Dir, yes)
 	if err != nil {
 		return nil, err
 	}

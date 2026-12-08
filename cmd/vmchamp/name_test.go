@@ -37,9 +37,9 @@ func TestTakenBy(t *testing.T) {
 	}
 }
 
-// Without a terminal, rm refuses another project, a scratch machine and
-// any machine of its own, running or stopped, but goes on (keeping it)
-// for a home alone.
+// Without a terminal, rm refuses another project, a scratch machine,
+// any machine of its own, running or stopped, and a home alone too (it
+// would ask: not kept silently), naming --yes.
 func TestConfirmRm(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
@@ -73,7 +73,8 @@ func TestConfirmRm(t *testing.T) {
 		}
 	}
 	t.Chdir(kept)
-	if ok, dir, err := confirmRm(context.Background(), task, withHome, nil, false); !ok || dir != "" || err != nil {
+	if ok, dir, err := confirmRm(context.Background(), task, withHome, nil, false); ok || dir != "" || err == nil ||
+		!strings.Contains(err.Error(), "rm would ask: its home on the host goes too, "+home+". Remove it?") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("rm with a home, no terminal: %v, %q, %v", ok, dir, err)
 	}
 }

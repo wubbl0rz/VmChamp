@@ -135,7 +135,10 @@ func wrapWords(s string, n int) []string {
 // newFlags returns the flag set of command name, whose usage is the
 // command's help page.
 // shortFlags are the short names of options, "command short": long.
-var shortFlags = map[string]string{"rm y": "yes", "move y": "yes", "fork y": "yes"}
+var shortFlags = map[string]string{
+	"rm y": "yes", "move y": "yes", "fork y": "yes", "self repair y": "yes", "self uninstall y": "yes",
+	"start y": "yes", "start d": "detach", "scratch y": "yes", "scratch d": "detach", "filter y": "yes",
+}
 
 func newFlags(name string) *flag.FlagSet {
 	fl := flag.NewFlagSet(name, flag.ContinueOnError)

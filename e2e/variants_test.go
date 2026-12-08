@@ -143,7 +143,7 @@ func TestTwoEngines(t *testing.T) {
 	if st, _ := engineCmd("podman", 30*time.Second, "inspect", "--format", "{{.State.Running}}", m.vmName()); st != "false" {
 		t.Errorf("after stop the Podman container runs: %q", st)
 	}
-	out, err = m.runEnv(t, startTimeout, docker, "start")
+	out, err = m.runEnv(t, startTimeout, docker, "start", "--detach", "--yes")
 	if err != nil || !noted(out) || strings.Count(out, cfg.dockerURL) != 1 {
 		t.Fatalf("start with DOCKER_HOST at Docker: %v\n%s", err, indent(out))
 	}
@@ -229,7 +229,7 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 		}
 		// Refused, naming the dir the engine does not see; no container
 		// (below).
-		out, err := b.run(t, cmdTimeout, "start")
+		out, err := b.run(t, cmdTimeout, "start", "--detach")
 		wantRefused(t, "start without the data dir shared", out, err, filepath.Join(live.data, "vmchamp", "home"))
 		if got, _ := engineCmd("docker", time.Minute, "ps", "-a", "-q", "--filter", "name=^"+m.vmName()+"$"); got != "" {
 			t.Errorf("refused, but the engine has %s", m.vmName())
@@ -243,7 +243,7 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(m.dir, "mark"), []byte(mark+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		out, err := b.run(t, buildTimeout, "start")
+		out, err := b.run(t, buildTimeout, "start", "--detach", "--yes")
 		if err != nil {
 			t.Fatalf("start in the dev container: %v\n%s", err, indent(out))
 		}

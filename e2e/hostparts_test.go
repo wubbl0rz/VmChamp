@@ -73,7 +73,7 @@ func noMachinesStory(t *testing.T, img string) {
 	m := newMachine(t, machineOpts{backend: "docker", distro: plan.Debian, role: "hpa"})
 	b := newBox(t, m, img, boxOpts{})
 	t0 := time.Now()
-	out, err := b.run(t, cmdTimeout, "start")
+	out, err := b.run(t, cmdTimeout, "start", "--detach")
 	// ErrNoMachines is the product's own error (its text from there,
 	// not written here again).
 	wantRefused(t, "start", out, err)
@@ -131,7 +131,7 @@ func dockerOnlyStory(t *testing.T, img string) {
 		t.Fatal(err)
 	}
 	t0 := time.Now()
-	out, err := b.run(t, buildTimeout, "start")
+	out, err := b.run(t, buildTimeout, "start", "--detach", "--yes")
 	if err != nil {
 		t.Fatalf("start: %v\n%s", err, indent(out))
 	}
@@ -182,7 +182,7 @@ func builderOnlyStory(t *testing.T, img string) {
 		t.Errorf("unattended status with /dev/kvm and no engine: %+v", st)
 	}
 	t0 := time.Now()
-	tm, err := b.term(t, buildTimeout, false, "start")
+	tm, err := b.term(t, buildTimeout, false, "start", "--detach")
 	if err != nil {
 		t.Fatal(err)
 	}
