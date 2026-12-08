@@ -74,6 +74,14 @@ section after the version it tags).
 
 ### Fixed
 
+- **docker and podman on AlmaLinux 8 failed in the build**: EL 8's podman
+  needs EL 8's runc, which Docker's containerd.io replaces and refuses beside
+  it, so dnf cannot install both. start now refuses the pair on alma8 before
+  any build (`feature podman does not go with docker on alma8: …`); setup
+  locks either while the other is on there and drops podman when the Linux
+  changes to alma8 with both on. Each alone, and both on alma9 and alma10,
+  work as before. A feature's `requires` `unfit` may name `features` for
+  such a clash.
 - **Docker in AlmaLinux 10 VMs did not start**: EL 10.3's kernel has
   `xt_addrtype`, which Docker's iptables rules need, only in
   kernel-modules-extra. Where the kernel lacks it, the feature docker now

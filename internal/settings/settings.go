@@ -504,15 +504,19 @@ func (s *Settings) NoSudoConflict(groups func(feature string) []string) error {
 
 // FeatureMisfit says why one of s's features cannot be on a machine of
 // s's backend, Linux, nested and features (guest.Requires), nil if all
-// can: docker, say, is vm only; vmchamp needs docker or podman, or
-// nested. of looks a feature's up (missing ones: nothing; start says
-// so elsewhere).
+// can: docker, say, is vm only; podman does not go with docker on
+// alma8; vmchamp needs docker or podman, or nested. of looks a
+// feature's up (missing ones: nothing; start says so elsewhere).
 func (s *Settings) FeatureMisfit(of guest.Lookup) error {
 	m := s.Machine()
 	for _, n := range s.FeatureNames() {
 		r, _ := of(n)
 		if why := r.Possible(m, of); why != "" {
 			return fmt.Errorf("feature %s does not fit this machine (backend %s, linux %s): %s; turn it off, or change backend or linux, in vmchamp setup", n, s.Backend, m.Distro, why)
+		}
+		if why := r.Clash(m); why != "" {
+			// "not with docker on alma8: …": its why says the way out.
+			return fmt.Errorf("feature %s does not go %s; turn one of them off in vmchamp setup", n, strings.TrimPrefix(why, "not "))
 		}
 		if why := r.Missing(m, of); why != "" {
 			return fmt.Errorf("feature %s %s; turn on what it needs, or turn %s off, in vmchamp setup", n, why, n)

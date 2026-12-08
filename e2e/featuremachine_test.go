@@ -31,7 +31,11 @@ import (
 // in bash -i, the package manager's hook, bash updates). Where start
 // refuses podman (podmanRefused: a rootless Podman engine, alma8 in a
 // container machine) it checks the refusal, before any build, and
-// takes build and mise only. On hostSideDistro's vm the project's
+// takes build and mise only. On alma8's vm start refuses docker and
+// podman together (podman's unfit: EL 8's podman needs runc, Docker's
+// containerd.io refuses it), before any build: it checks the refusal
+// and takes podman without docker (no dockerChecks there). On
+// hostSideDistro's vm the project's
 // first filter add first (featureSuggestions: the rules file with
 // mise's suggestion).
 func TestFeatureMachine(t *testing.T) {
@@ -104,8 +108,18 @@ func featureMachineStory(t *testing.T, b string, d *plan.Distro, base *string) {
 		featureSuggestions(t, m)
 	}
 	features := []string{"build", "mise", "podman"}
-	if b == "vm" {
+	docker := b == "vm"
+	if docker {
 		features = append(features, "docker")
+	}
+	if docker && d.Name == "alma8" {
+		m.setSetting(t, "features", strings.Join(features, ","))
+		out, err := m.run(t, time.Minute, "start")
+		wantRefused(t, "start with podman and docker on alma8", out, err, "podman", "docker", "alma8")
+		if st := m.statusJSON(t); st.State != "none" {
+			t.Errorf("a machine (%s) after the refused start", st.State)
+		}
+		docker, features = false, []string{"build", "mise", "podman"}
 	}
 	podman := true
 	if why := podmanRefused(b, d); why != "" {
@@ -165,10 +179,12 @@ func featureMachineStory(t *testing.T, b string, d *plan.Distro, base *string) {
 	})
 	var vol string
 	if podman {
-		st.check("podman", func(t *testing.T) { vol = podmanChecks(t, m, b == "vm") })
+		st.check("podman", func(t *testing.T) { vol = podmanChecks(t, m, docker) })
+	}
+	if docker {
+		st.check("docker", func(t *testing.T) { dockerChecks(t, m) })
 	}
 	if b == "vm" {
-		st.check("docker", func(t *testing.T) { dockerChecks(t, m) })
 		st.check("bashrc-repair", func(t *testing.T) { bashrcRepair(t, m) })
 	}
 	st.step("rm", func(t *testing.T) {
