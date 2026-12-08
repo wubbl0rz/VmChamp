@@ -21,4 +21,8 @@ One page per command: its `--help` output, then the details.
 - [unattended](unattended.md): print JSON for programs (agents, scripts, CI)
 - [fork](fork.md) (experimental): copy the project to another host over ssh
 
+Also:
+
+- [environment](environment.md): the environment variables vmchamp reads
+
 The Usage blocks are generated: run `go test ./cmd/vmchamp -run TestGuideUsage -update` after changing a --help text.

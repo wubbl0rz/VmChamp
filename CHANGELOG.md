@@ -8,6 +8,7 @@ section after the version it tags).
 
 ### New
 
+- **Guide page of the environment variables** (guide/environment.md).
 - **`vmchamp move NAME NEWDIR`** moves a project's directory on this host
   and what vmchamp keeps of it by its path (settings, network rules, the
   home, logs), so a moved project keeps its home and name. A stopped
