@@ -8,6 +8,15 @@ section after the version it tags).
 
 ### New
 
+- **`vmchamp completion --install [shell]`** sets up the shell completion
+  for your shell (`$SHELL`) or the one given: a small loader that runs
+  `vmchamp completion <shell>` of the vmchamp in PATH, so an upgrade needs
+  nothing. bash: a bash-completion file, fish: its completions dir, zsh:
+  `_vmchamp` in a dir of its fpath that is yours, else a marked block in
+  `.zshrc` (before a top-level `exec`/`return`; a linked `.zshrc` is left,
+  with the lines to add). It never replaces a file of yours; again changes
+  nothing. `--uninstall` and `vmchamp self uninstall` remove it, the rest
+  of `.zshrc` as it was.
 - **Slow package mirrors show**: a base's build and the builder's bootstrap
   warn once when packages come at under 200 KB/s for 20 seconds or more,
   naming the mirror (`warning: deb.debian.org gives 80 KB/s; the build may

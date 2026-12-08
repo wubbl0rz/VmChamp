@@ -33,6 +33,8 @@ chmod +x ~/.local/bin/vmchamp
 
 If `vmchamp` is not found, add `~/.local/bin` to your `PATH`.
 
+Shell completion (bash, zsh, fish): `vmchamp completion --install`.
+
 Later updates (with signature check): `vmchamp self upgrade`.
 
 You can verify the release with minisign2 if you want. `SHA256SUMS` is signed (`SHA256SUMS.minisig2`) with this key:

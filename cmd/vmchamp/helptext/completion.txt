@@ -1,4 +1,27 @@
 # Installing it
+    vmchamp completion --install         for your shell ($SHELL)
+    vmchamp completion --install zsh     for the shell given
+
+It installs a few lines that run vmchamp completion of the vmchamp in
+PATH each time the shell loads them, so an upgrade needs nothing
+more. Where they go:
+    bash  ~/.local/share/bash-completion/completions/vmchamp, which
+          bash-completion loads (it must be installed)
+    fish  ~/.config/fish/completions/vmchamp.fish
+    zsh   _vmchamp in a dir of zsh's fpath that is yours (as
+          ~/.zfunc), if zsh has one and runs compinit; else a few
+          lines at the end of ~/.zshrc, before a line that ends it
+          (exec, return). A .zshrc that is a link (a dotfiles repo)
+          it leaves: it prints the lines to add there.
+It honours XDG_DATA_HOME, XDG_CONFIG_HOME and ZDOTDIR. A new shell
+loads it. It never replaces a file it did not install; installing
+again changes nothing.
+
+    vmchamp completion --uninstall [shell]
+removes what --install installed, and nothing else of .zshrc.
+vmchamp self uninstall removes it too.
+
+By hand instead:
 bash, in ~/.bashrc:
     source <(vmchamp completion bash)
 

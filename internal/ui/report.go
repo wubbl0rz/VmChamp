@@ -16,16 +16,19 @@ const (
 	KindError   = "error"
 	KindWarning = "warning"
 	KindHint    = "hint"
+	KindNote    = "note"
 )
 
 // Tag is the tag a problem's line starts with, git-style and coloured:
-// "error:" red, "warning:" yellow, "hint:" dim.
+// "error:" red, "warning:" yellow, "hint:" and "note:" dim.
 func Tag(kind string) string {
 	switch kind {
 	case KindError:
 		return paint(bold+red, "error:")
 	case KindWarning:
 		return paint(bold+yellow, "warning:")
+	case KindNote:
+		return paint(dim, "note:")
 	}
 	return paint(dim, "hint:")
 }

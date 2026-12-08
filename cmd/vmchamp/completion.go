@@ -245,6 +245,9 @@ func commandFlags(name string) *flag.FlagSet {
 	case "skill":
 		fl, _ := skillFlags()
 		return fl
+	case "completion":
+		fl, _, _ := completionFlags()
+		return fl
 	case "self":
 		// Its commands', all in one (a name once).
 		fl := newFlags("self")
@@ -260,20 +263,52 @@ func commandFlags(name string) *flag.FlagSet {
 	return newFlags(name)
 }
 
-// completion prints the completion script for the shell it is given.
-func completion(_ context.Context, args []string) error {
-	fl := newFlags("completion")
-	parseFlags(fl, args)
+// completionFlags returns the flag set of completion and its
+// --install and --uninstall.
+func completionFlags() (fl *flag.FlagSet, install, uninstall *bool) {
+	fl = newFlags("completion")
+	install = fl.Bool("install", false, "install the completion for your shell ($SHELL), or the one\ngiven, so that each new shell loads it")
+	uninstall = fl.Bool("uninstall", false, "remove what --install installed")
+	return fl, install, uninstall
+}
+
+// completion prints the completion script for the shell it is given,
+// or installs or uninstalls it (compInstall, compUninstall).
+func completion(ctx context.Context, args []string) error {
+	fl, install, uninstall := completionFlags()
+	args = parseInterspersed(fl, args)
 	shells := strings.Join(slices.Sorted(maps.Keys(compShells)), ", ")
 	switch {
-	case fl.NArg() == 0:
+	case *install && *uninstall:
+		commandError(fl.Name(), "--install or --uninstall, not both")
+	case len(args) == 0 && !*install && !*uninstall:
 		commandError(fl.Name(), "which shell? One of %s", shells)
-	case fl.NArg() > 1:
-		commandError(fl.Name(), "unexpected arguments %q", fl.Args()[1:])
+	case len(args) > 1:
+		commandError(fl.Name(), "unexpected arguments %q", args[1:])
 	}
-	gen, ok := compShells[fl.Arg(0)]
+	var shell string
+	if len(args) == 1 {
+		shell = args[0]
+	} else {
+		sh, err := detectShell()
+		if err != nil {
+			commandError(fl.Name(), "%s", err)
+		}
+		shell = sh
+	}
+	gen, ok := compShells[shell]
 	if !ok {
-		commandError(fl.Name(), "unknown shell %q, one of %s", fl.Arg(0), shells)
+		commandError(fl.Name(), "unknown shell %q, one of %s", shell, shells)
+	}
+	if *install || *uninstall {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		if *install {
+			return compInstall(ctx, os.Stdout, home, shell)
+		}
+		return compUninstall(ctx, os.Stdout, home, shell)
 	}
 	return gen(os.Stdout, compCommands())
 }
