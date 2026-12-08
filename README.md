@@ -1,5 +1,5 @@
 <div align="center" width="100%">
-    <img src="assets/logo.png" width="150" />
+    <img src="https://raw.githubusercontent.com/wubbl0rz/assets/master/vmchamp/cutekatzer.png" width="350" />
 </div>
 
 <div align="center" width="100%">
@@ -13,7 +13,7 @@
 
 <p align="center">
     <br>
-    <img src="assets/demo.gif" alt="vmchamp demo: vmchamp start in a project dir, ready in under a second, inside the machine with the project in /work" width="100%" />
+    <img src="https://raw.githubusercontent.com/wubbl0rz/assets/master/vmchamp/demo.gif" alt="vmchamp demo: vmchamp start in a project dir, ready in under a second, inside the machine with the project in /work" width="100%" />
 </p>
 
 ## Prerequisites
