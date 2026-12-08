@@ -34,9 +34,6 @@ type compCommand struct {
 	// scripts then run names with the words after the command
 	// (givenNamesCommand), so a name given already is not offered again.
 	multi bool
-	// optsAfter: its options also after the positionals (network
-	// internet --for 10m); else zsh and fish offer them only before.
-	optsAfter bool
 	// descs: descriptions of candidates in args and of option values,
 	// shown by every shell (bash: see bashCompletion).
 	descs map[string]string
@@ -142,6 +139,9 @@ func compCommands() []compCommand {
 			// stop takes a dir too, but only a machine can stop.
 			c.target, c.names = d.name != "stop", machineNames
 			c.multi = strings.HasSuffix(u, "...")
+		case strings.Contains(u, " (NAME | DIR) "):
+			// move: the project first; what follows is not completed.
+			c.target, c.names = true, machineNames
 		case strings.HasSuffix(u, " [NAME]"):
 			c.names = scratchNames
 		}
@@ -149,7 +149,6 @@ func compCommands() []compCommand {
 			// The mode or the machine: only the first word is completed.
 			c.args, c.target, c.names = networkModes, true, machineNames
 			c.descs = maps.Clone(networkModeDescs)
-			c.optsAfter = true
 			for i := range c.flags {
 				if c.flags[i].name == "for" {
 					c.flags[i].values = networkForValues
