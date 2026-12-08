@@ -307,18 +307,40 @@ func TestTakeoverDoubt(t *testing.T) {
 	}
 }
 
-// A plain mv that renamed the dir too (app2 → app3): no question, but
-// with exactly one project gone (any name) a hint names vmchamp move.
+// A plain mv that renamed the dir too (app → app3): no question, but
+// with exactly one gone project in the same parent and of a similar
+// name (renamedCandidates) a hint names vmchamp move.
 func TestTakeoverRenamedHint(t *testing.T) {
 	p, src := moveSetup(t)
 	saveAs(t, &project.Project{Dir: p.Dir, Name: "app"})
+	// Gone too, but neither in the same parent nor of a similar name:
+	// not counted.
+	saveAs(t, &project.Project{Dir: filepath.Join(src, "gone/other"), Name: "other"})
 	defer func(f func(string) string) { mayOnlyLookGone = f }(mayOnlyLookGone)
 	mayOnlyLookGone = func(string) string { return "" }
-	newDir := filepath.Join(src, "renamed")
-	if err := os.Rename(p.Dir, newDir); err != nil {
-		t.Fatal(err)
+	cur := p.Dir
+	mvTo := func(dir string) *project.Project {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(cur, dir); err != nil {
+			t.Fatal(err)
+		}
+		cur = dir
+		return project.At(dir)
 	}
-	here := project.At(newDir)
+	noHint := func(what string, here *project.Project) {
+		t.Helper()
+		f := &fakeMove{interactive: true, answer: true}
+		if got, err := takeover(context.Background(), f.env(), here); err != nil || got != here || f.out.Len() > 0 || len(f.asked) > 0 {
+			t.Errorf("%s: %v %v, asked %v, out %q", what, got, err, f.asked, f.out.String())
+		}
+	}
+
+	// Same parent, similar name: the hint.
+	newDir := filepath.Join(src, "old/app3")
+	here := mvTo(newDir)
 	want := "hint: app was at " + p.Dir + ", which is gone: vmchamp move app " + newDir + " takes it over here\n"
 	for _, interactive := range []bool{false, true} {
 		f := &fakeMove{interactive: interactive, answer: true}
@@ -327,12 +349,14 @@ func TestTakeoverRenamedHint(t *testing.T) {
 			t.Errorf("interactive %v: %v %v, asked %v, out %q", interactive, got, err, f.asked, f.out.String())
 		}
 	}
-	// Two projects gone, neither of this name: no hint (which one?).
-	saveAs(t, &project.Project{Dir: filepath.Join(src, "gone/other"), Name: "other"})
-	f := &fakeMove{interactive: true, answer: true}
-	if _, err := takeover(context.Background(), f.env(), here); err != nil || f.out.Len() > 0 || len(f.asked) > 0 {
-		t.Errorf("two gone: %v, asked %v, out %q", err, f.asked, f.out.String())
-	}
+	// Another parent (an unrelated mkdir elsewhere): none.
+	noHint("other parent", mvTo(filepath.Join(src, "new/app3")))
+	// Same parent, an unrelated name: none.
+	noHint("unrelated name", mvTo(filepath.Join(src, "old/shop")))
+	// Two that pass (app and app2 for app3): none (which one?).
+	here = mvTo(newDir)
+	saveAs(t, &project.Project{Dir: filepath.Join(src, "old/app2"), Name: "app2"})
+	noHint("two similar", here)
 }
 
 // Two gone projects of this name: no question, a hint for each.
