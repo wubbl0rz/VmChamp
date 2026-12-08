@@ -78,8 +78,9 @@ func setup(ctx context.Context, args []string) error {
 	}
 	// Another engine than the machine is on: asked now, start would
 	// not find it there.
-	// KEY=VALUE without a terminal: start says it then.
-	if ms, _, _ := installedMachines(ctx); otherEngineMachine(p, s, ms) != nil && (pairs == nil || ui.Interactive()) {
+	// KEY=VALUE asks nothing, with a terminal or without: start asks
+	// it then.
+	if ms, _, _ := installedMachines(ctx); pairs == nil && otherEngineMachine(p, s, ms) != nil {
 		path, err := p.SettingsFile()
 		if err != nil {
 			return err

@@ -1,7 +1,7 @@
 # Environment variables
 
 The variables vmchamp reads. None is needed: without them vmchamp uses its
-defaults and the settings of `vmchamp self config`.
+defaults and the settings of `vmchamp self config` (`~/.config/vmchamp/config.toml`).
 
 ## For users
 
