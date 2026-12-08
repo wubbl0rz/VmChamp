@@ -72,11 +72,9 @@ _vmchamp() {
 			fmt.Fprintf(&b, "          _vmchamp_dynamic %s && ret=0\n          ;;\n", dynamicCommand(c.dynamic))
 			continue
 		}
-		if c.optsAfter {
-			b.WriteString("          _arguments \\\n")
-		} else {
-			b.WriteString("          _arguments -A '-*' \\\n")
-		}
+		// Options go anywhere, also after the positionals (logs app
+		// --follow; parseInterspersed): no -A.
+		b.WriteString("          _arguments \\\n")
 		b.WriteString("            '(- *)--help[show help]'")
 		for _, f := range c.flags {
 			spec := "--" + f.name

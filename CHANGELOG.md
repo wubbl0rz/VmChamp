@@ -172,6 +172,9 @@ section after the version it tags).
 
 ### Fixed
 
+- **Options after the machine name** (`vmchamp logs app --follow`): every
+  command takes them now, and zsh and fish complete them there
+  (`vmchamp logs app -<Tab>` offered nothing in zsh).
 - **Ctrl+C while a VM boots ends at once** (it waited 10 s for the
   half-booted VM to power off while the timer kept counting). A first
   start cancelled this way leaves no half-made machine; the next start

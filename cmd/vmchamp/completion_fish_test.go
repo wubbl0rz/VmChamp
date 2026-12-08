@@ -96,10 +96,10 @@ func TestFishReal(t *testing.T) {
 		{"vmchamp up --cpus 4 --", "--rebuild", "--cpus"},
 		{"vmchamp help ", "completion\tprint a completion script", "--help"},
 		{"vmchamp help up ", "", "up"},
-		{"vmchamp help up --", "", "--"},
+		{"vmchamp help up --", "--help", ""}, // options after it too
 		{"vmchamp completion ", "fish", ""},
 		{"vmchamp completion zsh ", "", "bash"},
-		{"vmchamp completion zsh --", "", "--"},
+		{"vmchamp completion zsh --", "--help", ""},
 	}
 	var lines []string
 	for _, c := range cases {
@@ -120,8 +120,11 @@ func TestFishCompletionValues(t *testing.T) {
 	}
 	out := b.String()
 	cond := `'__vmchamp_using \'conf\'; and not __fish_contains_opt help; and not __fish_seen_subcommand_from \'user\' \'edit\'`
+	// Options also after the positional (conf user --set).
+	optCond := `'__vmchamp_using \'conf\'; and not __fish_contains_opt help`
 	for _, want := range []string{
-		cond + `; and begin; not __fish_contains_opt \'set\'; or __fish_prev_arg_in \'--set\'; end' -l 'set' -r -f -a '(printf \'%s\\\\t%s\\\\n\' \'user\' \'the name of the user in every machine\')' -d 'set it'`,
+		"complete -c vmchamp -n " + optCond + `' -l help -d 'show help'`,
+		optCond + `; and begin; not __fish_contains_opt \'set\'; or __fish_prev_arg_in \'--set\'; end' -l 'set' -r -f -a '(printf \'%s\\\\t%s\\\\n\' \'user\' \'the name of the user in every machine\')' -d 'set it'`,
 		"complete -c vmchamp -n " + cond + `' -a user -d 'the name of the user in every machine'`,
 		"complete -c vmchamp -n " + cond + `' -a edit -d 'open the file in the editor'`,
 	} {

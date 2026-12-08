@@ -155,7 +155,7 @@ func TestZshReal(t *testing.T) {
 		{"vmchamp help ", "completion", "--help"},
 		{"vmchamp help up ", "", "up"},
 		{"vmchamp completion ", "fish", ""},
-		{"vmchamp completion zsh --", "", "--"},
+		{"vmchamp completion zsh --", "--help", ""}, // options after it too
 	}
 	var lines []string
 	for _, c := range cases {

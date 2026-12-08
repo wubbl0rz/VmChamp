@@ -53,10 +53,9 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 		if len(args) > 0 {
 			cond += "; and not __fish_seen_subcommand_from " + strings.Join(args, " ")
 		}
-		if !c.optsAfter {
-			optCond = cond
-		}
-		fmt.Fprintf(&b, "complete -c vmchamp -n %s -l help -d 'show help'\n", fishQuote(cond))
+		// Options go anywhere, also after the positionals (logs app
+		// --follow; parseInterspersed).
+		fmt.Fprintf(&b, "complete -c vmchamp -n %s -l help -d 'show help'\n", fishQuote(optCond))
 		for _, f := range c.flags {
 			// An option given already is not offered again.
 			cond := optCond
