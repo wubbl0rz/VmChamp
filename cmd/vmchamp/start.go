@@ -92,7 +92,7 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 // a new one, with a random name without one.
 func scratch(ctx context.Context, args []string) error {
 	fl := startFlags("scratch")
-	parseFlags(fl, args)
+	parseInterspersed(fl, args)
 	if fl.NArg() > 1 {
 		commandError(fl.Name(), "unexpected arguments %q", fl.Args()[1:])
 	}

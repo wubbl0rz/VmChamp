@@ -11,19 +11,18 @@ import (
 )
 
 // parseInterspersed parses fl's options anywhere among args (until --)
-// and returns the other arguments: filter add app --top allow x,
-// features test build --vm.
+// and returns the other arguments, which fl.Args() is then too: filter
+// add app --top allow x, features test build --vm, logs app --follow.
 func parseInterspersed(fl *flag.FlagSet, args []string) []string {
 	var pos []string
 	for {
 		parseFlags(fl, args)
 		rest := fl.Args()
-		if len(rest) == 0 {
-			return pos
-		}
 		// fl stops at a positional, or right after a "--" (all positional).
-		if i := len(args) - len(rest); i > 0 && args[i-1] == "--" {
-			return append(pos, rest...)
+		if i := len(args) - len(rest); len(rest) == 0 || i > 0 && args[i-1] == "--" {
+			pos = append(pos, rest...)
+			fl.Parse(append([]string{"--"}, pos...)) // only sets fl.Args()
+			return pos
 		}
 		pos, args = append(pos, rest[0]), rest[1:]
 	}

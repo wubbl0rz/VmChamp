@@ -177,7 +177,7 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 // gone (rmLeftovers).
 func rm(ctx context.Context, args []string) error {
 	fl, all, leftovers, force, yes := rmFlags()
-	parseFlags(fl, args)
+	parseInterspersed(fl, args)
 	if *all && fl.NArg() > 0 || *leftovers && fl.NArg() > 1 {
 		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
 	}

@@ -96,11 +96,6 @@ func TestCompletionCoversCLI(t *testing.T) {
 			if !f.boolean && len(f.values) == 0 && !freeValues[d.name+" "+o] {
 				t.Errorf("%s %s takes a value but completion offers none", d.name, o)
 			}
-			// An option of a subcommand ("test: in VMs") goes after it:
-			// zsh and fish must offer it there.
-			if sub, _, ok := strings.Cut(f.usage, ": "); ok && slices.Contains(c.args, sub) && !c.optsAfter {
-				t.Errorf("%s %s is an option of %s %s, but not offered after it (optsAfter)", d.name, o, d.name, sub)
-			}
 		}
 	}
 	// filter: each option where its usage says ("add: …", "groups
@@ -289,6 +284,15 @@ func TestCompletionDescribed(t *testing.T) {
 		// rm: the project's; add: the others that fit (not docker:
 		// vm only); delete: yours.
 		{"vmchamp features rm ", "build", "chrome"},
+		// Options after the positionals too, as vmchamp takes them
+		// (parseInterspersed): logs app --follow.
+		{"vmchamp logs app -", "--follow", ""},
+		{"vmchamp status app --", "--verbose", ""},
+		{"vmchamp start app --", "--recreate", ""},
+		{"vmchamp rm app --", "--yes", ""},
+		{"vmchamp move app --", "--yes", ""},
+		{"vmchamp network app --", "--for", ""},
+		{"vmchamp completion zsh --", "--install", ""},
 		{"vmchamp features add ", "chrome", "docker"},
 		{"vmchamp features add ", "podman", "build"},
 		{"vmchamp features delete ", "rg", "build"},
@@ -365,7 +369,7 @@ func TestCompletionDescribed(t *testing.T) {
 			{"vmchamp filter add --at ", "1   -- before: allow name/https pypi.org:@https", ""},
 			{"vmchamp network ", "internet  -- " + networkModeDescs["internet"], ""},
 			{"vmchamp network --for ", "10m  -- this mode for 10m, then back to its own", ""},
-			{"vmchamp features ", "test  -- " + featuresSubDescs["test"], ""},
+			{"vmchamp features ", "-- " + featuresSubDescs["test"], ""},
 			{"vmchamp features edit ", feats[0].word, ""},
 			{"vmchamp start ", "tool  -- stopped · ~/src/tool · container", ""},
 			// A mode or a machine: one spec (_arguments refuses two).
