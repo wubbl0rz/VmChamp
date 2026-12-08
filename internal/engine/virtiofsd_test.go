@@ -53,7 +53,7 @@ func TestAppArmorProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "# Lets vmchamp's virtiofsd make the user namespace of its sandbox,\n" +
-		"# nothing else changes for it. Made by vmchamp apparmor-profile.\n" +
+		"# nothing else changes for it. Written by vmchamp.\n" +
 		"abi <abi/4.0>,\n" +
 		"include <tunables/global>\n" +
 		"profile vmchamp-virtiofsd \"" + real + "/vmassets/*/virtiofsd\" flags=(unconfined) {\n" +
@@ -88,11 +88,12 @@ func TestAppArmorProfile(t *testing.T) {
 // The status line's fix is one line; the error's has the one-liner on a
 // line of its own.
 func TestUsernsFix(t *testing.T) {
-	if strings.Contains(UsernsFixLine(), "\n") || !strings.Contains(UsernsFixLine(), AppArmorOneLiner) || !strings.Contains(UsernsFixLine(), ConfineCommand) {
+	t.Setenv("VMCHAMP_DIR", "/v")
+	if strings.Contains(UsernsFixLine(), "\n") || !strings.Contains(UsernsFixLine(), AppArmorInstallLine()) || !strings.Contains(UsernsFixLine(), ConfineCommand) {
 		t.Errorf("line: %q", UsernsFixLine())
 	}
-	if AppArmorOneLiner != "vmchamp apparmor-profile | sudo tee /etc/apparmor.d/vmchamp-virtiofsd >/dev/null && sudo apparmor_parser -r /etc/apparmor.d/vmchamp-virtiofsd" {
-		t.Errorf("one-liner: %s", AppArmorOneLiner)
+	if l := AppArmorInstallLine(); !strings.HasPrefix(l, "sudo cp /v/") || !strings.HasSuffix(l, "/vmchamp-virtiofsd.apparmor /etc/apparmor.d/vmchamp-virtiofsd && sudo apparmor_parser -r /etc/apparmor.d/vmchamp-virtiofsd") || strings.Contains(l, "vmchamp apparmor-profile") {
+		t.Errorf("install line: %s", l)
 	}
 	for _, s := range []string{UsernsFix(), UsernsFixLine(), UsernsProblem(UsernsCheck{State: UsernsBlocked}), UsernsProblem(UsernsCheck{State: UsernsUnknown})} {
 		if strings.Contains(strings.ToLower(s), "human") {

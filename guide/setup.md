@@ -74,7 +74,7 @@ from `docker.io/cachyos`. On vm, Fedora and AlmaLinux run SELinux enforcing.
 A QEMU VM with the distro's own kernel, the default where possible. It needs
 `/dev/kvm` and an x86-64 host, no Docker or Podman; QEMU and virtiofsd are
 built into vmchamp. Base disks are made in a builder VM. Where AppArmor
-restricts user namespaces, see [apparmor-profile](apparmor-profile.md).
+restricts user namespaces, see [AppArmor and virtiofsd](self.md#apparmor-and-virtiofsd).
 
 ### Backend container
 

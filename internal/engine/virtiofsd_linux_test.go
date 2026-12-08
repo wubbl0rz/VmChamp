@@ -62,7 +62,7 @@ func TestVirtiofsdReadyBlocked(t *testing.T) {
 	msg := err.Error()
 	for _, want := range []string{
 		"vm machines cannot start here: AppArmor refuses virtiofsd (it serves /work and the home) the user namespace of its sandbox (kernel.apparmor_restrict_unprivileged_userns=1, the default since Ubuntu 23.10) (virtiofsd: Error entering sandbox: CleanMount(MountSlave(",
-		"vmchamp apparmor-profile | sudo tee /etc/apparmor.d/vmchamp-virtiofsd >/dev/null && sudo apparmor_parser -r /etc/apparmor.d/vmchamp-virtiofsd",
+		AppArmorInstallLine(),
 		"vmchamp self config virtiofsd_sandbox confine",
 		"not recommended: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0",
 	} {

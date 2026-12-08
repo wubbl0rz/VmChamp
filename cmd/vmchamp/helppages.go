@@ -530,15 +530,6 @@ rules, errors and warnings. Read-only.`,
 			"vmchamp unattended self status",
 		},
 	},
-	"apparmor-profile": {
-		usage: []string{"apparmor-profile"},
-		about: `Print the AppArmor profile that lets vmchamp's virtiofsd sandbox itself
-where AppArmor restricts user namespaces (e.g. Ubuntu 23.10 and later).`,
-		examples: []string{
-			"vmchamp apparmor-profile | sudo tee /etc/apparmor.d/vmchamp-virtiofsd",
-			"sudo apparmor_parser -r /etc/apparmor.d/vmchamp-virtiofsd",
-		},
-	},
 	"fork": {
 		usage: []string{"fork [options] (NAME | DIR) [USER@]HOST:DIR"},
 		about: `Copy the project to another host over ssh: directory, home, settings,

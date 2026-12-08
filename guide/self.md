@@ -145,11 +145,11 @@ machine commands fail.
 
 virtiofsd's `namespace` sandbox makes a user namespace. Ubuntu 23.10 and later
 restrict those through AppArmor, so virtiofsd needs a profile there.
-`vmchamp start` and `vmchamp status` say when. `vmchamp apparmor-profile`
-prints the profile; install it once with:
+`vmchamp start` and `vmchamp self status` say when, and write the profile
+to vmchamp's cache. Install it once with the line they show:
 
 ```sh
-vmchamp apparmor-profile | sudo tee /etc/apparmor.d/vmchamp-virtiofsd >/dev/null && sudo apparmor_parser -r /etc/apparmor.d/vmchamp-virtiofsd
+sudo cp ~/.cache/vmchamp/vmchamp-virtiofsd.apparmor /etc/apparmor.d/vmchamp-virtiofsd && sudo apparmor_parser -r /etc/apparmor.d/vmchamp-virtiofsd
 ```
 
 Run it again after moving vmchamp's cache directory. Without root, use

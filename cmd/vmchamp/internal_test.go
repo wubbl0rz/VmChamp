@@ -96,10 +96,11 @@ func TestHiddenCommands(t *testing.T) {
 			}
 		}
 	}
-	// apparmor-profile stays top level, with its own page; what bridge
-	// gives the machine (vmchamp-open) is on start's.
-	if _, ok := findDoc("apparmor-profile"); !ok {
-		t.Error("apparmor-profile has no help page")
+	// apparmor-profile is gone (start and self status write the profile
+	// to the cache); what bridge gives the machine (vmchamp-open) is on
+	// start's page.
+	if _, ok := findDoc("apparmor-profile"); ok {
+		t.Error("apparmor-profile still has a help page")
 	}
 	if b, _ := os.ReadFile(filepath.Join(guideDir, "start.md")); !strings.Contains(string(b), "vmchamp-open") {
 		t.Error("guide/start.md says nothing about vmchamp-open")

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/config"
+	"github.com/wubbl0rz/VmChamp/internal/shq"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
@@ -153,9 +154,59 @@ func UsernsProblem(c UsernsCheck) string {
 	return s
 }
 
-// AppArmorOneLiner installs the profile vmchamp prints (it asks for the
-// password of sudo).
-var AppArmorOneLiner = "vmchamp apparmor-profile | sudo tee " + AppArmorProfileFile + " >/dev/null && sudo apparmor_parser -r " + AppArmorProfileFile
+// AppArmorInstallLine installs the profile vmchamp wrote to its cache
+// (WriteAppArmorProfile); sudo asks for the password.
+func AppArmorInstallLine() string {
+	p, err := appArmorCopyPath()
+	if err != nil {
+		p = AppArmorProfileName + ".apparmor"
+	}
+	return "sudo cp " + shellPath(p) + " " + AppArmorProfileFile + " && sudo apparmor_parser -r " + AppArmorProfileFile
+}
+
+// shellPath is p for a shell line: ~/ for the home, quoted only if it
+// must be.
+func shellPath(p string) string {
+	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home+"/") && plainShellRe.MatchString(p[len(home):]) {
+		return "~" + p[len(home):]
+	}
+	if plainShellRe.MatchString(p) {
+		return p
+	}
+	return shq.Quote(p)
+}
+
+// plainShellRe is a path a shell takes as is.
+var plainShellRe = regexp.MustCompile(`^[A-Za-z0-9._/+=:@,-]+$`)
+
+// appArmorCopyPath is where vmchamp writes the profile for the user to
+// install: in its cache, next to the vm tools.
+func appArmorCopyPath() (string, error) {
+	cache, err := CacheRoot()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cache, AppArmorProfileName+".apparmor"), nil
+}
+
+// WriteAppArmorProfile writes the profile (AppArmorProfile) to the cache
+// for AppArmorInstallLine. Best effort: without virtiofsd there is no
+// profile yet, and the line then fails on the missing file.
+func WriteAppArmorProfile() {
+	s, err := AppArmorProfile()
+	if err != nil {
+		return
+	}
+	if p, err := appArmorCopyPath(); err == nil {
+		os.WriteFile(p, []byte(s), 0o644)
+	}
+}
+
+// appArmorHint writes the profile and returns the line that installs it.
+func appArmorHint() string {
+	WriteAppArmorProfile()
+	return AppArmorInstallLine()
+}
 
 // ConfineCommand sets the weaker sandbox.
 var ConfineCommand = "vmchamp self config virtiofsd_sandbox " + config.VirtiofsdConfine
@@ -167,7 +218,7 @@ const sysctlNote = "not recommended: sudo sysctl " + usernsSysctl + "=0 lifts th
 // the weaker sandbox, and (not recommended) the sysctl.
 func UsernsFix() string {
 	return "allow it to vmchamp's virtiofsd only, with an AppArmor profile (once; sudo asks for your password):\n" +
-		"  " + ui.Cyan(AppArmorOneLiner) + "\n" +
+		"  " + ui.Cyan(appArmorHint()) + "\n" +
 		"or, without root, a weaker sandbox for virtiofsd (Landlock and seccomp, no namespaces):\n" +
 		"  " + ui.Cyan(ConfineCommand) + "\n" +
 		sysctlNote
@@ -175,7 +226,7 @@ func UsernsFix() string {
 
 // UsernsFixLine is UsernsFix in one line, for status.
 func UsernsFixLine() string {
-	return "allow it to vmchamp's virtiofsd only, with an AppArmor profile (once, with sudo): " + AppArmorOneLiner +
+	return "allow it to vmchamp's virtiofsd only, with an AppArmor profile (once, with sudo): " + appArmorHint() +
 		"; or, without root, a weaker sandbox for virtiofsd (Landlock and seccomp, no namespaces): " + ConfineCommand +
 		"; " + sysctlNote
 }
@@ -227,7 +278,7 @@ func appArmorProfileFor(bin, base string) (string, error) {
 // appArmorProfileText is the profile for the path (a glob) of virtiofsd.
 func appArmorProfileText(path string) string {
 	return "# Lets vmchamp's virtiofsd make the user namespace of its sandbox,\n" +
-		"# nothing else changes for it. Made by vmchamp apparmor-profile.\n" +
+		"# nothing else changes for it. Written by vmchamp.\n" +
 		"abi <abi/4.0>,\n" +
 		"include <tunables/global>\n" +
 		"profile " + AppArmorProfileName + " \"" + path + "\" flags=(unconfined) {\n" +

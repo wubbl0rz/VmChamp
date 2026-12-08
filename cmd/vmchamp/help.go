@@ -41,11 +41,9 @@ var docs = []doc{
 }
 
 // hiddenDocs are the commands with pages of their own that are not in
-// the overview nor in the shell completion: unattended is for programs,
-// apparmor-profile is named by start and status when it is needed.
+// the overview nor in the shell completion: unattended is for programs.
 var hiddenDocs = []doc{
 	{"unattended", "print JSON for programs (agents, scripts, CI)"},
-	{"apparmor-profile", "print the AppArmor profile for vmchamp's virtiofsd"},
 	{"fork", "copy the project to another host over ssh"},
 }
 

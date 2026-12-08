@@ -19,7 +19,6 @@ One page per command: its `--help` output, then the details.
 - [skill](skill.md): print the skill that teaches AI agents to use vmchamp
 - [completion](completion.md): install or print shell completion (bash, zsh or fish)
 - [unattended](unattended.md): print JSON for programs (agents, scripts, CI)
-- [apparmor-profile](apparmor-profile.md): print the AppArmor profile for vmchamp's virtiofsd
 - [fork](fork.md): copy the project to another host over ssh
 
 The Usage blocks are generated: run `go test ./cmd/vmchamp -run TestGuideUsage -update` after changing a --help text.

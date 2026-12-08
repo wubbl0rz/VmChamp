@@ -68,6 +68,10 @@ section after the version it tags).
   descriptions, one-line options, UPPERCASE placeholders, 1–3 examples,
   at most 20 lines. `filter add --help` shows the rule syntax. New feature
   files link guide/features.md.
+- **`vmchamp apparmor-profile` is gone**: where AppArmor blocks virtiofsd
+  (Ubuntu 23.10 and later), `vmchamp start` and `vmchamp self status`
+  write the profile to vmchamp's cache and show the `sudo cp …` line that
+  installs it.
 - **`vmchamp setup` always shows the engine of a container machine**: an
   `engine` row lists the engines that answer on the host (Docker, rootless
   Podman, the one `DOCKER_HOST` names), the recorded one chosen; engines

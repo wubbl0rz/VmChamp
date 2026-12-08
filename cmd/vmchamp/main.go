@@ -82,8 +82,6 @@ func main() {
 		"completion": completion,
 		"skill":      runSkill,
 		"unattended": unattended, // for programs: only its own help page
-		// only its own help page: start and status print the line
-		"apparmor-profile": runAppArmorProfile,
 		// hidden for now: only its own help page
 		"fork": forkCmd,
 		// hidden, not in docs: vmchamp's own commands (internalCommands),
