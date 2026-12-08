@@ -46,10 +46,11 @@ section after the version it tags).
   greeting use darker colours on light terminals. The machine never asks
   the terminal: the theme comes from the settings, `VMCHAMP_THEME`, or what
   `vmchamp start` saw on the host.
-- **The login greeting in vmchamp's colours**: fastfetch's title and line
-  run from orange to gold, the colours of the cat in the logo, the keys
-  back from gold to orange (so the last one does not meet the gold
-  prompt of a filtered machine), on every distro. Your own fastfetch config always wins.
+- **The login greeting in vmchamp's look**: vmchamp's cup with a 1 instead
+  of the distro's logo, the title and its line from orange to gold (the
+  colours of the cat in the logo), and three short facts: OS, memory,
+  disk, their keys from gold to orange. The same on every distro. Your own
+  fastfetch config always wins.
 - **`vmchamp setup` has an advanced section**; it stops at the ends
   instead of wrapping around.
 - **`vmchamp setup` says what each size gives**: the size row's help
