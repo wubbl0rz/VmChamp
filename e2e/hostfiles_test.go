@@ -55,13 +55,13 @@ func TestHostFiles(t *testing.T) {
 
 	st.check("config dir modes (HF-4)", func(t *testing.T) {
 		fresh := filepath.Join(live.root, "hf-config")
-		out, err := m.runEnv(t, cmdTimeout, []string{"XDG_CONFIG_HOME=" + fresh}, "self", "config", "user", "champ")
+		out, err := m.runEnv(t, cmdTimeout, []string{"XDG_CONFIG_HOME=" + fresh}, "self", "config", "user=champ")
 		if err != nil {
 			t.Fatalf("config user champ: %v\n%s", err, indent(out))
 		}
 		for path, want := range map[string]os.FileMode{
-			filepath.Join(fresh, "vmchamp"):           0o700,
-			filepath.Join(fresh, "vmchamp", "config"): 0o600,
+			filepath.Join(fresh, "vmchamp"):                0o700,
+			filepath.Join(fresh, "vmchamp", "config.toml"): 0o600,
 		} {
 			if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != want {
 				t.Errorf("%s: %v, want %v (%v)", path, fi.Mode().Perm(), want, err)
@@ -181,8 +181,8 @@ func TestHostFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		sum := sha256.Sum256([]byte(dir))
-		set := filepath.Join(live.config, "vmchamp", "projects", "hf-a-b-"+hex.EncodeToString(sum[:4])+".conf")
-		s := strings.Replace(m.settings(), "name="+m.name+"\n", "", 1)
+		set := filepath.Join(live.config, "vmchamp", "projects", "hf-a-b-"+hex.EncodeToString(sum[:4])+".toml")
+		s := strings.Replace(m.settings(), fmt.Sprintf("name = %q\n", m.name), "", 1)
 		if err := os.WriteFile(set, []byte(s), 0o600); err != nil {
 			t.Fatal(err)
 		}

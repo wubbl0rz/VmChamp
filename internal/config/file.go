@@ -4,113 +4,40 @@ package config
 // the user's file (comments, order, blank lines, line ends) as it is.
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 )
 
-// lines splits b into its lines, without the line ends (\n, \r\n).
-func lines(b []byte) []string {
-	if len(b) == 0 {
-		return nil
-	}
-	ls := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
-	for i, l := range ls {
-		ls[i] = strings.TrimSuffix(l, "\r")
-	}
-	return ls
-}
-
-// parseLine reads one line: ok false for a blank or comment line.
-func parseLine(line string) (k, v string, ok bool, err error) {
-	line = strings.TrimSpace(line)
-	if line == "" || strings.HasPrefix(line, "#") {
-		return "", "", false, nil
-	}
-	k, v, ok = strings.Cut(line, "=")
-	if !ok {
-		return "", "", false, errors.New("want key=value")
-	}
-	return strings.TrimSpace(k), strings.TrimSpace(v), true, nil
-}
-
-// Origin is the line (1-based) of the file b that sets key, the last if
-// more do (as Parse takes it); 0 for none: the default.
-func Origin(b []byte, key string) int {
-	at := 0
-	for n, line := range lines(b) {
-		if k, _, ok, _ := parseLine(line); ok && k == key {
-			at = n + 1
-		}
-	}
-	return at
-}
+// Origin is the line (1-based) of the file b that sets key; 0 for none:
+// the default.
+func Origin(b []byte, key string) int { return tomlkv.Line(b, key) }
 
 // Set returns the file b with key set to value, the rest as it is: the
-// line that sets it (the last, which counts, if more do) gets the new
-// value, its spacing kept; else key=value is added as the last line.
-// others are the other lines (1-based) that set key: the last line
-// wins over them. It checks neither key nor value.
-func Set(b []byte, key, value string) (out []byte, others []int) {
-	at := Origin(b, key)
-	for n, line := range lines(b) {
-		if k, _, ok, _ := parseLine(line); ok && k == key && n+1 != at {
-			others = append(others, n+1)
-		}
-	}
-	if at == 0 {
-		s := string(b)
-		if s != "" && !strings.HasSuffix(s, "\n") {
-			s += lineEnd(b)
-		}
-		return []byte(s + key + "=" + value + lineEnd(b)), nil
-	}
-	ls := strings.SplitAfter(string(b), "\n")
-	l := ls[at-1]
-	end := l[len(strings.TrimRight(l, "\r\n")):]
-	l = strings.TrimSuffix(l, end)
-	i := strings.Index(l, "=") + 1
-	space := len(l[i:]) - len(strings.TrimLeft(l[i:], " \t"))
-	ls[at-1] = l[:i+space] + value + end
-	return []byte(strings.Join(ls, "")), others
+// line that sets it gets the new value, its spacing kept; else
+// key = "value" is added as the last line. It checks neither key nor
+// value.
+func Set(b []byte, key, value string) []byte {
+	return tomlkv.Set(b, key, tomlkv.Quote(value))
 }
 
-// Unset returns the file b without the lines that set key (all of them:
-// else an earlier one would count), the rest as it is; removed are their
-// numbers (1-based).
-func Unset(b []byte, key string) (out []byte, removed []int) {
-	var keep strings.Builder
-	for n, line := range strings.SplitAfter(string(b), "\n") {
-		if k, _, ok, _ := parseLine(line); ok && k == key {
-			removed = append(removed, n+1)
-			continue
-		}
-		keep.WriteString(line)
-	}
-	return []byte(keep.String()), removed
-}
-
-// lineEnd is the line end of b: \r\n if its first line has it, else \n.
-func lineEnd(b []byte) string {
-	if i := bytes.IndexByte(b, '\n'); i > 0 && b[i-1] == '\r' {
-		return "\r\n"
-	}
-	return "\n"
-}
+// Unset returns the file b without the line that sets key, the rest as
+// it is; removed is its number (1-based), 0 if none did.
+func Unset(b []byte, key string) (out []byte, removed int) { return tomlkv.Unset(b, key) }
 
 // Template is a new file for vmchamp self config edit: every key commented
 // out, with its description and default.
 func Template() []byte {
 	var b strings.Builder
-	b.WriteString("# vmchamp's own settings, for every project.\n")
-	b.WriteString("# Each line is key=value. # starts a comment.\n")
+	b.WriteString("# vmchamp's own settings, for every project: TOML.\n")
+	b.WriteString("# Each line is key = \"value\". # starts a comment.\n")
 	b.WriteString("# A key left out has its default. vmchamp self config lists the keys.\n")
 	for _, k := range Keys {
-		fmt.Fprintf(&b, "\n# %s: %s. Default: %s.\n#%s=%s\n", k.Name, k.Description, k.Default, k.Name, k.Default)
+		fmt.Fprintf(&b, "\n# %s: %s. Default: %s.\n# %s = %s\n", k.Name, k.Description, k.Default, k.Name, tomlkv.Quote(k.Default))
 	}
 	return []byte(b.String())
 }

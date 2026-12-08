@@ -14,25 +14,25 @@ import (
 // sudo: on unless the file says sudo=false, which alone is written; the
 // machine records it (VM: a change is a new machine).
 func TestSudoSetting(t *testing.T) {
-	s, err := Parse([]byte("backend=container\n"))
+	s, err := Parse([]byte("backend = \"container\"\n"))
 	if err != nil || s.NoSudo || s.VM()["sudo"] != "true" {
 		t.Fatalf("default: %+v %v", s, err)
 	}
 	if strings.Contains(string(s.Format("/p")), "sudo") {
 		t.Errorf("sudo=true written:\n%s", s.Format("/p"))
 	}
-	s, err = Parse([]byte("backend=container\nsudo=false\n"))
+	s, err = Parse([]byte("backend = \"container\"\nsudo = false\n"))
 	if err != nil || !s.NoSudo || s.VM()["sudo"] != "false" {
 		t.Fatalf("sudo=false: %+v %v", s, err)
 	}
-	if !strings.Contains(string(s.Format("/p")), "\nsudo=false\n") {
+	if !strings.Contains(string(s.Format("/p")), "\nsudo = false\n") {
 		t.Errorf("sudo=false not written:\n%s", s.Format("/p"))
 	}
 	back, err := Parse(s.Format("/p"))
 	if err != nil || !back.NoSudo {
 		t.Errorf("round trip: %+v %v", back, err)
 	}
-	if _, err := Parse([]byte("backend=container\nsudo=maybe\n")); err == nil || !strings.Contains(err.Error(), "sudo") {
+	if _, err := Parse([]byte("backend = \"container\"\nsudo = \"maybe\"\n")); err == nil || !strings.Contains(err.Error(), "sudo") {
 		t.Errorf("sudo=maybe: %v", err)
 	}
 	vm := Settings{Backend: engine.BackendVM, CPUs: 1, MemMiB: 512, NoSudo: true}

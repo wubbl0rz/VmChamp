@@ -137,20 +137,26 @@ _vmchamp() {
 	esac
 	if [[ -n $dyn ]]; then
 		# The words after the command as typed: bash splits a word at :
-		# (COMP_WORDBREAKS), so they are read again from the line up to
-		# the cursor. The candidates are whole words; readline replaces
-		# only what follows the word's last :, so what lies before goes.
-		local line=${COMP_LINE:0:COMP_POINT} c pre= nospace=
+		# and = (COMP_WORDBREAKS), so they are read again from the line
+		# up to the cursor. The candidates are whole words; readline
+		# replaces only what follows the word's last : or =, so what lies
+		# before goes.
+		local line=${COMP_LINE:0:COMP_POINT} c pre= nospace= b
 		local -a ws=()
 		read -ra ws <<<"$line"
 		[[ $line == *[[:space:]] ]] && ws+=("")
 		c=${ws[${#ws[@]}-1]}
-		[[ $COMP_WORDBREAKS == *:* && $c == *:* ]] && pre=${c%:*}:
+		for ((b = ${#c} - 1; b >= 0; b--)); do
+			if [[ ${c:b:1} == [=:] && $COMP_WORDBREAKS == *"${c:b:1}"* ]]; then
+				pre=${c:0:b+1}
+				break
+			fi
+		done
 		# Options are shown bare, as those of the other commands.
 		local w
 		while IFS= read -r c; do
 			w=${c%%$'\t'*}
-			[[ $w == *[:/] ]] && nospace=1
+			[[ $w == *[:/=] ]] && nospace=1
 			[[ $w == -* ]] && c=$w
 			cands+=("${c#"$pre"}")
 		done < <(eval "$dyn"' "${ws[@]:2}"' 2>/dev/null)

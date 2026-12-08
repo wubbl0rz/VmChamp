@@ -256,7 +256,7 @@ Exit 1 if a check fails.`,
 		examples: []string{
 			"vmchamp self status",
 			"vmchamp self upgrade",
-			"vmchamp self config user champ",
+			"vmchamp self config user=champ",
 		},
 	},
 	"self upgrade": {
@@ -324,12 +324,15 @@ settings, homes and ssh files. Show what goes and ask first.`,
 		},
 	},
 	"setup": {
-		usage: []string{"setup [NAME | DIR]"},
-		about: `Ask the project settings again, with the saved ones as defaults:
-name, backend, Linux, sizes, network, features. The next start applies them.`,
+		usage: []string{"setup [NAME | DIR] [KEY=VALUE...]"},
+		about: `Ask the project settings again, with the saved ones as defaults. With
+KEY=VALUE, set those keys without asking; network= switches a running
+machine at once. The next start applies the rest.`,
+		// extra: the keys (setupkv.go)
 		examples: []string{
 			"vmchamp setup",
-			"vmchamp setup myapp",
+			"vmchamp setup cpus=4 memory=8G",
+			"vmchamp setup myapp network=filtered features=docker,mise",
 		},
 	},
 	"features": {
@@ -398,11 +401,11 @@ would, and show a table of the results.`,
 	},
 	"self config": {
 		usage: []string{
-			"self config [KEY [VALUE] | --unset KEY]",
+			"self config [KEY=VALUE... | KEY | --unset KEY]",
 			"self config edit",
 		},
-		about: `Show or change vmchamp's settings in ~/.config/vmchamp/config.
-Without KEY, list every key with its value.`,
+		about: `Show or change vmchamp's settings in ~/.config/vmchamp/config.toml.
+Without arguments, list every key with its value; KEY alone prints it.`,
 		cmds:  []string{"edit"},
 		descs: []string{"open the file in the editor"},
 		opts: [][2]string{
@@ -410,7 +413,7 @@ Without KEY, list every key with its value.`,
 		},
 		examples: []string{
 			"vmchamp self config",
-			"vmchamp self config user champ",
+			"vmchamp self config user=champ theme=dark",
 			"vmchamp self config --unset user",
 		},
 	},

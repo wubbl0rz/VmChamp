@@ -58,6 +58,24 @@ section after the version it tags).
 
 ### Changed
 
+- **Settings files are TOML**: a project's settings are
+  `~/.config/vmchamp/projects/NAME-xxxxxxxx.toml` with real types
+  (`cpus = 4`, `nested = false`, `features = ["docker", "mise"]`), what
+  vmchamp records itself (`engine`, `engine_host`, `clone_id`) at the end
+  under `# managed by vmchamp`; vmchamp's own config is
+  `~/.config/vmchamp/config.toml`. Errors name the file, the line and the
+  key. Old `.conf` files and `~/.config/vmchamp/config` are not read: run
+  `vmchamp setup` again (and `vmchamp self config KEY=VALUE` for your
+  config).
+- **`vmchamp setup KEY=VALUE...`** sets settings without the form, also
+  without a terminal (`vmchamp setup cpus=4 memory=8G
+  features=docker,mise`): checked as the form checks them, applied as its
+  save is. `setup network=MODE` switches a running machine at once, as
+  `vmchamp network MODE` does. The shell completion offers `KEY=`, then
+  the key's values.
+- **`vmchamp self config KEY=VALUE...`** replaces `self config KEY VALUE`
+  and sets several keys at once (none if one value is bad); `KEY` alone
+  still prints one. The completion offers `KEY=` and the values.
 - **The long help pages moved to the guide on GitHub**: `vmchamp help
   TOPIC` and its pager pages are gone. The reference (feature TOML keys,
   filter rule syntax, network modes, settings, JSON fields, file paths)

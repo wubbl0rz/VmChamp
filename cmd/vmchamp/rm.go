@@ -501,7 +501,7 @@ func keepContainers(ls []check.Leftover) (rest []check.Leftover, kept []string) 
 // dockerSettings tells whether path is a settings file of the container
 // backend.
 func dockerSettings(path string) bool {
-	if !strings.HasSuffix(path, ".conf") {
+	if !strings.HasSuffix(path, project.SettingsExt) {
 		return false
 	}
 	s, err := settings.Load(path)
@@ -511,7 +511,7 @@ func dockerSettings(path string) bool {
 // anyDockerSettings tells whether a settings file in dir (project.SettingsDir)
 // is of the container backend: a machine of it would be a container.
 func anyDockerSettings(dir string) bool {
-	confs, _ := filepath.Glob(filepath.Join(dir, "*.conf"))
+	confs, _ := filepath.Glob(filepath.Join(dir, "*"+project.SettingsExt))
 	return slices.ContainsFunc(confs, dockerSettings)
 }
 

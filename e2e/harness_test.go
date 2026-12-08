@@ -20,6 +20,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 )
 
 // Timeouts of single commands; a test's whole run is bounded by the
@@ -124,14 +125,14 @@ func newMachine(t *testing.T, o machineOpts) *machine {
 
 func (m *machine) settings() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# vmchamp live test\nname=%s\ndistro=%s\nbackend=%s\n", m.name, m.distro.Name, m.engineBackend())
+	fmt.Fprintf(&b, "# vmchamp live test\nname = %q\ndistro = %q\nbackend = %q\n", m.name, m.distro.Name, m.engineBackend())
 	if m.backend == "vm" {
-		fmt.Fprintf(&b, "cpus=2\nmemory=%d\ndisk=10\nnested=%t\n", cfg.memMiB, m.nested)
+		fmt.Fprintf(&b, "cpus = 2\nmemory = %d\ndisk = 10\nnested = %t\n", cfg.memMiB, m.nested)
 	}
 	if m.network != "" {
-		fmt.Fprintf(&b, "network=%s\n", m.network)
+		fmt.Fprintf(&b, "network = %q\n", m.network)
 	}
-	fmt.Fprintf(&b, "ssh_agent=false\nclone=%t\ngit_name=vmchamp live\ngit_email=live@vmchamp.invalid\n", m.clone)
+	fmt.Fprintf(&b, "ssh_agent = false\nclone = %t\ngit_name = \"vmchamp live\"\ngit_email = \"live@vmchamp.invalid\"\n", m.clone)
 	return b.String()
 }
 
@@ -145,7 +146,7 @@ func (m *machine) engineBackend() string {
 }
 
 func (m *machine) settingsFile() string {
-	return filepath.Join(m.config, "vmchamp", "projects", m.key+".conf")
+	return filepath.Join(m.config, "vmchamp", "projects", m.key+".toml")
 }
 
 // rulesFile is the project's network rules (vmchamp filter's file).
@@ -158,24 +159,24 @@ func (m *machine) groupsFile() string {
 	return filepath.Join(m.config, "vmchamp", "groups")
 }
 
-// setSetting changes key in the settings file, as setup would.
+// setSetting changes key in the settings file to value (features by
+// commas), as setup would, without applying it.
 func (m *machine) setSetting(t testing.TB, key, value string) {
 	t.Helper()
 	b, err := os.ReadFile(m.settingsFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(string(b), "\n")
-	found := false
-	for i, l := range lines {
-		if strings.HasPrefix(l, key+"=") {
-			lines[i], found = key+"="+value, true
-		}
+	kind := tomlkv.String
+	switch key {
+	case "cpus", "memory", "disk":
+		kind = tomlkv.Int
+	case "nested", "balloon", "ssh_agent", "clone", "sudo":
+		kind = tomlkv.Bool
+	case "features":
+		kind = tomlkv.List
 	}
-	if !found {
-		lines = append(lines[:len(lines)-1], key+"="+value, "")
-	}
-	if err := os.WriteFile(m.settingsFile(), []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+	if err := os.WriteFile(m.settingsFile(), tomlkv.Set(b, key, tomlkv.Format(kind, value)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

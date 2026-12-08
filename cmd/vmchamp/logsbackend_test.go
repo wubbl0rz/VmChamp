@@ -29,7 +29,7 @@ func TestLogsMachineBackend(t *testing.T) {
 			p := isolatedProject(t)
 			path, _ := p.SettingsFile()
 			os.MkdirAll(filepath.Dir(path), 0o755)
-			if err := os.WriteFile(path, []byte("backend="+c.saved+"\ncpus=1\nmemory=512\n"), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte("backend = \""+c.saved+"\"\ncpus = 1\nmemory = 512\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			old := logsMachine

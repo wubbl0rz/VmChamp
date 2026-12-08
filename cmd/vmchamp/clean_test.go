@@ -22,7 +22,7 @@ func TestRemoveSettings(t *testing.T) {
 	for _, p := range []*project.Project{{Name: "app", Dir: "/p/app"}, {Name: "tmp"}} {
 		conf, _ := p.SettingsFile()
 		os.MkdirAll(filepath.Dir(conf), 0o755)
-		os.WriteFile(conf, []byte("cpus=1\n"), 0o644)
+		os.WriteFile(conf, []byte("cpus = 1\n"), 0o644)
 		rules, _ := p.RulesFile()
 		os.WriteFile(rules, []byte("allow github.com\n"), 0o600)
 		if gone, err := removeSettings(p); err != nil || !gone {

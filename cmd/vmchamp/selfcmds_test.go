@@ -262,8 +262,8 @@ func TestPlanSSH(t *testing.T) {
 	for _, f := range []string{"id_ed25519", "id_ed25519.pub", "mine.conf", "mine.known_hosts", "scr.conf"} {
 		os.WriteFile(filepath.Join(ssh, f), nil, 0o600)
 	}
-	os.WriteFile(filepath.Join(settingsDir, "mine-1234abcd.conf"), []byte("backend=vm\n"), 0o600)
-	os.WriteFile(filepath.Join(settingsDir, "x-89abcdef.conf"), []byte("name=scr\nbackend=vm\n"), 0o600)
+	os.WriteFile(filepath.Join(settingsDir, "mine-1234abcd.toml"), []byte("backend = \"vm\"\n"), 0o600)
+	os.WriteFile(filepath.Join(settingsDir, "x-89abcdef.toml"), []byte("name = \"scr\"\nbackend = \"vm\"\n"), 0o600)
 	pl := &uninstallPlan{home: home}
 	pl.planSSH(settingsDir)
 	if !pl.sshDir || len(pl.sshFiles) != 3 {
@@ -381,9 +381,9 @@ func TestRunUninstall(t *testing.T) {
 func TestSettingsName(t *testing.T) {
 	d := t.TempDir()
 	a := filepath.Join(d, "proj-1234abcd.conf")
-	os.WriteFile(a, []byte("backend=vm\n"), 0o600)
-	b := filepath.Join(d, "x-89abcdef.conf")
-	os.WriteFile(b, []byte("# c\nname=web\n"), 0o600)
+	os.WriteFile(a, []byte("backend = \"vm\"\n"), 0o600)
+	b := filepath.Join(d, "x-89abcdef.toml")
+	os.WriteFile(b, []byte("# c\nname = \"web\"\n"), 0o600)
 	if settingsName(a) != "proj" || settingsName(b) != "web" || settingsName(filepath.Join(d, "my-app-0000aaaa.conf")) != "my-app" {
 		t.Errorf("%q %q", settingsName(a), settingsName(b))
 	}

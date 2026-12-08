@@ -19,7 +19,7 @@ func TestStatusEngineDown(t *testing.T) {
 	t.Setenv("DOCKER_HOST", sock)
 	path, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	conf := "backend=container\nengine=docker\nengine_host=" + sock + "\ncpus=1\nmemory=512\n"
+	conf := "backend = \"container\"\nengine = \"docker\"\nengine_host = \"" + sock + "\"\ncpus = 1\nmemory = 512\n"
 	if err := os.WriteFile(path, []byte(conf), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestUnattendedStatusEngineDown(t *testing.T) {
 	t.Setenv("DOCKER_HOST", sock)
 	path, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	conf := "backend=container\nengine=docker\nengine_host=" + sock + "\ncpus=1\nmemory=512\n"
+	conf := "backend = \"container\"\nengine = \"docker\"\nengine_host = \"" + sock + "\"\ncpus = 1\nmemory = 512\n"
 	if err := os.WriteFile(path, []byte(conf), 0o644); err != nil {
 		t.Fatal(err)
 	}

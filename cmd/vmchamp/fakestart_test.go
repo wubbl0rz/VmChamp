@@ -287,7 +287,7 @@ func fakeBridgeOff(t *testing.T) {
 func (e *fakeEnv) writeSettings(t *testing.T, network string) {
 	t.Helper()
 	os.MkdirAll(filepath.Dir(e.conf), 0o755)
-	conf := "backend=vm\ndistro=debian\ncpus=1\nmemory=1024\nnetwork=" + network + "\n"
+	conf := "backend = \"vm\"\ndistro = \"debian\"\ncpus = 1\nmemory = 1024\nnetwork = \"" + network + "\"\n"
 	if err := os.WriteFile(e.conf, []byte(conf), 0o644); err != nil {
 		t.Fatal(err)
 	}

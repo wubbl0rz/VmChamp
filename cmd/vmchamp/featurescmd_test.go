@@ -203,9 +203,9 @@ func TestFeaturesNewEditRm(t *testing.T) {
 	// Which projects have it: their saved settings.
 	projects := filepath.Join(cfg, "vmchamp", "projects")
 	os.MkdirAll(projects, 0o755)
-	os.WriteFile(filepath.Join(projects, "a-1234.conf"), []byte("# vmchamp setup for /src/a; change it with vmchamp setup\nfeatures=build jq\n"), 0o644)
-	os.WriteFile(filepath.Join(projects, "b-1234.conf"), []byte("# vmchamp setup for /src/b; change it with vmchamp setup\nfeatures=build\n"), 0o644)
-	os.WriteFile(filepath.Join(projects, "t-1234.conf"), []byte("# vmchamp setup for the scratch machine t; change it with vmchamp setup\nname=t\nfeatures=jq\n"), 0o644)
+	os.WriteFile(filepath.Join(projects, "a-1234.toml"), []byte("# vmchamp setup for /src/a; change it with vmchamp setup\nfeatures = [\"build\", \"jq\"]\n"), 0o644)
+	os.WriteFile(filepath.Join(projects, "b-1234.toml"), []byte("# vmchamp setup for /src/b; change it with vmchamp setup\nfeatures = [\"build\"]\n"), 0o644)
+	os.WriteFile(filepath.Join(projects, "t-1234.toml"), []byte("# vmchamp setup for the scratch machine t; change it with vmchamp setup\nname = \"t\"\nfeatures = [\"jq\"]\n"), 0o644)
 	if got := featureUsers("jq"); !slices.Equal(got, []string{"/src/a", "scratch t"}) {
 		t.Errorf("users of jq %q", got)
 	}

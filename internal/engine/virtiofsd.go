@@ -209,7 +209,7 @@ func appArmorHint() string {
 }
 
 // ConfineCommand sets the weaker sandbox.
-var ConfineCommand = "vmchamp self config virtiofsd_sandbox " + config.VirtiofsdConfine
+var ConfineCommand = "vmchamp self config virtiofsd_sandbox=" + config.VirtiofsdConfine
 
 // sysctlNote is the sysctl, not recommended.
 const sysctlNote = "not recommended: sudo sysctl " + usernsSysctl + "=0 lifts the restriction for every program on this host"

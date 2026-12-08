@@ -229,7 +229,7 @@ func registerSavedEngines() {
 		if err != nil {
 			return
 		}
-		confs, _ := filepath.Glob(filepath.Join(dir, "*.conf"))
+		confs, _ := filepath.Glob(filepath.Join(dir, "*"+project.SettingsExt))
 		var eps []engine.Endpoint
 		for _, c := range confs {
 			if ep, ok := savedEngine(c); ok && !slices.Contains(eps, ep) {
@@ -247,16 +247,7 @@ func savedEngine(path string) (engine.Endpoint, bool) {
 	if err != nil {
 		return engine.Endpoint{}, false
 	}
-	var kind, host string
-	for l := range strings.Lines(string(b)) {
-		l = strings.TrimSpace(l)
-		if v, ok := strings.CutPrefix(l, "engine="); ok {
-			kind = v
-		}
-		if v, ok := strings.CutPrefix(l, "engine_host="); ok {
-			host = v
-		}
-	}
+	kind, host := settings.Peek(b, "engine"), settings.Peek(b, "engine_host")
 	if !strings.HasPrefix(host, "unix:///") && !strings.HasPrefix(host, "tcp://") {
 		return engine.Endpoint{}, false
 	}

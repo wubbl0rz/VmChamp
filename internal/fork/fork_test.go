@@ -347,13 +347,13 @@ func place(dir string) *Place {
 	return &Place{
 		Host:         "target",
 		Dir:          filepath.Join(dir, "src/app"),
-		SettingsFile: filepath.Join(dir, "config/projects/app-1234.conf"),
+		SettingsFile: filepath.Join(dir, "config/projects/app-1234.toml"),
 		RulesFile:    filepath.Join(dir, "config/projects/app-1234.rules"),
 		HomeDir:      filepath.Join(dir, "data/home/app-1234"),
 		GroupsFile:   filepath.Join(dir, "config/groups"),
 		FeaturesDir:  filepath.Join(dir, "config/features"),
 		Journals:     filepath.Join(dir, "data/fork"),
-		Settings:     "backend=container\n",
+		Settings:     "backend = \"container\"\n",
 	}
 }
 

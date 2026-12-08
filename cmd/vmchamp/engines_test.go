@@ -215,12 +215,12 @@ func TestRecordEngine(t *testing.T) {
 // not load.
 func TestSavedEngine(t *testing.T) {
 	dir := t.TempDir()
-	f := filepath.Join(dir, "a.conf")
-	os.WriteFile(f, []byte("backend=container\nengine=podman\nengine_host=unix:///run/user/1/podman/podman.sock\nbogus\n"), 0o600)
+	f := filepath.Join(dir, "a.toml")
+	os.WriteFile(f, []byte("backend = \"container\"\nengine = \"podman\"\nengine_host = \"unix:///run/user/1/podman/podman.sock\"\nbogus\n"), 0o600)
 	if ep, ok := savedEngine(f); !ok || ep.Host != "unix:///run/user/1/podman/podman.sock" || ep.Kind != "podman" {
 		t.Errorf("%+v %v", ep, ok)
 	}
-	os.WriteFile(f, []byte("backend=container\nengine_host=ssh://x\n"), 0o600)
+	os.WriteFile(f, []byte("backend = \"container\"\nengine_host = \"ssh://x\"\n"), 0o600)
 	if _, ok := savedEngine(f); ok {
 		t.Error("ssh")
 	}
