@@ -231,8 +231,12 @@ machine's /etc/docker/daemon.json and restart docker. The feature
 writes that file only where there is none.
 
 On vm the machine runs the distro's own kernel, with its modules.
-The bases use iptables-nft. The feature brings the network group
-@docker-ce, for its package updates.
+The bases use iptables-nft. Where the kernel lacks xt_addrtype
+(AlmaLinux 10.3: it is in kernel-modules-extra, which a vm has
+not), the feature adds "firewall-backend": "nftables" to daemon.json
+(a firewall-backend of yours stays) and turns IPv4 forwarding on in
+/etc/sysctl.d/90-vmchamp-docker.conf. The feature brings the network
+group @docker-ce, for its package updates.
 
 # The feature podman
 podman is rootless Podman for the machine's user, without sudo, in

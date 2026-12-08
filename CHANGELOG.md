@@ -67,6 +67,14 @@ section after the version it tags).
 
 ### Fixed
 
+- **Docker in AlmaLinux 10 VMs did not start**: EL 10.3's kernel has
+  `xt_addrtype`, which Docker's iptables rules need, only in
+  kernel-modules-extra. Where the kernel lacks it, the feature docker now
+  sets Docker's nftables firewall backend in `/etc/docker/daemon.json`
+  (merged into one that is there; a `firewall-backend` of yours stays) and
+  turns IPv4 forwarding on with `/etc/sysctl.d/90-vmchamp-docker.conf`.
+  Other distros keep Docker's default. A feature's service that failed to
+  start is tried once more after the features' scripts ran.
 - **Containers stopped slowly (~90 s)**: the network helper ignored
   SIGTERM; now they stop at once.
 - **`vmchamp logs --console`** picks the machine's own backend (it used the

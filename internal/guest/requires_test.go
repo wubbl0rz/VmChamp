@@ -190,7 +190,9 @@ func TestNeeds(t *testing.T) {
 }
 
 // scriptEnv runs a built-in feature's script with /etc under a dir of
-// the test's and PATH only bin (mkdir, a systemctl that logs).
+// the test's and PATH only bin (mkdir, grep, sed, tr; a systemctl that
+// logs to log, a sysctl that logs to sysctl.log; a modprobe that finds
+// xt_addrtype unless there is a file no-addrtype).
 func scriptEnv(t *testing.T, script string) (root string, run func() string) {
 	t.Helper()
 	if _, err := exec.LookPath("sh"); err != nil {
@@ -201,7 +203,16 @@ func scriptEnv(t *testing.T, script string) (root string, run func() string) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []string{"mkdir"} {
+	stubs := map[string]string{
+		"sysctl":   "echo \"sysctl $*\" >> " + filepath.Join(root, "sysctl.log"),
+		"modprobe": "[ \"$*\" = \"-n -q xt_addrtype\" ] && [ ! -e " + filepath.Join(root, "no-addrtype") + " ]",
+	}
+	for n, s := range stubs {
+		if err := os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\n"+s+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []string{"mkdir", "grep", "sed", "tr"} {
 		p, err := exec.LookPath(c)
 		if err != nil {
 			t.Skip(err)
@@ -260,6 +271,96 @@ func TestDockerScript(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "log")); err == nil {
 		t.Error("restarted for the user's daemon.json")
+	}
+	// A kernel with xt_addrtype: Docker's iptables backend, as it is.
+	for _, f := range []string{"etc/sysctl.d", "sysctl.log"} {
+		if _, err := os.Stat(filepath.Join(root, f)); err == nil {
+			t.Errorf("%s with xt_addrtype", f)
+		}
+	}
+}
+
+// On a kernel without xt_addrtype (EL 10.3's vm machine) docker's script
+// adds Docker's nftables firewall backend to daemon.json, ours or the
+// user's (a firewall-backend of the user's stays), turns IPv4 forwarding
+// on by a sysctl.d drop-in, now and for every boot, and restarts a
+// running dockerd for it; a second run changes nothing.
+func TestDockerScriptNoAddrtype(t *testing.T) {
+	c := testCatalog(t)
+	const nft = "# vmchamp, feature docker: Docker's nftables firewall backend leaves forwarding to the machine\nnet.ipv4.ip_forward = 1\n"
+	type daemon struct {
+		Backend string `json:"firewall-backend"`
+		Bip     string `json:"bip"`
+		Pools   []struct {
+			Base string `json:"base"`
+		} `json:"default-address-pools"`
+		LogOpts map[string]string `json:"log-opts"`
+	}
+	for _, tc := range []struct {
+		name, mine string // "-": no daemon.json
+		want       daemon // its keys after (pools: their bases)
+		nft        bool   // the drop-in, a restart
+	}{
+		{"none", "-", daemon{Backend: "nftables", Bip: "10.123.0.1/24"}, true},
+		{"one line", `{"bip": "10.9.0.1/24"}`, daemon{Backend: "nftables", Bip: "10.9.0.1/24"}, true},
+		{"lines", "{\n  \"log-driver\": \"json-file\",\n  \"log-opts\": {\"max-size\": \"10m\"}\n}\n", daemon{Backend: "nftables", LogOpts: map[string]string{"max-size": "10m"}}, true},
+		{"empty object", " { }\n", daemon{Backend: "nftables"}, true},
+		{"empty", "", daemon{Backend: "nftables"}, true},
+		{"iptables of yours", `{"firewall-backend": "iptables"}`, daemon{Backend: "iptables"}, false},
+		{"nftables of yours", `{"firewall-backend":"nftables"}`, daemon{Backend: "nftables"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, run := scriptEnv(t, c["docker"].Script["default"])
+			if err := os.WriteFile(filepath.Join(root, "no-addrtype"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			f := filepath.Join(root, "etc/docker/daemon.json")
+			if tc.mine != "-" {
+				if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(f, []byte(tc.mine), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if out := run(); out != "" {
+				t.Errorf("output %q", out)
+			}
+			b, err := os.ReadFile(f)
+			var d daemon
+			if err != nil || json.Unmarshal(b, &d) != nil {
+				t.Fatalf("daemon.json %v: not JSON:\n%s", err, b)
+			}
+			if tc.mine == "-" && (len(d.Pools) != 1 || d.Pools[0].Base != DockerNet) {
+				t.Errorf("pools %+v", d.Pools)
+			}
+			d.Pools = nil
+			if d.Backend != tc.want.Backend || d.Bip != tc.want.Bip || len(d.LogOpts) != len(tc.want.LogOpts) || d.LogOpts["max-size"] != tc.want.LogOpts["max-size"] {
+				t.Errorf("daemon.json %+v, want %+v:\n%s", d, tc.want, b)
+			}
+			drop := filepath.Join(root, "etc/sysctl.d/90-vmchamp-docker.conf")
+			in, _ := os.ReadFile(drop)
+			sl, _ := os.ReadFile(filepath.Join(root, "sysctl.log"))
+			lg, _ := os.ReadFile(filepath.Join(root, "log"))
+			restart := tc.nft && !strings.Contains(tc.mine, "nftables")
+			switch {
+			case tc.nft && (string(in) != nft || string(sl) != "sysctl -q -p "+drop+"\n"):
+				t.Errorf("drop-in %q, sysctl %q", in, sl)
+			case !tc.nft && (in != nil || sl != nil):
+				t.Errorf("a drop-in with the iptables backend: %q, sysctl %q", in, sl)
+			case restart != (string(lg) == "systemctl try-restart docker.service\n"):
+				t.Errorf("systemctl %q", lg)
+			}
+			// Again: the same, no restart.
+			os.Remove(filepath.Join(root, "log"))
+			run()
+			if b2, _ := os.ReadFile(f); string(b2) != string(b) {
+				t.Errorf("second run: daemon.json\n%s\nwas\n%s", b2, b)
+			}
+			if _, err := os.Stat(filepath.Join(root, "log")); err == nil {
+				t.Error("second run restarted")
+			}
+		})
 	}
 }
 

@@ -219,6 +219,8 @@ root; install into the home, or ask the human.
 - Docker (feature docker) uses 10.123.0.0/16 for its networks in the
   machine; if that clashes with a network you need, edit bip and
   default-address-pools in `/etc/docker/daemon.json` and restart docker.
+  Where the kernel lacks `xt_addrtype` (AlmaLinux 10 vm) Docker uses its
+  nftables firewall backend (`nft list ruleset`, not `iptables -L`).
 - Fedora and AlmaLinux: a non-login `bash` gets the prompt and mise
   only if `~/.bashrc` sources `/etc/bashrc`; `bash -l` always does.
 - Podman cannot run containers in an AlmaLinux 8 container machine.
