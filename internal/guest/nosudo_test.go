@@ -22,7 +22,7 @@ func TestInfoSudo(t *testing.T) {
 	}
 	var b bytes.Buffer
 	WriteInfo(&b, in, false, true, false)
-	if !strings.Contains(b.String(), "\n    sudo        no · root only from the host (ssh smol.root)\n                no root in here:") {
+	if !strings.Contains(b.String(), "\n    sudo        no · root only from the host (ssh root.smol.vmchamp)\n                no root in here:") {
 		t.Errorf("text:\n%s", b.String())
 	}
 	b.Reset()

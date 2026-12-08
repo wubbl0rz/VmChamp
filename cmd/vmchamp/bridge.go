@@ -132,7 +132,7 @@ func runBridge(ctx context.Context, args []string) error {
 		go watchNetd(ctx, b, p, netdWatch, say)
 	}
 	err = bridge.Run(ctx, bridge.Config{
-		SSH: bridgeSSH(ssh, conf, p.Name),
+		SSH: bridgeSSH(ssh, conf, runcfg.Alias(p.Name)),
 		// Editors connect without the host's ssh agent (runcfg.OpenAlias):
 		// the guest says when.
 		Alias: runcfg.OpenAlias(p.Name),
@@ -152,8 +152,8 @@ func runBridge(ctx context.Context, args []string) error {
 			return sshAlive(ctx, func(ctx context.Context) (*engine.Machine, error) { return b.VM(ctx, io.Discard, p.VM()) })
 		},
 		Log:       logf,
-		Forward:   func(spec string) []string { return forwardSSH(ssh, conf, p.Name, spec) },
-		Fetch:     func(id string) []string { return fetchSSH(ssh, conf, p.Name, id) },
+		Forward:   func(spec string) []string { return forwardSSH(ssh, conf, runcfg.Alias(p.Name), spec) },
+		Fetch:     func(id string) []string { return fetchSSH(ssh, conf, runcfg.Alias(p.Name), id) },
 		Clipboard: func() ([]string, bool, error) { return projectClipboard(p, bridge.Clipboard) },
 		Name:      p.Name,
 		Notify:    bridge.Notify,

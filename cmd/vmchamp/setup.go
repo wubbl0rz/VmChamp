@@ -573,7 +573,7 @@ func freeName(name string, taken func(string) string) string {
 	return def
 }
 
-const nameHelp = "the machine's name and ssh host: lowercase letters, digits, - and _, at most 32"
+const nameHelp = "the machine's name (ssh host NAME.vmchamp): lowercase letters, digits, - and _, at most 32"
 
 // askName asks the machine's name, proposing def, until it gets one that
 // is not taken.
@@ -682,7 +682,7 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	kv("ssh agent", onOff(s.SSHAgent))
 	kv("clipboard", s.Clipboard.String())
 	if s.NoSudo {
-		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+cmp.Or(s.Name, "NAME")+".root"))
+		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+runcfg.RootAlias(cmp.Or(s.Name, "NAME"))))
 	} else {
 		kv("sudo", onOff(true))
 	}

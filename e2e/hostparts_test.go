@@ -142,7 +142,7 @@ func dockerOnlyStory(t *testing.T, img string) {
 	if err != nil || got != "true "+m.dir {
 		t.Errorf("the machine on the host's engine: %v %q, want %q", err, got, "true "+m.dir)
 	}
-	out, err = b.exec(t, sshTimeout, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.name, "cat /work/mark")
+	out, err = b.exec(t, sshTimeout, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.alias(), "cat /work/mark")
 	if err != nil || strings.TrimSpace(out) != mark {
 		t.Errorf("ssh from the box: %v, want %q\n%s", err, mark, indent(out))
 	}

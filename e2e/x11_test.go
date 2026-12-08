@@ -21,7 +21,7 @@ func x11Forward(t *testing.T, m *machine) {
 	ctx, cancel := context.WithTimeout(context.Background(), sshTimeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-		"-v", "-Y", m.name, `echo "display=$DISPLAY"; xauth list`)
+		"-v", "-Y", m.alias(), `echo "display=$DISPLAY"; xauth list`)
 	// XAUTHORITY a file that is not there, in a dir ssh's xauth may
 	// write: one in / (/nonexistent) makes xauth wait 20 s for the lock
 	// it cannot make, and ssh with it.

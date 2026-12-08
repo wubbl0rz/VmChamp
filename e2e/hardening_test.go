@@ -61,7 +61,7 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 		if out, ok := probe(t, m, "keyring"); ok || !strings.Contains(out, "function not implemented") {
 			t.Errorf("the user's keyring: %s", out)
 		}
-		if out, err := sshAs(t, m, m.name+".root", "/work/probe keyring"); err == nil || !strings.Contains(out, "function not implemented") {
+		if out, err := sshAs(t, m, m.rootAlias(), "/work/probe keyring"); err == nil || !strings.Contains(out, "function not implemented") {
 			t.Errorf("root's keyring: %v %s", err, out)
 		}
 	})

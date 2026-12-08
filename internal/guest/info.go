@@ -33,7 +33,7 @@ const InfoFile = "/etc/vmchamp/machine"
 
 // The keys of InfoFile.
 const (
-	InfoName      = "name"       // the machine's name on the host (ssh <name>)
+	InfoName      = "name"       // the project's name (ssh <name>.vmchamp on the host)
 	InfoUser      = "user"       // the login user
 	InfoKind      = "kind"       // KindVM or KindContainer: what Requires.Kind names
 	InfoKernel    = "kernel"     // InfoKernelOwn (a vm's) or InfoKernelHost (a container's)
@@ -156,7 +156,7 @@ type Info struct {
 	Mounts  []InfoMount `json:"mounts"`
 	Persist string      `json:"persistence"`
 	// Sudo: the user has sudo (no password). Without it there is no way
-	// to root in the machine; the host's ssh NAME.root is root.
+	// to root in the machine; the host's ssh root.NAME.vmchamp is root.
 	Sudo bool `json:"sudo"`
 	// Nested: a vm that runs VMs itself (setting nested), the user in
 	// group kvm; then KVM says whether /dev/kvm is usable (KVMUsable...).
@@ -562,7 +562,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		line("sudo", "yes")
 		explain("sudo without a password (vmchamp setup: sudo)")
 	} else {
-		line("sudo", "no · root only from the host (ssh %s.root)", cmp.Or(in.Name, "NAME"))
+		line("sudo", "no · root only from the host (ssh root.%s.vmchamp)", cmp.Or(in.Name, "NAME"))
 		explain("no root in here: packages come from the features (vmchamp setup on the host)")
 		explain("setuid helpers such as sudo, su and pkexec are disabled (no setuid bit)")
 	}

@@ -68,7 +68,9 @@ func parseMemTotal(r io.Reader) int64 {
 
 // SSHHost is one ~/.ssh/config entry.
 type SSHHost struct {
-	Alias        string
+	// Name is the project's name; the entry's hosts are Alias(Name),
+	// OpenAlias(Name) and RootAlias(Name).
+	Name         string
 	User         string
 	Port         int    // on 127.0.0.1, unless ProxyCommand
 	IdentityFile string // optional
@@ -86,32 +88,45 @@ type SSHHost struct {
 	KnownHostsFile string
 }
 
-// OpenAlias is the alias the bridge gives editors (vmchamp-open): the
-// machine's entry, but never with the host's ssh agent, even where the
-// user forwards it (SSHHost.ForwardAgent). The guest decides when it asks
-// for an editor, so it must not get a connection with the agent that way;
-// only ssh sessions the user starts take it along. Project names have no
-// dot, so this never names another machine.
-func OpenAlias(alias string) string { return alias + ".open" }
+// AliasSuffix ends every ssh alias vmchamp writes: NAME.vmchamp, never a
+// bare NAME, so a project never takes (or shadows) the name of a real
+// host in the user's ssh config or network.
+const AliasSuffix = ".vmchamp"
 
-// RootAlias is the alias for root in the machine (ssh NAME.root): the
-// machine's entry as root, with the root key only (IdentitiesOnly, never
-// what an agent offers) and never the host's ssh agent, so nothing in
-// the machine gets an agent that could log it in as root.
-func RootAlias(alias string) string { return alias + ".root" }
+// Alias is the ssh alias of project name's machine (ssh NAME.vmchamp).
+// The machine's hostname stays the plain name; only ssh sees the suffix.
+func Alias(name string) string { return name + AliasSuffix }
 
-// SSHConfig renders the entry: h.Alias, its OpenAlias and, with
+// OpenAlias is the alias the bridge gives editors (vmchamp-open,
+// open.NAME.vmchamp): the machine's entry, but never with the host's ssh
+// agent, even where the user forwards it (SSHHost.ForwardAgent). The
+// guest decides when it asks for an editor, so it must not get a
+// connection with the agent that way; only ssh sessions the user starts
+// take it along. Project names have no dot, so this never names another
+// machine.
+func OpenAlias(name string) string { return "open." + Alias(name) }
+
+// RootAlias is the alias for root in project name's machine (ssh
+// root.NAME.vmchamp): the machine's entry as root, with the root key only
+// (IdentitiesOnly, never what an agent offers) and never the host's ssh
+// agent, so nothing in the machine gets an agent that could log it in as
+// root. A prefix, not NAME.root.vmchamp: ssh NAME<Tab> completes to the
+// one alias NAME.vmchamp, and .vmchamp stays the last label.
+func RootAlias(name string) string { return "root." + Alias(name) }
+
+// SSHConfig renders the entry: Alias(h.Name), its OpenAlias and, with
 // h.RootIdentityFile, its RootAlias.
 //
 // X11: the machine's sshd allows forwarding, but no entry turns it on;
-// the user asks for it per session (ssh -X NAME, ssh -Y NAME). Every
-// entry says ForwardX11Trusted no, ahead of the "yes" Debian's and
+// the user asks for it per session (ssh -X NAME.vmchamp, ssh -Y ...).
+// Every entry says ForwardX11Trusted no, ahead of the "yes" Debian's and
 // Ubuntu's /etc/ssh/ssh_config have, so that -X is untrusted forwarding
 // (the X security extension) on every host and only -Y is trusted, which
 // gives anything in the machine the host's display: keystrokes and
 // screenshots. OpenAlias and RootAlias also say ForwardX11 no outright,
 // ahead of a "Host *" with ForwardX11 yes: the guest decides when an
-// editor connects, and root needs no display; ssh -X NAME.root still
+// editor connects, and root needs no display; ssh -X root.NAME.vmchamp
+// still
 // works (the command line comes first).
 //
 // The host key is pinned (audit VM-F3): StrictHostKeyChecking yes with
@@ -130,27 +145,27 @@ func RootAlias(alias string) string { return alias + ".root" }
 // DynamicForward add up, and ClearAllForwardings would drop those on the
 // command line too: vmchamp-forward's, an editor's -D), LocalCommand
 // (runs on the host, the user's own), SendEnv: the user's choice for
-// every host. ForwardX11 is a feature (ssh -X NAME), see above.
+// every host. ForwardX11 is a feature (ssh -X NAME.vmchamp), see above.
 //
 // The paths (IdentityFile) are quoted for ssh and their % doubled; Check
 // refuses what cannot be quoted.
 func SSHConfig(h SSHHost) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# managed by vmchamp: %s\n", h.Alias)
+	fmt.Fprintf(&b, "# managed by vmchamp: %s\n", h.Name)
 	agent := "no"
 	if h.ForwardAgent {
 		agent = "yes"
 	}
-	hostBlock(&b, h.Alias, h, agent, "")
+	hostBlock(&b, Alias(h.Name), h, agent, "")
 	b.WriteString("\n# for editors vmchamp-open starts: never the ssh agent\n")
 	// "no" outright, ahead of any "Host *" with ForwardAgent yes in the
 	// user's config: the first value ssh finds wins.
-	hostBlock(&b, OpenAlias(h.Alias), h, "no", "no")
+	hostBlock(&b, OpenAlias(h.Name), h, "no", "no")
 	if h.RootIdentityFile != "" {
 		b.WriteString("\n# root in the machine: only with the root key, never the ssh agent\n")
 		r := h
 		r.User, r.IdentityFile = "root", h.RootIdentityFile
-		hostBlock(&b, RootAlias(h.Alias), r, "no", "no")
+		hostBlock(&b, RootAlias(h.Name), r, "no", "no")
 	}
 	return b.String()
 }
@@ -276,7 +291,7 @@ func EnsureInclude(home string) (bool, error) {
 }
 
 // includeComment is the line EnsureInclude puts above IncludeLine.
-const includeComment = "# vmchamp's machines, for ssh <name> and editors"
+const includeComment = "# vmchamp's machines, for ssh <name>.vmchamp and editors"
 
 // withInclude is config with IncludeLine (and includeComment) at the top.
 func withInclude(config string) string {

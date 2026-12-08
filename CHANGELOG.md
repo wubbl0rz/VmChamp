@@ -65,6 +65,13 @@ section after the version it tags).
 
 ### Changed
 
+- **ssh aliases end in `.vmchamp`**: `ssh NAME.vmchamp` (was `ssh NAME`),
+  root's is `ssh root.NAME.vmchamp` (was `NAME.root`), the editors'
+  `open.NAME.vmchamp`, so a project never takes the name of a real host
+  in your ssh config or network. The old aliases are gone; the next
+  `vmchamp start` rewrites the entry and points a cloned project's git
+  remote `vmchamp` at `NAME.vmchamp:/work`. The hostname in the machine
+  stays NAME.
 - **The long help pages moved to the guide on GitHub**: `vmchamp help
   TOPIC` and its pager pages are gone. The reference (feature TOML keys,
   filter rule syntax, network modes, settings, JSON fields, file paths)

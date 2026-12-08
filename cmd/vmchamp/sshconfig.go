@@ -67,7 +67,7 @@ func sshConfig(ctx context.Context, p *project.Project, home string) error {
 // machine that is not running says so, with what to run, the same
 // everywhere. Port is the port, if any, for what shows it.
 func sshHost(p *project.Project, m *engine.Machine, key string, agent bool) runcfg.SSHHost {
-	h := runcfg.SSHHost{Alias: p.Name, User: userOf(p, m), Port: m.SSHPort(), IdentityFile: key, ForwardAgent: agent}
+	h := runcfg.SSHHost{Name: p.Name, User: userOf(p, m), Port: m.SSHPort(), IdentityFile: key, ForwardAgent: agent}
 	if m.HasSSH() {
 		h.ProxyCommand = sshStdioCommand(m)
 	}
@@ -142,7 +142,7 @@ func rootKey() (string, string, error) {
 	return runcfg.EnsureRootKey(dir)
 }
 
-// withRootKey is h with the root key, for its NAME.root alias.
+// withRootKey is h with the root key, for its root.NAME.vmchamp alias.
 func withRootKey(h runcfg.SSHHost) (runcfg.SSHHost, error) {
 	priv, _, err := rootKey()
 	h.RootIdentityFile = priv
@@ -171,7 +171,7 @@ func execSSH(conf, alias string, scratch bool) error {
 // gets it as ui.ThemeEnv (SendEnv; the machine's sshd accepts it), for
 // the prompt's colors, and the session first remembers it in the
 // machine (plan.RememberTheme, in the same ssh: no round trip of its
-// own) for a later plain ssh NAME and vmchamp-info.
+// own) for a later plain ssh NAME.vmchamp and vmchamp-info.
 func sshArgs(conf, alias, command, theme string, env []string) ([]string, []string) {
 	argv := []string{"ssh", "-F", conf, "-t"}
 	if theme != "" {
@@ -184,10 +184,10 @@ func sshArgs(conf, alias, command, theme string, env []string) ([]string, []stri
 }
 
 // ensureInclude puts vmchamp's Include into ~/.ssh/config, quietly, so
-// that `ssh <name>` (and editors) work outside vmchamp; only if it
+// that `ssh <name>.vmchamp` (and editors) work outside vmchamp; only if it
 // cannot, it says how to.
 func ensureInclude(t *ui.Task, p *project.Project, home string) {
 	if _, err := runcfg.EnsureInclude(home); err != nil {
-		t.Warn("%v: for ssh %s outside vmchamp, add as first line of ~/.ssh/config: %s", err, p.Name, ui.Cyan(runcfg.IncludeLine))
+		t.Warn("%v: for ssh %s outside vmchamp, add as first line of ~/.ssh/config: %s", err, runcfg.Alias(p.Name), ui.Cyan(runcfg.IncludeLine))
 	}
 }

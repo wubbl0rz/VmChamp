@@ -247,7 +247,7 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 		if err != nil {
 			t.Fatalf("start in the dev container: %v\n%s", err, indent(out))
 		}
-		out, err = b.exec(t, sshTimeout, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.name, "cat /work/mark && echo hi >/work/back")
+		out, err = b.exec(t, sshTimeout, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.alias(), "cat /work/mark && echo hi >/work/back")
 		if err != nil || strings.TrimSpace(out) != mark {
 			t.Errorf("ssh from the dev container: %v, want %q\n%s", err, mark, indent(out))
 		}

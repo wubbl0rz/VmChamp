@@ -226,7 +226,7 @@ and logs. Stop the machine first; the next start rebuilds it.`,
 	},
 	"ls": {
 		usage: []string{"ls [--scratch]"},
-		about: `List all machines: name (also the ssh host), state and project directory.`,
+		about: `List all machines: name (ssh host NAME.vmchamp), state and project directory.`,
 		opts: [][2]string{
 			{"--scratch", "list only the scratch machines"},
 		},

@@ -28,7 +28,7 @@ host's. Without a machine yet, it offers to start one.
 
 | setting | meaning |
 |---|---|
-| `name` | machine name and ssh host; default: the directory's name. Unique; fixed once the machine exists |
+| `name` | machine name (ssh host NAME.vmchamp); default: the directory's name. Unique; fixed once the machine exists |
 | `backend` | `vm` (a VM of its own) or `container` (on the host's engine) |
 | `engine` | container only: which engine, of those that answer here |
 | `linux` | the Linux and its version |
@@ -96,7 +96,8 @@ kernel, takes the host's memory minus 2 GiB, and has no disk size or nested.
 
 The user has no way to root: no sudo, no su, no groups sudo/wheel/admin/docker,
 and setuid bits are removed. Software comes only from features. Root stays
-reachable from the host: `ssh NAME.root`. Changing sudo makes a new machine.
+reachable from the host: `ssh root.NAME.vmchamp`. Changing sudo makes a new
+machine.
 
 ### clone
 

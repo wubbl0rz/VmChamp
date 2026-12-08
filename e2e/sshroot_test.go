@@ -29,27 +29,27 @@ func sshAs(t testing.TB, m *machine, args ...string) (string, error) {
 	return clean(out.String()), err
 }
 
-// rootLogin: ssh NAME.root is root, with the root key from vmchamp's
-// keys dir (not ~/.ssh) and never the ssh agent; root takes no other
-// key: not the user's from the host, not one the user makes in the
-// machine (ssh root@localhost).
+// rootLogin: ssh root.NAME.vmchamp is root, with the root key from
+// vmchamp's keys dir (not ~/.ssh) and never the ssh agent; root takes no
+// other key: not the user's from the host, not one the user makes in
+// the machine (ssh root@localhost).
 func rootLogin(t *testing.T, m *machine) {
 	stdioLatency(t, m)
-	if out, err := sshAs(t, m, m.name+".root", "id -u"); err != nil || strings.TrimSpace(out) != "0" {
-		t.Errorf("ssh %s.root id -u: %v\n%s", m.name, err, indent(out))
+	if out, err := sshAs(t, m, m.rootAlias(), "id -u"); err != nil || strings.TrimSpace(out) != "0" {
+		t.Errorf("ssh %s id -u: %v\n%s", m.rootAlias(), err, indent(out))
 	}
-	g, err := exec.Command("ssh", "-G", "-F", m.sshConf(), m.name+".root").Output()
+	g, err := exec.Command("ssh", "-G", "-F", m.sshConf(), m.rootAlias()).Output()
 	if err != nil {
-		t.Fatalf("ssh -G %s.root: %v", m.name, err)
+		t.Fatalf("ssh -G %s: %v", m.rootAlias(), err)
 	}
 	key := filepath.Join(live.data, "vmchamp", "keys", "root_ed25519")
 	for _, want := range []string{"\nuser root\n", "\nforwardagent no\n", "\nidentitiesonly yes\n", "\nidentityfile " + key + "\n"} {
 		if !strings.Contains(string(g), want) {
-			t.Errorf("ssh -G %s.root lacks %q:\n%s", m.name, strings.TrimSpace(want), indent(string(g)))
+			t.Errorf("ssh -G %s lacks %q:\n%s", m.rootAlias(), strings.TrimSpace(want), indent(string(g)))
 		}
 	}
 	// The user's entry (the user's key) as root: refused.
-	if out, err := sshAs(t, m, "-l", "root", m.name, "id -u"); err == nil || !strings.Contains(out, "Permission denied") {
+	if out, err := sshAs(t, m, "-l", "root", m.alias(), "id -u"); err == nil || !strings.Contains(out, "Permission denied") {
 		t.Errorf("root with the user's key: %v\n%s", err, indent(out))
 	}
 	// In the machine, the user with a key of its own: refused.
@@ -69,12 +69,12 @@ ssh -i "$d/k" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no
 	}
 }
 
-// rootID: ssh NAME.root id -u is 0 (also over a ProxyCommand: closed
+// rootID: ssh root.NAME.vmchamp id -u is 0 (also over a ProxyCommand: closed
 // containers' sshd -i, closed vms' vsock).
 func rootID(t *testing.T, m *machine) {
 	stdioLatency(t, m)
-	if out, err := sshAs(t, m, m.name+".root", "id -u"); err != nil || strings.TrimSpace(out) != "0" {
-		t.Errorf("ssh %s.root id -u: %v\n%s", m.name, err, indent(out))
+	if out, err := sshAs(t, m, m.rootAlias(), "id -u"); err != nil || strings.TrimSpace(out) != "0" {
+		t.Errorf("ssh %s id -u: %v\n%s", m.rootAlias(), err, indent(out))
 	}
 }
 
@@ -128,7 +128,7 @@ func transfers(t *testing.T, m *machine) {
 	if err := os.WriteFile(f, []byte("vmchamp-scp\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, dst := range []string{m.name + ":scp-test", m.name + ".root:/root/scp-test"} {
+	for _, dst := range []string{m.alias() + ":scp-test", m.rootAlias() + ":/root/scp-test"} {
 		c := exec.Command("scp", "-F", m.sshConf(), "-o", "BatchMode=yes", f, dst)
 		c.Env = m.env
 		if out, err := c.CombinedOutput(); err != nil {
@@ -138,11 +138,11 @@ func transfers(t *testing.T, m *machine) {
 	if out := m.sh(t, "cat scp-test && rm scp-test"); !strings.Contains(out, "vmchamp-scp") {
 		t.Errorf("scp-test: %q", out)
 	}
-	if out, err := sshAs(t, m, m.name+".root", "cat /root/scp-test && rm /root/scp-test"); err != nil || !strings.Contains(out, "vmchamp-scp") {
+	if out, err := sshAs(t, m, m.rootAlias(), "cat /root/scp-test && rm /root/scp-test"); err != nil || !strings.Contains(out, "vmchamp-scp") {
 		t.Errorf("/root/scp-test: %v %q", err, out)
 	}
 	m.sh(t, "rm -rf git-test.git && git init -q --bare git-test.git")
-	c := exec.Command("git", "ls-remote", m.name+":git-test.git")
+	c := exec.Command("git", "ls-remote", m.alias()+":git-test.git")
 	c.Env = append(append([]string{}, m.env...), "GIT_SSH_COMMAND=ssh -F "+m.sshConf()+" -o BatchMode=yes")
 	if out, err := c.CombinedOutput(); err != nil {
 		t.Errorf("git ls-remote: %v\n%s", err, indent(string(out)))
