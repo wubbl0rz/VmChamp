@@ -17,12 +17,14 @@
 # (/var/tmp/vmchamp-nightly-cache), DOCKER_HOST
 # (unix:///var/run/docker.sock), VMCHAMP_LIVE_PODMAN (Podman's API,
 # $XDG_RUNTIME_DIR/podman/podman.sock), VMCHAMP_LIVE_DISTROS (all),
-# VMCHAMP_LIVE_PARALLEL (3), VMCHAMP_LIVE_MACHINES (8).
+# VMCHAMP_LIVE_PARALLEL (3), VMCHAMP_LIVE_MACHINES (8; go test's
+# -timeout, 4h nightly and 8h weekly, grows by 8/machines below 8: with
+# 5, 6h24 and 12h48).
 set -u
 mode=${1:-}
 case $mode in
-nightly) suite_mode=full timeout=4h ;;
-weekly) suite_mode=weekly timeout=8h ;;
+nightly) suite_mode=full minutes=240 ;;
+weekly) suite_mode=weekly minutes=480 ;;
 *)
 	echo "usage: $0 nightly|weekly" >&2
 	exit 2
@@ -52,13 +54,25 @@ times=$run/logs/times
 cd "$src" || exit 1
 echo "$mode of $(git rev-parse --short HEAD 2>/dev/null) in $run" | tee "$times"
 
-echo "main start $(date +%T)" >>"$times"
+machines=${VMCHAMP_LIVE_MACHINES:-8}
+# The timeout is for 8 machines at once: fewer take longer (the same
+# machines queue for fewer slots), so it grows by 8/machines.
+case $machines in
+'' | *[!0-9]* | 0)
+	echo "VMCHAMP_LIVE_MACHINES=$machines: want a number above 0" >&2
+	exit 2
+	;;
+esac
+[ "$machines" -lt 8 ] && minutes=$((minutes * 8 / machines))
+timeout=${minutes}m
+
+echo "main start $(date +%T), $machines machines at once, -timeout $timeout" >>"$times"
 # -parallel: go test's cap on parallel tests counts the distros waiting
 # for their turn (VMCHAMP_LIVE_PARALLEL) too; the machines are capped by
 # VMCHAMP_LIVE_MACHINES.
 VMCHAMP_LIVE_MODE=$suite_mode VMCHAMP_LIVE_DISTROS=${VMCHAMP_LIVE_DISTROS:-all} \
 	VMCHAMP_LIVE_BACKENDS=vm,docker,podman \
-	VMCHAMP_LIVE_PARALLEL=${VMCHAMP_LIVE_PARALLEL:-3} VMCHAMP_LIVE_MACHINES=${VMCHAMP_LIVE_MACHINES:-8} \
+	VMCHAMP_LIVE_PARALLEL=${VMCHAMP_LIVE_PARALLEL:-3} VMCHAMP_LIVE_MACHINES=$machines \
 	go test -tags vmlive -count=1 -v -parallel 100 -timeout "$timeout" ./e2e/ </dev/null >"$run/logs/main.log" 2>&1
 rc=$?
 echo "main end $(date +%T) exit $rc" >>"$times"
