@@ -40,9 +40,9 @@ sudo or as root: it refuses.
   settings: vmchamp setup KEY=VALUE…`): the settings are the user's.
 - `--yes` (`-y`) answers every question with yes. On start that means
   replacing an outdated machine (all but `/work` and the home is lost),
-  rebuilding an old or newer base, taking over a moved project. Never
-  pass `--yes` on your own, to any command, unless the user said so;
-  tell the user what the command asked.
+  rebuilding an old or newer base. Never pass `--yes` on your own, to
+  any command, unless the user said so; tell the user what the command
+  asked.
 - `ssh NAME.vmchamp` needs the machine running; otherwise it fails with
   `NAME is not running · vmchamp start NAME`.
 - Inside the machine, `vmchamp-info --json` is the machine's own view,
@@ -170,8 +170,8 @@ exact command, and let the user run them.
   machine's own; `vmchamp pull` fetches its branches into the project as
   `NAME-ID/BRANCH` (uncommitted work as `NAME-ID/wip`), merging nothing.
 - `vmchamp rm`: removes the machine, its settings, rules and home.
-  `vmchamp move` (a project's directory) and `vmchamp fork` (to another
-  host) are experimental. Never run these without the user's explicit OK.
+  `vmchamp move` (a project's directory; `move --relink` after a plain
+  `mv`) and `vmchamp fork` (to another host) are experimental. Never run these without the user's explicit OK.
 
 ## The skill in the machine
 
