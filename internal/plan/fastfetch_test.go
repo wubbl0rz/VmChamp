@@ -60,7 +60,8 @@ func parseFastfetch(t *testing.T, s string) []ffModule {
 
 // The greeting's config: the title in the logo's orange and gold, the
 // line under it as long as the title, a gradient from orange to gold,
-// each module's key one step of the gradient, and fastfetch's own end
+// each module's key one step of that gradient run back (gold to orange:
+// the last key above the prompt is not the filtered prompt's gold), and fastfetch's own end
 // (break, colors). Every color 24-bit as SGR: the oldest fastfetch
 // knows no #rrggbb.
 func TestFastfetchJSON(t *testing.T) {
@@ -90,7 +91,7 @@ func TestFastfetchJSON(t *testing.T) {
 				t.Errorf("light %v: module %d: %+v", light, i, m)
 			}
 		}
-		if keys[0].KeyColor != s[0].sgr() || keys[len(keys)-1].KeyColor != s[2].sgr() {
+		if keys[0].KeyColor != s[2].sgr() || keys[len(keys)-1].KeyColor != s[0].sgr() {
 			t.Errorf("light %v: keys from %s to %s", light, keys[0].KeyColor, keys[len(keys)-1].KeyColor)
 		}
 		if ms[len(ms)-2].Type != "break" || ms[len(ms)-1].Type != "colors" {
