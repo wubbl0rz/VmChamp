@@ -75,7 +75,7 @@ func (m *machine) state(t testing.TB) (machineState, bool) {
 func checkState(t testing.TB, m *machine, st machineState) {
 	t.Helper()
 	wantBackend := m.engineBackend()
-	if st.Name != m.name || st.State != "running" || st.Backend != wantBackend || len(st.SSH.Aliases) == 0 || st.SSH.Aliases[0] != m.name || st.Paths["settings"] != m.settingsFile() {
+	if st.Name != m.name || st.State != "running" || st.Backend != wantBackend || len(st.SSH.Aliases) == 0 || st.SSH.Aliases[0] != m.alias() || st.Paths["settings"] != m.settingsFile() {
 		t.Errorf("%s: unattended status %+v", m.name, st)
 	}
 }

@@ -611,12 +611,12 @@ func (st *starter) connect() error {
 	if recreate {
 		fmt.Println(st.rp.result(p.Name))
 	}
-	fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+p.Name))
+	fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+runcfg.Alias(p.Name)))
 	if !ui.Interactive() {
 		// Run from a script: no terminal for the session.
 		return nil
 	}
-	return execSSH(conf, p.Name, p.Dir == "")
+	return execSSH(conf, runcfg.Alias(p.Name), p.Dir == "")
 }
 
 // setupMachine runs plan.Setup in p's running machine m, as start does

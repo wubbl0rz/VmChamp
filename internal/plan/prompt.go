@@ -19,7 +19,7 @@ import (
 // decided at every prompt: the theme InfoFile records (vmchamp's config
 // key theme, dark or light), else VMCHAMP_THEME (ui.ThemeEnv: vmchamp
 // start sends the theme it found with ssh), else ThemeFile (what
-// vmchamp start found last: for a plain ssh NAME), else dark. The
+// vmchamp start found last: for a plain ssh NAME.vmchamp), else dark. The
 // machine never asks the terminal (OSC 11): keys typed while it waits
 // for the answer would be lost, and a late answer would land in the
 // shell. vmchamp-info decides the same way (guest.Theme).
@@ -45,7 +45,7 @@ const PromptFile = BashDir + "/10-prompt.sh"
 // ThemeFile is the theme vmchamp start found last on the host (theme
 // auto: the terminal's), one line, dark or light: what the prompt and
 // vmchamp-info take when neither the config nor the session says
-// (a plain ssh NAME). vmchamp's own file, not the user's: Setup makes
+// (a plain ssh NAME.vmchamp). vmchamp's own file, not the user's: Setup makes
 // it, the user's, so that start's ssh session writes it (RememberTheme).
 const ThemeFile = "/var/lib/vmchamp/theme"
 

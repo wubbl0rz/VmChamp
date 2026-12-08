@@ -17,7 +17,7 @@ import (
 // takes no password (root's is "*"), no setuid or setgid program is
 // left but plan.SetuidKeep's, the user is in none of the root groups,
 // no sudoers file of vmchamp's is left; vmchamp-info says sudo no and
-// lists the features available via setup; ssh NAME.root is root; a
+// lists the features available via setup; ssh root.NAME.vmchamp is root; a
 // container runs with no_new_privs. Then the feature podman too (a new
 // machine): its fusermount3 loses the setuid bit as well, newuidmap
 // keeps what it needs, and a container allows user namespaces and
@@ -85,8 +85,8 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	if got := m.sh(t, "id -nG"); slices.ContainsFunc(strings.Fields(got), func(g string) bool { return slices.Contains(plan.RootGroups, g) }) {
 		t.Errorf("the user is in a root group: %s", got)
 	}
-	if out, err := sshAs(t, m, m.name+".root", "id -u; getent shadow root | cut -d: -f2"); err != nil || strings.Fields(out)[0] != "0" || strings.Fields(out)[1] != "*" {
-		t.Errorf("ssh %s.root: %v\n%s", m.name, err, indent(out))
+	if out, err := sshAs(t, m, m.rootAlias(), "id -u; getent shadow root | cut -d: -f2"); err != nil || strings.Fields(out)[0] != "0" || strings.Fields(out)[1] != "*" {
+		t.Errorf("ssh %s: %v\n%s", m.rootAlias(), err, indent(out))
 	}
 	if out := m.sh(t, setuidLeft); strings.Contains(out, "left: ") || !strings.Contains(out, "done") {
 		t.Errorf("setuid programs left:\n%s", indent(out))

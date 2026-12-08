@@ -20,7 +20,7 @@ const (
 )
 
 // prompts runs script in an interactive bash of a login over ssh to
-// host (m's entry, or its .root) and returns the P: lines, raw.
+// host (m's alias, or its root alias) and returns the P: lines, raw.
 func prompts(t *testing.T, m *machine, host, script string) []string {
 	t.Helper()
 	out, err := sshRaw(t, m, []string{host, "exec bash -li"}, script+"exit\n")

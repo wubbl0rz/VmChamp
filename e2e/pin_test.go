@@ -23,7 +23,7 @@ import (
 //   - VM-F3: the machine's ssh host key is the one vmchamp made and
 //     pinned: the entry says StrictHostKeyChecking yes with the
 //     machine's own known_hosts (0600), whose key is the machine's.
-//     Root in the machine swaps its host key: ssh NAME is refused
+//     Root in the machine swaps its host key: ssh NAME.vmchamp is refused
 //     ("Host key verification failed"), and on vm so is vmchamp's own
 //     ssh (start's setup: "another ssh host key"); a vm's next boot
 //     puts the pinned key back. A machine made anew (rm, start) has a
@@ -137,7 +137,7 @@ func hostKeyPinned(t *testing.T, m *machine) string {
 		t.Fatalf("%s: %q", known, b)
 	}
 	key := f[1] + " " + f[2]
-	g, err := exec.Command("ssh", "-G", "-F", m.sshConf(), m.name).Output()
+	g, err := exec.Command("ssh", "-G", "-F", m.sshConf(), m.alias()).Output()
 	if err != nil {
 		t.Fatal(err)
 	}

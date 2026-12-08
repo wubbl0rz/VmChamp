@@ -44,7 +44,7 @@ func TestStateOf(t *testing.T) {
 	if st.State != "none" || st.Settings || st.Name != p.Name || st.Machine != p.VM() || st.Scratch {
 		t.Errorf("no machine: %+v", st)
 	}
-	if !slices.Equal(st.SSH.Aliases, []string{p.Name, p.Name + ".open"}) || st.SSH.Config != "/home/u/.ssh/vmchamp/"+p.Name+".conf" {
+	if !slices.Equal(st.SSH.Aliases, []string{p.Name + ".vmchamp", "open." + p.Name + ".vmchamp"}) || st.SSH.Config != "/home/u/.ssh/vmchamp/"+p.Name+".conf" {
 		t.Errorf("ssh: %+v", st.SSH)
 	}
 	if st.Paths["settings"] == "" || st.Paths["home"] == "" || st.Paths["bridge_log"] == "" {

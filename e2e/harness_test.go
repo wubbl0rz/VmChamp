@@ -20,6 +20,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
 // Timeouts of single commands; a test's whole run is bounded by the
@@ -190,6 +191,10 @@ func (m *machine) sshConf() string {
 	return filepath.Join(live.home, ".ssh", "vmchamp", m.name+".conf")
 }
 func (m *machine) vmName() string { return "vmchamp-" + m.name }
+
+// alias is m's ssh alias (NAME.vmchamp), rootAlias root's (root.NAME.vmchamp).
+func (m *machine) alias() string     { return runcfg.Alias(m.name) }
+func (m *machine) rootAlias() string { return runcfg.RootAlias(m.name) }
 func (m *machine) vmDir() string {
 	return filepath.Join(live.cache, "vmchamp", "vm", "machines", m.vmName())
 }
@@ -290,7 +295,7 @@ func (m *machine) ssh(t testing.TB, timeout time.Duration, cmd string) (string, 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-		"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", m.name, cmd)
+		"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", m.alias(), cmd)
 	c.Env = m.env
 	c.WaitDelay = 5 * time.Second
 	var out bytes.Buffer

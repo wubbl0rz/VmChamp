@@ -62,7 +62,7 @@ type Settings struct {
 	// NoSudo: the machine's user gets no sudo, nor any other way to
 	// root (sudo=false; the default is sudo). Packages then come from
 	// Features, installed as root; root is the host's
-	// only (ssh NAME.root). Changing it is a new machine: one that had
+	// only (ssh root.NAME.vmchamp). Changing it is a new machine: one that had
 	// sudo may hold whatever root left there.
 	NoSudo bool
 	// Clipboard is whether vmchamp-copy in the machine may set the

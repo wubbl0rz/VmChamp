@@ -77,15 +77,18 @@ does is stopped. Then it checks the host helper and the clone of `/work`.
 
 ### ssh from the host
 
-`ssh NAME` logs in as start does and runs commands: `ssh NAME 'cd /work && make'`.
-`ssh NAME.root` logs in as root, from the host only, with vmchamp's own root key
-in `~/.local/share/vmchamp/keys` (never the ssh agent). The entries are in a
-file of vmchamp's that `~/.ssh/config` includes.
+`ssh NAME.vmchamp` logs in as start does and runs commands:
+`ssh NAME.vmchamp 'cd /work && make'`. `ssh root.NAME.vmchamp` logs in as root,
+from the host only, with vmchamp's own root key in
+`~/.local/share/vmchamp/keys` (never the ssh agent). The entries are in a file
+of vmchamp's that `~/.ssh/config` includes. Every alias ends in `.vmchamp`, so
+a project never takes the name of a real host. In the machine, the hostname is
+the plain NAME.
 
 `poweroff` in the machine stops it; `reboot` restarts it.
 
-`ssh -X NAME` forwards X11 untrusted; `ssh -Y NAME` trusted (anything in the
-machine can then read your keystrokes). vmchamp never forwards X11 by itself.
+`ssh -X NAME.vmchamp` forwards X11 untrusted; `ssh -Y NAME.vmchamp` trusted
+(anything in the machine can then read your keystrokes). vmchamp never forwards X11 by itself.
 
 ### Helpers in the machine
 

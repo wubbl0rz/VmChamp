@@ -71,8 +71,8 @@ The project's machine, seen from the host.
 - `newer_base`: a newer base is ready; `newer_base_snoozed`
 - `network`: the mode; `network_timed` during `vmchamp network --for`: `mode`,
   `until`, `then`
-- `ssh`: `aliases`, `user`, `port` (the forward on 127.0.0.1, if any),
-  `config` (the entry)
+- `ssh`: `aliases` (`NAME.vmchamp`, `open.NAME.vmchamp`), `user`, `port` (the
+  forward on 127.0.0.1, if any), `config` (the entry)
 - `paths`: its files on the host
 - `made_by_newer`: only for a machine made by a newer vmchamp: `by`, `kind`
   (`machine` or `container`), `rev`, `this_rev`, `fix`. This vmchamp neither
@@ -99,7 +99,7 @@ Examples:
 
 `machines`, sorted by name, each with:
 
-- `name`: also its ssh host
+- `name`: the project's name; its ssh host is `NAME.vmchamp`
 - `machine`: `vmchamp-NAME`
 - `scratch`: true for a scratch machine
 - `dir`: the project directory (none for scratch machines)

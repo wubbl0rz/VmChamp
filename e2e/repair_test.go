@@ -59,7 +59,7 @@ func bashrcRepair(t *testing.T, m *machine) {
 	// A non-login interactive bash: the prompt (after its first prompt)
 	// and mise.
 	promptCheck := func(when string) {
-		out, err := sshRaw(t, m, []string{m.name, "exec bash -i"}, `printf 'P:%s\n' "${PS1@P}"; printf 'M:%s\n' "$MISE_SHELL"; exit`+"\n")
+		out, err := sshRaw(t, m, []string{m.alias(), "exec bash -i"}, `printf 'P:%s\n' "${PS1@P}"; printf 'M:%s\n' "$MISE_SHELL"; exit`+"\n")
 		if err != nil || !strings.Contains(out, "P:"+promptInternet) || !strings.Contains(out, "M:bash") {
 			diag, _ := m.ssh(t, sshTimeout, "ls -la ~ /etc/vmchamp /etc/vmchamp/bash.d; tail -n 3 /etc/bash.bashrc /etc/bashrc; cat /etc/profile.d/vmchamp.sh")
 			t.Errorf("bash -i (non-login) %s: prompt and mise: %v\n%q\n%s", when, err, out, indent(diag))

@@ -136,7 +136,7 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 	}
 	userPrompt := func(t *testing.T) string {
 		t.Helper()
-		ps := prompts(t, m, m.name, `printf 'P:%s\n' "${PS1@P}"`+"\n")
+		ps := prompts(t, m, m.alias(), `printf 'P:%s\n' "${PS1@P}"`+"\n")
 		if len(ps) != 1 {
 			t.Fatalf("prompts %q", ps)
 		}

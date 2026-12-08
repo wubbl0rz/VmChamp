@@ -201,7 +201,7 @@ In both, tell the human what you need; do not work around it.
 
 `vmchamp-info --json` says `"sudo": true|false`. With false the user has
 no way to root in the machine: no sudo, no su, no docker group. Only the
-human can be root, from the host (`ssh NAME.root`). Do not try to get
+human can be root, from the host (`ssh root.NAME.vmchamp`). Do not try to get
 root; install into the home, or ask the human.
 
 ## Limits (do not debug these)
@@ -231,8 +231,8 @@ root; install into the home, or ask the human.
   which Docker's containerd.io refuses).
 - No IPv6 in any network mode.
 - GUI (X11) programs show on the host only when the human logged in
-  with `ssh -X NAME` (untrusted: limited access to the host's display,
-  some programs misbehave) or `ssh -Y NAME` (trusted: the machine can
+  with `ssh -X NAME.vmchamp` (untrusted: limited access to the host's display,
+  some programs misbehave) or `ssh -Y NAME.vmchamp` (trusted: the machine can
   read the host's keystrokes and screen; only the human chooses it).
   `DISPLAY` is set then (`localhost:10.0` or so); without it there is
   no display: do not try to get one, ask the human.

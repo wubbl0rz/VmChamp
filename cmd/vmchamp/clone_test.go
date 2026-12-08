@@ -118,7 +118,7 @@ func TestCloneRepo(t *testing.T) {
 	if got := run(t, work, "git", "symbolic-ref", "--short", "HEAD"); got != "trunk" {
 		t.Errorf("machine's branch %q, want trunk", got)
 	}
-	if got := run(t, p.Dir, "git", "remote", "get-url", remoteName); got != "proj:/work" {
+	if got := run(t, p.Dir, "git", "remote", "get-url", remoteName); got != "proj.vmchamp:/work" {
 		t.Errorf("remote %q", got)
 	}
 
