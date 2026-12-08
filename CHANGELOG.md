@@ -94,6 +94,10 @@ section after the version it tags).
 
 ### Fixed
 
+- **Ctrl+C while a VM boots ends at once** (it waited 10 s for the
+  half-booted VM to power off while the timer kept counting). A first
+  start cancelled this way leaves no half-made machine; the next start
+  makes it anew.
 - **docker and podman on AlmaLinux 8 failed in the build**: EL 8's podman
   needs EL 8's runc, which Docker's containerd.io replaces and refuses beside
   it, so dnf cannot install both. start now refuses the pair on alma8 before
