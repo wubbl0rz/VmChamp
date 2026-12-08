@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -74,35 +75,109 @@ func status(ctx context.Context, args []string) error {
 		defer sp.Stop()
 		sp.Set("reading the machine")
 	}
+	r := &statusReport{ctx: ctx, p: p, home: home, s: s, verbose: *verbose}
+	if err := r.gather(); err != nil {
+		return err
+	}
+	var out bytes.Buffer
+	r.header(&out)
+	r.facts(&out)
+	sections := r.sections()
+	if sp != nil {
+		sp.Stop()
+	}
+	os.Stdout.Write(out.Bytes())
+	if fails, _ := check.Render(os.Stdout, sections, *verbose); fails > 0 {
+		os.Exit(1)
+	}
+	return nil
+}
+
+// statusReport is what status gathers of a project and shows: what it
+// found at once, what runs in the background (pending), and what its
+// parts pass on to the later ones.
+type statusReport struct {
+	ctx     context.Context
+	p       *project.Project
+	home    string
+	s       *settings.Settings // nil: none yet
+	verbose bool
+	target  string // " name" when p is not the current directory's
+
+	m          *engine.Machine // nil: none, or its engine is down
+	machineErr error           // statusMachine's, its engine down
+	downEP     engine.Endpoint
+	engineDown bool
+	running    bool
+
+	// In the background (goAt).
+	git, usage, timed *pending[string]
+	host              *pending[[]check.Section]
+	netRes            *pending[netReport]
+	netTitle          string // "rules" or "isolation"
+
+	// Of the settings (compare).
+	ref   string
+	why   []string
+	rs    resize
+	unfit []string // settings.Fit's notes
+	lines []kvPair
+
+	// Passed on from header and facts to sections.
+	image, note string
+	stateHint   check.Item
+	netItems    []check.Item
+}
+
+// netReport is status's line of a machine's network rules or isolation,
+// and the items for its section.
+type netReport struct {
+	line  string
+	items []check.Item
+}
+
+// gather finds p's machine and starts what needs it (goChecks), with
+// .git's news before, and compares it with the settings. A machine's
+// engine that does not answer is not an error: the machine is unknown.
+func (r *statusReport) gather() error {
+	ctx, p, s := r.ctx, r.p, r.s
 	// Independent of the machine: .git's news.
-	var git *pending[string]
 	if s != nil && p.Dir != "" && !s.Clone {
 		// As start says it, without saving the record (status writes nothing).
-		git = goAt(quickTimeout, func() string { msg, _, _ := gitNews(ctx, p); return msg })
+		r.git = goAt(quickTimeout, func() string { msg, _, _ := gitNews(ctx, p); return msg })
 	}
 	_, _, m, err := statusMachine(ctx, p, s)
 	// The engine the container machine is on does not answer: the
 	// project and its settings all the same, the machine as unknown.
-	downEP, engineDown := engine.DownEndpoint(err)
-	if err != nil && !engineDown {
+	r.downEP, r.engineDown = engine.DownEndpoint(err)
+	if err != nil && !r.engineDown {
 		return err
 	}
-	running := m != nil && m.Running()
+	r.m, r.machineErr = m, err
+	r.running = m != nil && m.Running()
+	if otherProject(p) != "" {
+		r.target = " " + projectArgs(p)[0]
+	}
+	r.goChecks()
+	r.compare()
+	return nil
+}
 
-	// What needs the machine, all at once.
-	e := &check.Env{Ctx: ctx, Home: home, Project: p, Machine: m, Verbose: *verbose}
-	if s != nil {
-		e.Backend = s.Backend
+// goChecks starts what needs the machine, all at once: the host's
+// checks, the machine's usage and timed switch, its rules or isolation.
+func (r *statusReport) goChecks() {
+	ctx, p, m := r.ctx, r.p, r.m
+	e := &check.Env{Ctx: ctx, Home: r.home, Project: p, Machine: m, Verbose: r.verbose}
+	if r.s != nil {
+		e.Backend = r.s.Backend
 	}
 	if m != nil {
 		e.Backend = m.Backend
 	}
-	host := goAt(hostTimeout, func() []check.Section { return runSections(e, statusSections, hostTimeout) })
-	var usage *pending[string]
-	var timed *pending[string]
-	if running {
-		usage = goAt(usageTimeout, func() string { return usageText(ctx, m) })
-		timed = goAt(quickTimeout, func() string {
+	r.host = goAt(hostTimeout, func() []check.Section { return runSections(e, statusSections, hostTimeout) })
+	if r.running {
+		r.usage = goAt(usageTimeout, func() string { return usageText(ctx, m) })
+		r.timed = goAt(quickTimeout, func() string {
 			// A timed switch (vmchamp network --for), as netd has it.
 			if st, ok := netdState(ctx, m); ok && st.Timed() {
 				return timedText(st, time.Now(), ui.Color()) + " " + ui.Dim("· vmchamp network "+st.After+" ends it")
@@ -110,85 +185,77 @@ func status(ctx context.Context, args []string) error {
 			return ""
 		})
 	}
-	type netReport struct {
-		line  string
-		items []check.Item
-	}
-	var netRes *pending[netReport]
-	netTitle := ""
-	if m != nil && (running && m.Isolated() || m.Filtered()) {
-		target := ""
-		if otherProject(p) != "" {
-			target = " " + projectArgs(p)[0]
-		}
+	if m != nil && (r.running && m.Isolated() || m.Filtered()) {
+		target := r.target
 		if m.Filtered() {
-			netTitle = "rules"
-			netRes = goAt(quickTimeout, func() netReport {
+			r.netTitle = "rules"
+			r.netRes = goAt(quickTimeout, func() netReport {
 				rr := readRules(p)
 				rr.netd = netdFilesOf(ctx, m)
 				line, items := rulesStatus(rr, target)
 				return netReport{line, items}
 			})
 		} else {
-			netTitle = "isolation"
-			netRes = goAt(probeTimeout, func() netReport {
+			r.netTitle = "isolation"
+			r.netRes = goAt(probeTimeout, func() netReport {
 				line, items := isolationStatus(probeIsolation(ctx, p, m), target)
 				return netReport{line, items}
 			})
 		}
 	}
+}
 
-	var ref string
-	var why []string
-	var rs resize
-	var unfit []string // settings.Fit's notes
-	var lines []kvPair
-	if s != nil {
-		h := settings.DetectHost()
-		unfit = s.Fit(h) // as start takes them
-		s.TakeHost(h)
-		ref = baseRef(p, s)
-		if m != nil {
-			if w, r, err := machineDiff(p, s, m); err == nil {
-				why, rs = w, r
-			}
-		}
-		gnet := netd.Network{}
-		if m != nil && m.Labels[engine.SettingLabel("network")] == s.Network {
-			gnet = m.Net
-		}
-		lines = settingsLines(s, p, *verbose, gnet)
+// compare takes the host's sizes into the settings, as start does, and
+// compares them with the machine: what is outdated (why) or resized (rs).
+func (r *statusReport) compare() {
+	s, m := r.s, r.m
+	if s == nil {
+		return
 	}
-	setting := func(key string) string {
-		for _, l := range lines {
-			if l.key == key {
-				return l.value
-			}
+	h := settings.DetectHost()
+	r.unfit = s.Fit(h) // as start takes them
+	s.TakeHost(h)
+	r.ref = baseRef(r.p, s)
+	if m != nil {
+		if w, rs, err := machineDiff(r.p, s, m); err == nil {
+			r.why, r.rs = w, rs
 		}
-		return ""
 	}
-	target := ""
-	if otherProject(p) != "" {
-		target = " " + projectArgs(p)[0]
+	gnet := netd.Network{}
+	if m != nil && m.Labels[engine.SettingLabel("network")] == s.Network {
+		gnet = m.Net
 	}
+	r.lines = settingsLines(s, r.p, r.verbose, gnet)
+}
 
-	// The header: name, state, and what the machine is.
+// setting is the value of key in the settings' lines, "" none.
+func (r *statusReport) setting(key string) string {
+	for _, l := range r.lines {
+		if l.key == key {
+			return l.value
+		}
+	}
+	return ""
+}
+
+// header writes the header to out: name, state, and what the machine is.
+func (r *statusReport) header(out io.Writer) {
+	p, s, m := r.p, r.s, r.m
 	var state string
-	var stateHint check.Item
 	switch {
-	case engineDown:
-		state = ui.Yellow("unknown") + ui.Aside("engine "+downEP.Host+" does not answer")
+	case r.engineDown:
+		state = ui.Yellow("unknown") + ui.Aside("engine "+r.downEP.Host+" does not answer")
 	case s == nil && m == nil:
 		state = ui.Dim("no settings")
-		stateHint = check.Item{Label: "no settings yet", Hint: "vmchamp setup" + target}
+		r.stateHint = check.Item{Label: "no settings yet", Hint: "vmchamp setup" + r.target}
 	case m == nil:
 		state = ui.Dim("no machine")
-		stateHint = check.Item{Label: "no machine yet", Hint: "vmchamp start" + target}
-	case running:
+		r.stateHint = check.Item{Label: "no machine yet", Hint: "vmchamp start" + r.target}
+	case r.running:
 		state = ui.Green("running")
 	default:
 		state = ui.Yellow(m.State)
-		stateHint = check.Item{Label: "the machine is " + m.State, Hint: "vmchamp start" + target}
+		r.stateHint = check.Item{Label: "the machine is " + m.State, Hint: "vmchamp start" + r.target}
 	}
 	var about []string
 	switch {
@@ -205,28 +272,30 @@ func status(ctx context.Context, args []string) error {
 	var rec engine.Base
 	if m != nil {
 		built = m.Labels[builtLabel]
-		_, rec, _ = machineBase(m, ref)
-	} else if _, b, ok := engine.NewestBase(ref); ref != "" && ok {
+		_, rec, _ = machineBase(m, r.ref)
+	} else if _, b, ok := engine.NewestBase(r.ref); r.ref != "" && ok {
 		built, rec = b.Built, b
 	}
-	image, note := "", ""
 	if built != "" {
 		by := ""
 		if m != nil {
 			by = m.Labels[builtByLabel]
 		}
 		var age string
-		age, image, note = imageAge(built, by, rec, time.Now(), newerBaseText(m, time.Now()))
+		age, r.image, r.note = imageAge(built, by, rec, time.Now(), newerBaseText(m, time.Now()))
 		about = append(about, "image "+age)
-		image += fromText(rec, *verbose)
+		r.image += fromText(rec, r.verbose)
 	}
-	var out bytes.Buffer
-	fmt.Fprintf(&out, "%s  %s%s\n", ui.Bold(p.Name), state, ui.Aside(strings.Join(about, " · ")))
+	fmt.Fprintf(out, "%s  %s%s\n", ui.Bold(p.Name), state, ui.Aside(strings.Join(about, " · ")))
+}
 
-	// The essentials; with --verbose also the lines without a value ("-").
+// facts writes the essentials to out, one a line; with --verbose also
+// the lines without a value ("-"), the machine's and the files' lines.
+func (r *statusReport) facts(out io.Writer) {
+	p, s, m := r.p, r.s, r.m
 	var kvs ui.KVList
 	kv := func(key, v string) {
-		if v == "" && !*verbose {
+		if v == "" && !r.verbose {
 			return
 		}
 		if v == "" {
@@ -247,21 +316,20 @@ func status(ctx context.Context, args []string) error {
 			}
 			kv("machine", what)
 		}
-		kv("network", setting("network"))
+		kv("network", r.setting("network"))
 	}
-	if timed != nil {
-		if line, _ := timed.wait(); line != "" {
+	if r.timed != nil {
+		if line, _ := r.timed.wait(); line != "" {
 			kv("timed", line)
 		}
 	}
-	var netItems []check.Item
-	if netRes != nil {
-		r, ok := netRes.wait()
+	if r.netRes != nil {
+		res, ok := r.netRes.wait()
 		if !ok {
-			r.line = ui.Dim("not checked · no answer in time")
+			res.line = ui.Dim("not checked · no answer in time")
 		}
-		netItems = r.items
-		kv(netTitle, r.line)
+		r.netItems = res.items
+		kv(r.netTitle, res.line)
 	}
 	// The command to copy: the Include (start) makes the name an ssh host.
 	login := ""
@@ -270,22 +338,22 @@ func status(ctx context.Context, args []string) error {
 	}
 	kv("ssh", login)
 	fwds := ""
-	if running {
+	if r.running {
 		fwds = forwardsText(p)
 	}
 	kv("forwards", fwds)
 	u := ""
-	if usage != nil {
-		u, _ = usage.wait()
+	if r.usage != nil {
+		u, _ = r.usage.wait()
 	}
 	kv("usage", u)
 	if s != nil {
-		kv("features", setting("features"))
-		for _, l := range lines {
+		kv("features", r.setting("features"))
+		for _, l := range r.lines {
 			switch {
 			case slices.Contains([]string{"backend", "linux", "cpus", "memory", "disk", "network", "features"}, l.key):
 				// In the header and the lines above.
-			case *verbose, l.key == "sudo" && s.NoSudo, l.key == "clone" && s.Clone:
+			case r.verbose, l.key == "sudo" && s.NoSudo, l.key == "clone" && s.Clone:
 				kv(l.key, l.value)
 			}
 		}
@@ -296,24 +364,29 @@ func status(ctx context.Context, args []string) error {
 			kv(l.key, l.value)
 		}
 	}
-	if note != "" || *verbose {
-		kv("image", image)
+	if r.note != "" || r.verbose {
+		kv("image", r.image)
 	}
 	if kvs.Len() > 0 {
-		fmt.Fprintln(&out)
-		kvs.Write(&out)
+		fmt.Fprintln(out)
+		kvs.Write(out)
 	}
-	if m != nil && *verbose {
-		vmStatusLines(&out, m)
+	if m != nil && r.verbose {
+		vmStatusLines(out, m)
 	}
-	if *verbose {
-		statusPaths(ctx, &out, p, s, m, ref)
+	if r.verbose {
+		statusPaths(r.ctx, out, p, s, m, r.ref)
 	}
+}
 
+// sections are what is wrong, for check.Render: the settings, the
+// machine, its network, .git, the features and the host's checks.
+func (r *statusReport) sections() []check.Section {
+	p, s, m := r.p, r.s, r.m
 	var sections []check.Section
-	if len(unfit) > 0 {
+	if len(r.unfit) > 0 {
 		sections = append(sections, check.Section{Title: "settings", Items: []check.Item{{
-			Status: check.Warn, Label: "sizes", Detail: "do not fit this host, start uses " + strings.Join(unfit, ", "),
+			Status: check.Warn, Label: "sizes", Detail: "do not fit this host, start uses " + strings.Join(r.unfit, ", "),
 			Hint: "vmchamp setup · saves them so",
 		}}})
 	}
@@ -324,23 +397,23 @@ func status(ctx context.Context, args []string) error {
 		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{{
 			Status: check.Fail, Label: p.Name, Detail: newer.detail(), Hint: newer.hint(),
 		}}})
-	case len(why) > 0:
+	case len(r.why) > 0:
 		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{{
-			Status: check.Warn, Label: p.Name, Detail: "outdated (" + strings.Join(changedKeys(why, rs), ", ") + ")",
-			Hint: appliesBy(m, why, rs),
+			Status: check.Warn, Label: p.Name, Detail: "outdated (" + strings.Join(changedKeys(r.why, r.rs), ", ") + ")",
+			Hint: appliesBy(m, r.why, r.rs),
 		}}})
-	case rs.any():
+	case r.rs.any():
 		// No new machine: the next start resizes it. A warning, as an Info
 		// shows only verbose.
 		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{{
-			Status: check.Warn, Label: p.Name, Detail: rs.String() + " (" + appliedWhen(m, rs) + ")", Hint: appliesBy(m, why, rs),
+			Status: check.Warn, Label: p.Name, Detail: r.rs.String() + " (" + appliedWhen(m, r.rs) + ")", Hint: appliesBy(m, r.why, r.rs),
 		}}})
 	}
-	if len(netItems) > 0 {
-		sections = append(sections, check.Section{Title: netTitle, Items: netItems})
+	if len(r.netItems) > 0 {
+		sections = append(sections, check.Section{Title: r.netTitle, Items: r.netItems})
 	}
-	if git != nil {
-		if msg, _ := git.wait(); msg != "" {
+	if r.git != nil {
+		if msg, _ := r.git.wait(); msg != "" {
 			sections = append(sections, check.Section{Title: "git", Items: []check.Item{{
 				Status: check.Warn, Label: ".git", Detail: msg, Hint: gitNewsHint(p),
 			}}})
@@ -353,28 +426,21 @@ func status(ctx context.Context, args []string) error {
 			}}})
 		}
 	}
-	if hs, ok := host.wait(); ok {
+	if hs, ok := r.host.wait(); ok {
 		sections = append(sections, hs...)
-	} else if engineDown {
+	} else if r.engineDown {
 		// The host's checks (which say it too) took too long: the
 		// error all the same.
 		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{{
-			Status: check.Fail, Label: "engine", Detail: engine.Describe(downEP) + " does not answer (" + engine.DownReason(err) + ")",
-			Hint: engine.StartHint(downEP),
+			Status: check.Fail, Label: "engine", Detail: engine.Describe(r.downEP) + " does not answer (" + engine.DownReason(r.machineErr) + ")",
+			Hint: engine.StartHint(r.downEP),
 		}}})
 	}
-	if stateHint.Label != "" {
-		stateHint.Show = true
-		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{stateHint}})
+	if r.stateHint.Label != "" {
+		r.stateHint.Show = true
+		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{r.stateHint}})
 	}
-	if sp != nil {
-		sp.Stop()
-	}
-	os.Stdout.Write(out.Bytes())
-	if fails, _ := check.Render(os.Stdout, sections, *verbose); fails > 0 {
-		os.Exit(1)
-	}
-	return nil
+	return sections
 }
 
 // usageText is status's usage line of the running machine m: its CPU
