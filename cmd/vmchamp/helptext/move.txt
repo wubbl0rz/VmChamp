@@ -27,6 +27,9 @@ over a project whose directory is not there any more and had the
 same name (its last element: ~/old/app and ~/src/app). It asks only
 when there is exactly one such project, and only in a terminal.
 Without a terminal, or with several, it names the vmchamp move that
-does it. A mv that renamed the directory too gets no question: when
-exactly one project's directory is gone, whatever its name, a hint
-names the vmchamp move that takes it over.
+does it. A mv that renamed the directory too gets no question, but
+a hint names the vmchamp move that takes it over, when exactly one
+gone project's directory was in the same parent directory and had a
+similar name: ~/src/app and ~/src/app3, ~/src/myshop and
+~/src/my-shop-old (case, '-', '_', '.' and trailing digits aside,
+one name holds the other or they differ only a little).

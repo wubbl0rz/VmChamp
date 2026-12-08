@@ -317,13 +317,26 @@ func takeoverCandidates(dir string, gone []goneProject) []goneProject {
 	return out
 }
 
+// renamedCandidates are those of gone that a mv in one directory may
+// have renamed to dir: whose directory had dir's parent and a name like
+// dir's (similarNames). An unrelated mkdir elsewhere matches none.
+func renamedCandidates(dir string, gone []goneProject) []goneProject {
+	var out []goneProject
+	for _, c := range gone {
+		if filepath.Dir(c.dir) == filepath.Dir(dir) && similarNames(filepath.Base(c.dir), filepath.Base(dir)) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // takeover is start's question in a directory with no project yet (p):
 // whether to take over a project whose directory is gone and had this
 // one's name (takeoverCandidates), as vmchamp move does. Only with one
 // such project and a terminal; else a hint names vmchamp move. With
-// none of this name but exactly one project gone (a mv that renamed it
-// too), a hint names it. It returns the project to start: the one
-// taken over, or p.
+// none of this name but exactly one gone project that a mv may have
+// renamed to this one (renamedCandidates), a hint names it. It returns
+// the project to start: the one taken over, or p.
 func takeover(ctx context.Context, env moveEnv, p *project.Project) (*project.Project, error) {
 	if p.Dir == "" || hasSettings(p) {
 		return p, nil
@@ -335,8 +348,8 @@ func takeover(ctx context.Context, env moveEnv, p *project.Project) (*project.Pr
 	}
 	cands := takeoverCandidates(p.Dir, gone)
 	if len(cands) == 0 {
-		if len(gone) == 1 {
-			moveHint(gone[0])
+		if renamed := renamedCandidates(p.Dir, gone); len(renamed) == 1 {
+			moveHint(renamed[0])
 		}
 		return p, nil
 	}
