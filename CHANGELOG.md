@@ -83,6 +83,7 @@ section after the version it tags).
 
 ### Changed
 
+- **The help banner's cup** holds a 1 and runs orange to gold, the same cup as the machine's greeting.
 - **ssh aliases end in `.vmchamp`**: `ssh NAME.vmchamp` (was `ssh NAME`),
   root's is `ssh root.NAME.vmchamp` (was `NAME.root`), the editors'
   `open.NAME.vmchamp`, so a project never takes the name of a real host
