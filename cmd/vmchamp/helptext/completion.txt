@@ -12,7 +12,9 @@ more. Where they go:
           ~/.zfunc), if zsh has one and runs compinit; else a few
           lines at the end of ~/.zshrc, before a line that ends it
           (exec, return). A .zshrc that is a link (a dotfiles repo)
-          it leaves: it prints the lines to add there.
+          it leaves: it prints the lines to add there. A .zshrc
+          with compinit -C sees a new fpath file only after
+          rm ~/.zcompdump.
 It honours XDG_DATA_HOME, XDG_CONFIG_HOME and ZDOTDIR. A new shell
 loads it. It never replaces a file it did not install; installing
 again changes nothing.

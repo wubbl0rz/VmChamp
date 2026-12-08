@@ -39,7 +39,7 @@ var docs = []doc{
 	{"network", "show or change the network mode, also only for a while"},
 	{"filter", "list or change the network rules of network mode filtered"},
 	{"skill", "print the skill that teaches AI agents to use vmchamp"},
-	{"completion", "print the shell completion script (bash, zsh or fish)"},
+	{"completion", "print or install the shell completion (bash, zsh or fish)"},
 }
 
 // helpDoc is help itself: its pages (vmchamp help --help, vmchamp help
