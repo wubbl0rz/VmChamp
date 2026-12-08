@@ -28,6 +28,7 @@ func TestGradient(t *testing.T) {
 type ffModule struct {
 	Type     string            `json:"type"`
 	KeyColor string            `json:"keyColor"`
+	Key      string            `json:"key"`
 	Format   string            `json:"format"`
 	Color    map[string]string `json:"color"`
 }
@@ -58,11 +59,34 @@ func parseFastfetch(t *testing.T, s string) []ffModule {
 	return ms
 }
 
-// The greeting's config: the title in the logo's orange and gold, the
+// parseFastfetchLogo is the logo of the greeting's config.
+func parseFastfetchLogo(t *testing.T, s string) (l struct {
+	Type, Source string
+	Color        map[string]string
+}) {
+	t.Helper()
+	var lines []string
+	for _, x := range strings.Split(s, "\n") {
+		if !strings.HasPrefix(x, "//") {
+			lines = append(lines, x)
+		}
+	}
+	var c struct{ Logo json.RawMessage }
+	if err := json.Unmarshal([]byte(strings.Join(lines, "\n")), &c); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(c.Logo, &l); err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// The greeting's config: vmchamp's cup with a 1 as the logo (gradient
+// per line), the title in the logo's orange and gold, the
 // line under it as long as the title, a gradient from orange to gold,
 // each module's key one step of that gradient run back (gold to orange:
 // the last key above the prompt is not the filtered prompt's gold), and fastfetch's own end
-// (break, colors). Every color 24-bit as SGR: the oldest fastfetch
+// (a break). Every color 24-bit as SGR: the oldest fastfetch
 // knows no #rrggbb.
 func TestFastfetchJSON(t *testing.T) {
 	const title = "champ@my-proj"
@@ -73,7 +97,7 @@ func TestFastfetchJSON(t *testing.T) {
 			t.Errorf("light %v: a #color: %s", light, c)
 		}
 		ms := parseFastfetch(t, c)
-		if len(ms) != 2+len(fastfetchModules)+2 {
+		if len(ms) != 2+len(fastfetchModules)+1 {
 			t.Fatalf("light %v: %d modules: %+v", light, len(ms), ms)
 		}
 		if m := ms[0]; m.Type != "title" || m.Color["user"] != s[0].sgr() || m.Color["host"] != s[2].sgr() || m.Color["at"] != "" {
@@ -87,15 +111,22 @@ func TestFastfetchJSON(t *testing.T) {
 		}
 		keys := ms[2 : 2+len(fastfetchModules)]
 		for i, m := range keys {
-			if m.Type != fastfetchModules[i] || !strings.HasPrefix(m.KeyColor, "38;2;") {
+			if m.Type != fastfetchModules[i]["type"] || m.Key == "" || !strings.HasPrefix(m.KeyColor, "38;2;") {
 				t.Errorf("light %v: module %d: %+v", light, i, m)
 			}
 		}
 		if keys[0].KeyColor != s[2].sgr() || keys[len(keys)-1].KeyColor != s[0].sgr() {
 			t.Errorf("light %v: keys from %s to %s", light, keys[0].KeyColor, keys[len(keys)-1].KeyColor)
 		}
-		if ms[len(ms)-2].Type != "break" || ms[len(ms)-1].Type != "colors" {
-			t.Errorf("light %v: ends with %+v", light, ms[len(ms)-2:])
+		if ms[len(ms)-1].Type != "break" {
+			t.Errorf("light %v: ends with %+v", light, ms[len(ms)-1])
+		}
+		logo := parseFastfetchLogo(t, c)
+		if logo.Type != "data" || !strings.Contains(logo.Source, "╰╮ 1 ╭╯") || strings.Contains(logo.Source, ">_") {
+			t.Errorf("light %v: logo %+v", light, logo)
+		}
+		if logo.Color["1"] != s[0].sgr() || logo.Color["4"] != s[2].sgr() || !strings.HasPrefix(logo.Source, "$1") {
+			t.Errorf("light %v: logo colors %v", light, logo.Color)
 		}
 	}
 	if fastfetchJSON(title, false) == fastfetchJSON(title, true) {
