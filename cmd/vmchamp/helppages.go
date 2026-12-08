@@ -532,8 +532,9 @@ rules, errors and warnings. Read-only.`,
 	},
 	"fork": {
 		usage: []string{"fork [options] (NAME | DIR) [USER@]HOST:DIR"},
-		about: `Copy the project to another host over ssh: directory, home, settings,
-rules and the groups and features they use. Ask first; this copy stays.`,
+		about: `BETA: copy the project to another host over ssh: directory, home,
+settings, rules and the groups and features they use. Ask first; this copy
+stays.`,
 		examples: []string{
 			"vmchamp fork myapp me@desktop:~/src/myapp",
 			"vmchamp fork --no-dir ~/src/app desktop:src/app",
