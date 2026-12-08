@@ -77,10 +77,39 @@ default = '''
 # not Docker's defaults (172.17-31, 192.168), which would hide the
 # host's networks there. Only if there is no daemon.json: yours stays.
 f=/etc/docker/daemon.json
-[ ! -e $f ] || exit 0
 mkdir -p /etc/docker
-printf '%s\n' '{' '  "bip": "10.123.0.1/24",' '  "default-address-pools": [{"base": "10.123.0.0/16", "size": 24}]' '}' > $f
-# The service started already (services come first).
+restart=
+if [ ! -e $f ]; then
+  printf '%s\n' '{' '  "bip": "10.123.0.1/24",' '  "default-address-pools": [{"base": "10.123.0.0/16", "size": 24}]' '}' > $f
+  restart=1
+fi
+# Docker's iptables rules need the kernel's xt_addrtype (-m addrtype),
+# which not every kernel of a vm machine has (EL 10.3's is in
+# kernel-modules-extra, which the machine has not): there dockerd takes
+# its nftables firewall backend (no xt_ modules), added to daemon.json
+# (a firewall-backend of yours stays), and IPv4 forwarding is on, which
+# that backend leaves to the machine (the iptables backend turns it on
+# itself): a sysctl.d drop-in of vmchamp's, for every boot.
+if command -v modprobe >/dev/null 2>&1 && ! modprobe -n -q xt_addrtype; then
+  if ! grep -q '"firewall-backend"' $f; then
+    if [ -z "$(tr -d ' \t\r\n' < $f)" ] || [ "$(tr -d ' \t\r\n' < $f)" = '{}' ]; then
+      printf '%s\n' '{' '  "firewall-backend": "nftables"' '}' > $f
+    else
+      sed -i '0,/{/s//{\n  "firewall-backend": "nftables",/' $f
+    fi
+    grep -q '"firewall-backend": "nftables"' $f
+    restart=1
+  fi
+  if grep -q '"firewall-backend": *"nftables"' $f; then
+    s=/etc/sysctl.d/90-vmchamp-docker.conf
+    mkdir -p /etc/sysctl.d
+    printf '%s\n' '# vmchamp, feature docker: Docker'"'"'s nftables firewall backend leaves forwarding to the machine' 'net.ipv4.ip_forward = 1' > $s
+    sysctl -q -p $s
+  fi
+fi
+[ -n "$restart" ] || exit 0
+# The service started already (services come first); one that failed
+# to (no xt_addrtype) vmchamp starts again after the scripts.
 if command -v systemctl >/dev/null 2>&1; then systemctl try-restart docker.service >/dev/null 2>&1 || true; fi
 '''
 
