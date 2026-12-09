@@ -116,10 +116,6 @@ type NameAnswer struct {
 	// (_http._tcp.deb.debian.org, apt's SRV), which gets an empty answer.
 	Service bool
 	Why     string // not allowed: why, for the log
-	// Rule is the deny rule that refused it, RuleText its text. Always 0
-	// for now: DNS goes by the allow rules alone (Rules.Resolves).
-	Rule     int
-	RuleText string
 }
 
 // resolves tells whether netd's DNS answers for name by r: an allow

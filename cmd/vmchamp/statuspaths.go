@@ -73,11 +73,12 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 		} else {
 			kv("machine", "%s", dirText(mp.Dir))
 		}
-		if c.NetdApart && !isDir(mp.Run) {
-			// A container's runtime dir is its netd's, which not every mode has.
+		if c.NetdApart && !isDir(mp.Run) && !onNetd(m, s, backend) {
+			// A container's runtime dir is its netd's: none in network closed.
 			kv("runtime", "%s", ui.Dim("none · no netd"))
 		} else if !isDir(mp.Run) {
-			kv("runtime", "%s %s", mp.Run, ui.Dim("(none yet) · made when the machine starts"))
+			// A container not made yet has no path: its engine names it.
+			kv("runtime", "%s", strings.TrimPrefix(mp.Run+" "+ui.Dim("(none yet) · made when the machine starts"), " "))
 		} else {
 			kv("runtime", "%s", dirText(mp.Run))
 		}
@@ -314,6 +315,15 @@ func imageText(ref, id string) string {
 	return ref + " " + ui.Dim("(id "+hex[:min(len(hex), 12)]+")")
 }
 
+// onNetd tells whether container machine m (nil: by its settings s) has
+// a netd: in every network mode but closed.
+func onNetd(m *engine.Machine, s *settings.Settings, backend string) bool {
+	if m != nil {
+		return engine.OnNetd(m)
+	}
+	return s != nil && !engine.IsolatedNetwork(cmp.Or(s.Network, engine.DefaultNetwork(backend)))
+}
+
 func isDir(path string) bool {
 	fi, err := os.Stat(path)
 	return path != "" && err == nil && fi.IsDir()
@@ -322,11 +332,7 @@ func isDir(path string) bool {
 // diskChainLines list the vm's disk chain in dir (root disk, features
 // layer, base) with size and host usage.
 func diskChainLines(dir string) []string {
-	root := filepath.Join(dir, "root.qcow2")
-	if _, err := os.Stat(root); err != nil {
-		root = filepath.Join(dir, "root.raw")
-	}
-	chain, err := engine.DiskChain(root)
+	chain, err := engine.DiskChain(filepath.Join(dir, "root.qcow2"))
 	var ls []string
 	for i, l := range chain {
 		arrow := ""

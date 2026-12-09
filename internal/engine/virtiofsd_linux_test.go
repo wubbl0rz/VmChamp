@@ -32,6 +32,25 @@ func TestProbeVirtiofsd(t *testing.T) {
 	}
 }
 
+// A probe cut short by its ctx is not kept: the next one, of the same
+// binary, runs and is kept.
+func TestProbeVirtiofsdCancelled(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "virtiofsd")
+	os.WriteFile(bin, []byte("#!/bin/sh\nsleep 0.3\necho ended >&2\nexit 1\n"), 0o755)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := probeVirtiofsd(ctx, bin); err == nil || !strings.Contains(err.Error(), "canceled") {
+		t.Errorf("cancelled: %v", err)
+	}
+	if err := probeVirtiofsd(context.Background(), bin); err == nil || err.Error() != "ended" {
+		t.Errorf("after a cancelled probe: %v", err)
+	}
+	os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	if err := probeVirtiofsd(context.Background(), bin); err == nil || err.Error() != "ended" {
+		t.Errorf("not kept: %v", err)
+	}
+}
+
 // fakeVirtiofsd is a script that says what a virtiofsd under AppArmor's
 // restriction says, and ends.
 func fakeVirtiofsd(t *testing.T) string {
