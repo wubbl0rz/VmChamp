@@ -92,8 +92,11 @@ whether there is one.
   build takes any release.
 - The new binary is written beside the old one and renamed over it: all or
   nothing.
-- It refuses a vmchamp installed by a package manager (apt, rpm, pacman,
-  Homebrew, Nix): update it there. For `/usr/local/bin` run
+- It refuses a vmchamp installed by a package manager (apt, dnf, rpm, pacman,
+  Homebrew, Nix) and names the command that updates it there, e.g.
+  `sudo apt update && sudo apt install vmchamp` or
+  `sudo dnf upgrade --refresh vmchamp`; the AUR's vmchamp-bin and
+  vmchamp-git with your AUR helper (`yay -Syu`). For `/usr/local/bin` run
   `sudo vmchamp self upgrade`.
 - Machines get the new vmchamp at their next start. An older vmchamp does not
   start a machine that a newer one made.

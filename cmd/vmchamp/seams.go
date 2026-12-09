@@ -29,4 +29,5 @@ var (
 	upgradeDev     = version.Dev
 	upgradeNewer   = version.Upgrade
 	upgradeExePath = os.Executable
+	upgradeOwner   = upgrade.PackageOwner
 )

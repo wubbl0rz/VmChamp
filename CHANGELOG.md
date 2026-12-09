@@ -15,6 +15,17 @@ section after the version it tags).
 - The shell completion of **`vmchamp setup memory=`** and **`disk=`**
   offers sizes (memory up to the most this host allows, disks from 50G
   to 250G); `cpus=`, `memory=` and `disk=` offer the saved value first.
+- **.deb and .rpm packages**: each release has `vmchamp_X.Y.Z_amd64.deb`
+  (Debian 12 and newer, Ubuntu) and `vmchamp-X.Y.Z-1.x86_64.rpm` (Fedora,
+  RHEL and AlmaLinux 9 and 10), in its `SHA256SUMS`: the binary in
+  `/usr/bin`, the bash, zsh and fish completions, the licence files; Docker
+  or Podman suggested. An apt and a dnf repository on GitHub Pages carry
+  the newest three, signed with a key of their own; the install steps are
+  on its page. `vmchamp self upgrade` leaves a vmchamp from these packages
+  alone and names the apt or dnf command that updates it.
+- **`vmchamp completion --path FILE`** prints a script that runs the
+  vmchamp at `FILE` (absolute) instead of the one printing it; the .deb
+  and .rpm completions run `/usr/bin/vmchamp`, not the build path.
 
 ### Changed
 
@@ -47,6 +58,10 @@ section after the version it tags).
   `archlinux.vim` on Arch and CachyOS) instead of a `~/.vimrc` for new
   homes; a `~/.vimrc` can still change each. New and rebuilt machines
   get it.
+- `vmchamp self upgrade` on Arch names the right update: for the AUR
+  packages vmchamp-bin and vmchamp-git your AUR helper (`yay -Syu`, with
+  `--devel` for -git) or `makepkg -si`, for a repository package
+  `sudo pacman -Syu` (it said "update it with pacman").
 
 ### Fixed
 
@@ -58,12 +73,23 @@ section after the version it tags).
 
 ### Internal
 
+- **AUR packages** vmchamp-bin and vmchamp-git, replacing the old ones:
+  `tools/aur.sh <version>` writes their PKGBUILD and .SRCINFO into
+  build/aur/ from tools/aur/ (vmchamp-bin's sums from the release's
+  minisign-verified SHA256SUMS; pkgver 0.1.0beta.2 for 0.1.0-beta.2) and
+  prints the commands to push them.
 - The e2e hardening test checks setuid with `stat`, so it passes on SELinux
   hosts too (`ls -l` adds a `.` there); checked on Podman 6.2 on Fedora 45.
 - `tools/release.sh` keeps no signing key: right before signing it waits
   for a copy in RAM (`$XDG_RUNTIME_DIR/vmchamp-release/minisign.key`,
   tmpfs) and deletes it right after and on every exit;
   `VMCHAMP_RELEASE_SECKEY` is gone.
+- `tools/release.sh` makes the .deb and the .rpm with nfpm
+  (`tools/nfpm.yaml`; nfpm from mise). `tools/repo.sh` makes the apt and
+  dnf repos as a site for GitHub Pages (`build/pages`) from the newest
+  three releases, each checked with the release key; the repo key
+  (OpenPGP, `tools/repo-key.pub.asc`) is waited for in RAM like the
+  release key and deleted right after signing.
 
 ## v0.1.0-beta.1 — 2026-12-08
 

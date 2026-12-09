@@ -62,9 +62,9 @@ func helpOptions(t *testing.T, name string) []string {
 
 var optionsPage = map[string][]string{"self": {"self status", "self upgrade", "self config", "self rebuild", "self repair", "self uninstall"}}
 
-// freeValues are options with free-text values; all others must offer
+// freeValues are options with free-text values or files; all others must offer
 // candidates.
-var freeValues = map[string]bool{"filter --note": true}
+var freeValues = map[string]bool{"filter --note": true, "completion --path": true}
 
 // TestCompletionCoversCLI fails when a command, subcommand or option lacks
 // completion: every option its --help lists, with candidates for its value

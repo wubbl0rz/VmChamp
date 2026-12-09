@@ -3,7 +3,7 @@ package tools
 // Tests of tools/release.sh's questions and tools download. Each run is
 // in its own temp git repo with stubs and a PATH of fakes: no real
 // minisign, go or curl is reachable, so nothing can be signed,
-// downloaded or tagged outside it.
+// downloaded or tagged outside it. nfpm is a fake too.
 
 import (
 	"bytes"
@@ -90,6 +90,13 @@ outer:
 	write(t, filepath.Join(r, "tools/vmassets.sh"), "#!/bin/sh\ncase $1 in get) mkdir -p internal/engine/vmassets && echo bundle >internal/engine/vmassets/vmassets-$3.tar.xz ;; *) echo 'cache stub bundle' ;; esac\n", 0o755)
 	write(t, filepath.Join(r, "tools/sources.sh"), "#!/bin/sh\ncase $1 in --check) echo 'stub sources' ;; *) echo sources >\"$2/vmchamp-$1-sources.tar.xz\" ;; esac\n", 0o755)
 	write(t, filepath.Join(r, "THIRD-PARTY-GO.txt"), "licences stub\n", 0o644)
+	write(t, filepath.Join(r, "THIRD-PARTY.md"), "third party stub\n", 0o644)
+	write(t, filepath.Join(r, "LICENSE"), "licence stub\n", 0o644)
+	nfpmYAML, err := os.ReadFile("nfpm.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(r, "tools/nfpm.yaml"), string(nfpmYAML), 0o644)
 	write(t, filepath.Join(r, ".gitignore"), "build/\ninternal/engine/vmassets/*.tar.xz\n", 0o644)
 	// go: the version go.mod wants, unless FAKE_GO names another.
 	want := ""
@@ -100,11 +107,15 @@ outer:
 			want = "go" + v
 		}
 	}
-	// go build -o <file> writes a fake binary.
+	// go build -o <file> writes a fake binary, which prints the vmchamp
+	// its completion runs (itself, or that of --path) and its args.
 	s.fake("go", `#!/bin/sh
 if [ "$1" = build ]; then
 	while [ $# -gt 0 ]; do
-		[ "$1" != -o ] || echo binary >"$2"
+		if [ "$1" = -o ]; then
+			printf '#!/bin/sh\nexe=$0\nif [ "$1 $2" = "completion --path" ]; then exe=$3; shift 3; set -- completion "$@"; fi\necho "$exe $*"\n' >"$2"
+			chmod 755 "$2"
+		fi
 		shift
 	done
 	exit 0
@@ -135,6 +146,23 @@ case $1 in
 	echo 'fake minisign: verified'
 	;;
 esac
+`)
+	// nfpm package, in the staging folder: checks what is staged and
+	// writes "<packager> <version>" as the package.
+	s.fake("nfpm", `#!/bin/sh
+case $1 in --version) echo 'GitVersion:    2.49.0'; exit 0 ;; package) ;; *) exit 2 ;; esac
+while [ $# -gt 0 ]; do
+	case $1 in -f) f=$2 ;; -p) p=$2 ;; -t) o=$2 ;; esac
+	shift
+done
+[ -f "$f" ] || { echo "fake nfpm: no config $f" >&2; exit 1; }
+for x in vmchamp LICENSE THIRD-PARTY.md THIRD-PARTY-GO.txt; do [ -s $x ] || { echo "fake nfpm: no $x" >&2; exit 1; }; done
+grep -qx '/usr/bin/vmchamp completion bash' vmchamp.bash && grep -qx '/usr/bin/vmchamp completion zsh' _vmchamp &&
+	grep -qx '/usr/bin/vmchamp completion fish' vmchamp.fish ||
+	{ echo 'fake nfpm: no completions running /usr/bin/vmchamp' >&2; exit 1; }
+! grep -qF -e "$PWD" -e .packages vmchamp.bash _vmchamp vmchamp.fish ||
+	{ echo 'fake nfpm: a completion names the build path' >&2; exit 1; }
+echo "$p $VMCHAMP_VERSION" >"$o"
 `)
 	// curl: -o <file> gets FAKE_CURL_BODY; else it fails (GitHub's latest).
 	s.fake("curl", `#!/bin/sh
@@ -257,6 +285,25 @@ func TestReleaseGoOnNoTerminal(t *testing.T) {
 		t.Errorf("--dry-run: %v\n%s", err, out)
 	}
 	s.untouched(t)
+}
+
+// nfpm is not downloaded: the preflight names it with mise.
+func TestReleaseNoNfpm(t *testing.T) {
+	s := newSandbox(t)
+	_ = os.Remove(filepath.Join(s.bin, "nfpm"))
+	out, err := s.run(t, nil, "--dry-run", "v9.9.9")
+	mustFail(t, out, err, "error: missing: nfpm (makes the .deb and the .rpm)", "mise use -g nfpm")
+	s.untouched(t)
+}
+
+// rpm has no "-" in a version.
+func TestReleaseDashInPrerelease(t *testing.T) {
+	s := newSandbox(t)
+	out, err := s.run(t, nil, "--dry-run", "v9.9.9-rc-1")
+	mustFail(t, out, err, "v9.9.9-rc-1 has a \"-\" in its pre-release", "use dots: v9.9.9-rc.1")
+	if out, err := s.run(t, nil, "--dry-run", "v9.9.9-rc.1"); err != nil || !strings.Contains(out, "nfpm 2.49.0") {
+		t.Errorf("v9.9.9-rc.1: %v\n%s", err, out)
+	}
 }
 
 func TestReleaseInstallWrongSum(t *testing.T) {
@@ -445,6 +492,24 @@ func TestReleaseWaitsForKeySignsDeletes(t *testing.T) {
 		t.Errorf("minisign signed with %q (%v), want the key copied", b, err)
 	}
 	there(t, filepath.Join(s.repo, "build/release/v9.9.9/SHA256SUMS.minisig2"))
+	// The packages: made by nfpm, in the sums and the list to publish.
+	rel := filepath.Join(s.repo, "build/release/v9.9.9")
+	sums, _ := os.ReadFile(filepath.Join(rel, "SHA256SUMS"))
+	for f, want := range map[string]string{"vmchamp_9.9.9_amd64.deb": "deb 9.9.9\n", "vmchamp-9.9.9-1.x86_64.rpm": "rpm 9.9.9\n"} {
+		if b, err := os.ReadFile(filepath.Join(rel, f)); err != nil || string(b) != want {
+			t.Errorf("%s: %q %v, want %q", f, b, err, want)
+		}
+		if !strings.Contains(string(sums), "  "+f+"\n") {
+			t.Errorf("SHA256SUMS lacks %s:\n%s", f, sums)
+		}
+		if !strings.Contains(out, "  "+f+" (") || !strings.Contains(out, "build/release/v9.9.9/"+f) {
+			t.Errorf("output lacks %s", f)
+		}
+	}
+	gone(t, filepath.Join(rel, ".packages"))
+	if !strings.Contains(out, "tools/repo.sh") {
+		t.Error("output does not name tools/repo.sh")
+	}
 	gone(t, key)
 	gone(t, dir)
 	there(t, beside)

@@ -118,3 +118,40 @@ func TestSelfUpgradeSays(t *testing.T) {
 		t.Errorf("installed %q", b)
 	}
 }
+
+// A vmchamp that apt or dnf installed is refused before anything is
+// fetched, naming the command that updates it; --check says it too.
+func TestSelfUpgradePackaged(t *testing.T) {
+	ctx := context.Background()
+	old := upgradeOwner
+	t.Cleanup(func() { upgradeOwner = old })
+	for _, o := range []upgrade.Owner{
+		{Manager: "apt", Package: "vmchamp", Update: "sudo apt update && sudo apt install vmchamp"},
+		{Manager: "dnf", Package: "vmchamp", Update: "sudo dnf upgrade --refresh vmchamp"},
+	} {
+		exe := fakeRelease(t, "1.4.1", false)
+		real, _ := filepath.EvalSymlinks(exe)
+		var asked []string
+		upgradeOwner = func(_ context.Context, paths ...string) *upgrade.Owner {
+			asked = paths
+			return &o
+		}
+		t.Setenv(upgrade.URLEnv, "http://127.0.0.1:1") // nothing may be fetched
+		_, err := plainOut(t, func() error { return selfUpgrade(ctx, nil) })
+		want := real + " is installed by " + o.Manager + " (package vmchamp): update it with " + o.Update
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %q", o.Manager, err, want)
+		}
+		if len(asked) != 2 || asked[0] != exe || asked[1] != real {
+			t.Errorf("%s: asked for %q", o.Manager, asked)
+		}
+		if b, _ := os.ReadFile(exe); string(b) != "old binary\n" {
+			t.Errorf("%s: replaced by %q", o.Manager, b)
+		}
+		fakeRelease(t, "1.4.1", false)
+		out, err := plainOut(t, func() error { return selfUpgrade(ctx, []string{"--check"}) })
+		if err != nil || !strings.Contains(out, "vmchamp 1.4.2 is out, this is 1.4.1") || !strings.Contains(out, "update it with "+o.Update) {
+			t.Errorf("%s --check: %v\n%s", o.Manager, err, out)
+		}
+	}
+}
