@@ -381,7 +381,7 @@ func TestFilteredHTTPEveryRequest(t *testing.T) {
 	l.waitLog(t, "an HTTP Upgrade or CONNECT that is not the first request")
 	// An Upgrade the server does not take: still HTTP, still checked.
 	before = len(hs.seen())
-	conn("GET /no HTTP/1.1\r\nHost: ok.test\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n", get("evil.test"))
+	conn("upgrade not taken", "GET /no HTTP/1.1\r\nHost: ok.test\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n", get("evil.test"))
 	if got := hs.since(before, 1); !slices.Equal(got, []string{"ok.test"}) {
 		t.Errorf("after an Upgrade not taken the server saw %q", got)
 	}
