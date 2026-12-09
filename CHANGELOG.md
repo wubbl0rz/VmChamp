@@ -142,6 +142,20 @@ section after the version it tags).
   without network (`--disable-download`; wheel and pip from Alpine, so
   nothing comes from PyPI any more); a built bundle that differs from the
   record shows the VERSIONS diff and how to record a new one.
+- **The apt and dnf repos are published by GitHub Actions**, no
+  gh-pages branch: `tools/repo.sh --pack vX` packs the signed site
+  reproducibly as the release asset `vmchamp-repo-vX.tar.gz` (in the
+  printed `gh release create`), and `.github/workflows/pages.yml` deploys
+  it to GitHub Pages when the release is published (or by hand for a
+  tag). Before that `tools/pages-check.sh`, from the tag's checkout,
+  vouches for every file: the packages against their releases'
+  SHA256SUMS (the release key, vmchamp's own `minisig`), the signed rpms
+  by the repo key and byte for byte the release's apart from the
+  signature header, InRelease, Release.gpg and repomd.xml.asc by the
+  committed repo key and the metadata through them, `vmchamp.asc` the
+  committed key, the page and the apt and dnf source files written again;
+  links, devices, unsafe names and any file without a rule fail it. The
+  workflow's actions are pinned by commit, its token reads only.
 - `tools/upkeep.sh --only release` (also in a full run) watches the
   release Dockerfile's pins: Go, nfpm, the Debian and Arch images, the
   `# syntax=` line; a newer one is NEW once 7 days old.

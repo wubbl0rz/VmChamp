@@ -156,7 +156,11 @@ get) mkdir -p `+cache+` && echo bundle >`+cache+`/`+sum+`.tar.xz ;;
 cache) echo `+cache+` ;;
 esac
 `, 0o755)
-	write(t, filepath.Join(r, "tools/repo.sh"), "#!/bin/sh\necho \"fake repo.sh $*\"\n", 0o755)
+	// --pack writes a tarball (the real one: repo_linux_test.go).
+	write(t, filepath.Join(r, "tools/repo.sh"), `#!/bin/sh
+echo "fake repo.sh $* (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-})"
+[ "$1" != --pack ] || { mkdir -p "build/release/$2" && echo site >"build/release/$2/vmchamp-repo-$2.tar.gz"; }
+`, 0o755)
 	write(t, filepath.Join(r, ".gitignore"), "build/\n", 0o644)
 	s.fake("docker", fakeDocker)
 	s.fake("curl", "#!/bin/sh\nexit 6\n")
@@ -338,8 +342,8 @@ func TestReleaseSignature(t *testing.T) {
 			t.Errorf("output lacks %q", w)
 		}
 	}
-	if strings.Contains(out, "gh-pages") {
-		t.Error("--no-repo, but the gh-pages commands")
+	if strings.Contains(out, "vmchamp-repo-") || strings.Contains(out, "GitHub Pages") {
+		t.Error("--no-repo, but the repos' tarball or Pages")
 	}
 	gone(t, sums+".minisig2.bad1")
 	there(t, filepath.Join(s.repo, "build/release/v9.9.9/NOTES.md"))
@@ -414,8 +418,24 @@ func TestReleaseSigningContainer(t *testing.T) {
 			if !strings.Contains(out, "fake repo.sh --fetch") {
 				t.Error("no repo.sh --fetch")
 			}
-			if c.ok && (!strings.Contains(out, "removed the signing container vmchamp-release-sign") || !strings.Contains(out, "git -C build/pages push --force")) {
-				t.Error("no removal or no gh-pages commands")
+			if c.ok {
+				for _, w := range []string{
+					"removed the signing container vmchamp-release-sign",
+					"fake repo.sh --pack v9.9.9 (SOURCE_DATE_EPOCH=1",
+					"  vmchamp-repo-v9.9.9.tar.gz (",
+					"build/release/v9.9.9/vmchamp_9.9.9_amd64.deb build/release/v9.9.9/vmchamp-9.9.9-1.x86_64.rpm build/release/v9.9.9/vmchamp-repo-v9.9.9.tar.gz",
+					"GitHub Pages publishes vmchamp-repo-v9.9.9.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)",
+				} {
+					if !strings.Contains(out, w) {
+						t.Errorf("output lacks %q", w)
+					}
+				}
+				if strings.Contains(out, "gh-pages") {
+					t.Error("the gh-pages commands")
+				}
+			}
+			if !c.ok && strings.Contains(out, "--pack") {
+				t.Error("packed without a signed site")
 			}
 			if !c.ok && !strings.Contains(out, "the repos were not signed") {
 				t.Error("no error")
