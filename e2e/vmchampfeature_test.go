@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
 // TestVmchampFeature is the feature vmchamp (vmchamp in a machine).
@@ -39,6 +40,12 @@ func TestVmchampFeature(t *testing.T) {
 			if b == "docker" {
 				if why := engineReady(b); why != "" {
 					t.Logf("%s: %s", b, why)
+					continue
+				}
+			}
+			if b == "vm" {
+				if err := syscall.Access("/dev/kvm", 6); err != nil { // R_OK|W_OK, as vm-docker
+					t.Logf("vm: /dev/kvm: %v", err)
 					continue
 				}
 			}
@@ -101,7 +108,7 @@ func innerStory(t *testing.T, m *machine) {
 	}
 	m.sh(t, innerSettings)
 	t1 := time.Now()
-	out, err := m.ssh(t, buildTimeout, "cd ~/inner && vmchamp start </dev/null 2>&1")
+	out, err := m.ssh(t, buildTimeout, "cd ~/inner && vmchamp start --detach --yes </dev/null 2>&1")
 	t.Logf("%s: inner start (builds its base) %v:\n%s", m.name, time.Since(t1).Round(time.Second), indent(out))
 	if err != nil {
 		t.Fatalf("inner start: %v", err)
@@ -110,13 +117,13 @@ func innerStory(t *testing.T, m *machine) {
 	if st := parseState(t, m, stOut); st.Name != "inner" || st.State != "running" {
 		t.Errorf("inner status:\n%s", indent(stOut))
 	}
-	in := m.sh(t, "ssh inner 'cat /etc/vmchamp/machine; . /etc/os-release; echo $ID'")
+	in := m.sh(t, "ssh "+runcfg.Alias("inner")+" 'cat /etc/vmchamp/machine; . /etc/os-release; echo $ID'")
 	if !strings.Contains(in, "name=inner\n") || !strings.Contains(in, "kind=container\n") || !strings.HasSuffix(in, "debian\n") {
 		t.Errorf("in the inner machine:\n%s", indent(in))
 	}
 	// No bridge from an inner machine to the host: its helpers talk to
 	// the vmchamp in this machine at most, which has no clipboard.
-	out, err = m.ssh(t, sshTimeout, "echo x | ssh inner vmchamp-copy 2>&1")
+	out, err = m.ssh(t, sshTimeout, "echo x | ssh "+runcfg.Alias("inner")+" vmchamp-copy 2>&1")
 	if err == nil || !hasWords(out, "display") {
 		t.Errorf("vmchamp-copy in the inner machine: %v\n%s", err, indent(out))
 	}

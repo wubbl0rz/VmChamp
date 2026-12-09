@@ -13,8 +13,9 @@ import (
 )
 
 // newerBaseAction: nothing without a newer base or while snoozed (w,
-// within 7 days); a running machine only a hint; --yes takes it; no
-// terminal is an error (naming --yes); else the question.
+// within 7 days); a running machine only a hint; --yes takes it, --no
+// keeps it (a hint); no terminal is an error (naming --yes); else the
+// question.
 func TestNewerBaseAction(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
@@ -29,25 +30,29 @@ func TestNewerBaseAction(t *testing.T) {
 		m           *engine.Machine
 		b           engine.Base
 		ok          bool
-		yes         bool
+		ans         answer
 		interactive bool
 		want        newerAction
 	}{
-		{"none", stopped, engine.Base{}, false, false, true, newerNothing},
-		{"stopped, terminal", stopped, engine.Base{ID: "new"}, true, false, true, newerAsk},
-		{"stopped, no terminal", stopped, engine.Base{ID: "new"}, true, false, false, newerNoTerminal},
-		{"stopped, no terminal, --yes", stopped, engine.Base{ID: "new"}, true, true, false, newerTake},
-		{"stopped, terminal, --yes", stopped, engine.Base{ID: "new"}, true, true, true, newerTake},
-		{"running", running, engine.Base{ID: "new"}, true, false, true, newerHint},
-		{"running, no terminal", running, engine.Base{ID: "new"}, true, false, false, newerHint},
-		{"running, --yes", running, engine.Base{ID: "new"}, true, true, false, newerHint},
-		{"snoozed", stopped, engine.Base{ID: "new", Snoozed: ago(2 * day)}, true, false, true, newerNothing},
-		{"snoozed, no terminal", stopped, engine.Base{ID: "new", Snoozed: ago(2 * day)}, true, false, false, newerNothing},
-		{"snoozed, running", running, engine.Base{ID: "new", Snoozed: ago(2 * day)}, true, false, true, newerNothing},
-		{"snooze over", stopped, engine.Base{ID: "new", Snoozed: ago(8 * day)}, true, false, true, newerAsk},
-		{"snooze unreadable", stopped, engine.Base{ID: "new", Snoozed: "soon"}, true, false, true, newerAsk},
+		{"none", stopped, engine.Base{}, false, answerAsk, true, newerNothing},
+		{"stopped, no terminal, --no", stopped, engine.Base{ID: "new"}, true, answerNo, false, newerKeep},
+		{"stopped, terminal, --no", stopped, engine.Base{ID: "new"}, true, answerNo, true, newerKeep},
+		{"running, --no", running, engine.Base{ID: "new"}, true, answerNo, false, newerHint},
+		{"snoozed, --no", stopped, engine.Base{ID: "new", Snoozed: "2026-12-04T12:00:00Z"}, true, answerNo, false, newerNothing},
+		{"stopped, terminal", stopped, engine.Base{ID: "new"}, true, answerAsk, true, newerAsk},
+		{"stopped, no terminal", stopped, engine.Base{ID: "new"}, true, answerAsk, false, newerNoTerminal},
+		{"stopped, no terminal, --yes", stopped, engine.Base{ID: "new"}, true, answerYes, false, newerTake},
+		{"stopped, terminal, --yes", stopped, engine.Base{ID: "new"}, true, answerYes, true, newerTake},
+		{"running", running, engine.Base{ID: "new"}, true, answerAsk, true, newerHint},
+		{"running, no terminal", running, engine.Base{ID: "new"}, true, answerAsk, false, newerHint},
+		{"running, --yes", running, engine.Base{ID: "new"}, true, answerYes, false, newerHint},
+		{"snoozed", stopped, engine.Base{ID: "new", Snoozed: ago(2 * day)}, true, answerAsk, true, newerNothing},
+		{"snoozed, no terminal", stopped, engine.Base{ID: "new", Snoozed: ago(2 * day)}, true, answerAsk, false, newerNothing},
+		{"snoozed, running", running, engine.Base{ID: "new", Snoozed: ago(2 * day)}, true, answerAsk, true, newerNothing},
+		{"snooze over", stopped, engine.Base{ID: "new", Snoozed: ago(8 * day)}, true, answerAsk, true, newerAsk},
+		{"snooze unreadable", stopped, engine.Base{ID: "new", Snoozed: "soon"}, true, answerAsk, true, newerAsk},
 	} {
-		if got := newerBaseAction(c.m, c.b, c.ok, c.yes, c.interactive, now); got != c.want {
+		if got := newerBaseAction(c.m, c.b, c.ok, c.ans, c.interactive, now); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -75,7 +80,7 @@ func TestOfferNewerBase(t *testing.T) {
 	ask := func(answer string) (string, bool) {
 		t.Helper()
 		stdin = bufio.NewReader(strings.NewReader(answer + "\n"))
-		fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, false)
+		fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, answerAsk)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,12 +109,23 @@ func TestOfferNewerBase(t *testing.T) {
 	}
 	// No terminal: an error naming --yes, not a silent no; --yes: taken.
 	canAsk = func() bool { return false }
-	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, false); fresh != "" || agreed || err == nil ||
+	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, answerAsk); fresh != "" || agreed || err == nil ||
 		!strings.Contains(err.Error(), "start would ask: A newer base is ready") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %q %v %v", fresh, agreed, err)
 	}
-	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, true); fresh != "img2" || !agreed || err != nil {
+	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, answerYes); fresh != "img2" || !agreed || err != nil {
 		t.Errorf("--yes: %q %v %v", fresh, agreed, err)
+	}
+	// --no: kept, the hint names what rebuilds it; nothing recorded.
+	var said strings.Builder
+	hints := ui.NewLineTask("nb", time.Now(), &said, &said)
+	fresh, agreed, err := offerNewerBase(context.Background(), hints, p, m, answerNo)
+	hints.Stop()
+	if fresh != "" || agreed || err != nil || !strings.Contains(ui.Plain(said.String()), "a newer base is ready · vmchamp scratch --recreate nb rebuilds nb on it") {
+		t.Errorf("--no: %q %v %v, said %q", fresh, agreed, err, said.String())
+	}
+	if b, _ := engine.LookupBase(eng, ref); b.Snoozed != "" {
+		t.Errorf("snoozed after --no: %q", b.Snoozed)
 	}
 	canAsk = func() bool { return true }
 	if fresh, agreed := ask("w"); fresh != "" || agreed {
@@ -121,7 +137,7 @@ func TestOfferNewerBase(t *testing.T) {
 	}
 	// Snoozed: no question (an answer left unread), status dim.
 	stdin = bufio.NewReader(strings.NewReader("y\n"))
-	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, false); fresh != "" || agreed || err != nil {
+	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, answerAsk); fresh != "" || agreed || err != nil {
 		t.Errorf("snoozed: %q %v %v", fresh, agreed, err)
 	}
 	if rest, _ := stdin.ReadString('\n'); rest != "y\n" {

@@ -13,6 +13,7 @@ first start asks the settings and builds the machine.
 Options:
   -d, --detach  start it, no ssh session (needed without a terminal)
   -y, --yes     do not ask
+  --no          answer no to each question: keep the machine as it is
   --recreate    rebuild the machine on the newest base; keep the home
   --verbose     show the full build output
   -h, --help    show this help
@@ -59,7 +60,7 @@ changed, or a new vmchamp changes what goes into machines.
 
 - A running outdated machine is used as it is. Stop and start it to replace it.
 - A stopped one is replaced after asking. Without a terminal start fails,
-  unless `--yes` answers yes.
+  unless `--yes` or `--no` answers.
 - A new machine keeps `/work` and the home (they live on the host). Everything
   else is lost, Docker's data too.
 - No new machine is needed for the ssh key, git identity, CPUs, memory, a larger
@@ -77,7 +78,9 @@ start offers a rebuild: `y` now, `n` next time, `w` in 7 days.
 
 What start does never depends on a terminal: without one it needs `--detach`
 (start the machine, print the ready line, no ssh session) and `--yes` where it
-would ask; otherwise it fails and names the flag.
+would ask; otherwise it fails and names the flag. `--no` answers no to each
+question instead: the machine stays as it is (an old base, a newer one, an
+outdated machine), and start prints the command that would change it.
 
 ### What start checks
 

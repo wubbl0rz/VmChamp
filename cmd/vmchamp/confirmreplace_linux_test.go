@@ -55,11 +55,11 @@ func TestConfirmReplace(t *testing.T) {
 	defer null.Close()
 	os.Stdin = null // no terminal, whatever go test runs with
 
-	ok, err := confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, false)
+	ok, err := confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, answerAsk)
 	if ok || err == nil || !strings.Contains(err.Error(), "start would ask: app is outdated (cpus 2 → 4). Replace it?") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %v %v", ok, err)
 	}
-	if ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, true); !ok || err != nil {
+	if ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, answerYes); !ok || err != nil {
 		t.Errorf("--yes, no terminal: %v %v", ok, err)
 	}
 
@@ -67,7 +67,7 @@ func TestConfirmReplace(t *testing.T) {
 	os.Stdin = tty
 	stdin = bufio.NewReader(strings.NewReader("y\n"))
 	q := ui.Plain(stdoutOf(t, func() error {
-		ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, false)
+		ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, answerAsk)
 		return err
 	}))
 	if !ok || err != nil {

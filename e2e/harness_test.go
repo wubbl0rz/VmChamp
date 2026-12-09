@@ -21,6 +21,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 )
 
@@ -180,6 +181,21 @@ func (m *machine) setSetting(t testing.TB, key, value string) {
 	if err := os.WriteFile(m.settingsFile(), tomlkv.Set(b, key, tomlkv.Format(kind, value)), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// savedSettings is m's settings file, parsed as vmchamp reads it
+// (settings.Parse, TOML), and its text for messages.
+func (m *machine) savedSettings(t testing.TB) (*settings.Settings, string) {
+	t.Helper()
+	b, err := os.ReadFile(m.settingsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := settings.Parse(b)
+	if err != nil {
+		t.Fatalf("settings: %v\n%s", err, b)
+	}
+	return s, string(b)
 }
 
 // Files of the machine on the host.
