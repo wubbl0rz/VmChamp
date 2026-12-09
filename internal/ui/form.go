@@ -288,12 +288,13 @@ func (f *form) frame(final bool) []string {
 	// In a Sub whose row takes typing too (the features) what is typed
 	// sets them all: it goes on a line of its own below the rows.
 	typedBelow := f.typing && sub && f.main.rows[f.main.sel].Set != nil
-	// In a Sub (like rows) the values get a column too, so the notes line
-	// up; the main form's values differ too much for that.
+	// The values get a column, so the notes line up: in a Sub of all its
+	// rows, in the main form of the rows with a note (its other values,
+	// like a version, are too long for one).
 	lw, vw := 10, 0
 	for _, r := range m.rows {
 		lw = max(lw, utf8.RuneCountInString(r.Label))
-		if !sub || r.Heading != "" || r.Sub != nil || r.hidden() {
+		if r.Heading != "" || r.Sub != nil || r.hidden() || (!sub && r.Note == nil) {
 			continue
 		}
 		w := utf8.RuneCountInString(r.Value())

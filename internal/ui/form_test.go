@@ -240,16 +240,22 @@ func TestFormScroll(t *testing.T) {
 	}
 }
 
-// The form's own rows are not padded to one value column: a note
-// follows its value.
-func TestFormNoPad(t *testing.T) {
+// The main form's notes line up in a column made by the rows with a
+// note only: a long value without a note (a version) does not push them.
+func TestFormNoteColumn(t *testing.T) {
 	note := func() string { return "a note" }
 	f := newForm([]Row{
 		{Label: "long", Value: func() string { return "a rather long value" }, Move: func(int) {}},
 		{Label: "short", Value: func() string { return "x" }, Note: note, Move: func(int) {}},
+		{Label: "longer", Value: func() string { return "xyz" }, Note: note, Move: func(int) {}},
 	})
-	if l := f.frame(false)[1]; !strings.HasSuffix(l, " x  a note") {
-		t.Errorf("short row %q", l)
+	fr := f.frame(false)
+	a, b := strings.Index(fr[1], "a note"), strings.Index(fr[2], "a note")
+	if a < 0 || a != b {
+		t.Errorf("notes not in one column:\n%s\n%s", fr[1], fr[2])
+	}
+	if strings.Index(fr[1], "a note") > strings.Index(fr[0], "a rather long value")+len("a rather long value") {
+		t.Errorf("the long value without a note made the column: %q", fr[1])
 	}
 }
 
