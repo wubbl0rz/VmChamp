@@ -47,8 +47,9 @@ type Row struct {
 	// instead of Note; ←→ and space bring the reason up below the rows
 	// for a while, typing does nothing, ↑↓ still stop on it.
 	Locked func() string
-	// Sub makes the row open a menu of its own rows (the features): Enter,
-	// → or space opens it, Enter or Esc goes back. Move is unused; Value and
+	// Sub makes the row open a menu of its own rows (the features), shown
+	// with "…" after its label: Enter opens it (←→ and space do nothing),
+	// Enter or Esc goes back. Move is unused; Value and
 	// Note summarise Sub; Set takes what is typed on the row itself.
 	Sub []Row
 	// Heading makes the row a heading in a Sub, never chosen.
@@ -87,7 +88,7 @@ const flashFor = 2 * time.Second
 
 // Form shows title (bold), rows and buttons below them on w, a
 // terminal, and lets the rows change until Enter on a button: ↑↓ choose,
-// ←→ change, typing sets a value (Esc drops it), Enter or → opens a Sub,
+// ←→ change, typing sets a value (Esc drops it), Enter opens a Sub,
 // Enter elsewhere goes to the next row, ↓ from the last to the buttons.
 // buttons are asked anew at every frame (the rows may change them); nil:
 // one Save. Form returns the index of the button pressed; the title and
@@ -311,10 +312,7 @@ func (f *form) key(k string) bool {
 		case f.typing:
 		case r.locked() != "":
 			f.flash, f.flashAt = r.locked(), time.Now()
-		case r.Sub != nil:
-			if k != "left" {
-				f.sub, f.err = newMenu(r.Sub), ""
-			}
+		case r.Sub != nil: // only Enter opens it
 		case r.Move != nil:
 			r.Move(map[string]int{"left": -1, "right": 1, " ": 0}[k])
 		}
@@ -363,7 +361,7 @@ func (f *form) frame(final bool) []string {
 	// stays put when a value changes or another row shows.
 	lw, vw := 10, 0
 	for _, r := range m.rows {
-		lw = max(lw, utf8.RuneCountInString(r.Label))
+		lw = max(lw, utf8.RuneCountInString(label(r, final)))
 		if r.Heading != "" || r.Sub != nil || (!sub && r.Note == nil) {
 			continue
 		}
@@ -392,10 +390,7 @@ func (f *form) frame(final bool) []string {
 		if i == m.sel {
 			selLine = len(lines)
 		}
-		v, mark, why, more := r.Value(), " ", r.locked(), ""
-		if r.Sub != nil && !final {
-			more = " ›"
-		}
+		v, mark, why := r.Value(), " ", r.locked()
 		if r.Sub != nil {
 			// Room for the note too, if there is one.
 			room := wd - lw - 5 - 2
@@ -429,11 +424,11 @@ func (f *form) frame(final bool) []string {
 		if r.Sub == nil {
 			pad = strings.Repeat(" ", max(vw-utf8.RuneCountInString(v), 0))
 		}
-		room := wd - lw - 5 - utf8.RuneCountInString(v+pad) - 2 - utf8.RuneCountInString(more)
+		room := wd - lw - 5 - utf8.RuneCountInString(v+pad) - 2
 		if why != "" {
 			v = paint(dim, v)
 		}
-		line := fmt.Sprintf("  %s %s %s", mark, paint(dim, fmt.Sprintf("%-*s", lw, r.Label)), v)
+		line := fmt.Sprintf("  %s %s %s", mark, paint(dim, fmt.Sprintf("%-*s", lw, label(r, final))), v)
 		note := why
 		if note == "" && r.Note != nil {
 			note = r.Note()
@@ -445,7 +440,7 @@ func (f *form) frame(final bool) []string {
 			}
 			line += pad + "  " + paint(style, Cut(note, room))
 		}
-		lines = append(lines, line+Key(more))
+		lines = append(lines, line)
 	}
 	if final {
 		return append(head, lines...)
@@ -542,6 +537,9 @@ func (f *form) keyHint(scroll string, wd int) string {
 	change := typed
 	if r.Move != nil && r.locked() == "" {
 		change = " · ←→ change" + typed
+		if v := r.Value(); v == "yes" || v == "no" {
+			change = " · space toggles" + typed
+		}
 	}
 	var full, mid, short string
 	switch {
@@ -640,4 +638,13 @@ func height() int {
 		return int(ws.Row)
 	}
 	return 24
+}
+
+// label is r's label as the form shows it: a Sub's with " …" (it opens a
+// menu) until the form is done.
+func label(r Row, final bool) string {
+	if r.Sub != nil && !final {
+		return r.Label + " …"
+	}
+	return r.Label
 }

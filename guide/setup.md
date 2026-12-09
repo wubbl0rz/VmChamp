@@ -32,15 +32,16 @@ host's. Once saved, it says so and names the file.
 
 ### The form
 
-↑↓ choose a setting, ←→ (or space) change it. Only the name is typed (the key
+↑↓ choose a setting, ←→ change it; space toggles a yes/no. Only the name is typed (the key
 line says "type a value" there); while typing, the line below says what it
 takes, Enter takes it. Every other setting changes with ←→ and space only; a
 value the steps do not reach (as `cpus=6`) is set with
 [KEY=VALUE](#keyvalue). A grey note beside each value says what it means
 (`medium` · 4 CPUs, 8 GiB) and follows it as it changes. The arrows beside a
 value show which way it can go: none to the right at the last value, none to
-the left at the first. Enter goes to the next setting; on advanced and
-features it opens them (→ too), Enter or Esc goes back. In the features list
+the left at the first. Enter goes to the next setting; `advanced …` and
+`features …` (the … marks a list of their own) open with Enter only, Enter or
+Esc goes back. In the features list
 ←→ or space switch one feature on or off; the whole list at once is
 `vmchamp setup features=docker,mise` (`features=none`: none). A feature that
 cannot be on (as `docker` with sudo no) is greyed out; ←→ on it shows why.
@@ -94,7 +95,7 @@ show.
 | `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
 | `features` | software to install; see [features](features.md) |
 
-Under advanced (→ opens it):
+Under advanced (Enter opens it):
 
 | setting | meaning |
 |---|---|
