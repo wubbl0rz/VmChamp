@@ -241,3 +241,46 @@ func TestPopupPreview(t *testing.T) {
 		}
 	}
 }
+
+// At any terminal height, in both layouts, no popup's top or bottom
+// edge lies on a line of the view's frame behind it (two frame lines
+// lie next to each other where the panes are stacked).
+func TestPopupOffFrameLines(t *testing.T) {
+	colored(t, false, "")
+	for _, w := range []int{100, 160} {
+		for h := 16; h <= 60; h++ {
+			m := modeModel(t, &fakeSwitch{}, "all", "internet", "filtered")
+			mm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+			m = mm.(Model)
+			base := strings.Split(ansi.Strip(m.View()), "\n")
+			check := func(what, first, last string, v string) {
+				t.Helper()
+				lines := strings.Split(ansi.Strip(v), "\n")
+				top, bottom := -1, -1
+				for i, l := range lines {
+					if top < 0 && strings.Contains(l, first) {
+						top = i - 1
+					}
+					if strings.Contains(l, last) {
+						bottom = i + 1
+					}
+				}
+				if top < 0 || bottom < 0 || bottom >= len(base) {
+					t.Fatalf("%dx%d %s: popup not found:\n%s", w, h, what, ansi.Strip(v))
+				}
+				for _, e := range []int{top, bottom} {
+					if strings.Contains(base[e], "──") {
+						t.Errorf("%dx%d %s: edge on frame line %d:\n%s", w, h, what, e, ansi.Strip(v))
+					}
+				}
+				if !strings.Contains(lines[bottom-1], last) {
+					t.Errorf("%dx%d %s: the keys are not the last line", w, h, what)
+				}
+			}
+			m = run(m, "m")
+			check("picker", "Network mode", "Enter switch", m.View())
+			m = run(m, "enter")
+			check("result", "applied now", "Enter close", m.View())
+		}
+	}
+}
