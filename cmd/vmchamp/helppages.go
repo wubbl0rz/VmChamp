@@ -1,9 +1,8 @@
 package main
 
-// Each command and subcommand has its help page: vmchamp X --help
-// (also vmchamp help X). The pages are in pages; the reference is in
-// guide/ in the repo, whose Usage blocks are the pages
-// (TestGuideUsage, -update rewrites them).
+// Help pages of all commands and subcommands (vmchamp X --help). The
+// Usage blocks in guide/ are these pages (TestGuideUsage; -update
+// rewrites them).
 //
 // A new subcommand needs: its page in pages, its line in its parent's
 // cmds and descs, and its section in guide/<command>.md.
@@ -20,27 +19,22 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// page is the help page of a command or subcommand.
 type page struct {
 	usage []string  // the usage lines, after "vmchamp "
 	about string    // one or two short sentences
 	extra [2]string // a syntax block before the options: title, lines
 	cmds  []string  // the subcommands, in order: the words after the page's name
 	descs []string  // each subcommand's line, as cmds
-	// opts: option, what it does; -h, --help comes last. nil: those
-	// of the command's flag set (commandHelp).
+	// opts: option and description; -h, --help is appended. nil: taken
+	// from the flag set (commandHelp).
 	opts     [][2]string
 	examples []string // whole command lines
 }
 
-// filterSubOrder is the order filter's page lists its subcommands in.
 var filterSubOrder = []string{"add", "rm", "blocked", "test", "groups"}
 
-// groupsSubOrder is the order filter groups' page lists its
-// subcommands in.
 var groupsSubOrder = []string{"show"}
 
-// subDescs are the lines of names in descs, in order.
 func subDescs(names []string, descs map[string]string) []string {
 	var out []string
 	for _, n := range names {
@@ -49,11 +43,10 @@ func subDescs(names []string, descs map[string]string) []string {
 	return out
 }
 
-// pages are the help pages, by the command's words. Style: an
-// imperative description of one or two short sentences, one-line
-// lowercase options, UPPERCASE placeholders, 1–3 examples; at most 20
-// lines of at most 80 columns (TestHelpPages). The reference is in
-// guide/ in the repo (guideURL), which holds each page (TestGuideUsage).
+// pages are the help pages, by the command's words. Style: an imperative
+// description of one or two short sentences, one-line lowercase options,
+// UPPERCASE placeholders, 1–3 examples; at most 20 lines of at most 80
+// columns (TestHelpPages).
 var pages = map[string]page{
 	"filter": {
 		usage: []string{
@@ -572,8 +565,8 @@ copy stays.`,
 	},
 }
 
-// pageNames are the names of all pages, in order: each command of the
-// overview, then the hidden ones, each followed by its subcommands.
+// pageNames are all page names: each command in overview order, then the
+// hidden ones, each followed by its subcommands.
 func pageNames() []string {
 	var names []string
 	var add func(name string)
@@ -589,7 +582,8 @@ func pageNames() []string {
 	return names
 }
 
-// parentPage is the page whose Commands list name, "" for a command.
+// parentPage is the page that lists name as a subcommand; "" for a
+// command.
 func parentPage(name string) string {
 	for p := name; strings.Contains(p, " "); {
 		p = p[:strings.LastIndex(p, " ")]
@@ -600,9 +594,8 @@ func parentPage(name string) string {
 	return ""
 }
 
-// helpName is the page that command name with args asks for: name,
-// or one of its subcommands' as far as the words of args name one.
-// Options and what follows -- do not count.
+// helpName is the deepest page that name plus the words of args names;
+// options and anything after -- are ignored.
 func helpName(name string, args []string) string {
 	words := name
 	for _, a := range args {
@@ -626,9 +619,8 @@ func helpName(name string, args []string) string {
 	}
 }
 
-// helpFirst is args of command name, with --help before the words of a
-// subcommand (self --help status) moved after them: so that the
-// subcommand prints its page, with its options.
+// helpFirst moves a leading --help after the subcommand words (self --help
+// status), so the subcommand prints its own page.
 func helpFirst(name string, args []string) []string {
 	if len(args) == 0 || !isHelp(args[0]) {
 		return args
@@ -640,9 +632,8 @@ func helpFirst(name string, args []string) []string {
 	return append(strings.Fields(strings.TrimPrefix(sub, name+" ")), "--help")
 }
 
-// filterHelp prints the page that vmchamp filter args asks for and
-// exits, if they ask for help: filter's, a subcommand's, or a groups
-// subcommand's. All of them list their options themselves.
+// filterHelp prints the requested filter (sub)command page and exits if
+// args ask for help.
 func filterHelp(args []string) {
 	end := slices.Index(args, "--")
 	if end < 0 {
@@ -654,10 +645,9 @@ func filterHelp(args []string) {
 	}
 }
 
-// experimental starts the description of a command that is not finished.
+// experimental prefixes the description of an unfinished command.
 const experimental = "EXPERIMENTAL:"
 
-// writePage writes page p.
 func writePage(w io.Writer, p page) {
 	for i, u := range p.usage {
 		head := "Usage:"
@@ -667,7 +657,6 @@ func writePage(w io.Writer, p page) {
 		fmt.Fprintf(w, "%s vmchamp %s\n", ui.Bold(head), u)
 	}
 	about := strings.TrimSpace(p.about)
-	// An experimental command says so first, in red.
 	if rest, ok := strings.CutPrefix(about, experimental); ok {
 		about = ui.Bold(ui.Red(experimental)) + rest
 	}
@@ -689,13 +678,12 @@ func writePage(w io.Writer, p page) {
 	}
 }
 
-// writeOptions writes opts, and -h, --help last.
 func writeOptions(w io.Writer, opts [][2]string) {
 	writeColumn(w, "Options:", append(slices.Clone(opts), [2]string{"-h, --help", "show this help"}))
 }
 
-// writeColumn writes rows under title: the first of each in a column,
-// the second after it, on more lines if it has more.
+// writeColumn writes two-column rows under title; the second column may
+// span lines.
 func writeColumn(w io.Writer, title string, rows [][2]string) {
 	width := 0
 	for _, r := range rows {
@@ -711,8 +699,7 @@ func writeColumn(w io.Writer, title string, rows [][2]string) {
 	}
 }
 
-// helpComplete completes vmchamp help, which is X --help: the commands
-// of the overview (and their other names), then after a command its
+// helpComplete completes vmchamp help: commands and aliases, then
 // subcommands.
 func helpComplete(_ context.Context, w io.Writer, words []string) {
 	cur, typed := words[len(words)-1], words[:len(words)-1]

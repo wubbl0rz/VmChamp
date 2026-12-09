@@ -28,11 +28,9 @@ var bashFixture = []compCommand{
 	{name: "completion", summary: "print a completion script", args: []string{"bash", "fish", "zsh"}},
 }
 
-// fakeCompExe makes compExe a fake vmchamp (not on PATH, in a dir whose
-// name needs quoting) that prints answers[args] for its arguments: the
-// scripts generated after it call it for internal complete. Given words
-// after machineNames or scratchNames, it leaves out the names among them
-// but the last, as vmchamp does (notGiven).
+// fakeCompExe makes compExe a fake vmchamp, in a dir needing quoting,
+// that prints answers[args]. Like vmchamp (notGiven), it drops names
+// already given except the last.
 func fakeCompExe(t *testing.T, answers map[string]string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "it's built")
@@ -62,8 +60,7 @@ func fakeCompExe(t *testing.T, answers map[string]string) {
 	}
 }
 
-// checkHits fails where got (a shell's candidates for line) lacks want
-// or has not; "" for neither.
+// checkHits fails if got lacks want or contains not ("" skips either).
 func checkHits(t *testing.T, line, got, want, not string) {
 	t.Helper()
 	if want != "" && !strings.Contains(got, want) {
@@ -74,8 +71,6 @@ func checkHits(t *testing.T, line, got, want, not string) {
 	}
 }
 
-// bashScript writes the bash script for cmds to a file and returns its
-// path.
 func bashScript(t *testing.T, cmds []compCommand) string {
 	t.Helper()
 	if _, err := exec.LookPath("bash"); err != nil {
@@ -92,9 +87,7 @@ func bashScript(t *testing.T, cmds []compCommand) string {
 	return path
 }
 
-// bashComplete completes each line (its words split at spaces, the
-// last "" after a space) with the script, in one bash in dir with env
-// added, and returns the COMPREPLY of each.
+// bashComplete runs the script on each line in one bash and returns each COMPREPLY.
 func bashComplete(t *testing.T, script, dir string, env []string, lines ...string) [][]string {
 	t.Helper()
 	cmd := exec.Command("bash", append([]string{"--norc", "--noprofile", "-c", `source "$1" || exit 1
@@ -136,18 +129,9 @@ func TestBashCompletionSyntax(t *testing.T) {
 	}
 }
 
-// The candidates of a line (after vmchamp) for a fixture, with what its
-// fake vmchamp (compExe) answers, in a dir with the dirs proj and app (as
-// a machine is called) and a file:
-//   - plain: commands, options (each once, none after --help or as an
-//     option's value), positionals;
-//   - target: the machine names vmchamp ls gives, directories only for
-//     a word that looks like a path or that no name fits; scratch only
-//     the names; rm several;
-//   - after value: positionals after an option with a value: the value
-//     is no positional;
-//   - values: fixed values of an option (--set <key>), described; the
-//     first positional, also after an option with its value.
+// Bash candidates per fixture: options once each and none after --help;
+// directories only for path-like words or when no machine name fits; an
+// option's value is not a positional; fixed values are described.
 func TestBashCompletion(t *testing.T) {
 	descs := map[string]string{"user": "the name of the user in every machine", "edit": "open the file in the editor"}
 	fixtures := map[string]struct {
@@ -163,8 +147,7 @@ func TestBashCompletion(t *testing.T) {
 		"after value": {[]compCommand{{name: "x", flags: []compFlag{{name: "v"}}, args: []string{"a", "b"}}}, nil},
 		"values": {[]compCommand{{name: "conf", flags: []compFlag{{name: "set", values: []string{"user"}}, {name: "v"}},
 			args: []string{"user", "edit"}, descs: descs}}, nil},
-		// rm takes several names: one given already is not offered
-		// again, the others are (also one that another starts with).
+		// rm takes several names: one already given is not offered again.
 		"multi": {[]compCommand{
 			{name: "rm", flags: []compFlag{{name: "yes", boolean: true}}, target: true, names: machineNames, multi: true},
 			{name: "up", target: true, names: machineNames},
@@ -262,8 +245,8 @@ func TestBashCompletion(t *testing.T) {
 	}
 }
 
-// allDirs reports whether every name in names is a directory in dir:
-// bash lists those in the order of the file system.
+// allDirs reports whether every name is a directory in dir (bash lists
+// those in file system order).
 func allDirs(dir string, names []string) bool {
 	for _, n := range names {
 		if fi, err := os.Stat(filepath.Join(dir, strings.TrimSuffix(n, "/"))); err != nil || !fi.IsDir() {

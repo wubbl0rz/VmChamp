@@ -14,15 +14,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// upgradeTestKey is the public key of internal/upgrade's test key pair
-// (testdata/test.pub), which signed testdata/SHA256SUMS as vmchamp 1.4.2.
+// upgradeTestKey is internal/upgrade's test public key (testdata/test.pub),
+// which signed testdata/SHA256SUMS as vmchamp 1.4.2.
 const upgradeTestKey = "U0xe4MUR+Qt/4I8n4eVOHTLJaBwb4/7WErzeyelDhj4Zb6k00XAYqfua"
 
-// fakeRelease serves internal/upgrade's signed test release (vmchamp
-// 1.4.2; its vmchamp-linux-amd64 is "amd64 binary\n") as self upgrade's
-// URL, checked with the test key, and makes self upgrade this vmchamp
-// own (a release; dev: a development build) at an executable of its
-// own; it returns that executable.
+// fakeRelease serves internal/upgrade's signed test release (1.4.2, its
+// linux-amd64 binary is "amd64 binary\n") and makes self upgrade treat a new
+// executable as this vmchamp at version own (dev: a development build). It
+// returns that executable.
 func fakeRelease(t *testing.T, own string, dev bool) string {
 	t.Helper()
 	files := map[string][]byte{"vmchamp-linux-amd64": []byte("amd64 binary\n")}
@@ -61,8 +60,8 @@ func fakeRelease(t *testing.T, own string, dev bool) string {
 	return exe
 }
 
-// self upgrade says whether there is a newer release, refuses an older
-// one and one without this host's binary, and installs a newer one.
+// self upgrade reports a newer release, refuses an older one or one without
+// this host's binary, and installs a newer one.
 func TestSelfUpgradeSays(t *testing.T) {
 	ctx := context.Background()
 	run := func(args ...string) (string, error) {

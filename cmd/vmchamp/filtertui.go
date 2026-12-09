@@ -1,10 +1,8 @@
 package main
 
-// vmchamp filter in a terminal: the full-screen view (package
-// filtertui) of the project's rules and what its machine's network
-// refused, live, and of the groups (@). filter add without a rule opens
-// it on the blocks, filter rm without one on the rules; filter groups
-// on the groups alone, no project needed.
+// vmchamp filter in a terminal: the live full-screen view (package
+// filtertui) of rules, blocks and groups. filter add/rm without a rule open
+// it on blocks/rules; filter groups opens the groups alone, no project needed.
 
 import (
 	"context"
@@ -26,16 +24,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// tuiTerminal tells whether the view can run: stdin and stdout are a
-// terminal.
 func tuiTerminal() bool {
 	fi, err := os.Stdout.Stat()
 	return ui.Interactive() && err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
-// tuiEnv is filtertui.Env for p: its rules file, its timed rules, the
-// record of its machine's blocks (st, kept current by the follower),
-// the global groups file. p nil: the global groups alone.
+// tuiEnv is filtertui.Env for p; p nil means the global groups alone.
 type tuiEnv struct {
 	p  *project.Project
 	mu sync.Mutex
@@ -101,8 +95,8 @@ func (e *tuiEnv) EndTimed(texts []string) error {
 	return nil
 }
 
-// Blocks are the targets refused that a rule would allow and no rule
-// allows by now (as filter blocked decides it), by the rules on disk.
+// Blocks are refused targets a rule would allow but none does yet (as
+// filter blocked decides), by the rules on disk.
 func (e *tuiEnv) Blocks() []blocks.Target {
 	if e.p == nil {
 		return nil
@@ -117,8 +111,8 @@ func (e *tuiEnv) Blocks() []blocks.Target {
 	return blockedList(rs, e.st, blocks.View{Offers: true}, time.Now(), func(t blocks.Target) bool { return t.Allow != "" && !t.AllowedNow() })
 }
 
-// fixedSources are the levels of groups the view shows only, for
-// distro d (nil: no @distro): vmchamp's and the features'.
+// fixedSources are the read-only group levels (vmchamp's and features'); d
+// nil means no @distro.
 func fixedSources(d *plan.Distro) []egress.GroupSource {
 	fd, _ := project.FeaturesDir()
 	own := ""
@@ -128,9 +122,6 @@ func fixedSources(d *plan.Distro) []egress.GroupSource {
 	return []egress.GroupSource{egress.Shipped(distroGroups(), own), featureSource(fd)}
 }
 
-// globalGroupsTUI opens the view on the groups alone (filter groups):
-// the global ones to change, the features' and vmchamp's; no project,
-// no rules.
 func globalGroupsTUI(ctx context.Context) error {
 	m, err := filtertui.New(filtertui.Config{
 		Fixed:      fixedSources(nil),
@@ -146,8 +137,8 @@ func globalGroupsTUI(ctx context.Context) error {
 	return filtertui.Run(ctx, m, none)
 }
 
-// filterModes are the network modes m offers in p's view: its
-// backend's on this host; none without settings, why then.
+// filterModes are the network modes p's backend offers on this host; none
+// without settings, with why.
 func filterModes(p *project.Project) (modes []string, why string) {
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -163,7 +154,6 @@ func filterModes(p *project.Project) (modes []string, why string) {
 	return backendNetworks(s.Backend, engine.HasVsock()), ""
 }
 
-// filterTUI opens the view of p's rules, in pane focus.
 func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane) error {
 	src, err := blockedSourceOf(ctx, p)
 	if err != nil {

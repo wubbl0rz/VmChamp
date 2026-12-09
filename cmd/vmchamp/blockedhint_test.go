@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// filter blocked add --follow, meant as filter add: a hint with the
-// command to run instead; a plain text, none.
+// "filter blocked add --follow" meant as filter add gets a hint with the
+// right command; plain text gets none.
 func TestBlockedTextHint(t *testing.T) {
 	for _, sub := range []string{"add", "rm", "test", "groups"} {
 		var b bytes.Buffer

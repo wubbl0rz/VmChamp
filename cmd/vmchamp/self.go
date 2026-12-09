@@ -1,9 +1,7 @@
 package main
 
-// vmchamp self: vmchamp itself and what it keeps on this host, beside
-// the projects: self status (the host part status had), self upgrade
-// (selfupgrade.go), self config (configcmd.go), rebuild, repair and
-// uninstall.
+// vmchamp self: vmchamp itself and what it keeps on this host, apart from
+// the projects (status, upgrade, config, rebuild, repair, uninstall).
 
 import (
 	"context"
@@ -23,7 +21,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// selfCmds are vmchamp self's commands, in the order of its list.
 var selfCmds = []subcommand{
 	{"status", "check the host and list problems with fixes", selfStatus,
 		func() *flag.FlagSet { fl, _ := selfStatusFlags(); return fl }},
@@ -39,10 +36,8 @@ var selfCmds = []subcommand{
 		func() *flag.FlagSet { fl, _, _, _ := selfUninstallFlags(); return fl }},
 }
 
-// selfComplete is the completion of vmchamp self (internal complete
-// self WORD..., the last the word completed): its commands, then the
-// command's options and their values; for config its keys and edit,
-// then a key's values.
+// selfComplete completes vmchamp self: commands, their options and
+// values; for config its keys, edit and a key's values.
 func selfComplete(_ context.Context, w io.Writer, words []string) {
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	var cs []cand
@@ -94,7 +89,6 @@ func selfComplete(_ context.Context, w io.Writer, words []string) {
 		return
 	}
 	if prev[0] == "rebuild" {
-		// The Linux distros, each once.
 		for _, d := range distroNames() {
 			if !slices.Contains(pos, d) {
 				cs = append(cs, cand{d, ""})
@@ -114,8 +108,6 @@ func selfComplete(_ context.Context, w io.Writer, words []string) {
 	}
 }
 
-// self is vmchamp self <command>: alone (or --help) it lists the
-// commands.
 func self(ctx context.Context, args []string) error {
 	args = helpFirst("self", args)
 	if len(args) == 0 || isHelp(args[0]) {
@@ -125,7 +117,7 @@ func self(ctx context.Context, args []string) error {
 	return runSubcommand(ctx, "self", selfCmds, args)
 }
 
-// init puts selfCmds into the page of self: its commands.
+// init lists selfCmds on self's help page.
 func init() {
 	p := pages["self"]
 	p.cmds, p.descs = nil, nil
@@ -136,19 +128,15 @@ func init() {
 	pages["self"] = p
 }
 
-// selfStatusFlags returns the flag set of self status and its --verbose.
 func selfStatusFlags() (fl *flag.FlagSet, verbose *bool) {
 	fl = newFlags("self status")
 	verbose = fl.Bool("verbose", false, "also show what is fine")
 	return fl, verbose
 }
 
-// selfStatus is vmchamp self status: every section of check at once,
-// each with a timeout, printed by renderSelf: a header line, all fine or
-// what is wrong as "warning:" or "error:" with the fix below (--verbose:
-// also what is fine, in sections). It works outside a project too,
-// changes nothing and exits 1 if something fails that vmchamp cannot
-// work with.
+// selfStatus runs all checks in parallel with timeouts and prints the
+// problems with fixes (--verbose: everything). Read-only, works outside
+// a project; exits 1 on a failure vmchamp cannot work with.
 func selfStatus(ctx context.Context, args []string) error {
 	fl, verbose := selfStatusFlags()
 	parseFlags(fl, args)
@@ -178,9 +166,8 @@ func selfStatus(ctx context.Context, args []string) error {
 	return nil
 }
 
-// selfSections runs check.Sections at once (runSections) on all the
-// machines of every engine (ms) and the project of the current
-// directory, if it has settings.
+// selfSections runs check.Sections on all machines and on the current
+// directory's project, if it has settings.
 func selfSections(ctx context.Context, verbose bool) (sections []check.Section, ms []engine.Machine, err error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -200,8 +187,7 @@ func selfSections(ctx context.Context, verbose bool) (sections []check.Section, 
 	return runSections(e, check.Sections, sectionTimeout), ms, nil
 }
 
-// hereProject is the project of the current directory and its settings,
-// nil if it has none saved (or the directory is none).
+// hereProject is the current directory's project and settings, nil if none saved.
 func hereProject() (*project.Project, *settings.Settings) {
 	p, err := findProject(".")
 	if err != nil {
@@ -212,12 +198,11 @@ func hereProject() (*project.Project, *settings.Settings) {
 		return nil, nil
 	}
 	s, _ := settings.Load(path)
-	// Its machine's engine, as for status, whatever DOCKER_HOST says.
+	// As status: its machine's engine, whatever DOCKER_HOST says.
 	useSavedEngine(p)
 	return p, s
 }
 
-// selfReport is what vmchamp unattended self status prints, as JSON.
 type selfReport struct {
 	Errors   int           `json:"errors"`   // items that fail: vmchamp cannot work so
 	Warnings int           `json:"warnings"` // items that work, but something is off
@@ -237,12 +222,9 @@ type selfItem struct {
 	Brief  string `json:"brief,omitempty"`
 }
 
-// selfStatusWords are the JSON words of check's statuses.
 var selfStatusWords = map[check.Status]string{check.Info: "info", check.OK: "ok", check.Warn: "warning", check.Fail: "error"}
 
-// unattendedSelf is vmchamp unattended self status: self status as
-// JSON, every item, the fine ones too. It exits 1 if something fails,
-// as self status.
+// unattendedSelf is self status as JSON with every item; exits 1 like self status.
 func unattendedSelf(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] != "status" {
 		if len(args) > 0 && isHelp(args[0]) {

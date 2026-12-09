@@ -1,10 +1,8 @@
 package main
 
-// vmchamp unattended groups and unattended filter: the groups and the
-// network rules of a project as JSON, for programs, as vmchamp filter
-// groups (show) and vmchamp filter show them to a person. On the host:
-// the rules file is the user's own, so its comments are in it too (not
-// so in the machine, vmchamp-info filter). Both only read.
+// vmchamp unattended groups and unattended filter: a project's groups and
+// network rules as JSON for programs (read only). On the host the rules
+// file is the user's own, so its comments are included.
 
 import (
 	"context"
@@ -22,8 +20,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// unattendedGroupsOut is what vmchamp unattended groups prints. Fields
-// are only added, none renamed or removed.
+// unattendedGroupsOut is the output of unattended groups. Fields are only
+// ever added, never renamed or removed.
 type unattendedGroupsOut struct {
 	Name       string      `json:"name"`
 	RulesFile  string      `json:"rules_file"`
@@ -31,30 +29,26 @@ type unattendedGroupsOut struct {
 	Groups     []groupJSON `json:"groups"`
 }
 
-// groupJSON is a group in JSON.
 type groupJSON struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"` // addresses, names or ports
-	// Dynamic: @lan and @host, which netd resolves when it decides.
+	// Dynamic: @lan and @host, resolved by netd at decision time.
 	Dynamic bool `json:"dynamic"`
-	// Source: global (the global groups file), feature (Feature names
-	// it) or vmchamp (shipped).
+	// Source: global, feature (see Feature) or vmchamp (shipped).
 	Source  string `json:"source"`
 	Feature string `json:"feature,omitempty"`
-	// Vmchamps: vmchamp's own (shipped or of a built-in feature): a
-	// group of the user's of its name hides it.
+	// Vmchamps: shipped or from a built-in feature; a user group of the
+	// same name hides it.
 	Vmchamps    bool     `json:"vmchamps"`
 	Origin      string   `json:"origin"` // as vmchamp filter groups shows it
 	Description string   `json:"description,omitempty"`
 	Include     []string `json:"include"`
 	Exclude     []string `json:"exclude"`
-	// Holds: an address or port group's content, computed (@lan: now).
+	// Holds: an address or port group's computed content (@lan: current).
 	Holds  []string `json:"holds,omitempty"`
 	Broken string   `json:"broken,omitempty"` // why it cannot be used
-	// Hidden: a group of vmchamp's that the user's group of the same
-	// name hides (HiddenBy: its origin); rules with the name use the
-	// user's. Hides: on the user's group, the warning about the one it
-	// hides.
+	// Hidden: a vmchamp group hidden by the user's group of the same name
+	// (HiddenBy: its origin). Hides: on the user's group, the warning.
 	Hidden   bool          `json:"hidden"`
 	HiddenBy string        `json:"hidden_by,omitempty"`
 	Hides    string        `json:"hides,omitempty"`
@@ -63,8 +57,7 @@ type groupJSON struct {
 	Live     *groupLive    `json:"live,omitempty"`             // with @group, of a name group
 }
 
-// ruleRefJSON is a rule that uses a group: its number, or Timed its
-// name (t1).
+// ruleRefJSON is a rule that uses a group: Num, or Timed (t1).
 type ruleRefJSON struct {
 	Num   int    `json:"num,omitempty"`
 	Timed string `json:"timed,omitempty"`
@@ -79,8 +72,8 @@ func groupSource(g egress.Group) (source, feature string) {
 	return g.Origin, ""
 }
 
-// groupOf is g of rs in JSON (hidden: a group of vmchamp's that by,
-// one of the user's, hides).
+// groupOf is g as JSON; hidden: g is a vmchamp group hidden by the user's
+// group by.
 func groupOf(p *project.Project, rs *egress.Rules, g egress.Group, hidden bool, by egress.Group) groupJSON {
 	src, feat := groupSource(g)
 	v := groupJSON{Name: g.Name, Kind: g.Kind.String(), Dynamic: g.Dynamic, Source: src, Feature: feat, Vmchamps: g.Vmchamps(),
@@ -113,9 +106,8 @@ func groupOf(p *project.Project, rs *egress.Rules, g egress.Group, hidden bool, 
 	return v
 }
 
-// unattendedGroups is vmchamp unattended groups [@group ...] [name |
-// dir]: every group the project's rules may use (vmchamp's hidden ones
-// too, marked), or those named, with a name group's live part.
+// unattendedGroups prints every group the rules may use (hidden ones
+// marked), or the named ones with a name group's live part.
 func unattendedGroups(ctx context.Context, args []string) error {
 	fl := newFlags("unattended groups")
 	var names, rest []string
@@ -133,7 +125,6 @@ func unattendedGroups(ctx context.Context, args []string) error {
 	return groupsJSON(ctx, os.Stdout, p, names)
 }
 
-// groupsJSON writes unattended groups of p (names: only those, live).
 func groupsJSON(ctx context.Context, w io.Writer, p *project.Project, names []string) error {
 	path, _, rs, _, err := projectRules(p)
 	if err != nil {
@@ -164,41 +155,34 @@ func groupsJSON(ctx context.Context, w io.Writer, p *project.Project, names []st
 	return writeJSON(w, out)
 }
 
-// writeJSON writes v as indented JSON.
 func writeJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
 }
 
-// unattendedFilterOut is what vmchamp unattended filter prints. Fields
-// are only added, none renamed or removed.
+// unattendedFilterOut is the output of unattended filter. Fields are only
+// ever added, never renamed or removed.
 type unattendedFilterOut struct {
 	Name    string `json:"name"`
 	Network string `json:"network,omitempty"` // the project's mode: the rules count in filtered only
 	File    string `json:"file"`              // the rules file
-	// Rules are the rules file's rules in order, numbered as vmchamp
-	// filter add --at and rm take them.
+	// Rules in file order, numbered as filter add --at and rm take them.
 	Rules []filterRuleJSON `json:"rules"`
 	// Timed are the timed rules in force, before Rules.
 	Timed []timedRuleJSON `json:"timed"`
-	// GroupsUsed are the groups the rules use (vmchamp unattended
-	// groups tells each).
+	// GroupsUsed are the groups the rules use.
 	GroupsUsed []string `json:"groups_used"`
-	// Errors are those of the rules file's lines, of the global groups
-	// file and of other levels (a feature); while there are any,
-	// GoesBy says what the machine's netd goes by, LastGood when it
-	// read the file last without errors (RFC 3339, by file: rules,
-	// groups).
+	// Errors in the rules file, global groups file or a feature. While
+	// any exist, GoesBy says what netd uses instead and LastGood when each
+	// file last read cleanly (RFC 3339, keys rules and groups).
 	Errors   []ruleErrorJSON   `json:"errors"`
 	GoesBy   []string          `json:"goes_by,omitempty"`
 	LastGood map[string]string `json:"last_good,omitempty"`
-	// Warnings: rules that never match, rules with a group that cannot
-	// be used, outside resolvers, entries twice, groups of vmchamp's
-	// that the user's hide.
+	// Warnings: shadowed or broken rules, outside resolvers, duplicates,
+	// hidden vmchamp groups.
 	Warnings []string `json:"warnings"`
-	// SharedHosts are the rules that open a shared host (a CDN, a
-	// cloud's storage): fine if meant.
+	// SharedHosts are rules that open a shared host (CDN, cloud storage).
 	SharedHosts []sharedHostJSON `json:"shared_hosts"`
 }
 
@@ -238,8 +222,6 @@ type sharedTakeJSON struct {
 	Opens string `json:"opens"`
 }
 
-// unattendedFilter is vmchamp unattended filter [name | dir]: the
-// project's rules as JSON.
 func unattendedFilter(ctx context.Context, args []string) error {
 	p, _, err := load(ctx, newFlags("unattended filter"), args)
 	if err != nil {
@@ -248,7 +230,6 @@ func unattendedFilter(ctx context.Context, args []string) error {
 	return filterJSON(ctx, os.Stdout, p)
 }
 
-// filterJSON writes unattended filter of p.
 func filterJSON(ctx context.Context, w io.Writer, p *project.Project) error {
 	path, b, rs, errs, err := projectRules(p)
 	if err != nil {

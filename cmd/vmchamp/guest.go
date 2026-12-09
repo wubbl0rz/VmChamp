@@ -1,11 +1,10 @@
 package main
 
-// vmchamp internal guest …, vmchamp internal reclaimd: the tools of a vm machine (package
-// guest), run as root by its units from the guest binary (plan.GuestBin);
-// guest info is vmchamp-info's, in any machine, as anyone. Hidden: not
-// in docs. Those of a vm refuse to run anywhere else (guest.CheckVM):
-// on a host, as root, they would set its clock or hostname, or shrink
-// its page cache every 10 s.
+// vmchamp internal guest and reclaimd are in-machine tools (package guest),
+// run as root by the machine's units; guest info backs vmchamp-info.
+// The vm-only tools refuse to run elsewhere (guest.CheckVM): as root on a
+// host they would set its clock or hostname, or drop its page cache every
+// 10 s.
 
 import (
 	"context"
@@ -21,29 +20,24 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// guestCmds are the subcommands of vmchamp internal guest, by name: how many
-// arguments each takes (-1: its own flags), and the tool.
-// vm: the tool runs only in a vmchamp vm (checkVM).
+// guestCmds: args is the argument count (-1: own flags); vm means vmchamp
+// vms only (checkVM).
 var guestCmds = map[string]struct {
 	args int
 	vm   bool
 	run  func(args []string) error
 }{
-	// vmchamp-hostname's, at each boot of a vm.
+	// vmchamp-hostname, at each vm boot.
 	"hostname": {0, true, func([]string) error { return guest.Hostname(os.Stdout) }},
-	// The bridge's (guestClock, vm only), over ssh: settime <unix-nanos>.
+	// From the bridge over ssh (guestClock): settime <unix-nanos>.
 	"settime": {1, true, func(a []string) error { return guest.SetTime(os.Stdout, a[0]) }},
-	// vmchamp-info's (plan.InfoCommand), as whoever runs it, in a vm
-	// or a container; outside a machine it says so itself.
+	// vmchamp-info, as any user; outside a machine it says so itself.
 	"info": {-1, false, runGuestInfo},
-	// The feature layer build's (plan.LayerScript), as root, in a vm or
-	// a container: a layer VM or a build container, before any Setup
-	// (no InfoFile), so no check of its own.
+	// The feature layer build (plan.LayerScript) runs before any Setup, so
+	// there is no InfoFile for a vm check.
 	"install": {-1, false, runGuestInstall},
 }
 
-// checkVM is CheckVM for the in-machine command cmd: nil in a vmchamp
-// vm, else the error to exit 1 with, before cmd does anything.
 func checkVM(cmd string) error {
 	if err := guest.CheckVM(); err != nil {
 		return fmt.Errorf("%s runs only in a vmchamp vm, where its unit or the bridge starts it; refused: %w", cmd, err)
@@ -51,9 +45,8 @@ func checkVM(cmd string) error {
 	return nil
 }
 
-// runGuest is `vmchamp internal guest <tool> [args]`.
 func runGuest(_ context.Context, args []string) error {
-	// A tool with flags of its own gets them all, --help included.
+	// A tool with its own flags gets all args, --help included.
 	if len(args) > 0 {
 		if c, ok := guestCmds[args[0]]; ok && c.args < 0 {
 			if c.vm {
@@ -84,9 +77,8 @@ func runGuest(_ context.Context, args []string) error {
 	return c.run(fl.Args()[1:])
 }
 
-// runGuestInfo is `vmchamp internal guest info [-v] [--json]`: what vmchamp-info
-// prints. Outside a vmchamp machine it says so and exits 1. `vmchamp
-// guest info filter ...` is vmchamp-info filter (guest.InfoFilter).
+// runGuestInfo exits 1 outside a vmchamp machine. `info filter ...` is
+// vmchamp-info filter (guest.InfoFilter).
 func runGuestInfo(args []string) error {
 	if len(args) > 0 && args[0] == "filter" {
 		os.Exit(guest.InfoFilter(os.Stdout, os.Stderr, args[1:]))
@@ -111,9 +103,7 @@ func runGuestInfo(args []string) error {
 	return guest.WriteInfo(os.Stdout, in, *asJSON, *verbose, !*asJSON && ui.Color())
 }
 
-// runGuestInstall is `vmchamp internal guest install [--dry-run] [--user=u]
-// name…`: the feature layer build's install. Exit 1 on an error, 2 for
-// a wrong use.
+// runGuestInstall exits 1 on an error, 2 on wrong usage.
 func runGuestInstall(args []string) error {
 	err := guest.Install(os.Stdout, args)
 	switch {
@@ -132,7 +122,7 @@ func runGuestInstall(args []string) error {
 	return nil
 }
 
-// runReclaimd is `vmchamp internal reclaimd`, until SIGTERM (systemd stops it).
+// runReclaimd runs until SIGTERM from systemd.
 func runReclaimd(ctx context.Context, args []string) error {
 	fl := newFlags("internal reclaimd")
 	parseFlags(fl, args)
@@ -147,9 +137,8 @@ func runReclaimd(ctx context.Context, args []string) error {
 	return guest.DefaultReclaimd.Run(ctx, os.Stdout)
 }
 
-// inGuest are the commands that run in a machine, not on the host.
 var inGuest = map[string]bool{"container-boot": true, "container-limits": true, "guest": true, "reclaimd": true}
 
-// guestTheme sets ui's theme in a machine (inGuest) as the prompt has
-// it (guest.Theme): never auto, so nothing there asks the terminal.
+// guestTheme uses the prompt's theme, never auto, so nothing in the machine
+// queries the terminal.
 func guestTheme() { ui.SetTheme(guest.Theme()) }

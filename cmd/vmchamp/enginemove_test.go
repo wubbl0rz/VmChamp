@@ -13,7 +13,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// engineLog is what a fake engine was asked to change (fakeUnixEngineLog).
+// engineLog records the changes a fake engine was asked for.
 type engineLog struct {
 	mu sync.Mutex
 	rs []string
@@ -37,11 +37,9 @@ func (l *engineLog) reset() {
 	l.rs = nil
 }
 
-// setup's engine row picked another engine than the machine is on:
-// setup asks, the old machine goes on its engine (Docker here, the run's
-// engine already the new one, Podman) as rm removes it, the home on the
-// host stays, the settings keep the new engine. Declined: nothing goes,
-// the settings record the machine's engine again.
+// Changing the engine in setup removes the old machine on its own engine
+// (Docker, while the run already uses Podman), keeping the home. Declined:
+// nothing is removed and the settings revert to the machine's engine.
 func TestMoveEngine(t *testing.T) {
 	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "DOCKER_CONFIG"} {
 		t.Setenv(k, t.TempDir())
@@ -119,7 +117,6 @@ func TestMoveEngine(t *testing.T) {
 		t.Errorf("out: %q", out.String())
 	}
 
-	// Declined: the machine and its engine stay.
 	oldLog.reset()
 	s = newSettings()
 	out.Reset()
@@ -145,7 +142,7 @@ func TestMoveEngine(t *testing.T) {
 		t.Errorf("declined, but the old engine was asked:\n%s", oldLog.String())
 	}
 
-	// The machine on the engine the settings record: nothing to move.
+	// Machine already on the recorded engine: nothing to move.
 	s.Engine, s.EngineHost = engine.KindDocker, dockerHost
 	if m := otherEngineMachine(p, s, ms); m != nil {
 		t.Errorf("on its engine: %+v", m)
@@ -156,9 +153,8 @@ func TestMoveEngine(t *testing.T) {
 	}
 }
 
-// What the engine row proposes without one recorded: the engine the
-// project's machine is on, else the first that takes a machine (the one
-// the user names comes first in the choices), never a refused one.
+// Without a recorded engine, setup proposes the machine's engine, else the
+// first usable one; never a refused one.
 func TestProposeEngine(t *testing.T) {
 	p := &project.Project{Dir: "/p/app", Name: "app"}
 	docker := engine.Candidate{Endpoint: engine.Endpoint{Host: "unix:///var/run/docker.sock", Kind: engine.KindDocker}, Version: "docker 29.1.0"}

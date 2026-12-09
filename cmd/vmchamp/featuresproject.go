@@ -1,10 +1,8 @@
 package main
 
-// vmchamp features add and rm: a project's features, in its settings
-// (features=), as setup's form sets them: known features only, that fit
-// the machine (settings.SaveMisfit). The next start applies them: a
-// machine of other features is outdated (replaceReasons), start asks to
-// replace it.
+// vmchamp features add and rm: change a project's features= like setup's form
+// (known features that fit the machine only). The next start sees the machine
+// as outdated and asks to replace it.
 
 import (
 	"context"
@@ -22,8 +20,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// featureCatalog is every feature there is: the built-in ones and the
-// user's that read.
+// featureCatalog is every built-in feature plus the user's that parse.
 func featureCatalog() (map[string]*guest.Feature, error) {
 	b, err := guest.Builtin()
 	if err != nil {
@@ -37,10 +34,9 @@ func featureCatalog() (map[string]*guest.Feature, error) {
 	return guest.CatalogWith(b, u), nil
 }
 
-// featuresTarget splits the arguments of features add or rm into the
-// machine they name ("" for the current directory) and the features:
-// with more than one, a first that is no feature (cat) names the
-// machine.
+// featuresTarget splits add/rm arguments into the machine ("": current
+// directory) and the features: with more than one, a first that is no
+// feature names the machine.
 func featuresTarget(args []string, cat map[string]*guest.Feature) (string, []string) {
 	if len(args) > 1 {
 		if _, ok := cat[args[0]]; !ok {
@@ -50,7 +46,6 @@ func featuresTarget(args []string, cat map[string]*guest.Feature) (string, []str
 	return "", args
 }
 
-// featuresChange is vmchamp features add|rm [NAME | DIR] FEATURE...
 func featuresChange(ctx context.Context, sub string, args []string) error {
 	cat, err := featureCatalog()
 	if err != nil {
@@ -64,7 +59,7 @@ func featuresChange(ctx context.Context, sub string, args []string) error {
 	engine.SetLockOwner("features " + p.Name)
 	h := settings.Host{}
 	if h.Features, err = settings.FeatureChoices(); err != nil {
-		// A broken feature of the user's: not offered, said.
+		// A broken feature of the user's: warn, don't offer it.
 		ui.Warn(os.Stdout, "your features: %v", err)
 	}
 	path, err := p.SettingsFile()
@@ -76,7 +71,7 @@ func featuresChange(ctx context.Context, sub string, args []string) error {
 		return err
 	}
 	if s != nil && s.OnEngine() && engine.HasEngine() {
-		// As start: what the machine's engine is (rootless Podman).
+		// As start: the engine is rootless Podman.
 		h.Engine = true
 		h.SetEngineCaps(ctx)
 	}
@@ -88,7 +83,7 @@ func featuresChange(ctx context.Context, sub string, args []string) error {
 		return err
 	}
 	if sub == "add" {
-		// A rules file made before has not their suggestions.
+		// An older rules file lacks their suggestions.
 		for _, l := range featureRulesInfo(p, names) {
 			fmt.Fprintln(os.Stdout, l)
 		}
@@ -98,12 +93,10 @@ func featuresChange(ctx context.Context, sub string, args []string) error {
 	return nil
 }
 
-// changeFeatures adds the features names to s's (add) or takes them
-// out, as p's, and says so on w; nil s: p has no settings yet. A name
-// not there to add (cat) is an error, and so is a set that does not fit
-// the machine (settings.SaveMisfit, as setup refuses it); one that is
-// there already, or not there to take out, is said: changed is whether
-// s changed.
+// changeFeatures adds names to s (add) or removes them, reporting on w; s is
+// nil without settings. An unknown name or a set that does not fit the
+// machine (settings.SaveMisfit) is an error; one already there, or not there
+// to remove, is only reported.
 func changeFeatures(w io.Writer, p *project.Project, s *settings.Settings, h settings.Host, cat map[string]*guest.Feature, add bool, names []string) (changed bool, err error) {
 	if s == nil {
 		return false, fmt.Errorf("%s has no settings yet: %s first", p.Name, ui.Cyan(setupCommand(p)))
@@ -155,11 +148,9 @@ func changeFeatures(w io.Writer, p *project.Project, s *settings.Settings, h set
 	return true, nil
 }
 
-// featuresComplete writes the candidates for the last of words, the
-// words after vmchamp features: the subcommands, then by each its
-// options and names: add the features p has not yet that fit it, rm
-// p's, edit and delete the user's own, test and new --from all (add and
-// rm: a machine first too).
+// featuresComplete completes the words after vmchamp features: subcommands,
+// then per subcommand its options and names (add: fitting features p lacks,
+// rm: p's, edit/delete: the user's own, test and new --from: all).
 func featuresComplete(ctx context.Context, w io.Writer, words []string) {
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	var cs []cand
@@ -226,7 +217,7 @@ func featuresComplete(ctx context.Context, w io.Writer, words []string) {
 		cs = projectFeatureCands(ctx, machine, sub == "add", cat)
 		cs = slices.DeleteFunc(cs, func(c cand) bool { return slices.Contains(rest, c.word) })
 		if machine == "" && len(rest) == 0 && !slices.ContainsFunc(cs, func(c cand) bool { return strings.HasPrefix(c.word, cur) }) {
-			// As filter rm: the machine where no feature fits.
+			// As filter rm: no feature fits the machine.
 			for _, c := range machineCands(ctx, false) {
 				cs = append(cs, cand{c.word, "machine: " + c.desc})
 			}
@@ -242,7 +233,6 @@ func featuresComplete(ctx context.Context, w io.Writer, words []string) {
 	}
 }
 
-// featuresFlagNames are the options of features sub ("": the list's).
 func featuresFlagNames(sub string) []string {
 	switch sub {
 	case "":
@@ -255,10 +245,8 @@ func featuresFlagNames(sub string) []string {
 	return nil
 }
 
-// projectFeatureCands are, for completion, the features the project
-// machine names ("": the current directory's) can take that it has not
-// (add: those that fit its machine, settings.Settings.FeatureMisfit), or
-// those it has; each with its summary.
+// projectFeatureCands are the completions for machine's features with their
+// summaries: those that fit and are missing (add), or those it has.
 func projectFeatureCands(ctx context.Context, machine string, add bool, cat map[string]*guest.Feature) []cand {
 	p := completeProject(ctx, machine)
 	if p == nil {
@@ -277,8 +265,7 @@ func projectFeatureCands(ctx context.Context, machine string, add bool, cat map[
 	for _, c := range featureCands() {
 		if slices.Contains(have, c.word) != add {
 			if add {
-				// Only c.word's fit counts: what it needs can be
-				// added with it.
+				// Only c.word's own fit counts: what it needs can be added with it.
 				try := *s
 				try.Features = strings.Join(slices.Sorted(slices.Values(append(slices.Clone(have), c.word))), ",")
 				m := try.Machine()
@@ -294,8 +281,7 @@ func projectFeatureCands(ctx context.Context, machine string, add bool, cat map[
 		}
 	}
 	if !add {
-		// One s has that is not there any more (a feature of the user's
-		// deleted since): to take it out.
+		// A user feature deleted since: offer it for removal.
 		for _, n := range have {
 			if _, ok := cat[n]; !ok {
 				cs = append(cs, cand{n, "not found: deleted since"})

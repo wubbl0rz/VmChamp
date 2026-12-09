@@ -21,9 +21,9 @@ import (
 )
 
 // sshConfig is status --ssh-config: it prints the ssh config entry of p's
-// machine, for ssh or an editor outside vmchamp.
+// machine for use outside vmchamp.
 func sshConfig(ctx context.Context, p *project.Project, home string) error {
-	// What the backend says goes to stderr: stdout is the entry.
+	// Backend output goes to stderr: stdout is the entry.
 	m, err := ownVM(ctx, p, os.Stderr)
 	if err != nil {
 		return err
@@ -41,15 +41,13 @@ func sshConfig(ctx context.Context, p *project.Project, home string) error {
 			agent = s.SSHAgent
 		}
 	}
-	// Where the root key is, made or not: status writes no file. A
-	// machine started by this vmchamp has it.
+	// Point at the root key without creating it: status writes no key.
 	h := sshHost(p, m, key, agent)
 	if dir, err := project.KeysDir(); err == nil {
 		h.RootIdentityFile = runcfg.RootKeyFile(dir)
 	}
-	// The known_hosts start writes (writeSSHConfig), written here too:
-	// the entry printed works without a start under this home (the
-	// machine's public key only).
+	// Write known_hosts too, so the printed entry works without a start
+	// under this home.
 	h.HostKeyAlias, h.KnownHostsFile = m.Name, knownHostsPath(home, p.Name)
 	if err := h.Check(); err != nil {
 		return err
@@ -61,11 +59,9 @@ func sshConfig(ctx context.Context, p *project.Project, home string) error {
 	return nil
 }
 
-// sshHost is the ssh config entry of p's machine m: vmchamp internal ssh-stdio
-// as the ProxyCommand, for every route (engine.DialSSH: the port on
-// 127.0.0.1, vsock, sshd in an isolated container), so that ssh to a
-// machine that is not running says so, with what to run, the same
-// everywhere. Port is the port, if any, for what shows it.
+// sshHost is the ssh config entry of p's machine m. The ProxyCommand is
+// always vmchamp internal ssh-stdio, whatever the route (engine.DialSSH), so
+// ssh to a stopped machine says so the same way everywhere.
 func sshHost(p *project.Project, m *engine.Machine, key string, agent bool) runcfg.SSHHost {
 	h := runcfg.SSHHost{Name: p.Name, User: userOf(p, m), Port: m.SSHPort(), IdentityFile: key, ForwardAgent: agent}
 	if m.HasSSH() {
@@ -74,14 +70,13 @@ func sshHost(p *project.Project, m *engine.Machine, key string, agent bool) runc
 	return h
 }
 
-// sshConfigPath is the ssh config entry of project name.
 func sshConfigPath(home, name string) string {
 	return filepath.Join(runcfg.SSHDir(home), name+".conf")
 }
 
-// knownHostsPath is the known_hosts of project name's machine, beside its
-// entry (which names it): the host key vmchamp made for the machine, the
-// only one ssh takes (runcfg.SSHConfig). The include matches *.conf only.
+// knownHostsPath holds the machine's host key, the only one ssh accepts
+// (runcfg.SSHConfig). It sits beside the entry; the Include matches *.conf
+// only.
 func knownHostsPath(home, name string) string {
 	return filepath.Join(runcfg.SSHDir(home), name+".known_hosts")
 }
@@ -96,8 +91,8 @@ func writeSSHConfig(p *project.Project, home string, m *engine.Machine, key stri
 	if err != nil {
 		return "", err
 	}
-	// The machine's pinned host key, written at each start: a machine
-	// made anew brings its new key, no prompt.
+	// Written at each start: a recreated machine brings its new key without
+	// a prompt.
 	h.HostKeyAlias, h.KnownHostsFile = m.Name, knownHostsPath(home, p.Name)
 	if err := h.Check(); err != nil {
 		return "", err
@@ -109,8 +104,8 @@ func writeSSHConfig(p *project.Project, home string, m *engine.Machine, key stri
 	return path, writeChanged(path, []byte(runcfg.SSHConfig(h)))
 }
 
-// writeChanged writes b to path (0600) unless the file already holds
-// exactly b with that mode: status --ssh-config writes nothing then.
+// writeChanged writes b to path (0600) unless the file already holds exactly
+// that, so status --ssh-config writes nothing then.
 func writeChanged(path string, b []byte) error {
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
 		if fi, err := os.Stat(path); err == nil && fi.Mode().Perm() == 0o600 {
@@ -120,8 +115,6 @@ func writeChanged(path string, b []byte) error {
 	return fsutil.WriteFile(path, b, 0o600)
 }
 
-// writeKnownHosts writes h's known_hosts (0600): the machine m's pinned
-// host key under h's alias.
 func writeKnownHosts(home string, m *engine.Machine, h runcfg.SSHHost) error {
 	line, err := engine.KnownHosts(m, h.HostKeyAlias)
 	if err != nil {
@@ -133,7 +126,6 @@ func writeKnownHosts(home string, m *engine.Machine, h runcfg.SSHHost) error {
 	return writeChanged(h.KnownHostsFile, []byte(line))
 }
 
-// rootKey is the root key pair (runcfg.EnsureRootKey), made on first use.
 func rootKey() (string, string, error) {
 	dir, err := project.KeysDir()
 	if err != nil {
@@ -142,17 +134,16 @@ func rootKey() (string, string, error) {
 	return runcfg.EnsureRootKey(dir)
 }
 
-// withRootKey is h with the root key, for its root.NAME.vmchamp alias.
+// withRootKey adds the root key for the root.NAME.vmchamp alias.
 func withRootKey(h runcfg.SSHHost) (runcfg.SSHHost, error) {
 	priv, _, err := rootKey()
 	h.RootIdentityFile = priv
 	return h, err
 }
 
-// execSSH replaces vmchamp with ssh into the VM, in /work; a scratch
-// machine has none (its image's /work is empty, not kept): in the home,
-// as its script runs. -F uses only vmchamp's entry, so it works without
-// the Include in ~/.ssh/config.
+// execSSH replaces vmchamp with ssh into the machine, in /work (a scratch
+// machine stays in the home). -F uses only vmchamp's entry, so it works
+// without the Include in ~/.ssh/config.
 func execSSH(conf, alias string, scratch bool) error {
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
@@ -166,12 +157,9 @@ func execSSH(conf, alias string, scratch bool) error {
 	return syscall.Exec(ssh, argv, env)
 }
 
-// sshArgs are execSSH's ssh command line and environment (env, the
-// host's): with theme (ui.Theme; "": not known) the machine's shell
-// gets it as ui.ThemeEnv (SendEnv; the machine's sshd accepts it), for
-// the prompt's colors, and the session first remembers it in the
-// machine (plan.RememberTheme, in the same ssh: no round trip of its
-// own) for a later plain ssh NAME.vmchamp and vmchamp-info.
+// sshArgs passes theme to the machine's shell via SendEnv for the prompt's
+// colors, and remembers it in the machine in the same ssh (no extra round
+// trip) for later plain ssh sessions and vmchamp-info.
 func sshArgs(conf, alias, command, theme string, env []string) ([]string, []string) {
 	argv := []string{"ssh", "-F", conf, "-t"}
 	if theme != "" {
@@ -183,9 +171,8 @@ func sshArgs(conf, alias, command, theme string, env []string) ([]string, []stri
 	return append(argv, alias, command), env
 }
 
-// ensureInclude puts vmchamp's Include into ~/.ssh/config, quietly, so
-// that `ssh <name>.vmchamp` (and editors) work outside vmchamp; only if it
-// cannot, it says how to.
+// ensureInclude adds vmchamp's Include to ~/.ssh/config so `ssh
+// <name>.vmchamp` works outside vmchamp; it only speaks up if it cannot.
 func ensureInclude(t *ui.Task, p *project.Project, home string) {
 	if _, err := runcfg.EnsureInclude(home); err != nil {
 		t.Warn("%v: for ssh %s outside vmchamp, add as first line of ~/.ssh/config: %s", err, runcfg.Alias(p.Name), ui.Cyan(runcfg.IncludeLine))

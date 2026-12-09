@@ -22,25 +22,18 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// What status --verbose shows of where vmchamp keeps the project's and
-// its machine's files on the host, to look into by hand: the files
-// section after the machine's lines. It only looks: it makes, locks and
-// changes nothing.
+// The files section of status --verbose: where the project's and machine's
+// files are on the host. Read-only: it creates and locks nothing.
 
-// pathsBudget bounds the walk of the cache dir for its size; what is not
-// walked by then makes the size a lower bound ("cut short").
+// pathsBudget bounds the cache dir size walk; past it the size is a lower bound.
 const pathsBudget = time.Second
 
-// pathsMaxParts is how many of the cache dir's biggest parts the cache
-// line names.
+// pathsMaxParts is how many of the biggest cache parts the cache line names.
 const pathsMaxParts = 5
 
-// noneYet marks a path that is not there (yet).
 var noneYet = ui.Dim("(none yet)")
 
-// statusPaths writes the files section of p's machine m (nil: none yet),
-// whose settings are s (nil: none yet) and base image reference ref ("":
-// not known).
+// statusPaths writes the files section; m and s may be nil, ref "".
 func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settings.Settings, m *engine.Machine, ref string) {
 	ui.Section(w, "files")
 	kv := func(key, f string, a ...any) { ui.KV(w, key, f, a...) }
@@ -66,7 +59,7 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 	if backend != "" {
 		mm := m
 		if mm == nil {
-			// Where its files would go: those of a vm are named after it.
+			// Where its files would go: a vm's are named after it.
 			mm = &engine.Machine{Name: p.VM(), Backend: backend}
 		}
 		eng := ""
@@ -81,7 +74,7 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 			kv("machine", "%s", dirText(mp.Dir))
 		}
 		if c.NetdApart && !isDir(mp.Run) {
-			// A container's is its netd's: only on network internet or all.
+			// A container's runtime dir is its netd's, which not every mode has.
 			kv("runtime", "%s", ui.Dim("none · no netd"))
 		} else if !isDir(mp.Run) {
 			kv("runtime", "%s %s", mp.Run, ui.Dim("(none yet) · made when the machine starts"))
@@ -96,7 +89,7 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 			key = "logs"
 		}
 		if src.output {
-			// A container's output: no file, its engine's.
+			// A container's output: kept by its engine, no file.
 			kv(key, "%-*s %s", logNameWidth(), src.name, ui.Dim("no file · ")+outputCommand(p, m))
 			continue
 		}
@@ -115,7 +108,7 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 	if b := baseText(m, s, ref, mp); b != "" {
 		key := "base"
 		if m != nil && m.Labels[plan.LayerLabel] != "" {
-			// A vm's disk is on the layer, a container's image is it.
+			// A vm's disk sits on the layer; a container's image is the layer.
 			key = "layer"
 			if m.Caps().Artifact == engine.ArtifactImage {
 				b = plan.LayerImage(m.Labels[plan.LayerLabel]) + " " + ui.Dim("on "+b)
@@ -141,8 +134,7 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 	}
 }
 
-// pathText is path, with note dimmed after it if it is there, else
-// marked as not there.
+// pathText is path with note if it exists, else marked as missing.
 func pathText(path, note string) string {
 	if _, err := os.Lstat(path); err != nil {
 		return path + " " + noneYet
@@ -153,8 +145,7 @@ func pathText(path, note string) string {
 	return path
 }
 
-// dirText is the dir path with what is in it, "" none: a machine's or a
-// runtime dir holds few files.
+// dirText is dir with its entries listed (machine and runtime dirs hold few).
 func dirText(dir string) string {
 	if dir == "" {
 		return ui.Dim("none")
@@ -175,9 +166,8 @@ func dirText(dir string) string {
 	return dir + " " + ui.Dim("("+strings.Join(names, ", ")+")")
 }
 
-// containerText is the container name, whether it is there, and the
-// engine it is of: the endpoint vmchamp reaches the host's engine at and
-// the engine's identity (engine.EngineID, from the container's label).
+// containerText is the container name, whether it exists, and its engine
+// (endpoint and engine.EngineID from the label).
 func containerText(name string, there bool, eng string) string {
 	t := "container " + name
 	if !there {
@@ -196,19 +186,17 @@ func containerText(name string, there bool, eng string) string {
 	return t
 }
 
-// logText is the log at file, with its rotated part (bridge.Old) if it
-// rotates and that is there.
+// logText is the log at file plus its rotated part (bridge.Old) if present.
 func logText(file string, rotates bool) string {
 	parts := logParts(file, rotates)
 	if _, err := os.Stat(file); err != nil {
 		parts[len(parts)-1] = file + " " + noneYet
 	}
-	// The current one first: the one to look at.
+	// The current one first.
 	slices.Reverse(parts)
 	return strings.Join(parts, ", ")
 }
 
-// lockText is the bridge lock at path and the bridge holding it.
 func lockText(path string) string {
 	h, ok, err := bridge.Holding(path)
 	switch {
@@ -224,9 +212,8 @@ func lockText(path string) string {
 	return path + " " + ui.Dim(t)
 }
 
-// cacheText is vmchamp's cache dir with its size, and that of its
-// biggest parts: its dirs, the vm backend's split up (vm/machines,
-// vm/bases, …). It walks for pathsBudget at most.
+// cacheText is the cache dir with its size and its biggest parts (the vm
+// dir split up), walking for pathsBudget at most.
 func cacheText(ctx context.Context, root string) string {
 	if _, err := os.Lstat(root); err != nil {
 		return root + " " + noneYet
@@ -256,8 +243,7 @@ func cacheText(ctx context.Context, root string) string {
 			}
 		}
 	}
-	// What is left (files, the vm dir's own files) once, the parts not
-	// again.
+	// The rest (loose files), skipping the parts already counted.
 	total := check.DirUsage(ctx, root, skip...)
 	for _, p := range parts {
 		total = total.Add(p.use)
@@ -265,14 +251,12 @@ func cacheText(ctx context.Context, root string) string {
 	return root + " " + ui.Dim(cacheSizes(total, parts))
 }
 
-// cachePart is a part of the cache dir and its size.
 type cachePart struct {
 	name string
 	use  check.DirUse
 }
 
-// cacheSizes is the cache line's note: the total, then the biggest of
-// parts that take any room, at most pathsMaxParts.
+// cacheSizes is the total, then up to pathsMaxParts non-empty biggest parts.
 func cacheSizes(total check.DirUse, parts []cachePart) string {
 	ps := slices.DeleteFunc(slices.Clone(parts), func(p cachePart) bool { return p.use.Bytes() == 0 })
 	slices.SortStableFunc(ps, func(a, b cachePart) int {
@@ -292,9 +276,8 @@ func cacheSizes(total check.DirUse, parts []cachePart) string {
 	return t + ")"
 }
 
-// baseText is what m is made of: a vm's base disk dir, a container's
-// image (reference and ID). Without a machine, what a new one of s would
-// be made of (ref, as recorded). "" if not known.
+// baseText is what m is made of (a vm's base disk dir, a container's
+// image); without m, what a new one of s would use. "" if unknown.
 func baseText(m *engine.Machine, s *settings.Settings, ref string, mp engine.MachinePaths) string {
 	switch {
 	case m != nil && m.Caps().Artifact == engine.ArtifactDisk:
@@ -320,7 +303,6 @@ func baseText(m *engine.Machine, s *settings.Settings, ref string, mp engine.Mac
 	return imageText(ref, b.ID)
 }
 
-// imageText is an image's reference and its ID, short.
 func imageText(ref, id string) string {
 	if id == "" {
 		return ref
@@ -332,15 +314,13 @@ func imageText(ref, id string) string {
 	return ref + " " + ui.Dim("(id "+hex[:min(len(hex), 12)]+")")
 }
 
-// isDir tells whether path is a dir ("" is not).
 func isDir(path string) bool {
 	fi, err := os.Stat(path)
 	return path != "" && err == nil && fi.IsDir()
 }
 
-// diskChainLines say of the vm machine in dir its root disk and the
-// files below it (a features' layer, the base disk): each one's path,
-// its size and what it takes on the host.
+// diskChainLines list the vm's disk chain in dir (root disk, features
+// layer, base) with size and host usage.
 func diskChainLines(dir string) []string {
 	root := filepath.Join(dir, "root.qcow2")
 	if _, err := os.Stat(root); err != nil {

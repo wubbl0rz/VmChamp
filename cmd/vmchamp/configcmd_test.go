@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// configEnv points vmchamp's config at a temp dir and returns the file.
 func configEnv(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -18,7 +17,7 @@ func configEnv(t *testing.T) string {
 	return filepath.Join(dir, "vmchamp", "config.toml")
 }
 
-// vmchamp self config: list, get, set, unset, through main.
+// self config list, get, set and unset through main.
 func TestConfigCommand(t *testing.T) {
 	path := configEnv(t)
 	run := func(args ...string) (string, string, int) {
@@ -26,7 +25,7 @@ func TestConfigCommand(t *testing.T) {
 		out, errOut, code := runMain(t, append([]string{"self", "config"}, args...)...)
 		return out, errOut, code
 	}
-	// No file: the defaults, the file not made.
+	// No file: the defaults, and no file is made.
 	out, _, code := run()
 	if code != 0 || !strings.Contains(out, "user               champ · default · the name of the user in every machine") || !strings.Contains(out, path+" (none yet)") {
 		t.Errorf("list: %d %q", code, out)
@@ -37,7 +36,7 @@ func TestConfigCommand(t *testing.T) {
 	if _, err := os.Stat(path); err == nil {
 		t.Fatal("list or get made the file")
 	}
-	// Set: file and dir made, the consequence said.
+	// Set: file and dir made, the consequence reported.
 	out, _, code = run("user=bob")
 	if code != 0 || !strings.Contains(out, "user: champ → bob") || !strings.Contains(out, "every machine outdated") {
 		t.Errorf("set: %d %q", code, out)
@@ -48,12 +47,10 @@ func TestConfigCommand(t *testing.T) {
 	if out, _, _ := run(); !strings.Contains(out, "user               bob · from the file · ") {
 		t.Errorf("list after set: %q", out)
 	}
-	// The same again: no consequence.
 	if out, _, code := run("user=bob"); code != 0 || out != "user is bob already\n" {
 		t.Errorf("set again: %d %q", code, out)
 	}
-	// Several at once: one is the same, one changes; the file keeps
-	// its order, the new key last.
+	// Several at once: the file keeps its order, the new key last.
 	out, _, code = run("theme=dark", "user=bob")
 	if code != 0 || !strings.Contains(out, "theme: auto → dark") || !strings.Contains(out, "user is bob already") {
 		t.Errorf("set two: %d %q", code, out)
@@ -61,8 +58,8 @@ func TestConfigCommand(t *testing.T) {
 	if b, _ := os.ReadFile(path); string(b) != "user = \"bob\"\ntheme = \"dark\"\n" {
 		t.Errorf("file %q", b)
 	}
-	// A bad value (1) or a bad use (2) is refused, the file untouched,
-	// also the good pairs beside a bad one.
+	// A bad value (1) or bad use (2) is refused and the file untouched, also
+	// for good pairs beside a bad one.
 	for _, c := range []struct {
 		args []string
 		code int
@@ -85,7 +82,6 @@ func TestConfigCommand(t *testing.T) {
 	if b, _ := os.ReadFile(path); string(b) != "user = \"bob\"\ntheme = \"dark\"\n" {
 		t.Errorf("file changed: %q", b)
 	}
-	// Unset: the line goes.
 	run("--unset", "theme")
 	out, _, code = run("--unset", "user")
 	if code != 0 || !strings.Contains(out, "user: bob → champ (default)") || !strings.Contains(out, "outdated") {
@@ -105,8 +101,7 @@ func TestConfigCommand(t *testing.T) {
 	if b, _ := os.ReadFile(path); string(b) != "# mine\nuser   = \"dave\"\n\n" {
 		t.Errorf("file %q", b)
 	}
-	// A file that does not read: list says so, pointing at edit; set
-	// refuses.
+	// An unreadable file: list says so pointing at edit; set refuses.
 	os.WriteFile(path, []byte("user = \"erin\"\nnokey\n"), 0o644)
 	if _, errOut, code := run(); code != 1 || !strings.Contains(errOut, "line 2: expected '=' after key") || !strings.Contains(errOut, "vmchamp self config edit") {
 		t.Errorf("list broken: %d %q", code, errOut)
@@ -117,15 +112,14 @@ func TestConfigCommand(t *testing.T) {
 	if b, _ := os.ReadFile(path); string(b) != "user = \"erin\"\nnokey\n" {
 		t.Errorf("file changed: %q", b)
 	}
-	// Other host commands fail on it, pointing at self config edit.
+	// Other host commands fail on it too, pointing at self config edit.
 	if _, errOut, code := runMain(t, "ls"); code != 1 || !strings.Contains(errOut, "line 2: expected '=' after key") || !strings.Contains(errOut, "vmchamp self config edit") {
 		t.Errorf("ls: %d %q", code, errOut)
 	}
 }
 
-// vmchamp self config edit: a new file is the template; after the editor,
-// a change is said, a file that does not read is an error (no terminal:
-// no second try).
+// self config edit: a new file starts from the template; a change is
+// reported; an unreadable result is an error (no terminal: no retry).
 func TestConfigEdit(t *testing.T) {
 	path := configEnv(t)
 	dir := t.TempDir()
@@ -153,7 +147,6 @@ func TestConfigEdit(t *testing.T) {
 	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "# user = \"champ\"") {
 		t.Errorf("template %q", b)
 	}
-	// Nothing changed: nothing said.
 	if out, code := cmd("true"); code != 0 || out != "" {
 		t.Errorf("unchanged: %d %q", code, out)
 	}
@@ -163,9 +156,8 @@ func TestConfigEdit(t *testing.T) {
 	}
 }
 
-// The completion of self config: the keys (with descriptions) and
-// edit, --unset with the keys, a key's values; self's commands, each
-// one's options.
+// self config completion: keys with descriptions and edit, --unset with the
+// keys, a key's values; self's commands and their options.
 func TestConfigCompletion(t *testing.T) {
 	if c := findComp(t, compCommands(), "self"); c.dynamic != "internal complete self" {
 		t.Errorf("self completes by %q", c.dynamic)

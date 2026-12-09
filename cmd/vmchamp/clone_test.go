@@ -18,10 +18,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// cloneFixture is a cloned project and its "machine": a fake ssh on
-// PATH runs what it is given here, with /work as the directory work,
-// which is set up as plan.Setup sets up a cloned /work. Each test gets
-// its own copy of the files, made once (cloneTemplate).
+// cloneFixture is a cloned project and its "machine": a fake ssh on PATH
+// runs commands locally, with work standing in for /work as plan.Setup
+// prepares it. Each test gets a copy of a shared template.
 func cloneFixture(t *testing.T) (p *project.Project, work, conf string) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -47,15 +46,12 @@ func cloneFixture(t *testing.T) (p *project.Project, work, conf string) {
 	return &project.Project{Name: "proj", Dir: filepath.Join(tmp, "proj")}, work, filepath.Join(tmp, "conf")
 }
 
-// cloneTemplate is cloneFixture's files, made once (git takes long to
-// set up), removed after the tests (TestMain).
+// cloneTemplate is built once because git setup is slow; TestMain removes it.
 var cloneTemplate struct {
 	once sync.Once
 	dir  string
 }
 
-// makeCloneTemplate makes cloneFixture's files in a new dir: bin/ssh,
-// machine (/work) and proj, the project.
 func makeCloneTemplate(t *testing.T) string {
 	tmp, err := os.MkdirTemp("", "vmchamp-clone-")
 	if err != nil {
@@ -64,16 +60,13 @@ func makeCloneTemplate(t *testing.T) string {
 	work := filepath.Join(tmp, "machine")
 	bin := filepath.Join(tmp, "bin")
 	os.Mkdir(bin, 0o755)
-	// ssh -F conf [-o ...] host command: the command, with /work here (cd
-	// /work, git's '/work'; not in wipMsg) and git's helpers as git
-	// subcommands.
+	// Runs the command locally, mapping /work to the fixture dir.
 	os.WriteFile(filepath.Join(bin, "ssh"), []byte(`#!/bin/sh
 for a; do cmd=$a; done
 cmd=$(printf '%s' "$cmd" | sed -e "s|cd /work|cd $WORK|g" -e "s|'/work'|'$WORK'|g" -e 's/git-upload-pack/git upload-pack/' -e 's/git-receive-pack/git receive-pack/')
 cd "$HOME" && exec sh -c "$cmd"
 `), 0o755)
 	os.Mkdir(work, 0o755)
-	// As plan.Setup, without runuser.
 	setup := strings.ReplaceAll(strings.Join(plan.CloneRepo(), "\n"), `runuser -u "$u" -- `, "")
 	run(t, "", "sh", "-c", strings.ReplaceAll(setup, "/work", shq.Quote(work)))
 
@@ -229,8 +222,7 @@ func TestPullRepo(t *testing.T) {
 	}
 }
 
-// A branch wip of the machine's own keeps the name: what is not
-// committed is wip-2.
+// The machine's own branch wip keeps its name; the snapshot becomes wip-2.
 func TestPullRepoWipBranch(t *testing.T) {
 	p, work, conf := cloneFixture(t)
 	ctx := context.Background()
@@ -249,9 +241,8 @@ func TestPullRepoWipBranch(t *testing.T) {
 	}
 }
 
-// A snapshot is known by its commit: a branch wip of the machine's that
-// comes or goes does not flip the snapshot's name, nor is it removed or
-// overwritten as one.
+// A snapshot is identified by its commit: a machine branch named wip that
+// comes or goes neither renames the snapshot nor gets treated as one.
 func TestPullRepoWipNames(t *testing.T) {
 	p, work, conf := cloneFixture(t)
 	ctx := context.Background()
@@ -333,8 +324,7 @@ func TestPullRepoWipNames(t *testing.T) {
 		t.Errorf("the kept wip-2 is %s, was %s", got, wip2)
 	}
 
-	// Once those are gone the snapshot is wip again: wip-3, stale, goes
-	// quietly.
+	// Once those are gone the snapshot is wip again; the stale wip-3 goes quietly.
 	run(t, p.Dir, "git", "branch", "-q", "-D", pre+"wip", pre+"wip-2")
 	pull("/work pulled as branches " + pre + "trunk, " + pre + "wip (not committed)")
 	gone("wip-3")
@@ -343,9 +333,9 @@ func TestPullRepoWipNames(t *testing.T) {
 	}
 }
 
-// A branch wip/... of the machine's takes the name wip too, as a
-// directory: the snapshot is wip-2, and one of before under wip goes,
-// first, else git could not make wip/....
+// A machine branch wip/... blocks the name wip too: the snapshot becomes
+// wip-2, and an old snapshot wip is removed first, else git cannot create
+// wip/....
 func TestPullRepoWipDir(t *testing.T) {
 	p, work, conf := cloneFixture(t)
 	ctx := context.Background()
@@ -367,10 +357,9 @@ func TestPullRepoWipDir(t *testing.T) {
 	}
 }
 
-// A branch kept from before in the way of one of the machine's (feat,
-// now feat/x): an error naming it, before anything is fetched; once it
-// is gone, pull works, whatever the remote's tracking branches hold
-// (pull leaves them alone).
+// A kept branch in the way of a machine branch (feat vs feat/x) is an error
+// before anything is fetched; once gone, pull works regardless of the
+// remote-tracking branches.
 func TestPullRepoKeptInTheWay(t *testing.T) {
 	p, work, conf := cloneFixture(t)
 	ctx := context.Background()
@@ -381,7 +370,7 @@ func TestPullRepoKeptInTheWay(t *testing.T) {
 	if _, _, err := pullRepo(ctx, p, conf, "proj-0123abcd"); err != nil {
 		t.Fatal(err)
 	}
-	// What git fetch vmchamp of the user's own leaves.
+	// As the user's own git fetch vmchamp leaves them.
 	run(t, p.Dir, "git", "fetch", "-q", remoteName)
 	run(t, work, "git", "branch", "-D", "feat")
 	run(t, work, "git", "branch", "feat/x")
@@ -399,7 +388,6 @@ func TestPullRepoKeptInTheWay(t *testing.T) {
 	}
 }
 
-// Who and what make a snapshot, both.
 func TestIsSnapshot(t *testing.T) {
 	if !isSnapshot(wipWho, wipWho, wipMsg) {
 		t.Error("a snapshot is none")
@@ -415,8 +403,8 @@ func TestIsSnapshot(t *testing.T) {
 	}
 }
 
-// A branch pull would change that is checked out in a worktree: an
-// error naming it, before anything is fetched.
+// A branch pull would change that is checked out in a worktree is an error
+// before anything is fetched.
 func TestPullRepoCheckedOut(t *testing.T) {
 	p, work, conf := cloneFixture(t)
 	ctx := context.Background()
@@ -457,8 +445,7 @@ func TestPullRepoEmpty(t *testing.T) {
 	}
 }
 
-// Staged in /work before the first push (a first start with no commit
-// on the host): the checkout keeps it (git reset --hard deleted it).
+// Changes staged in /work before the first push survive the checkout.
 func TestCloneRepoKeepsStaged(t *testing.T) {
 	p, work, conf := cloneFixture(t)
 	os.WriteFile(filepath.Join(work, "new.txt"), []byte("staged\n"), 0o644)
@@ -480,8 +467,8 @@ func TestCloneRepoKeepsStaged(t *testing.T) {
 	}
 }
 
-// A file of /work in the way of the checkout: it stays as it is, and so
-// does HEAD; start goes on, the branch is pushed.
+// A file in the checkout's way stays, and so does HEAD; start goes on and
+// the branch is pushed.
 func TestCloneRepoInTheWay(t *testing.T) {
 	p, work, conf := cloneFixture(t)
 	head := run(t, work, "git", "symbolic-ref", "HEAD")
@@ -500,8 +487,8 @@ func TestCloneRepoInTheWay(t *testing.T) {
 	}
 }
 
-// The machine's unborn branch named as the host's, and staged changes in
-// /work: the push is refused (updateInstead), which does not stop start.
+// A refused push (updateInstead with staged changes on the machine's
+// unborn branch) does not stop start.
 func TestCloneRepoSameBranchStaged(t *testing.T) {
 	p, work, conf := cloneFixture(t)
 	run(t, work, "git", "symbolic-ref", "HEAD", "refs/heads/trunk")
@@ -547,8 +534,8 @@ func TestKeepClones(t *testing.T) {
 	}
 }
 
-// rm --all without the host's engine keeps the projects on the container
-// backend: their containers may be there.
+// rm --all without the host's engine keeps container projects: their
+// containers may still exist.
 func TestKeepContainers(t *testing.T) {
 	dir := t.TempDir()
 	dock, vm := filepath.Join(dir, "d-12345678.toml"), filepath.Join(dir, "v-12345678.toml")

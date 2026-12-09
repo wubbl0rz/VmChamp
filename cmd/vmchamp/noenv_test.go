@@ -2,6 +2,5 @@ package main
 
 import "os"
 
-// The tests make their own dirs by the XDG vars (or VMCHAMP_DIR, by
-// t.Setenv): a VMCHAMP_DIR of the developer's would win over them.
+// Tests set their dirs via XDG vars; a developer's VMCHAMP_DIR would override them.
 func init() { os.Unsetenv("VMCHAMP_DIR") }

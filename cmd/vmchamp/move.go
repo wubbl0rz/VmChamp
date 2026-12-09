@@ -1,10 +1,9 @@
 package main
 
-// vmchamp move: a project's directory to another path on this host, and
-// what vmchamp keeps of it by that path (package fork's Rekey): its
-// settings, rules, home and logs. move --relink (relink.go) is the rescue
-// after a plain mv: the current directory takes over a project whose
-// directory is gone.
+// vmchamp move moves a project's directory to another path on this host,
+// together with what vmchamp keys by that path (fork.Rekey): settings,
+// rules, home and logs. move --relink (relink.go) is the rescue after a
+// plain mv: the current directory takes over a project whose directory is gone.
 
 import (
 	"context"
@@ -25,7 +24,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// moveFlags is move's flag set, its --yes (-y) and --relink.
 func moveFlags() (fl *flag.FlagSet, yes, relink *bool) {
 	fl = newFlags("move")
 	yes = fl.Bool("yes", false, "do not ask")
@@ -34,8 +32,8 @@ func moveFlags() (fl *flag.FlagSet, yes, relink *bool) {
 	return fl, yes, relink
 }
 
-// moveCmd is vmchamp move [options] (NAME | DIR) NEWDIR, and vmchamp
-// move --relink [NAME] (relinkCmd).
+// moveCmd is "vmchamp move [options] (NAME | DIR) NEWDIR" and
+// "vmchamp move --relink [NAME]" (relinkCmd).
 func moveCmd(ctx context.Context, args []string) error {
 	fl, yes, relink := moveFlags()
 	rest := parseInterspersed(fl, args)
@@ -50,8 +48,8 @@ func moveCmd(ctx context.Context, args []string) error {
 		return relinkCmd(ctx, name, *yes)
 	}
 	if len(rest) != 2 {
-		// The usage error, and where projects lost their directory, the
-		// way to take one over.
+		// Besides the usage error, point to relink if projects lost their
+		// directory.
 		ui.Problem(os.Stderr, ui.KindError, "want the project and its new directory: vmchamp move (NAME | DIR) NEWDIR", "vmchamp move --help")
 		if line := orphanLine(); len(rest) == 0 && line != "" {
 			fmt.Fprintln(os.Stderr, line)
@@ -73,16 +71,14 @@ func moveCmd(ctx context.Context, args []string) error {
 	return err
 }
 
-// moveSource is the project move's first argument names: a project by
-// its machine's name (also one with saved settings only, whose
-// directory is gone), or by its directory (also one that is gone).
+// moveSource resolves move's first argument: a machine name (also one with
+// only saved settings) or a directory (also one that is gone).
 func moveSource(ctx context.Context, arg string) (*project.Project, error) {
 	if project.ValidName(arg) {
 		if p := savedProject(arg); p != nil {
 			return p, nil
 		}
 		if _, err := os.Stat(arg); err != nil {
-			// A machine of that name (its directory gone or not).
 			return target(ctx, arg)
 		}
 	}
@@ -93,9 +89,8 @@ func moveSource(ctx context.Context, arg string) (*project.Project, error) {
 	return withSavedName(project.At(dir))
 }
 
-// savedProject is the project (with a directory) whose saved settings
-// name its machine name, nil if none: for move and fork, which take
-// a project that has no machine (yet, or any more) by its name too.
+// savedProject is the project whose saved settings carry name, or nil; move
+// and fork accept a project without a machine by name too.
 func savedProject(name string) *project.Project {
 	for _, n := range savedNames() {
 		if n.name == name && filepath.IsAbs(n.owner) && project.At(n.owner).Key() == strings.TrimSuffix(filepath.Base(n.path), project.SettingsExt) {
@@ -108,23 +103,21 @@ func savedProject(name string) *project.Project {
 	return nil
 }
 
-// moveEnv is what moveProject needs of the host beyond its files: the
-// machines and the questions (tests replace them).
+// moveEnv is what moveProject needs of the host beyond files; tests replace it.
 type moveEnv struct {
 	out io.Writer
-	// machine is p's own machine, nil if it has none.
+	// machine is p's own machine, nil if none.
 	machine func(p *project.Project) (*engine.Machine, error)
 	// remove stops p's bridge and removes its machine m.
 	remove func(p *project.Project, m *engine.Machine) error
 	// lock takes p's machine lock: no start or stop meanwhile.
 	lock func(p *project.Project) (unlock func(), err error)
-	// cleanup removes p's files that stay behind (its locks).
+	// cleanup removes p's leftover files (its locks).
 	cleanup     func(p *project.Project)
 	interactive bool
 	confirm     func(q string) (bool, error)
 }
 
-// hostMoveEnv is moveEnv of this host, its progress on task.
 func hostMoveEnv(ctx context.Context, task *ui.Task) moveEnv {
 	return moveEnv{
 		out:     os.Stdout,
@@ -144,14 +137,13 @@ func hostMoveEnv(ctx context.Context, task *ui.Task) moveEnv {
 	}
 }
 
-// moveProject moves p to newDir (absolute): its directory, if it is
-// still where p was (else the user moved it there already, and only
-// vmchamp's files follow), and what vmchamp keeps of it by its path
-// (fork.Rekey). It refuses a newDir that is there while the old one is
-// too, a running machine, a newDir with a project of its own; a stopped
-// machine is removed (its labels and mounts name the old path: the next
-// start makes it anew), after asking unless yes. It returns the project
-// at newDir, nil if nothing moved.
+// moveProject moves p's directory to newDir (absolute) if it is still at
+// the old place (else the user already moved it and only vmchamp's files
+// follow), and rekeys vmchamp's data (fork.Rekey). It refuses if both old
+// and new exist, if the machine runs, or if newDir has its own project. A
+// stopped machine is removed after asking unless yes, since its labels and
+// mounts name the old path. It returns the project at newDir, nil if
+// nothing moved.
 func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir string, yes bool) (*project.Project, error) {
 	if p.Dir == "" {
 		return nil, fmt.Errorf("%s is a scratch machine, it has no directory to move", p.Name)
@@ -207,7 +199,7 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 	m, err := env.machine(p)
 	var taken *takenError
 	if errors.As(err, &taken) {
-		// Another project's machine has the name: not p's to remove.
+		// The name belongs to another project's machine: not p's to remove.
 		m, err = nil, nil
 	}
 	if err != nil {
@@ -270,7 +262,6 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 	return to, nil
 }
 
-// takenWhats are the whats of c, without where.
 func takenWhats(c *fork.Conflict) []string {
 	var out []string
 	for _, t := range c.Taken {
@@ -285,13 +276,12 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// goneProject is a project whose directory is gone: its name, where it
-// was, and why it may only look gone ("" gone for sure).
+// goneProject is a project whose directory is gone; doubt says why it may
+// only look gone ("": surely gone).
 type goneProject struct{ name, dir, doubt string }
 
-// gone says it for the messages: "which is gone", or "which is not
-// there" when it may only look gone (the doubt itself is not said: it
-// is mostly a rare case, a drive not mounted).
+// gone is "which is gone", or "which is not there" when it may only look
+// gone (the doubt itself, usually an unmounted drive, is not shown).
 func (c goneProject) gone() string {
 	if c.doubt != "" {
 		return "which is not there"
@@ -299,13 +289,12 @@ func (c goneProject) gone() string {
 	return "which is gone"
 }
 
-// mayOnlyLookGone is check.MayOnlyLookGone; tests replace it.
+// mayOnlyLookGone is replaced by tests.
 var mayOnlyLookGone = check.MayOnlyLookGone
 
-// goneProjects are the projects with saved settings whose directory
-// (another than dir) is not there. One that may only look gone (its
-// drive not mounted, its parent left empty by the mv) is one too, with
-// its doubt.
+// goneProjects are projects with saved settings whose directory (other
+// than dir) is missing, including ones that may only look gone (drive not
+// mounted, parent left empty by mv), with their doubt.
 func goneProjects(dir string) []goneProject {
 	var out []goneProject
 	for _, n := range savedNames() {

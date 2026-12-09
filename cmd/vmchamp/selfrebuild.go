@@ -1,8 +1,8 @@
 package main
 
-// vmchamp self rebuild: the bases anew with the packages of the day, for
-// the projects that have a machine; no machine is touched. Each
-// project's next start then asks about the newer base (newerbase.go).
+// vmchamp self rebuild rebuilds the bases of projects with a machine
+// using today's packages, without touching any machine; each next start
+// then offers the newer base (newerbase.go).
 
 import (
 	"context"
@@ -22,17 +22,13 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// selfRebuildFlags returns the flag set of self rebuild; --verbose sets
-// verbose, as start's.
 func selfRebuildFlags() *flag.FlagSet {
 	fl := newFlags("self rebuild")
 	fl.BoolVar(&verbose, "verbose", false, "show the full build output")
 	return fl
 }
 
-// rebuildDistros are the Linux distros of self rebuild's words, each
-// once, in their order; no words: all (nil). A word that names no
-// Linux is an error.
+// rebuildDistros dedups the named distros; none means all (nil).
 func rebuildDistros(words []string) ([]string, error) {
 	var ds []string
 	for _, w := range words {
@@ -46,16 +42,14 @@ func rebuildDistros(words []string) ([]string, error) {
 	return ds, nil
 }
 
-// rebuildEntry is one project with a machine, as self rebuild sees it.
 type rebuildEntry struct {
 	p *project.Project
 	s *settings.Settings
 	m *engine.Machine
 }
 
-// rebuildTarget is one base self rebuild builds anew: of the first
-// project that uses it (its build log gets the output), for all of
-// them (names).
+// rebuildTarget is one base to rebuild; the first project using it gets
+// the build log.
 type rebuildTarget struct {
 	p        *project.Project
 	s        *settings.Settings
@@ -64,16 +58,12 @@ type rebuildTarget struct {
 	names    []string
 }
 
-// title is the target's line: "debian, vm" or "fedora, docker".
 func (t rebuildTarget) title() string {
 	return t.s.Linux().Name + ", " + t.s.Backend
 }
 
-// rebuildTargets groups es by the base each project's next start would
-// use (backend, its engine, base ref), only those of the Linux distros
-// if there are any. A base that was never built (no record of it,
-// recorded) is skipped: start builds it anyway. skipped says why
-// projects were left out.
+// rebuildTargets groups es by the base their next start would use. Bases
+// never built are skipped: start builds them anyway.
 func rebuildTargets(es []rebuildEntry, distros []string, recorded func(ref string) bool) (ts []rebuildTarget, skipped []string) {
 	index := map[string]int{}
 	for _, e := range es {
@@ -104,9 +94,8 @@ func rebuildTargets(es []rebuildEntry, distros []string, recorded func(ref strin
 	return ts, skipped
 }
 
-// rebuildEntries are the projects of ms (their machines; containers
-// only of this setup, engine.OwnContainer) with saved settings, as start would take them (the host's timezone and locale);
-// skipped says which were left out, and why.
+// rebuildEntries are the projects of ms with saved settings, resolved as
+// start would (host timezone and locale); containers only of this setup.
 func rebuildEntries(ms []engine.Machine) (es []rebuildEntry, skipped []string) {
 	h := settings.DetectHost()
 	settingsDir, _ := project.SettingsDir()
@@ -158,12 +147,6 @@ func rebuildEntries(ms []engine.Machine) (es []rebuildEntry, skipped []string) {
 	return es, skipped
 }
 
-// selfRebuild is vmchamp self rebuild [distro...]: it builds anew,
-// with the packages of the day, every base a project with a machine
-// uses (of the distros named, if any) (container base images, and for vm the base disk too), one after
-// the other, each as start's build shows it. It touches no machine:
-// at its next start each project sees that a newer base is ready and
-// asks (offerNewerBase).
 func selfRebuild(ctx context.Context, args []string) error {
 	fl := selfRebuildFlags()
 	distros, err := rebuildDistros(parseInterspersed(fl, args))
@@ -211,9 +194,7 @@ func selfRebuild(ctx context.Context, args []string) error {
 	return nil
 }
 
-// rebuildOne builds t's base anew as start builds one (buildBase:
-// the distro's image pulled first, the base built, recorded, its vm
-// disk made), under the base's lock, on t's engine.
+// rebuildOne rebuilds t's base as start would (buildBase), under its lock.
 func rebuildOne(ctx context.Context, t rebuildTarget) error {
 	if t.endpoint != nil {
 		defer engine.UseEndpoint(*t.endpoint)()
@@ -240,7 +221,6 @@ func rebuildOne(ctx context.Context, t rebuildTarget) error {
 	return nil
 }
 
-// shortID is an image ID as docker shows it: 12 hex digits.
 func shortID(id string) string {
 	id = strings.TrimPrefix(id, "sha256:")
 	if len(id) > 12 {
@@ -249,12 +229,10 @@ func shortID(id string) string {
 	return id
 }
 
-// rebuildCommand is the self rebuild that builds s's base anew.
 func rebuildCommand(s *settings.Settings) string {
 	return "vmchamp self rebuild " + s.Linux().Name
 }
 
-// distroNames are the Linux names self rebuild takes.
 func distroNames() []string {
 	var names []string
 	for _, d := range slices.Concat(plan.Distros, plan.MoreDistros) {

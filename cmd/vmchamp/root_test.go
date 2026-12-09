@@ -27,8 +27,7 @@ func TestNotAsRoot(t *testing.T) {
 			t.Errorf("%s as root: %v", c, err)
 		}
 	}
-	// self upgrade replaces only its own executable (sudo for
-	// /usr/local/bin); self status does not run as root.
+	// self upgrade may run as root (/usr/local/bin); self status may not.
 	if err := notAsRoot("self", []string{"upgrade"}); err != nil {
 		t.Errorf("self upgrade as root: %v", err)
 	}

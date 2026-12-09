@@ -14,8 +14,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// blockedProject is an isolated project whose record holds events,
-// with no netd running.
+// blockedProject is an isolated project whose record holds events, with no
+// netd running.
 func blockedProject(t *testing.T, events []blocks.Event) *project.Project {
 	t.Helper()
 	p := isolatedProject(t)
@@ -50,7 +50,6 @@ func sampleEvents(now time.Time) []blocks.Event {
 	return es
 }
 
-// rowTargets are the first words of the table rows in out.
 func rowTargets(out string) []string {
 	var ts []string
 	in := false
@@ -68,8 +67,8 @@ func rowTargets(out string) []string {
 	return ts
 }
 
-// filter blocked: a table by count, with the suggestions and the deny
-// rule; --recent, --since, --kind and a text narrow and sort it.
+// filter blocked: a table by count with suggestions and the deny rule;
+// --recent, --since, --kind and a text narrow and sort it.
 func TestFilterBlocked(t *testing.T) {
 	now := time.Now()
 	p := blockedProject(t, sampleEvents(now))
@@ -109,10 +108,9 @@ func TestFilterBlocked(t *testing.T) {
 	}
 }
 
-// What the rules allow by now (by a group, a wider rule: as filter test
-// decides it) is marked in filter blocked, last, and left out of the
-// filter view; a TLS flow on another port is suggested as name/https, the
-// host's names never by name.
+// What the rules now allow (as filter test decides) is marked and sorted
+// last in filter blocked and left out of the filter view; a TLS flow on
+// another port is suggested as name/https; the host's own names never are.
 func TestFilterBlockedAllowedNow(t *testing.T) {
 	now := time.Now()
 	es := append(sampleEvents(now),
@@ -164,7 +162,7 @@ func mustBlockedFile(t *testing.T, p *project.Project) string {
 	return path
 }
 
-// Nothing recorded: says so, after a blank line, and how to follow it.
+// Nothing recorded: says so and how to follow it.
 func TestFilterBlockedEmpty(t *testing.T) {
 	p := blockedProject(t, nil)
 	var out bytes.Buffer
@@ -176,9 +174,8 @@ func TestFilterBlockedEmpty(t *testing.T) {
 	}
 }
 
-// --clear without a terminal does not clear silently: an error names
-// --yes, the record stays; --yes clears without asking, the file is
-// gone.
+// --clear without a terminal never clears silently: an error names --yes and
+// the record stays; --yes clears without asking.
 func TestFilterBlockedClear(t *testing.T) {
 	p := blockedProject(t, sampleEvents(time.Now()))
 	fakeTerminal(t, false)
@@ -203,7 +200,6 @@ func TestFilterBlockedClear(t *testing.T) {
 	}
 }
 
-// lockedBuffer is a bytes.Buffer for two goroutines.
 type lockedBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -221,8 +217,7 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// --follow without netd: the record, then what the file gets, as it
-// is saved.
+// --follow without netd: the record, then new events as the file is saved.
 func TestFilterBlockedFollowFile(t *testing.T) {
 	defer func(d time.Duration) { blockedPoll = d }(blockedPoll)
 	blockedPoll = 10 * time.Millisecond
@@ -244,7 +239,7 @@ func TestFilterBlockedFollowFile(t *testing.T) {
 		}
 		t.Fatalf("no %q in:\n%s", s, out.String())
 	}
-	// The record before: how many, not each (old rule numbers).
+	// The earlier record as a count only (its rule numbers may be stale).
 	wait("earlier, by the rules as they were then")
 	if strings.Contains(out.String(), "1.2.3.4:5432") || strings.Contains(out.String(), "pypi.org") {
 		t.Errorf("--follow shows the record before:\n%s", out.String())
@@ -266,7 +261,7 @@ func TestFilterBlockedFollowFile(t *testing.T) {
 	}
 }
 
-// unattended blocked: the same as JSON, offers apart, events on ask.
+// unattended blocked: the same as JSON, offers apart, events on request.
 func TestBlockedJSON(t *testing.T) {
 	p := blockedProject(t, sampleEvents(time.Now()))
 	var out bytes.Buffer

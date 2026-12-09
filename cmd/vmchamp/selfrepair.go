@@ -1,9 +1,7 @@
 package main
 
-// vmchamp self repair: vmchamp's own parts on this host set up anew,
-// never a machine or a project: the vm tools extracted anew, the ssh
-// Include, the builder vm, build containers a killed build left, and
-// ssh entries of gone machines.
+// vmchamp self repair sets up vmchamp's own parts on this host anew, never a
+// machine or a project.
 
 import (
 	"bufio"
@@ -22,7 +20,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// selfRepairFlags returns the flag set of self repair and its --yes.
 func selfRepairFlags() (fl *flag.FlagSet, yes *bool) {
 	fl = newFlags("self repair")
 	yes = fl.Bool("yes", false, "do not ask")
@@ -30,12 +27,10 @@ func selfRepairFlags() (fl *flag.FlagSet, yes *bool) {
 	return fl, yes
 }
 
-// repairPart is one of vmchamp's parts as repair found (and set) it.
 type repairPart struct {
 	label  string
 	detail string
-	// remove, if not "", is what goes for it after asking: "the builder
-	// vm (4.2 GiB)"; do removes it and says how it went.
+	// remove, if set, names what do removes after asking.
 	remove string
 	do     func(ctx context.Context) (string, error)
 }
@@ -58,7 +53,6 @@ type orphanSet struct {
 	rm     func(engine.OrphanBuild) error
 }
 
-// hostRepairEnv is repairEnv of this host, home the user's.
 func hostRepairEnv(home string) repairEnv {
 	return repairEnv{
 		assets:  engine.RepairVMAssets,
@@ -94,9 +88,8 @@ func hostRepairEnv(home string) repairEnv {
 	}
 }
 
-// hostOrphans are the build containers left behind on the host's
-// engines vmchamp knows (the default, those of the projects' settings),
-// each engine once.
+// hostOrphans finds leftover build containers on each engine vmchamp knows
+// (the default and those in projects' settings), each engine once.
 func hostOrphans(ctx context.Context) ([]orphanSet, error) {
 	registerSavedEngines()
 	var sets []orphanSet
@@ -124,14 +117,11 @@ func hostOrphans(ctx context.Context) ([]orphanSet, error) {
 	return sets, nil
 }
 
-// selfRepair is vmchamp self repair [--yes]: it sets up vmchamp's own
-// parts anew; machines and projects it never touches. At once: the vm
-// tools of this vmchamp extracted anew and checked against their sums
-// (not while a vm machine runs from them: then only checked), the ssh
-// Include at the top of ~/.ssh/config. After asking (--yes: without):
-// the builder vm removed (the next vm build sets it up anew), build
-// containers a killed build left and ssh entries of gone machines
-// (check.RepairKinds).
+// selfRepair is vmchamp self repair [--yes]. It never touches machines or
+// projects. At once: the vm tools are extracted anew and checked (only checked
+// while a vm machine runs from them), and the ssh Include is fixed. After
+// asking: the builder vm, build containers a killed build left, and ssh
+// entries of gone machines (check.RepairKinds) are removed.
 func selfRepair(ctx context.Context, args []string) error {
 	fl, yes := selfRepairFlags()
 	parseFlags(fl, args)
@@ -146,8 +136,6 @@ func selfRepair(ctx context.Context, args []string) error {
 	return runRepair(ctx, hostRepairEnv(home), home, *yes, ui.Interactive(), stdin, os.Stdout)
 }
 
-// runRepair is self repair on env, asking on in and out (interactive)
-// unless yes.
 func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive bool, in *bufio.Reader, out io.Writer) error {
 	var parts []repairPart
 	var errs []string
@@ -276,7 +264,6 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 	return nil
 }
 
-// assetsText is repair's line of the vm tools, r what RepairVMAssets did.
 func assetsText(r engine.VMAssetsRepair, home string) string {
 	if !r.Embedded {
 		return ui.Dim("none in this vmchamp · the vm backend uses the host's qemu and virtiofsd (vmchamp self status checks them)")
@@ -299,7 +286,6 @@ func assetsText(r engine.VMAssetsRepair, home string) string {
 	return "extracted anew into " + tildeHome(r.Dir, home) + " and checked" + ui.Aside(was)
 }
 
-// includeText is repair's line of the ssh Include, state what it was.
 func includeText(state runcfg.IncludeState) string {
 	switch state {
 	case runcfg.IncludeMissing:

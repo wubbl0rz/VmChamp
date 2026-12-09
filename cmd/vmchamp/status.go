@@ -22,8 +22,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// statusFlags returns the flag set of status and its --verbose and
-// --ssh-config.
 func statusFlags() (fl *flag.FlagSet, verbose, sshConf *bool) {
 	fl = newFlags("status")
 	sshConf = fl.Bool("ssh-config", false, "print the running machine's ssh config entry")
@@ -31,8 +29,7 @@ func statusFlags() (fl *flag.FlagSet, verbose, sshConf *bool) {
 	return fl, verbose, sshConf
 }
 
-// Bounds of status's parts that run in the background (goAt): one that
-// takes longer is left out.
+// Timeouts for status's background parts (goAt); a slower one is left out.
 const (
 	usageTimeout = 3 * time.Second  // a running machine's CPU and memory (Stats)
 	quickTimeout = 2 * time.Second  // netd's timed switch, the rules' state, .git's news
@@ -40,17 +37,13 @@ const (
 	probeTimeout = 12 * time.Second // the isolation probe in the machine (statusTimeout each)
 )
 
-// statusSections is what status asks of the host: only what touches the
-// project's machine. A var for tests; vmchamp self status runs all of
-// check.Sections.
+// statusSections are the host checks relevant to the project's machine
+// (vmchamp self status runs all of check.Sections). A var for tests.
 var statusSections = []func(*check.Env) check.Section{check.ForProject}
 
 // status shows the project's machine, its settings and what runs for it,
-// one fact a line (with --verbose also those of none, as "-"), then what
-// is wrong with it or with the host for it (check.ForProject), as
-// "warning:" or "error:" with a hint below. Its slow parts run at once,
-// each with a timeout. It changes nothing, and exits 1 if something
-// fails that vmchamp cannot work with.
+// then the problems found with hints. Read-only; slow parts run in
+// parallel with timeouts. Exits 1 on a failure vmchamp cannot work with.
 func status(ctx context.Context, args []string) error {
 	fl, verbose, sshConf := statusFlags()
 	p, home, err := load(ctx, fl, args)
@@ -68,8 +61,7 @@ func status(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	// One spinner over all of it and the report in one piece at the end,
-	// not a spinner in the middle of it. The defer stops it on an error.
+	// One spinner for all of it, then the report in one piece.
 	var sp *ui.Spinner
 	if ui.Live() {
 		sp = ui.NewSpinner(os.Stdout)
@@ -94,9 +86,7 @@ func status(ctx context.Context, args []string) error {
 	return nil
 }
 
-// statusReport is what status gathers of a project and shows: what it
-// found at once, what runs in the background (pending), and what its
-// parts pass on to the later ones.
+// statusReport is what status gathers and shows about a project.
 type statusReport struct {
 	ctx     context.Context
 	p       *project.Project
@@ -111,45 +101,38 @@ type statusReport struct {
 	engineDown bool
 	running    bool
 
-	// In the background (goAt).
 	git, usage, timed *pending[string]
 	host              *pending[[]check.Section]
 	netRes            *pending[netReport]
 	netTitle          string // "rules" or "isolation"
 
-	// Of the settings (compare).
 	ref   string
 	why   []string
 	rs    resize
 	unfit []string // settings.Fit's notes
 	lines []kvPair
 
-	// Passed on from header and facts to sections.
 	image, note string
 	stateHint   check.Item
 	netItems    []check.Item
 }
 
-// netReport is status's line of a machine's network rules or isolation,
-// and the items for its section.
+// netReport is status's rules or isolation line and its section's items.
 type netReport struct {
 	line  string
 	items []check.Item
 }
 
-// gather finds p's machine and starts what needs it (goChecks), with
-// .git's news before, and compares it with the settings. A machine's
-// engine that does not answer is not an error: the machine is unknown.
+// gather finds p's machine, starts the background checks and compares it
+// with the settings. An engine that does not answer is not an error: the
+// machine is shown as unknown.
 func (r *statusReport) gather() error {
 	ctx, p, s := r.ctx, r.p, r.s
-	// Independent of the machine: .git's news.
 	if s != nil && p.Dir != "" && !s.Clone {
-		// As start says it, without saving the record (status writes nothing).
+		// As start says it, but without saving the record: status writes nothing.
 		r.git = goAt(quickTimeout, func() string { msg, _, _ := gitNews(ctx, p); return msg })
 	}
 	_, _, m, err := statusMachine(ctx, p, s)
-	// The engine the container machine is on does not answer: the
-	// project and its settings all the same, the machine as unknown.
 	r.downEP, r.engineDown = engine.DownEndpoint(err)
 	if err != nil && !r.engineDown {
 		return err
@@ -164,8 +147,7 @@ func (r *statusReport) gather() error {
 	return nil
 }
 
-// goChecks starts what needs the machine, all at once: the host's
-// checks, the machine's usage and timed switch, its rules or isolation.
+// goChecks starts the background checks that need the machine.
 func (r *statusReport) goChecks() {
 	ctx, p, m := r.ctx, r.p, r.m
 	e := &check.Env{Ctx: ctx, Home: r.home, Project: p, Machine: m, Verbose: r.verbose}
@@ -179,7 +161,7 @@ func (r *statusReport) goChecks() {
 	if r.running {
 		r.usage = goAt(usageTimeout, func() string { return usageText(ctx, m) })
 		r.timed = goAt(quickTimeout, func() string {
-			// A timed switch (vmchamp network --for), as netd has it.
+			// A timed switch (vmchamp network --for), as netd reports it.
 			if st, ok := netdState(ctx, m); ok && st.Timed() {
 				return timedText(st, time.Now(), ui.Color()) + " " + ui.Dim("· vmchamp network "+st.After+" ends it")
 			}
@@ -206,8 +188,8 @@ func (r *statusReport) goChecks() {
 	}
 }
 
-// compare takes the host's sizes into the settings, as start does, and
-// compares them with the machine: what is outdated (why) or resized (rs).
+// compare fits the settings to the host as start does and compares them
+// with the machine: outdated (why) or resized (rs).
 func (r *statusReport) compare() {
 	s, m := r.s, r.m
 	if s == nil {
@@ -229,7 +211,6 @@ func (r *statusReport) compare() {
 	r.lines = settingsLines(s, r.p, r.verbose, gnet)
 }
 
-// setting is the value of key in the settings' lines, "" none.
 func (r *statusReport) setting(key string) string {
 	for _, l := range r.lines {
 		if l.key == key {
@@ -239,7 +220,6 @@ func (r *statusReport) setting(key string) string {
 	return ""
 }
 
-// header writes the header to out: name, state, and what the machine is.
 func (r *statusReport) header(out io.Writer) {
 	p, s, m := r.p, r.s, r.m
 	var state string
@@ -290,8 +270,8 @@ func (r *statusReport) header(out io.Writer) {
 	fmt.Fprintf(out, "%s  %s%s\n", ui.Bold(p.Name), state, ui.Aside(strings.Join(about, " · ")))
 }
 
-// facts writes the essentials to out, one a line; with --verbose also
-// the lines without a value ("-"), the machine's and the files' lines.
+// facts writes the essentials, one per line; --verbose adds empty ones
+// and the machine's and files' lines.
 func (r *statusReport) facts(out io.Writer) {
 	p, s, m := r.p, r.s, r.m
 	var kvs ui.KVList
@@ -306,7 +286,7 @@ func (r *statusReport) facts(out io.Writer) {
 	}
 	if s != nil {
 		if c := engine.CapsOf(s.Backend); len(c.Sizes) == 0 {
-			// It takes what the host has.
+			// No sizes: it takes what the host has.
 			kv("machine", c.Noun+ui.Aside(c.Aside))
 		} else {
 			what := fmt.Sprintf("%d %s · %s", s.CPUs, plural(s.CPUs, "cpu"), settings.FormatMem(s.MemMiB))
@@ -332,7 +312,7 @@ func (r *statusReport) facts(out io.Writer) {
 		r.netItems = res.items
 		kv(r.netTitle, res.line)
 	}
-	// The command to copy: the Include (start) makes NAME.vmchamp an ssh host.
+	// The Include written by start makes NAME.vmchamp an ssh host.
 	login := ""
 	if m != nil && m.HasSSH() {
 		login = ui.Cyan(fmt.Sprintf("ssh %s@%s", userOf(p, m), runcfg.Alias(p.Name)))
@@ -360,7 +340,6 @@ func (r *statusReport) facts(out io.Writer) {
 		}
 	}
 	if m != nil {
-		// A container's (only those have the labels).
 		for _, l := range containerStatusLines(m) {
 			kv(l.key, l.value)
 		}
@@ -380,8 +359,7 @@ func (r *statusReport) facts(out io.Writer) {
 	}
 }
 
-// sections are what is wrong, for check.Render: the settings, the
-// machine, its network, .git, the features and the host's checks.
+// sections are the problems found, for check.Render.
 func (r *statusReport) sections() []check.Section {
 	p, s, m := r.p, r.s, r.m
 	var sections []check.Section
@@ -404,8 +382,7 @@ func (r *statusReport) sections() []check.Section {
 			Hint: appliesBy(m, r.why, r.rs),
 		}}})
 	case r.rs.any():
-		// No new machine: the next start resizes it. A warning, as an Info
-		// shows only verbose.
+		// The next start resizes it. A warning, since an Info shows only with --verbose.
 		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{{
 			Status: check.Warn, Label: p.Name, Detail: r.rs.String() + " (" + appliedWhen(m, r.rs) + ")", Hint: appliesBy(m, r.why, r.rs),
 		}}})
@@ -430,8 +407,7 @@ func (r *statusReport) sections() []check.Section {
 	if hs, ok := r.host.wait(); ok {
 		sections = append(sections, hs...)
 	} else if r.engineDown {
-		// The host's checks (which say it too) took too long: the
-		// error all the same.
+		// The host checks (which report it too) timed out: report it here.
 		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{{
 			Status: check.Fail, Label: "engine", Detail: engine.Describe(r.downEP) + " does not answer (" + engine.DownReason(r.machineErr) + ")",
 			Hint: engine.StartHint(r.downEP),
@@ -444,29 +420,22 @@ func (r *statusReport) sections() []check.Section {
 	return sections
 }
 
-// usageText is status's usage line of the running machine m: its CPU
-// and memory, "" if the backend does not say.
+// usageText is the CPU and memory line of running m, "" if the backend does not say.
 func usageText(ctx context.Context, m *engine.Machine) string {
 	u, ok := engine.BackendOf(m).Stats(ctx, []string{m.Name})[m.Name]
 	if !ok {
 		return ""
 	}
 	if g := u.Guest; g != nil {
-		// A vm's: qemu's memory on the host, of it what the guest uses
-		// and its cache.
+		// A vm: qemu's memory on the host, split into guest use and cache.
 		return cpuText(u) + " cpu · " + memText(m, u, fmt.Sprintf(" on the host (guest %s + %s cache) of ", ui.Bytes(g.UsedBytes), ui.Bytes(g.CacheBytes))) + " memory"
 	}
 	return cpuText(u) + " cpu · " + memText(m, u, " of ") + " memory"
 }
 
-// imageAge is how old the base is at now (built, RFC 3339; ui.AgoAt):
-// age for status's header, line for its image line, with the vmchamp
-// that made the machine (by, builtByLabel; "" none said) and note. note
-// is, from two days before start offers a rebuild (baseMaxAge,
-// staleSince with rec), that threshold; or newer (newerBaseText), that a
-// newer base is ready, in its place: start asks about that one. A
-// machine with features is of their layer on the base, which has no age
-// of its own: rebuilt with it.
+// imageAge returns the base's age for the header and the image line.
+// note warns from two days before start offers a rebuild (baseMaxAge),
+// or is newer when a newer base is ready.
 func imageAge(built, by string, rec engine.Base, now time.Time, newer string) (age, line, note string) {
 	t, err := time.Parse(time.RFC3339, built)
 	if by != "" {
@@ -494,9 +463,7 @@ func imageAge(built, by string, rec engine.Base, now time.Time, newer string) (a
 	return age, "built " + age + by + note, note
 }
 
-// statusMachine is p's machine as status shows it (nil: none), of the
-// machines installed (ms, and msErr of the engine's); s are p's
-// settings (nil: none yet). It only looks.
+// statusMachine finds p's machine (nil: none) among the installed ones.
 func statusMachine(ctx context.Context, p *project.Project, s *settings.Settings) (ms []engine.Machine, msErr error, m *engine.Machine, err error) {
 	mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
 	defer cancel()
@@ -507,7 +474,7 @@ func statusMachine(ctx context.Context, p *project.Project, s *settings.Settings
 	if cErr != nil && s != nil && s.OnEngine() {
 		return nil, nil, nil, cErr
 	}
-	// The one on the settings' backend, if both have one of the name.
+	// Prefer the settings' backend if both backends have one of the name.
 	if i := slices.IndexFunc(ms, func(m engine.Machine) bool {
 		return m.Name == p.VM() && (s == nil || m.Backend == s.Backend)
 	}); i >= 0 {
@@ -521,13 +488,10 @@ func statusMachine(ctx context.Context, p *project.Project, s *settings.Settings
 	return ms, msErr, m, nil
 }
 
-// cpuText is the CPU of u as ls and status show it: "34%".
 func cpuText(u engine.Usage) string { return fmt.Sprintf("%.0f%%", u.CPUPercent) }
 
-// memText is the memory u of m uses, and of how much after sep: "2.1
-// GiB / 4.0 GiB": the limit the engine has now (a container's, which
-// follows the host at each start), else the one it was made with
-// (vmchamp.memory); only the first without either.
+// memText is "used<sep>limit": the engine's current limit (a container's
+// follows the host each start), else the memory label it was made with.
 func memText(m *engine.Machine, u engine.Usage, sep string) string {
 	used := ui.Bytes(u.UsedBytes)
 	if u.LimitBytes > 0 {
@@ -539,10 +503,8 @@ func memText(m *engine.Machine, u engine.Usage, sep string) string {
 	return used
 }
 
-// containerStatusLines are what status says of the container machine m
-// beside the settings: whether it allows user namespaces (only for
-// features that need them) and, without sudo, no_new_privs; nothing for
-// one of an older vmchamp without the labels.
+// containerStatusLines are the userns and no_new_privs lines of a
+// container machine; nothing for one without the labels.
 func containerStatusLines(m *engine.Machine) []kvPair {
 	var ls []kvPair
 	switch m.Labels[engine.UserNSLabel] {

@@ -18,9 +18,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// fakeOutput stands for the engine (logsOutput) of p's container, which
-// printed text (nil: none, not there), and for logsMachine: it is the
-// machine of p while text is not nil. It keeps the options of each call.
+// fakeOutput fakes logsOutput and logsMachine: p has a container while
+// text is not nil. It records each call's options.
 type fakeOutput struct {
 	mu   sync.Mutex
 	text *string
@@ -61,15 +60,14 @@ func stubOutput(t *testing.T, p *project.Project, text *string) *fakeOutput {
 	return f
 }
 
-// containerSources are the logs of p's container machine (logs's).
 func containerSources(t *testing.T, p *project.Project) []logSource {
 	t.Helper()
 	m, backend := logsBackend(context.Background(), p)
 	return withOutput(p, m, sourcesOf(backend, logSources))
 }
 
-// The overview of a container machine has its console: the end of its
-// output, with the hint of the whole; none yet without a container.
+// A container's overview shows the end of its output as the console, or
+// none yet without a container.
 func TestLogsOverviewContainerConsole(t *testing.T) {
 	p := isolatedProject(t)
 	var b strings.Builder
@@ -111,8 +109,7 @@ func TestLogsOverviewContainerConsole(t *testing.T) {
 	}
 }
 
-// An engine that fails shows in the console's heading; the overview goes
-// on.
+// A failing engine shows in the console's heading; the overview goes on.
 func TestLogsOverviewContainerConsoleFails(t *testing.T) {
 	p := isolatedProject(t)
 	text := ""
@@ -129,9 +126,8 @@ func TestLogsOverviewContainerConsoleFails(t *testing.T) {
 	}
 }
 
-// logs --console of a container shows its whole output, without the
-// machine's escape sequences unless --raw; without a container it is an
-// error.
+// logs --console of a container shows its whole output, escape sequences
+// stripped unless --raw; an error without a container.
 func TestLogsConsoleOfContainer(t *testing.T) {
 	p := isolatedProject(t)
 	text := "\x1b]52;c;aGk=\x07systemd 257 running\nWelcome to Debian\n"
@@ -151,7 +147,7 @@ func TestLogsConsoleOfContainer(t *testing.T) {
 		t.Errorf("logs --console --bridge:\n%s", got)
 	}
 
-	// No container, the settings' backend container.
+	// No container yet, though the settings' backend is container.
 	f.text = nil
 	path, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(path), 0o755)
@@ -164,9 +160,8 @@ func TestLogsConsoleOfContainer(t *testing.T) {
 	}
 }
 
-// --path: the console of a container is no file. With the others it is
-// left out, a note on stderr naming the engine's command; asked for alone
-// that is an error.
+// --path: a container's console has no file: left out with a stderr note
+// naming the engine command, an error if asked for alone.
 func TestLogsPathContainerConsole(t *testing.T) {
 	p := isolatedProject(t)
 	text := "hi\n"
@@ -193,15 +188,14 @@ func TestLogsPathContainerConsole(t *testing.T) {
 	}
 }
 
-// stamped is line as the engine sends it with Timestamps: its time first.
+// stamped is line as the engine sends it with Timestamps.
 func stamped(at time.Time, line string) string {
 	return at.UTC().Format(time.RFC3339Nano) + " " + line + "\n"
 }
 
-// --follow of a container's output: its end, then what comes, after its
-// label; when the container stops, again from after the last line
-// (since its second, the lines of which come again and are left out),
-// until followLogs ends, whose ctx ends the stream.
+// --follow of a container's output resumes after the last line when the
+// container restarts; lines repeated from that second (since has second
+// precision) are dropped.
 func TestFollowLogsContainerOutput(t *testing.T) {
 	t0 := time.Date(2026, 12, 8, 10, 0, 0, 100, time.UTC)
 	var mu sync.Mutex
@@ -256,8 +250,8 @@ func TestFollowLogsContainerOutput(t *testing.T) {
 	}
 }
 
-// Following without a container yet: the note once, then its output when
-// it comes; beside a log file, the lines of each whole.
+// Following without a container yet: the note once, then its output once
+// it appears; lines beside a log file stay whole.
 func TestFollowLogsContainerOutputLater(t *testing.T) {
 	p := isolatedProject(t)
 	f := stubOutput(t, p, nil)

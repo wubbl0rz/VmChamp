@@ -1,7 +1,6 @@
 package main
 
-// Tests of the host side of the bridge's security audit fixes B1
-// (clipboard) and B5 in package main.
+// Security tests for the bridge's host side: clipboard and log escapes.
 
 import (
 	"context"
@@ -17,8 +16,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// stdoutOf runs f with os.Stdout a pipe (not a terminal) and returns
-// what it wrote.
+// stdoutOf runs f with os.Stdout a pipe (not a terminal) and returns its output.
 func stdoutOf(t *testing.T, f func() error) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -39,9 +37,8 @@ func stdoutOf(t *testing.T, f func() error) string {
 	return out
 }
 
-// B5: vmchamp logs --console (and --bridge) take the machine's escape
-// sequences out also into a pipe (vmchamp logs --console | less -R);
-// --raw gives the bytes as they are.
+// logs --console (and --bridge) strip the machine's escape sequences also
+// into a pipe (logs --console | less -R); --raw keeps the bytes.
 func TestPageLogsFiltered(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -74,9 +71,8 @@ func TestLogsRawCommandLine(t *testing.T) {
 	}
 }
 
-// B1: the project's setting clipboard=no refuses copies, read at each
-// copy; yes (the default, also without settings) takes the host's
-// clipboard command, quiet too, without a notification.
+// clipboard=no refuses copies, read at each copy; yes (the default, also
+// without settings) uses the host's clipboard command quietly.
 func TestProjectClipboard(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -107,7 +103,7 @@ func TestProjectClipboard(t *testing.T) {
 	}
 }
 
-// B3: status lists the bridge's forwards at their URLs.
+// status lists the bridge's forwards at their URLs.
 func TestForwardsText(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())

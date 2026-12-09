@@ -1,9 +1,7 @@
 package main
 
-// vmchamp features: the features there are (built-in and the user's own
-// in project.FeaturesDir), and the user's own made, edited, deleted and
-// tried (featuretest.go). Which features a project has (features=):
-// add and rm (featuresproject.go), or setup.
+// vmchamp features: list, and new/edit/delete/test of the user's own
+// features (featuretest.go). add and rm are in featuresproject.go.
 
 import (
 	"context"
@@ -24,10 +22,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// featuresCommands are the subcommands of vmchamp features.
 var featuresCommands = []string{"add", "rm", "new", "edit", "delete", "test"}
 
-// featuresOpts are vmchamp features' options (those of test).
 type featuresOpts struct {
 	names, vm, container, all *bool
 	distro, from              *string
@@ -96,10 +92,8 @@ func features(ctx context.Context, args []string) error {
 	return testFeature(ctx, name, o)
 }
 
-// userFeatureFile is the file of the user's feature name in dir.
 func userFeatureFile(dir, name string) string { return filepath.Join(dir, name+guest.Ext) }
 
-// featureFamilies is how the list shows the families f has entries for.
 func featureFamilies(f *guest.Feature) string {
 	fams := f.Families()
 	switch len(fams) {
@@ -111,8 +105,7 @@ func featureFamilies(f *guest.Feature) string {
 	return strings.Join(fams, ",")
 }
 
-// featureRequires is how the list shows where f fits (its requires):
-// "vm", "vm; debian,fedora", "any".
+// featureRequires shows where f fits: "vm", "vm; debian,fedora", "any".
 func featureRequires(f *guest.Feature) string {
 	if t := f.Requires.Text(); t != "" {
 		return t
@@ -120,10 +113,8 @@ func featureRequires(f *guest.Feature) string {
 	return "any"
 }
 
-// listFeatures prints the features there are: this project's marked,
-// built-in or the user's own, the distro families each has entries for,
-// where it fits (requires: kinds, Linuxes) and its summary; names:
-// only the names.
+// listFeatures prints all features with families, requires and summary,
+// marking the current project's; names prints only the names.
 func listFeatures(w io.Writer, names bool) error {
 	b, err := guest.Builtin()
 	if err != nil {
@@ -172,7 +163,7 @@ func listFeatures(w io.Writer, names bool) error {
 	}
 	for _, n := range used {
 		if cat[n] == nil {
-			// Yours, deleted since: start fails until it is out.
+			// The user's own, deleted since: start fails until it is removed.
 			ui.Warn(w, "%s has %s, which is not there any more · %s", pname, n, ui.Cyan("vmchamp features rm "+n))
 		}
 	}
@@ -188,8 +179,8 @@ func homeDir() string {
 	return h
 }
 
-// projectFeatureNames are the features of the current directory's
-// project, and its name; "" if it has no settings.
+// projectFeatureNames returns the current project's features and name; ""
+// if it has no settings.
 func projectFeatureNames() ([]string, string) {
 	p, err := project.Find(".")
 	if err != nil {
@@ -209,8 +200,7 @@ func projectFeatureNames() ([]string, string) {
 	return s.FeatureNames(), p.Name
 }
 
-// ownFeature checks that name can be a feature of the user's: a valid
-// name, not a built-in one.
+// ownFeature checks that name is valid and not a built-in.
 func ownFeature(name, verb string, builtin map[string]*guest.Feature) error {
 	if !guest.ValidName(name) {
 		return fmt.Errorf("%q is no feature name: lower case letters, digits, . _ + -", name)
@@ -221,9 +211,8 @@ func ownFeature(name, verb string, builtin map[string]*guest.Feature) error {
 	return nil
 }
 
-// newFeature makes the user's feature name of featureTemplate, or as a
-// copy of the feature from (built-in or the user's) if from is not
-// empty, and opens it in the editor (editFeatureFile).
+// newFeature creates the user's feature from featureTemplate, or as a copy
+// of from, and opens it in the editor.
 func newFeature(ctx context.Context, dir, name, from string, builtin map[string]*guest.Feature) error {
 	if err := ownFeature(name, "made anew", builtin); err != nil {
 		return err
@@ -259,9 +248,8 @@ func newFeature(ctx context.Context, dir, name, from string, builtin map[string]
 	return editFeatureFile(ctx, os.Stdout, path, name, builtin)
 }
 
-// featureCopy is the manifest of the feature from (built-in, else the
-// user's in dir), as the user's new feature name begins: a first line
-// that says where it came from, then the manifest as it is.
+// featureCopy is from's manifest (built-in first) with a first line saying
+// where it came from.
 func featureCopy(dir, name, from string) (string, error) {
 	b, of := []byte(nil), "built-in"
 	if src, ok := guest.BuiltinSource(from); ok {
@@ -278,8 +266,6 @@ func featureCopy(dir, name, from string) (string, error) {
 	return fmt.Sprintf("# copied from %s (%s); change it, then vmchamp features test %s\n", from, of, name) + string(b), nil
 }
 
-// editFeature opens the user's feature name in the editor
-// (editFeatureFile); a built-in one cannot be.
 func editFeature(ctx context.Context, dir, name string, builtin map[string]*guest.Feature) error {
 	if err := ownFeature(name, "edited", builtin); err != nil {
 		return err
@@ -291,11 +277,9 @@ func editFeature(ctx context.Context, dir, name string, builtin map[string]*gues
 	return editFeatureFile(ctx, os.Stdout, path, name, builtin)
 }
 
-// editFeatureFile opens path in $VISUAL or $EDITOR (else vi) and, once
-// the editor is closed, checks the feature (checkFeature, then its
-// filter with every level of groups: checkFeatureFilter): an error is
-// said, and with a terminal the editor offered again; warnings only
-// said, and which projects use a group of its that changed.
+// editFeatureFile opens path in $VISUAL/$EDITOR (else vi), then checks the
+// feature and its filter. On an error it offers the editor again when there
+// is a terminal; warnings and projects using changed groups are only shown.
 func editFeatureFile(ctx context.Context, w io.Writer, path, name string, builtin map[string]*guest.Feature) error {
 	old, _ := os.ReadFile(path)
 	groupsFile, err := project.GroupsFile()
@@ -310,7 +294,6 @@ func editFeatureFile(ctx context.Context, w io.Writer, path, name string, builti
 		if err != nil {
 			return err
 		}
-		// What a filter error costs: its groups and suggestions only.
 		cost := "projects with " + name + " fail to start until it does"
 		warns, err := checkFeature(name, b, builtin)
 		var hides []string
@@ -346,10 +329,8 @@ func editFeatureFile(ctx context.Context, w io.Writer, path, name string, builti
 	}
 }
 
-// checkFeature checks the manifest b of the user's feature name: an
-// error if it does not read (guest.ParseFeature: the format, known
-// keys, allowed values) or is too large; else warnings: a family
-// without an entry, no summary, nothing to install, groups.
+// checkFeature errors if the manifest does not parse or is too large; else it
+// returns warnings (missing family entry, no summary, nothing to install, groups).
 func checkFeature(name string, b []byte, builtin map[string]*guest.Feature) (warns []string, err error) {
 	f, err := guest.ParseFeature(name, b)
 	if err != nil {
@@ -379,15 +360,11 @@ func checkFeature(name string, b []byte, builtin map[string]*guest.Feature) (war
 	return warns, nil
 }
 
-// checkFeatureFilter checks the filter (groups, suggestions) of the
-// user's feature name, its manifest b (it reads: checkFeature), with
-// every level of groups: vmchamp's, the global ones (groupsFile), every
-// feature's (the user's in dir, name's as b has it), and the groups the
-// projects' rules files define. A name means the same everywhere: a
-// group of name's that another of the user's defines is an error, and
-// so is a suggestion that does not read. One that hides one of
-// vmchamp's (shipped, a built-in feature's) is not: hides are warnings
-// lines of those.
+// checkFeatureFilter checks name's groups and suggestions against every level
+// of groups (vmchamp's, global, every feature's, the projects' rules files).
+// A group name means the same everywhere: one the user defines twice is an
+// error, as is a suggestion that does not parse. Hiding one of vmchamp's
+// groups is allowed; hides lists those as warnings.
 func checkFeatureFilter(name string, b []byte, builtin map[string]*guest.Feature, dir, groupsFile string) (hides []string, err error) {
 	f, err := guest.ParseFeature(name, b)
 	if err != nil {
@@ -415,8 +392,8 @@ func checkFeatureFilter(name string, b []byte, builtin map[string]*guest.Feature
 	return hides, errors.Join(errs...)
 }
 
-// changedGroups are the groups (names) of the feature name that differ
-// between its manifests old (nil: none) and b: new, changed or gone.
+// changedGroups are name's groups that are new, changed or gone between old
+// (nil: none) and b.
 func changedGroups(name string, old, b []byte) []string {
 	groups := func(m []byte) map[string]string {
 		out := map[string]string{}
@@ -448,7 +425,7 @@ func changedGroups(name string, old, b []byte) []string {
 	return changed
 }
 
-// familyDistros names the Linuxes of fam setup offers.
+// familyDistros names the distros of fam that setup offers.
 func familyDistros(fam guest.Family) string {
 	var ns []string
 	for _, d := range allDistros() {
@@ -476,12 +453,11 @@ func installsNothing(f *guest.Feature) bool {
 	return true
 }
 
-// deleteFeature deletes the user's feature name after asking, naming
-// the projects whose settings still have it (they fail to start until
-// features rm takes it out).
+// deleteFeature asks, naming the projects still using it: they fail to start
+// until features rm takes it out.
 func deleteFeature(ctx context.Context, dir, name string, builtin map[string]*guest.Feature) error {
 	if _, ok := builtin[name]; ok {
-		// Meant: out of the project.
+		// They meant: out of the project.
 		return fmt.Errorf("%s is a built-in feature: it cannot be deleted; %s takes it out of the project", name, ui.Cyan("vmchamp features rm "+name))
 	}
 	if err := ownFeature(name, "deleted", builtin); err != nil {
@@ -523,8 +499,7 @@ func deleteFeature(ctx context.Context, dir, name string, builtin map[string]*gu
 	return nil
 }
 
-// featureUsers are the projects (their dir, or scratch NAME) whose saved
-// settings name the feature n.
+// featureUsers are the projects (dir, or scratch NAME) whose settings name n.
 func featureUsers(n string) []string {
 	var users []string
 	for _, sn := range savedNames() {
@@ -545,9 +520,8 @@ func featureUsers(n string) []string {
 	return slices.Compact(users)
 }
 
-// featureTemplate is a new feature's file: a short manifest that
-// works as it is, with the keys one usually needs. guide/features.md
-// in the repo has the rest.
+// featureTemplate is a short manifest that works as is; guide/features.md has
+// the rest.
 func featureTemplate(name string) string {
 	return strings.ReplaceAll(featureTemplateText, "NAME", name)
 }

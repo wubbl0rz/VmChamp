@@ -10,8 +10,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// vmMachine makes the state dir of the vm machine name with a sparse
-// root.raw of size, data bytes of it written, and console as its log.
+// vmMachine makes a vm state dir with a sparse root.raw holding data
+// written bytes, and a console log.
 func vmMachine(t *testing.T, name string, size int64, data int, console string) {
 	t.Helper()
 	dir, err := vmMachineDir(name)
@@ -31,7 +31,7 @@ func vmMachine(t *testing.T, name string, size int64, data int, console string) 
 	}
 }
 
-// Disk use is the blocks of the sparse root.raw, of its size.
+// Disk use counts the allocated blocks of the sparse root.raw.
 func TestVMDiskUse(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	if _, _, ok := vmDiskUse("app-0123abcd"); ok {
@@ -48,7 +48,6 @@ func TestVMDiskUse(t *testing.T) {
 	if n := ui.Plain(vmDiskNote("app-0123abcd")); !strings.HasPrefix(n, " · disk 1.0 MiB of 20.0 GiB") {
 		t.Errorf("ls: %q", n)
 	}
-	// An overlay: its own blocks, of its virtual size.
 	dir, _ := vmMachineDir("app-0123abcd")
 	if err := engine.CopyVMDisk(engine.VMBaseFiles{Root: filepath.Join(dir, "root.raw"), Format: engine.FormatRaw,
 		Kernel: filepath.Join(dir, "root.raw"), Initrd: filepath.Join(dir, "root.raw")}, filepath.Join(dir, "o"), 30); err != nil {
@@ -60,8 +59,8 @@ func TestVMDiskUse(t *testing.T) {
 	}
 }
 
-// A stopped vm machine whose console does not end in a power-off shows
-// its end in status --verbose; one that powered off, or runs, does not.
+// status --verbose shows the console tail of a vm that stopped without a
+// power-off, not of one that powered off or runs.
 func TestCrashTail(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	crash := "[    1.0] Booting\n[   42.0] Kernel panic - not syncing: Attempted to kill init!\n"

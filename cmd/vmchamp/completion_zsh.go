@@ -72,8 +72,7 @@ _vmchamp() {
 			fmt.Fprintf(&b, "          _vmchamp_dynamic %s && ret=0\n          ;;\n", dynamicCommand(c.dynamic))
 			continue
 		}
-		// Options go anywhere, also after the positionals (logs app
-		// --follow; parseInterspersed): no -A.
+		// No -A: options may follow positionals (parseInterspersed).
 		b.WriteString("          _arguments \\\n")
 		b.WriteString("            '(- *)--help[show help]'")
 		for _, f := range c.flags {
@@ -91,23 +90,20 @@ _vmchamp() {
 			}
 			fmt.Fprintf(&b, " \\\n            %s", shq.Quote(spec))
 		}
-		// args and names (network: a mode or a machine) are one spec:
-		// _arguments refuses two of the same position.
+		// args and names share one spec: _arguments refuses two for one position.
 		withNames := c.target || c.names != ""
 		if len(c.args) > 0 && !withNames {
 			fmt.Fprintf(&b, " \\\n            %s", shq.Quote("1: :"+zshValues(c.args, c.descs)))
 		}
 		if withNames {
-			// A word that looks like a path (with a /, or starting with .
-			// or ~) is a directory, as vmchamp reads it too; else a name
-			// (or one of args), a directory only if no name fits.
+			// As vmchamp reads it: a path-like word (/, leading . or ~) is a
+			// directory; otherwise a name, a directory only if no name fits.
 			act := "_directories"
 			var lines []string
 			if len(c.args) > 0 {
 				lines = append(lines, zshDollar(bashLines(c.args, c.descs)+"\n"))
 			}
 			if c.names != "" && c.multi {
-				// The words after the command up to the one completed.
 				lines = append(lines, `"$(`+givenNamesCommand(c.names, `"${(@)words[2,CURRENT]}"`)+`)"`)
 			} else if c.names != "" {
 				lines = append(lines, `"$(`+namesCommand(c.names)+`)"`)
@@ -175,8 +171,8 @@ var zshArgEscape = strings.NewReplacer(`\`, `\\`, `:`, `\:`, `[`, `\[`, `]`, `\]
 // the description may contain colons, the name may not.
 var zshDescribeName = strings.NewReplacer(`\`, `\\`, `:`, `\:`).Replace
 
-// zshValueEscape backslash-escapes every character of s that is not plain,
-// for a value in an _arguments (a b c) action, which zsh evaluates.
+// zshValueEscape backslash-escapes non-plain characters: zsh evaluates
+// _arguments (a b c) actions.
 func zshValueEscape(s string) string {
 	var b strings.Builder
 	for _, r := range s {

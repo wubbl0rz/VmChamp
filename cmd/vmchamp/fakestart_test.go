@@ -1,9 +1,8 @@
 package main
 
-// The commands driven on fake backends (engine.SwapBackend) and fakes of
-// netd, the build and the release (seams.go): what start, stop, network,
-// status, self rebuild and self upgrade say, which before only a live
-// run checked.
+// Commands driven on fake backends (engine.SwapBackend) and the seams in
+// seams.go, to check what start, stop, network, status, self rebuild and
+// self upgrade print without a live run.
 
 import (
 	"context"
@@ -31,9 +30,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// cmdBackend is a backend of machines in memory, for the commands: Up
-// labels a vm as the vm backend does (vmLabels), every machine it
-// starts has the ssh port sshPort (a fake sshd's).
+// cmdBackend keeps machines in memory; Up labels a vm like the vm backend
+// (vmLabels) and every machine gets the fake sshd's port.
 type cmdBackend struct {
 	name    string
 	caps    engine.Caps
@@ -43,10 +41,9 @@ type cmdBackend struct {
 	execs   int
 }
 
-// fakeBackends swaps both backends for cmdBackends until the test ends
-// (no engine, no VM), the vm one's sshd answering on sshPort. The vm's
-// caps are the vm backend's but its Kind: settings refuse a backend of
-// KindVM on a host without QEMU, which a fake does not need.
+// fakeBackends swaps both backends for cmdBackends until the test ends.
+// The vm fake's Kind is not KindVM: settings would refuse KindVM on a host
+// without QEMU.
 func fakeBackends(t *testing.T, sshPort int) (vm, ctr *cmdBackend) {
 	t.Helper()
 	vmCaps := engine.CapsOf(engine.BackendVM)
@@ -61,7 +58,7 @@ func fakeBackends(t *testing.T, sshPort int) (vm, ctr *cmdBackend) {
 func (f *cmdBackend) Name() string      { return f.name }
 func (f *cmdBackend) Caps() engine.Caps { return f.caps }
 
-// copyOf is m as a backend lists it: its own labels.
+// copyOf gives m its own labels map, as a real backend listing would.
 func (f *cmdBackend) copyOf(m *engine.Machine) *engine.Machine {
 	c := *m
 	c.Labels = maps.Clone(m.Labels)
@@ -77,7 +74,6 @@ func (f *cmdBackend) VM(_ context.Context, _ io.Writer, name string) (*engine.Ma
 	return nil, nil
 }
 
-// set changes the machine name (it must be there).
 func (f *cmdBackend) set(name string, change func(m *engine.Machine)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -101,7 +97,6 @@ func (f *cmdBackend) Up(_ context.Context, _ io.Writer, o engine.UpOptions) erro
 		engine.SettingLabel("disk"):    strconv.Itoa(o.DiskGiB),
 	}
 	maps.Copy(l, o.Labels)
-	// Its host key, pinned as the backends pin it.
 	pk, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return err
@@ -132,7 +127,7 @@ func (f *cmdBackend) Down(_ context.Context, _ io.Writer, name string) error {
 	return nil
 }
 
-// Exec runs nothing: Setup's script, as it ran.
+// Exec only counts calls, e.g. Setup's script.
 func (f *cmdBackend) Exec(context.Context, io.Writer, string, engine.ExecOptions) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -156,8 +151,7 @@ func (f *cmdBackend) Resize(context.Context, io.Writer, string, engine.Sizes, ma
 	return nil
 }
 
-// fakeSSHD answers every connection with an ssh banner (engine.SSHUp)
-// until the test ends; it returns its port.
+// fakeSSHD answers every connection with an ssh banner (engine.SSHUp).
 func fakeSSHD(t *testing.T) int {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -178,8 +172,7 @@ func fakeSSHD(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// plainOut runs f with os.Stdout a pipe and returns what it wrote,
-// without escape sequences, and f's error.
+// plainOut returns what f writes to stdout, without escape sequences.
 func plainOut(t *testing.T, f func() error) (string, error) {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -200,7 +193,6 @@ func plainOut(t *testing.T, f func() error) (string, error) {
 	return strings.Join(lines, "\n"), ferr
 }
 
-// wantSaid fails t unless out has each of want.
 func wantSaid(t *testing.T, what, out string, want ...string) {
 	t.Helper()
 	for _, w := range want {
@@ -210,8 +202,8 @@ func wantSaid(t *testing.T, what, out string, want ...string) {
 	}
 }
 
-// fakeEnv is a project on the fake backends, with its home, settings
-// and a recorded vm base disk: start makes its machine without a build.
+// fakeEnv is a project on the fake backends with a recorded vm base disk,
+// so start creates its machine without a build.
 type fakeEnv struct {
 	p      *project.Project
 	vm     *cmdBackend
@@ -221,8 +213,8 @@ type fakeEnv struct {
 	stdout string // the first start's
 }
 
-// fakeProject is fakeEnv with its machine made by start (created, ready).
-// No terminal: stdin is /dev/null, no bridge process starts.
+// fakeProject is fakeEnv after a first start. Stdin is /dev/null and no
+// bridge process starts.
 func fakeProject(t *testing.T) *fakeEnv {
 	t.Helper()
 	isolatedProject(t) // the XDG dirs
@@ -254,7 +246,7 @@ func fakeProject(t *testing.T) *fakeEnv {
 		t.Fatalf("settings: %v", err)
 	}
 	s.TakeHost(settings.DetectHost()) // as start: the base's variant
-	// The base disk start takes for a new vm (findBase), built just now.
+	// A freshly built base disk for findBase.
 	bases, err := engine.VMBasesDir()
 	if err != nil {
 		t.Fatal(err)
@@ -275,8 +267,7 @@ func fakeProject(t *testing.T) *fakeEnv {
 	return e
 }
 
-// fakeBridgeOff keeps start from spawning a bridge process for the rest of
-// the test (the bridge is not started: a warning).
+// fakeBridgeOff keeps start from spawning a bridge process.
 func fakeBridgeOff(t *testing.T) {
 	t.Helper()
 	old := spawnBridgeProc
@@ -293,7 +284,6 @@ func (e *fakeEnv) writeSettings(t *testing.T, network string) {
 	}
 }
 
-// run runs the command cmd with args and returns what it said.
 func (e *fakeEnv) run(t *testing.T, cmd func(context.Context, []string) error, args ...string) string {
 	t.Helper()
 	out, err := plainOut(t, func() error { return cmd(e.ctx, args) })
@@ -303,8 +293,8 @@ func (e *fakeEnv) run(t *testing.T, cmd func(context.Context, []string) error, a
 	return out
 }
 
-// start says what it does: the machine created, started, its network
-// started again or switched in place, and that it is ready.
+// start reports creating, starting, restarting netd, switching the network
+// in place, and ready.
 func TestStartSays(t *testing.T) {
 	e := fakeProject(t)
 	name, dir := e.p.Name, e.p.Dir
@@ -320,7 +310,7 @@ func TestStartSays(t *testing.T) {
 		t.Errorf("stopped machine made anew:\n%s", out)
 	}
 
-	// Its netd gone (a container's: Machine.NetdDown).
+	// netd gone (Machine.NetdDown).
 	restarts := 0
 	defer func(f func(context.Context, *engine.Machine) error) { netdRestart = f }(netdRestart)
 	netdRestart = func(_ context.Context, m *engine.Machine) error {
@@ -335,7 +325,7 @@ func TestStartSays(t *testing.T) {
 		t.Errorf("netd started %d times", restarts)
 	}
 
-	// Made in network filtered, the settings say all now: netd switches.
+	// Made in filtered, the settings now say all: netd switches in place.
 	defer func(f func(context.Context, *engine.Machine, string) error) { netdSwitch = f }(netdSwitch)
 	var switched []string
 	netdSwitch = func(_ context.Context, m *engine.Machine, to string) error {
@@ -354,7 +344,6 @@ func TestStartSays(t *testing.T) {
 	}
 }
 
-// stop says it stopped the machine, and that one stopped is so already.
 func TestStopSays(t *testing.T) {
 	e := fakeProject(t)
 	out := e.run(t, stop, e.p.Dir)
@@ -368,8 +357,8 @@ func TestStopSays(t *testing.T) {
 	wantSaid(t, "stopped already", out, e.p.Name+" is exited already")
 }
 
-// vmchamp network MODE switches a running machine at once and says so;
-// status shows a timed switch with the mode that ends it.
+// network MODE switches a running machine at once; status shows a timed
+// switch and the mode it returns to.
 func TestNetworkAndStatusSay(t *testing.T) {
 	e := fakeProject(t)
 	defer func(f func(context.Context, *engine.Machine, string) error) { netdSwitch = f }(netdSwitch)
@@ -392,7 +381,7 @@ func TestNetworkAndStatusSay(t *testing.T) {
 	wantSaid(t, "status", out, "· vmchamp network internet ends it")
 }
 
-// The bridge starts a container's netd again that is gone, and says so.
+// The bridge restarts a container's dead netd and says so.
 func TestWatchNetdSays(t *testing.T) {
 	p := isolatedProject(t)
 	_, ctr := fakeBackends(t, 0)
@@ -415,8 +404,7 @@ func TestWatchNetdSays(t *testing.T) {
 	}
 }
 
-// self rebuild builds each project's base anew, says so and what the
-// next start asks.
+// self rebuild rebuilds each base and says what the next start will ask.
 func TestSelfRebuildSays(t *testing.T) {
 	e := fakeProject(t)
 	defer func(f func(context.Context, *ui.Task, string) (*engineConn, func(), error)) { rebuildConnect = f }(rebuildConnect)

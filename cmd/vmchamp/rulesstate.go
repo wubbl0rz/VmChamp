@@ -1,11 +1,9 @@
 package main
 
-// What netd goes by while a rules file or a groups file has errors: a
-// file with an error in any line is not gone by at all, its last
-// version without errors stays in force (egress.WatchRules,
-// egress.GlobalSource); without one since netd started, the rules deny
-// everything and the groups file's groups are broken. vmchamp asks the
-// running machine's netd (control command files) which it is.
+// While a rules or groups file has errors, netd ignores it and keeps its last
+// error-free version (egress.WatchRules, egress.GlobalSource); without one
+// since netd started, the rules deny everything and the global groups are
+// broken. vmchamp asks the running netd which applies.
 
 import (
 	"context"
@@ -22,9 +20,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// netdFiles is how the netd of p's running machine goes by its files
-// (netd.QueryFiles); nil: none runs in network mode filtered, or it
-// does not answer. A var for tests.
+// netdFiles asks p's running netd which file versions it uses
+// (netd.QueryFiles); nil if none runs filtered or it does not answer.
 var netdFiles = func(ctx context.Context, p *project.Project) map[string]time.Time {
 	ctl := netdControl(ctx, p)
 	if ctl == "" {
@@ -33,7 +30,6 @@ var netdFiles = func(ctx context.Context, p *project.Project) map[string]time.Ti
 	return queryFiles(ctx, ctl)
 }
 
-// netdFilesOf is netdFiles of the machine m.
 func netdFilesOf(ctx context.Context, m *engine.Machine) map[string]time.Time {
 	if m == nil || !m.Running() {
 		return nil
@@ -58,9 +54,8 @@ func queryFiles(ctx context.Context, ctl string) map[string]time.Time {
 	return got
 }
 
-// keepsWords is what netd goes by while the file what ("rules", or
-// "groups": the global groups file) has errors, as got (netdFiles; nil:
-// no netd in filtered) says.
+// keepsWords says what netd applies while the file what ("rules" or
+// "groups") has errors; got nil means no netd in filtered mode.
 func keepsWords(what string, got map[string]time.Time) string {
 	t, ok := got[what]
 	switch {
@@ -76,9 +71,8 @@ func keepsWords(what string, got map[string]time.Time) string {
 	return "no machine of this project runs in filtered: one started now counts its groups as broken until it reads (netd keeps no last good version over a restart)"
 }
 
-// globalKeepsWords is keepsWords for the global groups file, which the
-// netd of every machine reads: got is that of the project at hand (nil:
-// its machine does not run).
+// globalKeepsWords: every netd reads the global groups file; got is the
+// current project's (nil: its machine does not run).
 func globalKeepsWords(got map[string]time.Time) string {
 	if got != nil {
 		return keepsWords("groups", got) + " (in this project's machine; each running machine keeps the last version it read without errors)"
@@ -86,10 +80,8 @@ func globalKeepsWords(got map[string]time.Time) string {
 	return "a running machine's netd keeps the last version it read without errors until it reads; one started now counts its groups as broken until then"
 }
 
-// ruleErrors are the errors of p's rules (egress.Parse) sorted for
-// what to say: those of the rules file's lines, the global groups
-// file's (with its lines), and the others of other levels (a feature,
-// an unreadable global file).
+// ruleErrors sorts errs into rules-file lines, the global groups file, and
+// the rest (features, an unreadable global file).
 func ruleErrors(errs []error) (lines []error, global *egress.GroupsFileError, others []error) {
 	for _, e := range errs {
 		var gfe *egress.GroupsFileError
@@ -105,16 +97,14 @@ func ruleErrors(errs []error) (lines []error, global *egress.GroupsFileError, ot
 	return lines, global, others
 }
 
-// warnRuleErrors says on w the errors of p's rules (errs, of
-// egress.Parse) and what netd goes by meanwhile (netd asked only if
-// there are any); fix: the command that fixes the rules file.
+// warnRuleErrors prints errs and what netd applies meanwhile (asking netd
+// only if there are errors); fix is the command that fixes the rules file.
 func warnRuleErrors(ctx context.Context, p *project.Project, w io.Writer, errs []error, fix string) {
 	if len(errs) == 0 {
 		return
 	}
 	lines, global, others := ruleErrors(errs)
 	got := netdFiles(ctx, p)
-	// Group blocks first: errors (the file has rules only).
 	for _, e := range lines {
 		if errors.Is(e, egress.ErrGroupInRules) {
 			ui.Problem(w, ui.KindError, "rules file "+e.Error(), "vmchamp filter groups")

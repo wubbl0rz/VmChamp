@@ -1,8 +1,7 @@
 package main
 
-// vmchamp self config: vmchamp's own settings (package config, the TOML
-// file project.ConfigFile), listed, read, set (KEY=VALUE…), unset and
-// edited: one key's line changes, the rest of the file stays.
+// vmchamp self config: list, get, set, unset and edit vmchamp's own TOML
+// config (project.ConfigFile). Setting a key changes only its line.
 
 import (
 	"context"
@@ -21,14 +20,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// configFlags is vmchamp self config's flag set; unset: --unset.
 func configFlags() (fl *flag.FlagSet, unset *string) {
 	fl = newFlags("self config")
 	unset = fl.String("unset", "", "reset KEY to its default")
 	return fl, unset
 }
 
-// runConfig is vmchamp self config [KEY=VALUE… | KEY | --unset KEY | edit].
 func runConfig(ctx context.Context, args []string) error {
 	fl, unset := configFlags()
 	pos := parseInterspersed(fl, args)
@@ -70,13 +67,12 @@ func runConfig(ctx context.Context, args []string) error {
 	return configSet(w, path, sets)
 }
 
-// configPair is a KEY=VALUE of vmchamp self config.
 type configPair struct {
 	key   *config.Key
 	value string
 }
 
-// configKey is the key name; an unknown one is a usage error.
+// configKey looks up name; an unknown key is a usage error.
 func configKey(fl *flag.FlagSet, name string) *config.Key {
 	k, err := config.Lookup(name)
 	if err != nil {
@@ -85,8 +81,8 @@ func configKey(fl *flag.FlagSet, name string) *config.Key {
 	return k
 }
 
-// readConfig is the file at path (nil if there is none) and what it
-// says; an error if it does not read, pointing at config edit.
+// readConfig reads and parses the file at path (nil if missing); a parse
+// error points at config edit.
 func readConfig(path string) ([]byte, *config.Config, error) {
 	b, err := config.ReadFile(path)
 	if err != nil {
@@ -99,9 +95,8 @@ func readConfig(path string) ([]byte, *config.Config, error) {
 	return b, c, nil
 }
 
-// configList prints a head line with the file, then every key: its
-// value, where that comes from (the file or the default) and what the
-// key is.
+// configList prints every key with its value, its source (file or
+// default) and description.
 func configList(w io.Writer, path string) error {
 	b, c, err := readConfig(path)
 	if err != nil {
@@ -125,7 +120,6 @@ func configList(w io.Writer, path string) error {
 	return nil
 }
 
-// configGet prints the value of k: the file's, else the default.
 func configGet(w io.Writer, path string, k *config.Key) error {
 	_, c, err := readConfig(path)
 	if err != nil {
@@ -135,11 +129,9 @@ func configGet(w io.Writer, path string, k *config.Key) error {
 	return err
 }
 
-// configSet sets each key of sets to its value in the file at path
-// (made if missing): its line gets the value, else a line is added at
-// the end; the rest of the file stays. A value its key refuses, or a
-// file that would not read after it, is refused with the reason, and
-// none is set.
+// configSet sets each key in the file at path (created if missing),
+// changing only its line. All or nothing: an invalid value or a file that
+// would not parse afterwards sets none.
 func configSet(w io.Writer, path string, sets []configPair) error {
 	for _, p := range sets {
 		if strings.ContainsAny(p.value, "\n\r") {
@@ -177,8 +169,7 @@ func configSet(w io.Writer, path string, sets []configPair) error {
 	return nil
 }
 
-// configUnset removes the line that sets k from the file at path: the
-// default is its value again.
+// configUnset removes k's line, so k gets its default again.
 func configUnset(w io.Writer, path string, k *config.Key) error {
 	b, err := config.ReadFile(path)
 	if err != nil {
@@ -202,8 +193,8 @@ func configUnset(w io.Writer, path string, k *config.Key) error {
 	return nil
 }
 
-// oldValue is the value of k in the file b; if b does not read, the
-// default (all the host commands fail then: no machine has that value).
+// oldValue is k's value in b; the default if b does not parse (host
+// commands fail then, so no machine has that value).
 func oldValue(b []byte, k *config.Key) string {
 	c, err := config.Parse(b)
 	if err != nil {
@@ -212,18 +203,15 @@ func oldValue(b []byte, k *config.Key) string {
 	return k.Get(c)
 }
 
-// consequence says what a change of k means, if anything.
 func consequence(w io.Writer, k *config.Key) {
 	if k.Consequence != "" {
 		ui.Hint(w, "%s", k.Consequence)
 	}
 }
 
-// configEdit opens the file at path in $VISUAL or $EDITOR (else vi),
-// first made of config.Template if it is not there. Once the editor is
-// closed it checks the file: what does not read is said, with its line,
-// and in a terminal the editor offered again; a key whose value changed
-// says what that means.
+// configEdit edits the file in $VISUAL or $EDITOR (else vi), created from
+// config.Template if missing. Afterwards it reports parse errors (offering
+// to edit again if interactive) and the consequences of changed keys.
 func configEdit(ctx context.Context, w io.Writer, path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

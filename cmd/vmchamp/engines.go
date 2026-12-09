@@ -18,19 +18,13 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// A container machine stays on the engine it was made on (F2): its
-// settings record it (engine, engine_host), and every command for the
-// project uses that engine (useSavedEngine), whatever DOCKER_HOST says.
-// A DOCKER_HOST (or a docker context) naming another
-// engine is not refused: the machine is where it is, a note says so.
-// setup's engine row moves it: another engine there makes the machine
-// anew on it, after a question (moveEngine).
+// A container machine stays on the engine it was made on: its settings record
+// it and every command uses that engine (useSavedEngine), whatever
+// DOCKER_HOST says; a different DOCKER_HOST only gets a note. Setup's engine
+// row moves it by recreating the machine after a question (moveEngine).
 
-// engineNoteOnce: the note about another engine named, once per run.
 var engineNoteOnce sync.Once
 
-// useSavedEngine makes this run use the engine p's settings record for
-// its container machine, if they record one.
 func useSavedEngine(p *project.Project) {
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -41,9 +35,8 @@ func useSavedEngine(p *project.Project) {
 	}
 }
 
-// useEngine makes this run use the engine s records (a container's),
-// telling w once if the user names another. restore (for tests) puts
-// back the engine before.
+// useEngine switches this run to the engine s records, noting once on w if
+// the user names another. restore is for tests.
 func useEngine(p *project.Project, s *settings.Settings, w io.Writer) (restore func()) {
 	if !s.OnEngine() || s.EngineHost == "" {
 		return func() {}
@@ -56,20 +49,15 @@ func useEngine(p *project.Project, s *settings.Settings, w io.Writer) (restore f
 	return restore
 }
 
-// engineConflictNote says that named, the engine the user names, is not
-// rec, the one p's machine is on, which vmchamp uses.
 func engineConflictNote(p *project.Project, named, rec engine.Endpoint) string {
 	return fmt.Sprintf("%s names %s, but %s's machine is on %s (its settings): vmchamp uses that one",
 		named.Source, named.Host, p.Name, engine.Describe(rec))
 }
 
-// recordEngine records in s, a container's settings saved at path, the
-// engine its machine is on, if they have none yet: where p's machine
-// already is (on any engine vmchamp knows), else the one the user names
-// or the first that answers and takes it (as ResolveEndpoint). setup
-// records the one its engine row shows; this is for start, also
-// without a terminal. It saves s if it changed it and makes the run use
-// the engine (useEngine).
+// recordEngine records the engine of a container's machine in s if none is
+// recorded yet: where the machine already is, else the user's named engine or
+// the first that answers (as ResolveEndpoint). setup records its row's
+// choice; this is for start, also without a terminal. Saves s if changed.
 func recordEngine(ctx context.Context, p *project.Project, s *settings.Settings, path, where string) error {
 	if !s.OnEngine() {
 		return nil
@@ -88,7 +76,6 @@ func recordEngine(ctx context.Context, p *project.Project, s *settings.Settings,
 	return nil
 }
 
-// chooseEngine is the engine for p's container machine (recordEngine).
 func chooseEngine(ctx context.Context, p *project.Project) (engine.Endpoint, bool) {
 	registerSavedEngines()
 	cs, _ := engine.DockerMachines(ctx)
@@ -103,7 +90,6 @@ func chooseEngine(ctx context.Context, p *project.Project) (engine.Endpoint, boo
 	return cands[0].Endpoint, true
 }
 
-// machineEngine is the engine p's container machine is on, of ms.
 func machineEngine(p *project.Project, ms []engine.Machine) (engine.Endpoint, bool) {
 	for _, m := range ms {
 		if m.Name == p.VM() && m.Caps().HostEngine && takenBy(p, &m) == "" && m.Engine.Host != "" {
@@ -113,11 +99,9 @@ func machineEngine(p *project.Project, ms []engine.Machine) (engine.Endpoint, bo
 	return engine.Endpoint{}, false
 }
 
-// proposeEngine is the engine setup's row proposes for p without one
-// recorded, of the engines that answer here (choices,
-// engine.EngineChoices): the one p's machine is on (of ms), else the
-// first that takes a container machine, the one the user names
-// ($DOCKER_HOST, a docker context) first. ok false: none.
+// proposeEngine is setup's proposal without a recorded engine: the engine p's
+// machine is on, else the first of choices that takes a container machine,
+// the user's named one first.
 func proposeEngine(p *project.Project, ms []engine.Machine, choices []engine.Candidate) (kind, host string, ok bool) {
 	if ep, ok := machineEngine(p, ms); ok {
 		if i := slices.IndexFunc(choices, func(c engine.Candidate) bool { return engine.SameHost(c.Host, ep.Host) }); i >= 0 {
@@ -133,9 +117,8 @@ func proposeEngine(p *project.Project, ms []engine.Machine, choices []engine.Can
 	return "", "", false
 }
 
-// otherEngineMachine is p's container machine of ms if it is on another
-// engine than s records (setup changed it), nil if there is none: also
-// if p has one on s's engine already.
+// otherEngineMachine is p's machine if it is on another engine than s records
+// (setup changed it); nil if none, or if p also has one on s's engine.
 func otherEngineMachine(p *project.Project, s *settings.Settings, ms []engine.Machine) *engine.Machine {
 	if !s.OnEngine() || s.EngineHost == "" {
 		return nil
@@ -162,18 +145,14 @@ type engineMove struct {
 	confirm func(q string) (bool, error)
 	// remove removes the machine m on its engine (removeMachine).
 	remove func(m *engine.Machine) error
-	// kind is the kind of the engine at ep (engine.EngineKind).
+	// kind is engine.EngineKind.
 	kind func(ep engine.Endpoint) string
 	out  io.Writer
 }
 
-// moveEngine is setup's question when the engine s records (saved at
-// path) is another than the one p's container machine m is on
-// (otherEngineMachine): the machine is made anew on the new engine, all
-// but /work and the home lost, as with another Linux. Yes: m goes as rm
-// removes a machine, on its engine; the settings, the home on the host
-// and the network rules stay. moved: it went, a start makes the new
-// one. No: s records m's engine again, saved, and the machine stays.
+// moveEngine asks before recreating m on the engine s now records; all but
+// /work and the home is lost. Yes removes m like rm (settings, host home and
+// rules stay) and a start makes the new one. No records m's engine again.
 func moveEngine(p *project.Project, s *settings.Settings, m *engine.Machine, path, where string, a engineMove) (moved bool, err error) {
 	from, to := engine.Describe(m.Engine), engine.Describe(engine.RecordedEndpoint(s.Engine, s.EngineHost))
 	verb := "is"
@@ -201,10 +180,8 @@ func moveEngine(p *project.Project, s *settings.Settings, m *engine.Machine, pat
 	return false, nil
 }
 
-// removeMachine removes p's machine m as rm does (its bridge stopped,
-// its container with its volumes on its engine), under p's machine
-// lock; nothing else of p: the settings, the home on the host and the
-// network rules stay.
+// removeMachine removes m like rm (bridge, container and volumes) under p's
+// machine lock; settings, host home and network rules stay.
 func removeMachine(ctx context.Context, p *project.Project, m *engine.Machine) error {
 	task := ui.NewTask(p.Name, time.Now())
 	defer task.Stop()
@@ -218,11 +195,10 @@ func removeMachine(ctx context.Context, p *project.Project, m *engine.Machine) e
 	return engine.BackendOf(m).Down(ctx, task.Log(), m.Name)
 }
 
-// registerSavedOnce: registerSavedEngines reads the settings once a run.
 var registerSavedOnce sync.Once
 
-// registerSavedEngines tells engine.DockerMachines the engines the
-// projects' settings record, for listing the machines of all of them.
+// registerSavedEngines tells engine.DockerMachines the engines all projects'
+// settings record, so their machines are listed.
 func registerSavedEngines() {
 	registerSavedOnce.Do(func() {
 		dir, err := project.SettingsDir()
@@ -240,8 +216,8 @@ func registerSavedEngines() {
 	})
 }
 
-// savedEngine is the engine the settings file path records, read line
-// by line (settings that do not load still name it).
+// savedEngine reads path line by line, so settings that do not load still
+// name their engine.
 func savedEngine(path string) (engine.Endpoint, bool) {
 	b, err := os.ReadFile(path)
 	if err != nil {

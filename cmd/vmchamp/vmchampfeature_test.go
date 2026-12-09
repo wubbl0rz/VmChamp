@@ -8,8 +8,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// The feature vmchamp links the guest binary where the host mounts it
-// (plan.GuestBin), not a copy of its own in the layer.
+// The vmchamp feature links the guest binary where the host mounts it
+// (plan.GuestBin) instead of copying it into the layer.
 func TestVmchampFeatureLinksGuestBin(t *testing.T) {
 	cat, err := guest.Builtin()
 	if err != nil {

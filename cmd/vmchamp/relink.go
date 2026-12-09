@@ -1,9 +1,8 @@
 package main
 
-// vmchamp move --relink [NAME]: the current directory takes over a
-// project whose directory is gone (an orphan: moved or renamed with a
-// plain mv), as vmchamp move OLD NEWDIR does: its settings, rules, home,
-// logs and name. Without NAME a terminal picks one of a list.
+// vmchamp move --relink [NAME]: the current directory takes over an
+// orphan project whose directory was moved with a plain mv, like
+// vmchamp move OLD NEWDIR. Without NAME the user picks from a list.
 
 import (
 	"cmp"
@@ -24,7 +23,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// relinkCmd is vmchamp move --relink [NAME] in the current directory.
 func relinkCmd(ctx context.Context, name string, yes bool) error {
 	cwd, err := filepath.Abs(".")
 	if err != nil {
@@ -43,11 +41,10 @@ func relinkCmd(ctx context.Context, name string, yes bool) error {
 	return err
 }
 
-// relinkChoose is the orphan (goneProjects) that cwd takes over: the one
-// named name, else the one picked of a list on out (interactive: ask
-// gives the answer, a number or a name). nil without an error: none
-// picked. It refuses a cwd that is a project already, a name that is no
-// orphan, and no name without a terminal (the error lists the orphans).
+// relinkChoose returns the orphan cwd takes over: name, or one picked
+// from a list (nil, nil: none picked). It refuses a cwd that is already
+// a project, a name that is no orphan, and a missing name without a
+// terminal.
 func relinkChoose(out io.Writer, interactive bool, ask func(q string) (string, error), cwd, name string) (*project.Project, error) {
 	if here := project.At(cwd); hasSettings(here) {
 		here, _ = withSavedName(here)
@@ -96,14 +93,12 @@ func relinkChoose(out io.Writer, interactive bool, ask func(q string) (string, e
 	}
 }
 
-// orphanProject is the project of c, by its old directory and name.
 func orphanProject(c goneProject) *project.Project {
 	p := project.At(c.dir)
 	p.Name = c.name
 	return p
 }
 
-// orphanNames are the orphans' names with where they were, for errors.
 func orphanNames(orphans []goneProject) string {
 	home := homeDir()
 	var out []string
@@ -113,8 +108,7 @@ func orphanNames(orphans []goneProject) string {
 	return strings.Join(out, ", ")
 }
 
-// writeOrphans lists orphans on w, numbered: name, where it was, backend
-// and when it last started (orphanFacts).
+// writeOrphans lists orphans numbered, with old dir, backend and last start.
 func writeOrphans(w io.Writer, orphans []goneProject, now time.Time) {
 	home := homeDir()
 	var rows [][]string
@@ -129,9 +123,8 @@ func writeOrphans(w io.Writer, orphans []goneProject, now time.Time) {
 	ui.Table(w, []string{"", "name", "backend", "last start", "was at"}, rows, 0)
 }
 
-// orphanFacts are c's backend, as its settings say, and when it last
-// started: the newest of its bridge's lock and log and its build log,
-// which each start writes ("-" for what is not known).
+// orphanFacts are c's backend and its last start, taken from the newest
+// of the files each start writes ("-" if unknown).
 func orphanFacts(c goneProject, now time.Time) (backend, last string) {
 	p := orphanProject(c)
 	backend = "-"
@@ -155,7 +148,6 @@ func orphanFacts(c goneProject, now time.Time) (backend, last string) {
 	return backend, last
 }
 
-// lostTheirDir is "N projects lost their directory" (1: its).
 func lostTheirDir(n int) string {
 	if n == 1 {
 		return "1 project lost its directory"
@@ -163,8 +155,7 @@ func lostTheirDir(n int) string {
 	return fmt.Sprintf("%d projects lost their directory", n)
 }
 
-// orphanLine is the line move without arguments adds to its usage
-// error when projects lost their directory, "" if none did.
+// orphanLine is added to move's usage error when there are orphans.
 func orphanLine() string {
 	n := len(goneProjects(""))
 	if n == 0 {
@@ -173,9 +164,8 @@ func orphanLine() string {
 	return lostTheirDir(n) + ": " + ui.Cyan("vmchamp move --relink")
 }
 
-// moveComplete completes move (vmchamp internal complete move): its
-// options; after --relink the names of the projects whose directory is
-// gone; else first a machine or a directory, then the new directory.
+// moveComplete completes move: options; after --relink the orphans;
+// else a machine or directory, then the new directory.
 func moveComplete(ctx context.Context, w io.Writer, words []string) {
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	var cs []cand

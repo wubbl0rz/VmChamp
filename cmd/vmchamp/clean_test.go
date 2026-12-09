@@ -14,8 +14,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// removeSettings: a project, a scratch machine too, loses its settings
-// and network rules.
+// removeSettings removes settings and network rules, also a scratch machine's.
 func TestRemoveSettings(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	exists := func(path string) bool { _, err := os.Stat(path); return err == nil }
@@ -31,15 +30,13 @@ func TestRemoveSettings(t *testing.T) {
 		if exists(conf) || exists(rules) {
 			t.Errorf("%s: settings there %v, rules there %v", p.Name, exists(conf), exists(rules))
 		}
-		// Nothing left: no error, nothing removed.
 		if gone, err := removeSettings(p); err != nil || gone {
 			t.Errorf("%s again: %v, %v", p.Name, gone, err)
 		}
 	}
 }
 
-// removeCacheFiles leaves nothing of the project in the cache dir, which
-// would be a gone project's leftovers.
+// removeCacheFiles leaves nothing in the cache dir to become leftovers.
 func TestRemoveCacheFiles(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
@@ -58,10 +55,9 @@ func TestRemoveCacheFiles(t *testing.T) {
 	removeCacheFiles(ui.NewTask("tmp", time.Now()), p) // nothing there: fine
 }
 
-// removeLeftovers removes a project that is gone for sure without
-// asking; one that may only look gone (a drive not mounted) only when
-// the user says so, or --yes. Without a terminal and --yes it removes
-// nothing: an error names --yes.
+// removeLeftovers removes a surely gone project without asking; one that
+// may only look gone (unmounted drive) needs a yes or --yes, else an
+// error names --yes.
 func TestRemoveLeftoversUnsure(t *testing.T) {
 	exists := func(path string) bool { _, err := os.Stat(path); return err == nil }
 	for _, tc := range []struct {

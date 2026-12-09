@@ -11,8 +11,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
 
-// TestMain runs main instead of the tests when runMain asks for it, with
-// the arguments after the test binary's own.
+// TestMain runs main instead of the tests when runMain asks for it.
 func TestMain(m *testing.M) {
 	if path := os.Getenv("VMCHAMP_TEST_BRIDGE_HOLD"); path != "" {
 		holdBridgeLock(path, os.Getenv("VMCHAMP_TEST_BRIDGE_READY") == "1")
@@ -28,8 +27,7 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
-	// Never the user's real dir of vmchamp (engine.userBase: the
-	// containers' runtime dirs, the ports registry).
+	// Never touch the user's real runtime dir (engine.userBase).
 	if os.Getenv(engine.TestUserRunEnv) == "" {
 		dir, err := os.MkdirTemp("", "vmchamp-user-run-")
 		if err != nil {
@@ -46,8 +44,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// runMain runs vmchamp with args and returns its stdout, stderr and exit
-// code.
 func runMain(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], args...)
@@ -115,7 +111,7 @@ func TestCompCommands(t *testing.T) {
 	if c := findComp(t, cmds, "filter"); c.dynamic != "internal complete filter" || len(c.args) > 0 {
 		t.Errorf("filter dynamic %q, args %q; want internal complete filter, no args", c.dynamic, c.args)
 	}
-	// setup: its own completion (setupComplete), the machine and dirs too.
+	// setup has its own completion (setupComplete).
 	for _, c := range cmds {
 		target := slices.Contains([]string{"start", "status", "logs", "network", "pull", "rm", "move"}, c.name)
 		names := map[bool]string{true: machineNames}[target]
@@ -136,16 +132,13 @@ func TestCompCommands(t *testing.T) {
 	if got := findComp(t, cmds, "completion").args; !slices.Equal(got, []string{"bash", "fish", "zsh"}) {
 		t.Errorf("completion args %q, want bash fish zsh", got)
 	}
-	// help takes the commands, then their subcommands (helpComplete).
 	if got := findComp(t, cmds, "help").dynamic; got != "internal complete help" {
 		t.Errorf("help completes by %q", got)
 	}
 }
 
-// internal complete machines (and scratch) given the words after a
-// command: the names among them but the last (the one completed) are
-// left out, the others stay in their order with their descriptions; a
-// name another starts with (s-1, s-10) is left out only itself.
+// Machine completion leaves out names already given (except the word
+// being completed), and only exact ones (s-1 does not hide s-10).
 func TestNotGiven(t *testing.T) {
 	cs := []cand{{"app", "vm"}, {"s-1", "container"}, {"s-10", "vm"}}
 	for _, c := range []struct {
@@ -167,11 +160,9 @@ func TestNotGiven(t *testing.T) {
 	}
 }
 
-// The scripts give the words after a multi command (rm) to the names
-// command (the last the one completed), so vmchamp can leave out those
-// given; a command with one name runs it without them. bash runs the
-// scripts in TestBashCompletion, zsh and fish in TestCompletionDescribed
-// where they are installed; this checks their text everywhere.
+// The scripts pass a multi-name command's words (rm) so vmchamp can skip
+// names already given. Checks the script text; the shells run them in
+// TestBashCompletion and TestCompletionDescribed where installed.
 func TestCompletionMultiWords(t *testing.T) {
 	cmds := []compCommand{
 		{name: "rm", summary: "remove", target: true, names: machineNames, multi: true},
@@ -199,8 +190,8 @@ func TestCompletionMultiWords(t *testing.T) {
 	}
 }
 
-// vmchamp help <TAB> offers the commands, then after a command its
-// subcommands, after filter groups theirs; no topics, nothing hidden.
+// help <TAB> offers commands, then subcommands at each level; nothing
+// hidden.
 func TestCompletionHelpWords(t *testing.T) {
 	words := func(args ...string) []string {
 		out, stderr, code := runMain(t, append([]string{"internal", "complete", "help"}, args...)...)
@@ -270,8 +261,7 @@ func TestCompletionHelp(t *testing.T) {
 		if code != 0 || stderr != "" {
 			t.Errorf("%q: exit %d, stderr %q", args, code, stderr)
 		}
-		// --install first, with and without a shell; vmchamp help
-		// completion is the same page.
+		// vmchamp help completion is the same page.
 		wants := []string{
 			"vmchamp completion --install [SHELL]\n",
 			"vmchamp completion --uninstall [SHELL]\n",

@@ -16,8 +16,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// writeGlobalGroups writes the global groups file (of the isolated
-// home).
 func writeGlobalGroups(t *testing.T, text string) {
 	t.Helper()
 	gf, _ := project.GroupsFile()
@@ -27,9 +25,8 @@ func writeGlobalGroups(t *testing.T, text string) {
 	}
 }
 
-// A global group: filter groups show says what it holds and which of
-// the project's rules use it; the list without a terminal names its
-// origin.
+// filter groups show says what a global group holds and which rules use it;
+// the list without a terminal names its origin.
 func TestFilterGroupsShowList(t *testing.T) {
 	p := isolatedProject(t)
 	path, _ := p.RulesFile()
@@ -61,8 +58,8 @@ func TestFilterGroupsShowList(t *testing.T) {
 	}
 }
 
-// The global groups file: a project's rules use its groups; filter
-// groups lists them (and the others) without a project.
+// The project's rules use global groups; filter groups lists them without a
+// project too.
 func TestFilterGroupsGlobal(t *testing.T) {
 	p := isolatedProject(t)
 	gf, _ := project.GroupsFile()
@@ -91,8 +88,7 @@ func TestFilterGroupsGlobal(t *testing.T) {
 	}
 }
 
-// A directory that is no vmchamp project (no settings) is refused
-// where a project is needed (filter groups show).
+// filter groups show refuses a directory that is no vmchamp project.
 func TestFilterGroupsNoProject(t *testing.T) {
 	p := isolatedProject(t)
 	err := isProject(p)
@@ -107,9 +103,8 @@ func TestFilterGroupsNoProject(t *testing.T) {
 	}
 }
 
-// A global group with the name of one of vmchamp's hides it: the rules
-// use it, and filter, filter groups (list, show), filter test and
-// status say so.
+// A global group named like a built-in one hides it; the rules use it, and
+// filter, filter groups, filter test and status say so.
 func TestFilterGroupsHidden(t *testing.T) {
 	p := isolatedProject(t)
 	gf, _ := project.GroupsFile()
@@ -189,8 +184,8 @@ func TestTestQuery(t *testing.T) {
 	}
 }
 
-// filter test names the deciding rule, the group entry, the exclude
-// that kept a rule from it, and a suggestion with the group.
+// filter test names the deciding rule, the group entry, the exclude that
+// kept a rule from it, and a suggestion with the group.
 func TestFilterTest(t *testing.T) {
 	p := isolatedProject(t)
 	path, _ := p.RulesFile()
@@ -208,7 +203,7 @@ func TestFilterTest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// allowed (exit 0) if any answer shown allows it, else exit 1.
+		// Exit 0 if any shown answer allows it, else 1.
 		if allowed != allow {
 			t.Errorf("%s: allowed %t, want %t:\n%s", arg, allowed, allow, out.String())
 		}
@@ -250,7 +245,6 @@ func TestBlockedGroups(t *testing.T) {
 	}
 }
 
-// What filter completes, by the words typed.
 func TestFilterComplete(t *testing.T) {
 	p := isolatedProject(t)
 	t.Chdir(p.Dir)
@@ -304,14 +298,14 @@ func TestFilterComplete(t *testing.T) {
 	has(comp("blocked", "--kind", ""), "dns", "tcp")
 }
 
-// The scripts hand the words to vmchamp internal complete and take its
-// candidates whole: bash after a :, a target's : without a space.
+// The scripts hand words to vmchamp internal complete and take candidates
+// whole: bash after a ':', a target's ':' without a space.
 func TestDynamicCompletionShells(t *testing.T) {
 	dir := t.TempDir()
 	old := compExe
 	t.Cleanup(func() { compExe = old })
 	compExe = filepath.Join(dir, "vmchamp")
-	// Prints its words, then candidates for the last one.
+	// Logs its words, then prints candidates for the last one.
 	os.WriteFile(compExe, []byte("#!/bin/sh\n[ \"$1 $2 $3\" = 'internal complete filter' ] || exit 1\nshift 3\necho \"$*\" >>"+dir+"/words\nprintf 'x.org:@ssh\\tssh\\n@debian:\\tmirrors\\n'\n"), 0o755)
 	cmds := []compCommand{{name: "filter", summary: "rules", dynamic: "internal complete filter"}}
 	var b strings.Builder
@@ -346,8 +340,8 @@ _vmchamp; printf '[%s]' "${COMPREPLY[@]}"`).CombinedOutput()
 	}
 }
 
-// vmchamp filter groups without a terminal lists the groups in a
-// directory that is no vmchamp project too; show fails there (exit 1).
+// filter groups without a terminal lists groups outside a project too; show
+// fails there (exit 1).
 func TestFilterGroupsCLI(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "plain")

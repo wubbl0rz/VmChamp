@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// Options go before, between and after the positionals; -- ends them;
-// an option's value is never a positional, even one that looks like it.
+// Options may go before, between and after positionals; -- ends them; an
+// option's value is never a positional, even if it looks like one.
 func TestParseInterspersed(t *testing.T) {
 	for _, c := range []struct {
 		args []string
@@ -33,14 +33,14 @@ func TestParseInterspersed(t *testing.T) {
 	}
 }
 
-// An unknown option, before or after a positional, is the command's
-// error in words, exit 2; after -- it is a positional.
+// An unknown option before or after a positional is the command's error,
+// exit 2; after -- it is a positional.
 func TestParseInterspersedUnknown(t *testing.T) {
 	for _, args := range [][]string{
 		{"network", "--bogus"},
 		{"network", "internet", "--bogus"},
 		{"features", "test", "x", "--bogus"},
-		// Every command: logs app --follow, as completion offers it.
+		// Every command, e.g. logs app --follow as completion offers it.
 		{"logs", "x", "--bogus"},
 		{"status", "x", "--bogus"},
 		{"start", "x", "--bogus"},

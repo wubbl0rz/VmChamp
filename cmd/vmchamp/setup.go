@@ -21,8 +21,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// setup asks the settings of the project anew, proposing the saved ones;
-// with KEY=VALUE pairs it sets those keys without asking.
+// setup asks the project's settings again, proposing the saved ones;
+// KEY=VALUE pairs set those keys without asking.
 func setup(ctx context.Context, args []string) error {
 	args, pairs := splitPairs(args)
 	checkPairs(pairs)
@@ -49,12 +49,10 @@ func setup(ctx context.Context, args []string) error {
 		cur = nil
 	}
 	if mode, ok := onlyNetworkPair(pairs); ok && cur != nil {
-		// As vmchamp network MODE: saved, and a running machine
-		// switches at once where it can.
+		// Same as vmchamp network MODE: a running machine switches live where it can.
 		return switchNetwork(ctx, termOut(), p, mode)
 	}
 	if cur != nil {
-		// The questions propose them fitted (settings.Proposal).
 		fitted := *cur
 		if notes := fitted.Fit(settings.DetectHost()); len(notes) > 0 {
 			ui.Warn(os.Stdout, "the saved settings do not fit this host: %s", strings.Join(notes, ", "))
@@ -66,20 +64,18 @@ func setup(ctx context.Context, args []string) error {
 	}
 	if b, err := engine.BackendNamed(s.Backend); err == nil {
 		if pf, ok := b.(engine.Preflighter); ok {
-			// Before it offers a start (and its build).
+			// Before offering a start (and its build).
 			if err := pf.Preflight(ctx); err != nil {
 				return fmt.Errorf("settings saved, but %w", err)
 			}
 		}
 	}
-	// A rules file made before has not the new features' suggestions.
+	// An existing rules file lacks the new features' suggestions.
 	for _, l := range featureRulesInfo(p, addedFeatures(cur, s)) {
 		fmt.Println(l)
 	}
-	// Another engine than the machine is on: asked now, start would
-	// not find it there.
-	// KEY=VALUE asks nothing, with a terminal or without: start asks
-	// it then.
+	// The machine is on another engine: ask now, start would not find it there.
+	// With KEY=VALUE nothing is asked; start asks instead.
 	if ms, _, _ := installedMachines(ctx); pairs == nil && otherEngineMachine(p, s, ms) != nil {
 		path, err := p.SettingsFile()
 		if err != nil {
@@ -95,19 +91,17 @@ func setup(ctx context.Context, args []string) error {
 			return err
 		}
 		if moved {
-			// Asked above: start makes it anew on the new engine.
+			// Already confirmed: start recreates it on the new engine.
 			return startArgs(ctx, args, true)
 		}
 	}
 	noMachines := !engine.CanQEMU() && !engine.HasEngine()
 	if !noMachines {
-		// A running machine's new network mode, at once where it can.
 		applied, err := setupNetworkNow(ctx, termOut(), p, s)
 		if err != nil {
 			return err
 		}
 		if applied && onlyNetwork(cur, s) {
-			// Nothing left for a start to apply.
 			fmt.Printf("%s  settings saved\n", ui.Bold(p.Name))
 			return nil
 		}
@@ -163,7 +157,7 @@ func setup(ctx context.Context, args []string) error {
 			if err := stop(ctx, args); err != nil {
 				return err
 			}
-			// Asked above: start does not ask again.
+			// Already confirmed: start must not ask again.
 			return startArgs(ctx, args, true)
 		}
 	case offerStart:
@@ -185,12 +179,9 @@ func setup(ctx context.Context, args []string) error {
 	return nil
 }
 
-// setupNetworkNow gives p's running machine the network mode of the
-// settings s at once, where it can (networkNow), and runs Setup in it,
-// so that it says its new mode (vmchamp-info, the prompt); where it
-// cannot, it says why: the next start applies it. A machine that does
-// not run or keeps its mode: nothing. applied: it switched the mode now.
-// What it says goes to o.
+// setupNetworkNow switches p's running machine to the network mode of s
+// live where it can, else says the next start applies it. applied: it
+// switched now.
 func setupNetworkNow(ctx context.Context, o netOut, p *project.Project, s *settings.Settings) (applied bool, err error) {
 	m, err := ownVM(ctx, p, io.Discard)
 	if err != nil || m == nil || !m.Running() {
@@ -214,16 +205,16 @@ func setupNetworkNow(ctx context.Context, o netOut, p *project.Project, s *setti
 		if rs, err = networkNow(ctx, task, p, m, rs); err != nil {
 			return false, err
 		}
-		// Not at once any more (resize.notLive): start says it.
+		// No longer live-switchable (resize.notLive): start reports it.
 		applied = rs.Network == ""
 		return applied, nil
 	})
 	return applied, err
 }
 
-// onlyNetwork tells whether the settings s differ from cur in the
-// network mode alone (what the host always gives, timezone and locale,
-// aside): then a live switch left nothing for a start to apply.
+// onlyNetwork tells whether s differs from cur only in the network mode
+// (ignoring host-given timezone and locale): then a live switch left
+// nothing for a start to apply.
 func onlyNetwork(cur, s *settings.Settings) bool {
 	if cur == nil || s == nil {
 		return false
@@ -233,13 +224,9 @@ func onlyNetwork(cur, s *settings.Settings) bool {
 	return c == *s
 }
 
-// liveChange runs change on p's running machine under its lock (a start
-// or stop may have come first: then nothing), and if it changed the
-// machine (true), Setup in it with the settings s, so that the machine
-// says its network mode as it is now (vmchamp-info, the prompt).
-// checkPlace first, as start: netd reads the rules (and the files beside
-// them) again. Its task (netOut.task) says what it does: on the
-// terminal, or quiet to o.w.
+// liveChange runs change on p's running machine under its lock (nothing if
+// a start or stop got there first) and, if it changed something, reruns
+// Setup in it so vmchamp-info and the prompt show the current network mode.
 func liveChange(ctx context.Context, o netOut, p *project.Project, s *settings.Settings, change func(*ui.Task, *engine.Machine) (bool, error)) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -257,7 +244,7 @@ func liveChange(ctx context.Context, o netOut, p *project.Project, s *settings.S
 	if err != nil {
 		return err
 	}
-	// netd reads the rules again after the switch (also to filtered).
+	// As start: netd rereads the rules after the switch (also to filtered).
 	if err := checkPlace(ctx, p); err != nil {
 		return err
 	}
@@ -289,17 +276,12 @@ const (
 	offerRestart        // restart the running machine: it only has new sizes
 )
 
-// setupOffer is what setup offers after saving s, cur the settings
-// before (nil: none), with the project's machine on either backend that
-// find returns (nil: none), and that machine: without one to start it,
-// as start does, a scratch machine too; a running one whose Linux or
-// backend changed to recreate it, as start never replaces a running
-// machine; a running one that only has new sizes (diff, replaceReasons)
-// to restart it, which resizes it; else nothing, start applies the
-// rest. On a host that can run
-// no machines (noMachines) it does not look and offers nothing. If find
-// fails, that is the error only with the Linux or backend changed (the
-// recreate question); else it offers nothing, and start reports it.
+// setupOffer picks what setup offers after saving s (cur: the settings
+// before, nil if none): start if there is no machine; recreate a running
+// one whose Linux, backend or sudo changed, since start never replaces a
+// running machine; restart a running one that only has new sizes. A find
+// error is returned only when a recreate would be asked; otherwise start
+// reports it.
 func setupOffer(cur, s *settings.Settings, noMachines bool, find func() (*engine.Machine, error), diff func(*engine.Machine) ([]string, resize)) (offer, *engine.Machine, error) {
 	if noMachines {
 		return offerNone, nil, nil
@@ -343,15 +325,14 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		return s, nil
 	}
 	if !canAsk() {
-		// As setup: what the machine is (backend, network, ...) is the
-		// user's to choose, not a default's.
+		// No defaults: backend, network, ... are the user's choice.
 		return nil, noSettingsError(p)
 	}
 	return runSetup(ctx, p, nil, nil)
 }
 
-// setupNeedsTerminal is setup's refusal without a terminal to ask in:
-// the settings are given on the command line then (KEY=VALUE).
+// setupNeedsTerminal is setup's error without a terminal: settings then
+// come as KEY=VALUE.
 func setupNeedsTerminal(p *project.Project) string {
 	cmd := "vmchamp setup"
 	if otherProject(p) != "" {
@@ -360,28 +341,25 @@ func setupNeedsTerminal(p *project.Project) string {
 	return "setup needs a terminal, or settings: " + cmd + " KEY=VALUE…"
 }
 
-// noSettingsError is start's (and scratch's) refusal without a terminal
-// when p has no settings yet, instead of defaults: what to run first.
+// noSettingsError is start's (and scratch's) error without a terminal
+// when p has no settings yet.
 func noSettingsError(p *project.Project) error {
 	if p.Dir == "" {
-		// A scratch machine's questions are scratch's own.
 		return fmt.Errorf("%s has no settings yet and there is no terminal to ask them; in a terminal: %s", p.Name, setupCommand(p))
 	}
 	return fmt.Errorf("%s has no settings yet: %s", p.Name, setupNeedsTerminal(p))
 }
 
-// outOfRange says that p's saved sizes are out of range on this host, as
-// notes (settings.Fit) says, and that start uses them fitted.
+// outOfRange warns that p's saved sizes do not fit this host and start
+// uses the fitted ones (notes from settings.Fit).
 func outOfRange(p *project.Project, notes []string) string {
 	return fmt.Sprintf("%s's settings do not fit this host, start uses %s · %s saves them so", p.Name, strings.Join(notes, ", "), ui.Cyan("vmchamp setup"))
 }
 
-// runSetup asks the settings, proposing cur (nil: the defaults for this
-// host), and saves them; the machine's name too, which sets p.Name, as
-// long as p has no machine (a scratch machine: no settings either); then
-// the name stays, rm resets it. It needs a terminal (ui.Interactive),
-// but with pairs (KEY=VALUE, setPairs): those it sets on the proposal,
-// without asking.
+// runSetup asks the settings, proposing cur (nil: host defaults), and
+// saves them. It also asks the name (sets p.Name) unless nameFixed. pairs
+// (KEY=VALUE) are set on the proposal without asking; otherwise it needs
+// a terminal.
 func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, pairs []string) (*settings.Settings, error) {
 	h := settings.DetectHost()
 	h.Git = isGitRepo(p.Dir)
@@ -389,7 +367,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 	if cur != nil {
 		propose = *cur
 	} else if p.Dir == "" {
-		// A scratch machine is thrown away soon: the smallest size (small, if it fits).
+		// A scratch machine is short-lived: propose the smallest preset.
 		small := settings.Presets(h)[0]
 		propose.CPUs, propose.MemMiB = small.CPUs, small.MemMiB
 	}
@@ -399,13 +377,11 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		return nil, err
 	}
 	if cerr == nil {
-		// The engine answered (if there is one): what it is, for what
-		// does not fit a container machine there and the sudo help.
+		// The engine's caps decide what fits a container there and the sudo help.
 		h.SetEngineCaps(ctx)
 	}
 	if h.Engine {
-		// The engine row: those that answer here, the recorded one
-		// proposed, else the one the machine is on or the run's.
+		// Propose the recorded engine, else the machine's or the current one.
 		h.Engines = engine.EngineChoices(ctx)
 		if !propose.OnEngine() || propose.EngineHost == "" {
 			propose.Engine, propose.EngineHost, _ = proposeEngine(p, ms, h.Engines)
@@ -423,19 +399,17 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		}
 		p.Name = name
 	} else if ui.Live() {
-		// The form redraws its lines: stdout must be a terminal too.
 		s = settings.Proposal(propose, h)
 		if name, err = setupForm(ctx, &s, h, name, fixed, taken, cur != nil); err != nil {
 			return nil, err
 		}
 		p.Name = name
 	} else {
-		// As status: the name and what it is, then the details.
 		fixedName := func() {
 			ui.KV(os.Stdout, "name", "%s %s", name, ui.Dim("("+fixedNote+")"))
 		}
-		// Settings saved: setup was asked for to change them, so ask
-		// right away. The first time: the proposal, which Enter takes whole.
+		// With saved settings ask right away; the first time show the
+		// proposal, which Enter accepts whole.
 		edit := cur != nil
 		if edit {
 			fmt.Printf("%s  settings %s\n\n", ui.Bold(name), ui.Dim("(Enter keeps, ? explains)"))
@@ -475,8 +449,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		return nil, err
 	}
 	where := settingsWhere(p)
-	// A container's engine is the row's (setup asks to move a machine
-	// on another one); none answers: recordEngine below, or start.
+	// Only container backends keep an engine; if none answered, recordEngine or start sets it.
 	if !s.OnEngine() {
 		s.Engine, s.EngineHost = "", ""
 	}
@@ -503,21 +476,16 @@ func settingsWhere(p *project.Project) string {
 	return p.Dir
 }
 
-// nameFixed tells whether setup keeps p's name: if p has a machine (of
-// ms), and a scratch machine once it has settings (saved): its files are
-// named after it, a new name would have to move them. A project's are
-// not: without a machine its name may change, also to get out of a name
-// another project took.
+// nameFixed tells whether setup must keep p's name: while p has a machine,
+// and for a scratch machine once saved, since its files are named after it.
 func nameFixed(p *project.Project, saved bool, ms []engine.Machine) bool {
 	return saved && p.Dir == "" || slices.ContainsFunc(ms, func(m engine.Machine) bool { return m.Name == p.VM() && takenBy(p, &m) == "" })
 }
 
-// fixedNote says by the name, in setup, why it cannot be changed.
 const fixedNote = "fixed while there is a machine: vmchamp rm first to rename it"
 
-// nameTaken returns who of another project has the machine (of ms) that
-// p would have with a name, or saved settings with that name (setup
-// without a start yet), "" if none.
+// nameTaken returns a func naming who else has a machine or saved
+// settings under a name, "" if nobody.
 func nameTaken(p *project.Project, ms []engine.Machine) func(name string) string {
 	saved := savedNames()
 	return func(name string) string {
@@ -528,18 +496,17 @@ func nameTaken(p *project.Project, ms []engine.Machine) func(name string) string
 			return savedBy(&q, saved)
 		}
 		if p.Dir == "" {
-			// p has no machine (runSetup): a scratch one of that name is another.
+			// A scratch p has no machine yet (runSetup): one of that name is another's.
 			return owner(&ms[i])
 		}
 		return takenBy(&q, &ms[i])
 	}
 }
 
-// savedName is the machine name a settings file (path) saves, and whose
-// it is: the project directory, or scratch.
+// savedName is the machine name a settings file saves, and its owner
+// (project directory or "scratch").
 type savedName struct{ path, name, owner string }
 
-// savedNames are the names of all saved settings (project.SettingsDir).
 func savedNames() []savedName {
 	dir, err := project.SettingsDir()
 	if err != nil {
@@ -548,15 +515,14 @@ func savedNames() []savedName {
 	confs, _ := filepath.Glob(filepath.Join(dir, "*"+project.SettingsExt))
 	var ns []savedName
 	for _, c := range confs {
-		// Only the name: settings that do not load (a backend not
-		// here, say) still hold it.
+		// Peek only the name: settings that fail to load still hold it.
 		b, err := os.ReadFile(c)
 		if err != nil {
 			continue
 		}
 		n := savedName{path: c, owner: settingsOwner(c), name: settings.Peek(b, "name")}
 		if n.name == "" {
-			// As project.Find names it: after the directory, the key's start.
+			// Fall back to the key's start, as project.Find names it.
 			key := strings.TrimSuffix(filepath.Base(c), project.SettingsExt)
 			n.name = key[:max(strings.LastIndexByte(key, '-'), 0)]
 		}
@@ -565,8 +531,7 @@ func savedNames() []savedName {
 	return ns
 }
 
-// savedBy says whose saved settings, not p's own, name p.Name: their
-// project directory, or scratch; "" if none.
+// savedBy names the owner of other saved settings using p.Name, "" if none.
 func savedBy(p *project.Project, saved []savedName) string {
 	own, _ := p.SettingsFile()
 	for _, n := range saved {
@@ -577,8 +542,8 @@ func savedBy(p *project.Project, saved []savedName) string {
 	return ""
 }
 
-// settingsOwner is the project directory a settings file names in its
-// first line (settings.Format), "scratch" for a scratch machine's.
+// settingsOwner reads the project directory from a settings file's first
+// line (settings.Format), "scratch" for a scratch machine.
 func settingsOwner(path string) string {
 	f, err := os.Open(path)
 	if err != nil {
@@ -596,7 +561,6 @@ func settingsOwner(path string) string {
 	return "another project"
 }
 
-// freeName is name, or if that is taken, name-2, -3, ...
 func freeName(name string, taken func(string) string) string {
 	def := name
 	for i := 2; taken(def) != ""; i++ {
@@ -608,8 +572,6 @@ func freeName(name string, taken func(string) string) string {
 
 const nameHelp = "the machine's name (ssh host NAME.vmchamp): lowercase letters, digits, - and _, at most 32"
 
-// askName asks the machine's name, proposing def, until it gets one that
-// is not taken.
 func askName(ctx context.Context, def string, taken func(string) string) (string, error) {
 	for {
 		a, err := ui.Field(ctx, stdin, os.Stdout, "name", def, nameHelp)
@@ -624,7 +586,6 @@ func askName(ctx context.Context, def string, taken func(string) string) (string
 	}
 }
 
-// checkName says why a will not do as the machine's name, nil if it will.
 func checkName(a string, taken func(string) string) error {
 	if !project.ValidName(a) {
 		return fmt.Errorf("%q is not a name", a)
@@ -635,9 +596,8 @@ func checkName(a string, taken func(string) string) error {
 	return nil
 }
 
-// setupForm is the setup dialog on a terminal: the name (unless fixed,
-// see runSetup) and s's settings (settings.Rows) as one ui.Form, s
-// already the proposal. It returns the name; edit: s were saved before.
+// setupForm is the terminal setup dialog: name and settings as one
+// ui.Form. edit: s was saved before.
 func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, name string, fixed bool, taken func(string) string, edit bool) (string, error) {
 	title := "proposed settings"
 	if edit {
@@ -661,10 +621,8 @@ func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, name 
 	return name, err
 }
 
-// showSettings prints s as KV lines on w (settingsLines), all of them.
-// gnet: the machine's netd network (engine.Machine.Net), shown unless
-// it is netd.Default or zero. p, if not nil, is the project, for the
-// state of its network rules.
+// showSettings prints s as KV lines. gnet (the machine's netd network) is
+// shown unless default or zero; p, if set, adds the rules' state.
 func showSettings(w io.Writer, s *settings.Settings, p *project.Project, all bool, gnet netd.Network) {
 	var kv ui.KVList
 	for _, l := range settingsLines(s, p, all, gnet) {
@@ -673,12 +631,10 @@ func showSettings(w io.Writer, s *settings.Settings, p *project.Project, all boo
 	kv.Write(w)
 }
 
-// kvPair is a line of a KV block: key and value.
 type kvPair struct{ key, value string }
 
-// settingsLines are the settings s as KV lines, in the order setup asks
-// them; all: also those without a value ("-") or off. gnet and p as for
-// showSettings.
+// settingsLines are s as KV lines in setup's order; all also includes
+// unset and off ones.
 func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd.Network) []kvPair {
 	var ls []kvPair
 	kv := func(k, v string) { ls = append(ls, kvPair{k, v}) }
@@ -727,7 +683,7 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	}
 	network := ui.Mode(s.Network, ui.Color())
 	if gnet.Valid() && gnet != netd.Default {
-		// Another than usual: the host is on netd.Default's subnet.
+		// Not the default subnet (the host itself is on netd.Default's).
 		what := "subnet " + gnet.String()
 		if s.Network == engine.NetAll || s.Network == engine.NetFiltered {
 			what += ", the host's localhost at " + gnet.HostAlias().String()

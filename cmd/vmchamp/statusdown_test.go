@@ -9,9 +9,8 @@ import (
 	"testing"
 )
 
-// status of a container machine whose recorded engine is down still
-// shows the project block, the machine as unknown, and the engine's
-// error; it exits 1 and writes nothing.
+// status with a container's engine down still shows the project block,
+// the machine as unknown and the engine error; exit 1, nothing written.
 func TestStatusEngineDown(t *testing.T) {
 	p := isolatedProject(t)
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
@@ -39,9 +38,8 @@ func TestStatusEngineDown(t *testing.T) {
 	}
 }
 
-// unattended status with the machine's engine down still prints the
-// JSON: the machine as unknown, an error naming the engine with a hint;
-// it exits 1 and writes nothing.
+// unattended status with the engine down still prints JSON: the machine
+// unknown, an error naming the engine with a hint; exit 1, nothing written.
 func TestUnattendedStatusEngineDown(t *testing.T) {
 	p := isolatedProject(t)
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
@@ -80,7 +78,6 @@ func TestUnattendedStatusEngineDown(t *testing.T) {
 	}
 }
 
-// treeOf lists the files under dirs with their sizes.
 func treeOf(t *testing.T, dirs ...string) string {
 	t.Helper()
 	var b strings.Builder

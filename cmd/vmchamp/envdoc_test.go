@@ -10,9 +10,8 @@ import (
 	"testing"
 )
 
-// envTestHooks are the VMCHAMP_ variables that non-test code reads or
-// names but guide/environment.md leaves out: hooks of the tests and a
-// marker of vmchamp's own. Each with why.
+// envTestHooks are VMCHAMP_ variables left out of guide/environment.md on
+// purpose (test hooks, an internal marker), each with why.
 var envTestHooks = []string{
 	"VMCHAMP_TEST_BRIDGE_LOG_MAX", // the bridge log's rotation size, for the bridge tests
 	"VMCHAMP_TEST_CLOCK_EVERY",    // the bridge's clock check interval, for the clock tests
@@ -22,9 +21,8 @@ var envTestHooks = []string{
 	"VMCHAMP_GREETED",             // the machine's login greeting: once per session (no setting)
 }
 
-// Every VMCHAMP_ variable that the non-test Go code of cmd/ and
-// internal/ names is in guide/environment.md, or in envTestHooks: a new
-// variable needs its line in the guide.
+// Every VMCHAMP_ variable named in cmd/ and internal/ non-test code is in
+// guide/environment.md or envTestHooks.
 func TestEnvironmentGuide(t *testing.T) {
 	page, err := os.ReadFile(filepath.Join(guideDir, "environment.md"))
 	if err != nil {

@@ -14,8 +14,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// The first argument names the machine unless it starts a rule or is a
-// rule's number.
+// The first argument names the machine unless it is a rule or rule number.
 func TestFilterTarget(t *testing.T) {
 	cases := []struct {
 		sub  string
@@ -60,7 +59,6 @@ func TestFilterFlagsInterspersed(t *testing.T) {
 	}
 }
 
-// testSources are the groups rules of a test may use: vmchamp's.
 var testSources = []egress.GroupSource{egress.Shipped(nil, "")}
 
 const rulesFile = `# head
@@ -102,9 +100,8 @@ func TestRemoveRules(t *testing.T) {
 	}
 }
 
-// NETD-9: an allow of a wildcard name says, in one line, that the
-// machine can send data to the domain's name servers; other rules do
-// not. Timed ones (--for) too.
+// An allow of a wildcard name (timed ones too) warns in one line that the
+// machine can send data to the domain's name servers.
 func TestRulesAddWildcardHint(t *testing.T) {
 	p := isolatedProject(t)
 	const hint = "*.example.org lets the machine send data to example.org's name servers through DNS lookups"
@@ -134,9 +131,8 @@ func TestRulesAddWildcardHint(t *testing.T) {
 	}
 }
 
-// add writes the file (the template first), keeps comments, refuses a
-// bad rule and one there already, warns of a rule that never matches;
-// rm takes a number or the text; list numbers the rules.
+// add keeps comments, refuses bad and duplicate rules, warns of a rule that
+// never matches; rm takes a number or the text.
 func TestRulesAddRmList(t *testing.T) {
 	p := isolatedProject(t)
 	path, _ := p.RulesFile()
@@ -193,7 +189,6 @@ func TestRulesAddRmList(t *testing.T) {
 		"  2  allow name/https github.com:@https      HTTPS to github.com (name checked)  # code\n",
 		"  3  allow ip/tcp @internet:@allports        tcp to the internet (@internet) on any port\n",
 		"  4  deny name/https ads.example.com:@https  no HTTPS to ads.example.com (name checked)\n",
-		// The problems after a blank line.
 		"  groups used: @internet (vmchamp)\n\nwarning: rule 4 (deny name/https ads.example.com:@https) never matches", "outside resolver",
 	} {
 		if !strings.Contains(o, s) {
@@ -253,8 +248,7 @@ func TestRulesListEmptySymlink(t *testing.T) {
 	}
 }
 
-// A rule taking several shared hosts: one hint line; --verbose adds a
-// line per host (add and list), not for a rule taking one.
+// Several shared hosts: one hint line; --verbose adds one per host.
 func TestRulesSharedVerbose(t *testing.T) {
 	p := isolatedProject(t)
 	var out strings.Builder
@@ -281,8 +275,7 @@ func TestRulesSharedVerbose(t *testing.T) {
 	}
 }
 
-// The rules file's and the global groups file's errors: each a warning
-// with the command that fixes it on the next line.
+// Rules and global groups errors each name their fix on the next line.
 func TestWarnRuleErrorsFix(t *testing.T) {
 	defer func(f func(context.Context, *project.Project) map[string]time.Time) { netdFiles = f }(netdFiles)
 	netdFiles = func(context.Context, *project.Project) map[string]time.Time { return nil }
@@ -306,8 +299,7 @@ func TestWarnRuleErrorsFix(t *testing.T) {
 	}
 }
 
-// A rule taking shared hosts its line does not name: the command that
-// lists them as the fix, without --verbose; with it, a line per host.
+// Unnamed shared hosts: the fix lists them; --verbose prints one per host.
 func TestSharedHostHintFix(t *testing.T) {
 	long := strings.Repeat("anyone's files ", 8)
 	s := egress.SharedHost{Rule: egress.Rule{Num: 2, Text: "allow name/https @x:@https"}, Hosts: []egress.SharedTake{

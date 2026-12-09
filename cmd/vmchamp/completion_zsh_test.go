@@ -63,8 +63,8 @@ func TestZshEscape(t *testing.T) {
 	}
 }
 
-// zshCompInit loads compinit and makes the zpty widget print every
-// candidate, with its description, to $HITS.
+// zshCompInit loads compinit and makes the zpty widget print every candidate
+// with its description to $HITS.
 const zshCompInit = `stty columns 400 2>/dev/null; COLUMNS=400; PS1=
 [[ $MODE == fpath ]] && fpath=($DIR $fpath)
 autoload -U compinit && compinit -u -D
@@ -83,8 +83,6 @@ compadd() {
 if (( $+functions[compdef] )); then print -r -- ready >$HITS.ready; else print -r -- no >$HITS.nocompinit; fi
 `
 
-// zshDrive types a line plus tab into an interactive zsh and waits for the
-// candidates.
 const zshDrive = `zmodload zsh/zpty || exit 3
 zpty z env MODE=$MODE DIR=$DIR HITS=$HITS $ZSH -f -i
 zpty -w z "source $DIR/init.zsh"
@@ -95,10 +93,9 @@ for i in {1..100}; do [[ -e $HITS.done ]] && break; sleep 0.05; done
 zpty -d z
 `
 
-// zshComplete types each line plus tab into an interactive zsh in dir
-// (the script's if "") with the script for cmds (mode fpath: found in
-// $fpath; source: sourced), after zsh -n of it, and returns the
-// candidates zsh offers for each, described where they are.
+// zshComplete completes each line in an interactive zsh with the script for
+// cmds, found via $fpath or sourced (mode), after zsh -n; it returns the
+// candidates with their descriptions.
 func zshComplete(t *testing.T, cmds []compCommand, mode, dir string, lines ...string) []string {
 	t.Helper()
 	zsh, err := exec.LookPath("zsh")
@@ -140,8 +137,7 @@ func zshComplete(t *testing.T, cmds []compCommand, mode, dir string, lines ...st
 	return got
 }
 
-// TestZshReal checks the script with a real zsh, if there is one: syntax,
-// and the candidates of a few lines, from $fpath and sourced.
+// TestZshReal checks the script with a real zsh, if installed.
 func TestZshReal(t *testing.T) {
 	zshComplete(t, compCommands(), "source", "") // syntax
 	cases := []struct{ line, want, not string }{
@@ -168,7 +164,6 @@ func TestZshReal(t *testing.T) {
 	}
 }
 
-// An option's values and the first positional, described.
 func TestZshCompletionValues(t *testing.T) {
 	descs := map[string]string{"user": "the name of the user in every machine", "edit": "open the file in the editor"}
 	var b strings.Builder
@@ -185,7 +180,6 @@ func TestZshCompletionValues(t *testing.T) {
 			t.Errorf("missing %s in:\n%s", want, out)
 		}
 	}
-	// Without descriptions: the plain form.
 	if got := zshValues([]string{"a b", "c"}, nil); got != `(a\ b c)` {
 		t.Errorf("zshValues = %s", got)
 	}

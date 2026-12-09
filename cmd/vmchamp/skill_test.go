@@ -11,9 +11,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/skill"
 )
 
-// skillCommands are the vmchamp command lines of a skill: the code
-// spans and the indented code lines that start with "vmchamp " (a
-// comment after two spaces cut off), whitespace made one space.
+// skillCommands are a skill's "vmchamp " command lines from code spans and
+// indented code, trailing comments cut, whitespace collapsed.
 func skillCommands(md string) []string {
 	var cmds []string
 	add := func(s string) {
@@ -32,13 +31,9 @@ func skillCommands(md string) []string {
 	return cmds
 }
 
-// Every vmchamp command line in the skills (the host skill's, and the
-// host commands the machine skill tells the agent to ask the user for)
-// names a command and subcommand there are, options that command takes
-// (by its page, which TestHelpPages holds to the flag sets), and for
-// setup and self config KEY=VALUE keys there are. Placeholders
-// (UPPERCASE, [ ], alternatives a|b) are taken apart; an option in
-// them counts too.
+// Every vmchamp command line in the skills names an existing command,
+// options it takes (per its help page), and valid setup/self config keys.
+// Placeholders (UPPERCASE, [ ], a|b) are expanded; options in them count.
 func TestSkillCommandLines(t *testing.T) {
 	names := pageNames()
 	keys := map[string][]string{"setup": settings.SetupKeys()}
@@ -58,7 +53,7 @@ func TestSkillCommandLines(t *testing.T) {
 			if words[0] == "--help" || words[0] == "--version" || words[0] == strings.ToUpper(words[0]) {
 				continue
 			}
-			// The page: the longest run of words that names one.
+			// The page: the longest run of words naming one.
 			page, n := "", 0
 			for i := 1; i <= len(words); i++ {
 				if c := strings.Join(words[:i], " "); slices.Contains(names, c) {
@@ -108,8 +103,6 @@ func TestSkillCommandLines(t *testing.T) {
 	}
 }
 
-// vmchamp skill prints the host skill, --machine the machine's, as
-// they are; it is a visible command, completed like the others.
 func TestSkillCommand(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for _, c := range []struct {

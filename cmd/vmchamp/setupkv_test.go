@@ -14,8 +14,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// fakeNetdSwitch makes the running machines of e switch their network
-// at once (netdSwitch), as their netd would.
+// fakeNetdSwitch makes e's running machines switch network live, as netd
+// would.
 func fakeNetdSwitch(t *testing.T, e *fakeEnv) {
 	t.Helper()
 	old := netdSwitch
@@ -28,8 +28,7 @@ func fakeNetdSwitch(t *testing.T, e *fakeEnv) {
 	}
 }
 
-// setup network=MODE is vmchamp network MODE: saved, and the running
-// machine switches at once.
+// setup network=MODE saves and switches the running machine live.
 func TestSetupNetworkPair(t *testing.T) {
 	e := fakeProject(t)
 	fakeNetdSwitch(t, e)
@@ -40,9 +39,8 @@ func TestSetupNetworkPair(t *testing.T) {
 	}
 }
 
-// setup KEY=VALUE… without a terminal: the keys saved as the form's
-// save does, a new network mode applied to the running machine at
-// once, then what applies the rest; the file's other keys stay.
+// setup KEY=VALUE… without a terminal saves like the form, switches the
+// network live and keeps the file's other keys.
 func TestSetupPairs(t *testing.T) {
 	e := fakeProject(t)
 	fakeNetdSwitch(t, e)
@@ -61,7 +59,7 @@ func TestSetupPairs(t *testing.T) {
 		t.Errorf("file:\n%s", b)
 	}
 
-	// A bad value: nothing saved, the error says what is wrong.
+	// A bad value saves nothing.
 	_, err = plainOut(t, func() error { return setup(e.ctx, []string{e.p.Dir, "ssh_agent=false", "network=wifi"}) })
 	if err == nil || !strings.Contains(err.Error(), `network: "wifi" is not a network: all, internet, filtered`) {
 		t.Errorf("network=wifi: %v", err)
@@ -71,8 +69,8 @@ func TestSetupPairs(t *testing.T) {
 	}
 }
 
-// Unknown keys and keys given twice are usage errors, before anything
-// else; a broken settings file is not overwritten by KEY=VALUE.
+// Unknown or repeated keys are usage errors; KEY=VALUE never overwrites a
+// broken settings file.
 func TestSetupPairsRefused(t *testing.T) {
 	isolatedProject(t)
 	for _, c := range []struct {
@@ -109,8 +107,8 @@ func TestSplitPairs(t *testing.T) {
 	}
 }
 
-// The completion of setup: KEY= for the keys not given yet, a key's
-// values after KEY=, a list's after its commas; directories for a path.
+// setup completes KEY= for keys not yet given, values after KEY= and
+// after a list's commas, and directories.
 func TestSetupCompletion(t *testing.T) {
 	isolatedProject(t)
 	if c := findComp(t, compCommands(), "setup"); c.dynamic != "internal complete setup" {
@@ -169,8 +167,7 @@ func TestSetupCompletion(t *testing.T) {
 	}
 }
 
-// With saved settings the sizes offer the saved value first, described
-// as current, and not again among the others.
+// Sizes offer the saved value first, marked current, and not twice.
 func TestSetupCompletionCurrent(t *testing.T) {
 	keys := []kvKey{{name: "memory", values: func() []string { return []string{"2G", "4G", "8G"} }, current: func() string { return "4G" }}}
 	if got := kvCands("memory=", nil, keys); !slices.Equal(got, []cand{{"memory=4G", "current"}, {"memory=2G", ""}, {"memory=8G", ""}}) {
@@ -192,8 +189,7 @@ func TestSetupCompletionCurrent(t *testing.T) {
 	s := settings.Defaults(settings.Host{CPUs: 4, MemMiB: 16384, VMs: true})
 	s.Backend, s.CPUs, s.MemMiB, s.DiskGiB = "vm", 3, 4096, 120
 	if !engine.CanQEMU() {
-		// Settings of backend vm do not load here: a container's are
-		// found, their sizes are not offered (it has none).
+		// A container has no sizes, so none are offered.
 		s.Backend = engine.BackendContainer
 	}
 	if err := s.Save(path, p.Dir); err != nil {
@@ -222,9 +218,8 @@ func TestSetupCompletionCurrent(t *testing.T) {
 	}
 }
 
-// The scripts hand setup's words to vmchamp internal complete setup and
-// take KEY=VALUE candidates whole: bash, which splits a word at =, gets
-// what follows the last = of the word; a list after a comma too.
+// The shell scripts take KEY=VALUE candidates whole; bash, which splits
+// words at =, gets the part after the last = (or comma).
 func TestKVCompletionShells(t *testing.T) {
 	dir := t.TempDir()
 	old := compExe
@@ -252,7 +247,6 @@ esac
 		{"vmchamp setup cp", "(vmchamp setup cp)", "[cpus=]"},
 		{"vmchamp setup cpus=", "(vmchamp setup cpus =)", "[2][4]"},
 		{"vmchamp setup app cpus=4 features=docker,m", "(vmchamp setup app cpus = 4 features = docker,m)", "[docker,mise]"},
-		// The current value first, described; the others bare.
 		{"vmchamp setup memory=", "(vmchamp setup memory =)", "[4G   (current)][2G][12G]"},
 		{"vmchamp setup disk=1", "(vmchamp setup disk = 1)", "[100G][150G]"},
 	} {
@@ -277,13 +271,13 @@ _vmchamp; printf '[%s]' "${COMPREPLY[@]}"`).CombinedOutput()
 		if err != nil || !strings.Contains(string(out), "cpus=4") {
 			t.Errorf("fish: %v %q", err, out)
 		}
-		// In vmchamp's order, the current one described.
+		// fish keeps vmchamp's order.
 		out, err = exec.Command(fish, "--no-config", "-c", "source $argv[1]; complete -C $argv[2]", script, "vmchamp setup memory=").CombinedOutput()
 		if err != nil || string(out) != "memory=4G\tcurrent\nmemory=2G\nmemory=12G\n" {
 			t.Errorf("fish memory=: %v %q", err, out)
 		}
 	}
-	// zsh: the candidates whole, one ending in = without a space after it.
+	// zsh: candidates whole, no space after one ending in =.
 	b.Reset()
 	zshCompletion(&b, cmds)
 	for _, want := range []string{"_vmchamp_dynamic " + dynamicCommand("internal complete setup") + " && ret=0", "== *[:/=] ]]; then nos+="} {
@@ -291,8 +285,7 @@ _vmchamp; printf '[%s]' "${COMPREPLY[@]}"`).CombinedOutput()
 			t.Errorf("zsh: no %q in:\n%s", want, b.String())
 		}
 	}
-	// A real zsh: memory= offers the current value, described, and the
-	// others; disk=1 the disks starting so.
+	// A real zsh: memory= offers the current value first; disk=1 filters.
 	got := zshComplete(t, cmds, "source", "", "vmchamp setup memory=", "vmchamp setup disk=1")
 	checkHits(t, "zsh memory=", got[0], "memory=4G   -- current", "")
 	checkHits(t, "zsh memory=", got[0], "memory=12G", "memory=8G")

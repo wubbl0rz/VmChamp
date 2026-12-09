@@ -14,10 +14,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// relinkSetup is moveSetup with the project app moved by a plain mv to
-// <src>/renamed (the current directory of move --relink), and a second
-// orphan, other; $HOME is the one above src. It returns app at its old
-// place and the new directory.
+// relinkSetup moves app with a plain mv to <src>/renamed (move --relink's
+// cwd) and adds a second orphan, other. It returns app at its old place and
+// the new directory.
 func relinkSetup(t *testing.T) (*project.Project, string) {
 	t.Helper()
 	p, src := moveSetup(t)
@@ -33,7 +32,7 @@ func relinkSetup(t *testing.T) (*project.Project, string) {
 	return p, cwd
 }
 
-// answers is an ask that gives as in turn, recording the questions.
+// answers is an ask that returns as in turn, recording the questions.
 func answers(asked *[]string, as ...string) func(q string) (string, error) {
 	return func(q string) (string, error) {
 		*asked = append(*asked, q)
@@ -43,8 +42,7 @@ func answers(asked *[]string, as ...string) func(q string) (string, error) {
 	}
 }
 
-// relinkTo is what relinkCmd does in cwd, with f's machine and
-// questions: the orphan chosen (relinkChoose), then moveProject.
+// relinkTo does what relinkCmd does in cwd: relinkChoose, then moveProject.
 func relinkTo(t *testing.T, f *fakeMove, ask func(string) (string, error), cwd, name string) (*project.Project, error) {
 	t.Helper()
 	old, err := relinkChoose(&f.out, f.interactive, ask, cwd, name)
@@ -54,10 +52,9 @@ func relinkTo(t *testing.T, f *fakeMove, ask func(string) (string, error), cwd, 
 	return moveProject(context.Background(), f.env(), old, cwd, false)
 }
 
-// In a terminal, without NAME: the orphans listed, numbered (name,
-// backend, last start, where it was), one picked by number after an
-// answer that is none of them; the current directory then has app's
-// settings (saying it), rules, home and build log, and its name.
+// In a terminal without NAME: orphans are listed and numbered, an invalid
+// answer asks again, and the picked one's settings, rules, home, build log
+// and name move to the current directory.
 func TestRelinkPick(t *testing.T) {
 	p, cwd := relinkSetup(t)
 	var asked []string
@@ -92,8 +89,7 @@ func TestRelinkPick(t *testing.T) {
 	if q, _ := withSavedName(project.At(cwd)); q.Name != "app" {
 		t.Errorf("start would name it %s", q.Name)
 	}
-	// It is a project now: --relink again refuses, the other orphan
-	// stays one.
+	// Now a project: --relink again refuses; the other orphan stays one.
 	if _, err := relinkChoose(&f.out, true, nil, cwd, "other"); err == nil || !strings.Contains(err.Error(), cwd+" is a project already (app)") {
 		t.Errorf("again: %v", err)
 	}
@@ -101,7 +97,7 @@ func TestRelinkPick(t *testing.T) {
 		t.Errorf("orphans now %v", gone)
 	}
 
-	// none: nothing taken over, said so.
+	// none: nothing taken over, and it says so.
 	_, src := moveSetup(t)
 	other := filepath.Join(src, "x")
 	os.MkdirAll(other, 0o755)
@@ -112,8 +108,8 @@ func TestRelinkPick(t *testing.T) {
 	}
 }
 
-// move --relink NAME: no question, also without a terminal; a stopped
-// machine is removed as move removes it (asked, else --yes).
+// move --relink NAME: no question, also without a terminal; a stopped machine
+// is removed only after asking (else --yes).
 func TestRelinkName(t *testing.T) {
 	p, cwd := relinkSetup(t)
 	f := &fakeMove{}
@@ -122,8 +118,7 @@ func TestRelinkName(t *testing.T) {
 		t.Fatalf("relink app: %+v %v, there %v, asked %v", to, err, keyedThere(to), f.asked)
 	}
 
-	// With a stopped machine, no terminal: refused naming --yes,
-	// nothing moved.
+	// Stopped machine, no terminal: refused naming --yes, nothing moved.
 	_, src := moveSetup(t)
 	cwd = filepath.Join(src, "new")
 	os.MkdirAll(cwd, 0o755)
@@ -137,8 +132,8 @@ func TestRelinkName(t *testing.T) {
 	}
 }
 
-// The refusals: no NAME without a terminal (the error lists the
-// orphans and names NAME), a NAME that is no orphan, none at all.
+// Refusals: no NAME without a terminal (the error lists the orphans), a NAME
+// that is no orphan, no orphans at all.
 func TestRelinkRefusals(t *testing.T) {
 	_, cwd := relinkSetup(t)
 	src := filepath.Dir(cwd)
@@ -158,22 +153,18 @@ func TestRelinkRefusals(t *testing.T) {
 		err.Error() != "nope is no project whose directory is gone; these are: app (was at ~/src/old/app), other (was at ~/src/gone/other)" {
 		t.Errorf("unknown: %v", err)
 	}
-	// The current directory a project already.
 	saveAs(t, &project.Project{Dir: cwd, Name: "mine"})
 	if _, err := relinkChoose(&bytes.Buffer{}, true, nil, cwd, "app"); err == nil || !strings.Contains(err.Error(), cwd+" is a project already (mine)") {
 		t.Errorf("cwd a project: %v", err)
 	}
-	// No orphans.
 	_, src = moveSetup(t)
 	if _, err := relinkChoose(&bytes.Buffer{}, true, nil, filepath.Join(src, "x"), ""); err == nil || !strings.Contains(err.Error(), "no project lost its directory") {
 		t.Errorf("none: %v", err)
 	}
 }
 
-// start in a directory without settings takes nothing over, not even
-// with --yes and a project whose directory is gone and had this one's
-// name (what start's takeover took over before move --relink): it says
-// nothing of it and needs settings; the orphan keeps its files.
+// start in a directory without settings takes nothing over, even with --yes
+// and an orphan that had this directory's name; the orphan keeps its files.
 func TestStartTakesNothingOver(t *testing.T) {
 	e := fakeProject(t)
 	root := filepath.Dir(e.p.Dir)
@@ -194,8 +185,7 @@ func TestStartTakesNothingOver(t *testing.T) {
 	if hasSettings(project.At(dir)) || !hasSettings(old) {
 		t.Fatalf("no terminal: taken over\n%s", out)
 	}
-	// A terminal (its answers empty: the defaults): setup's form, a new
-	// project of its own name; the orphan stays as it was.
+	// A terminal with default answers: a new project; the orphan stays.
 	fakeTerminal(t, true)
 	out, err = plainOut(t, func() error { return start(e.ctx, []string{"--detach", dir}) })
 	if err != nil || spoke(out, err) {
@@ -206,9 +196,8 @@ func TestStartTakesNothingOver(t *testing.T) {
 	}
 }
 
-// vmchamp move without arguments: the usage error, and the line that
-// names move --relink only when projects lost their directory; --relink
-// with two arguments is a usage error.
+// move without arguments mentions --relink only when projects lost their
+// directory; --relink with two arguments is a usage error.
 func TestMoveNoArgsOrphans(t *testing.T) {
 	_, src := moveSetup(t)
 	t.Setenv("HOME", filepath.Dir(src))
@@ -231,8 +220,7 @@ func TestMoveNoArgsOrphans(t *testing.T) {
 	}
 }
 
-// Completion: move --relink offers the orphans; move - its options,
-// --relink among them.
+// move --relink completes the orphans; move - offers --relink.
 func TestMoveComplete(t *testing.T) {
 	relinkSetup(t)
 	words := func(ws ...string) []string {

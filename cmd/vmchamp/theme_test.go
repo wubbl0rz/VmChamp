@@ -12,8 +12,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The config's theme dark or light goes into the machine's record (the
-// prompt and vmchamp-info take it); auto records none.
+// A dark or light theme is recorded in the machine; auto is not.
 func TestSetupOfTheme(t *testing.T) {
 	defer ui.SetTheme(ui.ThemeAuto)
 	p := &project.Project{Name: "app", User: "dev"}
@@ -26,10 +25,8 @@ func TestSetupOfTheme(t *testing.T) {
 	}
 }
 
-// start's ssh sends the theme it found (SendEnv, the value in ssh's
-// environment, an old one replaced) and remembers it in the machine in
-// the same session, before the shell (plan.RememberTheme); neither when
-// it is not known.
+// start's ssh sends a known theme (SendEnv) and records it in the machine
+// before the shell starts (plan.RememberTheme).
 func TestSSHArgsTheme(t *testing.T) {
 	env := []string{"HOME=/h", "VMCHAMP_THEME=dark", "TERM=xterm"}
 	argv, got := sshArgs("/c", "app", "exec sh", "light", env)
@@ -51,8 +48,8 @@ func TestSSHArgsTheme(t *testing.T) {
 	}
 }
 
-// In a machine (inGuest) ui's theme is never auto: nothing there asks
-// the terminal.
+// Inside a machine the theme is never auto: nothing there queries the
+// terminal.
 func TestGuestThemeNotAuto(t *testing.T) {
 	defer ui.SetTheme(ui.ThemeAuto)
 	t.Setenv(ui.ThemeEnv, "")

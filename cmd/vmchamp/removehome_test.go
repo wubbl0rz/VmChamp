@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// removeHome asks the engine to empty a home only when the user may not
-// remove what is in it, and removes the rest after; when the engine
-// cannot either, the error says how to.
+// removeHome falls back to the engine only for files the user cannot
+// remove; if that fails too, the error says how to.
 func TestRemoveHome(t *testing.T) {
 	dir := t.TempDir()
 	denied := &fs.PathError{Op: "unlinkat", Path: dir + "/x", Err: fs.ErrPermission}
