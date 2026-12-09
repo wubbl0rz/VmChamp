@@ -27,8 +27,9 @@ die() {
 }
 
 # --check: only what a run needs (tools, docker or podman, THIRD-PARTY.md
-# up to date, the hosts it downloads from answering), all problems at
-# once, git-style on stdout; nothing is downloaded or written.
+# and THIRD-PARTY-GO.txt up to date, the hosts it downloads from
+# answering), all problems at once, git-style on stdout; nothing is
+# downloaded or written.
 check=
 if [ "${1:-}" = --check ]; then
 	check=1
@@ -51,7 +52,7 @@ qs=tools/qemu-static
 work=${VMCHAMP_SOURCES_WORK:-build/sources}
 case $work in /*) ;; *) work=$root/$work ;; esac
 case $out in /*) ;; *) out=$root/$out ;; esac
-for t in bash curl git tar xz sha256sum sha512sum timeout; do
+for t in bash curl git go tar xz sha256sum sha512sum timeout; do
 	command -v $t >/dev/null || problem "no $t" "install $t"
 done
 bash=$(command -v bash || echo bash)
@@ -135,6 +136,11 @@ for spec in $alpine_named $alpine_pkgs; do
 	pkg_version "$spec"
 done
 [ -z "$stale" ] || problem "THIRD-PARTY.md does not name:$stale" "update THIRD-PARTY.md to $versions"
+# THIRD-PARTY-GO.txt and THIRD-PARTY.md's Go modules are those linked.
+if ! lic=$(go run ./tools/licences -check 2>&1); then
+	problem "$(printf '%s\n' "$lic" | sed '/^run: /d; /^exit status /d; s/^licences: //' | awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')" \
+		"go run ./tools/licences, and commit THIRD-PARTY-GO.txt and THIRD-PARTY.md"
+fi
 
 if [ -n "$check" ]; then
 	# Every host a run downloads from answers (any HTTP status will do);
@@ -310,13 +316,14 @@ done
 [ -z "$missing" ] || die "no aport found for:$missing"
 
 # 4. The license texts and the notes.
-cp LICENSE THIRD-PARTY.md "$stage/"
+cp LICENSE THIRD-PARTY.md THIRD-PARTY-GO.txt "$stage/"
 cat >"$stage/README" <<EOF
 vmchamp $version: the source that the licenses of the programs embedded
 in vmchamp's binary ask to come with it (the vm assets:
 qemu-system-x86_64 with its firmware, virtiofsd, vhost-device-vsock).
 THIRD-PARTY.md lists every program and library in them and its license;
-LICENSE is vmchamp's own (GPLv3). vmchamp's own source is the git tag
+LICENSE is vmchamp's own (GPLv3); THIRD-PARTY-GO.txt has the license
+texts and NOTICE files of the Go modules linked into vmchamp. vmchamp's own source is the git tag
 v$version of https://github.com/wubbl0rz/VmChamp.
 
 In here:
