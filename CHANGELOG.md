@@ -80,7 +80,7 @@ section after the version it tags).
 - **The `vmchamp setup` form**: a grey note beside each value says what it
   means (`medium` · 4 CPUs, 8 GiB, `closed` · no network at all) and
   follows ←→; the details are in `guide/setup.md`. Below the settings are
-  buttons, `[ Save and start ]` `[ Save ]` without a machine yet,
+  buttons, `[ Save and start ]` `[ Save ]` without a machine or with a stopped one,
   `[ Save and restart ]` `[ Save ]` where new sizes need a restart, else
   `[ Save ]`: ↓ (or Tab) reaches them, ←→ choose, Enter presses; no
   question follows the save any more. Enter on a setting goes to the next

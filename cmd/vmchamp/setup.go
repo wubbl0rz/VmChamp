@@ -200,6 +200,9 @@ func setup(ctx context.Context, args []string) error {
 	case offerStart:
 		ok, err := acceptOffer(o, choice, func() (bool, error) {
 			q := fmt.Sprintf("%s has no machine yet. Start it now?", p.Name)
+			if m != nil {
+				q = fmt.Sprintf("%s is stopped. Start it now?", p.Name)
+			}
 			return ui.Confirm(ctx, stdin, os.Stdout, q, true)
 		})
 		if err != nil {
@@ -368,7 +371,7 @@ func acceptOffer(o offer, c formChoice, ask func() (bool, error)) (bool, error) 
 }
 
 // setupOffer picks what setup offers after saving s (cur: the settings
-// before, nil if none): start if there is no machine; recreate a running
+// before, nil if none): start if there is no machine or it is stopped; recreate a running
 // one whose Linux, backend or sudo changed, since start never replaces a
 // running machine; restart a running one that only has new sizes. A find
 // error is returned only when a recreate would be asked; otherwise start
@@ -386,6 +389,8 @@ func setupOffer(cur, s *settings.Settings, noMachines bool, find func() (*engine
 		return offerNone, nil, nil
 	case m == nil:
 		return offerStart, nil, nil
+	case !m.Running():
+		return offerStart, m, nil // start applies what changed (asking where it replaces the machine)
 	case m.Running() && changed:
 		return offerRecreate, m, nil
 	case m.Running():

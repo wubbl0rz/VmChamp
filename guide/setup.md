@@ -48,7 +48,7 @@ reaches them, ←→ choose one, Enter presses it:
 
 | buttons | when |
 |---|---|
-| `[ Save and start ]` `[ Save ]` | the project has no machine yet: start starts it and opens a shell, as `vmchamp start` |
+| `[ Save and start ]` `[ Save ]` | the project has no machine yet, or it is stopped: start starts it and opens a shell, as `vmchamp start` (which asks first where it would replace the machine) |
 | `[ Save and restart ]` `[ Save ]` | its machine runs and only new sizes (as cpus or memory) need a restart: what runs in it stops, its files all stay; Save is chosen first |
 | `[ Save ]` | otherwise; a running machine with another Linux, backend or sudo is asked about after the save, as it is made anew |
 

@@ -304,10 +304,10 @@ func TestSetupOffer(t *testing.T) {
 		{"running, other backend", deb, dock, false, running, nil, offerRecreate, nil},
 		{"running, sudo off", deb, debNoSudo, false, running, nil, offerRecreate, nil},
 		{"running, sudo on", debNoSudo, deb, false, running, nil, offerRecreate, nil},
-		{"stopped, sudo off", deb, debNoSudo, false, stopped, nil, offerNone, nil},
+		{"stopped, sudo off", deb, debNoSudo, false, stopped, nil, offerStart, nil}, // start applies it
 		{"running, no settings before", nil, deb, false, running, nil, offerNone, nil},
-		{"stopped, other linux", deb, fed, false, stopped, nil, offerNone, nil},
-		{"stopped, same", deb, deb, false, stopped, nil, offerNone, nil},
+		{"stopped, other linux", deb, fed, false, stopped, nil, offerStart, nil}, // start applies it
+		{"stopped, same", deb, deb, false, stopped, nil, offerStart, nil},        // start applies it
 		{"no machines here", nil, deb, true, nil, nil, offerNone, nil},
 		{"no machines here, other linux", deb, fed, true, nil, failed, offerNone, nil},
 		{"find fails, first setup", nil, deb, false, nil, failed, offerNone, nil},
@@ -317,7 +317,7 @@ func TestSetupOffer(t *testing.T) {
 		{"running, new sizes", deb, deb, false, runningSized, nil, offerRestart, nil},
 		{"running, new sizes and nested", deb, deb, false, runningBoth, nil, offerNone, nil},
 		{"running, new sizes, other linux", deb, fed, false, runningSized, nil, offerRecreate, nil},
-		{"stopped, new sizes", deb, deb, false, stoppedSized, nil, offerNone, nil},
+		{"stopped, new sizes", deb, deb, false, stoppedSized, nil, offerStart, nil}, // start applies it
 	} {
 		looked := false
 		find := func() (*engine.Machine, error) { looked = true; return c.m, c.findErr }
