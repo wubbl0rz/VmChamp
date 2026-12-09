@@ -158,8 +158,8 @@ func (s *sandbox) untouched(t *testing.T) {
 			t.Errorf("git %v: %s", c, out)
 		}
 	}
-	for _, f := range []string{"build/tools/bin/minisign", "build/tools/go"} {
-		if _, err := os.Stat(filepath.Join(s.repo, f)); err == nil {
+	for _, f := range []string{"bin/minisign", "go"} {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(s.repo), "home/.cache/vmchamp-release", f)); err == nil {
 			t.Errorf("%s was installed", f)
 		}
 	}
@@ -232,7 +232,7 @@ func TestReleaseInstallWrongSum(t *testing.T) {
 	out, err := s.run(t, []string{"FAKE_MINISIGN=0.12", "FAKE_CURL_BODY=not minisign"}, "--install-tools", "v9.9.9")
 	mustFail(t, out, err, "downloading https://github.com/jedisct1/minisign/", "tools/release.sh pins", ": not installed")
 	s.untouched(t)
-	if _, err := os.Stat(filepath.Join(s.repo, "build/tools/dl/minisign.tar.gz")); err == nil {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(s.repo), "home/.cache/vmchamp-release/dl/minisign.tar.gz")); err == nil {
 		t.Error("the download with the wrong sum was kept")
 	}
 }

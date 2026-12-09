@@ -6,9 +6,9 @@
 # First the tools: git, xz, curl, tar and sha256sum must be there (else
 # it names the distribution's install line); minisign 2 and the Go that
 # go.mod names (its toolchain line, else its go line) it can download
-# into build/tools, each checked against a SHA256 pinned below: it asks
-# once, listing what is missing ("install them into build/tools? [y/N]").
-# build/tools/bin and build/tools/go/bin come first in PATH, so tools
+# into ~/.cache/vmchamp-release, each checked against a SHA256 pinned below: it asks
+# once, listing what is missing ("install them into ~/.cache/vmchamp-release? [y/N]").
+# Its bin and go/bin come first in PATH, so tools
 # installed by an earlier run are taken (build.sh removes build/).
 # Then a preflight, before anything slow and before the key's password:
 # the version and its tag, a clean tree, the secret key (and that it is
@@ -71,7 +71,7 @@ usage="usage: tools/release.sh [--dry-run] [--install-tools] [--yes] [v1.2.3]
        tools/release.sh --sources-only <version>
 
   --dry-run, -n      only the tools check and the preflight overview; changes nothing
-  --install-tools    download missing tools (minisign 2, Go) into build/tools without asking
+  --install-tools    download missing tools (minisign 2, Go) into ~/.cache/vmchamp-release without asking
   --yes, -y          answer \"go on?\" (before the tag and the build) with yes
 
 docs/dev/release.md has the steps."
@@ -172,7 +172,7 @@ suggest() {
 # --- tools ---
 # What a release needs that a distribution has is named with its install
 # line; minisign 2 and the Go of go.mod can be downloaded into
-# build/tools, checked against these pins (no checksum is fetched at run
+# ~/.cache/vmchamp-release, checked against these pins (no checksum is fetched at run
 # time). Update them in the monthly check (docs/dev/recurring.md) and
 # whenever go.mod's toolchain changes.
 #
@@ -191,7 +191,9 @@ go_pins='
 1.27.4 amd64 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
 1.27.4 arm64 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
 '
-tools_dir=$PWD/build/tools
+# Outside build/: ./build.sh empties that, and Go is 67 MB.
+tools_dir=${XDG_CACHE_HOME:-$HOME/.cache}/vmchamp-release
+tools_show=$(tilde "$tools_dir")
 PATH=$tools_dir/bin:$tools_dir/go/bin:$PATH
 export PATH
 
@@ -272,7 +274,7 @@ install_missing() {
 		tar -xzf "$dl/minisign.tar.gz" -C "$dl" "$m" 2>"$dl/tar.err" || die "cannot unpack $m: $(cat "$dl/tar.err")"
 		mv "$dl/$m" "$tools_dir/bin/minisign"
 		chmod 755 "$tools_dir/bin/minisign"
-		echo "installed $(minisign -v | head -1) into build/tools/bin"
+		echo "installed $(minisign -v | head -1) into $tools_show/bin"
 		;;
 	esac
 	case $need in
@@ -281,8 +283,8 @@ install_missing() {
 		tar -xzf "$dl/go.tar.gz" -C "$dl"
 		rm -rf "$tools_dir/go"
 		mv "$dl/go" "$tools_dir/go"
-		[ "$(GOTOOLCHAIN=local go env GOVERSION)" = "go$go_want" ] || die "build/tools/go is not go $go_want"
-		echo "installed go $go_want into build/tools/go"
+		[ "$(GOTOOLCHAIN=local go env GOVERSION)" = "go$go_want" ] || die "$tools_show/go is not go $go_want"
+		echo "installed go $go_want into $tools_show/go"
 		;;
 	esac
 	rm -rf "$dl"
@@ -300,18 +302,18 @@ if [ -n "$need" ]; then
 		;;
 	esac
 	if [ -n "$install_tools" ]; then
-		echo "missing: $need_text · installing them into build/tools (--install-tools)"
+		echo "missing: $need_text · installing them into $tools_show (--install-tools)"
 		install_missing
 	elif [ -n "$dry" ]; then
-		err "missing: $need_text" "tools/release.sh --install-tools downloads them into build/tools (also with --dry-run)"
+		err "missing: $need_text" "tools/release.sh --install-tools downloads them into $tools_show (also with --dry-run)"
 	elif [ -t 0 ]; then
 		echo "missing: $need_text"
-		printf 'install them into build/tools (downloads, checked against pinned SHA256)? [y/N] '
+		printf 'install them into %s (downloads, checked against pinned SHA256)? [y/N] ' "$tools_show"
 		read -r a || a=
 		case $a in y | Y | yes) install_missing ;; *) die "stopped: nothing done" ;; esac
 	else
 		err "missing: $need_text · no terminal to answer: pass --install-tools" \
-			"tools/release.sh --install-tools downloads them into build/tools (checked against pinned SHA256)"
+			"tools/release.sh --install-tools downloads them into $tools_show (checked against pinned SHA256)"
 	fi
 fi
 
