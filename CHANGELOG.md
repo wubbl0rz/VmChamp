@@ -94,6 +94,9 @@ section after the version it tags).
 
 ### Internal
 
+- The virtiofsd probe, cut short (Ctrl+C), reports the cancel instead of
+  what virtiofsd said meanwhile, and kills its whole session; this made
+  TestProbeVirtiofsdCancelled flaky under load (5 of 300 before, 0 after).
 - **AUR packages** vmchamp-bin and vmchamp-git, replacing the old ones:
   `tools/aur.sh <version>` writes their PKGBUILD and .SRCINFO into
   build/aur/ from tools/aur/ (vmchamp-bin's sums from the release's
