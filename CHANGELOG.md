@@ -83,7 +83,9 @@ section after the version it tags).
   too)?`, `Remove scratch tmp-k3x9 (stopped, nothing stays)?`, another
   directory's project with its directory (`~` for your home); without a
   kept home it says `only /work stays`. `rm --all` and `--leftovers` ask
-  `Remove these 3 (homes too)?`.
+  `Remove these 3 (homes too)?`. Afterwards it says what it freed:
+  `removed scratch-5826 (1.4 GiB), home (12.0 MiB), unused vm base disk
+  (536 MiB)`.
 - **The `vmchamp setup` form**: a grey note beside each value says what it
   means (`medium` · 4 CPUs, 8 GiB, `closed` · no network at all) and
   follows ←→; the details are in `guide/setup.md`. Below the settings are

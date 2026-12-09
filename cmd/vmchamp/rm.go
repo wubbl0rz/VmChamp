@@ -48,12 +48,13 @@ func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 }
 
 // rmQuestion is rm's one-line question: "Remove app (stopped, home too)?",
-// a scratch machine as "scratch NAME", another directory's project with
-// its directory (~ for the home dir); what stays without a kept home.
+// a scratch machine as "scratch NAME" (unless NAME says so), another
+// directory's project with its directory (~ for the home dir); what stays
+// without a kept home.
 func rmQuestion(p *project.Project, m *engine.Machine, home, other bool) string {
 	name := p.Name
 	switch {
-	case p.Dir == "":
+	case p.Dir == "" && !strings.HasPrefix(p.Name, "scratch"):
 		name = "scratch " + p.Name
 	case other:
 		name += " in " + tildePath(p.Dir)
@@ -106,6 +107,33 @@ func result(p *project.Project, removed []string, kept string) string {
 	}
 	return line
 }
+
+// sizeOf is " (1.4 GiB)" for result lines, "" if measuring failed.
+func sizeOf(n int64, err error) string {
+	if err != nil {
+		return ""
+	}
+	return " (" + ui.Bytes(n) + ")"
+}
+
+// counted is "unused vm base disk" for one, "2 unused vm base disks" for more.
+func counted(n int, s string) string {
+	if n == 1 {
+		return s
+	}
+	return fmt.Sprintf("%d %s", n, plural(n, s))
+}
+
+// machineUsage and homeUsage measure what rm frees, before it removes it;
+// seams for tests.
+var (
+	machineUsage = engine.MachineUsage
+	homeUsage    = func(ctx context.Context, dir string) (int64, error) {
+		ctx, cancel := context.WithTimeout(ctx, engine.TreeSizeTimeout)
+		defer cancel()
+		return engine.TreeSize(ctx, dir)
+	}
+)
 
 func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool) {
 	fl = newFlags("rm")
@@ -286,7 +314,11 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	}
 	var removed []string
 	if m != nil {
-		removed = append(removed, p.Name)
+		removed = append(removed, p.Name+sizeOf(machineUsage(ctx, m)))
+	}
+	homeSize := ""
+	if homeDir != "" {
+		homeSize = sizeOf(homeUsage(ctx, homeDir))
 	}
 	stopBridge(task, p)
 	if m != nil {
@@ -305,19 +337,21 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	} else if gone {
 		removed = append(removed, "settings")
 	}
+	var pruned []string
 	if n, freed := engine.PruneVMBases(task.Log()); n > 0 {
-		removed = append(removed, fmt.Sprintf("%d vm base %s (%s)", n, plural(n, "disk"), ui.Bytes(freed)))
+		pruned = append(pruned, counted(n, "unused vm base disk")+sizeOf(freed, nil))
 	}
 	if n, freed := engine.PruneVMAssets(); n > 0 {
-		removed = append(removed, fmt.Sprintf("%d unused vm tool %s (%s)", n, plural(n, "bundle"), ui.Bytes(freed)))
+		pruned = append(pruned, counted(n, "unused vm tool bundle")+sizeOf(freed, nil))
 	}
 	kept, err := cleanHome(ctx, p, homeDir)
 	if err != nil {
 		return err
 	}
 	if homeDir != "" {
-		removed = append(removed, "home")
+		removed = append(removed, "home"+homeSize)
 	}
+	removed = append(removed, pruned...)
 	task.Stop()
 	fmt.Println(result(p, removed, kept))
 	if pulled != "" {
@@ -440,7 +474,7 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 			if err := engine.DeleteQBuilder(ctx); err != nil {
 				return err
 			}
-			removed = append(removed, engine.QBuilderName+" ("+ui.Bytes(size)+")")
+			removed = append(removed, engine.QBuilderName+sizeOf(size, nil))
 		}
 		nl, lsize := engine.VMLayerDisks()
 		n, size := engine.VMBaseDisks()
@@ -448,16 +482,16 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 			return err
 		}
 		if n > nl {
-			removed = append(removed, plural(n-nl, "vm base disk")+" ("+ui.Bytes(size-lsize)+")")
+			removed = append(removed, counted(n-nl, "unused vm base disk")+sizeOf(size-lsize, nil))
 		}
 		if nl > 0 {
-			removed = append(removed, plural(nl, "vm features layer")+" ("+ui.Bytes(lsize)+")")
+			removed = append(removed, counted(nl, "vm features layer")+sizeOf(lsize, nil))
 		}
 		if size, err = engine.RemoveVMDownloads(); err != nil {
 			return err
 		}
 		if size > 0 {
-			removed = append(removed, "vm downloads ("+ui.Bytes(size)+")")
+			removed = append(removed, "vm downloads"+sizeOf(size, nil))
 		}
 		cli, err := engine.NewClient(ctx)
 		switch {
