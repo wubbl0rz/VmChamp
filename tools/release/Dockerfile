@@ -204,11 +204,21 @@ COPY --from=bundlectx vmassets-${GOARCH}.tar.xz /bundle/
 COPY tools/qemu-static/vmassets-${GOARCH}.sha256 /bundle/
 RUN --network=none cd /bundle && sha256sum -c --strict vmassets-${GOARCH}.sha256 && rm vmassets-${GOARCH}.sha256
 
+# A bundle built here must be the recorded one, too. If not, it says
+# what differs (VERSIONS against vmassets-<goarch>.versions: mostly
+# Alpine's packages, which move on) and what to do: record it anew.
 FROM ${DEBIAN} AS bundle-built
 ARG GOARCH
 COPY --from=pack /out/vmassets-${GOARCH}.tar.xz /bundle/
-COPY tools/qemu-static/vmassets-${GOARCH}.sha256 /bundle/
-RUN --network=none cd /bundle && sha256sum -c --strict vmassets-${GOARCH}.sha256 && rm vmassets-${GOARCH}.sha256
+COPY --from=pack /out/${GOARCH}/VERSIONS /check/VERSIONS
+COPY tools/qemu-static/vmassets-${GOARCH}.sha256 tools/qemu-static/vmassets-${GOARCH}.versions /check/
+RUN --network=none cd /bundle && sha256sum -c --strict --status /check/vmassets-${GOARCH}.sha256 || { \
+      echo "the bundle built here is not the one tools/qemu-static/vmassets-${GOARCH}.sha256 records" >&2; \
+      if diff -u /check/vmassets-${GOARCH}.versions /check/VERSIONS >&2; then \
+        echo "VERSIONS are the same: the build is not reproducible (a bug; docs/dev/qemu-static.md)" >&2; \
+      else \
+        echo "VERSIONS differ (above: - recorded, + built here). To take the new bundle: VMASSETS_UPDATE=1 tools/qemu-static/build.sh ${GOARCH}, commit tools/qemu-static/vmassets-${GOARCH}.sha256 and .versions (THIRD-PARTY.md too if a version there changed), then release again" >&2; \
+      fi; exit 1; }
 
 FROM bundle-${BUNDLE_FROM} AS bundle
 
