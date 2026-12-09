@@ -34,6 +34,7 @@ var docs = []doc{
 	{"features", "list features; make, edit, remove and test your own"},
 	{"network", "show or change the network mode"},
 	{"filter", "show or change the network rules of mode filtered"},
+	{"secret", "list host files a machine may ask to read; answer it"},
 	{"skill", "print the skill that teaches AI agents to use vmchamp"},
 	{"completion", "install or print shell completion (bash, zsh or fish)"},
 }

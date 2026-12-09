@@ -89,6 +89,12 @@ type Config struct {
 	// OnForwards, if set, is told the forwards after each change (for
 	// vmchamp status), by host port; the last call before Run returns.
 	OnForwards func([]Fwd)
+	// Secret serves vmchamp-secret; nil refuses it.
+	Secret *SecretConfig
+	// Socket, if set, is where the bridge listens for the host's own
+	// commands (vmchamp secret: the questions open, the answers), a unix
+	// socket only the user may connect to (ServeSocket).
+	Socket string
 }
 
 // Net requests answered per second, after a burst of netBurst; how
@@ -162,7 +168,8 @@ func Run(ctx context.Context, c Config) error {
 		c.Log = io.Discard
 	}
 	s := &server{c: c, log: &logger{w: c.Log}, opens: newLimiter(openBurst, openRate), copies: newLimiter(CopyBurst, CopyRate),
-		notices: newLimiter(NotifyBurst, NotifyRate), nets: newLimiter(netBurst, netRate), bootChecks: newLimiter(bootBurst, bootRate), fwds: map[int]*forward{}, served: newGate()}
+		notices: newLimiter(NotifyBurst, NotifyRate), nets: newLimiter(netBurst, netRate), bootChecks: newLimiter(bootBurst, bootRate), fwds: map[int]*forward{}, served: newGate(),
+		sec: newSecrets()}
 	defer s.log.close() // last: after the forwards ended
 	if c.Notice != nil {
 		// The clipboard's notices, in order, without holding up the copy.
@@ -179,6 +186,14 @@ func Run(ctx context.Context, c Config) error {
 	var cancel context.CancelFunc
 	s.fwdCtx, cancel = context.WithCancel(ctx)
 	defer s.stopForwards(cancel)
+	if c.Socket != "" {
+		stop, err := s.serveSocket(c.Socket)
+		if err != nil {
+			s.log.printf("host socket %s: %v (vmchamp secret pending does not see this machine)", c.Socket, err)
+		} else {
+			defer stop()
+		}
+	}
 	if c.SetClock != nil {
 		s.clockKick = make(chan struct{}, 1)
 		cctx, cancel := context.WithCancel(ctx)
@@ -317,6 +332,10 @@ type server struct {
 	readyAt   time.Time     // when the last session said it is ready
 	servedFor time.Duration // how long it served, until its stdout ended
 	clockKick chan struct{} // kickClock's, nil without SetClock
+
+	sec   *secrets   // vmchamp-secret's questions and grants
+	outMu sync.Mutex // out's
+	out   *answers   // the serving session's answers, nil between sessions
 }
 
 // gate is open or shut.
@@ -367,7 +386,9 @@ func (s *server) session(ctx context.Context) (ready bool, rebooted string, err 
 	}
 	s.log.printf("ssh started")
 	aw := newAnswers(stdin, s.log)
+	s.setOut(aw)
 	ready, rebooted = s.serve(stdout, aw)
+	s.setOut(nil)
 	aw.close()
 	s.servedFor = 0
 	if ready {
@@ -414,6 +435,11 @@ func (s *server) serve(r io.Reader, w io.Writer) (ready bool, rebooted string) {
 		switch {
 		case errors.Is(err, ErrNoise):
 			continue
+		case err != nil && req.Op == "secret" && req.ID != "":
+			// The name or claim: vmchamp-secret waits for an answer.
+			s.log.requestf("dropped %s: %v", quote(line), err)
+			w.Write([]byte(SecretNo(req.ID, SecretUnknown, err.Error())))
+			continue
 		case err != nil:
 			s.log.requestf("dropped %s: %v", quote(line), err)
 		case req.Op == "rebooted" && s.boot != "",
@@ -459,6 +485,16 @@ func (s *server) serve(r io.Reader, w io.Writer) (ready bool, rebooted string) {
 			way, err = s.notify(req)
 			if err == nil {
 				w.Write([]byte(AnswerText(req.ID, way)))
+				continue
+			}
+		case req.Op == "secret":
+			s.secretReq(req)
+			continue
+		case req.Op == "secrets":
+			var text string
+			text, err = s.secretsList(req)
+			if err == nil {
+				w.Write([]byte(AnswerText(req.ID, text)))
 				continue
 			}
 		case req.Op == "net":

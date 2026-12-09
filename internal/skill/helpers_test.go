@@ -20,7 +20,7 @@ import (
 // has: vmchamp-info, -open, -copy, -forward, -notify and the editors' commands.
 func TestMachineHelpers(t *testing.T) {
 	have := []string{skill.MachineName}
-	for _, c := range []string{plan.InfoCommand, plan.OpenCommand, plan.CopyCommand, plan.ForwardCommand, plan.NotifyCommand} {
+	for _, c := range []string{plan.InfoCommand, plan.OpenCommand, plan.CopyCommand, plan.ForwardCommand, plan.NotifyCommand, plan.SecretCommand} {
 		have = append(have, path.Base(c))
 	}
 	for _, e := range bridge.Editors {
@@ -33,7 +33,7 @@ func TestMachineHelpers(t *testing.T) {
 			t.Errorf("the machine skill names %s, which no machine has", h)
 		}
 	}
-	for _, h := range have[1:6] {
+	for _, h := range have[1:7] {
 		if !named[h] {
 			t.Errorf("the machine skill does not name %s", h)
 		}

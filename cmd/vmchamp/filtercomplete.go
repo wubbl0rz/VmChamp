@@ -34,6 +34,7 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"self":     selfComplete,
 	"setup":    setupComplete,
 	"move":     moveComplete,
+	"secret":   secretComplete,
 }
 
 // machinesComplete writes machine names not already given in words (rm a

@@ -39,6 +39,12 @@
 //	                                 the user as a notice (Notice):
 //	                                 <label> is "-" for none, else
 //	                                 base64 too
+//	vmchamp1 secret <name> <claim> <id>\n  read the host file listed as
+//	                                 <name> (secret.ValidName), once
+//	                                 the user says yes: <claim> is
+//	                                 base64 of what the machine says
+//	                                 asks for it, or "-"
+//	vmchamp1 secrets <id>\n         the names listed, with comments
 //
 // <boot> is the machine's boot id (/proc/sys/kernel/random/boot_id, see
 // ValidBoot). The bridge runs the first session as `--serve`, every later
@@ -84,6 +90,14 @@
 // NotifyRate) or NoticeOff (setting notify); "err" only for a text that
 // is empty once filtered (NoticeText). Its text is at most MaxNotifyIn
 // bytes before the encoding, its label MaxLabelIn.
+//
+// A secret request is answered in up to two lines: "asking <ways>"
+// (SecretAsking) once the user is asked, then "ok file" (SecretGiven:
+// the content waits in vmchamp/s.<id>, which the host wrote over an ssh
+// of its own, `vmchamp-open --secret-put <id>`, never in a line) or "no
+// <why> <base64>" (SecretNo). A read under a grant gets "ok file" at
+// once. A secrets request is answered "ok <base64>" of a line
+// "<name>\t<comment>\n" each. The content is never logged.
 //
 // A net request (vmchamp-info filter) is answered "ok <base64>" with
 // JSON (package guest's NetRules, NetBlocked, NetTest), at most
@@ -140,6 +154,29 @@ const (
 	NoticeNone    = "none"    // nobody to tell on the host
 	NoticeDropped = "dropped" // over the rate limit
 	NoticeOff     = "off"     // setting notify no
+)
+
+// MaxClaimIn is the most bytes of a secret request's claim.
+const MaxClaimIn = 160
+
+// The words of a no to a secret request (SecretNo): the machine maps them
+// to vmchamp-secret's exit status.
+const (
+	SecretDenied  = "denied"  // by the user, dismissed, or too soon after a no: exit 1
+	SecretTimeout = "timeout" // nobody answered in SecretWait: exit 1
+	SecretUnknown = "unknown" // no such name listed, or a bad one: exit 2
+	SecretNobody  = "nobody"  // no one to ask on the host: exit 3
+	SecretBusy    = "busy"    // too many questions open, or one for that name: exit 4
+	SecretLimit   = "limit"   // over the rate limit: exit 4
+	SecretRefused = "refused" // the path rules, a missing file: exit 4
+	SecretError   = "error"   // anything else: exit 4
+)
+
+// The ways a secret question goes (SecretAsking).
+const (
+	WayDesktop = "desktop" // a desktop notice with buttons
+	WayNotice  = "notice"  // a plain notice that says where to answer
+	WayPending = "pending" // vmchamp secret pending, at a terminal on the host
 )
 
 // MaxTarget is the longest target of a net test request.

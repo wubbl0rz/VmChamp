@@ -82,6 +82,27 @@ type unattendedState struct {
 	// run a program ("FILE KEY" for config, "FILE" for a hook), as start and
 	// stop check them; without clone the machine can write them.
 	GitRisky []string `json:"git_risky"`
+	// Secrets: the host files the machine may ask to read (vmchamp
+	// secret), by name and comment, never their paths or contents; what
+	// it may read now without asking, and how many of its requests wait
+	// for the user.
+	Secrets secretsState `json:"secrets"`
+}
+
+type secretsState struct {
+	Names   []secretName  `json:"names"`
+	Grants  []secretGrant `json:"grants"`
+	Pending int           `json:"pending"`
+}
+
+type secretName struct {
+	Name    string `json:"name"`
+	Comment string `json:"comment"`
+}
+
+type secretGrant struct {
+	Name  string `json:"name"`
+	Until string `json:"until"` // RFC 3339, or "stop": until the machine stops
 }
 
 type newerState struct {
@@ -189,6 +210,7 @@ func stateOf(p *project.Project, home string, s *settings.Settings, m *engine.Ma
 			st.MadeByNewer = &newerState{By: newer.by, Kind: newer.kind, Rev: newer.rev, ThisRev: newer.own, Fix: newer.hint()}
 		}
 	}
+	st.Secrets = secretsOf(p)
 	st.SSH.Aliases = []string{runcfg.Alias(p.Name), runcfg.OpenAlias(p.Name)}
 	st.SSH.User = userOf(p, m)
 	st.SSH.Config = sshConfigPath(home, p.Name)
@@ -222,4 +244,25 @@ func stateOf(p *project.Project, home string, s *settings.Settings, m *engine.Ma
 		}
 	}
 	return st, nil
+}
+
+// secretsOf is p's secrets for unattended status.
+func secretsOf(p *project.Project) secretsState {
+	out := secretsState{Names: []secretName{}, Grants: []secretGrant{}}
+	if _, es, err := loadSecrets(p); err == nil {
+		for _, e := range es {
+			out.Names = append(out.Names, secretName{e.Name, e.Comment})
+		}
+	}
+	if st, ok := bridgeSecrets(p); ok {
+		for _, g := range st.Grants {
+			until := "stop"
+			if !g.Stop {
+				until = g.Until.Format(time.RFC3339)
+			}
+			out.Grants = append(out.Grants, secretGrant{g.Name, until})
+		}
+		out.Pending = len(st.Pending)
+	}
+	return out
 }

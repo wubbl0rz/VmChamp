@@ -70,6 +70,7 @@ func main() {
 		"filter":     filter,
 		"network":    network,
 		"features":   features,
+		"secret":     secretCmd,
 		"completion": completion,
 		"skill":      runSkill,
 		"unattended": unattended, // for programs: only its own help page

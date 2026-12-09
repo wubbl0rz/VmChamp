@@ -8,6 +8,22 @@ section after the version it tags).
 
 ### New
 
+- **`vmchamp-secret NAME`** in a machine reads a host file, such as a
+  token, only once you say yes: `GITHUB_TOKEN=$(vmchamp-secret gh-token) gh
+  release create v1`. You list the files per project by name with
+  **`vmchamp secret add NAME PATH --comment TEXT`** (`rm` takes one off,
+  `vmchamp secret` lists them and what is allowed now). The host asks in a
+  desktop notice with four buttons (once, 10 min, until the machine stops,
+  deny) and in **`vmchamp secret pending`** at a terminal, which shows all
+  open requests newest first; the first answer counts, none in 2 minutes is
+  a no. The machine names only the name, never a path; files in a project
+  dir, a machine's home or vmchamp's dirs, or reached through a symlink
+  there, are refused, as are files not your own or over 64 KiB. Each read is
+  in the bridge log, never its content; a read under an allowance shows a
+  notice. Tab completes the names with their comments in bash, zsh and fish
+  in the machine; `vmchamp unattended status` has a `secrets` field. The
+  guide's page `secret` says what it guards and what not. Machines are
+  replaced at the next start (machine revision 11).
 - **`vmchamp start --no`** and **`vmchamp scratch --no`** answer no to each
   question: the machine stays as it is (an old base, a newer base, an
   outdated machine), and start prints the command that would change it.

@@ -112,7 +112,7 @@ func compCommands() []compCommand {
 			c.args = slices.Sorted(maps.Keys(compShells))
 		}
 		switch u := pages[d.name].usage[0]; {
-		case d.name == "filter", d.name == "features":
+		case d.name == "filter", d.name == "features", d.name == "secret":
 			// Completed dynamically below.
 		case strings.HasSuffix(u, " [NAME | DIR]"), strings.HasSuffix(u, " [NAME | DIR]..."):
 			// stop takes a dir too, but only a machine can stop.
@@ -150,6 +150,9 @@ func compCommands() []compCommand {
 		}
 		if d.name == "move" {
 			c.dynamic = "internal complete move"
+		}
+		if d.name == "secret" {
+			c.dynamic = "internal complete secret"
 		}
 		cmds = append(cmds, c)
 	}
@@ -332,6 +335,9 @@ func commandFlags(name string) *flag.FlagSet {
 		return fl
 	case "features":
 		fl, _ := featuresFlags()
+		return fl
+	case "secret":
+		fl, _ := secretFlags()
 		return fl
 	case "skill":
 		fl, _ := skillFlags()

@@ -3,11 +3,13 @@ package plan
 import (
 	"encoding/base64"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
+	"github.com/wubbl0rz/VmChamp/internal/secret"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
@@ -29,6 +31,23 @@ const CopyCommand = "/usr/local/bin/vmchamp-copy"
 
 // NotifyCommand is vmchamp-notify, another link to vmchamp-open: a notice to the user.
 const NotifyCommand = "/usr/local/bin/vmchamp-notify"
+
+// SecretCommand is vmchamp-secret, another link to vmchamp-open: a host file
+// listed by name, read once the user says yes.
+const SecretCommand = "/usr/local/bin/vmchamp-secret"
+
+// SecretZsh and SecretFish complete vmchamp-secret in zsh (Debian's dir,
+// then Fedora's and Arch's) and fish; bash's is in OpenCompletion.
+var SecretZsh = []string{"/usr/share/zsh/vendor-completions/_vmchamp-secret", "/usr/share/zsh/site-functions/_vmchamp-secret"}
+
+const SecretFish = "/usr/share/fish/vendor_completions.d/vmchamp-secret.fish"
+
+// secretFirstWait is how many seconds vmchamp-secret waits for the host's
+// first answer (asking, or the content under a grant), secretWait for the
+// last: the user's time and some to spare.
+const secretFirstWait = 15
+
+var secretWait = int(bridge.SecretWait/time.Second) + 15
 
 // answerWait is how many seconds vmchamp-open waits for the host's answer.
 // copyAnswerWait outlasts the host's copy: both its waits, a second each
@@ -74,9 +93,12 @@ nobridge='no bridge, run vmchamp start on the host'
 # How many seconds send waits for the host's answer.
 aw=@ANSWERWAIT@
 
+# The exit status of die (vmchamp-secret's is 4).
+dcode=1
+
 die() {
 	printf '%s: %s\n' "$me" "$*" >&2
-	exit 1
+	exit "$dcode"
 }
 
 usage() {
@@ -229,6 +251,36 @@ the setting notify no the host shows nothing (on the host: vmchamp
 setup notify=no); it applies at once.
 
 The host must run the machine with vmchamp start.
+EOF
+}
+
+susage() {
+	cat <<'EOF'
+usage: vmchamp-secret [-q] NAME
+       vmchamp-secret --list
+
+Asks the user on the host to read the host file listed as NAME, and
+prints its content on stdout, byte for byte (at most @MAXSECRETKIB@ KiB).
+The user lists the files on the host (vmchamp secret add) and answers
+in a desktop notice or at a terminal there (vmchamp secret pending).
+It waits up to @SECRETWAIT@ seconds for the answer.
+
+Options:
+  --list      list the names with their comments, a line each
+  -q          print no line on stderr while it asks
+  -h, --help  show this help
+
+Examples:
+  GITHUB_TOKEN=$(vmchamp-secret gh-token) gh release create v1
+  vmchamp-secret --list
+
+Exit status: 0 the content is printed; 1 the user said no, nobody
+answered in time, or it asked again too soon after a no; 2 no such
+name, or a usage error; 3 nobody to ask on the host; 4 anything else.
+
+Once printed the content is in this machine: anything here can read
+it. Do not store it in files. The host must run the machine with
+vmchamp start.
 EOF
 }
 
@@ -696,6 +748,140 @@ gwrite() {
 	timeout 2 sh -c 'printf "\033]777;notify;%s;%s\033\\" "$1" "$2" > "$3"' sh "$ti" "$bo" "$1" 2>/dev/null
 }
 
+# sfail ends vmchamp-secret with status $1 and the message $2.
+sfail() {
+	printf '%s: %s\n' "$me" "$2" >&2
+	exit "$1"
+}
+
+# sline reads the next line of the host for vmchamp-secret from fd 3 (its
+# FIFO r.$$, held open), waiting at most $1 seconds, into l.
+sline() {
+	l=$(timeout "$1" sh -c 'IFS= read -r l <&3 && printf "%s\n" "$l"' 2>/dev/null)
+}
+
+# secret is vmchamp-secret: the host asks the user, and only on yes puts
+# the content into s.$$ (--secret-put), which goes to stdout.
+secret() {
+	quiet= list=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-h | --help)
+			susage
+			exit 0
+			;;
+		-q)
+			quiet=1
+			shift
+			;;
+		--list)
+			list=1
+			shift
+			;;
+		--)
+			shift
+			break
+			;;
+		-*)
+			susage >&2
+			sfail 2 "unknown option $1"
+			;;
+		*) break ;;
+		esac
+	done
+	dcode=4
+	if [ -n "$list" ]; then
+		[ $# -eq 0 ] || sfail 2 "--list takes no name"
+		nowait=1
+		connect
+		send "${prefix}secrets $$" || die "the host does not answer (is vmchamp on the host older?)"
+		failed "the host could not list them"
+		case $l in
+		"${prefix}done $$ ok") ;;
+		"${prefix}done $$ ok "*) printf '%s' "${l#"${prefix}done $$ ok "}" | base64 -d | tr -d '\000-\010\013-\037\177' ;;
+		*) die "the host gave no answer of the form" ;;
+		esac
+		exit 0
+	fi
+	[ $# -eq 1 ] || {
+		susage >&2
+		sfail 2 "give one NAME (vmchamp-secret --list lists them)"
+	}
+	name=$1
+	case $name in
+	[a-z0-9]*) ;;
+	*) sfail 2 "$name: a name is 1 to @MAXSECRETNAME@ of a-z, 0-9, '.', '_' and '-', starting with a letter or digit" ;;
+	esac
+	case $name in *[!a-z0-9._-]*) sfail 2 "$name: a name is 1 to @MAXSECRETNAME@ of a-z, 0-9, '.', '_' and '-', starting with a letter or digit" ;; esac
+	[ "${#name}" -le @MAXSECRETNAME@ ] || sfail 2 "$name: a name is at most @MAXSECRETNAME@ characters"
+	# What asks, as this machine says: the parent's command line. The
+	# host shows it as the machine's claim.
+	c=$(tr '\000' ' ' < "/proc/$PPID/cmdline" 2>/dev/null | head -c @MAXCLAIM@)
+	cl=-
+	[ -z "$c" ] || cl=$(printf '%s' "$c" | base64 | tr -d '\n')
+	[ -n "$cl" ] || cl=-
+	connect
+	sf=$dir/s.$$
+	trap 'rm -f -- "$r" "$sf"' EXIT
+	rm -f -- "$sf"
+	# Held open, so the host's answers never wait for a reader, and read
+	# a line at a time.
+	exec 3<>"$r" || die "cannot open $r"
+	timeout 2 sh -c 'printf "%s\n" "$1" > "$2"' sh "${prefix}secret $name $cl $$" "$fifo"
+	s=$?
+	[ "$s" -eq 124 ] && die "$nobridge (the bridge does not answer)"
+	[ "$s" -eq 0 ] || die "cannot write to $fifo"
+	sline @SECRETFIRST@
+	case $l in
+	"${prefix}done $$ asking "*)
+		w=${l#"${prefix}done $$ asking "}
+		ways=
+		case ,$w, in *,desktop,*) ways="a desktop notice" ;; *,notice,*) ways="a notice" ;; esac
+		case ,$w, in *,pending,*) ways="${ways:+$ways, }vmchamp secret pending" ;; esac
+		[ -n "$quiet" ] || printf '%s: asking the user on the host for %s (%s) ...\n' "$me" "$name" "${ways:-$w}" >&2
+		sline @SECRETWAIT@
+		;;
+	esac
+	case $l in
+	"${prefix}done $$ ok file")
+		{ [ -f "$sf" ] && mine "$sf"; } || die "the host said yes, but $sf is not there"
+		cat -- "$sf" || die "cannot read $sf"
+		exit 0
+		;;
+	"${prefix}done $$ no "*)
+		w=${l#"${prefix}done $$ no "}
+		why=${w%% *}
+		m=$(printf '%s' "${w#* }" | base64 -d 2>/dev/null | tr -d '[:cntrl:]')
+		m="$name: ${m:-$why}"
+		case $why in
+		denied | timeout) sfail 1 "$m" ;;
+		unknown) sfail 2 "$m (vmchamp-secret --list lists them)" ;;
+		nobody) sfail 3 "$m" ;;
+		*) sfail 4 "$m" ;;
+		esac
+		;;
+	"${prefix}done $$ err "*) failed "the host refused" ;;
+	'') die "the host does not answer (is vmchamp on the host older than vmchamp-secret?)" ;;
+	esac
+	die "the host gave no answer of the form"
+}
+
+# secretput writes stdin, the content for vmchamp-secret $1 that the host
+# sends, to s.$1, only while that vmchamp-secret waits (its r.$1).
+secretput() {
+	case $1 in '' | *[!0-9]*) die "$1: not an id" ;; esac
+	[ "${#1}" -le @MAXID@ ] || die "$1: not an id"
+	rundir
+	dirok || die "$nobridge"
+	{ [ -p "$dir/r.$1" ] && mine "$dir/r.$1"; } || die "no vmchamp-secret $1 waits"
+	f=$dir/s.$1
+	umask 077
+	{ rm -f -- "$f" "$f.t" && head -c @MAXSECRET1@ > "$f.t" && mv -f -- "$f.t" "$f"; } || {
+		rm -f -- "$f.t"
+		die "cannot write $f"
+	}
+}
+
 # copied prints, for the host, what vmchamp-copy $1 wants copied.
 copied() {
 	case $1 in '' | *[!0-9]*) die "$1: not an id" ;; esac
@@ -782,6 +968,8 @@ serve() {
 		;;
 	esac
 	{ rm -f -- "$fifo" && mkfifo -m 600 -- "$fifo"; } || die "cannot create $fifo"
+	# Contents for vmchamp-secret that nobody took.
+	rm -f -- "$dir"/s.*
 	exec 3<>"$fifo" || die "cannot open $fifo"
 	exec 4<&0
 	rd= wt=
@@ -816,6 +1004,9 @@ serve() {
 			"${prefix}notify "*)
 				case ${l#"$prefix"} in *[!A-Za-z0-9+/=\ -]*) continue ;; esac
 				;;
+			"${prefix}secret "* | "${prefix}secrets "*)
+				case ${l#"$prefix"} in *[!A-Za-z0-9+/=._\ -]*) continue ;; esac
+				;;
 			*) continue ;;
 			esac
 			printf '%s\n' "$l" || break
@@ -844,6 +1035,7 @@ serve() {
 [ "$me" != '@FORWARD@' ] || forward "$@"
 [ "$me" != '@COPY@' ] || copy "$@"
 [ "$me" != '@NOTIFY@' ] || notify "$@"
+[ "$me" != '@SECRET@' ] || secret "$@"
 case ${1-} in
 -h | --help)
 	usage
@@ -856,6 +1048,11 @@ case ${1-} in
 --copied)
 	[ $# -eq 2 ] || die "--copied takes an id"
 	copied "$2"
+	;;
+--secret-put)
+	[ $# -eq 2 ] || die "--secret-put takes an id"
+	secretput "$2"
+	exit 0
 	;;
 --)
 	shift
@@ -898,6 +1095,13 @@ func openScriptWaits(wait, bootWait, bootTime int) string {
 		"@FORWARD@", path.Base(ForwardCommand),
 		"@COPY@", path.Base(CopyCommand),
 		"@NOTIFY@", path.Base(NotifyCommand),
+		"@SECRET@", path.Base(SecretCommand),
+		"@SECRETWAIT@", strconv.Itoa(secretWait),
+		"@SECRETFIRST@", strconv.Itoa(secretFirstWait),
+		"@MAXSECRET1@", strconv.Itoa(secret.MaxSecret+1),
+		"@MAXSECRETKIB@", strconv.Itoa(secret.MaxSecret>>10),
+		"@MAXSECRETNAME@", strconv.Itoa(secret.MaxName),
+		"@MAXCLAIM@", strconv.Itoa(bridge.MaxClaimIn),
 		"@MAXNOTIFYIN@", strconv.Itoa(bridge.MaxNotifyIn),
 		"@MAXNOTIFYKIB@", strconv.Itoa(bridge.MaxNotifyIn>>10),
 		"@MAXLABELIN@", strconv.Itoa(bridge.MaxLabelIn),
@@ -1036,22 +1240,78 @@ _vmchamp_notify() {
 complete -o default -F _vmchamp_open @OPENERS@
 complete -F _vmchamp_copy @COPY@
 complete -F _vmchamp_notify @NOTIFY@
+_vmchamp_secret() {
+	local cur=${COMP_WORDS[COMP_CWORD]} n c w=0 i
+	local -a names=() comments=()
+	COMPREPLY=()
+	for i in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
+		[[ $i == -q ]] || return 0
+	done
+	if [[ $cur == -* ]]; then
+		COMPREPLY=($(compgen -W '-q --list --help' -- "$cur"))
+		return 0
+	fi
+	while IFS=$'\t' read -r n c; do
+		[[ -n $n && $n == "$cur"* ]] || continue
+		names+=("$n")
+		comments+=("$c")
+	done < <(timeout 2 vmchamp-secret --list </dev/null 2>/dev/null)
+	COMPREPLY=("${names[@]}")
+	# More than one: each with its comment (bash inserts no more than
+	# their common start); one alone, or in a menu completion, bare.
+	if ((${#names[@]} > 1)) && [[ $COMP_TYPE != 37 && $COMP_TYPE != 42 ]]; then
+		for n in "${names[@]}"; do ((${#n} > w)) && w=${#n}; done
+		for i in "${!names[@]}"; do
+			[[ -z ${comments[i]} ]] || printf -v 'COMPREPLY[i]' '%-*s  (%s)' "$w" "${names[i]}" "${comments[i]}"
+		done
+	fi
+	return 0
+}
+complete -F _vmchamp_secret @SECRET@
 `
 
 // openCompleted are the command names OpenCompletion completes.
-func openCompleted() (openers []string, copyCmd, notifyCmd string) {
+func openCompleted() (openers []string, copyCmd, notifyCmd, secretCmd string) {
 	openers = []string{path.Base(OpenCommand)}
 	for _, e := range bridge.Editors {
 		openers = append(openers, e.Command)
 	}
-	return openers, path.Base(CopyCommand), path.Base(NotifyCommand)
+	return openers, path.Base(CopyCommand), path.Base(NotifyCommand), path.Base(SecretCommand)
 }
 
 // openCompletionText is openCompletion with the commands' names.
 func openCompletionText() string {
-	openers, copyCmd, notifyCmd := openCompleted()
-	return strings.NewReplacer("@OPENERS@", strings.Join(openers, " "), "@COPY@", copyCmd, "@NOTIFY@", notifyCmd).Replace(openCompletion)
+	openers, copyCmd, notifyCmd, secretCmd := openCompleted()
+	return strings.NewReplacer("@OPENERS@", strings.Join(openers, " "), "@COPY@", copyCmd, "@NOTIFY@", notifyCmd, "@SECRET@", secretCmd).Replace(openCompletion)
 }
+
+// secretZsh completes vmchamp-secret in zsh: the names with their
+// comments, from the host at each Tab.
+const secretZsh = `#compdef vmchamp-secret
+# zsh completion of vmchamp-secret. Installed by vmchamp.
+local -a names opts
+local n c
+opts=('-q:print no line on stderr while it asks' '--list:list the names with their comments' '--help:show help')
+if [[ $PREFIX == -* ]]; then
+	_describe -t options option opts
+	return
+fi
+(( CURRENT == 2 )) || { (( CURRENT == 3 )) && [[ $words[2] == -q ]]; } || return 1
+while IFS=$'\t' read -r n c; do
+	[[ -n $n ]] && names+=("$n:$c")
+done < <(timeout 2 vmchamp-secret --list </dev/null 2>/dev/null)
+_describe -t secrets secret names
+`
+
+// secretFish completes vmchamp-secret in fish: --list's lines are
+// "name<TAB>comment", fish's own form.
+const secretFish = `# fish completion of vmchamp-secret. Installed by vmchamp.
+complete -c vmchamp-secret -f
+complete -c vmchamp-secret -s q -d 'print no line on stderr while it asks'
+complete -c vmchamp-secret -l list -d 'list the names with their comments'
+complete -c vmchamp-secret -s h -l help -d 'show help'
+complete -c vmchamp-secret -a '(timeout 2 vmchamp-secret --list </dev/null 2>/dev/null)'
+`
 
 // openStep installs vmchamp-open, its symlinks and completions.
 func openStep() string {
@@ -1062,6 +1322,7 @@ func openStep() string {
 	links += "; ln -sf " + path.Base(OpenCommand) + " " + ForwardCommand
 	links += "; ln -sf " + path.Base(OpenCommand) + " " + CopyCommand
 	links += "; ln -sf " + path.Base(OpenCommand) + " " + NotifyCommand
+	links += "; ln -sf " + path.Base(OpenCommand) + " " + SecretCommand
 	return "RUN set -e; umask 022; " + stepMark("vmchamp-open") +
 		"; printf '%s' " + shq.Quote(base64.StdEncoding.EncodeToString([]byte(openScriptText()))) + " | base64 -d > " + OpenCommand +
 		"; chown root:root " + OpenCommand + "; chmod 755 " + OpenCommand + links +
@@ -1074,9 +1335,18 @@ func openStep() string {
 func openCompletionStep() string {
 	s := "; printf '%s' " + shq.Quote(base64.StdEncoding.EncodeToString([]byte(openCompletionText()))) + " | base64 -d > " + OpenCompletion +
 		"; chmod 644 " + OpenCompletion
-	openers, copyCmd, notifyCmd := openCompleted()
-	for _, n := range append(openers[1:], copyCmd, notifyCmd) {
+	openers, copyCmd, notifyCmd, secretCmd := openCompleted()
+	for _, n := range append(openers[1:], copyCmd, notifyCmd, secretCmd) {
 		s += "; ln -sf " + path.Base(OpenCompletion) + " " + path.Join(path.Dir(OpenCompletion), n)
+	}
+	// zsh and fish files even where no shell reads them: a few hundred
+	// bytes.
+	for _, f := range append(slices.Clone(SecretZsh), SecretFish) {
+		text := secretZsh
+		if f == SecretFish {
+			text = secretFish
+		}
+		s += "; mkdir -p " + path.Dir(f) + "; printf '%s' " + shq.Quote(base64.StdEncoding.EncodeToString([]byte(text))) + " | base64 -d > " + f + "; chmod 644 " + f
 	}
 	return s
 }
