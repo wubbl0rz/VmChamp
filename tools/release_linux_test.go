@@ -107,13 +107,13 @@ outer:
 			want = "go" + v
 		}
 	}
-	// go build -o <file> writes a fake binary, which prints its
-	// "completion <shell>".
+	// go build -o <file> writes a fake binary, which prints the vmchamp
+	// its completion runs (itself, or that of --path) and its args.
 	s.fake("go", `#!/bin/sh
 if [ "$1" = build ]; then
 	while [ $# -gt 0 ]; do
 		if [ "$1" = -o ]; then
-			printf '#!/bin/sh\necho "$*"\n' >"$2"
+			printf '#!/bin/sh\nexe=$0\nif [ "$1 $2" = "completion --path" ]; then exe=$3; shift 3; set -- completion "$@"; fi\necho "$exe $*"\n' >"$2"
 			chmod 755 "$2"
 		fi
 		shift
@@ -157,8 +157,11 @@ while [ $# -gt 0 ]; do
 done
 [ -f "$f" ] || { echo "fake nfpm: no config $f" >&2; exit 1; }
 for x in vmchamp LICENSE THIRD-PARTY.md THIRD-PARTY-GO.txt; do [ -s $x ] || { echo "fake nfpm: no $x" >&2; exit 1; }; done
-grep -qx 'completion bash' vmchamp.bash && grep -qx 'completion zsh' _vmchamp && grep -qx 'completion fish' vmchamp.fish ||
-	{ echo 'fake nfpm: no completions' >&2; exit 1; }
+grep -qx '/usr/bin/vmchamp completion bash' vmchamp.bash && grep -qx '/usr/bin/vmchamp completion zsh' _vmchamp &&
+	grep -qx '/usr/bin/vmchamp completion fish' vmchamp.fish ||
+	{ echo 'fake nfpm: no completions running /usr/bin/vmchamp' >&2; exit 1; }
+! grep -qF -e "$PWD" -e .packages vmchamp.bash _vmchamp vmchamp.fish ||
+	{ echo 'fake nfpm: a completion names the build path' >&2; exit 1; }
 echo "$p $VMCHAMP_VERSION" >"$o"
 `)
 	// curl: -o <file> gets FAKE_CURL_BODY; else it fails (GitHub's latest).

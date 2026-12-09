@@ -597,6 +597,8 @@ cp THIRD-PARTY-GO.txt "$out/"
 # completions it prints and the licence files. The version inside is
 # dpkg's and rpm's (0.1.0-beta.2: 0.1.0~beta.2, older than 0.1.0); the
 # file names keep the release's, as GitHub changes a "~" in an asset name.
+# The completions run the packaged /usr/bin/vmchamp (--path), not the
+# binary in the staging folder that prints them.
 deb=vmchamp_${version}_$arch.deb
 rpm=vmchamp-$version-1.x86_64.rpm
 stage=$out/.packages
@@ -604,9 +606,9 @@ nfpm_yaml=$(pwd)/tools/nfpm.yaml
 rm -rf "$stage"
 mkdir -p "$stage"
 cp "$out/vmchamp-linux-$arch" "$stage/vmchamp"
-"$stage/vmchamp" completion bash >"$stage/vmchamp.bash"
-"$stage/vmchamp" completion zsh >"$stage/_vmchamp"
-"$stage/vmchamp" completion fish >"$stage/vmchamp.fish"
+"$stage/vmchamp" completion --path /usr/bin/vmchamp bash >"$stage/vmchamp.bash"
+"$stage/vmchamp" completion --path /usr/bin/vmchamp zsh >"$stage/_vmchamp"
+"$stage/vmchamp" completion --path /usr/bin/vmchamp fish >"$stage/vmchamp.fish"
 cp LICENSE THIRD-PARTY.md THIRD-PARTY-GO.txt "$stage/"
 (cd "$stage" && VMCHAMP_VERSION=$version nfpm package -f "$nfpm_yaml" -p deb -t "../$deb" &&
 	VMCHAMP_VERSION=$version nfpm package -f "$nfpm_yaml" -p rpm -t "../$rpm") >"$out/nfpm.log" 2>&1 ||

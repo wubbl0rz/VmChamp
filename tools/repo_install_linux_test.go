@@ -162,9 +162,11 @@ func TestRepoInstall(t *testing.T) {
 		return "set -e; sudo() { \"$@\"; }; " + yes + "\n" + steps + `
 vmchamp --version
 for f in /usr/share/bash-completion/completions/vmchamp /usr/share/fish/vendor_completions.d/vmchamp.fish ` + zsh + `; do
-	grep -q vmchamp "$f" || { echo "no completion $f"; exit 1; }
+	grep -qF /usr/bin/vmchamp "$f" || { echo "$f does not run /usr/bin/vmchamp"; exit 1; }
+	! grep -qF stage- "$f" || { echo "$f names the build path"; exit 1; }
 done
 grep -q 'complete -F' /usr/share/bash-completion/completions/vmchamp
+bash -c '. /usr/share/bash-completion/completions/vmchamp && complete -p vmchamp'
 if vmchamp self upgrade >/tmp/refusal 2>&1; then echo 'self upgrade went through'; exit 1; else echo "self upgrade: exit $?"; fi
 cat /tmp/refusal
 `

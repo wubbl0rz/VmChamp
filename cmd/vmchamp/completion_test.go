@@ -244,6 +244,8 @@ func TestCompletionErrors(t *testing.T) {
 		{[]string{"completion", "tcsh"}, `error: unknown shell "tcsh", one of bash, fish, zsh`},
 		{[]string{"completion", "bash", "zsh"}, `error: unexpected arguments ["zsh"]`},
 		{[]string{"completion", "--x", "bash"}, "error: unknown option --x"},
+		{[]string{"completion", "--path", "vmchamp", "bash"}, `error: --path "vmchamp" is not absolute`},
+		{[]string{"completion", "--install", "--path", "/usr/bin/vmchamp", "bash"}, "error: --path only when printing a script"},
 	} {
 		stdout, stderr, code := runMain(t, tc.args...)
 		if code != 2 || !strings.Contains(stderr, tc.want) || stdout != "" {
@@ -285,6 +287,32 @@ func TestCompletionScripts(t *testing.T) {
 		_, stderr, code := runMain(t, "completion", shell)
 		if code != 0 || stderr != "" {
 			t.Errorf("completion %s: exit %d, stderr %q", shell, code, stderr)
+		}
+	}
+}
+
+// TestCompletionPath: completion --path makes the scripts run that vmchamp
+// (a package's /usr/bin/vmchamp), not the one that printed them.
+func TestCompletionPath(t *testing.T) {
+	const path = "/opt/pkg/vmchamp"
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		with, stderr, code := runMain(t, "completion", "--path", path, shell)
+		if code != 0 || stderr != "" {
+			t.Fatalf("completion --path %s: exit %d, stderr %q", shell, code, stderr)
+		}
+		if !strings.Contains(with, path) {
+			t.Errorf("completion --path %s: the script does not run %s:\n%s", shell, path, with)
+		}
+		if strings.Contains(with, exe) {
+			t.Errorf("completion --path %s: the script still names %s", shell, exe)
+		}
+		without, _, _ := runMain(t, "completion", shell)
+		if strings.Contains(without, path) {
+			t.Errorf("completion %s names %s without --path", shell, path)
 		}
 	}
 }

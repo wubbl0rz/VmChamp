@@ -23,6 +23,9 @@ section after the version it tags).
   the newest three, signed with a key of their own; the install steps are
   on its page. `vmchamp self upgrade` leaves a vmchamp from these packages
   alone and names the apt or dnf command that updates it.
+- **`vmchamp completion --path FILE`** prints a script that runs the
+  vmchamp at `FILE` (absolute) instead of the one printing it; the .deb
+  and .rpm completions run `/usr/bin/vmchamp`, not the build path.
 
 ### Changed
 

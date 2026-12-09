@@ -13,6 +13,7 @@ Set up shell completion for bash, zsh or fish, or print its script.
 
 Options:
   --install    install it for $SHELL, or for SHELL
+  --path FILE  the script runs the vmchamp at FILE (absolute)
   --uninstall  remove what --install installed
   -h, --help   show this help
 
@@ -43,6 +44,10 @@ source <(vmchamp completion bash)      # ~/.bashrc
 source <(vmchamp completion zsh)       # ~/.zshrc, after compinit
 vmchamp completion fish | source       # ~/.config/fish/config.fish
 ```
+
+A printed script runs the vmchamp that printed it. `--path FILE` names
+another one, an absolute path: the .deb and .rpm packages carry scripts
+printed with `--path /usr/bin/vmchamp`.
 
 It completes commands, options, machine names, directories, `self config` keys
 and values, feature names, and network rules word by word with their numbers.

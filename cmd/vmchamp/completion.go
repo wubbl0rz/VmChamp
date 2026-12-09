@@ -56,8 +56,9 @@ var featuresSubDescs = map[string]string{
 	"test":   "install it in throwaway layers on each Linux",
 }
 
-// compExe is the vmchamp that printed the scripts, so completion works when
-// vmchamp is not on PATH; a var for tests.
+// compExe is the vmchamp the scripts run: the one that printed them, so
+// completion works when vmchamp is not on PATH, or completion --path (a
+// package built elsewhere names where it installs vmchamp); a var for tests.
 var compExe = func() string {
 	if exe, err := os.Executable(); err == nil {
 		return exe
@@ -342,7 +343,7 @@ func commandFlags(name string) *flag.FlagSet {
 		_, fl := forkFlags()
 		return fl
 	case "completion":
-		fl, _, _ := completionFlags()
+		fl, _, _, _ := completionFlags()
 		return fl
 	case "self":
 		// The union of its subcommands' flags.
@@ -359,21 +360,26 @@ func commandFlags(name string) *flag.FlagSet {
 	return newFlags(name)
 }
 
-func completionFlags() (fl *flag.FlagSet, install, uninstall *bool) {
+func completionFlags() (fl *flag.FlagSet, install, uninstall *bool, path *string) {
 	fl = newFlags("completion")
 	install = fl.Bool("install", false, "install it for $SHELL, or for SHELL")
 	uninstall = fl.Bool("uninstall", false, "remove what --install installed")
-	return fl, install, uninstall
+	path = fl.String("path", "", "the script runs the vmchamp at `FILE` (absolute)")
+	return fl, install, uninstall, path
 }
 
 // completion prints, installs or uninstalls the script for a shell.
 func completion(ctx context.Context, args []string) error {
-	fl, install, uninstall := completionFlags()
+	fl, install, uninstall, path := completionFlags()
 	args = parseInterspersed(fl, args)
 	shells := strings.Join(slices.Sorted(maps.Keys(compShells)), ", ")
 	switch {
 	case *install && *uninstall:
 		commandError(fl.Name(), "--install or --uninstall, not both")
+	case *path != "" && (*install || *uninstall):
+		commandError(fl.Name(), "--path only when printing a script, not with --install or --uninstall")
+	case *path != "" && !filepath.IsAbs(*path):
+		commandError(fl.Name(), "--path %q is not absolute (e.g. /usr/bin/vmchamp)", *path)
 	case len(args) == 0 && !*install && !*uninstall:
 		commandError(fl.Name(), "which shell? One of %s", shells)
 	case len(args) > 1:
@@ -402,6 +408,9 @@ func completion(ctx context.Context, args []string) error {
 			return compInstall(ctx, os.Stdout, home, shell)
 		}
 		return compUninstall(ctx, os.Stdout, home, shell)
+	}
+	if *path != "" {
+		compExe = filepath.Clean(*path)
 	}
 	return gen(os.Stdout, compCommands())
 }

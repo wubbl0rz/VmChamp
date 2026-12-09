@@ -140,7 +140,7 @@ func (b *repoBox) release(t *testing.T, v string, local bool, key string) {
 		// As tools/release.sh stages it.
 		runIn(t, stage, nil, "cp", bin, "vmchamp")
 		for sh, f := range map[string]string{"bash": "vmchamp.bash", "zsh": "_vmchamp", "fish": "vmchamp.fish"} {
-			write(t, filepath.Join(stage, f), runIn(t, stage, nil, "./vmchamp", "completion", sh), 0o644)
+			write(t, filepath.Join(stage, f), runIn(t, stage, nil, "./vmchamp", "completion", "--path", "/usr/bin/vmchamp", sh), 0o644)
 		}
 	}
 	conf, _ := filepath.Abs("nfpm.yaml")
