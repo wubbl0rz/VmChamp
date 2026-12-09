@@ -1,0 +1,53 @@
+# Maintainer: wubbl0rz <30373916+wubbl0rz@users.noreply.github.com>
+#
+# Written by tools/aur.sh in https://github.com/wubbl0rz/VmChamp from
+# tools/aur/vmchamp-bin.PKGBUILD: the sums are those of the release's
+# SHA256SUMS, checked with its minisign 2 signature against the release
+# key compiled into vmchamp; the licence files are the release tag's.
+
+pkgname=vmchamp-bin
+_tag=@TAG@
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc='Sandboxed VMs and containers for projects, tests and AI agents (QEMU embedded)'
+arch=('x86_64')
+url='https://github.com/wubbl0rz/VmChamp'
+license=('GPL-3.0-only')
+optdepends=('docker: container machines'
+            'podman: container machines (rootless)')
+provides=("vmchamp=${pkgver}")
+conflicts=('vmchamp')
+# A static Go binary: nothing to strip, no debug package.
+options=('!strip' '!debug')
+_licences=(@LICENCES@)
+source=("vmchamp-${pkgver}::${url}/releases/download/${_tag}/vmchamp-linux-amd64"
+        @SOURCES@)
+sha256sums=('@BINSUM@'
+            @SUMS@)
+
+package() {
+  install -Dm755 "vmchamp-${pkgver}" "${pkgdir}/usr/bin/vmchamp"
+
+  # The scripts call the vmchamp that printed them by its path: the
+  # installed one, not the one in ${pkgdir}.
+  local vmchamp="${pkgdir}/usr/bin/vmchamp" shell file
+  for shell in bash zsh fish; do
+    case ${shell} in
+      bash) file=/usr/share/bash-completion/completions/vmchamp ;;
+      zsh) file=/usr/share/zsh/site-functions/_vmchamp ;;
+      fish) file=/usr/share/fish/vendor_completions.d/vmchamp.fish ;;
+    esac
+    install -dm755 "${pkgdir}${file%/*}"
+    "${vmchamp}" completion "${shell}" >"${pkgdir}${file}"
+    sed -i "s|${vmchamp}|/usr/bin/vmchamp|g" "${pkgdir}${file}"
+    if grep -qF "${pkgdir}" "${pkgdir}${file}"; then
+      echo "${file} still names ${pkgdir}" >&2
+      return 1
+    fi
+  done
+
+  local f
+  for f in "${_licences[@]}"; do
+    install -Dm644 "${f}-${pkgver}" "${pkgdir}/usr/share/licenses/vmchamp/${f}"
+  done
+}

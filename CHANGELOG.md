@@ -58,6 +58,10 @@ section after the version it tags).
   `archlinux.vim` on Arch and CachyOS) instead of a `~/.vimrc` for new
   homes; a `~/.vimrc` can still change each. New and rebuilt machines
   get it.
+- `vmchamp self upgrade` on Arch names the right update: for the AUR
+  packages vmchamp-bin and vmchamp-git your AUR helper (`yay -Syu`, with
+  `--devel` for -git) or `makepkg -si`, for a repository package
+  `sudo pacman -Syu` (it said "update it with pacman").
 
 ### Fixed
 
@@ -69,6 +73,11 @@ section after the version it tags).
 
 ### Internal
 
+- **AUR packages** vmchamp-bin and vmchamp-git, replacing the old ones:
+  `tools/aur.sh <version>` writes their PKGBUILD and .SRCINFO into
+  build/aur/ from tools/aur/ (vmchamp-bin's sums from the release's
+  minisign-verified SHA256SUMS; pkgver 0.1.0beta.2 for 0.1.0-beta.2) and
+  prints the commands to push them.
 - The e2e hardening test checks setuid with `stat`, so it passes on SELinux
   hosts too (`ls -l` adds a `.` there); checked on Podman 6.2 on Fedora 45.
 - `tools/release.sh` keeps no signing key: right before signing it waits
