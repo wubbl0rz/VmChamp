@@ -28,42 +28,18 @@ func Rows(s *Settings, h Host) []ui.Row {
 	preset := func() int {
 		return slices.IndexFunc(ps, func(p Preset) bool { return p.CPUs == s.CPUs && p.MemMiB == s.MemMiB })
 	}
-	// Typed on either row: a Linux's name, or a family's for its first.
-	setDistro := func(a string) error {
-		if i := slices.IndexFunc(fs, func(f family) bool { return f.name == a }); i >= 0 {
-			s.Distro = fs[i].ds[0].Name
-			s.dropMisfitFeatures(h)
-			return nil
-		}
-		d, err := distroNamed(a)
-		if err == nil {
-			s.Distro = d.Name
-			s.dropMisfitFeatures(h)
-		}
-		return err
-	}
 	backend := ui.Row{
 		Label: "backend", Value: func() string { return s.Backend },
 		Note:   func() string { return backendNotes[s.Backend] },
 		Values: func() []string { return h.Backends() },
 	}
 	if bs := h.Backends(); len(bs) > 1 {
-		backend.TypeHelp = strings.Join(bs, " or ")
 		backend.Move = func(d int) {
 			s.Backend = bs[stop(slices.Index(bs, s.Backend), d, len(bs))]
 			s.fixNetwork(h.Vsock)
 			s.dropMisfitFeatures(h)
 		}
 		backend.Ends = func() (bool, bool) { return at(slices.Index(bs, s.Backend), len(bs)) }
-		backend.Set = func(a string) error {
-			b, err := parseBackend(h, a)
-			if err == nil {
-				s.Backend = b
-				s.fixNetwork(h.Vsock)
-				s.dropMisfitFeatures(h)
-			}
-			return err
-		}
 	} else if h.NoMachines() {
 		backend.Note = func() string { return "this host can run no machines: no container engine, no VMs" + noVMsWhy(h) }
 	} else {
@@ -89,18 +65,15 @@ func Rows(s *Settings, h Host) []ui.Row {
 				}
 				return s.Distro
 			},
-			TypeHelp: linuxHelp,
 			// Another family starts at its first version.
 			Move: func(d int) {
 				s.Distro = fs[stop(fam(), d, len(fs))].ds[0].Name
 				s.dropMisfitFeatures(h)
 			},
 			Ends: func() (bool, bool) { return at(fam(), len(fs)) },
-			Set:  setDistro,
 		},
 		{
 			Label: "version", Value: func() string { return s.Linux().Title },
-			TypeHelp: linuxHelp,
 			Move: func(d int) {
 				i := fam()
 				if i < 0 {
@@ -119,7 +92,6 @@ func Rows(s *Settings, h Host) []ui.Row {
 				ds := fs[i].ds
 				return at(slices.IndexFunc(ds, func(x *plan.Distro) bool { return x.Name == s.Distro }), len(ds))
 			},
-			Set: setDistro,
 		},
 		{
 			Label: "size",
@@ -170,10 +142,6 @@ func Rows(s *Settings, h Host) []ui.Row {
 		{
 			Label: "network", Value: func() string { return s.Network },
 			Values: func() []string { return engine.Caps{}.Networks(true) },
-			TypeHelp: func() string {
-				ns := engine.CapsOf(s.Backend).Networks(h.Vsock)
-				return strings.Join(ns[:len(ns)-1], ", ") + " or " + ns[len(ns)-1]
-			}(),
 			Note: func() string {
 				return cmp.Or(engine.ClosedNeeds(s.Backend, h.Vsock), networkNotes[s.Network])
 			},
@@ -184,13 +152,6 @@ func Rows(s *Settings, h Host) []ui.Row {
 			Ends: func() (bool, bool) {
 				ns := engine.CapsOf(s.Backend).Networks(h.Vsock)
 				return at(slices.Index(ns, s.Network), len(ns))
-			},
-			Set: func(a string) error {
-				n, err := parseNetwork(s.Backend, h.Vsock, a)
-				if err == nil {
-					s.Network = n
-				}
-				return err
 			},
 		},
 		{
@@ -234,9 +195,8 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 	rows := []ui.Row{
 		{
 			Label: "cpus", Value: func() string { return strconv.Itoa(s.CPUs) },
-			Note:     func() string { return fmt.Sprintf("host: %d", h.CPUs) },
-			TypeHelp: cpusHelp(h),
-			Values:   func() []string { return []string{strconv.Itoa(max(h.CPUs, 99))} },
+			Note:   func() string { return fmt.Sprintf("host: %d", h.CPUs) },
+			Values: func() []string { return []string{strconv.Itoa(max(h.CPUs, 99))} },
 			Move: func(d int) {
 				s.CPUs = max(s.CPUs+cmp.Or(d, 1), 1)
 				if h.CPUs > 0 {
@@ -244,7 +204,6 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				}
 			},
 			Ends:   func() (bool, bool) { return s.CPUs <= 1, h.CPUs > 0 && s.CPUs >= h.CPUs },
-			Set:    setInt(&s.CPUs, cpusParser(h)),
 			Hidden: lacks(s, engine.SizeCPUs),
 		},
 		{
@@ -255,7 +214,6 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				}
 				return "host: " + hostMem(h)
 			},
-			TypeHelp: memFormHelp(h),
 			// The widest below 2 GiB (256 MiB steps) and the most.
 			Values: func() []string { return []string{FormatMem(1792), FormatMem(cmp.Or(MemCap(h), 1024*1024))} },
 			Move: func(d int) {
@@ -274,18 +232,15 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				c := MemCap(h)
 				return s.MemMiB <= minMemMiB, c > 0 && s.MemMiB >= c
 			},
-			Set:    setInt(&s.MemMiB, memParser(h)),
 			Hidden: lacks(s, engine.SizeMemory),
 		},
 		{
 			Label: "disk", Value: func() string { return strconv.Itoa(s.DiskGiB) + " GiB" },
-			Note:     func() string { return "grows only" },
-			TypeHelp: diskHelp,
-			Values:   func() []string { return []string{strconv.Itoa(MaxDiskGiB) + " GiB"} },
-			Move:     func(d int) { s.DiskGiB = min(max(next(s.DiskGiB, 5, cmp.Or(d, 1)), minDiskGiB), MaxDiskGiB) },
-			Ends:     func() (bool, bool) { return s.DiskGiB <= minDiskGiB, s.DiskGiB >= MaxDiskGiB },
-			Set:      setInt(&s.DiskGiB, parseDisk),
-			Hidden:   lacks(s, engine.SizeDisk),
+			Note:   func() string { return "grows only" },
+			Values: func() []string { return []string{strconv.Itoa(MaxDiskGiB) + " GiB"} },
+			Move:   func(d int) { s.DiskGiB = min(max(next(s.DiskGiB, 5, cmp.Or(d, 1)), minDiskGiB), MaxDiskGiB) },
+			Ends:   func() (bool, bool) { return s.DiskGiB <= minDiskGiB, s.DiskGiB >= MaxDiskGiB },
+			Hidden: lacks(s, engine.SizeDisk),
 		},
 	}
 	if h.GitName != "" && h.GitEmail != "" {
@@ -329,7 +284,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 		},
 		clone,
 		ui.Row{
-			Label: "clipboard", Value: func() string { return s.Clipboard.String() }, TypeHelp: "yes, quiet or no",
+			Label: "clipboard", Value: func() string { return s.Clipboard.String() },
 			Values: func() []string {
 				var vs []string
 				for _, c := range Clipboards {
@@ -342,26 +297,12 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				s.Clipboard = Clipboards[stop(slices.Index(Clipboards, s.Clipboard), d, len(Clipboards))]
 			},
 			Ends: func() (bool, bool) { return at(slices.Index(Clipboards, s.Clipboard), len(Clipboards)) },
-			Set: func(a string) error {
-				c, err := ParseClipboard(strings.ToLower(strings.TrimSpace(a)))
-				if err == nil {
-					s.Clipboard = c
-				}
-				return err
-			},
 		},
 		ui.Row{
-			Label: "notify", Value: func() string { return yesNo(!s.NoNotify) }, Values: yesNoValues, TypeHelp: "yes or no",
+			Label: "notify", Value: func() string { return yesNo(!s.NoNotify) }, Values: yesNoValues,
 			Note: func() string { return pick(!s.NoNotify, "notices on this host", "no notices here") },
 			Move: func(d int) { s.NoNotify = !toggle(!s.NoNotify, d) },
 			Ends: func() (bool, bool) { return yesNoEnds(!s.NoNotify) },
-			Set: func(a string) error {
-				on, err := ParseNotify(strings.ToLower(strings.TrimSpace(a)))
-				if err == nil {
-					s.NoNotify = !on
-				}
-				return err
-			},
 		})
 }
 
@@ -476,7 +417,6 @@ func featureRows(s *Settings, h Host) []ui.Row {
 	if len(cs) == 0 {
 		return nil
 	}
-	set := func(a string) error { return s.setFeatures(h, a) }
 	kinds := []struct {
 		heading string
 		of      func(FeatureChoice) bool
@@ -506,12 +446,10 @@ func featureRows(s *Settings, h Host) []ui.Row {
 		}
 	}
 	return []ui.Row{{
-		Label:    "features",
-		Value:    func() string { return cmp.Or(strings.Join(s.FeatureNames(), " "), "none") },
-		Note:     func() string { return fmt.Sprintf("%d of %d", len(s.FeatureNames()), len(cs)) },
-		TypeHelp: "all the features at once, as docker build, or none",
-		Set:      set,
-		Sub:      sub,
+		Label: "features",
+		Value: func() string { return cmp.Or(strings.Join(s.FeatureNames(), " "), "none") },
+		Note:  func() string { return fmt.Sprintf("%d of %d", len(s.FeatureNames()), len(cs)) },
+		Sub:   sub,
 	}}
 }
 

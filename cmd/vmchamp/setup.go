@@ -424,9 +424,18 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		// No defaults: backend, network, ... are the user's choice.
 		return nil, noSettingsError(p)
 	}
-	s, _, err = runSetup(ctx, p, nil, nil, nil)
+	// start goes on after the form: its buttons are Save and start or
+	// Save, which ends start there (errSavedOnly).
+	s, c, err := runSetup(ctx, p, nil, nil, func(*settings.Settings) (offer, string) { return offerStart, "" })
+	if err == nil && c == choiceSave {
+		return nil, errSavedOnly
+	}
 	return s, err
 }
+
+// errSavedOnly ends start (and scratch) with exit code 0: the first setup
+// was saved with Save, not Save and start.
+var errSavedOnly = errors.New("saved, not started")
 
 // setupNeedsTerminal is setup's error without a terminal: settings then
 // come as KEY=VALUE.

@@ -166,20 +166,6 @@ func engineRow(s *Settings, h Host) ui.Row {
 			s.pickEngine(opts, stop(engineAt(opts, s.EngineHost), d, len(opts)), h)
 		}
 		r.Ends = func() (bool, bool) { return at(engineAt(opts, s.EngineHost), len(opts)) }
-		var names []string
-		for _, o := range opts {
-			if o.Kind != "" && !slices.Contains(names, o.Kind) {
-				names = append(names, o.Kind)
-			}
-		}
-		r.TypeHelp = "an engine's address or its kind: " + strings.Join(names, ", ")
-		r.Set = func(a string) error {
-			i, err := parseEngine(opts, a)
-			if err == nil {
-				s.pickEngine(opts, i, h)
-			}
-			return err
-		}
 	}
 	return r
 }
