@@ -579,7 +579,7 @@ echo "    d=\$(mktemp -d) && scp -r $via:$abs \"\$d/\" && (cd \"\$d/$tag\" && gh
 if [ -z "$no_repo" ]; then
 	echo "the apt and dnf repos: GitHub Pages publishes vmchamp-repo-$tag.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)"
 fi
-echo "the AUR, after gh release create, on your machine (your AUR ssh key stays there; scp from $via; test first: makepkg -si and namcap):"
+echo "the AUR, after gh release create, on your machine (your AUR ssh key stays there; scp from $via; makepkg, pacman -U and namcap: TestAurInstall):"
 for p in vmchamp-bin; do
 	echo "  d=\$(mktemp -d) && git clone ssh://aur@aur.archlinux.org/$p.git \"\$d\" && scp $via:$abs/aur/$p/PKGBUILD $via:$abs/aur/$p/.SRCINFO \"\$d/\" && git -C \"\$d\" add PKGBUILD .SRCINFO && git -C \"\$d\" commit -m 'vmchamp $version' && git -C \"\$d\" push && rm -rf \"\$d\""
 done
