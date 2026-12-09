@@ -80,8 +80,8 @@ section after the version it tags).
   homes; a `~/.vimrc` can still change each. New and rebuilt machines
   get it.
 - `vmchamp self upgrade` on Arch names the right update: for the AUR
-  packages vmchamp-bin and vmchamp-git your AUR helper (`yay -Syu`, with
-  `--devel` for -git) or `makepkg -si`, for a repository package
+  package vmchamp-bin your AUR helper (`yay -Syu`, `paru -Syu`) or
+  `makepkg -si`, for a repository package
   `sudo pacman -Syu` (it said "update it with pacman").
 
 ### Fixed
@@ -97,23 +97,32 @@ section after the version it tags).
 - The virtiofsd probe, cut short (Ctrl+C), reports the cancel instead of
   what virtiofsd said meanwhile, and kills its whole session; this made
   TestProbeVirtiofsdCancelled flaky under load (5 of 300 before, 0 after).
-- **AUR packages** vmchamp-bin and vmchamp-git, replacing the old ones:
-  `tools/aur.sh <version>` writes their PKGBUILD and .SRCINFO into
-  build/aur/ from tools/aur/ (vmchamp-bin's sums from the release's
-  minisign-verified SHA256SUMS; pkgver 0.1.0beta.2 for 0.1.0-beta.2) and
-  prints the commands to push them.
+- **AUR package** vmchamp-bin, replacing the old one (pkgver 0.1.0beta.2
+  for 0.1.0-beta.2): each release writes its PKGBUILD and .SRCINFO
+  (`build/release/vX/aur/`) and prints the commands to push them.
+  vmchamp-git is dropped: the AUR has vmchamp-bin only.
 - The e2e hardening test checks setuid with `stat`, so it passes on SELinux
   hosts too (`ls -l` adds a `.` there); checked on Podman 6.2 on Fedora 45.
-- `tools/release.sh` keeps no signing key: right before signing it waits
-  for a copy in RAM (`$XDG_RUNTIME_DIR/vmchamp-release/minisign.key`,
-  tmpfs) and deletes it right after and on every exit;
-  `VMCHAMP_RELEASE_SECKEY` is gone.
-- `tools/release.sh` makes the .deb and the .rpm with nfpm
-  (`tools/nfpm.yaml`; nfpm from mise). `tools/repo.sh` makes the apt and
-  dnf repos as a site for GitHub Pages (`build/pages`) from the newest
-  three releases, each checked with the release key; the repo key
-  (OpenPGP, `tools/repo-key.pub.asc`) is waited for in RAM like the
-  release key and deleted right after signing.
+- **Releases are built by one multi-stage Dockerfile**,
+  `tools/release/Dockerfile`, with the tag as the context (`git archive`):
+  the vmassets bundle (the recorded one; built only for a new record:
+  the qemu-static stages live there now, `tools/qemu-static/build.sh`
+  builds its target `qemu-static`), the sources tarball, the binary, the
+  .deb and .rpm (nfpm pinned by sha256 in the Dockerfile), SHA256SUMS
+  and the AUR files (`tools/aur.sh` in an archlinux stage, the sums from
+  the same build); every step without a download runs without network,
+  every download is checked (ADD --checksum, signed apt and apk, git
+  commits, Cargo.lock, go.sum, QEMU's signature). The workvm needs only
+  git, docker with buildx and curl: no nfpm, createrepo-c, rpm or
+  apt-utils there, no minisign anywhere. `tools/release.sh` prints the
+  minisign commands for your own machine (in the project folder, or over
+  ssh through `VMCHAMP_RELEASE_VIA`), waits for `SHA256SUMS.minisig2` and
+  checks it with vmchamp's own code (`tools/minisig`, internal/upgrade);
+  a bad one is moved aside. The apt and dnf repos (`tools/repo.sh
+  --fetch`, then `--sign`) are signed in a container without network
+  whose tmpfs alone gets the repo key, removed on every exit. Tests sign
+  with Go (`internal/minisign`). New flags: `--sig-wait`, `--no-repo`,
+  `--test`; gone: `--install-tools`, `--key-wait`, `--sources-only`.
 
 ## v0.1.0-beta.1 — 2026-12-08
 

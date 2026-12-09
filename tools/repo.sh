@@ -1,29 +1,39 @@
 #!/bin/sh
-# Makes the apt and dnf repos of vmchamp's packages, a static site for
-# GitHub Pages, in build/pages/:
+# The apt and dnf repos of vmchamp's packages, a static site for GitHub
+# Pages, in build/pages/. Two steps, which tools/release.sh runs:
 #
-#   tools/repo.sh [--dry-run] [--keep N] [--url URL] [--key-wait S]
-#
-# The packages are the newest N releases' (default 3) .deb and .rpm:
-# from build/release/<tag>/ where tools/release.sh left them, else
-# downloaded from the GitHub release. Each release's SHA256SUMS must
-# verify with the release key compiled into vmchamp (minisign 2, as
-# self upgrade checks it), each package its sum.
+#   tools/repo.sh --fetch [--dry-run] [--keep N]
+#       on the workvm (git, curl, sha256sum): the newest N releases'
+#       (default 3) SHA256SUMS, SHA256SUMS.minisig2, .deb and .rpm into
+#       build/repo/v<version>/, from build/release/<tag>/ where
+#       tools/release.sh left them, else downloaded from the GitHub
+#       release; build/repo/versions lists them, newest first.
+#   tools/repo.sh --sign [--url URL] [--key-wait S]
+#       in the signing container (release.sh starts it: --network none,
+#       the image of the release Dockerfile's stage repotools, build/
+#       mounted): each release's SHA256SUMS must verify with the release
+#       key (minisig, vmchamp's own check, the key compiled in) and name
+#       exactly its version, each package its sum. Then it waits for the
+#       repo key at $VMCHAMP_REPO_KEYDIR/repo-key.asc (default
+#       /run/vmchamp-release, a tmpfs of the container only), imports it
+#       into a GnuPG home beside it, checks it is the key of
+#       tools/repo-key.pub.asc, signs (gpg may ask its password, by
+#       pinentry-tty on this terminal) and deletes both at once, and on
+#       every exit, success, failure or signal. No gpg call here uses
+#       ~/.gnupg.
 #
 # The site: deb/ (an apt flat repo: Packages, Packages.gz, Release,
 # InRelease, Release.gpg), rpm/ (a dnf repo: the rpms signed, repodata/
 # with repomd.xml.asc), vmchamp.asc (the repo key's public half, from
 # tools/repo-key.pub.asc), vmchamp.sources (apt, deb822), vmchamp.repo
-# (dnf) and index.html with the install steps.
+# (dnf) and index.html with the install steps. Nothing is pushed:
+# release.sh prints the commands to publish. docs/dev/release.md has the
+# steps.
 #
-# The repo key (OpenPGP, used for nothing else) is never kept here: after
-# everything else is ready, repo.sh waits for it at
-# $XDG_RUNTIME_DIR/vmchamp-release/repo-key.asc (RAM, tmpfs), imports it
-# into a GnuPG home beside it, checks it is the key of
-# tools/repo-key.pub.asc, signs (gpg may ask its password) and deletes
-# both at once, and on every exit, success, failure or signal. No gpg
-# call here uses ~/.gnupg. Nothing is pushed: the end prints the
-# commands to publish. docs/dev/release.md has the steps.
+#   VMCHAMP_RELEASES      where the releases are downloaded from (tests)
+#   VMCHAMP_REPO_KEYDIR   the key's folder (on tmpfs; tests)
+#   VMCHAMP_REPO_KEY_HINT the line that copies the key in, printed while
+#                         it waits (release.sh's, for the user's machine)
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -34,18 +44,18 @@ die() {
 	exit 1
 }
 
-usage="usage: tools/repo.sh [--dry-run] [--keep N] [--url URL] [--key-wait S]
+usage="usage: tools/repo.sh --fetch [--dry-run] [--keep N]
+       tools/repo.sh --sign [--url URL] [--key-wait S]
 
-  --dry-run, -n   only the preflight overview; changes nothing
+  --fetch         the releases' packages into build/repo/ (the workvm)
+  --sign          check and sign them into build/pages/ (the signing container)
+  --dry-run, -n   --fetch: only the overview; changes nothing
   --keep N        the newest N releases with packages (default 3)
   --url URL       where the site is served (default https://wubbl0rz.github.io/VmChamp)
   --key-wait S    wait at most S seconds for the repo key (default 1800)
 
-Before signing it waits for the repo's secret key at
-\${XDG_RUNTIME_DIR:-/run/user/<uid>}/vmchamp-release/repo-key.asc (tmpfs)
-and deletes it right after.
-
 docs/dev/release.md has the steps."
+mode=
 dry=
 keep=3
 url=https://wubbl0rz.github.io/VmChamp
@@ -67,6 +77,10 @@ for a; do
 		echo "$usage"
 		exit 0
 		;;
+	--fetch | --sign)
+		[ -z "$mode" ] || die "--fetch or --sign, not both" "$(echo "$usage" | head -1) (--help)"
+		mode=${a#--}
+		;;
 	--dry-run | -n) dry=1 ;;
 	--keep | --key-wait | --url) next=${a#--} ;;
 	--keep=*) num --keep "${a#*=}" && keep=${a#*=} ;;
@@ -76,15 +90,137 @@ for a; do
 	esac
 done
 [ -z "$next" ] || die "--$next needs a value" "$(echo "$usage" | head -1)"
+[ -n "$mode" ] || die "--fetch or --sign?" "$(echo "$usage" | head -1) (--help)"
 [ "$keep" -gt 0 ] || die "--keep takes 1 or more"
+[ -z "$dry" ] || [ "$mode" = fetch ] || die "--dry-run goes with --fetch"
 url=${url%/}
 case $url in https://* | http://*) ;; *) die "--url takes http(s)://…, not \"$url\"" ;; esac
 # For tests: where the releases are downloaded from.
 releases=${VMCHAMP_RELEASES:-https://github.com/wubbl0rz/VmChamp/releases/download}
+repo=build/repo
 
-# --- the key's place and its removal ---
-rundir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-keydir=$rundir/vmchamp-release
+errs=
+err() {
+	errs="${errs}error: $1
+  $2
+"
+}
+semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
+# pkgs <version>: the package file names of that release.
+pkgs() { echo "vmchamp_$1_amd64.deb vmchamp-$1-1.x86_64.rpm"; }
+# haspkgs <sums text> <version>
+haspkgs() {
+	for f in $(pkgs "$2"); do
+		echo "$1" | grep -q "^[0-9a-f]\{64\}  $f\$" || return 1
+	done
+}
+# pkgsums <dir> <version>: the packages match the SHA256SUMS there.
+pkgsums() {
+	(cd "$1" && grep -E "  ($(pkgs "$2" | sed 's/ /|/; s/\./\\./g'))\$" SHA256SUMS | sha256sum -c --quiet -)
+}
+
+# =====================================================================
+if [ "$mode" = fetch ]; then
+	missing=
+	for t in git curl sha256sum; do
+		command -v "$t" >/dev/null || missing="$missing $t"
+	done
+	[ -z "$missing" ] || die "missing:$missing"
+
+	# semsort: the versions on stdin (no v) in semver order, oldest first
+	# (as in tools/release.sh).
+	semsort() {
+		awk '
+		function num(x, y) { x += 0; y += 0; return x < y ? -1 : x > y }
+		function id(x, y,   xn, yn) {
+			xn = x ~ /^[0-9]+$/; yn = y ~ /^[0-9]+$/
+			if (xn && yn) return num(x, y)
+			if (xn) return -1
+			if (yn) return 1
+			return x < y ? -1 : x > y
+		}
+		function cmp(a, b,   pa, pb, i, c, A, B, na, nb) {
+			pa = pb = ""
+			if ((i = index(a, "-"))) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
+			if ((i = index(b, "-"))) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
+			split(a, A, "."); split(b, B, ".")
+			for (i = 1; i <= 3; i++) if ((c = num(A[i], B[i]))) return c
+			if (pa == "" || pb == "") return (pa == "") - (pb == "")
+			na = split(pa, A, "."); nb = split(pb, B, ".")
+			for (i = 1; i <= na && i <= nb; i++) if ((c = id(A[i], B[i]))) return c
+			return num(na, nb)
+		}
+		{ v[n++] = $0 }
+		END {
+			for (i = 1; i < n; i++)
+				for (j = i; j > 0 && cmp(v[j - 1], v[j]) > 0; j--) { t = v[j]; v[j] = v[j - 1]; v[j - 1] = t }
+			for (i = 0; i < n; i++) print v[i]
+		}'
+	}
+
+	# The newest first: those in build/release/ and the tags. A release
+	# is taken from build/release/<tag>/ when its SHA256SUMS lists its
+	# .deb and .rpm and its signature is there, else from GitHub. The
+	# first one on GitHub without packages ends the search: the older
+	# ones have none either.
+	local_ok() { # local_ok <version>
+		d=build/release/v$1
+		[ -f "$d/SHA256SUMS" ] && [ -f "$d/SHA256SUMS.minisig2" ] && haspkgs "$(cat "$d/SHA256SUMS")" "$1"
+	}
+	cands=$( (
+		git tag -l 'v*'
+		for d in build/release/v*/; do [ -d "$d" ] && basename "$d"; done
+	) | sed 's/^v//' | grep -E "$semver" | sort -u | semsort | awk '{ l[n++] = $0 } END { while (n) print l[--n] }')
+	picked=
+	from=
+	n=0
+	for v in $cands; do
+		[ "$n" -lt "$keep" ] || break
+		if local_ok "$v"; then
+			picked="$picked $v"
+			from="$from, $v (build/release)"
+			n=$((n + 1))
+			continue
+		fi
+		if ! sums=$(curl -fsS --connect-timeout 10 --max-time 30 "$releases/v$v/SHA256SUMS" 2>/dev/null); then
+			continue # a tag not released (yet)
+		fi
+		haspkgs "$sums" "$v" || break
+		picked="$picked $v"
+		from="$from, $v (GitHub)"
+		n=$((n + 1))
+	done
+	from=${from#, }
+	echo "apt and dnf repos: the packages into $repo"
+	echo "  versions   ${from:-none} (keep $keep)"
+	[ -n "$picked" ] || die "no release with packages, neither in build/release nor on GitHub" "make one with tools/release.sh"
+	[ -z "$dry" ] || exit 0
+
+	rm -rf "$repo"
+	mkdir -p "$repo"
+	for v in $picked; do
+		w=$repo/v$v
+		mkdir -p "$w"
+		if local_ok "$v"; then
+			for f in SHA256SUMS SHA256SUMS.minisig2 $(pkgs "$v"); do
+				cp "build/release/v$v/$f" "$w/" || die "no build/release/v$v/$f"
+			done
+		else
+			for f in SHA256SUMS SHA256SUMS.minisig2 $(pkgs "$v"); do
+				curl -fsSL --connect-timeout 20 --max-time 900 -o "$w/$f" "$releases/v$v/$f" ||
+					die "cannot download $releases/v$v/$f"
+			done
+		fi
+		pkgsums "$w" "$v" || die "v$v's packages do not match its SHA256SUMS"
+		echo "$v" >>"$repo/versions"
+	done
+	echo "fetched into $repo:$(echo "$picked" | sed 's/ / v/g') (the signature is checked by --sign)"
+	exit 0
+fi
+
+# =====================================================================
+# --sign: in the signing container.
+keydir=${VMCHAMP_REPO_KEYDIR:-/run/vmchamp-release}
 key=$keydir/repo-key.asc
 gnupg=$keydir/gnupg
 out=build/pages
@@ -99,7 +235,6 @@ drop_key() {
 		rm -rf "$gnupg"
 	fi
 	rm -f "$key"
-	rmdir "$keydir" 2>/dev/null || :
 }
 cleanup() {
 	drop_key
@@ -107,89 +242,23 @@ cleanup() {
 		GNUPGHOME=$pubhome gpgconf --kill all 2>/dev/null || :
 		GNUPGHOME=$pubhome gpgconf --remove-socketdir 2>/dev/null || :
 	fi
-	[ -n "$dry" ] || rm -rf "$work"
+	rm -rf "$work"
 }
-if [ -z "$dry" ]; then
-	trap cleanup EXIT
-	trap 'exit 129' HUP
-	trap 'exit 130' INT
-	trap 'exit 143' TERM
-fi
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-errs=
-err() {
-	errs="${errs}error: $1
-  $2
-"
-}
-
-# --- tools ---
-# minisign 2 as tools/release.sh installs it.
-PATH=${XDG_CACHE_HOME:-$HOME/.cache}/vmchamp-release/bin:$PATH
-export PATH
 missing=
-debs=
-for t in gpg apt-ftparchive createrepo_c rpmsign rpmkeys curl sha256sum gzip; do
-	command -v "$t" >/dev/null && continue
-	missing="$missing $t"
-	case $t in
-	gpg) d=gnupg ;;
-	apt-ftparchive) d=apt-utils ;;
-	createrepo_c) d=createrepo-c ;;
-	rpmsign | rpmkeys) d=rpm ;;
-	sha256sum) d=coreutils ;;
-	*) d=$t ;;
-	esac
-	case " $debs " in *" $d "*) ;; *) debs="$debs $d" ;; esac
+for t in gpg gpgconf apt-ftparchive createrepo_c rpmsign rpmkeys minisig sha256sum gzip; do
+	command -v "$t" >/dev/null || missing="$missing $t"
 done
-[ -z "$missing" ] || err "missing:$missing" "sudo apt install$debs (Debian's and Ubuntu's packages)"
-mver=
-command -v minisign >/dev/null && mver=$(minisign -v 2>/dev/null | sed -n '1s/^minisign //p')
-case $mver in
-[2-9].* | [1-9][0-9]*) ;;
-*) err "missing: minisign 2${mver:+ (have $mver)} (checks the releases' SHA256SUMS)" "tools/release.sh --install-tools --dry-run installs it into ~/.cache/vmchamp-release" ;;
-esac
+[ -z "$missing" ] || err "missing:$missing" "run it in the signing container (tools/release.sh starts it: the image of the release Dockerfile's stage repotools)"
 
-# semsort: the versions on stdin (no v) in semver order, oldest first
-# (as in tools/release.sh).
-semsort() {
-	awk '
-	function num(x, y) { x += 0; y += 0; return x < y ? -1 : x > y }
-	function id(x, y,   xn, yn) {
-		xn = x ~ /^[0-9]+$/; yn = y ~ /^[0-9]+$/
-		if (xn && yn) return num(x, y)
-		if (xn) return -1
-		if (yn) return 1
-		return x < y ? -1 : x > y
-	}
-	function cmp(a, b,   pa, pb, i, c, A, B, na, nb) {
-		pa = pb = ""
-		if ((i = index(a, "-"))) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
-		if ((i = index(b, "-"))) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
-		split(a, A, "."); split(b, B, ".")
-		for (i = 1; i <= 3; i++) if ((c = num(A[i], B[i]))) return c
-		if (pa == "" || pb == "") return (pa == "") - (pb == "")
-		na = split(pa, A, "."); nb = split(pb, B, ".")
-		for (i = 1; i <= na && i <= nb; i++) if ((c = id(A[i], B[i]))) return c
-		return num(na, nb)
-	}
-	{ v[n++] = $0 }
-	END {
-		for (i = 1; i < n; i++)
-			for (j = i; j > 0 && cmp(v[j - 1], v[j]) > 0; j--) { t = v[j]; v[j] = v[j - 1]; v[j - 1] = t }
-		for (i = 0; i < n; i++) print v[i]
-	}'
-}
-semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
-
-# --- the keys ---
-# The release key (minisign 2), as self upgrade has it.
-relkey=$(sed -n 's/^var releaseKey = "\(.*\)"$/\1/p' internal/upgrade/release.go)
-[ -n "$relkey" ] || err "no release key in internal/upgrade/release.go" "docs/dev/release.md, \"The release key\""
 # The repo key's public half, committed.
 pubkey=tools/repo-key.pub.asc
 fpr=
-if [ -n "$missing" ] && ! command -v gpg >/dev/null; then
+if ! command -v gpg >/dev/null; then
 	:
 elif [ ! -f "$pubkey" ]; then
 	err "no $pubkey: the repo key's public half" "make the repo key and commit its public half (docs/dev/release.md, \"The repo key\")"
@@ -209,88 +278,38 @@ else
 fi
 fstype() { stat -f -c %T "$1" 2>/dev/null; }
 inram() { case $(fstype "$1") in tmpfs | ramfs) return 0 ;; esac; return 1; }
-keywhere=$keydir
-[ -d "$keydir" ] || keywhere=$rundir
-if [ ! -d "$rundir" ]; then
-	err "no runtime folder $rundir for the repo key" \
-		"set XDG_RUNTIME_DIR to a folder of yours on tmpfs (systemd-logind makes /run/user/$(id -u) at login)"
-	keyline="$key: no $rundir"
-elif [ -L "$keydir" ] || { [ -e "$keydir" ] && [ ! -d "$keydir" ]; }; then
-	err "$keydir is no folder" "remove it; repo.sh makes it (mode 0700)"
-	keyline="$key: $keydir is no folder"
-elif ! inram "$keywhere"; then
-	err "$keywhere is on $(fstype "$keywhere" || echo "an unknown file system"), not in RAM (tmpfs): the repo key must not touch a disk" \
-		"set XDG_RUNTIME_DIR to a folder of yours on tmpfs (systemd-logind makes /run/user/$(id -u) at login)"
+if [ ! -d "$keydir" ] || [ -L "$keydir" ]; then
+	err "no folder $keydir for the repo key" "tools/release.sh starts the signing container with a tmpfs there"
+	keyline="$key: no $keydir"
+elif ! inram "$keydir"; then
+	err "$keydir is on $(fstype "$keydir" || echo "an unknown file system"), not in RAM (tmpfs): the repo key must not touch a disk" \
+		"tools/release.sh starts the signing container with a tmpfs there"
 	keyline="$key: not on tmpfs"
 else
 	keyline="$key (tmpfs) · waited for before signing, deleted right after"
-	if [ -e "$key" ]; then
-		if [ -n "$dry" ]; then
-			keyline="$keyline; there now (a run deletes it on its exit)"
-		else
-			keyline="$keyline; there now"
-		fi
-	fi
 fi
 [ -z "$fpr" ] || keyline="$keyline; repo key $fpr"
-
-# --- the releases ---
-# The newest first: those in build/release/ and the tags. A release is
-# taken from build/release/<tag>/ when its SHA256SUMS lists its .deb and
-# .rpm, else from GitHub. The first one on GitHub without packages ends
-# the search: the older ones have none either.
-# pkgs <version>: the package file names of that release.
-pkgs() { echo "vmchamp_$1_amd64.deb vmchamp-$1-1.x86_64.rpm"; }
-# haspkgs <sums text> <version>
-haspkgs() {
-	for f in $(pkgs "$2"); do
-		echo "$1" | grep -q "^[0-9a-f]\{64\}  $f\$" || return 1
-	done
-}
-cands=$( (
-	git tag -l 'v*'
-	for d in build/release/v*/; do [ -d "$d" ] && basename "$d"; done
-) | sed 's/^v//' | grep -E "$semver" | sort -u | semsort | awk '{ l[n++] = $0 } END { while (n) print l[--n] }')
 picked=
-from=
-n=0
-for v in $cands; do
-	[ "$n" -lt "$keep" ] || break
-	d=build/release/v$v
-	if [ -f "$d/SHA256SUMS" ] && haspkgs "$(cat "$d/SHA256SUMS")" "$v"; then
-		picked="$picked $v"
-		from="$from, $v (build/release)"
-		n=$((n + 1))
-		continue
-	fi
-	if ! sums=$(curl -fsS --connect-timeout 10 --max-time 30 "$releases/v$v/SHA256SUMS" 2>/dev/null); then
-		continue # a tag not released (yet)
-	fi
-	haspkgs "$sums" "$v" || break
-	picked="$picked $v"
-	from="$from, $v (GitHub)"
-	n=$((n + 1))
-done
-from=${from#, }
-[ -n "$picked" ] || err "no release with packages, neither in build/release nor on GitHub" "make one with tools/release.sh"
+if [ -f "$repo/versions" ]; then
+	picked=$(grep -E "$semver" "$repo/versions" | tr '\n' ' ')
+fi
+[ -n "$picked" ] || err "no releases in $repo/versions" "tools/repo.sh --fetch puts them there (tools/release.sh runs it)"
 
 tools=
 command -v gpg >/dev/null && tools="gpg $(gpg --version | sed -n '1s/.* //p')"
 command -v apt-ftparchive >/dev/null && tools="$tools, apt-ftparchive $(apt-ftparchive --version 2>/dev/null | sed -n '1s/^apt \([^ ]*\).*/\1/p')"
 command -v createrepo_c >/dev/null && tools="$tools, createrepo_c $(createrepo_c --version | sed -n '1s/^Version: *\([^ ]*\).*/\1/p')"
 command -v rpmsign >/dev/null && tools="$tools, rpm $(rpm --version 2>/dev/null | sed -n '1s/.* //p')"
-[ -z "$mver" ] || tools="$tools, minisign $mver"
 
 echo "apt and dnf repos into $out"
-echo "  versions   ${from:-none} (keep $keep)"
+echo "  versions   ${picked% }"
 echo "  url        $url"
 echo "  key        $keyline"
-echo "  tools      ${tools#, }"
+echo "  tools      ${tools#, }, minisig"
 if [ -n "$errs" ]; then
 	printf '%s' "$errs" >&2
 	exit 1
 fi
-[ -z "$dry" ] || exit 0
 
 # --- the packages, checked ---
 rm -rf "$work"
@@ -298,26 +317,13 @@ mkdir -p "$work/site/deb" "$work/site/rpm"
 pubhome=$work/gnupg-pub
 mkdir -m 700 "$pubhome"
 for v in $picked; do
-	d=build/release/v$v
-	w=$work/v$v
-	mkdir -p "$w"
-	if [ -f "$d/SHA256SUMS" ] && haspkgs "$(cat "$d/SHA256SUMS")" "$v"; then
-		for f in SHA256SUMS SHA256SUMS.minisig2 $(pkgs "$v"); do
-			[ -f "$d/$f" ] || die "no $d/$f"
-			cp "$d/$f" "$w/"
-		done
-	else
-		for f in SHA256SUMS SHA256SUMS.minisig2 $(pkgs "$v"); do
-			curl -fsSL --connect-timeout 20 --max-time 900 -o "$w/$f" "$releases/v$v/$f" ||
-				die "cannot download $releases/v$v/$f"
-		done
-	fi
-	said=$(minisign -V -P "$relkey" -m "$w/SHA256SUMS" -x "$w/SHA256SUMS.minisig2" 2>&1) ||
-		die "v$v's SHA256SUMS does not verify with the release key in internal/upgrade/release.go" "$said"
-	echo "$said" | grep -qx "Trusted comment: vmchamp $v" ||
-		die "v$v's SHA256SUMS is signed for another version" "$said"
-	(cd "$w" && grep -E "  ($(pkgs "$v" | sed 's/ /|/; s/\./\\./g'))\$" SHA256SUMS | sha256sum -c --quiet -) ||
-		die "v$v's packages do not match its SHA256SUMS"
+	w=$repo/v$v
+	for f in SHA256SUMS SHA256SUMS.minisig2 $(pkgs "$v"); do
+		[ -f "$w/$f" ] || die "no $w/$f"
+	done
+	said=$(minisig verify -m "$w/SHA256SUMS" -x "$w/SHA256SUMS.minisig2" -t "vmchamp $v" 2>&1) ||
+		die "v$v's SHA256SUMS does not verify with the release key (or is not signed for vmchamp $v)" "$said"
+	pkgsums "$w" "$v" || die "v$v's packages do not match its SHA256SUMS"
 	set -- $(pkgs "$v")
 	cp "$w/$1" "$work/site/deb/"
 	cp "$w/$2" "$work/site/rpm/"
@@ -325,12 +331,14 @@ for v in $picked; do
 done
 
 # --- the key ---
-mkdir -p "$keydir"
-chmod 700 "$keydir"
-inram "$keydir" || die "$keydir is on $(fstype "$keydir"), not in RAM (tmpfs): no key there"
 if [ ! -f "$key" ]; then
 	echo "waiting for the repo key at $key (at most $key_wait s; Ctrl+C stops) …"
-	echo "  copy it now, e.g.: gpg --armor --export-secret-keys $fpr | ssh $(uname -n) 'umask 077; cat >$key'"
+	if [ -n "${VMCHAMP_REPO_KEY_HINT:-}" ]; then
+		echo "  copy it in, on your own machine:"
+		echo "    $(echo "$VMCHAMP_REPO_KEY_HINT" | sed "s/@FPR@/$fpr/g")"
+	else
+		echo "  copy it in: gpg --armor --export-secret-keys $fpr | <into $key>"
+	fi
 fi
 waited=0
 last=
@@ -348,11 +356,12 @@ done
 echo "key $key is there"
 rm -rf "$gnupg"
 mkdir -m 700 "$gnupg"
-# Ask a password on this terminal, if there is one (pinentry's place).
+# Ask a password on this terminal, if there is one (pinentry-tty).
 if t=$(tty 2>/dev/null); then
 	GPG_TTY=$t
 	export GPG_TTY
 fi
+[ ! -x /usr/bin/pinentry-tty ] || echo "pinentry-program /usr/bin/pinentry-tty" >"$gnupg/gpg-agent.conf"
 GNUPGHOME=$gnupg gpg --batch --quiet --import "$key" 2>"$work/import.log" ||
 	die "$key is no OpenPGP secret key: $(cat "$work/import.log")" "copy the repo key: gpg --armor --export-secret-keys $fpr"
 secs=$(GNUPGHOME=$gnupg gpg --batch --with-colons --list-secret-keys 2>/dev/null |
@@ -367,7 +376,7 @@ esac
 sign() {
 	GNUPGHOME=$gnupg gpg --batch --yes --quiet --digest-algo SHA512 --local-user "$fpr" "$@" ||
 		die "gpg could not sign with the repo key (build/pages unchanged)" \
-			"a key with a password is asked for by pinentry: run repo.sh on a terminal"
+			"a key with a password is asked for by pinentry: run it on a terminal"
 }
 
 # --- apt: a flat repo ---
@@ -514,8 +523,3 @@ rm -rf "$out"
 mv "$work/site" "$out"
 echo "the site in $out ($((total / 1024)) MB; GitHub Pages: 1 GB a site, 100 MB a file):"
 (cd "$out" && find . -type f ! -name .nojekyll | sort | sed 's|^\./|  |')
-remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $2; exit }')
-echo "nothing is pushed. To publish it (GitHub: Settings, Pages, deploy from the branch gh-pages):"
-echo "  git -C $out init -q -b gh-pages && git -C $out add -A && git -C $out commit -q -m \"vmchamp $newest\""
-echo "  git -C $out push --force ${remote:-git@github.com:wubbl0rz/VmChamp.git} gh-pages"
-echo "(a new single commit each time: old packages leave the branch, it stays small)"

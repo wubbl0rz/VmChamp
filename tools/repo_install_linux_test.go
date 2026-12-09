@@ -57,9 +57,9 @@ func imageTags(t *testing.T) []string {
 // to dst.
 func (b *repoBox) buildSite(t *testing.T, url, dst string) {
 	t.Helper()
-	_, key := b.keyPaths()
-	write(t, key, b.secret, 0o600)
-	out, err := b.run(t, nil, "--url", url)
+	b.fetch(t)
+	write(t, b.key(), b.secret, 0o600)
+	out, err := b.run(t, nil, "--sign", "--url", url)
 	if err != nil {
 		t.Fatalf("repo.sh: %v\n%s", err, out)
 	}
@@ -138,10 +138,10 @@ func TestRepoInstall(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Close() })
 	url := fmt.Sprintf("http://host.docker.internal:%d", ln.Addr().(*net.TCPAddr).Port)
 
-	b.release(t, "1.0.0-beta.1", true, "")
+	b.release(t, "1.0.0-beta.1", true, nil, "")
 	site1 := filepath.Join(b.dir, "site1")
 	b.buildSite(t, url, site1)
-	b.release(t, "1.0.0", true, "")
+	b.release(t, "1.0.0", true, nil, "")
 	site2 := filepath.Join(b.dir, "site2")
 	b.buildSite(t, url, site2)
 	root.Store(site1)

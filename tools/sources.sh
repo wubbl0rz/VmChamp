@@ -5,18 +5,29 @@
 # virtiofsd with its crates and the statically linked LGPL libraries
 # (glib, libintl, libseccomp, libcap-ng; LGPL-2.1 section 6: enough to
 # relink). Permissive parts and GCC's runtime (exception) are left out;
-# the README in the tarball says why.
+# the README in the tarball says why. A release builds it in the stage
+# "sources" of tools/release/Dockerfile.
 #
-#   tools/sources.sh <version> [outdir]    (default outdir: build/release/v<version>)
-#   tools/sources.sh --check <version>     only checks what a run needs
+#   tools/sources.sh [--bundle FILE] [--no-licence-check] <version> [outdir]
+#                                 (default outdir: build/release/v<version>)
+#   tools/sources.sh --check [--no-licence-check] <version>
+#                                 only the checks before a release: THIRD-PARTY.md
+#                                 names the record's versions, THIRD-PARTY-GO.txt
+#                                 is current (go run ./tools/licences -check)
 #
-# Contents follow the embedded bundle's VERSIONS; every download is
+# Contents follow the embedded bundle's VERSIONS: those in --bundle (it
+# must have the recorded sha256), else the record. Every download is
 # checked against a pin (sha256, git commit, APKBUILD sha512sums). The
 # tarball is reproducible: the same VERSIONS give the same bytes.
+# --no-licence-check: the caller checks THIRD-PARTY-GO.txt (the release
+# Dockerfile's build stage does).
 #
 #   VMCHAMP_SOURCES_WORK  work and download folder, kept between runs
 #                         (default build/sources)
-#   VMASSETS_ENGINE       docker or podman, for cargo vendor
+#   VMASSETS_ENGINE       docker or podman for cargo vendor in the bundle's
+#                         Rust image (default: docker), or none: cargo on
+#                         PATH, whose rustc must be VERSIONS' (the release
+#                         Dockerfile runs it in that image)
 set -eu
 cd "$(dirname "$0")/.."
 root=$(pwd)
@@ -26,15 +37,27 @@ die() {
 	exit 1
 }
 
-# --check: only what a run needs (tools, docker or podman, THIRD-PARTY.md
-# and THIRD-PARTY-GO.txt up to date, the hosts it downloads from
-# answering), all problems at once, git-style on stdout; nothing is
-# downloaded or written.
+usage="usage: tools/sources.sh [--bundle FILE] [--no-licence-check] <version> [outdir]
+       tools/sources.sh --check [--no-licence-check] <version>"
 check=
-if [ "${1:-}" = --check ]; then
-	check=1
+bundle_arg=
+licence_check=1
+while [ $# -gt 0 ]; do
+	case $1 in
+	--check) check=1 ;;
+	--no-licence-check) licence_check= ;;
+	--bundle)
+		[ $# -ge 2 ] || die "--bundle needs a file"
+		bundle_arg=$2
+		shift
+		;;
+	-*) die "unknown option $1
+$usage" ;;
+	*) break ;;
+	esac
 	shift
-fi
+done
+[ $# -ge 1 ] || die "$usage"
 errs=
 # problem <message> <fix>: fatal, but noted and gone on with in --check.
 problem() {
@@ -44,7 +67,6 @@ problem() {
 "
 }
 
-[ $# -ge 1 ] || die "usage: tools/sources.sh [--check] <version> [outdir]"
 version=$1
 out=${2:-build/release/v$version}
 arch=amd64
@@ -52,36 +74,38 @@ qs=tools/qemu-static
 work=${VMCHAMP_SOURCES_WORK:-build/sources}
 case $work in /*) ;; *) work=$root/$work ;; esac
 case $out in /*) ;; *) out=$root/$out ;; esac
-for t in bash curl git go tar xz sha256sum sha512sum timeout; do
-	command -v $t >/dev/null || problem "no $t" "install $t"
-done
-bash=$(command -v bash || echo bash)
 [ -f LICENSE ] || problem "no LICENSE" "restore it: git checkout LICENSE"
 [ -f THIRD-PARTY.md ] || problem "no THIRD-PARTY.md" "restore it: git checkout THIRD-PARTY.md"
 
-engine=${VMASSETS_ENGINE:-}
-if [ -z "$engine" ]; then
-	if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
-		engine=docker
-	elif command -v podman >/dev/null; then
-		engine=podman
-	else
-		problem "no docker or podman for cargo vendor (tools/sources.sh)" \
-			"install one, start docker, or set VMASSETS_ENGINE"
-	fi
+engine=
+if [ -z "$check" ]; then
+	for t in bash curl git tar xz sha256sum sha512sum timeout; do
+		command -v $t >/dev/null || die "no $t: install it"
+	done
+	engine=${VMASSETS_ENGINE:-docker}
+	case $engine in
+	none) command -v cargo >/dev/null || die "VMASSETS_ENGINE=none, and no cargo on PATH" ;;
+	*) command -v "$engine" >/dev/null || die "no $engine for cargo vendor (VMASSETS_ENGINE: docker, podman or none)" ;;
+	esac
 fi
+bash=$(command -v bash || echo bash)
 
 dl=$work/dl
 name=vmchamp-$version-sources
 stage=$work/stage/$name
 
-# The VERSIONS of what is embedded: the bundle's, when it is the
-# recorded one (tools/vmassets.sh puts it there), else the record (the
-# same text: tools/qemu-static/build.sh checks that).
+# The VERSIONS of what is embedded: the bundle's (--bundle, or the
+# placed one tools/vmassets.sh puts there), when it is the recorded one,
+# else the record (the same text: tools/qemu-static/build.sh checks that).
 versions=$qs/vmassets-$arch.versions
-bundle=internal/engine/vmassets/vmassets-$arch.tar.xz
-if [ -z "$check" ] && [ -f "$bundle" ] &&
-	[ "$(sha256sum "$bundle" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$qs/vmassets-$arch.sha256")" ]; then
+want=$(cut -d' ' -f1 "$qs/vmassets-$arch.sha256")
+bundle=${bundle_arg:-internal/engine/vmassets/vmassets-$arch.tar.xz}
+if [ -n "$bundle_arg" ]; then
+	[ -f "$bundle" ] || die "no $bundle"
+	[ "$(sha256sum "$bundle" | cut -d' ' -f1)" = "$want" ] ||
+		die "$bundle is not the bundle $qs/vmassets-$arch.sha256 records"
+fi
+if [ -z "$check" ] && [ -f "$bundle" ] && [ "$(sha256sum "$bundle" | cut -d' ' -f1)" = "$want" ]; then
 	mkdir -p "$work"
 	tar -xOJf "$bundle" VERSIONS >"$work/VERSIONS"
 	versions=$work/VERSIONS
@@ -137,28 +161,25 @@ for spec in $alpine_named $alpine_pkgs; do
 done
 [ -z "$stale" ] || problem "THIRD-PARTY.md does not name:$stale" "update THIRD-PARTY.md to $versions"
 # THIRD-PARTY-GO.txt and THIRD-PARTY.md's Go modules are those linked.
-if ! lic=$(go run ./tools/licences -check 2>&1); then
+if [ -n "$licence_check" ] && ! lic=$(go run ./tools/licences -check 2>&1); then
 	problem "$(printf '%s\n' "$lic" | sed '/^run: /d; /^exit status /d; s/^licences: //' | awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')" \
 		"go run ./tools/licences, and commit THIRD-PARTY-GO.txt and THIRD-PARTY.md"
 fi
 
 if [ -n "$check" ]; then
-	# Every host a run downloads from answers (any HTTP status will do);
-	# the Rust image comes through the engine.
-	down=
-	for h in download.qemu.org gitlab.com gitlab.alpinelinux.org dl-cdn.alpinelinux.org \
-		distfiles.alpinelinux.org index.crates.io static.crates.io; do
-		code=$(curl -s -o /dev/null -I --connect-timeout 10 --max-time 20 -w '%{http_code}' "https://$h/" 2>/dev/null) || true
-		[ "${code:-000}" != 000 ] || down="$down $h"
-	done
-	[ -z "$down" ] || problem "no answer from:$down (tools/sources.sh downloads from them)" \
-		"check the network (a filtered machine: allow these hosts)"
 	if [ -n "$errs" ]; then
 		printf '%s' "$errs"
 		exit 1
 	fi
-	echo "qemu $qemu_version, virtiofsd $virtiofsd_tag, $engine for cargo vendor, its hosts answer"
+	echo "qemu $qemu_version, virtiofsd $virtiofsd_tag: THIRD-PARTY.md names them"
 	exit 0
+fi
+
+# engine none: cargo here must be the bundle's Rust (its first rustc line).
+if [ "$engine" = none ]; then
+	want_rustc=$(awk '$1 == "rustc" { print; exit }' "$versions")
+	have_rustc=$(rustc --version 2>/dev/null) || have_rustc="no rustc"
+	[ "$have_rustc" = "$want_rustc" ] || die "VMASSETS_ENGINE=none: $have_rustc here, the bundle was built with $want_rustc"
 fi
 
 rm -rf "$work/stage" "$work/tmp" "$work"/APKINDEX-v*
@@ -201,7 +222,17 @@ else
 	get "https://download.qemu.org/$qt.sig" "$stage/qemu/$qt.sig" || die "no $qt.sig"
 fi
 mkdir -p "$stage/tools"
-git ls-files -co --exclude-standard "$qs" | while read -r f; do
+# The build: tools/qemu-static and the Dockerfile with its stages. In a
+# git clone the files git has; in the release's context (the tag, no
+# .git) all of them but dl/ and out/.
+build_files() {
+	if git rev-parse --git-dir >/dev/null 2>&1; then
+		git ls-files -co --exclude-standard "$qs" tools/release/Dockerfile
+	else
+		find "$qs" tools/release/Dockerfile -type f ! -path "$qs/dl/*" ! -path "$qs/out/*" | sort
+	fi
+}
+build_files | while read -r f; do
 	mkdir -p "$stage/$(dirname "$f")"
 	cp -p "$f" "$stage/$f"
 done
@@ -214,6 +245,11 @@ cp "$versions" "$stage/VERSIONS"
 # in the image the bundle's Rust programs were built in (at most 15 min;
 # the crates downloaded stay in $work/cargo for the next run).
 cargo_vendor() {
+	if [ "$engine" = none ]; then
+		(cd "$1" && CARGO_HOME=$work/cargo HOME=${HOME:-/tmp} timeout 900 cargo vendor --locked --versioned-dirs vendor >cargo-vendor.toml) ||
+			die "cargo vendor in $1 failed"
+		return
+	fi
 	timeout 900 $engine run --rm --user "$(id -u):$(id -g)" -e CARGO_HOME=/cargo -e HOME=/tmp \
 		-v "$work/cargo:/cargo" -v "$1:/src" -w /src "$rust_image" \
 		cargo vendor --locked --versioned-dirs vendor >"$1/cargo-vendor.toml" ||
@@ -334,8 +370,10 @@ qemu/                 the QEMU release tarball and its signature: QEMU is
                       roms/seabios (LGPL-3.0) and pc-bios/optionrom, the
                       source of the firmware in the bundle.
 tools/qemu-static/    the build (GPLv2 section 3: the scripts to build):
-                      Dockerfile, build.sh, device lists, patches/ (ours,
-                      to QEMU and vhost-device-vsock)
+                      build.sh, device lists, patches/ (ours, to QEMU and
+                      vhost-device-vsock), QEMU's release key
+tools/release/        Dockerfile: the build's stages and pins (qemu,
+                      virtiofsd, vsock, pack)
 virtiofsd/            virtiofsd at $virtiofsd_tag, vendor/ = its crates:
                       virtiofsd itself is Apache-2.0 AND BSD-3-Clause, but
                       it links libseccomp and libcap-ng (LGPL) statically,
@@ -366,11 +404,13 @@ public, at the version in VERSIONS and THIRD-PARTY.md):
 - libffi and util-linux: the build installs them, but QEMU links neither
   (no gobject, no gio).
 
-Building: tools/qemu-static/build.sh $arch (needs docker or podman), with
-qemu/qemu-$qemu_version.tar.xz copied to tools/qemu-static/dl/. It
-fetches virtiofsd and vhost-device itself; to build virtiofsd offline
-from here instead: cargo build --offline --config cargo-vendor.toml, with
-the RUSTFLAGS and LIBSECCOMP_*/LIBCAPNG_* of the Dockerfile.
+Building: tools/qemu-static/build.sh $arch (needs docker with buildx;
+it builds the target qemu-static of tools/release/Dockerfile). The
+Dockerfile downloads qemu-$qemu_version.tar.xz by its sha256 (the file
+in qemu/ here) and fetches virtiofsd and vhost-device itself; to build
+virtiofsd offline from here instead: cargo build --offline --config
+cargo-vendor.toml, with the RUSTFLAGS and LIBSECCOMP_*/LIBCAPNG_* of the
+Dockerfile.
 EOF
 
 # 5. Pack reproducibly: sorted, no owners, one mtime. Threaded xz with a

@@ -59,8 +59,6 @@ func TestPackageOwner(t *testing.T) {
 		// pacman -Qqm names a foreign package: one from the AUR.
 		{"pacman, AUR", []string{"pacman"}, map[string]map[string]string{"pacman": {"/usr/bin/vmchamp": "vmchamp-bin\n", "vmchamp-bin": "vmchamp-bin\n"}},
 			[]string{"/usr/bin/vmchamp"}, "/x is installed by pacman (package vmchamp-bin): update it with your AUR helper (yay -Syu, paru -Syu) or makepkg -si in its AUR clone"},
-		{"pacman, AUR -git", []string{"pacman"}, map[string]map[string]string{"pacman": {"/usr/bin/vmchamp": "vmchamp-git\n", "vmchamp-git": "vmchamp-git\n"}},
-			[]string{"/usr/bin/vmchamp"}, "/x is installed by pacman (package vmchamp-git): update it with your AUR helper (yay -Syu --devel, paru -Syu --devel) or makepkg -si in its AUR clone"},
 		{"homebrew", nil, nil, []string{"/opt/homebrew/bin/vmchamp", "/opt/homebrew/Cellar/vmchamp/1.4.2/bin/vmchamp"}, "/x is installed by Homebrew: update it with brew upgrade vmchamp"},
 		{"nix", nil, nil, []string{"/nix/store/abc-vmchamp-1.4.2/bin/vmchamp"}, "/x is installed by Nix: update it with Nix"},
 		{"none of them", []string{"dpkg-query", "rpm", "pacman"}, nil, []string{"/home/u/.local/bin/vmchamp"}, ""},
