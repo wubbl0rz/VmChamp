@@ -24,12 +24,9 @@ import (
 	"github.com/ulikunitz/xz"
 )
 
-// DownloadPinned fetches url into dir (named after the URL's last element)
-// unless a file with sha256 sum is already there, and returns it open,
-// at its start; the caller closes it. The sum is that of what the
-// returned file holds: it is checked on the open file, which is what the
-// caller then reads, not on a path that may change meanwhile. A download
-// goes to a temp file that is renamed once its sum matches.
+// DownloadPinned fetches url into dir unless a file with sha256 sum is
+// there, and returns it open at its start. The sum is checked on the open
+// file, not a path that may change meanwhile.
 func DownloadPinned(ctx context.Context, url, sum, dir string) (*os.File, error) {
 	dst := filepath.Join(dir, path.Base(url))
 	if f, err := os.Open(dst); err == nil {
@@ -78,7 +75,7 @@ func DownloadPinned(ctx context.Context, url, sum, dir string) (*os.File, error)
 	if err := os.Rename(f.Name(), dst); err != nil {
 		return nil, err
 	}
-	// The same open file under its new name, for the caller's messages.
+	// Same open file under its new name, for the caller's messages.
 	fd, err := syscall.Dup(int(f.Fd()))
 	if err != nil {
 		return nil, err
@@ -93,8 +90,7 @@ func DownloadPinned(ctx context.Context, url, sum, dir string) (*os.File, error)
 	return nf, nil
 }
 
-// fdSHA256 is the sha256 of what f holds, read from its start; f is left
-// at its start again.
+// fdSHA256 is the sha256 of all of f; f is left at its start.
 func fdSHA256(f *os.File) (string, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err
@@ -134,10 +130,9 @@ func (d *DebData) Close() error {
 	return errors.Join(errs...)
 }
 
-// DebFiles returns the data.tar (.xz, .zst, .gz or plain) of the .deb f
-// as a tar reader. It reads f from its start without moving f's offset,
-// so f can be read so more than once (and at once); closing it leaves f
-// open.
+// DebFiles returns the .deb f's data.tar (.xz, .zst, .gz or plain) as a tar
+// reader. f's offset is untouched, so it can be read concurrently; closing
+// leaves f open.
 func DebFiles(f *os.File) (*DebData, error) {
 	fi, err := f.Stat()
 	if err != nil {

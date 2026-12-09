@@ -70,11 +70,8 @@ func TestVMRuntimeDir(t *testing.T) {
 	}
 }
 
-// vmRuntimeDirRead makes nothing, names vmRuntimeDir's dir and checks
-// one that is there.
-// TestPortsDir: the registry of forward ports is in one place for all
-// of the user's machines, whatever their $XDG_RUNTIME_DIR or $TMPDIR
-// (LC-3): logind's dir of the user, else /tmp's; netd looks into both.
+// LC-3: one forward-port registry for all the user's machines, whatever $XDG_RUNTIME_DIR
+// or $TMPDIR: logind's dir of the user, else /tmp's; netd looks into both.
 func TestPortsDir(t *testing.T) {
 	run, tmp := t.TempDir(), t.TempDir()
 	defer func(f func() string, s string) { userRunDir, portsTmp = f, s }(userRunDir, portsTmp)
@@ -107,6 +104,7 @@ func TestPortsDir(t *testing.T) {
 	}
 }
 
+// vmRuntimeDirRead makes nothing, names vmRuntimeDir's dir and checks one that is there.
 func TestVMRuntimeDirRead(t *testing.T) {
 	x := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", x)

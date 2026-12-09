@@ -210,7 +210,7 @@ func TestVsockdTool(t *testing.T) {
 		t.Errorf("extracted, file gone: %+v", got)
 	}
 
-	// A bundle without it (an older one): none, whatever VERSIONS says.
+	// A bundle without it: none, whatever VERSIONS says.
 	delete(files, vsockdName)
 	old := fakeBundle(t, files, nil)
 	if got := lookEmbedded(filepath.Join(t.TempDir(), "vmassets"), old); got.vsockd != "" {

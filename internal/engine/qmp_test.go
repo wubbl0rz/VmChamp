@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// fakeQMP serves one QMP connection on a socket in t's temp dir: it
-// greets, answers capabilities, sends an event before each reply and
-// answers per handle. It returns the socket and the commands it got.
+// fakeQMP serves one QMP connection: greeting, capabilities, then an event before each
+// reply from handle. It returns the socket and the commands it got.
 func fakeQMP(t *testing.T, handle func(cmd string, args json.RawMessage) (ret any, errClass string, hangup bool)) (string, <-chan string) {
 	t.Helper()
 	sock := filepath.Join(t.TempDir(), "q.sock")

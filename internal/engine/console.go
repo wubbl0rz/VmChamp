@@ -14,12 +14,9 @@ import (
 	"time"
 )
 
-// The serial console of a machine (VMSpec.ConsoleCap) does not go to a
-// file of qemu's, which grows as long as the guest writes: qemu sends it
-// to the socket of `vmchamp internal consoled` (RunConsoled), which writes the
-// log and cuts it at consoleMax. The log is then the .1 file (the one
-// before is gone) and a new one begins: at most twice consoleMax of a
-// boot. consoled ends when qemu does.
+// A machine's serial console (VMSpec.ConsoleCap) goes to `vmchamp internal
+// consoled`, not a qemu file that grows without bound: consoled rotates the
+// log to .1 at consoleMax, keeping at most twice that per boot.
 
 // Files of consoled in a machine's runtime dir.
 const (
@@ -34,8 +31,7 @@ var consoleMax int64 = 8 << 20
 // consoleConnectWait bounds consoled's wait for qemu.
 const consoleConnectWait = time.Minute
 
-// startConsoled starts a detached `vmchamp internal consoled` for the runtime dir
-// run that writes the console to log, and waits for its socket.
+// startConsoled starts a detached consoled for runtime dir run and waits for its socket.
 func startConsoled(ctx context.Context, run, log string) error {
 	exe, err := helperExe()
 	if err != nil {
@@ -69,10 +65,9 @@ func startConsoled(ctx context.Context, run, log string) error {
 	return nil
 }
 
-// RunConsoled is `vmchamp internal consoled`: it listens on the console socket of
-// the runtime dir run, takes qemu's connection (within
-// consoleConnectWait) and writes what comes to the log at path, a new one
-// (and no .1), cut at consoleMax, until qemu ends or ctx is done.
+// RunConsoled is `vmchamp internal consoled`: it takes qemu's connection on
+// run's console socket and writes a fresh log at path, rotated at
+// consoleMax, until qemu ends or ctx is done.
 func RunConsoled(ctx context.Context, run, path string) error {
 	if err := privateDir(run); err != nil {
 		return err
@@ -99,8 +94,7 @@ func RunConsoled(ctx context.Context, run, path string) error {
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
 	max := consoleMax
-	// For the live suite, which cannot wait for 8 MiB at the speed of a
-	// serial port (about 25 KB/s).
+	// For the live suite: 8 MiB at serial speed (~25 KB/s) takes too long.
 	if n, err := strconv.ParseInt(os.Getenv("VMCHAMP_CONSOLE_MAX"), 10, 64); err == nil && n > 0 {
 		max = n
 	}
@@ -117,8 +111,7 @@ func RunConsoled(ctx context.Context, run, path string) error {
 	return nil
 }
 
-// cappedLog is a log file that, at max bytes, becomes path.1 (replacing
-// the one there) and starts anew.
+// cappedLog rotates to path.1 at max bytes and starts anew.
 type cappedLog struct {
 	path string
 	max  int64

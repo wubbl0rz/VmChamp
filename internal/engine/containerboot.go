@@ -21,34 +21,22 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// The boot step of a machine on Docker (bootMounts) is the one process
-// in it with CAP_SYS_ADMIN, so it runs nothing of the machine's own: not
-// the image's sh or mount, which root in the machine may have replaced
-// (they would run with all capabilities at the next start). It is this
-// vmchamp's static binary (as for the bootstrap's init), `vmchamp
-// container-boot` (ContainerBoot), from bootVolumeDir: a Docker volume
-// mounted read-only. Root in the machine cannot write it (EROFS), remount
-// it (no CAP_SYS_ADMIN), unmount, rename or remove it (a mount point,
-// EBUSY), nor mount over it.
+// The container boot step (bootMounts) is the only process in a machine with
+// CAP_SYS_ADMIN, so it must not run anything root in the machine could have
+// replaced (the image's sh or mount). It runs vmchamp's static binary from a
+// read-only volume: root inside cannot write it (EROFS), remount it (no
+// CAP_SYS_ADMIN), unmount, rename or remove it (EBUSY), nor mount over it.
 //
-// A volume, not a bind mount of the host's binary: the engine may be on
-// another host (DOCKER_HOST=ssh://, tcp://) or in a VM of its own (Docker
-// Desktop), which does not see the client's files. vmchamp copies itself
-// into it with the archive API, the same everywhere. One volume per
-// vmchamp binary (bootVolumeName: by its SHA-256), filled before the first
-// container uses it, never changed after; volumes no container uses any
-// more go when a machine is made or removed (pruneBootVolumes). Filling,
-// using (until the container is made) and pruning take turns under a
-// lock per engine (bootLock): a prune must not take a volume a new
-// container is about to mount (the engine would make it anew, empty).
+// A volume rather than a bind mount, because the engine may not see the
+// client's files (a tcp:// engine, Docker Desktop's VM). One volume per binary
+// hash, never changed once filled. Filling, use and pruning take turns
+// under a per-engine lock (bootLock), since a pruned volume about to be
+// mounted would be recreated empty.
 
 const (
-	// bootVolumeDir is where the boot volume is in a machine.
 	bootVolumeDir = plan.GuestBinDir
-	// bootVolumeBin is vmchamp in the boot volume.
 	bootVolumeBin = plan.GuestBinName
-	// bootVolumeDone is written after bootVolumeBin, in the same archive:
-	// a volume without it was not filled completely.
+	// bootVolumeDone follows bootVolumeBin in the archive: without it the fill was incomplete.
 	bootVolumeDone = "complete"
 	// BootVolumeLabel ("true") marks the boot volumes.
 	BootVolumeLabel = "vmchamp.boot"
@@ -56,37 +44,29 @@ const (
 	bootVolumePrefix = "vmchamp-boot-"
 )
 
-// bootMounts is what startContainer runs privileged in a container that
-// just started (containerInit waits for it): ContainerBoot.
+// bootMounts runs ContainerBoot privileged in a just-started container.
 var bootMounts = []string{bootVolumeDir + "/" + bootVolumeBin, "internal", "container-boot"}
 
-// userLimitsCmd is what startContainer runs privileged in a machine on
-// rootless Podman each time it starts, with the limits as arguments:
-// ContainerLimits.
+// userLimitsCmd runs ContainerLimits privileged at each start on rootless Podman.
 var userLimitsCmd = []string{bootVolumeDir + "/" + bootVolumeBin, "internal", "container-limits"}
 
-// bootVolumeName is the name of the boot volume of the binary b.
 func bootVolumeName(b []byte) string {
 	h := sha256.Sum256(b)
 	return bootVolumePrefix + hex.EncodeToString(h[:])[:16]
 }
 
-// bootVolumeMount is the mount of the boot volume name in a machine.
 func bootVolumeMount(name string) docker.HostMount {
 	return docker.HostMount{Type: "volume", Source: name, Target: bootVolumeDir, ReadOnly: true,
 		VolumeOptions: &docker.VolumeOptions{NoCopy: true}}
 }
 
-// engineArch is GOARCH as the engine's Info says its architecture.
+// engineArch maps GOARCH to the engine Info's architecture name.
 var engineArch = map[string]string{"amd64": "x86_64", "arm64": "aarch64"}
 
-// ensureBootVolume makes sure the engine cli has the boot volume of this
-// vmchamp, filled, and returns its name. image is any image there: a
-// container of it (never started) fills the volume. It returns holding
-// the engine's boot lock (bootLock), so that no prune (pruneBootVolumes,
-// of a machine removed meanwhile) takes the volume before the caller's
-// container uses it: unlock once it is made. Runs on the same engine
-// take turns, so none sees a volume half full.
+// ensureBootVolume makes sure this vmchamp's boot volume exists and is
+// filled (via a never-started container of image). It returns holding the
+// boot lock so no prune takes the volume before the caller's container is
+// created; unlock then.
 func ensureBootVolume(ctx context.Context, cli *docker.Client, image string) (name string, unlock func(), err error) {
 	info, err := cli.Info()
 	if err != nil {
@@ -95,7 +75,7 @@ func ensureBootVolume(ctx context.Context, cli *docker.Client, image string) (na
 	if info.OSType != "" && info.OSType != "linux" || info.Architecture != "" && info.Architecture != engineArch[runtime.GOARCH] && info.Architecture != runtime.GOARCH {
 		return "", nil, fmt.Errorf("the engine runs %s/%s, this vmchamp is linux/%s: its machines boot with this vmchamp's own binary (see vmchamp internal container-boot)", info.OSType, info.Architecture, runtime.GOARCH)
 	}
-	// Static, as for the bootstrap's init: the machine has another libc.
+	// Static: the machine has another libc.
 	path, err := initBinary()
 	if err != nil {
 		return "", nil, fmt.Errorf("a machine on Docker boots with this vmchamp's own binary: %w", err)
@@ -109,8 +89,7 @@ func ensureBootVolume(ctx context.Context, cli *docker.Client, image string) (na
 	if err != nil {
 		return "", nil, err
 	}
-	// Filled before (bootVolumeFilled): no container to look into it,
-	// which takes half a second on Podman at every new machine.
+	// Recorded as filled: skip the look inside, which costs half a second on Podman.
 	if v, err := cli.InspectVolume(name); err == nil && readFilled(filled) == bootVolumeFilled(v) {
 		return name, unlock, nil
 	}
@@ -124,9 +103,7 @@ func ensureBootVolume(ctx context.Context, cli *docker.Client, image string) (na
 	return name, unlock, nil
 }
 
-// bootLock takes the boot lock of the engine cli: filling, using and
-// pruning its boot volumes take turns. filled is the file of its record
-// of a filled volume.
+// bootLock takes the engine's boot lock; filled is the path of its filled-volume record.
 func bootLock(ctx context.Context, cli *docker.Client) (unlock func(), filled string, err error) {
 	id, err := EngineID(cli)
 	if err != nil {
@@ -147,13 +124,11 @@ func bootLock(ctx context.Context, cli *docker.Client) (unlock func(), filled st
 	return unlock, base + ".filled", nil
 }
 
-// bootVolumeFilled is what records that the volume v is filled: its name
-// and when it was made (one removed and made again is another).
+// bootVolumeFilled is v's record: name plus creation time, so a recreated volume differs.
 func bootVolumeFilled(v *docker.Volume) string {
 	return v.Name + " " + v.CreatedAt.UTC().Format(time.RFC3339Nano)
 }
 
-// readFilled reads the record of a filled boot volume, "" if none.
 func readFilled(path string) string {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -162,8 +137,7 @@ func readFilled(path string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// writeFilled records a filled boot volume; it does not matter if that
-// fails (the next machine looks into the volume again).
+// writeFilled records a filled boot volume; failure only costs a look inside next time.
 func writeFilled(path, rec string) {
 	tmp := path + ".tmp"
 	if os.WriteFile(tmp, []byte(rec+"\n"), 0o644) == nil {
@@ -171,9 +145,8 @@ func writeFilled(path, rec string) {
 	}
 }
 
-// fillBootVolume makes the volume name and copies bin into it, unless it
-// is complete already (bootVolumeDone), through a container of image that
-// is made for it and removed again.
+// fillBootVolume creates the volume and copies bin into it through a
+// temporary container of image, unless bootVolumeDone is already there.
 func fillBootVolume(ctx context.Context, cli *docker.Client, image, name string, bin []byte) error {
 	if _, err := cli.CreateVolume(docker.CreateVolumeOptions{Name: name, Labels: labelTestRun(map[string]string{BootVolumeLabel: "true"}), Context: ctx}); err != nil {
 		return fmt.Errorf("making the volume %s: %w", name, err)
@@ -224,8 +197,7 @@ func fillBootVolume(ctx context.Context, cli *docker.Client, image, name string,
 	return nil
 }
 
-// pruneBootVolumes removes the boot volumes no container uses (the engine
-// refuses the others) but keep, under the engine's boot lock (bootLock).
+// pruneBootVolumes removes unused boot volumes except keep (the engine refuses used ones).
 func pruneBootVolumes(ctx context.Context, cli *docker.Client, keep string) {
 	unlock, _, err := bootLock(ctx, cli)
 	if err != nil {
@@ -235,7 +207,6 @@ func pruneBootVolumes(ctx context.Context, cli *docker.Client, keep string) {
 	pruneBootVolumesLocked(ctx, cli, keep)
 }
 
-// pruneBootVolumesLocked is pruneBootVolumes with the boot lock held.
 func pruneBootVolumesLocked(ctx context.Context, cli *docker.Client, keep string) {
 	vs, err := cli.ListVolumes(docker.ListVolumesOptions{Filters: map[string][]string{"label": {BootVolumeLabel + "=true"}}, Context: ctx})
 	if err != nil {

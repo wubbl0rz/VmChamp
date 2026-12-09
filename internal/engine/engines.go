@@ -11,11 +11,8 @@ import (
 	"time"
 )
 
-// A container machine stays on the engine it was made on: its project's
-// settings record the engine (settings engine, engine_host), every later
-// command connects to that one (UseEndpoint), whatever DOCKER_HOST says
-// then. With rootless Podman next to Docker either can hold a machine;
-// vmchamp ls lists those of every engine it knows (KnownEndpoints).
+// A container machine stays on the engine its settings record (UseEndpoint),
+// whatever DOCKER_HOST says later; vmchamp ls lists all known engines.
 
 // The kinds of engine a container machine can be on.
 const (
@@ -23,16 +20,13 @@ const (
 	KindPodman = "podman"
 )
 
-// SettingsSource is the Endpoint.Source of the engine a project's
-// settings record (RecordedEndpoint).
+// SettingsSource is the Endpoint.Source of RecordedEndpoint.
 const SettingsSource = "the project's settings"
 
-// otherEngineTimeout bounds each other engine DockerMachines asks; a var
-// for tests.
+// otherEngineTimeout bounds each other engine DockerMachines asks; a var for tests.
 var otherEngineTimeout = 3 * time.Second
 
-// KindOf is ep's Kind, else the kind its socket's path names (podman or
-// docker in it), "" if it names neither.
+// KindOf is ep's Kind, else guessed from the socket path, "" if unknown.
 func KindOf(ep Endpoint) string {
 	if ep.Kind != "" {
 		return ep.Kind
@@ -46,8 +40,7 @@ func KindOf(ep Endpoint) string {
 	return ""
 }
 
-// userSocket tells whether host is a socket of the user's own (under
-// $XDG_RUNTIME_DIR, /run/user/ or the home): a rootless engine's.
+// userSocket tells whether host is a user-owned (rootless engine's) socket.
 func userSocket(host string) bool {
 	p, ok := strings.CutPrefix(host, "unix://")
 	if !ok {
@@ -61,13 +54,11 @@ func userSocket(host string) bool {
 	return false
 }
 
-// PodmanSocketUnit is how a user gets rootless Podman's Docker API
-// socket, $XDG_RUNTIME_DIR/podman/podman.sock.
+// PodmanSocketUnit enables rootless Podman's Docker API socket.
 const PodmanSocketUnit = "systemctl --user enable --now podman.socket"
 
-// PermissionHint is what to do about permission denied on ep's socket,
-// by the engine behind it: Docker's group; rootful Podman's socket is
-// root's alone (no group helps), vmchamp takes rootless Podman instead.
+// PermissionHint is what to do about permission denied on ep's socket.
+// Rootful Podman's socket is root's alone (no group helps), hence rootless Podman.
 func PermissionHint(ep Endpoint) string {
 	switch KindOf(ep) {
 	case KindPodman:
@@ -76,12 +67,10 @@ func PermissionHint(ep Endpoint) string {
 		}
 		return "rootful Podman needs root: use rootless Podman instead (" + PodmanSocketUnit + "; vmchamp setup then offers it)"
 	}
-	// Docker, or another that speaks its API (Colima, OrbStack): its group.
 	return GroupHint
 }
 
-// permissionHint is PermissionHint of the engine that refused with err
-// (NewClient's), Docker's if it does not say.
+// permissionHint is PermissionHint of the engine behind NewClient's err, else Docker's.
 func permissionHint(err error) string {
 	if ep, ok := DownEndpoint(err); ok {
 		return PermissionHint(ep)
@@ -113,8 +102,7 @@ func Describe(ep Endpoint) string {
 	return ep.Host
 }
 
-// SameHost tells whether two endpoints' hosts are the same: unix
-// sockets by their real paths (/var/run is /run).
+// SameHost compares endpoint hosts, unix sockets by real path (/var/run is /run).
 func SameHost(a, b string) bool {
 	return normHost(a) == normHost(b)
 }
@@ -130,15 +118,13 @@ func normHost(h string) string {
 	return "unix://" + filepath.Clean(p)
 }
 
-// RecordedEndpoint is the engine a project's settings record: kind at
-// host.
+// RecordedEndpoint is the engine a project's settings record.
 func RecordedEndpoint(kind, host string) Endpoint {
 	return Endpoint{Host: host, Source: SettingsSource, Kind: kind}
 }
 
-// NamedConflict is the engine the user names ($DOCKER_HOST, a docker
-// context) if it is another than rec, a
-// project's recorded one; ok false if none is named or it is rec's.
+// NamedConflict is the engine the user names ($DOCKER_HOST, docker context)
+// if it differs from the recorded rec.
 func NamedConflict(rec Endpoint) (named Endpoint, ok bool) {
 	cur, err := ResolveEndpoint(os.Getenv, fileExists)
 	if err != nil || cur.Source == defaultSource || SameHost(cur.Host, rec.Host) {
@@ -152,17 +138,15 @@ var (
 	known   []Endpoint
 )
 
-// AddKnownEndpoints adds engines for DockerMachines to list the machines
-// of: those the projects' settings record.
+// AddKnownEndpoints adds the projects' recorded engines for DockerMachines.
 func AddKnownEndpoints(eps ...Endpoint) {
 	knownMu.Lock()
 	defer knownMu.Unlock()
 	known = append(known, eps...)
 }
 
-// KnownEndpoints are the engines vmchamp knows on this host: the run's
-// (UseEndpoint, else ResolveEndpoint), each default socket that is there,
-// and those added (AddKnownEndpoints), each host once.
+// KnownEndpoints are the run's engine, the present default sockets and the
+// added ones, each host once, ssh:// left out.
 func KnownEndpoints() []Endpoint {
 	var eps []Endpoint
 	if ep, err := hostEndpoint(); err == nil {
@@ -187,17 +171,14 @@ func KnownEndpoints() []Endpoint {
 	return out
 }
 
-// engineList is the machines of one engine, by its EngineID.
 type engineList struct {
 	id string
 	ms []Machine
 }
 
-// otherEngineMachines are vmchamp's containers on the known engines but
-// the run's (KnownEndpoints), in their order: those that answer within
-// otherEngineTimeout, asked all at once, so that one that hangs costs
-// that timeout once. DockerMachines drops a daemon behind two sockets
-// (the same id) but once.
+// otherEngineMachines lists machines on the known engines other than the
+// run's, asked in parallel so a hanging one costs otherEngineTimeout once.
+// DockerMachines dedups a daemon behind two sockets by id.
 func otherEngineMachines(ctx context.Context) []engineList {
 	cur, curErr := endpointFor(ctx)
 	var eps []Endpoint
@@ -234,8 +215,7 @@ func otherEngineMachines(ctx context.Context) []engineList {
 			mu.Unlock()
 		})
 	}
-	// EngineID's calls take no context: wait at most the timeout (and
-	// a little), leaving one that hangs behind.
+	// EngineID takes no context: stop waiting after the timeout, leaving a hung one behind.
 	all := make(chan struct{})
 	go func() { wg.Wait(); close(all) }()
 	select {
@@ -254,19 +234,16 @@ func otherEngineMachines(ctx context.Context) []engineList {
 	return out
 }
 
-// Candidate is an engine that answers on this host, for a container
-// machine (EngineCandidates, EngineChoices).
+// Candidate is an engine that answers on this host.
 type Candidate struct {
 	Endpoint
 	Version  string // "podman 5.4.2"
 	Rootless bool
-	// Refused says why container machines cannot run on it
-	// (engineRefusal), "" if they can: setup shows it, not to pick.
+	// Refused: why container machines cannot run on it; setup shows it but not as a choice.
 	Refused string
 }
 
-// String is the candidate for setup: "podman 5.4.2 (rootless) at
-// unix://…".
+// String is "podman 5.4.2 (rootless) at unix://…".
 func (c Candidate) String() string {
 	return c.Name() + " at " + c.Host
 }
@@ -283,16 +260,14 @@ func (c Candidate) Name() string {
 	return s
 }
 
-// Caps are what the candidate is, as EngineCapsOf says it of the run's
-// engine.
+// Caps are the candidate's EngineCaps.
 func (c Candidate) Caps() EngineCaps {
 	return EngineCaps{Podman: c.Kind == KindPodman, Rootless: c.Rootless}
 }
 
-// EngineCandidates are the engines that answer for a new container
-// machine and take it (engineRefusal): the one the user names ($DOCKER_HOST, a docker context) alone, else each default socket's, a daemon behind two
-// sockets once. Each has its Kind. err is the named engine's, or the
-// first default socket's if none answers.
+// EngineCandidates are the usable engines for a new container machine: the
+// named one alone, else each default socket's. err is the named engine's or
+// the first error if none is usable.
 func EngineCandidates(ctx context.Context) ([]Candidate, error) {
 	cur, err := ResolveEndpoint(os.Getenv, fileExists)
 	if err != nil {
@@ -307,7 +282,7 @@ func EngineCandidates(ctx context.Context) ([]Candidate, error) {
 	var refused error
 	for _, c := range all {
 		if c.Refused != "" {
-			// Not offered (supported.go); said if nothing else answers.
+			// Reported only if nothing else answers.
 			if refused == nil {
 				refused = fmt.Errorf("engine %s: %s", c.Host, c.Refused)
 			}
@@ -324,11 +299,8 @@ func EngineCandidates(ctx context.Context) ([]Candidate, error) {
 	return cs, first
 }
 
-// EngineChoices are the engines that answer on this host, for setup's
-// engine row: the one the user names ($DOCKER_HOST, a docker context)
-// first, then each default socket's, a daemon behind two sockets once;
-// those container machines cannot run on with Refused (engineRefusal).
-// An engine that does not answer is left out. It only asks them.
+// EngineChoices are the answering engines for setup's engine row: the named
+// one first, then the default sockets', refused ones marked.
 func EngineChoices(ctx context.Context) []Candidate {
 	var eps []Endpoint
 	if cur, err := ResolveEndpoint(os.Getenv, fileExists); err == nil && cur.Source != defaultSource {
@@ -338,7 +310,7 @@ func EngineChoices(ctx context.Context) []Candidate {
 	return cs
 }
 
-// defaultEndpoints are the default sockets that are there (defaultSockets).
+// defaultEndpoints are the default sockets that exist.
 func defaultEndpoints() []Endpoint {
 	var eps []Endpoint
 	for _, s := range defaultSocketPaths(os.Getenv, fileExists) {
@@ -347,10 +319,8 @@ func defaultEndpoints() []Endpoint {
 	return eps
 }
 
-// probeEngines asks each of eps what it is, at most otherEngineTimeout
-// each: those that answer, a daemon behind two sockets once, each with
-// its Kind and why container machines cannot run on it (Refused). first
-// is the error of the first that does not answer.
+// probeEngines asks each of eps (otherEngineTimeout each) for its kind and
+// refusal, one per daemon; first is the first non-answer's error.
 func probeEngines(ctx context.Context, eps []Endpoint) (cs []Candidate, first error) {
 	seen := map[string]bool{}
 	for _, ep := range eps {
@@ -384,8 +354,7 @@ func probeEngines(ctx context.Context, eps []Endpoint) (cs []Candidate, first er
 	return cs, first
 }
 
-// EngineKind is the kind of the engine at ep (KindDocker, KindPodman)
-// as it says itself, else KindOf.
+// EngineKind is the kind the engine at ep reports, else KindOf.
 func EngineKind(ctx context.Context, ep Endpoint) string {
 	ctx, cancel := context.WithTimeout(ctx, otherEngineTimeout)
 	defer cancel()

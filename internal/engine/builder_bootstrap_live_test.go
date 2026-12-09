@@ -155,7 +155,7 @@ func TestBuilderLive(t *testing.T) {
 	out, _ = run(true, nil, "id; uname -r; hostname; findmnt -n -o SOURCE,FSTYPE / "+builderDataDir+"; df -h / "+builderDataDir+" | tail -2; ls /etc/ssh/ssh_host_*; cat /etc/resolv.conf | grep -v '^#'; getent hosts deb.debian.org")
 	t.Logf("guest:\n%s", out)
 
-	// vmchamp-mkdisk on a fake rootfs, as WP7 runs it (as root).
+	// vmchamp-mkdisk on a fake rootfs, as root.
 	dirE := func(n string) tarEntry { return tarEntry{h: tar.Header{Name: n, Typeflag: tar.TypeDir, Mode: 0o755}} }
 	regE := func(n, data string) tarEntry {
 		return tarEntry{h: tar.Header{Name: n, Typeflag: tar.TypeReg, Mode: 0o644}, data: data}

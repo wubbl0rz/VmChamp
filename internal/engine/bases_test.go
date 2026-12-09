@@ -8,9 +8,8 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// The same ref built by two engines is two records: a build on one
-// neither overwrites the other's nor drops its other refs; the newest of
-// them is the one of the latest build.
+// One ref built by two engines is two records: neither build drops the other's refs;
+// the newest is the latest build.
 func TestBasesPerEngine(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	const (
@@ -59,8 +58,7 @@ func TestBasesPerEngine(t *testing.T) {
 	}
 }
 
-// A record of an older vmchamp (by ref only) is ignored, and the next
-// SetBase writes it anew.
+// A record by ref only is ignored; the next SetBase writes it anew.
 func TestBasesOldRecord(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	path, err := basesFile()
@@ -107,8 +105,7 @@ func TestEngineIdentity(t *testing.T) {
 	}
 }
 
-// Records an older vmchamp keyed by the socket path go: no machine names
-// that engine any more.
+// Records keyed by socket path go: no machine names that engine.
 func TestBasesEndpointKeys(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	path, err := basesFile()

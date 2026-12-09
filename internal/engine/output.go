@@ -12,33 +12,28 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// ErrNoOutput is Output's error for a machine that is not there (any
-// more): it has no output to show.
+// ErrNoOutput is Output's error for a machine that no longer exists.
 var ErrNoOutput = errors.New("the machine is not there")
 
-// OutputOptions are what Output writes of a machine's output.
+// OutputOptions select what Output writes, like `docker logs`.
 type OutputOptions struct {
 	// Tail: only the last Tail lines; 0 all.
 	Tail int
-	// Follow: then what comes, until ctx is done or the machine stops.
+	// Follow: keep writing until ctx is done or the machine stops.
 	Follow bool
-	// Since: only what it wrote from then on (to the second); zero: all.
+	// Since: only output from then on (to the second); zero: all.
 	Since time.Time
-	// Timestamps: each line begins with when it came (RFC 3339, to the
-	// nanosecond) and a space.
+	// Timestamps: prefix each line with its RFC 3339 nanosecond time.
 	Timestamps bool
 }
 
-// outputter is a backend whose engine keeps its machines' output
-// (Caps.Output).
+// outputter is a backend whose engine keeps its machines' output (Caps.Output).
 type outputter interface {
 	output(ctx context.Context, m *Machine, w io.Writer, o OutputOptions) error
 }
 
-// Output writes the output of m (Caps.Output: a container's, its init's,
-// what `docker logs` shows) to w, its stdout and stderr as they came. A
-// machine not there is ErrNoOutput; one whose engine does not keep it
-// an error. Following ends with nil when ctx is done.
+// Output writes m's stdout and stderr as `docker logs` shows them to w. A
+// missing machine is ErrNoOutput; following ends with nil when ctx is done.
 func Output(ctx context.Context, m *Machine, w io.Writer, o OutputOptions) error {
 	b, ok := BackendOf(m).(outputter)
 	if !ok {
@@ -53,8 +48,7 @@ func (b DockerBackend) output(ctx context.Context, m *Machine, w io.Writer, o Ou
 	if err != nil {
 		return err
 	}
-	// One with a tty (dockerConfig) has one raw stream, not stdout and
-	// stderr in frames; one of an older vmchamp may have none.
+	// A container with a tty (dockerConfig) has one raw stream, not frames.
 	c, err := cli.InspectContainerWithOptions(docker.InspectContainerOptions{Context: ctx, ID: m.Name})
 	if err != nil {
 		return outputErr(m, err)
@@ -75,8 +69,7 @@ func (b DockerBackend) output(ctx context.Context, m *Machine, w io.Writer, o Ou
 	return outputErr(m, err)
 }
 
-// outputErr is the error of Output from err of the engine: ErrNoOutput
-// for a container not there.
+// outputErr maps the engine's not-found to ErrNoOutput.
 func outputErr(m *Machine, err error) error {
 	var gone *docker.NoSuchContainer
 	var de *docker.Error

@@ -30,9 +30,8 @@ func TestCgroupLocked(t *testing.T) {
 	}
 }
 
-// The limits are locked while the tree is still read-only, and a failed
-// lock leaves it read-only: the machine's PID 1 runs meanwhile, so the
-// limits must never be writable, not even for a moment.
+// Limits are locked while the tree is read-only, and a failed lock leaves it read-only:
+// the machine's PID 1 already runs, so the limits must never be writable.
 func TestOpenCgroupLocksFirst(t *testing.T) {
 	var steps []string
 	err := openCgroup(func() error { steps = append(steps, "lock"); return nil },

@@ -32,8 +32,7 @@ func entries(t *testing.T, dir string) []string {
 	return names
 }
 
-// startProc starts name with args; stop ends it, at the latest with the
-// test.
+// startProc starts name with args; stop ends it, at the latest when the test ends.
 func startProc(t *testing.T, name string, args ...string) (stop func()) {
 	t.Helper()
 	cmd := exec.Command(name, args...)

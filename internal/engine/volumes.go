@@ -10,21 +10,17 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 )
 
-// checkVolumes refuses volumes ("host:guest[:ro]") of which one lies in
-// another (a cloned machine's /work, the dir work in its home): the
-// machine writes in the outer one and could have put a symlink where the
-// inner one is, or on the way to it, and the engine or virtiofsd follows
-// it when it mounts the inner one, so that a dir of the host anywhere
-// (~/.ssh) would be the machine's. Each part of the inner path below the
-// outer one must be a real directory. Checked before every start, with
-// the machine not running: nothing of it can change the dirs then.
+// checkVolumes guards nested volumes ("host:guest[:ro]", e.g. a clone's
+// /work inside its home): the machine can write a symlink into the outer
+// one on the inner one's path, and the engine or virtiofsd would follow it
+// and share any host dir (~/.ssh). So every part of the inner path below
+// the outer one must be a real directory. Run before each start, while the
+// machine is stopped and cannot change the dirs.
 func checkVolumes(vols []string) error {
 	var hosts []string
 	for _, v := range vols {
 		host, _, _ := strings.Cut(v, ":")
-		// A named volume (Podman's inspect lists them among the binds:
-		// the anonymous one of /var/lib/vmchamp-podman, vmchamp-boot-*)
-		// is the engine's, no dir of the host's tree.
+		// Named volumes (Podman lists them among the binds) are no host dirs.
 		if !filepath.IsAbs(host) {
 			continue
 		}
@@ -51,13 +47,10 @@ func checkVolumes(vols []string) error {
 			}
 		}
 	}
-	// Each one by its recorded real path, which has no symlink: one
-	// there now was put there since (pinError). The engines follow
-	// links when they mount: Docker and Podman resolve the bind's source
-	// at each container start themselves (no fd of ours reaches them),
-	// so this is checked right before create and before each start; the
-	// vm backend checks again that virtiofsd serves the very dir
-	// (VMShare.Pin).
+	// Recorded paths are symlink-free, so a symlink now was planted since
+	// (pinError). Docker and Podman resolve bind sources themselves at each
+	// start (no fd of ours reaches them), hence the check right before; the
+	// vm backend also checks virtiofsd serves the very dir (VMShare.Pin).
 	for _, h := range hosts {
 		f, err := fsutil.OpenDirNoFollow(h)
 		if err != nil {

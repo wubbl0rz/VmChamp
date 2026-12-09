@@ -122,8 +122,7 @@ func TestDockerConfig(t *testing.T) {
 	if _, err := dockerConfig(o, engineKind{rootless: true}); err == nil || !strings.Contains(err.Error(), "rootless") {
 		t.Errorf("rootless Docker: %v", err)
 	}
-	// userns-remap: /work would be nobody's. Podman reports no such
-	// thing, but its keep-id is no remap anyway.
+	// userns-remap: /work would be nobody's. Podman's keep-id is no remap.
 	if _, err := dockerConfig(o, engineKind{usernsRemap: true, seccomp: profile, boot: "b"}); err == nil || !strings.Contains(err.Error(), "userns-remap") {
 		t.Errorf("Docker with userns-remap: %v", err)
 	}

@@ -2,9 +2,7 @@
 
 package engine
 
-// The host's OS-specific calls of the engine where it is not Linux: the
-// vm backend (QEMU+KVM, vsockd, pidfds) is Linux's; these only let the
-// rest build and fall back where that is plain.
+// Non-Linux stubs: the vm backend is Linux-only; these let the rest build.
 
 import (
 	"errors"
@@ -26,8 +24,7 @@ func pingSocket() (int, error) {
 // dieWithParent: no Pdeathsig here; the child outlives a killed parent.
 func dieWithParent() *syscall.SysProcAttr { return nil }
 
-// openProc: no pidfds (and no /proc for helperIs) here: no vm helper is
-// ever found running.
+// openProc: no pidfds or /proc here, so no vm helper is ever found running.
 func openProc(pid int, name, dir string) (*vmProc, bool) { return nil, false }
 
 func (p *vmProc) close() {}

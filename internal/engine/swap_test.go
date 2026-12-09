@@ -8,9 +8,8 @@ type swapFake struct{ Backend }
 func (swapFake) Name() string { return BackendVM }
 func (swapFake) Caps() Caps   { return Caps{Noun: "fake"} }
 
-// SwapBackend puts a fake in the vm backend's place everywhere a
-// backend is found by name or machine, until restore; the container
-// backend stays.
+// SwapBackend replaces the vm backend wherever one is looked up, until restore; the
+// container backend stays.
 func TestSwapBackend(t *testing.T) {
 	restore := SwapBackend(swapFake{})
 	if b, err := BackendNamed(BackendVM); err != nil || b != (swapFake{}) {

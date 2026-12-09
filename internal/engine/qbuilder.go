@@ -26,26 +26,19 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The vm backend's builder: a QEMU VM running dockerd, shared by the
-// vmchamp runs that build at the same time (each its own build container
-// in its dockerd) and stopped by the last of them (lockShared, under
-// EngineQBuilder's lock file). vda is a throwaway qcow2 overlay of this
-// boot on the builder image's root (WP3; builderroot.go), vdb a
-// persistent data disk with dockerd's data (the layer cache), the NIC a
-// detached `vmchamp internal netd` (internet mode) with a forward of the runtime
-// dir's ssh.sock to its sshd: the builder outlives the run that started
-// it, for the others. Each run reaches dockerd by a streamlocal channel
-// per connection behind a docker.sock of its own in
-// $XDG_RUNTIME_DIR/vmchamp/builder.
+// The vm backend's builder: a QEMU VM running dockerd, shared by concurrent
+// builds and stopped by the last user (lockShared). vda is a throwaway qcow2
+// overlay on the builder image (builderroot.go), vdb the persistent layer
+// cache; its netd outlives the starting run so others can use it. Each run
+// reaches dockerd via its own docker.sock in $XDG_RUNTIME_DIR/vmchamp/builder.
 
 // QBuilderName is the builder VM's name.
 const QBuilderName = "vmchamp-builder-vm"
 
-// qbuilderHost is its hostname; the login with docker and sudo is
-// builderUser.
+// qbuilderHost is the builder's hostname.
 const qbuilderHost = "vmchamp-builder"
 
-// The builder's sizes: see qbuilderCPUs and qbuilderMem.
+// The builder's sizes; see qbuilderCPUs and qbuilderMem.
 const (
 	qbuilderDataGiB   = 64
 	qbuilderCPUsMax   = 8
@@ -56,22 +49,20 @@ const (
 // qbuilderDocker is dockerd's socket in the builder.
 const qbuilderDocker = "/run/docker.sock"
 
-// Files of the runtime dir.
+// Files of the builder's runtime dir.
 const (
 	qbuilderNetSock = "net.sock"
 	qbuilderSSHSock = "ssh.sock"
 	qbuilderRevFile = "rev"
-	// qbuilderReady says the boot is done (dockerd answers): qemu's pid
-	// and the rev. A builder without it is one whose starter died.
+	// qbuilderReady holds "<qemu pid> <rev>" once dockerd answers; without it
+	// the starter died mid-boot.
 	qbuilderReady = "ready"
 )
 
-// ensureBuilderImage makes the builder image if it is missing or
-// outdated; a var for tests.
+// ensureBuilderImage is a var for tests.
 var ensureBuilderImage = EnsureBuilderImage
 
-// qbuilderWantRev is the rev a running builder must be of to be used: a
-// var for tests (their stand-in image has another).
+// qbuilderWantRev is a var for tests: their stand-in image has another rev.
 var qbuilderWantRev = BuilderRev
 
 // QBuilder is a run's use of the builder VM (StartQBuilder).
@@ -89,13 +80,13 @@ type QBuilder struct {
 	ConsoleLog string
 }
 
-// SSH is the builder's ssh, as user vmchamp.
+// SSH is the builder's ssh, as builderUser.
 func (b *QBuilder) SSH() *SSHTarget { return b.ssh }
 
 // Client is the builder's dockerd.
 func (b *QBuilder) Client() *docker.Client { return b.cli }
 
-// Socket is this run's unix socket of the builder's dockerd.
+// Socket is this run's docker.sock for the builder.
 func (b *QBuilder) Socket() string { return b.sock }
 
 // qbuilderDir is <cache>/vmchamp/vm/builder: the data disk, the logs.
@@ -107,20 +98,15 @@ func qbuilderDir() (string, error) {
 	return filepath.Join(cache, "vm", "builder"), nil
 }
 
-// The builder's logs in qbuilderDir, which DeleteQBuilder removes with
-// them. The console's holds its last boot only: consoled writes it anew
-// at each boot and cuts it at consoleMax to bridge.Old's name
-// (console.log.1), so two files at most. netd appends to its own across
-// boots, uncut (it logs little: its start, end and errors).
-// BuilderLogCommand shows the console's, for errors.
+// The builder's logs. The console log holds the last boot only (rotated at
+// consoleMax to console.log.1); netd's is appended across boots, as it logs little.
 const (
 	qbuilderConsoleFile = "console.log"
 	qbuilderNetdLog     = "netd.log"
 	BuilderLogCommand   = "vmchamp logs --builder"
 )
 
-// BuilderConsoleLog is the builder VM's console log (vmchamp logs
-// --builder), there or not.
+// BuilderConsoleLog is the path of the builder's console log (vmchamp logs --builder).
 func BuilderConsoleLog() (string, error) {
 	dir, err := qbuilderDir()
 	if err != nil {
@@ -129,8 +115,7 @@ func BuilderConsoleLog() (string, error) {
 	return filepath.Join(dir, qbuilderConsoleFile), nil
 }
 
-// BuilderNetLog is the builder VM's netd log (vmchamp logs
-// --builder-net), there or not.
+// BuilderNetLog is the path of the builder's netd log (vmchamp logs --builder-net).
 func BuilderNetLog() (string, error) {
 	dir, err := qbuilderDir()
 	if err != nil {
@@ -139,8 +124,7 @@ func BuilderNetLog() (string, error) {
 	return filepath.Join(dir, qbuilderNetdLog), nil
 }
 
-// qbuilderLock is EngineQBuilder's lock file, and the dir of its users
-// (sharedUsers).
+// qbuilderLock is EngineQBuilder's lock file and its users dir (sharedUsers).
 func qbuilderLock() (path, users string, err error) {
 	dir, err := lockDir()
 	if err != nil {
@@ -152,8 +136,7 @@ func qbuilderLock() (path, users string, err error) {
 // sockSeq tells this process's docker sockets apart.
 var sockSeq atomic.Int64
 
-// qbuilderSocket is a new docker.sock of this run for the builder: in the
-// 0700 vmchamp runtime dir.
+// qbuilderSocket is a new per-run docker.sock in the 0700 vmchamp runtime dir.
 func qbuilderSocket() (string, error) {
 	run, err := vmRuntimeDir(QBuilderName)
 	if err != nil {
@@ -162,27 +145,22 @@ func qbuilderSocket() (string, error) {
 	return filepath.Join(filepath.Dir(run), "builder", fmt.Sprintf("docker-%d-%d.sock", os.Getpid(), sockSeq.Add(1))), nil
 }
 
-// qbuilderCPUs is min(8, the host's): builds side by side are each
-// mostly one package manager, the disks one mkfs and tar each.
+// qbuilderCPUs caps at 8: concurrent builds are mostly single-threaded
+// (a package manager, an mkfs, a tar).
 func qbuilderCPUs() int { return min(qbuilderCPUsMax, runtime.NumCPU()) }
 
-// hostMemMiB is the host's memory (MemTotal); 0 if unknown. A var for
-// tests.
+// hostMemMiB is MemTotal, 0 if unknown; a var for tests.
 var hostMemMiB = func() int { return int(runcfg.HostMemory() >> 20) }
 
-// qbuilderMem is the builder's memory: a quarter of the host's, between
-// 2 and 4 GiB. One build took about 1 GiB at its peak (dnf, dockerd, the
-// page cache of a commit); three side by side fit in 4 GiB. Its memory
-// is a memfd that QEMU only fills as the guest touches it and frees when
-// it stops, which the last build does: a quarter leaves the host room
-// for the machines that start meanwhile.
+// qbuilderMem is a quarter of the host's memory, clamped to 2-4 GiB: a build
+// peaks at about 1 GiB, so three fit in 4 GiB. QEMU's memfd fills only as
+// touched and is freed at stop, and a quarter leaves room for machines.
 func qbuilderMem() int {
 	return max(qbuilderMemMinMiB, min(qbuilderMemMaxMiB, hostMemMiB()/4))
 }
 
-// qbuilderSpec is the builder's boot: img's kernel and initrd, root (the
-// boot's throwaway qcow2 overlay on img's root, newBuilderOverlay), the
-// data disk, netd's socket in runDir, pub on the command line.
+// qbuilderSpec boots img with root (a throwaway overlay, newBuilderOverlay)
+// and the data disk; pub goes on the kernel command line.
 func qbuilderSpec(img BuilderImage, root, pub, data, runDir, console string) (VMSpec, error) {
 	cmdline, err := KernelCmdline(vmCmdlineBase, map[string]string{
 		plan.CmdlineKey:  base64.StdEncoding.EncodeToString([]byte(strings.TrimSpace(pub))),
@@ -195,7 +173,7 @@ func qbuilderSpec(img BuilderImage, root, pub, data, runDir, console string) (VM
 		Name: QBuilderName, CPUs: qbuilderCPUs(), MemMiB: qbuilderMem(),
 		Kernel: img.Kernel, Initrd: img.Initrd, Cmdline: cmdline,
 		Disks: []VMDisk{
-			// Thrown away after the boot: QEMU may ignore the flushes.
+			// Thrown away after the boot, so flushes may be ignored.
 			{Path: root, Format: FormatQcow2, Serial: vmRootSerial, NoFlush: true},
 			{Path: data, Serial: builderDataSerial},
 		},
@@ -206,9 +184,7 @@ func qbuilderSpec(img BuilderImage, root, pub, data, runDir, console string) (VM
 	}, nil
 }
 
-// qbuilderNetdArgs is the builder's `vmchamp internal netd`: internet on the
-// network w, the forward of runDir's ssh.sock to its sshd, the log in
-// dir.
+// qbuilderNetdArgs: internet mode, ssh.sock forwarded to sshd, log in dir.
 func qbuilderNetdArgs(runDir, dir string, w netd.Network) []string {
 	return []string{"internal", "netd",
 		"--socket", filepath.Join(runDir, qbuilderNetSock),
@@ -238,8 +214,7 @@ func ensureData(path string) error {
 	return err
 }
 
-// qbuilderAlive is the rev of a running builder, if one runs. It makes
-// no dir.
+// qbuilderAlive returns a running builder's rev; it creates no dir.
 func qbuilderAlive() (rev string, running bool) {
 	_, run := vmRuntimePath(QBuilderName)
 	if _, ok := vmAlive(run); !ok {
@@ -249,9 +224,7 @@ func qbuilderAlive() (rev string, running bool) {
 	return strings.TrimSpace(string(b)), true
 }
 
-// qbuilderUsable tells whether the builder in runDir can be used as it
-// is: qemu and netd run, its boot finished (the ready file names this
-// qemu) and it is of rev want.
+// qbuilderUsable: qemu and netd run, the ready file names this qemu, rev is want.
 func qbuilderUsable(runDir, want string) bool {
 	pid, ok := vmAlive(runDir)
 	if !ok {
@@ -264,10 +237,9 @@ func qbuilderUsable(runDir, want string) bool {
 	return err == nil && strings.TrimSpace(string(b)) == strconv.Itoa(pid)+" "+want
 }
 
-// StartQBuilder is this run's use of the builder: the one running, or
-// booted now (making its image first if needed) if none runs, half
-// started or of another rev; it returns once dockerd answers. Runs build
-// side by side in it; Stop lets go, the last one stops it.
+// StartQBuilder uses the running builder or boots one (building its image if
+// needed) when none runs, it is half started or of another rev; it returns
+// once dockerd answers. Stop releases it; the last user stops the VM.
 func StartQBuilder(ctx context.Context, log io.Writer) (*QBuilder, error) {
 	run, err := vmRuntimeDir(QBuilderName)
 	if err != nil {
@@ -294,8 +266,7 @@ func StartQBuilder(ctx context.Context, log io.Writer) (*QBuilder, error) {
 		return nil, err
 	}
 	b := &QBuilder{run: run, sock: sock, log: log, ConsoleLog: filepath.Join(dir, qbuilderConsoleFile)}
-	// The image of this rev stays while this run may boot or use it, also
-	// while it waits for a builder of another rev to be done.
+	// Keep this rev's image while we may boot or use it, also while waiting out another rev.
 	if b.releaseRev, err = useBuilderRev(dir, qbuilderWantRev()); err != nil {
 		return nil, err
 	}
@@ -333,13 +304,11 @@ func StartQBuilder(ctx context.Context, log io.Writer) (*QBuilder, error) {
 	return b, nil
 }
 
-// bootQBuilder boots the builder in run, with EngineQBuilder's lock
-// exclusive: whatever runs there goes first (a builder of another rev,
-// or one half started by a run that died), then it boots and waits for
-// a login on t and for dockerd. It writes the ready file last; on an
-// error it stops what it started.
+// bootQBuilder runs with EngineQBuilder's lock held exclusively: it stops
+// whatever runs (another rev, a half-started boot), boots, waits for ssh and
+// dockerd, and writes the ready file last. On error it stops what it started.
 func bootQBuilder(ctx context.Context, log io.Writer, run, dir, pub string, t *SSHTarget) error {
-	// Before the image: a new one may replace the disk it runs on.
+	// Stop first: a new image may replace the disk it runs on.
 	if rev, ok := qbuilderAlive(); ok {
 		ui.Sub(log, "stopping %s (rev %s): not usable as it is", QBuilderName, rev)
 		if err := vmStop(ctx, run, 30*time.Second); err != nil {
@@ -347,7 +316,7 @@ func bootQBuilder(ctx context.Context, log io.Writer, run, dir, pub string, t *S
 		}
 	}
 	vmCleanup(run) // a netd left over
-	// No builder runs on them now (EngineQBuilder's lock is ours).
+	// Safe: EngineQBuilder's lock is ours, so no builder uses them.
 	if err := dropBuilderOverlays(dir); err != nil {
 		return err
 	}
@@ -398,7 +367,7 @@ func bootQBuilder(ctx context.Context, log io.Writer, run, dir, pub string, t *S
 		}
 		return fmt.Errorf("%w\nthe whole log: %s", err, BuilderLogCommand)
 	}
-	// dockerd, before the others are let in.
+	// Wait for dockerd before other runs are let in.
 	var out HeadBuffer
 	if err := SSHRun(ctx, t, SSHRunOptions{ExecOptions: ExecOptions{
 		Command: []string{"sh", "-c", "timeout 60 sh -c 'until docker info >/dev/null 2>&1; do sleep 0.2; done'"},
@@ -414,8 +383,7 @@ func bootQBuilder(ctx context.Context, log io.Writer, run, dir, pub string, t *S
 	return nil
 }
 
-// qbuilderBusy says who keeps a run waiting for the builder's lock at
-// path: the run that starts or stops it, or those that build in it.
+// qbuilderBusy says who holds the builder's lock: a run starting/stopping it, or those building.
 func qbuilderBusy(path string) string {
 	_, users, err := qbuilderLock()
 	if err != nil {
@@ -424,7 +392,7 @@ func qbuilderBusy(path string) string {
 	return qbuilderBusyIn(path, users)
 }
 
-// qbuilderBusyIn is qbuilderBusy with the users in dir.
+// qbuilderBusyIn is qbuilderBusy with the users dir given.
 func qbuilderBusyIn(path, dir string) string {
 	if h := HolderText(path); h != "" {
 		if a := holderAction(path); a != "" {
@@ -453,8 +421,7 @@ func qbuilderBusyIn(path, dir string) string {
 	return strconv.Itoa(len(who)) + " other vmchamp runs (" + strings.Join(who, "; ") + ") are building in the VM " + QBuilderName
 }
 
-// serveDocker serves the builder's dockerd at remote on b.sock and
-// connects to it once it answers.
+// serveDocker forwards the builder's dockerd at remote to b.sock and waits until it answers.
 func (b *QBuilder) serveDocker(ctx context.Context, remote string) error {
 	stop, err := ServeSSHUnix(context.Background(), b.ssh, remote, b.sock)
 	if err != nil {
@@ -470,15 +437,14 @@ func (b *QBuilder) serveDocker(ctx context.Context, remote string) error {
 	return nil
 }
 
-// logrusTo sends gvisor-tap-vsock's logrus, as the netd command does,
-// to w at warn level: not the terminal (it reports each disconnect).
+// logrusTo sends gvisor-tap-vsock's logrus to w at warn level: it reports
+// every disconnect, which must not reach the terminal.
 func logrusTo(w io.Writer) {
 	logrus.SetLevel(logrus.WarnLevel)
 	logrus.SetOutput(w)
 }
 
-// netLog is netd's log file; writes after Close are dropped (logrus may
-// still write).
+// netLog drops writes after Close, since logrus may still write.
 type netLog struct {
 	mu sync.Mutex
 	f  *os.File
@@ -520,9 +486,8 @@ func pingDocker(ctx context.Context, cli *docker.Client, timeout time.Duration) 
 	}
 }
 
-// Stop ends this run's use of the builder: its docker socket and ssh go,
-// and if no other run uses the builder (or waits for it), it is shut down
-// (QMP powerdown). Also after Ctrl+C: it does not take a ctx.
+// Stop releases this run's use; the last user shuts the builder down (QMP
+// powerdown). It takes no ctx so it works after Ctrl+C.
 func (b *QBuilder) Stop() {
 	b.once.Do(func() {
 		if b.releaseRev != nil {
@@ -539,8 +504,7 @@ func (b *QBuilder) Stop() {
 		}
 		_, users, _ := qbuilderLock()
 		stopped := releaseShared(b.hold, func() {
-			// Its root's overlay goes after it: the next boot starts
-			// from the image.
+			// Drop the root overlay so the next boot starts from the image.
 			defer func() {
 				if dir, err := qbuilderDir(); err == nil {
 					if err := dropBuilderOverlays(dir); err != nil {
@@ -567,9 +531,8 @@ func (b *QBuilder) Stop() {
 	})
 }
 
-// DeleteQBuilder stops a builder left running and removes its data disk,
-// with the layer cache, and its logs. Call it under EngineQBuilder's Lock
-// (exclusive: no run uses it then).
+// DeleteQBuilder stops the builder and removes its data disk (the layer
+// cache) and logs. Call it holding EngineQBuilder's lock exclusively.
 func DeleteQBuilder(ctx context.Context) error {
 	if run, err := vmRuntimeDir(QBuilderName); err == nil {
 		if err := vmStop(ctx, run, 30*time.Second); err != nil {
@@ -583,9 +546,9 @@ func DeleteQBuilder(ctx context.Context) error {
 	return os.RemoveAll(dir)
 }
 
-// VMEngine is the vm backend's engine session (ConnectVM): Cli builds,
-// on the host's engine (Via ViaHost) or the builder's (ViaBuilder); the
-// disks are always made in the builder, booted on demand.
+// VMEngine is the vm backend's engine session: Cli builds on the host's
+// engine (ViaHost) or the builder's (ViaBuilder); disks are always made in
+// the builder, booted on demand.
 type VMEngine struct {
 	Cli  *docker.Client
 	Desc string
@@ -596,11 +559,9 @@ type VMEngine struct {
 	hostUnlock func() // EngineHost's (ViaHost), until ReleaseHost
 }
 
-// ConnectVM is Connect for the vm backend: the host's engine, unless
-// there is none, its default socket does not answer or $VMCHAMP_ENGINE is
-// "vm", else the QEMU builder (where QEMU VMs run). Other vmchamp runs
-// that connect to the same engine wait (Lock) on the host's (EngineHost)
-// until ReleaseHost or Close; the builder they share (StartQBuilder).
+// ConnectVM uses the host's engine unless there is none, it does not answer
+// or $VMCHAMP_ENGINE is "vm"; else the builder VM. The host engine is held
+// under EngineHost's lock until ReleaseHost or Close.
 func ConnectVM(ctx context.Context, log io.Writer) (*VMEngine, error) {
 	e := &VMEngine{log: log}
 	if !BuildInVM() {
@@ -632,8 +593,7 @@ func ConnectVM(ctx context.Context, log io.Writer) (*VMEngine, error) {
 	return e, nil
 }
 
-// Builder is the session's use of the builder, from its first use on
-// (StartQBuilder; after EngineHost's lock, see Engine).
+// Builder starts the builder on first use (after EngineHost's lock, see Engine).
 func (e *VMEngine) Builder(ctx context.Context) (*QBuilder, error) {
 	if e.b != nil {
 		return e.b, nil
@@ -646,9 +606,8 @@ func (e *VMEngine) Builder(ctx context.Context) (*QBuilder, error) {
 	return b, nil
 }
 
-// ReleaseHost lets other runs use the host's engine (EngineHost), once
-// this session no longer needs it; Cli is not to be used after it.
-// Without the host's engine, or once released, it does nothing.
+// ReleaseHost releases EngineHost once the host's engine is no longer
+// needed; Cli must not be used after. No-op if not held.
 func (e *VMEngine) ReleaseHost() {
 	if e.hostUnlock != nil {
 		e.hostUnlock()
@@ -659,8 +618,7 @@ func (e *VMEngine) ReleaseHost() {
 // hostLocked tells whether the session holds EngineHost.
 func (e *VMEngine) hostLocked() bool { return e.hostUnlock != nil }
 
-// Close lets go of the builder (the last run stops it) and of the host's
-// engine.
+// Close releases the builder (the last user stops it) and the host's engine.
 func (e *VMEngine) Close() {
 	if e.b != nil {
 		e.b.Stop()

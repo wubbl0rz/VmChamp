@@ -11,10 +11,8 @@ import (
 	"time"
 )
 
-// setup's engine row: every engine that answers here, the one the user
-// names first, then the default sockets', a daemon behind two sockets
-// once, one that does not answer left out; one container machines
-// cannot run on (rootless Docker here) with why, not left out.
+// setup's engine row: every answering engine, the named one first; a daemon behind two
+// sockets once; a silent one left out; an unusable one (rootless Docker) listed with why.
 // EngineCandidates (start without a record) stays the named one alone.
 func TestEngineChoices(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())

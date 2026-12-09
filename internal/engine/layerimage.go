@@ -1,9 +1,7 @@
 package engine
 
-// The containers' feature layers (plan's features.go): an image on the
-// base image, plan.LayerImage(key), built like the base (a build
-// container of the engine, its network), with the boot volume mounted so
-// that the install runs from this vmchamp's binary (plan.GuestBin).
+// Container feature layers: an image on the base, built like it, with the
+// boot volume mounted so the install runs this vmchamp's binary (plan.GuestBin).
 
 import (
 	"bytes"
@@ -28,10 +26,9 @@ type LayerImageOptions struct {
 	BaseID string // and its ID
 	Prekey string // plan.LayerPrekey
 	Script string // plan.LayerScript
-	// Title is the build step's (plan.StepMarker): what the line shows
-	// while it runs, the task's phase ("" : "features").
+	// Title is the build step's title (plan.StepMarker); "" is "features".
 	Title string
-	// As BuildOptions' (the build's output and progress).
+	// As in BuildOptions.
 	Context, LogPath string
 	Log              io.Writer
 	Verbose          bool
@@ -39,10 +36,8 @@ type LayerImageOptions struct {
 	Out              io.Writer
 }
 
-// layerScriptFile is where a layer build puts the script, for its run.
 const layerScriptFile = "/var/tmp/vmchamp-layer.sh"
 
-// layerDockerfile is the build of a layer of o.
 func layerDockerfile(o LayerImageOptions) string {
 	b64 := base64.StdEncoding.EncodeToString([]byte(o.Script))
 	title := o.Title
@@ -54,10 +49,8 @@ func layerDockerfile(o LayerImageOptions) string {
 		" && { sh " + layerScriptFile + "; r=$?; rm -f " + layerScriptFile + "; exit $r; }\n"
 }
 
-// BuildLayerImage builds the layer of o in cli's engine and tags it
-// plan.LayerImage of its key (plan.LayerKey of the sources the install
-// took), labeled with what start looks for (plan.Layer*Label). It
-// returns that reference.
+// BuildLayerImage builds o's layer, tags it plan.LayerImage of its key and
+// labels it with plan.Layer*Label, and returns the reference.
 func BuildLayerImage(ctx context.Context, cli *docker.Client, o LayerImageOptions) (string, error) {
 	vol, unlock, err := ensureBootVolume(ctx, cli, o.Base)
 	if err != nil {
@@ -100,8 +93,7 @@ func BuildLayerImage(ctx context.Context, cli *docker.Client, o LayerImageOption
 	}
 	ref := plan.LayerImage(key)
 	repo, tag := docker.ParseRepositoryTag(ref)
-	// One of the same key (start --recreate made it anew): its image
-	// goes once the tag is the new one's, unless a container is of it.
+	// A layer of the same key (start --recreate): drop it once untagged, unless a container uses it.
 	old, _ := cli.InspectImage(ref)
 	if err := cli.TagImage(tmp, docker.TagImageOptions{Repo: repo, Tag: tag, Force: true, Context: ctx}); err != nil {
 		return "", fmt.Errorf("tagging %s: %w", ref, err)
@@ -115,8 +107,7 @@ func BuildLayerImage(ctx context.Context, cli *docker.Client, o LayerImageOption
 	return ref, nil
 }
 
-// LayerImage is a layer image of the engine: its reference, ID, when it
-// was made and the labels plan.Layer*Label.
+// LayerImage is a features layer image in the engine.
 type LayerImage struct {
 	Ref, ID string
 	Created int64
@@ -142,11 +133,9 @@ func LayerImagesOf(ctx context.Context, cli *docker.Client, prekey string) ([]La
 	return ls, nil
 }
 
-// PruneLayerImages removes the tags of cli's layer images whose base
-// image is no tagged base any more (a rebuild replaced it). The engine
-// keeps an image a container uses (it only loses its tag, or keeps it);
-// a layer of a current base stays, the cache for the next machine.
-// Failing is reported to log, not an error.
+// PruneLayerImages untags layer images whose base is no longer a tagged
+// base (a rebuild replaced it); layers of current bases stay as cache.
+// Errors go to log.
 func PruneLayerImages(ctx context.Context, cli *docker.Client, log io.Writer) {
 	bases, err := cli.ListImages(docker.ListImagesOptions{Filters: map[string][]string{"reference": {plan.BaseRepo}}, Context: ctx})
 	if err != nil {

@@ -10,8 +10,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/skill"
 )
 
-// Setup writes the machine skill at every start and links it into the
-// home where missing, never in place of what is there.
+// Setup writes the machine skill and links it into the home only where nothing is.
 func TestSetupSkill(t *testing.T) {
 	m := newSetupMachine(t)
 	home := filepath.Join(m.dir, "home")
@@ -46,8 +45,7 @@ func TestSetupSkill(t *testing.T) {
 		}
 	}
 
-	// Renewed at every start; a deleted link comes back; the user's
-	// own dir stays.
+	// Renewed every start; a deleted link comes back; the user's dir stays.
 	if err := os.WriteFile(f, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -86,8 +84,7 @@ func TestSetupSkill(t *testing.T) {
 	}
 }
 
-// A link that cannot be made is a warning, not a failed start; nor is
-// a home that is not there.
+// A failed link or a missing home is a warning, not a failed start.
 func TestSetupSkillFails(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes anywhere")

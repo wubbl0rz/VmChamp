@@ -1,24 +1,16 @@
 package engine
 
-// Ping in a container machine: ping (iputils) has neither setuid nor
-// cap_net_raw on Debian and Fedora and the machine user has no
-// CAP_NET_RAW anyway, so it needs an unprivileged ICMP echo socket, which
-// net.ipv4.ping_group_range must allow for the user's group. That sysctl
-// is the network namespace's: the container's own one (NetworkMode none,
-// netd's tap0 in it), set by the engine as it creates it. Docker's default
-// allows every group, Podman's ("0 0") only root; a machine's
-// /proc/sys is read-only, so the image's /etc/sysctl.d cannot widen it.
-// So every container machine gets it from its HostConfig.Sysctls.
+// Ping in a container machine needs unprivileged ICMP sockets (no setuid or
+// cap_net_raw on ping, no CAP_NET_RAW for the user), so
+// net.ipv4.ping_group_range must include the user's group. It is per network
+// namespace and /proc/sys is read-only in the machine, so it is set through
+// HostConfig.Sysctls (Podman's default "0 0" allows only root).
 //
-// The kernel maps the range's ends through the writer's user namespace
-// (refusing an end not mapped there) and compares the host's gids: in a
-// user namespace the range is that of the host's gids between those of
-// its ends. Rootless Podman's machines run in a keep-id user namespace,
-// where the user's gid is itself and 0 up are the user's subgids: "0 N"
-// would leave out the user's own group (host gid 1000 is below the
-// subgids), so their range goes from the group whose host gid is lowest
-// to the one whose is highest (keepIDGroups). Docker with userns-remap
-// gets none (its default too: root only).
+// The kernel maps the range's ends through the writer's user namespace and
+// compares host gids. In rootless Podman's keep-id namespace the user's gid
+// maps to itself and 0 up to subgids above it, so "0 N" would leave the
+// user's group out: keepIDGroups picks the groups with the lowest and highest
+// host gid. Docker with userns-remap keeps its default (root only).
 
 import (
 	"context"
@@ -34,22 +26,20 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// pingGroupsSysctl is the sysctl; allGroups its value for every group.
+// allGroups is pingGroupsSysctl's value for every group.
 const (
 	pingGroupsSysctl = "net.ipv4.ping_group_range"
 	allGroups        = "0 2147483647"
 )
 
-// idMap is a range of a user namespace's ID map, as Podman's
-// /libpod/info has them.
+// idMap is a range of a user namespace's ID map, as in Podman's /libpod/info.
 type idMap struct {
 	ContainerID int64 `json:"container_id"`
 	HostID      int64 `json:"host_id"`
 	Size        int64 `json:"size"`
 }
 
-// pingGroups is the ping_group_range for the machines of the engine cli
-// of kind k, "" for the engine's default.
+// pingGroups is the ping_group_range for cli's machines, "" for the engine's default.
 func pingGroups(ctx context.Context, cli *docker.Client, k engineKind) (string, error) {
 	switch {
 	case k.usernsRemap:
@@ -64,15 +54,10 @@ func pingGroups(ctx context.Context, cli *docker.Client, k engineKind) (string, 
 	return allGroups, nil
 }
 
-// keepIDGroups is the ping_group_range of all groups in a keep-id user
-// namespace of a rootless Podman whose own user namespace maps the
-// groups gids: there the service user's gid (that of the intermediate
-// 0) is itself, the groups below it are the intermediate 1 up, those
-// above it themselves, up to the count of gids. The range is between
-// the groups of the lowest and the highest host gid (the kernel compares
-// host gids); if the lowest is the higher group (no such range: the
-// user's gid above the others, its host gid below theirs), only the
-// user's group. "" if gids is empty.
+// keepIDGroups is the ping_group_range covering all groups of a keep-id
+// namespace over Podman's gid map gids: from the group with the lowest host
+// gid to the one with the highest. If that range is inverted, only the
+// user's own group; "" if gids is empty.
 func keepIDGroups(gids []idMap) string {
 	var n, own int64
 	for _, m := range gids {
@@ -84,7 +69,7 @@ func keepIDGroups(gids []idMap) string {
 	if n == 0 {
 		return ""
 	}
-	// The machine's group of intermediate i.
+	// group maps intermediate gid i to the machine's gid under keep-id.
 	group := func(i int64) int64 {
 		switch {
 		case i == 0:
@@ -94,8 +79,7 @@ func keepIDGroups(gids []idMap) string {
 		}
 		return i
 	}
-	// The host gids are linear between these: the ends of each range of
-	// gids and where keep-id splits them.
+	// Host gids are linear between these, so the extremes are among them.
 	var cands []int64
 	for _, m := range gids {
 		cands = append(cands, m.ContainerID, m.ContainerID+m.Size-1)
@@ -121,7 +105,7 @@ func keepIDGroups(gids []idMap) string {
 	return strconv.FormatInt(lo, 10) + " " + strconv.FormatInt(hi, 10)
 }
 
-// hostID is the host's id of id in a user namespace of the map m.
+// hostID maps id through m to the host's id.
 func hostID(m []idMap, id int64) (int64, bool) {
 	for _, r := range m {
 		if id >= r.ContainerID && id < r.ContainerID+r.Size {
@@ -131,10 +115,8 @@ func hostID(m []idMap, id int64) (int64, bool) {
 	return 0, false
 }
 
-// engineHTTP is a client for raw requests to cli's engine and the base
-// URL of its API (no version: the engine's own), for what
-// go-dockerclient does not ask (Podman's own API, an update with
-// PidsLimit).
+// engineHTTP is a client and unversioned base URL for raw requests to cli's
+// engine that go-dockerclient cannot make (libpod API, PidsLimit update).
 func engineHTTP(cli *docker.Client) (hc *http.Client, base string, err error) {
 	u, err := url.Parse(cli.Endpoint())
 	if err != nil {
@@ -158,8 +140,7 @@ func engineHTTP(cli *docker.Client) (hc *http.Client, base string, err error) {
 	return nil, "", fmt.Errorf("engine %s: no API over HTTP there", cli.Endpoint())
 }
 
-// podmanGIDMap asks Podman's own API (libpod) for the group map of its
-// user namespace.
+// podmanGIDMap asks libpod for the gid map of Podman's user namespace.
 func podmanGIDMap(ctx context.Context, cli *docker.Client) ([]idMap, error) {
 	hc, base, err := engineHTTP(cli)
 	if err != nil {
@@ -192,8 +173,7 @@ func podmanGIDMap(ctx context.Context, cli *docker.Client) ([]idMap, error) {
 	return info.Host.IDMappings.GIDMap, nil
 }
 
-// usernsRemapped tells whether the engine's SecurityOptions say it
-// remaps root (Docker's userns-remap).
+// usernsRemapped tells whether SecurityOptions show Docker's userns-remap.
 func usernsRemapped(opts []string) bool {
 	for _, o := range opts {
 		if strings.Contains(o, "name=userns") {

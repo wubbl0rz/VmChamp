@@ -13,31 +13,18 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Slow package mirrors. A base's build (its RUN steps, on the host's
-// engine or the builder VM's) and the builder's bootstrap download
-// packages; a slow mirror makes them take many minutes with nothing
-// telling why. dlMeter reads the package manager's output, the lines
-// vmchamp sees anyway, and measures the download rate:
+// A slow package mirror makes builds take minutes with no hint why, so
+// dlMeter estimates the download rate from the package manager's output:
 //
-//   - apt: "Need to get 90.0 MB of archives." and the status protocol's
-//     "dlstatus:" percent (APT::Status-Fd, the bases' apt-get) give the
-//     bytes so far, twice a second. Without them (apt-get update, the
-//     bootstrap's apt-get -q) a "Get:N url ... [size]" line comes as a
-//     file starts: the one before from that host is done then. The hosts
-//     come from the Get lines' URLs. "Fetched 90.0 MB in 3min 35s
-//     (420 kB/s)" ends a download.
-//   - dnf (4 and 5): a line per file done, with its rate and size
-//     ("1.2 MB/s | 3.4 MB  00:02", "| 1.2 MiB/s | 3.4 MiB | 00m02s"), the
-//     "Total" line ends the download. No hosts.
-//   - pacman: without a terminal no progress at all, only "Total Download
-//     Size:" and a "downloading..." line per file: the rate is the size
-//     over the time from ":: Retrieving packages..." to the next other
-//     line, known at the end.
+//   - apt: "Need to get" plus dlstatus percentages; without dlstatus, a
+//     "Get:" line means that host's previous file is done. Hosts come from
+//     Get URLs; "Fetched ..." ends a download.
+//   - dnf 4/5: one line per finished file with rate and size; "Total" ends it. No hosts.
+//   - pacman: no progress without a terminal; the rate is "Total Download
+//     Size" over the time until the next non-download line.
 //
-// The rate is measured over at least slowWindow of downloading; below
-// slowRate a warning names the hosts, once per host and meter (a build,
-// the bootstrap). A file's or a download's own summary (apt's Fetched,
-// dnf's lines) counts too when it took slowWindow or longer.
+// Below slowRate over at least slowWindow it warns once per host and meter;
+// summaries (apt's Fetched, dnf's lines) of slowWindow or longer count too.
 const (
 	slowRate   = 200_000          // bytes per second (200 KB/s)
 	slowWindow = 20 * time.Second // of downloading
@@ -48,8 +35,7 @@ type dlSample struct {
 	n int64
 }
 
-// dlMeter measures downloads in a package manager's output, fed line by
-// line (line). Not safe for concurrent use.
+// dlMeter is fed output line by line. Not safe for concurrent use.
 type dlMeter struct {
 	now    func() time.Time
 	what   string // what may take long: "the build"
@@ -57,7 +43,7 @@ type dlMeter struct {
 
 	need int64 // apt: what "Need to get" announced, for dlstatus
 
-	// The download going on.
+	// The current download.
 	pm      string // its package manager, "" none
 	live    bool   // apt: dlstatus gives the bytes so far
 	n       int64  // bytes so far
@@ -73,8 +59,7 @@ func newDLMeter(what string) *dlMeter {
 	return &dlMeter{now: time.Now, what: what, warned: map[string]bool{}, rate: -1}
 }
 
-// reset ends the download, as a new build step starts. The hosts warned
-// about stay.
+// reset ends the download at a new build step; warned hosts stay warned.
 func (m *dlMeter) reset() {
 	m.end()
 	m.need = 0
@@ -84,7 +69,7 @@ func (m *dlMeter) end() {
 	m.pm, m.live, m.n, m.hosts, m.pending, m.samples, m.pacSize, m.rate = "", false, 0, nil, nil, nil, 0, -1
 }
 
-// begin starts a download of pm, unless one of it goes on.
+// begin starts a download of pm unless one is in progress.
 func (m *dlMeter) begin(pm string) {
 	if m.pm == pm {
 		return
@@ -95,7 +80,7 @@ func (m *dlMeter) begin(pm string) {
 	m.samples = []dlSample{{m.start, 0}}
 }
 
-// slow is the rate while a download goes on slowly ("80 KB/s"), else "".
+// slow is the rate of a slow ongoing download ("80 KB/s"), else "".
 func (m *dlMeter) slow() string {
 	if m.pm == "" || m.rate < 0 || m.rate >= slowRate {
 		return ""
@@ -117,8 +102,7 @@ var (
 	dnfClock  = regexp.MustCompile(`^(?:(\d+):)?(\d+):(\d+)$|^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$`)
 )
 
-// line takes a line of output and returns a warning ("" none), without
-// the "warning:" tag.
+// line takes a line of output and returns a warning without the "warning:" tag, or "".
 func (m *dlMeter) line(l string) string {
 	l = strings.TrimSpace(l)
 	if l == "" {
@@ -166,14 +150,13 @@ func (m *dlMeter) line(l string) string {
 	}
 	switch m.pm {
 	case "pacman":
-		// The packages are there: the next step (checking keys) begins.
+		// Any other line means the download is over (next: checking keys).
 		w := m.summary(m.now().Sub(m.start), float64(m.pacSize)/m.now().Sub(m.start).Seconds())
 		m.end()
 		return w
 	case "dnf":
-		// dnf's downloads are a block of lines: this one ends it, but
-		// for its notes on a file ("[MIRROR] …: Curl error", dnf 5's
-		// ">>> …").
+		// Any other line ends dnf's download block, except per-file
+		// notes ("[MIRROR] …: Curl error", dnf 5's ">>> …").
 		if !strings.HasPrefix(l, "[") && !strings.HasPrefix(l, ">>>") {
 			m.end()
 		}
@@ -197,8 +180,7 @@ func (m *dlMeter) aptStatus(rest string) string {
 	return m.sample()
 }
 
-// aptGet takes a Get line of the file at u: it starts now, the host's one
-// before is done.
+// aptGet takes a Get line: the file at u starts, the host's previous one is done.
 func (m *dlMeter) aptGet(l, u string) string {
 	host := ""
 	if p, err := url.Parse(u); err == nil {
@@ -243,8 +225,7 @@ func aptDuration(s string) (time.Duration, bool) {
 	return d, true
 }
 
-// dnf takes a line of dnf's with a rate and a size: a file done, or the
-// Total. ok false: it is not one after all.
+// dnf takes a finished-file or Total line; ok false if it is neither.
 func (m *dlMeter) dnf(l string, g []string) (string, bool) {
 	d, ok := dnfDuration(g[5])
 	if !ok {
@@ -262,14 +243,12 @@ func (m *dlMeter) dnf(l string, g []string) (string, bool) {
 	if w := m.sample(); w != "" || m.rate >= 0 || len(m.samples) > 2 {
 		return w, true
 	}
-	// The first file: a large one alone may be the whole download (a
-	// repository's metadata). Later ones may come in parallel, each at a
-	// part of the rate.
+	// Only the first file's own rate counts: it may be the whole download
+	// (repo metadata); later ones run in parallel at a share of the rate.
 	return m.summary(d, float64(rate)), true
 }
 
-// dnfDuration reads dnf 4's "00:02", "1:02:03" and dnf 5's "00m02s",
-// "01h02m".
+// dnfDuration reads dnf 4's "00:02", "1:02:03" and dnf 5's "00m02s", "01h02m".
 func dnfDuration(s string) (time.Duration, bool) {
 	g := dnfClock.FindStringSubmatch(s)
 	if g == nil || s == "" {
@@ -285,8 +264,7 @@ func dnfDuration(s string) (time.Duration, bool) {
 	return n(g[4])*time.Hour + n(g[5])*time.Minute + n(g[6])*time.Second, true
 }
 
-// size reads a size, num with its unit's prefix ("", k, M, Ki, …) in
-// steps of kilo (apt counts in 1000, dnf and pacman in 1024).
+// size parses num with prefix ("", k, M, Ki, …); kilo is 1000 for apt, 1024 for dnf and pacman.
 func size(num, prefix string, kilo float64) (int64, bool) {
 	v, err := strconv.ParseFloat(strings.ReplaceAll(num, ",", ""), 64)
 	if err != nil {
@@ -308,8 +286,7 @@ func size(num, prefix string, kilo float64) (int64, bool) {
 	return int64(v), true
 }
 
-// sample takes the bytes so far now and measures the rate over the last
-// window, once the download went on for that long.
+// sample records the bytes so far and measures the rate over the last slowWindow.
 func (m *dlMeter) sample() string {
 	now := m.now()
 	m.samples = append(m.samples, dlSample{now, m.n})
@@ -331,7 +308,7 @@ func (m *dlMeter) sample() string {
 	return m.warn(m.rate)
 }
 
-// summary takes what a download or a file took, d, at rate.
+// summary checks a finished download or file that took d at rate.
 func (m *dlMeter) summary(d time.Duration, rate float64) string {
 	if d < slowWindow || rate >= slowRate {
 		return ""
@@ -339,9 +316,8 @@ func (m *dlMeter) summary(d time.Duration, rate float64) string {
 	return m.warn(rate)
 }
 
-// warn says the hosts of the download give rate, unless it said so of
-// them all already. Without hosts (dnf, pacman, a Fetched line alone) it
-// warns only if it did not warn at all yet.
+// warn names the download's hosts unless all were warned about; without
+// hosts (dnf, pacman) it warns only if it has not warned at all.
 func (m *dlMeter) warn(rate float64) string {
 	var hosts []string
 	for h := range m.hosts {

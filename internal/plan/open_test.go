@@ -101,8 +101,7 @@ func TestOpenStep(t *testing.T) {
 	}
 }
 
-// openShells are the shells the script is tested with: sh always, the
-// others if there, each binary once (sh is dash on Debian).
+// openShells are sh and the other installed shells, each binary once (sh is dash on Debian).
 func openShells(t *testing.T) map[string][]string {
 	shells := map[string][]string{}
 	seen := map[string]string{}
@@ -128,16 +127,14 @@ func openShells(t *testing.T) map[string][]string {
 	return shells
 }
 
-// openEnv is a machine for vmchamp-open: the script, a runtime dir, a
-// place for paths.
+// openEnv is a machine for vmchamp-open.
 type openEnv struct {
 	t      *testing.T
 	shell  []string
 	script string // path of vmchamp-open
 	run    string // XDG_RUNTIME_DIR
 	work   string // physical, for test paths
-	// answer is what the host answers to a request for a path, before
-	// serve: nil for ok, errNoAnswer for none (a host from before).
+	// answer is the host's answer to an open request; errNoAnswer: none.
 	answer func(path string) error
 	// forward is the Config.Forward of withBridge's bridge.
 	forward func(spec string) []string
@@ -147,9 +144,8 @@ type openEnv struct {
 
 var errNoAnswer = errors.New("no answer")
 
-// testAnswerWait is the answer wait of newOpenEnv's script: far over
-// open's limit, so a run that waits for an answer fails it, and a run
-// on a busy host does not.
+// testAnswerWait is far over open's limit: waiting for an answer fails
+// the test, a busy host does not.
 const testAnswerWait = 30
 
 func newOpenEnv(t *testing.T, shell []string) *openEnv {
@@ -557,8 +553,7 @@ func TestOpenScriptServe(t *testing.T) {
 	}
 }
 
-// --serve <boot> serves only in that boot: in another it says
-// "rebooted" and makes nothing, which the bridge (Parse) takes.
+// --serve <boot> serves only in that boot, else says "rebooted" (the bridge parses it).
 func TestOpenScriptServeBoot(t *testing.T) {
 	t.Parallel()
 	for name, shell := range openShells(t) {
@@ -587,16 +582,14 @@ func TestOpenScriptServeBoot(t *testing.T) {
 	}
 }
 
-// vmchamp-open waits a moment for a bridge on its way, and says so after
-// a second.
+// vmchamp-open waits for a bridge on its way and says so after a second.
 func TestOpenScriptWaits(t *testing.T) {
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newOpenEnv(t, shell)
-			// A long wait: the bridge comes once it says it waits, the
-			// wait's length costs nothing.
+			// A long wait costs nothing: the bridge comes once it says it waits.
 			if err := os.WriteFile(e.script, []byte(openScriptWaits(10, 10, 0)), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -652,8 +645,7 @@ func TestOpenScriptWaits(t *testing.T) {
 	}
 }
 
-// The runtime dir must be there and the user's, the vmchamp dir no
-// symlink.
+// The runtime dir must exist and be the user's; the vmchamp dir no symlink.
 func TestOpenScriptServeRefuses(t *testing.T) {
 	t.Parallel()
 	for name, shell := range openShells(t) {
@@ -697,9 +689,8 @@ func TestOpenScriptServeRefuses(t *testing.T) {
 	}
 }
 
-// In a machine that shuts down (systemctl is-system-running: stopping),
-// the helpers say so: at once, instead of a missing XDG_RUNTIME_DIR or
-// waiting for a bridge that does not come.
+// In a machine shutting down the helpers say so at once instead of
+// waiting for a bridge that never comes.
 func TestOpenScriptShutdown(t *testing.T) {
 	// The fake systemctl before t.Parallel: see TestHelperHelp.
 	bin := t.TempDir()
@@ -760,8 +751,7 @@ func TestOpenScriptShutdown(t *testing.T) {
 	}
 }
 
-// The real bridge and the real script: vmchamp-open hears why the host could
-// not open its path.
+// With the real bridge, vmchamp-open hears why the host could not open its path.
 func TestOpenScriptWithBridge(t *testing.T) {
 	t.Parallel()
 	e := newOpenEnv(t, []string{"sh"})
@@ -777,9 +767,8 @@ func TestOpenScriptWithBridge(t *testing.T) {
 	}
 }
 
-// The editor's commands ask for their editor; vmchamp-open in a terminal
-// shows the host's choice and asks for the one picked; without a
-// terminal it leaves the choice to the host.
+// Editor commands ask for their editor; vmchamp-open offers a menu on a
+// terminal, else leaves the choice to the host.
 func TestOpenScriptEditors(t *testing.T) {
 	t.Parallel()
 	e := newOpenEnv(t, []string{"sh"})
@@ -831,13 +820,11 @@ func TestOpenScriptEditors(t *testing.T) {
 	}
 }
 
-// withBridge runs the real bridge, with editor, against the script's
-// --serve until the test ends.
+// withBridge runs the real bridge against the script's --serve until the test ends.
 func (e *openEnv) withBridge(editor func(string) (bridge.Editor, string, []string, error)) {
 	t := e.t
 	t.Helper()
-	// The --serve and --copied the bridge runs get the runtime dir from
-	// env, not from the test's environment: the tests run in parallel.
+	// The runtime dir comes from env, not the process env: tests run in parallel.
 	env := []string{"env", "XDG_RUNTIME_DIR=" + e.run, "sh", e.script}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
@@ -869,8 +856,7 @@ func (e *openEnv) withBridge(editor func(string) (bridge.Editor, string, []strin
 	}
 }
 
-// vmchamp-open says what the host answers, nothing without an answer, and
-// leaves no FIFO of its own behind.
+// vmchamp-open prints the host's answer, if any, and leaves no FIFO behind.
 func TestOpenScriptAnswer(t *testing.T) {
 	t.Parallel()
 	for name, shell := range openShells(t) {
@@ -927,8 +913,7 @@ func TestOpenScriptAnswer(t *testing.T) {
 	}
 }
 
-// vmchamp-copy, through --serve, the bridge and --copied: stdin into the
-// clipboard, refusals said, nothing left behind.
+// vmchamp-copy puts stdin into the host clipboard, reports refusals, leaves nothing behind.
 func TestCopyScript(t *testing.T) {
 	t.Parallel()
 	for name, shell := range openShells(t) {
@@ -993,8 +978,7 @@ func testCopyScript(t *testing.T, shell []string) {
 	}
 }
 
-// TestForwardHelper is a fake ssh -L for the bridge when FORWARD_HELPER is
-// set: it listens on the host port of its last argument until killed.
+// TestForwardHelper is a fake ssh -L when FORWARD_HELPER is set: it listens on the last argument's host port.
 func TestForwardHelper(t *testing.T) {
 	if os.Getenv("FORWARD_HELPER") != "1" {
 		return
@@ -1013,10 +997,9 @@ func TestForwardHelper(t *testing.T) {
 	}
 }
 
-// The bash completion of vmchamp-forward: the forwards' host ports after
-// --stop, else the ports the machine listens on that are not forwarded
-// or on the line yet; with a colon or without in COMP_WORDBREAKS; and
-// silent without a bridge.
+// vmchamp-forward completes forwarded host ports after --stop, else
+// listening ports not yet forwarded or typed, with or without : in
+// COMP_WORDBREAKS; never a word on stderr, bridge or not.
 func TestForwardCompletion(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
@@ -1026,8 +1009,7 @@ func TestForwardCompletion(t *testing.T) {
 	if err := os.WriteFile(comp, []byte(forwardCompletionText()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// A fake vmchamp-forward: --list prints FAKE_LIST, or fails as one
-	// without a bridge does.
+	// A fake vmchamp-forward: --list prints FAKE_LIST or fails as without a bridge.
 	fake := "#!/bin/sh\n[ \"$1\" = --list ] || exit 2\n" +
 		"if [ -z \"${FAKE_LIST+x}\" ]; then echo 'vmchamp-forward: no bridge' >&2; exit 1; fi\n" +
 		"printf '%s' \"$FAKE_LIST\"\n"
@@ -1073,8 +1055,7 @@ func TestForwardCompletion(t *testing.T) {
 		line, list string // list "-": no bridge
 		want       []string
 	}{
-		// Several: each with the port it reaches; one alone: bare,
-		// what bash inserts.
+		// Several: each with its target port; one alone: bare, as bash inserts it.
 		{"vmchamp-forward --stop ", list, []string{"4000  (to the machine's port 1234)", "5000  (to the machine's port " + l1 + ")"}},
 		{"vmchamp-forward --stop 4", list, []string{"4000"}},
 		{"vmchamp-forward --stop 5000 ", list, []string{"4000"}},
@@ -1101,8 +1082,7 @@ func TestForwardCompletion(t *testing.T) {
 		// On the line already.
 		{"vmchamp-forward 9000:" + l2 + " ", list, true, nil, []string{l1, l2}},
 		{"vmchamp-forward " + l2 + " ", list, true, nil, []string{l1, l2}},
-		// After hostport: bash completes what follows the colon, or the
-		// whole word.
+		// After hostport: bash completes after the colon or the whole word.
 		{"vmchamp-forward 9000:", list, true, []string{l2}, []string{l1, "9000:" + l2}},
 		{"vmchamp-forward 9000:", list, false, []string{"9000:" + l2}, []string{l2, "9000:" + l1}},
 	} {
@@ -1125,8 +1105,7 @@ func TestForwardCompletion(t *testing.T) {
 	}
 }
 
-// vmchamp-forward, through --serve and the bridge: forwards, lists, stops,
-// and says what the host refuses.
+// vmchamp-forward forwards, lists, stops and reports host refusals.
 func TestForwardScript(t *testing.T) {
 	t.Parallel()
 	for name, shell := range openShells(t) {
@@ -1241,8 +1220,7 @@ func testForwardScript(t *testing.T, shell []string) {
 	if up(h2) {
 		t.Errorf("localhost:%s forwarded, though its request failed", h2)
 	}
-	// Two in one go, the one there already and two new; the list by
-	// host port.
+	// The existing one plus two new; listed by host port.
 	if out, err := run(h+":3000", h2+":5000", h3); err != nil || out != "http://m-1.localhost:"+h+" -> 3000\nhttp://m-1.localhost:"+h2+" -> 5000\nhttp://m-1.localhost:"+h3+" -> "+h3+"\n" {
 		t.Errorf("three: %v %q", err, out)
 	}
@@ -1292,9 +1270,7 @@ func testForwardScript(t *testing.T, shell []string) {
 	}
 }
 
-// The helpers' --help, in the help pages' style: the usage, a sentence
-// or two, Options with -h, --help, Examples of the helper itself, then
-// the details, within 72 columns, placeholders all filled in.
+// The helpers' --help follows the help page style, within 72 columns, no placeholders left.
 func TestHelperHelp(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
@@ -1309,8 +1285,7 @@ func TestHelperHelp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Parallel only now: an executable written while another test forks
-	// is busy (ETXTBSY) until that child execs.
+	// Parallel only now: a script written while another test forks is ETXTBSY until that child execs.
 	t.Parallel()
 	for _, tc := range []struct {
 		cmd, usage string

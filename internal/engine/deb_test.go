@@ -184,8 +184,7 @@ func TestDownloadPinned(t *testing.T) {
 	if err != nil || hits.Load() != 1 {
 		t.Fatalf("cached: err %v, hits %d", err, hits.Load())
 	}
-	// What the caller reads is what was checked, whatever the path
-	// holds later.
+	// The caller reads what was checked, whatever the path holds later.
 	os.WriteFile(filepath.Join(dir, "swap"), []byte("evil"), 0o644)
 	os.Rename(filepath.Join(dir, "swap"), filepath.Join(dir, "k.deb"))
 	if b, _ := io.ReadAll(f); string(b) != body {

@@ -45,9 +45,7 @@ func TestVMBase(t *testing.T) {
 			"systemctl set-default multi-user.target;",
 			// nested: /dev/kvm (root:kvm 0660) without sudo.
 			"; getent group kvm >/dev/null || groupadd -r kvm; usermod -aG kvm 'max'\n",
-			// PerSourcePenalties off where sshd has it, and the config
-			// checked with throwaway host keys at their places, which go
-			// in the same step.
+			// PerSourcePenalties off where supported; config checked with throwaway host keys.
 			"; ssh-keygen -A; mkdir -p /run/sshd; if /usr/sbin/sshd -t -f /dev/null -h /etc/ssh/ssh_host_ed25519_key -o PerSourcePenalties=no 2>/dev/null; then sed -i '1i PerSourcePenalties no' /etc/ssh/sshd_config; fi; /usr/sbin/sshd -t; rm -f /etc/ssh/ssh_host_*;",
 			// Started as a container, the base skips the VM's units.
 			"'ConditionVirtualization=!vm' > /etc/systemd/system/vmchamp-host-keys.service.d/vm.conf",
@@ -146,9 +144,7 @@ func TestMountsScript(t *testing.T) {
 		t.Errorf("no mounts: %v %s", err, out)
 	}
 
-	// Under SELinux: /work and the home with their contexts, others
-	// without; a context the policy refuses (no container-selinux) is
-	// left out.
+	// Under SELinux /work and home get contexts; one the policy refuses is left out.
 	enforce := filepath.Join(dir, "enforce")
 	if err := os.WriteFile(enforce, []byte("1\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -194,9 +190,7 @@ func TestVMBootScript(t *testing.T) {
 	}
 }
 
-// vm-boot makes the host key anew when the file is there but empty, as
-// a qemu killed soon after the first boot may leave it, and keeps a good
-// one.
+// vm-boot remakes an empty host key (a qemu killed early leaves one) and keeps a good one.
 func TestVMBootScriptHostKey(t *testing.T) {
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("no ssh-keygen")
@@ -228,10 +222,8 @@ func TestVMBootScriptHostKey(t *testing.T) {
 	}
 }
 
-// VM-F3: vm-boot installs the host key vmchamp made (the disk of serial
-// HostKeySerial, the PEM padded with NULs) at every boot, over one the
-// machine has, also over one changed since; without the disk it keeps
-// its own.
+// VM-F3: vm-boot installs vmchamp's host key from the HostKeySerial disk
+// (NUL-padded PEM) every boot; without the disk it keeps its own.
 func TestVMBootScriptPinnedKey(t *testing.T) {
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("no ssh-keygen")
@@ -300,8 +292,7 @@ func TestExt4Opts(t *testing.T) {
 	}
 }
 
-// The VM's own units do nothing in a container; the network is the
-// virtio NIC's only, not Docker's veths.
+// The VM units do nothing in a container; the network matches only the virtio NIC, not veths.
 func TestVMUnitsVMOnly(t *testing.T) {
 	for name, u := range map[string][]string{
 		"vmchamp-boot": VMBootUnit, "vmchamp-growfs": VMGrowfsUnit,
@@ -318,9 +309,8 @@ func TestVMUnitsVMOnly(t *testing.T) {
 	}
 }
 
-// The units of the guest tools run the guest binary only after
-// vmchamp-mounts and only where it is; the hostname's falls back to
-// set-hostname.
+// Guest tool units run after vmchamp-mounts, only if the binary exists;
+// the hostname unit falls back to set-hostname.
 func TestGuestBinUnits(t *testing.T) {
 	for name, u := range map[string][]string{"vmchamp-reclaimd": reclaimdUnit, "vmchamp-hostname drop-in": hostnameDropIn} {
 		if !slices.Contains(u, "After=vmchamp-mounts.service") {

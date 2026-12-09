@@ -10,53 +10,38 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// VMHost is what the vm backend needs of the host, as DetectVMHost finds
-// it. A vm machine runs where OK; Vsock and Ping are optional.
+// VMHost is what the vm backend needs of the host; Vsock and Ping are optional.
 type VMHost struct {
-	// QEMU is the qemu-system binary, "" if none; QEMUVersion its
-	// version, e.g. "10.0.13", "" if it did not say.
+	// QEMU is the qemu-system binary, "" if none.
 	QEMU, QEMUVersion string
-	// Virtiofsd is the virtiofsd binary, "" if none; VirtiofsdVersion
-	// its version if known (the embedded bundle's), else "".
+	// Virtiofsd is the virtiofsd binary, "" if none; its version only if embedded.
 	Virtiofsd, VirtiofsdVersion string
-	// Vsockd is the vhost-device-vsock binary ($VMCHAMP_VSOCKD, else the
-	// bundle's; never the host's), "" if none; VsockdVersion as
-	// VirtiofsdVersion; VsockdSource env or embedded.
+	// Vsockd is vhost-device-vsock ($VMCHAMP_VSOCKD or the bundle's, never the host's).
 	Vsockd, VsockdVersion, VsockdSource string
-	// Source is where both come from (VMTools: embedded, env);
-	// QEMUData qemu's -L dir, "" for its own; ToolsErr why VMTools
-	// failed beyond a missing binary. The embedded bundle's paths are
-	// where start extracts it, maybe not yet; DataBundled: QEMUData is
-	// the bundle's, whose SHA256SUMS the extraction checks.
+	// Source is where the tools come from; QEMUData is qemu's -L dir ("" for
+	// its own). Bundle paths may not be extracted yet. DataBundled: QEMUData
+	// is the bundle's, checked against SHA256SUMS on extraction.
 	Source, QEMUData string
 	DataBundled      bool
 	ToolsErr         error
-	// KVM: /dev/kvm is read- and writable. Vsock: there is a Vsockd
-	// (network closed needs it). Ping: ping_group_range
-	// covers one of the user's groups (unprivileged ICMP sockets, which
-	// ping in machines goes through). Static: vmchamp has no ELF
-	// interpreter (it runs inside a machine's initrd as is).
+	// Vsock: network closed needs it. Ping: unprivileged ICMP sockets are
+	// allowed. Static: no ELF interpreter, so vmchamp runs in an initrd as is.
 	KVM, Vsock, Ping, Static bool
 }
 
-// unknownVersion is the version of the embedded QEMU when its bundle has
-// no VERSIONS.
+// unknownVersion is the embedded QEMU's version without a VERSIONS file.
 const unknownVersion = "unknown"
 
 // OK tells whether vm machines run on h: QEMU, virtiofsd and /dev/kvm.
 func (h VMHost) OK() bool { return h.QEMU != "" && h.Virtiofsd != "" && h.KVM }
 
-// CanQEMU tells whether the vm backend runs machines here (vmReady, and
-// the host is OK).
+// CanQEMU tells whether the vm backend runs machines here.
 func CanQEMU() bool { return vmReady && DetectVMHost().OK() }
 
-// HasVsock tells whether vm machines get a vsock device here, which
-// network closed needs: there is a vhost-device-vsock
-// (lookVMTools; nothing is extracted).
+// HasVsock tells whether vm machines get vsock here (needed by network closed).
 func HasVsock() bool { return lookVMTools().vsockd != "" }
 
-// DetectVMHost looks at this host for the vm backend. It writes nothing,
-// nor extracts the embedded bundle (lookVMTools).
+// DetectVMHost inspects the host for the vm backend without writing or extracting.
 func DetectVMHost() VMHost {
 	t := lookVMTools()
 	h := VMHost{
@@ -86,9 +71,8 @@ func DetectVMHost() VMHost {
 	return h
 }
 
-// pingAllowed tells whether the user may open an unprivileged ICMP socket,
-// as netd does: EACCES is ping_group_range not covering the user's groups.
-// Other errors fall back to reading the range.
+// pingAllowed tells whether the user may open an unprivileged ICMP socket, as
+// netd does; on errors other than EACCES/EPERM it reads the range.
 func pingAllowed() bool {
 	fd, err := pingSocket()
 	if err == nil {
@@ -106,8 +90,7 @@ func pingAllowed() bool {
 	return pingCovers(string(b), append(gids, os.Getgid()))
 }
 
-// pingCovers tells whether the range of ping_group_range ("0\t2147483647";
-// "1\t0" for none) holds one of gids.
+// pingCovers tells whether a ping_group_range value ("1\t0": none) holds one of gids.
 func pingCovers(r string, gids []int) bool {
 	f := strings.Fields(r)
 	if len(f) != 2 {

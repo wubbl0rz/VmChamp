@@ -13,16 +13,13 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// The builder's Docker transport: a local unix socket whose connections
-// each become a direct-streamlocal channel to dockerd's socket in the
-// builder, over the one ssh connection.
+// The builder's Docker transport: each connection to a local unix socket
+// becomes a direct-streamlocal channel to dockerd's socket over one ssh connection.
 
-// ServeSSHUnix listens on localSocket (0600, in a dir of 0700 it makes
-// if missing) and pipes each connection to remotePath on t's machine,
-// raw and half-closing each way, so that Docker's hijacked attach and
-// exec work. A dropped ssh connection is made again for the next
-// connection. It serves until ctx ends or stop, which closes the socket
-// and every piped connection.
+// ServeSSHUnix pipes each connection on localSocket (0600, dir 0700) to
+// remotePath on t's machine, half-closing each way so Docker's hijacked
+// attach and exec work. It reconnects a dropped ssh connection and serves
+// until ctx ends or stop closes the socket and all piped connections.
 func ServeSSHUnix(ctx context.Context, t *SSHTarget, remotePath, localSocket string) (stop func(), err error) {
 	dir := filepath.Dir(localSocket)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -64,9 +61,8 @@ func ServeSSHUnix(ctx context.Context, t *SSHTarget, remotePath, localSocket str
 		return true
 	}
 	wg.Go(func() {
-		// Closed here too, so that stop's wait covers the socket's
-		// removal: the loop can end (a refused connection, or Accept
-		// failing) before the AfterFunc's close has run.
+		// Also closed here so stop's wait covers the socket's removal: the
+		// loop can end before the AfterFunc's close has run.
 		defer ln.Close()
 		for {
 			lc, err := ln.AcceptUnix()
@@ -105,8 +101,7 @@ func ServeSSHUnix(ctx context.Context, t *SSHTarget, remotePath, localSocket str
 	return func() { once.Do(func() { cancel(); wg.Wait() }) }, nil
 }
 
-// dialStreamLocal opens a streamlocal channel to path on t, connecting
-// again once if t's client is dead.
+// dialStreamLocal opens a streamlocal channel to path, reconnecting once if t's client is dead.
 func dialStreamLocal(ctx context.Context, t *SSHTarget, path string) (net.Conn, error) {
 	for try := 0; ; try++ {
 		c, err := t.Client(ctx)
@@ -117,8 +112,7 @@ func dialStreamLocal(ctx context.Context, t *SSHTarget, path string) (net.Conn, 
 		if err == nil {
 			return rc, nil
 		}
-		// The channel refused (no socket there) is the machine's answer,
-		// not a dead client.
+		// A refused channel (no socket there) is the machine's answer, not a dead client.
 		var oce *ssh.OpenChannelError
 		if try > 0 || errors.As(err, &oce) {
 			return nil, err

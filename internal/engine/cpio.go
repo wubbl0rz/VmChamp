@@ -21,9 +21,8 @@ const (
 	cpioTrailer = "TRAILER!!!"
 )
 
-// CpioWriter writes a newc ("070701") archive, the initramfs format. Parent
-// dirs missing when an entry is written are added (0755, root), since the
-// kernel's unpacker does not create them. xattrs are not kept.
+// CpioWriter writes a newc ("070701") initramfs archive. It adds missing
+// parent dirs (0755, root): the kernel's unpacker does not create them.
 type CpioWriter struct {
 	w     io.Writer
 	off   int64
@@ -94,11 +93,9 @@ func (c *CpioWriter) parents(name string, mtime int64) error {
 	return c.header(cpioHdr{ino: c.ino, mode: cpioIFDIR | 0o755, nlink: 2, mtime: mtime, name: dir})
 }
 
-// WriteTar writes one entry from a tar header; for a regular file, data is
-// its content (h.Size bytes). nlink is the newc link count: 1, or for a
-// regular file that is the target of later hardlinks, 2 or more. Hardlinks
-// (TypeLink) must come after their target and carry no data, which is the
-// kernel unpacker's convention (data on the first name).
+// WriteTar writes one entry from a tar header, data being a regular file's
+// content. nlink is the newc link count (2+ for a hardlink target);
+// hardlinks must follow their target without data, as the kernel unpacker expects.
 func (c *CpioWriter) WriteTar(h *tar.Header, data io.Reader, nlink uint32) error {
 	if c.err != nil {
 		return c.err
@@ -178,10 +175,9 @@ func (c *CpioWriter) AddFile(name string, mode fs.FileMode, data []byte) error {
 		bytes.NewReader(data), 1)
 }
 
-// AddTarExcept copies a tar stream, without the entries skip (nil: none)
-// tells by their cpio name ("etc/x"). A tar names hardlinks only after
-// their target, but newc needs the count on the target, so it reads the
-// tar twice: open must return the same stream each time.
+// AddTarExcept copies a tar stream minus the entries skip (nil: none)
+// matches by cpio name ("etc/x"). newc needs the link count on the hardlink
+// target, so it reads the tar twice: open must return the same stream.
 func (c *CpioWriter) AddTarExcept(open func() (io.ReadCloser, error), skip func(name string) bool) error {
 	if skip == nil {
 		skip = func(string) bool { return false }

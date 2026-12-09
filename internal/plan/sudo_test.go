@@ -10,8 +10,7 @@ import (
 	"testing"
 )
 
-// Setup gives the user sudo, or with NoSudo takes it away: no sudoers
-// file, out of the root groups (sudo, docker; not users).
+// Setup grants sudo; NoSudo removes the sudoers file and root groups (sudo, docker; not users).
 func TestSetupSudo(t *testing.T) {
 	m := newSetupMachine(t)
 	mc := Machine{User: "max", PubKey: "ssh-ed25519 AAAA", Hostname: "p"}
@@ -43,11 +42,8 @@ func TestSetupSudo(t *testing.T) {
 	}
 }
 
-// With NoSudo, Setup strips the setuid and setgid bits of every program
-// but SetuidKeep's (the dbus helper, ssh-agent, utempter, newuidmap),
-// also those a feature brings (fusermount3, chrome-sandbox), but not in
-// rootless Podman's storage; the same at the next start; with sudo it
-// gives them back.
+// NoSudo strips setuid/setgid bits except SetuidKeep's and those in
+// rootless Podman's storage, every start; sudo gives them back.
 func TestSetupSetuidOff(t *testing.T) {
 	m := newSetupMachine(t)
 	modes := map[string]os.FileMode{
@@ -117,8 +113,7 @@ func TestSetupSetuidOff(t *testing.T) {
 	check("sudo again", false)
 }
 
-// vm-boot installs root's key from the kernel command line (vmchamp logs
-// in as root with it).
+// vm-boot installs root's key from the kernel command line.
 func TestVMBootScriptRootKey(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")

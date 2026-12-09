@@ -33,8 +33,7 @@ type ffModule struct {
 	Color    map[string]string `json:"color"`
 }
 
-// parseFastfetch parses the greeting's config (JSONC: comment lines
-// first), its plain modules ("break") as types.
+// parseFastfetch parses the greeting's JSONC modules; plain ones ("break") as types.
 func parseFastfetch(t *testing.T, s string) []ffModule {
 	t.Helper()
 	var lines []string
@@ -81,13 +80,9 @@ func parseFastfetchLogo(t *testing.T, s string) (l struct {
 	return l
 }
 
-// The greeting's config: vmchamp's cup with a 1 as the logo (gradient
-// per line), the title in the logo's orange and gold, the
-// line under it as long as the title, a gradient from orange to gold,
-// each module's key one step of that gradient run back (gold to orange:
-// the last key above the prompt is not the filtered prompt's gold), and fastfetch's own end
-// (a break). Every color 24-bit as SGR: the oldest fastfetch
-// knows no #rrggbb.
+// The greeting's logo, title, separator and keys use the logo gradient;
+// keys run gold to orange so the last is not the filtered prompt's gold.
+// Colors are SGR: the oldest fastfetch knows no #rrggbb.
 func TestFastfetchJSON(t *testing.T) {
 	const title = "champ@my-proj"
 	for _, light := range []bool{false, true} {
@@ -152,13 +147,9 @@ func TestSetupFastfetch(t *testing.T) {
 	}
 }
 
-// The login greeting shows only once, in an interactive shell on an ssh
-// terminal, outside tmux. A bash -c that reads profile.d into /dev/null
-// (RHEL's /etc/bashrc, for ssh's command before vmchamp start's login
-// shell) neither shows it nor marks the session greeted. It is
-// vmchamp's config, the theme's (as the prompt decides it), unless a
-// fastfetch config of the user's (or an admin's) is there: then plain
-// fastfetch.
+// The greeting shows once, interactive on an ssh tty, outside tmux. A
+// non-interactive source (RHEL's /etc/bashrc via ssh's command) does not
+// mark the session greeted. A user or admin fastfetch config wins.
 func TestFastfetchLogin(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
@@ -213,8 +204,7 @@ func TestFastfetchLogin(t *testing.T) {
 		}
 	}
 
-	// The theme: the config's (info), else VMCHAMP_THEME, else the
-	// remembered one (theme), else dark.
+	// Theme order: info, VMCHAMP_THEME, the remembered one, dark.
 	for _, c := range []struct {
 		info, theme string
 		env         []string
@@ -257,7 +247,7 @@ func TestFastfetchLogin(t *testing.T) {
 		}
 		os.Remove(f)
 	}
-	// vmchamp's config not there (Setup has not written it): plain.
+	// No vmchamp config yet: plain.
 	os.Remove(dark)
 	if got := run("bash", "-ic", ". "+script, ssh); got != "FETCH \n" {
 		t.Errorf("without vmchamp's config: %q", got)

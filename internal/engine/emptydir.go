@@ -11,20 +11,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// EmptyDir removes everything in dir, a home on the host, through a
-// container of the host's engine, as its root; dir itself stays. It is
-// for what the user cannot remove: a container machine mounts its home
-// from the host, and what root or rootless Podman makes there belongs to
-// other users of the host. On a rootful engine root's files are root's,
-// rootless Podman's (its storage in ~/.local/share/containers) those of
-// the machine user's subordinate ids, 100000 and up, which are no one's
-// on the host. On a rootless Podman engine the machine's ids other than
-// the user's are the user's subordinate ones of the host, which its
-// containers' root has rights over too. A vm machine's home is a share
-// of virtiofsd, which runs as the user: its files are all the user's.
-//
-// The container runs a base image of vmchamp's (any: find is in all of
-// them), with no network, and is removed again.
+// EmptyDir empties dir, a container machine's home on the host, as root in
+// a throwaway container (any vmchamp base, no network). Files made there by
+// root or by rootless Podman inside the machine belong to root or to
+// subordinate ids, which the user cannot remove directly. A vm machine's
+// home needs none of this: virtiofsd runs as the user.
 func EmptyDir(ctx context.Context, dir string) error {
 	cli, err := dockerClient(ctx)
 	if err != nil {

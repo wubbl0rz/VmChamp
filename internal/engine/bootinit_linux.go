@@ -28,14 +28,13 @@ func Init() {
 		fmt.Fprintf(os.Stderr, "[init %6.2fs] %s\n", time.Since(t0).Seconds(), fmt.Sprintf(f, a...))
 	}
 	off := func(rc int) {
-		// Only emergencies on the console from now (the poweroff's last
-		// line is one): kernel messages would land in the result line.
+		// Only emergencies on the console now: kernel messages would split the rc line.
 		os.WriteFile("/proc/sys/kernel/printk", []byte("1"), 0)
 		if err := writeRC(rc); err != nil {
 			logf("rc to the out disk: %v", err)
 		}
 		logf("%s%d", bootstrapRCPrefix, rc)
-		// tcdrain: the line out of the serial port before the poweroff.
+		// tcdrain: flush the rc line out of the serial port before poweroff.
 		unix.IoctlSetInt(2, unix.TCSBRK, 1)
 		unix.Sync()
 		unix.Reboot(unix.LINUX_REBOOT_CMD_POWER_OFF)
@@ -105,8 +104,7 @@ func Init() {
 	off(rc)
 }
 
-// writeRC writes bootstrapRCRecord(rc) to the last bytes of the disk with
-// serial vmchamp-out, where the host reads it (bootstrapResult).
+// writeRC writes bootstrapRCRecord(rc) to the end of disk vmchamp-out for the host (bootstrapResult).
 func writeRC(rc int) error {
 	ds, _ := filepath.Glob("/sys/block/vd*")
 	for _, d := range ds {
@@ -131,8 +129,7 @@ func writeRC(rc int) error {
 	return errors.New("no disk with serial vmchamp-out")
 }
 
-// initModules loads the modules of initModuleOrder; a compressed one
-// the kernel decompresses (MODULE_DECOMPRESS).
+// initModules loads initModuleOrder; a compressed module needs MODULE_DECOMPRESS.
 func initModules(logf func(string, ...any)) error {
 	f, err := os.Open(initModuleOrder)
 	if err != nil {
@@ -163,8 +160,7 @@ func initModules(logf func(string, ...any)) error {
 	return sc.Err()
 }
 
-// initNetwork brings up lo and the first NIC with n, by rtnetlink, and
-// writes resolv.conf.
+// initNetwork brings up lo and the first NIC via rtnetlink and writes resolv.conf.
 func initNetwork(n initNet, logf func(string, ...any)) error {
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_ROUTE)
 	if err != nil {

@@ -16,20 +16,16 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// Endpoint is the engine NewClient connects to, and where it came from.
+// Endpoint is the engine NewClient connects to and where that came from.
 type Endpoint struct {
 	Host   string // unix:///…, tcp://…
 	Source string // for messages: "$DOCKER_HOST", "docker context colima", …
-	// Kind is the engine behind it (KindDocker, KindPodman) where it is
-	// known (a project's settings record it), for hints; "": KindOf
-	// guesses it from Host.
+	// Kind is KindDocker or KindPodman where known (from settings), for hints.
 	Kind string
 }
 
-// NewClient connects to the host's container engine for building images:
-// Docker or anything that speaks the Docker Engine API (Podman with
-// `podman system service`, Colima, OrbStack, …). See ResolveEndpoint for
-// which one, and UseEndpoint.
+// NewClient connects to the host's Docker-API engine (Docker, Podman,
+// Colima, …), chosen by ResolveEndpoint unless UseEndpoint pinned one.
 func NewClient(ctx context.Context) (*docker.Client, error) {
 	ep, err := endpointFor(ctx)
 	if err != nil {
@@ -43,11 +39,8 @@ var (
 	pinned   *Endpoint
 )
 
-// UseEndpoint makes NewClient, and so the container backend, connect to ep
-// instead of resolving one: a helper (vmchamp internal ssh-stdio, run by ssh from
-// an editor with another environment) reaches the engine start used; a
-// command for a project the engine its settings record. restore puts
-// back what was before.
+// UseEndpoint pins NewClient to ep, e.g. the engine a project's settings
+// record, since helpers like ssh-stdio run in an editor's environment.
 func UseEndpoint(ep Endpoint) (restore func()) {
 	pinnedMu.Lock()
 	defer pinnedMu.Unlock()
@@ -60,12 +53,9 @@ func UseEndpoint(ep Endpoint) (restore func()) {
 	}
 }
 
-// endpointKey is the context key of WithEndpoint.
 type endpointKey struct{}
 
-// WithEndpoint is ctx in which NewClient and the container backend connect
-// to ep, whatever the run's engine is: a machine listed on another
-// engine (Machine.Engine).
+// WithEndpoint makes NewClient use ep under ctx, for a machine on another engine.
 func WithEndpoint(ctx context.Context, ep Endpoint) context.Context {
 	return context.WithValue(ctx, endpointKey{}, ep)
 }
@@ -103,18 +93,15 @@ func NewClientAt(ctx context.Context, ep Endpoint) (*docker.Client, error) {
 	return cli, nil
 }
 
-// ErrDefaultEngineDown is NewClient finding a default socket (no engine
-// configured) that does not answer, e.g. /var/run/docker.sock of a
-// Docker the user may not use (not in group docker). Unlike an engine
-// the user named, it may count as no engine: builds go to the builder VM
-// (see connect).
+// ErrDefaultEngineDown: an unconfigured default socket does not answer (e.g.
+// not in group docker). Unlike a named engine it may count as none, so
+// builds go to the builder VM (connectError).
 var ErrDefaultEngineDown = errors.New("the host's default engine does not answer")
 
 // GroupHint is what to do about permission denied on the engine's socket.
 const GroupHint = "add yourself to group docker (sudo usermod -aG docker $USER) and log in again, or use sg docker"
 
-// downError is the engine at ep not answering the ping with err. It is
-// ErrDefaultEngineDown too if ep is a default socket.
+// downError is a failed ping of ep; it also matches ErrDefaultEngineDown for a default socket.
 type downError struct {
 	ep  Endpoint
 	err error
@@ -124,8 +111,7 @@ func (e *downError) Error() string {
 	return fmt.Sprintf("engine %s (%s) does not answer: %v", e.ep.Host, e.ep.Source, e.err)
 }
 
-// DownEndpoint is the endpoint that did not answer with err (NewClient's
-// error), ok false if err is not that.
+// DownEndpoint is the endpoint of NewClient's downError err.
 func DownEndpoint(err error) (ep Endpoint, ok bool) {
 	var d *downError
 	if errors.As(err, &d) {
@@ -144,17 +130,14 @@ func (e *downError) Unwrap() []error {
 // defaultSource is the Endpoint.Source of the default sockets.
 const defaultSource = "default socket"
 
-// PermissionDenied tells whether err is permission denied (EACCES), as on
-// the socket of an engine the user may not use. The text counts too, in
-// case a client does not wrap the error.
+// PermissionDenied tells whether err is EACCES; the text is checked too, as
+// clients do not always wrap the error.
 func PermissionDenied(err error) bool {
 	return err != nil && (errors.Is(err, syscall.EACCES) || errors.Is(err, os.ErrPermission) ||
 		strings.Contains(err.Error(), "permission denied"))
 }
 
-// DownReason is a short reason why NewClient failed with err, for
-// messages: "permission denied", "connection refused", "no answer in
-// time", else the error of the ping.
+// DownReason is a short reason why NewClient failed with err, for messages.
 func DownReason(err error) string {
 	switch {
 	case PermissionDenied(err):
@@ -172,8 +155,7 @@ func DownReason(err error) string {
 }
 
 // defaultSockets are tried in order when nothing is configured: Docker
-// (rootful, Docker Desktop, rootless), then Podman (rootless, rootful).
-// "~" is $HOME, "$XDG_RUNTIME_DIR" that variable.
+// (rootful, Desktop, rootless), then Podman (rootless, rootful).
 var defaultSockets = []string{
 	"/var/run/docker.sock",
 	"~/.docker/run/docker.sock",
@@ -182,11 +164,9 @@ var defaultSockets = []string{
 	"/run/podman/podman.sock",
 }
 
-// ErrNoEngine is ResolveEndpoint finding nothing to connect to.
 var ErrNoEngine = errors.New("no container engine found: install Docker (or run Podman's `podman system service`), or point DOCKER_HOST at one")
 
-// errTLSEngine is ResolveEndpoint finding an engine reached over TLS:
-// one on another host (supported.go).
+// errTLSEngine refuses a TLS engine: it is on another host (supported.go).
 func errTLSEngine(src string) error {
 	return fmt.Errorf("%s reaches its engine over TLS, so on another host: vmchamp uses Docker or rootless Podman on this host", src)
 }
@@ -198,9 +178,8 @@ func errTLSEngine(src string) error {
 //     $DOCKER_CONFIG/config.json), unless it is "default"
 //  3. the first of defaultSockets that exists
 //
-// That is the order of the Docker CLI, plus Podman's socket as
-// fallback. An engine over TLS ($DOCKER_TLS_VERIFY, a context with
-// client certificates) is refused: it is on another host.
+// That is the Docker CLI's order plus Podman's sockets. A TLS engine is
+// refused: it is on another host.
 func ResolveEndpoint(getenv func(string) string, exists func(string) bool) (Endpoint, error) {
 	if h := getenv("DOCKER_HOST"); h != "" {
 		if v := getenv("DOCKER_TLS_VERIFY"); v != "" && v != "0" {
@@ -225,7 +204,6 @@ func ResolveEndpoint(getenv func(string) string, exists func(string) bool) (Endp
 	return Endpoint{}, ErrNoEngine
 }
 
-// defaultSocketPaths are the paths of defaultSockets that exist, in order.
 func defaultSocketPaths(getenv func(string) string, exists func(string) bool) []string {
 	var ss []string
 	for _, s := range defaultSockets {
@@ -244,7 +222,6 @@ func defaultSocketPaths(getenv func(string) string, exists func(string) bool) []
 	return ss
 }
 
-// currentContext is currentContext from the docker CLI config, "" if unset.
 func currentContext(configDir string) string {
 	b, err := os.ReadFile(filepath.Join(configDir, "config.json"))
 	if err != nil {
@@ -255,9 +232,8 @@ func currentContext(configDir string) string {
 	return c.CurrentContext
 }
 
-// contextEndpoint reads the docker endpoint of context name from the CLI's
-// context store: meta/<sha256 of name>/meta.json; one with TLS files
-// (tls/<same>/docker/) is refused (errTLSEngine).
+// contextEndpoint reads context name from the CLI's store
+// (meta/<sha256>/meta.json); one with TLS files is refused.
 func contextEndpoint(configDir, name string, exists func(string) bool) (Endpoint, error) {
 	sum := sha256.Sum256([]byte(name))
 	id := hex.EncodeToString(sum[:])

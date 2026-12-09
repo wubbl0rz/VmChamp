@@ -38,8 +38,7 @@ func TestLayerKeys(t *testing.T) {
 	if k == LayerKey(a, map[string]string{"docker": "docker.io"}) || k == LayerKey(a, nil) || k != LayerKey(a, map[string]string{"docker": "docker-ce"}) {
 		t.Error("key and sources")
 	}
-	// A layer made anew (start --recreate) has a key of its own, one
-	// per time it was made.
+	// A recreated layer (start --recreate) gets a new key each time.
 	f := FreshLayerKey(k, "2026-12-06T10:00:00Z")
 	if f == k || f == FreshLayerKey(k, "2026-12-06T10:00:01Z") || f != FreshLayerKey(k, "2026-12-06T10:00:00Z") {
 		t.Error("fresh key")

@@ -598,9 +598,8 @@ func TestPruneVMBasesMaking(t *testing.T) {
 	}
 }
 
-// fakeExportEngine answers rootfsExport: a container "c1" whose export
-// is body (endless with nil), a 500 with fail; removed gets a value per
-// removal of c1.
+// fakeExportEngine answers rootfsExport with container "c1" exporting body (nil: endless;
+// fail: a 500); removed gets a value per removal of c1.
 func fakeExportEngine(t *testing.T, body []byte, fail bool) (*docker.Client, <-chan string) {
 	removed := make(chan string, 10)
 	cli := engineClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -642,11 +641,9 @@ func fakeExportEngine(t *testing.T, body []byte, fail bool) (*docker.Client, <-c
 	return cli, removed
 }
 
-// A rootfsExport's wait returns however the export ends: read to the
-// end, the reader stopping early (as when mkdisk fails, or leaves the
-// tar's padding), ctx canceled, the export failing; it never hangs, and
-// a second call is harmless. remove then removes the container, also
-// with ctx canceled, and only once.
+// rootfsExport's wait returns however the export ends (read whole, reader stops early as
+// when mkdisk fails, ctx canceled, export fails), never hangs, and is safe to call twice;
+// remove removes the container once, also with ctx canceled.
 func TestRootfsExportRemovesContainer(t *testing.T) {
 	cases := []struct {
 		name    string
