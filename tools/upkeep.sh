@@ -28,7 +28,7 @@ usage: tools/upkeep.sh [-q] [--only CHECK[,CHECK...]] [--live]
        tools/upkeep.sh --reviewed shared|groups|claude-code|advisories
 
 checks: bundle advisories patches distros urls groups claude-code go
-shared (and live, only with --live)
+release shared (and live, only with --live)
 
   -q              print only what is not OK (and the summary)
   --only LIST     run only these checks
@@ -58,8 +58,17 @@ KEY_DAYS=90
 # A rolling image not updated for this many days is reported.
 ROLLING_DAYS=45
 CLAUDE_NET_URL=https://code.claude.com/docs/en/network-config.md
+# A new version is taken only this many days after its release
+# (docs/dev/recurring.md, "Supply chain"; a security fix: 1 day, by hand).
+AGE_DAYS=7
+# Where the check release looks (tests point them at files).
+GO_JSON_URL=${UPKEEP_GO_JSON:-https://go.dev/dl/?mode=json&include=all}
+GO_HISTORY_URL=${UPKEEP_GO_HISTORY:-https://go.dev/doc/devel/release}
+GITHUB_API=${UPKEEP_GITHUB_API:-https://api.github.com}
+GITHUB_DL=${UPKEEP_GITHUB_DL:-https://github.com}
+HUB_API=${UPKEEP_HUB_API:-https://hub.docker.com}
 
-all_checks=(bundle advisories patches distros urls groups claude-code go shared live)
+all_checks=(bundle advisories patches distros urls groups claude-code go release shared live)
 only="" live=0 quiet=0 reviewed=""
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -235,6 +244,11 @@ image_split() {
 # digest), by a manifest HEAD (no pull, no docker); fails if none.
 reg_digest() {
 	local token
+	# Tests: "REF DIGEST" lines instead of the registry.
+	if [ -n "${UPKEEP_DIGESTS:-}" ]; then
+		awk -v r="${1#docker.io/}" '$1 == r { print $2; f = 1 } END { exit !f }' "$UPKEEP_DIGESTS"
+		return
+	fi
 	image_split "$1"
 	token=$(get "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$I_NAME:pull" | jq -r .token) || return 1
 	curl -fsSI --connect-timeout 10 --max-time 40 -A "$UA" -H "Authorization: Bearer $token" \
@@ -540,20 +554,22 @@ check_bundle() {
 	fi
 }
 
-# check_pinned_image NAME IMAGE@DIGEST: the tag still names the digest,
-# the digest still pulls.
+# check_pinned_image NAME IMAGE@DIGEST [CHECK]: the tag still names the
+# digest, the digest still pulls.
 check_pinned_image() {
-	local name=$1 ref=$2 want got
+	local name=$1 ref=$2 ck=${3:-bundle} want got hub
 	want=${ref#*@}
+	hub=https://hub.docker.com/_/$name
+	[[ $name == */* ]] && hub=https://hub.docker.com/r/$name
 	if ! reg_digest "${ref%%:*}@$want" >/dev/null 2>&1; then
-		report FAIL bundle "$name: the pinned digest ${want:0:19}… no longer pulls" "https://hub.docker.com/_/$name"
+		report FAIL "$ck" "$name: the pinned digest ${want:0:19}… no longer pulls" "$hub"
 		return
 	fi
 	got=$(reg_digest "${ref%@*}" 2>/dev/null)
 	if [ "$got" = "$want" ]; then
-		report OK bundle "$name: ${ref%@*} still at the pinned digest"
+		report OK "$ck" "$name: ${ref%@*} still at the pinned digest"
 	else
-		report CHECK bundle "$name: ${ref%@*} now is ${got:0:19}…, pinned ${want:0:19}… (rebuilt image: take the new digest for its fixes)" "https://hub.docker.com/_/$name/tags"
+		report CHECK "$ck" "$name: ${ref%@*} now is ${got:0:19}…, pinned ${want:0:19}… (rebuilt image: take the new digest for its fixes)" "$hub/tags"
 	fi
 }
 
@@ -1369,6 +1385,122 @@ check_go() {
 	fi
 }
 
+# --- 5b. release ------------------------------------------------------------
+# The pins of tools/release/Dockerfile outside the bundle: Go, nfpm, the
+# Debian and Arch images, the Dockerfile frontend. A newer version is
+# NEW once AGE_DAYS old; before, OK with the day it may be taken.
+
+# newer_pin CHECK LABEL PINNED NEWEST DATE HOW [WHERE]: NEWEST released on
+# DATE (YYYY-MM-DD) against PINNED.
+newer_pin() {
+	local ck=$1 label=$2 pinned=$3 newest=$4 date=$5 how=$6 where=${7:-} age
+	if [ -z "$newest" ] || [ "$newest" = null ]; then
+		report FAIL "$ck" "$label: no newest version found" "$where"
+	elif [ "$newest" = "$pinned" ] || [ "$(printf '%s\n%s\n' "$newest" "$pinned" | sort -V | tail -n 1)" = "$pinned" ]; then
+		report OK "$ck" "$label: $pinned is the newest"
+	else
+		age=$((-$(days_until "$date")))
+		if [ "$age" -ge "$AGE_DAYS" ]; then
+			report NEW "$ck" "$label: $newest is out ($age days old), pinned $pinned: $how" "$where"
+		else
+			report OK "$ck" "$label: $newest is out but $age day(s) old, pinned $pinned: not before $(date -d "$date + $AGE_DAYS days" +%F) (a security fix: after 1 day, by hand)" "$where"
+		fi
+	fi
+}
+
+# hub_newest REPO REGEX PREFIX: the newest tag of Docker Hub's REPO (library/
+# debian) that matches REGEX, as "TAG DATE".
+hub_newest() {
+	local prefix=$3
+	get "$HUB_API/v2/repositories/$1/tags?name=$prefix&page_size=100" |
+		jq -r '.results[] | "\(.name) \(.last_updated)"' | grep -E "^$2 " | sort -V | tail -n 1 |
+		awk '{ print $1, substr($2, 1, 10) }'
+}
+
+check_release() {
+	section "release: the pins of tools/release/Dockerfile (Go, nfpm, images, frontend)"
+	local gv gsum tc js have newest date hist
+	gv=$(pin GO_VERSION)
+	gsum=$(pin GO_SHA256)
+	tc=$(cd "$repo" && go mod edit -json | jq -r '.Toolchain // empty')
+	if [ "go$gv" != "$tc" ]; then
+		report FAIL release "Go: GO_VERSION $gv, go.mod's toolchain ${tc:-none}: the same, or release.sh refuses" "tools/release/Dockerfile"
+	fi
+	if js=$(get "$GO_JSON_URL"); then
+		have=$(jq -r --arg f "go$gv.linux-amd64.tar.gz" '.[].files[] | select(.filename == $f) | .sha256' <<<"$js" | head -n 1)
+		if [ "$have" = "$gsum" ]; then
+			report OK release "Go $gv: GO_SHA256 is go.dev's"
+		else
+			report FAIL release "Go $gv: GO_SHA256 ${gsum:0:12}…, go.dev says ${have:-nothing}" "$GO_JSON_URL"
+		fi
+		newest=$(jq -r '[.[] | select(.stable)][0].version' <<<"$js")
+		hist=$(get "$GO_HISTORY_URL" | tr -s ' \t\n' ' ')
+		date=$(grep -oE "id=\"$newest\"> ?$newest ?\(released [0-9-]+\)" <<<"$hist" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -n 1)
+		[ -n "$date" ] || date=$today
+		newer_pin release "Go" "$gv" "${newest#go}" "$date" \
+			"go get toolchain@${newest#go}, GO_VERSION and GO_SHA256 (linux-amd64 of $GO_JSON_URL) in tools/release/Dockerfile" "$GO_HISTORY_URL"
+	else
+		report FAIL release "Go: $GO_JSON_URL failed" "$GO_JSON_URL"
+	fi
+
+	local nv nsum rel sums
+	nv=$(pin NFPM_VERSION)
+	nsum=$(pin NFPM_SHA256)
+	if sums=$(get "$GITHUB_DL/goreleaser/nfpm/releases/download/v$nv/checksums.txt"); then
+		if grep -qx "$nsum  nfpm_${nv}_Linux_x86_64.tar.gz" <<<"$sums"; then
+			report OK release "nfpm $nv: NFPM_SHA256 is its checksums.txt's"
+		else
+			report FAIL release "nfpm $nv: NFPM_SHA256 ${nsum:0:12}… is not in its checksums.txt" "$GITHUB_DL/goreleaser/nfpm/releases/tag/v$nv"
+		fi
+	else
+		report FAIL release "nfpm $nv: no checksums.txt" "$GITHUB_DL/goreleaser/nfpm/releases/tag/v$nv"
+	fi
+	if rel=$(get "$GITHUB_API/repos/goreleaser/nfpm/releases/latest"); then
+		newer_pin release "nfpm" "$nv" "$(jq -r '.tag_name' <<<"$rel" | sed 's/^v//')" "$(jq -r '.published_at' <<<"$rel" | cut -c1-10)" \
+			"NFPM_VERSION and NFPM_SHA256 (its checksums.txt, and GitHub's asset digest) in tools/release/Dockerfile" "https://github.com/goreleaser/nfpm/releases"
+	else
+		report FAIL release "nfpm: the GitHub API failed" "$GITHUB_API/repos/goreleaser/nfpm/releases/latest"
+	fi
+
+	# Images by dated tag and digest.
+	local ref tag n
+	for n in DEBIAN ARCH; do
+		ref=$(pin "$n")
+		tag=${ref%@*}
+		tag=${tag#*:}
+		local repo_ re prefix name
+		case $n in
+		DEBIAN) name=debian repo_=library/debian re="${tag%%-*}-[0-9]{8}-slim" prefix="${tag%%-*}-" ;;
+		ARCH) name=archlinux repo_=library/archlinux re='base-[0-9]{8}\.0\.[0-9]+' prefix=base- ;;
+		esac
+		check_pinned_image "$name" "$ref" release
+		local nt
+		if nt=$(hub_newest "$repo_" "$re" "$prefix") && [ -n "$nt" ]; then
+			newer_pin release "$name" "$tag" "${nt% *}" "${nt#* }" "ARG $n (tag and digest) in tools/release/Dockerfile" "https://hub.docker.com/_/$name/tags"
+		else
+			report FAIL release "$name: no tag like $re on Docker Hub" "https://hub.docker.com/_/$name/tags"
+		fi
+	done
+
+	# The frontend: # syntax=docker/dockerfile:X@sha256:…, released as
+	# moby/buildkit's dockerfile/X.
+	local syn sv rels
+	syn=$(sed -n '1s/^# syntax=//p' "$release_df")
+	sv=${syn%@*}
+	sv=${sv#*:}
+	if [ -z "$syn" ] || [[ $syn != *@sha256:* ]]; then
+		report FAIL release "the first line of tools/release/Dockerfile is no # syntax=docker/dockerfile:X@sha256:… pin" "$release_df"
+	else
+		check_pinned_image docker/dockerfile "$syn" release
+		if rels=$(get "$GITHUB_API/repos/moby/buildkit/releases?per_page=100"); then
+			nt=$(jq -r '.[] | select(.prerelease | not) | select(.tag_name | test("^dockerfile/[0-9]+\\.[0-9]+\\.[0-9]+$")) | "\(.tag_name | sub("dockerfile/"; "")) \(.published_at[0:10])"' <<<"$rels" | sort -V | tail -n 1)
+			newer_pin release "docker/dockerfile" "$sv" "${nt% *}" "${nt#* }" "the # syntax= line (tag and digest) of tools/release/Dockerfile" "https://github.com/moby/buildkit/releases"
+		else
+			report FAIL release "docker/dockerfile: the GitHub API failed" "$GITHUB_API/repos/moby/buildkit/releases"
+		fi
+	fi
+}
+
 # --- 6. shared hosts -------------------------------------------------------
 
 check_shared() {
@@ -1428,6 +1560,7 @@ want urls && check_urls
 want groups && check_groups
 want claude-code && check_claude_code
 want go && check_go
+want release && check_release
 want shared && check_shared
 want live && check_live
 
