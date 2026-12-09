@@ -13,7 +13,7 @@ machine at once. The next start applies the rest.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features
-  ssh_agent clone sudo clipboard git_name git_email
+  ssh_agent clone sudo clipboard notify git_name git_email
 
 Options:
   -h, --help  show this help
@@ -74,6 +74,7 @@ Under advanced (→ opens it):
 | `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm` |
 | `clone` | `/work` is a git repo of the machine's own (below) |
 | `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused |
+| `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host; `no`: nothing; applies at once |
 
 `max` is all host CPUs but one and 2/3 of its memory. Containers have no size,
 disk or nested. `balloon = false` in the settings file turns off returning

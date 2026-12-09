@@ -112,6 +112,7 @@ Each has `--help` in the machine; `vmchamp-info` lists them.
 | `vmchamp-open` | open a path in your editor on the host | `VMCHAMP_EDITOR`: `zed`, `vscode`, `cursor` or `jetbrains` |
 | `vmchamp-copy` | copy its input to the host's clipboard | wl-copy, xclip, xsel or pbcopy; setting `clipboard` |
 | `vmchamp-forward` | forward ports to the host's 127.0.0.1 | `vmchamp status` lists the forwards |
+| `vmchamp-notify` | show a notice: "build done", an agent's hook | a notification server on the desktop, else your ssh login terminal (OSC 777); setting `notify` |
 
 ### The shell
 

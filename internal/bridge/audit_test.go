@@ -78,10 +78,11 @@ func TestRunCopyAudit(t *testing.T) {
 			SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
 			Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
 			Clipboard: func() ([]string, bool, error) { return []string{exe, "clip"}, false, nil },
-			Notify: func(summary, body string) {
+			Notice: func(title, body string) (string, string) {
 				mu.Lock()
 				defer mu.Unlock()
-				notes = append(notes, summary+" | "+body)
+				notes = append(notes, title+" | "+body)
+				return NoticeDBus, ""
 			},
 			Running: func() (bool, error) { return false, nil }, Log: &log, Now: clock,
 		}); err != nil {
@@ -118,10 +119,10 @@ func TestRunCopyAudit(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	want := []string{
-		"proj set the clipboard | 11 bytes, 1 line, by vmchamp-copy in the machine proj",
-		"proj set the clipboard | 15 bytes, 2 lines, by vmchamp-copy in the machine proj",
-		"proj set the clipboard | 1 byte, 1 line, by vmchamp-copy in the machine proj",
-		"proj set the clipboard | 1 byte, 1 line, by vmchamp-copy in the machine proj",
+		"vmchamp · proj | set the clipboard: 11 bytes, 1 line (vmchamp-copy)",
+		"vmchamp · proj | set the clipboard: 15 bytes, 2 lines (vmchamp-copy)",
+		"vmchamp · proj | set the clipboard: 1 byte, 1 line (vmchamp-copy)",
+		"vmchamp · proj | set the clipboard: 1 byte, 1 line (vmchamp-copy)",
 	}
 	if !slices.Equal(notes, want) {
 		t.Errorf("notifications %q, want %q", notes, want)
@@ -146,10 +147,11 @@ func TestRunCopyQuiet(t *testing.T) {
 		SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
 		Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
 		Clipboard: func() ([]string, bool, error) { return []string{exe, "clip"}, true, nil },
-		Notify: func(summary, body string) {
+		Notice: func(title, body string) (string, string) {
 			mu.Lock()
 			defer mu.Unlock()
-			notes = append(notes, summary)
+			notes = append(notes, title)
+			return NoticeDBus, ""
 		},
 		Running: func() (bool, error) { return false, nil }, Log: &log, Now: rateClock(),
 	}); err != nil {
@@ -447,10 +449,11 @@ func TestCopyBlankAndCR(t *testing.T) {
 			SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
 			Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
 			Clipboard: func() ([]string, bool, error) { return []string{exe, "clip"}, false, nil },
-			Notify: func(summary, body string) {
+			Notice: func(title, body string) (string, string) {
 				mu.Lock()
 				defer mu.Unlock()
 				notes = append(notes, body)
+				return NoticeDBus, ""
 			},
 			Running: func() (bool, error) { return false, nil }, Log: &log,
 		}); err != nil {
@@ -476,7 +479,7 @@ func TestCopyBlankAndCR(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(notes) != 1 || !strings.HasPrefix(notes[0], "8 bytes, 2 lines,") {
+	if len(notes) != 1 || notes[0] != "set the clipboard: 8 bytes, 2 lines (vmchamp-copy)" {
 		t.Errorf("notifications %q", notes)
 	}
 	if !strings.Contains(log.String(), "not copying (request 1): a lone carriage return at byte 8") {

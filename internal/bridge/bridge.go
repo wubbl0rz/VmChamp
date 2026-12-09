@@ -29,6 +29,10 @@ type Request struct {
 	// Net is what a net request asks for (NetRules, NetBlocked,
 	// NetTest); a test's Proto (tcp or udp) and Target (CheckTarget).
 	Net, Proto, Target string
+	// Text and Label are what a notify request wants shown, as the
+	// machine sent them (at most MaxNotifyIn and MaxLabelIn bytes,
+	// unfiltered: NoticeText, NoticeLabel); Label "" for none.
+	Text, Label string
 }
 
 // Fwd is one forward: Port of the machine to the host's
@@ -64,6 +68,8 @@ func Parse(line string) (Request, error) {
 		return parseNumbers(op, args)
 	case "net":
 		return parseNet(args)
+	case "notify":
+		return parseNotify(args)
 	}
 	enc, ok := strings.CutPrefix(rest, "open ")
 	if !ok {
@@ -183,6 +189,47 @@ func parseNet(args string) (Request, error) {
 	}
 	req.Target = string(b)
 	return req, nil
+}
+
+// parseNotify parses the arguments of a notify request: "<base64 text>
+// <base64 label or -> <id>".
+func parseNotify(args string) (Request, error) {
+	f := strings.Split(args, " ")
+	if len(f) != 3 || !validID(f[2]) {
+		return Request{}, errors.New("bad notify request")
+	}
+	text, err := decode64(f[0], MaxNotifyIn)
+	if err != nil {
+		return Request{}, err
+	}
+	label := ""
+	if f[1] != "-" {
+		if label, err = decode64(f[1], MaxLabelIn); err != nil {
+			return Request{}, err
+		}
+	}
+	return Request{Op: "notify", ID: f[2], Text: text, Label: label}, nil
+}
+
+// decode64 decodes the standard base64 (with padding) enc, which must
+// be at most max bytes decoded.
+func decode64(enc string, max int) (string, error) {
+	for i := 0; i < len(enc); i++ {
+		if !isBase64(enc[i]) {
+			return "", errors.New("bad base64")
+		}
+	}
+	if base64.StdEncoding.DecodedLen(len(enc)) > max+2 {
+		return "", errors.New("too long")
+	}
+	b, err := base64.StdEncoding.Strict().DecodeString(enc)
+	switch {
+	case err != nil:
+		return "", errors.New("bad base64")
+	case len(b) > max:
+		return "", errors.New("too long")
+	}
+	return string(b), nil
 }
 
 // CheckTarget accepts what vmchamp-info test may ask about: 1 to

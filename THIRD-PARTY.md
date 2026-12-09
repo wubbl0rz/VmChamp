@@ -133,6 +133,7 @@ when they are out of date.
 | github.com/docker/docker-credential-helpers | v0.9.13 | MIT |
 | github.com/docker/go-units | v0.5.0 | Apache-2.0 |
 | github.com/fsouza/go-dockerclient | v1.13.3 | BSD-2-Clause |
+| github.com/godbus/dbus/v5 | v5.2.4 | BSD-2-Clause |
 | github.com/google/btree | v1.1.3 | Apache-2.0 |
 | github.com/google/go-containerregistry | v0.22.1 | Apache-2.0 |
 | github.com/insomniacslk/dhcp | v0.0.0-20261014062924-c6bb46ad3f3a | BSD-3-Clause |

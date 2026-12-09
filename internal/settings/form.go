@@ -192,7 +192,7 @@ func advancedRow(s *Settings, h Host) ui.Row {
 }
 
 // advancedRows are the rows of the form's advanced Sub: the size by
-// hand, the disk, git, ssh_agent, nested, clone and clipboard; a vm's
+// hand, the disk, git, ssh_agent, nested, clone, clipboard and notify; a vm's
 // hidden on container.
 func advancedRows(s *Settings, h Host) []ui.Row {
 	rows := []ui.Row{
@@ -289,6 +289,17 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				}
 				return err
 			},
+		},
+		ui.Row{
+			Label: "notify", Value: func() string { return yesNo(!s.NoNotify) }, Help: notifyHelp,
+			Move: func(d int) { s.NoNotify = !toggle(!s.NoNotify, d) },
+			Set: func(a string) error {
+				on, err := ParseNotify(strings.ToLower(strings.TrimSpace(a)))
+				if err == nil {
+					s.NoNotify = !on
+				}
+				return err
+			},
 		})
 }
 
@@ -316,6 +327,7 @@ func advancedChanges(s *Settings, h Host) []string {
 	add(sz.Has(engine.SizeNested) && s.Nested != d.Nested, "nested", yesNo(s.Nested))
 	add(s.Clone != d.Clone, "clone", yesNo(s.Clone))
 	add(s.Clipboard != d.Clipboard, "clipboard", s.Clipboard.String())
+	add(s.NoNotify != d.NoNotify, "notify", yesNo(!s.NoNotify))
 	return cs
 }
 
@@ -641,6 +653,7 @@ const (
 	agentHelp     = "forward the ssh agent into the machine: git over ssh with your keys"
 	clipboardHelp = "yes: vmchamp-copy in the machine sets this host's clipboard, a notification tells each time · quiet: the same without notification · no: refused; applies at once"
 	nestedHelp    = "allow VMs inside the machine (nested KVM)"
+	notifyHelp    = "yes: vmchamp-notify in the machine shows notices on this host's desktop, or in your ssh terminal · no: shows nothing here; applies at once"
 	networkHelp   = "all: everything is allowed · internet: the internet only, no LAN or host · filtered: only what you allow (vmchamp filter) · closed: no network"
 	sudoHelp      = "yes: sudo without a password · no: no sudo, no root at all"
 	// sudoRootfulHelp follows sudoHelp on backend container on a rootful

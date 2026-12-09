@@ -88,6 +88,7 @@ type suite struct {
 	data    string
 	fakeBin string // fake wl-copy, zed, xdg-open, editors
 	fakeOut string // what the fakes received
+	bus     string // the address of the fake session bus (startFakeBus)
 
 	slots *slotPool // machines that may run at once
 
@@ -399,6 +400,9 @@ func newSuite() (*suite, error) {
 		return s, err
 	}
 	if err := writeFakes(s.fakeBin, s.fakeOut); err != nil {
+		return s, err
+	}
+	if s.bus, err = startFakeBus(s.root, filepath.Join(s.run, "bus"), s.fakeOut); err != nil {
 		return s, err
 	}
 	if s.bin, err = buildVmchamp(filepath.Join(s.root, "bin")); err != nil {

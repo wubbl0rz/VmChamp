@@ -32,7 +32,8 @@ Where the files go: [self](self.md#where-vmchamp-keeps-its-files).
 | `SHELL` | the shell `vmchamp completion --install` installs for, without a shell given | `SHELL=/bin/zsh` |
 | `ZDOTDIR`, `BASH_COMPLETION_USER_DIR` | where `vmchamp completion --install` puts zsh's and bash's completion | `ZDOTDIR=~/.config/zsh` |
 | `TZ`, `LC_ALL`, `LANG` | the timezone and locale a new machine takes from the host | `TZ=Europe/Berlin` |
-| `WAYLAND_DISPLAY`, `DISPLAY` | which clipboard tool `vmchamp-copy` uses: wl-copy, else xclip or xsel | |
+| `WAYLAND_DISPLAY`, `DISPLAY` | which clipboard tool `vmchamp-copy` uses: wl-copy, else xclip or xsel; with one, a notification server D-Bus starts on demand shows notices | |
+| `DBUS_SESSION_BUS_ADDRESS` | of `vmchamp start`: the session bus whose notification server shows the notices (`vmchamp-notify`, copies); without it `$XDG_RUNTIME_DIR/bus`, else `/run/user/UID/bus` | |
 | `TMPDIR` | temporary files | `TMPDIR=/var/tmp` |
 
 ## In feature scripts and machines
