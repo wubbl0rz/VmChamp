@@ -212,8 +212,38 @@ func TestKeptPorts(t *testing.T) {
 		}
 		prev = k.to
 	}
-	if txt := KeptPortsText(); !strings.HasPrefix(txt, "1080, 1234, ") || !strings.Contains(txt, ", 2375-2377, ") {
-		t.Errorf("KeptPortsText: %s", txt)
+}
+
+// The help lists each kept port with its service, in two columns down,
+// within 72 columns.
+func TestKeptPortsText(t *testing.T) {
+	txt := KeptPortsText()
+	lines := strings.Split(txt, "\n")
+	if rows := (len(KeptPorts) + 1) / 2; len(lines) != rows {
+		t.Errorf("KeptPortsText: %d lines, want %d:\n%s", len(lines), rows, txt)
+	}
+	for _, want := range []string{
+		"  1080  SOCKS proxy ",
+		"\n  2375-2377 Docker API ",
+		"   9222  browser's remote debugging\n",
+		"  5432  PostgreSQL ",
+		"   11434 Ollama\n",
+		"   27017-27019 MongoDB\n",
+	} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("KeptPortsText: no %q:\n%s", want, txt)
+		}
+	}
+	for _, l := range lines {
+		if len(l) > 72 || strings.TrimRight(l, " ") != l || !strings.HasPrefix(l, "  ") {
+			t.Errorf("KeptPortsText: line %q", l)
+		}
+	}
+	if second := "   " + strconv.Itoa(KeptPorts[len(lines)].from) + " "; !strings.Contains(lines[0], second) {
+		t.Errorf("KeptPortsText: the second column does not start with %q:\n%s", second, txt)
+	}
+	if strings.Contains(txt, "(the ") || strings.Contains(txt, " the ") || strings.Contains(txt, " a ") {
+		t.Errorf("KeptPortsText: an article left:\n%s", txt)
 	}
 }
 

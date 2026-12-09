@@ -21,6 +21,9 @@ section after the version it tags).
 - Built with Go 1.27.5: its security fixes for the `net/http` client
   behind an https proxy (`self upgrade`) and for `encoding/json` reach
   vmchamp.
+- `vmchamp-forward --help` in a machine names the service of each kept
+  port (`5432  PostgreSQL`, `11434 Ollama`, …), in two columns. New
+  machines get it; existing ones keep the bare list until rebuilt.
 
 ### Fixed
 
