@@ -193,11 +193,7 @@ func KeyValues(h Host, key string) []string {
 	case "notify":
 		return []string{"yes", "no"}
 	case "cpus":
-		var ns []string
-		for _, p := range Presets(h) {
-			ns = append(ns, strconv.Itoa(p.CPUs))
-		}
-		return slices.Compact(ns)
+		return cpusValues(h)
 	case "memory":
 		return memValues(h)
 	case "disk":
@@ -206,6 +202,25 @@ func KeyValues(h Host, key string) []string {
 		return []string{"true", "false"}
 	}
 	return nil
+}
+
+// cpuSteps are the CPU counts the completion offers, up to the host's.
+var cpuSteps = []int{1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256}
+
+// cpusValues are cpus' values on h: the steps up to h.CPUs, and h.CPUs
+// itself (the most); without a known count, the steps to 16.
+func cpusValues(h Host) []string {
+	most := h.CPUs
+	if most <= 0 {
+		most = 16
+	}
+	var ns []string
+	for _, n := range cpuSteps {
+		if n < most {
+			ns = append(ns, strconv.Itoa(n))
+		}
+	}
+	return append(ns, strconv.Itoa(most))
 }
 
 // memSteps are the memory sizes in GiB the completion offers: the
