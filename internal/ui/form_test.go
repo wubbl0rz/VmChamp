@@ -11,8 +11,8 @@ import (
 )
 
 func TestKeys(t *testing.T) {
-	got := keys([]byte("\x1b[A\x1b[B\x1bOC\x1b[D\x1b[3~a ü\r\x7f\t"))
-	want := []string{"up", "down", "right", "left", "a", " ", "ü", "enter", "back", "down"}
+	got := keys([]byte("\x1b[A\x1b[B\x1bOC\x1b[D\x1b[3~a ü\r\x7f\t\x1b[Z"))
+	want := []string{"up", "down", "right", "left", "a", " ", "ü", "enter", "back", "tab", "btab"}
 	if !slices.Equal(got, want) {
 		t.Errorf("keys = %q, want %q", got, want)
 	}
@@ -24,7 +24,7 @@ func TestKeys(t *testing.T) {
 func TestFormKeys(t *testing.T) {
 	n, on := 5, false
 	f := newForm([]Row{
-		{Label: "n", Value: func() string { return strconv.Itoa(n) }, Help: "a number",
+		{Label: "n", Value: func() string { return strconv.Itoa(n) }, TypeHelp: "a number",
 			Move: func(d int) { n += d },
 			Set: func(a string) error {
 				v, err := strconv.Atoi(a)
@@ -57,15 +57,18 @@ func TestFormKeys(t *testing.T) {
 	if press("up", "4", "2", "enter"); f.err != "" || f.main.sel != 1 || n != 42 {
 		t.Errorf("typed 42: err %q, row %d, n %d", f.err, f.main.sel, n)
 	}
-	press(" ", "down") // the last row stays chosen
-	if !on || f.main.sel != 1 {
+	if press(" "); !on || f.main.sel != 1 {
 		t.Errorf("space: on %v, row %d", on, f.main.sel)
 	}
-	if !strings.Contains(strings.Join(f.frame(false), "\n"), "Enter saves") {
+	if !strings.Contains(strings.Join(f.frame(false), "\n"), "Enter next") {
 		t.Error("no keys line")
 	}
-	if !press("enter") {
-		t.Error("Enter does not save")
+	// Enter on the last row goes to the buttons, Enter there presses one.
+	if press("enter") || !f.onButtons {
+		t.Error("Enter on the last row does not go to the buttons")
+	}
+	if !press("enter") || f.btn != 0 {
+		t.Error("Enter on Save does not end the form")
 	}
 	if fr := f.frame(true); len(fr) != 2 {
 		t.Errorf("final frame %q", fr)
@@ -116,7 +119,7 @@ func subForm(n int) (*form, map[string]bool) {
 			sub = append(sub, Row{Heading: "b"})
 		}
 		sub = append(sub, Row{Label: name, Value: func() string { return strconv.FormatBool(on[name]) },
-			Note: func() string { return "about " + name }, Help: "help of " + name,
+			Note: func() string { return "about " + name }, TypeHelp: "help of " + name,
 			Move: func(int) { on[name] = !on[name] },
 			Set: func(a string) error {
 				if a != "none" {
@@ -129,7 +132,7 @@ func subForm(n int) (*form, map[string]bool) {
 	count := func() string { return strconv.Itoa(len(on)) + " on" }
 	return newForm([]Row{
 		{Label: "x", Value: func() string { return "x" }, Move: func(int) {}},
-		{Label: "features", Value: func() string { return "list" }, Note: count, Help: "opens", Sub: sub, Set: sub[1].Set},
+		{Label: "features", Value: func() string { return "list" }, Note: count, TypeHelp: "none only", Sub: sub, Set: sub[1].Set},
 	}), on
 }
 
@@ -137,8 +140,8 @@ func subForm(n int) (*form, map[string]bool) {
 // back; headings are never chosen; the final frame is the form's own.
 func TestFormSub(t *testing.T) {
 	f, on := subForm(4)
-	if f.key("down"); !strings.Contains(strings.Join(f.frame(false), "\n"), "→ opens") {
-		t.Errorf("no → opens on the Sub's row:\n%s", strings.Join(f.frame(false), "\n"))
+	if f.key("down"); !strings.Contains(strings.Join(f.frame(false), "\n"), "Enter opens") {
+		t.Errorf("no Enter opens on the Sub's row:\n%s", strings.Join(f.frame(false), "\n"))
 	}
 	if f.key("left"); f.sub != nil {
 		t.Fatal("← opens the Sub")
@@ -147,7 +150,7 @@ func TestFormSub(t *testing.T) {
 		t.Fatalf("→ does not open the Sub at its first row: %+v", f.sub)
 	}
 	fr := strings.Join(f.frame(false), "\n")
-	for _, want := range []string{"features ›", "    a\n", "› f0", "about f0", "help of f0", "Enter or Esc back"} {
+	for _, want := range []string{"features ›", "    a\n", "› f0", "about f0", "Enter or Esc back"} {
 		if !strings.Contains(fr, want) {
 			t.Errorf("Sub frame without %q:\n%s", want, fr)
 		}
@@ -199,8 +202,12 @@ func TestFormSub(t *testing.T) {
 	if f.key("enter") || f.sub != nil {
 		t.Error("Enter does not go back from the Sub")
 	}
-	if !f.key("enter") {
-		t.Error("Enter does not save")
+	if f.key("enter") || f.sub == nil {
+		t.Error("Enter does not open the Sub")
+	}
+	f.key("esc")
+	if f.key("down"); !f.onButtons || !f.key("enter") {
+		t.Error("↓ and Enter do not save")
 	}
 	if fr := f.frame(true); len(fr) != 2 || strings.Contains(fr[1], "›") || !strings.Contains(fr[1], "list  0 on") {
 		t.Errorf("final frame %q", fr)
@@ -332,13 +339,23 @@ func TestCutWords(t *testing.T) {
 // noColor is s without its colours.
 func noColor(s string) string { return regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(s, "") }
 
-// The help is one line below the rows, cut on a narrow terminal, never
-// wrapped: the form keeps its height from row to row.
-func TestFormHelpOneLine(t *testing.T) {
+// helpLine is the line below the buttons, without colours.
+func helpLine(f *form) string { fr := f.frame(false); return noColor(fr[len(fr)-3]) }
+
+// The line below the rows is blank unless a value is typed (what the
+// row takes, cut on a narrow terminal, never wrapped), a typed value is
+// wrong or a locked row was tried: the form keeps its height.
+func TestFormHelpLine(t *testing.T) {
 	long := strings.Repeat("a long help ", 20)
+	set := func(a string) error {
+		if a == "bad" {
+			return errors.New("bad value")
+		}
+		return nil
+	}
 	f := newForm([]Row{
-		{Label: "a", Value: func() string { return "x" }, Help: long, Move: func(int) {}},
-		{Label: "b", Value: func() string { return "y" }, Help: "short", Move: func(int) {}},
+		{Label: "a", Value: func() string { return "x" }, TypeHelp: long, Move: func(int) {}, Set: set},
+		{Label: "b", Value: func() string { return "y" }, TypeHelp: "short", Move: func(int) {}, Set: set},
 		{Label: "c", Value: func() string { return "z" }, Move: func(int) {}},
 	})
 	for _, w := range []int{100, 70, 40} {
@@ -347,6 +364,9 @@ func TestFormHelpOneLine(t *testing.T) {
 		for range 3 {
 			fr := f.frame(false)
 			heights = append(heights, len(fr))
+			if h := helpLine(f); strings.TrimSpace(h) != "" {
+				t.Errorf("width %d: help line %q, not blank", w, h)
+			}
 			for _, l := range fr {
 				if n := utf8.RuneCountInString(noColor(l)); n > w-1 {
 					t.Errorf("width %d: line of %d: %q", w, n, l)
@@ -357,13 +377,27 @@ func TestFormHelpOneLine(t *testing.T) {
 		if heights[0] != heights[1] || heights[1] != heights[2] {
 			t.Errorf("width %d: heights %v", w, heights)
 		}
+		f.key("up") // from the buttons
 		for range 3 {
 			f.key("up")
 		}
 	}
 	f.width = 70
-	if fr := f.frame(false); !strings.HasSuffix(fr[len(fr)-3], "…") {
-		t.Errorf("long help not cut:\n%s", strings.Join(fr, "\n"))
+	f.key("q")
+	if h := helpLine(f); !strings.HasSuffix(h, "…") || !strings.Contains(h, "a long help") {
+		t.Errorf("typing: long help not cut: %q", h)
+	}
+	f.key("esc")
+	f.key("down")
+	for _, k := range "bad" {
+		f.key(string(k))
+	}
+	if h := helpLine(f); strings.TrimSpace(h) != "short" {
+		t.Errorf("typing: %q", h)
+	}
+	f.key("enter")
+	if h := helpLine(f); !strings.Contains(h, "error: bad value · short") {
+		t.Errorf("error: %q", h)
 	}
 }
 
@@ -397,7 +431,7 @@ func TestFormKeyHint(t *testing.T) {
 		t.Errorf("wide: %q", l)
 	}
 	f.width = 30
-	if l := last(); strings.TrimSpace(l) != "Enter saves · Esc cancels" {
+	if l := last(); strings.TrimSpace(l) != "Enter next · Esc cancels" {
 		t.Errorf("narrow: %q", l)
 	}
 	f.key("down")
@@ -414,18 +448,17 @@ func TestFormKeyHint(t *testing.T) {
 // ←→ or space on a locked row bring its reason up as the help line,
 // until the next key.
 func TestFormLockedFlash(t *testing.T) {
-	f := newForm([]Row{{Label: "docker", Value: func() string { return "no" }, Help: "the help",
+	f := newForm([]Row{{Label: "docker", Value: func() string { return "no" },
 		Move: func(int) {}, Locked: func() string { return "not with sudo no" }}})
-	help := func() string { fr := f.frame(false); return noColor(fr[len(fr)-3]) }
-	if h := help(); !strings.Contains(h, "the help") {
+	if h := helpLine(f); strings.TrimSpace(h) != "" {
 		t.Errorf("before: %q", h)
 	}
 	f.key(" ")
-	if h := help(); !strings.Contains(h, "locked: not with sudo no") {
+	if h := helpLine(f); !strings.Contains(h, "locked: not with sudo no") {
 		t.Errorf("after space: %q", h)
 	}
 	f.key("up")
-	if h := help(); !strings.Contains(h, "the help") {
+	if h := helpLine(f); strings.TrimSpace(h) != "" {
 		t.Errorf("after ↑: %q", h)
 	}
 }
@@ -487,5 +520,124 @@ func TestFormSubTyped(t *testing.T) {
 func TestCutOneEllipsis(t *testing.T) {
 	if got := Cut("node, python, go, … more", 20); got != "node, python, go, …" {
 		t.Errorf("Cut = %q", got)
+	}
+}
+
+// buttonForm is a form of a plain row, a typed one and a Sub, with the
+// buttons bs.
+func buttonForm(bs ...Button) *form {
+	f := newForm([]Row{
+		{Label: "a", Value: func() string { return "x" }, Move: func(int) {}},
+		{Label: "n", Value: func() string { return "1" }, Set: func(string) error { return nil }},
+		{Label: "sub", Value: func() string { return "s" }, Sub: []Row{{Label: "f", Value: func() string { return "no" }}}},
+	})
+	f.buttons = func() []Button { return bs }
+	return f
+}
+
+// Enter on a plain row goes to the next, on a Sub's row opens it; ↓ or
+// Enter from the last row reach the buttons at the First one, ←→ (Tab,
+// Shift+Tab) choose, ↑ goes back, Enter presses.
+func TestFormButtons(t *testing.T) {
+	f := buttonForm(Button{Label: "Save and start", Does: "saves and starts it", First: true}, Button{Label: "Save", Does: "saves"})
+	if f.key("enter"); f.main.sel != 1 || f.sub != nil {
+		t.Fatalf("Enter on a plain row: row %d", f.main.sel)
+	}
+	if f.key("enter"); f.main.sel != 2 {
+		t.Fatalf("Enter on a typed row: row %d", f.main.sel)
+	}
+	if f.key("enter"); f.sub == nil {
+		t.Fatal("Enter does not open the Sub")
+	}
+	if l := helpLine(f); strings.Contains(l, "[ Save") {
+		t.Errorf("buttons in the Sub: %q", l)
+	}
+	f.key("enter")
+	if f.key("down"); !f.onButtons || f.btn != 0 {
+		t.Fatalf("↓ from the last row: buttons %v, %d", f.onButtons, f.btn)
+	}
+	fr := f.frame(false)
+	for _, l := range fr[:3] {
+		if strings.HasPrefix(noColor(l), "  ›") {
+			t.Errorf("a row chosen beside the buttons: %q", l)
+		}
+	}
+	if l := noColor(fr[len(fr)-5]); !strings.Contains(l, "› [ Save and start ]") || !strings.Contains(l, "  [ Save ]") {
+		t.Errorf("buttons %q", l)
+	}
+	if l := noColor(fr[len(fr)-1]); !strings.Contains(l, "←→ choose · Enter saves and starts it") {
+		t.Errorf("keys on the buttons %q", l)
+	}
+	if f.key("right"); f.btn != 1 {
+		t.Errorf("→: %d", f.btn)
+	}
+	if f.key("right"); f.btn != 1 {
+		t.Errorf("→ at the last: %d", f.btn)
+	}
+	if f.key("left"); f.btn != 0 {
+		t.Errorf("←: %d", f.btn)
+	}
+	if f.key("tab"); f.btn != 1 {
+		t.Errorf("Tab: %d", f.btn)
+	}
+	f.key("btab")
+	if f.key("btab"); f.onButtons || f.main.sel != 2 {
+		t.Errorf("Shift+Tab from the first: buttons %v, row %d", f.onButtons, f.main.sel)
+	}
+	f.key("down")
+	f.key("right")
+	if f.key("up"); f.onButtons || f.main.sel != 2 {
+		t.Errorf("↑ from the buttons: row %d", f.main.sel)
+	}
+	for _, k := range []string{"down", "right", "x", " "} {
+		if f.key(k) {
+			t.Fatalf("%q ends the form", k)
+		}
+	}
+	if !f.key("enter") || f.btn != 1 || f.cancelled {
+		t.Errorf("Enter on Save: %d, cancelled %v", f.btn, f.cancelled)
+	}
+	// A First that is not the first one is chosen first; Esc cancels.
+	f = buttonForm(Button{Label: "Save and restart"}, Button{Label: "Save", First: true})
+	f.key("tab")
+	f.key("tab")
+	if f.key("tab"); !f.onButtons || f.btn != 1 {
+		t.Errorf("First: %v %d", f.onButtons, f.btn)
+	}
+	if !f.key("esc") || !f.cancelled {
+		t.Error("Esc on the buttons does not cancel")
+	}
+	// One button: nothing to choose.
+	f = buttonForm(Button{Label: "Save"})
+	f.key("down")
+	f.key("down")
+	f.key("down")
+	if f.key("right"); f.btn != 0 || !f.key("enter") {
+		t.Errorf("one button: %d", f.btn)
+	}
+}
+
+// The keys line says where typing works: on a row with Set that is not
+// locked, also one with a Sub.
+func TestFormKeyHintTyping(t *testing.T) {
+	f := buttonForm(Button{Label: "Save"})
+	f.width = 100
+	last := func() string { fr := f.frame(false); return noColor(fr[len(fr)-1]) }
+	if l := last(); strings.Contains(l, typeHint) || !strings.Contains(l, "←→ change · Enter next") {
+		t.Errorf("plain row: %q", l)
+	}
+	f.key("down")
+	if l := last(); !strings.Contains(l, "↑↓ choose · type a value · Enter next") {
+		t.Errorf("typed row: %q", l)
+	}
+	f.main.rows[1].Locked = func() string { return "no" }
+	if l := last(); strings.Contains(l, typeHint) {
+		t.Errorf("locked typed row: %q", l)
+	}
+	f.main.rows[1].Locked = nil
+	f.key("down")
+	f.main.rows[2].Set = func(string) error { return nil }
+	if l := last(); !strings.Contains(l, "Enter opens · type a value") {
+		t.Errorf("Sub row with Set: %q", l)
 	}
 }

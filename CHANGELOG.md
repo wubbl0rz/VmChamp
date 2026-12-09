@@ -79,12 +79,19 @@ section after the version it tags).
 
 - **The `vmchamp setup` form**: a grey note beside each value says what it
   means (`medium` · 4 CPUs, 8 GiB, `closed` · no network at all) and
-  follows ←→; the help below is one short line (a narrow terminal cuts it,
-  the form never jumps), the details are in `guide/setup.md`. Arrows show
-  only where a value can go. Esc cancels the form ("cancelled, nothing
-  saved", exit code 130 as Ctrl+C); after Enter setup names the saved file
-  before it offers a start. The notes' column stays put while values
-  change. In the features list ←→ switch a feature; typing the whole list
+  follows ←→; the details are in `guide/setup.md`. Below the settings are
+  buttons, `[ Save and start ]` `[ Save ]` without a machine or with a stopped one,
+  `[ Save and restart ]` `[ Save ]` where new sizes need a restart, else
+  `[ Save ]`: ↓ (or Tab) reaches them, ←→ choose, Enter presses; no
+  question follows the save any more. Enter on a setting goes to the next
+  one, on advanced or features it opens them. The line below the buttons
+  stays blank unless it says why a setting is locked, what was wrong with
+  a typed value, or, while typing, what the setting takes (`256 MiB to 28
+  GiB, as 8 GiB or 512 MiB`); the form never jumps. The key line says
+  "type a value" (highlighted) where typing works. Arrows show only where
+  a value can go. Esc cancels the form ("cancelled, nothing saved", exit
+  code 130 as Ctrl+C); after the save setup names the saved file. The
+  notes' column stays put while values change. In the features list ←→ switch a feature; typing the whole list
   works on the features row. ←→ on a locked feature shows why it is locked. A narrow terminal
   gets a short key line. A too small disk names the range (10 to 2048 GiB),
   and an unknown `setup KEY=VALUE` lists the keys in lines.

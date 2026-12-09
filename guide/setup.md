@@ -28,20 +28,31 @@ setup shows one form and saves the answers in the project's settings file on
 the host (`~/.config/vmchamp/projects/`), never in the project. It needs a
 terminal; without a form (stdout not a terminal) it asks line by line and
 leaves the advanced settings as they were. Timezone and locale are always the
-host's. Once saved, it says so and names the file; without a machine yet, it
-then offers to start one (no keeps the settings).
+host's. Once saved, it says so and names the file.
 
 ### The form
 
-↑↓ choose a setting, ←→ (or space) change it, or type a value. A grey note
+↑↓ choose a setting, ←→ (or space) change it, or type a value where the key
+line says "type a value"; while typing, the line below says what the setting
+takes (`256 MiB to 28 GiB, as 8 GiB or 512 MiB`), Enter takes it. A grey note
 beside each value says what it means (`medium` · 4 CPUs, 8 GiB) and follows it
-as it changes; the line below the settings says what the chosen one is for.
-The arrows beside a value show which way it can go: none to the right at the
-last value, none to the left at the first. Enter saves; Esc (or Ctrl+C)
-cancels, nothing is saved, the exit code is 130. → opens advanced and the
-features list, Enter or Esc goes back. On the features row itself, typing
-sets the whole list at once (`docker mise`, `none`). A feature that cannot be on (as `docker` with sudo no) is
-greyed out; ←→ on it shows why.
+as it changes. The arrows beside a value show which way it can go: none to
+the right at the last value, none to the left at the first. Enter goes to the
+next setting; on advanced and features it opens them (→ too), Enter or Esc
+goes back. On the features row itself, typing sets the whole list at once
+(`docker mise`, `none`). A feature that cannot be on (as `docker` with sudo
+no) is greyed out; ←→ on it shows why.
+
+Below the settings are the buttons; ↓ from the last setting (or Enter, Tab)
+reaches them, ←→ choose one, Enter presses it:
+
+| buttons | when |
+|---|---|
+| `[ Save and start ]` `[ Save ]` | the project has no machine yet, or it is stopped: start starts it and opens a shell, as `vmchamp start` (which asks first where it would replace the machine) |
+| `[ Save and restart ]` `[ Save ]` | its machine runs and only new sizes (as cpus or memory) need a restart: what runs in it stops, its files all stay; Save is chosen first |
+| `[ Save ]` | otherwise; a running machine with another Linux, backend or sudo is asked about after the save, as it is made anew |
+
+Esc (or Ctrl+C) cancels: nothing is saved, the exit code is 130.
 
 ### KEY=VALUE
 
@@ -69,7 +80,7 @@ show.
 |---|---|
 | `name` | machine name (ssh host NAME.vmchamp); default: the directory's name. Unique; fixed once the machine exists |
 | `backend` | `vm`: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; `container`: a container of the host's engine (Docker or Podman), for hosts without VMs; it shares the host's kernel |
-| `engine` | container only: which engine, of those that answer here; another one makes the machine anew there. The form's help line says why an engine is not offered |
+| `engine` | container only: which engine, of those that answer here; another one makes the machine anew there. The note beside it names the engines not offered |
 | `linux` | the Linux and its version |
 | `size` | vm only: `small` (2 CPUs, 4 GiB), `medium` (4, 8 GiB; default), `large` (8, 16 GiB), `max`. The steps depend on the host: only those that fit it are offered (no `large` on a small host), `max` always |
 | `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. See [network](network.md) |
