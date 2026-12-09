@@ -39,7 +39,7 @@ func (b *aurBox) run(t *testing.T, dir string, env []string, name string, args .
 }
 
 // newAurBox: a repo with tools/aur.sh, its templates, LICENSE and
-// THIRD-PARTY.md, committed and tagged tag (for TestAurGitPkgver).
+// THIRD-PARTY.md, committed and tagged tag.
 func newAurBox(t *testing.T, tag string) *aurBox {
 	t.Helper()
 	for _, n := range []string{"git", "bash", "awk", "sha256sum"} {
@@ -71,7 +71,7 @@ for s in "${sha256sums[@]}"; do echo "	sha256sums = $s"; done
 		"AUR_RAW=https://raw.invalid",
 	}
 	r := b.repo
-	for _, f := range []string{"aur.sh", "aur/vmchamp-bin.PKGBUILD", "aur/vmchamp-git.PKGBUILD"} {
+	for _, f := range []string{"aur.sh", "aur/vmchamp-bin.PKGBUILD"} {
 		c, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
@@ -100,12 +100,10 @@ func (b *aurBox) release(t *testing.T, files map[string]string) {
 	write(t, b.sums, sums.String(), 0o644)
 }
 
-const aurCommit = "abc1234"
-
-// aur runs aur.sh with --sums and --commit, then args.
+// aur runs aur.sh with --sums, then args.
 func (b *aurBox) aur(t *testing.T, args ...string) (string, error) {
 	t.Helper()
-	cmd := exec.Command(filepath.Join(b.repo, "tools/aur.sh"), append([]string{"--sums", b.sums, "--commit", aurCommit}, args...)...)
+	cmd := exec.Command(filepath.Join(b.repo, "tools/aur.sh"), append([]string{"--sums", b.sums}, args...)...)
 	cmd.Dir = b.repo
 	cmd.Env = b.env
 	out, err := cmd.CombinedOutput()
@@ -152,24 +150,13 @@ func TestAurWritesPackages(t *testing.T) {
 		!strings.Contains(si, "source = vmchamp-0.2.0beta.2::https://github.com/wubbl0rz/VmChamp/releases/download/v0.2.0-beta.2/vmchamp-linux-amd64") {
 		t.Errorf(".SRCINFO:\n%s", si)
 	}
-	gp := readFile(t, filepath.Join(b.repo, "build/aur/vmchamp-git/PKGBUILD"))
-	if !strings.Contains(gp, "\npkgver=0.2.0beta.2.r0.g"+aurCommit+"\n") {
-		t.Errorf("vmchamp-git/PKGBUILD has another pkgver:\n%s", gp)
-	}
-	if _, err := os.Stat(filepath.Join(b.repo, "build/aur/vmchamp-git/.SRCINFO")); err != nil {
-		t.Error(err)
-	}
-	for _, w := range []string{
-		"wrote build/aur/vmchamp-bin (pkgver 0.2.0beta.2) and build/aur/vmchamp-git (pkgver 0.2.0beta.2.r0.g" + aurCommit,
-	} {
-		if !strings.Contains(out, w) {
-			t.Errorf("output lacks %q:\n%s", w, out)
-		}
+	if w := "wrote build/aur/vmchamp-bin (pkgver 0.2.0beta.2)\n"; !strings.HasSuffix(out, w) {
+		t.Errorf("output lacks %q:\n%s", w, out)
 	}
 }
 
 // What it refuses: sums without the binary or THIRD-PARTY-GO.txt, no
-// --sums, a bad --commit, no version; nothing is written then.
+// --sums, no version; nothing is written then.
 func TestAurRefuses(t *testing.T) {
 	b := newAurBox(t, "v1.0.0")
 	run := func(name, want string, args ...string) {
@@ -186,64 +173,14 @@ func TestAurRefuses(t *testing.T) {
 		}
 	}
 	b.release(t, map[string]string{"THIRD-PARTY-GO.txt": "go licences"})
-	run("no binary", "lists no vmchamp-linux-amd64", "--sums", b.sums, "--commit", aurCommit, "v1.0.0")
+	run("no binary", "lists no vmchamp-linux-amd64", "--sums", b.sums, "v1.0.0")
 	b.release(t, map[string]string{"vmchamp-linux-amd64": "binary"})
-	run("no go licences", "no THIRD-PARTY-GO.txt", "--sums", b.sums, "--commit", aurCommit, "v1.0.0")
+	run("no go licences", "no THIRD-PARTY-GO.txt", "--sums", b.sums, "v1.0.0")
 	b.release(t, map[string]string{"vmchamp-linux-amd64": "binary", "THIRD-PARTY-GO.txt": "go licences"})
-	run("no sums", "no --sums", "--commit", aurCommit, "v1.0.0")
-	run("bad commit", "--commit takes the tag's short commit", "--sums", b.sums, "--commit", "HEAD", "v1.0.0")
-	run("no version", "v0.3 is no version", "--sums", b.sums, "--commit", aurCommit, "v0.3")
+	run("no sums", "no --sums", "v1.0.0")
+	run("no version", "v0.3 is no version", "--sums", b.sums, "v0.3")
 	_ = os.Remove(filepath.Join(b.repo, "LICENSE"))
-	run("no licence", "no LICENSE", "--sums", b.sums, "--commit", aurCommit, "v1.0.0")
-}
-
-// vmchamp-git's pkgver(): git describe without the "v", the pre-release
-// written as vmchamp-bin writes it.
-func TestAurGitPkgver(t *testing.T) {
-	b := newAurBox(t, "v0.1.0-beta.2")
-	gp, err := os.ReadFile("aur/vmchamp-git.PKGBUILD")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := filepath.Join(b.dir, "src")
-	write(t, filepath.Join(src, "PKGBUILD"), string(gp), 0o644)
-	if err := os.Rename(b.repo, filepath.Join(src, "vmchamp")); err != nil {
-		t.Fatal(err)
-	}
-	repo := filepath.Join(src, "vmchamp")
-	pkgver := func() string {
-		return strings.TrimSpace(b.run(t, src, nil, "bash", "-c", "set -e; . ./PKGBUILD; pkgver"))
-	}
-	hash := func() string { return strings.TrimSpace(b.run(t, repo, nil, "git", "rev-parse", "--short=7", "HEAD")) }
-	if got, want := pkgver(), "0.1.0beta.2.r0.g"+hash(); got != want {
-		t.Errorf("at the tag: %q, want %q", got, want)
-	}
-	for range 3 {
-		b.run(t, repo, nil, "git", "commit", "-q", "--allow-empty", "-m", "x")
-	}
-	if got, want := pkgver(), "0.1.0beta.2.r3.g"+hash(); got != want {
-		t.Errorf("3 after the tag: %q, want %q", got, want)
-	}
-	b.run(t, repo, nil, "git", "tag", "-a", "v0.1.0", "-m", "v0.1.0")
-	b.run(t, repo, nil, "git", "commit", "-q", "--allow-empty", "-m", "x")
-	got := pkgver()
-	if want := "0.1.0.r1.g" + hash(); got != want {
-		t.Errorf("after a release: %q, want %q", got, want)
-	}
-	if strings.HasPrefix(got, "v") || strings.ContainsAny(got, "-:/ ") {
-		t.Errorf("pkgver %q: no v, -, :, / or space allowed", got)
-	}
-	// pacman's order where vercmp is at hand (Arch).
-	if _, err := exec.LookPath("vercmp"); err == nil {
-		for _, p := range [][2]string{
-			{"0.1.0beta.2", "0.1.0beta.2.r3.gabc1234"}, {"0.1.0beta.2.r3.gabc1234", "0.1.0beta.10"},
-			{"0.1.0beta.10", "0.1.0rc.1"}, {"0.1.0rc.1", "0.1.0"}, {"0.1.0", "0.1.0.r1.gabc1234"},
-		} {
-			if out := strings.TrimSpace(b.run(t, src, nil, "vercmp", p[0], p[1])); out != "-1" {
-				t.Errorf("vercmp %s %s: %s, want -1", p[0], p[1], out)
-			}
-		}
-	}
+	run("no licence", "no LICENSE", "--sums", b.sums, "v1.0.0")
 }
 
 // vmchamp-bin's pkgver of each kind of version.
@@ -261,10 +198,9 @@ func TestAurPkgverOfVersion(t *testing.T) {
 	}
 }
 
-// The PKGBUILDs' package(): the completions run /usr/bin/vmchamp, not the
-// one in $pkgdir that prints them. vmchamp-git's vmchamp has --path;
-// vmchamp-bin's may be a release without it (up to v0.1.0-beta.2), which
-// names itself: sed rewrites that.
+// vmchamp-bin's package(): the completions run /usr/bin/vmchamp, not the
+// one in $pkgdir that prints them. Its vmchamp has --path, or is a release
+// without it (up to v0.1.0-beta.2), which names itself: sed rewrites that.
 func TestAurPackageCompletions(t *testing.T) {
 	// Each fake prints a line as the real scripts name the vmchamp they run.
 	withPath := `#!/bin/sh
@@ -276,7 +212,7 @@ case "$*" in *--path*) echo 'error: unknown option --path' >&2; exit 2 ;; esac
 echo "'$0' internal complete machines"
 `
 	for _, tc := range []struct{ pkg, fake string }{
-		{"vmchamp-git", withPath}, {"vmchamp-bin", withPath}, {"vmchamp-bin", noPath},
+		{"vmchamp-bin", withPath}, {"vmchamp-bin", noPath},
 	} {
 		pb, err := os.ReadFile("aur/" + tc.pkg + ".PKGBUILD")
 		if err != nil {
@@ -285,15 +221,8 @@ echo "'$0' internal complete machines"
 		d := t.TempDir()
 		src, pkg := filepath.Join(d, "src"), filepath.Join(d, "pkg dir")
 		write(t, filepath.Join(src, "PKGBUILD"), strings.NewReplacer("@PKGVER@", "1.0", "@LICENCES@", "LICENSE").Replace(string(pb)), 0o644)
-		if tc.pkg == "vmchamp-git" {
-			write(t, filepath.Join(src, "vmchamp/build/vmchamp"), tc.fake, 0o755)
-			for _, f := range []string{"LICENSE", "THIRD-PARTY.md", "THIRD-PARTY-GO.txt"} {
-				write(t, filepath.Join(src, "vmchamp", f), f, 0o644)
-			}
-		} else {
-			write(t, filepath.Join(src, "vmchamp-1.0"), tc.fake, 0o755)
-			write(t, filepath.Join(src, "LICENSE-1.0"), "LICENSE", 0o644)
-		}
+		write(t, filepath.Join(src, "vmchamp-1.0"), tc.fake, 0o755)
+		write(t, filepath.Join(src, "LICENSE-1.0"), "LICENSE", 0o644)
 		cmd := exec.Command("bash", "-c", `set -e; . ./PKGBUILD; srcdir=$PWD; package`)
 		cmd.Dir = src
 		cmd.Env = append(os.Environ(), "pkgdir="+pkg)

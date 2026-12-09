@@ -80,8 +80,8 @@ section after the version it tags).
   homes; a `~/.vimrc` can still change each. New and rebuilt machines
   get it.
 - `vmchamp self upgrade` on Arch names the right update: for the AUR
-  packages vmchamp-bin and vmchamp-git your AUR helper (`yay -Syu`, with
-  `--devel` for -git) or `makepkg -si`, for a repository package
+  package vmchamp-bin your AUR helper (`yay -Syu`, `paru -Syu`) or
+  `makepkg -si`, for a repository package
   `sudo pacman -Syu` (it said "update it with pacman").
 
 ### Fixed
@@ -97,10 +97,10 @@ section after the version it tags).
 - The virtiofsd probe, cut short (Ctrl+C), reports the cancel instead of
   what virtiofsd said meanwhile, and kills its whole session; this made
   TestProbeVirtiofsdCancelled flaky under load (5 of 300 before, 0 after).
-- **AUR packages** vmchamp-bin and vmchamp-git, replacing the old ones
-  (pkgver 0.1.0beta.2 for 0.1.0-beta.2): each release writes their
-  PKGBUILD and .SRCINFO (`build/release/vX/aur/`) and prints the commands
-  to push them.
+- **AUR package** vmchamp-bin, replacing the old one (pkgver 0.1.0beta.2
+  for 0.1.0-beta.2): each release writes its PKGBUILD and .SRCINFO
+  (`build/release/vX/aur/`) and prints the commands to push them.
+  vmchamp-git is dropped: the AUR has vmchamp-bin only.
 - The e2e hardening test checks setuid with `stat`, so it passes on SELinux
   hosts too (`ls -l` adds a `.` there); checked on Podman 6.2 on Fedora 45.
 - **Releases are built by one multi-stage Dockerfile**,

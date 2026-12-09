@@ -83,9 +83,9 @@ out)
 		echo "$f" >"$f"
 	done
 	sha256sum vmchamp-linux-amd64 vmassets-amd64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm >SHA256SUMS
-	mkdir -p aur/vmchamp-bin aur/vmchamp-git
+	mkdir -p aur/vmchamp-bin
 	echo pkgbuild >aur/vmchamp-bin/PKGBUILD
-	echo pkgbuild >aur/vmchamp-git/PKGBUILD
+	echo srcinfo >aur/vmchamp-bin/.SRCINFO
 	;;
 esac
 exit 0

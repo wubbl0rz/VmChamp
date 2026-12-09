@@ -465,14 +465,13 @@ if [ "$bundle_from" = recorded ]; then
 	cp "$(tools/vmassets.sh cache)/$(cut -d' ' -f1 "tools/qemu-static/vmassets-$arch.sha256").tar.xz" "$bundlectx/vmassets-$arch.tar.xz"
 fi
 epoch=$(git log -1 --format=%ct "$tag^{commit}")
-commit=$(git rev-parse --short=7 "$tag^{commit}")
 rm -rf "$out"
 mkdir -p "$out"
 t0=$(date +%s)
 echo "building $tag in $dockerfile (bundle: $bundle_from) …"
 build out "$tag" --pull --no-cache-filter go,packages,repotools \
 	--build-arg VERSION="$version" --build-arg SOURCE_DATE_EPOCH="$epoch" \
-	--build-arg COMMIT="$commit" --build-arg BUNDLE_FROM="$bundle_from" \
+	--build-arg BUNDLE_FROM="$bundle_from" \
 	--build-context bundlectx="$bundlectx" \
 	--output type=local,dest="$out" || die "the build failed (above); the tag $tag stays: run it again"
 build repotools "$tag" --no-cache-filter repotools --load -t "$image" --label "vmchamp.release=$tag" >/dev/null 2>&1 ||
@@ -484,7 +483,7 @@ tools/changelog.sh notes "$tag" >"$out/NOTES.md"
 deb=vmchamp_${version}_$arch.deb
 rpm=vmchamp-$version-1.x86_64.rpm
 assets="vmchamp-linux-$arch vmassets-$arch.tar.xz SHA256SUMS SHA256SUMS.minisig2 vmchamp-$version-sources.tar.xz THIRD-PARTY-GO.txt $deb $rpm"
-for f in $assets aur/vmchamp-bin/PKGBUILD aur/vmchamp-git/PKGBUILD; do
+for f in $assets aur/vmchamp-bin/PKGBUILD aur/vmchamp-bin/.SRCINFO; do
 	[ "$f" = SHA256SUMS.minisig2 ] || [ -f "$out/$f" ] || die "the build made no $out/$f"
 done
 
@@ -571,7 +570,7 @@ if [ -z "$no_repo" ]; then
 	echo "  git -C build/pages init -q -b gh-pages && git -C build/pages add -A && git -C build/pages commit -q -m \"vmchamp $version\""
 	echo "  git -C build/pages push --force ${remote_url:-git@github.com:wubbl0rz/VmChamp.git} gh-pages"
 fi
-echo "the AUR, after gh release create (your AUR ssh key; test first: makepkg -si and namcap in each):"
-for p in vmchamp-bin vmchamp-git; do
+echo "the AUR, after gh release create (your AUR ssh key; test first: makepkg -si and namcap):"
+for p in vmchamp-bin; do
 	echo "  git clone ssh://aur@aur.archlinux.org/$p.git /tmp/aur-$p && cp $out/aur/$p/PKGBUILD $out/aur/$p/.SRCINFO /tmp/aur-$p/ && git -C /tmp/aur-$p add PKGBUILD .SRCINFO && git -C /tmp/aur-$p commit -m 'vmchamp $version' && git -C /tmp/aur-$p push"
 done

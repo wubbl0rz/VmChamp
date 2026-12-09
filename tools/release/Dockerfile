@@ -6,7 +6,7 @@
 #
 #   git archive vX | docker buildx build -f tools/release/Dockerfile \
 #     --build-arg VERSION=X --build-arg SOURCE_DATE_EPOCH=<the tag's commit time> \
-#     --build-arg COMMIT=<the tag's short commit> --build-arg BUNDLE_FROM=recorded \
+#     --build-arg BUNDLE_FROM=recorded \
 #     --build-context bundlectx=<folder with the recorded bundle> \
 #     --target out --output type=local,dest=build/release/vX -
 #
@@ -65,7 +65,6 @@ ARG NFPM_SHA256=2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
 # release has it yet: built here, and it must match the record).
 ARG BUNDLE_FROM=recorded
 ARG VERSION=0.0.0-dev
-ARG COMMIT=0000000
 
 # ---------------------------------------------------------------------
 # The vmassets bundle: static qemu, its ROMs, virtiofsd, vhost-device-vsock
@@ -313,10 +312,9 @@ COPY . .
 COPY --from=sums /r/SHA256SUMS /sums/
 RUN --network=none mkdir /out && chown nobody: /out
 ARG VERSION
-ARG COMMIT
 # makepkg refuses root.
 USER nobody
-RUN --network=none HOME=/tmp tools/aur.sh --sums /sums/SHA256SUMS --commit "${COMMIT}" --out /out/aur "v${VERSION}"
+RUN --network=none HOME=/tmp tools/aur.sh --sums /sums/SHA256SUMS --out /out/aur "v${VERSION}"
 
 # What release.sh gets in build/release/vX/.
 FROM scratch AS out

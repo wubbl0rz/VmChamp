@@ -109,10 +109,8 @@ func rpmOwner(ctx context.Context, path string) *Owner {
 }
 
 // pacmanOwner asks pacman -Qqo, which fails for a file no package has.
-// A foreign package (pacman -Qqm: in no sync database, vmchamp-bin and
-// vmchamp-git from the AUR) is not updated by pacman -Syu: the update
-// names an AUR helper, with --devel for a -git package (its pkgver comes
-// from the checkout, so the helper must look at the repository).
+// A foreign package (pacman -Qqm: in no sync database, vmchamp-bin from
+// the AUR) is not updated by pacman -Syu: the update names an AUR helper.
 func pacmanOwner(ctx context.Context, path string) *Owner {
 	if _, err := lookPath("pacman"); err != nil {
 		return nil
@@ -129,9 +127,5 @@ func pacmanOwner(ctx context.Context, path string) *Owner {
 	if err != nil || strings.TrimSpace(string(foreign)) != pkg {
 		return &Owner{Manager: "pacman", Package: pkg, Update: "sudo pacman -Syu"}
 	}
-	update := "your AUR helper (yay -Syu, paru -Syu) or makepkg -si in its AUR clone"
-	if strings.HasSuffix(pkg, "-git") {
-		update = "your AUR helper (yay -Syu --devel, paru -Syu --devel) or makepkg -si in its AUR clone"
-	}
-	return &Owner{Manager: "pacman", Package: pkg, Update: update}
+	return &Owner{Manager: "pacman", Package: pkg, Update: "your AUR helper (yay -Syu, paru -Syu) or makepkg -si in its AUR clone"}
 }
