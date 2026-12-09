@@ -548,6 +548,14 @@ func guestClock(m *engine.Machine, b engine.Backend, p *project.Project) func(co
 	}
 }
 
+// startAgainArgs is the command line (after vmchamp) of startAgain for
+// p: no terminal, so --detach (no ssh session, needSession) and --no
+// (each question answered "keep it as it is", with its hint: a reboot
+// inside never rebuilds nor replaces the machine).
+func startAgainArgs(p *project.Project) []string {
+	return append([]string{"start", "--detach", "--no"}, projectArgs(p)...)
+}
+
 // startAgain runs `vmchamp start` for p, detached like the bridge, its
 // output to the bridge log at logPath: it stops the emptied machine and
 // boots it (one back by itself it only sets up), and starts a new bridge.
@@ -566,7 +574,7 @@ func startAgain(p *project.Project, logPath string) error {
 		return err
 	}
 	defer null.Close()
-	cmd := exec.Command(exe, append([]string{"start"}, projectArgs(p)...)...)
+	cmd := exec.Command(exe, startAgainArgs(p)...)
 	cmd.Dir = cmp.Or(p.Dir, "/")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, logf.File(), logf.File()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

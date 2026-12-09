@@ -31,13 +31,37 @@ func machineHash(p *project.Project, s *settings.Settings, fs plan.FeatureSet) s
 // would ask: an old or newer base rebuilt, an outdated machine replaced.
 var startYes bool
 
+// startNo (start --no) is the answer no to each of them: the machine
+// stays as it is, and start says what would change it (the hints it gave
+// without a terminal before it asked there). The bridge's start after a
+// reboot inside passes it (startAgain).
+var startNo bool
+
+// startAnswer is the answer start's flags give its questions.
+func startAnswer() answer {
+	switch {
+	case startYes:
+		return answerYes
+	case startNo:
+		return answerNo
+	}
+	return answerAsk
+}
+
+// checkAnswer refuses cmd (start or scratch) given both --yes and --no.
+func checkAnswer(cmd string) {
+	if startYes && startNo {
+		commandError(cmd, "--yes and --no: give one of them")
+	}
+}
+
 // detach (start --detach, -d): no ssh session, start ends at the ready
 // line. Without it and without a terminal for the session, start refuses
 // (needSession).
 var detach bool
 
 // startFlags returns the flag set of start or scratch (name), which sets
-// recreate, verbose, startYes and detach.
+// recreate, verbose, startYes, startNo and detach.
 func startFlags(name string) *flag.FlagSet {
 	fl := newFlags(name)
 	fl.BoolVar(&recreate, "recreate", false, "rebuild the machine on the newest base; keep the home")
@@ -46,6 +70,7 @@ func startFlags(name string) *flag.FlagSet {
 	fl.BoolVar(&detach, "d", false, "")
 	fl.BoolVar(&startYes, "yes", false, "do not ask")
 	fl.BoolVar(&startYes, "y", false, "")
+	fl.BoolVar(&startNo, "no", false, "answer no to each question: keep the machine as it is")
 	return fl
 }
 
@@ -73,6 +98,7 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 	if err != nil {
 		return err
 	}
+	checkAnswer("start")
 	if err := needSession("start"); err != nil {
 		return err
 	}
@@ -91,6 +117,7 @@ func scratch(ctx context.Context, args []string) error {
 	if !project.ValidName(name) {
 		commandError(fl.Name(), "%q is no machine name: lowercase letters, digits, - and _, at most 32", name)
 	}
+	checkAnswer("scratch")
 	if err := needSession("scratch"); err != nil {
 		return err
 	}
@@ -117,7 +144,7 @@ func lockMachine(ctx context.Context, t *ui.Task, p *project.Project) (unlock fu
 // startProject starts p's machine, building and creating what it needs, and
 // connects to it (not with --detach). replace: an outdated stopped
 // machine is replaced without asking (confirmReplace), as setup asked
-// that already; startYes answers yes to each question.
+// that already; startYes answers yes to each question, startNo no.
 func startProject(ctx context.Context, p *project.Project, home string, replace bool) error {
 	s, err := startSettings(ctx, p)
 	if err != nil {
@@ -359,13 +386,13 @@ func (st *starter) findMachine() error {
 			return err
 		}
 	}
-	if st.fresh, err = offerRebuild(ctx, task, st.engineCli, p, s, st.ref, m, startYes); err != nil {
+	if st.fresh, err = offerRebuild(ctx, task, st.engineCli, p, s, st.ref, m, startAnswer()); err != nil {
 		return err
 	}
 	// A newer base is ready (self rebuild): asked as the 7-day question;
 	// yes replaces m without asking again. --recreate takes it anyway.
 	if st.fresh == "" && m != nil && !recreate {
-		if st.fresh, st.newerAgreed, err = offerNewerBase(ctx, task, p, m, startYes); err != nil {
+		if st.fresh, st.newerAgreed, err = offerNewerBase(ctx, task, p, m, startAnswer()); err != nil {
 			return err
 		}
 	}
@@ -418,7 +445,8 @@ func (st *starter) replaceOutdated() error {
 		if ok, err = settle(p, m, why, rs, st.replace || st.newerAgreed, settleActions{
 			warn:    func(msg string) { task.Warn("%s", msg) },
 			resize:  func(r resize) error { return r.apply(ctx, task, m) },
-			confirm: func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why, startYes) },
+			confirm: func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why, startAnswer()) },
+			keep:    startAnswer() == answerNo,
 		}); err != nil {
 			return err
 		}
@@ -465,7 +493,7 @@ func (st *starter) wake() error {
 		}
 	}
 	if m := st.m; m != nil {
-		ok, err := replaceNoSSH(p, m, func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why, startYes) })
+		ok, err := replaceNoSSH(p, m, func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why, startAnswer()) })
 		if err != nil {
 			return err
 		}

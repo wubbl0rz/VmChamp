@@ -33,8 +33,8 @@ func TestResolvePodman(t *testing.T) {
 		{ubuntu24, apt},
 		// No passt in jammy: slirp4netns is Podman 3's network anyway.
 		{ubuntu22, "podman uidmap slirp4netns fuse-overlayfs dbus-user-session libcap2-bin"},
-		{fedora45, "podman passt fuse-overlayfs libcap"},
-		{rawhide, "podman passt fuse-overlayfs libcap"},
+		{fedora45, "podman crun passt fuse-overlayfs libcap"},
+		{rawhide, "podman crun passt fuse-overlayfs libcap"},
 		// No passt in EL 8: Podman 4 there takes slirp4netns.
 		{alma8, "podman slirp4netns fuse-overlayfs libcap"},
 		{alma9, "podman passt slirp4netns fuse-overlayfs libcap"},

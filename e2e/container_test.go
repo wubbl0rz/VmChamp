@@ -308,7 +308,7 @@ func containerIsolatedStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		for _, m := range []*machine{f, c} {
 			t.Run(m.network, func(t *testing.T) {
 				t.Parallel()
-				m.start(t, startTimeout)
+				m.start(t, buildTimeout) // creates them, may wait for the engine
 				copyNow(t, m)
 			})
 		}

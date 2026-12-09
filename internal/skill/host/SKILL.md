@@ -43,6 +43,10 @@ sudo or as root: it refuses.
   rebuilding an old or newer base. Never pass `--yes` on your own, to
   any command, unless the user said so; tell the user what the command
   asked.
+- `--no` (start, scratch) answers every question with no: the machine
+  stays as it is and start prints the command that would change it.
+  You may pass `vmchamp start --detach --no` on your own (it rebuilds
+  and replaces nothing); tell the user the hints it printed.
 - `ssh NAME.vmchamp` needs the machine running; otherwise it fails with
   `NAME is not running · vmchamp start NAME`.
 - Inside the machine, `vmchamp-info --json` is the machine's own view,

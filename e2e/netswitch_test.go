@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -129,9 +128,8 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 	}
 	setting := func(t *testing.T, want string) {
 		t.Helper()
-		b, err := os.ReadFile(m.settingsFile())
-		if err != nil || !strings.Contains(string(b), "\nnetwork="+want+"\n") {
-			t.Errorf("the setting: want network=%s:\n%s", want, b)
+		if s, text := m.savedSettings(t); s.Network != want {
+			t.Errorf("the setting: network %q, want %q:\n%s", s.Network, want, text)
 		}
 	}
 	userPrompt := func(t *testing.T) string {

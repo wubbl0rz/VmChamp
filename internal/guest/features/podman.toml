@@ -22,10 +22,13 @@ unfit = [
 # nftables: netavark's bridge networks (the API's default network,
 # which a build through the Docker API uses: an inner vmchamp's) run
 # nft; Debian has it as a recommendation only (found live 2026-12-05).
+# crun: Fedora's podman runs crun (its containers.conf names it), but
+# its packages need only some oci-runtime, which runc gives too: the
+# rawhide vm had runc and no crun (three nightlies, 2026-12-08).
 [packages]
 "ubuntu-22.04" = ["podman", "uidmap", "slirp4netns", "fuse-overlayfs", "dbus-user-session", "libcap2-bin"]
 debian = ["podman", "uidmap", "passt", "slirp4netns", "fuse-overlayfs", "dbus-user-session", "catatonit", "libcap2-bin", "nftables"]
-fedora = ["podman", "passt", "fuse-overlayfs", "libcap"]
+fedora = ["podman", "crun", "passt", "fuse-overlayfs", "libcap"]
 almalinux-8 = ["podman", "slirp4netns", "fuse-overlayfs", "libcap"]
 rhel = ["podman", "passt", "slirp4netns", "fuse-overlayfs", "libcap"]
 arch = ["podman", "passt", "fuse-overlayfs", "libcap"]

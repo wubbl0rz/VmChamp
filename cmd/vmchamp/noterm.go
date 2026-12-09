@@ -9,3 +9,14 @@ import "fmt"
 func wouldAsk(cmd, q, flags string) error {
 	return fmt.Errorf("%s would ask: %s · no terminal to answer: pass %s", cmd, q, flags)
 }
+
+// answer is how start (or scratch) answers its questions: in a terminal
+// (or an error naming the flags without one, wouldAsk), or as start --yes
+// or --no say.
+type answer int
+
+const (
+	answerAsk answer = iota // ask in a terminal
+	answerYes               // start --yes: rebuild, replace
+	answerNo                // start --no: keep the machine as it is, a hint
+)

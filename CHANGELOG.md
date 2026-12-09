@@ -6,6 +6,21 @@ section after the version it tags).
 
 ## Unreleased
 
+### New
+
+- **`vmchamp start --no`** and **`vmchamp scratch --no`** answer no to each
+  question: the machine stays as it is (an old base, a newer base, an
+  outdated machine), and start prints the command that would change it.
+  Also without a terminal; `--yes` with `--no` is an error.
+
+### Fixed
+
+- A reboot inside a machine starts it again (broken in 0.1.0-beta.1: the
+  start after the reboot was refused for want of a terminal, so a vm lost
+  vmchamp-copy, -open, -forward and its port forwards until the next
+  `vmchamp start`, and a container stayed off). It runs `start --detach
+  --no` now: a reboot never rebuilds nor replaces the machine.
+
 ## v0.1.0-beta.1 — 2026-12-08
 
 ### New
