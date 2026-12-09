@@ -123,6 +123,13 @@ func runBridge(ctx context.Context, args []string) error {
 	if m != nil && engine.OnNetd(m) {
 		go watchNetd(ctx, b, p, netdWatch, say)
 	}
+	if gitMounts(p, m) {
+		// A Desktop of its own: the machine's notices do not replace these.
+		gctx, cancel := context.WithCancel(ctx)
+		gdone := make(chan struct{})
+		go func() { defer close(gdone); watchGit(gctx, p, bridgeGitNotice(), say) }()
+		defer func() { cancel(); <-gdone }()
+	}
 	err = bridge.Run(ctx, bridge.Config{
 		SSH: bridgeSSH(ssh, conf, runcfg.Alias(p.Name)),
 		// Editors connect without the host's ssh agent (runcfg.OpenAlias).

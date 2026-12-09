@@ -62,6 +62,10 @@ func setup(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if cur != nil && !cur.Clone && s.Clone && p.Dir != "" {
+		// Until now the machine could write .git: what is new there may be its.
+		gitCheck(ctx, os.Stderr, p, true)
+	}
 	if b, err := engine.BackendNamed(s.Backend); err == nil {
 		if pf, ok := b.(engine.Preflighter); ok {
 			// Before offering a start (and its build).

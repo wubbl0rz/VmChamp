@@ -234,11 +234,6 @@ func startSettings(ctx context.Context, p *project.Project) (*settings.Settings,
 	if err := checkMountable(p, s.Clone); err != nil {
 		return nil, err
 	}
-	if p.Dir != "" && !s.Clone {
-		// The machine can write .git: warn about new things in it that
-		// the host's git would run.
-		warnGitNews(ctx, os.Stderr, p)
-	}
 	return s, nil
 }
 
@@ -615,6 +610,9 @@ func (st *starter) connect() error {
 	}
 
 	task.Stop()
+	// What the machine may have written to .git so far, before the user is
+	// back at a shell; while it runs, the bridge watches (gitwatch).
+	gitCheck(ctx, os.Stderr, p, gitMounts(p, m))
 	if recreate {
 		fmt.Println(st.rp.result(p.Name))
 	}

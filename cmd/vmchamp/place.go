@@ -3,19 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
-	"github.com/wubbl0rz/VmChamp/internal/fsutil"
-	"github.com/wubbl0rz/VmChamp/internal/hostgit"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
-	"github.com/wubbl0rz/VmChamp/internal/shq"
-	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // checkPlace runs project.CheckPlace against projects with a machine (container
@@ -108,50 +102,6 @@ func checkProjectReal(p *project.Project, m *engine.Machine) error {
 		return fmt.Errorf("the project directory %s now leads to %s, but its machine was made for %s (a symlink on the way changed): refused, put the link back; if you moved the project yourself, make the machine anew (vmchamp rm %s, then vmchamp start)", p.Dir, real, rec, p.Name)
 	}
 	return nil
-}
-
-// gitNews reports what in p's mounted .git runs programs on the host and is
-// new since the last start (hostgit), as one warning line plus the new record.
-// With no record yet, existing hooks warn once. Not for cloned projects.
-func gitNews(ctx context.Context, p *project.Project) (warning string, seen []string, path string) {
-	path, err := p.GitSeenFile()
-	if err != nil || p.Dir == "" {
-		return "", nil, ""
-	}
-	seen, err = hostgit.Seen(ctx, p.Dir)
-	if err != nil {
-		return "", nil, ""
-	}
-	prev, _, _ := hostgit.LoadSeen(path)
-	news := hostgit.Changed(prev, seen)
-	if len(news) == 0 {
-		return "", seen, path
-	}
-	if len(news) > 4 {
-		news = append(news[:4:4], fmt.Sprintf("%d more", len(news)-4))
-	}
-	since := "new since the last start"
-	if prev == nil {
-		since = "not seen before"
-	}
-	return fmt.Sprintf(".git has hooks or settings that git on the host runs, %s: %s", since, strings.Join(news, ", ")), seen, path
-}
-
-func gitNewsHint(p *project.Project) string {
-	return fmt.Sprintf("a machine may have written them: ls -la %s; git -C %s config --local --list",
-		shq.Word(filepath.Join(p.Dir, ".git", "hooks")), shq.Word(p.Dir))
-}
-
-func warnGitNews(ctx context.Context, w io.Writer, p *project.Project) {
-	msg, seen, path := gitNews(ctx, p)
-	if msg != "" {
-		ui.Warn(w, "%s: %s (%s)", p.Name, msg, gitNewsHint(p))
-	}
-	if path != "" {
-		if old, ok, _ := hostgit.LoadSeen(path); !ok || !slices.Equal(old, seen) {
-			fsutil.WriteFile(path, hostgit.SeenData(seen), 0o600)
-		}
-	}
 }
 
 // checkMountable refuses mount dirs with ":" in the path before a build:

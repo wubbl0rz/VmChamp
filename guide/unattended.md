@@ -77,6 +77,11 @@ The project's machine, seen from the host.
 - `made_by_newer`: only for a machine made by a newer vmchamp: `by`, `kind`
   (`machine` or `container`), `rev`, `this_rev`, `fix`. This vmchamp neither
   starts nor replaces it: run `vmchamp self upgrade` first.
+- `git_risky`: the entries in the project's `.git` that make git on the host
+  run a program, names only: `FILE KEY` for a config key (`.git/config
+  core.pager`), `FILE` for a hook or `info/attributes`. Without
+  [clone](setup.md#clone) the machine can write them; start, stop and a
+  desktop notice while it runs warn when they are new or changed.
 
 Exit status: 0 if it could look at the machine. 1 if the engine does not
 answer (after the JSON with `error`). Any other error: 1, a message on stderr,

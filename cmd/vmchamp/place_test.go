@@ -1,10 +1,7 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,53 +31,6 @@ func TestCheckMountable(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir()+"/x:y")
 	if err := checkMountable(&project.Project{Dir: "/src/app", Name: "app"}, false); err == nil || !strings.Contains(err.Error(), "the machine's home") {
 		t.Errorf("home with a colon: %v", err)
-	}
-}
-
-// .git: the first start records what runs programs; later starts and status
-// warn once of what is new.
-func TestGitNews(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	dir := t.TempDir()
-	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v %s", err, out)
-	}
-	p := &project.Project{Dir: dir, Name: "app"}
-	ctx := context.Background()
-	var w bytes.Buffer
-	warnGitNews(ctx, &w, p)
-	if w.Len() != 0 {
-		t.Errorf("first start, no hooks: %q", w.String())
-	}
-	rec, _ := p.GitSeenFile()
-	if fi, err := os.Stat(rec); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("no record: %v %v", fi, err)
-	}
-	// The machine writes a hook through /work.
-	os.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-commit"), []byte("#!/bin/sh\n"), 0o755)
-	msg, _, _ := gitNews(ctx, p) // status: tells, saves nothing
-	if !strings.Contains(msg, "new since the last start: .git/hooks/pre-commit") {
-		t.Errorf("status: %q", msg)
-	}
-	warnGitNews(ctx, &w, p)
-	if !strings.Contains(w.String(), "app: .git has hooks or settings that git on the host runs, new since the last start: .git/hooks/pre-commit") ||
-		!strings.Contains(w.String(), "ls -la "+filepath.Join(dir, ".git", "hooks")) || strings.Count(w.String(), "\n") != 1 {
-		t.Errorf("start: %q", w.String())
-	}
-	w.Reset()
-	warnGitNews(ctx, &w, p)
-	if w.Len() != 0 {
-		t.Errorf("start again, nothing new: %q", w.String())
-	}
-	// Without a record (first start) an existing hook warns.
-	os.Remove(rec)
-	if msg, _, _ := gitNews(ctx, p); !strings.Contains(msg, "not seen before: .git/hooks/pre-commit") {
-		t.Errorf("first start with a hook: %q", msg)
 	}
 }
 
