@@ -2,6 +2,7 @@ package settings
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +64,23 @@ func TestCurrentValue(t *testing.T) {
 	}
 	if got := CurrentValue(nil, "cpus"); got != "" {
 		t.Errorf("nil: %q", got)
+	}
+}
+
+// cpus= completes the steps up to the host's CPUs, then the most.
+func TestCPUsValues(t *testing.T) {
+	for _, c := range []struct {
+		cpus int
+		want string
+	}{
+		{15, "1 2 4 6 8 12 15"},
+		{16, "1 2 4 6 8 12 16"},
+		{4, "1 2 4"},
+		{1, "1"},
+		{0, "1 2 4 6 8 12 16"},
+	} {
+		if got := strings.Join(cpusValues(Host{CPUs: c.cpus}), " "); got != c.want {
+			t.Errorf("%d CPUs: %s, want %s", c.cpus, got, c.want)
+		}
 	}
 }

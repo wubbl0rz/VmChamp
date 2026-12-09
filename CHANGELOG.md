@@ -29,8 +29,8 @@ section after the version it tags).
   outdated machine), and start prints the command that would change it.
   Also without a terminal; `--yes` with `--no` is an error.
 - The shell completion of **`vmchamp setup memory=`** and **`disk=`**
-  offers sizes (memory up to the most this host allows, disks from 50G
-  to 250G); `cpus=`, `memory=` and `disk=` offer the saved value first.
+  offers sizes (CPUs 1, 2, 4, 6, 8, 12, … up to this host's, memory up
+  to the most this host allows, disks from 50G to 250G); `cpus=`, `memory=` and `disk=` offer the saved value first.
 - **.deb and .rpm packages**: each release has `vmchamp_X.Y.Z_amd64.deb`
   (Debian 12 and newer, Ubuntu) and `vmchamp-X.Y.Z-1.x86_64.rpm` (Fedora,
   RHEL and AlmaLinux 9 and 10), in its `SHA256SUMS`: the binary in
