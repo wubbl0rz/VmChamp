@@ -210,18 +210,21 @@ func distroValues() []string {
 }
 
 // kvKey is a key of KEY=VALUE arguments (setup, self config) for the
-// completion: its description, its values (nil: free text), and
-// whether the value is a list by commas (features).
+// completion: its description, its values (nil: free text), whether the
+// value is a list by commas (features), and the value saved now (nil or
+// "": none), offered first.
 type kvKey struct {
 	name, desc string
 	values     func() []string
 	list       bool
+	current    func() string
 }
 
 // kvCands are the candidates for cur, a KEY=VALUE argument of keys:
 // before an = each key not among given yet, as KEY= (no space after it);
-// after it, KEY=value for each of the key's values, of a list the
-// values not in it yet after the commas typed.
+// after it, KEY=value for each of the key's values, the current one
+// first (described so), of a list the values not in it yet after the
+// commas typed.
 func kvCands(cur string, given []string, keys []kvKey) []cand {
 	k, v, ok := strings.Cut(cur, "=")
 	var cs []cand
@@ -245,8 +248,14 @@ func kvCands(cur string, given []string, keys []kvKey) []cand {
 			have = strings.Split(v[:j], ",")
 		}
 	}
+	var now string
+	if keys[i].current != nil {
+		if now = keys[i].current(); now != "" {
+			cs = append(cs, cand{pre + now, "current"})
+		}
+	}
 	for _, val := range keys[i].values() {
-		if !slices.Contains(have, val) && !(len(have) > 0 && val == "none") {
+		if val != now && !slices.Contains(have, val) && !(len(have) > 0 && val == "none") {
 			cs = append(cs, cand{pre + val, ""})
 		}
 	}
@@ -277,15 +286,39 @@ func setupComplete(ctx context.Context, w io.Writer, words []string) {
 		}
 		return *h
 	}
+	// The project: the word not a pair nor a flag, else the current
+	// directory.
+	var arg string
+	i := slices.IndexFunc(prev, func(a string) bool { return !pairRe.MatchString(a) && !strings.HasPrefix(a, "-") })
+	if i >= 0 {
+		arg = prev[i]
+	}
 	var keys []kvKey
 	for _, k := range settings.SetupKeys() {
 		keys = append(keys, kvKey{name: k, desc: settings.KeyHelp(k), list: k == "features",
-			values: func() []string { return settings.KeyValues(host(), k) }})
+			values:  func() []string { return settings.KeyValues(host(), k) },
+			current: func() string { return settings.CurrentValue(savedSettings(ctx, arg), k) }})
 	}
 	cs = kvCands(cur, prev, keys)
-	if !strings.Contains(cur, "=") && !slices.ContainsFunc(prev, func(a string) bool { return !pairRe.MatchString(a) && !strings.HasPrefix(a, "-") }) {
+	if !strings.Contains(cur, "=") && i < 0 {
 		cs = append(cs, machineCands(ctx, false)...)
 	}
+}
+
+// savedSettings are the settings saved for the project arg names (as
+// setup's: "" the current directory), nil if there are none or it is
+// not found.
+func savedSettings(ctx context.Context, arg string) *settings.Settings {
+	p, err := findTarget(ctx, arg)
+	if err != nil {
+		return nil
+	}
+	path, err := p.SettingsFile()
+	if err != nil {
+		return nil
+	}
+	s, _ := settings.Load(path)
+	return s
 }
 
 // configKV are the keys of self config KEY=VALUE.

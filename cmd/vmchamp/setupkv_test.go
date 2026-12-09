@@ -160,6 +160,66 @@ func TestSetupCompletion(t *testing.T) {
 	if got := words(dir + "/"); !slices.Equal(got, []string{dir + "/sub/"}) {
 		t.Errorf("dir: %q", got)
 	}
+	h := settings.DetectHost()
+	if got := words("memory="); len(got) == 0 || got[len(got)-1] != "memory="+settings.KeyValues(h, "memory")[len(got)-1] {
+		t.Errorf("memory=: %q", got)
+	}
+	if got := words("disk=1"); !slices.Equal(got, []string{"disk=100G", "disk=150G"}) {
+		t.Errorf("disk=1: %q", got)
+	}
+}
+
+// With saved settings the sizes offer the saved value first, described
+// as current, and not again among the others.
+func TestSetupCompletionCurrent(t *testing.T) {
+	keys := []kvKey{{name: "memory", values: func() []string { return []string{"2G", "4G", "8G"} }, current: func() string { return "4G" }}}
+	if got := kvCands("memory=", nil, keys); !slices.Equal(got, []cand{{"memory=4G", "current"}, {"memory=2G", ""}, {"memory=8G", ""}}) {
+		t.Errorf("kvCands: %q", got)
+	}
+	p := isolatedProject(t)
+	lines := func(ws ...string) []string {
+		var b strings.Builder
+		setupComplete(t.Context(), &b, ws)
+		return strings.Split(strings.TrimSpace(b.String()), "\n")
+	}
+	if got := lines(p.Dir, "memory="); strings.HasSuffix(got[0], "current") {
+		t.Errorf("no settings: %q", got)
+	}
+	path, err := p.SettingsFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := settings.Defaults(settings.Host{CPUs: 4, MemMiB: 16384, VMs: true})
+	s.Backend, s.CPUs, s.MemMiB, s.DiskGiB = "vm", 3, 4096, 120
+	if !engine.CanQEMU() {
+		// Settings of backend vm do not load here: a container's are
+		// found, their sizes are not offered (it has none).
+		s.Backend = engine.BackendContainer
+	}
+	if err := s.Save(path, p.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := savedSettings(t.Context(), p.Dir); got == nil || got.Backend != s.Backend {
+		t.Fatalf("savedSettings: %+v", got)
+	}
+	if s.Backend == engine.BackendContainer {
+		if got := lines(p.Dir, "cpus="); strings.HasSuffix(got[0], "current") {
+			t.Errorf("container cpus=: %q", got)
+		}
+		t.Skip("no VMs on this host: the current sizes of a vm untested")
+	}
+	for key, want := range map[string]string{"cpus": "3", "memory": "4G", "disk": "120G"} {
+		got := lines(p.Dir, key+"=")
+		if len(got) < 2 || got[0] != key+"="+want+"\tcurrent" {
+			t.Errorf("%s=: %q", key, got)
+		}
+		if n := slices.IndexFunc(got[1:], func(l string) bool { return strings.HasPrefix(l, key+"="+want+"\t") }); n >= 0 {
+			t.Errorf("%s=: %s twice: %q", key, want, got)
+		}
+	}
+	if got := lines(p.Dir, "memory=1"); slices.ContainsFunc(got, func(l string) bool { return strings.HasSuffix(l, "current") }) {
+		t.Errorf("memory=1 offers the current 4G: %q", got)
+	}
 }
 
 // The scripts hand setup's words to vmchamp internal complete setup and
@@ -178,6 +238,8 @@ for w; do last=$w; done
 case "$last" in
 cpus=*) printf 'cpus=2\ncpus=4\n' ;;
 features=*) printf 'features=docker,mise\n' ;;
+memory=*) printf 'memory=4G\tcurrent\nmemory=2G\nmemory=12G\n' ;;
+disk=1*) printf 'disk=100G\ndisk=150G\n' ;;
 *) printf 'cpus=\tthe CPUs\n' ;;
 esac
 `), 0o755)
@@ -190,6 +252,9 @@ esac
 		{"vmchamp setup cp", "(vmchamp setup cp)", "[cpus=]"},
 		{"vmchamp setup cpus=", "(vmchamp setup cpus =)", "[2][4]"},
 		{"vmchamp setup app cpus=4 features=docker,m", "(vmchamp setup app cpus = 4 features = docker,m)", "[docker,mise]"},
+		// The current value first, described; the others bare.
+		{"vmchamp setup memory=", "(vmchamp setup memory =)", "[4G   (current)][2G][12G]"},
+		{"vmchamp setup disk=1", "(vmchamp setup disk = 1)", "[100G][150G]"},
 	} {
 		out, err := exec.Command("bash", "--norc", "--noprofile", "-c", b.String()+`
 COMP_LINE='`+c.line+`'; COMP_POINT=${#COMP_LINE}
@@ -200,7 +265,7 @@ _vmchamp; printf '[%s]' "${COMPREPLY[@]}"`).CombinedOutput()
 		}
 	}
 	words, _ := os.ReadFile(filepath.Join(dir, "words"))
-	if string(words) != "cp\ncpus=\napp cpus=4 features=docker,m\n" {
+	if string(words) != "cp\ncpus=\napp cpus=4 features=docker,m\nmemory=\ndisk=1\n" {
 		t.Errorf("bash gave %q", words)
 	}
 	if fish, err := exec.LookPath("fish"); err == nil {
@@ -212,6 +277,11 @@ _vmchamp; printf '[%s]' "${COMPREPLY[@]}"`).CombinedOutput()
 		if err != nil || !strings.Contains(string(out), "cpus=4") {
 			t.Errorf("fish: %v %q", err, out)
 		}
+		// In vmchamp's order, the current one described.
+		out, err = exec.Command(fish, "--no-config", "-c", "source $argv[1]; complete -C $argv[2]", script, "vmchamp setup memory=").CombinedOutput()
+		if err != nil || string(out) != "memory=4G\tcurrent\nmemory=2G\nmemory=12G\n" {
+			t.Errorf("fish memory=: %v %q", err, out)
+		}
 	}
 	// zsh: the candidates whole, one ending in = without a space after it.
 	b.Reset()
@@ -221,4 +291,10 @@ _vmchamp; printf '[%s]' "${COMPREPLY[@]}"`).CombinedOutput()
 			t.Errorf("zsh: no %q in:\n%s", want, b.String())
 		}
 	}
+	// A real zsh: memory= offers the current value, described, and the
+	// others; disk=1 the disks starting so.
+	got := zshComplete(t, cmds, "source", "", "vmchamp setup memory=", "vmchamp setup disk=1")
+	checkHits(t, "zsh memory=", got[0], "memory=4G   -- current", "")
+	checkHits(t, "zsh memory=", got[0], "memory=12G", "memory=8G")
+	checkHits(t, "zsh disk=1", got[1], "disk=150G", "memory")
 }
