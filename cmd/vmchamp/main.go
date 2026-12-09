@@ -118,9 +118,9 @@ func main() {
 	}
 	// Host commands check $VMCHAMP_ENGINE, secure the cache dir (0700) and
 	// read the config. Skipped for completion, skill, help, guest commands,
-	// self upgrade (may run as root) and self config (edit must be able to
-	// fix a config that does not parse).
-	if args[0] != "completion" && args[0] != "complete" && args[0] != "skill" && !selfConfigArgs(args[0], args[1:]) && !inGuest[args[0]] && !selfUpgradeArgs(args[0], args[1:]) && !slices.ContainsFunc(args[1:], isHelp) {
+	// manpages (a package build's), self upgrade (may run as root) and self
+	// config (edit must be able to fix a config that does not parse).
+	if args[0] != "completion" && args[0] != "complete" && args[0] != "skill" && args[0] != "manpages" && !selfConfigArgs(args[0], args[1:]) && !inGuest[args[0]] && !selfUpgradeArgs(args[0], args[1:]) && !slices.ContainsFunc(args[1:], isHelp) {
 		if err := engine.CheckEngineEnv(); err != nil {
 			ui.Problem(os.Stderr, ui.KindError, err.Error(), "unset "+engine.EngineEnv+" · or export "+engine.EngineEnv+"="+engine.EngineEnvVM)
 			os.Exit(1)
