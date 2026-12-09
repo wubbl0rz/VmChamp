@@ -153,6 +153,8 @@ section after the version it tags).
 
 ### Fixed
 
+- A popup in the filter view (the mode picker, its result, the save
+  question) no longer lies with its edge on a line of the view's frame.
 - A reboot inside a machine starts it again (broken in 0.1.0-beta.1: the
   start after the reboot was refused for want of a terminal, so a vm lost
   vmchamp-copy, -open, -forward and its port forwards until the next
