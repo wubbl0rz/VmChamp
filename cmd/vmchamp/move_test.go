@@ -179,11 +179,11 @@ func TestMoveRefusals(t *testing.T) {
 		{"running", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			f.m = &engine.Machine{State: "running"}
 			return filepath.Join(src, "new")
-		}, true, "app is running: vmchamp stop app first"},
+		}, true, "app is running: vmchamp stop -m app first"},
 		{"stopped, no terminal", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			f.m = &engine.Machine{State: "exited"}
 			return filepath.Join(src, "new")
-		}, false, "no terminal to ask: vmchamp move --yes app"},
+		}, false, "no terminal to ask: vmchamp move --yes -m app"},
 		{"engine down", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			f.err = errors.New("no engine")
 			return filepath.Join(src, "new")

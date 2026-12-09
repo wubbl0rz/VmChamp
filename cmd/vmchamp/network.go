@@ -39,23 +39,26 @@ const (
 
 var networkForValues = []string{"5m", "10m", "30m", "1h"}
 
-func networkFlags() (*flag.FlagSet, *string) {
+func networkFlags() (*flag.FlagSet, *string, *string) {
 	fl := newFlags("network")
 	dur := fl.String("for", "", "switch for `DURATION` only (1m to 24h), then back")
-	return fl, dur
+	return fl, dur, machineFlag(fl)
 }
 
 func network(ctx context.Context, args []string) error {
-	fl, durArg := networkFlags()
+	fl, durArg, machine := networkFlags()
 	pos := parseInterspersed(fl, args)
 	mode := ""
 	if len(pos) > 0 && slices.Contains(networkModes, pos[0]) {
-		// The mode goes first; a machine named like a mode must be given
-		// by its directory.
 		mode, pos = pos[0], pos[1:]
 	}
-	if len(pos) > 1 {
-		commandError("network", "unexpected arguments %q (the mode goes first: all, internet, filtered or closed)", pos[1:])
+	if len(pos) > 0 {
+		words := "network"
+		if mode != "" {
+			words += " " + mode
+		}
+		oldMachineArg(ctx, words, pos[0], pos[1:])
+		commandError("network", "unexpected arguments %q (the mode is one of all, internet, filtered or closed)", pos)
 	}
 	var dur time.Duration
 	if *durArg != "" {
@@ -67,11 +70,7 @@ func network(ctx context.Context, args []string) error {
 			commandError("network", "%v", err)
 		}
 	}
-	tgt := ""
-	if len(pos) == 1 {
-		tgt = pos[0]
-	}
-	p, err := target(ctx, tgt)
+	p, err := target(ctx, *machine)
 	if err != nil {
 		return err
 	}
@@ -153,9 +152,9 @@ func networkReport(ctx context.Context, w io.Writer, p *project.Project, s *sett
 func startCommand(p *project.Project) string {
 	switch {
 	case p.Dir == "":
-		return "vmchamp scratch " + p.Name
+		return "vmchamp scratch" + machineOpt(p.Name)
 	case otherProject(p) != "":
-		return "vmchamp start " + p.Dir
+		return "vmchamp start" + machineOpt(p.Dir)
 	}
 	return "vmchamp start"
 }
@@ -167,9 +166,9 @@ func noSettingsYet(p *project.Project) error {
 func setupCommand(p *project.Project) string {
 	switch {
 	case p.Dir == "":
-		return "vmchamp scratch " + p.Name
+		return "vmchamp scratch" + machineOpt(p.Name)
 	case otherProject(p) != "":
-		return "vmchamp setup " + p.Dir
+		return "vmchamp setup" + machineOpt(p.Dir)
 	}
 	return "vmchamp setup"
 }

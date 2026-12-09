@@ -1,12 +1,18 @@
 package main
 
-// Shared parsing: options among positionals, and subcommands (self, unattended).
+// Shared parsing: options among positionals, subcommands (self,
+// unattended) and the machine option -m, --machine.
 
 import (
+	"cmp"
 	"context"
 	"flag"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
 // parseInterspersed parses fl's options anywhere among args (until --),
@@ -54,4 +60,88 @@ func runSubcommand(ctx context.Context, cmd string, cs []subcommand, args []stri
 		commandError(cmd, "unknown command %q, one of %s", args[0], strings.Join(subcommandNames(cs), ", "))
 	}
 	return c.run(ctx, args[1:])
+}
+
+// machineFlagUsage is the help text of -m, --machine.
+const machineFlagUsage = "the machine, not this directory's"
+
+// machineFlag adds -m, --machine NAME|DIR to fl: the machine a command
+// works on ("": the current directory's project).
+func machineFlag(fl *flag.FlagSet) *string {
+	m := new(string)
+	fl.StringVar(m, "machine", "", machineFlagUsage)
+	fl.StringVar(m, "m", "", "")
+	return m
+}
+
+// machineList is a repeatable -m, --machine.
+type machineList []string
+
+func (l *machineList) String() string     { return strings.Join(*l, " ") }
+func (l *machineList) Set(s string) error { *l = append(*l, s); return nil }
+
+// machinesFlag adds a repeatable -m, --machine to fl.
+func machinesFlag(fl *flag.FlagSet) *machineList {
+	l := new(machineList)
+	fl.Var(l, "machine", "a machine, not this directory's; repeatable")
+	fl.Var(l, "m", "")
+	return l
+}
+
+// machineOpt is " -m WORD", s as a command line's machine.
+func machineOpt(s string) string {
+	return " -m " + shellWord(s)
+}
+
+// projectOpt is " -m DIR" (-m NAME for a scratch machine): p on a command
+// line.
+func projectOpt(p *project.Project) string {
+	return machineOpt(cmp.Or(p.Dir, p.Name))
+}
+
+// namesMachine reports whether arg is a machine's name or a directory, so
+// a positional arg is the machine given the old way, without -m.
+func namesMachine(ctx context.Context, arg string) bool {
+	if arg == "" || strings.HasPrefix(arg, "-") {
+		return false
+	}
+	if fi, err := os.Stat(arg); err == nil && fi.IsDir() {
+		return true
+	}
+	if !project.ValidName(arg) {
+		return false
+	}
+	_, err := findTarget(ctx, arg)
+	return err == nil
+}
+
+// restWord is a word a shell takes as it is, also KEY=VALUE and a,b.
+var restWord = regexp.MustCompile(`^[A-Za-z0-9_./+:@%=,-]+$`)
+
+// oldMachineArg exits 2 if arg names a machine (namesMachine): the
+// command words cmd (options may follow them) want it as -m, as in
+// "vmchamp cmd -m arg rest...".
+func oldMachineArg(ctx context.Context, cmd, arg string, rest []string) {
+	if !namesMachine(ctx, arg) {
+		return
+	}
+	line := "vmchamp " + cmd + machineOpt(arg)
+	for _, r := range rest {
+		if !restWord.MatchString(r) {
+			r = shellWord(r)
+		}
+		line += " " + r
+	}
+	w := strings.Fields(cmd)
+	commandError(helpName(w[0], w[1:]), "%s: the machine goes with -m: %s", arg, line)
+}
+
+// noArgs exits 2 for positionals pos where cmd takes none: the first as
+// an old-style machine (oldMachineArg), else unexpected.
+func noArgs(ctx context.Context, cmd string, pos []string) {
+	if len(pos) == 0 {
+		return
+	}
+	oldMachineArg(ctx, cmd, pos[0], pos[1:])
+	commandError(cmd, "unexpected arguments %q", pos)
 }

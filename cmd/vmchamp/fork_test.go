@@ -189,14 +189,14 @@ func TestForkInProcess(t *testing.T) {
 	src, _ = forkSource(p, "src/other-name", true)
 	_, _, err = forkRun(t, src, te, nil)
 	var re *fork.RemoteError
-	if !errors.As(err, &re) || re.Fix != "vmchamp rm "+dir || !strings.Contains(re.Msg, "(its home, rules, settings)") {
+	if !errors.As(err, &re) || re.Fix != "vmchamp rm -m "+dir || !strings.Contains(re.Msg, "(its home, rules, settings)") {
 		t.Fatalf("again: %v", err)
 	}
 	// The target as the user named it, not its own host name.
 	if !strings.HasPrefix(re.Msg, "me@target has the project app already") || strings.Contains(re.Msg, fork.TargetMark) {
 		t.Errorf("names the target %q", re.Msg)
 	}
-	if e := forkError(err, nil, "me@target", "vmchamp").Error(); !strings.HasSuffix(e, ": vmchamp rm "+dir+" · on me@target") {
+	if e := forkError(err, nil, "me@target", "vmchamp").Error(); !strings.HasSuffix(e, ": vmchamp rm -m "+dir+" · on me@target") {
 		t.Errorf("as the source says it: %q", e)
 	}
 }

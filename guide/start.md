@@ -5,31 +5,35 @@ Start the project's machine, building it if needed, and connect with ssh.
 ## Usage
 
 ```text
-Usage: vmchamp start [options] [NAME | DIR]
+Usage: vmchamp start [options]
 
 Start the project's machine and connect with ssh, in /work. The
 first start asks the settings and builds the machine.
 
 Options:
-  -d, --detach  start it, no ssh session (needed without a terminal)
-  -y, --yes     do not ask
-  --no          answer no to each question: keep the machine as it is
-  --recreate    rebuild the machine on the newest base; keep the home
-  --verbose     show the full build output
-  -h, --help    show this help
+  -d, --detach            start it, no ssh session (needed without a terminal)
+  -y, --yes               do not ask
+  --no                    answer no to each question: keep the machine as it is
+  --recreate              rebuild the machine on the newest base; keep the home
+  --verbose               show the full build output
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp start
-  vmchamp start ~/src/app
+  vmchamp start -m ~/src/app
   vmchamp start -d -y
 ```
 
 ### Which project
 
-A project is a directory: the current one, or the one you name. vmchamp does
-not search parent directories. A word with `/` or `.` is a directory. Any other
-word is first a machine name (`vmchamp ls`), then a directory, then a scratch
-machine. Write `./name` for a directory that has a machine's name.
+A project is a directory: the current one, or the one `-m` names (also
+`--machine`), as every command that works on a machine takes it: `vmchamp
+start -m app`, `vmchamp stop -m ~/src/app`. vmchamp does not search parent
+directories. A word with `/` or `.` is a directory. Any other word is first a
+machine name (`vmchamp ls`), then a directory, then a scratch machine. Write
+`./name` for a directory that has a machine's name. Other words never name
+the machine: `vmchamp start app` is refused with the `-m` line to use.
 
 ### Your user
 

@@ -591,14 +591,14 @@ func TestEnsureSettingsNoTerminal(t *testing.T) {
 
 	p := &project.Project{Name: "app", Dir: t.TempDir(), User: "dev"}
 	_, err = ensureSettings(context.Background(), p)
-	if err == nil || !strings.Contains(err.Error(), "app has no settings yet: setup needs a terminal, or settings: vmchamp setup "+p.Dir+" KEY=VALUE…") {
+	if err == nil || !strings.Contains(err.Error(), "app has no settings yet: setup needs a terminal, or settings: vmchamp setup -m "+p.Dir+" KEY=VALUE…") {
 		t.Errorf("project: %v", err)
 	}
 	path, _ := p.SettingsFile()
 	if _, err := os.Stat(path); err == nil {
 		t.Error("settings saved")
 	}
-	if _, err := ensureSettings(context.Background(), project.Scratch("tmp1")); err == nil || !strings.Contains(err.Error(), "vmchamp scratch tmp1") {
+	if _, err := ensureSettings(context.Background(), project.Scratch("tmp1")); err == nil || !strings.Contains(err.Error(), "vmchamp scratch -m tmp1") {
 		t.Errorf("scratch: %v", err)
 	}
 	s := &settings.Settings{Backend: engine.BackendContainer, Network: engine.NetAll}

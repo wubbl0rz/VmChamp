@@ -1,7 +1,7 @@
 VmChamp dev · Simple and fast sandboxed VMs and containers for your
 projects, quick tests and AI agents.
 
-Usage: vmchamp COMMAND [options] [NAME | DIR]
+Usage: vmchamp COMMAND [options]
 
 Commands:
   start        start the machine, building it if needed, and connect
@@ -26,7 +26,7 @@ Options:
   -h, --help   show this help
   --version    print vmchamp's version
 
-[NAME | DIR] is a project: its machine's name or its directory.
+-m NAME|DIR picks the project: its machine's name or its directory.
 Without it, the project of the current directory.
 
 vmchamp unattended COMMAND prints JSON for scripts and agents and

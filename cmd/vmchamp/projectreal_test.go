@@ -46,7 +46,7 @@ func TestCheckProjectReal(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = checkProjectReal(p, m)
-	if err == nil || !strings.Contains(err.Error(), "now leads to "+other) || !strings.Contains(err.Error(), "vmchamp rm app") {
+	if err == nil || !strings.Contains(err.Error(), "now leads to "+other) || !strings.Contains(err.Error(), "vmchamp rm -m app") {
 		t.Fatalf("swapped: %v", err)
 	}
 	for _, m := range []*engine.Machine{nil, {Name: "vmchamp-app", Labels: map[string]string{engine.ProjectLabel: p.Dir}}} {

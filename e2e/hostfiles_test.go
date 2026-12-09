@@ -65,10 +65,13 @@ func TestHostFiles(t *testing.T) {
 		return
 	}
 
-	// refused: start args fails naming words, before anything (no machine made or gone).
+	// refused: start -m dir fails naming words, before anything (no machine made or gone).
 	refused := func(t *testing.T, env []string, words []string, args ...string) {
 		t.Helper()
 		before := machineNames(t, m)
+		if len(args) > 0 {
+			args = append([]string{"-m"}, args...)
+		}
 		out, err := m.runEnv(t, cmdTimeout, env, append([]string{"start", "--detach"}, args...)...)
 		wantRefused(t, fmt.Sprintf("start %v", args), out, err, words...)
 		if after := machineNames(t, m); !slices.Equal(before, after) {
@@ -105,7 +108,7 @@ func TestHostFiles(t *testing.T) {
 		if err := os.MkdirAll(inner, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, nil, []string{m.dir, m.name, "vmchamp rm " + m.name}, inner)
+		refused(t, nil, []string{m.dir, m.name, "vmchamp rm -m " + m.name}, inner)
 		// The audit's attack: the machine links a /work dir to a host dir
 		// outside every project; a project there would mount it.
 		outside := filepath.Join(live.root, "hf-outside")
@@ -115,7 +118,7 @@ func TestHostFiles(t *testing.T) {
 		m.sh(t, "ln -sfn "+outside+" /work/evil")
 		refused(t, nil, []string{m.dir, m.name}, filepath.Join(m.dir, "evil"))
 		// A dir that holds the running machine's project dir.
-		refused(t, nil, []string{m.dir, m.name, "vmchamp rm " + m.name}, filepath.Join(live.root, "p"))
+		refused(t, nil, []string{m.dir, m.name, "vmchamp rm -m " + m.name}, filepath.Join(live.root, "p"))
 		// Settings without a machine count too: the first start mounts it.
 		s := newMachine(t, machineOpts{backend: "vm", distro: plan.Debian, role: "hfs"})
 		// setup's first line names the dir (the harness's does not).
@@ -126,7 +129,7 @@ func TestHostFiles(t *testing.T) {
 		if err := os.MkdirAll(in, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, nil, []string{s.dir, s.name, "vmchamp rm " + s.dir}, in)
+		refused(t, nil, []string{s.dir, s.name, "vmchamp rm -m " + s.dir}, in)
 		s.releaseSlot()
 	})
 

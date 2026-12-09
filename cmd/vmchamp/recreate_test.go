@@ -54,7 +54,7 @@ func TestPlanRecreate(t *testing.T) {
 		t.Errorf("error %q", first)
 	}
 	// Not the current directory's project: named by its dir.
-	if want := "  vmchamp stop " + dir + " && vmchamp start --recreate " + dir; fix != want {
+	if want := "  vmchamp stop -m " + dir + " && vmchamp start --recreate -m " + dir; fix != want {
 		t.Errorf("fix %q, want %q", fix, want)
 	}
 
@@ -91,7 +91,7 @@ func TestPlanRecreate(t *testing.T) {
 		t.Errorf("scratch kept %q", r.kept)
 	}
 	_, err = planRecreate(s, &engine.Machine{Name: s.VM(), State: "running"}, nil)
-	if err == nil || !strings.HasSuffix(err.Error(), "\n  vmchamp stop try && vmchamp scratch --recreate try") {
+	if err == nil || !strings.HasSuffix(err.Error(), "\n  vmchamp stop -m try && vmchamp scratch --recreate -m try") {
 		t.Errorf("scratch running: %v", err)
 	}
 }
@@ -101,7 +101,7 @@ func TestPlanRecreate(t *testing.T) {
 func TestNewerBaseHint(t *testing.T) {
 	scratch := project.Scratch("toy")
 	m := &engine.Machine{State: "running"}
-	if got := ui.Plain(newerBaseHint(scratch, m)); got != "a newer base is ready · vmchamp stop toy && vmchamp scratch --recreate toy rebuilds toy on it" {
+	if got := ui.Plain(newerBaseHint(scratch, m)); got != "a newer base is ready · vmchamp stop -m toy && vmchamp scratch --recreate -m toy rebuilds toy on it" {
 		t.Errorf("newer base, running: %q", got)
 	}
 }

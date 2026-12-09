@@ -5,7 +5,7 @@ Get JSON for scripts, CI and AI agents: these commands never ask and change noth
 ## Usage
 
 ```text
-Usage: vmchamp unattended COMMAND [options] [NAME | DIR]
+Usage: vmchamp unattended COMMAND [options]
 
 Print JSON for agents, scripts and CI. These never ask and change nothing.
 
@@ -46,17 +46,18 @@ Inside a machine, `vmchamp-info --json` is the machine's own view.
 ## vmchamp unattended status
 
 ```text
-Usage: vmchamp unattended status [NAME | DIR]
+Usage: vmchamp unattended status [-m NAME|DIR]
 
 Print the project's machine as JSON, as seen from the host.
 Read-only; takes no lock.
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp unattended status
-  vmchamp unattended status myapp
+  vmchamp unattended status -m myapp
 ```
 
 The project's machine, seen from the host.
@@ -119,17 +120,18 @@ exits 1 after the JSON. Other errors: 1, stderr, no JSON.
 ## vmchamp unattended blocked
 
 ```text
-Usage: vmchamp unattended blocked [options] [NAME | DIR]
+Usage: vmchamp unattended blocked [options]
 
 Print what mode filtered refused as JSON, with the rule that would
 allow each target. Read-only.
 
 Options:
-  --events          also list single refusals (the last 10000)
-  --kind KIND       show only refusals of KIND: dns, tcp, udp or icmp
-  --recent          sort by last seen, not by count
-  --since DURATION  show only targets seen in the last DURATION
-  -h, --help        show this help
+  --events                also list single refusals (the last 10000)
+  --kind KIND             show only refusals of KIND: dns, tcp, udp or icmp
+  -m, --machine NAME|DIR  the machine, not this directory's
+  --recent                sort by last seen, not by count
+  --since DURATION        show only targets seen in the last DURATION
+  -h, --help              show this help
 
 Examples:
   vmchamp unattended blocked
@@ -151,13 +153,14 @@ Suggest a rule to the person; `vmchamp filter add` is theirs to run.
 ## vmchamp unattended groups
 
 ```text
-Usage: vmchamp unattended groups [NAME | DIR] [@GROUP ...]
+Usage: vmchamp unattended groups [-m NAME|DIR] [@GROUP ...]
 
 Print the groups the project's rules can use as JSON, or only @GROUP.
 A name group given as @GROUP also lists its DNS addresses. Read-only.
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp unattended groups
@@ -182,13 +185,14 @@ each with `answered` and `open_until`) and `not_asked`.
 ## vmchamp unattended filter
 
 ```text
-Usage: vmchamp unattended filter [NAME | DIR]
+Usage: vmchamp unattended filter [-m NAME|DIR]
 
 Print the project's network rules as JSON: rules, comments, timed
 rules, errors and warnings. Read-only.
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp unattended filter

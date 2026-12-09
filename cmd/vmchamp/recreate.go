@@ -41,9 +41,9 @@ func planRecreate(p *project.Project, m *engine.Machine, features []string) (rec
 func recreateCommands(p *project.Project) (stop, start string) {
 	switch {
 	case p.Dir == "":
-		return "vmchamp stop " + p.Name, "vmchamp scratch --recreate " + p.Name
+		return "vmchamp stop" + machineOpt(p.Name), "vmchamp scratch --recreate" + machineOpt(p.Name)
 	case otherProject(p) != "":
-		return "vmchamp stop " + p.Dir, "vmchamp start --recreate " + p.Dir
+		return "vmchamp stop" + machineOpt(p.Dir), "vmchamp start --recreate" + machineOpt(p.Dir)
 	}
 	return "vmchamp stop", "vmchamp start --recreate"
 }

@@ -154,10 +154,10 @@ func checkDir(dir, home, ssh string, others []Other) error {
 			continue
 		}
 		what := "the project directory of the machine " + o.Name
-		fix := fmt.Sprintf("nested projects are not allowed: remove that machine (vmchamp rm %s) or use another directory", o.Name)
+		fix := fmt.Sprintf("nested projects are not allowed: remove that machine (vmchamp rm -m %s) or use another directory", o.Name)
 		if o.Saved {
 			what = "the project directory of " + o.Name + " (settings, no machine yet)"
-			fix = fmt.Sprintf("nested projects are not allowed: remove its settings (vmchamp rm %s) or use another directory", shq.Word(o.Dir))
+			fix = fmt.Sprintf("nested projects are not allowed: remove its settings (vmchamp rm -m %s) or use another directory", shq.Word(o.Dir))
 		}
 		if entry, _, err := lookedUpIn(dir, []string{o.Dir}); err != nil {
 			return fmt.Errorf("%s: %w", dir, err)

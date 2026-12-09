@@ -81,7 +81,7 @@ func rootID(t *testing.T, m *machine) {
 // and what to run (editors show it in a popup).
 func stdioStopped(t *testing.T, m *machine) {
 	out, err := m.run(t, cmdTimeout, "internal", "ssh-stdio", m.vmName())
-	want := "error: " + m.name + " is not running · vmchamp start " + m.name
+	want := "error: " + m.name + " is not running · vmchamp start -m " + m.name
 	if err == nil || strings.TrimSpace(out) != want {
 		t.Errorf("ssh-stdio on the stopped machine: %v, want the line %q:\n%s", err, want, indent(out))
 	}

@@ -22,14 +22,7 @@ type compCommand struct {
 	name    string
 	summary string     // shown by zsh and fish
 	flags   []compFlag // without --help: every generator adds it
-	args    []string   // fixed candidates for positional arguments
-	// target: the positional may be a directory; names: the vmchamp args
-	// that list machine names for it ("": none).
-	target bool
-	names  string
-	// multi: every positional is a name, and names already given are not
-	// offered again (givenNamesCommand).
-	multi bool
+	args    []string   // fixed candidates for the first positional
 	// descs describes candidates in args and option values.
 	descs map[string]string
 	// dynamic: vmchamp args that complete everything after the command,
@@ -41,7 +34,8 @@ type compCommand struct {
 // topOptions are completed as the first word only.
 var topOptions = []string{"--help", "--version"}
 
-// Args for vmchamp internal complete (runComplete).
+// Args for vmchamp internal complete (runComplete) that complete the value
+// of -m, --machine (machinesComplete).
 const (
 	machineNames = "internal complete machines"
 	scratchNames = "internal complete scratch"
@@ -66,16 +60,6 @@ var compExe = func() string {
 	return "vmchamp"
 }()
 
-func namesCommand(args string) string {
-	return shq.Quote(compExe) + " " + args + " 2>/dev/null"
-}
-
-// givenNamesCommand passes the typed words so vmchamp can leave out names
-// already given (notGiven).
-func givenNamesCommand(args, words string) string {
-	return shq.Quote(compExe) + " " + args + " " + words + " 2>/dev/null"
-}
-
 // dynamicCommand omits the typed words; the script appends them.
 func dynamicCommand(args string) string {
 	return shq.Quote(compExe) + " " + args
@@ -86,6 +70,11 @@ type compFlag struct {
 	usage   string   // joined onto one line
 	boolean bool     // false: takes a value
 	values  []string // fixed value candidates (nil: files)
+	// machine: the vmchamp args that complete the value (machineNames,
+	// scratchNames; dynamic, given the words typed), with -m as its short
+	// name; multi: it may be given more than once.
+	machine string
+	multi   bool
 }
 
 var compShells = map[string]func(w io.Writer, cmds []compCommand) error{
@@ -105,27 +94,21 @@ func compCommands() []compCommand {
 				return // a short name of another (rm -y)
 			}
 			usage := strings.Join(strings.Fields(f.Usage), " ")
-			c.flags = append(c.flags, compFlag{name: f.Name, usage: usage, boolean: isBool(f)})
+			cf := compFlag{name: f.Name, usage: usage, boolean: isBool(f)}
+			if f.Name == "machine" && machineCommands[d.name] {
+				cf.machine, cf.multi = machineNames, d.name == "rm"
+				if d.name == "scratch" {
+					cf.machine = scratchNames
+				}
+			}
+			c.flags = append(c.flags, cf)
 		})
 		switch d.name {
 		case "completion":
 			c.args = slices.Sorted(maps.Keys(compShells))
 		}
-		switch u := pages[d.name].usage[0]; {
-		case d.name == "filter", d.name == "features", d.name == "secret":
-			// Completed dynamically below.
-		case strings.HasSuffix(u, " [NAME | DIR]"), strings.HasSuffix(u, " [NAME | DIR]..."):
-			// stop takes a dir too, but only a machine can stop.
-			c.target, c.names = d.name != "stop", machineNames
-			c.multi = strings.HasSuffix(u, "...")
-		case strings.Contains(u, " (NAME | DIR) "):
-			c.target, c.names = true, machineNames
-		case strings.HasSuffix(u, " [NAME]"):
-			c.names = scratchNames
-		}
 		if d.name == "network" {
-			// The mode or the machine: only the first word is completed.
-			c.args, c.target, c.names = networkModes, true, machineNames
+			c.args = networkModes
 			c.descs = maps.Clone(networkModeDescs)
 			for i := range c.flags {
 				if c.flags[i].name == "for" {
@@ -221,18 +204,17 @@ func kvCands(cur string, given []string, keys []kvKey) []cand {
 	return cs
 }
 
-// setupComplete completes the last of words: a path, KEY=VALUE, or a
-// machine while no project is given yet.
+// setupComplete completes the last of words: -m's machine or KEY=VALUE.
 func setupComplete(ctx context.Context, w io.Writer, words []string) {
+	words, arg, done := machineComplete(ctx, w, words)
+	if done {
+		return
+	}
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	var cs []cand
 	defer func() { writeCands(w, cs, cur) }()
-	switch {
-	case strings.HasPrefix(cur, "-"):
-		cs = []cand{{"--help", "show help"}}
-		return
-	case strings.Contains(cur, "/") || strings.HasPrefix(cur, ".") || strings.HasPrefix(cur, "~"):
-		cs = pathCands(compDirs)
+	if strings.HasPrefix(cur, "-") {
+		cs = []cand{machineOptCand, {"--help", "show help"}}
 		return
 	}
 	var h *settings.Host
@@ -243,12 +225,6 @@ func setupComplete(ctx context.Context, w io.Writer, words []string) {
 		}
 		return *h
 	}
-	// The project is the first word that is neither a pair nor a flag.
-	var arg string
-	i := slices.IndexFunc(prev, func(a string) bool { return !pairRe.MatchString(a) && !strings.HasPrefix(a, "-") })
-	if i >= 0 {
-		arg = prev[i]
-	}
 	var keys []kvKey
 	for _, k := range settings.SetupKeys() {
 		keys = append(keys, kvKey{name: k, desc: settings.KeyHelp(k), list: k == "features",
@@ -256,9 +232,6 @@ func setupComplete(ctx context.Context, w io.Writer, words []string) {
 			current: func() string { return settings.CurrentValue(savedSettings(ctx, arg), k) }})
 	}
 	cs = kvCands(cur, prev, keys)
-	if !strings.Contains(cur, "=") && i < 0 {
-		cs = append(cs, machineCands(ctx, false)...)
-	}
 }
 
 // savedSettings returns the project's saved settings, or nil.
@@ -285,6 +258,21 @@ func configKV() []kvKey {
 
 // commandFlags returns the flag set the command itself builds.
 func commandFlags(name string) *flag.FlagSet {
+	fl := ownFlags(name)
+	if machineCommands[name] && fl.Lookup("machine") == nil {
+		machineFlag(fl) // as load adds it
+	}
+	return fl
+}
+
+// machineCommands are the commands that take a machine with -m.
+var machineCommands = map[string]bool{
+	"start": true, "scratch": true, "stop": true, "pull": true, "rm": true, "move": true,
+	"status": true, "logs": true, "setup": true, "features": true, "network": true,
+	"filter": true, "secret": true, "fork": true,
+}
+
+func ownFlags(name string) *flag.FlagSet {
 	switch name {
 	case "start", "scratch":
 		return startFlags(name)
@@ -292,7 +280,7 @@ func commandFlags(name string) *flag.FlagSet {
 		fl, _, _ := statusFlags()
 		return fl
 	case "rm":
-		fl, _, _, _, _ := rmFlags()
+		fl, _, _, _, _, _ := rmFlags()
 		return fl
 	case "ls":
 		fl, _ := lsFlags()
@@ -304,19 +292,19 @@ func commandFlags(name string) *flag.FlagSet {
 		fl, _ := filterFlags()
 		return fl
 	case "network":
-		fl, _ := networkFlags()
+		fl, _, _ := networkFlags()
 		return fl
 	case "features":
 		fl, _ := featuresFlags()
 		return fl
 	case "secret":
-		fl, _ := secretFlags()
+		fl, _, _ := secretFlags()
 		return fl
 	case "skill":
 		fl, _ := skillFlags()
 		return fl
 	case "move":
-		fl, _, _ := moveFlags()
+		fl, _, _, _ := moveFlags()
 		return fl
 	case "fork":
 		_, fl := forkFlags()

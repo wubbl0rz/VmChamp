@@ -83,6 +83,18 @@ _vmchamp() {
 		b.WriteString("          _arguments \\\n")
 		b.WriteString("            '(- *)--help[show help]'")
 		for _, f := range c.flags {
+			if f.machine != "" {
+				// vmchamp completes the value: machines, or directories.
+				act := ":machine:{_vmchamp_dynamic " + dynamicCommand(f.machine) + "}"
+				desc := "[" + zshArgEscape(compOneLine(f.usage)) + "]"
+				pre := "(-m --machine)"
+				if f.multi {
+					pre = "*"
+				}
+				fmt.Fprintf(&b, " \\\n            %s", shq.Quote(pre+"--machine="+desc+act))
+				fmt.Fprintf(&b, " \\\n            %s", shq.Quote(pre+"-m+"+desc+act))
+				continue
+			}
 			spec := "--" + f.name
 			if !f.boolean {
 				spec += "="
@@ -97,35 +109,8 @@ _vmchamp() {
 			}
 			fmt.Fprintf(&b, " \\\n            %s", shq.Quote(spec))
 		}
-		// args and names share one spec: _arguments refuses two for one position.
-		withNames := c.target || c.names != ""
-		if len(c.args) > 0 && !withNames {
+		if len(c.args) > 0 {
 			fmt.Fprintf(&b, " \\\n            %s", shq.Quote("1: :"+zshValues(c.args, c.descs)))
-		}
-		if withNames {
-			// As vmchamp reads it: a path-like word (/, leading . or ~) is a
-			// directory; otherwise a name, a directory only if no name fits.
-			act := "_directories"
-			var lines []string
-			if len(c.args) > 0 {
-				lines = append(lines, zshDollar(bashLines(c.args, c.descs)+"\n"))
-			}
-			if c.names != "" && c.multi {
-				lines = append(lines, `"$(`+givenNamesCommand(c.names, `"${(@)words[2,CURRENT]}"`)+`)"`)
-			} else if c.names != "" {
-				lines = append(lines, `"$(`+namesCommand(c.names)+`)"`)
-			}
-			if len(lines) > 0 {
-				act = `_vmchamp_lines ` + strings.Join(lines, "")
-				if c.target {
-					act = `if [[ $PREFIX == (*/*|.*|\~*) ]]; then _directories; else ` + act + ` || _directories; fi`
-				}
-			}
-			pos := "1"
-			if c.multi {
-				pos = "*"
-			}
-			fmt.Fprintf(&b, " \\\n            %s", shq.Quote(pos+": :{"+act+"}"))
 		}
 		b.WriteString(" && ret=0\n          ;;\n")
 	}
@@ -163,11 +148,6 @@ func zshValues(vals []string, descs map[string]string) string {
 		return "((" + strings.Join(items, " ") + "))"
 	}
 	return "(" + strings.Join(items, " ") + ")"
-}
-
-// zshDollar quotes s as a zsh $'…' word.
-func zshDollar(s string) string {
-	return "$'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\t", `\t`, "\n", `\n`).Replace(s) + "'"
 }
 
 // zshArgEscape escapes the characters that _arguments treats specially in

@@ -5,7 +5,7 @@ Let a machine read a host file, such as a token, only when you say yes.
 ## Usage
 
 ```text
-Usage: vmchamp secret [NAME | DIR]
+Usage: vmchamp secret [-m NAME|DIR]
        vmchamp secret COMMAND [options] ...
 
 List the host files the project's machine may ask to read with
@@ -17,7 +17,8 @@ Commands:
   pending  answer the machines' open requests
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp secret add gh-token ~/.config/gh/token --comment 'GitHub token'
@@ -113,34 +114,36 @@ The comments are shown in the machine: put no secrets in them.
 ## vmchamp secret add
 
 ```text
-Usage: vmchamp secret add [NAME | DIR] NAME PATH [--comment TEXT]
+Usage: vmchamp secret add [options] NAME PATH
 
 List the host file PATH as NAME: the machine may ask for it with
 vmchamp-secret NAME, and gets it only once you say yes. Applies at once.
 
 Options:
-  --comment TEXT  say what it is; the machine sees it with the name
-  -h, --help      show this help
+  --comment TEXT          say what it is; the machine sees it with the name
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp secret add gh-token ~/.config/gh/token --comment 'GitHub token'
-  vmchamp secret add myapp npm-token ~/.npmrc
+  vmchamp secret add -m myapp npm-token ~/.npmrc
 ```
 
 Adds NAME, or replaces it. The path is stored as you give it (under `~` if it
 is in your home) and checked now: a file that does not exist yet is only a
-warning, one the rules above refuse is an error. With three arguments the
-first names the project: a machine name or a directory.
+warning, one the rules above refuse is an error. `-m` names another project: a
+machine name or a directory.
 
 ## vmchamp secret rm
 
 ```text
-Usage: vmchamp secret rm [NAME | DIR] NAME
+Usage: vmchamp secret rm [-m NAME|DIR] NAME
 
 Take NAME off the list; what you allowed for it ends at once.
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp secret rm gh-token

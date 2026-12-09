@@ -1,8 +1,8 @@
 package main
 
-// vmchamp move --relink [NAME]: the current directory takes over an
+// vmchamp move --relink [-m NAME]: the current directory takes over an
 // orphan project whose directory was moved with a plain mv, like
-// vmchamp move OLD NEWDIR. Without NAME the user picks from a list.
+// vmchamp move -m OLD NEWDIR. Without NAME the user picks from a list.
 
 import (
 	"cmp"
@@ -58,7 +58,7 @@ func relinkChoose(out io.Writer, interactive bool, ask func(q string) (string, e
 		}
 		if p := savedProject(name); p != nil {
 			return nil, fmt.Errorf("%s is at %s, which is there: --relink takes over only a project whose directory is gone; %s moves it",
-				name, p.Dir, ui.Cyan("vmchamp move "+shellWord(name)+" NEWDIR"))
+				name, p.Dir, ui.Cyan("vmchamp move"+machineOpt(name)+" NEWDIR"))
 		}
 		if len(orphans) == 0 {
 			return nil, fmt.Errorf("%s is no project whose directory is gone; no project lost its directory", name)
@@ -70,7 +70,7 @@ func relinkChoose(out io.Writer, interactive bool, ask func(q string) (string, e
 	}
 	q := fmt.Sprintf("%s: which one to take over in %s?", lostTheirDir(len(orphans)), cwd)
 	if !interactive {
-		return nil, wouldAsk("move --relink", q, "its NAME (vmchamp move --relink NAME), one of "+orphanNames(orphans))
+		return nil, wouldAsk("move --relink", q, "its NAME (vmchamp move --relink -m NAME), one of "+orphanNames(orphans))
 	}
 	fmt.Fprintln(out, lostTheirDir(len(orphans))+":")
 	writeOrphans(out, orphans, time.Now())
@@ -164,12 +164,27 @@ func orphanLine() string {
 	return lostTheirDir(n) + ": " + ui.Cyan("vmchamp move --relink")
 }
 
-// moveComplete completes move: options; after --relink the orphans;
-// else a machine or directory, then the new directory.
+// moveComplete completes move: options; -m's machine or directory (after
+// --relink the orphans); the new directory.
 func moveComplete(ctx context.Context, w io.Writer, words []string) {
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	var cs []cand
-	defer func() { writeCands(w, cs, cur) }()
+	defer func() { writeCands(w, cs, machineValueWord(cur)) }()
+	relink := slices.Contains(prev, "--relink")
+	if relink && (len(prev) > 0 && isMachineOpt(prev[len(prev)-1]) || machineValueWord(cur) != cur) {
+		home := homeDir()
+		orphans := goneProjects("")
+		slices.SortFunc(orphans, func(a, b goneProject) int { return strings.Compare(a.name, b.name) })
+		for _, c := range orphans {
+			cs = append(cs, cand{c.name, "was at " + tildeHome(c.dir, home)})
+		}
+		return
+	}
+	words, _, done := machineComplete(ctx, w, words)
+	if done {
+		return
+	}
+	prev = words[:len(words)-1]
 	var pos []string
 	for _, a := range prev {
 		if !strings.HasPrefix(a, "-") {
@@ -178,26 +193,15 @@ func moveComplete(ctx context.Context, w io.Writer, words []string) {
 	}
 	switch {
 	case strings.HasPrefix(cur, "-"):
-		fl, _, _ := moveFlags()
+		fl, _, _, _ := moveFlags()
 		fl.VisitAll(func(f *flag.Flag) {
 			if f.Usage != "" && !slices.Contains(prev, "--"+f.Name) {
-				cs = append(cs, cand{"--" + f.Name, f.Usage})
+				_, usage := flag.UnquoteUsage(f)
+				cs = append(cs, cand{"--" + f.Name, usage})
 			}
 		})
 		cs = append(cs, cand{"--help", "show help"})
-	case slices.Contains(prev, "--relink"):
-		if len(pos) > 0 {
-			return
-		}
-		home := homeDir()
-		orphans := goneProjects("")
-		slices.SortFunc(orphans, func(a, b goneProject) int { return strings.Compare(a.name, b.name) })
-		for _, c := range orphans {
-			cs = append(cs, cand{c.name, "was at " + tildeHome(c.dir, home)})
-		}
-	case len(pos) == 0 && !strings.Contains(cur, "/") && !strings.HasPrefix(cur, ".") && !strings.HasPrefix(cur, "~"):
-		cs = machineCands(ctx, false)
-	case len(pos) < 2:
+	case !relink && len(pos) == 0:
 		cs = pathCands(compDirs)
 	}
 }

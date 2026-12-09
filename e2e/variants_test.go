@@ -240,7 +240,7 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 		if b, err := os.ReadFile(filepath.Join(m.dir, "back")); err != nil || string(b) != "hi\n" {
 			t.Errorf("/work of the machine is not the project: %q %v", b, err)
 		}
-		out, err = b.rmTerminal(t, 3*time.Minute, "rm", "--force", m.name)
+		out, err = b.rmTerminal(t, 3*time.Minute, "rm", "--force", "-m", m.name)
 		if err != nil {
 			t.Errorf("rm in the dev container: %v\n%s", err, indent(tail(out, 20)))
 		}

@@ -12,8 +12,8 @@ network mode (`m`). The commands below do the same from scripts.
 ## Usage
 
 ```text
-Usage: vmchamp filter [--verbose] [NAME | DIR]
-       vmchamp filter COMMAND [options] [NAME | DIR] ...
+Usage: vmchamp filter [--verbose] [-m NAME|DIR]
+       vmchamp filter COMMAND [options] ...
 
 Open the filter view, an easy screen for the rules of mode filtered
 and what they blocked. Without a terminal, print the rules.
@@ -26,11 +26,11 @@ Commands:
   groups   list the groups rules can use
 
 Options:
-  --verbose   list the rules with each shared host, also in a terminal
-  -h, --help  show this help
+  --verbose               list rules with each shared host, also in a terminal
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
-  vmchamp filter
   vmchamp filter add allow name/https github.com:@https
 ```
 
@@ -129,7 +129,7 @@ ports in a deny. `vmchamp filter`, `filter test` and `status` name the errors.
 ## vmchamp filter add
 
 ```text
-Usage: vmchamp filter add [options] [NAME | DIR] [RULE]
+Usage: vmchamp filter add [options] [RULE]
 
 Add a network rule, last by default. No RULE: pick from what was blocked.
 
@@ -138,12 +138,13 @@ RULE:
   allow|deny name/https|name/http NAME|*.NAME|*|@GROUP:PORTS
 
 Options:
-  --top           insert as the first rule
-  --at N          insert as rule N
-  --note TEXT     add TEXT as a comment
-  --for DURATION  remove the rule after DURATION (1m to 24h)
-  --verbose       list the shared hosts the rule opens
-  -h, --help      show this help
+  --top                   insert as the first rule
+  --at N                  insert as rule N
+  --note TEXT             add TEXT as a comment
+  --for DURATION          remove the rule after DURATION (1m to 24h)
+  --verbose               list the shared hosts the rule opens
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp filter add allow name/https registry.npmjs.org:@https
@@ -173,13 +174,14 @@ Allow something for a while with `vmchamp filter add --for 10m RULE`
 ## vmchamp filter rm
 
 ```text
-Usage: vmchamp filter rm [NAME | DIR] N | tN | RULE
+Usage: vmchamp filter rm [-m NAME|DIR] N | tN | RULE
 
 Remove rule N, the timed rule tN, or every rule with the text RULE.
 Without an argument, in a terminal, pick one in the filter view.
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp filter rm 2
@@ -195,19 +197,20 @@ Without an argument, in a terminal, it opens the filter view on the rules.
 ## vmchamp filter blocked
 
 ```text
-Usage: vmchamp filter blocked [options] [NAME | DIR] [TEXT]
+Usage: vmchamp filter blocked [options] [TEXT]
 
 Show what the rules refused, with the rule that would allow it.
 TEXT shows only the targets that contain it.
 
 Options:
-  --recent          sort by last seen, not by count
-  --since DURATION  show only targets seen in the last DURATION
-  --kind KIND       show only refusals of KIND: dns, tcp, udp or icmp
-  --follow          show new blocks as they happen
-  --clear           empty the record; asks first
-  -y, --yes         do not ask
-  -h, --help        show this help
+  --recent                sort by last seen, not by count
+  --since DURATION        show only targets seen in the last DURATION
+  --kind KIND             show only refusals of KIND: dns, tcp, udp or icmp
+  --follow                show new blocks as they happen
+  --clear                 empty the record; asks first
+  -y, --yes               do not ask
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp filter blocked
@@ -231,14 +234,15 @@ come last, marked with the rule that allows them.
 ## vmchamp filter test
 
 ```text
-Usage: vmchamp filter test [--udp] [NAME | DIR] TARGET
+Usage: vmchamp filter test [--udp] [-m NAME|DIR] TARGET
 
 Show which rule decides a connection to TARGET: a URL, NAME:PORT or
 ADDRESS:PORT. Exit 0 if allowed, 1 if denied, 2 on errors.
 
 Options:
-  --udp       test a udp connection, not tcp
-  -h, --help  show this help
+  --udp                   test a udp connection, not tcp
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp filter test https://pypi.org/simple
@@ -266,7 +270,7 @@ allowed (any answer), 1 denied, 2 target, project or rules unreadable.
 
 ```text
 Usage: vmchamp filter groups
-       vmchamp filter groups show [--verbose] [NAME | DIR] @GROUP
+       vmchamp filter groups show [--verbose] [-m NAME|DIR] @GROUP
 
 List the groups network rules can use, shared by all projects.
 In a terminal, open the filter view to add or edit your own.
@@ -323,14 +327,15 @@ content.
 ## vmchamp filter groups show
 
 ```text
-Usage: vmchamp filter groups show [--verbose] [NAME | DIR] @GROUP
+Usage: vmchamp filter groups show [--verbose] [-m NAME|DIR] @GROUP
 
 Show a group: its entries, content, origin and the rules that use it.
 A name group also shows the addresses the machine's DNS gave lately.
 
 Options:
-  --verbose   list every network, address and name, with times
-  -h, --help  show this help
+  --verbose               list every network, address and name, with times
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp filter groups show @debian

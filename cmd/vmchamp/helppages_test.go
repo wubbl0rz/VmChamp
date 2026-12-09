@@ -275,7 +275,7 @@ func TestGuideUsage(t *testing.T) {
 	}
 }
 
-// The overview matches its golden, explains [NAME | DIR] and unattended
+// The overview matches its golden, explains -m NAME|DIR and unattended
 // once, and points to the guide.
 func TestHelpOverview(t *testing.T) {
 	out, _, code := runMain(t, "--help")
@@ -306,7 +306,7 @@ func TestHelpOverview(t *testing.T) {
 			t.Errorf("overview: line of %d: %q", n, l)
 		}
 	}
-	for _, s := range []string{"[NAME | DIR] is a project", "vmchamp unattended COMMAND prints JSON"} {
+	for _, s := range []string{"-m NAME|DIR picks the project", "vmchamp unattended COMMAND prints JSON"} {
 		if strings.Count(out, s) != 1 {
 			t.Errorf("overview: %q not once", s)
 		}

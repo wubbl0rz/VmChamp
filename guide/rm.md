@@ -5,21 +5,22 @@ Remove the machine and what vmchamp keeps of the project.
 ## Usage
 
 ```text
-Usage: vmchamp rm [options] [NAME | DIR]...
+Usage: vmchamp rm [options]
 
 Remove the machine, settings, network rules, home, logs and ssh entry.
 Ask first. The shared image stays.
 
 Options:
-  --all        remove every project that has no machine left
-  --leftovers  remove only what is left of projects that are gone
-  --force      do not pull a cloned project's work first
-  -y, --yes    do not ask
-  -h, --help   show this help
+  --all                   remove every project that has no machine left
+  --leftovers             remove only what is left of projects that are gone
+  --force                 do not pull a cloned project's work first
+  -y, --yes               do not ask
+  -m, --machine NAME|DIR  a machine, not this directory's; repeatable
+  -h, --help              show this help
 
 Examples:
   vmchamp rm
-  vmchamp rm myapp ~/src/old
+  vmchamp rm -m myapp -m ~/src/old
   vmchamp rm --leftovers
 ```
 

@@ -189,7 +189,7 @@ func projectSwapped(t *testing.T, m *machine, pp pinPaths) {
 		t.Helper()
 		out, err := m.run(t, startTimeout, "start", "--detach")
 		// Wording: cmd/vmchamp/projectreal_test.go.
-		wantRefused(t, what+": start", out, err, filepath.Join(pp.other, m.name), "vmchamp rm "+m.name)
+		wantRefused(t, what+": start", out, err, filepath.Join(pp.other, m.name), "vmchamp rm -m "+m.name)
 		if st := m.statusJSON(t); st.State != "stopped" {
 			t.Errorf("%s: start went on: the machine is %q", what, st.State)
 		}

@@ -152,12 +152,12 @@ func TestUnreachable(t *testing.T) {
 		err  error
 		want string
 	}{
-		{nil, nil, "edock has no machine · vmchamp start edock"},
-		{down, nil, "edock is not running · vmchamp start edock"},
-		{pausedClosed, nil, "edock is not running · vmchamp start edock"},
+		{nil, nil, "edock has no machine · vmchamp start -m edock"},
+		{down, nil, "edock is not running · vmchamp start -m edock"},
+		{pausedClosed, nil, "edock is not running · vmchamp start -m edock"},
 		// Stopped or removed between the lookup and the exec.
-		{up, exec409, "edock is not running · vmchamp start edock"},
-		{up, exec404, "edock has no machine · vmchamp start edock"},
+		{up, exec409, "edock is not running · vmchamp start -m edock"},
+		{up, exec404, "edock has no machine · vmchamp start -m edock"},
 		{up, other, other.Error()},
 	} {
 		if got := unreachable("vmchamp-edock", c.m, c.err); got == nil || got.Error() != c.want {
@@ -240,7 +240,7 @@ func TestWriteSSHConfigRoot(t *testing.T) {
 func TestUnreachableOneLine(t *testing.T) {
 	var b strings.Builder
 	ui.Error(&b, unreachable("vmchamp-edock", nil, nil))
-	if got := strings.TrimSpace(b.String()); strings.Contains(got, "\n") || !strings.HasSuffix(got, "edock has no machine · vmchamp start edock") {
+	if got := strings.TrimSpace(b.String()); strings.Contains(got, "\n") || !strings.HasSuffix(got, "edock has no machine · vmchamp start -m edock") {
 		t.Errorf("printed: %q", b.String())
 	}
 }

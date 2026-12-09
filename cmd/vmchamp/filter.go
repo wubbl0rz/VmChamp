@@ -35,13 +35,13 @@ var filterSubs = []string{"add", "blocked", "groups", "rm", "test"}
 
 // filterOpts are the options of filter's subcommands (add, blocked, test).
 type filterOpts struct {
-	top, recent, follow, clear *bool
-	yes                        *bool
-	udp                        *bool
-	verbose                    *bool
-	at                         *int
-	since                      *time.Duration
-	kind, forDur, note         *string
+	top, recent, follow, clear  *bool
+	yes                         *bool
+	udp                         *bool
+	verbose                     *bool
+	at                          *int
+	since                       *time.Duration
+	kind, forDur, note, machine *string
 }
 
 func filterFlags() (*flag.FlagSet, filterOpts) {
@@ -60,6 +60,7 @@ func filterFlags() (*flag.FlagSet, filterOpts) {
 	o.forDur = fl.String("for", "", "add: remove the rule after `DURATION` (1m to 24h)")
 	o.verbose = fl.Bool("verbose", false, "filter, filter add: list the shared hosts a rule opens; groups show: list every network, address and name")
 	o.udp = fl.Bool("udp", false, "test: test a udp connection, not tcp")
+	o.machine = machineFlag(fl)
 	return fl, o
 }
 
@@ -112,7 +113,16 @@ func filter(ctx context.Context, args []string) error {
 	case "test":
 		return filterTestCmd(ctx, pos, o)
 	}
-	tgt, rest := filterTarget(sub, pos)
+	rest := pos
+	if w := filterOldMachine(sub, rest); w != "" {
+		oldMachineArg(ctx, strings.TrimSpace("filter "+sub), w, rest[1:])
+		if sub == "add" {
+			// Maybe a rule with a misspelt word.
+			if werr := ruleWordError(w, rest[1:]); werr != nil {
+				return werr
+			}
+		}
+	}
 	switch {
 	case sub == "":
 		if len(rest) > 0 {
@@ -133,14 +143,8 @@ func filter(ctx context.Context, args []string) error {
 	case atSet && *o.at < 1:
 		commandError("filter", "--at %d: rules count from 1 (--top is the first, without --at the last)", *o.at)
 	}
-	p, err := target(ctx, tgt)
+	p, err := target(ctx, *o.machine)
 	if err != nil {
-		if sub == "add" && tgt != "" {
-			// Not a machine: maybe a rule with a misspelt word.
-			if werr := ruleWordError(tgt, rest); werr != nil {
-				return werr
-			}
-		}
 		return err
 	}
 	engine.SetLockOwner("filter " + p.Name)
@@ -170,32 +174,28 @@ func filter(ctx context.Context, args []string) error {
 	return rulesList(ctx, p, w, *o.verbose)
 }
 
-// filterBlockedCmd: a single argument is the machine if it names one,
-// else the search text.
+// filterBlockedCmd: the argument is the search text.
 func filterBlockedCmd(ctx context.Context, pos []string, o filterOpts) error {
 	bo := blockedOpts{view: blocks.View{Recent: *o.recent, Since: *o.since, Kind: *o.kind}, follow: *o.follow, clear: *o.clear, yes: *o.yes}
+	// The machine and the text, or with --clear any word: the machine the
+	// old way.
+	if len(pos) == 2 || bo.clear && len(pos) == 1 {
+		oldMachineArg(ctx, "filter blocked", pos[0], pos[1:])
+	}
 	switch {
 	case bo.view.Kind != "" && !slices.Contains(blocks.Kinds, bo.view.Kind):
 		commandError("filter", "--kind %s: one of %s", bo.view.Kind, strings.Join(blocks.Kinds, ", "))
 	case bo.view.Since < 0:
 		commandError("filter", "--since %s: a time back from now, as 1h", bo.view.Since)
-	case bo.clear && (bo.follow || len(pos) > 1):
-		commandError("filter", "--clear takes the machine alone")
-	case len(pos) > 2:
-		commandError("filter", "unexpected arguments %q", pos[2:])
+	case bo.clear && (bo.follow || len(pos) > 0):
+		commandError("filter", "--clear takes only -m")
+	case len(pos) > 1:
+		commandError("filter", "unexpected arguments %q", pos[1:])
 	}
-	tgt := ""
-	switch len(pos) {
-	case 2:
-		tgt, bo.text = pos[0], pos[1]
-	case 1:
-		if _, err := target(ctx, pos[0]); err == nil || bo.clear {
-			tgt = pos[0]
-		} else {
-			bo.text = pos[0]
-		}
+	if len(pos) == 1 {
+		bo.text = pos[0]
 	}
-	p, err := target(ctx, tgt)
+	p, err := target(ctx, *o.machine)
 	if err != nil {
 		return err
 	}
@@ -210,27 +210,27 @@ func blockedTextHint(w io.Writer, text string) {
 	}
 }
 
-// filterTarget splits args into the machine ("" for the current directory)
-// and the rest. A first argument that is neither a rule word nor a number
-// names the machine when more follow; the list takes the machine alone.
-func filterTarget(sub string, args []string) (string, []string) {
+// filterOldMachine is the first of args if it may be the machine given the
+// old way, without -m: the list takes no argument, and a rule (add, or rm
+// with more words) starts with a rule word.
+func filterOldMachine(sub string, args []string) string {
 	if len(args) == 0 {
-		return "", nil
+		return ""
 	}
 	switch sub {
 	case "":
-		return args[0], args[1:]
+		return args[0]
 	case "add":
 		// A quoted rule in one argument also starts with its rule word.
 		if f := strings.Fields(args[0]); len(f) == 0 || !isRuleWord(f[0]) {
-			return args[0], args[1:]
+			return args[0]
 		}
 	case "rm":
-		if _, err := strconv.Atoi(args[0]); err != nil && !isRuleWord(args[0]) && len(args) > 1 {
-			return args[0], args[1:]
+		if !isRuleRef(args[0]) && !isRuleWord(args[0]) && len(args) > 1 {
+			return args[0]
 		}
 	}
-	return "", args
+	return ""
 }
 
 // ruleWordError returns an error if w (no machine, no rule word) looks like

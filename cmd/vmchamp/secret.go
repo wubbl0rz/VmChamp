@@ -34,16 +34,16 @@ var secretSubDescs = map[string]string{
 	"pending": "answer the machines' open requests",
 }
 
-func secretFlags() (*flag.FlagSet, *string) {
+func secretFlags() (*flag.FlagSet, *string, *string) {
 	fl := newFlags("secret")
 	comment := fl.String("comment", "", "add: a `TEXT` the machine sees with the name")
-	return fl, comment
+	return fl, comment, machineFlag(fl)
 }
 
-// secretCmd is vmchamp secret [NAME | DIR], add [NAME | DIR] NAME PATH,
-// rm [NAME | DIR] NAME, pending.
+// secretCmd is vmchamp secret, add NAME PATH, rm NAME (each with -m), and
+// pending.
 func secretCmd(ctx context.Context, args []string) error {
-	fl, comment := secretFlags()
+	fl, comment, machine := secretFlags()
 	pos := parseInterspersed(fl, args)
 	sub := ""
 	if len(pos) > 0 && slices.Contains(secretCommands, pos[0]) {
@@ -52,35 +52,36 @@ func secretCmd(ctx context.Context, args []string) error {
 	if sub != "add" && *comment != "" {
 		commandError(fl.Name(), "--comment is add's: vmchamp secret add NAME PATH --comment TEXT")
 	}
+	// One argument more than the subcommand takes: the machine, given the
+	// old way.
+	if n := map[string]int{"": 1, "add": 3, "rm": 2}[sub]; n > 0 && len(pos) == n {
+		oldMachineArg(ctx, strings.TrimSpace("secret "+sub), pos[0], pos[1:])
+	}
 	switch sub {
 	case "":
-		if len(pos) > 1 {
-			commandError(fl.Name(), "unknown %q: one of %s, or a machine to list its secrets", pos[0], strings.Join(secretCommands, ", "))
+		if len(pos) > 0 {
+			commandError(fl.Name(), "unknown %q: one of %s, or none to list the secrets", pos[0], strings.Join(secretCommands, ", "))
 		}
-		p, err := target(ctx, strings.Join(pos, ""))
+		p, err := target(ctx, *machine)
 		if err != nil {
 			return err
 		}
 		return secretOverview(os.Stdout, p)
 	case "pending":
-		if len(pos) > 0 {
+		if len(pos) > 0 || *machine != "" {
 			commandError(fl.Name(), "secret pending takes no arguments: it shows the requests of all machines")
 		}
 		return secretPending(ctx, os.Stdout)
 	case "add":
-		if len(pos) < 2 || len(pos) > 3 {
-			commandError(fl.Name(), "secret add takes NAME PATH, a machine first if not this directory's: vmchamp secret add gh-token ~/.config/gh/token")
+		if len(pos) != 2 {
+			commandError(fl.Name(), "secret add takes NAME PATH: vmchamp secret add gh-token ~/.config/gh/token")
 		}
 	case "rm":
-		if len(pos) < 1 || len(pos) > 2 {
-			commandError(fl.Name(), "secret rm takes NAME, a machine first if not this directory's")
+		if len(pos) != 1 {
+			commandError(fl.Name(), "secret rm takes NAME")
 		}
 	}
-	tgt := ""
-	if n := map[string]int{"add": 3, "rm": 2}[sub]; len(pos) == n {
-		tgt, pos = pos[0], pos[1:]
-	}
-	p, err := target(ctx, tgt)
+	p, err := target(ctx, *machine)
 	if err != nil {
 		return err
 	}
@@ -430,10 +431,14 @@ func secs(d time.Duration) string {
 	return fmt.Sprintf("%d s", max(int(d.Round(time.Second).Seconds()), 0))
 }
 
-// secretComplete completes the words after vmchamp secret: subcommands
-// or a machine, then add's NAME (none offered) and PATH (files, by the shell), rm's
-// NAME (the project's), --comment.
+// secretComplete completes the words after vmchamp secret: subcommands,
+// then add's NAME (none offered) and PATH (files, by the shell), rm's NAME
+// (the project's), --comment, -m.
 func secretComplete(ctx context.Context, w io.Writer, words []string) {
+	words, machine, done := machineComplete(ctx, w, words)
+	if done {
+		return
+	}
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	var cs []cand
 	defer func() { writeCands(w, cs, cur) }()
@@ -457,6 +462,9 @@ func secretComplete(ctx context.Context, w io.Writer, words []string) {
 		if sub == "add" {
 			cs = append(cs, cand{"--comment", "say what it is; the machine sees it with the name"})
 		}
+		if sub != "pending" {
+			cs = append(cs, machineOptCand)
+		}
 		cs = append(cs, cand{"--help", "show help"})
 		return
 	}
@@ -466,38 +474,23 @@ func secretComplete(ctx context.Context, w io.Writer, words []string) {
 			for _, s := range secretCommands {
 				cs = append(cs, cand{s, secretSubDescs[s]})
 			}
-			cs = append(cs, machineCands(ctx, false)...)
 		}
 	case "add":
-		// [machine] NAME PATH: after a word, the PATH.
-		if len(pos) == 1 || len(pos) == 2 {
+		// NAME PATH: after a word, the PATH.
+		if len(pos) == 1 {
 			cs = pathCands(compFiles)
 		}
-		if len(pos) == 0 {
-			for _, c := range machineCands(ctx, false) {
-				cs = append(cs, cand{c.word, "machine: " + c.desc})
-			}
-		}
 	case "rm":
-		if len(pos) > 1 {
+		if len(pos) > 0 {
 			return
 		}
-		tgt := ""
-		if len(pos) == 1 {
-			tgt = pos[0]
-		}
-		p, err := findTarget(ctx, tgt)
+		p, err := findTarget(ctx, machine)
 		if err != nil {
 			return
 		}
 		_, es, _ := loadSecrets(p)
 		for _, e := range es {
 			cs = append(cs, cand{e.Name, e.Comment})
-		}
-		if len(pos) == 0 {
-			for _, c := range machineCands(ctx, false) {
-				cs = append(cs, cand{c.word, "machine: " + c.desc})
-			}
 		}
 	}
 }

@@ -31,6 +31,7 @@ import (
 type forkOpts struct {
 	noDir, yes bool
 	vmchamp    string
+	machine    *string
 }
 
 func forkFlags() (*forkOpts, *flag.FlagSet) {
@@ -40,6 +41,7 @@ func forkFlags() (*forkOpts, *flag.FlagSet) {
 	fl.BoolVar(&o.yes, "yes", false, "do not ask")
 	fl.BoolVar(&o.yes, "y", false, "")
 	fl.StringVar(&o.vmchamp, "vmchamp", "vmchamp", "run vmchamp at `PATH` on the target")
+	o.machine = machineFlag(fl)
 	return o, fl
 }
 
@@ -68,14 +70,17 @@ func splitTarget(s string) (host, dir string, err error) {
 	return host, dir, nil
 }
 
-// forkCmd is "vmchamp fork [options] <name | dir> <[user@]host:DIR>".
+// forkCmd is "vmchamp fork [options] [-m NAME|DIR] [USER@]HOST:DIR".
 func forkCmd(ctx context.Context, args []string) error {
 	o, fl := forkFlags()
 	rest := parseInterspersed(fl, args)
-	if len(rest) != 2 {
-		commandError("fork", "want the project and where it goes: vmchamp fork <name | dir> <[user@]host:DIR>")
+	if len(rest) == 2 {
+		oldMachineArg(ctx, "fork", rest[0], rest[1:])
 	}
-	arg, to := rest[0], rest[1]
+	if len(rest) != 1 {
+		commandError("fork", "want where it goes: vmchamp fork [-m NAME|DIR] [USER@]HOST:DIR")
+	}
+	arg, to := *o.machine, rest[0]
 	host, dirRaw, err := splitTarget(to)
 	if err != nil {
 		commandError("fork", "%v", err)
@@ -87,7 +92,7 @@ func forkCmd(ctx context.Context, args []string) error {
 		}
 	}
 	if p.Dir != "" && !isDir(p.Dir) {
-		return fmt.Errorf("%s's directory %s is not there: %s first if it moved", p.Name, p.Dir, ui.Cyan("vmchamp move "+shellWord(p.Name)+" <dir>"))
+		return fmt.Errorf("%s's directory %s is not there: %s first if it moved", p.Name, p.Dir, ui.Cyan("vmchamp move"+machineOpt(p.Name)+" <dir>"))
 	}
 	if p.Dir == "" && dirRaw != "" {
 		commandError("fork", "%s is a scratch machine, it has no directory: %s (nothing after the colon)", p.Name, host+":")
@@ -148,9 +153,9 @@ func forkCmd(ctx context.Context, args []string) error {
 		line += ":" + dir
 	}
 	fmt.Println(line + ui.Aside(ui.Bytes(total)+" in "+ui.Dur(time.Since(start))))
-	startCmd := "vmchamp start " + shellWord(dir)
+	startCmd := "vmchamp start" + machineOpt(dir)
 	if src.m.Scratch {
-		startCmd = "vmchamp scratch " + shellWord(p.Name)
+		startCmd = "vmchamp scratch" + machineOpt(p.Name)
 	}
 	ui.Hint(os.Stdout, "on %s, %s builds the machine; here %s stays as it was", host, ui.Cyan(startCmd), p.Name)
 	return nil
@@ -220,7 +225,7 @@ func forkStopped(w io.Writer, p *project.Project, m *engine.Machine, err error) 
 		ui.Warn(w, "cannot tell whether %s runs (%v): stop it first if it does", p.Name, err)
 	}
 	if m != nil && m.Running() {
-		return fmt.Errorf("%s is running, its home would change while it goes: %s", p.Name, ui.Cyan("vmchamp stop "+shellWord(p.Name)))
+		return fmt.Errorf("%s is running, its home would change while it goes: %s", p.Name, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
 	}
 	return nil
 }

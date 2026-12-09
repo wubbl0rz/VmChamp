@@ -47,7 +47,7 @@ func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 		commandError("filter", "--verbose is an option of filter groups show")
 	}
 	if sub == "" {
-		if len(pos) > 0 {
+		if len(pos) > 0 || *o.machine != "" {
 			commandError("filter", "filter groups takes nothing else: the groups are the same for every project (one in full: vmchamp filter groups show @name)")
 		}
 		if tuiTerminal() {
@@ -55,14 +55,11 @@ func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 		}
 		return groupsList(os.Stdout)
 	}
-	// A first word that is not a group names the machine.
-	tgt := ""
-	if len(pos) > 0 && !strings.HasPrefix(pos[0], "@") && (sub == "" || len(pos) > 1) {
-		tgt, pos = pos[0], pos[1:]
-	}
-	if tgt != "" && len(pos) == 0 {
-		if _, err := target(ctx, tgt); err != nil {
-			commandError("filter", "%s: a group's name starts with @ (@%s)", tgt, strings.ToLower(tgt))
+	// A first word that is no group may be the machine the old way.
+	if len(pos) > 0 && !strings.HasPrefix(pos[0], "@") {
+		oldMachineArg(ctx, "filter groups "+sub, pos[0], pos[1:])
+		if len(pos) == 1 {
+			commandError("filter", "%s: a group's name starts with @ (@%s)", pos[0], strings.ToLower(pos[0]))
 		}
 	}
 	for _, g := range pos[:min(len(pos), 1)] {
@@ -76,7 +73,7 @@ func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 	case len(pos) > 0 && !strings.HasPrefix(pos[0], "@"):
 		commandError("filter", "%s: a group's name starts with @, as @office", pos[0])
 	}
-	p, err := target(ctx, tgt)
+	p, err := target(ctx, *o.machine)
 	if err != nil {
 		return err
 	}

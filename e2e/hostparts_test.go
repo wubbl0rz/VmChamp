@@ -133,7 +133,7 @@ func dockerOnlyStory(t *testing.T, img string) {
 		t.Errorf("unattended status in the box: %+v", st)
 	}
 
-	out, err = b.rmTerminal(t, 3*time.Minute, "rm", "--force", m.name)
+	out, err = b.rmTerminal(t, 3*time.Minute, "rm", "--force", "-m", m.name)
 	if err != nil {
 		t.Fatalf("rm %s in the box: %v\n%s", m.name, err, indent(tail(out, 20)))
 	}

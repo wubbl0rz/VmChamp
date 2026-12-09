@@ -14,32 +14,33 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// The first argument names the machine unless it is a rule or rule number.
-func TestFilterTarget(t *testing.T) {
+// A first argument that is neither a rule nor a rule number may be the
+// machine given the old way, without -m.
+func TestFilterOldMachine(t *testing.T) {
 	cases := []struct {
 		sub  string
 		args []string
-		tgt  string
-		rest []string
+		want string
 	}{
-		{"", nil, "", nil},
-		{"", []string{"app"}, "app", []string{}},
-		{"add", []string{"allow", "tcp", "github.com:22"}, "", []string{"allow", "tcp", "github.com:22"}},
-		{"add", []string{"Deny", "x.com"}, "", []string{"Deny", "x.com"}},
-		{"add", []string{"app", "allow", "x.com"}, "app", []string{"allow", "x.com"}},
+		{"", nil, ""},
+		{"", []string{"app"}, "app"},
+		{"add", []string{"allow", "tcp", "github.com:22"}, ""},
+		{"add", []string{"Deny", "x.com"}, ""},
+		{"add", []string{"app", "allow", "x.com"}, "app"},
 		// Quoted, as the features' suggestions print it.
-		{"add", []string{"allow name/https @mise:@https  # mise"}, "", []string{"allow name/https @mise:@https  # mise"}},
-		{"add", []string{"app", "allow name/https x.com:@https"}, "app", []string{"allow name/https x.com:@https"}},
-		{"rm", []string{"3"}, "", []string{"3"}},
-		{"rm", []string{"app", "3"}, "app", []string{"3"}},
-		{"rm", []string{"allow", "x.com"}, "", []string{"allow", "x.com"}},
-		{"rm", []string{"app", "allow", "x.com"}, "app", []string{"allow", "x.com"}},
-		{"rm", []string{"app"}, "", []string{"app"}},
+		{"add", []string{"allow name/https @mise:@https  # mise"}, ""},
+		{"add", []string{"app", "allow name/https x.com:@https"}, "app"},
+		{"rm", []string{"3"}, ""},
+		{"rm", []string{"app", "3"}, "app"},
+		{"rm", []string{"app", "t1"}, "app"},
+		{"rm", []string{"t1"}, ""},
+		{"rm", []string{"allow", "x.com"}, ""},
+		{"rm", []string{"app", "allow", "x.com"}, "app"},
+		{"rm", []string{"app"}, ""},
 	}
 	for _, c := range cases {
-		tgt, rest := filterTarget(c.sub, c.args)
-		if tgt != c.tgt || !slices.Equal(rest, c.rest) {
-			t.Errorf("filterTarget(%q, %q) = %q, %q; want %q, %q", c.sub, c.args, tgt, rest, c.tgt, c.rest)
+		if got := filterOldMachine(c.sub, c.args); got != c.want {
+			t.Errorf("filterOldMachine(%q, %q) = %q, want %q", c.sub, c.args, got, c.want)
 		}
 	}
 }
@@ -48,9 +49,9 @@ func TestFilterTarget(t *testing.T) {
 func TestFilterFlagsInterspersed(t *testing.T) {
 	fl, o := filterFlags()
 	top, at := o.top, o.at
-	pos := parseInterspersed(fl, []string{"app", "--top", "allow", "--at", "2", "x.com"})
-	if !slices.Equal(pos, []string{"app", "allow", "x.com"}) || !*top || *at != 2 {
-		t.Errorf("pos %q top %v at %d", pos, *top, *at)
+	pos := parseInterspersed(fl, []string{"--top", "allow", "-m", "app", "--at", "2", "x.com"})
+	if !slices.Equal(pos, []string{"allow", "x.com"}) || !*top || *at != 2 || *o.machine != "app" {
+		t.Errorf("pos %q top %v at %d machine %q", pos, *top, *at, *o.machine)
 	}
 	fl, o = filterFlags()
 	top = o.top

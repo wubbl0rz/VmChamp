@@ -261,7 +261,7 @@ func fakeProject(t *testing.T) *fakeEnv {
 	if err := engine.SetBase("docker:fake", baseRef(e.p, s), b, false); err != nil {
 		t.Fatal(err)
 	}
-	if e.stdout, err = plainOut(t, func() error { return start(e.ctx, []string{"--detach", dir}) }); err != nil {
+	if e.stdout, err = plainOut(t, func() error { return start(e.ctx, []string{"--detach", "-m", dir}) }); err != nil {
 		t.Fatalf("first start: %v\n%s", err, e.stdout)
 	}
 	return e
@@ -304,7 +304,7 @@ func TestStartSays(t *testing.T) {
 	}
 
 	e.vm.set(e.p.VM(), func(m *engine.Machine) { m.State = "exited" })
-	out := e.run(t, start, "--detach", dir)
+	out := e.run(t, start, "--detach", "-m", dir)
 	wantSaid(t, "stopped machine", out, name+": starting the machine", name+"  ready in ")
 	if strings.Contains(out, "creating the machine") {
 		t.Errorf("stopped machine made anew:\n%s", out)
@@ -319,7 +319,7 @@ func TestStartSays(t *testing.T) {
 		return nil
 	}
 	e.vm.set(e.p.VM(), func(m *engine.Machine) { m.NetdDown = true })
-	out = e.run(t, start, "--detach", dir)
+	out = e.run(t, start, "--detach", "-m", dir)
 	wantSaid(t, "netd down", out, name+": starting its network again", name+"  ready in ")
 	if restarts != 1 {
 		t.Errorf("netd started %d times", restarts)
@@ -337,7 +337,7 @@ func TestStartSays(t *testing.T) {
 		return nil
 	}
 	e.vm.set(e.p.VM(), func(m *engine.Machine) { m.Labels[engine.SettingLabel("network")] = engine.NetFiltered })
-	out = e.run(t, start, "--detach", dir)
+	out = e.run(t, start, "--detach", "-m", dir)
 	wantSaid(t, "network switched", out, name+": switching the network to all", name+"  network filtered → all, applied now", name+"  ready in ")
 	if len(switched) != 1 || switched[0] != engine.NetAll {
 		t.Errorf("switched %q", switched)
@@ -346,14 +346,14 @@ func TestStartSays(t *testing.T) {
 
 func TestStopSays(t *testing.T) {
 	e := fakeProject(t)
-	out := e.run(t, stop, e.p.Dir)
+	out := e.run(t, stop, "-m", e.p.Dir)
 	if want := "stopped " + e.p.Name; !strings.Contains(out, want) {
 		t.Errorf("no %q in:\n%s", want, out)
 	}
 	if m, _ := e.vm.VM(e.ctx, io.Discard, e.p.VM()); m == nil || m.Running() {
 		t.Errorf("machine %+v", m)
 	}
-	out = e.run(t, stop, e.p.Dir)
+	out = e.run(t, stop, "-m", e.p.Dir)
 	wantSaid(t, "stopped already", out, e.p.Name+" is exited already")
 }
 
@@ -368,7 +368,7 @@ func TestNetworkAndStatusSay(t *testing.T) {
 		e.vm.set(m.Name, func(vm *engine.Machine) { vm.Labels = maps.Clone(m.Labels) })
 		return nil
 	}
-	out := e.run(t, network, engine.NetInternet, e.p.Dir)
+	out := e.run(t, network, engine.NetInternet, "-m", e.p.Dir)
 	wantSaid(t, "network internet", out, e.p.Name+"  network all → internet, applied now")
 
 	defer func(s []func(*check.Env) check.Section) { statusSections = s }(statusSections)
@@ -377,7 +377,7 @@ func TestNetworkAndStatusSay(t *testing.T) {
 	netdState = func(context.Context, *engine.Machine) (netd.ModeState, bool) {
 		return netd.ModeState{Mode: engine.NetAll, Until: time.Now().Add(10 * time.Minute), After: engine.NetInternet}, true
 	}
-	out = e.run(t, status, e.p.Dir)
+	out = e.run(t, status, "-m", e.p.Dir)
 	wantSaid(t, "status", out, "· vmchamp network internet ends it")
 }
 

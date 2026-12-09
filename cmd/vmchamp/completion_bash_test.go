@@ -29,8 +29,10 @@ var bashFixture = []compCommand{
 }
 
 // fakeCompExe makes compExe a fake vmchamp, in a dir needing quoting,
-// that prints answers[args]. Like vmchamp (notGiven), it drops names
-// already given except the last.
+// that prints answers[args]. For -m's value (machineNames, scratchNames)
+// it answers as machineValueCands: the names that start with the last
+// word and were not given with -m; machineNames a path directive for a
+// path-like word or when no name fits.
 func fakeCompExe(t *testing.T, answers map[string]string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "it's built")
@@ -44,11 +46,22 @@ func fakeCompExe(t *testing.T, answers map[string]string) {
 		os.WriteFile(f, []byte(out), 0o644)
 		fake += shq.Quote(args) + ") cat " + shq.Quote(f) + " ;;\n"
 		if args == machineNames || args == scratchNames {
+			dirs := map[bool]string{true: "1"}[args == machineNames]
 			given += shq.Quote(args+" ") + "*) shift " + fmt.Sprint(len(strings.Fields(args))) + `
-	g=; while [ $# -gt 1 ]; do g="$g$1
-"; shift; done
-	G=$g awk -F '\t' 'BEGIN { n = split(ENVIRON["G"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") g[a[i]] } !($1 in g)' ` +
-				shq.Quote(f) + " ;;\n"
+	g= prev= cur= i=0
+	for a; do
+		i=$((i + 1))
+		if [ $i -eq $# ]; then cur=${a#--machine=}
+		elif [ "$prev" = -m ] || [ "$prev" = --machine ]; then g="$g$a
+"
+		fi
+		prev=$a
+	done
+	case $cur in */* | .* | '~'*) [ -n "` + dirs + `" ] && { printf '\tdirs\n'; exit; } ;; esac
+	out=$(G=$g C=$cur awk -F '\t' 'BEGIN { n = split(ENVIRON["G"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") g[a[i]] } !($1 in g) && index($1, ENVIRON["C"]) == 1' ` +
+				shq.Quote(f) + `)
+	if [ -n "$out" ]; then printf '%s\n' "$out"; elif [ -n "` + dirs + `" ]; then printf '\tdirs\n'; fi ;;
+`
 		}
 	}
 	fake += given
@@ -139,18 +152,18 @@ func TestBashCompletion(t *testing.T) {
 		answers map[string]string
 	}{
 		"plain": {bashFixture, nil},
-		"target": {[]compCommand{
-			{name: "up", flags: []compFlag{{name: "rebuild", boolean: true}}, target: true, names: machineNames},
-			{name: "scratch", names: scratchNames},
-			{name: "rm", target: true, names: machineNames, multi: true},
+		"machine": {[]compCommand{
+			{name: "up", flags: []compFlag{{name: "rebuild", boolean: true}, {name: "machine", machine: machineNames}}},
+			{name: "scratch", flags: []compFlag{{name: "machine", machine: scratchNames}}},
+			{name: "rm", flags: []compFlag{{name: "machine", machine: machineNames, multi: true}}},
 		}, map[string]string{scratchNames: "tmp\n", machineNames: "app\ntmp\n"}},
 		"after value": {[]compCommand{{name: "x", flags: []compFlag{{name: "v"}}, args: []string{"a", "b"}}}, nil},
 		"values": {[]compCommand{{name: "conf", flags: []compFlag{{name: "set", values: []string{"user"}}, {name: "v"}},
 			args: []string{"user", "edit"}, descs: descs}}, nil},
-		// rm takes several names: one already given is not offered again.
+		// rm takes several machines: one already given is not offered again.
 		"multi": {[]compCommand{
-			{name: "rm", flags: []compFlag{{name: "yes", boolean: true}}, target: true, names: machineNames, multi: true},
-			{name: "up", target: true, names: machineNames},
+			{name: "rm", flags: []compFlag{{name: "yes", boolean: true}, {name: "machine", machine: machineNames, multi: true}}},
+			{name: "up", flags: []compFlag{{name: "machine", machine: machineNames}}},
 		}, map[string]string{machineNames: "app\ns-1\ns-10\n"}},
 	}
 	described := "user  (the name of the user in every machine) edit  (open the file in the editor)"
@@ -183,28 +196,33 @@ func TestBashCompletion(t *testing.T) {
 		{"plain", "build --engine = podman --", "--fresh --help"},
 		{"plain", "build --fresh --", "--engine --help"},
 		{"plain", "nope --", ""},
-		{"target", "up ", "app tmp"},
-		{"target", "up a", "app"},
-		{"target", "up --rebuild t", "tmp"},
-		{"target", "up p", "proj"},
-		{"target", "up ./", "./app ./proj"},
-		{"target", "scratch ", "tmp"},
-		{"target", "scratch p", ""},
-		{"target", "up proj ", ""},
-		{"target", "up --", "--rebuild --help"},
-		{"target", "rm app ", "tmp"},
-		{"target", "rm tmp ", "app"},
-		{"target", "rm app tmp ", "app proj"}, // no name left: directories
-		{"multi", "rm ", "app s-1 s-10"},
-		{"multi", "rm s", "s-1 s-10"},
-		{"multi", "rm app ", "s-1 s-10"},
-		{"multi", "rm s-10 s", "s-1"},
-		{"multi", "rm s-1 s", "s-10"},
-		{"multi", "rm s-1 --yes s-10 ", "app"},
-		{"multi", "rm app s-1 s-", "s-10"},
-		{"multi", "rm app s-1 --", "--yes --help"},
-		{"multi", "up app ", ""},
-		{"target", "rm app ./p", "./proj"},
+		{"machine", "up ", "--rebuild --machine --help"},
+		{"machine", "up -m ", "app tmp"},
+		{"machine", "up --machine a", "app"},
+		{"machine", "up --rebuild -m t", "tmp"},
+		{"machine", "up -m p", "proj"}, // no name fits: directories
+		{"machine", "up -m ./", "./app ./proj"},
+		{"machine", "up --machine = a", "app"},
+		{"machine", "up -m app ", "--rebuild --help"},
+		{"machine", "up -m app --", "--rebuild --help"},
+		{"machine", "up app", ""}, // a positional is no machine
+		{"machine", "scratch -m ", "tmp"},
+		{"machine", "scratch -m p", ""},
+		{"machine", "scratch -m ./", ""},
+		{"machine", "rm -m app -m ", "tmp"},
+		{"machine", "rm -m tmp -m ", "app"},
+		{"machine", "rm -m app -m tmp -m ", "app proj"}, // no name left: directories
+		{"machine", "rm -m app -m ./p", "./proj"},
+		{"machine", "rm -m app --", "--machine --help"},
+		{"multi", "rm -m ", "app s-1 s-10"},
+		{"multi", "rm -m s", "s-1 s-10"},
+		{"multi", "rm -m app -m ", "s-1 s-10"},
+		{"multi", "rm -m s-10 -m s", "s-1"},
+		{"multi", "rm -m s-1 -m s", "s-10"},
+		{"multi", "rm -m s-1 --yes --machine s-10 -m ", "app"},
+		{"multi", "rm -m app -m s-1 -m s-", "s-10"},
+		{"multi", "rm -m app -m s-1 --", "--yes --machine --help"},
+		{"multi", "up -m app ", "--help"},
 		{"after value", "x --v 1 ", "a b"},
 		{"after value", "x --v = 1 ", "a b"},
 		{"after value", "x a ", ""},

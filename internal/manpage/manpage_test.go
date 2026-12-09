@@ -96,7 +96,7 @@ func TestRenderSeeAlso(t *testing.T) {
 func TestRenderHead(t *testing.T) {
 	out := Render(Page{Name: "vmchamp-start", Section: 1, Summary: "start it", Date: "2026-12-09",
 		Source: "vmchamp 1.0.0", Manual: "vmchamp manual", From: "guide/start.md",
-		Synopsis: []string{"vmchamp start [options] [NAME | DIR]", "VAR=1 vmchamp"}, Markdown: "text"})
+		Synopsis: []string{"vmchamp start [options]", "VAR=1 vmchamp"}, Markdown: "text"})
 	want := `.\" Written by vmchamp internal manpages from guide/start.md.
 .TH "VMCHAMP\-START" 1 "2026\-12\-09" "vmchamp 1.0.0" "vmchamp manual"
 .nh
@@ -106,7 +106,7 @@ func TestRenderHead(t *testing.T) {
 vmchamp\-start \- start it
 .SH SYNOPSIS
 .nf
-\fBvmchamp start\fR [options] [NAME | DIR]
+\fBvmchamp start\fR [options]
 VAR=1 vmchamp
 .fi
 .SH DESCRIPTION

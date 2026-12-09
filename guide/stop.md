@@ -5,16 +5,17 @@ Stop the machine; its disk stays.
 ## Usage
 
 ```text
-Usage: vmchamp stop [NAME | DIR]
+Usage: vmchamp stop [-m NAME|DIR]
 
 Stop the project's machine. Its programs end; its disk stays.
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp stop
-  vmchamp stop myapp
+  vmchamp stop -m myapp
 ```
 
 - A vm gets the power button and shuts down cleanly; after 60 seconds vmchamp

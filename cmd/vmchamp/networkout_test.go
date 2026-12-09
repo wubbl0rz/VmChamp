@@ -15,9 +15,9 @@ var networkSetCases = []struct {
 	from, mode string
 	want       string
 }{
-	{nil, "filtered", "internet", "NAME  network filtered → internet saved · next start: vmchamp start DIR\n"},
+	{nil, "filtered", "internet", "NAME  network filtered → internet saved · next start: vmchamp start -m DIR\n"},
 	{nil, "internet", "internet", "NAME  network internet already · the setting\n"},
-	{machine("exited", "filtered"), "filtered", "closed", "NAME  network filtered → closed saved · next start: vmchamp start DIR\n"},
+	{machine("exited", "filtered"), "filtered", "closed", "NAME  network filtered → closed saved · next start: vmchamp start -m DIR\n"},
 	{machine("running", "filtered"), "filtered", "closed", "NAME  network filtered → closed saved · applies at the next start\n" +
 		"\nhint: not at once: network closed has no netd\n  vmchamp stop && vmchamp start\n"},
 }

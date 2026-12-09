@@ -406,13 +406,13 @@ func TestCheck(t *testing.T) {
 	q = *pl
 	q.There = []string{"home", "machine", "settings"}
 	re := refused("project there", base(), &q, noFree, "has the project app already (its home, machine, settings)", "never replaces")
-	if re.Fix != "vmchamp rm "+pl.Dir {
+	if re.Fix != "vmchamp rm -m "+pl.Dir {
 		t.Errorf("fix %q", re.Fix)
 	}
 	q.Dir = ""
 	m := base()
 	m.Scratch, m.Parts = true, m.Parts[1:]
-	if re := refused("scratch there", m, &q, noFree); re.Fix != "vmchamp rm app" {
+	if re := refused("scratch there", m, &q, noFree); re.Fix != "vmchamp rm -m app" {
 		t.Errorf("scratch fix %q", re.Fix)
 	}
 
@@ -774,7 +774,7 @@ func TestSendNamesTarget(t *testing.T) {
 		var m Manifest
 		readLine(br, &m)
 		writeLine(fromT, Reply{OK: true, Notes: []string{"adds to " + TargetMark}})
-		writeLine(fromT, Reply{Error: TargetMark + " has the project app already", Fix: "vmchamp rm app"})
+		writeLine(fromT, Reply{Error: TargetMark + " has the project app already", Fix: "vmchamp rm -m app"})
 	}()
 	var notes []string
 	_, err := Send(toS, fromS, &Manifest{}, "me@desktop", nil, func(r Reply) { notes = r.Notes }, nil)

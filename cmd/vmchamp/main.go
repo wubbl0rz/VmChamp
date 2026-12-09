@@ -4,8 +4,8 @@
 // bits in with the backend's exec (ssh for a VM, the engine's for a container).
 //
 // Output stays quiet on success: one redrawing progress line (ui.Task) and
-// one result line. Project commands take a machine name or a project
-// directory (see target).
+// one result line. Project commands take the machine as -m NAME|DIR, a
+// machine name or a project directory (see target).
 //
 //	vmchamp start       start the machine (building it if needed) and connect
 //	vmchamp scratch     the same for a scratch machine
@@ -179,18 +179,19 @@ func loadConfig() error {
 	return nil
 }
 
-// load parses the flags and finds the project the argument names (target),
-// or the current directory's. --help prints the help page and exits.
+// load parses the flags and finds the project -m names (target), or the
+// current directory's; it adds -m to fl if fl lacks it. The command takes
+// no positionals. --help prints the help page and exits.
 func load(ctx context.Context, fl *flag.FlagSet, args []string) (*project.Project, string, error) {
-	parseInterspersed(fl, args)
-	if fl.NArg() > 1 {
-		commandError(fl.Name(), "unexpected arguments %q", fl.Args()[1:])
+	if fl.Lookup("machine") == nil {
+		machineFlag(fl)
 	}
+	noArgs(ctx, fl.Name(), parseInterspersed(fl, args))
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, "", err
 	}
-	p, err := target(ctx, fl.Arg(0))
+	p, err := target(ctx, fl.Lookup("machine").Value.String())
 	if err != nil {
 		return nil, "", err
 	}
@@ -198,8 +199,8 @@ func load(ctx context.Context, fl *flag.FlagSet, args []string) (*project.Projec
 	return p, home, nil
 }
 
-// target is the project arg names. An invalid machine name (with / or .,
-// or "") is a directory; else the machine of that name, else a directory
+// target is the project arg (-m) names. An invalid machine name (with /
+// or ., or "") is a directory; else the machine of that name, else a directory
 // of that name, else a scratch machine with settings but no machine yet.
 func target(ctx context.Context, arg string) (*project.Project, error) {
 	p, err := findTarget(ctx, arg)
@@ -243,7 +244,7 @@ func findTarget(ctx context.Context, arg string) (*project.Project, error) {
 			return sp, nil
 		}
 	}
-	return nil, fmt.Errorf("no machine or directory %s: vmchamp ls lists the machines, %s makes a scratch one", arg, ui.Cyan("vmchamp scratch "+arg))
+	return nil, fmt.Errorf("no machine or directory %s: vmchamp ls lists the machines, %s makes a scratch one", arg, ui.Cyan("vmchamp scratch"+machineOpt(arg)))
 }
 
 // findProject is project.Find with the machine name from setup. An
@@ -270,7 +271,7 @@ func withSavedName(p *project.Project) (*project.Project, error) {
 
 // projectArgs are the arguments that make load find p again.
 func projectArgs(p *project.Project) []string {
-	return []string{cmp.Or(p.Dir, p.Name)}
+	return []string{"-m", cmp.Or(p.Dir, p.Name)}
 }
 
 // parseFlags parses args with fl; a bad option is a commandError. --help
@@ -628,7 +629,7 @@ type takenError struct {
 }
 
 func (e *takenError) Error() string {
-	fix := ui.Cyan("vmchamp setup "+e.p.Dir) + " gives this project another name"
+	fix := ui.Cyan("vmchamp setup"+machineOpt(e.p.Dir)) + " gives this project another name"
 	if e.p.Dir == "" {
 		fix = "pick another name"
 	}

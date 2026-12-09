@@ -141,7 +141,7 @@ func (r *statusReport) gather() error {
 	r.m, r.machineErr = m, err
 	r.running = m != nil && m.Running()
 	if otherProject(p) != "" {
-		r.target = " " + projectArgs(p)[0]
+		r.target = projectOpt(p)
 	}
 	r.goChecks()
 	r.compare()

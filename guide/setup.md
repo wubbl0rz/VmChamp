@@ -5,7 +5,7 @@ Ask the project settings again.
 ## Usage
 
 ```text
-Usage: vmchamp setup [NAME | DIR] [KEY=VALUE...]
+Usage: vmchamp setup [-m NAME|DIR] [KEY=VALUE...]
 
 Ask the project settings again, with the saved ones as defaults. With
 KEY=VALUE, set those keys without asking; network= switches a running
@@ -16,12 +16,13 @@ KEYS:
   ssh_agent clone sudo clipboard notify git_name git_email
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp setup
   vmchamp setup cpus=4 memory=8G
-  vmchamp setup myapp network=filtered features=docker,mise
+  vmchamp setup -m myapp network=filtered features=docker,mise
 ```
 
 setup shows one form and saves the answers in the project's settings file on
@@ -73,7 +74,7 @@ nothing is asked. An unknown key or a bad value is an error; nothing is saved.
 vmchamp setup cpus=4 memory=8G disk=200
 vmchamp setup features=docker,mise          # the whole list; features=none: none
 vmchamp setup network=filtered              # a running machine switches at once
-vmchamp setup myapp sudo=false clipboard=no
+vmchamp setup -m myapp sudo=false clipboard=no
 ```
 
 `network=` alone is [`vmchamp network MODE`](network.md): saved, and a

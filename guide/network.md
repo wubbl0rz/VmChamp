@@ -5,15 +5,16 @@ Show or change what the machine may reach: its network mode.
 ## Usage
 
 ```text
-Usage: vmchamp network [NAME | DIR]
-       vmchamp network [--for DURATION] MODE [NAME | DIR]
+Usage: vmchamp network [-m NAME|DIR]
+       vmchamp network [--for DURATION] [-m NAME|DIR] MODE
 
 Show or change the machine's network mode: all, internet, filtered
 or closed. It never asks, so scripts can use it.
 
 Options:
-  --for DURATION  switch for DURATION only (1m to 24h), then back
-  -h, --help      show this help
+  --for DURATION          switch for DURATION only (1m to 24h), then back
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp network

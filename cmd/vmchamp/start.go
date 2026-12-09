@@ -62,6 +62,12 @@ func startFlags(name string) *flag.FlagSet {
 	fl.BoolVar(&startYes, "yes", false, "do not ask")
 	fl.BoolVar(&startYes, "y", false, "")
 	fl.BoolVar(&startNo, "no", false, "answer no to each question: keep the machine as it is")
+	if name == "scratch" {
+		m := fl.String("machine", "", "the scratch machine, else a new one")
+		fl.StringVar(m, "m", "", "")
+	} else {
+		machineFlag(fl)
+	}
 	return fl
 }
 
@@ -95,14 +101,17 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 	return startProject(ctx, p, home, replace)
 }
 
-// scratch starts the named scratch machine, or a new one with a random name.
+// scratch starts the scratch machine -m names, or a new one with a random
+// name.
 func scratch(ctx context.Context, args []string) error {
 	fl := startFlags("scratch")
-	parseInterspersed(fl, args)
-	if fl.NArg() > 1 {
-		commandError(fl.Name(), "unexpected arguments %q", fl.Args()[1:])
+	if pos := parseInterspersed(fl, args); len(pos) > 0 {
+		if project.ValidName(pos[0]) {
+			commandError(fl.Name(), "%s: the machine goes with -m: vmchamp scratch -m %s", pos[0], pos[0])
+		}
+		commandError(fl.Name(), "unexpected arguments %q", pos)
 	}
-	name := cmp.Or(fl.Arg(0), project.RandomName())
+	name := cmp.Or(fl.Lookup("machine").Value.String(), project.RandomName())
 	if !project.ValidName(name) {
 		commandError(fl.Name(), "%q is no machine name: lowercase letters, digits, - and _, at most 32", name)
 	}

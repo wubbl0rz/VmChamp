@@ -42,7 +42,7 @@ func TestLogsMachineBackend(t *testing.T) {
 			stdout := os.Stdout
 			devnull, _ := os.Open(os.DevNull)
 			os.Stdout = devnull
-			err := logs(context.Background(), []string{"--console", "--path", p.Dir})
+			err := logs(context.Background(), []string{"--console", "--path", "-m", p.Dir})
 			os.Stdout = stdout
 			devnull.Close()
 			if (err != nil) != c.wantErr {

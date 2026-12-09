@@ -8,21 +8,22 @@ Copy the project to another host over ssh.
 ## Usage
 
 ```text
-Usage: vmchamp fork [options] (NAME | DIR) [USER@]HOST:DIR
+Usage: vmchamp fork [options] [USER@]HOST:DIR
 
 EXPERIMENTAL: copy the project to another host over ssh: directory,
 home, settings, rules and the groups and features they use. Ask first; this
 copy stays.
 
 Options:
-  --no-dir        do not send the directory; it is on the target already
-  --vmchamp PATH  run vmchamp at PATH on the target
-  -y, --yes       do not ask
-  -h, --help      show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  --no-dir                do not send the directory; it is on the target already
+  --vmchamp PATH          run vmchamp at PATH on the target
+  -y, --yes               do not ask
+  -h, --help              show this help
 
 Examples:
-  vmchamp fork myapp me@desktop:~/src/myapp
-  vmchamp fork --no-dir ~/src/app desktop:src/app
+  vmchamp fork -m myapp me@desktop:~/src/myapp
+  vmchamp fork --no-dir -m ~/src/app desktop:src/app
 ```
 
 ### What goes
