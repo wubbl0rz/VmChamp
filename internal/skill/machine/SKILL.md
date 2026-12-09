@@ -58,8 +58,8 @@ Fields of `--json` worth knowing:
   exits 0 once handed over (safe in hooks), 1 only for a usage error;
   `--test` prints the way it went and exits 1 if it reached nobody.
   `-` reads the text from stdin. The user may have turned notices off
-  (setting notify on the host). For agent hooks, e.g. Claude Code in
-  `~/.claude/settings.json`:
+  (setting notify: `vmchamp setup notify=no` on the host). For agent
+  hooks, e.g. Claude Code in `~/.claude/settings.json`:
 
       {"hooks": {
         "Notification": [{"hooks": [{"type": "command", "command": "vmchamp-notify --title claude 'needs input'"}]}],
@@ -187,7 +187,8 @@ Common needs (suggest only what the task needs, the narrowest rule):
   whose addresses are their own)
 - Go modules: `allow name/https @go:@https`; Rust: `@crates`, `@rustup`
 - docker/podman pulls from Docker Hub: `allow name/https @docker-hub:@https`
-  (the docker feature's group)
+  (the features docker and podman suggest it; Docker's own package
+  updates: `@docker-ce`)
 - distro packages (apt, dnf, pacman): the distro's group, as
   `allow name/http @debian:@http` and `allow name/https @debian:@https`
   (or `@distro`, this machine's Linux)
@@ -219,6 +220,9 @@ In both, tell the user what you need; do not work around it.
   start builds a base inside: minutes and GBs of disk. Inner machines
   get no more network than this one, and have no vmchamp-open, copy or
   forward to the host.
+- `sudo reboot` in the machine: the host starts it again (it rebuilds
+  and replaces nothing); after `sudo poweroff` it stays off until the
+  user runs `vmchamp start` on the host.
 - Logs of this machine: `journalctl` (`journalctl -b -p warning`,
   `systemctl --failed`); `vmchamp logs` is the host's.
 - Packages: with sudo, the distro's package manager (`sudo apt-get
@@ -246,7 +250,8 @@ root; install into the home, or ask the user.
   sandboxes of Chrome and Electron, rootless containers: "Operation not
   permitted"); the features podman and chrome turn them on (`vmchamp features
   add podman` on the host). Kernel keyrings (`keyctl`) are not available in any
-  container machine (ENOSYS); /work and the home are nosuid.
+  container machine (ENOSYS), nor the kernel crypto socket `AF_ALG`
+  (EPERM); /work and the home are nosuid.
 - Docker (feature docker) uses 10.123.0.0/16 for its networks in the
   machine; if that clashes with a network you need, edit bip and
   default-address-pools in `/etc/docker/daemon.json` and restart docker.
