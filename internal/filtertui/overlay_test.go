@@ -5,15 +5,18 @@ import (
 	"testing"
 )
 
-// A popup's edge never lies on a line of the view's frame: it moves a
-// line up (or down) from the centre.
+// A popup's edge never lies on a line of the view's frame: it gets an
+// empty line above its last line (the keys), which stays the last.
 func TestOverlayOffRules(t *testing.T) {
-	view := strings.Join([]string{"a", "b", "c", "d", "──────────", "f", "g", "h"}, "\n")
-	box := "┌──┐\n│x │\n└──┘"
+	view := strings.Join([]string{"a", "b", "c", "d", "e", "──────────", "g", "h"}, "\n")
+	box := "┌──┐\n│x │\n│k │\n└──┘"
 	got := strings.Split(overlay(view, box, 10, 8), "\n")
-	// Centred the box takes lines 2-4, its bottom on the rule (4): it
-	// goes up to lines 1-3.
-	if !strings.Contains(got[1], "┌──┐") || !strings.Contains(got[3], "└──┘") || got[4] != "──────────" {
-		t.Errorf("box on the rule:\n%s", strings.Join(got, "\n"))
+	// Centred, 4 lines take 2-5, the bottom on the rule (5); 5 lines
+	// take 1-5, the same; 6 lines take 1-6, edges on b and g.
+	want := []string{"a", "┌──┐", "│x │", "│  │", "│  │", "│k │", "└──┘", "h"}
+	for i := range want {
+		if !strings.Contains(ansiStrip(got[i]), want[i]) {
+			t.Errorf("line %d: %q, want %q in it\n%s", i, ansiStrip(got[i]), want[i], strings.Join(got, "\n"))
+		}
 	}
 }

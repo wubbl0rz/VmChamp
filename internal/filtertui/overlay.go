@@ -27,11 +27,11 @@ func overlay(view, box string, w, h int) string {
 		bw = max(bw, ansi.StringWidth(l))
 	}
 	bw = min(bw, w)
+	bl = offRules(vl, bl, bw, h)
 	if len(bl) > h {
 		bl = bl[:h]
 	}
 	x, y := max(0, (w-bw)/2), max(0, (h-len(bl))/2)
-	y = offRules(vl, y, len(bl), h)
 	for i, b := range bl {
 		b = ansi.Truncate(b, bw, "")
 		vl[y+i] = splice(vl[y+i], b+strings.Repeat(" ", bw-ansi.StringWidth(b)), x, bw)
@@ -39,24 +39,36 @@ func overlay(view, box string, w, h int) string {
 	return strings.Join(vl, "\n")
 }
 
-// offRules moves a box of n lines at line y of vl (h lines) up or down
-// by a line or two where its top or bottom edge would lie on a line of
-// the view's frame (─), which would look like one line with it; y if no
-// place near is free of that.
-func offRules(vl []string, y, n, h int) int {
+// offRules is box bl (bw wide), centred in vl (h lines), one or two
+// lines higher where its top or bottom edge would lie on a line of the
+// view's frame (─), which would look like one line with it: empty lines
+// go in above its last line (the keys), which stays the last. bl as it
+// is if that does not help.
+func offRules(vl, bl []string, bw, h int) []string {
 	rule := func(i int) bool {
 		return i >= 0 && i < len(vl) && strings.Contains(ansi.Strip(vl[i]), "──")
 	}
-	for _, d := range []int{0, -1, 1, -2, 2} {
-		t := y + d
-		if t < 0 || t+n > h {
+	if len(bl) < 3 {
+		return bl
+	}
+	last := bl[len(bl)-2] // the last line inside the frame
+	empty := ansi.Truncate(last, 1, "") + strings.Repeat(" ", max(0, bw-2)) + ansi.TruncateLeft(last, bw-1, "")
+	for add := range 3 {
+		n := len(bl) + add
+		if n > h {
+			break
+		}
+		y := (h - n) / 2
+		if rule(y) || rule(y+n-1) {
 			continue
 		}
-		if !rule(t) && !rule(t+n-1) {
-			return t
+		out := append([]string{}, bl[:len(bl)-2]...)
+		for range add {
+			out = append(out, empty)
 		}
+		return append(out, bl[len(bl)-2:]...)
 	}
-	return y
+	return bl
 }
 
 // splice is line with columns x to x+n replaced by b (n wide); line
