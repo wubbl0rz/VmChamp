@@ -198,6 +198,6 @@ func moveComplete(ctx context.Context, w io.Writer, words []string) {
 	case len(pos) == 0 && !strings.Contains(cur, "/") && !strings.HasPrefix(cur, ".") && !strings.HasPrefix(cur, "~"):
 		cs = machineCands(ctx, false)
 	case len(pos) < 2:
-		cs = dirCands(cur)
+		cs = pathCands(compDirs)
 	}
 }

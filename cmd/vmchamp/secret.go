@@ -431,7 +431,7 @@ func secs(d time.Duration) string {
 }
 
 // secretComplete completes the words after vmchamp secret: subcommands
-// or a machine, then add's NAME (none offered) and PATH (files), rm's
+// or a machine, then add's NAME (none offered) and PATH (files, by the shell), rm's
 // NAME (the project's), --comment.
 func secretComplete(ctx context.Context, w io.Writer, words []string) {
 	cur, prev := words[len(words)-1], words[:len(words)-1]
@@ -471,7 +471,7 @@ func secretComplete(ctx context.Context, w io.Writer, words []string) {
 	case "add":
 		// [machine] NAME PATH: after a word, the PATH.
 		if len(pos) == 1 || len(pos) == 2 {
-			cs = fileCands(cur)
+			cs = pathCands(compFiles)
 		}
 		if len(pos) == 0 {
 			for _, c := range machineCands(ctx, false) {
@@ -500,31 +500,4 @@ func secretComplete(ctx context.Context, w io.Writer, words []string) {
 			}
 		}
 	}
-}
-
-// fileCands completes cur (~ allowed) to files and directories, the
-// latter ending in /.
-func fileCands(cur string) []cand {
-	home := homeDir()
-	pat := cur
-	if rest, ok := strings.CutPrefix(cur, "~"); ok && home != "" {
-		pat = home + rest
-	}
-	ms, _ := filepath.Glob(globEscape(pat) + "*")
-	hidden := strings.HasPrefix(filepath.Base(pat+"x"), ".")
-	var cs []cand
-	for _, m := range ms {
-		fi, err := os.Stat(m)
-		if err != nil || !hidden && strings.HasPrefix(filepath.Base(m), ".") {
-			continue
-		}
-		if pat != cur {
-			m = "~" + strings.TrimPrefix(m, home)
-		}
-		if fi.IsDir() {
-			m += "/"
-		}
-		cs = append(cs, cand{m, ""})
-	}
-	return cs
 }

@@ -62,11 +62,26 @@ func runComplete(ctx context.Context, args []string) error {
 
 type cand struct{ word, desc string }
 
+// Path directives: instead of candidates, a single line of an empty word,
+// a tab and "files" or "dirs" tells the script to let the shell complete
+// files (and directories) or directories itself, as only the shell gets
+// ~, quoting, hidden files and the / after a directory right. No
+// candidate is ever empty, so the line is never one.
+const (
+	compFiles = "files"
+	compDirs  = "dirs"
+)
+
+// pathCands are the candidates for a path directive (compFiles, compDirs).
+func pathCands(kind string) []cand { return []cand{{"", kind}} }
+
 // writeCands writes the candidates starting with cur, one "word<TAB>desc"
-// line each.
+// line each; a path directive (pathCands) as it is.
 func writeCands(w io.Writer, cs []cand, cur string) {
 	for _, c := range cs {
-		if strings.HasPrefix(c.word, cur) {
+		if c.word == "" {
+			fmt.Fprintf(w, "\t%s\n", c.desc)
+		} else if strings.HasPrefix(c.word, cur) {
 			fmt.Fprintf(w, "%s\t%s\n", c.word, strings.NewReplacer("\t", " ", "\n", " ").Replace(c.desc))
 		}
 	}

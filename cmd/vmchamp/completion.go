@@ -232,7 +232,7 @@ func setupComplete(ctx context.Context, w io.Writer, words []string) {
 		cs = []cand{{"--help", "show help"}}
 		return
 	case strings.Contains(cur, "/") || strings.HasPrefix(cur, ".") || strings.HasPrefix(cur, "~"):
-		cs = dirCands(cur)
+		cs = pathCands(compDirs)
 		return
 	}
 	var h *settings.Host
@@ -281,33 +281,6 @@ func configKV() []kvKey {
 		ks = append(ks, kvKey{name: k.Name, desc: k.Description, values: func() []string { return k.Values }})
 	}
 	return ks
-}
-
-// dirCands completes cur (~ allowed) to directories, each ending in / so
-// the shell adds no space.
-func dirCands(cur string) []cand {
-	home := homeDir()
-	pat := cur
-	if rest, ok := strings.CutPrefix(cur, "~"); ok && home != "" {
-		pat = home + rest
-	}
-	ms, _ := filepath.Glob(globEscape(pat) + "*")
-	var cs []cand
-	hidden := strings.HasPrefix(filepath.Base(pat+"x"), ".") // typed a dot
-	for _, m := range ms {
-		if fi, err := os.Stat(m); err != nil || !fi.IsDir() || !hidden && strings.HasPrefix(filepath.Base(m), ".") {
-			continue
-		}
-		if pat != cur {
-			m = "~" + strings.TrimPrefix(m, home)
-		}
-		cs = append(cs, cand{m + "/", ""})
-	}
-	return cs
-}
-
-func globEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(s)
 }
 
 // commandFlags returns the flag set the command itself builds.

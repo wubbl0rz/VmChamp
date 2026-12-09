@@ -151,12 +151,13 @@ func TestSetupCompletion(t *testing.T) {
 	if got := words("--"); !slices.Equal(got, []string{"--help"}) {
 		t.Errorf("--: %q", got)
 	}
-	dir := t.TempDir()
-	os.Mkdir(filepath.Join(dir, "sub"), 0o755)
-	os.Mkdir(filepath.Join(dir, ".hidden"), 0o755)
-	os.WriteFile(filepath.Join(dir, "file"), nil, 0o644)
-	if got := words(dir + "/"); !slices.Equal(got, []string{dir + "/sub/"}) {
-		t.Errorf("dir: %q", got)
+	// A path-like word: the shell completes directories (pathCands).
+	for _, cur := range []string{"/tmp/", "./", "~/sr"} {
+		var b strings.Builder
+		setupComplete(t.Context(), &b, []string{cur})
+		if got := b.String(); got != "\tdirs\n" {
+			t.Errorf("%s: %q", cur, got)
+		}
 	}
 	h := settings.DetectHost()
 	if got := words("memory="); len(got) == 0 || got[len(got)-1] != "memory="+settings.KeyValues(h, "memory")[len(got)-1] {

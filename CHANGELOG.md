@@ -156,6 +156,9 @@ section after the version it tags).
 - A popup in the filter view (the mode picker, its result, the save
   question) no longer lies with its edge on a line of the view's frame:
   it stays centred and gets an empty line or two above its keys.
+- Tab on a path (`vmchamp secret add NAME ~/.ssh/id…`, `setup ~/…`, `move
+  NAME ~/…`) is left to the shell: zsh no longer inserts `\~`, and names
+  with spaces are quoted in bash and fish.
 - A reboot inside a machine starts it again (broken in 0.1.0-beta.1: the
   start after the reboot was refused for want of a terminal, so a vm lost
   vmchamp-copy, -open, -forward and its port forwards until the next
