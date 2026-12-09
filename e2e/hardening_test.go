@@ -101,7 +101,7 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 		}
 		// A setuid-root id that root (of any machine) leaves in /work
 		// grants nothing in the machine.
-		out := m.sh(t, "sudo install -m 4755 -o root /usr/bin/id /work/suid-id && /work/suid-id -u; ls -ln /work/suid-id | cut -d' ' -f1,3")
+		out := m.sh(t, "sudo install -m 4755 -o root /usr/bin/id /work/suid-id && /work/suid-id -u; stat -c '%A %u' /work/suid-id")
 		if f := strings.Fields(out); len(f) != 3 || f[0] != "1000" || f[1] != "-rwsr-xr-x" {
 			t.Errorf("setuid id in /work: %q", out)
 		}
