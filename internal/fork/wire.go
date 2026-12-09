@@ -183,13 +183,27 @@ func writeHello(w io.Writer) error {
 	return err
 }
 
+// maxHello bounds the hello line ("vmchamp-fork N"): a peer that sends
+// no newline is not read on and on.
+const maxHello = 256
+
 // readHello reads the stream's start: the peer's Proto.
 func readHello(r *bufio.Reader) (int, error) {
-	line, err := r.ReadString('\n')
-	if err != nil {
-		return 0, err
+	var line []byte
+	for {
+		b, err := r.ReadByte()
+		if err != nil {
+			return 0, err
+		}
+		if b == '\n' {
+			break
+		}
+		if len(line) >= maxHello {
+			return 0, errors.New("not a vmchamp fork stream (its first line is too long)")
+		}
+		line = append(line, b)
 	}
-	rest, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), Magic+" ")
+	rest, ok := strings.CutPrefix(string(line), Magic+" ")
 	if !ok {
 		return 0, errors.New("not a vmchamp fork stream")
 	}

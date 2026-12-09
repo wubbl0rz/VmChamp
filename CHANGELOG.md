@@ -117,6 +117,9 @@ section after the version it tags).
 - The ssh entry refuses a ProxyCommand with a control character (a
   newline in vmchamp's path, an `XDG_*` dir or the engine's host) instead
   of writing options of its own into `~/.ssh/vmchamp/`.
+- `vmchamp fork` prints the target's notes, errors and directory without
+  terminal escapes or control characters (C1 ones too, in every error
+  line), and either end refuses an endless first line from the other.
 
 ### Internal
 

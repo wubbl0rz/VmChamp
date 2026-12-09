@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Problem kinds, for Problem: what the tag of its line says.
@@ -76,6 +77,12 @@ func Error(w io.Writer, err error) {
 // the message does not end in one.
 func SplitFix(msg string) (what, fix string) {
 	msg = escape.ReplaceAllString(msg, "") // a command in colour (ui.Cyan) all the same
+	msg = strings.Map(func(r rune) rune {  // C1 controls too (U+009B is a CSI)
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return ' '
+		}
+		return r
+	}, msg)
 	if strings.Contains(msg, "\n") {
 		return msg, ""
 	}

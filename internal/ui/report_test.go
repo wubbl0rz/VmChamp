@@ -66,3 +66,12 @@ func TestTable(t *testing.T) {
 		t.Errorf("CutVisible: %q", got)
 	}
 }
+
+// SplitFix leaves no C1 control (U+009B is a CSI, as UTF-8 too) in what
+// or fix, nor any other control but newline and tab.
+func TestSplitFixC1(t *testing.T) {
+	what, fix := SplitFix("bad\u009b31m\x07 thing: vmchamp start\u0085x")
+	if what != "bad 31m  thing" || fix != "vmchamp start x" {
+		t.Errorf("got %q, %q", what, fix)
+	}
+}
