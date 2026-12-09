@@ -22,11 +22,10 @@ import (
 // leftoverBudget is how long Leftovers may walk homes for their size.
 const leftoverBudget = 3 * time.Second
 
-// Leftovers is what is left on the host of projects that are gone: their
-// homes, settings, image records, logs and ssh config entries, as one
-// item: what rm --leftovers deletes. A project
-// with neither machine nor settings counts as gone: without them nothing
-// tells its directory, and start would ask setup anew anyway.
+// Leftovers is what gone projects left on the host (homes, settings, image
+// records, logs, ssh config entries): what rm --leftovers deletes. A project
+// with neither machine nor settings counts as gone: nothing tells its
+// directory, and start would ask setup anew anyway.
 func Leftovers(e *Env) Section {
 	return Section{Title: "leftovers", Items: leftoverItems(FindLeftovers(e, false))}
 }
@@ -47,11 +46,9 @@ type Leftover struct {
 // project's home and settings) are the user's: rm --leftovers.
 var RepairKinds = []string{"ssh config"}
 
-// leftoverItems sums up ls in at most two items, as "2 gone projects (a,
-// b)" with rm --leftovers as fix (and move --relink when a gone project
-// has its settings, which name its directory: it can be taken over) and
-// "1 ssh config" with self repair (RepairKinds): a Warn if a project is
-// gone, else a hint.
+// leftoverItems sums up ls in at most two items: "2 gone projects (a, b)"
+// with rm --leftovers (or move --relink when a gone project's settings name
+// its directory), and "1 ssh config" with self repair (RepairKinds).
 func leftoverItems(ls []Leftover) []Item {
 	var items []Item
 	for _, repair := range []bool{false, true} {
@@ -153,7 +150,7 @@ type leftoverFiles struct {
 	key, name string
 	home      string   // kept home, "" if none
 	settings  string   // settings file, "" if none
-	files     []string // in the cache dir, and the network rules (.rules)
+	files     []string // in the cache dir, and the network rule files
 }
 
 // leftovers finds the files of projects without a machine whose directory

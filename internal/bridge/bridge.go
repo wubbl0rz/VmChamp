@@ -19,8 +19,8 @@ type Request struct {
 	Boot string // ready, rebooted: the machine's boot id (ValidBoot)
 	Path string // open: absolute, clean, checked by CheckPath
 	ID   string // to answer (Answer), "" for none
-	// Editor is what the request wants opened in, for Pick: "", Ask or
-	// a name (a-z, not checked against Editors).
+	// Editor is what the request wants opened in, for Pick: "", Ask,
+	// Menu or a name (a-z, not checked against Editors).
 	Editor string
 	// Fwds are the forwards a forward request asks for, or (only
 	// HostPort) an unforward ends: at most MaxForwards, each host port

@@ -11,12 +11,9 @@ import (
 	"time"
 )
 
-// TestFilterTUI: a docker machine in filtered; what it was refused shows
-// in the filter view (vmchamp filter add, in a terminal) live; Enter
-// stages its rule, S writes it into the rules file, and the machine
-// reaches it at once.
-//
-// Then the groups (filterTUIGroups).
+// TestFilterTUI: a filtered docker machine's refusals show live in the
+// filter view (filter add in a terminal); Enter stages the rule, S saves
+// it, and the machine reaches the target at once. Then filterTUIGroups.
 //
 //	DOCKER_HOST=unix:///var/run/docker.sock VMCHAMP_LIVE_BACKENDS=docker go test -tags vmlive -count=1 -v -timeout 40m -run TestFilterTUI ./e2e/
 func TestFilterTUI(t *testing.T) {
@@ -28,7 +25,7 @@ func TestFilterTUI(t *testing.T) {
 		t.Skipf("%s: %s", b, why)
 	}
 	needInternet(t)
-	// Its own config: the global groups it saves are no other machine's.
+	// Its own config, so the global groups it saves touch no other machine.
 	m := newMachine(t, machineOpts{backend: b, distro: cfg.distros[0], role: "tui", network: "filtered", ownConfig: true})
 	m.start(t, buildTimeout)
 	denied := hostOf(cfg.denied)
@@ -59,12 +56,10 @@ func TestFilterTUI(t *testing.T) {
 	t.Run("groups", func(t *testing.T) { filterTUIGroups(t, m) })
 }
 
-// filterTUIGroups: in the filter view of the project (vmchamp filter,
-// in a terminal), on its groups (@), two new global groups (the allowed
-// URL's host, port 443), then a rule with both in the rules pane (@),
-// saved after the question global groups ask: the rules file has the
-// rule (no group), the global groups file the groups, and the machine
-// reaches the allowed URL through the rule at once.
+// filterTUIGroups: in the filter view, two new global groups (the allowed
+// URL's host, port 443) and a rule using both, saved after confirming:
+// the rules file has the rule, the global groups file the groups, and the
+// machine reaches the URL at once.
 func filterTUIGroups(t *testing.T, m *machine) {
 	host := hostOf(allowedURL())
 	hostG, portG := "@e2e-tui-h-"+strings.ToLower(m.name), "@e2e-tui-"+strings.ToLower(m.name)
@@ -88,8 +83,8 @@ func filterTUIGroups(t *testing.T, m *machine) {
 	tm.expect(t, 10*time.Second, regexp.QuoteMeta(hostG)+`[^\n]*\bglobal\b`) // its view
 	key(host)
 	key("\r")
-	// The taken entry's row (a flash of the same word would not show
-	// again: the screen redraws only lines that changed).
+	// Wait for the entry's row, not a flash message: the screen redraws
+	// only changed lines, so a repeated word would not show again.
 	tm.expect(t, 10*time.Second, `\+ include `+regexp.QuoteMeta(host))
 	key("\x1b")
 	// The group of the port.
@@ -114,8 +109,7 @@ func filterTUIGroups(t *testing.T, m *machine) {
 		t.Errorf("the group is in the global groups file before S:\n%s", b)
 	}
 	key("S")
-	// The question before saving names the global group and the one
-	// project it applies to.
+	// The confirmation names the global group and the one project using it.
 	tm.expect(t, 10*time.Second, regexp.QuoteMeta(portG)+`[^\n]*\b1 project\b`)
 	key("y")
 	tm.expect(t, 10*time.Second, `saved`)

@@ -1,9 +1,7 @@
 package filtertui
 
-// The questions are popups: the box over the view, which stays behind
-// it as it is. lipgloss v1 has no layers, so overlay splices the box's
-// lines into the view's by display width, the escape sequences of
-// both kept (x/ansi, which lipgloss uses).
+// lipgloss v1 has no layers, so overlay splices a popup's lines into
+// the view's by display width, keeping the escape sequences of both.
 
 import (
 	"strings"

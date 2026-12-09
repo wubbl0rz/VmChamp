@@ -1,10 +1,9 @@
 package guest
 
-// A feature's part in network mode filtered (manifest key filter): its
-// groups of names, usable in every project's rules (like the global
-// ones: a name means the same everywhere), and the rules a new rules
-// file of a project with the feature suggests, commented out. Nothing
-// of it is installed: it is not in the feature's Hash.
+// A feature's part in network mode filtered (manifest key filter): groups
+// of names usable in every project's rules, and rules suggested
+// (commented out) in a new rules file. Nothing is installed, so it is not
+// in the feature's Hash.
 
 import (
 	"errors"
@@ -16,11 +15,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 )
 
-// Filter is a manifest's filter: groups by name without their @
-// ("docker-hub": the group @docker-hub), each a list of names (a name or
-// *.name, no addresses or ports), and suggested rules, each a rule line
-// with its comment after # saying what for ("allow name/https
-// @docker-hub:@https  # docker pull").
+// Filter is a manifest's filter: groups by name without their @, each a
+// list of names (name or *.name), and suggested rules, each a rule line
+// with "# what for" after it.
 type Filter struct {
 	Groups  map[string][]string `json:"groups,omitempty" toml:"groups,omitempty"`
 	Suggest []string            `json:"suggest,omitempty" toml:"suggest,omitempty"`
@@ -33,10 +30,9 @@ const (
 	MaxSuggest      = 16
 )
 
-// check reads f (nil: none) of the feature name: group names and
-// entries (names only), and suggestions that read as rules with the
-// feature's own groups and vmchamp's; a group of another level they use
-// is checked with every level (CheckFilters).
+// check checks f's group names and entries, and that suggestions read as
+// rules with the feature's and vmchamp's groups; groups of other levels
+// are checked by CheckFilters.
 func (f *Filter) check(name string) error {
 	if f == nil {
 		return nil
@@ -115,8 +111,7 @@ func ParseSuggestion(s string) egress.Suggestion {
 }
 
 // FilterGroups are the groups of every feature of cat, sorted by
-// feature, then name; those of built-in features (not Feature.User)
-// are vmchamp's (egress.Group.BuiltIn).
+// feature, then name.
 func FilterGroups(cat map[string]*Feature) []egress.Group {
 	var gs []egress.Group
 	for _, n := range slices.Sorted(maps.Keys(cat)) {
@@ -125,9 +120,8 @@ func FilterGroups(cat map[string]*Feature) []egress.Group {
 	return gs
 }
 
-// Suggestions are what the features names of cat suggest for a new
-// rules file, in the order of names (From: "feature docker"); names not
-// in cat are left out.
+// Suggestions are what the features names suggest for a new rules file,
+// in the order of names; names not in cat are skipped.
 func Suggestions(cat map[string]*Feature, names []string) []egress.Suggestion {
 	var out []egress.Suggestion
 	for _, n := range names {
@@ -144,13 +138,11 @@ func Suggestions(cat map[string]*Feature, names []string) []egress.Suggestion {
 	return out
 }
 
-// CheckFilters checks the filter parts of the features names of cat
-// with every level of groups (srcs: vmchamp's with the distros', the
-// global ones, the features' of cat): each suggestion reads as a rule,
-// and no group of theirs has a name another level of its side has (the
-// user's: global, the user's features; vmchamp's: shipped, the
-// built-in features); one of the user's that hides one of vmchamp's is
-// no error (egress.Rules.Hidden). The errors name the feature.
+// CheckFilters checks the features' filters against every level of
+// groups (srcs): each suggestion reads as a rule, and no group name is
+// taken twice on the same side (user's or vmchamp's). A user group hiding
+// one of vmchamp's is allowed (egress.Rules.Hidden). Errors name the
+// feature.
 func CheckFilters(cat map[string]*Feature, names []string, srcs []egress.GroupSource) []error {
 	_, levelErrs := egress.Parse(nil, srcs)
 	var errs []error

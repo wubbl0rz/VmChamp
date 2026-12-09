@@ -1,11 +1,9 @@
 // Package blocks is the record of what a machine in network mode
-// filtered was refused: the last MaxEvents refusals (Event) and a
-// summary per target (Target) with the rule line that would allow it.
-// netd keeps it (Recorder) and saves it beside the project's rules file
-// (Path); vmchamp filter blocked shows it, vmchamp filter add offers its
-// suggestions. It is a record of what the machine tried to reach: on
-// the host only, capped, cleared by filter blocked --clear and removed
-// by rm.
+// filtered was refused: the last MaxEvents refusals (Event) and a summary
+// per target (Target) with the rule line that would allow it. netd keeps
+// it (Recorder) beside the project's rules file (Path); vmchamp filter
+// blocked shows it, filter add offers its suggestions. Host only, capped,
+// cleared by filter blocked --clear, removed by rm.
 package blocks
 
 import (
@@ -47,12 +45,8 @@ type Event struct {
 	RuleText string `json:"rule_text,omitempty"`
 }
 
-// Suggest is the rule line that would allow e, "" if none would (a
-// name no rule can take, the host by a name): egress.SuggestCarried, as
-// allow name/https NAME:@https for a name netd's DNS refused or HTTPS
-// (NAME:PORT for a TLS server name on another port), allow ip/tcp
-// NAME:PORT for a name off 80 and 443 that carried none, allow ip/tcp
-// A/32:PORT for an address, allow ip/tcp @host:PORT for the host.
+// Suggest is the rule line that would allow e (egress.SuggestCarried),
+// "" if none would (a name no rule can take, the host by a name).
 func (e Event) Suggest() string {
 	carried := map[string]string{"https": egress.WhatTLS, "http": egress.WhatHTTP}[e.Carries]
 	return egress.SuggestCarried(e.Kind, e.Name, e.Addr, e.Port, carried)

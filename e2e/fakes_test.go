@@ -10,17 +10,15 @@ import (
 	"time"
 )
 
-// The host side of the bridge, faked: the programs vmchamp-copy and
-// vmchamp-open end up running on the host, on PATH before the real ones.
-// Each writes what it got into the fake-out dir, where the tests look.
+// fakes stand in on PATH for the host programs the bridge runs; each logs
+// what it got into the fake-out dir.
 var fakes = map[string]string{
 	// The clipboard (WAYLAND_DISPLAY is set): one file per copy.
 	"wl-copy": `#!/bin/sh
 f="$OUT/clip.$(date +%s%N).$$"
 cat > "$f.tmp" && mv "$f.tmp" "$f"
 `,
-	// The desktop's notifications (vmchamp-copy): one line each, never
-	// the user's desktop.
+	// Notifications: one line each, never the user's desktop.
 	"notify-send": `#!/bin/sh
 echo "$*" >> "$OUT/notify.log"
 `,
@@ -28,7 +26,7 @@ echo "$*" >> "$OUT/notify.log"
 	"zed": `#!/bin/sh
 echo "$*" >> "$OUT/zed.log"
 `,
-	// JetBrains' path, should a test pick it; never the desktop's.
+	// JetBrains' path, should a test pick it; never the real desktop.
 	"xdg-open": `#!/bin/sh
 echo "$*" >> "$OUT/xdg-open.log"
 `,

@@ -138,7 +138,6 @@ type Model struct {
 	done         bool   // it quit
 }
 
-// bye quits.
 func (m Model) bye() (tea.Model, tea.Cmd) {
 	m.done = true
 	return m, tea.Quit
@@ -674,8 +673,8 @@ func fuzzy(s, q string) bool {
 // Run shows m on the terminal until it quits; each value on changed
 // (the record of blocks changed) refreshes the blocks.
 func Run(ctx context.Context, m Model, changed <-chan struct{}) error {
-	// The theme (it may ask the terminal) before the program reads the
-	// terminal itself: the mode's colour and the name's.
+	// Detect the theme (it may query the terminal) before Bubble Tea
+	// starts reading the terminal itself.
 	ui.Light()
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
 	go func() {

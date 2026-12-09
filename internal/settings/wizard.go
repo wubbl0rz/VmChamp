@@ -46,18 +46,16 @@ func Proposal(cur Settings, h Host) Settings {
 	if !h.Git {
 		s.Clone = false // locked: off
 	}
-	s.Fit(h) // saved on a bigger host, or by hand: within this one's
+	s.Fit(h) // saved on a bigger host, or edited by hand
 	s.TakeHost(h)
 	return s
 }
 
-// Ask is the setup dialog: it asks on w, reads the answers from r and
-// returns the new settings. Each question proposes Proposal's answer.
-// It asks what the form shows first (backend, engine, linux, size,
-// network, sudo, features), not what is in its advanced Sub: those stay as
-// Proposal has them (cur's, or the defaults the first time). Only the
-// size custom asks cpus and memory. Ctrl+C (ctx done) ends it with
-// ctx's error.
+// Ask is the line-mode setup dialog: it asks on w, reads answers from r
+// and returns the new settings, proposing Proposal's. It asks what the form
+// shows on top; the advanced settings stay as Proposal has them, except that
+// size custom asks cpus and memory. Ctrl+C (ctx done) ends it with ctx's
+// error.
 func Ask(ctx context.Context, r *bufio.Reader, w io.Writer, cur Settings, h Host) (Settings, error) {
 	s := Proposal(cur, h)
 	switch {
@@ -323,12 +321,9 @@ func askRest(ctx context.Context, r *bufio.Reader, w io.Writer, s Settings, h Ho
 	return s, err
 }
 
-// askFeatures asks for the features, listing them, until it gets names
-// of h.Features ("none" for none), proposing s's; with s's sudo no none
-// that puts the user in a group (NoSudoConflict), none that does not
-// fit s's backend and Linux, clashes with another typed with it, or
-// lacks what it needs: other features, nested (FeatureMisfit). Nothing
-// is switched on for one.
+// askFeatures asks for the features, proposing s's, until the names typed
+// are h.Features that fit together (NoSudoConflict, FeatureMisfit,
+// NestedContainersMisfit). Nothing is switched on for one.
 func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Settings) (string, error) {
 	var help strings.Builder
 	help.WriteString(featuresHelp + ":")

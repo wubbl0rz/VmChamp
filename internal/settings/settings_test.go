@@ -38,7 +38,7 @@ func TestSaveLoad(t *testing.T) {
 	if err != nil || got == nil || *got != want {
 		t.Fatalf("Load = %+v, %v; want %+v", got, err, want)
 	}
-	// A file without disk (from before it was asked) gets the default.
+	// A file without disk gets the default.
 	if s, err := Parse([]byte("backend = \"vm\"\ncpus = 1\nmemory = 512\n")); err != nil || s.DiskGiB != DefaultDiskGiB {
 		t.Errorf("no disk: %+v, %v", s, err)
 	}
@@ -48,8 +48,7 @@ func TestSaveLoad(t *testing.T) {
 	if _, err := Parse([]byte("name = \"Bad Name\"\ncpus = 1\nmemory = 512\n")); err == nil {
 		t.Error("bad name must fail")
 	}
-	// An unknown key is refused (downgrade guard): a newer vmchamp's,
-	// which this one would drop, or one no vmchamp writes any more.
+	// An unknown key is refused (downgrade guard): this vmchamp would drop it.
 	for _, in := range []string{"future = 1\nbackend = \"vm\"\ncpus = 1\nmemory = 512\n", "backend = \"vm\"\ncpus = 1\nmemory = 512\ntimezone = \"UTC\"\n", "backend = \"container\"\nlan = true\n"} {
 		_, err := Parse([]byte(in))
 		if err == nil || !strings.Contains(err.Error(), ": unknown key (known: name, distro,") || !strings.Contains(err.Error(), "written by a newer vmchamp? this is ") {
@@ -58,9 +57,8 @@ func TestSaveLoad(t *testing.T) {
 	}
 }
 
-// A file with sizes this host cannot give (saved on a bigger one, or by
-// hand) still parses: Fit brings them within the host's, saying what it
-// changed; within range it changes nothing. Proposal (setup) fits them.
+// Sizes this host cannot give still parse; Fit brings them within range,
+// saying what it changed, and changes nothing within range.
 func TestFit(t *testing.T) {
 	s, err := Parse([]byte("backend = \"vm\"\ncpus = 64\nmemory = 1048576\ndisk = 99999\n"))
 	if err != nil {
@@ -225,7 +223,7 @@ func TestDistro(t *testing.T) {
 			t.Errorf("%q: %s, %v", in, s.Linux().Name, err)
 		}
 	}
-	// Settings from before the choice: Debian. An unknown one: an error.
+	// No distro: Debian. An unknown one: an error.
 	s, err := Parse([]byte("backend = \"vm\"\ncpus = 1\nmemory = 512\n"))
 	if err != nil || s.Linux() != plan.Debian {
 		t.Errorf("no distro: %+v, %v", s, err)
@@ -434,10 +432,8 @@ func TestNetwork(t *testing.T) {
 	}
 }
 
-// The wizard asks only what the form shows first: backend, linux,
-// size, network, sudo, features; the advanced ones (disk, git,
-// ssh_agent, nested, clone, clipboard) stay as they were, the defaults
-// the first time; clone off without a git repo.
+// The wizard asks only the form's top rows; the advanced ones stay as they
+// were (defaults the first time); clone off without a git repo.
 func TestAskNoAdvanced(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384, GitName: "M", GitEmail: "m@x", VMs: true, Engine: true, Git: true}
 	// Enter at each question there is, then answers for questions that

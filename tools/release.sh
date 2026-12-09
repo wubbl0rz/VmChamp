@@ -1,58 +1,30 @@
 #!/bin/sh
-# Makes a vmchamp release of HEAD into build/release/v1.4.2/, in one go:
+# Makes a vmchamp release of HEAD into build/release/v1.4.2/:
 #
 #   tools/release.sh [--dry-run] [--install-tools] [--yes] [v1.4.2]
+#   tools/release.sh --sources-only <version>   only the sources tarball
 #
-# First the tools: git, xz, curl, tar and sha256sum must be there (else
-# it names the distribution's install line); minisign 2 and the Go that
-# go.mod names (its toolchain line, else its go line) it can download
-# into ~/.cache/vmchamp-release, each checked against a SHA256 pinned below: it asks
-# once, listing what is missing ("install them into ~/.cache/vmchamp-release? [y/N]").
-# Its bin and go/bin come first in PATH, so tools
-# installed by an earlier run are taken (build.sh removes build/).
-# Then a preflight, before anything slow and before the key's password:
-# the version and its tag, a clean tree, the secret key (and that it is
-# the release key compiled in, where that can be told without the
-# password), where the vmassets bundle comes from, what tools/sources.sh
-# needs (docker or podman, its hosts), free space. It prints an overview
-# and every problem at once, then asks "go on?".
-#
-#   --dry-run, -n      stop after the overview; changes nothing (missing
-#                      tools are a problem of the overview then, unless
-#                      --install-tools)
-#   --install-tools    install missing tools without asking
+#   --dry-run, -n      stop after the overview; changes nothing
+#   --install-tools    download missing tools without asking
 #   --yes, -y          answer "go on?" with yes
+#   VMCHAMP_RELEASE_SECKEY  the secret key (default ~/.minisign/minisign2.key)
 #
-# A question without a terminal is an error naming its flag.
+# Missing minisign 2 and Go (go.mod's) can be downloaded into
+# ~/.cache/vmchamp-release, checked against SHA256s pinned below. A
+# preflight checks everything (version, clean tree, key, vmassets,
+# sources, space) before anything slow or the key's password, prints all
+# problems at once, then asks "go on?". A question without a terminal is
+# an error naming its flag.
 #
-# The version: the tag at HEAD, else the one given, else one to pick
-# from suggestions after the newest tag (v0.1.0-beta: v0.1.0-beta.1,
-# v0.1.0-rc.1, v0.1.0; v1.4.2: v1.4.3, v1.5.0, v2.0.0). A new tag is
-# made, annotated and local only, after the preflight passed and you said
-# yes (`git tag -a v1.4.2 -m "vmchamp 1.4.2"`); before it, CHANGELOG.md's
-# "## Unreleased" becomes "## v1.4.2 — <date>" (tools/changelog.sh), in a
-# commit of its own; that section is the release's notes (NOTES.md, for
-# gh release create --notes-file). Unreleased without entries is a
-# problem of the preflight. Without a terminal and
-# without a version it refuses. Nothing is pushed: the end prints the
-# commands to publish.
+# The version: the tag at HEAD, else the one given, else picked from
+# suggestions. A new tag is local and annotated, made after CHANGELOG.md's
+# "## Unreleased" is committed as its section (the release notes).
+# Nothing is pushed: the end prints the commands to publish.
 #
-# Then: the recorded vmassets bundle (tools/vmassets.sh: the cache, else
-# downloaded from the release that has it, else cut out of a release's
-# binary, else built), vmchamp-linux-amd64 (with it embedded; no arm64
-# release), vmassets-amd64.tar.xz (that bundle), vmchamp-1.4.2-sources.tar.xz
-# (tools/sources.sh: the source the GPL and LGPL of the programs embedded
-# ask for), SHA256SUMS of these three and SHA256SUMS.minisig2, the
-# signature with the release key (minisign 2, SLH-DSA; trusted comment
-# "vmchamp 1.4.2"), which vmchamp self upgrade checks. The key is offline
-# and has a password: run it on your own machine, never in CI.
-# docs/dev/release.md has the steps.
-#
-#   VMCHAMP_RELEASE_SECKEY  the secret key (default: minisign 2's own,
-#                           ~/.minisign/minisign2.key)
-#
-# tools/release.sh --sources-only <version> builds only the sources
-# tarball, into build/release/v<version>/ (no tag, key or minisign needed).
+# Built: vmchamp-linux-amd64 (vmassets embedded), vmassets-amd64.tar.xz,
+# the GPL/LGPL sources tarball, SHA256SUMS and SHA256SUMS.minisig2,
+# signed with the offline release key (SLH-DSA) that self upgrade checks:
+# run it on your own machine, never in CI. docs/dev/release.md has the steps.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -170,11 +142,9 @@ suggest() {
 }
 
 # --- tools ---
-# What a release needs that a distribution has is named with its install
-# line; minisign 2 and the Go of go.mod can be downloaded into
-# ~/.cache/vmchamp-release, checked against these pins (no checksum is fetched at run
-# time). Update them in the monthly check (docs/dev/recurring.md) and
-# whenever go.mod's toolchain changes.
+# minisign 2 and go.mod's Go are downloaded only against these pins (no
+# checksum is fetched at run time). Update them in the monthly check
+# (docs/dev/recurring.md) and whenever go.mod's toolchain changes.
 #
 # minisign 2.0.1: one tarball for x86_64 and aarch64. Its SHA256 is the
 # digest GitHub lists for the asset, computed again from the download

@@ -48,10 +48,9 @@ func TestFeatureMisfitClash(t *testing.T) {
 	}
 }
 
-// The form on alma8: with podman on docker is locked, with docker on
-// podman is, each saying the other; typed together refused; a switch
-// to alma8 with both on drops podman (the one whose unfit says so) and
-// keeps docker; on from a settings file podman's note says why.
+// The form on alma8: podman and docker lock each other, typed together
+// they are refused, a switch to alma8 with both on drops podman, and from a
+// settings file podman's note says why.
 func TestFeatureRowsClash(t *testing.T) {
 	s := Proposal(Defaults(clashHost), clashHost)
 	s.Backend, s.Distro, s.Features = engine.BackendVM, "alma9", "build,docker,podman"

@@ -12,13 +12,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// No colours of its own: the terminal's, as the CLI's (internal/ui):
-// deny and what does not read ANSI red (ui.Red), what to look at ANSI
-// yellow (ui.Yellow), the hint's tags the CLI's (ui.Tag), keys bold
-// cyan (ui.Key), the project's name the logo's gradient (ui.Name).
-// What is secondary is faint, the selection reverse video. The one
-// colour of a theme (ui.Light): the mode's, the accent (as the
-// machine's prompt has it).
+// No palette of its own: the terminal's ANSI colours as the CLI uses
+// them (internal/ui), faint for secondary, reverse for the selection.
+// The only themed colour is the mode's accent (ui.Light).
 var (
 	bold = lipgloss.NewStyle().Bold(true)
 	dim  = lipgloss.NewStyle().Faint(true)

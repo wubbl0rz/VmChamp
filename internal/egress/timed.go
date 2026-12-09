@@ -1,13 +1,11 @@
 package egress
 
-// Timed rules (vmchamp filter add --for): allow rules for a while, kept
-// apart from the rules file (that stays the user's) in vmchamp's own
-// file beside it, a line each: the end in Unix seconds, then the rule.
-// They go BEFORE the file's rules: a timed allow means "let this through
-// now", so it wins over a deny of the file too. Each counts until its
-// end by the wall clock, then not any more: netd drops it by itself, no
-// command is needed (TimedFile goes by the clock at each decision).
-// Only allows are timed; numbered t1, t2, … in the file's order among
+// Timed rules (vmchamp filter add --for): allow rules for a while, in
+// vmchamp's own file beside the rules file (which stays the user's), a
+// line each: the end in Unix seconds, then the rule. They go BEFORE the
+// file's rules: a timed allow means "let this through now", so it beats
+// a deny of the file too. netd drops each at its end by the wall clock,
+// no command needed. Only allows are timed; numbered t1, t2, … among
 // those still in force.
 
 import (
@@ -104,7 +102,7 @@ func ParseTimedRef(s string) int {
 	return i
 }
 
-// CheckTimed is why the rule r may not be timed ("" : it may): only an
+// CheckTimed is why the rule r may not be timed (nil: it may): only an
 // allow is.
 func CheckTimed(r Rule) error {
 	if !r.Allow {
@@ -113,11 +111,10 @@ func CheckTimed(r Rule) error {
 	return nil
 }
 
-// WithTimed is rs with the timed rules ts in force at now before its
-// rules (Rules.Timed), each read with rs's groups and numbered by its
-// place among those in force (t1, …); one that does not read, or is no
-// allow, is left out and is in errs (its number stays its own). rs
-// itself does not change.
+// WithTimed is a copy of rs with the timed rules ts in force at now
+// before its rules (Rules.Timed), read with rs's groups and numbered
+// among those in force (t1, …). One that does not read, or is no allow,
+// is left out and in errs; the others keep their numbers.
 func (rs *Rules) WithTimed(ts []TimedRule, now time.Time) (out *Rules, errs []TimedError) {
 	act := ActiveTimed(ts, now)
 	if rs == nil {
@@ -211,10 +208,10 @@ func WatchTimed(path string, log func(format string, a ...any)) *TimedFile {
 // SetClock makes f go by now instead of time.Now: for tests.
 func (f *TimedFile) SetClock(now func() time.Time) { f.now = now }
 
-// refresh looks at the file at most once per checkEvery (a decision is
-// a hot path: no stat, no read in between; the ends are kept in memory
-// and go by the clock) and reads it again only if it changed: its mtime
-// or size, or an mtime too recent to tell. f.mu held.
+// refresh stats the file at most once per checkEvery (decisions are a
+// hot path; the ends go by the clock in memory) and reads it again only
+// if its mtime or size changed, or the mtime is too recent to tell.
+// f.mu held.
 func (f *TimedFile) refresh(now time.Time) {
 	if d := now.Sub(f.checked); !f.checked.IsZero() && d >= 0 && d < checkEvery {
 		return

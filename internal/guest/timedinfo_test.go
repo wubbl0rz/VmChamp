@@ -9,10 +9,9 @@ import (
 	"time"
 )
 
-// A timed switch (vmchamp network --for): before its end the record's
-// mode with the end and the mode after, in the machine's local time;
-// after it the mode after, as if there were no switch. Nothing is
-// written at the end: the machine's clock decides.
+// A timed switch: before its end the mode with the end and the mode
+// after (local time); after it, the mode after. Nothing is written at the
+// end: the machine's clock decides.
 func TestGatherInfoTimed(t *testing.T) {
 	loc := time.Local
 	t.Cleanup(func() { time.Local = loc })

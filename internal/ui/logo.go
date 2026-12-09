@@ -9,12 +9,9 @@ import (
 // RGB is a 24-bit color.
 type RGB struct{ R, G, B uint8 }
 
-// LogoStops are vmchamp's gradient, orange → gold, the colours of the
-// logo (the calico cat with the cup in the README), measured from the
-// picture: on a dark terminal the fur's orange #f09648 → the stars'
-// #e8a844 → the cup's gold #fcd23c; on a light one (light, as Light
-// tells) rust orange → amber, #c2410c → #cf5a06 → #ad6300, darker so it
-// reads on white (contrast 5.2, 4.1, 4.6).
+// LogoStops are vmchamp's gradient, orange → gold, taken from the README
+// logo; on a light terminal darker stops so it reads on white (contrast
+// 5.2, 4.1, 4.6).
 func LogoStops(light bool) [3]RGB {
 	if light {
 		return [3]RGB{{0xc2, 0x41, 0x0c}, {0xcf, 0x5a, 0x06}, {0xad, 0x63, 0x00}}

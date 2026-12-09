@@ -15,13 +15,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// envGroups opts in to TestLiveGroups: it reaches the real registries
-// and forges, and takes a while (about 10 min).
+// envGroups opts in to TestLiveGroups, which reaches the real registries
+// and forges and takes about 10 min.
 const envGroups = "VMCHAMP_LIVE_GROUPS"
 
-// groupCase is a client of vmchamp's name groups: its script runs in a
-// machine whose rules allow only the groups (name/https), and must
-// work without a block.
+// groupCase is a client of vmchamp's name groups: its script must work in
+// a machine whose rules allow only those groups.
 type groupCase struct {
 	name   string
 	groups []string
@@ -74,9 +73,9 @@ bundle install --quiet`},
 mvn -B -q -Dmaven.repo.local=$d/m2 dependency:get -Dartifact=org.apache.commons:commons-lang3:3.17.0
 test -s $d/m2/org/apache/commons/commons-lang3/3.17.0/commons-lang3-3.17.0.jar
 curl -fsSL -o x.pom https://repo1.maven.org/maven2/org/apache/commons/commons-lang3/3.17.0/commons-lang3-3.17.0.pom`},
-	// The wrapper of a project (its jar and script from GitHub): gradlew
-	// downloads the distribution (services.gradle.org sends it on to
-	// GitHub releases), a plugin from the portal, a dependency.
+	// A project's gradle wrapper (from GitHub) fetches the distribution
+	// (services.gradle.org redirects to GitHub releases), a plugin from
+	// the portal and a dependency.
 	{"gradle", []string{"@gradle", "@github", "@maven"}, `
 export GRADLE_USER_HOME=$d/gh
 v=8.14.3
@@ -132,18 +131,14 @@ podman rmi mcr.microsoft.com/dotnet/runtime-deps:8.0-alpine`},
 // serviceDown is a client's message for a gateway error of the service.
 var serviceDown = regexp.MustCompile(`(error|HTTP)[: ]+50[234]\b`)
 
-// groupTools are what the clients of groupCases need, from Debian.
+// groupTools are the Debian packages the groupCases clients need.
 const groupTools = "python3-pip python3-venv npm golang-go cargo ruby ruby-bundler git curl ca-certificates maven default-jdk-headless xz-utils"
 
-// TestLiveGroups checks vmchamp's forge and package groups against the
-// real services (opt in: VMCHAMP_LIVE_GROUPS=1): a Debian vm machine
-// with features=podman in network filtered gets its tools with only
-// @debian allowed; then, per group, the rules allow only that group
-// (and what its note says it needs), a typical client runs (pip, npm,
-// yarn, pnpm, node's download, go, cargo, rustup, gem and bundler, mvn,
-// the gradle wrapper, git and curl on the forges, podman pull) and
-// nothing may be blocked: a block means the provider moved and the
-// group lacks a host. Each case logs how long it took.
+// TestLiveGroups checks the forge and package groups against the real
+// services (opt in: VMCHAMP_LIVE_GROUPS=1). A filtered Debian vm installs
+// its tools with only @debian allowed; then per group, with only that
+// group allowed, a typical client runs and nothing may be blocked: a block
+// means the provider moved and the group lacks a host.
 func TestLiveGroups(t *testing.T) {
 	if os.Getenv(envGroups) != "1" {
 		t.Skipf("%s=1 runs it (reaches the real registries and forges)", envGroups)
@@ -174,8 +169,8 @@ func TestLiveGroups(t *testing.T) {
 	rmAndCheck(t, m)
 }
 
-// setRules makes the project's rules file the lines, which netd goes by
-// at once.
+// setRules writes lines as the project's rules file; netd applies it at
+// once.
 func setRules(t testing.TB, m *machine, lines ...string) {
 	t.Helper()
 	if err := os.WriteFile(m.rulesFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
@@ -184,7 +179,7 @@ func setRules(t testing.TB, m *machine, lines ...string) {
 }
 
 // groupCheck runs c in m with only c's groups allowed: the script must
-// work, and the record of blocks must stay empty.
+// work and nothing may be blocked.
 func groupCheck(t *testing.T, m *machine, c groupCase) {
 	var rules []string
 	for _, g := range c.groups {
@@ -208,8 +203,8 @@ func groupCheck(t *testing.T, m *machine, c groupCase) {
 	if len(blocked) > 0 {
 		t.Errorf("%s needs what %s lack:\n%s\nits output:\n%s", c.name, strings.Join(c.groups, " "), indent(strings.Join(blocked, "\n")), indent(tail(out, 30)))
 	} else if err != nil && serviceDown.MatchString(out) {
-		// Nothing blocked, the service answered 502-504 (Codeberg does
-		// now and then): not the group's fault.
+		// Nothing blocked but the service answered 502-504: not the
+		// group's fault.
 		t.Skipf("%s: the service failed (nothing blocked): %v\n%s", c.name, err, indent(tail(out, 10)))
 	} else if err != nil {
 		t.Errorf("%s failed (nothing blocked: the service, or the script?): %v\n%s", c.name, err, indent(tail(out, 30)))

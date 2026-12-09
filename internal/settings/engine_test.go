@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// F2: a container's settings record its engine (engine, engine_host);
-// a VM's neither save nor read them; settings without them are not
-// recorded yet.
+// A container's settings record its engine (engine, engine_host); a VM's
+// neither save nor read them; settings without them are not recorded yet.
 func TestEngineSettings(t *testing.T) {
 	s := &Settings{Name: "app", Backend: "container", Network: "internet", Engine: "podman", EngineHost: "unix:///run/user/1000/podman/podman.sock"}
 	b := s.Format("/src/app")

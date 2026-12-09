@@ -86,7 +86,7 @@
 // `vmchamp-open <path>` writes one line to. Lines up to PIPE_BUF (4096) are
 // written atomically, so concurrent vmchamp-opens do not interleave. The
 // answer goes to the FIFO vmchamp/r.<id> that vmchamp-open made and waits
-// on; without one in time (a host from before answers) it says nothing.
+// on; without one in time it says nothing.
 package bridge
 
 // Prefix starts every protocol line.

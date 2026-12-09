@@ -11,21 +11,14 @@ import (
 	"time"
 )
 
-// TestGroups: the user's groups, live, once (vm, hostSideDistro: they
-// are netd's and the host's, not the guest's), on a filtered machine
-// with a config dir of its own (ownConfig), so that its global groups
-// file is no other machine's.
+// TestGroups: the user's filter groups, live, once (host side), on a
+// filtered machine with its own config dir (its global groups file is no
+// other machine's).
 //
-//   - hidden: groups of the user's that hide vmchamp's of the same name,
-//     one at each of the user's levels: the global groups file (@quay,
-//     @pypi) and a feature of the user's (@chrome, the built-in feature
-//     chrome's). filter, filter groups (with vmchamp's listed as
-//     hidden), filter test (of the deciding rule) and status warn of
-//     each; netd goes by the user's: the user's names resolve and answer
-//     HTTPS, vmchamp's do not resolve; without the global file
-//     vmchamp's @quay and @pypi are back, at once.
-//   - global: filteredGroups (a group with an include and an exclude, a
-//     group of ports changed while the machine runs).
+//   - hidden: user groups (global file, user feature) hiding vmchamp's of
+//     the same name are warned of everywhere; netd goes by the user's;
+//     removing the global file brings vmchamp's back at once.
+//   - global: filteredGroups.
 func TestGroups(t *testing.T) {
 	if !slices.Contains(cfg.backends, "vm") {
 		t.Skipf("vm is not in %s", envBackends)
@@ -67,7 +60,6 @@ allow name/https @pypi:@https
 allow name/https @chrome:@https
 `)
 	hiders := []string{"@quay", "@pypi", "@chrome"}
-	// unattended filter warns of each (a warning naming the group).
 	allWarned := func() {
 		t.Helper()
 		f := m.filterJSON(t)
@@ -81,8 +73,7 @@ allow name/https @chrome:@https
 	if out, err := m.run(t, cmdTimeout, "filter", "groups"); err != nil || !hasWords(out, hiders...) {
 		t.Errorf("filter groups: %v\n%s", err, indent(out))
 	}
-	// Each name twice: the user's, which hides, and vmchamp's (or the
-	// feature chrome's), hidden.
+	// Each name twice: the user's and the hidden one.
 	for _, c := range []struct{ name, source, feature, include, hiddenSource, hiddenFeature, hiddenInclude string }{
 		{"@quay", "global", "", "example.com", "vmchamp", "", "quay.io"},
 		{"@pypi", "global", "", "example.org", "vmchamp", "", "pypi.org"},
@@ -151,8 +142,7 @@ allow name/https @chrome:@https
 	}
 }
 
-// groupInfo is a group of vmchamp unattended groups (the fields the
-// tests look at).
+// groupInfo is a group of vmchamp unattended groups.
 type groupInfo struct {
 	Name     string   `json:"name"`
 	Kind     string   `json:"kind"`   // addresses, names or ports
@@ -166,8 +156,7 @@ type groupInfo struct {
 	Hides    string   `json:"hides"`
 }
 
-// groupsJSON is vmchamp unattended groups of m, of the groups names (all
-// without).
+// groupsJSON is m's unattended groups, limited to names if given.
 func (m *machine) groupsJSON(t testing.TB, names ...string) []groupInfo {
 	t.Helper()
 	var out struct {

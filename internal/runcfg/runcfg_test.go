@@ -23,7 +23,7 @@ func TestParseMemory(t *testing.T) {
 	}
 }
 
-// The one reader of MemTotal (check, settings and the builder had a copy each).
+// The one reader of MemTotal.
 func TestMemTotal(t *testing.T) {
 	if n := parseMemTotal(strings.NewReader("MemFree: 1 kB\nMemTotal:       32617348 kB\n")); n != 32617348<<10 {
 		t.Errorf("MemTotal %d", n)
@@ -123,10 +123,9 @@ func TestSSHConfigOpenAliasNoAgent(t *testing.T) {
 	}
 }
 
-// root.NAME.vmchamp: root, the root key alone, never the agent, the machine's
-// route; ssh takes those values also against a "Host *" in the user's
-// config that forwards the agent and names other keys. No root key: no
-// root.NAME.vmchamp.
+// root.NAME.vmchamp: root, the root key alone, never the agent, also
+// against a user's "Host *" that forwards the agent and names other keys.
+// No root key: no root alias.
 func TestSSHConfigRootAlias(t *testing.T) {
 	if RootAlias("proj") != "root.proj.vmchamp" {
 		t.Errorf("RootAlias = %q", RootAlias("proj"))
@@ -182,10 +181,8 @@ func TestSSHConfigRootAlias(t *testing.T) {
 	}
 }
 
-// X11: no entry forwards it by itself, not even against a "Host *" that
-// does; NAME leaves it to the command line, where -X is untrusted (also
-// against a system config with ForwardX11Trusted yes, as Debian's) and
-// -Y trusted.
+// X11: no entry forwards it, even against a "Host *" that does; -X stays
+// untrusted (even with Debian's ForwardX11Trusted yes), -Y trusted.
 func TestSSHConfigX11(t *testing.T) {
 	if _, err := exec.LookPath("ssh"); err != nil {
 		t.Skip("no ssh")

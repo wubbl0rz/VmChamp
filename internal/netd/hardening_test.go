@@ -130,9 +130,8 @@ func TestTCPBudget(t *testing.T) {
 }
 
 // TestStalledFlowsMemory: guest flows whose far end accepts but never
-// reads pin a bounded amount of netd's memory: before, gVisor's
-// receive buffer grew to 8 MiB each (~4 MiB of heap per flow measured,
-// GiBs at maxTCP) (NETD-4).
+// reads pin a bounded amount of netd's memory, not gVisor's receive
+// buffer grown to 8 MiB each (GiBs at maxTCP) (NETD-4).
 func TestStalledFlowsMemory(t *testing.T) {
 	const n = 64
 	setVar(t, &limits.tcpMem, 8<<20)
@@ -199,7 +198,7 @@ func TestStalledFlowsMemory(t *testing.T) {
 	grew := int64(after.HeapAlloc) - int64(before.HeapAlloc)
 	t.Logf("%d stalled flows: guest wrote %d MiB; heap +%d MiB (both stacks), %d KiB/flow", n, sent>>20, grew>>20, grew/n>>10)
 	// The budget, the least for each flow past it, gVisor's overhead
-	// and the guest's own side; before: ~260 MiB.
+	// and the guest's own side; unbounded it was ~260 MiB.
 	if grew > 48<<20 {
 		t.Errorf("%d stalled flows pin %d MiB of heap", n, grew>>20)
 	}
@@ -420,8 +419,8 @@ func TestDNSTCPConnsCapped(t *testing.T) {
 }
 
 // TestUnspecifiedDst: no flow to 0.0.0.0/8, whatever the mode or rules
-// say: Linux takes 0.0.0.0 for the host itself. TCP and UDP never get
-// to a forwarder (gVisor drops them), a ping did (NETD-8).
+// say: Linux takes 0.0.0.0 for the host itself. gVisor drops TCP and UDP
+// to it before a forwarder, but not pings (NETD-8).
 func TestUnspecifiedDst(t *testing.T) {
 	t.Parallel()
 	ports := NewPorts(t.TempDir())

@@ -18,14 +18,11 @@ type keptPort struct {
 	what     string
 }
 
-// KeptPorts are the host ports a forward may not take (docs: the
-// vmchamp-forward help, docs/dev/host-trust.md). The service's own
-// clients connect to them on localhost without asking: databases and
-// queues, the container engines' APIs, cluster APIs, local AI servers,
-// debuggers and browsers' remote debugging, proxies, X11 and VNC
-// displays, Jupyter. The Podman API has no TCP port of its own (a unix
-// socket, as Docker's usually). Common web dev ports (3000, 5173, 8000,
-// 8080, …)
+// KeptPorts are the host ports a forward may not take (documented in the
+// vmchamp-forward help and docs/dev/host-trust.md): their clients connect
+// on localhost without asking (databases, queues, engine and cluster APIs,
+// local AI servers, debuggers, proxies, X11, VNC, Jupyter). Podman's API
+// is a unix socket only. Common web dev ports (3000, 5173, 8000, 8080, …)
 // stay free: forwarding to them is what vmchamp-forward is for.
 var KeptPorts = []keptPort{
 	{1080, 1080, "SOCKS proxy"},
@@ -86,8 +83,8 @@ func keptFor(port int) string {
 	return ""
 }
 
-// KeptPortsText lists KeptPorts for a help text: "1080 (SOCKS proxy),
-// 2375-2377 (the Docker API), …".
+// KeptPortsText lists KeptPorts for a help text: "1080, 1234, …,
+// 2375-2377, …".
 func KeptPortsText() string {
 	var b strings.Builder
 	for i, k := range KeptPorts {

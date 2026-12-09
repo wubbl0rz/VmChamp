@@ -1,21 +1,14 @@
 package guest
 
-// vmchamp internal guest install: installs features (docker, build, mise, …),
-// as root, when vmchamp builds a machine's feature layer (plan's
-// LayerScript; the setting features=, vmchamp setup), with the distro's
-// own package manager, directly: apt-get, dnf or pacman, systemctl,
-// groupadd and usermod. Nothing in the machine runs it: features come
-// only from the setting. Features only: a package is the distro's
-// package manager's business (in the machine or a feature of the
-// user's), this is no second package manager.
+// vmchamp internal guest install: installs features as root when vmchamp
+// builds a machine's feature layer, with the distro's own package manager.
+// Features only: plain packages are the package manager's business, this
+// is no second package manager.
 //
-// A feature is a small manifest of ours (features/*.toml) or the
-// user's, in TOML: the packages per distro (a dnf group as @id), repositories
-// with a pinned key, repositories to enable, services, groups the user
-// joins, an optional script. What a distro needs is picked by the
-// precedence of Target.Keys. Install checks before it changes anything,
-// so a second run with nothing missing takes no time, and records what
-// it applied (AppliedFile).
+// A feature is a TOML manifest (features/*.toml or the user's): packages
+// per distro, repositories with a pinned key, services, groups, an
+// optional script, picked by the precedence of Target.Keys. Install checks
+// before it changes anything, so a rerun with nothing missing is a no-op.
 
 import (
 	"bufio"
@@ -39,12 +32,9 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 )
 
-// EngineVersion is the revision of how Install applies a feature (its
-// steps, the files it writes): with the manifests' hashes, what a cached
-// layer of features would be keyed on. 2: a script of a less specific
-// key goes with the packages of a more specific one. 3: features only
-// (no package names), ID_LIKE's nearest relative only, no repository
-// added for a feature whose packages are all there.
+// EngineVersion is the revision of how Install applies a feature; with the
+// manifests' hashes, a cached feature layer is keyed on it. Bump it when
+// the steps or the files written change.
 const EngineVersion = 3
 
 //go:embed features/*.toml
@@ -97,10 +87,8 @@ type Feature struct {
 	// Not in Hash either: the host checks it, nothing installs it.
 	Requires *Requires `json:"requires,omitempty" toml:"requires,omitempty"`
 
-	// Hash is the manifest's, for AppliedFile and a cache key: of what
-	// it means (its values, as JSON), so a change of its comments or
-	// layout builds no new layer; without Filter and Requires, which
-	// nothing installs.
+	// Hash is of the manifest's values (as JSON, without Filter and
+	// Requires), so a change of comments or layout builds no new layer.
 	Hash string `json:"-" toml:"-"`
 	// User: the user's own feature (UserFeaturesDir), not a built-in.
 	User bool   `json:"-" toml:"-"`
@@ -165,31 +153,26 @@ func Catalog() (map[string]*Feature, error) {
 	return CatalogWith(b, u), nil
 }
 
-// UserFeaturesDir is where a machine has the user's own features, as
-// <name>.toml (without their comments: Canonical): vmchamp copies
-// them there from the host's ~/.config/vmchamp/features at every
-// start.
+// UserFeaturesDir is where vmchamp copies the user's features (Canonical)
+// from the host's ~/.config/vmchamp/features at every start.
 const UserFeaturesDir = "/etc/vmchamp/features"
 
-// MaxUserFeature is the largest manifest of a user's feature without
-// its comments (Canonical): they go into a machine on a command
-// line, all of them together.
+// MaxUserFeature caps a Canonical user manifest: all of them go into a
+// machine together on one command line.
 const MaxUserFeature = 16 << 10
 
-// MaxUserFile is the largest file of a user's feature, comments and
-// all.
+// MaxUserFile caps a user's feature file, comments included.
 const MaxUserFile = 64 << 10
 
 // Ext is the extension of a feature's file: <name>.toml.
 const Ext = ".toml"
 
-// MaxUserFeatures is how many of them there may be.
+// MaxUserFeatures caps the number of user features.
 const MaxUserFeatures = 32
 
-// LoadUserFeatures reads the user's features in dir (<name>.toml; no
-// dir: none), each checked as a built-in (ParseFeature). A name of
-// builtin is an error, not an override: a built-in's name means the same
-// feature in every machine, and the cache of installed features keys on it.
+// LoadUserFeatures reads and checks the user's features in dir (missing
+// dir: none). A built-in's name is an error, not an override: the feature
+// cache keys on names, so a name must mean the same feature everywhere.
 func LoadUserFeatures(dir string, builtin map[string]*Feature) (map[string]*Feature, error) {
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -259,10 +242,8 @@ func CatalogWith(builtin, user map[string]*Feature) map[string]*Feature {
 // a built-in.
 func (f *Feature) Raw() []byte { return f.raw }
 
-// ProbeSources is the source (Source.Name) each of names with sources
-// on t takes now, as Resolve would choose it in a machine that has none
-// of them yet: for the cache of installed features, on the host. An
-// error if a probe cannot tell.
+// ProbeSources is the Source.Name each of names would take on t in a fresh
+// machine, as Resolve chooses it: for the feature cache key, on the host.
 func ProbeSources(cat map[string]*Feature, names []string, t Target) (map[string]string, error) {
 	got := map[string]string{}
 	keys := t.Keys()
@@ -335,10 +316,9 @@ func BuiltinSource(name string) ([]byte, bool) {
 	return b, err == nil
 }
 
-// ParseFeature reads and checks a manifest (TOML): known keys only,
-// every name, URL and package against a narrow character set (they end
-// up in files and command lines), repositories https with the key's
-// full fingerprint.
+// ParseFeature reads and checks a manifest: known keys only, every name,
+// URL and package against a narrow character set (they end up in files
+// and command lines), repositories https with the key's full fingerprint.
 func ParseFeature(name string, b []byte) (*Feature, error) {
 	if !nameRE.MatchString(name) {
 		return nil, fmt.Errorf("feature name %q: want lower case letters, digits, . _ + -", name)
@@ -501,11 +481,9 @@ type Target struct {
 	Network                 string // the network mode, if recorded: filtered needs the network rules
 }
 
-// Keys are the manifest keys that match t, the most specific first. Of
-// ID_LIKE only the first, the nearest relative, counts: the EL distros
-// say "rhel centos fedora", and Fedora's packages are not theirs (a
-// feature without an entry for rhel is an error there, not Fedora's
-// names on AlmaLinux).
+// Keys are the manifest keys that match t, the most specific first. Only
+// ID_LIKE's first entry counts: EL distros say "rhel centos fedora", and
+// Fedora's package names must not be used on AlmaLinux.
 func (t Target) Keys() []string {
 	var k []string
 	if t.VersionID != "" {
@@ -756,13 +734,10 @@ func (p *Plan) Hosts() []string {
 // InstallDir holds AppliedFile, the lock and the log of the last run.
 const InstallDir = "/var/lib/vmchamp/install"
 
-// AppliedFile records the features applied, for --list, a later run
-// and (later) layer caching.
+// AppliedFile records the features applied, for --list and a later run.
 const AppliedFile = InstallDir + "/applied.json"
 
-// Applied is the record in AppliedFile. A cached layer of features
-// would be keyed on the base, the feature names with their Hash, and
-// Engine.
+// Applied is the record in AppliedFile.
 type Applied struct {
 	Engine   int                       `json:"engine"` // EngineVersion of the last run
 	Distro   string                    `json:"distro"` // ID VERSION_ID
@@ -797,8 +772,7 @@ type InstallOptions struct {
 	Names  []string
 }
 
-// ParseInstallArgs reads `vmchamp internal guest install [--dry-run] [--user=u]
-// name…`.
+// ParseInstallArgs reads install's flags and feature names.
 func ParseInstallArgs(args []string) (InstallOptions, error) {
 	var o InstallOptions
 	for i := 0; i < len(args); i++ {

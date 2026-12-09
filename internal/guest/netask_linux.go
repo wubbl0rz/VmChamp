@@ -18,10 +18,9 @@ import (
 // netWait is how long askBridge waits for the host's answer.
 var netWait = 12 * time.Second
 
-// askBridge sends a net request (bridge.NetRules, ...) to the host's
-// bridge as vmchamp-open does: a line into the FIFO of vmchamp-open
-// --serve, the answer from a FIFO of its own, r.<pid>. It never waits
-// for a bridge that is not there: ErrNoBridge at once.
+// askBridge sends a net request to the host's bridge as vmchamp-open does:
+// a line into --serve's FIFO, the answer from a FIFO of its own. Without
+// a bridge it fails at once with ErrNoBridge.
 func askBridge(what, proto, target string) (string, error) {
 	dir, err := bridgeDir()
 	if err != nil {
@@ -101,9 +100,9 @@ func netAnswer(l, id string) (string, error) {
 	return "", errors.New("the host gave no answer of the form")
 }
 
-// bridgeDir is the dir of --serve's FIFO, $XDG_RUNTIME_DIR/vmchamp
-// (else /run/user/<uid>/vmchamp): a dir of whoever asks, mode 0700, no
-// symlink, with the FIFO in it; else ErrNoBridge.
+// bridgeDir is the dir of --serve's FIFO under the runtime dir: it must be
+// the caller's, mode 0700, no symlink, with the FIFO in it; else
+// ErrNoBridge.
 func bridgeDir() (string, error) {
 	uid := os.Geteuid()
 	rt := os.Getenv("XDG_RUNTIME_DIR")

@@ -128,7 +128,7 @@ func TestBlockedNone(t *testing.T) {
 	if _, _, err := FollowBlocked(ctx, ctl); err == nil {
 		t.Error("follow without a record")
 	}
-	// The forwards' commands go on as before.
+	// The forwards' commands still work.
 	if _, err := Control(ctx, ctl, "list"); err != nil {
 		t.Error(err)
 	}

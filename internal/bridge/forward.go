@@ -126,8 +126,8 @@ func (s *server) startForwards(fwds []Fwd) error {
 			}
 		}
 	}
-	// ssh would only say so in its log; ExitOnForwardFailure still
-	// catches who takes it in between.
+	// Checked here, as ssh would only say so in its log;
+	// ExitOnForwardFailure still catches a port taken in between.
 	for i, fw := range todo {
 		if what := keptFor(fw.HostPort); what != "" {
 			s.log.requestf("not forwarding %d to localhost:%d: kept for %s", fw.Port, fw.HostPort, what)
@@ -259,10 +259,9 @@ func (s *server) launch(fw Fwd, release func()) (*forward, error) {
 }
 
 // hostPortFree tells whether port is free on the host's loopback, IPv4
-// and IPv6: a service on [::1] alone (whose clients of localhost may
-// fall back to 127.0.0.1) keeps its port too, not handed to the machine
-// to take its clients' passwords. A host without IPv6 has no [::1] to
-// guard.
+// and IPv6: a service on [::1] alone (whose localhost clients may fall
+// back to 127.0.0.1) keeps its port too, else the machine could take its
+// clients' passwords. A host without IPv6 has no [::1] to guard.
 func hostPortFree(port int) error {
 	for _, ip := range []string{"127.0.0.1", "::1"} {
 		ln, err := net.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(port)))

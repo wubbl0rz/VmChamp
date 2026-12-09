@@ -13,13 +13,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// The variants of docs/dev/variants.md that stay and had no live test:
-// VMCHAMP_DIR (row 45), virtiofsd_sandbox=confine (row 31), one project
-// with two engines side by side (row 10) and vmchamp in a container on
-// the host's engine (docker-outside-of-docker, row 7's exception).
+// Live tests of docs/dev/variants.md rows: VMCHAMP_DIR (45),
+// virtiofsd_sandbox=confine (31), two engines (10), docker-outside-of-docker (7a).
 
-// containerBackend skips t unless backend b is in the run and its engine
-// answers.
+// containerBackend skips t unless backend b is in the run and its engine answers.
 func containerBackend(t *testing.T, b string) {
 	t.Helper()
 	if !slices.Contains(cfg.backends, b) {
@@ -36,8 +33,7 @@ func (m *machine) setEnv(k, v string) {
 	m.env = append(env, k+"="+v)
 }
 
-// moveSettings puts m's settings file into the config dir cfgDir (the
-// one vmchamp reads with m's environment) instead of the run's.
+// moveSettings moves m's settings file into cfgDir (the one m's environment reads).
 func (m *machine) moveSettings(t *testing.T, cfgDir string) string {
 	t.Helper()
 	b, err := os.ReadFile(m.settingsFile())
@@ -57,9 +53,8 @@ func (m *machine) moveSettings(t *testing.T, cfgDir string) string {
 	return f
 }
 
-// TestVmchampDir: with VMCHAMP_DIR a container machine's settings, its
-// home and its cached files are all under that dir, none in the XDG dirs
-// (which stay for other programs), and rm removes them there.
+// TestVmchampDir: with VMCHAMP_DIR a machine's settings, home and cache are
+// all under it, none in the XDG dirs, and rm removes them there.
 func TestVmchampDir(t *testing.T) {
 	containerBackend(t, "docker")
 	m := newMachine(t, machineOpts{backend: "docker", distro: plan.Debian, role: "vdir"})
@@ -102,9 +97,8 @@ func TestVmchampDir(t *testing.T) {
 	}
 }
 
-// TestTwoEngines: one project's machine on rootless Podman while
-// DOCKER_HOST names Docker (both engines side by side): every command
-// uses the engine the settings record and says so once; ls lists it;
+// TestTwoEngines: a machine on rootless Podman while DOCKER_HOST names
+// Docker: every command uses the recorded engine and notes it once;
 // Docker never gets a container of it.
 func TestTwoEngines(t *testing.T) {
 	containerBackend(t, "docker")
@@ -115,8 +109,7 @@ func TestTwoEngines(t *testing.T) {
 		t.Fatalf("settings do not record the engine (want podman at %s):\n%s", cfg.podmanURL, indent(text))
 	}
 	docker := []string{"DOCKER_HOST=" + cfg.dockerURL}
-	// The note that $DOCKER_HOST is not the machine's engine: named by
-	// both engines' addresses (its wording: cmd/vmchamp/engines_test.go).
+	// The $DOCKER_HOST note (wording: cmd/vmchamp/engines_test.go).
 	noted := func(out string) bool { return hasWords(out, "$DOCKER_HOST", cfg.dockerURL, cfg.podmanURL) }
 	notOnDocker := func(when string) {
 		t.Helper()
@@ -155,11 +148,9 @@ func TestTwoEngines(t *testing.T) {
 	}
 }
 
-// TestVirtiofsdConfine: with virtiofsd_sandbox=confine (vmchamp self config)
-// a vm machine starts, its virtiofsd runs confined (no_new_privs, in
-// this user and mount namespace: no namespace sandbox of its own),
-// /work is shared both ways, and status says it is the weaker sandbox.
-// The config is the machine's own (a config dir of its own).
+// TestVirtiofsdConfine: with virtiofsd_sandbox=confine virtiofsd runs
+// confined (no_new_privs, no namespace sandbox of its own), /work is shared
+// both ways, and status says it is the weaker sandbox. Own config dir.
 func TestVirtiofsdConfine(t *testing.T) {
 	if !slices.Contains(cfg.backends, "vm") {
 		t.Skipf("vm is not in %s", envBackends)
@@ -206,13 +197,10 @@ func TestVirtiofsdConfine(t *testing.T) {
 	}
 }
 
-// TestDockerOutsideOfDocker: vmchamp in a container of its own on the
-// host's Docker socket (a dev container's docker-outside-of-docker).
-// The engine says the host's name, not the container's, so it counts as
-// elsewhere, on the same kernel: status says start checks it; start
-// refuses before any build when the engine does not see vmchamp's data
-// dir at the same path, and runs the machine when the container has the
-// run's dirs at the same paths as the host.
+// TestDockerOutsideOfDocker: vmchamp in a dev container on the host's Docker
+// socket. start refuses before any build if the engine does not see
+// vmchamp's data dir at the same path, and works when the run's dirs are
+// mounted at the host's paths.
 func TestDockerOutsideOfDocker(t *testing.T) {
 	containerBackend(t, "docker")
 	img := hostBoxImage(t)
@@ -221,13 +209,11 @@ func TestDockerOutsideOfDocker(t *testing.T) {
 		m := newMachine(t, machineOpts{backend: "docker", distro: plan.Debian, role: "dooda"})
 		// vmchamp's data dir is the dev container's own.
 		b := newBox(t, m, img, boxOpts{engine: true, devHost: "devcontainer", own: []string{live.data}})
-		// The engine's part is the host's, a note: self status --verbose.
 		js, _ := b.exec(t, cmdTimeout, "sh", "-c", live.bin+" unattended self status 2>/dev/null")
 		if it, ok := parseSelfReport(t, js).item("container machines"); !ok || it.Status != "info" {
 			t.Errorf("unattended self status in the dev container: container machines %+v (found %v), want info (the engine elsewhere)", it, ok)
 		}
-		// Refused, naming the dir the engine does not see; no container
-		// (below).
+		// Refused naming the dir the engine does not see.
 		out, err := b.run(t, cmdTimeout, "start", "--detach")
 		wantRefused(t, "start without the data dir shared", out, err, filepath.Join(live.data, "vmchamp", "home"))
 		if got, _ := engineCmd("docker", time.Minute, "ps", "-a", "-q", "--filter", "name=^"+m.vmName()+"$"); got != "" {

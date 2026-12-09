@@ -169,15 +169,12 @@ func Rate(bps float64) string {
 	return fmt.Sprintf("%.1f MB/s", bps/1000/1000)
 }
 
-// Logo prints the vmchamp banner, for the overview of the help. It is
-// skipped when output is not a terminal. The cup (Cup, as in the
-// machine's greeting) runs a line a step through the logo's gradient,
-// the name through it slanted (LogoStops: the colours of the cat in
-// the README).
-// Cup is vmchamp's cup with a 1, a line each: the banner's and the
-// machine's greeting's (fastfetch) logo.
+// Cup is vmchamp's cup logo, a line each: the banner's and the machine's
+// greeting's (fastfetch).
 var Cup = []string{"┌─────┐", "╰╮ 1 ╭╯", " ╰─┬─╯", "  ═╧═"}
 
+// Logo prints the vmchamp banner for the help overview, only in color:
+// the cup and the name in the logo's gradient (LogoStops).
 func Logo(w io.Writer) {
 	if !color {
 		return

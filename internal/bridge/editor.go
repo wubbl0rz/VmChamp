@@ -54,15 +54,11 @@ func (e Editor) Args(prog, alias, path string) ([]string, error) {
 var Editors = []Editor{Zed, VSCode, Cursor, JetBrains}
 
 // Zed opens an ssh:// URL (zed-industries/zed, crates/cli/src/main.rs and
-// crates/zed/src/zed/open_listener.rs): the CLI passes an argument that
-// starts with "ssh://" on unchanged, as a URL, without path:line:col
-// parsing. Zed parses it with url::Url::parse, takes the host from it and
-// opens url.path(), percent-decoded once (urlencoding::decode); the query
-// (from '?') and the fragment (from '#') are not part of that path. So
-// every byte of path but '/' and the unreserved A-Za-z0-9-._~ is
-// percent-encoded: space, '#', '?', '%', ';', ':', non-ASCII (as its UTF-8
-// bytes) and the rest arrive as they were. The argument starts with
-// "ssh://", never with '-', so it cannot be taken for an option.
+// crates/zed/src/zed/open_listener.rs): the CLI passes it on unchanged,
+// without path:line:col parsing, and Zed opens url.path() percent-decoded
+// once, without query ('?') or fragment ('#'). So every byte of path but
+// '/' and the unreserved A-Za-z0-9-._~ is percent-encoded and arrives as
+// it was. Starting with "ssh://", it is never taken for an option.
 var Zed = Editor{
 	Name: "zed", Command: "vmchamp-zed",
 	Needs: "zed or zeditor (Arch and others) on PATH, or ~/.local/bin/zed",

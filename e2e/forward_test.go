@@ -15,14 +15,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
-// forwardComp runs vmchamp-forward's bash completion in m for line (as
-// typed, cursor at its end), as bash-completion loads it: its words,
-// sorted.
+// forwardComp runs vmchamp-forward's bash completion in m for line (cursor
+// at its end) and returns the offered words, sorted.
 func forwardComp(t *testing.T, m *machine, line string) []string {
 	t.Helper()
-	// A reply line each; after --stop, with more than one, each is
-	// described ("<hostport>  (to the machine's port <port>)", a list
-	// bash shows, never inserts): the word is its first field.
+	// After --stop with several candidates each reply carries a
+	// description (shown, never inserted): the word is the first field.
 	var w []string
 	for _, l := range forwardCompLines(t, m, line) {
 		w = append(w, strings.Fields(l)[0])
@@ -66,8 +64,8 @@ func hostFree(t *testing.T) string {
 	return strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
 }
 
-// reach dials the host's localhost:port: the line the machine's server
-// answers, "" if nothing does.
+// reach dials the host's 127.0.0.1:port and returns the server's first
+// line, "" if nothing answers.
 func reach(port string) string {
 	c, err := net.DialTimeout("tcp", "127.0.0.1:"+port, 3*time.Second)
 	if err != nil {
@@ -79,10 +77,10 @@ func reach(port string) string {
 	return strings.TrimSpace(l)
 }
 
-// portForwards: two forwards in one vmchamp-forward reach the machine's
-// servers from the host; a taken host port among them forwards none;
-// --stop ends two at once; the completion offers the listening ports
-// not forwarded yet, and after --stop the forwarded host ports.
+// portForwards: one vmchamp-forward sets up two forwards; a taken host
+// port among them forwards none; --stop ends two at once; completion
+// offers listening ports not yet forwarded, and after --stop the
+// forwarded host ports.
 func portForwards(t *testing.T, m *machine) {
 	out, err := m.ssh(t, sshTimeout, `nohup /work/probe serve 600 8080 1234 </dev/null >/tmp/serve.out 2>&1 &
 echo $! >/tmp/serve.pid
@@ -103,9 +101,8 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 	defer taken.Close()
 	ht := strconv.Itoa(taken.Addr().(*net.TCPAddr).Port)
 
-	// All or none: h3 is free, ht taken: nothing forwarded.
+	// All or none: h3 is free but ht taken, so nothing is forwarded.
 	out, err = m.ssh(t, sshTimeout, "vmchamp-forward "+h3+":8080 "+ht+":1234")
-	// Refused (exit 1) naming the taken port; h3 below not forwarded.
 	wantFailed(t, "forward with a taken port", out, err, 1, "localhost:"+ht, "taken")
 	if l := reach(h3); l != "" {
 		t.Errorf("localhost:%s forwarded (%q), though one of its request was taken", h3, l)
@@ -135,7 +132,7 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 	if got := forwardComp(t, m, "vmchamp-forward --stop "); !slices.Equal(got, hs) {
 		t.Errorf("completion of --stop: %q, want %q", got, hs)
 	}
-	// Two fit: each described with the machine's port it reaches.
+	// Several candidates: each described with the machine's port.
 	lines := forwardCompLines(t, m, "vmchamp-forward --stop ")
 	for _, w := range [][2]string{{h1, "8080"}, {h2, "1234"}} {
 		if !slices.ContainsFunc(lines, func(l string) bool {

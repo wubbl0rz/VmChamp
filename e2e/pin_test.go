@@ -16,23 +16,16 @@ import (
 	"time"
 )
 
-// TestPinAudit: audit fix pack 6, part B, live on vm and docker (the
-// first distro), one machine each, its project reached through a
-// symlink of the user's:
+// TestPinAudit: live on vm and docker, the project reached through a
+// user symlink:
 //
-//   - VM-F3: the machine's ssh host key is the one vmchamp made and
-//     pinned: the entry says StrictHostKeyChecking yes with the
-//     machine's own known_hosts (0600), whose key is the machine's.
-//     Root in the machine swaps its host key: ssh NAME.vmchamp is refused
-//     ("Host key verification failed"), and on vm so is vmchamp's own
-//     ssh (start's setup: "another ssh host key"); a vm's next boot
-//     puts the pinned key back. A machine made anew (rm, start) has a
-//     new key, which ssh takes without a prompt.
-//   - The project dir through an O_NOFOLLOW dir fd (fix pack 3's
-//     later): a project reached through the user's own symlink works
-//     (/work is the real dir); a part of the recorded real path swapped
-//     for a symlink between starts is refused, as is the user's link
-//     leading elsewhere, before anything boots; put back, it starts.
+//   - VM-F3: the ssh host key is pinned (StrictHostKeyChecking yes, own
+//     known_hosts 0600). If root in the machine swaps it, ssh NAME.vmchamp
+//     is refused, on vm vmchamp's own ssh too; the next vm boot restores
+//     the pinned key. A machine made anew gets a new key without a prompt.
+//   - Project dir via an O_NOFOLLOW dir fd: the user's own symlink works;
+//     a recorded real path part swapped for a symlink, or the user's link
+//     pointing elsewhere, is refused before boot; put back, it starts.
 func TestPinAudit(t *testing.T) {
 	for _, b := range []string{"vm", "docker"} {
 		t.Run(b, func(t *testing.T) {
@@ -53,8 +46,7 @@ func TestPinAudit(t *testing.T) {
 	}
 }
 
-// pinPaths: the project's real dir (realBase/<name>) and the user's link
-// to realBase (link), through which the project is reached.
+// pinPaths: the project's real base dir and the user's link to it.
 type pinPaths struct{ realBase, link, other string }
 
 func pinStory(t *testing.T, backend string) {
@@ -98,8 +90,7 @@ func pinStory(t *testing.T, backend string) {
 	})
 }
 
-// relocate makes m's project dir <realBase>/<name>, reached through the
-// user's link: <link>/<name>, link -> realBase.
+// relocate moves m's project to realBase/<name>, reached as link/<name>.
 func relocate(t *testing.T, m *machine, pp pinPaths) {
 	t.Helper()
 	os.Remove(m.settingsFile())
@@ -119,8 +110,7 @@ func relocate(t *testing.T, m *machine, pp pinPaths) {
 	}
 }
 
-// hostKeyPinned checks the entry pins the host key and the machine has
-// it; the pinned key (known_hosts' "ssh-ed25519 AAAA...").
+// hostKeyPinned checks the entry pins the machine's host key and returns it.
 func hostKeyPinned(t *testing.T, m *machine) string {
 	t.Helper()
 	known := filepath.Join(filepath.Dir(m.sshConf()), m.name+".known_hosts")
@@ -167,8 +157,7 @@ func hostKeySwapped(t *testing.T, m *machine, pinned string) {
 	if m.backend == "vm" {
 		// vmchamp's own ssh (setup over ssh as root).
 		out, err := m.run(t, startTimeout, "start", "--detach")
-		// Refused, naming the machine and the host key (the words:
-		// internal/engine/sshexec_test.go).
+		// Wording: internal/engine/sshexec_test.go.
 		wantRefused(t, "start on the swapped key", out, err, m.vmName(), "host key")
 		// The next boot brings the pinned key back.
 		m.must(t, cmdTimeout, "stop")
@@ -188,10 +177,9 @@ func hostKeySwapped(t *testing.T, m *machine, pinned string) {
 	}
 }
 
-// projectSwapped: between starts, a part of the recorded real path
-// swapped for a symlink (what a writer of realBase's parent could do),
-// and the user's own link leading elsewhere: start refuses before
-// anything boots; put back, it starts.
+// projectSwapped: a real path part swapped for a symlink between starts
+// (as a writer of realBase's parent could), or the user's link pointing
+// elsewhere: start refuses before boot; put back, it starts.
 func projectSwapped(t *testing.T, m *machine, pp pinPaths) {
 	m.must(t, cmdTimeout, "stop")
 	if err := os.MkdirAll(filepath.Join(pp.other, m.name), 0o755); err != nil {
@@ -200,9 +188,7 @@ func projectSwapped(t *testing.T, m *machine, pp pinPaths) {
 	refused := func(what string) {
 		t.Helper()
 		out, err := m.run(t, startTimeout, "start", "--detach")
-		// Refused, naming where the path leads now and how to start
-		// anew (the words: cmd/vmchamp/projectreal_test.go); the
-		// stopped machine stays stopped.
+		// Wording: cmd/vmchamp/projectreal_test.go.
 		wantRefused(t, what+": start", out, err, filepath.Join(pp.other, m.name), "vmchamp rm "+m.name)
 		if st := m.statusJSON(t); st.State != "stopped" {
 			t.Errorf("%s: start went on: the machine is %q", what, st.State)
@@ -236,8 +222,7 @@ func projectSwapped(t *testing.T, m *machine, pp pinPaths) {
 	}
 }
 
-// keyOf is what names the files of the project name in dir (as
-// newMachine's).
+// keyOf is the file key of project name in dir, as newMachine computes it.
 func keyOf(name, dir string) string {
 	sum := sha256.Sum256([]byte(dir))
 	return name + "-" + hex.EncodeToString(sum[:4])

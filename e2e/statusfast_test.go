@@ -15,17 +15,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// statusBound is how long status may take with a running machine: a
-// generous bound (it takes about 0.3 s, the isolation probe in the
-// machine included); the times are logged.
+// statusBound is a generous bound on status with a running machine (~0.3s typical).
 const statusBound = 3 * time.Second
 
-// TestStatusFast: status with a running machine (each backend of the
-// run: a vm in network closed, its isolation probed; a container in
-// filtered, its rules read) is fast and shows only the project: no
-// other machine, no leftovers, no storage or tool lines; self status
-// has the host's part (every section, also outside a project), and its
-// JSON form under unattended.
+// TestStatusFast: status with a running machine (vm closed, container
+// filtered) is fast and shows only the project; self status has the
+// host's part, also outside a project, and in JSON under unattended.
 func TestStatusFast(t *testing.T) {
 	var backends []string
 	for _, b := range cfg.backends {
@@ -66,11 +61,8 @@ func TestStatusFast(t *testing.T) {
 				if times[1] > statusBound {
 					t.Errorf("status took %v (median), want under %v", times[1], statusBound)
 				}
-				// What it shows, by keywords: the state, the distro, the
-				// image, and the network's line (vm closed: the isolation
-				// probed, which a leak makes an error; a container in
-				// filtered: its rules). The words: cmd/vmchamp's tests
-				// (isolate_test.go, status's).
+				// Keywords only (wording: cmd/vmchamp's tests). In closed a
+				// leak would make the isolation line an error.
 				if !hasWords(out, m.name, "running", "image") || !regexp.MustCompile(`\bDebian \d+`).MatchString(out) {
 					t.Errorf("status lacks the machine running, its distro or image:\n%s", indent(out))
 				}
@@ -95,9 +87,7 @@ func TestStatusFast(t *testing.T) {
 				t0 := time.Now()
 				out, err := m.run(t, cmdTimeout, "self", "status", "--verbose")
 				t.Logf("%s self status --verbose: %v", b, time.Since(t0).Round(time.Millisecond))
-				// It may find problems of the host (exit 1): its report is there.
-				// Its sections by their titles (keywords), the machine
-				// among the machines.
+				// Exit may be 1 for host problems; the report is there.
 				if !hasWords(out, "vmchamp", "host", "machines", m.name) {
 					t.Errorf("self status --verbose lacks a section or %s: %v\n%s", m.name, err, indent(out))
 				}

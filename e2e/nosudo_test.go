@@ -11,20 +11,13 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestNoSudo is setting sudo=false on each backend (Debian): the feature
-// docker is refused (group docker is root); with a user's feature the
-// machine starts, and the user has no way to root: sudo fails, su
-// takes no password (root's is "*"), no setuid or setgid program is
-// left but plan.SetuidKeep's, the user is in none of the root groups,
-// no sudoers file of vmchamp's is left; vmchamp-info says sudo no and
-// lists the features available via setup; ssh root.NAME.vmchamp is root; a
-// container runs with no_new_privs. Then the feature podman too (a new
-// machine): its fusermount3 loses the setuid bit as well, newuidmap
-// keeps what it needs, and a container allows user namespaces and
-// setuid helpers (podman unshare works, but on a rootless engine).
-// Then sudo=true again: a new machine (in a terminal, yes to the
-// replace question) where sudo works.
-// The backends at once.
+// TestNoSudo: sudo=false on each backend (Debian). Feature docker is
+// refused (group docker is root). Otherwise the user has no way to root:
+// sudo fails, su takes no password (root's is "*"), no setuid/setgid
+// program but plan.SetuidKeep's, no root group, no vmchamp sudoers file;
+// a container runs with no_new_privs; ssh root.NAME.vmchamp is still root.
+// With podman, fusermount3 loses setuid too and newuidmap keeps what it
+// needs (refused on a rootless engine). sudo=true again replaces the machine.
 func TestNoSudo(t *testing.T) {
 	userFeatureFile(t, "nstree", "summary = \"tree\"\npackages = { default = [\"tree\"] }\n")
 	for _, b := range []string{"vm", "docker", "podman"} {
@@ -51,8 +44,7 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	m.setSetting(t, "features", "docker")
 	t0 := time.Now()
 	out, err := m.run(t, cmdTimeout, "start", "--detach")
-	// Refused naming the feature and its group (the words:
-	// internal/settings/sudo_test.go), and no machine made.
+	// Wording: internal/settings/sudo_test.go. No machine made.
 	wantRefused(t, "features=docker with sudo=false", out, err, "docker", "group docker")
 	if st := m.statusJSON(t); st.State != "none" {
 		t.Errorf("features=docker with sudo=false: the machine is %q, want none made", st.State)
@@ -77,7 +69,6 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 			t.Errorf("%s: %q gave\n%s\nwant %q", c.what, c.cmd, indent(got), c.want)
 		}
 	}
-	// What vmchamp-info says of it (its text: internal/guest's tests).
 	if in := m.infoJSON(t); in.Sudo || len(in.Available) == 0 {
 		t.Errorf("vmchamp-info --json: sudo %v, features available %q; want no sudo and some features", in.Sudo, in.Available)
 	}
@@ -92,8 +83,7 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 		t.Errorf("setuid programs left:\n%s", indent(out))
 	}
 	if b != "vm" {
-		// No setuid helper is needed: none raises anything; nor user
-		// namespaces.
+		// no_new_privs: setuid raises nothing, no user namespaces.
 		if got := m.sh(t, "grep NoNewPrivs /proc/self/status; unshare -Ur true 2>&1; echo exit=$?"); !strings.Contains(got, "NoNewPrivs:\t1") || !strings.Contains(got, "exit=1") {
 			t.Errorf("no_new_privs, user namespaces:\n%s", indent(got))
 		}
@@ -102,14 +92,12 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 		}
 	}
 
-	// A feature's setuid programs: podman brings fusermount3 (fuse3).
-	// On a rootless Podman engine start refuses it before any build
-	// (settings.NestedContainersMisfit).
+	// podman brings setuid fusermount3; a rootless Podman engine refuses
+	// it before any build (settings.NestedContainersMisfit).
 	m.setSetting(t, "features", "nstree,podman")
 	m.must(t, cmdTimeout, "stop")
 	if info, _ := engineCmd(b, 30*time.Second, "info", "--format", "{{json .SecurityOptions}}"); b != "vm" && strings.Contains(info, "rootless") {
-		// Refused naming the feature and the engine (the words:
-		// internal/settings/sudo_test.go); the machine stays stopped.
+		// Wording: internal/settings/sudo_test.go.
 		out, err := m.run(t, time.Minute, "start", "--detach")
 		wantRefused(t, "podman on a rootless engine", out, err, "podman", "rootless")
 		if st := m.statusJSON(t); st.State != "stopped" {
@@ -141,8 +129,7 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	// sudo again: a new machine, then sudo works.
 	m.setSetting(t, "sudo", "true")
 	m.must(t, cmdTimeout, "stop")
-	// Without a terminal start does not pick an answer: it refuses,
-	// naming --yes; the machine stays stopped, outdated by sudo.
+	// Without a terminal start refuses naming --yes.
 	out, err = m.run(t, startTimeout, "start", "--detach")
 	wantRefused(t, "start without a terminal, sudo changed", out, err, "--yes")
 	if st := m.statusJSON(t); st.State != "stopped" || !hasWords(strings.Join(st.Outdated, "\n"), "sudo") {
@@ -159,15 +146,13 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 	}
 }
 
-// setuidLeft lists the setuid and setgid programs on the machine's own
-// disk (not rootless Podman's storage) but plan.SetuidKeep's, then
-// "done": with sudo no there are none (no "left: " line).
+// setuidLeft lists setuid/setgid programs on the machine's own disk (not
+// Podman's storage) beyond plan.SetuidKeep as "left: " lines, then "done".
 const setuidLeft = `find / -xdev -path /var/lib/vmchamp-podman -prune -o -type f -perm /6000 -print 2>/dev/null | ` +
 	`grep -v -e dbus-daemon-launch-helper -e /usr/bin/ssh-agent -e /utempter/utempter -e /usr/bin/newuidmap -e /usr/bin/newgidmap | sed 's/^/left: /'; echo done`
 
-// termStart runs vmchamp args (start ...) in a terminal, answers yes to
-// the replace question, and leaves the ssh session start ends in; it
-// returns what the terminal showed.
+// termStart runs start in a terminal, answers yes to the replace question,
+// exits the ssh session and returns the screen.
 func termStart(t testing.TB, m *machine, args ...string) string {
 	t.Helper()
 	tm := m.startTerm(t, 30*time.Minute, args...)

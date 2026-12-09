@@ -19,28 +19,22 @@ type Row struct {
 	Note   func() string // dimmed after the value; nil: none
 	Help   string        // below the rows while the row is chosen
 	HelpFn func() string // Help computed when shown; takes the place of Help
-	// Move changes the value with ← (-1), → (+1) and space (0): it
-	// stops at the first and the last value, a yes/no row's ← is no, →
-	// yes and space the other, any other row's space is →. nil: no
-	// choice.
+	// Move changes the value with ← (-1), → (+1) and space (0), stopping
+	// at the ends; on a yes/no row space toggles, elsewhere it is →.
+	// nil: no choice.
 	Move func(d int)
 	// Set takes what is typed on the row, on Enter or ↑↓; nil: no typing.
 	Set func(typed string) error
-	// Hidden leaves the row out while it says so (another row's value
-	// makes it moot); nil: always shown.
+	// Hidden leaves the row out while true (another row makes it moot).
 	Hidden func() bool
-	// Locked shows the row dimmed and keeps it as it is while it returns
-	// why, which stands dimmed beside the value instead of Note: ←→ and
-	// typing do nothing there, ↑↓ still stop on it for its Help. nil or "":
-	// not locked.
+	// Locked, while it returns a reason, dims the row and shows the reason
+	// instead of Note; ←→ and typing do nothing, ↑↓ still stop for Help.
 	Locked func() string
-	// Sub makes the row the way into a menu of rows of its own, for
-	// more than fit among the others (the features): → or space opens
-	// it, Enter or Esc there goes back. Move is not used then; Value
-	// and Note sum Sub up.
+	// Sub makes the row open a menu of its own rows (the features): → or
+	// space opens it, Enter or Esc goes back. Move is unused; Value and
+	// Note summarise Sub.
 	Sub []Row
-	// Heading makes the row a heading of the rows below it (in a Sub):
-	// it is never chosen, nothing else of it is used.
+	// Heading makes the row a heading in a Sub, never chosen.
 	Heading string
 }
 
@@ -55,12 +49,9 @@ func (r *Row) locked() string {
 }
 
 // Form shows rows on w, a terminal, and lets them change until Enter: ↑↓
-// choose a row, ←→ change it, typing enters a value of its own (Esc drops
-// it); → on a row with a Sub opens its menu, where the rows change the
-// same way and Enter or Esc goes back. Rows more than the terminal has
-// lines for scroll. The rows stay on w as they are at the end. Ctrl+C
-// (ctx done) ends it with ctx's error. Keys come from r's buffer first,
-// then from stdin.
+// choose, ←→ change, typing sets a value (Esc drops it), → opens a Sub.
+// The final rows stay on w. Ctrl+C (ctx done) returns ctx's error. Keys
+// come from r's buffer first, then from stdin.
 func Form(ctx context.Context, r *bufio.Reader, w io.Writer, rows []Row) error {
 	fd := int(os.Stdin.Fd())
 	old, err := unix.IoctlGetTermios(fd, getTermios)
@@ -244,9 +235,8 @@ func (f *form) frame(final bool) []string {
 		m = f.sub
 		head = []string{"  " + paint(bold, f.main.rows[f.main.sel].Label+" ›"), ""}
 	}
-	// The labels' column; in a Sub, a list of like rows, the values' too,
-	// as wide as the widest with its ‹ ›, so that the notes all start in
-	// one column (the form's own values differ too much for that).
+	// In a Sub (like rows) the values get a column too, so the notes line
+	// up; the main form's values differ too much for that.
 	lw, vw := 10, 0
 	for _, r := range m.rows {
 		lw = max(lw, utf8.RuneCountInString(r.Label))

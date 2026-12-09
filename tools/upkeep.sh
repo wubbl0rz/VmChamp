@@ -555,10 +555,9 @@ check_pinned_image() {
 	fi
 }
 
-# check_apk BRANCH (3.24) [SECTION]: the Alpine packages recorded in the
-# versions file (only those under "# SECTION" when given) against the
-# branch's index now. Alpine keeps only the newest build,
-# so a newer one breaks the recorded build: rebuild with VMASSETS_UPDATE=1.
+# check_apk BRANCH (3.24) [SECTION]: the recorded Alpine packages (only
+# SECTION's, if given) against the branch's index now. Alpine keeps only
+# the newest build, so a newer one breaks the recorded build.
 check_apk() {
 	local br=$1 sec=${2:-} idx=$W/dl/apkindex-$1.txt r
 	: >"$idx"
@@ -641,11 +640,10 @@ rustsec_db() {
 	fi
 }
 
-# audit_json LOCK: cargo audit's JSON report of the Cargo.lock LOCK
-# against $W/advisory-db, offline (rustsec_db fetched it), without the
-# yanked check (it would ask crates.io). cargo audit exits 1 when it
-# finds something: only no JSON is a failure (its stderr in
-# $W/cargo-audit/err.txt). CARGO_HOME in the work dir: nothing in ~/.cargo.
+# audit_json LOCK: cargo audit's JSON report of LOCK, offline against
+# $W/advisory-db, without the yanked check (it would ask crates.io).
+# cargo audit exits 1 on findings, so only missing JSON is a failure.
+# CARGO_HOME in the work dir keeps ~/.cargo untouched.
 audit_json() {
 	local dir=$W/cargo-audit out
 	mkdir -p "$dir/.cargo"
@@ -772,10 +770,9 @@ cargo_audit() {
 	[ ${#maint[@]} -gt 8 ] && detail "… and $((${#maint[@]} - 8)) more"
 }
 
-# advisory_locks: "LABEL<TAB>LOCK<TAB>ROOT" of the two Rust builds;
-# vhost-device's lock is its workspace's, so only what
-# vhost-device-vsock depends on counts. A lock that cannot be had: a
-# line "-<TAB>WHAT".
+# advisory_locks: "LABEL<TAB>LOCK<TAB>ROOT" of the two Rust builds
+# (vhost-device's lock covers its whole workspace, so ROOT narrows it);
+# "-<TAB>WHAT" for a missing lock.
 advisory_locks() {
 	local lock
 	if lock=$(cargo_lock virtiofsd); then

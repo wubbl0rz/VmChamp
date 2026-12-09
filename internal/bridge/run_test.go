@@ -381,14 +381,11 @@ func TestRunReconnect(t *testing.T) {
 	}
 }
 
-// A machine rebooted inside ends Run with ErrRebooted, however the
-// sessions went: the first session's boot goes along to the later ones,
-// and one in a new boot serves nothing, whether --serve says "rebooted"
-// or (ignoring the boot passed) "ready" in another boot. One that
-// stopped answering in between is waited for, and reconnected to with
-// the backoff going on: a machine could keep its sshd quiet a moment
-// after each short session and so have the bridge reconnect at once
-// (audit B6).
+// A reboot inside ends Run with ErrRebooted: a session in a new boot
+// serves nothing, whether --serve says "rebooted" or (ignoring the boot
+// passed) "ready" in another boot. A machine that stopped answering in
+// between does not reset the backoff, else a quiet sshd after each short
+// session would make the bridge reconnect at once (audit B6).
 func TestRunReboot(t *testing.T) {
 	const other = "11111111-2222-3333-4444-555555555555"
 	defer func(a, b, p time.Duration) { backoffMin, backoffMax, answerPoll = a, b, p }(backoffMin, backoffMax, answerPoll)
@@ -468,12 +465,10 @@ func TestRunNoAnswer(t *testing.T) {
 	}
 }
 
-// A machine state the engine cannot tell (a timeout, an error) is not
-// "stopped": Run asks again, with backoff, and goes on with what the
-// engine says once it answers, whichever way; only a state unknown for
-// StateWait ends it, with ErrNoState. "e": an error, "r": running, "s":
-// stopped (a container still stopping for its reboot says "r", then
-// "s"). The ssh session ends at once each time.
+// An unknown machine state (engine timeout or error) is not "stopped":
+// Run asks again with backoff and follows the engine once it answers;
+// only StateWait of not knowing ends it, with ErrNoState. "e": error,
+// "r": running, "s": stopped. The ssh session ends at once each time.
 func TestRunStateUnknown(t *testing.T) {
 	defer func(a, b, p, w, m time.Duration) {
 		backoffMin, backoffMax, answerPoll, StateWait, stateRetryMax = a, b, p, w, m
@@ -613,11 +608,9 @@ func TestRunAnswers(t *testing.T) {
 	}
 }
 
-// freePorts are n ports of localhost, not kept, that were free a moment
-// ago (hostPortFree). They are below the ports the kernel picks itself
-// (for a listen on port 0, a connect; Linux from 32768, macOS from
-// 49152): a socket of another test or process takes one meanwhile only
-// if it asks for it by number.
+// freePorts are n free, not kept localhost ports (hostPortFree), below
+// the kernel's ephemeral range (Linux 32768+, macOS 49152+), so no other
+// socket takes one meanwhile unless it asks for it by number.
 func freePorts(t *testing.T, n int) []int {
 	t.Helper()
 	var ports []int

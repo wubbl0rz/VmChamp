@@ -1,5 +1,5 @@
 // Package runcfg holds what `vmchamp start` needs on the host: memory sizes,
-// the vmchamp ssh key and the ssh config entry. Stdlib only, and shq.
+// the vmchamp ssh key and the ssh config entry.
 package runcfg
 
 import (
@@ -52,8 +52,7 @@ func HostMemory() int64 {
 	return parseMemTotal(f)
 }
 
-// parseMemTotal reads MemTotal from /proc/meminfo, in bytes; 0 if it is
-// not there.
+// parseMemTotal reads MemTotal from /proc/meminfo, in bytes; 0 if missing.
 func parseMemTotal(r io.Reader) int64 {
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
@@ -81,74 +80,53 @@ type SSHHost struct {
 	// ProxyCommand, if set, is how ssh reaches the machine instead of
 	// HostName and Port (see ProxyCommand).
 	ProxyCommand string
-	// HostKeyAlias names the machine's host key in KnownHostsFile, the
-	// machine's own known_hosts with the key vmchamp made for it and pins
-	// (audit VM-F3); ssh refuses any other key.
+	// HostKeyAlias names the machine's pinned host key in KnownHostsFile,
+	// its own known_hosts (audit VM-F3); ssh refuses any other key.
 	HostKeyAlias   string
 	KnownHostsFile string
 }
 
-// AliasSuffix ends every ssh alias vmchamp writes: NAME.vmchamp, never a
-// bare NAME, so a project never takes (or shadows) the name of a real
-// host in the user's ssh config or network.
+// AliasSuffix ends every ssh alias vmchamp writes, so a project never
+// shadows a real host's name in the user's ssh config or network.
 const AliasSuffix = ".vmchamp"
 
 // Alias is the ssh alias of project name's machine (ssh NAME.vmchamp).
 // The machine's hostname stays the plain name; only ssh sees the suffix.
 func Alias(name string) string { return name + AliasSuffix }
 
-// OpenAlias is the alias the bridge gives editors (vmchamp-open,
-// open.NAME.vmchamp): the machine's entry, but never with the host's ssh
-// agent, even where the user forwards it (SSHHost.ForwardAgent). The
-// guest decides when it asks for an editor, so it must not get a
-// connection with the agent that way; only ssh sessions the user starts
-// take it along. Project names have no dot, so this never names another
+// OpenAlias is the alias editors started by vmchamp-open use: never with
+// the host's ssh agent, even with SSHHost.ForwardAgent, since the guest
+// decides when such a connection happens; only sessions the user starts
+// get the agent. Project names have no dot, so it never names another
 // machine.
 func OpenAlias(name string) string { return "open." + Alias(name) }
 
-// RootAlias is the alias for root in project name's machine (ssh
-// root.NAME.vmchamp): the machine's entry as root, with the root key only
-// (IdentitiesOnly, never what an agent offers) and never the host's ssh
-// agent, so nothing in the machine gets an agent that could log it in as
-// root. A prefix, not NAME.root.vmchamp: ssh NAME<Tab> completes to the
-// one alias NAME.vmchamp, and .vmchamp stays the last label.
+// RootAlias is the alias for root in project name's machine: the root key
+// only (IdentitiesOnly) and never the host's ssh agent, so nothing in the
+// machine gets an agent that could log it in as root. A prefix so that
+// ssh NAME<Tab> still completes to the one alias NAME.vmchamp.
 func RootAlias(name string) string { return "root." + Alias(name) }
 
 // SSHConfig renders the entry: Alias(h.Name), its OpenAlias and, with
 // h.RootIdentityFile, its RootAlias.
 //
-// X11: the machine's sshd allows forwarding, but no entry turns it on;
-// the user asks for it per session (ssh -X NAME.vmchamp, ssh -Y ...).
-// Every entry says ForwardX11Trusted no, ahead of the "yes" Debian's and
-// Ubuntu's /etc/ssh/ssh_config have, so that -X is untrusted forwarding
-// (the X security extension) on every host and only -Y is trusted, which
-// gives anything in the machine the host's display: keystrokes and
-// screenshots. OpenAlias and RootAlias also say ForwardX11 no outright,
-// ahead of a "Host *" with ForwardX11 yes: the guest decides when an
-// editor connects, and root needs no display; ssh -X root.NAME.vmchamp
-// still
-// works (the command line comes first).
+// X11: no entry turns forwarding on; the user asks per session (ssh -X/-Y).
+// Every entry says ForwardX11Trusted no, ahead of Debian's and Ubuntu's
+// "yes", so -X is untrusted everywhere and only -Y hands the machine the
+// host's display (keystrokes, screenshots). OpenAlias and RootAlias also
+// say ForwardX11 no, ahead of a user's "Host *" yes; ssh -X still wins.
 //
-// The host key is pinned (audit VM-F3): StrictHostKeyChecking yes with
-// the machine's own known_hosts (h.KnownHostsFile, the key vmchamp made
-// for the machine, under h.HostKeyAlias), no global one, no updates: a
-// local user who took the machine's port on 127.0.0.1 gets no login,
-// nothing typed and no agent. A machine made anew has a new key, which
-// start writes into that file: no prompt.
+// The host key is pinned (audit VM-F3): StrictHostKeyChecking yes with the
+// machine's own known_hosts, no global one, no updates, so a local user
+// who grabbed the machine's 127.0.0.1 port gets no login, input or agent.
 //
-// Pinned against a "Host *" of the user's after the Include (ssh takes
-// the first value it finds; security audit LV-2): ForwardAgent in every
-// block (the main one "yes" only with h.ForwardAgent), and ProxyJump
-// none where the entry connects to 127.0.0.1 itself (a jump host's
-// 127.0.0.1 would be another machine; with ProxyCommand that comes
-// first anyway). Not pinned: forwardings (LocalForward, RemoteForward,
-// DynamicForward add up, and ClearAllForwardings would drop those on the
-// command line too: vmchamp-forward's, an editor's -D), LocalCommand
-// (runs on the host, the user's own), SendEnv: the user's choice for
-// every host. ForwardX11 is a feature (ssh -X NAME.vmchamp), see above.
+// Pinned against a user's "Host *" after the Include (first value wins;
+// audit LV-2): ForwardAgent in every block, and ProxyJump none when
+// connecting to 127.0.0.1 (a jump host's 127.0.0.1 is another machine).
+// Not pinned, the user's choice: forwardings (ClearAllForwardings would
+// drop command-line ones too), LocalCommand, SendEnv.
 //
-// The paths (IdentityFile) are quoted for ssh and their % doubled; Check
-// refuses what cannot be quoted.
+// Paths are quoted for ssh with % doubled; Check refuses what cannot be.
 func SSHConfig(h SSHHost) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# managed by vmchamp: %s\n", h.Name)
@@ -170,8 +148,8 @@ func SSHConfig(h SSHHost) string {
 	return b.String()
 }
 
-// hostBlock writes one Host block of h, named alias; agent is its
-// ForwardAgent, x11 its ForwardX11, "" for none.
+// hostBlock writes one Host block; agent and x11 are ForwardAgent and
+// ForwardX11, "" for none.
 func hostBlock(b *strings.Builder, alias string, h SSHHost, agent, x11 string) {
 	fmt.Fprintf(b, "Host %s\n", alias)
 	if h.ProxyCommand != "" {
@@ -216,10 +194,9 @@ func configPath(path string) string {
 	return `"` + strings.ReplaceAll(path, "%", "%%") + `"`
 }
 
-// Check refuses an entry whose paths configPath cannot put in ssh's
-// config as they are: a control char (a newline would add lines), a
-// double quote or backslash (ssh's own quoting), "${" (ssh expands
-// environment variables there, with no way to escape it).
+// Check refuses paths configPath cannot quote: a control char (a newline
+// would add lines), " or \ (ssh's quoting), "${" (ssh expands env vars
+// there, unescapably).
 func (h SSHHost) Check() error {
 	if h.HostKeyAlias == "" || strings.ContainsFunc(h.HostKeyAlias, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_')
@@ -267,13 +244,9 @@ func HasInclude(config string) bool {
 	return false
 }
 
-// EnsureInclude puts IncludeLine at the top of home's ~/.ssh/config
-// (where it applies to every host), unless the file includes vmchamp's
-// entries already; it creates ~/.ssh and the file if need be, and reports
-// whether it added the line. The rest of the file stays as it was: a copy
-// is written beside it and renamed over it, so a failure never leaves it
-// half written, and a symlinked config (dotfiles) stays a link, its
-// target replaced, with the target's permissions.
+// EnsureInclude puts IncludeLine at the top of home's ~/.ssh/config (where
+// it applies to every host) unless it is there, creating the file if need
+// be, and reports whether it added it.
 func EnsureInclude(home string) (bool, error) {
 	path := filepath.Join(home, ".ssh", "config")
 	b, err := os.ReadFile(path)
@@ -342,11 +315,9 @@ func EnsureKey(home string) (string, string, error) {
 	return ensureKey(SSHDir(home), "id_ed25519", "vmchamp")
 }
 
-// EnsureRootKey returns the root key pair in dir (project.KeysDir), made
-// on first use like EnsureKey's: one for all of the user's machines, as
-// that one is, with which ssh logs in as root (RootAlias). Not in
-// ~/.ssh, where ssh-add or a key manager might load it into the agent,
-// and an agent forwarded into a machine would carry it there.
+// EnsureRootKey returns the root key pair in dir (project.KeysDir), one
+// for all machines (RootAlias). Not in ~/.ssh, where ssh-add or a key
+// manager might load it into an agent forwarded into a machine.
 func EnsureRootKey(dir string) (string, string, error) {
 	return ensureKey(dir, rootKeyName, "vmchamp root")
 }
@@ -374,12 +345,10 @@ func ensureKey(dir, name, comment string) (string, string, error) {
 	return priv, strings.TrimSpace(string(pub)), nil
 }
 
-// makeKey runs ssh-keygen for priv unless it is there, maybe made by
-// another vmchamp meanwhile (two first starts at once): they take turns
-// on a lock file beside it, so ssh-keygen never finds the other's key
-// (it would ask whether to overwrite it, and fail without a terminal)
-// and the pair is whole once the lock is free. A private key without
-// its .pub stays as it is (check says how to make the .pub).
+// makeKey runs ssh-keygen for priv unless it is there. A lock serializes
+// two first starts: ssh-keygen finding the other's key would ask to
+// overwrite it and fail without a terminal. A private key without its
+// .pub is left alone (check says how to make the .pub).
 func makeKey(dir, priv, comment string) error {
 	l, err := os.OpenFile(filepath.Join(dir, "key.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

@@ -13,18 +13,16 @@ import (
 	"time"
 )
 
-// x11Forward: ssh -Y NAME gets a forwarded display (sshd's X11Forwarding,
-// its listener on 127.0.0.1 without IPv6, xauth for the cookie). The
-// host needs no X server: trusted forwarding without one sends fake
-// cookie data, which sshd takes all the same; nothing connects to it.
+// x11Forward: ssh -Y NAME gets a forwarded display (X11Forwarding on
+// 127.0.0.1 without IPv6, xauth). No host X server needed: sshd takes the
+// fake cookie trusted forwarding sends, and nothing connects.
 func x11Forward(t *testing.T, m *machine) {
 	ctx, cancel := context.WithTimeout(context.Background(), sshTimeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
 		"-v", "-Y", m.alias(), `echo "display=$DISPLAY"; xauth list`)
-	// XAUTHORITY a file that is not there, in a dir ssh's xauth may
-	// write: one in / (/nonexistent) makes xauth wait 20 s for the lock
-	// it cannot make, and ssh with it.
+	// A missing XAUTHORITY in a writable dir: in / xauth waits 20s for a
+	// lock it cannot make, and ssh with it.
 	c.Env = append(append([]string{}, m.env...), "DISPLAY=:99", "XAUTHORITY="+filepath.Join(t.TempDir(), "Xauthority"))
 	c.WaitDelay = 5 * time.Second
 	var out bytes.Buffer

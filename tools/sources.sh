@@ -1,29 +1,22 @@
 #!/bin/sh
-# Builds vmchamp-<version>-sources.tar.xz: the source that the licenses
-# of the programs embedded in vmchamp ask a binary release to offer, and
-# only that: QEMU (GPLv2, with SeaBIOS and its ROMs in its tarball) with
-# our patches and build scripts, virtiofsd with its crates (it links the
-# LGPL libseccomp and libcap-ng statically: LGPL-2.1 section 6 asks for
-# what lets one relink it), and the LGPL libraries linked statically
-# (glib, libintl of gettext, libseccomp, libcap-ng). Not in it: the
-# permissive parts (musl, PCRE2, zlib, pixman, vhost-device-vsock and
-# its crates, the Rust standard library) and GCC (libgcc, libatomic: GCC
-# Runtime Library Exception); the README in the tarball says why.
-# release.sh runs it; it also runs on its own:
+# Builds vmchamp-<version>-sources.tar.xz: exactly the source the
+# licenses of the embedded programs require with a binary release: QEMU
+# (GPLv2, SeaBIOS and ROMs included) with our patches and build scripts,
+# virtiofsd with its crates and the statically linked LGPL libraries
+# (glib, libintl, libseccomp, libcap-ng; LGPL-2.1 section 6: enough to
+# relink). Permissive parts and GCC's runtime (exception) are left out;
+# the README in the tarball says why.
 #
 #   tools/sources.sh <version> [outdir]    (default outdir: build/release/v<version>)
 #   tools/sources.sh --check <version>     only checks what a run needs
 #
-# What goes in follows the VERSIONS of the bundle that is embedded
-# (internal/engine/vmassets/vmassets-amd64.tar.xz, else the recorded
-# tools/qemu-static/vmassets-amd64.versions); every download is checked
-# against a pin (sha256, git commit, the sha512sums of the APKBUILD).
-# The tarball is reproducible: the same VERSIONS give the same bytes.
+# Contents follow the embedded bundle's VERSIONS; every download is
+# checked against a pin (sha256, git commit, APKBUILD sha512sums). The
+# tarball is reproducible: the same VERSIONS give the same bytes.
 #
-#   VMCHAMP_SOURCES_WORK  work and download folder (default build/sources;
-#                         downloads and the crates are kept for the next run)
-#   VMASSETS_ENGINE       docker or podman, for cargo vendor (default: as
-#                         tools/qemu-static/build.sh picks it)
+#   VMCHAMP_SOURCES_WORK  work and download folder, kept between runs
+#                         (default build/sources)
+#   VMASSETS_ENGINE       docker or podman, for cargo vendor
 set -eu
 cd "$(dirname "$0")/.."
 root=$(pwd)
@@ -106,14 +99,11 @@ for v in qemu_version qemu_sha256 virtiofsd_tag virtiofsd_commit vsock_commit ru
 	eval "[ -n \"\$$v\" ]" || die "VERSIONS has no $v"
 done
 
-# The LGPL libraries linked statically into the binaries: their aport
-# (APKBUILD, patches) at the aports commit that built the version in
-# VERSIONS, and their distfiles. <origin>:<a package of it in VERSIONS>:<stage>
-# (stage: the "# ..." section of VERSIONS: apk = qemu, virtiofsd).
-# alpine_named: linked too, but permissive (or GCC's, with its runtime
-# library exception): not shipped, only checked to be in THIRD-PARTY.md.
-# The build installs libffi and util-linux too; QEMU links neither (no
-# gobject, and no gio, which would pull in libmount and libblkid).
+# The statically linked LGPL libraries, shipped as aport (at the commit
+# that built them) plus distfiles: <origin>:<package in VERSIONS>:<VERSIONS
+# section>. alpine_named: linked but permissive (or GCC's, with its
+# runtime exception), only checked against THIRD-PARTY.md. libffi and
+# util-linux are installed but not linked (no gobject, no gio).
 alpine_pkgs="glib:glib-static:apk gettext:gettext-static:apk
 libseccomp:libseccomp-static:apk
 libseccomp:libseccomp-static:virtiofsd libcap-ng:libcap-ng-static:virtiofsd"
@@ -238,10 +228,9 @@ cargo_vendor "$d"
 # 3. The LGPL libraries linked statically (alpine_pkgs above).
 api=https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository
 # aport_commit <origin> <release> <pkg> <ver-rN>: the aports commit that
-# built that package version. Alpine's APKINDEX records it (c:) for the
-# versions in the repository; for one that is no longer there, the
-# GitLab API: the oldest commit of the newest run of commits whose
-# APKBUILD has that version (the one that bumped it; at most 200 commits).
+# built that version: APKINDEX's c: field, else (version gone from the
+# repo) via the GitLab API, the commit that bumped APKBUILD to it (at
+# most 200 commits back).
 aport_commit() {
 	idx=$work/APKINDEX-v$2
 	if [ ! -s "$idx" ]; then
@@ -377,11 +366,10 @@ from here instead: cargo build --offline --config cargo-vendor.toml, with
 the RUSTFLAGS and LIBSECCOMP_*/LIBCAPNG_* of the Dockerfile.
 EOF
 
-# 5. Pack: sorted, no owners, one mtime. xz in threaded mode with a fixed
-# block size: its output does not depend on the number of threads (-T0:
-# all cores; -T1 would be the single-threaded mode, other bytes), and it
-# is about 4 times faster than -T1 on 15 cores. XZ_DEFAULTS and XZ_OPT
-# are dropped: they could change the bytes.
+# 5. Pack reproducibly: sorted, no owners, one mtime. Threaded xz with a
+# fixed block size gives the same bytes for any thread count (-T1 would
+# switch to single-threaded mode, other bytes); XZ_DEFAULTS and XZ_OPT
+# could change the bytes, so they are dropped.
 tarball=$out/$name.tar.xz
 echo "sources.sh: packing $tarball"
 tar -C "$work/stage" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \

@@ -407,10 +407,8 @@ func TestGatherInfoNotMachine(t *testing.T) {
 	}
 }
 
-// A vm with nested says whether /dev/kvm is usable: by access, else
-// the user in group kvm (the next login), else not; without the device
-// that the host's nested is off. Without nested, or in a container,
-// nothing of it.
+// A vm with nested says whether /dev/kvm is usable now, at next login,
+// denied, or missing; without nested, or in a container, nothing.
 func TestGatherInfoNested(t *testing.T) {
 	old := kvmAccess
 	t.Cleanup(func() { kvmAccess = old })

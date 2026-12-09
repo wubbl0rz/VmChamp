@@ -1,20 +1,15 @@
 #!/bin/sh
 # Builds the vm backend's static qemu, ROMs, virtiofsd and
-# vhost-device-vsock for goarch
-# (default: the host's) into out/<goarch>/ and out/vmassets-<goarch>.tar.xz.
-# The engine is $VMASSETS_ENGINE, else docker if it answers, else podman.
-# ../../build.sh downloads the bundle from the GitHub release instead
-# (tools/release.sh puts it there) and runs this only with
-# VMASSETS_BUILD=1; either way the bundle is checked against the
-# vmassets-<goarch>.sha256 recorded here.
+# vhost-device-vsock for goarch (default: the host's) into out/<goarch>/
+# and out/vmassets-<goarch>.tar.xz, with $VMASSETS_ENGINE, else docker,
+# else podman. ../../build.sh usually downloads the bundle instead
+# (VMASSETS_BUILD=1 builds); either way it must match the record here.
 #
-# The build must give what vmassets-<goarch>.versions (the bundle's
-# VERSIONS: pins, patches, every package) and vmassets-<goarch>.sha256
-# record; else it fails and leaves its result in out/rejected-<goarch>/.
-# VMASSETS_UPDATE=1 takes the new result and records it instead (after a
-# pin or patch change, or new Alpine packages). VMASSETS_BUILD_FLAGS go to
-# the engine's build (--no-cache: rebuild all, to check the build is
-# reproducible).
+# The result must match vmassets-<goarch>.versions and .sha256 (the build
+# is reproducible), else it fails into out/rejected-<goarch>/.
+# VMASSETS_UPDATE=1 records the new result instead (after a pin or patch
+# change). VMASSETS_BUILD_FLAGS go to the engine (--no-cache to recheck
+# reproducibility).
 set -eu
 cd "$(dirname "$0")"
 

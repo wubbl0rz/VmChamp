@@ -1,22 +1,19 @@
 // Package hostgit runs git on the host for vmchamp (security audit
-// HF-3). A project directory may have been mounted into a machine (that
-// of this project before clone was turned on, or with a project a
-// machine reached otherwise): its .git/hooks and .git/config are then
-// the machine's. git on the host runs hooks, core.fsmonitor, filter
-// drivers, ext:: remotes and whatever an insteadOf rewrites a URL to;
-// vmchamp's git must not.
+// HF-3). A project directory may have been mounted into a machine, so
+// its .git/hooks and .git/config are the machine's. git on the host runs
+// hooks, core.fsmonitor, filter drivers, ext:: remotes and whatever an
+// insteadOf rewrites a URL to; vmchamp's git must not.
 //
-// So every git vmchamp runs on the host is Command's: with Safe, which
-// turns off hooks and the fsmonitor and allows no transport but ssh;
-// remotes are given as URLs on the command line, never by a remote's
-// name (whose url, pushurl, uploadpack, receivepack and vcs the repo's
-// config sets); and before git works in a repo, CheckConfig refuses one
-// whose own config sets what a -c cannot take back (filter drivers,
-// textconv, includes, another work tree, URL rewrites).
+// So every git vmchamp runs on the host is Command's: with Safe (no
+// hooks, no fsmonitor, no transport but ssh); remotes are given as URLs,
+// never by name (whose url, pushurl, uploadpack, receivepack and vcs the
+// repo's config sets); and CheckConfig first refuses a repo whose own
+// config sets what -c cannot take back (filter drivers, textconv,
+// includes, another work tree, URL rewrites).
 //
-// The user's own git on the host is not vmchamp's to guard: it runs the
-// hooks a machine wrote in a mounted project's .git. Setting clone is
-// the safe mode (docs/dev/host-trust.md).
+// The user's own git on the host is not vmchamp's to guard: it runs
+// hooks a machine wrote. Setting clone is the safe mode
+// (docs/dev/host-trust.md).
 package hostgit
 
 import (

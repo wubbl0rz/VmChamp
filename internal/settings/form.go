@@ -15,11 +15,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Rows are the rows of the setup form (ui.Form), on h: each changes s.
-// Pass Proposal's settings, as Ask starts from. The form's own are those
-// Ask asks: backend, engine (a container's), linux, version, size,
-// network, sudo and features;
-// the rest is in the Sub of the last row, advanced (advancedRow).
+// Rows are the rows of the setup form (ui.Form) on h, each changing s
+// (start from Proposal's settings): what Ask asks, then the advanced row
+// with the rest.
 func Rows(s *Settings, h Host) []ui.Row {
 	fs, ps := supportedFamilies(), Presets(h)
 	fam := func() int {
@@ -343,10 +341,8 @@ func (h Host) RequiresOf(n string) (*guest.Requires, bool) {
 	return nil, false
 }
 
-// engineMisfit says why a feature (where it fits: r) cannot be on a
-// machine of backend on h's engine, "" if it can: one for rootless
-// containers not in a container machine on rootless Podman
-// (NestedContainersMisfit, which start refuses).
+// engineMisfit says why a feature with requires r cannot be on s's machine
+// on h's engine, "" if it can (NestedContainersMisfit).
 func (h Host) engineMisfit(s *Settings, r *guest.Requires) string {
 	if why := nestedContainersWhy(s.Backend, r, h.onEngineOf(s).EngineCaps); why != "" {
 		return "not in " + why
@@ -354,9 +350,8 @@ func (h Host) engineMisfit(s *Settings, r *guest.Requires) string {
 	return ""
 }
 
-// SaveMisfit says why setup cannot save s on h, nil if it can: a feature
-// that cannot be on without sudo (NoSudoConflict), that does not fit s's
-// machine (FeatureMisfit) or h's engine (NestedContainersMisfit). The
+// SaveMisfit says why setup cannot save s on h (NoSudoConflict,
+// FeatureMisfit, NestedContainersMisfit), nil if it can; a last check, the
 // form and the questions refuse these already.
 func (s *Settings) SaveMisfit(h Host) error {
 	if err := s.NoSudoConflict(h.GroupsOf); err != nil {
@@ -368,13 +363,10 @@ func (s *Settings) SaveMisfit(h Host) error {
 	return s.NestedContainersMisfit(h.RequiresOf, h.onEngineOf(s).EngineCaps)
 }
 
-// dropMisfitFeatures takes the features out of s that do not fit its
-// backend and Linux, clash with another (the one whose unfit names the
-// other: podman beside docker on alma8), or lack what they need
-// (FeatureMisfit), or do not fit h's engine (engineMisfit), after one
-// of those changed: a feature switched off takes those that need it
-// with it at once (and those that need those). It never switches one
-// on.
+// dropMisfitFeatures takes out of s the features that no longer fit
+// (FeatureMisfit, engineMisfit) after the backend, Linux, nested or features
+// changed, repeating so dependents of dependents go too. It never switches
+// one on.
 func (s *Settings) dropMisfitFeatures(h Host) {
 	for {
 		m := s.Machine()
@@ -396,12 +388,10 @@ func (s *Settings) dropGroupFeatures(h Host) {
 	s.Features = strings.Join(fs, ",")
 }
 
-// featureRows are the form's row of the features, none if there are
-// none: what is on, how many of how many, and a Sub of them all, one
-// row each, on or off, with its summary, under a heading per kind
-// (shipped, yours, and one s has that is not there, a feature of the
-// user's removed since, to take it out) when there is more than one
-// kind. Typing on any of them sets all at once ("docker build", "none").
+// featureRows is the form's features row (none without features): a Sub
+// with one row per feature, under a heading per kind (shipped, yours, not
+// found) when there is more than one. Typing sets all at once ("docker
+// build", "none").
 func featureRows(s *Settings, h Host) []ui.Row {
 	cs := slices.Clone(h.Features)
 	for _, n := range s.FeatureNames() {
@@ -451,12 +441,10 @@ func featureRows(s *Settings, h Host) []ui.Row {
 	}}
 }
 
-// setFeatures sets s's features to those a names (ParseFeatures: by
-// commas or spaces, none), all at once: each one of h's, or one s has
-// already (one of the user's removed since); together they must fit
-// (NoSudoConflict, FeatureMisfit, NestedContainersMisfit), else s
-// stays and the error says why. The form's typed features and setup
-// features=… both take it.
+// setFeatures sets s's features to those a names (ParseFeatures), each one
+// of h's or already in s; together they must fit (NoSudoConflict,
+// FeatureMisfit, NestedContainersMisfit), else s stays and the error says
+// why.
 func (s *Settings) setFeatures(h Host, a string) error {
 	fs, err := ParseFeatures(a)
 	if err != nil {
@@ -485,13 +473,9 @@ func (s *Settings) setFeatures(h Host, a string) error {
 	return nil
 }
 
-// featureRow is feature c's row in the features' Sub: on or off, its
-// summary beside it; set takes what is typed. One that does not fit,
-// clashes with one that is on (either's requires' unfit: podman and
-// docker on alma8, guest.ClashWith), or lacks what it needs (another
-// feature, nested), is locked off with why; switching on what it needs
-// makes it choosable, off again takes it out at once
-// (dropMisfitFeatures).
+// featureRow is feature c's row in the features' Sub. One that does not
+// fit, clashes with one that is on (guest.ClashWith) or lacks what it needs
+// is locked off with why.
 func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui.Row {
 	on := func() bool { return slices.Contains(s.FeatureNames(), c.Name) }
 	help := featuresHelp

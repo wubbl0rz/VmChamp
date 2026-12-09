@@ -9,9 +9,7 @@ import (
 	"testing"
 )
 
-// requires reads: backends and Linuxes (families, settings names) it
-// knows, nothing else; it is not in the hash (the host checks it,
-// nothing installs it).
+// requires takes only known kinds and Linuxes, and is not in the hash.
 func TestParseRequires(t *testing.T) {
 	const base = "summary = \"x\"\n%s\n[packages]\ndefault = [\"a\"]\n"
 	plain, err := ParseFeature("x", []byte(strings.Replace(base, "%s", "", 1)))
@@ -213,11 +211,9 @@ func TestFamilyOf(t *testing.T) {
 	}
 }
 
-// podman does not fit a container machine with alma8 (EL 8's runc and
-// crun, live 2026-12-06); a vm with alma8 and alma9 anywhere it does.
-// Nor alma8 with docker (EL 8's podman needs runc, Docker's
-// containerd.io refuses it, live 2026-12-08): podman's clash, docker's
-// lock from its side; alma9 and alma10 take both.
+// podman does not fit an alma8 container (EL 8's runc and crun), nor
+// alma8 with docker (its podman needs runc, which Docker's containerd.io
+// refuses); both checked live. alma9 and alma10 take both.
 func TestPodmanRequiresAlma8(t *testing.T) {
 	c := testCatalog(t)
 	r := c["podman"].Requires
@@ -292,10 +288,9 @@ func TestNeeds(t *testing.T) {
 	}
 }
 
-// scriptEnv runs a built-in feature's script with /etc under a dir of
-// the test's and PATH only bin (mkdir, grep, sed, tr; a systemctl that
-// logs to log, a sysctl that logs to sysctl.log; a modprobe that finds
-// xt_addrtype unless there is a file no-addrtype).
+// scriptEnv runs a built-in feature's script with /etc under a test dir
+// and PATH only bin: basic tools plus logging fakes of systemctl and
+// sysctl, and a modprobe that finds xt_addrtype unless no-addrtype exists.
 func scriptEnv(t *testing.T, script string) (root string, run func() string) {
 	t.Helper()
 	if _, err := exec.LookPath("sh"); err != nil {
@@ -383,11 +378,10 @@ func TestDockerScript(t *testing.T) {
 	}
 }
 
-// On a kernel without xt_addrtype (EL 10.3's vm machine) docker's script
-// adds Docker's nftables firewall backend to daemon.json, ours or the
-// user's (a firewall-backend of the user's stays), turns IPv4 forwarding
-// on by a sysctl.d drop-in, now and for every boot, and restarts a
-// running dockerd for it; a second run changes nothing.
+// Without xt_addrtype (EL 10.3's vm) docker's script adds the nftables
+// backend to daemon.json (keeping a user's choice), enables IPv4
+// forwarding via sysctl.d and restarts a running dockerd; a rerun changes
+// nothing.
 func TestDockerScriptNoAddrtype(t *testing.T) {
 	c := testCatalog(t)
 	const nft = "# vmchamp, feature docker: Docker's nftables firewall backend leaves forwarding to the machine\nnet.ipv4.ip_forward = 1\n"
