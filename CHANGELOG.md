@@ -21,7 +21,7 @@ section after the version it tags).
   `/usr/bin`, the bash, zsh and fish completions, the licence files; Docker
   or Podman suggested. An apt and a dnf repository on GitHub Pages carry
   the newest three, signed with a key of their own; the install steps are
-  on its page. `vmchamp self upgrade` leaves a vmchamp from these packages
+  in the README. `vmchamp self upgrade` leaves a vmchamp from these packages
   alone and names the apt or dnf command that updates it.
 - **`vmchamp completion --path FILE`** prints a script that runs the
   vmchamp at `FILE` (absolute) instead of the one printing it; the .deb
@@ -126,6 +126,9 @@ section after the version it tags).
   release's signature, `SHA256SUMS` and version, the ssh entry, layer
   build output, man pages.
 
+- The GitHub Pages site is only the apt and dnf repos (deb/, rpm/,
+  `vmchamp.asc`): no index.html, vmchamp.sources or vmchamp.repo; the
+  install test runs the README's steps, a test compares them.
 - `tools/release.sh` prints every step with a key or login for the
   maintainer's own machine: minisign, `git push`, `gh release create`
   (the files fetched with `scp -r` from the workvm) and the AUR push (its
@@ -176,8 +179,7 @@ section after the version it tags).
   by the repo key and byte for byte the release's apart from the
   signature header, InRelease, Release.gpg and repomd.xml.asc by the
   committed repo key and the metadata through them, `vmchamp.asc` the
-  committed key, the page and the apt and dnf source files written again;
-  links, devices, unsafe names and any file without a rule fail it. The
+  committed key; links, devices, unsafe names and any file without a rule fail it. The
   workflow's actions are pinned by commit, its token reads only.
 - `tools/upkeep.sh --only release` (also in a full run) watches the
   release Dockerfile's pins: Go, nfpm, the Debian and Arch images, the

