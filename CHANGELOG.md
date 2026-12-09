@@ -81,8 +81,9 @@ section after the version it tags).
   the form never jumps), the details are in `guide/setup.md`. Arrows show
   only where a value can go. Esc cancels the form ("cancelled, nothing
   saved", exit code 130 as Ctrl+C); after Enter setup names the saved file
-  before it offers a start. Typing in the features list shows on a line of
-  its own. ←→ on a locked feature shows why it is locked. A narrow terminal
+  before it offers a start. The notes' column stays put while values
+  change. In the features list ←→ switch a feature; typing the whole list
+  works on the features row. ←→ on a locked feature shows why it is locked. A narrow terminal
   gets a short key line. A too small disk names the range (10 to 2048 GiB),
   and an unknown `setup KEY=VALUE` lists the keys in lines.
 - Built with Go 1.27.5: its security fixes for the `net/http` client
