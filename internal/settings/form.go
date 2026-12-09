@@ -44,8 +44,9 @@ func Rows(s *Settings, h Host) []ui.Row {
 	}
 	backend := ui.Row{
 		Label: "backend", Value: func() string { return s.Backend },
-		Note: func() string { return backendNotes[s.Backend] },
-		Help: backendFormHelp,
+		Note:   func() string { return backendNotes[s.Backend] },
+		Help:   backendFormHelp,
+		Values: func() []string { return h.Backends() },
 	}
 	if bs := h.Backends(); len(bs) > 1 {
 		backend.Move = func(d int) {
@@ -123,6 +124,13 @@ func Rows(s *Settings, h Host) []ui.Row {
 			},
 			Note: func() string { return cpusCount(s.CPUs) + ", " + FormatMem(s.MemMiB) },
 			Help: sizeFormHelp,
+			Values: func() []string {
+				vs := []string{custom}
+				for _, p := range ps {
+					vs = append(vs, p.Name)
+				}
+				return vs
+			},
 			// From custom → is the next size with at least its cpus and
 			// memory, ← the next with at most; none: it stays.
 			Move: func(d int) {
@@ -155,7 +163,8 @@ func Rows(s *Settings, h Host) []ui.Row {
 		},
 		{
 			Label: "network", Value: func() string { return s.Network },
-			Help: networkFormHelp,
+			Help:   networkFormHelp,
+			Values: func() []string { return engine.Caps{}.Networks(true) },
 			Note: func() string {
 				return cmp.Or(engine.ClosedNeeds(s.Backend, h.Vsock), networkNotes[s.Network])
 			},
@@ -178,6 +187,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 		{
 			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) },
 			Note:   func() string { return sudoNote(s, h) },
+			Values: yesNoValues,
 			HelpFn: func() string { return sudoFormHelp(s.Backend, h.onEngineOf(s)) },
 			Move: func(d int) {
 				s.NoSudo = !toggle(!s.NoSudo, d)
@@ -225,8 +235,9 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 	rows := []ui.Row{
 		{
 			Label: "cpus", Value: func() string { return strconv.Itoa(s.CPUs) },
-			Note: func() string { return fmt.Sprintf("host: %d", h.CPUs) },
-			Help: cpusHelp(h),
+			Note:   func() string { return fmt.Sprintf("host: %d", h.CPUs) },
+			Help:   cpusHelp(h),
+			Values: func() []string { return []string{strconv.Itoa(max(h.CPUs, 99))} },
 			Move: func(d int) {
 				s.CPUs = max(s.CPUs+cmp.Or(d, 1), 1)
 				if h.CPUs > 0 {
@@ -246,6 +257,8 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				return "host: " + hostMem(h)
 			},
 			Help: memFormHelp(h),
+			// The widest below 2 GiB (256 MiB steps) and the most.
+			Values: func() []string { return []string{FormatMem(1792), FormatMem(cmp.Or(MemCap(h), 1024*1024))} },
 			Move: func(d int) {
 				d = cmp.Or(d, 1)
 				step := 1024 // GiB steps, below 2 GiB 256 MiB ones
@@ -269,6 +282,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 			Label: "disk", Value: func() string { return strconv.Itoa(s.DiskGiB) + " GiB" },
 			Note:   func() string { return "grows only" },
 			Help:   diskHelp,
+			Values: func() []string { return []string{strconv.Itoa(MaxDiskGiB) + " GiB"} },
 			Move:   func(d int) { s.DiskGiB = min(max(next(s.DiskGiB, 5, cmp.Or(d, 1)), minDiskGiB), MaxDiskGiB) },
 			Ends:   func() (bool, bool) { return s.DiskGiB <= minDiskGiB, s.DiskGiB >= MaxDiskGiB },
 			Set:    setInt(&s.DiskGiB, parseDisk),
@@ -284,7 +298,8 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				}
 				return fmt.Sprintf("%s <%s>", s.GitName, s.GitEmail)
 			},
-			Help: fmt.Sprintf("take over the git identity %s <%s>", h.GitName, h.GitEmail),
+			Help:   fmt.Sprintf("take over the git identity %s <%s>", h.GitName, h.GitEmail),
+			Values: yesNoValues,
 			Move: func(d int) {
 				if toggle(s.GitName != "", d) {
 					s.GitName, s.GitEmail = h.GitName, h.GitEmail
@@ -297,7 +312,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 	}
 	// yesNoRow is a row of b, its note yes or no by b.
 	yesNoRow := func(label string, b *bool, help, yes, no string) ui.Row {
-		return ui.Row{Label: label, Value: func() string { return yesNo(*b) }, Help: help, Move: func(d int) { *b = toggle(*b, d) },
+		return ui.Row{Label: label, Value: func() string { return yesNo(*b) }, Values: yesNoValues, Help: help, Move: func(d int) { *b = toggle(*b, d) },
 			Note: func() string { return pick(*b, yes, no) }, Ends: func() (bool, bool) { return yesNoEnds(*b) }}
 	}
 	// Without a git repo clone is locked, as off.
@@ -309,7 +324,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 	return append(rows,
 		yesNoRow("ssh_agent", &s.SSHAgent, agentHelp, "your keys, via the agent", "no ssh agent"),
 		ui.Row{
-			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Help: nestedHelp, Hidden: lacks(s, engine.SizeNested),
+			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Values: yesNoValues, Help: nestedHelp, Hidden: lacks(s, engine.SizeNested),
 			Note: func() string { return pick(s.Nested, "VMs inside, group kvm", "no VMs inside") },
 			// Off takes out the features that need it (kvm).
 			Move: func(d int) { s.Nested = toggle(s.Nested, d); s.dropMisfitFeatures(h) },
@@ -318,6 +333,13 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 		clone,
 		ui.Row{
 			Label: "clipboard", Value: func() string { return s.Clipboard.String() }, Help: clipboardHelp,
+			Values: func() []string {
+				var vs []string
+				for _, c := range Clipboards {
+					vs = append(vs, c.String())
+				}
+				return vs
+			},
 			Note: func() string { return clipboardNotes[s.Clipboard] },
 			Move: func(d int) {
 				s.Clipboard = Clipboards[stop(slices.Index(Clipboards, s.Clipboard), d, len(Clipboards))]
@@ -332,7 +354,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 			},
 		},
 		ui.Row{
-			Label: "notify", Value: func() string { return yesNo(!s.NoNotify) }, Help: notifyHelp,
+			Label: "notify", Value: func() string { return yesNo(!s.NoNotify) }, Values: yesNoValues, Help: notifyHelp,
 			Note: func() string { return pick(!s.NoNotify, "notices on this host", "no notices here") },
 			Move: func(d int) { s.NoNotify = !toggle(!s.NoNotify, d) },
 			Ends: func() (bool, bool) { return yesNoEnds(!s.NoNotify) },
@@ -483,7 +505,7 @@ func featureRows(s *Settings, h Host) []ui.Row {
 				sub = append(sub, ui.Row{Heading: k.heading})
 			}
 			first = false
-			sub = append(sub, featureRow(s, h, c, set))
+			sub = append(sub, featureRow(s, h, c))
 		}
 	}
 	return []ui.Row{{
@@ -531,7 +553,7 @@ func (s *Settings) setFeatures(h Host, a string) error {
 // featureRow is feature c's row in the features' Sub. One that does not
 // fit, clashes with one that is on (guest.ClashWith) or lacks what it needs
 // is locked off with why.
-func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui.Row {
+func featureRow(s *Settings, h Host, c FeatureChoice) ui.Row {
 	on := func() bool { return slices.Contains(s.FeatureNames(), c.Name) }
 	help := featureFormHelp
 	if c.User {
@@ -590,8 +612,8 @@ func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui
 			s.Features = strings.Join(fs, ",")
 			s.dropMisfitFeatures(h)
 		},
-		Ends: func() (bool, bool) { return yesNoEnds(on()) },
-		Set:  set,
+		Ends:   func() (bool, bool) { return yesNoEnds(on()) },
+		Values: yesNoValues,
 	}
 }
 
@@ -599,7 +621,7 @@ func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui
 const featuresHelp = "installed once per Linux and set of features into a cache every project with them shares; typed: all at once, as docker build or none"
 
 // featureFormHelp is a feature's help line in the form's features list.
-const featureFormHelp = "←→ or space switch it; or type them all, as docker build or none"
+const featureFormHelp = "←→ or space switch it"
 
 // noVMsWhy is h.NoVMs for after a note, as " (no /dev/kvm)".
 func noVMsWhy(h Host) string {
@@ -720,6 +742,9 @@ const (
 	noGitNote = "no .git found"
 	noGitHelp = "clone needs the project directory to be a git repo: git init there, then vmchamp setup again"
 )
+
+// yesNoValues are a yes/no row's Values.
+func yesNoValues() []string { return []string{"yes", "no"} }
 
 // backendNotes say beside the backend what it is.
 var backendNotes = map[string]string{

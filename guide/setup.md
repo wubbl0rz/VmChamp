@@ -39,9 +39,8 @@ as it changes; the line below the settings says what the chosen one is for.
 The arrows beside a value show which way it can go: none to the right at the
 last value, none to the left at the first. Enter saves; Esc (or Ctrl+C)
 cancels, nothing is saved, the exit code is 130. → opens advanced and the
-features list, Enter or Esc goes back. In the features list, typing sets the
-whole list at once (`docker mise`, `none`) on a line of its own: Enter takes
-it, Esc drops it. A feature that cannot be on (as `docker` with sudo no) is
+features list, Enter or Esc goes back. On the features row itself, typing
+sets the whole list at once (`docker mise`, `none`). A feature that cannot be on (as `docker` with sudo no) is
 greyed out; ←→ on it shows why.
 
 ### KEY=VALUE

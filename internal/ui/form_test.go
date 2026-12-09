@@ -259,6 +259,38 @@ func TestFormNoteColumn(t *testing.T) {
 	}
 }
 
+// The note column stays put while a value changes and while a row
+// with the widest value is hidden: Values and hidden rows count.
+func TestFormNoteColumnStays(t *testing.T) {
+	note := func() string { return "a note" }
+	b, hide := "container", false
+	f := newForm([]Row{
+		{Label: "backend", Value: func() string { return b }, Values: func() []string { return []string{"vm", "container"} }, Note: note, Move: func(int) {}},
+		{Label: "extra", Value: func() string { return "a wider one" }, Note: note, Hidden: func() bool { return hide }},
+		{Label: "network", Value: func() string { return "closed" }, Note: note, Move: func(int) {}},
+	})
+	at := func() int {
+		for _, l := range f.frame(false) {
+			if strings.Contains(l, "network") {
+				return strings.Index(l, "a note")
+			}
+		}
+		return -1
+	}
+	want := at()
+	if want < 0 {
+		t.Fatal("no note on the network row")
+	}
+	b = "vm"
+	if got := at(); got != want {
+		t.Errorf("backend vm moved the column: %d, was %d", got, want)
+	}
+	hide = true
+	if got := at(); got != want {
+		t.Errorf("hiding a row moved the column: %d, was %d", got, want)
+	}
+}
+
 // ← → and space reach Move as -1, +1 and 0: a yes/no row tells space
 // (the other value) from → (yes).
 func TestFormMoveKeys(t *testing.T) {
@@ -433,30 +465,21 @@ func TestFormEndArrows(t *testing.T) {
 	}
 }
 
-// What is typed in a Sub goes on its own line below the list, the
-// rows as they were; Esc drops it.
+// Typing in a Sub is the chosen row's own: none for a row without Set
+// (a feature), whatever the Sub's row takes; nothing goes below the list.
 func TestFormSubTyped(t *testing.T) {
 	f, _ := subForm(2)
 	f.key("down")
 	f.key("right")
-	f.sub.rows[1].Locked = func() string { return "locked" } // typing sets them all, all the same
-	for _, k := range "docker,mise" {
-		f.key(string(k))
+	f.sub.rows[1].Set = nil
+	f.key("d")
+	if fr := noColor(strings.Join(f.frame(false), "\n")); f.typing || strings.Contains(fr, "features:") {
+		t.Errorf("typed in a Sub row without Set:\n%s", fr)
 	}
-	fr := noColor(strings.Join(f.frame(false), "\n"))
-	if !strings.Contains(fr, "› features: docker,mise▏") || !strings.Contains(fr, "› f0         false") || strings.Count(fr, "docker,mise") != 1 {
-		t.Errorf("typed in the Sub:\n%s", fr)
-	}
-	f.key("esc")
-	if fr := noColor(strings.Join(f.frame(false), "\n")); strings.Contains(fr, "docker") || f.sub == nil {
-		t.Errorf("after Esc:\n%s", fr)
-	}
-	// A Sub of a row that takes no typing (advanced): typed on the row.
-	f.main.rows[1].Set = nil
-	f.sub.rows[1].Locked = nil
+	f.key("down")
 	f.key("7")
-	if fr := noColor(strings.Join(f.frame(false), "\n")); !strings.Contains(fr, "› f0         7▏") || strings.Contains(fr, "features: 7") {
-		t.Errorf("typed in a Sub of single rows:\n%s", fr)
+	if fr := noColor(strings.Join(f.frame(false), "\n")); !strings.Contains(fr, "7▏") || strings.Contains(fr, "features: 7") {
+		t.Errorf("typed on a Sub row with Set:\n%s", fr)
 	}
 }
 

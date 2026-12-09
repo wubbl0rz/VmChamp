@@ -167,6 +167,13 @@ func engineRow(s *Settings, h Host) ui.Row {
 		Note:   func() string { return engineNote(picked(), len(opts), refused) },
 		Help:   engineFormHelp(refused),
 		Hidden: func() bool { return !s.OnEngine() },
+		Values: func() []string {
+			vs := []string{"none"}
+			for _, o := range opts {
+				vs = append(vs, o.Name())
+			}
+			return vs
+		},
 	}
 	if len(opts) > 1 {
 		r.Move = func(d int) {

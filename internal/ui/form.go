@@ -22,6 +22,10 @@ type Row struct {
 	// Note, dimmed after the value, says in a few words what the value
 	// means; nil: none.
 	Note func() string
+	// Values are the values Move and Set can give, or the widest of them:
+	// the notes' column fits them all, so it stays where it is while a
+	// value changes. nil: Value alone.
+	Values func() []string
 	// Help is one line below the rows while the row is chosen: what the
 	// row is for. A narrow terminal cuts it.
 	Help   string
@@ -44,8 +48,7 @@ type Row struct {
 	Locked func() string
 	// Sub makes the row open a menu of its own rows (the features): → or
 	// space opens it, Enter or Esc goes back. Move is unused; Value and
-	// Note summarise Sub. With Set too, typing in the Sub sets them all:
-	// it shows on a line of its own below the Sub's rows.
+	// Note summarise Sub; Set takes what is typed on the row itself.
 	Sub []Row
 	// Heading makes the row a heading in a Sub, never chosen.
 	Heading string
@@ -262,10 +265,7 @@ func (f *form) key(k string) bool {
 			f.err = ""
 		}
 	default:
-		// Typing that sets a whole Sub (the features) is not the locked
-		// row's own.
-		all := f.sub != nil && f.main.rows[f.main.sel].Set != nil
-		if r.Set != nil && (r.locked() == "" || all) {
+		if r.Set != nil && r.locked() == "" {
 			f.typing, f.typed, f.err = true, f.typed+k, ""
 		}
 	}
@@ -285,19 +285,23 @@ func (f *form) frame(final bool) []string {
 		m = f.sub
 		head = append(head, "  "+paint(bold, f.main.rows[f.main.sel].Label+" ›"), "")
 	}
-	// In a Sub whose row takes typing too (the features) what is typed
-	// sets them all: it goes on a line of its own below the rows.
-	typedBelow := f.typing && sub && f.main.rows[f.main.sel].Set != nil
 	// The values get a column, so the notes line up: in a Sub of all its
 	// rows, in the main form of the rows with a note (its other values,
 	// like a version, are too long for one).
+	// Hidden rows and every value a row can take count too: the column
+	// stays put when a value changes or another row shows.
 	lw, vw := 10, 0
 	for _, r := range m.rows {
 		lw = max(lw, utf8.RuneCountInString(r.Label))
-		if r.Heading != "" || r.Sub != nil || r.hidden() || (!sub && r.Note == nil) {
+		if r.Heading != "" || r.Sub != nil || (!sub && r.Note == nil) {
 			continue
 		}
 		w := utf8.RuneCountInString(r.Value())
+		if r.Values != nil {
+			for _, v := range r.Values() {
+				w = max(w, utf8.RuneCountInString(v))
+			}
+		}
 		if r.Move != nil {
 			w += 4
 		}
@@ -332,8 +336,6 @@ func (f *form) frame(final bool) []string {
 		if chosen {
 			mark = Key("›")
 			switch {
-			case typedBelow:
-				// The typed text goes on a line of its own below the list.
 			case f.typing:
 				v = f.typed + "▏"
 			case r.Move != nil && r.Sub == nil && why == "":
@@ -378,13 +380,6 @@ func (f *form) frame(final bool) []string {
 		return append(head, lines...)
 	}
 	foot := []string{""}
-	if typedBelow {
-		// A Sub's rows stay as they are: what is typed sets them all.
-		in := f.main.rows[f.main.sel].Label + ": " + f.typed
-		r := []rune(in)
-		in = string(r[max(len(r)-(wd-5), 0):]) // its end, where the typing is
-		foot = append(foot, "  "+Key("›")+" "+in+"▏", "")
-	}
 	if f.err != "" {
 		for _, l := range wrap("error: "+f.err, wd-4) {
 			foot = append(foot, "    "+paint(red, l))
@@ -434,6 +429,9 @@ func (f *form) keyHint(scroll string, wd int) string {
 		full, mid, short = "Enter takes it · Esc drops it · ↑↓ choose", "Enter takes it · Esc drops it", "Enter takes it · Esc drops it"
 	case f.sub != nil:
 		full, mid, short = "↑↓ choose · ←→ change · or type a value · Enter or Esc back · Ctrl+C cancels", "↑↓ choose · ←→ change · Enter or Esc back", "Enter/Esc back"
+		if r.Set == nil {
+			full = "↑↓ choose · ←→ change · Enter or Esc back · Ctrl+C cancels"
+		}
 	case r.Sub != nil && r.Set != nil:
 		full, mid = "↑↓ choose · → opens · or type a value · Enter saves · Esc cancels", "↑↓ choose · → opens · Enter saves · Esc cancels"
 	case r.Sub != nil:
