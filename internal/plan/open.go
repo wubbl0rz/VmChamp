@@ -49,6 +49,11 @@ const secretFirstWait = 15
 
 var secretWait = int(bridge.SecretWait/time.Second) + 15
 
+// maxNotifyStdin is the most bytes vmchamp-notify - reads from stdin,
+// notifyStdinWait the most seconds it reads them for; the text it sends
+// is then cut to bridge.MaxNotifyIn bytes.
+const maxNotifyStdin, notifyStdinWait = 4 << 10, 5
+
 // answerWait is how many seconds vmchamp-open waits for the host's answer.
 // copyAnswerWait outlasts the host's copy: both its waits, a second each
 // for killing, and one to spare.
@@ -89,6 +94,8 @@ nowait=
 maxwait=
 # Where the processes are (vmchamp-notify's own terminal).
 proc=/proc
+# How many seconds vmchamp-notify - reads stdin at most.
+nwait=@NOTIFYSTDINWAIT@
 nobridge='no bridge, run vmchamp start on the host'
 # How many seconds send waits for the host's answer.
 aw=@ANSWERWAIT@
@@ -217,8 +224,10 @@ usage: vmchamp-notify [--title LABEL] [--] TEXT...
        vmchamp-notify --test [TEXT...]
 
 Shows TEXT to the user as a notice: on the host's desktop, else in
-the user's terminal. The words are joined by spaces; - reads the
-text from stdin (the first @MAXNOTIFYKIB@ KiB).
+the user's terminal. The words are joined by spaces. - as the only
+word reads the text from stdin: the first @MAXNOTIFYSTDINKIB@ KiB, what comes in @NOTIFYSTDINWAIT@ s;
+line breaks and tabs become spaces; an empty stdin shows nothing, exit
+0. Without -, stdin is not read. The text - itself: -- -.
 
 Options:
   --title LABEL
@@ -233,6 +242,7 @@ Examples:
   make; vmchamp-notify "make ended: $?"
   vmchamp-notify --title claude 'needs input'
   git log -1 --format=%s | vmchamp-notify -
+  make 2>&1 | tail -1 | vmchamp-notify -
 
 The title always starts with vmchamp and the machine's name. The text
 is plain text on one line, at most @MAXNOTIFY@ characters: control and
@@ -246,7 +256,8 @@ login to this machine. A tmux or herdr on the host does not pass the
 last one on.
 
 It exits 0 once the text is handed over, shown or not, so it is safe
-in hooks of agents. Exit status 1: a usage error, or no text. With
+in hooks of agents; so does - with nothing on stdin. Exit status 1:
+a usage error, or no text. With
 the setting notify no the host shows nothing (on the host: vmchamp
 setup notify=no); it applies at once.
 
@@ -604,7 +615,7 @@ copy() {
 # notify is vmchamp-notify: the host shows the notice (nsend), else
 # it goes to this machine's own terminal (gpty), else nowhere.
 notify() {
-	label= test= text=
+	label= test= text= dd=
 	while [ $# -gt 0 ]; do
 		case $1 in
 		-h | --help)
@@ -628,6 +639,7 @@ notify() {
 			shift
 			;;
 		--)
+			dd=--
 			shift
 			break
 			;;
@@ -639,8 +651,14 @@ notify() {
 		*) break ;;
 		esac
 	done
-	if [ $# -eq 1 ] && [ "$1" = - ]; then
-		text=$(head -c @MAXNOTIFYIN@)
+	if [ $# -eq 1 ] && [ "$1" = - ] && [ "$dd" != -- ]; then
+		# What comes in nwait s (cat passes it on at once, head -c would
+		# hold it), the first bytes of it: then head ends, cat and a
+		# writer of more get SIGPIPE; nothing hangs. No NULs (the shell
+		# would drop them, bash with a warning); white space runs as one
+		# space, trimmed.
+		text=$(timeout "$nwait" cat 2>/dev/null | head -c @MAXNOTIFYSTDIN@ | tr -d '\000' | tr -s '\t\n\r\v\f ' '     ' | sed 's/^ //; s/ $//')
+		case $text in *[![:space:]]*) ;; *) nothing "the text from stdin is empty" ;; esac
 	elif [ $# -gt 0 ]; then
 		IFS=' '
 		text="$*"
@@ -1103,7 +1121,9 @@ func openScriptWaits(wait, bootWait, bootTime int) string {
 		"@MAXSECRETNAME@", strconv.Itoa(secret.MaxName),
 		"@MAXCLAIM@", strconv.Itoa(bridge.MaxClaimIn),
 		"@MAXNOTIFYIN@", strconv.Itoa(bridge.MaxNotifyIn),
-		"@MAXNOTIFYKIB@", strconv.Itoa(bridge.MaxNotifyIn>>10),
+		"@MAXNOTIFYSTDIN@", strconv.Itoa(maxNotifyStdin),
+		"@MAXNOTIFYSTDINKIB@", strconv.Itoa(maxNotifyStdin>>10),
+		"@NOTIFYSTDINWAIT@", strconv.Itoa(notifyStdinWait),
 		"@MAXLABELIN@", strconv.Itoa(bridge.MaxLabelIn),
 		"@MAXNOTIFY@", strconv.Itoa(bridge.MaxNotify),
 		"@NOTIFYBURST@", strconv.Itoa(bridge.NotifyBurst),

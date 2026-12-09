@@ -57,7 +57,9 @@ Fields of `--json` worth knowing:
   after it. 5 at once, then one every 5 s; more are dropped. Always
   exits 0 once handed over (safe in hooks), 1 only for a usage error;
   `--test` prints the way it went and exits 1 if it reached nobody.
-  `-` reads the text from stdin. The user may have turned notices off
+  `-` as the only word reads the text from stdin (first 4 KiB, what
+  comes in 5 s, lines joined; empty: no notice, exit 0), e.g.
+  `make 2>&1 | tail -1 | vmchamp-notify -`. The user may have turned notices off
   (setting notify: `vmchamp setup notify=no` on the host). For agent
   hooks, e.g. Claude Code in `~/.claude/settings.json`:
 

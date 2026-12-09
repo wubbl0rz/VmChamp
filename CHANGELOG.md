@@ -23,7 +23,7 @@ section after the version it tags).
   notice. Tab completes the names with their comments in bash, zsh and fish
   in the machine; `vmchamp unattended status` has a `secrets` field. The
   guide's page `secret` says what it guards and what not. Machines are
-  replaced at the next start (machine revision 11).
+  replaced at the next start (machine revision 12).
 - **`vmchamp start --no`** and **`vmchamp scratch --no`** answer no to each
   question: the machine stays as it is (an old base, a newer base, an
   outdated machine), and start prints the command that would change it.
@@ -56,7 +56,9 @@ section after the version it tags).
   login terminal in the machine. The title is always `vmchamp · NAME`;
   the text is plain, at most 200 characters; 5 at once, then one every
   5 s. It always exits 0 once handed over (safe in hooks); `--test`
-  prints the way it went. The new setting **`notify = no`**
+  prints the way it went. `vmchamp-notify -` reads the text from stdin
+  (`make 2>&1 | tail -1 | vmchamp-notify -`): the first 4 KiB, what comes
+  in 5 s, lines joined; empty stdin shows nothing. The new setting **`notify = no`**
   (`vmchamp setup notify=no`) turns a machine's notices off, at once.
   The notice of `vmchamp-copy` takes the same way now, so it also
   reaches you over ssh; `notify-send` is no longer used. Machines are

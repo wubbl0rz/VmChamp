@@ -1323,7 +1323,7 @@ func TestHelperHelp(t *testing.T) {
 		{CopyCommand, "usage: ... | vmchamp-copy\n\nPuts its stdin into the host's clipboard: UTF-8 text of at most\n1 MiB.",
 			[]string{"U+202E", "U+3164", "3 at once", "every 5 seconds", "setting clipboard", "wl-copy, xclip, xsel or pbcopy"}},
 		{NotifyCommand, "usage: vmchamp-notify [--title LABEL] [--] TEXT...\n       vmchamp-notify [--title LABEL] -\n       vmchamp-notify --test [TEXT...]\n\nShows TEXT",
-			[]string{"200 characters", "5 at once", "one every 5 seconds", "D-Bus", "OSC 777", "exits 0", "notify=no", "first 2 KiB"}},
+			[]string{"200 characters", "5 at once", "one every 5 seconds", "D-Bus", "OSC 777", "exits 0", "notify=no", "first 4 KiB", "what comes in 5 s"}},
 	} {
 		name := filepath.Base(tc.cmd)
 		for _, h := range []string{"--help", "-h"} {
