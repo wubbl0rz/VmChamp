@@ -55,7 +55,9 @@ func TestSourcesRustcNotTheBundles(t *testing.T) {
 		if b, err := os.ReadFile(c); err == nil {
 			s := sha256.Sum256(b)
 			if hex.EncodeToString(s[:]) == want {
-				bundle = c
+				// sources.sh runs elsewhere: the placed copy's path is
+				// relative to here.
+				bundle, _ = filepath.Abs(c)
 				break
 			}
 		}
