@@ -17,27 +17,25 @@ import (
 	"time"
 )
 
-// vsock: how vmchamp reaches a VM without a NIC (network closed). The VM's vsock device is rust-vmm's vhost-device-vsock, a
-// vhost-user backend in user space: the host needs neither
-// /dev/vhost-vsock nor AF_VSOCK. The device is the machine's own, so
-// every guest has the same CID, vmGuestCID, and reaches no other guest.
+// vsock reaches a VM without a NIC (network closed). The device is
+// rust-vmm's vhost-device-vsock in user space, so the host needs neither
+// /dev/vhost-vsock nor AF_VSOCK. Each machine has its own device: every
+// guest has CID vmGuestCID and reaches no other guest.
 //
-// The host side is a unix socket of the device in the machine's 0700
-// runtime dir ("hybrid vsock", as Firecracker's): connect, send
-// "CONNECT <port>\n", read "OK <host port>\n", then the stream is the
-// guest's port. Only this user can connect, unlike AF_VSOCK, where any
-// local user reaches any CID.
+// The host side is a unix socket in the machine's 0700 runtime dir
+// ("hybrid vsock", as in Firecracker): send "CONNECT <port>\n", read
+// "OK <host port>\n", then the stream is the guest's port. Unlike
+// AF_VSOCK, where any local user reaches any CID, only this user can
+// connect.
 //
-// `vmchamp internal vsockd` (RunVsockd) runs vhost-device-vsock for one machine and
-// starts it again when it dies while qemu runs. qemu (patched, see
-// tools/qemu-static/patches) reconnects within vsockReconnectMs and sends
-// the guest a transport reset: the guest's open connections end (the
-// host's ended with the old process), new ones work.
+// RunVsockd restarts vhost-device-vsock if it dies while qemu runs; qemu
+// (patched, tools/qemu-static/patches) reconnects within
+// vsockReconnectMs and sends the guest a transport reset, so new
+// connections work.
 
-// Files of the vsock device in a machine's runtime dir. Its two sockets
-// are in a dir of their own, vsockDir: vhost-device-vsock serves the
-// guest, so it runs confined (VsockdConfine), and that dir is all it may
-// open: the pidfiles stay out of its reach.
+// Files of the vsock device in a machine's runtime dir. The sockets are
+// in vsockDir, the only dir the confined vhost-device-vsock may open
+// (VsockdConfine), keeping the pidfiles out of its reach.
 const (
 	vsockDir      = "vsock"          // vhost-device-vsock's dir
 	vsockUserSock = "vsock-vu.sock"  // in vsockDir: vhost-user, for qemu
@@ -56,13 +54,11 @@ const VsockdName = vsockdName
 // vmGuestCID is the guest CID of every vm machine with vsock.
 const vmGuestCID = 3
 
-// vsockReconnectMs is how often qemu tries to reconnect to a
-// vhost-device-vsock that went away (its chardev's reconnect-ms).
+// vsockReconnectMs is qemu's chardev reconnect-ms to vhost-device-vsock.
 const vsockReconnectMs = 100
 
-// vsockdArgs is the vhost-device-vsock argv (without the binary) for the
-// runtime dir run: the vhost-user socket for qemu, the hybrid socket for
-// the host.
+// vsockdArgs is vhost-device-vsock's argv (without the binary) for the
+// runtime dir run.
 func vsockdArgs(run string) []string {
 	dir := vsockdDir(run)
 	return []string{"--vm", "guest-cid=" + strconv.Itoa(vmGuestCID) +
@@ -72,8 +68,7 @@ func vsockdArgs(run string) []string {
 // vsockdDir is vhost-device-vsock's dir in the runtime dir run.
 func vsockdDir(run string) string { return filepath.Join(run, vsockDir) }
 
-// vsockdMakeDir makes vsockdDir(run), private to this user, if it is not
-// there yet.
+// vsockdMakeDir makes vsockdDir(run), private to this user.
 func vsockdMakeDir(run string) (string, error) {
 	dir := vsockdDir(run)
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
@@ -82,26 +77,23 @@ func vsockdMakeDir(run string) (string, error) {
 	return dir, privateDir(dir)
 }
 
-// VsockdConfine is how the vhost-device-vsock of the runtime dir run is
-// confined: it may open its own dir only, not run, which has the
-// pidfiles; and it connects nowhere, as it only listens (qemu connects
-// to it, and so does the host): Landlock does not keep it from QEMU's
-// QMP sockets, seccomp does. A guest's connect to the host (to
-// vsock.sock_<port>, which vmchamp never makes) gets a RST, as it would
-// with nobody listening.
+// VsockdConfine confines vhost-device-vsock: it may open only its own
+// dir (not run, which has the pidfiles) and connect nowhere, as it only
+// listens. Landlock cannot keep it from QEMU's QMP sockets; seccomp
+// (NoConnect) does. A guest's connect to the host (vsock.sock_<port>,
+// never created) gets a RST, as with nobody listening.
 func VsockdConfine(run string) ConfineProfile {
 	return ConfineProfile{RW: []string{vsockdDir(run)}, NoConnect: true}
 }
 
-// vsockdConfineArgs is the argv after the vmchamp binary that runs bin
-// (vhost-device-vsock) confined for the runtime dir run.
+// vsockdConfineArgs is the vmchamp argv that runs bin confined.
 func vsockdConfineArgs(run, bin string) []string {
 	a := append([]string{"internal", "confine"}, VsockdConfine(run).Flags()...)
 	return append(append(a, "--", bin), vsockdArgs(run)...)
 }
 
-// DialHybridVsock connects to port in the guest behind the hybrid vsock
-// socket uds. A port nobody listens on is refused at once.
+// DialHybridVsock connects to the guest's port via the hybrid vsock
+// socket uds; an unused port is refused at once.
 func DialHybridVsock(ctx context.Context, uds string, port uint32) (net.Conn, error) {
 	var d net.Dialer
 	c, err := d.DialContext(ctx, "unix", uds)
@@ -119,8 +111,7 @@ func DialHybridVsock(ctx context.Context, uds string, port uint32) (net.Conn, er
 		case ctx.Err() != nil:
 			err = ctx.Err()
 		case errors.Is(err, os.ErrDeadlineExceeded):
-			// c's deadline is ctx's: it may pass before ctx's own
-			// timer has ended ctx.
+			// c's deadline may pass before ctx's timer fires.
 			err = context.DeadlineExceeded
 		}
 		return nil, fmt.Errorf("vsock port %d: %w", port, err)
@@ -155,12 +146,11 @@ func DialHybridVsock(ctx context.Context, uds string, port uint32) (net.Conn, er
 	return c, nil
 }
 
-// vsockdExe is the binary that serves `vsockd`: this one; a var for tests.
+// vsockdExe is the binary that serves `vsockd` (a var for tests).
 var vsockdExe = os.Executable
 
-// startVsockd starts a detached `vmchamp internal vsockd` for the runtime dir run,
-// which runs vhost-device-vsock (VMTools), and waits for its sockets. Its
-// pidfile is vsockwatch.pid, vhost-device-vsock's vsockd.pid.
+// startVsockd starts a detached `vmchamp internal vsockd` for run and
+// waits for its sockets.
 func startVsockd(ctx context.Context, run string) error {
 	t := vmToolsNow()
 	if t.vsockd == "" {
@@ -207,19 +197,16 @@ func startVsockd(ctx context.Context, run string) error {
 	return nil
 }
 
-// vsockUp tells whether the vsock device of the machine with runtime dir
-// run serves: `vmchamp internal vsockd` and its vhost-device-vsock run.
+// vsockUp reports whether both the supervisor and vhost-device-vsock run.
 func vsockUp(run string) bool {
 	_, watch := helperPid(filepath.Join(run, vsockWatchPid))
 	_, dev := helperPid(filepath.Join(run, vsockdPidFile))
 	return watch && dev
 }
 
-// RunVsockd is `vmchamp internal vsockd`: it runs the vhost-device-vsock bin for
-// the machine with runtime dir run, starts it again whenever it ends
-// while the machine's qemu runs, and ends it as qemu ends (or ctx). qemu
-// may come up to a minute after it. What happens goes to log, the
-// device's own output to out.
+// RunVsockd is `vmchamp internal vsockd`: it runs bin for the machine's
+// runtime dir run, restarting it while qemu runs (qemu may come up to a
+// minute later), and stops when qemu or ctx ends.
 func RunVsockd(ctx context.Context, run, bin string, log, out io.Writer) error {
 	if err := privateDir(run); err != nil {
 		return err
@@ -240,35 +227,31 @@ func RunVsockd(ctx context.Context, run, bin string, log, out io.Writer) error {
 	return v.serve(ctx)
 }
 
-// vsockSupervisor runs bin (vhost-device-vsock) for the runtime dir run
-// while qemuUp: see RunVsockd.
+// vsockSupervisor runs bin while qemuUp (RunVsockd).
 type vsockSupervisor struct {
 	run, bin string
-	// confine, if set, is the vmchamp that runs bin confined (`vmchamp
-	// confine`, Confine) as VsockdConfine says.
+	// confine, if set, is the vmchamp binary that runs bin confined.
 	confine string
 	out     io.Writer // bin's stdout and stderr
 	logf    func(format string, a ...any)
 	qemuUp  func() bool
-	// qemuWait is how long qemu may take to come up; poll how often it
-	// is asked whether it still runs.
+	// qemuWait is how long qemu may take to come up.
 	qemuWait, poll time.Duration
 }
 
-// The delay before a start after bin ended: none at first, then doubling
-// from vsockBackoffMin up to vsockBackoffMax while it keeps ending within
-// vsockQuick of its start.
+// Restart backoff: none, then doubling from vsockBackoffMin to
+// vsockBackoffMax while bin keeps dying within vsockQuick.
 var vsockBackoffMin, vsockBackoffMax, vsockQuick = 100 * time.Millisecond, 5 * time.Second, 5 * time.Second
 
 func (v *vsockSupervisor) serve(ctx context.Context) error {
-	// Pdeathsig goes with the thread that started the child: the child
-	// dies with this one even if it is killed outright.
+	// Pdeathsig is tied to the starting thread; pin it so the child dies
+	// with us even on SIGKILL.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer os.Remove(filepath.Join(v.run, vsockdPidFile))
 	begin := time.Now()
 	seen := false // qemu ran
-	// gone tells whether to end: ctx, or qemu ended (or never came).
+	// gone says why to stop: ctx, or qemu ended or never came.
 	gone := func() string {
 		switch up := v.qemuUp(); {
 		case ctx.Err() != nil:
@@ -339,7 +322,7 @@ type vsockChild struct {
 	err    error // cmd.Wait's, once exited
 }
 
-// start starts bin, its pidfile written, its old sockets gone.
+// start removes old sockets, starts bin and writes its pidfile.
 func (v *vsockSupervisor) start() (*vsockChild, time.Time, error) {
 	dir, err := vsockdMakeDir(v.run)
 	if err != nil {
@@ -396,10 +379,9 @@ func (p *vsockChild) stop() {
 	<-p.exited
 }
 
-// RestartVsockd starts the vsock device of the running vm machine name
-// again, its vmchamp internal vsockd being gone (Machine.VsockDown), and waits up
-// to vsockBackWait for its sshd to answer: qemu reconnects to the new
-// vhost-device-vsock. start calls it.
+// RestartVsockd restarts the vsock device of a running machine whose
+// supervisor is gone (Machine.VsockDown) and waits up to vsockBackWait
+// for its sshd, as qemu reconnects.
 func RestartVsockd(ctx context.Context, log io.Writer, name string) error {
 	run, err := vmRuntimeDir(name)
 	if err != nil {
@@ -428,5 +410,5 @@ func RestartVsockd(ctx context.Context, log io.Writer, name string) error {
 	}
 }
 
-// vsockBackWait bounds restartVsockd's wait for the guest.
+// vsockBackWait bounds RestartVsockd's wait for the guest.
 const vsockBackWait = 15 * time.Second

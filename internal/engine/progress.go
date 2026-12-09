@@ -17,16 +17,11 @@ import (
 // tailLines is how much of a failed step's output Build shows.
 const tailLines = 30
 
-// progress shows a build. On a terminal (live) it is one spinner line, the
-// step's title from plan.StepMarker and what it does now: the phase from
-// plan.PhaseMarker and apt's status or else the last line of output. A
-// finished step leaves nothing behind, a failed one shows the end of its
-// output. A slow download (dlMeter) gets a warning and its rate on the
-// line. Elsewhere it is a line per step; verbose, the output goes
-// through as it comes, without apt's status lines. All of it, raw, goes
-// to log.
+// progress shows a build: live, one spinner line with the step's title and
+// its phase, apt status or last output line, and a failed step's tail; else a
+// line per step, or verbose all output. Everything goes raw to log.
 type progress struct {
-	// out gets the lines shown without the spinner (BuildOptions.Out).
+	// out gets the lines shown without the spinner.
 	out     io.Writer
 	mu      sync.Mutex
 	live    bool
@@ -43,9 +38,8 @@ type progress struct {
 	dl      *dlMeter // the step's downloads: a slow mirror's rate
 }
 
-// newProgress shows the build on sp, the command's line, which keeps its
-// clock: one clock over the whole command, not one per step. Without sp
-// (not a terminal, or verbose) it is a line per step.
+// newProgress shows the build on sp, the command's spinner, so one clock runs
+// over the whole command; without sp, a line per step.
 func newProgress(sp *ui.Spinner, verbose bool, log io.Writer, logPath string) *progress {
 	if log == nil {
 		log = io.Discard
@@ -57,8 +51,7 @@ func newProgress(sp *ui.Spinner, verbose bool, log io.Writer, logPath string) *p
 	return &progress{live: live, sp: sp, verbose: verbose, log: log, logPath: logPath, out: os.Stdout, dl: newDLMeter("the build")}
 }
 
-// logf is imagebuilder's LogFn: the instructions, pulls, commits. Only
-// verbose shows them.
+// logf is imagebuilder's LogFn; only verbose shows it.
 func (p *progress) logf(f string, a ...any) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -69,8 +62,7 @@ func (p *progress) logf(f string, a ...any) {
 	}
 }
 
-// set shows a stretch of the build that is not a RUN step, such as the
-// commit.
+// set shows a non-RUN stretch of the build, such as the commit.
 func (p *progress) set(what string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -79,9 +71,7 @@ func (p *progress) set(what string) {
 	}
 }
 
-// start begins a RUN step, titled by the StepMarker it prints, which the
-// instruction has (plan's quote, up to the next "'"), or else by the
-// instruction.
+// start begins a RUN step, titled by the StepMarker in its instruction, or the instruction.
 func (p *progress) start(instruction string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -95,8 +85,7 @@ func (p *progress) start(instruction string) {
 	p.show()
 }
 
-// show puts the step on the spinner, or else on a line of its own. No
-// "[2/7]": the steps take very different times.
+// show puts the step on the spinner or a line. No "[2/7]": step times vary widely.
 func (p *progress) show() {
 	if p.live {
 		p.sp.Set(p.title)
@@ -109,8 +98,7 @@ func (p *progress) show() {
 	ui.Sub(p.out, "%s", p.title)
 }
 
-// fail ends the current RUN step, showing the end of its output, and
-// returns err in fewer words: imagebuilder's has the whole command.
+// fail shows the step's tail and shortens err (imagebuilder's has the whole command).
 func (p *progress) fail(err error) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -124,7 +112,7 @@ func (p *progress) fail(err error) error {
 		err = fmt.Errorf("%w (whole output: %s)", err, p.logPath)
 	}
 	if p.verbose {
-		// Its output is on the screen already.
+		// Already on the screen.
 		return err
 	}
 	show := func(w io.Writer) {
@@ -134,7 +122,7 @@ func (p *progress) fail(err error) error {
 		}
 	}
 	if p.live {
-		// Not Stop: the spinner is the command's (ui.Task), not the build's.
+		// Not Stop: the spinner belongs to the command.
 		p.sp.Finish(show)
 	} else {
 		show(p.out)
@@ -150,13 +138,13 @@ func (p *progress) line(l string, stderr bool) {
 		p.warn(w)
 	}
 	if t, ok := strings.CutPrefix(l, plan.StepMarker); ok {
-		// start took the title from the instruction already.
+		// Usually start already has this title.
 		if t = ui.Clean(t); t != p.title {
 			p.title = t
 			p.show()
 		}
 		if p.live {
-			// Its container runs: until the step prints more.
+			// The container runs; shown until the step prints more.
 			p.sp.Output("running")
 		}
 		return
@@ -185,8 +173,7 @@ func (p *progress) line(l string, stderr bool) {
 		p.tail = p.tail[len(p.tail)-tailLines:]
 	}
 	if p.live {
-		// apt's own lines come between its status lines: they would
-		// replace the percent.
+		// Keep apt's percent over its interleaved plain lines.
 		if c := ui.Clean(l); c != "" && !p.apt {
 			p.sp.Output(join(p.phase, c))
 		}
@@ -202,8 +189,7 @@ func (p *progress) line(l string, stderr bool) {
 	}
 }
 
-// warn shows a warning of the step's that does not end it (dlMeter's),
-// above the spinner's line.
+// warn shows a non-fatal warning (dlMeter's) above the spinner.
 func (p *progress) warn(msg string) {
 	fmt.Fprintln(p.log, "--> warning: "+msg)
 	if p.live {
@@ -220,11 +206,8 @@ func join(phase, s string) string {
 	return phase + ": " + s
 }
 
-// aptStatus reads a line of apt's status protocol (APT::Status-Fd):
-// "dlstatus:<n>:<percent>:<text>" while downloading, "pmstatus:<package>:
-// <percent>:<text>" while installing, as "34% <text>". The package may
-// have an architecture (libc6:amd64), so the percent is the first number
-// after it.
+// aptStatus turns an APT::Status-Fd line (dlstatus:/pmstatus:) into "34% <text>".
+// The package may contain a colon (libc6:amd64): take the first number.
 func aptStatus(l string) (string, bool) {
 	rest, ok := strings.CutPrefix(l, "dlstatus:")
 	if !ok {
@@ -241,8 +224,7 @@ func aptStatus(l string) (string, bool) {
 	return "", false
 }
 
-// writer is the output stream of RUN steps (stdout or stderr): it logs what
-// comes and hands progress whole lines; a "\r" also ends one.
+// writer logs RUN output and hands progress whole lines ("\r" ends one too).
 func (p *progress) writer(stderr bool) *lineWriter {
 	return &lineWriter{p: p, stderr: stderr}
 }

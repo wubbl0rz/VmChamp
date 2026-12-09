@@ -12,9 +12,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
 )
 
-// guestUsages are the usage lines of the machine's commands, from their
-// scripts' usage texts (vmchamp-info's, vmchamp-open's three): each
-// "usage:" line and the lines after it that start with a command.
+// guestUsages are the usage lines from the machine scripts' usage texts.
 func guestUsages(t *testing.T) []string {
 	t.Helper()
 	var lines []string
@@ -39,8 +37,7 @@ func guestUsages(t *testing.T) []string {
 	return lines
 }
 
-// guestComplete runs the bash completion of the machine for line (the
-// words typed, the last one completed) and returns its candidates.
+// guestComplete returns the machine's bash completions for the last word of line.
 func guestComplete(t *testing.T, dir, line string) []string {
 	t.Helper()
 	script := `for f in "$1"/*; do source "$f"; done
@@ -58,10 +55,8 @@ printf '%s\n' "${COMPREPLY[@]}"`
 	return strings.Fields(string(out))
 }
 
-// Every command of the machine, each subcommand and option its usage
-// names, completes in bash (the machine's shell): a new option or
-// command without completion fails here. The options are offered where
-// the usage line has them, after its subcommands.
+// Every command, subcommand and option in the usage texts completes in
+// bash: a new one without completion fails here.
 func TestGuestCompletionCoversUsage(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
@@ -115,8 +110,7 @@ func TestGuestCompletionCoversUsage(t *testing.T) {
 			t.Errorf("no usage line of %s", c)
 		}
 	}
-	// vmchamp-open takes a path after --, vmchamp-copy nothing after
-	// --help: bash's own file completion (-o default) and none.
+	// After --: file completion for vmchamp-open, none for vmchamp-copy.
 	if got := guestComplete(t, dir, "vmchamp-open -- -"); len(got) != 0 {
 		t.Errorf("vmchamp-open after --: %q", got)
 	}

@@ -1,9 +1,7 @@
 package engine
 
-// The build container of a Build carries BuildLabel: which vmchamp run
-// made it. A run killed (SIGKILL, a crash, the host's session gone)
-// leaves it behind, sleeping; vmchamp self repair finds those of this
-// user on this host whose run is gone (OrphanBuilds) and removes them.
+// A killed run leaves its sleeping build container behind; BuildLabel names
+// the run, so vmchamp self repair can find and remove orphans (OrphanBuilds).
 
 import (
 	"context"
@@ -21,12 +19,10 @@ import (
 	"github.com/openshift/imagebuilder/dockerfile/parser"
 )
 
-// BuildLabel is on a build container: "<host>/<uid>/<pid>" of the
-// vmchamp run that made it (buildOwner). Images have it empty (Build).
+// BuildLabel is "<host>/<uid>/<pid>" of the run that made a build container; empty on images.
 const BuildLabel = "vmchamp.build"
 
-// buildCmd is what a build container runs between the steps: it sleeps
-// (as imagebuilder's own, "# (imagebuilder)"), named so ps tells it.
+// buildCmd sleeps between steps, as imagebuilder's does, named so ps shows it.
 var buildCmd = []string{"# (vmchamp build)\n/bin/sleep 86400"}
 
 // buildOwner is BuildLabel's value for this run.
@@ -35,8 +31,7 @@ func buildOwner() string {
 	return host + "/" + strconv.Itoa(os.Getuid()) + "/" + strconv.Itoa(os.Getpid())
 }
 
-// parseBuildOwner splits a BuildLabel value; ok false for anything else
-// (empty: an image's, or a machine made of one).
+// parseBuildOwner splits a BuildLabel value; ok false for anything else (e.g. empty).
 func parseBuildOwner(v string) (host string, uid, pid int, ok bool) {
 	parts := strings.Split(v, "/")
 	if len(parts) != 3 || parts[0] == "" {
@@ -50,12 +45,9 @@ func parseBuildOwner(v string) (host string, uid, pid int, ok bool) {
 	return parts[0], uid, pid, true
 }
 
-// buildContainer makes e's build container itself, as imagebuilder's
-// Prepare would, but with BuildLabel (and TestRunLabel in a test run):
-// it resolves the FROM of node (which it takes out of node, as Prepare
-// does) and loads (or pulls) that image. It returns the image for
-// Prepare, which then starts the container if a step runs in it.
-// Release removes the container.
+// buildContainer makes e's build container as Prepare would, but labelled
+// (BuildLabel, TestRunLabel). It consumes node's FROM and returns the image
+// for Prepare; Release removes the container.
 func buildContainer(ctx context.Context, cli *docker.Client, e *dockerclient.ClientExecutor, b *imagebuilder.Builder, node *parser.Node) (string, error) {
 	from, err := b.From(node)
 	if err != nil {
@@ -114,17 +106,14 @@ type OrphanBuild struct {
 	PID     int // of the run that made it
 }
 
-// processAlive tells whether pid runs (or exists as another user's);
-// tests replace it.
+// processAlive tells whether pid exists (EPERM: another user's); a var for tests.
 var processAlive = func(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// orphanOf tells whether the container of labels is a build container
-// of this user on this host (host, uid) whose run is gone: only
-// BuildLabel says so, never a machine (DockerLabel), and in a test run
-// only one of that run (TestRunLabel). Its run's pid, if so.
+// orphanOf returns the dead run's pid if labels mark a build container of
+// host and uid (never a machine; in a test run only that run's).
 func orphanOf(labels map[string]string, host string, uid int) (int, bool) {
 	if _, machine := labels[DockerLabel]; machine {
 		return 0, false
@@ -139,8 +128,7 @@ func orphanOf(labels map[string]string, host string, uid int) (int, bool) {
 	return pid, true
 }
 
-// OrphanBuilds lists the build containers on cli's engine that a run of
-// this user on this host left behind (orphanOf).
+// OrphanBuilds lists build containers that dead runs of this user and host left.
 func OrphanBuilds(ctx context.Context, cli *docker.Client) ([]OrphanBuild, error) {
 	cs, err := cli.ListContainers(docker.ListContainersOptions{All: true, Filters: map[string][]string{"label": {BuildLabel}}, Context: ctx})
 	if err != nil {

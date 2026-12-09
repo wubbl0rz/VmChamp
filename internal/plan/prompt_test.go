@@ -9,9 +9,8 @@ import (
 	"testing"
 )
 
-// promptBash runs code in an interactive bash (no rc files) after
-// sourcing the prompt script, which reads info (nil: no InfoFile), and
-// returns its stdout. root runs it as root of a user namespace.
+// promptBash runs code in an interactive bash (no rc files) after the
+// prompt script; info nil means no InfoFile, root runs it as userns root.
 func promptBash(t *testing.T, info []byte, code string, root bool) string {
 	t.Helper()
 	return promptBashEnv(t, info, code, root)
@@ -59,8 +58,7 @@ func whoami(t *testing.T) string {
 	return u.Username
 }
 
-// The prompt of each mode: user@machine in the mode's color, the path
-// bold blue, $ plain; with an unknown mode or no InfoFile uncolored.
+// Each mode colors user@machine; an unknown mode or no InfoFile leaves it uncolored.
 func TestPromptModes(t *testing.T) {
 	me := whoami(t)
 	host, _ := os.Hostname()
@@ -96,8 +94,7 @@ func TestPromptRoot(t *testing.T) {
 	}
 }
 
-// A mode changed in place shows at the next prompt: the hook reads
-// InfoFile anew.
+// A mode changed in place shows at the next prompt.
 func TestPromptModeChanges(t *testing.T) {
 	got := promptBash(t, []byte("name=m\nnetwork=internet\n"),
 		`a=${PS1@P}; printf 'name=m\nnetwork=closed\n' > machine; for c in "${PROMPT_COMMAND[@]}"; do eval "$c"; done; b=${PS1@P}; `+
@@ -107,10 +104,8 @@ func TestPromptModeChanges(t *testing.T) {
 	}
 }
 
-// What the distros' rc files set after the system bashrc (their
-// /etc/skel/.bashrc, as the images have them) gives way to ours at the
-// first prompt; a PS1 of the user's stays, and so does a PROMPT_COMMAND
-// the user sets after.
+// Our prompt wins over the distros' /etc/skel/.bashrc at the first
+// prompt; the user's own PS1 and later PROMPT_COMMAND stay.
 func TestPromptDistroDefaults(t *testing.T) {
 	debianSkel := `color_prompt=yes
 if [ "$color_prompt" = yes ]; then

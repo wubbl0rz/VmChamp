@@ -18,10 +18,8 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// How vmchamp reaches a machine's sshd: a VM, or a container on netd's
-// network, maps its port 22 to one on 127.0.0.1; a
-// container in network mode closed has no network to map from, so its sshd
-// runs, one per connection, in inetd mode through the engine's exec API.
+// A machine's sshd is reached on a 127.0.0.1 port, over vsock, or (closed
+// container: no network to map from) as `sshd -i` per connection via exec.
 
 // sshRoute is how DialSSH reaches the sshd of a machine.
 type sshRoute int
@@ -46,34 +44,21 @@ func routeOf(m *Machine) sshRoute {
 	return sshNone
 }
 
-// HasSSH tells whether DialSSH can reach m's sshd: m has an ssh port, or
-// is an isolated container.
+// HasSSH tells whether DialSSH can reach m's sshd.
 func (m *Machine) HasSSH() bool { return routeOf(m) != sshNone }
 
-// sshdCommand is the sshd DialSSH execs in an isolated container: on
-// stdin and stdout (-i), its log on stderr (-e).
-//
-// Each connection leaves one zombie "[sshd] <defunct>" under its
-// "sshd-session [priv]" for as long as it lasts. That is OpenSSH (9.8 on)
-// in inetd mode, not the exec: sshd -i forks a child that writes the
-// config and host keys into a socketpair (send_rexec_state), then execs
-// sshd-session in its own process, which reads them but never reaps a
-// child it did not fork. When the session ends, the zombie goes to the
-// container's init, which reaps it. No wrapper (env, setsid, an init)
-// can reap it either, as it is not their child; one per live connection
-// is harmless.
+// sshdCommand is the sshd DialSSH execs in an isolated container, log on
+// stderr. Each live connection leaves one harmless "[sshd] <defunct>": OpenSSH
+// 9.8+ in inetd mode (send_rexec_state) never reaps it; init does at the end.
 var sshdCommand = []string{"/usr/sbin/sshd", "-i", "-e"}
 
-// ErrNotRunning and ErrNoContainer are why DialSSH could not exec sshd
-// in a container: it is stopped (or paused), or there is none of that
-// name.
+// ErrNotRunning and ErrNoContainer are why DialSSH could not exec sshd.
 var (
 	ErrNotRunning  = errors.New("the container is not running")
 	ErrNoContainer = errors.New("there is no such container")
 )
 
-// execError is the error of CreateExec err in the words of ErrNotRunning
-// and ErrNoContainer, if it is one of them.
+// execError maps a CreateExec error to ErrNoContainer or ErrNotRunning.
 func execError(err error) error {
 	var nsc *docker.NoSuchContainer
 	var de *docker.Error
@@ -86,17 +71,12 @@ func execError(err error) error {
 	return err
 }
 
-// sshdStartTimeout is how long DialSSH waits for an exec'd sshd to say
-// anything.
+// sshdStartTimeout is how long DialSSH waits for an exec'd sshd's banner.
 const sshdStartTimeout = 15 * time.Second
 
-// DialSSH connects to the sshd of the running machine m: its port on
-// 127.0.0.1, or for an isolated container an sshd exec'd as root through
-// the engine (the container backend's client, see UseEndpoint). The exec
-// lives as long as ctx and the connection; Close ends it. An sshd that
-// exits before it says anything (as right after boot, until ssh.service
-// made /run/sshd and the host keys are there) is an error with what it
-// said.
+// DialSSH connects to the sshd of the running machine m. An exec'd sshd lives
+// as long as ctx and the connection; one that exits before its banner (right
+// after boot, before ssh.service made /run/sshd and host keys) is an error.
 func DialSSH(ctx context.Context, m *Machine) (io.ReadWriteCloser, error) {
 	switch routeOf(m) {
 	case sshTCP:
@@ -114,8 +94,7 @@ func DialSSH(ctx context.Context, m *Machine) (io.ReadWriteCloser, error) {
 	return nil, fmt.Errorf("%s has no ssh port", m.Name)
 }
 
-// execSSHD runs sshdCommand in the container name and returns its stdin
-// and stdout, once it printed something.
+// execSSHD runs sshdCommand in name and returns its stdio once it printed.
 func execSSHD(ctx context.Context, cli *docker.Client, name string) (io.ReadWriteCloser, error) {
 	x, err := cli.CreateExec(docker.CreateExecOptions{
 		Container: name, Cmd: sshdCommand, User: "root",
@@ -206,9 +185,8 @@ func (c *execConn) Close() error {
 	return nil
 }
 
-// HeadBuffer keeps the first Max bytes written to it (0: 4 KiB), until
-// stop, and takes the rest without keeping it: for output of a machine,
-// which may not end. Writes may come from two goroutines at once.
+// HeadBuffer keeps the first Max bytes (0: 4 KiB) of output that may never
+// end and drops the rest. Safe for concurrent writes.
 type HeadBuffer struct {
 	Max     int
 	mu      sync.Mutex
@@ -248,9 +226,8 @@ func (h *HeadBuffer) firstLine() string {
 	return strings.TrimSpace(s)
 }
 
-// SSHUp tells whether m's sshd answers with its "SSH-" banner within
-// timeout: a port forward can accept connections before sshd is up, so an
-// open port alone is not enough.
+// SSHUp checks for m's "SSH-" banner within timeout: a port forward accepts
+// connections before sshd is up.
 func SSHUp(ctx context.Context, m *Machine, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

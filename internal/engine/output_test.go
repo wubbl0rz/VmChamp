@@ -19,10 +19,8 @@ func frame(stream byte, payload string) []byte {
 	return append(h, payload...)
 }
 
-// Output asks the engine for the container's logs, stdout and stderr in
-// the order they came, with the tail, since and timestamps asked; a
-// container with a tty (dockerConfig's) has one raw stream; a container
-// not there is ErrNoOutput; a vm machine has none.
+// Output asks for the logs (stdout and stderr in order, tail, since, timestamps); a tty
+// container has one raw stream; a missing one is ErrNoOutput; a vm machine has none.
 func TestOutput(t *testing.T) {
 	var query string
 	tty := false

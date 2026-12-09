@@ -11,11 +11,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// Every distro's base installs vmchamp's bashrc, the prompt in its
-// bash.d, the repair script with the package manager's hook, and runs
-// it; Debian, Ubuntu and Arch get the line in /etc/bash.bashrc (by the
-// repair script), Fedora and AlmaLinux /etc/profile.d/vmchamp.sh and
-// no change of /etc/bashrc.
+// Every base installs bashrc, prompt and repair script with its package
+// hook; Fedora and AlmaLinux use profile.d, never /etc/bashrc.
 func TestShellStep(t *testing.T) {
 	hooks := map[string]string{
 		"debian": dpkgHookFile, "debian-oldstable": dpkgHookFile, "debian-testing": dpkgHookFile, "debian-sid": dpkgHookFile,
@@ -50,8 +47,7 @@ func TestShellStep(t *testing.T) {
 	}
 }
 
-// bashrcDir is a dir with BashrcFile's script for a bash.d there (the
-// snippets: name and content) and profileFile's for that bashrc.
+// bashrcDir holds BashrcFile's script, its bash.d snippets and profileFile's script.
 func bashrcDir(t *testing.T, snippets map[string]string) (dir, bashrc, profile string) {
 	t.Helper()
 	if _, err := exec.LookPath("bash"); err != nil {
@@ -91,10 +87,8 @@ func runShell(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
-// vmchamp's bashrc sources the snippets of bash.d, sorted, .sh only,
-// once however often it is sourced, only in an interactive bash; a
-// child bash sources them again. The profile.d file sources it in an
-// interactive bash only, and is harmless in sh.
+// The bashrc sources bash.d/*.sh sorted, once per interactive bash
+// (again in a child); the profile.d file is harmless in sh.
 func TestBashrc(t *testing.T) {
 	dir, bashrc, profile := bashrcDir(t, map[string]string{
 		"50-b.sh":  "order+=b\n",
@@ -123,9 +117,7 @@ func TestBashrc(t *testing.T) {
 	}
 }
 
-// repairEnv is a dir standing for the machine's root for d's repair
-// script (its /etc and /usr/bin under the dir), the dir of its PATH,
-// and how to run it.
+// repairEnv fakes the machine's root for d's repair script; it returns the root, PATH dir and a runner.
 func repairEnv(t *testing.T, d *Distro) (root, bin string, run func(args ...string) string) {
 	t.Helper()
 	if _, err := exec.LookPath("sh"); err != nil {
@@ -170,10 +162,8 @@ func readOr(f string) string {
 	return string(b)
 }
 
-// The repair script puts vmchamp's line back into /etc/bash.bashrc,
-// once; --pre takes it out, leaving the file as the package shipped it;
-// a file without a last newline gets one first; a missing file gets the
-// line. Quiet, exit 0. On Fedora it leaves the bashrcs alone.
+// The repair script restores our /etc/bash.bashrc line once and --pre
+// removes it; quiet, exit 0. Fedora's bashrcs stay untouched.
 func TestRepairBashrc(t *testing.T) {
 	const shipped = "# System-wide .bashrc file\n[ -z \"${PS1-}\" ] && return\nPS1='\\u@\\h:\\w\\$ '\n"
 	root, _, run := repairEnv(t, Debian)
@@ -231,11 +221,8 @@ func TestRepairBashrc(t *testing.T) {
 	}
 }
 
-// The repair script's newuidmap and newgidmap: on Debian setuid root
-// becomes file capabilities (setcap first; if it fails they stay setuid,
-// said on stderr, exit 0); on Fedora, with Podman there, ones with
-// neither get the capabilities back, without Podman they are left as
-// they are; nothing to do: no output.
+// Repair of newuidmap/newgidmap: Debian swaps setuid for file caps
+// (stays setuid if setcap fails); Fedora restores caps only with Podman.
 func TestRepairUidmap(t *testing.T) {
 	for _, d := range []*Distro{Debian, Fedora} {
 		t.Run(d.Name, func(t *testing.T) {

@@ -64,8 +64,7 @@ func TestVsockdConfineProfile(t *testing.T) {
 	}
 }
 
-// TestVsockdMakeDir: the dir is made private, and one that is not
-// private is refused.
+// TestVsockdMakeDir: the dir is made private; one that is not is refused.
 func TestVsockdMakeDir(t *testing.T) {
 	run := t.TempDir()
 	dir, err := vsockdMakeDir(run)
@@ -173,9 +172,7 @@ func TestDialHybridVsock(t *testing.T) {
 	}
 }
 
-// TestHelperVsockd is not a test: run by the fake vhost-device-vsock
-// script (fakeVsockd), it listens on the two sockets of its --vm
-// argument until it is killed.
+// TestHelperVsockd is not a test: as fakeVsockd it listens on its --vm sockets until killed.
 func TestHelperVsockd(t *testing.T) {
 	if os.Getenv("VMCHAMP_FAKE_VSOCKD") != "1" {
 		t.Skip("helper process")

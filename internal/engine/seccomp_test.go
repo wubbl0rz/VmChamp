@@ -126,10 +126,8 @@ type evalRule struct {
 	} `json:"excludes"`
 }
 
-// evalSeccomp is what profile does to the call name with args on arch
-// in a process without capabilities: "allow", or the errno it returns.
-// It knows the operators of the rules it is used on (EQ, NE,
-// MASKED_EQ); a rule with another fails the test.
+// evalSeccomp is what profile does to call name with args on arch without capabilities:
+// "allow" or the errno. It knows EQ, NE and MASKED_EQ; another operator fails the test.
 func evalSeccomp(t *testing.T, profile []byte, arch, name string, args ...uint64) any {
 	t.Helper()
 	var p struct {

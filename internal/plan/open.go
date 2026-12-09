@@ -11,54 +11,40 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
-// OpenCommand is where the image has vmchamp-open: `vmchamp-open [path]` asks
-// the host to open path (default .) in the editor, `vmchamp-open --serve` is
-// what the bridge's ssh runs. See package bridge for the protocol.
+// OpenCommand is vmchamp-open; the bridge's ssh runs its --serve. Protocol: package bridge.
 const OpenCommand = "/usr/local/bin/vmchamp-open"
 
-// ForwardCommand is vmchamp-forward, a link to vmchamp-open, which acts as
-// vmchamp-forward under that name: `vmchamp-forward [hostport:]port...`
-// asks the host to forward each port to its localhost:hostport.
+// ForwardCommand is vmchamp-forward, a link to vmchamp-open that acts by its name.
 const ForwardCommand = "/usr/local/bin/vmchamp-forward"
 
-// ForwardCompletion is vmchamp-forward's bash completion, where
-// bash-completion (in every base: common) loads it from on first use.
+// ForwardCompletion is vmchamp-forward's bash completion, loaded on first use.
 const ForwardCompletion = "/usr/share/bash-completion/completions/vmchamp-forward"
 
-// OpenCompletion is the bash completion of vmchamp-open, the editors'
-// commands and vmchamp-copy (openCompletion); bash-completion loads it
-// on first use of each by the command's name: their names in its dir
-// are links to it.
+// OpenCompletion completes vmchamp-open, the editors' commands and
+// vmchamp-copy; bash-completion finds it through a link per command name.
 const OpenCompletion = "/usr/share/bash-completion/completions/vmchamp-open"
 
-// CopyCommand is vmchamp-copy, the same: `... | vmchamp-copy` puts its
-// stdin into the host's clipboard.
+// CopyCommand is vmchamp-copy, another link to vmchamp-open: stdin to the host's clipboard.
 const CopyCommand = "/usr/local/bin/vmchamp-copy"
 
-// answerWait is how many seconds vmchamp-open waits for the host's answer;
-// vmchamp-copy waits copyAnswerWait, longer than the host may take to
-// copy (it reads what to copy over an ssh of its own): both waits, a
-// second each for what is killed at their end, and one to spare.
+// answerWait is how many seconds vmchamp-open waits for the host's answer.
+// copyAnswerWait outlasts the host's copy: both its waits, a second each
+// for killing, and one to spare.
 const answerWait = 5
 
 const copyAnswerWait = int((bridge.CopyFetchWait+bridge.CopyClipWait)/time.Second) + 3
 
-// How many seconds vmchamp-open waits for a bridge that is not there
-// (yet): bridgeBootWait in the first bridgeBootTime seconds after the
-// machine booted (a reboot inside: start sets it up and checks it again
-// before a bridge serves), else bridgeWait (an ssh that reconnects).
+// Seconds vmchamp-open waits for a missing bridge: longer soon after boot,
+// as start must set the machine up again first, else just for an ssh reconnect.
 const bridgeWait, bridgeBootWait, bridgeBootTime = 3, 30, 300
 
-// openScript is vmchamp-open, a POSIX sh script. The machine is not trusted,
-// the host checks everything again; the script only has to be correct and
-// never to hang. The @…@ are filled in from package bridge (openScriptText).
+// openScript is vmchamp-open (POSIX sh). The machine is untrusted and the host
+// rechecks everything; the script just must be correct and never hang.
 //
-// vmchamp-open writes one line to the FIFO, through timeout: opening a FIFO
-// without a reader blocks. --serve keeps the FIFO open for reading and
-// writing, so it never sees EOF on it, passes on only request lines, and
-// ends when its stdin (the bridge's ssh) ends or its stdout breaks: two
-// background subshells kill the main shell then, which waits in wait,
-// where the trap runs at once.
+// Writes go through timeout, since opening a FIFO without a reader blocks.
+// --serve opens the FIFO read-write so it never sees EOF, and ends when its
+// stdin or stdout goes: subshells kill the main shell, whose trap runs at
+// once because it sits in wait.
 const openScript = `#!/bin/sh
 # vmchamp-open: open a path of this machine in the editor on the host.
 # Installed by vmchamp. The host's bridge runs "vmchamp-open --serve".
@@ -682,7 +668,7 @@ esac
 request "${1-.}"
 `
 
-// openScriptText is openScript with the constants of package bridge.
+// openScriptText fills openScript's @…@ from package bridge.
 func openScriptText() string {
 	return openScriptWaits(bridgeWait, bridgeBootWait, bridgeBootTime)
 }
@@ -738,8 +724,7 @@ func wrapWords(s string, width int) string {
 	return b.String()
 }
 
-// editorCases are the case branches that map a command of
-// bridge.Editors to its editor; editorUsage lists them for usage.
+// editorCases map each bridge.Editors command to its editor; editorUsage lists them.
 var editorCases, editorUsage = func() (cases, usage string) {
 	width := 0
 	for _, e := range bridge.Editors {
@@ -752,17 +737,9 @@ var editorCases, editorUsage = func() (cases, usage string) {
 	return cases, usage
 }()
 
-// forwardCompletion is the bash completion of vmchamp-forward
-// (ForwardCompletion): host ports of the forwards after --stop (with
-// the machine's port each reaches, where more than one fits), else
-// the TCP ports the machine listens on that are not forwarded yet (as
-// ss -ltn shows them, from /proc/net/tcp and tcp6), without a host port
-// those of @MINHOSTPORT@ or more only. It asks the bridge with
-// vmchamp-forward --list, which fails at once without one: then it
-// offers no host ports, and says nothing either way. bash splits
-// 5000:80 at the colon (COMP_WORDBREAKS) or not: it takes the words
-// from COMP_LINE itself and gives only what follows the last colon when
-// bash does split.
+// forwardCompletion offers forwarded host ports after --stop, else listening
+// TCP ports not yet forwarded. It parses COMP_LINE itself since bash may or
+// may not split 5000:80 at the colon (COMP_WORDBREAKS).
 const forwardCompletion = `# bash completion of vmchamp-forward. Installed by vmchamp.
 _vmchamp_forward() {
 	local line=${COMP_LINE:0:COMP_POINT} cur w h p f st loc stop= pre=
@@ -829,8 +806,7 @@ _vmchamp_forward() {
 complete -F _vmchamp_forward @FORWARD@
 `
 
-// forwardCompletionText is forwardCompletion with the constants of
-// package bridge.
+// forwardCompletionText fills forwardCompletion from package bridge.
 func forwardCompletionText() string {
 	return strings.NewReplacer(
 		"@MINHOSTPORT@", strconv.Itoa(bridge.MinHostPort),
@@ -838,9 +814,7 @@ func forwardCompletionText() string {
 	).Replace(forwardCompletion)
 }
 
-// openCompletion is OpenCompletion: vmchamp-open and the editors'
-// commands take -- and --help first, else a path (bash's default:
-// files); vmchamp-copy --help alone (it reads stdin).
+// openCompletion is OpenCompletion's content.
 const openCompletion = `# bash completion of vmchamp-open, the editors' commands and vmchamp-copy. Installed by vmchamp.
 _vmchamp_open() {
 	local cur=${COMP_WORDS[COMP_CWORD]}
@@ -861,7 +835,7 @@ complete -o default -F _vmchamp_open @OPENERS@
 complete -F _vmchamp_copy @COPY@
 `
 
-// openCompleted are the commands OpenCompletion completes, by name.
+// openCompleted are the command names OpenCompletion completes.
 func openCompleted() (openers []string, copyCmd string) {
 	openers = []string{path.Base(OpenCommand)}
 	for _, e := range bridge.Editors {
@@ -876,9 +850,7 @@ func openCompletionText() string {
 	return strings.NewReplacer("@OPENERS@", strings.Join(openers, " "), "@COPY@", copyCmd).Replace(openCompletion)
 }
 
-// openStep installs vmchamp-open at OpenCommand, root's, mode 0755, the
-// editors' commands (bridge.Editors), ForwardCommand and CopyCommand as
-// symlinks to it, ForwardCompletion and OpenCompletion, mode 0644.
+// openStep installs vmchamp-open, its symlinks and completions.
 func openStep() string {
 	links := ""
 	for _, e := range bridge.Editors {
@@ -894,8 +866,7 @@ func openStep() string {
 		"; chmod 644 " + ForwardCompletion + openCompletionStep() + "\n"
 }
 
-// openCompletionStep is the part of openStep that installs
-// OpenCompletion, mode 0644, and the links to it.
+// openCompletionStep installs OpenCompletion and its links.
 func openCompletionStep() string {
 	s := "; printf '%s' " + shq.Quote(base64.StdEncoding.EncodeToString([]byte(openCompletionText()))) + " | base64 -d > " + OpenCompletion +
 		"; chmod 644 " + OpenCompletion

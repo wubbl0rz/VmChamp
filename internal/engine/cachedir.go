@@ -11,15 +11,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// CacheRoot is vmchamp's cache dir (project.CacheDir: ~/.cache/vmchamp,
-// or $VMCHAMP_DIR/cache). All of vmchamp's cached files are under it.
+// CacheRoot is vmchamp's cache dir (project.CacheDir).
 func CacheRoot() (string, error) { return project.CacheDir() }
 
-// SecureCacheRoot makes CacheRoot only the user's: a missing one is made
-// 0700 (and the cache dir above it, if missing too), one of the user's
-// with more permissions is made 0700. One that is not the user's, or that
-// stays open to others, is refused: what is in it (kernels, disks, locks,
-// sockets) would not be the user's alone. main runs it before a command.
+// SecureCacheRoot makes CacheRoot 0700 and refuses one owned by someone else
+// or still open to others: kernels, disks, locks and sockets in it must be
+// the user's alone. main runs it before each command.
 func SecureCacheRoot() error {
 	dir, err := CacheRoot()
 	if err != nil {
@@ -28,7 +25,6 @@ func SecureCacheRoot() error {
 	return secureDir(dir, os.Getuid())
 }
 
-// secureDir is SecureCacheRoot on dir, for the user uid.
 func secureDir(dir string, uid int) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return err

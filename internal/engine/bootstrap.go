@@ -28,19 +28,17 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The builder bootstrap (plan §10.1): a Debian rootfs as the initramfs of
-// a VM whose PID 1 is vmchamp (Init), which installs the builder's root
-// on a disk, once per BuilderRev.
+// The builder bootstrap (plan §10.1): a VM booting a Debian rootfs as
+// initramfs with vmchamp as PID 1 (Init) installs the builder's root disk,
+// once per BuilderRev.
 
-// builderBase is the bootstrap's rootfs: the index digest, pulled for
-// linux/GOARCH.
+// builderBase is the bootstrap's rootfs, pinned by index digest.
 const builderBase = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
 
 // kernelPin is a Debian linux-image .deb.
 type kernelPin struct{ URL, SHA256 string }
 
-// builderKernels are the builder's kernels by GOARCH: Debian's cloud
-// kernel from snapshot.debian.org.
+// builderKernels are Debian cloud kernels (snapshot.debian.org) by GOARCH.
 var builderKernels = map[string]kernelPin{
 	"amd64": {
 		URL:    "https://snapshot.debian.org/archive/debian-security/20261122T200302Z/pool/updates/main/l/linux-signed-amd64/linux-image-6.12.118+deb13-cloud-amd64_6.12.118-1_amd64.deb",
@@ -51,8 +49,8 @@ var builderKernels = map[string]kernelPin{
 	"arm64": {},
 }
 
-// bootstrapModules are loaded by Init, with their deps; builtins are
-// skipped. pvpanic makes a panic end the VM (-action panic=shutdown).
+// bootstrapModules are loaded by Init with their deps. pvpanic makes a
+// guest panic end the VM (-action panic=shutdown).
 var bootstrapModules = []string{"virtio_pci", "virtio_blk", "virtio_net", "ext4", "pvpanic_pci"}
 
 // The bootstrap VM.
@@ -64,11 +62,10 @@ const (
 	bootstrapTimeout = 30 * time.Minute
 )
 
-// BuilderImage is a bootstrapped builder in the cache: Root is a raw ext4
-// disk, Kernel and Initrd boot it.
+// BuilderImage is a bootstrapped builder in the cache; Root is raw ext4.
 type BuilderImage struct{ Root, Kernel, Initrd, Rev string }
 
-// builderInputs is all a builder's root is made of.
+// builderInputs is everything a builder's root is made of (BuilderRev).
 type builderInputs struct {
 	Base          string
 	Kernel        kernelPin
@@ -101,11 +98,10 @@ func (in builderInputs) rev() string {
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }
 
-// BuilderRev names the builder's recipe: sha256 of the pinned inputs, the
-// scripts, the packages and the units, shortened.
+// BuilderRev is a short hash of the builder's recipe (builderInputs).
 func BuilderRev() string { return currentBuilderInputs().rev() }
 
-// builderDir is vm/builder in CacheRoot, a dir per rev.
+// builderDir is vm/builder in CacheRoot, holding a dir per rev.
 func builderDir() (cache, dir string, err error) {
 	cache, err = CacheRoot()
 	if err != nil {
@@ -114,10 +110,8 @@ func builderDir() (cache, dir string, err error) {
 	return cache, filepath.Join(cache, "vm", "builder"), nil
 }
 
-// BootstrapLog is the console log of the last builder bootstrap (of any
-// rev), whether it is there or not: in <cache>/vmchamp/vm/builder, beside
-// the image dirs, so that it stays after a failed bootstrap (its work
-// dir goes) for vmchamp logs --bootstrap.
+// BootstrapLog is the last bootstrap's console log, kept beside the image
+// dirs so it survives a failed bootstrap (vmchamp logs --bootstrap).
 func BootstrapLog() (string, error) {
 	_, dir, err := builderDir()
 	if err != nil {
@@ -126,9 +120,8 @@ func BootstrapLog() (string, error) {
 	return filepath.Join(dir, bootstrapLogFile), nil
 }
 
-// BootstrapNetLog is the log of the last bootstrap's netd, beside
-// BootstrapLog and for the same reason (vmchamp logs --bootstrap-net).
-// Not netd.log: that is the builder VM's (BuilderNetLog).
+// BootstrapNetLog is the last bootstrap's netd log (vmchamp logs
+// --bootstrap-net); netd.log is the builder VM's (BuilderNetLog).
 func BootstrapNetLog() (string, error) {
 	_, dir, err := builderDir()
 	if err != nil {
@@ -137,9 +130,7 @@ func BootstrapNetLog() (string, error) {
 	return filepath.Join(dir, bootstrapNetLogFile), nil
 }
 
-// bootstrapLogFile is BootstrapLog's name, bootstrapNetLogFile
-// BootstrapNetLog's; BootstrapLogCommand the command that shows the
-// first, for errors.
+// Log file names; BootstrapLogCommand shows the first, for errors.
 const (
 	bootstrapLogFile    = "bootstrap.log"
 	bootstrapNetLogFile = "bootstrap-netd.log"
@@ -151,8 +142,8 @@ func builderImageIn(dir, rev string) BuilderImage {
 	return BuilderImage{Root: filepath.Join(d, "root.raw"), Kernel: filepath.Join(d, "vmlinuz"), Initrd: filepath.Join(d, "initrd"), Rev: rev}
 }
 
-// ready tells whether the image is all there, its root's sum recorded
-// (sealBuilderRoot; checkBuilderRoot checks it).
+// ready reports whether all files are there, the root's sum included
+// (sealBuilderRoot).
 func (b BuilderImage) ready() bool {
 	for _, p := range []string{b.Root, b.Kernel, b.Initrd, filepath.Join(filepath.Dir(b.Root), builderSumFile)} {
 		if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
@@ -163,10 +154,8 @@ func (b BuilderImage) ready() bool {
 }
 
 // EnsureBuilderImage returns the builder of BuilderRev, bootstrapping it
-// first if the cache has none, or making it anew once it is older than
-// builderMaxAge (not while a builder runs), then removes the images of
-// other revs.
-// Concurrent callers take turns (an flock).
+// if missing or older than builderMaxAge (not while a builder runs), and
+// prunes other revs. Callers take turns (flock).
 func EnsureBuilderImage(ctx context.Context, log io.Writer) (BuilderImage, error) {
 	pin := builderKernels[runtime.GOARCH]
 	if pin.URL == "" {
@@ -188,8 +177,7 @@ func EnsureBuilderImage(ctx context.Context, log io.Writer) (BuilderImage, error
 	defer unlock()
 	running, alive := qbuilderAlive()
 	if img.ready() {
-		// Each boot runs on an overlay (VM-F6): the root is as the
-		// bootstrap made it, or it is made anew.
+		// Boots run on an overlay (VM-F6): a changed root is rebuilt.
 		if err := checkBuilderRoot(img); err != nil {
 			ui.Sub(log, "builder %s: %v; making it anew", rev, err)
 			os.RemoveAll(filepath.Dir(img.Root))
@@ -200,9 +188,8 @@ func EnsureBuilderImage(ctx context.Context, log io.Writer) (BuilderImage, error
 			return BuilderImage{}, fmt.Errorf("builder bootstrap: %w", err)
 		}
 	} else if built, due := builderDue(img, time.Now()); due && !alive {
-		// Same rev, same recipe: fresh Debian packages only. The old
-		// image stays until the new one is done; if it fails, it is
-		// used once more and tried again a day later.
+		// Same recipe, fresh packages. On failure the old image is used
+		// and the renewal retried after builderRetry.
 		ui.Sub(log, "builder %s: built %s, making it anew for fresh packages (takes a few minutes)", rev, ui.Ago(built))
 		if err := bootstrapBuilder(ctx, log, cache, dir, rev, pin); err != nil {
 			if ctx.Err() != nil {
@@ -221,29 +208,23 @@ func EnsureBuilderImage(ctx context.Context, log io.Writer) (BuilderImage, error
 	return img, nil
 }
 
-// builderMaxAge is how old a builder image gets before the builder's next
-// boot makes it anew. BuilderRev names the recipe (pinned base, kernel,
-// scripts, package names), not the packages apt installed: those come
-// from Debian stable with its security updates as of the bootstrap, so
-// an image of the same rev is made again after a while, as the bases are
-// (baseMaxAge).
+// builderMaxAge is when a builder image is rebuilt for Debian security
+// updates: BuilderRev pins the recipe, not the installed packages
+// (like baseMaxAge).
 const builderMaxAge = 14 * 24 * time.Hour
 
-// builderRetry is how long after a failed renewal (offline, say) the next
-// one is tried.
+// builderRetry is the pause after a failed renewal (offline, say).
 const builderRetry = 24 * time.Hour
 
-// The files of an image dir besides its disks: when it was built (RFC
-// 3339), when renewing it last failed.
+// Timestamps (RFC 3339) in an image dir: built, and last failed renewal.
 const (
 	builderBuiltFile = "built"
 	builderTriedFile = "renew-failed"
 )
 
-// builderDue tells when img was built (its built file; else, of an
-// image without one, when its kernel was written) and whether it is to
-// be made anew: older than builderMaxAge, and no renewal failed within
-// builderRetry.
+// builderDue returns when img was built (the built file, else the
+// kernel's mtime) and whether it is due: older than builderMaxAge and no
+// renewal failed within builderRetry.
 func builderDue(img BuilderImage, now time.Time) (built time.Time, due bool) {
 	d := filepath.Dir(img.Root)
 	if b, err := os.ReadFile(filepath.Join(d, builderBuiltFile)); err == nil {
@@ -270,14 +251,10 @@ func builderDue(img BuilderImage, now time.Time) (built time.Time, due bool) {
 	return built, true
 }
 
-// pruneBuilderRevs removes the image dirs in dir of revs other than keep
-// and running ("": none runs), their leftover .tmp dirs and their locks,
-// under the bootstrap lock; a rev only while nobody uses it: a vmchamp of
-// that rev holds its lock (useBuilderRev) from StartQBuilder on, also
-// while it waits for the builder another rev runs. Else two vmchamp
-// binaries of different revs (an update, a dev build) would remove each
-// other's image whenever they take turns, and bootstrap it anew each
-// time. It returns what they took.
+// pruneBuilderRevs removes image dirs, .tmp dirs and locks of revs other
+// than keep and running, under the bootstrap lock, skipping revs in use
+// (useBuilderRev): else two vmchamp binaries of different revs would
+// remove and rebootstrap each other's image. Returns the bytes freed.
 func pruneBuilderRevs(dir, keep, running string) (freed int64) {
 	entries, _ := os.ReadDir(dir)
 	revs := map[string]bool{}
@@ -302,16 +279,14 @@ func pruneBuilderRevs(dir, keep, running string) (freed int64) {
 				freed += n
 			}
 		}
-		// Held: one who opened it meanwhile finds it gone once it has
-		// it, and takes the new one (lockVersion).
+		// Removed while held: lockVersion notices and takes a new file.
 		os.Remove(filepath.Join(dir, r+".lock"))
 		release()
 	}
 	return freed
 }
 
-// useBuilderRev holds the lock of the builder image rev in dir shared,
-// so that no other vmchamp's pruneBuilderRevs removes it, until release.
+// useBuilderRev holds rev's lock shared so pruneBuilderRevs keeps it.
 func useBuilderRev(dir, rev string) (release func(), err error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -420,8 +395,8 @@ func sparseFile(p string, size int64) error {
 	return f.Close()
 }
 
-// initBinary is this vmchamp, to be the initramfs's /init: it must be
-// static (CGO_ENABLED=0), as the rootfs has another libc or none.
+// initBinary is this vmchamp as the initramfs's /init; it must be static
+// since the rootfs has another libc or none.
 func initBinary() (string, error) {
 	p, err := os.Executable()
 	if err != nil {
@@ -433,8 +408,7 @@ func initBinary() (string, error) {
 	return p, nil
 }
 
-// staticELF checks that p is an ELF binary without an interpreter
-// (static, CGO_ENABLED=0).
+// staticELF checks that p is an ELF binary without an interpreter.
 func staticELF(p string) error {
 	f, err := elf.Open(p)
 	if err != nil {
@@ -449,15 +423,14 @@ func staticELF(p string) error {
 	return nil
 }
 
-// initModule is a module file as the .deb has it (".ko.xz"): Init loads
+// initModule is a compressed module from the .deb (".ko.xz"); Init loads
 // it with MODULE_INIT_COMPRESSED_FILE.
 type initModule struct {
 	File string // base name
 	Data []byte
 }
 
-// debModules reads k.Modules' files from the .deb as they are, in k's
-// load order.
+// debModules reads k.Modules' files unchanged from the .deb, in load order.
 func debModules(deb *os.File, k *Kernel) ([]initModule, error) {
 	idx := map[string]int{}
 	for i, m := range k.Modules {
@@ -497,16 +470,12 @@ func debModules(deb *os.File, k *Kernel) ([]initModule, error) {
 	return mods, nil
 }
 
-// bootstrapSkip are rootfs entries the initramfs must not have: an
-// engine's leftovers, and an empty dev/console (a regular file) that
-// would hide the device.
+// bootstrapSkip are rootfs entries left out of the initramfs: engine
+// leftovers, and a regular dev/console that would hide the device.
 var bootstrapSkip = []string{".dockerenv", "dev/console", "init"}
 
-// writeBootstrapInitramfs writes the bootstrap's newc initramfs, not
-// compressed (it is read once, from the cache's disk): the rootfs, a
-// dev/console device, the modules and their order, the kernel .deb and
-// its version, bootstrapScript, builderFiles under builderStage, and
-// initPath as /init.
+// writeBootstrapInitramfs writes the bootstrap's newc initramfs,
+// uncompressed since it is read only once, with initPath as /init.
 func writeBootstrapInitramfs(w io.Writer, rootfs func() (io.ReadCloser, error), version string, mods []initModule, deb *os.File, initPath string) error {
 	c := NewCpioWriter(w)
 	if err := c.AddTarExcept(rootfs, func(n string) bool { return slices.Contains(bootstrapSkip, n) }); err != nil {
@@ -565,8 +534,7 @@ func cpioAddFile(c *CpioWriter, name string, mode fs.FileMode, f *os.File) error
 	return c.WriteTar(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: int64(mode.Perm()), Size: fi.Size(), ModTime: fi.ModTime()}, io.NewSectionReader(f, 0, fi.Size()), 1)
 }
 
-// bootstrapCmdline is the bootstrap VM's kernel command line, on netd's
-// network w.
+// bootstrapCmdline is the bootstrap VM's kernel command line on network w.
 func bootstrapCmdline(w netd.Network) (string, error) {
 	return KernelCmdline("console=ttyS0 rdinit=/init", map[string]string{
 		cmdlineIP:  netip.PrefixFrom(w.Guest(), w.Subnet.Bits()).String(),
@@ -575,9 +543,8 @@ func bootstrapCmdline(w netd.Network) (string, error) {
 	})
 }
 
-// runBootstrapVM boots the bootstrap with netd (internet only) in
-// process, its log netdLog, waits for it to power off and checks the
-// script's rc on the console. The script's progress lines go to log.
+// runBootstrapVM boots the bootstrap with an in-process netd (internet
+// only), waits for poweroff and checks the script's rc.
 func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, out, console, netdLog string) error {
 	rdir, err := vmRuntimeDir(bootstrapName)
 	if err != nil {
@@ -656,8 +623,8 @@ func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, ou
 	return nil
 }
 
-// bootstrapResult is the rc Init wrote to the end of the out disk
-// (bootstrapRCRecord), else the one it printed last on the console.
+// bootstrapResult is the rc Init wrote at the end of the out disk, else
+// the last one on the console.
 func bootstrapResult(out string, console []byte) (int, bool) {
 	if f, err := os.Open(out); err == nil {
 		defer f.Close()
@@ -673,12 +640,11 @@ func bootstrapResult(out string, console []byte) (int, bool) {
 	return bootstrapRC(console)
 }
 
-// kernelLine is a kernel message on the console, which may come in the
-// middle of a line a program writes there.
+// kernelLine is a kernel message, which may interrupt a program's line.
 var kernelLine = regexp.MustCompile(`\[ *\d+\.\d+\] [^\n]*\n`)
 
-// bootstrapRC is the rc Init printed last on the console, also with
-// kernel messages (the poweroff's) in the middle of it.
+// bootstrapRC is the last rc Init printed, even if split by kernel
+// messages (the poweroff's).
 func bootstrapRC(console []byte) (int, bool) {
 	console = kernelLine.ReplaceAll(console, nil)
 	i := bytes.LastIndex(console, []byte(bootstrapRCPrefix))
@@ -706,9 +672,8 @@ func consoleEnd(b []byte) string {
 	return fmt.Sprintf("; the whole log: %s; its last lines:\n%s", BootstrapLogCommand, strings.Join(ls, "\n"))
 }
 
-// consoleTail passes the script's progress lines ("[bootstrap …") from
-// the growing console log to log, and a warning when apt downloads slowly
-// (dlMeter, by its Get and Fetched lines).
+// consoleTail forwards the script's "[bootstrap …" lines from the growing
+// console log, and warns when apt downloads slowly (dlMeter).
 type consoleTail struct {
 	path    string
 	off     int64
@@ -754,11 +719,9 @@ func (t *consoleTail) progress(log io.Writer) {
 	}
 }
 
-// bootstrapLine is a progress line of the script, "[bootstrap 56s] packages
-// installed", as "bootstrap VM: packages installed": on a terminal it is
-// the detail next to the command's clock, which ticks; the script's
-// seconds there would stand still until its next line (the first one
-// shows "0s" while apt installs for a minute).
+// bootstrapLine turns "[bootstrap 56s] packages installed" into
+// "bootstrap VM: packages installed": the script's seconds would stand
+// still beside the command's ticking clock.
 func bootstrapLine(l string) string {
 	if _, msg, ok := strings.Cut(l, "] "); ok {
 		l = msg
@@ -769,7 +732,7 @@ func bootstrapLine(l string) string {
 }
 
 // extractBoot copies vmlinuz-<version> and initrd.img-<version> from the
-// tar on the out disk to dir/vmlinuz and dir/initrd.
+// out disk's tar to dir/vmlinuz and dir/initrd.
 func extractBoot(out, version, dir string) error {
 	f, err := os.Open(out)
 	if err != nil {

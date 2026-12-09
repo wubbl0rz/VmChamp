@@ -15,9 +15,8 @@ func thisHostName() string {
 	return h
 }
 
-// elsewhereOf is the name of an engine that says it is name (docker
-// info's Name: its host's), if that is not this host: "" for this host
-// or where either is unknown.
+// elsewhereOf returns an engine's host name (docker info's Name) if it is
+// not this host, else "" (also when either is unknown).
 func elsewhereOf(name string) string {
 	if h := thisHostName(); name == "" || h == "" || name == h {
 		return ""
@@ -25,9 +24,8 @@ func elsewhereOf(name string) string {
 	return name
 }
 
-// otherKernel tells whether an engine whose info says kernel runs on
-// another kernel than this one (another host, a VM); false where either
-// is unknown.
+// otherKernel tells whether an engine reporting kernel runs on another
+// kernel than ours (another host, a VM); false if either is unknown.
 func otherKernel(kernel string) bool {
 	var u unix.Utsname
 	if kernel == "" || unix.Uname(&u) != nil {

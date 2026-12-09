@@ -9,10 +9,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// sandboxRootIs tells whether a child of the virtiofsd pid has entered
-// its namespace sandbox in the directory dir: its root (after
-// pivot_root, /proc/<child>/root) is dir's inode. Before that, its root
-// is the host's /.
+// sandboxRootIs tells whether a child of virtiofsd pid has entered its
+// namespace sandbox at dir: after pivot_root its /proc/<child>/root is
+// dir's inode, before that the host's /.
 func sandboxRootIs(pid int, dir *os.File) bool {
 	var want unix.Stat_t
 	if unix.Fstat(int(dir.Fd()), &want) != nil {
@@ -27,8 +26,7 @@ func sandboxRootIs(pid int, dir *os.File) bool {
 	return false
 }
 
-// procChildren are the child processes of pid: those whose parent it
-// is, by /proc/<n>/stat (the children files need CONFIG_PROC_CHILDREN).
+// procChildren are pid's children by /proc/<n>/stat (the children files need CONFIG_PROC_CHILDREN).
 func procChildren(pid int) []int {
 	stats, _ := filepath.Glob("/proc/[0-9]*/stat")
 	var out []int

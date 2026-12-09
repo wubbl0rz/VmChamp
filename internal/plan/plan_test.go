@@ -33,8 +33,7 @@ func TestBaseDockerfile(t *testing.T) {
 		"useradd -m -u 1000 -g 1000 -N -s /bin/bash champ && mkdir -p /work && chown champ:1000 /work\n",
 		"RUN set -e; echo '::vmchamp::step ssh and boot'; umask 022;",
 		"'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' 'AcceptEnv VMCHAMP_THEME' > /etc/ssh/sshd_config.d/10-vmchamp.conf;",
-		// Network mode filtered's script, run only by Setup in that mode:
-		// Debian has nothing to pin.
+		// Filtered mode's script, run only by Setup in that mode: Debian has nothing to pin.
 		"printf '%s\\n' '#!/bin/sh' '# vmchamp: network mode filtered, run by Setup' 'set -e' > /opt/vmchamp/pin-repos; chmod 755 /opt/vmchamp/pin-repos;",
 		"rm -f /etc/ssh/ssh_host_*; rm -f /usr/sbin/policy-rc.d;",
 		"'ExecStart=/usr/bin/ssh-keygen -A'",
@@ -81,8 +80,7 @@ func TestBaseDockerfile(t *testing.T) {
 		t.Error("base hash must change with the gid")
 	}
 
-	// The variant: the same for the same timezone and locale (the git
-	// identity does not count), another for either changed.
+	// The variant follows timezone and locale only, not the git identity.
 	v := BaseVariant(Host{Timezone: "Europe/Berlin", Locale: "de_DE.UTF-8"})
 	if BaseVariant(Host{Timezone: "Europe/Berlin", Locale: "de_DE.UTF-8", GitName: "x"}) != v || len(v) != 8 {
 		t.Errorf("variant %q", v)
@@ -100,10 +98,9 @@ func TestBaseDockerfile(t *testing.T) {
 	}
 }
 
-// The machine user's primary group is the host user's gid, also where
-// that is not the uid (LDAP, openSUSE's users 100): virtiofsd refuses
-// any other gid, containers would write another group's files. A group
-// of the image with that gid is taken as it is; else the step makes one.
+// The machine user's primary group is the host gid even when it differs
+// from the uid (LDAP, openSUSE's users 100): virtiofsd refuses any other
+// gid, and containers would write another group's files.
 func TestBaseUserGroup(t *testing.T) {
 	for _, gid := range []int{1001, 100} {
 		g := strconv.Itoa(gid)
@@ -131,8 +128,7 @@ func TestBaseUserGroup(t *testing.T) {
 		}
 	}
 
-	// Run with stubs: an image with a group of the gid (users 100) keeps
-	// it, without one the user's own group is made with the gid.
+	// An existing group with the gid is kept, else one is made.
 	p := &project.Project{Dir: "/p", Name: "p", User: "champ", UID: 1000, GID: 100}
 	df, _ := BaseDockerfile(p, Debian, Host{}, false)
 	step := userStep(t, df)
@@ -178,8 +174,8 @@ func userStep(t *testing.T, df string) string {
 	return ""
 }
 
-// A machine's hash changes with what the user chose of the base; not with the project, the git identity or the base's
-// instructions (MachineRev stands for them).
+// The machine hash follows the user's base choices, not the project, git
+// identity or base instructions (MachineRev covers those).
 func TestMachineHash(t *testing.T) {
 	p := &project.Project{Dir: "/p", Name: "p", User: "max", UID: 1000, GID: 1000}
 	h := Host{Timezone: "Europe/Berlin", Locale: "de_DE.UTF-8"}
@@ -210,10 +206,8 @@ func TestMachineHash(t *testing.T) {
 	}
 }
 
-// The base's instructions, of every distro, vm and container, as they
-// were when MachineRev was last looked at. A change fails here until
-// someone decides whether the machines made by the old ones may stay
-// (MachineRev): then baseGolden is set anew, MachineRev bumped or not.
+// Pins every base's instructions: a change fails until someone decides
+// whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
 	const rev, baseGolden = 9, "a65c12076ad9cb19"
 	if runtime.GOARCH != "amd64" {
@@ -238,11 +232,9 @@ func TestMachineRev(t *testing.T) {
 	}
 }
 
-// setupMachine is Setup with the paths it writes moved into a temp dir,
-// and git and hostname played by stubs that log what they are asked.
-// The repair script (RepairFile) is a stub too: never the host's own,
-// which a host that is a vmchamp machine has, and which would change
-// the host's newuidmap with the host's tools.
+// setupMachine runs Setup in a temp dir with logging stubs for git and
+// hostname. RepairFile is stubbed too: on a host that is itself a vmchamp
+// machine the real one would change the host's newuidmap.
 type setupMachine struct {
 	t        *testing.T
 	dir, log string
@@ -289,8 +281,7 @@ func (m *setupMachine) run(mc Machine) {
 		{"/etc/sudoers.d", filepath.Join(m.dir, "sudoers.d")},
 		{"/usr/share/vmchamp", filepath.Join(m.dir, "share")},
 		{setuidOffFile, filepath.Join(m.dir, "setuid-off")},
-		// Never the real home of a user of that name: home, if the test
-		// makes it, and the test's user runs what is the user's.
+		// Never a real user's home; the test user stands in for the user.
 		{`h=$(awk -F: -v u="$u" '$1==u{print $6}' /etc/passwd)`, "h=" + filepath.Join(m.dir, "home")},
 		{seedAs, ""},
 		{RepairFile, filepath.Join(m.dir, "bin", "repair")},
@@ -301,8 +292,7 @@ func (m *setupMachine) run(mc Machine) {
 		}
 		s = strings.ReplaceAll(s, r[0], r[1])
 	}
-	// The setuid programs (only with NoSudo): those in the test's dir,
-	// its files the test user's (as if a system id), never the real ones.
+	// NoSudo's setuid scan sees only the test dir, never the real programs.
 	moved := make([]string, len(SetuidKeep))
 	for i, f := range SetuidKeep {
 		moved[i] = m.dir + f
@@ -336,8 +326,7 @@ func (m *setupMachine) read(name string) string {
 
 func path0(p string) string { return filepath.Dir(p) }
 
-// Setup installs the key, git identity and hostname, the same at every
-// run, and removes a git identity that is no longer set.
+// Setup installs key, git identity and hostname idempotently, and removes an unset git identity.
 func TestSetup(t *testing.T) {
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA it's me\n", Hostname: "my-proj", GitName: "Max O'Neil", GitEmail: "max@example.org"}
@@ -389,8 +378,7 @@ func TestSetup(t *testing.T) {
 	}
 }
 
-// sshd takes root's login with a key only, and the user's and root's
-// alone.
+// sshd allows only the user and root, root with a key only.
 func TestBootStepSSHD(t *testing.T) {
 	for _, d := range slices.Concat(Distros, MoreDistros) {
 		s := bootStep(d, "max")
@@ -408,8 +396,7 @@ func TestBootStepSSHD(t *testing.T) {
 	}
 }
 
-// The boot script sets the hostname Setup recorded, and nothing without
-// one.
+// The boot script sets the hostname Setup recorded, if any.
 func TestHostnameScript(t *testing.T) {
 	m := newSetupMachine(t)
 	s := strings.Join(hostnameScript, "\n")
@@ -439,9 +426,7 @@ func TestHostnameScript(t *testing.T) {
 	}
 }
 
-// seedHome gives a mounted home the skeleton files once, and leaves what
-// the user changed or deleted alone. Run with the paths moved into a temp
-// dir, mountpoint answering yes and no runuser.
+// seedHome seeds a mounted home once and leaves the user's changes and deletions alone.
 func TestSeedHome(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
@@ -510,8 +495,7 @@ func TestSeedHome(t *testing.T) {
 	}
 }
 
-// The host's timezone and locale go into the base, quoted, and into its
-// hash; nothing of it means no step.
+// Host timezone and locale go into the base (quoted) and its hash; none: no step.
 func TestDockerfileHost(t *testing.T) {
 	p := &project.Project{Dir: "/p", Name: "p", User: "max", UID: 1000, GID: 1000}
 	plainBase, plainBaseHash := BaseDockerfile(p, Debian, Host{}, false)
@@ -552,8 +536,7 @@ func TestNoWorkdir(t *testing.T) {
 	}
 }
 
-// Every Distro makes a base that parses, with its own image, sshd unit
-// and locale handling, and a hash of its own.
+// Every Distro makes a parsable base with its own image, sshd unit, locale handling and hash.
 func TestDistros(t *testing.T) {
 	p := &project.Project{Dir: "/p", Name: "p", User: "max", UID: 1000, GID: 1000}
 	hashes := map[string]string{}
@@ -596,9 +579,8 @@ func TestDistros(t *testing.T) {
 			t.Errorf("DistroByName(%s)", d.Name)
 		}
 	}
-	// iptables-nft where the distro's iptables can be the legacy one, which
-	// the machine's kernel cannot run (Docker fails); the others are nft
-	// already (Debian, Ubuntu: by priority; Alma 8, CachyOS: only nft).
+	// iptables-nft where iptables may be legacy, which the machine's kernel
+	// cannot run (Docker fails); the other distros are nft already.
 	nft := map[*Distro]string{
 		Fedora: "/usr/bin/iptables-nft", FedoraRawhide: "/usr/bin/iptables-nft",
 		Alma9: "/usr/sbin/iptables-nft", Alma10: "/usr/sbin/iptables-nft",
@@ -620,11 +602,10 @@ func TestDistros(t *testing.T) {
 			t.Errorf("%s: alternatives set before the install:\n%s", d.Name, pkgs)
 		}
 	}
-	// Every base: logind (AlmaLinux's image masks it) for user sessions
-	// and XDG_RUNTIME_DIR; an empty machine ID, so each machine gets its
-	// own; no systemd-firstboot, which fails without a terminal on such a
-	// first boot. In the boot step, after the package steps that could
-	// write a machine ID.
+	// Every boot step: logind unmasked (AlmaLinux masks it) for
+	// XDG_RUNTIME_DIR; an empty machine ID so each machine gets its own;
+	// no systemd-firstboot (fails without a terminal). After the package
+	// steps, which could write a machine ID.
 	for _, d := range slices.Concat(Distros, MoreDistros) {
 		for _, vm := range []bool{false, true} {
 			base, _ := BaseDockerfile(p, d, Host{}, vm)
@@ -687,8 +668,7 @@ func readFile(name string) string {
 	return string(b)
 }
 
-// inRoot runs the sh script s with /etc moved into root, the stubs in bin
-// first on PATH and env added, and returns its output.
+// inRoot runs sh script s with /etc moved into root and bin first on PATH.
 func inRoot(t *testing.T, s, root, bin string, env ...string) (string, error) {
 	t.Helper()
 	cmd := exec.Command("sh", "-c", strings.ReplaceAll(s, "/etc/", root+"/etc/"))
@@ -709,8 +689,7 @@ func TestSetupFiltered(t *testing.T) {
 	}
 }
 
-// Each distro's repoPins pin its repositories to fixed hosts, the same
-// when run again, on files as the distros' images have them.
+// Each distro's repoPins pin its repositories to fixed hosts, idempotently.
 func TestRepoPins(t *testing.T) {
 	for _, c := range []string{"sh", "sed"} {
 		if _, err := exec.LookPath(c); err != nil {
@@ -813,8 +792,7 @@ func TestRepoHosts(t *testing.T) {
 		if !slices.Equal(got, want[d.Name]) {
 			t.Errorf("%s: RepoHosts %v, want %v", d.Name, got, want[d.Name])
 		}
-		// Every host a pin names: not one a sed pattern matches (its dots
-		// escaped).
+		// Real host names, not sed patterns (escaped dots).
 		for _, m := range url.FindAllStringSubmatch(strings.Join(d.repoPins, "\n"), -1) {
 			if h := m[1]; strings.Contains(h, ".") && h != "127.0.0.1" && !slices.Contains(got, h) {
 				t.Errorf("%s: pinned to %s, not in RepoHosts %v", d.Name, h, got)
@@ -838,10 +816,8 @@ func TestRepoHosts(t *testing.T) {
 	}
 }
 
-// EgressProbe passes only if every direct attempt fails or times out, and
-// tells which ones did not. bash, timeout and getent are stubs: bash
-// fails the attempts in FAIL, timeout gives up on those in SLOW, getent
-// fails with NODNS.
+// EgressProbe passes only if every direct attempt fails or times out,
+// and names the ones that did not.
 func TestEgressProbe(t *testing.T) {
 	shPath, err := exec.LookPath("sh")
 	if err != nil {
@@ -849,13 +825,11 @@ func TestEgressProbe(t *testing.T) {
 	}
 	bin := t.TempDir()
 	for name, s := range map[string]string{
-		// As: timeout 3 bash -c SCRIPT. bash fails a SCRIPT that has one of
-		// the |-separated FAIL in it, timeout one with one of SLOW.
+		// timeout 3 bash -c SCRIPT: bash fails SCRIPTs matching FAIL, timeout those matching SLOW.
 		"timeout": "#!/bin/sh\n[ \"$1\" = 3 ] || exit 99\nshift\nIFS='|'\nfor s in $SLOW; do case \"$3\" in *\"$s\"*) exit 124;; esac; done\nexec \"$@\"\n",
 		"bash":    "#!/bin/sh\nIFS='|'\nfor s in $FAIL; do case \"$2\" in *\"$s\"*) exit 1;; esac; done\nexit 0\n",
 		"getent":  "#!/bin/sh\n[ \"$*\" = 'hosts example.com' ] || exit 99\n[ -z \"$NODNS\" ]\n",
-		// A container if CONTAINER; perl and python3 make a vsock socket
-		// if VSOCK.
+		// A container if CONTAINER; a vsock socket works if VSOCK.
 		"systemd-detect-virt": "#!/bin/sh\n[ \"$*\" = -cq ] || exit 99\n[ -n \"$CONTAINER\" ]\n",
 		"perl":                "#!/bin/sh\n[ \"$*\" = '-e socket(S,40,1,0)||exit(1)' ] || exit 99\n[ -n \"$VSOCK\" ]\n",
 		"python3":             "#!/bin/sh\n[ \"$*\" = \"-c __import__('socket').socket(40,1)\" ] || exit 99\n[ -n \"$VSOCK\" ]\n",
@@ -958,8 +932,7 @@ func TestUnitsExecAbsolute(t *testing.T) {
 	}
 }
 
-// Setup writes the containers.conf drop-in for rootless Podman in a
-// container machine only, and removes it in a vm.
+// Setup writes the rootless Podman containers.conf drop-in in containers only.
 func TestSetupPodmanConf(t *testing.T) {
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "h", Kind: InfoKindContainer}
@@ -981,9 +954,8 @@ func TestSetupPodmanConf(t *testing.T) {
 	}
 }
 
-// A Dockerfile instruction ends at a newline: every line of every
-// distro's base must start one (a multi-line string inside a RUN broke
-// the build: /bin/sh: Unterminated quoted string).
+// Every base line must start an instruction: a newline inside a RUN
+// breaks the build ("Unterminated quoted string").
 func TestBaseDockerfileLines(t *testing.T) {
 	p := &project.Project{Dir: "/p", Name: "p", User: "champ", UID: 1000, GID: 1000}
 	for _, d := range slices.Concat(Distros, MoreDistros) {

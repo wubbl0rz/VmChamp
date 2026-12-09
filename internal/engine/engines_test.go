@@ -16,10 +16,8 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// unixEngine is a fake engine on a Unix socket in dir/sub: a Docker of
-// ID id (podman: a Podman of graph root id) that lists the containers
-// names (all vmchamp's, stopped) and inspects them. It returns the
-// socket's path.
+// unixEngine is a fake Docker of ID id (podman: Podman of graph root id) on a socket in
+// dir/sub, with the stopped vmchamp containers names; it returns the socket path.
 func unixEngine(t *testing.T, dir, sub, id string, podman bool, names ...string) string {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
@@ -49,8 +47,7 @@ func unixEngine(t *testing.T, dir, sub, id string, podman bool, names ...string)
 	return sock
 }
 
-// freshClients forgets the run's engine clients and known engines for
-// the test.
+// freshClients forgets the run's engine clients and known engines for the test.
 func freshClients(t *testing.T) {
 	dockerMu.Lock()
 	oldClis, oldCli := dockerClis, dockerCli
@@ -70,11 +67,9 @@ func freshClients(t *testing.T) {
 	})
 }
 
-// F2: rootless Podman next to Docker. DockerMachines lists the machines
-// of every engine it knows, each with the engine it is on; a machine's
-// backend (BackendOf) acts on that engine; a recorded engine
-// (UseEndpoint, as a project's settings make it) is the one the backend
-// uses, whatever DOCKER_HOST says.
+// F2: rootless Podman next to Docker. DockerMachines lists every known engine's machines,
+// BackendOf acts on the machine's engine, and a recorded engine (UseEndpoint) wins over
+// DOCKER_HOST.
 func TestEngineOfMachine(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	freshClients(t)

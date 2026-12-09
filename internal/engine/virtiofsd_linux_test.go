@@ -43,10 +43,8 @@ func fakeVirtiofsd(t *testing.T) string {
 	return p
 }
 
-// start's check where AppArmor restricts user namespaces and virtiofsd
-// cannot make its sandbox: refused, with virtiofsd's words, the
-// one-liner, the weaker sandbox and the sysctl; with
-// virtiofsd_sandbox=confine it passes.
+// Where AppArmor restricts user namespaces, start refuses with virtiofsd's words, the
+// one-liner, the weaker sandbox and the sysctl; virtiofsd_sandbox=confine passes.
 func TestVirtiofsdReadyBlocked(t *testing.T) {
 	sysctl := filepath.Join(t.TempDir(), "restrict")
 	os.WriteFile(sysctl, []byte("1\n"), 0o644)

@@ -13,53 +13,40 @@ import (
 	"syscall"
 )
 
-// A shared lock lets many runs use one thing at once (the QEMU builder:
-// builds side by side in its dockerd), while starting, stopping or
-// removing it is one run's alone. It is the flock of a lock file, so it
-// goes with a process that dies (SIGKILL too): no count to go stale.
+// A shared lock lets many runs use one thing at once (the QEMU builder),
+// while starting, stopping or removing it is exclusive. It is a flock, so it
+// dies with its process (SIGKILL too) and no count goes stale.
 //
-//   - A user takes it shared (lockShared). If the thing is not usable
-//     (not running, or half started by a run that died), it takes it
-//     exclusive instead, makes it usable (prepare: start it) and then
-//     goes down to shared. Exclusive waits for the users there are; they
-//     all wait for an exclusive holder. Both wait in the order they came
-//     (LockFile's queue): a run waiting to remove it is not overtaken by
-//     builds coming after it.
-//   - A user lets go (releaseShared); the last one, the one that then
-//     gets it exclusive at once, stops the thing (idle). If another run
-//     holds it exclusive at that moment, or waits in the queue, that run
-//     is the one to use or stop it next: the leaver does nothing.
-//   - Removing it (rm --all) takes it exclusive (Lock), as before.
+//   - Users lock shared (lockShared); if the thing is not usable they lock
+//     exclusive, prepare it and downgrade. Waiters are served in order
+//     (LockFile's queue), so a pending remove is not overtaken by later builds.
+//   - The last user to leave (releaseShared) stops it (idle), unless another
+//     run holds or waits for the lock; that run decides next.
+//   - Removing it (rm --all) locks exclusive (Lock).
 //
-// Who uses it is kept beside the lock (sharedUsers): a file per use,
-// named by its PID and the process's start time, for the messages of a
-// run that waits. Files of runs that are gone are ignored and removed;
-// the lock itself never depends on them.
+// Per-use files beside the lock (sharedUsers), named by PID and start time,
+// serve only the waiting messages; the lock never depends on them.
 
-// sharedOpts is what lockShared does around the lock.
 type sharedOpts struct {
-	// usable tells whether the thing can be used as it is; called with
-	// the lock held (shared or exclusive).
+	// usable is called with the lock held, shared or exclusive.
 	usable func() bool
 	// prepare makes it usable, with the lock exclusive.
 	prepare func(ctx context.Context) error
-	// action is what prepare does, for a run that waits ("starting").
+	// action names prepare for waiting runs ("starting").
 	action string
 	// waiting, if not nil, is LockFile's waiting.
 	waiting func(ahead int)
-	// users is the dir of sharedUsers; owner what this run's file says.
+	// users is sharedUsers' dir; owner goes into this run's file.
 	users, owner string
 }
 
-// sharedHold is a use of the thing, the lock held shared.
 type sharedHold struct {
 	f    *os.File
 	path string
 	use  string // this use's file in the users dir
 }
 
-// lockShared takes the lock file at path shared, with the thing usable
-// (see the top). It returns the hold; releaseShared lets go of it.
+// lockShared locks path shared with the thing usable; releaseShared undoes it.
 func lockShared(ctx context.Context, path string, o sharedOpts) (*sharedHold, error) {
 	for try := 0; ; try++ {
 		f, _, err := lockFileHow(ctx, path, syscall.LOCK_SH, nil, o.waiting)
@@ -70,8 +57,7 @@ func lockShared(ctx context.Context, path string, o sharedOpts) (*sharedHold, er
 			return newHold(f, path, o), nil
 		}
 		f.Close()
-		// Exclusive, unless the thing became usable while this run
-		// waited: then another started it, and this one uses it too.
+		// Exclusive, unless another run made it usable while we waited.
 		f, shared, err := lockFileHow(ctx, path, syscall.LOCK_EX, func(f *os.File) bool {
 			fd := int(f.Fd())
 			if syscall.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB) != nil {
@@ -100,8 +86,7 @@ func lockShared(ctx context.Context, path string, o sharedOpts) (*sharedHold, er
 			prepared = true
 		}
 		f.Truncate(0)
-		// Down to shared. Linux converts a flock without letting another
-		// in between; should another get in all the same, start over.
+		// Linux downgrades a flock atomically; should another get in anyway, start over.
 		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err == nil && o.usable() {
 			return newHold(f, path, o), nil
 		}
@@ -112,7 +97,6 @@ func lockShared(ctx context.Context, path string, o sharedOpts) (*sharedHold, er
 	}
 }
 
-// newHold records the use of f in o.users.
 func newHold(f *os.File, path string, o sharedOpts) *sharedHold {
 	h := &sharedHold{f: f, path: path}
 	if o.users != "" {
@@ -121,9 +105,8 @@ func newHold(f *os.File, path string, o sharedOpts) *sharedHold {
 	return h
 }
 
-// releaseShared lets go of h; if no other run uses the thing or waits
-// for it, idle (with the lock exclusive) stops it. It tells whether idle
-// ran.
+// releaseShared lets go of h and runs idle (exclusive) if no other run uses
+// or waits for the thing; it tells whether idle ran.
 func releaseShared(h *sharedHold, idle func()) bool {
 	if h.use != "" {
 		os.Remove(h.use)
@@ -143,12 +126,10 @@ func releaseShared(h *sharedHold, idle func()) bool {
 	return true
 }
 
-// userSeq tells this process's uses apart.
 var userSeq atomic.Int64
 
-// addUser writes a use's file into dir: <pid>-<start time>-<n>, with
-// owner in it. It returns its path ("" if it could not be written: only
-// messages lack it then).
+// addUser writes dir/<pid>-<start time>-<n> holding owner; "" on failure
+// (only messages suffer).
 func addUser(dir, owner string) string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ""
@@ -166,15 +147,13 @@ func addUser(dir, owner string) string {
 	return p
 }
 
-// sharedUser is a run using the thing.
 type sharedUser struct {
 	PID   int
 	Owner string
 }
 
-// sharedUsers are the uses in dir of runs still there, by PID; the files
-// of runs that are gone (their PID is not there, or another process has
-// it now: its start time differs) go.
+// sharedUsers are the live uses in dir by PID; files of dead runs (PID gone
+// or reused, by start time) are removed.
 func sharedUsers(dir string) []sharedUser {
 	entries, _ := os.ReadDir(dir)
 	var us []sharedUser
@@ -200,8 +179,7 @@ func sharedUsers(dir string) []sharedUser {
 	return us
 }
 
-// procStart is pid's start time (field 22 of /proc/<pid>/stat, in clock
-// ticks since boot): with the PID, it names a process (a PID is reused).
+// procStart is pid's start time (stat field 22); with the PID it names a process despite PID reuse.
 func procStart(pid int) (uint64, bool) {
 	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {
@@ -224,7 +202,7 @@ func parseProcStart(s string) (uint64, bool) {
 	return n, err == nil
 }
 
-// cleanText is s without control characters, trimmed: only shown.
+// cleanText strips control characters, for display.
 func cleanText(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if r < ' ' || r == 0x7f {

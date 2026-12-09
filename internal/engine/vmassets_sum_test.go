@@ -11,9 +11,8 @@ import (
 	"testing"
 )
 
-// TestVMAssetsRecorded: the embedded bundle is the one
-// tools/qemu-static/vmassets-<goarch>.sha256 records (build.sh writes it
-// with VMASSETS_UPDATE=1; a rebuild must give the same, docs/dev/qemu-static.md).
+// TestVMAssetsRecorded: the embedded bundle matches tools/qemu-static/vmassets-<goarch>.sha256
+// (build.sh VMASSETS_UPDATE=1 writes it; see docs/dev/qemu-static.md).
 func TestVMAssetsRecorded(t *testing.T) {
 	name := "vmassets-" + runtime.GOARCH + ".tar.xz"
 	b, err := os.ReadFile("../../tools/qemu-static/vmassets-" + runtime.GOARCH + ".sha256")

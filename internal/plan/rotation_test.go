@@ -9,13 +9,11 @@ import (
 	"testing"
 )
 
-// The release lines are pinned (Distro.From): a new Debian, Ubuntu LTS,
-// Fedora or AlmaLinux is a code update. TestRotation reports when one is
-// due: a moving tag (debian:stable-slim, ubuntu:latest, fedora:latest,
-// almalinux:latest) is no longer what we pin, or a pinned image's
-// os-release no longer matches its title. Opt in, it needs docker and the
-// network: VMCHAMP_ROTATION=1 go test ./internal/plan -run TestRotation
-// (VMCHAMP_ROTATION_ENGINE=podman for Podman). Each image is pulled anew.
+// TestRotation reports when a pinned release (Distro.From) is due for an
+// update: a moving tag moved past the pin, or a pin's os-release no longer
+// matches its title. Needs docker and network:
+// VMCHAMP_ROTATION=1 go test ./internal/plan -run TestRotation
+// (VMCHAMP_ROTATION_ENGINE=podman for Podman).
 func TestRotation(t *testing.T) {
 	if os.Getenv("VMCHAMP_ROTATION") == "" {
 		t.Skip("set VMCHAMP_ROTATION=1 (needs docker and the network)")

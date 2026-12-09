@@ -14,31 +14,19 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// The engines container machines run on (docs/dev/variants.md): rootful
-// Docker and the user's own rootless Podman, with cgroup v2, on this
-// host's kernel and seeing this host's files at the same paths. The
-// machine user is the host user and /work and the home are bind mounts:
-// an engine that remaps root (rootless Docker, userns-remap) makes them
-// someone else's, an engine on another host or in a VM of its own
-// (DOCKER_HOST=tcp://…, Docker Desktop, Colima) does not see them as
-// they are, and rootful Podman is a third set of paths nobody tests.
-// They are refused before any build (CheckEngine) and setup does not
-// offer them (EngineCandidates). The engine may still build the vm
-// backend's bases: that needs none of it.
-//
-// vmchamp in a container of its own may use an engine outside it on the
-// same kernel: the host's socket mounted into it (docker-outside-of-
-// docker). Its name is the outer host's, so it counts as elsewhere, but
-// it is taken if it sees the dirs a machine mounts at the same paths
-// (sharesFiles: start checks it). Docker in Docker (a Cloud
-// Workstation: dockerd in vmchamp's own container) has this host's name.
+// Container machines run on rootful Docker or the user's rootless Podman,
+// with cgroup v2, on this kernel, seeing this host's files at the same
+// paths (docs/dev/variants.md): /work and the home are bind mounts owned by
+// the host user, which a root-remapping engine or one in another VM/host
+// breaks. Other engines are refused before any build (CheckEngine) but may
+// still build vm bases. An engine outside vmchamp's own container on the
+// same kernel (docker-outside-of-docker) is allowed if sharesFiles passes.
 
 // errRootfulPodman is engineRefusal of rootful Podman.
 var errRootfulPodman = errors.New("rootful Podman is not supported for container machines: use your own rootless Podman (" + PodmanSocketUnit + "; vmchamp setup then offers it) or Docker")
 
-// engineRefusal is why container machines cannot run on an engine of
-// kind k, nil if they can or only sharesFiles can tell (an engine
-// elsewhere on this kernel).
+// engineRefusal is why container machines cannot run on k; nil if they can
+// or only sharesFiles can tell.
 func engineRefusal(k engineKind) error {
 	switch {
 	case k.rootless && !k.podman:
@@ -55,15 +43,12 @@ func engineRefusal(k engineKind) error {
 	return nil
 }
 
-// local tells whether the engine runs on this host as vmchamp sees it:
-// its devices (the tun device) and the user's limits are the ones here.
+// local: the engine's devices (tun) and the user's limits are this host's.
 func (k engineKind) local() bool { return k.elsewhere == "" && localEngine() }
 
-// CheckEngine tells why no container machine can run on the host's
-// engine (engineRefusal; sharesFiles of dirs, the dirs a machine mounts,
-// vmchamp's own first) or why none can start (the tun device:
-// checkTun), before any build; nil without an engine (its absence is
-// told elsewhere).
+// CheckEngine tells, before any build, why no container machine can run or
+// start on the host's engine. dirs are the dirs a machine mounts, vmchamp's
+// own first. nil without an engine (reported elsewhere).
 func CheckEngine(ctx context.Context, dirs ...string) error {
 	cli, err := dockerClient(ctx)
 	if err != nil {
@@ -87,14 +72,10 @@ func CheckEngine(ctx context.Context, dirs ...string) error {
 // probeDir is where sharesFiles' container has the dirs.
 const probeDir = "/vmchamp-probe"
 
-// sharesFiles tells whether the engine cli, elsewhere on this kernel,
-// sees each of dirs as the same dir at the same path, nil if it does.
-// The first dir is vmchamp's own: a file with random content is put
-// there and read back through a container of the engine (made, never
-// started: its mounts are read through the engine's archive API). Of
-// each other dir (the project) the smallest file at its top, if any,
-// is read back and compared. The container mounts them read-only by
-// type bind, which makes no missing dir on the engine's host.
+// sharesFiles checks that cli, elsewhere on this kernel, sees each of dirs at
+// the same path: a random marker in dirs[0] and the smallest top-level file
+// of the others are read back through a never-started container's archive
+// API. Read-only type=bind mounts so no missing dir is created on its host.
 func sharesFiles(ctx context.Context, cli *docker.Client, k engineKind, dirs []string) error {
 	if len(dirs) == 0 {
 		return nil
@@ -166,8 +147,7 @@ func sharesFiles(ctx context.Context, cli *docker.Client, k engineKind, dirs []s
 	return nil
 }
 
-// smallestFile is the smallest regular file at the top of dir, up to
-// 64 KiB, and its content; ok false if there is none.
+// smallestFile is the smallest regular file (up to 64 KiB) at the top of dir.
 func smallestFile(dir string) (name string, b []byte, ok bool) {
 	es, err := os.ReadDir(dir)
 	if err != nil {
@@ -196,9 +176,8 @@ func smallestFile(dir string) (name string, b []byte, ok bool) {
 	return name, b, err == nil
 }
 
-// EngineCapsOf asks the host's engine (this run's) what it is: Podman,
-// rootless; none (rootful Docker) without one or if it does not
-// answer. It asks the engine twice (info, version).
+// EngineCapsOf asks the host's engine (info, version) whether it is Podman
+// and rootless; zero (rootful Docker) if there is none or it does not answer.
 func EngineCapsOf(ctx context.Context) EngineCaps {
 	cli, err := dockerClient(ctx)
 	if err != nil {
@@ -211,11 +190,9 @@ func EngineCapsOf(ctx context.Context) EngineCaps {
 	return EngineCaps{Podman: k.podman, Rootless: k.rootless}
 }
 
-// EngineRefusal is what status says when container machines cannot run
-// on the engine cli (engineRefusal), "" if they can or it does not say;
-// elsewhere what it says of an engine outside this host on its kernel
-// (docker-outside-of-docker), which status does not probe (it writes
-// nothing): start checks that it sees the machine's dirs (sharesFiles).
+// EngineRefusal is status's text for engineRefusal, and elsewhere a note on
+// an engine outside this container, which status does not probe (it writes
+// nothing; start runs sharesFiles).
 func EngineRefusal(cli *docker.Client) (refusal, elsewhere string) {
 	k, err := kindOf(cli)
 	if err != nil {

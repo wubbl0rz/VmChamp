@@ -56,7 +56,7 @@ func TestCheckVolumesNested(t *testing.T) {
 
 // A machine's volumes are recorded by their real paths: a part of one
 // swapped for a symlink after that (by anyone) is refused at the next
-// start, before the engine or virtiofsd follows it (fix pack 6, HF-1).
+// start, before the engine or virtiofsd follows it (HF-1).
 func TestCheckVolumesPinned(t *testing.T) {
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

@@ -8,8 +8,7 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// Read-only inspection for vmchamp status: nothing here downloads, starts
-// or creates anything.
+// Read-only inspection for vmchamp status.
 
 // HostEndpoint is the host's engine NewClient would connect to (see
 // ResolveEndpoint, UseEndpoint).
@@ -25,9 +24,8 @@ func EngineVersion(ctx context.Context, cli *docker.Client) string {
 	return engineVersion(*env)
 }
 
-// engineVersion names the engine of a /version answer by its Components:
-// Podman's has a "Podman Engine", Docker's an "Engine". Another that speaks
-// the Docker API is "engine".
+// engineVersion names the engine by its /version Components ("Podman
+// Engine", "Engine"); any other Docker API speaker is "engine".
 func engineVersion(env docker.Env) string {
 	v := env.Get("Version")
 	if v == "" {

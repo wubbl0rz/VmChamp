@@ -7,11 +7,9 @@ import (
 	"testing"
 )
 
-// The tests never touch the user's real /run/user/<uid>/vmchamp
-// (userBase): logind's dir of the user is $XDG_RUNTIME_DIR, which the
-// tests set to a dir of their own (or a dir not there: then the /tmp
-// fallback, os.TempDir in tests). Tests of userBase itself set
-// userRunDir and portsTmp.
+// Tests never touch the real /run/user/<uid>/vmchamp: they set $XDG_RUNTIME_DIR to their
+// own dir (or a missing one: the os.TempDir fallback); userBase's own tests set userRunDir
+// and portsTmp.
 func init() {
 	userRunDir = func() string {
 		if x := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(x) {

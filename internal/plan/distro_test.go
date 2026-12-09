@@ -11,8 +11,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// mise is a feature, in no base: neither its package nor its repository
-// or host.
+// mise is a feature: no base has its package, repository or host.
 func TestNoMiseInBases(t *testing.T) {
 	for _, d := range slices.Concat(Distros, MoreDistros) {
 		for _, arch := range Arches {
@@ -27,8 +26,7 @@ func TestNoMiseInBases(t *testing.T) {
 	}
 }
 
-// The bases come from their registry by full name: no engine's short-name
-// lookup picks the image.
+// Bases use full image names: no engine's short-name lookup picks them.
 func TestDistroFromRegistry(t *testing.T) {
 	for _, d := range slices.Concat(Distros, MoreDistros) {
 		if !strings.HasPrefix(d.From, "docker.io/library/") && d != CachyOS {
@@ -40,9 +38,8 @@ func TestDistroFromRegistry(t *testing.T) {
 	}
 }
 
-// Arch's install keeps the image's pacman.conf and mirrorlist, and pulls
-// in what its NoExtract leaves out (the locales above all); the
-// signatures stay checked.
+// Arch keeps the image's pacman.conf and mirrorlist, drops NoExtract (for
+// the locales) and keeps signature checks.
 func TestArchInstall(t *testing.T) {
 	if Arch.From != "docker.io/library/archlinux:latest" || !slices.Equal(Arch.Arches, []string{"amd64"}) {
 		t.Errorf("arch: %s %v", Arch.From, Arch.Arches)
@@ -80,8 +77,7 @@ func TestArchInstall(t *testing.T) {
 	}
 }
 
-// A Linux without an image for the host's architecture is refused with
-// the ones it has (settings.Parse).
+// A distro without an image for the host's arch is refused, naming the ones it has.
 func TestArchError(t *testing.T) {
 	arch := DistroByName("arch")
 	if err := arch.ArchError("amd64"); err != nil {

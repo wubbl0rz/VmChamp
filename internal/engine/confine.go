@@ -8,8 +8,8 @@ type ConfineProfile struct {
 	RO []string
 	// NoConnect: it connects no socket (seccomp).
 	NoConnect bool
-	// NeedLandlock: without Landlock it does not run at all (else
-	// Confine warns and goes on without the file limit).
+	// NeedLandlock: refuse to run without Landlock (else Confine warns and
+	// goes on without the file limit).
 	NeedLandlock bool
 }
 

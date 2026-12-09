@@ -14,24 +14,19 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// RebootStopper is a backend whose machine stops when it reboots inside,
-// instead of booting anew: a container. Its systemd lacks CAP_SYS_BOOT,
-// so its reboot(2) fails and it just exits, as for poweroff.
+// RebootStopper is a backend whose machine stops on an inside reboot: a
+// container's systemd lacks CAP_SYS_BOOT, so reboot(2) fails and it exits.
 type RebootStopper interface {
-	// RebootedStopped tells whether the machine name is stopped because
-	// it rebooted inside.
+	// RebootedStopped tells whether machine name stopped because it rebooted inside.
 	RebootedStopped(ctx context.Context, name string) (bool, error)
 }
 
-// shutdownFileMax bounds what RebootedStopped reads of plan.ShutdownFile:
-// the machine writes it.
+// shutdownFileMax bounds the read of plan.ShutdownFile: the machine writes it.
 const shutdownFileMax = 4 << 10
 
-// RebootedStopped tells whether the container name is stopped (exited or
-// created, not running, paused or restarting) and its plan.ShutdownFile,
-// in its own layer, says "reboot": only a reboot inside writes that (stop
-// is a halt), and every boot removes it. A container that is gone, or
-// has no such file (a crash, docker kill), is not.
+// RebootedStopped tells whether container name is stopped and its
+// plan.ShutdownFile says "reboot": only an inside reboot writes that (stop
+// is a halt) and every boot removes it.
 func (b DockerBackend) RebootedStopped(ctx context.Context, name string) (bool, error) {
 	ctx = b.bind(ctx)
 	cli, err := dockerClient(ctx)
@@ -67,8 +62,7 @@ func (b DockerBackend) RebootedStopped(ctx context.Context, name string) (bool, 
 	return strings.TrimSpace(how) == "reboot", nil
 }
 
-// tarFile is the first entry of the tar r, a regular file of at most max
-// bytes; anything else is "".
+// tarFile is the content of r's first entry if it is a regular file of at most max bytes, else "".
 func tarFile(r io.Reader, max int64) (string, error) {
 	tr := tar.NewReader(r)
 	h, err := tr.Next()

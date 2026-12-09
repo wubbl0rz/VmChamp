@@ -253,8 +253,7 @@ func TestSharedLockPrepareFails(t *testing.T) {
 	}
 }
 
-// TestSharedLockHelper is a run that uses the thing until it is killed:
-// for TestSharedLockKilled.
+// TestSharedLockHelper is TestSharedLockKilled's run that uses the thing until killed.
 func TestSharedLockHelper(t *testing.T) {
 	path := os.Getenv("SHLOCK_HELPER")
 	if path == "" {

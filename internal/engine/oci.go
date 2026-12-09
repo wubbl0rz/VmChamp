@@ -26,9 +26,8 @@ func ociPlatform() v1.Platform {
 	return v1.Platform{OS: "linux", Architecture: runtime.GOARCH}
 }
 
-// ociOptions: anonymous, as the images are public. Not the default
-// keychain: it would run the docker-credential-* helpers that
-// ~/.docker/config.json names.
+// ociOptions pull anonymously: the default keychain would run the
+// docker-credential-* helpers ~/.docker/config.json names.
 func ociOptions(ctx context.Context) []remote.Option {
 	return []remote.Option{
 		remote.WithContext(ctx),
@@ -37,12 +36,9 @@ func ociOptions(ctx context.Context) []remote.Option {
 	}
 }
 
-// PullImage resolves ref (tag or digest) for linux/GOARCH and downloads
-// its layers into dir, which the caller removes after use. Each layer is
-// read whole and its sha256 checked against the manifest's digest before
-// it is renamed into place; the image returned reads only those checked
-// files (and Flatten checks them again, against the config's diff IDs).
-// There is no cache: the builder, the one user, is made rarely.
+// PullImage downloads ref's layers for linux/GOARCH into dir (the caller
+// removes it), each sha256-checked against the manifest before use; Flatten
+// checks diff IDs again. No cache: its one user, the builder, is made rarely.
 func PullImage(ctx context.Context, ref, dir string) (v1.Image, error) {
 	r, err := name.ParseReference(ref)
 	if err != nil {
@@ -74,8 +70,7 @@ func PullImage(ctx context.Context, ref, dir string) (v1.Image, error) {
 	return localImage{img, local}, nil
 }
 
-// localImage is a pulled image whose layers are checked files
-// (PullImage).
+// localImage is a pulled image whose layers are checked local files.
 type localImage struct {
 	v1.Image
 	layers []v1.Layer
@@ -83,9 +78,8 @@ type localImage struct {
 
 func (i localImage) Layers() ([]v1.Layer, error) { return i.layers, nil }
 
-// checkedLayer reads a checked file (fetchLayer) but has the remote
-// layer's digests: the diff ID the image's config names, not one made up
-// of the file.
+// checkedLayer reads a checked local file but reports the remote layer's
+// digests, so Flatten checks against the config's diff ID.
 type checkedLayer struct {
 	v1.Layer          // the file
 	remote   v1.Layer // as the image names it
@@ -94,9 +88,8 @@ type checkedLayer struct {
 func (l checkedLayer) Digest() (v1.Hash, error) { return l.remote.Digest() }
 func (l checkedLayer) DiffID() (v1.Hash, error) { return l.remote.DiffID() }
 
-// fetchLayer reads l's compressed blob to its end into a temp file in
-// dir, hashing it, and renames it to <dir>/<hex>.layer if the hash is
-// l's digest; else it fails, and leaves nothing.
+// fetchLayer downloads l's blob to <dir>/<hex>.layer if it matches l's
+// digest; else it fails and leaves nothing.
 func fetchLayer(l v1.Layer, dir string) (string, error) {
 	want, err := l.Digest()
 	if err != nil {
@@ -130,10 +123,9 @@ func fetchLayer(l v1.Layer, dir string) (string, error) {
 	return p, os.Rename(f.Name(), p)
 }
 
-// Flatten returns the image's merged filesystem as a tar, whiteouts applied.
-// It is mutate.Extract plus opaque dirs (".wh..wh..opq"), which Extract
-// ignores. Like Extract it walks the layers top down, so a dir may come
-// after its contents.
+// Flatten returns the image's merged filesystem as a tar, whiteouts applied:
+// mutate.Extract plus opaque dirs, which Extract ignores. Layers are walked
+// top down, so a dir may come after its contents.
 func Flatten(img v1.Image) io.ReadCloser {
 	pr, pw := io.Pipe()
 	go func() {
@@ -171,10 +163,8 @@ func flatten(tw *tar.Writer, img v1.Image) error {
 	return nil
 }
 
-// flattenLayer writes what of l is not hidden yet. It reads l to its end,
-// past the tar's end marker, and checks the sha256 of what it read
-// against l's DiffID (the image config's): a layer that is not what the
-// image names fails, wherever it came from.
+// flattenLayer writes what of l is not hidden yet and checks all of l, past
+// the tar's end marker, against its DiffID, wherever the layer came from.
 func flattenLayer(tw *tar.Writer, l v1.Layer, seen, opaque map[string]bool) (map[string]bool, error) {
 	diffID, err := l.DiffID()
 	if err != nil {
@@ -244,8 +234,7 @@ func flattenLayer(tw *tar.Writer, l v1.Layer, seen, opaque map[string]bool) (map
 	}
 }
 
-// checkRest reads in, a layer past its tar's end, to its end, and checks
-// that h, which saw all of it, is want.
+// checkRest drains in past the tar's end and checks h against want.
 func checkRest(in io.Reader, h hash.Hash, want v1.Hash) error {
 	if _, err := io.Copy(io.Discard, in); err != nil {
 		return fmt.Errorf("layer %s: %w", want, err)

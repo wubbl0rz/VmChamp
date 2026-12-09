@@ -14,22 +14,20 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// VirtiofsdSandbox is how the virtiofsd of vm machines is sandboxed:
-// config.VirtiofsdNamespace (its own namespace sandbox) or
-// config.VirtiofsdConfine (vmchamp internal confine, no namespaces). main sets it
-// from vmchamp's config (virtiofsd_sandbox).
+// VirtiofsdSandbox is virtiofsd's sandbox: its own namespace sandbox
+// (config.VirtiofsdNamespace) or vmchamp internal confine without
+// namespaces (config.VirtiofsdConfine). main sets it from the config.
 var VirtiofsdSandbox = config.VirtiofsdNamespace
 
-// confined tells whether virtiofsd runs under vmchamp internal confine.
+// confined reports whether virtiofsd runs under vmchamp internal confine.
 func confined() bool { return VirtiofsdSandbox == config.VirtiofsdConfine }
 
-// AppArmor's restriction of unprivileged user namespaces (Ubuntu 23.10
-// and later): an unconfined program that makes a user namespace lands in
-// the profile unprivileged_userns, without capabilities or mounts there.
+// AppArmor's restriction of unprivileged user namespaces (Ubuntu 23.10+):
+// an unconfined program's new user namespace lands in the profile
+// unprivileged_userns, without capabilities or mounts.
 const (
 	usernsSysctl = "kernel.apparmor_restrict_unprivileged_userns"
-	// AppArmorProfileName is the name of the profile vmchamp prints, and
-	// AppArmorProfileFile where the one-liner puts it.
+	// The profile vmchamp offers, and where AppArmorInstallLine puts it.
 	AppArmorProfileName = "vmchamp-virtiofsd"
 	AppArmorProfileFile = "/etc/apparmor.d/" + AppArmorProfileName
 )
@@ -40,42 +38,38 @@ type Userns int
 const (
 	// UsernsFree: the host does not restrict user namespaces.
 	UsernsFree Userns = iota
-	// UsernsAllowed: it does, but virtiofsd may make one (the AppArmor
-	// profile; seen by a probe, or by the profile loaded where the
-	// probe could not run yet).
+	// UsernsAllowed: it does, but virtiofsd may (probed, or the AppArmor
+	// profile is loaded).
 	UsernsAllowed
 	// UsernsBlocked: it does, and virtiofsd may not.
 	UsernsBlocked
-	// UsernsUnknown: it does; whether virtiofsd may is not known yet
-	// (no virtiofsd to probe before the first start, and the loaded
-	// profiles not readable).
+	// UsernsUnknown: it does; no virtiofsd to probe yet and the loaded
+	// profiles are unreadable.
 	UsernsUnknown
 )
 
 // UsernsCheck is CheckUserns' result.
 type UsernsCheck struct {
 	State Userns
-	// Probe is how virtiofsd's probe failed (UsernsBlocked): its last
-	// words. "" if none ran.
+	// Probe is the failed probe's last words (UsernsBlocked); "" if none.
 	Probe string
 }
 
-// usernsHost is what usernsVerdict looks at; fakes in the tests.
+// usernsHost is usernsVerdict's input; faked in tests.
 type usernsHost struct {
-	// restricted reads the sysctl: whether it is on.
+	// restricted reports whether the sysctl is on.
 	restricted func() bool
-	// virtiofsd is the binary to probe, "" if there is none (yet).
+	// virtiofsd is the binary to probe; "" if none yet.
 	virtiofsd string
-	// probe runs virtiofsd's namespace sandbox for a moment: nil if it
-	// works.
+	// probe briefly runs virtiofsd's namespace sandbox; nil if it works.
 	probe func(bin string) error
-	// profileLoaded tells whether AppArmor has the profile
-	// AppArmorProfileName; ok false if it cannot tell.
+	// profileLoaded reports whether AppArmorProfileName is loaded; ok is
+	// false if unknown.
 	profileLoaded func() (loaded, ok bool)
 }
 
-// usernsVerdict: no restriction, no probe; else virtiofsd's own probe if
-// it is there, else the loaded profiles.
+// usernsVerdict probes only under the restriction; without a virtiofsd
+// it falls back to the loaded profiles.
 func usernsVerdict(h usernsHost) UsernsCheck {
 	if !h.restricted() {
 		return UsernsCheck{State: UsernsFree}
@@ -96,10 +90,9 @@ func usernsVerdict(h usernsHost) UsernsCheck {
 	return UsernsCheck{State: UsernsBlocked}
 }
 
-// CheckUserns tells whether virtiofsd's namespace sandbox works on this
-// host. extract: the embedded tools are extracted first (start, setup),
-// so the probe runs; else (status) only if they are there already. It
-// probes only where AppArmor restricts user namespaces.
+// CheckUserns reports whether virtiofsd's namespace sandbox works here.
+// With extract (start, setup) the embedded tools are extracted first so
+// the probe can run; status probes only if they already are.
 func CheckUserns(ctx context.Context, extract bool) UsernsCheck {
 	t := lookVMTools()
 	if extract {
@@ -121,10 +114,8 @@ func isExecFile(p string) bool {
 	return err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0
 }
 
-// VirtiofsdReady is start's (and setup's) check, before anything is
-// built: nil if the virtiofsd of vm machines can run here as
-// virtiofsd_sandbox says; else why not and what to do. It extracts the
-// embedded tools.
+// VirtiofsdReady is start's and setup's early check that virtiofsd can
+// run with virtiofsd_sandbox's sandbox; the error says what to do.
 func VirtiofsdReady(ctx context.Context) error {
 	if confined() {
 		if !HasLandlock() {
@@ -140,8 +131,7 @@ func VirtiofsdReady(ctx context.Context) error {
 	return errors.New(msg + "\n" + indentLines(UsernsFix()))
 }
 
-// UsernsProblem is what is wrong where c is UsernsBlocked (or Unknown),
-// in one line.
+// UsernsProblem describes a UsernsBlocked or UsernsUnknown c in one line.
 func UsernsProblem(c UsernsCheck) string {
 	s := "AppArmor refuses virtiofsd (it serves /work and the home) the user namespace of its sandbox (" +
 		usernsSysctl + "=1, the default since Ubuntu 23.10)"
@@ -154,8 +144,8 @@ func UsernsProblem(c UsernsCheck) string {
 	return s
 }
 
-// AppArmorInstallLine installs the profile vmchamp wrote to its cache
-// (WriteAppArmorProfile); sudo asks for the password.
+// AppArmorInstallLine is the shell line installing the profile
+// WriteAppArmorProfile wrote.
 func AppArmorInstallLine() string {
 	p, err := appArmorCopyPath()
 	if err != nil {
@@ -164,8 +154,7 @@ func AppArmorInstallLine() string {
 	return "sudo cp " + shellPath(p) + " " + AppArmorProfileFile + " && sudo apparmor_parser -r " + AppArmorProfileFile
 }
 
-// shellPath is p for a shell line: ~/ for the home, quoted only if it
-// must be.
+// shellPath is p for a shell line: ~/ for the home, quoted if needed.
 func shellPath(p string) string {
 	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home+"/") && plainShellRe.MatchString(p[len(home):]) {
 		return "~" + p[len(home):]
@@ -176,11 +165,10 @@ func shellPath(p string) string {
 	return shq.Quote(p)
 }
 
-// plainShellRe is a path a shell takes as is.
+// plainShellRe matches a path that needs no shell quoting.
 var plainShellRe = regexp.MustCompile(`^[A-Za-z0-9._/+=:@,-]+$`)
 
-// appArmorCopyPath is where vmchamp writes the profile for the user to
-// install: in its cache, next to the vm tools.
+// appArmorCopyPath is where the profile is written for the user to install.
 func appArmorCopyPath() (string, error) {
 	cache, err := CacheRoot()
 	if err != nil {
@@ -189,9 +177,8 @@ func appArmorCopyPath() (string, error) {
 	return filepath.Join(cache, AppArmorProfileName+".apparmor"), nil
 }
 
-// WriteAppArmorProfile writes the profile (AppArmorProfile) to the cache
-// for AppArmorInstallLine. Best effort: without virtiofsd there is no
-// profile yet, and the line then fails on the missing file.
+// WriteAppArmorProfile writes AppArmorProfile for AppArmorInstallLine.
+// Best effort: without virtiofsd the install line fails on the missing file.
 func WriteAppArmorProfile() {
 	s, err := AppArmorProfile()
 	if err != nil {
@@ -211,11 +198,11 @@ func appArmorHint() string {
 // ConfineCommand sets the weaker sandbox.
 var ConfineCommand = "vmchamp self config virtiofsd_sandbox=" + config.VirtiofsdConfine
 
-// sysctlNote is the sysctl, not recommended.
+// sysctlNote offers the sysctl, not recommended.
 const sysctlNote = "not recommended: sudo sysctl " + usernsSysctl + "=0 lifts the restriction for every program on this host"
 
-// UsernsFix is what to do about UsernsBlocked, a few lines: the profile,
-// the weaker sandbox, and (not recommended) the sysctl.
+// UsernsFix lists the fixes for UsernsBlocked: the profile, the weaker
+// sandbox, and (not recommended) the sysctl.
 func UsernsFix() string {
 	return "allow it to vmchamp's virtiofsd only, with an AppArmor profile (once; sudo asks for your password):\n" +
 		"  " + ui.Cyan(appArmorHint()) + "\n" +
@@ -235,11 +222,9 @@ func indentLines(s string) string {
 	return "  " + strings.ReplaceAll(s, "\n", "\n  ")
 }
 
-// AppArmorProfile is the AppArmor profile that lets the virtiofsd of vm
-// machines make the user namespace of its sandbox (unconfined
-// otherwise), for that binary only: every version of the embedded one
-// (<cache>/vmassets/<version>/virtiofsd, the cache dir's real path),
-// else the binary VMCHAMP_VIRTIOFSD names (its real path).
+// AppArmorProfile lets only vmchamp's virtiofsd create its sandbox's user
+// namespace (otherwise unconfined): every version of the embedded binary
+// (<cache>/vmassets/*/virtiofsd, real path), else VMCHAMP_VIRTIOFSD's.
 func AppArmorProfile() (string, error) {
 	base, err := vmAssetsBase()
 	if err != nil {
@@ -248,8 +233,8 @@ func AppArmorProfile() (string, error) {
 	return appArmorProfileFor(lookVMTools().virtiofsd, base)
 }
 
-// appArmorProfileFor is AppArmorProfile for the virtiofsd binary bin and
-// the dir of the embedded bundles, base.
+// appArmorProfileFor is AppArmorProfile for bin, with base the dir of the
+// embedded bundles.
 func appArmorProfileFor(bin, base string) (string, error) {
 	if bin == "" {
 		return "", errors.New("no virtiofsd: nothing to write a profile for")
@@ -275,7 +260,7 @@ func appArmorProfileFor(bin, base string) (string, error) {
 	return appArmorProfileText(path), nil
 }
 
-// appArmorProfileText is the profile for the path (a glob) of virtiofsd.
+// appArmorProfileText is the profile for virtiofsd's path glob.
 func appArmorProfileText(path string) string {
 	return "# Lets vmchamp's virtiofsd make the user namespace of its sandbox,\n" +
 		"# nothing else changes for it. Written by vmchamp.\n" +
@@ -286,12 +271,12 @@ func appArmorProfileText(path string) string {
 		"}\n"
 }
 
-// plainPathRe is a path the profile takes as is in double quotes: no
-// glob, variable, quote or escape characters of AppArmor.
+// plainPathRe matches a path free of AppArmor glob, variable, quote and
+// escape characters.
 var plainPathRe = regexp.MustCompile(`^/[A-Za-z0-9._/+~=:@, -]*$`)
 
-// appArmorPath is the profile's path for the real path real and the glob
-// suffix, or why real cannot be in a profile.
+// appArmorPath is real plus the glob suffix, or why real cannot go into
+// a profile.
 func appArmorPath(real, suffix string) (string, error) {
 	if !plainPathRe.MatchString(real) {
 		return "", fmt.Errorf("the path %s has characters an AppArmor profile would take for a pattern: set VMCHAMP_DIR (or XDG_CACHE_HOME) to a plainer path", real)
@@ -299,9 +284,8 @@ func appArmorPath(real, suffix string) (string, error) {
 	return real + suffix, nil
 }
 
-// realPath is path with every symlink resolved: what AppArmor matches
-// (the binary's path as the kernel sees it). A path not there yet is
-// resolved as far as it is.
+// realPath resolves symlinks as far as path exists, since AppArmor matches
+// the path the kernel sees.
 func realPath(path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%s: not absolute", path)
