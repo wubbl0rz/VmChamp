@@ -371,7 +371,7 @@ func TestAppliesBy(t *testing.T) {
 		{"running, network and sizes", vmOn(engine.NetInternet), nil, both, restart},
 		{"running, network closed", vmOn(engine.NetInternet), nil, netTo(engine.NetClosed), restart},
 	} {
-		if got := appliesBy(c.m, c.why, c.rs); got != c.want {
+		if got := appliesBy(c.m, c.why, c.rs, ""); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -387,7 +387,7 @@ func TestSettle(t *testing.T) {
 	refused := errors.New("cpus must be at most 16")
 	const reason = "cpus 2 → 64 could not be applied in place (cpus must be at most 16)"
 	// Declined: the next start asks again.
-	const declined = "toy keeps its old sizes: " + reason + " (a new machine applies them: answer yes at the next vmchamp start)"
+	const declined = "toy keeps its old sizes: " + reason + " (a new machine applies them: answer yes at the next vmchamp start -m toy)"
 	// confirmReplace's error without a terminal (and --yes).
 	noTerm := errors.New("start would ask: … pass --yes")
 	for _, c := range []struct {
@@ -591,14 +591,14 @@ func TestEnsureSettingsNoTerminal(t *testing.T) {
 
 	p := &project.Project{Name: "app", Dir: t.TempDir(), User: "dev"}
 	_, err = ensureSettings(context.Background(), p)
-	if err == nil || !strings.Contains(err.Error(), "app has no settings yet: setup needs a terminal, or settings: vmchamp setup "+p.Dir+" KEY=VALUE…") {
+	if err == nil || !strings.Contains(err.Error(), "app has no settings yet: setup needs a terminal, or settings: vmchamp setup -m "+p.Dir+" KEY=VALUE…") {
 		t.Errorf("project: %v", err)
 	}
 	path, _ := p.SettingsFile()
 	if _, err := os.Stat(path); err == nil {
 		t.Error("settings saved")
 	}
-	if _, err := ensureSettings(context.Background(), project.Scratch("tmp1")); err == nil || !strings.Contains(err.Error(), "vmchamp scratch tmp1") {
+	if _, err := ensureSettings(context.Background(), project.Scratch("tmp1")); err == nil || !strings.Contains(err.Error(), "vmchamp scratch -m tmp1") {
 		t.Errorf("scratch: %v", err)
 	}
 	s := &settings.Settings{Backend: engine.BackendContainer, Network: engine.NetAll}

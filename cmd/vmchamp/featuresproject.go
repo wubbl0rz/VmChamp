@@ -34,25 +34,16 @@ func featureCatalog() (map[string]*guest.Feature, error) {
 	return guest.CatalogWith(b, u), nil
 }
 
-// featuresTarget splits add/rm arguments into the machine ("": current
-// directory) and the features: with more than one, a first that is no
-// feature names the machine.
-func featuresTarget(args []string, cat map[string]*guest.Feature) (string, []string) {
-	if len(args) > 1 {
-		if _, ok := cat[args[0]]; !ok {
-			return args[0], args[1:]
-		}
-	}
-	return "", args
-}
-
-func featuresChange(ctx context.Context, sub string, args []string) error {
+func featuresChange(ctx context.Context, sub, machine string, names []string) error {
 	cat, err := featureCatalog()
 	if err != nil {
 		return err
 	}
-	tgt, names := featuresTarget(args, cat)
-	p, err := target(ctx, tgt)
+	// A first word that is no feature may be the machine the old way.
+	if _, ok := cat[names[0]]; !ok {
+		oldMachineArg(ctx, "features "+sub, names[0], names[1:])
+	}
+	p, err := target(ctx, machine)
 	if err != nil {
 		return err
 	}
@@ -89,7 +80,7 @@ func featuresChange(ctx context.Context, sub string, args []string) error {
 		}
 	}
 	m, _ := ownVM(ctx, p, io.Discard)
-	fmt.Fprintf(os.Stdout, "the next start applies them %s %s\n", ui.Dim("·"), ui.Cyan(appliesBy(m, []string{"features"}, resize{})))
+	fmt.Fprintf(os.Stdout, "the next start applies them %s %s\n", ui.Dim("·"), ui.Cyan(appliesBy(m, []string{"features"}, resize{}, hereOpt(p))))
 	return nil
 }
 
@@ -152,6 +143,10 @@ func changeFeatures(w io.Writer, p *project.Project, s *settings.Settings, h set
 // then per subcommand its options and names (add: fitting features p lacks,
 // rm: p's, edit/delete: the user's own, test and new --from: all).
 func featuresComplete(ctx context.Context, w io.Writer, words []string) {
+	words, machine, done := machineComplete(ctx, w, words)
+	if done {
+		return
+	}
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	var cs []cand
 	defer func() { writeCands(w, cs, cur) }()
@@ -208,20 +203,8 @@ func featuresComplete(ctx context.Context, w io.Writer, words []string) {
 		if err != nil {
 			return
 		}
-		machine := ""
-		if len(rest) > 0 {
-			if _, ok := cat[rest[0]]; !ok {
-				machine, rest = rest[0], rest[1:]
-			}
-		}
 		cs = projectFeatureCands(ctx, machine, sub == "add", cat)
 		cs = slices.DeleteFunc(cs, func(c cand) bool { return slices.Contains(rest, c.word) })
-		if machine == "" && len(rest) == 0 && !slices.ContainsFunc(cs, func(c cand) bool { return strings.HasPrefix(c.word, cur) }) {
-			// As filter rm: no feature fits the machine.
-			for _, c := range machineCands(ctx, false) {
-				cs = append(cs, cand{c.word, "machine: " + c.desc})
-			}
-		}
 	case "edit", "delete":
 		if len(rest) == 0 {
 			cs = slices.DeleteFunc(featureCands(), func(c cand) bool { return !strings.HasPrefix(c.desc, "yours") })
@@ -239,6 +222,8 @@ func featuresFlagNames(sub string) []string {
 		return []string{"names"}
 	case "new":
 		return []string{"from"}
+	case "add", "rm":
+		return []string{"machine"}
 	case "test":
 		return []string{"container", "vm", "all", "distro"}
 	}

@@ -111,22 +111,36 @@ func TestCompCommands(t *testing.T) {
 	if c := findComp(t, cmds, "filter"); c.dynamic != "internal complete filter" || len(c.args) > 0 {
 		t.Errorf("filter dynamic %q, args %q; want internal complete filter, no args", c.dynamic, c.args)
 	}
-	// setup has its own completion (setupComplete).
+	// The machine goes with -m, completed by vmchamp; scratch's only
+	// names scratch machines, rm takes several. Dynamic commands
+	// complete -m themselves (machineComplete).
 	for _, c := range cmds {
-		target := slices.Contains([]string{"start", "status", "logs", "network", "pull", "rm", "move"}, c.name)
-		names := map[bool]string{true: machineNames}[target]
-		switch c.name {
-		case "scratch":
-			names = scratchNames
-		case "stop": // only machine names, no dirs
-			names = machineNames
+		if c.dynamic != "" {
+			continue
 		}
-		if c.target != target || c.names != names {
-			t.Errorf("%s: target %v, names %q; want %v, %q", c.name, c.target, c.names, target, names)
+		var got compFlag
+		for _, f := range c.flags {
+			if f.name == "machine" {
+				got = f
+			}
 		}
-		if multi := c.name == "rm"; c.multi != multi { // rm takes several
-			t.Errorf("%s: multi %v, want %v", c.name, c.multi, multi)
+		want := compFlag{}
+		name := c.name
+		if a, ok := aliases[name]; ok {
+			name = a
 		}
+		if machineCommands[name] {
+			want = compFlag{machine: machineNames, multi: c.name == "rm"}
+			if c.name == "scratch" {
+				want.machine = scratchNames
+			}
+		}
+		if got.machine != want.machine || got.multi != want.multi {
+			t.Errorf("%s: --machine completes by %q (multi %v), want %q (%v)", c.name, got.machine, got.multi, want.machine, want.multi)
+		}
+	}
+	if got := findComp(t, cmds, "network").args; !slices.Equal(got, networkModes) {
+		t.Errorf("network args %q, want the modes only", got)
 	}
 
 	if got := findComp(t, cmds, "completion").args; !slices.Equal(got, []string{"bash", "fish", "zsh"}) {
@@ -137,55 +151,59 @@ func TestCompCommands(t *testing.T) {
 	}
 }
 
-// Machine completion leaves out names already given (except the word
-// being completed), and only exact ones (s-1 does not hide s-10).
-func TestNotGiven(t *testing.T) {
-	cs := []cand{{"app", "vm"}, {"s-1", "container"}, {"s-10", "vm"}}
+// The words of a dynamic completion: -m and its value are the machine,
+// not positionals; names given with -m are not offered again, only whole
+// ones (s-1 does not hide s-10).
+func TestMachineWords(t *testing.T) {
 	for _, c := range []struct {
-		words []string
-		want  []cand
+		words, rest, given []string
 	}{
-		{[]string{""}, cs},
-		{[]string{"app"}, cs}, // the one completed
-		{[]string{"app", ""}, cs[1:]},
-		{[]string{"s-1", "s"}, []cand{cs[0], cs[2]}},
-		{[]string{"s-10", "s"}, cs[:2]},
-		{[]string{"--yes", "s-1", "app", ""}, cs[2:]},
-		{[]string{"app", "s-1", "s-10", ""}, nil},
-		{[]string{"s-", "ap", ""}, cs}, // only whole names
+		{[]string{""}, []string{""}, nil},
+		{[]string{"add", "-m", "app", "tok", ""}, []string{"add", "tok", ""}, []string{"app"}},
+		{[]string{"--machine", "s-1", "-m", "s"}, []string{"s"}, []string{"s-1"}},
+		{[]string{"--machine=a", "x", "--yes", ""}, []string{"x", "--yes", ""}, []string{"a"}},
+		{[]string{"-m"}, []string{"-m"}, nil},
 	} {
-		if got := notGiven(slices.Clone(cs), c.words); !slices.Equal(got, c.want) {
-			t.Errorf("notGiven %q = %q, want %q", c.words, got, c.want)
+		rest, given := machineWords(c.words)
+		if !slices.Equal(rest, c.rest) || !slices.Equal(given, c.given) {
+			t.Errorf("machineWords %q = %q, %q; want %q, %q", c.words, rest, given, c.rest, c.given)
 		}
+	}
+	for _, c := range []struct{ in, want string }{
+		{"--machine=ap", "ap"}, {"-m=./x", "./x"}, {"app", "app"}, {"--machinex", "--machinex"},
+	} {
+		if got := machineValueWord(c.in); got != c.want {
+			t.Errorf("machineValueWord %q = %q, want %q", c.in, got, c.want)
+		}
+	}
+	for _, w := range []string{"./a", "~/src", "a/b", ".x"} {
+		if !looksLikePath(w) {
+			t.Errorf("%q looks like no path", w)
+		}
+	}
+	if looksLikePath("app") {
+		t.Errorf("app looks like a path")
 	}
 }
 
-// The scripts pass a multi-name command's words (rm) so vmchamp can skip
-// names already given. Checks the script text; the shells run them in
-// TestBashCompletion and TestCompletionDescribed where installed.
-func TestCompletionMultiWords(t *testing.T) {
+// The scripts complete -m's value by vmchamp, given the typed words.
+// Checks the script text; the shells run them in TestBashCompletion,
+// TestPathCompletionReal and TestCompletionDescribed where installed.
+func TestCompletionMachineValue(t *testing.T) {
 	cmds := []compCommand{
-		{name: "rm", summary: "remove", target: true, names: machineNames, multi: true},
-		{name: "up", summary: "start", target: true, names: machineNames},
+		{name: "rm", summary: "remove", flags: []compFlag{{name: "machine", machine: machineNames, multi: true}}},
+		{name: "scratch", summary: "start", flags: []compFlag{{name: "machine", machine: scratchNames}}},
 	}
-	for _, c := range []struct {
-		sh, words string
-		n         int // rm's names: fish runs them twice (names, then dirs if none fits)
-	}{
-		{"bash", `"${COMP_WORDS[@]:2:COMP_CWORD-1}"`, 1},
-		{"zsh", `"${(@)words[2,CURRENT]}"`, 1},
-		{"fish", `(commandline -opc)[3..-1] (commandline -ct)`, 2},
-	} {
+	for _, sh := range []string{"bash", "zsh", "fish"} {
 		var b strings.Builder
-		if err := compShells[c.sh](&b, cmds); err != nil {
+		if err := compShells[sh](&b, cmds); err != nil {
 			t.Fatal(err)
 		}
 		out := b.String()
-		if n := strings.Count(out, machineNames+" "+c.words+" 2>/dev/null"); n != c.n {
-			t.Errorf("%s: names with the words %d times, want %d (rm only):\n%s", c.sh, n, c.n, out)
-		}
-		if !strings.Contains(out, machineNames+" 2>/dev/null") {
-			t.Errorf("%s: up's names not without the words:\n%s", c.sh, out)
+		for _, n := range []string{machineNames, scratchNames} {
+			if !strings.Contains(out, n) {
+				t.Errorf("%s: -m not completed by %s:\n%s", sh, n, out)
+			}
 		}
 	}
 }

@@ -135,12 +135,12 @@ func TestFeaturesAddRmCommand(t *testing.T) {
 	if _, errOut, code := runMain(t, "features", "rm", "--vm", "build"); code != 2 || !strings.Contains(errOut, "options are test's") {
 		t.Errorf("rm --vm: %d %q", code, errOut)
 	}
-	// From elsewhere: the project's directory first.
+	// From elsewhere: the project by -m.
 	t.Chdir(t.TempDir())
-	if out, errOut, code := runMain(t, "features", "rm", p.Dir, "mise", "podman"); code != 0 || !strings.Contains(out, "removed mise, podman · features: build") {
+	if out, errOut, code := runMain(t, "features", "rm", "-m", p.Dir, "mise", "podman"); code != 0 || !strings.Contains(out, "removed mise, podman · features: build") {
 		t.Errorf("rm DIR: %d %q %q", code, out, errOut)
 	}
-	if out, _, code := runMain(t, "features", "rm", p.Dir, "mise"); code != 0 || out != p.Name+" has no feature mise\n" {
+	if out, _, code := runMain(t, "features", "rm", "-m", p.Dir, "mise"); code != 0 || out != p.Name+" has no feature mise\n" {
 		t.Errorf("rm DIR again: %d %q", code, out)
 	}
 	if got := loadFeatures(t, p); got != "build" {
@@ -208,7 +208,7 @@ func TestFeaturesComplete(t *testing.T) {
 		{[]string{"new", "x", "--from", "r"}, []string{"rg"}},
 		{[]string{"test", "rg", "--distro", "alma"}, []string{"alma10", "alma9", "alma8"}},
 		{[]string{"test", "--"}, []string{"--container", "--vm", "--all", "--distro", "--help"}},
-		{[]string{"add", "--"}, []string{"--help"}},
+		{[]string{"add", "--"}, []string{"--machine", "--help"}},
 		{[]string{"--"}, []string{"--names", "--help"}},
 	} {
 		if got := featuresWords(t, c.words...); !slices.Equal(got, c.want) {

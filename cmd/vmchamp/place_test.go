@@ -65,7 +65,7 @@ func TestSavedProjectsNested(t *testing.T) {
 		p := project.At(dir)
 		return project.CheckPlace(p, savedProjects(p, nil))
 	}
-	if err := check(inner); err == nil || !strings.Contains(err.Error(), "lies in "+outer+", the project directory of outer (settings, no machine yet): nested projects are not allowed: remove its settings (vmchamp rm "+outer+")") {
+	if err := check(inner); err == nil || !strings.Contains(err.Error(), "lies in "+outer+", the project directory of outer (settings, no machine yet): nested projects are not allowed: remove its settings (vmchamp rm -m "+outer+")") {
 		t.Errorf("a project in one with settings only: %v", err)
 	}
 	// The other way round: the inner one has settings, the outer starts.

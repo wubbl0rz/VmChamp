@@ -77,7 +77,7 @@ func overview(w io.Writer) {
 		}
 		fmt.Fprintln(w, l)
 	}
-	fmt.Fprintf(w, "\n%s vmchamp COMMAND [options] [NAME | DIR]\n", ui.Bold("Usage:"))
+	fmt.Fprintf(w, "\n%s vmchamp COMMAND [options]\n", ui.Bold("Usage:"))
 	width := len("VMCHAMP_DIR")
 	for _, d := range docs {
 		width = max(width, len(d.name))
@@ -95,7 +95,7 @@ func overview(w io.Writer) {
 	column("Commands:", cmds)
 	column("Options:", [][2]string{{"-h, --help", "show this help"}, {"--version", "print vmchamp's version"}})
 	fmt.Fprint(w, `
-[NAME | DIR] is a project: its machine's name or its directory.
+-m NAME|DIR picks the project: its machine's name or its directory.
 Without it, the project of the current directory.
 
 vmchamp unattended COMMAND prints JSON for scripts and agents and
@@ -163,7 +163,7 @@ func flagOpts(name string, fl *flag.FlagSet) [][2]string {
 		return nil
 	}
 	fl.VisitAll(func(f *flag.Flag) {
-		if f.Usage == "" && fl.Lookup(shortFlags[name+" "+f.Name]) != nil {
+		if f.Usage == "" && (fl.Lookup(shortFlags[name+" "+f.Name]) != nil || f.Name == "m" && fl.Lookup("machine") != nil) {
 			return // shown by its long name
 		}
 		n := "--" + f.Name
@@ -172,9 +172,15 @@ func flagOpts(name string, fl *flag.FlagSet) [][2]string {
 				n = "-" + strings.TrimPrefix(short, name+" ") + ", " + n
 			}
 		}
+		if f.Name == "machine" && fl.Lookup("m") != nil {
+			n = "-m, " + n // every command's -m
+		}
 		value, usage := flag.UnquoteUsage(f)
 		if !isBool(f) {
-			if value == "string" {
+			switch {
+			case f.Name == "machine" && fl.Lookup("m") != nil:
+				value = "NAME|DIR"
+			case value == "string":
 				value = "value"
 			}
 			n += " " + strings.ToUpper(value)

@@ -117,7 +117,7 @@ func TestLogsOverview(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"build  just now  " + build,
-		"vmchamp logs --build toy",
+		"vmchamp logs --build -m toy",
 		"  step 3\n",
 		"  step 22\n",
 		"bridge  none yet",
@@ -297,7 +297,7 @@ func TestLogsBuilderOfContainer(t *testing.T) {
 	t.Cleanup(func() { logsMachine = old })
 	logsMachine = func(context.Context, *project.Project, io.Writer) (*engine.Machine, error) { return nil, nil }
 	for _, name := range []string{"builder", "builder-net", "bootstrap-net"} {
-		if err := logs(context.Background(), []string{"--" + name, p.Dir}); err == nil || !strings.HasPrefix(err.Error(), "no "+name+" log yet: ") {
+		if err := logs(context.Background(), []string{"--" + name, "-m", p.Dir}); err == nil || !strings.HasPrefix(err.Error(), "no "+name+" log yet: ") {
 			t.Errorf("logs --%s of a container: %v", name, err)
 		}
 	}
@@ -319,7 +319,7 @@ func TestLogsBootstrapOfContainer(t *testing.T) {
 	old := logsMachine
 	t.Cleanup(func() { logsMachine = old })
 	logsMachine = func(context.Context, *project.Project, io.Writer) (*engine.Machine, error) { return nil, nil }
-	if err := logs(context.Background(), []string{"--bootstrap", p.Dir}); err == nil || !strings.HasPrefix(err.Error(), "no bootstrap log yet: ") {
+	if err := logs(context.Background(), []string{"--bootstrap", "-m", p.Dir}); err == nil || !strings.HasPrefix(err.Error(), "no bootstrap log yet: ") {
 		t.Errorf("logs --bootstrap of a container: %v", err)
 	}
 }

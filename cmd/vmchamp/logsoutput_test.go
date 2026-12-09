@@ -133,16 +133,16 @@ func TestLogsConsoleOfContainer(t *testing.T) {
 	text := "\x1b]52;c;aGk=\x07systemd 257 running\nWelcome to Debian\n"
 	f := stubOutput(t, p, &text)
 	ctx := context.Background()
-	if got := stdoutOf(t, func() error { return logs(ctx, []string{"--console", p.Dir}) }); got != "systemd 257 running\nWelcome to Debian\n" {
+	if got := stdoutOf(t, func() error { return logs(ctx, []string{"--console", "-m", p.Dir}) }); got != "systemd 257 running\nWelcome to Debian\n" {
 		t.Errorf("logs --console: %q", got)
 	}
 	if len(f.opts) == 0 || f.opts[len(f.opts)-1] != (engine.OutputOptions{}) {
 		t.Errorf("asked %+v, want all", f.opts)
 	}
-	if got := stdoutOf(t, func() error { return logs(ctx, []string{"--console", "--raw", p.Dir}) }); got != text {
+	if got := stdoutOf(t, func() error { return logs(ctx, []string{"--console", "--raw", "-m", p.Dir}) }); got != text {
 		t.Errorf("logs --console --raw: %q", got)
 	}
-	got := stdoutOf(t, func() error { return logs(ctx, []string{"--console", "--bridge", p.Dir}) })
+	got := stdoutOf(t, func() error { return logs(ctx, []string{"--console", "--bridge", "-m", p.Dir}) })
 	if !strings.Contains(got, "bridge  ") || !strings.Contains(got, "console  the output of the container "+p.VM()+"\nsystemd 257 running\n") {
 		t.Errorf("logs --console --bridge:\n%s", got)
 	}
@@ -154,7 +154,7 @@ func TestLogsConsoleOfContainer(t *testing.T) {
 	if err := os.WriteFile(path, []byte("backend = \""+engine.BackendContainer+"\"\ncpus = 1\nmemory = 512\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := logs(ctx, []string{"--console", p.Dir}); err == nil ||
+	if err := logs(ctx, []string{"--console", "-m", p.Dir}); err == nil ||
 		err.Error() != p.Name+" has no console yet: its container "+p.VM()+" is not there" {
 		t.Errorf("logs --console without a container: %v", err)
 	}

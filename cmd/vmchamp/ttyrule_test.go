@@ -46,7 +46,7 @@ func TestStartDetach(t *testing.T) {
 	name, dir := e.p.Name, e.p.Dir
 	e.vm.set(e.p.VM(), func(m *engine.Machine) { m.State = "exited" })
 
-	for _, args := range [][]string{{dir}, {"-y", dir}} {
+	for _, args := range [][]string{{"-m", dir}, {"-y", "-m", dir}} {
 		out, err := plainOut(t, func() error { return start(e.ctx, args) })
 		if err == nil || !strings.Contains(err.Error(), "start opens an ssh session, and there is no terminal for it: pass --detach") {
 			t.Errorf("start %q, no terminal: %v\n%s", args, err, out)
@@ -55,7 +55,7 @@ func TestStartDetach(t *testing.T) {
 			t.Errorf("start %q, no terminal: the machine started: %+v", args, m)
 		}
 	}
-	if err := scratch(e.ctx, []string{"toy"}); err == nil || !strings.Contains(err.Error(), "scratch opens an ssh session, and there is no terminal for it: pass --detach") {
+	if err := scratch(e.ctx, []string{"-m", "toy"}); err == nil || !strings.Contains(err.Error(), "scratch opens an ssh session, and there is no terminal for it: pass --detach") {
 		t.Errorf("scratch, no terminal: %v", err)
 	}
 	if len(*sessions) > 0 {
@@ -63,18 +63,18 @@ func TestStartDetach(t *testing.T) {
 	}
 
 	// -d without a terminal: started, no session.
-	out := e.run(t, start, "-d", dir)
+	out := e.run(t, start, "-d", "-m", dir)
 	wantSaid(t, "-d", out, name+": starting the machine", name+"  ready in ")
 	if len(*sessions) > 0 {
 		t.Errorf("-d: sessions %q", *sessions)
 	}
 
 	fakeTerminal(t, true)
-	e.run(t, start, "--detach", dir)
+	e.run(t, start, "--detach", "-m", dir)
 	if len(*sessions) > 0 {
 		t.Errorf("--detach in a terminal: sessions %q", *sessions)
 	}
-	e.run(t, start, dir)
+	e.run(t, start, "-m", dir)
 	if len(*sessions) != 1 || (*sessions)[0] != runcfg.Alias(name) {
 		t.Errorf("in a terminal: sessions %q, want one into %s", *sessions, name)
 	}
@@ -122,7 +122,7 @@ func TestStartYesReplaces(t *testing.T) {
 		m.State = "exited"
 		m.Labels[plan.HashLabel] = "older"
 	})
-	out, err := plainOut(t, func() error { return start(e.ctx, []string{"--detach", dir}) })
+	out, err := plainOut(t, func() error { return start(e.ctx, []string{"--detach", "-m", dir}) })
 	if err == nil || !strings.Contains(err.Error(), "start would ask: "+name+" is outdated (a feature's manifest or the base changed). Replace it?") ||
 		!strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %v\n%s", err, out)
@@ -131,7 +131,7 @@ func TestStartYesReplaces(t *testing.T) {
 		t.Fatalf("no terminal: the machine changed: %+v", m)
 	}
 
-	out = e.run(t, start, "--detach", "--yes", dir)
+	out = e.run(t, start, "--detach", "--yes", "-m", dir)
 	wantSaid(t, "--yes", out, name+": removing the old machine", name+": creating the machine", name+"  ready in ")
 	if m, _ := e.vm.VM(e.ctx, io.Discard, e.p.VM()); m == nil || !m.Running() || m.Labels[plan.HashLabel] == "older" {
 		t.Errorf("--yes: not replaced: %+v", m)
@@ -154,7 +154,7 @@ func TestStartAgainArgs(t *testing.T) {
 		t.Fatalf("startAgainArgs: %q", argv)
 	}
 	out := e.run(t, start, argv[1:]...)
-	wantSaid(t, "start again", out, name+" is outdated (a feature's manifest or the base changed) · vmchamp start --recreate "+e.p.Dir+" replaces it, /work and the home stay",
+	wantSaid(t, "start again", out, name+" is outdated (a feature's manifest or the base changed) · vmchamp start --recreate -m "+e.p.Dir+" replaces it, /work and the home stay",
 		name+"  ready in ")
 	if strings.Contains(out, "removing the old machine") {
 		t.Errorf("start again replaced the machine:\n%s", out)
@@ -208,7 +208,7 @@ func TestSettleNo(t *testing.T) {
 		confirm: func([]string) (bool, error) { t.Error("--no: asked"); return false, nil },
 		keep:    true,
 	})
-	want := "toy keeps its old sizes: cpus 2 → 64 could not be applied in place (cpus must be at most 16) · vmchamp scratch --recreate toy replaces it, the home stays"
+	want := "toy keeps its old sizes: cpus 2 → 64 could not be applied in place (cpus must be at most 16) · vmchamp scratch --recreate -m toy replaces it, the home stays"
 	if got || err != nil || len(warns) != 1 || warns[0] != want {
 		t.Errorf("--no: %v %v, warned %q", got, err, warns)
 	}
@@ -219,7 +219,7 @@ func TestStartYesNo(t *testing.T) {
 	isolatedProject(t)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DOCKER_HOST", "unix://"+t.TempDir()+"/none.sock")
-	for _, args := range [][]string{{"start", "--detach", "--yes", "--no", t.TempDir()}, {"scratch", "-d", "-y", "--no", "toy"}} {
+	for _, args := range [][]string{{"start", "--detach", "--yes", "--no", "-m", t.TempDir()}, {"scratch", "-d", "-y", "--no", "-m", "toy"}} {
 		_, stderr, code := runMain(t, args...)
 		if code != 2 || !strings.Contains(stderr, "--yes and --no: give one of them") {
 			t.Errorf("%q: exit %d, %s", args, code, stderr)

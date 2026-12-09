@@ -184,7 +184,7 @@ func TestGitCheckStartStopSetup(t *testing.T) {
 	sessions := fakeSession(t)
 	plantHook(t, dir, "pre-commit", "#!/bin/sh\n") // before the start
 	var out string
-	errOut := stderrOf(t, func() { out = e.run(t, start, dir) })
+	errOut := stderrOf(t, func() { out = e.run(t, start, "-m", dir) })
 	// fakeProject's start recorded the dir without .git: it is new.
 	if len(*sessions) != 1 || strings.Count(errOut, "warning: your .git changed while fakeapp could write it") != 1 ||
 		!strings.Contains(errOut, ".git/hooks/pre-commit") || !strings.Contains(out, "ready in") {
@@ -193,18 +193,18 @@ func TestGitCheckStartStopSetup(t *testing.T) {
 
 	// stop: what the machine wrote since.
 	plantHook(t, dir, "pre-push", "#!/bin/sh\n")
-	errOut = stderrOf(t, func() { e.run(t, stop, dir) })
+	errOut = stderrOf(t, func() { e.run(t, stop, "-m", dir) })
 	if !strings.Contains(errOut, "your .git changed while") || !strings.Contains(errOut, ".git/hooks/pre-push") {
 		t.Errorf("stop:\n%s", errOut)
 	}
-	errOut = stderrOf(t, func() { e.run(t, stop, dir) })
+	errOut = stderrOf(t, func() { e.run(t, stop, "-m", dir) })
 	if errOut != "" {
 		t.Errorf("stop again:\n%s", errOut)
 	}
 
 	// setup clone=yes: what is there now may be the machine's.
 	plantHook(t, dir, "post-merge", "#!/bin/sh\n")
-	errOut = stderrOf(t, func() { plainOut(t, func() error { return setup(e.ctx, []string{dir, "clone=yes"}) }) })
+	errOut = stderrOf(t, func() { plainOut(t, func() error { return setup(e.ctx, []string{"-m", dir, "clone=yes"}) }) })
 	if !strings.Contains(errOut, ".git/hooks/post-merge") {
 		t.Errorf("setup clone=yes:\n%s", errOut)
 	}

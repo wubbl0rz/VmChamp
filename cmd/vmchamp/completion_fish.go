@@ -67,6 +67,17 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 		fmt.Fprintf(&b, "complete -c vmchamp -n %s -l help -d 'show help'\n", fishQuote(optCond))
 		for _, f := range c.flags {
 			cond := optCond
+			if f.machine != "" {
+				// vmchamp completes the value: machines, or directories.
+				fcond := cond
+				if !f.multi {
+					fcond += "; and begin; not __fish_contains_opt -s m " + fishQuote(f.name) +
+						"; or __fish_prev_arg_in -m " + fishQuote("--"+f.name) + "; end"
+				}
+				fmt.Fprintf(&b, "complete -c vmchamp -n %s -s m -l %s -r -f -k -a %s -d %s\n",
+					fishQuote(fcond), fishQuote(f.name), fishQuote("(__vmchamp_dynamic "+dynamicCommand(f.machine)+")"), fishQuote(compOneLine(f.usage)))
+				continue
+			}
 			value, fcond := "", cond+"; and not __fish_contains_opt "+fishQuote(f.name)
 			if len(f.values) > 0 {
 				value = " -r -f -a " + fishQuote(fishDescribed(f.values, c.descs))
@@ -81,29 +92,6 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 			}
 			fmt.Fprintf(&b, "complete -c vmchamp -n %s -l %s%s -d %s\n",
 				fishQuote(fcond), fishQuote(f.name), value, fishQuote(compOneLine(f.usage)))
-		}
-		// Limitation: also offered after the first positional; fish has no cheap
-		// test for that. A path-like word (/, or leading . or ~) completes as a
-		// directory, as vmchamp reads it; else a name, or a directory if no name
-		// fits.
-		path := "string match -qr '^[.~]|/' -- (commandline -ct)"
-		names := namesCommand(c.names)
-		if c.multi {
-			names = givenNamesCommand(c.names, "(commandline -opc)[3..-1] (commandline -ct)")
-		}
-		if c.names != "" {
-			ncond := cond
-			if c.target {
-				ncond += "; and not " + path
-			}
-			fmt.Fprintf(&b, "complete -c vmchamp -n %s -a %s\n", fishQuote(ncond), fishQuote("("+names+")"))
-		}
-		if c.target {
-			dcond := cond
-			if c.names != "" {
-				dcond += "; and begin; " + path + "; or not string match -q -- (commandline -ct)'*' (" + names + "); end"
-			}
-			fmt.Fprintf(&b, "complete -c vmchamp -n %s -a %s\n", fishQuote(dcond), fishQuote("(__fish_complete_directories (commandline -ct))"))
 		}
 		for _, a := range c.args {
 			desc := ""

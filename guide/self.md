@@ -26,7 +26,7 @@ Examples:
   vmchamp self config user=champ
 ```
 
-`vmchamp self` works outside a project and takes no name or directory.
+`vmchamp self` works outside a project and takes no `-m`.
 
 ### Where vmchamp keeps its files
 

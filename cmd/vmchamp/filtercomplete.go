@@ -37,11 +37,87 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"secret":   secretComplete,
 }
 
-// machinesComplete writes machine names not already given in words (rm a
-// b); scratch limits them to scratch machines.
+// machinesComplete completes the last of words as the value of -m (the
+// static scripts ask it right after -m, --machine): machineValueCands.
 func machinesComplete(ctx context.Context, w io.Writer, words []string, scratch bool) {
-	writeCands(w, notGiven(machineCands(ctx, scratch), words), "")
+	cur := machineValueWord(words[len(words)-1])
+	writeCands(w, machineValueCands(ctx, cur, words, scratch), cur)
 }
+
+// isMachineOpt reports whether a is -m or --machine (its value follows).
+func isMachineOpt(a string) bool { return a == "-m" || a == "--machine" }
+
+// machineValueWord is cur without a leading --machine= or -m=.
+func machineValueWord(cur string) string {
+	for _, p := range []string{"--machine=", "-m="} {
+		if v, ok := strings.CutPrefix(cur, p); ok {
+			return v
+		}
+	}
+	return cur
+}
+
+// looksLikePath reports whether a word is a directory to vmchamp's -m: with
+// a /, or starting with . or ~.
+func looksLikePath(s string) bool {
+	return strings.Contains(s, "/") || strings.HasPrefix(s, ".") || strings.HasPrefix(s, "~")
+}
+
+// machineValueCands are the candidates for -m's value cur: a path-like word
+// is a directory (the shell's, pathCands); else the machine names not
+// given with -m in words yet, or directories if no name fits. scratch:
+// scratch machines only, never a directory.
+func machineValueCands(ctx context.Context, cur string, words []string, scratch bool) []cand {
+	if !scratch && looksLikePath(cur) {
+		return pathCands(compDirs)
+	}
+	_, given := machineWords(words)
+	cs := slices.DeleteFunc(machineCands(ctx, scratch), func(c cand) bool { return slices.Contains(given, c.word) })
+	if !scratch && !slices.ContainsFunc(cs, func(c cand) bool { return strings.HasPrefix(c.word, cur) }) {
+		return pathCands(compDirs)
+	}
+	return cs
+}
+
+// machineWords splits words (cur last) for a dynamic completion: the
+// words without the -m options before cur, and the -m values given.
+func machineWords(words []string) (rest, given []string) {
+	prev := words[:len(words)-1]
+	for i := 0; i < len(prev); i++ {
+		switch a := prev[i]; {
+		case isMachineOpt(a):
+			if i+1 < len(prev) {
+				given = append(given, prev[i+1])
+			}
+			i++
+		case machineValueWord(a) != a:
+			given = append(given, machineValueWord(a))
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return append(rest, words[len(words)-1]), given
+}
+
+// machineComplete is the start of a dynamic completion for a command with
+// -m: done when cur is -m's value (its candidates are then written);
+// else words without the -m options and the machine they give ("": the
+// current directory's).
+func machineComplete(ctx context.Context, w io.Writer, words []string) (rest []string, machine string, done bool) {
+	cur := words[len(words)-1]
+	if len(words) > 1 && isMachineOpt(words[len(words)-2]) || machineValueWord(cur) != cur {
+		machinesComplete(ctx, w, words, false)
+		return nil, "", true
+	}
+	rest, given := machineWords(words)
+	if len(given) > 0 {
+		machine = given[len(given)-1]
+	}
+	return rest, machine, false
+}
+
+// machineOptCand is the candidate for --machine among a command's options.
+var machineOptCand = cand{"--machine", "the machine by name or directory, not this directory's"}
 
 // runComplete is the hidden "vmchamp internal complete <command> WORD...".
 func runComplete(ctx context.Context, args []string) error {
@@ -85,13 +161,6 @@ func writeCands(w io.Writer, cs []cand, cur string) {
 			fmt.Fprintf(w, "%s\t%s\n", c.word, strings.NewReplacer("\t", " ", "\n", " ").Replace(c.desc))
 		}
 	}
-}
-
-// notGiven drops candidates already given before the last word, so
-// "rm a b" is not offered a again.
-func notGiven(cs []cand, words []string) []cand {
-	given := words[:len(words)-1]
-	return slices.DeleteFunc(cs, func(c cand) bool { return slices.Contains(given, c.word) })
 }
 
 // machineCands are the machine names as ls lists them, described by state,
@@ -161,17 +230,19 @@ func filterFlagNames(sub, gsub string) []string {
 	var names []string
 	switch sub {
 	case "":
-		names = []string{"verbose"}
+		names = []string{"verbose", "machine"}
 	case "add":
-		names = []string{"top", "at", "note", "for", "verbose"}
+		names = []string{"top", "at", "note", "for", "verbose", "machine"}
 	case "blocked":
-		names = []string{"recent", "since", "kind", "follow", "clear", "yes"}
+		names = []string{"recent", "since", "kind", "follow", "clear", "yes", "machine"}
 	case "groups":
 		if gsub == "show" {
-			names = []string{"verbose"}
+			names = []string{"verbose", "machine"}
 		}
+	case "rm":
+		names = []string{"machine"}
 	case "test":
-		names = []string{"udp"}
+		names = []string{"udp", "machine"}
 	}
 	return names
 }
@@ -203,6 +274,10 @@ func filterFlagsOf(sub, gsub string) []cand {
 // filterComplete writes the candidates for the last of words (the words
 // after vmchamp filter).
 func filterComplete(ctx context.Context, w io.Writer, words []string) {
+	words, machine, done := machineComplete(ctx, w, words)
+	if done {
+		return
+	}
 	cur := words[len(words)-1]
 	var pos []string
 	takesValue := map[string]bool{}
@@ -243,10 +318,6 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 			}
 		case "at":
 			// --at: before rule N, or after the last.
-			machine := ""
-			if len(pos) > 1 && !isRuleWord(pos[1]) {
-				machine = pos[1]
-			}
 			rs, lines := completeRulesFile(completeProject(ctx, machine))
 			for _, r := range rs.List() {
 				cs = append(cs, cand{strconv.Itoa(r.Num), "before: " + ruleDesc(r, lines)})
@@ -267,51 +338,26 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 		cs = filterFlagsOf(sub, gsub)
 		return
 	}
-	machines := func() {
-		for _, c := range machineCands(ctx, false) {
-			cs = append(cs, cand{c.word, "machine: " + c.desc})
-		}
-	}
 	if len(pos) == 0 {
 		for _, s := range filterSubs {
 			cs = append(cs, cand{s, filterSubDescs[s]})
 		}
-		machines()
 		return
 	}
 	rest := pos[1:]
 	switch sub {
-	case "blocked":
-		if len(rest) == 0 {
-			machines()
-		}
 	case "rm":
 		// Offer rule numbers only (tN for timed ones), as filter lists
 		// them, though rm also takes the rule's text.
-		machine := ""
-		if len(rest) > 0 && !isRuleWord(rest[0]) && !isRuleRef(rest[0]) {
-			machine, rest = rest[0], rest[1:]
-		}
-		if len(rest) > 0 {
-			return
-		}
-		cs = ruleNumbers(completeProject(ctx, machine))
-		if machine == "" && !slices.ContainsFunc(cs, func(c cand) bool { return strings.HasPrefix(c.word, cur) }) {
-			machines()
+		if len(rest) == 0 {
+			cs = ruleNumbers(completeProject(ctx, machine))
 		}
 	case "add":
-		machine := ""
-		if len(rest) > 0 && !isRuleWord(rest[0]) {
-			machine, rest = rest[0], rest[1:]
-		}
 		p := completeProject(ctx, machine)
 		if len(rest) == 2 && strings.Contains(cur, ":") {
 			cs = append(cs, portCands(completeRules(p), cur)...)
 		} else {
 			cs = append(cs, ruleCands(p, rest)...)
-		}
-		if len(rest) == 0 && machine == "" && !slices.ContainsFunc(cs, func(c cand) bool { return strings.HasPrefix(c.word, cur) }) {
-			machines()
 		}
 	case "groups":
 		rest = rest[min(len(rest), 1):] // the subcommand of groups
@@ -323,18 +369,10 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 			}
 			return
 		}
-		machine := ""
-		if len(rest) > 0 && !strings.HasPrefix(rest[0], "@") {
-			machine, rest = rest[0], rest[1:]
-		}
 		cs = groupCands(completeProject(ctx, machine), gsub, rest)
 	case "test":
-		// [name | dir] <target>: the machine comes first, if any.
-		if len(rest) == 0 || len(rest) == 1 && slices.Contains(machineNameList(ctx, false), rest[0]) {
-			cs = append(cs, cand{"https://", "a URL: tcp 443, its TLS server name"}, cand{"http://", "a URL: tcp 80, its HTTP Host"}, cand{"host:", "the host's 127.0.0.1 (@host): host:PORT"})
-		}
 		if len(rest) == 0 {
-			machines()
+			cs = append(cs, cand{"https://", "a URL: tcp 443, its TLS server name"}, cand{"http://", "a URL: tcp 80, its HTTP Host"}, cand{"host:", "the host's 127.0.0.1 (@host): host:PORT"})
 		}
 	}
 }

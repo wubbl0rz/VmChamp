@@ -92,7 +92,7 @@ func TestFilterGroupsGlobal(t *testing.T) {
 func TestFilterGroupsNoProject(t *testing.T) {
 	p := isolatedProject(t)
 	err := isProject(p)
-	if err == nil || !strings.Contains(err.Error(), "project has no settings yet: vmchamp setup "+p.Dir) {
+	if err == nil || !strings.Contains(err.Error(), "project has no settings yet: vmchamp setup -m "+p.Dir) {
 		t.Errorf("no project: %v", err)
 	}
 	set, _ := p.SettingsFile()

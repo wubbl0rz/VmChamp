@@ -34,7 +34,7 @@ func TestRmYes(t *testing.T) {
 	task.Stop()
 
 	// No terminal: refused, nothing removed.
-	_, errOut, code := runMain(t, "rm", "rmyes")
+	_, errOut, code := runMain(t, "rm", "-m", "rmyes")
 	if code == 0 || !strings.Contains(errOut, "rm would ask: ") || !strings.Contains(errOut, "pass --yes") {
 		t.Errorf("rm without a terminal: %d %q", code, errOut)
 	}
@@ -43,7 +43,7 @@ func TestRmYes(t *testing.T) {
 	}
 	for _, flag := range []string{"--yes", "-y"} {
 		saveAs(t, p)
-		if out, errOut, code := runMain(t, "rm", flag, "rmyes"); code != 0 {
+		if out, errOut, code := runMain(t, "rm", flag, "-m", "rmyes"); code != 0 {
 			t.Errorf("rm %s: %d %q %q", flag, code, out, errOut)
 		}
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {

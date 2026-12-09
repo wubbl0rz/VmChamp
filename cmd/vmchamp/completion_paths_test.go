@@ -56,7 +56,7 @@ func TestPathCompletionReal(t *testing.T) {
 	compExe = filepath.Join(base, "vmchamp")
 	os.WriteFile(compExe, []byte("#!/bin/sh\nVMCHAMP_TEST_MAIN=1 exec "+shq.Quote(os.Args[0])+` "$@"`+"\n"), 0o755)
 
-	const s = "vmchamp secret add app tok "
+	const s = "vmchamp secret add -m app tok "
 	cases := []struct{ line, want string }{
 		{s + "~/.ss", s + "~/.ssh/"},
 		{s + "~/.ssh/id", s + "~/.ssh/id_ed25519.pub "},
@@ -64,8 +64,14 @@ func TestPathCompletionReal(t *testing.T) {
 		{s + `~/dir\ with\ space/f`, s + `~/dir\ with\ space/file `},
 		{s + "'dir with space/f", s + "'dir with space/file' "},
 		{s + "~/a=", s + "~/a=bdir/"},
-		{"vmchamp setup ~/di", `vmchamp setup ~/dir\ with\ space/`},
-		{"vmchamp move app ~/di", `vmchamp move app ~/dir\ with\ space/`},
+		{"vmchamp setup -m ~/di", `vmchamp setup -m ~/dir\ with\ space/`},
+		{"vmchamp move -m app ~/di", `vmchamp move -m app ~/dir\ with\ space/`},
+		// -m's directory: by vmchamp for the dynamic commands and the
+		// static ones (start), also after --machine=.
+		{"vmchamp start -m ~/di", `vmchamp start -m ~/dir\ with\ space/`},
+		{"vmchamp rm -m ~/.ss", "vmchamp rm -m ~/.ssh/"},
+		{"vmchamp filter add -m ~/a=", "vmchamp filter add -m ~/a=bdir/"},
+		{"vmchamp secret -m ./di", `vmchamp secret -m ./dir\ with\ space/`},
 	}
 	var lines []string
 	for _, c := range cases {

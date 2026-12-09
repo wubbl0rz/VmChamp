@@ -24,12 +24,19 @@ import (
 // setup asks the project's settings again, proposing the saved ones;
 // KEY=VALUE pairs set those keys without asking.
 func setup(ctx context.Context, args []string) error {
-	args, pairs := splitPairs(args)
+	fl := newFlags("setup")
+	machine := machineFlag(fl)
+	rest, pairs := splitPairs(parseInterspersed(fl, args))
+	if len(rest) > 0 {
+		oldMachineArg(ctx, "setup", rest[0], append(rest[1:], pairs...))
+		commandError("setup", "unexpected arguments %q: settings go as KEY=VALUE", rest)
+	}
 	checkPairs(pairs)
-	p, _, err := load(ctx, newFlags("setup"), args)
+	p, err := target(ctx, *machine)
 	if err != nil {
 		return err
 	}
+	engine.SetLockOwner("setup " + p.Name)
 	if pairs == nil && !canAsk() {
 		return errors.New(setupNeedsTerminal(p))
 	}
@@ -126,7 +133,7 @@ func setup(ctx context.Context, args []string) error {
 		}
 		if moved {
 			// Already confirmed: start recreates it on the new engine.
-			return startArgs(ctx, args, true)
+			return startArgs(ctx, projectArgs(p), true)
 		}
 	}
 	if !noMachines {
@@ -166,10 +173,10 @@ func setup(ctx context.Context, args []string) error {
 			return err
 		}
 		if ok {
-			if err := stop(ctx, args); err != nil {
+			if err := stop(ctx, projectArgs(p)); err != nil {
 				return err
 			}
-			return startArgs(ctx, args, false)
+			return startArgs(ctx, projectArgs(p), false)
 		}
 	case offerRecreate:
 		was, will := cur.Linux().Name, s.Linux().Name
@@ -191,11 +198,11 @@ func setup(ctx context.Context, args []string) error {
 			return err
 		}
 		if ok {
-			if err := stop(ctx, args); err != nil {
+			if err := stop(ctx, projectArgs(p)); err != nil {
 				return err
 			}
 			// Already confirmed: start must not ask again.
-			return startArgs(ctx, args, true)
+			return startArgs(ctx, projectArgs(p), true)
 		}
 	case offerStart:
 		ok, err := acceptOffer(o, choice, func() (bool, error) {
@@ -209,7 +216,7 @@ func setup(ctx context.Context, args []string) error {
 			return err
 		}
 		if ok {
-			return startArgs(ctx, args, false)
+			return startArgs(ctx, projectArgs(p), false)
 		}
 	}
 	var why []string
@@ -218,10 +225,10 @@ func setup(ctx context.Context, args []string) error {
 		why, rs = diff(m)
 	}
 	if pairs == nil { // the form's save said "settings saved" already
-		fmt.Printf("%s  %s applies the settings\n", ui.Bold(p.Name), ui.Cyan(appliesBy(m, why, rs)))
+		fmt.Printf("%s  %s applies the settings\n", ui.Bold(p.Name), ui.Cyan(appliesBy(m, why, rs, hereOpt(p))))
 		return nil
 	}
-	fmt.Printf("%s  settings saved %s %s applies them\n", ui.Bold(p.Name), ui.Dim("·"), ui.Cyan(appliesBy(m, why, rs)))
+	fmt.Printf("%s  settings saved %s %s applies them\n", ui.Bold(p.Name), ui.Dim("·"), ui.Cyan(appliesBy(m, why, rs, hereOpt(p))))
 	return nil
 }
 
@@ -450,7 +457,7 @@ var errSavedOnly = errors.New("saved, not started")
 func setupNeedsTerminal(p *project.Project) string {
 	cmd := "vmchamp setup"
 	if otherProject(p) != "" {
-		cmd += " " + shellWord(p.Dir)
+		cmd += machineOpt(p.Dir)
 	}
 	return "setup needs a terminal, or settings: " + cmd + " KEY=VALUE…"
 }

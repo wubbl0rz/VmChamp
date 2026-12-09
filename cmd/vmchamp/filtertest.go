@@ -22,21 +22,21 @@ import (
 // filterTestCmd exits 1 if every answer shown is denied, 2 if it cannot
 // read its arguments, the project or the rules.
 func filterTestCmd(ctx context.Context, pos []string, o filterOpts) error {
-	tgt := ""
 	switch len(pos) {
 	case 0:
 		commandError("filter", "test what? As in: vmchamp filter test https://pypi.org, github.com:22, 10.0.0.5:5432")
 	case 1:
 	case 2:
-		tgt, pos = pos[0], pos[1:]
+		oldMachineArg(ctx, "filter test", pos[0], pos[1:])
+		fallthrough
 	default:
-		commandError("filter", "unexpected arguments %q", pos[2:])
+		commandError("filter", "unexpected arguments %q", pos[1:])
 	}
 	q, err := testQuery(pos[0], *o.udp)
 	if err != nil {
 		commandError("filter", "%v", err)
 	}
-	p, err := target(ctx, tgt)
+	p, err := target(ctx, *o.machine)
 	if err != nil {
 		ui.Error(os.Stderr, err)
 		os.Exit(2)

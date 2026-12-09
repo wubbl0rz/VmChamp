@@ -26,7 +26,7 @@ var featuresCommands = []string{"add", "rm", "new", "edit", "delete", "test"}
 
 type featuresOpts struct {
 	names, vm, container, all *bool
-	distro, from              *string
+	distro, from, machine     *string
 }
 
 func featuresFlags() (*flag.FlagSet, featuresOpts) {
@@ -39,10 +39,11 @@ func featuresFlags() (*flag.FlagSet, featuresOpts) {
 	o.all = fl.Bool("all", false, "test: test in containers and VMs")
 	o.distro = fl.String("distro", "", "test: test on these Linuxes, comma-separated, or all; default: "+
 		strings.Join(defaultTestDistros(), ","))
+	o.machine = machineFlag(fl)
 	return fl, o
 }
 
-// features is vmchamp features [add|rm [NAME | DIR] FEATURE...] or
+// features is vmchamp features [add|rm [-m NAME|DIR] FEATURE...] or
 // [new|edit|delete|test NAME].
 func features(ctx context.Context, args []string) error {
 	fl, o := featuresFlags()
@@ -53,6 +54,9 @@ func features(ctx context.Context, args []string) error {
 		}
 		if *o.from != "" {
 			commandError(fl.Name(), "--from is new's: vmchamp features new <name> --from <feature>")
+		}
+		if *o.machine != "" {
+			commandError(fl.Name(), "-m is add's and rm's: the list marks this directory's features")
 		}
 		return listFeatures(os.Stdout, *o.names)
 	}
@@ -67,7 +71,10 @@ func features(ctx context.Context, args []string) error {
 		if len(pos) < 2 {
 			commandError(fl.Name(), "which feature? As in: vmchamp features %s docker", sub)
 		}
-		return featuresChange(ctx, sub, pos[1:])
+		return featuresChange(ctx, sub, *o.machine, pos[1:])
+	}
+	if *o.machine != "" {
+		commandError(fl.Name(), "-m is add's and rm's: features %s is the same for every project", sub)
 	}
 	if len(pos) != 2 {
 		commandError(fl.Name(), "features %s takes one name", sub)

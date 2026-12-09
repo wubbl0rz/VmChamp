@@ -98,7 +98,7 @@ func renderManPages(guideFS fs.FS, date string) (map[string]string, error) {
 		see := []string{"vmchamp(1)"}
 		if p.file == "README.md" {
 			summary = strings.TrimSuffix(tagline, ".")
-			usage = []string{"vmchamp COMMAND [options] [NAME | DIR]", "vmchamp --version"}
+			usage = []string{"vmchamp COMMAND [options]", "vmchamp --version"}
 			see = nil
 		}
 		if summary == "" {

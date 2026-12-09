@@ -139,14 +139,14 @@ func TestRelinkRefusals(t *testing.T) {
 	src := filepath.Dir(cwd)
 	_, err := relinkChoose(&bytes.Buffer{}, false, nil, cwd, "")
 	if err == nil || ui.Plain(err.Error()) != "move --relink would ask: 2 projects lost their directory: which one to take over in "+cwd+
-		"? · no terminal to answer: pass its NAME (vmchamp move --relink NAME), one of app (was at ~/src/old/app), other (was at ~/src/gone/other)" {
+		"? · no terminal to answer: pass its NAME (vmchamp move --relink -m NAME), one of app (was at ~/src/old/app), other (was at ~/src/gone/other)" {
 		t.Errorf("no terminal: %v", err)
 	}
 	there := filepath.Join(src, "there")
 	os.MkdirAll(there, 0o755)
 	saveAs(t, &project.Project{Dir: there, Name: "there"})
 	if _, err := relinkChoose(&bytes.Buffer{}, false, nil, cwd, "there"); err == nil ||
-		!strings.Contains(ui.Plain(err.Error()), "there is at "+there+", which is there: --relink takes over only a project whose directory is gone; vmchamp move there NEWDIR moves it") {
+		!strings.Contains(ui.Plain(err.Error()), "there is at "+there+", which is there: --relink takes over only a project whose directory is gone; vmchamp move -m there NEWDIR moves it") {
 		t.Errorf("not an orphan: %v", err)
 	}
 	if _, err := relinkChoose(&bytes.Buffer{}, false, nil, cwd, "nope"); err == nil ||
@@ -178,7 +178,7 @@ func TestStartTakesNothingOver(t *testing.T) {
 		return strings.Contains(out, "gone") || strings.Contains(out, "relink") || err != nil && strings.Contains(err.Error(), "gone")
 	}
 	// No terminal, --yes: setup's error, nothing taken over.
-	out, err := plainOut(t, func() error { return start(e.ctx, []string{"--detach", "--yes", dir}) })
+	out, err := plainOut(t, func() error { return start(e.ctx, []string{"--detach", "--yes", "-m", dir}) })
 	if err == nil || !strings.Contains(err.Error(), "setup needs a terminal, or settings") || spoke(out, err) {
 		t.Errorf("no terminal: %v\n%s", err, out)
 	}
@@ -187,7 +187,7 @@ func TestStartTakesNothingOver(t *testing.T) {
 	}
 	// A terminal with default answers: a new project; the orphan stays.
 	fakeTerminal(t, true)
-	out, err = plainOut(t, func() error { return start(e.ctx, []string{"--detach", dir}) })
+	out, err = plainOut(t, func() error { return start(e.ctx, []string{"--detach", "-m", dir}) })
 	if err != nil || spoke(out, err) {
 		t.Errorf("terminal: %v\n%s", err, out)
 	}
@@ -202,7 +202,7 @@ func TestMoveNoArgsOrphans(t *testing.T) {
 	_, src := moveSetup(t)
 	t.Setenv("HOME", filepath.Dir(src))
 	_, stderr, code := runMain(t, "move")
-	if code != 2 || !strings.Contains(stderr, "want the project and its new directory") || strings.Contains(stderr, "lost") {
+	if code != 2 || !strings.Contains(stderr, "want the new directory") || strings.Contains(stderr, "lost") {
 		t.Errorf("no orphans: %d %q", code, stderr)
 	}
 	saveAs(t, &project.Project{Dir: filepath.Join(src, "gone/a"), Name: "a"})
@@ -211,12 +211,12 @@ func TestMoveNoArgsOrphans(t *testing.T) {
 	if code != 2 || !strings.HasSuffix(stderr, "\n2 projects lost their directory: vmchamp move --relink\n") {
 		t.Errorf("orphans: %d %q", code, stderr)
 	}
-	// One argument: the usage error alone.
-	if _, stderr, code = runMain(t, "move", "a"); code != 2 || strings.Contains(stderr, "lost") {
-		t.Errorf("one argument: %d %q", code, stderr)
+	// Two arguments: the usage error alone.
+	if _, stderr, code = runMain(t, "move", "a", "b"); code != 2 || strings.Contains(stderr, "lost") {
+		t.Errorf("two arguments: %d %q", code, stderr)
 	}
-	if _, stderr, code = runMain(t, "move", "--relink", "a", "b"); code != 2 || !strings.Contains(stderr, "--relink takes one NAME at most") {
-		t.Errorf("--relink a b: %d %q", code, stderr)
+	if _, stderr, code = runMain(t, "move", "--relink", "a"); code != 2 || !strings.Contains(stderr, "a: the machine goes with -m: vmchamp move --relink -m a") {
+		t.Errorf("--relink a: %d %q", code, stderr)
 	}
 }
 
@@ -234,16 +234,20 @@ func TestMoveComplete(t *testing.T) {
 		}
 		return out
 	}
-	if got := words("--relink", ""); !slices.Equal(got, []string{"app", "other"}) {
-		t.Errorf("--relink: %q", got)
+	if got := words("--relink", "-m", ""); !slices.Equal(got, []string{"app", "other"}) {
+		t.Errorf("--relink -m: %q", got)
 	}
-	if got := words("--relink", "o"); !slices.Equal(got, []string{"other"}) {
-		t.Errorf("--relink o: %q", got)
+	if got := words("--relink", "--machine", "o"); !slices.Equal(got, []string{"other"}) {
+		t.Errorf("--relink --machine o: %q", got)
 	}
-	if got := words("--relink", "app", ""); len(got) > 0 {
-		t.Errorf("--relink app: %q", got)
+	if got := words("--relink", "-m", "app", ""); len(got) > 0 {
+		t.Errorf("--relink -m app: %q", got)
 	}
-	if got := words("--"); !slices.Equal(got, []string{"--relink", "--yes", "--help"}) {
+	var b strings.Builder
+	if moveComplete(context.Background(), &b, []string{"-m", "app", ""}); b.String() != "\tdirs\n" {
+		t.Errorf("-m app: %q, want the new directory (by the shell)", b.String())
+	}
+	if got := words("--"); !slices.Equal(got, []string{"--machine", "--relink", "--yes", "--help"}) {
 		t.Errorf("--: %q", got)
 	}
 }

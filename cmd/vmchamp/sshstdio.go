@@ -70,9 +70,9 @@ func unreachable(vm string, m *engine.Machine, err error) error {
 	name := project.NameOf(vm)
 	switch {
 	case m == nil || errors.Is(err, engine.ErrNoContainer):
-		return fmt.Errorf("%s has no machine · vmchamp start %s", name, name)
+		return fmt.Errorf("%s has no machine · vmchamp start -m %s", name, name)
 	case !dialable(m) || errors.Is(err, engine.ErrNotRunning):
-		return fmt.Errorf("%s is not running · vmchamp start %s", name, name)
+		return fmt.Errorf("%s is not running · vmchamp start -m %s", name, name)
 	}
 	return err
 }

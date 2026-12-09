@@ -17,7 +17,9 @@ the machine has and may do). This one is for driving vmchamp; in a
 machine with the feature vmchamp it drives that machine's own machines.
 
 A machine is named after the project (`vmchamp ls` lists all). Commands
-take `[NAME | DIR]`, default: the project of the current directory.
+take it only as `-m NAME|DIR` (`--machine`), default: the project of the
+current directory; a bare NAME or DIR is refused (`vmchamp status -m
+app`, not `vmchamp status app`).
 Its ssh alias is `NAME.vmchamp` (root's `root.NAME.vmchamp`, the
 editors' `open.NAME.vmchamp`), never the bare name; inside the machine
 the hostname is the plain NAME. Run vmchamp as the user, never with
@@ -48,11 +50,11 @@ sudo or as root: it refuses.
   You may pass `vmchamp start --detach --no` on your own (it rebuilds
   and replaces nothing); tell the user the hints it printed.
 - `ssh NAME.vmchamp` needs the machine running; otherwise it fails with
-  `NAME is not running · vmchamp start NAME`.
+  `NAME is not running · vmchamp start -m NAME`.
 - Inside the machine, `vmchamp-info --json` is the machine's own view,
   and the system log is `journalctl` there.
-- `vmchamp scratch [NAME] --detach`: a scratch machine, no project and
-  no `/work`, only its home; it stays until `vmchamp rm NAME`.
+- `vmchamp scratch [-m NAME] --detach`: a scratch machine, no project
+  and no `/work`, only its home; it stays until `vmchamp rm -m NAME`.
 - Ports: `vmchamp-forward 8080` inside the machine makes a port
   reachable on the host at `http://NAME.localhost:8080`; `vmchamp
   status` lists the forwards.
@@ -77,7 +79,7 @@ sudo or as root: it refuses.
 
 ## State and logs
 
-    vmchamp unattended status [NAME | DIR]   # JSON, for programs
+    vmchamp unattended status [-m NAME|DIR]  # JSON, for programs
     vmchamp unattended ls [--scratch]        # JSON: all machines
     vmchamp unattended self status           # JSON: the host's problems
 
@@ -102,7 +104,7 @@ systemd's boot status and failed units), `--build` the last image
 build, `--bridge` host requests and what network mode filtered refused
 (and by which rule); `-f` follows.
 
-    vmchamp unattended blocked [NAME | DIR]  # JSON: what filtered refused
+    vmchamp unattended blocked [-m NAME|DIR] # JSON: what filtered refused
     vmchamp unattended blocked --recent --since 1h --kind dns
 
 Its `targets` have the refused `target` (a name, name:port,
@@ -116,8 +118,8 @@ was blocked, and Enter on an entry allows it. Then suggest the narrowest
 of those as a command (`vmchamp filter add RULE`; `vmchamp filter add`
 alone lets them pick from what was blocked).
 
-    vmchamp unattended filter [NAME | DIR]           # JSON: the rules
-    vmchamp unattended groups [NAME | DIR] [@GROUP ...]  # JSON: the groups
+    vmchamp unattended filter [-m NAME|DIR]           # JSON: the rules
+    vmchamp unattended groups [-m NAME|DIR] [@GROUP ...]  # JSON: the groups
 
 `filter` has the `rules` (`num`, `text`, `words`, `comment`), `timed`
 (`ref` as `t1`, `until`), `errors`, `warnings` and `shared_hosts`;

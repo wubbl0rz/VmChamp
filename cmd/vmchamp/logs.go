@@ -1008,7 +1008,7 @@ func copyFrom(w io.Writer, path string, off int64) (int64, error) {
 func logsCommand(p *project.Project, source string) string {
 	c := "vmchamp logs --" + source
 	if !slices.ContainsFunc(logSources, func(s logSource) bool { return s.name == source && s.builder }) && otherProject(p) != "" {
-		c += " " + projectArgs(p)[0]
+		c += projectOpt(p)
 	}
 	return ui.Cyan(c)
 }

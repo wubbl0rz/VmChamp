@@ -21,23 +21,6 @@ func lsFlags() (fl *flag.FlagSet, scratch *bool) {
 	return fl, scratch
 }
 
-// machineNameList is sorted as ls lists them; nil on error.
-func machineNameList(ctx context.Context, scratch bool) []string {
-	ms, err, _ := installedMachines(ctx)
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, m := range ms {
-		if project.NameOf(m.Name) == m.Name || scratch && m.Labels[engine.ScratchLabel] != "true" {
-			continue
-		}
-		names = append(names, project.NameOf(m.Name))
-	}
-	slices.Sort(names)
-	return names
-}
-
 func ls(ctx context.Context, args []string) error {
 	fl, scratch := lsFlags()
 	parseFlags(fl, args)

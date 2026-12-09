@@ -32,7 +32,7 @@ func fakeNetdSwitch(t *testing.T, e *fakeEnv) {
 func TestSetupNetworkPair(t *testing.T) {
 	e := fakeProject(t)
 	fakeNetdSwitch(t, e)
-	out := e.run(t, setup, "network="+engine.NetInternet, e.p.Dir)
+	out := e.run(t, setup, "network="+engine.NetInternet, "-m", e.p.Dir)
 	wantSaid(t, "setup network=internet", out, e.p.Name+"  network all → internet, applied now")
 	if s, err := settings.Load(e.conf); err != nil || s.Network != engine.NetInternet {
 		t.Errorf("saved: %+v, %v", s, err)
@@ -48,7 +48,7 @@ func TestSetupPairs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := e.run(t, setup, e.p.Dir, "ssh_agent=true", "network="+engine.NetFiltered, "clipboard=no")
+	out := e.run(t, setup, "-m", e.p.Dir, "ssh_agent=true", "network="+engine.NetFiltered, "clipboard=no")
 	wantSaid(t, "setup pairs", out, "network all → filtered, applied now", e.p.Name+"  settings saved")
 	s, err := settings.Load(e.conf)
 	if err != nil || !s.SSHAgent || s.Network != engine.NetFiltered || s.Clipboard != settings.ClipboardNo || s.Backend != before.Backend {
@@ -60,7 +60,7 @@ func TestSetupPairs(t *testing.T) {
 	}
 
 	// A bad value saves nothing.
-	_, err = plainOut(t, func() error { return setup(e.ctx, []string{e.p.Dir, "ssh_agent=false", "network=wifi"}) })
+	_, err = plainOut(t, func() error { return setup(e.ctx, []string{"-m", e.p.Dir, "ssh_agent=false", "network=wifi"}) })
 	if err == nil || !strings.Contains(err.Error(), `network: "wifi" is not a network: all, internet, filtered`) {
 		t.Errorf("network=wifi: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestSetupPairsRefused(t *testing.T) {
 	}
 	e := fakeProject(t)
 	os.WriteFile(e.conf, []byte("backend = vm\n"), 0o600)
-	_, err := plainOut(t, func() error { return setup(e.ctx, []string{e.p.Dir, "cpus=2"}) })
+	_, err := plainOut(t, func() error { return setup(e.ctx, []string{"-m", e.p.Dir, "cpus=2"}) })
 	if err == nil || !strings.Contains(err.Error(), "a string goes in quotes") || !strings.Contains(err.Error(), "without KEY=VALUE asks them anew") {
 		t.Errorf("broken file: %v", err)
 	}
@@ -148,13 +148,13 @@ func TestSetupCompletion(t *testing.T) {
 	if slices.Contains(got, "features=docker,docker") || !slices.Contains(got, "features=docker,mise") || slices.Contains(got, "features=docker,none") {
 		t.Errorf("features=docker,: %q", got)
 	}
-	if got := words("--"); !slices.Equal(got, []string{"--help"}) {
+	if got := words("--"); !slices.Equal(got, []string{"--machine", "--help"}) {
 		t.Errorf("--: %q", got)
 	}
-	// A path-like word: the shell completes directories (pathCands).
+	// -m with a path-like word: the shell completes directories (pathCands).
 	for _, cur := range []string{"/tmp/", "./", "~/sr"} {
 		var b strings.Builder
-		setupComplete(t.Context(), &b, []string{cur})
+		setupComplete(t.Context(), &b, []string{"-m", cur})
 		if got := b.String(); got != "\tdirs\n" {
 			t.Errorf("%s: %q", cur, got)
 		}

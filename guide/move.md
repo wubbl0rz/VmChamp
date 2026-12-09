@@ -8,22 +8,23 @@ Move a project directory and what vmchamp keeps of it.
 ## Usage
 
 ```text
-Usage: vmchamp move [options] (NAME | DIR) NEWDIR
-       vmchamp move --relink [NAME]
+Usage: vmchamp move [options] NEWDIR
+       vmchamp move --relink [-m NAME]
 
 EXPERIMENTAL: move a project directory with its settings, rules, home
 and logs. Stop the machine first; the next start rebuilds it. --relink:
 after a plain mv, take over a project whose directory is gone, here.
 
 Options:
-  --relink    take over a project whose directory is gone, here
-  -y, --yes   do not ask
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  --relink                take over a project whose directory is gone, here
+  -y, --yes               do not ask
+  -h, --help              show this help
 
 Examples:
-  vmchamp move ~/old/app ~/src/app
-  vmchamp move myapp ~/src/myapp
-  vmchamp move --relink myapp
+  vmchamp move -m ~/old/app ~/src/app
+  vmchamp move -m myapp ~/src/myapp
+  vmchamp move --relink -m myapp
 ```
 
 vmchamp keeps a project's settings, network rules, timed rules, blocked record,
@@ -39,14 +40,14 @@ keeps its name.
   software is lost. A running machine is refused: stop it first.
 - A new path that has a project of its own is refused: `vmchamp rm` it first.
 - `vmchamp start` never takes over a project on its own: after a plain `mv`,
-  use `vmchamp move --relink` (below), or `vmchamp move NAME NEWDIR`.
+  use `vmchamp move --relink` (below), or `vmchamp move -m NAME NEWDIR`.
 
 ## After a plain mv: --relink
 
 A project whose directory is gone (moved or renamed with a plain `mv`, or
 deleted) still has its settings, rules, home and logs under its old path.
 `vmchamp move --relink`, run in the project's new directory, takes them over
-for the current directory, as `vmchamp move NAME NEWDIR` would: settings,
+for the current directory, as `vmchamp move -m NAME NEWDIR` would: settings,
 network rules, home, logs and the machine's name.
 
 ```text
@@ -61,11 +62,11 @@ moved shop to /home/me/src/shop · settings, rules, home, build log
 
 - Without NAME, in a terminal, it lists the projects whose directory is gone
   (name, backend, last start, old path) and you pick one by number or name.
-  `vmchamp move --relink NAME` takes it over directly, also without a terminal.
+  `vmchamp move --relink -m NAME` takes it over directly, also without a terminal.
   Without NAME and without a terminal it fails and lists the candidates.
 - The current directory must not be a project yet; NAME must be a project
   whose directory is gone (a project whose directory is there is moved with
-  `vmchamp move NAME NEWDIR`).
+  `vmchamp move -m NAME NEWDIR`).
 - The machine is handled as move handles it: a stopped one is removed after
   asking (`--yes` skips the question) and made anew at the next start; a
   running one is refused.

@@ -53,9 +53,9 @@ func TestCheckPlace(t *testing.T) {
 		{"cache", filepath.Join(home, ".cache"), nil, "where a machine writes"},
 		{"ssh", filepath.Join(home, ".ssh"), nil, "vmchamp's or ssh's own"},
 		{"holds the config", filepath.Join(home, ".config"), nil, "where a machine writes"},
-		{"in another project", app, []Other{{src, "outer", false}}, "lies in " + src + ", the project directory of the machine outer: nested projects are not allowed: remove that machine (vmchamp rm outer)"},
+		{"in another project", app, []Other{{src, "outer", false}}, "lies in " + src + ", the project directory of the machine outer: nested projects are not allowed: remove that machine (vmchamp rm -m outer)"},
 		// Settings, no machine yet: nested all the same.
-		{"in a project with settings only", app, []Other{{src, "outer", true}}, "the project directory of outer (settings, no machine yet): nested projects are not allowed: remove its settings (vmchamp rm " + src + ")"},
+		{"in a project with settings only", app, []Other{{src, "outer", true}}, "the project directory of outer (settings, no machine yet): nested projects are not allowed: remove its settings (vmchamp rm -m " + src + ")"},
 		{"holds a project with settings only", app, []Other{{filepath.Join(app, "sub"), "inner", true}}, "holds " + filepath.Join(app, "sub") + ", the project directory of inner (settings, no machine yet)"},
 		{"holds another project", app, []Other{{filepath.Join(app, "sub"), "inner", false}}, "holds " + filepath.Join(app, "sub") + ", the project directory of the machine inner: nested"},
 		{"another project gone, was inside", app, []Other{{filepath.Join(app, "gone"), "gone", false}}, "nested projects are not allowed"},

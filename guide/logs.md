@@ -5,23 +5,23 @@ Show the machine's logs on the host.
 ## Usage
 
 ```text
-Usage: vmchamp logs [options] [NAME | DIR]
+Usage: vmchamp logs [options]
 
-Show the project's logs on the host. Default: the end of each log.
-Inside the machine, use journalctl.
+Show the end of each project log on the host; inside the machine, journalctl.
 
 Options:
-  --build          show the last image build
-  --bridge         show host requests and network refusals
-  --console        show the machine's console (vm) or output (container)
-  --builder        show the vm builder's console
-  --builder-net    show the vm builder's network helper
-  --bootstrap      show the last builder bootstrap
-  --bootstrap-net  show the last bootstrap's network helper
-  -f, --follow     keep printing new lines
-  --path           print the log paths only
-  --raw            print the log unchanged, with escape codes
-  -h, --help       show this help
+  --build                 show the last image build
+  --bridge                show host requests and network refusals
+  --console               show the machine's console (vm) or output (container)
+  --builder               show the vm builder's console
+  --builder-net           show the vm builder's network helper
+  --bootstrap             show the last builder bootstrap
+  --bootstrap-net         show the last bootstrap's network helper
+  -f, --follow            keep printing new lines
+  --path                  print the log paths only
+  --raw                   print the log unchanged, with escape codes
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp logs --console --raw | less -R

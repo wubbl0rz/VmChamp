@@ -215,17 +215,18 @@ hint = "take podman"
 ## vmchamp features add
 
 ```text
-Usage: vmchamp features add [NAME | DIR] FEATURE...
+Usage: vmchamp features add [-m NAME|DIR] FEATURE...
 
 Add features to the project. The next start applies them: a new
 machine, the files in /work and the home stay.
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp features add docker
-  vmchamp features add myapp podman mise
+  vmchamp features add -m myapp podman mise
 ```
 
 Add features to the project's settings, as setup's form would: each must be
@@ -234,8 +235,8 @@ the engine). A feature that does not fit is refused with the reason, and
 nothing changes; one the project has already is only said. Add what a feature
 needs in the same command: `vmchamp features add vmchamp podman`.
 
-With more than one argument, a first that is no feature names the project: a
-machine name or a directory, as in other commands.
+`-m` names another project: a machine name or a directory, as in other
+commands.
 
 Nothing changes in a running machine. The next `vmchamp start` finds the
 machine outdated and asks to replace it: `/work` and the home stay, what was
@@ -245,17 +246,18 @@ are listed if the project has a rules file already.
 ## vmchamp features rm
 
 ```text
-Usage: vmchamp features rm [NAME | DIR] FEATURE...
+Usage: vmchamp features rm [-m NAME|DIR] FEATURE...
 
 Remove features from the project. The next start applies it: a new
 machine, the files in /work and the home stay.
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp features rm docker
-  vmchamp features rm myapp podman mise
+  vmchamp features rm -m myapp podman mise
 ```
 
 Remove features from the project's settings. A feature another one needs is

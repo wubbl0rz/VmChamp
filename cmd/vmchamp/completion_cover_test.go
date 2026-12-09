@@ -93,8 +93,11 @@ func TestCompletionCoversCLI(t *testing.T) {
 	fl, _ := filterFlags()
 	ctxRe := regexp.MustCompile(`(?:^|; )([a-z][a-z ,]*): `)
 	fl.VisitAll(func(f *flag.Flag) {
-		if f.Usage == "" && shortFlags["filter "+f.Name] != "" {
+		if f.Usage == "" && shortFlags["filter "+f.Name] != "" || f.Name == "m" {
 			return // a short name, shown by its long one
+		}
+		if f.Name == "machine" {
+			return // every subcommand's but groups' list, below
 		}
 		ms := ctxRe.FindAllStringSubmatch(strings.Join(strings.Fields(f.Usage), " "), -1)
 		if len(ms) == 0 {
@@ -128,6 +131,11 @@ func TestCompletionCoversCLI(t *testing.T) {
 			}
 		}
 	})
+	for _, words := range [][]string{{}, {"add"}, {"rm"}, {"blocked"}, {"test"}, {"groups", "show"}} {
+		if got := compWords(append(words, "--")...); !slices.Contains(got, "--machine") {
+			t.Errorf("filter %s --: no --machine in %q", strings.Join(words, " "), got)
+		}
+	}
 	for _, s := range filterSubs {
 		if !slices.Contains(compWords(""), s) || filterSubDescs[s] == "" {
 			t.Errorf("filter %s: not offered (with a description)", s)
@@ -146,6 +154,9 @@ func TestCompletionCoversCLI(t *testing.T) {
 	}
 	ffl, _ := featuresFlags()
 	ffl.VisitAll(func(f *flag.Flag) {
+		if f.Name == "m" {
+			return // shown as --machine
+		}
 		found := false
 		for _, sub := range append([]string{""}, featuresCommands...) {
 			if !slices.Contains(featuresFlagNames(sub), f.Name) {
@@ -243,7 +254,7 @@ func TestCompletionDescribed(t *testing.T) {
 		answers["internal complete features "+strings.Join(words, " ")] = b.String()
 	}
 	// move is completed by vmchamp itself too (its --relink orphans).
-	for _, words := range [][]string{{"app", "--"}} {
+	for _, words := range [][]string{{"-m", "app", "--"}} {
 		var b strings.Builder
 		moveComplete(context.Background(), &b, words)
 		answers["internal complete move "+strings.Join(words, " ")] = b.String()
@@ -259,22 +270,24 @@ func TestCompletionDescribed(t *testing.T) {
 	}
 	cmds := compCommands()
 	words := []struct{ line, want, not string }{
-		{"vmchamp rm ", "tool", ""},
+		{"vmchamp rm -m ", "tool", ""},
 		// A name already on the line is not offered again.
-		{"vmchamp rm app ", "tool", "running · ~/src/app"},
-		{"vmchamp rm --yes tool ", "app", "stopped · ~/src/tool"},
+		{"vmchamp rm -m app -m ", "tool", "running · ~/src/app"},
+		{"vmchamp rm --yes --machine tool -m ", "app", "stopped · ~/src/tool"},
+		// A positional is no machine.
+		{"vmchamp rm ", "", "tool"},
 		{"vmchamp filter rm ", "t1", "~/src/"},
 		{"vmchamp filter rm 1 ", "", "~/src/"},
 		// rm: the project's; add: others that fit (not docker: vm only);
 		// delete: yours.
 		{"vmchamp features rm ", "build", "chrome"},
-		// Options after positionals too (parseInterspersed).
-		{"vmchamp logs app -", "--follow", ""},
-		{"vmchamp status app --", "--verbose", ""},
-		{"vmchamp start app --", "--recreate", ""},
-		{"vmchamp rm app --", "--yes", ""},
-		{"vmchamp move app --", "--yes", ""},
-		{"vmchamp network app --", "--for", ""},
+		// Options after -m too.
+		{"vmchamp logs -m app -", "--follow", ""},
+		{"vmchamp status -m app --", "--verbose", ""},
+		{"vmchamp start -m app --", "--recreate", ""},
+		{"vmchamp rm -m app --", "--yes", ""},
+		{"vmchamp move -m app --", "--yes", ""},
+		{"vmchamp network -m app --", "--for", ""},
 		{"vmchamp completion zsh --", "--install", ""},
 		{"vmchamp features add ", "chrome", "docker"},
 		{"vmchamp features add ", "podman", "build"},
@@ -321,8 +334,8 @@ func TestCompletionDescribed(t *testing.T) {
 			{"vmchamp network ", "internet  (" + networkModeDescs["internet"] + ")"},
 			{"vmchamp network --for ", "10m  (this mode for 10m, then back to its own)"},
 			{"vmchamp features ", "test    (" + featuresSubDescs["test"] + ")"},
-			{"vmchamp start ", "tool  (stopped · ~/src/tool · container)"},
-			{"vmchamp network a", "app  (running · ~/src/app · vm)"},
+			{"vmchamp start -m ", "tool  (stopped · ~/src/tool · container)"},
+			{"vmchamp network --machine ", "app   (running · ~/src/app · vm)"},
 			{"vmchamp features edit ", feats[0].word},
 		} {
 			if got := complete(c.line, "COLUMNS=500"); !slices.ContainsFunc(got, func(g string) bool { return strings.HasPrefix(g, c.want) }) {
@@ -330,7 +343,7 @@ func TestCompletionDescribed(t *testing.T) {
 			}
 		}
 		for _, c := range []struct{ line, want string }{
-			{"vmchamp start t", "tool"},
+			{"vmchamp start -m t", "tool"},
 			{"vmchamp network i", "internet"},
 			{"vmchamp features edit " + feats[0].word, feats[0].word},
 		} {
@@ -353,10 +366,9 @@ func TestCompletionDescribed(t *testing.T) {
 			{"vmchamp network --for ", "10m  -- this mode for 10m, then back to its own", ""},
 			{"vmchamp features ", "-- " + featuresSubDescs["test"], ""},
 			{"vmchamp features edit ", feats[0].word, ""},
-			{"vmchamp start ", "tool  -- stopped · ~/src/tool · container", ""},
-			// One spec for mode or machine: _arguments refuses two.
-			{"vmchamp network ", "app       -- running · ~/src/app · vm", ""},
-			{"vmchamp network ", "all       -- " + networkModeDescs["all"], ""},
+			{"vmchamp start -m ", "tool  -- stopped · ~/src/tool · container", ""},
+			{"vmchamp network -m ", "-- running · ~/src/app · vm", "internet"},
+			{"vmchamp network ", "all       -- " + networkModeDescs["all"], "running"},
 		}
 		cases = append(cases, words...)
 		var lines []string
@@ -376,7 +388,8 @@ func TestCompletionDescribed(t *testing.T) {
 			{"vmchamp network --for ", "10m\tthis mode for 10m, then back to its own"},
 			{"vmchamp features ", "test\t" + featuresSubDescs["test"]},
 			{"vmchamp features edit ", feats[0].word + "\t" + feats[0].desc},
-			{"vmchamp start ", "tool\tstopped · ~/src/tool · container"},
+			{"vmchamp start -m ", "tool\tstopped · ~/src/tool · container"},
+			{"vmchamp network --machine ", "app\trunning · ~/src/app · vm"},
 		}
 		lines := []string{"vmchamp filter rm "}
 		for _, c := range cases {

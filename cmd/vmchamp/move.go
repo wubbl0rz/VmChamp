@@ -24,43 +24,46 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-func moveFlags() (fl *flag.FlagSet, yes, relink *bool) {
+func moveFlags() (fl *flag.FlagSet, yes, relink *bool, machine *string) {
 	fl = newFlags("move")
 	yes = fl.Bool("yes", false, "do not ask")
 	fl.BoolVar(yes, "y", false, "")
 	relink = fl.Bool("relink", false, "take over a project whose directory is gone, here")
-	return fl, yes, relink
+	machine = machineFlag(fl)
+	return fl, yes, relink, machine
 }
 
-// moveCmd is "vmchamp move [options] (NAME | DIR) NEWDIR" and
-// "vmchamp move --relink [NAME]" (relinkCmd).
+// moveCmd is "vmchamp move [options] [-m NAME|DIR] NEWDIR" and
+// "vmchamp move --relink [-m NAME]" (relinkCmd).
 func moveCmd(ctx context.Context, args []string) error {
-	fl, yes, relink := moveFlags()
+	fl, yes, relink, machine := moveFlags()
 	rest := parseInterspersed(fl, args)
 	if *relink {
-		if len(rest) > 1 {
-			commandError("move", "--relink takes one NAME at most: vmchamp move --relink [NAME]")
+		if len(rest) > 0 {
+			if project.ValidName(rest[0]) {
+				commandError("move", "%s: the machine goes with -m: vmchamp move --relink -m %s", rest[0], rest[0])
+			}
+			commandError("move", "unexpected arguments %q: vmchamp move --relink [-m NAME]", rest)
 		}
-		name := ""
-		if len(rest) == 1 {
-			name = rest[0]
-		}
-		return relinkCmd(ctx, name, *yes)
+		return relinkCmd(ctx, *machine, *yes)
 	}
-	if len(rest) != 2 {
+	if len(rest) == 2 {
+		oldMachineArg(ctx, "move", rest[0], rest[1:])
+	}
+	if len(rest) != 1 {
 		// Besides the usage error, point to relink if projects lost their
 		// directory.
-		ui.Problem(os.Stderr, ui.KindError, "want the project and its new directory: vmchamp move (NAME | DIR) NEWDIR", "vmchamp move --help")
+		ui.Problem(os.Stderr, ui.KindError, "want the new directory: vmchamp move [-m NAME|DIR] NEWDIR", "vmchamp move --help")
 		if line := orphanLine(); len(rest) == 0 && line != "" {
 			fmt.Fprintln(os.Stderr, line)
 		}
 		os.Exit(2)
 	}
-	p, err := moveSource(ctx, rest[0])
+	p, err := moveSource(ctx, *machine)
 	if err != nil {
 		return err
 	}
-	newDir, err := filepath.Abs(rest[1])
+	newDir, err := filepath.Abs(rest[0])
 	if err != nil {
 		return err
 	}
@@ -71,9 +74,13 @@ func moveCmd(ctx context.Context, args []string) error {
 	return err
 }
 
-// moveSource resolves move's first argument: a machine name (also one with
-// only saved settings) or a directory (also one that is gone).
+// moveSource resolves move's -m: a machine name (also one with only saved
+// settings) or a directory (also one that is gone); "": the current
+// directory's project.
 func moveSource(ctx context.Context, arg string) (*project.Project, error) {
+	if arg == "" {
+		return target(ctx, "")
+	}
 	if project.ValidName(arg) {
 		if p := savedProject(arg); p != nil {
 			return p, nil
@@ -171,7 +178,7 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 		}
 		if !fork.SameFS(p.Dir, parent) {
 			return nil, fmt.Errorf("%s is on another filesystem than %s: mv it there yourself, then %s takes over the rest",
-				parent, p.Dir, ui.Cyan("vmchamp move "+shellWord(p.Name)+" "+shellWord(newDir)))
+				parent, p.Dir, ui.Cyan("vmchamp move"+machineOpt(p.Name)+" "+shellWord(newDir)))
 		}
 		moveDir = true
 	}
@@ -191,7 +198,7 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 	var conflict *fork.Conflict
 	if errors.As(err, &conflict) {
 		return nil, fmt.Errorf("%s has a project of its own already (its %s): %s removes it, or move %s elsewhere",
-			newDir, strings.Join(takenWhats(conflict), ", "), ui.Cyan("vmchamp rm "+shellWord(newDir)), p.Name)
+			newDir, strings.Join(takenWhats(conflict), ", "), ui.Cyan("vmchamp rm"+machineOpt(newDir)), p.Name)
 	}
 	if err != nil {
 		return nil, err
@@ -206,7 +213,7 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 		return nil, fmt.Errorf("cannot tell whether %s has a machine (%v); move removes a stopped one, so it needs the engine to answer", p.Name, err)
 	}
 	if m != nil && m.Running() {
-		return nil, fmt.Errorf("%s is running: %s first", p.Name, ui.Cyan("vmchamp stop "+shellWord(p.Name)))
+		return nil, fmt.Errorf("%s is running: %s first", p.Name, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
 	}
 	if len(plan) == 0 && m == nil && !moveDir {
 		return nil, fmt.Errorf("no project %s here: no settings, rules, home or machine of it", p.Dir)
@@ -215,7 +222,7 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 		q := fmt.Sprintf("%s's machine (%s) knows it at %s and goes: the next start makes it anew, the home and /work stay, what else is installed in it is lost. Move it?", p.Name, m.State, p.Dir)
 		if !env.interactive {
 			return nil, fmt.Errorf("%s's machine (%s) would be removed and made anew at the next start; no terminal to ask: %s",
-				p.Name, m.State, ui.Cyan("vmchamp move --yes "+shellWord(p.Name)+" "+shellWord(newDir)))
+				p.Name, m.State, ui.Cyan("vmchamp move --yes"+machineOpt(p.Name)+" "+shellWord(newDir)))
 		}
 		ok, err := env.confirm(q)
 		if err != nil {
@@ -257,7 +264,7 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 	}
 	fmt.Fprintln(env.out, line)
 	if m != nil {
-		ui.Hint(env.out, "its machine is gone, %s makes it anew", ui.Cyan("vmchamp start "+shellWord(newDir)))
+		ui.Hint(env.out, "its machine is gone, %s makes it anew", ui.Cyan("vmchamp start"+machineOpt(newDir)))
 	}
 	return to, nil
 }

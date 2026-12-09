@@ -547,7 +547,7 @@ func TestRunBridgeLockHeld(t *testing.T) {
 	p := isolatedProject(t)
 	old, _ := startHolder(t, p, true)
 	start := time.Now()
-	_, stderr, code := runMain(t, "internal", "bridge", p.Dir)
+	_, stderr, code := runMain(t, "internal", "bridge", "-m", p.Dir)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}

@@ -115,7 +115,7 @@ func TestOfferNewerBase(t *testing.T) {
 	hints := ui.NewLineTask("nb", time.Now(), &said, &said)
 	fresh, agreed, err := offerNewerBase(context.Background(), hints, p, m, answerNo)
 	hints.Stop()
-	if fresh != "" || agreed || err != nil || !strings.Contains(ui.Plain(said.String()), "a newer base is ready · vmchamp scratch --recreate nb rebuilds nb on it") {
+	if fresh != "" || agreed || err != nil || !strings.Contains(ui.Plain(said.String()), "a newer base is ready · vmchamp scratch --recreate -m nb rebuilds nb on it") {
 		t.Errorf("--no: %q %v %v, said %q", fresh, agreed, err, said.String())
 	}
 	if b, _ := engine.LookupBase(eng, ref); b.Snoozed != "" {

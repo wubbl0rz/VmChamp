@@ -245,7 +245,7 @@ func settle(p *project.Project, m *engine.Machine, why []string, rs resize, repl
 // gets them; declined: the user answered no (else start --no).
 func keptSizes(p *project.Project, failed string, declined bool) string {
 	if declined {
-		return fmt.Sprintf("%s keeps its old sizes: %s (a new machine applies them: answer yes at the next %s)", p.Name, failed, ui.Cyan("vmchamp start"))
+		return fmt.Sprintf("%s keeps its old sizes: %s (a new machine applies them: answer yes at the next %s)", p.Name, failed, ui.Cyan("vmchamp start"+hereOpt(p)))
 	}
 	return fmt.Sprintf("%s keeps its old sizes: %s · %s", p.Name, failed, recreateHint(p, false))
 }
@@ -275,9 +275,9 @@ func sizeChange(key, old, new, unit string) string {
 // resized says that p's running machine needs a restart to get r.
 func resized(p *project.Project, r resize) string {
 	if r.notLive != "" {
-		return fmt.Sprintf("%s: %s (%s: applies at the next start) · %s applies it", p.Name, r, r.notLive, ui.Cyan("vmchamp stop && vmchamp start"))
+		return fmt.Sprintf("%s: %s (%s: applies at the next start) · %s applies it", p.Name, r, r.notLive, ui.Cyan(restartCmd(hereOpt(p))))
 	}
-	return fmt.Sprintf("%s: %s · %s applies it", p.Name, r, ui.Cyan("vmchamp stop && vmchamp start"))
+	return fmt.Sprintf("%s: %s · %s applies it", p.Name, r, ui.Cyan(restartCmd(hereOpt(p))))
 }
 
 // appliedWhen says when rs applies to m: at once for a live network
@@ -323,17 +323,17 @@ func changedKeys(why []string, rs resize) []string {
 
 // appliesBy is the command that brings m up to date: a running machine
 // must stop first (start never changes one in use), unless only a live
-// network switch is needed.
-func appliesBy(m *engine.Machine, why []string, rs resize) string {
+// network switch is needed. opt: hereOpt.
+func appliesBy(m *engine.Machine, why []string, rs resize, opt string) string {
 	if m != nil && m.Running() && (len(why) > 0 || rs.restarts(m).any()) {
-		return "vmchamp stop && vmchamp start"
+		return restartCmd(opt)
 	}
-	return "vmchamp start"
+	return "vmchamp start" + opt
 }
 
 // outdated warns that p's machine is outdated and how to replace it.
 func outdated(p *project.Project, why []string) string {
-	return fmt.Sprintf("%s is outdated (%s) · %s", p.Name, strings.Join(why, ", "), ui.Cyan("vmchamp stop && vmchamp start"))
+	return fmt.Sprintf("%s is outdated (%s) · %s", p.Name, strings.Join(why, ", "), ui.Cyan(restartCmd(hereOpt(p))))
 }
 
 // confirmReplace asks before replacing m: Docker's data (plan.DataVolume)

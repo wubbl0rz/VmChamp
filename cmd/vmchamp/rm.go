@@ -135,14 +135,15 @@ var (
 	}
 )
 
-func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool) {
+func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool, machines *machineList) {
 	fl = newFlags("rm")
+	machines = machinesFlag(fl)
 	all = fl.Bool("all", false, "remove every project that has no machine left")
 	leftovers = fl.Bool("leftovers", false, "remove only what is left of projects that are gone")
 	force = fl.Bool("force", false, "do not pull a cloned project's work first")
 	yes = fl.Bool("yes", false, "do not ask")
 	fl.BoolVar(yes, "y", false, "") // -y: hidden, help shows it by --yes
-	return fl, all, leftovers, force, yes
+	return fl, all, leftovers, force, yes, machines
 }
 
 // rmLeftovers removes leftovers of gone projects except p: sure ones without
@@ -217,13 +218,24 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 	return nil
 }
 
-// rm removes the given projects (default: the current one). It resolves all
-// first, so a wrong name removes nothing.
+// rm removes the projects of -m (default: the current one). It resolves
+// all first, so a wrong name removes nothing.
 func rm(ctx context.Context, args []string) error {
-	fl, all, leftovers, force, yes := rmFlags()
-	parseInterspersed(fl, args)
-	if *all && fl.NArg() > 0 || *leftovers && fl.NArg() > 1 {
-		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
+	fl, all, leftovers, force, yes, machines := rmFlags()
+	if pos := parseInterspersed(fl, args); len(pos) > 0 {
+		for _, a := range pos {
+			if namesMachine(ctx, a) {
+				line := "vmchamp rm"
+				for _, m := range append(slices.Clone(*machines), pos...) {
+					line += machineOpt(m)
+				}
+				commandError(fl.Name(), "%s: the machine goes with -m: %s", a, line)
+			}
+		}
+		commandError(fl.Name(), "unexpected arguments %q", pos)
+	}
+	if *all && len(*machines) > 0 || *leftovers && len(*machines) > 1 {
+		commandError(fl.Name(), "--all takes no -m, --leftovers one at most")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -231,7 +243,7 @@ func rm(ctx context.Context, args []string) error {
 	}
 	// --all removes the leftovers too.
 	if *leftovers && !*all {
-		p, err := target(ctx, fl.Arg(0))
+		p, err := target(ctx, strings.Join(*machines, ""))
 		if err != nil {
 			return err
 		}
@@ -240,7 +252,7 @@ func rm(ctx context.Context, args []string) error {
 	if *all {
 		return rmAll(ctx, home, *force, *yes)
 	}
-	args = fl.Args()
+	args = *machines
 	if len(args) == 0 {
 		args = []string{""}
 	}

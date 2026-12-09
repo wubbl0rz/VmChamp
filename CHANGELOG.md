@@ -79,6 +79,16 @@ section after the version it tags).
 
 ### Changed
 
+- **The machine goes with `-m NAME|DIR`** (`--machine`): every command that
+  works on a machine (start, scratch, stop, pull, rm, move, status, logs,
+  setup, features add/rm, network, filter, secret, fork and the unattended
+  ones) takes it only so, anywhere among the options; without it, the
+  current directory's project. `rm` takes `-m` more than once. Other words
+  never name the machine: `vmchamp start app` is refused with
+  `app: the machine goes with -m: vmchamp start -m app`. So a machine may
+  be named like a subcommand or network mode, and `setup` takes a directory
+  with `=`. Tab completes machine names (with their state) and directories
+  after `-m` in bash, zsh and fish.
 - `vmchamp rm` asks in one line: `Remove app (running: sessions end, home
   too)?`, `Remove scratch tmp-k3x9 (stopped, nothing stays)?`, another
   directory's project with its directory (`~` for your home); without a
