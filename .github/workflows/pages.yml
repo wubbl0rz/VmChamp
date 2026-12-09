@@ -1,0 +1,90 @@
+# The apt and dnf repos on GitHub Pages: when a release is published,
+# its vmchamp-repo-vX.tar.gz (tools/repo.sh --pack, made and signed by
+# tools/release.sh) is checked by tools/pages-check.sh of the tag's
+# checkout (every file: the release key's SHA256SUMS, the repo key's
+# signatures, the plain files written again) and deployed. By hand
+# (Actions, pages, Run workflow; or gh workflow run pages.yml -f tag=vX)
+# for a release whose tarball came later, or to run it again.
+# docs/dev/release.md has the steps; once: Settings, Pages, Source:
+# GitHub Actions.
+#
+# Actions pinned by commit (a tag can move), versions at least 7 days
+# old by their release date; updated in the monthly check
+# (docs/dev/recurring.md, "Supply chain"). No secrets: GITHUB_TOKEN
+# reads the releases, Pages' OIDC token deploys.
+name: pages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "the release's tag, e.g. v0.1.0"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: The tag
+        run: |
+          printf '%s\n' "$TAG" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?' ||
+            { echo "::error::not a release's tag: $TAG"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Go of go.mod's toolchain
+        id: go
+        run: |
+          v=$(sed -n 's/^toolchain go//p' go.mod)
+          [ -n "$v" ] || { echo "::error::go.mod has no toolchain line"; exit 1; }
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          cache: false
+
+      - name: Tools (rpm; minisig, vmchamp's own check with the release key)
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "0"
+          GOFLAGS: -mod=readonly
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends rpm gnupg
+          go build -trimpath -o "$RUNNER_TEMP/bin/minisig" ./tools/minisig
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+
+      - name: Check the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/pages-check.sh --gh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/releases" "$RUNNER_TEMP/site"
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

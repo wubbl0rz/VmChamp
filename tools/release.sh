@@ -23,9 +23,11 @@
 # exactly "vmchamp <version>"); a bad one is moved aside and it waits on.
 # Then the apt and dnf repos (tools/repo.sh): the older releases'
 # packages fetched here, signed in a container without network whose
-# tmpfs alone gets the repo key; the container is removed on every exit.
+# tmpfs alone gets the repo key; the container is removed on every exit;
+# the site packed as the asset vmchamp-repo-vX.tar.gz, which the Pages
+# workflow checks and publishes when the release is published.
 # Nothing is pushed: the end prints the commands to publish (git, gh
-# release, gh-pages, AUR). docs/dev/release.md has the steps.
+# release, AUR). docs/dev/release.md has the steps.
 #
 #   VMCHAMP_RELEASE_VIA          the ssh name of this workvm, for the
 #                                commands printed for your machine
@@ -554,6 +556,10 @@ if [ -z "$no_repo" ]; then
 		die "the repos were not signed (above); the release is ready: tools/release.sh --no-repo $tag goes on without them"
 	docker rm -f "$ctr" >/dev/null 2>&1 || :
 	echo "removed the signing container $ctr (and the key in its tmpfs)"
+	# The site as one more release asset: the Pages workflow publishes it.
+	SOURCE_DATE_EPOCH=$epoch tools/repo.sh --pack "$tag"
+	[ -f "$out/vmchamp-repo-$tag.tar.gz" ] || die "no $out/vmchamp-repo-$tag.tar.gz (tools/repo.sh --pack $tag)"
+	assets="$assets vmchamp-repo-$tag.tar.gz"
 fi
 
 # --- publish, by hand ---
@@ -565,7 +571,6 @@ for f in $assets; do
 	files="$files $out/$f"
 done
 remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $1; exit }')
-remote_url=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $2; exit }')
 pre=
 case $version in *-*) pre=" (a pre-release: GitHub marks it \"latest\" unless you add --prerelease, and self upgrade takes only \"latest\")" ;; esac
 echo "nothing is pushed. To publish$pre:"
@@ -575,9 +580,7 @@ echo "  gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vm
 echo "   --notes-file $out/NOTES.md \\"
 echo "   $files"
 if [ -z "$no_repo" ]; then
-	echo "the apt and dnf repos (GitHub Pages: Settings, Pages, deploy from the branch gh-pages; a new single commit each time):"
-	echo "  git -C build/pages init -q -b gh-pages && git -C build/pages add -A && git -C build/pages commit -q -m \"vmchamp $version\""
-	echo "  git -C build/pages push --force ${remote_url:-git@github.com:wubbl0rz/VmChamp.git} gh-pages"
+	echo "the apt and dnf repos: GitHub Pages publishes vmchamp-repo-$tag.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)"
 fi
 echo "the AUR, after gh release create (your AUR ssh key; test first: makepkg -si and namcap):"
 for p in vmchamp-bin; do

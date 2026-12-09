@@ -21,14 +21,21 @@
 #       pinentry-tty on this terminal) and deletes both at once, and on
 #       every exit, success, failure or signal. No gpg call here uses
 #       ~/.gnupg.
+#   tools/repo.sh --pack vX
+#       on the workvm (tar, gzip, git): build/pages as
+#       build/release/vX/vmchamp-repo-vX.tar.gz, the same bytes for the
+#       same site (sorted, mtime SOURCE_DATE_EPOCH or the tag's commit
+#       time, owner 0, gzip -n). A release asset: the Pages workflow
+#       (.github/workflows/pages.yml) checks it (tools/pages-check.sh)
+#       and publishes it on "release published".
 #
 # The site: deb/ (an apt flat repo: Packages, Packages.gz, Release,
 # InRelease, Release.gpg), rpm/ (a dnf repo: the rpms signed, repodata/
 # with repomd.xml.asc), vmchamp.asc (the repo key's public half, from
 # tools/repo-key.pub.asc), vmchamp.sources (apt, deb822), vmchamp.repo
-# (dnf) and index.html with the install steps. Nothing is pushed:
-# release.sh prints the commands to publish. docs/dev/release.md has the
-# steps.
+# (dnf) and index.html with the install steps (tools/repo-site.sh).
+# Nothing is pushed: release.sh prints the commands to publish.
+# docs/dev/release.md has the steps.
 #
 #   VMCHAMP_RELEASES      where the releases are downloaded from (tests)
 #   VMCHAMP_REPO_KEYDIR   the key's folder (on tmpfs; tests)
@@ -36,6 +43,7 @@
 #                         it waits (release.sh's, for the user's machine)
 set -eu
 cd "$(dirname "$0")/.."
+. tools/repo-site.sh
 
 die() {
 	printf 'error: %s\n' "$1" >&2
@@ -46,9 +54,11 @@ die() {
 
 usage="usage: tools/repo.sh --fetch [--dry-run] [--keep N]
        tools/repo.sh --sign [--url URL] [--key-wait S]
+       tools/repo.sh --pack vX
 
   --fetch         the releases' packages into build/repo/ (the workvm)
   --sign          check and sign them into build/pages/ (the signing container)
+  --pack vX       build/pages as build/release/vX/vmchamp-repo-vX.tar.gz (the workvm)
   --dry-run, -n   --fetch: only the overview; changes nothing
   --keep N        the newest N releases with packages (default 3)
   --url URL       where the site is served (default https://wubbl0rz.github.io/VmChamp)
@@ -58,8 +68,9 @@ docs/dev/release.md has the steps."
 mode=
 dry=
 keep=3
-url=https://wubbl0rz.github.io/VmChamp
+url=$default_url
 key_wait=1800
+pack_tag=
 next=
 num() { case $2 in '' | *[!0-9]*) die "$1 takes a number, not \"$2\"" ;; esac; }
 for a; do
@@ -68,6 +79,7 @@ for a; do
 		keep) num --keep "$a" && keep=$a ;;
 		key-wait) num --key-wait "$a" && key_wait=$a ;;
 		url) url=$a ;;
+		pack) pack_tag=$a ;;
 		esac
 		next=
 		continue
@@ -77,9 +89,10 @@ for a; do
 		echo "$usage"
 		exit 0
 		;;
-	--fetch | --sign)
-		[ -z "$mode" ] || die "--fetch or --sign, not both" "$(echo "$usage" | head -1) (--help)"
+	--fetch | --sign | --pack)
+		[ -z "$mode" ] || die "one of --fetch, --sign and --pack" "$(echo "$usage" | head -1) (--help)"
 		mode=${a#--}
+		[ "$mode" != pack ] || next=pack
 		;;
 	--dry-run | -n) dry=1 ;;
 	--keep | --key-wait | --url) next=${a#--} ;;
@@ -90,7 +103,7 @@ for a; do
 	esac
 done
 [ -z "$next" ] || die "--$next needs a value" "$(echo "$usage" | head -1)"
-[ -n "$mode" ] || die "--fetch or --sign?" "$(echo "$usage" | head -1) (--help)"
+[ -n "$mode" ] || die "--fetch, --sign or --pack?" "$(echo "$usage" | head -1) (--help)"
 [ "$keep" -gt 0 ] || die "--keep takes 1 or more"
 [ -z "$dry" ] || [ "$mode" = fetch ] || die "--dry-run goes with --fetch"
 url=${url%/}
@@ -105,9 +118,6 @@ err() {
   $2
 "
 }
-semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
-# pkgs <version>: the package file names of that release.
-pkgs() { echo "vmchamp_$1_amd64.deb vmchamp-$1-1.x86_64.rpm"; }
 # haspkgs <sums text> <version>
 haspkgs() {
 	for f in $(pkgs "$2"); do
@@ -120,43 +130,47 @@ pkgsums() {
 }
 
 # =====================================================================
+if [ "$mode" = pack ]; then
+	v=${pack_tag#v}
+	echo "$v" | grep -Eq "$semver" || die "--pack takes a release's tag (v1.2.3), not \"$pack_tag\""
+	missing=
+	for t in git tar gzip find sort; do
+		command -v "$t" >/dev/null || missing="$missing $t"
+	done
+	[ -z "$missing" ] || die "missing:$missing"
+	site=build/pages
+	[ -f "$site/deb/vmchamp_${v}_amd64.deb" ] && [ -f "$site/rpm/vmchamp-$v-1.x86_64.rpm" ] ||
+		die "$site is no site with v$v's packages" "tools/repo.sh --fetch, then --sign (tools/release.sh runs them)"
+	if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+		num SOURCE_DATE_EPOCH "$SOURCE_DATE_EPOCH"
+		epoch=$SOURCE_DATE_EPOCH
+	else
+		epoch=$(git log -1 --format=%ct "v$v^{commit}" 2>/dev/null) ||
+			die "no tag v$v here for the time of the files" "set SOURCE_DATE_EPOCH"
+	fi
+	dir=build/release/v$v
+	tarball=$dir/vmchamp-repo-v$v.tar.gz
+	mkdir -p "$dir"
+	# The same bytes for the same site: names sorted (no ./), one mtime,
+	# owner 0, modes from u=rwX,go=rX, no extended attributes, gzip
+	# without name or time.
+	(cd "$site" && find . -mindepth 1 \( -type f -o -type d \) | sed 's|^\./||' | LC_ALL=C sort |
+		tar --create --no-recursion --files-from=- --format=gnu --mtime="@$epoch" \
+			--owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --no-acls --no-xattrs --no-selinux) |
+		gzip -9n >"$tarball.tmp" || die "could not pack $site"
+	odd=$(cd "$site" && find . -mindepth 1 ! -type f ! -type d)
+	[ -z "$odd" ] || { rm -f "$tarball.tmp"; die "$site has more than files and folders: $odd"; }
+	mv "$tarball.tmp" "$tarball"
+	echo "packed $site into $tarball ($(du -h "$tarball" | cut -f1); its files from $(date -u -d "@$epoch" +%Y-%m-%dT%H:%MZ 2>/dev/null || echo "@$epoch"))"
+	exit 0
+fi
+
 if [ "$mode" = fetch ]; then
 	missing=
 	for t in git curl sha256sum; do
 		command -v "$t" >/dev/null || missing="$missing $t"
 	done
 	[ -z "$missing" ] || die "missing:$missing"
-
-	# semsort: the versions on stdin (no v) in semver order, oldest first
-	# (as in tools/release.sh).
-	semsort() {
-		awk '
-		function num(x, y) { x += 0; y += 0; return x < y ? -1 : x > y }
-		function id(x, y,   xn, yn) {
-			xn = x ~ /^[0-9]+$/; yn = y ~ /^[0-9]+$/
-			if (xn && yn) return num(x, y)
-			if (xn) return -1
-			if (yn) return 1
-			return x < y ? -1 : x > y
-		}
-		function cmp(a, b,   pa, pb, i, c, A, B, na, nb) {
-			pa = pb = ""
-			if ((i = index(a, "-"))) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
-			if ((i = index(b, "-"))) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
-			split(a, A, "."); split(b, B, ".")
-			for (i = 1; i <= 3; i++) if ((c = num(A[i], B[i]))) return c
-			if (pa == "" || pb == "") return (pa == "") - (pb == "")
-			na = split(pa, A, "."); nb = split(pb, B, ".")
-			for (i = 1; i <= na && i <= nb; i++) if ((c = id(A[i], B[i]))) return c
-			return num(na, nb)
-		}
-		{ v[n++] = $0 }
-		END {
-			for (i = 1; i < n; i++)
-				for (j = i; j > 0 && cmp(v[j - 1], v[j]) > 0; j--) { t = v[j]; v[j] = v[j - 1]; v[j - 1] = t }
-			for (i = 0; i < n; i++) print v[i]
-		}'
-	}
 
 	# The newest first: those in build/release/ and the tags. A release
 	# is taken from build/release/<tag>/ when its SHA256SUMS lists its
@@ -421,97 +435,7 @@ done
 
 # --- the rest of the site ---
 cp "$pubkey" "$work/site/vmchamp.asc"
-cat >"$work/site/vmchamp.sources" <<EOF
-Types: deb
-URIs: $url/deb/
-Suites: ./
-Signed-By: /etc/apt/keyrings/vmchamp.asc
-EOF
-cat >"$work/site/vmchamp.repo" <<EOF
-[vmchamp]
-name=vmchamp
-baseurl=$url/rpm/
-enabled=1
-gpgcheck=1
-repo_gpgcheck=1
-gpgkey=$url/vmchamp.asc
-EOF
-: >"$work/site/.nojekyll"
-# esc: text for HTML.
-esc() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
-fprspaced=$(echo "$fpr" | sed 's/..../& /g; s/ $//')
-newest=$(echo "$picked" | awk '{ print $1 }')
-rows=
-for v in $picked; do
-	set -- $(pkgs "$v")
-	rows="$rows      <li>$v: <a href=\"deb/$1\">$1</a> · <a href=\"rpm/$2\">$2</a> · <a href=\"https://github.com/wubbl0rz/VmChamp/releases/tag/v$v\">release</a></li>
-"
-done
-# The install steps: index.html shows them; the install test runs them.
-apt_html=$(esc <<EOF
-sudo apt update && sudo apt install ca-certificates curl
-sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSLo /etc/apt/keyrings/vmchamp.asc $url/vmchamp.asc
-sudo curl -fsSLo /etc/apt/sources.list.d/vmchamp.sources $url/vmchamp.sources
-sudo apt update && sudo apt install vmchamp
-EOF
-)
-dnf_html=$(esc <<EOF
-sudo curl -fsSLo /etc/yum.repos.d/vmchamp.repo $url/vmchamp.repo
-sudo dnf install vmchamp
-EOF
-)
-{
-	cat <<EOF
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>vmchamp packages: apt and dnf</title>
-<style>
-  :root { color-scheme: light dark; --fg: #1f2328; --bg: #fff; --muted: #59636e; --code: #f6f8fa; --line: #d1d9e0; --accent: #0969da; }
-  @media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --bg: #0d1117; --muted: #9198a1; --code: #151b23; --line: #3d444d; --accent: #4493f8; } }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
-  h1 { font-size: 1.7rem; margin: 0 0 .25rem; }
-  h2 { font-size: 1.2rem; margin: 2.2rem 0 .5rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); }
-  p.lead, .muted { color: var(--muted); }
-  pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: .9rem 1rem; overflow-x: auto; font-size: .88rem; line-height: 1.5; }
-  code { font-family: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, monospace; }
-  p code, li code { background: var(--code); padding: .1rem .3rem; border-radius: 4px; font-size: .88em; }
-  a { color: var(--accent); }
-  ul { padding-left: 1.2rem; }
-</style>
-</head>
-<body>
-<main>
-  <h1>vmchamp packages</h1>
-  <p class="lead">apt and dnf repositories of <a href="https://github.com/wubbl0rz/VmChamp">vmchamp</a>, for x86-64. Newest: $newest.</p>
-
-  <h2>Debian, Ubuntu (apt)</h2>
-  <p>Debian 12 and newer, Ubuntu 24.04 and newer:</p>
-<pre id="apt"><code>$apt_html</code></pre>
-  <p>Updates come with <code>sudo apt update &amp;&amp; sudo apt upgrade</code>.</p>
-
-  <h2>Fedora, RHEL, AlmaLinux, Rocky Linux (dnf)</h2>
-  <p>Fedora, and RHEL and its rebuilds 9 and newer:</p>
-<pre id="dnf"><code>$dnf_html</code></pre>
-  <p>dnf asks once to import the key: its fingerprint must be the one below. Updates come with <code>sudo dnf upgrade --refresh</code>.</p>
-
-  <h2>The key</h2>
-  <p>Both repositories are signed with this OpenPGP key (<a href="vmchamp.asc">vmchamp.asc</a>), used for nothing else:</p>
-<pre><code>$fprspaced</code></pre>
-  <p class="muted">The packages are those of the GitHub releases: their SHA256SUMS are signed with vmchamp's release key (minisign). <code>vmchamp self upgrade</code> does not update a vmchamp from these packages: apt or dnf do.</p>
-
-  <h2>Versions here</h2>
-  <ul>
-$rows  </ul>
-</main>
-</body>
-</html>
-EOF
-} >"$work/site/index.html"
+site_files "$work/site" "$url" "$fpr" "$picked"
 
 # --- GitHub Pages' limits: 100 MB a file, 1 GB a site ---
 big=$(find "$work/site" -type f -size +100M)
@@ -522,4 +446,4 @@ total=$(du -sk "$work/site" | cut -f1)
 rm -rf "$out"
 mv "$work/site" "$out"
 echo "the site in $out ($((total / 1024)) MB; GitHub Pages: 1 GB a site, 100 MB a file):"
-(cd "$out" && find . -type f ! -name .nojekyll | sort | sed 's|^\./|  |')
+(cd "$out" && find . -type f | LC_ALL=C sort | sed 's|^\./|  |')

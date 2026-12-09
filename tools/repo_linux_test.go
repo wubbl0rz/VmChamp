@@ -120,12 +120,14 @@ func newRepoBox(t *testing.T) *repoBox {
 		"VMCHAMP_REPO_KEYDIR="+b.keydir)
 	var pubKey string
 	b.fpr, pubKey, b.secret = gpgKey(t, "vmchamp repo test key")
-	script, err := os.ReadFile("repo.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
 	r := b.repo
-	write(t, filepath.Join(r, "tools/repo.sh"), string(script), 0o755)
+	for _, f := range []string{"repo.sh", "repo-site.sh", "pages-check.sh"} {
+		script, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(r, "tools", f), string(script), 0o755)
+	}
 	write(t, filepath.Join(r, "tools/repo-key.pub.asc"), pubKey, 0o644)
 	write(t, filepath.Join(r, ".gitignore"), "build/\n", 0o644)
 	runIn(t, r, b.env, "git", "init", "-q")
@@ -144,6 +146,10 @@ func (b *repoBox) release(t *testing.T, v string, local bool, key *minisign.Secr
 	write(t, filepath.Join(stage, "vmchamp"), "#!/bin/sh\necho \"vmchamp "+v+"\"\n", 0o755)
 	for _, f := range []string{"vmchamp.bash", "_vmchamp", "vmchamp.fish", "LICENSE", "THIRD-PARTY.md", "THIRD-PARTY-GO.txt"} {
 		write(t, filepath.Join(stage, f), f+"\n", 0o644)
+	}
+	// The man pages, as the stage packages has them (gzip -n).
+	for _, f := range []string{"man/man1/vmchamp.1.gz", "man/man7/vmchamp-guide.7.gz"} {
+		write(t, filepath.Join(stage, f), "\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\x03\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00", 0o644)
 	}
 	if bin := b.bins[v]; bin != "" {
 		// As the release Dockerfile's stage packages stages it.
@@ -368,7 +374,7 @@ func TestRepoPreflight(t *testing.T) {
 	out, err = b.run(t, nil, "--fetch", "--keep", "x")
 	mustFail(t, out, err, "--keep takes a number")
 	out, err = b.run(t, nil)
-	mustFail(t, out, err, "--fetch or --sign?")
+	mustFail(t, out, err, "--fetch, --sign or --pack?")
 }
 
 // --sign outside the signing container names it.
