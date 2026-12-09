@@ -666,3 +666,65 @@ func TestStartDiskPhases(t *testing.T) {
 		t.Errorf("phases %q, want %q", phases.String(), want)
 	}
 }
+
+// The setup form's buttons follow the offer: Save and start (chosen
+// first) where a start is offered, Save and restart (Save chosen first)
+// where a restart is, Save alone otherwise.
+func TestOfferButtons(t *testing.T) {
+	labels := func(bs []ui.Button) (ls []string, first string) {
+		for _, b := range bs {
+			ls = append(ls, b.Label)
+			if b.First {
+				first = b.Label
+			}
+		}
+		return ls, first
+	}
+	for _, c := range []struct {
+		o       offer
+		want    []string
+		first   string
+		choices []formChoice
+	}{
+		{offerStart, []string{"Save and start", "Save"}, "Save and start", []formChoice{choiceStart, choiceSave}},
+		{offerRestart, []string{"Save and restart", "Save"}, "Save", []formChoice{choiceRestart, choiceSave}},
+		{offerRecreate, []string{"Save"}, "", []formChoice{choiceSave}},
+		{offerNone, []string{"Save"}, "", []formChoice{choiceSave}},
+	} {
+		bs, cs := offerButtons(c.o, "cpus 2 → 4")
+		if ls, first := labels(bs); !slices.Equal(ls, c.want) || first != c.first || !slices.Equal(cs, c.choices) {
+			t.Errorf("offer %d: %q (first %q), %v", c.o, ls, first, cs)
+		}
+	}
+	if bs, _ := offerButtons(offerRestart, "cpus 2 → 4"); !strings.Contains(bs[0].Does, "cpus 2 → 4") {
+		t.Errorf("restart does %q", bs[0].Does)
+	}
+}
+
+// The form's button answers the start and restart setup offers: Save
+// and start starts, Save does not, nothing is asked; without the form,
+// and for a recreate, setup asks.
+func TestAcceptOffer(t *testing.T) {
+	for _, c := range []struct {
+		o      offer
+		c      formChoice
+		answer bool
+		want   bool
+		asked  bool
+	}{
+		{offerStart, choiceStart, false, true, false},
+		{offerStart, choiceSave, true, false, false},
+		{offerRestart, choiceRestart, false, true, false},
+		{offerRestart, choiceSave, true, false, false},
+		{offerStart, choiceAsk, true, true, true},
+		{offerStart, choiceAsk, false, false, true},
+		{offerRestart, choiceAsk, true, true, true},
+		{offerRecreate, choiceSave, true, true, true},
+	} {
+		asked := false
+		ok, err := acceptOffer(c.o, c.c, func() (bool, error) { asked = true; return c.answer, nil })
+		if ok != c.want || asked != c.asked || err != nil {
+			t.Errorf("offer %d, choice %d: %v, asked %v, %v; want %v, asked %v", c.o, c.c, ok, asked, err, c.want, c.asked)
+		}
+	}
+}

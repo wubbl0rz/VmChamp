@@ -108,9 +108,6 @@ func TestSizeNotes(t *testing.T) {
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%d CPUs, %d MiB: %q, want %q", tc.h.CPUs, tc.h.MemMiB, got, tc.want)
 		}
-		if !strings.Contains(r.Help, "advanced") {
-			t.Errorf("help %q", r.Help)
-		}
 	}
 }
 
@@ -203,12 +200,12 @@ func TestRowNotes(t *testing.T) {
 		all = append(append(all, r), r.Sub...)
 	}
 	for _, r := range all {
-		help := r.Help
-		if r.HelpFn != nil {
-			help = r.HelpFn()
+		// What a row takes typed is one short line; a row without typing has none.
+		if n := len([]rune(r.TypeHelp)); n > 95 {
+			t.Errorf("%s: help of %d runes: %q", r.Label, n, r.TypeHelp)
 		}
-		if n := len([]rune(help)); n > 95 {
-			t.Errorf("%s: help of %d runes: %q", r.Label, n, help)
+		if (r.Set == nil) != (r.TypeHelp == "") {
+			t.Errorf("%s: Set %v, TypeHelp %q", r.Label, r.Set != nil, r.TypeHelp)
 		}
 	}
 }
@@ -561,8 +558,8 @@ func TestBackendRowNoVMs(t *testing.T) {
 	}
 	h := Host{CPUs: 4, Engine: true, NoVMs: "no /dev/kvm"}
 	s := Proposal(Defaults(h), h)
-	if r := rowNamed(Rows(&s, h), "backend"); !strings.Contains(r.Help, "(no /dev/kvm)") {
-		t.Errorf("help %q", r.Help)
+	if r := rowNamed(Rows(&s, h), "backend"); !strings.Contains(r.Note(), "(no /dev/kvm)") {
+		t.Errorf("note %q", r.Note())
 	}
 }
 
@@ -642,9 +639,6 @@ func TestAdvancedRows(t *testing.T) {
 	if got, want := labels(adv.Sub), []string{"cpus", "memory", "disk", "git", "ssh_agent", "nested", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
 		t.Errorf("vm: advanced %q, want %q", got, want)
 	}
-	if !strings.Contains(adv.HelpFn(), "cpus, memory, disk, git, ssh_agent, nested, clone, clipboard, notify") {
-		t.Errorf("vm: advanced help %q", adv.HelpFn())
-	}
 	if err := rowNamed(rows, "backend").Set("container"); err != nil {
 		t.Fatal(err)
 	}
@@ -653,9 +647,6 @@ func TestAdvancedRows(t *testing.T) {
 	}
 	if got, want := labels(adv.Sub), []string{"git", "ssh_agent", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
 		t.Errorf("container: advanced %q, want %q", got, want)
-	}
-	if strings.Contains(adv.HelpFn(), "nested") {
-		t.Errorf("container: advanced help %q", adv.HelpFn())
 	}
 }
 

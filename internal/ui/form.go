@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,10 +27,10 @@ type Row struct {
 	// the notes' column fits them all, so it stays where it is while a
 	// value changes. nil: Value alone.
 	Values func() []string
-	// Help is one line below the rows while the row is chosen: what the
-	// row is for. A narrow terminal cuts it.
-	Help   string
-	HelpFn func() string // Help computed when shown; takes the place of Help
+	// TypeHelp says, below the rows while a value is typed on the row,
+	// what it takes: "256 MiB to 28 GiB, as 8 GiB or 512 MiB". A narrow
+	// terminal cuts it.
+	TypeHelp string
 	// Move changes the value with ← (-1), → (+1) and space (0), stopping
 	// at the ends; on a yes/no row space toggles, elsewhere it is →.
 	// nil: no choice.
@@ -43,11 +44,11 @@ type Row struct {
 	// Hidden leaves the row out while true (another row makes it moot).
 	Hidden func() bool
 	// Locked, while it returns a reason, dims the row and shows the reason
-	// instead of Note; ←→ and space bring the reason up as the help line
-	// for a while, typing does nothing, ↑↓ still stop for Help.
+	// instead of Note; ←→ and space bring the reason up below the rows
+	// for a while, typing does nothing, ↑↓ still stop on it.
 	Locked func() string
-	// Sub makes the row open a menu of its own rows (the features): → or
-	// space opens it, Enter or Esc goes back. Move is unused; Value and
+	// Sub makes the row open a menu of its own rows (the features): Enter,
+	// → or space opens it, Enter or Esc goes back. Move is unused; Value and
 	// Note summarise Sub; Set takes what is typed on the row itself.
 	Sub []Row
 	// Heading makes the row a heading in a Sub, never chosen.
@@ -64,22 +65,40 @@ func (r *Row) locked() string {
 	return r.Locked()
 }
 
+// Button is one of the buttons below a Form's rows.
+type Button struct {
+	Label string // shown as [ Label ]
+	// Does says on the keys line what Enter on it does: "saves and
+	// starts it".
+	Does string
+	// First makes it the button chosen when ↓ reaches the buttons; none
+	// First: the first.
+	First bool
+}
+
+// saveButton is a Form's button without others.
+var saveButton = []Button{{Label: "Save", Does: "saves"}}
+
 // ErrCancelled is Form's error when Esc or Ctrl+C cancels it.
 var ErrCancelled = errors.New("cancelled")
 
 // flashFor is how long a locked row's reason stands as the help line.
 const flashFor = 2 * time.Second
 
-// Form shows title (bold) and rows on w, a terminal, and lets them change
-// until Enter: ↑↓ choose, ←→ change, typing sets a value (Esc drops it),
-// → opens a Sub. The title and the final rows stay on w. Esc on the
-// form's own rows or Ctrl+C (ctx done) erases it all and returns
-// ErrCancelled. Keys come from r's buffer first, then from stdin.
-func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows []Row) error {
+// Form shows title (bold), rows and buttons below them on w, a
+// terminal, and lets the rows change until Enter on a button: ↑↓ choose,
+// ←→ change, typing sets a value (Esc drops it), Enter or → opens a Sub,
+// Enter elsewhere goes to the next row, ↓ from the last to the buttons.
+// buttons are asked anew at every frame (the rows may change them); nil:
+// one Save. Form returns the index of the button pressed; the title and
+// the final rows stay on w. Esc on the form's own rows or Ctrl+C (ctx
+// done) erases it all and returns ErrCancelled. Keys come from r's
+// buffer first, then from stdin.
+func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows []Row, buttons func() []Button) (int, error) {
 	fd := int(os.Stdin.Fd())
 	old, err := unix.IoctlGetTermios(fd, getTermios)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	raw := *old
 	// ISIG stays: Ctrl+C is main's signal, as with every question.
@@ -87,7 +106,7 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 	// A read gives up after 0.1 s, so that a Ctrl+C (ctx) is seen.
 	raw.Cc[unix.VMIN], raw.Cc[unix.VTIME] = 0, 1
 	if err := unix.IoctlSetTermios(fd, setTermios, &raw); err != nil {
-		return err
+		return 0, err
 	}
 	defer unix.IoctlSetTermios(fd, setTermios, old)
 	fmt.Fprint(w, "\033[?25l")
@@ -95,6 +114,9 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 
 	f := newForm(rows)
 	f.title = title
+	if buttons != nil {
+		f.buttons = buttons
+	}
 	drawn := 0
 	draw := func(lines []string) {
 		if drawn > 1 {
@@ -111,11 +133,11 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 		if r.Buffered() > 0 {
 			n, _ = r.Read(buf[:min(len(buf), r.Buffered())])
 		} else if n, err = unix.Read(fd, buf); err != nil && err != unix.EINTR {
-			return err
+			return 0, err
 		}
 		if ctx.Err() != nil {
 			draw(nil)
-			return ErrCancelled
+			return 0, ErrCancelled
 		}
 		if n <= 0 {
 			if f.flash != "" && time.Since(f.flashAt) > flashFor {
@@ -128,11 +150,11 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 			if f.key(k) {
 				if f.cancelled {
 					draw(nil)
-					return ErrCancelled
+					return 0, ErrCancelled
 				}
 				draw(f.frame(true))
 				fmt.Fprintln(w)
-				return nil
+				return f.btn, nil
 			}
 		}
 		f.height = height() // the terminal may have changed its size
@@ -162,14 +184,15 @@ func (m *menu) choosable(i int) bool {
 }
 
 // step chooses the next row d (±1) away that can be chosen, if there is
-// one.
-func (m *menu) step(d int) {
+// one; false: there is none.
+func (m *menu) step(d int) bool {
 	for i := m.sel + d; i >= 0 && i < len(m.rows); i += d {
 		if m.choosable(i) {
 			m.sel = i
-			return
+			return true
 		}
 	}
+	return false
 }
 
 type form struct {
@@ -186,9 +209,44 @@ type form struct {
 	flash     string
 	flashAt   time.Time
 	cancelled bool // Esc or Ctrl+C ended the form: nothing stays
+	buttons   func() []Button
+	onButtons bool // a button is chosen, not a row
+	btn       int  // the chosen button; the pressed one once Enter ends the form
 }
 
-func newForm(rows []Row) *form { return &form{main: newMenu(rows)} }
+func newForm(rows []Row) *form {
+	return &form{main: newMenu(rows), buttons: func() []Button { return saveButton }}
+}
+
+// toButtons chooses the First button.
+func (f *form) toButtons() {
+	f.onButtons, f.btn = true, max(slices.IndexFunc(f.buttons(), func(b Button) bool { return b.First }), 0)
+}
+
+// buttonKey handles k while a button is chosen: ←→ (Tab, Shift+Tab)
+// choose another, ↑ (Shift+Tab on the first) goes back to the rows, Enter
+// presses it (true), Esc cancels.
+func (f *form) buttonKey(k string) bool {
+	n := len(f.buttons())
+	f.btn = min(f.btn, n-1) // the rows may have changed them
+	switch k {
+	case "left", "btab":
+		if f.btn == 0 && k == "btab" {
+			f.onButtons = false
+		}
+		f.btn = max(f.btn-1, 0)
+	case "right", "tab":
+		f.btn = min(f.btn+1, n-1)
+	case "up":
+		f.onButtons = false
+	case "enter":
+		return true
+	case "esc":
+		f.cancelled = true
+		return true
+	}
+	return false
+}
 
 // cur is the menu on screen.
 func (f *form) cur() *menu {
@@ -198,9 +256,18 @@ func (f *form) cur() *menu {
 	return f.main
 }
 
-// key handles one of keys' keys; true when Enter ends the form, or Esc
-// (cancelled).
+// key handles one of keys' keys; true when Enter on a button ends the
+// form, or Esc (cancelled).
 func (f *form) key(k string) bool {
+	if f.onButtons {
+		return f.buttonKey(k)
+	}
+	switch k {
+	case "tab":
+		k = "down"
+	case "btab":
+		k = "up"
+	}
 	m := f.cur()
 	r := &m.rows[m.sel]
 	f.flash = ""
@@ -218,21 +285,25 @@ func (f *form) key(k string) bool {
 					f.err = "" // in a Sub the next Enter goes back
 					return false
 				}
-				k = "down" // a value typed: on to the next row, the next Enter saves
+				k = "down" // a value typed: on to the next row
 			}
 		} else if k == "enter" {
-			if f.sub != nil {
+			switch {
+			case f.sub != nil:
 				f.sub, f.err = nil, ""
 				return false
+			case r.Sub != nil && r.locked() == "":
+				f.sub, f.err = newMenu(r.Sub), ""
+				return false
 			}
-			return true
+			k = "down" // on to the next row, from the last to the buttons
 		}
 		f.err = ""
-		d := 1
 		if k == "up" {
-			d = -1
+			m.step(-1)
+		} else if !m.step(1) && f.sub == nil {
+			f.toButtons()
 		}
-		m.step(d)
 	case "left", "right", " ":
 		switch {
 		case f.typing && k == " ":
@@ -317,8 +388,8 @@ func (f *form) frame(final bool) []string {
 			lines = append(lines, "    "+paint(bold, Cut(r.Heading, wd-4)))
 			continue
 		}
-		chosen := i == m.sel && !final
-		if chosen {
+		chosen := i == m.sel && !final && !f.onButtons
+		if i == m.sel {
 			selLine = len(lines)
 		}
 		v, mark, why, more := r.Value(), " ", r.locked(), ""
@@ -379,22 +450,28 @@ func (f *form) frame(final bool) []string {
 	if final {
 		return append(head, lines...)
 	}
-	foot := []string{""}
-	if f.err != "" {
-		for _, l := range wrap("error: "+f.err, wd-4) {
+	foot := []string{"", f.buttonLine(sub, wd), ""}
+	// One line below, always, blank unless it says why a row is locked,
+	// what was wrong with a typed value, or what the row takes while
+	// typing: the rows above never move.
+	r := &m.rows[m.sel]
+	switch {
+	case f.flash != "":
+		foot = append(foot, "    "+paint(yellow, Cut("locked: "+f.flash, wd-4)))
+	case f.err != "":
+		e := "error: " + f.err
+		if f.typing && r.TypeHelp != "" {
+			e += " · " + r.TypeHelp
+		}
+		for _, l := range wrap(e, wd-4) {
 			foot = append(foot, "    "+paint(red, l))
 		}
+	case f.typing:
+		foot = append(foot, "    "+Cut(strings.Join(strings.Fields(r.TypeHelp), " "), wd-4))
+	default:
+		foot = append(foot, "")
 	}
-	// One line of help, always: the rows above never move.
-	help := m.rows[m.sel].Help
-	if f := m.rows[m.sel].HelpFn; f != nil {
-		help = f()
-	}
-	help = Cut(strings.Join(strings.Fields(help), " "), wd-4)
-	if f.flash != "" {
-		help = paint(yellow, Cut("locked: "+f.flash, wd-4))
-	}
-	foot = append(foot, "    "+help, "")
+	foot = append(foot, "")
 	// As many rows as fit on the terminal with the rest, the chosen one
 	// among them; a line stays free, or the terminal scrolls.
 	scroll := ""
@@ -414,28 +491,72 @@ func (f *form) frame(final bool) []string {
 		lines = lines[m.top : m.top+room]
 	}
 	lines = append(append(head, lines...), foot...)
-	return append(lines, paint(dim, f.keyHint(scroll, wd)))
+	hint := paint(dim, f.keyHint(scroll, wd))
+	if color {
+		// Typing is easily missed: its hint stands out.
+		hint = strings.Replace(hint, typeHint, reset+paint(cyan, typeHint)+dim, 1)
+	}
+	return append(lines, hint)
 }
 
+// typeHint is the keys line's part that says a row takes typing.
+const typeHint = "type a value"
+
+// buttonLine is the line of the buttons, the chosen one marked and
+// reversed while chosen; blank in a Sub (sub), which they are not of.
+func (f *form) buttonLine(sub bool, wd int) string {
+	if sub {
+		return ""
+	}
+	bs := f.buttons()
+	f.btn = min(f.btn, len(bs)-1)
+	l, n := "  ", 2
+	for i, b := range bs {
+		label := "[ " + b.Label + " ]"
+		if n += 2 + utf8.RuneCountInString(label) + 1; n > wd {
+			break
+		}
+		if f.onButtons && i == f.btn {
+			l += Key("›") + " " + paint(reverseVideo+bold+cyan, label) + " "
+		} else {
+			l += "  " + label + " "
+		}
+	}
+	return strings.TrimRight(l, " ")
+}
+
+// reverseVideo swaps a text's colour and background.
+const reverseVideo = "\033[7m"
+
 // keyHint is the line of keys below the form, after scroll ("↑2 more · "),
-// in wd columns: the whole hint if it fits, else a short one with what
-// ends the form or the Sub.
+// in wd columns: the whole hint if it fits, else a shorter one with what
+// Enter does and what ends the form or the Sub. On a row that takes
+// typing it says so (typeHint).
 func (f *form) keyHint(scroll string, wd int) string {
 	m := f.cur()
 	r := &m.rows[m.sel]
-	full, mid, short := "↑↓ choose · ←→ change · or type a value · Enter saves · Esc cancels", "↑↓ choose · ←→ change · Enter saves · Esc cancels", "Enter saves · Esc cancels"
+	typed := ""
+	if r.Set != nil && r.locked() == "" {
+		typed = " · " + typeHint
+	}
+	change := typed
+	if r.Move != nil && r.locked() == "" {
+		change = " · ←→ change" + typed
+	}
+	var full, mid, short string
 	switch {
+	case f.onButtons:
+		bs := f.buttons()
+		does := "Enter " + bs[min(f.btn, len(bs)-1)].Does
+		full, mid, short = "←→ choose · "+does+" · ↑ back · Esc cancels", "←→ choose · "+does+" · Esc cancels", "←→ choose · Enter · Esc cancels"
 	case f.typing:
 		full, mid, short = "Enter takes it · Esc drops it · ↑↓ choose", "Enter takes it · Esc drops it", "Enter takes it · Esc drops it"
 	case f.sub != nil:
-		full, mid, short = "↑↓ choose · ←→ change · or type a value · Enter or Esc back · Ctrl+C cancels", "↑↓ choose · ←→ change · Enter or Esc back", "Enter/Esc back"
-		if r.Set == nil {
-			full = "↑↓ choose · ←→ change · Enter or Esc back · Ctrl+C cancels"
-		}
-	case r.Sub != nil && r.Set != nil:
-		full, mid = "↑↓ choose · → opens · or type a value · Enter saves · Esc cancels", "↑↓ choose · → opens · Enter saves · Esc cancels"
+		full, mid, short = "↑↓ choose"+change+" · Enter or Esc back · Ctrl+C cancels", "↑↓ choose"+change+" · Enter or Esc back", "Enter/Esc back"
 	case r.Sub != nil:
-		full, mid = "↑↓ choose · → opens · Enter saves · Esc cancels", "↑↓ choose · → opens · Enter saves · Esc cancels"
+		full, mid, short = "↑↓ choose · Enter opens"+typed+" · Esc cancels", "↑↓ choose · Enter opens · Esc cancels", "Enter opens · Esc cancels"
+	default:
+		full, mid, short = "↑↓ choose"+change+" · Enter next · Esc cancels", "↑↓ choose"+change+" · Enter next", "Enter next · Esc cancels"
 	}
 	for _, k := range []string{full, mid, short} {
 		if l := "    " + scroll + k; utf8.RuneCountInString(l) <= wd {
@@ -445,8 +566,9 @@ func (f *form) keyHint(scroll string, wd int) string {
 	return Cut("  "+scroll+short, wd)
 }
 
-// keys reads the keys in b: "up", "down", "left", "right" (other escape
-// sequences are dropped), "enter", "back", "esc", or a typed character.
+// keys reads the keys in b: "up", "down", "left", "right", "btab"
+// (Shift+Tab; other escape sequences are dropped), "enter", "tab",
+// "back", "esc", or a typed character.
 func keys(b []byte) []string {
 	var ks []string
 	for len(b) > 0 {
@@ -456,7 +578,7 @@ func keys(b []byte) []string {
 			for i < len(b)-1 && (b[i] < 0x40 || b[i] > 0x7e) {
 				i++
 			}
-			if k, ok := map[byte]string{'A': "up", 'B': "down", 'C': "right", 'D': "left"}[b[i]]; ok {
+			if k, ok := map[byte]string{'A': "up", 'B': "down", 'C': "right", 'D': "left", 'Z': "btab"}[b[i]]; ok {
 				ks = append(ks, k)
 			}
 			b = b[i+1:]
@@ -466,7 +588,7 @@ func keys(b []byte) []string {
 		case c == '\r' || c == '\n':
 			ks, b = append(ks, "enter"), b[1:]
 		case c == '\t':
-			ks, b = append(ks, "down"), b[1:]
+			ks, b = append(ks, "tab"), b[1:]
 		case c == 127 || c == 8:
 			ks, b = append(ks, "back"), b[1:]
 		case c < 32:

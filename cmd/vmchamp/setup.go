@@ -58,7 +58,37 @@ func setup(ctx context.Context, args []string) error {
 			ui.Warn(os.Stdout, "the saved settings do not fit this host: %s", strings.Join(notes, ", "))
 		}
 	}
-	s, err := runSetup(ctx, p, cur, pairs)
+	noMachines := !engine.CanQEMU() && !engine.HasEngine()
+	// The form's buttons offer what setupOffer would (a restart only
+	// for what a live switch cannot do); the machine is looked up once.
+	var found struct {
+		m    *engine.Machine
+		err  error
+		done bool
+	}
+	find := func() (*engine.Machine, error) {
+		if !found.done {
+			found.m, found.err = ownVM(ctx, p, io.Discard)
+			found.done = true
+		}
+		return found.m, found.err
+	}
+	formOffer := func(s *settings.Settings) (offer, string) {
+		diff := func(m *engine.Machine) ([]string, resize) {
+			why, rs, err := machineDiff(p, s, m)
+			if err != nil {
+				return nil, resize{}
+			}
+			return why, rs.restarts(m)
+		}
+		o, m, _ := setupOffer(cur, s, noMachines, find, diff)
+		if o == offerRestart {
+			_, rs := diff(m)
+			return o, rs.String()
+		}
+		return o, ""
+	}
+	s, choice, err := runSetup(ctx, p, cur, pairs, formOffer)
 	if err != nil {
 		return err
 	}
@@ -99,7 +129,6 @@ func setup(ctx context.Context, args []string) error {
 			return startArgs(ctx, args, true)
 		}
 	}
-	noMachines := !engine.CanQEMU() && !engine.HasEngine()
 	if !noMachines {
 		applied, err := setupNetworkNow(ctx, termOut(), p, s)
 		if err != nil {
@@ -128,9 +157,11 @@ func setup(ctx context.Context, args []string) error {
 	}
 	switch o {
 	case offerRestart:
-		_, rs := diff(m)
-		q := fmt.Sprintf("%s runs. Restart it now for %s? What runs in it stops; its files all stay", p.Name, rs)
-		ok, err := ui.Confirm(ctx, stdin, os.Stdout, q, false)
+		ok, err := acceptOffer(o, choice, func() (bool, error) {
+			_, rs := diff(m)
+			q := fmt.Sprintf("%s runs. Restart it now for %s? What runs in it stops; its files all stay", p.Name, rs)
+			return ui.Confirm(ctx, stdin, os.Stdout, q, false)
+		})
 		if err != nil {
 			return err
 		}
@@ -167,8 +198,10 @@ func setup(ctx context.Context, args []string) error {
 			return startArgs(ctx, args, true)
 		}
 	case offerStart:
-		q := fmt.Sprintf("%s has no machine yet. Start it now?", p.Name)
-		ok, err := ui.Confirm(ctx, stdin, os.Stdout, q, true)
+		ok, err := acceptOffer(o, choice, func() (bool, error) {
+			q := fmt.Sprintf("%s has no machine yet. Start it now?", p.Name)
+			return ui.Confirm(ctx, stdin, os.Stdout, q, true)
+		})
 		if err != nil {
 			return err
 		}
@@ -286,6 +319,54 @@ const (
 	offerRestart        // restart the running machine: it only has new sizes
 )
 
+// formChoice is what the setup form's button pressed asks for besides
+// saving.
+type formChoice int
+
+const (
+	choiceAsk     formChoice = iota // no form: setup asks what it offers
+	choiceSave                      // Save: nothing more
+	choiceStart                     // Save and start
+	choiceRestart                   // Save and restart
+)
+
+// offerButtons are the setup form's buttons for offer o, and what each
+// asks for; what (offerRestart) is what a restart changes, "cpus 2 → 4".
+// A recreate gets no button: setup asks after saving, naming what is
+// lost.
+func offerButtons(o offer, what string) ([]ui.Button, []formChoice) {
+	save := ui.Button{Label: "Save", Does: "saves"}
+	switch o {
+	case offerStart:
+		return []ui.Button{{Label: "Save and start", Does: "saves and starts it", First: true}, save},
+			[]formChoice{choiceStart, choiceSave}
+	case offerRestart:
+		does := "saves and restarts it"
+		if what != "" {
+			does += " for " + what
+		}
+		save.First = true // a restart stops what runs: not by Enter after Enter
+		return []ui.Button{{Label: "Save and restart", Does: does + "; what runs in it stops"}, save},
+			[]formChoice{choiceRestart, choiceSave}
+	}
+	return []ui.Button{save}, []formChoice{choiceSave}
+}
+
+// acceptOffer tells whether setup does what it offers (o): the form's
+// button answered for a start or a restart (c); without the form
+// (choiceAsk), and for what has no button, ask asks.
+func acceptOffer(o offer, c formChoice, ask func() (bool, error)) (bool, error) {
+	switch {
+	case c == choiceAsk:
+		return ask()
+	case o == offerStart:
+		return c == choiceStart, nil
+	case o == offerRestart:
+		return c == choiceRestart, nil
+	}
+	return ask()
+}
+
 // setupOffer picks what setup offers after saving s (cur: the settings
 // before, nil if none): start if there is no machine; recreate a running
 // one whose Linux, backend or sudo changed, since start never replaces a
@@ -338,7 +419,8 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		// No defaults: backend, network, ... are the user's choice.
 		return nil, noSettingsError(p)
 	}
-	return runSetup(ctx, p, nil, nil)
+	s, _, err = runSetup(ctx, p, nil, nil, nil)
+	return s, err
 }
 
 // setupNeedsTerminal is setup's error without a terminal: settings then
@@ -370,7 +452,8 @@ func outOfRange(p *project.Project, notes []string) string {
 // saves them. It also asks the name (sets p.Name) unless nameFixed. pairs
 // (KEY=VALUE) are set on the proposal without asking; otherwise it needs
 // a terminal.
-func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, pairs []string) (*settings.Settings, error) {
+func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, pairs []string, formOffer func(*settings.Settings) (offer, string)) (*settings.Settings, formChoice, error) {
+	choice := choiceAsk
 	h := settings.DetectHost()
 	h.Git = isGitRepo(p.Dir)
 	propose := settings.Defaults(h)
@@ -384,7 +467,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 	s := propose
 	ms, err, cerr := installedMachines(ctx)
 	if err != nil {
-		return nil, err
+		return nil, choiceAsk, err
 	}
 	if cerr == nil {
 		// The engine's caps decide what fits a container there and the sudo help.
@@ -405,14 +488,27 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 	if pairs != nil {
 		s = settings.Proposal(propose, h)
 		if name, err = setPairs(&s, h, pairs, name, fixed, taken); err != nil {
-			return nil, err
+			return nil, choiceAsk, err
 		}
 		p.Name = name
 	} else if ui.Live() {
 		s = settings.Proposal(propose, h)
-		if name, err = setupForm(ctx, &s, h, name, fixed, taken, cur != nil); err != nil {
-			return nil, err
+		// The buttons follow the rows: a new size may make a restart.
+		var choices []formChoice
+		buttons := func() []ui.Button {
+			o, what := offerNone, ""
+			if formOffer != nil {
+				o, what = formOffer(&s)
+			}
+			var bs []ui.Button
+			bs, choices = offerButtons(o, what)
+			return bs
 		}
+		var pressed int
+		if name, pressed, err = setupForm(ctx, &s, h, name, fixed, taken, cur != nil, buttons); err != nil {
+			return nil, choiceAsk, err
+		}
+		choice = choices[min(pressed, len(choices)-1)]
 		p.Name = name
 	} else {
 		fixedName := func() {
@@ -437,26 +533,26 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 			showSettings(os.Stdout, &s, p, true, netd.Network{})
 			ok, err := ui.Confirm(ctx, stdin, os.Stdout, "use these settings?", true)
 			if err != nil {
-				return nil, err
+				return nil, choiceAsk, err
 			}
 			edit = !ok
 		}
 		if edit && !fixed {
 			if name, err = askName(ctx, name, taken); err != nil {
-				return nil, err
+				return nil, choiceAsk, err
 			}
 		}
 		p.Name = name
 		if edit {
 			if s, err = settings.Ask(ctx, stdin, os.Stdout, propose, h); err != nil {
-				return nil, err
+				return nil, choiceAsk, err
 			}
 		}
 	}
 	s.Name = p.Name
 	path, err := p.SettingsFile()
 	if err != nil {
-		return nil, err
+		return nil, choiceAsk, err
 	}
 	where := settingsWhere(p)
 	// Only container backends keep an engine; if none answered, recordEngine or start sets it.
@@ -467,20 +563,20 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		s.Clone = false // the form locks it
 	}
 	if err := s.SaveMisfit(h); err != nil {
-		return nil, err // the form and the questions refuse it already
+		return nil, choiceAsk, err // the form and the questions refuse it already
 	}
 	if err := s.Save(path, where); err != nil {
-		return nil, err
+		return nil, choiceAsk, err
 	}
 	if err := recordEngine(ctx, p, &s, path, where); err != nil {
-		return nil, err
+		return nil, choiceAsk, err
 	}
 	if pairs == nil {
 		// Before any question that follows: saying no there keeps them.
 		home, _ := os.UserHomeDir()
 		fmt.Printf("%s  settings saved %s\n", ui.Bold(p.Name), ui.Dim(tildeHome(path, home)))
 	}
-	return &s, nil
+	return &s, choice, nil
 }
 
 // settingsWhere names p in its settings file's comment (settings.Format).
@@ -612,17 +708,18 @@ func checkName(a string, taken func(string) string) error {
 }
 
 // setupForm is the terminal setup dialog: name and settings as one
-// ui.Form. edit: s was saved before.
-func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, name string, fixed bool, taken func(string) string, edit bool) (string, error) {
+// ui.Form with buttons; pressed is the button's index. edit: s was saved
+// before.
+func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, name string, fixed bool, taken func(string) string, edit bool, buttons func() []ui.Button) (_ string, pressed int, _ error) {
 	title := "proposed settings"
 	if edit {
 		title = "settings"
 	}
-	row := ui.Row{Label: "name", Value: func() string { return name }, Help: "the machine's name and its ssh host NAME.vmchamp: a-z, 0-9, - and _"}
+	row := ui.Row{Label: "name", Value: func() string { return name }}
 	if fixed {
 		row.Note = func() string { return "fixed while the machine exists" }
-		row.Help = "the name stays while there is a machine of it (a scratch machine: settings): vmchamp rm first to rename it"
 	} else {
+		row.TypeHelp = "a-z, 0-9, - and _, at most 32: also its ssh host NAME.vmchamp"
 		row.Set = func(a string) error {
 			if err := checkName(a, taken); err != nil {
 				return err
@@ -631,12 +728,12 @@ func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, name 
 			return nil
 		}
 	}
-	err := ui.Form(ctx, stdin, os.Stdout, title, append([]ui.Row{row}, settings.Rows(s, h)...))
+	pressed, err := ui.Form(ctx, stdin, os.Stdout, title, append([]ui.Row{row}, settings.Rows(s, h)...), buttons)
 	if errors.Is(err, ui.ErrCancelled) {
 		// Quietly: cancelling is no error; main exits 130 as on Ctrl+C.
 		fmt.Println(ui.Dim("cancelled, nothing saved"))
 	}
-	return name, err
+	return name, pressed, err
 }
 
 // showSettings prints s as KV lines. gnet (the machine's netd network) is
