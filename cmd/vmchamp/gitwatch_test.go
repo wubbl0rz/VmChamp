@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wubbl0rz/VmChamp/internal/bridge"
 	"github.com/wubbl0rz/VmChamp/internal/hostgit"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
@@ -73,37 +74,102 @@ func TestGitNoticeBody(t *testing.T) {
 	}
 }
 
-// At most one notice per gitNoticeEvery; what comes meanwhile is merged
-// into the next.
+// hookEntries are scan entries of hooks, name:hash.
+func hookEntries(hs ...string) []hostgit.Entry {
+	var es []hostgit.Entry
+	for _, h := range hs {
+		name, hash, _ := strings.Cut(h, ":")
+		es = append(es, hostgit.Entry{File: ".git/hooks/" + name, Hash: hash})
+	}
+	return es
+}
+
+// runNotices runs gitNotices on a record at a temp path holding base; it
+// ends with the test.
+func runNotices(t *testing.T, n *notices, base []hostgit.Entry, notice func(string, string) (string, string)) (chan []hostgit.Entry, string, context.CancelFunc) {
+	path := filepath.Join(t.TempDir(), "seen")
+	if err := os.WriteFile(path, hostgit.SeenData(base), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scans := make(chan []hostgit.Entry)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); gitNotices(ctx, "app", path, scans, notice, n.say) }()
+	stop := func() { cancel(); <-done }
+	t.Cleanup(stop)
+	return scans, path, stop
+}
+
+// At most one notice per gitNoticeEvery; the next one says all that is
+// new since the record, a hook new then changed still new.
 func TestGitNoticesRate(t *testing.T) {
 	old := gitNoticeEvery
 	gitNoticeEvery = 400 * time.Millisecond
 	t.Cleanup(func() { gitNoticeEvery = old })
 	n := &notices{}
-	news := make(chan []hostgit.Change)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { defer close(done); gitNotices(ctx, "app", news, n.notice, n.say) }()
-	defer func() { cancel(); <-done }()
-	hook := func(name string, isNew bool) []hostgit.Change {
-		return []hostgit.Change{{Entry: hostgit.Entry{File: ".git/hooks/" + name}, New: isNew}}
-	}
-	news <- hook("a", true)
+	scans, _, _ := runNotices(t, n, hookEntries("c:1"), n.notice)
+	scans <- hookEntries("a:1", "c:1")
 	waitUntil(t, "first notice", func() bool { return len(n.got()) == 1 })
-	news <- hook("b", true)
-	news <- hook("c", false)
-	news <- hook("b", false) // b stays new
+	scans <- hookEntries("a:1", "b:1", "c:1")
+	scans <- hookEntries("a:1", "b:2", "c:2")
 	time.Sleep(100 * time.Millisecond)
 	if len(n.got()) != 1 {
 		t.Fatalf("not rate limited: %q", n.got())
 	}
-	waitUntil(t, "merged notice", func() bool { return len(n.got()) == 2 })
+	waitUntil(t, "second notice", func() bool { return len(n.got()) == 2 })
 	if got := n.got()[1]; got != "app wrote .git/hooks/b (new), .git/hooks/c (changed)"+gitTail {
-		t.Errorf("merged: %q", got)
+		t.Errorf("second: %q", got)
 	}
 	if n.titles[0] != "vmchamp · app" || len(n.log) != 2 || !strings.Contains(n.log[0], "git: app wrote .git/hooks/a (new)") || !strings.HasSuffix(n.log[0], "notice: dbus") {
 		t.Errorf("title %q, log %q", n.titles, n.log)
 	}
+}
+
+// What waits for its notice when the bridge stops is not in the record,
+// so stop's check still says it (live run: core.fsmonitor written 2 s after
+// a hook, then vmchamp stop, was never told).
+func TestGitNoticesWaitingAtStop(t *testing.T) {
+	old := gitNoticeEvery
+	gitNoticeEvery = time.Hour
+	t.Cleanup(func() { gitNoticeEvery = old })
+	n := &notices{}
+	scans, path, stop := runNotices(t, n, nil, n.notice)
+	scans <- hookEntries("a:1")
+	waitUntil(t, "first notice", func() bool { return len(n.got()) == 1 })
+	scans <- hookEntries("a:1", "b:1")
+	time.Sleep(100 * time.Millisecond)
+	stop()
+	prev, _ := hostgit.LoadSeen(path)
+	ch := hostgit.Diff(prev, hookEntries("a:1", "b:1"))
+	if len(ch) != 1 || ch[0].File != ".git/hooks/b" {
+		t.Errorf("after stop the record leaves %v to tell, want b", ch)
+	}
+}
+
+// A notice nobody got (way none) leaves the record, and the same news is
+// not tried again for every rescan; news after it are.
+func TestGitNoticesUntold(t *testing.T) {
+	old := gitNoticeEvery
+	gitNoticeEvery = 0
+	t.Cleanup(func() { gitNoticeEvery = old })
+	n := &notices{}
+	none := func(title, body string) (string, string) {
+		n.notice(title, body)
+		return bridge.NoticeNone, "no bus"
+	}
+	scans, path, _ := runNotices(t, n, nil, none)
+	scans <- hookEntries("a:1")
+	scans <- hookEntries("a:1")
+	scans <- hookEntries("a:1")
+	time.Sleep(100 * time.Millisecond)
+	if got := n.got(); len(got) != 1 {
+		t.Errorf("tried %d times: %q", len(got), got)
+	}
+	if prev, _ := hostgit.LoadSeen(path); len(hostgit.Diff(prev, hookEntries("a:1"))) != 1 {
+		t.Error("an untold entry went into the record")
+	}
+	scans <- hookEntries("a:1", "b:1")
+	waitUntil(t, "news", func() bool { return len(n.got()) == 2 })
 }
 
 // The bridge's watch: a hook the machine writes is one notice at once
