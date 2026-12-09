@@ -120,8 +120,10 @@ func gitNotices(ctx context.Context, name, path string, scans <-chan []hostgit.E
 			way += " (" + why + ")"
 		}
 		say("git: %s; notice: %s", body, way)
-		if strings.HasPrefix(way, bridge.NoticeNone) {
-			// Not told: stop's check says it. Tried again only for news.
+		if !strings.HasPrefix(way, bridge.NoticeDBus) && !strings.HasPrefix(way, bridge.NoticePty) {
+			// Not told (nobody, notify no, over the rate limit): the
+			// next start's or stop's check says it. Tried again only
+			// for news.
 			untold = body
 			continue
 		}

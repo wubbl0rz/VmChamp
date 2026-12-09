@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -86,13 +87,21 @@ func TestHostFiles(t *testing.T) {
 		if out := m.start(t, startTimeout); hasWords(out, ".git/hooks") {
 			t.Errorf("start after git init (only samples): warned:\n%s", indent(out))
 		}
+		mark := m.bridgeMark()
 		m.sh(t, `printf '#!/bin/sh\necho planted\n' > /work/.git/hooks/pre-commit && chmod +x /work/.git/hooks/pre-commit`)
 		out, _ := m.run(t, cmdTimeout, "status")
 		if !hasWords(out, hook, hooks) {
 			t.Errorf("status does not warn of %s:\n%s", hook, indent(out))
 		}
-		if out := m.start(t, startTimeout); !hasTag(out, "warning") || !hasWords(out, hook, hooks) {
-			t.Errorf("start does not warn of %s:\n%s", hook, indent(out))
+		// The bridge's watch tells it at once where it can (a desktop, a
+		// login terminal on the host): then start is quiet; else start
+		// says it.
+		m.waitBridge(t, mark, 30*time.Second, `git: .*pre-commit.*; notice: `)
+		told := regexp.MustCompile(`git: .*pre-commit.*; notice: (dbus|pty)`).MatchString(m.bridgeSince(mark))
+		if out := m.start(t, startTimeout); told && hasWords(out, hook) {
+			t.Errorf("start warns of %s the bridge told already:\n%s", hook, indent(out))
+		} else if !told && (!hasTag(out, "warning") || !hasWords(out, hook, hooks)) {
+			t.Errorf("start does not warn of %s, which the bridge could not tell:\n%s", hook, indent(out))
 		}
 		// Said once: the next start and status are quiet.
 		if out := m.start(t, startTimeout); hasWords(out, hook) {

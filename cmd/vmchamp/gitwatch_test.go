@@ -152,24 +152,27 @@ func TestGitNoticesUntold(t *testing.T) {
 	old := gitNoticeEvery
 	gitNoticeEvery = 0
 	t.Cleanup(func() { gitNoticeEvery = old })
-	n := &notices{}
-	none := func(title, body string) (string, string) {
-		n.notice(title, body)
-		return bridge.NoticeNone, "no bus"
+	// Nobody to tell, notify no, over the rate limit: none told the user.
+	for _, way := range []string{bridge.NoticeNone, bridge.NoticeOff, bridge.NoticeDropped} {
+		n := &notices{}
+		untold := func(title, body string) (string, string) {
+			n.notice(title, body)
+			return way, ""
+		}
+		scans, path, _ := runNotices(t, n, nil, untold)
+		scans <- hookEntries("a:1")
+		scans <- hookEntries("a:1")
+		scans <- hookEntries("a:1")
+		time.Sleep(100 * time.Millisecond)
+		if got := n.got(); len(got) != 1 {
+			t.Errorf("%s: tried %d times: %q", way, len(got), got)
+		}
+		if prev, _ := hostgit.LoadSeen(path); len(hostgit.Diff(prev, hookEntries("a:1"))) != 1 {
+			t.Errorf("%s: an untold entry went into the record", way)
+		}
+		scans <- hookEntries("a:1", "b:1")
+		waitUntil(t, "news", func() bool { return len(n.got()) == 2 })
 	}
-	scans, path, _ := runNotices(t, n, nil, none)
-	scans <- hookEntries("a:1")
-	scans <- hookEntries("a:1")
-	scans <- hookEntries("a:1")
-	time.Sleep(100 * time.Millisecond)
-	if got := n.got(); len(got) != 1 {
-		t.Errorf("tried %d times: %q", len(got), got)
-	}
-	if prev, _ := hostgit.LoadSeen(path); len(hostgit.Diff(prev, hookEntries("a:1"))) != 1 {
-		t.Error("an untold entry went into the record")
-	}
-	scans <- hookEntries("a:1", "b:1")
-	waitUntil(t, "news", func() bool { return len(n.got()) == 2 })
 }
 
 // The bridge's watch: a hook the machine writes is one notice at once
