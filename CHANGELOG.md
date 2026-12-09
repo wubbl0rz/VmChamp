@@ -163,6 +163,9 @@ section after the version it tags).
 
 ### Fixed
 
+- A new git hook or config a running machine writes is no longer taken
+  as told when the bridge's notice did not reach you (over the rate
+  limit): the next start or stop warns of it.
 - A popup in the filter view (the mode picker, its result, the save
   question) no longer lies with its edge on a line of the view's frame:
   it stays centred and gets an empty line or two above its keys.

@@ -313,7 +313,7 @@ func (m *machine) netdLog() string {
 
 // bridgePid is the machine's bridge, 0 if none runs.
 func (m *machine) bridgePid() int {
-	want := "\x00bridge\x00" + m.dir + "\x00"
+	want := "\x00bridge\x00-m\x00" + m.dir + "\x00"
 	ents, _ := os.ReadDir("/proc")
 	for _, e := range ents {
 		pid, err := strconv.Atoi(e.Name())
