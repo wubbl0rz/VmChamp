@@ -19,9 +19,10 @@ import (
 // Without clone the project dir is mounted read-write, .git with it: a
 // program in the machine can plant hooks and config that the user's own
 // git on the host runs later. vmchamp's own git is safe (hostgit); for the
-// user's, start (before the session and when it ends), stop and turning
-// clone on scan .git (hostgit.Scan) and warn of entries new or changed
-// since the last scan, which p.GitSeenFile records.
+// user's, start (before the session), stop and turning clone on scan .git
+// (hostgit.Scan) and warn of entries new or changed since the last scan,
+// which p.GitSeenFile records; while the machine runs, the bridge watches
+// (gitwatch.go).
 
 // gitMounts tells whether m mounts p's dir: not scratch, not cloned (as
 // the machine was made, not as the settings say now).

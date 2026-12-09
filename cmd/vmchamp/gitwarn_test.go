@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -173,34 +173,21 @@ func TestGitCheck(t *testing.T) {
 	}
 }
 
-// start checks before the session and when it ends (ssh as a child), stop
-// after stopping, setup when clone is turned on.
+// start checks before the session (ssh then replaces vmchamp; the bridge
+// watches while the machine runs), stop after stopping, setup when clone
+// is turned on.
 func TestGitCheckStartStopSetup(t *testing.T) {
 	e := fakeProject(t)
 	dir := e.p.Dir
 	gitRepo(t, dir)
 	fakeTerminal(t, true)
-	old := sessionExec
-	t.Cleanup(func() { sessionExec = old })
-	var afterSet bool
-	sessionExec = func(conf, alias string, scratch bool, after func()) error {
-		afterSet = after != nil
-		plantHook(t, dir, "post-checkout", "#!/bin/sh\n") // the machine, in the session
-		if after != nil {
-			after()
-		}
-		return nil
-	}
+	sessions := fakeSession(t)
 	plantHook(t, dir, "pre-commit", "#!/bin/sh\n") // before the start
 	var out string
 	errOut := stderrOf(t, func() { out = e.run(t, start, dir) })
-	if !afterSet {
-		t.Fatal("no check at the session's end")
-	}
-	// fakeProject's start recorded the dir without .git: both are new.
-	parts := strings.Split(errOut, "warning: your .git changed while fakeapp could write it")
-	if len(parts) != 3 || !strings.Contains(parts[1], ".git/hooks/pre-commit") || strings.Contains(parts[1], "post-checkout") ||
-		!strings.Contains(parts[2], ".git/hooks/post-checkout") || strings.Contains(parts[2], "pre-commit") {
+	// fakeProject's start recorded the dir without .git: it is new.
+	if len(*sessions) != 1 || strings.Count(errOut, "warning: your .git changed while fakeapp could write it") != 1 ||
+		!strings.Contains(errOut, ".git/hooks/pre-commit") || !strings.Contains(out, "ready in") {
 		t.Errorf("start:\n%s\n%s", errOut, out)
 	}
 
@@ -231,22 +218,24 @@ func TestGitCheckStartStopSetup(t *testing.T) {
 	}
 }
 
-// With a check for the session's end, ssh runs as a child: the check runs
-// after it, and its exit status is vmchamp's.
-func TestExecSSHAfter(t *testing.T) {
+// start's session replaces vmchamp (exec), as ever: the fake ssh runs in
+// vmchamp's own process.
+func TestExecSSHReplaces(t *testing.T) {
+	if os.Getenv("EXEC_SSH_CHILD") != "" {
+		fmt.Println(os.Getpid())
+		err := execSSH("conf", "app.vmchamp", false)
+		fmt.Println("not replaced:", err)
+		os.Exit(1)
+	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\necho $$\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin)
-	ran := false
-	err := execSSH("conf", "app.vmchamp", false, func() { ran = true })
-	var status exitStatus
-	if !ran || !errors.As(err, &status) || status != 3 {
-		t.Errorf("after ran %v, err %v", ran, err)
-	}
-	os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
-	if err := execSSH("conf", "app.vmchamp", false, func() {}); err != nil {
-		t.Errorf("exit 0: %v", err)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestExecSSHReplaces$")
+	cmd.Env = append(os.Environ(), "EXEC_SSH_CHILD=1", "PATH="+bin+":/usr/bin:/bin")
+	out, err := cmd.Output()
+	lines := strings.Fields(string(out))
+	if err != nil || len(lines) != 2 || lines[0] != lines[1] {
+		t.Errorf("not exec'd: %v %q", err, out)
 	}
 }

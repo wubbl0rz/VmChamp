@@ -61,18 +61,43 @@ func (e Entry) Name() string {
 // (.git as a gitdir file or link, an include, a link) is an entry itself.
 // None when dir has no .git.
 func Scan(ctx context.Context, dir string) ([]Entry, error) {
+	es, _, err := scanWatch(ctx, dir)
+	return es, err
+}
+
+// Watched is what a scan read, for a watch: dir to the names in it that
+// matter, nil for all of them.
+type Watched map[string]map[string]bool
+
+func (w Watched) name(dir, name string) {
+	names, ok := w[dir]
+	switch {
+	case ok && names == nil: // all
+	case ok:
+		names[name] = true
+	default:
+		w[dir] = map[string]bool{name: true}
+	}
+}
+
+func (w Watched) all(dir string) { w[dir] = nil }
+
+// scanWatch is Scan and the dirs (and names in them) it read: where a
+// change can change what it finds.
+func scanWatch(ctx context.Context, dir string) ([]Entry, Watched, error) {
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	s := &scan{ctx: ctx, dir: dir, root: root, done: map[string]bool{}}
+	s := &scan{ctx: ctx, dir: dir, root: root, done: map[string]bool{}, watch: Watched{}}
+	s.watch.name(root, ".git")
 	dotgit := filepath.Join(root, ".git")
 	fi, err := os.Lstat(dotgit)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, nil
+		return nil, s.watch, nil
 	case err != nil:
-		return nil, err
+		return nil, s.watch, err
 	case fi.IsDir():
 		err = s.gitDir(dotgit)
 	case fi.Mode()&fs.ModeSymlink != 0:
@@ -81,19 +106,19 @@ func Scan(ctx context.Context, dir string) ([]Entry, error) {
 	case fi.Mode().IsRegular():
 		b, rerr := readSmall(dotgit)
 		if rerr != nil {
-			return nil, rerr
+			return nil, s.watch, rerr
 		}
 		to, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir:")
 		if !ok {
-			return nil, nil // no repo git knows
+			return nil, s.watch, nil // no repo git knows
 		}
 		err = s.linkedGitDir(dotgit, strings.TrimSpace(to), "gitdir")
 	}
 	if err != nil {
-		return nil, err
+		return nil, s.watch, err
 	}
 	slices.SortFunc(s.out, func(a, b Entry) int { return strings.Compare(a.ID(), b.ID()) })
-	return slices.CompactFunc(s.out, func(a, b Entry) bool { return a.ID() == b.ID() }), nil
+	return slices.CompactFunc(s.out, func(a, b Entry) bool { return a.ID() == b.ID() }), s.watch, nil
 }
 
 type scan struct {
@@ -101,6 +126,14 @@ type scan struct {
 	dir, root string // as given, and its real path
 	done      map[string]bool
 	out       []Entry
+	watch     Watched
+}
+
+// watchFile notes path's dir, for path's name in it, if in the project.
+func (s *scan) watchFile(path string) {
+	if _, in := s.inside(s.root, filepath.Dir(path)); in {
+		s.watch.name(filepath.Dir(path), filepath.Base(path))
+	}
 }
 
 // rel is path for an Entry: relative to the project, with "/".
@@ -148,6 +181,12 @@ func (s *scan) gitDir(gd string) error {
 		return nil
 	}
 	s.done["gitdir "+gd] = true
+	for _, n := range []string{"commondir", "config", "config.worktree", "hooks", "info", "worktrees", "modules"} {
+		s.watch.name(gd, n)
+	}
+	if fi, err := os.Lstat(filepath.Join(gd, "info")); err == nil && fi.IsDir() {
+		s.watch.name(filepath.Join(gd, "info"), "attributes")
+	}
 	if b, err := readSmall(filepath.Join(gd, "commondir")); err == nil {
 		to := strings.TrimSpace(string(b))
 		if real, in := s.inside(gd, to); in {
@@ -171,9 +210,11 @@ func (s *scan) gitDir(gd string) error {
 		s.add(attr, "", "", h)
 	}
 	if ents, err := os.ReadDir(filepath.Join(gd, "worktrees")); err == nil {
+		s.watch.all(filepath.Join(gd, "worktrees"))
 		for _, e := range ents {
 			if e.IsDir() {
 				wt := filepath.Join(gd, "worktrees", e.Name())
+				s.watch.name(wt, "config.worktree")
 				if err := s.config(filepath.Join(wt, "config.worktree"), gd, 0); err != nil {
 					return err
 				}
@@ -193,6 +234,7 @@ func (s *scan) modules(dir string, depth int) error {
 	if err != nil {
 		return nil
 	}
+	s.watch.all(dir) // a new submodule
 	for _, e := range ents {
 		if !e.IsDir() { // links too: ReadDir does not follow them
 			continue
@@ -217,6 +259,7 @@ func (s *scan) config(path, gd string, depth int) error {
 	if depth > 10 { // as git
 		return nil
 	}
+	s.watchFile(path)
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return nil // none: git reads none
@@ -229,6 +272,7 @@ func (s *scan) config(path, gd string, depth int) error {
 			s.add(path, "", "-> "+to, "link "+to)
 			return nil
 		}
+		s.watchFile(real)
 	}
 	if s.done["config "+real] {
 		return nil
@@ -283,6 +327,11 @@ func (s *scan) include(from, key, value, gd string, depth int) error {
 		home, _ := os.UserHomeDir()
 		to = filepath.Join(home, rest)
 	}
+	if !filepath.IsAbs(to) {
+		s.watchFile(filepath.Join(filepath.Dir(from), to))
+	} else {
+		s.watchFile(to)
+	}
 	real, in := s.inside(filepath.Dir(from), to)
 	if !in || strings.HasPrefix(value, "~") && !strings.HasPrefix(value, "~/") || strings.HasPrefix(value, "%(") {
 		s.add(from, key, value, value)
@@ -310,6 +359,7 @@ func (s *scan) hooksPath(value, gd string) {
 // only executable files, but a chmod is all it takes); a hooks dir that
 // is a link is an entry itself.
 func (s *scan) hooks(dir string) error {
+	s.watchFile(dir)
 	fi, err := os.Lstat(dir)
 	if err != nil {
 		return nil
@@ -323,6 +373,7 @@ func (s *scan) hooks(dir string) error {
 		return nil
 	}
 	s.done["hooks "+dir] = true
+	s.watch.all(dir)
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return err
