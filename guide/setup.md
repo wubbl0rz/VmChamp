@@ -167,6 +167,8 @@ kernel, takes the host's memory minus 2 GiB, and has no disk size or nested.
   engine in setup recreates the machine there; settings, home and rules stay.
 - New user namespaces and kernel keyrings are refused, unless a feature needs
   them (`podman`, `chrome`). `/work` and the home are `nosuid,nodev`.
+- The kernel crypto socket `AF_ALG` is refused, as on Docker (CVE-2026-31431
+  on unpatched host kernels).
 - On rootful Docker, root in the machine is root on the host's files in
   `/work` and the home. Use `sudo no`, rootless Podman or vm to avoid that.
 - For strong isolation use vm.

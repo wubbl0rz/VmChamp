@@ -27,6 +27,11 @@ section after the version it tags).
   Go module linked into vmchamp; THIRD-PARTY.md lists these modules with
   version and licence, where the MPL-2.0 source of filepath-securejoin is,
   and the embedded Podman seccomp profile (Apache-2.0).
+- Container machines block the kernel crypto socket `AF_ALG`, as Docker
+  does: on a host kernel without the fix for CVE-2026-31431 ("Copy
+  Fail") it lets anything in the machine write the page cache of files it
+  can read. Container machines are rebuilt once at their next start (asked);
+  /work and the home stay.
 
 ### Fixed
 
