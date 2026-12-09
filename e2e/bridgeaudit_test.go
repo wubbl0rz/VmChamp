@@ -63,6 +63,7 @@ func bridgeAuditStory(t *testing.T, backend string) {
 
 	t.Run("copy", func(t *testing.T) { auditCopy(t, b) })
 	t.Run("copy cr and blanks", func(t *testing.T) { auditCopyCR(t, b) })
+	t.Run("notify", func(t *testing.T) { auditNotify(t, b) })
 	t.Run("info paths", func(t *testing.T) {
 		// VV-5: nothing vmchamp shows the machine leaks host paths.
 		out := b.sh(t, "vmchamp-info; vmchamp-info --json; cat /etc/vmchamp/machine /proc/cmdline; env")
@@ -88,7 +89,8 @@ func bridgeAuditStory(t *testing.T, backend string) {
 	t.Run("copy rate", func(t *testing.T) { auditCopyRate(t, b) })
 }
 
-// notifications is what the fake notify-send got, a line each.
+// notifications is what the fake notification server got, a line each
+// ("TITLE | BODY").
 func notifications() string {
 	n, _ := os.ReadFile(filepath.Join(live.fakeOut, "notify.log"))
 	return string(n)
@@ -113,7 +115,7 @@ func auditCopy(t *testing.T, m *machine) {
 	if c := clipboards(); !slices.Contains(c, tok) || slices.Contains(c, tok+"\n") {
 		t.Errorf("clipboard texts %q: want %q without its line end", c, tok)
 	}
-	waitUntil(t, 20*time.Second, "notify-send to tell of the copy", func() (bool, string) {
+	waitUntil(t, 20*time.Second, "a notice to tell of the copy", func() (bool, string) {
 		n := notifications()
 		return hasWords(n, m.name, "vmchamp-copy"), n
 	})
@@ -126,6 +128,35 @@ func auditCopy(t *testing.T, m *machine) {
 		t.Error("clipboard=no: the clipboard got the text")
 	}
 	m.setSetting(t, "clipboard", "yes")
+}
+
+// auditNotify: vmchamp-notify's notice reaches the desktop (the fake
+// server) with the host's title and the text filtered; notify=no turns
+// it off at once; a hook never sees exit 2.
+func auditNotify(t *testing.T, m *machine) {
+	tok := token(m, "note")
+	out, err := m.ssh(t, sshTimeout, "vmchamp-notify --test --title 'lab;el' "+tok+" \"$(printf 'x\\033]0;y')\"")
+	if err != nil || strings.TrimSpace(out) != "desktop (D-Bus)" {
+		t.Fatalf("vmchamp-notify --test: %v\n%s", err, indent(out))
+	}
+	want := "vmchamp · " + m.name + " · lab,el | " + tok + " x]0;y"
+	waitUntil(t, 20*time.Second, "the notice", func() (bool, string) {
+		n := notifications()
+		return strings.Contains(n, want+"\n"), n
+	})
+	m.setSetting(t, "notify", "no")
+	out, err = m.ssh(t, sshTimeout, "vmchamp-notify --test off; echo exit=$?")
+	if err != nil || !strings.Contains(out, "nothing: notices are off") || !strings.Contains(out, "exit=1") {
+		t.Errorf("notify=no: %v\n%s", err, indent(out))
+	}
+	out, err = m.ssh(t, sshTimeout, "vmchamp-notify off; echo exit=$?")
+	if err != nil || strings.TrimSpace(out) != "exit=0" {
+		t.Errorf("notify=no, no --test: %v\n%s", err, indent(out))
+	}
+	if strings.Contains(notifications(), "| off\n") {
+		t.Error("notify=no: the notice was shown")
+	}
+	m.setSetting(t, "notify", "yes")
 }
 
 // auditCopyCR (VV-3): a lone carriage return (Enter without bracketed
@@ -154,7 +185,7 @@ func auditCopyCR(t *testing.T, m *machine) {
 	}
 	waitCopied(t, tok+"\r\nx")
 	// \r\n is one line break: 2 lines.
-	waitUntil(t, 20*time.Second, "notify-send with 2 lines", func() (bool, string) {
+	waitUntil(t, 20*time.Second, "a notice with 2 lines", func() (bool, string) {
 		n := notifications()
 		return hasWords(n, fmt.Sprintf("%d bytes", len(tok)+3), "2 lines", m.name), n
 	})

@@ -43,7 +43,7 @@ type Config struct {
 	// Fetch is the argv of an ssh that prints what vmchamp-copy id wants
 	// copied (`vmchamp-open --copied id`). Clipboard finds the host command
 	// that puts its stdin into the clipboard, and whether copies are quiet
-	// (no Notify; setting clipboard quiet). Either nil refuses copies.
+	// (no Notice; setting clipboard quiet). Either nil refuses copies.
 	Fetch     func(id string) []string
 	Clipboard func() (argv []string, quiet bool, err error)
 	// Ready, if set, is told when a session's --serve says it is ready
@@ -63,12 +63,17 @@ type Config struct {
 	Net func(ctx context.Context, req Request) (string, error)
 
 	// Name is the machine's name for the host: the forwards' URLs
-	// (ForwardURL) and the notes of Notify.
+	// (ForwardURL) and the notices' titles (NoticeTitle).
 	Name string
-	// Notify, if set, tells the user on the host's desktop that the
-	// machine set the clipboard, unless Clipboard says quiet. The texts
-	// are the host's own words. It must not block.
-	Notify func(summary, body string)
+	// Notice, if set, shows a notice to the user (Desktop.Notice): of
+	// vmchamp-notify, and that the machine set the clipboard (unless
+	// Clipboard says quiet). It is the way it went (NoticeDBus,
+	// NoticePty with the pty, NoticeNone) and, for none, why; it may
+	// take a few seconds. Nil: nobody to tell.
+	Notice func(title, body string) (way, why string)
+	// NotifyOn tells whether the machine's notices are on (setting
+	// notify), asked at each; nil: on. An error is taken as off.
+	NotifyOn func() (bool, error)
 	// BootID, if set, reads the machine's boot id on the host side (as
 	// root, through the engine), not from the bridge. Only if it changed
 	// since the first session does a "rebooted" (or a "ready" with another
@@ -89,6 +94,10 @@ type Config struct {
 // Net requests answered per second, after a burst of netBurst; how
 // long one may take.
 const netBurst, netRate, netWait = 30, 5, 10 * time.Second
+
+// clipNotesQueue is how many clipboard notices wait to be shown; more
+// are dropped.
+const clipNotesQueue = 8
 
 // Backoff between ssh runs, doubling from backoffMin. Only a session that
 // served for stableSession after "ready" resets it, not a bare "ready" nor
@@ -153,8 +162,20 @@ func Run(ctx context.Context, c Config) error {
 		c.Log = io.Discard
 	}
 	s := &server{c: c, log: &logger{w: c.Log}, opens: newLimiter(openBurst, openRate), copies: newLimiter(CopyBurst, CopyRate),
-		nets: newLimiter(netBurst, netRate), bootChecks: newLimiter(bootBurst, bootRate), fwds: map[int]*forward{}, served: newGate()}
+		notices: newLimiter(NotifyBurst, NotifyRate), nets: newLimiter(netBurst, netRate), bootChecks: newLimiter(bootBurst, bootRate), fwds: map[int]*forward{}, served: newGate()}
 	defer s.log.close() // last: after the forwards ended
+	if c.Notice != nil {
+		// The clipboard's notices, in order, without holding up the copy.
+		s.clipNotes = make(chan [2]string, clipNotesQueue)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for n := range s.clipNotes {
+				c.Notice(n[0], n[1])
+			}
+		}()
+		defer func() { close(s.clipNotes); <-done }()
+	}
 	var cancel context.CancelFunc
 	s.fwdCtx, cancel = context.WithCancel(ctx)
 	defer s.stopForwards(cancel)
@@ -273,14 +294,19 @@ func (s *server) waitAnswer(ctx context.Context) (down bool, err error) {
 }
 
 type server struct {
-	c          Config
-	log        *logger
-	opens      *limiter // the editors and forwards started
-	copies     *limiter // the copies into the clipboard
-	nets       *limiter // the net requests answered
-	bootChecks *limiter // the boot ids read for a "rebooted" (confirmReboot)
-	hostBoot   string   // the boot id BootID read at the first session's ready
-	fwdNoteMu  sync.Mutex
+	c       Config
+	log     *logger
+	opens   *limiter // the editors and forwards started
+	copies  *limiter // the copies into the clipboard
+	notices *limiter // the notices of vmchamp-notify
+	// noticesDropping: notices are dropped since the last one shown
+	// (one log line for all of them).
+	noticesDropping bool
+	clipNotes       chan [2]string // the clipboard's notices, title and body, to show
+	nets            *limiter       // the net requests answered
+	bootChecks      *limiter       // the boot ids read for a "rebooted" (confirmReboot)
+	hostBoot        string         // the boot id BootID read at the first session's ready
+	fwdNoteMu       sync.Mutex
 
 	fwdCtx context.Context // the forwards' ssh run in it
 	fwdMu  sync.Mutex
@@ -428,6 +454,13 @@ func (s *server) serve(r io.Reader, w io.Writer) (ready bool, rebooted string) {
 			continue
 		case req.Op == "copy":
 			err = s.copy(req.ID)
+		case req.Op == "notify":
+			var way string
+			way, err = s.notify(req)
+			if err == nil {
+				w.Write([]byte(AnswerText(req.ID, way)))
+				continue
+			}
 		case req.Op == "net":
 			var text string
 			text, err = s.net(req)

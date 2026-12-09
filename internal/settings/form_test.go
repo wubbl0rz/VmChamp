@@ -529,10 +529,10 @@ func TestAdvancedRows(t *testing.T) {
 		t.Errorf("vm: rows %q, want %q", got, want)
 	}
 	adv := rows[len(rows)-1]
-	if got, want := labels(adv.Sub), []string{"cpus", "memory", "disk", "git", "ssh_agent", "nested", "clone", "clipboard"}; !slices.Equal(got, want) {
+	if got, want := labels(adv.Sub), []string{"cpus", "memory", "disk", "git", "ssh_agent", "nested", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
 		t.Errorf("vm: advanced %q, want %q", got, want)
 	}
-	if !strings.Contains(adv.HelpFn(), "cpus, memory, disk, git, ssh_agent, nested, clone, clipboard") {
+	if !strings.Contains(adv.HelpFn(), "cpus, memory, disk, git, ssh_agent, nested, clone, clipboard, notify") {
 		t.Errorf("vm: advanced help %q", adv.HelpFn())
 	}
 	if err := rowNamed(rows, "backend").Set("container"); err != nil {
@@ -541,7 +541,7 @@ func TestAdvancedRows(t *testing.T) {
 	if got, want := labels(rows), []string{"backend", "engine", "linux", "version", "network", "sudo", "features", "advanced"}; !slices.Equal(got, want) {
 		t.Errorf("container: rows %q, want %q", got, want)
 	}
-	if got, want := labels(adv.Sub), []string{"git", "ssh_agent", "clone", "clipboard"}; !slices.Equal(got, want) {
+	if got, want := labels(adv.Sub), []string{"git", "ssh_agent", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
 		t.Errorf("container: advanced %q, want %q", got, want)
 	}
 	if strings.Contains(adv.HelpFn(), "nested") {
@@ -567,12 +567,12 @@ func TestAdvancedSummary(t *testing.T) {
 	if v := adv.Value(); v != "2 changed · nested yes, clipboard no" {
 		t.Errorf("nested, clipboard: %q", v)
 	}
-	s.CPUs, s.MemMiB, s.DiskGiB, s.GitName, s.GitEmail, s.SSHAgent, s.Clone = 6, 8192, 200, "", "", true, true
-	if v := adv.Value(); v != "7 changed · cpus 6, disk 200 GiB, git no, ssh_agent yes, nested yes, clone yes, clipboard no" {
+	s.CPUs, s.MemMiB, s.DiskGiB, s.GitName, s.GitEmail, s.SSHAgent, s.Clone, s.NoNotify = 6, 8192, 200, "", "", true, true, true
+	if v := adv.Value(); v != "8 changed · cpus 6, disk 200 GiB, git no, ssh_agent yes, nested yes, clone yes, clipboard no, notify no" {
 		t.Errorf("all: %q", v)
 	}
 	s.Backend = engine.BackendContainer
-	if v := adv.Value(); v != "4 changed · git no, ssh_agent yes, clone yes, clipboard no" {
+	if v := adv.Value(); v != "5 changed · git no, ssh_agent yes, clone yes, clipboard no, notify no" {
 		t.Errorf("container: %q", v)
 	}
 }

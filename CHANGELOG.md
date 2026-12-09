@@ -26,6 +26,20 @@ section after the version it tags).
 - **`vmchamp completion --path FILE`** prints a script that runs the
   vmchamp at `FILE` (absolute) instead of the one printing it; the .deb
   and .rpm completions run `/usr/bin/vmchamp`, not the build path.
+- **`vmchamp-notify`** in a machine shows a short notice to you:
+  `vmchamp-notify build done`, or from an agent's hook
+  (`vmchamp-notify --title claude 'needs input'`; the machine skill has
+  the hook snippets). It goes to your desktop's notification server
+  (D-Bus), else as OSC 777 to the terminal of your ssh login to the host
+  that you used last (past tmux or herdr on the host), else to your ssh
+  login terminal in the machine. The title is always `vmchamp · NAME`;
+  the text is plain, at most 200 characters; 5 at once, then one every
+  5 s. It always exits 0 once handed over (safe in hooks); `--test`
+  prints the way it went. The new setting **`notify = no`**
+  (`vmchamp setup notify=no`) turns a machine's notices off, at once.
+  The notice of `vmchamp-copy` takes the same way now, so it also
+  reaches you over ssh; `notify-send` is no longer used. Machines are
+  replaced once at their next start (asked); /work and the home stay.
 
 ### Changed
 

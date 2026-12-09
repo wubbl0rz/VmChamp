@@ -27,6 +27,9 @@ const OpenCompletion = "/usr/share/bash-completion/completions/vmchamp-open"
 // CopyCommand is vmchamp-copy, another link to vmchamp-open: stdin to the host's clipboard.
 const CopyCommand = "/usr/local/bin/vmchamp-copy"
 
+// NotifyCommand is vmchamp-notify, another link to vmchamp-open: a notice to the user.
+const NotifyCommand = "/usr/local/bin/vmchamp-notify"
+
 // answerWait is how many seconds vmchamp-open waits for the host's answer.
 // copyAnswerWait outlasts the host's copy: both its waits, a second each
 // for killing, and one to spare.
@@ -63,6 +66,10 @@ nl='
 uid=$(id -u)
 # Set: fail at once without a bridge (vmchamp-forward --list).
 nowait=
+# Set: wait at most this many seconds for a bridge (vmchamp-notify).
+maxwait=
+# Where the processes are (vmchamp-notify's own terminal).
+proc=/proc
 nobridge='no bridge, run vmchamp start on the host'
 # How many seconds send waits for the host's answer.
 aw=@ANSWERWAIT@
@@ -178,6 +185,50 @@ vmchamp setup clipboard=quiet).
 
 The host must run the machine with vmchamp start, in a desktop
 session: it needs wl-copy, xclip, xsel or pbcopy.
+EOF
+}
+
+nusage() {
+	cat <<'EOF'
+usage: vmchamp-notify [--title LABEL] [--] TEXT...
+       vmchamp-notify [--title LABEL] -
+       vmchamp-notify --test [TEXT...]
+
+Shows TEXT to the user as a notice: on the host's desktop, else in
+the user's terminal. The words are joined by spaces; - reads the
+text from stdin (the first @MAXNOTIFYKIB@ KiB).
+
+Options:
+  --title LABEL
+              show LABEL in the title: vmchamp · NAME · LABEL
+  --test      send a test notice (TEXT or a text of its own) and
+              print the way it went; exit 1 if it reached nobody
+  --          the next word is TEXT, even if it starts with -
+  -h, --help  show this help
+
+Examples:
+  vmchamp-notify build done
+  make; vmchamp-notify "make ended: $?"
+  vmchamp-notify --title claude 'needs input'
+  git log -1 --format=%s | vmchamp-notify -
+
+The title always starts with vmchamp and the machine's name. The text
+is plain text on one line, at most @MAXNOTIFY@ characters: control and
+invisible characters are taken out. Notices: @NOTIFYBURST@ at once, then
+one every @NOTIFYEVERY@ seconds; more are dropped.
+
+The way, the first that works: the notification server of the host's
+desktop (D-Bus); the terminal of your ssh login to the host that you
+used last (OSC 777: WezTerm, Ghostty, kitty, foot); that of your ssh
+login to this machine. A tmux or herdr on the host does not pass the
+last one on.
+
+It exits 0 once the text is handed over, shown or not, so it is safe
+in hooks of agents. Exit status 1: a usage error, or no text. With
+the setting notify no the host shows nothing (on the host: vmchamp
+setup notify=no); it applies at once.
+
+The host must run the machine with vmchamp start.
 EOF
 }
 
@@ -306,6 +357,7 @@ waitfifo() {
 	up=$(cut -d . -f 1 /proc/uptime 2>/dev/null) || up=
 	case $up in '' | *[!0-9]*) ;; *) [ "$up" -ge @BOOTTIME@ ] || n=@BOOTWAIT@ ;; esac
 	[ -z "$nowait" ] || n=0
+	[ -z "$maxwait" ] || n=$maxwait
 	n=$((n * 10))
 	i=0
 	until dirok && [ -p "$fifo" ] && mine "$fifo"; do
@@ -497,6 +549,153 @@ copy() {
 	exit 0
 }
 
+# notify is vmchamp-notify: the host shows the notice (nsend), else
+# it goes to this machine's own terminal (gpty), else nowhere.
+notify() {
+	label= test= text=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-h | --help)
+			nusage
+			exit 0
+			;;
+		--test)
+			test=1
+			shift
+			;;
+		--title)
+			[ $# -ge 2 ] || {
+				nusage >&2
+				die "--title takes a label"
+			}
+			label=$2
+			shift 2
+			;;
+		--title=*)
+			label=${1#--title=}
+			shift
+			;;
+		--)
+			shift
+			break
+			;;
+		-) break ;;
+		-*)
+			nusage >&2
+			die "unknown option $1"
+			;;
+		*) break ;;
+		esac
+	done
+	if [ $# -eq 1 ] && [ "$1" = - ]; then
+		text=$(head -c @MAXNOTIFYIN@)
+	elif [ $# -gt 0 ]; then
+		IFS=' '
+		text="$*"
+		unset IFS
+	elif [ -n "$test" ]; then
+		text='a test notice of vmchamp-notify'
+	else
+		nusage >&2
+		die "no text: give it as words, or - to read it from stdin"
+	fi
+	text=$(printf '%s' "$text" | head -c @MAXNOTIFYIN@)
+	case $text in *[![:space:]]*) ;; *) die "the text is empty" ;; esac
+	e=$(printf '%s' "$text" | base64 | tr -d '\n')
+	lb=-
+	[ -z "$label" ] || lb=$(printf '%s' "$label" | head -c @MAXLABELIN@ | base64 | tr -d '\n')
+	[ -n "$e" ] && [ -n "$lb" ] || die "base64 failed"
+	ans=$(nsend "${prefix}notify $e $lb $$" 2>/dev/null)
+	case $ans in
+	"err "*) die "${ans#err }" ;;
+	"ok dbus") shown "desktop (D-Bus)" ;;
+	"ok pty /dev/pts/"*) shown "host terminal ${ans#ok pty }" ;;
+	"ok dropped") nothing "dropped by the host: more than @NOTIFYBURST@ notices at once, then one every @NOTIFYEVERY@ seconds" ;;
+	"ok off") nothing "notices are off for this machine (setting notify on the host)" ;;
+	esac
+	# Nobody on the host, or no host: this machine's terminal.
+	t=$(gpty)
+	if [ -n "$t" ] && gwrite "$t"; then
+		shown "machine terminal $t"
+	fi
+	case $ans in
+	"ok none") nothing "no notification server on the host's desktop, no ssh login terminal on the host or in this machine" ;;
+	*) nothing "no bridge (vmchamp start on the host), no ssh login terminal in this machine" ;;
+	esac
+}
+
+# shown ends vmchamp-notify: the notice went the way $1.
+shown() {
+	[ -z "$test" ] || printf '%s\n' "$1"
+	exit 0
+}
+
+# nothing ends vmchamp-notify: the notice reached nobody, $1 says why;
+# an error only for --test.
+nothing() {
+	[ -n "$test" ] || exit 0
+	printf 'nothing: %s\n' "$1"
+	exit 1
+}
+
+# nsend sends notify request $1 to the host, waiting at most a second
+# for a bridge, and prints its answer: "ok WAY" or "err TEXT"; nothing
+# without one in time.
+nsend() {
+	maxwait=1
+	connect
+	send "$1" || exit 0
+	case $l in
+	"${prefix}done $$ ok "*)
+		printf 'ok %s\n' "$(printf '%s' "${l#"${prefix}done $$ ok "}" | base64 -d 2>/dev/null | tr -d '[:cntrl:]')"
+		;;
+	"${prefix}done $$ err "*)
+		printf 'err %s\n' "$(printf '%s' "${l#"${prefix}done $$ err "}" | base64 -d 2>/dev/null | tr -d '[:cntrl:]')"
+		;;
+	esac
+}
+
+# gpty prints the terminal of the user's ssh login to this machine used
+# last, if any: of the user's processes that lead a session with a
+# terminal, under sshd (sshd-session from OpenSSH 9.8), the /dev/pts/N
+# of the user's on their stdin with the newest access time (input sets
+# it: w's IDLE).
+gpty() {
+	best= bt=0
+	for d in "$proc"/[0-9]*; do
+		p=${d##*/}
+		[ "$(stat -c %u -- "$d" 2>/dev/null)" = "$uid" ] || continue
+		st=$(cat -- "$d/stat" 2>/dev/null) || continue
+		# pid (comm) state ppid pgrp session tty_nr …: after the last ")".
+		st=${st##*) }
+		# shellcheck disable=SC2086 # numbers and a letter
+		set -- $st
+		[ $# -ge 5 ] && [ "$4" = "$p" ] && [ "$5" != 0 ] || continue
+		case $2 in '' | *[!0-9]*) continue ;; esac
+		c=$(cat -- "$proc/$2/comm" 2>/dev/null) || continue
+		case $c in sshd | sshd-session) ;; *) continue ;; esac
+		t=$(readlink -- "$d/fd/0" 2>/dev/null) || continue
+		case $t in /dev/pts/ | /dev/pts/*[!0-9]*) continue ;; /dev/pts/*) ;; *) continue ;; esac
+		[ -c "$t" ] && mine "$t" || continue
+		a=$(stat -c %X -- "$t" 2>/dev/null) || continue
+		case $a in '' | *[!0-9]*) continue ;; esac
+		[ -z "$best" ] || [ "$a" -gt "$bt" ] || continue
+		best=$t bt=$a
+	done
+	printf '%s' "$best"
+}
+
+# gwrite writes the notice (text, label) to terminal $1 as OSC 777,
+# without control characters, ";" as ",", cut short; it waits 2 s at
+# most.
+gwrite() {
+	c1=$(printf '\302[\200-\237]')
+	ti="vmchamp · $(uname -n)${label:+ · $label}"
+	ti=$(printf '%s' "$ti" | head -c 200 | tr '\t\n\r;' '   ,' | tr -d '\000-\037\177' | sed "s/$c1//g")
+	bo=$(printf '%s' "$text" | head -c 800 | tr '\t\n\r;' '   ,' | tr -d '\000-\037\177' | sed "s/$c1//g")
+	timeout 2 sh -c 'printf "\033]777;notify;%s;%s\033\\" "$1" "$2" > "$3"' sh "$ti" "$bo" "$1" 2>/dev/null
+}
+
 # copied prints, for the host, what vmchamp-copy $1 wants copied.
 copied() {
 	case $1 in '' | *[!0-9]*) die "$1: not an id" ;; esac
@@ -614,6 +813,9 @@ serve() {
 			"${prefix}net "*)
 				case ${l#"$prefix"} in *[!A-Za-z0-9+/=\ ]*) continue ;; esac
 				;;
+			"${prefix}notify "*)
+				case ${l#"$prefix"} in *[!A-Za-z0-9+/=\ -]*) continue ;; esac
+				;;
 			*) continue ;;
 			esac
 			printf '%s\n' "$l" || break
@@ -641,6 +843,7 @@ serve() {
 
 [ "$me" != '@FORWARD@' ] || forward "$@"
 [ "$me" != '@COPY@' ] || copy "$@"
+[ "$me" != '@NOTIFY@' ] || notify "$@"
 case ${1-} in
 -h | --help)
 	usage
@@ -694,6 +897,13 @@ func openScriptWaits(wait, bootWait, bootTime int) string {
 		"@EDITORUSAGE@", editorUsage,
 		"@FORWARD@", path.Base(ForwardCommand),
 		"@COPY@", path.Base(CopyCommand),
+		"@NOTIFY@", path.Base(NotifyCommand),
+		"@MAXNOTIFYIN@", strconv.Itoa(bridge.MaxNotifyIn),
+		"@MAXNOTIFYKIB@", strconv.Itoa(bridge.MaxNotifyIn>>10),
+		"@MAXLABELIN@", strconv.Itoa(bridge.MaxLabelIn),
+		"@MAXNOTIFY@", strconv.Itoa(bridge.MaxNotify),
+		"@NOTIFYBURST@", strconv.Itoa(bridge.NotifyBurst),
+		"@NOTIFYEVERY@", strconv.Itoa(int(1/bridge.NotifyRate)),
 		"@MAXCOPY1@", strconv.Itoa(bridge.MaxCopy+1),
 		"@MAXCOPYMIB@", strconv.Itoa(bridge.MaxCopy>>20),
 		"@MAXCOPY@", strconv.Itoa(bridge.MaxCopy),
@@ -796,7 +1006,7 @@ func forwardCompletionText() string {
 }
 
 // openCompletion is OpenCompletion's content.
-const openCompletion = `# bash completion of vmchamp-open, the editors' commands and vmchamp-copy. Installed by vmchamp.
+const openCompletion = `# bash completion of vmchamp-open, the editors' commands, vmchamp-copy and vmchamp-notify. Installed by vmchamp.
 _vmchamp_open() {
 	local cur=${COMP_WORDS[COMP_CWORD]}
 	COMPREPLY=()
@@ -812,23 +1022,35 @@ _vmchamp_copy() {
 	fi
 	return 0
 }
+_vmchamp_notify() {
+	local cur=${COMP_WORDS[COMP_CWORD]} w
+	COMPREPLY=()
+	for w in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
+		[[ $w != -- ]] || return 0
+	done
+	if [[ ${COMP_WORDS[COMP_CWORD-1]} != --title && $cur == -* ]]; then
+		COMPREPLY=($(compgen -W '--title --test - -- --help' -- "$cur"))
+	fi
+	return 0
+}
 complete -o default -F _vmchamp_open @OPENERS@
 complete -F _vmchamp_copy @COPY@
+complete -F _vmchamp_notify @NOTIFY@
 `
 
 // openCompleted are the command names OpenCompletion completes.
-func openCompleted() (openers []string, copyCmd string) {
+func openCompleted() (openers []string, copyCmd, notifyCmd string) {
 	openers = []string{path.Base(OpenCommand)}
 	for _, e := range bridge.Editors {
 		openers = append(openers, e.Command)
 	}
-	return openers, path.Base(CopyCommand)
+	return openers, path.Base(CopyCommand), path.Base(NotifyCommand)
 }
 
 // openCompletionText is openCompletion with the commands' names.
 func openCompletionText() string {
-	openers, copyCmd := openCompleted()
-	return strings.NewReplacer("@OPENERS@", strings.Join(openers, " "), "@COPY@", copyCmd).Replace(openCompletion)
+	openers, copyCmd, notifyCmd := openCompleted()
+	return strings.NewReplacer("@OPENERS@", strings.Join(openers, " "), "@COPY@", copyCmd, "@NOTIFY@", notifyCmd).Replace(openCompletion)
 }
 
 // openStep installs vmchamp-open, its symlinks and completions.
@@ -839,6 +1061,7 @@ func openStep() string {
 	}
 	links += "; ln -sf " + path.Base(OpenCommand) + " " + ForwardCommand
 	links += "; ln -sf " + path.Base(OpenCommand) + " " + CopyCommand
+	links += "; ln -sf " + path.Base(OpenCommand) + " " + NotifyCommand
 	return "RUN set -e; umask 022; " + stepMark("vmchamp-open") +
 		"; printf '%s' " + shq.Quote(base64.StdEncoding.EncodeToString([]byte(openScriptText()))) + " | base64 -d > " + OpenCommand +
 		"; chown root:root " + OpenCommand + "; chmod 755 " + OpenCommand + links +
@@ -851,8 +1074,8 @@ func openStep() string {
 func openCompletionStep() string {
 	s := "; printf '%s' " + shq.Quote(base64.StdEncoding.EncodeToString([]byte(openCompletionText()))) + " | base64 -d > " + OpenCompletion +
 		"; chmod 644 " + OpenCompletion
-	openers, copyCmd := openCompleted()
-	for _, n := range append(openers[1:], copyCmd) {
+	openers, copyCmd, notifyCmd := openCompleted()
+	for _, n := range append(openers[1:], copyCmd, notifyCmd) {
 		s += "; ln -sf " + path.Base(OpenCompletion) + " " + path.Join(path.Dir(OpenCompletion), n)
 	}
 	return s

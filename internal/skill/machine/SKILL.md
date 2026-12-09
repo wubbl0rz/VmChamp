@@ -1,6 +1,6 @@
 ---
 name: vmchamp-machine
-description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for, missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), opening files in the user's editor (vmchamp-open). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
+description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for, missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), telling the user something is done or needs input (vmchamp-notify, agent hooks), opening files in the user's editor (vmchamp-open). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
 ---
 
 # vmchamp: working inside a vmchamp machine
@@ -51,6 +51,24 @@ Fields of `--json` worth knowing:
   or `no` on the host). Invisible format characters
   (bidi controls, zero-width spaces) are refused; 3 copies at once,
   then one every 5 s.
+- `vmchamp-notify [--title LABEL] TEXT`: shows TEXT as a notice to the
+  user: on the host's desktop, or in the user's terminal. Plain text,
+  at most 200 characters; the title is always `vmchamp · NAME`, LABEL
+  after it. 5 at once, then one every 5 s; more are dropped. Always
+  exits 0 once handed over (safe in hooks), 1 only for a usage error;
+  `--test` prints the way it went and exits 1 if it reached nobody.
+  `-` reads the text from stdin. The user may have turned notices off
+  (setting notify on the host). For agent hooks, e.g. Claude Code in
+  `~/.claude/settings.json`:
+
+      {"hooks": {
+        "Notification": [{"hooks": [{"type": "command", "command": "vmchamp-notify --title claude 'needs input'"}]}],
+        "Stop": [{"hooks": [{"type": "command", "command": "vmchamp-notify --title claude done"}]}]}}
+
+  Codex (`~/.codex/config.toml`) adds a JSON argument; leave it out:
+  `notify = ["sh", "-c", "vmchamp-notify --title codex 'turn done'", "sh"]`.
+  Prefer this to an agent's own terminal notices: a tmux or herdr on
+  the host swallows those.
 - `vmchamp-forward [hostport:]port...`: makes port of the machine
   reachable on the host at the URL it prints,
   `http://NAME.localhost:hostport` (NAME: this machine's; tell the

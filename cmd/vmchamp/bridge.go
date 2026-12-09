@@ -146,7 +146,8 @@ func runBridge(ctx context.Context, args []string) error {
 		Fetch:     func(id string) []string { return fetchSSH(ssh, conf, runcfg.Alias(p.Name), id) },
 		Clipboard: func() ([]string, bool, error) { return projectClipboard(p, bridge.Clipboard) },
 		Name:      p.Name,
-		Notify:    bridge.Notify,
+		Notice:    bridge.NewDesktop().Notice,
+		NotifyOn:  func() (bool, error) { return projectNotify(p) },
 		BootID:    func(ctx context.Context) (string, error) { return machineBootID(ctx, b, p) },
 		Claim:     forwardClaim(say),
 		OnForwards: func(fwds []bridge.Fwd) {
@@ -445,6 +446,21 @@ func projectClipboard(p *project.Project, clip func() ([]string, error)) (argv [
 	}
 	argv, err = clip()
 	return argv, s != nil && s.Clipboard == settings.ClipboardQuiet, err
+}
+
+// projectNotify is bridge.Config.NotifyOn for p: whether the setting
+// notify lets the machine's notices through. Read at each notice, so
+// changes apply at once.
+func projectNotify(p *project.Project) (bool, error) {
+	path, err := p.SettingsFile()
+	if err != nil {
+		return false, err
+	}
+	s, err := settings.Load(path)
+	if err != nil {
+		return false, fmt.Errorf("the project's settings on the host do not read: %w", err)
+	}
+	return s == nil || !s.NoNotify, nil
 }
 
 const bootIDFile = "/proc/sys/kernel/random/boot_id"

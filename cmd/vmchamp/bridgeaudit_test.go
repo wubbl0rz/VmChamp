@@ -103,6 +103,31 @@ func TestProjectClipboard(t *testing.T) {
 	}
 }
 
+// notify=no turns the machine's notices off, read at each; on by
+// default, also without settings; unreadable settings are an error
+// (the bridge takes it as off).
+func TestProjectNotify(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := project.Scratch("toy")
+	path, err := p.SettingsFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on, err := projectNotify(p); !on || err != nil {
+		t.Errorf("no settings: %v %v", on, err)
+	}
+	for text, want := range map[string]bool{"": true, "notify = \"yes\"\n": true, "notify = \"no\"\n": false} {
+		writeLog(t, path, "backend = \"container\"\n"+text)
+		if on, err := projectNotify(p); on != want || err != nil {
+			t.Errorf("%q: %v %v, want %v", text, on, err, want)
+		}
+	}
+	writeLog(t, path, "backend = \"container\"\nnotify = \"maybe\"\n")
+	if on, err := projectNotify(p); on || err == nil {
+		t.Errorf("unreadable settings: %v %v", on, err)
+	}
+}
+
 // status lists the bridge's forwards at their URLs.
 func TestForwardsText(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())

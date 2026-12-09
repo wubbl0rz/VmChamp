@@ -44,6 +44,7 @@ var keyHelp = map[string]string{
 	"clone":     "/work is a git repo of the machine's own",
 	"sudo":      "the machine's user has sudo",
 	"clipboard": "vmchamp-copy may set the host's clipboard: yes, quiet or no",
+	"notify":    "vmchamp-notify may show notices on the host: yes or no",
 	"git_name":  "the git user.name the machine takes over",
 	"git_email": "the git user.email the machine takes over",
 }
@@ -111,6 +112,12 @@ func (s *Settings) set(h Host, key, v string) error {
 			return err
 		}
 		s.Clipboard = c
+	case "notify":
+		on, err := ParseNotify(strings.ToLower(strings.TrimSpace(v)))
+		if err != nil {
+			return err
+		}
+		s.NoNotify = !on
 	case "git_name", "git_email":
 		if strings.ContainsAny(v, "\n\r") {
 			return fmt.Errorf("%q is more than one line", v)
@@ -183,6 +190,8 @@ func KeyValues(h Host, key string) []string {
 			cs = append(cs, c.String())
 		}
 		return cs
+	case "notify":
+		return []string{"yes", "no"}
 	case "cpus":
 		var ns []string
 		for _, p := range Presets(h) {

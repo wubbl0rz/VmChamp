@@ -108,6 +108,7 @@ type infoHelper struct{ path, usage, what string }
 var infoHelpers = []infoHelper{
 	{"/usr/local/bin/vmchamp-open", "vmchamp-open [path]", "opens path (default .) in the editor on the host"},
 	{"/usr/local/bin/vmchamp-copy", "... | vmchamp-copy", "puts its stdin into the host's clipboard"},
+	{"/usr/local/bin/vmchamp-notify", "vmchamp-notify TEXT", "shows TEXT to you on the host's desktop or terminal"},
 	{"/usr/local/bin/vmchamp-forward", "vmchamp-forward [hostport:]port...", "forwards ports of the machine to the host's localhost"},
 }
 

@@ -65,6 +65,10 @@ type Settings struct {
 	// each copy), quiet (without one) or no. The bridge reads it at
 	// each copy: no new machine.
 	Clipboard Clipboard
+	// NoNotify: vmchamp-notify in the machine shows nothing on the host
+	// (notify = "no"; the default is yes). The bridge reads it at each
+	// notice: no new machine.
+	NoNotify bool
 	// DiskGiB is the size of the VM's storage disk: the image, changes to
 	// its root (packages) and guest-only volumes such as Docker's data.
 	DiskGiB int
@@ -201,7 +205,7 @@ func (s *Settings) Format(dir string) []byte {
 		if kv[0] == "sudo" && !s.NoSudo {
 			continue // the same
 		}
-		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes {
+		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify {
 			continue // the same
 		}
 		w := &b
@@ -280,7 +284,7 @@ var keyKinds = map[string]tomlkv.Kind{
 	"cpus": tomlkv.Int, "memory": tomlkv.Int, "disk": tomlkv.Int,
 	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
 	"features": tomlkv.List, "ssh_agent": tomlkv.Bool, "clone": tomlkv.Bool,
-	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String,
+	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String, "notify": tomlkv.String,
 	"git_name": tomlkv.String, "git_email": tomlkv.String,
 }
 
@@ -303,6 +307,7 @@ func (s *Settings) pairs() [][2]string {
 		{"clone_id", s.CloneID},
 		{"sudo", strconv.FormatBool(!s.NoSudo)},
 		{"clipboard", s.Clipboard.String()},
+		{"notify", yesNo(!s.NoNotify)},
 		{"git_name", s.GitName},
 		{"git_email", s.GitEmail},
 	}
@@ -486,6 +491,10 @@ func (s *Settings) setText(k, v string) (err error) {
 		s.NoSudo = !sudo
 	case "clipboard":
 		s.Clipboard, err = ParseClipboard(v)
+	case "notify":
+		var on bool
+		on, err = ParseNotify(v)
+		s.NoNotify = !on
 	case "ssh_agent":
 		s.SSHAgent, err = parseBool(v)
 	case "git_name":
@@ -547,6 +556,17 @@ func ParseClipboard(v string) (Clipboard, error) {
 		}
 	}
 	return ClipboardYes, fmt.Errorf("%q is not yes, quiet or no", v)
+}
+
+// ParseNotify reads a value of the setting notify: yes or no.
+func ParseNotify(v string) (bool, error) {
+	switch v {
+	case "yes":
+		return true, nil
+	case "no":
+		return false, nil
+	}
+	return true, fmt.Errorf("%q is not yes or no", v)
 }
 
 // FeatureNames are s's Features, by name.

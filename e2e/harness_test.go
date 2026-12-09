@@ -554,7 +554,7 @@ func (s *suite) environ(backend string) []string {
 		switch {
 		case strings.HasPrefix(k, "VMCHAMP_") && !passVMChamp[k],
 			strings.HasPrefix(k, "XDG_"), strings.HasPrefix(k, "DOCKER_"), strings.HasPrefix(k, "CONTAINER_"),
-			strings.HasPrefix(k, "GIT_"), strings.HasPrefix(k, "SSH_"):
+			strings.HasPrefix(k, "GIT_"), strings.HasPrefix(k, "SSH_"), strings.HasPrefix(k, "DBUS_"):
 			continue
 		}
 		switch k {
@@ -571,6 +571,8 @@ func (s *suite) environ(backend string) []string {
 		"XDG_RUNTIME_DIR="+s.run,
 		"PATH="+s.fakeBin+":"+os.Getenv("PATH"),
 		"WAYLAND_DISPLAY=vmchamp-live-fake",
+		// The bridge's notices: to the fake server, not the user.
+		"DBUS_SESSION_BUS_ADDRESS="+s.bus,
 		"VMCHAMP_EDITOR=zed",
 		"EDITOR="+filepath.Join(s.fakeBin, "editor-none"),
 		"PAGER=cat",

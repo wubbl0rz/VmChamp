@@ -670,6 +670,7 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	}
 	kv("ssh agent", onOff(s.SSHAgent))
 	kv("clipboard", s.Clipboard.String())
+	kv("notify", map[bool]string{true: "no", false: "yes"}[s.NoNotify])
 	if s.NoSudo {
 		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+runcfg.RootAlias(cmp.Or(s.Name, "NAME"))))
 	} else {
