@@ -32,6 +32,9 @@ section after the version it tags).
   Fail") it lets anything in the machine write the page cache of files it
   can read. Container machines are rebuilt once at their next start (asked);
   /work and the home stay.
+- `vmchamp-forward --help` in a machine names the service of each kept
+  port (`5432  PostgreSQL`, `11434 Ollama`, …), in two columns. New
+  machines get it; existing ones keep the bare list until rebuilt.
 
 ### Fixed
 

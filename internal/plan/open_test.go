@@ -1294,7 +1294,7 @@ func TestHelperHelp(t *testing.T) {
 		{OpenCommand, "usage: vmchamp-open [--] [path]\n\nOpens path in an editor on the host",
 			[]string{"VMCHAMP_EDITOR", "vmchamp-code       vscode", "upload_binary_over_ssh", "JetBrains Gateway"}},
 		{ForwardCommand, "usage: vmchamp-forward [hostport:]port...\n       vmchamp-forward --stop hostport...\n       vmchamp-forward [--list]\n\nForwards each port",
-			[]string{"http://NAME.localhost:hostport", "all or none", "15432:5432", "11434", "vmchamp status"}},
+			[]string{"http://NAME.localhost:hostport", "all or none", "15432:5432", "The kept ports:\n\n  1080  SOCKS proxy ", "11434 Ollama\n", "vmchamp status"}},
 		{CopyCommand, "usage: ... | vmchamp-copy\n\nPuts its stdin into the host's clipboard: UTF-8 text of at most\n1 MiB.",
 			[]string{"U+202E", "U+3164", "3 at once", "every 5 seconds", "setting clipboard", "wl-copy, xclip, xsel or pbcopy"}},
 	} {

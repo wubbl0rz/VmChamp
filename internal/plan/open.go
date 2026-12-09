@@ -143,7 +143,8 @@ debuggers, proxies, X11, VNC and more. Without this, a service of
 yours that is down would find its port taken by the machine, and
 send it your passwords. Take another host port for them, as
 15432:5432. The kept ports:
-@KEPTPORTS@.
+
+@KEPTPORTS@
 
 The host must run the machine with vmchamp start.
 EOF
@@ -698,30 +699,10 @@ func openScriptWaits(wait, bootWait, bootTime int) string {
 		"@MAXCOPY@", strconv.Itoa(bridge.MaxCopy),
 		"@MINHOSTPORT@", strconv.Itoa(bridge.MinHostPort),
 		"@MAXFORWARDS@", strconv.Itoa(bridge.MaxForwards),
-		"@KEPTPORTS@", wrapWords(bridge.KeptPortsText(), 68),
+		"@KEPTPORTS@", bridge.KeptPortsText(),
 		"@COPYBURST@", strconv.Itoa(bridge.CopyBurst),
 		"@COPYEVERY@", strconv.Itoa(int(1/bridge.CopyRate)),
 	).Replace(openScript)
-}
-
-// wrapWords breaks s into lines of at most width bytes, at spaces.
-func wrapWords(s string, width int) string {
-	var b strings.Builder
-	n := 0
-	for i, w := range strings.Fields(s) {
-		switch {
-		case i == 0:
-		case n+1+len(w) > width:
-			b.WriteByte('\n')
-			n = 0
-		default:
-			b.WriteByte(' ')
-			n++
-		}
-		b.WriteString(w)
-		n += len(w)
-	}
-	return b.String()
 }
 
 // editorCases map each bridge.Editors command to its editor; editorUsage lists them.
