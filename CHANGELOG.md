@@ -102,7 +102,9 @@ section after the version it tags).
   setup names the saved file. The first `vmchamp start` or `scratch`
   without settings shows the form with `[ Save and start ]` `[ Save ]`;
   Save ends there without starting (exit code 0). The notes' column stays
-  put while values change. In the features list ←→ switch a feature. ←→
+  put while values change. `features …` and `advanced …` (the … marks a
+  list of their own) open with Enter only; the key line says "space
+  toggles" on a yes/no. In the features list ←→ switch a feature. ←→
   on a locked feature shows why it is locked. A narrow terminal
   gets a short key line. A too small disk names the range (10 to 2048 GiB),
   and an unknown `setup KEY=VALUE` lists the keys in lines.

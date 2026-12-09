@@ -146,8 +146,17 @@ func TestFormSub(t *testing.T) {
 	if f.key("left"); f.sub != nil {
 		t.Fatal("← opens the Sub")
 	}
-	if f.key("right"); f.sub == nil || f.sub.sel != 1 {
-		t.Fatalf("→ does not open the Sub at its first row: %+v", f.sub)
+	if f.key("right"); f.sub != nil {
+		t.Fatal("→ opens the Sub")
+	}
+	if f.key(" "); f.sub != nil {
+		t.Fatal("space opens the Sub")
+	}
+	if fr := strings.Join(f.frame(false), "\n"); !strings.Contains(fr, "features …") || strings.Contains(fr, "list  0 on ›") {
+		t.Errorf("the Sub's row not marked with …:\n%s", fr)
+	}
+	if f.key("enter"); f.sub == nil || f.sub.sel != 1 {
+		t.Fatalf("Enter does not open the Sub at its first row: %+v", f.sub)
 	}
 	fr := strings.Join(f.frame(false), "\n")
 	for _, want := range []string{"features ›", "    a\n", "› f0", "about f0", "Enter or Esc back"} {
@@ -188,11 +197,11 @@ func TestFormSub(t *testing.T) {
 	if f.key("esc"); f.sub != nil || f.main.sel != 1 {
 		t.Error("Esc does not go back")
 	}
-	if fr := f.frame(false); !strings.Contains(fr[1], "2 on ›") {
+	if fr := f.frame(false); !strings.Contains(fr[1], "features …") || !strings.Contains(fr[1], "2 on") {
 		t.Errorf("Sub's row after: %q", fr[1])
 	}
 	// A good typed value in the Sub: taken, the Sub stays; Enter goes back.
-	f.key(" ")
+	f.key("enter")
 	for _, k := range "none" {
 		f.key(string(k))
 	}
@@ -220,7 +229,7 @@ func TestFormScroll(t *testing.T) {
 	f, _ := subForm(30)
 	f.height = 15
 	f.key("down")
-	f.key("right")
+	f.key("enter")
 	for i := range 30 {
 		fr := f.frame(false)
 		if len(fr) > f.height-1 {
@@ -406,7 +415,7 @@ func TestFormHelpLine(t *testing.T) {
 func TestFormEscCancels(t *testing.T) {
 	f, _ := subForm(2)
 	f.key("down")
-	f.key("right")
+	f.key("enter")
 	if f.key("esc") || f.sub != nil || f.cancelled {
 		t.Fatal("Esc in the Sub does not go back")
 	}
@@ -435,7 +444,7 @@ func TestFormKeyHint(t *testing.T) {
 		t.Errorf("narrow: %q", l)
 	}
 	f.key("down")
-	f.key("right")
+	f.key("enter")
 	if l := last(); strings.TrimSpace(l) != "Enter/Esc back" {
 		t.Errorf("narrow Sub: %q", l)
 	}
@@ -503,7 +512,7 @@ func TestFormEndArrows(t *testing.T) {
 func TestFormSubTyped(t *testing.T) {
 	f, _ := subForm(2)
 	f.key("down")
-	f.key("right")
+	f.key("enter")
 	f.sub.rows[1].Set = nil
 	f.key("d")
 	if fr := noColor(strings.Join(f.frame(false), "\n")); f.typing || strings.Contains(fr, "features:") {
@@ -639,5 +648,21 @@ func TestFormKeyHintTyping(t *testing.T) {
 	f.main.rows[2].Set = func(string) error { return nil }
 	if l := last(); !strings.Contains(l, "Enter opens · type a value") {
 		t.Errorf("Sub row with Set: %q", l)
+	}
+}
+
+// A yes/no row says space toggles it, other rows ←→ change.
+func TestFormKeyHintToggle(t *testing.T) {
+	on := false
+	f := newForm([]Row{
+		{Label: "sudo", Value: func() string { return map[bool]string{true: "yes", false: "no"}[on] }, Move: func(int) { on = !on }},
+		{Label: "size", Value: func() string { return "medium" }, Move: func(int) {}},
+	})
+	if h := f.keyHint("", 200); !strings.Contains(h, "space toggles") || strings.Contains(h, "←→ change") {
+		t.Errorf("yes/no row: %q", h)
+	}
+	f.key("down")
+	if h := f.keyHint("", 200); !strings.Contains(h, "←→ change") || strings.Contains(h, "toggles") {
+		t.Errorf("other row: %q", h)
 	}
 }
