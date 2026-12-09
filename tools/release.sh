@@ -496,9 +496,7 @@ dh=
 [ -z "${DOCKER_HOST:-}" ] || dh="DOCKER_HOST=$DOCKER_HOST "
 echo
 echo "sign SHA256SUMS on your machine with the release key $pubid (minisign 2, asks its password):"
-echo "  in the project folder on the host (it is this workvm's $(pwd)):"
-echo "    cd <the project folder on the host> && minisign -S -s ~/.minisign/minisign2.key -m $out/SHA256SUMS -t \"vmchamp $version\""
-echo "  or over ssh ($via; VMCHAMP_RELEASE_VIA):"
+echo "  (scp from and to $via; VMCHAMP_RELEASE_VIA):"
 echo "    d=\$(mktemp -d) && scp $via:$abs/SHA256SUMS \"\$d/\" && minisign -S -s ~/.minisign/minisign2.key -m \"\$d/SHA256SUMS\" -t \"vmchamp $version\" && scp \"\$d/SHA256SUMS.minisig2\" $via:$abs/ && rm -r \"\$d\""
 echo "waiting for $out/SHA256SUMS.minisig2 (at most $sig_wait s; Ctrl+C stops) …"
 waited=0
@@ -582,7 +580,7 @@ echo "   $files"
 if [ -z "$no_repo" ]; then
 	echo "the apt and dnf repos: GitHub Pages publishes vmchamp-repo-$tag.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)"
 fi
-echo "the AUR, after gh release create (your AUR ssh key; test first: makepkg -si and namcap):"
+echo "the AUR, after gh release create, on your machine (your AUR ssh key stays there; scp from $via; test first: makepkg -si and namcap):"
 for p in vmchamp-bin; do
-	echo "  git clone ssh://aur@aur.archlinux.org/$p.git /tmp/aur-$p && cp $out/aur/$p/PKGBUILD $out/aur/$p/.SRCINFO /tmp/aur-$p/ && git -C /tmp/aur-$p add PKGBUILD .SRCINFO && git -C /tmp/aur-$p commit -m 'vmchamp $version' && git -C /tmp/aur-$p push"
+	echo "  d=\$(mktemp -d) && git clone ssh://aur@aur.archlinux.org/$p.git \"\$d\" && scp $via:$abs/aur/$p/PKGBUILD $via:$abs/aur/$p/.SRCINFO \"\$d/\" && git -C \"\$d\" add PKGBUILD .SRCINFO && git -C \"\$d\" commit -m 'vmchamp $version' && git -C \"\$d\" push && rm -rf \"\$d\""
 done

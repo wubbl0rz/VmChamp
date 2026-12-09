@@ -313,7 +313,6 @@ func TestReleaseSignature(t *testing.T) {
 	out := r.out.String()
 	for _, w := range []string{
 		"tagged v9.9.9 at HEAD",
-		"cd <the project folder on the host> && minisign -S -s ~/.minisign/minisign2.key -m build/release/v9.9.9/SHA256SUMS -t \"vmchamp 9.9.9\"",
 		"scp workvm.test:" + s.repo + "/build/release/v9.9.9/SHA256SUMS \"$d/\"",
 		"scp \"$d/SHA256SUMS.minisig2\" workvm.test:" + s.repo + "/build/release/v9.9.9/",
 	} {
@@ -336,7 +335,7 @@ func TestReleaseSignature(t *testing.T) {
 		"release v9.9.9 in build/release/v9.9.9",
 		"gh release create v9.9.9 --repo wubbl0rz/VmChamp --verify-tag",
 		"build/release/v9.9.9/SHA256SUMS.minisig2", "build/release/v9.9.9/vmchamp_9.9.9_amd64.deb",
-		"git clone ssh://aur@aur.archlinux.org/vmchamp-bin.git /tmp/aur-vmchamp-bin && cp build/release/v9.9.9/aur/vmchamp-bin/PKGBUILD",
+		"git clone ssh://aur@aur.archlinux.org/vmchamp-bin.git \"$d\" && scp workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/PKGBUILD workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/.SRCINFO \"$d/\"",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q", w)
