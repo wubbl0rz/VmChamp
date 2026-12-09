@@ -141,6 +141,10 @@ func main() {
 	ctx, cancel := commandContext()
 	defer cancel()
 	if err := cmd(ctx, args[1:]); err != nil {
+		if errors.Is(err, errSavedOnly) {
+			fmt.Println(ui.Dim("not started")) // the first setup saved: Save, not Save and start
+			return
+		}
 		if errors.Is(err, ui.ErrCancelled) {
 			// Esc or Ctrl+C in a form, which said so: exit as on Ctrl+C.
 			os.Exit(130)

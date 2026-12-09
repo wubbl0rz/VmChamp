@@ -701,6 +701,32 @@ func TestOfferButtons(t *testing.T) {
 	}
 }
 
+// The first setup from start or scratch: its form's buttons are Save and
+// start, which goes on with the settings, and Save, which ends start
+// (errSavedOnly, exit 0); without the form (asked line by line) and on an
+// error nothing ends it early.
+func TestStartAfterSetup(t *testing.T) {
+	o, what := firstSetupOffer(nil)
+	bs, cs := offerButtons(o, what)
+	if len(bs) != 2 || bs[0].Label != "Save and start" || !bs[0].First || bs[1].Label != "Save" {
+		t.Fatalf("buttons %+v", bs)
+	}
+	s := &settings.Settings{Backend: engine.BackendContainer}
+	for pressed, want := range []error{nil, errSavedOnly} {
+		got, err := startAfterSetup(s, cs[pressed], nil)
+		if !errors.Is(err, want) || (want == nil) != (got == s) {
+			t.Errorf("%s: %v %v, want %v", bs[pressed].Label, got, err, want)
+		}
+	}
+	if got, err := startAfterSetup(s, choiceAsk, nil); err != nil || got != s {
+		t.Errorf("without the form: %v %v", got, err)
+	}
+	boom := errors.New("boom")
+	if _, err := startAfterSetup(nil, choiceSave, boom); err != boom {
+		t.Errorf("error: %v", err)
+	}
+}
+
 // The form's button answers the start and restart setup offers: Save
 // and start starts, Save does not, nothing is asked; without the form,
 // and for a recreate, setup asks.

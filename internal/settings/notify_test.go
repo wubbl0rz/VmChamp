@@ -65,10 +65,10 @@ func TestNotifySetting(t *testing.T) {
 			t.Errorf("Move(%d) %s, want %s", step.d, row.Value(), step.want)
 		}
 	}
-	if err := row.Set(" NO "); err != nil || !set.NoNotify {
-		t.Errorf("typed no: %v %v", set.NoNotify, err)
+	if err := set.Set(h, "notify", " NO "); err != nil || !set.NoNotify {
+		t.Errorf("setup notify= NO : %v %v", set.NoNotify, err)
 	}
-	if err := row.Set("maybe"); err == nil || !set.NoNotify {
-		t.Errorf("typed maybe: %v %v", set.NoNotify, err)
+	if err := set.Set(h, "notify", "maybe"); err == nil || !set.NoNotify {
+		t.Errorf("setup notify=maybe: %v %v", set.NoNotify, err)
 	}
 }

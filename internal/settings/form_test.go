@@ -14,15 +14,16 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Each row's ←→ (space as →) and typed values, applied in sequence: linux
-// picks a family at its first version; a custom size moves to the next
-// preset that covers it; the host (16 CPUs, 32 GiB) caps cpus and memory.
-// Stops: TestRowStops.
+// Each row's ←→ (space as →), with values set as KEY=VALUE between them
+// (the rows take no typing), applied in sequence: linux picks a family at
+// its first version; a custom size moves to the next preset that covers
+// it; the host (16 CPUs, 32 GiB) caps cpus and memory. Stops: TestRowStops.
 func TestRows(t *testing.T) {
 	h := Host{CPUs: 16, MemMiB: 32768, GitName: "A", GitEmail: "a@b"}
 	s := Proposal(Defaults(h), h)
+	s.Backend = engine.BackendVM // KEY=VALUE refuses sizes a container has none of
 	move := func(d int) func(ui.Row) error { return func(r ui.Row) error { r.Move(d); return nil } }
-	set := func(v string) func(ui.Row) error { return func(r ui.Row) error { return r.Set(v) } }
+	key := func(k, v string) func(ui.Row) error { return func(ui.Row) error { return s.Set(h, k, v) } }
 	distro := func() any { return s.Distro }
 	size := func() any { return [2]int{s.CPUs, s.MemMiB} }
 	cpus := func() any { return s.CPUs }
@@ -38,15 +39,15 @@ func TestRows(t *testing.T) {
 		got   func() any
 		want  any
 	}{
-		{"linux", nil, set("ubuntu"), "", distro, "ubuntu"},
+		{"linux", nil, key("distro", "ubuntu"), "", distro, "ubuntu"},
 		{"version", nil, move(1), "", distro, "ubuntu24"},
 		{"linux", at("ubuntu22"), move(-1), "", distro, "debian"},
-		{"linux", nil, set("alma8"), "", distro, "alma8"},
+		{"linux", nil, key("distro", "alma8"), "", distro, "alma8"},
 		{"linux", nil, move(1), "", distro, "arch"}, // from rhel
-		{"linux", nil, set("arch"), "", distro, "arch"},
+		{"linux", nil, key("distro", "arch"), "", distro, "arch"},
 		{"version", nil, move(1), "", distro, "cachyos"}, // Arch Linux, CachyOS next
-		{"linux", at("alma10"), set("centos7"), "centos7", distro, "alma10"},
-		{"linux", nil, set("windows"), "windows", distro, "alma10"},
+		{"linux", at("alma10"), key("distro", "centos7"), "centos7", distro, "alma10"},
+		{"linux", nil, key("distro", "windows"), "windows", distro, "alma10"},
 		{"size", custom(3, 5000), move(1), "", size, [2]int{4, 8192}},   // medium
 		{"size", custom(3, 5000), move(-1), "", size, [2]int{2, 4096}},  // small
 		{"size", custom(6, 8192), move(1), "", size, [2]int{8, 16384}},  // large
@@ -60,11 +61,11 @@ func TestRows(t *testing.T) {
 		{"disk", nil, move(-1), "", disk, 20},
 		{"memory", func() { s.MemMiB = 2048 }, move(-1), "", mem, 1792},
 		{"memory", func() { s.MemMiB = 29 << 10 }, move(1), "", mem, 30 << 10},
-		{"memory", nil, set("31g"), "at most", mem, 30 << 10},
-		{"memory", nil, set("100000"), "at most", mem, 30 << 10},
-		{"cpus", func() { s.CPUs = 16 }, set("64"), "at most 16", cpus, 16},
-		{"cpus", nil, set("12"), "", cpus, 12},
-		{"disk", func() { s.DiskGiB = MaxDiskGiB }, set("20000"), "at most 2048 GiB", disk, MaxDiskGiB},
+		{"memory", nil, key("memory", "31g"), "at most", mem, 30 << 10},
+		{"memory", nil, key("memory", "100000"), "at most", mem, 30 << 10},
+		{"cpus", func() { s.CPUs = 16 }, key("cpus", "64"), "at most 16", cpus, 16},
+		{"cpus", nil, key("cpus", "12"), "", cpus, 12},
+		{"disk", func() { s.DiskGiB = MaxDiskGiB }, key("disk", "20000"), "at most 2048 GiB", disk, MaxDiskGiB},
 	} {
 		if tc.from != nil {
 			tc.from()
@@ -195,17 +196,30 @@ func TestRowNotes(t *testing.T) {
 			t.Errorf("%s %+d: note %q, want %q (at most 30)", st.label, st.d, got, st.want)
 		}
 	}
-	var all []ui.Row
-	for _, r := range rows {
-		all = append(append(all, r), r.Sub...)
-	}
-	for _, r := range all {
-		// What a row takes typed is one short line; a row without typing has none.
-		if n := len([]rune(r.TypeHelp)); n > 95 {
-			t.Errorf("%s: help of %d runes: %q", r.Label, n, r.TypeHelp)
-		}
-		if (r.Set == nil) != (r.TypeHelp == "") {
-			t.Errorf("%s: Set %v, TypeHelp %q", r.Label, r.Set != nil, r.TypeHelp)
+}
+
+// The settings' rows take no typing, nor say what they would take: only
+// setup's name row does (cmd/vmchamp); the rest is ←→ and space.
+func TestRowsTakeNoTyping(t *testing.T) {
+	feats := []FeatureChoice{{Name: "build", Summary: "b"}, {Name: "docker", Summary: "d"}, {Name: "mine", Summary: "m", User: true}}
+	for _, h := range []Host{
+		{CPUs: 16, MemMiB: 32768, VMs: true, Vsock: true, Engine: true, Git: true, GitName: "Me", GitEmail: "me@example.org", Features: feats},
+		{CPUs: 4, MemMiB: 8192, Engine: true, Engines: []engine.Candidate{testDocker, testRootful, testPodman}, Features: feats},
+		{CPUs: 4, MemMiB: 8192, VMs: true},
+	} {
+		for _, b := range h.Backends() {
+			s := Proposal(Defaults(h), h)
+			s.Backend = b
+			var check func(rows []ui.Row)
+			check = func(rows []ui.Row) {
+				for _, r := range rows {
+					if r.Set != nil || r.TypeHelp != "" {
+						t.Errorf("%s on %s: Set %v, TypeHelp %q", r.Label, b, r.Set != nil, r.TypeHelp)
+					}
+					check(r.Sub)
+				}
+			}
+			check(Rows(&s, h))
 		}
 	}
 }
@@ -271,11 +285,11 @@ func TestRowStops(t *testing.T) {
 			t.Errorf("clipboard: Move(%d) %s, want %s", step.d, clip.Value(), step.want)
 		}
 	}
-	if err := clip.Set(" Quiet "); err != nil || s.Clipboard != ClipboardQuiet {
-		t.Errorf("typed quiet: %v %v", s.Clipboard, err)
+	if err := s.Set(h, "clipboard", " Quiet "); err != nil || s.Clipboard != ClipboardQuiet {
+		t.Errorf("quiet: %v %v", s.Clipboard, err)
 	}
-	if err := clip.Set("maybe"); err == nil || s.Clipboard != ClipboardQuiet {
-		t.Errorf("typed maybe: %v %v", s.Clipboard, err)
+	if err := s.Set(h, "clipboard", "maybe"); err == nil || s.Clipboard != ClipboardQuiet {
+		t.Errorf("maybe: %v %v", s.Clipboard, err)
 	}
 	backend := rowNamed(rows, "backend")
 	for _, step := range []struct {
@@ -406,35 +420,35 @@ func TestNetworkRow(t *testing.T) {
 			t.Errorf("container ← %q, want %q", s.Network, want)
 		}
 	}
-	if err := network.Set("internet"); err != nil || s.Network != engine.NetInternet {
+	if err := s.Set(h, "network", "internet"); err != nil || s.Network != engine.NetInternet {
 		t.Errorf("container internet: %q, %v", s.Network, err)
 	}
-	network.Set("closed")
-	if err := network.Set("nope"); err == nil || s.Network != engine.NetClosed {
+	s.Set(h, "network", "closed")
+	if err := s.Set(h, "network", "nope"); err == nil || s.Network != engine.NetClosed {
 		t.Errorf("container nope: %q, %v", s.Network, err)
 	}
 	// closed stays across the backends.
-	if err := backend.Set("vm"); err != nil || s.Network != engine.NetClosed {
+	if err := s.Set(h, "backend", "vm"); err != nil || s.Network != engine.NetClosed {
 		t.Errorf("closed to vm: %q, %v", s.Network, err)
 	}
-	if err := backend.Set("container"); err != nil || s.Network != engine.NetClosed {
+	if err := s.Set(h, "backend", "container"); err != nil || s.Network != engine.NetClosed {
 		t.Errorf("closed to container: %q, %v", s.Network, err)
 	}
-	if err := network.Set(" Filtered "); err != nil || s.Network != engine.NetFiltered {
-		t.Errorf("typed filtered: %q, %v", s.Network, err)
+	if err := s.Set(h, "network", " Filtered "); err != nil || s.Network != engine.NetFiltered {
+		t.Errorf("filtered: %q, %v", s.Network, err)
 	}
 	// Back to vm, the network stays; internet too, to container.
-	if err := backend.Set("vm"); err != nil || s.Network != engine.NetFiltered {
+	if err := s.Set(h, "backend", "vm"); err != nil || s.Network != engine.NetFiltered {
 		t.Errorf("to vm: %q, %v", s.Network, err)
 	}
-	if err := network.Set("internet"); err != nil || s.Network != engine.NetInternet {
+	if err := s.Set(h, "network", "internet"); err != nil || s.Network != engine.NetInternet {
 		t.Errorf("vm internet: %q, %v", s.Network, err)
 	}
-	if err := backend.Set("container"); err != nil || s.Network != engine.NetInternet {
-		t.Errorf("typed container: %q, %v", s.Network, err)
+	if err := s.Set(h, "backend", "container"); err != nil || s.Network != engine.NetInternet {
+		t.Errorf("to container: %q, %v", s.Network, err)
 	}
 	// kvm is no backend any more.
-	if err := backend.Set("kvm"); err == nil || s.Backend != engine.BackendContainer {
+	if err := s.Set(h, "backend", "kvm"); err == nil || s.Backend != engine.BackendContainer {
 		t.Errorf("kvm: %s, %v", s.Backend, err)
 	}
 }
@@ -448,10 +462,11 @@ func TestVMBackendRow(t *testing.T) {
 		t.Errorf("without VMs: %s", s.Backend)
 	}
 	rows := Rows(&s, h)
-	if r := rowNamed(rows, "backend"); r.Set != nil {
-		if err := r.Set("vm"); err == nil || s.Backend != engine.BackendContainer {
-			t.Errorf("vm without VMs: %s, %v", s.Backend, err)
-		}
+	if r := rowNamed(rows, "backend"); r.Move != nil {
+		t.Errorf("a backend to choose without VMs")
+	}
+	if err := s.Set(h, "backend", "vm"); err == nil || s.Backend != engine.BackendContainer {
+		t.Errorf("vm without VMs: %s, %v", s.Backend, err)
 	}
 	h.VMs = true
 	s = Proposal(Defaults(h), h)
@@ -460,10 +475,10 @@ func TestVMBackendRow(t *testing.T) {
 	if s.Backend != engine.BackendVM || s.Network != engine.NetInternet || network.Note() != "closed needs vhost-device-vsock" {
 		t.Errorf("vm without vsock: %s %q, note %q", s.Backend, s.Network, network.Note())
 	}
-	if err := backend.Set("container"); err != nil {
-		t.Fatal(err)
+	if backend.Move(1); s.Backend != engine.BackendContainer {
+		t.Fatalf("to container: %s", s.Backend)
 	}
-	if err := network.Set("closed"); err != nil {
+	if err := s.Set(h, "network", "closed"); err != nil {
 		t.Fatal(err)
 	}
 	if backend.Move(-1); s.Backend != engine.BackendVM || s.Network != engine.NetInternet {
@@ -475,10 +490,10 @@ func TestVMBackendRow(t *testing.T) {
 	if network.Move(1); s.Network != engine.NetFiltered {
 		t.Errorf("vm → past the last %q", s.Network)
 	}
-	if err := network.Set("closed"); err == nil || !strings.Contains(err.Error(), "vhost-device-vsock") {
+	if err := s.Set(h, "network", "closed"); err == nil || !strings.Contains(err.Error(), "vhost-device-vsock") {
 		t.Errorf("vm closed without vsock: %v", err)
 	}
-	if err := network.Set("filtered"); err != nil {
+	if err := s.Set(h, "network", "filtered"); err != nil {
 		t.Errorf("vm filtered without vsock: %v", err)
 	}
 	h.Vsock = true
@@ -605,8 +620,8 @@ func TestFeatureRows(t *testing.T) {
 	if s.Features != "build,docker,gone" || r.Value() != "build docker gone" {
 		t.Errorf("docker on: %s", s.Features)
 	}
-	if err := r.Set("none"); err != nil || r.Value() != "none" || r.Note() != "0 of 4" {
-		t.Errorf("typed none: %v, %q", err, r.Value())
+	if err := s.Set(h, "features", "none"); err != nil || r.Value() != "none" || r.Note() != "0 of 4" {
+		t.Errorf("none: %v, %q", err, r.Value())
 	}
 	// Only shipped ones: no headings; none at all: no row.
 	if rows := featureRows(&s, Host{Features: h.Features[:2]}); len(rows[0].Sub) != 2 {
@@ -639,8 +654,8 @@ func TestAdvancedRows(t *testing.T) {
 	if got, want := labels(adv.Sub), []string{"cpus", "memory", "disk", "git", "ssh_agent", "nested", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
 		t.Errorf("vm: advanced %q, want %q", got, want)
 	}
-	if err := rowNamed(rows, "backend").Set("container"); err != nil {
-		t.Fatal(err)
+	if rowNamed(rows, "backend").Move(1); s.Backend != engine.BackendContainer {
+		t.Fatalf("to container: %s", s.Backend)
 	}
 	if got, want := labels(rows), []string{"backend", "engine", "linux", "version", "network", "sudo", "features", "advanced"}; !slices.Equal(got, want) {
 		t.Errorf("container: rows %q, want %q", got, want)

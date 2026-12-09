@@ -32,16 +32,18 @@ host's. Once saved, it says so and names the file.
 
 ### The form
 
-↑↓ choose a setting, ←→ (or space) change it, or type a value where the key
-line says "type a value"; while typing, the line below says what the setting
-takes (`256 MiB to 28 GiB, as 8 GiB or 512 MiB`), Enter takes it. A grey note
-beside each value says what it means (`medium` · 4 CPUs, 8 GiB) and follows it
-as it changes. The arrows beside a value show which way it can go: none to
-the right at the last value, none to the left at the first. Enter goes to the
-next setting; on advanced and features it opens them (→ too), Enter or Esc
-goes back. On the features row itself, typing sets the whole list at once
-(`docker mise`, `none`). A feature that cannot be on (as `docker` with sudo
-no) is greyed out; ←→ on it shows why.
+↑↓ choose a setting, ←→ (or space) change it. Only the name is typed (the key
+line says "type a value" there); while typing, the line below says what it
+takes, Enter takes it. Every other setting changes with ←→ and space only; a
+value the steps do not reach (as `cpus=6`) is set with
+[KEY=VALUE](#keyvalue). A grey note beside each value says what it means
+(`medium` · 4 CPUs, 8 GiB) and follows it as it changes. The arrows beside a
+value show which way it can go: none to the right at the last value, none to
+the left at the first. Enter goes to the next setting; on advanced and
+features it opens them (→ too), Enter or Esc goes back. In the features list
+←→ or space switch one feature on or off; the whole list at once is
+`vmchamp setup features=docker,mise` (`features=none`: none). A feature that
+cannot be on (as `docker` with sudo no) is greyed out; ←→ on it shows why.
 
 Below the settings are the buttons; ↓ from the last setting (or Enter, Tab)
 reaches them, ←→ choose one, Enter presses it:
@@ -51,6 +53,11 @@ reaches them, ←→ choose one, Enter presses it:
 | `[ Save and start ]` `[ Save ]` | the project has no machine yet, or it is stopped: start starts it and opens a shell, as `vmchamp start` (which asks first where it would replace the machine) |
 | `[ Save and restart ]` `[ Save ]` | its machine runs and only new sizes (as cpus or memory) need a restart: what runs in it stops, its files all stay; Save is chosen first |
 | `[ Save ]` | otherwise; a running machine with another Linux, backend or sudo is asked about after the save, as it is made anew |
+
+The first start of a project without settings (`vmchamp start`, `vmchamp
+scratch`) shows the same form with `[ Save and start ]` `[ Save ]`: Save and
+start saves and goes on starting; Save saves and ends there, without starting
+(exit code 0).
 
 Esc (or Ctrl+C) cancels: nothing is saved, the exit code is 130.
 

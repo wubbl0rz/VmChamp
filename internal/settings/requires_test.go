@@ -60,7 +60,7 @@ func TestFeatureMisfit(t *testing.T) {
 }
 
 // The form: docker is dimmed with the reason on backend container (it
-// cannot be switched on, typed it is refused); changing the backend or
+// cannot be switched on, as KEY=VALUE it is refused); changing the backend or
 // the Linux takes out what no longer fits; one on from the file that
 // does not fit says so.
 func TestFeatureRowsRequires(t *testing.T) {
@@ -91,35 +91,31 @@ func TestFeatureRowsRequires(t *testing.T) {
 	if fed.Locked() != "only on fedora" {
 		t.Errorf("fed on debian: %q", fed.Locked())
 	}
-	if err := backend.Set("container"); err != nil {
-		t.Fatal(err)
+	if backend.Move(1); s.Backend != engine.BackendContainer {
+		t.Fatalf("backend → %s", s.Backend)
 	}
 	if s.Features != "build" || docker.Locked() != dockerWhy {
 		t.Errorf("backend container: features %q, docker locked %q", s.Features, docker.Locked())
 	}
-	if err := features.Set("build docker"); err == nil || !strings.Contains(err.Error(), dockerWhy) || s.Features != "build" {
-		t.Errorf("typed docker on container: %v, %q", err, s.Features)
+	if err := s.Set(requiresHost, "features", "build docker"); err == nil || !strings.Contains(err.Error(), dockerWhy) || s.Features != "build" {
+		t.Errorf("docker on container: %v, %q", err, s.Features)
 	}
 	// From a settings file: on where it does not fit.
 	s.Features = "docker"
 	if docker.Locked() != "" || docker.Note() != "does not fit: "+dockerWhy {
 		t.Errorf("on, not fitting: locked %q note %q", docker.Locked(), docker.Note())
 	}
-	if err := backend.Set("vm"); err != nil {
-		t.Fatal(err)
+	if backend.Move(-1); s.Backend != engine.BackendVM {
+		t.Fatalf("backend ← %s", s.Backend)
 	}
-	s.Features = "docker,fed"
-	if err := linux.Set("fedora"); err != nil {
-		t.Fatal(err)
+	// From alma10 (as from a file) ← to the Linux before, fedora.
+	s.Distro, s.Features = "alma10", "docker,fed"
+	if linux.Move(-1); s.Distro != "fedora" || s.Features != "docker,fed" || fed.Locked() != "" {
+		t.Errorf("fedora: %s %q", s.Distro, s.Features)
 	}
-	if s.Features != "docker,fed" || fed.Locked() != "" {
-		t.Errorf("fedora: %q", s.Features)
-	}
-	if err := linux.Set("debian"); err != nil {
-		t.Fatal(err)
-	}
-	if s.Features != "docker" {
-		t.Errorf("back to debian: %q", s.Features)
+	linux.Move(-1) // ubuntu
+	if linux.Move(-1); s.Distro != "debian" || s.Features != "docker" {
+		t.Errorf("back to debian: %s %q", s.Distro, s.Features)
 	}
 }
 
