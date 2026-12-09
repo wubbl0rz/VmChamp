@@ -53,16 +53,28 @@ func appArmorProfileLoaded() (loaded, ok bool) {
 // probeWait bounds probeVirtiofsd.
 const probeWait = 5 * time.Second
 
-// probeOnce runs the probe once per vmchamp run and binary.
-var probeOnce sync.Map // bin -> func() error
+// probeResults are the probes' results of this run, by binary.
+var (
+	probeMu      sync.Mutex
+	probeResults = map[string]error{}
+)
 
 // probeVirtiofsd briefly runs virtiofsd bin with --sandbox=namespace,
 // read-only on its own dir: nil once a child has that dir as its root
 // (sandboxRootIs), else what it said before it ended. It writes nothing:
-// the socket is an abstract one handed over by --fd.
+// the socket is an abstract one handed over by --fd. Cached per run and
+// binary, except a probe that ctx cut short.
 func probeVirtiofsd(ctx context.Context, bin string) error {
-	f, _ := probeOnce.LoadOrStore(bin, sync.OnceValue(func() error { return probeVirtiofsdNow(ctx, bin) }))
-	return f.(func() error)()
+	probeMu.Lock()
+	defer probeMu.Unlock()
+	if err, ok := probeResults[bin]; ok {
+		return err
+	}
+	err := probeVirtiofsdNow(ctx, bin)
+	if ctx.Err() == nil {
+		probeResults[bin] = err
+	}
+	return err
 }
 
 func probeVirtiofsdNow(ctx context.Context, bin string) error {

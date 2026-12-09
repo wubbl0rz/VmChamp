@@ -85,11 +85,11 @@ func TestAppArmorProfile(t *testing.T) {
 	}
 }
 
-// The status line's fix is one line; the error's has the one-liner on a
-// line of its own.
+// The status line's fix is one line (without the profile in the cache,
+// what writes it); the error's has the one-liner on a line of its own.
 func TestUsernsFix(t *testing.T) {
 	t.Setenv("VMCHAMP_DIR", "/v")
-	if strings.Contains(UsernsFixLine(), "\n") || !strings.Contains(UsernsFixLine(), AppArmorInstallLine()) || !strings.Contains(UsernsFixLine(), ConfineCommand) {
+	if strings.Contains(UsernsFixLine(), "\n") || !strings.Contains(UsernsFixLine(), AppArmorStartWrites) || !strings.Contains(UsernsFixLine(), ConfineCommand) {
 		t.Errorf("line: %q", UsernsFixLine())
 	}
 	if l := AppArmorInstallLine(); !strings.HasPrefix(l, "sudo cp /v/") || !strings.HasSuffix(l, "/vmchamp-virtiofsd.apparmor /etc/apparmor.d/vmchamp-virtiofsd && sudo apparmor_parser -r /etc/apparmor.d/vmchamp-virtiofsd") || strings.Contains(l, "vmchamp apparmor-profile") {

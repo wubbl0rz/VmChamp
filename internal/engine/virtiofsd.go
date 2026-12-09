@@ -189,10 +189,39 @@ func WriteAppArmorProfile() {
 	}
 }
 
+// AppArmorProfileCopied tells whether the cache holds the profile as
+// AppArmorProfile makes it now, for AppArmorInstallLine. Read-only, for
+// status.
+func AppArmorProfileCopied() bool {
+	s, err := AppArmorProfile()
+	if err != nil {
+		return false
+	}
+	p, err := appArmorCopyPath()
+	if err != nil {
+		return false
+	}
+	b, err := os.ReadFile(p)
+	return err == nil && string(b) == s
+}
+
+// AppArmorStartWrites says what writes the profile to the cache: start
+// does where the namespace sandbox is refused (VirtiofsdReady).
+const AppArmorStartWrites = "the next vmchamp start of a vm machine writes it to the cache and shows the sudo line that installs it"
+
 // appArmorHint writes the profile and returns the line that installs it.
 func appArmorHint() string {
 	WriteAppArmorProfile()
 	return AppArmorInstallLine()
+}
+
+// appArmorStatusHint is appArmorHint for status, which writes nothing:
+// the line if the cache holds the profile, else what writes it.
+func appArmorStatusHint() string {
+	if AppArmorProfileCopied() {
+		return AppArmorInstallLine()
+	}
+	return "its copy is missing or outdated, " + AppArmorStartWrites
 }
 
 // ConfineCommand sets the weaker sandbox.
@@ -211,9 +240,9 @@ func UsernsFix() string {
 		sysctlNote
 }
 
-// UsernsFixLine is UsernsFix in one line, for status.
+// UsernsFixLine is UsernsFix in one line, for status: it writes nothing.
 func UsernsFixLine() string {
-	return "allow it to vmchamp's virtiofsd only, with an AppArmor profile (once, with sudo): " + appArmorHint() +
+	return "allow it to vmchamp's virtiofsd only, with an AppArmor profile (once, with sudo): " + appArmorStatusHint() +
 		"; or, without root, a weaker sandbox for virtiofsd (Landlock and seccomp, no namespaces): " + ConfineCommand +
 		"; " + sysctlNote
 }

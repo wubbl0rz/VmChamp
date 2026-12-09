@@ -830,22 +830,14 @@ func (VMBackend) Resize(ctx context.Context, log io.Writer, name string, sz Size
 // vmNetworkOK is a var for tests.
 var vmNetworkOK = func(network string) error { return NetworkOK(BackendVM, network) }
 
-// machineRoot is the machine's qcow2 overlay, or the raw disk of an older
-// machine (start offers to replace it: MachineRev).
+// machineRoot is the machine's qcow2 overlay (CopyVMDisk).
 func machineRoot(dir string) VMDisk {
-	d := VMDisk{Path: filepath.Join(dir, vmOverlayFile), Format: FormatQcow2, Serial: vmRootSerial}
-	if !exists(d.Path) && exists(filepath.Join(dir, vmRootFile)) {
-		d.Path, d.Format = filepath.Join(dir, vmRootFile), FormatRaw
-	}
-	return d
+	return VMDisk{Path: filepath.Join(dir, vmOverlayFile), Format: FormatQcow2, Serial: vmRootSerial}
 }
 
 // setDiskSize sets d's virtual size; qcow2 shrinks only right after a grow
 // with nothing written since.
 func setDiskSize(d VMDisk, size int64, shrink bool) error {
-	if d.Format != FormatQcow2 {
-		return os.Truncate(d.Path, size)
-	}
 	if shrink {
 		return qcow2SetSize(d.Path, size)
 	}

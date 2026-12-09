@@ -250,6 +250,49 @@ type pipeConn struct {
 
 func (c *pipeConn) Write(p []byte) (int, error) { return c.out.Write(p) }
 
+// recPacketConn is a net.PacketConn whose writes are recorded.
+type recPacketConn struct {
+	net.PacketConn
+	out [][]byte
+}
+
+func (c *recPacketConn) WriteTo(p []byte, _ net.Addr) (int, error) {
+	c.out = append(c.out, slices.Clone(p))
+	return len(p), nil
+}
+
+// An answer netd cannot read (no response) goes on to the guest as
+// nothing, over TCP as over UDP: no empty message.
+func TestAnswerNothingTCPAndUDP(t *testing.T) {
+	t.Parallel()
+	h := &hostNames{lan: func() egress.LANRefuser { return egress.Internet().(egress.LANRefuser) }}
+	q := new(dns.Msg)
+	q.SetQuestion("lan.test.", dns.TypeA)
+	b, _ := q.Pack()
+	if a := h.answer(b); a == nil || len(a) != 0 {
+		t.Fatalf("answer of a query: %v", a)
+	}
+
+	pc := &pipeConn{}
+	c := &hostNamesConn{Conn: pc, h: h}
+	if k, err := c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(b))), b...)); k != 2+len(b) || err != nil {
+		t.Fatal(k, err)
+	}
+	if pc.out.Len() != 0 {
+		t.Errorf("tcp wrote %x", pc.out.Bytes())
+	}
+
+	rc := &recPacketConn{}
+	u := newChanPacketConn(rc)
+	u.out = h.answer
+	if k, err := u.WriteTo(b, nil); k != len(b) || err != nil {
+		t.Fatal(k, err)
+	}
+	if len(rc.out) != 0 {
+		t.Errorf("udp wrote %x", rc.out)
+	}
+}
+
 // TestHostNamesConnWrite: answers written in pieces, several at once,
 // each goes to the guest whole and stripped.
 func TestHostNamesConnWrite(t *testing.T) {

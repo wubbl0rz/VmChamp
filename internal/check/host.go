@@ -60,8 +60,12 @@ func sandboxItem(mode string, c engine.UsernsCheck, landlock, vm bool) Item {
 		switch c.State {
 		case engine.UsernsBlocked, engine.UsernsUnknown:
 			it.Detail += ", as AppArmor refuses virtiofsd a user namespace here"
-			engine.WriteAppArmorProfile()
-			it.Hint = "the namespace sandbox with an AppArmor profile (once, with sudo): " + engine.AppArmorInstallLine() + "; then " + unset
+			if engine.AppArmorProfileCopied() {
+				it.Hint = "the namespace sandbox with an AppArmor profile (once, with sudo): " + engine.AppArmorInstallLine() + "; then " + unset
+			} else {
+				// Under confine start writes no profile: back first.
+				it.Hint = "the namespace sandbox with an AppArmor profile: " + unset + "; then " + engine.AppArmorStartWrites
+			}
 		case engine.UsernsAllowed:
 			it.Detail += "; AppArmor lets virtiofsd make the namespace sandbox here (its profile is installed)"
 			it.Hint = unset

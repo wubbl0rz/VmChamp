@@ -504,7 +504,7 @@ func memText(m *engine.Machine, u engine.Usage, sep string) string {
 }
 
 // containerStatusLines are the userns and no_new_privs lines of a
-// container machine; nothing for one without the labels.
+// container machine; nothing for a vm machine, which has no labels.
 func containerStatusLines(m *engine.Machine) []kvPair {
 	var ls []kvPair
 	switch m.Labels[engine.UserNSLabel] {

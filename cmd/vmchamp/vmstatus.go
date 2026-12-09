@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -23,8 +21,7 @@ func vmMachineDir(name string) (string, error) {
 }
 
 // vmDiskUse is the space the machine's own disk overlay uses (base and
-// feature layers below it are shared) and its virtual size; for a raw
-// disk its allocated blocks and length.
+// feature layers below it are shared) and its virtual size.
 func vmDiskUse(name string) (used, size int64, ok bool) {
 	dir, err := vmMachineDir(name)
 	if err != nil {
@@ -33,16 +30,7 @@ func vmDiskUse(name string) (used, size int64, ok bool) {
 	if chain, err := engine.DiskChain(filepath.Join(dir, "root.qcow2")); len(chain) > 0 && err == nil {
 		return chain[0].Allocated, chain[0].Size, true
 	}
-	return diskUse(filepath.Join(dir, "root.raw"))
-}
-
-// diskUse is the allocated bytes of the file at path and its size.
-func diskUse(path string) (used, size int64, ok bool) {
-	var st unix.Stat_t
-	if unix.Stat(path, &st) != nil {
-		return 0, 0, false
-	}
-	return st.Blocks * 512, st.Size, true
+	return 0, 0, false
 }
 
 // diskText formats disk use, e.g. "1.2 GiB of 20.0 GiB".

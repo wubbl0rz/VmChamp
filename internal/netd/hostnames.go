@@ -217,9 +217,12 @@ func (c *hostNamesConn) Write(p []byte) (int, error) {
 		if a := c.h.answer(r); a != nil {
 			r = a
 		}
+		c.wbuf = c.wbuf[2+l:]
+		if len(r) == 0 {
+			continue // hand on nothing, as over UDP
+		}
 		out = binary.BigEndian.AppendUint16(out, uint16(len(r)))
 		out = append(out, r...)
-		c.wbuf = c.wbuf[2+l:]
 	}
 	if len(c.wbuf) == 0 {
 		c.wbuf = nil

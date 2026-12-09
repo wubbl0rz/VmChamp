@@ -21,7 +21,8 @@ import (
 //   - cur: the current project, no machine
 //   - lost: no machine, no settings: directory unknown
 //
-// and an ssh config of nothing.
+// and an ssh config of nothing. Each project also has a <key>.image,
+// which is not vmchamp's and so no leftover.
 func leftoverFixture(t *testing.T) (leftoverInput, map[string]*project.Project) {
 	t.Helper()
 	h := t.TempDir()
@@ -77,10 +78,13 @@ func TestLeftovers(t *testing.T) {
 	if gone.Status != Warn || !strings.Contains(gone.Detail, "project gone ("+ps["gone"].Dir+")") {
 		t.Errorf("gone: %+v", gone)
 	}
-	for _, want := range []string{"home", "settings", "build log", "image record", "ssh config"} {
+	for _, want := range []string{"home", "settings", "build log", "ssh config"} {
 		if !strings.Contains(gone.Detail, want) {
 			t.Errorf("gone: no %s in %q", want, gone.Detail)
 		}
+	}
+	if strings.Contains(gone.Detail, "image") || strings.Contains(gone.Hint, ".image") {
+		t.Errorf("gone: a .image taken: %+v", gone)
 	}
 	k := ps["gone"].Key()
 	home := filepath.Join(in.homes, k)
@@ -108,10 +112,10 @@ func TestLeftovers(t *testing.T) {
 	}
 
 	// What rm --leftovers deletes: all of gone and of lost.
-	if len(gone.Paths) != 5 || !slices.Contains(gone.Paths, home) || !slices.Contains(gone.Paths, filepath.Join(in.ssh, "gone.conf")) {
+	if len(gone.Paths) != 4 || !slices.Contains(gone.Paths, home) || !slices.Contains(gone.Paths, filepath.Join(in.ssh, "gone.conf")) {
 		t.Errorf("gone paths %q", gone.Paths)
 	}
-	if len(lost.Paths) != 4 || !slices.Contains(lost.Paths, filepath.Join(in.ssh, "lost.conf")) {
+	if len(lost.Paths) != 3 || !slices.Contains(lost.Paths, filepath.Join(in.ssh, "lost.conf")) {
 		t.Errorf("lost paths %q", lost.Paths)
 	}
 	// Gone projects for move --relink (gone has its settings) and rm

@@ -231,6 +231,16 @@ section after the version it tags).
 - **Options after the machine name** (`vmchamp logs app --follow`): every
   command takes them now, and zsh and fish complete them there
   (`vmchamp logs app -<Tab>` offered nothing in zsh).
+- **`vmchamp self status` writes nothing**: it no longer writes the
+  virtiofsd AppArmor profile to the cache. Without a current copy there,
+  its hint says that the next `vmchamp start` of a vm machine writes it
+  and shows the sudo line (with `virtiofsd_sandbox=confine`: unset it
+  first). `status --verbose` of a container in network mode `filtered`
+  (or `internet`, `all`) whose netd has no runtime dir yet no longer says
+  "no netd". Over TCP, netd's DNS no longer hands the machine an empty
+  message for a server answer it cannot read (nothing, as over UDP); a
+  start cancelled while it checked virtiofsd's sandbox no longer makes
+  later checks in that run fail.
 - **Ctrl+C while a VM boots ends at once** (it waited 10 s for the
   half-booted VM to power off while the timer kept counting). A first
   start cancelled this way leaves no half-made machine; the next start

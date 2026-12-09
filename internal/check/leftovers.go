@@ -132,7 +132,6 @@ type leftoverInput struct {
 // cacheSuffixes are the files of a project in project.ProjectsCacheDir, after its
 // key, with what they are.
 var cacheSuffixes = []struct{ ext, what string }{
-	{".image", "image record"},
 	{".build.log", "build log"},
 	{".bridge.lock", "bridge lock"},
 	{".bridge.log", "bridge log"},

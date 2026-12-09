@@ -109,7 +109,7 @@ func TestStatusPathsVM(t *testing.T) {
 	dir := t.TempDir()
 	p := &project.Project{Name: "app", Dir: dir}
 	m := &engine.Machine{Name: p.VM(), State: "running", Backend: engine.BackendVM, Image: "0123abcd"}
-	vmMachine(t, m.Name, 8<<30, 1<<20, "booted\n")
+	vmMachine(t, m.Name, 8, "booted\n")
 	console, _ := engine.ConsoleLog(m.Backend, m.Name)
 	writeLog(t, bridge.Old(console), "older\n")
 	bridgeLog, _ := p.BridgeLogFile()
@@ -131,7 +131,7 @@ func TestStatusPathsVM(t *testing.T) {
 
 	_, l := pathsOut(t, p, &settings.Settings{Backend: engine.BackendVM}, m, "vmchamp-base:abc")
 	mdir, _ := vmMachineDir(m.Name)
-	if l["machine"] != mdir+" (console.log, console.log.1, root.raw)\n" {
+	if l["machine"] != mdir+" (console.log, console.log.1, initrd, root.qcow2, vmlinuz)\n" {
 		t.Errorf("machine: %q", l["machine"])
 	}
 	if l["runtime"] != mp.Run+" (guestbin, qemu.pid)\n" {
@@ -165,6 +165,20 @@ func TestStatusPathsContainer(t *testing.T) {
 	}
 	if l["runtime"] != "none · no netd\n" {
 		t.Errorf("runtime: %q", l["runtime"])
+	}
+	// In network filtered (as internet and all) it has a netd.
+	mf := *m
+	mf.Labels = map[string]string{engineLabel: "docker:XYZ", engine.SettingLabel("network"): engine.NetFiltered}
+	run := engine.PathsOf(&mf, "docker:XYZ").Run
+	if _, l := pathsOut(t, p, nil, &mf, ""); l["runtime"] != run+" (none yet) · made when the machine starts\n" {
+		t.Errorf("filtered runtime: %q", l["runtime"])
+	}
+	if _, l := pathsOut(t, p, &settings.Settings{Backend: engine.BackendContainer, Network: engine.NetFiltered}, nil, ""); l["runtime"] != "(none yet) · made when the machine starts\n" {
+		t.Errorf("filtered runtime, no machine yet: %q", l["runtime"])
+	}
+	m.Labels[engine.SettingLabel("network")] = engine.NetClosed
+	if _, l := pathsOut(t, p, nil, m, ""); l["runtime"] != "none · no netd\n" {
+		t.Errorf("closed runtime: %q", l["runtime"])
 	}
 	if l["base"] != "vmchamp-base:abc (id 0123456789ab)\n" {
 		t.Errorf("base: %q", l["base"])
