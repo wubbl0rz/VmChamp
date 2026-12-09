@@ -12,6 +12,9 @@ section after the version it tags).
   question: the machine stays as it is (an old base, a newer base, an
   outdated machine), and start prints the command that would change it.
   Also without a terminal; `--yes` with `--no` is an error.
+- The shell completion of **`vmchamp setup memory=`** and **`disk=`**
+  offers sizes (memory up to the most this host allows, disks in 50 GiB
+  steps); `cpus=`, `memory=` and `disk=` offer the saved value first.
 
 ### Fixed
 

@@ -163,7 +163,9 @@ func parseYesNo(v string) (bool, error) {
 
 // KeyValues are the values the shell completion offers for key of setup
 // KEY=VALUE on h, none for a key of free text (name, git_name,
-// git_email; cpus, memory and disk take any number in range).
+// git_email). cpus, memory and disk take any number in range; offered
+// are the presets' CPUs, memory in steps up to MemCap (it last), disks
+// in 50 GiB steps up to MaxDiskGiB.
 func KeyValues(h Host, key string) []string {
 	switch key {
 	case "distro":
@@ -194,8 +196,64 @@ func KeyValues(h Host, key string) []string {
 			ns = append(ns, strconv.Itoa(p.CPUs))
 		}
 		return slices.Compact(ns)
+	case "memory":
+		return memValues(h)
+	case "disk":
+		var ds []string
+		for n := 50; n <= MaxDiskGiB; n += 50 {
+			ds = append(ds, strconv.Itoa(n)+"G")
+		}
+		return ds
 	case "nested", "balloon", "ssh_agent", "clone", "sudo":
 		return []string{"true", "false"}
 	}
 	return nil
+}
+
+// memSteps are the memory sizes in GiB the completion offers: the
+// presets' (4, 8, 16) and a few between and above.
+var memSteps = []int{2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512}
+
+// memValues are memory's values on h: the steps below MemCap, then
+// MemCap itself, the most the form and setup take; on a host of
+// unknown memory the steps up to 64 GiB.
+func memValues(h Host) []string {
+	c := MemCap(h)
+	var ms []string
+	for _, g := range memSteps {
+		if c == 0 && g > 64 || c > 0 && g<<10 >= c {
+			break
+		}
+		ms = append(ms, memValue(g<<10))
+	}
+	if c > 0 {
+		ms = append(ms, memValue(c))
+	}
+	return ms
+}
+
+// memValue is mib as setup memory= takes it, short: "8G", else "768M".
+func memValue(mib int) string {
+	if mib%1024 == 0 {
+		return strconv.Itoa(mib>>10) + "G"
+	}
+	return strconv.Itoa(mib) + "M"
+}
+
+// CurrentValue is key's value in s as setup KEY=VALUE takes it, for the
+// completion to offer first: the sizes cpus, memory and disk where s's
+// backend has them; "" for other keys and without settings (nil).
+func CurrentValue(s *Settings, key string) string {
+	if s == nil || !sizeKeys[key] || !s.Sizes().Has(key) {
+		return ""
+	}
+	switch {
+	case key == "cpus" && s.CPUs > 0:
+		return strconv.Itoa(s.CPUs)
+	case key == "memory" && s.MemMiB > 0:
+		return memValue(s.MemMiB)
+	case key == "disk" && s.DiskGiB > 0:
+		return strconv.Itoa(s.DiskGiB) + "G"
+	}
+	return ""
 }
