@@ -71,6 +71,7 @@ func TestMachineContent(t *testing.T) {
 		"Do NOT try to get around it", "never add, approve or edit rules", "vmchamp setup", "ssh root.NAME.vmchamp", "IPv6",
 		"no `docker` command", // the feature podman: run podman
 		"`kind` (`vm` or `container`), `engine` (a container's: `docker` or\n  `podman`)", // vmchamp-info's
+		"`vmchamp setup notify=no`", "`AF_ALG`\n  (EPERM)", "`sudo reboot`", "`@docker-ce`",
 	} {
 		if !strings.Contains(Machine, w) {
 			t.Errorf("the machine skill lacks %q", w)
@@ -126,7 +127,8 @@ func TestTwoSkills(t *testing.T) {
 	}
 	// The host skill covers the newer commands and flags.
 	for _, w := range []string{"--detach", "pass `--yes` on your own", "`vmchamp features add docker`", "vmchamp setup KEY=VALUE", "projects/NAME-xxxxxxxx.toml",
-		"config.toml", "`vmchamp self config user=champ`", "--console", "journalctl", "experimental", "vmchamp COMMAND --help", "root.NAME.vmchamp"} {
+		"config.toml", "`vmchamp self config user=champ`", "--console", "journalctl", "experimental", "vmchamp COMMAND --help", "root.NAME.vmchamp",
+		"`vmchamp setup notify=no`", "`vmchamp self upgrade --check` only reads", "(apt, dnf, the AUR)", "`made_by_newer`", "`vmchamp self uninstall`", "`vmchamp self repair`"} {
 		if !strings.Contains(Host, w) {
 			t.Errorf("the host skill lacks %q", w)
 		}

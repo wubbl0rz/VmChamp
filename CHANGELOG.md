@@ -63,6 +63,13 @@ section after the version it tags).
 - The skills (`vmchamp skill`, and in new machines `vmchamp-machine`)
   point to the filter view first when a rule is needed: `vmchamp filter`,
   select what was blocked, Enter allows it; the exact rule follows.
+- The skills checked against this week's commands: `vmchamp skill` lists
+  the setup key `notify`, `vmchamp-notify`, `self upgrade` (`--check`
+  only reads; packaged installs update through apt, dnf or the AUR),
+  `self uninstall` and `self repair` as the user's, the filters of
+  `unattended blocked` and `made_by_newer`; `vmchamp-machine` (new and
+  rebuilt machines) names `AF_ALG` among a container machine's limits,
+  what a reboot inside does, and `@docker-ce` for Docker's packages.
 - vim in machines writes no swap files and keeps the undo history across
   sessions in the home (`~/.vim/undo`); the backup while writing goes to
   `~/.vim/backup`, not next to the files in /work. vmchamp's vim settings

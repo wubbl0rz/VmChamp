@@ -56,6 +56,10 @@ sudo or as root: it refuses.
 - Ports: `vmchamp-forward 8080` inside the machine makes a port
   reachable on the host at `http://NAME.localhost:8080`; `vmchamp
   status` lists the forwards.
+- Notices: `vmchamp-notify TEXT` inside the machine shows TEXT to the
+  user (the host's desktop, else the user's terminal); agents in the
+  machine use it in their hooks. The user turns it off with the setting
+  notify (`vmchamp setup notify=no`).
 - X11 programs of the machine on the host's display (Wayland: via
   XWayland; waypipe not covered): `ssh -X NAME.vmchamp 'xclock'` is untrusted,
   limited access to the host's display (some programs misbehave).
@@ -75,7 +79,9 @@ engine does not answer), `settings` (false: setup never ran),
 `backend` (`vm` or `container`), `distro`, `network`, `network_timed`
 (a switch for a while: `mode`, `until`, `then`), `outdated` (why the
 next start would replace it; empty: current), `resize`, `newer_base`,
-`ssh` (`aliases`, `user`, `port`, `config`), `paths` (on the host).
+`ssh` (`aliases`, `user`, `port`, `config`), `paths` (on the host),
+`made_by_newer` (a newer vmchamp made the machine: `fix` says what to
+install).
 The unattended commands only look; they never ask, lock or change
 anything. All fields:
 https://github.com/wubbl0rz/VmChamp/blob/master/guide/unattended.md.
@@ -89,6 +95,7 @@ build, `--bridge` host requests and what network mode filtered refused
 (and by which rule); `-f` follows.
 
     vmchamp unattended blocked [NAME | DIR]  # JSON: what filtered refused
+    vmchamp unattended blocked --recent --since 1h --kind dns
 
 Its `targets` have the refused `target` (a name, name:port,
 address:port), `kinds`, `count`, first and last seen, `suggest` (the
@@ -119,9 +126,9 @@ exact command, and let the user run them.
   network mode, sudo, features, ...); `vmchamp setup KEY=VALUE...` sets
   keys without it (`vmchamp setup cpus=4 memory=8G`; keys: `name distro
   backend cpus memory disk nested balloon network features ssh_agent
-  clone sudo clipboard git_name git_email`). Changing features, the
-  Linux, the backend, the engine, sudo or clone replaces the machine at
-  the next start (`/work` and the home survive, the rest of its disk
+  clone sudo clipboard notify git_name git_email`). Changing features,
+  the Linux, the backend, the engine, sudo or clone replaces the machine
+  at the next start (`/work` and the home survive, the rest of its disk
   does not). The settings are TOML files,
   `~/.config/vmchamp/projects/NAME-xxxxxxxx.toml` (`vmchamp status
   --verbose` names it); change them through setup.
@@ -172,12 +179,19 @@ exact command, and let the user run them.
   stop` first). `vmchamp self rebuild [DISTRO ...]` builds the shared
   bases anew (`vmchamp self rebuild debian`; no distro: all in use);
   each project's next start then asks.
+- `vmchamp self upgrade --check` only reads (you may run it);
+  `vmchamp self upgrade` replaces vmchamp with the newest signed release
+  and is the user's. A vmchamp from a package (apt, dnf, the AUR) it
+  leaves alone and names the package manager's command instead.
 - Projects with the setting clone: `/work` is a git repo of the
   machine's own; `vmchamp pull` fetches its branches into the project as
   `NAME-ID/BRANCH` (uncommitted work as `NAME-ID/wip`), merging nothing.
 - `vmchamp rm`: removes the machine, its settings, rules and home.
   `vmchamp move` (a project's directory; `move --relink` after a plain
-  `mv`) and `vmchamp fork` (to another host) are experimental. Never run these without the user's explicit OK.
+  `mv`) and `vmchamp fork` (to another host) are experimental.
+  `vmchamp self uninstall` removes everything vmchamp keeps on the host,
+  `vmchamp self repair` sets up vmchamp's own parts again. Never run
+  these without the user's explicit OK.
 
 ## The skill in the machine
 
