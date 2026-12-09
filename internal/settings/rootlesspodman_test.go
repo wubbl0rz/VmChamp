@@ -49,8 +49,8 @@ func TestFeatureRowsRootlessPodman(t *testing.T) {
 	if podman.Locked() != "" || podman.Note() != "p" {
 		t.Fatalf("vm: podman locked %q note %q", podman.Locked(), podman.Note())
 	}
-	if err := backend.Set("container"); err != nil {
-		t.Fatal(err)
+	if backend.Move(1); s.Backend != engine.BackendContainer {
+		t.Fatalf("backend → %s", s.Backend)
 	}
 	if s.Features != "build" || podman.Locked() != rootlessWhy {
 		t.Errorf("backend container: features %q, podman locked %q", s.Features, podman.Locked())
@@ -58,11 +58,11 @@ func TestFeatureRowsRootlessPodman(t *testing.T) {
 	if chrome.Locked() != "" {
 		t.Errorf("chrome locked %q", chrome.Locked())
 	}
-	if err := features.Set("build podman"); err == nil || !strings.Contains(err.Error(), "rootless Podman") || s.Features != "build" {
-		t.Errorf("typed podman on rootless Podman: %v, %q", err, s.Features)
+	if err := s.Set(podmanHost, "features", "build podman"); err == nil || !strings.Contains(err.Error(), "rootless Podman") || s.Features != "build" {
+		t.Errorf("podman on rootless Podman: %v, %q", err, s.Features)
 	}
-	if err := features.Set("build chrome"); err != nil {
-		t.Errorf("typed chrome: %v", err)
+	if err := s.Set(podmanHost, "features", "build chrome"); err != nil {
+		t.Errorf("chrome: %v", err)
 	}
 	s.Features = "podman" // from a settings file
 	if podman.Locked() != "" || podman.Note() != "does not fit: "+rootlessWhy {
@@ -73,12 +73,10 @@ func TestFeatureRowsRootlessPodman(t *testing.T) {
 	rootful.EngineCaps.Rootless = false
 	s = Proposal(Defaults(rootful), rootful)
 	s.Backend, s.Features = engine.BackendContainer, ""
-	for _, r := range Rows(&s, rootful) {
-		if r.Label == "features" {
-			features = r
-		}
+	if podman := rowNamed(rowNamed(Rows(&s, rootful), "features").Sub, "podman"); podman.Locked() != "" {
+		t.Errorf("rootful Podman: podman locked %q", podman.Locked())
 	}
-	if err := features.Set("podman"); err != nil || s.Features != "podman" {
+	if err := s.Set(rootful, "features", "podman"); err != nil || s.Features != "podman" {
 		t.Errorf("rootful Podman: %v, %q", err, s.Features)
 	}
 }

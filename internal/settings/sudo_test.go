@@ -61,8 +61,8 @@ func TestNoSudoConflict(t *testing.T) {
 	}
 }
 
-// The form's sudo row: off takes docker out and locks it; typed
-// features with docker are refused.
+// The form's sudo row: off takes docker out and locks it; set
+// features with docker (KEY=VALUE) are refused.
 func TestSudoRow(t *testing.T) {
 	s := Proposal(Defaults(sudoHost), sudoHost)
 	s.Features = "build,docker"
@@ -91,11 +91,11 @@ func TestSudoRow(t *testing.T) {
 	if !strings.Contains(docker.Locked(), "group docker") {
 		t.Errorf("docker not locked: %q", docker.Locked())
 	}
-	if err := first.Set("docker podman"); err == nil || s.Features != "build" {
-		t.Errorf("typed docker without sudo: %v, %s", err, s.Features)
+	if err := s.Set(sudoHost, "features", "docker podman"); err == nil || s.Features != "build" {
+		t.Errorf("docker without sudo: %v, %s", err, s.Features)
 	}
-	if err := first.Set("podman"); err != nil || s.Features != "podman" {
-		t.Errorf("typed podman: %v, %s", err, s.Features)
+	if err := s.Set(sudoHost, "features", "podman"); err != nil || s.Features != "podman" {
+		t.Errorf("podman: %v, %s", err, s.Features)
 	}
 	sudo.Move(1)
 	if s.NoSudo || docker.Locked() != "" {

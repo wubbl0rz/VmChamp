@@ -89,15 +89,19 @@ section after the version it tags).
   `[ Save and restart ]` `[ Save ]` where new sizes need a restart, else
   `[ Save ]`: ↓ (or Tab) reaches them, ←→ choose, Enter presses; no
   question follows the save any more. Enter on a setting goes to the next
-  one, on advanced or features it opens them. The line below the buttons
+  one, on advanced or features it opens them. Only the name is typed (the
+  key line says "type a value", highlighted); every other setting changes
+  with ←→ and space only, values off the steps (`cpus=6`) and the whole
+  features list are `vmchamp setup KEY=VALUE`. The line below the buttons
   stays blank unless it says why a setting is locked, what was wrong with
-  a typed value, or, while typing, what the setting takes (`256 MiB to 28
-  GiB, as 8 GiB or 512 MiB`); the form never jumps. The key line says
-  "type a value" (highlighted) where typing works. Arrows show only where
-  a value can go. Esc cancels the form ("cancelled, nothing saved", exit
-  code 130 as Ctrl+C); after the save setup names the saved file. The
-  notes' column stays put while values change. In the features list ←→ switch a feature; typing the whole list
-  works on the features row. ←→ on a locked feature shows why it is locked. A narrow terminal
+  the typed name, or, while typing it, what it takes; the form never
+  jumps. Arrows show only where a value can go. Esc cancels the form
+  ("cancelled, nothing saved", exit code 130 as Ctrl+C); after the save
+  setup names the saved file. The first `vmchamp start` or `scratch`
+  without settings shows the form with `[ Save and start ]` `[ Save ]`;
+  Save ends there without starting (exit code 0). The notes' column stays
+  put while values change. In the features list ←→ switch a feature. ←→
+  on a locked feature shows why it is locked. A narrow terminal
   gets a short key line. A too small disk names the range (10 to 2048 GiB),
   and an unknown `setup KEY=VALUE` lists the keys in lines.
 - Built with Go 1.27.5: its security fixes for the `net/http` client

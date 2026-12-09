@@ -141,8 +141,8 @@ func TestFeatureRowsNeeds(t *testing.T) {
 	podman.Move(-1)
 	docker.Move(1)
 	inner.Move(1)
-	if err := rs["backend"].Set("container"); err != nil {
-		t.Fatal(err)
+	if rs["backend"].Move(1); s.Backend != engine.BackendContainer {
+		t.Fatalf("backend → %s", s.Backend)
 	}
 	if s.Features != "" || inner.Locked() != "needs podman" || rs["f:kvmonly"].Locked() != "needs a vm with nested" {
 		t.Errorf("backend container: %q, locked %q, kvmonly %q", s.Features, inner.Locked(), rs["f:kvmonly"].Locked())
@@ -157,12 +157,12 @@ func TestFeatureRowsNeeds(t *testing.T) {
 	if s.Features != "" {
 		t.Errorf("build off: %q", s.Features)
 	}
-	// Typed: refused with what it needs, never filled in.
-	if err := rs["features"].Set("vmchamp"); err == nil || !strings.Contains(err.Error(), "needs podman") || s.Features != "" {
-		t.Errorf("typed vmchamp: %v, %q", err, s.Features)
+	// As KEY=VALUE: refused with what it needs, never filled in.
+	if err := s.Set(needsHost, "features", "vmchamp"); err == nil || !strings.Contains(err.Error(), "needs podman") || s.Features != "" {
+		t.Errorf("vmchamp: %v, %q", err, s.Features)
 	}
-	if err := rs["features"].Set("vmchamp podman"); err != nil || s.Features != "podman,vmchamp" {
-		t.Errorf("typed vmchamp podman: %v, %q", err, s.Features)
+	if err := s.Set(needsHost, "features", "vmchamp podman"); err != nil || s.Features != "podman,vmchamp" {
+		t.Errorf("vmchamp podman: %v, %q", err, s.Features)
 	}
 	// From a settings file, not fitting: says so, can be turned off.
 	s.Features = "vmchamp"

@@ -45,15 +45,6 @@ func Rows(s *Settings, h Host) []ui.Row {
 	} else {
 		backend.Note = func() string { return "this host cannot run VMs" + noVMsWhy(h) }
 	}
-	// What the linux and version rows take typed.
-	var linuxes []string
-	for _, f := range fs {
-		linuxes = append(linuxes, f.name)
-	}
-	linuxHelp := "a Linux, " + strings.Join(linuxes, ", ")
-	if len(fs) > 0 {
-		linuxHelp += ", or a version, as " + fs[0].ds[0].Name
-	}
 	rows := []ui.Row{
 		backend,
 		engineRow(s, h),
@@ -642,13 +633,10 @@ func yesNo(b bool) string {
 	return "no"
 }
 
-// The form says beside a value what it means (the notes) and, while a
-// value is typed, what the row takes (TypeHelp); vmchamp setup --help and
+// The form says beside a value what it means (the notes); its rows take
+// no typing (only setup's name row does); vmchamp setup --help and
 // guide/setup.md explain more. The line-mode questions (wizard.go) have
 // no notes: they keep longer helps (backendHelp, networkHelp, sudoHelp).
-
-// diskHelp is what the disk row takes typed.
-var diskHelp = fmt.Sprintf("%d to %d GiB, as 40", minDiskGiB, MaxDiskGiB)
 
 const (
 	backendHelp = "vm: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; container: a container of the host's engine (Docker or Podman), for hosts without VMs: it shares the host's kernel"
@@ -738,14 +726,6 @@ func memHelp(h Host) string {
 		return fmt.Sprintf("e.g. 8 GiB, 512 MiB or 4096 (MiB), 256 MiB to %s; the host has %s, %s stay free for it", FormatMem(c), hostMem(h), FormatMem(hostReserveMiB))
 	}
 	return fmt.Sprintf("e.g. 8 GiB, 512 MiB or 4096 (MiB), at least 256 MiB; the host has %s", hostMem(h))
-}
-
-// memFormHelp is what the memory row takes typed; the note has the host's.
-func memFormHelp(h Host) string {
-	if c := MemCap(h); c > 0 {
-		return "256 MiB to " + FormatMem(c) + ", as 8 GiB, 512 MiB or 4096 (MiB)"
-	}
-	return "at least 256 MiB, as 8 GiB, 512 MiB or 4096 (MiB)"
 }
 
 // parseDisk reads a disk size in GiB: "20 GiB", "20g", "20gb" or "20",

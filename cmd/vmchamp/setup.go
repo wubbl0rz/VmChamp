@@ -424,9 +424,17 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		// No defaults: backend, network, ... are the user's choice.
 		return nil, noSettingsError(p)
 	}
-	// start goes on after the form: its buttons are Save and start or
-	// Save, which ends start there (errSavedOnly).
-	s, c, err := runSetup(ctx, p, nil, nil, func(*settings.Settings) (offer, string) { return offerStart, "" })
+	return startAfterSetup(runSetup(ctx, p, nil, nil, firstSetupOffer))
+}
+
+// firstSetupOffer is the offer of the first setup from start or scratch:
+// the form's buttons are Save and start or Save.
+func firstSetupOffer(*settings.Settings) (offer, string) { return offerStart, "" }
+
+// startAfterSetup is what start goes on with after the first setup (s,
+// pressed c, err): s, unless Save (not Save and start) ended it there
+// (errSavedOnly); without the form (choiceAsk) start goes on.
+func startAfterSetup(s *settings.Settings, c formChoice, err error) (*settings.Settings, error) {
 	if err == nil && c == choiceSave {
 		return nil, errSavedOnly
 	}

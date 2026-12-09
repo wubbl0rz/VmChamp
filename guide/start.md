@@ -47,8 +47,9 @@ loginctl enable-linger $USER
 
 ### The first start
 
-The first start asks the settings ([setup](setup.md)); without a terminal it
-fails, so run `vmchamp setup` first (in a terminal, or with `KEY=VALUE`
+The first start asks the settings ([setup](setup.md)); its form's buttons are
+`[ Save and start ]` and `[ Save ]`, which saves without starting. Without a
+terminal it fails, so run `vmchamp setup` first (in a terminal, or with `KEY=VALUE`
 settings). It then builds the base image, shared by
 all projects with the same Linux, timezone and locale, plus a cached layer for
 the features. A mirror slower than 200 KB/s for 20 seconds gets a warning.

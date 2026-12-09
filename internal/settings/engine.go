@@ -134,7 +134,7 @@ func engineHelp(n int, refused []engine.Candidate) string {
 }
 
 // engineRow is the form's engine row, hidden for a vm: ←→ through the
-// engine options; typed: an address or a kind.
+// engine options.
 func engineRow(s *Settings, h Host) ui.Row {
 	opts, refused := engineOptions(s, h), refusedEngines(h)
 	picked := func() *engineOption {
