@@ -77,6 +77,11 @@ section after the version it tags).
 
 ### Changed
 
+- `vmchamp rm` asks in one line: `Remove app (running: sessions end, home
+  too)?`, `Remove scratch tmp-k3x9 (stopped, nothing stays)?`, another
+  directory's project with its directory (`~` for your home); without a
+  kept home it says `only /work stays`. `rm --all` and `--leftovers` ask
+  `Remove these 3 (homes too)?`.
 - **The `vmchamp setup` form**: a grey note beside each value says what it
   means (`medium` · 4 CPUs, 8 GiB, `closed` · no network at all) and
   follows ←→; the details are in `guide/setup.md`. Below the settings are
