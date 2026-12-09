@@ -142,7 +142,11 @@ section after the version it tags).
 
 - The GitHub Pages site is only the apt and dnf repos (deb/, rpm/,
   `vmchamp.asc`): no index.html, vmchamp.sources or vmchamp.repo; the
-  install test runs the README's steps, a test compares them.
+  install test runs the README's steps, a test compares them (comment
+  and blank lines outside the here-document aside).
+- An AUR install test (`TestAurInstall`): the PKGBUILD aur.sh writes,
+  built with makepkg and installed by pacman in the release's Arch
+  image, namcap checked, upgraded to a newer release.
 - `tools/release.sh` prints every step with a key or login for the
   maintainer's own machine: minisign, `git push`, `gh release create`
   (the files fetched with `scp -r` from the workvm) and the AUR push (its

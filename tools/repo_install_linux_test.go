@@ -16,15 +16,18 @@ package tools
 // are there, self upgrade refuses and names the update command. Then
 // the server serves the second site and that command, run as it is
 // said, brings 1.0.0. VMCHAMP_REPO_IMAGES names other images (spaces).
-// Images it pulled are removed at the end.
+// Images it pulled are removed at the end. The AUR package has its own:
+// TestAurInstall (aur_install_linux_test.go, the release Dockerfile's ARCH).
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -79,6 +82,62 @@ func installSteps(t *testing.T, manager, url string) string {
 	return string(out)
 }
 
+// errNoInstallBlock: the README has no block for the manager (yet).
+var errNoInstallBlock = errors.New("no block")
+
+// heredocStart finds a here-document's delimiter (<<'EOF', <<EOF, <<-EOF).
+var heredocStart = regexp.MustCompile(`<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
+
+// stripComments drops the whole-line comments (first non-space char #)
+// and blank lines of a bash block, except in a here-document (from the
+// line with <<'EOF' to the line EOF: the file's content, kept as it is).
+// A comment after a command (cmd # …) is not taken out: that line must
+// be as install_steps writes it.
+func stripComments(block string) string {
+	var out []string
+	delim := ""
+	for _, l := range strings.Split(strings.TrimSuffix(block, "\n"), "\n") {
+		if delim != "" {
+			out = append(out, l)
+			if l == delim {
+				delim = ""
+			}
+			continue
+		}
+		if t := strings.TrimSpace(l); t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if m := heredocStart.FindStringSubmatch(l); m != nil {
+			delim = m[1]
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\n") + "\n"
+}
+
+// checkReadmeBlock: the README's one bash block with "sudo <manager>
+// install vmchamp" is want, its comment and blank lines aside.
+func checkReadmeBlock(readme, manager, want string) error {
+	blocks := strings.Split(readme, "```")
+	var found []string
+	for i := 1; i < len(blocks); i += 2 {
+		if strings.Contains(blocks[i], "sudo "+manager+" install vmchamp") {
+			found = append(found, blocks[i])
+		}
+	}
+	switch {
+	case len(found) == 0:
+		return errNoInstallBlock
+	case len(found) > 1:
+		return fmt.Errorf("%d blocks with \"sudo %s install vmchamp\", want one", len(found), manager)
+	}
+	got, ok := strings.CutPrefix(found[0], "bash\n")
+	if !ok || stripComments(got) != want {
+		return fmt.Errorf("the %s block is not tools/repo-site.sh's install_steps (a bash block; whole comment lines and blank lines outside the here-document aside):\n%s\nwant:\n%s", manager, found[0], want)
+	}
+	return nil
+}
+
 // The README's apt and dnf blocks are the install steps the install
 // test runs, for the site on GitHub Pages.
 func TestReadmeInstallSteps(t *testing.T) {
@@ -90,26 +149,53 @@ func TestReadmeInstallSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	blocks := strings.Split(string(data), "```")
 	for _, manager := range []string{"apt", "dnf"} {
-		var found []string
-		for i := 1; i < len(blocks); i += 2 {
-			if strings.Contains(blocks[i], "sudo "+manager+" install vmchamp") {
-				found = append(found, blocks[i])
-			}
-		}
-		if len(found) == 0 {
+		err := checkReadmeBlock(string(data), manager, installSteps(t, manager, "https://wubbl0rz.github.io/VmChamp"))
+		if errors.Is(err, errNoInstallBlock) {
 			t.Skipf("%s has no block with \"sudo %s install vmchamp\" (the install steps are not in this README yet)", readme, manager)
 		}
-		want := installSteps(t, manager, "https://wubbl0rz.github.io/VmChamp")
-		if len(found) > 1 {
-			t.Errorf("%s has %d blocks with \"sudo %s install vmchamp\", want one", readme, len(found), manager)
-			continue
+		if err != nil {
+			t.Errorf("%s: %v", readme, err)
 		}
-		got, ok := strings.CutPrefix(found[0], "bash\n")
-		if !ok || got != want {
-			t.Errorf("%s: the %s block is not tools/repo-site.sh's install_steps (a bash block):\n%s\nwant:\n%s", readme, manager, found[0], want)
+	}
+}
+
+// Comment and blank lines in the README's block are taken, outside the
+// here-document only; a changed command is not.
+func TestReadmeInstallStepsComments(t *testing.T) {
+	want := installSteps(t, "apt", "https://wubbl0rz.github.io/VmChamp")
+	block := func(steps string) string { return "# vmchamp\n\n```bash\n" + steps + "```\n" }
+	lines := strings.SplitAfter(want, "\n")
+	at := func(i int, add string) string {
+		return strings.Join(lines[:i], "") + add + strings.Join(lines[i:], "")
+	}
+	eof := slices.Index(lines, "EOF\n")
+	if eof < 0 {
+		t.Fatalf("no here-document in the apt steps:\n%s", want)
+	}
+	for name, steps := range map[string]string{
+		"as written":            want,
+		"comment lines":         "# the key\n" + at(1, "  # indented comment\n"),
+		"blank lines":           "\n" + at(2, "\n\t\n"),
+		"comment after heredoc": at(eof+1, "# then update\n"),
+	} {
+		if err := checkReadmeBlock(block(steps), "apt", want); err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
+	}
+	for name, steps := range map[string]string{
+		"comment in heredoc":    at(eof, "# a comment in the file\n"),
+		"blank in heredoc":      at(eof, "\n"),
+		"comment after command": strings.Replace(want, "sudo install -d -m 0755 /etc/apt/keyrings\n", "sudo install -d -m 0755 /etc/apt/keyrings # the dir\n", 1),
+		"changed command":       strings.Replace(want, "install ca-certificates curl", "install curl", 1),
+		"command commented out": strings.Replace(want, "sudo install -d", "# sudo install -d", 1),
+	} {
+		if err := checkReadmeBlock(block(steps), "apt", want); err == nil || errors.Is(err, errNoInstallBlock) {
+			t.Errorf("%s: taken (%v):\n%s", name, err, steps)
+		}
+	}
+	if err := checkReadmeBlock(block(want)+block(want), "apt", want); err == nil {
+		t.Error("two blocks taken")
 	}
 }
 
