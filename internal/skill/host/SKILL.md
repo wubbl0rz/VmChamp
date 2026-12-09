@@ -95,9 +95,11 @@ address:port), `kinds`, `count`, first and last seen, `suggest` (the
 rule line that would allow it), `rule`/`rule_text` if a deny rule
 refused it, and for a name in a group `group` (as `@debian`) and
 `group_suggest` (the rule line for the whole group); `offers` are
-`*.domain` wildcards. Suggest the narrowest of those to the user
-(`vmchamp filter add RULE`; `vmchamp filter add` alone lets them pick
-from what was blocked).
+`*.domain` wildcards. When suggesting rules, always say first that the
+easy way is the filter view: `vmchamp filter` in a terminal lists what
+was blocked, and Enter on an entry allows it. Then suggest the narrowest
+of those as a command (`vmchamp filter add RULE`; `vmchamp filter add`
+alone lets them pick from what was blocked).
 
     vmchamp unattended filter [NAME | DIR]           # JSON: the rules
     vmchamp unattended groups [NAME | DIR] [@GROUP ...]  # JSON: the groups
