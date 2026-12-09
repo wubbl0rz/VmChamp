@@ -260,7 +260,8 @@ func Cut(s string, n int) string {
 	if n <= 1 {
 		return string(r[:max(n, 0)])
 	}
-	return string(r[:n-1]) + "…"
+	// One … only, where s has one at the cut.
+	return strings.TrimRight(string(r[:n-1]), "…") + "…"
 }
 
 // escape matches an escape sequence as ECMA-48 and ISO 2022 have them: a

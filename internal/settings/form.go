@@ -44,7 +44,8 @@ func Rows(s *Settings, h Host) []ui.Row {
 	}
 	backend := ui.Row{
 		Label: "backend", Value: func() string { return s.Backend },
-		Help: backendHelp,
+		Note: func() string { return backendNotes[s.Backend] },
+		Help: backendFormHelp,
 	}
 	if bs := h.Backends(); len(bs) > 1 {
 		backend.Move = func(d int) {
@@ -52,6 +53,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 			s.fixNetwork(h.Vsock)
 			s.dropMisfitFeatures(h)
 		}
+		backend.Ends = func() (bool, bool) { return at(slices.Index(bs, s.Backend), len(bs)) }
 		backend.Set = func(a string) error {
 			b, err := parseBackend(h, a)
 			if err == nil {
@@ -63,10 +65,10 @@ func Rows(s *Settings, h Host) []ui.Row {
 		}
 	} else if h.NoMachines() {
 		backend.Note = func() string { return "this host can run no machines: no container engine, no VMs" + noVMsWhy(h) }
-		backend.Help = "nothing can run a machine here: " + engine.NoMachinesHint
+		backend.Help = "nothing can run a machine here: vmchamp self status says what to do"
 	} else {
 		backend.Note = func() string { return "this host cannot run VMs" + noVMsWhy(h) }
-		backend.Help = "a container of the host's engine: this host cannot run VMs" + noVMsWhy(h) + "; vmchamp self status says what to do"
+		backend.Help = "a container of the host's engine; no VMs here" + noVMsWhy(h) + ": vmchamp self status says why"
 	}
 	rows := []ui.Row{
 		backend,
@@ -85,7 +87,8 @@ func Rows(s *Settings, h Host) []ui.Row {
 				s.Distro = fs[stop(fam(), d, len(fs))].ds[0].Name
 				s.dropMisfitFeatures(h)
 			},
-			Set: setDistro,
+			Ends: func() (bool, bool) { return at(fam(), len(fs)) },
+			Set:  setDistro,
 		},
 		{
 			Label: "version", Value: func() string { return s.Linux().Title },
@@ -100,6 +103,14 @@ func Rows(s *Settings, h Host) []ui.Row {
 				s.Distro = ds[stop(j, d, len(ds))].Name
 				s.dropMisfitFeatures(h)
 			},
+			Ends: func() (bool, bool) {
+				i := fam()
+				if i < 0 {
+					return true, true // Move does nothing
+				}
+				ds := fs[i].ds
+				return at(slices.IndexFunc(ds, func(x *plan.Distro) bool { return x.Name == s.Distro }), len(ds))
+			},
 			Set: setDistro,
 		},
 		{
@@ -110,7 +121,8 @@ func Rows(s *Settings, h Host) []ui.Row {
 				}
 				return custom
 			},
-			Help: sizeHelp(ps),
+			Note: func() string { return cpusCount(s.CPUs) + ", " + FormatMem(s.MemMiB) },
+			Help: sizeFormHelp,
 			// From custom → is the next size with at least its cpus and
 			// memory, ← the next with at most; none: it stays.
 			Move: func(d int) {
@@ -131,17 +143,29 @@ func Rows(s *Settings, h Host) []ui.Row {
 					s.CPUs, s.MemMiB = ps[i].CPUs, ps[i].MemMiB
 				}
 			},
+			Ends: func() (bool, bool) {
+				if i := preset(); i >= 0 {
+					return at(i, len(ps))
+				}
+				// custom: an end where Move finds no size that way
+				return !slices.ContainsFunc(ps, func(p Preset) bool { return p.CPUs <= s.CPUs && p.MemMiB <= s.MemMiB }),
+					!slices.ContainsFunc(ps, func(p Preset) bool { return p.CPUs >= s.CPUs && p.MemMiB >= s.MemMiB })
+			},
 			Hidden: lacks(s, engine.SizeCPUs, engine.SizeMemory), // a container takes what the host has
 		},
 		{
 			Label: "network", Value: func() string { return s.Network },
-			Help: networkHelp,
+			Help: networkFormHelp,
 			Note: func() string {
-				return engine.ClosedNeeds(s.Backend, h.Vsock)
+				return cmp.Or(engine.ClosedNeeds(s.Backend, h.Vsock), networkNotes[s.Network])
 			},
 			Move: func(d int) {
 				ns := engine.CapsOf(s.Backend).Networks(h.Vsock)
 				s.Network = ns[stop(slices.Index(ns, s.Network), d, len(ns))]
+			},
+			Ends: func() (bool, bool) {
+				ns := engine.CapsOf(s.Backend).Networks(h.Vsock)
+				return at(slices.Index(ns, s.Network), len(ns))
 			},
 			Set: func(a string) error {
 				n, err := parseNetwork(s.Backend, h.Vsock, a)
@@ -152,13 +176,16 @@ func Rows(s *Settings, h Host) []ui.Row {
 			},
 		},
 		{
-			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) }, HelpFn: func() string { return SudoHelp(s.Backend, h.onEngineOf(s)) },
+			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) },
+			Note:   func() string { return sudoNote(s, h) },
+			HelpFn: func() string { return sudoFormHelp(s.Backend, h.onEngineOf(s)) },
 			Move: func(d int) {
 				s.NoSudo = !toggle(!s.NoSudo, d)
 				if s.NoSudo {
 					s.dropGroupFeatures(h)
 				}
 			},
+			Ends: func() (bool, bool) { return yesNoEnds(!s.NoSudo) },
 		},
 	}
 	return append(append(rows, featureRows(s, h)...), advancedRow(s, h))
@@ -185,7 +212,7 @@ func advancedRow(s *Settings, h Host) ui.Row {
 					ls = append(ls, r.Label)
 				}
 			}
-			return "→ opens the rest: " + strings.Join(ls, ", ") + "; the value names those that differ from the defaults"
+			return "→ opens the rest: " + strings.Join(ls, ", ")
 		},
 		Sub: sub,
 	}
@@ -206,6 +233,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 					s.CPUs = min(s.CPUs, h.CPUs)
 				}
 			},
+			Ends:   func() (bool, bool) { return s.CPUs <= 1, h.CPUs > 0 && s.CPUs >= h.CPUs },
 			Set:    setInt(&s.CPUs, cpusParser(h)),
 			Hidden: lacks(s, engine.SizeCPUs),
 		},
@@ -217,7 +245,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				}
 				return "host: " + hostMem(h)
 			},
-			Help: memHelp(h),
+			Help: memFormHelp(h),
 			Move: func(d int) {
 				d = cmp.Or(d, 1)
 				step := 1024 // GiB steps, below 2 GiB 256 MiB ones
@@ -230,13 +258,19 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 				}
 				s.MemMiB = m
 			},
+			Ends: func() (bool, bool) {
+				c := MemCap(h)
+				return s.MemMiB <= minMemMiB, c > 0 && s.MemMiB >= c
+			},
 			Set:    setInt(&s.MemMiB, memParser(h)),
 			Hidden: lacks(s, engine.SizeMemory),
 		},
 		{
 			Label: "disk", Value: func() string { return strconv.Itoa(s.DiskGiB) + " GiB" },
+			Note:   func() string { return "grows only" },
 			Help:   diskHelp,
 			Move:   func(d int) { s.DiskGiB = min(max(next(s.DiskGiB, 5, cmp.Or(d, 1)), minDiskGiB), MaxDiskGiB) },
+			Ends:   func() (bool, bool) { return s.DiskGiB <= minDiskGiB, s.DiskGiB >= MaxDiskGiB },
 			Set:    setInt(&s.DiskGiB, parseDisk),
 			Hidden: lacks(s, engine.SizeDisk),
 		},
@@ -246,7 +280,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 			Label: "git", Value: func() string { return yesNo(s.GitName != "") },
 			Note: func() string {
 				if s.GitName == "" {
-					return ""
+					return "none in the machine"
 				}
 				return fmt.Sprintf("%s <%s>", s.GitName, s.GitEmail)
 			},
@@ -258,30 +292,37 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 					s.GitName, s.GitEmail = "", ""
 				}
 			},
+			Ends: func() (bool, bool) { return yesNoEnds(s.GitName != "") },
 		})
 	}
-	yesNoRow := func(label string, b *bool, help string) ui.Row {
-		return ui.Row{Label: label, Value: func() string { return yesNo(*b) }, Help: help, Move: func(d int) { *b = toggle(*b, d) }}
+	// yesNoRow is a row of b, its note yes or no by b.
+	yesNoRow := func(label string, b *bool, help, yes, no string) ui.Row {
+		return ui.Row{Label: label, Value: func() string { return yesNo(*b) }, Help: help, Move: func(d int) { *b = toggle(*b, d) },
+			Note: func() string { return pick(*b, yes, no) }, Ends: func() (bool, bool) { return yesNoEnds(*b) }}
 	}
 	// Without a git repo clone is locked, as off.
-	clone := yesNoRow("clone", &s.Clone, cloneHelp)
+	clone := yesNoRow("clone", &s.Clone, cloneHelp, "own repo, vmchamp pull", "/work is this directory")
 	if !h.Git {
 		clone.Locked = func() string { return noGitNote }
 		clone.Help = noGitHelp
 	}
 	return append(rows,
-		yesNoRow("ssh_agent", &s.SSHAgent, agentHelp),
+		yesNoRow("ssh_agent", &s.SSHAgent, agentHelp, "your keys, via the agent", "no ssh agent"),
 		ui.Row{
 			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Help: nestedHelp, Hidden: lacks(s, engine.SizeNested),
+			Note: func() string { return pick(s.Nested, "VMs inside, group kvm", "no VMs inside") },
 			// Off takes out the features that need it (kvm).
 			Move: func(d int) { s.Nested = toggle(s.Nested, d); s.dropMisfitFeatures(h) },
+			Ends: func() (bool, bool) { return yesNoEnds(s.Nested) },
 		},
 		clone,
 		ui.Row{
 			Label: "clipboard", Value: func() string { return s.Clipboard.String() }, Help: clipboardHelp,
+			Note: func() string { return clipboardNotes[s.Clipboard] },
 			Move: func(d int) {
 				s.Clipboard = Clipboards[stop(slices.Index(Clipboards, s.Clipboard), d, len(Clipboards))]
 			},
+			Ends: func() (bool, bool) { return at(slices.Index(Clipboards, s.Clipboard), len(Clipboards)) },
 			Set: func(a string) error {
 				c, err := ParseClipboard(strings.ToLower(strings.TrimSpace(a)))
 				if err == nil {
@@ -292,7 +333,9 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 		},
 		ui.Row{
 			Label: "notify", Value: func() string { return yesNo(!s.NoNotify) }, Help: notifyHelp,
+			Note: func() string { return pick(!s.NoNotify, "notices on this host", "no notices here") },
 			Move: func(d int) { s.NoNotify = !toggle(!s.NoNotify, d) },
+			Ends: func() (bool, bool) { return yesNoEnds(!s.NoNotify) },
 			Set: func(a string) error {
 				on, err := ParseNotify(strings.ToLower(strings.TrimSpace(a)))
 				if err == nil {
@@ -447,7 +490,7 @@ func featureRows(s *Settings, h Host) []ui.Row {
 		Label: "features",
 		Value: func() string { return cmp.Or(strings.Join(s.FeatureNames(), " "), "none") },
 		Note:  func() string { return fmt.Sprintf("%d of %d", len(s.FeatureNames()), len(cs)) },
-		Help:  "→ opens the list to switch them on and off; " + featuresHelp,
+		Help:  "software the machine gets: → opens the list, or type them all, as docker build or none",
 		Set:   set,
 		Sub:   sub,
 	}}
@@ -490,9 +533,9 @@ func (s *Settings) setFeatures(h Host, a string) error {
 // is locked off with why.
 func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui.Row {
 	on := func() bool { return slices.Contains(s.FeatureNames(), c.Name) }
-	help := featuresHelp
+	help := featureFormHelp
 	if c.User {
-		help = "yours, from ~/.config/vmchamp/features/" + c.Name + ".toml; " + help
+		help = "yours, from ~/.config/vmchamp/features/" + c.Name + ".toml"
 	}
 	return ui.Row{
 		Label: c.Name,
@@ -547,12 +590,16 @@ func featureRow(s *Settings, h Host, c FeatureChoice, set func(string) error) ui
 			s.Features = strings.Join(fs, ",")
 			s.dropMisfitFeatures(h)
 		},
-		Set: set,
+		Ends: func() (bool, bool) { return yesNoEnds(on()) },
+		Set:  set,
 	}
 }
 
-// featuresHelp is the features' help in setup.
+// featuresHelp is the features' help in setup's questions.
 const featuresHelp = "installed once per Linux and set of features into a cache every project with them shares; typed: all at once, as docker build or none"
+
+// featureFormHelp is a feature's help line in the form's features list.
+const featureFormHelp = "←→ or space switch it; or type them all, as docker build or none"
 
 // noVMsWhy is h.NoVMs for after a note, as " (no /dev/kvm)".
 func noVMsWhy(h Host) string {
@@ -646,34 +693,95 @@ func yesNo(b bool) string {
 	return "no"
 }
 
-var diskHelp = fmt.Sprintf("GiB for the image, packages and Docker's data, e.g. 100 GiB or 200, %d to %d GiB; the host holds only what is written; a disk only grows, a smaller one is a new machine", minDiskGiB, MaxDiskGiB)
+// The form's help lines are one short line each, what the row is for;
+// the notes beside the values say what a value means. vmchamp setup
+// --help and guide/setup.md explain more. The line-mode questions
+// (wizard.go) keep the longer helps (backendHelp, networkHelp, sudoHelp),
+// as they have no notes.
+
+var diskHelp = fmt.Sprintf("the machine's disk, %d to %d GiB; the host holds only what is written", minDiskGiB, MaxDiskGiB)
 
 const (
-	backendHelp   = "vm: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; container: a container of the host's engine (Docker or Podman), for hosts without VMs: it shares the host's kernel"
-	agentHelp     = "forward the ssh agent into the machine: git over ssh with your keys"
-	clipboardHelp = "yes: vmchamp-copy in the machine sets this host's clipboard, a notification tells each time · quiet: the same without notification · no: refused; applies at once"
-	nestedHelp    = "allow VMs inside the machine (nested KVM)"
-	notifyHelp    = "yes: vmchamp-notify in the machine shows notices on this host's desktop, or in your ssh terminal · no: shows nothing here; applies at once"
-	networkHelp   = "all: everything is allowed · internet: the internet only, no LAN or host · filtered: only what you allow (vmchamp filter) · closed: no network"
-	sudoHelp      = "yes: sudo without a password · no: no sudo, no root at all"
-	// sudoRootfulHelp follows sudoHelp on backend container on a rootful
-	// engine (named by %s), where root in the machine owns the bind
-	// mounts.
-	sudoRootfulHelp = " · careful on %s: root in the machine is root on the host for /work and the home"
-	cloneHelp       = "/work is a git repo of the machine's own, not this directory: vmchamp pull fetches its commits, git push vmchamp gives it yours, so the machine cannot plant git hooks or config the host runs"
+	backendHelp     = "vm: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; container: a container of the host's engine (Docker or Podman), for hosts without VMs: it shares the host's kernel"
+	backendFormHelp = "what runs the machine: a VM of its own or a container of the host's engine"
+	agentHelp       = "forward the ssh agent into the machine: git over ssh with your keys"
+	clipboardHelp   = "may vmchamp-copy in the machine set this host's clipboard; applies at once"
+	nestedHelp      = "allow VMs inside the machine (nested KVM)"
+	notifyHelp      = "may vmchamp-notify in the machine show notices on this host; applies at once"
+	networkHelp     = "all: everything is allowed · internet: the internet only, no LAN or host · filtered: only what you allow (vmchamp filter) · closed: no network"
+	networkFormHelp = "what the machine may reach; vmchamp network switches it later"
+	sizeFormHelp    = "the machine's CPUs and memory; the steps depend on the host, advanced sets your own"
+	sudoHelp        = "yes: sudo without a password · no: no sudo, no root at all"
+	// sudoRootful is sudoWarning on backend container on a rootful engine
+	// (named by %s), where root in the machine owns the bind mounts.
+	sudoRootful = "careful on %s: root in the machine is root on the host for /work and the home"
+	cloneHelp   = "/work as a git repo of the machine's own: vmchamp pull fetches its commits"
 	// noGitNote stands by clone where the project directory is no git repo.
 	noGitNote = "no .git found"
 	noGitHelp = "clone needs the project directory to be a git repo: git init there, then vmchamp setup again"
 )
 
-// sizeHelp is the size row's help: each of ps (Presets, which depend on
-// the host) with its CPUs and memory, then how to set a size of one's own.
-func sizeHelp(ps []Preset) string {
-	ls := make([]string, len(ps))
-	for i, p := range ps {
-		ls[i] = fmt.Sprintf("%s: %s, %s", p.Name, cpusCount(p.CPUs), FormatMem(p.MemMiB))
+// backendNotes say beside the backend what it is.
+var backendNotes = map[string]string{
+	engine.BackendVM:        "own VM, own kernel",
+	engine.BackendContainer: "shares the host's kernel",
+}
+
+// networkNotes say beside a network mode what gets out.
+var networkNotes = map[string]string{
+	engine.NetAll:      "everything allowed",
+	engine.NetInternet: "internet only, no LAN or host",
+	engine.NetFiltered: "only what you allow",
+	engine.NetClosed:   "no network at all",
+}
+
+// clipboardNotes say beside the clipboard setting what vmchamp-copy does.
+var clipboardNotes = map[Clipboard]string{
+	ClipboardYes:   "vmchamp-copy, with a notice",
+	ClipboardQuiet: "vmchamp-copy, no notice",
+	ClipboardNo:    "vmchamp-copy refused",
+}
+
+// sudoNote says beside sudo what it means for s on h: on a rootful
+// engine's container root in the machine is root on the host's files.
+func sudoNote(s *Settings, h Host) string {
+	switch {
+	case s.NoSudo:
+		return "no root at all"
+	case rootfulContainer(s.Backend, h.onEngineOf(s)):
+		return "root here is root on /work"
 	}
-	return strings.Join(ls, " · ") + "; cpus and memory in advanced for a size of your own"
+	return "sudo without password"
+}
+
+// sudoFormHelp is the sudo row's help line, SudoHelp's warning on a
+// rootful engine's container included.
+func sudoFormHelp(backend string, h Host) string {
+	const help = "may the user in the machine become root"
+	if w := sudoWarning(backend, h); w != "" {
+		return help + "; " + w
+	}
+	return help
+}
+
+// rootfulContainer tells whether backend runs on h's engine rootful
+// (Docker, rootful Podman; one setup did not ask counts as Docker).
+func rootfulContainer(backend string, h Host) bool {
+	return engine.CapsOf(backend).HostEngine && !h.EngineCaps.Rootless
+}
+
+// at is a Row's Ends for the value at i of n: the first, the last.
+func at(i, n int) (first, last bool) { return i == 0, i == n-1 }
+
+// yesNoEnds is a yes/no Row's Ends: no is the first (←), yes the last (→).
+func yesNoEnds(yes bool) (first, last bool) { return !yes, yes }
+
+// pick is yes if b, else no.
+func pick(b bool, yes, no string) string {
+	if b {
+		return yes
+	}
+	return no
 }
 
 // cpusCount is n CPUs in words: "1 CPU", "4 CPUs".
@@ -698,12 +806,20 @@ func memHelp(h Host) string {
 	return fmt.Sprintf("e.g. 8 GiB, 512 MiB or 4096 (MiB), at least 256 MiB; the host has %s", hostMem(h))
 }
 
+// memFormHelp is the memory row's help line; the note has the host's.
+func memFormHelp(h Host) string {
+	if c := MemCap(h); c > 0 {
+		return "the machine's memory, 256 MiB to " + FormatMem(c) + ", as 8 GiB, 512 MiB or 4096 (MiB)"
+	}
+	return "the machine's memory, at least 256 MiB, as 8 GiB, 512 MiB or 4096 (MiB)"
+}
+
 // parseDisk reads a disk size in GiB: "20 GiB", "20g", "20gb" or "20",
 // minDiskGiB to MaxDiskGiB.
 func parseDisk(a string) (int, error) {
 	n, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(a), "b"), "i"), "g")))
 	if err != nil || n < minDiskGiB {
-		return 0, fmt.Errorf("%q is not a disk size", a)
+		return 0, fmt.Errorf("%q is not a disk size (%d to %d GiB)", a, minDiskGiB, MaxDiskGiB)
 	}
 	if n > MaxDiskGiB {
 		return 0, fmt.Errorf("%d GiB is more than a disk may have (at most %d GiB): a disk never shrinks", n, MaxDiskGiB)
@@ -748,13 +864,22 @@ func memParser(h Host) func(string) (int, error) {
 // the host. On a rootless engine root in the machine is the user's own
 // ids on the host.
 func SudoHelp(backend string, h Host) string {
-	switch {
-	case !engine.CapsOf(backend).HostEngine || h.EngineCaps.Rootless:
-		return sudoHelp
-	case h.EngineCaps.Podman:
-		return sudoHelp + fmt.Sprintf(sudoRootfulHelp, "rootful Podman")
+	if w := sudoWarning(backend, h); w != "" {
+		return sudoHelp + " · " + w
 	}
-	return sudoHelp + fmt.Sprintf(sudoRootfulHelp, "Docker")
+	return sudoHelp
+}
+
+// sudoWarning is what root in the machine means on the host for backend
+// on h's engine, "" where it is harmless (SudoHelp).
+func sudoWarning(backend string, h Host) string {
+	switch {
+	case !rootfulContainer(backend, h):
+		return ""
+	case h.EngineCaps.Podman:
+		return fmt.Sprintf(sudoRootful, "rootful Podman")
+	}
+	return fmt.Sprintf(sudoRootful, "Docker")
 }
 
 // lacks is a row's Hidden: s's backend takes none of the size settings

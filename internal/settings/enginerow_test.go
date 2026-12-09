@@ -48,7 +48,7 @@ func TestEngineRow(t *testing.T) {
 	if r.Move != nil || r.Set != nil {
 		t.Error("one engine: a choice")
 	}
-	if !strings.Contains(r.Help, "Not offered: podman 5.4.2 at unix:///run/podman/podman.sock: rootful Podman is not supported") {
+	if !strings.Contains(r.Help, "not offered: podman 5.4.2 at unix:///run/podman/podman.sock: rootful Podman is not supported") {
 		t.Errorf("help: %q", r.Help)
 	}
 

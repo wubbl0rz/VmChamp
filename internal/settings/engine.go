@@ -133,6 +133,19 @@ func engineHelp(n int, refused []engine.Candidate) string {
 	return b.String()
 }
 
+// engineFormHelp is the engine row's help line: what it is, or, with
+// engines not offered, why not (the note names them).
+func engineFormHelp(refused []engine.Candidate) string {
+	if len(refused) == 0 {
+		return "the container engine the machine runs on; another one makes the machine anew"
+	}
+	var ls []string
+	for _, c := range refused {
+		ls = append(ls, fmt.Sprintf("%s: %s", c, c.Refused))
+	}
+	return "not offered: " + strings.Join(ls, "; ")
+}
+
 // engineRow is the form's engine row, hidden for a vm: ←→ through the
 // engine options; typed: an address or a kind.
 func engineRow(s *Settings, h Host) ui.Row {
@@ -152,13 +165,14 @@ func engineRow(s *Settings, h Host) ui.Row {
 			return "none"
 		},
 		Note:   func() string { return engineNote(picked(), len(opts), refused) },
-		Help:   engineHelp(len(opts), refused),
+		Help:   engineFormHelp(refused),
 		Hidden: func() bool { return !s.OnEngine() },
 	}
 	if len(opts) > 1 {
 		r.Move = func(d int) {
 			s.pickEngine(opts, stop(engineAt(opts, s.EngineHost), d, len(opts)), h)
 		}
+		r.Ends = func() (bool, bool) { return at(engineAt(opts, s.EngineHost), len(opts)) }
 		r.Set = func(a string) error {
 			i, err := parseEngine(opts, a)
 			if err == nil {

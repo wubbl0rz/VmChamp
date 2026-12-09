@@ -83,22 +83,132 @@ func TestRows(t *testing.T) {
 	}
 }
 
-// The size row's help names each size with the CPUs and memory it
-// gives on the host: the fixed ones that fit, then max.
-func TestSizeHelp(t *testing.T) {
+// The size row's note says the CPUs and memory of each size on the
+// host as ←→ step through them: the fixed ones that fit, then max.
+func TestSizeNotes(t *testing.T) {
 	for _, tc := range []struct {
 		h    Host
-		want string
+		want []string
 	}{
-		{Host{CPUs: 16, MemMiB: 32768}, "small: 2 CPUs, 4 GiB · medium: 4 CPUs, 8 GiB · large: 8 CPUs, 16 GiB · max: 15 CPUs, 21 GiB; "},
-		{Host{CPUs: 6, MemMiB: 16384}, "small: 2 CPUs, 4 GiB · medium: 4 CPUs, 8 GiB · max: 5 CPUs, 10.5 GiB; "},
-		{Host{CPUs: 2, MemMiB: 4096}, "max: 1 CPU, 2 GiB; "},
+		{Host{CPUs: 16, MemMiB: 32768}, []string{"small 2 CPUs, 4 GiB", "medium 4 CPUs, 8 GiB", "large 8 CPUs, 16 GiB", "max 15 CPUs, 21 GiB"}},
+		{Host{CPUs: 6, MemMiB: 16384}, []string{"small 2 CPUs, 4 GiB", "medium 4 CPUs, 8 GiB", "max 5 CPUs, 10.5 GiB"}},
+		{Host{CPUs: 2, MemMiB: 4096}, []string{"max 1 CPU, 2 GiB"}},
 	} {
 		s := Proposal(Defaults(tc.h), tc.h)
 		s.Backend = engine.BackendVM
 		r := rowNamed(Rows(&s, tc.h), "size")
-		if !strings.HasPrefix(r.Help, tc.want) || !strings.Contains(r.Help, "advanced") {
-			t.Errorf("%d CPUs, %d MiB: help %q, want %q...", tc.h.CPUs, tc.h.MemMiB, r.Help, tc.want)
+		for range 4 {
+			r.Move(-1)
+		}
+		var got []string
+		for range tc.want {
+			got = append(got, r.Value()+" "+r.Note())
+			r.Move(1)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%d CPUs, %d MiB: %q, want %q", tc.h.CPUs, tc.h.MemMiB, got, tc.want)
+		}
+		if !strings.Contains(r.Help, "advanced") {
+			t.Errorf("help %q", r.Help)
+		}
+	}
+}
+
+// Each row's Ends agrees with its Move: at the first value ← changes
+// nothing, at the last → nothing; elsewhere each changes the value.
+func TestRowEnds(t *testing.T) {
+	h := Host{CPUs: 16, MemMiB: 32768, VMs: true, Engine: true, Vsock: true, Git: true, GitName: "Me", GitEmail: "me@example.org",
+		Features: []FeatureChoice{{Name: "docker"}, {Name: "mise"}}}
+	s := Proposal(Defaults(h), h)
+	s.Backend = engine.BackendVM
+	var all []ui.Row
+	for _, r := range Rows(&s, h) {
+		all = append(append(all, r), r.Sub...)
+	}
+	n := 0
+	for _, r := range all {
+		if r.Move == nil || r.Sub != nil || r.Heading != "" || r.Hidden != nil && r.Hidden() {
+			continue
+		}
+		if r.Ends == nil {
+			t.Errorf("%s: no Ends", r.Label)
+			continue
+		}
+		n++
+		for _, d := range []int{1, -1} {
+			for range 500 {
+				first, last := r.Ends()
+				end := last
+				if d < 0 {
+					end = first
+				}
+				v := r.Value()
+				r.Move(d)
+				if moved := r.Value() != v; moved == end {
+					t.Errorf("%s at %q (first %v, last %v): %+d moved %v", r.Label, v, first, last, d, moved)
+				}
+				if end {
+					break
+				}
+			}
+		}
+	}
+	if n < 12 {
+		t.Errorf("only %d rows checked", n)
+	}
+}
+
+// Each row's note says in a few words what its value means and follows
+// it; every help is short, one line on a terminal of 100 columns.
+func TestRowNotes(t *testing.T) {
+	h := Host{CPUs: 16, MemMiB: 32768, VMs: true, Engine: true, Vsock: true, Git: true, GitName: "Me", GitEmail: "me@example.org"}
+	s := Proposal(Defaults(h), h)
+	s.Backend, s.Network, s.NoSudo = engine.BackendVM, engine.NetAll, false
+	rows := Rows(&s, h)
+	for _, st := range []struct {
+		label string
+		d     int
+		want  string
+	}{
+		{"backend", 1, "shares the host's kernel"},
+		{"backend", -1, "own VM, own kernel"},
+		{"network", -1, "everything allowed"},
+		{"network", 1, "internet only, no LAN or host"},
+		{"network", 1, "only what you allow"},
+		{"network", 1, "no network at all"},
+		{"sudo", 1, "sudo without password"},
+		{"sudo", -1, "no root at all"},
+		{"disk", 1, "grows only"},
+		{"nested", 1, "VMs inside, group kvm"},
+		{"nested", -1, "no VMs inside"},
+		{"clone", 1, "own repo, vmchamp pull"},
+		{"clone", -1, "/work is this directory"},
+		{"ssh_agent", 1, "your keys, via the agent"},
+		{"clipboard", 1, "vmchamp-copy, with a notice"},
+		{"clipboard", -1, "vmchamp-copy, no notice"},
+		{"clipboard", -1, "vmchamp-copy refused"},
+		{"notify", 1, "notices on this host"},
+		{"notify", -1, "no notices here"},
+		{"git", -1, "none in the machine"},
+		{"git", 1, "Me <me@example.org>"},
+	} {
+		r := rowNamed(rows, st.label)
+		r.Move(st.d)
+		if got := r.Note(); got != st.want || len([]rune(got)) > 30 {
+			t.Errorf("%s %+d: note %q, want %q (at most 30)", st.label, st.d, got, st.want)
+		}
+	}
+	var all []ui.Row
+	for _, r := range rows {
+		all = append(append(all, r), r.Sub...)
+	}
+	for _, r := range all {
+		help := r.Help
+		if r.HelpFn != nil {
+			help = r.HelpFn()
+		}
+		if n := len([]rune(help)); n > 95 {
+			t.Errorf("%s: help of %d runes: %q", r.Label, n, help)
 		}
 	}
 }
@@ -378,7 +488,7 @@ func TestVMBackendRow(t *testing.T) {
 	s = Proposal(Defaults(h), h)
 	rows = Rows(&s, h)
 	network = rowNamed(rows, "network")
-	if network.Note() != "" {
+	if network.Note() != networkNotes[s.Network] {
 		t.Fatalf("vm with vsock: note %q", network.Note())
 	}
 	for _, want := range []string{"filtered", "closed", "closed"} {

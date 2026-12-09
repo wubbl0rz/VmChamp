@@ -102,7 +102,9 @@ func setup(ctx context.Context, args []string) error {
 			return err
 		}
 		if applied && onlyNetwork(cur, s) {
-			fmt.Printf("%s  settings saved\n", ui.Bold(p.Name))
+			if pairs != nil { // the form's save said so already
+				fmt.Printf("%s  settings saved\n", ui.Bold(p.Name))
+			}
 			return nil
 		}
 	}
@@ -174,6 +176,10 @@ func setup(ctx context.Context, args []string) error {
 	var rs resize
 	if m != nil {
 		why, rs = diff(m)
+	}
+	if pairs == nil { // the form's save said "settings saved" already
+		fmt.Printf("%s  %s applies the settings\n", ui.Bold(p.Name), ui.Cyan(appliesBy(m, why, rs)))
+		return nil
 	}
 	fmt.Printf("%s  settings saved %s %s applies them\n", ui.Bold(p.Name), ui.Dim("·"), ui.Cyan(appliesBy(m, why, rs)))
 	return nil
@@ -465,6 +471,11 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 	if err := recordEngine(ctx, p, &s, path, where); err != nil {
 		return nil, err
 	}
+	if pairs == nil {
+		// Before any question that follows: saying no there keeps them.
+		home, _ := os.UserHomeDir()
+		fmt.Printf("%s  settings saved %s\n", ui.Bold(p.Name), ui.Dim(tildeHome(path, home)))
+	}
 	return &s, nil
 }
 
@@ -603,10 +614,9 @@ func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, name 
 	if edit {
 		title = "settings"
 	}
-	fmt.Printf("%s\n\n", ui.Bold(title))
-	row := ui.Row{Label: "name", Value: func() string { return name }, Help: nameHelp}
+	row := ui.Row{Label: "name", Value: func() string { return name }, Help: "the machine's name and its ssh host NAME.vmchamp: a-z, 0-9, - and _"}
 	if fixed {
-		row.Note = func() string { return fixedNote }
+		row.Note = func() string { return "fixed while the machine exists" }
 		row.Help = "the name stays while there is a machine of it (a scratch machine: settings): vmchamp rm first to rename it"
 	} else {
 		row.Set = func(a string) error {
@@ -617,7 +627,11 @@ func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, name 
 			return nil
 		}
 	}
-	err := ui.Form(ctx, stdin, os.Stdout, append([]ui.Row{row}, settings.Rows(s, h)...))
+	err := ui.Form(ctx, stdin, os.Stdout, title, append([]ui.Row{row}, settings.Rows(s, h)...))
+	if errors.Is(err, ui.ErrCancelled) {
+		// Quietly: cancelling is no error; main exits 130 as on Ctrl+C.
+		fmt.Println(ui.Dim("cancelled, nothing saved"))
+	}
 	return name, err
 }
 

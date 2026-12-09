@@ -140,6 +140,10 @@ func main() {
 	ctx, cancel := commandContext()
 	defer cancel()
 	if err := cmd(ctx, args[1:]); err != nil {
+		if errors.Is(err, ui.ErrCancelled) {
+			// Esc or Ctrl+C in a form, which said so: exit as on Ctrl+C.
+			os.Exit(130)
+		}
 		if ctx.Err() != nil {
 			// Ctrl+C, SIGTERM or SIGHUP: the error it caused says less.
 			ui.Error(os.Stderr, errors.New("interrupted"))
