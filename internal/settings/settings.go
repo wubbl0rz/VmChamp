@@ -1,8 +1,6 @@
-// Package settings holds what vmchamp setup asks for a project: the VM's
-// resources and permissions, whether the machine takes over the host's git
-// identity and whether ssh forwards the agent. They are kept per project on
-// the host (project.SettingsFile), as TOML. Timezone and locale
-// are always the host's, neither asked nor kept.
+// Package settings holds what vmchamp setup asks for a project (resources,
+// permissions, git identity, ssh agent), kept on the host as TOML
+// (project.SettingsFile). Timezone and locale are always the host's.
 package settings
 
 import (
@@ -34,28 +32,23 @@ type Settings struct {
 	// Name is the machine's name (VM and ssh alias); "" is the project's
 	// directory name. Asked by vmchamp's setup, not by Ask.
 	Name string
-	// CPUs and MemMiB are the VM's size; a container (docker) has none of
-	// its own and takes what the host has. They, DiskGiB and Nested
-	// apply only to a VM: a container's settings neither save nor read
-	// them (zero after Parse).
+	// CPUs, MemMiB, DiskGiB and Nested apply only to a VM: a container takes
+	// what the host has, and its settings neither save nor read them.
 	CPUs   int
 	MemMiB int
 	Nested bool // the VM can run its own VMs (/dev/kvm)
-	// Balloon: the VM gives the memory it frees back to the host (free
-	// page reporting) and its idle page cache (vmchamp internal reclaimd). On
-	// unless the settings say balloon=false.
+	// Balloon: the VM gives freed memory (free page reporting) and idle page
+	// cache (reclaimd) back to the host. On unless balloon=false.
 	Balloon bool
-	// Network is what the machine reaches, one of engine.Networks of its
-	// Backend: engine.NetAll (the internet, the LAN and the host's
-	// loopback), NetInternet (the internet only), NetFiltered (only the
-	// what the project's network rules allow, which netd decides) or
-	// NetClosed (nothing at all).
+	// Network is what the machine reaches, one of its Backend's
+	// engine.Networks: NetAll (internet, LAN, host loopback), NetInternet,
+	// NetFiltered (only what the project's network rules allow, enforced by
+	// netd) or NetClosed (nothing).
 	Network  string
 	SSHAgent bool // ssh forwards the host's agent into the VM
-	// Clone: /work is a git repo of the machine's own, in its home,
-	// not the project directory; git push vmchamp and vmchamp pull
-	// carry commits between them, so the machine cannot write to the
-	// project's .git (hooks, config), which git on the host runs.
+	// Clone: /work is the machine's own git repo in its home, not the project
+	// directory (git push vmchamp / vmchamp pull carry commits), so the
+	// machine cannot write the project's .git (hooks, config) that host git runs.
 	Clone bool
 	// CloneID names the branches vmchamp pull fetches the machine's
 	// repo into (<name>-<id>/<branch>): random, made by the first pull,
@@ -72,32 +65,25 @@ type Settings struct {
 	// each copy), quiet (without one) or no. The bridge reads it at
 	// each copy: no new machine.
 	Clipboard Clipboard
-	// DiskGiB is the size of the VM's storage disk: the image, what
-	// changes on its root (packages) and
-	// guest-only volumes such as Docker's data.
+	// DiskGiB is the size of the VM's storage disk: the image, changes to
+	// its root (packages) and guest-only volumes such as Docker's data.
 	DiskGiB int
 
-	// Features are what the layer build installs into the machine
-	// (guest's features: the built-in ones and the user's own), their names sorted, by commas ("" none; FeatureNames): from
-	// a cached layer shared by every project with the same base and
-	// features. Changing them is a new machine.
+	// Features are the guest features the layer build installs, names sorted
+	// and comma-separated ("" none; FeatureNames). The layer is cached and
+	// shared by projects with the same base and features. Changing them is a
+	// new machine.
 	Features string
 
-	// Distro is the plan.Distro's Name the machine runs; "" is the
-	// first of plan.Distros (settings from before there was a choice).
+	// Distro is the plan.Distro Name the machine runs; "" is plan.Distros[0].
 	Distro string
 
-	// Backend is what runs the machine, one of engine.Backends. A container
-	// (docker) has no disk of its own size and no nested VMs: DiskGiB and
-	// Nested do not apply to it.
+	// Backend is what runs the machine, one of engine.Backends.
 	Backend string
-	// Engine and EngineHost are the container engine a container's
-	// machine is on (engine.KindDocker or KindPodman) and its socket
-	// (unix://…, tcp://…): recorded by setup or when start makes the
-	// machine; every command then uses that engine, whatever DOCKER_HOST
-	// says. "": not recorded yet (the engine DOCKER_HOST or the first
-	// default socket names). Only a container's: a VM's settings
-	// neither save nor read them.
+	// Engine and EngineHost are a container machine's engine
+	// (engine.KindDocker or KindPodman) and socket (unix://…, tcp://…),
+	// recorded by setup or the first start; every command then uses them,
+	// whatever DOCKER_HOST says. "": not recorded yet. VMs have neither.
 	Engine, EngineHost string
 
 	// Taken over from the host into the machine (plan.Setup, at every start);
@@ -137,11 +123,10 @@ func (s *Settings) Sizes() engine.SizeSet { return engine.CapsOf(s.Backend).Size
 // engine (Caps.HostEngine), which the settings' engine keys record.
 func (s *Settings) OnEngine() bool { return engine.CapsOf(s.Backend).HostEngine }
 
-// VM is what of s the backend fixes when it creates the machine, named
-// and valued like engine.SettingLabel records it (memory in MiB): changing
-// it means a new machine, from the same image, but for what Resize
-// changes (engine.Resizable). The sizes only those its backend takes
-// (Sizes): a container has none, it takes what the host has.
+// VM is what of s the backend fixes when it creates the machine, keyed and
+// valued as engine.SettingLabel records it (memory in MiB): changing it
+// means a new machine, except what Resize changes (engine.Resizable). Sizes
+// only those the backend takes.
 func (s *Settings) VM() map[string]string {
 	vm := map[string]string{
 		"features": s.Features,
@@ -250,11 +235,9 @@ func Header(dir string) string {
 	return fmt.Sprintf("# vmchamp setup for %s; change it with: vmchamp setup\n", dir)
 }
 
-// Rekeyed is the settings file b for the project now in dir (vmchamp
-// move, fork): its first line names dir (Header), and it has a name
-// key, name if it had none (the machine keeps its name when the
-// directory's differs). The rest stays as it is, also what this vmchamp
-// would not write (it is the same host's, or Parse checks it).
+// Rekeyed is the settings file b for the project now in dir (move, fork):
+// the Header names dir, and a missing name key becomes name so the machine
+// keeps its name. The rest stays byte for byte (Parse checks it later).
 func Rekeyed(b []byte, dir, name string) []byte {
 	text := string(b)
 	if first, rest, _ := strings.Cut(text, "\n"); strings.HasPrefix(first, "# vmchamp setup for ") {
@@ -329,13 +312,11 @@ func (s *Settings) pairs() [][2]string {
 // for tests.
 var canVM = engine.CanQEMU
 
-// Parse reads a settings file: TOML, top-level keys of the types
-// keyKinds names. An unknown key is refused (unknownKey): a newer
-// vmchamp may have written it, which an older one must not drop.
-// Missing ones are zero; the size keys a backend does not take
-// (sizeKeys, Caps.Sizes; a container none) are not checked either.
-// backend vm is refused where it does not run (canVM), saying why.
-// Errors name the key and its line.
+// Parse reads a settings file: TOML, top-level keys typed as keyKinds says.
+// An unknown key is refused: a newer vmchamp may have written it, and an
+// older one must not drop it. Missing keys are zero; size keys the backend
+// does not take are not checked. backend vm is refused where it cannot run
+// (canVM). Errors name the key and its line.
 func Parse(b []byte) (*Settings, error) {
 	m, err := tomlkv.Decode(b)
 	if err != nil {
@@ -343,9 +324,8 @@ func Parse(b []byte) (*Settings, error) {
 	}
 	// balloon: on unless it says otherwise.
 	s := &Settings{Balloon: true}
-	// sizeErrs are the errors in the size settings (sizeKeys), in
-	// their order: the backend, maybe on a later line, says whether
-	// they count (Caps.Sizes).
+	// Size key errors wait: the backend, maybe on a later line, says
+	// whether they count.
 	type sizeErr struct {
 		key string
 		err error
@@ -373,20 +353,18 @@ func Parse(b []byte) (*Settings, error) {
 	if s.Backend == "" {
 		return nil, errors.New("backend is missing")
 	}
+	// vsock true: all modes; start says what the host lacks for one.
 	nets := engine.CapsOf(s.Backend).Networks(true)
 	ns := strings.Join(nets, ", ")
 	switch {
 	case s.Network == "":
 		s.Network = engine.DefaultNetwork(s.Backend)
 	case !slices.Contains(nets, s.Network):
-		// vsock true: start says what the host lacks for a mode.
 		return nil, keyError(b, "network", fmt.Errorf("%q is not a network on %s: %s", s.Network, s.Backend, ns))
 	}
 	if !s.OnEngine() {
 		s.Engine, s.EngineHost = "", ""
 	}
-	// A size the backend does not take is not its machine's (a
-	// container has none).
 	sz := s.Sizes()
 	for k := range sizeKeys {
 		if !sz.Has(k) {
@@ -412,7 +390,7 @@ func Parse(b []byte) (*Settings, error) {
 		return nil, errors.New("cpus and memory are missing")
 	}
 	if sz.Has(engine.SizeDisk) && s.DiskGiB == 0 {
-		s.DiskGiB = DefaultDiskGiB // settings from before it was asked
+		s.DiskGiB = DefaultDiskGiB
 	}
 	return s, nil
 }
@@ -618,14 +596,12 @@ func (s *Settings) FeatureMisfit(of guest.Lookup) error {
 	return nil
 }
 
-// NestedContainersMisfit says why a feature of s for rootless
-// containers in the machine (it needs user namespaces and setuid
-// helpers: podman's subordinate ids, guest.Requires) cannot work in s's
-// container machine, nil if it can or s is no container of an engine
-// (Caps.HostEngine): on a rootless Podman engine (ec) the machine's
-// user namespace has no ids left to map. (alma8, where EL 8's runc and
-// crun cannot either, says so in the podman feature's requires:
-// unfit.) of looks a feature's up.
+// NestedContainersMisfit says why a feature of s for rootless containers
+// (needs user namespaces and setuid helpers, guest.Requires) cannot work in
+// s's container machine, nil if it can or s is not on an engine: on a
+// rootless Podman engine (ec) the machine's user namespace has no ids left
+// to map. (alma8's runc/crun cannot either; the podman feature's requires
+// says so.)
 func (s *Settings) NestedContainersMisfit(of guest.Lookup, ec engine.EngineCaps) error {
 	if !s.OnEngine() {
 		return nil
@@ -639,10 +615,8 @@ func (s *Settings) NestedContainersMisfit(of guest.Lookup, ec engine.EngineCaps)
 	return nil
 }
 
-// nestedContainersWhy says why a feature (where it fits: r) cannot be in
-// a machine of backend on the engine ec (rootless Podman), "" if it can
-// (NestedContainersMisfit): setup's form and questions show it as start
-// refuses it.
+// nestedContainersWhy is NestedContainersMisfit's reason for one feature's
+// requires r, "" if none; setup's form shows it as start would refuse it.
 func nestedContainersWhy(backend string, r *guest.Requires, ec engine.EngineCaps) string {
 	if !engine.CapsOf(backend).HostEngine || !ec.RootlessPodman() || r == nil || !r.UserNS || !r.Setuid {
 		return ""

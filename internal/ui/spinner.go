@@ -79,8 +79,7 @@ func (s *Spinner) loop() {
 	}
 }
 
-// tick moves the frame on and draws the line again, with the clock as it
-// is now.
+// tick advances the frame and redraws the line.
 func (s *Spinner) tick() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -119,11 +118,10 @@ func (s *Spinner) Detail(d string) {
 // line shows how long it has been.
 const outputQuiet = 2 * time.Second
 
-// Output shows d as the detail like Detail, d being the last line of a
-// command's output, the step it says it is on: once the command printed
-// nothing more for outputQuiet, the detail ends with how long since
-// (dpkg unpacking a large package, pacman downloading say nothing for
-// many seconds), counting on. The same line again does not restart it.
+// Output is Detail for the last line of a command's output: after
+// outputQuiet without a new line it shows how long the command has been
+// silent (dpkg, pacman can be for many seconds). The same line again does
+// not restart that clock.
 func (s *Spinner) Output(d string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -25,39 +25,32 @@ type Host struct {
 	GitName, GitEmail string
 	Timezone          string
 	Locale            string
-	// VMs: the vm backend runs here (engine.CanQEMU: /dev/kvm, a QEMU
-	// and virtiofsd, built in or the host's), so the machine can be a
-	// VM; else only a container (container backend). Vsock: there is a
-	// vhost-device-vsock (engine.HasVsock), which vm's network closed
-	// needs.
+	// VMs: the vm backend runs here (engine.CanQEMU). Vsock: there is a
+	// vhost-device-vsock (engine.HasVsock), which a vm's network closed needs.
 	VMs, Vsock bool
-	// NoVMs is what the host lacks for VMs (engine.NoVMsReason), as "no
-	// /dev/kvm"; only set without VMs.
+	// NoVMs is what the host lacks for VMs (engine.NoVMsReason), e.g. "no
+	// /dev/kvm"; set only without VMs.
 	NoVMs string
 	// Engine: the host has a container engine (engine.HasEngine), for
 	// containers and to build images in.
 	Engine bool
-	// EngineCaps: what the engine is, Podman, rootless
-	// (engine.EngineCapsOf); none when not known (no engine, or it did
-	// not answer: taken as rootful Docker). Not DetectHost's: setup asks
-	// the engine (SetEngineCaps).
+	// EngineCaps: whether the engine is Podman, rootless
+	// (engine.EngineCapsOf); zero, taken as rootful Docker, when unknown.
+	// Set by SetEngineCaps, not DetectHost.
 	EngineCaps engine.EngineCaps
-	// Engines are the container engines that answer here, for the
-	// engine of a container machine (engine.EngineChoices): those it
-	// cannot run on with their Refused. Not DetectHost's: setup asks
-	// them.
+	// Engines are the container engines that answer here
+	// (engine.EngineChoices), unusable ones with their Refused. Set by
+	// setup, not DetectHost.
 	Engines []engine.Candidate
-	// Git: the project's directory is a git repo, which clone needs
-	// (Settings.Clone). Not DetectHost's: the caller sets it.
+	// Git: the project's directory is a git repo, which Settings.Clone
+	// needs. Set by the caller, not DetectHost.
 	Git bool
 	// Features are those setup offers (FeatureChoices).
 	Features []FeatureChoice
 }
 
-// SetEngineCaps asks this run's engine what it is (EngineCaps), when h
-// has one (Engine): for what does not fit a container machine on
-// rootless Podman (NestedContainersMisfit) and the sudo help's warning
-// on a rootful engine (SudoHelp).
+// SetEngineCaps asks this run's engine what it is (EngineCaps), if h has
+// one: for NestedContainersMisfit and SudoHelp's rootful-engine warning.
 func (h *Host) SetEngineCaps(ctx context.Context) {
 	if h.Engine {
 		h.EngineCaps = engine.EngineCapsOf(ctx)
@@ -159,8 +152,8 @@ type Preset struct {
 // has room for it.
 const defaultPreset = "medium"
 
-// DefaultDiskGiB is the disk size setup proposes, and that of settings
-// and machines from before it asked.
+// DefaultDiskGiB is the disk size setup proposes, and Parse's when disk is
+// unset.
 const DefaultDiskGiB = 100
 
 // Presets are the sizes setup offers on h: those that fit in max, then max
@@ -206,19 +199,17 @@ func MemCap(h Host) int {
 	return max((h.MemMiB-hostReserveMiB)/1024*1024, minMemMiB)
 }
 
-// MaxDiskGiB is the largest disk a machine may have. A disk only grows
-// (a smaller one is a new machine), so a typo there would stay for good. A
-// fixed bound, not the free space: the disk is a sparse file whose size
-// takes no space yet, and free space comes and goes.
+// MaxDiskGiB is the largest disk a machine may have: a disk only grows, so
+// a typo would stay for good. Fixed rather than free space: the disk is a
+// sparse file, and free space comes and goes.
 const MaxDiskGiB = 2048
 
 // Fit brings what of s is out of range on h within it: cpus to h's CPUs,
 // memory to minMemMiB through MemCap, the disk to minDiskGiB through
 // MaxDiskGiB; a limit h does not know (0) stays out. It says each change,
-// e.g. "cpus 64 → 16 (the host has 16)". For settings saved on a bigger
-// host or edited by hand: start and status take them as Fit makes them,
-// setup proposes them so; the file stays as it is until setup saves it.
-// Only the sizes s's backend takes (Sizes): a container has none.
+// e.g. "cpus 64 → 16 (the host has 16)". For settings from a bigger host or
+// edited by hand; the file stays as it is until setup saves it. Only the
+// sizes s's backend takes.
 func (s *Settings) Fit(h Host) []string {
 	sz := s.Sizes()
 	var notes []string
@@ -247,12 +238,9 @@ func (s *Settings) Fit(h Host) []string {
 	return notes
 }
 
-// DefaultBackend is the backend setup proposes on h, the first it
-// offers (Backends): vm where it runs
-// (h.VMs: /dev/kvm usable, and the QEMU built into vmchamp for this
-// architecture, else a host's QEMU 7.2+ with virtiofsd), else docker, a
-// container. Without either setup offers nothing to run (NoMachines);
-// docker is still what it names then.
+// DefaultBackend is the backend setup proposes on h: vm where it runs
+// (h.VMs), else docker, which it names even when there is no engine
+// (NoMachines).
 func DefaultBackend(h Host) string { return h.Backends()[0] }
 
 // Defaults are the settings setup proposes the first time: the backend

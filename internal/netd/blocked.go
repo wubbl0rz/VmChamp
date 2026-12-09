@@ -60,8 +60,7 @@ func (n *Net) recordFlow(proto string, dst netip.AddrPort, err error) {
 }
 
 // controlBlocked answers the blocked commands (arg after "blocked") on
-// c; follow keeps c until the client closes it or ctx ends. Its lines
-// go to w (c's writer).
+// c; follow keeps c until the client closes it or ctx ends.
 func (n *Net) controlBlocked(ctx context.Context, c net.Conn, arg string) error {
 	rec := n.cfg.Blocks
 	if rec == nil || n.filtering() == nil {

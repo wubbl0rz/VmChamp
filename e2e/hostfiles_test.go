@@ -20,28 +20,20 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestHostFiles: the fixes of the security audit's host files findings,
-// live (vm, Debian), with one running machine:
+// TestHostFiles: the security audit's host-file fixes, live (vm, Debian):
 //
-//   - HF-1, HF-2: no nested projects (a dir in the running machine's
-//     project dir, also one the machine made a symlink to a host dir, and
-//     a dir that holds it), no project at /, the home or above it: start
-//     refuses before anything, naming the other machine and how to
-//     remove it;
+//   - HF-1, HF-2: no nested projects (inside a running machine's project,
+//     also via a symlink the machine made to a host dir, or a dir holding
+//     it), none at /, the home or above: start refuses before anything;
 //   - NETD-6, HF-2: vmchamp's config reached through a link in the project
-//     dir (it resolves outside), or a user feature linked into it: refused
-//     in every network mode (this one is internet);
-//   - HF-5: a ":" in a project dir: a clear error before a build; the
-//     ssh entry of a HOME with a space and "%d" in its path works (the
-//     key's path quoted, % doubled);
-//   - LV-2: ssh NAME.vmchamp through the user's own ssh config with a "Host *"
-//     ForwardAgent yes after vmchamp's Include gets no agent while
-//     ssh_agent=false, and the agent with ssh_agent=true;
+//     dir, or a user feature linked into it: refused in every network mode;
+//   - HF-5: a ":" in a project dir errors before a build; a HOME with a
+//     space and "%d" gets a working ssh entry (key path quoted, % doubled);
+//   - LV-2: a user "Host * ForwardAgent yes" after vmchamp's Include gets
+//     no agent while ssh_agent=false;
 //   - HF-4: a config dir vmchamp makes is 0700, its config file 0600;
-//
-// and a cloned machine (HF-3): hooks and core.fsmonitor planted in the
-// project's .git do not run in start's push nor in pull's fetch; a
-// filter driver in the repo's config stops pull with the key named.
+//   - HF-3 (clone): hooks and core.fsmonitor planted in .git never run on
+//     the host; a filter driver in the repo config stops pull.
 func TestHostFiles(t *testing.T) {
 	if !slices.Contains(cfg.backends, "vm") {
 		t.Skipf("vm is not in %s", envBackends)
@@ -73,10 +65,7 @@ func TestHostFiles(t *testing.T) {
 		return
 	}
 
-	// refused: vmchamp start (args) is refused (exit 1, error:) naming
-	// words (the paths and machine that tell why; the wording is
-	// internal/project's and cmd/vmchamp's place tests'), before
-	// anything: no machine made, none gone.
+	// refused: start args fails naming words, before anything (no machine made or gone).
 	refused := func(t *testing.T, env []string, words []string, args ...string) {
 		t.Helper()
 		before := machineNames(t, m)
@@ -89,8 +78,7 @@ func TestHostFiles(t *testing.T) {
 
 	st.check("hooks the machine wrote (HF-3)", func(t *testing.T) {
 		m.git(t, "init", "-q")
-		// The warning by its keywords: the hook's path and the dir to
-		// look at (its wording: cmd/vmchamp/place_test.go).
+		// Keywords only; the wording is cmd/vmchamp/place_test.go's.
 		hook, hooks := ".git/hooks/pre-commit", filepath.Join(m.dir, ".git", "hooks")
 		if out := m.start(t, startTimeout); hasWords(out, ".git/hooks") {
 			t.Errorf("start after git init (only samples): warned:\n%s", indent(out))
@@ -118,9 +106,8 @@ func TestHostFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		refused(t, nil, []string{m.dir, m.name, "vmchamp rm " + m.name}, inner)
-		// The audit's attack: the machine makes a dir of its /work a
-		// link to a host dir outside every project; a project there
-		// would mount that dir. It lies in m's tree all the same.
+		// The audit's attack: the machine links a /work dir to a host dir
+		// outside every project; a project there would mount it.
 		outside := filepath.Join(live.root, "hf-outside")
 		if err := os.MkdirAll(outside, 0o755); err != nil {
 			t.Fatal(err)
@@ -129,11 +116,9 @@ func TestHostFiles(t *testing.T) {
 		refused(t, nil, []string{m.dir, m.name}, filepath.Join(m.dir, "evil"))
 		// A dir that holds the running machine's project dir.
 		refused(t, nil, []string{m.dir, m.name, "vmchamp rm " + m.name}, filepath.Join(live.root, "p"))
-		// A project with settings but no machine yet counts too: its
-		// first start mounts its dir.
+		// Settings without a machine count too: the first start mounts it.
 		s := newMachine(t, machineOpts{backend: "vm", distro: plan.Debian, role: "hfs"})
-		// Its first line as setup writes it: it names the directory (the
-		// harness's own line names none, and counts for nothing).
+		// setup's first line names the dir (the harness's does not).
 		if err := os.WriteFile(s.settingsFile(), []byte("# vmchamp setup for "+s.dir+"; change it with: vmchamp setup\n"+s.settings()), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -153,8 +138,7 @@ func TestHostFiles(t *testing.T) {
 	})
 
 	st.check("vmchamp's files through the project (NETD-6, HF-2)", func(t *testing.T) {
-		// The config dir through a link in the project: it resolves to
-		// the real one, outside; the machine could repoint the link.
+		// The machine could repoint a config-dir link in the project.
 		link := filepath.Join(m.dir, "cfglink")
 		if err := os.Symlink(live.config, link); err != nil {
 			t.Fatal(err)
@@ -214,8 +198,7 @@ func TestHostFiles(t *testing.T) {
 		if out, err := add.CombinedOutput(); err != nil {
 			t.Fatalf("ssh-add: %v %s", err, out)
 		}
-		// The user's own config: vmchamp's entry first (the Include),
-		// then a "Host *" that forwards the agent everywhere.
+		// vmchamp's Include first, then a "Host *" forwarding the agent everywhere.
 		user := filepath.Join(dir, "config")
 		if err := os.WriteFile(user, []byte("Include "+m.sshConf()+"\nHost *\n  ForwardAgent yes\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -250,8 +233,7 @@ func TestHostFiles(t *testing.T) {
 	})
 
 	st.check("key path quoted (HF-5)", func(t *testing.T) {
-		// A HOME with a space and "%d" (ssh's token for the home):
-		// vmchamp's key copied there, the entry printed for it.
+		// "%d" is ssh's token for the home dir.
 		home := filepath.Join(live.root, "hf home%d")
 		keys := filepath.Join(home, ".ssh", "vmchamp")
 		if err := os.MkdirAll(keys, 0o700); err != nil {
@@ -298,11 +280,9 @@ func TestHostFiles(t *testing.T) {
 	cloneGitSafe(t, deadline)
 }
 
-// cloneGitSafe (HF-3): hooks and core.fsmonitor a machine could have
-// planted in the project's .git (it was mounted before clone was turned
-// on) do not run in vmchamp's git on the host: start's push and status,
-// pull's fetch and update-ref, rm's pull. A filter driver in the repo's
-// own config stops pull, with the key named.
+// cloneGitSafe (HF-3): hooks and core.fsmonitor planted in .git (mounted
+// before clone was on) never run in vmchamp's host git (push, status,
+// fetch, update-ref); a filter driver in the repo config stops pull.
 func cloneGitSafe(t *testing.T, deadline time.Time) {
 	c := newMachine(t, machineOpts{backend: "vm", distro: plan.Debian, role: "hfc", clone: true})
 	c.git(t, "init", "-q")
@@ -321,7 +301,7 @@ func cloneGitSafe(t *testing.T, deadline time.Time) {
 		t.Fatal(err)
 	}
 	c.git(t, "config", "core.fsmonitor", fsm)
-	// Something not committed: start's status looks.
+	// Uncommitted, so start's git status runs.
 	os.WriteFile(filepath.Join(c.dir, "README"), []byte("changed\n"), 0o644)
 	ran := func(t *testing.T, when string) {
 		t.Helper()

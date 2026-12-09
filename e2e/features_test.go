@@ -16,14 +16,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestFeatures is the setting features= on each backend (Debian): the
-// first project with features=build builds the cached layer, a second
-// with the same takes it (faster), one with other features makes
-// another; a vm's disk is a qcow2 chain (machine → layer → base) with
-// a small machine disk; a user's feature that writes into /root fails
-// its layer; rm leaves a layer machines are on. Podman (the same
-// engine code as Docker's) only in the weekly run. The backends one
-// after the other: each holds up to four machines at once.
+// TestFeatures checks features= on each backend (Debian): the first
+// features=build project builds the cached layer, a second reuses it,
+// other features make another; a vm's disk is a small qcow2 on layer on
+// base; a user feature writing into /root fails its layer; rm keeps a
+// layer still in use. Podman (same code as Docker) only in the weekly run.
+// Backends run one after the other: each holds up to four machines.
 func TestFeatures(t *testing.T) {
 	for _, b := range []string{"vm", "docker", "podman"} {
 		t.Run(b, func(t *testing.T) {
@@ -51,11 +49,10 @@ func pkgInstall(pkg string) string {
 		`; else sudo pacman -Syu --needed --noconfirm ` + pkg + `; fi`
 }
 
-// featureSuggestions: m's project (features=build,mise, no rules file
-// yet, no machine needed) gets a new rules file from its first filter
-// add with the distro's group and mise's suggestion commented out;
-// with that rule removed again (nothing allowed) vmchamp filter says
-// mise suggests its line.
+// featureSuggestions: the first filter add in m's project
+// (features=build,mise, no machine needed) writes a new rules file with
+// the distro's group and mise's suggestion commented out; with no rules,
+// vmchamp filter hints at mise's line.
 func featureSuggestions(t *testing.T, m *machine) {
 	t.Helper()
 	if _, err := os.Stat(m.rulesFile()); err == nil {
@@ -73,8 +70,6 @@ func featureSuggestions(t *testing.T, m *machine) {
 	if f := m.filterJSON(t); len(f.Rules) != 0 {
 		t.Errorf("unattended filter: rules %q after add and rm", f.ruleTexts())
 	}
-	// No rules: a hint, and the command that adds mise's suggestion
-	// (the wording: cmd/vmchamp/filter_test.go).
 	if out, err := m.run(t, cmdTimeout, "filter"); err != nil || !hasTag(out, "hint") || !hasWords(out, "mise", "vmchamp filter add", "allow name/https @mise:@https") {
 		t.Errorf("filter of a machine with features=build,mise and no rules: %v\n%s", err, indent(out))
 	}
@@ -94,8 +89,8 @@ func userFeatureFile(t *testing.T, name, manifest string) {
 }
 
 func featuresStory(t *testing.T, b string, d *plan.Distro) {
-	// A user's feature that writes where the host's home is mounted:
-	// the guard. And one that is fine, which every machine gets.
+	// A user feature writing into /root (the guard must stop it), and a
+	// harmless one every machine can use.
 	userFeatureFile(t, "f3bad"+b, "summary = \"writes into root's home\"\nscript = { default = \"touch /root/.vmchamp-feature-was-here\" }\n")
 	userFeatureFile(t, "f3tree", "summary = \"tree\"\npackages = { default = [\"tree\"] }\n")
 
@@ -140,19 +135,16 @@ func featuresStory(t *testing.T, b string, d *plan.Distro) {
 		t.Errorf("other features on layer %q (the first's %s)", k, layer)
 	}
 
-	// The guard.
 	bad := newMachine(t, machineOpts{backend: b, distro: d, role: "fx"})
 	bad.setSetting(t, "features", "f3bad"+b)
-	// Refused with the guard's marker (plan.LayerHomeWrite, which the
-	// layer script prints and the engine looks for) and the path.
-	// --yes: an old base's question (a kept cache) does not come first.
+	// Refused with the guard's marker (plan.LayerHomeWrite) and the path.
+	// --yes skips an old base's question (kept cache).
 	out, err := bad.run(t, buildTimeout, "start", "--detach", "--yes")
 	if !wantRefused(t, "a feature writing into /root", out, err, "/root/.vmchamp-feature-was-here") || !strings.Contains(out, plan.LayerHomeWrite) {
 		t.Errorf("a feature writing into /root: no guard marker %q:\n%s", plan.LayerHomeWrite, indent(out))
 	}
 
-	// rm of the third: the first's and second's layer stays, so does
-	// the base.
+	// rm of the third keeps the first's layer and the base.
 	if out, err := rmTerminal(third, 3*time.Minute, "rm", "--force"); err != nil {
 		t.Fatalf("rm: %v\n%s", err, indent(out))
 	}
@@ -163,7 +155,7 @@ func featuresStory(t *testing.T, b string, d *plan.Distro) {
 		if _, err := os.Stat(filepath.Join(live.cache, "vmchamp", "vm", "bases", engine.VMLayerName(layer), "root.qcow2")); err != nil {
 			t.Errorf("the layer in use went with rm: %v", err)
 		}
-		// Reboot on the layer: still fine.
+		// Restart on the layer: still fine.
 		first.must(t, 3*time.Minute, "stop")
 		first.start(t, startTimeout)
 		first.sh(t, "gcc --version >/dev/null")
@@ -174,10 +166,8 @@ func featuresStory(t *testing.T, b string, d *plan.Distro) {
 
 var layerLabelRe = regexp.MustCompile(`"` + regexp.QuoteMeta(plan.LayerLabel) + `": "([0-9a-f]+)"`)
 
-// layerKey is the features' layer the machine was made of (its label).
-// installedOrCached: m's start (out) installed the features names, or
-// took their layer from the cache a run before made (a kept cache), so
-// m is on a layer either way.
+// installedOrCached: m's start installed the features names or took
+// their layer from a kept cache; either way m is on a layer.
 func installedOrCached(t *testing.T, m *machine, out, names string) {
 	t.Helper()
 	if m.layerKey(t) == "" {
@@ -185,9 +175,8 @@ func installedOrCached(t *testing.T, m *machine, out, names string) {
 	}
 }
 
-// layerStamp tells one making of the features' layer from another: a
-// vm's layer disk (its mtime and size), a container's layer image (its
-// ID).
+// layerStamp tells one build of the features' layer from another: a vm
+// layer disk's mtime and size, a container layer image's ID.
 func layerStamp(t *testing.T, b, layer string) string {
 	t.Helper()
 	if b == "vm" {
@@ -204,6 +193,7 @@ func layerStamp(t *testing.T, b, layer string) string {
 	return strings.TrimSpace(id)
 }
 
+// layerKey is the features' layer the machine was made of (its label).
 func (m *machine) layerKey(t *testing.T) string {
 	t.Helper()
 	var text string
@@ -228,8 +218,8 @@ func (m *machine) layerKey(t *testing.T) string {
 	return sm[1]
 }
 
-// checkChain checks the vm machine's disk: a qcow2 overlay on the
-// layer's, on the base's root.raw, and small.
+// checkChain checks the vm's disk is a small qcow2 overlay on the layer's,
+// on the base's root.raw.
 func checkChain(t *testing.T, m *machine, layer string) {
 	t.Helper()
 	chain, err := engine.DiskChain(filepath.Join(m.vmDir(), "root.qcow2"))

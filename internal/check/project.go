@@ -10,9 +10,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// Project is what is wrong with the project of the current directory:
-// its settings. It has no
-// Briefs: status shows the project above the checks.
+// Project is what is wrong with the current directory's project settings.
+// No Briefs: status shows the project above the checks.
 func Project(e *Env) Section {
 	sec := Section{Title: "project"}
 	p := e.Project

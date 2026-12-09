@@ -1,37 +1,28 @@
 #!/bin/sh
 # The vmassets bundle (static qemu, ROMs, virtiofsd, vhost-device-vsock)
-# that `go build -tags vmassets` embeds from
-# internal/engine/vmassets/vmassets-<goarch>.tar.xz. The bundle is the one
-# tools/qemu-static/vmassets-<goarch>.sha256 records, nothing else: a
-# file there with another sum is replaced, never used.
+# that `go build -tags vmassets` embeds from internal/engine/vmassets/.
+# Only the bundle tools/qemu-static/vmassets-<goarch>.sha256 records is
+# used; a file there with another sum is replaced.
 #
 #   tools/vmassets.sh get [--build] [goarch]
-#       puts the recorded bundle into internal/engine/vmassets/. From the
-#       cache if it has it, else from a release (below), else, with
-#       --build or VMASSETS_BUILD=1, builds it (tools/qemu-static/build.sh,
-#       docker or podman). VMASSETS_BUILD=1 builds even when a release has
-#       it (no download). Without either, no release with the bundle is
-#       an error.
+#       puts the recorded bundle in place: from the cache, a local copy, or
+#       a release; else builds it with --build (VMASSETS_BUILD=1 always
+#       builds). Without --build, no release with it is an error.
 #   tools/vmassets.sh plan [goarch]
-#       says where `get` takes it from (first word: cache, local, asset,
-#       binary, url, build, or offline), downloading only releases'
-#       SHA256SUMS.
+#       says where `get` would take it from (first word: cache, local,
+#       asset, binary, url, build or offline); downloads only SHA256SUMS.
 #   tools/vmassets.sh cache
 #       prints the cache folder.
 #
-# The cache is content-addressed: <cache>/<sha256>.tar.xz, checked on
-# every use, so a bundle of an older record is simply not looked at, and
-# every clone and worktree of the user shares it. Default
-# ${XDG_CACHE_HOME:-~/.cache}/vmchamp-build/vmassets (not vmchamp/: that
-# is where vmchamp itself unpacks bundles); VMASSETS_CACHE overrides it.
+# The cache is content-addressed (<cache>/<sha256>.tar.xz, checked on every
+# use) and shared by all clones: ${XDG_CACHE_HOME:-~/.cache}/vmchamp-build/
+# vmassets, not vmchamp/ (where vmchamp unpacks bundles); VMASSETS_CACHE
+# overrides it.
 #
-# A release: the newest tag before HEAD and GitHub's latest release. Its
-# SHA256SUMS says whether its vmassets-<goarch>.tar.xz asset is the
-# recorded one; a release without that asset (v0.1.0-beta) still embeds
-# its bundle in vmchamp-linux-<goarch>, so the bundle is cut out of that
-# binary (an xz stream with the recorded sha256). VMASSETS_URL: download
-# from there instead, a URL (also file://) that /vmassets-<goarch>.tar.xz
-# is appended to.
+# Releases tried: the newest tag before HEAD and GitHub's latest. One
+# without the vmassets asset (v0.1.0-beta) still embeds the bundle in
+# vmchamp-linux-<goarch>, so it is cut out of that binary. VMASSETS_URL:
+# a base URL (also file://) to download from instead.
 set -eu
 cd "$(dirname "$0")/.."
 

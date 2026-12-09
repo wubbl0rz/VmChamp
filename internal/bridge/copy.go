@@ -23,13 +23,12 @@ const CopyFetchWait, CopyClipWait = 6 * time.Second, 3 * time.Second
 
 var fetchWait, clipWait = CopyFetchWait, CopyClipWait
 
-// copy puts what request id of vmchamp-copy wants copied into the host's
-// clipboard: read by Config.Fetch, at most MaxCopy bytes of UTF-8
-// without control or format characters, blank letters and lone
-// combining marks (blank) or a carriage return outside \r\n (loneCR):
-// those are refused; the line ends at its end cut off (Trim). At most CopyBurst, then one every 1/CopyRate
-// seconds; each is told on the host's desktop (Config.Notify), unless
-// Config.Clipboard says quiet.
+// copy puts what vmchamp-copy request id wants copied into the host's
+// clipboard: read by Config.Fetch, at most MaxCopy bytes of UTF-8. Control
+// and format characters, blank letters, lone combining marks (blank) and a
+// carriage return outside \r\n (loneCR) are refused; trailing line ends
+// are cut (Trim). At most CopyBurst, then CopyRate a second; each is told
+// on the host's desktop (Config.Notify) unless Config.Clipboard says quiet.
 func (s *server) copy(id string) error {
 	if s.c.Fetch == nil || s.c.Clipboard == nil {
 		return errors.New("this vmchamp copies nothing")

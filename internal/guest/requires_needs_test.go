@@ -9,10 +9,8 @@ import (
 	"testing"
 )
 
-// testLookup is a catalog's requires: docker vm only, podman and build
-// anywhere, inner (as vmchamp) docker or podman or kvm, kvmonly kvm,
-// needsdocker docker, loop a cycle with loop2, ghost a feature there
-// is not.
+// testLookup is a test catalog's requires; loop and loop2 form a cycle,
+// ghost needs a feature that does not exist.
 func testLookup() Lookup {
 	rs := map[string]*Requires{
 		"docker":      {Kind: []string{"vm"}, Hint: "take podman"},

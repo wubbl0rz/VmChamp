@@ -6,17 +6,12 @@ import (
 	"path/filepath"
 )
 
-// DirEnv names the variable that moves all of vmchamp's own files:
-// set, ConfigDir is $VMCHAMP_DIR/config, CacheDir $VMCHAMP_DIR/cache and
-// DataDir $VMCHAMP_DIR/data, whatever XDG_CONFIG_HOME, XDG_CACHE_HOME
-// and XDG_DATA_HOME say (those stay for the other programs). Unset or
-// empty, the XDG dirs as before. The runtime dir (sockets, locks, pids:
-// XDG_RUNTIME_DIR) is not moved. The children vmchamp starts inherit it
-// with the environment.
+// DirEnv names the variable that moves vmchamp's config, cache and data
+// dirs under one root, overriding the XDG variables; the runtime dir is
+// not moved. Children inherit it.
 //
-// This file is the only one that reads the XDG variables or asks Go for
-// the user's cache or config dir (dirs_test checks): every path of
-// vmchamp's files comes from ConfigDir, CacheDir or DataDir.
+// Only this file reads the XDG variables or Go's user dirs (dirs_test
+// checks): every path comes from ConfigDir, CacheDir or DataDir.
 const DirEnv = "VMCHAMP_DIR"
 
 // Root is $VMCHAMP_DIR, "" if unset; an error if it is not absolute.
@@ -45,10 +40,9 @@ func DataDir() (string, error) {
 	return ownDir("data", "XDG_DATA_HOME", ".local/share")
 }
 
-// CacheDir is vmchamp's cache dir: $VMCHAMP_DIR/cache, else the user's
-// cache dir (os.UserCacheDir: $XDG_CACHE_HOME, else ~/.cache on Linux)
-// and vmchamp in it. All of vmchamp's cached files are under it: images,
-// bases, layers, downloads, the projects' logs and locks.
+// CacheDir is vmchamp's cache dir: $VMCHAMP_DIR/cache, else
+// os.UserCacheDir()/vmchamp. It holds images, layers, downloads, and the
+// projects' logs and locks.
 func CacheDir() (string, error) {
 	root, err := Root()
 	if err != nil {

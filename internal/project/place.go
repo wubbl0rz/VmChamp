@@ -11,39 +11,29 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
-// A machine writes in its project directory (mounted at /work) and in
-// its home on the host (HomeDir); every other machine in its own. It can
-// put a symlink anywhere in them, and swap a directory for one at any
-// time. So nothing vmchamp mounts, reads or writes on the host may be
-// reached through those trees (security audit HF-1, HF-2, NETD-6):
+// A machine writes in its project directory and its home on the host
+// (HomeDir), and can put or swap in a symlink there at any time. So
+// nothing vmchamp mounts, reads or writes on the host may be reached
+// through those trees (security audit HF-1, HF-2, NETD-6):
 //
-//   - no project lies in another one's directory, nor holds one (nested
-//     projects are not allowed): the outer machine could make the inner
-//     project's directory, or a dir on the way to it, a link to any host
-//     dir, which the next start of the inner machine mounts rw;
-//   - no project is /, the user's home or a dir above it, nor lies in
-//     vmchamp's own dirs or ~/.ssh;
-//   - no file of vmchamp's that it or netd reads again later (settings,
-//     rules, timed rules, groups, features, the blocked record, keys,
-//     ssh entries, ...) is looked up through an entry in any of those
-//     trees (CheckPlace's lookups).
+//   - no nested projects: the outer machine could turn the inner project
+//     dir (or a dir on its way) into a link to any host dir, which the
+//     inner machine's next start mounts rw;
+//   - no project is /, the user's home or above it, nor lies in vmchamp's
+//     own dirs or ~/.ssh;
+//   - no file vmchamp or netd reads again later (settings, rules, groups,
+//     features, keys, ssh entries, ...) is looked up through an entry in
+//     those trees (lookups).
 //
-// The last one is what makes it sound for netd, which reads the rules,
-// timed rules, groups and features by their unresolved paths every
-// second: what a path names can change only where one of the
-// directory entries looked up on the way to it changes. When none of
-// them lies in a tree a machine writes, no machine can make the path
-// name another file, however long netd keeps reading it; the user can,
-// but the user is trusted. CheckPlace runs at each start (so before
-// every boot, also the bridge's after a reboot inside, which runs start),
-// before a live network switch, and in setup.
+// The last makes it sound for netd, which rereads files by unresolved
+// path every second: a path can only change what it names where an entry
+// on its way changes, and none of those is writable by a machine.
+// CheckPlace runs at each start (so before every boot), before a live
+// network switch, and in setup.
 
-// Other is another project's machine: its project directory and the
-// machine's name (for the error, which says how to remove it). Saved:
-// the project has settings but no machine yet: no machine writes in its
-// directory now, but its first start mounts it, so no project may lie in
-// it or hold it all the same (the nesting check), while vmchamp's files
-// may still be reached through it (no tree a machine writes yet).
+// Other is another project's machine. Saved: settings but no machine yet;
+// its dir counts for the nesting check (its first start mounts it) but is
+// not yet a tree a machine writes.
 type Other struct {
 	Dir   string
 	Name  string
@@ -55,9 +45,8 @@ type PlaceError struct{ msg string }
 
 func (e *PlaceError) Error() string { return e.msg }
 
-// NotOurs tells whether this user may not look at dir at all
-// (permission denied on its way): another host user's project, whose
-// machine is on an engine both share.
+// NotOurs tells whether dir is denied to this user: another host user's
+// project on a shared engine.
 func NotOurs(dir string) bool {
 	_, err := os.Lstat(dir)
 	return errors.Is(err, fs.ErrPermission)
@@ -65,10 +54,8 @@ func NotOurs(dir string) bool {
 
 func refuse(format string, a ...any) error { return &PlaceError{fmt.Sprintf(format, a...)} }
 
-// CheckPlace refuses p where a machine could reach the host through it:
-// see above. others are the other projects that have a machine (their
-// directories are trees a machine writes) or only settings (Saved: for
-// the nesting check); one of p.Dir is skipped.
+// CheckPlace refuses p where a machine could reach the host through it
+// (see above). An entry of others with p.Dir is skipped.
 func CheckPlace(p *Project, others []Other) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -186,9 +173,8 @@ func checkDir(dir, home, ssh string, others []Other) error {
 	return nil
 }
 
-// hostFiles are the files and dirs of vmchamp (and ssh's entries for
-// it) that vmchamp or netd read or write again later, for p; the
-// features dir's entries too.
+// hostFiles are the files and dirs vmchamp or netd read or write again
+// later for p, the features dir's entries and ssh's included.
 func (p *Project) hostFiles(ssh string) ([]string, error) {
 	var files []string
 	for _, f := range []func() (string, error){
@@ -212,9 +198,8 @@ func (p *Project) hostFiles(ssh string) ([]string, error) {
 	return files, nil
 }
 
-// lookedUpIn is the first directory entry looked up to resolve path
-// (lookups) that lies in one of roots (after their symlinks), and that
-// root; "" if none does.
+// lookedUpIn is the first entry looked up to resolve path that lies in
+// one of roots, and that root; "" if none.
 func lookedUpIn(path string, roots []string) (entry, root string, err error) {
 	var real []string
 	for _, r := range roots {
@@ -247,13 +232,10 @@ func lookedUpIn(path string, roots []string) (entry, root string, err error) {
 	return "", "", nil
 }
 
-// lookups are the directory entries the kernel looks up to resolve the
-// absolute path, each named by its real place (the real directory it
-// is in, and its name): the parts of path and, for each symlink on the
-// way, those of its target. Whoever can change one of them can make
-// path name something else. A part that is not there ends the lookup;
-// the parts after it are kept as they are. final is what path names
-// (its real path, as far as it is there).
+// lookups are the directory entries (by real location) the kernel looks
+// up to resolve path, symlink targets included: whoever can change one
+// can make path name something else. A missing part ends the walk, the
+// rest kept as is. final is path's real path as far as it exists.
 func lookups(path string) (ents []string, final string, err error) {
 	budget := 40
 	var walk func(path string) (string, error)

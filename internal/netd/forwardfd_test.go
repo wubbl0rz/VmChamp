@@ -26,7 +26,7 @@ func TestBindLoopbackHeld(t *testing.T) {
 	if port == 0 {
 		t.Fatal("no port")
 	}
-	// Taken: another listener there fails (FreePort closed it at once).
+	// Taken: another listener on the port fails.
 	if ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
 		ln.Close()
 		t.Fatal("another listened on the port bound for the forward")

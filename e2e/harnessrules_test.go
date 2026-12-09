@@ -1,7 +1,7 @@
 package e2e
 
-// Rules of the live harness that need no machine: no build tag, so that
-// their unit tests (harnessrules_unit_test.go) run with go test ./...
+// Live harness rules that need no machine: no build tag, so their unit
+// tests run with go test ./...
 
 import (
 	"fmt"
@@ -25,15 +25,12 @@ func newSlotPool(n int) *slotPool {
 	return &slotPool{ch: make(chan struct{}, n)}
 }
 
-// take waits for a slot as long as the run makes progress: it fails
-// only when no machine gave its slot back for stall (since the wait
-// began, or since the last one given back, whichever is later). A
-// machine holds its slot at most about a story's time (its distro's
-// deadline, then its rm), so with stall that long a wait without any
-// slot freed means a stuck run (say, stories each holding one slot and
-// waiting for a second), while a long queue behind few slots
-// (VMCHAMP_LIVE_MACHINES low against the work) only waits; go test's
-// -timeout bounds the whole run.
+// take waits for a slot as long as the run makes progress: it fails only
+// when no slot was given back for stall (counted from the later of the
+// wait's start and the last release). With stall about a story's time, a
+// wait with no slot freed means a stuck run (stories each holding one slot
+// and waiting for a second), while a long queue behind few slots just
+// waits; go test's -timeout bounds the whole run.
 func (p *slotPool) take(stall time.Duration) error {
 	start := time.Now()
 	for {
@@ -68,8 +65,7 @@ func (p *slotPool) release() {
 	p.mu.Unlock()
 }
 
-// slotState is a look at the pool: the slots held, and how many were
-// given back so far.
+// slotState is a snapshot of the pool: slots held and released so far.
 type slotState struct {
 	held     int
 	released uint64
@@ -81,26 +77,22 @@ func (p *slotPool) state() slotState {
 	return slotState{held: len(p.ch), released: p.released}
 }
 
-// othersBusy tells, from looks at the pool before and after a command
-// of a machine whose test holds own slots, whether any other machine of
-// the run held a slot meanwhile: held one before or after, or took and
-// gave one back in between. Such a machine may be building, booting or
-// being removed, and writes the cache's shared files then.
+// othersBusy tells, from pool snapshots around a command of a test that
+// holds own slots, whether another machine held a slot meanwhile; such a
+// machine may be building, booting or being removed, writing the cache's
+// shared files.
 func othersBusy(before, after slotState, own int) bool {
 	return before.held > own || after.held > own || after.released != before.released
 }
 
-// sharedLockRe names the lock files (and records) in the cache's root
-// that any machine's start, boot or rm of a run writes, whoever's
-// they are (internal/engine/lock.go, bases.go, containerboot.go): the
-// engines' (engine-qbuilder, engine-host-<id>), a base's (base-<id>), a
-// features layer's (layer-<prekey>), the bases' record's (bases), a
-// container engine's boot lock and its record of the filled volume
-// (boot-host-<id>).
+// sharedLockRe matches the lock files (and records) in the cache's root
+// that any machine's start, boot or rm writes (internal/engine/lock.go,
+// bases.go, containerboot.go): engine-, base-, layer- and bases locks and
+// a container engine's boot-host- lock and filled-volume record.
 var sharedLockRe = regexp.MustCompile(`^((engine|base|layer)-[^/]+\.lock|bases\.lock|boot-host-[0-9a-f]+\.(lock|filled))$`)
 
-// sharedLockFile tells whether p is one of those in ours (vmchamp's
-// cache dir).
+// sharedLockFile tells whether p is a shared lock file directly in ours
+// (vmchamp's cache dir).
 func sharedLockFile(ours, p string) bool {
 	return filepath.Dir(p) == ours && sharedLockRe.MatchString(filepath.Base(p))
 }

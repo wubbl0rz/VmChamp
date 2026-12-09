@@ -37,12 +37,10 @@ func answersOf(t *testing.T, out string) []string {
 	return got
 }
 
-// rateClock is a clock of the request rates (Config.Now) that is half
-// a second further at each look, whatever the real time between them
-// (a -race build is slow enough for the real one to let a fourth copy
-// through). A copy looks twice, the fetch's start and the copy rate:
-// 1 s a copy is past the fetches' limit (openRate) and within the
-// copy rate's.
+// rateClock is a clock of the request rates (Config.Now) that moves half
+// a second at each look, so a slow -race build cannot let a fourth copy
+// through. A copy looks twice (fetch, copy rate): 1 s a copy is past the
+// fetches' limit (openRate) and within the copy rate's.
 func rateClock() func() time.Time {
 	var mu sync.Mutex
 	at := time.Unix(1_700_000_000, 0)
@@ -363,9 +361,9 @@ func TestHolderForwards(t *testing.T) {
 }
 
 // VV-3: a carriage return outside \r\n is refused (a terminal without
-// bracketed paste takes it for Enter, and the notification said "1
-// line"); \r\n counts as one line break; blank letters outside Cf and a
-// combining mark with nothing to combine with are refused, each.
+// bracketed paste takes it for Enter); \r\n counts as one line break;
+// blank letters outside Cf and a combining mark with nothing to combine
+// with are refused, each.
 func TestCopyBlankAndCR(t *testing.T) {
 	for _, c := range []struct {
 		text string

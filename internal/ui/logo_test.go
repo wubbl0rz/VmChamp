@@ -5,10 +5,8 @@ import (
 	"testing"
 )
 
-// The banner's name runs through the logo's gradient: 24-bit colors
-// from its orange to its gold when the terminal takes them, else the
-// 256-color cube; the cup holds a 1 and runs orange (top) to gold
-// (foot), a line a step.
+// The banner runs through the logo's gradient: 24-bit with truecolor,
+// else the 256-color cube; the cup orange (top) to gold (foot).
 func TestLogo(t *testing.T) {
 	old := color
 	color = true

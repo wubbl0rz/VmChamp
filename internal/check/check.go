@@ -1,12 +1,10 @@
 // Package check is vmchamp self status: what vmchamp needs on this host,
-// what it runs and what it takes up, with hints for what to do about it;
-// and, for vmchamp status, the part of it that touches the project's
-// machine (ForProject).
+// what it runs and what it takes up, with hints; ForProject is the part
+// vmchamp status shows for the project's machine.
 //
-// Every check is READ-ONLY: it never downloads, never starts or
-// creates anything (the builder VM, an ssh key, directories), never
-// changes a file. It may be slow-ish (sizes of directories, the engine),
-// but never hangs: everything that talks to something gets a timeout.
+// Every check is READ-ONLY: it never downloads, starts or creates anything
+// (builder VM, ssh key, directories) and never changes a file. It may be
+// slow-ish but never hangs: everything that talks to something has a timeout.
 package check
 
 import (
@@ -69,11 +67,11 @@ type Env struct {
 // Sections lists the checks in the order of the report. Each is owned by
 // one file of this package.
 var Sections = []func(*Env) Section{
-	Host,      // host.go:    OS/arch, CPUs/memory, /dev/kvm (dev1)
-	Tools,     // tools.go:   ssh, ssh-keygen, the ssh key and Include (dev1)
-	Engine,    // engine.go:  container engine or builder VM, images (dev2)
-	Machines,  // machines.go: every machine, orphans (dev2)
-	Project,   // project.go: the current project (dev3)
-	Storage,   // storage.go: disk use of vmchamp's files, free space (dev3)
-	Leftovers, // leftovers.go: what is left of projects that are gone (dev3)
+	Host,      // host.go:    OS/arch, CPUs/memory, /dev/kvm
+	Tools,     // tools.go:   ssh, ssh-keygen, the ssh key and Include
+	Engine,    // engine.go:  container engine or builder VM, images
+	Machines,  // machines.go: every machine, orphans
+	Project,   // project.go: the current project
+	Storage,   // storage.go: disk use of vmchamp's files, free space
+	Leftovers, // leftovers.go: what is left of projects that are gone
 }

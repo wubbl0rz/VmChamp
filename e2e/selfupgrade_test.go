@@ -24,16 +24,12 @@ import (
 	"github.com/cloudflare/circl/sign/slhdsa"
 )
 
-// TestSelfUpgrade: vmchamp self upgrade against a fake release on a
-// local HTTP server, signed with the test key (internal/upgrade/
-// testdata/test.key, minisign 2 SLH-DSA), by vmchamp builds with that
-// key compiled in (-ldflags, as only test builds do). A newer release
-// installs and the new binary runs and says its version; a changed
-// binary, a binary missing from the sums, an older release, a package
-// manager's binary and an unwritable directory are refused, and after
-// each refusal the directory is as it was; the same version is up to
-// date; --check changes nothing. The signature's own cases are unit
-// tests (internal/upgrade). No machine.
+// TestSelfUpgrade: self upgrade against a local fake release signed with
+// the test key (internal/upgrade/testdata/test.key, minisign 2 SLH-DSA),
+// compiled into test builds via -ldflags. A newer release installs; a
+// changed binary, one missing from the sums, an older release, a package
+// manager's binary and an unwritable dir are refused, leaving the dir as
+// it was; --check changes nothing. Signature cases: internal/upgrade's tests.
 func TestSelfUpgrade(t *testing.T) {
 	root, err := repoRoot()
 	if err != nil {
@@ -100,8 +96,7 @@ func TestSelfUpgrade(t *testing.T) {
 		serve(sums, key.sign(t, sums, "vmchamp "+ver), []byte(binary))
 	}
 
-	// Where the installed vmchamp is: its own directory, put back
-	// before each case.
+	// install puts the installed vmchamp back in binDir before each case.
 	install := func(binDir string) string {
 		t.Helper()
 		os.Chmod(binDir, 0o755)
@@ -133,9 +128,8 @@ func TestSelfUpgrade(t *testing.T) {
 		t.Logf("$ %s self upgrade %s (exit %d)\n%s", filepath.Base(bin), strings.Join(args, " "), code, out)
 		return string(out), code
 	}
-	// refused: the run fails (exit 1, error:) naming words (what it
-	// refuses: the asset, a version, a path), and binDir is as it was.
-	// The wording is internal/upgrade's unit tests'.
+	// refused: the run fails naming words and binDir is unchanged
+	// (wording: internal/upgrade's tests).
 	refused := func(t *testing.T, bin string, words []string, args ...string) {
 		before := dirState(t, filepath.Dir(bin))
 		out, code := run(bin, args...)
@@ -147,12 +141,8 @@ func TestSelfUpgrade(t *testing.T) {
 		}
 	}
 
-	// The signature's cases (a changed file or trusted comment, another
-	// key or key ID, Ed25519, minisign's own comment, the release key
-	// compiled in) are internal/upgrade's unit tests: TestTamperedFile,
-	// TestTamperedTrustedComment, TestTamperedSignature, TestOtherKey,
-	// TestWrongKeyID, TestEd25519Refused, TestNotVmchampComment,
-	// TestReleaseKey, TestFetch. Here what self upgrade does around them.
+	// Signature tampering, other keys, Ed25519 and comments are covered
+	// by internal/upgrade's unit tests; here what self upgrade does around them.
 	t.Run("changed binary", func(t *testing.T) {
 		bin := install(binDir)
 		release("1.1.0", newData)
@@ -226,8 +216,7 @@ func TestSelfUpgrade(t *testing.T) {
 		if len(es) != 1 || err != nil || fi.Mode().Perm() != 0o751 || readFile(t, bin) != newData {
 			t.Errorf("after: %d files, mode %v, %v, the release's binary: %v", len(es), fi.Mode(), err, readFile(t, bin) == newData)
 		}
-		// The new one runs and knows itself; it is the newest: it
-		// changes nothing.
+		// The new one runs and, being newest, changes nothing.
 		if v, err := exec.Command(bin, "--version").Output(); err != nil || strings.TrimSpace(string(v)) != "vmchamp 1.1.0" {
 			t.Errorf("the new binary's --version: %q (%v)", v, err)
 		}
@@ -271,7 +260,7 @@ func TestSelfUpgrade(t *testing.T) {
 			t.Errorf("the link is %q (%v), the target the release's: %v", target, err, readFile(t, bin) == newData)
 		}
 	})
-	// minisign 2 itself takes what the test signs, where it is installed.
+	// Cross-check our signatures with a real minisign 2, if installed.
 	if mini, err := exec.LookPath("minisign"); err == nil && minisign2(mini) {
 		sums := sumsOf(map[string]string{asset: newData})
 		f := filepath.Join(dir, "SHA256SUMS")
@@ -283,8 +272,7 @@ func TestSelfUpgrade(t *testing.T) {
 	}
 }
 
-// keyBuild builds vmchamp of version ver with the release key pub, as a
-// test build: by -ldflags.
+// keyBuild builds vmchamp version ver with release key pub via -ldflags.
 func keyBuild(root, out, ver, pub string) error {
 	t0 := time.Now()
 	ld := "-X github.com/wubbl0rz/VmChamp/internal/version.release=" + ver + " -X github.com/wubbl0rz/VmChamp/internal/upgrade.releaseKey=" + pub
@@ -310,10 +298,9 @@ type signKey struct {
 	sk slhdsa.PrivateKey
 }
 
-// readSecretKey reads a minisign 2 secret key without a password
-// (minisign -G -W): base64 of "SL", kdf "\0\0", "B2", salt (32), ops
-// and mem limits (8 each), then the key ID (8), the SLH-DSA-SHA2-128s
-// key (64: its secret seed and PRF key, then the public key) and a
+// readSecretKey reads an unencrypted minisign 2 secret key (minisign -G -W):
+// base64 of "SL", kdf "\0\0", "B2", salt (32), ops and mem limits (8 each),
+// key ID (8), SLH-DSA-SHA2-128s key (64: secret seed, PRF key, public key),
 // checksum (32).
 func readSecretKey(t *testing.T, path string) signKey {
 	t.Helper()
@@ -330,9 +317,8 @@ func readSecretKey(t *testing.T, path string) signKey {
 	return k
 }
 
-// sign is minisign 2's signature (.minisig2) of msg with the trusted
-// comment trusted: SLH-DSA-SHA2-128s, context "minisign", over SHA-256
-// of msg and the comment; no global signature line.
+// sign makes a .minisig2 of msg: SLH-DSA-SHA2-128s, context "minisign",
+// over SHA-256 of msg and the trusted comment; no global signature line.
 func (k signKey) sign(t *testing.T, msg []byte, trusted string) []byte {
 	t.Helper()
 	h := sha256.Sum256(msg)

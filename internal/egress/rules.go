@@ -209,7 +209,7 @@ func (rs *Rules) all() []Rule {
 	return rs.rules
 }
 
-// List is the rules, in order (a copy).
+// List is a copy of the rules, in order.
 func (rs *Rules) List() []Rule {
 	return slices.Clone(rs.all())
 }
@@ -310,10 +310,9 @@ const Format = "allow|deny <kind>/<proto> <target>:<ports>, as allow name/https 
 var ErrGroupInRules = errors.New("groups go in the global groups file")
 
 // Parse reads a rules file with the groups of srcs (nil: none; vmchamp's
-// are Shipped). A bad line is skipped and given as an error with its
-// number (all of them, in order of lines; those of other levels' groups
-// first, line 0): it never changes what the others do but for its own
-// place. A rule with a broken group stays (Rule.Broken).
+// are Shipped). A bad line is skipped and returned as an error, sorted by
+// line (other levels' group errors first, line 0), so it never changes
+// what the other lines do. A rule with a broken group stays (Rule.Broken).
 func Parse(b []byte, srcs []GroupSource) (*Rules, []error) {
 	return parse(b, fetch(srcs), "")
 }
@@ -372,7 +371,7 @@ func lineFields(s string) ([]string, error) {
 	return strings.Fields(strings.ToLower(s)), nil
 }
 
-// reserved are words kept for a later version.
+// reservedWords are kept for a later version.
 var reservedWords = map[string]bool{"ssh": true, "git": true, "pull": true, "push": true, "@ipv4": true, "@ipv6": true}
 
 func reservedError(w string) error {

@@ -19,9 +19,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
-// builderTaintFile is the file TestBaseBuild (builder) writes into the
-// builder's root during one build (security audit VM-F6: the next
-// boot of the builder must not have it).
+// builderTaintFile is written into the builder's root during one build;
+// the next builder boot must not have it (security audit VM-F6).
 const builderTaintFile = "/etc/vmchamp-e2e-taint"
 
 // builderRunDir is the builder's runtime dir (engine.vmRuntimePath).
@@ -40,8 +39,7 @@ func builderRunning() bool {
 	return pidAlive(pid)
 }
 
-// builderReady tells whether the builder finished its boot (its ready
-// file) and runs.
+// builderReady tells whether the builder finished booting and runs.
 func builderReady() bool {
 	_, err := os.Stat(filepath.Join(builderRunDir(), "ready"))
 	return err == nil && builderRunning()
@@ -63,8 +61,8 @@ func builderOverlay(t *testing.T) string {
 	return ""
 }
 
-// builderRoot runs cmd as root in the builder, through its ssh socket
-// with vmchamp's key in the run's HOME (as the builder's user, sudo).
+// builderRoot runs cmd as root in the builder via its ssh socket and
+// vmchamp's key in the run's HOME.
 func builderRoot(t *testing.T, cmd string) (string, error) {
 	key, _, err := runcfg.EnsureKey(live.home)
 	if err != nil {
@@ -83,12 +81,10 @@ func builderRoot(t *testing.T, cmd string) (string, error) {
 	return out.String(), err
 }
 
-// TestGuestGuard: the in-machine commands of a vm refuse outside one.
-// vmchamp internal reclaimd, guest settime and guest hostname run as root in a
-// user and mount namespace where nothing says vmchamp vm (no
-// /etc/vmchamp/machine, a host's kernel command line): each exits 1
-// with the error, before it does anything (reclaimd prints no start
-// line). Skipped without unprivileged user namespaces.
+// TestGuestGuard: the in-vm root commands (internal reclaimd, guest
+// settime, guest hostname) must refuse with exit 1 before doing anything
+// when run as root outside a vmchamp vm (user+mount namespace with the
+// vm marks hidden). Skipped without unprivileged user namespaces.
 func TestGuestGuard(t *testing.T) {
 	if _, err := exec.LookPath("unshare"); err != nil {
 		t.Skip("no unshare")
@@ -103,7 +99,7 @@ func TestGuestGuard(t *testing.T) {
 	}
 	empty := filepath.Join(dir, "empty")
 	os.Mkdir(empty, 0o755)
-	// On a host that is itself a vmchamp vm: its marks hidden.
+	// Hide the marks in case this host is itself a vmchamp vm.
 	hide := "mount --bind " + empty + " /etc/vmchamp 2>/dev/null; mount --bind " + cmdline + " /proc/cmdline && "
 	for _, args := range [][]string{{"internal", "reclaimd"}, {"internal", "guest", "settime", strconv.FormatInt(time.Now().UnixNano(), 10)}, {"internal", "guest", "hostname"}} {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -117,9 +113,8 @@ func TestGuestGuard(t *testing.T) {
 		}
 		text := string(out)
 		t.Logf("as root, not in a vmchamp vm: vmchamp %s: exit %d: %s", strings.Join(args, " "), code, strings.TrimSpace(text))
-		// Refused at once (exit 1, error:, naming where it runs; the
-		// words: cmd/vmchamp/guestguard_test.go), not run: reclaimd
-		// would run on (the timeout), settime and hostname exit 0.
+		// Run instead of refused, reclaimd would hit the timeout and
+		// settime and hostname would exit 0.
 		if code != 1 || !hasTag(text, "error") || !hasWords(text, "vmchamp vm") || timedOut {
 			t.Errorf("vmchamp %s: exit %d (%v), want 1 with the error:\n%s", strings.Join(args, " "), code, err, text)
 		}

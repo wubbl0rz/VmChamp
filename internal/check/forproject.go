@@ -13,15 +13,11 @@ import (
 // projectDialTimeout bounds ForProject's asking the machine's sshd.
 const projectDialTimeout = 2 * time.Second
 
-// ForProject is what of the host touches the project's machine, for
-// vmchamp status: on vm /dev/kvm and virtiofsd's sandbox; network closed
-// without what it needs (engine.ClosedNeeds); on container what the machine's engine says
-// of its host (tun, SELinux, rootful); the free space where its files
-// go (a statfs, no walk); and the machine itself (e.Machine): its sshd,
-// netd and vsock device. Only problems, Warn and Fail (verbose also
-// hints, an Info with a Hint): nothing of other
-// machines, the storage totals or the tools (vmchamp self status has
-// all of those). Its parts run at once.
+// ForProject is the host checks that touch the project's machine, for
+// vmchamp status: /dev/kvm and virtiofsd's sandbox (vm), the engine's host
+// notes (container), the network mode's needs, free space (statfs, no walk)
+// and the machine itself (sshd, netd, vsock). Only Warn and Fail (verbose
+// also hints); its parts run concurrently.
 func ForProject(e *Env) Section {
 	sec := Section{Title: "host"}
 	if e == nil || e.Project == nil {

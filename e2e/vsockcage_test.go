@@ -18,9 +18,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// cageEnv set, this test binary is cageProbe (vsockCage): its value is
-// the machine's runtime dir. cageDgramEnv is the path of a unix
-// datagram socket the test listens on.
+// With cageEnv (the machine's runtime dir) set, this test binary runs
+// cageProbe. cageDgramEnv is a unix datagram socket the test listens on.
 const (
 	cageEnv      = "VMCHAMP_E2E_VSOCK_CAGE"
 	cageDgramEnv = "VMCHAMP_E2E_VSOCK_CAGE_DGRAM"
@@ -72,11 +71,9 @@ func cageProbe(run string) int {
 	return 0
 }
 
-// vsockCage (VM-F1): the running vhost-device-vsock of the closed
-// machine m has its sockets in the runtime dir's vsock/; a process
-// confined exactly as vsockd confines it (`vmchamp internal confine` with
-// engine.VsockdConfine) connects to neither of QEMU's QMP sockets nor
-// writes a pidfile, which stay as they were, nor sends a unix datagram
+// vsockCage (VM-F1): vsockd's sockets are in the runtime dir's vsock/; a
+// process confined exactly like vsockd (engine.VsockdConfine) cannot
+// connect to QEMU's QMP sockets, write a pidfile, or send a unix datagram
 // to a path (VV-2); it may make files in its own dir.
 func vsockCage(t *testing.T, m *machine) {
 	run := m.runtimeDir()

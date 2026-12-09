@@ -29,10 +29,9 @@ func sshAs(t testing.TB, m *machine, args ...string) (string, error) {
 	return clean(out.String()), err
 }
 
-// rootLogin: ssh root.NAME.vmchamp is root, with the root key from
-// vmchamp's keys dir (not ~/.ssh) and never the ssh agent; root takes no
-// other key: not the user's from the host, not one the user makes in
-// the machine (ssh root@localhost).
+// rootLogin: ssh root.NAME.vmchamp uses only the root key from vmchamp's
+// keys dir (never ~/.ssh or the agent); root accepts no other key, neither
+// the user's from the host nor one the user makes in the machine.
 func rootLogin(t *testing.T, m *machine) {
 	stdioLatency(t, m)
 	if out, err := sshAs(t, m, m.rootAlias(), "id -u"); err != nil || strings.TrimSpace(out) != "0" {
@@ -88,9 +87,8 @@ func stdioStopped(t *testing.T, m *machine) {
 	}
 }
 
-// stdioLatency logs what the ProxyCommand costs a connection: from
-// starting vmchamp internal ssh-stdio to sshd's first byte (the banner), the
-// fastest and slowest of 5.
+// stdioLatency logs the ProxyCommand's cost (start of ssh-stdio to sshd's
+// banner), fastest and slowest of 5.
 func stdioLatency(t *testing.T, m *machine) {
 	var times []time.Duration
 	for range 5 {
@@ -121,8 +119,7 @@ func stdioLatency(t *testing.T, m *machine) {
 	t.Logf("ssh-stdio to sshd's banner: %v to %v", times[0].Round(time.Millisecond), times[len(times)-1].Round(time.Millisecond))
 }
 
-// transfers: scp and git over ssh work through the entry (its
-// ProxyCommand), as root too for scp.
+// transfers: scp (also as root) and git over ssh work through the entry.
 func transfers(t *testing.T, m *machine) {
 	f := filepath.Join(t.TempDir(), "f")
 	if err := os.WriteFile(f, []byte("vmchamp-scp\n"), 0o644); err != nil {

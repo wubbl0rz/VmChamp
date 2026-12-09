@@ -21,24 +21,17 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// Hosts that miss parts (no /dev/kvm, no container engine), simulated
-// by a throwaway container on this host's Docker, a "box": vmchamp runs
-// in it (docker exec, as the user's uid:gid), on the run's dirs, which
-// are bind-mounted at the same paths as on the host (the root, the
-// runtime dir, a kept cache), so that the paths vmchamp hands the
-// host's engine (a container machine's project dir and home) are the
-// host's. The box shares the host's network: a container machine's ssh
-// port is published on the host's 127.0.0.1. Its image is
-// debian:trixie-slim with the ssh client and git (hostBoxImage), built
-// once and kept on the engine under a tag of its recipe.
+// Hosts missing parts (no /dev/kvm, no engine) are simulated by a "box": a
+// throwaway Docker container running vmchamp as the user's uid:gid. The
+// run's dirs are bind-mounted at the same paths, so paths vmchamp hands the
+// host's engine stay valid; host networking makes published ssh ports reachable.
 
 // hostBoxDockerfile is the box's image.
 const hostBoxDockerfile = `FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-client git ca-certificates && rm -rf /var/lib/apt/lists/*
 `
 
-// boxLabel marks a box with the root of its run, for the cleanup
-// (removeContainersUnder, cleanStaleContainers).
+// boxLabel marks a box with its run's root, for the cleanup.
 const boxLabel = "vmchamp-e2e.box"
 
 // boxPATH is the box's PATH: the fakes first, as on the host.
@@ -66,30 +59,23 @@ func TestHostParts(t *testing.T) {
 	})
 }
 
-// noMachinesStory: no /dev/kvm, no engine socket, no DOCKER_HOST nor
-// VMCHAMP_ENGINE. start fails at once with ErrNoMachines (exit code 1)
-// and builds nothing; status says so too.
+// noMachinesStory: no /dev/kvm and no engine: start fails at once with
+// ErrNoMachines, building nothing; status says so too.
 func noMachinesStory(t *testing.T, img string) {
 	m := newMachine(t, machineOpts{backend: "docker", distro: plan.Debian, role: "hpa"})
 	b := newBox(t, m, img, boxOpts{})
 	t0 := time.Now()
 	out, err := b.run(t, cmdTimeout, "start", "--detach")
-	// ErrNoMachines is the product's own error (its text from there,
-	// not written here again).
 	wantRefused(t, "start", out, err)
 	if !strings.Contains(out, engine.ErrNoMachines.Error()) {
 		t.Errorf("start does not say %q:\n%s", engine.ErrNoMachines, indent(out))
 	}
 	t.Logf("start refused in %v", time.Since(t0).Round(100*time.Millisecond))
 
-	// status: the machine's engine (a container's) is not there: an
-	// error of the item "container engine".
 	out, err = b.run(t, cmdTimeout, "status")
 	if exitCode(err) == 0 || !hasTag(out, "error") || !hasWords(out, "container engine") {
 		t.Errorf("status: %v, want an error that the container machine has no engine\n%s", err, indent(out))
 	}
-	// self status: the whole host, by its items: no machines can run
-	// (an error), /dev/kvm missing, told as in a container.
 	r := b.selfJSON(t)
 	if it, ok := r.item("machines"); !ok || it.Status != "error" {
 		t.Errorf("self status: machines %+v, want an error that no machines can run here", it)
@@ -119,10 +105,8 @@ func (b *box) stateJSON(t testing.TB) machineState {
 	return parseState(t, b.m, out)
 }
 
-// dockerOnlyStory: no /dev/kvm, the host's Docker socket (DOCKER_HOST).
-// A debian container machine starts on the host's engine with the
-// project dir at /work, ssh from the box reaches it, rm in the box (a
-// terminal: it asks) removes it.
+// dockerOnlyStory: no /dev/kvm, the host's Docker socket: a container
+// machine starts on the host's engine, ssh from the box reaches it, rm works.
 func dockerOnlyStory(t *testing.T, img string) {
 	m := newMachine(t, machineOpts{backend: "docker", distro: plan.Debian, role: "hpb"})
 	b := newBox(t, m, img, boxOpts{engine: true})
@@ -137,7 +121,6 @@ func dockerOnlyStory(t *testing.T, img string) {
 	}
 	t.Logf("start (container machine, base on the host's engine) %v", time.Since(t0).Round(time.Second))
 
-	// On the host's engine, of this project dir (a host path).
 	got, err := engineCmd("docker", time.Minute, "inspect", "-f", `{{.State.Running}} {{index .Config.Labels "vmchamp.project"}}`, m.vmName())
 	if err != nil || got != "true "+m.dir {
 		t.Errorf("the machine on the host's engine: %v %q, want %q", err, got, "true "+m.dir)
@@ -150,7 +133,6 @@ func dockerOnlyStory(t *testing.T, img string) {
 		t.Errorf("unattended status in the box: %+v", st)
 	}
 
-	// Removed: the engine's check below.
 	out, err = b.rmTerminal(t, 3*time.Minute, "rm", "--force", m.name)
 	if err != nil {
 		t.Fatalf("rm %s in the box: %v\n%s", m.name, err, indent(tail(out, 20)))
@@ -163,18 +145,13 @@ func dockerOnlyStory(t *testing.T, img string) {
 	m.mu.Unlock()
 }
 
-// builderOnlyStory: /dev/kvm passed in, no engine socket. start takes
-// the vm backend's way without an engine: it bootstraps the QEMU
-// builder, boots it and starts building the base in it. The test stops
-// there, removing the box (and with it vmchamp and QEMU): the rest takes
-// minutes (about 4.5 here with a new builder), and the machine itself
-// cannot boot in a box: virtiofsd's sandbox needs unshare, which
-// Docker's seccomp profile refuses. The builder gets a cache of its own
-// in the root, a kept cache stays out of it.
+// builderOnlyStory: /dev/kvm, no engine: start bootstraps the QEMU builder
+// and begins the base build. The test stops there: the rest takes minutes,
+// and the machine cannot boot in a box (virtiofsd's sandbox needs unshare,
+// which Docker's seccomp profile refuses). Own cache: a kept one stays out.
 func builderOnlyStory(t *testing.T, img string) {
 	m := newMachine(t, machineOpts{backend: "vm", distro: plan.Debian, role: "hpc"})
 	b := newBox(t, m, img, boxOpts{kvm: true, cache: filepath.Join(live.root, "box", m.name, "cache")})
-	// Machines can run (the vm backend's), none made yet.
 	if it, ok := b.selfJSON(t).item("machines"); ok && it.Status == "error" {
 		t.Errorf("self status with /dev/kvm and no engine: machines %+v", it)
 	}
@@ -188,8 +165,7 @@ func builderOnlyStory(t *testing.T, img string) {
 	}
 	defer tm.wait(time.Second)
 	defer b.remove()
-	// A terminal's screen: keywords only (the builder's name, its
-	// phases' words), the wording is cmd/vmchamp's.
+	// Keywords only; the wording is cmd/vmchamp's.
 	tm.expect(t, time.Minute, `vmchamp-builder-vm`)
 	tm.expect(t, 8*time.Minute, `vmchamp-builder-vm\s+started\b`)
 	t.Logf("the builder runs after %v", time.Since(t0).Round(time.Second))
@@ -200,8 +176,7 @@ func builderOnlyStory(t *testing.T, img string) {
 	}
 }
 
-// hostBoxImage is the box's image on the host's Docker, built if
-// missing: vmchamp-e2e-hostbox:<hash of its recipe>.
+// hostBoxImage builds the box's image if missing, tagged by its recipe's hash.
 func hostBoxImage(t *testing.T) string {
 	t.Helper()
 	sum := sha256.Sum256([]byte(hostBoxDockerfile))
@@ -227,11 +202,10 @@ type boxOpts struct {
 	kvm    bool   // /dev/kvm (and vhost-vsock, vhost-net)
 	engine bool   // the host's Docker socket, DOCKER_HOST
 	cache  string // XDG_CACHE_HOME in the box; "": the run's
-	// devHost: a dev container's own host name and network namespace
-	// (not the host's): with engine, docker-outside-of-docker.
+	// devHost: own host name and netns, as a dev container
+	// (docker-outside-of-docker with engine).
 	devHost string
-	// own are dirs of the run that are the box's own (a tmpfs there),
-	// not the host's.
+	// own are run dirs replaced by a tmpfs in the box.
 	own []string
 }
 
@@ -242,8 +216,7 @@ type box struct {
 	env  []string // vmchamp's in the box
 }
 
-// newBox starts m's box (sleep infinity, under docker's init); the
-// test's cleanup removes it, with all that runs in it.
+// newBox starts m's box; the test's cleanup removes it.
 func newBox(t *testing.T, m *machine, img string, o boxOpts) *box {
 	t.Helper()
 	b := &box{name: "vmchamp-e2e-box-" + m.name, m: m}
@@ -274,8 +247,7 @@ func newBox(t *testing.T, m *machine, img string, o boxOpts) *box {
 	for _, d := range o.own {
 		args = append(args, "--tmpfs", fmt.Sprintf("%s:uid=%d,gid=%d,mode=0700", d, uid, gid))
 	}
-	// As on a host: the tun device is there (a container machine gets
-	// vmchamp's network).
+	// A container machine needs tun for vmchamp's network.
 	if usable("/dev/net/tun") {
 		args = append(args, "--device", "/dev/net/tun")
 	}
@@ -369,8 +341,8 @@ func (b *box) run(t testing.TB, timeout time.Duration, args ...string) (string, 
 	return b.exec(t, timeout, append([]string{live.bin}, args...)...)
 }
 
-// term runs vmchamp args in the box from a terminal of the host; tty:
-// vmchamp's too (docker exec -it), else it has none (as run's).
+// term runs vmchamp args in the box from a host terminal; tty also gives
+// vmchamp one (docker exec -it).
 func (b *box) term(t testing.TB, timeout time.Duration, tty bool, args ...string) (*term, error) {
 	var flags, env []string
 	if tty {

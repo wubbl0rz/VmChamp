@@ -10,15 +10,11 @@ import (
 	"time"
 )
 
-// networkLive: m (filtered, running) goes to internet, all and back to
-// filtered while it runs, each by the setting and start: start switches
-// netd at once ("network filtered → internet, applied now"), without a
-// boot or a new netd; a new shell's vmchamp-info says the new mode; and
-// what gets through is the new mode's each time: the DNS of a name
-// without a rule, a URL without a rule, ICMP, the host's localhost at
-// the host alias and its LAN address (all only). h listens on the host.
+// networkLive: a running filtered m switches to internet, all and back by
+// setting + start, applied at once without a boot or a new netd; each time
+// exactly the new mode's traffic gets through. h listens on the host.
 func networkLive(t *testing.T, m *machine, h *hostListener) {
-	// The rules: the internet URL only (earlier checks left others).
+	// Earlier checks left other rules.
 	saveRules(t, m, []string{allowedRule() + " # the internet URL"})
 	boot := strings.TrimSpace(m.sh(t, "cat /proc/sys/kernel/random/boot_id"))
 	pid := netdPid(m)
@@ -36,8 +32,7 @@ func networkLive(t *testing.T, m *machine, h *hostListener) {
 			t0 := time.Now()
 			out := m.start(t, startTimeout)
 			t.Logf("start switching %s → %s: %v", prev, n, time.Since(t0).Round(100*time.Millisecond))
-			// Applied live: the same boot and netd (below), the machine's
-			// mode is n and nothing is left for the next start.
+			// Applied live: nothing left for the next start.
 			if st := m.statusJSON(t); st.Network != n || len(st.Resize) != 0 || len(st.Outdated) != 0 {
 				t.Errorf("unattended status after the switch %s → %s: network %q, resize %q, outdated %q\n%s", prev, n, st.Network, st.Resize, st.Outdated, indent(out))
 			}
@@ -86,16 +81,11 @@ func networkLive(t *testing.T, m *machine, h *hostListener) {
 	}
 }
 
-// networkTimed: on m (filtered, running) vmchamp network internet --for
-// 1m opens the network for a while without a boot or a new netd and
-// without touching the setting; vmchamp network, status, vmchamp-info
-// and the prompt say until when; at the end netd goes back to filtered
-// by itself (polled through vmchamp network), and the machine says
-// filtered again without being told. Then vmchamp network filtered ends
-// a timed switch early, and vmchamp network internet (no --for) changes
-// the setting and applies at once; filtered again at the end. Without
-// expiry the first part (the timed switch's end, a minute) is left out:
-// live only on the vm of hostSideDistro.
+// networkTimed: network internet --for 1m opens the network live without
+// touching the setting; everything shows until when, and netd reverts to
+// filtered on its own. network filtered ends a timed switch early; network
+// internet without --for saves and applies at once. expiry=false skips
+// waiting for the timed end (a minute).
 func networkTimed(t *testing.T, m *machine, expiry bool) {
 	boot := strings.TrimSpace(m.sh(t, "cat /proc/sys/kernel/random/boot_id"))
 	pid := netdPid(m)
@@ -112,8 +102,7 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 		}
 	}
 	denied := hostOf(cfg.denied)
-	// reaches: whether the machine gets a name without a rule (DNS) and
-	// its URL.
+	// reaches: whether an unruled name resolves and its URL loads.
 	reaches := func(t *testing.T, want bool, when string) {
 		t.Helper()
 		if ok, _ := hostOnline(); !ok {
@@ -163,7 +152,7 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 		}
 		reaches(t, true, "timed internet")
 
-		// The end: netd's own, nobody tells it.
+		// netd ends it on its own; nobody tells it.
 		waitUntil(t, 3*time.Minute, "the end of the timed switch", func() (bool, string) {
 			st := m.statusJSON(t)
 			return st.NetworkTimed == nil && st.Network == "filtered", fmt.Sprintf("network %q, timed %+v", st.Network, st.NetworkTimed)
@@ -174,9 +163,8 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 		}
 		same(t, "after the end")
 		setting(t, "filtered")
-		// The machine goes by its own clock (it may lag the host's by a
-		// second or two: the RTC's whole seconds at boot, no NTP in
-		// filtered): give it 5 s.
+		// The guest clock may lag a second or two (RTC whole seconds at
+		// boot, no NTP in filtered).
 		waitUntil(t, 5*time.Second, "vmchamp-info and the prompt past the end", func() (bool, string) {
 			in := m.infoJSON(t)
 			p := userPrompt(t)
@@ -215,8 +203,6 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 		// closed: saved for the next start, the running machine keeps its mode.
 		m.must(t, cmdTimeout, "network", "closed")
 		setting(t, "closed")
-		// Saved for the next start: the machine keeps internet, the
-		// change waits (resize).
 		if st := m.statusJSON(t); st.Network != "internet" || !slices.ContainsFunc(st.Resize, func(r string) bool { return hasWords(r, "network", "closed") }) {
 			t.Errorf("unattended status with closed saved: network %q (want the machine's internet), resize %q (want the change to closed)", st.Network, st.Resize)
 		}
@@ -238,8 +224,7 @@ func netdPid(m *machine) int {
 	return pid
 }
 
-// timedUntil is the end of st's timed switch to mode, then then; the
-// test fails (fatally) without one.
+// timedUntil is the end of st's timed switch to mode, then then; fatal without one.
 func timedUntil(t testing.TB, st machineState, mode, then string) time.Time {
 	t.Helper()
 	tm := st.NetworkTimed
@@ -263,8 +248,7 @@ func kvLine(s, key string) string {
 	return ""
 }
 
-// firstLineWith is the first line of s that starts with prefix, "" if
-// none does.
+// firstLineWith is the first line of s starting with prefix, "" if none.
 func firstLineWith(s, prefix string) string {
 	for l := range strings.SplitSeq(s, "\n") {
 		if strings.HasPrefix(strings.TrimLeft(l, " "), prefix) {

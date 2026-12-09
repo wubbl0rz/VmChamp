@@ -1,11 +1,9 @@
 package guest
 
-// vmchamp-info filter: read-only views of the network rules (network
-// mode filtered) in the machine. The rules live on the host; the host
-// computes these views (with the same code as vmchamp filter) and hands
-// them over the bridge (a net request, package bridge) as JSON, without
-// a word of the rules file's comments. Nothing here can change rules,
-// groups or the record of blocks.
+// vmchamp-info filter: read-only views of the network rules in the
+// machine. The host computes them (same code as vmchamp filter) and hands
+// them over the bridge as JSON, without the rules file's comments.
+// Nothing here can change rules, groups or the record of blocks.
 
 import (
 	"encoding/json"
@@ -19,8 +17,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// NetRules is the rules as the host has them: each as written (without
-// its comment) and in words, the groups they use, and what is wrong.
+// NetRules is the rules as the host has them, in words, with their groups
+// and problems.
 type NetRules struct {
 	// Network is the project's network mode: the rules count only in
 	// filtered.
@@ -80,9 +78,8 @@ type NetGroup struct {
 	Content string `json:"content,omitempty"`
 }
 
-// NetTest is the answer of vmchamp-info filter test: which rule decides
-// a connection to Target, each answer if it depends on what the
-// connection carries.
+// NetTest is vmchamp-info filter test's answer: which rule decides a
+// connection to Target, one answer per case if it depends on the traffic.
 type NetTest struct {
 	Target   string      `json:"target"`
 	Query    string      `json:"query"` // the connection in words
@@ -131,8 +128,7 @@ type NetBlock struct {
 	AllowedBy *NetRule  `json:"allowed_by,omitempty"` // allowed by now
 }
 
-// ErrNoBridge: the host's bridge does not serve the machine (vmchamp
-// start on the host starts it): no live data.
+// ErrNoBridge: the host's bridge (started by vmchamp start) is not there.
 var ErrNoBridge = errors.New("no live data: no bridge (vmchamp start on the host)")
 
 // AskFilter fills in's Filter (network filtered) and, with blocked, its
@@ -162,10 +158,8 @@ const (
 	bridgeNetTest    = bridge.NetTest
 )
 
-// InfoFilter is vmchamp-info filter [test <target> | blocked] [--udp]
-// [--json] (args after filter): it writes the view to w and says how
-// to exit: 0, 1 (test: denied), 2 (no answer, a wrong use: the error
-// on ew).
+// InfoFilter is vmchamp-info filter; it returns the exit code: 0, 1 (test:
+// denied), 2 (no answer or misuse, the error on ew).
 func InfoFilter(w, ew io.Writer, args []string) int {
 	var pos []string
 	asJSON, udp := false, false

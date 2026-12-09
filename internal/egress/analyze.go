@@ -162,9 +162,9 @@ func portsWithin(a, b []portRange) bool {
 }
 
 // Resolvers are the allow rules that open DNS (ip/udp or ip/tcp, port
-// 53) to servers outside, as written: a way out past the rules (a DNS
-// tunnel), even though what such a resolver answers opens no address.
-// The host (@host) is not outside: its resolver is the user's own.
+// 53) to outside servers: a way out past the rules (a DNS tunnel), even
+// though their answers open no address. @host is not outside: its
+// resolver is the user's own.
 func (rs *Rules) Resolvers() []string {
 	var ns []string
 	for _, r := range rs.ResolverRules() {
@@ -184,33 +184,21 @@ func (rs *Rules) ResolverRules() []Rule {
 	return out
 }
 
-// sharedHosts are hosts that serve anyone's files (and take anyone's
-// uploads): a rule for one opens more than the project it is meant
-// for. Fixed, in the binary; the one place that decides.
+// sharedHosts are hosts that serve (and take uploads of) any account's
+// files: a rule meant for one owner's files opens every owner's, and
+// the machine can push there with any credentials it has. Not shared
+// (notShared): one publisher's hosts, and package or container
+// registries, which serve anyone's packages but only by name, as a rule
+// for them means. Registries that take publishes are a way out too, but
+// are not marked on purpose (the info would show on almost every
+// project); the help says it once.
 //
-// Shared: a general host of files or code, where any account puts any
-// file at a path of its own (repositories, release files, raw files,
-// buckets, pastes, drives, pages) and the machine can fetch it, or push
-// to it with credentials it has. A rule meant for one owner's files
-// opens every owner's. Not shared (notShared): a host of one publisher
-// (a project's own downloads, distro mirrors), and a package or
-// container registry: it serves anyone's packages too, but only as
-// packages of its kind by name, which is what a rule for the registry
-// means to allow. A registry that takes publishes on the pull host is a
-// way out too (with any account's token): not marked either (the
-// user's decision, 2026-12-04: a rule for a registry means it, and the
-// info would show on almost every project); the help says it once.
+// <x> is one label (placeholders), for hosts that serve every account's
+// buckets path-style (s3.<region>.amazonaws.com). *. in front: each
+// tenant has its own subdomain, so only a rule as wide gets the info.
 //
-// <x> in an entry is one label (placeholders: a region, a number):
-// hosts with the region in the middle that serve every account's buckets path-style
-// (s3.<region>.amazonaws.com). *. in front: every tenant has its own
-// subdomain, taken only by a rule as wide; a rule for one tenant
-// (my-bucket.s3.amazonaws.com) gets no info.
-//
-// Each entry says what it opens twice: what, short, next to the host
-// in a column (vmchamp filter --verbose), and sum, the same said on its
-// own ("": what), for the one line of a rule (for several hosts after
-// sharedSummaries).
+// what is short, next to the host (vmchamp filter --verbose); sum says
+// the same on its own ("": what), for a rule's one line.
 var sharedHosts = []sharedHost{
 	// Object storage.
 	sh("storage.googleapis.com", "anyone's Google Cloud Storage buckets, uploads too", ""),
@@ -269,10 +257,9 @@ var sharedHosts = []sharedHost{
 	sh("dl.dropboxusercontent.com", "anyone's shared files", "anyone's shared Dropbox files"),
 }
 
-// sharedSummaries say in one text what a rule that takes exactly these
-// shared hosts (the patterns of sharedHosts) opens: vmchamp's groups
-// with several (a test makes sure each has one) and the wildcards
-// whose hosts' sums would not read as one.
+// sharedSummaries say in one text what a rule taking exactly these
+// sharedHosts opens, where the joined sums would not read well (a test
+// makes sure each shipped group with several has one).
 var sharedSummaries = []struct {
 	hosts []string
 	text  string
@@ -478,7 +465,7 @@ func (s SharedHost) Unnamed() bool {
 // Lines are a line per shared host of s, for vmchamp filter --verbose:
 // the host, padded to the longest, and what it opens, with the group's
 // entry that takes it unless all are taken by the same; none for one
-// host (its Line says it all).
+// host (String says it all).
 func (s SharedHost) Lines() []string {
 	if len(s.Hosts) < 2 {
 		return nil

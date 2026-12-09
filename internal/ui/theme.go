@@ -17,11 +17,9 @@ const (
 	ThemeLight = "light"
 )
 
-// ThemeEnv carries the resolved theme (ThemeDark, ThemeLight) into a
-// machine: vmchamp start sends it with ssh (SendEnv) and remembers it
-// there (plan.ThemeFile); the machine's prompt and vmchamp-info take
-// it (guest.Theme), which never ask the terminal. On the host, with
-// theme auto, Light takes it before asking the terminal.
+// ThemeEnv carries the resolved theme into a machine (ssh SendEnv, kept
+// in plan.ThemeFile), where the prompt never asks the terminal. On the
+// host, with theme auto, Light trusts it before asking the terminal.
 const ThemeEnv = "VMCHAMP_THEME"
 
 var (
@@ -39,9 +37,9 @@ func SetTheme(t string) { themeSetting, themeOnce = t, sync.Once{} }
 // ThemeSetting is what SetTheme set, ThemeAuto by default.
 func ThemeSetting() string { return themeSetting }
 
-// Light tells whether the network modes have the light terminal's
-// colors. Resolved once, on first use (pickTheme): with theme auto that
-// may ask the terminal, so only what colors a mode calls it.
+// Light tells whether the network modes take the light terminal's
+// colors. Resolved once, on first use (pickTheme): theme auto may query
+// the terminal, so call it only when a mode is colored.
 func Light() bool {
 	resolveTheme()
 	return themeLight

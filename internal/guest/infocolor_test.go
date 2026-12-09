@@ -27,9 +27,8 @@ func TestWriteInfoColor(t *testing.T) {
 	}
 }
 
-// vmchamp-info's theme, as the prompt's: the one Setup recorded (the
-// config's), else VMCHAMP_THEME, else the one vmchamp start remembered
-// (ThemeFile), else dark; never auto (that would ask the terminal).
+// vmchamp-info's theme: recorded, else VMCHAMP_THEME, else ThemeFile,
+// else dark; never auto (that would ask the terminal).
 func TestInfoTheme(t *testing.T) {
 	defer ui.SetTheme(ui.ThemeAuto)
 	for _, c := range []struct{ rec, env, file, want string }{

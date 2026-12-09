@@ -14,12 +14,11 @@
 //	source → target  each of Manifest.Parts in order: a tar stream, then its Trailer (one JSON line)
 //	target → source  a Reply: done, or why not (nothing changed)
 //
-// The target checks everything it can before a part goes (Check): the
-// project there, its machine, its name, the directory, the groups and
-// features, the room. It unpacks each part into a temp dir beside where
-// it goes, and moves them into place only once all came; settings last.
-// A receiver killed on the way leaves its temp dirs, listed in a
-// journal (stale.go) that the next receive cleans up.
+// The target checks everything it can before a part goes (Check). It
+// unpacks each part into a temp dir beside where it goes and moves them
+// into place only once all came, settings last. A receiver killed on the
+// way leaves temp dirs listed in a journal (stale.go); the next receive
+// cleans them up.
 //
 // The project's re-keying on this host (vmchamp move, move
 // --relink) is in rekey.go: what is named by the project's directory.
@@ -39,7 +38,7 @@ import (
 const Magic = "vmchamp-fork"
 
 // Proto is the version of the stream. A target that reads another one
-// refuses (both ends say theirs: the error names the side to upgrade).
+// refuses, naming both versions.
 const Proto = 1
 
 // The parts a Manifest may send, in this order.

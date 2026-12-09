@@ -52,15 +52,10 @@ var keyHelp = map[string]string{
 // string", "a whole number", "true or false", a list.
 func KeyKind(key string) string { return keyKinds[key].Want() }
 
-// Set sets key of s to v as setup KEY=VALUE gives it, on the host h,
-// checked as the form checks what is typed: the sizes within h's, a
-// backend and Linux this host runs, a network mode the backend has,
-// features there are and that fit. backend, as on the form, makes the
-// network the backend's default if it has not s's. Booleans take true
-// or false (also yes, no, on, off); features a list by commas, or none.
-// An unknown key, or one vmchamp keeps itself, is an error naming the
-// keys. name is checked as a name only: whether it is free, the caller
-// says.
+// Set sets key of s to v for setup KEY=VALUE on h, checked as the form
+// checks typed values (backend also resets an unsupported network).
+// Booleans take true/false, yes/no, on/off. Unknown and managed keys are
+// errors. name is checked for syntax only; the caller checks it is free.
 func (s *Settings) Set(h Host, key, v string) error {
 	if !slices.Contains(SetupKeys(), key) {
 		return fmt.Errorf("unknown key %q: the keys are %s", key, strings.Join(SetupKeys(), ", "))
@@ -161,11 +156,9 @@ func parseYesNo(v string) (bool, error) {
 	return false, fmt.Errorf("%q is not true or false", v)
 }
 
-// KeyValues are the values the shell completion offers for key of setup
-// KEY=VALUE on h, none for a key of free text (name, git_name,
-// git_email). cpus, memory and disk take any number in range; offered
-// are the presets' CPUs, memory in steps up to MemCap (it last), disks
-// 50 to 250 GiB in 50 GiB steps.
+// KeyValues are the values shell completion offers for setup KEY=VALUE on
+// h, none for free text (name, git_name, git_email). For sizes: the presets'
+// CPUs, memory steps up to MemCap, disks 50 to 250 GiB.
 func KeyValues(h Host, key string) []string {
 	switch key {
 	case "distro":

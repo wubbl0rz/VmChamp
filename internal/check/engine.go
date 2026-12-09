@@ -21,11 +21,10 @@ const engineTimeout = 4 * time.Second
 // build (the build's own baseMaxAge).
 const baseMaxAge = 7 * 24 * time.Hour
 
-// Engine is what builds the images, the host's engine or the QEMU
-// builder VM, and, on the host's engine, vmchamp's images and caches. The
-// QEMU builder also makes the vm backend's disks: its items and the base
-// disks come for a vm project (or none), for a container's only with
-// Verbose. It never starts the builder.
+// Engine is what builds the images (the host's engine or the QEMU builder
+// VM) and vmchamp's images on the engine. The QEMU builder also makes vm
+// disks, so its items show for a vm project (or none), for a container one
+// only with Verbose. It never starts the builder.
 func Engine(e *Env) Section {
 	s := Section{Title: "engine"}
 	vm := !engine.CapsOf(e.Backend).HostEngine
@@ -71,9 +70,8 @@ func qbuilderItems(i engine.QBuilderInfo, err error, n int, used int64, why stri
 	if err != nil {
 		return []Item{{Status: Warn, Label: "qemu builder", Detail: oneLine(err.Error())}}
 	}
-	// The running builder may be another cache's (another
-	// XDG_CACHE_HOME): one running of Rev is made, whatever this cache
-	// holds.
+	// The running builder may be another cache's (XDG_CACHE_HOME), so
+	// RunningRev can differ from what this cache holds.
 	img := Item{Status: Info, Label: "qemu builder"}
 	switch {
 	case i.Running && i.RunningRev != "" && i.RunningRev != i.Rev:

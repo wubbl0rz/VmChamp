@@ -16,11 +16,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestDowngradeGuard: a vm machine records which vmchamp made it
-// (vmchamp.built-by, vmchamp.machine-rev) and status shows it on the
-// image line; once its record says a newer vmchamp of a higher
-// MachineRev made it, start refuses it (saying which vmchamp to
-// install) and leaves it as it is, and status shows it as an error.
+// TestDowngradeGuard: a vm machine records which vmchamp made it and
+// status shows it; once the record says a newer vmchamp with a higher
+// MachineRev made it, start refuses (naming the version) and leaves it
+// untouched, and status shows an error.
 func TestDowngradeGuard(t *testing.T) {
 	if !slices.Contains(cfg.backends, "vm") || syscall.Access("/dev/kvm", 6) != nil {
 		t.Skip("no vm backend")
@@ -38,7 +37,7 @@ func TestDowngradeGuard(t *testing.T) {
 		if !strings.HasPrefix(by, "dev") || l["vmchamp.machine-rev"] != strconv.Itoa(plan.MachineRev) {
 			t.Errorf("labels: built-by %q, machine-rev %q", by, l["vmchamp.machine-rev"])
 		}
-		// The image line only with --verbose while the base is not due.
+		// The image line shows only with --verbose while the base is not due.
 		out := m.must(t, cmdTimeout, "status", "--verbose")
 		if !hasWords(out, "vmchamp "+by) {
 			t.Errorf("status's image line lacks vmchamp %s:\n%s", by, indent(out))
@@ -63,7 +62,6 @@ func TestDowngradeGuard(t *testing.T) {
 	if err := os.WriteFile(path, newer, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// The words of the refusal: cmd/vmchamp/madeby_test.go.
 	st.check("start refused", func(t *testing.T) {
 		out, err := m.run(t, cmdTimeout, "start", "--detach")
 		wantRefused(t, "start", out, err, m.name, "9.9.9")
@@ -78,8 +76,8 @@ func TestDowngradeGuard(t *testing.T) {
 		}
 	})
 	st.check("status error", func(t *testing.T) {
-		// status says it as an error; unattended status as made_by_newer,
-		// neither outdated nor resized.
+		// An error in status; made_by_newer, not outdated or resize, in
+		// unattended status.
 		out, err := m.run(t, cmdTimeout, "status")
 		if exitCode(err) == 0 || !hasTag(out, "error") || !hasWords(out, "9.9.9") {
 			t.Errorf("status: %v:\n%s", err, indent(out))
@@ -93,7 +91,7 @@ func TestDowngradeGuard(t *testing.T) {
 			t.Error("status changed the machine's record")
 		}
 	})
-	// Back to this vmchamp's, for the cleanup's rm.
+	// Restore the record so the cleanup's rm works.
 	os.WriteFile(path, b, 0o600)
 }
 

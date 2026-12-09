@@ -1,16 +1,14 @@
 package netd
 
 // Names and addresses of the host and its LAN in network mode internet
-// (security audit LV-3, H2): its DNS is the host's resolver, which also
-// knows the host's own names (nss-myhostname, systemd-resolved's
-// _gateway and _outbound), asks the LAN by mDNS and LLMNR (.local,
-// single labels) and the LAN's DNS server for reverse names of private
-// addresses, and whose DNS server may give a name a LAN address (a
-// router's local domain). netd answers those names itself with
-// NXDOMAIN, before the host's resolver sees them, and takes every
-// address internet refuses out of the resolver's answers (answer.go).
-// In network mode all, which reaches the LAN, netd does neither: the
-// LAN's names resolve there.
+// (security audit LV-3, H2). Its DNS is the host's resolver, which knows
+// the host's own names (nss-myhostname, systemd-resolved's _gateway),
+// asks the
+// LAN by mDNS and LLMNR (.local, single labels), asks the LAN's DNS for
+// private reverse names, and may get LAN addresses for a router's local
+// domain. So netd answers those names NXDOMAIN itself, before the host's
+// resolver sees them, and strips refused addresses from the resolver's
+// answers (answer.go). Network mode all reaches the LAN: neither there.
 
 import (
 	"context"

@@ -23,10 +23,9 @@ var podmanHost = Host{CPUs: 4, MemMiB: 8192, VMs: true, Engine: true, EngineCaps
 	{Name: "podman", Summary: "p", Requires: &guest.Requires{UserNS: true, Setuid: true}},
 }}
 
-// The form on rootless Podman: podman is locked with start's reason in
-// a container machine (typed: refused), choosable in a vm; switching the
-// backend to container takes it out; on from a settings file it says it
-// does not fit. On rootful Podman it is choosable.
+// On rootless Podman, podman is locked with start's reason in a container
+// machine and dropped on a switch to container; choosable in a vm and on
+// rootful Podman.
 func TestFeatureRowsRootlessPodman(t *testing.T) {
 	s := Proposal(Defaults(podmanHost), podmanHost)
 	s.Backend, s.Distro, s.Features = engine.BackendVM, "debian", "build,podman"

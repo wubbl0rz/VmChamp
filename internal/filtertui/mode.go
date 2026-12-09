@@ -1,10 +1,8 @@
 package filtertui
 
-// m: the picker of the network mode, a popup over the view. It switches
-// as vmchamp network MODE does (Config.SwitchMode), in the background
-// with the view in place: "Switching…" in the popup meanwhile, then the
-// command's lines in it. Never timed; only with no changes unsaved. To
-// all only after a y.
+// m: the network mode picker, a popup over the view. It switches as
+// vmchamp network MODE does (Config.SwitchMode), in the background; only
+// with nothing unsaved, and to all only after a y.
 
 import (
 	"bytes"

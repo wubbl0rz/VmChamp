@@ -43,9 +43,9 @@ func Template() []byte {
 }
 
 // WriteFile replaces the file at path by b at once: a new file in its
-// dir, with the old one's mode (a new one 0600: only the user reads
-// vmchamp's config), renamed over it (over
-// the file a symlink points to). The dir is made if missing (0700).
+// dir with the old one's mode (else 0600: only the user reads vmchamp's
+// config), renamed over it (over a symlink's target). The dir is made if
+// missing (0700).
 func WriteFile(path string, b []byte) error {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real

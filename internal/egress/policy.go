@@ -18,8 +18,8 @@ var reserved = []netip.Prefix{
 	netip.MustParsePrefix("198.18.0.0/15"), // benchmarking
 	netip.MustParsePrefix("240.0.0.0/4"),
 	// NAT64's local-use prefix (RFC 8215): not routed on the internet,
-	// like fc00::/7, and where it embeds the IPv4 address is the
-	// network's own choice, so not to be told.
+	// and where it embeds the IPv4 address is each network's choice, so
+	// it cannot be unpacked as 64:ff9b::/96 is.
 	netip.MustParsePrefix("64:ff9b:1::/48"),
 	netip.MustParsePrefix("fc00::/7"),
 	netip.MustParsePrefix("fe80::/10"),

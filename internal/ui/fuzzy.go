@@ -31,11 +31,9 @@ func wordStart(t []rune, i int) bool {
 	return false
 }
 
-// Fuzzy tells whether the characters of pattern are in s in order (case
-// does not count, spaces in pattern are left out) and how well: the
-// higher the score, the better. Of all the ways they are in s the best
-// counts: a row per character of pattern keeps the best score for it at
-// each place in s (O(len(pattern)·len(s))).
+// Fuzzy tells whether the characters of pattern are in s in order
+// (case-insensitive, spaces in pattern ignored) and scores the best
+// alignment, higher is better. Dynamic programming, O(len(pattern)·len(s)).
 func Fuzzy(pattern, s string) (int, bool) {
 	var p []rune
 	for _, r := range strings.ToLower(pattern) {

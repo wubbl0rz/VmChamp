@@ -207,9 +207,8 @@ func FileLine(what string, good time.Time) string {
 	return fmt.Sprintf("%s good %d", what, good.UnixNano())
 }
 
-// QueryFiles asks the netd of the control socket ctl how it goes by its
-// files (the control command files): by what ("rules", "groups"), the
-// time of the version in force, zero if none read without errors.
+// QueryFiles asks the netd of the control socket ctl for the time of the
+// version in force per file ("rules", "groups"); zero: none read cleanly.
 func QueryFiles(ctx context.Context, ctl string) (map[string]time.Time, error) {
 	lines, err := Control(ctx, ctl, "files")
 	if err != nil {
@@ -301,12 +300,11 @@ func (n *Net) untrack(f *openFlow) func() {
 	}
 }
 
-// admit vets a new guest flow to dst by the mode in force (route; a
-// refusal is logged: ok false) and counts it in n.open at once, before
-// it dials: a switch from then on ends it (close) if the new mode
-// refuses it. m is the mode that vetted it, to where it goes on the
-// host. A switch between the vetting and the count is seen under n.mu
-// (SetMode swaps the mode, then walks n.open under it): vetted again.
+// admit vets a new guest flow to dst by the mode in force (a refusal is
+// logged: ok false) and adds it to n.open before it dials, so a later
+// switch ends it if the new mode refuses it. A switch between vetting and
+// adding is seen under n.mu (SetMode swaps, then walks n.open): vetted
+// again. m is the mode that vetted it, to where it goes on the host.
 func (n *Net) admit(dst netip.AddrPort, proto string, close func()) (m *mode, to netip.AddrPort, untrack func(), ok bool) {
 	f := &openFlow{dst: dst, proto: proto, close: sync.OnceFunc(close)}
 	for {
@@ -342,11 +340,9 @@ type dnsDemux struct {
 	// none.
 	host *hostNames
 
-	// maxTCP: DNS over TCP connections open at once (flowLimits'
-	// maxDNSTCP); past it the oldest is closed for a new one. maxTCP
-	// counts forwarded flows only, and each of these holds a goroutine
-	// and buffers in netd (~12 KB) while a query every few seconds keeps
-	// it open.
+	// maxTCP: DNS over TCP connections open at once (maxDNSTCP); past it
+	// the oldest is closed. Each holds a goroutine and buffers (~12 KB)
+	// and a query every few seconds keeps it open.
 	maxTCP int
 
 	mu    sync.Mutex

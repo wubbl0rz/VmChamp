@@ -49,9 +49,9 @@ func arpRequest(sender, target netip.Addr) []byte {
 // TestForgedSource (audit VV-4): netd takes the machine's IPv4 packets
 // and ARP messages only from its own address: a SYN, a UDP datagram and
 // a ping from another one (in the subnet, netd's own, the broadcast,
-// outside) are dropped, not dialed, and logged once; an ARP request
-// from another sender (but 0.0.0.0, a probe) gets no reply. From the machine's address all of
-// it works (and DHCP from 0.0.0.0: TestDHCP).
+// outside) are dropped, not dialed, and logged once; an ARP request from
+// another sender (but 0.0.0.0, a probe) gets no reply. From the
+// machine's address all of it works (DHCP from 0.0.0.0: TestDHCP).
 func TestForgedSource(t *testing.T) {
 	t.Parallel()
 	srv := echoTCP(t)

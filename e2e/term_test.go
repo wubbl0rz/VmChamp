@@ -19,8 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// term is vmchamp run in a pseudo terminal, as a user runs it: it asks
-// its questions there, and start ends in an ssh session.
+// term is vmchamp run in a pseudo terminal, as a user runs it (questions, start's ssh session).
 type term struct {
 	m      *machine
 	cmd    *exec.Cmd
@@ -59,8 +58,7 @@ func openPTY() (master, slave *os.File, err error) {
 	return master, os.NewFile(uintptr(sfd), name), nil
 }
 
-// startTerm runs vmchamp args for m in a new terminal, its controlling
-// one, at most timeout.
+// startTerm runs vmchamp args for m in a new controlling terminal, at most timeout.
 func (m *machine) startTerm(t testing.TB, timeout time.Duration, args ...string) *term {
 	t.Helper()
 	tm, err := newTerm(m, timeout, args...)
@@ -75,8 +73,7 @@ func newTerm(m *machine, timeout time.Duration, args ...string) (*term, error) {
 	return newTermCmd(m, timeout, append(env, "TERM=xterm-256color"), append([]string{live.bin}, args...))
 }
 
-// newTermCmd runs argv (vmchamp or what runs it) for m in a new
-// terminal, its controlling one, with env, at most timeout.
+// newTermCmd runs argv with env for m in a new controlling terminal, at most timeout.
 func newTermCmd(m *machine, timeout time.Duration, env, argv []string) (*term, error) {
 	master, slave, err := openPTY()
 	if err != nil {
@@ -170,8 +167,7 @@ func (tm *term) wait(timeout time.Duration) error {
 	return tm.err
 }
 
-// rmTerminal runs vmchamp args (rm ...) for m in a terminal, answering
-// yes to each question, and returns its output.
+// rmTerminal runs vmchamp args in a terminal, answering yes to each question.
 func rmTerminal(m *machine, timeout time.Duration, args ...string) (string, error) {
 	tm, err := newTerm(m, timeout, args...)
 	if err != nil {
@@ -180,8 +176,7 @@ func rmTerminal(m *machine, timeout time.Duration, args ...string) (string, erro
 	return tm.answerYes()
 }
 
-// answerYes answers yes to each question until the process ends, and
-// returns its output.
+// answerYes answers yes until the process ends and returns its output.
 func (tm *term) answerYes() (string, error) {
 	asked := 0
 	for {

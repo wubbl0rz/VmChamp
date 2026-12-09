@@ -15,10 +15,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/skill"
 )
 
-// TestSkill is the machine skill on each backend (Debian): after start
-// it is at plan.SkillDir, the machine's own, and both links in the home
-// lead to it; a real ~/.claude/skills/vmchamp-machine of the user's stays as it
-// is at the next start, and a deleted ~/.agents link comes back.
+// TestSkill: the machine skill is at plan.SkillDir with both home links to
+// it; a user's own ~/.claude/skills/vmchamp-machine dir survives the next
+// start, and a deleted ~/.agents link comes back.
 func TestSkill(t *testing.T) {
 	for _, b := range []string{"vm", "docker", "podman"} {
 		t.Run(b, func(t *testing.T) {

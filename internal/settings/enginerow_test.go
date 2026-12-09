@@ -33,10 +33,8 @@ func engineHost(host string, engines ...engine.Candidate) (*Settings, Host) {
 	return &s, h
 }
 
-// The engine row of a container: always there, the engine the settings
-// record chosen; with one engine it only shows it, with two ←→ and
-// typing pick (the settings record it); refused engines are named, with
-// why in the help, never picked. Hidden for a vm.
+// The engine row: shows the recorded engine; with two, ←→ and typing pick;
+// refused engines are named with why, never picked. Hidden for a vm.
 func TestEngineRow(t *testing.T) {
 	// One engine, a refused one beside it.
 	s, h := engineHost(testDocker.Host, testDocker, testRootful)

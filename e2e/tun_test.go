@@ -17,13 +17,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestNoTun: a host without a usable /dev/net/tun, for vmchamp only (a
-// mount namespace of its own, where a regular file, or a character
-// device not writable for the user, lies over /dev/net/tun): on each
-// container engine of VMCHAMP_LIVE_BACKENDS start refuses at once,
-// before any build, with the fix, and status reports the error. Not
-// writable is no problem for a rootful engine (it opens the device
-// itself), only for rootless Podman. No machine is made.
+// TestNoTun: without a usable /dev/net/tun (faked in vmchamp's own mount
+// namespace) start refuses before any build with the fix, and status
+// reports it. Not writable only matters for rootless Podman: a rootful
+// engine opens the device itself.
 func TestNoTun(t *testing.T) {
 	if out, err := exec.Command("unshare", "-r", "-m", "sh", "-c", "unshare -U --map-user=1000 --map-group=1000 true").CombinedOutput(); err != nil {
 		t.Skipf("no unprivileged user and mount namespaces (unshare): %v %s", err, out)
@@ -32,8 +29,7 @@ func TestNoTun(t *testing.T) {
 	if err := os.WriteFile(fake, nil, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	// A character device of root's the user may not write (the kernel's
-	// log: 0644 on most hosts).
+	// A root char device the user may not write (0644 on most hosts).
 	const notRW = "/dev/kmsg"
 	for _, b := range []string{"docker", "podman"} {
 		t.Run(b, func(t *testing.T) {
@@ -49,14 +45,11 @@ func TestNoTun(t *testing.T) {
 			t0 := time.Now()
 			out, err := runNoTun(t, m, fake, "start", "--detach")
 			t.Logf("%s: start without a tun device refused in %v", b, time.Since(t0).Round(time.Millisecond))
-			// Refused naming the device and the fix (the words:
-			// internal/engine's and internal/check's tests), before
-			// anything: no machine made.
+			// Wording: internal/engine's and internal/check's tests.
 			wantRefused(t, "start without a tun device", out, err, "/dev/net/tun", "modprobe tun")
 			if st := m.statusJSON(t); st.State != "none" {
 				t.Errorf("start without a tun device went on: the machine is %q", st.State)
 			}
-			// status: an error of the item /dev/net/tun, with the fix.
 			out, _ = runNoTun(t, m, fake, "status")
 			if !hasTag(out, "error") || !hasWords(out, "/dev/net/tun", "modprobe tun") {
 				t.Errorf("status without a tun device:\n%s", indent(out))
@@ -78,7 +71,7 @@ func TestNoTun(t *testing.T) {
 				}
 				return
 			}
-			// A rootful engine: only status (start would build).
+			// Rootful: only status (start would build).
 			out, _ = runNoTun(t, m, notRW, "status")
 			if strings.Contains(out, "/dev/net/tun") {
 				t.Errorf("status on a rootful engine with a tun device not writable for the user:\n%s", indent(out))
@@ -87,9 +80,8 @@ func TestNoTun(t *testing.T) {
 	}
 }
 
-// runNoTun runs vmchamp args for m in a mount namespace where src lies
-// over /dev/net/tun, as the user again (a nested user namespace maps
-// the outer one's root, who mounts, back to the user's uid and gid).
+// runNoTun runs vmchamp args with src mounted over /dev/net/tun, as the user
+// again (a nested user namespace maps the mounting root back to the user).
 func runNoTun(t *testing.T, m *machine, src string, args ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)

@@ -14,12 +14,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Each row's ←→ (space as →) and what is typed, one after another from
-// the state before (from, if any): linux picks the family at its first
-// version, version within it; a custom size goes → to the next size with
-// at least its cpus and memory, ← the next with at most, none: it stays;
-// the host (16 CPUs, 32 GiB: 30 GiB at most, 2 GiB stay free) caps cpus
-// and memory, MaxDiskGiB disk. Where they stop: TestRowStops.
+// Each row's ←→ (space as →) and typed values, applied in sequence: linux
+// picks a family at its first version; a custom size moves to the next
+// preset that covers it; the host (16 CPUs, 32 GiB) caps cpus and memory.
+// Stops: TestRowStops.
 func TestRows(t *testing.T) {
 	h := Host{CPUs: 16, MemMiB: 32768, GitName: "A", GitEmail: "a@b"}
 	s := Proposal(Defaults(h), h)
@@ -105,11 +103,8 @@ func TestSizeHelp(t *testing.T) {
 	}
 }
 
-// Every row's ←→ stop at its first and last value: a yes/no row's ←
-// is no, → yes, space the other; clipboard goes no, quiet, yes; the
-// backend vm, container; from the first or last linux, version, size,
-// cpus (1, the host's), memory (the least, the host's cap) and disk
-// (the least, MaxDiskGiB) a step further changes nothing.
+// Every row's ←→ stops at its first and last value (yes/no: ← no, → yes,
+// space toggles); a step past either end changes nothing.
 func TestRowStops(t *testing.T) {
 	h := Host{CPUs: 16, MemMiB: 32768, GitName: "A", GitEmail: "a@b", VMs: true, Engine: true, Git: true,
 		Features: []FeatureChoice{{Name: "build", Summary: "b"}}}

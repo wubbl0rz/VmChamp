@@ -183,9 +183,8 @@ func TestVMItems(t *testing.T) {
 	}
 }
 
-// F4: ping_group_range not covering the user's groups (stock Ubuntu's
-// "1 0") is no warning of status: only status --verbose, the host
-// check's details, shows it, as a hint with the sysctl.
+// ping_group_range not covering the user's groups (stock Ubuntu's "1 0")
+// is no warning: only status --verbose shows it, as a hint with the sysctl.
 func TestPingNotWarned(t *testing.T) {
 	var h engine.VMHost
 	h.Static, h.Vsock = true, true
@@ -283,7 +282,7 @@ func TestKernelItem(t *testing.T) {
 	}
 }
 
-// landlockItem names the ABI and what confine lacks below ABI 6 (F7).
+// landlockItem names the ABI and what confine lacks below ABI 6.
 func TestLandlockItem(t *testing.T) {
 	it := landlockItem(4)
 	if it.Brief != "Landlock ABI 4" || it.Status != Info || !strings.Contains(it.Detail, "ioctl on devices is not limited (ABI 5)") ||

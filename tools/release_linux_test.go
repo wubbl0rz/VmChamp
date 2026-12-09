@@ -1,11 +1,9 @@
 package tools
 
-// Tests of tools/release.sh's questions and its tools download. Each run
-// is in a git repository of its own in a temp folder, with release.sh
-// copied in and stubs for the scripts it calls, and a PATH of links to
-// the few real programs it needs and fakes: no real minisign, go or
-// curl is reachable, so nothing can be signed, downloaded or tagged
-// outside that folder.
+// Tests of tools/release.sh's questions and tools download. Each run is
+// in its own temp git repo with stubs and a PATH of fakes: no real
+// minisign, go or curl is reachable, so nothing can be signed,
+// downloaded or tagged outside it.
 
 import (
 	"os"

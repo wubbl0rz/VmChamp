@@ -19,18 +19,16 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
-// selfSetup is an isolated setup of vmchamp for one machine: its own
-// VMCHAMP_DIR (config, cache, data), HOME (~/.ssh) and user name (so
-// its base is its own, no other run's tag), which self uninstall may
-// remove whole. Nothing of the suite's dirs, nor of another run.
+// selfSetup is an isolated vmchamp setup for one machine (own VMCHAMP_DIR,
+// HOME and user name, so its base tag is its own) that self uninstall may
+// remove whole.
 type selfSetup struct {
 	dir      string // VMCHAMP_DIR
 	home     string
 	baseIDs0 []string // the bases before uninstall
 }
 
-// isolate moves m into a selfSetup under the run's root: its settings
-// into the setup's config, vmchamp's config user set to user.
+// isolate moves m into a new selfSetup under the run's root, config user set to user.
 func isolate(t *testing.T, m *machine, user string) *selfSetup {
 	t.Helper()
 	root := filepath.Join(live.root, "self-"+m.name)
@@ -113,17 +111,11 @@ func containerOf(m *machine) (id, image string) {
 	return id, image
 }
 
-// TestSelfCommands (docker, one debian container in an isolated setup):
-// self rebuild builds the base anew and touches no machine; status and
-// unattended status say a newer base is ready; start of the running
-// machine only hints; of the stopped one, without a terminal it refuses
-// naming --yes, in one it asks: w snoozes (recorded), y rebuilds the
-// machine on the newer base. A self rebuild killed (SIGKILL) leaves its build
-// container, self repair --yes removes it (and only it) and checks the
-// Include. self uninstall refuses a running machine without --stop,
-// without a terminal without --yes, a wrong word removes nothing;
-// --stop --yes removes the setup's container, images, dirs, ssh files
-// and Include, and nothing else of the engine.
+// TestSelfCommands (docker, isolated setup): self rebuild makes a new base
+// and touches no machine; start then hints (running) or asks (stopped:
+// w snoozes, y rebuilds; no terminal needs --yes). A killed rebuild's
+// container is removed by self repair --yes, and only it. self uninstall
+// --stop --yes removes exactly the setup's things, nothing else of the engine.
 func TestSelfCommands(t *testing.T) {
 	if !slices.Contains(cfg.backends, "docker") {
 		t.Skipf("docker is not in %s", envBackends)
@@ -266,15 +258,14 @@ func TestSelfCommands(t *testing.T) {
 		if left, _ := listLines("docker", "ps", "-aq", "--no-trunc", "--filter", "label="+label); len(left) != 1 {
 			t.Fatalf("after SIGKILL: %q", left)
 		}
-		// Not --yes, no terminal: refused naming --yes, kept.
+		// No terminal and no --yes: refused, kept.
 		out, err := m.run(t, cmdTimeout, "self", "repair")
 		wantRefused(t, "self repair without --yes", out, err, "--yes")
 		if left, _ := listLines("docker", "ps", "-aq", "--no-trunc", "--filter", "label="+label); len(left) != 1 {
 			t.Errorf("self repair without --yes removed the build container: %q\n%s", left, indent(out))
 		}
 		m.must(t, cmdTimeout, "self", "repair", "--yes")
-		// The Include is the first line that is no comment (vmchamp puts
-		// its own comment above it).
+		// vmchamp puts a comment above the Include.
 		if b, err := os.ReadFile(filepath.Join(su.home, ".ssh", "config")); err != nil || firstDirective(string(b)) != runcfg.IncludeLine {
 			t.Errorf("after self repair --yes ~/.ssh/config does not start with %q (%v):\n%s", runcfg.IncludeLine, err, b)
 		}
@@ -324,8 +315,6 @@ func selfUninstallCheck(t *testing.T, m *machine, su *selfSetup) {
 		t.Fatal("a refused uninstall removed the machine")
 	}
 	tm := m.startTerm(t, cmdTimeout, "self", "uninstall", "--stop")
-	// The question (the word to type, the default no), at the end of
-	// what it showed.
 	tm.expect(t, cmdTimeout, `uninstall[^\n]*\[no\][ \t]*$`)
 	tm.send("nope\r")
 	if err := tm.wait(10 * time.Second); exitCode(err) != 0 {
@@ -337,8 +326,6 @@ func selfUninstallCheck(t *testing.T, m *machine, su *selfSetup) {
 	if _, err := os.Stat(su.dir); err != nil {
 		t.Fatalf("a wrong word removed %s: %v", su.dir, err)
 	}
-	// The list names what goes: the machine, its base, the setup's
-	// dir, the ssh entries and the Include.
 	list := tm.text()
 	if !hasWords(list, m.name, "debian", su.dir, "~/.ssh/vmchamp", "Include") {
 		t.Errorf("the list lacks the machine, the base, %s, ~/.ssh/vmchamp or the Include:\n%s", su.dir, indent(list))
@@ -361,8 +348,7 @@ func selfUninstallCheck(t *testing.T, m *machine, su *selfSetup) {
 	if b, err := os.ReadFile(filepath.Join(su.home, ".ssh", "config")); err == nil && strings.Contains(string(b), "vmchamp") {
 		t.Errorf("~/.ssh/config still names vmchamp:\n%s", b)
 	}
-	// Nothing else of the engine went (a concurrent run may remove its
-	// own meanwhile: what is missing is listed to look at).
+	// A concurrent run may remove its own things meanwhile: only logged.
 	after := snap()
 	var gone []string
 	for id := range before {
@@ -371,14 +357,11 @@ func selfUninstallCheck(t *testing.T, m *machine, su *selfSetup) {
 		}
 	}
 	if len(gone) > 0 {
-		// The container's own volumes go with it; anything else is to
-		// look at.
 		t.Logf("gone from the engine besides the container and the base (its volumes, or another run's own removals?): %q", gone)
 	}
 }
 
-// firstDirective is the first line of an ssh config that is neither blank
-// nor a comment.
+// firstDirective is the first non-blank, non-comment line of an ssh config.
 func firstDirective(config string) string {
 	for _, l := range strings.Split(config, "\n") {
 		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {

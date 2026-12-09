@@ -58,9 +58,8 @@ type Config struct {
 	// Blocks records what network mode filtered refuses (blocked.go);
 	// nil: nothing is recorded.
 	Blocks *blocks.Recorder
-	// Files says how network mode filtered goes by its files (the rules
-	// file, the global groups), a line each, for the control command
-	// files (FilesState); nil, or nil from it: not in filtered.
+	// Files gives the control command files' lines (FileLine) for the
+	// rules file and the global groups; nil, or nil from it: not filtered.
 	Files func() []string
 
 	ping     func() (pingConn, error) // nil: unprivileged ICMP sockets

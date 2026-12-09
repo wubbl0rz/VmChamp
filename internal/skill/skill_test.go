@@ -8,11 +8,8 @@ import (
 )
 
 // Both skills follow the Agent Skills spec (agentskills.io/specification):
-// frontmatter with name (1-64 of [a-z0-9-], no leading, trailing or
-// double -, the dir's name) and description (1-1024 characters), no other
-// keys (claude.ai and the Skills API reject unknown ones), a body under
-// 500 lines. The values are plain YAML scalars on one line each, so
-// nothing in them may make YAML read them otherwise.
+// name and description only (unknown keys are rejected), as plain
+// one-line YAML scalars, and a body under 500 lines.
 func TestFrontmatter(t *testing.T) {
 	nameRE := regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	for kind, s := range map[string]string{MachineName: Machine, HostName: Host} {
@@ -79,7 +76,7 @@ func TestMachineContent(t *testing.T) {
 			t.Errorf("the machine skill lacks %q", w)
 		}
 	}
-	// Not the old ways: vmchamp-install and vmchamp edit --rules are gone.
+	// Removed commands must not come back.
 	for _, w := range []string{"vmchamp-install", "edit --rules"} {
 		if strings.Contains(Machine, w) || strings.Contains(Host, w) {
 			t.Errorf("a skill still names %q", w)
@@ -127,7 +124,7 @@ func TestTwoSkills(t *testing.T) {
 	if strings.Contains(Machine, "`vmchamp setup` on the host") || strings.Contains(Machine, "`vmchamp setup` on the\n") {
 		t.Error("the machine skill still sends to vmchamp setup")
 	}
-	// The host skill knows what came lately.
+	// The host skill covers the newer commands and flags.
 	for _, w := range []string{"--detach", "pass `--yes` on your own", "`vmchamp features add docker`", "vmchamp setup KEY=VALUE", "projects/NAME-xxxxxxxx.toml",
 		"config.toml", "`vmchamp self config user=champ`", "--console", "journalctl", "experimental", "vmchamp COMMAND --help", "root.NAME.vmchamp"} {
 		if !strings.Contains(Host, w) {
