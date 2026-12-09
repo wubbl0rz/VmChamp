@@ -21,6 +21,12 @@ section after the version it tags).
 - Built with Go 1.27.5: its security fixes for the `net/http` client
   behind an https proxy (`self upgrade`) and for `encoding/json` reach
   vmchamp.
+- **The release ships the Go modules' licence texts**: `THIRD-PARTY-GO.txt`
+  (next to the binary, in `SHA256SUMS` and in the sources tarball) has the
+  licence texts and NOTICE files of the Go standard library and of every
+  Go module linked into vmchamp; THIRD-PARTY.md lists these modules with
+  version and licence, where the MPL-2.0 source of filepath-securejoin is,
+  and the embedded Podman seccomp profile (Apache-2.0).
 
 ### Fixed
 

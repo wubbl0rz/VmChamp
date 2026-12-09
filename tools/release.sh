@@ -22,7 +22,8 @@
 # Nothing is pushed: the end prints the commands to publish.
 #
 # Built: vmchamp-linux-amd64 (vmassets embedded), vmassets-amd64.tar.xz,
-# the GPL/LGPL sources tarball, SHA256SUMS and SHA256SUMS.minisig2,
+# the GPL/LGPL sources tarball, THIRD-PARTY-GO.txt (the Go modules'
+# licence texts), SHA256SUMS and SHA256SUMS.minisig2,
 # signed with the offline release key (SLH-DSA) that self upgrade checks:
 # run it on your own machine, never in CI. docs/dev/release.md has the steps.
 set -eu
@@ -529,9 +530,11 @@ CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -tags vmassets \
 	-ldflags "-X github.com/wubbl0rz/VmChamp/internal/version.release=$version" \
 	-o "$out/vmchamp-linux-$arch" ./cmd/vmchamp
 echo "built $out/vmchamp-linux-$arch"
-# The sources of the bundle just embedded (its VERSIONS).
+# The sources of the bundle just embedded (its VERSIONS); it also checks
+# that THIRD-PARTY-GO.txt is that of the binary.
 tools/sources.sh "$version" "$out"
-(cd "$out" && sha256sum "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" "vmchamp-$version-sources.tar.xz" >SHA256SUMS)
+cp THIRD-PARTY-GO.txt "$out/"
+(cd "$out" && sha256sum "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" "vmchamp-$version-sources.tar.xz" THIRD-PARTY-GO.txt >SHA256SUMS)
 # Asks for the key's password. minisign 2 writes SHA256SUMS.minisig2.
 minisign -S -s "$key" -m "$out/SHA256SUMS" -t "vmchamp $version"
 [ -f "$out/SHA256SUMS.minisig2" ] || die "no $out/SHA256SUMS.minisig2: is $key an SLH-DSA (minisign 2) key?"
@@ -541,7 +544,7 @@ minisign -V -P "$pub" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig2" ||
 tools/changelog.sh notes "$tag" >"$out/NOTES.md"
 files=
 echo "release $tag in $out (notes: $out/NOTES.md, from CHANGELOG.md):"
-for f in "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" SHA256SUMS SHA256SUMS.minisig2 "vmchamp-$version-sources.tar.xz"; do
+for f in "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" SHA256SUMS SHA256SUMS.minisig2 "vmchamp-$version-sources.tar.xz" THIRD-PARTY-GO.txt; do
 	[ -f "$out/$f" ] || die "no $out/$f"
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
 	files="$files $out/$f"
