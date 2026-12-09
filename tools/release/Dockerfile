@@ -86,7 +86,7 @@ RUN --network=none gpg --dearmor < /key/qemu-release-key.asc > /tmp/qemu.gpg && 
     rm /tmp/qemu.gpg /tmp/status
 
 FROM ${ALPINE} AS qemu
-RUN apk upgrade --no-cache && apk add --no-cache build-base python3 py3-setuptools ninja meson pkgconf bash perl flex bison linux-headers xz \
+RUN apk upgrade --no-cache && apk add --no-cache build-base python3 py3-setuptools py3-wheel py3-pip ninja meson pkgconf bash perl flex bison linux-headers xz \
     glib-dev glib-static pcre2-static libffi-dev zlib-dev zlib-static pixman-dev pixman-static \
     libseccomp-dev libseccomp-static gettext-static util-linux-static util-linux-dev git
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -101,12 +101,22 @@ WORKDIR /src/qemu-${QEMU_VERSION}
 COPY tools/qemu-static/patches/qemu-*.patch /patches/
 RUN --network=none for p in /patches/*.patch; do patch -p1 < "$p"; done
 COPY tools/qemu-static/devices/${QARCH}.mak configs/devices/${QARCH}-softmmu/vmchamp.mak
-# configure has network: its mkvenv installs qemu.qmp from PyPI (QEMU
-# does not vendor it; not in the binary).
-RUN ./configure --prefix=/opt/qemu --static --target-list=${QARCH}-softmmu \
+# arm64 only (--enable-fdt=internal): dtc, at the commit of the signed
+# tarball's subprojects/dtc.wrap, the one download of this stage; amd64
+# skips it. Then meson takes it as present (--disable-download below).
+RUN if [ "${QARCH}" = aarch64 ]; then \
+      rev=$(sed -n 's/^revision = //p' subprojects/dtc.wrap) && \
+      url=$(sed -n 's/^url = //p' subprojects/dtc.wrap) && \
+      git init -q subprojects/dtc && git -C subprojects/dtc fetch -q --depth 1 "$url" "$rev" && \
+      git -C subprojects/dtc checkout -q FETCH_HEAD && test "$(git -C subprojects/dtc rev-parse HEAD)" = "$rev"; fi
+# --disable-download: mkvenv installs pycotap and qemu.qmp from the
+# signed tarball's own python/wheels and takes setuptools, wheel and pip
+# from Alpine (py3-*, above), never PyPI; meson fetches no subproject.
+# So configure runs without network.
+RUN --network=none ./configure --prefix=/opt/qemu --static --target-list=${QARCH}-softmmu \
       --without-default-features --without-default-devices --with-devices-${QARCH}=vmchamp \
       --enable-kvm --disable-tcg --enable-seccomp --enable-vhost-user --disable-vhost-kernel \
-      --enable-pixman ${QEMU_FDT} --disable-docs --disable-user --disable-tools --disable-werror
+      --enable-pixman ${QEMU_FDT} --disable-download --disable-docs --disable-user --disable-tools --disable-werror
 # The build tree goes in the same step: the layer stays small.
 RUN --network=none make -j"$(nproc)" && make install && strip /opt/qemu/bin/qemu-system-${QARCH} && rm -rf build
 RUN --network=none mkdir -p /opt/share && if [ "${QARCH}" = x86_64 ]; then \
