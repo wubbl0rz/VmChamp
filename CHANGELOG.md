@@ -44,6 +44,13 @@ section after the version it tags).
   `vmchamp start`, and a container stayed off). It runs `start --detach
   --no` now: a reboot never rebuilds nor replaces the machine.
 
+### Internal
+
+- `tools/release.sh` keeps no signing key: right before signing it waits
+  for a copy in RAM (`$XDG_RUNTIME_DIR/vmchamp-release/minisign.key`,
+  tmpfs) and deletes it right after and on every exit;
+  `VMCHAMP_RELEASE_SECKEY` is gone.
+
 ## v0.1.0-beta.1 — 2026-12-08
 
 ### New

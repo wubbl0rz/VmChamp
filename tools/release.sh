@@ -1,20 +1,26 @@
 #!/bin/sh
 # Makes a vmchamp release of HEAD into build/release/v1.4.2/:
 #
-#   tools/release.sh [--dry-run] [--install-tools] [--yes] [v1.4.2]
+#   tools/release.sh [--dry-run] [--install-tools] [--yes] [--key-wait S] [v1.4.2]
 #   tools/release.sh --sources-only <version>   only the sources tarball
 #
 #   --dry-run, -n      stop after the overview; changes nothing
 #   --install-tools    download missing tools without asking
 #   --yes, -y          answer "go on?" with yes
-#   VMCHAMP_RELEASE_SECKEY  the secret key (default ~/.minisign/minisign2.key)
+#   --key-wait S       wait at most S seconds for the key (default 1800)
 #
 # Missing minisign 2 and Go (go.mod's) can be downloaded into
 # ~/.cache/vmchamp-release, checked against SHA256s pinned below. A
-# preflight checks everything (version, clean tree, key, vmassets,
-# sources, space) before anything slow or the key's password, prints all
-# problems at once, then asks "go on?". A question without a terminal is
-# an error naming its flag.
+# preflight checks everything (version, clean tree, key folder, vmassets,
+# sources, space) before anything slow, prints all problems at once,
+# then asks "go on?". A question without a terminal is an error naming
+# its flag.
+#
+# The secret key is never kept here: after the build, right before
+# signing, release.sh waits for it at
+# $XDG_RUNTIME_DIR/vmchamp-release/minisign.key (RAM, tmpfs; it says
+# where and how to copy it), signs (minisign asks the password) and
+# deletes it at once, and on every exit, success, failure or signal.
 #
 # The version: the tag at HEAD, else the one given, else picked from
 # suggestions. A new tag is local and annotated, made after CHANGELOG.md's
@@ -40,19 +46,32 @@ if [ "${1:-}" = --sources-only ]; then
 	[ $# -eq 2 ] || die "usage: tools/release.sh --sources-only <version>"
 	exec tools/sources.sh "$2"
 fi
-usage="usage: tools/release.sh [--dry-run] [--install-tools] [--yes] [v1.2.3]
+usage="usage: tools/release.sh [--dry-run] [--install-tools] [--yes] [--key-wait S] [v1.2.3]
        tools/release.sh --sources-only <version>
 
   --dry-run, -n      only the tools check and the preflight overview; changes nothing
   --install-tools    download missing tools (minisign 2, Go) into ~/.cache/vmchamp-release without asking
   --yes, -y          answer \"go on?\" (before the tag and the build) with yes
+  --key-wait S       wait at most S seconds for the signing key (default 1800)
+
+Before signing it waits for the secret key at
+\${XDG_RUNTIME_DIR:-/run/user/<uid>}/vmchamp-release/minisign.key (tmpfs)
+and deletes it right after.
 
 docs/dev/release.md has the steps."
 dry=
 install_tools=
 yes=
 want_tag=
+key_wait=1800
+next=
 for a; do
+	if [ "$next" = key-wait ]; then
+		next=
+		case $a in '' | *[!0-9]*) die "--key-wait takes seconds, not \"$a\"" ;; esac
+		key_wait=$a
+		continue
+	fi
 	case $a in
 	--help | -h)
 		echo "$usage"
@@ -61,6 +80,11 @@ for a; do
 	--dry-run | -n) dry=1 ;;
 	--install-tools) install_tools=1 ;;
 	--yes | -y) yes=1 ;;
+	--key-wait) next=key-wait ;;
+	--key-wait=*)
+		key_wait=${a#*=}
+		case $key_wait in '' | *[!0-9]*) die "--key-wait takes seconds, not \"$key_wait\"" ;; esac
+		;;
 	-*) die "unknown option $a" "$(echo "$usage" | head -1) (--help)" ;;
 	*)
 		[ -z "$want_tag" ] || die "one version only" "$(echo "$usage" | head -1)"
@@ -68,9 +92,28 @@ for a; do
 		;;
 	esac
 done
+[ -z "$next" ] || die "--key-wait needs seconds" "$(echo "$usage" | head -1)"
 
 arch=amd64
-key=${VMCHAMP_RELEASE_SECKEY:-$HOME/.minisign/minisign2.key}
+# The secret key's place: the user's runtime folder, a tmpfs (RAM) that
+# systemd-logind makes per user, mode 0700. The key is there only from
+# the copy to the end of the signing: the trap deletes it on every exit.
+rundir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+keydir=$rundir/vmchamp-release
+key=$keydir/minisign.key
+# On tmpfs "rm -f" is enough: its pages never reach a disk (only swap
+# could hold them; an encrypted key with its password is fine there),
+# and shred cannot reach freed RAM pages anyway.
+drop_key() {
+	rm -f "$key"
+	rmdir "$keydir" 2>/dev/null || :
+}
+if [ -z "$dry" ]; then
+	trap drop_key EXIT
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+fi
 # The version as vmchamp reads it (internal/version.Parse): x.y.z[-pre].
 semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
 is_version() { echo "$1" | grep -Eq "$semver"; }
@@ -421,34 +464,30 @@ else
 		"put the second line of minisign2.pub in (docs/dev/release.md)"
 fi
 pubid=$(keyid "$(echo "$pubhex" | cut -c5-20)")
-keyline=$(tilde "$key")
-if [ ! -e "$key" ]; then
-	err "no secret key $(tilde "$key")" "VMCHAMP_RELEASE_SECKEY=<file> names another (docs/dev/release.md: the release key)"
-	keyline="$keyline: missing"
-elif [ ! -r "$key" ] || [ ! -f "$key" ]; then
-	err "cannot read the secret key $(tilde "$key")" "check its owner and mode (ls -l $(tilde "$key"))"
-	keyline="$keyline: unreadable"
+# fstype <dir>: its file system (tmpfs, ext2/ext3, …).
+fstype() { stat -f -c %T "$1" 2>/dev/null; }
+inram() { case $(fstype "$1") in tmpfs | ramfs) return 0 ;; esac; return 1; }
+keywhere=$keydir
+[ -d "$keydir" ] || keywhere=$rundir
+if [ ! -d "$rundir" ]; then
+	err "no runtime folder $rundir for the signing key" \
+		"set XDG_RUNTIME_DIR to a folder of yours on tmpfs (systemd-logind makes /run/user/$(id -u) at login)"
+	keyline="$key: no $rundir"
+elif [ -L "$keydir" ] || { [ -e "$keydir" ] && [ ! -d "$keydir" ]; }; then
+	err "$keydir is no folder" "remove it; release.sh makes it (mode 0700)"
+	keyline="$key: $keydir is no folder"
+elif ! inram "$keywhere"; then
+	err "$keywhere is on $(fstype "$keywhere" || echo "an unknown file system"), not in RAM (tmpfs): the signing key must not touch a disk" \
+		"set XDG_RUNTIME_DIR to a folder of yours on tmpfs (systemd-logind makes /run/user/$(id -u) at login)"
+	keyline="$key: not on tmpfs"
 else
-	kh=$(hexof "$(sed -n 2p "$key")")
-	case $(echo "$kh" | cut -c1-4) in
-	534c) ;;
-	4564)
-		err "$(tilde "$key") is an Ed25519 key: vmchamp takes only minisign 2's SLH-DSA" \
-			"make an SLH-DSA key (minisign 2: minisign -G) or name it with VMCHAMP_RELEASE_SECKEY"
-		;;
-	*) err "$(tilde "$key") is no minisign secret key" "name the right file with VMCHAMP_RELEASE_SECKEY" ;;
-	esac
-	if [ "$(echo "$kh" | cut -c5-8)" = 0000 ]; then
-		# Not encrypted: the key ID follows sig alg, kdf alg, chk alg,
-		# salt, opslimit and memlimit (54 bytes).
-		kid=$(keyid "$(echo "$kh" | cut -c109-124)")
-		if [ -n "$pubid" ] && [ "$kid" != "$pubid" ]; then
-			err "$(tilde "$key") is key $kid, the release key compiled in is $pubid" \
-				"name the release key with VMCHAMP_RELEASE_SECKEY, or put this key's public key into internal/upgrade/release.go"
+	keyline="$key (tmpfs) · waited for before signing, deleted right after"
+	if [ -e "$key" ]; then
+		if [ -n "$dry" ]; then
+			keyline="$keyline; there now (a run deletes it on its exit)"
+		else
+			keyline="$keyline; there now"
 		fi
-		keyline="$keyline · key $kid, no password"
-	else
-		keyline="$keyline · encrypted: its key ID is checked after signing"
 	fi
 fi
 [ -z "$pubid" ] || keyline="$keyline; release key $pubid"
@@ -535,12 +574,58 @@ echo "built $out/vmchamp-linux-$arch"
 tools/sources.sh "$version" "$out"
 cp THIRD-PARTY-GO.txt "$out/"
 (cd "$out" && sha256sum "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" "vmchamp-$version-sources.tar.xz" THIRD-PARTY-GO.txt >SHA256SUMS)
+
+# --- the key and the signature ---
+# Last, so the key is here as briefly as can be: everything that can
+# fail before the signature has run. The same without a terminal; Ctrl+C
+# or --key-wait ends the wait (the trap deletes what came).
+mkdir -p "$keydir"
+chmod 700 "$keydir"
+inram "$keydir" || die "$keydir is on $(fstype "$keydir"), not in RAM (tmpfs): no key there"
+if [ ! -f "$key" ]; then
+	echo "waiting for the minisign key at $key (at most $key_wait s; Ctrl+C stops) …"
+	echo "  copy it now, e.g.: scp ~/.minisign/minisign2.key $(uname -n):$key"
+fi
+# Complete: a readable file whose size stays the same for a second (a
+# key is a few hundred bytes: one write).
+waited=0
+last=
+while :; do
+	if [ -f "$key" ] && [ -r "$key" ]; then
+		size=$(wc -c <"$key")
+		[ "$size" -eq 0 ] || [ "$size" != "$last" ] || break
+		last=$size
+	fi
+	[ "$waited" -lt "$key_wait" ] || die "no complete key at $key after $key_wait s (nothing signed)" \
+		"run it again; --key-wait <seconds> waits longer"
+	sleep 1
+	waited=$((waited + 1))
+done
+echo "key $key is there"
+kh=$(hexof "$(sed -n 2p "$key")")
+case $(echo "$kh" | cut -c1-4) in
+534c) ;;
+4564) die "$key is an Ed25519 key: vmchamp takes only minisign 2's SLH-DSA" "copy the SLH-DSA key (minisign 2: minisign -G)" ;;
+*) die "$key is no minisign secret key" "copy the secret key (minisign2.key), not the public one" ;;
+esac
+if [ "$(echo "$kh" | cut -c5-8)" = 0000 ]; then
+	# Not encrypted: the key ID follows sig alg, kdf alg, chk alg, salt,
+	# opslimit and memlimit (54 bytes). An encrypted key's ID is checked
+	# by the verification below.
+	kid=$(keyid "$(echo "$kh" | cut -c109-124)")
+	[ "$kid" = "$pubid" ] || die "$key is key $kid, the release key compiled in is $pubid" \
+		"copy the release key, or put this key's public key into internal/upgrade/release.go"
+fi
 # Asks for the key's password. minisign 2 writes SHA256SUMS.minisig2.
-minisign -S -s "$key" -m "$out/SHA256SUMS" -t "vmchamp $version"
-[ -f "$out/SHA256SUMS.minisig2" ] || die "no $out/SHA256SUMS.minisig2: is $key an SLH-DSA (minisign 2) key?"
+signed=0
+minisign -S -s "$key" -m "$out/SHA256SUMS" -t "vmchamp $version" || signed=$?
+drop_key
+echo "deleted the key $key"
+[ "$signed" -eq 0 ] || die "minisign could not sign (exit $signed)"
+[ -f "$out/SHA256SUMS.minisig2" ] || die "no $out/SHA256SUMS.minisig2: was it an SLH-DSA (minisign 2) key?"
 minisign -V -P "$pub" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig2" ||
 	die "the signature does not verify with the release key in internal/upgrade/release.go ($pubid)" \
-		"sign with that key (VMCHAMP_RELEASE_SECKEY), or put this key's public key in"
+		"sign with that key, or put this key's public key in"
 tools/changelog.sh notes "$tag" >"$out/NOTES.md"
 files=
 echo "release $tag in $out (notes: $out/NOTES.md, from CHANGELOG.md):"

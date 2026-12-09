@@ -6,12 +6,17 @@ package tools
 // downloaded or tagged outside it.
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // The real programs release.sh and its stubs use (fakes replace go,
@@ -20,10 +25,12 @@ var realTools = []string{
 	"sh", "git", "xz", "tar", "gzip", "sha256sum", "sed", "awk", "grep", "cut", "od",
 	"base64", "tr", "wc", "df", "mkdir", "rm", "mv", "chmod", "cat", "dirname",
 	"head", "tail", "uname", "du", "env", "date", "ls", "sort",
+	"id", "stat", "sleep", "rmdir", "cp",
 }
 
 type sandbox struct {
-	repo, bin string
+	// rt is XDG_RUNTIME_DIR, a folder on tmpfs.
+	repo, bin, rt string
 }
 
 func write(t *testing.T, path, content string, mode os.FileMode) {
@@ -44,7 +51,7 @@ func newSandbox(t *testing.T, leave ...string) *sandbox {
 		t.Skip("release.sh runs on Linux")
 	}
 	d := t.TempDir()
-	s := &sandbox{repo: filepath.Join(d, "repo"), bin: filepath.Join(d, "bin")}
+	s := &sandbox{repo: filepath.Join(d, "repo"), bin: filepath.Join(d, "bin"), rt: tmpfsDir(t)}
 	if err := os.MkdirAll(s.bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -79,13 +86,11 @@ outer:
 	write(t, filepath.Join(r, "tools/release.sh"), string(script), 0o755)
 	write(t, filepath.Join(r, "go.mod"), string(gomod), 0o644)
 	write(t, filepath.Join(r, "internal/upgrade/release.go"), string(relgo), 0o644)
-	write(t, filepath.Join(r, "tools/changelog.sh"), "#!/bin/sh\ncase $1 in count) echo 1 ;; release) echo 'test guard: past go on' >&2; exit 1 ;; esac\n", 0o755)
-	write(t, filepath.Join(r, "tools/vmassets.sh"), "#!/bin/sh\necho 'cache stub bundle'\n", 0o755)
-	write(t, filepath.Join(r, "tools/sources.sh"), "#!/bin/sh\necho 'stub sources'\n", 0o755)
-	write(t, filepath.Join(r, ".gitignore"), "build/\n", 0o644)
-	// An SLH-DSA secret key as far as the preflight reads it: "SL",
-	// encrypted ("Sc"), so its key ID is not compared.
-	write(t, filepath.Join(d, "home/.minisign/minisign2.key"), "untrusted comment: test\nU0xTYzAwMDAwMDAwMDAwMDAwMDA=\n", 0o600)
+	write(t, filepath.Join(r, "tools/changelog.sh"), "#!/bin/sh\ncase $1 in count) echo 1 ;; notes) echo \"## $2\" ;; release) echo 'test guard: past go on' >&2; exit 1 ;; esac\n", 0o755)
+	write(t, filepath.Join(r, "tools/vmassets.sh"), "#!/bin/sh\ncase $1 in get) mkdir -p internal/engine/vmassets && echo bundle >internal/engine/vmassets/vmassets-$3.tar.xz ;; *) echo 'cache stub bundle' ;; esac\n", 0o755)
+	write(t, filepath.Join(r, "tools/sources.sh"), "#!/bin/sh\ncase $1 in --check) echo 'stub sources' ;; *) echo sources >\"$2/vmchamp-$1-sources.tar.xz\" ;; esac\n", 0o755)
+	write(t, filepath.Join(r, "THIRD-PARTY-GO.txt"), "licences stub\n", 0o644)
+	write(t, filepath.Join(r, ".gitignore"), "build/\ninternal/engine/vmassets/*.tar.xz\n", 0o644)
 	// go: the version go.mod wants, unless FAKE_GO names another.
 	want := ""
 	for _, l := range strings.Split(string(gomod), "\n") {
@@ -95,8 +100,42 @@ outer:
 			want = "go" + v
 		}
 	}
-	s.fake("go", "#!/bin/sh\n[ \"$*\" = 'env GOVERSION' ] && echo \"${FAKE_GO:-"+want+"}\"\n")
-	s.fake("minisign", "#!/bin/sh\ncase $1 in -v) echo \"minisign ${FAKE_MINISIGN:-2.0.1}\" ;; *) echo 'fake minisign: no signing in tests' >&2; exit 1 ;; esac\n")
+	// go build -o <file> writes a fake binary.
+	s.fake("go", `#!/bin/sh
+if [ "$1" = build ]; then
+	while [ $# -gt 0 ]; do
+		[ "$1" != -o ] || echo binary >"$2"
+		shift
+	done
+	exit 0
+fi
+[ "$*" = 'env GOVERSION' ] && echo "${FAKE_GO:-`+want+`}"
+`)
+	// minisign -S copies the key it was given to $FAKE_SIGNED and writes
+	// a .minisig2; -V fails while the key is still there (it must be
+	// deleted right after signing) and with FAKE_VERIFY=fail.
+	s.fake("minisign", `#!/bin/sh
+case $1 in
+-v) echo "minisign ${FAKE_MINISIGN:-2.0.1}" ;;
+-S)
+	[ -n "${FAKE_SIGNED:-}" ] || { echo 'fake minisign: no signing in this test' >&2; exit 1; }
+	while [ $# -gt 0 ]; do
+		case $1 in -s) k=$2 ;; -m) m=$2 ;; esac
+		shift
+	done
+	cat "$k" >"$FAKE_SIGNED"
+	echo sig >"$m.minisig2"
+	;;
+-V)
+	if [ -e "$XDG_RUNTIME_DIR/vmchamp-release/minisign.key" ]; then
+		echo 'fake minisign: the key is still there at -V' >&2
+		exit 1
+	fi
+	[ "${FAKE_VERIFY:-}" != fail ] || { echo 'fake minisign: bad signature' >&2; exit 1; }
+	echo 'fake minisign: verified'
+	;;
+esac
+`)
 	// curl: -o <file> gets FAKE_CURL_BODY; else it fails (GitHub's latest).
 	s.fake("curl", `#!/bin/sh
 out=
@@ -125,7 +164,7 @@ func (s *sandbox) fake(name, content string) {
 func (s *sandbox) env(extra []string) []string {
 	home := filepath.Join(filepath.Dir(s.repo), "home")
 	return append([]string{
-		"PATH=" + s.bin, "HOME=" + home, "LC_ALL=C",
+		"PATH=" + s.bin, "HOME=" + home, "LC_ALL=C", "XDG_RUNTIME_DIR=" + s.rt,
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t",
 	}, extra...)
@@ -233,4 +272,346 @@ func TestReleaseInstallWrongSum(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(filepath.Dir(s.repo), "home/.cache/vmchamp-release/dl/minisign.tar.gz")); err == nil {
 		t.Error("the download with the wrong sum was kept")
 	}
+}
+
+// tmpfsDir: a new folder on tmpfs (the runtime folder or /dev/shm), as
+// release.sh wants for the key; the test is skipped without one.
+func tmpfsDir(t *testing.T) string {
+	t.Helper()
+	for _, base := range []string{os.Getenv("XDG_RUNTIME_DIR"), "/run/user/" + strconv.Itoa(os.Getuid()), "/dev/shm"} {
+		if base == "" || !onTmpfs(base) {
+			continue
+		}
+		d, err := os.MkdirTemp(base, "release-test-")
+		if err != nil {
+			continue
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(d) })
+		return d
+	}
+	t.Skip("no tmpfs folder here")
+	return ""
+}
+
+func onTmpfs(dir string) bool {
+	var st syscall.Statfs_t
+	return syscall.Statfs(dir, &st) == nil && st.Type == 0x01021994 // TMPFS_MAGIC
+}
+
+func (s *sandbox) git(t *testing.T, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = s.repo
+	cmd.Env = s.env(nil)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// syncBuf: release.sh's output while it runs.
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *syncBuf) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuf) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+// started: release.sh running in the background (stdin /dev/null).
+type started struct {
+	cmd  *exec.Cmd
+	out  *syncBuf
+	done chan error
+}
+
+func (s *sandbox) start(t *testing.T, extra []string, args ...string) *started {
+	t.Helper()
+	cmd := exec.Command(filepath.Join(s.repo, "tools/release.sh"), args...)
+	cmd.Dir = s.repo
+	cmd.Env = s.env(extra)
+	r := &started{cmd: cmd, out: &syncBuf{}, done: make(chan error, 1)}
+	cmd.Stdout, cmd.Stderr = r.out, r.out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { r.done <- cmd.Wait() }()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		r.done <- <-r.done
+	})
+	return r
+}
+
+// waitFor: until the output has want (or release.sh ended).
+func (r *started) waitFor(t *testing.T, want string) {
+	t.Helper()
+	for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if strings.Contains(r.out.String(), want) {
+			return
+		}
+		select {
+		case err := <-r.done:
+			r.done <- err
+			t.Fatalf("release.sh ended (%v) before %q:\n%s", err, want, r.out)
+		default:
+		}
+	}
+	t.Fatalf("no %q after 60 s:\n%s", want, r.out)
+}
+
+func (r *started) wait(t *testing.T) error {
+	t.Helper()
+	select {
+	case err := <-r.done:
+		r.done <- err
+		return err
+	case <-time.After(60 * time.Second):
+		t.Fatalf("release.sh still runs after 60 s:\n%s", r.out)
+		return nil
+	}
+}
+
+// An SLH-DSA secret key as far as release.sh reads it: "SL", encrypted
+// ("Sc"), so its key ID is not compared.
+const fakeKey = "untrusted comment: test\nU0xTYzAwMDAwMDAwMDAwMDAwMDA=\n"
+
+// releasable: a sandbox with HEAD tagged v9.9.9 (so no changelog commit
+// and no tag is made).
+func releasable(t *testing.T) *sandbox {
+	t.Helper()
+	s := newSandbox(t)
+	s.git(t, "tag", "v9.9.9")
+	return s
+}
+
+func (s *sandbox) keyPaths() (dir, key string) {
+	dir = filepath.Join(s.rt, "vmchamp-release")
+	return dir, filepath.Join(dir, "minisign.key")
+}
+
+func gone(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); err == nil {
+		t.Errorf("%s is still there", path)
+	}
+}
+
+func there(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); err != nil {
+		t.Errorf("%s was deleted: %v", path, err)
+	}
+}
+
+func TestReleaseWaitsForKeySignsDeletes(t *testing.T) {
+	s := releasable(t)
+	dir, key := s.keyPaths()
+	beside := filepath.Join(s.rt, "other")
+	write(t, beside, "x", 0o600)
+	signed := filepath.Join(t.TempDir(), "signed")
+	r := s.start(t, []string{"FAKE_SIGNED=" + signed}, "--yes")
+	r.waitFor(t, "waiting for the minisign key at "+key)
+	r.waitFor(t, "copy it now, e.g.: scp ~/.minisign/minisign2.key ")
+	fi, err := os.Stat(dir)
+	if err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("key folder: %v %v", fi, err)
+	}
+	// Still waiting a bit later: no key, no signature yet.
+	time.Sleep(1500 * time.Millisecond)
+	if strings.Contains(r.out.String(), "is there") {
+		t.Fatalf("went on without a key:\n%s", r.out)
+	}
+	write(t, key, fakeKey, 0o600)
+	if err := r.wait(t); err != nil {
+		t.Fatalf("release.sh: %v\n%s", err, r.out)
+	}
+	out := r.out.String()
+	t.Log(out)
+	for _, w := range []string{"key " + key + " is there", "deleted the key " + key, "fake minisign: verified", "release v9.9.9 in build/release/v9.9.9"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q", w)
+		}
+	}
+	if b, err := os.ReadFile(signed); err != nil || string(b) != fakeKey {
+		t.Errorf("minisign signed with %q (%v), want the key copied", b, err)
+	}
+	there(t, filepath.Join(s.repo, "build/release/v9.9.9/SHA256SUMS.minisig2"))
+	gone(t, key)
+	gone(t, dir)
+	there(t, beside)
+	there(t, s.rt)
+}
+
+// A key there before the run is taken at once.
+func TestReleaseKeyThereAlready(t *testing.T) {
+	s := releasable(t)
+	_, key := s.keyPaths()
+	write(t, key, fakeKey, 0o600)
+	out, err := s.run(t, []string{"FAKE_SIGNED=" + filepath.Join(t.TempDir(), "signed")}, "--yes")
+	t.Log(out)
+	if err != nil || strings.Contains(out, "waiting for") {
+		t.Fatalf("release.sh: %v", err)
+	}
+	gone(t, key)
+}
+
+// A failure after the key came and one before (the preflight) delete
+// it, and nothing else.
+func TestReleaseKeyDeletedOnFailure(t *testing.T) {
+	t.Run("verify", func(t *testing.T) {
+		s := releasable(t)
+		dir, key := s.keyPaths()
+		write(t, key, fakeKey, 0o600)
+		keep := filepath.Join(dir, "keep")
+		write(t, keep, "x", 0o600)
+		out, err := s.run(t, []string{"FAKE_SIGNED=" + filepath.Join(t.TempDir(), "signed"), "FAKE_VERIFY=fail"}, "--yes")
+		mustFail(t, out, err, "the signature does not verify")
+		gone(t, key)
+		there(t, keep)
+	})
+	t.Run("sign", func(t *testing.T) {
+		s := releasable(t)
+		_, key := s.keyPaths()
+		write(t, key, fakeKey, 0o600)
+		out, err := s.run(t, nil, "--yes") // no FAKE_SIGNED: -S fails
+		mustFail(t, out, err, "minisign could not sign")
+		gone(t, key)
+	})
+	t.Run("not a key", func(t *testing.T) {
+		s := releasable(t)
+		_, key := s.keyPaths()
+		write(t, key, "untrusted comment: text\naGVsbG8=\n", 0o600)
+		out, err := s.run(t, nil, "--yes")
+		mustFail(t, out, err, "is no minisign secret key")
+		gone(t, key)
+	})
+	t.Run("preflight", func(t *testing.T) {
+		s := releasable(t)
+		dir, key := s.keyPaths()
+		write(t, key, fakeKey, 0o600)
+		write(t, filepath.Join(s.repo, "untracked"), "x", 0o644)
+		out, err := s.run(t, nil, "--yes")
+		mustFail(t, out, err, "the tree has 1 changed or untracked files")
+		gone(t, key)
+		gone(t, dir)
+	})
+}
+
+// Ctrl+C (INT), TERM and HUP while it waits end it and delete what came.
+func TestReleaseKeyDeletedOnSignal(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			s := releasable(t)
+			dir, key := s.keyPaths()
+			r := s.start(t, []string{"FAKE_SIGNED=" + filepath.Join(t.TempDir(), "signed")}, "--yes")
+			r.waitFor(t, "waiting for the minisign key")
+			// An empty file is no complete key: it waits on.
+			write(t, key, "", 0o600)
+			keep := filepath.Join(dir, "keep")
+			write(t, keep, "x", 0o600)
+			time.Sleep(1200 * time.Millisecond)
+			if err := r.cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			err := r.wait(t)
+			t.Logf("release.sh: %v\n%s", err, r.out)
+			if err == nil {
+				t.Fatal("release.sh went through")
+			}
+			gone(t, key)
+			there(t, keep)
+		})
+	}
+}
+
+func TestReleaseKeyWaitTimeout(t *testing.T) {
+	s := releasable(t)
+	dir, key := s.keyPaths()
+	out, err := s.run(t, []string{"FAKE_SIGNED=" + filepath.Join(t.TempDir(), "signed")}, "--yes", "--key-wait", "2")
+	mustFail(t, out, err, "waiting for the minisign key at "+key+" (at most 2 s", "no complete key at "+key+" after 2 s (nothing signed)")
+	gone(t, dir)
+	out, err = s.run(t, nil, "--key-wait", "soon")
+	mustFail(t, out, err, "--key-wait takes seconds")
+}
+
+func TestReleaseKeyNotOnTmpfs(t *testing.T) {
+	s := releasable(t)
+	disk := t.TempDir()
+	if onTmpfs(disk) {
+		t.Skip("the temp folder is on tmpfs")
+	}
+	out, err := s.run(t, []string{"XDG_RUNTIME_DIR=" + disk}, "--yes", "--key-wait", "1")
+	mustFail(t, out, err, disk+"/vmchamp-release/minisign.key: not on tmpfs", "not in RAM (tmpfs): the signing key must not touch a disk")
+	gone(t, filepath.Join(disk, "vmchamp-release"))
+}
+
+// --dry-run neither waits, nor makes the folder, nor deletes a key.
+func TestReleaseKeyDryRun(t *testing.T) {
+	s := releasable(t)
+	dir, key := s.keyPaths()
+	out, err := s.run(t, nil, "--dry-run")
+	t.Log(out)
+	if err != nil || !strings.Contains(out, "key        "+key+" (tmpfs) · waited for before signing, deleted right after") || strings.Contains(out, "waiting for") {
+		t.Fatalf("--dry-run: %v", err)
+	}
+	gone(t, dir)
+	write(t, key, fakeKey, 0o600)
+	out, err = s.run(t, nil, "--dry-run")
+	if err != nil || !strings.Contains(out, "there now (a run deletes it on its exit)") {
+		t.Fatalf("--dry-run: %v\n%s", err, out)
+	}
+	there(t, key)
+}
+
+// The real minisign 2, where installed, with a throwaway key without
+// password made here (so its key ID is checked before signing too).
+func TestReleaseRealMinisign(t *testing.T) {
+	mpath, err := exec.LookPath("minisign")
+	if err != nil {
+		t.Skip("no minisign here")
+	}
+	if v, _ := exec.Command(mpath, "-v").Output(); !strings.HasPrefix(string(v), "minisign 2") {
+		t.Skipf("minisign %s is not 2", v)
+	}
+	s := newSandbox(t)
+	kd := t.TempDir()
+	gen := exec.Command(mpath, "-G", "-W", "-p", filepath.Join(kd, "k.pub"), "-s", filepath.Join(kd, "k.key"))
+	gen.Env = []string{"HOME=" + kd}
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("minisign -G: %v\n%s", err, out)
+	}
+	pub, err1 := os.ReadFile(filepath.Join(kd, "k.pub"))
+	sec, err2 := os.ReadFile(filepath.Join(kd, "k.key"))
+	if err1 != nil || err2 != nil {
+		t.Fatal(err1, err2)
+	}
+	write(t, filepath.Join(s.repo, "internal/upgrade/release.go"),
+		"package upgrade\n\nvar releaseKey = \""+strings.Split(string(pub), "\n")[1]+"\"\n", 0o644)
+	s.git(t, "commit", "-q", "-am", "test key")
+	s.git(t, "tag", "v9.9.9")
+	_ = os.Remove(filepath.Join(s.bin, "minisign"))
+	if err := os.Symlink(mpath, filepath.Join(s.bin, "minisign")); err != nil {
+		t.Fatal(err)
+	}
+	_, key := s.keyPaths()
+	r := s.start(t, nil, "--yes")
+	r.waitFor(t, "waiting for the minisign key")
+	write(t, key, string(sec), 0o600)
+	if err := r.wait(t); err != nil {
+		t.Fatalf("release.sh: %v\n%s", err, r.out)
+	}
+	t.Log(r.out)
+	if !strings.Contains(r.out.String(), "Signature and comment signature verified") {
+		t.Error("no verification")
+	}
+	gone(t, key)
 }
