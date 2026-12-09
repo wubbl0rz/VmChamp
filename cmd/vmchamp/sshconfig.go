@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -141,10 +143,12 @@ func withRootKey(h runcfg.SSHHost) (runcfg.SSHHost, error) {
 	return h, err
 }
 
-// execSSH replaces vmchamp with ssh into the machine, in /work (a scratch
-// machine stays in the home). -F uses only vmchamp's entry, so it works
-// without the Include in ~/.ssh/config.
-func execSSH(conf, alias string, scratch bool) error {
+// execSSH is the ssh session into the machine, in /work (a scratch machine
+// stays in the home). -F uses only vmchamp's entry, so it works without the
+// Include in ~/.ssh/config. Without after, ssh replaces vmchamp; with it,
+// ssh runs as a child, after runs when it ends, and vmchamp exits with
+// ssh's status (exitStatus).
+func execSSH(conf, alias string, scratch bool, after func()) error {
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
 		return err
@@ -154,8 +158,36 @@ func execSSH(conf, alias string, scratch bool) error {
 		cd = ""
 	}
 	argv, env := sshArgs(conf, alias, cd+`exec "$SHELL" -l`, ui.Theme(), os.Environ())
-	return syscall.Exec(ssh, argv, env)
+	if after == nil {
+		return syscall.Exec(ssh, argv, env)
+	}
+	// Ctrl+C and Ctrl+\ are the session's (ssh with a terminal gets them
+	// as keys anyway); main's context already catches SIGINT. Caught, not
+	// ignored: an ignored signal would stay ignored in ssh.
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGQUIT)
+	defer signal.Stop(quit)
+	cmd := exec.Command(ssh, argv[1:]...)
+	cmd.Env = env
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	err = cmd.Run()
+	after()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		code := ee.ExitCode()
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			code = 128 + int(ws.Signal())
+		}
+		return exitStatus(max(code, 1))
+	}
+	return err
 }
+
+// exitStatus is an error that only sets vmchamp's exit status (main):
+// the ssh session's, which said what went wrong itself.
+type exitStatus int
+
+func (e exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
 // sshArgs passes theme to the machine's shell via SendEnv for the prompt's
 // colors, and remembers it in the machine in the same ssh (no extra round

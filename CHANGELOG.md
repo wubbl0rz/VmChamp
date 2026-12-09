@@ -45,6 +45,16 @@ section after the version it tags).
   The notice of `vmchamp-copy` takes the same way now, so it also
   reaches you over ssh; `notify-send` is no longer used. Machines are
   replaced once at their next start (asked); /work and the home stay.
+- **A warning about `.git` entries a machine could have planted.** Without
+  the setting `clone` the machine can write the project's `.git`, and your
+  own git on the host runs hooks and programs its config names. `vmchamp
+  start` (before the session and when it ends), `vmchamp stop` and turning
+  `clone` on now scan `.git` (config, config.worktree, included files,
+  submodules, hooks but `*.sample`, `info/attributes`) and warn of entries
+  that are new or changed since the last scan: file, key and the start of
+  the value. The first scan lists all it finds, once. For this start runs
+  ssh as a child instead of handing over to it (same exit status).
+  `vmchamp unattended status` has the field `git_risky`.
 
 ### Changed
 

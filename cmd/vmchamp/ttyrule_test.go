@@ -30,8 +30,11 @@ func fakeSession(t *testing.T) *[]string {
 	t.Helper()
 	var aliases []string
 	old := sessionExec
-	sessionExec = func(conf, alias string, scratch bool) error {
+	sessionExec = func(conf, alias string, scratch bool, after func()) error {
 		aliases = append(aliases, alias)
+		if after != nil {
+			after() // the session ended
+		}
 		return nil
 	}
 	t.Cleanup(func() { sessionExec = old })

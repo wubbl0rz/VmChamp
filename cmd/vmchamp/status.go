@@ -129,8 +129,9 @@ type netReport struct {
 func (r *statusReport) gather() error {
 	ctx, p, s := r.ctx, r.p, r.s
 	if s != nil && p.Dir != "" && !s.Clone {
-		// As start says it, but without saving the record: status writes nothing.
-		r.git = goAt(quickTimeout, func() string { msg, _, _ := gitNews(ctx, p); return msg })
+		// As start and stop warn of it, but without saving the record:
+		// status writes nothing.
+		r.git = goAt(quickTimeout, func() string { return gitPending(ctx, p) })
 	}
 	_, _, m, err := statusMachine(ctx, p, s)
 	r.downEP, r.engineDown = engine.DownEndpoint(err)
@@ -393,7 +394,7 @@ func (r *statusReport) sections() []check.Section {
 	if r.git != nil {
 		if msg, _ := r.git.wait(); msg != "" {
 			sections = append(sections, check.Section{Title: "git", Items: []check.Item{{
-				Status: check.Warn, Label: ".git", Detail: msg, Hint: gitNewsHint(p),
+				Status: check.Warn, Label: ".git", Detail: msg, Hint: gitPendingHint(p),
 			}}})
 		}
 	}

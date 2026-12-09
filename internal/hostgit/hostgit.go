@@ -12,7 +12,8 @@
 // includes, another work tree, URL rewrites).
 //
 // The user's own git on the host is not vmchamp's to guard: it runs
-// hooks a machine wrote. Setting clone is the safe mode
+// hooks a machine wrote. vmchamp warns when such entries are new or
+// changed (Scan, Diff); setting clone is the safe mode
 // (docs/dev/host-trust.md).
 package hostgit
 

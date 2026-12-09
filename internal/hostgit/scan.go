@@ -1,0 +1,523 @@
+package hostgit
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+)
+
+// A mounted project's .git is the machine's to write, and the user's own
+// git on the host runs what is there: hooks, and programs its config
+// names. Scan lists those entries so that vmchamp can say when they are
+// new or changed (Diff): a program in the machine may have planted them.
+
+// Entry is one thing in a project's .git that makes git on the host run
+// a program (or read config the scan cannot follow).
+type Entry struct {
+	// File is where, relative to the project dir, with "/": ".git/config",
+	// ".git/hooks/post-checkout".
+	File string
+	// Key is the config key as git names it (section and name lowercase);
+	// "" for a file that is an entry itself (a hook, info/attributes).
+	Key string
+	// Value is the key's value (values, joined with "; ", if it has more),
+	// or "-> TARGET" for a link that leads out of the project. Only for
+	// showing (cut and cleaned): never stored.
+	Value string
+	// Hash is a short hash of the value or of the file's content and mode.
+	Hash string
+}
+
+// ID tells an entry apart from the others of a scan.
+func (e Entry) ID() string { return e.File + "\x00" + e.Key }
+
+// Name is the entry without its value: ".git/config core.pager".
+func (e Entry) Name() string {
+	if e.Key == "" {
+		return e.File
+	}
+	return e.File + " " + e.Key
+}
+
+// Scan lists the entries in the .git of the project at dir that make git
+// on the host run programs: config keys (in config, config.worktree, the
+// files they include, the submodules' and linked work trees'), hooks (all
+// but *.sample, also in the hooks dir core.hooksPath names in the
+// project), info/attributes. It runs nothing of the repo's: config files
+// are read with git config --file --no-includes; includes are followed by
+// Scan, only inside the project. Anything that leads out of the project
+// (.git as a gitdir file or link, an include, a link) is an entry itself.
+// None when dir has no .git.
+func Scan(ctx context.Context, dir string) ([]Entry, error) {
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	s := &scan{ctx: ctx, dir: dir, root: root, done: map[string]bool{}}
+	dotgit := filepath.Join(root, ".git")
+	fi, err := os.Lstat(dotgit)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case fi.IsDir():
+		err = s.gitDir(dotgit)
+	case fi.Mode()&fs.ModeSymlink != 0:
+		to, _ := os.Readlink(dotgit)
+		err = s.linkedGitDir(dotgit, to, "link")
+	case fi.Mode().IsRegular():
+		b, rerr := readSmall(dotgit)
+		if rerr != nil {
+			return nil, rerr
+		}
+		to, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir:")
+		if !ok {
+			return nil, nil // no repo git knows
+		}
+		err = s.linkedGitDir(dotgit, strings.TrimSpace(to), "gitdir")
+	}
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(s.out, func(a, b Entry) int { return strings.Compare(a.ID(), b.ID()) })
+	return slices.CompactFunc(s.out, func(a, b Entry) bool { return a.ID() == b.ID() }), nil
+}
+
+type scan struct {
+	ctx       context.Context
+	dir, root string // as given, and its real path
+	done      map[string]bool
+	out       []Entry
+}
+
+// rel is path for an Entry: relative to the project, with "/".
+func (s *scan) rel(path string) string {
+	if r, err := filepath.Rel(s.root, path); err == nil && r != ".." && !strings.HasPrefix(r, "../") {
+		return filepath.ToSlash(r)
+	}
+	return path
+}
+
+// inside resolves path (relative to base) and tells whether it is in the
+// project: what it leads to, following every link.
+func (s *scan) inside(base, path string) (string, bool) {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(base, path)
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		// Not there (yet): inside if its path is; the next scan reads it.
+		real = filepath.Clean(path)
+	}
+	return real, real == s.root || strings.HasPrefix(real, s.root+string(filepath.Separator))
+}
+
+func (s *scan) add(file, key, value, hashOf string) {
+	s.out = append(s.out, Entry{File: s.rel(file), Key: key, Value: value, Hash: shortHash(hashOf)})
+}
+
+// linkedGitDir is .git as a gitdir file or link: followed only into the
+// project.
+func (s *scan) linkedGitDir(dotgit, to, key string) error {
+	real, in := s.inside(s.root, to)
+	if !in {
+		s.add(dotgit, key, "-> "+to, key+" "+to)
+		return nil
+	}
+	return s.gitDir(real)
+}
+
+// gitDir scans a git dir: its config, hooks, attributes, the common dir of
+// a linked work tree, the submodules' git dirs and linked work trees'
+// config.worktree.
+func (s *scan) gitDir(gd string) error {
+	if s.done["gitdir "+gd] {
+		return nil
+	}
+	s.done["gitdir "+gd] = true
+	if b, err := readSmall(filepath.Join(gd, "commondir")); err == nil {
+		to := strings.TrimSpace(string(b))
+		if real, in := s.inside(gd, to); in {
+			if err := s.gitDir(real); err != nil {
+				return err
+			}
+		} else {
+			s.add(filepath.Join(gd, "commondir"), "commondir", "-> "+to, to)
+		}
+	}
+	for _, f := range []string{"config", "config.worktree"} {
+		if err := s.config(filepath.Join(gd, f), gd, 0); err != nil {
+			return err
+		}
+	}
+	if err := s.hooks(filepath.Join(gd, "hooks")); err != nil {
+		return err
+	}
+	attr := filepath.Join(gd, "info", "attributes")
+	if h := fileSum(attr); h != "" {
+		s.add(attr, "", "", h)
+	}
+	if ents, err := os.ReadDir(filepath.Join(gd, "worktrees")); err == nil {
+		for _, e := range ents {
+			if e.IsDir() {
+				wt := filepath.Join(gd, "worktrees", e.Name())
+				if err := s.config(filepath.Join(wt, "config.worktree"), gd, 0); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return s.modules(filepath.Join(gd, "modules"), 0)
+}
+
+// modules finds the submodules' git dirs below dir (a dir with HEAD;
+// nested names are paths), links not followed.
+func (s *scan) modules(dir string, depth int) error {
+	if depth > 16 {
+		return nil
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	for _, e := range ents {
+		if !e.IsDir() { // links too: ReadDir does not follow them
+			continue
+		}
+		sub := filepath.Join(dir, e.Name())
+		if fi, err := os.Lstat(filepath.Join(sub, "HEAD")); err == nil && !fi.IsDir() {
+			if err := s.gitDir(sub); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := s.modules(sub, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// config reads the config file at path, and the files it includes that
+// are in the project; gd is the git dir, for core.hooksPath.
+func (s *scan) config(path, gd string, depth int) error {
+	if depth > 10 { // as git
+		return nil
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil // none: git reads none
+	}
+	real := path
+	if fi.Mode()&fs.ModeSymlink != 0 {
+		to, _ := os.Readlink(path)
+		var in bool
+		if real, in = s.inside(filepath.Dir(path), to); !in {
+			s.add(path, "", "-> "+to, "link "+to)
+			return nil
+		}
+	}
+	if s.done["config "+real] {
+		return nil
+	}
+	s.done["config "+real] = true
+	if fi, err := os.Stat(real); err != nil {
+		return nil
+	} else if !fi.Mode().IsRegular() {
+		// A fifo would hang git config, and the user's git with it.
+		s.add(path, "", fi.Mode().String(), fi.Mode().String())
+		return nil
+	}
+	kv, err := readConfig(s.ctx, real)
+	if err != nil {
+		return err
+	}
+	vals := map[string][]string{}
+	var keys []string
+	for _, p := range kv {
+		key, value := p[0], p[1]
+		if inc, ok := includeKey(key); ok {
+			if inc && value != "" {
+				if err := s.include(path, key, value, gd, depth); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if !Risky(key, value) {
+			continue
+		}
+		if vals[key] == nil {
+			keys = append(keys, key)
+		}
+		vals[key] = append(vals[key], value)
+		if key == "core.hookspath" {
+			s.hooksPath(value, gd)
+		}
+	}
+	for _, k := range keys {
+		v := strings.Join(vals[k], "; ")
+		s.add(path, k, v, strings.Join(vals[k], "\x00"))
+	}
+	return nil
+}
+
+// include follows include.path / includeIf.*.path (whatever its
+// condition) into the project; one that leads out of it is an entry.
+func (s *scan) include(from, key, value, gd string, depth int) error {
+	to := value
+	if rest, ok := strings.CutPrefix(to, "~/"); ok {
+		home, _ := os.UserHomeDir()
+		to = filepath.Join(home, rest)
+	}
+	real, in := s.inside(filepath.Dir(from), to)
+	if !in || strings.HasPrefix(value, "~") && !strings.HasPrefix(value, "~/") || strings.HasPrefix(value, "%(") {
+		s.add(from, key, value, value)
+		return nil
+	}
+	return s.config(real, gd, depth+1)
+}
+
+// hooksPath scans the hooks dir core.hooksPath names, if in the project
+// (relative to the work tree, which is the project's for its own .git).
+func (s *scan) hooksPath(value, gd string) {
+	if gd != filepath.Join(s.root, ".git") {
+		return
+	}
+	if rest, ok := strings.CutPrefix(value, "~/"); ok {
+		home, _ := os.UserHomeDir()
+		value = filepath.Join(home, rest)
+	}
+	if real, in := s.inside(s.root, value); in && real != filepath.Join(gd, "hooks") {
+		s.hooks(real)
+	}
+}
+
+// hooks adds each entry of the hooks dir but the *.sample ones (git runs
+// only executable files, but a chmod is all it takes); a hooks dir that
+// is a link is an entry itself.
+func (s *scan) hooks(dir string) error {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return nil
+	}
+	if fi.Mode()&fs.ModeSymlink != 0 {
+		to, _ := os.Readlink(dir)
+		s.add(dir, "", "-> "+to, "link "+to)
+		return nil
+	}
+	if !fi.IsDir() || s.done["hooks "+dir] {
+		return nil
+	}
+	s.done["hooks "+dir] = true
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range ents {
+		if strings.HasSuffix(e.Name(), ".sample") {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if h := fileSum(p); h != "" {
+			s.add(p, "", "", h)
+		}
+	}
+	return nil
+}
+
+// includeKey tells include.path and includeIf.COND.path (inc) from other
+// include keys (ok, not inc: nothing git reads).
+func includeKey(key string) (inc, ok bool) {
+	sec, _, _ := strings.Cut(key, ".")
+	if sec != "include" && sec != "includeif" {
+		return false, false
+	}
+	return strings.HasSuffix(key, ".path"), true
+}
+
+// Risky tells whether git runs a program by key (as git config --list
+// names it) with value, or goes elsewhere for one.
+func Risky(key, value string) bool {
+	sec, rest, _ := strings.Cut(key, ".")
+	sub, name := "", rest
+	if i := strings.LastIndex(rest, "."); i >= 0 {
+		sub, name = rest[:i], rest[i+1:]
+	}
+	off := func() bool { // a plain switch, no program
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "", "true", "false", "yes", "no", "on", "off", "1", "0":
+			return true
+		}
+		return false
+	}
+	switch sec {
+	case "core":
+		switch name {
+		case "fsmonitor":
+			return sub == "" && !off()
+		case "hookspath", "pager", "editor", "sshcommand", "askpass", "gitproxy", "alternaterefscommand", "worktree":
+			return sub == ""
+		}
+	case "gpg":
+		return name == "program" || sub != "" && (name == "program" || name == "defaultkeycommand")
+	case "filter":
+		return sub != ""
+	case "diff":
+		return sub != "" && (name == "textconv" || name == "command") || sub == "" && name == "external"
+	case "merge":
+		return sub != "" && name == "driver"
+	case "credential":
+		return name == "helper" && value != ""
+	case "url":
+		return sub != "" && (name == "insteadof" || name == "pushinsteadof")
+	case "sequence":
+		return sub == "" && name == "editor"
+	case "pager":
+		return sub == "" && !off()
+	case "alias":
+		return strings.HasPrefix(strings.TrimSpace(value), "!")
+	case "remote":
+		return sub != "" && (name == "uploadpack" || name == "receivepack")
+	case "protocol":
+		return (sub == "" || sub == "ext") && name == "allow" && strings.TrimSpace(value) != "never"
+	}
+	return false
+}
+
+// readConfig is the key/value pairs of the config file at path, in order,
+// as git reads it (git config --file: nothing in it runs, its includes
+// are not read).
+func readConfig(ctx context.Context, path string) ([][2]string, error) {
+	cmd := exec.CommandContext(ctx, "git", "config", "--file", path, "--no-includes", "--null", "--list")
+	cmd.Dir = "/" // no repo around it to discover
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git config --file %s: %s", path, strings.TrimSpace(stderr.String()+" "+err.Error()))
+	}
+	var kv [][2]string
+	for _, e := range strings.Split(string(out), "\x00") {
+		if e == "" {
+			continue
+		}
+		k, v, _ := strings.Cut(e, "\n")
+		kv = append(kv, [2]string{k, v})
+	}
+	return kv, nil
+}
+
+// fileSum is what tells the file at path: its kind and mode, and the
+// content of a regular file or a link's target; "" if there is none.
+// Nothing is followed.
+func fileSum(path string) string {
+	fi, err := os.Lstat(path)
+	switch {
+	case err != nil:
+		return ""
+	case fi.Mode()&fs.ModeSymlink != 0:
+		to, _ := os.Readlink(path)
+		return "link " + to
+	case !fi.Mode().IsRegular():
+		return fi.Mode().String()
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return fi.Mode().String() + " unreadable"
+	}
+	defer f.Close()
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00", fi.Mode())
+	io.Copy(h, io.LimitReader(f, 16<<20))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func shortHash(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:6])
+}
+
+// readSmall reads a small file without following a link at its end.
+func readSmall(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, 4096))
+}
+
+// Change is an entry Diff found new or changed.
+type Change struct {
+	Entry
+	New bool // else changed
+}
+
+// Diff is what of cur is new or changed against prev (ID to hash, as
+// LoadSeen reads it). Removed entries are no change.
+func Diff(prev map[string]string, cur []Entry) []Change {
+	var ch []Change
+	for _, e := range cur {
+		h, ok := prev[e.ID()]
+		if !ok || h != e.Hash {
+			ch = append(ch, Change{Entry: e, New: !ok})
+		}
+	}
+	return ch
+}
+
+type seenEntry struct {
+	File string `json:"file"`
+	Key  string `json:"key,omitempty"`
+	Hash string `json:"hash"`
+}
+
+// LoadSeen reads a record SeenData made: ID to hash; ok false when there
+// is none or it does not parse (then all is new).
+func LoadSeen(path string) (map[string]string, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	var es []seenEntry
+	if json.Unmarshal(b, &es) != nil {
+		return nil, false
+	}
+	m := map[string]string{}
+	for _, e := range es {
+		m[Entry{File: e.File, Key: e.Key}.ID()] = e.Hash
+	}
+	return m, true
+}
+
+// SeenData is the record of cur: names and hashes, no values.
+func SeenData(cur []Entry) []byte {
+	es := []seenEntry{}
+	for _, e := range cur {
+		es = append(es, seenEntry{File: e.File, Key: e.Key, Hash: e.Hash})
+	}
+	b, _ := json.MarshalIndent(es, "", "  ")
+	return append(b, '\n')
+}
+
+// SameSeen tells whether the record prev holds just cur.
+func SameSeen(prev map[string]string, cur []Entry) bool {
+	if len(prev) != len(cur) {
+		return false
+	}
+	return len(Diff(prev, cur)) == 0
+}

@@ -78,6 +78,10 @@ type unattendedState struct {
 		Config  string   `json:"config"`         // the entry, written by start
 	} `json:"ssh"`
 	Paths map[string]string `json:"paths"` // on the host, there or not (yet)
+	// GitRisky: the entries in the project's .git that make git on the host
+	// run a program ("FILE KEY" for config, "FILE" for a hook), as start and
+	// stop check them; without clone the machine can write them.
+	GitRisky []string `json:"git_risky"`
 }
 
 type newerState struct {
@@ -135,6 +139,7 @@ func unattendedStatus(ctx context.Context, args []string) error {
 			Hint:    check.DownHint(downEP, mErr),
 		}
 	}
+	st.GitRisky = gitEntryNames(ctx, p)
 	if m != nil {
 		if ns, ok := netdState(ctx, m); ok && ns.Timed() {
 			st.NetworkTimed = &timedState{Mode: ns.Mode, Until: ns.Until.Format(time.RFC3339), Then: ns.After}
@@ -153,7 +158,7 @@ func unattendedStatus(ctx context.Context, args []string) error {
 
 func stateOf(p *project.Project, home string, s *settings.Settings, m *engine.Machine) (*unattendedState, error) {
 	st := &unattendedState{Name: p.Name, Machine: p.VM(), Dir: p.Dir, Scratch: p.Dir == "", Settings: s != nil,
-		State: "none", Outdated: []string{}, Resize: []string{}, Paths: map[string]string{}}
+		State: "none", Outdated: []string{}, Resize: []string{}, Paths: map[string]string{}, GitRisky: []string{}}
 	if s != nil {
 		h := settings.DetectHost()
 		s.Fit(h)

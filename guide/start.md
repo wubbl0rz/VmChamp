@@ -88,6 +88,13 @@ Once ssh answers, start checks that the machine cannot reach the LAN or host in
 modes `internet` and `filtered`, and nothing at all in `closed`. A machine that
 does is stopped. Then it checks the host helper and the clone of `/work`.
 
+Without [clone](setup.md#clone), before the session and again when it ends,
+start warns of entries in the project's `.git` that would make git on the host
+run a program (hooks, `core.pager`, filters, ...) and are new or changed since
+the last check: the machine could have written them. `vmchamp stop` checks
+too. For the session's end start waits for ssh instead of handing over to it;
+its exit status is ssh's.
+
 ### ssh from the host
 
 `ssh NAME.vmchamp` logs in as start does and runs commands:

@@ -203,6 +203,15 @@ adds the remote `vmchamp` and pushes the current branch's commits. Get the
 machine's work with [`vmchamp pull`](pull.md); send yours with
 `git push vmchamp`. `vmchamp rm` pulls first.
 
+Without clone the machine can write the whole project, `.git` too: hooks
+and config (`core.pager`, `core.fsmonitor`, filters, aliases with `!`, ...)
+that your own git on the host would run. vmchamp scans `.git` at start,
+when the session ends, at stop and when clone is turned on, and warns of
+such entries that are new or changed since the last scan (the first scan
+lists all it finds). Turning clone on later keeps what the machine wrote
+before: check `.git` (`git config --local --list`, `.git/hooks`) or clone
+the project anew.
+
 ### Mirrors
 
 In mode filtered, packages need the mirror group of the machine's Linux.

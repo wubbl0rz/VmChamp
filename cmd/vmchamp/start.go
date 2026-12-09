@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
@@ -162,7 +163,9 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	// Released before the ssh session too (connect).
+	st.unlock = sync.OnceFunc(unlock)
+	defer st.unlock()
 	if err := st.findMachine(); err != nil {
 		return err
 	}
@@ -203,6 +206,7 @@ type starter struct {
 	ec          *engineConn
 	baseUnlock  func()
 	closeEngine func()
+	unlock      func() // the machine lock's, once
 
 	rp          recreatePlan // --recreate's
 	fresh       string       // the ID of the image this start built, if it did
@@ -233,11 +237,6 @@ func startSettings(ctx context.Context, p *project.Project) (*settings.Settings,
 	}
 	if err := checkMountable(p, s.Clone); err != nil {
 		return nil, err
-	}
-	if p.Dir != "" && !s.Clone {
-		// The machine can write .git: warn about new things in it that
-		// the host's git would run.
-		warnGitNews(ctx, os.Stderr, p)
 	}
 	return s, nil
 }
@@ -615,6 +614,10 @@ func (st *starter) connect() error {
 	}
 
 	task.Stop()
+	// What the machine may have written to .git so far, before the user is
+	// back at a shell; and the record the session's end compares with.
+	mounts := gitMounts(p, m)
+	gitCheck(ctx, os.Stderr, p, mounts)
 	if recreate {
 		fmt.Println(st.rp.result(p.Name))
 	}
@@ -622,7 +625,15 @@ func (st *starter) connect() error {
 	if detach {
 		return nil
 	}
-	return sessionExec(conf, runcfg.Alias(p.Name), p.Dir == "")
+	var after func()
+	if mounts {
+		// ssh then runs as a child: the check comes as the session ends,
+		// before the user's own git can run anything.
+		after = func() { gitCheck(context.WithoutCancel(ctx), os.Stderr, p, true) }
+	}
+	// Another start, stop or the bridge need not wait for the session.
+	st.unlock()
+	return sessionExec(conf, runcfg.Alias(p.Name), p.Dir == "", after)
 }
 
 // setupMachine runs plan.Setup in the running machine m; start does this
