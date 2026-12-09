@@ -123,6 +123,13 @@ section after the version it tags).
   whose tmpfs alone gets the repo key, removed on every exit. Tests sign
   with Go (`internal/minisign`). New flags: `--sig-wait`, `--no-repo`,
   `--test`; gone: `--install-tools`, `--key-wait`, `--sources-only`.
+  Two builds of one tag give the same SHA256SUMS. QEMU's configure runs
+  without network (`--disable-download`; wheel and pip from Alpine, so
+  nothing comes from PyPI any more); a built bundle that differs from the
+  record shows the VERSIONS diff and how to record a new one.
+- `tools/upkeep.sh --only release` (also in a full run) watches the
+  release Dockerfile's pins: Go, nfpm, the Debian and Arch images, the
+  `# syntax=` line; a newer one is NEW once 7 days old.
 
 ## v0.1.0-beta.1 — 2026-12-08
 
