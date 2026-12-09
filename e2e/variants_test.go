@@ -105,7 +105,8 @@ func TestTwoEngines(t *testing.T) {
 	containerBackend(t, "podman")
 	m := newMachine(t, machineOpts{backend: "podman", distro: plan.Debian, role: "two"})
 	m.start(t, buildTimeout)
-	if s, text := m.savedSettings(t); s.Engine != "podman" || s.EngineHost != cfg.podmanURL {
+	engine, text := m.savedSetting(t, "engine")
+	if host, _ := m.savedSetting(t, "engine_host"); engine != "podman" || host != cfg.podmanURL {
 		t.Fatalf("settings do not record the engine (want podman at %s):\n%s", cfg.podmanURL, indent(text))
 	}
 	docker := []string{"DOCKER_HOST=" + cfg.dockerURL}

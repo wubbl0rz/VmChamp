@@ -117,8 +117,8 @@ func networkTimed(t *testing.T, m *machine, expiry bool) {
 	}
 	setting := func(t *testing.T, want string) {
 		t.Helper()
-		if s, text := m.savedSettings(t); s.Network != want {
-			t.Errorf("the setting: network %q, want %q:\n%s", s.Network, want, text)
+		if got, text := m.savedSetting(t, "network"); got != want {
+			t.Errorf("the setting: network %q, want %q:\n%s", got, want, text)
 		}
 	}
 	userPrompt := func(t *testing.T) string {

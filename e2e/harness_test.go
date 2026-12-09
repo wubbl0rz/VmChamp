@@ -180,19 +180,16 @@ func (m *machine) setSetting(t testing.TB, key, value string) {
 	}
 }
 
-// savedSettings is m's settings file as vmchamp parses it, and its text
-// for messages.
-func (m *machine) savedSettings(t testing.TB) (*settings.Settings, string) {
+// savedSetting is key's value in m's settings file (settings.Peek: a vm
+// backend does not load in a test binary without QEMU), and the file's
+// text for messages.
+func (m *machine) savedSetting(t testing.TB, key string) (string, string) {
 	t.Helper()
 	b, err := os.ReadFile(m.settingsFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := settings.Parse(b)
-	if err != nil {
-		t.Fatalf("settings: %v\n%s", err, b)
-	}
-	return s, string(b)
+	return settings.Peek(b, key), string(b)
 }
 
 // Files of the machine on the host.
