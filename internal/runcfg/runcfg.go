@@ -206,6 +206,11 @@ func (h SSHHost) Check() error {
 	if h.KnownHostsFile == "" {
 		return errors.New("no known_hosts file for the machine's host key")
 	}
+	// A newline would end the ProxyCommand line and start options of its
+	// own (an env var or the executable's path in it).
+	if strings.ContainsFunc(h.ProxyCommand, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return fmt.Errorf("the ssh ProxyCommand %q has a control char: ssh's config cannot hold it (a newline in vmchamp's path, an XDG_* dir or the engine's host?)", h.ProxyCommand)
+	}
 	for _, p := range []string{h.IdentityFile, h.RootIdentityFile, h.KnownHostsFile} {
 		bad := strings.ContainsAny(p, "\"\\") || strings.Contains(p, "${")
 		for _, r := range p {
