@@ -225,10 +225,10 @@ func setup(ctx context.Context, args []string) error {
 		why, rs = diff(m)
 	}
 	if pairs == nil { // the form's save said "settings saved" already
-		fmt.Printf("%s  %s applies the settings\n", ui.Bold(p.Name), ui.Cyan(appliesBy(m, why, rs)))
+		fmt.Printf("%s  %s applies the settings\n", ui.Bold(p.Name), ui.Cyan(appliesBy(m, why, rs, hereOpt(p))))
 		return nil
 	}
-	fmt.Printf("%s  settings saved %s %s applies them\n", ui.Bold(p.Name), ui.Dim("·"), ui.Cyan(appliesBy(m, why, rs)))
+	fmt.Printf("%s  settings saved %s %s applies them\n", ui.Bold(p.Name), ui.Dim("·"), ui.Cyan(appliesBy(m, why, rs, hereOpt(p))))
 	return nil
 }
 

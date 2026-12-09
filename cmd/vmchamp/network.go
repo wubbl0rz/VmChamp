@@ -248,7 +248,7 @@ func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.S
 	if running && own != mode {
 		if ok, why := engine.LiveNetwork(m, mode); !ok {
 			fmt.Fprintln(o.w, networkSavedText(p.Name, own, mode, ""))
-			ui.Problem(ui.Problems(o.w), ui.KindHint, "not at once: "+why, "vmchamp stop && vmchamp start")
+			ui.Problem(ui.Problems(o.w), ui.KindHint, "not at once: "+why, restartCmd(hereOpt(p)))
 			return nil
 		}
 	}
@@ -291,17 +291,17 @@ func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.S
 // networkFor switches the running machine to mode for dur; the setting stays.
 func networkFor(ctx context.Context, p *project.Project, s *settings.Settings, m *engine.Machine, mode string, dur time.Duration) error {
 	if mode == engine.NetClosed {
-		return fmt.Errorf("--for: network closed has no network card or netd, a running machine cannot switch to it; %s saves it, then vmchamp stop && vmchamp start", setupCommand(p))
+		return fmt.Errorf("--for: network closed has no network card or netd, a running machine cannot switch to it; %s saves it, then %s", setupCommand(p), restartCmd(hereOpt(p)))
 	}
 	if err := backendHas(s, mode); err != nil {
 		return err
 	}
 	if m == nil || !m.Running() {
-		return fmt.Errorf("%s does not run: --for switches a running machine for a while (vmchamp start first); without --for, vmchamp network %s saves it for the next start", p.Name, mode)
+		return fmt.Errorf("%s does not run: --for switches a running machine for a while (vmchamp start%s first); without --for, vmchamp network%s %s saves it for the next start", p.Name, hereOpt(p), hereOpt(p), mode)
 	}
 	own := m.Labels[engine.SettingLabel("network")]
 	if mode == own {
-		return fmt.Errorf("%s is in network %s already, its own mode (vmchamp network %s ends a timed switch at once)", p.Name, own, own)
+		return fmt.Errorf("%s is in network %s already, its own mode (vmchamp network%s %s ends a timed switch at once)", p.Name, own, hereOpt(p), own)
 	}
 	if ok, why := engine.LiveNetwork(m, mode); !ok {
 		hint := ""

@@ -65,7 +65,7 @@ func egressResult(name string, code int, out string, err error) (leak bool, _ er
 	case code == 1:
 		return true, fmt.Errorf("%s reaches the network directly (%s): not isolated, stopped", name, oneLine(out))
 	case code == 2:
-		return false, fmt.Errorf("cannot check that %s is isolated (%s): it lacks a tool of the base, %s replaces it", name, oneLine(out), ui.Cyan("vmchamp stop && vmchamp start --recreate"))
+		return false, fmt.Errorf("cannot check that %s is isolated (%s): it lacks a tool of the base, %s replaces it", name, oneLine(out), ui.Cyan(restartCmd(machineOpt(name))+" --recreate"))
 	}
 	return false, fmt.Errorf("checking that %s is isolated failed (exit %d): %s", name, code, oneLine(out))
 }
@@ -196,7 +196,7 @@ func noLANResult(name string, code int, out string, hits int, err error) (leak b
 	case code == 0:
 		return false, nil
 	case code == 2:
-		return false, fmt.Errorf("cannot check that %s keeps out of the LAN (%s): it lacks a tool of the base, %s replaces it", name, oneLine(out), ui.Cyan("vmchamp stop && vmchamp start --recreate"))
+		return false, fmt.Errorf("cannot check that %s keeps out of the LAN (%s): it lacks a tool of the base, %s replaces it", name, oneLine(out), ui.Cyan(restartCmd(machineOpt(name))+" --recreate"))
 	}
 	return false, fmt.Errorf("checking that %s keeps out of the LAN failed (exit %d): %s", name, code, oneLine(out))
 }

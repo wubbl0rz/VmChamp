@@ -80,7 +80,7 @@ func featuresChange(ctx context.Context, sub, machine string, names []string) er
 		}
 	}
 	m, _ := ownVM(ctx, p, io.Discard)
-	fmt.Fprintf(os.Stdout, "the next start applies them %s %s\n", ui.Dim("·"), ui.Cyan(appliesBy(m, []string{"features"}, resize{})))
+	fmt.Fprintf(os.Stdout, "the next start applies them %s %s\n", ui.Dim("·"), ui.Cyan(appliesBy(m, []string{"features"}, resize{}, hereOpt(p))))
 	return nil
 }
 

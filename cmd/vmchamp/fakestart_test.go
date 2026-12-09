@@ -378,7 +378,7 @@ func TestNetworkAndStatusSay(t *testing.T) {
 		return netd.ModeState{Mode: engine.NetAll, Until: time.Now().Add(10 * time.Minute), After: engine.NetInternet}, true
 	}
 	out = e.run(t, status, "-m", e.p.Dir)
-	wantSaid(t, "status", out, "· vmchamp network internet ends it")
+	wantSaid(t, "status", out, "· vmchamp network -m "+shellWord(e.p.Dir)+" internet ends it")
 }
 
 // The bridge restarts a container's dead netd and says so.

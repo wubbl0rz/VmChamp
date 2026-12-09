@@ -99,6 +99,20 @@ func projectOpt(p *project.Project) string {
 	return machineOpt(cmp.Or(p.Dir, p.Name))
 }
 
+// hereOpt is "" for the project of the current directory, else
+// projectOpt: a hint's command works from anywhere.
+func hereOpt(p *project.Project) string {
+	if otherProject(p) == "" {
+		return ""
+	}
+	return projectOpt(p)
+}
+
+// restartCmd stops and starts the machine of opt (hereOpt).
+func restartCmd(opt string) string {
+	return "vmchamp stop" + opt + " && vmchamp start" + opt
+}
+
 // namesMachine reports whether arg is a machine's name or a directory, so
 // a positional arg is the machine given the old way, without -m.
 func namesMachine(ctx context.Context, arg string) bool {

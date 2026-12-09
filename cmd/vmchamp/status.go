@@ -164,7 +164,7 @@ func (r *statusReport) goChecks() {
 		r.timed = goAt(quickTimeout, func() string {
 			// A timed switch (vmchamp network --for), as netd reports it.
 			if st, ok := netdState(ctx, m); ok && st.Timed() {
-				return timedText(st, time.Now(), ui.Color()) + " " + ui.Dim("· vmchamp network "+st.After+" ends it")
+				return timedText(st, time.Now(), ui.Color()) + " " + ui.Dim("· vmchamp network"+hereOpt(p)+" "+st.After+" ends it")
 			}
 			return ""
 		})
@@ -380,12 +380,12 @@ func (r *statusReport) sections() []check.Section {
 	case len(r.why) > 0:
 		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{{
 			Status: check.Warn, Label: p.Name, Detail: "outdated (" + strings.Join(changedKeys(r.why, r.rs), ", ") + ")",
-			Hint: appliesBy(m, r.why, r.rs),
+			Hint: appliesBy(m, r.why, r.rs, hereOpt(p)),
 		}}})
 	case r.rs.any():
 		// The next start resizes it. A warning, since an Info shows only with --verbose.
 		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{{
-			Status: check.Warn, Label: p.Name, Detail: r.rs.String() + " (" + appliedWhen(m, r.rs) + ")", Hint: appliesBy(m, r.why, r.rs),
+			Status: check.Warn, Label: p.Name, Detail: r.rs.String() + " (" + appliedWhen(m, r.rs) + ")", Hint: appliesBy(m, r.why, r.rs, hereOpt(p)),
 		}}})
 	}
 	if len(r.netItems) > 0 {

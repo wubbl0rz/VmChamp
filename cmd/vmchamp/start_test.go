@@ -371,7 +371,7 @@ func TestAppliesBy(t *testing.T) {
 		{"running, network and sizes", vmOn(engine.NetInternet), nil, both, restart},
 		{"running, network closed", vmOn(engine.NetInternet), nil, netTo(engine.NetClosed), restart},
 	} {
-		if got := appliesBy(c.m, c.why, c.rs); got != c.want {
+		if got := appliesBy(c.m, c.why, c.rs, ""); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -387,7 +387,7 @@ func TestSettle(t *testing.T) {
 	refused := errors.New("cpus must be at most 16")
 	const reason = "cpus 2 → 64 could not be applied in place (cpus must be at most 16)"
 	// Declined: the next start asks again.
-	const declined = "toy keeps its old sizes: " + reason + " (a new machine applies them: answer yes at the next vmchamp start)"
+	const declined = "toy keeps its old sizes: " + reason + " (a new machine applies them: answer yes at the next vmchamp start -m toy)"
 	// confirmReplace's error without a terminal (and --yes).
 	noTerm := errors.New("start would ask: … pass --yes")
 	for _, c := range []struct {
