@@ -28,35 +28,14 @@ import (
 // the host. It returns whether to go on and the home to delete ("" for none).
 // yes (rm --yes) answers yes.
 func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, yes bool) (bool, string, error) {
-	var why []string
-	if other := otherProject(p); other != "" {
-		why = append(why, other)
-	}
-	switch {
-	case m == nil:
-	case m.Running():
-		why = append(why, p.Name+" is running: open sessions in it end")
-	default:
-		why = append(why, p.Name+"'s machine is "+m.State)
-	}
 	home := keptHome(p)
-	if home != "" {
-		why = append(why, "its home on the host goes too, "+home)
-	}
-	if len(why) == 0 {
+	if m == nil && home == "" && otherProject(p) == "" {
 		return true, "", nil
 	}
 	if yes {
 		return true, home, nil
 	}
-	q := strings.Join(why, ". ") + ". Remove it?"
-	if m != nil && home == "" {
-		if p.Dir == "" {
-			q += " Everything in it is lost"
-		} else {
-			q += " Everything outside /work is lost"
-		}
-	}
+	q := rmQuestion(p, m, home != "", otherProject(p) != "")
 	if !canAsk() {
 		return false, "", wouldAsk("rm", q, "--yes")
 	}
@@ -66,6 +45,54 @@ func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 		home = ""
 	}
 	return ok, home, err
+}
+
+// rmQuestion is rm's one-line question: "Remove app (stopped, home too)?",
+// a scratch machine as "scratch NAME", another directory's project with
+// its directory (~ for the home dir); what stays without a kept home.
+func rmQuestion(p *project.Project, m *engine.Machine, home, other bool) string {
+	name := p.Name
+	switch {
+	case p.Dir == "":
+		name = "scratch " + p.Name
+	case other:
+		name += " in " + tildePath(p.Dir)
+	}
+	var how []string
+	switch {
+	case m == nil:
+	case m.Running():
+		how = append(how, "running: sessions end")
+	default:
+		how = append(how, "stopped")
+	}
+	switch {
+	case home && m == nil:
+		how = append(how, "its home")
+	case home:
+		how = append(how, "home too")
+	case m != nil && p.Dir == "":
+		how = append(how, "nothing stays")
+	case m != nil:
+		how = append(how, "only /work stays")
+	}
+	if len(how) == 0 {
+		return "Remove " + ui.Clean(name) + "?"
+	}
+	return "Remove " + ui.Clean(name) + " (" + strings.Join(how, ", ") + ")?"
+}
+
+// tildePath is path with the user's home dir as ~.
+func tildePath(path string) string {
+	if h, err := os.UserHomeDir(); err == nil && h != "" && h != "/" {
+		if path == h {
+			return "~"
+		}
+		if rest, ok := strings.CutPrefix(path, h+"/"); ok {
+			return "~/" + rest
+		}
+	}
+	return path
 }
 
 // result is rm's final line; kept is the home it kept, if any.
@@ -140,7 +167,7 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 		for _, l := range ask {
 			fmt.Fprintf(out, "    %s: %s\n", ui.Bold(ui.Clean(l.Label)), ui.Clean(l.Detail))
 		}
-		ok, err := ui.Confirm(ctx, in, out, "remove them? Their homes on the host go too", false)
+		ok, err := ui.Confirm(ctx, in, out, fmt.Sprintf("Remove these %d (homes too)?", len(ask)), false)
 		if err != nil {
 			return err
 		}
@@ -360,7 +387,7 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 			for _, l := range ask {
 				what = append(what, ui.Clean(l.Label))
 			}
-			return wouldAsk("rm --all", "remove "+strings.Join(what, ", ")+"? Their homes on the host go too", "--yes")
+			return wouldAsk("rm --all", "Remove "+strings.Join(what, ", ")+" (homes too)?", "--yes")
 		}
 		resume := task.Ask()
 		fmt.Println("rm --all removes:")
@@ -370,7 +397,7 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 		if len(kept) > 0 {
 			fmt.Println(ui.Dim("kept, they have a machine (or as noted): " + strings.Join(kept, ", ")))
 		}
-		ok, err := ui.Confirm(ctx, stdin, os.Stdout, "remove them? Their homes on the host go too", false)
+		ok, err := ui.Confirm(ctx, stdin, os.Stdout, fmt.Sprintf("Remove these %d (homes too)?", len(ask)), false)
 		if err != nil {
 			return err
 		}

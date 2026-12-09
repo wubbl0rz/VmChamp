@@ -74,7 +74,7 @@ func TestConfirmRm(t *testing.T) {
 	}
 	t.Chdir(kept)
 	if ok, dir, err := confirmRm(context.Background(), task, withHome, nil, false); ok || dir != "" || err == nil ||
-		!strings.Contains(err.Error(), "rm would ask: its home on the host goes too, "+home+". Remove it?") || !strings.Contains(err.Error(), "pass --yes") {
+		!strings.Contains(err.Error(), "rm would ask: Remove "+withHome.Name+" (its home)?") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("rm with a home, no terminal: %v, %q, %v", ok, dir, err)
 	}
 }
