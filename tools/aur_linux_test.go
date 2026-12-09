@@ -201,14 +201,18 @@ func TestAurPkgverOfVersion(t *testing.T) {
 // vmchamp-bin's package(): the completions run /usr/bin/vmchamp, not the
 // one in $pkgdir that prints them. Its vmchamp has --path, or is a release
 // without it (up to v0.1.0-beta.2), which names itself: sed rewrites that.
+// The man pages are what the binary writes.
 func TestAurPackageCompletions(t *testing.T) {
-	// Each fake prints a line as the real scripts name the vmchamp they run.
+	// Each fake prints a line as the real scripts name the vmchamp they run,
+	// and writes a man page as vmchamp internal manpages does.
+	manpages := `if [ "$1 $2" = "internal manpages" ]; then mkdir -p "$3/man1" && echo '.TH VMCHAMP 1' > "$3/man1/vmchamp.1"; exit 0; fi
+`
 	withPath := `#!/bin/sh
-if [ "$1 $2" = "completion --path" ]; then echo "'$3' internal complete machines"; exit 0; fi
+` + manpages + `if [ "$1 $2" = "completion --path" ]; then echo "'$3' internal complete machines"; exit 0; fi
 echo "'$0' internal complete machines"
 `
 	noPath := `#!/bin/sh
-case "$*" in *--path*) echo 'error: unknown option --path' >&2; exit 2 ;; esac
+` + manpages + `case "$*" in *--path*) echo 'error: unknown option --path' >&2; exit 2 ;; esac
 echo "'$0' internal complete machines"
 `
 	for _, tc := range []struct{ pkg, fake string }{
@@ -234,6 +238,9 @@ echo "'$0' internal complete machines"
 			if got != "'/usr/bin/vmchamp' internal complete machines\n" {
 				t.Errorf("%s %s:\n%s", tc.pkg, f, got)
 			}
+		}
+		if got := readFile(t, filepath.Join(pkg, "usr/share/man/man1/vmchamp.1")); got != ".TH VMCHAMP 1\n" {
+			t.Errorf("%s man page vmchamp.1:\n%s", tc.pkg, got)
 		}
 	}
 }

@@ -25,4 +25,8 @@ Also:
 
 - [environment](environment.md): the environment variables vmchamp reads
 
-The Usage blocks are generated: run `go test ./cmd/vmchamp -run TestGuideUsage -update` after changing a --help text.
+vmchamp installed from a package (.deb, .rpm or the AUR) has these pages as
+man pages too: `man vmchamp`, `man vmchamp-start` for a command,
+`man vmchamp-environment` for the environment variables.
+
+<!-- The Usage blocks are generated: run `go test ./cmd/vmchamp -run TestGuideUsage -update` after changing a --help text. The man pages are written from these pages: vmchamp internal manpages DIR. -->

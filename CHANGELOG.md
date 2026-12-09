@@ -26,6 +26,11 @@ section after the version it tags).
 - **`vmchamp completion --path FILE`** prints a script that runs the
   vmchamp at `FILE` (absolute) instead of the one printing it; the .deb
   and .rpm completions run `/usr/bin/vmchamp`, not the build path.
+- **Man pages** in the .deb, the .rpm and the AUR package: `man vmchamp`,
+  `man vmchamp-COMMAND` for each command (its subcommands are sections
+  of it, as in `man vmchamp-self`) and `man vmchamp-environment`. They
+  are the guide's pages, written by the binary itself, so they match the
+  installed vmchamp.
 - **`vmchamp-notify`** in a machine shows a short notice to you:
   `vmchamp-notify build done`, or from an agent's hook
   (`vmchamp-notify --title claude 'needs input'`; the machine skill has

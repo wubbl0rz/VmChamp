@@ -50,6 +50,14 @@ package() {
     fi
   done
 
+  # The man pages are the guide's, written by the binary into man1 and
+  # man7 (dated by makepkg's SOURCE_DATE_EPOCH); makepkg gzips them.
+  "${vmchamp}" internal manpages "${pkgdir}/usr/share/man"
+  if [ ! -f "${pkgdir}/usr/share/man/man1/vmchamp.1" ]; then
+    echo "no man page vmchamp.1" >&2
+    return 1
+  fi
+
   local f
   for f in "${_licences[@]}"; do
     install -Dm644 "${f}-${pkgver}" "${pkgdir}/usr/share/licenses/vmchamp/${f}"

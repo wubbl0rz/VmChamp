@@ -1,8 +1,9 @@
 # The .deb and .rpm of a release (tools/release.sh): one config for both.
 # nfpm runs in a staging folder that holds vmchamp (the release binary),
 # the completions it printed (vmchamp.bash, _vmchamp, vmchamp.fish),
-# LICENSE, THIRD-PARTY.md and THIRD-PARTY-GO.txt; VMCHAMP_VERSION is the
-# release's semver. nfpm turns a pre-release into one that sorts before
+# the man pages it wrote (man/man1/*.1.gz, man/man7/*.7.gz), LICENSE,
+# THIRD-PARTY.md and THIRD-PARTY-GO.txt; VMCHAMP_VERSION is the release's
+# semver. nfpm turns a pre-release into one that sorts before
 # its release: 0.1.0-beta.2 becomes 0.1.0~beta.2 for dpkg and rpm.
 #
 # Self upgrade refuses for a file that dpkg or rpm owns (internal/upgrade,
@@ -59,6 +60,15 @@ contents:
   - src: ./_vmchamp
     dst: /usr/share/zsh/site-functions/_vmchamp
     packager: rpm
+    file_info:
+      mode: 0644
+  # The man pages: vmchamp(1), vmchamp-COMMAND(1), vmchamp-TOPIC(7).
+  - src: ./man/man1/*.1.gz
+    dst: /usr/share/man/man1/
+    file_info:
+      mode: 0644
+  - src: ./man/man7/*.7.gz
+    dst: /usr/share/man/man7/
     file_info:
       mode: 0644
   # The licences: /usr/share/doc/vmchamp on Debian; on RPM systems the

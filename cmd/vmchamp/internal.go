@@ -24,6 +24,7 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"reclaimd":         runReclaimd,     // a vm machine's cache reclaim
 		"complete":         runComplete,     // the shells' completion asks it
 		"fork-receive":     forkReceive,     // the target's end of vmchamp fork (over ssh)
+		"manpages":         runManpages,     // the packages' man pages, from the guide
 	}
 }
 

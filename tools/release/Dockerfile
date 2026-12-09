@@ -298,14 +298,17 @@ COPY LICENSE THIRD-PARTY.md THIRD-PARTY-GO.txt tools/nfpm.yaml ./
 ARG VERSION
 ARG SOURCE_DATE_EPOCH
 # The completions run the packaged /usr/bin/vmchamp (--path), not this
-# one. Man pages (F64, a later step) go here too: written into
-# /stage/man by the binary, and listed in tools/nfpm.yaml's contents.
+# one. The man pages are the guide's, written by the binary into
+# man/man1 and man/man7 (dated by SOURCE_DATE_EPOCH) and gzipped without
+# a name or time (-n); tools/nfpm.yaml's contents take man/man*/*.gz.
 # The files get the tag's time, nfpm takes SOURCE_DATE_EPOCH for the
 # rest: the packages are reproducible.
 RUN --network=none set -e; \
     ./vmchamp completion bash --path /usr/bin/vmchamp > vmchamp.bash; \
     ./vmchamp completion zsh --path /usr/bin/vmchamp > _vmchamp; \
     ./vmchamp completion fish --path /usr/bin/vmchamp > vmchamp.fish; \
+    ./vmchamp internal manpages man; \
+    gzip -9n man/man1/*.1 man/man7/*.7; \
     find . -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +; \
     mkdir /out; \
     VMCHAMP_VERSION=${VERSION} nfpm package -f nfpm.yaml -p deb -t /out/vmchamp_${VERSION}_${GOARCH}.deb; \
