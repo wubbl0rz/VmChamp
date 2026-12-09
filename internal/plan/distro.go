@@ -61,6 +61,10 @@ type Distro struct {
 	// uidmapCaps: newuidmap/newgidmap are setuid root (Debian); RepairFile
 	// turns them into file capabilities.
 	uidmapCaps bool
+	// vimrcLocal is the file the distro's system vimrc sources, where
+	// vmchamp's vim settings go (vimDefaults); "": it sources none, they are a
+	// plugin then.
+	vimrcLocal string
 }
 
 // Arches are the GOARCH values vmchamp runs machines on.
@@ -169,6 +173,7 @@ func apt(name, title, from string, noFastfetch bool) *Distro {
 		// deb.debian.org is one fixed host (a CDN): nothing to pin.
 		repoHosts:  []string{"deb.debian.org"},
 		uidmapCaps: true,
+		vimrcLocal: "/etc/vim/vimrc.local",
 	}
 }
 
@@ -231,6 +236,7 @@ func fedora(name, title, from string) *Distro {
 		SELinux:     true,
 		repoPins:    fedoraPins,
 		repoHosts:   []string{fedoraHost, codecsHost},
+		vimrcLocal:  "/etc/vimrc.local",
 	}
 }
 
@@ -301,8 +307,9 @@ var Arch = &Distro{
 	kernel:     mkinitcpio("linux"),
 	guestNet:   networkd,
 	// One fixed mirror for network mode filtered.
-	repoPins:  []string{archPin},
-	repoHosts: []string{archHost},
+	repoPins:   []string{archPin},
+	repoHosts:  []string{archHost},
+	vimrcLocal: archVimrcLocal,
 }
 
 // CachyOS is cachyos/cachyos:latest, rolling, x86-64 only. Unlike the others, it is not a Docker
@@ -321,9 +328,16 @@ var CachyOS = &Distro{
 	kernel:     mkinitcpio("linux-cachyos"),
 	guestNet:   networkd,
 	// The mirrorlists get one fixed host each.
-	repoPins:  cachyPins,
-	repoHosts: []string{cachyHost, archHost},
+	repoPins:   cachyPins,
+	repoHosts:  []string{cachyHost, archHost},
+	vimrcLocal: archVimrcLocal,
 }
+
+// archVimrcLocal is for the Arch family's /etc/vimrc, which has no local file
+// but runs "runtime! archlinux.vim": every archlinux.vim in 'runtimepath', in
+// order, the system's own in /usr/share/vim/vimfiles first. The site
+// directory's after/ comes later, and the user's vimrc after all of them.
+const archVimrcLocal = "/usr/share/vim/vimfiles/after/archlinux.vim"
 
 // pacmanPackages are the Arch family's names for the rest of common.
 var pacmanPackages = []string{
@@ -402,6 +416,10 @@ func elInstall(pm, repos string, pkgs []string) string {
 }
 
 func alma(v string, oldSSH bool, iptablesNft string) *Distro {
+	vimrcLocal := "/etc/vimrc.local"
+	if v == "8" {
+		vimrcLocal = "" // its /etc/vimrc sources none
+	}
 	return &Distro{
 		Name: "alma" + v, Title: "AlmaLinux " + v, From: "docker.io/library/almalinux:" + v,
 		Arches:   []string{"amd64", "arm64"},
@@ -419,6 +437,7 @@ func alma(v string, oldSSH bool, iptablesNft string) *Distro {
 		SELinux:    true,
 		repoPins:   append([]string{almaPins}, epelPins...),
 		repoHosts:  []string{almaHost, fedoraHost, codecsHost},
+		vimrcLocal: vimrcLocal,
 	}
 }
 

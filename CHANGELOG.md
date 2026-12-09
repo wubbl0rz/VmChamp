@@ -38,6 +38,15 @@ section after the version it tags).
 - The skills (`vmchamp skill`, and in new machines `vmchamp-machine`)
   point to the filter view first when a rule is needed: `vmchamp filter`,
   select what was blocked, Enter allows it; the exact rule follows.
+- vim in machines writes no swap files and keeps the undo history across
+  sessions in the home (`~/.vim/undo`); the backup while writing goes to
+  `~/.vim/backup`, not next to the files in /work. vmchamp's vim settings
+  (these, vim's `defaults.vim`, no mouse) are a system file now
+  (`/etc/vim/vimrc.local` on Debian and Ubuntu, `/etc/vimrc.local` on
+  Fedora and AlmaLinux 9 and 10, a vim plugin on AlmaLinux 8, beside
+  `archlinux.vim` on Arch and CachyOS) instead of a `~/.vimrc` for new
+  homes; a `~/.vimrc` can still change each. New and rebuilt machines
+  get it.
 
 ### Fixed
 
