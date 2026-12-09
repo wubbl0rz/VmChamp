@@ -496,9 +496,7 @@ dh=
 [ -z "${DOCKER_HOST:-}" ] || dh="DOCKER_HOST=$DOCKER_HOST "
 echo
 echo "sign SHA256SUMS on your machine with the release key $pubid (minisign 2, asks its password):"
-echo "  in the project folder on the host (it is this workvm's $(pwd)):"
-echo "    cd <the project folder on the host> && minisign -S -s ~/.minisign/minisign2.key -m $out/SHA256SUMS -t \"vmchamp $version\""
-echo "  or over ssh ($via; VMCHAMP_RELEASE_VIA):"
+echo "  (scp from and to $via; VMCHAMP_RELEASE_VIA):"
 echo "    d=\$(mktemp -d) && scp $via:$abs/SHA256SUMS \"\$d/\" && minisign -S -s ~/.minisign/minisign2.key -m \"\$d/SHA256SUMS\" -t \"vmchamp $version\" && scp \"\$d/SHA256SUMS.minisig2\" $via:$abs/ && rm -r \"\$d\""
 echo "waiting for $out/SHA256SUMS.minisig2 (at most $sig_wait s; Ctrl+C stops) …"
 waited=0
@@ -563,26 +561,25 @@ if [ -z "$no_repo" ]; then
 fi
 
 # --- publish, by hand ---
-files=
 echo
 echo "release $tag in $out (notes: $out/NOTES.md, from CHANGELOG.md):"
 for f in $assets; do
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
-	files="$files $out/$f"
 done
 remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $1; exit }')
 pre=
 case $version in *-*) pre=" (a pre-release: GitHub marks it \"latest\" unless you add --prerelease, and self upgrade takes only \"latest\")" ;; esac
-echo "nothing is pushed. To publish$pre:"
+echo "nothing is pushed. To publish$pre, on your machine (your GitHub login and keys stay there):"
 branch=$(git branch --show-current)
-echo "  git push ${remote:-origin} ${branch:+$branch }$tag"
-echo "  gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" \\"
-echo "   --notes-file $out/NOTES.md \\"
-echo "   $files"
+head=$(git rev-parse HEAD)
+echo "  in the project folder (with the setting clone: vmchamp pull, git merge --ff-only <NAME-ID>/${branch:-BRANCH}, git tag -a $tag $head -m \"vmchamp $version\" first):"
+echo "    git push ${remote:-origin} ${branch:+$branch }$tag"
+echo "  then the release files (scp from $via):"
+echo "    d=\$(mktemp -d) && scp -r $via:$abs \"\$d/\" && (cd \"\$d/$tag\" && gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" --notes-file NOTES.md$(for f in $assets; do printf ' %s' "$f"; done)) && rm -rf \"\$d\""
 if [ -z "$no_repo" ]; then
 	echo "the apt and dnf repos: GitHub Pages publishes vmchamp-repo-$tag.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)"
 fi
-echo "the AUR, after gh release create (your AUR ssh key; test first: makepkg -si and namcap):"
+echo "the AUR, after gh release create, on your machine (your AUR ssh key stays there; scp from $via; test first: makepkg -si and namcap):"
 for p in vmchamp-bin; do
-	echo "  git clone ssh://aur@aur.archlinux.org/$p.git /tmp/aur-$p && cp $out/aur/$p/PKGBUILD $out/aur/$p/.SRCINFO /tmp/aur-$p/ && git -C /tmp/aur-$p add PKGBUILD .SRCINFO && git -C /tmp/aur-$p commit -m 'vmchamp $version' && git -C /tmp/aur-$p push"
+	echo "  d=\$(mktemp -d) && git clone ssh://aur@aur.archlinux.org/$p.git \"\$d\" && scp $via:$abs/aur/$p/PKGBUILD $via:$abs/aur/$p/.SRCINFO \"\$d/\" && git -C \"\$d\" add PKGBUILD .SRCINFO && git -C \"\$d\" commit -m 'vmchamp $version' && git -C \"\$d\" push && rm -rf \"\$d\""
 done

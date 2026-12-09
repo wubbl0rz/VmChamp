@@ -313,7 +313,6 @@ func TestReleaseSignature(t *testing.T) {
 	out := r.out.String()
 	for _, w := range []string{
 		"tagged v9.9.9 at HEAD",
-		"cd <the project folder on the host> && minisign -S -s ~/.minisign/minisign2.key -m build/release/v9.9.9/SHA256SUMS -t \"vmchamp 9.9.9\"",
 		"scp workvm.test:" + s.repo + "/build/release/v9.9.9/SHA256SUMS \"$d/\"",
 		"scp \"$d/SHA256SUMS.minisig2\" workvm.test:" + s.repo + "/build/release/v9.9.9/",
 	} {
@@ -335,8 +334,10 @@ func TestReleaseSignature(t *testing.T) {
 		"signed by key", `trusted comment "vmchamp 9.9.9"`,
 		"release v9.9.9 in build/release/v9.9.9",
 		"gh release create v9.9.9 --repo wubbl0rz/VmChamp --verify-tag",
-		"build/release/v9.9.9/SHA256SUMS.minisig2", "build/release/v9.9.9/vmchamp_9.9.9_amd64.deb",
-		"git clone ssh://aur@aur.archlinux.org/vmchamp-bin.git /tmp/aur-vmchamp-bin && cp build/release/v9.9.9/aur/vmchamp-bin/PKGBUILD",
+		"scp -r workvm.test:" + s.repo + "/build/release/v9.9.9 \"$d/\" && (cd \"$d/v9.9.9\" && gh release create",
+		"--notes-file NOTES.md vmchamp-linux-amd64", "SHA256SUMS.minisig2", " vmchamp_9.9.9_amd64.deb",
+		"git tag -a v9.9.9 ",
+		"git clone ssh://aur@aur.archlinux.org/vmchamp-bin.git \"$d\" && scp workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/PKGBUILD workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/.SRCINFO \"$d/\"",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q", w)
@@ -423,7 +424,7 @@ func TestReleaseSigningContainer(t *testing.T) {
 					"removed the signing container vmchamp-release-sign",
 					"fake repo.sh --pack v9.9.9 (SOURCE_DATE_EPOCH=1",
 					"  vmchamp-repo-v9.9.9.tar.gz (",
-					"build/release/v9.9.9/vmchamp_9.9.9_amd64.deb build/release/v9.9.9/vmchamp-9.9.9-1.x86_64.rpm build/release/v9.9.9/vmchamp-repo-v9.9.9.tar.gz",
+					"vmchamp_9.9.9_amd64.deb vmchamp-9.9.9-1.x86_64.rpm vmchamp-repo-v9.9.9.tar.gz",
 					"GitHub Pages publishes vmchamp-repo-v9.9.9.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)",
 				} {
 					if !strings.Contains(out, w) {
