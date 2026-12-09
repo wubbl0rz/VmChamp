@@ -165,7 +165,7 @@ func parseYesNo(v string) (bool, error) {
 // KEY=VALUE on h, none for a key of free text (name, git_name,
 // git_email). cpus, memory and disk take any number in range; offered
 // are the presets' CPUs, memory in steps up to MemCap (it last), disks
-// in 50 GiB steps up to MaxDiskGiB.
+// 50 to 250 GiB in 50 GiB steps.
 func KeyValues(h Host, key string) []string {
 	switch key {
 	case "distro":
@@ -199,11 +199,7 @@ func KeyValues(h Host, key string) []string {
 	case "memory":
 		return memValues(h)
 	case "disk":
-		var ds []string
-		for n := 50; n <= MaxDiskGiB; n += 50 {
-			ds = append(ds, strconv.Itoa(n)+"G")
-		}
-		return ds
+		return []string{"50G", "100G", "150G", "200G", "250G"}
 	case "nested", "balloon", "ssh_agent", "clone", "sudo":
 		return []string{"true", "false"}
 	}

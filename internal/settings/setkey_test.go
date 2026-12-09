@@ -6,8 +6,8 @@ import (
 )
 
 // The completion's memory: the steps below the cap, the cap last; each
-// as setup memory= takes it, within the host's. disk: 50 GiB steps up
-// to MaxDiskGiB.
+// as setup memory= takes it, within the host's. disk: 50 to 250 GiB in
+// 50 GiB steps.
 func TestKeyValuesSizes(t *testing.T) {
 	small := Host{CPUs: 4, MemMiB: 14 * 1024}
 	if got, want := KeyValues(small, "memory"), []string{"2G", "4G", "6G", "8G", "12G"}; !slices.Equal(got, want) {
@@ -36,7 +36,7 @@ func TestKeyValuesSizes(t *testing.T) {
 		}
 	}
 	ds := KeyValues(small, "disk")
-	if ds[0] != "50G" || ds[1] != "100G" || ds[len(ds)-1] != "2000G" {
+	if !slices.Equal(ds, []string{"50G", "100G", "150G", "200G", "250G"}) {
 		t.Errorf("disk: %q", ds)
 	}
 	for _, v := range ds {

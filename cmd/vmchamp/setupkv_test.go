@@ -164,7 +164,7 @@ func TestSetupCompletion(t *testing.T) {
 	if got := words("memory="); len(got) == 0 || got[len(got)-1] != "memory="+settings.KeyValues(h, "memory")[len(got)-1] {
 		t.Errorf("memory=: %q", got)
 	}
-	if got := words("disk=1"); !slices.Equal(got[:3], []string{"disk=100G", "disk=150G", "disk=1000G"}) {
+	if got := words("disk=1"); !slices.Equal(got, []string{"disk=100G", "disk=150G"}) {
 		t.Errorf("disk=1: %q", got)
 	}
 }
