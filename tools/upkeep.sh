@@ -45,6 +45,8 @@ EOF
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 state=$repo/tools/upkeep.state
 qs=$repo/tools/qemu-static
+# The bundle's pins and images: ARG lines of the release Dockerfile.
+release_df=$repo/tools/release/Dockerfile
 W=${UPKEEP_DIR:-/var/tmp/upkeep}
 UA=vmchamp-upkeep
 # A review older than this many days is due again (monthly runs).
@@ -418,13 +420,13 @@ title_codename() { sed -nE 's/.*\(([a-z]+)\).*/\1/p' <<<"$1"; }
 
 # --- 1. bundle -------------------------------------------------------------
 
-pin() { sed -n "s/^$1=//p" "$qs/build.sh" | head -n 1; }
+pin() { sed -n "s/^ARG $1=//p" "$release_df" | head -n 1; }
 
 check_bundle() {
 	section "bundle: QEMU, virtiofsd, vhost-device-vsock, build images (tools/qemu-static)"
 	local qv qkey vtag vcommit kcommit tags stable rc series s
 	qv=$(pin QEMU_VERSION)
-	qkey=$(pin QEMU_KEY)
+	qkey=$(pin QEMU_SIGNER)
 	vtag=$(pin VIRTIOFSD_TAG)
 	vcommit=$(pin VIRTIOFSD_COMMIT)
 	kcommit=$(pin VSOCK_COMMIT)
@@ -441,7 +443,7 @@ check_bundle() {
 		if [ "$stable" = "v$qv" ]; then
 			report OK bundle "qemu $qv is the newest release$s" "https://download.qemu.org/"
 		else
-			report NEW bundle "qemu ${stable#v} is out, pinned $qv (newest of ${qv%.*}: ${series#v})$s: bump QEMU_VERSION and QEMU_SHA256 in build.sh, check the patch" "https://wiki.qemu.org/ChangeLog/$(cut -d. -f1,2 <<<"${stable#v}")"
+			report NEW bundle "qemu ${stable#v} is out, pinned $qv (newest of ${qv%.*}: ${series#v})$s: bump QEMU_VERSION and QEMU_SHA256 in tools/release/Dockerfile, check the patch" "https://wiki.qemu.org/ChangeLog/$(cut -d. -f1,2 <<<"${stable#v}")"
 		fi
 	else
 		report FAIL bundle "qemu: git ls-remote of gitlab.com/qemu-project/qemu failed" "git ls-remote --tags https://gitlab.com/qemu-project/qemu.git"
@@ -465,7 +467,7 @@ check_bundle() {
 		elif [ "$newest" = "$vtag" ]; then
 			report OK bundle "virtiofsd $vtag is the newest tag (at the pinned commit)" "https://gitlab.com/virtio-fs/virtiofsd/-/tags"
 		else
-			report NEW bundle "virtiofsd $newest is out, pinned $vtag: bump VIRTIOFSD_TAG and VIRTIOFSD_COMMIT in build.sh" "https://gitlab.com/virtio-fs/virtiofsd/-/releases"
+			report NEW bundle "virtiofsd $newest is out, pinned $vtag: bump VIRTIOFSD_TAG and VIRTIOFSD_COMMIT in tools/release/Dockerfile" "https://gitlab.com/virtio-fs/virtiofsd/-/releases"
 		fi
 	else
 		report FAIL bundle "virtiofsd: git ls-remote of gitlab.com/virtio-fs/virtiofsd failed" "git ls-remote --tags https://gitlab.com/virtio-fs/virtiofsd.git"
@@ -479,7 +481,7 @@ check_bundle() {
 		if ! git -C "$m" cat-file -e "$kcommit^{commit}" 2>/dev/null; then
 			report FAIL bundle "vhost-device: the pinned commit ${kcommit:0:7} is no longer in rust-vmm/vhost-device" "https://github.com/rust-vmm/vhost-device/commit/$kcommit"
 		elif [ -n "$rel" ] && git -C "$m" merge-base --is-ancestor "$kcommit" "$rel"; then
-			report NEW bundle "vhost-device-vsock: release $rel contains ${kcommit:0:7}: move to it (VSOCK_VERSION, VSOCK_COMMIT; check the patches)" "https://github.com/rust-vmm/vhost-device/releases/tag/$rel"
+			report NEW bundle "vhost-device-vsock: release $rel contains ${kcommit:0:7}: move to it (VSOCK_VERSION, VSOCK_COMMIT in tools/release/Dockerfile; check the patches)" "https://github.com/rust-vmm/vhost-device/releases/tag/$rel"
 		else
 			report OK bundle "vhost-device-vsock: no release contains ${kcommit:0:7} yet (newest ${rel:-none}): stay on main@${kcommit:0:7}" "https://github.com/rust-vmm/vhost-device/tags"
 		fi
@@ -496,8 +498,8 @@ check_bundle() {
 
 	# The build images: pinned by tag and digest.
 	local alpine rust
-	alpine=$(sed -n 's/^ARG ALPINE=//p' "$qs/Dockerfile")
-	rust=$(sed -n 's/^ARG RUST=//p' "$qs/Dockerfile")
+	alpine=$(sed -n 's/^ARG ALPINE=//p' "$release_df")
+	rust=$(sed -n 's/^ARG RUST=//p' "$release_df")
 	check_pinned_image alpine "$alpine"
 	check_pinned_image rust "$rust"
 	local atag rtag anew rnew acycle
@@ -511,7 +513,7 @@ check_bundle() {
 	elif [ "$anew" = "$atag" ]; then
 		report OK bundle "alpine $atag is the newest release"
 	else
-		report NEW bundle "alpine $anew is out, pinned $atag: ARG ALPINE (tag and digest) in tools/qemu-static/Dockerfile, rebuild with VMASSETS_UPDATE=1" "https://alpinelinux.org/releases/"
+		report NEW bundle "alpine $anew is out, pinned $atag: ARG ALPINE (tag and digest) in tools/release/Dockerfile, rebuild with VMASSETS_UPDATE=1" "https://alpinelinux.org/releases/"
 	fi
 	acycle=$(cut -d. -f1,2 <<<"$anew")
 	rnew=$(eol_json rust | jq -r --arg t "$today" '[.[] | select(.releaseDate <= $t)] | sort_by(.releaseDate) | last | .latest')
@@ -522,7 +524,7 @@ check_bundle() {
 		for c in "$acycle" "${atag%.*}"; do
 			reg_digest "docker.io/library/rust:$rnew-alpine$c" >/dev/null 2>&1 && avail="rust:$rnew-alpine$c is on Docker Hub"
 		done
-		report NEW bundle "rust $rnew is out, pinned ${rtag%%-*} ($avail): ARG RUST in tools/qemu-static/Dockerfile" "https://blog.rust-lang.org/releases/"
+		report NEW bundle "rust $rnew is out, pinned ${rtag%%-*} ($avail): ARG RUST in tools/release/Dockerfile" "https://blog.rust-lang.org/releases/"
 	fi
 
 	# The rust image may lag behind on an older Alpine branch: then each
@@ -532,7 +534,7 @@ check_bundle() {
 		check_apk "${atag%.*}"
 	else
 		reg_digest "docker.io/library/rust:${rtag%%-*}-alpine${atag%.*}" >/dev/null 2>&1 &&
-			report NEW bundle "rust:${rtag%%-*}-alpine${atag%.*} is on Docker Hub, pinned $rtag: ARG RUST (tag and digest) in tools/qemu-static/Dockerfile, rebuild with VMASSETS_UPDATE=1" "https://hub.docker.com/_/rust/tags"
+			report NEW bundle "rust:${rtag%%-*}-alpine${atag%.*} is on Docker Hub, pinned $rtag: ARG RUST (tag and digest) in tools/release/Dockerfile, rebuild with VMASSETS_UPDATE=1" "https://hub.docker.com/_/rust/tags"
 		check_apk "${atag%.*}" "apk, qemu stage"
 		check_apk "$rbr" "virtiofsd stage"
 	fi
@@ -813,7 +815,7 @@ check_advisories() {
 	if series=$(git ls-remote --tags --refs https://gitlab.com/qemu-project/qemu.git "v${qv%.*}.*" | awk '{ sub("refs/tags/v", "", $2); print $2 }' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$'); then
 		newer=$(printf '%s\n' "$series" "$qv" | sort -uV | awk -v q="$qv" 'f { print } $0 == q { f = 1 }' | paste -sd' ')
 		if [ -n "$newer" ]; then
-			report NEW advisories "qemu ${newer##* } is out, a point release of the pinned ${qv%.*} after $qv ($newer): security fixes land there; bump QEMU_VERSION and QEMU_SHA256 in build.sh soon" "https://gitlab.com/qemu-project/qemu/-/commits/v${newer##* } ; https://www.qemu.org/contribute/security-process/"
+			report NEW advisories "qemu ${newer##* } is out, a point release of the pinned ${qv%.*} after $qv ($newer): security fixes land there; bump QEMU_VERSION and QEMU_SHA256 in tools/release/Dockerfile soon" "https://gitlab.com/qemu-project/qemu/-/commits/v${newer##* } ; https://www.qemu.org/contribute/security-process/"
 		else
 			report OK advisories "qemu $qv is the newest point release of ${qv%.*}" "https://www.qemu.org/contribute/security-process/"
 		fi

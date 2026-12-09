@@ -5,9 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -21,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/slhdsa"
+	"github.com/wubbl0rz/VmChamp/internal/minisign"
 )
 
 // TestSelfUpgrade: self upgrade against a local fake release signed with
@@ -260,16 +258,6 @@ func TestSelfUpgrade(t *testing.T) {
 			t.Errorf("the link is %q (%v), the target the release's: %v", target, err, readFile(t, bin) == newData)
 		}
 	})
-	// Cross-check our signatures with a real minisign 2, if installed.
-	if mini, err := exec.LookPath("minisign"); err == nil && minisign2(mini) {
-		sums := sumsOf(map[string]string{asset: newData})
-		f := filepath.Join(dir, "SHA256SUMS")
-		os.WriteFile(f, sums, 0o644)
-		os.WriteFile(f+".minisig2", key.sign(t, sums, "vmchamp 1.1.0"), 0o644)
-		if out, err := exec.Command(mini, "-V", "-P", pub, "-m", f).CombinedOutput(); err != nil || !strings.Contains(string(out), "Trusted comment: vmchamp 1.1.0") {
-			t.Errorf("minisign -V: %v\n%s", err, out)
-		}
-	}
 }
 
 // keyBuild builds vmchamp version ver with release key pub via -ldflags.
@@ -286,49 +274,28 @@ func keyBuild(root, out, ver, pub string) error {
 	return nil
 }
 
-// minisign2 says whether mini is minisign 2 (SLH-DSA), not 0.12.
-func minisign2(mini string) bool {
-	out, err := exec.Command(mini, "-v").Output()
-	return err == nil && strings.HasPrefix(string(out), "minisign 2.")
-}
+// signKey is the test's minisign 2 key (internal/minisign signs as
+// minisign 2 does).
+type signKey struct{ k minisign.SecretKey }
 
-// signKey is a minisign 2 (SLH-DSA) secret key.
-type signKey struct {
-	id [8]byte
-	sk slhdsa.PrivateKey
-}
-
-// readSecretKey reads an unencrypted minisign 2 secret key (minisign -G -W):
-// base64 of "SL", kdf "\0\0", "B2", salt (32), ops and mem limits (8 each),
-// key ID (8), SLH-DSA-SHA2-128s key (64: secret seed, PRF key, public key),
-// checksum (32).
+// readSecretKey reads an unencrypted minisign 2 secret key (minisign -G -W).
 func readSecretKey(t *testing.T, path string) signKey {
 	t.Helper()
-	lines := strings.Split(strings.TrimSpace(readFile(t, path)), "\n")
-	b, err := base64.StdEncoding.DecodeString(lines[len(lines)-1])
-	if err != nil || len(b) != 158 || string(b[:2]) != "SL" || b[2] != 0 || b[3] != 0 {
-		t.Fatalf("%s: not a minisign 2 secret key without a password (%v)", path, err)
-	}
-	k := signKey{sk: slhdsa.PrivateKey{ID: slhdsa.SHA2_128s}}
-	copy(k.id[:], b[54:62])
-	if err := k.sk.UnmarshalBinary(b[62:126]); err != nil {
+	k, err := minisign.ParseSecretKey([]byte(readFile(t, path)))
+	if err != nil {
 		t.Fatalf("%s: %v", path, err)
 	}
-	return k
+	return signKey{k}
 }
 
-// sign makes a .minisig2 of msg: SLH-DSA-SHA2-128s, context "minisign",
-// over SHA-256 of msg and the trusted comment; no global signature line.
+// sign makes a .minisig2 of msg with the trusted comment.
 func (k signKey) sign(t *testing.T, msg []byte, trusted string) []byte {
 	t.Helper()
-	h := sha256.Sum256(msg)
-	sig, err := slhdsa.SignRandomized(&k.sk, rand.Reader, slhdsa.NewMessage(append(h[:], trusted...)), []byte("minisign"))
+	sig, err := k.k.Sign(msg, trusted)
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := append(append([]byte("SL"), k.id[:]...), sig...)
-	return []byte("untrusted comment: signature of the e2e test\n" +
-		base64.StdEncoding.EncodeToString(line) + "\ntrusted comment: " + trusted + "\n")
+	return sig
 }
 
 func readFile(t *testing.T, path string) string {

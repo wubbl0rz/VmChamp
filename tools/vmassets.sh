@@ -160,7 +160,7 @@ plan() {
 	setup "${1:-}"
 	s=$(short "$want")
 	if [ "${VMASSETS_BUILD:-}" = 1 ]; then
-		echo "build $s… · VMASSETS_BUILD=1: built here (docker or podman)"
+		echo "build $s… · VMASSETS_BUILD=1: built here (docker buildx)"
 		return 0
 	fi
 	if in_cache; then
@@ -206,7 +206,7 @@ plan() {
 		echo "offline $s… · GitHub's releases not reachable: cannot tell whether a release has it"
 		return 0
 	fi
-	echo "build $s… · new: no release has it${notes:+ (${notes#; })}; built here (docker or podman)"
+	echo "build $s… · new: no release has it${notes:+ (${notes#; })}; built here (docker buildx)"
 }
 
 # build_it: tools/qemu-static/build.sh, which checks the result against
@@ -238,7 +238,7 @@ get() {
 		tmp=$(mktemp -d "$cache/.get.XXXXXX")
 		trap 'rm -rf "$tmp"' EXIT
 		trap 'exit 1' HUP INT TERM
-		hint="to build it here: VMASSETS_BUILD=1 ./build.sh (docker or podman)"
+		hint="to build it here: VMASSETS_BUILD=1 ./build.sh (docker buildx)"
 		if [ -n "${VMASSETS_URL:-}" ]; then
 			url=${VMASSETS_URL%/}/$name
 			echo "downloading $url"

@@ -2,8 +2,8 @@
 #
 # Written by tools/aur.sh in https://github.com/wubbl0rz/VmChamp from
 # tools/aur/vmchamp-bin.PKGBUILD: the sums are those of the release's
-# SHA256SUMS, checked with its minisign 2 signature against the release
-# key compiled into vmchamp; the licence files are the release tag's.
+# SHA256SUMS (what its minisign 2 signature with the release key covers;
+# written in the same build); the licence files are the release tag's.
 
 pkgname=vmchamp-bin
 _tag=@TAG@

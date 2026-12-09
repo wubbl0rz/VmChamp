@@ -1,57 +1,110 @@
 package tools
 
-// Tests of tools/release.sh's questions and tools download. Each run is
-// in its own temp git repo with stubs and a PATH of fakes: no real
-// minisign, go or curl is reachable, so nothing can be signed,
-// downloaded or tagged outside it. nfpm is a fake too.
+// Tests of tools/release.sh. Each run is in its own temp git repo with
+// stubs and a PATH of real tools plus fakes: docker is a fake that logs
+// its calls, writes fake release files for the stage out and runs the
+// real minisig (built for a throwaway release key) for the signature
+// check, as the repotools image does; curl fails (no GitHub). Nothing
+// can be built, pushed or tagged outside the temp repo.
 
 import (
-	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
 )
 
-// The real programs release.sh and its stubs use (fakes replace go,
-// minisign and curl).
+// The real programs release.sh and its stubs use.
 var realTools = []string{
-	"sh", "git", "xz", "tar", "gzip", "sha256sum", "sed", "awk", "grep", "cut", "od",
+	"sh", "git", "tar", "gzip", "sha256sum", "sed", "awk", "grep", "cut", "od",
 	"base64", "tr", "wc", "df", "mkdir", "rm", "mv", "chmod", "cat", "dirname",
-	"head", "tail", "uname", "du", "env", "date", "ls", "sort",
-	"id", "stat", "sleep", "rmdir", "cp",
+	"head", "tail", "uname", "du", "env", "date", "ls", "sort", "mktemp",
+	"id", "stat", "sleep", "rmdir", "cp", "touch",
 }
+
+// fakeDocker: version, buildx version and build (the stage out writes
+// the release files, the stage check fails with FAKE_CHECK=fail), run
+// (-d: the signing container; else minisig verify, run for real with
+// the mount's folder for /r), exec (FAKE_EXEC: its exit code), rm.
+// Every call goes to $FAKE_DOCKER_LOG, one line each.
+const fakeDocker = `#!/bin/sh
+echo "$*" >>"$FAKE_DOCKER_LOG"
+case $1 in
+version) [ -z "${FAKE_DOCKER_DOWN:-}" ] || exit 1; echo 29.10.1; exit 0 ;;
+buildx) ;;
+run)
+	shift
+	case " $* " in *" -d "*) exit 0 ;; esac
+	src=
+	while [ $# -gt 0 ]; do
+		case $1 in -v) src=${2%:/r:ro}; shift ;; minisig) shift; break ;; esac
+		shift
+	done
+	n=$#
+	while [ $n -gt 0 ]; do
+		a=$1
+		shift
+		set -- "$@" "$(echo "$a" | sed "s|^/r/|$src/|")"
+		n=$((n - 1))
+	done
+	exec "$FAKE_MINISIG" "$@"
+	;;
+exec) exit "${FAKE_EXEC:-0}" ;;
+*) exit 0 ;;
+esac
+[ "$2" != version ] || { echo "github.com/docker/buildx v0.39.1 0123456"; exit 0; }
+shift 2
+target= dest= ver= ctx= from=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--target) target=$2; shift ;;
+	--output) case $2 in type=local,dest=*) dest=${2#type=local,dest=} ;; esac; shift ;;
+	--build-arg) case $2 in VERSION=*) ver=${2#VERSION=} ;; BUNDLE_FROM=*) from=${2#BUNDLE_FROM=} ;; esac; shift ;;
+	--build-context) ctx=${2#bundlectx=}; shift ;;
+	-f | -t | --label | --no-cache-filter) shift ;;
+	esac
+	shift
+done
+# The context: a tar of the tag (git archive).
+tar -tf - >"$FAKE_DOCKER_LOG.context.$target"
+case $target in
+check)
+	[ "${FAKE_CHECK:-}" != fail ] || { echo "licences: THIRD-PARTY-GO.txt is stale" >&2; exit 1; }
+	;;
+out)
+	[ "${FAKE_BUILD:-}" != fail ] || { echo "fake build: failed" >&2; exit 1; }
+	[ "$from" != recorded ] || [ -s "$ctx/vmassets-amd64.tar.xz" ] || { echo "fake build: no bundle in $ctx" >&2; exit 1; }
+	cd "$dest"
+	for f in vmchamp-linux-amd64 vmassets-amd64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm; do
+		echo "$f" >"$f"
+	done
+	sha256sum vmchamp-linux-amd64 vmassets-amd64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm >SHA256SUMS
+	mkdir -p aur/vmchamp-bin aur/vmchamp-git
+	echo pkgbuild >aur/vmchamp-bin/PKGBUILD
+	echo pkgbuild >aur/vmchamp-git/PKGBUILD
+	;;
+esac
+exit 0
+`
 
 type sandbox struct {
-	// rt is XDG_RUNTIME_DIR, a folder on tmpfs.
-	repo, bin, rt string
+	repo, bin, log string
+	key            testReleaseKey
 }
 
-func write(t *testing.T, path, content string, mode os.FileMode) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), mode); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// newSandbox: a repo with release.sh, stubs that pass the preflight and
-// a bin folder of real tools without the ones named in leave.
+// newSandbox: a repo with release.sh and the Dockerfile, stubs that pass
+// the preflight, and a bin folder of real tools without those in leave.
 func newSandbox(t *testing.T, leave ...string) *sandbox {
 	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("release.sh runs on Linux")
 	}
 	d := t.TempDir()
-	s := &sandbox{repo: filepath.Join(d, "repo"), bin: filepath.Join(d, "bin"), rt: tmpfsDir(t)}
+	s := &sandbox{repo: filepath.Join(d, "repo"), bin: filepath.Join(d, "bin"), log: filepath.Join(d, "docker.log"), key: releaseKey(t)}
 	if err := os.MkdirAll(s.bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -70,118 +123,46 @@ outer:
 			t.Fatal(err)
 		}
 	}
-	script, err := os.ReadFile("release.sh")
-	if err != nil {
-		t.Fatal(err)
+	r := s.repo
+	for _, f := range []string{"release.sh", "release/Dockerfile"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(r, "tools", f), string(b), 0o755)
 	}
 	gomod, err := os.ReadFile("../go.mod")
 	if err != nil {
 		t.Fatal(err)
 	}
-	relgo, err := os.ReadFile("../internal/upgrade/release.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := s.repo
-	write(t, filepath.Join(r, "tools/release.sh"), string(script), 0o755)
 	write(t, filepath.Join(r, "go.mod"), string(gomod), 0o644)
-	write(t, filepath.Join(r, "internal/upgrade/release.go"), string(relgo), 0o644)
-	write(t, filepath.Join(r, "tools/changelog.sh"), "#!/bin/sh\ncase $1 in count) echo 1 ;; notes) echo \"## $2\" ;; release) echo 'test guard: past go on' >&2; exit 1 ;; esac\n", 0o755)
-	write(t, filepath.Join(r, "tools/vmassets.sh"), "#!/bin/sh\ncase $1 in get) mkdir -p internal/engine/vmassets && echo bundle >internal/engine/vmassets/vmassets-$3.tar.xz ;; *) echo 'cache stub bundle' ;; esac\n", 0o755)
-	write(t, filepath.Join(r, "tools/sources.sh"), "#!/bin/sh\ncase $1 in --check) echo 'stub sources' ;; *) echo sources >\"$2/vmchamp-$1-sources.tar.xz\" ;; esac\n", 0o755)
-	write(t, filepath.Join(r, "THIRD-PARTY-GO.txt"), "licences stub\n", 0o644)
-	write(t, filepath.Join(r, "THIRD-PARTY.md"), "third party stub\n", 0o644)
-	write(t, filepath.Join(r, "LICENSE"), "licence stub\n", 0o644)
-	nfpmYAML, err := os.ReadFile("nfpm.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(r, "tools/nfpm.yaml"), string(nfpmYAML), 0o644)
-	write(t, filepath.Join(r, ".gitignore"), "build/\ninternal/engine/vmassets/*.tar.xz\n", 0o644)
-	// go: the version go.mod wants, unless FAKE_GO names another.
-	want := ""
-	for _, l := range strings.Split(string(gomod), "\n") {
-		if v, ok := strings.CutPrefix(l, "toolchain "); ok {
-			want = v
-		} else if v, ok := strings.CutPrefix(l, "go "); ok && want == "" {
-			want = "go" + v
-		}
-	}
-	// go build -o <file> writes a fake binary, which prints the vmchamp
-	// its completion runs (itself, or that of --path) and its args.
-	s.fake("go", `#!/bin/sh
-if [ "$1" = build ]; then
-	while [ $# -gt 0 ]; do
-		if [ "$1" = -o ]; then
-			printf '#!/bin/sh\nexe=$0\nif [ "$1 $2" = "completion --path" ]; then exe=$3; shift 3; set -- completion "$@"; fi\necho "$exe $*"\n' >"$2"
-			chmod 755 "$2"
-		fi
-		shift
-	done
-	exit 0
-fi
-[ "$*" = 'env GOVERSION' ] && echo "${FAKE_GO:-`+want+`}"
-`)
-	// minisign -S copies the key it was given to $FAKE_SIGNED and writes
-	// a .minisig2; -V fails while the key is still there (it must be
-	// deleted right after signing) and with FAKE_VERIFY=fail.
-	s.fake("minisign", `#!/bin/sh
+	write(t, filepath.Join(r, "internal/upgrade/release.go"), "package upgrade\n\nvar releaseKey = \""+s.key.pubLine+"\"\n", 0o644)
+	write(t, filepath.Join(r, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n- a change\n", 0o644)
+	// changelog.sh: count and notes; release turns Unreleased into the version.
+	write(t, filepath.Join(r, "tools/changelog.sh"), `#!/bin/sh
 case $1 in
--v) echo "minisign ${FAKE_MINISIGN:-2.0.1}" ;;
--S)
-	[ -n "${FAKE_SIGNED:-}" ] || { echo 'fake minisign: no signing in this test' >&2; exit 1; }
-	while [ $# -gt 0 ]; do
-		case $1 in -s) k=$2 ;; -m) m=$2 ;; esac
-		shift
-	done
-	cat "$k" >"$FAKE_SIGNED"
-	echo sig >"$m.minisig2"
-	;;
--V)
-	if [ -e "$XDG_RUNTIME_DIR/vmchamp-release/minisign.key" ]; then
-		echo 'fake minisign: the key is still there at -V' >&2
-		exit 1
-	fi
-	[ "${FAKE_VERIFY:-}" != fail ] || { echo 'fake minisign: bad signature' >&2; exit 1; }
-	echo 'fake minisign: verified'
-	;;
+count) echo 1 ;;
+notes) echo "## $2" ;;
+release) sed -i "s/^## Unreleased$/## Unreleased\n\n## $2/" CHANGELOG.md ;;
 esac
-`)
-	// nfpm package, in the staging folder: checks what is staged and
-	// writes "<packager> <version>" as the package.
-	s.fake("nfpm", `#!/bin/sh
-case $1 in --version) echo 'GitVersion:    2.49.0'; exit 0 ;; package) ;; *) exit 2 ;; esac
-while [ $# -gt 0 ]; do
-	case $1 in -f) f=$2 ;; -p) p=$2 ;; -t) o=$2 ;; esac
-	shift
-done
-[ -f "$f" ] || { echo "fake nfpm: no config $f" >&2; exit 1; }
-for x in vmchamp LICENSE THIRD-PARTY.md THIRD-PARTY-GO.txt; do [ -s $x ] || { echo "fake nfpm: no $x" >&2; exit 1; }; done
-grep -qx '/usr/bin/vmchamp completion bash' vmchamp.bash && grep -qx '/usr/bin/vmchamp completion zsh' _vmchamp &&
-	grep -qx '/usr/bin/vmchamp completion fish' vmchamp.fish ||
-	{ echo 'fake nfpm: no completions running /usr/bin/vmchamp' >&2; exit 1; }
-! grep -qF -e "$PWD" -e .packages vmchamp.bash _vmchamp vmchamp.fish ||
-	{ echo 'fake nfpm: a completion names the build path' >&2; exit 1; }
-echo "$p $VMCHAMP_VERSION" >"$o"
-`)
-	// curl: -o <file> gets FAKE_CURL_BODY; else it fails (GitHub's latest).
-	s.fake("curl", `#!/bin/sh
-out=
-while [ $# -gt 0 ]; do
-	case $1 in -o) out=$2; shift ;; esac
-	shift
-done
-[ -n "$out" ] && [ -n "${FAKE_CURL_BODY:-}" ] || exit 6
-printf '%s' "$FAKE_CURL_BODY" >"$out"
-`)
-	for _, c := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "init"}} {
-		cmd := exec.Command("git", c...)
-		cmd.Dir = r
-		cmd.Env = s.env(nil)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", c, err, out)
-		}
-	}
+`, 0o755)
+	sum := strings.Repeat("ab", 32)
+	write(t, filepath.Join(r, "tools/qemu-static/vmassets-amd64.sha256"), sum+"  vmassets-amd64.tar.xz\n", 0o644)
+	cache := filepath.Join(d, "cache")
+	write(t, filepath.Join(r, "tools/vmassets.sh"), `#!/bin/sh
+case $1 in
+plan) echo "${FAKE_PLAN:-cache abababab… · cached}" ;;
+get) mkdir -p `+cache+` && echo bundle >`+cache+`/`+sum+`.tar.xz ;;
+cache) echo `+cache+` ;;
+esac
+`, 0o755)
+	write(t, filepath.Join(r, "tools/repo.sh"), "#!/bin/sh\necho \"fake repo.sh $*\"\n", 0o755)
+	write(t, filepath.Join(r, ".gitignore"), "build/\n", 0o644)
+	s.fake("docker", fakeDocker)
+	s.fake("curl", "#!/bin/sh\nexit 6\n")
+	s.git(t, "init", "-q")
+	s.git(t, "add", "-A")
+	s.git(t, "commit", "-q", "-m", "init")
 	return s
 }
 
@@ -192,10 +173,23 @@ func (s *sandbox) fake(name, content string) {
 func (s *sandbox) env(extra []string) []string {
 	home := filepath.Join(filepath.Dir(s.repo), "home")
 	return append([]string{
-		"PATH=" + s.bin, "HOME=" + home, "LC_ALL=C", "XDG_RUNTIME_DIR=" + s.rt,
+		"PATH=" + s.bin, "HOME=" + home, "LC_ALL=C", "TMPDIR=" + filepath.Dir(s.repo),
+		"FAKE_DOCKER_LOG=" + s.log, "FAKE_MINISIG=" + s.key.minisig, "VMCHAMP_RELEASE_VIA=workvm.test",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t",
 	}, extra...)
+}
+
+func (s *sandbox) git(t *testing.T, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = s.repo
+	cmd.Env = s.env(nil)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
 }
 
 // run runs release.sh with stdin /dev/null (no terminal).
@@ -208,475 +202,281 @@ func (s *sandbox) run(t *testing.T, extra []string, args ...string) (string, err
 	return string(out), err
 }
 
-// untouched: no tag, no new commit, nothing installed.
-func (s *sandbox) untouched(t *testing.T) {
-	t.Helper()
-	for _, c := range [][]string{{"tag", "-l"}, {"rev-list", "--count", "HEAD"}} {
-		cmd := exec.Command("git", c...)
-		cmd.Dir = s.repo
-		cmd.Env = s.env(nil)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", c, err, out)
-		}
-		if c[0] == "tag" && len(out) != 0 || c[0] == "rev-list" && strings.TrimSpace(string(out)) != "1" {
-			t.Errorf("git %v: %s", c, out)
-		}
-	}
-	for _, f := range []string{"bin/minisign", "go"} {
-		if _, err := os.Stat(filepath.Join(filepath.Dir(s.repo), "home/.cache/vmchamp-release", f)); err == nil {
-			t.Errorf("%s was installed", f)
-		}
-	}
-}
-
-func mustFail(t *testing.T, out string, err error, want ...string) {
-	t.Helper()
-	t.Logf("release.sh: %v\n%s", err, out)
-	if err == nil {
-		t.Fatalf("release.sh went through:\n%s", out)
-	}
-	for _, w := range want {
-		if !strings.Contains(out, w) {
-			t.Errorf("output lacks %q:\n%s", w, out)
-		}
-	}
-}
-
-func TestReleaseMissingToolNoTerminal(t *testing.T) {
-	s := newSandbox(t)
-	out, err := s.run(t, []string{"FAKE_MINISIGN=0.12", "FAKE_GO=go1.25.5"}, "v9.9.9")
-	mustFail(t, out, err, "missing: minisign 2 (have 0.12), go ", "(have go1.25.5)",
-		"no terminal to answer: pass --install-tools")
-	s.untouched(t)
-}
-
-func TestReleaseMissingToolDryRun(t *testing.T) {
-	s := newSandbox(t)
-	out, err := s.run(t, []string{"FAKE_MINISIGN=0.12"}, "--dry-run", "v9.9.9")
-	mustFail(t, out, err, "error: missing: minisign 2 (have 0.12)", "--install-tools")
-	s.untouched(t)
-}
-
-func TestReleaseMissingDistroTool(t *testing.T) {
-	s := newSandbox(t, "xz")
-	out, err := s.run(t, nil, "--install-tools", "v9.9.9")
-	want := "missing: xz"
-	if b, _ := os.ReadFile("/etc/os-release"); strings.Contains(string(b), "ID=debian") || strings.Contains(string(b), "ID=ubuntu") {
-		want = "sudo apt install xz-utils"
-	} else if strings.Contains(string(b), "ID=fedora") {
-		want = "sudo dnf install xz"
-	}
-	mustFail(t, out, err, "missing: xz", want)
-	if strings.Contains(out, "downloading") {
-		t.Errorf("downloads for a distribution's tool:\n%s", out)
-	}
-	s.untouched(t)
-}
-
-func TestReleaseGoOnNoTerminal(t *testing.T) {
-	s := newSandbox(t)
-	// The preflight passes; "go on?" has no terminal to ask.
-	out, err := s.run(t, nil, "v9.9.9")
-	mustFail(t, out, err, "release v9.9.9", "go on? · no terminal to answer: pass --yes")
-	s.untouched(t)
-	// --dry-run stops before the question.
-	if out, err := s.run(t, nil, "--dry-run", "v9.9.9"); err != nil || strings.Contains(out, "--yes") {
-		t.Errorf("--dry-run: %v\n%s", err, out)
-	}
-	s.untouched(t)
-}
-
-// nfpm is not downloaded: the preflight names it with mise.
-func TestReleaseNoNfpm(t *testing.T) {
-	s := newSandbox(t)
-	_ = os.Remove(filepath.Join(s.bin, "nfpm"))
-	out, err := s.run(t, nil, "--dry-run", "v9.9.9")
-	mustFail(t, out, err, "error: missing: nfpm (makes the .deb and the .rpm)", "mise use -g nfpm")
-	s.untouched(t)
-}
-
-// rpm has no "-" in a version.
-func TestReleaseDashInPrerelease(t *testing.T) {
-	s := newSandbox(t)
-	out, err := s.run(t, nil, "--dry-run", "v9.9.9-rc-1")
-	mustFail(t, out, err, "v9.9.9-rc-1 has a \"-\" in its pre-release", "use dots: v9.9.9-rc.1")
-	if out, err := s.run(t, nil, "--dry-run", "v9.9.9-rc.1"); err != nil || !strings.Contains(out, "nfpm 2.49.0") {
-		t.Errorf("v9.9.9-rc.1: %v\n%s", err, out)
-	}
-}
-
-func TestReleaseInstallWrongSum(t *testing.T) {
-	switch runtime.GOARCH {
-	case "amd64", "arm64":
-	default:
-		t.Skip("no download pinned for " + runtime.GOARCH)
-	}
-	s := newSandbox(t)
-	out, err := s.run(t, []string{"FAKE_MINISIGN=0.12", "FAKE_CURL_BODY=not minisign"}, "--install-tools", "v9.9.9")
-	mustFail(t, out, err, "downloading https://github.com/jedisct1/minisign/", "tools/release.sh pins", ": not installed")
-	s.untouched(t)
-	if _, err := os.Stat(filepath.Join(filepath.Dir(s.repo), "home/.cache/vmchamp-release/dl/minisign.tar.gz")); err == nil {
-		t.Error("the download with the wrong sum was kept")
-	}
-}
-
-// tmpfsDir: a new folder on tmpfs (the runtime folder or /dev/shm), as
-// release.sh wants for the key; the test is skipped without one.
-func tmpfsDir(t *testing.T) string {
-	t.Helper()
-	for _, base := range []string{os.Getenv("XDG_RUNTIME_DIR"), "/run/user/" + strconv.Itoa(os.Getuid()), "/dev/shm"} {
-		if base == "" || !onTmpfs(base) {
-			continue
-		}
-		d, err := os.MkdirTemp(base, "release-test-")
-		if err != nil {
-			continue
-		}
-		t.Cleanup(func() { _ = os.RemoveAll(d) })
-		return d
-	}
-	t.Skip("no tmpfs folder here")
-	return ""
-}
-
-func onTmpfs(dir string) bool {
-	var st syscall.Statfs_t
-	return syscall.Statfs(dir, &st) == nil && st.Type == 0x01021994 // TMPFS_MAGIC
-}
-
-func (s *sandbox) git(t *testing.T, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = s.repo
-	cmd.Env = s.env(nil)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-}
-
-// syncBuf: release.sh's output while it runs.
-type syncBuf struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (b *syncBuf) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.Write(p)
-}
-
-func (b *syncBuf) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.String()
-}
-
-// started: release.sh running in the background (stdin /dev/null).
-type started struct {
-	cmd  *exec.Cmd
-	out  *syncBuf
-	done chan error
-}
-
 func (s *sandbox) start(t *testing.T, extra []string, args ...string) *started {
 	t.Helper()
 	cmd := exec.Command(filepath.Join(s.repo, "tools/release.sh"), args...)
 	cmd.Dir = s.repo
 	cmd.Env = s.env(extra)
-	r := &started{cmd: cmd, out: &syncBuf{}, done: make(chan error, 1)}
-	cmd.Stdout, cmd.Stderr = r.out, r.out
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	go func() { r.done <- cmd.Wait() }()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		r.done <- <-r.done
-	})
-	return r
+	return startCmd(t, cmd)
 }
 
-// waitFor: until the output has want (or release.sh ended).
-func (r *started) waitFor(t *testing.T, want string) {
+// startTerminal runs release.sh on a terminal (script's pty).
+func (s *sandbox) startTerminal(t *testing.T, extra []string, args ...string) *started {
 	t.Helper()
-	for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-		if strings.Contains(r.out.String(), want) {
-			return
-		}
-		select {
-		case err := <-r.done:
-			r.done <- err
-			t.Fatalf("release.sh ended (%v) before %q:\n%s", err, want, r.out)
-		default:
-		}
+	p, err := exec.LookPath("script")
+	if err != nil {
+		t.Skip("no script here (util-linux)")
 	}
-	t.Fatalf("no %q after 60 s:\n%s", want, r.out)
+	cmd := exec.Command(p, "-qec", "tools/release.sh "+strings.Join(args, " "), "/dev/null")
+	cmd.Dir = s.repo
+	cmd.Env = s.env(extra)
+	return startCmd(t, cmd)
 }
 
-func (r *started) wait(t *testing.T) error {
+func (s *sandbox) dockerLog(t *testing.T) string {
 	t.Helper()
-	select {
-	case err := <-r.done:
-		r.done <- err
-		return err
-	case <-time.After(60 * time.Second):
-		t.Fatalf("release.sh still runs after 60 s:\n%s", r.out)
-		return nil
+	b, _ := os.ReadFile(s.log)
+	return string(b)
+}
+
+// untouched: no tag, no new commit, nothing built.
+func (s *sandbox) untouched(t *testing.T) {
+	t.Helper()
+	if tags := s.git(t, "tag", "-l"); tags != "" {
+		t.Errorf("tagged: %s", tags)
+	}
+	if n := strings.TrimSpace(s.git(t, "rev-list", "--count", "HEAD")); n != "1" {
+		t.Errorf("%s commits", n)
+	}
+	if strings.Contains(s.dockerLog(t), "--target out") {
+		t.Error("the release was built")
 	}
 }
 
-// An SLH-DSA secret key as far as release.sh reads it: "SL", encrypted
-// ("Sc"), so its key ID is not compared.
-const fakeKey = "untrusted comment: test\nU0xTYzAwMDAwMDAwMDAwMDAwMDA=\n"
-
-// releasable: a sandbox with HEAD tagged v9.9.9 (so no changelog commit
-// and no tag is made).
-func releasable(t *testing.T) *sandbox {
-	t.Helper()
+func TestReleaseNoDocker(t *testing.T) {
 	s := newSandbox(t)
-	s.git(t, "tag", "v9.9.9")
-	return s
+	_ = os.Remove(filepath.Join(s.bin, "docker"))
+	out, err := s.run(t, nil, "--dry-run", "v9.9.9")
+	mustFail(t, out, err, "missing: docker (a release needs git, docker with buildx and curl here; nothing done)")
+	s = newSandbox(t)
+	out, err = s.run(t, []string{"FAKE_DOCKER_DOWN=1"}, "--dry-run", "v9.9.9")
+	mustFail(t, out, err, "docker does not answer")
+	s.untouched(t)
 }
 
-func (s *sandbox) keyPaths() (dir, key string) {
-	dir = filepath.Join(s.rt, "vmchamp-release")
-	return dir, filepath.Join(dir, "minisign.key")
-}
-
-func gone(t *testing.T, path string) {
-	t.Helper()
-	if _, err := os.Lstat(path); err == nil {
-		t.Errorf("%s is still there", path)
+// Without a terminal: "go on?" names --yes, the repos name --no-repo;
+// --dry-run asks nothing and builds nothing.
+func TestReleaseNoTerminal(t *testing.T) {
+	s := newSandbox(t)
+	out, err := s.run(t, nil, "--no-repo", "v9.9.9")
+	mustFail(t, out, err, "release v9.9.9", "go on? · no terminal to answer: pass --yes")
+	s.untouched(t)
+	out, err = s.run(t, nil, "--yes", "v9.9.9")
+	mustFail(t, out, err, "the apt and dnf repos ask for the repo key's password on this terminal · no terminal: pass --no-repo")
+	s.untouched(t)
+	out, err = s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
+	if err != nil || strings.Contains(out, "--yes") || !strings.Contains(out, "checks     THIRD-PARTY.md, THIRD-PARTY-GO.txt current") {
+		t.Errorf("--dry-run: %v\n%s", err, out)
+	}
+	s.untouched(t)
+	if !strings.Contains(s.dockerLog(t), "--target check") {
+		t.Error("the preflight did not run the stage check")
 	}
 }
 
-func there(t *testing.T, path string) {
-	t.Helper()
-	if _, err := os.Lstat(path); err != nil {
-		t.Errorf("%s was deleted: %v", path, err)
-	}
+// The stage check (THIRD-PARTY files) fails the preflight, before any tag.
+func TestReleaseCheckFails(t *testing.T) {
+	s := newSandbox(t)
+	out, err := s.run(t, []string{"FAKE_CHECK=fail"}, "--yes", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, "the checks in the build container failed", "THIRD-PARTY-GO.txt is stale")
+	s.untouched(t)
 }
 
-func TestReleaseWaitsForKeySignsDeletes(t *testing.T) {
-	s := releasable(t)
-	dir, key := s.keyPaths()
-	beside := filepath.Join(s.rt, "other")
-	write(t, beside, "x", 0o600)
-	signed := filepath.Join(t.TempDir(), "signed")
-	r := s.start(t, []string{"FAKE_SIGNED=" + signed}, "--yes")
-	r.waitFor(t, "waiting for the minisign key at "+key)
-	r.waitFor(t, "copy it now, e.g.: scp ~/.minisign/minisign2.key ")
-	fi, err := os.Stat(dir)
-	if err != nil || fi.Mode().Perm() != 0o700 {
-		t.Fatalf("key folder: %v %v", fi, err)
+// rpm has no "-" in a version; go.mod's Go must be the Dockerfile's.
+func TestReleasePreflightRefuses(t *testing.T) {
+	s := newSandbox(t)
+	out, err := s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9-rc-1")
+	mustFail(t, out, err, "v9.9.9-rc-1 has a \"-\" in its pre-release", "use dots: v9.9.9-rc.1")
+	df := filepath.Join(s.repo, "tools/release/Dockerfile")
+	b, _ := os.ReadFile(df)
+	write(t, df, strings.Replace(string(b), "\nARG GO_VERSION=", "\nARG GO_VERSION=1.0.", 1), 0o644)
+	s.git(t, "commit", "-q", "-am", "old go")
+	out, err = s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, "go.mod wants go ", "tools/release/Dockerfile has GO_VERSION=1.0.")
+	write(t, filepath.Join(s.repo, "untracked"), "x", 0o644)
+	out, err = s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, "the tree has 1 changed or untracked files")
+}
+
+// The whole run: tag, the build of the tag, the commands for the
+// signature, a bad signature moved aside, the good one taken, the
+// commands to publish. No repos (--no-repo).
+func TestReleaseSignature(t *testing.T) {
+	s := newSandbox(t)
+	r := s.start(t, nil, "--yes", "--no-repo", "--sig-wait", "60", "v9.9.9")
+	sums := filepath.Join(s.repo, "build/release/v9.9.9/SHA256SUMS")
+	r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2 (at most 60 s")
+	out := r.out.String()
+	for _, w := range []string{
+		"tagged v9.9.9 at HEAD",
+		"cd <the project folder on the host> && minisign -S -s ~/.minisign/minisign2.key -m build/release/v9.9.9/SHA256SUMS -t \"vmchamp 9.9.9\"",
+		"scp workvm.test:" + s.repo + "/build/release/v9.9.9/SHA256SUMS \"$d/\"",
+		"scp \"$d/SHA256SUMS.minisig2\" workvm.test:" + s.repo + "/build/release/v9.9.9/",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
 	}
-	// Still waiting a bit later: no key, no signature yet.
-	time.Sleep(1500 * time.Millisecond)
-	if strings.Contains(r.out.String(), "is there") {
-		t.Fatalf("went on without a key:\n%s", r.out)
-	}
-	write(t, key, fakeKey, 0o600)
+	// Signed for another version: refused, moved aside, waited on.
+	sign(t, s.key.key, sums, "vmchamp 9.9.8", "")
+	r.waitFor(t, "SHA256SUMS.minisig2 does not verify, moved to build/release/v9.9.9/SHA256SUMS.minisig2.bad1")
+	there(t, sums+".minisig2.bad1")
+	sign(t, s.key.key, sums, "vmchamp 9.9.9", "")
 	if err := r.wait(t); err != nil {
 		t.Fatalf("release.sh: %v\n%s", err, r.out)
 	}
-	out := r.out.String()
+	out = r.out.String()
 	t.Log(out)
-	for _, w := range []string{"key " + key + " is there", "deleted the key " + key, "fake minisign: verified", "release v9.9.9 in build/release/v9.9.9"} {
+	for _, w := range []string{
+		"signed by key", `trusted comment "vmchamp 9.9.9"`,
+		"release v9.9.9 in build/release/v9.9.9",
+		"gh release create v9.9.9 --repo wubbl0rz/VmChamp --verify-tag",
+		"build/release/v9.9.9/SHA256SUMS.minisig2", "build/release/v9.9.9/vmchamp_9.9.9_amd64.deb",
+		"git clone ssh://aur@aur.archlinux.org/vmchamp-bin.git /tmp/aur-vmchamp-bin && cp build/release/v9.9.9/aur/vmchamp-bin/PKGBUILD",
+	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q", w)
 		}
 	}
-	if b, err := os.ReadFile(signed); err != nil || string(b) != fakeKey {
-		t.Errorf("minisign signed with %q (%v), want the key copied", b, err)
+	if strings.Contains(out, "gh-pages") {
+		t.Error("--no-repo, but the gh-pages commands")
 	}
-	there(t, filepath.Join(s.repo, "build/release/v9.9.9/SHA256SUMS.minisig2"))
-	// The packages: made by nfpm, in the sums and the list to publish.
-	rel := filepath.Join(s.repo, "build/release/v9.9.9")
-	sums, _ := os.ReadFile(filepath.Join(rel, "SHA256SUMS"))
-	for f, want := range map[string]string{"vmchamp_9.9.9_amd64.deb": "deb 9.9.9\n", "vmchamp-9.9.9-1.x86_64.rpm": "rpm 9.9.9\n"} {
-		if b, err := os.ReadFile(filepath.Join(rel, f)); err != nil || string(b) != want {
-			t.Errorf("%s: %q %v, want %q", f, b, err, want)
-		}
-		if !strings.Contains(string(sums), "  "+f+"\n") {
-			t.Errorf("SHA256SUMS lacks %s:\n%s", f, sums)
-		}
-		if !strings.Contains(out, "  "+f+" (") || !strings.Contains(out, "build/release/v9.9.9/"+f) {
-			t.Errorf("output lacks %s", f)
+	gone(t, sums+".minisig2.bad1")
+	there(t, filepath.Join(s.repo, "build/release/v9.9.9/NOTES.md"))
+	log := s.dockerLog(t)
+	for _, w := range []string{
+		"--target out --pull --no-cache-filter go,packages,repotools --build-arg VERSION=9.9.9 --build-arg SOURCE_DATE_EPOCH=",
+		"--build-arg BUNDLE_FROM=recorded --build-context bundlectx=" + s.repo + "/build/.bundlectx.",
+		"--output type=local,dest=build/release/v9.9.9 -",
+		"--target repotools --no-cache-filter repotools --load -t vmchamp-release-repotools",
+		"run --rm --network none -v " + s.repo + "/build/release/v9.9.9:/r:ro vmchamp-release-repotools minisig verify",
+	} {
+		if !strings.Contains(log, w) {
+			t.Errorf("docker log lacks %q:\n%s", w, log)
 		}
 	}
-	gone(t, filepath.Join(rel, ".packages"))
-	if !strings.Contains(out, "tools/repo.sh") {
-		t.Error("output does not name tools/repo.sh")
+	// The context is the tag's tree: the files git has, nothing of build/.
+	ctx, _ := os.ReadFile(s.log + ".context.out")
+	if !strings.Contains(string(ctx), "tools/release.sh\n") || strings.Contains(string(ctx), "build/") {
+		t.Errorf("the context:\n%s", ctx)
 	}
-	gone(t, key)
-	gone(t, dir)
-	there(t, beside)
-	there(t, s.rt)
+	if m, _ := filepath.Glob(filepath.Join(s.repo, "build/.bundlectx.*")); len(m) != 0 {
+		t.Errorf("the bundle's context is left: %v", m)
+	}
 }
 
-// A key there before the run is taken at once.
-func TestReleaseKeyThereAlready(t *testing.T) {
-	s := releasable(t)
-	_, key := s.keyPaths()
-	write(t, key, fakeKey, 0o600)
-	out, err := s.run(t, []string{"FAKE_SIGNED=" + filepath.Join(t.TempDir(), "signed")}, "--yes")
-	t.Log(out)
-	if err != nil || strings.Contains(out, "waiting for") {
-		t.Fatalf("release.sh: %v", err)
+// Only the release key's signature counts: another key's is moved
+// aside, and the wait ends without one.
+func TestReleaseSignatureOtherKey(t *testing.T) {
+	s := newSandbox(t)
+	s.git(t, "tag", "-a", "v9.9.9", "-m", "v9.9.9")
+	r := s.start(t, nil, "--yes", "--no-repo", "--sig-wait", "6")
+	r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2")
+	other := releaseKeyOther(t)
+	sign(t, other, filepath.Join(s.repo, "build/release/v9.9.9/SHA256SUMS"), "vmchamp 9.9.9", "")
+	err := r.wait(t)
+	mustFail(t, r.out.String(), err, "signed with another key", "moved to build/release/v9.9.9/SHA256SUMS.minisig2.bad1",
+		"no good build/release/v9.9.9/SHA256SUMS.minisig2 after 6 s")
+}
+
+// A failed build stops it (the tag stays) and leaves no bundle context.
+func TestReleaseBuildFails(t *testing.T) {
+	s := newSandbox(t)
+	out, err := s.run(t, []string{"FAKE_BUILD=fail"}, "--yes", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, "fake build: failed", "the build failed (above); the tag v9.9.9 stays: run it again")
+	if tags := s.git(t, "tag", "-l"); tags != "v9.9.9\n" {
+		t.Errorf("tags: %q", tags)
 	}
-	gone(t, key)
+	if m, _ := filepath.Glob(filepath.Join(s.repo, "build/.bundlectx.*")); len(m) != 0 {
+		t.Errorf("the bundle's context is left: %v", m)
+	}
 }
 
-// A failure after the key came and one before (the preflight) delete
-// it, and nothing else.
-func TestReleaseKeyDeletedOnFailure(t *testing.T) {
-	t.Run("verify", func(t *testing.T) {
-		s := releasable(t)
-		dir, key := s.keyPaths()
-		write(t, key, fakeKey, 0o600)
-		keep := filepath.Join(dir, "keep")
-		write(t, keep, "x", 0o600)
-		out, err := s.run(t, []string{"FAKE_SIGNED=" + filepath.Join(t.TempDir(), "signed"), "FAKE_VERIFY=fail"}, "--yes")
-		mustFail(t, out, err, "the signature does not verify")
-		gone(t, key)
-		there(t, keep)
-	})
-	t.Run("sign", func(t *testing.T) {
-		s := releasable(t)
-		_, key := s.keyPaths()
-		write(t, key, fakeKey, 0o600)
-		out, err := s.run(t, nil, "--yes") // no FAKE_SIGNED: -S fails
-		mustFail(t, out, err, "minisign could not sign")
-		gone(t, key)
-	})
-	t.Run("not a key", func(t *testing.T) {
-		s := releasable(t)
-		_, key := s.keyPaths()
-		write(t, key, "untrusted comment: text\naGVsbG8=\n", 0o600)
-		out, err := s.run(t, nil, "--yes")
-		mustFail(t, out, err, "is no minisign secret key")
-		gone(t, key)
-	})
-	t.Run("preflight", func(t *testing.T) {
-		s := releasable(t)
-		dir, key := s.keyPaths()
-		write(t, key, fakeKey, 0o600)
-		write(t, filepath.Join(s.repo, "untracked"), "x", 0o644)
-		out, err := s.run(t, nil, "--yes")
-		mustFail(t, out, err, "the tree has 1 changed or untracked files")
-		gone(t, key)
-		gone(t, dir)
-	})
-}
-
-// Ctrl+C (INT), TERM and HUP while it waits end it and delete what came.
-func TestReleaseKeyDeletedOnSignal(t *testing.T) {
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
-		t.Run(sig.String(), func(t *testing.T) {
-			s := releasable(t)
-			dir, key := s.keyPaths()
-			r := s.start(t, []string{"FAKE_SIGNED=" + filepath.Join(t.TempDir(), "signed")}, "--yes")
-			r.waitFor(t, "waiting for the minisign key")
-			// An empty file is no complete key: it waits on.
-			write(t, key, "", 0o600)
-			keep := filepath.Join(dir, "keep")
-			write(t, keep, "x", 0o600)
-			time.Sleep(1200 * time.Millisecond)
-			if err := r.cmd.Process.Signal(sig); err != nil {
-				t.Fatal(err)
-			}
+// The repos: the packages fetched here, the signing container without
+// network, the key only in its tmpfs, removed on success and on failure.
+func TestReleaseSigningContainer(t *testing.T) {
+	for _, c := range []struct {
+		name, exec string
+		ok         bool
+	}{{"signed", "0", true}, {"failed", "1", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSandbox(t)
+			s.git(t, "tag", "-a", "v9.9.9", "-m", "v9.9.9")
+			r := s.startTerminal(t, []string{"FAKE_EXEC=" + c.exec}, "--yes", "--sig-wait", "60")
+			r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2")
+			sign(t, s.key.key, filepath.Join(s.repo, "build/release/v9.9.9/SHA256SUMS"), "vmchamp 9.9.9", "")
 			err := r.wait(t)
-			t.Logf("release.sh: %v\n%s", err, r.out)
-			if err == nil {
-				t.Fatal("release.sh went through")
+			out := r.out.String()
+			t.Log(out)
+			if c.ok != (err == nil) {
+				t.Fatalf("release.sh: %v", err)
 			}
-			gone(t, key)
-			there(t, keep)
+			if !strings.Contains(out, "fake repo.sh --fetch") {
+				t.Error("no repo.sh --fetch")
+			}
+			if c.ok && (!strings.Contains(out, "removed the signing container vmchamp-release-sign") || !strings.Contains(out, "git -C build/pages push --force")) {
+				t.Error("no removal or no gh-pages commands")
+			}
+			if !c.ok && !strings.Contains(out, "the repos were not signed") {
+				t.Error("no error")
+			}
+			log := s.dockerLog(t)
+			run := "run -d --name vmchamp-release-sign --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /run/vmchamp-release:mode=0700,uid="
+			i := strings.Index(log, run)
+			if i < 0 || !strings.Contains(log[i:], ",noexec,nosuid,size=16m") || !strings.Contains(log, "/build:/src/build") {
+				t.Fatalf("no signing container as wanted:\n%s", log)
+			}
+			e := strings.Index(log, "exec -it -e VMCHAMP_REPO_KEY_HINT=gpg --armor --export-secret-keys @FPR@ | ssh workvm.test \"docker exec -i vmchamp-release-sign sh -c 'umask 077; cat >/run/vmchamp-release/repo-key.asc'\" vmchamp-release-sign tools/repo.sh --sign")
+			if e < i {
+				t.Fatalf("no exec of repo.sh --sign after the start:\n%s", log)
+			}
+			if !strings.Contains(log[e:], "rm -f vmchamp-release-sign") {
+				t.Errorf("the signing container was not removed after the exec:\n%s", log)
+			}
 		})
 	}
 }
 
-func TestReleaseKeyWaitTimeout(t *testing.T) {
-	s := releasable(t)
-	dir, key := s.keyPaths()
-	out, err := s.run(t, []string{"FAKE_SIGNED=" + filepath.Join(t.TempDir(), "signed")}, "--yes", "--key-wait", "2")
-	mustFail(t, out, err, "waiting for the minisign key at "+key+" (at most 2 s", "no complete key at "+key+" after 2 s (nothing signed)")
-	gone(t, dir)
-	out, err = s.run(t, nil, "--key-wait", "soon")
-	mustFail(t, out, err, "--key-wait takes seconds")
-}
-
-func TestReleaseKeyNotOnTmpfs(t *testing.T) {
-	s := releasable(t)
-	disk := t.TempDir()
-	if onTmpfs(disk) {
-		t.Skip("the temp folder is on tmpfs")
-	}
-	out, err := s.run(t, []string{"XDG_RUNTIME_DIR=" + disk}, "--yes", "--key-wait", "1")
-	mustFail(t, out, err, disk+"/vmchamp-release/minisign.key: not on tmpfs", "not in RAM (tmpfs): the signing key must not touch a disk")
-	gone(t, filepath.Join(disk, "vmchamp-release"))
-}
-
-// --dry-run neither waits, nor makes the folder, nor deletes a key.
-func TestReleaseKeyDryRun(t *testing.T) {
-	s := releasable(t)
-	dir, key := s.keyPaths()
-	out, err := s.run(t, nil, "--dry-run")
-	t.Log(out)
-	if err != nil || !strings.Contains(out, "key        "+key+" (tmpfs) · waited for before signing, deleted right after") || strings.Contains(out, "waiting for") {
-		t.Fatalf("--dry-run: %v", err)
-	}
-	gone(t, dir)
-	write(t, key, fakeKey, 0o600)
-	out, err = s.run(t, nil, "--dry-run")
-	if err != nil || !strings.Contains(out, "there now (a run deletes it on its exit)") {
-		t.Fatalf("--dry-run: %v\n%s", err, out)
-	}
-	there(t, key)
-}
-
-// The real minisign 2, where installed, with a throwaway key without
-// password made here (so its key ID is checked before signing too).
-func TestReleaseRealMinisign(t *testing.T) {
-	mpath, err := exec.LookPath("minisign")
-	if err != nil {
-		t.Skip("no minisign here")
-	}
-	if v, _ := exec.Command(mpath, "-v").Output(); !strings.HasPrefix(string(v), "minisign 2") {
-		t.Skipf("minisign %s is not 2", v)
-	}
+// --test builds the stage test of HEAD, nothing else.
+func TestReleaseTestTarget(t *testing.T) {
 	s := newSandbox(t)
-	kd := t.TempDir()
-	gen := exec.Command(mpath, "-G", "-W", "-p", filepath.Join(kd, "k.pub"), "-s", filepath.Join(kd, "k.key"))
-	gen.Env = []string{"HOME=" + kd}
-	if out, err := gen.CombinedOutput(); err != nil {
-		t.Fatalf("minisign -G: %v\n%s", err, out)
+	out, err := s.run(t, nil, "--test")
+	if err != nil || !strings.Contains(out, "the tests passed") || !strings.Contains(s.dockerLog(t), "--target test --no-cache-filter test --output type=cacheonly -") {
+		t.Fatalf("--test: %v\n%s\n%s", err, out, s.dockerLog(t))
 	}
-	pub, err1 := os.ReadFile(filepath.Join(kd, "k.pub"))
-	sec, err2 := os.ReadFile(filepath.Join(kd, "k.key"))
-	if err1 != nil || err2 != nil {
-		t.Fatal(err1, err2)
+	s.untouched(t)
+}
+
+// buildx refuses --no-cache with --no-cache-filter: with --no-cache in
+// VMCHAMP_RELEASE_BUILD_FLAGS the filter is left out.
+func TestReleaseNoCache(t *testing.T) {
+	s := newSandbox(t)
+	out, err := s.run(t, []string{"VMCHAMP_RELEASE_BUILD_FLAGS=--no-cache --progress plain"}, "--test")
+	log := s.dockerLog(t)
+	if err != nil || !strings.Contains(log, "--target test --no-cache --progress plain --output type=cacheonly -") || strings.Contains(log, "--no-cache-filter") {
+		t.Fatalf("--test: %v\n%s\n%s", err, out, log)
 	}
-	write(t, filepath.Join(s.repo, "internal/upgrade/release.go"),
-		"package upgrade\n\nvar releaseKey = \""+strings.Split(string(pub), "\n")[1]+"\"\n", 0o644)
-	s.git(t, "commit", "-q", "-am", "test key")
-	s.git(t, "tag", "v9.9.9")
-	_ = os.Remove(filepath.Join(s.bin, "minisign"))
-	if err := os.Symlink(mpath, filepath.Join(s.bin, "minisign")); err != nil {
-		t.Fatal(err)
+}
+
+// Ctrl+C (INT), TERM and HUP while it waits for the signature end it;
+// the signing container is removed (the trap), nothing is left.
+func TestReleaseSignal(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			s := newSandbox(t)
+			s.git(t, "tag", "-a", "v9.9.9", "-m", "v9.9.9")
+			r := s.start(t, nil, "--yes", "--no-repo")
+			r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2")
+			time.Sleep(300 * time.Millisecond)
+			if err := r.cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.wait(t); err == nil {
+				t.Fatal("release.sh went through")
+			}
+			if !strings.Contains(s.dockerLog(t), "rm -f vmchamp-release-sign") {
+				t.Error("no docker rm -f on exit")
+			}
+		})
 	}
-	_, key := s.keyPaths()
-	r := s.start(t, nil, "--yes")
-	r.waitFor(t, "waiting for the minisign key")
-	write(t, key, string(sec), 0o600)
-	if err := r.wait(t); err != nil {
-		t.Fatalf("release.sh: %v\n%s", err, r.out)
-	}
-	t.Log(r.out)
-	if !strings.Contains(r.out.String(), "Signature and comment signature verified") {
-		t.Error("no verification")
-	}
-	gone(t, key)
 }
