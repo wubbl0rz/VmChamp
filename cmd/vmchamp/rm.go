@@ -540,7 +540,7 @@ func removeHome(ctx context.Context, dir string) error {
 // removeSettings removes p's settings (so the next start asks setup again),
 // network rules and blocked record. It reports whether settings existed.
 func removeSettings(p *project.Project) (bool, error) {
-	files := []func() (string, error){p.SettingsFile, p.RulesFile, p.BlockedFile, p.GitSeenFile}
+	files := []func() (string, error){p.SettingsFile, p.RulesFile, p.BlockedFile, p.GitSeenFile, p.SecretsFile}
 	removed := false
 	for i, file := range files {
 		path, err := file()

@@ -553,6 +553,50 @@ rules, errors and warnings. Read-only.`,
 			"vmchamp unattended self status",
 		},
 	},
+	"secret": {
+		usage: []string{
+			"secret [NAME | DIR]",
+			"secret COMMAND [options] ...",
+		},
+		about: `List the host files the project's machine may ask to read with
+vmchamp-secret, each by a name, with what it may read now.`,
+		cmds:  secretCommands,
+		descs: subDescs(secretCommands, secretSubDescs),
+		opts:  [][2]string{},
+		examples: []string{
+			"vmchamp secret add gh-token ~/.config/gh/token --comment 'GitHub token'",
+			"vmchamp secret pending",
+		},
+	},
+	"secret add": {
+		usage: []string{"secret add [NAME | DIR] NAME PATH [--comment TEXT]"},
+		about: `List the host file PATH as NAME: the machine may ask for it with
+vmchamp-secret NAME, and gets it only once you say yes. Applies at once.`,
+		opts: [][2]string{
+			{"--comment TEXT", "say what it is; the machine sees it with the name"},
+		},
+		examples: []string{
+			"vmchamp secret add gh-token ~/.config/gh/token --comment 'GitHub token'",
+			"vmchamp secret add myapp npm-token ~/.npmrc",
+		},
+	},
+	"secret rm": {
+		usage: []string{"secret rm [NAME | DIR] NAME"},
+		about: `Take NAME off the list; what you allowed for it ends at once.`,
+		opts:  [][2]string{},
+		examples: []string{
+			"vmchamp secret rm gh-token",
+		},
+	},
+	"secret pending": {
+		usage: []string{"secret pending"},
+		about: `Answer the machines' open requests, newest first: o once, t 10 min,
+s until the machine stops, n deny. Without a terminal it only lists them.`,
+		opts: [][2]string{},
+		examples: []string{
+			"vmchamp secret pending",
+		},
+	},
 	"fork": {
 		usage: []string{"fork [options] (NAME | DIR) [USER@]HOST:DIR"},
 		about: `EXPERIMENTAL: copy the project to another host over ssh: directory,
