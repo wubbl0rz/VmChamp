@@ -51,6 +51,11 @@ func TestSuggestCarried(t *testing.T) {
 		{"dns", "host.docker.internal", "", 0, "", ""},
 		{"dns", "host.vmchamp.internal", "", 0, "", ""},
 		{"tcp", "", "host", 5432, "", "allow ip/tcp @host:5432"},
+		// A name is the machine's: a pattern never becomes a rule.
+		{"tcp", "*", "93.184.0.7", 443, WhatTLS, ""},
+		{"tcp", "*.com", "93.184.0.7", 80, WhatHTTP, ""},
+		{"dns", "*.github.com", "", 0, "", ""},
+		{"tcp", "*.example.com", "93.184.0.7", 5432, "", ""},
 	} {
 		if got := SuggestCarried(c.kind, c.name, c.addr, c.port, c.carried); got != c.want {
 			t.Errorf("%+v: %q", c, got)

@@ -412,7 +412,8 @@ func TestSSHConfigPaths(t *testing.T) {
 	if err := ok.Check(); err != nil {
 		t.Errorf("good: %v", err)
 	}
-	for _, bad := range []SSHHost{{IdentityFile: "/k", KnownHostsFile: "/kh"}, {IdentityFile: "/k", HostKeyAlias: "a b", KnownHostsFile: "/kh"}, {IdentityFile: "/k", HostKeyAlias: "a"}} {
+	for _, bad := range []SSHHost{{IdentityFile: "/k", KnownHostsFile: "/kh"}, {IdentityFile: "/k", HostKeyAlias: "a b", KnownHostsFile: "/kh"}, {IdentityFile: "/k", HostKeyAlias: "a"},
+		{IdentityFile: "/k", HostKeyAlias: "a", KnownHostsFile: "/kh", ProxyCommand: ProxyCommand("/opt/x\nHost *\n  ProxyCommand evil", "internal", "ssh-stdio")}} {
 		if err := bad.Check(); err == nil {
 			t.Errorf("%+v: no error", bad)
 		}

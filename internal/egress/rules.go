@@ -721,6 +721,12 @@ func isAddr(s string) bool {
 	return err == nil
 }
 
+// isName tells whether s is a plain name (normName's), no pattern.
+func isName(s string) bool {
+	_, ok := normName(s)
+	return ok
+}
+
 // parseName reads a name, *.name, or (anyOK) *.
 func parseName(s string, anyOK bool) (namePat, error) {
 	if s == "*" {
@@ -920,6 +926,10 @@ func suggest(kind, name, addr string, port int, carried Proto) string {
 	var s string
 	switch {
 	case tgt == "" || HostName(name):
+		return ""
+	case name != "" && !isName(name):
+		// A name the machine sent: only a plain one becomes a rule,
+		// never a pattern (*, *.com) that would allow more than it.
 		return ""
 	case kind == "dns":
 		s = "allow name/https " + name + ":@https"

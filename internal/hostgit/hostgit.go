@@ -36,11 +36,30 @@ var Safe = []string{
 	"-c", "protocol.ext.allow=never",
 }
 
-// Command is git with Safe and args, in dir unless it is "".
+// subFlags are the options Command puts right after these subcommands.
+// A submodule's own config (.git/modules/NAME/config) is the machine's
+// too, and CheckConfig does not read it: status would run its clean
+// filters (git status in each submodule), fetch and push go into
+// submodules on demand. Per-submodule settings (submodule.NAME.ignore,
+// .fetchRecurseSubmodules, also from .gitmodules) win over a -c, the
+// command line wins over them. push.gpgSign with gpg.program in the
+// repo's config would run that program as soon as the receiving end
+// (the machine's repo) asks for a push certificate.
+var subFlags = map[string][]string{
+	"status": {"--ignore-submodules=all"},
+	"fetch":  {"--no-recurse-submodules"},
+	"push":   {"--no-signed", "--no-recurse-submodules"},
+}
+
+// Command is git with Safe and args, in dir unless it is "". args[0]
+// is the subcommand; subFlags's come right after it.
 func Command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	a := append([]string(nil), Safe...)
 	if dir != "" {
 		a = append(a, "-C", dir)
+	}
+	if len(args) > 0 && subFlags[args[0]] != nil {
+		args = append(append([]string{args[0]}, subFlags[args[0]]...), args[1:]...)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(a, args...)...)
 	// ssh's arguments as for OpenSSH, whatever ssh.variant says.

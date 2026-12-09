@@ -106,8 +106,25 @@ section after the version it tags).
   vmchamp-copy, -open, -forward and its port forwards until the next
   `vmchamp start`, and a container stayed off). It runs `start --detach
   --no` now: a reboot never rebuilds nor replaces the machine.
+- Security: the host's git (`clone`, `pull`) no longer runs a program a
+  machine planted in a project's repo while it was mounted: `status` no
+  longer looks into submodules (whose own config could set a clean
+  filter), `push` signs no push certificate (`push.gpgSign` with
+  `gpg.program` in the repo's config) and neither `push` nor `fetch` goes
+  into submodules.
+- A suggested network rule (`vmchamp filter add`, `filter blocked`) is
+  never a pattern (`*`, `*.com`) made from a name the machine sent.
+- The ssh entry refuses a ProxyCommand with a control character (a
+  newline in vmchamp's path, an `XDG_*` dir or the engine's host) instead
+  of writing options of its own into `~/.ssh/vmchamp/`.
 
 ### Internal
+
+- Fuzz tests of what the machine or the outside sends: the bridge's
+  requests, notices and copies, the terminal filter for a machine's
+  output, settings and config files, feature files, fork streams, the
+  release's signature, `SHA256SUMS` and version, the ssh entry, layer
+  build output, man pages.
 
 - `tools/release.sh` prints every step with a key or login for the
   maintainer's own machine: minisign, `git push`, `gh release create`
