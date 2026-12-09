@@ -32,8 +32,8 @@
 # The site: deb/ (an apt flat repo: Packages, Packages.gz, Release,
 # InRelease, Release.gpg), rpm/ (a dnf repo: the rpms signed, repodata/
 # with repomd.xml.asc), vmchamp.asc (the repo key's public half, from
-# tools/repo-key.pub.asc), vmchamp.sources (apt, deb822), vmchamp.repo
-# (dnf) and index.html with the install steps (tools/repo-site.sh).
+# tools/repo-key.pub.asc); nothing else. The install steps are in the
+# README (tools/repo-site.sh's install_steps).
 # Nothing is pushed: release.sh prints the commands to publish.
 # docs/dev/release.md has the steps.
 #
@@ -435,7 +435,6 @@ done
 
 # --- the rest of the site ---
 cp "$pubkey" "$work/site/vmchamp.asc"
-site_files "$work/site" "$url" "$fpr" "$picked"
 
 # --- GitHub Pages' limits: 100 MB a file, 1 GB a site ---
 big=$(find "$work/site" -type f -size +100M)

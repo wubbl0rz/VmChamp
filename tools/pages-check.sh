@@ -5,7 +5,7 @@
 # checkout. The tarball is not in SHA256SUMS (that is signed before the
 # repos are made), so every file in it must be vouched for on its own:
 #
-#   tools/pages-check.sh [--url URL] [--gh OWNER/REPO] vX RELEASES OUT
+#   tools/pages-check.sh [--gh OWNER/REPO] vX RELEASES OUT
 #
 # RELEASES/v<version>/ holds each release's SHA256SUMS,
 # SHA256SUMS.minisig2 and .rpm, and RELEASES/vX/ the tarball; with --gh
@@ -35,8 +35,6 @@
 #     file in rpm/repodata is named in repomd.xml with its sha256; the
 #     primary list names each rpm here with its sha256
 #   - vmchamp.asc is tools/repo-key.pub.asc
-#   - index.html, vmchamp.sources, vmchamp.repo: byte for byte what
-#     tools/repo-site.sh writes for the URL, the key and the versions
 # gpg runs in a home of its own (never ~/.gnupg).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -49,20 +47,18 @@ die() {
 	exit 1
 }
 
-usage="usage: tools/pages-check.sh [--url URL] [--gh OWNER/REPO] vX RELEASES OUT
+usage="usage: tools/pages-check.sh [--gh OWNER/REPO] vX RELEASES OUT
 
   RELEASES    v<version>/ folders: SHA256SUMS, SHA256SUMS.minisig2, the
               .rpm; vX/ also vmchamp-repo-vX.tar.gz
   OUT         where the checked site goes (must not exist)
-  --url URL   where the site is served (default $default_url)
   --gh REPO   download what RELEASES lacks from REPO's releases (gh)"
-url=$default_url
 gh_repo=
 next=
 set_pos=
 for a; do
 	if [ -n "$next" ]; then
-		case $next in url) url=$a ;; gh) gh_repo=$a ;; esac
+		gh_repo=$a
 		next=
 		continue
 	fi
@@ -71,8 +67,7 @@ for a; do
 		echo "$usage"
 		exit 0
 		;;
-	--url | --gh) next=${a#--} ;;
-	--url=*) url=${a#*=} ;;
+	--gh) next=gh ;;
 	--gh=*) gh_repo=${a#*=} ;;
 	-*) die "unknown option $a" "$(echo "$usage" | head -1)" ;;
 	*) set_pos="$set_pos$a
@@ -84,8 +79,6 @@ done
 tag=$(printf %s "$set_pos" | sed -n 1p)
 rel=$(printf %s "$set_pos" | sed -n 2p)
 out=$(printf %s "$set_pos" | sed -n 3p)
-url=${url%/}
-case $url in https://* | http://*) ;; *) die "--url takes http(s)://…, not \"$url\"" ;; esac
 v=${tag#v}
 [ "v$v" = "$tag" ] && echo "$v" | grep -Eq "$semver" || die "not a release's tag: \"$tag\" (v1.2.3)"
 [ ! -e "$out" ] || die "$out is there already"
@@ -143,7 +136,7 @@ sums_ok() { # sums_ok <version>: its SHA256SUMS verified, once
 get "$v" "$tb"
 sums_ok "$v"
 tarball=$rel/v$v/$tb
-echo "checking $tb (the site for $url)"
+echo "checking $tb"
 
 # --- the tarball: what it holds, before anything is unpacked ---
 gzip -t "$tarball" 2>/dev/null || die "$tb is no gzip file"
@@ -180,7 +173,7 @@ odd=$(find "$site" -mindepth 1 ! -type f ! -type d)
 LC_ALL=C sort "$work/files" | cmp -s - "$work/found" || die "unpacked, its files are not those listed"
 
 # --- every file under a rule ---
-fixed="deb/Packages deb/Packages.gz deb/Release deb/InRelease deb/Release.gpg rpm/repodata/repomd.xml rpm/repodata/repomd.xml.asc vmchamp.asc vmchamp.sources vmchamp.repo index.html"
+fixed="deb/Packages deb/Packages.gz deb/Release deb/InRelease deb/Release.gpg rpm/repodata/repomd.xml rpm/repodata/repomd.xml.asc vmchamp.asc"
 debvs= rpmvs= repodata=
 while read -r f; do
 	case " $fixed " in *" $f "*) continue ;; esac
@@ -224,6 +217,7 @@ signed() {
 			END { exit !(ok && !bad) }'
 }
 cmp -s "$pubkey" "$site/vmchamp.asc" || die "vmchamp.asc is not tools/repo-key.pub.asc"
+echo "  vmchamp.asc: the repo key"
 
 # --- the packages, per version ---
 rpmdb=$work/rpmdb
@@ -315,14 +309,6 @@ while read -r h l; do
 	[ -f "$site/rpm/$l" ] && [ "$(sha "$site/rpm/$l")" = "$h" ] || die "the primary list: $l does not match"
 done <"$work/primary"
 echo "  rpm: repomd.xml signed by the repo key; repodata in it; each rpm in the primary list"
-
-# --- the plain files, written again ---
-mkdir "$work/expect"
-site_files "$work/expect" "$url" "$fpr" "$versions"
-for f in index.html vmchamp.sources vmchamp.repo; do
-	cmp -s "$work/expect/$f" "$site/$f" || die "$f is not what tools/repo-site.sh writes (url $url, key $fpr, versions $versions)"
-done
-echo "  vmchamp.asc the repo key; index.html, vmchamp.sources, vmchamp.repo as tools/repo-site.sh writes them"
 
 mkdir -p "$(dirname "$out")"
 mv "$site" "$out"
