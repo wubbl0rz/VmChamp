@@ -35,6 +35,9 @@ section after the version it tags).
 - `vmchamp-forward --help` in a machine names the service of each kept
   port (`5432  PostgreSQL`, `11434 Ollama`, …), in two columns. New
   machines get it; existing ones keep the bare list until rebuilt.
+- The skills (`vmchamp skill`, and in new machines `vmchamp-machine`)
+  point to the filter view first when a rule is needed: `vmchamp filter`,
+  select what was blocked, Enter allows it; the exact rule follows.
 
 ### Fixed
 

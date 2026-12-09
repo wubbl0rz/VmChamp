@@ -115,8 +115,11 @@ it cannot tell (no bridge: the user runs `vmchamp start` on the host). When deni
 it says `ask for: <rule>` and, if the name is in a group, the group's
 rule.
 
-Then ask the user for exactly that rule (or the group), never for
-"internet" or a wider mode, as commands for the host:
+Then ask the user, and always start with the easy way: on the host,
+`vmchamp filter` opens the filter view, which lists what was blocked;
+there they select the entry and press Enter to allow it. Then give
+exactly that rule (or the group), never "internet" or a wider mode, as
+commands for the host:
 
     vmchamp filter add allow name/https pypi.org:@https
     vmchamp filter add allow name/https files.pythonhosted.org:@https
