@@ -39,8 +39,8 @@ func overlay(view, box string, w, h int) string {
 	return strings.Join(vl, "\n")
 }
 
-// offRules is box bl (bw wide), centred in vl (h lines), one or two
-// lines higher where its top or bottom edge would lie on a line of the
+// offRules is box bl (bw wide), centred in vl (h lines), a few lines
+// higher (two frame lines can lie next to each other) where its top or bottom edge would lie on a line of the
 // view's frame (─), which would look like one line with it: empty lines
 // go in above its last line (the keys), which stays the last. bl as it
 // is if that does not help.
@@ -53,7 +53,7 @@ func offRules(vl, bl []string, bw, h int) []string {
 	}
 	last := bl[len(bl)-2] // the last line inside the frame
 	empty := ansi.Truncate(last, 1, "") + strings.Repeat(" ", max(0, bw-2)) + ansi.TruncateLeft(last, bw-1, "")
-	for add := range 3 {
+	for add := range 7 {
 		n := len(bl) + add
 		if n > h {
 			break
