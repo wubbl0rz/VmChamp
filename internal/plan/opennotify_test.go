@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +42,12 @@ func newNotifyEnv(t *testing.T, shell []string) *notifyEnv {
 	if text == string(b) {
 		t.Fatal("no proc=/proc in the script: the test would look at the real /proc")
 	}
+	// vmchamp-notify - waits 1 s for stdin, not 5.
+	wait := strings.Replace(text, fmt.Sprintf("\nnwait=%d\n", notifyStdinWait), "\nnwait=1\n", 1)
+	if wait == text {
+		t.Fatal("no nwait= in the script")
+	}
+	text = wait
 	if err := os.WriteFile(e.script, []byte(text), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -55,9 +62,15 @@ func newNotifyEnv(t *testing.T, shell []string) *notifyEnv {
 // status.
 func (e *notifyEnv) notify(stdin string, args ...string) (string, int) {
 	e.t.Helper()
+	return e.notifyFrom(strings.NewReader(stdin), args...)
+}
+
+// notifyFrom is notify with stdin from r.
+func (e *notifyEnv) notifyFrom(r io.Reader, args ...string) (string, int) {
+	e.t.Helper()
 	c := exec.Command(e.shell[0], slices.Concat(e.shell[1:], []string{e.link}, args)...)
 	c.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+e.openEnv.run)
-	c.Stdin = strings.NewReader(stdin)
+	c.Stdin = r
 	start := time.Now()
 	out, err := c.CombinedOutput()
 	if d := time.Since(start); d > 15*time.Second {
@@ -164,7 +177,6 @@ func testNotifyScript(t *testing.T, shell []string) {
 		{[]string{"--bogus"}, "vmchamp-notify: unknown option --bogus\n"},
 		{[]string{"--title"}, "vmchamp-notify: --title takes a label\n"},
 		{[]string{"  "}, "vmchamp-notify: the text is empty\n"},
-		{[]string{"-"}, "vmchamp-notify: the text is empty\n"},
 	} {
 		if out, code := e.notify("", tc.args...); code != 1 || !strings.HasSuffix(out, tc.want) {
 			t.Errorf("%q: %d %q, want 1 …%q", tc.args, code, out, tc.want)
@@ -326,4 +338,108 @@ func TestOpenScriptServeNotify(t *testing.T) {
 			s.none(t)
 		})
 	}
+}
+
+// vmchamp-notify -: the text from stdin, the first 4 KiB, what came
+// within the wait (1 s here), white space as one space; nothing there
+// is no notice, exit 0; -- - is the text -.
+func TestNotifyStdin(t *testing.T) {
+	t.Parallel()
+	for name, shell := range openShells(t) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testNotifyStdin(t, shell)
+		})
+	}
+}
+
+func testNotifyStdin(t *testing.T, shell []string) {
+	e := newNotifyEnv(t, shell)
+	var mu sync.Mutex
+	var notes []string
+	e.notice = func(title, body string) (string, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		notes = append(notes, title+"|"+body)
+		return bridge.NoticeDBus, "why"
+	}
+	e.notifyOn = func() (bool, error) { return true, nil }
+	e.withBridge(func(string) (bridge.Editor, string, []string, error) {
+		return bridge.Editor{}, "", nil, errors.New("no")
+	})
+	// took checks the notices the host got since the last call.
+	took := func(what string, want ...string) {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Equal(notes, want) {
+			t.Errorf("%s: host got %q, want %q", what, notes, want)
+		}
+		notes = nil
+	}
+	// timed runs it with stdin from r, at most 4 s.
+	timed := func(r io.Reader, args ...string) (string, int) {
+		t.Helper()
+		start := time.Now()
+		out, code := e.notifyFrom(r, args...)
+		if d := time.Since(start); d > 4*time.Second {
+			t.Errorf("%q took %s", args, d)
+		}
+		return out, code
+	}
+	const title = "vmchamp · m_1"
+
+	// Lines, NULs, tabs and bytes that are not UTF-8: one line.
+	if out, code := e.notify("\x00multi\nline\xff\x01\n\tend\r\n\n", "-"); code != 0 || out != "" {
+		t.Errorf("lines: %d %q", code, out)
+	}
+	took("lines", title+"|multi line\ufffd end")
+
+	// More than 4 KiB: the first 4 KiB, the writer does not hang.
+	big := io.MultiReader(strings.NewReader(strings.Repeat("\n", 4090)+"early "), strings.NewReader(strings.Repeat("late ", 1<<20)))
+	if out, code := timed(big, "-"); code != 0 || out != "" {
+		t.Errorf("big: %d %q", code, out)
+	}
+	took("big", title+"|early")
+
+	// No EOF within the wait: what came so far; nothing came: no
+	// notice, exit 0 (--test: exit 1, says so).
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pw.Close()
+	pw.WriteString("slow\n")
+	if out, code := timed(pr, "-"); code != 0 || out != "" {
+		t.Errorf("slow: %d %q", code, out)
+	}
+	pr.Close()
+	took("slow", title+"|slow")
+	pr, pw2, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pw2.Close()
+	if out, code := timed(pr, "-"); code != 0 || out != "" {
+		t.Errorf("silent: %d %q", code, out)
+	}
+	pr.Close()
+	for _, in := range []string{"", " \n\t\n", "\x00"} {
+		if out, code := e.notify(in, "-"); code != 0 || out != "" {
+			t.Errorf("empty %q: %d %q", in, code, out)
+		}
+		if out, code := e.notify(in, "--test", "-"); code != 1 || out != "nothing: the text from stdin is empty\n" {
+			t.Errorf("empty %q, --test: %d %q", in, code, out)
+		}
+	}
+	took("empty")
+
+	// --title, and -- -: the text -, stdin not read.
+	if out, code := e.notify("x\ty", "--title", "T", "-"); code != 0 || out != "" {
+		t.Errorf("titled: %d %q", code, out)
+	}
+	if out, code := e.notify("not read", "--", "-"); code != 0 || out != "" {
+		t.Errorf("-- -: %d %q", code, out)
+	}
+	took("titled, -- -", title+" · T|x y", title+"|-")
 }
