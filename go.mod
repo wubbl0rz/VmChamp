@@ -2,7 +2,7 @@ module github.com/wubbl0rz/VmChamp
 
 go 1.26.8
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/charmbracelet/bubbles v1.0.1
