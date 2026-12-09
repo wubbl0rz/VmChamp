@@ -123,30 +123,66 @@ _vmchamp() {
 	b.WriteString(`	*) return ;;
 	esac
 	if [[ -n $dyn ]]; then
-		# The words after the command as typed: bash splits a word at :
-		# and = (COMP_WORDBREAKS), so they are read again from the line
-		# up to the cursor. The candidates are whole words; readline
-		# replaces only what follows the word's last : or =, so what lies
-		# before goes.
-		local line=${COMP_LINE:0:COMP_POINT} c pre= nospace= b
+		# The words after the command as typed (quotes and backslashes
+		# kept, so "a\ b" is one word): bash splits a word at : and =
+		# (COMP_WORDBREAKS) too, so COMP_WORDS with no blank between them
+		# on the line are joined again. The candidates are whole words;
+		# readline replaces only what follows the word's last : or =, so
+		# what lies before goes.
+		local line=${COMP_LINE:0:COMP_POINT} c pre= nospace= b w path=
 		local -a ws=()
-		read -ra ws <<<"$line"
-		[[ $line == *[[:space:]] ]] && ws+=("")
-		c=${ws[${#ws[@]}-1]}
-		for ((b = ${#c} - 1; b >= 0; b--)); do
-			if [[ ${c:b:1} == [=:] && $COMP_WORDBREAKS == *"${c:b:1}"* ]]; then
-				pre=${c:0:b+1}
+		for ((b = 0; b <= COMP_CWORD; b++)); do
+			w=${COMP_WORDS[b]}
+			if ((b == 0)) || [[ $line == [[:space:]]* ]]; then
+				ws+=("$w")
+			else
+				ws[${#ws[@]}-1]+=$w
+			fi
+			line=${line#"${line%%[![:space:]]*}"}
+			line=${line#"$w"}
+		done
+		local word=${ws[${#ws[@]}-1]}
+		for ((b = ${#word} - 1; b >= 0; b--)); do
+			if [[ ${word:b:1} == [=:] && $COMP_WORDBREAKS == *"${word:b:1}"* ]]; then
+				pre=${word:0:b+1}
 				break
 			fi
 		done
-		# Options are shown bare, as those of the other commands.
-		local w
+		# Options are shown bare, as those of the other commands. A line
+		# of an empty word, a tab and files or dirs (vmchamp's pathCands)
+		# leaves the paths to bash.
 		while IFS= read -r c; do
 			w=${c%%$'\t'*}
+			if [[ -z $w ]]; then
+				path=${c#*$'\t'}
+				continue
+			fi
 			[[ $w == *[:/=] ]] && nospace=1
 			[[ $w == -* ]] && c=$w
 			cands+=("${c#"$pre"}")
 		done < <(eval "$dyn"' "${ws[@]:2}"' 2>/dev/null)
+		if [[ -n $path ]]; then
+			# compgen takes the word quoted as typed and keeps a leading ~;
+			# -o filenames quotes what readline inserts and puts / and no
+			# space after a directory.
+			local -a ps=()
+			if [[ $path == dirs ]]; then
+				mapfile -t ps < <(compgen -d -- "$word")
+			else
+				mapfile -t ps < <(compgen -f -- "$word")
+			fi
+			((${#ps[@]})) && compopt -o filenames 2>/dev/null
+			for c in "${ps[@]}"; do
+				# After a : or = readline cannot tell a directory: the / here.
+				if [[ -n $pre ]]; then
+					w=$c
+					[[ $w == '~/'* ]] && w=$HOME/${w:2}
+					[[ -d $w ]] && c+=/ && compopt -o nospace 2>/dev/null
+				fi
+				COMPREPLY+=("${c#"$pre"}")
+			done
+			return
+		fi
 		[[ -n $nospace ]] && compopt -o nospace 2>/dev/null
 		__vmchamp_reply
 		return
