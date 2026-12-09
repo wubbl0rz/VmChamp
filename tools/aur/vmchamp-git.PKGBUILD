@@ -77,8 +77,8 @@ package() {
   cd vmchamp
   install -Dm755 build/vmchamp "${pkgdir}/usr/bin/vmchamp"
 
-  # The scripts call the vmchamp that printed them by its path: the
-  # installed one, not the one in ${pkgdir}.
+  # The scripts run the installed vmchamp (--path), not the one in
+  # ${pkgdir} that prints them.
   local vmchamp="${pkgdir}/usr/bin/vmchamp" shell file
   for shell in bash zsh fish; do
     case ${shell} in
@@ -87,10 +87,9 @@ package() {
       fish) file=/usr/share/fish/vendor_completions.d/vmchamp.fish ;;
     esac
     install -dm755 "${pkgdir}${file%/*}"
-    "${vmchamp}" completion "${shell}" >"${pkgdir}${file}"
-    sed -i "s|${vmchamp}|/usr/bin/vmchamp|g" "${pkgdir}${file}"
-    if grep -qF "${pkgdir}" "${pkgdir}${file}"; then
-      echo "${file} still names ${pkgdir}" >&2
+    "${vmchamp}" completion --path /usr/bin/vmchamp "${shell}" >"${pkgdir}${file}"
+    if grep -qF "${pkgdir}" "${pkgdir}${file}" || ! grep -qF /usr/bin/vmchamp "${pkgdir}${file}"; then
+      echo "${file} does not run /usr/bin/vmchamp" >&2
       return 1
     fi
   done

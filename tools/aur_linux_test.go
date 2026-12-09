@@ -302,3 +302,51 @@ func TestAurPkgverOfVersion(t *testing.T) {
 		}
 	}
 }
+
+// The PKGBUILDs' package(): the completions run /usr/bin/vmchamp, not the
+// one in $pkgdir that prints them. vmchamp-git's vmchamp has --path;
+// vmchamp-bin's may be a release without it (up to v0.1.0-beta.2), which
+// names itself: sed rewrites that.
+func TestAurPackageCompletions(t *testing.T) {
+	// Each fake prints a line as the real scripts name the vmchamp they run.
+	withPath := `#!/bin/sh
+if [ "$1 $2" = "completion --path" ]; then echo "'$3' internal complete machines"; exit 0; fi
+echo "'$0' internal complete machines"
+`
+	noPath := `#!/bin/sh
+case "$*" in *--path*) echo 'error: unknown option --path' >&2; exit 2 ;; esac
+echo "'$0' internal complete machines"
+`
+	for _, tc := range []struct{ pkg, fake string }{
+		{"vmchamp-git", withPath}, {"vmchamp-bin", withPath}, {"vmchamp-bin", noPath},
+	} {
+		pb, err := os.ReadFile("aur/" + tc.pkg + ".PKGBUILD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := t.TempDir()
+		src, pkg := filepath.Join(d, "src"), filepath.Join(d, "pkg dir")
+		write(t, filepath.Join(src, "PKGBUILD"), strings.NewReplacer("@PKGVER@", "1.0", "@LICENCES@", "LICENSE").Replace(string(pb)), 0o644)
+		if tc.pkg == "vmchamp-git" {
+			write(t, filepath.Join(src, "vmchamp/build/vmchamp"), tc.fake, 0o755)
+			for _, f := range []string{"LICENSE", "THIRD-PARTY.md", "THIRD-PARTY-GO.txt"} {
+				write(t, filepath.Join(src, "vmchamp", f), f, 0o644)
+			}
+		} else {
+			write(t, filepath.Join(src, "vmchamp-1.0"), tc.fake, 0o755)
+			write(t, filepath.Join(src, "LICENSE-1.0"), "LICENSE", 0o644)
+		}
+		cmd := exec.Command("bash", "-c", `set -e; . ./PKGBUILD; srcdir=$PWD; package`)
+		cmd.Dir = src
+		cmd.Env = append(os.Environ(), "pkgdir="+pkg)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s package(): %v\n%s", tc.pkg, err, out)
+		}
+		for _, f := range []string{"bash-completion/completions/vmchamp", "zsh/site-functions/_vmchamp", "fish/vendor_completions.d/vmchamp.fish"} {
+			got := readFile(t, filepath.Join(pkg, "usr/share", f))
+			if got != "'/usr/bin/vmchamp' internal complete machines\n" {
+				t.Errorf("%s %s:\n%s", tc.pkg, f, got)
+			}
+		}
+	}
+}
