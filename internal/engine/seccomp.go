@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
@@ -22,6 +23,10 @@ import (
 // Podman machines get machineSeccomp. Docker machines get it too
 // (dockerSeccomp), since Docker's default allows mount only with
 // CAP_SYS_ADMIN, which bootMounts' privileged exec lacks.
+//
+// socket(AF_ALG), the kernel crypto API, fails with EPERM (denyAlg), as in
+// Docker's default since 29.4.3: on host kernels without the fix for
+// CVE-2026-31431 ("Copy Fail") it writes the page cache of any readable file.
 //
 // New user namespaces (unshare, clone with CLONE_NEWUSER) fail with EPERM
 // (clone3 ENOSYS, so libc falls back to clone) unless a feature needs
@@ -50,8 +55,8 @@ var podmanSeccomp []byte
 // utsCalls set the hostname and the NIS domain name.
 var utsCalls = []string{"sethostname", "setdomainname"}
 
-// machineSeccomp is podmanSeccomp with denyKeyrings, denyUserNS and
-// allowUTS: sethostname/setdomainname without CAP_SYS_ADMIN, as Docker
+// machineSeccomp is podmanSeccomp with denyAlg, denyKeyrings, denyUserNS
+// and allowUTS: sethostname/setdomainname without CAP_SYS_ADMIN, as Docker
 // allows. The kernel still checks CAP_SYS_ADMIN over the UTS namespace's
 // owner, so machine root cannot change the machine's hostname, but a
 // rootless Podman container can set its own (utsns=host instead would
@@ -76,11 +81,14 @@ func seccompFor(userns bool) []byte {
 	return machineSeccomp
 }
 
-// profileOf applies allowUTS, denyKeyrings and (without userns)
+// profileOf applies denyAlg, allowUTS, denyKeyrings and (without userns)
 // denyUserNS to Podman's profile.
 func profileOf(podman []byte, userns bool) ([]byte, error) {
 	p, err := decodeProfile(podman)
 	if err != nil {
+		return nil, err
+	}
+	if err := denyAlg(&p); err != nil {
 		return nil, err
 	}
 	if err := allowUTS(&p); err != nil {
@@ -179,6 +187,52 @@ func allowUTS(p *seccompProfile) error {
 	p.Syscalls = append(p.Syscalls, seccompRule{Names: utsCalls, Action: "SCMP_ACT_ALLOW", Args: json.RawMessage("[]"),
 		Comment: "vmchamp: the kernel checks CAP_SYS_ADMIN over the UTS namespace's owner (rootless Podman in a machine)"})
 	return nil
+}
+
+// afVsock and afAlg are the address families AF_VSOCK and AF_ALG.
+const afVsock, afAlg = 40, 38
+
+// socketDeny is the rule denying socket(family) with EPERM whatever the
+// capabilities, masked to the low 32 bits as upstream's AF_VSOCK rule.
+func socketDeny(family int, comment string) seccompRule {
+	return seccompRule{Names: []string{"socket"}, Action: "SCMP_ACT_ERRNO",
+		Args:     json.RawMessage(fmt.Sprintf(`[{"index":0,"value":4294967295,"valueTwo":%d,"op":"SCMP_CMP_MASKED_EQ"}]`, family)),
+		Comment:  comment,
+		ErrnoRet: json.RawMessage("1"), Errno: json.RawMessage(`"EPERM"`)}
+}
+
+// denyAlg adds a rule denying socket(AF_ALG) like upstream's AF_VSOCK
+// one. It fails unless that rule is there, so a changed upstream profile
+// gets reviewed. The 32-bit socketcall stays allowed (its arguments are
+// out of seccomp's reach, and denying it breaks 32-bit networking,
+// moby#52506): the host kernel's fix is the real one.
+func denyAlg(p *seccompProfile) error {
+	vsock, err := json.Marshal(socketDeny(afVsock, ""))
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, r := range p.Syscalls {
+		b, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		found = found || jsonEqual(b, vsock)
+	}
+	if !found {
+		return errors.New("no rule denies socket(AF_VSOCK) as expected")
+	}
+	p.Syscalls = append(p.Syscalls, socketDeny(afAlg, "vmchamp: AF_ALG, CVE-2026-31431 (Copy Fail) on unpatched host kernels"))
+	return nil
+}
+
+// jsonEqual reports whether a and b are the same JSON value.
+func jsonEqual(a, b []byte) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
 }
 
 // keyringCalls are the kernel keyrings' calls.

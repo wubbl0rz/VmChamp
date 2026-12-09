@@ -14,6 +14,7 @@
 //	probe spoof <src> <ipv4:port>     (3 raw SYNs from any src; root)
 //	probe chmods <dir>                (every mode change on every file type; one line each)
 //	probe keyring                     (KEYCTL_GET_KEYRING_ID, read-only)
+//	probe alg                         (socket(AF_ALG), closed again)
 //	probe serve <seconds> <port>...   (answers "port <port>\n" on 127.0.0.1; prints once all listen)
 package main
 
@@ -31,7 +32,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: probe kvm | keyring | tcp <host:port> [timeout] | vsock-connect <cid> <port> | vsock-listen <port> <seconds> | dns <server> <name> [tcp] [ptr|aaaa|ns|soa|txt] | udp <host:port> | ping <ipv4> | serve <seconds> <port>...")
+		fail("usage: probe kvm | keyring | alg | tcp <host:port> [timeout] | vsock-connect <cid> <port> | vsock-listen <port> <seconds> | dns <server> <name> [tcp] [ptr|aaaa|ns|soa|txt] | udp <host:port> | ping <ipv4> | serve <seconds> <port>...")
 	}
 	switch a := os.Args[2:]; os.Args[1] {
 	case "kvm":
@@ -114,6 +115,13 @@ func main() {
 			fail("keyring: %v", err)
 		}
 		fmt.Printf("keyring: %d\n", id)
+	case "alg":
+		fd, err := unix.Socket(unix.AF_ALG, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
+		if err != nil {
+			fail("alg: socket: %v", err)
+		}
+		unix.Close(fd)
+		fmt.Println("alg: socket opened")
 	case "serve":
 		if len(a) < 2 {
 			fail("serve <seconds> <port>...")

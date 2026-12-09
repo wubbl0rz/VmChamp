@@ -21,6 +21,11 @@ section after the version it tags).
 - Built with Go 1.27.5: its security fixes for the `net/http` client
   behind an https proxy (`self upgrade`) and for `encoding/json` reach
   vmchamp.
+- Container machines block the kernel crypto socket `AF_ALG`, as Docker
+  does: on a host kernel without the fix for CVE-2026-31431 ("Copy
+  Fail") it lets anything in the machine write the page cache of files it
+  can read. Container machines are rebuilt once at their next start;
+  /work and the home stay.
 
 ### Fixed
 

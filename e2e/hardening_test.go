@@ -21,6 +21,8 @@ import (
 //
 //   - kernel keyrings: keyctl is ENOSYS for user and root (the host's
 //     keyrings are not the machine's);
+//   - socket(AF_ALG) is EPERM for user and root (CVE-2026-31431 on
+//     unpatched host kernels);
 //   - user namespaces: unshare -U fails for user and root; vmchamp-info
 //     and status say userns no;
 //   - /work and home are nosuid,nodev: a setuid-root id left in /work runs
@@ -62,6 +64,15 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 		}
 		if out, err := sshAs(t, m, m.rootAlias(), "/work/probe keyring"); err == nil || !strings.Contains(out, "function not implemented") {
 			t.Errorf("root's keyring: %v %s", err, out)
+		}
+	})
+
+	t.Run("af-alg", func(t *testing.T) {
+		if out, ok := probe(t, m, "alg"); ok || !strings.Contains(out, "operation not permitted") {
+			t.Errorf("the user's socket(AF_ALG): %s", out)
+		}
+		if out, err := sshAs(t, m, m.rootAlias(), "/work/probe alg"); err == nil || !strings.Contains(out, "operation not permitted") {
+			t.Errorf("root's socket(AF_ALG): %v %s", err, out)
 		}
 	})
 
