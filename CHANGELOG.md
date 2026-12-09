@@ -13,8 +13,14 @@ section after the version it tags).
   outdated machine), and start prints the command that would change it.
   Also without a terminal; `--yes` with `--no` is an error.
 - The shell completion of **`vmchamp setup memory=`** and **`disk=`**
-  offers sizes (memory up to the most this host allows, disks in 50 GiB
-  steps); `cpus=`, `memory=` and `disk=` offer the saved value first.
+  offers sizes (memory up to the most this host allows, disks from 50G
+  to 250G); `cpus=`, `memory=` and `disk=` offer the saved value first.
+
+### Changed
+
+- Built with Go 1.27.5: its security fixes for the `net/http` client
+  behind an https proxy (`self upgrade`) and for `encoding/json` reach
+  vmchamp.
 
 ### Fixed
 

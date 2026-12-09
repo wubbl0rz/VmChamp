@@ -158,8 +158,8 @@ minisign_sha256=a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d
 # https://go.dev/dl/, sums from https://go.dev/dl/?mode=json&include=all
 # (2026-12-09), the amd64 one computed again from the download.
 go_pins='
-1.27.4 amd64 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
-1.27.4 arm64 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
+1.27.5 amd64 174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+1.27.5 arm64 6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
 '
 # Outside build/: ./build.sh empties that, and Go is 67 MB.
 tools_dir=${XDG_CACHE_HOME:-$HOME/.cache}/vmchamp-release
