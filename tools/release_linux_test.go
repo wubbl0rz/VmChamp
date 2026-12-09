@@ -23,7 +23,7 @@ var realTools = []string{
 	"sh", "git", "tar", "gzip", "sha256sum", "sed", "awk", "grep", "cut", "od",
 	"base64", "tr", "wc", "df", "mkdir", "rm", "mv", "chmod", "cat", "dirname",
 	"head", "tail", "uname", "du", "env", "date", "ls", "sort", "mktemp",
-	"id", "stat", "sleep", "rmdir", "cp", "touch",
+	"id", "stat", "sleep", "rmdir", "cp", "touch", "stdbuf",
 }
 
 // fakeDocker: version, buildx version and build (the stage out writes
@@ -53,7 +53,7 @@ run)
 	done
 	exec "$FAKE_MINISIG" "$@"
 	;;
-exec) exit "${FAKE_EXEC:-0}" ;;
+exec) printf '\000repo.sh --sign ran\n'; exit "${FAKE_EXEC:-0}" ;;
 *) exit 0 ;;
 esac
 [ "$2" != version ] || { echo "github.com/docker/buildx v0.39.1 0123456"; exit 0; }
@@ -419,6 +419,10 @@ func TestReleaseSigningContainer(t *testing.T) {
 			}
 			if !c.ok && !strings.Contains(out, "the repos were not signed") {
 				t.Error("no error")
+			}
+			// The fake exec starts with a NUL, as docker exec -t may.
+			if !strings.Contains(out, "repo.sh --sign ran") || strings.ContainsRune(out, 0) {
+				t.Errorf("exec's output not there or with its NUL: %q", out)
 			}
 			log := s.dockerLog(t)
 			run := "run -d --name vmchamp-release-sign --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /run/vmchamp-release:mode=0700,uid="

@@ -436,9 +436,10 @@ fi
 # --- go ---
 # On every exit: the bundle's context folder and the signing container
 # (with the repo key in its tmpfs) go.
-bundlectx=
+bundlectx= signrc=
 cleanup() {
 	[ -z "$bundlectx" ] || rm -rf "$bundlectx"
+	[ -z "$signrc" ] || rm -f "$signrc"
 	docker rm -f "$ctr" >/dev/null 2>&1 || :
 }
 trap cleanup EXIT
@@ -541,7 +542,15 @@ if [ -z "$no_repo" ]; then
 		--label "vmchamp.release=$tag" "$image" sleep infinity >/dev/null ||
 		die "the signing container did not start"
 	hint="gpg --armor --export-secret-keys @FPR@ | ssh $via \"${dh}docker exec -i $ctr sh -c 'umask 077; cat >/run/vmchamp-release/repo-key.asc'\""
-	docker exec -it -e "VMCHAMP_REPO_KEY_HINT=$hint" "$ctr" tools/repo.sh --sign ||
+	# docker exec -t sometimes starts its output with a NUL byte: tr
+	# drops it, unbuffered (pinentry's prompt has no newline); the exit
+	# status comes through a file (sh has no pipefail).
+	signrc=$(mktemp "${TMPDIR:-/tmp}/vmchamp-release-sign.XXXXXX")
+	{
+		docker exec -it -e "VMCHAMP_REPO_KEY_HINT=$hint" "$ctr" tools/repo.sh --sign
+		echo $? >"$signrc"
+	} | stdbuf -o0 tr -d '\000'
+	[ "$(cat "$signrc")" = 0 ] ||
 		die "the repos were not signed (above); the release is ready: tools/release.sh --no-repo $tag goes on without them"
 	docker rm -f "$ctr" >/dev/null 2>&1 || :
 	echo "removed the signing container $ctr (and the key in its tmpfs)"
