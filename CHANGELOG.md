@@ -109,6 +109,12 @@ section after the version it tags).
 
 ### Internal
 
+- `tools/release.sh` prints every step with a key or login for the
+  maintainer's own machine: minisign, `git push`, `gh release create`
+  (the files fetched with `scp -r` from the workvm) and the AUR push (its
+  two files by `scp`); no key, token or GitHub login on the workvm. With
+  the setting clone it names `vmchamp pull` and the tag to set.
+
 - The virtiofsd probe, cut short (Ctrl+C), reports the cancel instead of
   what virtiofsd said meanwhile, and kills its whole session; this made
   TestProbeVirtiofsdCancelled flaky under load (5 of 300 before, 0 after).

@@ -561,22 +561,21 @@ if [ -z "$no_repo" ]; then
 fi
 
 # --- publish, by hand ---
-files=
 echo
 echo "release $tag in $out (notes: $out/NOTES.md, from CHANGELOG.md):"
 for f in $assets; do
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
-	files="$files $out/$f"
 done
 remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $1; exit }')
 pre=
 case $version in *-*) pre=" (a pre-release: GitHub marks it \"latest\" unless you add --prerelease, and self upgrade takes only \"latest\")" ;; esac
-echo "nothing is pushed. To publish$pre:"
+echo "nothing is pushed. To publish$pre, on your machine (your GitHub login and keys stay there):"
 branch=$(git branch --show-current)
-echo "  git push ${remote:-origin} ${branch:+$branch }$tag"
-echo "  gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" \\"
-echo "   --notes-file $out/NOTES.md \\"
-echo "   $files"
+head=$(git rev-parse HEAD)
+echo "  in the project folder (with the setting clone: vmchamp pull, git merge --ff-only <NAME-ID>/${branch:-BRANCH}, git tag -a $tag $head -m \"vmchamp $version\" first):"
+echo "    git push ${remote:-origin} ${branch:+$branch }$tag"
+echo "  then the release files (scp from $via):"
+echo "    d=\$(mktemp -d) && scp -r $via:$abs \"\$d/\" && (cd \"\$d/$tag\" && gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" --notes-file NOTES.md$(for f in $assets; do printf ' %s' "$f"; done)) && rm -rf \"\$d\""
 if [ -z "$no_repo" ]; then
 	echo "the apt and dnf repos: GitHub Pages publishes vmchamp-repo-$tag.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)"
 fi
