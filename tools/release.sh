@@ -29,7 +29,9 @@
 #
 # Built: vmchamp-linux-amd64 (vmassets embedded), vmassets-amd64.tar.xz,
 # the GPL/LGPL sources tarball, THIRD-PARTY-GO.txt (the Go modules'
-# licence texts), SHA256SUMS and SHA256SUMS.minisig2,
+# licence texts), the packages vmchamp_<version>_amd64.deb and
+# vmchamp-<version>-1.x86_64.rpm (nfpm, tools/nfpm.yaml; tools/repo.sh
+# makes the apt and dnf repos of them), SHA256SUMS and SHA256SUMS.minisig2,
 # signed with the offline release key (SLH-DSA) that self upgrade checks:
 # run it on your own machine, never in CI. docs/dev/release.md has the steps.
 set -eu
@@ -439,6 +441,21 @@ else
 	tree="tree clean"
 fi
 
+# --- nfpm, for the .deb and the .rpm ---
+# From mise (its registry: aqua:goreleaser/nfpm), not downloaded here.
+nver=
+if command -v nfpm >/dev/null; then
+	nver=$(nfpm --version 2>/dev/null | sed -n 's/^GitVersion: *//p' | head -1)
+	nver=${nver:-?}
+else
+	err "missing: nfpm (makes the .deb and the .rpm)" "mise use -g nfpm (https://nfpm.goreleaser.com)"
+fi
+# rpm takes no "-" in a version: 1.0.0-rc.1 is 1.0.0~rc.1, 1.0.0-rc-1 has none.
+case $version in *-*-*)
+	err "$tag has a \"-\" in its pre-release: no rpm version can say it" "use dots: v${version%%-*}-$(echo "${version#*-}" | tr - .)"
+	;;
+esac
+
 # --- the tools' line ---
 tools=$(GOTOOLCHAIN=local go env GOVERSION 2>/dev/null) || tools=go
 tools="$tools, git $(git --version | cut -d' ' -f3)"
@@ -447,6 +464,7 @@ tools="$tools, curl"
 mver=
 command -v minisign >/dev/null && mver=$(minisign -v 2>/dev/null | sed -n '1s/^minisign //p')
 case $mver in [2-9].* | [1-9][0-9]*) tools="$tools, minisign $mver" ;; esac
+[ -z "$nver" ] || tools="$tools, nfpm ${nver#v}"
 
 # --- the keys ---
 # hexof <base64 line>: its bytes as hex, no spaces.
@@ -573,7 +591,29 @@ echo "built $out/vmchamp-linux-$arch"
 # that THIRD-PARTY-GO.txt is that of the binary.
 tools/sources.sh "$version" "$out"
 cp THIRD-PARTY-GO.txt "$out/"
-(cd "$out" && sha256sum "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" "vmchamp-$version-sources.tar.xz" THIRD-PARTY-GO.txt >SHA256SUMS)
+
+# --- the packages ---
+# One nfpm config, run in a staging folder with the binary, the
+# completions it prints and the licence files. The version inside is
+# dpkg's and rpm's (0.1.0-beta.2: 0.1.0~beta.2, older than 0.1.0); the
+# file names keep the release's, as GitHub changes a "~" in an asset name.
+deb=vmchamp_${version}_$arch.deb
+rpm=vmchamp-$version-1.x86_64.rpm
+stage=$out/.packages
+nfpm_yaml=$(pwd)/tools/nfpm.yaml
+rm -rf "$stage"
+mkdir -p "$stage"
+cp "$out/vmchamp-linux-$arch" "$stage/vmchamp"
+"$stage/vmchamp" completion bash >"$stage/vmchamp.bash"
+"$stage/vmchamp" completion zsh >"$stage/_vmchamp"
+"$stage/vmchamp" completion fish >"$stage/vmchamp.fish"
+cp LICENSE THIRD-PARTY.md THIRD-PARTY-GO.txt "$stage/"
+(cd "$stage" && VMCHAMP_VERSION=$version nfpm package -f "$nfpm_yaml" -p deb -t "../$deb" &&
+	VMCHAMP_VERSION=$version nfpm package -f "$nfpm_yaml" -p rpm -t "../$rpm") >"$out/nfpm.log" 2>&1 ||
+	die "nfpm could not make the packages: $(cat "$out/nfpm.log")"
+rm -rf "$stage" "$out/nfpm.log"
+echo "built $out/$deb and $out/$rpm"
+(cd "$out" && sha256sum "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" "vmchamp-$version-sources.tar.xz" THIRD-PARTY-GO.txt "$deb" "$rpm" >SHA256SUMS)
 
 # --- the key and the signature ---
 # Last, so the key is here as briefly as can be: everything that can
@@ -629,7 +669,7 @@ minisign -V -P "$pub" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig2" ||
 tools/changelog.sh notes "$tag" >"$out/NOTES.md"
 files=
 echo "release $tag in $out (notes: $out/NOTES.md, from CHANGELOG.md):"
-for f in "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" SHA256SUMS SHA256SUMS.minisig2 "vmchamp-$version-sources.tar.xz" THIRD-PARTY-GO.txt; do
+for f in "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" SHA256SUMS SHA256SUMS.minisig2 "vmchamp-$version-sources.tar.xz" THIRD-PARTY-GO.txt "$deb" "$rpm"; do
 	[ -f "$out/$f" ] || die "no $out/$f"
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
 	files="$files $out/$f"
@@ -643,3 +683,4 @@ echo "  git push ${remote:-origin} ${branch:+$branch }$tag"
 echo "  gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" \\"
 echo "   --notes-file $out/NOTES.md \\"
 echo "   $files"
+echo "then the apt and dnf repos (GitHub Pages) with this release: tools/repo.sh (waits for the repo key)"

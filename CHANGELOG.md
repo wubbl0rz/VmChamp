@@ -15,6 +15,14 @@ section after the version it tags).
 - The shell completion of **`vmchamp setup memory=`** and **`disk=`**
   offers sizes (memory up to the most this host allows, disks from 50G
   to 250G); `cpus=`, `memory=` and `disk=` offer the saved value first.
+- **.deb and .rpm packages**: each release has `vmchamp_X.Y.Z_amd64.deb`
+  (Debian 12 and newer, Ubuntu) and `vmchamp-X.Y.Z-1.x86_64.rpm` (Fedora,
+  RHEL and AlmaLinux 9 and 10), in its `SHA256SUMS`: the binary in
+  `/usr/bin`, the bash, zsh and fish completions, the licence files; Docker
+  or Podman suggested. An apt and a dnf repository on GitHub Pages carry
+  the newest three, signed with a key of their own; the install steps are
+  on its page. `vmchamp self upgrade` leaves a vmchamp from these packages
+  alone and names the apt or dnf command that updates it.
 
 ### Changed
 
@@ -64,6 +72,12 @@ section after the version it tags).
   for a copy in RAM (`$XDG_RUNTIME_DIR/vmchamp-release/minisign.key`,
   tmpfs) and deletes it right after and on every exit;
   `VMCHAMP_RELEASE_SECKEY` is gone.
+- `tools/release.sh` makes the .deb and the .rpm with nfpm
+  (`tools/nfpm.yaml`; nfpm from mise). `tools/repo.sh` makes the apt and
+  dnf repos as a site for GitHub Pages (`build/pages`) from the newest
+  three releases, each checked with the release key; the repo key
+  (OpenPGP, `tools/repo-key.pub.asc`) is waited for in RAM like the
+  release key and deleted right after signing.
 
 ## v0.1.0-beta.1 — 2026-12-08
 

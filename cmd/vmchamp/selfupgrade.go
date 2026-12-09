@@ -57,7 +57,7 @@ func selfUpgrade(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	owner := upgrade.PackageOwner(ctx, exe, path)
+	owner := upgradeOwner(ctx, exe, path)
 	if owner != nil && !*check {
 		return errors.New(owner.Message(path))
 	}
