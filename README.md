@@ -24,6 +24,8 @@
 
 ## Install
 
+Just grab the latest `vmchamp-linux-amd64` from [releases](https://github.com/wubbl0rz/VmChamp/releases) manually, or run:
+
 ```bash
 cd "$(mktemp -d)"
 curl -fL --remote-name-all https://github.com/wubbl0rz/VmChamp/releases/latest/download/{vmchamp-linux-amd64,SHA256SUMS,SHA256SUMS.minisig2}
