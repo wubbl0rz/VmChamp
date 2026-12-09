@@ -113,10 +113,16 @@ func probeVirtiofsdNow(ctx context.Context, bin string) error {
 	for _, c := range procChildren(pid) {
 		unix.Kill(c, unix.SIGKILL)
 	}
+	// Then its whole session (Setsid: pgid = pid), children forked since.
+	unix.Kill(-pid, unix.SIGKILL)
 	cmd.Process.Kill()
 	<-exited
 	if err == nil {
 		return nil
+	}
+	// Cut short: say so, not what it managed to say meanwhile.
+	if ctx.Err() != nil {
+		return fmt.Errorf("its sandbox: %w", ctx.Err())
 	}
 	if s := lastLine(out.String()); s != "" {
 		return errors.New(s)
