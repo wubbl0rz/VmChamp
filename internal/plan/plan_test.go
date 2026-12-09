@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -209,7 +210,7 @@ func TestMachineHash(t *testing.T) {
 // Pins every base's instructions: a change fails until someone decides
 // whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 9, "ca0377fb8e06c076"
+	const rev, baseGolden = 9, "ff518e88099240c0"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -527,6 +528,62 @@ func TestDockerfileHost(t *testing.T) {
 	}
 }
 
+// vmchamp's vim settings are the file each distro's system vimrc sources
+// (a plugin where it sources none), not a ~/.vimrc from /etc/skel.
+func TestVimDefaults(t *testing.T) {
+	p := &project.Project{Dir: "/p", Name: "p", User: "max", UID: 1000, GID: 1000}
+	files := map[string]string{
+		"debian": "/etc/vim/vimrc.local", "debian-oldstable": "/etc/vim/vimrc.local",
+		"debian-testing": "/etc/vim/vimrc.local", "debian-sid": "/etc/vim/vimrc.local",
+		"ubuntu": "/etc/vim/vimrc.local", "ubuntu24": "/etc/vim/vimrc.local", "ubuntu22": "/etc/vim/vimrc.local",
+		"fedora": "/etc/vimrc.local", "fedora-rawhide": "/etc/vimrc.local",
+		"alma10": "/etc/vimrc.local", "alma9": "/etc/vimrc.local",
+		"alma8":   "/usr/share/vim/vimfiles/plugin/vmchamp.vim",
+		"arch":    "/usr/share/vim/vimfiles/after/archlinux.vim",
+		"cachyos": "/usr/share/vim/vimfiles/after/archlinux.vim",
+	}
+	for _, d := range slices.Concat(Distros, MoreDistros) {
+		want, ok := files[d.Name]
+		if !ok {
+			t.Errorf("%s: no vim file expected here, add it", d.Name)
+			continue
+		}
+		file, lines := vimDefaults(d)
+		if file != want {
+			t.Errorf("%s: vim settings in %s, want %s", d.Name, file, want)
+		}
+		base, _ := BaseDockerfile(p, d, Host{}, false)
+		if w := " && mkdir -p " + path.Dir(want) + " && printf '%s\\n' " + quoteAll(lines) + " > " + want + " && "; !strings.Contains(base, w) {
+			t.Errorf("%s: missing %q in the base:\n%s", d.Name, w, base)
+		}
+		if strings.Contains(base, ".vimrc'") || strings.Contains(base, "/etc/skel/.vimrc") {
+			t.Errorf("%s: a .vimrc in /etc/skel:\n%s", d.Name, base)
+		}
+		text := strings.Join(lines, "\n")
+		for _, w := range []string{
+			"set mouse=\n", "set noswapfile\n",
+			"if has('persistent_undo')",
+			"call mkdir($HOME . '/.vim/undo', 'p', 0700)", "set undodir=~/.vim/undo// undofile\n",
+			"call mkdir($HOME . '/.vim/backup', 'p', 0700)", "set backupdir=~/.vim/backup//\n",
+		} {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s: missing %q in:\n%s", d.Name, w, text)
+			}
+		}
+		// Hooked: defaults.vim first, then skipped, so vim's own load of it
+		// (after the system vimrc, without a ~/.vimrc) cannot set mouse=a.
+		// A plugin comes after the vimrcs: only what no vimrc set.
+		src, skip := strings.Index(text, "source $VIMRUNTIME/defaults.vim"), strings.Index(text, "let g:skip_defaults_vim = 1")
+		if plugin := file == vimPlugin; plugin {
+			if src >= 0 || skip >= 0 || !strings.Contains(text, "if s:Free('swapfile')") {
+				t.Errorf("%s: a plugin sets only what no vimrc set:\n%s", d.Name, text)
+			}
+		} else if src < 0 || skip < src || strings.Index(text, "set mouse=") < skip || strings.Contains(text, "s:Free") {
+			t.Errorf("%s: defaults.vim not sourced before mouse=:\n%s", d.Name, text)
+		}
+	}
+}
+
 // No WORKDIR: imagebuilder would archive it and / after every later step.
 func TestNoWorkdir(t *testing.T) {
 	p := &project.Project{Dir: "/p", Name: "p", User: "max", UID: 1000, GID: 1000}
@@ -551,7 +608,6 @@ func TestDistros(t *testing.T) {
 			"FROM " + d.From + "\n",
 			"> /etc/profile.d/vmchamp-fastfetch.sh",
 			"> /etc/profile.d/vmchamp-colorterm.sh",
-			"> /etc/skel/.vimrc",
 			"> /etc/skel/.tmux.conf",
 			d.locale("de_DE.UTF-8"),
 			BaseDistroLabel + "=" + d.Name + " ",

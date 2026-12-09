@@ -65,14 +65,75 @@ func BaseVariant(h Host) string {
 	return Hash("timezone " + h.Timezone + "\nlocale " + h.Locale)[:8]
 }
 
-// vimrc and tmuxConf go to /etc/skel. vim without mouse, so the terminal
-// selects and copies; tmux passes truecolor through.
-var vimrc = []string{
-	`unlet! skip_defaults_vim`,
-	`source $VIMRUNTIME/defaults.vim`,
-	`set mouse=`,
+// vimPlugin holds vmchamp's vim settings where the system vimrc sources no
+// local file: vim loads it for every user, after the vimrcs.
+const vimPlugin = "/usr/share/vim/vimfiles/plugin/vmchamp.vim"
+
+// vimDefaults are vmchamp's vim settings for every user and their file, d's
+// vimrcLocal or else vimPlugin: no mouse, so the terminal selects and
+// copies; no swap files; undo history kept and the backup while writing in
+// the home, not beside the files in /work. Features are checked, for a
+// vim without them.
+func vimDefaults(d *Distro) (file string, lines []string) {
+	plugin := d.vimrcLocal == ""
+	// block is body if cond; as a plugin, also only where no vimrc set opts.
+	block := func(cond string, opts []string, body ...string) []string {
+		var conds []string
+		if cond != "" {
+			conds = append(conds, cond)
+		}
+		if plugin {
+			for _, o := range opts {
+				conds = append(conds, "s:Free('"+o+"')")
+			}
+		}
+		if len(conds) == 0 {
+			return body
+		}
+		out := []string{"if " + strings.Join(conds, " && ")}
+		for _, l := range body {
+			out = append(out, "  "+l)
+		}
+		return append(out, "endif")
+	}
+	lines = []string{`" vmchamp's vim settings for every user; a ~/.vimrc can change them.`}
+	if plugin {
+		file = vimPlugin
+		lines = append(lines,
+			`" The system vimrc sources no local file, so they are a plugin, loaded`,
+			`" after the vimrcs: each is set only where no vimrc set it (vim's own`,
+			`" defaults.vim aside, it may set mouse=a).`,
+			`function! s:Free(opt)`,
+			`  let l:set = execute('verbose set ' . a:opt . '?')`,
+			`  return l:set !~# "\t" || l:set =~# '/defaults\.vim\>'`,
+			`endfunction`)
+	} else {
+		file = d.vimrcLocal
+		lines = append(lines,
+			`" vim loads defaults.vim itself only without a ~/.vimrc, and after this`,
+			`" file, where its mouse=a would win.`)
+		lines = append(lines, block("has('eval')", nil,
+			`source $VIMRUNTIME/defaults.vim`,
+			`let g:skip_defaults_vim = 1`)...)
+	}
+	lines = append(lines, `" No mouse: the terminal selects and copies.`)
+	lines = append(lines, block("", []string{"mouse"}, `set mouse=`)...)
+	lines = append(lines, `" No swap files; undo history and the backup while writing in the home.`)
+	lines = append(lines, block("", []string{"swapfile"}, `set noswapfile`)...)
+	lines = append(lines, block("has('persistent_undo')", []string{"undofile", "undodir"},
+		`if !isdirectory($HOME . '/.vim/undo')`,
+		`  call mkdir($HOME . '/.vim/undo', 'p', 0700)`,
+		`endif`,
+		`set undodir=~/.vim/undo// undofile`)...)
+	lines = append(lines, block("has('eval')", []string{"backupdir"},
+		`if !isdirectory($HOME . '/.vim/backup')`,
+		`  call mkdir($HOME . '/.vim/backup', 'p', 0700)`,
+		`endif`,
+		`set backupdir=~/.vim/backup//`)...)
+	return file, lines
 }
 
+// tmuxConf goes to /etc/skel: tmux passes truecolor through.
 var tmuxConf = []string{
 	`set -g default-terminal "xterm-256color"`,
 	`set-option -ga terminal-overrides ",xterm-256color:Tc"`,
@@ -91,6 +152,7 @@ func BaseDockerfile(p *project.Project, d *Distro, h Host, vm bool) (df, hash st
 	if d.iptablesNft != "" {
 		pkgs = append(pkgs, "iptables-nft")
 	}
+	vimFile, vimLines := vimDefaults(d)
 	var b strings.Builder
 	b.WriteString("FROM " + d.From + "\n")
 	b.WriteString("RUN " + stepMark("base packages") + " && " + d.install(pkgs))
@@ -103,8 +165,8 @@ func BaseDockerfile(p *project.Project, d *Distro, h Host, vm bool) (df, hash st
 	b.WriteString(" && printf '%s\\n' " + quoteAll(strings.Split(strings.TrimSuffix(fastfetchLogin, "\n"), "\n")) + " > /etc/profile.d/vmchamp-fastfetch.sh" +
 		// ssh starts each session afresh: an ENV of the image would not reach it.
 		" && echo 'export COLORTERM=truecolor' > /etc/profile.d/vmchamp-colorterm.sh" +
-		" && mkdir -p /etc/skel && printf '%s\\n' " + quoteAll(vimrc) + " > /etc/skel/.vimrc" +
-		" && printf '%s\\n' " + quoteAll(tmuxConf) + " > /etc/skel/.tmux.conf" +
+		" && mkdir -p " + path.Dir(vimFile) + " && printf '%s\\n' " + quoteAll(vimLines) + " > " + vimFile +
+		" && mkdir -p /etc/skel && printf '%s\\n' " + quoteAll(tmuxConf) + " > /etc/skel/.tmux.conf" +
 		// A container's network is unmanaged: wait-online would hang until timeout.
 		" && systemctl mask systemd-networkd-wait-online.service NetworkManager-wait-online.service" +
 		" && mkdir -p /etc/sysctl.d" +

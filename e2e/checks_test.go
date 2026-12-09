@@ -207,6 +207,22 @@ func checkBooted(t testing.TB, m *machine) {
 	checkUser(t, m)
 }
 
+// vimCmd prints vim's settings after its startup in a scratch dir of /work
+// (no terminal: vim warns, but reads its vimrcs and plugins), then whether
+// the undo dir is the user's alone and whether /etc/skel has a .vimrc.
+const vimCmd = `d=$(mktemp -d /work/.vmchamp-vim-XXXXXX) && cd "$d" && ` +
+	`TERM=dumb vim -c 'redir! > out' -c 'set mouse? swapfile? undofile? undodir? backupdir?' -c 'redir END' -c 'qa!' </dev/null >/dev/null 2>&1; ` +
+	`cat out; echo; cd / && rm -rf "$d"; stat -c %a ~/.vim/undo; test -e /etc/skel/.vimrc && echo skel; true`
+
+// checkVim: vmchamp's vim settings (plan's vimDefaults) reach the user.
+func checkVim(t testing.TB, m *machine) {
+	t.Helper()
+	got := strings.Join(strings.Fields(m.sh(t, vimCmd)), " ")
+	if want := "mouse= noswapfile undofile undodir=~/.vim/undo// backupdir=~/.vim/backup// 700"; got != want {
+		t.Errorf("%s: vim's settings, undo dir mode, skel: %q, want %q", m.name, got, want)
+	}
+}
+
 // checkUser: ssh logs in as project.DefaultUser in its /home, with the
 // host user's uid, which owns /work.
 func checkUser(t testing.TB, m *machine) {
