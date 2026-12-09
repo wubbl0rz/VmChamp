@@ -1,15 +1,29 @@
 #!/bin/sh
 # Makes a vmchamp release of HEAD into build/release/v1.4.2/, in one go:
 #
-#   tools/release.sh [--dry-run] [v1.4.2]
+#   tools/release.sh [--dry-run] [--install-tools] [--yes] [v1.4.2]
 #
-# First a preflight, before anything slow and before the key's password:
-# the version and its tag, a clean tree, minisign 2, the secret key (and
-# that it is the release key compiled in, where that can be told without
-# the password), go, git, xz, curl, where the vmassets bundle comes from,
-# what tools/sources.sh needs (docker or podman, its hosts), free space.
-# It prints an overview and every problem at once, then asks "go on?".
-# --dry-run stops after the overview and changes nothing.
+# First the tools: git, xz, curl, tar and sha256sum must be there (else
+# it names the distribution's install line); minisign 2 and the Go that
+# go.mod names (its toolchain line, else its go line) it can download
+# into ~/.cache/vmchamp-release, each checked against a SHA256 pinned below: it asks
+# once, listing what is missing ("install them into ~/.cache/vmchamp-release? [y/N]").
+# Its bin and go/bin come first in PATH, so tools
+# installed by an earlier run are taken (build.sh removes build/).
+# Then a preflight, before anything slow and before the key's password:
+# the version and its tag, a clean tree, the secret key (and that it is
+# the release key compiled in, where that can be told without the
+# password), where the vmassets bundle comes from, what tools/sources.sh
+# needs (docker or podman, its hosts), free space. It prints an overview
+# and every problem at once, then asks "go on?".
+#
+#   --dry-run, -n      stop after the overview; changes nothing (missing
+#                      tools are a problem of the overview then, unless
+#                      --install-tools)
+#   --install-tools    install missing tools without asking
+#   --yes, -y          answer "go on?" with yes
+#
+# A question without a terminal is an error naming its flag.
 #
 # The version: the tag at HEAD, else the one given, else one to pick
 # from suggestions after the newest tag (v0.1.0-beta: v0.1.0-beta.1,
@@ -20,7 +34,7 @@
 # commit of its own; that section is the release's notes (NOTES.md, for
 # gh release create --notes-file). Unreleased without entries is a
 # problem of the preflight. Without a terminal and
-# without a tag it refuses. Nothing is pushed: the end prints the
+# without a version it refuses. Nothing is pushed: the end prints the
 # commands to publish.
 #
 # Then: the recorded vmassets bundle (tools/vmassets.sh: the cache, else
@@ -53,14 +67,30 @@ if [ "${1:-}" = --sources-only ]; then
 	[ $# -eq 2 ] || die "usage: tools/release.sh --sources-only <version>"
 	exec tools/sources.sh "$2"
 fi
+usage="usage: tools/release.sh [--dry-run] [--install-tools] [--yes] [v1.2.3]
+       tools/release.sh --sources-only <version>
+
+  --dry-run, -n      only the tools check and the preflight overview; changes nothing
+  --install-tools    download missing tools (minisign 2, Go) into ~/.cache/vmchamp-release without asking
+  --yes, -y          answer \"go on?\" (before the tag and the build) with yes
+
+docs/dev/release.md has the steps."
 dry=
+install_tools=
+yes=
 want_tag=
 for a; do
 	case $a in
+	--help | -h)
+		echo "$usage"
+		exit 0
+		;;
 	--dry-run | -n) dry=1 ;;
-	-*) die "unknown option $a" "usage: tools/release.sh [--dry-run] [v1.2.3]" ;;
+	--install-tools) install_tools=1 ;;
+	--yes | -y) yes=1 ;;
+	-*) die "unknown option $a" "$(echo "$usage" | head -1) (--help)" ;;
 	*)
-		[ -z "$want_tag" ] || die "one version only" "usage: tools/release.sh [--dry-run] [v1.2.3]"
+		[ -z "$want_tag" ] || die "one version only" "$(echo "$usage" | head -1)"
 		want_tag=v${a#v}
 		;;
 	esac
@@ -138,6 +168,154 @@ suggest() {
 		;;
 	esac
 }
+
+# --- tools ---
+# What a release needs that a distribution has is named with its install
+# line; minisign 2 and the Go of go.mod can be downloaded into
+# ~/.cache/vmchamp-release, checked against these pins (no checksum is fetched at run
+# time). Update them in the monthly check (docs/dev/recurring.md) and
+# whenever go.mod's toolchain changes.
+#
+# minisign 2.0.1: one tarball for x86_64 and aarch64. Its SHA256 is the
+# digest GitHub lists for the asset, computed again from the download
+# (2026-12-09), whose minisign signature (.minisig) verified with
+# jedisct1's key RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3
+# (https://jedisct1.github.io/minisign/).
+minisign_version=2.0.1
+minisign_url=https://github.com/jedisct1/minisign/releases/download/$minisign_version/minisign-$minisign_version-linux.tar.gz
+minisign_sha256=a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d
+# Go, "<version> <GOARCH> <sha256>": the official tarballs of
+# https://go.dev/dl/, sums from https://go.dev/dl/?mode=json&include=all
+# (2026-12-09), the amd64 one computed again from the download.
+go_pins='
+1.27.4 amd64 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+1.27.4 arm64 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
+'
+# Outside build/: ./build.sh empties that, and Go is 67 MB.
+tools_dir=${XDG_CACHE_HOME:-$HOME/.cache}/vmchamp-release
+tools_show=$(tilde "$tools_dir")
+PATH=$tools_dir/bin:$tools_dir/go/bin:$PATH
+export PATH
+
+# The ones a distribution has: no download, its install line.
+missing=
+debs=
+rpms=
+for t in git xz curl tar sha256sum; do
+	command -v "$t" >/dev/null && continue
+	missing="$missing $t"
+	case $t in
+	xz) debs="$debs xz-utils" rpms="$rpms xz" ;;
+	sha256sum) debs="$debs coreutils" rpms="$rpms coreutils" ;;
+	*) debs="$debs $t" rpms="$rpms $t" ;;
+	esac
+done
+if [ -n "$missing" ]; then
+	os=$( (. /etc/os-release && echo "${ID:-} ${ID_LIKE:-}") 2>/dev/null) || os=
+	case " $os " in
+	*" debian "* | *" ubuntu "*) how="sudo apt install$debs" ;;
+	*" fedora "* | *" rhel "* | *" centos "* | *" almalinux "* | *" rocky "*) how="sudo dnf install$rpms" ;;
+	*) how="install them with your distribution's package manager (Debian: xz-utils, coreutils; Fedora: xz, coreutils)" ;;
+	esac
+	die "missing:$missing (a release needs them; nothing done)" "$how"
+fi
+
+case $(uname -m) in
+x86_64 | amd64) goarch=amd64 march=x86_64 ;;
+aarch64 | arm64) goarch=arm64 march=aarch64 ;;
+*) goarch= march= ;;
+esac
+go_want=$(sed -n 's/^toolchain go//p' go.mod)
+[ -n "$go_want" ] || go_want=$(sed -n 's/^go //p' go.mod)
+need=
+need_text=
+mver=
+if command -v minisign >/dev/null; then
+	mver=$(minisign -v 2>/dev/null | sed -n '1s/^minisign //p')
+fi
+case $mver in
+[2-9].* | [1-9][0-9]*) ;;
+"") need="$need minisign" need_text="$need_text, minisign 2" ;;
+*) need="$need minisign" need_text="$need_text, minisign 2 (have $mver)" ;;
+esac
+go_have=
+if command -v go >/dev/null; then
+	go_have=$(GOTOOLCHAIN=local go env GOVERSION 2>/dev/null) || go_have=
+fi
+if [ "$go_have" != "go$go_want" ]; then
+	need="$need go"
+	need_text="$need_text, go $go_want${go_have:+ (have $go_have)}"
+fi
+need_text=${need_text#, }
+go_sha256=$(echo "$go_pins" | awk -v v="$go_want" -v a="$goarch" '$1 == v && $2 == a { print $3 }')
+
+# fetch <url> <sha256> <file>: downloads it and checks the sum; a wrong
+# one removes the file and stops.
+fetch() {
+	echo "downloading $1"
+	curl -fsSL --connect-timeout 20 --max-time 900 -o "$3" "$1" || die "cannot download $1 (not installed)"
+	got=$(sha256sum "$3" | cut -d' ' -f1)
+	if [ "$got" != "$2" ]; then
+		rm -f "$3"
+		die "$1 has sha256 $got, tools/release.sh pins $2: not installed" \
+			"a changed upstream file is not taken; check it and update the pin"
+	fi
+}
+
+install_missing() {
+	dl=$tools_dir/dl
+	rm -rf "$dl"
+	mkdir -p "$dl" "$tools_dir/bin"
+	case $need in
+	*" minisign"*)
+		fetch "$minisign_url" "$minisign_sha256" "$dl/minisign.tar.gz"
+		# Only the binary (the tarball has macOS ._ files besides).
+		m=minisign-linux/$march/minisign
+		tar -xzf "$dl/minisign.tar.gz" -C "$dl" "$m" 2>"$dl/tar.err" || die "cannot unpack $m: $(cat "$dl/tar.err")"
+		mv "$dl/$m" "$tools_dir/bin/minisign"
+		chmod 755 "$tools_dir/bin/minisign"
+		echo "installed $(minisign -v | head -1) into $tools_show/bin"
+		;;
+	esac
+	case $need in
+	*" go"*)
+		fetch "https://go.dev/dl/go$go_want.linux-$goarch.tar.gz" "$go_sha256" "$dl/go.tar.gz"
+		tar -xzf "$dl/go.tar.gz" -C "$dl"
+		rm -rf "$tools_dir/go"
+		mv "$dl/go" "$tools_dir/go"
+		[ "$(GOTOOLCHAIN=local go env GOVERSION)" = "go$go_want" ] || die "$tools_show/go is not go $go_want"
+		echo "installed go $go_want into $tools_show/go"
+		;;
+	esac
+	rm -rf "$dl"
+}
+
+if [ -n "$need" ]; then
+	if [ -z "$march" ]; then
+		die "missing: $need_text · no download for $(uname -m) (only x86_64 and aarch64)" \
+			"install minisign 2 (https://github.com/jedisct1/minisign/releases) and go $go_want (https://go.dev/dl/)"
+	fi
+	case $need in
+	*" go"*)
+		[ -n "$go_sha256" ] || die "missing: $need_text · go.mod wants go $go_want, tools/release.sh pins go$(echo "$go_pins" | awk -v a="$goarch" '$2 == a { printf " %s", $1 }') for $goarch" \
+			"add go $go_want to go_pins in tools/release.sh (sums: https://go.dev/dl/?mode=json&include=all), or install it yourself"
+		;;
+	esac
+	if [ -n "$install_tools" ]; then
+		echo "missing: $need_text · installing them into $tools_show (--install-tools)"
+		install_missing
+	elif [ -n "$dry" ]; then
+		err "missing: $need_text" "tools/release.sh --install-tools downloads them into $tools_show (also with --dry-run)"
+	elif [ -t 0 ]; then
+		echo "missing: $need_text"
+		printf 'install them into %s (downloads, checked against pinned SHA256)? [y/N] ' "$tools_show"
+		read -r a || a=
+		case $a in y | Y | yes) install_missing ;; *) die "stopped: nothing done" ;; esac
+	else
+		err "missing: $need_text · no terminal to answer: pass --install-tools" \
+			"tools/release.sh --install-tools downloads them into $tools_show (checked against pinned SHA256)"
+	fi
+fi
 
 # --- the version and its tag ---
 releases=https://github.com/wubbl0rz/VmChamp/releases
@@ -247,31 +425,14 @@ else
 	tree="tree clean"
 fi
 
-# --- tools ---
-# (git, xz, tar, sha256sum, curl: tools/sources.sh --check below says
-# whether one is missing; they are listed here.)
-tools=
-if command -v go >/dev/null; then
-	tools="$(go env GOVERSION 2>/dev/null || echo go)"
-else
-	err "no go" "install Go (go.mod names the version)"
-fi
-command -v git >/dev/null && tools="$tools, git $(git --version | cut -d' ' -f3)"
-command -v xz >/dev/null && tools="$tools, xz $(xz --version | sed -n '1s/.* //p')"
-command -v curl >/dev/null && tools="$tools, curl"
+# --- the tools' line ---
+tools=$(GOTOOLCHAIN=local go env GOVERSION 2>/dev/null) || tools=go
+tools="$tools, git $(git --version | cut -d' ' -f3)"
+tools="$tools, xz $(xz --version | sed -n '1s/.* //p')"
+tools="$tools, curl"
 mver=
-if ! command -v minisign >/dev/null; then
-	err "no minisign" "install minisign 2.0.0 or newer (https://github.com/jedisct1/minisign/releases)"
-else
-	mver=$(minisign -v 2>/dev/null | sed -n '1s/^minisign //p')
-	case $mver in
-	[2-9].* | [1-9][0-9]*) tools="$tools, minisign $mver" ;;
-	*)
-		err "minisign ${mver:-of unknown version} cannot make SLH-DSA signatures" \
-			"install minisign 2.0.0 or newer (https://github.com/jedisct1/minisign/releases)"
-		;;
-	esac
-fi
+command -v minisign >/dev/null && mver=$(minisign -v 2>/dev/null | sed -n '1s/^minisign //p')
+case $mver in [2-9].* | [1-9][0-9]*) tools="$tools, minisign $mver" ;; esac
 
 # --- the keys ---
 # hexof <base64 line>: its bytes as hex, no spaces.
@@ -367,10 +528,15 @@ if [ -n "$errs" ]; then
 	exit 1
 fi
 [ -z "$dry" ] || exit 0
-if [ -t 0 ]; then
+if [ -n "$yes" ]; then
+	echo "go on: yes (--yes)"
+elif [ -t 0 ]; then
 	printf 'go on? [y/N] '
-	read -r yes || yes=
-	case $yes in y | Y | yes) ;; *) die "stopped: nothing done" ;; esac
+	read -r a || a=
+	case $a in y | Y | yes) ;; *) die "stopped: nothing done" ;; esac
+else
+	die "go on? · no terminal to answer: pass --yes (nothing done)" \
+		"tools/release.sh --yes${want_tag:+ $want_tag} goes on to the tag, the build and the signature"
 fi
 
 # --- go ---
