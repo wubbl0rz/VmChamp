@@ -58,6 +58,8 @@ section after the version it tags).
 
 ### Internal
 
+- The e2e hardening test checks setuid with `stat`, so it passes on SELinux
+  hosts too (`ls -l` adds a `.` there); checked on Podman 6.2 on Fedora 45.
 - `tools/release.sh` keeps no signing key: right before signing it waits
   for a copy in RAM (`$XDG_RUNTIME_DIR/vmchamp-release/minisign.key`,
   tmpfs) and deletes it right after and on every exit;
