@@ -32,17 +32,20 @@ var bridgeGitNotice = func() func(title, body string) (way, why string) {
 }
 
 // watchGit runs until ctx ends. notice shows a notice (bridge.Desktop's);
-// say writes a line to the bridge log.
+// say writes a line to the bridge log. The record takes what a scan found
+// only once the user was told (a notice that reached them) or there is
+// nothing to tell: what is still waiting when the bridge stops, or what no
+// notice could show, stays new for stop's and start's check.
 func watchGit(ctx context.Context, p *project.Project, notice func(title, body string) (way, why string), say func(string, ...any)) {
 	path, err := p.GitSeenFile()
 	if err != nil || p.Dir == "" {
 		return
 	}
-	news := make(chan []hostgit.Change, 16)
+	scans := make(chan []hostgit.Entry, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		gitNotices(ctx, p.Name, news, notice, say)
+		gitNotices(ctx, p.Name, path, scans, notice, say)
 	}()
 	failed := ""
 	hostgit.Watch(ctx, p.Dir, func(cur []hostgit.Entry, err error) {
@@ -54,70 +57,76 @@ func watchGit(ctx context.Context, p *project.Project, notice func(title, body s
 			return
 		}
 		failed = ""
-		prev, had := hostgit.LoadSeen(path)
-		ch := hostgit.Diff(prev, cur)
-		if !had || !hostgit.SameSeen(prev, cur) {
-			if err := fsutil.WriteFile(path, hostgit.SeenData(cur), 0o600); err != nil {
-				say("recording what is in .git: %v", err)
-			}
+		// Only the newest scan counts: it is diffed against the record.
+		select {
+		case <-scans:
+		default:
 		}
-		if len(ch) > 0 {
-			select {
-			case news <- ch:
-			case <-ctx.Done():
-			}
+		select {
+		case scans <- cur:
+		case <-ctx.Done():
 		}
 	})
 	<-done
 }
 
-// gitNotices shows what comes from news, at most one notice per
-// gitNoticeEvery, merging what comes meanwhile.
-func gitNotices(ctx context.Context, name string, news <-chan []hostgit.Change, notice func(title, body string) (way, why string), say func(string, ...any)) {
-	var pending []hostgit.Change
+// gitNotices diffs each scan from scans against the record at path and
+// shows what is new or changed, at most one notice per gitNoticeEvery (the
+// newest scan's diff then); the record takes a scan once its changes were
+// shown, or it has none.
+func gitNotices(ctx context.Context, name, path string, scans <-chan []hostgit.Entry, notice func(title, body string) (way, why string), say func(string, ...any)) {
+	var cur []hostgit.Entry
+	have, untold := false, ""
 	var last time.Time
 	var wait <-chan time.Time
+	record := func() {
+		if err := fsutil.WriteFile(path, hostgit.SeenData(cur), 0o600); err != nil {
+			say("recording what is in .git: %v", err)
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case ch := <-news:
-			pending = mergeChanges(pending, ch)
+		case cur = <-scans:
+			have = true
 		case <-wait:
 			wait = nil
 		}
-		if len(pending) == 0 || wait != nil {
+		if !have || wait != nil {
+			continue
+		}
+		prev, had := hostgit.LoadSeen(path)
+		ch := hostgit.Diff(prev, cur)
+		if len(ch) == 0 {
+			if !had || !hostgit.SameSeen(prev, cur) {
+				record() // only gone entries: nothing to tell
+			}
+			have = false
 			continue
 		}
 		if d := gitNoticeEvery - time.Since(last); !last.IsZero() && d > 0 {
 			wait = time.After(d)
 			continue
 		}
-		body := gitNoticeBody(name, pending)
+		body := gitNoticeBody(name, ch)
+		if body == untold {
+			have = false
+			continue // no way to tell it before; stop's check will
+		}
 		way, why := notice(bridge.NoticeTitle(name, ""), body)
+		last, have = time.Now(), false
 		if why != "" {
 			way += " (" + why + ")"
 		}
 		say("git: %s; notice: %s", body, way)
-		pending, last = nil, time.Now()
-	}
-}
-
-// mergeChanges adds ch to pending: one per entry, new stays new.
-func mergeChanges(pending, ch []hostgit.Change) []hostgit.Change {
-	for _, c := range ch {
-		found := false
-		for i, p := range pending {
-			if p.ID() == c.ID() {
-				pending[i].Entry, pending[i].New = c.Entry, p.New || c.New
-				found = true
-			}
+		if strings.HasPrefix(way, bridge.NoticeNone) {
+			// Not told: stop's check says it. Tried again only for news.
+			untold = body
+			continue
 		}
-		if !found {
-			pending = append(pending, c)
-		}
+		record()
 	}
-	return pending
 }
 
 // gitNoticeBody is the notice's text: "NAME wrote FILE KEY (new), ...: git

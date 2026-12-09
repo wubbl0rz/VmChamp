@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"flag"
@@ -598,6 +599,12 @@ func (st *starter) connect() error {
 		return err
 	}
 	ensureInclude(task, p, st.home)
+	// What git on this host would run from .git, new since the last check
+	// (written while the machine was stopped, or by the host): checked
+	// before the bridge starts its watch, whose first scan would record it
+	// as told; said after the progress line, before the session.
+	var gitNews bytes.Buffer
+	gitCheck(ctx, &gitNews, p, gitMounts(p, m))
 	// Before the clone: it may want the network.
 	if err := startNetwork(ctx, task, p, m, engine.BackendOf(m), func() { ensureBridge(task, p, st.booted) }); err != nil {
 		return err
@@ -610,9 +617,8 @@ func (st *starter) connect() error {
 	}
 
 	task.Stop()
-	// What the machine may have written to .git so far, before the user is
-	// back at a shell; while it runs, the bridge watches (gitwatch).
-	gitCheck(ctx, os.Stderr, p, gitMounts(p, m))
+	// While the machine runs, the bridge watches .git (gitwatch).
+	os.Stderr.Write(gitNews.Bytes())
 	if recreate {
 		fmt.Println(st.rp.result(p.Name))
 	}

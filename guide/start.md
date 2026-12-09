@@ -94,7 +94,8 @@ the project's `.git` that would make git on the host run a program (hooks,
 machine could have written them. While the machine runs, its host helper
 watches `.git` and shows a desktop notice (`vmchamp · NAME`) within a second
 or two of such a change, at most one per 10 seconds; the helper's log has a
-line too. `vmchamp stop` checks again.
+line too. `vmchamp stop` checks again and says what no notice told yet (one
+still waiting, or no desktop to show it).
 
 ### ssh from the host
 
