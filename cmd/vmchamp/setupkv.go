@@ -1,8 +1,7 @@
 package main
 
-// vmchamp setup KEY=VALUE…: the project's settings set from the command
-// line, without the form; saved and applied as the form's save is
-// (setup, runSetup).
+// vmchamp setup KEY=VALUE…: sets the project's settings without the form,
+// saved and applied like the form's save.
 
 import (
 	"fmt"
@@ -13,7 +12,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// init puts the keys into setup's page: KEYS:, wrapped.
+// init lists the keys on setup's help page.
 func init() {
 	p := pages["setup"]
 	var lines []string
@@ -28,11 +27,10 @@ func init() {
 	pages["setup"] = p
 }
 
-// pairRe matches a KEY=VALUE argument: a key is lower case and _.
 var pairRe = regexp.MustCompile(`^[a-z_]+=`)
 
-// splitPairs takes the KEY=VALUE arguments out of args: rest is the
-// others (the project, flags), pairs nil if there is none.
+// splitPairs separates KEY=VALUE arguments from the rest; pairs is nil if
+// there are none.
 func splitPairs(args []string) (rest, pairs []string) {
 	for _, a := range args {
 		if pairRe.MatchString(a) {
@@ -44,8 +42,7 @@ func splitPairs(args []string) (rest, pairs []string) {
 	return rest, pairs
 }
 
-// checkPairs is a usage error for a pair of an unknown key, or a key
-// given twice.
+// checkPairs fails on an unknown key or a key given twice.
 func checkPairs(pairs []string) {
 	var seen []string
 	for _, a := range pairs {
@@ -60,7 +57,6 @@ func checkPairs(pairs []string) {
 	}
 }
 
-// onlyNetworkPair is the mode of pairs if they are network=MODE alone.
 func onlyNetworkPair(pairs []string) (string, bool) {
 	if len(pairs) != 1 {
 		return "", false
@@ -68,11 +64,9 @@ func onlyNetworkPair(pairs []string) (string, bool) {
 	return strings.CutPrefix(pairs[0], "network=")
 }
 
-// setPairs sets pairs (KEY=VALUE, checkPairs') on s, on the host h, as
-// the form would (settings.Set), in the order of the settings file's
-// keys: backend before network and the sizes. name is the machine's
-// name so far; a new one must not be fixed (nameFixed) nor taken
-// (nameTaken). It returns the name.
+// setPairs applies pairs to s like the form (settings.Set), in SetupKeys
+// order so backend comes before network and sizes. A new name must not be
+// fixed or taken. It returns the name.
 func setPairs(s *settings.Settings, h settings.Host, pairs []string, name string, fixed bool, taken func(string) string) (string, error) {
 	keys := settings.SetupKeys()
 	pairs = slices.Clone(pairs)

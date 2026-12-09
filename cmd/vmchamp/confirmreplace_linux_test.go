@@ -16,7 +16,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// openPTY is a new pseudo terminal: its master and its slave.
 func openPTY(t *testing.T) (master, slave *os.File) {
 	t.Helper()
 	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY, 0)
@@ -39,9 +38,9 @@ func openPTY(t *testing.T) (master, slave *os.File) {
 	return m, s
 }
 
-// An outdated machine: on a terminal start asks before it replaces it,
-// with why and what is lost; without one it is an error naming --yes
-// (not a silent no); --yes replaces it without asking.
+// An outdated machine: on a terminal start asks before replacing it, saying
+// why and what is lost; without one it is an error naming --yes, never a
+// silent no; --yes replaces it without asking.
 func TestConfirmReplace(t *testing.T) {
 	p := &project.Project{Name: "app", Dir: "/src/app"}
 	m := &engine.Machine{Name: p.VM(), State: "exited", Labels: map[string]string{}}

@@ -14,8 +14,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// featuresWords are the candidates of featuresComplete for words (the
-// last the one completed).
+// featuresWords completes the last of words with featuresComplete.
 func featuresWords(t *testing.T, words ...string) []string {
 	t.Helper()
 	var b strings.Builder
@@ -29,7 +28,6 @@ func featuresWords(t *testing.T, words ...string) []string {
 	return out
 }
 
-// mustSave saves s as p's settings (saveSettings).
 func mustSave(t *testing.T, p *project.Project, s *settings.Settings) {
 	t.Helper()
 	if err := saveSettings(p, s); err != nil {
@@ -37,7 +35,6 @@ func mustSave(t *testing.T, p *project.Project, s *settings.Settings) {
 	}
 }
 
-// loadFeatures are p's saved features.
 func loadFeatures(t *testing.T, p *project.Project) string {
 	t.Helper()
 	path, _ := p.SettingsFile()
@@ -48,9 +45,8 @@ func loadFeatures(t *testing.T, p *project.Project) string {
 	return s.Features
 }
 
-// add and rm change the features as setup's form does: known ones
-// only, that fit the machine; one there already (add) or not there
-// (rm) is said, nothing changes.
+// add and rm change features like setup's form: known ones that fit the
+// machine only; a no-op is reported and changes nothing.
 func TestChangeFeatures(t *testing.T) {
 	p := isolatedProject(t)
 	cat, err := featureCatalog()
@@ -69,17 +65,17 @@ func TestChangeFeatures(t *testing.T) {
 		!strings.Contains(out, "added docker, build · features: build, docker") {
 		t.Errorf("add docker build: %v %v %q %q", ok, err, s.Features, out)
 	}
-	// There already, given twice: said, nothing changes.
+	// Already there, given twice: reported, nothing changes.
 	if ok, out, err := change(s, true, "docker", "docker"); ok || err != nil || s.Features != "build,docker" ||
 		out != p.Name+" has docker already\n" {
 		t.Errorf("add docker again: %v %v %q %q", ok, err, s.Features, out)
 	}
-	// Unknown: an error, nothing changes (also not the known one).
+	// Unknown: an error, and the known one is not added either.
 	if ok, _, err := change(s, true, "podman", "nope"); ok || err == nil || err.Error() != "no feature nope: vmchamp features lists them" || s.Features != "build,docker" {
 		t.Errorf("add nope: %v %v %q", ok, err, s.Features)
 	}
-	// Does not fit: setup's refusal. podman beside docker on alma8;
-	// docker in a container machine.
+	// Does not fit: setup's refusal (podman beside docker on alma8; docker
+	// in a container machine).
 	alma := &settings.Settings{Backend: engine.BackendVM, Distro: "alma8", Features: "docker"}
 	if ok, _, err := change(alma, true, "podman"); ok || err == nil || !strings.Contains(err.Error(), "feature podman does not go with docker on alma8") || alma.Features != "docker" {
 		t.Errorf("add podman on alma8: %v %v %q", ok, err, alma.Features)
@@ -88,7 +84,7 @@ func TestChangeFeatures(t *testing.T) {
 	if ok, _, err := change(ctr, true, "docker"); ok || err == nil || !strings.Contains(err.Error(), "feature docker does not fit this machine (backend container") {
 		t.Errorf("add docker to a container: %v %v", ok, err)
 	}
-	// rm: what another needs stays (vmchamp needs docker, podman or kvm).
+	// rm keeps what another needs (vmchamp needs docker, podman or kvm).
 	if _, _, err := change(s, true, "vmchamp"); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +98,7 @@ func TestChangeFeatures(t *testing.T) {
 	if ok, out, err := change(s, false, "docker"); ok || err != nil || out != p.Name+" has no feature docker\n" {
 		t.Errorf("rm docker again: %v %v %q", ok, err, out)
 	}
-	// One of the user's deleted since: rm takes it out.
+	// A user feature deleted since: rm takes it out.
 	gone := &settings.Settings{Backend: engine.BackendVM, Features: "build,jq"}
 	if ok, out, err := change(gone, false, "jq", "build"); !ok || err != nil || gone.Features != "" || !strings.HasSuffix(out, "features: none\n") {
 		t.Errorf("rm jq build: %v %v %q %q", ok, err, gone.Features, out)
@@ -112,9 +108,8 @@ func TestChangeFeatures(t *testing.T) {
 	}
 }
 
-// vmchamp features add and rm: the project of the current directory,
-// or the one the first argument names; the settings saved; a no-op
-// exits 0; errors exit 1, usage errors 2.
+// features add/rm act on the current project or the named one and save the
+// settings; a no-op exits 0, errors 1, usage errors 2.
 func TestFeaturesAddRmCommand(t *testing.T) {
 	p := isolatedProject(t)
 	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "none.sock"))
@@ -157,8 +152,7 @@ func TestFeaturesAddRmCommand(t *testing.T) {
 	}
 }
 
-// The list marks the project's features and says how to change them;
-// one of the user's deleted since is warned of.
+// The list marks the project's features and warns of deleted user ones.
 func TestListFeaturesProject(t *testing.T) {
 	p := isolatedProject(t)
 	t.Chdir(p.Dir)
@@ -183,9 +177,8 @@ func TestListFeaturesProject(t *testing.T) {
 	}
 }
 
-// Completion of features: the subcommands; add the features the
-// project has not that fit it, rm its own, edit and delete the user's,
-// test all; options by subcommand, their values.
+// Completion of features: add offers what fits and is missing, rm the
+// project's, edit and delete the user's, test all; options by subcommand.
 func TestFeaturesComplete(t *testing.T) {
 	p := isolatedProject(t)
 	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "none.sock"))
@@ -222,8 +215,8 @@ func TestFeaturesComplete(t *testing.T) {
 			t.Errorf("%q: %q, want %q", c.words, got, c.want)
 		}
 	}
-	// On alma8 a container machine cannot have podman (EL 8's runc):
-	// add does not offer it.
+	// alma8 container machines cannot have podman (EL 8's runc), so add does
+	// not offer it.
 	mustSave(t, p, &settings.Settings{Name: p.Name, Backend: engine.BackendContainer, Distro: "alma8"})
 	if got := featuresWords(t, "add", ""); !slices.Equal(got, []string{"build", "chrome", "mise", "rg"}) {
 		t.Errorf("add on alma8: %q", got)

@@ -111,7 +111,6 @@ _vmchamp() {
 			b.WriteString("\t\tmulti=1\n")
 		}
 		if c.names != "" && c.multi {
-			// The words after the command up to the one completed.
 			b.WriteString("\t\tnames=" + shq.Quote(givenNamesCommand(c.names, `"${COMP_WORDS[@]:2:COMP_CWORD-1}"`)) + "\n")
 		} else if c.names != "" {
 			b.WriteString("\t\tnames=" + shq.Quote(namesCommand(c.names)) + "\n")
@@ -218,8 +217,7 @@ complete -F _vmchamp vmchamp
 	return err
 }
 
-// bashLines are vals for __vmchamp_add: a line each, the value, a tab,
-// its description in descs.
+// bashLines are vals for __vmchamp_add: one "value<TAB>description" line each.
 func bashLines(vals []string, descs map[string]string) string {
 	lines := make([]string, len(vals))
 	for i, v := range vals {

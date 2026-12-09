@@ -9,9 +9,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// A container machine allows user namespaces only for a feature that
-// needs them (podman, chrome), and runs with no_new_privs when sudo is
-// off and no feature needs a setuid helper (podman's newuidmap).
+// A container allows user namespaces only for features that need them
+// (podman, chrome), and runs with no_new_privs when sudo is off and no
+// feature needs a setuid helper (podman's newuidmap).
 func TestContainerPrivs(t *testing.T) {
 	cat, err := guest.Builtin()
 	if err != nil {
@@ -37,8 +37,7 @@ func TestContainerPrivs(t *testing.T) {
 	}
 }
 
-// status says what the container allows, from its labels; one of an
-// older vmchamp, without them, nothing.
+// status shows the container's privileges from its labels; none without labels.
 func TestContainerStatusLines(t *testing.T) {
 	for _, c := range []struct {
 		labels map[string]string

@@ -1,8 +1,7 @@
 package main
 
-// vmchamp unattended: the commands for programs (agents, scripts, CI),
-// which ask nothing. Not in the overview nor in the shell completion:
-// only its own help page (vmchamp unattended --help) names them.
+// vmchamp unattended: commands for programs (agents, scripts, CI) that never
+// ask. Hidden from the overview and completion; only its own --help names them.
 
 import (
 	"context"
@@ -19,8 +18,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// unattendedCmds are vmchamp unattended's commands, in the order of its
-// help page.
 var unattendedCmds = []subcommand{
 	{name: "status", run: unattendedStatus},
 	{name: "ls", run: unattendedLs},
@@ -30,7 +27,6 @@ var unattendedCmds = []subcommand{
 	{name: "self", run: unattendedSelf},
 }
 
-// unattended is vmchamp unattended <command> [options] [name | dir].
 func unattended(ctx context.Context, args []string) error {
 	fl := newFlags("unattended")
 	args = helpFirst("unattended", args)
@@ -43,42 +39,37 @@ func unattended(ctx context.Context, args []string) error {
 	return runSubcommand(ctx, fl.Name(), unattendedCmds, args)
 }
 
-// unattendedState is what vmchamp unattended status prints, as JSON.
-// Fields are only added, none renamed or removed.
+// unattendedState is what vmchamp unattended status prints as JSON. Fields
+// are only ever added, never renamed or removed.
 type unattendedState struct {
 	Name    string `json:"name"`          // the project's machine name, its ssh alias
 	Machine string `json:"machine"`       // the machine's own name (vmchamp-<name>)
 	Dir     string `json:"dir,omitempty"` // the project dir; none for a scratch machine
 	Scratch bool   `json:"scratch"`
-	// Settings: saved (setup ran); without, start asks first (in a
-	// terminal).
+	// Settings: setup ran; without, start asks first (in a terminal).
 	Settings bool   `json:"settings"`
 	Backend  string `json:"backend,omitempty"` // vm or container: the machine's, else the settings'
 	Distro   string `json:"distro,omitempty"`  // the settings' Linux
-	// State is none (no machine), running or stopped; unknown when the
-	// engine of the container machine does not answer (Error says why).
+	// State is none, running or stopped; unknown when the container engine does
+	// not answer (see Error).
 	State string `json:"state"`
-	// Error: why State is unknown, else none.
+	// Error says why State is unknown.
 	Error *stateError `json:"error,omitempty"`
-	// Outdated: what changed since the machine was made (settings,
-	// features, image, ...); empty: current. A running one stays as it
-	// is, start replaces a stopped one after asking (never without a
-	// terminal).
+	// Outdated: what changed since the machine was made; empty if current. Start
+	// replaces a stopped one after asking (never without a terminal).
 	Outdated []string `json:"outdated"`
-	// Resize: sizes the next start applies without a new machine.
+	// Resize: sizes the next start applies in place.
 	Resize []string `json:"resize"`
-	// NewerBase: a newer base of the machine's image is ready (vmchamp
-	// self rebuild); start in a terminal asks to rebuild the machine on
-	// it, unless that was snoozed (NewerBaseSnoozed).
+	// NewerBase: a newer base image is ready (vmchamp self rebuild); start in a
+	// terminal offers to rebuild unless snoozed.
 	NewerBase        bool `json:"newer_base"`
 	NewerBaseSnoozed bool `json:"newer_base_snoozed,omitempty"`
-	// MadeByNewer: the machine was made by a newer vmchamp (the
-	// downgrade guard): this one neither starts nor replaces it, and
-	// it is neither outdated nor resized.
+	// MadeByNewer: made by a newer vmchamp (downgrade guard): this one neither
+	// starts nor replaces it, and reports it neither outdated nor resized.
 	MadeByNewer *newerState `json:"made_by_newer,omitempty"`
 	Network     string      `json:"network,omitempty"` // the machine's mode, else the settings'
-	// NetworkTimed: a timed switch of the running machine (vmchamp
-	// network --for): Mode until Until (RFC 3339), then Then by itself.
+	// NetworkTimed: a timed switch (vmchamp network --for): Mode until Until
+	// (RFC 3339), then Then.
 	NetworkTimed *timedState `json:"network_timed,omitempty"`
 	SSH          struct {
 		Aliases []string `json:"aliases"`        // the hosts of the ssh config entry
@@ -89,7 +80,6 @@ type unattendedState struct {
 	Paths map[string]string `json:"paths"` // on the host, there or not (yet)
 }
 
-// newerState is unattended status's made_by_newer (newerError).
 type newerState struct {
 	By      string `json:"by,omitempty"` // the vmchamp that made it (version or dev-<commit>), if it says
 	Kind    string `json:"kind"`         // machine or container: whose rev is newer
@@ -98,24 +88,20 @@ type newerState struct {
 	Fix     string `json:"fix"`          // what to install
 }
 
-// stateError is unattended status's error: the engine that does not
-// answer.
 type stateError struct {
 	Engine  string `json:"engine"`  // the engine's host, as unix:///run/docker.sock
 	Message string `json:"message"` // what is wrong, as status says it
 	Hint    string `json:"hint"`    // what to do about it
 }
 
-// timedState is unattended status's network_timed.
 type timedState struct {
 	Mode  string `json:"mode"`
 	Until string `json:"until"`
 	Then  string `json:"then"`
 }
 
-// unattendedStatus is vmchamp unattended status [name | dir]: the
-// project's machine as JSON, on the host. It only looks, as status:
-// it makes, locks and changes nothing.
+// unattendedStatus prints the project's machine as JSON. Like status it only
+// looks: it creates, locks and changes nothing.
 func unattendedStatus(ctx context.Context, args []string) error {
 	fl := newFlags("unattended status")
 	p, home, err := load(ctx, fl, args)
@@ -131,9 +117,8 @@ func unattendedStatus(ctx context.Context, args []string) error {
 		return err
 	}
 	_, _, m, mErr := statusMachine(ctx, p, s)
-	// The engine the container machine is on does not answer: the
-	// project and its settings all the same, the machine as unknown,
-	// and exit 1 (as status).
+	// The container engine does not answer: report the project anyway, the
+	// machine as unknown, and exit 1 like status.
 	downEP, engineDown := engine.DownEndpoint(mErr)
 	if mErr != nil && !engineDown {
 		return mErr
@@ -166,8 +151,6 @@ func unattendedStatus(ctx context.Context, args []string) error {
 	return nil
 }
 
-// stateOf is unattended status of p's machine m (nil: none) with the
-// settings s (nil: none yet).
 func stateOf(p *project.Project, home string, s *settings.Settings, m *engine.Machine) (*unattendedState, error) {
 	st := &unattendedState{Name: p.Name, Machine: p.VM(), Dir: p.Dir, Scratch: p.Dir == "", Settings: s != nil,
 		State: "none", Outdated: []string{}, Resize: []string{}, Paths: map[string]string{}}

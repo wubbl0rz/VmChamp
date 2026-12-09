@@ -37,9 +37,9 @@ func TestTakenBy(t *testing.T) {
 	}
 }
 
-// Without a terminal, rm refuses another project, a scratch machine,
-// any machine of its own, running or stopped, and a home alone too (it
-// would ask: not kept silently), naming --yes.
+// Without a terminal, rm refuses (naming --yes) another project, a scratch
+// machine, any machine of its own, and a kept home alone: it would ask, so it
+// never proceeds silently.
 func TestConfirmRm(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
@@ -48,7 +48,7 @@ func TestConfirmRm(t *testing.T) {
 	defer task.Stop()
 	stopped, running := &engine.Machine{State: "stopped"}, &engine.Machine{State: "running"}
 
-	// kept has a home on the host, but no machine: rm goes on, keeping it.
+	// kept has a home on the host but no machine: rm goes on, keeping it.
 	t.Chdir(kept)
 	withHome := &project.Project{Dir: kept, Name: "kept"}
 	home, _ := withHome.HomeDir()
@@ -79,7 +79,7 @@ func TestConfirmRm(t *testing.T) {
 	}
 }
 
-// saveAs saves settings of p with p's name, as setup does.
+// saveAs saves p's settings under p's name, as setup does.
 func saveAs(t *testing.T, p *project.Project) {
 	t.Helper()
 	path, _ := p.SettingsFile()
@@ -92,8 +92,8 @@ func saveAs(t *testing.T, p *project.Project) {
 	}
 }
 
-// A name saved in another project's settings, before it has a machine,
-// is taken too: setup refuses it (two projects of one name are stuck).
+// A name saved in another project's settings is taken even before it has a
+// machine: two projects of one name would be stuck.
 func TestNameTakenSaved(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	a, b := &project.Project{Dir: "/x/a/app", Name: "app"}, &project.Project{Dir: "/x/b/app", Name: "app"}
@@ -116,9 +116,9 @@ func TestNameTakenSaved(t *testing.T) {
 	}
 }
 
-// The way out for a project whose name another one took: setup renames
-// it while it has no machine, rm removes it without the machine or the
-// ssh config of that name, which are the other's.
+// Way out for a project whose name another took: setup renames it while it
+// has no machine; rm removes it without touching the other's machine or ssh
+// config.
 func TestNameTakenWayOut(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	a, b := &project.Project{Dir: "/x/a/app", Name: "app"}, &project.Project{Dir: "/x/b/app", Name: "app"}

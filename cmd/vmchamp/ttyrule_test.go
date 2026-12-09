@@ -16,8 +16,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// fakeTerminal makes canAsk say there is a terminal (or not) for the
-// rest of the test.
+// fakeTerminal sets what canAsk returns for the rest of the test.
 func fakeTerminal(t *testing.T, yes bool) {
 	t.Helper()
 	old := canAsk
@@ -25,8 +24,8 @@ func fakeTerminal(t *testing.T, yes bool) {
 	t.Cleanup(func() { canAsk = old })
 }
 
-// fakeSession records start's ssh sessions (sessionExec) for the rest
-// of the test, instead of becoming ssh.
+// fakeSession records start's ssh sessions (sessionExec) instead of
+// exec'ing ssh.
 func fakeSession(t *testing.T) *[]string {
 	t.Helper()
 	var aliases []string
@@ -39,10 +38,8 @@ func fakeSession(t *testing.T) *[]string {
 	return &aliases
 }
 
-// Without a terminal, plain start (and scratch) refuses before it does
-// anything, naming --detach, instead of skipping the session on its
-// own; --detach starts the machine without a session, also in a
-// terminal; in a terminal, without --detach, start opens it.
+// Without a terminal start refuses up front, naming --detach, rather than
+// silently skipping the session; --detach never opens one.
 func TestStartDetach(t *testing.T) {
 	e := fakeProject(t) // started with --detach, no terminal
 	sessions := fakeSession(t)
@@ -65,7 +62,7 @@ func TestStartDetach(t *testing.T) {
 		t.Errorf("no terminal: sessions %q", *sessions)
 	}
 
-	// -d without a terminal: started, the ready line, no session.
+	// -d without a terminal: started, no session.
 	out := e.run(t, start, "-d", dir)
 	wantSaid(t, "-d", out, name+": starting the machine", name+"  ready in ")
 	if len(*sessions) > 0 {
@@ -83,9 +80,8 @@ func TestStartDetach(t *testing.T) {
 	}
 }
 
-// The 7-day question (an old base image): without a terminal start does
-// not go on with the old one silently, it refuses naming --yes; --yes
-// rebuilds without asking; a running machine only gets the hint.
+// 7-day question: without a terminal start refuses naming --yes instead
+// of silently keeping the old base; a running machine only gets a hint.
 func TestOfferRebuildNoTerminal(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	const eng, ref = "docker:7e1c", "vmchamp-base:abc"
@@ -107,20 +103,18 @@ func TestOfferRebuildNoTerminal(t *testing.T) {
 		!strings.Contains(err.Error(), "pass --yes") || built0 != 0 {
 		t.Errorf("no terminal: %v, %d builds", err, built0)
 	}
-	// --yes: it builds (here: it connects, which fails).
+	// --yes builds (here the connect fails).
 	if _, err := offerRebuild(context.Background(), task, cli, p, s, ref, m, answerYes); err == nil || !strings.Contains(err.Error(), "no engine here") || built0 != 1 {
 		t.Errorf("--yes: %v, %d builds", err, built0)
 	}
-	// Running: a hint only, whatever the terminal.
 	m.State = "running"
 	if fresh, err := offerRebuild(context.Background(), task, cli, p, s, ref, m, answerAsk); fresh != "" || err != nil || built0 != 1 {
 		t.Errorf("running: %q %v, %d builds", fresh, err, built0)
 	}
 }
 
-// A stopped machine that is outdated: without a terminal start does not
-// keep it silently (nor replace it), it refuses naming --yes; --yes
-// replaces it without asking.
+// An outdated stopped machine: without a terminal start refuses naming
+// --yes rather than silently keeping or replacing it.
 func TestStartYesReplaces(t *testing.T) {
 	e := fakeProject(t)
 	name, dir := e.p.Name, e.p.Dir
@@ -144,12 +138,9 @@ func TestStartYesReplaces(t *testing.T) {
 	}
 }
 
-// The bridge's start after a reboot inside (startAgain) has no terminal:
-// its command line is one start takes as it is, without a session, and
-// a question it meets (here: the machine is outdated) is answered no,
-// the machine kept and started as it is, with the hint that replaces it.
-// Without --detach or --no in startAgainArgs this fails (needSession's
-// or confirmReplace's error).
+// The bridge's start after an in-machine reboot (startAgain) has no
+// terminal: startAgainArgs needs --detach and --no, or it would fail on a
+// session or a replace question.
 func TestStartAgainArgs(t *testing.T) {
 	e := fakeProject(t) // no terminal
 	sessions := fakeSession(t)
@@ -176,8 +167,7 @@ func TestStartAgainArgs(t *testing.T) {
 	}
 }
 
-// --no answers the 7-day question no, without a terminal: the old base
-// stays, with the hint at the rebuild.
+// --no keeps the old base without a terminal and hints at the rebuild.
 func TestOfferRebuildNo(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	const eng, ref = "docker:7e1c", "vmchamp-base:abc"
@@ -206,8 +196,7 @@ func TestOfferRebuildNo(t *testing.T) {
 	}
 }
 
-// --no with a stopped machine whose new sizes the backend refuses: it
-// boots with its old ones, one warning naming what replaces it, no
+// --no with a refused resize: boots with old sizes, one warning, no
 // question.
 func TestSettleNo(t *testing.T) {
 	p := project.Scratch("toy")
@@ -225,7 +214,7 @@ func TestSettleNo(t *testing.T) {
 	}
 }
 
-// --yes and --no together: a usage error, before anything starts.
+// --yes with --no is a usage error before anything starts.
 func TestStartYesNo(t *testing.T) {
 	isolatedProject(t)
 	t.Setenv("HOME", t.TempDir())

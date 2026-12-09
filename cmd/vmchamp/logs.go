@@ -29,18 +29,14 @@ type logSource struct {
 	about   string // for the option's help
 	file    func(p *project.Project) (string, error)
 	console bool // only of a backend with a console (hasConsole)
-	// output: the console of a backend with Caps.Output: no file but the
-	// machine's output its engine keeps, which out writes (outputOf).
+	// output: no file; the engine keeps the container's output, written by out.
 	output bool
 	out    func(ctx context.Context, w io.Writer, o engine.OutputOptions) error
-	// rotates: the log, cut at a size, has its older part in
-	// bridge.Old(file) (the bridge's and the console's).
+	// rotates: older lines are in bridge.Old(file).
 	rotates bool
-	// builder: the log is the builder's (backend vm), one for all
-	// projects: listed for a project whose backend builds disks
-	// (Caps.Artifact), asked for of any.
+	// builder: the backend vm builder's log, shared by all projects.
 	builder bool
-	// none says why a builder's log is not there yet (noLogYet).
+	// none says why a builder's log is missing (noLogYet).
 	none string
 }
 
@@ -66,26 +62,20 @@ var logSources = []logSource{
 		file: builderFile(engine.BootstrapNetLog), builder: true, none: noBootstrapYet},
 }
 
-// builderFile is a log source's file of one of the builder's logs
-// (engine.BuilderConsoleLog and the like): the same for each project.
 func builderFile(path func() (string, error)) func(*project.Project) (string, error) {
 	return func(*project.Project) (string, error) { return path() }
 }
 
-// buildsDisks tells whether a machine of backend ("": not known) has its
-// disk made by the builder: then the builder's logs are its too.
+// buildsDisks tells whether the builder makes the disk for backend ("": unknown).
 func buildsDisks(backend string) bool {
 	return backend == "" || engine.CapsOf(backend).Artifact == engine.ArtifactDisk
 }
 
-// onlyBuilder tells whether all of sources are the builder's: they do not
-// end with the project's machine.
 func onlyBuilder(sources []logSource) bool {
 	return !slices.ContainsFunc(sources, func(s logSource) bool { return !s.builder })
 }
 
-// askedOf are the sources asked for, of a machine of backend: as
-// sourcesOf, but the builder's of any backend (checkSources let them).
+// askedOf filters picked like sourcesOf, but keeps builder logs for any backend.
 func askedOf(backend string, picked []logSource) []logSource {
 	var out []logSource
 	for _, s := range picked {
@@ -98,24 +88,16 @@ func askedOf(backend string, picked []logSource) []logSource {
 	return out
 }
 
-// consoleFile is the console log of p's machine of backend
-// (engine.ConsoleLog). It holds the current boot only: consoled starts
-// it anew and removes its rotated part at each boot, so a rotated part
-// there is of the same boot, its start.
+// consoleFile holds the current boot only: consoled restarts it and drops
+// its rotated part at each boot.
 func consoleFile(backend string) func(*project.Project) (string, error) {
 	return func(p *project.Project) (string, error) { return engine.ConsoleLog(backend, p.VM()) }
 }
 
-// hasConsole tells whether a backend's machines have a console: a log
-// file (Caps.Console: a vm's serial console) or their output its engine
-// keeps (Caps.Output: a container's).
 func hasConsole(c engine.Caps) bool { return c.Console || c.Output }
 
-// sourcesOf are those of sources a machine of backend has, for it: the
-// console only with hasConsole, the backend's (with Caps.Output its
-// output, without a file: out, set by withOutput); the builder's only
-// with buildsDisks. Of backend "" (not known: no machine, no settings)
-// the console log of each backend that has one.
+// sourcesOf filters sources to those a machine of backend has. For an
+// unknown backend ("") it lists the console log of every backend with one.
 func sourcesOf(backend string, sources []logSource) []logSource {
 	output := engine.CapsOf(backend).Output
 	consoles := []string{backend}
@@ -149,17 +131,15 @@ func sourcesOf(backend string, sources []logSource) []logSource {
 	return out
 }
 
-// logsMachine finds p's machine for logs; logsOutput writes a machine's
-// output (engine.Output). The tests stub them.
+// Stubbed by tests.
 var (
 	logsMachine = ownVM
 	logsOutput  = engine.Output
 )
 
-// logsBackend is p's machine (nil: none, or it cannot be found) and its
-// backend, the one its saved settings name only without a machine: after
-// setup changed the backend, the machine there until the next start is
-// still of the old one, and its logs are its backend's.
+// logsBackend returns p's machine (nil if none) and its backend. Without a
+// machine it falls back to the saved settings: after setup changes the
+// backend, the old machine's logs still belong to the old backend.
 func logsBackend(ctx context.Context, p *project.Project) (*engine.Machine, string) {
 	if m, err := logsMachine(ctx, p, io.Discard); err == nil && m != nil {
 		return m, m.Backend
@@ -167,8 +147,6 @@ func logsBackend(ctx context.Context, p *project.Project) (*engine.Machine, stri
 	return nil, savedBackend(p)
 }
 
-// withOutput are sources with the out of each output source set to write
-// the output of p's machine m (outputOf).
 func withOutput(p *project.Project, m *engine.Machine, sources []logSource) []logSource {
 	out := slices.Clone(sources)
 	for i := range out {
@@ -179,9 +157,8 @@ func withOutput(p *project.Project, m *engine.Machine, sources []logSource) []lo
 	return out
 }
 
-// outputOf writes the output of p's machine m (logsOutput); without m
-// (none yet): engine.ErrNoOutput, but following it looks for it at each
-// call, as --follow waits for one.
+// outputOf writes the output of m. Without m it returns engine.ErrNoOutput,
+// except when following: then it looks for the machine on each call.
 func outputOf(p *project.Project, m *engine.Machine) func(context.Context, io.Writer, engine.OutputOptions) error {
 	return func(ctx context.Context, w io.Writer, o engine.OutputOptions) error {
 		if m == nil && !o.Follow {
@@ -201,8 +178,6 @@ func outputOf(p *project.Project, m *engine.Machine) func(context.Context, io.Wr
 	}
 }
 
-// writeOutput writes the output of s, an output source (out); without
-// out (no machine bound: withOutput) engine.ErrNoOutput.
 func (s logSource) writeOutput(ctx context.Context, w io.Writer, o engine.OutputOptions) error {
 	if s.out == nil {
 		return engine.ErrNoOutput
@@ -210,14 +185,11 @@ func (s logSource) writeOutput(ctx context.Context, w io.Writer, o engine.Output
 	return s.out(ctx, w, o)
 }
 
-// outputAbout says where the output source of p is from, in place of
-// its path.
 func outputAbout(p *project.Project) string {
 	return "the output of the container " + p.VM()
 }
 
-// outputCommand is the engine's command that shows the output of p's
-// container m (nil: not known), for --path.
+// outputCommand is the engine command that shows the container's output.
 func outputCommand(p *project.Project, m *engine.Machine) string {
 	cli := engine.KindDocker
 	if m != nil && engine.KindOf(m.Engine) == engine.KindPodman {
@@ -226,8 +198,7 @@ func outputCommand(p *project.Project, m *engine.Machine) string {
 	return cli + " logs " + p.VM()
 }
 
-// checkSources fails for the first of picked that p, on backend, lacks.
-// The builder's are there for any.
+// checkSources fails for the first picked source p's backend lacks.
 func checkSources(p *project.Project, backend string, picked []logSource) error {
 	has := sourcesOf(backend, picked)
 	for _, s := range picked {
@@ -239,22 +210,18 @@ func checkSources(p *project.Project, backend string, picked []logSource) error 
 	return nil
 }
 
-// logsTail is how many of the last lines of each log the overview shows;
-// logsLineMax how many characters of each (a build step can be KBs).
+// logsLineMax caps overview lines (a build step can be KBs).
 const (
 	logsTail    = 20
 	logsLineMax = 300
 )
 
-// logsPoll is how often --follow looks for new lines.
 var logsPoll = 250 * time.Millisecond
 
-// logsMachinePoll is how often --follow asks whether the machine is
-// still there: that lists the vm machines and asks the container engine.
+// logsMachinePoll is slower than logsPoll: the check lists vm machines and
+// asks the container engine.
 var logsMachinePoll = 2 * time.Second
 
-// logsFlags returns the flag set of logs: one bool per source, follow,
-// path and raw.
 func logsFlags() (fl *flag.FlagSet, sources map[string]*bool, follow, path, raw *bool) {
 	fl = newFlags("logs")
 	sources = map[string]*bool{}
@@ -267,8 +234,7 @@ func logsFlags() (fl *flag.FlagSet, sources map[string]*bool, follow, path, raw 
 	return fl, sources, follow, path, raw
 }
 
-// logs shows the logs of the project: an overview of all, or the ones
-// asked for in whole.
+// logs shows an overview of the project's logs, or the requested ones in full.
 func logs(ctx context.Context, args []string) error {
 	fl, sources, follow, path, raw := logsFlags()
 	// -f is short for --follow, as in tail and journalctl.
@@ -338,8 +304,6 @@ func logs(ctx context.Context, args []string) error {
 	return pageLogs(ctx, p, picked, *raw)
 }
 
-// logOptions are the options of the logs, for an error: "--build,
-// --bridge, ..., --bootstrap or --bootstrap-net".
 func logOptions() string {
 	var o []string
 	for _, s := range logSources {
@@ -348,7 +312,6 @@ func logOptions() string {
 	return strings.Join(o[:len(o)-1], ", ") + " or " + o[len(o)-1]
 }
 
-// noLogYet is the error for the log of source s, which is not there.
 func noLogYet(p *project.Project, s logSource) error {
 	if s.builder {
 		return fmt.Errorf("no %s log yet: %s", s.name, s.none)
@@ -359,10 +322,9 @@ func noLogYet(p *project.Project, s logSource) error {
 	return fmt.Errorf("%s has no %s log yet", p.Name, s.name)
 }
 
-// printLogPaths prints the path of each of the sources, there yet or not,
-// to w. An output source (a container's console) has none: a note on
-// stderr names the engine's command that shows it; asked for alone, that
-// is an error (a script's less $(...) gets no empty path).
+// printLogPaths prints each source's path, existing or not. An output source
+// has no file: stderr names the engine command instead, and asked for alone
+// it is an error so `less $(...)` gets no empty path.
 func printLogPaths(w, stderr io.Writer, p *project.Project, m *engine.Machine, sources []logSource) error {
 	if !slices.ContainsFunc(sources, func(s logSource) bool { return !s.output }) && len(sources) > 0 {
 		return fmt.Errorf("%s's %s is no file: its container's output, which its engine keeps (%s, %s)",
@@ -384,8 +346,7 @@ func printLogPaths(w, stderr io.Writer, p *project.Project, m *engine.Machine, s
 	return nil
 }
 
-// logParts are the files the log at path is made of, oldest first: its
-// rotated part (bridge.Old) if it rotates and that is there, then path.
+// logParts are the files of the log at path, oldest (rotated) first.
 func logParts(path string, rotates bool) []string {
 	if rotates {
 		if _, err := os.Stat(bridge.Old(path)); err == nil {
@@ -395,14 +356,13 @@ func logParts(path string, rotates bool) []string {
 	return []string{path}
 }
 
-// tailParts is tailLines of a log made of parts (logParts): the last n
-// lines of the last part, and of the ones before when it has fewer.
+// tailParts reads earlier parts when the last one has fewer than n lines.
 func tailParts(parts []string, n int) (lines []string, more bool, err error) {
 	for i := len(parts) - 1; i >= 0; i-- {
 		l, m, err := tailLines(parts[i], n-len(lines))
 		if err != nil {
 			if i < len(parts)-1 && errors.Is(err, fs.ErrNotExist) {
-				// The rotated part went since logParts looked.
+				// The rotated part was removed in between.
 				return lines, false, nil
 			}
 			return nil, false, err
@@ -415,9 +375,6 @@ func tailParts(parts []string, n int) (lines []string, more bool, err error) {
 	return lines, false, nil
 }
 
-// logsOverview writes, for each of p's logs sources, a heading (its
-// name, when it last changed, its path; an output source's says whose
-// output it is) and its last lines.
 func logsOverview(ctx context.Context, w io.Writer, p *project.Project, sources []logSource) error {
 	for i, s := range sources {
 		if i > 0 {
@@ -430,7 +387,7 @@ func logsOverview(ctx context.Context, w io.Writer, p *project.Project, sources 
 				fmt.Fprintf(w, "%s  %s\n", ui.Bold(s.name), ui.Dim("none yet"))
 				continue
 			case err != nil:
-				// The engine's: the other logs still show.
+				// Engine error: still show the other logs.
 				fmt.Fprintf(w, "%s  %s\n", ui.Bold(s.name), ui.Dim(err.Error()))
 				continue
 			}
@@ -459,8 +416,6 @@ func logsOverview(ctx context.Context, w io.Writer, p *project.Project, sources 
 	return nil
 }
 
-// writeTail writes the last lines of p's log s for the overview; more:
-// it has more, which the hint names the command of.
 func writeTail(w io.Writer, p *project.Project, s logSource, lines []string, more bool) {
 	if len(lines) == 0 {
 		fmt.Fprintln(w, "  "+ui.Dim("(empty)"))
@@ -474,8 +429,6 @@ func writeTail(w io.Writer, p *project.Project, s logSource, lines []string, mor
 	}
 }
 
-// outputTail is tailLines of the output source s: its last n lines, and
-// whether it has more.
 func outputTail(ctx context.Context, s logSource, n int) (lines []string, more bool, err error) {
 	var b bytes.Buffer
 	if err := s.writeOutput(ctx, &b, engine.OutputOptions{Tail: n + 1}); err != nil {
@@ -488,8 +441,7 @@ func outputTail(ctx context.Context, s logSource, n int) (lines []string, more b
 	return lines, false, nil
 }
 
-// logLines are the lines of b: a "\r" ends a line too (progress bars),
-// empty lines are left out.
+// logLines splits on "\r" too (progress bars) and drops empty lines.
 func logLines(b []byte) (lines []string) {
 	for _, l := range strings.FieldsFunc(string(b), func(r rune) bool { return r == '\n' || r == '\r' }) {
 		if strings.TrimSpace(l) != "" {
@@ -499,17 +451,13 @@ func logLines(b []byte) (lines []string) {
 	return lines
 }
 
-// tailLines returns the last n lines of the file at path, and whether it
-// has more. A "\r" ends a line too (progress bars), empty lines are left
-// out.
 func tailLines(path string, n int) (lines []string, more bool, err error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, false, err
 	}
 	defer f.Close()
-	// Logs stay small (the bridge's is cut), but a build log can be
-	// long: only its end counts.
+	// A build log can be long: only its end counts.
 	const window = 256 << 10
 	fi, err := f.Stat()
 	if err != nil {
@@ -533,8 +481,7 @@ func tailLines(path string, n int) (lines []string, more bool, err error) {
 	return lines, start > 0, nil
 }
 
-// shortLine is l cut after limit characters, saying how much more there
-// is: the overview's lines stay lines (the whole log has them whole).
+// shortLine cuts l after limit characters, noting how much was cut.
 func shortLine(l string, limit int) string {
 	n := 0
 	for i := range l {
@@ -546,14 +493,10 @@ func shortLine(l string, limit int) string {
 	return l
 }
 
-// pageLogs shows the sources of p in whole: through $PAGER (else less) on
-// a terminal, else straight to stdout. More than one get a heading each.
-// The machine wrote much of them (the console is its, the bridge log
-// holds its requests): its escape sequences are taken out (plainWriter,
-// ui.Plain), on a terminal and into a pipe or file alike, as `vmchamp
-// logs --console | less -R` reaches a terminal too (audit B5); raw
-// leaves them in. An output source (a container's) is read before the
-// pager starts: one not there is an error then, as a log file not there.
+// pageLogs shows sources in full, through the pager on a terminal. Escape
+// sequences written by the machine are stripped unless raw, also into pipes,
+// as `vmchamp logs --console | less -R` reaches a terminal too. Output
+// sources are read before the pager starts, so a missing one is an error.
 func pageLogs(ctx context.Context, p *project.Project, sources []logSource, raw bool) error {
 	var files []string
 	outputs := map[int]*bytes.Buffer{}
@@ -592,8 +535,7 @@ func pageLogs(ctx context.Context, p *project.Project, sources []logSource, raw 
 		return err
 	}
 	if !raw {
-		// No escape sequences of the machine's on a terminal, whatever
-		// $PAGER or $LESS let through, nor in a pipe to one.
+		// Strip the machine's escape sequences whatever $PAGER or $LESS allow.
 		lw, pdone := &plainWriter{w: w}, done
 		w, done = lw, func() error { lw.Flush(); return pdone() }
 	}
@@ -632,8 +574,7 @@ func pageLogs(ctx context.Context, p *project.Project, sources []logSource, raw 
 	return done()
 }
 
-// copyParts writes the parts of a log (logParts) to w, in their order.
-// A rotated part gone since logParts looked is left out.
+// copyParts skips a rotated part that was removed in between.
 func copyParts(w io.Writer, parts []string) error {
 	for i, part := range parts {
 		f, err := os.Open(part)
@@ -652,8 +593,8 @@ func copyParts(w io.Writer, parts []string) error {
 	return nil
 }
 
-// pager returns where to write a long output: the stdin of $PAGER (else
-// less) when stdout is a terminal, else stdout. done waits for the pager.
+// pager returns $PAGER's (else less's) stdin when stdout is a terminal, else
+// stdout. done waits for the pager.
 func pager(ctx context.Context) (w io.Writer, done func() error, err error) {
 	pg, _ := pagerCommand()
 	if !stdoutTerminal() || pg == "" {
@@ -662,8 +603,7 @@ func pager(ctx context.Context) (w io.Writer, done func() error, err error) {
 	return startPager(ctx, pg)
 }
 
-// pagerCommand is the pager to use: $PAGER, else less if there is one,
-// else "" (none). isLess tells that it is less, which takes +Ng.
+// pagerCommand returns "" if there is no pager; isLess because less takes +Ng.
 func pagerCommand() (pg string, isLess bool) {
 	pg = os.Getenv("PAGER")
 	if pg == "" {
@@ -676,9 +616,7 @@ func pagerCommand() (pg string, isLess bool) {
 	return pg, len(f) > 0 && filepath.Base(f[0]) == "less"
 }
 
-// startPager starts the shell command pg with its stdin as w; done
-// closes it and waits for the pager to quit. If pg does not start, w is
-// stdout.
+// startPager falls back to stdout if pg does not start.
 func startPager(ctx context.Context, pg string) (w io.Writer, done func() error, err error) {
 	nop := func() error { return nil }
 	// Through sh, like git does: $PAGER may carry arguments.
@@ -708,27 +646,22 @@ func startPager(ctx context.Context, pg string) (w io.Writer, done func() error,
 	}, nil
 }
 
-// isPipeClosed tells the error of a write to a pager the user quit.
 func isPipeClosed(err error) bool {
 	return errors.Is(err, os.ErrClosed) || errors.Is(err, fs.ErrClosed) || strings.Contains(err.Error(), "broken pipe")
 }
 
-// logFile is a log to follow: its source's name, its path and whether
-// it rotates (logSource.rotates); or, with out, no file but a machine's
-// output (logSource.out).
+// logFile is a log to follow: a file, or with out a machine's output.
 type logFile struct {
 	name, path string
 	rotates    bool
 	out        func(ctx context.Context, w io.Writer, o engine.OutputOptions) error
 }
 
-// logLabel goes before each line of the log name when following: the
-// name dimmed and as wide as the longest, so the lines stay aligned.
+// logLabel prefixes followed lines, padded so they stay aligned.
 func logLabel(name string) string {
 	return ui.Dim(fmt.Sprintf("%-*s │", logNameWidth(), name)) + " "
 }
 
-// logNameWidth is the length of the longest name of logSources.
 func logNameWidth() int {
 	wd := 0
 	for _, s := range logSources {
@@ -737,12 +670,10 @@ func logNameWidth() int {
 	return wd
 }
 
-// machineThere returns whether p's own machine is there, on either
-// backend. When it is not found and a
-// backend failed to answer, that is the error: not a machine gone. The
-// host's engine counts only for backend container (p's at the start): one
-// that does not answer (no permission, say) does not keep a VM's logs
-// from stopping.
+// machineThere reports whether p's machine exists on either backend. A
+// backend that failed to answer is an error, not a removed machine; the host
+// engine's error counts only for a host-engine backend, so an unreachable
+// docker does not stop following a VM's logs.
 func machineThere(p *project.Project, backend string) func(ctx context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) {
 		ms, err, cerr := installedMachines(ctx)
@@ -759,27 +690,18 @@ func machineThere(p *project.Project, backend string) func(ctx context.Context) 
 	}
 }
 
-// followLogs writes the end of each of the files (its last logsTail
-// lines) to w and then the lines added to them, until ctx is done, like
-// tail -F: a file that does not exist yet, or is written anew (a new
-// build, a cut bridge log), is read from its start. A log that rotates
-// starts with the end of its rotated part when it has fewer lines than
-// that, and at a rotation the rest of the old file comes before the new
-// one. Each line goes after
-// its log's label and through ui.Plain, a whole line at a time: one loop
-// reads the files in turn, so the lines of two never mix. A line without
-// its end yet waits until its file stays quiet for a poll. That a file
-// is not there yet goes to stderr.
+// followLogs works like tail -F: it prints the last logsTail lines of each
+// file, then new lines until ctx is done. A missing or recreated file is
+// read from its start; at a rotation the old file's rest comes first. One
+// loop reads all files, so lines of two logs never mix; a partial line
+// waits until its file stays quiet for a poll.
 //
-// there, if not nil, tells whether the machine is there; it is asked
-// every logsMachinePoll, and at once when a log goes away. Once it was
-// there and is no more (removed), followLogs writes what the logs still
-// hold, says so on stderr and returns nil. Without a machine at the
-// start it waits for one; an error of there counts as nothing seen.
+// there, if set, is asked every logsMachinePoll and when a log vanishes.
+// Once the machine was seen and is gone, followLogs prints what is left and
+// returns nil. Errors from there count as "not seen".
 //
-// An output (logFile.out: a container's) is followed beside, by
-// followOutput, until followLogs returns: the lines of each still come
-// whole (lockedWriter).
+// Outputs (logFile.out) are followed concurrently by followOutput, through
+// lockedWriter so lines stay whole.
 func followLogs(ctx context.Context, w, stderr io.Writer, all []logFile, there func(context.Context) (bool, error)) error {
 	var files []logFile
 	var outputs []logFile
@@ -815,8 +737,7 @@ func followLogs(ctx context.Context, w, stderr io.Writer, all []logFile, there f
 		}
 		tails[i] = &tail{logFile: f, out: &plainWriter{w: w, label: logLabel(f.name)}, off: off, seen: err == nil}
 		if err == nil && f.rotates {
-			// Too few lines since the last rotation: the end of the part
-			// before.
+			// Few lines since the last rotation: start in the rotated part.
 			if lines, more, err := tailLines(f.path, logsTail); err == nil && !more && len(lines) < logsTail {
 				old := bridge.Old(f.path)
 				if o, err := tailOffset(old, logsTail-len(lines)); err == nil {
@@ -828,19 +749,18 @@ func followLogs(ctx context.Context, w, stderr io.Writer, all []logFile, there f
 			}
 		}
 	}
-	// read writes what was added to each file; it tells whether one that
-	// was there went away.
+	// read reports whether a file that was there went away.
 	read := func() (vanished bool, err error) {
 		for _, t := range tails {
 			fi, err := os.Stat(t.path)
 			grew := false
 			if t.last != nil && (errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(fi, t.last)) {
-				// Another file, or none: rotated, removed or made anew.
+				// Rotated, removed or recreated.
 				rotated := false
 				if t.rotates {
 					old := bridge.Old(t.path)
 					if ofi, err := os.Stat(old); err == nil && os.SameFile(ofi, t.last) {
-						// What was written to it before it rotated.
+						// The rest written before it rotated.
 						n, err := copyFrom(t.out, old, t.off)
 						if err != nil {
 							return vanished, err
@@ -851,8 +771,7 @@ func followLogs(ctx context.Context, w, stderr io.Writer, all []logFile, there f
 				}
 				t.last, t.off = nil, 0
 				if rotated && err != nil {
-					// The new file is not made yet: it comes, so no "no
-					// log yet" and nothing vanished.
+					// The new file is coming: neither "no log yet" nor vanished.
 					t.seen, t.waiting = false, true
 					continue
 				}
@@ -906,11 +825,10 @@ func followLogs(ctx context.Context, w, stderr io.Writer, all []logFile, there f
 			asked = time.Now()
 			switch {
 			case err != nil || ctx.Err() != nil:
-				// No answer: the machine may well be there.
+				// No answer: the machine may still be there.
 			case ok:
 				machine = true
 			case machine:
-				// What was written up to its end.
 				if _, err := read(); err != nil {
 					return err
 				}
@@ -934,12 +852,10 @@ func followLogs(ctx context.Context, w, stderr io.Writer, all []logFile, there f
 	}
 }
 
-// followOutput writes the output of f (logFile.out) to w after its
-// label, as followLogs the files: its last logsTail lines, then what
-// comes, until ctx is done. When the machine stops, or is not there (yet),
-// it asks again every logsMachinePoll, for what came after the last line
-// it wrote (stampWriter): a started machine's boot. Why there is nothing
-// goes to stderr, once.
+// followOutput follows f's output like followLogs a file. When the machine
+// stops or is missing, it retries every logsMachinePoll from the last line's
+// time (stampWriter), so a restarted machine's boot shows. Each reason for
+// no output goes to stderr once.
 func followOutput(ctx context.Context, w, stderr io.Writer, f logFile) {
 	pw := &plainWriter{w: w, label: logLabel(f.name)}
 	sw := &stampWriter{w: pw}
@@ -965,7 +881,7 @@ func followOutput(ctx context.Context, w, stderr io.Writer, f logFile) {
 		said = why
 		o = engine.OutputOptions{Follow: true, Timestamps: true, Since: sw.last}
 		if sw.last.IsZero() && sw.wrote {
-			// Lines without a time: from now on.
+			// Lines without a timestamp: continue from now.
 			o.Since = time.Now()
 		}
 		select {
@@ -976,11 +892,9 @@ func followOutput(ctx context.Context, w, stderr io.Writer, f logFile) {
 	}
 }
 
-// stampWriter writes the lines written to it, each with its time first
-// (engine.OutputOptions.Timestamps), to w without it; a line not after
-// the last one's time is left out: asked again since that second, the
-// engine sends it again. last is the time of the last line written,
-// wrote whether any was.
+// stampWriter strips the leading timestamp (OutputOptions.Timestamps) from
+// each line and drops lines not after the last one, since re-asking from that
+// second makes the engine send them again.
 type stampWriter struct {
 	w     io.Writer
 	buf   []byte
@@ -1003,7 +917,6 @@ func (s *stampWriter) Write(b []byte) (int, error) {
 	}
 }
 
-// line writes one line, with its time first, without it.
 func (s *stampWriter) line(l []byte) error {
 	if stamp, rest, ok := bytes.Cut(l, []byte(" ")); ok {
 		if t, err := time.Parse(time.RFC3339Nano, string(stamp)); err == nil {
@@ -1018,7 +931,6 @@ func (s *stampWriter) line(l []byte) error {
 	return err
 }
 
-// Flush writes a last line without its end.
 func (s *stampWriter) Flush() {
 	if len(s.buf) > 0 {
 		s.line(s.buf)
@@ -1026,8 +938,7 @@ func (s *stampWriter) Flush() {
 	}
 }
 
-// lockedWriter writes to w one Write at a time: plainWriter's lines of
-// several goroutines do not mix.
+// lockedWriter serializes Writes so lines from several goroutines don't mix.
 type lockedWriter struct {
 	mu sync.Mutex
 	w  io.Writer
@@ -1039,8 +950,8 @@ func (l *lockedWriter) Write(b []byte) (int, error) {
 	return l.w.Write(b)
 }
 
-// tailOffset returns where the last n lines of the file at path begin.
-// Like tailLines it looks at the file's end only.
+// tailOffset returns where the last n lines of the file begin, looking at
+// its end only.
 func tailOffset(path string, n int) (int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -1065,7 +976,7 @@ func tailOffset(path string, n int) (int64, error) {
 		i := bytes.LastIndexByte(b[:end], '\n')
 		if i < 0 {
 			if start > 0 {
-				// The window's first line is cut off: from the next.
+				// The window's first line is partial: start after it.
 				if j := bytes.IndexByte(b, '\n'); j >= 0 {
 					return start + int64(j) + 1, nil
 				}
@@ -1077,8 +988,6 @@ func tailOffset(path string, n int) (int64, error) {
 	return start + int64(end) + 1, nil
 }
 
-// copyFrom writes the file at path from offset off to w; it returns how
-// many bytes it wrote.
 func copyFrom(w io.Writer, path string, off int64) (int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -1094,9 +1003,8 @@ func copyFrom(w io.Writer, path string, off int64) (int64, error) {
 	return io.Copy(w, bufio.NewReader(f))
 }
 
-// logsCommand is the command that shows p's log source in whole, for
-// hints and errors: the project named unless it is the current
-// directory's.
+// logsCommand is the command that shows p's log source in full; it names the
+// project unless it is the current directory's.
 func logsCommand(p *project.Project, source string) string {
 	c := "vmchamp logs --" + source
 	if !slices.ContainsFunc(logSources, func(s logSource) bool { return s.name == source && s.builder }) && otherProject(p) != "" {
@@ -1105,20 +1013,16 @@ func logsCommand(p *project.Project, source string) string {
 	return ui.Cyan(c)
 }
 
-// stdoutTerminal tells whether stdout is a terminal.
 func stdoutTerminal() bool {
 	fi, err := os.Stdout.Stat()
 	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
-// lineMax is the most of a line plainWriter holds back: the machine's
-// may not end.
+// lineMax bounds a held-back line: the machine's may never end.
 const lineMax = 4 << 10
 
-// plainWriter writes what is written to it to w line by line, each made
-// safe with ui.Plain and after label. A "\r" ends a line too (progress
-// bars), "\r\n" and "\r\r\n" (a tty's, of systemd's "\r\n") one; Flush
-// writes a last line without its end.
+// plainWriter writes lines to w after label, cleaned with ui.Plain. "\r"
+// ends a line too (progress bars); "\r\n" and "\r\r\n" count as one end.
 type plainWriter struct {
 	w      io.Writer
 	label  string // goes before each line
@@ -1149,7 +1053,6 @@ func (p *plainWriter) Write(b []byte) (int, error) {
 	}
 }
 
-// Flush writes what is left as a line of its own.
 func (p *plainWriter) Flush() {
 	if len(p.buf) > 0 {
 		fmt.Fprintln(p.w, p.label+ui.Plain(string(p.buf)))

@@ -1,15 +1,9 @@
 package main
 
-// Timed rules: vmchamp filter add --for DUR <rule> allows something
-// only for a while. Not in the rules file (that stays the user's): in
-// vmchamp's own file beside it (project.TimedRulesFile, egress.ParseTimed)
-// with each rule's end. The machine's netd reads it with the rules and
-// puts the timed rules in force before the file's rules (a timed allow
-// means "let this through now": it wins over a deny of the file), each
-// until its end by the wall clock, then not any more by itself (also if
-// no vmchamp runs then; a stop does not stop the clock). filter lists
-// them as t1, t2, …; filter rm t1 ends one early; adding one there
-// already sets its end anew.
+// Timed rules (filter add --for DUR) live in vmchamp's own file beside the
+// user's rules file (project.TimedRulesFile). netd applies them before the
+// file's rules, so a timed allow beats a deny, and drops each at its
+// wall-clock end even if no vmchamp runs. Re-adding one resets its end.
 
 import (
 	"errors"
@@ -26,11 +20,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// timedNow is the clock of the timed rules; a var for tests.
+// timedNow is a var for tests.
 var timedNow = time.Now
 
-// readTimed is p's timed rules file (its path) and the rules in it,
-// over ones too.
+// readTimed returns the path and all rules in it, expired ones too.
 func readTimed(p *project.Project) (string, []egress.TimedRule, error) {
 	path, err := p.TimedRulesFile()
 	if err != nil {
@@ -46,15 +39,13 @@ func readTimed(p *project.Project) (string, []egress.TimedRule, error) {
 	return path, egress.ParseTimed(b), nil
 }
 
-// projectTimed are p's timed rules in force now (none if the file does
-// not read).
+// projectTimed are p's unexpired timed rules (none if the file is unreadable).
 func projectTimed(p *project.Project) []egress.TimedRule {
 	_, ts, _ := readTimed(p)
 	return egress.ActiveTimed(ts, timedNow())
 }
 
-// writeTimed replaces p's timed rules file at path by ts without those
-// over at now; none left: the file goes.
+// writeTimed drops expired rules and removes the file when none are left.
 func writeTimed(path string, ts []egress.TimedRule, now time.Time) error {
 	ts = egress.ActiveTimed(ts, now)
 	if len(ts) == 0 {
@@ -66,15 +57,13 @@ func writeTimed(path string, ts []egress.TimedRule, now time.Time) error {
 	return writeRules(path, egress.FormatTimed(ts))
 }
 
-// untilWords is "until 10:42, 8 min left" for the end until.
+// untilWords: "until 10:42, 8 min left".
 func untilWords(until, now time.Time) string {
 	return fmt.Sprintf("until %s (%s left)", until.Local().Format("15:04"), leftText(until.Sub(now)))
 }
 
-// timedAdd is filter add --for dur: rule (an allow) in force for dur
-// from now, before the file's rules, in p's timed rules; one there
-// already gets its end anew (the last word counts: longer or shorter).
-// The rules file does not change.
+// timedAdd is filter add --for; an existing rule gets the new end, longer
+// or shorter. The rules file is not touched.
 func timedAdd(p *project.Project, w io.Writer, rule string, dur time.Duration, verbose bool) error {
 	if strings.ContainsAny(rule, "\n\r") {
 		return errors.New("a rule is one line")
@@ -142,8 +131,8 @@ func timedAdd(p *project.Project, w io.Writer, rule string, dur time.Duration, v
 	return nil
 }
 
-// timedRm removes p's timed rules refs (t1, …: by their numbers now) or
-// of the text want (normalised), saying each on w; none matched: false.
+// timedRm removes timed rules by number (t1, …) or by normalised text; false
+// if none matched.
 func timedRm(p *project.Project, w io.Writer, refs []int, want string) (bool, error) {
 	path, ts, err := readTimed(p)
 	if err != nil {
@@ -167,8 +156,7 @@ func timedRm(p *project.Project, w io.Writer, refs []int, want string) (bool, er
 	return true, writeTimed(path, keep, now)
 }
 
-// timedList writes p's timed rules in force (rs: with them, Rules.WithTimed)
-// as filter lists them: their own section after the file's rules.
+// timedList writes the timed rules as their own section after the file's.
 func timedList(p *project.Project, w io.Writer, rs *egress.Rules, textWidth int) {
 	act := projectTimed(p)
 	if len(act) == 0 {
@@ -198,7 +186,7 @@ func timedList(p *project.Project, w io.Writer, rs *egress.Rules, textWidth int)
 	}
 }
 
-// timedCountWords is " + 1 timed" for rs's timed rules ("": none).
+// timedCountWords: " + 1 timed", or "" for none.
 func timedCountWords(n int) string {
 	if n == 0 {
 		return ""

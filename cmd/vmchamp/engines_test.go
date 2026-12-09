@@ -17,17 +17,16 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// fakeUnixEngine is a fake engine on the socket dir/sub/e.sock: a Docker
-// (or Podman) of identity id with the stopped vmchamp containers ctrs
-// (name → project directory). It returns the socket's unix:// host.
+// fakeUnixEngine serves a fake Docker or Podman of identity id on
+// dir/sub/e.sock with stopped containers ctrs (name → project directory). It
+// returns the unix:// host.
 func fakeUnixEngine(t *testing.T, dir, sub, id string, podman bool, ctrs map[string]string) string {
 	t.Helper()
 	return fakeUnixEngineLog(t, dir, sub, id, podman, ctrs, nil)
 }
 
-// fakeUnixEngineLog is fakeUnixEngine that appends each request that
-// changes something (not a GET) to changes, as "METHOD path"; a
-// container's removal succeeds.
+// fakeUnixEngineLog also logs each non-GET request to changes as
+// "METHOD path"; container removals succeed.
 func fakeUnixEngineLog(t *testing.T, dir, sub, id string, podman bool, ctrs map[string]string, changes *engineLog) string {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
@@ -71,8 +70,8 @@ func fakeUnixEngineLog(t *testing.T, dir, sub, id string, podman bool, ctrs map[
 	return "unix://" + sock
 }
 
-// engineSockDir is a temp dir short enough for unix sockets (108 bytes):
-// in /tmp, as $TMPDIR may be long.
+// engineSockDir is short enough for unix sockets (108 bytes); $TMPDIR may be
+// long.
 func engineSockDir(t *testing.T) string {
 	d, err := os.MkdirTemp("/tmp", "vmc")
 	if err != nil {
@@ -82,14 +81,13 @@ func engineSockDir(t *testing.T) string {
 	return d
 }
 
-// F2: the engine a project's settings record is the run's engine
-// (useEngine), whatever DOCKER_HOST says; a DOCKER_HOST at another engine
-// gets a note once, naming both.
+// The engine a project's settings record is used (useEngine) whatever
+// DOCKER_HOST says; a different DOCKER_HOST gets one note naming both.
 func TestSavedEngineUsed(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("DOCKER_HOST", "unix:///y/docker.sock")
 	engineNoteOnce = sync.Once{}
-	// Last: the run's engine as before (target pins one).
+	// Afterwards, the run's engine as before (target pins one).
 	defer engine.UseEndpoint(engine.Endpoint{})()
 	p := &project.Project{Dir: t.TempDir(), Name: "app"}
 	s := &settings.Settings{Name: "app", Backend: engine.BackendContainer, Engine: engine.KindPodman, EngineHost: "unix:///x/podman/podman.sock"}
@@ -103,14 +101,13 @@ func TestSavedEngineUsed(t *testing.T) {
 	if !strings.Contains(note.String(), want) {
 		t.Errorf("note %q, want %q", note.String(), want)
 	}
-	// Once a run.
 	note.Reset()
 	defer useEngine(p, s, &note)()
 	if note.Len() != 0 {
 		t.Errorf("again: %q", note.String())
 	}
 
-	// Through target (every command finds its project so): the saved one.
+	// Through target, as every command finds its project: the saved one.
 	path, _ := p.SettingsFile()
 	if err := s.Save(path, p.Dir); err != nil {
 		t.Fatal(err)
@@ -131,9 +128,8 @@ func TestSavedEngineUsed(t *testing.T) {
 	}
 }
 
-// A $VMCHAMP_ENGINE other than vm is refused by every command on the
-// host, before it does anything, with the one value it takes and the fix
-// below; help pages and completion do not read it.
+// A $VMCHAMP_ENGINE other than vm is refused by every host command before it
+// does anything; help pages and completion do not read it.
 func TestEngineEnvRefused(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -157,9 +153,8 @@ func TestEngineEnvRefused(t *testing.T) {
 	}
 }
 
-// F2: a container's settings without an engine get the one the
-// project's machine already is on; without a machine the only one that
-// answers, of several the first (setup picks in its engine row).
+// recordEngine on container settings without an engine picks the one the
+// machine is on; without a machine the only one that answers, else the first.
 func TestRecordEngine(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
@@ -172,8 +167,8 @@ func TestRecordEngine(t *testing.T) {
 	p := &project.Project{Dir: proj, Name: "app"}
 	dockerHost := fakeUnixEngine(t, dir, "docker", "D1", false, nil)
 	podmanHost := fakeUnixEngine(t, dir, "podman", "/home/u/storage", true, map[string]string{p.VM(): proj})
-	// Docker first, as /var/run/docker.sock is: DOCKER_HOST is a named
-	// engine, so name them as known ones instead.
+	// DOCKER_HOST counts as a named engine, so name both as known ones
+	// instead.
 	t.Setenv("DOCKER_HOST", dockerHost)
 	defer engine.UseEndpoint(engine.Endpoint{Host: dockerHost, Source: "test"})()
 	engine.AddKnownEndpoints(engine.Endpoint{Host: podmanHost, Source: engine.SettingsSource})
@@ -197,22 +192,20 @@ func TestRecordEngine(t *testing.T) {
 	if err := recordEngine(context.Background(), p, s, path, p.Dir); err != nil || s.EngineHost != podmanHost {
 		t.Errorf("again: %s %v", s.EngineHost, err)
 	}
-	// No machine: DOCKER_HOST's (named) alone.
+	// No machine: DOCKER_HOST's alone.
 	other := &project.Project{Dir: t.TempDir(), Name: "other"}
 	opath, _ := other.SettingsFile()
 	os2 := &settings.Settings{Name: "other", Backend: engine.BackendContainer}
 	if err := recordEngine(context.Background(), other, os2, opath, other.Dir); err != nil || os2.EngineHost != dockerHost || os2.Engine != engine.KindDocker {
 		t.Errorf("no machine: %s %s %v", os2.Engine, os2.EngineHost, err)
 	}
-	// A vm: nothing.
 	vm := &settings.Settings{Backend: engine.BackendVM}
 	if err := recordEngine(context.Background(), other, vm, opath, other.Dir); err != nil || vm.EngineHost != "" {
 		t.Errorf("vm: %+v %v", vm, err)
 	}
 }
 
-// savedEngine reads a settings file's engine, also of settings that do
-// not load.
+// savedEngine reads the engine even from settings that do not load.
 func TestSavedEngine(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "a.toml")
@@ -226,15 +219,14 @@ func TestSavedEngine(t *testing.T) {
 	}
 }
 
-// hostName is this host's name: a fake engine says it is on this host
-// (an engine elsewhere is refused for container machines).
+// hostName: an engine elsewhere is refused for container machines, so fakes
+// claim this host.
 func hostName() string {
 	h, _ := os.Hostname()
 	return h
 }
 
-// rootlessOpts are a fake engine's SecurityOptions: rootless for Podman
-// (rootful Podman is refused for container machines).
+// rootlessOpts: rootful Podman is refused for container machines.
 func rootlessOpts(podman bool) string {
 	if podman {
 		return `["name=rootless"]`

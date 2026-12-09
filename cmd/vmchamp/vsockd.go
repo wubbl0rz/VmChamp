@@ -1,8 +1,7 @@
 package main
 
-// vmchamp internal vsockd: the vsock device of one vm machine without a NIC
-// (engine.RunVsockd). Hidden: not in docs, started per machine before its
-// QEMU.
+// vmchamp internal vsockd is the vsock device of a vm without a NIC
+// (engine.RunVsockd), started before its QEMU.
 
 import (
 	"context"
@@ -13,10 +12,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
 
-// runVsockd is `vmchamp internal vsockd --run DIR --bin PATH`: it runs the
-// vhost-device-vsock PATH for the machine with runtime dir DIR, again
-// whenever it ends, until the machine's qemu ends. Its log and
-// vhost-device-vsock's output go to stdout and stderr (vsockd.log).
+// runVsockd restarts vhost-device-vsock whenever it exits, until the
+// machine's QEMU ends.
 func runVsockd(ctx context.Context, args []string) error {
 	fl := newFlags("internal vsockd")
 	run := fl.String("run", "", "the machine's runtime dir")

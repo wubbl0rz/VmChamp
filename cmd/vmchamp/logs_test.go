@@ -28,8 +28,6 @@ func writeLog(t *testing.T, path, s string) {
 	}
 }
 
-// tailLines keeps the last n lines that are not empty, "\r" ending a line
-// too, and tells whether there were more.
 func TestTailLines(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	var b strings.Builder
@@ -52,7 +50,7 @@ func TestTailLines(t *testing.T) {
 	}
 }
 
-// A long log: only its end is read, the cut first line left out.
+// A long log: only its end is read, minus the cut first line.
 func TestTailLinesLong(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	writeLog(t, path, strings.Repeat("x", 300<<10)+"\nlast\n")
@@ -65,14 +63,12 @@ func TestTailLinesLong(t *testing.T) {
 	}
 }
 
-// plainWriter drops escape sequences and control characters, keeps
-// indentation and tabs, ends lines at "\r" too and takes a "\r\n" as one,
-// also a "\r\r\n" (a container's tty makes systemd's "\r\n" one).
+// plainWriter strips escapes and controls, keeps indentation, and treats
+// "\r", "\r\n" and "\r\r\n" (systemd on a container tty) as one line end.
 func TestPlainWriter(t *testing.T) {
 	var out strings.Builder
 	w := &plainWriter{w: &out}
 	in := "\x1b[31mred\x1b[0m\r\n  \tindented\n\x1b]0;title\x07bell\x07\n50%\r100%\rok\r\r\n\nrest"
-	// In pieces, split inside the sequences too.
 	for _, part := range strings.SplitAfter(in, "\x1b") {
 		w.Write([]byte(part))
 	}
@@ -82,7 +78,7 @@ func TestPlainWriter(t *testing.T) {
 		t.Errorf("got %q, want %q", out.String(), want)
 	}
 
-	// A line without end is written in pieces, not kept as it grows.
+	// A line without end is flushed in pieces, not buffered forever.
 	out.Reset()
 	for range 10000 {
 		w.Write([]byte(strings.Repeat("y", 1000)))
@@ -105,8 +101,6 @@ func TestPlain(t *testing.T) {
 	}
 }
 
-// The overview: each log with its heading, "none yet" for one not there,
-// the hint for a longer one.
 func TestLogsOverview(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -136,7 +130,6 @@ func TestLogsOverview(t *testing.T) {
 		t.Errorf("overview shows more than %d lines:\n%s", logsTail, got)
 	}
 
-	// A long line (a RUN of base64) is cut, saying how much more it has.
 	long := "#5 RUN echo " + strings.Repeat("QUJD", 2600)
 	writeLog(t, build, "before\n"+long+"\nafter\n")
 	out.Reset()
@@ -150,7 +143,6 @@ func TestLogsOverview(t *testing.T) {
 	}
 }
 
-// shortLine counts characters, not bytes, and leaves short lines alone.
 func TestShortLine(t *testing.T) {
 	if got := shortLine("äöü", 3); got != "äöü" {
 		t.Errorf("at the limit: %q", got)
@@ -160,8 +152,7 @@ func TestShortLine(t *testing.T) {
 	}
 }
 
-// The console is a file on vm, the container's output on docker: listed
-// on both; in the overview of a vm machine its log is shown.
+// The console is a file on vm and the container's output on docker.
 func TestConsoleSource(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -202,7 +193,6 @@ func TestConsoleSource(t *testing.T) {
 	}
 }
 
-// sourceNamed is the log source called name.
 func sourceNamed(t *testing.T, name string) logSource {
 	t.Helper()
 	i := slices.IndexFunc(logSources, func(s logSource) bool { return s.name == name })
@@ -212,11 +202,8 @@ func sourceNamed(t *testing.T, name string) logSource {
 	return logSources[i]
 }
 
-// The builder's logs (its console and netd, the bootstrap's console and
-// netd) are one for all projects, each a file of its own in the
-// builder's dir: listed for a vm or a project without a backend yet, not
-// for a container; asked for, of any; their hint and command name no
-// project; a missing one says why.
+// Builder logs are shared by all projects: listed for vm or unknown backends,
+// not for containers, but available when asked; a missing one says why.
 func TestBuilderSources(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -272,9 +259,7 @@ func TestBuilderSources(t *testing.T) {
 	}
 }
 
-// The overview shows the bootstrap log's end with the command of the
-// whole, and the builder's console with its rotated part (of the same
-// boot) before.
+// The builder console's rotated part (same boot) is shown before its end.
 func TestBuilderLogsOverview(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -300,9 +285,7 @@ func TestBuilderLogsOverview(t *testing.T) {
 	}
 }
 
-// --builder, --builder-net and --bootstrap-net go like --bootstrap: of
-// the project's backend, a container's too; the builder's console
-// has its rotated part first.
+// Builder logs can be asked for on a container project too.
 func TestLogsBuilderOfContainer(t *testing.T) {
 	p := isolatedProject(t)
 	path, _ := p.SettingsFile()
@@ -326,8 +309,6 @@ func TestLogsBuilderOfContainer(t *testing.T) {
 	}
 }
 
-// --bootstrap is the builder's log of whatever backend the project is on,
-// a container's too.
 func TestLogsBootstrapOfContainer(t *testing.T) {
 	p := isolatedProject(t)
 	path, _ := p.SettingsFile()
@@ -343,7 +324,6 @@ func TestLogsBootstrapOfContainer(t *testing.T) {
 	}
 }
 
-// syncBuilder is a strings.Builder for a writer and a reader at once.
 type syncBuilder struct {
 	mu sync.Mutex
 	b  strings.Builder
@@ -361,15 +341,11 @@ func (s *syncBuilder) String() string {
 	return s.b.String()
 }
 
-// following runs followLogs on files until stop is called, which
-// returns its error. out and errOut are what it wrote so far.
 func following(t *testing.T, files ...logFile) (out, errOut *syncBuilder, stop func() error) {
 	out, errOut, _, stop = followingMachine(t, nil, files...)
 	return out, errOut, stop
 }
 
-// followingMachine is following with there for followLogs; done gets
-// its error when it returns of itself.
 func followingMachine(t *testing.T, there func(context.Context) (bool, error), files ...logFile) (out, errOut *syncBuilder, done <-chan error, stop func() error) {
 	t.Helper()
 	poll, mpoll := logsPoll, logsMachinePoll
@@ -378,16 +354,13 @@ func followingMachine(t *testing.T, there func(context.Context) (bool, error), f
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	out, errOut = &syncBuilder{}, &syncBuilder{}
-	// ch is closed once followLogs returned, its error in err: both
-	// ended and stop may wait for it.
+	// ch is closed once followLogs returns, so ended and stop can both wait.
 	ch := make(chan error)
 	var err error
 	go func() { err = followLogs(ctx, out, errOut, files, there); close(ch) }()
 	return out, errOut, ch, func() error { cancel(); <-ch; return err }
 }
 
-// fakeMachine stands for the machine for followLogs: there answers
-// with what set set last and counts the questions.
 type fakeMachine struct {
 	mu    sync.Mutex
 	here  bool
@@ -408,8 +381,7 @@ func (f *fakeMachine) set(here bool, err error) {
 	f.mu.Unlock()
 }
 
-// settle waits until followLogs asked at least twice since: once
-// after what set set, whatever the question that ran meanwhile.
+// settle waits for two more questions, so one ran after the last set.
 func (f *fakeMachine) settle(t *testing.T) {
 	t.Helper()
 	f.mu.Lock()
@@ -426,8 +398,6 @@ func (f *fakeMachine) settle(t *testing.T) {
 	t.Fatalf("followLogs asked no more whether the machine is there")
 }
 
-// ended waits for followLogs to return of itself; stop then returns
-// its error.
 func ended(t *testing.T, done <-chan error, stop func() error) {
 	t.Helper()
 	select {
@@ -440,7 +410,6 @@ func ended(t *testing.T, done <-chan error, stop func() error) {
 	}
 }
 
-// running tells that followLogs has not returned.
 func running(t *testing.T, done <-chan error) {
 	t.Helper()
 	select {
@@ -452,9 +421,8 @@ func running(t *testing.T, done <-chan error) {
 
 const removed = "machine removed, stopping"
 
-// A machine there at the start that is removed: followLogs writes what
-// the log holds up to then, says so and stops; that it could not ask
-// is no removal.
+// A removed machine stops followLogs after the rest of the log; a failed
+// question is no removal.
 func TestFollowLogsMachineRemoved(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	writeLog(t, path, "one\n")
@@ -469,8 +437,7 @@ func TestFollowLogsMachineRemoved(t *testing.T) {
 	m.set(true, nil)
 	appendLog(t, path, "two\n")
 	waitFor(t, out, l+"one\n"+l+"two\n")
-	// Written just before the machine goes, without its end, not shown
-	// yet: still shown.
+	// A partial line written just before removal is still shown.
 	appendLog(t, path, "last\nhalf")
 	m.set(false, nil)
 	ended(t, done, stop)
@@ -501,9 +468,8 @@ func TestFollowLogsMachineAndLogsRemoved(t *testing.T) {
 	}
 }
 
-// Without a machine at the start (setup only) followLogs waits, for
-// the logs and the machine; one that starts and is removed then ends
-// it.
+// Without a machine at the start followLogs waits; once one started and is
+// removed, it ends.
 func TestFollowLogsNoMachineYet(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	m := &fakeMachine{}
@@ -530,7 +496,6 @@ func TestFollowLogsNoMachineYet(t *testing.T) {
 	}
 }
 
-// waitFor waits until s holds want.
 func waitFor(t *testing.T, s *syncBuilder, want string) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
@@ -553,7 +518,6 @@ func appendLog(t *testing.T, path, s string) {
 	}
 }
 
-// The labels are as wide as the longest name, so the lines align.
 func TestLogLabel(t *testing.T) {
 	for name, want := range map[string]string{
 		"build":         "build         │ ",
@@ -567,8 +531,6 @@ func TestLogLabel(t *testing.T) {
 	}
 }
 
-// followLogs waits for a log that is not there yet, shows what is added,
-// and reads one written anew from its start; each line after the label.
 func TestFollowLogs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	l := logLabel("build")
@@ -580,7 +542,6 @@ func TestFollowLogs(t *testing.T) {
 	waitFor(t, out, l+"one\n"+l+"two\n")
 	writeLog(t, path, "new\n") // truncated: a new build
 	waitFor(t, out, l+"one\n"+l+"two\n"+l+"new\n")
-	// Escape sequences go; a line without its end waits for a quiet poll.
 	appendLog(t, path, "\x1b[31mred\x1b[0m\nhalf")
 	waitFor(t, out, l+"one\n"+l+"two\n"+l+"new\n"+l+"red\n"+l+"half\n")
 	if err := stop(); err != nil {
@@ -588,9 +549,6 @@ func TestFollowLogs(t *testing.T) {
 	}
 }
 
-// With several logs: the end of each there, in their order, then the new
-// lines of any as they come, each after its log's label; a log that
-// shows up later is read from its start.
 func TestFollowLogsSeveral(t *testing.T) {
 	dir := t.TempDir()
 	script, build, bridge := filepath.Join(dir, "script"), filepath.Join(dir, "build"), filepath.Join(dir, "bridge")
@@ -624,17 +582,15 @@ func TestFollowLogsSeveral(t *testing.T) {
 	}
 }
 
-// Lines written to two logs at once stay whole, each after its own
-// label and in its order.
+// Lines written to two logs at once stay whole and in order.
 func TestFollowLogsWholeLines(t *testing.T) {
 	dir := t.TempDir()
 	a, c := filepath.Join(dir, "a"), filepath.Join(dir, "c")
 	writeLog(t, a, "a ready\n")
 	writeLog(t, c, "c ready\n")
 	out, _, stop := following(t, logFile{name: "console", path: a, rotates: false}, logFile{name: "bridge", path: c, rotates: false})
-	// Only once following has begun: what is there before counts as the
-	// logs' past, of which it shows only the end (logsTail lines). Under
-	// load the goroutine can start after many lines were written.
+	// Write only once following began: earlier lines are past and only the end
+	// shows. Under load the goroutine can start late.
 	ready := logLabel("console") + "a ready\n" + logLabel("bridge") + "c ready\n"
 	waitFor(t, out, ready)
 	var wg sync.WaitGroup
@@ -672,8 +628,6 @@ func TestFollowLogsWholeLines(t *testing.T) {
 	}
 }
 
-// tailOffset is where the last n lines begin, the start if there are
-// fewer.
 func TestTailOffset(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	writeLog(t, path, "a\nb\nc\n")
@@ -688,7 +642,6 @@ func TestTailOffset(t *testing.T) {
 	}
 }
 
-// -f is --follow, which does not go with --path.
 func TestLogsCommandLine(t *testing.T) {
 	_, stderr, code := runMain(t, "logs", "-f", "--path")
 	if code != 2 || !strings.Contains(stderr, "--path and --follow do not go together") {
@@ -700,9 +653,6 @@ func TestLogsCommandLine(t *testing.T) {
 	}
 }
 
-// A log that rotated: logParts has its rotated part first, only when it
-// rotates and that is there; tailParts takes lines from it when the
-// current part has too few; copyParts writes both in order.
 func TestLogParts(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".bridge.log")
@@ -742,7 +692,7 @@ func TestLogParts(t *testing.T) {
 	if err := copyParts(&out, parts); err != nil || out.String() != b.String()+"c1\nc2\n" {
 		t.Errorf("copyParts: %q %v", out.String(), err)
 	}
-	// The rotated part gone since: the rest.
+	// The rotated part removed in between.
 	os.Remove(bridge.Old(path))
 	out.Reset()
 	if err := copyParts(&out, parts); err != nil || out.String() != "c1\nc2\n" {
@@ -753,8 +703,6 @@ func TestLogParts(t *testing.T) {
 	}
 }
 
-// The overview of a log just rotated shows the end of its rotated part
-// too; the console's rotated part is of the same boot, shown before.
 func TestLogsOverviewRotated(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -775,10 +723,8 @@ func TestLogsOverviewRotated(t *testing.T) {
 	}
 }
 
-// Following a log that rotates: it starts with the end of the rotated
-// part when the current one has few lines; at a rotation, what was
-// written to the old file before comes first, then the new file from
-// its start, nothing twice.
+// At a rotation the old file's rest comes first, then the new file; nothing
+// twice.
 func TestFollowLogsRotation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".bridge.log")
 	writeLog(t, bridge.Old(path), "older\n")
@@ -787,7 +733,7 @@ func TestFollowLogsRotation(t *testing.T) {
 	out, errOut, stop := following(t, logFile{name: "bridge", path: path, rotates: true})
 	want := l + "older\n" + l + "one\n"
 	waitFor(t, out, want)
-	// Written and rotated within one poll: as the bridge does it.
+	// Written and rotated within one poll, as the bridge does.
 	appendLog(t, path, "two\n")
 	if err := os.Rename(path, bridge.Old(path)); err != nil {
 		t.Fatal(err)
@@ -798,7 +744,7 @@ func TestFollowLogsRotation(t *testing.T) {
 	appendLog(t, path, "four\n")
 	want += l + "four\n"
 	waitFor(t, out, want)
-	// Rotated, the new file not made yet for a while: no "no log yet".
+	// The new file appears late: no "no log yet".
 	appendLog(t, path, "five\n")
 	if err := os.Rename(path, bridge.Old(path)); err != nil {
 		t.Fatal(err)
@@ -816,8 +762,7 @@ func TestFollowLogsRotation(t *testing.T) {
 	}
 }
 
-// A log removed and made anew (another file): read from its start, even
-// when the new one is longer than what was read of the old.
+// A recreated log is read from its start, even when longer than what was read.
 func TestFollowLogsMadeAnew(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	writeLog(t, path, "a\n")

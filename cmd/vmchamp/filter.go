@@ -27,19 +27,13 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// vmchamp filter: the network rules of network mode filtered, the file
-// <key>.rules (project.SafeRulesFile). Without a subcommand, in a
-// terminal, the filter view (filtertui.go), which changes rules and
-// groups; else it lists them, numbered; add and rm change them. A running machine's netd
-// reads the file again at the next connection (egress.File): every
-// change applies at once.
+// vmchamp filter manages the rules of network mode filtered (<key>.rules).
+// A running machine's netd rereads the file on each connection, so changes
+// apply at once.
 
-// filterSubs are the subcommands of filter, for errors and completion.
 var filterSubs = []string{"add", "blocked", "groups", "rm", "test"}
 
-// filterOpts are the options of filter: add's --top, --at and --for, blocked's
-// --recent, --since, --kind, --follow, --clear and --yes, test's --udp (the
-// others take none).
+// filterOpts are the options of filter's subcommands (add, blocked, test).
 type filterOpts struct {
 	top, recent, follow, clear *bool
 	yes                        *bool
@@ -50,7 +44,6 @@ type filterOpts struct {
 	kind, forDur, note         *string
 }
 
-// filterFlags is the flag set of filter and its options.
 func filterFlags() (*flag.FlagSet, filterOpts) {
 	fl := newFlags("filter")
 	var o filterOpts
@@ -70,8 +63,6 @@ func filterFlags() (*flag.FlagSet, filterOpts) {
 	return fl, o
 }
 
-// filter is vmchamp filter [add | blocked | groups | rm | test]
-// [name | dir] ...
 func filter(ctx context.Context, args []string) error {
 	filterHelp(args)
 	fl, o := filterFlags()
@@ -145,7 +136,7 @@ func filter(ctx context.Context, args []string) error {
 	p, err := target(ctx, tgt)
 	if err != nil {
 		if sub == "add" && tgt != "" {
-			// A first word that is no machine: a rule with a wrong word?
+			// Not a machine: maybe a rule with a misspelt word.
 			if werr := ruleWordError(tgt, rest); werr != nil {
 				return werr
 			}
@@ -179,8 +170,8 @@ func filter(ctx context.Context, args []string) error {
 	return rulesList(ctx, p, w, *o.verbose)
 }
 
-// filterBlockedCmd is filter blocked [name | dir] [text]: one argument
-// is the machine if it names one (or a directory), else the text.
+// filterBlockedCmd: a single argument is the machine if it names one,
+// else the search text.
 func filterBlockedCmd(ctx context.Context, pos []string, o filterOpts) error {
 	bo := blockedOpts{view: blocks.View{Recent: *o.recent, Since: *o.since, Kind: *o.kind}, follow: *o.follow, clear: *o.clear, yes: *o.yes}
 	switch {
@@ -212,20 +203,16 @@ func filterBlockedCmd(ctx context.Context, pos []string, o filterOpts) error {
 	return filterBlocked(ctx, p, os.Stdout, bo)
 }
 
-// blockedTextHint says on w, once, when the text of filter blocked is
-// the name of a filter subcommand: filter blocked add --follow was
-// meant as filter add.
+// blockedTextHint catches "filter blocked add ..." meant as "filter add".
 func blockedTextHint(w io.Writer, text string) {
 	if text != "blocked" && slices.Contains(filterSubs, text) {
 		ui.Problem(w, ui.KindHint, fmt.Sprintf("showing blocks matching %q; meant the subcommand?", text), "vmchamp filter "+text)
 	}
 }
 
-// filterTarget splits the arguments of filter sub into the machine they
-// name ("" for the current directory) and the rest. A rule starts with
-// allow or deny and a number is a rule's, so a first argument that is
-// neither, followed by more, names the machine; the list takes the
-// machine alone.
+// filterTarget splits args into the machine ("" for the current directory)
+// and the rest. A first argument that is neither a rule word nor a number
+// names the machine when more follow; the list takes the machine alone.
 func filterTarget(sub string, args []string) (string, []string) {
 	if len(args) == 0 {
 		return "", nil
@@ -234,8 +221,7 @@ func filterTarget(sub string, args []string) (string, []string) {
 	case "":
 		return args[0], args[1:]
 	case "add":
-		// A rule in one argument (quoted, as the suggestions print it)
-		// starts with its rule word too.
+		// A quoted rule in one argument also starts with its rule word.
 		if f := strings.Fields(args[0]); len(f) == 0 || !isRuleWord(f[0]) {
 			return args[0], args[1:]
 		}
@@ -247,9 +233,8 @@ func filterTarget(sub string, args []string) (string, []string) {
 	return "", args
 }
 
-// ruleWordError is the error of filter add w rest, where w is no
-// machine and no rule word, if it was meant as a rule (rest starts
-// with a kind/proto, or w is a word of a group): nil if not.
+// ruleWordError returns an error if w (no machine, no rule word) looks like
+// a typo for a rule: rest starts with a kind/proto, or w is a group word.
 func ruleWordError(w string, rest []string) error {
 	lw := strings.ToLower(w)
 	switch {
@@ -261,14 +246,12 @@ func ruleWordError(w string, rest []string) error {
 	return nil
 }
 
-// isRuleWord tells the first word of a rule.
 func isRuleWord(s string) bool {
 	s = strings.ToLower(s)
 	return s == "allow" || s == "deny"
 }
 
-// readRulesFile is p's rules file (SafeRulesFile) and its content, nil
-// if it is not there.
+// readRulesFile returns p's rules file and its content (nil if missing).
 func readRulesFile(p *project.Project) (string, []byte, error) {
 	path, err := p.SafeRulesFile()
 	if err != nil {
@@ -281,11 +264,8 @@ func readRulesFile(p *project.Project) (string, []byte, error) {
 	return path, b, err
 }
 
-// rulesList is vmchamp filter: p's rules, numbered as add --at and rm
-// take them, with what a line has as a comment after its rule (dim); the
-// comment lines are left out. Then what is wrong: lines skipped, rules
-// that never match, rules without a name check, outside resolvers; and
-// whether p's network mode uses them.
+// rulesList prints p's rules numbered as add --at and rm take them, then
+// what is wrong with them and whether p's network mode uses them.
 func rulesList(ctx context.Context, p *project.Project, w io.Writer, verbose bool) error {
 	path, b, err := readRulesFile(p)
 	if err != nil {
@@ -334,8 +314,7 @@ func rulesList(ctx context.Context, p *project.Project, w io.Writer, verbose boo
 	return nil
 }
 
-// usedGroups are the groups rs's rules use, with their origin:
-// "@debian (vmchamp)".
+// usedGroups are the groups rs's rules use, with origin: "@debian (vmchamp)".
 func usedGroups(rs *egress.Rules) []string {
 	var names []string
 	for _, r := range append(rs.List(), rs.Timed()...) {
@@ -352,7 +331,7 @@ func usedGroups(rs *egress.Rules) []string {
 		case !ok:
 			out = append(out, n+" (defined nowhere)")
 		case g.Origin == egress.OriginShipped && g.Kind == egress.GroupPort:
-			// Said in words with each rule.
+			// Already shown with each rule.
 		default:
 			out = append(out, fmt.Sprintf("%s (%s)", n, originWords(g)))
 		}
@@ -360,9 +339,6 @@ func usedGroups(rs *egress.Rules) []string {
 	return out
 }
 
-// sharedHostHint says on w that s's rule takes shared hosts; verbose: a
-// line for each of several, else, if its line names none, the command
-// that lists them as the fix.
 func sharedHostHint(w io.Writer, s egress.SharedHost, verbose bool) {
 	fix := ""
 	if s.Unnamed() && !verbose {
@@ -376,11 +352,8 @@ func sharedHostHint(w io.Writer, s egress.SharedHost, verbose bool) {
 	}
 }
 
-// rulesInfo says on w what to know of rs beyond its errors: rules that
-// never match, outside resolvers, shared hosts, rules with a group that
-// cannot be used, groups with an entry twice; of rule only (its Num; 0:
-// of all). verbose: a line for each shared host of a rule that takes
-// several.
+// rulesInfo prints warnings for rs beyond parse errors; only limits them
+// to one rule (Num; 0: all).
 func rulesInfo(rs *egress.Rules, w io.Writer, only int, verbose bool) {
 	for _, s := range rs.Shadowed() {
 		if only == 0 || s.Rule.Num == only || s.By.Num == only {
@@ -391,7 +364,7 @@ func rulesInfo(rs *egress.Rules, w io.Writer, only int, verbose bool) {
 		if only != 0 && r.Num != only {
 			continue
 		}
-		// One of a groups file with errors: said with its errors.
+		// Groups files with errors are reported with their errors.
 		if b := r.Broken(); b != "" && b != egress.BrokenByErrors {
 			does := "as an allow it matches nothing"
 			if !r.Allow {
@@ -418,15 +391,14 @@ func rulesInfo(rs *egress.Rules, w io.Writer, only int, verbose bool) {
 	hiddenInfo(rs, w, only)
 }
 
-// hiddenInfo says on w which of vmchamp's groups groups of the user's
-// hide; of rule only (its Num; 0: of all): those it uses.
+// hiddenInfo warns where a user group hides one of vmchamp's; only limits
+// it to one rule (Num; 0: all).
 func hiddenInfo(rs *egress.Rules, w io.Writer, only int) {
 	for _, h := range hiddenWarnings(rs, only) {
 		ui.Warn(w, "%s", h)
 	}
 }
 
-// hiddenWarnings are hiddenInfo's lines.
 func hiddenWarnings(rs *egress.Rules, only int) []string {
 	var out []string
 	for _, h := range rs.Hidden() {
@@ -439,9 +411,8 @@ func hiddenWarnings(rs *egress.Rules, only int) []string {
 	return out
 }
 
-// hiddenTakes are the warnings that a group of vmchamp's one of the
-// user's hides would take the target of qs in a rule naming it, which
-// the user's does not (egress.Rules.HiddenTakes), each once.
+// hiddenTakes warns, once each, where a hidden vmchamp group would match
+// the target of qs but the user's group of that name does not.
 func hiddenTakes(rs *egress.Rules, lan []netip.Prefix, qs ...egress.Query) []string {
 	var out []string
 	for _, q := range qs {
@@ -454,9 +425,8 @@ func hiddenTakes(rs *egress.Rules, lan []netip.Prefix, qs ...egress.Query) []str
 	return out
 }
 
-// featureSuggestionsMissing are hints (what, the command) for the rules p's features
-// suggest (manifest filter.suggest) that rs has not: nothing is added
-// by itself.
+// featureSuggestionsMissing are hints (what, command) for rules p's features
+// suggest that rs lacks; nothing is added automatically.
 func featureSuggestionsMissing(p *project.Project, rs *egress.Rules) [][2]string {
 	s := projectSettings(p)
 	if s == nil {
@@ -480,8 +450,8 @@ func resolverWarning(r egress.Rule) string {
 	return fmt.Sprintf("rule %d (%s) opens an outside resolver: what it answers opens no address, but DNS to it is a way out past the rules (a DNS tunnel)", r.Num, r.Text)
 }
 
-// modeHint says, on w, that p's rules are not used if its network mode
-// is not filtered.
+// modeHint warns that p's rules are unused unless its network mode is
+// filtered.
 func modeHint(p *project.Project, w io.Writer) {
 	if !hasSettings(p) {
 		ui.Problem(w, ui.KindHint, "the rules are used only in network mode filtered, and "+p.Name+" has no settings yet", setupCommand(p))
@@ -492,15 +462,12 @@ func modeHint(p *project.Project, w io.Writer) {
 	}
 }
 
-// hasSettings tells whether p has saved settings.
 func hasSettings(p *project.Project) bool {
 	path, err := p.SettingsFile()
 	return err == nil && project.IsFile(path)
 }
 
-// reportHead is the head line of a report on p's network: "NAME  what ·
-// mode · path", the name bold, the mode in its colour ("no settings yet"
-// without settings), the path dim.
+// reportHead is the head line of a network report: "NAME  what · mode · path".
 func reportHead(p *project.Project, what, path string) string {
 	mode := ui.Dim("no settings yet")
 	if hasSettings(p) {
@@ -512,9 +479,8 @@ func reportHead(p *project.Project, what, path string) string {
 	return ui.Bold(p.Name) + "  " + what + " " + ui.Dim("·") + " " + mode + ui.Aside(path)
 }
 
-// addRule is data (a rules file) with line added as rule at (from 1; 0:
-// after the last line of the file); at is at most one past the last
-// rule. Every other line stays as it is.
+// addRule inserts line as rule number at (0: after the last line); other
+// lines stay untouched.
 func addRule(data []byte, line string, at int, srcs []egress.GroupSource) ([]byte, error) {
 	rs, _ := egress.Parse(data, srcs)
 	list := rs.List()
@@ -537,8 +503,7 @@ func addRule(data []byte, line string, at int, srcs []egress.GroupSource) ([]byt
 	return []byte(strings.Join(lines, "\n")), nil
 }
 
-// endsInGroup tells whether the last line of s (a rules file) is of a
-// group block (group, include or exclude).
+// endsInGroup tells whether the last line of s belongs to a group block.
 func endsInGroup(s string) bool {
 	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
 	last, _, _ := strings.Cut(lines[len(lines)-1], "#")
@@ -546,8 +511,7 @@ func endsInGroup(s string) bool {
 	return w == "group" || w == "include" || w == "exclude"
 }
 
-// removeRules is data (a rules file) without the lines of rules nums
-// (Rule.Num). Every other line stays as it is.
+// removeRules drops the lines of rules nums; other lines stay untouched.
 func removeRules(data []byte, nums []int, srcs []egress.GroupSource) []byte {
 	rs, _ := egress.Parse(data, srcs)
 	drop := map[int]bool{}
@@ -565,9 +529,8 @@ func removeRules(data []byte, nums []int, srcs []egress.GroupSource) []byte {
 	return []byte(strings.Join(keep, "\n"))
 }
 
-// writeRules replaces the rules file at path by data at once (a new file
-// renamed over it, where a symlink points), so that netd never reads half
-// of it.
+// writeRules replaces the file atomically (rename, following a symlink) so
+// netd never reads half of it.
 func writeRules(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -592,14 +555,10 @@ func writeRules(path string, data []byte) error {
 	return err
 }
 
-// errNoteInRule refuses a # in the rule of filter add: a note goes in
-// --note.
 var errNoteInRule = errors.New(`a note goes in --note: vmchamp filter add --note "…" <rule>`)
 
-// addCommand is the command line that adds rule with note ("": none)
-// and the options opts ("--at 3 "), to print as a suggestion: copyable
-// as it is, no # in it, the rule's words bare but for one the shell
-// would change (a *: '*.example.com:@https').
+// addCommand is a copyable "vmchamp filter add" line: no # in it, words
+// quoted only where the shell would change them ('*.example.com:@https').
 func addCommand(opts, rule, note string) string {
 	s := "vmchamp filter add " + opts
 	if note != "" {
@@ -612,8 +571,7 @@ func addCommand(opts, rule, note string) string {
 	return s + strings.Join(words, " ")
 }
 
-// noteWord is note quoted for a shell: in double quotes where they keep
-// it as it is, else in single ones.
+// noteWord quotes note for a shell: double quotes where safe, else single.
 func noteWord(note string) string {
 	if strings.ContainsAny(note, "\"$`\\!") {
 		return shq.Quote(note)
@@ -621,12 +579,9 @@ func noteWord(note string) string {
 	return `"` + note + `"`
 }
 
-// rulesAdd is filter add: it adds rule (note: its comment in the file,
-// "" none) as rule at (0: last) to p's rules, made of egress.Template first if there
-// are none. It refuses a rule it cannot read, saying why, and one there
-// already; warns if the new rule never matches (one above takes all it
-// would) or makes one below never match, and of a rule without a name
-// check or to an outside resolver.
+// rulesAdd adds rule as number at (0: last), seeding the file from
+// egress.Template if empty. It refuses unreadable and duplicate rules and
+// warns about shadowed rules, missing name checks and outside resolvers.
 func rulesAdd(p *project.Project, w io.Writer, rule, note string, at int, verbose bool) error {
 	if strings.ContainsAny(rule+note, "\n\r") {
 		return errors.New("a rule is one line")
@@ -677,19 +632,16 @@ func rulesAdd(p *project.Project, w io.Writer, rule, note string, at int, verbos
 	return nil
 }
 
-// wildcardHint says, for an allow of a wildcard name (*.example.com),
-// that the machine can send data to that domain's name servers through
-// lookups of made-up names under it (audit NETD-9).
+// wildcardHint warns that allowing *.example.com lets the machine leak data
+// to that domain's name servers via lookups of made-up names under it.
 func wildcardHint(w io.Writer, r egress.Rule) {
 	if d, ok := strings.CutPrefix(r.Target, "*."); ok && r.Allow && r.Kind == egress.KindName {
 		ui.Hint(w, "%s lets the machine send data to %s's name servers through DNS lookups: keep the names narrow", r.Target, d)
 	}
 }
 
-// rulesRm is filter rm: it removes rule arg (its number, as rules shows
-// it, or its text: every rule of that text) from p's rules; comments
-// and other lines stay. A timed rule goes by its name (t1) or its text
-// too: from the timed rules (timedRm), early.
+// rulesRm removes a rule by number or text (all rules with that text);
+// timed rules go by name (t1) or text via timedRm.
 func rulesRm(p *project.Project, w io.Writer, arg string) error {
 	if n := egress.ParseTimedRef(arg); n > 0 {
 		ok, err := timedRm(p, w, []int{n}, "")
@@ -746,10 +698,9 @@ func rulesRm(p *project.Project, w io.Writer, arg string) error {
 	return nil
 }
 
-// runEditor runs $VISUAL or $EDITOR (else vi) on path, on the terminal.
 func runEditor(ctx context.Context, path string) error {
 	editor := cmp.Or(os.Getenv("VISUAL"), os.Getenv("EDITOR"), "vi")
-	// Through sh, like git does: $EDITOR may carry arguments ("code -w").
+	// Through sh, like git: $EDITOR may carry arguments ("code -w").
 	cmd := exec.CommandContext(ctx, "sh", "-c", editor+` "$1"`, "sh", path)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {

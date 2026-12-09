@@ -17,11 +17,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The sections run at once, in their order; one that panics is a Fail,
-// one that takes longer than the timeout a Warn, the others unharmed.
+// Sections run in parallel, results in order; a panic becomes a Fail, a
+// timeout a Warn, and neither affects the others.
 func TestRunSections(t *testing.T) {
-	// The slow ones end once all three run: one after the other, they
-	// would take longer than the timeout.
+	// The slow ones only finish if all three run in parallel.
 	var slowRun sync.WaitGroup
 	slowRun.Add(3)
 	slow := func(*check.Env) check.Section {
@@ -65,8 +64,8 @@ func TestRunSections(t *testing.T) {
 	}
 }
 
-// goAt's wait returns the value, or nothing once its timeout from the
-// start has passed; values started together cost the longest timeout.
+// goAt's deadline counts from the start, so values started together cost
+// only the longest timeout.
 func TestGoAt(t *testing.T) {
 	t0 := time.Now()
 	fast := goAt(time.Second, func() string { return "fast" })
@@ -95,14 +94,11 @@ func TestSectionName(t *testing.T) {
 	}
 }
 
-// fakeSectionsEnv makes the test binary's main (runMain) run fakeSections
-// first.
+// fakeSectionsEnv makes runMain in the test binary call fakeSections first.
 const fakeSectionsEnv = "VMCHAMP_TEST_FAKE_SECTIONS"
 
-// fakeSections puts in place of check.Sections three that say on stderr
-// that they ran and fail: status must not run them, self status runs
-// them all at once. Each ends once all three run; not at once, its
-// failure is another.
+// fakeSections replaces check.Sections with three failing sections that
+// report on stderr; each only finishes if all three run in parallel.
 func fakeSections() {
 	var fns []func(*check.Env) check.Section
 	var started sync.WaitGroup
@@ -125,9 +121,8 @@ func fakeSections() {
 	check.Sections = fns
 }
 
-// status runs none of self status's sections (check.Sections): only
-// what touches the project; self status runs them all, at once, also
-// outside a project, and exits 1 on their failures.
+// status runs none of the host sections; self status runs them all in
+// parallel, also outside a project, and exits 1 on failures.
 func TestStatusLeavesHostToSelf(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -179,8 +174,8 @@ func TestSelfCommand(t *testing.T) {
 	}
 }
 
-// The image line: the base's age; from two days before start offers a
-// rebuild, that threshold beside it.
+// The image line shows the base's age, and the rebuild threshold once it
+// is two days away.
 func TestImageAge(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
@@ -222,8 +217,9 @@ func TestStatusCommand(t *testing.T) {
 	}
 }
 
-// target: a path is a directory, a bare name a directory of that name
-// without a machine, else a scratch machine with settings, else an error.
+// target: a path is a directory; a bare name is a directory when no
+// machine has that name, else a scratch machine with settings, else an
+// error.
 func TestTarget(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir()) // no vm machines

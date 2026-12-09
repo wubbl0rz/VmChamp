@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// The warning: only with the feature docker, only for the host's
-// networks in 10.123.0.0/16 (or around it).
+// The warning comes only with the docker feature and only for host networks
+// in or around 10.123.0.0/16.
 func TestDockerNetOverlap(t *testing.T) {
 	p := netip.MustParsePrefix
 	lan := []netip.Prefix{p("172.17.0.0/16"), p("10.123.7.0/24"), p("192.168.1.0/24"), p("10.0.0.0/8")}

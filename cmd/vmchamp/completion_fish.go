@@ -7,13 +7,12 @@ import (
 	"strings"
 )
 
-// fishCompletion writes a fish completion script.
 func fishCompletion(w io.Writer, cmds []compCommand) error {
 	var b strings.Builder
 	b.WriteString("# fish completion for vmchamp\n")
 	b.WriteString("complete -c vmchamp -f\n")
-	// The command is the first word that is no option: a word of a
-	// command's (filter rm, features rm) is not the command rm.
+	// The command is the first non-option word, so the rm in filter rm is
+	// not the command rm.
 	b.WriteString("function __vmchamp_using\n" +
 		"    for w in (commandline -opc)[2..-1]\n" +
 		"        string match -q -- '-*' $w; and continue\n" +
@@ -29,20 +28,18 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 			fishArg(c.name), fishQuote(compOneLine(c.summary)))
 	}
 	for _, c := range cmds {
-		// The command c, not a word after it (help start: start is an
-		// argument of help there).
+		// c as the command, not as a later word (help start).
 		using := "__vmchamp_using " + fishQuote(c.name)
 		cond := using
-		// After --help or the argument (flag stops at it) nothing follows.
+		// Nothing follows --help.
 		cond += "; and not __fish_contains_opt help"
 		if c.dynamic != "" {
-			// vmchamp gives the candidates: the words after the command; in
-			// its order (rule numbers), not sorted as text.
+			// -k keeps vmchamp's order (rule numbers), not sorted as text.
 			fmt.Fprintf(&b, "complete -c vmchamp -n %s -f -k -a %s\n", fishQuote(cond),
 				fishQuote("("+dynamicCommand(c.dynamic)+" (commandline -opc)[3..-1] (commandline -ct) 2>/dev/null)"))
 			continue
 		}
-		// The command's own name is always seen, so it cannot tell (help help).
+		// The command's own name is always on the line, so help help cannot be detected.
 		var args []string
 		for _, a := range c.args {
 			if a != c.name {
@@ -53,21 +50,18 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 		if len(args) > 0 {
 			cond += "; and not __fish_seen_subcommand_from " + strings.Join(args, " ")
 		}
-		// Options go anywhere, also after the positionals (logs app
-		// --follow; parseInterspersed).
+		// Options may follow positionals (parseInterspersed).
 		fmt.Fprintf(&b, "complete -c vmchamp -n %s -l help -d 'show help'\n", fishQuote(optCond))
 		for _, f := range c.flags {
-			// An option given already is not offered again.
 			cond := optCond
 			value, fcond := "", cond+"; and not __fish_contains_opt "+fishQuote(f.name)
 			if len(f.values) > 0 {
-				// Takes one of values: those, no files.
 				value = " -r -f -a " + fishQuote(fishDescribed(f.values, c.descs))
 				fcond = cond + "; and begin; not __fish_contains_opt " + fishQuote(f.name) +
 					"; or __fish_prev_arg_in " + fishQuote("--"+f.name) + "; end"
 			} else if !f.boolean {
-				// Takes a value, which may be a file; the rule must still
-				// hold right after the option, where its value goes.
+				// The condition must still hold right after the option, where its
+				// value goes.
 				value = " -r -F"
 				fcond = cond + "; and begin; not __fish_contains_opt " + fishQuote(f.name) +
 					"; or __fish_prev_arg_in " + fishQuote("--"+f.name) + "; end"
@@ -75,14 +69,13 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 			fmt.Fprintf(&b, "complete -c vmchamp -n %s -l %s%s -d %s\n",
 				fishQuote(fcond), fishQuote(f.name), value, fishQuote(compOneLine(f.usage)))
 		}
-		// shortcut: offered again after the first positional too, fish has no cheap test for it.
-		// A word that looks like a path (with a /, or starting with . or ~)
-		// is a directory, as vmchamp reads it too; else a name, a
-		// directory only if no name fits.
+		// Limitation: also offered after the first positional; fish has no cheap
+		// test for that. A path-like word (/, or leading . or ~) completes as a
+		// directory, as vmchamp reads it; else a name, or a directory if no name
+		// fits.
 		path := "string match -qr '^[.~]|/' -- (commandline -ct)"
 		names := namesCommand(c.names)
 		if c.multi {
-			// The words after the command up to the one completed.
 			names = givenNamesCommand(c.names, "(commandline -opc)[3..-1] (commandline -ct)")
 		}
 		if c.names != "" {
@@ -113,9 +106,7 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 	return err
 }
 
-// fishDescribed is a complete -a value of the candidates vals, each
-// with its description in descs: a printf of "value<tab>description"
-// lines, as fish reads them.
+// fishDescribed prints "value<tab>description" lines for complete -a.
 func fishDescribed(vals []string, descs map[string]string) string {
 	args := []string{"printf", fishQuote(`%s\t%s\n`)}
 	for _, v := range vals {
@@ -124,13 +115,12 @@ func fishDescribed(vals []string, descs map[string]string) string {
 	return "(" + strings.Join(args, " ") + ")"
 }
 
-// fishQuote quotes s as one single-quoted fish word.
 func fishQuote(s string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
 }
 
-// fishArg quotes s for complete -a, whose value fish expands once more:
-// a plain word as is, anything else quoted twice.
+// fishArg quotes twice for complete -a, which fish expands once more;
+// plain words stay as they are.
 func fishArg(s string) string {
 	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !compPlain(r) }) < 0 {
 		return s

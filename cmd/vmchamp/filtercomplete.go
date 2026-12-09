@@ -1,11 +1,10 @@
 package main
 
-// The shell completion of vmchamp filter, which depends on what is
-// typed and on the project's rules and the groups: the scripts ask vmchamp
-// internal complete filter WORD... (the words after filter, the last one the
-// word being completed) and get a line per candidate: the whole word, a
-// tab, its description. A candidate ending in : (a target, its ports
-// follow) or / (https://) takes no space after it.
+// Shell completion for vmchamp filter, which depends on the project's rules
+// and groups. The scripts call "vmchamp internal complete filter WORD..."
+// (the last word is the one being completed) and get one "word<TAB>desc"
+// line per candidate. Candidates ending in ":" (ports follow) or "/"
+// (https://) take no trailing space.
 
 import (
 	"context"
@@ -26,7 +25,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// completeCommands are the commands completed by vmchamp internal complete.
 var completeCommands = map[string]func(ctx context.Context, w io.Writer, words []string){
 	"filter":   filterComplete,
 	"machines": func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, false) },
@@ -38,14 +36,13 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"move":     moveComplete,
 }
 
-// machinesComplete writes the machine names (scratch: the scratch
-// ones) but those among words before the last (notGiven); words are the
-// words after a command that takes several (rm), or [""].
+// machinesComplete writes machine names not already given in words (rm a
+// b); scratch limits them to scratch machines.
 func machinesComplete(ctx context.Context, w io.Writer, words []string, scratch bool) {
 	writeCands(w, notGiven(machineCands(ctx, scratch), words), "")
 }
 
-// runComplete is the hidden vmchamp internal complete <command> WORD...
+// runComplete is the hidden "vmchamp internal complete <command> WORD...".
 func runComplete(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return nil
@@ -62,11 +59,10 @@ func runComplete(ctx context.Context, args []string) error {
 	return nil
 }
 
-// cand is a candidate of completion.
 type cand struct{ word, desc string }
 
-// writeCands writes the candidates of cs that start with cur: the
-// word, a tab, the description, a line each.
+// writeCands writes the candidates starting with cur, one "word<TAB>desc"
+// line each.
 func writeCands(w io.Writer, cs []cand, cur string) {
 	for _, c := range cs {
 		if strings.HasPrefix(c.word, cur) {
@@ -75,18 +71,15 @@ func writeCands(w io.Writer, cs []cand, cur string) {
 	}
 }
 
-// notGiven are the candidates of cs that are none of the words before the
-// last of words (the one completed): a command that takes several names
-// (rm a b) is not offered a name it has already.
+// notGiven drops candidates already given before the last word, so
+// "rm a b" is not offered a again.
 func notGiven(cs []cand, words []string) []cand {
 	given := words[:len(words)-1]
 	return slices.DeleteFunc(cs, func(c cand) bool { return slices.Contains(given, c.word) })
 }
 
-// machineCands are the names of the machines as ls lists them
-// (scratch: of the scratch ones only), each described by its state,
-// its project directory (or scratch) and whether it is a vm or a
-// container.
+// machineCands are the machine names as ls lists them, described by state,
+// project directory (or scratch) and vm/container.
 func machineCands(ctx context.Context, scratch bool) []cand {
 	ms, err, _ := installedMachines(ctx)
 	if err != nil {
@@ -105,8 +98,7 @@ func machineCands(ctx context.Context, scratch bool) []cand {
 	return cs
 }
 
-// featureCands are the features there are (built-in and the user's),
-// each with its summary.
+// featureCands are all features (built-in and the user's) with summaries.
 func featureCands() []cand {
 	b, err := guest.Builtin()
 	if err != nil {
@@ -128,7 +120,6 @@ func featureCands() []cand {
 	return cs
 }
 
-// filterSubDescs describe filter's subcommands.
 var filterSubDescs = map[string]string{
 	"add":     "add a rule",
 	"blocked": "show what the rules refused",
@@ -137,12 +128,10 @@ var filterSubDescs = map[string]string{
 	"test":    "show which rule decides a connection",
 }
 
-// groupsSubDescs describe filter groups' subcommands.
 var groupsSubDescs = map[string]string{
 	"show": "show one group: entries, content, users",
 }
 
-// kindDescs describe the kind/proto of a rule.
 var kindDescs = []cand{
 	{"ip/tcp", "tcp by the destination address"},
 	{"ip/udp", "udp by the destination address"},
@@ -151,8 +140,7 @@ var kindDescs = []cand{
 	{"name/http", "plain HTTP by its Host"},
 }
 
-// filterFlagNames are the options of filter sub (groups: of groups
-// gsub), as filter takes them.
+// filterFlagNames are the options of filter sub (or of groups gsub).
 func filterFlagNames(sub, gsub string) []string {
 	var names []string
 	switch sub {
@@ -172,11 +160,9 @@ func filterFlagNames(sub, gsub string) []string {
 	return names
 }
 
-// filterSinceValues are the times completion offers for --since.
 var filterSinceValues = []string{"10m", "1h", "24h"}
 
-// filterFlagsOf are the options of filter sub (groups: of groups
-// gsub), with their descriptions.
+// filterFlagsOf is filterFlagNames with descriptions.
 func filterFlagsOf(sub, gsub string) []cand {
 	fl, _ := filterFlags()
 	var cs []cand
@@ -186,7 +172,7 @@ func filterFlagsOf(sub, gsub string) []cand {
 			usage = after // "add: as the first rule", "blocked: …"
 		}
 		if n == "verbose" {
-			// "filter, filter add: …; groups show: …": the part for sub.
+			// Usage reads "filter, filter add: …; groups show: …": take sub's part.
 			a, b, _ := strings.Cut(usage, "; groups show: ")
 			usage = a[strings.Index(a, ": ")+2:]
 			if sub == "groups" {
@@ -198,12 +184,11 @@ func filterFlagsOf(sub, gsub string) []cand {
 	return append(cs, cand{"--help", "show help"})
 }
 
-// filterComplete writes the candidates for the last of words, the
-// words after vmchamp filter.
+// filterComplete writes the candidates for the last of words (the words
+// after vmchamp filter).
 func filterComplete(ctx context.Context, w io.Writer, words []string) {
 	cur := words[len(words)-1]
 	var pos []string
-	// The options that take a value, as filter's flag set has them.
 	takesValue := map[string]bool{}
 	fl, _ := filterFlags()
 	fl.VisitAll(func(f *flag.Flag) {
@@ -241,7 +226,7 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 				cs = append(cs, cand{d, "seen within the last " + d})
 			}
 		case "at":
-			// Where the rule goes: before rule N, or after the last.
+			// --at: before rule N, or after the last.
 			machine := ""
 			if len(pos) > 1 && !isRuleWord(pos[1]) {
 				machine = pos[1]
@@ -285,9 +270,8 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 			machines()
 		}
 	case "rm":
-		// A rule by its number (tN: a timed one), described by the rule.
-		// rm takes the rule's text too, but completion offers the
-		// numbers only: they are what filter lists.
+		// Offer rule numbers only (tN for timed ones), as filter lists
+		// them, though rm also takes the rule's text.
 		machine := ""
 		if len(rest) > 0 && !isRuleWord(rest[0]) && !isRuleRef(rest[0]) {
 			machine, rest = rest[0], rest[1:]
@@ -329,7 +313,7 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 		}
 		cs = groupCands(completeProject(ctx, machine), gsub, rest)
 	case "test":
-		// [name | dir] <target>: the machine first, if any.
+		// [name | dir] <target>: the machine comes first, if any.
 		if len(rest) == 0 || len(rest) == 1 && slices.Contains(machineNameList(ctx, false), rest[0]) {
 			cs = append(cs, cand{"https://", "a URL: tcp 443, its TLS server name"}, cand{"http://", "a URL: tcp 80, its HTTP Host"}, cand{"host:", "the host's 127.0.0.1 (@host): host:PORT"})
 		}
@@ -339,15 +323,14 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 	}
 }
 
-// isRuleRef reports whether s names a rule as filter rm takes it: its
-// number (3) or a timed rule's (t1).
+// isRuleRef reports whether s is a rule number (3) or a timed rule's (t1).
 func isRuleRef(s string) bool {
 	n, err := strconv.Atoi(s)
 	return err == nil && n > 0 || egress.ParseTimedRef(s) > 0
 }
 
-// completeProject is the project of machine ("": of the current
-// directory), nil if there is none.
+// completeProject is machine's project ("": the current directory's), or
+// nil.
 func completeProject(ctx context.Context, machine string) *project.Project {
 	p, err := target(ctx, machine)
 	if err != nil {
@@ -356,7 +339,6 @@ func completeProject(ctx context.Context, machine string) *project.Project {
 	return p
 }
 
-// completeRules are p's rules (none for nil), with its groups.
 func completeRules(p *project.Project) *egress.Rules {
 	if p == nil {
 		rs, _ := egress.Parse(nil, hostGroupSources(plan.Distros[0]))
@@ -367,7 +349,6 @@ func completeRules(p *project.Project) *egress.Rules {
 	return rs
 }
 
-// completeRulesFile is completeRules with the lines of p's rules file.
 func completeRulesFile(p *project.Project) (*egress.Rules, []string) {
 	if p == nil {
 		return completeRules(nil), nil
@@ -377,9 +358,8 @@ func completeRulesFile(p *project.Project) (*egress.Rules, []string) {
 	return rs, strings.Split(string(b), "\n")
 }
 
-// ruleDesc describes rule r (of the file of lines) for completion: its
-// text with the comment its line has after it (# note), as filter lists
-// it; a timed rule's with the time it has left.
+// ruleDesc is the rule's text with its line's # note, as filter lists it;
+// timed rules also show the time left.
 func ruleDesc(r egress.Rule, lines []string) string {
 	if r.Timed > 0 {
 		return r.Text + " · timed, " + leftText(r.Until.Sub(timedNow())) + " left"
@@ -393,8 +373,6 @@ func ruleDesc(r egress.Rule, lines []string) string {
 	return d
 }
 
-// ruleNumbers are p's rules by number (timed ones as t1 …), for rm,
-// each described by the rule.
 func ruleNumbers(p *project.Project) []cand {
 	var cs []cand
 	rs, lines := completeRulesFile(p)
@@ -404,7 +382,6 @@ func ruleNumbers(p *project.Project) []cand {
 	return cs
 }
 
-// groupDesc describes g for completion: its origin and what it holds.
 func groupDesc(g egress.Group) string {
 	what := g.Note
 	if what == "" || g.Kind == egress.GroupPort {
@@ -416,8 +393,8 @@ func groupDesc(g egress.Group) string {
 	return g.Origin + ": " + what
 }
 
-// ruleCands are the candidates for the word after rest, the words of a
-// rule so far (allow, kind, target).
+// ruleCands are the candidates for the next word of a rule (allow, kind,
+// target) given rest.
 func ruleCands(p *project.Project, rest []string) []cand {
 	switch len(rest) {
 	case 0:
@@ -446,7 +423,7 @@ func ruleCands(p *project.Project, rest []string) []cand {
 		}
 		return append(cs, cand{"0.0.0.0/0", "every address"})
 	}
-	// Targets: each with its : (ports follow).
+	// Targets end in ":" since ports follow.
 	for _, g := range gs {
 		switch {
 		case g.Kind == egress.GroupName && (kind == "name" || len(g.Exclude) == 0):
@@ -464,7 +441,6 @@ func ruleCands(p *project.Project, rest []string) []cand {
 	return cs
 }
 
-// portCands are the candidates after the : of a target word cur.
 func portCands(rs *egress.Rules, cur string) []cand {
 	t, _, _ := strings.Cut(cur, ":")
 	var cs []cand
@@ -479,8 +455,8 @@ func portCands(rs *egress.Rules, cur string) []cand {
 	return cs
 }
 
-// groupCands are the candidates of filter groups gsub after rest (the
-// group, the entry).
+// groupCands are the candidates for filter groups gsub after rest (group,
+// entry).
 func groupCands(p *project.Project, gsub string, rest []string) []cand {
 	var cs []cand
 	if gsub == "show" && len(rest) == 0 {

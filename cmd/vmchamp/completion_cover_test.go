@@ -19,8 +19,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// compWords are the candidates of filterComplete for words (the last
-// the one completed).
+// compWords completes the last of words with filterComplete.
 func compWords(words ...string) []string {
 	var b strings.Builder
 	filterComplete(context.Background(), &b, words)
@@ -33,10 +32,8 @@ func compWords(words ...string) []string {
 	return out
 }
 
-// helpOptions are the options vmchamp name --help lists: the flag set
-// the command itself builds, not commandFlags.
-// A command whose page lists its subcommands (self) has the options of
-// those (optionsPage).
+// helpOptions are the options `vmchamp name --help` lists, from the command's
+// real flag set; for a page that lists subcommands (self), theirs.
 func helpOptions(t *testing.T, name string) []string {
 	t.Helper()
 	if subs := optionsPage[name]; subs != nil {
@@ -63,21 +60,15 @@ func helpOptions(t *testing.T, name string) []string {
 	return out
 }
 
-// optionsPage are the pages with the options of a command whose own
-// page lists its subcommands.
 var optionsPage = map[string][]string{"self": {"self status", "self upgrade", "self config", "self rebuild", "self repair", "self uninstall"}}
 
-// freeValues are the options whose value is free text, with no
-// candidates to offer: the rest must offer some.
+// freeValues are options with free-text values; all others must offer
+// candidates.
 var freeValues = map[string]bool{"filter --note": true}
 
-// Every command, subcommand and option of the CLI completes: the options
-// each command's own --help lists (its real flag set) are in its
-// completion, each with candidates for its value unless it is free
-// text; filter's (completed by filterComplete) each where its usage
-// says it belongs; filter's and filter groups' subcommands, features'
-// and config's are offered. A new option or subcommand without
-// completion fails here.
+// TestCompletionCoversCLI fails when a command, subcommand or option lacks
+// completion: every option its --help lists, with candidates for its value
+// unless free text, and filter's options where its usage says they belong.
 func TestCompletionCoversCLI(t *testing.T) {
 	cmds := compCommands()
 	for _, d := range docs {
@@ -98,8 +89,7 @@ func TestCompletionCoversCLI(t *testing.T) {
 			}
 		}
 	}
-	// filter: each option where its usage says ("add: …", "groups
-	// show: …", "filter, filter add: …").
+	// filter: each option where its usage says it belongs.
 	fl, _ := filterFlags()
 	ctxRe := regexp.MustCompile(`(?:^|; )([a-z][a-z ,]*): `)
 	fl.VisitAll(func(f *flag.Flag) {
@@ -148,10 +138,7 @@ func TestCompletionCoversCLI(t *testing.T) {
 			t.Errorf("filter groups %s: not offered (with a description)", s)
 		}
 	}
-	// The others' subcommands and values are the lists the commands
-	// take.
-	// features: its subcommands, each option after its subcommand,
-	// with values.
+	// features: each option after its subcommand, with values.
 	for _, s := range featuresCommands {
 		if !slices.Contains(featuresWords(t, ""), s) || featuresSubDescs[s] == "" {
 			t.Errorf("features %s: not offered (with a description)", s)
@@ -188,7 +175,6 @@ func TestCompletionCoversCLI(t *testing.T) {
 	if c := findComp(t, cmds, "completion"); len(c.args) != len(compShells) {
 		t.Errorf("completion: args %q", c.args)
 	}
-	// Positionals with values of their own.
 	for _, c := range []struct {
 		words []string
 		want  string
@@ -209,7 +195,7 @@ func TestCompletionCoversCLI(t *testing.T) {
 			t.Errorf("filter %q: no %s in %q", c.words, c.want, got)
 		}
 	}
-	// vmchamp unattended is for programs: not completed, as said.
+	// vmchamp unattended is for programs and not completed.
 	for _, c := range cmds {
 		if c.name == "unattended" || slices.Contains(c.args, "unattended") {
 			t.Errorf("unattended is completed: %+v", c)
@@ -217,19 +203,13 @@ func TestCompletionCoversCLI(t *testing.T) {
 	}
 }
 
-// A number or name that stands for something completes with what it
-// stands for, and only the value goes into the line, in every shell:
-// filter rm's rule numbers (in order, 10 after 9, t1 last) with their
-// rule, note and time left; add --at's; network's modes and --for's
-// durations; features' subcommands and names; machine names with their
-// state (rm's: not those on the line already). bash lists them as "2  (rule)", cut to $COLUMNS, and gives the
-// bare value where one alone fits (bash inserts it) or in a menu
-// completion; zsh and fish describe them their own way. A word of a
-// command's that is another command's name (filter rm, features rm)
-// does not bring in that command's candidates (rm's machine names): the
-// command is the first word (words). The scripts are those of the real
-// commands; a fake vmchamp (compExe) answers internal complete with what
-// filterComplete gives for a project with rules.
+// TestCompletionDescribed: values that stand for something (rule numbers,
+// modes, durations, features, machine names) come with a description, but
+// only the bare value goes into the line, in bash, zsh and fish. bash cuts
+// descriptions to $COLUMNS and gives the bare value when one alone fits or in
+// menu completion. A command's word that names another command (filter rm)
+// must not bring in that command's candidates. A fake vmchamp (compExe)
+// answers internal complete.
 func TestCompletionDescribed(t *testing.T) {
 	p := isolatedProject(t)
 	t.Chdir(p.Dir)
@@ -243,8 +223,6 @@ func TestCompletionDescribed(t *testing.T) {
 	if err := timedAdd(p, io.Discard, "allow name/https example.org:@https", 10*time.Minute, false); err != nil {
 		t.Fatal(err)
 	}
-	// The fake answers what filterComplete answers here, two machines,
-	// the features.
 	answers := map[string]string{machineNames: "app\trunning · ~/src/app · vm\ntool\tstopped · ~/src/tool · container\n"}
 	for _, words := range [][]string{{"rm", ""}, {"rm", "2"}, {"rm", "1"}, {"add", "--at", ""}} {
 		var b strings.Builder
@@ -282,16 +260,15 @@ func TestCompletionDescribed(t *testing.T) {
 	cmds := compCommands()
 	words := []struct{ line, want, not string }{
 		{"vmchamp rm ", "tool", ""},
-		// A name on the line already is not offered again.
+		// A name already on the line is not offered again.
 		{"vmchamp rm app ", "tool", "running · ~/src/app"},
 		{"vmchamp rm --yes tool ", "app", "stopped · ~/src/tool"},
 		{"vmchamp filter rm ", "t1", "~/src/"},
 		{"vmchamp filter rm 1 ", "", "~/src/"},
-		// rm: the project's; add: the others that fit (not docker:
-		// vm only); delete: yours.
+		// rm: the project's; add: others that fit (not docker: vm only);
+		// delete: yours.
 		{"vmchamp features rm ", "build", "chrome"},
-		// Options after the positionals too, as vmchamp takes them
-		// (parseInterspersed): logs app --follow.
+		// Options after positionals too (parseInterspersed).
 		{"vmchamp logs app -", "--follow", ""},
 		{"vmchamp status app --", "--verbose", ""},
 		{"vmchamp start app --", "--recreate", ""},
@@ -317,20 +294,19 @@ func TestCompletionDescribed(t *testing.T) {
 			!regexp.MustCompile(`^t1  \(allow name/https example\.org:@https · timed, (9|10) min left\)$`).MatchString(got[10]) {
 			t.Errorf("filter rm: %q", got)
 		}
-		// One fits: the bare number, which bash inserts (with a space).
+		// One fits: the bare number, which bash inserts.
 		if got := complete("vmchamp filter rm 2"); !slices.Equal(got, []string{"2"}) {
 			t.Errorf("filter rm 2: %q", got)
 		}
-		// Several fit what is typed: listed; their common start is the
-		// number typed, so bash inserts nothing of a description.
+		// Several fit: their common start is the typed number, so bash
+		// inserts nothing of a description.
 		if got := complete("vmchamp filter rm 1"); len(got) != 2 || !strings.HasPrefix(got[0], "1   (") || !strings.HasPrefix(got[1], "10  (") {
 			t.Errorf("filter rm 1: %q", got)
 		}
-		// A menu completion inserts each in turn: bare.
+		// Menu completion inserts each in turn: bare.
 		if got := complete("vmchamp filter rm ", "COMP_TYPE=37"); !slices.Equal(got, rm) {
 			t.Errorf("filter rm, menu completion: %q", got)
 		}
-		// Cut to the terminal's width.
 		narrow := complete("vmchamp filter rm ", "COLUMNS=40")
 		for _, l := range narrow {
 			if n := utf8.RuneCountInString(l); n > 40-2 {
@@ -378,7 +354,7 @@ func TestCompletionDescribed(t *testing.T) {
 			{"vmchamp features ", "-- " + featuresSubDescs["test"], ""},
 			{"vmchamp features edit ", feats[0].word, ""},
 			{"vmchamp start ", "tool  -- stopped · ~/src/tool · container", ""},
-			// A mode or a machine: one spec (_arguments refuses two).
+			// One spec for mode or machine: _arguments refuses two.
 			{"vmchamp network ", "app       -- running · ~/src/app · vm", ""},
 			{"vmchamp network ", "all       -- " + networkModeDescs["all"], ""},
 		}

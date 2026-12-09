@@ -23,12 +23,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// confirmRm asks once before rm removes p: when it is another
-// project than the current directory's or a scratch machine, when it has
-// a machine (running or stopped), or a home kept on the host. It returns
-// whether to go on, and the home to delete ("" for none). Without a
-// terminal it refuses (wouldAsk). yes (rm --yes) is the answer yes,
-// asked or not: all of it goes.
+// confirmRm asks once before rm removes p if it is not the current
+// directory's project, is a scratch machine, has a machine or a home kept on
+// the host. It returns whether to go on and the home to delete ("" for none).
+// yes (rm --yes) answers yes.
 func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, yes bool) (bool, string, error) {
 	var why []string
 	if other := otherProject(p); other != "" {
@@ -70,8 +68,7 @@ func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 	return ok, home, err
 }
 
-// result is the line rm leaves: what it removed, and where the home
-// stays if it kept it (kept, "" if none).
+// result is rm's final line; kept is the home it kept, if any.
 func result(p *project.Project, removed []string, kept string) string {
 	line := "removed " + strings.Join(removed, ", ")
 	if len(removed) == 0 {
@@ -83,8 +80,6 @@ func result(p *project.Project, removed []string, kept string) string {
 	return line
 }
 
-// rmFlags returns the flag set of rm and its --all, --leftovers,
-// --force and --yes (-y).
 func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool) {
 	fl = newFlags("rm")
 	all = fl.Bool("all", false, "remove every project that has no machine left")
@@ -95,9 +90,8 @@ func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool) {
 	return fl, all, leftovers, force, yes
 }
 
-// rmLeftovers deletes what check.FindLeftovers finds that is gone: for
-// sure without asking, what may only look gone (Leftover.Unsure) after
-// asking (yes: without); p, the current project, stays.
+// rmLeftovers removes leftovers of gone projects except p: sure ones without
+// asking, ones that may only look gone (Leftover.Unsure) after asking.
 func rmLeftovers(ctx context.Context, p *project.Project, home string, force, yes bool) error {
 	mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
 	defer cancel()
@@ -119,11 +113,9 @@ func rmLeftovers(ctx context.Context, p *project.Project, home string, force, ye
 	return removeLeftovers(ctx, ls, yes, canAsk(), stdin, os.Stdout)
 }
 
-// removeLeftovers removes ls for rmLeftovers: those gone for sure
-// without asking, as rm --all; those that may only look gone
-// (Leftover.Unsure) if yes, or if interactive and the user says so on
-// in and out. Without a terminal or yes it removes nothing: an error
-// names --yes (wouldAsk).
+// removeLeftovers removes sure leftovers without asking, and unsure ones if
+// yes or the user agrees. Without a terminal or yes, unsure ones are an error
+// naming --yes (wouldAsk) and nothing is removed.
 func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive bool, in *bufio.Reader, out io.Writer) error {
 	var sure, ask []check.Leftover
 	for _, l := range ls {
@@ -159,8 +151,8 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 	gone := append(sure, ask...)
 	for _, l := range gone {
 		for _, path := range l.Paths {
-			// removeHome: homes hold read-only dirs os.RemoveAll cannot empty,
-			// and files of other users.
+			// Homes hold read-only dirs os.RemoveAll cannot empty, and files of
+			// other users.
 			if err := removeHome(ctx, path); err != nil {
 				return err
 			}
@@ -170,11 +162,8 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 	return nil
 }
 
-// rm removes everything each project it is given produced (the current
-// directory's without one), as rmOne does. It finds them all first, so
-// a wrong name removes nothing. --all goes through all projects instead
-// (rmAll), --leftovers only through what is left of projects that are
-// gone (rmLeftovers).
+// rm removes the given projects (default: the current one). It resolves all
+// first, so a wrong name removes nothing.
 func rm(ctx context.Context, args []string) error {
 	fl, all, leftovers, force, yes := rmFlags()
 	parseInterspersed(fl, args)
@@ -185,7 +174,7 @@ func rm(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	// --all removes the leftovers too: with it, --leftovers adds nothing.
+	// --all removes the leftovers too.
 	if *leftovers && !*all {
 		p, err := target(ctx, fl.Arg(0))
 		if err != nil {
@@ -206,12 +195,12 @@ func rm(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		// Twice the same machine (a name and its directory) is one.
+		// A name and its directory may be the same machine.
 		if !slices.ContainsFunc(ps, func(q *project.Project) bool { return q.VM() == p.VM() }) {
 			ps = append(ps, p)
 		}
 	}
-	// One that fails does not keep the others.
+	// One failure does not stop the others.
 	var errs []error
 	for _, p := range ps {
 		if err := rmOne(ctx, p, home, *force, *yes); err != nil {
@@ -228,25 +217,22 @@ func rm(ctx context.Context, args []string) error {
 	return nil
 }
 
-// rmOne removes everything project p produced: the VM, the ssh config
-// entry, the settings and the home kept on the host, after asking when
-// confirmRm says so (yes: rm --yes, without asking); it needs no engine.
-// Of a cloned project it first pulls the machine's repo, which goes with
-// the home (pullClone), and removes nothing if it cannot; unless force.
+// rmOne removes everything p produced: machine, ssh config, settings and the
+// home kept on the host; it needs no engine. A cloned project's repo is pulled
+// first (pullClone), and nothing is removed if that fails, unless force.
 func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool) error {
 	task := ui.NewTask(p.Name, time.Now())
 	defer task.Stop()
 	m, err := ownVM(ctx, p, task.Log())
 	var taken *takenError
 	if errors.As(err, &taken) {
-		// Another project's machine has p's name (p saved it before that
-		// one started): p has none, rm removes the rest of p.
+		// Another project's machine has p's saved name, so p has none; remove
+		// the rest of p.
 		m, err = nil, nil
 	}
 	if err != nil {
 		return err
 	}
-	// Ask first, then remove.
 	ok, homeDir, err := confirmRm(ctx, task, p, m, yes)
 	if err != nil {
 		return err
@@ -259,7 +245,7 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	var notes []string
 	if cloned(p) {
 		if homeDir != "" && !force {
-			// Booted for it or not: the machine goes anyway.
+			// The machine goes anyway, whether booted for this or not.
 			if pulled, notes, _, err = pullClone(ctx, task, p, m, home); err != nil {
 				return fmt.Errorf("nothing removed: %w; rm --force removes it without pulling /work first", err)
 			}
@@ -268,7 +254,7 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	}
 
 	if m != nil || homeDir != "" || hasSettings(p) {
-		// Not without a thing to remove: the line would say nothing.
+		// Only with something to remove, else the line would say nothing.
 		task.Phase("removing")
 	}
 	var removed []string
@@ -316,28 +302,24 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	return nil
 }
 
-// rmAll is rm --all: of every project and scratch machine that has
-// no machine (a stopped one counts as one) it deletes all, as rm would:
-// without asking if the directory is gone or for a scratch machine, after
-// asking (once for all; yes: rm --all --yes, without) if the directory
-// is still there, or it may only look gone. Without a terminal or yes
-// that question is an error (wouldAsk), before anything goes. Those with a
-// machine stay. What projects share, the builder VM, the base disks and
-// their record, and the base images, goes only if no machine is left.
+// rmAll is rm --all: it removes every project and scratch machine without a
+// machine (a stopped one counts as a machine). Projects whose directory still
+// exists, or that may only look gone, are asked for once; without a terminal
+// or yes that is an error before anything goes. Shared state (builder, base
+// disks, base images) goes only if no machine is left.
 func rmAll(ctx context.Context, home string, force, yes bool) error {
 	task := ui.NewTask("rm --all", time.Now())
 	defer task.Stop()
 	engine.SetLockOwner("rm --all")
-	// Not while another vmchamp builds anywhere: it may need a builder,
-	// the bases or the record of them, which all go.
+	// Not while another vmchamp builds: it may need the builder or bases,
+	// which go here.
 	unlock, err := engine.LockAll(ctx, task.Log())
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	// A container left out would count as no machine: its home would go.
-	// Without the host's default engine (not usable, say permission
-	// denied) the projects on the container backend are kept instead.
+	// A container left out would count as no machine and lose its home, so
+	// without the host's engine projects on the container backend are kept.
 	cs, err := engine.DockerMachines(ctx)
 	noContainers := errors.Is(err, engine.ErrDefaultEngineDown)
 	if noContainers {
@@ -352,7 +334,7 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 	ms := append(cs, vs...)
 	var kept []string
 	for _, m := range ms {
-		// What is not a project's machine is no one's.
+		// Machines that are not a project's are kept.
 		if project.NameOf(m.Name) != m.Name {
 			kept = append(kept, project.NameOf(m.Name))
 		}
@@ -404,8 +386,8 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 	var kinds []string
 	for _, l := range append(sure, ask...) {
 		for _, path := range l.Paths {
-			// removeHome: homes hold read-only dirs os.RemoveAll cannot empty,
-			// and files of other users.
+			// Homes hold read-only dirs os.RemoveAll cannot empty, and files of
+			// other users.
 			if err := removeHome(ctx, path); err != nil {
 				return err
 			}
@@ -424,8 +406,8 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 	}
 
 	if len(kept) == 0 {
-		// First, and then only the host's engine: connect would start
-		// (or create) the builder just to delete it.
+		// Directly, not via connect, which would start or create the builder
+		// just to delete it.
 		if engine.HasQBuilder() {
 			size := engine.QBuilderUsage()
 			if err := engine.DeleteQBuilder(ctx); err != nil {
@@ -480,9 +462,8 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 	return nil
 }
 
-// keepContainers takes out of ls what has settings of the container
-// backend: without the host's engine rm --all cannot see whether its
-// container is there. It returns the rest and the labels of those kept.
+// keepContainers keeps leftovers with container-backend settings: without
+// the host's engine rm --all cannot tell whether their container exists.
 func keepContainers(ls []check.Leftover) (rest []check.Leftover, kept []string) {
 	for _, l := range ls {
 		if slices.ContainsFunc(l.Paths, dockerSettings) {
@@ -494,8 +475,6 @@ func keepContainers(ls []check.Leftover) (rest []check.Leftover, kept []string) 
 	return rest, kept
 }
 
-// dockerSettings tells whether path is a settings file of the container
-// backend.
 func dockerSettings(path string) bool {
 	if !strings.HasSuffix(path, project.SettingsExt) {
 		return false
@@ -504,16 +483,15 @@ func dockerSettings(path string) bool {
 	return err == nil && s != nil && s.OnEngine()
 }
 
-// anyDockerSettings tells whether a settings file in dir (project.SettingsDir)
-// is of the container backend: a machine of it would be a container.
+// anyDockerSettings tells whether a settings file in dir is of the container
+// backend, so a machine of it would be a container.
 func anyDockerSettings(dir string) bool {
 	confs, _ := filepath.Glob(filepath.Join(dir, "*"+project.SettingsExt))
 	return slices.ContainsFunc(confs, dockerSettings)
 }
 
-// keepClones takes out of ls, unless force, what holds the repo of an
-// cloned machine in a home: without its machine rm cannot pull it
-// (pullClone). It returns the rest and the labels of those kept.
+// keepClones keeps, unless force, homes holding a cloned machine's repo:
+// without its machine rm cannot pull it (pullClone).
 func keepClones(ls []check.Leftover, force bool) (rest []check.Leftover, kept []string) {
 	for _, l := range ls {
 		if !force && slices.ContainsFunc(l.Paths, hasClone) {
@@ -525,14 +503,12 @@ func keepClones(ls []check.Leftover, force bool) (rest []check.Leftover, kept []
 	return rest, kept
 }
 
-// keptRepos says that keepClones kept the homes of labels.
 func keptRepos(labels []string) string {
 	return fmt.Sprintf("kept %s: %s the repo of a cloned machine, which rm cannot pull without it; rm --force removes it",
 		strings.Join(labels, ", "), map[bool]string{true: "its home holds", false: "their homes hold"}[len(labels) == 1])
 }
 
-// cleanHome deletes dir (from confirmRm), or, if it is "", returns p's
-// home if it is kept.
+// cleanHome deletes dir, or if dir is "" returns p's kept home.
 func cleanHome(ctx context.Context, p *project.Project, dir string) (kept string, err error) {
 	if dir == "" {
 		return keptHome(p), nil
@@ -540,15 +516,12 @@ func cleanHome(ctx context.Context, p *project.Project, dir string) (kept string
 	return "", removeHome(ctx, dir)
 }
 
-// removeTree and emptyDir are project.RemoveHome and engine.EmptyDir;
-// tests replace them.
+// removeTree and emptyDir are seams for tests.
 var removeTree, emptyDir = project.RemoveHome, engine.EmptyDir
 
-// removeHome removes dir, a home on the host (project.RemoveHome). A
-// home of a container machine may hold files of other host users the
-// user cannot remove: root's in the machine (rootful engine), rootless
-// Podman's of its subordinate ids. Then the host's engine empties it as
-// root (engine.EmptyDir), and the rest goes as before.
+// removeHome removes a home on the host. A container machine's home may hold
+// files the user cannot remove (root's with a rootful engine, rootless
+// Podman's subordinate ids); then the engine empties it as root first.
 func removeHome(ctx context.Context, dir string) error {
 	err := removeTree(dir)
 	if err == nil || !errors.Is(err, fs.ErrPermission) {
@@ -564,9 +537,8 @@ func removeHome(ctx context.Context, dir string) error {
 	return removeTree(dir)
 }
 
-// removeSettings removes the settings of p (rm), so that the next start
-// asks setup again, and whether there were any, and its network rules
-// and the record of what they refused.
+// removeSettings removes p's settings (so the next start asks setup again),
+// network rules and blocked record. It reports whether settings existed.
 func removeSettings(p *project.Project) (bool, error) {
 	files := []func() (string, error){p.SettingsFile, p.RulesFile, p.BlockedFile, p.GitSeenFile}
 	removed := false
@@ -583,8 +555,8 @@ func removeSettings(p *project.Project) (bool, error) {
 	return removed, nil
 }
 
-// ownsSSHConfig tells whether the ssh config of p's name is p's: p has
-// the machine (m), or no other project has it (taken) or saved that name.
+// ownsSSHConfig: p has the machine, or no other project has it or saved the
+// name.
 func ownsSSHConfig(p *project.Project, m *engine.Machine, taken bool) bool {
 	return m != nil || !taken && savedBy(p, savedNames()) == ""
 }
@@ -598,8 +570,7 @@ func removeSSHConfig(home, name string) error {
 	return nil
 }
 
-// keptHome is the project's home on the host, if it is there ("" if
-// not): it holds the user's files, only rm deletes it.
+// keptHome is p's home on the host if it exists; only rm deletes it.
 func keptHome(p *project.Project) string {
 	dir, err := p.HomeDir()
 	if err != nil {

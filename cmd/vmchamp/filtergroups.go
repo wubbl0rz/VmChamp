@@ -1,12 +1,8 @@
 package main
 
-// vmchamp filter groups: the groups the network rules may use, the
-// same for every project. The user's own are the global ones, in
-// project.GroupsFile as group blocks (a rules file has none); vmchamp's
-// own and the features' are shown only. In a terminal it opens the
-// filter view on the groups, which changes the global ones; without
-// one it lists them. filter groups show is of a project: which of its
-// rules use the group.
+// vmchamp filter groups: the groups network rules may use, the same for
+// every project. Only the user's global groups (project.GroupsFile) are
+// editable; vmchamp's and the features' are shown read-only.
 
 import (
 	"cmp"
@@ -26,10 +22,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// groupsSubs are the subcommands of filter groups.
 var groupsSubs = []string{"show"}
 
-// globalGroupsHead is what a new global groups file starts as.
 const globalGroupsHead = `# Your groups, for the network rules of every project (vmchamp filter
 # groups). Only group blocks:
 #
@@ -44,8 +38,6 @@ const globalGroupsHead = `# Your groups, for the network rules of every project 
 # machines at once.
 `
 
-// filterGroupsCmd is filter groups, or filter groups show [name | dir]
-// [--verbose] @group.
 func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 	sub := ""
 	if len(pos) > 0 && slices.Contains(groupsSubs, pos[0]) {
@@ -63,7 +55,7 @@ func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 		}
 		return groupsList(os.Stdout)
 	}
-	// The machine: a first word that is no group, before one.
+	// A first word that is not a group names the machine.
 	tgt := ""
 	if len(pos) > 0 && !strings.HasPrefix(pos[0], "@") && (sub == "" || len(pos) > 1) {
 		tgt, pos = pos[0], pos[1:]
@@ -94,8 +86,6 @@ func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 	return groupsShow(ctx, p, os.Stdout, pos[0], *o.verbose)
 }
 
-// isProject refuses p if it is no vmchamp project: it has no settings
-// (vmchamp setup makes them).
 func isProject(p *project.Project) error {
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -109,7 +99,6 @@ func isProject(p *project.Project) error {
 	return nil
 }
 
-// projectRules are p's rules file (path), its content and its rules.
 func projectRules(p *project.Project) (path string, data []byte, rs *egress.Rules, errs []error, err error) {
 	path, data, err = readRulesFile(p)
 	if err != nil {
@@ -119,8 +108,7 @@ func projectRules(p *project.Project) (path string, data []byte, rs *egress.Rule
 	return path, data, rs, errs, nil
 }
 
-// originRank orders groups for the list: the global ones, the
-// features', vmchamp's.
+// originRank orders groups: global, features', vmchamp's.
 func originRank(g egress.Group) int {
 	switch {
 	case g.Origin == egress.OriginGlobal:
@@ -131,8 +119,7 @@ func originRank(g egress.Group) int {
 	return 2
 }
 
-// sortedGroups are gs as the list shows them: by origin, vmchamp's by
-// kind (ports, addresses, names), else by name.
+// sortedGroups sorts by origin, then vmchamp's by kind, others by name.
 func sortedGroups(gs []egress.Group) []egress.Group {
 	gs = slices.Clone(gs)
 	kindRank := map[egress.GroupKind]int{egress.GroupPort: 0, egress.GroupAddr: 1, egress.GroupName: 2}
@@ -148,7 +135,6 @@ func sortedGroups(gs []egress.Group) []egress.Group {
 	return gs
 }
 
-// groupShort is g's content in short, for the list.
 func groupShort(g egress.Group) string {
 	if g.Dynamic {
 		return g.Note
@@ -160,14 +146,12 @@ func groupShort(g egress.Group) string {
 	return s
 }
 
-// groupsList is filter groups without a terminal: every group the
-// rules may use (the same for every project; no @distro, which is a
-// machine's), with kind, origin and content in short. No project
-// needed.
+// groupsList lists every group without needing a project, so no @distro
+// (that is per machine).
 func groupsList(w io.Writer) error {
 	rs, _ := egress.Parse(nil, hostGroupSources(nil))
 	gs := rs.Groups()
-	// vmchamp's hidden ones too, marked, after the user's.
+	// Also vmchamp's groups hidden by the user's, marked.
 	for _, h := range rs.Hidden() {
 		gs = append(gs, h.Group)
 	}
@@ -182,8 +166,6 @@ func groupsList(w io.Writer) error {
 	return nil
 }
 
-// writeGroups writes the table of gs of rs, then what is wrong with
-// them and what they hide.
 func writeGroups(w io.Writer, rs *egress.Rules, gs []egress.Group) {
 	var rows [][]string
 	for _, g := range gs {
@@ -206,17 +188,14 @@ func writeGroups(w io.Writer, rs *egress.Rules, gs []egress.Group) {
 	}
 }
 
-// hiddenGroup tells whether g is a group of vmchamp's that one of the
-// user's of rs hides.
+// hiddenGroup tells whether a user group hides vmchamp's g.
 func hiddenGroup(rs *egress.Rules, g egress.Group) bool {
 	_, ok := rs.HiddenOf(g.Name)
 	return ok && g.Vmchamps()
 }
 
-// groupsShow is filter groups show @g: the group as written, what it
-// holds (an address group with excludes: how many networks, each with
-// verbose; @lan and @host now), where it comes from and which rules use
-// it.
+// groupsShow is filter groups show @g: the group, what it resolves to,
+// its origin and which rules use it.
 func groupsShow(ctx context.Context, p *project.Project, w io.Writer, name string, verbose bool) error {
 	_, _, rs, _, err := projectRules(p)
 	if err != nil {
@@ -274,8 +253,7 @@ func groupsShow(ctx context.Context, p *project.Project, w io.Writer, name strin
 	return nil
 }
 
-// hostAliasWords is where p's machine reaches the host (@host): its
-// address while it runs.
+// hostAliasWords is @host's address while the machine runs.
 func hostAliasWords(ctx context.Context, p *project.Project) string {
 	if m, err := ownVM(ctx, p, io.Discard); err == nil && m != nil && m.Running() && m.Net.Valid() {
 		return "at " + m.Net.HostAlias().String() + " in " + p.Name + "'s machine"
@@ -283,11 +261,8 @@ func hostAliasWords(ctx context.Context, p *project.Project) string {
 	return "at the machine's host address (vmchamp-info shows it while the machine runs)"
 }
 
-// groupHolds are the lines of what g of rs holds, computed, where that
-// is not plain from its entries: @lan now; an address group with
-// excludes as how many networks (each with verbose); the ports of a
-// port group with excludes; the names of a name group but those it
-// excludes.
+// groupHolds resolves g where its entries alone do not say what it holds:
+// @lan now, or a group with excludes.
 func groupHolds(rs *egress.Rules, g egress.Group, verbose bool) []string {
 	content, _ := rs.Content(g.Name, netd.HostNetworks())
 	switch {
@@ -306,7 +281,6 @@ func groupHolds(rs *egress.Rules, g egress.Group, verbose bool) []string {
 	return nil
 }
 
-// indent is each of ls with in before it.
 func indent(ls []string, in string) []string {
 	out := make([]string, len(ls))
 	for i, l := range ls {
@@ -315,7 +289,7 @@ func indent(ls []string, in string) []string {
 	return out
 }
 
-// otherUsers are the projects but p whose rules use the group name.
+// otherUsers are the other projects whose rules use the group.
 func otherUsers(name string, p *project.Project) []string {
 	var out []string
 	for _, u := range projectGroupUses([]string{name})[name] {
@@ -327,7 +301,6 @@ func otherUsers(name string, p *project.Project) []string {
 	return out
 }
 
-// lineOf is the line of a rules error, 0 if it has none.
 func lineOf(err error) int {
 	var le *egress.LineError
 	if errors.As(err, &le) {

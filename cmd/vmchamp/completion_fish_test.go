@@ -49,8 +49,8 @@ func TestFishArg(t *testing.T) {
 	}
 }
 
-// fishComplete gives what fish's complete -C offers for each line, in
-// dir (the script's if "") with the script for cmds, after fish -n of it.
+// fishComplete returns what fish's complete -C offers for each line with the
+// script for cmds, after fish -n.
 func fishComplete(t *testing.T, cmds []compCommand, dir string, lines ...string) []string {
 	t.Helper()
 	fish, err := exec.LookPath("fish")
@@ -82,8 +82,7 @@ func fishComplete(t *testing.T, cmds []compCommand, dir string, lines ...string)
 	return got
 }
 
-// TestFishReal checks the script with a real fish, if there is one: syntax,
-// and the candidates of a few lines (complete -C).
+// TestFishReal checks the script with a real fish, if installed.
 func TestFishReal(t *testing.T) {
 	fishComplete(t, compCommands(), "") // syntax
 	cases := []struct{ line, want, not string }{

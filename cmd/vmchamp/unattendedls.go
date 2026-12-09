@@ -12,16 +12,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// unattendedLsOut is what vmchamp unattended ls prints, as JSON. Fields
-// are only added, none renamed or removed.
+// unattendedLsOut is unattended ls's JSON. Fields may only be added,
+// never renamed or removed.
 type unattendedLsOut struct {
 	Machines []lsMachine `json:"machines"`
-	// Error: an engine that does not answer, whose containers are
-	// missing from Machines; else none.
+	// Error: an engine did not answer, so its containers are missing.
 	Error *stateError `json:"error,omitempty"`
 }
 
-// lsMachine is one machine of unattended ls.
 type lsMachine struct {
 	Name      string `json:"name"`          // the machine name, its ssh alias
 	Machine   string `json:"machine"`       // the machine's own name (vmchamp-<name>)
@@ -32,8 +30,7 @@ type lsMachine struct {
 	OtherUser bool   `json:"other_user,omitempty"`
 }
 
-// lsMachines are the machines of ms that ls lists (only the scratch
-// ones: scratch), sorted by name.
+// lsMachines are ms as ls lists them (only scratch ones with scratch), by name.
 func lsMachines(ms []engine.Machine, scratch bool) []lsMachine {
 	out := []lsMachine{}
 	for _, m := range ms {
@@ -54,8 +51,7 @@ func lsMachines(ms []engine.Machine, scratch bool) []lsMachine {
 	return out
 }
 
-// unattendedLs is vmchamp unattended ls [--scratch]: the machines of
-// all projects and the scratch ones, as JSON. It only looks, as ls.
+// unattendedLs prints all machines as JSON. Read-only, like ls.
 func unattendedLs(ctx context.Context, args []string) error {
 	fl := newFlags("unattended ls")
 	scratch := fl.Bool("scratch", false, "list only the scratch machines")
@@ -82,9 +78,8 @@ func unattendedLs(ctx context.Context, args []string) error {
 	return nil
 }
 
-// lsEngineError is unattended ls's error for cErr, the containers'
-// (installedMachines); nil for a default engine that does not answer
-// while no project's settings are for a container (as ls: no news).
+// lsEngineError is the JSON error for cErr; nil for an unanswering
+// default engine no project uses (as ls).
 func lsEngineError(cErr error) *stateError {
 	if errors.Is(cErr, engine.ErrDefaultEngineDown) {
 		if dir, err := project.SettingsDir(); err != nil || !anyDockerSettings(dir) {

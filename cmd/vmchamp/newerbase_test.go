@@ -12,10 +12,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// newerBaseAction: nothing without a newer base or while snoozed (w,
-// within 7 days); a running machine only a hint; --yes takes it, --no
-// keeps it (a hint); no terminal is an error (naming --yes); else the
-// question.
 func TestNewerBaseAction(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
@@ -58,10 +54,8 @@ func TestNewerBaseAction(t *testing.T) {
 	}
 }
 
-// offerNewerBase: y agrees to replace the machine with the newer base as
-// its fresh image, n changes nothing, w records the snooze on the base
-// (the 7-day question's record), after which start neither asks nor
-// hints, and status says so dim.
+// offerNewerBase: y takes the newer base, n changes nothing, w snoozes it on
+// the base so start neither asks nor hints and status dims it.
 func TestOfferNewerBase(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	const eng, ref = "docker:7e1c", "vmchamp-base:abc"
@@ -107,7 +101,7 @@ func TestOfferNewerBase(t *testing.T) {
 	if b, _ := engine.LookupBase(eng, ref); b.Snoozed != "" {
 		t.Errorf("snoozed after n: %q", b.Snoozed)
 	}
-	// No terminal: an error naming --yes, not a silent no; --yes: taken.
+	// No terminal: an error naming --yes, not a silent no.
 	canAsk = func() bool { return false }
 	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, answerAsk); fresh != "" || agreed || err == nil ||
 		!strings.Contains(err.Error(), "start would ask: A newer base is ready") || !strings.Contains(err.Error(), "pass --yes") {
@@ -116,7 +110,7 @@ func TestOfferNewerBase(t *testing.T) {
 	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, answerYes); fresh != "img2" || !agreed || err != nil {
 		t.Errorf("--yes: %q %v %v", fresh, agreed, err)
 	}
-	// --no: kept, the hint names what rebuilds it; nothing recorded.
+	// --no: kept, the hint names the rebuild; nothing recorded.
 	var said strings.Builder
 	hints := ui.NewLineTask("nb", time.Now(), &said, &said)
 	fresh, agreed, err := offerNewerBase(context.Background(), hints, p, m, answerNo)
@@ -135,7 +129,7 @@ func TestOfferNewerBase(t *testing.T) {
 	if b.Snoozed == "" || b.ID != "img2" || b.Built != built || b.Owner != "u/debian" {
 		t.Errorf("record after w: %+v", b)
 	}
-	// Snoozed: no question (an answer left unread), status dim.
+	// Snoozed: no question (the answer stays unread), status dimmed.
 	stdin = bufio.NewReader(strings.NewReader("y\n"))
 	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, answerAsk); fresh != "" || agreed || err != nil {
 		t.Errorf("snoozed: %q %v %v", fresh, agreed, err)
@@ -153,7 +147,6 @@ func TestOfferNewerBase(t *testing.T) {
 	}
 }
 
-// imageAge with a newer base: that in place of the 7-day threshold.
 func TestImageAgeNewerBase(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	built := now.Add(-9 * 24 * time.Hour).Format(time.RFC3339)

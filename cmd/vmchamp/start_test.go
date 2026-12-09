@@ -20,8 +20,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// replaceReasons: a machine that matches has none; another hash, a newer
-// image of the ref or another VM setting each give one.
+// A matching machine has no replace reasons; a new hash, a newer image or
+// a changed VM setting each give one.
 func TestReplaceReasons(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir()) // for the bases record
 	s := &settings.Settings{Backend: engine.BackendVM, CPUs: 4, MemMiB: 8192, DiskGiB: settings.DefaultDiskGiB, Network: engine.NetInternet}
@@ -68,8 +68,8 @@ func TestReplaceReasons(t *testing.T) {
 			[]string{"a feature's manifest or the base changed"},
 			resize{CPUs: 4, MemMiB: 8192, DiskGiB: 100, what: []string{"cpus 8 → 4", "disk 10 → 100 GiB", "memory 4096 → 8192 MiB"}}},
 	}
-	// Every other key (persist, clone) means a new machine; nested and
-	// the network mode vm changes in place (nested below).
+	// Other keys (persist, clone) need a new machine; network and nested
+	// change in place on vm.
 	for k := range s.VM() {
 		if k != "cpus" && k != "memory" && k != "disk" && k != "nested" && k != "balloon" && k != "network" {
 			cases = append(cases, cs{"other " + k, labels(map[string]string{engine.SettingLabel(k): "other"}), []string{k + " changed"}, resize{}})
@@ -81,7 +81,6 @@ func TestReplaceReasons(t *testing.T) {
 	}
 	cases = append(cases, cs{"no network label", labels(map[string]string{engine.SettingLabel("network"): deleted}), nil,
 		resize{Network: engine.NetInternet, what: []string{"network internet"}}})
-	// The hash and a network change: replaced, with the network.
 	cases = append(cases, cs{"hash and network", labels(map[string]string{plan.HashLabel: "old", engine.SettingLabel("network"): engine.NetAll}),
 		[]string{"a feature's manifest or the base changed"}, resize{Network: engine.NetInternet, what: []string{"network all → internet"}}})
 	for _, c := range cases {
@@ -111,8 +110,7 @@ func TestReplaceReasons(t *testing.T) {
 		}
 	}
 
-	// Another engine (podman beside docker) built the same ref: not newer
-	// for a machine of docker's image.
+	// Podman building the same ref is not newer for a docker machine.
 	if err := engine.SetBase(podman, ref, engine.Base{ID: "pimg"}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -127,10 +125,8 @@ func TestReplaceReasons(t *testing.T) {
 		}
 	}
 
-	// A build made img2 on docker (self rebuild, another project's
-	// 7-day question): no reason by itself, start asks about the newer
-	// base (offerNewerBase); newer for docker's machine only, one without
-	// the engine label never has a newer base.
+	// A newer base on docker is no reason by itself (start offers it via
+	// offerNewerBase); only docker's machine sees it, an unlabelled one never.
 	if err := engine.SetBase(docker, ref, engine.Base{ID: "img2"}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -148,24 +144,22 @@ func TestReplaceReasons(t *testing.T) {
 			t.Errorf("%q after docker's build: a newer base", m.Labels[engineLabel])
 		}
 	}
-	// Agreed to (y): the newer base's ID as fresh is the reason.
+	// Accepted: the newer base as fresh is the reason.
 	if got, _ := replaceReasons(md, s, "champ", "h", "img2"); !slices.Equal(got, []string{"newer image"}) {
 		t.Errorf("newer base agreed: %q", got)
 	}
-	// A machine of an engine without a record of ref: nothing to compare.
 	mo := &engine.Machine{Labels: labels(map[string]string{engineLabel: "docker:gone"}), Backend: engine.BackendVM}
 	if got, _ := replaceReasons(mo, s, "champ", "h", ""); got != nil {
 		t.Errorf("engine without a record: %q", got)
 	}
-	// A machine of an older ref (a vmchamp with other base instructions,
-	// the same MachineRev): a build of the new ref does not outdate it,
-	// nor does the record of its own ref going.
+	// An older ref with the same MachineRev is not outdated by a build of
+	// the new ref, nor by its own ref's record going away.
 	mr := &engine.Machine{Labels: labels(map[string]string{refLabel: "vmchamp-base:older"}), Backend: engine.BackendVM}
 	if got, _ := replaceReasons(mr, s, "champ", "h", ""); got != nil {
 		t.Errorf("machine of an older ref: %q", got)
 	}
-	// This start built an image (the 7-day question): newer for every machine
-	// of another, also of an older ref; not for one of it.
+	// An image this start built is newer for every machine of another
+	// image, including older refs.
 	for _, m := range []*engine.Machine{mr, md} {
 		if got, _ := replaceReasons(m, s, "champ", "h", "img9"); !slices.Equal(got, []string{"newer image"}) {
 			t.Errorf("%s, start built img9: %q", m.Labels[refLabel], got)
@@ -176,15 +170,14 @@ func TestReplaceReasons(t *testing.T) {
 		t.Errorf("start built the machine's image: %q", got)
 	}
 
-	// Another backend: only that, the rest does not matter.
+	// A backend change is the only reason reported.
 	m := &engine.Machine{Labels: labels(map[string]string{engine.SettingLabel("cpus"): "2"}), Backend: engine.BackendVM}
 	c := *s
 	c.Backend = engine.BackendContainer
 	if got, rs := replaceReasons(m, &c, "champ", "h", ""); !slices.Equal(got, []string{"backend changed to container"}) || rs.any() {
 		t.Errorf("other backend: %q %+v", got, rs)
 	}
-	// A container's settings: no sizes, nested to differ; nothing to
-	// resize (only a vm resizes).
+	// Containers have no sizes and never resize.
 	c.CPUs, c.MemMiB, c.DiskGiB = 0, 0, 0
 	cl := map[string]string{plan.HashLabel: "h", imageLabel: "img2", engine.SettingLabel("cpus"): "4", engine.ContainerRevLabel: engine.ContainerRev}
 	c.Network = engine.NetAll
@@ -195,19 +188,18 @@ func TestReplaceReasons(t *testing.T) {
 	if got, rs := replaceReasons(m, &c, "champ", "h", ""); got != nil || rs.any() {
 		t.Errorf("container: %q %+v", got, rs)
 	}
-	// One of an older vmchamp (with CAP_SYS_ADMIN): a new one.
+	// An older container (with CAP_SYS_ADMIN) is replaced.
 	delete(m.Labels, engine.ContainerRevLabel)
 	if got, _ := replaceReasons(m, &c, "champ", "h", ""); !slices.Equal(got, []string{"container of an older vmchamp"}) {
 		t.Errorf("container of an older vmchamp: %q", got)
 	}
 	m.Labels[engine.ContainerRevLabel] = engine.ContainerRev
 	m.Labels[engine.SettingLabel("network")] = engine.NetFiltered
-	// The network: in place, any mode.
+	// The network changes in place, any mode.
 	if got, rs := replaceReasons(m, &c, "champ", "h", ""); got != nil || rs.Network != engine.NetAll || rs.String() != "network filtered → all" {
 		t.Errorf("container network in place: %q %+v", got, rs)
 	}
 
-	// vm resizes nested too.
 	v := *s
 	v.Backend, v.Nested = engine.BackendVM, true
 	m = &engine.Machine{Labels: labels(map[string]string{imageLabel: "img2", engine.SettingLabel("cpus"): "2"}), Backend: engine.BackendVM}
@@ -218,8 +210,7 @@ func TestReplaceReasons(t *testing.T) {
 	if l := rs.labels(); l[engine.SettingLabel("nested")] != "true" || l[engine.SettingLabel("cpus")] != "4" || len(l) != 2 {
 		t.Errorf("vm labels: %v", l)
 	}
-	// And the balloon (on by default; a machine from before it has no
-	// label).
+	// Balloon is on by default; a machine without the label resizes too.
 	v.Nested, v.Balloon = false, true
 	for _, old := range []string{"false", ""} {
 		lm := labels(map[string]string{imageLabel: "img2", engine.SettingLabel("balloon"): old})
@@ -234,7 +225,7 @@ func TestReplaceReasons(t *testing.T) {
 	}
 }
 
-// changedKeys: a replaced machine names the sizes too, by key.
+// A replaced machine's reasons name the resized keys too.
 func TestChangedKeys(t *testing.T) {
 	rs := resize{CPUs: 4, DiskGiB: 30, what: []string{"cpus 2 → 4", "disk 20 → 30 GiB"}}
 	why := []string{"nested changed"}
@@ -249,8 +240,8 @@ func TestChangedKeys(t *testing.T) {
 	}
 }
 
-// staleSince: start offers a rebuild only past baseMaxAge, and not within
-// baseMaxAge of being told to wait.
+// A rebuild is offered only past baseMaxAge, and not within baseMaxAge of
+// being told to wait.
 func TestStaleSince(t *testing.T) {
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
@@ -272,12 +263,9 @@ func TestStaleSince(t *testing.T) {
 	}
 }
 
-// setupOffer: without a machine setup offers to start one, whatever the
-// settings were; a running machine whose Linux or backend changed it
-// offers to recreate; one with only new sizes to restart; else, a stopped
-// machine too, nothing. A host that
-// runs no machines is not looked at; a failed look is an error only for
-// the recreate question, else nothing is offered.
+// setupOffer: start without a machine; recreate a running machine whose
+// Linux or backend changed; restart one with only new sizes; else nothing.
+// A failed lookup is an error only for the recreate question.
 func TestSetupOffer(t *testing.T) {
 	deb := &settings.Settings{Distro: plan.Debian.Name, Backend: engine.BackendVM}
 	fed := &settings.Settings{Distro: plan.Fedora.Name, Backend: engine.BackendVM}
@@ -285,7 +273,6 @@ func TestSetupOffer(t *testing.T) {
 	debNoSudo := &settings.Settings{Distro: plan.Debian.Name, Backend: engine.BackendVM, NoSudo: true}
 	running, stopped := &engine.Machine{State: "running"}, &engine.Machine{State: "stopped"}
 	failed := errors.New("docker does not answer")
-	// What replaceReasons would say, by the machine's labels.
 	sized := map[string]string{"sized": "1"}
 	both := map[string]string{"sized": "1", "nested": "1"}
 	runningSized := &engine.Machine{State: "running", Labels: sized}
@@ -347,19 +334,19 @@ func TestSetupOffer(t *testing.T) {
 	}
 }
 
-// appliesBy: a running machine that differs must stop first; a stopped
-// one, or one that is as the settings ask, start is enough (setup's last
-// line, status's hint).
 // vmOn is a running vm machine in network mode.
 func vmOn(mode string) *engine.Machine {
 	return &engine.Machine{Backend: engine.BackendVM, State: "running", Vsock: mode == engine.NetClosed,
 		Labels: map[string]string{engine.SettingLabel("network"): mode}}
 }
 
-// netTo is the resize of a machine in internet to network mode.
+// netTo is the resize from internet to mode.
 func netTo(mode string) resize {
 	return resize{Network: mode, what: []string{"network internet → " + mode}}
 }
+
+// A running machine that differs must stop first; otherwise start is
+// enough.
 
 func TestAppliesBy(t *testing.T) {
 	running, stopped := &engine.Machine{State: "running"}, &engine.Machine{State: "stopped"}
@@ -379,8 +366,7 @@ func TestAppliesBy(t *testing.T) {
 		{"running, the same", running, nil, resize{}, start},
 		{"stopped, sizes", stopped, nil, rs, start},
 		{"stopped, outdated", stopped, []string{"nested changed"}, resize{}, start},
-		// A running machine's network mode between internet, all and
-		// filtered: start switches it at once; into closed only a restart.
+		// internet, all and filtered switch live; closed needs a restart.
 		{"running, network", vmOn(engine.NetInternet), nil, netTo(engine.NetFiltered), start},
 		{"running, network and sizes", vmOn(engine.NetInternet), nil, both, restart},
 		{"running, network closed", vmOn(engine.NetInternet), nil, netTo(engine.NetClosed), restart},
@@ -391,17 +377,16 @@ func TestAppliesBy(t *testing.T) {
 	}
 }
 
-// settle: a stopped machine takes new sizes without a question; one whose
-// sizes the backend refuses is a machine to replace, the replace question
-// decides; without a terminal that is an error (confirmReplace's), the
-// machine stays as it is. A running one is left as it is.
+// settle resizes a stopped machine without asking; a refused resize goes
+// to the replace question (an error without a terminal). A running
+// machine is left alone.
 func TestSettle(t *testing.T) {
 	p := project.Scratch("toy")
 	running, stopped := &engine.Machine{State: "running"}, &engine.Machine{State: "stopped"}
 	rs := resize{CPUs: 64, what: []string{"cpus 2 → 64"}}
 	refused := errors.New("cpus must be at most 16")
 	const reason = "cpus 2 → 64 could not be applied in place (cpus must be at most 16)"
-	// Answered no in a terminal: the next start asks again.
+	// Declined: the next start asks again.
 	const declined = "toy keeps its old sizes: " + reason + " (a new machine applies them: answer yes at the next vmchamp start)"
 	// confirmReplace's error without a terminal (and --yes).
 	noTerm := errors.New("start would ask: … pass --yes")
@@ -413,8 +398,8 @@ func TestSettle(t *testing.T) {
 		resizeErr  error
 		noTerminal bool
 		answer     bool
-		// What settle did: replace; the replace question's reasons (nil:
-		// not asked); resizes tried; a warning with this in it ("": none).
+		// Results: replaced, the question's reasons (nil: not asked),
+		// resizes tried, a warning substring ("": none).
 		want      bool
 		wantAsked []string
 		wantSizes int
@@ -472,8 +457,8 @@ func TestSettle(t *testing.T) {
 	}
 }
 
-// The replace question names what survives: /work only for a project,
-// the home where it lives on the host.
+// The replace question names what survives: /work for a project, the
+// home if persisted.
 func TestReplaceLoss(t *testing.T) {
 	persist := &engine.Machine{Labels: map[string]string{engine.SettingLabel("persist"): "true"}}
 	bare := &engine.Machine{Labels: map[string]string{}}
@@ -496,9 +481,8 @@ func TestReplaceLoss(t *testing.T) {
 	}
 }
 
-// A base of another timezone or locale is another owner's: its build
-// (SetBase with replace) keeps the record of the normal base, while a
-// rebuild of the same variant replaces it.
+// A base with another timezone or locale must not replace the normal
+// base's record; a rebuild of the same variant does.
 func TestBaseOwnerVariants(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := &project.Project{Dir: "/p", Name: "p", User: "max", UID: 1000, GID: 1000}
@@ -536,7 +520,7 @@ func TestBaseOwnerVariants(t *testing.T) {
 	}
 }
 
-// machineBase finds the record of a machine's engine, none without the label.
+// machineBase finds nothing without the engine label.
 func TestMachineBase(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	const ref, docker, podman = "vmchamp-base:abc", "docker:d", "podman:h:/p"
@@ -548,7 +532,6 @@ func TestMachineBase(t *testing.T) {
 	}{
 		{map[string]string{engineLabel: docker, imageLabel: "d0"}, docker, "d1"},
 		{map[string]string{engineLabel: podman, imageLabel: "p1"}, podman, "p1"},
-		// Without the label: no record, whichever engine has its image.
 		{map[string]string{imageLabel: "d1"}, "", ""},
 		{map[string]string{engineLabel: "docker:x", imageLabel: "p1"}, "docker:x", ""},
 	} {
@@ -559,8 +542,8 @@ func TestMachineBase(t *testing.T) {
 	}
 }
 
-// replaceNoSSH: a machine with a way to its sshd stays, without asking;
-// one without is replaced if confirm agrees, else it is an error.
+// A machine with ssh stays without asking; one without is replaced if
+// confirmed, else it is an error.
 func TestReplaceNoSSH(t *testing.T) {
 	p := &project.Project{Name: "app", Dir: "/src/app"}
 	ssh := []engine.PortMapping{{Guest: 22, Host: 40022, Protocol: "tcp"}}
@@ -594,9 +577,8 @@ func TestReplaceNoSSH(t *testing.T) {
 	}
 }
 
-// Without a terminal and without settings, start makes nothing (no
-// defaults): it says to run setup in a terminal or with KEY=VALUE (a
-// scratch machine: scratch in a terminal); with settings it goes on.
+// Without a terminal or settings start creates nothing (no silent
+// defaults) and names setup; with settings it goes on.
 func TestEnsureSettingsNoTerminal(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	null, err := os.Open(os.DevNull)
@@ -628,8 +610,8 @@ func TestEnsureSettingsNoTerminal(t *testing.T) {
 	}
 }
 
-// A running machine's network mode: what of it start switches at once,
-// what waits for a restart and says why.
+// Which network changes switch live and which wait for a restart (and
+// why).
 func TestNetworkResize(t *testing.T) {
 	both := resize{CPUs: 4, Network: engine.NetAll, what: []string{"cpus 2 → 4", "network internet → all"}}
 	if r := both.without("network"); r.Network != "" || r.String() != "cpus 2 → 4" || r.CPUs != 4 {
@@ -665,9 +647,8 @@ func TestNetworkResize(t *testing.T) {
 	}
 }
 
-// The phases of start that change a machine's disk: a resize names
-// what changes, a base without its vm disk makes it first. (Both fail
-// at once here: a name and an ID no machine or base can have.)
+// Start's disk phases name the resize and build a missing vm disk first.
+// Both fail at once here on purpose (bogus name and ID).
 func TestStartDiskPhases(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())

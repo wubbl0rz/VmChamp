@@ -19,7 +19,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// pathsEnv gives the test XDG dirs of its own and returns the root.
+// pathsEnv gives the test its own XDG dirs and returns the root.
 func pathsEnv(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -30,13 +30,13 @@ func pathsEnv(t *testing.T) string {
 		}
 		t.Setenv(env, dir)
 	}
-	// The user's dir of vmchamp (containers' runtime dirs) too.
+	// Also the user's runtime dir (containers' runtime dirs).
 	t.Setenv(engine.TestUserRunEnv, filepath.Join(root, "xdg_runtime_dir"))
 	return root
 }
 
-// pathsOut is the paths block of p, plain, by key: a line without a key
-// (the logs' after the first) goes with the key before.
+// pathsOut is p's paths block, plain, by key; a line without a key (the
+// logs after the first) joins the key before.
 func pathsOut(t *testing.T, p *project.Project, s *settings.Settings, m *engine.Machine, ref string) (string, map[string]string) {
 	t.Helper()
 	var b bytes.Buffer
@@ -56,8 +56,8 @@ func pathsOut(t *testing.T, p *project.Project, s *settings.Settings, m *engine.
 	return out, lines
 }
 
-// Paths not there say so; a vm machine not made yet has none of its
-// own, and no guest binary.
+// Missing paths say so; a vm machine not made yet has no paths of its own
+// and no guest binary.
 func TestStatusPathsMissing(t *testing.T) {
 	pathsEnv(t)
 	p := &project.Project{Name: "app", Dir: t.TempDir()}
@@ -102,9 +102,8 @@ func TestStatusPathsNoSettings(t *testing.T) {
 	}
 }
 
-// A running vm machine: its dir and runtime dir with what is in them,
-// the rotated part of a log, the guest binary it booted with, its base
-// disk and the cache's size.
+// A running vm: its dir and runtime dir with contents, a log's rotated
+// part, the guest binary it booted with, its base disk and the cache size.
 func TestStatusPathsVM(t *testing.T) {
 	root := pathsEnv(t)
 	dir := t.TempDir()
@@ -152,9 +151,8 @@ func TestStatusPathsVM(t *testing.T) {
 	}
 }
 
-// A container: its name and engine, its netd's runtime dir if any, its
-// image; no machine dir, no guest binary, the console's command (its
-// output, no file).
+// A container: name and engine, its netd's runtime dir if any, its image;
+// no machine dir or guest binary; the console is a command (no file).
 func TestStatusPathsContainer(t *testing.T) {
 	pathsEnv(t)
 	t.Setenv("DOCKER_HOST", "unix:///run/test-docker.sock")
@@ -175,7 +173,6 @@ func TestStatusPathsContainer(t *testing.T) {
 		t.Errorf("a container's console or guest bin: %q %q", l["logs"], l["guest bin"])
 	}
 
-	// Its netd's runtime dir.
 	mp := engine.PathsOf(m, "docker:XYZ")
 	os.MkdirAll(mp.Run, 0o700)
 	os.Chmod(filepath.Dir(mp.Run), 0o700)
@@ -185,8 +182,8 @@ func TestStatusPathsContainer(t *testing.T) {
 	}
 }
 
-// The bridge lock: not there, free (a PID left by a bridge gone), held
-// (by this process, which has it open).
+// The bridge lock: missing, free (PID of a gone bridge), held (by this
+// process, which has it open).
 func TestLockText(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "x.bridge.lock")
 	if got := ui.Plain(lockText(path)); got != path+" (none yet)" {
@@ -215,8 +212,7 @@ func TestLockText(t *testing.T) {
 	}
 }
 
-// The cache line: the total, then the biggest parts that take room,
-// biggest first, at most pathsMaxParts.
+// The cache line: the total, then the biggest parts, at most pathsMaxParts.
 func TestCacheSizes(t *testing.T) {
 	root := t.TempDir()
 	var parts []cachePart
@@ -239,7 +235,7 @@ func TestCacheSizes(t *testing.T) {
 	}
 }
 
-// An image is its reference and its ID, short.
+// An image shows its reference and short ID.
 func TestImageText(t *testing.T) {
 	for _, c := range []struct{ ref, id, want string }{
 		{"r", "", "r"},

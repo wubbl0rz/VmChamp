@@ -11,10 +11,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// logs goes by the backend of the machine there, the saved settings' one
-// only without a machine: after setup changed the backend and before the
-// next start, --console of a vm that is still there works, and of a
-// container still there is refused (as status --verbose sees it).
+// logs goes by the existing machine's backend, the saved one only without a
+// machine: after setup changed the backend, --console still works for a vm
+// still there and is refused for a container still there.
 func TestLogsMachineBackend(t *testing.T) {
 	for _, c := range []struct {
 		saved, machine string // machine "": none

@@ -8,8 +8,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
 
-// unattended ls lists vmchamp's machines sorted, each with its scratch
-// flag and dir; --scratch only the scratch ones.
 func TestLsMachines(t *testing.T) {
 	dir := t.TempDir()
 	ms := []engine.Machine{
@@ -41,7 +39,6 @@ func TestLsEngineError(t *testing.T) {
 	}
 }
 
-// ls's where column shows a project in the home with ~.
 func TestLsWhere(t *testing.T) {
 	home := t.TempDir()
 	for dir, want := range map[string]string{

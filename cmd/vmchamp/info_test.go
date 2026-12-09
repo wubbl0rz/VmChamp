@@ -11,10 +11,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// The mounts vmchamp-info shows: /work (project dir, or the clone in
-// the home dir; none for a scratch machine) and the home, by their
-// paths in the machine only: the host's would name the host user and
-// their dirs (VV-5).
+// vmchamp-info shows the mounts (/work: project dir or the clone in the
+// home; none for scratch; and the home) by their in-machine paths only:
+// host paths would reveal the host user and their dirs.
 func TestHostMounts(t *testing.T) {
 	for dir, want := range map[string]string{"/home/max/repos/app": "/work /home/dev", "/srv/app": "/work /home/dev", "": "/home/dev"} {
 		p := &project.Project{Name: "app", User: "dev", Dir: dir}
@@ -26,7 +25,7 @@ func TestHostMounts(t *testing.T) {
 			t.Errorf("%q: got %q, want %q", dir, got, want)
 		}
 	}
-	// Nothing of the host's paths in what Setup records.
+	// No host paths in what Setup records.
 	p := &project.Project{Name: "app", User: "dev", Dir: "/home/max/repos/app"}
 	if s := plan.Setup(plan.Machine{User: "dev", Name: "app", Mounts: hostMounts(p)}); strings.Contains(s, "/home/max") || strings.Contains(s, "repos") {
 		t.Errorf("Setup has host paths:\n%s", s)
@@ -40,9 +39,8 @@ func TestHostMounts(t *testing.T) {
 	}
 }
 
-// What setupOf gives vmchamp-info: the name, the backend, the mode, and
-// the host alias of the machine's own network, only where netd runs it
-// in mode all.
+// setupOf gives vmchamp-info the name, backend, mode, and the machine
+// network's host alias only where netd runs it in mode all.
 func TestSetupOfInfo(t *testing.T) {
 	p := &project.Project{Name: "my_app", User: "dev"}
 	net3, err := netd.ParseNetwork("10.0.3.0/24")
@@ -57,7 +55,7 @@ func TestSetupOfInfo(t *testing.T) {
 	}{
 		{engine.BackendVM, engine.NetAll, net3, plan.InfoKindVM, "10.0.3.254"},
 		{engine.BackendVM, engine.NetAll, netd.Default, plan.InfoKindVM, "10.0.2.254"},
-		// Its network unknown: no alias rather than a wrong one.
+		// Unknown network: no alias rather than a wrong one.
 		{engine.BackendVM, engine.NetAll, netd.Network{}, plan.InfoKindVM, ""},
 		{engine.BackendVM, engine.NetInternet, net3, plan.InfoKindVM, ""},
 		{engine.BackendContainer, engine.NetAll, net3, plan.InfoKindContainer, "10.0.3.254"},
@@ -70,8 +68,8 @@ func TestSetupOfInfo(t *testing.T) {
 			t.Errorf("%s %s %v: %+v", c.backend, c.network, c.net, got)
 		}
 	}
-	// The Linux by its settings name (the default without one), for
-	// vmchamp-info's features available.
+	// The distro by its settings name (the default without one), for
+	// vmchamp-info's available features.
 	m := &engine.Machine{Backend: engine.BackendContainer, Labels: map[string]string{}}
 	if got := setupOf(p, &settings.Settings{Distro: "alma9"}, m, "key", nil); got.Linux != "alma9" {
 		t.Errorf("linux %q", got.Linux)

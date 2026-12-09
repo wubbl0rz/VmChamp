@@ -1,9 +1,8 @@
 package main
 
 // The live part of vmchamp filter groups show for a name group: the
-// addresses the running netd's DNS handed out lately for the group's
-// names (netd's control command names), by include; a wildcard's the
-// names asked for under it. Read only.
+// addresses the running netd's DNS recently handed out for the group's
+// names, by include; for a wildcard, the names asked under it. Read-only.
 
 import (
 	"context"
@@ -21,16 +20,13 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Compact show: at most this many addresses per name and names per
-// wildcard (--verbose: all).
+// Compact show limits (--verbose: all).
 const showAddrs, showNames = 3, 5
 
-// errNoNetd: no machine of the project runs.
 var errNoNetd = errors.New("no machine runs")
 
-// netdNames are the addresses the DNS of the netd of p's running
-// machine handed out lately (netd.QueryNames); errNoNetd if none runs.
-// A var for tests.
+// netdNames are the addresses the running netd's DNS recently handed out
+// (netd.QueryNames); errNoNetd if no machine runs. A var for tests.
 var netdNames = func(ctx context.Context, p *project.Project) ([]netd.NameAddr, int, error) {
 	ctl := netdControl(ctx, p)
 	if ctl == "" {
@@ -41,35 +37,30 @@ var netdNames = func(ctx context.Context, p *project.Project) ([]netd.NameAddr, 
 	return netd.QueryNames(ctx, ctl)
 }
 
-// liveAddr is an address handed out for a name.
 type liveAddr struct {
 	Addr      netip.Addr `json:"address"`
 	Answered  time.Time  `json:"answered"`
 	OpenUntil time.Time  `json:"open_until"`
 }
 
-// liveName is a name of a group with its addresses, the most recently
-// answered first.
+// liveName is a group name with its addresses, most recently answered first.
 type liveName struct {
 	Name  string     `json:"name"`
 	Entry string     `json:"entry"` // the include that takes it
 	Addrs []liveAddr `json:"addresses"`
 }
 
-// groupLive is what the running netd knows of a name group's names.
 type groupLive struct {
 	Running bool   `json:"running"`         // a machine of the project runs
 	Error   string `json:"error,omitempty"` // its netd did not tell (not in filtered, ...): no names
-	// HoldFor: an address stays open for its name this long after the
-	// last answer that had it; names asked for longer ago are gone.
+	// HoldFor: an address stays open for its name this long after the last
+	// answer that had it.
 	HoldFor  int        `json:"hold_for_seconds"`
 	Names    []liveName `json:"names"`
 	NotAsked []string   `json:"not_asked"` // includes (not wildcards) without an answer lately
 	More     int        `json:"more,omitempty"`
 }
 
-// groupLiveOf is what the netd of p's machine knows of the name group g
-// of rs.
 func groupLiveOf(ctx context.Context, p *project.Project, rs *egress.Rules, g egress.Group) *groupLive {
 	as, more, err := netdNames(ctx, p)
 	switch {
@@ -85,8 +76,8 @@ func groupLiveOf(ctx context.Context, p *project.Project, rs *egress.Rules, g eg
 	return liveNames(rs, g, as, more)
 }
 
-// liveNames are the names of as the group g of rs takes (not those it
-// excludes), by include in g's order, then by name.
+// liveNames are the names in as that g takes (not excluded), by include in
+// g's order, then by name.
 func liveNames(rs *egress.Rules, g egress.Group, as []netd.NameAddr, more int) *groupLive {
 	l := &groupLive{Running: true, HoldFor: int(egress.HoldFor / time.Second), Names: []liveName{}, NotAsked: []string{}, More: more}
 	by := map[string]*liveName{}
@@ -125,8 +116,8 @@ func liveNames(rs *egress.Rules, g egress.Group, as []netd.NameAddr, more int) *
 	return l
 }
 
-// writeGroupLive writes l, the live part of filter groups show for the
-// name group of p (users: the rules that use it), as of now.
+// writeGroupLive writes the live part of filter groups show; users are the
+// rules using the group.
 func writeGroupLive(w io.Writer, p *project.Project, l *groupLive, users []egress.Rule, now time.Time, verbose bool) {
 	switch {
 	case !l.Running:

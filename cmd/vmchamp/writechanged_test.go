@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// status --ssh-config rewrote the machine's known_hosts and ssh config
-// each time (e2e status-writes-nothing): the same content is left alone.
+// status --ssh-config must not rewrite known_hosts and the ssh config
+// when their content is unchanged.
 func TestWriteChanged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "m.known_hosts")
 	if err := writeChanged(path, []byte("a\n")); err != nil {

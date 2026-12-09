@@ -15,7 +15,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// fakeMove is a moveEnv's machine and questions.
+// fakeMove fakes a moveEnv's machine and questions.
 type fakeMove struct {
 	m           *engine.Machine
 	err         error
@@ -45,9 +45,8 @@ func (f *fakeMove) env() moveEnv {
 	}
 }
 
-// moveSetup makes, in its own vmchamp dirs, the project app in
-// <tmp>/src/old/app with settings (no name= line: named after its
-// dir), rules, a home and a build log; it returns it and <tmp>/src.
+// moveSetup makes project app in <tmp>/src/old/app with settings (no
+// name=), rules, a home and a build log; it returns it and <tmp>/src.
 func moveSetup(t *testing.T) (*project.Project, string) {
 	t.Helper()
 	ui.SetColor(false)
@@ -67,7 +66,7 @@ func moveSetup(t *testing.T) (*project.Project, string) {
 	return p, src
 }
 
-// keyedThere says which of p's settings, rules, home and build log are there.
+// keyedThere says which of p's settings, rules, home and build log exist.
 func keyedThere(p *project.Project) []string {
 	var out []string
 	for _, f := range []struct {
@@ -83,9 +82,8 @@ func keyedThere(p *project.Project) []string {
 
 var allKeyed = []string{"settings", "rules", "home", "build log"}
 
-// move: the directory to a new path (another name too), its files
-// re-keyed, the machine's name kept, the stopped machine removed after
-// asking.
+// move re-keys the files, keeps the machine name and removes the stopped
+// machine after asking.
 func TestMoveProject(t *testing.T) {
 	p, src := moveSetup(t)
 	newDir := filepath.Join(src, "new/renamed")
@@ -111,7 +109,7 @@ func TestMoveProject(t *testing.T) {
 	if b, _ := os.ReadFile(conf); string(b) != "# vmchamp setup for "+newDir+"; change it with: vmchamp setup\nname = \"app\"\nbackend = \"container\"\n" {
 		t.Errorf("settings:\n%s", b)
 	}
-	// What start then finds there: the same name.
+	// start finds the same name there.
 	if q, _ := withSavedName(project.At(newDir)); q.Name != "app" {
 		t.Errorf("start would name it %s", q.Name)
 	}
@@ -127,8 +125,8 @@ func TestMoveProject(t *testing.T) {
 	}
 }
 
-// After a plain mv: the old dir gone, the new one there; only vmchamp's
-// files follow. Without a machine nothing is asked.
+// After a plain mv only vmchamp's files are re-keyed; without a machine
+// nothing is asked.
 func TestMoveRekeyOnly(t *testing.T) {
 	p, src := moveSetup(t)
 	newDir := filepath.Join(src, "app")
@@ -211,7 +209,7 @@ func TestMoveRefusals(t *testing.T) {
 			}
 		})
 	}
-	// No: nothing moved, said so.
+	// Declined: nothing moved.
 	p, src := moveSetup(t)
 	f := &fakeMove{m: &engine.Machine{State: "exited"}, interactive: true}
 	if to, err := moveProject(context.Background(), f.env(), p, filepath.Join(src, "new"), false); to != nil || err != nil || f.out.String() != "nothing moved\n" {
@@ -220,14 +218,13 @@ func TestMoveRefusals(t *testing.T) {
 	if !exists(p.Dir) || !slices.Equal(keyedThere(p), allKeyed) {
 		t.Error("declined, but moved")
 	}
-	// A scratch machine has no directory.
 	if _, err := moveProject(context.Background(), f.env(), project.Scratch("tmp"), src, false); err == nil {
 		t.Error("moved a scratch machine")
 	}
 }
 
-// moveSource finds a project by the name its settings save, also when
-// its directory is gone (what move --relink takes over), or by its directory.
+// moveSource finds a project by saved name, even with its directory gone
+// (for move --relink), or by directory.
 func TestMoveSource(t *testing.T) {
 	p, src := moveSetup(t)
 	os.Rename(p.Dir, filepath.Join(src, "app"))

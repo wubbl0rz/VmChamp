@@ -13,8 +13,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// F6: rm --yes (-y) removes without asking, also without a terminal,
-// where rm alone refuses, naming --yes.
+// rm --yes (-y) removes without asking, also without a terminal, where rm
+// alone refuses naming --yes.
 func TestRmYes(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
@@ -22,7 +22,7 @@ func TestRmYes(t *testing.T) {
 	p := project.Scratch("rmyes")
 	saveAs(t, p)
 	path, _ := p.SettingsFile()
-	// confirmRm: the answer yes, the home too.
+	// confirmRm: yes, and the home goes too.
 	task := ui.NewTask("x", time.Now())
 	home, _ := p.HomeDir()
 	if err := os.MkdirAll(home, 0o755); err != nil {
@@ -33,7 +33,7 @@ func TestRmYes(t *testing.T) {
 	}
 	task.Stop()
 
-	// Without a terminal (stdin not one): refused, nothing removed.
+	// No terminal: refused, nothing removed.
 	_, errOut, code := runMain(t, "rm", "rmyes")
 	if code == 0 || !strings.Contains(errOut, "rm would ask: ") || !strings.Contains(errOut, "pass --yes") {
 		t.Errorf("rm without a terminal: %d %q", code, errOut)
