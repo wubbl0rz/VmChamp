@@ -142,12 +142,13 @@ func forkCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	total := src.bytes()
+	dir := ui.Clean(r.Dir) // the target's text: no escapes
 	line := "forked " + p.Name + " to " + host
-	if r.Dir != "" {
-		line += ":" + r.Dir
+	if dir != "" {
+		line += ":" + dir
 	}
 	fmt.Println(line + ui.Aside(ui.Bytes(total)+" in "+ui.Dur(time.Since(start))))
-	startCmd := "vmchamp start " + shellWord(r.Dir)
+	startCmd := "vmchamp start " + shellWord(dir)
 	if src.m.Scratch {
 		startCmd = "vmchamp scratch " + shellWord(p.Name)
 	}
@@ -178,7 +179,7 @@ func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src
 	r, err := fork.Send(in, out, src.m, host, src.trees, func(r fork.Reply) {
 		task = ui.NewTask(p.Name, start)
 		for _, n := range r.Notes {
-			task.Print(func(w io.Writer) { fmt.Fprintln(w, ui.Dim(host+": "+n)) })
+			task.Print(func(w io.Writer) { fmt.Fprintln(w, forkNote(host, n)) })
 		}
 		if len(src.m.Parts) > 0 {
 			task.Phase("sending")
@@ -204,6 +205,12 @@ func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src
 	return r, nil
 }
 
+// forkNote is a note n from the target on host, as printed: cleaned of
+// escapes and control characters, which the target could send.
+func forkNote(host, n string) string {
+	return ui.Dim(host + ": " + ui.Clean(n))
+}
+
 // forkStopped refuses a running machine m: the home and directory must not
 // change while they are sent. An engine that does not answer runs no
 // container of p, so that is only a warning.
@@ -222,10 +229,10 @@ func forkStopped(w io.Writer, p *project.Project, m *engine.Machine, err error) 
 func forkError(err, werr error, host, vmchamp string) error {
 	var re *fork.RemoteError
 	switch {
-	case errors.As(err, &re) && re.Fix != "":
-		return fmt.Errorf("%s: %s", re.Msg, re.Fix+" · on "+host)
+	case errors.As(err, &re) && re.Fix != "": // the target's text: no escapes
+		return fmt.Errorf("%s: %s", ui.Clean(re.Msg), ui.Clean(re.Fix)+" · on "+host)
 	case errors.As(err, &re):
-		return errors.New(re.Msg)
+		return errors.New(ui.Clean(re.Msg))
 	case errors.Is(err, fork.ErrNoReceiver):
 		why := "the connection failed"
 		var xe *exec.ExitError
