@@ -15,16 +15,25 @@ import (
 // init lists the keys on setup's help page.
 func init() {
 	p := pages["setup"]
-	var lines []string
-	line := " "
-	for _, k := range settings.SetupKeys() {
-		if len(line)+1+len(k) > 72 {
-			lines, line = append(lines, line), " "
-		}
-		line += " " + k
-	}
-	p.extra = [2]string{"KEYS:", strings.Join(append(lines, line), "\n")}
+	p.extra = [2]string{"KEYS:", keyLines("  ", 72)}
 	pages["setup"] = p
+}
+
+// keyLines are setup's keys, each line indent and keys, at most width
+// columns.
+func keyLines(indent string, width int) string {
+	var lines []string
+	line := indent
+	for _, k := range settings.SetupKeys() {
+		if line != indent && len(line)+1+len(k) > width {
+			lines, line = append(lines, line), indent
+		}
+		if line != indent {
+			line += " "
+		}
+		line += k
+	}
+	return strings.Join(append(lines, line), "\n")
 }
 
 var pairRe = regexp.MustCompile(`^[a-z_]+=`)
@@ -48,7 +57,7 @@ func checkPairs(pairs []string) {
 	for _, a := range pairs {
 		k, _, _ := strings.Cut(a, "=")
 		if !slices.Contains(settings.SetupKeys(), k) {
-			commandError("setup", "unknown key %q: the keys are %s", k, strings.Join(settings.SetupKeys(), ", "))
+			commandError("setup", "unknown key %q; the keys are:\n%s", k, keyLines("    ", 60)) // fits a narrow terminal too
 		}
 		if slices.Contains(seen, k) {
 			commandError("setup", "%s is given twice", k)

@@ -134,7 +134,7 @@ func TestSet(t *testing.T) {
 		{"cpus", "0", `cpus: "0" is not a number of CPUs`},
 		{"cpus", "9", "cpus: 9 CPUs are more than the host has (at most 8)"},
 		{"memory", "lots", `memory: "lots" is not an amount of memory`},
-		{"disk", "5", `disk: "5" is not a disk size`},
+		{"disk", "5", `disk: "5" is not a disk size (10 to 2048 GiB)`},
 		{"network", "wifi", `network: "wifi" is not a network: all, internet, filtered, closed`},
 		{"backend", "qemu", `backend: "qemu" is not a backend: vm or container`},
 		{"features", "nope", "features: no feature nope (there are: docker, mise)"},

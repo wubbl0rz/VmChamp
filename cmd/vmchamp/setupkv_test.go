@@ -77,7 +77,7 @@ func TestSetupPairsRefused(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"setup", "cores=4"}, `unknown key "cores": the keys are name, distro, backend, cpus, memory, disk, nested, balloon, network, features, ssh_agent, clone, sudo, clipboard, notify, git_name, git_email`},
+		{[]string{"setup", "cores=4"}, "unknown key \"cores\"; the keys are:\n    name distro backend cpus memory disk nested balloon\n    network features"},
 		{[]string{"setup", "clone_id=0123abcd"}, `unknown key "clone_id"`},
 		{[]string{"setup", "cpus=2", "cpus=4"}, "cpus is given twice"},
 	} {

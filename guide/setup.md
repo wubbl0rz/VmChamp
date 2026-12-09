@@ -28,7 +28,21 @@ setup shows one form and saves the answers in the project's settings file on
 the host (`~/.config/vmchamp/projects/`), never in the project. It needs a
 terminal; without a form (stdout not a terminal) it asks line by line and
 leaves the advanced settings as they were. Timezone and locale are always the
-host's. Without a machine yet, it offers to start one.
+host's. Once saved, it says so and names the file; without a machine yet, it
+then offers to start one (no keeps the settings).
+
+### The form
+
+↑↓ choose a setting, ←→ (or space) change it, or type a value. A grey note
+beside each value says what it means (`medium` · 4 CPUs, 8 GiB) and follows it
+as it changes; the line below the settings says what the chosen one is for.
+The arrows beside a value show which way it can go: none to the right at the
+last value, none to the left at the first. Enter saves; Esc (or Ctrl+C)
+cancels, nothing is saved, the exit code is 130. → opens advanced and the
+features list, Enter or Esc goes back. In the features list, typing sets the
+whole list at once (`docker mise`, `none`) on a line of its own: Enter takes
+it, Esc drops it. A feature that cannot be on (as `docker` with sudo no) is
+greyed out; ←→ on it shows why.
 
 ### KEY=VALUE
 
@@ -55,12 +69,12 @@ show.
 | setting | meaning |
 |---|---|
 | `name` | machine name (ssh host NAME.vmchamp); default: the directory's name. Unique; fixed once the machine exists |
-| `backend` | `vm` (a VM of its own) or `container` (on the host's engine) |
-| `engine` | container only: which engine, of those that answer here |
+| `backend` | `vm`: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; `container`: a container of the host's engine (Docker or Podman), for hosts without VMs; it shares the host's kernel |
+| `engine` | container only: which engine, of those that answer here; another one makes the machine anew there. The form's help line says why an engine is not offered |
 | `linux` | the Linux and its version |
-| `size` | vm only: `small` (2 CPUs, 4 GiB), `medium` (4, 8 GiB; default), `large` (8, 16 GiB), `max` |
-| `network` | `all`, `internet`, `filtered` or `closed`; see [network](network.md) |
-| `sudo` | sudo without a password; default yes |
+| `size` | vm only: `small` (2 CPUs, 4 GiB), `medium` (4, 8 GiB; default), `large` (8, 16 GiB), `max`. The steps depend on the host: only those that fit it are offered (no `large` on a small host), `max` always |
+| `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. See [network](network.md) |
+| `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
 | `features` | software to install; see [features](features.md) |
 
 Under advanced (→ opens it):
@@ -68,13 +82,13 @@ Under advanced (→ opens it):
 | setting | meaning |
 |---|---|
 | `cpus`, `memory` | vm only: a custom size |
-| `disk` | vm only: 10 to 2048 GiB, default 100; the host holds only what is written |
+| `disk` | vm only: 10 to 2048 GiB, default 100, for the image, packages and Docker's data; the host holds only what is written. A disk only grows: a smaller one is a new machine |
 | `git` | take over the host's git identity; default yes |
 | `ssh_agent` | forward the host's ssh agent; default no |
 | `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm` |
 | `clone` | `/work` is a git repo of the machine's own (below) |
-| `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused |
-| `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host; `no`: nothing; applies at once |
+| `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused; applies at once |
+| `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host's desktop, or in your ssh terminal; `no`: nothing; applies at once |
 
 `max` is all host CPUs but one and 2/3 of its memory. Containers have no size,
 disk or nested. `balloon = false` in the settings file turns off returning
