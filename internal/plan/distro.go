@@ -137,6 +137,17 @@ var (
 	Ubuntu22 = ubuntu("ubuntu22", "Ubuntu 22.04 LTS (jammy)", "docker.io/library/ubuntu:22.04", true, false)
 )
 
+// aptDockerClean is apt config of the Debian and Ubuntu images (no
+// package's file): it turns off apt's package cache and deletes it after
+// every dpkg run and apt update. Bash completes package names (apt install
+// <TAB>) only from that cache (apt-cache --no-generate), so it goes.
+const aptDockerClean = "/etc/apt/apt.conf.d/docker-clean"
+
+// aptCleanUp ends an apt step: the downloaded packages go, the package
+// cache is made again (apt-get clean deletes it too). It keeps both
+// caches: without the source cache apt writes no package cache.
+const aptCleanUp = "apt-get clean && apt-cache gencaches >/dev/null"
+
 // apt makes a Distro of the Debian family; noFastfetch: it has none.
 func apt(name, title, from string, noFastfetch bool) *Distro {
 	return &Distro{
@@ -154,10 +165,10 @@ func apt(name, title, from string, noFastfetch bool) *Distro {
 			"xauth",
 		},
 		install: func(pkgs []string) string {
-			return phaseMark("apt update") + " && " + aptGet + " update" +
+			return phaseMark("apt update") + " && rm -f " + aptDockerClean + " && " + aptGet + " update" +
 				" && " + phaseMark("install") + " && " + aptGet + " install -y --no-install-recommends " + strings.Join(pkgs, " ") +
 				// apt's lists stay (user F55): apt search/install work at once.
-				" && " + phaseMark("clean up") + " && apt-get clean"
+				" && " + phaseMark("clean up") + " && " + aptCleanUp
 		},
 		sysBashrc: "/etc/bash.bashrc",
 		pkgHook:   hookDpkg,
