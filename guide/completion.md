@@ -30,11 +30,11 @@ nothing more. A new shell loads it.
 |---|---|
 | bash | `~/.local/share/bash-completion/completions/vmchamp` (needs bash-completion) |
 | fish | `~/.config/fish/completions/vmchamp.fish` |
-| zsh | `_vmchamp` in a directory of your `fpath` if you run compinit, else lines at the end of `~/.zshrc` |
+| zsh | `_vmchamp` in a directory of your `fpath` if you run compinit, else `~/.local/share/vmchamp/completion.zsh` and one line at the end of `~/.zshrc` that sources it |
 
 It honours `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `ZDOTDIR`, never replaces a
-file it did not install, and prints the lines instead for a `.zshrc` that is a
-symlink. With `compinit -C`, run `rm ~/.zcompdump` once.
+file it did not install, and prints the line instead for a `.zshrc` that is a
+symlink (dotfiles). With `compinit -C`, run `rm ~/.zcompdump` once.
 `--uninstall` removes what `--install` added; `vmchamp self uninstall` does too.
 
 By hand:
