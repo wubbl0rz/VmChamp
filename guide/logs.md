@@ -24,6 +24,7 @@ Options:
   -h, --help       show this help
 
 Examples:
+  vmchamp logs -f
   vmchamp logs --console --raw | less -R
 ```
 

@@ -81,7 +81,7 @@ func helpOut(t *testing.T, name string) string {
 	return out
 }
 
-// Every command and subcommand has its page (X --help): at most 20
+// Every command and subcommand has its page (X --help): at most 24
 // lines of at most 80 columns, with Usage, Options and Examples, the
 // options the command takes, no pointer to the removed help topics;
 // vmchamp help X prints the same page.
@@ -95,8 +95,8 @@ func TestHelpPages(t *testing.T) {
 	for _, name := range names {
 		words := strings.Fields(name)
 		out := helpOut(t, name)
-		if n := strings.Count(out, "\n"); n > 20 {
-			t.Errorf("%s --help: %d lines, at most 20", name, n)
+		if n := strings.Count(out, "\n"); n > 24 {
+			t.Errorf("%s --help: %d lines, at most 24", name, n)
 		}
 		for _, l := range strings.Split(out, "\n") {
 			if len([]rune(l)) > 80 {

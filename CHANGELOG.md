@@ -80,7 +80,7 @@ section after the version it tags).
   [Y]` now prints the same as `vmchamp X [Y] --help`; `vmchamp --help`
   links the guide. Every `--help` is shorter and uses one style: imperative
   descriptions, one-line options, UPPERCASE placeholders, 1–3 examples,
-  at most 20 lines. `filter add --help` shows the rule syntax. New feature
+  at most 24 lines. `filter add --help` shows the rule syntax. New feature
   files link guide/features.md.
 - **`vmchamp apparmor-profile` is gone**: where AppArmor blocks virtiofsd
   (Ubuntu 23.10 and later), `vmchamp start` and `vmchamp self status`

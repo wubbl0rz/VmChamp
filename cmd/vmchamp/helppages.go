@@ -320,6 +320,7 @@ settings, homes and ssh files. Show what goes and ask first.`,
 			{"--raw", "print the log unchanged, with escape codes"},
 		},
 		examples: []string{
+			"vmchamp logs -f",
 			"vmchamp logs --console --raw | less -R",
 		},
 	},
