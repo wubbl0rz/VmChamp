@@ -139,6 +139,7 @@ var cacheSuffixes = []struct{ ext, what string }{
 	{".rules", "network rules"},      // in the settings dir, next to the settings
 	{".blocked", "record of blocks"}, // there too
 	{".timed", "timed rules"},        // there too
+	{".sshfs.json", "record of sshfs mounts"},
 }
 
 // projectKeyRe is a project key (project.Project.Key): name, dash, 8 hex digits.

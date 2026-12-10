@@ -33,7 +33,7 @@ var docs = []doc{
 	{"setup", "ask the project settings again"},
 	{"features", "list features; make, edit, remove and test your own"},
 	{"filter", "show or change the network rules of mode filtered"},
-	{"mounts", "list or change the host dirs a machine sees, read-only"},
+	{"mounts", "host dirs in the machine, machine dirs on the host (sshfs)"},
 	{"skill", "print the skill that teaches AI agents to use vmchamp"},
 	{"completion", "install or print shell completion (bash, zsh or fish)"},
 }

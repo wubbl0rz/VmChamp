@@ -8,6 +8,13 @@ section after the version it tags).
 
 ### New
 
+- **`vmchamp mounts open` and `close`**: a directory of a running machine
+  on the host with the host's sshfs (`vmchamp mounts open ~/src
+  ~/mnt/src`), over vmchamp's own ssh entry. The machine serves the
+  files, so it is mounted with `transform_symlinks`, `nosuid`, `nodev`
+  and `idmap=user`. `vmchamp mounts` lists both ways ("into the machine",
+  "from the machine"), `status` shows the open ones, `stop` and `rm`
+  close them first (a busy one lazily).
 - **USB devices in a machine** (setting `devices`): `vmchamp setup` lists
   the host's USB devices to search and pick; the machine gets them raw
   (`/dev/bus/usb`, libusb), live, also after a replug. vm: a USB

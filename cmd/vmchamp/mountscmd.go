@@ -29,11 +29,13 @@ import (
 // loadConfig read them.
 var globalMounts []mounts.Entry
 
-var mountsCommands = []string{"add", "rm"}
+var mountsCommands = []string{"add", "rm", "open", "close"}
 
 var mountsSubDescs = map[string]string{
-	"add": "mount host dirs in the machine, read-only unless --rw",
-	"rm":  "take dirs off the mounts",
+	"add":   "mount host dirs in the machine, read-only unless --rw",
+	"rm":    "take dirs off the mounts",
+	"open":  "mount a dir of the machine on the host (sshfs)",
+	"close": "unmount a dir open mounted",
 }
 
 type mountsOpts struct {
@@ -52,8 +54,9 @@ func mountsFlags() (*flag.FlagSet, mountsOpts) {
 	return fl, o
 }
 
-// mountsCmd is vmchamp mounts [-m NAME|DIR | --global] or
-// mounts add|rm [-m NAME|DIR | --global] [--rw] DIR...
+// mountsCmd is vmchamp mounts [-m NAME|DIR | --global],
+// mounts add|rm [-m NAME|DIR | --global] [--rw] DIR...,
+// mounts open [-m NAME|DIR] MACHINE_PATH HOST_DIR or mounts close HOST_DIR.
 func mountsCmd(ctx context.Context, args []string) error {
 	fl, o := mountsFlags()
 	pos := parseInterspersed(fl, args)
@@ -61,8 +64,20 @@ func mountsCmd(ctx context.Context, args []string) error {
 	if len(pos) > 0 {
 		sub, pos = pos[0], pos[1:]
 		if !slices.Contains(mountsCommands, sub) {
-			commandError(fl.Name(), "unknown %q: add or rm, or none to list them", sub)
+			commandError(fl.Name(), "unknown %q: add, rm, open or close, or none to list them", sub)
 		}
+	}
+	switch sub {
+	case "open":
+		return mountsOpen(ctx, o, pos)
+	case "close":
+		if *o.machine != "" || *o.global || *o.rw || *o.yes {
+			commandError("mounts close", "close takes HOST_DIR alone: the dir names the mount")
+		}
+		if len(pos) != 1 {
+			commandError("mounts close", "which dir? As in: vmchamp mounts close ~/mnt/src")
+		}
+		return closeSSHFSDir(os.Stdout, pos[0])
 	}
 	switch {
 	case *o.global && *o.machine != "":
@@ -107,7 +122,13 @@ func mountsCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	if sub == "" {
-		return listMounts(os.Stdout, p, s)
+		fmt.Fprintln(os.Stdout, ui.Bold("into the machine"))
+		if err := listMounts(&indented{w: os.Stdout}, p, s); err != nil {
+			return err
+		}
+		ui.Section(os.Stdout, "from the machine")
+		listSSHFS(os.Stdout, sshfsOf(p))
+		return nil
 	}
 	if s == nil {
 		return fmt.Errorf("%s has no settings yet: %s first", p.Name, ui.Cyan(setupCommand(p)))
@@ -128,6 +149,53 @@ func mountsCmd(ctx context.Context, args []string) error {
 	m, _ := ownVM(ctx, p, io.Discard)
 	fmt.Fprintf(os.Stdout, "%s %s %s\n", mountsApply(m, s.Backend), ui.Dim("·"), ui.Cyan(appliesBy(m, []string{"mounts"}, resize{}, hereOpt(p))))
 	return nil
+}
+
+// mountsOpen is mounts open [-m NAME|DIR] MACHINE_PATH HOST_DIR.
+func mountsOpen(ctx context.Context, o mountsOpts, pos []string) error {
+	if *o.global || *o.rw || *o.yes {
+		commandError("mounts open", "open takes -m alone")
+	}
+	if len(pos) != 2 {
+		commandError("mounts open", "a machine path and a host dir, as in: vmchamp mounts open ~/src ~/mnt/src")
+	}
+	p, err := target(ctx, *o.machine)
+	if err != nil {
+		return err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	m, err := ownVM(ctx, p, io.Discard)
+	if err != nil {
+		return err
+	}
+	return openSSHFS(os.Stdout, sshfsOpenReq{p: p, m: m, conf: sshConfigPath(home, p.Name), machine: pos[0], host: pos[1]})
+}
+
+// indented writes each line to w indented 2.
+type indented struct {
+	w   io.Writer
+	mid bool // within a line
+}
+
+func (in *indented) Write(b []byte) (int, error) {
+	for _, line := range strings.SplitAfter(string(b), "\n") {
+		if line == "" {
+			continue
+		}
+		if !in.mid {
+			if _, err := io.WriteString(in.w, "  "); err != nil {
+				return 0, err
+			}
+		}
+		if _, err := io.WriteString(in.w, line); err != nil {
+			return 0, err
+		}
+		in.mid = !strings.HasSuffix(line, "\n")
+	}
+	return len(b), nil
 }
 
 // entryPath is the argument a as an entry's path: a dir under home as
@@ -407,11 +475,13 @@ func mountsComplete(ctx context.Context, w io.Writer, words []string) {
 		sub = pos[0]
 	}
 	if strings.HasPrefix(cur, "-") {
-		cs = append(cs, cand{"--global", "every machine's mounts, not the project's"})
+		if sub != "open" && sub != "close" {
+			cs = append(cs, cand{"--global", "every machine's mounts, not the project's"})
+		}
 		if sub == "add" {
 			cs = append(cs, cand{"--rw", "the machine may write in it (asks first)"}, cand{"--yes", "--rw: do not ask"})
 		}
-		if !global {
+		if !global && sub != "close" {
 			cs = append(cs, machineOptCand)
 		}
 		cs = append(cs, cand{"--help", "show help"})
@@ -426,6 +496,17 @@ func mountsComplete(ctx context.Context, w io.Writer, words []string) {
 		}
 	case "add":
 		cs = pathCands(compDirs)
+	case "open":
+		// The machine path is the machine's: nothing to offer.
+		if len(pos) == 2 {
+			cs = pathCands(compDirs)
+		}
+	case "close":
+		if len(pos) == 1 {
+			for _, o := range allSSHFS() {
+				cs = append(cs, cand{tildePath(o.Host), "← " + o.Machine})
+			}
+		}
 	case "rm":
 		have, _ := mounts.ParseList(currentConfig("mounts"))
 		if !global {
