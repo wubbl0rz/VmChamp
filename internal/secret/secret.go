@@ -1,6 +1,8 @@
 // Package secret is the host side of vmchamp-secret: a project's list of
-// host files, each by a NAME with a comment, that a machine may ask to read
-// (the bridge asks the user first). The list lives in its own file beside
+// secrets, each by a NAME with a comment, that a machine may ask for (the
+// bridge asks the user first). A secret comes from a host file, the
+// desktop's keyring (the Secret Service), rbw, or a command of the user's
+// (source.go): it is read only after the yes. The list lives in its own file beside
 // the project's settings (project.SecretsFile), never in the project dir or
 // the machine's home: both are writable from inside the machine.
 //
@@ -25,7 +27,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 )
 
-// MaxSecret is the most bytes a listed file may have.
+// MaxSecret is the most bytes a secret may have.
 const MaxSecret = 64 << 10
 
 // MaxEntries is the most names a project lists.
@@ -37,11 +39,14 @@ const MaxName, MaxComment = 32, 80
 // MaxPath is the longest path a list holds, in bytes.
 const MaxPath = 4096
 
-// Entry is one listed file.
+// Entry is one listed secret. Exactly one of Path, From and Cmd says
+// where it comes from (Kind).
 type Entry struct {
-	Name    string // ValidName
-	Path    string // as the user gave it: absolute, or under ~ (Expand)
-	Comment string // CheckComment; the machine sees it
+	Name    string   // ValidName
+	Path    string   // a file as the user gave it: absolute, or under ~ (Expand)
+	From    string   // a reference (CheckFrom): keyring:ATTR=VALUE,… or rbw:NAME[#FIELD]
+	Cmd     []string // a command of the user's (CheckCmd): the program and its arguments
+	Comment string   // CheckComment; the machine sees it
 }
 
 // ValidName tells whether n may name a file: [a-z0-9][a-z0-9._-]{0,31}. It
@@ -118,7 +123,25 @@ func (e Entry) Check() error {
 	if !ValidName(e.Name) {
 		return fmt.Errorf("%q: %s", e.Name, NameRule)
 	}
-	if err := CheckPathText(e.Path); err != nil {
+	n := 0
+	for _, set := range []bool{e.Path != "", e.From != "", e.Cmd != nil} {
+		if set {
+			n++
+		}
+	}
+	if n != 1 {
+		return fmt.Errorf("%s: give one of a path, a reference (from) or a command (cmd)", e.Name)
+	}
+	var err error
+	switch e.Kind() {
+	case KindFile:
+		err = CheckPathText(e.Path)
+	case KindCmd:
+		err = CheckCmd(e.Cmd)
+	default:
+		err = CheckFrom(e.From)
+	}
+	if err != nil {
 		return fmt.Errorf("%s: %w", e.Name, err)
 	}
 	if err := CheckComment(e.Comment); err != nil {
@@ -129,8 +152,10 @@ func (e Entry) Check() error {
 
 // fileEntry is an entry as the file holds it, under [NAME].
 type fileEntry struct {
-	Path    string `toml:"path"`
-	Comment string `toml:"comment"`
+	Path    string   `toml:"path"`
+	From    string   `toml:"from"`
+	Cmd     []string `toml:"cmd"`
+	Comment string   `toml:"comment"`
 }
 
 // Parse reads a list as Format writes it, strictly: unknown keys, bad
@@ -148,7 +173,7 @@ func Parse(b []byte) ([]Entry, error) {
 	}
 	var es []Entry
 	for n, f := range m {
-		e := Entry{Name: n, Path: f.Path, Comment: f.Comment}
+		e := Entry{Name: n, Path: f.Path, From: f.From, Cmd: f.Cmd, Comment: f.Comment}
 		if err := e.Check(); err != nil {
 			return nil, err
 		}
@@ -159,7 +184,7 @@ func Parse(b []byte) ([]Entry, error) {
 }
 
 // header starts the file.
-const header = "# vmchamp secrets of a project: files a machine may ask to read, by name.\n# Change them with: vmchamp secret add|rm. The machine sees names and comments.\n"
+const header = "# vmchamp secrets of a project: what a machine may ask for, by name.\n# Change them with: vmchamp secret add|rm. The machine sees names and comments.\n"
 
 // Format is the file of es, sorted by name.
 func Format(es []Entry) []byte {
@@ -172,7 +197,19 @@ func Format(es []Entry) []byte {
 		if strings.Contains(key, ".") {
 			key = tomlString(key)
 		}
-		fmt.Fprintf(&b, "\n[%s]\npath = %s\n", key, tomlString(e.Path))
+		fmt.Fprintf(&b, "\n[%s]\n", key)
+		switch e.Kind() {
+		case KindFile:
+			fmt.Fprintf(&b, "path = %s\n", tomlString(e.Path))
+		case KindCmd:
+			q := make([]string, len(e.Cmd))
+			for i, a := range e.Cmd {
+				q[i] = tomlString(a)
+			}
+			fmt.Fprintf(&b, "cmd = [%s]\n", strings.Join(q, ", "))
+		default:
+			fmt.Fprintf(&b, "from = %s\n", tomlString(e.From))
+		}
 		if e.Comment != "" {
 			fmt.Fprintf(&b, "comment = %s\n", tomlString(e.Comment))
 		}

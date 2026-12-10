@@ -50,6 +50,11 @@ The shell that `vmchamp start` opens in a machine gets `VMCHAMP_THEME`
 (`dark` or `light`, the host's): the prompt's and `vmchamp-info`'s colors.
 The machine remembers it for a later plain `ssh NAME.vmchamp`.
 
+A command that prints a secret (`vmchamp secret add NAME --cmd -- …`) runs
+on the host and gets `VMCHAMP_SECRET` (the NAME asked for),
+`VMCHAMP_PROJECT` (the machine's name) and `VMCHAMP_PROJECT_DIR` (the
+project directory): see [secret](secret.md#where-a-secret-comes-from).
+
 ## For development
 
 Not needed for normal use: these replace parts of vmchamp, for working on

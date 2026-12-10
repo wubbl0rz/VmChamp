@@ -304,6 +304,13 @@ func SecretAsking(id string, ways []string) string {
 	return Prefix + "done " + id + " asking " + strings.Join(ways, ",") + "\n"
 }
 
+// SecretReading is the line that tells secret request id the host reads
+// now from a manager or a command, which may ask the user to unlock
+// first: the machine waits up to secret.ReadWait more.
+func SecretReading(id string) string {
+	return Prefix + "done " + id + " reading\n"
+}
+
 // SecretGiven is the line that tells secret request id the content waits
 // in its file (vmchamp-open --secret-put put it there).
 func SecretGiven(id string) string {

@@ -314,7 +314,7 @@ func ownFlags(name string) *flag.FlagSet {
 		fl, _ := featuresFlags()
 		return fl
 	case "secret":
-		fl, _, _ := secretFlags()
+		fl, _, _, _ := secretFlags()
 		return fl
 	case "mounts":
 		fl, _ := mountsFlags()
