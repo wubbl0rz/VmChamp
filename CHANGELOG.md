@@ -138,6 +138,24 @@ section after the version it tags).
 
 ### Changed
 
+- **The network mode changes only in `vmchamp setup`**: `vmchamp network`
+  is gone, with `network --for`. `vmchamp setup network=MODE` (or the
+  form's row) saves it, and a running machine switches at once where it
+  can, as before. New: `internet (until stop)` and `all (until stop)` in
+  the form, `vmchamp setup network=internet-until-stop` or
+  `all-until-stop`, switch a running machine only until it stops; the
+  setting stays, so the next start has it again. `vmchamp status` shows
+  `network internet (until stop, then filtered)`, `vmchamp unattended
+  status` the field `network_until_stop` (`network_timed` is gone); in
+  the machine the prompt shows `(internet until stop)` and `vmchamp-info`
+  the mode after. Machines are replaced once.
+- **`vmchamp filter` is for the rules only**: the filter view shows the
+  network mode at the top but no longer switches it (key `m` is gone);
+  outside `filtered` it says the rules apply only there (`vmchamp setup
+  network=filtered`).
+- **`vmchamp filter add --for` (timed rules) is gone**, with `filter rm
+  tN`, the timed section of `vmchamp filter` and the filter view, and the
+  `timed` field of `vmchamp unattended filter`.
 - **`apt search` and `apt install` work at once** in a new Debian or
   Ubuntu machine: apt's package lists stay in the base (about 20 MB on
   Debian) instead of being removed; bases are built anew every 7 days, so
@@ -156,7 +174,7 @@ section after the version it tags).
   are gone.
 - **The machine goes with `-m NAME|DIR`** (`--machine`): every command that
   works on a machine (start, scratch, stop, pull, rm, move, status, logs,
-  setup, features add/rm, network, filter, fork and the unattended
+  setup, features add/rm, filter, fork and the unattended
   ones) takes it only so, anywhere among the options; without it, the
   current directory's project. `rm` takes `-m` more than once. Other words
   never name the machine: `vmchamp start app` is refused with
@@ -246,8 +264,7 @@ section after the version it tags).
 - A new git hook or config a running machine writes is no longer taken
   as told when the bridge's notice did not reach you (over the rate
   limit): the next start or stop warns of it.
-- A popup in the filter view (the mode picker, its result, the save
-  question) no longer lies with its edge on a line of the view's frame:
+- A popup in the filter view (the save question) no longer lies with its edge on a line of the view's frame:
   it stays centred and gets an empty line or two above its keys.
 - Tab on a path (`vmchamp setup ~/…`, `move NAME ~/…`, `mounts add ~/…`)
   is left to the shell: zsh no longer inserts `\~`, and names
@@ -488,9 +505,6 @@ section after the version it tags).
 - **`vmchamp self config KEY=VALUE...`** replaces `self config KEY VALUE`
   and sets several keys at once (none if one value is bad); `KEY` alone
   still prints one. The completion offers `KEY=` and the values.
-- **`vmchamp filter add --for` (timed rules) is gone**, with `filter rm
-  tN`, the timed section of `vmchamp filter` and the filter view, and the
-  `timed` field of `vmchamp unattended filter`.
 - **The long help pages moved to the guide on GitHub**: `vmchamp help
   TOPIC` and its pager pages are gone. The reference (feature TOML keys,
   filter rule syntax, network modes, settings, JSON fields, file paths)

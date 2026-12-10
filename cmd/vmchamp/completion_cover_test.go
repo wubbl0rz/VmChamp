@@ -178,9 +178,6 @@ func TestCompletionCoversCLI(t *testing.T) {
 			t.Errorf("features --%s: of no subcommand (featuresFlagNames)", f.Name)
 		}
 	})
-	if c := findComp(t, cmds, "network"); !slices.Equal(c.args, networkModes) {
-		t.Errorf("network: args %q", c.args)
-	}
 	if c := findComp(t, cmds, "completion"); len(c.args) != len(compShells) {
 		t.Errorf("completion: args %q", c.args)
 	}

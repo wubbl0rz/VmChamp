@@ -9,7 +9,8 @@ Usage: vmchamp setup [-m NAME|DIR] [KEY=VALUE...]
 
 Ask the project settings again, with the saved ones as defaults. With
 KEY=VALUE, set those keys without asking; network= switches a running
-machine at once. The next start applies the rest.
+machine at once, network=internet-until-stop only until it stops (the
+setting stays). The next start applies the rest.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features
@@ -22,8 +23,8 @@ Options:
 
 Examples:
   vmchamp setup
-  vmchamp setup cpus=4 memory=8G
   vmchamp setup -m myapp network=filtered features=docker,mise
+  vmchamp setup network=internet-until-stop
 ```
 
 setup shows one form and saves the answers in the project's settings file on

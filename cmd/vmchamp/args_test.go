@@ -37,8 +37,6 @@ func TestParseInterspersed(t *testing.T) {
 // exit 2; after -- it is a positional.
 func TestParseInterspersedUnknown(t *testing.T) {
 	for _, args := range [][]string{
-		{"network", "--bogus"},
-		{"network", "internet", "--bogus"},
 		{"features", "test", "x", "--bogus"},
 		// Every command, e.g. logs app --follow as completion offers it.
 		{"logs", "x", "--bogus"},

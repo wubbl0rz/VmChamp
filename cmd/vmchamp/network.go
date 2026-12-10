@@ -22,15 +22,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-var networkModes = []string{engine.NetAll, engine.NetClosed, engine.NetFiltered, engine.NetInternet}
-
-var networkModeDescs = map[string]string{
-	engine.NetAll:      "the internet, the LAN and the host",
-	engine.NetClosed:   "no network (applies at the next start)",
-	engine.NetFiltered: "only what the network rules allow",
-	engine.NetInternet: "the internet, not the LAN or the host",
-}
-
 // netOut is where a network switch reports; quiet drops the spinner and
 // phases (tests).
 type netOut struct {

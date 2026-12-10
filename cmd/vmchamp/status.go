@@ -32,7 +32,7 @@ func statusFlags() (fl *flag.FlagSet, verbose, sshConf *bool) {
 // Timeouts for status's background parts (goAt); a slower one is left out.
 const (
 	usageTimeout = 3 * time.Second  // a running machine's CPU and memory (Stats)
-	quickTimeout = 2 * time.Second  // netd's timed switch, the rules' state, .git's news
+	quickTimeout = 2 * time.Second  // netd's mode until stop, the rules' state, .git's news
 	hostTimeout  = 5 * time.Second  // check.ForProject
 	probeTimeout = 12 * time.Second // the isolation probe in the machine (statusTimeout each)
 )

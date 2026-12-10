@@ -108,7 +108,6 @@ type Model struct {
 	errText  string // a save that failed
 	warnText string // why a key did nothing, until the next key
 
-
 	editing bool
 	adding  bool
 	editAt  int

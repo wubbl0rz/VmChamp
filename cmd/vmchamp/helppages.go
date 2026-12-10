@@ -350,7 +350,6 @@ setting stays). The next start applies the rest.`,
 		// extra: the keys (setupkv.go)
 		examples: []string{
 			"vmchamp setup",
-			"vmchamp setup cpus=4 memory=8G",
 			"vmchamp setup -m myapp network=filtered features=docker,mise",
 			"vmchamp setup network=internet-until-stop",
 		},
