@@ -122,6 +122,11 @@ section after the version it tags).
 
 ### Changed
 
+- **zsh completion without an fpath dir of yours**: `vmchamp completion
+  --install` now adds just one marked line to `~/.zshrc`, which sources
+  `~/.local/share/vmchamp/completion.zsh`; before it added a block of lines.
+  `--uninstall` removes both. A block from an earlier `--install` is not
+  found any more: remove it by hand.
 - **`vmchamp logs --builder`** shows the builder's network helper log too,
   **`--bootstrap`** the bootstrap's; `--builder-net` and `--bootstrap-net`
   are gone.
