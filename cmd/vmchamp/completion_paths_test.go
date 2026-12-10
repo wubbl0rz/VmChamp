@@ -48,21 +48,15 @@ func TestPathCompletionReal(t *testing.T) {
 	for _, d := range []string{".ssh", "dir with space", "a=bdir"} {
 		os.MkdirAll(filepath.Join(home, d), 0o755)
 	}
-	for _, f := range []string{".ssh/id_ed25519.pub", ".ssh/known_hosts", "dir with space/file"} {
-		os.WriteFile(filepath.Join(home, f), nil, 0o644)
-	}
 	old := compExe
 	t.Cleanup(func() { compExe = old })
 	compExe = filepath.Join(base, "vmchamp")
 	os.WriteFile(compExe, []byte("#!/bin/sh\nVMCHAMP_TEST_MAIN=1 exec "+shq.Quote(os.Args[0])+` "$@"`+"\n"), 0o755)
 
-	const s = "vmchamp secret add -m app tok "
+	const s = "vmchamp mounts add -m app "
 	cases := []struct{ line, want string }{
 		{s + "~/.ss", s + "~/.ssh/"},
-		{s + "~/.ssh/id", s + "~/.ssh/id_ed25519.pub "},
 		{s + "~/di", s + `~/dir\ with\ space/`},
-		{s + `~/dir\ with\ space/f`, s + `~/dir\ with\ space/file `},
-		{s + "'dir with space/f", s + "'dir with space/file' "},
 		{s + "~/a=", s + "~/a=bdir/"},
 		{"vmchamp setup -m ~/di", `vmchamp setup -m ~/dir\ with\ space/`},
 		{"vmchamp move -m app ~/di", `vmchamp move -m app ~/dir\ with\ space/`},
@@ -71,7 +65,7 @@ func TestPathCompletionReal(t *testing.T) {
 		{"vmchamp start -m ~/di", `vmchamp start -m ~/dir\ with\ space/`},
 		{"vmchamp rm -m ~/.ss", "vmchamp rm -m ~/.ssh/"},
 		{"vmchamp filter add -m ~/a=", "vmchamp filter add -m ~/a=bdir/"},
-		{"vmchamp secret -m ./di", `vmchamp secret -m ./dir\ with\ space/`},
+		{"vmchamp mounts -m ./di", `vmchamp mounts -m ./dir\ with\ space/`},
 	}
 	var lines []string
 	for _, c := range cases {

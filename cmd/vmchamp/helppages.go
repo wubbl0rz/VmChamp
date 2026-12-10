@@ -576,23 +576,6 @@ rules, errors and warnings. Read-only.`,
 			"vmchamp unattended self status",
 		},
 	},
-	"secret": {
-		usage: []string{
-			"secret [-m NAME|DIR]",
-			"secret COMMAND [options] ...",
-		},
-		about: `List the secrets the project's machine may ask for with
-vmchamp-secret, each by a name, with what it may read now.`,
-		cmds:  secretCommands,
-		descs: subDescs(secretCommands, secretSubDescs),
-		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
-		},
-		examples: []string{
-			"vmchamp secret add gh-token ~/.config/gh/token --comment 'GitHub token'",
-			"vmchamp secret pending",
-		},
-	},
 	"mounts": {
 		usage: []string{
 			"mounts [-m NAME|DIR | --global]",
@@ -639,44 +622,6 @@ home stay).`,
 		},
 		examples: []string{
 			"vmchamp mounts rm ~/notes ~/dotfiles",
-		},
-	},
-	"secret add": {
-		usage: []string{
-			"secret add [options] NAME SOURCE",
-			"secret add [options] NAME --cmd -- PROGRAM [ARG...]",
-		},
-		about: `List SOURCE as NAME: a host file, keyring:ATTR=VALUE,... (the desktop's
-keyring) or rbw:ENTRY[#FIELD]; with --cmd, a command that prints it. The
-machine asks with vmchamp-secret NAME and gets it only once you say yes.`,
-		opts: [][2]string{
-			{"--cmd", "the words after -- are a command that prints it"},
-			{"--comment TEXT", "say what it is; the machine sees it with the name"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
-		},
-		examples: []string{
-			"vmchamp secret add gh-token ~/.config/gh/token --comment 'GitHub token'",
-			"vmchamp secret add npm 'keyring:Title=npm token'",
-			"vmchamp secret add db --cmd -- ~/bin/get-db-pass",
-		},
-	},
-	"secret rm": {
-		usage: []string{"secret rm [-m NAME|DIR] NAME"},
-		about: `Take NAME off the list; what you allowed for it ends at once.`,
-		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
-		},
-		examples: []string{
-			"vmchamp secret rm gh-token",
-		},
-	},
-	"secret pending": {
-		usage: []string{"secret pending"},
-		about: `Answer the machines' open requests, newest first: o once, t 10 min,
-s until the machine stops, n deny. Without a terminal it only lists them.`,
-		opts: [][2]string{},
-		examples: []string{
-			"vmchamp secret pending",
 		},
 	},
 	"fork": {

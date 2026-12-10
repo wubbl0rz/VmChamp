@@ -139,8 +139,6 @@ var cacheSuffixes = []struct{ ext, what string }{
 	{".rules", "network rules"},      // in the settings dir, next to the settings
 	{".blocked", "record of blocks"}, // there too
 	{".timed", "timed rules"},        // there too
-	{".secrets", "secrets list"},     // there too
-	{".bridge.sock", "bridge socket"},
 }
 
 // projectKeyRe is a project key (project.Project.Key): name, dash, 8 hex digits.
@@ -341,7 +339,7 @@ func collectLeftovers(in leftoverInput) []leftoverFiles {
 				if k := get(key); k != nil {
 					k.settings = filepath.Join(in.settings, e.Name())
 				}
-			} else if key, ok := cutAny(e.Name(), ".rules", ".blocked", ".timed", ".secrets"); ok {
+			} else if key, ok := cutAny(e.Name(), ".rules", ".blocked", ".timed"); ok {
 				if k := get(key); k != nil {
 					k.files = append(k.files, filepath.Join(in.settings, e.Name()))
 				}

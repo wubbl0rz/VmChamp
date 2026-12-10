@@ -47,7 +47,7 @@ Examples:
 - **Directories only.** For a single file, mount the directory it is in and
   link to the file in the machine. A bind of one file would miss every save
   of an editor that writes a new file and renames it; a vm cannot share
-  one at all. For a token there is `vmchamp-secret`.
+  one at all.
 - **One in another:** a rw directory in a read-only one is fine
   (`~/dotfiles` read-only, `~/dotfiles/cache` rw); the outer one is mounted
   first. Refused are the same mode twice (it is there already) and a

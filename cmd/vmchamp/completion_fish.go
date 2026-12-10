@@ -22,12 +22,10 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 		"    return 1\n" +
 		"end\n")
 	// The candidates vmchamp gives (vmchamp internal complete); an empty
-	// word, a tab and files or dirs (pathCands) leaves the paths to fish.
+	// word, a tab and dirs (pathCands) leaves the paths to fish.
 	b.WriteString("function __vmchamp_dynamic\n" +
 		"    set -l out ($argv (commandline -opc)[3..-1] (commandline -ct) 2>/dev/null)\n" +
 		"    switch \"$out\"\n" +
-		"        case \\tfiles\n" +
-		"            __fish_complete_path (commandline -ct)\n" +
 		"        case \\tdirs\n" +
 		"            __fish_complete_directories (commandline -ct)\n" +
 		"        case '*'\n" +
