@@ -209,6 +209,16 @@ hint = "take podman"
 - `docker`: vm only (dockerd needs CAP_SYS_ADMIN). Its networks use
   `10.123.0.0/16`. If that clashes, change `bip` and `default-address-pools` in
   `/etc/docker/daemon.json`.
+- `nix`: Nix and devbox for the machine's user, on vm and container.
+  Single-user: no root daemon, root never runs Nix. The store lives in the
+  machine's home (`~/.nix`, mounted on `/nix`), so packages, `nix profile` and
+  `devbox global` survive a new machine; `vmchamp rm` deletes it with the home.
+  Nix is pinned and checked (version and sha256); packages come from
+  `cache.nixos.org`, signatures required. devbox is nixpkgs' build (no
+  telemetry). Pin a version with `devbox global add jq@1.7.1` or `nix profile
+  add github:NixOS/nixpkgs/<commit>#jq`. Do not run `nix` with sudo: the
+  store belongs to you. In a container machine builds from source run without
+  Nix's sandbox (the container cannot make one). Network mode filtered: `@nix`.
 - `podman`: rootless, on vm and container. Docker API clients find it at
   `$XDG_RUNTIME_DIR/podman/podman.sock`. Not together with docker on alma8.
 - `vmchamp`: the host's vmchamp, read-only, for machines inside the machine.

@@ -18,6 +18,14 @@ section after the version it tags).
   passed: setup asks to give it to you (a udev rule, written with
   sudo) and takes it back once no project picks it.
   `vmchamp status` says per device whether the machine has it.
+- **Built-in feature `nix`**: Nix and devbox for the machine's user, on
+  vm and container, without a root daemon. The store lives in the
+  machine's home (`~/.nix`, mounted on `/nix`), so what you install with
+  `nix profile`, `nix shell` or `devbox global add jq@1.7.1` is still
+  there when the machine is made anew. Nix is pinned (2.36.0, sha256
+  checked); packages come from cache.nixos.org with its signatures
+  required; devbox is nixpkgs' build, without telemetry. Network mode
+  filtered: the group `@nix`. See the guide's features page.
 - **Custom setup per project**: `vmchamp setup` has a row `custom setup`
   that opens a script of yours in the editor
   (`~/.config/vmchamp/projects/<key>.custom.sh`). Its `run_layer` runs as

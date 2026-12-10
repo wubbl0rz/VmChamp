@@ -587,6 +587,11 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 		volumes = append(volumes, real+":/work")
 	}
 	volumes = append(volumes, homeDir+":"+p.VMHome())
+	if v, err := nixVolume(homeDir, s.Features); err != nil {
+		return engine.UpOptions{}, err
+	} else if v != "" {
+		volumes = append(volumes, v)
+	}
 	o := engine.UpOptions{
 		Name: p.VM(), Hostname: plan.Hostname(p), Labels: labels, Volumes: volumes, Mounts: mounts.Volumes(st.mounts),
 		CPUs: s.CPUs, MemMiB: s.MemMiB, DiskGiB: s.DiskGiB, Nested: s.Nested, Balloon: s.Balloon, Network: s.Network,
