@@ -105,6 +105,7 @@ type secrets struct {
 	open   map[string]*pendingQ // by name
 	grants map[string]grantOf   // by name
 	cool   map[string]time.Time // by name: refused without asking until
+	busy   map[string]bool      // by name: being read now (one read at a time)
 }
 
 type pendingQ struct {
@@ -146,7 +147,7 @@ type grantOf struct {
 }
 
 func newSecrets() *secrets {
-	return &secrets{lim: newLimiter(SecretBurst, SecretRate), open: map[string]*pendingQ{}, grants: map[string]grantOf{}, cool: map[string]time.Time{}}
+	return &secrets{lim: newLimiter(SecretBurst, SecretRate), open: map[string]*pendingQ{}, grants: map[string]grantOf{}, cool: map[string]time.Time{}, busy: map[string]bool{}}
 }
 
 // valid tells whether g still holds at now for e.
@@ -236,7 +237,7 @@ func (s *server) secretReq(req Request) {
 	st.mu.Lock()
 	until, cooling := st.cool[name]
 	cooling = cooling && now.Before(until)
-	_, busy := st.open[name]
+	busy, reading := st.open[name] != nil, st.busy[name]
 	full := len(st.open) >= SecretOpen
 	g, granted := st.grants[name]
 	if granted && !g.valid(e, now) {
@@ -247,6 +248,9 @@ func (s *server) secretReq(req Request) {
 	switch {
 	case cooling:
 		no(SecretDenied, fmt.Sprintf("asked again too soon after a no: wait %s", until.Sub(now).Round(time.Second)))
+		return
+	case reading:
+		no(SecretBusy, "another request for "+name+" is being read: ask again in a moment")
 		return
 	case busy:
 		no(SecretBusy, "another request for "+name+" is open: if that was not you, deny it on the host")
@@ -392,9 +396,25 @@ func (s *server) cooldown(name string) {
 
 // secretGive reads e (it must still be checked's file), puts it into the
 // machine for request id and says so; how is for the log. notice: tell
-// the user of the read (one under a grant), unless notices are off.
+// the user of the read (one under a grant), unless notices are off. One
+// read of a name at a time: under a grant several requests would else
+// each run the command, or each ask to unlock.
 func (s *server) secretGive(id string, e secret.Entry, checked secret.Checked, how, who string, notice bool) {
-	sc := s.c.Secret
+	sc, st := s.c.Secret, s.sec
+	st.mu.Lock()
+	if st.busy[e.Name] {
+		st.mu.Unlock()
+		s.log.requestf("secret request %s: %s%s: busy, it is being read for another request", id, e.Name, who)
+		s.reply(SecretNo(id, SecretBusy, "another request for "+e.Name+" is being read: ask again in a moment"))
+		return
+	}
+	st.busy[e.Name] = true
+	st.mu.Unlock()
+	defer func() {
+		st.mu.Lock()
+		delete(st.busy, e.Name)
+		st.mu.Unlock()
+	}()
 	if e.Kind() != secret.KindFile {
 		// A manager may ask to unlock first: the machine waits longer.
 		s.reply(SecretReading(id))

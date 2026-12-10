@@ -42,6 +42,7 @@ type keyring struct {
 	conn  *dbus.Conn
 	svc   dbus.BusObject
 	owner string
+	end   context.CancelFunc // the connection's context
 }
 
 // openKeyring connects to the session bus and finds the Secret Service.
@@ -53,27 +54,34 @@ func (r Rules) openKeyring(ctx context.Context) (*keyring, error) {
 	if addr == "" {
 		return nil, hostErr("no session bus: the keyring needs the desktop's")
 	}
-	conn, err := dbus.Connect(addr, dbus.WithContext(context.WithoutCancel(ctx)))
+	// The connection outlives ctx a little, to take a prompt back
+	// (Dismiss) when ctx ends; it never hangs for longer.
+	lctx, end := context.WithTimeout(context.WithoutCancel(ctx), readWait+2*keyringWait)
+	conn, err := dbus.Connect(addr, dbus.WithContext(lctx))
 	if err != nil {
+		end()
 		return nil, hostErr("the session bus does not answer: %v", err)
 	}
-	k := &keyring{conn: conn, svc: conn.Object(ssName, ssPath)}
+	k := &keyring{conn: conn, svc: conn.Object(ssName, ssPath), end: end}
 	cctx, cancel := context.WithTimeout(ctx, keyringWait)
 	defer cancel()
 	// Activates it where the desktop starts it on demand.
 	var v dbus.Variant
 	if err := k.svc.CallWithContext(cctx, propsGet, 0, ssIface, "Collections").Store(&v); err != nil {
-		conn.Close()
+		k.close()
 		return nil, hostErr("no keyring answers on the session bus (KWallet, KeePassXC or gnome-keyring as the Secret Service): %v", err)
 	}
 	if err := conn.BusObject().CallWithContext(cctx, "org.freedesktop.DBus.GetNameOwner", 0, ssName).Store(&k.owner); err != nil {
-		conn.Close()
+		k.close()
 		return nil, hostErr("the keyring's name has no owner: %v", err)
 	}
 	return k, nil
 }
 
-func (k *keyring) close() { k.conn.Close() }
+func (k *keyring) close() {
+	k.conn.Close()
+	k.end()
+}
 
 // search is the items with all of attrs, unlocked and locked.
 func (k *keyring) search(ctx context.Context, attrs map[string]string) (unlocked, locked []dbus.ObjectPath, err error) {
@@ -141,7 +149,11 @@ func (k *keyring) prompt(ctx context.Context, p dbus.ObjectPath) error {
 	}
 	for {
 		select {
-		case s := <-sigs:
+		case s, ok := <-sigs:
+			if !ok {
+				// The connection ended (the bus or the keyring went away).
+				return hostErr("the keyring went away while it asked to unlock")
+			}
 			if s == nil || s.Path != p || s.Name != promptIface+".Completed" || s.Sender != k.owner || len(s.Body) == 0 {
 				continue
 			}
@@ -167,9 +179,15 @@ func (k *keyring) get(ctx context.Context, item dbus.ObjectPath) ([]byte, error)
 	if err := k.svc.CallWithContext(cctx, ssIface+".OpenSession", 0, "plain", dbus.MakeVariant("")).Store(&out, &sess); err != nil {
 		return nil, hostErr("opening a session with the keyring: %v", err)
 	}
-	defer k.conn.Object(ssName, sess).CallWithContext(cctx, sessIface+".Close", 0)
+	defer func() {
+		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		k.conn.Object(ssName, sess).CallWithContext(c, sessIface+".Close", 0)
+	}()
 	var s ssSecret
-	if err := k.conn.Object(ssName, item).CallWithContext(cctx, itemIface+".GetSecret", 0, sess).Store(&s); err != nil {
+	// The whole read's time: a keyring may ask the user to allow the
+	// access before it answers.
+	if err := k.conn.Object(ssName, item).CallWithContext(ctx, itemIface+".GetSecret", 0, sess).Store(&s); err != nil {
 		return nil, hostErr("reading the keyring item: %v", err)
 	}
 	return s.Value, nil

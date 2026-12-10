@@ -204,6 +204,37 @@ func TestEnv(t *testing.T) {
 			t.Errorf("%s in the project: %v", k, err)
 		}
 	}
+	// The bus of a D-Bus address, and a token whose text holds such a
+	// path: refused too, and the error never shows the value.
+	for k, v := range map[string]string{
+		"DBUS_SESSION_BUS_ADDRESS": "unix:path=" + filepath.Join(proj, "bus") + ",guid=1",
+		"BW_SESSION":               "t0ken-text:" + filepath.Join(proj, "x"),
+	} {
+		r.Environ = env(map[string]string{"HOME": home, k: v})
+		_, err := r.env()
+		if err == nil || !strings.Contains(err.Error(), "which a machine can write") || strings.Contains(err.Error(), "t0ken") {
+			t.Errorf("%s=%s: %v", k, v, err)
+		}
+	}
+}
+
+// Check of a keyring entry never touches the keyring (no bus needed);
+// Probe searches. Check's errors for other kinds than a file are
+// HostErrors.
+func TestCheckWithoutKeyring(t *testing.T) {
+	r, _, proj := rulesIn(t)
+	e := Entry{Name: "k", From: "keyring:Title=x"}
+	if c, err := r.Check(e); err != nil || c.From != "keyring Title=x" {
+		t.Errorf("%+v %v", c, err)
+	}
+	if err := r.Probe(e); err == nil || !strings.Contains(err.Error(), "no session bus") {
+		t.Errorf("probe: %v", err)
+	}
+	script(t, filepath.Join(proj, "get"), "")
+	_, err := r.Check(Entry{Name: "c", Cmd: []string{filepath.Join(proj, "get")}})
+	if _, ok := errors.AsType[*HostError](err); !ok {
+		t.Errorf("%v is no HostError", err)
+	}
 }
 
 func TestReadCmd(t *testing.T) {

@@ -215,7 +215,7 @@ func secretAdd(w io.Writer, p *project.Project, e secret.Entry) error {
 	if err != nil {
 		return err
 	}
-	_, err = hostSecretRules(p.Dir).Check(e)
+	err = hostSecretRules(p.Dir).Probe(e)
 	switch {
 	case err == nil:
 	case e.Kind() == secret.KindFile && errors.Is(err, fs.ErrNotExist):

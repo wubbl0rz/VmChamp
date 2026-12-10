@@ -416,6 +416,28 @@ func TestAskText(t *testing.T) {
 	}
 }
 
+// Under a grant, a second request for a name being read is busy: the
+// command runs once at a time, a keyring asks to unlock once.
+func TestSecretOneReadAtATime(t *testing.T) {
+	r := newSecretRig(t)
+	home := filepath.Join(r.put, "home")
+	os.WriteFile(filepath.Join(home, "slow"), []byte("#!/bin/sh\nsleep 1\nprintf v\n"), 0o700)
+	r.mu.Lock()
+	r.es = append(r.es, secret.Entry{Name: "slow", Cmd: []string{"~/slow"}})
+	r.mu.Unlock()
+	r.ask("slow", "1")
+	r.desk() <- SecretAnswer{Choice: Choice10m, By: WayDesktop}
+	r.wait("1", "reading")
+	r.ask("slow", "2")
+	if w := noText(r.wait("2", "no busy ")); !strings.Contains(w, "being read") {
+		t.Errorf("%q", w)
+	}
+	r.wait("1", "ok file")
+	// Done: the grant reads again.
+	r.ask("slow", "3")
+	r.wait("3", "ok file")
+}
+
 func TestAskTextFrom(t *testing.T) {
 	_, body := AskText(Question{Machine: "app", Name: "npm", From: "keyring Title=npm"})
 	if body != "Machine app\nnpm\nFrom: keyring Title=npm" {

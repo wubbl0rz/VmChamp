@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,8 +90,8 @@ func Words(argv []string) string {
 	ws := make([]string, len(argv))
 	for i, a := range argv {
 		ws[i] = shq.Word(a)
-		if rest, ok := strings.CutPrefix(a, "~/"); ok && shq.Word(rest) == rest {
-			ws[i] = a // the home, as a shell would expand it
+		if rest, ok := strings.CutPrefix(a, "~/"); ok && i == 0 && shq.Word(rest) == rest {
+			ws[i] = a // the program, under the home (Check expands it)
 		}
 	}
 	return strings.Join(ws, " ")
@@ -264,8 +265,38 @@ func CheckCmd(argv []string) error {
 
 // Check checks that e can be read, before the user is asked: a file as
 // checkFile does; a program (rbw, the command's) as program does; a
-// keyring item is searched without unlocking.
+// keyring reference only as text: the keyring is not touched before the
+// yes (a search can be slow, start the keyring, or, set so, ask to
+// unlock; Probe searches, for vmchamp secret add). Its errors for other
+// kinds than a file are HostErrors: the machine never learns where a
+// secret comes from.
 func (r Rules) Check(e Entry) (Checked, error) {
+	c, err := r.check(e)
+	return c, hostOnly(e, err)
+}
+
+// Probe is Check, and for a keyring entry a search (never an unlock):
+// for the user, when they add it.
+func (r Rules) Probe(e Entry) error {
+	if _, err := r.Check(e); err != nil || e.Kind() != KindKeyring {
+		return err
+	}
+	attrs, _ := ParseKeyring(e.From)
+	return r.keyringCheck(attrs)
+}
+
+// hostOnly is err as a HostError where e is not a file.
+func hostOnly(e Entry, err error) error {
+	if err == nil || e.Kind() == KindFile {
+		return err
+	}
+	if _, ok := errors.AsType[*HostError](err); ok {
+		return err
+	}
+	return &HostError{err}
+}
+
+func (r Rules) check(e Entry) (Checked, error) {
 	switch e.Kind() {
 	case KindFile:
 		return r.checkFile(e)
@@ -294,11 +325,7 @@ func (r Rules) Check(e Entry) (Checked, error) {
 		}
 		return Checked{Prog: prog, From: from}, nil
 	case KindKeyring:
-		attrs, err := ParseKeyring(e.From)
-		if err != nil {
-			return Checked{}, err
-		}
-		if err := r.keyringCheck(attrs); err != nil {
+		if _, err := ParseKeyring(e.From); err != nil {
 			return Checked{}, err
 		}
 		return Checked{From: "keyring " + strings.TrimPrefix(e.From, PrefixKeyring)}, nil
@@ -310,6 +337,11 @@ func (r Rules) Check(e Entry) (Checked, error) {
 // (want); a program must still be want's; the keyring may ask to unlock,
 // rbw's agent too. At most MaxSecret bytes, never empty.
 func (r Rules) Read(ctx context.Context, e Entry, want Checked) ([]byte, error) {
+	b, err := r.read(ctx, e, want)
+	return b, hostOnly(e, err)
+}
+
+func (r Rules) read(ctx context.Context, e Entry, want Checked) ([]byte, error) {
 	switch e.Kind() {
 	case KindFile:
 		return r.readFile(e, want)
@@ -473,11 +505,10 @@ func (r Rules) env() ([]string, error) {
 	var out []string
 	for _, k := range slices.Sorted(maps.Keys(kept)) {
 		v := kept[k]
-		for _, p := range filepath.SplitList(v) {
-			if filepath.IsAbs(p) {
-				if d, w := r.writable(filepath.Clean(p)); w {
-					return nil, fmt.Errorf("%s=%s lies in %s, which a machine can write: refused (start the machine from a shell without it)", k, v, d)
-				}
+		for _, p := range envPaths(v) {
+			if d, w := r.writable(filepath.Clean(p)); w {
+				// Never the value: it may be a token.
+				return nil, fmt.Errorf("%s names a path in %s, which a machine can write: refused (start the machine from a shell without it)", k, d)
 			}
 		}
 		out = append(out, k+"="+v)
@@ -495,6 +526,34 @@ func (r Rules) env() ([]string, error) {
 		path = []string{"/usr/local/bin", "/usr/bin", "/bin"}
 	}
 	return append(out, "PATH="+strings.Join(path, string(filepath.ListSeparator))), nil
+}
+
+// envPaths are the absolute paths in an environment value: the parts of
+// a list (a:b), and the paths of a D-Bus address
+// (unix:path=/x,guid=…;unix:dir=/y).
+func envPaths(v string) []string {
+	var out []string
+	for _, p := range filepath.SplitList(v) {
+		if filepath.IsAbs(p) {
+			out = append(out, p)
+		}
+	}
+	for _, a := range strings.Split(v, ";") {
+		_, kvs, ok := strings.Cut(a, ":")
+		if !ok {
+			continue
+		}
+		for _, kv := range strings.Split(kvs, ",") {
+			k, p, _ := strings.Cut(kv, "=")
+			if (k == "path" || k == "dir" || k == "tmpdir") && filepath.IsAbs(p) {
+				if u, err := url.PathUnescape(p); err == nil {
+					p = u
+				}
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 // capped keeps the first max bytes written to it and counts the rest.

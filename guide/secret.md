@@ -137,7 +137,7 @@ that does not read, too many requests). It says on stderr that it asks, unless
 `-q`.
 
 Limits per machine: 3 questions open at once and one per name, 3 requests at
-once and then one every 10 seconds.
+once and then one every 10 seconds, one read of a name at a time.
 
 ### What it guards, and what not
 
