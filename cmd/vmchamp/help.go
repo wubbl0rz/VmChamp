@@ -64,7 +64,7 @@ func isHelp(arg string) bool {
 }
 
 // tagline matches the README.
-const tagline = "Simple and fast sandboxed VMs and containers for your projects, quick tests and AI agents."
+const tagline = "Simple and fast sandboxed VMs and containers for your projects, quick tests or AI agents."
 
 // guideURL is the guide folder of the repo on GitHub.
 const guideURL = "https://github.com/wubbl0rz/VmChamp/tree/master/guide"
