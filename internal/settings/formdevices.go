@@ -23,8 +23,8 @@ func DevicesWhyNot(s *Settings, h Host) string {
 // devicesRow is the form's row of the setting devices: a Sub of the
 // host's USB devices to search (ui.Row.Find), each yes or no, and below
 // them those the settings name that are not plugged in. A device this
-// user may not open still shows, with why: setup prints the udev rule
-// that gives it (DeviceRules).
+// user may not open still shows, with why: setup offers the udev rule
+// that gives it (DevicesToGive).
 func devicesRow(s *Settings, h Host) ui.Row {
 	var sub []ui.Row
 	for _, d := range h.USB {
@@ -83,7 +83,7 @@ func deviceRow(s *Settings, h Host, d usb.Device) ui.Row {
 				n += " · " + d.Class
 			}
 			if !h.USBUsable[d.Port] {
-				n += " · no access for you: setup shows the udev rule"
+				n += " · not yours on this host: setup offers to give it to you"
 			}
 			return n
 		},
@@ -121,16 +121,16 @@ func specRow(s *Settings, sp usb.Spec) ui.Row {
 	}
 }
 
-// DeviceRules are the udev rules (usb.UdevRule) for the plugged-in
-// devices s names that user may not open on h; nil: none needed.
-func DeviceRules(s *Settings, h Host, user string) []string {
-	var rs []string
+// DevicesToGive are the entries of s whose plugged-in device the user
+// may not open on h: setup offers a udev rule (usb.SpecRule) for each.
+func DevicesToGive(s *Settings, h Host) []usb.Spec {
+	var sp []usb.Spec
 	for _, m := range usb.Pick(s.DeviceSpecs(), h.USB) {
 		if m.Device != nil && !h.USBUsable[m.Device.Port] {
-			rs = append(rs, usb.UdevRule(*m.Device, user))
+			sp = append(sp, m.Spec)
 		}
 	}
-	return rs
+	return sp
 }
 
 // detectUSB fills h's USB devices and which this user may open.

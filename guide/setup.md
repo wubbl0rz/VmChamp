@@ -235,11 +235,16 @@ of its kind is plugged in.
 - **Live.** While the machine runs, vmchamp plugs a picked device in when
   it appears and out when it goes, also after a replug. `vmchamp status`
   says per device whether the machine has it, or why not ("not plugged
-  in", "no access"). A picked device that is not plugged in is no error.
+  in", "not yours"). A picked device that is not plugged in is no error.
 - **Your access.** The machine gets only devices you may open on the
-  host. Most are root's (`/dev/bus/usb/*` is 0664): setup then prints a
-  udev rule that gives the device to you, to install once with sudo
-  (vmchamp never does). Serial adapters need group `dialout` instead.
+  host. Most are root's (`/dev/bus/usb/*` is 0664): setup then asks to
+  give the device to you, and with yes writes a udev rule with sudo
+  (`/etc/udev/rules.d/70-vmchamp-usb.rules`, vmchamp's own file). It
+  stays yours, also after a replug or reboot, and you can use it on the
+  host too while no machine has it. Once you unpick it in the form and
+  no other project picks it, setup asks to take it back (root's again
+  once replugged). `setup devices=...` only prints the
+  commands. Serial adapters need group `dialout` instead.
 - **vm:** the machine gets a USB controller (from its next start) and the
   device by an open file vmchamp hands to QEMU; QEMU sees no other
   device. In the machine the device is the user's, also with sudo no.

@@ -13,7 +13,8 @@ section after the version it tags).
   (`/dev/bus/usb`, libusb), live, also after a replug. vm: a USB
   controller and the device by an fd vmchamp hands to QEMU; container:
   rootful engines only. A device you may not open on the host is not
-  passed: setup prints the udev rule that gives it to you.
+  passed: setup asks to give it to you (a udev rule, written with
+  sudo) and takes it back once no project picks it.
   `vmchamp status` says per device whether the machine has it.
 - **Custom setup per project**: `vmchamp setup` has a row `custom setup`
   that opens a script of yours in the editor

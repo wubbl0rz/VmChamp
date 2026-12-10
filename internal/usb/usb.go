@@ -163,7 +163,7 @@ type Match struct {
 func (m Match) Why() string {
 	switch {
 	case m.NoAccess:
-		return "no access for you: vmchamp setup shows the udev rule"
+		return "not yours on this host: vmchamp setup offers to give it to you"
 	case m.Count == 0:
 		return "not plugged in"
 	case m.Device == nil:
@@ -316,9 +316,16 @@ func plainName(s string) bool {
 	})
 }
 
-// RuleHelp is how the user installs rules (UdevRule) and makes them
-// apply to the plugged-in devices.
-func RuleHelp(rules []string) string {
-	return "sudo tee -a " + RuleFile + " >/dev/null <<'EOF'\n" + strings.Join(rules, "\n") + "\nEOF\n" +
-		"sudo udevadm control --reload && sudo udevadm trigger --action=add --subsystem-match=usb"
+const ruleApply = "sudo udevadm control --reload && sudo udevadm trigger --action=add --subsystem-match=usb"
+
+// RuleRemoveHelp is how the user removes RuleFile by hand.
+const RuleRemoveHelp = "sudo rm " + RuleFile + " && " + ruleApply
+
+// RuleHelp is how the user writes RuleFile with content by hand ("":
+// removes it) and has it apply to the plugged-in devices.
+func RuleHelp(content string) string {
+	if content == "" {
+		return RuleRemoveHelp
+	}
+	return "sudo tee " + RuleFile + " >/dev/null <<'EOF'\n" + strings.TrimRight(content, "\n") + "\nEOF\n" + ruleApply
 }
