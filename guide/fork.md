@@ -10,9 +10,8 @@ Copy the project to another host over ssh.
 ```text
 Usage: vmchamp fork [options] [USER@]HOST:DIR
 
-EXPERIMENTAL: copy the project to another host over ssh: directory,
-home, settings, rules and the groups and features they use. Ask first; this
-copy stays.
+EXPERIMENTAL: copy the project with its home, settings and rules to
+another host over ssh. Ask first; the project here stays.
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's

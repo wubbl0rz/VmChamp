@@ -7,10 +7,8 @@ Ask the project settings again.
 ```text
 Usage: vmchamp setup [-m NAME|DIR] [KEY=VALUE...]
 
-Ask the project settings again, with the saved ones as defaults. With
-KEY=VALUE, set those keys without asking; network= switches a running
-machine at once, network=internet-until-stop only until it stops (the
-setting stays). The next start applies the rest.
+Ask the project settings again, the saved ones as defaults. KEY=VALUE
+sets keys without asking: network at once, the rest at the next start.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features

@@ -35,7 +35,7 @@ var mountsSubDescs = map[string]string{
 	"add":   "mount host dirs in the machine, read-only unless --rw",
 	"rm":    "take dirs off the mounts",
 	"open":  "mount a dir of the machine on the host (sshfs)",
-	"close": "unmount a dir open mounted",
+	"close": "unmount a dir that open mounted",
 }
 
 type mountsOpts struct {

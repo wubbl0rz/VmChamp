@@ -12,8 +12,7 @@ Usage: vmchamp move [options] NEWDIR
        vmchamp move --relink [-m NAME]
 
 EXPERIMENTAL: move a project directory with its settings, rules, home
-and logs. Stop the machine first; the next start rebuilds it. --relink:
-after a plain mv, take over a project whose directory is gone, here.
+and logs. Stop the machine first; the next start rebuilds it.
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
