@@ -62,13 +62,15 @@ sudo or as root: it refuses.
   user (the host's desktop, else the user's terminal); agents in the
   machine use it in their hooks. The user turns it off with the setting
   notify (`vmchamp setup notify=no`).
-- Secrets: `vmchamp-secret NAME` inside the machine reads a host file
-  the user listed (`vmchamp secret add NAME PATH --comment TEXT`, for
-  the user to run) once the user says yes, in a desktop notice or with
+- Secrets: `vmchamp-secret NAME` inside the machine reads a secret the
+  user listed (`vmchamp secret add NAME SOURCE --comment TEXT`, for the
+  user to run; SOURCE is a host file, `keyring:ATTR=VALUE` for an item of
+  the desktop's keyring, `rbw:ENTRY`, or `--cmd -- PROGRAM ARG...` for a
+  command that prints it) once the user says yes, in a desktop notice or with
   `vmchamp secret pending` at their terminal. `vmchamp secret` lists the
   names and what is allowed now. You must never answer these requests,
   never run `vmchamp secret pending` for the user and never try to work
-  around it (reading the file yourself, a fake terminal): the answer is
+  around it (reading the file or the keyring yourself, a fake terminal): the answer is
   the user's alone. Tell the user a request waits, and for what.
 - X11 programs of the machine on the host's display (Wayland: via
   XWayland; waypipe not covered): `ssh -X NAME.vmchamp 'xclock'` is untrusted,
@@ -137,7 +139,10 @@ exact command, and let the user run them.
   network mode, sudo, features, ...); `vmchamp setup KEY=VALUE...` sets
   keys without it (`vmchamp setup cpus=4 memory=8G`; keys: `name distro
   backend cpus memory disk nested balloon network features mounts
-  ssh_agent clone sudo clipboard notify git_name git_email`). Changing features,
+  devices ssh_agent clone sudo clipboard notify git_name git_email`).
+  `devices` are host USB devices (`vendor:product[:serial]`): the user
+  picks them in the form, which lists them; never add one they did not
+  name. Changing features,
   the Linux, the backend, the engine, sudo or clone replaces the machine
   at the next start (`/work` and the home survive, the rest of its disk
   does not). The settings are TOML files,

@@ -74,6 +74,9 @@ const (
 	notifPath = "/org/freedesktop/Notifications"
 )
 
+// BusAddress is busAddress, for the keyring (package secret).
+func (d *Desktop) BusAddress() string { return d.busAddress() }
+
 // busAddress is the address of the session bus: DBUS_SESSION_BUS_ADDRESS
 // (of vmchamp start), else the socket bus in XDG_RUNTIME_DIR or
 // /run/user/UID (systemd's user bus); "" for none. Only unix sockets: a

@@ -32,7 +32,7 @@ const CopyCommand = "/usr/local/bin/vmchamp-copy"
 // NotifyCommand is vmchamp-notify, another link to vmchamp-open: a notice to the user.
 const NotifyCommand = "/usr/local/bin/vmchamp-notify"
 
-// SecretCommand is vmchamp-secret, another link to vmchamp-open: a host file
+// SecretCommand is vmchamp-secret, another link to vmchamp-open: a secret
 // listed by name, read once the user says yes.
 const SecretCommand = "/usr/local/bin/vmchamp-secret"
 
@@ -48,6 +48,10 @@ const SecretFish = "/usr/share/fish/vendor_completions.d/vmchamp-secret.fish"
 const secretFirstWait = 15
 
 var secretWait = int(bridge.SecretWait/time.Second) + 15
+
+// secretReadWait is how many seconds it waits after the host said it
+// reads (from a manager, which may ask to unlock, or a command).
+var secretReadWait = int(secret.ReadWait/time.Second) + 15
 
 // maxNotifyStdin is the most bytes vmchamp-notify - reads from stdin,
 // notifyStdinWait the most seconds it reads them for; the text it sends
@@ -274,9 +278,10 @@ susage() {
 usage: vmchamp-secret [-q] NAME
        vmchamp-secret --list
 
-Asks the user on the host to read the host file listed as NAME, and
-prints its content on stdout, byte for byte (at most @MAXSECRETKIB@ KiB).
-The user lists the files on the host (vmchamp secret add) and answers
+Asks the user on the host to read the secret listed as NAME (a file,
+their keyring, rbw or a command of theirs), and prints it on stdout,
+byte for byte (at most @MAXSECRETKIB@ KiB).
+The user lists them on the host (vmchamp secret add) and answers
 in a desktop notice or at a terminal there (vmchamp secret pending).
 It waits up to @SECRETWAIT@ seconds for the answer.
 
@@ -869,6 +874,11 @@ secret() {
 		sline @SECRETWAIT@
 		;;
 	esac
+	# The host reads from a manager or a command now, which may ask the
+	# user to unlock first: wait longer.
+	if [ "$l" = "${prefix}done $$ reading" ]; then
+		sline @SECRETREAD@
+	fi
 	case $l in
 	"${prefix}done $$ ok file")
 		{ [ -f "$sf" ] && mine "$sf"; } || die "the host said yes, but $sf is not there"
@@ -1125,6 +1135,7 @@ func openScriptWaits(wait, bootWait, bootTime int) string {
 		"@SECRET@", path.Base(SecretCommand),
 		"@SECRETWAIT@", strconv.Itoa(secretWait),
 		"@SECRETFIRST@", strconv.Itoa(secretFirstWait),
+		"@SECRETREAD@", strconv.Itoa(secretReadWait),
 		"@MAXSECRET1@", strconv.Itoa(secret.MaxSecret+1),
 		"@MAXSECRETKIB@", strconv.Itoa(secret.MaxSecret>>10),
 		"@MAXSECRETNAME@", strconv.Itoa(secret.MaxName),

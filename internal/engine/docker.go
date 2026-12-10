@@ -70,7 +70,7 @@ var initArgs = []string{"systemd.getty_auto=0"}
 const ContainerRevLabel = "vmchamp.container-rev"
 
 // ContainerRev is ContainerRevLabel's value.
-const ContainerRev = "3"
+const ContainerRev = "4"
 
 // DockerBackend is the backend of containers. The zero value uses the run's
 // engine; BackendOf a listed container uses the engine it was listed on.
@@ -438,6 +438,23 @@ func dockerConfig(o UpOptions, k engineKind) (docker.CreateContainerOptions, err
 		CapDrop:   []string{"MKNOD"},
 		Devices:   []docker.Device{{PathOnHost: tunDevice, PathInContainer: tunDevice, CgroupPermissions: "rwm"}},
 		PidsLimit: &pids,
+	}
+	switch {
+	case o.USB && k.rootless:
+		// It cannot make nodes: the picked ones' as they are now, bound
+		// in (ContainerSyncUSB tells when one was replugged since).
+		for _, n := range o.USBNodes {
+			if !usbNodePath(n) {
+				return docker.CreateContainerOptions{}, fmt.Errorf("%q is no USB device node", n)
+			}
+			host.Devices = append(host.Devices, docker.Device{PathOnHost: n, PathInContainer: n, CgroupPermissions: "rwm"})
+		}
+		conf.Labels[USBNodesLabel] = strings.Join(o.USBNodes, ",")
+	case o.USB:
+		// The setting devices: ContainerSyncUSB makes their nodes, the
+		// picked ones only, privileged; the machine itself has no
+		// MKNOD and no /dev/bus/usb of the host.
+		host.DeviceCgroupRules = []string{usbCgroupRule}
 	}
 	if k.boot == "" {
 		return docker.CreateContainerOptions{}, errors.New("no boot volume")

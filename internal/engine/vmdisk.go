@@ -548,35 +548,8 @@ func PruneVMBases(log io.Writer) (n int, freed int64) {
 			}
 		}
 	}
-	// Older layers of a prekey are superseded (start --recreate).
-	newest := map[string]string{}
-	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), vmLayerPrefix) {
-			continue
-		}
-		if l, err := readVMLayer(filepath.Join(dir, e.Name())); err == nil && l.Built > newest[l.Prekey] {
-			newest[l.Prekey] = l.Built
-		}
-	}
-	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), vmLayerPrefix) {
-			continue
-		}
-		// The layer's base, from its overlay's backing file.
-		base := ""
-		if h, err := readQcow2(filepath.Join(dir, e.Name(), vmOverlayFile)); err == nil && h.Backing != "" {
-			base = filepath.Base(filepath.Dir(h.Backing))
-		}
-		superseded := false
-		if l, err := readVMLayer(filepath.Join(dir, e.Name())); err == nil {
-			superseded = l.Built < newest[l.Prekey]
-		}
-		if machines[e.Name()] || (base != "" && recorded[base] && !superseded) {
-			used[e.Name()] = true
-			if base != "" {
-				used[base] = true
-			}
-		}
+	for name := range keptVMLayers(dir, entries, machines, recorded) {
+		used[name] = true
 	}
 	for _, e := range entries {
 		info, err := e.Info()
@@ -599,6 +572,83 @@ func PruneVMBases(log io.Writer) (n int, freed int64) {
 		n, freed = n+1, freed+size
 	}
 	return n, freed
+}
+
+// keptVMLayers are the layer dirs of dir (entries) that stay, and every
+// dir below them, layer or base disk, by name. A layer is on a base
+// disk, or a project's custom layer on a feature layer or a base disk
+// (its overlay's backing file names it). One stays while a machine is
+// on it (machines). With none: a feature layer stays while its base is
+// recorded and no newer one of its prekey supersedes it (start
+// --recreate); a custom layer while its owner file (the project's
+// custom setup) is there, no newer one of that owner supersedes it and
+// what it is on stays.
+func keptVMLayers(dir string, entries []os.DirEntry, machines, recorded map[string]bool) map[string]bool {
+	type layer struct {
+		rec  *VMLayer
+		on   string // the dir below it, "" not known
+		done bool   // looked at (keep)
+		keep bool
+	}
+	ls := map[string]*layer{}
+	newest, newestOwner := map[string]string{}, map[string]string{}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), vmLayerPrefix) {
+			continue
+		}
+		l := &layer{}
+		if h, err := readQcow2(filepath.Join(dir, e.Name(), vmOverlayFile)); err == nil && h.Backing != "" {
+			l.on = filepath.Base(filepath.Dir(h.Backing))
+		}
+		if r, err := readVMLayer(filepath.Join(dir, e.Name())); err == nil {
+			l.rec = r
+			if r.Owner == "" && r.Built > newest[r.Prekey] {
+				newest[r.Prekey] = r.Built
+			}
+			if r.Owner != "" && r.Built > newestOwner[r.Owner] {
+				newestOwner[r.Owner] = r.Built
+			}
+		}
+		ls[e.Name()] = l
+	}
+	var keep func(name string, depth int) bool
+	keep = func(name string, depth int) bool {
+		l, ok := ls[name]
+		if !ok {
+			return recorded[name] // a base disk
+		}
+		if l.done || depth > 8 {
+			return l.keep
+		}
+		l.done = true
+		switch r := l.rec; {
+		case machines[name]:
+			l.keep = true
+		case l.on == "":
+		case r == nil || r.Owner == "":
+			l.keep = recorded[l.on] && (r == nil || r.Built >= newest[r.Prekey])
+		default:
+			_, err := os.Stat(r.Owner)
+			l.keep = err == nil && r.Built >= newestOwner[r.Owner] && keep(l.on, depth+1)
+		}
+		return l.keep
+	}
+	kept := map[string]bool{}
+	for name := range ls {
+		if !keep(name, 0) {
+			continue
+		}
+		// It and all below it.
+		for n, i := name, 0; n != "" && i < 10; i++ {
+			kept[n] = true
+			l, ok := ls[n]
+			if !ok {
+				break
+			}
+			n = l.on
+		}
+	}
+	return kept
 }
 
 // holdDir flocks dir without waiting; ok is false if it is held or

@@ -8,6 +8,30 @@ section after the version it tags).
 
 ### New
 
+- **USB devices in a machine** (setting `devices`): `vmchamp setup` lists
+  the host's USB devices to search and pick; the machine gets them raw
+  (`/dev/bus/usb`, libusb), live, also after a replug. vm: a USB
+  controller and the device by an fd vmchamp hands to QEMU; container on
+  rootful Docker: its node, made live; on rootless Podman: the devices
+  plugged in when the machine is made (a replug needs `vmchamp start
+  --recreate`). A device you may not open on the host is not
+  passed: setup asks to give it to you (a udev rule, written with
+  sudo) and takes it back once no project picks it.
+  `vmchamp status` says per device whether the machine has it.
+- **Custom setup per project**: `vmchamp setup` has a row `custom setup`
+  that opens a script of yours in the editor
+  (`~/.config/vmchamp/projects/<key>.custom.sh`). Its `run_layer` runs as
+  root once into a cached layer of the project on top of the features'
+  layer (install packages there); a change makes a new machine, after
+  asking. Its `run_user` runs as you in the machine at its first start and
+  after a change, with `/work` and the home. vmchamp checks the file when
+  the editor closes and keeps the old one if it does not pass. `vmchamp
+  status` and `vmchamp-info` show it, `vmchamp logs --custom` its output;
+  `rm`, `move` and `fork` take it along. See the guide's setup page.
+- **Feature scripts get `VMCHAMP_FAMILY`, `VMCHAMP_PKG` and
+  `VMCHAMP_KIND`** (debian ubuntu fedora rhel arch; apt dnf pacman; vm
+  container) besides `VMCHAMP_USER`, `ID` and `VERSION_ID`. Features'
+  layers are built anew once.
 - **`vmchamp-notify --popup TEXT`** (experimental) shows the text in
   vmchamp's own window with an OK button: on the X display of your ssh
   login to the host used last, else of `vmchamp start`, also through
@@ -60,6 +84,19 @@ section after the version it tags).
   in the machine; `vmchamp unattended status` has a `secrets` field. The
   guide's page `secret` says what it guards and what not. Machines are
   replaced at the next start (machine revision 12).
+- **Secrets from your keyring, rbw or a command**: besides a file,
+  `vmchamp secret add NAME 'keyring:Title=npm token'` reads an item of the
+  desktop's keyring (KeePassXC, KWallet or GNOME Keyring as the Secret
+  Service), `vmchamp secret add NAME rbw:ENTRY[#FIELD]` an rbw (Bitwarden)
+  entry, and `vmchamp secret add NAME --cmd -- PROGRAM ARG...` what a
+  command of yours prints. Each is read only after your yes, again at
+  every read, never kept; a locked keyring or vault asks to unlock in its
+  own window then, never before. Programs run without a shell, from a
+  path no machine can write, with only part of vmchamp's environment; a
+  machine never learns where a secret comes from, nor why a read failed
+  (the bridge log says, without the secret). The question shows `From:`
+  and the source. Machines are replaced at the next start (machine
+  revision 13).
 - **`vmchamp start --no`** and **`vmchamp scratch --no`** answer no to each
   question: the machine stays as it is (an old base, a newer base, an
   outdated machine), and start prints the command that would change it.
@@ -115,6 +152,11 @@ section after the version it tags).
 
 ### Changed
 
+- **zsh completion without an fpath dir of yours**: `vmchamp completion
+  --install` now adds just one marked line to `~/.zshrc`, which sources
+  `~/.local/share/vmchamp/completion.zsh`; before it added a block of lines.
+  `--uninstall` removes both. A block from an earlier `--install` is not
+  found any more: remove it by hand.
 - **`vmchamp logs --builder`** shows the builder's network helper log too,
   **`--bootstrap`** the bootstrap's; `--builder-net` and `--bootstrap-net`
   are gone.
@@ -202,6 +244,8 @@ section after the version it tags).
 
 ### Fixed
 
+- **A vm's failed feature install no longer prints the whole install
+  script**: the error says how it exited, with the last lines of output.
 - **A second `-m`** to a command that takes one machine is an error
   (`-m given twice: start takes one machine`); the last one used to win
   silently.

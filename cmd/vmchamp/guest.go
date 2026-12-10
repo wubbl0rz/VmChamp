@@ -137,7 +137,7 @@ func runReclaimd(ctx context.Context, args []string) error {
 	return guest.DefaultReclaimd.Run(ctx, os.Stdout)
 }
 
-var inGuest = map[string]bool{"container-boot": true, "container-limits": true, "guest": true, "reclaimd": true}
+var inGuest = map[string]bool{"container-boot": true, "container-limits": true, "container-usb": true, "guest": true, "reclaimd": true}
 
 // guestTheme uses the prompt's theme, never auto, so nothing in the machine
 // queries the terminal.

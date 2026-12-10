@@ -11,6 +11,7 @@ Show the end of each project log on the host; inside the machine, journalctl.
 
 Options:
   --build                 the last image build
+  --custom                the custom setup's run_layer and run_user
   --bridge                host requests and network refusals
   --console               the machine's console (vm) or output (container)
   --builder               the vm builder's console and network helper

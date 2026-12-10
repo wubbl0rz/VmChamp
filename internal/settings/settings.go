@@ -26,6 +26,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
@@ -89,6 +90,10 @@ type Settings struct {
 	// machine. Not resolved, VM leaves it out.
 	MountsKey      string
 	MountsResolved bool
+	// Devices are the host's USB devices the machine gets (package usb):
+	// usb.FormatList's form, "" none (DeviceSpecs). A vm plugs them in
+	// and out live; a container makes their nodes live too.
+	Devices string
 
 	// Distro is the plan.Distro Name the machine runs; "" is plan.Distros[0].
 	Distro string
@@ -152,6 +157,12 @@ func (s *Settings) VM() map[string]string {
 	}
 	if s.MountsResolved {
 		vm["mounts"] = s.MountsKey
+	}
+	if s.Devices != "" {
+		// A USB controller (vm: at its next boot) or a container's
+		// device rule (made with it); the devices themselves are live.
+		// Only when there are some: machines without stay as they are.
+		vm["usb"] = "true"
 	}
 	for _, k := range s.Sizes() {
 		vm[k] = s.sizeValue(k)
@@ -219,7 +230,7 @@ func (s *Settings) Format(dir string) []byte {
 		if kv[0] == "sudo" && !s.NoSudo {
 			continue // the same
 		}
-		if kv[0] == "mounts" && kv[1] == "" {
+		if (kv[0] == "mounts" || kv[0] == "devices") && kv[1] == "" {
 			continue // none
 		}
 		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify {
@@ -300,7 +311,7 @@ var keyKinds = map[string]tomlkv.Kind{
 	"engine": tomlkv.String, "engine_host": tomlkv.String,
 	"cpus": tomlkv.Int, "memory": tomlkv.Int, "disk": tomlkv.Int,
 	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
-	"features": tomlkv.List, "mounts": tomlkv.List, "ssh_agent": tomlkv.Bool, "clone": tomlkv.Bool,
+	"features": tomlkv.List, "mounts": tomlkv.List, "devices": tomlkv.List, "ssh_agent": tomlkv.Bool, "clone": tomlkv.Bool,
 	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String, "notify": tomlkv.String,
 	"git_name": tomlkv.String, "git_email": tomlkv.String,
 }
@@ -320,6 +331,7 @@ func (s *Settings) pairs() [][2]string {
 		{"network", s.Network},
 		{"features", s.Features},
 		{"mounts", s.Mounts},
+		{"devices", s.Devices},
 		{"ssh_agent", strconv.FormatBool(s.SSHAgent)},
 		{"clone", strconv.FormatBool(s.Clone)},
 		{"clone_id", s.CloneID},
@@ -500,6 +512,10 @@ func (s *Settings) setText(k, v string) (err error) {
 		var es []mounts.Entry
 		es, err = mounts.ParseList(v)
 		s.Mounts = mounts.FormatList(es)
+	case "devices":
+		var ds []usb.Spec
+		ds, err = usb.ParseList(v)
+		s.Devices = usb.FormatList(ds)
 	case "clone":
 		s.Clone, err = parseBool(v)
 	case "clone_id":
@@ -682,6 +698,12 @@ func (s *Settings) Machine() guest.Machine {
 func MachineOf(backend, distro string) guest.Machine {
 	c := engine.CapsOf(backend)
 	return guest.Machine{Kind: c.Kind.String(), Distro: distro, CanKVM: c.Sizes.Has(engine.SizeNested)}
+}
+
+// DeviceSpecs are s.Devices' entries (checked by Parse).
+func (s *Settings) DeviceSpecs() []usb.Spec {
+	ds, _ := usb.ParseList(s.Devices)
+	return ds
 }
 
 // MountEntries are s.Mounts' entries (checked by Parse).

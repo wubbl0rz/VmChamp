@@ -133,6 +133,13 @@ func runBridge(ctx context.Context, args []string) error {
 	if m != nil && engine.OnNetd(m) {
 		go watchNetd(ctx, b, p, netdWatch, say)
 	}
+	if m != nil {
+		// The setting devices, live; a Desktop of its own, as git's.
+		dctx, cancel := context.WithCancel(ctx)
+		ddone := make(chan struct{})
+		go func() { defer close(ddone); watchDevices(dctx, b, p, bridge.NewDesktop().Notice, say) }()
+		defer func() { cancel(); <-ddone }()
+	}
 	if gitMounts(p, m) {
 		// A Desktop of its own: the machine's notices do not replace these.
 		gctx, cancel := context.WithCancel(ctx)
@@ -188,9 +195,9 @@ func runBridge(ctx context.Context, args []string) error {
 		// request, so changes apply at once.
 		Secret: &bridge.SecretConfig{
 			List:  func() ([]secret.Entry, error) { return secret.Load(secretsPath) },
-			Check: func(e secret.Entry) (secret.Checked, error) { return hostSecretRules(p.Dir).Check(e) },
-			Read: func(e secret.Entry, c secret.Checked) ([]byte, error) {
-				return hostSecretRules(p.Dir).Read(e, c)
+			Check: func(e secret.Entry) (secret.Checked, error) { return bridgeSecretRules(p, desk).Check(e) },
+			Read: func(ctx context.Context, e secret.Entry, c secret.Checked) ([]byte, error) {
+				return bridgeSecretRules(p, desk).Read(ctx, e, c)
 			},
 			Put:     func(id string) []string { return secretPutSSH(ssh, conf, runcfg.Alias(p.Name), id) },
 			Ask:     desk.Ask,

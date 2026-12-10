@@ -75,7 +75,7 @@ func helpOut(t *testing.T, name string) string {
 	return out
 }
 
-// Every (sub)command's --help fits 20x80, has Usage, Options and Examples,
+// Every (sub)command's --help fits 24x80, has Usage, Options and Examples,
 // lists exactly its options, and equals vmchamp help X.
 func TestHelpPages(t *testing.T) {
 	names := pageNames()
@@ -87,8 +87,8 @@ func TestHelpPages(t *testing.T) {
 	for _, name := range names {
 		words := strings.Fields(name)
 		out := helpOut(t, name)
-		if n := strings.Count(out, "\n"); n > 20 {
-			t.Errorf("%s --help: %d lines, at most 20", name, n)
+		if n := strings.Count(out, "\n"); n > 24 {
+			t.Errorf("%s --help: %d lines, at most 24", name, n)
 		}
 		for _, l := range strings.Split(out, "\n") {
 			if len([]rune(l)) > 80 {

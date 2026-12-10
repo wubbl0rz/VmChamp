@@ -164,6 +164,12 @@ func apply(out io.Writer, p *Plan, o InstallOptions) (err error) {
 	if who == "root" {
 		who = ""
 	}
+	// VMCHAMP_KIND: the layer build's --kind, else what the machine
+	// recorded.
+	kind := o.Kind
+	if kind == "" {
+		kind = readKV(path(InfoFile))[InfoKind]
+	}
 
 	pm := pmFor(t)
 	var missing []string
@@ -223,7 +229,7 @@ func apply(out io.Writer, p *Plan, o InstallOptions) (err error) {
 		if o.DryRun {
 			continue
 		}
-		env := []string{"VMCHAMP_FEATURE=" + n, "VMCHAMP_USER=" + who, "ID=" + t.ID, "VERSION_ID=" + t.VersionID}
+		env := append([]string{"VMCHAMP_FEATURE=" + n}, ScriptEnv(FamilyOfID(t.ID, t.IDLike), kind, who, t.ID, t.VersionID)...)
 		if err := r.run(env, "/bin/sh", "-euc", p.scripts[n]); err != nil {
 			return fmt.Errorf("the script of %s: %w", n, err)
 		}

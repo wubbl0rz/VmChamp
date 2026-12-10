@@ -327,6 +327,7 @@ settings, homes and ssh files. Show what goes and ask first.`,
 		about: `Show the end of each project log on the host; inside the machine, journalctl.`,
 		opts: [][2]string{
 			{"--build", "the last image build"},
+			{"--custom", "the custom setup's run_layer and run_user"},
 			{"--bridge", "host requests and network refusals"},
 			{"--console", "the machine's console (vm) or output (container)"},
 			{"--builder", "the vm builder's console and network helper"},
@@ -580,7 +581,7 @@ rules, errors and warnings. Read-only.`,
 			"secret [-m NAME|DIR]",
 			"secret COMMAND [options] ...",
 		},
-		about: `List the host files the project's machine may ask to read with
+		about: `List the secrets the project's machine may ask for with
 vmchamp-secret, each by a name, with what it may read now.`,
 		cmds:  secretCommands,
 		descs: subDescs(secretCommands, secretSubDescs),
@@ -641,16 +642,22 @@ home stay).`,
 		},
 	},
 	"secret add": {
-		usage: []string{"secret add [options] NAME PATH"},
-		about: `List the host file PATH as NAME: the machine may ask for it with
-vmchamp-secret NAME, and gets it only once you say yes. Applies at once.`,
+		usage: []string{
+			"secret add [options] NAME SOURCE",
+			"secret add [options] NAME --cmd -- PROGRAM [ARG...]",
+		},
+		about: `List SOURCE as NAME: a host file, keyring:ATTR=VALUE,... (the desktop's
+keyring) or rbw:ENTRY[#FIELD]; with --cmd, a command that prints it. The
+machine asks with vmchamp-secret NAME and gets it only once you say yes.`,
 		opts: [][2]string{
+			{"--cmd", "the words after -- are a command that prints it"},
 			{"--comment TEXT", "say what it is; the machine sees it with the name"},
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
 		examples: []string{
 			"vmchamp secret add gh-token ~/.config/gh/token --comment 'GitHub token'",
-			"vmchamp secret add -m myapp npm-token ~/.npmrc",
+			"vmchamp secret add npm 'keyring:Title=npm token'",
+			"vmchamp secret add db --cmd -- ~/bin/get-db-pass",
 		},
 	},
 	"secret rm": {

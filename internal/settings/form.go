@@ -159,7 +159,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 			Ends: func() (bool, bool) { return yesNoEnds(!s.NoSudo) },
 		},
 	}
-	return append(append(rows, featureRows(s, h)...), mountsRow(s), advancedRow(s, h))
+	return append(append(rows, featureRows(s, h)...), mountsRow(s), devicesRow(s, h), advancedRow(s, h))
 }
 
 // GlobalMounts are the mounts of vmchamp's config, every machine's (the

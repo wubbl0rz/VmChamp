@@ -40,10 +40,12 @@ func newSecretEnv(t *testing.T, shell []string, bridged bool) *secretEnv {
 	}
 	home := t.TempDir()
 	os.WriteFile(filepath.Join(home, "tok"), []byte(secretContent), 0o600)
+	os.WriteFile(filepath.Join(home, "get"), []byte("#!/bin/sh\nsleep 1\nprintf from-cmd\n"), 0o700)
+	os.Chmod(home, 0o700)
 	rules := secret.Rules{Home: home, UID: os.Getuid()}
 	e.secret = &bridge.SecretConfig{
 		List: func() ([]secret.Entry, error) {
-			return []secret.Entry{{Name: "gh-token", Path: "~/tok", Comment: "GitHub token"}, {Name: "npm", Path: "~/tok"}}, nil
+			return []secret.Entry{{Name: "gh-token", Path: "~/tok", Comment: "GitHub token"}, {Name: "npm", Path: "~/tok"}, {Name: "viacmd", Cmd: []string{"~/get"}}}, nil
 		},
 		Check: rules.Check, Read: rules.Read,
 		Ask: func(ctx context.Context, q bridge.Question) (<-chan bridge.SecretAnswer, string) {
@@ -141,7 +143,16 @@ func TestSecretScript(t *testing.T) {
 			if out, errOut, code := e.secret1("gh-token"); code != 0 || out != secretContent || strings.Contains(errOut, "asking") {
 				t.Errorf("grant: %d %q %q", code, out, errOut)
 			}
-			if out := check("list", 0, "", "--list"); out != "gh-token\tGitHub token\nnpm\t\n" {
+			// A command: the host says "reading" after the yes, then gives
+			// it; under a grant "reading" is the first line.
+			e.answer(bridge.ChoiceStop)
+			if out := check("command", 0, "asking the user on the host for viacmd", "viacmd"); out != "from-cmd" {
+				t.Errorf("command: %q", out)
+			}
+			if out, errOut, code := e.secret1("viacmd"); code != 0 || out != "from-cmd" || strings.Contains(errOut, "asking") {
+				t.Errorf("command under the grant: %d %q %q", code, out, errOut)
+			}
+			if out := check("list", 0, "", "--list"); out != "gh-token\tGitHub token\nnpm\t\nviacmd\t\n" {
 				t.Errorf("list %q", out)
 			}
 			left, _ := filepath.Glob(filepath.Join(e.run, "vmchamp", "[rs].*"))

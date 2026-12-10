@@ -1,8 +1,10 @@
 package secret
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -55,7 +57,7 @@ func TestFormatParse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, b)
 	}
-	if len(got) != 2 || got[0] != es[1] || got[1] != es[0] {
+	if len(got) != 2 || !reflect.DeepEqual(got, []Entry{es[1], es[0]}) {
 		t.Errorf("got %+v\n%s", got, b)
 	}
 	for _, bad := range []string{
@@ -131,7 +133,7 @@ func TestCheckRead(t *testing.T) {
 	if err != nil || c.Path != tok || c.Size != 11 {
 		t.Fatalf("%+v %v", c, err)
 	}
-	b, err := r.Read(e, c)
+	b, err := r.Read(context.Background(), e, c)
 	if err != nil || string(b) != "ghp_secret\n" {
 		t.Fatalf("%q %v", b, err)
 	}
@@ -195,7 +197,7 @@ func TestCheckRead(t *testing.T) {
 	// Changed while asking: another file now, refused.
 	write(t, tok+".new", "new", 0o600) // a new inode while the old one lives
 	os.Rename(tok+".new", tok)
-	if _, err := r.Read(e, c); err == nil || !strings.Contains(err.Error(), "changed while asking") {
+	if _, err := r.Read(context.Background(), e, c); err == nil || !strings.Contains(err.Error(), "changed while asking") {
 		t.Errorf("swapped: %v", err)
 	}
 }

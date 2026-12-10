@@ -90,7 +90,9 @@ Quote a key with a dot: `"ubuntu-22.04" = [...]`.
 | `filter` | table | what the feature brings to network mode filtered |
 | `requires` | table | where the feature fits and what it needs |
 
-The script gets `VMCHAMP_FEATURE`, `VMCHAMP_USER`, `ID` and `VERSION_ID`.
+The script gets `VMCHAMP_FEATURE`, `VMCHAMP_USER`, `VMCHAMP_FAMILY` (`debian`,
+`ubuntu`, `fedora`, `rhel` or `arch`), `VMCHAMP_PKG` (`apt`, `dnf` or `pacman`),
+`VMCHAMP_KIND` (`vm` or `container`), `ID` and `VERSION_ID`.
 `HOME` is a temporary directory.
 
 #### `repos`

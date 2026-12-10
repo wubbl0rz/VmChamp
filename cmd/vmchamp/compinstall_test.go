@@ -254,6 +254,10 @@ func TestCompInstallZshrc(t *testing.T) {
 				t.Fatalf("%v\n%q\nwant\n%q", err, out, c.want)
 			}
 			got := readFile(t, rc)
+			zshBlock := zshrcLine(home)
+			if strings.Count(zshBlock, "\n") != 1 || readFile(t, zshSourcePath(home)) != zshSource {
+				t.Errorf("not one line, or no file it sources: %q", zshBlock)
+			}
 			if c.before == "" {
 				if !strings.HasSuffix(got, "\n"+zshBlock) {
 					t.Errorf("not at the end:\n%s", got)
@@ -271,8 +275,11 @@ func TestCompInstallZshrc(t *testing.T) {
 				t.Errorf("again: %q", out)
 			}
 			out, err = compRun(t, false, home, "zsh")
-			if err != nil || out != "removed the vmchamp lines from ~/.zshrc · the zsh completion\n" {
+			if err != nil || out != "removed the vmchamp line from ~/.zshrc · the zsh completion\nremoved ~/.local/share/vmchamp/completion.zsh · the zsh completion\n" {
 				t.Errorf("uninstall: %v %q", err, out)
+			}
+			if exists(zshSourcePath(home)) {
+				t.Error("the sourced file is still there")
 			}
 			if b := readFile(t, rc); b != c.rc {
 				t.Errorf("after uninstall:\n%q\nwant\n%q", b, c.rc)
@@ -286,7 +293,7 @@ func TestCompInstallZshrcMissing(t *testing.T) {
 	home := compHome(t, zshInfo{found: true, ok: true})
 	rc := filepath.Join(home, ".zshrc")
 	out, err := compRun(t, true, home, "zsh")
-	if err != nil || out != "created ~/.zshrc with the zsh completion · nothing in your zsh config runs compinit; a new zsh loads it\n" || readFile(t, rc) != zshBlock {
+	if err != nil || out != "created ~/.zshrc with the zsh completion · nothing in your zsh config runs compinit; a new zsh loads it\n" || readFile(t, rc) != zshrcLine(home) {
 		t.Fatalf("%v %q", err, out)
 	}
 	if _, err := compRun(t, false, home, "zsh"); err != nil || exists(rc) {
@@ -309,8 +316,9 @@ func TestCompInstallZshrcByHand(t *testing.T) {
 	os.WriteFile(dots, []byte("compinit\n"), 0o644)
 	os.Symlink(dots, rc)
 	out, err := compRun(t, true, home, "zsh")
-	want := "note: ~/.zshrc is a link to ~/dots/zshrc, vmchamp does not write through it; add these lines at its end yourself:\n    " + compMarker + "\n"
-	if err != nil || !strings.HasPrefix(out, want) || !strings.HasSuffix(out, "    "+compEnd+"\n") {
+	zshBlock := zshrcLine(home)
+	want := "note: ~/.zshrc is a link to ~/dots/zshrc, vmchamp does not write through it; add this line at its end yourself:\n    " + zshBlock
+	if err != nil || out != want || readFile(t, zshSourcePath(home)) != zshSource {
 		t.Errorf("link: %v\n%s", err, out)
 	}
 	if readFile(t, dots) != "compinit\n" {
@@ -319,7 +327,7 @@ func TestCompInstallZshrcByHand(t *testing.T) {
 	// Added by hand: uninstall says to remove it by hand.
 	os.WriteFile(dots, []byte("compinit\n\n"+zshBlock), 0o644)
 	out, err = compRun(t, false, home, "zsh")
-	if err != nil || !strings.HasPrefix(out, "note: ~/.zshrc is a link to ~/dots/zshrc, vmchamp does not write through it; remove the vmchamp lines there yourself") {
+	if err != nil || !strings.HasPrefix(out, "note: ~/.zshrc is a link to ~/dots/zshrc, vmchamp does not write through it; remove the vmchamp line there yourself") {
 		t.Errorf("link uninstall: %v %q", err, out)
 	}
 	if readFile(t, dots) != "compinit\n\n"+zshBlock {
@@ -332,7 +340,7 @@ func TestCompInstallZshrcByHand(t *testing.T) {
 	os.Remove(rc)
 	os.WriteFile(rc, []byte("compinit\n"), 0o444)
 	out, err = compRun(t, true, home, "zsh")
-	if err != nil || !strings.HasPrefix(out, "note: ~/.zshrc is not writable; add these lines at its end yourself:\n") {
+	if err != nil || !strings.HasPrefix(out, "note: ~/.zshrc is not writable; add this line at its end yourself:\n") {
 		t.Errorf("read-only: %v %q", err, out)
 	}
 	if readFile(t, rc) != "compinit\n" {
@@ -366,12 +374,24 @@ func TestZshStops(t *testing.T) {
 	}
 }
 
-// A block without its end line: uninstall refuses and changes nothing.
-func TestZshrcWithoutBlockNoEnd(t *testing.T) {
-	text := "a\n" + compMarker + "\nsource x\n"
-	out, found, err := zshrcWithoutBlock(text)
-	if err == nil || found || out != text {
-		t.Errorf("%v %v %q", err, found, out)
+// The .zshrc line sources one file and nothing else; a path with a quote
+// stays one word; only the marked line counts as vmchamp's.
+func TestZshrcLine(t *testing.T) {
+	home := "/home/o'neil"
+	t.Setenv("XDG_DATA_HOME", "")
+	l := zshrcLine(home)
+	want := `[[ -r '/home/o'\''neil/.local/share/vmchamp/completion.zsh' ]] && source '/home/o'\''neil/.local/share/vmchamp/completion.zsh'  ` + zshrcMark + "\n"
+	if l != want || !isZshrcLine(l) {
+		t.Errorf("%q", l)
+	}
+	for _, x := range []string{"source ~/x.zsh\n", "# vmchamp completion --install is nice\n", compMarker + "\n"} {
+		if isZshrcLine(x) {
+			t.Errorf("%q counted as vmchamp's", x)
+		}
+	}
+	text, _, _ := zshrcWithLine("a\nexec tmux\n", l)
+	if out, found := zshrcWithoutLine(text); !found || out != "a\nexec tmux\n" {
+		t.Errorf("%v %q", found, out)
 	}
 }
 
@@ -442,7 +462,7 @@ func TestSelfUninstallCompletions(t *testing.T) {
 	for _, want := range []string{
 		"    the bash completion: ~/.local/share/bash-completion/completions/vmchamp",
 		"    the fish completion: ~/.config/fish/completions/vmchamp.fish",
-		"    the zsh completion: the vmchamp lines in ~/.zshrc",
+		"    the zsh completion: the vmchamp line in ~/.zshrc",
 	} {
 		if !strings.Contains(got, want+"\n") {
 			t.Errorf("no %q in\n%s", want, got)

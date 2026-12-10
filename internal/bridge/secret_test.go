@@ -415,3 +415,75 @@ func TestAskText(t *testing.T) {
 		t.Errorf("%q\n%s", title, body)
 	}
 }
+
+// Under a grant, a second request for a name being read is busy: the
+// command runs once at a time, a keyring asks to unlock once.
+func TestSecretOneReadAtATime(t *testing.T) {
+	r := newSecretRig(t)
+	home := filepath.Join(r.put, "home")
+	os.WriteFile(filepath.Join(home, "slow"), []byte("#!/bin/sh\nsleep 1\nprintf v\n"), 0o700)
+	r.mu.Lock()
+	r.es = append(r.es, secret.Entry{Name: "slow", Cmd: []string{"~/slow"}})
+	r.mu.Unlock()
+	r.ask("slow", "1")
+	r.desk() <- SecretAnswer{Choice: Choice10m, By: WayDesktop}
+	r.wait("1", "reading")
+	r.ask("slow", "2")
+	if w := noText(r.wait("2", "no busy ")); !strings.Contains(w, "being read") {
+		t.Errorf("%q", w)
+	}
+	r.wait("1", "ok file")
+	// Done: the grant reads again.
+	r.ask("slow", "3")
+	r.wait("3", "ok file")
+}
+
+func TestAskTextFrom(t *testing.T) {
+	_, body := AskText(Question{Machine: "app", Name: "npm", From: "keyring Title=npm"})
+	if body != "Machine app\nnpm\nFrom: keyring Title=npm" {
+		t.Errorf("%s", body)
+	}
+}
+
+// A command as the source: the machine hears "reading" before the read
+// (an unlock may take a while), gets the value on a yes, and of a
+// failure only secret.MachineText: the command's stderr (which here even
+// holds the value) stays in the log, cut.
+func TestSecretCommand(t *testing.T) {
+	r := newSecretRig(t)
+	home := filepath.Join(r.put, "home")
+	os.WriteFile(filepath.Join(home, "ok"), []byte("#!/bin/sh\nprintf 'v4lue-%s' \"$VMCHAMP_SECRET\"\n"), 0o700)
+	os.WriteFile(filepath.Join(home, "bad"), []byte("#!/bin/sh\necho 'vault: token leaked-v4lue denied for vault.corp' >&2\nprintf leaked-v4lue\nexit 2\n"), 0o700)
+	r.mu.Lock()
+	r.es = append(r.es, secret.Entry{Name: "c-ok", Cmd: []string{"~/ok"}}, secret.Entry{Name: "c-bad", Cmd: []string{"~/bad"}})
+	r.mu.Unlock()
+
+	r.ask("c-ok", "1")
+	r.desk() <- SecretAnswer{Choice: ChoiceOnce, By: WayDesktop}
+	r.wait("1", "reading")
+	r.wait("1", "ok file")
+	if got := r.put1("1"); got != "v4lue-c-ok" {
+		t.Errorf("put %q", got)
+	}
+	if !strings.Contains(r.log.String(), "from your command "+filepath.Join(home, "ok")) {
+		t.Errorf("log:\n%s", r.log.String())
+	}
+
+	r.ask("c-bad", "2")
+	r.desk() <- SecretAnswer{Choice: ChoiceOnce, By: WayDesktop}
+	r.wait("2", "reading")
+	if w := noText(r.wait("2", "no refused ")); w != secret.MachineText {
+		t.Errorf("the machine learns %q", w)
+	}
+	log := r.log.String()
+	if strings.Contains(log, "leaked-v4lue") || strings.Contains(r.out.String(), "vault.corp") || !strings.Contains(log, "vault: token [cut] denied for vault.corp") {
+		t.Errorf("log:\n%s\nout:\n%s", log, r.out.String())
+	}
+	// A file never says "reading".
+	r.ask("npm", "3")
+	r.desk() <- SecretAnswer{Choice: ChoiceOnce, By: WayDesktop}
+	r.wait("3", "ok file")
+	if strings.Contains(r.out.String(), "done 3 reading") {
+		t.Error("reading for a file")
+	}
+}

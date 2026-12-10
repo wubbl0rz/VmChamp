@@ -31,6 +31,14 @@ import (
 // the last start, key=value lines (InfoName, ...).
 const InfoFile = "/etc/vmchamp/machine"
 
+// CustomFile is the project's custom setup in the machine (plan writes
+// it at each start; none: it has none), CustomStateFile how its
+// run_user's last run went: "HASH done" or "HASH failed".
+const (
+	CustomFile      = "/etc/vmchamp/custom.sh"
+	CustomStateFile = "/var/lib/vmchamp/custom-user.state"
+)
+
 // The keys of InfoFile.
 const (
 	InfoName      = "name"       // the project's name (ssh <name>.vmchamp on the host)
@@ -110,7 +118,7 @@ var infoHelpers = []infoHelper{
 	{"/usr/local/bin/vmchamp-copy", "... | vmchamp-copy", "puts its stdin into the host's clipboard"},
 	{"/usr/local/bin/vmchamp-notify", "vmchamp-notify TEXT", "shows TEXT to you on the host's desktop or terminal"},
 	{"/usr/local/bin/vmchamp-forward", "vmchamp-forward [hostport:]port...", "forwards ports of the machine to the host's localhost"},
-	{"/usr/local/bin/vmchamp-secret", "vmchamp-secret NAME", "prints a host file the user listed, once they say yes"},
+	{"/usr/local/bin/vmchamp-secret", "vmchamp-secret NAME", "prints a secret the user listed on the host, once they say yes"},
 }
 
 // Info is what vmchamp-info says, its --json as is.
@@ -185,6 +193,11 @@ type Info struct {
 	// Own are the user's own (UserFeaturesDir).
 	Available []string `json:"features_available"`
 	Own       []string `json:"features_own,omitempty"`
+	// Custom is the project's custom setup (CustomFile), "" without
+	// one; CustomUser how its run_user's last run went: done, failed,
+	// "" not yet (or it has none).
+	Custom     string `json:"custom,omitempty"`
+	CustomUser string `json:"custom_user,omitempty"`
 
 	distroShort string // the text's: debian 13
 }
@@ -333,6 +346,12 @@ func GatherInfo() (*Info, error) {
 		in.Features = append(in.Features, n)
 	}
 	slices.Sort(in.Features)
+	if _, err := os.Stat(path(CustomFile)); err == nil {
+		in.Custom = CustomFile
+		if b, err := os.ReadFile(path(CustomStateFile)); err == nil {
+			_, in.CustomUser, _ = strings.Cut(strings.TrimSpace(string(b)), " ")
+		}
+	}
 	// Nested is recorded where it can be on (InfoNested).
 	_, canKVM := rec[InfoNested]
 	in.Available, in.Own = availableFeatures(applied, Machine{Kind: kind, Distro: rec[InfoLinux], CanKVM: canKVM})
@@ -629,6 +648,14 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		line("features", "none")
 	}
 	explain("the project's features (vmchamp features add or rm NAME on the host), from a cached layer")
+	if in.Custom != "" {
+		c := in.Custom
+		if in.CustomUser != "" {
+			c += " · run_user " + in.CustomUser
+		}
+		line("custom", "%s", c)
+		explain("the project's custom setup: vmchamp setup on the host edits it, vmchamp logs --custom shows its output")
+	}
 	if len(in.Available) > 0 {
 		names := make([]string, len(in.Available))
 		for i, n := range in.Available {

@@ -123,7 +123,7 @@ func TestPlanPaths(t *testing.T) {
 	if err != nil || li.OSRelease != "ID=x" {
 		t.Errorf("%+v %v", li, err)
 	}
-	if !strings.Contains(plan.LayerScript("u", plan.FeatureSet{{Name: "a"}}), AppliedFile) {
+	if !strings.Contains(plan.LayerScript("u", "vm", plan.FeatureSet{{Name: "a"}}), AppliedFile) {
 		t.Error("plan's applied file is not guest.AppliedFile")
 	}
 }

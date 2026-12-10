@@ -396,7 +396,7 @@ func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 		return 0, err
 	}
 	killHelpers(dir, "qemu", "virtiofsd", "vsockwatch", "vsockd", "consoled")
-	for _, f := range []string{qmpSockFile, statsQMPFile, qemuErrFile} {
+	for _, f := range []string{qmpSockFile, statsQMPFile, usbQMPFile, qemuErrFile} {
 		os.Remove(filepath.Join(dir, f))
 	}
 	if spec.NetSocket != "" {

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"slices"
@@ -13,6 +15,9 @@ import (
 
 // TestMain runs main instead of the tests when runMain asks for it.
 func TestMain(m *testing.M) {
+	// No test writes a system file (sudo may need no password here).
+	writeSystemFile = func(context.Context, string, string) error { return errors.New("tests write no system file") }
+	readSystemFile = func(string) ([]byte, error) { return nil, fs.ErrNotExist }
 	if path := os.Getenv("VMCHAMP_TEST_BRIDGE_HOLD"); path != "" {
 		holdBridgeLock(path, os.Getenv("VMCHAMP_TEST_BRIDGE_READY") == "1")
 	}

@@ -58,11 +58,11 @@ func TestMachineHashFeatures(t *testing.T) {
 }
 
 func TestLayerScript(t *testing.T) {
-	s := LayerScript("max", testSet())
+	s := LayerScript("max", InfoKindVM, testSet())
 	b64 := base64.StdEncoding.EncodeToString([]byte("summary = \"x\"\n"))
 	for _, want := range []string{
 		"printf '%s' '" + b64 + "' | base64 -d > '/etc/vmchamp/features/search.toml'",
-		GuestBin + " internal guest install --user='max' -- build search",
+		GuestBin + " internal guest install --user='max' --kind='vm' -- build search",
 		`find /home /root -xdev -cnewer "$m"`,
 		LayerHomeWrite,
 		layerMark + "applied",

@@ -210,7 +210,7 @@ func TestMachineHash(t *testing.T) {
 // Pins every base's instructions: a change fails until someone decides
 // whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 13, "bd8e5e36bf658a20"
+	const rev, baseGolden = 14, "3b247962a0cd763d"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -279,6 +279,7 @@ func (m *setupMachine) run(mc Machine) {
 		{"/etc/hostname", filepath.Join(m.dir, "hostname")},
 		{"/etc/hosts", filepath.Join(m.dir, "hosts")},
 		{path0(podmanConfFile), filepath.Join(m.dir, "containers")},
+		{usbUdevRule, filepath.Join(m.dir, "rules.d", "70-vmchamp-usb.rules")},
 		{"/etc/sudoers.d", filepath.Join(m.dir, "sudoers.d")},
 		{"/usr/share/vmchamp", filepath.Join(m.dir, "share")},
 		{setuidOffFile, filepath.Join(m.dir, "setuid-off")},
