@@ -324,6 +324,8 @@ section after the version it tags).
 
 ### Internal
 
+- tools/licences writes the MPL-2.0 source note in THIRD-PARTY.md too (it
+  was hand-written and would go stale on a filepath-securejoin update).
 - Release notes for users in RELEASE-NOTES.md (all versions, newest
   first); tools/release.sh takes its "## Unreleased" as the release's
   text on GitHub, with a link to CHANGELOG.md.

@@ -488,6 +488,12 @@ func Table(mods []Module) string {
 	for _, m := range mods {
 		fmt.Fprintf(&b, "| %s | %s | %s |\n", m.Path, m.Version, m.Licence)
 	}
+	for _, m := range mods {
+		if n := sourceNote(m); n != "" {
+			b.WriteString("\n" + m.Path + " " + m.Version + " is " + m.Licence +
+				" (its licence files in `" + TextFile + "` say which file is under which).\n" + strings.TrimSuffix(n, "\n"))
+		}
+	}
 	b.WriteString("\n" + End)
 	return b.String()
 }
