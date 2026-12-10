@@ -244,7 +244,7 @@ func TestBuilderSources(t *testing.T) {
 		if !onlyBuilder([]logSource{s}) || onlyBuilder([]logSource{s, sourceNamed(t, "build")}) {
 			t.Errorf("onlyBuilder %s", c.name)
 		}
-		if got := ui.Plain(logsCommand(project.At(t.TempDir()), c.name)); got != "vmchamp logs --"+c.name {
+		if got := ui.Plain(logsCommand(project.At(t.TempDir()), c.name)); got != "vmchamp logs --"+optionOf(c.name) {
 			t.Errorf("logsCommand: %q", got)
 		}
 		if err := pageLogs(context.Background(), p, []logSource{s}, false); err == nil || err.Error() != c.none {
@@ -296,7 +296,8 @@ func TestLogsBuilderOfContainer(t *testing.T) {
 	old := logsMachine
 	t.Cleanup(func() { logsMachine = old })
 	logsMachine = func(context.Context, *project.Project, io.Writer) (*engine.Machine, error) { return nil, nil }
-	for _, name := range []string{"builder", "builder-net", "bootstrap-net"} {
+	// --builder, --bootstrap: with their network helpers, none there.
+	for _, name := range []string{"builder", "bootstrap"} {
 		if err := logs(context.Background(), []string{"--" + name, "-m", p.Dir}); err == nil || !strings.HasPrefix(err.Error(), "no "+name+" log yet: ") {
 			t.Errorf("logs --%s of a container: %v", name, err)
 		}

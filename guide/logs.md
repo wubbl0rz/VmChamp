@@ -10,17 +10,17 @@ Usage: vmchamp logs [options]
 Show the end of each project log on the host; inside the machine, journalctl.
 
 Options:
-  --build                       the last image build
-  --bridge                      host requests and network refusals
-  --console                     the machine's console (vm) or output (container)
-  --builder, --builder-net      the vm builder's console, network helper
-  --bootstrap, --bootstrap-net  the last builder bootstrap, its helper
-  -f, --follow                  keep printing new lines
-  --path                        print the log paths only
-  --raw                         print the log unchanged, with escape codes
-  -m, --machine NAME|DIR        a machine, not this directory's; repeatable
-  --all                         every machine; with -f the running ones
-  -h, --help                    show this help
+  --build                 the last image build
+  --bridge                host requests and network refusals
+  --console               the machine's console (vm) or output (container)
+  --builder               the vm builder's console and network helper
+  --bootstrap             the last builder bootstrap and its network helper
+  -f, --follow            keep printing new lines
+  --path                  print the log paths only
+  --raw                   print the log unchanged, with escape codes
+  -m, --machine NAME|DIR  a machine, not this directory's; repeatable
+  --all                   every machine; with -f also those started later
+  -h, --help              show this help
 
 Examples:
   vmchamp logs -f -m web -m api
@@ -35,9 +35,9 @@ Examples:
 | `bridge` | the machine's requests to the host (`vmchamp-open`, `-copy`, `-forward`), network refusals, in filtered also refused DNS names and rule reloads, and clock corrections |
 | `console` | vm: the serial console, with kernel and boot messages and the last words of a crash; container: its output, what `docker logs` shows, no file: systemd's boot status (`[  OK  ] Started …`, failed units) and its early messages |
 | `builder` | the builder vm's console, last boot (shared by all projects) |
-| `builder-net` | the builder's network helper, all boots |
+| `builder-net` | the builder's network helper, all boots (`--builder` shows it too) |
 | `bootstrap` | the console of the last builder bootstrap |
-| `bootstrap-net` | the network helper of the last bootstrap |
+| `bootstrap-net` | the network helper of the last bootstrap (`--bootstrap` shows it too) |
 
 The machine's own logs (journalctl) are in the machine.
 
@@ -60,23 +60,27 @@ The machine's own logs (journalctl) are in the machine.
 ### Several machines
 
 `-m` more than once shows the logs of each machine named, `--all` those of
-every machine (`vmchamp ls`). With `-f`, `--all` means the running ones.
+every machine `vmchamp ls` lists, stopped ones too.
 
 - Without `-f`: one machine after another, each under a heading with its
   name and directory.
-- With `-f`: the lines of all of them interleaved, each prefixed with the
-  machine's name (each machine in its own colour; plain with `NO_COLOR` or
-  in a pipe), then the log's name:
+- With `-f`: the lines of all of them interleaved as they are written, each
+  prefixed with the machine's name (each machine in its own colour; plain
+  with `NO_COLOR` or in a pipe), then the log's name:
 
   ```text
   web console       │ [  OK  ] Started nginx.service
   api console       │ [  OK  ] Reached target multi-user.target
   ```
 
-  The builder's logs, the same for all machines, come once, with no
-  machine name. When `vmchamp rm` removes one machine, its logs end; `-f`
-  ends when all of them are gone.
-- `--path` and `--raw` take one machine. `--all` and `-m` do not go
-  together.
+  The name column is as wide as the longest name. The builder's logs, the
+  same for all machines, come once, with no machine name. When `vmchamp rm`
+  removes one machine, its logs end; with `-m`, `-f` ends when all of them
+  are gone. With `--all`, `-f` goes on until Ctrl+C and follows machines
+  made later too (`machine added` on stderr); a longer name widens the
+  column from then on.
+- `--path` prints the paths of all of them, each once. `--raw` takes one
+  machine: it prints a log unchanged, with no machine names. `--all` and
+  `-m` do not go together.
 
 Every other command takes one machine: a second `-m` there is an error.

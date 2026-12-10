@@ -102,8 +102,8 @@ https://github.com/wubbl0rz/VmChamp/blob/master/guide/unattended.md.
 machine's console (a VM's serial console; a container's output, with
 systemd's boot status and failed units), `--build` the last image
 build, `--bridge` host requests and what network mode filtered refused
-(and by which rule); `-f` follows. `-m` more than once (or `--all`)
-shows several machines, with `-f` their lines interleaved.
+(and by which rule); `-f` follows. `-m` more than once (or `--all`, every
+machine) shows several, with `-f` their lines interleaved.
 
     vmchamp unattended blocked [-m NAME|DIR] # JSON: what filtered refused
     vmchamp unattended blocked --recent --since 1h --kind dns

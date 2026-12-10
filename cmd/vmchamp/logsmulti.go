@@ -47,11 +47,11 @@ type logsTarget struct {
 	sources []logSource // those asked for, else all it has
 }
 
-// logsAll lists the machines for --all, sorted by name: running only, the
-// running ones. Stubbed by tests.
-var logsAll = func(ctx context.Context, running bool) ([]string, error) {
+// logsAll lists every machine for --all (vmchamp ls's, stopped ones too),
+// sorted by name. Stubbed by tests.
+var logsAll = func(ctx context.Context, list machineLister) ([]string, error) {
 	mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
-	ms, err, cerr := installedMachines(mctx)
+	ms, err, cerr := list(mctx)
 	cancel()
 	if err != nil {
 		return nil, err
@@ -61,30 +61,29 @@ var logsAll = func(ctx context.Context, running bool) ([]string, error) {
 	}
 	var names []string
 	for _, m := range ms {
-		if project.NameOf(m.Name) == m.Name || running && !m.Running() {
-			continue // of no project, or stopped
+		if project.NameOf(m.Name) != m.Name { // else of no project
+			names = append(names, project.NameOf(m.Name))
 		}
-		names = append(names, project.NameOf(m.Name))
 	}
 	slices.Sort(names)
 	return slices.Compact(names), nil
 }
 
-// logsTargets are the machines of names (-m), or with all every machine
-// (with follow the running ones), and of each the sources of picked it
-// has (all it has without picked). A machine named twice counts once.
-// With all, one that cannot be read, or has none of picked, is left out;
-// named, it is an error.
-func logsTargets(ctx context.Context, names []string, all, follow bool, picked []logSource) ([]logsTarget, error) {
+// logsTargets are the machines of names (-m), or with all every machine,
+// and of each the sources of picked it has (all it has without picked). A
+// machine named twice counts once. With all, one that cannot be read, or
+// has none of picked, is left out; named, it is an error.
+func logsTargets(ctx context.Context, names []string, all bool, picked []logSource) ([]logsTarget, error) {
 	if all {
 		var err error
-		if names, err = logsAll(ctx, follow); err != nil {
+		if names, err = logsAll(ctx, installedMachines); err != nil {
 			return nil, err
 		}
 	}
 	var ts []logsTarget
+	var own []string
 	for _, n := range names {
-		p, err := target(ctx, n)
+		t, ok, err := logsTargetOf(ctx, n, all, picked)
 		if err != nil {
 			if all {
 				ui.Warn(os.Stderr, "%s left out: %v", n, err)
@@ -92,60 +91,60 @@ func logsTargets(ctx context.Context, names []string, all, follow bool, picked [
 			}
 			return nil, err
 		}
-		if slices.ContainsFunc(ts, func(t logsTarget) bool { return t.p.VM() == p.VM() }) {
+		if !ok || slices.ContainsFunc(ts, func(o logsTarget) bool { return o.p.VM() == t.p.VM() }) {
 			continue
 		}
-		m, backend := logsBackend(ctx, p)
-		if !all {
-			if err := checkSources(p, backend, picked); err != nil {
-				return nil, err
-			}
-		}
-		sources := askedOf(backend, picked)
-		if len(picked) == 0 {
-			sources = sourcesOf(backend, logSources)
-		} else if onlyBuilder(sources) && !onlyBuilder(picked) {
-			continue // --all: it has none of the machine's logs asked for
-		}
-		ts = append(ts, logsTarget{p: p, m: m, backend: backend, sources: withOutput(p, m, sources)})
-	}
-	var own []string
-	for _, t := range ts {
+		ts = append(ts, t)
 		own = append(own, t.p.Name)
 	}
 	engine.SetLockOwner("logs " + strings.Join(own, " "))
 	return ts, nil
 }
 
-// noMachines is logs --all's line when there is no machine.
-func noMachines(follow bool) string {
-	if follow {
-		return fmt.Sprintf("no machine running %s %s starts one", ui.Dim("·"), ui.Cyan("vmchamp start"))
+// logsTargetOf is the machine of name with its sources (logsTargets); not
+// ok if, of all (--all), it has none of the machine's logs of picked.
+func logsTargetOf(ctx context.Context, name string, all bool, picked []logSource) (t logsTarget, ok bool, err error) {
+	p, err := target(ctx, name)
+	if err != nil {
+		return t, false, err
 	}
+	m, backend := logsBackend(ctx, p)
+	if !all {
+		if err := checkSources(p, backend, picked); err != nil {
+			return t, false, err
+		}
+	}
+	sources := askedOf(backend, picked)
+	if len(picked) == 0 {
+		sources = sourcesOf(backend, logSources)
+	} else if onlyBuilder(sources) && !onlyBuilder(picked) {
+		return t, false, nil // it has none of the machine's logs asked for
+	}
+	return logsTarget{p: p, m: m, backend: backend, sources: withOutput(p, m, sources)}, true, nil
+}
+
+// noMachines is logs --all's line when there is no machine.
+func noMachines() string {
 	return fmt.Sprintf("no machines %s %s creates one", ui.Dim("·"), ui.Cyan("vmchamp start"))
 }
 
-// followGroups are the logs of ts to follow, each machine's after its name
-// column. The builder's logs, the same for all, come once, after a blank
-// column: they do not end with a machine.
-func followGroups(ts []logsTarget) ([]logGroup, error) {
-	width := 0
-	for _, t := range ts {
-		width = max(width, len(t.p.Name))
+// followGroups are the logs of ts to follow, each machine's under its
+// name; the builder's logs, the same for all, once in a group without a
+// name or machine (they do not end with one). list is asked whether the
+// machines are there (nil: installedMachines, shared by all).
+func followGroups(ts []logsTarget, list machineLister) ([]logGroup, error) {
+	if list == nil {
+		list = sharedMachines(installedMachines)
 	}
-	list := sharedMachines(installedMachines)
-	shared := logGroup{prefix: strings.Repeat(" ", width+1)}
+	var shared logGroup
 	var groups []logGroup
-	for i, t := range ts {
-		files, err := followFiles(t.p, t.sources)
+	for _, t := range ts {
+		g, builder, err := followGroup(t, list)
 		if err != nil {
 			return nil, err
 		}
-		g := logGroup{prefix: machineColumn(t.p.Name, i, width), there: machineThere(t.p, t.backend, list)}
-		for _, f := range files {
-			if !f.builder {
-				g.files = append(g.files, f)
-			} else if !slices.ContainsFunc(shared.files, func(s logFile) bool { return s.path == f.path }) {
+		for _, f := range builder {
+			if !slices.ContainsFunc(shared.files, func(s logFile) bool { return s.path == f.path }) {
 				shared.files = append(shared.files, f)
 			}
 		}
@@ -157,6 +156,58 @@ func followGroups(ts []logsTarget) ([]logGroup, error) {
 		groups = append(groups, shared)
 	}
 	return groups, nil
+}
+
+// followGroup is t's group to follow, and apart the builder's logs of it.
+func followGroup(t logsTarget, list machineLister) (g logGroup, builder []logFile, err error) {
+	files, err := followFiles(t.p, t.sources)
+	if err != nil {
+		return g, nil, err
+	}
+	g = logGroup{name: t.p.Name, there: machineThere(t.p, t.backend, list)}
+	for _, f := range files {
+		if f.builder {
+			builder = append(builder, f)
+		} else {
+			g.files = append(g.files, f)
+		}
+	}
+	return g, builder, nil
+}
+
+// moreOf finds, for logs --all --follow, the machines that came since the
+// last look (logsAll), with their logs of picked (all without picked); the
+// builder's are followed from the start already or not at all. One that
+// cannot be read, or has none of picked, is left out for good.
+func moreOf(picked []logSource, list machineLister) moreMachines {
+	skip := map[string]bool{}
+	return func(ctx context.Context, live []string) []logGroup {
+		names, err := logsAll(ctx, list)
+		if err != nil {
+			return nil
+		}
+		var gs []logGroup
+		for _, n := range names {
+			if slices.Contains(live, n) || skip[n] {
+				continue
+			}
+			t, ok, err := logsTargetOf(ctx, n, true, picked)
+			if err != nil {
+				ui.Warn(os.Stderr, "%s left out: %v", n, err)
+			}
+			if !ok || slices.Contains(live, t.p.Name) {
+				skip[n] = true
+				continue
+			}
+			g, _, err := followGroup(t, list)
+			if err != nil || len(g.files) == 0 {
+				skip[n] = true
+				continue
+			}
+			gs = append(gs, g)
+		}
+		return gs
+	}
 }
 
 // sharedMachines is list asked at most once per logsPoll: the machines of
@@ -177,6 +228,32 @@ func sharedMachines(list machineLister) machineLister {
 		}
 		return ms, err, cerr
 	}
+}
+
+// printMachinesPaths is printLogPaths of several machines: each path once
+// (the builder's are the same for all); a container's console, no file,
+// named on stderr.
+func printMachinesPaths(w, stderr io.Writer, ts []logsTarget) error {
+	var seen []string
+	for _, t := range ts {
+		for _, s := range t.sources {
+			if s.output {
+				fmt.Fprintln(stderr, ui.Dim(t.p.Name+" "+s.name+": no file, the container's output: ")+ui.Cyan(outputCommand(t.p, t.m)))
+				continue
+			}
+			file, err := s.file(t.p)
+			if err != nil {
+				return err
+			}
+			for _, part := range logParts(file, s.rotates) {
+				if !slices.Contains(seen, part) {
+					seen = append(seen, part)
+					fmt.Fprintln(w, part)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // showMachines shows the logs of ts one machine after another, each after

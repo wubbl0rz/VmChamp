@@ -46,12 +46,9 @@ func pageOptions(out string) []string {
 	_, opts, _ := strings.Cut(out, "\nOptions:\n")
 	opts, _, _ = strings.Cut(opts, "\n\n")
 	var names []string
-	// A line may name two: "--builder, --builder-net".
-	for _, m := range regexp.MustCompile(`(?m)^  (?:-[a-z], )?--([a-z][a-z0-9-]*)(?:, --([a-z][a-z0-9-]*))?`).FindAllStringSubmatch(opts, -1) {
-		for _, n := range m[1:] {
-			if n != "" && n != "help" {
-				names = append(names, n)
-			}
+	for _, m := range regexp.MustCompile(`(?m)^  (?:-[a-z], )?--([a-z][a-z0-9-]*)`).FindAllStringSubmatch(opts, -1) {
+		if m[1] != "help" {
+			names = append(names, m[1])
 		}
 	}
 	slices.Sort(names)

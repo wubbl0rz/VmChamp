@@ -12,10 +12,11 @@ section after the version it tags).
   **`--all`** for every machine. `vmchamp logs -f -m web -m api` interleaves
   their lines, each after the machine's name in its own colour (plain with
   `NO_COLOR`), then the log's name; it ends when the last of them is
-  removed. Without `-f` they come one after another, each under a heading.
-  With `-f`, `--all` follows the running machines. `--path` and `--raw`
-  take one machine. Completion offers `-m` again for logs, without the names
-  already given, and `--all`.
+  removed. `vmchamp logs -f --all` follows every machine, stopped ones too,
+  and those made later, until Ctrl+C. Without `-f` they come one after
+  another, each under a heading; `--path` lists all their paths. `--raw`
+  takes one machine. Completion offers `-m` again for logs, without the
+  names already given, and `--all`.
 - **`vmchamp-secret NAME`** in a machine reads a host file, such as a
   token, only once you say yes: `GITHUB_TOKEN=$(vmchamp-secret gh-token) gh
   release create v1`. You list the files per project by name with
@@ -87,6 +88,9 @@ section after the version it tags).
 
 ### Changed
 
+- **`vmchamp logs --builder`** shows the builder's network helper log too,
+  **`--bootstrap`** the bootstrap's; `--builder-net` and `--bootstrap-net`
+  are gone.
 - **The machine goes with `-m NAME|DIR`** (`--machine`): every command that
   works on a machine (start, scratch, stop, pull, rm, move, status, logs,
   setup, features add/rm, network, filter, secret, fork and the unattended

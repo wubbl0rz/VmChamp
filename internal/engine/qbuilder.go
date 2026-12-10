@@ -115,7 +115,7 @@ func BuilderConsoleLog() (string, error) {
 	return filepath.Join(dir, qbuilderConsoleFile), nil
 }
 
-// BuilderNetLog is the path of the builder's netd log (vmchamp logs --builder-net).
+// BuilderNetLog is the path of the builder's netd log (vmchamp logs --builder).
 func BuilderNetLog() (string, error) {
 	dir, err := qbuilderDir()
 	if err != nil {

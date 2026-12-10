@@ -121,7 +121,7 @@ func BootstrapLog() (string, error) {
 }
 
 // BootstrapNetLog is the last bootstrap's netd log (vmchamp logs
-// --bootstrap-net); netd.log is the builder VM's (BuilderNetLog).
+// --bootstrap); netd.log is the builder VM's (BuilderNetLog).
 func BootstrapNetLog() (string, error) {
 	_, dir, err := builderDir()
 	if err != nil {

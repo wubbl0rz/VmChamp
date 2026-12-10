@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,8 +45,9 @@ func TestMachineColumn(t *testing.T) {
 	}
 }
 
-// followingMachines runs followMachines on groups until stop.
-func followingMachines(t *testing.T, groups []logGroup) (out, errOut *syncBuilder, done <-chan error, stop func() error) {
+// followingMachines runs followMachines on groups (with name columns)
+// until stop.
+func followingMachines(t *testing.T, groups []logGroup, more moreMachines) (out, errOut *syncBuilder, done <-chan error, stop func() error) {
 	t.Helper()
 	poll, mpoll := logsPoll, logsMachinePoll
 	logsPoll, logsMachinePoll = 5*time.Millisecond, 10*time.Millisecond
@@ -55,7 +57,7 @@ func followingMachines(t *testing.T, groups []logGroup) (out, errOut *syncBuilde
 	out, errOut = &syncBuilder{}, &syncBuilder{}
 	ch := make(chan error)
 	var err error
-	go func() { err = followMachines(ctx, out, errOut, groups); close(ch) }()
+	go func() { err = followMachines(ctx, out, errOut, groups, true, more); close(ch) }()
 	return out, errOut, ch, func() error { cancel(); <-ch; return err }
 }
 
@@ -71,9 +73,9 @@ func TestFollowMachines(t *testing.T) {
 	cw, ca := machineColumn("web", 0, 3), machineColumn("api", 1, 3)
 	lc := logLabel("console")
 	out, errOut, done, stop := followingMachines(t, []logGroup{
-		{prefix: cw, files: []logFile{{name: "console", path: web}}, there: mw.there},
-		{prefix: ca, files: []logFile{{name: "console", path: api}}, there: ma.there},
-	})
+		{name: "web", files: []logFile{{name: "console", path: web}}, there: mw.there},
+		{name: "api", files: []logFile{{name: "console", path: api}}, there: ma.there},
+	}, nil)
 	want := cw + lc + "web 1\n"
 	waitFor(t, out, want)
 	appendLog(t, api, "api 1\n")
@@ -102,13 +104,66 @@ func TestFollowMachines(t *testing.T) {
 	}
 }
 
-// Logs without a machine (the builder's) do not keep followMachines going
-// once every machine is removed; alone, they go on until stopped.
+// --all -f: without a machine it waits for one; a machine that comes is
+// followed, in the next colour, the name column wider from then on for a
+// longer name; with all removed it goes on.
+func TestFollowMachinesMore(t *testing.T) {
+	dir := t.TempDir()
+	web, backend := filepath.Join(dir, "web"), filepath.Join(dir, "backend")
+	writeLog(t, web, "web 1\n")
+	writeLog(t, backend, "backend 1\n")
+	mw, mb := &fakeMachine{here: true}, &fakeMachine{here: true}
+	var mu sync.Mutex
+	var come []logGroup
+	more := func(context.Context, []string) []logGroup {
+		mu.Lock()
+		defer mu.Unlock()
+		gs := come
+		come = nil
+		return gs
+	}
+	arrive := func(g logGroup) {
+		mu.Lock()
+		come = append(come, g)
+		mu.Unlock()
+	}
+	lc := logLabel("console")
+	out, errOut, done, stop := followingMachines(t, nil, more)
+	waiting := ui.Dim("no machines yet, waiting for one") + "\n"
+	waitFor(t, errOut, waiting)
+
+	arrive(logGroup{name: "web", files: []logFile{{name: "console", path: web}}, there: mw.there})
+	cw := machineColumn("web", 0, 3)
+	want := cw + lc + "web 1\n"
+	waitFor(t, out, want)
+
+	arrive(logGroup{name: "backend", files: []logFile{{name: "console", path: backend}}, there: mb.there})
+	cb, cw7 := machineColumn("backend", 1, 7), machineColumn("web", 0, 7)
+	want += cb + lc + "backend 1\n"
+	waitFor(t, out, want)
+	appendLog(t, web, "web 2\n")
+	want += cw7 + lc + "web 2\n" // wider from now on
+	waitFor(t, out, want)
+
+	mw.set(false, nil)
+	waitFor(t, errOut, waiting+cw+ui.Dim("machine added")+"\n"+cb+ui.Dim("machine added")+"\n"+
+		cw7+ui.Dim("machine removed")+"\n")
+	mb.set(false, nil)
+	waitFor(t, errOut, waiting+cw+ui.Dim("machine added")+"\n"+cb+ui.Dim("machine added")+"\n"+
+		cw7+ui.Dim("machine removed")+"\n"+cb+ui.Dim("machine removed")+"\n")
+	time.Sleep(30 * time.Millisecond)
+	running(t, done)
+	if err := stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Logs without a machine (the builder's) go on until stopped.
 func TestFollowMachinesBuilderOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "builder")
 	writeLog(t, path, "b\n")
-	out, _, done, stop := followingMachines(t, []logGroup{{prefix: "    ", files: []logFile{{name: "builder", path: path, builder: true}}}})
-	waitFor(t, out, "    "+logLabel("builder")+"b\n")
+	out, _, done, stop := followingMachines(t, []logGroup{{files: []logFile{{name: "builder", path: path, builder: true}}}}, nil)
+	waitFor(t, out, " "+logLabel("builder")+"b\n")
 	time.Sleep(30 * time.Millisecond)
 	running(t, done)
 	if err := stop(); err != nil {
@@ -134,31 +189,29 @@ func twoProjects(t *testing.T) (a, b *project.Project) {
 	return a, b
 }
 
-// The groups of several machines: each its own name column, as wide as
-// the longest name; the builder's logs once, with an empty column and no
-// machine to end with.
+// The groups of several machines: each under its name; the builder's
+// logs once, without a name or a machine to end with.
 func TestFollowGroups(t *testing.T) {
 	a, b := twoProjects(t)
 	ctx := context.Background()
-	ts, err := logsTargets(ctx, []string{a.Dir, b.Dir, a.Dir}, false, true, nil)
+	ts, err := logsTargets(ctx, []string{a.Dir, b.Dir, a.Dir}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(ts) != 2 || ts[0].p.Dir != a.Dir || ts[1].p.Dir != b.Dir {
 		t.Fatalf("targets %+v: want a, b once each", ts)
 	}
-	gs, err := followGroups(ts)
+	gs, err := followGroups(ts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(gs) != 3 {
 		t.Fatalf("%d groups, want a, b and the builder's", len(gs))
 	}
-	width := max(len(a.Name), len(b.Name))
 	for i, p := range []*project.Project{a, b} {
 		g := gs[i]
-		if g.prefix != machineColumn(p.Name, i, width) || g.there == nil {
-			t.Errorf("group %d: prefix %q, there %v", i, g.prefix, g.there != nil)
+		if g.name != p.Name || g.there == nil {
+			t.Errorf("group %d: name %q, there %v", i, g.name, g.there != nil)
 		}
 		for _, f := range g.files {
 			if f.builder {
@@ -167,8 +220,8 @@ func TestFollowGroups(t *testing.T) {
 		}
 	}
 	shared := gs[2]
-	if shared.prefix != strings.Repeat(" ", width+1) || shared.there != nil {
-		t.Errorf("builder group: prefix %q, there %v", shared.prefix, shared.there != nil)
+	if shared.name != "" || shared.there != nil {
+		t.Errorf("builder group: name %q, there %v", shared.name, shared.there != nil)
 	}
 	var names []string
 	for _, f := range shared.files {
@@ -203,36 +256,74 @@ func TestLogsSeveralOverview(t *testing.T) {
 	}
 }
 
-// --all: the machines logsAll lists, running ones with -f; none is a line,
-// not an error.
+// --path of several machines: each path once, the builder's too.
+func TestLogsSeveralPaths(t *testing.T) {
+	a, b := twoProjects(t)
+	got := stdoutOf(t, func() error {
+		return logs(context.Background(), []string{"--path", "--build", "--builder", "-m", a.Dir, "-m", b.Dir})
+	})
+	builder, _ := engine.BuilderConsoleLog()
+	builderNet, _ := engine.BuilderNetLog()
+	want := strings.Join([]string{mustPath(t, a.BuildLogFile), builder, builderNet, mustPath(t, b.BuildLogFile)}, "\n") + "\n"
+	if got != want {
+		t.Errorf("logs --path of two:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// --builder shows the builder's network helper too, --bootstrap its own:
+// there are no options of their own for them.
+func TestBuilderOptionHelper(t *testing.T) {
+	fl, _ := logsFlags()
+	for _, o := range []string{"builder-net", "bootstrap-net"} {
+		if fl.Lookup(o) != nil {
+			t.Errorf("logs has --%s", o)
+		}
+	}
+	p := isolatedProject(t)
+	old := logsMachine
+	t.Cleanup(func() { logsMachine = old })
+	logsMachine = func(context.Context, *project.Project, io.Writer) (*engine.Machine, error) { return nil, nil }
+	got := stdoutOf(t, func() error { return logs(context.Background(), []string{"--path", "--bootstrap", "-m", p.Dir}) })
+	boot, _ := engine.BootstrapLog()
+	bootNet, _ := engine.BootstrapNetLog()
+	if got != boot+"\n"+bootNet+"\n" {
+		t.Errorf("logs --path --bootstrap: %q", got)
+	}
+	if got := logsCommand(p, "builder-net"); !strings.Contains(got, "vmchamp logs --builder") || strings.Contains(got, "--builder-net") {
+		t.Errorf("the command of builder-net: %q", got)
+	}
+}
+
+// --all: every machine logsAll lists; none is a line, not an error.
 func TestLogsAll(t *testing.T) {
 	a, b := twoProjects(t)
 	old := logsAll
 	t.Cleanup(func() { logsAll = old })
-	var asked []bool
-	logsAll = func(_ context.Context, running bool) ([]string, error) {
-		asked = append(asked, running)
-		if running {
-			return nil, nil
-		}
-		return []string{a.Dir, b.Dir}, nil
-	}
+	names := []string{a.Dir, b.Dir}
+	logsAll = func(context.Context, machineLister) ([]string, error) { return names, nil }
 	got := stdoutOf(t, func() error { return logs(context.Background(), []string{"--all"}) })
 	if !strings.HasPrefix(got, a.Name+"  ") || !strings.Contains(got, "\n"+b.Name+"  ") {
 		t.Errorf("logs --all:\n%s", got)
 	}
-	got = stdoutOf(t, func() error { return logs(context.Background(), []string{"--all", "-f"}) })
-	if got != noMachines(true)+"\n" {
-		t.Errorf("logs --all -f without a running machine: %q", got)
+
+	// moreOf: those not followed yet, without the builder's logs.
+	more := moreOf(nil, installedMachines)
+	gs := more(context.Background(), []string{a.Name})
+	if len(gs) != 1 || gs[0].name != b.Name {
+		t.Errorf("more with %s followed: %+v", a.Name, gs)
 	}
-	if len(asked) != 2 || asked[0] || !asked[1] {
-		t.Errorf("logsAll asked for running %v, want false then true", asked)
+	for _, g := range gs {
+		for _, f := range g.files {
+			if f.builder {
+				t.Errorf("more brings the builder's %s", f.name)
+			}
+		}
 	}
 
-	// --all with a log asked for: each machine that has it.
-	ts, err := logsTargets(context.Background(), nil, true, false, []logSource{logSources[2]})
-	if err != nil || len(ts) != 2 {
-		t.Errorf("--all --console of two vm projects: %d, %v", len(ts), err)
+	names = nil
+	got = stdoutOf(t, func() error { return logs(context.Background(), []string{"--all"}) })
+	if got != noMachines()+"\n" {
+		t.Errorf("logs --all without a machine: %q", got)
 	}
 }
 
@@ -245,17 +336,17 @@ func mustPath(t *testing.T, f func() (string, error)) string {
 	return path
 }
 
-// The errors of the command line: --path, --raw with several machines,
-// --all with -m, and a second -m to a command that takes one machine.
+// The errors of the command line: --raw with several machines, --all with
+// -m, and a second -m to a command that takes one machine.
 func TestLogsSeveralErrors(t *testing.T) {
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"logs", "--path", "-m", "a", "-m", "b"}, "error: --path takes one machine"},
-		{[]string{"logs", "--path", "--all"}, "error: --path takes one machine"},
 		{[]string{"logs", "--console", "--raw", "-m", "a", "-m", "b"}, "error: --raw takes one machine"},
+		{[]string{"logs", "--console", "--raw", "--all"}, "error: --raw takes one machine"},
 		{[]string{"logs", "--all", "-m", "a"}, "error: --all and -m do not go together"},
+		{[]string{"logs", "--builder-net"}, "error: unknown option --builder-net"},
 		{[]string{"start", "-m", "aa", "-m", "bb"}, "error: -m given twice: start takes one machine\n"},
 		{[]string{"status", "-m", "aa", "--machine", "bb"}, "error: -m given twice: status takes one machine\n"},
 		{[]string{"filter", "--machine", "aa", "-m", "bb"}, "error: -m given twice: filter takes one machine\n"},
