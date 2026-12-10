@@ -219,3 +219,14 @@ func writeGroupLive(w io.Writer, p *project.Project, l *groupLive, users []egres
 		fmt.Fprintf(w, "    %s\n", ui.Dim(strings.Join(name, ", ")+" (name/): by the name a flow carries (TLS server name, HTTP Host), on an address handed out for a name"))
 	}
 }
+
+// durText is short: "10m", "1h30m".
+func durText(d time.Duration) string {
+	s := d.Round(time.Second).String()
+	for _, z := range []string{"m0s", "h0m"} {
+		if len(s) > len(z) && s[len(s)-len(z):] == z {
+			s = s[:len(s)-len(z)+1]
+		}
+	}
+	return s
+}

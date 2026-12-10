@@ -35,13 +35,13 @@ var filterSubs = []string{"add", "blocked", "groups", "rm", "test"}
 
 // filterOpts are the options of filter's subcommands (add, blocked, test).
 type filterOpts struct {
-	top, recent, follow, clear  *bool
-	yes                         *bool
-	udp                         *bool
-	verbose                     *bool
-	at                          *int
-	since                       *time.Duration
-	kind, forDur, note, machine *string
+	top, recent, follow, clear *bool
+	yes                        *bool
+	udp                        *bool
+	verbose                    *bool
+	at                         *int
+	since                      *time.Duration
+	kind, note, machine        *string
 }
 
 func filterFlags() (*flag.FlagSet, filterOpts) {
@@ -57,7 +57,6 @@ func filterFlags() (*flag.FlagSet, filterOpts) {
 	o.since = fl.Duration("since", 0, "blocked: show only targets seen in the last `DURATION`")
 	o.top = fl.Bool("top", false, "add: insert as the first rule")
 	o.note = fl.String("note", "", "add: add `TEXT` as a comment")
-	o.forDur = fl.String("for", "", "add: remove the rule after `DURATION` (1m to 24h)")
 	o.verbose = fl.Bool("verbose", false, "filter, filter add: list the shared hosts a rule opens; groups show: list every network, address and name")
 	o.udp = fl.Bool("udp", false, "test: test a udp connection, not tcp")
 	o.machine = machineFlag(fl)
@@ -74,24 +73,11 @@ func filter(ctx context.Context, args []string) error {
 	pos := parseInterspersed(fl, args)
 	atSet := false
 	fl.Visit(func(f *flag.Flag) { atSet = atSet || f.Name == "at" })
-	if sub != "add" && (*o.top || atSet || *o.forDur != "" || *o.note != "") {
-		commandError("filter", "--top, --at, --for and --note are options of filter add")
+	if sub != "add" && (*o.top || atSet || *o.note != "") {
+		commandError("filter", "--top, --at and --note are options of filter add")
 	}
 	if strings.ContainsAny(*o.note, "\n\r") {
 		commandError("filter", "--note: a note is one line")
-	}
-	var dur time.Duration
-	if *o.forDur != "" {
-		var err error
-		if dur, err = parseNetworkFor(*o.forDur); err != nil {
-			commandError("filter", "%v", err)
-		}
-		if *o.top || atSet {
-			commandError("filter", "--for is a timed rule, before all the rules file's: no --top or --at with it")
-		}
-		if *o.note != "" {
-			commandError("filter", "--for is a timed rule, not written into the rules file: it keeps no note (no --note with it)")
-		}
 	}
 	if sub != "blocked" && (*o.recent || *o.follow || *o.clear || *o.since != 0 || *o.kind != "") {
 		commandError("filter", "--recent, --since, --kind, --follow and --clear are options of filter blocked")
@@ -130,14 +116,14 @@ func filter(ctx context.Context, args []string) error {
 		}
 	case len(rest) == 0 && sub == "add" && !tuiTerminal():
 		commandError("filter", "which rule? As in: vmchamp filter add allow name/https github.com:@https (in a terminal, filter add alone opens the filter view)")
-	case len(rest) == 0 && sub == "add" && (*o.top || atSet || *o.note != "" || dur != 0):
-		commandError("filter", "--top, --at, --note and --for need a rule")
+	case len(rest) == 0 && sub == "add" && (*o.top || atSet || *o.note != ""):
+		commandError("filter", "--top, --at and --note need a rule")
 	case sub == "add" && slices.ContainsFunc(rest, func(a string) bool { return strings.Contains(a, "#") }):
 		commandError("filter", "%v", errNoteInRule)
 	case len(rest) == 0 && sub == "add":
 	case len(rest) == 0 && sub == "rm" && tuiTerminal():
 	case len(rest) == 0:
-		commandError("filter", "which rule? Its number (vmchamp filter; t1 for a timed one) or its text")
+		commandError("filter", "which rule? Its number (vmchamp filter) or its text")
 	case *o.top && atSet:
 		commandError("filter", "--top or --at, not both")
 	case atSet && *o.at < 1:
@@ -153,9 +139,6 @@ func filter(ctx context.Context, args []string) error {
 	case "add":
 		if len(rest) == 0 {
 			return filterTUI(ctx, p, filtertui.BlockedPane)
-		}
-		if dur != 0 {
-			return timedAdd(p, w, strings.Join(rest, " "), dur, *o.verbose)
 		}
 		n := *o.at
 		if *o.top {
@@ -280,9 +263,6 @@ func rulesList(ctx context.Context, p *project.Project, w io.Writer, verbose boo
 	for _, r := range list {
 		textWidth = max(textWidth, len(r.Text))
 	}
-	for _, t := range projectTimed(p) {
-		textWidth = max(textWidth, len(t.Text))
-	}
 	textWidth = min(textWidth, 44)
 	for _, r := range list {
 		line := fmt.Sprintf("  %*d  %-*s  %s", width, r.Num, textWidth, r.Text, ui.Dim(ruleWords(rs, r)))
@@ -291,7 +271,6 @@ func rulesList(ctx context.Context, p *project.Project, w io.Writer, verbose boo
 		}
 		fmt.Fprintln(w, line)
 	}
-	timedList(p, w, rs, textWidth)
 	if used := usedGroups(rs); len(used) > 0 {
 		fmt.Fprintln(w, ui.Dim("  groups used: "+strings.Join(used, ", ")))
 	}
@@ -317,7 +296,7 @@ func rulesList(ctx context.Context, p *project.Project, w io.Writer, verbose boo
 // usedGroups are the groups rs's rules use, with origin: "@debian (vmchamp)".
 func usedGroups(rs *egress.Rules) []string {
 	var names []string
-	for _, r := range append(rs.List(), rs.Timed()...) {
+	for _, r := range rs.List() {
 		for _, n := range []string{r.Target, r.Ports} {
 			if strings.HasPrefix(n, "@") && !slices.Contains(names, n) {
 				names = append(names, n)
@@ -640,17 +619,8 @@ func wildcardHint(w io.Writer, r egress.Rule) {
 	}
 }
 
-// rulesRm removes a rule by number or text (all rules with that text);
-// timed rules go by name (t1) or text via timedRm.
+// rulesRm removes a rule by number or text (all rules with that text).
 func rulesRm(p *project.Project, w io.Writer, arg string) error {
-	if n := egress.ParseTimedRef(arg); n > 0 {
-		ok, err := timedRm(p, w, []int{n}, "")
-		if err == nil && !ok {
-			k := len(projectTimed(p))
-			err = fmt.Errorf("no timed rule %s: there %s %d (vmchamp filter)", strings.ToLower(arg), map[bool]string{true: "is", false: "are"}[k == 1], k)
-		}
-		return err
-	}
 	path, b, err := readRulesFile(p)
 	if err != nil {
 		return err
@@ -675,14 +645,7 @@ func rulesRm(p *project.Project, w io.Writer, arg string) error {
 				nums = append(nums, r.Num)
 			}
 		}
-		timed, err := timedRm(p, w, nil, want)
-		if err != nil {
-			return err
-		}
-		switch {
-		case len(nums) == 0 && timed:
-			return nil
-		case len(nums) == 0:
+		if len(nums) == 0 {
 			return fmt.Errorf("no rule %s (vmchamp filter)", want)
 		}
 	}

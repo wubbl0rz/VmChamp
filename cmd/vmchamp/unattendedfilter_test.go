@@ -96,7 +96,7 @@ func TestUnattendedFilter(t *testing.T) {
 	if !strings.Contains(strings.Join(v.Warnings, "\n"), "hides vmchamp's @github") {
 		t.Errorf("warnings: %q", v.Warnings)
 	}
-	if !strings.Contains(strings.Join(v.GroupsUsed, " "), "@github") || v.Timed == nil || v.SharedHosts == nil {
+	if !strings.Contains(strings.Join(v.GroupsUsed, " "), "@github") || v.SharedHosts == nil {
 		t.Errorf("out: %s", out.String())
 	}
 }

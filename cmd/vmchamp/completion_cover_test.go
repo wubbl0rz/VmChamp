@@ -4,14 +4,12 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
@@ -190,7 +188,6 @@ func TestCompletionCoversCLI(t *testing.T) {
 		words []string
 		want  string
 	}{
-		{[]string{"add", "--for", ""}, "10m"},
 		{[]string{"add", "--at", ""}, "1"},
 		{[]string{"blocked", "--since", ""}, "1h"},
 		{[]string{"blocked", "--kind", ""}, "dns"},
@@ -215,7 +212,7 @@ func TestCompletionCoversCLI(t *testing.T) {
 }
 
 // TestCompletionDescribed: values that stand for something (rule numbers,
-// modes, durations, features, machine names) come with a description, but
+// modes, features, machine names) come with a description, but
 // only the bare value goes into the line, in bash, zsh and fish. bash cuts
 // descriptions to $COLUMNS and gives the bare value when one alone fits or in
 // menu completion. A command's word that names another command (filter rm)
@@ -231,9 +228,8 @@ func TestCompletionDescribed(t *testing.T) {
 		rules += fmt.Sprintf("allow name/https host%d.example.com:@https\n", i)
 	}
 	os.WriteFile(path, []byte(rules), 0o600)
-	if err := timedAdd(p, io.Discard, "allow name/https example.org:@https", 10*time.Minute, false); err != nil {
-		t.Fatal(err)
-	}
+	// The fake answers what filterComplete answers here, two machines,
+	// the features.
 	answers := map[string]string{machineNames: "app\trunning · ~/src/app · vm\ntool\tstopped · ~/src/tool · container\n"}
 	for _, words := range [][]string{{"rm", ""}, {"rm", "2"}, {"rm", "1"}, {"add", "--at", ""}} {
 		var b strings.Builder
@@ -262,7 +258,7 @@ func TestCompletionDescribed(t *testing.T) {
 	feats := slices.DeleteFunc(featureCands(), func(c cand) bool { return c.word != "rg" }) // yours
 	fakeCompExe(t, answers)
 	rm := compWords("rm", "")
-	if want := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "t1"}; !slices.Equal(rm, want) {
+	if want := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}; !slices.Equal(rm, want) {
 		t.Fatalf("filter rm: %q, want %q", rm, want)
 	}
 	if len(feats) != 1 {
@@ -276,7 +272,7 @@ func TestCompletionDescribed(t *testing.T) {
 		{"vmchamp rm --yes --machine tool -m ", "app", "stopped · ~/src/tool"},
 		// A positional is no machine.
 		{"vmchamp rm ", "", "tool"},
-		{"vmchamp filter rm ", "t1", "~/src/"},
+		{"vmchamp filter rm ", "10", "~/src/"},
 		{"vmchamp filter rm 1 ", "", "~/src/"},
 		// rm: the project's; add: others that fit (not docker: vm only);
 		// delete: yours.
@@ -303,8 +299,7 @@ func TestCompletionDescribed(t *testing.T) {
 		got := complete("vmchamp filter rm ", "COLUMNS=200")
 		if len(got) != len(rm) || got[0] != "1   (allow name/https pypi.org:@https)" ||
 			got[1] != "2   (allow name/http @debian:@http  # for the mirrors)" ||
-			got[9] != "10  (allow name/https host10.example.com:@https)" ||
-			!regexp.MustCompile(`^t1  \(allow name/https example\.org:@https · timed, (9|10) min left\)$`).MatchString(got[10]) {
+			got[9] != "10  (allow name/https host10.example.com:@https)" {
 			t.Errorf("filter rm: %q", got)
 		}
 		// One fits: the bare number, which bash inserts.
@@ -360,7 +355,6 @@ func TestCompletionDescribed(t *testing.T) {
 		cases := []struct{ line, want, not string }{
 			{"vmchamp filter rm ", "2   -- allow name/http @debian:@http  # for the mirrors", "allow\n"},
 			{"vmchamp filter rm ", "10  -- allow name/https host10.example.com:@https", ""},
-			{"vmchamp filter rm ", "t1  -- allow name/https example.org:@https · timed, ", ""},
 			{"vmchamp filter add --at ", "1   -- before: allow name/https pypi.org:@https", ""},
 			{"vmchamp network ", "internet  -- " + networkModeDescs["internet"], ""},
 			{"vmchamp network --for ", "10m  -- this mode for 10m, then back to its own", ""},

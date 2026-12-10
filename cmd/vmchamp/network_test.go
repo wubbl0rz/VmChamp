@@ -24,19 +24,10 @@ func TestUntilStopText(t *testing.T) {
 	if got := untilStopText("internet", "filtered", false); got != "internet (until stop, then filtered)" {
 		t.Errorf("got %q", got)
 	}
-	for d, want := range map[time.Duration]string{
-		30 * time.Second:            "1 min",
-		-time.Second:                "1 min",
-		time.Minute:                 "1 min",
-		6*time.Minute + time.Second: "7 min",
-		59 * time.Minute:            "59 min",
-		60 * time.Minute:            "1h 00 min",
-		23*time.Hour + 4*time.Minute + 30*time.Second: "23h 05 min",
-	} {
-		if got := leftText(d); got != want {
-			t.Errorf("%v: %q, want %q", d, got, want)
-		}
-	}
+}
+
+// durText is short: "10m", "1h30m".
+func TestDurText(t *testing.T) {
 	for d, want := range map[time.Duration]string{10 * time.Minute: "10m", time.Hour: "1h", 90 * time.Minute: "1h30m", 90 * time.Second: "1m30s"} {
 		if got := durText(d); got != want {
 			t.Errorf("durText %v: %q, want %q", d, got, want)

@@ -32,8 +32,6 @@ func TestFilterOldMachine(t *testing.T) {
 		{"add", []string{"app", "allow name/https x.com:@https"}, "app"},
 		{"rm", []string{"3"}, ""},
 		{"rm", []string{"app", "3"}, "app"},
-		{"rm", []string{"app", "t1"}, "app"},
-		{"rm", []string{"t1"}, ""},
 		{"rm", []string{"allow", "x.com"}, ""},
 		{"rm", []string{"app", "allow", "x.com"}, "app"},
 		{"rm", []string{"app"}, ""},
@@ -101,8 +99,8 @@ func TestRemoveRules(t *testing.T) {
 	}
 }
 
-// An allow of a wildcard name (timed ones too) warns in one line that the
-// machine can send data to the domain's name servers.
+// An allow of a wildcard name warns in one line that the machine can send
+// data to the domain's name servers.
 func TestRulesAddWildcardHint(t *testing.T) {
 	p := isolatedProject(t)
 	const hint = "*.example.org lets the machine send data to example.org's name servers through DNS lookups"
@@ -122,13 +120,6 @@ func TestRulesAddWildcardHint(t *testing.T) {
 		if got := strings.Count(out.String(), hint); got != map[bool]int{true: 1, false: 0}[c.want] {
 			t.Errorf("%s: hint %d times:\n%s", c.rule, got, out.String())
 		}
-	}
-	var out strings.Builder
-	if err := timedAdd(p, &out, "allow name/http *.example.org:@http", 10*time.Minute, false); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), hint) {
-		t.Errorf("timed:\n%s", out.String())
 	}
 }
 

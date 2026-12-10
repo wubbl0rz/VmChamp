@@ -250,7 +250,7 @@ func (m Model) usersOf(name string) []string {
 func (m Model) ruleUses(name string) []int {
 	var out []int
 	for i, it := range m.items {
-		if !it.Timed && usesGroup(it.Text, name) {
+		if usesGroup(it.Text, name) {
 			out = append(out, m.num[i])
 		}
 	}

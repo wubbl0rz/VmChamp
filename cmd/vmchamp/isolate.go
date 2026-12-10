@@ -377,7 +377,6 @@ type rulesReport struct {
 	shadowed  []egress.Shadow // rules that never match
 	shared    []egress.SharedHost
 	hidden    []egress.Hidden // vmchamp's groups the user's hide
-	timed     []egress.Rule   // the timed rules in force (filter add --for)
 	// netd: the file times the machine's netd uses (netdFilesOf; nil: none
 	// runs in filtered), set by the caller.
 	netd map[string]time.Time
@@ -394,14 +393,11 @@ func readRules(p *project.Project) rulesReport {
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		r.noFile = true
-		rs, _ := parseRules(p, nil)
-		r.timed, r.shared = rs.Timed(), rs.SharedHosts()
 	case err != nil:
 		r.err = err
 	default:
 		rs, errs := parseRules(p, data)
 		r.rules, r.shadowed, r.shared, r.hidden = rs.Len(), rs.Shadowed(), rs.SharedHosts(), rs.Hidden()
-		r.timed = rs.Timed()
 		r.parseErrs, r.global, r.groupErrs = ruleErrors(errs)
 	}
 	return r
@@ -414,7 +410,7 @@ func rulesStatus(r rulesReport, target string) (line string, items []check.Item)
 		items = append(items, check.Item{Status: check.Warn, Label: "rules", Detail: r.err.Error(), Hint: edit})
 		return ui.Yellow("rules unreadable"), items
 	}
-	line = ruleCount(r.rules) + timedStatusWords(r.timed, timedNow())
+	line = ruleCount(r.rules)
 	if len(r.parseErrs) > 0 {
 		msgs := make([]string, len(r.parseErrs))
 		for i, e := range r.parseErrs {
@@ -438,11 +434,7 @@ func rulesStatus(r rulesReport, target string) (line string, items []check.Item)
 		items = append(items, check.Item{Status: check.Warn, Label: "groups", Detail: detail, Hint: "vmchamp filter groups"})
 	}
 	if r.rules == 0 {
-		detail := "none: nothing reachable"
-		if len(r.timed) > 0 {
-			detail = "none in the file: only the timed rules let anything through, until they end"
-		}
-		items = append(items, check.Item{Status: check.Warn, Label: "rules", Detail: detail, Hint: edit})
+		items = append(items, check.Item{Status: check.Warn, Label: "rules", Detail: "none: nothing reachable", Hint: edit})
 	}
 	for _, s := range r.shadowed {
 		items = append(items, check.Item{Status: check.Warn, Label: "rules", Detail: s.String(), Hint: edit})
@@ -454,19 +446,6 @@ func rulesStatus(r rulesReport, target string) (line string, items []check.Item)
 		items = append(items, check.Item{Status: check.Info, Label: "rules", Detail: s.String()})
 	}
 	return line, items
-}
-
-// timedStatusWords follows the rule count, e.g. " + 2 timed (the first
-// ends 10:42, 8 min left)"; "" for none.
-func timedStatusWords(ts []egress.Rule, now time.Time) string {
-	if len(ts) == 0 {
-		return ""
-	}
-	if len(ts) == 1 {
-		return fmt.Sprintf(" + 1 timed (%s %s)", ts[0].Text, untilWords(ts[0].Until, now))
-	}
-	first := slices.MinFunc(ts, func(a, b egress.Rule) int { return a.Until.Compare(b.Until) })
-	return fmt.Sprintf(" + %d timed (the first ends %s, %s left)", len(ts), first.Until.Local().Format("15:04"), leftText(first.Until.Sub(now)))
 }
 
 // rulesOpen tells which addresses p's current rules open (egress.Rules.Opens);

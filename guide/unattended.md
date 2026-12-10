@@ -176,7 +176,7 @@ The groups the project's rules may use: `name`, `rules_file`, `global_file`,
 - `broken`: why it cannot be used
 - `hidden` and `hidden_by`: a vmchamp group hidden by one of the user's;
   `hides`: the warning on the user's group
-- `used_by` (rules with `num` or timed, and `text`), `used_by_projects`
+- `used_by` (rules with `num` and `text`), `used_by_projects`
 
 With `@GROUP` arguments only those groups. A name group then has `live`:
 `running`, `error`, `hold_for_seconds`, `names` (with `entry` and `addresses`,
@@ -187,8 +187,8 @@ each with `answered` and `open_until`) and `not_asked`.
 ```text
 Usage: vmchamp unattended filter [-m NAME|DIR]
 
-Print the project's network rules as JSON: rules, comments, timed
-rules, errors and warnings. Read-only.
+Print the project's network rules as JSON: rules, comments, errors
+and warnings. Read-only.
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -202,7 +202,6 @@ The project's network rules, as `vmchamp filter` shows them.
 
 - `name`, `network`, `file`
 - `rules`: `num`, `line`, `text`, `words`, `comment`, `broken`
-- `timed`: `ref` (e.g. `t1`), `text`, `until`, `words`, `error`
 - `groups_used`
 - `errors`: `file`, `line`, `error`; `goes_by` (what the machine's netd uses
   meanwhile) and `last_good`

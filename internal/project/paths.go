@@ -114,23 +114,11 @@ func (p *Project) BlockedFile() (string, error) {
 	return configPath("projects", p.key()+".blocked")
 }
 
-// TimedRulesFile holds the timed rules (vmchamp filter add --for), apart
-// from the rules file so that stays as the user wrote it.
-func (p *Project) TimedRulesFile() (string, error) {
-	return configPath("projects", p.key()+".timed")
-}
-
 // GitSeenFile records what in the project's .git runs programs on the
 // host (hostgit.Seen) as start last saw it, so start and status warn of
 // what is new.
 func (p *Project) GitSeenFile() (string, error) {
 	return configPath("projects", p.key()+".githooks")
-}
-
-// TimedFileOfRules is the TimedRulesFile beside the RulesFile
-// rulesPath: for netd, which knows only the rules file.
-func TimedFileOfRules(rulesPath string) string {
-	return strings.TrimSuffix(rulesPath, ".rules") + ".timed"
 }
 
 // SafeRulesFile is RulesFile, an error if resolving it looks up any entry

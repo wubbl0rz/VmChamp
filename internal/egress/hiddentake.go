@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
-	"slices"
 	"strings"
 )
 
@@ -70,14 +69,10 @@ func (rs *Rules) unhidden(h Hidden) *Rules {
 			if err != nil {
 				n = r // as it was: vmchamp's group does not fit it
 			}
-			n.Line, n.Num, n.Timed, n.Until = r.Line, r.Num, r.Timed, r.Until
+			n.Line, n.Num = r.Line, r.Num
 			out = append(out, n)
 		}
 		return out
 	}
-	c := &Rules{groups: gs, revs: rs.revs, rules: again(rs.rules), timed: again(rs.timed)}
-	if rs.act != nil {
-		c.act = append(slices.Clone(c.timed), c.rules...)
-	}
-	return c
+	return &Rules{groups: gs, revs: rs.revs, rules: again(rs.rules)}
 }

@@ -164,12 +164,6 @@ type filterState struct {
 		Comment string `json:"comment"`
 		Broken  string `json:"broken"`
 	} `json:"rules"`
-	Timed []struct {
-		Ref   string `json:"ref"`
-		Text  string `json:"text"`
-		Until string `json:"until"`
-		Error string `json:"error"`
-	} `json:"timed"`
 	GroupsUsed []string `json:"groups_used"`
 	Errors     []struct {
 		File  string `json:"file"`
@@ -310,10 +304,6 @@ type guestInfo struct {
 			Num  int    `json:"num"`
 			Text string `json:"text"`
 		} `json:"rules"`
-		Timed []struct {
-			Text  string `json:"text"`
-			Timed string `json:"timed"`
-		} `json:"timed"`
 		Groups []struct {
 			Name   string `json:"name"`
 			Origin string `json:"origin"`
@@ -355,9 +345,8 @@ type netTest struct {
 	Answers []struct {
 		Allowed bool `json:"allowed"`
 		Rule    *struct {
-			Num   int    `json:"num"`
-			Text  string `json:"text"`
-			Timed string `json:"timed"`
+			Num  int    `json:"num"`
+			Text string `json:"text"`
 		} `json:"rule"`
 		Ask   string `json:"ask"`
 		Entry string `json:"entry"`
