@@ -124,7 +124,7 @@ outer:
 		}
 	}
 	r := s.repo
-	for _, f := range []string{"release.sh", "release/Dockerfile"} {
+	for _, f := range []string{"release.sh", "release/Dockerfile", "changelog.sh"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
@@ -138,15 +138,7 @@ outer:
 	write(t, filepath.Join(r, "go.mod"), string(gomod), 0o644)
 	write(t, filepath.Join(r, "internal/upgrade/release.go"), "package upgrade\n\nvar releaseKey = \""+s.key.pubLine+"\"\n", 0o644)
 	write(t, filepath.Join(r, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n- a change\n", 0o644)
-	write(t, filepath.Join(r, "release-notes/next.md"), "## Try it\n\n- the notes of 9.9.9\n", 0o644)
-	// changelog.sh: count and notes; release turns Unreleased into the version.
-	write(t, filepath.Join(r, "tools/changelog.sh"), `#!/bin/sh
-case $1 in
-count) echo 1 ;;
-notes) echo "## $2" ;;
-release) sed -i "s/^## Unreleased$/## Unreleased\n\n## $2/" CHANGELOG.md ;;
-esac
-`, 0o755)
+	write(t, filepath.Join(r, "RELEASE-NOTES.md"), "# Release notes\n\n## Unreleased\n\n### Try it\n\n- the notes of 9.9.9\n", 0o644)
 	sum := strings.Repeat("ab", 32)
 	write(t, filepath.Join(r, "tools/qemu-static/vmassets-amd64.sha256"), sum+"  vmassets-amd64.tar.xz\n", 0o644)
 	cache := filepath.Join(d, "cache")
@@ -171,12 +163,18 @@ echo "fake repo.sh $* (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-})"
 	return s
 }
 
-// tagged makes the tag as release.sh would: release-notes/next.md
-// becomes release-notes/TAG.md, committed, tagged.
+// tagged makes the tag as release.sh would: Unreleased of CHANGELOG.md
+// and RELEASE-NOTES.md become TAG, committed, tagged.
 func (s *sandbox) tagged(t *testing.T, tag string) {
 	t.Helper()
-	s.git(t, "mv", "release-notes/next.md", "release-notes/"+tag+".md")
-	s.git(t, "commit", "-q", "-m", "notes "+tag)
+	for _, f := range []string{"CHANGELOG.md", "RELEASE-NOTES.md"} {
+		c := exec.Command("tools/changelog.sh", "release", tag)
+		c.Dir, c.Env = s.repo, append(os.Environ(), "CHANGELOG="+f)
+		if b, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("changelog.sh release %s: %v\n%s", f, err, b)
+		}
+	}
+	s.git(t, "commit", "-q", "-am", "notes "+tag)
 	s.git(t, "tag", "-a", tag, "-m", tag)
 }
 
@@ -314,14 +312,10 @@ func TestReleasePreflightRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The release notes: written by hand, not empty.
-	write(t, filepath.Join(s.repo, "release-notes/next.md"), " \n", 0o644)
+	write(t, filepath.Join(s.repo, "RELEASE-NOTES.md"), "# Release notes\n\n## Unreleased\n\n", 0o644)
 	s.git(t, "commit", "-q", "-am", "empty notes")
 	out, err = s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
-	mustFail(t, out, err, "release-notes/next.md is empty")
-	s.git(t, "rm", "-q", "release-notes/next.md")
-	s.git(t, "commit", "-q", "-m", "no notes")
-	out, err = s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
-	mustFail(t, out, err, "no release-notes/next.md", "write the release's notes there")
+	mustFail(t, out, err, "RELEASE-NOTES.md has no \"## Unreleased\" with text", "write the release's notes there")
 }
 
 // The whole run: tag, the build of the tag, the commands for the
@@ -373,13 +367,12 @@ func TestReleaseSignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := "## Try it\n\n- the notes of 9.9.9\n\n---\n\nAll changes: [CHANGELOG.md](https://github.com/wubbl0rz/VmChamp/blob/v9.9.9/CHANGELOG.md)\n"; string(notes) != w {
+	if w := "### Try it\n\n- the notes of 9.9.9\n\n---\n\nAll changes: [CHANGELOG.md](https://github.com/wubbl0rz/VmChamp/blob/v9.9.9/CHANGELOG.md)\n"; string(notes) != w {
 		t.Errorf("NOTES.md:\n%s\nwant:\n%s", notes, w)
 	}
-	// next.md became v9.9.9.md in the tagged commit.
-	gone(t, filepath.Join(s.repo, "release-notes/next.md"))
-	if b, err := exec.Command("git", "-C", s.repo, "show", "v9.9.9:release-notes/v9.9.9.md").Output(); err != nil || !strings.Contains(string(b), "the notes of 9.9.9") {
-		t.Errorf("v9.9.9:release-notes/v9.9.9.md: %q, %v", b, err)
+	// Unreleased became v9.9.9 in the tagged commit.
+	if b, err := exec.Command("git", "-C", s.repo, "show", "v9.9.9:RELEASE-NOTES.md").Output(); err != nil || !strings.Contains(string(b), "## Unreleased\n\n## v9.9.9 — ") {
+		t.Errorf("v9.9.9:RELEASE-NOTES.md: %q, %v", b, err)
 	}
 	log := s.dockerLog(t)
 	for _, w := range []string{

@@ -314,25 +314,25 @@ else
 fi
 
 # --- the release notes ---
-# The release's text on GitHub: release-notes/next.md, written by hand
-# (before you update, try it), becomes release-notes/<tag>.md in the
-# changelog's commit; a tag made already needs its file. NOTES.md is it
-# plus a link to the whole CHANGELOG.md.
+# The release's text on GitHub: RELEASE-NOTES.md, one file for all
+# versions (newest first), written by hand (before you update, try it).
+# A new tag takes its "## Unreleased" like the changelog's; a tag made
+# already needs its section. NOTES.md is the section plus a link to the
+# whole CHANGELOG.md.
+notes() { CHANGELOG=RELEASE-NOTES.md tools/changelog.sh "$@"; }
 if [ -n "$tag_new" ] || [ -z "$tag" ]; then
-	notes_file=release-notes/next.md
+	if notes notes Unreleased >/dev/null 2>&1; then
+		notesline="RELEASE-NOTES.md: Unreleased, becomes ${tag:-the new version} (in the changelog's commit)"
+	else
+		err "RELEASE-NOTES.md has no \"## Unreleased\" with text" \
+			"write the release's notes there (before you update, try it), commit it"
+		notesline="RELEASE-NOTES.md: no Unreleased"
+	fi
+elif notes notes "$tag" >/dev/null 2>&1; then
+	notesline="RELEASE-NOTES.md: section $tag"
 else
-	notes_file=release-notes/$tag.md
-fi
-if [ ! -f "$notes_file" ]; then
-	err "no $notes_file" "write the release's notes there (before you update, try it), commit it"
-	notesline="no $notes_file"
-elif ! grep -q '[^[:space:]]' "$notes_file"; then
-	err "$notes_file is empty" "write the release's notes there (before you update, try it), commit it"
-	notesline="$notes_file empty"
-elif [ "$notes_file" = release-notes/next.md ]; then
-	notesline="$notes_file, becomes release-notes/${tag:-<tag>}.md (in the changelog's commit)"
-else
-	notesline=$notes_file
+	err "RELEASE-NOTES.md has no section $tag" "add \"## $tag — <date>\" with its notes, or release a new version"
+	notesline="RELEASE-NOTES.md: no section $tag"
 fi
 
 # --- the tree ---
@@ -475,11 +475,10 @@ trap 'exit 143' TERM
 
 if [ -n "$tag_new" ]; then
 	tools/changelog.sh release "$tag"
-	git mv release-notes/next.md "release-notes/$tag.md"
-	git add CHANGELOG.md
-	git commit -q -m "changelog, release notes: $tag" -- CHANGELOG.md release-notes/next.md "release-notes/$tag.md"
+	notes release "$tag"
+	git commit -q -m "changelog, release notes: $tag" -- CHANGELOG.md RELEASE-NOTES.md
 	head_short=$(git rev-parse --short HEAD)
-	echo "CHANGELOG.md: Unreleased is $tag now, release-notes/next.md is release-notes/$tag.md (commit $head_short, here only)"
+	echo "CHANGELOG.md: and RELEASE-NOTES.md: Unreleased is $tag now (commit $head_short, here only)"
 	git tag -a "$tag" -m "vmchamp $version"
 	echo "tagged $tag at HEAD ($head_short), here only"
 fi
@@ -508,9 +507,9 @@ rm -rf "$bundlectx"
 bundlectx=
 echo "built in $(($(date +%s) - t0)) s"
 {
-	git show "$tag:release-notes/$tag.md"
+	notes notes "$tag"
 	printf '\n---\n\nAll changes: [CHANGELOG.md](https://github.com/wubbl0rz/VmChamp/blob/%s/CHANGELOG.md)\n' "$tag"
-} >"$out/NOTES.md" || die "the tag $tag has no release-notes/$tag.md"
+} >"$out/NOTES.md" || die "RELEASE-NOTES.md has no section $tag"
 deb=vmchamp_${version}_$arch.deb
 rpm=vmchamp-$version-1.x86_64.rpm
 assets="vmchamp-linux-$arch vmassets-$arch.tar.xz SHA256SUMS SHA256SUMS.minisig2 vmchamp-$version-sources.tar.xz THIRD-PARTY-GO.txt $deb $rpm"
@@ -590,7 +589,7 @@ fi
 
 # --- publish, by hand ---
 echo
-echo "release $tag in $out (notes: $out/NOTES.md, from release-notes/$tag.md):"
+echo "release $tag in $out (notes: $out/NOTES.md, from RELEASE-NOTES.md):"
 for f in $assets; do
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
 done

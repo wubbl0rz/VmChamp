@@ -1,5 +1,5 @@
 #!/bin/bash
-# CHANGELOG.md's sections, for tools/release.sh:
+# CHANGELOG.md's sections (and RELEASE-NOTES.md's, CHANGELOG=RELEASE-NOTES.md), for tools/release.sh:
 #
 #   tools/changelog.sh count            the entries ("- " lines) under
 #                                       "## Unreleased"

@@ -320,6 +320,10 @@ section after the version it tags).
 
 ### Internal
 
+- Release notes for users in RELEASE-NOTES.md (all versions, newest
+  first); tools/release.sh takes its "## Unreleased" as the release's
+  text on GitHub, with a link to CHANGELOG.md.
+
 - vmchamp's own question window, `vmchamp internal popup` (the bridge
   runs it for `vmchamp-notify --popup`): a machine's text with up to 4
   buttons in an X11 window, and if asked a text field, also a hidden one
