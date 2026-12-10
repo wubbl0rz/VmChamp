@@ -138,6 +138,7 @@ outer:
 	write(t, filepath.Join(r, "go.mod"), string(gomod), 0o644)
 	write(t, filepath.Join(r, "internal/upgrade/release.go"), "package upgrade\n\nvar releaseKey = \""+s.key.pubLine+"\"\n", 0o644)
 	write(t, filepath.Join(r, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n- a change\n", 0o644)
+	write(t, filepath.Join(r, "release-notes/next.md"), "## Try it\n\n- the notes of 9.9.9\n", 0o644)
 	// changelog.sh: count and notes; release turns Unreleased into the version.
 	write(t, filepath.Join(r, "tools/changelog.sh"), `#!/bin/sh
 case $1 in
@@ -168,6 +169,15 @@ echo "fake repo.sh $* (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-})"
 	s.git(t, "add", "-A")
 	s.git(t, "commit", "-q", "-m", "init")
 	return s
+}
+
+// tagged makes the tag as release.sh would: release-notes/next.md
+// becomes release-notes/TAG.md, committed, tagged.
+func (s *sandbox) tagged(t *testing.T, tag string) {
+	t.Helper()
+	s.git(t, "mv", "release-notes/next.md", "release-notes/"+tag+".md")
+	s.git(t, "commit", "-q", "-m", "notes "+tag)
+	s.git(t, "tag", "-a", tag, "-m", tag)
 }
 
 func (s *sandbox) fake(name, content string) {
@@ -300,6 +310,18 @@ func TestReleasePreflightRefuses(t *testing.T) {
 	write(t, filepath.Join(s.repo, "untracked"), "x", 0o644)
 	out, err = s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
 	mustFail(t, out, err, "the tree has 1 changed or untracked files")
+	if err := os.Remove(filepath.Join(s.repo, "untracked")); err != nil {
+		t.Fatal(err)
+	}
+	// The release notes: written by hand, not empty.
+	write(t, filepath.Join(s.repo, "release-notes/next.md"), " \n", 0o644)
+	s.git(t, "commit", "-q", "-am", "empty notes")
+	out, err = s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, "release-notes/next.md is empty")
+	s.git(t, "rm", "-q", "release-notes/next.md")
+	s.git(t, "commit", "-q", "-m", "no notes")
+	out, err = s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, "no release-notes/next.md", "write the release's notes there")
 }
 
 // The whole run: tag, the build of the tag, the commands for the
@@ -347,7 +369,18 @@ func TestReleaseSignature(t *testing.T) {
 		t.Error("--no-repo, but the repos' tarball or Pages")
 	}
 	gone(t, sums+".minisig2.bad1")
-	there(t, filepath.Join(s.repo, "build/release/v9.9.9/NOTES.md"))
+	notes, err := os.ReadFile(filepath.Join(s.repo, "build/release/v9.9.9/NOTES.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := "## Try it\n\n- the notes of 9.9.9\n\n---\n\nAll changes: [CHANGELOG.md](https://github.com/wubbl0rz/VmChamp/blob/v9.9.9/CHANGELOG.md)\n"; string(notes) != w {
+		t.Errorf("NOTES.md:\n%s\nwant:\n%s", notes, w)
+	}
+	// next.md became v9.9.9.md in the tagged commit.
+	gone(t, filepath.Join(s.repo, "release-notes/next.md"))
+	if b, err := exec.Command("git", "-C", s.repo, "show", "v9.9.9:release-notes/v9.9.9.md").Output(); err != nil || !strings.Contains(string(b), "the notes of 9.9.9") {
+		t.Errorf("v9.9.9:release-notes/v9.9.9.md: %q, %v", b, err)
+	}
 	log := s.dockerLog(t)
 	for _, w := range []string{
 		"--target out --pull --no-cache-filter go,packages,repotools --build-arg VERSION=9.9.9 --build-arg SOURCE_DATE_EPOCH=",
@@ -374,7 +407,7 @@ func TestReleaseSignature(t *testing.T) {
 // aside, and the wait ends without one.
 func TestReleaseSignatureOtherKey(t *testing.T) {
 	s := newSandbox(t)
-	s.git(t, "tag", "-a", "v9.9.9", "-m", "v9.9.9")
+	s.tagged(t, "v9.9.9")
 	r := s.start(t, nil, "--yes", "--no-repo", "--sig-wait", "6")
 	r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2")
 	other := releaseKeyOther(t)
@@ -406,7 +439,7 @@ func TestReleaseSigningContainer(t *testing.T) {
 	}{{"signed", "0", true}, {"failed", "1", false}} {
 		t.Run(c.name, func(t *testing.T) {
 			s := newSandbox(t)
-			s.git(t, "tag", "-a", "v9.9.9", "-m", "v9.9.9")
+			s.tagged(t, "v9.9.9")
 			r := s.startTerminal(t, []string{"FAKE_EXEC=" + c.exec}, "--yes", "--sig-wait", "60")
 			r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2")
 			sign(t, s.key.key, filepath.Join(s.repo, "build/release/v9.9.9/SHA256SUMS"), "vmchamp 9.9.9", "")
@@ -489,7 +522,7 @@ func TestReleaseSignal(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
 		t.Run(sig.String(), func(t *testing.T) {
 			s := newSandbox(t)
-			s.git(t, "tag", "-a", "v9.9.9", "-m", "v9.9.9")
+			s.tagged(t, "v9.9.9")
 			r := s.start(t, nil, "--yes", "--no-repo")
 			r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2")
 			time.Sleep(300 * time.Millisecond)

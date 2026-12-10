@@ -9,7 +9,8 @@
 # one docker buildx build with the tag as its context (git archive): the
 # vmassets bundle (the recorded one; built only when no release has it),
 # the sources tarball, the binary, the .deb and .rpm, SHA256SUMS and the
-# AUR files. A preflight checks everything (version, changelog, clean
+# AUR files. A preflight checks everything (version, changelog, release
+# notes, clean
 # tree, release key, Go of go.mod, the bundle, THIRD-PARTY files in the
 # build container) before anything is tagged, prints all problems at
 # once, then asks "go on?". A question without a terminal is an error
@@ -312,6 +313,28 @@ else
 	changelog="CHANGELOG.md: no section $tag"
 fi
 
+# --- the release notes ---
+# The release's text on GitHub: release-notes/next.md, written by hand
+# (before you update, try it), becomes release-notes/<tag>.md in the
+# changelog's commit; a tag made already needs its file. NOTES.md is it
+# plus a link to the whole CHANGELOG.md.
+if [ -n "$tag_new" ] || [ -z "$tag" ]; then
+	notes_file=release-notes/next.md
+else
+	notes_file=release-notes/$tag.md
+fi
+if [ ! -f "$notes_file" ]; then
+	err "no $notes_file" "write the release's notes there (before you update, try it), commit it"
+	notesline="no $notes_file"
+elif ! grep -q '[^[:space:]]' "$notes_file"; then
+	err "$notes_file is empty" "write the release's notes there (before you update, try it), commit it"
+	notesline="$notes_file empty"
+elif [ "$notes_file" = release-notes/next.md ]; then
+	notesline="$notes_file, becomes release-notes/${tag:-<tag>}.md (in the changelog's commit)"
+else
+	notesline=$notes_file
+fi
+
 # --- the tree ---
 changes=$(git status --porcelain | wc -l)
 if [ "$changes" -gt 0 ]; then
@@ -413,6 +436,7 @@ tools="git $(git --version | cut -d' ' -f3), docker $dver, buildx ${bxver#v}, cu
 echo "release ${tag:-(no version yet)}"
 echo "  tag        ${tag_line:-$tag}, $tree"
 echo "  changelog  ${changelog#CHANGELOG.md: }"
+echo "  notes      $notesline"
 echo "  vmassets   $vm_text"
 echo "  key        $keyline"
 echo "  checks     $checks"
@@ -451,10 +475,11 @@ trap 'exit 143' TERM
 
 if [ -n "$tag_new" ]; then
 	tools/changelog.sh release "$tag"
+	git mv release-notes/next.md "release-notes/$tag.md"
 	git add CHANGELOG.md
-	git commit -q -m "changelog: $tag" -- CHANGELOG.md
+	git commit -q -m "changelog, release notes: $tag" -- CHANGELOG.md release-notes/next.md "release-notes/$tag.md"
 	head_short=$(git rev-parse --short HEAD)
-	echo "CHANGELOG.md: Unreleased is $tag now (commit $head_short, here only)"
+	echo "CHANGELOG.md: Unreleased is $tag now, release-notes/next.md is release-notes/$tag.md (commit $head_short, here only)"
 	git tag -a "$tag" -m "vmchamp $version"
 	echo "tagged $tag at HEAD ($head_short), here only"
 fi
@@ -482,7 +507,10 @@ build repotools "$tag" --no-cache-filter repotools --load -t "$image" --label "v
 rm -rf "$bundlectx"
 bundlectx=
 echo "built in $(($(date +%s) - t0)) s"
-tools/changelog.sh notes "$tag" >"$out/NOTES.md"
+{
+	git show "$tag:release-notes/$tag.md"
+	printf '\n---\n\nAll changes: [CHANGELOG.md](https://github.com/wubbl0rz/VmChamp/blob/%s/CHANGELOG.md)\n' "$tag"
+} >"$out/NOTES.md" || die "the tag $tag has no release-notes/$tag.md"
 deb=vmchamp_${version}_$arch.deb
 rpm=vmchamp-$version-1.x86_64.rpm
 assets="vmchamp-linux-$arch vmassets-$arch.tar.xz SHA256SUMS SHA256SUMS.minisig2 vmchamp-$version-sources.tar.xz THIRD-PARTY-GO.txt $deb $rpm"
@@ -562,7 +590,7 @@ fi
 
 # --- publish, by hand ---
 echo
-echo "release $tag in $out (notes: $out/NOTES.md, from CHANGELOG.md):"
+echo "release $tag in $out (notes: $out/NOTES.md, from release-notes/$tag.md):"
 for f in $assets; do
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
 done
