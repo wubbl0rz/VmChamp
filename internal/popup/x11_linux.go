@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/render"
@@ -76,8 +77,11 @@ type window struct {
 	minKey  xproto.Keycode
 	hover   int
 	pressed int
-	focus   int
+	focus   int // the button with the keyboard, -1: the field
 	readyAt time.Time
+
+	in     *field // what is typed into the Input; nil: none
+	hidden bool   // the Input shows dots
 }
 
 type glyphset struct {
@@ -109,6 +113,9 @@ func show(ctx context.Context, c *xgb.Conn, q Request, ready func(xproto.Window,
 		solids: map[uint32]render.Picture{}, sets: map[font.Face]*glyphset{},
 		masks: map[int]render.Picture{}, atoms: map[string]xproto.Atom{},
 		hover: -1, pressed: -1, focus: q.FocusIndex(),
+	}
+	if q.Input != nil {
+		w.in, w.hidden, w.focus = &field{}, q.Input.Hidden, -1
 	}
 	if err := w.create(s); err != nil {
 		return Result{}, err
@@ -279,17 +286,49 @@ func (w *window) keysym(code xproto.Keycode, shift bool) xproto.Keysym {
 	return w.keys[i]
 }
 
+// typed is the keysym key code types with the modifiers of state: Shift,
+// AltGr (ISO_Level3_Shift, Mod5: the third and fourth keysym of a
+// key) and NumLock (Mod2: the keypad's digits).
+func (w *window) typed(code xproto.Keycode, state uint16) xproto.Keysym {
+	i := (int(code) - int(w.minKey)) * w.perKey
+	if i < 0 || i+w.perKey > len(w.keys) || w.perKey < 2 {
+		return 0
+	}
+	ks := w.keys[i : i+w.perKey]
+	base := 0
+	if state&xproto.ModMask5 != 0 && w.perKey > 4 && ks[4] != 0 {
+		base = 4
+	}
+	shift := state&shiftState != 0
+	if state&xproto.ModMask2 != 0 && ks[base+1] >= 0xff80 && ks[base+1] <= 0xffbd {
+		shift = !shift
+	}
+	if shift && ks[base+1] != 0 {
+		return ks[base+1]
+	}
+	return ks[base]
+}
+
 // Keysyms the window knows.
 const (
-	ksTab      = 0xff09
-	ksLeftTab  = 0xfe20
-	ksReturn   = 0xff0d
-	ksKPEnter  = 0xff8d
-	ksEscape   = 0xff1b
-	ksLeft     = 0xff51
-	ksRight    = 0xff53
-	ksSpace    = 0x0020
-	shiftState = xproto.ModMaskShift
+	ksTab       = 0xff09
+	ksLeftTab   = 0xfe20
+	ksReturn    = 0xff0d
+	ksKPEnter   = 0xff8d
+	ksEscape    = 0xff1b
+	ksLeft      = 0xff51
+	ksRight     = 0xff53
+	ksHome      = 0xff50
+	ksEnd       = 0xff57
+	ksBackSpace = 0xff08
+	ksDelete    = 0xffff
+	ksKPLeft    = 0xff96
+	ksKPRight   = 0xff98
+	ksKPHome    = 0xff95
+	ksKPEnd     = 0xff9c
+	ksKPDelete  = 0xff9f
+	ksSpace     = 0x0020
+	shiftState  = xproto.ModMaskShift
 )
 
 // handle does what ev asks; done with the result once answered.
@@ -315,6 +354,13 @@ func (w *window) handle(ev xgb.Event) (Result, bool) {
 			if i := w.at(int(e.EventX), int(e.EventY)); i >= 0 {
 				w.pressed = i
 				w.drawButton(i)
+			} else if w.in != nil && image.Pt(int(e.EventX), int(e.EventY)).In(w.l.Field) {
+				moved := w.in.move(w.in.at(w.l.Typed.Face, int(e.EventX)-w.l.Typed.X, w.hidden))
+				if w.focus != -1 {
+					w.setFocus(-1)
+				} else if moved {
+					w.drawTyped()
+				}
 			}
 		}
 	case xproto.ButtonReleaseEvent:
@@ -327,6 +373,9 @@ func (w *window) handle(ev xgb.Event) (Result, bool) {
 			}
 		}
 	case xproto.KeyPressEvent:
+		if w.focus == -1 && w.edit(e) {
+			break
+		}
 		switch w.keysym(e.Detail, e.State&shiftState != 0) {
 		case ksTab:
 			if e.State&shiftState != 0 {
@@ -339,6 +388,10 @@ func (w *window) handle(ev xgb.Event) (Result, bool) {
 		case ksRight:
 			w.setFocus(w.focus + 1)
 		case ksReturn, ksKPEnter, ksSpace:
+			if w.focus == -1 {
+				// Enter in the field: the request's focus button.
+				return w.answer(w.q.FocusIndex())
+			}
 			return w.answer(w.focus)
 		case ksEscape:
 			return Result{Closed: ClosedEscape}, true
@@ -352,7 +405,68 @@ func (w *window) answer(i int) (Result, bool) {
 	if w.readyAt.IsZero() || time.Now().Before(w.readyAt) {
 		return Result{}, false
 	}
-	return Result{Answer: w.q.Buttons[i].ID}, true
+	r := Result{Answer: w.q.Buttons[i].ID}
+	if w.in != nil {
+		r.Text = string(w.in.r)
+	}
+	return r, true
+}
+
+// edit does what key e does in the field: true if it is the field's
+// (typing, the cursor, deleting), false for the window's (Tab, Enter,
+// Escape). Nothing is typed before the window takes answers: keys
+// meant for another window stay out.
+func (w *window) edit(e xproto.KeyPressEvent) bool {
+	ks := w.typed(e.Detail, e.State)
+	ctrl := e.State&xproto.ModMaskControl != 0
+	f := w.in
+	var changed bool
+	switch {
+	case ks == ksTab || ks == ksLeftTab || ks == ksReturn || ks == ksKPEnter || ks == ksEscape:
+		return false
+	case ctrl:
+		// Ctrl+U empties the field, Ctrl+A and Ctrl+E go to its start
+		// and end; others do nothing.
+		switch w.keysym(e.Detail, false) {
+		case 'u':
+			changed = f.clear()
+		case 'a':
+			changed = f.move(0)
+		case 'e':
+			changed = f.move(len(f.r))
+		}
+	case ks == ksLeft || ks == ksKPLeft:
+		changed = f.move(f.cur - 1)
+	case ks == ksRight || ks == ksKPRight:
+		changed = f.move(f.cur + 1)
+	case ks == ksHome || ks == ksKPHome:
+		changed = f.move(0)
+	case ks == ksEnd || ks == ksKPEnd:
+		changed = f.move(len(f.r))
+	case ks == ksBackSpace:
+		changed = f.backspace()
+	case ks == ksDelete || ks == ksKPDelete:
+		changed = f.del()
+	case e.State&xproto.ModMask1 != 0:
+		// Alt+key types nothing.
+	default:
+		r, ok := keysymRune(uint32(ks))
+		if !ok || w.readyAt.IsZero() || time.Now().Before(w.readyAt) {
+			break
+		}
+		if e.State&xproto.ModMaskLock != 0 && unicode.IsLetter(r) {
+			if e.State&shiftState != 0 {
+				r = unicode.ToLower(r)
+			} else {
+				r = unicode.ToUpper(r)
+			}
+		}
+		changed = f.insert(r)
+	}
+	if changed {
+		w.drawTyped()
+	}
+	return true
 }
 
 // at is the button at x, y; -1: none.
@@ -379,16 +493,26 @@ func (w *window) setHover(i int) {
 	}
 }
 
+// setFocus gives the keyboard to button i, or to the field for -1 (if
+// there is one); Tab goes round: the field, then the buttons.
 func (w *window) setFocus(i int) {
-	n := len(w.l.Buttons)
-	i = (i%n + n) % n
+	n, off := len(w.l.Buttons), 0
+	if w.in != nil {
+		off = 1
+	}
+	i = ((i+off)%(n+off)+n+off)%(n+off) - off
 	if i == w.focus {
 		return
 	}
 	old := w.focus
 	w.focus = i
-	w.drawButton(old)
-	w.drawButton(i)
+	for _, k := range []int{old, i} {
+		if k == -1 {
+			w.drawField()
+		} else {
+			w.drawButton(k)
+		}
+	}
 }
 
 // Drawing.
@@ -569,6 +693,48 @@ func (w *window) drawAll() {
 	}
 	for i := range w.l.Buttons {
 		w.drawButton(i)
+	}
+	if w.in != nil {
+		w.drawField()
+	}
+}
+
+// drawField draws the field's box, its border the accent's while it has
+// the keyboard, and what is typed.
+func (w *window) drawField() {
+	r := w.l.Field
+	one := max(1, w.l.Radius/7)
+	border := uint32(colQuoteLine)
+	bw := one
+	if w.focus == -1 {
+		border, bw = colAccent, 2*one
+	}
+	w.roundRect(colBG, r.Inset(-one), w.l.Radius+one)
+	w.roundRect(border, r, w.l.Radius)
+	w.roundRect(colQuoteBG, r.Inset(bw), w.l.Radius-bw)
+	w.drawTyped()
+}
+
+// drawTyped draws what is typed (or the placeholder) and the cursor:
+// only the inside of the field, between its rounded ends.
+func (w *window) drawTyped() {
+	r, t := w.l.Field, w.l.Typed
+	bw := 2 * max(1, w.l.Radius/7)
+	w.fill(colQuoteBG, image.Rect(r.Min.X+w.l.Radius, r.Min.Y+bw, r.Max.X-w.l.Radius, r.Max.Y-bw))
+	s, cx := w.in.shown(t.Face, w.l.TypedW, w.hidden)
+	cw := max(1, w.l.Radius/7) // the cursor's width
+	if len(w.in.r) > 0 {
+		t.S, t.Colour = s, colText
+		w.text(t)
+	} else {
+		// The placeholder, clear of the cursor.
+		p := t
+		p.X += 3 * cw
+		w.text(p)
+	}
+	if w.focus == -1 {
+		m := t.Face.Metrics()
+		w.fill(colText, image.Rect(t.X+cx, t.Y-m.Ascent.Ceil(), t.X+cx+cw, t.Y+m.Descent.Ceil()))
 	}
 }
 

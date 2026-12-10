@@ -177,6 +177,35 @@ func (h *harness) key(ks xproto.Keysym) {
 	h.drv.Sync()
 }
 
+// typeKeys types s (a-z, A-Z, digits, space) on the keyboard, Shift for
+// capitals.
+func (h *harness) typeKeys(s string) {
+	h.t.Helper()
+	for _, r := range s {
+		ks, shift := xproto.Keysym(r), false
+		if r >= 'A' && r <= 'Z' {
+			ks, shift = xproto.Keysym(r-'A'+'a'), true
+		}
+		if shift {
+			h.press(0xffe1, xproto.KeyPress)
+		}
+		h.key(ks)
+		if shift {
+			h.press(0xffe1, xproto.KeyRelease)
+		}
+	}
+}
+
+func (h *harness) press(ks xproto.Keysym, typ byte) {
+	h.t.Helper()
+	kc, ok := h.keys[ks]
+	if !ok {
+		h.t.Fatalf("no key for keysym %#x", ks)
+	}
+	xtest.FakeInput(h.drv, typ, byte(kc), 0, h.root, 0, 0, 0)
+	h.drv.Sync()
+}
+
 func (h *harness) want(r Result) {
 	h.t.Helper()
 	select {
@@ -261,4 +290,59 @@ func TestShowOddText(t *testing.T) {
 	time.Sleep(readyDelay)
 	h.key(ksEscape)
 	h.want(Result{Closed: ClosedEscape})
+}
+
+var inputReq = Request{
+	Machine: "myapp", Label: "gh-token",
+	Text:    "The machine asks for a token.",
+	Buttons: []Button{{"ok", "OK"}, {"cancel", "Cancel"}},
+	Input:   &Input{Placeholder: "the token"},
+}
+
+// The field has the keyboard first: typing (Shift, space), the cursor,
+// deleting, each for little; Enter is the request's focus button with
+// what was typed.
+func TestShowInput(t *testing.T) {
+	h := start(t, inputReq)
+	time.Sleep(readyDelay)
+	h.change("a key", func() { h.typeKeys("a") })
+	h.change("a capital", func() { h.typeKeys("B") })
+	h.typeKeys("x cd")
+	h.change("left", func() { h.key(ksLeft) })
+	h.change("backspace", func() { h.key(ksBackSpace) })
+	h.key(ksEnd)
+	h.none()
+	h.key(ksReturn)
+	h.want(Result{Answer: "ok", Text: "aBx d"})
+}
+
+// Hidden: dots for the runes, what was typed in the Result; Tab goes on
+// to the buttons, Escape gives no text.
+func TestShowInputHidden(t *testing.T) {
+	q := inputReq
+	q.Input = &Input{Hidden: true}
+	h := start(t, q)
+	time.Sleep(readyDelay)
+	h.change("a hidden key", func() { h.typeKeys("s") })
+	h.typeKeys("3cret")
+	h.key(ksTab)
+	h.key(ksTab)
+	h.key(ksReturn)
+	h.want(Result{Answer: "cancel", Text: "s3cret"})
+
+	h = start(t, q)
+	time.Sleep(readyDelay)
+	h.typeKeys("abc")
+	h.key(ksEscape)
+	h.want(Result{Closed: ClosedEscape})
+}
+
+// Keys typed just as the window shows stay out of the field.
+func TestShowInputTooEarly(t *testing.T) {
+	h := start(t, inputReq)
+	h.typeKeys("early")
+	time.Sleep(readyDelay)
+	h.typeKeys("late")
+	h.key(ksReturn)
+	h.want(Result{Answer: "ok", Text: "late"})
 }

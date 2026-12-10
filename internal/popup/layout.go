@@ -76,6 +76,12 @@ type layout struct {
 	Texts   []text          // all but the buttons'
 	Buttons []image.Rectangle
 	Labels  []text // of the buttons, by index
+
+	// Field is the Input's box (empty: none); Typed is where its text
+	// starts (S: the placeholder), TypedW how wide it may be.
+	Field  image.Rectangle
+	Typed  text
+	TypedW int
 }
 
 // newLayout lays out q at scale (1 at 96 dpi).
@@ -117,6 +123,16 @@ func newLayout(q Request, fs faces, scale float64) layout {
 		sm := fs.small.Metrics()
 		l.Texts = append(l.Texts, text{fs.small, colMuted, pad + px(2), y + sm.Ascent.Ceil(), hint})
 		y += sm.Height.Ceil() + px(16)
+	}
+
+	// The Input's field.
+	if q.Input != nil {
+		fh, fp := px(34), px(10)
+		l.Field = image.Rect(pad, y, pad+inner, y+fh)
+		l.TypedW = inner - 2*fp
+		ph := fit(fs.regular, cover(fs.regular, Line(q.Input.Placeholder, MaxName)), l.TypedW)
+		l.Typed = text{fs.regular, colMuted, pad + fp, y + (fh-rm.Height.Ceil())/2 + rm.Ascent.Ceil(), ph}
+		y += fh + px(16)
 	}
 
 	// The buttons, right-aligned; all of one width if they do not fit.

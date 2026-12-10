@@ -1,7 +1,8 @@
 // Package popup is vmchamp's own question window: a machine's question
 // with a few buttons, drawn on an X11 display (also one forwarded over
-// ssh -Y). vmchamp-popup runs it; vmchamp hands it a Request on stdin and
-// reads the Result from stdout.
+// ssh -Y), with a text field if asked (Input). `vmchamp internal popup`
+// runs it; vmchamp hands it a Request on stdin and reads the Result from
+// stdout.
 //
 // It draws with the X core protocol and XRender: the glyphs of an
 // embedded font are rasterised here and sent once, so a change (a button
@@ -27,8 +28,9 @@ const (
 	MaxName     = 40       // runes of Machine and Label
 	MaxText     = 2000     // runes of Text
 	MaxButtons  = 4
-	MaxButton   = 24 // runes of a button's label
-	MaxTextLine = 12 // lines of Text the window shows
+	MaxButton   = 24  // runes of a button's label
+	MaxTextLine = 12  // lines of Text the window shows
+	MaxInput    = 512 // runes the user may type into the Input
 )
 
 // DefaultTimeout is how long a window waits for an answer when the
@@ -51,6 +53,18 @@ type Request struct {
 	Focus string `json:"focus,omitempty"`
 	// TimeoutSec: 0 is DefaultTimeout.
 	TimeoutSec int `json:"timeout_sec,omitempty"`
+	// Input, if set, is a field for the user to type into, above the
+	// buttons; it has the keyboard first. A button's Result carries what
+	// was typed.
+	Input *Input `json:"input,omitempty"`
+}
+
+// Input is a text field: Hidden shows each rune typed as a dot (the
+// typed glyphs never go to the display); Placeholder is shown, muted,
+// while it is empty.
+type Input struct {
+	Hidden      bool   `json:"hidden,omitempty"`
+	Placeholder string `json:"placeholder,omitempty"`
 }
 
 // Button is one answer: ID goes back in the Result, Label is shown.
@@ -60,10 +74,12 @@ type Button struct {
 }
 
 // Result is the answer: the ID of the button pressed, else Closed says
-// why there is none.
+// why there is none. Text is what the user typed into the Input (only
+// with an Answer).
 type Result struct {
 	Answer string `json:"answer"`
 	Closed string `json:"closed,omitempty"`
+	Text   string `json:"text,omitempty"`
 }
 
 // Why a window closed without an answer.
@@ -123,6 +139,9 @@ func (q Request) Check() error {
 	}
 	if q.Focus != "" && !seen[q.Focus] {
 		return fmt.Errorf("request: focus %q is no button", q.Focus)
+	}
+	if q.Input != nil && utf8.RuneCountInString(q.Input.Placeholder) > MaxText {
+		return fmt.Errorf("request: placeholder longer than %d characters", MaxText)
 	}
 	if q.TimeoutSec < 0 || time.Duration(q.TimeoutSec)*time.Second > MaxTimeout {
 		return fmt.Errorf("request: timeout_sec %d out of 0..%d", q.TimeoutSec, int(MaxTimeout/time.Second))
