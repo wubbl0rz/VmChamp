@@ -36,6 +36,9 @@ running machine for now only. The saved setting stays: at the next
 `vmchamp stop`, or anything else that ends the machine, it goes back, and the
 next start has the setting's mode. Never into or out of `closed`.
 `vmchamp setup network=MODE` with the setting's mode ends it early.
+The form and setup's questions offer only what changes something: no
+`internet (until stop)` while the setting is `internet` (the default), no
+`all (until stop)` while it is `all`, and neither while it is `closed`.
 
 `vmchamp status` shows it, e.g. `network internet (until stop, then filtered)`;
 `vmchamp unattended status` has `network_until_stop`. In the machine the prompt
