@@ -15,6 +15,13 @@ section after the version it tags).
   and `idmap=user`. `vmchamp mounts` lists both ways ("into the machine",
   "from the machine"), `status` shows the open ones, `stop` and `rm`
   close them first (a busy one lazily).
+- **A logo of the day** in a machine's login greeting: one per weekday
+  (coffee, medal, podium, terminal, the cup on Friday, a sleeping cat,
+  a cat in a box), a Christmas tree in Advent, a cake on 06.12. (the
+  first beta's birthday), a gift from 24. to 26.12., fireworks at the
+  year's turn, a heart on 14.02. and a ghost on 31.10. By the date of
+  the login, the same on every machine that day. `vmchamp --help` keeps
+  the cup.
 - **USB devices in a machine** (setting `devices`): `vmchamp setup` lists
   the host's USB devices to search and pick; the machine gets them raw
   (`/dev/bus/usb`, libusb), live, also after a replug. vm: a USB

@@ -3,20 +3,21 @@ package plan
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The login greeting: fastfetch in vmchamp's colors and cup, the same on
-// every distro; a user's own fastfetch config wins. Setup writes the configs
-// at every start, as the title underline is a gradient as long as user@host
-// (fastfetch's own separator cannot color each character).
-const (
-	FastfetchConfig      = "/etc/vmchamp/fastfetch.jsonc"
-	FastfetchConfigLight = "/etc/vmchamp/fastfetch-light.jsonc"
-)
+// The login greeting: fastfetch in vmchamp's colors with the logo of the
+// day (greetLogo), the same on every distro; a user's own fastfetch config
+// wins. Setup writes the logos and their configs into FastfetchDir at every
+// start, as the title underline is a gradient as long as user@host
+// (fastfetch's own separator cannot color each character): LOGO.txt, and
+// LOGO.jsonc and LOGO-light.jsonc for a dark and a light terminal. The
+// login picks one by its date.
+const FastfetchDir = "/etc/vmchamp/fastfetch"
 
 // fastfetchUserConfigs are where fastfetch looks for configs not vmchamp's;
 // with one present the greeting is plain fastfetch.
@@ -71,25 +72,30 @@ var fastfetchModules = []map[string]any{
 	{"type": "disk", "key": "Disk", "folders": "/", "format": "{size-used} / {size-total}"},
 }
 
-// fastfetchCup is the greeting's logo, a gradient step per line ($1..$4).
-var fastfetchCup = ui.Cup
+// greetLogoFile is logo l as fastfetch's logo file: $1..$4 color its
+// lines, a gradient step each.
+func greetLogoFile(l []string) string {
+	var b strings.Builder
+	for i, line := range l {
+		fmt.Fprintf(&b, "$%d%s\n", i+1, line)
+	}
+	return b.String()
+}
 
-// fastfetchJSON is the greeting's fastfetch config for title (user@host).
-func fastfetchJSON(title string, light bool) string {
+// fastfetchJSON is the greeting's fastfetch config for title (user@host)
+// with the logo in file logoFile (greetLogoFile).
+func fastfetchJSON(title string, light bool, logoFile string) string {
 	stops := logoStops(light)
 	var sep strings.Builder
 	for _, c := range gradient(stops, len([]rune(title))) {
 		sep.WriteString("\033[" + c.sgr() + "m─")
 	}
 	sep.WriteString("\033[0m")
-	var cup strings.Builder
 	colors := map[string]string{}
-	for i, c := range gradient(stops, len(fastfetchCup)) {
-		n := fmt.Sprint(i + 1)
-		cup.WriteString("$" + n + fastfetchCup[i] + "\n")
-		colors[n] = c.sgr()
+	for i, c := range gradient(stops, len(ui.Cup)) {
+		colors[fmt.Sprint(i+1)] = c.sgr()
 	}
-	logo := map[string]any{"type": "data", "source": cup.String(), "color": colors,
+	logo := map[string]any{"type": "file", "source": logoFile, "color": colors,
 		"padding": map[string]int{"left": 1, "right": 2}}
 	modules := []any{
 		map[string]any{"type": "title", "color": map[string]string{"user": stops[0].sgr(), "host": stops[2].sgr()}},
@@ -118,22 +124,40 @@ func fastfetchJSON(title string, light bool) string {
 		string(b) + "\n"
 }
 
-// fastfetchSetup writes the greeting's configs for m's user and hostname.
+// fastfetchSetup writes the greeting's logos and configs (FastfetchDir)
+// for m's user and hostname. The configs differ only in their logo's file:
+// a loop writes them around its name, which keeps Setup short.
 func fastfetchSetup(m Machine) []string {
 	host, _, _ := strings.Cut(m.Hostname, ".") // fastfetch's title: the short name
 	title := m.User + "@" + host
-	return []string{
-		`printf '%s' ` + shq.Quote(fastfetchJSON(title, false)) + ` > ` + FastfetchConfig,
-		`printf '%s' ` + shq.Quote(fastfetchJSON(title, true)) + ` > ` + FastfetchConfigLight,
-		`chmod 644 ` + FastfetchConfig + ` ` + FastfetchConfigLight,
+	names := make([]string, 0, len(greetLogos))
+	for l := range greetLogos {
+		names = append(names, l)
 	}
+	sort.Strings(names)
+	lines := []string{`mkdir -p ` + FastfetchDir}
+	for _, l := range names {
+		lines = append(lines, `printf '%s' `+shq.Quote(greetLogoFile(greetLogos[l]))+` > `+FastfetchDir+`/`+l+`.txt`)
+	}
+	const mark = "@LOGO@"
+	for _, light := range []bool{false, true} {
+		head, tail, _ := strings.Cut(fastfetchJSON(title, light, FastfetchDir+"/"+mark+".txt"), mark)
+		suffix := ""
+		if light {
+			suffix = "-light"
+		}
+		lines = append(lines, `for l in `+strings.Join(names, " ")+`; do printf '%s%s%s' `+shq.Quote(head)+` "$l" `+
+			shq.Quote(tail)+` > `+FastfetchDir+`/"$l"`+suffix+`.jsonc; done`)
+	}
+	return append(lines, `chmod 644 `+FastfetchDir+`/*`)
 }
 
 // fastfetchScript (POSIX sh, for any login shell) greets once per ssh
 // session with a terminal, not in tmux. Only interactive shells count:
 // RHEL's /etc/bashrc sources profile.d into /dev/null for the bash -c start
 // runs before the login shell, which would otherwise eat the greeting.
-func fastfetchScript(infoFile, themeFile, dark, light string, userConfigs []string) string {
+// The config is the logo of the day's (greetLogoPick) in dir.
+func fastfetchScript(infoFile, themeFile, dir string, userConfigs []string) string {
 	q := make([]string, len(userConfigs))
 	for i, c := range userConfigs {
 		q[i] = `"` + c + `"`
@@ -143,7 +167,7 @@ func fastfetchScript(infoFile, themeFile, dark, light string, userConfigs []stri
 case $- in *i*)
   if [ -n "$SSH_TTY" ] && [ -z "$TMUX" ] && [ -z "$VMCHAMP_GREETED" ] && command -v fastfetch >/dev/null; then
     export VMCHAMP_GREETED=1
-    __vmchamp_c=@DARK@
+    __vmchamp_c=@DIR@
     for __vmchamp_f in @USER@; do
       if [ -e "$__vmchamp_f" ]; then __vmchamp_c=; fi
     done
@@ -155,20 +179,24 @@ case $- in *i*)
         done <@INFO@
       fi
       @FALLBACK@
-      if [ "$__vmchamp_t" = light ]; then __vmchamp_c=@LIGHT@; fi
+      @PICK@
+      __vmchamp_c=$__vmchamp_c/$__vmchamp_l
+      if [ "$__vmchamp_t" = light ]; then __vmchamp_c=$__vmchamp_c-light; fi
+      __vmchamp_c=$__vmchamp_c.jsonc
       if [ ! -r "$__vmchamp_c" ]; then __vmchamp_c=; fi
     fi
     if [ -n "$__vmchamp_c" ]; then fastfetch -c "$__vmchamp_c"; else fastfetch; fi
-    unset __vmchamp_c __vmchamp_f __vmchamp_t __vmchamp_k __vmchamp_v
+    unset __vmchamp_c __vmchamp_f __vmchamp_t __vmchamp_k __vmchamp_v __vmchamp_l
   fi
 esac
 `
 	return strings.NewReplacer(
-		"@DARK@", shq.Quote(dark), "@LIGHT@", shq.Quote(light), "@INFO@", shq.Quote(infoFile),
+		"@DIR@", shq.Quote(dir), "@INFO@", shq.Quote(infoFile),
+		"@PICK@", strings.ReplaceAll(greetLogoPick("__vmchamp_l"), "\n", "\n      "),
 		"@USER@", strings.Join(q, " "),
 		"@FALLBACK@", strings.Join(themeFallback("__vmchamp_t", themeFile), "\n      "),
 	).Replace(s)
 }
 
 // fastfetchLogin is the greeting's /etc/profile.d script.
-var fastfetchLogin = fastfetchScript(InfoFile, ThemeFile, FastfetchConfig, FastfetchConfigLight, fastfetchUserConfigs)
+var fastfetchLogin = fastfetchScript(InfoFile, ThemeFile, FastfetchDir, fastfetchUserConfigs)
