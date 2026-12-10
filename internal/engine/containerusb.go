@@ -1,0 +1,107 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	docker "github.com/fsouza/go-dockerclient"
+
+	"github.com/wubbl0rz/VmChamp/internal/usb"
+)
+
+// usbCgroupRule lets a container machine use USB device nodes (major
+// 189, usb_device): only those that are there, and only
+// ContainerSyncUSB makes them (privileged, from the boot volume); the
+// machine has no MKNOD and the host's /dev/bus/usb is not in it.
+const usbCgroupRule = "c 189:* rwm"
+
+// usbSyncCmd runs ContainerUSB privileged in a container machine.
+var usbSyncCmd = []string{bootVolumeDir + "/" + bootVolumeBin, "internal", "container-usb"}
+
+// usbNodeArg is d as ContainerUSB takes it: "BUS/ADDR".
+func usbNodeArg(d usb.Device) string { return strconv.Itoa(d.Bus) + "/" + strconv.Itoa(d.Addr) }
+
+// SyncUSB makes the USB devices the running machine name has those that
+// picks picked, and only those (usb.Pick): a vm's by VMSyncUSB; a
+// container's device nodes by ContainerSyncUSB, owned by uid:gid (the
+// machine's user). A container that runs on a rootless engine has none.
+func SyncUSB(ctx context.Context, b Backend, name string, picks []usb.Match, uid, gid int) (USBSync, error) {
+	switch b := b.(type) {
+	case VMBackend:
+		return VMSyncUSB(ctx, name, picks)
+	case DockerBackend:
+		return b.ContainerSyncUSB(ctx, name, picks, uid, gid)
+	}
+	return USBSync{}, fmt.Errorf("%s: no USB devices on this backend", name)
+}
+
+// ContainerSyncUSB runs ContainerUSB privileged in the container name,
+// from its read-only boot volume (no binary of the machine's gets the
+// privilege), as uid 0 by number: it makes the picked devices' nodes in
+// the machine's /dev/bus/usb and removes every other one there.
+func (b DockerBackend) ContainerSyncUSB(ctx context.Context, name string, picks []usb.Match, uid, gid int) (USBSync, error) {
+	var r USBSync
+	if uid < 0 || gid < 0 {
+		return r, fmt.Errorf("%s: no user for the USB devices", name)
+	}
+	ctx = b.bind(ctx)
+	cli, err := dockerClient(ctx)
+	if err != nil {
+		return r, err
+	}
+	args := []string{strconv.Itoa(uid) + ":" + strconv.Itoa(gid)}
+	for _, m := range picks {
+		if m.Device != nil {
+			args = append(args, usbNodeArg(*m.Device))
+			r.Attached = append(r.Attached, m.Device.Node())
+		}
+	}
+	slices.Sort(r.Attached)
+	x, err := cli.CreateExec(docker.CreateExecOptions{
+		Container: name, Cmd: append(slices.Clip(usbSyncCmd), args...), User: "0:0", Privileged: true,
+		AttachStdout: true, AttachStderr: true, Context: ctx,
+	})
+	if err != nil {
+		return r, fmt.Errorf("USB devices in %s: %w", name, err)
+	}
+	var out HeadBuffer
+	if err := cli.StartExec(x.ID, docker.StartExecOptions{OutputStream: &out, ErrorStream: &out, Context: ctx}); err != nil {
+		return r, fmt.Errorf("USB devices in %s: %w", name, err)
+	}
+	in, err := cli.InspectExec(x.ID)
+	if err != nil {
+		return r, fmt.Errorf("USB devices in %s: %w", name, err)
+	}
+	if in.ExitCode != 0 {
+		return r, fmt.Errorf("USB devices in %s failed (exit %d): %s", name, in.ExitCode, strings.TrimSpace(out.String()))
+	}
+	return r, nil
+}
+
+// parseUSBNodes reads ContainerUSB's arguments: "UID:GID", then
+// "BUS/ADDR" each, both 1 to 999 (as sysfs has them).
+func parseUSBNodes(args []string) (uid, gid int, nodes [][2]int, err error) {
+	if len(args) == 0 {
+		return 0, 0, nil, fmt.Errorf("container-usb: want UID:GID [BUS/ADDR...]")
+	}
+	u, g, ok := strings.Cut(args[0], ":")
+	var e1, e2 error
+	uid, e1 = strconv.Atoi(u)
+	gid, e2 = strconv.Atoi(g)
+	if !ok || e1 != nil || e2 != nil || uid < 0 || gid < 0 {
+		return 0, 0, nil, fmt.Errorf("container-usb: %q: want UID:GID", args[0])
+	}
+	for _, a := range args[1:] {
+		b, d, ok := strings.Cut(a, "/")
+		bus, e1 := strconv.Atoi(b)
+		addr, e2 := strconv.Atoi(d)
+		if !ok || e1 != nil || e2 != nil || bus < 1 || bus > 999 || addr < 1 || addr > 999 {
+			return 0, 0, nil, fmt.Errorf("container-usb: %q: want BUS/ADDR", a)
+		}
+		nodes = append(nodes, [2]int{bus, addr})
+	}
+	return uid, gid, nodes, nil
+}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	osuser "os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
 // setup asks the project's settings again, proposing the saved ones;
@@ -616,7 +618,24 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		home, _ := os.UserHomeDir()
 		fmt.Printf("%s  settings saved %s\n", ui.Bold(p.Name), ui.Dim(tildeHome(path, home)))
 	}
+	deviceRulesHint(&s, h)
 	return &s, choice, nil
+}
+
+// deviceRulesHint says how the user gets access to the devices s names
+// that they may not open: a udev rule each, which only they install (as
+// root); vmchamp never does.
+func deviceRulesHint(s *settings.Settings, h settings.Host) {
+	user := os.Getenv("USER")
+	if u, err := osuser.Current(); err == nil {
+		user = u.Username
+	}
+	rules := settings.DeviceRules(s, h, user)
+	if len(rules) == 0 {
+		return
+	}
+	ui.Warn(os.Stdout, "%d of the devices are not yours to open: the machine gets them once a udev rule gives them to you", len(rules))
+	fmt.Println(ui.Cyan(usb.RuleHelp(rules)))
 }
 
 // settingsWhere names p in its settings file's comment (settings.Format).

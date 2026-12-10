@@ -70,7 +70,7 @@ var initArgs = []string{"systemd.getty_auto=0"}
 const ContainerRevLabel = "vmchamp.container-rev"
 
 // ContainerRev is ContainerRevLabel's value.
-const ContainerRev = "3"
+const ContainerRev = "4"
 
 // DockerBackend is the backend of containers. The zero value uses the run's
 // engine; BackendOf a listed container uses the engine it was listed on.
@@ -438,6 +438,12 @@ func dockerConfig(o UpOptions, k engineKind) (docker.CreateContainerOptions, err
 		CapDrop:   []string{"MKNOD"},
 		Devices:   []docker.Device{{PathOnHost: tunDevice, PathInContainer: tunDevice, CgroupPermissions: "rwm"}},
 		PidsLimit: &pids,
+	}
+	if o.USB {
+		// The setting devices: ContainerSyncUSB makes their nodes, the
+		// picked ones only, privileged; the machine itself has no
+		// MKNOD and no /dev/bus/usb of the host.
+		host.DeviceCgroupRules = []string{usbCgroupRule}
 	}
 	if k.boot == "" {
 		return docker.CreateContainerOptions{}, errors.New("no boot volume")

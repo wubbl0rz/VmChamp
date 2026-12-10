@@ -59,6 +59,12 @@ type Row struct {
 	// screen, runs it with the terminal as it was, and comes back. What
 	// it returns is shown as the row's error. Move is unused.
 	Open func() error
+	// Find makes the row's Sub searchable: what is typed there (but a
+	// space, which still toggles) keeps only the rows whose label, value
+	// or note hold its letters in order, case aside (Fuzzy); headings go
+	// while it does. Backspace takes a letter back, Esc the whole search
+	// first. For a long list, as the host's USB devices.
+	Find bool
 }
 
 func (r *Row) hidden() bool { return r.Hidden != nil && r.Hidden() }
@@ -192,6 +198,9 @@ type menu struct {
 	rows []Row
 	sel  int
 	top  int // the first of the rows' lines on screen, when they scroll
+	// find: what is typed is a search (Row.Find); search is it.
+	find   bool
+	search string
 }
 
 // newMenu is a menu of rows, the first that can be chosen chosen.
@@ -202,9 +211,42 @@ func newMenu(rows []Row) *menu {
 	return m
 }
 
+// shown tells whether row i is on screen: not hidden, and while a search
+// is typed, a row it finds (no heading).
+func (m *menu) shown(i int) bool {
+	r := &m.rows[i]
+	if r.hidden() {
+		return false
+	}
+	if m.search == "" {
+		return true
+	}
+	if r.Heading != "" {
+		return false
+	}
+	text := r.Label + " " + r.Value()
+	if r.Note != nil {
+		text += " " + r.Note()
+	}
+	_, ok := Fuzzy(m.search, text)
+	return ok
+}
+
 // choosable tells whether ↑↓ stop on row i.
 func (m *menu) choosable(i int) bool {
-	return m.rows[i].Heading == "" && !m.rows[i].hidden()
+	return m.rows[i].Heading == "" && m.shown(i)
+}
+
+// setSearch makes q the search and chooses the first row it finds, if
+// the chosen one is gone.
+func (m *menu) setSearch(q string) {
+	m.search, m.top = q, 0
+	if m.sel >= 0 && m.sel < len(m.rows) && m.choosable(m.sel) {
+		return
+	}
+	m.sel = -1
+	m.step(1)
+	m.sel = max(m.sel, 0)
 }
 
 // step chooses the next row d (±1) away that can be chosen, if there is
@@ -319,6 +361,7 @@ func (f *form) key(k string) bool {
 				return false
 			case r.Sub != nil && r.locked() == "":
 				f.sub, f.err = newMenu(r.Sub), ""
+				f.sub.find = r.Find
 				return false
 			case r.Open != nil && r.locked() == "":
 				f.open, f.err = r.Open, ""
@@ -337,6 +380,7 @@ func (f *form) key(k string) bool {
 		case f.typing && k == " ":
 			f.typed += k
 		case f.typing:
+		case !m.choosable(m.sel): // a search found nothing
 		case r.locked() != "":
 			f.flash, f.flashAt = r.locked(), time.Now()
 		case r.Sub != nil, r.Open != nil: // only Enter opens it
@@ -347,6 +391,8 @@ func (f *form) key(k string) bool {
 		switch {
 		case f.typing || f.err != "":
 			f.typing, f.typed, f.err = false, "", ""
+		case m.search != "":
+			m.setSearch("")
 		case f.sub != nil:
 			f.sub = nil
 		default:
@@ -354,6 +400,10 @@ func (f *form) key(k string) bool {
 			return true
 		}
 	case "back":
+		if !f.typing && m.find && m.search != "" {
+			_, size := utf8.DecodeLastRuneInString(m.search)
+			m.setSearch(m.search[:len(m.search)-size])
+		}
 		if f.typing {
 			_, size := utf8.DecodeLastRuneInString(f.typed)
 			f.typed = f.typed[:len(f.typed)-size]
@@ -361,7 +411,10 @@ func (f *form) key(k string) bool {
 			f.err = ""
 		}
 	default:
-		if r.Set != nil && r.locked() == "" {
+		switch {
+		case m.find && !f.typing:
+			m.setSearch(m.search + k)
+		case r.Set != nil && r.locked() == "":
 			f.typing, f.typed, f.err = true, f.typed+k, ""
 		}
 	}
@@ -379,7 +432,15 @@ func (f *form) frame(final bool) []string {
 	}
 	if sub {
 		m = f.sub
-		head = append(head, "  "+paint(bold, f.main.rows[f.main.sel].Label+" ›"), "")
+		title := "  " + paint(bold, f.main.rows[f.main.sel].Label+" ›")
+		if m.find {
+			if m.search != "" {
+				title += " " + m.search + "▏"
+			} else {
+				title += paint(dim, " type to find")
+			}
+		}
+		head = append(head, title, "")
 	}
 	// The values get a column, so the notes line up: in a Sub of all its
 	// rows, in the main form of the rows with a note (its other values,
@@ -406,7 +467,7 @@ func (f *form) frame(final bool) []string {
 	var lines []string
 	selLine := 0
 	for i, r := range m.rows {
-		if r.hidden() {
+		if !m.shown(i) {
 			continue
 		}
 		if r.Heading != "" {
@@ -468,6 +529,9 @@ func (f *form) frame(final bool) []string {
 			line += pad + "  " + paint(style, Cut(note, room))
 		}
 		lines = append(lines, line)
+	}
+	if len(lines) == 0 && m.search != "" {
+		lines = append(lines, "    "+paint(dim, "nothing found · Backspace or Esc"))
 	}
 	if final {
 		return append(head, lines...)

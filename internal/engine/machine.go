@@ -41,6 +41,11 @@ type UpOptions struct {
 	Nested  bool // the VM can run its own VMs (/dev/kvm)
 	// Balloon returns freed guest memory to the host (VMSpec.Balloon, reclaimd).
 	Balloon bool
+	// USB: the machine takes the setting devices. A vm gets an xHCI
+	// (VMSpec.USB), a container the device rule for USB nodes
+	// (usbCgroupRule); the bridge plugs the devices in (VMSyncUSB,
+	// ContainerSyncUSB).
+	USB     bool
 	Network string // NetInternet, NetAll, NetFiltered or NetClosed
 	// vm backend: the base disk to copy and the login user vmchamp-boot gives the key.
 	Disk VMBaseFiles

@@ -13,7 +13,8 @@ machine at once. The next start applies the rest.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features
-  mounts ssh_agent clone sudo clipboard notify git_name git_email
+  mounts devices ssh_agent clone sudo clipboard notify git_name
+  git_email
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's

@@ -95,7 +95,10 @@ type Backend interface {
 type Sizes struct {
 	CPUs, MemMiB, DiskGiB int
 	Nested, Balloon       *bool
-	Network               string // the network mode, from the next boot
+	// USB, if not nil, gives the vm an xHCI or takes it away
+	// (UpOptions.USB), from the next boot.
+	USB     *bool
+	Network string // the network mode, from the next boot
 	// Mounts, if not nil, are the vm's new volumes of the setting
 	// mounts (UpOptions.Mounts), from the next boot.
 	Mounts *[]string
@@ -110,7 +113,7 @@ type Sizes struct {
 // virtiofs shares are made at each. A container's binds are fixed when
 // it is made.
 func Resizable(backend, key string) bool {
-	if key == "mounts" {
+	if key == "mounts" || key == "usb" {
 		return CapsOf(backend).Kind == KindVM
 	}
 	return key == "network" || CapsOf(backend).Sizes.Has(key)

@@ -137,7 +137,10 @@ exact command, and let the user run them.
   network mode, sudo, features, ...); `vmchamp setup KEY=VALUE...` sets
   keys without it (`vmchamp setup cpus=4 memory=8G`; keys: `name distro
   backend cpus memory disk nested balloon network features mounts
-  ssh_agent clone sudo clipboard notify git_name git_email`). Changing features,
+  devices ssh_agent clone sudo clipboard notify git_name git_email`).
+  `devices` are host USB devices (`vendor:product[:serial]`): the user
+  picks them in the form, which lists them; never add one they did not
+  name. Changing features,
   the Linux, the backend, the engine, sudo or clone replaces the machine
   at the next start (`/work` and the home survive, the rest of its disk
   does not). The settings are TOML files,
