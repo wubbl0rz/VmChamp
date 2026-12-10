@@ -160,6 +160,10 @@ section after the version it tags).
 
 ### Changed
 
+- **`apt search` and `apt install` work at once** in a new Debian or
+  Ubuntu machine: apt's package lists stay in the base (about 20 MB on
+  Debian) instead of being removed; bases are built anew every 7 days, so
+  they are fresh enough. Machines are replaced once.
 - **Shorter question when a machine has updates**: "app has updates
   (features or base). Rebuild it? /work and /home/you stay, everything
   else is rebuilt (Docker data too)"; the same ending for setup's and

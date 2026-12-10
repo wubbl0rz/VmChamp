@@ -26,7 +26,7 @@ func TestBaseDockerfile(t *testing.T) {
 	for _, want := range []string{
 		"FROM " + Debian.From + "\n",
 		"RUN echo '::vmchamp::step base packages' && echo '::vmchamp::phase apt update' && " + aptGet + " update && echo '::vmchamp::phase install' && " + aptGet + " install -y",
-		"&& echo '::vmchamp::phase clean up' && apt-get clean && rm -rf /var/lib/apt/lists/*",
+		"&& echo '::vmchamp::phase clean up' && apt-get clean",
 		"install -y --no-install-recommends systemd dbus sudo ",
 		" libatomic1 xauth && echo '::vmchamp::phase clean up'",
 		"RUN echo '::vmchamp::step user champ' && { getent group 1000 >/dev/null || groupadd -g 1000 champ; } && useradd",
@@ -210,7 +210,7 @@ func TestMachineHash(t *testing.T) {
 // Pins every base's instructions: a change fails until someone decides
 // whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 14, "3b247962a0cd763d"
+	const rev, baseGolden = 15, "b2d7b420f1912951"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
