@@ -4,14 +4,12 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
@@ -180,9 +178,6 @@ func TestCompletionCoversCLI(t *testing.T) {
 			t.Errorf("features --%s: of no subcommand (featuresFlagNames)", f.Name)
 		}
 	})
-	if c := findComp(t, cmds, "network"); !slices.Equal(c.args, networkModes) {
-		t.Errorf("network: args %q", c.args)
-	}
 	if c := findComp(t, cmds, "completion"); len(c.args) != len(compShells) {
 		t.Errorf("completion: args %q", c.args)
 	}
@@ -190,7 +185,6 @@ func TestCompletionCoversCLI(t *testing.T) {
 		words []string
 		want  string
 	}{
-		{[]string{"add", "--for", ""}, "10m"},
 		{[]string{"add", "--at", ""}, "1"},
 		{[]string{"blocked", "--since", ""}, "1h"},
 		{[]string{"blocked", "--kind", ""}, "dns"},
@@ -215,7 +209,7 @@ func TestCompletionCoversCLI(t *testing.T) {
 }
 
 // TestCompletionDescribed: values that stand for something (rule numbers,
-// modes, durations, features, machine names) come with a description, but
+// modes, features, machine names) come with a description, but
 // only the bare value goes into the line, in bash, zsh and fish. bash cuts
 // descriptions to $COLUMNS and gives the bare value when one alone fits or in
 // menu completion. A command's word that names another command (filter rm)
@@ -231,9 +225,8 @@ func TestCompletionDescribed(t *testing.T) {
 		rules += fmt.Sprintf("allow name/https host%d.example.com:@https\n", i)
 	}
 	os.WriteFile(path, []byte(rules), 0o600)
-	if err := timedAdd(p, io.Discard, "allow name/https example.org:@https", 10*time.Minute, false); err != nil {
-		t.Fatal(err)
-	}
+	// The fake answers what filterComplete answers here, two machines,
+	// the features.
 	answers := map[string]string{machineNames: "app\trunning · ~/src/app · vm\ntool\tstopped · ~/src/tool · container\n"}
 	for _, words := range [][]string{{"rm", ""}, {"rm", "2"}, {"rm", "1"}, {"add", "--at", ""}} {
 		var b strings.Builder
@@ -262,7 +255,7 @@ func TestCompletionDescribed(t *testing.T) {
 	feats := slices.DeleteFunc(featureCands(), func(c cand) bool { return c.word != "rg" }) // yours
 	fakeCompExe(t, answers)
 	rm := compWords("rm", "")
-	if want := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "t1"}; !slices.Equal(rm, want) {
+	if want := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}; !slices.Equal(rm, want) {
 		t.Fatalf("filter rm: %q, want %q", rm, want)
 	}
 	if len(feats) != 1 {
@@ -276,7 +269,7 @@ func TestCompletionDescribed(t *testing.T) {
 		{"vmchamp rm --yes --machine tool -m ", "app", "stopped · ~/src/tool"},
 		// A positional is no machine.
 		{"vmchamp rm ", "", "tool"},
-		{"vmchamp filter rm ", "t1", "~/src/"},
+		{"vmchamp filter rm ", "10", "~/src/"},
 		{"vmchamp filter rm 1 ", "", "~/src/"},
 		// rm: the project's; add: others that fit (not docker: vm only);
 		// delete: yours.
@@ -287,7 +280,6 @@ func TestCompletionDescribed(t *testing.T) {
 		{"vmchamp start -m app --", "--recreate", ""},
 		{"vmchamp rm -m app --", "--yes", ""},
 		{"vmchamp move -m app --", "--yes", ""},
-		{"vmchamp network -m app --", "--for", ""},
 		{"vmchamp completion zsh --", "--install", ""},
 		{"vmchamp features add ", "chrome", "docker"},
 		{"vmchamp features add ", "podman", "build"},
@@ -303,8 +295,7 @@ func TestCompletionDescribed(t *testing.T) {
 		got := complete("vmchamp filter rm ", "COLUMNS=200")
 		if len(got) != len(rm) || got[0] != "1   (allow name/https pypi.org:@https)" ||
 			got[1] != "2   (allow name/http @debian:@http  # for the mirrors)" ||
-			got[9] != "10  (allow name/https host10.example.com:@https)" ||
-			!regexp.MustCompile(`^t1  \(allow name/https example\.org:@https · timed, (9|10) min left\)$`).MatchString(got[10]) {
+			got[9] != "10  (allow name/https host10.example.com:@https)" {
 			t.Errorf("filter rm: %q", got)
 		}
 		// One fits: the bare number, which bash inserts.
@@ -331,11 +322,9 @@ func TestCompletionDescribed(t *testing.T) {
 		}
 		for _, c := range []struct{ line, want string }{
 			{"vmchamp filter add --at ", "2   (before: allow name/http @debian:@http  # for the mirrors)"},
-			{"vmchamp network ", "internet  (" + networkModeDescs["internet"] + ")"},
-			{"vmchamp network --for ", "10m  (this mode for 10m, then back to its own)"},
 			{"vmchamp features ", "test    (" + featuresSubDescs["test"] + ")"},
 			{"vmchamp start -m ", "tool  (stopped · ~/src/tool · container)"},
-			{"vmchamp network --machine ", "app   (running · ~/src/app · vm)"},
+			{"vmchamp status --machine ", "app   (running · ~/src/app · vm)"},
 			{"vmchamp features edit ", feats[0].word},
 		} {
 			if got := complete(c.line, "COLUMNS=500"); !slices.ContainsFunc(got, func(g string) bool { return strings.HasPrefix(g, c.want) }) {
@@ -344,7 +333,6 @@ func TestCompletionDescribed(t *testing.T) {
 		}
 		for _, c := range []struct{ line, want string }{
 			{"vmchamp start -m t", "tool"},
-			{"vmchamp network i", "internet"},
 			{"vmchamp features edit " + feats[0].word, feats[0].word},
 		} {
 			if got := complete(c.line); !slices.Equal(got, []string{c.want}) {
@@ -360,15 +348,11 @@ func TestCompletionDescribed(t *testing.T) {
 		cases := []struct{ line, want, not string }{
 			{"vmchamp filter rm ", "2   -- allow name/http @debian:@http  # for the mirrors", "allow\n"},
 			{"vmchamp filter rm ", "10  -- allow name/https host10.example.com:@https", ""},
-			{"vmchamp filter rm ", "t1  -- allow name/https example.org:@https · timed, ", ""},
 			{"vmchamp filter add --at ", "1   -- before: allow name/https pypi.org:@https", ""},
-			{"vmchamp network ", "internet  -- " + networkModeDescs["internet"], ""},
-			{"vmchamp network --for ", "10m  -- this mode for 10m, then back to its own", ""},
 			{"vmchamp features ", "-- " + featuresSubDescs["test"], ""},
 			{"vmchamp features edit ", feats[0].word, ""},
 			{"vmchamp start -m ", "tool  -- stopped · ~/src/tool · container", ""},
-			{"vmchamp network -m ", "-- running · ~/src/app · vm", "internet"},
-			{"vmchamp network ", "all       -- " + networkModeDescs["all"], "running"},
+			{"vmchamp stop -m ", "-- running · ~/src/app · vm", "internet"},
 		}
 		cases = append(cases, words...)
 		var lines []string
@@ -384,12 +368,10 @@ func TestCompletionDescribed(t *testing.T) {
 		cases := []struct{ line, want string }{
 			{"vmchamp filter rm 2", "2\tallow name/http @debian:@http  # for the mirrors"},
 			{"vmchamp filter add --at ", "1\tbefore: allow name/https pypi.org:@https"},
-			{"vmchamp network ", "internet\t" + networkModeDescs["internet"]},
-			{"vmchamp network --for ", "10m\tthis mode for 10m, then back to its own"},
 			{"vmchamp features ", "test\t" + featuresSubDescs["test"]},
 			{"vmchamp features edit ", feats[0].word + "\t" + feats[0].desc},
 			{"vmchamp start -m ", "tool\tstopped · ~/src/tool · container"},
-			{"vmchamp network --machine ", "app\trunning · ~/src/app · vm"},
+			{"vmchamp status --machine ", "app\trunning · ~/src/app · vm"},
 		}
 		lines := []string{"vmchamp filter rm "}
 		for _, c := range cases {

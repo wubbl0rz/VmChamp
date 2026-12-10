@@ -213,9 +213,6 @@ func allowedNow(rs *egress.Rules, ts []blocks.Target, lan []netip.Prefix) []bloc
 		}
 		if e := rs.Explain(q, lan); e.Allowed && e.Rule != nil {
 			ts[i].AllowedBy, ts[i].AllowedText = e.Rule.Num, e.Rule.Text
-			if e.Rule.Timed > 0 {
-				ts[i].AllowedTimed, ts[i].AllowedUntil = e.Rule.Ref(), e.Rule.Until
-			}
 		} else {
 			ts[i].Hidden = hiddenTakes(rs, lan, q)
 		}
@@ -311,9 +308,6 @@ func writeBlockedTable(w io.Writer, ts []blocks.Target, now time.Time) {
 
 // blockedSuggestion is t's suggestion with notes on it.
 func blockedSuggestion(t blocks.Target) string {
-	if t.AllowedTimed != "" {
-		return fmt.Sprintf("allowed by now (timed rule %s: %s, %s)", t.AllowedTimed, t.AllowedText, untilWords(t.AllowedUntil, timedNow()))
-	}
 	if t.AllowedBy != 0 {
 		return fmt.Sprintf("allowed by now (rule %d: %s)", t.AllowedBy, t.AllowedText)
 	}

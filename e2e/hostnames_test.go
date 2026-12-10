@@ -143,7 +143,7 @@ func TestInternetDNSNoHostNames(t *testing.T) {
 			})
 
 			// LV-3 is internet's only: in all the names resolve.
-			out := m.must(t, cmdTimeout, "network", "all")
+			out := m.must(t, cmdTimeout, "setup", "network=all")
 			m.wantNetworkNow(t, "all", "network all", out)
 			m.network = "all"
 			all := priv

@@ -79,7 +79,7 @@ __vmchamp_default() {
 }
 
 if [ "${EUID:-1}" = 0 ]; then
-	__vmchamp_ps1='\[\e[01;31m\]\u@${__vmchamp_host}\[\e[0m\]${__vmchamp_timed}:\w\$ '
+	__vmchamp_ps1='\[\e[01;31m\]\u@${__vmchamp_host}\[\e[0m\]${__vmchamp_temp}:\w\$ '
 else
 	__vmchamp_ps1='\[${__vmchamp_color}\]\u@${__vmchamp_host}${__vmchamp_until}\[\e[0m\]:\[\e[01;34m\]\w\[\e[0m\]\$ '
 fi
@@ -87,28 +87,22 @@ fi
 # __vmchamp_prompt runs before each prompt: the machine's name and mode
 # from @INFO@, and ours in place of a distro's default PS1.
 __vmchamp_prompt() {
-	local s=$? k v name= mode= until= after= now theme=
+	local s=$? k v name= mode= after= theme=
 	if [[ -r @INFO@ ]]; then
 		while IFS='=' read -r k v; do
 			case $k in
 			name) name=$v ;;
 			network) mode=$v ;;
-			network_until) until=$v ;;
 			network_after) after=$v ;;
 			theme) theme=$v ;;
 			esac
 		done <@INFO@
 	fi
 	__vmchamp_host=${name:-${HOSTNAME%%.*}}
-	__vmchamp_until= __vmchamp_timed=
-	if [[ $until =~ ^[0-9]{1,12}$ && -n $after ]]; then
-		# A timed switch: its mode until then (local time), after it the other.
-		printf -v now '%(%s)T' -1
-		if ((now < until)); then
-			printf -v __vmchamp_until ' (%s until %(%H:%M)T)' "$mode" "$until"
-		else
-			mode=$after
-		fi
+	__vmchamp_until= __vmchamp_temp=
+	if [[ -n $after && $after != "$mode" ]]; then
+		# A switch until the machine stops (after: its next start's mode).
+		__vmchamp_until=" ($mode until stop)"
 	fi
 	# The config's theme (a start may change it), else the session's,
 	# else the one vmchamp start remembered.
@@ -126,7 +120,7 @@ __vmchamp_prompt() {
 	esac
 	if [[ -n $__vmchamp_until ]]; then
 		# root's: in the mode's color after the red root@machine.
-		__vmchamp_timed=$'\001'$__vmchamp_color$'\002'$__vmchamp_until$'\001\e[0m\002'
+		__vmchamp_temp=$'\001'$__vmchamp_color$'\002'$__vmchamp_until$'\001\e[0m\002'
 	fi
 	if [[ $PS1 != "$__vmchamp_ps1" ]] && __vmchamp_default "$PS1"; then
 		PS1=$__vmchamp_ps1

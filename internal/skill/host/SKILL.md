@@ -78,8 +78,9 @@ sudo or as root: it refuses.
 `unattended status` fields: `name` (its ssh alias is NAME.vmchamp),
 `state` (`none`, `running`, `stopped`; `unknown` with `error` when the
 engine does not answer), `settings` (false: setup never ran),
-`backend` (`vm` or `container`), `distro`, `network`, `network_timed`
-(a switch for a while: `mode`, `until`, `then`), `outdated` (why the
+`backend` (`vm` or `container`), `distro`, `network`,
+`network_until_stop` (a switch until the machine stops: `mode` now,
+`then` at its next start), `outdated` (why the
 next start would replace it; empty: current), `resize`, `newer_base`,
 `ssh` (`aliases`, `user`, `port`, `config`), `paths` (on the host),
 `made_by_newer` (a newer vmchamp made the machine: `fix` says what to
@@ -114,8 +115,8 @@ alone lets them pick from what was blocked).
     vmchamp unattended filter [-m NAME|DIR]           # JSON: the rules
     vmchamp unattended groups [-m NAME|DIR] [@GROUP ...]  # JSON: the groups
 
-`filter` has the `rules` (`num`, `text`, `words`, `comment`), `timed`
-(`ref` as `t1`, `until`), `errors`, `warnings` and `shared_hosts`;
+`filter` has the `rules` (`num`, `text`, `words`, `comment`),
+`errors`, `warnings` and `shared_hosts`;
 `groups` each group's `kind`, `source`, `include`/`exclude`, `holds`,
 `hidden`/`hides`, `used_by`, and with `@GROUP` the addresses the
 running machine's DNS gave for its names (`live`).
@@ -138,13 +139,13 @@ exact command, and let the user run them.
   does not). The settings are TOML files,
   `~/.config/vmchamp/projects/NAME-xxxxxxxx.toml` (`vmchamp status
   --verbose` names it); change them through setup.
-- `vmchamp network [MODE] [--for DURATION]`: shows the network mode
-  (only reads: you may run it); with MODE (`all`, `internet`,
-  `filtered`, `closed`) changes it without questions; `--for 10m` only
-  for a while (the setting stays, the machine goes back by itself).
-  Between internet, all and filtered a running machine switches at
-  once; to or from closed at its next start. `vmchamp setup
-  network=MODE` does the same.
+- The network mode (`all`, `internet`, `filtered`, `closed`):
+  `vmchamp status` shows it (only reads: you may run it); `vmchamp setup
+  network=MODE` changes it without questions. Between internet, all
+  and filtered a running machine switches at once; to or from closed
+  at its next start. `network=internet-until-stop` (or
+  `all-until-stop`) switches the running machine only until it stops;
+  the setting stays.
 - Features (docker, podman, build, mise, chrome, vmchamp, the user's
   own) come only from the settings: `vmchamp features` lists them (only
   reads), `vmchamp features add docker` and `vmchamp features rm docker`
@@ -164,12 +165,17 @@ exact command, and let the user run them.
   `~/.config`, vmchamp's own dirs) warn and ask: never suggest one,
   nor `--yes` for one; that is the user's call. The next start applies
   a change (a container is replaced).
+- The other way: `vmchamp mounts open ~/src ~/mnt/src` mounts a dir of
+  the running machine on the host (the host's sshfs; HOST_DIR empty or
+  new, outside the project); `vmchamp mounts close ~/mnt/src` unmounts
+  it, stop and rm close them too. The machine serves those files: do
+  not run scripts or git hooks from there.
 - Network rules (mode filtered): `vmchamp filter` lists them (in a
   terminal: the filter view, a full-screen view for the user, where
   `m` switches the mode and `@` edits groups);
-  `vmchamp filter add [--top|--at N] [--note TEXT] [--for DURATION] RULE`
+  `vmchamp filter add [--top|--at N] [--note TEXT] RULE`
   (a note only with --note, never a `#` in the rule),
-  `vmchamp filter rm N|tN|RULE`; `vmchamp filter groups` lists the groups
+  `vmchamp filter rm N|RULE`; `vmchamp filter groups` lists the groups
   (the same for every project), `vmchamp filter groups show @debian` shows
   one. Format: `allow|deny KIND/PROTO TARGET:PORTS`, first match wins,
   nothing matched is denied. `name/https` and `name/http` check the

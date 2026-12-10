@@ -281,7 +281,7 @@ func TestFilterComplete(t *testing.T) {
 	has(comp("add", "allow", "ip/tcp", "x.org:@s"), "x.org:@ssh")
 	has(comp("rm", ""), "1")
 	// rm: the numbers only, not the rule's words, nothing after one.
-	for _, words := range [][]string{{"rm", ""}, {"rm", "allow", ""}, {"rm", "1", ""}, {"rm", "t1", ""}} {
+	for _, words := range [][]string{{"rm", ""}, {"rm", "allow", ""}, {"rm", "1", ""}} {
 		if got := comp(words...); slices.Contains(got, "allow") || slices.Contains(got, "ip/tcp") || len(words) > 2 && len(got) > 0 {
 			t.Errorf("filter %q: %q", words, got)
 		}

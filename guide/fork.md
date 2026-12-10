@@ -31,7 +31,7 @@ Examples:
 The project directory, its home on the host (whole, including ssh keys, tokens
 and shell history), settings, network rules, and the global groups and own
 features they use. Not the machine (`vmchamp start` on the target builds a new
-one), timed rules, the blocked record or logs.
+one), the blocked record or logs.
 
 The target directory is written as scp takes it: `~/src/app` and `src/app` are
 in the ssh user's home. It must not exist. With `--no-dir` it must exist

@@ -1,7 +1,6 @@
 package filtertui
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,20 +35,16 @@ func colored(t *testing.T, light bool, colorterm string) {
 }
 
 // paletteView is the editor's view of sample with blocks, in colour,
-// of the dark terminal or the light one; with pick the picker of the
-// network mode open.
+// of the dark terminal or the light one; with pick the question on
+// quit open.
 func paletteView(t *testing.T, light, pick bool) string {
 	t.Helper()
 	colored(t, light, "")
 	env := &fakeEnv{file: []byte(sample), blks: []blocks.Target{{Target: "evil.example.com:443", Kinds: []string{"https"}, Count: 3, First: now.Add(-300e9), Last: now.Add(-90e9), Allow: "allow name/https evil.example.com:@https"}}}
 	m := newModel(t, env, RulesPane)
-	m.cfg.Modes = []string{"all", "internet", "filtered", "closed"}
-	m.cfg.ModeNotes = map[string]string{"all": "the internet, the LAN and the host", "internet": "the internet, not the LAN or the host",
-		"filtered": "only what the network rules allow", "closed": "no network"}
-	m.cfg.SwitchMode = func(string, io.Writer) (string, error) { return "", nil }
 	m, _ = press(m, "down")
 	if pick {
-		m, _ = press(m, "m", "up")
+		m, _ = press(m, "d", "q")
 	}
 	v := m.View()
 	if dir := os.Getenv("VMCHAMP_TUI_PREVIEW"); dir != "" {

@@ -102,19 +102,14 @@ type Target struct {
 	// decides it), AllowedText its text; 0: none does. Set by vmchamp.
 	AllowedBy   int    `json:"allowed_by,omitempty"`
 	AllowedText string `json:"allowed_text,omitempty"`
-	// AllowedTimed: a timed rule (vmchamp filter add --for) allows it by
-	// now, its name ("t1", AllowedBy 0) and its end AllowedUntil.
-	AllowedTimed string    `json:"allowed_timed,omitempty"`
-	AllowedUntil time.Time `json:"allowed_until,omitzero"`
 	// Hidden are warnings that a group of vmchamp's, hidden by one of
 	// the user's of its name, would take the target in a rule naming
 	// it (vmchamp filter test says them too). Set by vmchamp.
 	Hidden []string `json:"hidden,omitempty"`
 }
 
-// AllowedNow tells whether a rule allows t by now (AllowedBy,
-// AllowedTimed).
-func (t *Target) AllowedNow() bool { return t.AllowedBy != 0 || t.AllowedTimed != "" }
+// AllowedNow tells whether a rule allows t by now (AllowedBy).
+func (t *Target) AllowedNow() bool { return t.AllowedBy != 0 }
 
 // HasKind tells whether t was refused as kind.
 func (t *Target) HasKind(kind string) bool { return slices.Contains(t.Kinds, kind) }

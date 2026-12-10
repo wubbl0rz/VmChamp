@@ -31,8 +31,6 @@ allow bogus
 // fakeEnv is an Env in memory.
 type fakeEnv struct {
 	file    []byte
-	timed   []egress.TimedRule
-	ended   []string
 	blks    []blocks.Target
 	writes  int
 	global  []byte
@@ -58,12 +56,6 @@ func (e *fakeEnv) ReadRules() ([]byte, error) { return bytes.Clone(e.file), nil 
 func (e *fakeEnv) WriteRules(b []byte) error {
 	e.file = bytes.Clone(b)
 	e.writes++
-	return nil
-}
-func (e *fakeEnv) Timed() []egress.TimedRule { return e.timed }
-func (e *fakeEnv) EndTimed(ts []string) error {
-	e.ended = append(e.ended, ts...)
-	e.timed = slices.DeleteFunc(e.timed, func(t egress.TimedRule) bool { return slices.Contains(ts, t.Text) })
 	return nil
 }
 func (e *fakeEnv) Blocks() []blocks.Target { return e.blks }
@@ -111,9 +103,6 @@ func texts(m Model) []string {
 		if it.Off {
 			s = "off " + s
 		}
-		if it.Timed {
-			s = "timed " + s
-		}
 		out = append(out, s)
 	}
 	return out
@@ -122,7 +111,7 @@ func texts(m Model) []string {
 // The rows of a file: rules, off rules (# allow …, not an example
 // indented in a comment), broken lines; and back unchanged.
 func TestLoadBuildRoundTrip(t *testing.T) {
-	items := load([]byte(sample), srcs, nil)
+	items := load([]byte(sample), srcs)
 	got := texts(Model{items: items})
 	want := []string{"allow name/https github.com:@https", "allow name/https @pypi:@https", "deny ip/tcp @private:@allports",
 		"allow ip/tcp 10.0.0.5/32:8080", "off allow name/https @npm:@https", "allow bogus"}
@@ -145,7 +134,7 @@ func TestLoadBuildRoundTrip(t *testing.T) {
 // one is written anew, a new one goes after the row above it, moved
 // rows swap their lines, an off rule is written as a comment.
 func TestBuildChanges(t *testing.T) {
-	read := load([]byte(sample), srcs, nil)
+	read := load([]byte(sample), srcs)
 	items := slices.Clone(read)
 	items[1].Note = "pip and uv"            // changed
 	items[4].Off = false                    // on
@@ -203,21 +192,17 @@ func TestStagingAndSave(t *testing.T) {
 	}
 }
 
-// Moving rows only: "~order"; Shift+↑ on the first file rule below a
-// timed one does nothing.
+// Moving rows only: "~order"; Shift+↑ on the first row does nothing.
 func TestMoveOrder(t *testing.T) {
-	env := &fakeEnv{file: []byte(sample), timed: []egress.TimedRule{{Text: "allow name/https x.org:@https", Until: now.Add(8 * time.Minute)}}}
+	env := &fakeEnv{file: []byte(sample)}
 	m := newModel(t, env, RulesPane)
-	m, _ = press(m, "down", "shift+up")
-	if m.items[0].Timed != true || m.Dirty() {
-		t.Fatalf("moved above a timed rule: %q", texts(m))
+	m, _ = press(m, "shift+up")
+	if m.cur[RulesPane] != 0 || m.Dirty() {
+		t.Fatalf("moved above the first row: %q", texts(m))
 	}
 	m, _ = press(m, "shift+down")
-	if !strings.Contains(m.header(), "~order") || m.cur[RulesPane] != 2 {
+	if !strings.Contains(m.header(), "~order") || m.cur[RulesPane] != 1 {
 		t.Fatalf("header %q cur %d", m.header(), m.cur[RulesPane])
-	}
-	if v := ansiStrip(m.View()); !strings.Contains(v, "t1  allow name/https x.org:@https") || !strings.Contains(v, "  8m  ") {
-		t.Errorf("timed row:\n%s", v)
 	}
 }
 
@@ -400,23 +385,6 @@ func TestSaveConflict(t *testing.T) {
 	}
 }
 
-// Timed rules: delete ends them on save; e and t only say so.
-func TestTimed(t *testing.T) {
-	env := &fakeEnv{file: []byte(sample), timed: []egress.TimedRule{{Text: "allow name/https x.org:@https", Until: now.Add(8 * time.Minute)}}}
-	m := newModel(t, env, RulesPane)
-	if k, h := m.hint(); k != infoHint || !strings.Contains(h, "8m") || !strings.Contains(h, "not editable") {
-		t.Errorf("hint %v %q", k, h)
-	}
-	m, _ = press(m, "e")
-	if m.editing {
-		t.Fatal("a timed rule is edited")
-	}
-	m, _ = press(m, "d", "S")
-	if !slices.Equal(env.ended, []string{"allow name/https x.org:@https"}) || env.writes != 0 {
-		t.Errorf("ended %q writes %d", env.ended, env.writes)
-	}
-}
-
 // Hints: warning: for a rule that never matches and a shared host, the groups
 // written out dim, error: for a line that does not read; the rows say
 // "shadowed by N" and "invalid", no symbols.
@@ -488,7 +456,7 @@ func TestLayout(t *testing.T) {
 func TestQuietTexts(t *testing.T) {
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	v := ansiStrip(m.View())
-	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d del  S save  m network  / find  ? keys", "/ find"} {
+	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d del  S save  / find  ? keys", "/ find"} {
 		if !strings.Contains(v, s) {
 			t.Errorf("no %q in\n%s", s, v)
 		}

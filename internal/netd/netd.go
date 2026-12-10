@@ -99,10 +99,8 @@ type Net struct {
 	mode atomic.Pointer[mode] // the policy in force (SetMode)
 	dns  *dnsDemux            // the gateway's port 53, by mode
 
-	// tmu orders the control socket's switches and a timed one's end
-	// (SwitchModeUntil); timed is that switch, nil if none.
-	tmu   sync.Mutex
-	timed *timedSwitch
+	// smu orders the control socket's switches.
+	smu sync.Mutex
 
 	mu       sync.Mutex
 	forwards map[string]*forward // by Local
@@ -274,9 +272,6 @@ func (n *Net) ListenAndServe(ctx context.Context, path string) error {
 
 // Close stops the forwards and the stack.
 func (n *Net) Close() {
-	n.tmu.Lock()
-	n.stopTimed()
-	n.tmu.Unlock()
 	n.closeForwards()
 	if n.dns != nil {
 		n.dns.close()

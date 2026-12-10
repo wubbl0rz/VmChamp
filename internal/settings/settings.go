@@ -46,8 +46,12 @@ type Settings struct {
 	// engine.Networks: NetAll (internet, LAN, host loopback), NetInternet,
 	// NetFiltered (only what the project's network rules allow, enforced by
 	// netd) or NetClosed (nothing).
-	Network  string
-	SSHAgent bool // ssh forwards the host's agent into the VM
+	Network string
+	// NetworkUntilStop, if not "", is a mode for the running machine only
+	// until it stops (setup network=internet-until-stop, the form's
+	// "internet (until stop)"): neither saved nor read; Network stays.
+	NetworkUntilStop string
+	SSHAgent         bool // ssh forwards the host's agent into the VM
 	// Clone: /work is the machine's own git repo in its home, not the project
 	// directory (git push vmchamp / vmchamp pull carry commits), so the
 	// machine cannot write the project's .git (hooks, config) that host git runs.

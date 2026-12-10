@@ -164,12 +164,6 @@ type filterState struct {
 		Comment string `json:"comment"`
 		Broken  string `json:"broken"`
 	} `json:"rules"`
-	Timed []struct {
-		Ref   string `json:"ref"`
-		Text  string `json:"text"`
-		Until string `json:"until"`
-		Error string `json:"error"`
-	} `json:"timed"`
 	GroupsUsed []string `json:"groups_used"`
 	Errors     []struct {
 		File  string `json:"file"`
@@ -302,7 +296,7 @@ type guestInfo struct {
 		HostAlias string `json:"host_alias"`
 		Gateway   string `json:"gateway"`
 		Rules     bool   `json:"rules"`
-		Until     string `json:"until"`
+		UntilStop bool   `json:"until_stop"`
 		Then      string `json:"then"`
 	} `json:"network"`
 	Filter *struct {
@@ -310,10 +304,6 @@ type guestInfo struct {
 			Num  int    `json:"num"`
 			Text string `json:"text"`
 		} `json:"rules"`
-		Timed []struct {
-			Text  string `json:"text"`
-			Timed string `json:"timed"`
-		} `json:"timed"`
 		Groups []struct {
 			Name   string `json:"name"`
 			Origin string `json:"origin"`
@@ -355,9 +345,8 @@ type netTest struct {
 	Answers []struct {
 		Allowed bool `json:"allowed"`
 		Rule    *struct {
-			Num   int    `json:"num"`
-			Text  string `json:"text"`
-			Timed string `json:"timed"`
+			Num  int    `json:"num"`
+			Text string `json:"text"`
 		} `json:"rule"`
 		Ask   string `json:"ask"`
 		Entry string `json:"entry"`
@@ -403,8 +392,8 @@ func wantFailed(t testing.TB, what, out string, err error, code int, words ...st
 func (m *machine) wantNetworkNow(t testing.TB, mode, what, out string) {
 	t.Helper()
 	st := m.statusJSON(t)
-	if st.State != "running" || st.Network != mode || st.NetworkTimed != nil {
-		t.Fatalf("%s: after %s: state %q, network %q (timed %+v), want running in %s now:\n%s", m.name, what, st.State, st.Network, st.NetworkTimed, mode, indent(out))
+	if st.State != "running" || st.Network != mode || st.NetworkUntilStop != nil {
+		t.Fatalf("%s: after %s: state %q, network %q (until stop %+v), want running in %s now:\n%s", m.name, what, st.State, st.Network, st.NetworkUntilStop, mode, indent(out))
 	}
 }
 

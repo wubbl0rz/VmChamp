@@ -14,9 +14,8 @@ One page per command: its `--help` output, then the details.
 - [logs](logs.md): show the machine's logs on the host
 - [setup](setup.md): ask the project settings again
 - [features](features.md): list features; make, edit, remove and test your own
-- [network](network.md): show or change the network mode
 - [filter](filter.md): show or change the network rules of mode filtered
-- [mounts](mounts.md): list or change the host dirs a machine sees, read-only
+- [mounts](mounts.md): host dirs in the machine, machine dirs on the host (sshfs)
 - [skill](skill.md): print the skill that teaches AI agents to use vmchamp
 - [completion](completion.md): install or print shell completion (bash, zsh or fish)
 - [unattended](unattended.md): print JSON for programs (agents, scripts, CI)
@@ -25,6 +24,7 @@ One page per command: its `--help` output, then the details.
 Also:
 
 - [environment](environment.md): the environment variables vmchamp reads
+- [network](network.md): the network modes, how to switch them, how they work
 
 vmchamp installed from a package (.deb, .rpm or the AUR) has these pages as
 man pages too: `man vmchamp`, `man vmchamp-start` for a command,

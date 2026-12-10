@@ -40,7 +40,7 @@ var keyHelp = map[string]string{
 	"disk":      "the VM's disk in GiB",
 	"nested":    "VMs inside the VM (nested KVM)",
 	"balloon":   "the VM gives the memory it frees back to the host",
-	"network":   "what the machine reaches: all, internet, filtered or closed",
+	"network":   "what the machine reaches: all, internet, filtered or closed; internet-until-stop, all-until-stop: the running machine until it stops",
 	"features":  "what is installed into the machine, by commas",
 	"mounts":    "host dirs the machine gets, read-only unless :rw, by commas (vmchamp mounts add)",
 	"devices":   "host USB devices the machine gets, as vendor:product[:serial], by commas",
@@ -103,11 +103,18 @@ func (s *Settings) set(h Host, key, v string) error {
 	case "disk":
 		return setInt(&s.DiskGiB, parseDisk)(v)
 	case "network":
+		if mode, ok := ParseUntilStop(v); ok {
+			if !slices.Contains(engine.CapsOf(s.Backend).Networks(h.Vsock), mode) {
+				return fmt.Errorf("%q: %s has no network %s", v, s.Backend, mode)
+			}
+			s.NetworkUntilStop = mode
+			return nil
+		}
 		n, err := parseNetwork(s.Backend, h.Vsock, v)
 		if err != nil {
 			return err
 		}
-		s.Network = n
+		s.Network, s.NetworkUntilStop = n, ""
 	case "features":
 		return s.setFeatures(h, v)
 	case "mounts":
@@ -193,7 +200,8 @@ func KeyValues(h Host, key string) []string {
 	case "backend":
 		return h.Backends()
 	case "network":
-		return engine.CapsOf(engine.BackendVM).Networks(true)
+		ns := engine.CapsOf(engine.BackendVM).Networks(true)
+		return append(ns, untilStopValues(ns)...)
 	case "features":
 		var ns []string
 		for _, c := range h.Features {

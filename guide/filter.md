@@ -4,8 +4,10 @@ Control what a machine in network mode `filtered` may reach.
 
 **The easiest way is the filter view:** run `vmchamp filter` in a terminal.
 It shows the rules and what was blocked; add, edit, delete and reorder
-rules with a key, allow a blocked target in one step, and switch the
-network mode (`m`). The commands below do the same from scripts.
+rules with a key, and allow a blocked target in one step. It shows the
+network mode at the top; the rules apply only in `filtered` (change the mode
+with `vmchamp setup network=filtered`). The commands below do the same from
+scripts.
 
 ![The filter view](https://raw.githubusercontent.com/wubbl0rz/assets/master/vmchamp/filter-tui.png)
 
@@ -49,8 +51,8 @@ work as usual. The rules count only in mode `filtered`; see
 3. Check a target without running anything: `vmchamp filter test https://pypi.org/simple`.
 
 A running machine applies every change at once, for new connections.
-In a terminal, `vmchamp filter` opens the filter view: press `?` for its keys,
-`m` to switch the network mode. Changes there apply only when you save.
+In a terminal, `vmchamp filter` opens the filter view: press `?` for its keys.
+Changes there apply only when you save.
 
 ### Rule syntax
 
@@ -141,14 +143,13 @@ Options:
   --top                   insert as the first rule
   --at N                  insert as rule N
   --note TEXT             add TEXT as a comment
-  --for DURATION          remove the rule after DURATION (1m to 24h)
   --verbose               list the shared hosts the rule opens
   -m, --machine NAME|DIR  the machine, not this directory's
   -h, --help              show this help
 
 Examples:
   vmchamp filter add allow name/https registry.npmjs.org:@https
-  vmchamp filter add --for 10m allow ip/tcp 1.2.3.4/32:22
+  vmchamp filter add --note "build box" allow ip/tcp 1.2.3.4/32:22
 ```
 
 Add a rule last, first with `--top`, or as rule N with `--at N` (counted from
@@ -159,24 +160,12 @@ never match, and which shared hosts it opens. Comments and other lines stay.
 
 Without a rule, in a terminal, it opens the filter view on what was blocked.
 
-#### Timed rules
-
-Allow something for a while with `vmchamp filter add --for 10m RULE`
-(1m to 24h, e.g. `1h30m`). Only allow rules can be timed, without `--note`.
-
-- Timed rules are kept beside the rules file, as `t1`, `t2`, ..., and go before
-  the file's rules: a timed allow wins over a deny there.
-- They end by the host's clock, also when vmchamp is not running. Open
-  connections are not cut.
-- Adding the same rule again sets a new end. A rule the file has already is
-  refused.
-
 ## vmchamp filter rm
 
 ```text
-Usage: vmchamp filter rm [-m NAME|DIR] N | tN | RULE
+Usage: vmchamp filter rm [-m NAME|DIR] N | RULE
 
-Remove rule N, the timed rule tN, or every rule with the text RULE.
+Remove rule N or every rule with the text RULE.
 Without an argument, in a terminal, pick one in the filter view.
 
 Options:
@@ -185,12 +174,11 @@ Options:
 
 Examples:
   vmchamp filter rm 2
-  vmchamp filter rm t1
   vmchamp filter rm allow name/https github.com:@https
 ```
 
 Remove rule N as `vmchamp filter` numbers it, or every rule with the given
-text. `tN` ends timed rule tN early. Numbers shift when a rule above goes, so
+text. Numbers shift when a rule above goes, so
 scripts read them from `vmchamp unattended filter` first, or remove by text.
 Without an argument, in a terminal, it opens the filter view on the rules.
 
@@ -252,7 +240,7 @@ Examples:
 
 Show which rule decides a connection, and why: the rule, the group entry that
 matched, the excludes that skipped a rule above. If nothing allows it, the rule
-that would. A timed rule is named with its end.
+that would.
 
 | TARGET | tested as |
 |---|---|

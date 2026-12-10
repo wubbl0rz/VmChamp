@@ -306,8 +306,8 @@ func containerIsolatedStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		return
 	}
 	h := listenHost(t)
-	// All of netd's rules but timed ones expiring (a minute, vm only).
-	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h, true, false) })
+	// All of netd's rules.
+	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h, true) })
 	st.check("closed", func(t *testing.T) { closedChecks(t, c, h) })
 	st.check("root-closed", func(t *testing.T) { rootID(t, c) })
 	st.check("netd-filtered", func(t *testing.T) {
@@ -321,7 +321,7 @@ func containerIsolatedStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		}
 	})
 	st.step("network-live", func(t *testing.T) { networkLive(t, f, h) })
-	st.step("network-timed", func(t *testing.T) { networkTimed(t, f, false) })
+	st.step("network-until-stop", func(t *testing.T) { networkUntilStop(t, f, false) })
 	st.check("tap-escape", func(t *testing.T) { tapEscape(t, c) })
 	st.check("forward-closed", func(t *testing.T) { portForwards(t, c) })
 	st.step("network-in-place", func(t *testing.T) { containerModesInPlace(t, c) })

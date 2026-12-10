@@ -38,14 +38,6 @@ func accentStyle(mode string) lipgloss.Style {
 
 func (m Model) accent() lipgloss.Style { return accentStyle(m.cfg.Mode) }
 
-// timeLeft is a timed rule's time left, short: 8m, 45s.
-func timeLeft(d time.Duration) string {
-	if d >= time.Minute {
-		return fmt.Sprintf("%dm", int((d + 30*time.Second).Minutes()))
-	}
-	return fmt.Sprintf("%ds", max(0, int(d.Seconds())))
-}
-
 // ago is how long ago, short: 13s, 4m, 2h, 3d.
 func ago(d time.Duration) string {
 	switch {
@@ -71,10 +63,7 @@ func cols(text string) (act, kind, rest string) {
 func (m Model) ruleLine(i, w int, sel bool) string {
 	it := m.items[i]
 	num := "  "
-	switch {
-	case it.Timed:
-		num = egress.TimedRef(slices.IndexFunc(m.items, func(o Item) bool { return o.Timed && o.Text == it.Text }))
-	case i < len(m.num) && m.num[i] > 0:
+	if i < len(m.num) && m.num[i] > 0 {
 		num = fmt.Sprintf("%2d", m.num[i])
 	}
 	act, kind, rest := cols(it.Text)
@@ -83,7 +72,7 @@ func (m Model) ruleLine(i, w int, sel bool) string {
 		actS = ui.Red(actS)
 	}
 	mark := "  "
-	if !it.Timed && it.changed() {
+	if it.changed() {
 		mark = m.accent().Render("+ ")
 	}
 	// No cursor: the selection's reverse bar marks the row.
@@ -95,8 +84,6 @@ func (m Model) ruleLine(i, w int, sel bool) string {
 		right = ui.Red("invalid")
 	case it.Off:
 		right = "off"
-	case it.Timed:
-		right = dim.Render(timeLeft(it.Until.Sub(m.cfg.Now())))
 	case shadowed:
 		right = ui.Yellow(fmt.Sprintf("shadowed by %d", s.By.Num))
 	case it.Note != "":
@@ -287,6 +274,16 @@ func (m Model) groupsHint(text string) string {
 
 // hint is what the bar under the panes says now.
 func (m Model) hint() (hintKind, string) {
+	k, text := m.paneHint()
+	if k == noHint && !m.cfg.Global && m.cfg.Mode != "" && m.cfg.Mode != "filtered" {
+		// The mode is setup's: the rules wait for filtered.
+		return infoHint, "network " + m.cfg.Mode + ": the rules apply only in filtered (vmchamp setup network=filtered)"
+	}
+	return k, text
+}
+
+// paneHint is hint's for what has the focus.
+func (m Model) paneHint() (hintKind, string) {
 	if m.errText != "" {
 		return errHint, m.errText
 	}
@@ -319,9 +316,6 @@ func (m Model) hint() (hintKind, string) {
 	it := m.items[i]
 	if it.Err != "" {
 		return errHint, it.Err
-	}
-	if it.Timed {
-		return infoHint, fmt.Sprintf("timed, ends by itself in %s; d ends it now (not editable)", timeLeft(it.Until.Sub(m.cfg.Now())))
 	}
 	if s, ok := m.shadow[i]; ok {
 		switch {
@@ -380,7 +374,7 @@ func (m Model) header() string {
 	}
 	n := 0
 	for _, it := range m.items {
-		if it.active() || it.Timed {
+		if it.active() {
 			n++
 		}
 	}
@@ -452,8 +446,6 @@ func (m Model) dialog() string {
 			notes += "\n" + ui.Yellow(l)
 		}
 		return dialogS.Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
-	case m.pick.on:
-		return m.pickDialog()
 	}
 	return ""
 }
@@ -561,7 +553,7 @@ func (m Model) helpLine() string {
 	} else {
 		own = []string{k("Enter", "allow")}
 	}
-	line := " " + strings.Join(slices.Concat(own, []string{k("S", "save"), k("m", "network"), k("/", "find"), k("?", "keys")}), "  ")
+	line := " " + strings.Join(slices.Concat(own, []string{k("S", "save"), k("/", "find"), k("?", "keys")}), "  ")
 	if !m.full {
 		return line
 	}

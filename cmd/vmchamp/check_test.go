@@ -271,8 +271,6 @@ func TestOldMachineArg(t *testing.T) {
 		{"setup app cpus=2", "vmchamp setup -m app cpus=2"},
 		{"rm --yes app", "vmchamp rm -m app"},
 		{"rm -m x app", "vmchamp rm -m x -m app"},
-		{"network app", "vmchamp network -m app"},
-		{"network filtered app", "vmchamp network filtered -m app"},
 		{"filter app", "vmchamp filter -m app"},
 		{"filter add app allow name/https x.com:443", "vmchamp filter add -m app allow name/https x.com:443"},
 		{"filter rm app 2", "vmchamp filter rm -m app 2"},

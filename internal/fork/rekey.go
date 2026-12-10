@@ -28,7 +28,7 @@ type Keyed struct {
 // are made anew; rm --leftovers lists an old one), settings first.
 // Fork sends the settings, the rules, the custom setup and the home of
 // them; the rest is
-// this host's (timed rules, the record of refusals, the git hooks seen,
+// this host's (the record of refusals, the git hooks seen,
 // the logs).
 func keyedFiles(p *project.Project) []struct {
 	what string
@@ -41,7 +41,6 @@ func keyedFiles(p *project.Project) []struct {
 		{"settings", p.SettingsFile},
 		{"rules", p.RulesFile},
 		{"custom setup", p.CustomFile},
-		{"timed rules", p.TimedRulesFile},
 		{"record of blocks", p.BlockedFile},
 		{"git hooks seen", p.GitSeenFile},
 		{"home", p.HomeDir},

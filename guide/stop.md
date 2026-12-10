@@ -22,8 +22,8 @@ Examples:
   ends QEMU. A container gets systemd's shutdown signal; after 30 seconds the
   engine kills it.
 - Every program in the machine ends: ssh sessions, editor servers, builds,
-  containers. Unsaved work is lost. Forwarded ports close, a timed network
-  switch ends, and `vmchamp-open`, `vmchamp-copy` and `vmchamp-forward` stop.
+  containers. Unsaved work is lost. Forwarded ports close, a network mode
+  until stop ends (the next start has the saved one), and `vmchamp-open`, `vmchamp-copy` and `vmchamp-forward` stop.
 - Everything else stays: installed software, `/work`, the home, settings,
   rules and the ssh entry. `vmchamp start` starts it again.
 - `poweroff` in the machine stops it too.

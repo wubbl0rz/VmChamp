@@ -107,14 +107,15 @@ work in every network mode, also closed.
 | `filtered` | only what the project's network rules allow |
 | `closed` | nothing: no network card, no DNS |
 
-No mode has IPv6. The mode is the user's choice (`vmchamp network MODE`
-on the host). Do not ask to change it just to get your task done; ask
+No mode has IPv6. The mode is the user's choice
+(`vmchamp setup network=MODE` on the host). Do not ask to change it just to get your task done; ask
 for a rule (filtered) or tell the user what is missing.
 
-The user may open the network for a while (`vmchamp network --for
-10m internet` on the host; you cannot): then `network.until` and
-`network.then` say when it ends and the mode after, and the prompt shows
-`(internet until 14:32)`. It goes back by itself; do not rely on it.
+The user may open the network until the machine stops (`vmchamp setup
+network=internet-until-stop` on the host; you cannot): then
+`network.until_stop` is true, `network.then` says the mode of the next
+start, and the prompt shows `(internet until stop)`. It goes back at
+the next stop; do not rely on it.
 
 ### When something is blocked
 

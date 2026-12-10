@@ -686,9 +686,9 @@ func (st *starter) connect() error {
 func setupMachine(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine, pub, rootPub string, userFeatures map[string][]byte) error {
 	mc := setupOf(p, s, m, pub, userFeatures)
 	mc.RootPubKey = rootPub
-	if st, ok := netdState(ctx, m); ok && st.Timed() {
-		// The machine tells by its clock when it ends.
-		mc = withTimed(mc, m, st)
+	if now := untilStopNow(ctx, m); now != "" {
+		// Until the machine stops: its next start has the setting's.
+		mc = withUntilStop(mc, m, now, s.Network)
 	}
 	if err := engine.Sh(ctx, engine.BackendOf(m), t.Log(), m.Name, plan.Setup(mc)); err != nil {
 		return fmt.Errorf("setting up the machine: %w", err)

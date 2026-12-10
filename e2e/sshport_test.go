@@ -33,12 +33,11 @@ type machineState struct {
 		ThisRev int    `json:"this_rev"`
 		Fix     string `json:"fix"`
 	} `json:"made_by_newer"`
-	// NetworkTimed: a timed switch (vmchamp network --for) in force.
-	NetworkTimed *struct {
-		Mode  string `json:"mode"`
-		Until string `json:"until"`
-		Then  string `json:"then"`
-	} `json:"network_timed"`
+	// NetworkUntilStop: a switch until the machine stops in force.
+	NetworkUntilStop *struct {
+		Mode string `json:"mode"`
+		Then string `json:"then"`
+	} `json:"network_until_stop"`
 	Error *struct {
 		Engine  string `json:"engine"`
 		Message string `json:"message"`

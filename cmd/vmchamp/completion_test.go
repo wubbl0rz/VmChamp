@@ -144,9 +144,6 @@ func TestCompCommands(t *testing.T) {
 			t.Errorf("%s: --machine completes by %q (multi %v), want %q (%v)", c.name, got.machine, got.multi, want.machine, want.multi)
 		}
 	}
-	if got := findComp(t, cmds, "network").args; !slices.Equal(got, networkModes) {
-		t.Errorf("network args %q, want the modes only", got)
-	}
 
 	if got := findComp(t, cmds, "completion").args; !slices.Equal(got, []string{"bash", "fish", "zsh"}) {
 		t.Errorf("completion args %q, want bash fish zsh", got)

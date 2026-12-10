@@ -27,10 +27,10 @@ Examples:
   vmchamp move --relink -m myapp
 ```
 
-vmchamp keeps a project's settings, network rules, timed rules, blocked record,
-home and logs on the host under a key made from the directory's path. A plain
-`mv` leaves them behind. move takes them along with the directory. The machine
-keeps its name.
+vmchamp keeps a project's settings, network rules, blocked record, home and
+logs on the host under a key made from the directory's path. A plain `mv`
+leaves them behind. move takes them along with the directory. The machine keeps
+its name.
 
 - The directory moves with a rename: the new path must not exist, its parent
   must, and both must be on one filesystem. For another filesystem, `mv` it

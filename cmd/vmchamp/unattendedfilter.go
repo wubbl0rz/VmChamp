@@ -57,11 +57,10 @@ type groupJSON struct {
 	Live     *groupLive    `json:"live,omitempty"`             // with @group, of a name group
 }
 
-// ruleRefJSON is a rule that uses a group: Num, or Timed (t1).
+// ruleRefJSON is a rule that uses a group: its number and text.
 type ruleRefJSON struct {
-	Num   int    `json:"num,omitempty"`
-	Timed string `json:"timed,omitempty"`
-	Text  string `json:"text"`
+	Num  int    `json:"num"`
+	Text string `json:"text"`
 }
 
 // groupSource splits a group's origin into its source and feature.
@@ -88,13 +87,9 @@ func groupOf(p *project.Project, rs *egress.Rules, g egress.Group, hidden bool, 
 	if g.Kind != egress.GroupName {
 		v.Holds, _ = rs.Content(g.Name, netd.HostNetworks())
 	}
-	for _, r := range append(rs.List(), rs.Timed()...) {
+	for _, r := range rs.List() {
 		if r.Target == g.Name || r.Ports == g.Name {
-			ref := ruleRefJSON{Num: r.Num, Text: r.Text}
-			if r.Timed > 0 {
-				ref = ruleRefJSON{Timed: r.Ref(), Text: r.Text}
-			}
-			v.UsedBy = append(v.UsedBy, ref)
+			v.UsedBy = append(v.UsedBy, ruleRefJSON{Num: r.Num, Text: r.Text})
 		}
 	}
 	if h, ok := rs.HiddenOf(g.Name); ok {
@@ -169,8 +164,6 @@ type unattendedFilterOut struct {
 	File    string `json:"file"`              // the rules file
 	// Rules in file order, numbered as filter add --at and rm take them.
 	Rules []filterRuleJSON `json:"rules"`
-	// Timed are the timed rules in force, before Rules.
-	Timed []timedRuleJSON `json:"timed"`
 	// GroupsUsed are the groups the rules use.
 	GroupsUsed []string `json:"groups_used"`
 	// Errors in the rules file, global groups file or a feature. While
@@ -195,14 +188,6 @@ type filterRuleJSON struct {
 	Broken  string `json:"broken,omitempty"`
 }
 
-type timedRuleJSON struct {
-	Ref   string `json:"ref"` // t1, as vmchamp filter rm takes it
-	Text  string `json:"text"`
-	Until string `json:"until"` // RFC 3339
-	Words string `json:"words,omitempty"`
-	Error string `json:"error,omitempty"` // it does not read now: it opens nothing
-}
-
 type ruleErrorJSON struct {
 	File  string `json:"file"`           // rules, global, or the level (a feature)
 	Line  int    `json:"line,omitempty"` // in that file
@@ -210,7 +195,7 @@ type ruleErrorJSON struct {
 }
 
 type sharedHostJSON struct {
-	Rule  string           `json:"rule"` // rule 3, timed rule t1
+	Rule  string           `json:"rule"` // rule 3
 	Text  string           `json:"text"`
 	Line  string           `json:"line"` // in words
 	Hosts []sharedTakeJSON `json:"hosts"`
@@ -235,7 +220,7 @@ func filterJSON(ctx context.Context, w io.Writer, p *project.Project) error {
 	if err != nil {
 		return err
 	}
-	out := unattendedFilterOut{Name: p.Name, Network: projectNetwork(p), File: path, Rules: []filterRuleJSON{}, Timed: []timedRuleJSON{},
+	out := unattendedFilterOut{Name: p.Name, Network: projectNetwork(p), File: path, Rules: []filterRuleJSON{},
 		GroupsUsed: []string{}, Errors: []ruleErrorJSON{}, Warnings: []string{}, SharedHosts: []sharedHostJSON{}}
 	lines := strings.Split(string(b), "\n")
 	for _, r := range rs.List() {
@@ -247,29 +232,11 @@ func filterJSON(ctx context.Context, w io.Writer, p *project.Project) error {
 		}
 		out.Rules = append(out.Rules, v)
 	}
-	act := projectTimed(p)
-	_, terrs := rs.WithTimed(act, timedNow())
-	byRef := map[string]egress.Rule{}
-	for _, r := range rs.Timed() {
-		byRef[r.Ref()] = r
-	}
-	for i, t := range act {
-		v := timedRuleJSON{Ref: egress.TimedRef(i), Text: t.Text, Until: t.Until.Format(time.RFC3339)}
-		if r, ok := byRef[v.Ref]; ok {
-			v.Words = ruleWords(rs, r)
-		}
-		for _, e := range terrs {
-			if e.Ref == v.Ref {
-				v.Error = e.Err.Error()
-			}
-		}
-		out.Timed = append(out.Timed, v)
-	}
 	for _, g := range usedGroups(rs) {
 		n, _, _ := strings.Cut(g, " ")
 		out.GroupsUsed = append(out.GroupsUsed, n)
 	}
-	for _, r := range append(rs.List(), rs.Timed()...) {
+	for _, r := range rs.List() {
 		if r.Ports != "" && strings.HasPrefix(r.Ports, "@") && !slices.Contains(out.GroupsUsed, r.Ports) {
 			out.GroupsUsed = append(out.GroupsUsed, r.Ports) // vmchamp's port groups, which usedGroups says in words
 		}

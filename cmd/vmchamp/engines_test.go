@@ -140,7 +140,7 @@ func TestEngineEnvRefused(t *testing.T) {
 	t.Chdir(t.TempDir())
 	want := "error: VMCHAMP_ENGINE=\"docker\" is not a value vmchamp takes: the only one is vm (vm bases built in the builder VM)\n" +
 		"  unset VMCHAMP_ENGINE · or export VMCHAMP_ENGINE=vm\n"
-	for _, args := range [][]string{{"status"}, {"start"}, {"ls"}, {"rm"}, {"stop"}, {"self", "status"}, {"self", "repair"}, {"setup"}, {"filter"}, {"network"}} {
+	for _, args := range [][]string{{"status"}, {"start"}, {"ls"}, {"rm"}, {"stop"}, {"self", "status"}, {"self", "repair"}, {"setup"}, {"filter"}} {
 		stdout, stderr, code := runMain(t, args...)
 		if code != 1 || stdout != "" || stderr != want {
 			t.Errorf("vmchamp %s: exit %d\nstdout: %s\nstderr: %s", strings.Join(args, " "), code, stdout, stderr)

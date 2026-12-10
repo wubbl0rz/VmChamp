@@ -108,7 +108,6 @@ func FuzzParse(f *testing.F) {
 			}
 		}
 		ParseGroups([]byte(src), OriginGlobal)
-		ParseTimed([]byte(src))
 	})
 }
 

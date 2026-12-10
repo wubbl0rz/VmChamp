@@ -46,6 +46,9 @@ type Host struct {
 	// Git: the project's directory is a git repo, which Settings.Clone
 	// needs. Set by the caller, not DetectHost.
 	Git bool
+	// Running: the project's machine runs, so the form offers the modes
+	// until stop (UntilStopModes). Set by the caller, not DetectHost.
+	Running bool
 	// Features are those setup offers (FeatureChoices).
 	Features []FeatureChoice
 	// USB are the host's USB devices (usb.Scan), USBUsable those this

@@ -68,10 +68,10 @@ type unattendedState struct {
 	// starts nor replaces it, and reports it neither outdated nor resized.
 	MadeByNewer *newerState `json:"made_by_newer,omitempty"`
 	Network     string      `json:"network,omitempty"` // the machine's mode, else the settings'
-	// NetworkTimed: a timed switch (vmchamp network --for): Mode until Until
-	// (RFC 3339), then Then.
-	NetworkTimed *timedState `json:"network_timed,omitempty"`
-	SSH          struct {
+	// NetworkUntilStop: a switch until the machine stops (setup
+	// network=internet-until-stop): Mode in force now, Then at its next start.
+	NetworkUntilStop *untilStopState `json:"network_until_stop,omitempty"`
+	SSH              struct {
 		Aliases []string `json:"aliases"`        // the hosts of the ssh config entry
 		User    string   `json:"user"`           // the user in the machine
 		Port    int      `json:"port,omitempty"` // the forward on the host's 127.0.0.1, if it has one
@@ -98,10 +98,9 @@ type stateError struct {
 	Hint    string `json:"hint"`    // what to do about it
 }
 
-type timedState struct {
-	Mode  string `json:"mode"`
-	Until string `json:"until"`
-	Then  string `json:"then"`
+type untilStopState struct {
+	Mode string `json:"mode"`
+	Then string `json:"then"`
 }
 
 // unattendedStatus prints the project's machine as JSON. Like status it only
@@ -140,10 +139,8 @@ func unattendedStatus(ctx context.Context, args []string) error {
 		}
 	}
 	st.GitRisky = gitEntryNames(ctx, p)
-	if m != nil {
-		if ns, ok := netdState(ctx, m); ok && ns.Timed() {
-			st.NetworkTimed = &timedState{Mode: ns.Mode, Until: ns.Until.Format(time.RFC3339), Then: ns.After}
-		}
+	if now := untilStopNow(ctx, m); now != "" && s != nil {
+		st.NetworkUntilStop = &untilStopState{Mode: now, Then: s.Network}
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")

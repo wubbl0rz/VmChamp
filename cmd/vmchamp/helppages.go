@@ -74,25 +74,23 @@ and what they blocked. Without a terminal, print the rules.`,
 			{"--top", "insert as the first rule"},
 			{"--at N", "insert as rule N"},
 			{"--note TEXT", "add TEXT as a comment"},
-			{"--for DURATION", "remove the rule after DURATION (1m to 24h)"},
 			{"--verbose", "list the shared hosts the rule opens"},
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
 		examples: []string{
 			"vmchamp filter add allow name/https registry.npmjs.org:@https",
-			"vmchamp filter add --for 10m allow ip/tcp 1.2.3.4/32:22",
+			`vmchamp filter add --note "build box" allow ip/tcp 1.2.3.4/32:22`,
 		},
 	},
 	"filter rm": {
-		usage: []string{"filter rm [-m NAME|DIR] N | tN | RULE"},
-		about: `Remove rule N, the timed rule tN, or every rule with the text RULE.
+		usage: []string{"filter rm [-m NAME|DIR] N | RULE"},
+		about: `Remove rule N or every rule with the text RULE.
 Without an argument, in a terminal, pick one in the filter view.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
 		examples: []string{
 			"vmchamp filter rm 2",
-			"vmchamp filter rm t1",
 			"vmchamp filter rm allow name/https github.com:@https",
 		},
 	},
@@ -347,12 +345,13 @@ settings, homes and ssh files. Show what goes and ask first.`,
 		usage: []string{"setup [-m NAME|DIR] [KEY=VALUE...]"},
 		about: `Ask the project settings again, with the saved ones as defaults. With
 KEY=VALUE, set those keys without asking; network= switches a running
-machine at once. The next start applies the rest.`,
+machine at once, network=internet-until-stop only until it stops (the
+setting stays). The next start applies the rest.`,
 		// extra: the keys (setupkv.go)
 		examples: []string{
 			"vmchamp setup",
-			"vmchamp setup cpus=4 memory=8G",
 			"vmchamp setup -m myapp network=filtered features=docker,mise",
+			"vmchamp setup network=internet-until-stop",
 		},
 	},
 	"features": {
@@ -468,23 +467,6 @@ editor closes, report errors and what a change means.`,
 			"vmchamp self config edit",
 		},
 	},
-	"network": {
-		usage: []string{
-			"network [-m NAME|DIR]",
-			"network [--for DURATION] [-m NAME|DIR] MODE",
-		},
-		about: `Show or change the machine's network mode: all, internet, filtered
-or closed. It never asks, so scripts can use it.`,
-		opts: [][2]string{
-			{"--for DURATION", "switch for DURATION only (1m to 24h), then back"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
-		},
-		examples: []string{
-			"vmchamp network",
-			"vmchamp network filtered",
-			"vmchamp network --for 10m internet",
-		},
-	},
 	"skill": {
 		usage: []string{"skill [--machine]"},
 		about: `Print the Agent Skill (SKILL.md) that teaches an AI agent on this
@@ -563,8 +545,8 @@ A name group given as @GROUP also lists its DNS addresses. Read-only.`,
 	},
 	"unattended filter": {
 		usage: []string{"unattended filter [-m NAME|DIR]"},
-		about: `Print the project's network rules as JSON: rules, comments, timed
-rules, errors and warnings. Read-only.`,
+		about: `Print the project's network rules as JSON: rules, comments, errors
+and warnings. Read-only.`,
 		examples: []string{
 			"vmchamp unattended filter",
 		},
@@ -579,11 +561,12 @@ rules, errors and warnings. Read-only.`,
 	"mounts": {
 		usage: []string{
 			"mounts [-m NAME|DIR | --global]",
-			"mounts COMMAND [options] DIR...",
+			"mounts COMMAND [options] ...",
 		},
-		about: `List the host dirs the machine sees beside /work and its home: live,
-read-only unless rw, each under /vmchamp/host at its host path
-(~/dotfiles: /vmchamp/host/home/you/dotfiles). --global: every machine's.`,
+		about: `List the mounts both ways. Into the machine: the host dirs it sees
+beside /work and its home, live, read-only unless rw, each under
+/vmchamp/host at its host path. From the machine: its dirs open on the
+host with sshfs. --global: every machine's host dirs.`,
 		cmds:  mountsCommands,
 		descs: subDescs(mountsCommands, mountsSubDescs),
 		opts: [][2]string{
@@ -592,7 +575,31 @@ read-only unless rw, each under /vmchamp/host at its host path
 		},
 		examples: []string{
 			"vmchamp mounts add ~/dotfiles",
-			"vmchamp mounts add --global ~/ai/skills",
+			"vmchamp mounts open ~/src ~/mnt/src",
+		},
+	},
+	"mounts open": {
+		usage: []string{"mounts open [-m NAME|DIR] MACHINE_PATH HOST_DIR"},
+		about: `Mount a dir of the running machine on the host with the host's sshfs,
+over vmchamp's ssh entry. MACHINE_PATH: absolute, or in the machine
+user's home (~/src, src). HOST_DIR: empty or made, outside the project.
+The machine serves the files: its absolute symlinks stay in the mount,
+setuid and devices do nothing. stop and rm close it.`,
+		opts: [][2]string{
+			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+		},
+		examples: []string{
+			"vmchamp mounts open ~/src ~/mnt/src",
+			"vmchamp mounts open -m api /var/log ~/mnt/api-logs",
+		},
+	},
+	"mounts close": {
+		usage: []string{"mounts close HOST_DIR"},
+		about: `Unmount a dir mounts open mounted, of any machine; a busy one lazily
+(it goes once nothing uses it). A dir open made goes too.`,
+		opts: [][2]string{},
+		examples: []string{
+			"vmchamp mounts close ~/mnt/src",
 		},
 	},
 	"mounts add": {

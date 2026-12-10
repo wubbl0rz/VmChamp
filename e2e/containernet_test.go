@@ -440,7 +440,7 @@ func containerModesInPlace(t *testing.T, m *machine) {
 					netdAllChecks(t, m)
 				default:
 					// The core only; the filtered story checks the rest.
-					filteredChecks(t, m, listenHost(t), false, false)
+					filteredChecks(t, m, listenHost(t), false)
 				}
 			case "closed":
 				if pid != 0 {

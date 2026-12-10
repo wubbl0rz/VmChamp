@@ -131,7 +131,7 @@ func TestSetupCompletion(t *testing.T) {
 	if got := words("cpus=4", "c"); !slices.Equal(got, []string{"clone=", "clipboard="}) {
 		t.Errorf("after cpus=4: %q", got)
 	}
-	if got := words("network="); !slices.Equal(got, []string{"network=all", "network=internet", "network=filtered", "network=closed"}) {
+	if got := words("network="); !slices.Equal(got, []string{"network=all", "network=internet", "network=filtered", "network=closed", "network=internet-until-stop", "network=all-until-stop"}) {
 		t.Errorf("network=: %q", got)
 	}
 	if got := words("clipboard=q"); !slices.Equal(got, []string{"clipboard=quiet"}) {

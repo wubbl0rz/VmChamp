@@ -484,8 +484,8 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool
 		return
 	}
 	h := listenHost(t)
-	// netd's rules beyond the core, the timed rule's end live: host side.
-	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h, host, host) })
+	// netd's rules beyond the core: host side.
+	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h, host) })
 	st.check("closed", func(t *testing.T) { closedChecks(t, c, h) })
 	st.check("root-closed", func(t *testing.T) { rootID(t, c) })
 	if host || d.Name == "alma8" {
@@ -534,7 +534,7 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool
 	})
 	if host {
 		st.step("network-live", func(t *testing.T) { networkLive(t, f, h) })
-		st.step("network-timed", func(t *testing.T) { networkTimed(t, f, true) })
+		st.step("network-until-stop", func(t *testing.T) { networkUntilStop(t, f, true) })
 		st.step("network-in-place", func(t *testing.T) { filteredInPlace(t, f) })
 		st.check("forward-closed", func(t *testing.T) { portForwards(t, c) })
 	}
@@ -553,7 +553,7 @@ func closedInPlace(t *testing.T, m *machine, h *hostListener) {
 		t.Run(n, func(t *testing.T) {
 			prev := m.network
 			// Saved, not applied: the running machine keeps its mode.
-			out := m.must(t, cmdTimeout, "network", n)
+			out := m.must(t, cmdTimeout, "setup", "network="+n)
 			if st := m.statusJSON(t); st.Network != prev || st.State != "running" || !strings.Contains(m.settingsText(t), "\nnetwork = \""+n+"\"\n") {
 				t.Errorf("network %s on a running %s machine: unattended status %+v, settings:\n%s\nits output:\n%s", n, prev, st, indent(m.settingsText(t)), indent(out))
 			}
@@ -642,8 +642,8 @@ func distroGroup(d *plan.Distro) string {
 // at once) only allowed names get out: other names are NXDOMAIN, other DNS
 // servers unreachable, a forged TLS server name or HTTP Host on an allowed
 // address is cut, raw addresses, unruled ports and the LAN are refused.
-// more adds the host-side rule checks (expiry: a timed rule's end, ~1 min).
-func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool) {
+// more adds the host-side rule checks.
+func filteredChecks(t *testing.T, m *machine, h *hostListener, more bool) {
 	gw, _ := netdNet(t, m)
 	if gw == "" {
 		t.Fatalf("no default route through netd")
@@ -782,7 +782,6 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 	if !more {
 		return
 	}
-	t.Run("timed", func(t *testing.T) { filteredTimed(t, m, expiry) })
 	t.Run("names", func(t *testing.T) { filteredNames(t, m, h, ip) })
 	t.Run("lan", func(t *testing.T) { filteredLAN(t, m) })
 	t.Run("icmp", func(t *testing.T) { filteredICMP(t, m) })

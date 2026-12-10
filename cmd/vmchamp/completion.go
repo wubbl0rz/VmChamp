@@ -108,18 +108,6 @@ func compCommands() []compCommand {
 		case "completion":
 			c.args = slices.Sorted(maps.Keys(compShells))
 		}
-		if d.name == "network" {
-			c.args = networkModes
-			c.descs = maps.Clone(networkModeDescs)
-			for i := range c.flags {
-				if c.flags[i].name == "for" {
-					c.flags[i].values = networkForValues
-				}
-			}
-			for _, d := range networkForValues {
-				c.descs[d] = "this mode for " + d + ", then back to its own"
-			}
-		}
 		if d.name == "filter" {
 			c.dynamic = "internal complete filter"
 		}
@@ -281,7 +269,7 @@ func commandFlags(name string) *flag.FlagSet {
 // machineCommands are the commands that take a machine with -m.
 var machineCommands = map[string]bool{
 	"start": true, "scratch": true, "stop": true, "pull": true, "rm": true, "move": true,
-	"status": true, "logs": true, "setup": true, "features": true, "network": true,
+	"status": true, "logs": true, "setup": true, "features": true,
 	"filter": true, "fork": true, "mounts": true,
 }
 
@@ -303,9 +291,6 @@ func ownFlags(name string) *flag.FlagSet {
 		return fl
 	case "filter":
 		fl, _ := filterFlags()
-		return fl
-	case "network":
-		fl, _, _ := networkFlags()
 		return fl
 	case "features":
 		fl, _ := featuresFlags()

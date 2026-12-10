@@ -13,8 +13,10 @@ import (
 var (
 	// netdSwitch switches a running machine's network in place.
 	netdSwitch = engine.SwitchNetwork
-	// netdState reads a timed switch from netd.
+	// netdState reads the mode in force from netd.
 	netdState = engine.NetworkState
+	// netdUntilStop switches a running machine's netd alone, until it stops.
+	netdUntilStop = engine.SwitchNetworkUntilStop
 	// netdRestart restarts a container's netd that is gone.
 	netdRestart = engine.RestartContainerNetd
 

@@ -1,21 +1,25 @@
 # vmchamp mounts
 
 Give machines more host directories: a dotfiles repo, a directory of skills or
-notes. Read-only unless you say otherwise.
+notes. Read-only unless you say otherwise. The other way, `vmchamp mounts open`
+shows a directory of a running machine on the host (sshfs).
 
 ## Usage
 
 ```text
 Usage: vmchamp mounts [-m NAME|DIR | --global]
-       vmchamp mounts COMMAND [options] DIR...
+       vmchamp mounts COMMAND [options] ...
 
-List the host dirs the machine sees beside /work and its home: live,
-read-only unless rw, each under /vmchamp/host at its host path
-(~/dotfiles: /vmchamp/host/home/you/dotfiles). --global: every machine's.
+List the mounts both ways. Into the machine: the host dirs it sees
+beside /work and its home, live, read-only unless rw, each under
+/vmchamp/host at its host path. From the machine: its dirs open on the
+host with sshfs. --global: every machine's host dirs.
 
 Commands:
-  add  mount host dirs in the machine, read-only unless --rw
-  rm   take dirs off the mounts
+  add    mount host dirs in the machine, read-only unless --rw
+  rm     take dirs off the mounts
+  open   mount a dir of the machine on the host (sshfs)
+  close  unmount a dir open mounted
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -24,7 +28,7 @@ Options:
 
 Examples:
   vmchamp mounts add ~/dotfiles
-  vmchamp mounts add --global ~/ai/skills
+  vmchamp mounts open ~/src ~/mnt/src
 ```
 
 ### How it works
@@ -136,4 +140,84 @@ Options:
 
 Examples:
   vmchamp mounts rm ~/notes ~/dotfiles
+```
+
+## vmchamp mounts open
+
+```text
+Usage: vmchamp mounts open [-m NAME|DIR] MACHINE_PATH HOST_DIR
+
+Mount a dir of the running machine on the host with the host's sshfs,
+over vmchamp's ssh entry. MACHINE_PATH: absolute, or in the machine
+user's home (~/src, src). HOST_DIR: empty or made, outside the project.
+The machine serves the files: its absolute symlinks stay in the mount,
+setuid and devices do nothing. stop and rm close it.
+
+Options:
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
+
+Examples:
+  vmchamp mounts open ~/src ~/mnt/src
+  vmchamp mounts open -m api /var/log ~/mnt/api-logs
+```
+
+### The other way: a machine's dir on the host
+
+`vmchamp mounts open MACHINE_PATH HOST_DIR` mounts a directory of the
+running machine on the host, with the host's `sshfs` (install it:
+`sshfs` on Debian, Ubuntu, Arch and openSUSE, `fuse-sshfs` on Fedora and
+RHEL). Handy to look at a machine's build output, logs or a checkout
+outside `/work` with the host's tools.
+
+- **MACHINE_PATH** is absolute (`/var/log`) or in the machine user's home
+  (`~/src`, or just `src`).
+- **HOST_DIR** must be empty, or not there yet: then it is made (its parent
+  must exist) and `close` removes it again. Refused: a dir that is a mount
+  point already, and one in the project directory (the machine has that as
+  `/work`, so its files would show inside themselves).
+- It goes over vmchamp's own ssh entry (`-F`, the alias that never forwards
+  your ssh agent): the machine's pinned host key, vmchamp's key, no
+  questions.
+- `vmchamp mounts` lists the open ones under "from the machine",
+  `vmchamp status` has a line `sshfs`. `vmchamp stop` and `vmchamp rm`
+  close them first; a mount that is busy (a shell in it, an open file) is
+  unmounted lazily, and the output says so.
+
+### The machine serves these files
+
+Whatever the machine, or an agent in it, wants the host to see, the mount
+shows. vmchamp mounts it so that the usual traps do not work:
+
+- `transform_symlinks`: an absolute symlink in the machine
+  (`notes -> /home/you/.ssh`) is made relative, so it points into the mount,
+  not at the host's own file. Symlinks are not followed by sshfs.
+- `nosuid` and `nodev`: a setuid program or a device file in the machine
+  does nothing on the host (FUSE mounts of a user have both anyway; vmchamp
+  asks for them all the same).
+- `noexec`: nothing in the mount runs on the host by itself (`./build.sh`
+  is refused; `sh build.sh` still runs it, so read it first).
+- `idmap=user`: the machine user's files show as yours.
+- `reconnect`, `ServerAliveInterval=15`: a lost connection is noticed
+  within a minute, the mount comes back when the machine does.
+
+What stays: the files are the machine's. `noexec` stops a hook file git
+would run, but not an interpreter (`sh build.sh`), nor commands a repo's
+`.git/config` names (`core.fsmonitor`, `core.pager`, `!` aliases), an
+`.envrc` or an editor's tasks: read them before you use them there. A relative symlink can still lead out of the
+mount (`../../..`); copy with `cp -P` or `rsync -l`, not by following links.
+
+## vmchamp mounts close
+
+```text
+Usage: vmchamp mounts close HOST_DIR
+
+Unmount a dir mounts open mounted, of any machine; a busy one lazily
+(it goes once nothing uses it). A dir open made goes too.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp mounts close ~/mnt/src
 ```
