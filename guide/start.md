@@ -142,5 +142,6 @@ shows, the text goes out as a notice.
 
 Every interactive bash reads `/etc/vmchamp/bashrc`, which sources
 `/etc/vmchamp/bash.d/*.sh`. On Fedora and AlmaLinux a non-login bash reads it
-only if your `~/.bashrc` sources `/etc/bashrc`. Your own
-`~/.config/fastfetch/config.jsonc` replaces the login greeting.
+only if your `~/.bashrc` sources `/etc/bashrc`. The login greeting's logo
+changes with the day: one per weekday, others on holidays. Your own
+`~/.config/fastfetch/config.jsonc` replaces the greeting.

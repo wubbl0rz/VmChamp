@@ -87,7 +87,7 @@ func TestFastfetchJSON(t *testing.T) {
 	const title = "champ@my-proj"
 	for _, light := range []bool{false, true} {
 		s := logoStops(light)
-		c := fastfetchJSON(title, light)
+		c := fastfetchJSON(title, light, "/x/cup.txt")
 		if strings.Contains(c, "#") {
 			t.Errorf("light %v: a #color: %s", light, c)
 		}
@@ -117,14 +117,14 @@ func TestFastfetchJSON(t *testing.T) {
 			t.Errorf("light %v: ends with %+v", light, ms[len(ms)-1])
 		}
 		logo := parseFastfetchLogo(t, c)
-		if logo.Type != "data" || !strings.Contains(logo.Source, "╰╮ 1 ╭╯") || strings.Contains(logo.Source, ">_") {
+		if logo.Type != "file" || logo.Source != "/x/cup.txt" {
 			t.Errorf("light %v: logo %+v", light, logo)
 		}
-		if logo.Color["1"] != s[0].sgr() || logo.Color["4"] != s[2].sgr() || !strings.HasPrefix(logo.Source, "$1") {
+		if len(logo.Color) != 4 || logo.Color["1"] != s[0].sgr() || logo.Color["4"] != s[2].sgr() {
 			t.Errorf("light %v: logo colors %v", light, logo.Color)
 		}
 	}
-	if fastfetchJSON(title, false) == fastfetchJSON(title, true) {
+	if fastfetchJSON(title, false, "") == fastfetchJSON(title, true, "") {
 		t.Error("light is dark")
 	}
 	if s := logoStops(false); s[0].sgr() != "38;2;240;150;72" || s[2].sgr() != "38;2;252;210;60" {
@@ -135,15 +135,25 @@ func TestFastfetchJSON(t *testing.T) {
 	}
 }
 
-// Setup writes both configs for the user and the short hostname.
+// Setup writes every logo and both its configs for the user and the short
+// hostname.
 func TestSetupFastfetch(t *testing.T) {
 	m := newSetupMachine(t)
 	m.run(Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA k", Hostname: "my-proj.lan"})
-	for f, light := range map[string]bool{FastfetchConfig: false, FastfetchConfigLight: true} {
-		got := m.read(strings.Replace(f, "/etc/vmchamp/", "vmchamp/", 1))
-		if want := fastfetchJSON("vmchamp-nobody@my-proj", light); got != want {
-			t.Errorf("%s:\n%s\nwant\n%s", f, got, want)
+	dir := filepath.Join(m.dir, "vmchamp", "fastfetch")
+	for l, lines := range greetLogos {
+		if got := m.read("vmchamp/fastfetch/" + l + ".txt"); got != greetLogoFile(lines) {
+			t.Errorf("%s.txt: %q", l, got)
 		}
+		for f, light := range map[string]bool{l + ".jsonc": false, l + "-light.jsonc": true} {
+			got := m.read("vmchamp/fastfetch/" + f)
+			if want := fastfetchJSON("vmchamp-nobody@my-proj", light, filepath.Join(dir, l+".txt")); got != want {
+				t.Errorf("%s:\n%s\nwant\n%s", f, got, want)
+			}
+		}
+	}
+	if es, _ := os.ReadDir(dir); len(es) != 3*len(greetLogos) {
+		t.Errorf("%d files in %s, want %d", len(es), dir, 3*len(greetLogos))
 	}
 }
 
@@ -157,15 +167,18 @@ func TestFastfetchLogin(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	writeFile(t, filepath.Join(bin, "fastfetch"), "#!/bin/sh\necho \"FETCH $*\"\n", 0o755)
+	// date as the picker asks it (%u %w %m %d): a Friday, the cup's day.
+	writeFile(t, filepath.Join(bin, "date"), "#!/bin/sh\necho \"${FAKE_DATE:-5 5 03 13}\"\n", 0o755)
 	home := filepath.Join(dir, "home")
 	info, theme := filepath.Join(dir, "machine"), filepath.Join(dir, "theme")
-	dark, light := filepath.Join(dir, "ff-dark.jsonc"), filepath.Join(dir, "ff-light.jsonc")
+	ffdir := filepath.Join(dir, "ff")
+	dark, light := filepath.Join(ffdir, "cup.jsonc"), filepath.Join(ffdir, "cup-light.jsonc")
 	sys := filepath.Join(dir, "etc-fastfetch", "config.jsonc")
 	writeFile(t, dark, "{}", 0o644)
 	writeFile(t, light, "{}", 0o644)
 	script := filepath.Join(dir, "vmchamp-fastfetch.sh")
-	writeFile(t, script, fastfetchScript(info, theme, dark, light, append(fastfetchUserConfigs[:2:2], sys)), 0o644)
-	if s := fastfetchLogin; !strings.Contains(s, FastfetchConfig) || !strings.Contains(s, FastfetchConfigLight) ||
+	writeFile(t, script, fastfetchScript(info, theme, ffdir, append(fastfetchUserConfigs[:2:2], sys)), 0o644)
+	if s := fastfetchLogin; !strings.Contains(s, FastfetchDir) ||
 		!strings.Contains(s, "/etc/fastfetch/config.jsonc") || !strings.Contains(s, ThemeFile) || !strings.Contains(s, InfoFile) {
 		t.Errorf("fastfetchLogin:\n%s", s)
 	}
@@ -246,6 +259,26 @@ func TestFastfetchLogin(t *testing.T) {
 			}
 		}
 		os.Remove(f)
+	}
+	// The logo of the login's day: Christmas Eve's gift, dark and light.
+	gift := filepath.Join(ffdir, "gift.jsonc")
+	writeFile(t, gift, "{}", 0o644)
+	writeFile(t, filepath.Join(ffdir, "gift-light.jsonc"), "{}", 0o644)
+	for _, sh := range shells {
+		if got := run(sh, "-ic", ". "+script, ssh, "FAKE_DATE=4 4 12 24"); got != "FETCH -c "+gift+"\n" {
+			t.Errorf("%s: 24.12.: %q", sh, got)
+		}
+		if got := run(sh, "-ic", ". "+script, ssh, "FAKE_DATE=4 4 12 24", "VMCHAMP_THEME=light"); got != "FETCH -c "+filepath.Join(ffdir, "gift-light.jsonc")+"\n" {
+			t.Errorf("%s: 24.12., light: %q", sh, got)
+		}
+		// Its variables do not stay in the login shell.
+		if got := run(sh, "-ic", ". "+script+` >/dev/null; set | grep -c '^__vmchamp' || :`, ssh); got != "0\n" {
+			t.Errorf("%s: left variables: %q", sh, got)
+		}
+	}
+	// A logo without its config (a machine older than the logo): plain.
+	if got := run("bash", "-ic", ". "+script, ssh, "FAKE_DATE=1 1 10 31"); got != "FETCH \n" {
+		t.Errorf("without the day's config: %q", got)
 	}
 	// No vmchamp config yet: plain.
 	os.Remove(dark)
