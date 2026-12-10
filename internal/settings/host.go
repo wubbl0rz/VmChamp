@@ -15,6 +15,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
 // Host is what vmchamp setup proposes from the host: its CPUs and memory,
@@ -47,6 +48,10 @@ type Host struct {
 	Git bool
 	// Features are those setup offers (FeatureChoices).
 	Features []FeatureChoice
+	// USB are the host's USB devices (usb.Scan), USBUsable those this
+	// user may open, by port.
+	USB       []usb.Device
+	USBUsable map[string]bool
 }
 
 // SetEngineCaps asks this run's engine what it is (EngineCaps), if h has
@@ -102,6 +107,7 @@ func DetectHost() Host {
 	h.GitName = gitConfig("user.name")
 	h.GitEmail = gitConfig("user.email")
 	h.Features, _ = FeatureChoices()
+	h.detectUSB()
 	return h
 }
 

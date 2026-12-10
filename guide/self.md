@@ -41,6 +41,20 @@ Examples:
 With another directory vmchamp sees other projects and machines.
 All variables: [environment](environment.md).
 
+### System files
+
+Outside your home vmchamp writes only files of its own, named after it,
+and only after a question that says what it writes; `sudo` runs then in
+the foreground and asks for your password itself. Without a question
+(`vmchamp setup KEY=VALUE`) it prints the command instead.
+
+| file | written by | goes |
+|---|---|---|
+| `/etc/udev/rules.d/70-vmchamp-usb.rules` | `vmchamp setup`, to give you a picked USB device ([devices](setup.md#devices)) | entries once no project picks the device; the file once it holds none |
+
+`vmchamp self status` shows them; `self uninstall` says how to remove
+them.
+
 ## vmchamp self status
 
 ```text
@@ -269,5 +283,6 @@ directory's.
   skips the question.
 - It refuses while a machine runs; `--stop` stops and removes them too.
 - `--keep-homes` keeps the machines' homes. Push a cloned repo first.
-- It leaves the vmchamp binary, other setups' containers and images, and an
-  AppArmor profile in `/etc`; it prints how to remove them.
+- It leaves the vmchamp binary, other setups' containers and images, an
+  AppArmor profile in `/etc` and the USB devices' udev rule (other users
+  may have entries there); it prints how to remove them.

@@ -8,3 +8,6 @@ CONFIG_VHOST_USER_VSOCK=y
 CONFIG_PVPANIC_PCI=y
 CONFIG_PCIE_PORT=y
 CONFIG_VIRTIO_BALLOON=y
+# The USB controller for passed-through host devices (usb-host): only
+# machines with devices set get one.
+CONFIG_USB_XHCI_PCI=y

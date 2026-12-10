@@ -20,6 +20,7 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"tap":              runTap,          // a container's tap client
 		"container-boot":   containerBoot,   // a Docker machine's boot step
 		"container-limits": containerLimits, // a rootless Podman machine's per-user limits
+		"container-usb":    containerUSB,    // a container machine's USB device nodes
 		"guest":            runGuest,        // a machine's tools
 		"reclaimd":         runReclaimd,     // a vm machine's cache reclaim
 		"complete":         runComplete,     // the shells' completion asks it

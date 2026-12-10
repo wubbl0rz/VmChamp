@@ -224,6 +224,19 @@ func setup(ctx context.Context, args []string) error {
 	if m != nil {
 		why, rs = diff(m)
 	}
+	if m != nil && m.Running() && onlyDevices(cur, s) && len(why) == 0 && !rs.restarts(m).any() {
+		// The bridge plugs them in and out (watchDevices).
+		saved := ""
+		if pairs != nil {
+			saved = "settings saved " + ui.Dim("·") + " "
+		}
+		if _, rootless := m.Labels[engine.USBNodesLabel]; rootless {
+			fmt.Printf("%s  %s%s applies them %s\n", ui.Bold(p.Name), saved, ui.Cyan("vmchamp stop"+hereOpt(p)+" && vmchamp start --recreate"+hereOpt(p)), ui.Dim("(a rootless engine: devices only in a new machine)"))
+			return nil
+		}
+		fmt.Printf("%s  %sthe running machine takes the devices at once (vmchamp status shows them)\n", ui.Bold(p.Name), saved)
+		return nil
+	}
 	if pairs == nil { // the form's save said "settings saved" already
 		fmt.Printf("%s  %s applies the settings\n", ui.Bold(p.Name), ui.Cyan(appliesBy(m, why, rs, hereOpt(p))))
 		return nil
@@ -268,6 +281,20 @@ func setupNetworkNow(ctx context.Context, o netOut, p *project.Project, s *setti
 // onlyNetwork tells whether s differs from cur only in the network mode
 // (ignoring host-given timezone and locale): then a live switch left
 // nothing for a start to apply.
+// onlyDevices tells whether s differs from cur in the setting devices
+// alone (beside what is always the host's).
+func onlyDevices(cur, s *settings.Settings) bool {
+	if cur == nil || s == nil || cur.Devices == s.Devices {
+		return false
+	}
+	c := *cur
+	c.Devices, c.Timezone, c.Locale = s.Devices, s.Timezone, s.Locale
+	if s.Backend == engine.BackendContainer {
+		c.CPUs, c.MemMiB, c.DiskGiB = s.CPUs, s.MemMiB, s.DiskGiB // a container has no sizes
+	}
+	return c == *s
+}
+
 func onlyNetwork(cur, s *settings.Settings) bool {
 	if cur == nil || s == nil {
 		return false
@@ -615,6 +642,9 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		// Before any question that follows: saying no there keeps them.
 		home, _ := os.UserHomeDir()
 		fmt.Printf("%s  settings saved %s\n", ui.Bold(p.Name), ui.Dim(tildeHome(path, home)))
+	}
+	if err := giveDevices(ctx, cur, &s, h, pairs == nil); err != nil {
+		return nil, choiceAsk, err
 	}
 	return &s, choice, nil
 }

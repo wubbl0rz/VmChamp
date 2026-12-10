@@ -23,7 +23,14 @@ const (
 	// statsQMPFile is a second QMP socket, for the stats (vmGuestMem):
 	// QMP serves one client at a time, and the first is Stop's.
 	statsQMPFile = "qmp-stats.sock"
+	// usbQMPFile is a third, for the USB devices (VMSyncUSB), on a vm
+	// with VMSpec.USB only.
+	usbQMPFile = "qmp-usb.sock"
 )
+
+// usbControllerID is the xHCI's qdev id: the bus usb-host devices go on
+// is usbControllerID + ".0".
+const usbControllerID = "xhci"
 
 // balloonStatsSecs is how often the guest updates the balloon's stats.
 const balloonStatsSecs = 5
@@ -45,6 +52,11 @@ type VMSpec struct {
 	// Balloon: free page reporting returns freed guest pages to the host;
 	// deflate-on-oom lets the guest reclaim them before its OOM killer.
 	Balloon bool
+	// USB: an xHCI controller (qemu-xhci), for the host's USB devices
+	// the setting devices picks (VMSyncUSB plugs them in, live), and its
+	// QMP socket usbQMPFile. Only then: its emulation is surface a guest
+	// could poke at.
+	USB bool
 }
 
 // VMDisk is a raw disk image. Serial is its virtio serial: the guest's
@@ -155,6 +167,10 @@ func qemuArgs(s VMSpec, vendor string) []string {
 		a = append(a,
 			"-chardev", "socket,id=vsock,path="+s.RuntimeDir+"/"+vsockDir+"/"+vsockUserSock+",reconnect-ms="+strconv.Itoa(vsockReconnectMs),
 			"-device", "vhost-user-vsock-pci,chardev=vsock"+virtioModern)
+	}
+	if s.USB {
+		a = append(a, "-device", "qemu-xhci,id="+usbControllerID,
+			"-qmp", "unix:"+s.RuntimeDir+"/"+usbQMPFile+",server=on,wait=off")
 	}
 	if s.Balloon {
 		a = append(a, "-device", "virtio-balloon-pci,id="+balloonID+",free-page-reporting=on,deflate-on-oom=on,guest-stats-polling-interval="+strconv.Itoa(balloonStatsSecs)+virtioModern)

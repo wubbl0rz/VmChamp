@@ -226,6 +226,10 @@ func (p *Project) BridgeLockFile() (string, error) { return p.cacheFile(".bridge
 // never start or stop the machine at once.
 func (p *Project) MachineLockFile() (string, error) { return p.cacheFile(".machine.lock") }
 
+// DevicesFile is where the bridge says which of the setting devices the
+// running machine has (vmchamp status).
+func (p *Project) DevicesFile() (string, error) { return p.cacheFile(".devices") }
+
 // BridgeLogFile is the vmchamp-open bridge's log.
 func (p *Project) BridgeLogFile() (string, error) { return p.cacheFile(".bridge.log") }
 

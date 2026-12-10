@@ -334,6 +334,7 @@ func Setup(m Machine) string {
 	lines = append(lines, fastfetchSetup(m)...)
 	lines = append(lines, repairSetup)
 	lines = append(lines, podmanSetup(!m.OwnKernel)...)
+	lines = append(lines, usbSetup(m.OwnKernel)...)
 	if m.CanNest {
 		lines = append(lines, kvmSetup(m.Nested)...)
 	}
@@ -449,6 +450,26 @@ func kvmSetup(nested bool) []string {
 			` && printf '%s\n' 'KERNEL=="kvm", GROUP="kvm", MODE="0660"' > ` + kvmUdevRule + `; }`,
 		`if [ -c ` + kvmDev + ` ]; then case $(stat -Lc %a ` + kvmDev + `) in *[67]) ;; *) chown root:kvm ` + kvmDev + ` && chmod 0660 ` + kvmDev + ` ;; esac; fi`,
 		`case " $(id -nG "$u") " in *" kvm "*) ;; *) gpasswd -a "$u" kvm >/dev/null ;; esac`,
+	}
+}
+
+// usbUdevRule gives the machine's user the USB devices the host passes
+// to a vm (the setting devices, engine.VMSyncUSB), also with sudo no:
+// every USB device on a vm's bus is one the user picked on the host. A
+// file of ours; the node of a passed disk (group disk) stays root's.
+const usbUdevRule = "/etc/udev/rules.d/70-vmchamp-usb.rules"
+
+// usbSetup writes usbUdevRule in a vm ($u is the user), removes it in a
+// container (there the bridge makes the nodes, the user's).
+func usbSetup(vm bool) []string {
+	if !vm {
+		return []string{`rm -f ` + usbUdevRule}
+	}
+	return []string{
+		`r=` + usbUdevRule,
+		`mkdir -p "${r%/*}"`,
+		`printf '%s\n' '# vmchamp: the USB devices the host passes (setting devices) are the user'"'"'s.' ` +
+			`"SUBSYSTEM==\"usb\", ENV{DEVTYPE}==\"usb_device\", OWNER=\"$u\", MODE=\"0600\"" > "$r"`,
 	}
 }
 

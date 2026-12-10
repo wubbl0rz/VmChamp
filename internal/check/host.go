@@ -33,6 +33,11 @@ func Host(e *Env) Section {
 	s.Items = append(s.Items, kvmItem(kvm))
 	s.Items = append(s.Items, nestedItem(readNested("/sys/module")))
 	s.Items = append(s.Items, kernelItem(kernelRelease()), landlockItem(engine.LandlockABI()))
+	name := os.Getenv("USER")
+	if u, err := user.Current(); err == nil {
+		name = u.Username
+	}
+	s.Items = append(s.Items, systemFileItems(readFile, name)...)
 	// For a vm project, as Info without a project (vm is the default),
 	// else only verbose: qemu -version takes time.
 	if vm := e != nil && e.Backend == engine.BackendVM; vm || e == nil || e.Backend == "" || e.Verbose {
