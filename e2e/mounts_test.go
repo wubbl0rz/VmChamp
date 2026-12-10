@@ -20,7 +20,8 @@ import (
 // with keys (~/.ssh, here through a symlink) warn and need --yes without
 // a terminal; the link is warned of at start too. A file and the same
 // mode twice are refused. rm takes a mount off at the next start (a vm
-// in place, a container replaced).
+// in place, a container replaced). A mount through a symlink that was
+// re-pointed since it was added is refused at start (audit MNT-1).
 func TestMounts(t *testing.T) {
 	for _, b := range []string{"vm", "docker"} {
 		t.Run(b, func(t *testing.T) {
@@ -141,5 +142,47 @@ func mountsStory(t *testing.T, b string, d *plan.Distro) {
 	m.must(t, startTimeout, args...)
 	if got := m.sh(t, "test -e "+srv+"/srv && echo still || echo gone; cat "+ro+"/hello"); !strings.Contains(got, "gone") || !strings.Contains(got, "from the host") {
 		t.Errorf("after mounts rm:\n%s", indent(got))
+	}
+
+	// A mount through a symlink keeps the real path it had when added:
+	// the link re-pointed, start refuses (audit MNT-1); put back, it
+	// starts again.
+	dirA := filepath.Join(live.root, "pinA-"+m.name)
+	dirB := filepath.Join(live.root, "pinB-"+m.name)
+	for _, d := range []string{dirA, dirB} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(dirA, "a"), []byte("pin-dir-a\n"), 0o644)
+	os.WriteFile(filepath.Join(dirB, "b"), []byte("pin-dir-b\n"), 0o644)
+	pin := filepath.Join(live.root, "pin-"+m.name)
+	if err := os.Symlink(dirA, pin); err != nil {
+		t.Fatal(err)
+	}
+	repoint := func(to string) {
+		t.Helper()
+		if err := os.Remove(pin); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, pin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mnt := "/vmchamp/host" + pin
+	m.must(t, cmdTimeout, "stop")
+	m.must(t, cmdTimeout, "mounts", "add", pin)
+	m.must(t, startTimeout, args...)
+	if got := m.sh(t, "cat "+mnt+"/a"); !strings.Contains(got, "pin-dir-a") {
+		t.Errorf("the mount through a link:\n%s", indent(got))
+	}
+	m.must(t, cmdTimeout, "stop")
+	repoint(dirB)
+	out, err = m.run(t, startTimeout, args...)
+	wantRefused(t, "start with a re-pointed mount (MNT-1)", out, err, "mounts rm")
+	repoint(dirA)
+	m.must(t, startTimeout, args...)
+	if got := m.sh(t, "cat "+mnt+"/a; ls "+mnt); !strings.Contains(got, "pin-dir-a") || strings.Contains(got, "pin-dir-b") || hasWords(got, "b") {
+		t.Errorf("the link put back:\n%s", indent(got))
 	}
 }
