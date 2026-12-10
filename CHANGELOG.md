@@ -8,6 +8,13 @@ section after the version it tags).
 
 ### New
 
+- **USB devices in a machine** (setting `devices`): `vmchamp setup` lists
+  the host's USB devices to search and pick; the machine gets them raw
+  (`/dev/bus/usb`, libusb), live, also after a replug. vm: a USB
+  controller and the device by an fd vmchamp hands to QEMU; container:
+  rootful engines only. A device you may not open on the host is not
+  passed: setup prints the udev rule that gives it to you.
+  `vmchamp status` says per device whether the machine has it.
 - **Custom setup per project**: `vmchamp setup` has a row `custom setup`
   that opens a script of yours in the editor
   (`~/.config/vmchamp/projects/<key>.custom.sh`). Its `run_layer` runs as

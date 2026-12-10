@@ -77,9 +77,6 @@ func ContainerUSB(args []string) error {
 	return nil
 }
 
-// usbMinor is the minor of USB device bus-addr's node.
-func usbMinor(bus, addr int) uint32 { return uint32((bus-1)*128 + addr - 1) }
-
 // isUSBNode tells whether st is bus-addr's node.
 func isUSBNode(st unix.Stat_t, bus, addr int) bool {
 	return st.Mode&unix.S_IFMT == unix.S_IFCHR && unix.Major(st.Rdev) == 189 && unix.Minor(st.Rdev) == usbMinor(bus, addr)

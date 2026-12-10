@@ -60,6 +60,15 @@ func VMSyncUSB(ctx context.Context, name string, picks []usb.Match) (USBSync, er
 		return r, ErrNoUSBController
 	}
 	defer q.Close()
+	return syncUSB(ctx, q, picks)
+}
+
+// usbOpen opens a device for VMSyncUSB (tests replace it).
+var usbOpen = usb.Open
+
+// syncUSB is VMSyncUSB on the QMP connection q.
+func syncUSB(ctx context.Context, q *qmpClient, picks []usb.Match) (USBSync, error) {
+	var r USBSync
 	var kids []struct {
 		Name string `json:"name"`
 		Type string `json:"type"`
@@ -124,7 +133,7 @@ func (r *USBSync) failed(id string, err error) {
 // opened, in a fdset of its own that goes again right after (the device
 // keeps its copy).
 func plugUSB(ctx context.Context, q *qmpClient, id string, d usb.Device) error {
-	f, err := usb.Open(d)
+	f, err := usbOpen(d)
 	if err != nil {
 		return err
 	}

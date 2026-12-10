@@ -99,6 +99,7 @@ show.
 | `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
 | `features` | software to install; see [features](features.md) |
 | `mounts` | more host dirs, live, read-only unless `:rw`; shown only, changed with [mounts](mounts.md) or `mounts=` |
+| `devices` | host USB devices the machine gets, live (below); Enter opens the list of the host's devices, typing searches it |
 
 Under advanced (Enter opens it):
 
@@ -176,7 +177,9 @@ clone_id = "3f9a12c0"
 The next start applies them.
 
 - No new machine for CPUs, memory, a larger disk, nested and the network mode,
-  nor for a vm's mounts. `clipboard` applies at once.
+  nor for a vm's mounts. `clipboard` and the devices apply at once (the first
+  devices of a vm need a restart: its USB controller; of a container a new
+  machine).
 - A new machine for another backend, engine, Linux, sudo, clone, features, a
   container's mounts, or a smaller disk. setup offers to recreate a running
   machine right away.
@@ -217,6 +220,38 @@ kernel, takes the host's memory minus 2 GiB, and has no disk size or nested.
 - On rootful Docker, root in the machine is root on the host's files in
   `/work` and the home. Use `sudo no`, rootless Podman or vm to avoid that.
 - For strong isolation use vm.
+
+### devices
+
+USB devices of the host (a dev board, an ANT+ stick, a JTAG probe, a
+phone for adb) that the machine gets as they are: its programs open them
+raw through `/dev/bus/usb` (libusb), as on the host. In the form,
+`devices …` lists what is plugged in (name, `vendor:product`, serial,
+kind); type to search, space picks one. The setting keeps
+`vendor:product:serial` (`vmchamp setup devices=0fcf:1009:A1B2`,
+`devices=none`): a device without a serial is picked only while just one
+of its kind is plugged in.
+
+- **Live.** While the machine runs, vmchamp plugs a picked device in when
+  it appears and out when it goes, also after a replug. `vmchamp status`
+  says per device whether the machine has it, or why not ("not plugged
+  in", "no access"). A picked device that is not plugged in is no error.
+- **Your access.** The machine gets only devices you may open on the
+  host. Most are root's (`/dev/bus/usb/*` is 0664): setup then prints a
+  udev rule that gives the device to you, to install once with sudo
+  (vmchamp never does). Serial adapters need group `dialout` instead.
+- **vm:** the machine gets a USB controller (from its next start) and the
+  device by an open file vmchamp hands to QEMU; QEMU sees no other
+  device. In the machine the device is the user's, also with sudo no.
+- **container:** a rootful Docker or Podman only. vmchamp makes the
+  picked devices' nodes in the machine's `/dev/bus/usb`, the user's; the
+  machine cannot make others. Rootless engines cannot pass devices.
+
+A device the machine has is the machine's: it can use a hardware key
+(with its touch), read and write a USB stick raw, and send the device any
+command, also one that rewrites its firmware. A device rewritten so can
+pose as a keyboard later, on the host too. Pick only devices you would
+plug into the machine as if it were another computer.
 
 ### sudo no
 

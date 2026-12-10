@@ -105,3 +105,6 @@ func parseUSBNodes(args []string) (uid, gid int, nodes [][2]int, err error) {
 	}
 	return uid, gid, nodes, nil
 }
+
+// usbMinor is the minor of USB device bus-addr's node.
+func usbMinor(bus, addr int) uint32 { return uint32((bus-1)*128 + addr - 1) }

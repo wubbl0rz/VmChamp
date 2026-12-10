@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -63,7 +62,7 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, not
 				picks[i].Device, picks[i].NoAccess = nil, true
 			}
 		}
-		key := fmt.Sprint(picks)
+		key := picksKey(picks)
 		if len(specs) > 0 || last != "" {
 			if key != last || time.Since(lastSync) >= devicesRepair {
 				r, err := engine.SyncUSB(ctx, b, p.VM(), picks, p.UID, p.GID)
@@ -71,6 +70,9 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, not
 				states := deviceStates(all, picks, r, err)
 				writeDeviceStates(file, states, say)
 				if key != last {
+					if len(states) == 0 {
+						say("devices: none picked any more, the machine has none")
+					}
 					for _, st := range states {
 						say("device %s (%s): %s", st.Spec, st.Title, st.State)
 					}
@@ -95,6 +97,20 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, not
 		case <-t.C:
 		}
 	}
+}
+
+// picksKey tells picks apart by what a sync does with them: each entry,
+// its device's node, and why it has none.
+func picksKey(picks []usb.Match) string {
+	var b strings.Builder
+	for _, m := range picks {
+		b.WriteString(m.Spec.String() + "=" + m.Why())
+		if m.Device != nil {
+			b.WriteString(m.Device.Node() + "@" + m.Device.Port)
+		}
+		b.WriteByte(';')
+	}
+	return b.String()
 }
 
 func cmpTitle(st deviceState) string {

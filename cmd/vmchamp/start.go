@@ -548,6 +548,9 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 	labels[engine.SettingLabel("features")] = s.Features
 	labels[engine.SettingLabel("mounts")] = mounts.Key(st.mounts)
 	labels[engine.SettingLabel("sudo")] = strconv.FormatBool(!s.NoSudo)
+	if s.Devices != "" {
+		labels[engine.SettingLabel("usb")] = "true" // settings.VM's
+	}
 	labels[userLabel] = p.User
 	if h := custom.Hash(st.custom.LayerBody); h != "" {
 		labels[plan.CustomLabel] = h
