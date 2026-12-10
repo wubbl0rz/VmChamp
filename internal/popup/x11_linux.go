@@ -17,6 +17,7 @@ import (
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/render"
+	"github.com/jezek/xgb/xfixes"
 	"github.com/jezek/xgb/xproto"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
@@ -292,8 +293,9 @@ const xcXterm = 152
 // nothing sent on a move. Its events go on to the window (it selects
 // none). The cursor: the theme's (as libXcursor finds it: XCURSOR_THEME,
 // Xcursor.theme, "default"; the files where the popup runs), else an
-// I-beam of its own; on a display without ARGB cursors the cursor
-// font's.
+// I-beam of its own in the colours of the cursor shown now (the
+// display's theme, when its files are on the user's side only); on a
+// display without ARGB cursors the cursor font's.
 func (w *window) textCursor(setup *xproto.SetupInfo, res map[string]string, scale float64) {
 	size := cursorSize(res, scale)
 	theme := os.Getenv("XCURSOR_THEME")
@@ -302,7 +304,11 @@ func (w *window) textCursor(setup *xproto.SetupInfo, res map[string]string, scal
 	}
 	img := themeCursor(theme, textCursorNames, size, cursorPath(os.Getenv))
 	if img == nil {
-		img = ibeam(size)
+		fill, rim, ok := cursorColours(w.pointerCursor())
+		if !ok {
+			fill, rim = 0x000000, 0xffffff
+		}
+		img = ibeam(size, fill, rim)
 	}
 	cid, ok := w.argbCursor(setup, img)
 	if !ok {
@@ -318,6 +324,23 @@ func (w *window) textCursor(setup *xproto.SetupInfo, res map[string]string, scal
 	r := w.l.Field
 	xproto.CreateWindow(w.c, 0, over, w.win, int16(r.Min.X), int16(r.Min.Y), uint16(r.Dx()), uint16(r.Dy()), 0,
 		xproto.WindowClassInputOnly, 0, xproto.CwCursor, []uint32{uint32(cid)})
+}
+
+// pointerCursor is the cursor the display shows now (XFixes), such as
+// the theme's arrow on the desktop; nil without XFixes.
+func (w *window) pointerCursor() *cursorImage {
+	if xfixes.Init(w.c) != nil {
+		return nil
+	}
+	if _, err := xfixes.QueryVersion(w.c, 4, 0).Reply(); err != nil {
+		return nil
+	}
+	r, err := xfixes.GetCursorImage(w.c).Reply()
+	if err != nil || r.Width == 0 || r.Width > maxCursorSide || r.Height > maxCursorSide ||
+		len(r.CursorImage) != int(r.Width)*int(r.Height) {
+		return nil
+	}
+	return &cursorImage{W: int(r.Width), H: int(r.Height), Pix: r.CursorImage}
 }
 
 // argbCursor makes a cursor of img with RENDER (an ARGB picture, sent

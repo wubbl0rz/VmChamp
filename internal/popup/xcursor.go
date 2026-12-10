@@ -168,9 +168,10 @@ func abs(v int) int {
 	return v
 }
 
-// ibeam is the window's own text cursor, size pixels square: a black
-// I-beam with a white rim, antialiased, the hot spot at its middle.
-func ibeam(size int) *cursorImage {
+// ibeam is the window's own text cursor, size pixels square: an I-beam
+// of fill with a rim of rim (0xRRGGBB), antialiased, the hot spot at
+// its middle.
+func ibeam(size int, fill, rim uint32) *cursorImage {
 	size = max(16, min(size, maxCursorSide))
 	s := float64(size) / 24
 	cx, cy := float64(size)/2, float64(size)/2
@@ -181,7 +182,7 @@ func ibeam(size int) *cursorImage {
 		{cx - 3*s, cy - 9*s, cx + 3*s, cy - 7*s},
 		{cx - 3*s, cy + 7*s, cx + 3*s, cy + 9*s},
 	}
-	rim := math.Max(1, s)
+	width := math.Max(1, s)
 	in := func(x, y, grow float64) bool {
 		for _, p := range parts {
 			if x >= p.x0-grow && x < p.x1+grow && y >= p.y0-grow && y < p.y1+grow {
@@ -194,23 +195,83 @@ func ibeam(size int) *cursorImage {
 	const ss = 4
 	for y := range size {
 		for x := range size {
-			black, all := 0, 0
+			inner, all := 0, 0
 			for sy := range ss {
 				for sx := range ss {
 					px, py := float64(x)+(float64(sx)+0.5)/ss, float64(y)+(float64(sy)+0.5)/ss
 					switch {
 					case in(px, py, 0):
-						black++
+						inner++
 						all++
-					case in(px, py, rim):
+					case in(px, py, width):
 						all++
 					}
 				}
 			}
+			// Premultiplied: each sample adds its colour.
+			ch := func(shift uint) uint32 {
+				return (uint32(inner)*(fill>>shift&0xff) + uint32(all-inner)*(rim>>shift&0xff)) / (ss * ss)
+			}
 			a := uint32(all * 255 / (ss * ss))
-			white := uint32((all - black) * 255 / (ss * ss))
-			img.Pix[y*size+x] = a<<24 | white<<16 | white<<8 | white
+			img.Pix[y*size+x] = a<<24 | ch(16)<<16 | ch(8)<<8 | ch(0)
 		}
 	}
 	return img
+}
+
+// cursorColours are the fill and the rim colour (0xRRGGBB) of a cursor
+// such as the pointer's arrow, for the own I-beam to match its theme.
+// Its opaque pixels fall in a dark and a light group; the rim is the
+// group most at the edge (next to a pixel not opaque). False when the
+// cursor has no two such groups.
+func cursorColours(img *cursorImage) (fill, rim uint32, ok bool) {
+	if img == nil || img.W <= 0 || img.H <= 0 || len(img.Pix) != img.W*img.H {
+		return 0, 0, false
+	}
+	opaque := func(x, y int) bool {
+		return x >= 0 && y >= 0 && x < img.W && y < img.H && img.Pix[y*img.W+x]>>24 == 0xff
+	}
+	luma := func(p uint32) int { return int(299*(p>>16&0xff)+587*(p>>8&0xff)+114*(p&0xff)) / 1000 }
+	lo, hi := 255, 0
+	for _, p := range img.Pix {
+		if p>>24 == 0xff {
+			lo, hi = min(lo, luma(p)), max(hi, luma(p))
+		}
+	}
+	if hi-lo < 64 {
+		return 0, 0, false
+	}
+	type group struct{ n, edge, r, g, b int }
+	var gs [2]group // dark, light
+	for y := range img.H {
+		for x := range img.W {
+			p := img.Pix[y*img.W+x]
+			if p>>24 != 0xff {
+				continue
+			}
+			g := &gs[0]
+			if luma(p) > (lo+hi)/2 {
+				g = &gs[1]
+			}
+			g.n++
+			g.r += int(p >> 16 & 0xff)
+			g.g += int(p >> 8 & 0xff)
+			g.b += int(p & 0xff)
+			if !opaque(x-1, y) || !opaque(x+1, y) || !opaque(x, y-1) || !opaque(x, y+1) {
+				g.edge++
+			}
+		}
+	}
+	colour := func(g group) uint32 {
+		return uint32(g.r/g.n)<<16 | uint32(g.g/g.n)<<8 | uint32(g.b/g.n)
+	}
+	f, r := gs[0], gs[1]
+	if f.n < 4 || r.n < 4 {
+		return 0, 0, false
+	}
+	// The share of each group at the edge: the rim's is the larger.
+	if f.edge*r.n > r.edge*f.n {
+		f, r = r, f
+	}
+	return colour(f), colour(r), true
 }

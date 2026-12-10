@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/render"
 	"github.com/jezek/xgb/xfixes"
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgb/xtest"
@@ -499,7 +500,7 @@ func TestShowInputCursorImage(t *testing.T) {
 		}
 		return r
 	}
-	want := ibeam(24)
+	want := ibeam(24, 0x000000, 0xffffff)
 	if r := shown(); int(r.Width) != want.W || int(r.Xhot) != want.XHot || r.CursorImage[want.YHot*want.W+want.XHot] != 0xff000000 {
 		t.Errorf("not the own I-beam: %dx%d hot %d,%d", r.Width, r.Height, r.Xhot, r.Yhot)
 	}
@@ -517,6 +518,66 @@ func TestShowInputCursorImage(t *testing.T) {
 	xfixes.QueryVersion(h.drv, 4, 0).Reply()
 	if r := shown(); r.Width != 32 || r.Xhot != 1 || r.Yhot != 2 {
 		t.Errorf("not the theme's: %dx%d hot %d,%d", r.Width, r.Height, r.Xhot, r.Yhot)
+	}
+	h.key(ksEscape)
+	h.want(Result{Closed: ClosedEscape})
+}
+
+// Without a theme the own I-beam takes the colours of the cursor shown
+// at the start: a white cursor with a black rim on the desktop (the
+// root window) gives a white I-beam.
+func TestShowInputCursorColours(t *testing.T) {
+	t.Setenv("XCURSOR_THEME", "")
+	t.Setenv("XCURSOR_SIZE", "")
+	t.Setenv("XCURSOR_PATH", t.TempDir())
+	d, err := xgb.NewConnDisplay(testDisplay(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := render.Init(d); err != nil {
+		t.Fatal(err)
+	}
+	if err := xtest.Init(d); err != nil {
+		t.Fatal(err)
+	}
+	root := xproto.Setup(d).DefaultScreen(d).Root
+	formats, err := render.QueryPictFormats(d).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &window{c: d, win: root}
+	for _, f := range formats.Formats {
+		if f.Depth == 32 && f.Type == render.PictTypeDirect && f.Direct.AlphaMask == 0xff && f.Direct.AlphaShift == 24 && f.Direct.RedShift == 16 {
+			w.argb = f.Id
+		}
+	}
+	white, ok := w.argbCursor(xproto.Setup(d), square(1, 0xffffff, 0x000000))
+	if !ok {
+		t.Skip("no ARGB cursors")
+	}
+	xproto.ChangeWindowAttributes(d, root, xproto.CwCursor, []uint32{uint32(white)})
+	defer func() {
+		xproto.ChangeWindowAttributes(d, root, xproto.CwCursor, []uint32{0})
+		d.Sync()
+	}()
+	xtest.FakeInput(d, xproto.MotionNotify, 0, 0, root, 1, 1, 0)
+	d.Sync()
+
+	h := start(t, inputReq)
+	if err := xfixes.Init(h.drv); err != nil {
+		t.Skipf("no XFixes: %v", err)
+	}
+	xfixes.QueryVersion(h.drv, 4, 0).Reply()
+	h.move(h.fieldPt(5))
+	h.settle()
+	r, err := xfixes.GetCursorImage(h.drv).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ibeam(24, 0xffffff, 0x000000)
+	if int(r.Width) != want.W || r.CursorImage[want.YHot*want.W+want.XHot] != 0xffffffff {
+		t.Errorf("not a white I-beam: %dx%d, middle %#x", r.Width, r.Height, r.CursorImage[int(r.Yhot)*int(r.Width)+int(r.Xhot)])
 	}
 	h.key(ksEscape)
 	h.want(Result{Closed: ClosedEscape})
