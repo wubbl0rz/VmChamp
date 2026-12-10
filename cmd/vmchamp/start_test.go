@@ -47,7 +47,7 @@ func TestReplaceReasons(t *testing.T) {
 	}
 	cases := []cs{
 		{"same", labels(nil), nil, resize{}},
-		{"other hash", labels(map[string]string{plan.HashLabel: "old"}), []string{"a feature's manifest or the base changed"}, resize{}},
+		{"other hash", labels(map[string]string{plan.HashLabel: "old"}), []string{"features or base"}, resize{}},
 		{"no image label", labels(map[string]string{imageLabel: ""}), nil, resize{}},
 		{"more memory", labels(map[string]string{engine.SettingLabel("memory"): "4096"}), nil,
 			resize{MemMiB: 8192, what: []string{"memory 4096 → 8192 MiB"}}},
@@ -65,7 +65,7 @@ func TestReplaceReasons(t *testing.T) {
 			resize{DiskGiB: 100, what: []string{"disk 100 GiB"}}},
 		{"all sizes and the hash", labels(map[string]string{plan.HashLabel: "old",
 			engine.SettingLabel("cpus"): "8", engine.SettingLabel("memory"): "4096", engine.SettingLabel("disk"): "10"}),
-			[]string{"a feature's manifest or the base changed"},
+			[]string{"features or base"},
 			resize{CPUs: 4, MemMiB: 8192, DiskGiB: 100, what: []string{"cpus 8 → 4", "disk 10 → 100 GiB", "memory 4096 → 8192 MiB"}}},
 	}
 	// Other keys (persist, clone) need a new machine; network and nested
@@ -82,7 +82,7 @@ func TestReplaceReasons(t *testing.T) {
 	cases = append(cases, cs{"no network label", labels(map[string]string{engine.SettingLabel("network"): deleted}), nil,
 		resize{Network: engine.NetInternet, what: []string{"network internet"}}})
 	cases = append(cases, cs{"hash and network", labels(map[string]string{plan.HashLabel: "old", engine.SettingLabel("network"): engine.NetAll}),
-		[]string{"a feature's manifest or the base changed"}, resize{Network: engine.NetInternet, what: []string{"network all → internet"}}})
+		[]string{"features or base"}, resize{Network: engine.NetInternet, what: []string{"network all → internet"}}})
 	for _, c := range cases {
 		for k, v := range c.labels {
 			if v == deleted {
@@ -426,7 +426,7 @@ func TestSettle(t *testing.T) {
 		{name: "outdated, no terminal", m: stopped, why: []string{"nested changed"}, resizeErr: refused, noTerminal: true,
 			wantAsked: []string{"nested changed"}, wantErr: noTerm},
 		{name: "running", m: running, wantWarn: "toy: cpus 2 → 64"},
-		{name: "running, outdated", m: running, why: []string{"nested changed"}, wantWarn: "toy is outdated (nested changed, cpus changed)"},
+		{name: "running, outdated", m: running, why: []string{"nested changed"}, wantWarn: "toy has updates (nested changed, cpus changed)"},
 	} {
 		var warns []string
 		var asked []string
@@ -464,16 +464,15 @@ func TestReplaceLoss(t *testing.T) {
 	bare := &engine.Machine{Labels: map[string]string{}}
 	proj := &project.Project{Dir: "/x/app", Name: "app", User: "max"}
 	scratch := &project.Project{Name: "tmp", User: "max"}
-	const docker = ", Docker's containers, images and volumes too"
 	for _, c := range []struct {
 		p    *project.Project
 		m    *engine.Machine
 		want string
 	}{
-		{proj, persist, "Everything outside /work and /home/max is lost" + docker},
-		{proj, bare, "Everything outside /work is lost" + docker},
-		{scratch, persist, "Everything outside /home/max is lost" + docker},
-		{scratch, bare, "Everything in it is lost" + docker},
+		{proj, persist, "/work and /home/max stay, everything else is rebuilt (Docker data too)"},
+		{proj, bare, "/work stays, everything else is rebuilt (Docker data too)"},
+		{scratch, persist, "/home/max stays, everything else is rebuilt (Docker data too)"},
+		{scratch, bare, "Everything in it is rebuilt (Docker data too)"},
 	} {
 		if got := replaceLoss(c.p, c.m); got != c.want {
 			t.Errorf("replaceLoss(%q, %v) = %q, want %q", c.p.Dir, c.m.Labels, got, c.want)

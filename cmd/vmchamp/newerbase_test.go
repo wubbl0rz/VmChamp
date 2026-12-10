@@ -89,7 +89,7 @@ func TestOfferNewerBase(t *testing.T) {
 	if fresh != "img2" || !agreed {
 		t.Errorf("y: %q %v", fresh, agreed)
 	}
-	if !strings.HasPrefix(q, "A newer base is ready (built ") || !strings.Contains(q, " ago). Rebuild nb on it now? Everything in it is lost") || !strings.Contains(q, "(w: don't ask for 7 days)") {
+	if !strings.HasPrefix(q, "A newer base is ready (built ") || !strings.Contains(q, " ago). Rebuild nb on it now? Everything in it is rebuilt (Docker data too)") || !strings.Contains(q, "(w: don't ask for 7 days)") {
 		t.Errorf("the question: %q", q)
 	}
 	if fresh, agreed := ask("n"); fresh != "" || agreed {
