@@ -20,7 +20,7 @@ Examples:
 ```
 
 pull is for projects with the setting `clone` ([setup](setup.md)): their
-`/work` is a git repo of the machine's own. For other projects it does nothing.
+`/work` is a git repo of the machine's own. For other projects it fails and says so: there is nothing to pull.
 
 - Every branch of the machine arrives as `NAME-ID/BRANCH`, e.g.
   `app-3f9a01c2/main`. Later pulls update the same branches.

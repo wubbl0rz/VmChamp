@@ -433,3 +433,13 @@ func TestPagerCommand(t *testing.T) {
 		}
 	}
 }
+
+// A page's description is at most two lines; the rest goes to guide/
+// (style guide, docs/notes/help-audit-2026-12-08.md 3(b) 2).
+func TestHelpAboutTwoLines(t *testing.T) {
+	for name, p := range pages {
+		if n := strings.Count(strings.TrimSpace(p.about), "\n") + 1; n > 2 {
+			t.Errorf("%s --help: description of %d lines, at most 2:\n%s", name, n, p.about)
+		}
+	}
+}

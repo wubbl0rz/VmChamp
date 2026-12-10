@@ -26,7 +26,7 @@ Examples:
   vmchamp move --relink -m myapp
 ```
 
-vmchamp keeps a project's settings, network rules, blocked record, home and
+vmchamp keeps a project's settings, custom setup, network rules, blocked record, home and
 logs on the host under a key made from the directory's path. A plain `mv`
 leaves them behind. move takes them along with the directory. The machine keeps
 its name.
@@ -47,7 +47,7 @@ A project whose directory is gone (moved or renamed with a plain `mv`, or
 deleted) still has its settings, rules, home and logs under its old path.
 `vmchamp move --relink`, run in the project's new directory, takes them over
 for the current directory, as `vmchamp move -m NAME NEWDIR` would: settings,
-network rules, home, logs and the machine's name.
+custom setup, network rules, home, logs and the machine's name.
 
 ```text
 $ cd ~/src/shop && vmchamp move --relink

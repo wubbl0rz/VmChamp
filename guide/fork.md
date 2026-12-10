@@ -28,7 +28,8 @@ Examples:
 ### What goes
 
 The project directory, its home on the host (whole, including ssh keys, tokens
-and shell history), settings, network rules, and the global groups and own
+and shell history), settings, custom setup, network rules, and the global
+groups and own
 features they use. Not the machine (`vmchamp start` on the target builds a new
 one), the blocked record or logs.
 

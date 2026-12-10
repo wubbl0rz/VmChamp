@@ -116,8 +116,8 @@ Under advanced (Enter opens it):
 | `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host's desktop, or in your ssh terminal; `no`: nothing; applies at once |
 
 `max` is all host CPUs but one and 2/3 of its memory. Containers have no size,
-disk or nested. `balloon = false` in the settings file turns off returning
-freed vm memory to the host.
+disk or nested. `vmchamp setup balloon=false` (or `balloon = false` in the
+settings file) stops returning freed vm memory to the host.
 
 ### The settings file
 
@@ -142,6 +142,8 @@ names it). An error names the file, the line and the key.
 | `clone` | boolean | `/work` is a git repo of the machine's own |
 | `sudo` | boolean | sudo in the machine; written only when `false` |
 | `clipboard` | string | `yes`, `quiet` or `no`; written only when not `yes` |
+| `notify` | string | `yes` or `no`; written only when `no` |
+| `devices` | list of strings | host USB devices, as `["0fcf:1009:A1B2"]` (vendor:product:serial); see [devices](#devices) |
 | `git_name`, `git_email` | string | the git identity taken over; `""`: none |
 
 Under `# managed by vmchamp` at the end, vmchamp keeps what it records itself;
@@ -175,15 +177,19 @@ clone_id = "3f9a12c0"
 
 ### When settings apply
 
-The next start applies them.
+The next start applies most of them.
 
 - No new machine for CPUs, memory, a larger disk, nested and the network mode,
-  nor for a vm's mounts. `clipboard` and the devices apply at once (the first
+  nor for a vm's mounts. The network mode switches a running machine at once,
+  except into or out of `closed`. `clipboard`, `notify` and the devices apply
+  at once (the first
   devices of a vm need a restart: its USB controller; of a container a new
   machine).
 - A new machine for another backend, engine, Linux, sudo, clone, features, a
-  container's mounts, or a smaller disk. setup offers to recreate a running
-  machine right away.
+  container's mounts, or a smaller disk. For another Linux, backend or sudo,
+  setup offers to recreate a running machine right away; for another engine
+  it asks to move the machine; for the rest it prints the command that
+  applies them.
 
 A mount with `:rw` lets the machine write in a host directory: files the host
 runs later (a `.bashrc`, a skill or hook an agent follows, a repo's

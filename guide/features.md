@@ -220,7 +220,8 @@ hint = "take podman"
   store belongs to you. In a container machine builds from source run without
   Nix's sandbox (the container cannot make one). Network mode filtered: `@nix`.
 - `podman`: rootless, on vm and container. Docker API clients find it at
-  `$XDG_RUNTIME_DIR/podman/podman.sock`. Not together with docker on alma8.
+  `$XDG_RUNTIME_DIR/podman/podman.sock`. Not on alma8 in a container machine,
+  and not together with docker on alma8.
 - `vmchamp`: the host's vmchamp, read-only, for machines inside the machine.
   vm only; needs docker, podman or nested. Inner machines have no bridge.
 
@@ -250,9 +251,9 @@ needs in the same command: `vmchamp features add vmchamp podman`.
 `-m` names another project: a machine name or a directory, as in other
 commands.
 
-Nothing changes in a running machine. The next `vmchamp start` finds the
-machine outdated and asks to replace it: `/work` and the home stay, what was
-installed by hand and Docker's data go. A new feature's network suggestions
+Nothing changes in a running machine. The next `vmchamp start` says the
+machine has updates and asks to rebuild it: `/work` and the home stay, what
+was installed by hand and Docker's data go. A new feature's network suggestions
 are listed if the project has a rules file already.
 
 ## vmchamp features rm

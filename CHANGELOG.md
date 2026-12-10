@@ -145,6 +145,12 @@ section after the version it tags).
 
 ### Changed
 
+- `--help` of setup, mounts (and add, open, close), move and fork is back to
+  two lines of description; the details are in guide/. The guide and both
+  skills follow today's changes: the custom setup (logs `--custom`, rm,
+  move and fork take it along), the feature nix, `vmchamp-notify --popup`,
+  `-m` for scratch machines, the config key `mounts`, what setup applies at
+  once and what start asks.
 - **An emptied file says it got the default back**: when you empty the
   custom setup (`vmchamp setup`), the config (`vmchamp self config edit`)
   or one of your features (`vmchamp features edit`) in the editor, the
@@ -324,6 +330,9 @@ section after the version it tags).
 
 ### Internal
 
+- Tests keep `--help` descriptions at two lines and the skills' feature
+  lists equal to the built-in features; removed commands (`vmchamp
+  network`, `--for`, vmchamp-secret) may not come back in a skill.
 - tools/licences writes the MPL-2.0 source note in THIRD-PARTY.md too (it
   was hand-written and would go stale on a filepath-securejoin update).
 - Release notes for users in RELEASE-NOTES.md (all versions, newest
