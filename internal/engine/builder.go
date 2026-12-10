@@ -9,11 +9,9 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// Connect returns the host's engine (NewClient) to build a container's
-// image with, a description of it, and close, to call once done with it.
-// A container runs on the host's engine, so it is built there too: no
-// builder VM stands in (that is the vm backend's, ConnectVM). Until close,
-// other vmchamp runs that connect to the same engine wait (LockHost).
+// Connect returns the host's engine for a container build, its description
+// and close; containers run there, so no builder VM stands in. Other runs
+// on the same engine wait until close (LockHost).
 func Connect(ctx context.Context, log io.Writer) (cli *docker.Client, desc string, close func(), err error) {
 	if BuildInVM() {
 		return nil, "", nil, errors.New("the container backend runs on the host's engine, not on VMCHAMP_ENGINE=vm")
@@ -29,12 +27,9 @@ func Connect(ctx context.Context, log io.Writer) (cli *docker.Client, desc strin
 	return cli, cli.Endpoint(), unlock, nil
 }
 
-// connectError is the container backend's error (Connect, dockerClient)
-// after NewClient failed with err, canVM whether vm machines run here
-// (VMHost.OK). Without an engine and without VMs no machine runs on this
-// host at all: ErrNoMachines says what helps (still errors.Is
-// ErrNoEngine, for those that take no engine as no machines); with VMs,
-// ErrNoEngine stays (the vm backend is the other way).
+// connectError is the container backend's error after NewClient failed.
+// Without an engine and without VMs nothing runs here: ErrNoMachines
+// (still errors.Is ErrNoEngine); with VMs ErrNoEngine stays.
 func connectError(err error, canVM bool) error {
 	switch {
 	case errors.Is(err, ErrNoEngine) && !canVM:
@@ -55,13 +50,10 @@ type noMachinesError struct{}
 func (noMachinesError) Error() string   { return ErrNoMachines.Error() }
 func (noMachinesError) Unwrap() []error { return []error{ErrNoMachines, ErrNoEngine} }
 
-// useBuilder tells whether ConnectVM builds in the builder VM after
-// NewClient failed with err, canVM whether vm machines run here
-// (VMHost.OK); if not, the error to return. The builder stands in for no
-// engine, and for a default socket that does not answer
-// (ErrDefaultEngineDown), but not for an engine the user named
-// ($DOCKER_HOST, a docker context): that error is theirs
-// to fix. Without VMs the real error stays.
+// useBuilder tells whether ConnectVM falls back to the builder VM after
+// NewClient failed, else the error to return. It stands in for no engine
+// or a silent default socket, not for an engine the user named
+// ($DOCKER_HOST, a docker context): that error is theirs to fix.
 func useBuilder(err error, canVM bool) (bool, error) {
 	switch {
 	case errors.Is(err, ErrNoEngine) && !canVM:

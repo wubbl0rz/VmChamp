@@ -23,21 +23,18 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// A cloned project (settings' Clone) has no mount of its directory:
-// its /work is a git repo of the machine's own, kept in its home on the
-// host (cloneWork), so it survives a new machine and goes with the
-// home. Commits go in and out with git over ssh only, through the remote
-// remoteName of the project's repo: the host never runs git in the
-// machine's repo, whose hooks and config the machine writes.
+// A cloned project has no mount of its directory: its /work is the
+// machine's own git repo, kept in its home on the host (cloneWork), so it
+// survives a new machine. Commits move only via git over ssh through the
+// remote remoteName: the host never runs git in the machine's repo, whose
+// hooks and config the machine controls.
 
-// cloneWork is the directory in a home that is /work of a cloned
-// machine.
+// cloneWork is the directory in a home that is a cloned machine's /work.
 const cloneWork = "work"
 
 // remoteName is the remote of a cloned project's repo for its machine.
 const remoteName = "vmchamp"
 
-// isGitRepo tells whether dir is in a git work tree.
 func isGitRepo(dir string) bool {
 	if dir == "" {
 		return false
@@ -46,7 +43,7 @@ func isGitRepo(dir string) bool {
 	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
-// cloned tells whether p is cloned, as its saved settings say.
+// cloned tells whether p's saved settings say it is cloned.
 func cloned(p *project.Project) bool {
 	if p.Dir == "" {
 		return false
@@ -59,20 +56,18 @@ func cloned(p *project.Project) bool {
 	return err == nil && s != nil && s.Clone
 }
 
-// hasClone tells whether the home dir holds a cloned machine's
-// repo.
+// hasClone tells whether home holds a cloned machine's repo.
 func hasClone(home string) bool {
 	_, err := os.Lstat(filepath.Join(home, cloneWork, ".git"))
 	return err == nil
 }
 
-// hostGit runs git in p's directory, with ssh through conf (vmchamp's
-// entry: no Include in ~/.ssh/config needed), and returns its output.
-// The machine may have written that repo's hooks and config (it was
-// mounted before clone was turned on): hostgit's Command runs none of
-// them, and a repo whose config hostgit.CheckConfig refuses gets no git
-// at all. A remote is named by its URL (machineURL), never by
-// remoteName, whose settings are the repo config's.
+// hostGit runs git in p's directory with ssh through conf. The machine may
+// have written that repo's hooks and config (it was mounted before clone
+// was turned on): hostgit's Command runs none of them, and a repo whose
+// config hostgit.CheckConfig refuses gets no git at all. Remotes are
+// named by URL (machineURL), never by remoteName, whose settings come from
+// the repo config.
 func hostGit(ctx context.Context, p *project.Project, conf string, args ...string) (string, error) {
 	if _, ok := gitChecked.Load(p.Dir); !ok {
 		if err := hostgit.CheckConfig(ctx, p.Dir); err != nil {
@@ -100,15 +95,13 @@ func hostGit(ctx context.Context, p *project.Project, conf string, args ...strin
 // gitChecked holds the dirs hostgit.CheckConfig passed in this run.
 var gitChecked sync.Map
 
-// machineURL is the URL of p's machine's repo, for host git: the remote
-// remoteName points there too, for the user's git push vmchamp.
-func machineURL(p *project.Project) string { return p.Name + ":/work" }
+// machineURL is p's machine's repo for host git; remoteName points there
+// too, for the user's "git push vmchamp".
+func machineURL(p *project.Project) string { return runcfg.Alias(p.Name) + ":/work" }
 
-// machineSh runs the shell command script in p's machine over ssh, as
-// its user, and returns its output.
 func machineSh(ctx context.Context, p *project.Project, conf, script string) (string, error) {
-	cmd := exec.CommandContext(ctx, "ssh", "-F", conf, p.Name, script)
-	// The machine's output: kept in part, it may not end.
+	cmd := exec.CommandContext(ctx, "ssh", "-F", conf, runcfg.Alias(p.Name), script)
+	// Capped: the machine's output may never end.
 	out, stderr := engine.HeadBuffer{Max: 64 << 10}, engine.HeadBuffer{}
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
@@ -117,7 +110,6 @@ func machineSh(ctx context.Context, p *project.Project, conf, script string) (st
 	return strings.TrimSpace(out.String()), nil
 }
 
-// ensureRemote points p's remote remoteName at its machine's /work.
 func ensureRemote(ctx context.Context, p *project.Project) error {
 	url := machineURL(p)
 	got, err := hostGit(ctx, p, "", "remote", "get-url", remoteName)
@@ -130,16 +122,14 @@ func ensureRemote(ctx context.Context, p *project.Project) error {
 	return err
 }
 
-// removeRemote removes p's remote remoteName, if it has one (rm).
 func removeRemote(ctx context.Context, p *project.Project) {
 	if _, err := hostGit(ctx, p, "", "remote", "get-url", remoteName); err == nil {
 		hostGit(ctx, p, "", "remote", "remove", remoteName)
 	}
 }
 
-// cloneRepo sets up the remote of cloned p and, while its machine's
-// repo has no branch yet, pushes the current branch there and checks it
-// out: the machine starts with the project's last commit.
+// cloneRepo sets up cloned p's remote and, while the machine's repo has no
+// branch yet, pushes the current branch and checks it out there.
 func cloneRepo(ctx context.Context, t *ui.Task, p *project.Project, conf string) error {
 	if !isGitRepo(p.Dir) {
 		return fmt.Errorf("%s is no git repo any more: git init there, or turn clone off (vmchamp setup)", p.Dir)
@@ -162,9 +152,8 @@ func cloneRepo(ctx context.Context, t *ui.Task, p *project.Project, conf string)
 	}
 	t.Phase("pushing %s", branch)
 	if _, err := hostGit(ctx, p, conf, "push", "-q", machineURL(p), "HEAD:refs/heads/"+branch); err != nil {
-		// Refused because /work has changes of its own (updateInstead,
-		// the branch named as the machine's unborn one): no reason to
-		// stop start, and the next one tries again.
+		// Refused because /work has its own changes: not worth failing
+		// start over, the next start tries again.
 		if dirty, derr := machineSh(ctx, p, conf, "cd /work && git status --porcelain"); derr != nil || dirty == "" {
 			return err
 		}
@@ -181,27 +170,23 @@ func cloneRepo(ctx context.Context, t *ui.Task, p *project.Project, conf string)
 	return nil
 }
 
-// checkoutScript, in /work, checks out branch where no branch was yet:
-// a merge from the empty tree, which keeps what is staged there and
-// refuses to overwrite files (git reset --hard deleted them), and only
-// then points HEAD at it.
+// checkoutScript checks out branch in an unborn /work by merging from the
+// empty tree, which keeps staged files and refuses to overwrite files
+// (git reset --hard deleted them), and only then points HEAD at it.
 func checkoutScript(branch string) string {
 	ref := shq.Quote("refs/heads/" + branch)
 	return `e=$(git hash-object -t tree /dev/null) && git read-tree -m -u "$e" ` + ref + ` && git symbolic-ref HEAD ` + ref
 }
 
-// wipMsg and wipWho are the message and the author and committer of
-// a snapshot wipScript makes: what tells a snapshot from a commit of
-// the machine's (isSnapshot).
+// wipMsg and wipWho mark a wipScript snapshot (isSnapshot).
 const (
 	wipMsg = "vmchamp pull: not committed in /work"
 	wipWho = "vmchamp <vmchamp@localhost>"
 )
 
-// wipScript runs in the machine's /work: what is not committed there
-// (staged, changed and untracked files, not ignored ones) as a commit on
-// HEAD under refs/vmchamp/wip, for the fetch; it prints "wip" if there
-// is any. Through an index of its own: the repo's stays as it is.
+// wipScript commits what is uncommitted in /work (staged, changed and
+// untracked, not ignored) onto HEAD as refs/vmchamp/wip, using a private
+// index so the repo's stays untouched; prints "wip" if there was any.
 const wipScript = `set -e; cd /work
 i=$(mktemp); trap 'rm -f "$i"' EXIT
 cp .git/index "$i" 2>/dev/null || rm -f "$i"
@@ -215,12 +200,10 @@ c=$(echo "` + wipMsg + `" | GIT_AUTHOR_NAME=vmchamp GIT_AUTHOR_EMAIL=vmchamp@loc
 git update-ref refs/vmchamp/wip "$c"
 echo wip`
 
-// pullClone is vmchamp pull, and rm before it deletes the home: it
-// fetches every branch of cloned p's machine, and what is not committed
-// there as wip, into branches of the project's repo (pullRepo), booting
-// m for it if it is stopped (booted: the caller may stop it again). It
-// says what it pulled, "" if the home holds no repo of the machine yet,
-// and notes on what it overwrote or kept.
+// pullClone is vmchamp pull, also run by rm before it deletes the home: it
+// fetches every branch and the uncommitted work of cloned p's machine into
+// the project's repo (pullRepo), booting m if stopped (booted tells the
+// caller). what is "" if the home holds no repo yet.
 func pullClone(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, home string) (what string, notes []string, booted bool, err error) {
 	homeDir, err := p.HomeDir()
 	if err != nil || !hasClone(homeDir) {
@@ -231,11 +214,11 @@ func pullClone(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 	}
 	t.Phase("pulling /work")
 	if !m.Running() {
-		// As start before a boot: not one of a newer vmchamp.
+		// As start does before a boot: refuse a machine of a newer vmchamp.
 		if err := madeByNewer(p.Name, m); err != nil {
 			return "", nil, false, err
 		}
-		// As start before a boot: netd reads the rules again.
+		// As start does before a boot.
 		if err := checkPlace(ctx, p); err != nil {
 			return "", nil, false, err
 		}
@@ -274,7 +257,6 @@ func pullClone(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 	return what, notes, booted, err
 }
 
-// loadSettings is the saved settings of p, an error if there are none.
 func loadSettings(p *project.Project) (*settings.Settings, error) {
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -287,7 +269,7 @@ func loadSettings(p *project.Project) (*settings.Settings, error) {
 	return s, err
 }
 
-// cloneID is s's CloneID, which it first makes and saves if s has none.
+// cloneID returns s's CloneID, creating and saving it first if missing.
 func cloneID(p *project.Project, s *settings.Settings) (string, error) {
 	if s.CloneID != "" {
 		return s.CloneID, nil
@@ -300,17 +282,12 @@ func cloneID(p *project.Project, s *settings.Settings) (string, error) {
 	return s.CloneID, s.Save(path, p.Dir)
 }
 
-// pullRepo is pullClone once p's machine answers ssh through conf: it
-// fetches the branches of /work there as branches prefix/<branch>, and
-// what is not committed (wipScript) as prefix/wip, and says which. Each
-// pull updates the same branches: one the machine rewrote is overwritten
-// anyway, one it no longer has stays, and each such is a note. A
-// snapshot is known by its commit (isSnapshot), not its name: one not
-// under this pull's name goes, with a note if nothing is left not
-// committed. A branch wip of the machine's, or one of the host's that
-// is no snapshot, keeps the name: the snapshot is then wip-2, -3, ...
-// A branch it would change that is checked out on the host is an
-// error, before anything is fetched.
+// pullRepo fetches /work's branches as prefix/<branch> and the uncommitted
+// work (wipScript) as prefix/wip. Branches the machine rewrote are
+// overwritten and ones it dropped are kept, each with a note. Snapshots are
+// recognised by commit (isSnapshot), not name; a real branch named wip
+// pushes the snapshot to wip-2, -3, ... A branch to change that is
+// checked out on the host is an error, raised before fetching.
 func pullRepo(ctx context.Context, p *project.Project, conf, prefix string) (string, []string, error) {
 	if err := ensureRemote(ctx, p); err != nil {
 		return "", nil, err
@@ -333,9 +310,8 @@ func pullRepo(ctx context.Context, p *project.Project, conf, prefix string) (str
 	if err != nil {
 		return "", nil, err
 	}
-	// Taken: a branch of the machine's, or one of before that is no
-	// snapshot; as a directory too (wip/x), which git cannot have
-	// beside a branch wip.
+	// Taken: a machine branch or an older non-snapshot branch, also as a
+	// directory (wip/x), which git cannot have next to a branch wip.
 	taken := func(name string) bool {
 		b, ok := before[prefix+"/"+name]
 		if slices.Contains(branches, name) || ok && !b.snapshot {
@@ -359,8 +335,6 @@ func pullRepo(ctx context.Context, p *project.Project, conf, prefix string) (str
 	}
 	wipRef := prefix + "/" + wipName
 
-	// What changes: the machine's branches, the snapshot, and the
-	// snapshots of before that are neither (stale).
 	var stale []string
 	for _, name := range slices.Sorted(maps.Keys(before)) {
 		b := strings.TrimPrefix(name, prefix+"/")
@@ -382,8 +356,8 @@ func pullRepo(ctx context.Context, p *project.Project, conf, prefix string) (str
 		return "", nil, err
 	}
 
-	// Stale snapshots go first: one may be in the way of a branch of
-	// the machine's (wip, now wip/x).
+	// Remove stale snapshots first: one may be in the way of a machine
+	// branch (wip, now wip/x).
 	var notes []string
 	for _, name := range stale {
 		old := before[name].sha
@@ -391,15 +365,14 @@ func pullRepo(ctx context.Context, p *project.Project, conf, prefix string) (str
 			return "", nil, err
 		}
 		if wip == "" {
-			// Else quietly: the new snapshot is the one to look at.
+			// Otherwise silently: the new snapshot is the one to look at.
 			notes = append(notes, fmt.Sprintf("%s removed: all of /work is committed now (it was %s)", name, short(old)))
 		}
 	}
 	if len(branches) > 0 || wip != "" {
-		// +: a branch the machine rewrote is overwritten (a note below).
-		// By URL, not the remote: its tracking branches (vmchamp/main)
-		// stay as they are, those of the user's git fetch (old ones
-		// there could fail the fetch: vmchamp/feat, now feat/x).
+		// "+" overwrites branches the machine rewrote. Fetch by URL, not
+		// the remote, so the user's tracking branches (vmchamp/main) stay
+		// untouched; stale ones there could fail the fetch.
 		specs := []string{"+refs/heads/*:refs/heads/" + prefix + "/*"}
 		if wip != "" {
 			specs = append(specs, "+refs/vmchamp/wip:refs/heads/"+wipRef)
@@ -416,7 +389,6 @@ func pullRepo(ctx context.Context, p *project.Project, conf, prefix string) (str
 		old, now := before[name].sha, after[name].sha
 		switch {
 		case before[name].snapshot || now == "":
-			// A snapshot: a new one each time, or gone.
 		case !slices.Contains(branches, strings.TrimPrefix(name, prefix+"/")):
 			notes = append(notes, fmt.Sprintf("%s kept: not a branch of the machine (git branch -D %s removes it)", name, name))
 		case now != old && !isAncestor(ctx, p, old, now):
@@ -441,21 +413,17 @@ func pullRepo(ctx context.Context, p *project.Project, conf, prefix string) (str
 	return "/work pulled as " + word + " " + strings.Join(names, ", "), notes, nil
 }
 
-// pullPrefix is the branch prefix of p's machine's repo with CloneID
-// id: <name>-<id>/<branch>. Not vmchamp/: that is the remote's
-// (vmchamp/main).
+// pullPrefix is the branch prefix <name>-<id>; not vmchamp/, which is the
+// remote's (vmchamp/main).
 func pullPrefix(p *project.Project, id string) string {
 	return p.Name + "-" + id
 }
 
-// prefixBranch is a branch of prefixBranches: its commit, and whether
-// that is a snapshot of wipScript's.
 type prefixBranch struct {
 	sha      string
 	snapshot bool
 }
 
-// prefixBranches maps each branch prefix/... of p's repo to its commit.
 func prefixBranches(ctx context.Context, p *project.Project, prefix string) (map[string]prefixBranch, error) {
 	out, err := hostGit(ctx, p, "", "for-each-ref",
 		"--format=%(refname)%00%(objectname)%00%(authorname) %(authoremail)%00%(committername) %(committeremail)%00%(contents:subject)",
@@ -472,15 +440,12 @@ func prefixBranches(ctx context.Context, p *project.Project, prefix string) (map
 	return refs, nil
 }
 
-// isSnapshot tells whether a commit by author, committed by committer,
-// with subject, is a snapshot of wipScript's.
 func isSnapshot(author, committer, subject string) bool {
 	return author == wipWho && committer == wipWho && subject == wipMsg
 }
 
-// notCheckedOut is an error naming the first of branches that is
-// checked out in a worktree of p's repo: git fetch would refuse to
-// change it, unclearly.
+// notCheckedOut errors on the first of branches checked out in a worktree
+// of p's repo: git fetch would refuse to change it, with an unclear message.
 func notCheckedOut(ctx context.Context, p *project.Project, branches []string) error {
 	out, err := hostGit(ctx, p, "", "worktree", "list", "--porcelain")
 	if err != nil {
@@ -498,10 +463,9 @@ func notCheckedOut(ctx context.Context, p *project.Project, branches []string) e
 	return nil
 }
 
-// notInTheWay is an error naming the first branch of before (not one
-// of stale, which go) in the way of a machine's branch of branches, as
-// prefix/<branch>: one is the other's directory (feat, now feat/x),
-// and git fetch could not make it.
+// notInTheWay errors on the first existing branch (not stale) that clashes
+// with a machine branch as a directory (feat vs feat/x), which git fetch
+// could not create.
 func notInTheWay(before map[string]prefixBranch, stale, branches []string, prefix string) error {
 	for _, name := range slices.Sorted(maps.Keys(before)) {
 		if slices.Contains(stale, name) {
@@ -516,13 +480,11 @@ func notInTheWay(before map[string]prefixBranch, stale, branches []string, prefi
 	return nil
 }
 
-// isAncestor tells whether commit old is in the history of now.
 func isAncestor(ctx context.Context, p *project.Project, old, now string) bool {
 	_, err := hostGit(ctx, p, "", "merge-base", "--is-ancestor", old, now)
 	return err == nil
 }
 
-// short is the abbreviation of commit sha that git log shows.
 func short(sha string) string {
 	return sha[:min(len(sha), 12)]
 }

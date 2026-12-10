@@ -50,12 +50,12 @@ func TestMachinesSection(t *testing.T) {
 		hint   string
 	}{
 		{"machines", Info, "7 machines, 5 running", ""},
-		{"vmchamp-api", Warn, "sshd does not answer", "it may still be booting; if it stays so: vmchamp stop /src/api && vmchamp start /src/api"},
-		{"vmchamp-gone", Warn, "project directory gone · /src/my gone", "vmchamp rm gone · removes it, after asking"},
-		{"vmchamp-inet", Warn, "its network (netd) does not run · it reaches nothing, ssh and the bridge cannot reach it", "vmchamp start /src/inet · starts it again"},
-		{"vmchamp-odd", Warn, "not made by this vmchamp", "vmchamp rm odd · removes it"},
-		{"vmchamp-shut", Warn, "its vsock device (vhost-device-vsock) does not run · ssh and the bridge cannot reach it", "vmchamp start /src/shut · starts it again"},
-		{"vmchamp-tmp", Warn, "sshd does not answer", "it may still be booting; if it stays so: vmchamp stop tmp && vmchamp start tmp"},
+		{"vmchamp-api", Warn, "sshd does not answer", "it may still be booting; if it stays so: vmchamp stop -m /src/api && vmchamp start -m /src/api"},
+		{"vmchamp-gone", Warn, "project directory gone · /src/my gone", "vmchamp move --relink -m gone · in its new directory takes it over; vmchamp rm -m gone removes it"},
+		{"vmchamp-inet", Warn, "its network (netd) does not run · it reaches nothing, ssh and the bridge cannot reach it", "vmchamp start -m /src/inet · starts it again"},
+		{"vmchamp-odd", Warn, "not made by this vmchamp", "vmchamp rm -m odd · removes it"},
+		{"vmchamp-shut", Warn, "its vsock device (vhost-device-vsock) does not run · ssh and the bridge cannot reach it", "vmchamp start -m /src/shut · starts it again"},
+		{"vmchamp-tmp", Warn, "sshd does not answer", "it may still be booting; if it stays so: vmchamp stop -m tmp && vmchamp start -m tmp"},
 	}
 	if len(s.Items) != len(want) {
 		t.Fatalf("got %+v", s.Items)

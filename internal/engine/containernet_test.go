@@ -84,9 +84,8 @@ func TestContainerNetdArgs(t *testing.T) {
 	}
 }
 
-// netdPorts: a running container on netd's network has the port of its
-// netd's forward; without a netd it is NetdDown and has none; a
-// stopped one neither.
+// netdPorts: a running container gets its netd's forward port; without a netd it is
+// NetdDown with none, as is a stopped one.
 func TestNetdPorts(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	netd := map[string]string{SettingLabel("network"): NetInternet}

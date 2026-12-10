@@ -18,10 +18,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// fakeTarget is a target host for fork's ssh: the remote command runs
-// in sh here, with home as $HOME and a PATH without vmchamp, uname
-// saying sys and machine. cut > 0 ends what ssh carries to it after
-// cut bytes, as a broken connection does.
+// fakeTarget is a target host for fork's ssh: remote commands run in sh
+// here with home as $HOME, no vmchamp on PATH, and uname saying sys and
+// machine. cut > 0 drops the connection after cut bytes.
 type fakeTarget struct {
 	home, bin string
 	cut       int64
@@ -50,7 +49,6 @@ func newFakeTarget(t *testing.T, sys, machine string) *fakeTarget {
 	return ft
 }
 
-// thisTarget is a fake target of this binary's OS and architecture.
 func thisTarget(t *testing.T) *fakeTarget {
 	sys := map[string]string{"linux": "Linux", "darwin": "Darwin"}[runtime.GOOS]
 	machine := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
@@ -84,7 +82,7 @@ type readerFunc func([]byte) (int, error)
 
 func (f readerFunc) Read(b []byte) (int, error) { return f(b) }
 
-// fakeSelf makes forkSelf a small vmchamp that says this version.
+// fakeSelf makes forkSelf a small vmchamp that prints this version.
 func fakeSelf(t *testing.T) []byte {
 	t.Helper()
 	b := []byte("#!/bin/sh\n# " + strings.Repeat("x", 4000) + "\necho 'vmchamp " + version.String() + "'\n")
@@ -98,8 +96,8 @@ func fakeSelf(t *testing.T) []byte {
 	return b
 }
 
-// fakeSend is fork's stream to a target: none for "vmchamp", ok for
-// any other path that is there; it records what it was called with.
+// fakeSend fakes the stream: "vmchamp" is missing, any other existing path
+// works; it records the calls.
 type fakeSend struct{ used []string }
 
 func (s *fakeSend) send(vmchamp string) (fork.Reply, error) {
@@ -113,7 +111,7 @@ func (s *fakeSend) send(vmchamp string) (fork.Reply, error) {
 	return fork.Reply{OK: true, Dir: "/there"}, nil
 }
 
-// asker answers a, recording the questions.
+// asker answers a and records the questions.
 type asker struct {
 	a  bool
 	qs []string
@@ -126,7 +124,7 @@ func (k *asker) ask(q string) (bool, error) {
 
 func (ft *fakeTarget) dest() string { return filepath.Join(ft.home, ".local/bin/vmchamp") }
 
-// leftovers are the files in ~/.local/bin there.
+// leftovers are the files in the target's ~/.local/bin.
 func (ft *fakeTarget) leftovers(t *testing.T) []string {
 	ents, _ := os.ReadDir(filepath.Join(ft.home, ".local/bin"))
 	var names []string
@@ -136,9 +134,8 @@ func (ft *fakeTarget) leftovers(t *testing.T) []string {
 	return names
 }
 
-// No vmchamp there: fork asks, sends itself, checks it runs, and goes
-// on with the one there; ~/.local/bin is not on the login PATH there:
-// a hint.
+// No vmchamp there: fork asks, sends itself, checks it runs, and uses it;
+// a hint since ~/.local/bin is not on the target's login PATH.
 func TestForkInstall(t *testing.T) {
 	ft := thisTarget(t)
 	self := fakeSelf(t)
@@ -198,7 +195,7 @@ func TestForkInstallYesOnPath(t *testing.T) {
 	}
 }
 
-// Another system there: refused, nothing asked nor sent.
+// Another architecture there: refused, nothing asked or sent.
 func TestForkInstallOtherArch(t *testing.T) {
 	ft := newFakeTarget(t, "Linux", "riscv64")
 	fakeSelf(t)
@@ -216,8 +213,8 @@ func TestForkInstallOtherArch(t *testing.T) {
 	}
 }
 
-// ~/.local/bin/vmchamp there, not on the PATH of ssh's commands: used
-// as it is, nothing asked nor sent.
+// ~/.local/bin/vmchamp exists but not on ssh's PATH: used as is, nothing
+// asked or sent.
 func TestForkInstallExisting(t *testing.T) {
 	ft := thisTarget(t)
 	fakeSelf(t)
@@ -241,7 +238,7 @@ func TestForkInstallExisting(t *testing.T) {
 		t.Errorf("output %q", w.String())
 	}
 
-	// No program there (a directory): refused, never replaced.
+	// Not a program (a directory): refused, never replaced.
 	os.Remove(ft.dest())
 	os.Mkdir(ft.dest(), 0o755)
 	s.used = nil
@@ -251,7 +248,7 @@ func TestForkInstallExisting(t *testing.T) {
 	}
 }
 
-// No: a clean error, nothing there.
+// Answering no: a clean error, nothing installed.
 func TestForkInstallNo(t *testing.T) {
 	ft := thisTarget(t)
 	fakeSelf(t)
@@ -269,8 +266,8 @@ func TestForkInstallNo(t *testing.T) {
 	}
 }
 
-// The connection breaks while the binary goes: nothing at the
-// destination, no temp file left.
+// The connection breaks during the upload: nothing at the destination, no
+// temp file left.
 func TestForkInstallBroken(t *testing.T) {
 	ft := thisTarget(t)
 	fakeSelf(t)
@@ -292,7 +289,7 @@ func TestForkInstallBroken(t *testing.T) {
 	}
 }
 
-// A binary that does not run there: not put in place.
+// A binary that does not run there is not put in place.
 func TestForkInstallDoesNotRun(t *testing.T) {
 	ft := thisTarget(t)
 	p := filepath.Join(t.TempDir(), "vmchamp")
@@ -309,7 +306,7 @@ func TestForkInstallDoesNotRun(t *testing.T) {
 	}
 }
 
-// --vmchamp given, or another error: no offer.
+// --vmchamp given, or another error: no install offer.
 func TestForkReachNoOffer(t *testing.T) {
 	ft := thisTarget(t)
 	fakeSelf(t)
@@ -328,8 +325,8 @@ func TestForkReachNoOffer(t *testing.T) {
 	}
 }
 
-// ssh's exit: 127 none there (forkReach offers), 2 an older one (its
-// self upgrade).
+// ssh exit 127: none there (forkReach offers to install); 2: an older one
+// (self upgrade).
 func TestForkErrorExit(t *testing.T) {
 	exit := func(n string) error { return exec.Command("sh", "-c", "exit "+n).Run() }
 	var miss *forkMissingError
@@ -356,8 +353,8 @@ func TestGoArch(t *testing.T) {
 	}
 }
 
-// TestForkNotFoundFilter: the shell's "vmchamp: not found" line of the
-// first try is not shown; other ssh messages are, whole.
+// The shell's "vmchamp: not found" from the first try is hidden; other ssh
+// messages are shown in full.
 func TestForkNotFoundFilter(t *testing.T) {
 	var b strings.Builder
 	f := &notFoundFilter{w: &b}

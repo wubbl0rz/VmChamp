@@ -1,10 +1,8 @@
 package main
 
-// vmchamp-open: `vmchamp-open [path]` in a machine opens path in the editor on the
-// host. start starts `vmchamp internal bridge`, hidden, in the background, one per
-// machine; it holds a management ssh to the machine and opens what that
-// asks (package bridge). The machine is not trusted: everything but the
-// path is decided here.
+// vmchamp-open: start runs a hidden `vmchamp internal bridge` per machine that
+// holds a management ssh to it and opens what the machine asks for (package
+// bridge). The machine is not trusted: everything but the path is decided here.
 
 import (
 	"cmp"
@@ -28,19 +26,17 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
+	"github.com/wubbl0rz/VmChamp/internal/secret"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// maxBridgeLog is the size at which the bridge log rotates (to
-// bridge.Old: at most two files). VMCHAMP_TEST_BRIDGE_LOG_MAX (bytes) sets
-// another, only for tests (live ones of the rotation).
+// maxBridgeLog is the size at which the bridge log rotates to bridge.Old.
+// VMCHAMP_TEST_BRIDGE_LOG_MAX overrides it for live tests.
 var maxBridgeLog int64 = 5 << 20
 
-// clockEvery is how often the bridge checks a vm's clock with no other
-// cause (bridge.Config.ClockEvery; 0: bridge.ClockEvery).
-// VMCHAMP_TEST_CLOCK_EVERY (a Go duration) sets another, only for live
-// tests.
+// clockEvery is how often the bridge checks a vm's clock (0: bridge.ClockEvery).
+// VMCHAMP_TEST_CLOCK_EVERY overrides it for live tests.
 var clockEvery time.Duration
 
 func init() {
@@ -52,10 +48,8 @@ func init() {
 	}
 }
 
-// runBridge is `vmchamp internal bridge`, which start starts in p.Dir: it serves
-// vmchamp-open for the project's machine until that is gone, stop stops it
-// (SIGTERM) or another bridge holds the lock (then it says so in the
-// log and exits at once).
+// runBridge is `vmchamp internal bridge`: it serves vmchamp-open until the
+// machine is gone, it gets SIGTERM, or another bridge holds the lock.
 func runBridge(ctx context.Context, args []string) error {
 	p, home, err := load(ctx, newFlags("internal bridge"), args)
 	if err != nil {
@@ -81,9 +75,8 @@ func runBridge(ctx context.Context, args []string) error {
 		return err
 	}
 	if !ok {
-		// Another bridge serves the machine, or hangs: start stops one
-		// that is not ready soon (startBridge). Said, else this one
-		// left no trace.
+		// Another bridge serves the machine or hangs (startBridge stops a slow one).
+		// Log it, else this one leaves no trace.
 		bridgeNote(logPath, "bridge: pid %d not serving %s: another bridge (%s) holds the lock", os.Getpid(), p.Name, holderText(lockPath))
 		return nil
 	}
@@ -93,8 +86,8 @@ func runBridge(ctx context.Context, args []string) error {
 		return err
 	}
 	defer logf.Close()
-	// Started by spawnBridge, its stdout and stderr (a panic, say) are
-	// the log too: they follow it when it rotates.
+	// Started by spawnBridge, stdout and stderr (a panic, say) go to the log
+	// too, so they must follow it when it rotates.
 	var std []int
 	for _, fd := range []int{1, 2} {
 		if bridge.SameFD(fd, logf.File()) {
@@ -116,7 +109,7 @@ func runBridge(ctx context.Context, args []string) error {
 		return nil
 	}
 	conf := sshConfigPath(home, p.Name)
-	// The backend of the machine start started: VM and Stop go there.
+	// The backend of the machine start started; VM and Stop go there.
 	var b engine.Backend = engine.VMBackend{}
 	fctx, cancel := context.WithTimeout(ctx, bridgeLookup)
 	m, err := findVM(fctx, p, savedBackend(p), io.Discard)
@@ -128,20 +121,34 @@ func runBridge(ctx context.Context, args []string) error {
 		b = engine.BackendOf(m)
 	}
 	say("serving %s (pid %d)", p.Name, os.Getpid())
+	desk := bridge.NewDesktop()
+	secretsPath, err := p.SecretsFile()
+	if err != nil {
+		return err
+	}
+	sock, err := p.BridgeSocketFile()
+	if err != nil {
+		return err
+	}
 	if m != nil && engine.OnNetd(m) {
 		go watchNetd(ctx, b, p, netdWatch, say)
 	}
+	if gitMounts(p, m) {
+		// A Desktop of its own: the machine's notices do not replace these.
+		gctx, cancel := context.WithCancel(ctx)
+		gdone := make(chan struct{})
+		go func() { defer close(gdone); watchGit(gctx, p, bridgeGitNotice(), say) }()
+		defer func() { cancel(); <-gdone }()
+	}
 	err = bridge.Run(ctx, bridge.Config{
-		SSH: bridgeSSH(ssh, conf, p.Name),
-		// Editors connect without the host's ssh agent (runcfg.OpenAlias):
-		// the guest says when.
+		SSH: bridgeSSH(ssh, conf, runcfg.Alias(p.Name)),
+		// Editors connect without the host's ssh agent (runcfg.OpenAlias).
 		Alias: runcfg.OpenAlias(p.Name),
 		Editor: func(want string) (bridge.Editor, string, []string, error) {
 			return bridge.Pick(os.Getenv(bridge.EditorEnv), want)
 		},
-		// A vm's qemu runs on across a reboot inside; a paused machine
-		// goes on later.
-		// Not knowing (the engine timed out or failed) is an error, not
+		// A vm's qemu keeps running across a reboot inside; a paused machine
+		// resumes later. An engine timeout or failure is an error, not
 		// "stopped": Run asks again.
 		Running: func() (bool, error) {
 			s, err := machineState(ctx, b, p)
@@ -152,11 +159,12 @@ func runBridge(ctx context.Context, args []string) error {
 			return sshAlive(ctx, func(ctx context.Context) (*engine.Machine, error) { return b.VM(ctx, io.Discard, p.VM()) })
 		},
 		Log:       logf,
-		Forward:   func(spec string) []string { return forwardSSH(ssh, conf, p.Name, spec) },
-		Fetch:     func(id string) []string { return fetchSSH(ssh, conf, p.Name, id) },
+		Forward:   func(spec string) []string { return forwardSSH(ssh, conf, runcfg.Alias(p.Name), spec) },
+		Fetch:     func(id string) []string { return fetchSSH(ssh, conf, runcfg.Alias(p.Name), id) },
 		Clipboard: func() ([]string, bool, error) { return projectClipboard(p, bridge.Clipboard) },
 		Name:      p.Name,
-		Notify:    bridge.Notify,
+		Notice:    desk.Notice,
+		NotifyOn:  func() (bool, error) { return projectNotify(p) },
 		BootID:    func(ctx context.Context) (string, error) { return machineBootID(ctx, b, p) },
 		Claim:     forwardClaim(say),
 		OnForwards: func(fwds []bridge.Fwd) {
@@ -164,7 +172,6 @@ func runBridge(ctx context.Context, args []string) error {
 				say("recording the forwards: %v", err)
 			}
 		},
-		// What start waits for (startBridge).
 		Ready: func(ready bool) {
 			if err := bridge.SetReady(lockPath, ready); err != nil {
 				say("marking ready: %v", err)
@@ -172,34 +179,46 @@ func runBridge(ctx context.Context, args []string) error {
 		},
 		SetClock:   guestClock(m, b, p),
 		ClockEvery: clockEvery,
-		// vmchamp-info filter: views of the rules, computed here.
+		// Answers vmchamp-info filter; the rules are computed on the host.
 		Net: func(ctx context.Context, req bridge.Request) (string, error) { return netAnswer(ctx, p, req) },
+		// vmchamp-secret: the list and the path rules are read at each
+		// request, so changes apply at once.
+		Secret: &bridge.SecretConfig{
+			List:  func() ([]secret.Entry, error) { return secret.Load(secretsPath) },
+			Check: func(e secret.Entry) (secret.Checked, error) { return hostSecretRules(p.Dir).Check(e) },
+			Read: func(e secret.Entry, c secret.Checked) ([]byte, error) {
+				return hostSecretRules(p.Dir).Read(e, c)
+			},
+			Put:     func(id string) []string { return secretPutSSH(ssh, conf, runcfg.Alias(p.Name), id) },
+			Ask:     desk.Ask,
+			Network: func() string { return projectNetwork(p) },
+			Project: tildeHome(p.Dir, home),
+		},
+		Socket: sock,
 	})
 	again := false
 	switch {
 	case ctx.Err() != nil:
 	case errors.Is(err, bridge.ErrRebooted):
-		// Set up and checked again before a bridge serves the new boot,
-		// as after any boot: start's checks hold per boot.
+		// Start's checks hold per boot, so a new boot gets a fresh start.
 		say("machine rebooted inside: starting it again")
 		again = true
 	case errors.Is(err, bridge.ErrNoAnswer):
 		say("machine does not answer, but it still runs: left alone")
 	case errors.Is(err, bridge.ErrNoState):
-		// It may have stopped to reboot meanwhile: shutDown asks again.
+		// It may have stopped to reboot meanwhile; shutDown asks again.
 		say("%v", err)
 		again = shutDown(ctx, b, p, say)
 	case err != nil:
 		say("ended: %v", err)
 	default:
-		// Run ended as the machine stopped.
 		again = shutDown(ctx, b, p, say)
 	}
 	if again && !waitRestart(ctx, started, say) {
 		again = false
 	}
 	if again {
-		// start starts a bridge of its own: this one's lock goes first.
+		// start runs a bridge of its own, so release this one's lock first.
 		release()
 		if err := startAgain(p, logPath); err != nil {
 			say("starting it again: %v", err)
@@ -209,15 +228,11 @@ func runBridge(ctx context.Context, args []string) error {
 	return nil
 }
 
-// restartGap is the least time between two starts a bridge runs for its
-// machine (startAgain): the machine asks for each (its root can say
-// "rebooted", or leave a reboot behind, without end). Each start makes
-// a new bridge, so one that started at started waits until restartGap
-// after it.
+// restartGap is the least time between two restarts of a machine by its
+// bridges: root in the machine can trigger reboots without end.
 var restartGap = 10 * time.Second
 
-// waitRestart waits until the bridge that started at started may start
-// its machine again; false: ctx ended first (stop), no start.
+// waitRestart reports false if ctx ended before the restart may happen.
 func waitRestart(ctx context.Context, started time.Time, say func(string, ...any)) bool {
 	d := time.Until(started.Add(restartGap))
 	if d <= 0 {
@@ -232,8 +247,6 @@ func waitRestart(ctx context.Context, started time.Time, say func(string, ...any
 	}
 }
 
-// holderText is the bridge holding the lock at path, for a log line
-// ("pid N, since …").
 func holderText(lockPath string) string {
 	h, err := bridge.ReadHolder(lockPath)
 	switch {
@@ -248,13 +261,10 @@ func holderText(lockPath string) string {
 // bridgeLookup bounds the bridge's look for its machine as it starts.
 const bridgeLookup = 30 * time.Second
 
-// machineLockWait bounds the bridge's waits for the machine lock: a
-// start, stop or rm holds it, and wins (it may wait for this very
-// bridge, startBridge); the bridge never waits for it without end.
+// machineLockWait bounds the bridge's waits for the machine lock: start,
+// stop or rm win (they may be waiting for this very bridge, startBridge).
 var machineLockWait = 10 * time.Second
 
-// lockMachineBriefly takes p's machine lock for the bridge, waiting up to
-// machineLockWait.
 func lockMachineBriefly(ctx context.Context, p *project.Project) (unlock func(), err error) {
 	lockPath, err := p.MachineLockFile()
 	if err != nil {
@@ -273,14 +283,11 @@ func lockMachineBriefly(ctx context.Context, p *project.Project) (unlock func(),
 	return unlock, err
 }
 
-// netdWatch is how often the bridge looks whether a container's netd
-// still runs.
 const netdWatch = 5 * time.Second
 
-// watchNetd starts the netd of p's container (network internet or all)
-// again when it is gone while the container runs (Machine.NetdDown),
-// until ctx ends: under the machine lock, as start would, on the port it
-// had (the ssh config names it).
+// watchNetd restarts the netd of p's container when it is gone while the
+// container runs, under the machine lock and on its old port (the ssh config
+// names it).
 func watchNetd(ctx context.Context, b engine.Backend, p *project.Project, every time.Duration, say func(string, ...any)) {
 	down := func() *engine.Machine {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -302,8 +309,7 @@ func watchNetd(ctx context.Context, b engine.Backend, p *project.Project, every 
 		if down() == nil {
 			continue
 		}
-		// A start, stop or rm holding the lock deals with it: looked
-		// at again next time.
+		// A start, stop or rm holds the lock and deals with it; retry next tick.
 		unlock, err := lockMachineBriefly(ctx, p)
 		if err != nil {
 			continue
@@ -319,16 +325,11 @@ func watchNetd(ctx context.Context, b engine.Backend, p *project.Project, every 
 	}
 }
 
-// shutDown is what the bridge does once bridge.Run ended as p's machine
-// stopped. A container stops as it shuts down inside, also for a reboot:
-// that one it starts again (rebootedStopped). (A vm rebooted inside comes
-// back by itself: Run ends with bridge.ErrRebooted for it.) One stopped
-// otherwise it leaves alone. A state the engine cannot tell is asked
-// again (engineAsk); one still not known is left alone. A container
-// that still runs may be stopping for its reboot (Run saw it stopped, or
-// did not know): it is watched for settleWait, and started again if it
-// stops so; one that runs on was started meanwhile and is left alone
-// (that start's bridge serves it, and stops this one).
+// shutDown runs once bridge.Run ended because p's machine stopped and reports
+// whether to start it again. A container stops when it reboots inside (a vm
+// comes back by itself). A container that still runs may be stopping for its
+// reboot, so it is watched for settleWait; one that keeps running was started
+// by someone else, whose bridge serves it. Unknown states are left alone.
 func shutDown(ctx context.Context, b engine.Backend, p *project.Project, say func(string, ...any)) (again bool) {
 	state := func(ctx context.Context) (string, error) { return machineState(ctx, b, p) }
 	s, err := engineAsk(ctx, "the machine's state", state, say)
@@ -364,29 +365,21 @@ func shutDown(ctx context.Context, b engine.Backend, p *project.Project, say fun
 	return false
 }
 
-// settleWait is how long shutDown watches a container that still runs
-// after Run ended (one stopping to reboot exits within its stop
-// timeout), asking every settlePoll.
+// settleWait is how long shutDown watches a still-running container (one
+// stopping to reboot exits within its stop timeout).
 var settleWait, settlePoll = 2 * time.Minute, time.Second
 
-// mayStop tells whether a machine in state may still stop by itself:
-// running (a container's shutdown runs until its init exits) or
-// stopping (Podman's state while it stops one).
+// mayStop: a container's shutdown runs until its init exits; Podman reports
+// "stopping" meanwhile.
 func mayStop(state string) bool { return state == "running" || state == "stopping" }
 
-// engineWait bounds how long engineAsk asks the engine again; the pause
-// between two asks doubles from engineRetryMin up to engineRetryMax.
 var engineWait, engineRetryMin, engineRetryMax = 2 * time.Minute, 250 * time.Millisecond, 5 * time.Second
 
-// engineAskTimeout bounds one ask of the engine (machineState,
-// RebootedStopped).
 var engineAskTimeout = 10 * time.Second
 
-// engineAsk asks the engine for what (ask, each within engineAskTimeout)
-// until it answers, with backoff, for at most engineWait: a slow or hung
-// engine (an image commit) times out or fails for a while, and that is
-// "not known", never "no". It says once that it asks again; err is the
-// last error once engineWait or ctx ended.
+// engineAsk retries ask with backoff for up to engineWait: a slow or hung
+// engine (an image commit) fails for a while, and that is "not known", never
+// "no".
 func engineAsk[T any](ctx context.Context, what string, ask func(context.Context) (T, error), say func(string, ...any)) (T, error) {
 	deadline := time.Now().Add(engineWait)
 	wait := engineRetryMin
@@ -415,11 +408,9 @@ func engineAsk[T any](ctx context.Context, what string, ask func(context.Context
 	}
 }
 
-// rebootedStopped is shutDown for p's machine that stopped: a container
-// rebooted inside stops (engine.RebootStopper), and is started again
-// like a VM that rebooted; under the machine lock, so that a stop, start
-// or rm meanwhile wins. Anything else stays as it is, also one whose
-// engine cannot tell (engineAsk).
+// rebootedStopped tells whether p's stopped machine is a container that
+// rebooted inside (engine.RebootStopper) and should start again. It checks
+// again under the machine lock, so a stop, start or rm meanwhile wins.
 func rebootedStopped(ctx context.Context, b engine.Backend, p *project.Project, say func(string, ...any)) (again bool) {
 	rs, ok := b.(engine.RebootStopper)
 	rebooted := func() bool {
@@ -440,7 +431,7 @@ func rebootedStopped(ctx context.Context, b engine.Backend, p *project.Project, 
 	}
 	unlock, err := lockMachineBriefly(ctx, p)
 	if err != nil {
-		// A start or stop holds it: what it does wins.
+		// A start or stop holds it, and wins.
 		say("machine lock: %v: left alone", err)
 		return false
 	}
@@ -453,9 +444,8 @@ func rebootedStopped(ctx context.Context, b engine.Backend, p *project.Project, 
 	return true
 }
 
-// machineState is the state of p's machine (b.VM): running, paused,
-// stopped, …; "" if there is none. err: the engine did not tell (a
-// timeout, a failure), which is not knowing, not "stopped".
+// machineState is the state of p's machine, "" if there is none. An error
+// means the engine did not tell, which is not "stopped".
 func machineState(ctx context.Context, b engine.Backend, p *project.Project) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, engineAskTimeout)
 	defer cancel()
@@ -469,14 +459,10 @@ func machineState(ctx context.Context, b engine.Backend, p *project.Project) (st
 	return m.State, nil
 }
 
-// errCopyOff is how a copy is refused when the project's setting
-// clipboard is off.
 var errCopyOff = errors.New("copying into the host's clipboard is off for this project (setting clipboard, vmchamp setup on the host)")
 
-// projectClipboard is bridge.Config.Clipboard for p: clip's command,
-// unless p's settings turn copying off (clipboard=no), and quiet for
-// clipboard=quiet (no notification); read anew at each copy so that a
-// change applies at once. Settings that do not read refuse it too.
+// projectClipboard is bridge.Config.Clipboard for p. Settings are read at
+// each copy so changes apply at once; unreadable settings refuse the copy.
 func projectClipboard(p *project.Project, clip func() ([]string, error)) (argv []string, quiet bool, err error) {
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -493,14 +479,26 @@ func projectClipboard(p *project.Project, clip func() ([]string, error)) (argv [
 	return argv, s != nil && s.Clipboard == settings.ClipboardQuiet, err
 }
 
-// bootIDFile is where Linux has the id of the boot it runs.
+// projectNotify is bridge.Config.NotifyOn for p: whether the setting
+// notify lets the machine's notices through. Read at each notice, so
+// changes apply at once.
+func projectNotify(p *project.Project) (bool, error) {
+	path, err := p.SettingsFile()
+	if err != nil {
+		return false, err
+	}
+	s, err := settings.Load(path)
+	if err != nil {
+		return false, fmt.Errorf("the project's settings on the host do not read: %w", err)
+	}
+	return s == nil || !s.NoNotify, nil
+}
+
 const bootIDFile = "/proc/sys/kernel/random/boot_id"
 
-// machineBootID is bridge.Config.BootID for p's machine on b: the boot
-// id as root reads it (b.Exec: on vm over ssh with the root key, in a
-// container by the engine), which the machine's user cannot fake. A
-// container shares the host's kernel: its boot id never changes (a
-// container rebooted inside stops instead, rebootedStopped).
+// machineBootID reads the boot id as root (b.Exec), which the machine's user
+// cannot fake. A container's never changes (it shares the host's kernel); a
+// container rebooted inside stops instead (rebootedStopped).
 func machineBootID(ctx context.Context, b engine.Backend, p *project.Project) (string, error) {
 	var out, errOut engine.HeadBuffer // the machine's: may not end
 	if err := b.Exec(ctx, io.Discard, p.VM(), engine.ExecOptions{Command: []string{"cat", bootIDFile}, Stdout: &out, Stderr: &errOut}); err != nil {
@@ -512,10 +510,8 @@ func machineBootID(ctx context.Context, b engine.Backend, p *project.Project) (s
 	return strings.TrimSpace(out.String()), nil
 }
 
-// forwardClaim is bridge.Config.Claim: a claim of the port in netd's
-// registry (netd.Ports, engine.PortsDir), the one that keeps the ssh
-// forwards out of the host alias' reach. Without the registry's dir,
-// nil: no claims (said in the log).
+// forwardClaim claims ports in netd's registry (netd.Ports), which keeps the
+// ssh forwards out of the host alias' reach. nil without the registry dir.
 func forwardClaim(say func(string, ...any)) func(int) (func(), error) {
 	dir, err := engine.PortsDir()
 	if err != nil {
@@ -526,11 +522,8 @@ func forwardClaim(say func(string, ...any)) func(int) (func(), error) {
 	return func(port int) (func(), error) { return ports.Claim(uint16(port)) }
 }
 
-// guestClock is bridge.Config.SetClock for p's machine m: a vm's runs
-// `vmchamp internal guest settime <the host's clock>` in it as root, over ssh
-// (b.Exec), which sets the guest's clock if it is off by more than
-// guest.ClockSlack. A container has the host's clock (no
-// Caps.OwnClock): nil.
+// guestClock is bridge.Config.SetClock: it runs `vmchamp internal guest
+// settime` as root in a vm. nil for containers, which share the host's clock.
 func guestClock(m *engine.Machine, b engine.Backend, p *project.Project) func(context.Context) (time.Duration, bool, error) {
 	if m == nil || !m.Caps().OwnClock {
 		return nil
@@ -548,9 +541,14 @@ func guestClock(m *engine.Machine, b engine.Backend, p *project.Project) func(co
 	}
 }
 
-// startAgain runs `vmchamp start` for p, detached like the bridge, its
-// output to the bridge log at logPath: it stops the emptied machine and
-// boots it (one back by itself it only sets up), and starts a new bridge.
+// startAgainArgs: no terminal, so --detach, and --no so that a reboot inside
+// never rebuilds or replaces the machine.
+func startAgainArgs(p *project.Project) []string {
+	return append([]string{"start", "--detach", "--no"}, projectArgs(p)...)
+}
+
+// startAgain runs a detached `vmchamp start` for p with output to the bridge
+// log; that start also starts a new bridge.
 func startAgain(p *project.Project, logPath string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -566,7 +564,7 @@ func startAgain(p *project.Project, logPath string) error {
 		return err
 	}
 	defer null.Close()
-	cmd := exec.Command(exe, append([]string{"start"}, projectArgs(p)...)...)
+	cmd := exec.Command(exe, startAgainArgs(p)...)
 	cmd.Dir = cmp.Or(p.Dir, "/")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, logf.File(), logf.File()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -576,11 +574,10 @@ func startAgain(p *project.Project, logPath string) error {
 	return cmd.Process.Release()
 }
 
-// bridgeSSH is the argv of the management ssh to alias: only vmchamp's
-// entry conf, no terminal, no agent, no X11, never a question, and it gives
-// start on a machine that no longer answers, nor hangs in the handshake
-// with one that went away (a reboot). It runs vmchamp-open --serve, a
-// fixed command line (bridge.Run adds the boot id to later sessions).
+// bridgeSSH is the argv of the management ssh: no terminal, agent or X11,
+// never a question, and keepalives so it neither hangs on a machine that went
+// away nor in the handshake. The remote command is fixed (bridge.Run adds the
+// boot id to later sessions).
 func bridgeSSH(ssh, conf, alias string) []string {
 	return []string{
 		ssh, "-F", conf, "-T", "-a", "-x",
@@ -593,17 +590,23 @@ func bridgeSSH(ssh, conf, alias string) []string {
 	}
 }
 
-// fetchSSH is the argv of the ssh that reads what vmchamp-copy id wants
-// copied: as bridgeSSH, running vmchamp-open --copied id (bridge.Config.Fetch;
-// the id is digits only, Parse checked it).
+// fetchSSH is the ssh that reads what vmchamp-copy wants copied (the id is
+// digits only, Parse checked it).
 func fetchSSH(ssh, conf, alias, id string) []string {
 	argv := bridgeSSH(ssh, conf, alias)
 	return append(argv[:len(argv)-1], "--copied", id)
 }
 
-// forwardSSH is the argv of the ssh of one vmchamp-forward: as bridgeSSH,
-// but no command (-N), only the forward spec (bridge.Config.Forward). It
-// fails at once if it cannot listen.
+// secretPutSSH is the ssh that puts what vmchamp-secret id waits for into
+// the machine: its stdin, never its argv (the id is digits only, Parse
+// checked it).
+func secretPutSSH(ssh, conf, alias, id string) []string {
+	argv := bridgeSSH(ssh, conf, alias)
+	return append(argv[:len(argv)-1], "--secret-put", id)
+}
+
+// forwardSSH is the ssh of one vmchamp-forward; it fails at once if it
+// cannot listen.
 func forwardSSH(ssh, conf, alias, spec string) []string {
 	return []string{
 		ssh, "-F", conf, "-N", "-T", "-a", "-x",
@@ -616,14 +619,12 @@ func forwardSSH(ssh, conf, alias, spec string) []string {
 	}
 }
 
-// sshAliveTimeout bounds sshAlive: the bridge asks it several times a
-// second while the machine (re)boots, and its sshd answers in far less
-// once up.
+// sshAliveTimeout is short: the bridge asks several times a second while the
+// machine boots, and a booted sshd answers far faster.
 const sshAliveTimeout = 2 * time.Second
 
-// sshAlive tells whether the sshd of the machine find returns answers
-// with its banner (engine.SSHUp). The machine is looked up anew each
-// time: one started again has a new port.
+// sshAlive looks the machine up anew each time: one started again has a new
+// port.
 func sshAlive(ctx context.Context, find func(context.Context) (*engine.Machine, error)) bool {
 	ctx, cancel := context.WithTimeout(ctx, sshAliveTimeout)
 	defer cancel()
@@ -634,44 +635,31 @@ func sshAlive(ctx context.Context, find func(context.Context) (*engine.Machine, 
 	return engine.SSHUp(ctx, m, sshAliveTimeout) == nil
 }
 
-// openBridgeLog opens the bridge log at path for appending, only for the
-// user, rotating at maxBridgeLog (bridge.LogFile).
 func openBridgeLog(path string) (*bridge.LogFile, error) {
 	return bridge.OpenLog(path, maxBridgeLog)
 }
 
-// ensureBridge starts the bridge of p's machine in the background unless
-// one serves it, without a word, editor or not: it finds the editor for
-// each vmchamp-open, which says what is missing. booted: this start
-// booted or made the machine (see startBridge). A failure is only a
-// warning on t's line: the terminal works without vmchamp-open.
+// ensureBridge starts p's bridge unless one serves it. A failure is only a
+// warning: the terminal works without vmchamp-open.
 func ensureBridge(t *ui.Task, p *project.Project, booted bool) {
-	// Its own phase: its wait (up to bridgeReady) is not the check's
-	// before it.
+	// A phase of its own: its wait is not the previous check's.
 	t.Phase("starting the bridge")
 	if _, err := startBridge(p, booted); err != nil {
 		t.Warn("bridge not started: %v", err)
 	}
 }
 
-// bridgeReady is how long startBridge waits for the bridge to be ready:
-// one ssh to a machine that answers already.
 var bridgeReady = 20 * time.Second
 
-// bridgeTakeover is how long startBridge waits for a bridge that runs
-// already to be ready, before it stops it and starts a new one: one that
-// serves is ready at once, one that is not may wait for minutes (a
-// backoff, a machine that did not answer) or hang.
+// bridgeTakeover is how long startBridge waits for a running bridge to be
+// ready before replacing it: a serving one is ready at once, others may be
+// in a backoff for minutes or hang.
 var bridgeTakeover = 4 * time.Second
 
-// startBridge starts `vmchamp internal bridge` for p, detached: its own session,
-// in p.Dir, stdin /dev/null, its output to the bridge log, and waits until
-// it is ready (bridgeReady): else vmchamp-open says "no bridge" just after
-// start returned. A bridge that runs already is kept if it is ready (in
-// bridgeTakeover), else it is stopped and a new one started; booted (the
-// machine was booted or made since that bridge started: start holds the
-// machine lock) it serves a machine that is gone, and is stopped at once.
-// started is false if one ran and is kept.
+// startBridge starts a detached bridge for p and waits until it is ready,
+// else vmchamp-open says "no bridge" right after start returns. A running
+// bridge is kept if it gets ready within bridgeTakeover, unless booted (it
+// then serves a machine that is gone). started is false if one is kept.
 func startBridge(p *project.Project, booted bool) (started bool, err error) {
 	lockPath, err := p.BridgeLockFile()
 	if err != nil {
@@ -708,8 +696,7 @@ func startBridge(p *project.Project, booted bool) (started bool, err error) {
 	return true, waitBridge(lockPath, logPath, exited)
 }
 
-// bridgeNote adds a line to the bridge log at logPath, as the bridge's own
-// (with a time); failing to is no error.
+// bridgeNote appends a timestamped line to the bridge log; errors are ignored.
 func bridgeNote(logPath, f string, a ...any) {
 	logf, err := openBridgeLog(logPath)
 	if err != nil {
@@ -726,10 +713,9 @@ func waitBridge(lockPath, logPath string, exited <-chan struct{}) error {
 	return nil
 }
 
-// spawnBridgeProc is spawnBridge; tests start another process.
+// spawnBridgeProc is a seam for tests.
 var spawnBridgeProc = spawnBridge
 
-// spawnBridge starts the bridge process; exited closes once it ended.
 func spawnBridge(p *project.Project, logPath string) (exited <-chan struct{}, err error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -758,9 +744,8 @@ func spawnBridge(p *project.Project, logPath string) (exited <-chan struct{}, er
 	return done, nil
 }
 
-// stopBridge ends the bridge of p's machine, before the machine goes. A
-// failure is only a warning: the bridge ends by itself once the machine
-// no longer answers.
+// stopBridge ends p's bridge. A failure is only a warning: the bridge ends
+// by itself once the machine no longer answers.
 func stopBridge(t *ui.Task, p *project.Project) {
 	lockPath, err := p.BridgeLockFile()
 	if err == nil {
@@ -771,12 +756,9 @@ func stopBridge(t *ui.Task, p *project.Project) {
 	}
 }
 
-// removeCacheFiles removes p's files in the cache dir (rm), after
-// stopBridge: the bridge's lock and log (both files), the build log
-// and the machine lock, else they are leftovers of a project
-// that is gone. A lock still held stays (engine.RemoveLock), and with
-// the bridge's its log: a bridge that did not stop would go on holding a
-// lock no new one sees. Failures are warnings.
+// removeCacheFiles removes p's lock and log files from the cache dir (rm).
+// A lock still held stays, and with the bridge's lock also its log: a bridge
+// that did not stop would hold a lock no new one sees. Failures are warnings.
 func removeCacheFiles(t *ui.Task, p *project.Project) {
 	bridgeHeld := false
 	for _, l := range []struct {
@@ -815,9 +797,7 @@ func removeCacheFiles(t *ui.Task, p *project.Project) {
 	}
 }
 
-// forwardsText is the forwards of p's machine for status, as its bridge
-// recorded them (bridge.SetForwards): "http://NAME.localhost:H → P, …";
-// "" for none, or no bridge.
+// forwardsText is the forwards p's bridge recorded, for status; "" for none.
 func forwardsText(p *project.Project) string {
 	lockPath, err := p.BridgeLockFile()
 	if err != nil {

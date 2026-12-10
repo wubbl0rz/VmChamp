@@ -81,10 +81,8 @@ func TestForwardSSH(t *testing.T) {
 	}
 }
 
-// A change saved by the filter view counts for a running machine's
-// netd at once (it reads the file by egress.File, as `vmchamp internal
-// netd --rules`): a flow right after it, and one right after taking it
-// out again, see the new rules.
+// A change saved by the filter view reaches a running machine's netd at
+// once: a flow right after saving, and right after undoing, sees the new rules.
 func TestSavedRulesLive(t *testing.T) {
 	p := isolatedProject(t)
 	path, err := p.SafeRulesFile()
@@ -191,8 +189,7 @@ func TestOpenBridgeLog(t *testing.T) {
 	}
 }
 
-// The bridge process's stdout and stderr follow its log as it rotates:
-// what it prints after a rotation lands in the new file.
+// The bridge's stdout and stderr follow its log across a rotation.
 func TestBridgeLogStdio(t *testing.T) {
 	if os.Getenv("BRIDGE_LOG_CHILD") != "" {
 		f, err := openBridgeLog(os.Getenv("BRIDGE_LOG_CHILD"))
@@ -236,7 +233,6 @@ func TestBridgeLogStdio(t *testing.T) {
 	}
 }
 
-// shutBackend is a machine for shutDown: running until stopped.
 type shutBackend struct {
 	fakeBase
 	running bool
@@ -257,8 +253,8 @@ func (f *shutBackend) Stop(context.Context, io.Writer, string) error {
 	return nil
 }
 
-// shutDown: a stopped machine (no container rebooted inside) or one
-// running again is left alone, never stopped.
+// shutDown leaves a stopped machine (no reboot inside) or one running again
+// alone, never stopping it.
 func TestShutDown(t *testing.T) {
 	p := isolatedProject(t)
 	for _, tc := range []struct {
@@ -283,10 +279,9 @@ func TestShutDown(t *testing.T) {
 	}
 }
 
-// slowEngine is a container engine for shutDown that answers from a
-// script, one entry per ask (the last one repeats): "timeout" waits
-// for the ask's deadline, "err" fails at once, else VM's state or
-// RebootedStopped's "true"/"false".
+// slowEngine answers shutDown from a script, one entry per call (the last
+// repeats): "timeout" waits for the deadline, "err" fails at once, else
+// the state or RebootedStopped's "true"/"false".
 type slowEngine struct {
 	fakeBase
 	states, rebooted []string
@@ -324,11 +319,9 @@ func (f *slowEngine) RebootedStopped(ctx context.Context, _ string) (bool, error
 	return s == "true", err
 }
 
-// A container whose engine times out or fails is not taken for stopped
-// or running: shutDown asks again, with backoff, and acts on the answer,
-// whichever comes first; one still running (stopping to reboot) is
-// watched until it stops. Only a state not known for engineWait, or one
-// that runs on for settleWait, is left alone.
+// An engine that times out or fails is not taken as stopped or running:
+// shutDown retries with backoff, watches a machine still stopping to
+// reboot, and gives up only after engineWait unknown or settleWait running.
 func TestShutDownSlowEngine(t *testing.T) {
 	defer func(a, b, c, d, e, f time.Duration) {
 		engineWait, engineRetryMin, engineRetryMax, engineAskTimeout, settleWait, settlePoll = a, b, c, d, e, f
@@ -346,8 +339,8 @@ func TestShutDownSlowEngine(t *testing.T) {
 			true, []string{"asking for the machine's state: context deadline exceeded: asking again", "asked again for the machine's state", "asked again for whether the machine rebooted", "starting it again"}},
 		{"errs, then stopped not to reboot", []string{"err", "stopped"}, []string{"err", "false"},
 			false, []string{"asking for the machine's state: engine: broken pipe", "machine stopped or gone"}},
-		// The race seen: Run ended while the container was still in its
-		// shutdown for the reboot.
+		// The race seen: Run ended while the container was still shutting
+		// down for the reboot.
 		{"still stopping, then stopped to reboot", []string{"running", "timeout", "running", "stopping", "stopped"}, []string{"true"},
 			true, []string{"machine still runs: watching it", "asked again", "starting it again"}},
 		{"runs on", []string{"running"}, []string{"true"},
@@ -384,9 +377,8 @@ func TestShutDownSlowEngine(t *testing.T) {
 	}
 }
 
-// holdBridgeLock is the test binary as a bridge that holds the lock at
-// path (and is ready, if ready) without serving: it says "locked" and
-// sleeps until killed.
+// holdBridgeLock runs the test binary as a bridge that holds the lock (and
+// is ready, if ready) without serving, until killed.
 func holdBridgeLock(path string, ready bool) {
 	release, ok, err := bridge.Lock(path)
 	if err != nil || !ok {
@@ -405,9 +397,8 @@ func holdBridgeLock(path string, ready bool) {
 	os.Exit(0)
 }
 
-// startHolder starts holdBridgeLock for p, in a session of its own as
-// spawnBridge would, and waits until it holds the lock; exited closes
-// once it ended.
+// startHolder starts holdBridgeLock in its own session, as spawnBridge
+// would, and waits until it holds the lock; exited closes when it ends.
 func startHolder(t *testing.T, p *project.Project, ready bool) (cmd *exec.Cmd, exited chan struct{}) {
 	t.Helper()
 	lockPath, err := p.BridgeLockFile()
@@ -437,9 +428,8 @@ func startHolder(t *testing.T, p *project.Project, ready bool) (cmd *exec.Cmd, e
 	return cmd, exited
 }
 
-// startBridge keeps a bridge that is ready, unless the machine was booted
-// since; one not ready in bridgeTakeover (hung, stopped, waiting) it
-// stops, and starts a new one, logging why, instead of waiting for it.
+// startBridge keeps a ready bridge unless the machine booted since; one not
+// ready within bridgeTakeover is stopped and replaced, with the reason logged.
 func TestStartBridgeTakeover(t *testing.T) {
 	defer func(r, o time.Duration) { bridgeReady, bridgeTakeover = r, o }(bridgeReady, bridgeTakeover)
 	bridgeReady, bridgeTakeover = 5*time.Second, 100*time.Millisecond
@@ -557,7 +547,7 @@ func TestRunBridgeLockHeld(t *testing.T) {
 	p := isolatedProject(t)
 	old, _ := startHolder(t, p, true)
 	start := time.Now()
-	_, stderr, code := runMain(t, "internal", "bridge", p.Dir)
+	_, stderr, code := runMain(t, "internal", "bridge", "-m", p.Dir)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -572,13 +562,12 @@ func TestRunBridgeLockHeld(t *testing.T) {
 	}
 }
 
-// rebootBackend is a container that stopped as it rebooted inside.
 type rebootBackend struct{ shutBackend }
 
 func (*rebootBackend) RebootedStopped(context.Context, string) (bool, error) { return true, nil }
 
 // The bridge waits for the machine lock only briefly: a start holding it
-// (which may wait for this very bridge) wins, and the bridge goes on.
+// (possibly waiting on this very bridge) wins.
 func TestRebootedStoppedLockBusy(t *testing.T) {
 	defer func(d time.Duration) { machineLockWait = d }(machineLockWait)
 	machineLockWait = 200 * time.Millisecond
@@ -607,8 +596,7 @@ func TestRebootedStoppedLockBusy(t *testing.T) {
 	}
 }
 
-// waitStopped waits until pid is in state T (a SIGSTOP takes a moment to
-// land, longer on a busy host).
+// waitStopped waits until pid is in state T (SIGSTOP lands with a delay).
 func waitStopped(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -622,8 +610,7 @@ func waitStopped(t *testing.T, pid int) {
 	t.Fatalf("pid %d not stopped", pid)
 }
 
-// A machine that reports reboots one after another gets a start at most
-// once a restartGap: a bridge younger than that waits; a stop ends the
+// Reboot reports get a start at most once per restartGap; a stop ends the
 // wait without a start.
 func TestWaitRestart(t *testing.T) {
 	if restartGap != 10*time.Second {
@@ -656,9 +643,8 @@ func TestWaitRestart(t *testing.T) {
 	}
 }
 
-// rm after a bridge that did not stop: its lock (and log) stay, so a
-// new bridge finds it held, and the machine lock another run holds
-// stays; free ones go.
+// rm after a bridge that did not stop: held locks (and the log) stay so a
+// new bridge sees them held; free ones go.
 func TestRemoveCacheFilesHeld(t *testing.T) {
 	p := isolatedProject(t)
 	lock, _ := p.BridgeLockFile()
@@ -698,8 +684,8 @@ func TestRemoveCacheFilesHeld(t *testing.T) {
 	}
 }
 
-// A lock file removed while a run waited for it: the run locks the one
-// at the path, not the removed one, so a later run waits for it.
+// A lock file removed while a run waits: the run must lock the file now at
+// the path, so a later run waits for it.
 func TestRemoveLockWhileWaiting(t *testing.T) {
 	p := isolatedProject(t)
 	mlock, _ := p.MachineLockFile()

@@ -7,8 +7,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
 
-// status shows the digest a base was built from with --verbose, and a
-// base of a stale local image always.
+// status shows a base's source digest with --verbose, and always for a
+// stale local image.
 func TestFromText(t *testing.T) {
 	const from = "docker.io/library/debian@sha256:8aa5"
 	if got := fromText(engine.Base{}, true); got != "" {

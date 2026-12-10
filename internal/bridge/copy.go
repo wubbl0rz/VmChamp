@@ -23,13 +23,12 @@ const CopyFetchWait, CopyClipWait = 6 * time.Second, 3 * time.Second
 
 var fetchWait, clipWait = CopyFetchWait, CopyClipWait
 
-// copy puts what request id of vmchamp-copy wants copied into the host's
-// clipboard: read by Config.Fetch, at most MaxCopy bytes of UTF-8
-// without control or format characters, blank letters and lone
-// combining marks (blank) or a carriage return outside \r\n (loneCR):
-// those are refused; the line ends at its end cut off (Trim). At most CopyBurst, then one every 1/CopyRate
-// seconds; each is told on the host's desktop (Config.Notify), unless
-// Config.Clipboard says quiet.
+// copy puts what vmchamp-copy request id wants copied into the host's
+// clipboard: read by Config.Fetch, at most MaxCopy bytes of UTF-8. Control
+// and format characters, blank letters, lone combining marks (blank) and a
+// carriage return outside \r\n (loneCR) are refused; trailing line ends
+// are cut (Trim). At most CopyBurst, then CopyRate a second; each is told
+// to the user (Config.Notice) unless Config.Clipboard says quiet.
 func (s *server) copy(id string) error {
 	if s.c.Fetch == nil || s.c.Clipboard == nil {
 		return errors.New("this vmchamp copies nothing")
@@ -95,8 +94,9 @@ func (s *server) copy(id string) error {
 		return fmt.Errorf("%s failed on the host (the bridge log there says why)", filepath.Base(clip[0]))
 	}
 	s.log.requestf("copy request %s: %d bytes into the clipboard with %s", id, len(b), clip[0])
-	if s.c.Notify != nil && !quiet {
-		// Host-made words only, nothing of the machine's text.
+	if s.c.Notice != nil && !quiet {
+		// Host-made words only, nothing of the machine's text. Shown
+		// after the answer (Run's clipNotes): the copy is done.
 		lines := lineCount(b)
 		n := func(k int, one, more string) string {
 			if k == 1 {
@@ -104,7 +104,12 @@ func (s *server) copy(id string) error {
 			}
 			return fmt.Sprintf("%d %s", k, more)
 		}
-		s.c.Notify(s.c.Name+" set the clipboard", fmt.Sprintf("%s, %s, by vmchamp-copy in the machine %s", n(len(b), "byte", "bytes"), n(lines, "line", "lines"), s.c.Name))
+		title, body := NoticeTitle(s.c.Name, ""), fmt.Sprintf("set the clipboard: %s, %s (vmchamp-copy)", n(len(b), "byte", "bytes"), n(lines, "line", "lines"))
+		select {
+		case s.clipNotes <- [2]string{title, body}:
+		default:
+			s.log.requestf("copy request %s: no notice, %d wait to be shown", id, clipNotesQueue)
+		}
 	}
 	return nil
 }
@@ -125,14 +130,19 @@ const CopyBurst, CopyRate = 3, 0.2
 // and they change no order.
 func format(b []byte) (rune, int) {
 	for i, r := range string(b) {
-		if r == 0x200C || r == 0x200D {
-			continue
-		}
-		if unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029 {
+		if isFormat(r) {
 			return r, i
 		}
 	}
 	return 0, -1
+}
+
+// isFormat tells whether r is one of format's invisible characters.
+func isFormat(r rune) bool {
+	if r == 0x200C || r == 0x200D {
+		return false
+	}
+	return unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029
 }
 
 // blankRunes are letters and marks outside Cf (format) that show as

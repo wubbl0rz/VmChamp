@@ -22,14 +22,333 @@ section after the version it tags).
   `VMCHAMP_KIND`** (debian ubuntu fedora rhel arch; apt dnf pacman; vm
   container) besides `VMCHAMP_USER`, `ID` and `VERSION_ID`. Features'
   layers are built anew once.
+- **`vmchamp mounts add DIR`** gives the project's machine more host
+  directories, such as a dotfiles repo or a directory of skills, beside
+  `/work` and its home; `--global` gives them to every machine (`mounts`
+  in vmchamp's config), `vmchamp mounts rm DIR...` takes them off and
+  `vmchamp mounts` lists them. They are live (the machine sees the host's
+  directory as it is) and read-only: the host refuses the writes (virtiofsd
+  serves a vm read-only, a container gets a read-only bind), root in the
+  machine cannot write either. `--rw` lets the machine write, after a
+  warning and a question (`--yes` without a terminal). Each lands under
+  `/vmchamp/host` at its host path (`~/dotfiles`:
+  `/vmchamp/host/home/you/dotfiles`). A directory with keys or tokens
+  warns and asks too, also when a symlink leads there: `/`, your home,
+  `~/.ssh`, `~/.gnupg`, `~/.minisign`, all of `~/.claude` or `~/.config`,
+  vmchamp's own directories. A rw directory may lie in a read-only one;
+  files and the project are refused. A vm takes a change at its next
+  start, a container is replaced then. `vmchamp setup` shows them and
+  takes `mounts=`, `vmchamp status` and `vmchamp-info` in the machine
+  list them, completion knows them. A missing directory makes start
+  fail, naming it.
+
+- **`vmchamp logs` of several machines**: `-m` more than once, or
+  **`--all`** for every machine. `vmchamp logs -f -m web -m api` interleaves
+  their lines, each after the machine's name in its own colour (plain with
+  `NO_COLOR`), then the log's name; it ends when the last of them is
+  removed. `vmchamp logs -f --all` follows every machine, stopped ones too,
+  and those made later, until Ctrl+C. Without `-f` they come one after
+  another, each under a heading; `--path` lists all their paths. `--raw`
+  takes one machine. Completion offers `-m` again for logs, without the
+  names already given, and `--all`.
+- **`vmchamp-secret NAME`** in a machine reads a host file, such as a
+  token, only once you say yes: `GITHUB_TOKEN=$(vmchamp-secret gh-token) gh
+  release create v1`. You list the files per project by name with
+  **`vmchamp secret add NAME PATH --comment TEXT`** (`rm` takes one off,
+  `vmchamp secret` lists them and what is allowed now). The host asks in a
+  desktop notice with four buttons (once, 10 min, until the machine stops,
+  deny) and in **`vmchamp secret pending`** at a terminal, which shows all
+  open requests newest first; the first answer counts, none in 2 minutes is
+  a no. The machine names only the name, never a path; files in a project
+  dir, a machine's home or vmchamp's dirs, or reached through a symlink
+  there, are refused, as are files not your own or over 64 KiB. Each read is
+  in the bridge log, never its content; a read under an allowance shows a
+  notice. Tab completes the names with their comments in bash, zsh and fish
+  in the machine; `vmchamp unattended status` has a `secrets` field. The
+  guide's page `secret` says what it guards and what not. Machines are
+  replaced at the next start (machine revision 12).
+- **`vmchamp start --no`** and **`vmchamp scratch --no`** answer no to each
+  question: the machine stays as it is (an old base, a newer base, an
+  outdated machine), and start prints the command that would change it.
+  Also without a terminal; `--yes` with `--no` is an error.
+- The shell completion of **`vmchamp setup memory=`** and **`disk=`**
+  offers sizes (CPUs 1, 2, 4, 6, 8, 12, … up to this host's, memory up
+  to the most this host allows, disks from 50G to 250G); `cpus=`, `memory=` and `disk=` offer the saved value first.
+- **.deb and .rpm packages**: each release has `vmchamp_X.Y.Z_amd64.deb`
+  (Debian 12 and newer, Ubuntu) and `vmchamp-X.Y.Z-1.x86_64.rpm` (Fedora,
+  RHEL and AlmaLinux 9 and 10), in its `SHA256SUMS`: the binary in
+  `/usr/bin`, the bash, zsh and fish completions, the licence files; Docker
+  or Podman suggested. An apt and a dnf repository on GitHub Pages carry
+  the newest three, signed with a key of their own; the install steps are
+  in the README. `vmchamp self upgrade` leaves a vmchamp from these packages
+  alone and names the apt or dnf command that updates it.
+- **`vmchamp completion --path FILE`** prints a script that runs the
+  vmchamp at `FILE` (absolute) instead of the one printing it; the .deb
+  and .rpm completions run `/usr/bin/vmchamp`, not the build path.
+- **Man pages** in the .deb, the .rpm and the AUR package: `man vmchamp`,
+  `man vmchamp-COMMAND` for each command (its subcommands are sections
+  of it, as in `man vmchamp-self`) and `man vmchamp-environment`. They
+  are the guide's pages, written by the binary itself, so they match the
+  installed vmchamp.
+- **`vmchamp-notify`** in a machine shows a short notice to you:
+  `vmchamp-notify build done`, or from an agent's hook
+  (`vmchamp-notify --title claude 'needs input'`; the machine skill has
+  the hook snippets). It goes to your desktop's notification server
+  (D-Bus), else as OSC 777 to the terminal of your ssh login to the host
+  that you used last (past tmux or herdr on the host), else to your ssh
+  login terminal in the machine. The title is always `vmchamp · NAME`;
+  the text is plain, at most 200 characters; 5 at once, then one every
+  5 s. It always exits 0 once handed over (safe in hooks); `--test`
+  prints the way it went. `vmchamp-notify -` reads the text from stdin
+  (`make 2>&1 | tail -1 | vmchamp-notify -`): the first 4 KiB, what comes
+  in 5 s, lines joined; empty stdin shows nothing. The new setting **`notify = no`**
+  (`vmchamp setup notify=no`) turns a machine's notices off, at once.
+  The notice of `vmchamp-copy` takes the same way now, so it also
+  reaches you over ssh; `notify-send` is no longer used. Machines are
+  replaced once at their next start (asked); /work and the home stay.
+- **A warning about `.git` entries a machine could have planted.** Without
+  the setting `clone` the machine can write the project's `.git`, and your
+  own git on the host runs hooks and programs its config names. `vmchamp
+  start` (before the session), `vmchamp stop` and turning `clone` on now
+  scan `.git` (config, config.worktree, included files, submodules, hooks
+  but `*.sample`, `info/attributes`) and warn of entries that are new or
+  changed since the last scan: file, key and the start of the value. The
+  first scan lists all it finds, once. While the machine runs, its host
+  helper watches `.git` (inotify, and a rescan every 30 s) and shows a
+  desktop notice at once, at most one per 10 s, with a line in its log;
+  what no notice told yet (still waiting at stop, or no desktop to show
+  it) is said by stop, and start checks before the helper starts.
+  `vmchamp unattended status` has the field `git_risky`.
+
+### Changed
+
+- **`vmchamp logs --builder`** shows the builder's network helper log too,
+  **`--bootstrap`** the bootstrap's; `--builder-net` and `--bootstrap-net`
+  are gone.
+- **The machine goes with `-m NAME|DIR`** (`--machine`): every command that
+  works on a machine (start, scratch, stop, pull, rm, move, status, logs,
+  setup, features add/rm, network, filter, secret, fork and the unattended
+  ones) takes it only so, anywhere among the options; without it, the
+  current directory's project. `rm` takes `-m` more than once. Other words
+  never name the machine: `vmchamp start app` is refused with
+  `app: the machine goes with -m: vmchamp start -m app`. So a machine may
+  be named like a subcommand or network mode, and `setup` takes a directory
+  with `=`. Tab completes machine names (with their state) and directories
+  after `-m` in bash, zsh and fish.
+- `vmchamp rm` asks in one line: `Remove app (running: sessions end, home
+  too)?`, `Remove scratch tmp-k3x9 (stopped, nothing stays)?`, another
+  directory's project with its directory (`~` for your home); without a
+  kept home it says `only /work stays`. `rm --all` and `--leftovers` ask
+  `Remove these 3 (homes too)?`. Afterwards it says what it freed:
+  `removed scratch-5826 (1.4 GiB), home (12.0 MiB), unused vm base disk
+  (536 MiB)`.
+- **The `vmchamp setup` form**: a grey note beside each value says what it
+  means (`medium` · 4 CPUs, 8 GiB, `closed` · no network at all) and
+  follows ←→; the details are in `guide/setup.md`. Below the settings are
+  buttons, `[ Save and start ]` `[ Save ]` without a machine or with a stopped one,
+  `[ Save and restart ]` `[ Save ]` where new sizes need a restart, else
+  `[ Save ]`: ↓ (or Tab) reaches them, ←→ choose, Enter presses; no
+  question follows the save any more. Enter on a setting goes to the next
+  one, on advanced or features it opens them. Only the name is typed (the
+  key line says "type a value", highlighted); every other setting changes
+  with ←→ and space only, values off the steps (`cpus=6`) and the whole
+  features list are `vmchamp setup KEY=VALUE`. The line below the buttons
+  stays blank unless it says why a setting is locked, what was wrong with
+  the typed name, or, while typing it, what it takes; the form never
+  jumps. Arrows show only where a value can go. Esc cancels the form
+  ("cancelled, nothing saved", exit code 130 as Ctrl+C); after the save
+  setup names the saved file. The first `vmchamp start` or `scratch`
+  without settings shows the form with `[ Save and start ]` `[ Save ]`;
+  Save ends there without starting (exit code 0). The notes' column stays
+  put while values change. `features …` and `advanced …` (the … marks a
+  list of their own) open with Enter only; the key line says "space
+  toggles" on a yes/no. In the features list ←→ switch a feature. ←→
+  on a locked feature shows why it is locked. A narrow terminal
+  gets a short key line. A too small disk names the range (10 to 2048 GiB),
+  and an unknown `setup KEY=VALUE` lists the keys in lines.
+- Built with Go 1.27.5: its security fixes for the `net/http` client
+  behind an https proxy (`self upgrade`) and for `encoding/json` reach
+  vmchamp.
+- **The release ships the Go modules' licence texts**: `THIRD-PARTY-GO.txt`
+  (next to the binary, in `SHA256SUMS` and in the sources tarball) has the
+  licence texts and NOTICE files of the Go standard library and of every
+  Go module linked into vmchamp; THIRD-PARTY.md lists these modules with
+  version and licence, where the MPL-2.0 source of filepath-securejoin is,
+  and the embedded Podman seccomp profile (Apache-2.0).
+- Container machines block the kernel crypto socket `AF_ALG`, as Docker
+  does: on a host kernel without the fix for CVE-2026-31431 ("Copy
+  Fail") it lets anything in the machine write the page cache of files it
+  can read. Container machines are rebuilt once at their next start (asked);
+  /work and the home stay.
+- `vmchamp-forward --help` in a machine names the service of each kept
+  port (`5432  PostgreSQL`, `11434 Ollama`, …), in two columns. New
+  machines get it; existing ones keep the bare list until rebuilt.
+- The skills (`vmchamp skill`, and in new machines `vmchamp-machine`)
+  point to the filter view first when a rule is needed: `vmchamp filter`,
+  select what was blocked, Enter allows it; the exact rule follows.
+- The skills checked against this week's commands: `vmchamp skill` lists
+  the setup key `notify`, `vmchamp-notify`, `self upgrade` (`--check`
+  only reads; packaged installs update through apt, dnf or the AUR),
+  `self uninstall` and `self repair` as the user's, the filters of
+  `unattended blocked` and `made_by_newer`; `vmchamp-machine` (new and
+  rebuilt machines) names `AF_ALG` among a container machine's limits,
+  what a reboot inside does, and `@docker-ce` for Docker's packages.
+- vim in machines writes no swap files and keeps the undo history across
+  sessions in the home (`~/.vim/undo`); the backup while writing goes to
+  `~/.vim/backup`, not next to the files in /work. vmchamp's vim settings
+  (these, vim's `defaults.vim`, no mouse) are a system file now
+  (`/etc/vim/vimrc.local` on Debian and Ubuntu, `/etc/vimrc.local` on
+  Fedora and AlmaLinux 9 and 10, a vim plugin on AlmaLinux 8, beside
+  `archlinux.vim` on Arch and CachyOS) instead of a `~/.vimrc` for new
+  homes; a `~/.vimrc` can still change each. New and rebuilt machines
+  get it.
+- `vmchamp self upgrade` on Arch names the right update: for the AUR
+  package vmchamp-bin your AUR helper (`yay -Syu`, `paru -Syu`) or
+  `makepkg -si`, for a repository package
+  `sudo pacman -Syu` (it said "update it with pacman").
+
+### Fixed
+
+- **A vm's failed feature install no longer prints the whole install
+  script**: the error says how it exited, with the last lines of output.
+- **A second `-m`** to a command that takes one machine is an error
+  (`-m given twice: start takes one machine`); the last one used to win
+  silently.
+- A new git hook or config a running machine writes is no longer taken
+  as told when the bridge's notice did not reach you (over the rate
+  limit): the next start or stop warns of it.
+- A popup in the filter view (the mode picker, its result, the save
+  question) no longer lies with its edge on a line of the view's frame:
+  it stays centred and gets an empty line or two above its keys.
+- Tab on a path (`vmchamp secret add NAME ~/.ssh/id…`, `setup ~/…`, `move
+  NAME ~/…`) is left to the shell: zsh no longer inserts `\~`, and names
+  with spaces are quoted in bash and fish.
+- A reboot inside a machine starts it again (broken in 0.1.0-beta.1: the
+  start after the reboot was refused for want of a terminal, so a vm lost
+  vmchamp-copy, -open, -forward and its port forwards until the next
+  `vmchamp start`, and a container stayed off). It runs `start --detach
+  --no` now: a reboot never rebuilds nor replaces the machine.
+- Security: the host's git (`clone`, `pull`) no longer runs a program a
+  machine planted in a project's repo while it was mounted: `status` no
+  longer looks into submodules (whose own config could set a clean
+  filter), `push` signs no push certificate (`push.gpgSign` with
+  `gpg.program` in the repo's config) and neither `push` nor `fetch` goes
+  into submodules.
+- A suggested network rule (`vmchamp filter add`, `filter blocked`) is
+  never a pattern (`*`, `*.com`) made from a name the machine sent.
+- The ssh entry refuses a ProxyCommand with a control character (a
+  newline in vmchamp's path, an `XDG_*` dir or the engine's host) instead
+  of writing options of its own into `~/.ssh/vmchamp/`.
+- `vmchamp fork` prints the target's notes, errors and directory without
+  terminal escapes or control characters (C1 ones too, in every error
+  line), and either end refuses an endless first line from the other.
+
+### Internal
+
+- Fuzz tests of what the machine or the outside sends: the bridge's
+  requests, notices and copies, the terminal filter for a machine's
+  output, settings and config files, feature files, fork streams, the
+  release's signature, `SHA256SUMS` and version, the ssh entry, layer
+  build output, man pages.
+
+- The GitHub Pages site is only the apt and dnf repos (deb/, rpm/,
+  `vmchamp.asc`): no index.html, vmchamp.sources or vmchamp.repo; the
+  install test runs the README's steps, a test compares them (comment
+  and blank lines outside the here-document aside).
+- An AUR install test (`TestAurInstall`): the PKGBUILD aur.sh writes,
+  built with makepkg and installed by pacman in the release's Arch
+  image, namcap checked, upgraded to a newer release.
+- `tools/release.sh` prints every step with a key or login for the
+  maintainer's own machine: minisign, `git push`, `gh release create`
+  (the files fetched with `scp -r` from the workvm) and the AUR push (its
+  two files by `scp`); no key, token or GitHub login on the workvm. With
+  the setting clone it names `vmchamp pull` and the tag to set.
+
+- The virtiofsd probe, cut short (Ctrl+C), reports the cancel instead of
+  what virtiofsd said meanwhile, and kills its whole session; this made
+  TestProbeVirtiofsdCancelled flaky under load (5 of 300 before, 0 after).
+- **AUR package** vmchamp-bin, replacing the old one (pkgver 0.1.0beta.2
+  for 0.1.0-beta.2): each release writes its PKGBUILD and .SRCINFO
+  (`build/release/vX/aur/`) and prints the commands to push them.
+  vmchamp-git is dropped: the AUR has vmchamp-bin only.
+- The e2e hardening test checks setuid with `stat`, so it passes on SELinux
+  hosts too (`ls -l` adds a `.` there); checked on Podman 6.2 on Fedora 45.
+- **Releases are built by one multi-stage Dockerfile**,
+  `tools/release/Dockerfile`, with the tag as the context (`git archive`):
+  the vmassets bundle (the recorded one; built only for a new record:
+  the qemu-static stages live there now, `tools/qemu-static/build.sh`
+  builds its target `qemu-static`), the sources tarball, the binary, the
+  .deb and .rpm (nfpm pinned by sha256 in the Dockerfile), SHA256SUMS
+  and the AUR files (`tools/aur.sh` in an archlinux stage, the sums from
+  the same build); every step without a download runs without network,
+  every download is checked (ADD --checksum, signed apt and apk, git
+  commits, Cargo.lock, go.sum, QEMU's signature). The workvm needs only
+  git, docker with buildx and curl: no nfpm, createrepo-c, rpm or
+  apt-utils there, no minisign anywhere. `tools/release.sh` prints the
+  minisign commands for your own machine (in the project folder, or over
+  ssh through `VMCHAMP_RELEASE_VIA`), waits for `SHA256SUMS.minisig2` and
+  checks it with vmchamp's own code (`tools/minisig`, internal/upgrade);
+  a bad one is moved aside. The apt and dnf repos (`tools/repo.sh
+  --fetch`, then `--sign`) are signed in a container without network
+  whose tmpfs alone gets the repo key, removed on every exit. Tests sign
+  with Go (`internal/minisign`). New flags: `--sig-wait`, `--no-repo`,
+  `--test`; gone: `--install-tools`, `--key-wait`, `--sources-only`.
+  Two builds of one tag give the same SHA256SUMS. QEMU's configure runs
+  without network (`--disable-download`; wheel and pip from Alpine, so
+  nothing comes from PyPI any more); a built bundle that differs from the
+  record shows the VERSIONS diff and how to record a new one.
+- **The apt and dnf repos are published by GitHub Actions**, no
+  gh-pages branch: `tools/repo.sh --pack vX` packs the signed site
+  reproducibly as the release asset `vmchamp-repo-vX.tar.gz` (in the
+  printed `gh release create`), and `.github/workflows/pages.yml` deploys
+  it to GitHub Pages when the release is published (or by hand for a
+  tag). Before that `tools/pages-check.sh`, from the tag's checkout,
+  vouches for every file: the packages against their releases'
+  SHA256SUMS (the release key, vmchamp's own `minisig`), the signed rpms
+  by the repo key and byte for byte the release's apart from the
+  signature header, InRelease, Release.gpg and repomd.xml.asc by the
+  committed repo key and the metadata through them, `vmchamp.asc` the
+  committed key; links, devices, unsafe names and any file without a rule fail it. The
+  workflow's actions are pinned by commit, its token reads only.
+- `tools/upkeep.sh --only release` (also in a full run) watches the
+  release Dockerfile's pins: Go, nfpm, the Debian and Arch images, the
+  `# syntax=` line; a newer one is NEW once 7 days old.
+
+## v0.1.0-beta.1 — 2026-12-08
+
+### New
+
+- **`vmchamp logs --console` on container machines**: the container's
+  output (what `docker logs` shows) through the engine's API, Docker's or
+  Podman's; in the overview, whole, with `-f` and `--raw`. It shows
+  systemd's boot status (`[  OK  ] Started …`, failed units): a container
+  now has a tty as its console. Containers of an earlier vmchamp are made
+  anew at the next start (after asking).
+- **Guide page of the environment variables** (guide/environment.md).
+- **`vmchamp start -d/--detach`** and **`vmchamp scratch -d/--detach`**
+  start the machine (building it if needed) and print the ready line, with
+  no ssh session; for scripts and agents. **`-y/--yes`** on start and
+  scratch answers yes to each question (replace an outdated machine,
+  rebuild an old or newer base).
+- **`vmchamp setup KEY=VALUE...`** sets settings without the form, also
+  without a terminal (`vmchamp setup cpus=4 memory=8G
+  features=docker,mise`): checked as the form checks them, applied as its
+  save is. `setup network=MODE` switches a running machine at once, as
+  `vmchamp network MODE` does. The shell completion offers `KEY=`, then
+  the key's values.
 - **`vmchamp move NAME NEWDIR`** moves a project's directory on this host
   and what vmchamp keeps of it by its path (settings, network rules, the
   home, logs), so a moved project keeps its home and name. A stopped
   machine is made anew at the next start (after asking), a running one is
-  refused. After a plain `mv`, `vmchamp start` in the new directory asks
-  whether to take over the project whose directory is gone and had the
-  same name (only with one such project and a terminal; else a hint
-  names `vmchamp move`).
+  refused. start never takes a project over on its own (no guessing from
+  directory names).
+- **`vmchamp move --relink [NAME]`**: after a plain `mv`, run in the new
+  directory, it takes over a project whose directory is gone: settings,
+  network rules, home, logs and name, as `vmchamp move` does. Without
+  NAME it lists those projects (name, backend, last start, old path) to
+  pick one; NAME also works without a terminal. `vmchamp move` without
+  arguments and `vmchamp self status` name it when projects lost their
+  directory; `move --relink <Tab>` completes their names.
 - **`vmchamp completion --install [shell]`** sets up the shell completion
   for your shell (`$SHELL`) or the one given: a small loader that runs
   `vmchamp completion <shell>` of the vmchamp in PATH, so an upgrade needs
@@ -69,9 +388,55 @@ section after the version it tags).
   instead of wrapping around.
 - **`vmchamp setup` says what each size gives**: the size row's help
   lists every size with its CPUs and memory on this host.
+- **`vmchamp features add` and `rm`** change a project's features without
+  setup: `vmchamp features add docker`, `vmchamp features rm myapp podman`
+  (a machine or directory first). They refuse what setup refuses (an
+  unknown feature, one that does not fit the backend or Linux, podman
+  beside docker on alma8); one there already, or not there, is only said.
+  The next start applies them. Completion offers add the features the
+  project has not yet and that fit, rm its own.
 
 ### Changed
 
+- **The help banner's cup** holds a 1 and runs orange to gold, the same cup as the machine's greeting.
+- **ssh aliases end in `.vmchamp`**: `ssh NAME.vmchamp` (was `ssh NAME`),
+  root's is `ssh root.NAME.vmchamp` (was `NAME.root`), the editors'
+  `open.NAME.vmchamp`, so a project never takes the name of a real host
+  in your ssh config or network. The old aliases are gone; the next
+  `vmchamp start` rewrites the entry and points a cloned project's git
+  remote `vmchamp` at `NAME.vmchamp:/work`. The hostname in the machine
+  stays NAME.
+- **Deleting your own feature is `vmchamp features delete NAME`** (was
+  `features rm`, which now takes features out of a project).
+- **No terminal, no silent defaults**: what a command does never depends
+  on whether there is a terminal any more, only how it looks. Where a
+  command would ask and there is none, it fails with an error that names
+  the flag answering it (`rm would ask: … · no terminal to answer: pass
+  --yes`), instead of picking an answer: plain `vmchamp start` and
+  `scratch` need `--detach` (they used to skip the session); start's
+  questions (an outdated stopped machine, a refused resize, an old or
+  newer base) need `--yes` (they used to keep the
+  machine and hint); `rm` of a home alone needs `--yes` (it kept the home
+  and removed the rest); `rm --all` and `rm --leftovers` take `--yes`
+  and fail without it where they would ask (they kept those);
+  `self repair` fails without `--yes` where it would ask (it kept
+  them); `filter blocked --clear` gets `--yes` and fails without it (it
+  cleared without asking); `setup` and a first start without settings
+  say `setup needs a terminal, or settings: vmchamp setup KEY=VALUE…`.
+  `-y` is short for `--yes` everywhere (`self repair`, `self uninstall`,
+  `filter` too).
+- **Settings files are TOML**: a project's settings are
+  `~/.config/vmchamp/projects/NAME-xxxxxxxx.toml` with real types
+  (`cpus = 4`, `nested = false`, `features = ["docker", "mise"]`), what
+  vmchamp records itself (`engine`, `engine_host`, `clone_id`) at the end
+  under `# managed by vmchamp`; vmchamp's own config is
+  `~/.config/vmchamp/config.toml`. Errors name the file, the line and the
+  key. Old `.conf` files and `~/.config/vmchamp/config` are not read: run
+  `vmchamp setup` again (and `vmchamp self config KEY=VALUE` for your
+  config).
+- **`vmchamp self config KEY=VALUE...`** replaces `self config KEY VALUE`
+  and sets several keys at once (none if one value is bad); `KEY` alone
+  still prints one. The completion offers `KEY=` and the values.
 - **The long help pages moved to the guide on GitHub**: `vmchamp help
   TOPIC` and its pager pages are gone. The reference (feature TOML keys,
   filter rule syntax, network modes, settings, JSON fields, file paths)
@@ -80,7 +445,7 @@ section after the version it tags).
   [Y]` now prints the same as `vmchamp X [Y] --help`; `vmchamp --help`
   links the guide. Every `--help` is shorter and uses one style: imperative
   descriptions, one-line options, UPPERCASE placeholders, 1–3 examples,
-  at most 24 lines. `filter add --help` shows the rule syntax. New feature
+  at most 20 lines. `filter add --help` shows the rule syntax. New feature
   files link guide/features.md.
 - **`vmchamp apparmor-profile` is gone**: where AppArmor blocks virtiofsd
   (Ubuntu 23.10 and later), `vmchamp start` and `vmchamp self status`
@@ -115,6 +480,20 @@ section after the version it tags).
   podman go together in one machine.
 - Help texts, setup texts, the AlmaLinux greeting and the `ls` / `network`
   output were reworded in places.
+- **The skill in every machine is `vmchamp-machine`** (was `vmchamp`, the
+  host skill's name too, which an agent in a machine with the feature
+  vmchamp could not tell apart): at
+  `/usr/share/vmchamp/skills/vmchamp-machine`, linked from
+  `~/.agents/skills/vmchamp-machine` and `~/.claude/skills/vmchamp-machine`.
+  Each skill says which side it is for and names the other. Both are up to
+  date: `start --detach`, never `--yes` unless you said so, `ssh
+  NAME.vmchamp`, `setup KEY=VALUE`, `features add`/`rm`, the TOML settings,
+  `self config KEY=VALUE`, `logs --console`, `scratch`, `pull`, the
+  experimental `move` and `fork`. In the machine, `vmchamp-info`, its help,
+  the feature install's errors and the skill name `vmchamp features add
+  NAME` for features, `vmchamp network MODE` for the mode, and
+  `vmchamp setup KEY=VALUE` for sudo, nested and clipboard, where they said
+  `vmchamp setup`.
 - **`vmchamp-info` has `kind` and `engine` instead of `backend`**: `kind`
   is `vm` or `container`, as in the settings; `engine` is `docker` or
   `podman` for a container (left out for a VM). The text output says
@@ -122,8 +501,19 @@ section after the version it tags).
 
 ### Fixed
 
-- **A vm's failed feature install no longer prints the whole install
-  script**: the error says how it exited, with the last lines of output.
+- **Options after the machine name** (`vmchamp logs app --follow`): every
+  command takes them now, and zsh and fish complete them there
+  (`vmchamp logs app -<Tab>` offered nothing in zsh).
+- **`vmchamp self status` writes nothing**: it no longer writes the
+  virtiofsd AppArmor profile to the cache. Without a current copy there,
+  its hint says that the next `vmchamp start` of a vm machine writes it
+  and shows the sudo line (with `virtiofsd_sandbox=confine`: unset it
+  first). `status --verbose` of a container in network mode `filtered`
+  (or `internet`, `all`) whose netd has no runtime dir yet no longer says
+  "no netd". Over TCP, netd's DNS no longer hands the machine an empty
+  message for a server answer it cannot read (nothing, as over UDP); a
+  start cancelled while it checked virtiofsd's sandbox no longer makes
+  later checks in that run fail.
 - **Ctrl+C while a VM boots ends at once** (it waited 10 s for the
   half-booted VM to power off while the timer kept counting). A first
   start cancelled this way leaves no half-made machine; the next start
@@ -167,7 +557,7 @@ section after the version it tags).
 
 - Backends describe what they can (`engine.Caps`): ~130 backend-name
   compares are gone; machine records say `kind=vm|container`, feature
-  files `kind = ["vm"]`. Machine revision 8: machines are rebuilt at their
+  files `kind = ["vm"]`. Machine revision 9: machines are rebuilt at their
   next start (asked).
 - Release in one command (`tools/release.sh`: preflight, tag suggestions,
   the asset bundle by its checksum, fetched from the release); a faster,

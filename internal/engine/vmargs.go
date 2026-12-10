@@ -40,14 +40,10 @@ type VMSpec struct {
 	Vsock                   bool   // a vsock device (vhost-device-vsock, see vsock.go)
 	RuntimeDir              string // pids and sockets (vmRuntimeDir)
 	ConsoleLog              string // the serial console
-	// ConsoleCap: the console goes to ConsoleLog through vmchamp internal consoled,
-	// which caps it (console.go); else qemu writes ConsoleLog, unbounded.
+	// ConsoleCap routes the console through consoled, which caps ConsoleLog's size.
 	ConsoleCap bool
-	// Balloon: a virtio-balloon with free page reporting, so the guest
-	// gives the pages it frees back to the host (QEMU punches them out of
-	// the memfd), and its stats every balloonStatsSecs (StatsQMP);
-	// deflate-on-oom: an inflated balloon gives way to the guest before
-	// its OOM killer.
+	// Balloon: free page reporting returns freed guest pages to the host;
+	// deflate-on-oom lets the guest reclaim them before its OOM killer.
 	Balloon bool
 }
 
@@ -58,10 +54,8 @@ type VMDisk struct {
 	Format   string // FormatRaw ("") or FormatQcow2 (its backing files read-only)
 	ReadOnly bool
 	Serial   string // the guest's /dev/disk/by-id/virtio-<Serial>; "" none
-	// NoFlush: QEMU ignores the guest's flushes (cache=unsafe), for a
-	// disk that is thrown away unless its VM powers off cleanly (a
-	// layer's): what it wrote reaches the file when QEMU closes it, the
-	// caller syncs the file then.
+	// NoFlush (cache=unsafe) is for a layer disk that is discarded unless its
+	// VM powers off cleanly; the caller syncs the file afterwards.
 	NoFlush bool
 }
 
@@ -72,9 +66,8 @@ type VMShare struct {
 	Tag, Socket string
 	Dir         string
 	ReadOnly    bool
-	// Pin: Dir is a recorded real path (no symlink in it), opened
-	// without following one, and virtiofsd must be serving that very
-	// dir (startVirtiofsd): a machine's mounts.
+	// Pin: Dir is a symlink-free real path, opened without following links,
+	// and virtiofsd must serve that very dir (startVirtiofsd).
 	Pin bool
 }
 
@@ -86,32 +79,24 @@ func (s VMSpec) shareSocket(sh VMShare) string {
 	return s.RuntimeDir + "/fs-" + sh.Tag + ".sock"
 }
 
-// q35Off turns off what q35 has built in and no guest of ours uses, so a
-// guest cannot reach it: the AHCI (SATA) controller, the SMBus, the PS/2
-// controller (i8042), SMM, the VMware port and the i8254 PIT (KVM's
-// in-kernel one: the guests' kernels keep time by kvmclock and the local
-// APIC's timer). The console is the serial port, disks and NIC are
-// virtio.
+// q35Off removes q35 built-ins no guest of ours uses, shrinking the attack
+// surface: AHCI, SMBus, PS/2 (i8042), SMM, the VMware port and the i8254
+// PIT (guests keep time by kvmclock and the local APIC timer).
 const q35Off = "sata=off,smbus=off,i8042=off,smm=off,vmport=off,pit=off"
 
-// virtioModern goes on every virtio-pci device that has the property:
-// modern virtio (1.0) only, no legacy I/O-port transport and its request
-// parsing (security audit, "Surface we could disable"). vhost-user-fs-pci
-// is modern only already (it has no such property).
+// virtioModern drops the legacy I/O-port transport and its request parsing
+// (security audit, "Surface we could disable"); vhost-user-fs-pci is modern only.
 const virtioModern = ",disable-legacy=on"
 
-// netCtrlOff turns off virtio-net control-queue commands no guest of ours
-// needs: VLAN filtering and the extra receive modes (netd has no VLANs
-// and filters no MACs).
+// netCtrlOff turns off virtio-net control commands netd never needs (VLANs, extra rx modes).
 const netCtrlOff = ",ctrl_vlan=off,ctrl_rx_extra=off"
 
 // qemuOpt escapes a value inside a QEMU -opt list.
 func qemuOpt(v string) string { return strings.ReplaceAll(v, ",", ",,") }
 
-// qemuArgs is the qemu argv (without the binary) for spec on a host whose
-// CPU vendor is vendor (/proc/cpuinfo's vendor_id). No -daemonize: qemu
-// 10 exits 1, silently, with it and spawn=deny or elevateprivileges=deny
-// (the sandbox comes before the fork and setsid); vmStart detaches it.
+// qemuArgs is the qemu argv (without the binary) for s. No -daemonize: qemu 10
+// silently exits 1 with it under spawn=deny or elevateprivileges=deny (the
+// sandbox precedes the fork and setsid); vmStart detaches it instead.
 func qemuArgs(s VMSpec, vendor string) []string {
 	mem := strconv.Itoa(s.MemMiB) + "M"
 	cpu := "host"
@@ -156,8 +141,7 @@ func qemuArgs(s VMSpec, vendor string) []string {
 	if s.NetSocket != "" {
 		a = append(a,
 			"-netdev", "stream,id=net0,server=off,addr.type=unix,addr.path="+qemuOpt(s.NetSocket),
-			// host_mtu: the guest's MTU, netd's (netd.MTU); no PXE ROM
-			// (efi-virtio.rom).
+			// host_mtu matches netd.MTU; empty romfile: no PXE ROM.
 			"-device", "virtio-net-pci,netdev=net0,host_mtu="+strconv.Itoa(netd.MTU)+",romfile="+virtioModern+netCtrlOff)
 	}
 	for i, sh := range s.Shares {
@@ -167,9 +151,7 @@ func qemuArgs(s VMSpec, vendor string) []string {
 			"-device", "vhost-user-fs-pci,chardev="+id+",tag="+qemuOpt(sh.Tag))
 	}
 	if s.Vsock {
-		// vmStart's vmchamp internal vsockd serves it, qemu reconnects when it
-		// starts vhost-device-vsock again; vhost-user needs the shared
-		// memory above.
+		// vsockd serves it and may restart, hence reconnect; vhost-user needs the shared memory above.
 		a = append(a,
 			"-chardev", "socket,id=vsock,path="+s.RuntimeDir+"/"+vsockDir+"/"+vsockUserSock+",reconnect-ms="+strconv.Itoa(vsockReconnectMs),
 			"-device", "vhost-user-vsock-pci,chardev=vsock"+virtioModern)
@@ -232,13 +214,11 @@ const (
 	confinedDirFd  = 4
 )
 
-// VirtiofsdConfine is how a confined virtiofsd (virtiofsd_sandbox=confine)
-// of share sh is confined: it may open files only in the shared dir
-// (read only for a read-only share) and read /proc/sys/fs/nr_open (it
-// reads it at start); it connects no socket and makes no namespace. The
-// dir is the fd vmchamp opened (the pinned one, VMShare.Pin), so
-// Landlock's rule and what virtiofsd serves are that very dir. Without
-// Landlock it does not run.
+// VirtiofsdConfine is the Landlock profile of a confined virtiofsd
+// (virtiofsd_sandbox=confine): files only in the shared dir (read only for a
+// read-only share) plus /proc/sys/fs/nr_open, no connect, no namespaces. The
+// dir is vmchamp's pinned fd, so Landlock's rule and the served dir are the
+// same. Without Landlock it refuses to run.
 func VirtiofsdConfine(sh VMShare) ConfineProfile {
 	p := ConfineProfile{RO: []string{"/proc/sys/fs/nr_open"}, NoConnect: true, NeedLandlock: true}
 	dir := "/proc/self/fd/" + strconv.Itoa(confinedDirFd)
@@ -250,11 +230,8 @@ func VirtiofsdConfine(sh VMShare) ConfineProfile {
 	return p
 }
 
-// virtiofsdConfineArgs is the argv after the vmchamp binary that runs
-// bin (virtiofsd) confined for share sh: no sandbox of its own (no
-// namespaces), the socket and the dir by the fds confinedSockFd and
-// confinedDirFd, no file handles (open_by_handle_at needs a capability,
-// and confine refuses it).
+// virtiofsdConfineArgs runs virtiofsd under confine with no sandbox of its
+// own and no file handles (open_by_handle_at needs a capability confine refuses).
 func virtiofsdConfineArgs(sh VMShare, bin string) []string {
 	a := append([]string{"internal", "confine"}, VirtiofsdConfine(sh).Flags()...)
 	a = append(a, "--", bin,
@@ -270,8 +247,7 @@ func virtiofsdConfineArgs(sh VMShare, bin string) []string {
 // cmdlineMax is the x86 kernel's COMMAND_LINE_SIZE, the NUL included.
 const cmdlineMax = 2048
 
-// KernelCmdline is base plus kv as key=value, sorted by key; an empty
-// value is a bare key, a value with a space is quoted. It fails over the kernel's limit.
+// KernelCmdline is base plus kv as sorted key=value (bare key if empty); it fails over the kernel's limit.
 func KernelCmdline(base string, kv map[string]string) (string, error) {
 	keys := make([]string, 0, len(kv))
 	for k := range kv {

@@ -9,8 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// What status shows of the vm backend: read only, nothing is made or
-// started.
+// What status shows of the vm backend; read only.
 
 // QBuilderInfo is the QEMU builder as the cache and runtime dir hold it.
 type QBuilderInfo struct {
@@ -73,8 +72,7 @@ func VMBaseDisks() (n int, used int64) {
 	return n, used
 }
 
-// treeUsage is what the files under dir take (their blocks: holes do not
-// count), 0 without dir.
+// treeUsage is what the files under dir take by blocks (holes do not count).
 func treeUsage(dir string) int64 {
 	var n int64
 	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
@@ -87,8 +85,7 @@ func treeUsage(dir string) int64 {
 	return n
 }
 
-// QBuilderUsage is what the builder's dir takes: its images, the data
-// disk, the logs.
+// QBuilderUsage is what the builder's dir takes: images, data disk, logs.
 func QBuilderUsage() int64 {
 	dir, err := qbuilderDir()
 	if err != nil {
@@ -97,8 +94,7 @@ func QBuilderUsage() int64 {
 	return treeUsage(dir)
 }
 
-// vmDownloadDirs are the vm backend's caches of what it downloads or
-// unpacks: the embedded qemu and the builder's kernel.
+// vmDownloadDirs are the vm backend's caches: the unpacked qemu and the builder's kernel.
 func vmDownloadDirs() ([]string, error) {
 	cache, err := CacheRoot()
 	if err != nil {
@@ -108,10 +104,8 @@ func vmDownloadDirs() ([]string, error) {
 	return []string{filepath.Join(ours, "vmassets"), filepath.Join(ours, "vm", "kernel")}, nil
 }
 
-// RemoveVMDownloads removes vmDownloadDirs (rm --all) and returns what
-// they took. All come back on demand. Of the embedded qemu, only the
-// versions nothing uses go (pruneVMAssets): another vmchamp build may
-// start a machine meanwhile.
+// RemoveVMDownloads removes vmDownloadDirs (rm --all) and returns what they
+// took. Only unused qemu versions go: another vmchamp may be starting one.
 func RemoveVMDownloads() (freed int64, err error) {
 	dirs, err := vmDownloadDirs()
 	if err != nil {
@@ -135,8 +129,7 @@ func RemoveVMDownloads() (freed int64, err error) {
 	return freed, nil
 }
 
-// NoVMsReason says what this host lacks for vm machines, as "no
-// /dev/kvm"; "" if nothing is known to lack.
+// NoVMsReason says what this host lacks for vm machines ("no /dev/kvm"), or "".
 func NoVMsReason() string {
 	return noVMsReason(kvmLack("/dev/kvm"), vmReady, DetectVMHost)
 }
@@ -152,8 +145,7 @@ func kvmLack(path string) string {
 	return ""
 }
 
-// noVMsReason: kvm is kvmLack's; ready vmReady; host detects the vm
-// backend's tools (VMTools: the embedded bundle's).
+// noVMsReason is NoVMsReason with its inputs injected for tests.
 func noVMsReason(kvm string, ready bool, host func() VMHost) string {
 	if !ready {
 		return "the vm backend runs on amd64 only so far, this is " + runtime.GOARCH + ": machines are containers here"

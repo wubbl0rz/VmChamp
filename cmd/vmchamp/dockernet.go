@@ -8,9 +8,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
-// dockerNetOverlap are the host's networks (lan: netd.HostNetworks) that
-// the feature docker's networks in the machine (guest.DockerNet)
-// overlap, none without docker in features.
+// dockerNetOverlap are the host networks in lan that overlap the docker
+// feature's networks in the machine (guest.DockerNet).
 func dockerNetOverlap(features []string, lan []netip.Prefix) []netip.Prefix {
 	if !slices.Contains(features, "docker") {
 		return nil
@@ -25,8 +24,7 @@ func dockerNetOverlap(features []string, lan []netip.Prefix) []netip.Prefix {
 	return hit
 }
 
-// dockerNetDetail says what the overlap of hit means; dockerNetHint what
-// to do about it.
+// dockerNetDetail explains the overlap; dockerNetHint says how to fix it.
 func dockerNetDetail(hit []netip.Prefix) string {
 	var ns []string
 	for _, p := range hit {

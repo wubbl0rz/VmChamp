@@ -1,7 +1,5 @@
-// Package guest holds the tools that run in a vm machine, from the
-// guest binary (the host's own vmchamp, plan.GuestBin): they update with
-// vmchamp, without a new base. Each runs as root from a unit of the VM
-// base.
+// Package guest holds the tools that run in a machine from the guest
+// binary (the host's own vmchamp), so they update without a new base.
 package guest
 
 import (
@@ -16,8 +14,7 @@ import (
 	"strings"
 )
 
-// Root is the root of the files the tools read and write; tests change
-// it.
+// Root is the root of the files the tools read and write; tests change it.
 var Root = "/"
 
 // sethostname sets the kernel's hostname; a var for tests.
@@ -26,11 +23,9 @@ var sethostname = setKernelHostname
 // HostnameFile is plan's hostnameFile: the hostname Setup recorded.
 const HostnameFile = "/etc/vmchamp/hostname"
 
-// Hostname is `vmchamp internal guest hostname`, what plan's set-hostname does:
-// the hostname Setup recorded (HostnameFile; none yet is nothing to do)
-// goes into /etc/hostname, the kernel (if it differs) and /etc/hosts
-// (if no line has it), so that sudo and others resolve it. out says
-// what it set.
+// Hostname is `vmchamp internal guest hostname`: it puts the recorded
+// hostname (HostnameFile, if any) into /etc/hostname, the kernel and
+// /etc/hosts, so that sudo and others resolve it.
 func Hostname(out io.Writer) error {
 	b, err := os.ReadFile(path(HostnameFile))
 	if errors.Is(err, fs.ErrNotExist) {

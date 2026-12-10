@@ -32,6 +32,25 @@ func TestProbeVirtiofsd(t *testing.T) {
 	}
 }
 
+// A probe cut short by its ctx is not kept: the next one, of the same
+// binary, runs and is kept.
+func TestProbeVirtiofsdCancelled(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "virtiofsd")
+	os.WriteFile(bin, []byte("#!/bin/sh\nsleep 0.3\necho ended >&2\nexit 1\n"), 0o755)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := probeVirtiofsd(ctx, bin); err == nil || !strings.Contains(err.Error(), "canceled") {
+		t.Errorf("cancelled: %v", err)
+	}
+	if err := probeVirtiofsd(context.Background(), bin); err == nil || err.Error() != "ended" {
+		t.Errorf("after a cancelled probe: %v", err)
+	}
+	os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	if err := probeVirtiofsd(context.Background(), bin); err == nil || err.Error() != "ended" {
+		t.Errorf("not kept: %v", err)
+	}
+}
+
 // fakeVirtiofsd is a script that says what a virtiofsd under AppArmor's
 // restriction says, and ends.
 func fakeVirtiofsd(t *testing.T) string {
@@ -43,10 +62,8 @@ func fakeVirtiofsd(t *testing.T) string {
 	return p
 }
 
-// start's check where AppArmor restricts user namespaces and virtiofsd
-// cannot make its sandbox: refused, with virtiofsd's words, the
-// one-liner, the weaker sandbox and the sysctl; with
-// virtiofsd_sandbox=confine it passes.
+// Where AppArmor restricts user namespaces, start refuses with virtiofsd's words, the
+// one-liner, the weaker sandbox and the sysctl; virtiofsd_sandbox=confine passes.
 func TestVirtiofsdReadyBlocked(t *testing.T) {
 	sysctl := filepath.Join(t.TempDir(), "restrict")
 	os.WriteFile(sysctl, []byte("1\n"), 0o644)
@@ -63,7 +80,7 @@ func TestVirtiofsdReadyBlocked(t *testing.T) {
 	for _, want := range []string{
 		"vm machines cannot start here: AppArmor refuses virtiofsd (it serves /work and the home) the user namespace of its sandbox (kernel.apparmor_restrict_unprivileged_userns=1, the default since Ubuntu 23.10) (virtiofsd: Error entering sandbox: CleanMount(MountSlave(",
 		AppArmorInstallLine(),
-		"vmchamp self config virtiofsd_sandbox confine",
+		"vmchamp self config virtiofsd_sandbox=confine",
 		"not recommended: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0",
 	} {
 		if !strings.Contains(msg, want) {

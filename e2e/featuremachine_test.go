@@ -12,32 +12,20 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestFeatureMachine is one machine per distro and backend with the
-// features most projects take: build, mise and podman, on vm docker too
-// (vm only). The distros: each of VMCHAMP_LIVE_DISTROS on vm and on
-// docker; on podman (Podman's engine, the same code as Docker's) only
-// hostSideDistro, and alma8's refusal. The backends run at once, beside
-// TestVM and TestContainer; VMCHAMP_LIVE_PARALLEL distros of each at
-// once, VMCHAMP_LIVE_MACHINES the cap on machines.
+// TestFeatureMachine runs one machine per distro and backend with the
+// common features build, mise and podman (plus docker on vm). Every
+// VMCHAMP_LIVE_DISTROS distro on vm and docker; on podman (same code as
+// Docker) only hostSideDistro and alma8's refusal. Backends run in parallel
+// with TestVM and TestContainer.
 //
-// On the machine: gcc, g++ and make compile (the distro's own set: dnf
-// groups on Fedora and EL), mise is active in an interactive bash;
-// vmchamp-info lists the features and the others as available, and
-// there is no vmchamp-install (features come only from the setting).
-// podmanChecks (rootless Podman as the user: hello-world, a container
-// with /work and the internet, the storage on the machine's disk, its
-// volume gone with rm); on vm dockerChecks (Docker's docker beside
-// Podman, docker0's network) and last bashrcRepair (the prompt and mise
-// in bash -i, the package manager's hook, bash updates). Where start
-// refuses podman (podmanRefused: a rootless Podman engine, alma8 in a
-// container machine) it checks the refusal, before any build, and
-// takes build and mise only. On alma8's vm start refuses docker and
-// podman together (podman's unfit: EL 8's podman needs runc, Docker's
-// containerd.io refuses it), before any build: it checks the refusal
-// and takes podman without docker (no dockerChecks there). On
-// hostSideDistro's vm the project's
-// first filter add first (featureSuggestions: the rules file with
-// mise's suggestion).
+// Checks: the compilers work, mise is active in bash -i, vmchamp-info
+// lists the features and there is no vmchamp-install; podmanChecks,
+// dockerChecks (vm) and bashrcRepair (vm). Where start refuses podman
+// (podmanRefused) it checks the refusal before any build and goes on with
+// build and mise. On alma8's vm podman and docker together are refused
+// (EL 8's podman needs runc, which Docker's containerd.io refuses),
+// so it goes on without docker. On hostSideDistro's vm it first checks the
+// first filter add (featureSuggestions).
 func TestFeatureMachine(t *testing.T) {
 	type cell struct {
 		b       string
@@ -99,8 +87,8 @@ func TestFeatureMachine(t *testing.T) {
 	}
 }
 
-// featureMachineStory is TestFeatureMachine's on backend b and distro
-// d; a vm's base disk into base.
+// featureMachineStory is TestFeatureMachine's story on backend b and
+// distro d; it stores a vm's base disk in base.
 func featureMachineStory(t *testing.T, b string, d *plan.Distro, base *string) {
 	m := newMachine(t, machineOpts{backend: b, distro: d, role: "fm", network: "internet"})
 	if b == "vm" && d == hostSideDistro() {
@@ -114,7 +102,7 @@ func featureMachineStory(t *testing.T, b string, d *plan.Distro, base *string) {
 	}
 	if docker && d.Name == "alma8" {
 		m.setSetting(t, "features", strings.Join(features, ","))
-		out, err := m.run(t, time.Minute, "start")
+		out, err := m.run(t, time.Minute, "start", "--detach")
 		wantRefused(t, "start with podman and docker on alma8", out, err, "podman", "docker", "alma8")
 		if st := m.statusJSON(t); st.State != "none" {
 			t.Errorf("a machine (%s) after the refused start", st.State)
@@ -157,7 +145,6 @@ func featureMachineStory(t *testing.T, b string, d *plan.Distro, base *string) {
 	})
 	st.check("info", func(t *testing.T) {
 		in := m.infoJSON(t)
-		// kind as the settings' backend; engine the container's.
 		wantEngine := b
 		if b == "vm" {
 			wantEngine = ""
@@ -171,7 +158,7 @@ func featureMachineStory(t *testing.T, b string, d *plan.Distro, base *string) {
 			}
 		}
 		if len(in.Available) == 0 {
-			t.Errorf("vmchamp-info --json: no features available (more via vmchamp setup)")
+			t.Errorf("vmchamp-info --json: no features available (vmchamp features add on the host)")
 		}
 		if out, err := m.ssh(t, sshTimeout, "command -v vmchamp-install || echo no-install"); err != nil || strings.TrimSpace(out) != "no-install" {
 			t.Errorf("vmchamp-install in the machine: %v\n%s", err, indent(out))

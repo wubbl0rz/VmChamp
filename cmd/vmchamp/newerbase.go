@@ -1,11 +1,9 @@
 package main
 
-// A newer base: the image a machine was made of was replaced in its
-// engine by a newer build of the same base (vmchamp self rebuild, or
-// the 7-day question of another project's start). Start asks as the
-// 7-day question does (y rebuild the machine on it now, n ask next
-// time, w not for 7 days); start --recreate takes it without asking;
-// status shows it on the image line.
+// A newer base: the machine's image was replaced in its engine by a newer
+// build of the same base (vmchamp self rebuild, or another project's 7-day
+// question). Start asks like the 7-day question (y rebuild now, n ask next
+// time, w not for 7 days); start --recreate takes it; status shows it.
 
 import (
 	"context"
@@ -17,11 +15,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// newerBase returns the record of the base a machine of labels was made
-// of once a newer image of the ref it was made of replaced it in its
-// engine, and that engine and ref. Without engineLabel or refLabel there
-// is none: another engine's image says nothing about it; nor once the
-// record of its ref is gone (a base of other instructions replaced it).
+// newerBase returns the record of the newer base that replaced the image a
+// machine was made of, with its engine and ref. None without engine or ref
+// labels (another engine's image says nothing), or once the ref's record is
+// gone.
 func newerBase(labels map[string]string) (eng, ref string, b engine.Base, ok bool) {
 	eng, ref, id := labels[engineLabel], labels[refLabel], labels[imageLabel]
 	if eng == "" || ref == "" || id == "" {
@@ -34,53 +31,60 @@ func newerBase(labels map[string]string) (eng, ref string, b engine.Base, ok boo
 	return eng, ref, b, true
 }
 
-// snoozed tells whether start was told (w) at now not to ask about b
-// before baseMaxAge has passed: the 7-day question's record.
+// snoozed tells whether the user answered w within baseMaxAge.
 func snoozed(b engine.Base, now time.Time) bool {
 	w, err := time.Parse(time.RFC3339, b.Snoozed)
 	return err == nil && now.Sub(w) < baseMaxAge
 }
 
-// newerAction is what start does about a newer base for a machine.
 type newerAction int
 
 const (
-	newerNothing newerAction = iota // none, or snoozed
-	newerHint                       // running, or no terminal: only a hint
-	newerAsk                        // stopped, in a terminal: the question
+	newerNothing    newerAction = iota // none, or snoozed
+	newerHint                          // running: only a hint
+	newerAsk                           // stopped, in a terminal: the question
+	newerTake                          // stopped, start --yes: taken
+	newerKeep                          // stopped, start --no: kept, a hint
+	newerNoTerminal                    // stopped, no terminal: an error naming --yes and --no
 )
 
-// newerBaseAction is what start does about m's newer base b (ok: there
-// is one) at now: interactive, a terminal to ask in.
-func newerBaseAction(m *engine.Machine, b engine.Base, ok, interactive bool, now time.Time) newerAction {
+// newerBaseAction decides from ans (--yes/--no) and whether a terminal can ask.
+func newerBaseAction(m *engine.Machine, b engine.Base, ok bool, ans answer, interactive bool, now time.Time) newerAction {
 	switch {
 	case !ok || snoozed(b, now):
 		return newerNothing
-	case m.Running() || !interactive:
+	case m.Running():
 		return newerHint
+	case ans == answerYes:
+		return newerTake
+	case ans == answerNo:
+		return newerKeep
+	case !interactive:
+		return newerNoTerminal
 	}
 	return newerAsk
 }
 
-// offerNewerBase asks, before start boots p's machine m, whether to
-// rebuild it on the newer base of its ref (newerBase): y returns that
-// base's ID as the image start made (fresh, as replaceReasons takes
-// it) and agreed, so that m is replaced without asking again; n asks
-// again at the next start; w records not to ask for baseMaxAge (the
-// record's Snoozed, as offerRebuild's w). A running m (start never
-// takes it away from under whoever works in it) or no terminal gets a
-// hint.
-func offerNewerBase(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine) (fresh string, agreed bool, err error) {
+// offerNewerBase asks whether to rebuild m on its newer base. y returns that
+// base's ID as fresh and agreed, so m is replaced without asking again; n
+// asks next start; w snoozes for baseMaxAge. --yes is y, --no is n with a
+// hint; without a terminal and neither, it errors naming both. A running m
+// only gets a hint: start never pulls it from under the user.
+func offerNewerBase(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, ans answer) (fresh string, agreed bool, err error) {
 	eng, ref, b, ok := newerBase(m.Labels)
-	switch newerBaseAction(m, b, ok, canAsk(), time.Now()) {
-	case newerNothing:
-		return "", false, nil
-	case newerHint:
-		t.Hint("%s", newerBaseHint(p, m))
-		return "", false, nil
-	}
 	built, _ := time.Parse(time.RFC3339, b.Built)
 	q := fmt.Sprintf("A newer base is ready (built %s). Rebuild %s on it now? %s", ui.Ago(built), p.Name, replaceLoss(p, m))
+	switch newerBaseAction(m, b, ok, ans, canAsk(), time.Now()) {
+	case newerNothing:
+		return "", false, nil
+	case newerHint, newerKeep:
+		t.Hint("%s", newerBaseHint(p, m))
+		return "", false, nil
+	case newerTake:
+		return b.ID, true, nil
+	case newerNoTerminal:
+		return "", false, wouldAsk("start", q, "--yes or --no")
+	}
 	a, err := askRebuild(ctx, t, q)
 	if err != nil {
 		return "", false, err
@@ -97,12 +101,10 @@ func offerNewerBase(ctx context.Context, t *ui.Task, p *project.Project, m *engi
 	return "", false, nil
 }
 
-// canAsk tells whether there is a terminal to ask in (ui.Interactive);
-// tests replace it.
+// canAsk is replaced by tests.
 var canAsk = ui.Interactive
 
-// newerBaseHint is start's hint at a newer base for p's machine m when
-// it cannot ask: m runs, or there is no terminal.
+// newerBaseHint is for when start does not ask: m runs, or start --no.
 func newerBaseHint(p *project.Project, m *engine.Machine) string {
 	stop, start := recreateCommands(p)
 	if m.Running() {
@@ -111,8 +113,7 @@ func newerBaseHint(p *project.Project, m *engine.Machine) string {
 	return fmt.Sprintf("a newer base is ready · %s rebuilds %s on it", ui.Cyan(start), p.Name)
 }
 
-// newerBaseText is what status says of a newer base on the image line:
-// "" if there is none; dim beside it when start does not ask for now.
+// newerBaseText is status's image-line note: "" if none, dimmed when snoozed.
 func newerBaseText(m *engine.Machine, now time.Time) string {
 	if m == nil {
 		return ""

@@ -1,18 +1,15 @@
 package egress
 
-// Groups of the rules: named sets of addresses, names or ports, written
-// as blocks (group @x, its include lines, then its exclude lines). They
-// come from levels (GroupSource): vmchamp's own (Shipped), the user's
-// global ones (the global groups file, ParseGroups) and those of
-// features; a rules file has none of its own (ErrGroupInRules).
-// A name means the same everywhere: one the user defines twice (global,
-// the user's features) is an error, so is one vmchamp has
-// twice (shipped, its built-in features); one of the user's with the
-// name of one of vmchamp's hides vmchamp's (Hidden), so a vmchamp
-// update that ships a new group never breaks a user's rules. A group
-// with an error (a broken group) never opens anything: an allow rule
-// that uses it matches nothing, a deny rule that uses it matches
-// whatever its protocol and ports take.
+// Groups: named sets of addresses, names or ports (group @x, its include
+// lines, then its exclude lines). They come from levels (GroupSource):
+// vmchamp's own (Shipped), the user's global groups file (ParseGroups)
+// and features; a rules file has none (ErrGroupInRules).
+// A name means the same everywhere: defined twice on the same side
+// (user's or vmchamp's) is an error; a user's group hides vmchamp's of
+// the same name (Hidden), so a vmchamp update shipping a new group never
+// breaks a user's rules. A broken group never opens anything: an allow
+// rule using it matches nothing, a deny rule matches whatever its
+// protocol and ports take.
 
 import (
 	"cmp"
@@ -114,13 +111,11 @@ func (h Hidden) String() string {
 }
 
 // GroupSource is a level of groups: vmchamp's own (Shipped), the
-// user's global file, a feature's. Groups
-// gives its groups now and a revision that changes whenever they do
-// (File parses the rules again then); err: the source does not read,
-// which never opens anything (a rule with a group no level defines
-// while a source failed is a broken rule, see the package comment).
-// File calls Groups at every decision: a source that reads a file
-// caches it.
+// user's global file, a feature's. Groups gives its groups and a
+// revision that changes whenever they do (File parses the rules again
+// then). err never opens anything: while a source failed, a rule with a
+// group no level defines is broken. File calls Groups at every
+// decision, so a source that reads a file must cache it.
 type GroupSource interface {
 	Groups() (groups []Group, rev uint64, err error)
 }
@@ -132,15 +127,12 @@ func (s staticSource) Groups() ([]Group, uint64, error) { return s, 0, nil }
 // StaticSource is a GroupSource of gs, which never change.
 func StaticSource(gs ...Group) GroupSource { return staticSource(gs) }
 
-// claudeCodeHosts are the hosts Claude Code requires
+// claudeCodeHosts are what Claude Code requires in a machine
 // (code.claude.com/docs/en/network-config.md, "Network access
-// requirements", 2026-12-04), run in a machine: the API, sign-in and
-// token refresh, claude.ai's MCP connectors, its own downloads and
-// updates. Not: telemetry and error reports (Datadog), what the browser
-// on the host loads (hCaptcha, sso), what is optional or for other
-// things (documentation lookups, also on claude.com, which is also the
-// browser sign-in's redirect; plugins from npm or GitHub, Gerrit,
-// Homebrew, artifacts, Claude in Chrome).
+// requirements"): the API, sign-in and token refresh, claude.ai's MCP
+// connectors, its downloads and updates. Not telemetry (Datadog), what
+// the host's browser loads, or optional extras (docs on claude.com,
+// plugins, Homebrew, Claude in Chrome).
 var claudeCodeHosts = []string{
 	"api.anthropic.com",
 	"claude.ai",
@@ -150,18 +142,13 @@ var claudeCodeHosts = []string{
 }
 
 // Registry groups: what a pull from a public container registry needs
-// (docker, podman, buildah, skopeo): its API and where it sends the
-// blobs. Docker Hub: docs.docker.com/desktop/setup/allow-list (pulls
-// redirect blobs to production.cloudfront.docker.com; the former
-// production.cloudflare.docker.com is no longer on the list, and a
-// podman pull without it passed, 2026-12-04); index.docker.io is Docker
-// Hub's old index name (docker login, search). Not docker login's
-// device-code flow (login.docker.com): the group is for pulls. ghcr.io redirects blobs to
-// pkg-containers.githubusercontent.com (a pull's 307, seen 2026-12-04;
-// GitHub documents no list). quay.io redirects blobs to its CDN,
-// cdn.quay.io and cdn01-cdn06.quay.io (Red Hat, "Firewall changes for
-// container image pulls 2024/2025", access.redhat.com/articles/7084334;
-// a pull's 302 to cdn01, seen 2026-12-04).
+// (docker, podman, buildah, skopeo): its API and where it redirects the
+// blobs. Docker Hub: docs.docker.com/desktop/setup/allow-list;
+// index.docker.io is its old index name (docker login, search); not
+// login.docker.com (device-code login), the group is for pulls. ghcr.io
+// redirects to pkg-containers.githubusercontent.com (seen; GitHub
+// documents no list). quay.io redirects to its CDN
+// (access.redhat.com/articles/7084334).
 var (
 	dockerHubHosts = []string{"registry-1.docker.io", "auth.docker.io", "production.cloudfront.docker.com", "index.docker.io"}
 	ghcrHosts      = []string{"ghcr.io", "pkg-containers.githubusercontent.com"}
@@ -171,12 +158,11 @@ var (
 )
 
 // Forge and package groups: what a client needs to fetch from the
-// forge or registry, seen in a filtered machine (verified 2026-12-04;
-// e2e TestLiveGroups checks them again). None includes another group: what a client needs from
-// another goes into the note ("also needs @github"). Left out for now:
-// what needs storage.googleapis.com (go toolchains, flutter), ECR
-// Public, Hugging Face, NuGet and .NET, conda, per-tool installers (uv,
-// poetry, bun, deno).
+// forge or registry, as seen in a filtered machine (e2e TestLiveGroups
+// checks them). None includes another group: that goes into the note
+// ("also needs @github"). Not yet: storage.googleapis.com users (go
+// toolchains, flutter), ECR Public, Hugging Face, NuGet, conda,
+// per-tool installers (uv, poetry, bun, deno).
 var (
 	// GitHub: the site and git over https (github.com), the API, archives
 	// (codeload), raw files, release downloads (release-assets; objects
@@ -187,8 +173,8 @@ var (
 	codebergHosts = []string{"codeberg.org"}
 	// PyPI: the index (pypi.org) and the files (files.pythonhosted.org).
 	pypiHosts = []string{"pypi.org", "files.pythonhosted.org"}
-	// npm's registry serves the metadata and the tarballs; yarn asks it
-	// as registry.yarnpkg.com (yarn's default, seen 2026-12-04).
+	// npm's registry serves the metadata and the tarballs; yarn's default
+	// name for it is registry.yarnpkg.com.
 	npmHosts    = []string{"registry.npmjs.org", "registry.yarnpkg.com"}
 	nodejsHosts = []string{"nodejs.org"}
 	// Go modules: the module proxy and the checksum database. With
@@ -207,7 +193,7 @@ var (
 	gradleHosts = []string{"services.gradle.org", "downloads.gradle.org", "plugins.gradle.org", "plugins-artifacts.gradle.org"}
 )
 
-// InternetExcludes are what @internet takes out of 0.0.0.0/0: what is
+// internetExcludes are what @internet takes out of 0.0.0.0/0: what is
 // not on the internet. Static: a host's LAN in public space is not
 // excluded (deny … @lan above covers it).
 var internetExcludes = []string{
@@ -333,7 +319,6 @@ type rgroup struct {
 	ports  []portRange // GroupPort: the includes without the excludes
 }
 
-// isHost and isLAN: the dynamic groups.
 func (g *rgroup) isHost() bool { return g.Dynamic && g.Name == "@host" }
 func (g *rgroup) isLAN() bool  { return g.Dynamic && g.Name == "@lan" }
 
@@ -376,8 +361,8 @@ type groupErr struct {
 }
 
 // compileGroup reads g; inLines and exLines are the lines of its
-// entries in the groups file being parsed (nil: not of it). The errors say which line
-// (or which group of which level) is wrong; any makes the group broken.
+// entries in the groups file being parsed (nil: not of it). Any error
+// makes the group broken.
 func compileGroup(g Group, inLines, exLines []int, texts map[int]string) (*rgroup, []groupErr) {
 	rg := &rgroup{Group: g}
 	var errs []groupErr
@@ -555,7 +540,6 @@ type groupSet struct {
 	hidden []Hidden
 }
 
-// level is what a GroupSource gave.
 type level struct {
 	groups []Group
 	rev    uint64

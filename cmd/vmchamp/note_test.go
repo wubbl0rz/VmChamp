@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// filter add takes a note only with --note: a # in the rule is
-// refused (also quoted as one argument), --note with --for or without
-// a rule too; --note is filter add's.
+// A # in the rule is refused (notes need --note), as is --note with
+// --for or without a rule.
 func TestFilterAddNoteErrors(t *testing.T) {
 	for _, c := range []struct {
 		args []string
@@ -27,8 +26,7 @@ func TestFilterAddNoteErrors(t *testing.T) {
 	}
 }
 
-// The command a suggestion prints is copyable: no #, the rule bare but
-// for a word the shell would change, the note quoted.
+// A suggested command is copyable: no #, shell-quoted only where needed.
 func TestAddCommand(t *testing.T) {
 	for _, c := range []struct{ opts, rule, note, want string }{
 		{"", "allow name/https @debian:@https", "", "vmchamp filter add allow name/https @debian:@https"},

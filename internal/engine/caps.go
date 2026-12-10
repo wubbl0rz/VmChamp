@@ -5,56 +5,48 @@ import (
 	"slices"
 )
 
-// Caps are what a backend's machines are and have, for the code outside
-// the backends: it asks these (Backend.Caps, CapsOf, Machine.Caps), not
-// the backend's name. A new backend declares its own.
+// Caps describe a backend's machines; code outside the backends asks
+// these (Backend.Caps, CapsOf, Machine.Caps), never the backend's name.
 type Caps struct {
-	// Kind is what a machine is: a VM (its own kernel; the host runs
-	// those only where it can: CanQEMU) or a container (the host's).
+	// Kind is a VM (own kernel, needs CanQEMU) or a container.
 	Kind Kind
-	// Sizes are the size settings a machine takes (SizeCPUs, ...), each
-	// of which Resize changes on the stopped machine (a disk only
-	// grows); none: it takes what the host has. SizeNested is nested
-	// virtualization: /dev/kvm in the machine.
+	// Sizes are the settings Resize changes on a stopped machine (a disk
+	// only grows); none: the machine gets the host's. SizeNested is
+	// /dev/kvm in the machine.
 	Sizes SizeSet
-	// Noun is what a machine of the backend is called in what vmchamp
-	// says: "vm", "container".
+	// Noun names a machine in messages: "vm", "container".
 	Noun string
-	// Aside is said beside Noun where it matters what the machine runs
-	// on: "the host's kernel"; "" for nothing to say.
+	// Aside qualifies Noun where it matters: "the host's kernel".
 	Aside string
-	// RevLabel and Rev: the label a machine of the backend records the
-	// backend's own revision in, and this vmchamp's (a machine of
-	// another is made anew, one of a newer refused); "" for none.
+	// RevLabel records the backend revision Rev on a machine: an older
+	// machine is recreated, a newer one refused. "" for none.
 	RevLabel, Rev string
-	// Console: a machine has a serial console log (logs --console, a
-	// crash's tail in status).
+	// Console: a serial console log file on the host (logs --console,
+	// crash tail in status).
 	Console bool
-	// OwnClock: a machine keeps its own clock, which the bridge sets to
-	// the host's (else it has the host's).
+	// Output: the engine keeps the machine's init output, read via its
+	// API (Output), like `docker logs`.
+	Output bool
+	// OwnClock: the machine has its own clock, which the bridge syncs.
 	OwnClock bool
-	// ClosedVia is how vmchamp reaches a machine of network closed.
+	// ClosedVia is how vmchamp reaches a machine in network closed.
 	ClosedVia ClosedVia
-	// ClosedNeeds is the host's tool network closed needs (HasVsock
-	// says whether the host has it), "" for none.
+	// ClosedNeeds is the host tool network closed needs (HasVsock); "" for
+	// none.
 	ClosedNeeds string
-	// NetdApart: a machine's netd runs apart from it: it can be down
-	// while the machine runs (Machine.NetdDown), and is started again.
+	// NetdApart: netd runs outside the machine and may be down while it
+	// runs (Machine.NetdDown).
 	NetdApart bool
-	// Artifact is what a machine is made of, and its base and features'
-	// layer are.
+	// Artifact is what machines, bases and feature layers are.
 	Artifact Artifact
-	// HostDisk: a machine's root disk is a file of the host, in
-	// vmchamp's cache: what it takes shows (ls, status), and the cache's
-	// free space counts.
+	// HostDisk: the root disk is a file in vmchamp's cache, so its size
+	// shows (ls, status) and the cache's free space counts.
 	HostDisk bool
-	// HostGuestBin: the guest binary a machine runs is the host's,
-	// shared into it at boot (MachinePaths.GuestBin).
+	// HostGuestBin: the guest binary is the host's, shared in at boot
+	// (MachinePaths.GuestBin).
 	HostGuestBin bool
-	// HostEngine: a machine is a container of a container engine
-	// (the host's, or one its settings record): it runs only with one,
-	// that engine's errors are its own, and an engine may hold another
-	// setup's machines (OwnMachine).
+	// HostEngine: the machine is a container of an engine, needs it, and
+	// that engine may hold other setups' machines (OwnMachine).
 	HostEngine bool
 }
 
@@ -64,19 +56,18 @@ type Artifact uint8
 const (
 	// ArtifactImage: an image of the machine's engine.
 	ArtifactImage Artifact = iota + 1
-	// ArtifactDisk: a disk the builder makes of the image (a base disk,
-	// a features' layer on it), which the machine's own disk is a
-	// layer on.
+	// ArtifactDisk: a builder-made disk (base or feature layer) under the
+	// machine's own overlay.
 	ArtifactDisk
 )
 
-// EngineCaps are what the host's container engine (this run's) is, as
-// far as it answered (EngineCapsOf): none is taken as rootful Docker.
+// EngineCaps describe this run's container engine (EngineCapsOf); the
+// zero value means rootful Docker.
 type EngineCaps struct {
 	Podman, Rootless bool
 }
 
-// RootlessPodman: the engine is rootless Podman.
+// RootlessPodman reports whether the engine is rootless Podman.
 func (e EngineCaps) RootlessPodman() bool { return e.Podman && e.Rootless }
 
 // Kind is what a backend's machines are.
@@ -87,9 +78,8 @@ const (
 	KindContainer
 )
 
-// String is the kind's name, what a feature's requires name (guest's
-// KindVM, KindContainer) and InfoFile records: "vm", "container"; ""
-// for none.
+// String is "vm" or "container" (as in feature requires and InfoFile);
+// "" for none.
 func (k Kind) String() string {
 	switch k {
 	case KindVM:
@@ -112,17 +102,16 @@ const (
 // SizeSet are size settings (SizeCPUs, ...).
 type SizeSet []string
 
-// Has tells whether key is one of z.
+// Has reports whether key is in z.
 func (z SizeSet) Has(key string) bool { return slices.Contains(z, key) }
 
-// ClosedVia is how a machine without any network (NetClosed) is reached.
+// ClosedVia is how a machine in NetClosed is reached.
 type ClosedVia uint8
 
 const (
-	// ClosedVsock: its vsock device (ClosedNeeds' tool on the host).
+	// ClosedVsock: its vsock device (needs ClosedNeeds' tool).
 	ClosedVsock ClosedVia = iota + 1
-	// ClosedExec: a command exec'd in it by its engine, whose network
-	// of it is "none".
+	// ClosedExec: engine exec into a container with network "none".
 	ClosedExec
 )
 
@@ -148,6 +137,7 @@ var (
 		Rev:        ContainerRev,
 		ClosedVia:  ClosedExec,
 		NetdApart:  true,
+		Output:     true,
 		Artifact:   ArtifactImage,
 		HostEngine: true,
 	}
@@ -156,8 +146,7 @@ var (
 func (VMBackend) Caps() Caps     { return vmCaps }
 func (DockerBackend) Caps() Caps { return dockerCaps }
 
-// CapsOf are the caps of the backend called name (Backends); none of an
-// unknown one.
+// CapsOf are the caps of backend name; zero if unknown.
 func CapsOf(name string) Caps {
 	if b, err := BackendNamed(name); err == nil {
 		return b.Caps()
@@ -176,12 +165,11 @@ func BackendsWith(has func(Caps) bool) []string {
 	return ns
 }
 
-// Caps are the caps of m's backend.
+// Caps are m's backend's caps.
 func (m *Machine) Caps() Caps { return CapsOf(m.Backend) }
 
-// Networks are the modes a machine of the backend gets, from open to
-// closed, in the same order on every backend; tool: the host has
-// ClosedNeeds' tool (HasVsock), without which there is no NetClosed.
+// Networks are the backend's network modes from open to closed; without
+// ClosedNeeds' tool (tool false) there is no NetClosed.
 func (c Caps) Networks(tool bool) []string {
 	if c.ClosedNeeds != "" && !tool {
 		return []string{NetAll, NetInternet, NetFiltered}
@@ -189,10 +177,8 @@ func (c Caps) Networks(tool bool) []string {
 	return []string{NetAll, NetInternet, NetFiltered, NetClosed}
 }
 
-// ClosedNeeds says what network closed lacks on backend, tool telling
-// whether the host has ClosedNeeds' tool (HasVsock): "closed needs
-// vhost-device-vsock"; "" if closed runs. The one text setup, check
-// and start say it with.
+// ClosedNeeds is the shared message ("closed needs vhost-device-vsock")
+// when network closed lacks its tool on backend; "" if it works.
 func ClosedNeeds(backend string, tool bool) string {
 	if c := CapsOf(backend); c.ClosedNeeds != "" && !tool {
 		return NetClosed + " needs " + c.ClosedNeeds
@@ -200,8 +186,7 @@ func ClosedNeeds(backend string, tool bool) string {
 	return ""
 }
 
-// NetworkOK tells whether a machine of backend runs in network mode
-// here: closed only with what it needs (ClosedNeeds, HasVsock).
+// NetworkOK fails if network is closed and its tool is missing here.
 func NetworkOK(backend, network string) error {
 	if IsolatedNetwork(network) {
 		if n := ClosedNeeds(backend, HasVsock()); n != "" {

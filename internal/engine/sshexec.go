@@ -18,22 +18,18 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
-// In-process ssh to a machine's sshd (the vm backend's Exec, the
-// builder's Docker transport): no ssh binary, no agent.
+// In-process ssh to a machine's sshd (vm Exec, builder transport): no ssh binary, no agent.
 
-// SSHTarget is a machine's sshd: how to reach it, as whom, with which
-// key. Its client is made on first use and reused by later runs until it
-// drops; use it by pointer.
+// SSHTarget is a machine's sshd. Its client is made on first use and reused
+// until it drops; use it by pointer.
 type SSHTarget struct {
 	Dial    func(ctx context.Context) (net.Conn, error)
 	User    string
 	KeyFile string
-	// HostKey is the sshd's pinned host key, an authorized_keys line
-	// (HostKeyLabel): any other is refused (audit VM-F3). "" only with
-	// AnyHostKey.
+	// HostKey is the pinned host key (authorized_keys line); any other is
+	// refused (audit VM-F3).
 	HostKey string
-	// AnyHostKey: the transport alone reaches the right sshd (a unix
-	// socket in a 0700 dir: the builder's), any host key will do.
+	// AnyHostKey: the transport (a unix socket in a 0700 dir) already proves the peer.
 	AnyHostKey bool
 	Name       string // the machine, for errors
 
@@ -118,7 +114,7 @@ func (t *SSHTarget) connect(ctx context.Context) (*ssh.Client, error) {
 	if err != nil {
 		return nil, &SSHError{"dial", err}
 	}
-	// The handshake ends with ctx, or after sshHandshakeTimeout.
+	// Bound the handshake by ctx and sshHandshakeTimeout.
 	conn.SetDeadline(time.Now().Add(sshHandshakeTimeout))
 	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
 	cfg := &ssh.ClientConfig{
@@ -127,8 +123,7 @@ func (t *SSHTarget) connect(ctx context.Context) (*ssh.Client, error) {
 		HostKeyCallback: hostKey,
 	}
 	if !t.AnyHostKey {
-		// Only the pinned key's type: no other key the sshd has
-		// (ssh-keygen -A's) is even offered.
+		// Only the pinned key's type, so the sshd's other keys are not offered.
 		cfg.HostKeyAlgorithms = []string{ssh.KeyAlgoED25519}
 	}
 	cc, chans, reqs, err := ssh.NewClientConn(conn, "machine", cfg)
@@ -143,8 +138,7 @@ func (t *SSHTarget) connect(ctx context.Context) (*ssh.Client, error) {
 	return ssh.NewClient(cc, chans, reqs), nil
 }
 
-// HostKeyMismatchError: the sshd showed another host key than the one
-// pinned for the machine.
+// HostKeyMismatchError: the sshd showed a host key other than the pinned one.
 type HostKeyMismatchError struct{ Name string }
 
 func (e *HostKeyMismatchError) Error() string {
@@ -162,8 +156,7 @@ func pinnedHostKey(name string, k ssh.PublicKey) ssh.HostKeyCallback {
 	}
 }
 
-// keepalive closes c once it stops answering, so that a dropped
-// connection is noticed (and its target reconnects).
+// keepalive closes c once it stops answering, so the target reconnects.
 func keepalive(c *ssh.Client) {
 	tick := time.NewTicker(sshKeepalive)
 	defer tick.Stop()
@@ -195,18 +188,15 @@ func keepalive(c *ssh.Client) {
 	}
 }
 
-// SSHRunOptions is a command run over ssh: ExecOptions (User "" is root),
-// plus stdin and whether to run it as the login user without sudo.
+// SSHRunOptions is a command run over ssh; User "" is root.
 type SSHRunOptions struct {
 	ExecOptions
 	Stdin  io.Reader // nil: empty
 	NoSudo bool      // as the login user; User is then ignored
 }
 
-// sshCommand is the remote command line of o: `sudo -n [-u user] -- sh
-// -c '<cd dir &&> exec <argv>'`, or without sudo just the sh -c. Logged
-// in as root (root): the sh -c itself, or for another o.User through
-// `runuser -u user --`; no sudo, which a machine may not have.
+// sshCommand is o's remote command line: `sudo -n [-u user] -- sh -c ...`.
+// Logged in as root it uses runuser instead, as a machine may lack sudo.
 func sshCommand(o SSHRunOptions, root bool) string {
 	var script strings.Builder
 	if o.WorkDir != "" {
@@ -229,11 +219,8 @@ func sshCommand(o SSHRunOptions, root bool) string {
 	return "sudo -n -- " + sh
 }
 
-// SSHRun runs o.Command on t. Its output streams to o.Stdout and
-// o.Stderr; both nil, it is discarded but for stderr, which an ExecError
-// carries. A command exiting non-zero (or killed: 128+signal) is an
-// ExecError; not reaching or logging in to the sshd is an SSHError. ctx
-// ending closes the session.
+// SSHRun runs o.Command on t. With o.Stdout and o.Stderr both nil, stderr is
+// kept for the ExecError of a non-zero exit; ssh failures are SSHErrors.
 func SSHRun(ctx context.Context, t *SSHTarget, o SSHRunOptions) error {
 	if len(o.Command) == 0 {
 		return errors.New("ssh: no command")
@@ -249,8 +236,7 @@ func SSHRun(ctx context.Context, t *SSHTarget, o SSHRunOptions) error {
 	if collect {
 		s.Stderr = &stderr
 	}
-	// Copied here, not by the session, whose Wait would wait for a stdin
-	// that never ends (a terminal) after the command exited.
+	// Copied here: the session's Wait would wait for a stdin that never ends.
 	if o.Stdin != nil {
 		w, err := s.StdinPipe()
 		if err != nil {
@@ -274,8 +260,7 @@ func SSHRun(ctx context.Context, t *SSHTarget, o SSHRunOptions) error {
 	return nil
 }
 
-// newSession opens a session on t's client, connecting again once if the
-// client it had is dead.
+// newSession opens a session on t's client, reconnecting once if it is dead.
 func newSession(ctx context.Context, t *SSHTarget) (*ssh.Session, error) {
 	for try := 0; ; try++ {
 		c, err := t.Client(ctx)
@@ -293,15 +278,12 @@ func newSession(ctx context.Context, t *SSHTarget) (*ssh.Session, error) {
 	}
 }
 
-// sshLoginPoll is SSHWaitLogin's pause between tries (a var: tests make
-// it short).
+// sshLoginPoll is SSHWaitLogin's pause between tries (a var for tests).
 var sshLoginPoll = 500 * time.Millisecond
 
-// SSHWaitLogin waits up to timeout until a login on t runs `sudo -n
-// true`, as root until there is no /run/nologin. A banner, or even a
-// login, alone is not enough: the user's logins fail until
-// systemd-user-sessions has run (root's do not), and sudo can lag
-// behind. The error is the last attempt's.
+// SSHWaitLogin waits until a login on t runs `sudo -n true` (as root: until
+// /run/nologin is gone). A banner is not enough: user logins fail until
+// systemd-user-sessions ran, and sudo can lag behind.
 func SSHWaitLogin(ctx context.Context, t *SSHTarget, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

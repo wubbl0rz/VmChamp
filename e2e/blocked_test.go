@@ -30,12 +30,10 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// blockedChecks: m in filtered, denied refused by no rule so far. The
-// record of blocks has it, with the line that would allow it
-// (unattended blocked, filter blocked); a --follow started before sees
-// a new refusal as it happens; filter add without a rule and without a
-// terminal is a usage error; the suggested line, added, lets denied
-// through at once (removed again after).
+// blockedChecks: m is filtered and denied was refused by no rule. The
+// blocks record lists it with a suggested rule, --follow shows new refusals
+// live, filter add without rule or terminal is a usage error, and the
+// suggested rule lets denied through at once.
 func blockedChecks(t *testing.T, m *machine, denied string) {
 	t.Helper()
 	rec := m.blockedJSON(t)
@@ -48,7 +46,6 @@ func blockedChecks(t *testing.T, m *machine, denied string) {
 	if !rec.Live || suggest != "allow name/https "+denied+":@https" {
 		t.Errorf("unattended blocked: live %v, %s suggests %q: %+v", rec.Live, denied, suggest, rec.Targets)
 	}
-	// The view names the target with its suggested rule.
 	if out, err := m.run(t, cmdTimeout, "filter", "blocked"); err != nil || !hasWords(out, denied, "allow name/https "+denied+":@https") {
 		t.Errorf("filter blocked: %v\n%s", err, indent(out))
 	}
@@ -65,9 +62,8 @@ func blockedChecks(t *testing.T, m *machine, denied string) {
 		cmd.Process.Kill()
 		cmd.Wait()
 	}()
-	// A refusal before it follows is one of the "earlier" it counts,
-	// not shown: a new name each try (none cached in the machine) until
-	// the stream shows one.
+	// Refusals from before --follow attached are only counted, not shown:
+	// try new (uncached) names until the stream shows one.
 	base, fresh := time.Now().UnixNano(), ""
 	var asked []string
 	deadline := time.Now().Add(30 * time.Second)

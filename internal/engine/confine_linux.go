@@ -10,37 +10,27 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Confine is `vmchamp internal confine`: it confines this process as p says and
-// then execs bin with args (args[0] is bin's argv[0]). What runs after
-// it:
+// Confine is `vmchamp internal confine`: it confines this process as p says,
+// then execs bin with args (args[0] is argv[0]). Returns only on error. After it:
 //
-//   - has no_new_privs: no setuid exe gives it more;
-//   - with Landlock (Linux 5.13 and later), opens files only in the dirs
-//     p.RW (anything there), reads only p.RO, and runs or reads only bin,
-//     /dev/null and the system's library dirs (for a dynamic bin); from
-//     Landlock ABI 4 it binds or connects no TCP port, from ABI 6 it
-//     reaches no abstract unix socket and signals no process outside;
-//   - by seccomp, makes sockets of AF_UNIX only, makes no namespace, and
-//     has no ptrace, mount, bpf, io_uring, keyring, module and other
-//     calls a confined service has no use for (confineDenied);
-//   - with p.NoConnect, by seccomp too, connects no socket at all and
-//     makes no unix socket but a stream one (no datagram socket: its
-//     sendto() reaches a path without a connect, journald's or any of
-//     the user's; audit VV-2). Landlock (up to ABI 6) has no right for
-//     connect() or sendto() on a unix socket of a path: without it, the
-//     process reaches every unix socket of this user wherever it is
-//     (QEMU's QMP, an ssh agent, D-Bus).
+//   - no_new_privs: no setuid exe gives more;
+//   - Landlock (5.13+): rw only in p.RW, read only p.RO, run/read only bin,
+//     /dev/null and the library dirs; ABI 4+: no TCP bind/connect; ABI 6+:
+//     no abstract unix sockets, no signals outside;
+//   - seccomp: AF_UNIX sockets only, no namespaces, no ptrace, mount, bpf,
+//     io_uring, keyring, modules etc. (confineDenied);
+//   - p.NoConnect, also seccomp: no connect() at all and only stream unix
+//     sockets (a datagram sendto() reaches any path, e.g. journald; audit
+//     VV-2). Landlock (up to ABI 6) cannot restrict connect()/sendto() on
+//     path unix sockets, so without this the process reaches every socket of
+//     the user (QEMU's QMP, ssh agent, D-Bus).
 //
-// Without Landlock the file limit is missing: Confine says so on stderr
-// and goes on, unless p.NeedLandlock (then it fails). vhost-device-vsock
-// runs so (vsockd, VsockdConfine), as it serves the guest: a guest that
-// took it over gets no more than the device's own dir in the machine's
-// runtime dir, not the pidfiles, and no other socket (QEMU's QMP); so
-// does virtiofsd with virtiofsd_sandbox=confine (VirtiofsdConfine). It
-// returns only on an error.
+// Without Landlock it warns on stderr and goes on, unless p.NeedLandlock.
+// vhost-device-vsock (VsockdConfine) and virtiofsd with
+// virtiofsd_sandbox=confine (VirtiofsdConfine) run so: a guest that took them
+// over gets only the device's own runtime dir, no pidfiles, no QMP socket.
 func Confine(p ConfineProfile, bin string, args []string) error {
-	// no_new_privs, Landlock and the seccomp filter are the thread's;
-	// the exec happens on the same thread.
+	// no_new_privs, Landlock and seccomp are per thread: exec on this one.
 	runtime.LockOSThread()
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return fmt.Errorf("confine: no_new_privs: %w", err)
@@ -58,7 +48,7 @@ func Confine(p ConfineProfile, bin string, args []string) error {
 
 var errNoLandlock = errors.New("no Landlock in this kernel")
 
-// landlockLibDirs are read (and run, the loader) by a dynamic bin.
+// landlockLibDirs are read (and the loader run) by a dynamic bin.
 var landlockLibDirs = []string{"/lib", "/lib64", "/usr/lib", "/usr/lib64", "/etc/ld.so.cache"}
 
 // landlock restricts this thread (and what it execs) to rw, reading ro,
@@ -89,7 +79,7 @@ func landlock(rw, ro []string, bin string) error {
 	if abi >= 6 {
 		attr.Scoped = unix.LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | unix.LANDLOCK_SCOPE_SIGNAL
 	}
-	// A kernel takes fields it does not know if they are zero.
+	// Older kernels accept unknown fields if zero.
 	fd, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0)
 	if e != 0 {
 		return fmt.Errorf("landlock: ruleset: %w", e)
@@ -197,10 +187,9 @@ const (
 )
 
 // seccompFilter is Confine's filter: another arch is killed; x32 calls,
-// confineDenied and clone with cloneNamespaces fail with EPERM, clone3
-// with ENOSYS (libc then uses clone), socket of other than AF_UNIX with
-// EAFNOSUPPORT, with noConnect connect and a unix socket of another type
-// than SOCK_STREAM with EPERM; the rest is allowed.
+// confineDenied and clone with cloneNamespaces get EPERM; clone3 ENOSYS (so
+// libc falls back to clone, whose flags BPF can see); non-AF_UNIX socket
+// EAFNOSUPPORT; with noConnect, connect and non-stream unix sockets EPERM.
 func seccompFilter(arch uint32, noConnect bool) []unix.SockFilter {
 	type ins struct {
 		f      unix.SockFilter

@@ -1,16 +1,14 @@
 package egress
 
-// Network mode filtered, in netd: the guest has a network card, and
-// netd decides each flow by the project's rules (Rules), first match
-// wins. Names work through netd's own DNS, which answers only the names
-// the allow rules mention (or every name, under an allow rule open to
-// the whole internet) and remembers which addresses it handed out for
-// which name. An ip/ rule matches by the destination address: a
-// network, an address group, or a name's addresses (those handed out
-// for it). A name/ rule matches a tcp flow on its ports by the name its
-// first bytes carry: name/https a TLS server name, name/http an HTTP
-// Host; an allow only on an address handed out for a name it takes. No proxy,
-// nothing set up in the guest.
+// Network mode filtered, in netd: netd decides each guest flow by the
+// rules, first match wins. netd's own DNS answers only the names the
+// allow rules mention (or every name, under an allow open to the whole
+// internet) and remembers which addresses it handed out for which name.
+// An ip/ rule matches the destination address (a network, an address
+// group, or the addresses handed out for a name). A name/ rule matches a
+// tcp flow by the name its first bytes carry (TLS server name, HTTP
+// Host); a name/ allow only on an address handed out for a name it
+// takes. No proxy, nothing set up in the guest.
 
 import (
 	"fmt"
@@ -118,11 +116,6 @@ type NameAnswer struct {
 	// (_http._tcp.deb.debian.org, apt's SRV), which gets an empty answer.
 	Service bool
 	Why     string // not allowed: why, for the log
-	// Rule is the deny rule that refused it (Why says so), 0 if none
-	// allowed it; RuleText its text. DNS goes by the allow rules alone
-	// (Rules.Resolves), so it is 0 for now.
-	Rule     int
-	RuleText string
 }
 
 // resolves tells whether netd's DNS answers for name by r: an allow
@@ -178,11 +171,10 @@ func ruleWhy(r *Rule) string {
 }
 
 // Answer records that netd's DNS hands addrs out for name (allowed,
-// normalised by Name) and returns those it may; dropped is why the first
-// it may not was left out ("": none was): one of the host's, or a
-// Special address that no allow ip/ rule for addresses covers (a name
-// whose DNS the guest's side steers, as *.nip.io, could point at
-// either).
+// normalised by Name) and returns those it may; dropped says why the
+// first other was left out ("": none). Refused: the host's addresses and
+// Special ones no allow ip/ address rule covers, since a name whose DNS
+// the guest's side controls (*.nip.io) could point at either.
 func (f *Filter) Answer(name string, addrs []netip.Addr) (keep []netip.Addr, dropped string) {
 	rs := f.get()
 	for _, a := range addrs {
@@ -451,11 +443,9 @@ func walk(rs *Rules, fl flow, lan func() []netip.Prefix, unsure func(*Rule), exc
 			ok, entry, excl = t.matchName(fl.name)
 			if ok && r.Allow && !heldFor(t, fl.names) {
 				// An allow takes only an address handed out for a name
-				// this rule takes (not for another allowed name, nor for
-				// any name a wide ip/ rule made netd answer): the flow
-				// may carry another name of the rule (a CDN's address
-				// serves many), never reach an address the rule did not
-				// hand out.
+				// this rule takes (not another allowed name's, nor one a
+				// wide ip/ rule made netd answer). The carried name may
+				// be another of the rule's (a CDN address serves many).
 				ok, entry = false, ""
 			}
 		}

@@ -28,12 +28,13 @@ import (
 
 var errNoRecord = errors.New("no record of blocks: the machine is not in network mode filtered")
 
-// recordDNS records a name filtered's DNS refused (na).
+// recordDNS records a name filtered's DNS refused (na). No deny rule
+// refuses one: DNS goes by the allow rules alone (Rules.Resolves).
 func (n *Net) recordDNS(na egress.NameAnswer) {
 	if n.cfg.Blocks == nil || na.Why == "not a name" {
 		return
 	}
-	n.cfg.Blocks.Record(blocks.Event{Kind: "dns", Name: na.Name, Rule: na.Rule, RuleText: na.RuleText})
+	n.cfg.Blocks.Record(blocks.Event{Kind: "dns", Name: na.Name})
 }
 
 // recordFlow records a flow to dst by proto that the rules refused
@@ -60,8 +61,7 @@ func (n *Net) recordFlow(proto string, dst netip.AddrPort, err error) {
 }
 
 // controlBlocked answers the blocked commands (arg after "blocked") on
-// c; follow keeps c until the client closes it or ctx ends. Its lines
-// go to w (c's writer).
+// c; follow keeps c until the client closes it or ctx ends.
 func (n *Net) controlBlocked(ctx context.Context, c net.Conn, arg string) error {
 	rec := n.cfg.Blocks
 	if rec == nil || n.filtering() == nil {

@@ -1,12 +1,9 @@
 package plan
 
-// vmchamp's files for interactive bash and its repair script. The rule
-// for system files in a machine: vmchamp writes files of its own
-// (/etc/vmchamp/…, drop-ins, /etc/profile.d/vmchamp.sh, config files no
-// package ships); a package's file gets at most one marked line pointing
-// to one of ours, which RepairFile puts back after every package
-// transaction and at every start. No dpkg --force-conf*, nothing in the
-// user's home.
+// vmchamp's files for interactive bash and its repair script. Rule for system
+// files: vmchamp writes files of its own; a package's file gets at most one
+// marked line pointing to ours, which RepairFile puts back after every package
+// transaction and at every start. No dpkg --force-conf*, nothing in the home.
 
 import (
 	"encoding/base64"
@@ -16,20 +13,15 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
-// BashrcFile is vmchamp's bashrc: in every interactive bash, once, it
-// sources the snippets in BashDir, sorted (the prompt, PromptFile;
-// features' such as mise's 50-mise.sh). Debian, Ubuntu and Arch read it
-// through vmchamp's line in /etc/bash.bashrc (bashrcLine), which bash
-// reads in every interactive shell; Fedora and AlmaLinux through
-// profileFile, which login shells read, and non-login ones only when
-// the user's ~/.bashrc sources /etc/bashrc (their bash reads no system
-// file on its own).
+// BashrcFile sources the snippets in BashDir once per interactive bash.
+// Debian, Ubuntu and Arch reach it via bashrcLine; Fedora and AlmaLinux via
+// profileFile, as their bash reads no system bashrc on its own.
 const (
 	BashrcFile = "/etc/vmchamp/bashrc"
 	BashDir    = "/etc/vmchamp/bash.d"
 )
 
-// bashrcScript is BashrcFile.
+// bashrcScript is BashrcFile's content.
 const bashrcScript = `# vmchamp's bashrc (installed by vmchamp): the snippets in ` + BashDir + `,
 # sorted, once in every interactive bash.
 [ -n "${BASH_VERSION-}" ] || return 0
@@ -42,13 +34,10 @@ done
 unset __vmchamp_f
 `
 
-// bashrcLine is vmchamp's one line in a distro's /etc/bash.bashrc
-// (Distro.sysBashrc), marked by its comment.
+// bashrcLine is vmchamp's one marked line in Distro.sysBashrc.
 const bashrcLine = `if [ -r ` + BashrcFile + ` ]; then . ` + BashrcFile + `; fi # vmchamp`
 
-// profileFile has login shells (and on Fedora and AlmaLinux the
-// non-login ones whose ~/.bashrc sources /etc/bashrc) source BashrcFile:
-// on the distros without a sysBashrc.
+// profileFile sources BashrcFile on distros without a sysBashrc.
 const profileFile = "/etc/profile.d/vmchamp.sh"
 
 var profileScript = []string{
@@ -58,28 +47,18 @@ var profileScript = []string{
 	"fi",
 }
 
-// RepairFile is vmchamp's repair script (repairScript): the package
-// manager's hook (Distro.pkgHook) runs it after every transaction,
-// Setup at every start.
+// RepairFile is run by the package manager's hook after every transaction
+// and by Setup at every start.
 const RepairFile = "/opt/vmchamp/repair"
 
-// repairScript is RepairFile of d. It puts back vmchamp's line in d's
-// sysBashrc, and the file capabilities of newuidmap and newgidmap:
-// setuid root (Debian's and Ubuntu's uidmap, Distro.uidmapCaps) they
-// cannot write the map of the user's new user namespace in a container
-// machine (euid 0 is not the namespace's owner, so the kernel asks for
-// CAP_SYS_ADMIN over it, which the machine has not); with the file
-// capabilities, as Fedora ships them, they run as the user, its owner.
-// Some images lost them (Fedora's): where Podman is (the feature
-// podman), it sets them again. It sets the capabilities before it drops
-// the setuid bit: if setcap fails, they stay setuid. With --pre (dpkg,
-// before each of its runs, and pacman, before a transaction) it only takes the line out: the
-// package manager then finds sysBashrc as it shipped it and updates it
-// without asking (a changed conffile would stop dpkg at a question, or
-// pacman keep the old file and write a .pacnew); the run after puts it
-// back. Quiet when nothing is amiss, and it never fails a transaction:
-// it exits 0, what it cannot do goes to stderr (the package manager's
-// output, the journal at a start).
+// repairScript is RepairFile of d. It puts back the line in sysBashrc and
+// gives newuidmap/newgidmap file capabilities instead of setuid root: in a
+// container machine setuid root cannot write the map of the user's new user
+// namespace (euid 0 is not its owner, so the kernel wants CAP_SYS_ADMIN over
+// it). setcap runs before chmod u-s, so a failure leaves them setuid.
+// --pre only takes the line out, so the package manager updates an
+// unchanged sysBashrc without a conffile question or .pacnew. Never fails a
+// transaction: exits 0, problems go to stderr.
 func repairScript(d *Distro) string {
 	l := []string{
 		"#!/bin/sh",
@@ -131,7 +110,7 @@ func repairScript(d *Distro) string {
 	return strings.Join(l, "\n") + "\n"
 }
 
-// The package managers' hooks that run RepairFile (Distro.pkgHook).
+// Distro.pkgHook values: the package manager hooks that run RepairFile.
 const (
 	hookDpkg   = "dpkg"
 	hookDnf5   = "dnf5"
@@ -141,15 +120,11 @@ const (
 
 // Their files, all vmchamp's own.
 const (
-	// dpkg's own hooks (pre-invoke, post-invoke) around each dpkg run:
-	// apt's (and unattended-upgrades', PackageKit's) and a dpkg -i by
-	// hand, which apt's DPkg::Pre-Invoke would not see.
+	// dpkg's own hooks, so a dpkg -i by hand is covered too, unlike apt's DPkg::Pre-Invoke.
 	dpkgHookFile = "/etc/dpkg/dpkg.cfg.d/vmchamp-repair"
-	// libdnf5's actions plugin (libdnf5-plugin-actions, in Fedora's
-	// base): post_transaction, once per transaction.
+	// libdnf5's actions plugin (in Fedora's base).
 	dnf5HookFile = "/etc/dnf/libdnf5-plugins/actions.d/vmchamp.actions"
-	// dnf 4 (AlmaLinux): a plugin of vmchamp's, in dnf's plugin dir
-	// (dnf.const.PLUGINPATH, by its Python), and its config.
+	// dnf 4 (AlmaLinux): a plugin of ours in dnf.const.PLUGINPATH.
 	dnf4HookName = "vmchamp_repair"
 	dnf4ConfFile = "/etc/dnf/plugins/" + dnf4HookName + ".conf"
 	pacmanPre    = "/etc/pacman.d/hooks/vmchamp-repair-pre.hook"
@@ -194,8 +169,7 @@ var dnf4Plugin = []string{
 
 var dnf4Conf = []string{"# vmchamp (installed by vmchamp)", "[main]", "enabled=1"}
 
-// The pacman hooks: before a transaction that changes sysBashrc (--pre),
-// after every one.
+// pacmanHooks: --pre before a transaction that changes sysBashrc, repair after every one.
 func pacmanHooks(sysBashrc string) (pre, post []string) {
 	pre = []string{
 		"# vmchamp (installed by vmchamp): its line out of " + sysBashrc + " for the update",
@@ -212,15 +186,13 @@ func pacmanHooks(sysBashrc string) (pre, post []string) {
 	return pre, post
 }
 
-// writeLines is a step's command that writes the lines ls to f.
+// writeLines is a shell command writing ls to f.
 func writeLines(f string, ls []string) string {
 	return "printf '%s\\n' " + quoteAll(ls) + " > " + f
 }
 
-// shellStep is the base's step that installs BashrcFile, the prompt
-// (PromptFile), RepairFile and its hook, has d's bash read BashrcFile
-// (profileFile where it has no sysBashrc) and runs RepairFile once,
-// which adds the line to sysBashrc.
+// shellStep installs BashrcFile, the prompt, RepairFile and its hook, then
+// runs RepairFile once to add the line to sysBashrc.
 func shellStep(d *Distro) string {
 	b64 := func(s, f string) string {
 		return "printf '%s' " + shq.Quote(base64.StdEncoding.EncodeToString([]byte(s))) + " | base64 -d > " + f
@@ -259,5 +231,5 @@ func shellStep(d *Distro) string {
 	return "RUN " + strings.Join(cmds, "; ") + "\n"
 }
 
-// repairSetup is Setup's part that runs RepairFile, at every start.
+// repairSetup runs RepairFile at every start.
 var repairSetup = ifRepair("")

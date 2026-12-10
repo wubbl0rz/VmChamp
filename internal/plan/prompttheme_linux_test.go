@@ -29,9 +29,7 @@ func TestPromptPalettes(t *testing.T) {
 	}
 }
 
-// The prompt's palette: the theme the record names (the config's) wins,
-// else VMCHAMP_THEME, else the one vmchamp start remembered
-// (ThemeFile), else dark. The shell exports nothing of its own.
+// Palette order: the record's theme, VMCHAMP_THEME, ThemeFile, dark; the shell exports nothing.
 func TestPromptTheme(t *testing.T) {
 	me := whoami(t)
 	prompt := func(sgr string) string {
@@ -88,10 +86,8 @@ func TestPromptTheme(t *testing.T) {
 // shqTest quotes s for bash, in single quotes.
 func shqTest(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// The machine never asks the terminal (OSC 11, DA1): the script has no
-// query, and an interactive bash on a terminal, with neither the
-// record's theme nor VMCHAMP_THEME, writes nothing to it while it reads
-// the script, nor reads from it.
+// The machine never queries the terminal (OSC 11, DA1): sourcing the
+// script neither writes to nor reads from the tty.
 func TestPromptNeverAsksTerminal(t *testing.T) {
 	s := promptScript(InfoFile, ThemeFile)
 	for _, q := range []string{`]11;`, `\e[c`, `\033[c`, "stty", "read -r -s", "-t 0."} {
@@ -150,8 +146,7 @@ func TestPromptNeverAsksTerminal(t *testing.T) {
 	}
 }
 
-// RememberTheme writes the theme into the file only when it holds
-// another, quietly where it cannot, and nothing for no theme.
+// RememberTheme writes only a changed theme and fails quietly.
 func TestRememberTheme(t *testing.T) {
 	if RememberTheme("") != "" || RememberTheme("auto") != "" || RememberTheme("$(id)") != "" {
 		t.Error("a snippet for no theme")
@@ -203,8 +198,7 @@ func TestRememberTheme(t *testing.T) {
 	}
 }
 
-// Setup makes ThemeFile (0644) at every start and keeps what start
-// remembered in it; something else in its place becomes the file.
+// Setup makes ThemeFile (0644), keeps its content and replaces a non-file in its place.
 func TestSetupThemeFile(t *testing.T) {
 	if !strings.Contains(Setup(Machine{User: "u"}), `chown "$u" `+ThemeFile+";") {
 		t.Error("ThemeFile not the user's")

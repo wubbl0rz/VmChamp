@@ -89,7 +89,7 @@ func TestResolveDistros(t *testing.T) {
 		{fedora45, []string{"build", "mise"}, "@development-tools @c-development mise", "mise", "", ""},
 		{alma9, []string{"build", "mise"}, "@development mise", "mise", "", ""},
 		{arch, []string{"build", "mise"}, "base-devel mise", "", "", ""},
-		{debian13, []string{"nope"}, "", "", "", `"nope" is not a feature (vmchamp setup lists them); install packages with apt-get: sudo apt-get install nope`},
+		{debian13, []string{"nope"}, "", "", "", `"nope" is not a feature (vmchamp features on the host lists them); install packages with apt-get: sudo apt-get install nope`},
 		{alma9, []string{"tree"}, "", "", "", "install packages with dnf: sudo dnf install tree"},
 	} {
 		p, err := Resolve(c, tc.names, tc.t)
@@ -302,11 +302,9 @@ var familyTargets = []Target{
 	arch, cachyos,
 }
 
-// Every built-in feature has an entry for each distro family (debian,
-// ubuntu, fedora, rhel, arch: an own one, its family's, or a deliberate
-// refusal), not the "default" by chance: a "default" counts only where
-// the feature has one on purpose (packages or sources under it, or no
-// packages at all, a script only).
+// Every built-in feature has an entry (or a deliberate refusal) for each
+// distro family, not "default" by chance: "default" counts only where the
+// feature has one on purpose (packages or sources under it, or script only).
 func TestBuiltinFamilies(t *testing.T) {
 	c, err := Builtin()
 	if err != nil {
@@ -611,9 +609,8 @@ func TestApplyRepo(t *testing.T) {
 	}
 }
 
-// A feature whose packages are all there adds no repository (the
-// base's mise came from another source for the same packages); its
-// script still runs.
+// A feature whose packages are all there adds no repository (the base's
+// mise came from another source); its script still runs.
 func TestApplyNoRepoWhenInstalled(t *testing.T) {
 	fakeRoot(t, map[string]string{"/etc/bashrc": ""})
 	fs := &fakeSystem{installed: map[string]bool{"mise": true}}

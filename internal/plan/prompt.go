@@ -8,59 +8,31 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// PromptFile is vmchamp's default bash prompt, a snippet of BashrcFile
-// (which the system's bashrc sources last, shellStep): Debian's style,
-// user@machine:path$, user@machine in the color of the machine's network
-// mode (ui.ModeSGR), the path bold blue; root's root@machine:path#,
-// root@machine bold red. No terminal title: that is the terminal's and
-// its programs'.
+// PromptFile is vmchamp's default bash prompt: user@machine colored by the
+// network mode, read from InfoFile by bash itself at every prompt (no
+// program per prompt). No terminal title: that belongs to the terminal.
 //
-// The colors are the dark terminal's or the light one's (ui.ModeSGR),
-// decided at every prompt: the theme InfoFile records (vmchamp's config
-// key theme, dark or light), else VMCHAMP_THEME (ui.ThemeEnv: vmchamp
-// start sends the theme it found with ssh), else ThemeFile (what
-// vmchamp start found last: for a plain ssh NAME), else dark. The
-// machine never asks the terminal (OSC 11): keys typed while it waits
-// for the answer would be lost, and a late answer would land in the
-// shell. vmchamp-info decides the same way (guest.Theme).
+// Theme order as in guest.Theme: InfoFile, VMCHAMP_THEME, ThemeFile, dark.
+// The terminal is never asked (OSC 11): typed keys could be lost and a late
+// answer would land in the shell.
 //
-// The mode is read from InfoFile at every prompt (Setup writes it anew
-// at every start, a changed mode included), by bash itself: no program
-// runs per prompt. Without the file or with a mode it does not know,
-// user@machine is uncolored. During a timed switch (vmchamp network
-// --for: network_until, network_after) " (internet until 14:32)" follows
-// user@machine in that mode's color, the end in the machine's local
-// time; past the end, by the machine's clock, the prompt is that of the
-// mode after.
-//
-// Only the default: it sets PS1 only while PS1 is its own or one of the
-// distros' defaults (bash's, /etc/bash.bashrc's, /etc/bashrc's and
-// /etc/skel/.bashrc's of Debian, Ubuntu, Fedora, AlmaLinux, Arch and
-// CachyOS). Their ~/.bashrc runs after the system's and sets its own
-// (Debian's and Ubuntu's in green, Arch's plain): the hook in
-// PROMPT_COMMAND puts ours in its place before the first prompt. A
-// PS1 the user set (~/.bashrc, by hand) is none of those and stays.
+// It replaces PS1 only while that is a distro default, via PROMPT_COMMAND
+// since ~/.bashrc sets its own after the system's; a user's PS1 stays.
 const PromptFile = BashDir + "/10-prompt.sh"
 
-// ThemeFile is the theme vmchamp start found last on the host (theme
-// auto: the terminal's), one line, dark or light: what the prompt and
-// vmchamp-info take when neither the config nor the session says
-// (a plain ssh NAME). vmchamp's own file, not the user's: Setup makes
-// it, the user's, so that start's ssh session writes it (RememberTheme).
+// ThemeFile is the theme vmchamp start last found, for a plain ssh session.
+// Owned by the user so start's ssh session can write it (RememberTheme).
 const ThemeFile = "/var/lib/vmchamp/theme"
 
-// themeSetup is Setup's part that makes ThemeFile, the user's ($u),
-// keeping what it holds.
+// themeSetup makes ThemeFile the user's ($u), keeping its content.
 func themeSetup() string {
 	return `mkdir -p ` + path.Dir(ThemeFile) + `; [ -f ` + ThemeFile + ` ] && [ ! -L ` + ThemeFile + ` ] || { rm -rf ` + ThemeFile + ` && : > ` + ThemeFile +
 		`; }; chown "$u" ` + ThemeFile + `; chmod 644 ` + ThemeFile
 }
 
-// RememberTheme is what vmchamp start's ssh session runs first, before
-// the shell: theme (dark or light) into ThemeFile, only when it holds
-// another. No round trip of its own, one sh, quiet: where it cannot
-// write (an older machine), nothing happens. Through sh -c, for any
-// login shell. "" for another theme (not known).
+// RememberTheme is run by start's ssh session before the shell, without a
+// round trip of its own; quiet where ThemeFile is not writable. "" for an
+// unknown theme.
 func RememberTheme(theme string) string {
 	if theme != ui.ThemeDark && theme != ui.ThemeLight {
 		return ""
@@ -69,11 +41,8 @@ func RememberTheme(theme string) string {
 	return `sh -c ` + shq.Quote(s) + ` 2>/dev/null; `
 }
 
-// themeFallback is the theme's order after the config's (InfoFile's
-// theme, which the caller has put into the shell variable v): unless v
-// is dark or light, VMCHAMP_THEME (ui.ThemeEnv), else what themeFile
-// (ThemeFile) holds. The prompt's, and the greeting's (fastfetchScript):
-// POSIX sh.
+// themeFallback (POSIX sh) fills shell variable v, unless already dark or
+// light, from VMCHAMP_THEME, else themeFile.
 func themeFallback(v, themeFile string) []string {
 	return []string{
 		`case $` + v + ` in dark | light) ;; *) ` + v + `=${` + ui.ThemeEnv + `-} ;; esac`,
@@ -81,9 +50,7 @@ func themeFallback(v, themeFile string) []string {
 	}
 }
 
-// promptScript is PromptFile, reading the machine's record from
-// infoFile (InfoFile) and the remembered theme from themeFile
-// (ThemeFile); others in tests.
+// promptScript is PromptFile; tests pass other paths.
 func promptScript(infoFile, themeFile string) string {
 	color := func(mode string, light bool) string { return `$'\e[` + ui.ModeSGR(mode, light) + `m'` }
 	s := `# vmchamp's default prompt (installed by vmchamp): user@machine:path$,

@@ -16,8 +16,8 @@ func zshCompletion(w io.Writer, cmds []compCommand) error {
 	b.WriteString(`#compdef vmchamp
 
 # The candidates in $1, lines of candidate, tab, description (as vmchamp
-# internal complete gives them), described and in their order; one ending in :
-# or / takes no space.
+# internal complete gives them), described and in their order; one ending in :,
+# / or = takes no space.
 _vmchamp_lines() {
   local -a lines sp nos
   local l c d r=1
@@ -28,7 +28,7 @@ _vmchamp_lines() {
     c=${c//\\/\\\\}
     c=${c//:/\\:}
     [[ -n $d ]] && c+=":$d"
-    if [[ ${l%%$'\t'*} == *[:/] ]]; then nos+=("$c"); else sp+=("$c"); fi
+    if [[ ${l%%$'\t'*} == *[:/=] ]]; then nos+=("$c"); else sp+=("$c"); fi
   done
   (( $#sp )) && _describe -V -t values value sp && r=0
   (( $#nos )) && _describe -V -t values value nos -S '' && r=0
@@ -36,9 +36,16 @@ _vmchamp_lines() {
 }
 
 # A command whose candidates vmchamp gives (vmchamp internal complete), given
-# the words typed after vmchamp.
+# the words typed after vmchamp. An empty word, a tab and files or dirs
+# (vmchamp's pathCands) leaves the paths to zsh, which knows ~ and quoting.
 _vmchamp_dynamic() {
-  _vmchamp_lines "$("$@" "${(@)words[2,CURRENT]}" 2>/dev/null)"
+  local out
+  out=$("$@" "${(@)words[2,CURRENT]}" 2>/dev/null)
+  case $out in
+    ($'\tfiles') _files ;;
+    ($'\tdirs') _directories ;;
+    (*) _vmchamp_lines "$out" ;;
+  esac
 }
 
 _vmchamp() {
@@ -72,13 +79,22 @@ _vmchamp() {
 			fmt.Fprintf(&b, "          _vmchamp_dynamic %s && ret=0\n          ;;\n", dynamicCommand(c.dynamic))
 			continue
 		}
-		if c.optsAfter {
-			b.WriteString("          _arguments \\\n")
-		} else {
-			b.WriteString("          _arguments -A '-*' \\\n")
-		}
+		// No -A: options may follow positionals (parseInterspersed).
+		b.WriteString("          _arguments \\\n")
 		b.WriteString("            '(- *)--help[show help]'")
 		for _, f := range c.flags {
+			if f.machine != "" {
+				// vmchamp completes the value: machines, or directories.
+				act := ":machine:{_vmchamp_dynamic " + dynamicCommand(f.machine) + "}"
+				desc := "[" + zshArgEscape(compOneLine(f.usage)) + "]"
+				pre := "(-m --machine)"
+				if f.multi {
+					pre = "*"
+				}
+				fmt.Fprintf(&b, " \\\n            %s", shq.Quote(pre+"--machine="+desc+act))
+				fmt.Fprintf(&b, " \\\n            %s", shq.Quote(pre+"-m+"+desc+act))
+				continue
+			}
 			spec := "--" + f.name
 			if !f.boolean {
 				spec += "="
@@ -88,48 +104,13 @@ _vmchamp() {
 				act := "_default"
 				if len(f.values) > 0 {
 					act = zshValues(f.values, c.descs)
-				} else if f.valueNames != "" {
-					act = "{_vmchamp_lines \"$(" + namesCommand(f.valueNames) + ")\"}"
 				}
 				spec += ":" + zshArgEscape(f.name) + ":" + act
 			}
 			fmt.Fprintf(&b, " \\\n            %s", shq.Quote(spec))
 		}
-		// args and names (network: a mode or a machine) are one spec:
-		// _arguments refuses two of the same position.
-		withNames := c.target || c.names != ""
-		if len(c.args) > 0 && !withNames {
+		if len(c.args) > 0 {
 			fmt.Fprintf(&b, " \\\n            %s", shq.Quote("1: :"+zshValues(c.args, c.descs)))
-		}
-		if c.subNames != "" {
-			fmt.Fprintf(&b, " \\\n            %s", shq.Quote("2: :{_vmchamp_lines \"$("+namesCommand(c.subNames)+")\"}"))
-		}
-		if withNames {
-			// A word that looks like a path (with a /, or starting with .
-			// or ~) is a directory, as vmchamp reads it too; else a name
-			// (or one of args), a directory only if no name fits.
-			act := "_directories"
-			var lines []string
-			if len(c.args) > 0 {
-				lines = append(lines, zshDollar(bashLines(c.args, c.descs)+"\n"))
-			}
-			if c.names != "" && c.multi {
-				// The words after the command up to the one completed.
-				lines = append(lines, `"$(`+givenNamesCommand(c.names, `"${(@)words[2,CURRENT]}"`)+`)"`)
-			} else if c.names != "" {
-				lines = append(lines, `"$(`+namesCommand(c.names)+`)"`)
-			}
-			if len(lines) > 0 {
-				act = `_vmchamp_lines ` + strings.Join(lines, "")
-				if c.target {
-					act = `if [[ $PREFIX == (*/*|.*|\~*) ]]; then _directories; else ` + act + ` || _directories; fi`
-				}
-			}
-			pos := "1"
-			if c.multi {
-				pos = "*"
-			}
-			fmt.Fprintf(&b, " \\\n            %s", shq.Quote(pos+": :{"+act+"}"))
 		}
 		b.WriteString(" && ret=0\n          ;;\n")
 	}
@@ -169,11 +150,6 @@ func zshValues(vals []string, descs map[string]string) string {
 	return "(" + strings.Join(items, " ") + ")"
 }
 
-// zshDollar quotes s as a zsh $'…' word.
-func zshDollar(s string) string {
-	return "$'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\t", `\t`, "\n", `\n`).Replace(s) + "'"
-}
-
 // zshArgEscape escapes the characters that _arguments treats specially in
 // option descriptions and messages.
 var zshArgEscape = strings.NewReplacer(`\`, `\\`, `:`, `\:`, `[`, `\[`, `]`, `\]`).Replace
@@ -182,8 +158,8 @@ var zshArgEscape = strings.NewReplacer(`\`, `\\`, `:`, `\:`, `[`, `\[`, `]`, `\]
 // the description may contain colons, the name may not.
 var zshDescribeName = strings.NewReplacer(`\`, `\\`, `:`, `\:`).Replace
 
-// zshValueEscape backslash-escapes every character of s that is not plain,
-// for a value in an _arguments (a b c) action, which zsh evaluates.
+// zshValueEscape backslash-escapes non-plain characters: zsh evaluates
+// _arguments (a b c) actions.
 func zshValueEscape(s string) string {
 	var b strings.Builder
 	for _, r := range s {

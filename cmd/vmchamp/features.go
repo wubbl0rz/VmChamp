@@ -1,9 +1,8 @@
 package main
 
-// The setting features=: the features of a project, from the built-in
-// ones and the user's own (project.FeaturesDir), and the cached layer a
-// new machine of them starts from (plan's features.go): found by its
-// prekey, or built once, under a lock of its own.
+// The setting features=: built-in and user features (project.FeaturesDir),
+// and the cached layer a new machine starts from, found by prekey or built
+// once under its own lock.
 
 import (
 	"cmp"
@@ -25,11 +24,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// projectFeatures are s's features (fs) with the catalog they are of,
-// and the user's own features that read (user, by name: they go into
-// every machine). A feature of s that is not there is an error, and so
-// is a broken manifest of the user's that s names; one s does not name
-// is only warned of (warn).
+// projectFeatures returns s's features with their catalog and the user's
+// readable features (user, which go into every machine). A missing or
+// broken feature s names is an error; other broken ones only warn.
 func projectFeatures(s *settings.Settings) (fs plan.FeatureSet, cat map[string]*guest.Feature, user map[string][]byte, warn, err error) {
 	b, err := guest.Builtin()
 	if err != nil {
@@ -47,17 +44,15 @@ func projectFeatures(s *settings.Settings) (fs plan.FeatureSet, cat map[string]*
 	}
 	fs, err = newFeatureSet(cat, s.FeatureNames())
 	if err != nil && uerr != nil {
-		// Maybe the broken one: say why.
+		// The missing one may be the broken one: say why.
 		return nil, nil, nil, nil, fmt.Errorf("%w\n%v", err, uerr)
 	}
 	return fs, cat, user, uerr, err
 }
 
-// layerSource is src with the cached layer of fs on it (made first if
-// there is none), for a new machine of p: a vm's disk on the layer's, a
-// container's image the layer's. Without features it is src. cat is the
-// features' catalog (for probing their sources). fresh (start
-// --recreate) makes a new layer even if one fits: fresh packages.
+// layerSource is src with fs's cached layer on top, built first if
+// missing; src itself without features. fresh (start --recreate) builds a
+// new layer even if one fits, for fresh packages.
 func layerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn, error), p *project.Project, s *settings.Settings, src *baseSource, fs plan.FeatureSet, cat map[string]*guest.Feature, fresh bool) (*baseSource, error) {
 	if len(fs) == 0 {
 		return src, nil
@@ -154,18 +149,16 @@ func layerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn, error
 	return &out, nil
 }
 
-// layerChoice is a layer there is: its key, the sources its features
-// took and its distro (plan.TargetText).
+// layerChoice is an existing layer: key, its features' sources and its
+// distro (plan.TargetText).
 type layerChoice struct {
 	key, target string
 	sources     map[string]string
 }
 
-// chooseLayer picks of have (the newest first) the layer whose features
-// took the sources they would take now: probed on the host for the
-// layer's distro, only if a feature has sources. If the probe cannot
-// tell (no network, say), the newest. None that fits: false, a new
-// layer is made.
+// chooseLayer picks from have (newest first) the layer whose feature
+// sources match a fresh probe on the host; the newest if the probe fails
+// (e.g. no network); false if none fits.
 func chooseLayer(t *ui.Task, have []layerChoice, fs plan.FeatureSet, cat map[string]*guest.Feature) (string, bool) {
 	if len(have) == 0 {
 		return "", false
@@ -203,8 +196,7 @@ func mapsEqual(a, b map[string]string) bool {
 	return true
 }
 
-// layerLog is where a layer build's output goes: the project's build
-// log (vmchamp logs build), appended to.
+// layerLog appends a layer build's output to the project's build log.
 func layerLog(p *project.Project) (io.Writer, func(), error) {
 	path, err := p.BuildLogFile()
 	if err != nil {
@@ -220,8 +212,8 @@ func layerLog(p *project.Project) (io.Writer, func(), error) {
 	return f, func() { f.Close() }, nil
 }
 
-// layerOut is what a vm layer's install writes to: log, and with
-// --verbose the terminal too, the progress line paused until resume.
+// layerOut is log, plus the terminal with --verbose (progress line paused
+// until resume).
 func layerOut(t *ui.Task, log io.Writer) (w io.Writer, resume func()) {
 	if !verbose {
 		return log, func() {}
@@ -238,7 +230,6 @@ func layerKind(s *settings.Settings) string {
 	return plan.InfoKindContainer
 }
 
-// featuresText is how status and setup show s's features.
 func featuresText(s *settings.Settings) string {
 	if s.Features == "" {
 		return "none"
@@ -246,8 +237,8 @@ func featuresText(s *settings.Settings) string {
 	return strings.Join(s.FeatureNames(), ", ")
 }
 
-// newFeatureSet is the plan.FeatureSet of names in cat; a name not there
-// is an error.
+// newFeatureSet is the plan.FeatureSet of names in cat; unknown names are
+// an error.
 func newFeatureSet(cat map[string]*guest.Feature, names []string) (plan.FeatureSet, error) {
 	var fs plan.FeatureSet
 	var unknown []string
@@ -265,10 +256,8 @@ func newFeatureSet(cat map[string]*guest.Feature, names []string) (plan.FeatureS
 	return fs, nil
 }
 
-// containerPrivs is what a container machine of s with the features of
-// cat allows: user namespaces only if a feature needs them, and
-// no_new_privs without sudo unless a feature needs setuid helpers
-// (guest.Requires).
+// containerPrivs: user namespaces only if a feature needs them;
+// no_new_privs without sudo unless a feature needs setuid helpers.
 func containerPrivs(s *settings.Settings, cat map[string]*guest.Feature) (userns, noNewPrivs bool) {
 	userns, setuid := guest.Needs(cat, s.FeatureNames())
 	return userns, s.NoSudo && !setuid

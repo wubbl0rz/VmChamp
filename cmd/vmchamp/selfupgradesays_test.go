@@ -14,15 +14,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// upgradeTestKey is the public key of internal/upgrade's test key pair
-// (testdata/test.pub), which signed testdata/SHA256SUMS as vmchamp 1.4.2.
+// upgradeTestKey is internal/upgrade's test public key (testdata/test.pub),
+// which signed testdata/SHA256SUMS as vmchamp 1.4.2.
 const upgradeTestKey = "U0xe4MUR+Qt/4I8n4eVOHTLJaBwb4/7WErzeyelDhj4Zb6k00XAYqfua"
 
-// fakeRelease serves internal/upgrade's signed test release (vmchamp
-// 1.4.2; its vmchamp-linux-amd64 is "amd64 binary\n") as self upgrade's
-// URL, checked with the test key, and makes self upgrade this vmchamp
-// own (a release; dev: a development build) at an executable of its
-// own; it returns that executable.
+// fakeRelease serves internal/upgrade's signed test release (1.4.2, its
+// linux-amd64 binary is "amd64 binary\n") and makes self upgrade treat a new
+// executable as this vmchamp at version own (dev: a development build). It
+// returns that executable.
 func fakeRelease(t *testing.T, own string, dev bool) string {
 	t.Helper()
 	files := map[string][]byte{"vmchamp-linux-amd64": []byte("amd64 binary\n")}
@@ -61,8 +60,8 @@ func fakeRelease(t *testing.T, own string, dev bool) string {
 	return exe
 }
 
-// self upgrade says whether there is a newer release, refuses an older
-// one and one without this host's binary, and installs a newer one.
+// self upgrade reports a newer release, refuses an older one or one without
+// this host's binary, and installs a newer one.
 func TestSelfUpgradeSays(t *testing.T) {
 	ctx := context.Background()
 	run := func(args ...string) (string, error) {
@@ -117,5 +116,42 @@ func TestSelfUpgradeSays(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "amd64 binary\n" {
 		t.Errorf("installed %q", b)
+	}
+}
+
+// A vmchamp that apt or dnf installed is refused before anything is
+// fetched, naming the command that updates it; --check says it too.
+func TestSelfUpgradePackaged(t *testing.T) {
+	ctx := context.Background()
+	old := upgradeOwner
+	t.Cleanup(func() { upgradeOwner = old })
+	for _, o := range []upgrade.Owner{
+		{Manager: "apt", Package: "vmchamp", Update: "sudo apt update && sudo apt install vmchamp"},
+		{Manager: "dnf", Package: "vmchamp", Update: "sudo dnf upgrade --refresh vmchamp"},
+	} {
+		exe := fakeRelease(t, "1.4.1", false)
+		real, _ := filepath.EvalSymlinks(exe)
+		var asked []string
+		upgradeOwner = func(_ context.Context, paths ...string) *upgrade.Owner {
+			asked = paths
+			return &o
+		}
+		t.Setenv(upgrade.URLEnv, "http://127.0.0.1:1") // nothing may be fetched
+		_, err := plainOut(t, func() error { return selfUpgrade(ctx, nil) })
+		want := real + " is installed by " + o.Manager + " (package vmchamp): update it with " + o.Update
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %q", o.Manager, err, want)
+		}
+		if len(asked) != 2 || asked[0] != exe || asked[1] != real {
+			t.Errorf("%s: asked for %q", o.Manager, asked)
+		}
+		if b, _ := os.ReadFile(exe); string(b) != "old binary\n" {
+			t.Errorf("%s: replaced by %q", o.Manager, b)
+		}
+		fakeRelease(t, "1.4.1", false)
+		out, err := plainOut(t, func() error { return selfUpgrade(ctx, []string{"--check"}) })
+		if err != nil || !strings.Contains(out, "vmchamp 1.4.2 is out, this is 1.4.1") || !strings.Contains(out, "update it with "+o.Update) {
+			t.Errorf("%s --check: %v\n%s", o.Manager, err, out)
+		}
 	}
 }

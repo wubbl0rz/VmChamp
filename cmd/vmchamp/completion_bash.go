@@ -71,18 +71,14 @@ _vmchamp() {
 		fi
 		return
 	fi
-	# opts: all options; vals: options that take a value; args: positionals
-	# (lines of word, tab, description, as all candidates below);
-	# target: the positional may be a directory; names: the command for the
-	# machine names it may be; multi: every positional is one, not only
-	# the first (names then leaves out those on the line); sub: the
-	# command for the candidates of the second positional, after one of
-	# args; fv: the values of an option, by
-	# option; fn: the command for the values of an option, by option;
-	# dyn: the
-	# command that completes all after the command itself
-	local opts vals args target names multi sub dyn
-	local -A fv=() fn=()
+	# opts: all options; vals: options that take a value; args: the
+	# first positional's candidates (lines of word, tab, description, as
+	# all candidates below); fv: the values of an option, by option; mdyn:
+	# the command that completes the value of -m, --machine; reps:
+	# options that may be given again; dyn: the command that completes
+	# all after the command itself
+	local opts vals args mdyn reps dyn
+	local -A fv=()
 	case ${COMP_WORDS[1]} in
 `)
 	for _, c := range cmds {
@@ -92,17 +88,21 @@ _vmchamp() {
 			b.WriteString("\t\t;;\n")
 			continue
 		}
-		var opts, vals, fv, fn []string
+		var opts, vals, fv, reps []string
+		mdyn := ""
 		for _, f := range c.flags {
 			opts = append(opts, "--"+f.name)
 			if !f.boolean {
 				vals = append(vals, "--"+f.name)
 			}
+			if f.machine != "" {
+				vals, mdyn = append(vals, "-m"), f.machine
+			}
+			if f.multi {
+				reps = append(reps, "--"+f.name)
+			}
 			if len(f.values) > 0 {
 				fv = append(fv, "["+shq.Quote("--"+f.name)+"]="+shq.Quote(bashLines(f.values, c.descs)))
-			}
-			if f.valueNames != "" {
-				fn = append(fn, "["+shq.Quote("--"+f.name)+"]="+shq.Quote(namesCommand(f.valueNames)))
 			}
 		}
 		opts = append(opts, "--help")
@@ -110,56 +110,95 @@ _vmchamp() {
 		b.WriteString("\t\topts=" + shq.Quote(strings.Join(opts, " ")) + "\n")
 		b.WriteString("\t\tvals=" + shq.Quote(strings.Join(vals, " ")) + "\n")
 		b.WriteString("\t\targs=" + shq.Quote(bashLines(c.args, c.descs)) + "\n")
-		if c.target {
-			b.WriteString("\t\ttarget=1\n")
+		if mdyn != "" {
+			b.WriteString("\t\tmdyn=" + shq.Quote(dynamicCommand(mdyn)) + "\n")
 		}
-		if c.multi {
-			b.WriteString("\t\tmulti=1\n")
-		}
-		if c.names != "" && c.multi {
-			// The words after the command up to the one completed.
-			b.WriteString("\t\tnames=" + shq.Quote(givenNamesCommand(c.names, `"${COMP_WORDS[@]:2:COMP_CWORD-1}"`)) + "\n")
-		} else if c.names != "" {
-			b.WriteString("\t\tnames=" + shq.Quote(namesCommand(c.names)) + "\n")
-		}
-		if c.subNames != "" {
-			b.WriteString("\t\tsub=" + shq.Quote(namesCommand(c.subNames)) + "\n")
+		if len(reps) > 0 {
+			b.WriteString("\t\treps=" + shq.Quote(strings.Join(reps, " ")) + "\n")
 		}
 		if len(fv) > 0 {
 			b.WriteString("\t\tfv=(" + strings.Join(fv, " ") + ")\n")
-		}
-		if len(fn) > 0 {
-			b.WriteString("\t\tfn=(" + strings.Join(fn, " ") + ")\n")
 		}
 		b.WriteString("\t\t;;\n")
 	}
 	b.WriteString(`	*) return ;;
 	esac
+	# The value of -m or --machine (--machine=value splits at = too):
+	# vmchamp completes it, as a dyn command's words.
+	if [[ -n $mdyn ]]; then
+		case $prev in
+		-m | --machine) dyn=$mdyn ;;
+		=) [[ ${COMP_WORDS[COMP_CWORD-2]} == --machine ]] && dyn=$mdyn ;;
+		*) [[ $cur == = && $prev == --machine ]] && dyn=$mdyn ;;
+		esac
+	fi
 	if [[ -n $dyn ]]; then
-		# The words after the command as typed: bash splits a word at :
-		# (COMP_WORDBREAKS), so they are read again from the line up to
-		# the cursor. The candidates are whole words; readline replaces
-		# only what follows the word's last :, so what lies before goes.
-		local line=${COMP_LINE:0:COMP_POINT} c pre= nospace=
+		# The words after the command as typed (quotes and backslashes
+		# kept, so "a\ b" is one word): bash splits a word at : and =
+		# (COMP_WORDBREAKS) too, so COMP_WORDS with no blank between them
+		# on the line are joined again. The candidates are whole words;
+		# readline replaces only what follows the word's last : or =, so
+		# what lies before goes.
+		local line=${COMP_LINE:0:COMP_POINT} c pre= nospace= b w path=
 		local -a ws=()
-		read -ra ws <<<"$line"
-		[[ $line == *[[:space:]] ]] && ws+=("")
-		c=${ws[${#ws[@]}-1]}
-		[[ $COMP_WORDBREAKS == *:* && $c == *:* ]] && pre=${c%:*}:
-		# Options are shown bare, as those of the other commands.
-		local w
+		for ((b = 0; b <= COMP_CWORD; b++)); do
+			w=${COMP_WORDS[b]}
+			if ((b == 0)) || [[ $line == [[:space:]]* ]]; then
+				ws+=("$w")
+			else
+				ws[${#ws[@]}-1]+=$w
+			fi
+			line=${line#"${line%%[![:space:]]*}"}
+			line=${line#"$w"}
+		done
+		local word=${ws[${#ws[@]}-1]}
+		for ((b = ${#word} - 1; b >= 0; b--)); do
+			if [[ ${word:b:1} == [=:] && $COMP_WORDBREAKS == *"${word:b:1}"* ]]; then
+				pre=${word:0:b+1}
+				break
+			fi
+		done
+		# Options are shown bare, as those of the other commands. A line
+		# of an empty word, a tab and files or dirs (vmchamp's pathCands)
+		# leaves the paths to bash.
 		while IFS= read -r c; do
 			w=${c%%$'\t'*}
-			[[ $w == *[:/] ]] && nospace=1
+			if [[ -z $w ]]; then
+				path=${c#*$'\t'}
+				continue
+			fi
+			[[ $w == *[:/=] ]] && nospace=1
 			[[ $w == -* ]] && c=$w
 			cands+=("${c#"$pre"}")
 		done < <(eval "$dyn"' "${ws[@]:2}"' 2>/dev/null)
+		if [[ -n $path ]]; then
+			# compgen takes the word quoted as typed and keeps a leading ~;
+			# -o filenames quotes what readline inserts and puts / and no
+			# space after a directory.
+			local -a ps=()
+			if [[ $path == dirs ]]; then
+				mapfile -t ps < <(compgen -d -- "$word")
+			else
+				mapfile -t ps < <(compgen -f -- "$word")
+			fi
+			((${#ps[@]})) && compopt -o filenames 2>/dev/null
+			for c in "${ps[@]}"; do
+				# After a : or = readline cannot tell a directory: the / here.
+				if [[ -n $pre ]]; then
+					w=$c
+					[[ $w == '~/'* ]] && w=$HOME/${w:2}
+					[[ -d $w ]] && c+=/ && compopt -o nospace 2>/dev/null
+				fi
+				COMPREPLY+=("${c#"$pre"}")
+			done
+			return
+		fi
 		[[ -n $nospace ]] && compopt -o nospace 2>/dev/null
 		__vmchamp_reply
 		return
 	fi
 	# Right after an option that takes a value (also --opt=value, as "="
-	# splits words): its values if it has any (fv, fn), else nothing.
+	# splits words): its values if it has any (fv), else nothing.
 	local opt=
 	if [[ $cur == = ]]; then
 		opt=$prev cur=
@@ -174,17 +213,13 @@ _vmchamp() {
 		if [[ -n $opt && -n ${fv[$opt]+x} ]]; then
 			__vmchamp_add "${fv[$opt]}"
 			__vmchamp_reply
-		elif [[ -n $opt && -n ${fn[$opt]+x} ]]; then
-			__vmchamp_add "$(eval "${fn[$opt]}")"
-			__vmchamp_reply
 		fi
 		return
 	fi
 	local i
-	if [[ $cur != -* && ( -n $args || -n $target || -n $names || -n $sub ) ]]; then
-		# Only the first positional is completed, unless multi (or the
-		# second with sub).
-		local w skip= npos=0
+	if [[ $cur != -* && -n $args ]]; then
+		# Only the first positional is completed.
+		local w skip=
 		for ((i = 2; i < COMP_CWORD; i++)); do
 			w=${COMP_WORDS[i]}
 			if [[ $w == = ]]; then
@@ -193,39 +228,23 @@ _vmchamp() {
 				skip=
 			elif [[ $w == -* ]]; then
 				[[ " $vals " == *" $w "* ]] && skip=1
-			elif [[ -n $sub && $npos == 0 ]]; then
-				npos=1
-			elif [[ -z $multi ]]; then
+			else
 				return
 			fi
 		done
-		if ((npos == 1)); then
-			__vmchamp_add "$(eval "$sub")"
-			__vmchamp_reply
-			return
-		fi
-		# A word that looks like a path (with a /, or starting with . or ~)
-		# is a directory, as vmchamp reads it too. Else it is a name;
-		# directories only if no name fits, and never mixed with names,
-		# as -o filenames would make the names paths too.
-		if [[ -z $target || ( $cur != */* && $cur != .* && $cur != '~'* ) ]]; then
-			__vmchamp_add "$args"
-			[[ -z $names ]] || __vmchamp_add "$(eval "$names")"
-		fi
+		__vmchamp_add "$args"
 		__vmchamp_reply
-		if [[ -n $target && ${#COMPREPLY[@]} == 0 ]]; then
-			compopt -o filenames 2>/dev/null
-			mapfile -t COMPREPLY < <(compgen -d -- "$cur")
-		fi
 		return
 	fi
-	# Options already on the line are not offered again (--help may be).
+	# Options already on the line are not offered again (--help and reps
+	# may be).
 	local used=" " o left=
 	for ((i = 2; i < COMP_CWORD; i++)); do
 		used+="${COMP_WORDS[i]} "
+		[[ ${COMP_WORDS[i]} == -m ]] && used+="--machine "
 	done
 	for o in $opts; do
-		[[ $o != --help && $used == *" $o "* ]] || left+="$o "
+		[[ $o != --help && " $reps " != *" $o "* && $used == *" $o "* ]] || left+="$o "
 	done
 	mapfile -t COMPREPLY < <(compgen -W "$left" -- "$cur")
 }
@@ -235,8 +254,7 @@ complete -F _vmchamp vmchamp
 	return err
 }
 
-// bashLines are vals for __vmchamp_add: a line each, the value, a tab,
-// its description in descs.
+// bashLines are vals for __vmchamp_add: one "value<TAB>description" line each.
 func bashLines(vals []string, descs map[string]string) string {
 	lines := make([]string, len(vals))
 	for i, v := range vals {

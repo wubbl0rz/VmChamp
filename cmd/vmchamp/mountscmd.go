@@ -1,0 +1,540 @@
+package main
+
+// vmchamp mounts: the extra host dirs of machines (package mounts), the
+// project's (settings mounts) and every machine's (vmchamp's config,
+// --global). add checks a dir as start will (there now, beside the
+// others); a sensitive or rw one asks first, after a warning. A vm takes
+// a change at its next start, a container is replaced then.
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/wubbl0rz/VmChamp/internal/config"
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
+	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
+)
+
+// globalMounts are the entries of vmchamp's config (mounts), as
+// loadConfig read them.
+var globalMounts []mounts.Entry
+
+var mountsCommands = []string{"add", "rm"}
+
+var mountsSubDescs = map[string]string{
+	"add": "mount host dirs in the machine, read-only unless --rw",
+	"rm":  "take dirs off the mounts",
+}
+
+type mountsOpts struct {
+	global, rw, yes *bool
+	machine         *string
+}
+
+func mountsFlags() (*flag.FlagSet, mountsOpts) {
+	fl := newFlags("mounts")
+	var o mountsOpts
+	o.global = fl.Bool("global", false, "every machine's mounts (vmchamp's config), not the project's")
+	o.rw = fl.Bool("rw", false, "add: the machine may write in it (asks first)")
+	o.yes = fl.Bool("yes", false, "add: do not ask (--rw, a sensitive dir)")
+	fl.BoolVar(o.yes, "y", false, "") // -y: hidden, help shows it by --yes
+	o.machine = machineFlag(fl)
+	return fl, o
+}
+
+// mountsCmd is vmchamp mounts [-m NAME|DIR | --global] or
+// mounts add|rm [-m NAME|DIR | --global] [--rw] DIR...
+func mountsCmd(ctx context.Context, args []string) error {
+	fl, o := mountsFlags()
+	pos := parseInterspersed(fl, args)
+	sub := ""
+	if len(pos) > 0 {
+		sub, pos = pos[0], pos[1:]
+		if !slices.Contains(mountsCommands, sub) {
+			commandError(fl.Name(), "unknown %q: add or rm, or none to list them", sub)
+		}
+	}
+	switch {
+	case *o.global && *o.machine != "":
+		commandError(fl.Name(), "-m or --global, not both")
+	case sub != "add" && (*o.rw || *o.yes):
+		commandError(fl.Name(), "--rw and --yes are add's")
+	case sub == "" && len(pos) > 0:
+		commandError(fl.Name(), "unexpected arguments %q: vmchamp mounts add DIR adds one", pos)
+	case sub != "" && len(pos) == 0:
+		commandError(fl.Name(), "which directory? As in: vmchamp mounts %s ~/dotfiles", sub)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	var es []mounts.Entry
+	for _, a := range pos {
+		e, err := mounts.Parse(entryPath(a, home))
+		if err != nil {
+			return err
+		}
+		e.RW = e.RW || *o.rw
+		es = append(es, e)
+	}
+	if *o.global {
+		if sub == "" {
+			return listMounts(os.Stdout, nil, nil)
+		}
+		return changeGlobalMounts(ctx, os.Stdout, sub == "add", es, *o.yes)
+	}
+	p, err := target(ctx, *o.machine)
+	if err != nil {
+		return err
+	}
+	engine.SetLockOwner("mounts " + p.Name)
+	path, err := p.SettingsFile()
+	if err != nil {
+		return err
+	}
+	s, err := settings.Load(path)
+	if err != nil {
+		return err
+	}
+	if sub == "" {
+		return listMounts(os.Stdout, p, s)
+	}
+	if s == nil {
+		return fmt.Errorf("%s has no settings yet: %s first", p.Name, ui.Cyan(setupCommand(p)))
+	}
+	env, err := mounts.EnvOf(p)
+	if err != nil {
+		return err
+	}
+	have := s.MountEntries()
+	changed, err := changeMounts(ctx, os.Stdout, p.Name, &have, globalMounts, sub == "add", es, env, *o.yes)
+	if err != nil || !changed {
+		return err
+	}
+	s.Mounts = mounts.FormatList(have)
+	if err := saveSettings(p, s); err != nil {
+		return err
+	}
+	m, _ := ownVM(ctx, p, io.Discard)
+	fmt.Fprintf(os.Stdout, "%s %s %s\n", mountsApply(m, s.Backend), ui.Dim("·"), ui.Cyan(appliesBy(m, []string{"mounts"}, resize{}, hereOpt(p))))
+	return nil
+}
+
+// entryPath is the argument a as an entry's path: a dir under home as
+// ~/… (the shell expanded the ~), a relative one made absolute.
+func entryPath(a, home string) string {
+	path, suffix := a, ""
+	for _, s := range []string{":rw", ":ro"} {
+		if p, ok := strings.CutSuffix(a, s); ok {
+			path, suffix = p, s
+		}
+	}
+	if path != "" && !filepath.IsAbs(path) && !strings.HasPrefix(path, "~") {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+	}
+	if filepath.IsAbs(path) {
+		path = filepath.Clean(path)
+		switch rel, err := filepath.Rel(home, path); {
+		case err != nil || rel == ".." || strings.HasPrefix(rel, "../"):
+		case rel == ".":
+			path = "~"
+		default:
+			path = "~/" + rel
+		}
+	}
+	return path + suffix
+}
+
+// mountsApply says when a change of the mounts applies to the machine m
+// of backend.
+func mountsApply(m *engine.Machine, backend string) string {
+	if engine.Resizable(backend, "mounts") {
+		return "the next start applies it"
+	}
+	if m == nil {
+		return "the first start applies it"
+	}
+	return "the next start replaces the machine for it (its home and /work stay)"
+}
+
+// changeMounts adds es to have (add) or removes their paths, reporting
+// on w as name's: an added dir must be one start takes (mounts.Resolve
+// in env, and mounts.ResolveAll beside global and have); one there
+// already is only reported (its rw changed to es's); a sensitive or rw
+// one asks first (its warnings), unless yes.
+func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.Entry, global []mounts.Entry, add bool, es []mounts.Entry, env mounts.Env, yes bool) (bool, error) {
+	changed := false
+	for _, e := range es {
+		i := mounts.Index(*have, e.Path)
+		if !add {
+			if i < 0 {
+				fmt.Fprintf(w, "%s has no mount %s\n", name, e.Path)
+				continue
+			}
+			*have = slices.Delete(*have, i, i+1)
+			fmt.Fprintf(w, "%s  removed %s\n", ui.Bold(name), e.Path)
+			changed = true
+			continue
+		}
+		if i >= 0 && (*have)[i] == e {
+			fmt.Fprintf(w, "%s has %s already\n", name, e)
+			continue
+		}
+		m, err := mounts.Resolve(e, env)
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", e.Path, err)
+		}
+		next := slices.Clone(*have)
+		if i >= 0 {
+			next[i] = e
+		} else {
+			next = append(next, e)
+		}
+		if _, err := mounts.ResolveAll(mounts.Merge(global, next), env); err != nil {
+			var me *mounts.Error
+			if errors.As(err, &me) && me.Mount.Path != e.Path {
+				return false, fmt.Errorf("%s: %v (beside %s)", e.Path, me.Err, me.Mount.Path)
+			}
+			return false, fmt.Errorf("%s: %w", e.Path, errors.Unwrap(err))
+		}
+		if m.Warning != "" || e.RW {
+			ok, err := confirmMount(ctx, w, m, yes)
+			if err != nil || !ok {
+				return changed, err
+			}
+		}
+		*have = next
+		fmt.Fprintf(w, "%s  added %s %s %s\n", ui.Bold(name), e.Path, ui.Dim("·"), rwWord(e.RW))
+		changed = true
+	}
+	return changed, nil
+}
+
+func rwWord(rw bool) string {
+	if rw {
+		return ui.Yellow("rw")
+	}
+	return "read-only"
+}
+
+// rwWarning is what a rw mount of e means, before add asks.
+func rwWarning(e mounts.Entry) string {
+	return fmt.Sprintf("%s rw: the machine may change every file in it, and the host sees it at once.\n"+
+		"  · Files the host runs later may be the machine's then: a .bashrc in dotfiles, a skill or hook\n"+
+		"    an agent on the host follows, a repo's .git/hooks and .git/config (git on the host runs them).\n"+
+		"  · Several machines writing the same directory get in each other's way.", e.Path)
+}
+
+// sensitiveWarning is what mounting m, a sensitive dir, means.
+func sensitiveWarning(m mounts.Mount) string {
+	can := "read them"
+	if m.RW {
+		can = "read and change them"
+	}
+	return fmt.Sprintf("%s: %s.\n  The machine, and any agent in it, can %s.", m.Path, m.Warning, can)
+}
+
+// confirmMount warns of m (sensitive, rw) and asks; yes answers it.
+// Without a terminal and without yes, an error naming --yes.
+func confirmMount(ctx context.Context, w io.Writer, m mounts.Mount, yes bool) (bool, error) {
+	if m.Warning != "" {
+		ui.Warn(w, "%s", sensitiveWarning(m))
+	}
+	if m.RW {
+		ui.Warn(w, "%s", rwWarning(m.Entry))
+	}
+	if yes {
+		return true, nil
+	}
+	q := "Mount " + m.Path + " anyway?"
+	if m.RW {
+		q = "Mount " + m.Path + " rw?"
+	}
+	if !canAsk() {
+		return false, wouldAsk("mounts add", q, "--yes")
+	}
+	return ui.Confirm(ctx, stdin, w, q, false)
+}
+
+// changeGlobalMounts changes the mounts of vmchamp's config.
+func changeGlobalMounts(ctx context.Context, w io.Writer, add bool, es []mounts.Entry, yes bool) error {
+	path, err := project.ConfigFile()
+	if err != nil {
+		return err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	env := mounts.Env{Home: home}
+	if e, err := mounts.EnvOf(project.Scratch("x")); err == nil {
+		env = e
+	}
+	have := slices.Clone(globalMounts)
+	changed, err := changeMounts(ctx, w, "every machine", &have, nil, add, es, env, yes)
+	if err != nil || !changed {
+		return err
+	}
+	b, err := config.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	nb := config.Set(b, "mounts", mounts.FormatList(have))
+	if _, err := config.Parse(nb); err != nil {
+		return fmt.Errorf("%s: %v. Fix that first: %s", path, err, ui.Cyan("vmchamp self config edit"))
+	}
+	if err := config.WriteFile(path, nb); err != nil {
+		return err
+	}
+	k, _ := config.Lookup("mounts")
+	fmt.Fprintln(w, k.Consequence)
+	return nil
+}
+
+// listMounts lists the mounts of p's machine (s its settings, nil if
+// none yet): every machine's, then the project's; p nil: every
+// machine's alone.
+func listMounts(w io.Writer, p *project.Project, s *settings.Settings) error {
+	var own []mounts.Entry
+	if s != nil {
+		own = s.MountEntries()
+	}
+	ms := mounts.Merge(globalMounts, own)
+	if len(ms) == 0 {
+		fmt.Fprintf(w, "no mounts %s %s\n", ui.Dim("·"), ui.Cyan("vmchamp mounts add DIR"))
+		return nil
+	}
+	var env mounts.Env
+	var err error
+	if p != nil {
+		env, err = mounts.EnvOf(p)
+	} else {
+		env, err = mounts.EnvOf(project.Scratch("x"))
+	}
+	if err != nil {
+		return err
+	}
+	width, gwidth := 0, 0
+	for _, m := range ms {
+		width = max(width, len(m.Path))
+		if r, err := mounts.Resolve(m.Entry, env); err == nil {
+			gwidth = max(gwidth, len(r.Guest))
+		}
+	}
+	for _, m := range ms {
+		where := ""
+		if m.Global {
+			where = ui.Dim(" (every machine)")
+		}
+		r, err := mounts.Resolve(m.Entry, env)
+		switch {
+		case errors.Is(err, mounts.ErrMissing):
+			fmt.Fprintf(w, "%-*s  %s%s\n", width, m.Path, ui.Red("missing: start fails"), where)
+		case err != nil:
+			fmt.Fprintf(w, "%-*s  %s%s\n", width, m.Path, ui.Red(err.Error()), where)
+		default:
+			if r.Warning != "" {
+				where += " " + ui.Yellow(r.Warning)
+			}
+			fmt.Fprintf(w, "%-*s  → %-*s  %s%s\n", width, m.Path, gwidth, r.Guest, rwWord(m.RW), where)
+		}
+	}
+	return nil
+}
+
+// resolveMounts resolves the mounts of p's machine (vmchamp's config's
+// and s's) on this host and records their key in s (MountsKey), or
+// says which one start cannot take and what to do.
+func resolveMounts(p *project.Project, s *settings.Settings) ([]mounts.Mount, error) {
+	env, err := mounts.EnvOf(p)
+	if err != nil {
+		return nil, err
+	}
+	ms, err := mounts.ResolveAll(mounts.Merge(globalMounts, s.MountEntries()), env)
+	if err != nil {
+		var me *mounts.Error
+		if errors.As(err, &me) {
+			rm := "vmchamp mounts rm " + me.Mount.Path + hereOpt(p)
+			if me.Mount.Global {
+				rm = "vmchamp mounts rm --global " + me.Mount.Path
+			}
+			if errors.Is(err, mounts.ErrMissing) {
+				return nil, fmt.Errorf("%v: make it, or %s", err, ui.Cyan(rm))
+			}
+			return nil, fmt.Errorf("%v · %s", err, ui.Cyan(rm))
+		}
+		return nil, err
+	}
+	s.MountsKey, s.MountsResolved = mounts.Key(ms), true
+	return ms, nil
+}
+
+// mountsComplete completes the words after vmchamp mounts: subcommands,
+// options, then add's dirs (the shell's) and rm's entries (the project's,
+// or with --global every machine's).
+func mountsComplete(ctx context.Context, w io.Writer, words []string) {
+	words, machine, done := machineComplete(ctx, w, words)
+	if done {
+		return
+	}
+	cur, prev := words[len(words)-1], words[:len(words)-1]
+	var cs []cand
+	defer func() { writeCands(w, cs, cur) }()
+	var pos []string
+	global := false
+	for _, a := range prev {
+		switch {
+		case a == "--global":
+			global = true
+		case !strings.HasPrefix(a, "-"):
+			pos = append(pos, a)
+		}
+	}
+	sub := ""
+	if len(pos) > 0 && slices.Contains(mountsCommands, pos[0]) {
+		sub = pos[0]
+	}
+	if strings.HasPrefix(cur, "-") {
+		cs = append(cs, cand{"--global", "every machine's mounts, not the project's"})
+		if sub == "add" {
+			cs = append(cs, cand{"--rw", "the machine may write in it (asks first)"}, cand{"--yes", "--rw: do not ask"})
+		}
+		if !global {
+			cs = append(cs, machineOptCand)
+		}
+		cs = append(cs, cand{"--help", "show help"})
+		return
+	}
+	switch sub {
+	case "":
+		if len(pos) == 0 {
+			for _, s := range mountsCommands {
+				cs = append(cs, cand{s, mountsSubDescs[s]})
+			}
+		}
+	case "add":
+		cs = pathCands(compDirs)
+	case "rm":
+		have, _ := mounts.ParseList(currentConfig("mounts"))
+		if !global {
+			p := completeProject(ctx, machine)
+			if p == nil {
+				return
+			}
+			path, err := p.SettingsFile()
+			if err != nil {
+				return
+			}
+			s, err := settings.Load(path)
+			if err != nil || s == nil {
+				return
+			}
+			have = s.MountEntries()
+		}
+		home := homeDir()
+		var given []string
+		for _, a := range pos[1:] {
+			given = append(given, entryPath(a, home))
+		}
+		for _, e := range have {
+			if !slices.Contains(given, e.Path) && !slices.Contains(given, e.String()) {
+				cs = append(cs, cand{e.Path, rwWordPlain(e.RW)})
+			}
+		}
+	}
+}
+
+func rwWordPlain(rw bool) string {
+	if rw {
+		return "rw"
+	}
+	return "read-only"
+}
+
+// mountsLine is status's line of the mounts of a machine with the
+// settings s (every machine's too): "" for none.
+func mountsLine(s *settings.Settings) string {
+	var ws []string
+	for _, m := range mounts.Merge(globalMounts, s.MountEntries()) {
+		w := m.Path
+		if m.RW {
+			w += " " + ui.Yellow("rw")
+		}
+		ws = append(ws, w)
+	}
+	return strings.Join(ws, " · ")
+}
+
+// mountDirCands are the dirs that complete item, a path being typed as
+// a mounts entry (~/… or /…): each with a trailing /, so the shell goes
+// on into it. Hidden ones only once a dot is typed.
+func mountDirCands(item, home string) []string {
+	if item == "" {
+		return []string{"~/", "/"}
+	}
+	if item == "~" {
+		return []string{"~/"}
+	}
+	abs := item
+	if strings.HasPrefix(item, "~/") {
+		abs = home + item[1:]
+	}
+	if !filepath.IsAbs(abs) {
+		return nil
+	}
+	dir, base := abs[:strings.LastIndexByte(abs, '/')+1], abs[strings.LastIndexByte(abs, '/')+1:]
+	shown := item[:len(item)-len(base)]
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var cs []string
+	for _, e := range ents {
+		n := e.Name()
+		if !strings.HasPrefix(n, base) || strings.HasPrefix(n, ".") && !strings.HasPrefix(base, ".") || strings.IndexFunc(n, badPathRune) >= 0 {
+			continue
+		}
+		if fi, err := os.Stat(dir + n); err != nil || !fi.IsDir() {
+			continue
+		}
+		cs = append(cs, shown+n+"/")
+	}
+	return cs
+}
+
+// badPathRune is a character no mounts entry may have (mounts.Parse).
+func badPathRune(r rune) bool {
+	_, err := mounts.Parse("/" + string(r))
+	return err != nil
+}
+
+// currentConfig is key's value in vmchamp's config file, "" if it sets
+// none (or cannot be read): offered first by self config's completion.
+func currentConfig(key string) string {
+	path, err := project.ConfigFile()
+	if err != nil {
+		return ""
+	}
+	b, err := config.ReadFile(path)
+	if err != nil || config.Origin(b, key) == 0 {
+		return ""
+	}
+	c, err := config.Parse(b)
+	k, kerr := config.Lookup(key)
+	if err != nil || kerr != nil {
+		return ""
+	}
+	return k.Get(c)
+}

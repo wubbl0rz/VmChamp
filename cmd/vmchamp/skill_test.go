@@ -1,14 +1,108 @@
 package main
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/wubbl0rz/VmChamp/internal/config"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/skill"
 )
 
-// vmchamp skill prints the host skill, --machine the machine's, as
-// they are; it is a visible command, completed like the others.
+// skillCommands are a skill's "vmchamp " command lines from code spans and
+// indented code, trailing comments cut, whitespace collapsed.
+func skillCommands(md string) []string {
+	var cmds []string
+	add := func(s string) {
+		s = strings.Join(strings.Fields(s), " ")
+		if strings.HasPrefix(s, "vmchamp ") {
+			cmds = append(cmds, s)
+		}
+	}
+	for _, m := range regexp.MustCompile("`([^`]+)`").FindAllStringSubmatch(md, -1) {
+		add(m[1])
+	}
+	for _, m := range regexp.MustCompile(`(?m)^    (vmchamp .*)$`).FindAllStringSubmatch(md, -1) {
+		l, _, _ := strings.Cut(m[1], "  #")
+		add(l)
+	}
+	return cmds
+}
+
+// Every vmchamp command line in the skills names an existing command,
+// options it takes (per its help page), and valid setup/self config keys.
+// Placeholders (UPPERCASE, [ ], a|b) are expanded; options in them count.
+func TestSkillCommandLines(t *testing.T) {
+	names := pageNames()
+	keys := map[string][]string{"setup": settings.SetupKeys()}
+	for _, k := range config.Keys {
+		keys["self config"] = append(keys["self config"], k.Name)
+	}
+	optRE := regexp.MustCompile(`(?m)^  (?:-([a-z]), )?--([a-z][a-z0-9-]*)`)
+	wordRE := regexp.MustCompile(`^[a-z][a-z-]*$`)
+	for kind, md := range map[string]string{"host": skill.Host, "machine": skill.Machine} {
+		cmds := skillCommands(md)
+		if len(cmds) < 10 {
+			t.Errorf("%s skill: only %d command lines found: %q", kind, len(cmds), cmds)
+		}
+		for _, line := range cmds {
+			words := strings.Fields(line)[1:]
+			// vmchamp --help, --version; vmchamp COMMAND: a placeholder.
+			if words[0] == "--help" || words[0] == "--version" || words[0] == strings.ToUpper(words[0]) {
+				continue
+			}
+			// The page: the longest run of words naming one.
+			page, n := "", 0
+			for i := 1; i <= len(words); i++ {
+				if c := strings.Join(words[:i], " "); slices.Contains(names, c) {
+					page, n = c, i
+				}
+			}
+			if page == "" {
+				t.Errorf("%s skill: %q: no such command", kind, line)
+				continue
+			}
+			// A command that wants a COMMAND gets one of its own.
+			p := pages[page]
+			if n < len(words) && strings.Contains(strings.Join(p.usage, "\n"), page+" COMMAND") {
+				for _, c := range strings.Split(words[n], "|") {
+					if wordRE.MatchString(c) && !slices.Contains(p.cmds, c) {
+						t.Errorf("%s skill: %q: %s has no command %q", kind, line, page, c)
+					}
+				}
+			}
+			long, short := map[string]bool{"help": true}, map[string]bool{"h": true}
+			_, opts, _ := strings.Cut(helpOut(t, page), "\nOptions:\n")
+			for _, m := range optRE.FindAllStringSubmatch(opts, -1) {
+				long[m[2]] = true
+				if m[1] != "" {
+					short[m[1]] = true
+				}
+			}
+			for _, w := range words[n:] {
+				for _, part := range strings.Split(strings.Trim(w, "[]().…,"), "|") {
+					switch {
+					case strings.HasPrefix(part, "--"):
+						if name, _, _ := strings.Cut(part[2:], "="); !long[name] {
+							t.Errorf("%s skill: %q: %s takes no --%s", kind, line, page, name)
+						}
+					case strings.HasPrefix(part, "-") && len(part) > 1:
+						if !short[part[1:]] {
+							t.Errorf("%s skill: %q: %s takes no %s", kind, line, page, part)
+						}
+					case strings.Contains(part, "=") && keys[page] != nil:
+						if k, _, _ := strings.Cut(part, "="); k != strings.ToUpper(k) && !slices.Contains(keys[page], k) {
+							t.Errorf("%s skill: %q: %s has no key %q", kind, line, page, k)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestSkillCommand(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for _, c := range []struct {

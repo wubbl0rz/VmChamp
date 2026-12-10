@@ -6,74 +6,54 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/config"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
+	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 )
 
-// Shell completion: vmchamp completion bash|zsh|fish prints a script for
-// that shell. The scripts are generated from compCommands, so they always
+// The completion scripts are generated from compCommands, so they always
 // match the real commands and options.
 
-// compCommand is a command as completion sees it.
 type compCommand struct {
 	name    string
-	summary string     // one line, shown by zsh and fish
-	flags   []compFlag // without -h/--help: every generator adds --help itself
-	args    []string   // fixed candidates for positional arguments, if any
-	// target: the positional may be a directory; names: the arguments of
-	// vmchamp for the machine names it may also be ("" for none; see
-	// namesCommand), lines of name, tab, description.
-	target bool
-	names  string
-	// multi: every positional is one of them, not only the first; the
-	// scripts then run names with the words after the command
-	// (givenNamesCommand), so a name given already is not offered again.
-	multi bool
-	// optsAfter: its options also after the positionals (network
-	// internet --for 10m); else zsh and fish offer them only before.
-	optsAfter bool
-	// subNames: the arguments of vmchamp for the candidates of the
-	// second positional, after one of args (features edit <name>), as
-	// names gives them.
-	subNames string
-	// descs: descriptions of candidates in args and of option values,
-	// shown by every shell (bash: see bashCompletion).
+	summary string     // shown by zsh and fish
+	flags   []compFlag // without --help: every generator adds it
+	args    []string   // fixed candidates for the first positional
+	// descs describes candidates in args and option values.
 	descs map[string]string
-	// dynamic: the arguments of vmchamp that complete everything after
-	// the command, options too (vmchamp internal complete filter, see
-	// runComplete), given the words after the command, the last the one
-	// completed; its lines are candidate, tab, description. Then the
-	// fields above but name and summary are not used.
+	// dynamic: vmchamp args that complete everything after the command,
+	// options included (runComplete); all fields but name and summary are
+	// then unused.
 	dynamic string
 }
 
-// topOptions are vmchamp's own options, completed as the first word
-// only (zsh and fish name them in their scripts too).
+// topOptions are completed as the first word only.
 var topOptions = []string{"--help", "--version"}
 
-// machineNames and scratchNames are the arguments for the names of all
-// machines and of the scratch ones, featureNames for those of the
-// features: lines of name, tab, description (vmchamp internal complete, see
-// runComplete).
+// Args for vmchamp internal complete (runComplete) that complete the value
+// of -m, --machine (machinesComplete).
 const (
 	machineNames = "internal complete machines"
 	scratchNames = "internal complete scratch"
-	featureNames = "internal complete features"
 )
 
-// featuresSubDescs describe the subcommands of features.
 var featuresSubDescs = map[string]string{
-	"new":  "make your own feature from a template",
-	"edit": "open your feature in the editor",
-	"rm":   "remove your feature",
-	"test": "install it in throwaway layers on each Linux",
+	"add":    "add features to the project",
+	"rm":     "remove features from the project",
+	"new":    "make your own feature from a template",
+	"edit":   "open your feature in the editor",
+	"delete": "delete your feature",
+	"test":   "install it in throwaway layers on each Linux",
 }
 
-// compExe is the vmchamp the scripts run for the names: the one that
-// printed them, so it works when vmchamp is not on PATH; a var for tests.
+// compExe is the vmchamp the scripts run: the one that printed them, so
+// completion works when vmchamp is not on PATH, or completion --path (a
+// package built elsewhere names where it installs vmchamp); a var for tests.
 var compExe = func() string {
 	if exe, err := os.Executable(); err == nil {
 		return exe
@@ -81,49 +61,31 @@ var compExe = func() string {
 	return "vmchamp"
 }()
 
-// namesCommand is the shell command the scripts run for the names that
-// args (a compCommand's names) asks for. bash, zsh and fish all read it.
-func namesCommand(args string) string {
-	return shq.Quote(compExe) + " " + args + " 2>/dev/null"
-}
-
-// givenNamesCommand is namesCommand for a multi command: words are the
-// shell words for the words after the command, the last the one
-// completed; vmchamp leaves out the names among the others (notGiven).
-func givenNamesCommand(args, words string) string {
-	return shq.Quote(compExe) + " " + args + " " + words + " 2>/dev/null"
-}
-
-// dynamicCommand is the shell words that run vmchamp for the
-// candidates of a dynamic command (compCommand.dynamic), without the
-// words typed (the script adds them).
+// dynamicCommand omits the typed words; the script appends them.
 func dynamicCommand(args string) string {
 	return shq.Quote(compExe) + " " + args
 }
 
-// compFlag is an option of a command, completed as --name.
 type compFlag struct {
 	name    string
-	usage   string   // on one line: the lines of the flag's usage, joined with spaces
-	boolean bool     // false: takes a value (--name <value>)
-	values  []string // fixed candidates of the value, if any (else files)
-	// valueNames: the arguments of vmchamp for the candidates of the
-	// value, as compCommand.names gives them (features new --from).
-	valueNames string
+	usage   string   // joined onto one line
+	boolean bool     // false: takes a value
+	values  []string // fixed value candidates (nil: files)
+	// machine: the vmchamp args that complete the value (machineNames,
+	// scratchNames; dynamic, given the words typed), with -m as its short
+	// name; multi: it may be given more than once.
+	machine string
+	multi   bool
 }
 
-// compShells maps a shell to its script generator. Every generator writes a
-// complete script that completes commands, the options of each command
-// (plus --help), and args as positional candidates (help <command>,
-// completion <shell>).
 var compShells = map[string]func(w io.Writer, cmds []compCommand) error{
 	"bash": bashCompletion,
 	"zsh":  zshCompletion,
 	"fish": fishCompletion,
 }
 
-// compCommands returns all commands, in the order of the overview,
-// including help and completion.
+// compCommands returns all commands in overview order, aliases and help
+// included.
 func compCommands() []compCommand {
 	var cmds []compCommand
 	for _, d := range docs {
@@ -133,38 +95,22 @@ func compCommands() []compCommand {
 				return // a short name of another (rm -y)
 			}
 			usage := strings.Join(strings.Fields(f.Usage), " ")
-			c.flags = append(c.flags, compFlag{name: f.Name, usage: usage, boolean: isBool(f)})
+			cf := compFlag{name: f.Name, usage: usage, boolean: isBool(f)}
+			if f.Name == "machine" && machineCommands[d.name] {
+				cf.machine, cf.multi = machineNames, d.name == "rm" || d.name == "logs"
+				if d.name == "scratch" {
+					cf.machine = scratchNames
+				}
+			}
+			c.flags = append(c.flags, cf)
 		})
 		switch d.name {
 		case "completion":
 			c.args = slices.Sorted(maps.Keys(compShells))
-		case "features":
-			c.args, c.subNames, c.descs = featuresCommands, featureNames, featuresSubDescs
-			c.optsAfter = true // features test build --vm --distro all
-			for i := range c.flags {
-				switch c.flags[i].name {
-				case "distro":
-					c.flags[i].values = distroValues()
-				case "from":
-					c.flags[i].valueNames = featureNames
-				}
-			}
-		}
-		switch u := pages[d.name].usage[0]; {
-		case d.name == "filter":
-			// Its own completion (filterComplete), the machine too.
-		case strings.HasSuffix(u, " [NAME | DIR]"), strings.HasSuffix(u, " [NAME | DIR]..."):
-			// stop takes a dir too, but only a machine can stop.
-			c.target, c.names = d.name != "stop", machineNames
-			c.multi = strings.HasSuffix(u, "...")
-		case strings.HasSuffix(u, " [NAME]"):
-			c.names = scratchNames
 		}
 		if d.name == "network" {
-			// The mode or the machine: only the first word is completed.
-			c.args, c.target, c.names = networkModes, true, machineNames
+			c.args = networkModes
 			c.descs = maps.Clone(networkModeDescs)
-			c.optsAfter = true
 			for i := range c.flags {
 				if c.flags[i].name == "for" {
 					c.flags[i].values = networkForValues
@@ -175,31 +121,38 @@ func compCommands() []compCommand {
 			}
 		}
 		if d.name == "filter" {
-			// Rules, groups, ports: what is typed and the project's
-			// groups decide (filterComplete).
 			c.dynamic = "internal complete filter"
 		}
+		if d.name == "features" {
+			c.dynamic = "internal complete features"
+		}
+		if d.name == "setup" {
+			c.dynamic = "internal complete setup"
+		}
 		if d.name == "self" {
-			// Its commands, then each one's options and arguments
-			// (selfComplete): self config's keys, then a key's values.
 			c.dynamic = "internal complete self"
+		}
+		if d.name == "move" {
+			c.dynamic = "internal complete move"
+		}
+		if d.name == "secret" {
+			c.dynamic = "internal complete secret"
+		}
+		if d.name == "mounts" {
+			c.dynamic = "internal complete mounts"
 		}
 		cmds = append(cmds, c)
 	}
-	// An alias completes as its command does.
 	for _, a := range slices.Sorted(maps.Keys(aliases)) {
 		i := slices.IndexFunc(cmds, func(c compCommand) bool { return c.name == aliases[a] })
 		c := cmds[i]
 		c.name, c.summary = a, "same as "+aliases[a]
 		cmds = append(cmds, c)
 	}
-	// help X is X --help: it takes the commands, then their
-	// subcommands (helpComplete).
 	return append(cmds, compCommand{name: "help", summary: "show a command's help", dynamic: "internal complete help"})
 }
 
-// distroValues are the values completion offers for features test
-// --distro: each Linux by name, and all.
+// distroValues are the candidates for features test --distro.
 func distroValues() []string {
 	var vs []string
 	for _, d := range allDistros() {
@@ -208,19 +161,134 @@ func distroValues() []string {
 	return append(vs, "all")
 }
 
-// configCands are self config's first arguments: the keys, then
-// edit, each described.
-func configCands() []cand {
-	var cs []cand
-	for _, k := range config.Keys {
-		cs = append(cs, cand{k.Name, k.Description})
-	}
-	return append(cs, cand{"edit", "open the file in the editor"})
+// kvKey is a KEY=VALUE key (setup, self config) for completion.
+type kvKey struct {
+	name, desc string
+	values     func() []string // nil: free text
+	list       bool            // comma-separated (features)
+	current    func() string   // the saved value, offered first
+	// dirs: the value is a list of host dirs (mounts): the dirs of the
+	// item being typed are offered (mountDirCands).
+	dirs bool
 }
 
-// commandFlags returns the flag set of command name, as the command itself
-// builds it.
+// kvCands completes cur as KEY= for keys not given yet, or as KEY=value
+// with the current value first; in a list, values already typed are skipped.
+func kvCands(cur string, given []string, keys []kvKey) []cand {
+	k, v, ok := strings.Cut(cur, "=")
+	var cs []cand
+	if !ok {
+		for _, key := range keys {
+			if !slices.ContainsFunc(given, func(g string) bool { return strings.HasPrefix(g, key.name+"=") }) {
+				cs = append(cs, cand{key.name + "=", key.desc})
+			}
+		}
+		return cs
+	}
+	i := slices.IndexFunc(keys, func(key kvKey) bool { return key.name == k })
+	if i < 0 || keys[i].values == nil && !keys[i].dirs {
+		return nil
+	}
+	pre := k + "="
+	var have []string
+	if keys[i].list {
+		if j := strings.LastIndexByte(v, ','); j >= 0 {
+			pre += v[:j+1]
+			have = strings.Split(v[:j], ",")
+		}
+	}
+	var now string
+	// A list of dirs: the saved list only before the first comma.
+	if keys[i].current != nil && !(keys[i].dirs && len(have) > 0) {
+		if now = keys[i].current(); now != "" {
+			cs = append(cs, cand{pre + now, "current"})
+		}
+	}
+	if keys[i].dirs {
+		item := strings.TrimPrefix(k+"="+v, pre)
+		for _, d := range mountDirCands(item, homeDir()) {
+			cs = append(cs, cand{pre + d, ""})
+		}
+		return cs
+	}
+	for _, val := range keys[i].values() {
+		if val != now && !slices.Contains(have, val) && !(len(have) > 0 && val == "none") {
+			cs = append(cs, cand{pre + val, ""})
+		}
+	}
+	return cs
+}
+
+// setupComplete completes the last of words: -m's machine or KEY=VALUE.
+func setupComplete(ctx context.Context, w io.Writer, words []string) {
+	words, arg, done := machineComplete(ctx, w, words)
+	if done {
+		return
+	}
+	cur, prev := words[len(words)-1], words[:len(words)-1]
+	var cs []cand
+	defer func() { writeCands(w, cs, cur) }()
+	if strings.HasPrefix(cur, "-") {
+		cs = []cand{machineOptCand, {"--help", "show help"}}
+		return
+	}
+	var h *settings.Host
+	host := func() settings.Host {
+		if h == nil {
+			d := settings.DetectHost()
+			h = &d
+		}
+		return *h
+	}
+	var keys []kvKey
+	for _, k := range settings.SetupKeys() {
+		keys = append(keys, kvKey{name: k, desc: settings.KeyHelp(k), list: k == "features" || k == "mounts", dirs: k == "mounts",
+			values:  func() []string { return settings.KeyValues(host(), k) },
+			current: func() string { return settings.CurrentValue(savedSettings(ctx, arg), k) }})
+	}
+	cs = kvCands(cur, prev, keys)
+}
+
+// savedSettings returns the project's saved settings, or nil.
+func savedSettings(ctx context.Context, arg string) *settings.Settings {
+	p, err := findTarget(ctx, arg)
+	if err != nil {
+		return nil
+	}
+	path, err := p.SettingsFile()
+	if err != nil {
+		return nil
+	}
+	s, _ := settings.Load(path)
+	return s
+}
+
+func configKV() []kvKey {
+	var ks []kvKey
+	for _, k := range config.Keys {
+		ks = append(ks, kvKey{name: k.Name, desc: k.Description, values: func() []string { return k.Values },
+			list: k.Kind == tomlkv.List, dirs: k.Name == "mounts", current: func() string { return currentConfig(k.Name) }})
+	}
+	return ks
+}
+
+// commandFlags returns the flag set the command itself builds.
 func commandFlags(name string) *flag.FlagSet {
+	fl := ownFlags(name)
+	if machineCommands[name] && fl.Lookup("machine") == nil {
+		machineFlag(fl) // as load adds it
+	}
+	return fl
+}
+
+// machineCommands are the commands that take a machine with -m.
+var machineCommands = map[string]bool{
+	"start": true, "scratch": true, "stop": true, "pull": true, "rm": true, "move": true,
+	"status": true, "logs": true, "setup": true, "features": true, "network": true,
+	"filter": true, "secret": true, "fork": true, "mounts": true,
+}
+
+func ownFlags(name string) *flag.FlagSet {
 	switch name {
 	case "start", "scratch":
 		return startFlags(name)
@@ -228,37 +296,43 @@ func commandFlags(name string) *flag.FlagSet {
 		fl, _, _ := statusFlags()
 		return fl
 	case "rm":
-		fl, _, _, _, _ := rmFlags()
+		fl, _, _, _, _, _ := rmFlags()
 		return fl
 	case "ls":
 		fl, _ := lsFlags()
 		return fl
 	case "logs":
-		fl, _, _, _, _ := logsFlags()
+		fl, _ := logsFlags()
 		return fl
 	case "filter":
 		fl, _ := filterFlags()
 		return fl
 	case "network":
-		fl, _ := networkFlags()
+		fl, _, _ := networkFlags()
 		return fl
 	case "features":
 		fl, _ := featuresFlags()
+		return fl
+	case "secret":
+		fl, _, _ := secretFlags()
+		return fl
+	case "mounts":
+		fl, _ := mountsFlags()
 		return fl
 	case "skill":
 		fl, _ := skillFlags()
 		return fl
 	case "move":
-		fl, _ := moveFlags()
+		fl, _, _, _ := moveFlags()
 		return fl
 	case "fork":
 		_, fl := forkFlags()
 		return fl
 	case "completion":
-		fl, _, _ := completionFlags()
+		fl, _, _, _ := completionFlags()
 		return fl
 	case "self":
-		// Its commands', all in one (a name once).
+		// The union of its subcommands' flags.
 		fl := newFlags("self")
 		for _, sc := range selfCmds {
 			sc.flags().VisitAll(func(f *flag.Flag) {
@@ -272,24 +346,26 @@ func commandFlags(name string) *flag.FlagSet {
 	return newFlags(name)
 }
 
-// completionFlags returns the flag set of completion and its
-// --install and --uninstall.
-func completionFlags() (fl *flag.FlagSet, install, uninstall *bool) {
+func completionFlags() (fl *flag.FlagSet, install, uninstall *bool, path *string) {
 	fl = newFlags("completion")
 	install = fl.Bool("install", false, "install it for $SHELL, or for SHELL")
 	uninstall = fl.Bool("uninstall", false, "remove what --install installed")
-	return fl, install, uninstall
+	path = fl.String("path", "", "the script runs the vmchamp at `FILE` (absolute)")
+	return fl, install, uninstall, path
 }
 
-// completion prints the completion script for the shell it is given,
-// or installs or uninstalls it (compInstall, compUninstall).
+// completion prints, installs or uninstalls the script for a shell.
 func completion(ctx context.Context, args []string) error {
-	fl, install, uninstall := completionFlags()
+	fl, install, uninstall, path := completionFlags()
 	args = parseInterspersed(fl, args)
 	shells := strings.Join(slices.Sorted(maps.Keys(compShells)), ", ")
 	switch {
 	case *install && *uninstall:
 		commandError(fl.Name(), "--install or --uninstall, not both")
+	case *path != "" && (*install || *uninstall):
+		commandError(fl.Name(), "--path only when printing a script, not with --install or --uninstall")
+	case *path != "" && !filepath.IsAbs(*path):
+		commandError(fl.Name(), "--path %q is not absolute (e.g. /usr/bin/vmchamp)", *path)
 	case len(args) == 0 && !*install && !*uninstall:
 		commandError(fl.Name(), "which shell? One of %s", shells)
 	case len(args) > 1:
@@ -318,6 +394,9 @@ func completion(ctx context.Context, args []string) error {
 			return compInstall(ctx, os.Stdout, home, shell)
 		}
 		return compUninstall(ctx, os.Stdout, home, shell)
+	}
+	if *path != "" {
+		compExe = filepath.Clean(*path)
 	}
 	return gen(os.Stdout, compCommands())
 }

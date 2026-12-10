@@ -88,6 +88,7 @@ type suite struct {
 	data    string
 	fakeBin string // fake wl-copy, zed, xdg-open, editors
 	fakeOut string // what the fakes received
+	bus     string // the address of the fake session bus (startFakeBus)
 
 	slots *slotPool // machines that may run at once
 
@@ -98,12 +99,9 @@ type suite struct {
 	cleanOnce sync.Once
 	hurry     atomic.Bool // the cleanup kills, no time for rm
 
-	// stories is how many distro or backend stories of any test run
-	// now (busy): while more than one does, the others' starts and
-	// boots write shared files meanwhile (buildingElsewhere).
+	// stories counts the distro/backend stories running now (busy); see buildingElsewhere.
 	stories atomic.Int32
-	// baseUsers counts, per vm distro, the stories of this run that
-	// will still use its base disk (holdBase, dropBase).
+	// baseUsers counts, per vm distro, the stories still to use its base disk.
 	baseUsers map[string]int
 }
 
@@ -167,11 +165,8 @@ func mode() string {
 	return "short"
 }
 
-// hostSideDistro is the distro of the checks of vmchamp's host side
-// (its commands, the bridge, netd and its rules, the files on the
-// host), which do not depend on the machine's distro: Debian, or the
-// first distro of the run without it. The other distros get the checks
-// of the guest (its boot, network setup, shells, packages and kernel).
+// hostSideDistro runs the distro-independent host-side checks (commands,
+// bridge, netd, host files): Debian, else the run's first distro.
 func hostSideDistro() *plan.Distro {
 	for _, d := range cfg.distros {
 		if d.Name == plan.Debian.Name {
@@ -181,25 +176,21 @@ func hostSideDistro() *plan.Distro {
 	return cfg.distros[0]
 }
 
-// busy counts a story (a distro's, a backend's) as running until t
-// ends: see suite.stories.
+// busy counts a story as running until t ends (suite.stories).
 func busy(t *testing.T) {
 	live.stories.Add(1)
 	t.Cleanup(func() { live.stories.Add(-1) })
 }
 
-// holdBase notes that a story of this run will use d's vm base disk;
-// called for each distro before the stories start (before t.Parallel),
-// so that one test's distro story ending does not prune a base another
-// test's story of the distro still waits for (dropBase).
+// holdBase notes a story will use d's base disk. Call before t.Parallel so
+// one story ending does not prune a base another still waits for.
 func holdBase(d *plan.Distro) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	live.baseUsers[d.Name]++
 }
 
-// dropBase ends a story holdBase counted: the last one of the distro
-// frees its base disk base (pruneBase).
+// dropBase ends a holdBase; the distro's last one prunes base.
 func dropBase(d *plan.Distro, base string) {
 	live.mu.Lock()
 	live.baseUsers[d.Name]--
@@ -326,9 +317,8 @@ func intEnv(k string, def int) (int, error) {
 	return n, nil
 }
 
-// defaultMachines is how many machines of memMiB fit beside the builder
-// (up to 4 GiB) and some room for the host, and on the disk of dir:
-// about 1 GiB each, after the builder's data (5 GiB) and 2 GiB to spare.
+// defaultMachines fits machines of memMiB beside the builder (4 GiB) and
+// the host, and on dir's disk (~1 GiB each, after 5 GiB builder data + 2 spare).
 func defaultMachines(memMiB int, dir string) int {
 	n := 2
 	if avail := memAvailableMiB(); avail > 0 {
@@ -412,6 +402,9 @@ func newSuite() (*suite, error) {
 	if err := writeFakes(s.fakeBin, s.fakeOut); err != nil {
 		return s, err
 	}
+	if s.bus, err = startFakeBus(s.root, filepath.Join(s.run, "bus"), s.fakeOut); err != nil {
+		return s, err
+	}
 	if s.bin, err = buildVmchamp(filepath.Join(s.root, "bin")); err != nil {
 		return s, err
 	}
@@ -487,10 +480,8 @@ func goBuild(root, out, tags, pkg string) error {
 	return nil
 }
 
-// cleanup removes what the run made, also after a failure, a timeout or
-// a signal: the machines (rm, else killed), the engine's containers,
-// images and volumes of the run, every process left that runs from or
-// on the root, and the dirs. Once.
+// cleanup removes everything the run made (machines, engine objects,
+// leftover processes, dirs), also after a failure, timeout or signal. Once.
 func (s *suite) cleanup() {
 	s.cleanOnce.Do(func() {
 		s.mu.Lock()
@@ -568,9 +559,8 @@ func removeAll(dir string) {
 	}
 }
 
-// killUnder kills (SIGKILL) every process of this user, but this one and
-// its ancestors, whose exe or argv names a path under one of marks, until
-// none is left (or 20 s passed). It returns how many it killed.
+// killUnder SIGKILLs this user's processes (not our ancestors) whose exe or
+// argv names a path under marks, until none is left or 20s pass; returns the count.
 func killUnder(marks ...string) int {
 	killed := map[int]bool{}
 	skip := ancestors()

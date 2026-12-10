@@ -1,17 +1,9 @@
 package engine
 
-// The vm backend's feature layers (plan's features.go): a dir in
-// VMBasesDir, layer-<key>, with root.qcow2 (an overlay on its base
-// disk's root.raw, read-only once made), the base's kernel and initrd,
-// and layer.json. BuildVMLayer makes one by booting a VM of its own on
-// the overlay (network internet, never a project's mode), running
-// plan.LayerScript in it as root and shutting it down cleanly; machines
-// then get overlays on the layer's root.qcow2 (CopyVMDisk). A layer
-// stays while a machine is on it, or while its base is the recorded
-// one and it is the newest of its prekey (the cache for the next
-// project with these features); else
-// PruneVMBases removes it, and its base with it once nothing else needs
-// that.
+// Feature layers of the vm backend: VMBasesDir/layer-<key> holds a read-only
+// qcow2 overlay on the base disk plus layer.json; machines get overlays on it.
+// PruneVMBases keeps a layer while a machine uses it, or while it is the
+// newest of its prekey on the recorded base (the cache for the next project).
 
 import (
 	"bytes"
@@ -32,10 +24,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// vmLayerPrefix starts the name of a layer's dir in VMBasesDir.
 const vmLayerPrefix = "layer-"
 
-// vmLayerFile is a layer dir's record.
 const vmLayerFile = "layer.json"
 
 // VMLayer is a layer's record (layer.json).
@@ -46,8 +36,7 @@ type VMLayer struct {
 	Base     string            `json:"base"`
 	Features []string          `json:"features"`
 	Sources  map[string]string `json:"sources,omitempty"`
-	// Target is its distro (plan.TargetText), to probe the sources
-	// again on the host.
+	// Target (plan.TargetText) lets the host probe the sources again.
 	Target string `json:"target"`
 	Built  string `json:"built"` // RFC 3339
 	// Owner is VMLayerOptions' Owner: a custom layer's file.
@@ -57,7 +46,6 @@ type VMLayer struct {
 // VMLayerName is the dir name of the layer key.
 func VMLayerName(key string) string { return vmLayerPrefix + key }
 
-// readVMLayer reads the record of the layer dir dir.
 func readVMLayer(dir string) (*VMLayer, error) {
 	b, err := os.ReadFile(filepath.Join(dir, vmLayerFile))
 	if err != nil {
@@ -70,8 +58,7 @@ func readVMLayer(dir string) (*VMLayer, error) {
 	return &l, nil
 }
 
-// VMLayersOf are the complete layers of prekey, the newest first, with
-// their files.
+// VMLayersOf are the complete layers of prekey, newest first.
 func VMLayersOf(prekey string) []VMLayerFiles {
 	dir, err := VMBasesDir()
 	if err != nil {
@@ -98,13 +85,13 @@ func VMLayersOf(prekey string) []VMLayerFiles {
 	return ls
 }
 
-// VMLayerFiles is a layer: its files, for CopyVMDisk, and its record.
+// VMLayerFiles is a layer's files (for CopyVMDisk) and record.
 type VMLayerFiles struct {
 	Files VMBaseFiles
 	Layer VMLayer
 }
 
-// VMLayerOptions are what BuildVMLayer makes a layer of.
+// VMLayerOptions are BuildVMLayer's inputs.
 type VMLayerOptions struct {
 	Base     VMBaseFiles // the base disk
 	BaseName string      // its dir's name (Base.Disk)
@@ -114,15 +101,12 @@ type VMLayerOptions struct {
 	Script   string // plan.LayerScript, run as root
 	CPUs     int
 	MemMiB   int
-	// Log gets the output of the script, as it comes (verbose: the
-	// user's terminal too).
+	// Log gets the script's output as it comes.
 	Log io.Writer
-	// Spinner is the command's line (nil: none, or verbose): its detail
-	// shows the stage and the script's last line of output, as a
-	// build's (progress).
+	// Spinner (nil when verbose) shows the stage and the script's last output line.
 	Spinner *ui.Spinner
-	// Fresh (start --recreate): a layer of its own, beside one of the
-	// same sources (plan.FreshLayerKey), whose dir machines may be on.
+	// Fresh (start --recreate) makes a new layer beside one of the same
+	// sources (plan.FreshLayerKey), since machines may still use that one.
 	Fresh bool
 	// What the script does, for its error ("": installing the
 	// features).
@@ -136,12 +120,10 @@ type VMLayerOptions struct {
 // vmLayerShutdown is how long a layer's VM may take to power off.
 const vmLayerShutdown = 90 * time.Second
 
-// BuildVMLayer makes the layer of o: an overlay on o.Base in a new dir,
-// a VM of its own booted on it (network internet, the guest binary
-// shared, no other mounts), o.Script run as root, the VM's own traces
-// taken out (plan.LayerCleanup), a clean power-off (else the layer is
-// not taken). The dir is named by plan.LayerKey of the sources the
-// install took; one of that key made meanwhile is kept instead.
+// BuildVMLayer boots a throwaway VM (network internet, no project mounts) on
+// an overlay of o.Base, runs o.Script as root and plan.LayerCleanup, and
+// keeps the layer only after a clean power-off. The dir is named by
+// plan.LayerKey of the installed sources; one made meanwhile wins.
 func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	dir, err := VMBasesDir()
 	if err != nil {
@@ -155,7 +137,7 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 		return VMLayerFiles{}, err
 	}
 	defer os.RemoveAll(tmp)
-	// While it is made: PruneVMBases keeps it.
+	// Keeps PruneVMBases away while it is made.
 	release, ok := holdDir(tmp)
 	if !ok {
 		return VMLayerFiles{}, fmt.Errorf("layer: cannot lock %s", tmp)
@@ -165,14 +147,13 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	if err != nil {
 		return VMLayerFiles{}, err
 	}
-	// The base's size: its fs stays as it is (vmchamp-growfs finds
-	// nothing to grow); a machine's overlay is larger.
 	detail := func(d string) {
 		if o.Spinner != nil {
 			o.Spinner.Detail(d)
 		}
 	}
 	detail("copying the base disk")
+	// The base's size, so vmchamp-growfs finds nothing to grow in the layer.
 	if err := CopyVMDisk(o.Base, tmp, int((bsize+1<<30-1)>>30)); err != nil {
 		return VMLayerFiles{}, err
 	}
@@ -180,16 +161,15 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	s := &vmState{
 		Name: name, User: o.User, Base: o.BaseName, CPUs: max(o.CPUs, 2), MemMiB: max(o.MemMiB, 2048),
 		DiskGiB: int(bsize >> 30), Network: NetInternet, Labels: map[string]string{},
-		// The install's fsyncs (dpkg's, rpm's) cost much on an overlay,
-		// for nothing: a layer is taken only from a clean power-off,
-		// then synced (syncPath).
+		// dpkg/rpm fsyncs are costly and pointless: the layer is kept only
+		// after a clean power-off, then synced (syncPath).
 		noFlush: true,
 	}
 	run, err := vmRuntimeDir(name)
 	if err != nil {
 		return VMLayerFiles{}, err
 	}
-	// Its own throwaway host key, pinned for its boot (removed below).
+	// A throwaway host key, removed below.
 	if err := setVMHostKey(tmp, s); err != nil {
 		return VMLayerFiles{}, err
 	}
@@ -233,7 +213,7 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	for _, f := range []string{vmStateFile, vmConsoleFile, vmNetdLog, vmHostKeyFile} {
 		os.Remove(filepath.Join(tmp, f))
 	}
-	// QEMU wrote it out when it ended, without a flush (noFlush).
+	// noFlush: QEMU wrote it on exit without a flush.
 	if err := syncPath(filepath.Join(tmp, vmOverlayFile)); err != nil {
 		return VMLayerFiles{}, err
 	}
@@ -252,7 +232,7 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	if err := os.WriteFile(filepath.Join(tmp, vmLayerFile), append(b, '\n'), 0o644); err != nil {
 		return VMLayerFiles{}, err
 	}
-	// Read-only from now on: machines' overlays are on it.
+	// Read-only from now on: machines' overlays sit on it.
 	if err := os.Chmod(filepath.Join(tmp, vmOverlayFile), 0o444); err != nil {
 		return VMLayerFiles{}, err
 	}
@@ -261,7 +241,7 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	}
 	final := filepath.Join(dir, VMLayerName(l.Key))
 	if f := vmBaseFiles(final); f.complete() {
-		// Made meanwhile (a lock of another prekey's sources): that one.
+		// Another build made the same key meanwhile: use that one.
 		if have, err := readVMLayer(final); err == nil {
 			return VMLayerFiles{Files: f, Layer: *have}, nil
 		}
@@ -270,15 +250,12 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	if err := os.Rename(tmp, final); err != nil {
 		return VMLayerFiles{}, err
 	}
-	// Its overlay names the dir it was made in: the base, not the tmp
-	// dir, so the rename does not touch it.
+	// The overlay's backing file is the base, not tmp, so the rename is safe.
 	return VMLayerFiles{Files: vmBaseFiles(final), Layer: l}, nil
 }
 
-// vmPoweroff powers the VM of runtime dir run off from inside (ssh
-// target t) and waits for qemu to end: a layer is taken only from a
-// clean shutdown. If it does not end in time, it is stopped and that is
-// an error.
+// vmPoweroff powers the VM off from inside and waits for qemu to end; if it
+// does not in time, it is stopped and that is an error (no clean layer).
 func vmPoweroff(ctx context.Context, run string, t *SSHTarget) error {
 	pid, ok := vmAlive(run)
 	if !ok {
@@ -289,7 +266,7 @@ func vmPoweroff(ctx context.Context, run string, t *SSHTarget) error {
 		return errors.New("the layer's VM ended before its power-off")
 	}
 	defer p.close()
-	// The session ends with the VM: its error says nothing.
+	// The session dies with the VM, so its error means nothing.
 	_ = SSHRun(ctx, t, SSHRunOptions{ExecOptions: ExecOptions{Command: []string{"systemctl", "poweroff", "--no-block"}, Stdout: io.Discard, Stderr: io.Discard}})
 	if p.wait(vmLayerShutdown) {
 		vmCleanup(run)
@@ -299,7 +276,6 @@ func vmPoweroff(ctx context.Context, run string, t *SSHTarget) error {
 	return fmt.Errorf("the layer's VM did not power off within %s", vmLayerShutdown)
 }
 
-// syncPath flushes the file at p to the disk.
 func syncPath(p string) error {
 	f, err := os.Open(p)
 	if err != nil {
@@ -312,10 +288,8 @@ func syncPath(p string) error {
 	return nil
 }
 
-// layerScriptOut is where the layer script's stdout and stderr go: out,
-// log, and with sp its lines as sp's detail, as a build's RUN step's
-// (progress). One writer for both: the session copies each in a
-// goroutine of its own.
+// layerScriptOut is the layer script's stdout+stderr writer: out, log and
+// sp's detail. Locked, as the session copies each stream in its own goroutine.
 func layerScriptOut(out *bytes.Buffer, log io.Writer, sp *ui.Spinner) io.Writer {
 	w := io.MultiWriter(out, cmpWriter(log))
 	if sp != nil {
@@ -324,7 +298,7 @@ func layerScriptOut(out *bytes.Buffer, log io.Writer, sp *ui.Spinner) io.Writer 
 	return &lockedWriter{w: w}
 }
 
-// lockedWriter is w for writers in several goroutines.
+// lockedWriter serializes writes from several goroutines.
 type lockedWriter struct {
 	mu sync.Mutex
 	w  io.Writer
@@ -336,8 +310,8 @@ func (l *lockedWriter) Write(b []byte) (int, error) {
 	return l.w.Write(b)
 }
 
-// layerError is err of the layer script, with the end of its output out
-// (which a verbose run showed already, a quiet one not).
+// layerError is the layer script's err (what it did) with the tail of
+// its output.
 func layerError(what string, err error, out string) error {
 	if msg, ok := plan.HomeWriteError(out); ok {
 		return errors.New(msg)
@@ -350,8 +324,7 @@ func layerError(what string, err error, out string) error {
 	return fmt.Errorf("%s: %w%s", what, err, tailText(out, 20))
 }
 
-// tailText is the last n lines of s, indented, after a newline; "" if
-// s is empty.
+// tailText is the last n lines of s, indented after a newline; "" if s is empty.
 func tailText(s string, n int) string {
 	s = strings.TrimRight(s, "\n")
 	if s == "" {

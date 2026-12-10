@@ -37,12 +37,10 @@ func answersOf(t *testing.T, out string) []string {
 	return got
 }
 
-// rateClock is a clock of the request rates (Config.Now) that is half
-// a second further at each look, whatever the real time between them
-// (a -race build is slow enough for the real one to let a fourth copy
-// through). A copy looks twice, the fetch's start and the copy rate:
-// 1 s a copy is past the fetches' limit (openRate) and within the
-// copy rate's.
+// rateClock is a clock of the request rates (Config.Now) that moves half
+// a second at each look, so a slow -race build cannot let a fourth copy
+// through. A copy looks twice (fetch, copy rate): 1 s a copy is past the
+// fetches' limit (openRate) and within the copy rate's.
 func rateClock() func() time.Time {
 	var mu sync.Mutex
 	at := time.Unix(1_700_000_000, 0)
@@ -80,10 +78,11 @@ func TestRunCopyAudit(t *testing.T) {
 			SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
 			Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
 			Clipboard: func() ([]string, bool, error) { return []string{exe, "clip"}, false, nil },
-			Notify: func(summary, body string) {
+			Notice: func(title, body string) (string, string) {
 				mu.Lock()
 				defer mu.Unlock()
-				notes = append(notes, summary+" | "+body)
+				notes = append(notes, title+" | "+body)
+				return NoticeDBus, ""
 			},
 			Running: func() (bool, error) { return false, nil }, Log: &log, Now: clock,
 		}); err != nil {
@@ -120,10 +119,10 @@ func TestRunCopyAudit(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	want := []string{
-		"proj set the clipboard | 11 bytes, 1 line, by vmchamp-copy in the machine proj",
-		"proj set the clipboard | 15 bytes, 2 lines, by vmchamp-copy in the machine proj",
-		"proj set the clipboard | 1 byte, 1 line, by vmchamp-copy in the machine proj",
-		"proj set the clipboard | 1 byte, 1 line, by vmchamp-copy in the machine proj",
+		"vmchamp · proj | set the clipboard: 11 bytes, 1 line (vmchamp-copy)",
+		"vmchamp · proj | set the clipboard: 15 bytes, 2 lines (vmchamp-copy)",
+		"vmchamp · proj | set the clipboard: 1 byte, 1 line (vmchamp-copy)",
+		"vmchamp · proj | set the clipboard: 1 byte, 1 line (vmchamp-copy)",
 	}
 	if !slices.Equal(notes, want) {
 		t.Errorf("notifications %q, want %q", notes, want)
@@ -148,10 +147,11 @@ func TestRunCopyQuiet(t *testing.T) {
 		SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
 		Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
 		Clipboard: func() ([]string, bool, error) { return []string{exe, "clip"}, true, nil },
-		Notify: func(summary, body string) {
+		Notice: func(title, body string) (string, string) {
 			mu.Lock()
 			defer mu.Unlock()
-			notes = append(notes, summary)
+			notes = append(notes, title)
+			return NoticeDBus, ""
 		},
 		Running: func() (bool, error) { return false, nil }, Log: &log, Now: rateClock(),
 	}); err != nil {
@@ -214,8 +214,38 @@ func TestKeptPorts(t *testing.T) {
 		}
 		prev = k.to
 	}
-	if txt := KeptPortsText(); !strings.HasPrefix(txt, "1080, 1234, ") || !strings.Contains(txt, ", 2375-2377, ") {
-		t.Errorf("KeptPortsText: %s", txt)
+}
+
+// The help lists each kept port with its service, in two columns down,
+// within 72 columns.
+func TestKeptPortsText(t *testing.T) {
+	txt := KeptPortsText()
+	lines := strings.Split(txt, "\n")
+	if rows := (len(KeptPorts) + 1) / 2; len(lines) != rows {
+		t.Errorf("KeptPortsText: %d lines, want %d:\n%s", len(lines), rows, txt)
+	}
+	for _, want := range []string{
+		"  1080  SOCKS proxy ",
+		"\n  2375-2377 Docker API ",
+		"   9222  browser's remote debugging\n",
+		"  5432  PostgreSQL ",
+		"   11434 Ollama\n",
+		"   27017-27019 MongoDB\n",
+	} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("KeptPortsText: no %q:\n%s", want, txt)
+		}
+	}
+	for _, l := range lines {
+		if len(l) > 72 || strings.TrimRight(l, " ") != l || !strings.HasPrefix(l, "  ") {
+			t.Errorf("KeptPortsText: line %q", l)
+		}
+	}
+	if second := "   " + strconv.Itoa(KeptPorts[len(lines)].from) + " "; !strings.Contains(lines[0], second) {
+		t.Errorf("KeptPortsText: the second column does not start with %q:\n%s", second, txt)
+	}
+	if strings.Contains(txt, "(the ") || strings.Contains(txt, " the ") || strings.Contains(txt, " a ") {
+		t.Errorf("KeptPortsText: an article left:\n%s", txt)
 	}
 }
 
@@ -363,9 +393,9 @@ func TestHolderForwards(t *testing.T) {
 }
 
 // VV-3: a carriage return outside \r\n is refused (a terminal without
-// bracketed paste takes it for Enter, and the notification said "1
-// line"); \r\n counts as one line break; blank letters outside Cf and a
-// combining mark with nothing to combine with are refused, each.
+// bracketed paste takes it for Enter); \r\n counts as one line break;
+// blank letters outside Cf and a combining mark with nothing to combine
+// with are refused, each.
 func TestCopyBlankAndCR(t *testing.T) {
 	for _, c := range []struct {
 		text string
@@ -419,10 +449,11 @@ func TestCopyBlankAndCR(t *testing.T) {
 			SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
 			Fetch:     func(id string) []string { return []string{exe, "fetch", id} },
 			Clipboard: func() ([]string, bool, error) { return []string{exe, "clip"}, false, nil },
-			Notify: func(summary, body string) {
+			Notice: func(title, body string) (string, string) {
 				mu.Lock()
 				defer mu.Unlock()
 				notes = append(notes, body)
+				return NoticeDBus, ""
 			},
 			Running: func() (bool, error) { return false, nil }, Log: &log,
 		}); err != nil {
@@ -448,7 +479,7 @@ func TestCopyBlankAndCR(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(notes) != 1 || !strings.HasPrefix(notes[0], "8 bytes, 2 lines,") {
+	if len(notes) != 1 || notes[0] != "set the clipboard: 8 bytes, 2 lines (vmchamp-copy)" {
 		t.Errorf("notifications %q", notes)
 	}
 	if !strings.Contains(log.String(), "not copying (request 1): a lone carriage return at byte 8") {

@@ -10,10 +10,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// A shared engine (two host users in group docker): the other user's
-// machine has its project under a home this user may not enter (EL's
-// 0700). The place check leaves it out instead of failing every start
-// with "lstat …: permission denied"; one this user can read still counts.
+// On a shared engine another user's project may be under an unreadable
+// home (EL's 0700): the place check skips it instead of failing every
+// start with "permission denied"; readable ones still count.
 func TestPlaceOtherUsersMachine(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads every directory")
@@ -44,7 +43,7 @@ func TestPlaceOtherUsersMachine(t *testing.T) {
 		{Name: "vmchamp-pd", Labels: map[string]string{engine.ProjectLabel: theirs}},
 		{Name: "vmchamp-sd", Labels: map[string]string{engine.ProjectLabel: readable}},
 	}
-	// Before: every other machine's directory went to CheckPlace.
+	// Unfiltered, CheckPlace fails (the bug this guards against).
 	var all []project.Other
 	for _, m := range ms {
 		all = append(all, project.Other{Dir: m.Labels[engine.ProjectLabel], Name: project.NameOf(m.Name)})
@@ -59,7 +58,7 @@ func TestPlaceOtherUsersMachine(t *testing.T) {
 	if err := project.CheckPlace(p, others); err != nil {
 		t.Errorf("check place: %v", err)
 	}
-	// One this user can read still refuses a project inside it.
+	// A readable one still refuses a project inside it.
 	inside := &project.Project{Dir: filepath.Join(readable, "sub"), Name: "sub"}
 	os.MkdirAll(inside.Dir, 0o755)
 	if err := project.CheckPlace(inside, placeOthers(inside, ms)); err == nil {

@@ -10,14 +10,10 @@ import (
 	"time"
 )
 
-// filteredTimed: m in filtered, cfg.denied refused by no rule. vmchamp
-// filter add --for 1m lets it through at once without touching the
-// rules file; filter, filter test, status and, in the machine,
-// vmchamp-info and vmchamp-info filter (test) show the timed rule with
-// its end; at its end netd refuses it again by itself, no command run.
-// Then filter rm t1 ends another one early. Without expiry (the minute
-// waited is the host side's: live only on the vm of hostSideDistro)
-// filter rm t1 ends the first one early.
+// filteredTimed: filter add --for 1m lets cfg.denied through at once
+// without touching the rules file; all views show its end, and netd
+// refuses again on its own when it ends. filter rm t1 ends one early.
+// expiry=false skips waiting for the end (a minute).
 func filteredTimed(t *testing.T, m *machine, expiry bool) {
 	denied := hostOf(cfg.denied)
 	rule := "allow name/https " + denied + ":@https"
@@ -28,15 +24,14 @@ func filteredTimed(t *testing.T, m *machine, expiry bool) {
 	mark := m.bridgeMark()
 	out := addRule(t, m, append([]string{"--for", "1m"}, strings.Fields(rule)...)...)
 	added := time.Now()
-	// A failed check must not leave the timed allow in force for the
-	// checks after this one (it goes before the rules file's rules).
+	// A failed check must not leave the timed allow (it precedes the
+	// rules file) in force for later checks.
 	t.Cleanup(func() {
 		if t.Failed() {
 			m.run(t, cmdTimeout, append([]string{"filter", "rm"}, strings.Fields(rule)...)...)
 		}
 	})
 	t.Logf("filter add --for 1m:\n%s", indent(out))
-	// unattended filter: timed rule t1, the rule, until a minute on.
 	if f := m.filterJSON(t); len(f.Timed) != 1 || f.Timed[0].Ref != "t1" || f.Timed[0].Text != rule || !untilAbout(f.Timed[0].Until, added.Add(time.Minute)) {
 		t.Fatalf("unattended filter after filter add --for 1m %s: timed %+v", rule, f.Timed)
 	}
@@ -54,8 +49,7 @@ func filteredTimed(t *testing.T, m *machine, expiry bool) {
 	if out, err := m.run(t, cmdTimeout, "filter", "test", cfg.denied); err != nil || !hasWords(out, "t1") {
 		t.Errorf("filter test %s: %v\n%s", cfg.denied, err, indent(out))
 	}
-	// In the machine: vmchamp-info --json has it, filter test there
-	// allows it by t1.
+	// In the machine too.
 	if in := m.infoJSON(t); in.Filter == nil || len(in.Filter.Timed) != 1 || in.Filter.Timed[0].Timed != "t1" || in.Filter.Timed[0].Text != rule {
 		t.Errorf("vmchamp-info --json, the timed rule: %+v", in.Filter)
 	}
@@ -67,7 +61,7 @@ func filteredTimed(t *testing.T, m *machine, expiry bool) {
 		filteredTimedRm(t, m)
 		return
 	}
-	// Its end: nothing run on the host, netd refuses again.
+	// netd ends it on its own; nothing runs on the host.
 	if wait := time.Until(added.Add(62 * time.Second)); wait > 0 {
 		time.Sleep(wait)
 	}
@@ -95,8 +89,7 @@ func filteredTimed(t *testing.T, m *machine, expiry bool) {
 	filteredTimedRm(t, m)
 }
 
-// filteredTimedRm: filter rm t1 ends m's timed rule t1 (an allow of the
-// denied name's HTTPS) early: netd refuses it again.
+// filteredTimedRm: filter rm t1 ends timed rule t1 early; netd refuses again.
 func filteredTimedRm(t *testing.T, m *machine) {
 	rule := "allow name/https " + hostOf(cfg.denied) + ":@https"
 	if out, err := m.run(t, cmdTimeout, "filter", "rm", "t1"); err != nil || len(m.filterJSON(t).Timed) != 0 {
@@ -108,8 +101,7 @@ func filteredTimedRm(t *testing.T, m *machine) {
 	}
 }
 
-// untilAbout tells whether until (RFC 3339) is want, give or take 15
-// seconds (minutes are whole on the clock).
+// untilAbout: until (RFC 3339) is want within 15s (shown in whole minutes).
 func untilAbout(until string, want time.Time) bool {
 	u, err := time.Parse(time.RFC3339, until)
 	if err != nil {

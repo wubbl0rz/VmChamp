@@ -5,20 +5,23 @@ import (
 	"testing"
 )
 
-// The banner's name runs through the logo's gradient: 24-bit colors
-// from its orange to its gold when the terminal takes them, else the
-// 256-color cube; the cup holds a prompt.
+// The banner runs through the logo's gradient: 24-bit with truecolor,
+// else the 256-color cube; the cup orange (top) to gold (foot).
 func TestLogo(t *testing.T) {
 	old := color
 	color = true
 	defer func() { color = old }()
 	tc := logo("truecolor")
-	for _, want := range []string{">_", "\033[38;2;240;150;72m", "38;2;"} {
+	for _, want := range []string{
+		"\033[38;2;240;150;72m┌─────┐", // top: the orange
+		"╰╮ 1 ╭╯",
+		"\033[38;2;252;210;60m  ═╧═", // foot: the gold
+	} {
 		if !strings.Contains(tc, want) {
 			t.Errorf("truecolor banner lacks %q:\n%q", want, tc)
 		}
 	}
-	if strings.Contains(tc, "★") || strings.Contains(tc, "every round") {
+	if strings.Contains(tc, ">_") || strings.Contains(tc, "★") || strings.Contains(tc, "every round") {
 		t.Errorf("old banner: %q", tc)
 	}
 	if c := logo(""); strings.Contains(c, "38;2;") || !strings.Contains(c, "38;5;") {

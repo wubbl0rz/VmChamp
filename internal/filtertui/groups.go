@@ -1,11 +1,9 @@
 package filtertui
 
-// The groups of the view (@): every group the rules can use, by origin.
-// The user's own are the global ones, in the global groups file as
-// group blocks (group @x, its include lines, then its exclude lines);
-// they can be changed here, staged as the rules are. vmchamp's and the
-// features' are shown only (c copies one into an own group). A rules
-// file has no groups.
+// The groups pane (@): every group the rules can use, by origin. Only
+// the global ones (group blocks in the global groups file) can be
+// changed, staged like the rules; vmchamp's and the features' are
+// read-only (c copies one).
 
 import (
 	"slices"

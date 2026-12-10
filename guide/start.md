@@ -5,28 +5,35 @@ Start the project's machine, building it if needed, and connect with ssh.
 ## Usage
 
 ```text
-Usage: vmchamp start [options] [NAME | DIR]
+Usage: vmchamp start [options]
 
 Start the project's machine and connect with ssh, in /work. The
 first start asks the settings and builds the machine.
 
 Options:
-  --recreate  rebuild the machine on the newest base; keep the home
-  --verbose   show the full build output
-  -h, --help  show this help
+  -d, --detach            start it, no ssh session (needed without a terminal)
+  -y, --yes               do not ask
+  --no                    answer no to each question: keep the machine as it is
+  --recreate              rebuild the machine on the newest base; keep the home
+  --verbose               show the full build output
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp start
-  vmchamp start ~/src/app
-  vmchamp start --recreate
+  vmchamp start -m ~/src/app
+  vmchamp start -d -y
 ```
 
 ### Which project
 
-A project is a directory: the current one, or the one you name. vmchamp does
-not search parent directories. A word with `/` or `.` is a directory. Any other
-word is first a machine name (`vmchamp ls`), then a directory, then a scratch
-machine. Write `./name` for a directory that has a machine's name.
+A project is a directory: the current one, or the one `-m` names (also
+`--machine`), as every command that works on a machine takes it: `vmchamp
+start -m app`, `vmchamp stop -m ~/src/app`. vmchamp does not search parent
+directories. A word with `/` or `.` is a directory. Any other word is first a
+machine name (`vmchamp ls`), then a directory, then a scratch machine. Write
+`./name` for a directory that has a machine's name. Other words never name
+the machine: `vmchamp start app` is refused with the `-m` line to use.
 
 ### Your user
 
@@ -44,8 +51,10 @@ loginctl enable-linger $USER
 
 ### The first start
 
-The first start asks the settings ([setup](setup.md)); without a terminal it
-fails, so run `vmchamp setup` first. It then builds the base image, shared by
+The first start asks the settings ([setup](setup.md)); its form's buttons are
+`[ Save and start ]` and `[ Save ]`, which saves without starting. Without a
+terminal it fails, so run `vmchamp setup` first (in a terminal, or with `KEY=VALUE`
+settings). It then builds the base image, shared by
 all projects with the same Linux, timezone and locale, plus a cached layer for
 the features. A mirror slower than 200 KB/s for 20 seconds gets a warning.
 
@@ -55,7 +64,8 @@ A machine is outdated when its settings, its features or a feature file
 changed, or a new vmchamp changes what goes into machines.
 
 - A running outdated machine is used as it is. Stop and start it to replace it.
-- A stopped one is replaced after asking. Without a terminal it stays.
+- A stopped one is replaced after asking. Without a terminal start fails,
+  unless `--yes` or `--no` answers.
 - A new machine keeps `/work` and the home (they live on the host). Everything
   else is lost, Docker's data too.
 - No new machine is needed for the ssh key, git identity, CPUs, memory, a larger
@@ -69,23 +79,43 @@ everything else is lost. A running machine is refused. To refresh the bases
 themselves, see [self rebuild](self.md). When the image is older than 7 days,
 start offers a rebuild: `y` now, `n` next time, `w` in 7 days.
 
+### Without a terminal
+
+What start does never depends on a terminal: without one it needs `--detach`
+(start the machine, print the ready line, no ssh session) and `--yes` where it
+would ask; otherwise it fails and names the flag. `--no` answers no to each
+question instead: the machine stays as it is (an old base, a newer one, an
+outdated machine), and start prints the command that would change it.
+
 ### What start checks
 
 Once ssh answers, start checks that the machine cannot reach the LAN or host in
 modes `internet` and `filtered`, and nothing at all in `closed`. A machine that
 does is stopped. Then it checks the host helper and the clone of `/work`.
 
+Without [clone](setup.md#clone), before the session, start warns of entries in
+the project's `.git` that would make git on the host run a program (hooks,
+`core.pager`, filters, ...) and are new or changed since the last check: the
+machine could have written them. While the machine runs, its host helper
+watches `.git` and shows a desktop notice (`vmchamp · NAME`) within a second
+or two of such a change, at most one per 10 seconds; the helper's log has a
+line too. `vmchamp stop` checks again and says what no notice told yet (one
+still waiting, or no desktop to show it).
+
 ### ssh from the host
 
-`ssh NAME` logs in as start does and runs commands: `ssh NAME 'cd /work && make'`.
-`ssh NAME.root` logs in as root, from the host only, with vmchamp's own root key
-in `~/.local/share/vmchamp/keys` (never the ssh agent). The entries are in a
-file of vmchamp's that `~/.ssh/config` includes.
+`ssh NAME.vmchamp` logs in as start does and runs commands:
+`ssh NAME.vmchamp 'cd /work && make'`. `ssh root.NAME.vmchamp` logs in as root,
+from the host only, with vmchamp's own root key in
+`~/.local/share/vmchamp/keys` (never the ssh agent). The entries are in a file
+of vmchamp's that `~/.ssh/config` includes. Every alias ends in `.vmchamp`, so
+a project never takes the name of a real host. In the machine, the hostname is
+the plain NAME.
 
 `poweroff` in the machine stops it; `reboot` restarts it.
 
-`ssh -X NAME` forwards X11 untrusted; `ssh -Y NAME` trusted (anything in the
-machine can then read your keystrokes). vmchamp never forwards X11 by itself.
+`ssh -X NAME.vmchamp` forwards X11 untrusted; `ssh -Y NAME.vmchamp` trusted
+(anything in the machine can then read your keystrokes). vmchamp never forwards X11 by itself.
 
 ### Helpers in the machine
 
@@ -96,6 +126,10 @@ Each has `--help` in the machine; `vmchamp-info` lists them.
 | `vmchamp-open` | open a path in your editor on the host | `VMCHAMP_EDITOR`: `zed`, `vscode`, `cursor` or `jetbrains` |
 | `vmchamp-copy` | copy its input to the host's clipboard | wl-copy, xclip, xsel or pbcopy; setting `clipboard` |
 | `vmchamp-forward` | forward ports to the host's 127.0.0.1 | `vmchamp status` lists the forwards |
+| `vmchamp-notify` | show a notice: "build done", an agent's hook; `-` reads it from stdin | a notification server on the desktop, else your ssh login terminal (OSC 777); setting `notify` |
+
+`vmchamp-notify -` reads the text from stdin (the first 4 KiB, what comes in
+5 s): `make 2>&1 | tail -1 | vmchamp-notify -`. Without `-` it never reads stdin.
 
 ### The shell
 

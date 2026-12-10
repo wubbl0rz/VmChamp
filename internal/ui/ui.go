@@ -95,6 +95,10 @@ func Mode(mode string, on bool) string {
 	return mode
 }
 
+// SGR is s in the SGR parameters sgr ("36", "38;5;75"), plain without
+// color.
+func SGR(sgr, s string) string { return paint("\033["+sgr+"m", s) }
+
 func Bold(s string) string { return paint(bold, s) }
 func Dim(s string) string  { return paint(dim, s) }
 func Cyan(s string) string { return paint(cyan, s) }
@@ -169,10 +173,12 @@ func Rate(bps float64) string {
 	return fmt.Sprintf("%.1f MB/s", bps/1000/1000)
 }
 
-// Logo prints the vmchamp banner, for the overview of the help. It is
-// skipped when output is not a terminal. The cup holds a shell prompt;
-// the name runs through the logo's gradient (LogoStops: the colours of
-// the cat in the README), slanted.
+// Cup is vmchamp's cup logo, a line each: the banner's and the machine's
+// greeting's (fastfetch).
+var Cup = []string{"┌─────┐", "╰╮ 1 ╭╯", " ╰─┬─╯", "  ═╧═"}
+
+// Logo prints the vmchamp banner for the help overview, only in color:
+// the cup and the name in the logo's gradient (LogoStops).
 func Logo(w io.Writer) {
 	if !color {
 		return
@@ -187,11 +193,10 @@ func logoSGR(t float64, colorterm string) string {
 }
 
 func logo(colorterm string) string {
-	cup := []string{
-		paint(yellow, " ┌─────┐  "),
-		paint(yellow, " ╰╮") + paint(bold+yellow, ">_") + paint(yellow, " ╭╯  "),
-		paint(yellow, "  ╰─┬─╯   "),
-		paint(yellow, "   ═╧═    "),
+	cup := make([]string, len(Cup))
+	for i, l := range Cup {
+		pad := strings.Repeat(" ", 9-len([]rune(l)))
+		cup[i] = " " + logoSGR(float64(i)/float64(len(Cup)-1), colorterm) + l + reset + pad
 	}
 	text := []string{
 		"┬  ┬┌┬┐┌─┐┬ ┬┌─┐┌┬┐┌─┐",

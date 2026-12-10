@@ -1,10 +1,9 @@
 package main
 
-// vmchamp completion --install and --uninstall: a small loader for each
-// shell that runs vmchamp completion <shell> of the vmchamp in PATH when
-// the shell loads it, so an upgrade needs no new install. Each file and
-// block carries compMarker: only what has it is vmchamp's to replace or
-// remove.
+// vmchamp completion --install and --uninstall: a small loader per shell
+// runs "vmchamp completion <shell>" of the vmchamp in PATH, so upgrades
+// need no reinstall. Only files and blocks carrying compMarker are ours to
+// replace or remove.
 
 import (
 	"context"
@@ -30,10 +29,10 @@ const (
 	compEnd    = "# vmchamp completion: end"
 )
 
-// compLoaders are the files --install writes, by shell. zsh's is an
-// fpath file: compinit autoloads it as the body of _vmchamp, which then
-// loads the real _vmchamp and runs it (sourced, the script only calls
-// compdef: $funcstack[1] is the sourced file).
+// compLoaders are the files --install writes, by shell. zsh's is an fpath
+// file that compinit autoloads as the body of _vmchamp; it then loads and
+// runs the real _vmchamp (sourced, the script only calls compdef, since
+// $funcstack[1] is the sourced file).
 var compLoaders = map[string]string{
 	"bash": compMarker + `
 # Loads the completion of the vmchamp in PATH: an upgrade needs nothing.
@@ -56,9 +55,8 @@ _vmchamp "$@"
 `,
 }
 
-// zshBlock is what --install puts into .zshrc when no dir of zsh's
-// fpath is the user's: it runs compinit if nothing did before (the
-// script needs compdef).
+// zshBlock goes into .zshrc when no fpath dir belongs to the user; it runs
+// compinit if nothing did yet (the script needs compdef).
 const zshBlock = compMarker + `
 if (( $+commands[vmchamp] )); then
   (( $+functions[compdef] )) || { autoload -Uz compinit && compinit; }
@@ -66,10 +64,9 @@ if (( $+commands[vmchamp] )); then
 fi
 ` + compEnd + "\n"
 
-// compShellOrder is the order of the shells in lists.
 var compShellOrder = []string{"bash", "fish", "zsh"}
 
-// bashCompletionFiles are where bash-completion's main script may be:
+// bashCompletionFiles are where bash-completion's main script may live;
 // without it nothing loads the bash loader.
 var bashCompletionFiles = []string{
 	"/usr/share/bash-completion/bash_completion",
@@ -78,8 +75,7 @@ var bashCompletionFiles = []string{
 	"/etc/bash_completion",
 }
 
-// zshInfo is what zsh tells of itself (zshProbe): its fpath, and
-// whether compinit ran (compdef is there). ok: it answered.
+// zshInfo is what zshProbe learns; ok means zsh answered.
 type zshInfo struct {
 	fpath   []string
 	compdef bool
@@ -87,12 +83,12 @@ type zshInfo struct {
 	found   bool // a zsh in PATH
 }
 
-// zshProbeMark starts zshProbe's lines in zsh's output: what an
-// interactive zsh prints before them is not the fpath.
+// zshProbeMark separates the probe's lines from whatever an interactive
+// zsh prints first.
 const zshProbeMark = "vmchamp-zsh-probe"
 
-// zshProbe asks an interactive zsh, as the user's config makes it, for
-// its fpath; a var for tests.
+// zshProbe asks an interactive zsh (with the user's config) for its fpath;
+// a var for tests.
 var zshProbe = func(ctx context.Context) zshInfo {
 	zsh, err := exec.LookPath("zsh")
 	if err != nil {
@@ -108,7 +104,6 @@ var zshProbe = func(ctx context.Context) zshInfo {
 	return info
 }
 
-// parseZshProbe reads zshProbe's output.
 func parseZshProbe(out string) zshInfo {
 	var info zshInfo
 	for l := range strings.Lines(out) {
@@ -126,7 +121,7 @@ func parseZshProbe(out string) zshInfo {
 	return info
 }
 
-// xdgDir is the XDG dir that env names, else home/def.
+// xdgDir is the directory env names, else home/def.
 func xdgDir(env, home, def string) string {
 	if v := os.Getenv(env); filepath.IsAbs(v) {
 		return v
@@ -134,8 +129,6 @@ func xdgDir(env, home, def string) string {
 	return filepath.Join(home, def)
 }
 
-// bashLoaderPath is where bash-completion looks for the user's
-// completion of vmchamp.
 func bashLoaderPath(home string) string {
 	if v, _, _ := strings.Cut(os.Getenv("BASH_COMPLETION_USER_DIR"), ":"); filepath.IsAbs(v) {
 		return filepath.Join(v, "completions", "vmchamp")
@@ -143,13 +136,10 @@ func bashLoaderPath(home string) string {
 	return filepath.Join(xdgDir("XDG_DATA_HOME", home, ".local/share"), "bash-completion", "completions", "vmchamp")
 }
 
-// fishLoaderPath is where fish looks for the user's completion of
-// vmchamp.
 func fishLoaderPath(home string) string {
 	return filepath.Join(xdgDir("XDG_CONFIG_HOME", home, ".config"), "fish", "completions", "vmchamp.fish")
 }
 
-// zdotdir is zsh's dir of its config files.
 func zdotdir(home string) string {
 	if v := os.Getenv("ZDOTDIR"); filepath.IsAbs(v) {
 		return filepath.Clean(v)
@@ -159,8 +149,8 @@ func zdotdir(home string) string {
 
 func zshrcPath(home string) string { return filepath.Join(zdotdir(home), ".zshrc") }
 
-// zshKnownDirs are fpath dirs of the user that are common; --uninstall
-// and self uninstall look there too, if zsh does not say (any more).
+// zshKnownDirs are common user fpath dirs; --uninstall and self uninstall
+// also look there in case zsh no longer lists them.
 func zshKnownDirs(home string) []string {
 	return []string{
 		filepath.Join(home, ".zfunc"),
@@ -174,14 +164,13 @@ func zshKnownDirs(home string) []string {
 	}
 }
 
-// below tells whether p lies in dir root (not root itself).
+// below tells whether p lies inside root (not root itself).
 func below(p, root string) bool {
 	rel, err := filepath.Rel(root, p)
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
-// userRoot is the dir of the user's own that dir lies in: the home
-// or ZDOTDIR; "" for none.
+// userRoot is the home or ZDOTDIR that dir lies in; "" for neither.
 func userRoot(dir, home string) string {
 	if below(dir, home) {
 		return home
@@ -192,10 +181,9 @@ func userRoot(dir, home string) string {
 	return ""
 }
 
-// zshInstallDir is the dir of fpath the zsh loader goes into: the first
-// that is the user's (in the home or ZDOTDIR) and writable, and not a
-// cache or a plugin's (in a git checkout, a plugins dir), which another
-// program owns. "" for none.
+// zshInstallDir is the first fpath dir that is the user's (in the home or
+// ZDOTDIR), writable, and not owned by another program (a cache, a git
+// checkout, a plugins dir). "" for none.
 func zshInstallDir(home string, fpath []string) string {
 	cache := xdgDir("XDG_CACHE_HOME", home, ".cache")
 	for _, d := range fpath {
@@ -214,8 +202,6 @@ func zshInstallDir(home string, fpath []string) string {
 	return ""
 }
 
-// inGitCheckout tells whether dir or a dir above it, below root, has a
-// .git.
 func inGitCheckout(dir, root string) bool {
 	for d := dir; below(d, root); d = filepath.Dir(d) {
 		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
@@ -225,7 +211,6 @@ func inGitCheckout(dir, root string) bool {
 	return false
 }
 
-// dirWritable tells whether a file can be made in dir.
 func dirWritable(dir string) bool {
 	f, err := os.CreateTemp(dir, ".vmchamp-probe-*")
 	if err != nil {
@@ -236,7 +221,6 @@ func dirWritable(dir string) bool {
 	return true
 }
 
-// hasLine tells whether text has the line l.
 func hasLine(text, l string) bool {
 	for x := range strings.Lines(text) {
 		if strings.TrimRight(x, "\r\n") == l {
@@ -246,8 +230,7 @@ func hasLine(text, l string) bool {
 	return false
 }
 
-// ownFile reads path: whether it is there and whether it is vmchamp's
-// (has compMarker).
+// ownFile tells whether path exists and is ours (has compMarker).
 func ownFile(path string) (exists, ours bool, err error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -259,9 +242,9 @@ func ownFile(path string) (exists, ours bool, err error) {
 	return true, hasLine(string(b), compMarker), nil
 }
 
-// compItem is a completion --install made: a loader file, or the
-// block in .zshrc (block). manual: a block in a .zshrc that is a link,
-// which vmchamp does not write through: the user removes it.
+// compItem is something --install made: a loader file or the .zshrc
+// block. manual: the block sits in a symlinked .zshrc, which vmchamp does
+// not write through, so the user must remove it.
 type compItem struct {
 	shell  string
 	path   string
@@ -269,7 +252,6 @@ type compItem struct {
 	manual string // the link's target, for a manual block
 }
 
-// describe names it for lists.
 func (c compItem) describe(home string) string {
 	if c.block {
 		return "the vmchamp lines in " + tildeHome(c.path, home)
@@ -277,8 +259,8 @@ func (c compItem) describe(home string) string {
 	return tildeHome(c.path, home)
 }
 
-// remove removes it: the file, or the block (the rest of the .zshrc as
-// it was; the file goes if nothing else is in it).
+// remove deletes the file, or the block from .zshrc (deleting the file if
+// nothing else is left).
 func (c compItem) remove() error {
 	if !c.block {
 		err := os.Remove(c.path)
@@ -308,9 +290,8 @@ func (c compItem) remove() error {
 	return fsutil.WriteFile(c.path, []byte(out), fi.Mode().Perm())
 }
 
-// findCompletions finds what --install made for shell: zsh's loader in
-// the dirs of its fpath (info) and the known ones, and the block in
-// .zshrc.
+// findCompletions finds what --install made for shell: zsh loaders in the
+// fpath (info) and known dirs, and the .zshrc block.
 func findCompletions(home, shell string, info zshInfo) ([]compItem, error) {
 	var items []compItem
 	file := func(p string) error {
@@ -349,8 +330,7 @@ func findCompletions(home, shell string, info zshInfo) ([]compItem, error) {
 	return items, nil
 }
 
-// allCompletions finds what --install made for each shell (self
-// uninstall).
+// allCompletions finds what --install made for every shell (self uninstall).
 func allCompletions(ctx context.Context, home string) []compItem {
 	var all []compItem
 	for _, sh := range compShellOrder {
@@ -364,8 +344,8 @@ func allCompletions(ctx context.Context, home string) []compItem {
 	return all
 }
 
-// writeLoader writes content to path, unless a file not vmchamp's is
-// there: installed, updated (an older loader) or already.
+// writeLoader writes content to path unless a foreign file is there; it
+// returns installed, updated or already.
 func writeLoader(path, content string) (string, error) {
 	exists, ours, err := ownFile(path)
 	if err != nil {
@@ -388,7 +368,6 @@ func writeLoader(path, content string) (string, error) {
 	return "installed", nil
 }
 
-// detectShell is the shell of $SHELL, if completion knows it.
 func detectShell() (string, error) {
 	sh := os.Getenv("SHELL")
 	if _, ok := compShells[filepath.Base(sh)]; ok && sh != "" {
@@ -401,8 +380,7 @@ func detectShell() (string, error) {
 	return "", fmt.Errorf("which shell? $SHELL is %s, not one of %s: name the shell", sh, shells)
 }
 
-// compInstall is completion --install: shell's loader, or for zsh the
-// block in .zshrc.
+// compInstall installs shell's loader, or for zsh possibly the .zshrc block.
 func compInstall(ctx context.Context, w io.Writer, home, shell string) error {
 	var info zshInfo
 	if shell == "zsh" {
@@ -452,8 +430,8 @@ func compInstall(ctx context.Context, w io.Writer, home, shell string) error {
 	return nil
 }
 
-// reportLoader writes shell's loader to path and says so; where: an
-// aside on where that is.
+// reportLoader writes shell's loader to path and reports it; where is an
+// aside on the location.
 func reportLoader(w io.Writer, home, shell, path, where string) error {
 	how, err := writeLoader(path, compLoaders[shell])
 	if err != nil {
@@ -471,9 +449,9 @@ func reportLoader(w io.Writer, home, shell, path, where string) error {
 	return nil
 }
 
-// zshrcInstall adds zshBlock to .zshrc, why: why not as a file in the
-// fpath. A .zshrc that is a link (a dotfiles repo) or not writable it
-// leaves: it prints the lines to add.
+// zshrcInstall adds zshBlock to .zshrc; why says why not an fpath file. A
+// symlinked (dotfiles repo) or unwritable .zshrc is left alone and the
+// lines to add are printed instead.
 func zshrcInstall(w io.Writer, home, why string) error {
 	rc := zshrcPath(home)
 	byHand := func(what string) error {
@@ -523,10 +501,9 @@ func zshrcInstall(w io.Writer, home, why string) error {
 	return nil
 }
 
-// zshrcWithBlock is text with zshBlock at its end, after a blank line;
-// or before its first line after which zsh reads no more (zshStops),
-// then with a blank line after it: line (from 1) and stop, that line.
-// zshrcWithoutBlock undoes it.
+// zshrcWithBlock appends zshBlock after a blank line, or inserts it before
+// the first line after which zsh reads no more (zshStops), reported as
+// line (from 1) and stop. zshrcWithoutBlock undoes it.
 func zshrcWithBlock(text string) (out string, line int, stop string) {
 	off := 0
 	n := 0
@@ -543,10 +520,9 @@ func zshrcWithBlock(text string) (out string, line int, stop string) {
 	return text + "\n" + zshBlock, 0, ""
 }
 
-// zshStops tells whether zsh reads no line of .zshrc after l: a line
-// of the top level (not indented) that is return, exit or exec with a
-// command (exec with redirections only goes on). A condition before it
-// (… && exec tmux) leaves the lines after it to the shells that go on.
+// zshStops tells whether zsh reads no more of .zshrc after l: a top-level
+// (unindented) return, exit, or exec with a command (exec with only
+// redirections continues). A guarded "… && exec tmux" does not count.
 func zshStops(l string) bool {
 	if l == "" || l[0] == ' ' || l[0] == '\t' {
 		return false
@@ -568,8 +544,8 @@ func zshStops(l string) bool {
 	return false
 }
 
-// zshrcWithoutBlock is text without vmchamp's block and the blank line
-// zshrcWithBlock added with it; found: there was one.
+// zshrcWithoutBlock removes vmchamp's block and the blank line added with
+// it; found reports whether there was one.
 func zshrcWithoutBlock(text string) (out string, found bool, err error) {
 	start, off := -1, 0
 	for l := range strings.Lines(text) {
@@ -594,8 +570,7 @@ func zshrcWithoutBlock(text string) (out string, found bool, err error) {
 	return text, false, nil
 }
 
-// compUninstall is completion --uninstall: what --install made for
-// shell.
+// compUninstall removes what --install made for shell.
 func compUninstall(ctx context.Context, w io.Writer, home, shell string) error {
 	var info zshInfo
 	if shell == "zsh" {

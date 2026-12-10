@@ -35,9 +35,9 @@ func engineCmd(backend string, timeout time.Duration, args ...string) (string, e
 	return strings.TrimSpace(out.String()), err
 }
 
-// engineReady tells why backend's engine cannot be used, "" if it can;
-// the first time, it notes the engine for the cleanup, and removes what
-// earlier runs left in it (cleanStaleEngine).
+// engineReady tells why backend's engine cannot be used, "" if it can.
+// On first use it registers the engine for cleanup and removes what
+// earlier runs left in it.
 func engineReady(backend string) string {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return "no docker CLI on PATH"
@@ -55,7 +55,7 @@ func engineReady(backend string) string {
 		live.engines[backend] = true
 		cleanStaleEngine(backend)
 		if freshCache {
-			// An emptied kept cache's images and volumes (runLabel).
+			// Images and volumes of an emptied kept cache (runLabel).
 			removeRunImages(backend, cfg.cache)
 		}
 	}
@@ -82,12 +82,10 @@ func firstLine(s string) string {
 }
 
 // cleanEngine removes what the run made in backend's engine: its
-// containers (their project dirs are in the root) with their anonymous
-// volumes, and the images and volumes vmchamp labeled with the run
-// (engine.TestRunLabel, see environ). Never what was there before the
-// run, nor another run's: an image or volume the run found and used has
-// no label of it. One a container still uses stays (rmi fails). With a
-// kept cache they carry the cache dir instead (runLabel) and stay.
+// containers with their anonymous volumes, and images and volumes labeled
+// with the run (engine.TestRunLabel). Anything found there before, or of
+// another run, has no such label and stays; with a kept cache the label
+// names the cache dir instead, so those stay too.
 func (s *suite) cleanEngine(backend string) {
 	if !s.engines[backend] {
 		return
@@ -96,10 +94,9 @@ func (s *suite) cleanEngine(backend string) {
 	removeRunImages(backend, s.root)
 }
 
-// removeRunImages removes the images and volumes of backend's engine
-// labeled as made by the run of root (engine.TestRunLabel): by tag (an
-// image may have several), the untagged ones by ID; a layer image
-// removed leaves its parent, so a few rounds.
+// removeRunImages removes backend's images and volumes labeled with the
+// run of root: by tag (an image may have several), untagged ones by ID; a
+// few rounds, as removing a layer image leaves its parent.
 func removeRunImages(backend, root string) {
 	filter := "label=" + engine.TestRunLabel + "=" + root
 	for range 4 {
@@ -125,9 +122,8 @@ func removeRunImages(backend, root string) {
 // its root: a machine's project dir, a box's root (hostparts_test.go).
 var runLabels = []string{"vmchamp.project", boxLabel}
 
-// removeContainersUnder removes the vmchamp containers whose project
-// dir lies under prefix, and the boxes of the run of that root, with
-// their anonymous volumes (a machine's podman storage).
+// removeContainersUnder removes vmchamp containers and boxes whose
+// project dir or root lies under prefix, with their anonymous volumes.
 func removeContainersUnder(backend, prefix string) {
 	for _, label := range runLabels {
 		out, _ := listLines(backend, "ps", "-a", "--filter", "label="+label, "--format", `{{.Names}} {{.Label "`+label+`"}}`)
@@ -146,9 +142,8 @@ func staleRoot(root string) bool {
 	return strings.HasPrefix(root, filepath.Join(cfg.dir, "vmchamp-live-")) && !isDir(root)
 }
 
-// cleanStaleEngine removes what earlier runs whose root is gone left in
-// backend's engine: containers, and images and volumes labeled with the
-// run (one killed before its cleanup).
+// cleanStaleEngine removes containers, images and volumes in backend's
+// engine of earlier runs whose root is gone (e.g. killed before cleanup).
 func cleanStaleEngine(backend string) {
 	for _, label := range runLabels {
 		out, _ := listLines(backend, "ps", "-a", "--filter", "label="+label, "--format", `{{.Names}} {{.Label "`+label+`"}}`)

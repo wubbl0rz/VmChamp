@@ -28,16 +28,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
-// The vm backend: a QEMU VM booting the distro's own kernel (plan §5). A
-// machine is its dir in VMMachinesDir (machine.json, root.raw, vmlinuz,
-// initrd, console.log, netd.log); while it runs, its runtime dir
-// (vmRuntimeDir) holds the pids and sockets of qemu, the virtiofsds, and
-// netd (with a NIC) or the vsock device (without, vsock.go). All run
-// detached (own session): the machine outlives the vmchamp that started
-// it. netd is a `vmchamp internal netd` child per boot, not in this process for
-// that reason; it ends when qemu disconnects. The vsock device is a
-// `vmchamp internal vsockd` that runs vhost-device-vsock until qemu ends. Stop
-// ends them too.
+// The vm backend: a QEMU VM booting the distro's own kernel. A machine is its
+// dir in VMMachinesDir; while it runs, its runtime dir holds the pids and
+// sockets of qemu, the virtiofsds, and netd (with a NIC) or vsockd (without).
+// All run detached in their own session so the machine outlives the vmchamp
+// that started it; netd is a child process per boot for the same reason.
 
 // VMBackend is the backend of vm machines.
 type VMBackend struct{}
@@ -54,13 +49,11 @@ const (
 	vmNetdCtl     = "netd.sock" // netd's control socket (netd.ServeControl)
 )
 
-// vmCmdlineBase is the kernel command line of every vm boot, before the
-// vmchamp.* parameters.
+// vmCmdlineBase is every vm boot's kernel command line before the vmchamp.* parameters.
 const vmCmdlineBase = "root=/dev/vda rw console=ttyS0 quiet net.ifnames=0 systemd.ssh_auto=0"
 
-// vmMachineCmdline is vmCmdlineBase of a machine's (and a vm layer's)
-// boot: its root mounted with plan.VMRootFlags. Every boot reads it, a
-// machine made before gets it at its next start.
+// vmMachineCmdline adds plan.VMRootFlags; it is read at every boot, so older
+// machines pick it up at their next start.
 const vmMachineCmdline = vmCmdlineBase + " rootflags=" + plan.VMRootFlags
 
 // vmRootSerial is the root disk's virtio serial.
@@ -72,11 +65,10 @@ const vmLoginTimeout = 120 * time.Second
 // vmStopTimeout is how long Stop waits for the guest to power off.
 const vmStopTimeout = 60 * time.Second
 
-// vmFailedBootStop is how long a boot that failed waits for its guest
-// to power off before qemu quits (vmStopFailedBoot).
+// vmFailedBootStop is how long a failed boot's guest gets to power off.
 const vmFailedBootStop = 10 * time.Second
 
-// vmDefaultDiskGiB is the disk of UpOptions.DiskGiB 0.
+// vmDefaultDiskGiB is used when UpOptions.DiskGiB is 0.
 const vmDefaultDiskGiB = 100
 
 // vmState is a machine's machine.json.
@@ -96,26 +88,72 @@ type vmState struct {
 	SSHPort  int               `json:"ssh_port,omitempty"` // netd's forward to its port 22
 	DenyLog  string            `json:"deny_log,omitempty"` // netd's refusals
 	Rules    string            `json:"rules,omitempty"`    // netd's rules in network filtered
-	// Subnet is the guest network netd gives it (netd.Network), chosen
-	// at each boot with a NIC: kept while it clashes with none of the
-	// host's networks (guestNetwork).
+	// Subnet is netd's guest network, kept across boots unless it clashes with a
+	// host network (guestNetwork).
 	Subnet string `json:"subnet,omitempty"`
-	// noFlush: its root disk ignores the guest's flushes (VMDisk.NoFlush),
-	// for this boot only: a layer's VM (BuildVMLayer).
+	// noFlush makes the root disk ignore flushes for this boot only (a layer's VM, BuildVMLayer).
 	noFlush bool
 }
 
 // vmMount is a host dir mounted in the guest by virtiofs.
 type vmMount struct {
-	Host  string `json:"host"`
-	Guest string `json:"guest"`
+	Host     string `json:"host"`
+	Guest    string `json:"guest"`
+	ReadOnly bool   `json:"ro,omitempty"` // virtiofsd refuses writes
+	// Extra: of the setting mounts (UpOptions.Mounts), which a resize
+	// replaces (Sizes.Mounts).
+	Extra bool `json:"extra,omitempty"`
+}
+
+// volume is m as checkVolumes takes it: host:guest[:ro].
+func (m vmMount) volume() string {
+	v := m.Host + ":" + m.Guest
+	if m.ReadOnly {
+		v += ":ro"
+	}
+	return v
+}
+
+// parseVMMount reads a volume host:guest[:ro] of the vm name.
+func parseVMMount(name, v string) (vmMount, error) {
+	host, guest, ok := strings.Cut(v, ":")
+	ro := false
+	if g, found := strings.CutSuffix(guest, ":ro"); found {
+		guest, ro = g, true
+	}
+	if !ok || !filepath.IsAbs(host) || !strings.HasPrefix(guest, "/") || strings.ContainsAny(guest, ":, ") {
+		return vmMount{}, fmt.Errorf("vm %s: volume %q: want /host:/guest[:ro]", name, v)
+	}
+	if guest == plan.GuestBinDir || strings.HasPrefix(guest, plan.GuestBinDir+"/") {
+		return vmMount{}, fmt.Errorf("vm %s: volume %q: %s is vmchamp's", name, v, plan.GuestBinDir)
+	}
+	return vmMount{Host: host, Guest: guest, ReadOnly: ro}, nil
+}
+
+// setExtraMounts replaces s's mounts of the setting (Extra) by vols.
+func (s *vmState) setExtraMounts(vols []string) error {
+	var ms []vmMount
+	for _, m := range s.Mounts {
+		if !m.Extra {
+			ms = append(ms, m)
+		}
+	}
+	for _, v := range vols {
+		m, err := parseVMMount(s.Name, v)
+		if err != nil {
+			return err
+		}
+		m.Extra = true
+		ms = append(ms, m)
+	}
+	s.Mounts = ms
+	return nil
 }
 
 // nic tells whether the machine has a network card (netd).
 func (s *vmState) nic() bool { return !IsolatedNetwork(s.Network) }
 
-// net is the guest network of s, the zero Network if it has none (no
-// NIC, never booted with one).
+// net is s's guest network, zero without a NIC or before its first boot with one.
 func (s *vmState) net() netd.Network {
 	if !s.nic() {
 		return netd.Network{}
@@ -145,7 +183,7 @@ func vmDir(name string) (string, error) {
 	return filepath.Join(dir, name), nil
 }
 
-// loadVMState reads dir's state; a dir without one is nil.
+// loadVMState returns nil for a dir without state.
 func loadVMState(dir string) (*vmState, error) {
 	b, err := os.ReadFile(filepath.Join(dir, vmStateFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -161,7 +199,6 @@ func loadVMState(dir string) (*vmState, error) {
 	return &s, nil
 }
 
-// save writes s to dir, atomically.
 func (s *vmState) save(dir string) error {
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -170,9 +207,7 @@ func (s *vmState) save(dir string) error {
 	return fsutil.WriteFile(filepath.Join(dir, vmStateFile), append(b, '\n'), 0o600)
 }
 
-// vmRunState is the state of the machine with runtime dir run: running
-// (qemu runs and QMP says so, or does not answer), stopped, or what QMP
-// says else (paused, …).
+// vmRunState is "stopped", "running" (also when QMP does not answer), or QMP's status (paused, …).
 func vmRunState(ctx context.Context, run string) string {
 	if _, ok := vmAlive(run); !ok {
 		return "stopped"
@@ -200,7 +235,7 @@ func (s *vmState) machine(state string) Machine {
 	return m
 }
 
-// vmMachine reads the machine name, nil if there is none.
+// vmMachine returns nil if there is no machine name.
 func vmMachine(ctx context.Context, name string) (*Machine, *vmState, error) {
 	dir, err := vmDir(name)
 	if err != nil {
@@ -219,8 +254,7 @@ func vmMachine(ctx context.Context, name string) (*Machine, *vmState, error) {
 	return &m, s, nil
 }
 
-// VMMachines are the vm machines. One whose state cannot be read is left
-// out; no dir yet is none.
+// VMMachines skips machines whose state cannot be read.
 func VMMachines(ctx context.Context) ([]Machine, error) {
 	dir, err := VMMachinesDir()
 	if err != nil {
@@ -272,22 +306,21 @@ func newVMState(o UpOptions) (*vmState, error) {
 		s.DiskGiB = vmDefaultDiskGiB
 	}
 	for _, v := range o.Volumes {
-		host, guest, ok := strings.Cut(v, ":")
-		if !ok || !filepath.IsAbs(host) || !strings.HasPrefix(guest, "/") || strings.ContainsAny(guest, ":, ") {
-			return nil, fmt.Errorf("vm %s: volume %q: want /host:/guest", o.Name, v)
+		m, err := parseVMMount(o.Name, v)
+		if err != nil {
+			return nil, err
 		}
-		if guest == plan.GuestBinDir || strings.HasPrefix(guest, plan.GuestBinDir+"/") {
-			return nil, fmt.Errorf("vm %s: volume %q: %s is vmchamp's", o.Name, v, plan.GuestBinDir)
-		}
-		s.Mounts = append(s.Mounts, vmMount{Host: host, Guest: guest})
+		s.Mounts = append(s.Mounts, m)
+	}
+	if err := s.setExtraMounts(o.Mounts); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
 
-// Up copies o.Disk into a new machine dir, records the machine and boots
-// it; it returns once a login works. A machine that does not
-// boot stays, stopped; one whose first boot ctx ended (Ctrl+C) is
-// removed: it was never made, and the next start makes it anew.
+// Up copies o.Disk into a new machine dir and boots it, returning once a login
+// works. A failed boot keeps the machine, stopped; one interrupted by ctx
+// (Ctrl+C) on its first boot is removed so the next start makes it anew.
 func (VMBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error {
 	s, err := newVMState(o)
 	if err != nil {
@@ -331,8 +364,8 @@ func (VMBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error {
 	return nil
 }
 
-// removeUnbooted removes the machine dir dir of the machine name whose
-// first boot was stopped, unless its qemu still runs.
+// removeUnbooted removes the dir of a machine whose first boot was
+// interrupted, unless its qemu still runs.
 func removeUnbooted(dir, name string) {
 	run, err := vmRuntimeDir(name)
 	if err != nil {
@@ -344,8 +377,7 @@ func removeUnbooted(dir, name string) {
 	os.RemoveAll(dir)
 }
 
-// Boot starts the stopped machine m on a fresh ssh port (with a NIC) or
-// with its vsock device (without).
+// Boot starts the stopped machine m.
 func (VMBackend) Boot(ctx context.Context, log io.Writer, m *Machine) error {
 	dir, err := vmDir(m.Name)
 	if err != nil {
@@ -361,10 +393,9 @@ func (VMBackend) Boot(ctx context.Context, log io.Writer, m *Machine) error {
 	return vmBoot(ctx, dir, s)
 }
 
-// vmBoot boots the machine of state s in dir: netd (with a NIC) with
-// its ssh forward on a fresh port, the virtiofsds, the vsock device
-// (without), qemu; then waits for a login. A boot that fails stops what
-// it started.
+// vmBoot starts netd (with a NIC; ssh forward on a fresh port), the
+// virtiofsds, vsockd (without a NIC) and qemu, then waits for a login. On
+// failure it stops what it started.
 func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	if err := NetworkOK(BackendVM, s.Network); err != nil {
 		return err
@@ -379,7 +410,7 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	killHelpers(run)
 	var vols []string
 	for _, m := range s.Mounts {
-		vols = append(vols, m.Host)
+		vols = append(vols, m.volume())
 	}
 	if err := checkVolumes(vols); err != nil {
 		return fmt.Errorf("vm %s: %w", s.Name, err)
@@ -446,11 +477,9 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	return nil
 }
 
-// vmStopFailedBoot stops what a boot in the runtime dir run started,
-// after the boot (or a throwaway VM's work after it) failed. Its guest gets vmFailedBootStop to power off; but not after
-// ctx ended (Ctrl+C): qemu quits at once, without the power button a
-// guest in its boot does not answer anyway, so that vmchamp does not
-// hang for seconds after a Ctrl+C.
+// vmStopFailedBoot stops what a failed boot (or a throwaway VM's failed work)
+// started. After Ctrl+C qemu quits at once: a guest mid-boot ignores the
+// power button anyway, and vmchamp should not hang.
 func vmStopFailedBoot(ctx context.Context, run string) {
 	timeout := vmFailedBootStop
 	if ctx.Err() != nil {
@@ -459,9 +488,8 @@ func vmStopFailedBoot(ctx context.Context, run string) {
 	vmStop(context.Background(), run, timeout)
 }
 
-// vmSpecOf is the boot of s, in machine dir dir and runtime dir run, the
-// public keys of the user (pub) and root (rootPub) on the command line; guestBin ("" none) is the dir of
-// the guest binary (ensureGuestBin), shared read-only, mounted first.
+// vmSpecOf is the boot of s, with the user's and root's public keys on the
+// command line; guestBin ("" none) is shared read-only and mounted first.
 func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, error) {
 	kv := map[string]string{
 		plan.CmdlineKey:     base64.StdEncoding.EncodeToString([]byte(strings.TrimSpace(pub))),
@@ -476,8 +504,7 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 	spec := VMSpec{
 		Name: s.Name, CPUs: s.CPUs, MemMiB: s.MemMiB, Nested: s.Nested,
 		Kernel: filepath.Join(dir, vmKernelFile), Initrd: filepath.Join(dir, vmInitrdFile),
-		// The ssh host key vmchamp pins (writeHostKeyDisk), for
-		// vmchamp-boot.
+		// The ssh host key vmchamp pins (writeHostKeyDisk), for vmchamp-boot.
 		Disks:      []VMDisk{root, hostKeyDisk(run)},
 		RuntimeDir: run,
 		ConsoleLog: filepath.Join(dir, vmConsoleFile),
@@ -494,7 +521,7 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 	}
 	for i, m := range s.Mounts {
 		tag := "vol" + strconv.Itoa(i)
-		spec.Shares = append(spec.Shares, VMShare{Tag: tag, Dir: m.Host, Pin: true})
+		spec.Shares = append(spec.Shares, VMShare{Tag: tag, Dir: m.Host, Pin: true, ReadOnly: m.ReadOnly})
 		mounts = append(mounts, tag+":"+m.Guest)
 	}
 	if len(mounts) > 0 {
@@ -513,18 +540,15 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 	return spec, nil
 }
 
-// netdArgs is the `vmchamp internal netd` argv (without the binary) of s: its
-// network, its mode's policy, the rules s.Rules (filtered's, now or
-// after a switch), the ssh forward, the
-// log in dir, the refusals to s.DenyLog.
+// netdArgs is s's netd argv without the binary.
 func netdArgs(s *vmState, dir, run string) []string {
 	w := s.net().Or()
 	args := []string{"internal", "netd",
 		"--socket", filepath.Join(run, vmNetSock),
 		"--network", w.String(),
 		"--mode", netdMode(s.Network),
-		// The socket vmBoot bound, fd 3: no port number that someone
-		// else could take before netd binds it (audit VM-F3).
+		// The socket vmBoot bound, as fd 3: no port someone else could take
+		// before netd binds it (audit VM-F3).
 		"--forward-fd", "3@" + netd.Forward{Local: "127.0.0.1:" + strconv.Itoa(s.SSHPort), Guest: netip.AddrPortFrom(w.Guest(), 22)}.String(),
 		"--log", filepath.Join(dir, vmNetdLog),
 		"--control", filepath.Join(run, vmNetdCtl),
@@ -533,24 +557,21 @@ func netdArgs(s *vmState, dir, run string) []string {
 		args = append(args, "--deny-log", s.DenyLog)
 	}
 	if s.Rules != "" {
-		// Also in another mode: for a switch to filtered (SwitchNetwork).
+		// Also in other modes, for a later switch to filtered.
 		args = append(args, "--rules", s.Rules)
 	}
 	return args
 }
 
-// helperExe is the binary that serves `netd` and `consoled`: this one; a
-// var for tests.
+// helperExe is the binary serving `netd` and `consoled`; a var for tests.
 var helperExe = os.Executable
 
-// startNetd starts a detached `vmchamp internal netd` (args) with its pidfile in
-// run, and waits for its socket. Its own output goes to its log.
+// startNetd starts a detached netd with its pidfile in run and waits for its socket.
 func startNetd(ctx context.Context, run string, args []string) error {
 	return startNetdSock(ctx, run, args, filepath.Join(run, vmNetSock), nil)
 }
 
-// startNetdSock is startNetd, waiting for the socket sock; netd inherits
-// files as fd 3 on (its --forward-fd sockets).
+// startNetdSock passes files to netd as fd 3 on (its --forward-fd sockets).
 func startNetdSock(ctx context.Context, run string, args []string, sock string, files []*os.File) error {
 	exe, err := helperExe()
 	if err != nil {
@@ -584,9 +605,8 @@ func startNetdSock(ctx context.Context, run string, args []string, sock string, 
 	return nil
 }
 
-// waitLogin waits up to timeout for a login on t (SSHWaitLogin), ending
-// early when qemu (pid) exits; an error has the end of qemu's stderr (in
-// run) or of the console.
+// waitLogin waits for a login on t, ending early if qemu (pid) exits; errors
+// carry the end of qemu's stderr or of the console log.
 func waitLogin(ctx context.Context, name string, pid int, t *SSHTarget, timeout time.Duration, run, console string) error {
 	bootCtx, booted := context.WithCancel(ctx)
 	defer booted()
@@ -612,9 +632,8 @@ func waitLogin(ctx context.Context, name string, pid int, t *SSHTarget, timeout 
 	return fmt.Errorf("%s: %w%s", name, err, logTail(console))
 }
 
-// vmTarget is the sshd of s as root, with the root key key (RootKey):
-// netd's forward, or vsock. vmchamp never needs the user's sudo, which
-// a machine without it (setting sudo no) has not.
+// vmTarget is s's sshd as root with RootKey, via netd's forward or vsock:
+// vmchamp never relies on the user's sudo, which a machine may lack.
 func vmTarget(s *vmState, key string) *SSHTarget {
 	t := &SSHTarget{User: "root", KeyFile: key, HostKey: s.Labels[HostKeyLabel], Name: s.Name}
 	if port := s.SSHPort; port != 0 {
@@ -629,8 +648,7 @@ func vmTarget(s *vmState, key string) *SSHTarget {
 	return t
 }
 
-// dialVMVsock connects to port 22 of the machine name over its vsock
-// device.
+// dialVMVsock connects to the machine's port 22 over its vsock device.
 func dialVMVsock(ctx context.Context, name string) (net.Conn, error) {
 	run, err := vmRuntimeDirRead(name)
 	if err != nil {
@@ -659,14 +677,13 @@ func (b VMBackend) Down(ctx context.Context, log io.Writer, name string) error {
 	return os.RemoveAll(dir)
 }
 
-// vmTargets are the ssh clients of Exec, by machine, reused while they
-// last.
+// vmTargets caches Exec's ssh clients per machine.
 var vmTargets = struct {
 	sync.Mutex
 	m map[string]*SSHTarget
 }{m: map[string]*SSHTarget{}}
 
-// targetOf is Exec's client of s, made anew when its route changed.
+// targetOf returns Exec's client of s, made anew when its route changed.
 func targetOf(s *vmState) (*SSHTarget, error) {
 	dir, err := project.KeysDir()
 	if err != nil {
@@ -701,8 +718,7 @@ func forgetTarget(name string) {
 	}
 }
 
-// Exec runs o over ssh, logged in as root with the root key (vmTarget):
-// as root, or as o.User through runuser.
+// Exec runs o over ssh as root with the root key, or as o.User via runuser.
 func (VMBackend) Exec(ctx context.Context, log io.Writer, name string, o ExecOptions) error {
 	m, s, err := vmMachine(ctx, name)
 	if err != nil {
@@ -715,8 +731,7 @@ func (VMBackend) Exec(ctx context.Context, log io.Writer, name string, o ExecOpt
 		return fmt.Errorf("vm %s: not running (%s)", name, m.State)
 	}
 	if m.VsockDown {
-		// Not started again here: Exec also serves status's probes, which
-		// change nothing. start does (RestartVsockd).
+		// Not restarted here: Exec also serves status's probes, which change nothing.
 		return fmt.Errorf("vm %s: its vsock device (%s) does not run: vmchamp start starts it again", name, vsockdName)
 	}
 	t, err := targetOf(s)
@@ -730,16 +745,14 @@ func (VMBackend) Exec(ctx context.Context, log io.Writer, name string, o ExecOpt
 	return err
 }
 
-// vmStatsSample is how long Stats measures CPU time: /proc counts it in
-// clock ticks (10 ms), so a quarter of a second is 2 % of a 2-CPU
-// machine; status and ls wait for it.
+// vmStatsSample: /proc counts CPU in 10 ms ticks, so 250 ms resolves 2 % of
+// a 2-CPU machine; status and ls wait for it.
 const vmStatsSample = 250 * time.Millisecond
 
 // clockTicks is the kernel's USER_HZ, which /proc/<pid>/stat counts in.
 const clockTicks = 100
 
-// Stats is the host's view of each machine's qemu: its CPU time over
-// vmStatsSample, of the machine's CPUs, and its resident memory.
+// Stats is each machine's qemu CPU use over vmStatsSample (relative to its CPUs) and RSS.
 func (VMBackend) Stats(ctx context.Context, names []string) map[string]Usage {
 	out := map[string]Usage{}
 	var mu sync.Mutex
@@ -791,7 +804,7 @@ func (VMBackend) Stats(ctx context.Context, names []string) map[string]Usage {
 	return out
 }
 
-// procCPU is pid's user and system time in clock ticks, and when.
+// procCPU is pid's utime+stime in clock ticks and when it was read.
 func procCPU(pid int) (time.Time, uint64, error) {
 	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	now := time.Now()
@@ -804,7 +817,7 @@ func procCPU(pid int) (time.Time, uint64, error) {
 
 // parseProcCPU is utime+stime of a /proc/<pid>/stat line.
 func parseProcCPU(s string) (uint64, error) {
-	// The comm, in parens, may hold spaces: the fields after its ")".
+	// comm may hold spaces, so take the fields after its ")".
 	i := strings.LastIndexByte(s, ')')
 	if i < 0 {
 		return 0, errors.New("bad /proc stat")
@@ -843,9 +856,8 @@ func parseRSS(r io.Reader) (int64, error) {
 	return 0, errors.New("no VmRSS")
 }
 
-// Resize sets the sizes of s that are set on the stopped machine name and
-// merges labels, from its next boot; a larger disk grows root.raw now
-// (vmchamp-growfs grows the fs at boot).
+// Resize applies sz and labels to the stopped machine from its next boot; a
+// larger disk grows the image now and vmchamp-growfs grows the fs at boot.
 func (VMBackend) Resize(ctx context.Context, log io.Writer, name string, sz Sizes, labels map[string]string) error {
 	m, s, err := vmMachine(ctx, name)
 	if err != nil {
@@ -864,37 +876,26 @@ func (VMBackend) Resize(ctx context.Context, log io.Writer, name string, sz Size
 	return resizeVMState(dir, s, sz, labels)
 }
 
-// vmNetworkOK is NetworkOK of a vm, for tests.
+// vmNetworkOK is a var for tests.
 var vmNetworkOK = func(network string) error { return NetworkOK(BackendVM, network) }
 
-// machineRoot is the root disk of the machine in dir: its qcow2 overlay
-// (CopyVMDisk), or the raw disk of a machine of an older vmchamp (which
-// start offers to replace: MachineRev).
+// machineRoot is the machine's qcow2 overlay (CopyVMDisk).
 func machineRoot(dir string) VMDisk {
-	d := VMDisk{Path: filepath.Join(dir, vmOverlayFile), Format: FormatQcow2, Serial: vmRootSerial}
-	if !exists(d.Path) && exists(filepath.Join(dir, vmRootFile)) {
-		d.Path, d.Format = filepath.Join(dir, vmRootFile), FormatRaw
-	}
-	return d
+	return VMDisk{Path: filepath.Join(dir, vmOverlayFile), Format: FormatQcow2, Serial: vmRootSerial}
 }
 
-// setDiskSize gives the disk d the virtual size size: a raw file's
-// length, a qcow2 image's header (growQcow2; shrink only right after it
-// grew, nothing written since).
+// setDiskSize sets d's virtual size; qcow2 shrinks only right after a grow
+// with nothing written since.
 func setDiskSize(d VMDisk, size int64, shrink bool) error {
-	if d.Format != FormatQcow2 {
-		return os.Truncate(d.Path, size)
-	}
 	if shrink {
 		return qcow2SetSize(d.Path, size)
 	}
 	return growQcow2(d.Path, size)
 }
 
-// resizeVMState applies sz and labels to s in dir. It checks all first:
-// a disk only grows, also past its size if that is larger than s says
-// (an earlier resize grew it, then failed); if saving s fails, the disk
-// goes back to its size (the machine is stopped, its fs did not grow).
+// resizeVMState checks everything first. A disk only grows (also past s's
+// size if an earlier failed resize grew it); if saving fails the disk goes
+// back, which is safe as the machine is stopped and its fs not yet grown.
 func resizeVMState(dir string, s *vmState, sz Sizes, labels map[string]string) error {
 	if sz.Network != "" {
 		if err := vmNetworkOK(sz.Network); err != nil {
@@ -934,6 +935,14 @@ func resizeVMState(dir string, s *vmState, sz Sizes, labels map[string]string) e
 	if sz.Network != "" {
 		s.Network = sz.Network
 	}
+	if sz.Mounts != nil {
+		if err := s.setExtraMounts(*sz.Mounts); err != nil {
+			if grownFrom >= 0 {
+				setDiskSize(root, grownFrom, true)
+			}
+			return err
+		}
+	}
 	if s.Labels == nil {
 		s.Labels = map[string]string{}
 	}
@@ -949,9 +958,8 @@ func resizeVMState(dir string, s *vmState, sz Sizes, labels map[string]string) e
 	return nil
 }
 
-// RootKey is the host user's root key pair (project.KeysDir,
-// runcfg.EnsureRootKey), made on first use: ssh NAME.root logs in with
-// it, and so does vmchamp itself into a vm (vmTarget).
+// RootKey is the host user's root key pair, made on first use: used by ssh
+// root.NAME.vmchamp and by vmchamp itself (vmTarget).
 func RootKey() (priv, pub string, err error) {
 	dir, err := project.KeysDir()
 	if err != nil {
@@ -960,7 +968,7 @@ func RootKey() (priv, pub string, err error) {
 	return runcfg.EnsureRootKey(dir)
 }
 
-// netdControl of a vm: its runtime dir's, unless it is on vsock.
+// netdControl of a vm is in its runtime dir, unless it is on vsock.
 func (VMBackend) netdControl(_ context.Context, m *Machine) (string, error) {
 	if m.Vsock {
 		return "", nil
@@ -972,7 +980,7 @@ func (VMBackend) netdControl(_ context.Context, m *Machine) (string, error) {
 	return filepath.Join(run, vmNetdCtl), nil
 }
 
-// recordNetwork of a vm: its state, its next boot's.
+// recordNetwork of a vm saves the mode for its next boot.
 func (VMBackend) recordNetwork(ctx context.Context, m *Machine, mode string) error {
 	_, s, err := vmMachine(ctx, m.Name)
 	if err != nil {
@@ -993,14 +1001,13 @@ func (VMBackend) recordNetwork(ctx context.Context, m *Machine, mode string) err
 	return s.save(dir)
 }
 
-// Machines: VMMachines.
+// Machines lists VMMachines.
 func (VMBackend) Machines(ctx context.Context) ([]Machine, error) { return VMMachines(ctx) }
 
-// Preflight is start's and setup's check, before a build: VirtiofsdReady.
+// Preflight checks VirtiofsdReady before a build.
 func (VMBackend) Preflight(ctx context.Context) error { return VirtiofsdReady(ctx) }
 
-// paths of a vm machine: its machine dir and console, base disk,
-// runtime dir and guest binary dir.
+// paths of a vm machine.
 func (VMBackend) paths(m *Machine, _ string) MachinePaths {
 	var p MachinePaths
 	dir, err := vmDir(m.Name)

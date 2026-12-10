@@ -13,9 +13,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// git runs git in the project dir as the user would: ssh to the machine
-// through its ssh config entry (ssh reads the passwd home's config, not
-// $HOME's, so the Include vmchamp put there is not seen).
+// git runs git in the project dir with ssh pointed at the machine's ssh
+// config: ssh reads the passwd home's config, not $HOME's, so vmchamp's
+// Include there is not seen.
 func (m *machine) git(t testing.TB, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", m.dir}, args...)...)
@@ -27,10 +27,9 @@ func (m *machine) git(t testing.TB, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// cloneStory: a cloned project's machine gets the current branch, its
-// /work is not the project dir, pull brings its branches and what is
-// not committed (wip) back, git push gives it the host's; rm pulls
-// first.
+// cloneStory: a cloned project's machine gets the current branch in its
+// own /work; pull brings its branches and uncommitted work (wip) back, git
+// push reaches it, and rm pulls first.
 func cloneStory(t *testing.T, backend string, d *plan.Distro, deadline time.Time) {
 	m := newMachine(t, machineOpts{backend: backend, distro: d, role: "clone", clone: true})
 	m.git(t, "init", "-q")

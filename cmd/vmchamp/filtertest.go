@@ -1,8 +1,7 @@
 package main
 
-// vmchamp filter test <target>: which rule of the project's decides a
-// connection, and why (egress.Rules.Explain). It reads the rules file
-// and the groups only: no machine needs to run.
+// vmchamp filter test <target>: which rule decides a connection and why
+// (egress.Rules.Explain). Needs no running machine.
 
 import (
 	"context"
@@ -20,25 +19,24 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// filterTestCmd is filter test [name | dir] <target> [--udp]. It exits
-// 1 if every answer it shows is denied, 2 if it cannot read what it
-// needs (the arguments, the project, the rules).
+// filterTestCmd exits 1 if every answer shown is denied, 2 if it cannot
+// read its arguments, the project or the rules.
 func filterTestCmd(ctx context.Context, pos []string, o filterOpts) error {
-	tgt := ""
 	switch len(pos) {
 	case 0:
 		commandError("filter", "test what? As in: vmchamp filter test https://pypi.org, github.com:22, 10.0.0.5:5432")
 	case 1:
 	case 2:
-		tgt, pos = pos[0], pos[1:]
+		oldMachineArg(ctx, "filter test", pos[0], pos[1:])
+		fallthrough
 	default:
-		commandError("filter", "unexpected arguments %q", pos[2:])
+		commandError("filter", "unexpected arguments %q", pos[1:])
 	}
 	q, err := testQuery(pos[0], *o.udp)
 	if err != nil {
 		commandError("filter", "%v", err)
 	}
-	p, err := target(ctx, tgt)
+	p, err := target(ctx, *o.machine)
 	if err != nil {
 		ui.Error(os.Stderr, err)
 		os.Exit(2)
@@ -54,11 +52,9 @@ func filterTestCmd(ctx context.Context, pos []string, o filterOpts) error {
 	return nil
 }
 
-// testQuery reads the target of filter test: a URL (https://x/… is tcp
-// to x:443 carrying x as its TLS server name, http:// as its HTTP
-// Host), name:port (443 TLS, 80 HTTP, else no name: ssh, a database),
-// a name (443, TLS), address:port; host is the host (@host). udp: a udp
-// flow, which carries no name, to the port given.
+// testQuery parses filter test's target: a URL (carrying the name as TLS
+// SNI or HTTP Host), name:port (443 TLS, 80 HTTP, else no name), a bare
+// name (443, TLS), address:port, or host (@host). A udp flow carries no name.
 func testQuery(s string, udp bool) (egress.Query, error) {
 	q := egress.Query{Proto: "tcp"}
 	if udp {
@@ -119,8 +115,7 @@ func testQuery(s string, udp bool) (egress.Query, error) {
 	return q, nil
 }
 
-// queryWords is q in words: "tcp to pypi.org:443, carrying its TLS
-// server name".
+// queryWords is q in words: "tcp to pypi.org:443, carrying its TLS server name".
 func queryWords(q egress.Query) string {
 	to := q.Name
 	switch {
@@ -146,12 +141,11 @@ func queryWords(q egress.Query) string {
 	return s
 }
 
-// filterTest is filter test: which rule decides q (arg as given), the
-// group entry that took it, the excludes that kept rules above from
-// taking it, and if none allows it, the rule that would. A name on a
-// port but 443 and 80 (name:port) may carry its name or not: if that
-// changes the answer, it gives each (as HTTPS, as HTTP, without a name).
-// allowed: any answer it gives allows it.
+// filterTest shows the rule deciding q, the group entry that matched, the
+// excludes that skipped earlier rules, and if denied, a rule that would
+// allow it. On ports other than 443 and 80 the flow may or may not carry
+// its name; if that changes the answer, each variant is shown. allowed:
+// any answer allows it.
 func filterTest(ctx context.Context, p *project.Project, w io.Writer, arg string, q egress.Query) (allowed bool, err error) {
 	_, _, rs, errs, err := projectRules(p)
 	if err != nil {
@@ -189,9 +183,8 @@ func filterTest(ctx context.Context, p *project.Project, w io.Writer, arg string
 	return allowed, nil
 }
 
-// testAnswers is rs's answer for q, and the other queries whose answer
-// differs from it: a name on a port but 443 and 80 may carry its name
-// or not. allowed: any of them allows it.
+// testAnswers is rs's answer for q plus the name-carrying variants that
+// answer differently. allowed: any of them allows it.
 func testAnswers(rs *egress.Rules, q egress.Query, lan []netip.Prefix) (e egress.Explanation, alts []egress.Query, allowed bool) {
 	e = rs.Explain(q, lan)
 	allowed = e.Allowed
@@ -208,7 +201,6 @@ func testAnswers(rs *egress.Rules, q egress.Query, lan []netip.Prefix) (e egress
 	return e, alts, allowed
 }
 
-// ruleRef is r's name ("3", "t1"), "" for nil.
 func ruleRef(r *egress.Rule) string {
 	if r == nil {
 		return ""
@@ -216,7 +208,6 @@ func ruleRef(r *egress.Rule) string {
 	return r.Ref()
 }
 
-// carriesWords is what the tcp flow q carries, for an answer of each.
 func carriesWords(q egress.Query) string {
 	switch q.Carries {
 	case egress.WhatTLS:
@@ -227,9 +218,7 @@ func carriesWords(q egress.Query) string {
 	return "without a name (ssh, a database …)"
 }
 
-// writeAnswer writes e, the answer of rs for q: the excludes that kept
-// rules from it, the rule that decides, and if none allows it, the rule
-// that would; each line indented by in (the first by in less two).
+// writeAnswer writes e indented by in (the first line by two less).
 func writeAnswer(w io.Writer, rs *egress.Rules, q egress.Query, e egress.Explanation, in string) {
 	head := in[2:]
 	for _, x := range e.Excluded {
@@ -273,8 +262,7 @@ func writeAnswer(w io.Writer, rs *egress.Rules, q egress.Query, e egress.Explana
 	}
 }
 
-// afterTimed is what rs's file rules alone say of q: what decides once
-// the timed rules end.
+// afterTimed is what decides q once the timed rules end.
 func afterTimed(rs *egress.Rules, q egress.Query) string {
 	file, _ := rs.WithTimed(nil, timedNow())
 	e := file.Explain(q, netd.HostNetworks())
@@ -287,8 +275,7 @@ func afterTimed(rs *egress.Rules, q egress.Query) string {
 	return fmt.Sprintf("denied by rule %d (%s)", e.Rule.Num, e.Rule.Text)
 }
 
-// entryWords is how the group entry took a flow for rule r: "@pypi's
-// entry files.pythonhosted.org".
+// entryWords reads like "@pypi's entry files.pythonhosted.org".
 func entryWords(r egress.Rule, entry string) string {
 	if strings.HasPrefix(r.Target, "@") {
 		return r.Target + "'s entry " + entry
@@ -296,7 +283,6 @@ func entryWords(r egress.Rule, entry string) string {
 	return entry
 }
 
-// testSuggestion is the rule that would allow q.
 func testSuggestion(q egress.Query) string {
 	addr := ""
 	if q.Addr.IsLoopback() {
@@ -313,12 +299,11 @@ func testSuggestion(q egress.Query) string {
 	if q.Name != "" && q.Port != 443 && q.Port != 80 || q.Name == "" {
 		return egress.Suggest(q.Proto, q.Name, addr, q.Port)
 	}
-	// A name on 443 or 80 carrying none: by its addresses.
+	// A name on 443 or 80 carrying none: allow by its addresses.
 	return fmt.Sprintf("allow ip/%s %s:%d", q.Proto, q.Name, q.Port)
 }
 
-// portOf is how a suggestion writes port: its shipped group if it has
-// one of its own.
+// portOf writes port as its shipped group if it has one.
 func portOf(port int) string {
 	if g, ok := map[int]string{22: "@ssh", 53: "@dns", 80: "@http", 443: "@https"}[port]; ok {
 		return g
@@ -326,9 +311,8 @@ func portOf(port int) string {
 	return strconv.Itoa(port)
 }
 
-// groupSuggestion is a group of rs that takes the name (not @distro if
-// another does) and rule (a suggestion for name) with that group as
-// its target, if rs takes it so; "" if none.
+// groupSuggestion is a group of rs containing name (preferring others
+// over @distro) and rule rewritten to target it; "" if none.
 func groupSuggestion(rs *egress.Rules, name, rule string) (group, alt string) {
 	f := strings.Fields(rule)
 	if name == "" || len(f) != 3 {

@@ -14,15 +14,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// removeSettings: a project, a scratch machine too, loses its settings
-// and network rules.
+// removeSettings removes settings and network rules, also a scratch machine's.
 func TestRemoveSettings(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	exists := func(path string) bool { _, err := os.Stat(path); return err == nil }
 	for _, p := range []*project.Project{{Name: "app", Dir: "/p/app"}, {Name: "tmp"}} {
 		conf, _ := p.SettingsFile()
 		os.MkdirAll(filepath.Dir(conf), 0o755)
-		os.WriteFile(conf, []byte("cpus=1\n"), 0o644)
+		os.WriteFile(conf, []byte("cpus = 1\n"), 0o644)
 		rules, _ := p.RulesFile()
 		os.WriteFile(rules, []byte("allow github.com\n"), 0o600)
 		if gone, err := removeSettings(p); err != nil || !gone {
@@ -31,15 +30,13 @@ func TestRemoveSettings(t *testing.T) {
 		if exists(conf) || exists(rules) {
 			t.Errorf("%s: settings there %v, rules there %v", p.Name, exists(conf), exists(rules))
 		}
-		// Nothing left: no error, nothing removed.
 		if gone, err := removeSettings(p); err != nil || gone {
 			t.Errorf("%s again: %v, %v", p.Name, gone, err)
 		}
 	}
 }
 
-// removeCacheFiles leaves nothing of the project in the cache dir, which
-// would be a gone project's leftovers.
+// removeCacheFiles leaves nothing in the cache dir to become leftovers.
 func TestRemoveCacheFiles(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
@@ -58,16 +55,16 @@ func TestRemoveCacheFiles(t *testing.T) {
 	removeCacheFiles(ui.NewTask("tmp", time.Now()), p) // nothing there: fine
 }
 
-// removeLeftovers removes a project that is gone for sure without
-// asking; one that may only look gone (a drive not mounted) it keeps
-// without a terminal, and removes only when the user says so.
+// removeLeftovers removes a surely gone project without asking; one that
+// may only look gone (unmounted drive) needs a yes or --yes, else an
+// error names --yes.
 func TestRemoveLeftoversUnsure(t *testing.T) {
 	exists := func(path string) bool { _, err := os.Stat(path); return err == nil }
 	for _, tc := range []struct {
-		interactive bool
-		answer      string
-		keep        bool
-	}{{false, "", true}, {true, "n\n", true}, {true, "y\n", false}} {
+		yes, interactive bool
+		answer           string
+		keep             bool
+	}{{false, false, "", true}, {false, true, "n\n", true}, {false, true, "y\n", false}, {true, false, "", false}} {
 		d := t.TempDir()
 		sureHome, unsureHome := filepath.Join(d, "a-1", "home"), filepath.Join(d, "b-2", "home")
 		for _, h := range []string{sureHome, unsureHome} {
@@ -80,7 +77,17 @@ func TestRemoveLeftoversUnsure(t *testing.T) {
 				Unsure: "/mnt/usb is empty, a mount point without its drive?"},
 		}
 		var out strings.Builder
-		if err := removeLeftovers(context.Background(), ls, tc.interactive, bufio.NewReader(strings.NewReader(tc.answer)), &out); err != nil {
+		err := removeLeftovers(context.Background(), ls, tc.yes, tc.interactive, bufio.NewReader(strings.NewReader(tc.answer)), &out)
+		if !tc.yes && !tc.interactive {
+			if err == nil || !strings.Contains(err.Error(), "b (/mnt/usb is empty, a mount point without its drive?)") || !strings.Contains(err.Error(), "pass --yes") {
+				t.Errorf("no terminal: %v", err)
+			}
+			if !exists(sureHome) || !exists(unsureHome) {
+				t.Errorf("no terminal: removed some (sure there %v, unsure there %v)", exists(sureHome), exists(unsureHome))
+			}
+			continue
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		if exists(sureHome) {
@@ -88,9 +95,6 @@ func TestRemoveLeftoversUnsure(t *testing.T) {
 		}
 		if exists(unsureHome) != tc.keep {
 			t.Errorf("%+v: unsure home there %v\n%s", tc, exists(unsureHome), out.String())
-		}
-		if !tc.interactive && !strings.Contains(out.String(), "kept b: /mnt/usb is empty, a mount point without its drive? (no terminal to ask)") {
-			t.Errorf("no kept note:\n%s", out.String())
 		}
 	}
 }

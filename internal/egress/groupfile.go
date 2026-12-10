@@ -46,12 +46,10 @@ func CheckGroup(g Group) (GroupKind, []error) {
 	return rg.Kind, errs
 }
 
-// ParseGroups reads a file of group blocks only (the global groups:
-// group @x, its include lines, then its exclude lines, comments);
-// origin is its groups' Origin. A group with an
-// error is given Broken (it never opens anything); the errors say the
-// line. A rule in it is an error. A collision with another level is
-// not seen here, but when a rules file is read with it (Parse).
+// ParseGroups reads a file of group blocks only (the global groups);
+// origin is its groups' Origin. A group with an error gets Broken (it
+// never opens anything); a rule in it is an error. Collisions with other
+// levels show only when a rules file is read with it (Parse).
 func ParseGroups(b []byte, origin string) ([]Group, []error) {
 	lines := strings.Split(string(b), "\n")
 	var ruleErrs []*LineError
@@ -127,13 +125,11 @@ func LoadGroupsFile(path, origin string) (groups []Group, errs []error, err erro
 }
 
 // GlobalSource is the user's global groups at path (OriginGlobal), read
-// again when the file changes (Watched, with its mtime and size looked
-// at on every call: a change counts at once). A file that does not read
-// gives no groups and an error (rules with a group no level defines are
-// broken then). A file with an error in any of its lines is not gone by
-// at all: the groups of its last version without errors stay (the
-// error says so), or, if there was none since the start, all of its
-// groups are broken. No file is no groups.
+// again when the file changes (Watched). A file that does not read gives
+// no groups and an error (rules with an undefined group are broken
+// then). A file with any bad line is not used at all: its last good
+// version stays, or, if none was read since the start, all its groups
+// are broken. No file is no groups.
 func GlobalSource(path string) *GlobalGroups {
 	g := &GlobalGroups{path: path}
 	g.w = &watched{stat: func() (string, time.Time) { return statKey(path) }, key: func() string { return fileKey(path) }, load: g.load}
@@ -154,7 +150,7 @@ type GlobalGroups struct {
 
 func (g *GlobalGroups) Groups() ([]Group, uint64, error) { return g.w.Groups() }
 
-// State is how the file is gone by now (it looks at it first).
+// State is the file's state now (it looks at the file first).
 func (g *GlobalGroups) State() FileState {
 	_, _, err := g.w.Groups()
 	g.w.mu.Lock()
@@ -195,10 +191,9 @@ func (g *GlobalGroups) load() ([]Group, error) {
 const BrokenByErrors = "its file has errors"
 
 // GroupsFileError is the error of a level of groups whose file (or one
-// of its files) has errors (Errs, with their lines): its last good
-// version is in force (Kept: its mtime), or (Kept zero) none was read
-// since the start, so its groups are broken. The text says it as netd
-// does; vmchamp asks the machine's netd (State) instead.
+// of its files) has errors (Errs): its last good version is in force
+// (Kept: its mtime), or (Kept zero) none was read since the start, so
+// its groups are broken.
 type GroupsFileError struct {
 	What string // "the global groups (path)"
 	Errs []error
@@ -249,12 +244,12 @@ func fileKey(path string) string {
 	return string(h[:])
 }
 
-// Watched is a GroupSource of what load gives: on every call it asks
-// stat (cheap: a file's or a directory's mtime and size; nil: none),
-// and when that changed, or its time is within checkEvery of now (too
-// close for the granularity), or else at most once per checkEvery, key
-// (dearer: a file's content hash); it loads again when the key changed.
-// Its revision goes up when what load gives (groups or error) changed.
+// Watched is a GroupSource of what load gives. Every call asks stat
+// (cheap: mtime and size; nil: none); key (dearer: a content hash) is
+// asked when stat changed, when the mtime is within checkEvery of now
+// (too close for the timestamp granularity), or else once per
+// checkEvery. It loads again when the key changed; its revision goes up
+// when the groups or error changed.
 func Watched(stat func() (string, time.Time), key func() string, load func() ([]Group, error)) GroupSource {
 	return &watched{stat: stat, key: key, load: load}
 }

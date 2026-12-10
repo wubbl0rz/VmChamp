@@ -13,38 +13,24 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The versions of the embedded bundle in the user cache (vmAssetsBase):
+// Versions of the embedded bundle in the user cache (vmAssetsBase):
 //
-//   - base/<id>/: a bundle, extracted (bundleDir);
-//   - base/<id>.lock: its lock;
-//   - base/.lock: the lock of base itself, held to add or remove a
-//     version;
-//   - base/.tmp-*: an extraction or removal under way, or left by a
-//     crash.
+//   - base/<id>/: an extracted bundle (bundleDir), base/<id>.lock its lock;
+//   - base/.lock: held to add or remove a version;
+//   - base/.tmp-*: an extraction or removal in progress or crashed.
 //
-// Two vmchamp builds may use different versions at once (one updated
-// while machines of the other run, two builds side by side), so a
-// version goes only when nothing uses it:
-//
-//   - a run that uses it holds its lock shared, from before it looks for
-//     the dir until the run ends (useVMAssets);
-//   - the helpers that run started (qemu, virtiofsd, vhost-device-vsock
-//     and `vmchamp internal vsockd`, which starts vhost-device-vsock again) outlive
-//     it: their exe or an argument (qemu's -L, vsockd's --bin) is in the
-//     dir, as /proc says.
-//
-// pruneVMAssets removes a version under base/.lock with its lock held
-// exclusive (so no run uses it, nor starts a helper from it) and no
-// such process. It runs whenever a vm machine starts and on rm.
+// Two vmchamp builds may use different versions at once (after an update,
+// or side by side), so a version is removed only when unused: no run holds
+// its lock shared (useVMAssets), and no process (qemu, virtiofsd,
+// vhost-device-vsock, vsockd) runs from or names it in /proc. pruneVMAssets
+// checks both under base/.lock, on every vm start and on rm.
 
-// vmAssetsLock is the lock of base itself.
+// vmAssetsLock guards adding and removing versions in base.
 const vmAssetsLock = ".lock"
 
-// useVMAssets extracts bundle to bundleDir(base, bundle) if it is not
-// there (into a temp dir, checked against its SHA256SUMS, then renamed,
-// under base/.lock) and removes the versions nothing uses. It returns the
-// dir and the release of its lock, held shared until then: no other run
-// removes the version meanwhile.
+// useVMAssets extracts bundle to bundleDir(base, bundle) if missing and
+// prunes unused versions. It returns the dir and the release of its
+// shared lock, which keeps other runs from removing it.
 func useVMAssets(base string, bundle []byte) (dir string, release func(), err error) {
 	dir = bundleDir(base, bundle)
 	id := filepath.Base(dir)
@@ -56,7 +42,7 @@ func useVMAssets(base string, bundle []byte) (dir string, release func(), err er
 		return "", nil, fmt.Errorf("vm assets: %w", err)
 	}
 	if isDir(dir) {
-		// Another run may be extracting or pruning: it prunes then.
+		// If another run holds base/.lock, it prunes instead.
 		if unlock, ok := tryFlock(filepath.Join(base, vmAssetsLock)); ok {
 			pruneVMAssets(base, id)
 			unlock()
@@ -85,9 +71,8 @@ func useVMAssets(base string, bundle []byte) (dir string, release func(), err er
 	return dir, release, nil
 }
 
-// extractBundle extracts bundle into a temp dir in base, checks it
-// against its SHA256SUMS and renames it to dir. The caller holds
-// base/.lock.
+// extractBundle extracts bundle into a temp dir, checks its SHA256SUMS
+// and renames it to dir. The caller holds base/.lock.
 func extractBundle(base, dir string, bundle []byte) error {
 	tmp, err := os.MkdirTemp(base, ".tmp-")
 	if err != nil {
@@ -109,11 +94,9 @@ func extractBundle(base, dir string, bundle []byte) error {
 	return err
 }
 
-// PruneVMAssets removes the versions of the embedded bundle in the user
-// cache that no machine and no other run uses, but this build's own, and
-// leftovers of failed extractions. Another run adding or removing one
-// meanwhile prunes itself: this one then does nothing. It returns how
-// many versions it removed and how many bytes that freed.
+// PruneVMAssets removes unused bundle versions other than this build's,
+// and leftovers. If another run holds base/.lock it does nothing, as that
+// run prunes. Returns versions removed and bytes freed.
 func PruneVMAssets() (n int, freed int64) {
 	base, err := vmAssetsBase()
 	if err != nil || !isDir(base) {
@@ -131,11 +114,9 @@ func PruneVMAssets() (n int, freed int64) {
 	return pruneVMAssets(base, keep)
 }
 
-// pruneVMAssets removes the versions in base but keep that nothing uses
-// (see above), their lock files, and anything else but base/.lock: temp
-// dirs left by a crash, as every extraction and removal holds
-// base/.lock, as the caller does. It returns how many versions it removed
-// and how many bytes that freed.
+// pruneVMAssets removes unused versions other than keep, their locks, and
+// everything else but base/.lock (crash leftovers: the caller holds
+// base/.lock, so nothing is in progress). Returns versions and bytes.
 func pruneVMAssets(base, keep string) (n int, freed int64) {
 	ents, err := os.ReadDir(base)
 	if err != nil {
@@ -164,8 +145,8 @@ func pruneVMAssets(base, keep string) (n int, freed int64) {
 	if len(ids) == 0 {
 		return 0, freed
 	}
-	// Exclusive first: a run that held one shared and has ended since
-	// left only helpers, which the look at /proc after this sees.
+	// Lock first, then check /proc: a run that has since ended leaves
+	// only helpers, which /proc shows.
 	var held []string
 	var unlocks []func()
 	defer func() {
@@ -193,8 +174,7 @@ func pruneVMAssets(base, keep string) (n int, freed int64) {
 		dir := filepath.Join(base, id)
 		if isDir(dir) {
 			size := treeUsage(dir)
-			// Renamed first: a crash in the middle leaves a temp dir,
-			// not a version with files missing.
+			// Rename first so a crash leaves a temp dir, not a partial version.
 			tmp, err := os.MkdirTemp(base, ".tmp-")
 			if err != nil {
 				continue
@@ -206,15 +186,14 @@ func pruneVMAssets(base, keep string) (n int, freed int64) {
 			os.RemoveAll(tmp)
 			n, freed = n+1, freed+size
 		}
-		// Gone with the lock still held: a run that opened the file
-		// meanwhile sees it was removed and takes a new one.
+		// Removed while held: lockVersion notices and takes a new file.
 		os.Remove(filepath.Join(base, id+".lock"))
 	}
 	return n, freed
 }
 
-// isHexID tells whether name is 12 lower hex digits: a version's id
-// (bundleDir) or a BuilderRev.
+// isHexID reports whether name is 12 lower hex digits: a bundle id or a
+// BuilderRev.
 func isHexID(name string) bool {
 	if len(name) != 12 {
 		return false
@@ -227,12 +206,10 @@ func isHexID(name string) bool {
 	return true
 }
 
-// The version locks are raw fds, not *os.File: a run holds its own until
-// it ends (embeddedTools) without keeping a reference, and a file's
-// finalizer would let go of it.
+// Version locks are raw fds, not *os.File: a run holds its lock without a
+// reference until it ends (embeddedTools), and a finalizer would release it.
 
-// lockVersion takes the lock of version id in base shared, making its
-// file if needed. It returns the release.
+// lockVersion takes version id's lock shared and returns the release.
 func lockVersion(base, id string) (release func(), err error) {
 	path := filepath.Join(base, id+".lock")
 	for {
@@ -251,8 +228,7 @@ func lockVersion(base, id string) (release func(), err error) {
 	}
 }
 
-// tryLockVersion takes the lock of version id in base exclusive if
-// nobody holds it. It returns the release.
+// tryLockVersion takes version id's lock exclusive if it is free.
 func tryLockVersion(base, id string) (release func(), ok bool) {
 	path := filepath.Join(base, id+".lock")
 	fd, err := openLock(path)
@@ -266,8 +242,7 @@ func tryLockVersion(base, id string) (release func(), ok bool) {
 	return func() { unix.Close(fd) }, true
 }
 
-// tryFlock takes the flock on the file at path, made if needed, if nobody
-// holds it. It returns the unlock.
+// tryFlock flocks path exclusive if it is free.
 func tryFlock(path string) (unlock func(), ok bool) {
 	fd, err := openLock(path)
 	if err != nil {
@@ -280,8 +255,8 @@ func tryFlock(path string) (unlock func(), ok bool) {
 	return func() { unix.Close(fd) }, true
 }
 
-// openLock opens the lock file at path, made if needed, close-on-exec:
-// a helper started does not keep the lock.
+// openLock opens or creates path close-on-exec, so helpers do not keep
+// the lock.
 func openLock(path string) (int, error) {
 	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC, 0o644)
 	if err != nil {
@@ -299,8 +274,7 @@ func flock(fd, how int) error {
 	}
 }
 
-// lockIsFile tells whether the open lock file fd is still the one at
-// path.
+// lockIsFile reports whether fd is still the file at path.
 func lockIsFile(fd int, path string) bool {
 	var a, b unix.Stat_t
 	return unix.Fstat(fd, &a) == nil && unix.Stat(path, &b) == nil && a.Dev == b.Dev && a.Ino == b.Ino
@@ -309,10 +283,9 @@ func lockIsFile(fd int, path string) bool {
 // procDir is /proc; tests change it.
 var procDir = "/proc"
 
-// vmAssetsUsed is the ids of the versions in base that a process runs
-// from (its exe) or names in an argument. Every process this user can
-// see counts, whatever its name: a helper's binary may be renamed, a
-// process that only names a path keeps a version longer, no harm.
+// vmAssetsUsed are the versions some visible process runs from or names
+// in an argument. Any process counts, as helper binaries may be renamed;
+// a false positive only keeps a version longer.
 func vmAssetsUsed(base string) (map[string]bool, error) {
 	ents, err := os.ReadDir(procDir)
 	if err != nil {
@@ -344,8 +317,8 @@ func vmAssetsUsed(base string) (map[string]bool, error) {
 		if exe, err := os.Readlink(proc + "/exe"); err == nil {
 			note(strings.TrimSuffix(exe, " (deleted)"))
 		}
-		// Also when exe is not for us (another gid: sg docker): argv[0]
-		// is the path it was started by.
+		// exe may be unreadable (another gid: sg docker), but argv[0]
+		// still holds the path.
 		if b, err := os.ReadFile(proc + "/cmdline"); err == nil {
 			for a := range strings.SplitSeq(string(b), "\x00") {
 				note(a)

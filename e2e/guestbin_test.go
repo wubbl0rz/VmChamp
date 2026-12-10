@@ -13,12 +13,10 @@ import (
 	"time"
 )
 
-// guestBinCheck: a vm machine has this vmchamp at /.vmchamp/vmchamp,
-// read-only even for root (remounted rw too: virtiofsd refuses), the
-// hostname unit ran it (vmchamp internal guest hostname) and vmchamp-reclaimd
-// runs from it, where the guest's kernel has cgroup v2's memory.reclaim
-// (Linux 5.19; not Ubuntu 22.04's 5.15 nor Alma 8's 4.18): else its
-// unit's condition leaves it inactive.
+// guestBinCheck: a vm has this vmchamp at /.vmchamp/vmchamp, read-only
+// even for root after a rw remount (virtiofsd refuses); the hostname unit
+// ran it, and vmchamp-reclaimd runs where the kernel has cgroup v2
+// memory.reclaim (Linux 5.19+), else its unit's condition keeps it off.
 func guestBinCheck(t *testing.T, m *machine) {
 	b, err := os.ReadFile(live.bin)
 	if err != nil {
@@ -59,15 +57,13 @@ func guestBinCheck(t *testing.T, m *machine) {
 	}
 }
 
-// balloonFReporting is VIRTIO_BALLOON_F_REPORTING, the feature bit of
-// free page reporting: its index in a virtio device's features in sysfs.
+// balloonFReporting is VIRTIO_BALLOON_F_REPORTING's index in a virtio
+// device's sysfs features.
 const balloonFReporting = 5
 
-// reclaimCheck: free page reporting gives what the guest frees back to
-// the host. 512 MiB written to a tmpfs and removed: qemu's shared
-// memory (the guest's RAM, a memfd) grows by it and falls again.
-// A guest kernel without free page reporting (Linux 5.7; the balloon's
-// feature bit VIRTIO_BALLOON_F_REPORTING not taken) skips it.
+// reclaimCheck: free page reporting returns freed guest memory to the
+// host: qemu's shared memory grows by 512 MiB written to a tmpfs and falls
+// once it is removed. Skipped without free page reporting (Linux 5.7+).
 func reclaimCheck(t *testing.T, m *machine) {
 	feat := strings.TrimSpace(m.sh(t, "cat /sys/bus/virtio/drivers/virtio_balloon/virtio*/features"))
 	if len(feat) <= balloonFReporting {

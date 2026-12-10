@@ -22,7 +22,7 @@ func TestInfoSudo(t *testing.T) {
 	}
 	var b bytes.Buffer
 	WriteInfo(&b, in, false, true, false)
-	if !strings.Contains(b.String(), "\n    sudo        no · root only from the host (ssh smol.root)\n                no root in here:") {
+	if !strings.Contains(b.String(), "\n    sudo        no · root only from the host (ssh root.smol.vmchamp)\n                no root in here:") {
 		t.Errorf("text:\n%s", b.String())
 	}
 	b.Reset()
@@ -45,7 +45,7 @@ func TestInstallNotRoot(t *testing.T) {
 	fakeMachine(t, map[string]string{"/proc/cmdline": vmCmdline, InfoFile: noSudoInfo})
 	var out bytes.Buffer
 	err := Install(&out, []string{"podman"})
-	if !errors.Is(err, ErrNotRoot) || !strings.Contains(err.Error(), "vmchamp setup") {
+	if !errors.Is(err, ErrNotRoot) || !strings.Contains(err.Error(), "vmchamp features add") {
 		t.Errorf("install: %v", err)
 	}
 }

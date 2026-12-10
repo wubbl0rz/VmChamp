@@ -18,8 +18,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The ProxyCommand carries VMCHAMP_DIR, else the XDG dirs not at their
-// default, quoted for the shell ssh runs it with.
+// The ProxyCommand carries VMCHAMP_DIR, else non-default XDG dirs, quoted
+// for ssh's shell.
 func TestSSHStdioDirs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -41,13 +41,12 @@ func TestSSHStdioDirs(t *testing.T) {
 	if got := sshStdioCommand(m); got != want {
 		t.Errorf("XDG data: %s\nwant %s", got, want)
 	}
-	// VMCHAMP_DIR wins: the XDG dirs do not matter then.
+	// VMCHAMP_DIR wins over the XDG dirs.
 	t.Setenv("VMCHAMP_DIR", "/v d")
 	want = runcfg.ProxyCommand("env", "VMCHAMP_DIR=/v d", exe, "internal", "ssh-stdio", "vmchamp-app")
 	if got := sshStdioCommand(m); got != want {
 		t.Errorf("VMCHAMP_DIR: %s\nwant %s", got, want)
 	}
-	// None set: none carried.
 	for _, k := range []string{"VMCHAMP_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"} {
 		t.Setenv(k, "")
 	}
@@ -57,7 +56,7 @@ func TestSSHStdioDirs(t *testing.T) {
 }
 
 func TestSSHHost(t *testing.T) {
-	// The XDG dirs at their defaults, of a home of its own: none carried.
+	// XDG dirs at their defaults: none carried.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("VMCHAMP_DIR", "")
@@ -74,8 +73,7 @@ func TestSSHHost(t *testing.T) {
 
 	exe, _ := os.Executable()
 	want := runcfg.ProxyCommand(exe, "internal", "ssh-stdio", "--engine", "unix:///run/my engine.sock", "vmchamp-app")
-	// Every route goes through ssh-stdio, a port too: it says when the
-	// machine is not running.
+	// Even a port route goes through ssh-stdio, which reports a stopped machine.
 	h := sshHost(p, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer, PortMappings: port}, "/k", true)
 	if h.Port != 47022 || h.ProxyCommand != want || !h.ForwardAgent || h.IdentityFile != "/k" {
 		t.Errorf("with a port: %+v", h)
@@ -87,7 +85,6 @@ func TestSSHHost(t *testing.T) {
 	if c := runcfg.SSHConfig(h); strings.Contains(c, "HostName") || strings.Contains(c, "Port ") {
 		t.Errorf("entry with a port:\n%s", c)
 	}
-	// No route at all: no ProxyCommand.
 	if h := sshHost(p, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer}, "/k", false); h.ProxyCommand != "" {
 		t.Errorf("no route: %+v", h)
 	}
@@ -103,19 +100,18 @@ func TestSSHHost(t *testing.T) {
 	if strings.Contains(c, "HostName") || strings.Contains(c, "Port ") || !strings.Contains(c, "ProxyCommand ") {
 		t.Errorf("entry:\n%s", c)
 	}
-	// vm without a port (closed): over vsock, no engine.
+	// vm in closed: vsock, no engine.
 	vm := &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendVM, Vsock: true, Labels: closed}
 	if h := sshHost(p, vm, "/k", false); h.Port != 0 || h.ProxyCommand != runcfg.ProxyCommand(exe, "internal", "ssh-stdio", "vmchamp-app") {
 		t.Errorf("vm closed: %+v", h)
 	}
-	// vm in internet or all: netd's port.
 	vm = &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendVM, PortMappings: port}
 	if h := sshHost(p, vm, "/k", false); h.Port != 47022 || h.ProxyCommand != runcfg.ProxyCommand(exe, "internal", "ssh-stdio", "vmchamp-app") {
 		t.Errorf("vm internet: %+v", h)
 	}
 }
 
-// rwc is an sshd: what it reads goes to in, it says out and then ends.
+// rwc is a fake sshd: reads go to in, it writes out and ends.
 type rwc struct {
 	io.Reader
 	in     bytes.Buffer
@@ -128,7 +124,7 @@ func (c *rwc) Close() error                { c.closed = true; return nil }
 func TestPipeSSH(t *testing.T) {
 	c := &rwc{Reader: strings.NewReader("SSH-2.0-x\r\nbye")}
 	var out bytes.Buffer
-	// stdin stays open (ssh still there): sshd ending ends it.
+	// stdin stays open: the sshd ending must end the copy.
 	in, inW := io.Pipe()
 	defer inW.Close()
 	if err := pipeSSH(context.Background(), c, in, &out); err != nil {
@@ -142,7 +138,7 @@ func TestPipeSSH(t *testing.T) {
 func TestUnreachable(t *testing.T) {
 	up := &engine.Machine{Name: "vmchamp-edock", State: "running", Backend: engine.BackendContainer}
 	down := &engine.Machine{Name: "vmchamp-edock", State: "stopped", Backend: engine.BackendContainer}
-	// Paused: dialed on a port (it answers once it goes on), else not.
+	// Paused: dialed on a port (answers once resumed), not over vsock.
 	pausedClosed := &engine.Machine{Name: "vmchamp-edock", State: "paused", Backend: engine.BackendVM, Vsock: true}
 	pausedPort := &engine.Machine{Name: "vmchamp-edock", State: "paused", Backend: engine.BackendVM, PortMappings: []engine.PortMapping{{Guest: 22, Host: 47022}}}
 	if !dialable(up) || dialable(down) || dialable(pausedClosed) || !dialable(pausedPort) {
@@ -156,12 +152,12 @@ func TestUnreachable(t *testing.T) {
 		err  error
 		want string
 	}{
-		{nil, nil, "edock has no machine · vmchamp start edock"},
-		{down, nil, "edock is not running · vmchamp start edock"},
-		{pausedClosed, nil, "edock is not running · vmchamp start edock"},
+		{nil, nil, "edock has no machine · vmchamp start -m edock"},
+		{down, nil, "edock is not running · vmchamp start -m edock"},
+		{pausedClosed, nil, "edock is not running · vmchamp start -m edock"},
 		// Stopped or removed between the lookup and the exec.
-		{up, exec409, "edock is not running · vmchamp start edock"},
-		{up, exec404, "edock has no machine · vmchamp start edock"},
+		{up, exec409, "edock is not running · vmchamp start -m edock"},
+		{up, exec404, "edock has no machine · vmchamp start -m edock"},
 		{up, other, other.Error()},
 	} {
 		if got := unreachable("vmchamp-edock", c.m, c.err); got == nil || got.Error() != c.want {
@@ -170,10 +166,8 @@ func TestUnreachable(t *testing.T) {
 	}
 }
 
-// The entry start writes has NAME.root with the root key from
-// project.KeysDir and the same route as NAME: ssh-stdio gets the
-// machine's name itself (not the alias), so NAME.root reaches the same
-// machine, closed or not.
+// root.NAME.vmchamp uses the root key and the same route as NAME.vmchamp:
+// ssh-stdio gets the machine name, not the alias.
 func TestWriteSSHConfigRoot(t *testing.T) {
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("no ssh-keygen")
@@ -198,7 +192,7 @@ func TestWriteSSHConfigRoot(t *testing.T) {
 		}
 		b, _ := os.ReadFile(path)
 		c := string(b)
-		// The pinned host key (VM-F3), in every block.
+		// The pinned host key, in every block.
 		known := knownHostsPath(home, "app")
 		if kb, err := os.ReadFile(known); err != nil || string(kb) != "vmchamp-app "+hostKey+"\n" {
 			t.Errorf("known_hosts %q, %v", kb, err)
@@ -210,12 +204,12 @@ func TestWriteSSHConfigRoot(t *testing.T) {
 			t.Errorf("%d blocks pin the host key:\n%s", n, c)
 		}
 		blocks := strings.Split(c, "\nHost ")
-		if len(blocks) != 4 || !strings.HasPrefix(blocks[3], "app.root\n") {
-			t.Fatalf("want app, app.open, app.root:\n%s", c)
+		if len(blocks) != 4 || !strings.HasPrefix(blocks[3], "root.app.vmchamp\n") {
+			t.Fatalf("want app.vmchamp, open.app.vmchamp, root.app.vmchamp:\n%s", c)
 		}
 		key := filepath.Join(data, "vmchamp", "keys", "root_ed25519")
 		if !strings.Contains(blocks[3], "  IdentityFile \""+key+"\"\n") || !strings.Contains(blocks[3], "  User root\n") || !strings.Contains(blocks[3], "  ForwardAgent no\n") {
-			t.Errorf("app.root:\n%s", c)
+			t.Errorf("root.app.vmchamp:\n%s", c)
 		}
 		if _, err := os.Stat(key); err != nil {
 			t.Errorf("no root key: %v", err)
@@ -230,24 +224,23 @@ func TestWriteSSHConfigRoot(t *testing.T) {
 			return strings.Join(r, "\n")
 		}
 		if route(blocks[3]) != route(blocks[1]) || route(blocks[1]) == "" {
-			t.Errorf("app.root's route differs:\n%s", c)
+			t.Errorf("root.app.vmchamp's route differs:\n%s", c)
 		}
 		if m.SSHPort() == 0 && !strings.HasSuffix(route(blocks[3]), " vmchamp-app") {
 			t.Errorf("ssh-stdio must get the machine's name:\n%s", c)
 		}
 	}
-	// A machine without a pinned key (an older vmchamp's): no entry.
+	// A machine without a pinned key: no entry.
 	if _, err := writeSSHConfig(p, home, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer}, "/k", true); err == nil || !strings.Contains(err.Error(), "no pinned ssh host key") {
 		t.Errorf("no host key: %v", err)
 	}
 }
 
-// ssh-stdio's errors stay one line when printed (editors show them in a
-// popup): ui.Error does not split them into the error and its fix.
+// ssh-stdio's errors stay on one line: editors show them in a popup.
 func TestUnreachableOneLine(t *testing.T) {
 	var b strings.Builder
 	ui.Error(&b, unreachable("vmchamp-edock", nil, nil))
-	if got := strings.TrimSpace(b.String()); strings.Contains(got, "\n") || !strings.HasSuffix(got, "edock has no machine · vmchamp start edock") {
+	if got := strings.TrimSpace(b.String()); strings.Contains(got, "\n") || !strings.HasSuffix(got, "edock has no machine · vmchamp start -m edock") {
 		t.Errorf("printed: %q", b.String())
 	}
 }

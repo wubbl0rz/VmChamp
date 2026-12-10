@@ -33,10 +33,8 @@ func engineHost(host string, engines ...engine.Candidate) (*Settings, Host) {
 	return &s, h
 }
 
-// The engine row of a container: always there, the engine the settings
-// record chosen; with one engine it only shows it, with two ←→ and
-// typing pick (the settings record it); refused engines are named, with
-// why in the help, never picked. Hidden for a vm.
+// The engine row: shows the recorded engine; with two, ←→ pick;
+// refused engines are named with why, never picked. Hidden for a vm.
 func TestEngineRow(t *testing.T) {
 	// One engine, a refused one beside it.
 	s, h := engineHost(testDocker.Host, testDocker, testRootful)
@@ -47,11 +45,8 @@ func TestEngineRow(t *testing.T) {
 	if v, n := r.Value(), r.Note(); v != "docker 29.1.0" || !strings.Contains(n, "at unix:///var/run/docker.sock, the only one here") || !strings.Contains(n, "not offered: podman 5.4.2") {
 		t.Errorf("one engine: %q · %q", v, n)
 	}
-	if r.Move != nil || r.Set != nil {
+	if r.Move != nil {
 		t.Error("one engine: a choice")
-	}
-	if !strings.Contains(r.Help, "Not offered: podman 5.4.2 at unix:///run/podman/podman.sock: rootful Podman is not supported") {
-		t.Errorf("help: %q", r.Help)
 	}
 
 	// Two, the recorded one (podman, second) chosen.
@@ -68,14 +63,22 @@ func TestEngineRow(t *testing.T) {
 	if s.EngineHost != testDocker.Host {
 		t.Errorf("← at the first: %s", s.EngineHost)
 	}
-	if err := r.Set("podman"); err != nil || s.EngineHost != testPodman.Host {
-		t.Errorf("typed podman: %s %v", s.EngineHost, err)
+	r.Move(1)
+	if s.EngineHost != testPodman.Host {
+		t.Errorf("→: %s", s.EngineHost)
 	}
-	if err := r.Set(testDocker.Host); err != nil || s.EngineHost != testDocker.Host {
-		t.Errorf("typed the address: %s %v", s.EngineHost, err)
-	}
-	if err := r.Set("unix:///run/podman/podman.sock"); err == nil || s.EngineHost != testDocker.Host {
-		t.Errorf("typed the refused one: %s %v", s.EngineHost, err)
+	// The line-mode question's names (askEngine): kind, address; the
+	// refused one is none.
+	opts := engineOptions(s, h)
+	for a, want := range map[string]string{"podman": testPodman.Host, " " + testDocker.Host + " ": testDocker.Host, "unix:///run/podman/podman.sock": "", "nope": ""} {
+		i, err := parseEngine(opts, a)
+		if want == "" {
+			if err == nil {
+				t.Errorf("%q: %d, want an error", a, i)
+			}
+		} else if err != nil || opts[i].Host != want {
+			t.Errorf("%q: %d %v, want %s", a, i, err, want)
+		}
 	}
 
 	// The recorded engine does not answer: still chosen, said so.

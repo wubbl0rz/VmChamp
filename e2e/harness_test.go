@@ -20,6 +20,9 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
+	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 )
 
 // Timeouts of single commands; a test's whole run is bounded by the
@@ -39,14 +42,13 @@ type machineOpts struct {
 	network string // "": the default (internet)
 	clone   bool
 	nested  bool
-	// ownConfig: an XDG_CONFIG_HOME of the machine's own (its settings
-	// and rules there): global files it writes (the groups, the user's
-	// features) are no other machine's.
+	// ownConfig gives the machine its own XDG_CONFIG_HOME, so global
+	// files it writes (groups, user features) affect no other machine.
 	ownConfig bool
 }
 
-// machine is one project of the run: its dir, its settings, and the
-// commands a user would type for it.
+// machine is one project of the run and the commands a user would type
+// for it.
 type machine struct {
 	machineOpts
 	s      *suite
@@ -74,10 +76,9 @@ var shortNames = map[string]string{
 
 var backendShort = map[string]string{"vm": "v", "docker": "d", "podman": "p"}
 
-// newMachine makes the project of o (a dir with settings, no machine
-// yet) and takes a slot of the machines that may run at once (until
-// rm). Its cleanup removes the machine and kills what is left of it;
-// a failed test first logs its logs.
+// newMachine makes the project of o (dir and settings, no machine yet)
+// and takes a machine slot until rm. Its cleanup diagnoses a failure,
+// then removes the machine and kills what is left of it.
 func newMachine(t *testing.T, o machineOpts) *machine {
 	t.Helper()
 	d := shortNames[o.distro.Name]
@@ -101,8 +102,8 @@ func newMachine(t *testing.T, o machineOpts) *machine {
 		m.config = filepath.Join(live.root, "config-"+m.name)
 		m.env = append(m.env, "XDG_CONFIG_HOME="+m.config) // the last one counts
 	}
-	// Known before its files are there: other tests' writesNothing
-	// leave them out.
+	// Register before its files exist, so other tests' writesNothing
+	// ignore them.
 	live.mu.Lock()
 	live.machines[m.name] = m
 	live.mu.Unlock()
@@ -112,8 +113,7 @@ func newMachine(t *testing.T, o machineOpts) *machine {
 	if err := os.WriteFile(m.settingsFile(), []byte(m.settings()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Waits while the run makes progress (slotPool.take): a distro's
-	// time without any machine done means a stuck run.
+	// A distro's time without any machine done means a stuck run.
 	if err := live.slots.take(cfg.distroTO); err != nil {
 		t.Fatalf("no slot for a machine: %v (%s=%d)", err, envMachines, cfg.machines)
 	}
@@ -124,19 +124,19 @@ func newMachine(t *testing.T, o machineOpts) *machine {
 
 func (m *machine) settings() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# vmchamp live test\nname=%s\ndistro=%s\nbackend=%s\n", m.name, m.distro.Name, m.engineBackend())
+	fmt.Fprintf(&b, "# vmchamp live test\nname = %q\ndistro = %q\nbackend = %q\n", m.name, m.distro.Name, m.engineBackend())
 	if m.backend == "vm" {
-		fmt.Fprintf(&b, "cpus=2\nmemory=%d\ndisk=10\nnested=%t\n", cfg.memMiB, m.nested)
+		fmt.Fprintf(&b, "cpus = 2\nmemory = %d\ndisk = 10\nnested = %t\n", cfg.memMiB, m.nested)
 	}
 	if m.network != "" {
-		fmt.Fprintf(&b, "network=%s\n", m.network)
+		fmt.Fprintf(&b, "network = %q\n", m.network)
 	}
-	fmt.Fprintf(&b, "ssh_agent=false\nclone=%t\ngit_name=vmchamp live\ngit_email=live@vmchamp.invalid\n", m.clone)
+	fmt.Fprintf(&b, "ssh_agent = false\nclone = %t\ngit_name = \"vmchamp live\"\ngit_email = \"live@vmchamp.invalid\"\n", m.clone)
 	return b.String()
 }
 
 // engineBackend is the settings' backend: vm, or container for docker
-// and podman (the engine, by the socket of m.env).
+// and podman (the engine is chosen by m.env's socket).
 func (m *machine) engineBackend() string {
 	if m.backend == "vm" {
 		return engine.BackendVM
@@ -145,7 +145,7 @@ func (m *machine) engineBackend() string {
 }
 
 func (m *machine) settingsFile() string {
-	return filepath.Join(m.config, "vmchamp", "projects", m.key+".conf")
+	return filepath.Join(m.config, "vmchamp", "projects", m.key+".toml")
 }
 
 // rulesFile is the project's network rules (vmchamp filter's file).
@@ -158,26 +158,38 @@ func (m *machine) groupsFile() string {
 	return filepath.Join(m.config, "vmchamp", "groups")
 }
 
-// setSetting changes key in the settings file, as setup would.
+// setSetting changes key in the settings file to value (features by
+// commas), as setup would, without applying it.
 func (m *machine) setSetting(t testing.TB, key, value string) {
 	t.Helper()
 	b, err := os.ReadFile(m.settingsFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(string(b), "\n")
-	found := false
-	for i, l := range lines {
-		if strings.HasPrefix(l, key+"=") {
-			lines[i], found = key+"="+value, true
-		}
+	kind := tomlkv.String
+	switch key {
+	case "cpus", "memory", "disk":
+		kind = tomlkv.Int
+	case "nested", "balloon", "ssh_agent", "clone", "sudo":
+		kind = tomlkv.Bool
+	case "features":
+		kind = tomlkv.List
 	}
-	if !found {
-		lines = append(lines[:len(lines)-1], key+"="+value, "")
-	}
-	if err := os.WriteFile(m.settingsFile(), []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+	if err := os.WriteFile(m.settingsFile(), tomlkv.Set(b, key, tomlkv.Format(kind, value)), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// savedSetting is key's value in m's settings file (settings.Peek: a vm
+// backend does not load in a test binary without QEMU), and the file's
+// text for messages.
+func (m *machine) savedSetting(t testing.TB, key string) (string, string) {
+	t.Helper()
+	b, err := os.ReadFile(m.settingsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return settings.Peek(b, key), string(b)
 }
 
 // Files of the machine on the host.
@@ -190,6 +202,10 @@ func (m *machine) sshConf() string {
 	return filepath.Join(live.home, ".ssh", "vmchamp", m.name+".conf")
 }
 func (m *machine) vmName() string { return "vmchamp-" + m.name }
+
+// alias is m's ssh alias (NAME.vmchamp), rootAlias root's (root.NAME.vmchamp).
+func (m *machine) alias() string     { return runcfg.Alias(m.name) }
+func (m *machine) rootAlias() string { return runcfg.RootAlias(m.name) }
 func (m *machine) vmDir() string {
 	return filepath.Join(live.cache, "vmchamp", "vm", "machines", m.vmName())
 }
@@ -210,8 +226,8 @@ func (m *machine) pidOf(name string) int {
 	return pid
 }
 
-// run runs vmchamp args in the project dir, stdin /dev/null (no
-// terminal), and returns its output (escapes taken out).
+// run runs vmchamp args in the project dir without a terminal and
+// returns its output, escapes stripped.
 func (m *machine) run(t testing.TB, timeout time.Duration, args ...string) (string, error) {
 	t.Helper()
 	return m.runEnv(t, timeout, nil, args...)
@@ -265,11 +281,12 @@ func (m *machine) must(t testing.TB, timeout time.Duration, args ...string) stri
 	return out
 }
 
-// start runs vmchamp start and checks that it worked: exit 0 and the
-// machine running (unattended status).
+// start runs vmchamp start --detach --yes (yes to any question, e.g.
+// rebuilding an old base) and checks the machine runs. Tests that want
+// start's refusal of a question run start --detach themselves.
 func (m *machine) start(t testing.TB, timeout time.Duration) string {
 	t.Helper()
-	out := m.must(t, timeout, "start")
+	out := m.must(t, timeout, "start", "--detach", "--yes")
 	m.wantRunning(t, "start", out)
 	return out
 }
@@ -283,14 +300,13 @@ func (m *machine) wantRunning(t testing.TB, what, out string) {
 	}
 }
 
-// ssh runs cmd in the machine (sh -c of the login shell), through the
-// ssh config entry vmchamp wrote.
+// ssh runs cmd in the machine via the ssh config entry vmchamp wrote.
 func (m *machine) ssh(t testing.TB, timeout time.Duration, cmd string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, "ssh", "-F", m.sshConf(), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-		"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", m.name, cmd)
+		"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", m.alias(), cmd)
 	c.Env = m.env
 	c.WaitDelay = 5 * time.Second
 	var out bytes.Buffer
@@ -312,9 +328,9 @@ func (m *machine) sh(t testing.TB, cmd string) string {
 	return out
 }
 
-// bootIDCmd prints what tells one boot of a machine from the next: the
-// kernel's boot id (a VM's own; a container's is the host's) and when
-// its PID 1 started (a container's new one, a VM's maybe the same).
+// bootIDCmd prints what tells one boot from the next: the kernel's boot
+// id (a container's is the host's) and PID 1's start time (a VM's may
+// repeat).
 const bootIDCmd = `echo "$(cat /proc/sys/kernel/random/boot_id)-$(cut -d' ' -f22 /proc/1/stat)"`
 
 var bootIDRe = regexp.MustCompile(`^[0-9a-f-]{36}-[0-9]+$`)
@@ -338,7 +354,7 @@ func (m *machine) bridgeMark() int64 {
 }
 
 // bridgeSince is what the bridge logged after mark, also across a
-// rotation (into .1).
+// rotation into .1.
 func (m *machine) bridgeSince(mark int64) string {
 	cur, _ := os.ReadFile(m.bridgeLogPath())
 	if int64(len(cur)) >= mark {
@@ -404,8 +420,8 @@ func prefixed(p, s string) string {
 	return p + s
 }
 
-// diagnose logs what tells why a test of m failed: the last commands'
-// output, the bridge log's end and, on vm, the console's.
+// diagnose logs why a test of m failed: the last commands' output and
+// the ends of the bridge log and, on vm, the console and helper logs.
 func (m *machine) diagnose(t testing.TB) {
 	m.mu.Lock()
 	outs := append([]string{}, m.outputs...)
@@ -422,8 +438,8 @@ func (m *machine) diagnose(t testing.TB) {
 		if log, err := os.ReadFile(filepath.Join(m.vmDir(), "console.log")); err == nil {
 			fmt.Fprintf(&b, "---- console (end)\n%s\n", tail(clean(string(log)), 30))
 		}
-		// How the forwards to the guest failed: refused (no sshd) or a
-		// timeout (no network).
+		// How forwards to the guest failed: refused (no sshd) or timeout
+		// (no network).
 		if log, err := os.ReadFile(filepath.Join(m.vmDir(), "netd.log")); err == nil && len(log) > 0 {
 			fmt.Fprintf(&b, "---- netd.log (end)\n%s\n", tail(string(log), 15))
 		}
@@ -436,8 +452,8 @@ func (m *machine) diagnose(t testing.TB) {
 	t.Log(b.String())
 }
 
-// finish ends the machine's part in t: on a failure, the diagnosis
-// (once, while the logs are there), then forceRemove.
+// finish ends the machine's part in t: on failure diagnose once (while
+// the logs exist), then forceRemove.
 func (m *machine) finish(t testing.TB) {
 	m.mu.Lock()
 	diagnose := t.Failed() && !m.diagnosed
@@ -449,9 +465,8 @@ func (m *machine) finish(t testing.TB) {
 	m.forceRemove()
 }
 
-// forceRemove removes the machine if the run made it and it is not
-// gone yet: rm in a terminal (it asks), then whatever is left of its
-// processes and, on an engine, its container.
+// forceRemove removes the machine if not gone yet: rm --force in a
+// terminal, then kills leftover processes and removes the container.
 func (m *machine) forceRemove() {
 	m.mu.Lock()
 	removed := m.removed
@@ -465,7 +480,7 @@ func (m *machine) forceRemove() {
 		if m.backend != "vm" {
 			engineCmd(m.backend, 30*time.Second, "rm", "-f", m.vmName())
 		} else if live.hurry.Load() {
-			// Its disk, in a cache kept across runs (else the root goes).
+			// Its disk may be in a kept cache; else the root goes anyway.
 			removeAll(m.vmDir())
 		}
 	}
@@ -518,11 +533,10 @@ func tail(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// runLabel is what vmchamp labels the images and volumes it makes with
-// (engine.TestRunLabel): the run's root, whose cleanup removes them;
-// with a kept cache the cache dir, so that its bases and feature layers
-// on Docker and Podman stay for the next run as the vm's disks in the
-// cache do (removed when the cache starts empty: freshCache).
+// runLabel is the engine.TestRunLabel value for images and volumes
+// vmchamp makes: the run's root, whose cleanup removes them, or with a
+// kept cache the cache dir, so engine bases and layers stay for the next
+// run like vm disks do (until freshCache).
 func (s *suite) runLabel() string {
 	if cfg.cache != "" {
 		return cfg.cache
@@ -530,7 +544,7 @@ func (s *suite) runLabel() string {
 	return s.root
 }
 
-// environ is the environment of vmchamp for backend: the user's, with
+// environ is vmchamp's environment for backend: the user's, with
 // everything that would reach outside the run replaced.
 func (s *suite) environ(backend string) []string {
 	passVMChamp := map[string]bool{"VMCHAMP_QEMU": true, "VMCHAMP_VIRTIOFSD": true, "VMCHAMP_VSOCKD": true}
@@ -540,7 +554,7 @@ func (s *suite) environ(backend string) []string {
 		switch {
 		case strings.HasPrefix(k, "VMCHAMP_") && !passVMChamp[k],
 			strings.HasPrefix(k, "XDG_"), strings.HasPrefix(k, "DOCKER_"), strings.HasPrefix(k, "CONTAINER_"),
-			strings.HasPrefix(k, "GIT_"), strings.HasPrefix(k, "SSH_"):
+			strings.HasPrefix(k, "GIT_"), strings.HasPrefix(k, "SSH_"), strings.HasPrefix(k, "DBUS_"):
 			continue
 		}
 		switch k {
@@ -557,18 +571,19 @@ func (s *suite) environ(backend string) []string {
 		"XDG_RUNTIME_DIR="+s.run,
 		"PATH="+s.fakeBin+":"+os.Getenv("PATH"),
 		"WAYLAND_DISPLAY=vmchamp-live-fake",
+		// The bridge's notices: to the fake server, not the user.
+		"DBUS_SESSION_BUS_ADDRESS="+s.bus,
 		"VMCHAMP_EDITOR=zed",
 		"EDITOR="+filepath.Join(s.fakeBin, "editor-none"),
 		"PAGER=cat",
 		"TERM=dumb",
-		// The images and volumes it makes carry the run (cleanEngine),
-		// or the kept cache, which keeps them across runs (runLabel).
+		// Labels its images and volumes for cleanEngine (runLabel).
 		engine.TestRunEnv+"="+s.runLabel(),
 	)
 	switch backend {
 	case "vm":
-		// The base is built in the QEMU builder, never on an engine of
-		// the host. The console log is cut at consoleMax (consoleCap).
+		// Build bases in the QEMU builder, never on a host engine; cap
+		// the console log at consoleMax.
 		env = append(env, "VMCHAMP_ENGINE=vm", "VMCHAMP_CONSOLE_MAX="+strconv.Itoa(consoleMax))
 	case "docker":
 		env = append(env, "DOCKER_HOST="+cfg.dockerURL, "DOCKER_CONFIG="+filepath.Join(s.root, "dockercfg"))
@@ -578,9 +593,8 @@ func (s *suite) environ(backend string) []string {
 	return env
 }
 
-// stepper runs the steps of one machine's story in order: once one
-// fails, the rest are skipped (they build on it); so are those after
-// the deadline.
+// stepper runs a story's steps in order, skipping the rest once one fails
+// (they build on it) or the deadline passed.
 type stepper struct {
 	t        *testing.T
 	deadline time.Time
@@ -606,8 +620,7 @@ func (s *stepper) step(name string, f func(t *testing.T)) bool {
 	return true
 }
 
-// check is step for what the later steps do not build on: its failure
-// skips nothing.
+// check is a step later steps do not build on: its failure skips nothing.
 func (s *stepper) check(name string, f func(t *testing.T)) {
 	failed := s.failed
 	s.step(name, f)

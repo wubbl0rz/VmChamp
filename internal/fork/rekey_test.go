@@ -26,7 +26,7 @@ func keyedPaths(t *testing.T, p *project.Project) map[string]string {
 	out := map[string]string{}
 	for what, f := range map[string]func() (string, error){
 		"settings": p.SettingsFile, "rules": p.RulesFile, "timed rules": p.TimedRulesFile,
-		"record of blocks": p.BlockedFile, "git hooks seen": p.GitSeenFile, "home": p.HomeDir,
+		"record of blocks": p.BlockedFile, "git hooks seen": p.GitSeenFile, "home": p.HomeDir, "secrets": p.SecretsFile,
 		"build log": p.BuildLogFile, "bridge log": p.BridgeLogFile, "custom setup": p.CustomFile,
 		"custom log": p.CustomLogFile, "custom state": p.CustomStateFile,
 		"bridge lock": p.BridgeLockFile, "machine lock": p.MachineLockFile,
@@ -57,7 +57,7 @@ func TestRekey(t *testing.T) {
 		}
 		content := what
 		if what == "settings" {
-			content = "# vmchamp setup for /src/old/app; change it with: vmchamp setup\nbackend=container\n"
+			content = "# vmchamp setup for /src/old/app; change it with: vmchamp setup\nbackend = \"container\"\n"
 		}
 		write(t, filepath.Dir(path), map[string]string{filepath.Base(path): content})
 	}
@@ -69,7 +69,7 @@ func TestRekey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if moved[0] != "settings" || len(moved) != 11 {
+	if moved[0] != "settings" || len(moved) != 12 {
 		t.Errorf("moved %v", moved)
 	}
 	tp := keyedPaths(t, to)
@@ -82,7 +82,7 @@ func TestRekey(t *testing.T) {
 		}
 	}
 	b, _ := os.ReadFile(tp["settings"])
-	if want := "# vmchamp setup for /src/new/renamed; change it with: vmchamp setup\nname=app\nbackend=container\n"; string(b) != want {
+	if want := "# vmchamp setup for /src/new/renamed; change it with: vmchamp setup\nname = \"app\"\nbackend = \"container\"\n"; string(b) != want {
 		t.Errorf("settings:\n%s\nwant\n%s", b, want)
 	}
 	if b, _ := os.ReadFile(filepath.Join(tp["home"], ".bashrc")); string(b) != "x" {

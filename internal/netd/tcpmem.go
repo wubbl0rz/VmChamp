@@ -1,15 +1,11 @@
 package netd
 
-// The memory a machine's TCP flows hold in netd. A flow whose far end
-// stops reading (or a guest that stops reading) fills its buffers:
-// gVisor's receive and send buffer of the guest's side and pipe's two.
-// Unbounded (gVisor's moderation grows a receive buffer to 8 MiB) a
-// machine pinned ~4 MiB per stalled flow, GiBs at maxTCP. So each flow
-// gets its buffers from the machine's budget (limits.tcpMem) when it
-// opens: the full size while there is room, smaller ones as it runs
-// out (a share of what is left), the least (minStackBuf, minPipeBuf)
-// past it. All flows together hold at most the budget plus maxTCP
-// times the least.
+// The memory a machine's TCP flows hold in netd. A stalled flow fills its
+// buffers (gVisor's two, pipe's two); unbounded that is ~4 MiB a flow,
+// GiBs at maxTCP. So each flow takes its buffers from the machine's
+// budget (limits.tcpMem) when it opens: full size while there is room, a
+// share of what is left as it runs out, the least past it. All flows hold
+// at most the budget plus maxTCP times the least.
 
 import (
 	"math/bits"

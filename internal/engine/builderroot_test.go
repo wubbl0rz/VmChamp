@@ -119,9 +119,8 @@ func TestCheckBuilderRoot(t *testing.T) {
 	}
 }
 
-// Each boot gets an overlay of its own on the image's root (never one
-// another boot has), of the root's size; dropBuilderOverlays removes them
-// and nothing else of the builder's dir.
+// Each boot gets its own overlay of the root's size; dropBuilderOverlays removes those
+// and nothing else.
 func TestBuilderOverlay(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

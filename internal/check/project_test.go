@@ -28,7 +28,7 @@ func TestSettingsItem(t *testing.T) {
 	}
 	path, _ := p.SettingsFile()
 	writeSized(t, path, 0)
-	os.WriteFile(path, []byte("cpus=x\n"), 0o644)
+	os.WriteFile(path, []byte("cpus = \"x\"\n"), 0o644)
 	if s, it := settingsItem(p); s != nil || it.Status != Fail || !strings.Contains(it.Hint, "vmchamp setup") || strings.Contains(it.Detail, "\n") {
 		t.Errorf("broken: %+v", it)
 	}

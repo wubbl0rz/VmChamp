@@ -33,9 +33,8 @@ func Host(e *Env) Section {
 	s.Items = append(s.Items, kvmItem(kvm))
 	s.Items = append(s.Items, nestedItem(readNested("/sys/module")))
 	s.Items = append(s.Items, kernelItem(kernelRelease()), landlockItem(engine.LandlockABI()))
-	// For a vm project, as Info also without a project (vm is the
-	// default where it runs), else only verbose: it may run qemu
-	// -version, which takes time.
+	// For a vm project, as Info without a project (vm is the default),
+	// else only verbose: qemu -version takes time.
 	if vm := e != nil && e.Backend == engine.BackendVM; vm || e == nil || e.Backend == "" || e.Verbose {
 		s.Items = append(s.Items, vmItems(engine.DetectVMHost(), vm)...)
 		s.Items = append(s.Items, sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), vm))
@@ -61,8 +60,12 @@ func sandboxItem(mode string, c engine.UsernsCheck, landlock, vm bool) Item {
 		switch c.State {
 		case engine.UsernsBlocked, engine.UsernsUnknown:
 			it.Detail += ", as AppArmor refuses virtiofsd a user namespace here"
-			engine.WriteAppArmorProfile()
-			it.Hint = "the namespace sandbox with an AppArmor profile (once, with sudo): " + engine.AppArmorInstallLine() + "; then " + unset
+			if engine.AppArmorProfileCopied() {
+				it.Hint = "the namespace sandbox with an AppArmor profile (once, with sudo): " + engine.AppArmorInstallLine() + "; then " + unset
+			} else {
+				// Under confine start writes no profile: back first.
+				it.Hint = "the namespace sandbox with an AppArmor profile: " + unset + "; then " + engine.AppArmorStartWrites
+			}
 		case engine.UsernsAllowed:
 			it.Detail += "; AppArmor lets virtiofsd make the namespace sandbox here (its profile is installed)"
 			it.Hint = unset
@@ -302,7 +305,7 @@ func kernelRelease() string {
 }
 
 // MinKernel is the oldest Linux vmchamp takes: Ubuntu 22.04's, the
-// oldest LTS host it is meant for. kernelNeeds are what fails below it.
+// oldest LTS host it is meant for.
 const MinKernel = "5.15"
 
 // kernelNeeds are the kernel features vmchamp uses, the release that

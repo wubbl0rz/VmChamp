@@ -1,9 +1,8 @@
 package main
 
-// The groups a project's network rules may use besides their own
-// (egress.GroupSource): vmchamp's (egress.Shipped, with the distros'
-// package mirrors), the user's global ones (project.GroupsFile) and the
-// features' (manifest key filter); and what a new rules file suggests.
+// Rule groups a project's rules may use besides their own: vmchamp's
+// (with the distros' mirrors), the user's global ones and the features';
+// and what a new rules file suggests.
 
 import (
 	"crypto/sha256"
@@ -22,16 +21,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// distroGroup is the name of d's group, without @: its family (debian
-// for debian-sid, ubuntu for ubuntu24, alma for alma10).
+// distroGroup is d's group name without @: its family (debian for debian-sid).
 func distroGroup(d *plan.Distro) string {
 	n, _, _ := strings.Cut(d.Name, "-")
 	return strings.TrimRight(n, "0123456789")
 }
 
-// distroGroups are the hosts of each distro family's package mirrors
-// (plan.Distro.RepoHostsFor), of all its releases and architectures:
-// the same everywhere.
+// distroGroups are each distro family's mirror hosts over all releases
+// and architectures, so a group means the same everywhere.
 func distroGroups() map[string][]string {
 	gs := map[string][]string{}
 	for _, d := range slices.Concat(plan.Distros, plan.MoreDistros) {
@@ -51,8 +48,7 @@ func distroGroups() map[string][]string {
 	return gs
 }
 
-// settingsDistro is the distro of the settings at path (its default
-// without a file or if it does not read).
+// settingsDistro is the distro of the settings at path (the default if unreadable).
 func settingsDistro(path string) *plan.Distro {
 	s, err := settings.Load(path)
 	if err != nil || s == nil {
@@ -61,7 +57,6 @@ func settingsDistro(path string) *plan.Distro {
 	return s.Linux()
 }
 
-// projectDistro is p's distro.
 func projectDistro(p *project.Project) *plan.Distro {
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -70,12 +65,10 @@ func projectDistro(p *project.Project) *plan.Distro {
 	return settingsDistro(path)
 }
 
-// groupSources are the levels of groups of rules of a machine of
-// distro d (@distro; nil: none): vmchamp's, the user's global groups file and the
-// features' (every feature's, built-in and the user's in featuresDir:
-// their groups are global, a name means the same everywhere). The last
-// two follow their files (egress.Watched): a running netd applies a
-// change at once.
+// groupSources are the group levels for a machine of distro d (nil: no
+// @distro): vmchamp's, the global groups file and every feature's (a name
+// means the same everywhere). The last two are watched, so a running
+// netd applies changes at once.
 func groupSources(d *plan.Distro, groupsFile, featuresDir string) []egress.GroupSource {
 	own := ""
 	if d != nil {
@@ -88,13 +81,10 @@ func groupSources(d *plan.Distro, groupsFile, featuresDir string) []egress.Group
 	}
 }
 
-// featureSource is the groups of every feature: the built-in ones' and
-// those of the user's in dir, read again when a file there changes (a
-// change counts at once). A feature of the user's that does not read is
-// an error of the source (egress.GroupsFileError): the groups of the
-// last time all of them read stay in force; before that, those of the
-// features that read (a rule with a group no level defines is broken
-// then).
+// featureSource is the groups of the built-in and the user's features in
+// dir, reread on change. If a user feature fails to read, the last fully
+// good groups stay in force (before any: those that did read), with a
+// GroupsFileError.
 func featureSource(dir string) egress.GroupSource {
 	var (
 		good   []egress.Group
@@ -123,8 +113,7 @@ func featureSource(dir string) egress.GroupSource {
 	})
 }
 
-// dirStat tells a change of the files in dir cheaply: their names,
-// sizes and times; and the newest time.
+// dirStat is a cheap change key of dir (names, sizes, times) and the newest time.
 func dirStat(dir string) (string, time.Time) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -146,8 +135,7 @@ func dirStat(dir string) (string, time.Time) {
 	return b.String(), newest
 }
 
-// dirKey tells a change of the files in dir: their names and contents
-// (sha256).
+// dirKey is a change key of dir over names and contents (sha256).
 func dirKey(dir string) string {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -165,38 +153,33 @@ func dirKey(dir string) string {
 	return b.String()
 }
 
-// hostGroupSources are groupSources with this user's files
-// (project.GroupsFile, project.FeaturesDir).
+// hostGroupSources are groupSources with this user's files.
 func hostGroupSources(d *plan.Distro) []egress.GroupSource {
 	gf, _ := project.GroupsFile()
 	fd, _ := project.FeaturesDir()
 	return groupSources(d, gf, fd)
 }
 
-// ruleSources are the levels of groups p's rules may use.
 func ruleSources(p *project.Project) []egress.GroupSource {
 	return hostGroupSources(projectDistro(p))
 }
 
-// rulesSourcesOf are those of the project whose rules file is
-// rulesPath (netd's --rules), by its settings and the user's files
-// beside it.
+// rulesSourcesOf are the group levels for netd's --rules file, from the
+// settings and the user's files beside it.
 func rulesSourcesOf(rulesPath string) []egress.GroupSource {
 	return groupSources(settingsDistro(project.SettingsOfRules(rulesPath)),
 		project.GroupsFileOfRules(rulesPath), project.FeaturesDirOfRules(rulesPath))
 }
 
-// parseRules reads p's rules file data with the groups p may use.
-// With p's timed rules in force now before them (vmchamp filter add
-// --for): what decides is what netd goes by; List is the file's alone.
+// parseRules parses p's rules file with the active timed rules first, as
+// netd sees them; List stays the file's alone.
 func parseRules(p *project.Project, data []byte) (*egress.Rules, []error) {
 	rs, errs := egress.Parse(data, ruleSources(p))
 	rs, _ = rs.WithTimed(projectTimed(p), timedNow())
 	return rs, errs
 }
 
-// projectSettings are p's saved settings (nil: none, or they do not
-// read).
+// projectSettings are p's saved settings (nil: none or unreadable).
 func projectSettings(p *project.Project) *settings.Settings {
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -209,8 +192,7 @@ func projectSettings(p *project.Project) *settings.Settings {
 	return s
 }
 
-// hostCatalog is the features of this user: the built-in ones and the
-// user's that read.
+// hostCatalog is the built-in features plus the user's that read.
 func hostCatalog() map[string]*guest.Feature {
 	b, err := guest.Builtin()
 	if err != nil {
@@ -223,8 +205,7 @@ func hostCatalog() map[string]*guest.Feature {
 	return guest.CatalogWith(b, u)
 }
 
-// rulesTemplate is what p's new rules file starts as: with the
-// suggestions of its distro and of its features.
+// rulesTemplate is p's new rules file, with its distro's and features' suggestions.
 func rulesTemplate(p *project.Project) string {
 	d := projectDistro(p)
 	var sug []egress.Suggestion
@@ -238,9 +219,9 @@ func rulesTemplate(p *project.Project) string {
 	})
 }
 
-// featureRulesInfo is what to say when p got the features added
-// (setup): the rules each suggests that p's rules file does not have
-// yet. Nothing without a rules file: a new one has the suggestions.
+// featureRulesInfo lists the suggested rules of newly added features
+// that p's rules file lacks. Nothing without a rules file: a new one
+// gets them.
 func featureRulesInfo(p *project.Project, added []string) []string {
 	if len(added) == 0 {
 		return nil
@@ -287,7 +268,6 @@ func featureRulesInfo(p *project.Project, added []string) []string {
 	return lines
 }
 
-// addedFeatures are the features of s that before (nil: none) had not.
 func addedFeatures(before, s *settings.Settings) []string {
 	var had []string
 	if before != nil {
@@ -302,13 +282,12 @@ func addedFeatures(before, s *settings.Settings) []string {
 	return added
 }
 
-// projectGroupUses are, for each of the groups names (with @), the
-// projects whose rules use it: it scans every project's rules file
-// (beside its saved settings) as text, cheap, no parse.
+// projectGroupUses maps each group name (with @) to the projects whose
+// rules use it, by a cheap text scan without parsing.
 func projectGroupUses(names []string) map[string][]string {
 	uses := map[string][]string{}
 	for _, sn := range savedNames() {
-		b, err := os.ReadFile(strings.TrimSuffix(sn.path, ".conf") + ".rules")
+		b, err := os.ReadFile(strings.TrimSuffix(sn.path, project.SettingsExt) + ".rules")
 		if err != nil {
 			continue
 		}
@@ -332,15 +311,12 @@ func projectGroupUses(names []string) map[string][]string {
 	return uses
 }
 
-// usesGroup tells whether the target:ports t names the group n.
 func usesGroup(t, n string) bool {
 	a, b, _ := strings.Cut(t, ":")
 	return a == n || b == n
 }
 
-// groupChangeInfo is what to say of the groups (names) that changed
-// (verb: "changed", "removed"):
-// which projects use them; a running machine's netd applies it at once.
+// groupChangeInfo says which projects use the changed or removed groups.
 func groupChangeInfo(changed []string, verb string) []string {
 	uses := projectGroupUses(changed)
 	var lines []string
@@ -354,8 +330,7 @@ func groupChangeInfo(changed []string, verb string) []string {
 	return lines
 }
 
-// suggestionNote is the --note of the command that adds s: whose it is
-// and why, as the rules template's comment of it says.
+// suggestionNote is the --note for adding s, as the template's comment says.
 func suggestionNote(s egress.Suggestion) string {
 	switch {
 	case s.From == "":

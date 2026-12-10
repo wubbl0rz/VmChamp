@@ -24,8 +24,8 @@ import (
 )
 
 // The vm backend's base disks: made in the QEMU builder from a base
-// image's rootfs (vmchamp-mkdisk), cached per image in VMBasesDir, copied
-// per machine (CopyVMDisk).
+// image's rootfs (vmchamp-mkdisk), cached in VMBasesDir, one overlay per
+// machine (CopyVMDisk).
 
 // Where a vm base was built (Base.Via).
 const (
@@ -36,18 +36,17 @@ const (
 // Files of a vm base disk dir.
 const (
 	vmRootFile = "root.raw"
-	// vmOverlayFile is a qcow2 overlay: a machine's disk, a feature
-	// layer's.
+	// vmOverlayFile is a qcow2 overlay: a machine's or a feature layer's.
 	vmOverlayFile = "root.qcow2"
 	vmKernelFile  = "vmlinuz"
 	vmInitrdFile  = "initrd"
 )
 
 // VMBaseSize is a base disk's size; machines grow theirs (CopyVMDisk,
-// vmchamp-growfs at boot).
+// vmchamp-growfs).
 const VMBaseSize = "8G"
 
-// MkdiskOptions are what a base disk takes from the distro.
+// MkdiskOptions are the distro's settings for a base disk.
 type MkdiskOptions struct {
 	Ext4Opts []string // plan's (*Distro).Ext4Opts
 	Resolved bool     // resolv.conf is resolved's stub
@@ -62,9 +61,9 @@ func mkdiskArgv(o MkdiskOptions, out string) []string {
 	return []string{mkdiskPath, VMBaseSize, strings.Join(o.Ext4Opts, " "), out, r}
 }
 
-// mkdiskShell is the shell command that makes the disk in a work dir on
-// the data disk, from src's tar ("": stdin), and streams it back as a
-// sparse tar on stdout: about the data only, and no share needed.
+// mkdiskShell makes the disk on the builder's data disk from src's tar
+// ("": stdin) and streams it back as a sparse tar: only the data crosses,
+// and no share is needed.
 func mkdiskShell(src string, o MkdiskOptions) string {
 	var mk []string
 	for _, a := range mkdiskArgv(o, "$o") {
@@ -82,9 +81,8 @@ func mkdiskShell(src string, o MkdiskOptions) string {
 		cmd + `; tar --format=posix --sparse -cf - -C "$o" ` + vmRootFile + " " + vmKernelFile + " " + vmInitrdFile
 }
 
-// builderExport is a mkdiskShell source that exports image ref from the
-// builder's own dockerd: no round trip through the host. Its trap removes
-// the container and the work dir.
+// builderExport is a mkdiskShell source exporting ref from the builder's
+// own dockerd, avoiding a round trip through the host.
 func builderExport(ref string) string {
 	return `c=$(docker create --entrypoint /bin/true ` + shq.Quote(ref) + `); ` +
 		`trap 'docker rm -f "$c" >/dev/null; rm -rf "$o"' EXIT; docker export "$c"`
@@ -99,9 +97,8 @@ func VMBasesDir() (string, error) {
 	return filepath.Join(cache, "vm", "bases"), nil
 }
 
-// VMBaseFiles are a base disk's files, or a feature layer's (vmlayer.go):
-// Root is root.raw (Format raw) or a layer's root.qcow2 (Format qcow2)
-// on its base's.
+// VMBaseFiles are a base disk's files, or a feature layer's (vmlayer.go),
+// whose Root is a qcow2 on its base.
 type VMBaseFiles struct {
 	Dir, Root, Kernel, Initrd string
 	Format                    string
@@ -116,16 +113,14 @@ func vmBaseFiles(dir string) VMBaseFiles {
 	return f
 }
 
-// exists tells whether there is something at p.
+// exists reports whether anything is at p.
 func exists(p string) bool {
 	_, err := os.Lstat(p)
 	return err == nil
 }
 
-// complete tells whether all files are there; a layer's (qcow2) also
-// its backing files: a layer whose base is gone (or which names its
-// base by a path that no longer is: a cache moved or copied elsewhere)
-// is no layer, it is made again.
+// complete reports whether all files are there, for a layer its backing
+// chain too: a layer whose base is gone or moved is made again.
 func (f VMBaseFiles) complete() bool {
 	for _, p := range []string{f.Root, f.Kernel, f.Initrd} {
 		if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
@@ -162,15 +157,12 @@ func vmDiskName(id string) string {
 	return h
 }
 
-// MakeVMBase makes the disk of image ref (ID id) in the builder, from the
-// rootfs of e's engine, unless it is there already. It returns the disk's
-// name (Base.Disk).
+// MakeVMBase makes the disk of image ref (ID id) in the builder unless it
+// exists, and returns its name (Base.Disk).
 //
-// On the host's engine, it makes the export's container first, which
-// keeps the image (the engine removes no image a container uses, nor
-// prunes it), and then lets go of EngineHost (ReleaseHost): the builder
-// may be busy for minutes, and the host's engine is free for others
-// meanwhile. e's Cli is not to be used for anything else after it.
+// On the host's engine it first creates the export container, which pins
+// the image, then releases EngineHost (ReleaseHost) so others can use the
+// engine while the builder works. Do not use e.Cli for anything else after.
 func (e *VMEngine) MakeVMBase(ctx context.Context, ref, id string, o MkdiskOptions) (string, error) {
 	name := vmDiskName(id)
 	if name == "" || strings.ContainsAny(name, "/.") {
@@ -206,7 +198,7 @@ func (e *VMEngine) MakeVMBase(ctx context.Context, ref, id string, o MkdiskOptio
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	// While it is made: PruneVMBases keeps it, however long that takes.
+	// Held so PruneVMBases keeps it, however long it takes.
 	release, ok := holdDir(tmp)
 	if !ok {
 		return "", fmt.Errorf("image %s: cannot lock %s", ref, tmp)
@@ -219,8 +211,7 @@ func (e *VMEngine) MakeVMBase(ctx context.Context, ref, id string, o MkdiskOptio
 		run.Command = []string{"sh", "-c", mkdiskShell(builderExport(ref), o)}
 	} else {
 		r, wait := x.stream(ctx)
-		// Whatever happens: the export stops (x.remove removes its
-		// container).
+		// Always stop the export; x.remove removes its container.
 		defer wait()
 		run.Command, run.Stdin, exported = []string{"sh", "-c", mkdiskShell("", o)}, r, wait
 	}
@@ -233,7 +224,7 @@ func (e *VMEngine) MakeVMBase(ctx context.Context, ref, id string, o MkdiskOptio
 		return "", fmt.Errorf("making the disk of %s: %w", ref, err)
 	}
 	if exported != nil {
-		// A cut tar mkdisk took for whole.
+		// The tar may have been cut without mkdisk noticing.
 		if err := exported(); err != nil {
 			return "", fmt.Errorf("making the disk of %s: %w", ref, err)
 		}
@@ -250,7 +241,7 @@ func (e *VMEngine) MakeVMBase(ctx context.Context, ref, id string, o MkdiskOptio
 	return name, nil
 }
 
-// mkdisk runs o (mkdisk with a tar out) on t and unpacks its tar in dir.
+// mkdisk runs o on t and unpacks its tar output in dir.
 func mkdisk(ctx context.Context, t *SSHTarget, o SSHRunOptions, dir string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -275,15 +266,15 @@ func mkdisk(ctx context.Context, t *SSHTarget, o SSHRunOptions, dir string) erro
 		io.Copy(io.Discard, pr) // tar's padding
 	}
 	err := <-ran
-	// The remote side's failure explains a cut tar; one we canceled not.
+	// The remote failure explains a cut tar, unless we canceled it.
 	if err != nil && (uerr == nil || !errors.Is(err, context.Canceled)) {
 		return err
 	}
 	return uerr
 }
 
-// untarDisk writes mkdisk's tar into dir, holes kept: only its three
-// files, nothing else.
+// untarDisk writes mkdisk's three files into dir, keeping holes, and
+// rejects anything else.
 func untarDisk(r io.Reader, dir string) error {
 	tr := tar.NewReader(r)
 	seen := map[string]bool{}
@@ -324,8 +315,8 @@ func untarDisk(r io.Reader, dir string) error {
 // sparseBlock is the unit writeSparse leaves a hole for.
 const sparseBlock = 4096
 
-// writeSparse copies r to f from its start, leaving blocks of zeros as
-// holes, and returns the length.
+// writeSparse copies r to f, leaving zero blocks as holes, and returns
+// the length.
 func writeSparse(f *os.File, r io.Reader) (int64, error) {
 	buf := make([]byte, 1<<20)
 	var off int64
@@ -347,8 +338,7 @@ func writeSparse(f *os.File, r io.Reader) (int64, error) {
 	return off, f.Truncate(off)
 }
 
-// writeNonZero writes the runs of b's blocks that are not all zeros at
-// off.
+// writeNonZero writes b's non-zero block runs at off.
 func writeNonZero(f *os.File, b []byte, off int64) error {
 	start := -1
 	for i := 0; i < len(b); i += sparseBlock {
@@ -382,12 +372,9 @@ func zero(b []byte) bool {
 	return true
 }
 
-// rootfsExport is a container made of an image, never started, whose
-// rootfs stream exports as a tar (docker export). While it is there, the
-// engine keeps the image: it neither removes (without force) nor prunes
-// one a container uses, and the container's rootfs stays even so. Call
-// remove in any case, also after an error or with ctx canceled: else the
-// container stays and pins the image.
+// rootfsExport is a never-started container of an image, for docker
+// export. It pins the image against removal and prune; always call
+// remove, else it pins it forever.
 type rootfsExport struct {
 	cli     *docker.Client
 	ref, id string
@@ -406,10 +393,9 @@ func newRootfsExport(ctx context.Context, cli *docker.Client, ref string) (*root
 	return &rootfsExport{cli: cli, ref: ref, id: c.ID}, nil
 }
 
-// stream exports the rootfs as a tar. wait, once done with r, stops
-// reading it and returns the export's error (none if it only broke off
-// because the reader stopped early). Call it in any case: else the
-// export blocks forever. It may be called more than once.
+// stream exports the rootfs as a tar. Always call wait when done with r,
+// else the export blocks forever; it returns the export's error (none if
+// the reader stopped early) and may be called more than once.
 func (x *rootfsExport) stream(ctx context.Context) (r io.ReadCloser, wait func() error) {
 	pr, pw := io.Pipe()
 	var stopped atomic.Bool
@@ -433,8 +419,7 @@ func (x *rootfsExport) stream(ctx context.Context) (r io.ReadCloser, wait func()
 	})
 }
 
-// remove removes the container, also after Ctrl+C (ctx canceled). It may
-// be called more than once.
+// remove removes the container, even after Ctrl+C; idempotent.
 func (x *rootfsExport) remove() {
 	x.removed.Do(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -446,12 +431,9 @@ func (x *rootfsExport) remove() {
 // exportLabel marks rootfsExport's container.
 const exportLabel = "vmchamp.export"
 
-// CopyVMDisk gives a machine its disk in dir: root.qcow2, an empty qcow2
-// overlay of sizeGiB (never less than the base's) whose backing file is
-// base's root (the base disk's root.raw, or a feature layer's
-// root.qcow2 on it), and the kernel and initrd. The machine writes only
-// into its overlay: the base stays read-only below it, for every
-// machine on it, and must stay as long as they do (PruneVMBases).
+// CopyVMDisk gives a machine its disk in dir: an empty qcow2 overlay of
+// sizeGiB on base's root, plus kernel and initrd. The base stays
+// read-only and must outlive its machines (PruneVMBases).
 func CopyVMDisk(base VMBaseFiles, dir string, sizeGiB int) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -475,8 +457,7 @@ func CopyVMDisk(base VMBaseFiles, dir string, sizeGiB int) error {
 	return nil
 }
 
-// copyDisk copies src to a new dst (replacing one): FICLONE, else
-// copySparse.
+// copyDisk replaces dst with a copy of src: FICLONE, else copySparse.
 func copyDisk(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -502,8 +483,8 @@ func copyDisk(src, dst string) error {
 	return os.Rename(tmp, dst)
 }
 
-// copySparse copies in's data extents (SEEK_DATA, SEEK_HOLE) to out,
-// whose holes stay holes, and gives out in's length.
+// copySparse copies in's data extents (SEEK_DATA/SEEK_HOLE) to out,
+// keeping holes.
 func copySparse(in, out *os.File) error {
 	fi, err := in.Stat()
 	if err != nil {
@@ -531,20 +512,14 @@ func copySparse(in, out *os.File) error {
 	return out.Truncate(size)
 }
 
-// vmBaseGrace keeps a new disk dir no record names yet: a make running
-// beside PruneVMBases may just have made it (and not locked it yet,
-// holdDir) or renamed it.
+// vmBaseGrace spares new unrecorded disk dirs: a concurrent MakeVMBase
+// may have just made or renamed one before locking it (holdDir).
 const vmBaseGrace = 15 * time.Minute
 
-// PruneVMBases removes the disk dirs in VMBasesDir that nothing needs,
-// and leftovers of failed makes. A machine's disk is an overlay on the
-// dir it was made of (a base disk, or a feature layer on one): that dir
-// stays while the machine is there, and a layer's base with it. A layer
-// no machine is on stays while its base is a recorded one (the cache for
-// the next machine of those features) and no newer layer of its prekey
-// supersedes it (start --recreate); a base disk stays while it is
-// recorded. Failing to prune is reported to log, not an error. It
-// returns how many it removed and how many bytes that freed.
+// PruneVMBases removes unneeded disk dirs in VMBasesDir and leftovers of
+// failed makes. Kept: dirs machines are on (and a layer's base), recorded
+// bases, and layers on a recorded base not superseded by a newer layer of
+// the same prekey (start --recreate). Failures are only logged.
 func PruneVMBases(log io.Writer) (n int, freed int64) {
 	dir, err := VMBasesDir()
 	if err != nil {
@@ -582,7 +557,7 @@ func PruneVMBases(log io.Writer) (n int, freed int64) {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
-		// A disk MakeVMBase is still making (it holds its dir) stays.
+		// Skip a dir MakeVMBase still holds.
 		release, ok := holdDir(path)
 		if !ok {
 			continue
@@ -676,9 +651,8 @@ func keptVMLayers(dir string, entries []os.DirEntry, machines, recorded map[stri
 	return kept
 }
 
-// holdDir takes an flock on dir, without waiting: ok is false if
-// another process holds it (or dir cannot be opened). The lock goes with
-// release, or when the process ends.
+// holdDir flocks dir without waiting; ok is false if it is held or
+// cannot be opened.
 func holdDir(dir string) (release func(), ok bool) {
 	f, err := os.Open(dir)
 	if err != nil {
@@ -691,9 +665,8 @@ func holdDir(dir string) (release func(), ok bool) {
 	return func() { f.Close() }, true
 }
 
-// vmMachineBases are the base disks (Base.Disk) the vm machines were made
-// of, by name. A machine dir whose state cannot be read is an error: its
-// base is not known.
+// vmMachineBases are the disk dirs vm machines are on. An unreadable
+// machine state is an error, since its base is unknown.
 func vmMachineBases() (map[string]bool, error) {
 	used := map[string]bool{}
 	dir, err := VMMachinesDir()
@@ -722,8 +695,7 @@ func vmMachineBases() (map[string]bool, error) {
 	return used, nil
 }
 
-// diskUsage is what the files in dir take on disk (their blocks: holes
-// do not count).
+// diskUsage is the allocated size of dir's files (holes excluded).
 func diskUsage(dir string) int64 {
 	var n int64
 	entries, _ := os.ReadDir(dir)
@@ -736,11 +708,11 @@ func diskUsage(dir string) int64 {
 	return n
 }
 
-// sizeText is n bytes in MiB, for logs.
+// sizeText formats n bytes in MiB, for logs.
 func sizeText(n int64) string { return strconv.FormatInt(n>>20, 10) + " MiB" }
 
-// RemoveVMBases removes all base disks and the record of the bases
-// (Bases), once no machine is left (rm --all).
+// RemoveVMBases removes all base disks and the bases record (rm --all,
+// once no machine is left).
 func RemoveVMBases() error {
 	dir, err := VMBasesDir()
 	if err != nil {

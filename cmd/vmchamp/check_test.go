@@ -17,11 +17,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The sections run at once, in their order; one that panics is a Fail,
-// one that takes longer than the timeout a Warn, the others unharmed.
+// Sections run in parallel, results in order; a panic becomes a Fail, a
+// timeout a Warn, and neither affects the others.
 func TestRunSections(t *testing.T) {
-	// The slow ones end once all three run: one after the other, they
-	// would take longer than the timeout.
+	// The slow ones only finish if all three run in parallel.
 	var slowRun sync.WaitGroup
 	slowRun.Add(3)
 	slow := func(*check.Env) check.Section {
@@ -65,8 +64,8 @@ func TestRunSections(t *testing.T) {
 	}
 }
 
-// goAt's wait returns the value, or nothing once its timeout from the
-// start has passed; values started together cost the longest timeout.
+// goAt's deadline counts from the start, so values started together cost
+// only the longest timeout.
 func TestGoAt(t *testing.T) {
 	t0 := time.Now()
 	fast := goAt(time.Second, func() string { return "fast" })
@@ -95,14 +94,11 @@ func TestSectionName(t *testing.T) {
 	}
 }
 
-// fakeSectionsEnv makes the test binary's main (runMain) run fakeSections
-// first.
+// fakeSectionsEnv makes runMain in the test binary call fakeSections first.
 const fakeSectionsEnv = "VMCHAMP_TEST_FAKE_SECTIONS"
 
-// fakeSections puts in place of check.Sections three that say on stderr
-// that they ran and fail: status must not run them, self status runs
-// them all at once. Each ends once all three run; not at once, its
-// failure is another.
+// fakeSections replaces check.Sections with three failing sections that
+// report on stderr; each only finishes if all three run in parallel.
 func fakeSections() {
 	var fns []func(*check.Env) check.Section
 	var started sync.WaitGroup
@@ -125,9 +121,8 @@ func fakeSections() {
 	check.Sections = fns
 }
 
-// status runs none of self status's sections (check.Sections): only
-// what touches the project; self status runs them all, at once, also
-// outside a project, and exits 1 on their failures.
+// status runs none of the host sections; self status runs them all in
+// parallel, also outside a project, and exits 1 on failures.
 func TestStatusLeavesHostToSelf(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -179,8 +174,8 @@ func TestSelfCommand(t *testing.T) {
 	}
 }
 
-// The image line: the base's age; from two days before start offers a
-// rebuild, that threshold beside it.
+// The image line shows the base's age, and the rebuild threshold once it
+// is two days away.
 func TestImageAge(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
@@ -213,7 +208,7 @@ func TestStatusCommand(t *testing.T) {
 		t.Errorf("--help: exit %d, stderr %q\n%s", code, stderr, stdout)
 	}
 	_, stderr, code = runMain(t, "status", "a", "b")
-	if code != 2 || !strings.Contains(stderr, `error: unexpected arguments ["b"]`) || !strings.Contains(stderr, "  vmchamp status --help") {
+	if code != 2 || !strings.Contains(stderr, `error: unexpected arguments ["a" "b"]`) || !strings.Contains(stderr, "  vmchamp status --help") {
 		t.Errorf("extra: exit %d, stderr %q", code, stderr)
 	}
 	_, stderr, code = runMain(t, "status", "--x")
@@ -222,8 +217,9 @@ func TestStatusCommand(t *testing.T) {
 	}
 }
 
-// target: a path is a directory, a bare name a directory of that name
-// without a machine, else a scratch machine with settings, else an error.
+// target: a path is a directory; a bare name is a directory when no
+// machine has that name, else a scratch machine with settings, else an
+// error.
 func TestTarget(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir()) // no vm machines
@@ -243,7 +239,7 @@ func TestTarget(t *testing.T) {
 		}
 	}
 
-	if _, err := target(ctx, "toy"); err == nil || !strings.Contains(err.Error(), "vmchamp scratch toy") {
+	if _, err := target(ctx, "toy"); err == nil || !strings.Contains(err.Error(), "vmchamp scratch -m toy") {
 		t.Errorf("target(toy) without anything: %v", err)
 	}
 	path, err := project.Scratch("toy").SettingsFile()
@@ -255,5 +251,64 @@ func TestTarget(t *testing.T) {
 	}
 	if p, err := target(ctx, "toy"); err != nil || p.Dir != "" || p.Name != "toy" {
 		t.Errorf("target(toy) with settings = %+v, %v; want the scratch machine", p, err)
+	}
+}
+
+// The machine goes only with -m: a positional that is a directory (or a
+// machine) is refused with the command line to use, exit 2.
+func TestOldMachineArg(t *testing.T) {
+	isolatedProject(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	os.Mkdir("app", 0o755)
+	for _, c := range []struct{ args, want string }{
+		{"start app", "vmchamp start -m app"},
+		{"start --detach ./app", "vmchamp start -m ./app"},
+		{"stop app", "vmchamp stop -m app"},
+		{"pull app", "vmchamp pull -m app"},
+		{"status app", "vmchamp status -m app"},
+		{"logs --console app", "vmchamp logs -m app"},
+		{"setup app cpus=2", "vmchamp setup -m app cpus=2"},
+		{"rm --yes app", "vmchamp rm -m app"},
+		{"rm -m x app", "vmchamp rm -m x -m app"},
+		{"network app", "vmchamp network -m app"},
+		{"network filtered app", "vmchamp network filtered -m app"},
+		{"secret app", "vmchamp secret -m app"},
+		{"secret add app tok /x", "vmchamp secret add -m app tok /x"},
+		{"secret rm app tok", "vmchamp secret rm -m app tok"},
+		{"filter app", "vmchamp filter -m app"},
+		{"filter add app allow name/https x.com:443", "vmchamp filter add -m app allow name/https x.com:443"},
+		{"filter rm app 2", "vmchamp filter rm -m app 2"},
+		{"filter blocked app pypi", "vmchamp filter blocked -m app pypi"},
+		{"filter blocked --clear app", "vmchamp filter blocked -m app"},
+		{"filter test app github.com:22", "vmchamp filter test -m app github.com:22"},
+		{"filter groups show app @debian", "vmchamp filter groups show -m app @debian"},
+		{"features add app docker", "vmchamp features add -m app docker"},
+		{"move app /tmp/new", "vmchamp move -m app /tmp/new"},
+		{"move --relink app", "vmchamp move --relink -m app"},
+		{"fork app h:src/app", "vmchamp fork -m app h:src/app"},
+		{"scratch toy", "vmchamp scratch -m toy"},
+		{"unattended status app", "vmchamp unattended status -m app"},
+	} {
+		args := strings.Fields(c.args)
+		_, stderr, code := runMain(t, args...)
+		if code != 2 || !strings.Contains(stderr, ": the machine goes with -m: "+c.want) {
+			t.Errorf("%s: exit %d, stderr %q; want the hint %q", c.args, code, stderr, c.want)
+		}
+	}
+	// Not a machine nor a directory: no hint.
+	_, stderr, code := runMain(t, "status", "nope")
+	if code != 2 || strings.Contains(stderr, "-m") || !strings.Contains(stderr, `unexpected arguments ["nope"]`) {
+		t.Errorf("status nope: exit %d, stderr %q", code, stderr)
+	}
+	// A dir named like a subcommand or with = is a machine like any other.
+	for _, d := range []string{"add", "my=app"} {
+		os.Mkdir(d, 0o755)
+	}
+	if p, err := target(context.Background(), "add"); err != nil || filepath.Base(p.Dir) != "add" {
+		t.Errorf("-m add: %+v, %v", p, err)
+	}
+	if p, err := target(context.Background(), "./my=app"); err != nil || filepath.Base(p.Dir) != "my=app" {
+		t.Errorf("-m ./my=app: %+v, %v", p, err)
 	}
 }

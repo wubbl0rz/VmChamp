@@ -1,7 +1,6 @@
 package main
 
-// Tests of the host side of the bridge's security audit fixes B1
-// (clipboard) and B5 in package main.
+// Security tests for the bridge's host side: clipboard and log escapes.
 
 import (
 	"context"
@@ -17,8 +16,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// stdoutOf runs f with os.Stdout a pipe (not a terminal) and returns
-// what it wrote.
+// stdoutOf runs f with os.Stdout a pipe (not a terminal) and returns its output.
 func stdoutOf(t *testing.T, f func() error) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -39,9 +37,8 @@ func stdoutOf(t *testing.T, f func() error) string {
 	return out
 }
 
-// B5: vmchamp logs --console (and --bridge) take the machine's escape
-// sequences out also into a pipe (vmchamp logs --console | less -R);
-// --raw gives the bytes as they are.
+// logs --console (and --bridge) strip the machine's escape sequences also
+// into a pipe (logs --console | less -R); --raw keeps the bytes.
 func TestPageLogsFiltered(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -74,9 +71,8 @@ func TestLogsRawCommandLine(t *testing.T) {
 	}
 }
 
-// B1: the project's setting clipboard=no refuses copies, read at each
-// copy; yes (the default, also without settings) takes the host's
-// clipboard command, quiet too, without a notification.
+// clipboard=no refuses copies, read at each copy; yes (the default, also
+// without settings) uses the host's clipboard command quietly.
 func TestProjectClipboard(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p := project.Scratch("toy")
@@ -88,26 +84,51 @@ func TestProjectClipboard(t *testing.T) {
 	if argv, quiet, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" || quiet {
 		t.Errorf("no settings: %q %v %v", argv, quiet, err)
 	}
-	writeLog(t, path, "backend=container\nclipboard=no\n")
+	writeLog(t, path, "backend = \"container\"\nclipboard = \"no\"\n")
 	if _, _, err := projectClipboard(p, clip); !errors.Is(err, errCopyOff) ||
 		!strings.Contains(err.Error(), "copying into the host's clipboard is off for this project (setting clipboard, vmchamp setup on the host)") {
 		t.Errorf("clipboard=no: %v", err)
 	}
-	writeLog(t, path, "backend=container\nclipboard=quiet\n")
+	writeLog(t, path, "backend = \"container\"\nclipboard = \"quiet\"\n")
 	if argv, quiet, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" || !quiet {
 		t.Errorf("clipboard=quiet: %q %v %v", argv, quiet, err)
 	}
-	writeLog(t, path, "backend=container\nclipboard=yes\n")
+	writeLog(t, path, "backend = \"container\"\nclipboard = \"yes\"\n")
 	if argv, quiet, err := projectClipboard(p, clip); err != nil || argv[0] != "wl-copy" || quiet {
 		t.Errorf("clipboard=yes: %q %v %v", argv, quiet, err)
 	}
-	writeLog(t, path, "backend=container\nclipboard=maybe\n")
+	writeLog(t, path, "backend = \"container\"\nclipboard = \"maybe\"\n")
 	if _, _, err := projectClipboard(p, clip); err == nil {
 		t.Error("unreadable settings: no error")
 	}
 }
 
-// B3: status lists the bridge's forwards at their URLs.
+// notify=no turns the machine's notices off, read at each; on by
+// default, also without settings; unreadable settings are an error
+// (the bridge takes it as off).
+func TestProjectNotify(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := project.Scratch("toy")
+	path, err := p.SettingsFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on, err := projectNotify(p); !on || err != nil {
+		t.Errorf("no settings: %v %v", on, err)
+	}
+	for text, want := range map[string]bool{"": true, "notify = \"yes\"\n": true, "notify = \"no\"\n": false} {
+		writeLog(t, path, "backend = \"container\"\n"+text)
+		if on, err := projectNotify(p); on != want || err != nil {
+			t.Errorf("%q: %v %v, want %v", text, on, err, want)
+		}
+	}
+	writeLog(t, path, "backend = \"container\"\nnotify = \"maybe\"\n")
+	if on, err := projectNotify(p); on || err == nil {
+		t.Errorf("unreadable settings: %v %v", on, err)
+	}
+}
+
+// status lists the bridge's forwards at their URLs.
 func TestForwardsText(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())

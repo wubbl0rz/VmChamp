@@ -1,11 +1,10 @@
 package main
 
-// start --recreate (and scratch --recreate): this project's machine
-// anew, on the newest base there is, its features installed anew in a
-// layer of their own (fresh packages, even with the manifests as they
-// were). The home and /work stay, so do the settings; the base and other
-// projects' machines and layers are not touched. A running machine is
-// refused: start never takes one away from under whoever works in it.
+// start --recreate (and scratch --recreate) rebuilds this project's machine
+// on the newest base, with its features reinstalled in a fresh layer (fresh
+// packages even with unchanged manifests). Home, /work and settings stay;
+// the base and other projects are untouched. A running machine is refused,
+// so start never pulls it from under a user.
 
 import (
 	"fmt"
@@ -16,16 +15,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// recreatePlan is what start --recreate does with a project's machine.
 type recreatePlan struct {
 	replace bool     // an old machine goes
 	layer   bool     // the features are installed anew, in a new layer
 	kept    []string // what stays, by the machine's paths: /work, the home
 }
 
-// planRecreate is the recreatePlan of p's machine m (nil: there is none)
-// with features (the project's); a running m is an error that says how
-// to stop it first.
+// planRecreate plans for p's machine m (nil: none); a running m is an
+// error saying how to stop it first.
 func planRecreate(p *project.Project, m *engine.Machine, features []string) (recreatePlan, error) {
 	if m != nil && m.Running() {
 		stop, start := recreateCommands(p)
@@ -39,22 +36,20 @@ func planRecreate(p *project.Project, m *engine.Machine, features []string) (rec
 	return r, nil
 }
 
-// recreateCommands are the commands that stop p's machine and recreate
-// it: of the current directory's project, another project's (its dir),
-// a scratch machine's (its name).
+// recreateCommands are the commands to stop and recreate p's machine, for
+// the current directory's project, another one (by dir) or a scratch one.
 func recreateCommands(p *project.Project) (stop, start string) {
 	switch {
 	case p.Dir == "":
-		return "vmchamp stop " + p.Name, "vmchamp scratch --recreate " + p.Name
+		return "vmchamp stop" + machineOpt(p.Name), "vmchamp scratch --recreate" + machineOpt(p.Name)
 	case otherProject(p) != "":
-		return "vmchamp stop " + p.Dir, "vmchamp start --recreate " + p.Dir
+		return "vmchamp stop" + machineOpt(p.Dir), "vmchamp start --recreate" + machineOpt(p.Dir)
 	}
 	return "vmchamp stop", "vmchamp start --recreate"
 }
 
-// result is the line start --recreate leaves for p's machine, before
-// start's own "ready": "recreated NAME · features installed anew ·
-// kept /work and /home/u".
+// result is start --recreate's line before start's own "ready":
+// "recreated NAME · features installed anew · kept /work and /home/u".
 func (r recreatePlan) result(name string) string {
 	verb := "recreated"
 	if !r.replace {

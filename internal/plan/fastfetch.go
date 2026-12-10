@@ -9,25 +9,17 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// The login greeting: fastfetch, once per ssh session (fastfetchLogin),
-// in vmchamp's colors rather than the distro's: the title's user in the
-// logo's orange, its host in the logo's gold, the line under it and the
-// module keys running through the logo's gradient, on every distro the
-// same, beside vmchamp's cup (not the distro's logo), few facts. The
-// values in the terminal's color. A fastfetch config of the user's
-// wins: then it is plain fastfetch.
-//
-// Setup writes the configs at every start (fastfetchSetup): the line
-// under the title is a gradient as long as the title, the user@host it
-// knows (fastfetch's own separator cannot color each character).
+// The login greeting: fastfetch in vmchamp's colors and cup, the same on
+// every distro; a user's own fastfetch config wins. Setup writes the configs
+// at every start, as the title underline is a gradient as long as user@host
+// (fastfetch's own separator cannot color each character).
 const (
 	FastfetchConfig      = "/etc/vmchamp/fastfetch.jsonc"
 	FastfetchConfigLight = "/etc/vmchamp/fastfetch-light.jsonc"
 )
 
-// fastfetchUserConfigs are the fastfetch configs that are not vmchamp's
-// (the user's, an admin's): where one is, the greeting is plain
-// fastfetch, which reads it. As fastfetch looks for them.
+// fastfetchUserConfigs are where fastfetch looks for configs not vmchamp's;
+// with one present the greeting is plain fastfetch.
 var fastfetchUserConfigs = []string{
 	`${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/config.jsonc`,
 	`$HOME/.config/fastfetch/config.jsonc`,
@@ -38,13 +30,11 @@ var fastfetchUserConfigs = []string{
 // rgb is a 24-bit color.
 type rgb struct{ r, g, b uint8 }
 
-// sgr is c as an SGR foreground parameter: 24-bit, written as fastfetch
-// passes it to the terminal (all its 2.x versions; "#rrggbb" only the
-// newer ones).
+// sgr is c as an SGR foreground parameter, which all fastfetch 2.x pass
+// through ("#rrggbb" only newer ones).
 func (c rgb) sgr() string { return fmt.Sprintf("38;2;%d;%d;%d", c.r, c.g, c.b) }
 
-// logoStops are the stops of the logo's gradient (ui.LogoStops: the
-// logo's own on a dark terminal, darker on a light one).
+// logoStops are the logo gradient's stops (ui.LogoStops).
 func logoStops(light bool) [3]rgb {
 	var out [3]rgb
 	for i, c := range ui.LogoStops(light) {
@@ -53,8 +43,7 @@ func logoStops(light bool) [3]rgb {
 	return out
 }
 
-// gradient is n colors running through stops, the first the first stop,
-// the middle one (of an odd n) the middle stop, the last the last stop.
+// gradient is n colors running through stops, hitting the first and last exactly.
 func gradient(stops [3]rgb, n int) []rgb {
 	cs := make([]rgb, n)
 	lerp := func(a, b uint8, t float64) uint8 { return uint8(float64(a) + (float64(b)-float64(a))*t + 0.5) }
@@ -73,22 +62,19 @@ func gradient(stops [3]rgb, n int) []rgb {
 	return cs
 }
 
-// fastfetchModules are the greeting's few facts: the system, memory and
-// disk, short (no architecture, no percentages), keyed as here. The keys
-// run back through the gradient, gold to orange: the last key sits above
-// the prompt, whose filtered gold would else meet the gradient's gold.
+// fastfetchModules are the greeting's few facts. Their keys run the gradient
+// backwards: the last key, above the prompt, is orange, not gold next to the
+// filtered mode's gold.
 var fastfetchModules = []map[string]any{
 	{"type": "os", "key": "OS", "format": "{pretty-name}"},
 	{"type": "memory", "key": "Memory", "format": "{used} / {total}"},
 	{"type": "disk", "key": "Disk", "folders": "/", "format": "{size-used} / {size-total}"},
 }
 
-// fastfetchCup is the greeting's logo: vmchamp's cup with a 1, each line
-// one step of the gradient ($1 to $4, fastfetch's logo colors).
-var fastfetchCup = []string{"┌─────┐", "╰╮ 1 ╭╯", " ╰─┬─╯", "  ═╧═"}
+// fastfetchCup is the greeting's logo, a gradient step per line ($1..$4).
+var fastfetchCup = ui.Cup
 
-// fastfetchJSON is the fastfetch config of the greeting for title
-// (user@host, the separator's length), light the light terminal's.
+// fastfetchJSON is the greeting's fastfetch config for title (user@host).
 func fastfetchJSON(title string, light bool) string {
 	stops := logoStops(light)
 	var sep strings.Builder
@@ -132,8 +118,7 @@ func fastfetchJSON(title string, light bool) string {
 		string(b) + "\n"
 }
 
-// fastfetchSetup is Setup's part that writes the greeting's configs
-// (FastfetchConfig, FastfetchConfigLight) for m's user and hostname.
+// fastfetchSetup writes the greeting's configs for m's user and hostname.
 func fastfetchSetup(m Machine) []string {
 	host, _, _ := strings.Cut(m.Hostname, ".") // fastfetch's title: the short name
 	title := m.User + "@" + host
@@ -144,15 +129,10 @@ func fastfetchSetup(m Machine) []string {
 	}
 }
 
-// fastfetchScript is /etc/profile.d's script that shows fastfetch on an
-// ssh login: once per session, not in tmux's shells nor without a
-// terminal (scp, an editor's remote shell, ssh running a command). Only
-// an interactive shell counts: RHEL's /etc/bashrc reads profile.d into
-// /dev/null for the bash -c that ssh runs before the login shell of
-// vmchamp start, which would else take the greeting. With vmchamp's
-// config (dark, light: the theme as the prompt decides it, from
-// infoFile and themeFile), unless a fastfetch config of the user's is
-// there (userConfigs). POSIX sh: any login shell may read profile.d.
+// fastfetchScript (POSIX sh, for any login shell) greets once per ssh
+// session with a terminal, not in tmux. Only interactive shells count:
+// RHEL's /etc/bashrc sources profile.d into /dev/null for the bash -c start
+// runs before the login shell, which would otherwise eat the greeting.
 func fastfetchScript(infoFile, themeFile, dark, light string, userConfigs []string) string {
 	q := make([]string, len(userConfigs))
 	for i, c := range userConfigs {
@@ -190,5 +170,5 @@ esac
 	).Replace(s)
 }
 
-// fastfetchLogin is the greeting's /etc/profile.d script (fastfetchScript).
+// fastfetchLogin is the greeting's /etc/profile.d script.
 var fastfetchLogin = fastfetchScript(InfoFile, ThemeFile, FastfetchConfig, FastfetchConfigLight, fastfetchUserConfigs)

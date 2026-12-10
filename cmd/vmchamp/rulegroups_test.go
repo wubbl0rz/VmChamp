@@ -15,8 +15,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// Each distro family is a group of its mirrors; @distro is the
-// project's; a new rules file suggests its lines.
+// Each distro family is a group of its mirrors; @distro is the project's;
+// a new rules file suggests its lines.
 func TestDistroGroups(t *testing.T) {
 	gs := distroGroups()
 	if got := slices.Sorted(maps.Keys(gs)); !slices.Equal(got, []string{"alma", "arch", "cachyos", "debian", "fedora", "ubuntu"}) {
@@ -37,13 +37,13 @@ func TestDistroGroups(t *testing.T) {
 	if g, _, _ := rs.Group("@distro"); !slices.Equal(g.Include, gs["fedora"]) {
 		t.Errorf("@distro %+v", g)
 	}
-	if got := project.SettingsOfRules("/c/projects/x-1.rules"); got != "/c/projects/x-1.conf" {
+	if got := project.SettingsOfRules("/c/projects/x-1.rules"); got != "/c/projects/x-1.toml" {
 		t.Errorf("SettingsOfRules %s", got)
 	}
 }
 
-// Every built-in feature's suggestions read with every level of groups
-// for every distro family.
+// Every built-in feature's suggestions parse with every group level for
+// every distro family.
 func TestFeatureSuggestionsRead(t *testing.T) {
 	b, err := guest.Builtin()
 	if err != nil {
@@ -58,14 +58,14 @@ func TestFeatureSuggestionsRead(t *testing.T) {
 	}
 }
 
-// A new rules file suggests the project's features' rules; a rules file
-// made before gets an info line at setup; the projects using a group
-// are found; netd's sources are the user's files beside the rules.
+// A new rules file suggests the features' rules; an existing one gets an
+// info line at setup; projects using a group are found; netd's sources
+// are the user's files beside the rules.
 func TestFeatureRules(t *testing.T) {
 	p := isolatedProject(t)
 	sp, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(sp), 0o755)
-	os.WriteFile(sp, []byte("backend=container\nfeatures=podman,docker\n"), 0o644)
+	os.WriteFile(sp, []byte("backend = \"container\"\nfeatures = [\"podman\", \"docker\"]\n"), 0o644)
 	if s, err := settings.Load(sp); err != nil || s == nil {
 		t.Fatalf("settings %v %v", s, err)
 	}
@@ -89,7 +89,7 @@ func TestFeatureRules(t *testing.T) {
 		!strings.Contains(info, "vmchamp filter groups show @docker-hub") {
 		t.Errorf("info:\n%s", info)
 	}
-	// vmchamp filter: a hint for each suggested rule the file has not.
+	// vmchamp filter hints at each suggested rule the file lacks.
 	rs, _ := parseRules(p, []byte("allow name/https @docker-ce:@https\n"))
 	var hints []string
 	for _, h := range featureSuggestionsMissing(p, rs) {
@@ -104,8 +104,7 @@ func TestFeatureRules(t *testing.T) {
 		t.Errorf("added %q", got)
 	}
 
-	// The saved settings name the project, its rules file beside them.
-	os.WriteFile(sp, []byte("backend=container\nname=app\nfeatures=docker\n"), 0o644)
+	os.WriteFile(sp, []byte("backend = \"container\"\nname = \"app\"\nfeatures = [\"docker\"]\n"), 0o644)
 	uses := projectGroupUses([]string{"@docker-ce", "@none"})
 	if !slices.Equal(uses["@docker-ce"], []string{"app"}) || len(uses["@none"]) != 0 {
 		t.Errorf("uses %+v", uses)
@@ -114,7 +113,7 @@ func TestFeatureRules(t *testing.T) {
 		t.Errorf("change info %q", got)
 	}
 
-	// netd: the global groups beside the rules, live.
+	// netd: the global groups beside the rules, read live.
 	gf, _ := project.GroupsFile()
 	if gf != project.GroupsFileOfRules(rp) {
 		t.Errorf("groups file %s, of the rules %s", gf, project.GroupsFileOfRules(rp))
@@ -126,8 +125,8 @@ func TestFeatureRules(t *testing.T) {
 	}
 }
 
-// features edit checks a feature's groups against every level, and
-// says which projects use a changed group.
+// features edit checks a feature's groups against every level and names
+// the projects using a changed group.
 func TestCheckFeatureFilter(t *testing.T) {
 	p := isolatedProject(t)
 	b, _ := guest.Builtin()
@@ -137,7 +136,7 @@ func TestCheckFeatureFilter(t *testing.T) {
 	os.WriteFile(gf, []byte("group @office\n  include office.example\n"), 0o600)
 	sp, _ := p.SettingsFile()
 	os.MkdirAll(filepath.Dir(sp), 0o755)
-	os.WriteFile(sp, []byte("backend=container\nname=app\n"), 0o644)
+	os.WriteFile(sp, []byte("backend = \"container\"\nname = \"app\"\n"), 0o644)
 	rp, _ := p.RulesFile()
 	os.WriteFile(rp, []byte("allow name/https @tools:@https\n"), 0o600)
 	feature := func(groups, suggest string) []byte {
@@ -158,8 +157,8 @@ func TestCheckFeatureFilter(t *testing.T) {
 			t.Errorf("%s: %v, want %q", c.in, err, c.want)
 		}
 	}
-	// One of vmchamp's names (shipped, a built-in feature's) is no
-	// error: the user's feature hides it, said.
+	// Shadowing one of vmchamp's names (shipped or a built-in feature's) is
+	// no error, only reported.
 	for in, want := range map[string]string{
 		`docker-ce = ["x.example"]`: "@docker-ce: yours (feature t) hides feature docker's @docker-ce; rename yours to use feature docker's",
 		`debian = ["x.example"]`:    "@debian: yours (feature t) hides vmchamp's @debian; rename yours to use vmchamp's",

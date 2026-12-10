@@ -15,11 +15,11 @@ func TestUsageText(t *testing.T) {
 	if got := memText(m, u, " / "); got != "2.1 GiB / 4.0 GiB" {
 		t.Errorf("mem %q", got)
 	}
-	// A container's limit now (followHost changed it) before the label.
+	// The container's current limit (followHost) wins over the label.
 	if got := memText(m, engine.Usage{UsedBytes: 2150 << 20, LimitBytes: 30 << 30}, " / "); got != "2.1 GiB / 30.0 GiB" {
 		t.Errorf("mem with the limit now %q", got)
 	}
-	// Without the label (an older machine): only what it uses.
+	// Without a label or limit: only the usage.
 	if got := memText(&engine.Machine{}, u, " / "); got != "2.1 GiB" {
 		t.Errorf("mem without label %q", got)
 	}

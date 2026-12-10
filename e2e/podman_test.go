@@ -13,12 +13,9 @@ import (
 
 var helloRe = regexp.MustCompile(`Hello (from Docker!|Podman World)`)
 
-// podmanRefused is the keyword of why start refuses the feature podman
-// on backend b with distro d before any build, "" if it does not: on a
-// rootless Podman engine (settings.NestedContainersMisfit: "rootless"),
-// and alma8 in a container machine (the feature's requires: unfit,
-// "alma8"). The wording: internal/settings/rootlesspodman_test.go,
-// internal/guest/requires_test.go.
+// podmanRefused is the keyword of why start refuses feature podman on b/d
+// ("rootless" engine, "alma8" container), "" if allowed. Wording:
+// internal/settings/rootlesspodman_test.go, internal/guest/requires_test.go.
 func podmanRefused(b string, d *plan.Distro) string {
 	if b == "vm" {
 		return ""
@@ -33,14 +30,11 @@ func podmanRefused(b string, d *plan.Distro) string {
 	return ""
 }
 
-// podmanRefusal: start of m (features with podman) is refused (exit 1,
-// error: naming podman and want, podmanRefused's keyword), before any
-// build: no machine made.
+// podmanRefusal: start of m is refused naming podman and want, before any build.
 func podmanRefusal(t *testing.T, m *machine, want string) {
 	t.Helper()
-	out, err := m.run(t, time.Minute, "start")
-	// alma8 on rootless Podman: either refusal will do (the unfit one
-	// comes first).
+	out, err := m.run(t, time.Minute, "start", "--detach")
+	// alma8 on rootless Podman: either refusal will do.
 	if !refusedErr(out, err) || !hasWords(out, "podman") || !(hasWords(out, want) || m.distro.Name == "alma8" && hasWords(out, "alma8")) {
 		t.Errorf("start not refused (want exit 1, error: naming podman and %q): %v\n%s", want, err, indent(out))
 	}
@@ -49,16 +43,11 @@ func podmanRefusal(t *testing.T, m *machine, want string) {
 	}
 }
 
-// podmanChecks is the feature podman in m (running, the probe in
-// /work): rootless Podman as the user, without sudo; podman run of
-// hello-world, a container as root of its user namespace that reads
-// /work and reaches the internet; the storage on the machine's own disk
-// (plan.PodmanStorageDir), nothing in the home; subordinate ids for the
-// user; newuidmap without the setuid bit; the API socket enabled for
-// the user. Without the feature docker no docker command (no
-// podman-docker: it clashes with the feature docker). On docker and
-// podman the storage dir is a volume of the machine's: its name, for
-// the check after rm.
+// podmanChecks: rootless Podman as the user without sudo; storage on the
+// machine's disk (plan.PodmanStorageDir), not in home; newuidmap without
+// setuid; API socket enabled. No podman-docker (clashes with feature
+// docker). On container backends it returns the storage volume's name
+// for the check after rm.
 func podmanChecks(t *testing.T, m *machine, withDocker bool) (vol string) {
 	u := strings.TrimSpace(m.sh(t, "id -un"))
 	conf := m.sh(t, `grep -h '^rootless_storage_path' /etc/containers/storage.conf; grep -c "^`+u+`:" /etc/subuid /etc/subgid; stat -c '%A %U %n' /usr/bin/newuidmap /usr/bin/newgidmap `+plan.PodmanStorageDir+`/`+u)
@@ -111,14 +100,9 @@ func podmanChecks(t *testing.T, m *machine, withDocker bool) (vol string) {
 	return vol
 }
 
-// dockerChecks is the feature docker in m (a vm, with podman too): both
-// installed (podman brings no docker command of its own, so no package
-// clash), docker is Docker's (client and server, no Podman in them:
-// podman-docker's says "Podman Engine"), docker run of hello-world
-// works (rootful Docker through its group); Docker's docker0 is
-// 10.123.0.1/24 (its daemon.json) and a compose-style network is in
-// 10.123.0.0/16; its firewall backend is nftables where the kernel has
-// no xt_addrtype, else Docker's default; a container reaches the
+// dockerChecks: feature docker beside podman (no package clash): docker is
+// real Docker (not podman-docker), docker0 is 10.123.0.1/24 and compose
+// networks in 10.123.0.0/16 (daemon.json); a container reaches the
 // internet and a published port.
 func dockerChecks(t *testing.T, m *machine) {
 	if out, err := m.ssh(t, time.Minute, "docker version 2>&1"); err != nil || strings.Contains(out, "Podman") || !strings.Contains(out, "Server:") {
@@ -135,17 +119,15 @@ func dockerChecks(t *testing.T, m *machine) {
 	if !strings.Contains(got, "inet 10.123.0.1/24") || !strings.Contains(got, `"base": "10.123.0.0/16"`) || !strings.HasPrefix(got, "10.123.") {
 		t.Errorf("docker0 and networks in 10.123.0.0/16:\n%s", indent(got))
 	}
-	// Docker's firewall: nftables where the kernel has no xt_addrtype
-	// (EL 10.3), with vmchamp's drop-in for IPv4 forwarding; else
-	// Docker's default (iptables), no drop-in.
+	// Firewall: nftables plus vmchamp's IPv4-forwarding drop-in where the
+	// kernel lacks xt_addrtype (EL 10.3); else Docker's default iptables.
 	got = m.sh(t, `if PATH=$PATH:/usr/sbin:/sbin modprobe -n -q xt_addrtype; then echo addrtype; fi; grep -o '"firewall-backend": "[a-z]*"' /etc/docker/daemon.json; cat /etc/sysctl.d/90-vmchamp-docker.conf 2>/dev/null; echo forward=$(cat /proc/sys/net/ipv4/ip_forward)`)
 	nft := !strings.HasPrefix(got, "addrtype\n")
 	if strings.Contains(got, `"firewall-backend": "nftables"`) != nft || strings.Contains(got, "\nnet.ipv4.ip_forward = 1\n") != nft || !strings.Contains(got, "forward=1") {
 		t.Errorf("Docker's firewall backend (nftables: %v):\n%s", nft, indent(got))
 	}
 	t.Logf("Docker's firewall backend nftables: %v", nft)
-	// A container reaches the internet, and a published port (-p) the
-	// container, through the machine's address (Docker's DNAT).
+	// A published port reaches the container via the machine's address (DNAT).
 	out, err = m.ssh(t, 5*time.Minute, `docker run --rm alpine:latest wget -q -O /dev/null https://deb.debian.org/ && echo reached; `+
 		`docker run -d --name vmchamptest-web -p 18080:80 busybox:latest sh -c 'echo served > /i.html; exec httpd -f -p 80 -h /' >/dev/null && `+
 		`ip=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p') && sleep 1 && docker run --rm alpine:latest wget -q -O - http://$ip:18080/i.html; `+

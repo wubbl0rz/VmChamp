@@ -1,7 +1,7 @@
 VmChamp dev · Simple and fast sandboxed VMs and containers for your
 projects, quick tests and AI agents.
 
-Usage: vmchamp COMMAND [options] [NAME | DIR]
+Usage: vmchamp COMMAND [options]
 
 Commands:
   start        start the machine, building it if needed, and connect
@@ -18,6 +18,8 @@ Commands:
   features     list features; make, edit, remove and test your own
   network      show or change the network mode
   filter       show or change the network rules of mode filtered
+  secret       list host files a machine may ask to read; answer it
+  mounts       list or change the host dirs a machine sees, read-only
   skill        print the skill that teaches AI agents to use vmchamp
   completion   install or print shell completion (bash, zsh or fish)
 
@@ -25,7 +27,7 @@ Options:
   -h, --help   show this help
   --version    print vmchamp's version
 
-[NAME | DIR] is a project: its machine's name or its directory.
+-m NAME|DIR picks the project: its machine's name or its directory.
 Without it, the project of the current directory.
 
 vmchamp unattended COMMAND prints JSON for scripts and agents and

@@ -5,19 +5,20 @@ Show the machine, its settings and its problems.
 ## Usage
 
 ```text
-Usage: vmchamp status [options] [NAME | DIR]
+Usage: vmchamp status [options]
 
 Show the machine's state, settings and problems with fixes. Read-only.
 Exit 1 if a check fails.
 
 Options:
-  --verbose     also show empty settings and where the files are
-  --ssh-config  print the running machine's ssh config entry
-  -h, --help    show this help
+  --verbose               also show empty settings and where the files are
+  --ssh-config            print the running machine's ssh config entry
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp status
-  vmchamp status myapp
+  vmchamp status -m myapp
   vmchamp status --ssh-config
 ```
 

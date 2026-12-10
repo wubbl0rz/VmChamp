@@ -28,7 +28,7 @@ usage: tools/upkeep.sh [-q] [--only CHECK[,CHECK...]] [--live]
        tools/upkeep.sh --reviewed shared|groups|claude-code|advisories
 
 checks: bundle advisories patches distros urls groups claude-code go
-shared (and live, only with --live)
+release shared (and live, only with --live)
 
   -q              print only what is not OK (and the summary)
   --only LIST     run only these checks
@@ -45,6 +45,8 @@ EOF
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 state=$repo/tools/upkeep.state
 qs=$repo/tools/qemu-static
+# The bundle's pins and images: ARG lines of the release Dockerfile.
+release_df=$repo/tools/release/Dockerfile
 W=${UPKEEP_DIR:-/var/tmp/upkeep}
 UA=vmchamp-upkeep
 # A review older than this many days is due again (monthly runs).
@@ -56,8 +58,17 @@ KEY_DAYS=90
 # A rolling image not updated for this many days is reported.
 ROLLING_DAYS=45
 CLAUDE_NET_URL=https://code.claude.com/docs/en/network-config.md
+# A new version is taken only this many days after its release
+# (docs/dev/recurring.md, "Supply chain"; a security fix: 1 day, by hand).
+AGE_DAYS=7
+# Where the check release looks (tests point them at files).
+GO_JSON_URL=${UPKEEP_GO_JSON:-https://go.dev/dl/?mode=json&include=all}
+GO_HISTORY_URL=${UPKEEP_GO_HISTORY:-https://go.dev/doc/devel/release}
+GITHUB_API=${UPKEEP_GITHUB_API:-https://api.github.com}
+GITHUB_DL=${UPKEEP_GITHUB_DL:-https://github.com}
+HUB_API=${UPKEEP_HUB_API:-https://hub.docker.com}
 
-all_checks=(bundle advisories patches distros urls groups claude-code go shared live)
+all_checks=(bundle advisories patches distros urls groups claude-code go release shared live)
 only="" live=0 quiet=0 reviewed=""
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -233,6 +244,11 @@ image_split() {
 # digest), by a manifest HEAD (no pull, no docker); fails if none.
 reg_digest() {
 	local token
+	# Tests: "REF DIGEST" lines instead of the registry.
+	if [ -n "${UPKEEP_DIGESTS:-}" ]; then
+		awk -v r="${1#docker.io/}" '$1 == r { print $2; f = 1 } END { exit !f }' "$UPKEEP_DIGESTS"
+		return
+	fi
 	image_split "$1"
 	token=$(get "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$I_NAME:pull" | jq -r .token) || return 1
 	curl -fsSI --connect-timeout 10 --max-time 40 -A "$UA" -H "Authorization: Bearer $token" \
@@ -418,13 +434,13 @@ title_codename() { sed -nE 's/.*\(([a-z]+)\).*/\1/p' <<<"$1"; }
 
 # --- 1. bundle -------------------------------------------------------------
 
-pin() { sed -n "s/^$1=//p" "$qs/build.sh" | head -n 1; }
+pin() { sed -n "s/^ARG $1=//p" "$release_df" | head -n 1; }
 
 check_bundle() {
 	section "bundle: QEMU, virtiofsd, vhost-device-vsock, build images (tools/qemu-static)"
 	local qv qkey vtag vcommit kcommit tags stable rc series s
 	qv=$(pin QEMU_VERSION)
-	qkey=$(pin QEMU_KEY)
+	qkey=$(pin QEMU_SIGNER)
 	vtag=$(pin VIRTIOFSD_TAG)
 	vcommit=$(pin VIRTIOFSD_COMMIT)
 	kcommit=$(pin VSOCK_COMMIT)
@@ -441,7 +457,7 @@ check_bundle() {
 		if [ "$stable" = "v$qv" ]; then
 			report OK bundle "qemu $qv is the newest release$s" "https://download.qemu.org/"
 		else
-			report NEW bundle "qemu ${stable#v} is out, pinned $qv (newest of ${qv%.*}: ${series#v})$s: bump QEMU_VERSION and QEMU_SHA256 in build.sh, check the patch" "https://wiki.qemu.org/ChangeLog/$(cut -d. -f1,2 <<<"${stable#v}")"
+			report NEW bundle "qemu ${stable#v} is out, pinned $qv (newest of ${qv%.*}: ${series#v})$s: bump QEMU_VERSION and QEMU_SHA256 in tools/release/Dockerfile, check the patch" "https://wiki.qemu.org/ChangeLog/$(cut -d. -f1,2 <<<"${stable#v}")"
 		fi
 	else
 		report FAIL bundle "qemu: git ls-remote of gitlab.com/qemu-project/qemu failed" "git ls-remote --tags https://gitlab.com/qemu-project/qemu.git"
@@ -465,7 +481,7 @@ check_bundle() {
 		elif [ "$newest" = "$vtag" ]; then
 			report OK bundle "virtiofsd $vtag is the newest tag (at the pinned commit)" "https://gitlab.com/virtio-fs/virtiofsd/-/tags"
 		else
-			report NEW bundle "virtiofsd $newest is out, pinned $vtag: bump VIRTIOFSD_TAG and VIRTIOFSD_COMMIT in build.sh" "https://gitlab.com/virtio-fs/virtiofsd/-/releases"
+			report NEW bundle "virtiofsd $newest is out, pinned $vtag: bump VIRTIOFSD_TAG and VIRTIOFSD_COMMIT in tools/release/Dockerfile" "https://gitlab.com/virtio-fs/virtiofsd/-/releases"
 		fi
 	else
 		report FAIL bundle "virtiofsd: git ls-remote of gitlab.com/virtio-fs/virtiofsd failed" "git ls-remote --tags https://gitlab.com/virtio-fs/virtiofsd.git"
@@ -479,7 +495,7 @@ check_bundle() {
 		if ! git -C "$m" cat-file -e "$kcommit^{commit}" 2>/dev/null; then
 			report FAIL bundle "vhost-device: the pinned commit ${kcommit:0:7} is no longer in rust-vmm/vhost-device" "https://github.com/rust-vmm/vhost-device/commit/$kcommit"
 		elif [ -n "$rel" ] && git -C "$m" merge-base --is-ancestor "$kcommit" "$rel"; then
-			report NEW bundle "vhost-device-vsock: release $rel contains ${kcommit:0:7}: move to it (VSOCK_VERSION, VSOCK_COMMIT; check the patches)" "https://github.com/rust-vmm/vhost-device/releases/tag/$rel"
+			report NEW bundle "vhost-device-vsock: release $rel contains ${kcommit:0:7}: move to it (VSOCK_VERSION, VSOCK_COMMIT in tools/release/Dockerfile; check the patches)" "https://github.com/rust-vmm/vhost-device/releases/tag/$rel"
 		else
 			report OK bundle "vhost-device-vsock: no release contains ${kcommit:0:7} yet (newest ${rel:-none}): stay on main@${kcommit:0:7}" "https://github.com/rust-vmm/vhost-device/tags"
 		fi
@@ -496,8 +512,8 @@ check_bundle() {
 
 	# The build images: pinned by tag and digest.
 	local alpine rust
-	alpine=$(sed -n 's/^ARG ALPINE=//p' "$qs/Dockerfile")
-	rust=$(sed -n 's/^ARG RUST=//p' "$qs/Dockerfile")
+	alpine=$(sed -n 's/^ARG ALPINE=//p' "$release_df")
+	rust=$(sed -n 's/^ARG RUST=//p' "$release_df")
 	check_pinned_image alpine "$alpine"
 	check_pinned_image rust "$rust"
 	local atag rtag anew rnew acycle
@@ -511,7 +527,7 @@ check_bundle() {
 	elif [ "$anew" = "$atag" ]; then
 		report OK bundle "alpine $atag is the newest release"
 	else
-		report NEW bundle "alpine $anew is out, pinned $atag: ARG ALPINE (tag and digest) in tools/qemu-static/Dockerfile, rebuild with VMASSETS_UPDATE=1" "https://alpinelinux.org/releases/"
+		report NEW bundle "alpine $anew is out, pinned $atag: ARG ALPINE (tag and digest) in tools/release/Dockerfile, rebuild with VMASSETS_UPDATE=1" "https://alpinelinux.org/releases/"
 	fi
 	acycle=$(cut -d. -f1,2 <<<"$anew")
 	rnew=$(eol_json rust | jq -r --arg t "$today" '[.[] | select(.releaseDate <= $t)] | sort_by(.releaseDate) | last | .latest')
@@ -522,7 +538,7 @@ check_bundle() {
 		for c in "$acycle" "${atag%.*}"; do
 			reg_digest "docker.io/library/rust:$rnew-alpine$c" >/dev/null 2>&1 && avail="rust:$rnew-alpine$c is on Docker Hub"
 		done
-		report NEW bundle "rust $rnew is out, pinned ${rtag%%-*} ($avail): ARG RUST in tools/qemu-static/Dockerfile" "https://blog.rust-lang.org/releases/"
+		report NEW bundle "rust $rnew is out, pinned ${rtag%%-*} ($avail): ARG RUST in tools/release/Dockerfile" "https://blog.rust-lang.org/releases/"
 	fi
 
 	# The rust image may lag behind on an older Alpine branch: then each
@@ -532,33 +548,34 @@ check_bundle() {
 		check_apk "${atag%.*}"
 	else
 		reg_digest "docker.io/library/rust:${rtag%%-*}-alpine${atag%.*}" >/dev/null 2>&1 &&
-			report NEW bundle "rust:${rtag%%-*}-alpine${atag%.*} is on Docker Hub, pinned $rtag: ARG RUST (tag and digest) in tools/qemu-static/Dockerfile, rebuild with VMASSETS_UPDATE=1" "https://hub.docker.com/_/rust/tags"
+			report NEW bundle "rust:${rtag%%-*}-alpine${atag%.*} is on Docker Hub, pinned $rtag: ARG RUST (tag and digest) in tools/release/Dockerfile, rebuild with VMASSETS_UPDATE=1" "https://hub.docker.com/_/rust/tags"
 		check_apk "${atag%.*}" "apk, qemu stage"
 		check_apk "$rbr" "virtiofsd stage"
 	fi
 }
 
-# check_pinned_image NAME IMAGE@DIGEST: the tag still names the digest,
-# the digest still pulls.
+# check_pinned_image NAME IMAGE@DIGEST [CHECK]: the tag still names the
+# digest, the digest still pulls.
 check_pinned_image() {
-	local name=$1 ref=$2 want got
+	local name=$1 ref=$2 ck=${3:-bundle} want got hub
 	want=${ref#*@}
+	hub=https://hub.docker.com/_/$name
+	[[ $name == */* ]] && hub=https://hub.docker.com/r/$name
 	if ! reg_digest "${ref%%:*}@$want" >/dev/null 2>&1; then
-		report FAIL bundle "$name: the pinned digest ${want:0:19}… no longer pulls" "https://hub.docker.com/_/$name"
+		report FAIL "$ck" "$name: the pinned digest ${want:0:19}… no longer pulls" "$hub"
 		return
 	fi
 	got=$(reg_digest "${ref%@*}" 2>/dev/null)
 	if [ "$got" = "$want" ]; then
-		report OK bundle "$name: ${ref%@*} still at the pinned digest"
+		report OK "$ck" "$name: ${ref%@*} still at the pinned digest"
 	else
-		report CHECK bundle "$name: ${ref%@*} now is ${got:0:19}…, pinned ${want:0:19}… (rebuilt image: take the new digest for its fixes)" "https://hub.docker.com/_/$name/tags"
+		report CHECK "$ck" "$name: ${ref%@*} now is ${got:0:19}…, pinned ${want:0:19}… (rebuilt image: take the new digest for its fixes)" "$hub/tags"
 	fi
 }
 
-# check_apk BRANCH (3.24) [SECTION]: the Alpine packages recorded in the
-# versions file (only those under "# SECTION" when given) against the
-# branch's index now. Alpine keeps only the newest build,
-# so a newer one breaks the recorded build: rebuild with VMASSETS_UPDATE=1.
+# check_apk BRANCH (3.24) [SECTION]: the recorded Alpine packages (only
+# SECTION's, if given) against the branch's index now. Alpine keeps only
+# the newest build, so a newer one breaks the recorded build.
 check_apk() {
 	local br=$1 sec=${2:-} idx=$W/dl/apkindex-$1.txt r
 	: >"$idx"
@@ -641,11 +658,10 @@ rustsec_db() {
 	fi
 }
 
-# audit_json LOCK: cargo audit's JSON report of the Cargo.lock LOCK
-# against $W/advisory-db, offline (rustsec_db fetched it), without the
-# yanked check (it would ask crates.io). cargo audit exits 1 when it
-# finds something: only no JSON is a failure (its stderr in
-# $W/cargo-audit/err.txt). CARGO_HOME in the work dir: nothing in ~/.cargo.
+# audit_json LOCK: cargo audit's JSON report of LOCK, offline against
+# $W/advisory-db, without the yanked check (it would ask crates.io).
+# cargo audit exits 1 on findings, so only missing JSON is a failure.
+# CARGO_HOME in the work dir keeps ~/.cargo untouched.
 audit_json() {
 	local dir=$W/cargo-audit out
 	mkdir -p "$dir/.cargo"
@@ -772,10 +788,9 @@ cargo_audit() {
 	[ ${#maint[@]} -gt 8 ] && detail "… and $((${#maint[@]} - 8)) more"
 }
 
-# advisory_locks: "LABEL<TAB>LOCK<TAB>ROOT" of the two Rust builds;
-# vhost-device's lock is its workspace's, so only what
-# vhost-device-vsock depends on counts. A lock that cannot be had: a
-# line "-<TAB>WHAT".
+# advisory_locks: "LABEL<TAB>LOCK<TAB>ROOT" of the two Rust builds
+# (vhost-device's lock covers its whole workspace, so ROOT narrows it);
+# "-<TAB>WHAT" for a missing lock.
 advisory_locks() {
 	local lock
 	if lock=$(cargo_lock virtiofsd); then
@@ -816,7 +831,7 @@ check_advisories() {
 	if series=$(git ls-remote --tags --refs https://gitlab.com/qemu-project/qemu.git "v${qv%.*}.*" | awk '{ sub("refs/tags/v", "", $2); print $2 }' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$'); then
 		newer=$(printf '%s\n' "$series" "$qv" | sort -uV | awk -v q="$qv" 'f { print } $0 == q { f = 1 }' | paste -sd' ')
 		if [ -n "$newer" ]; then
-			report NEW advisories "qemu ${newer##* } is out, a point release of the pinned ${qv%.*} after $qv ($newer): security fixes land there; bump QEMU_VERSION and QEMU_SHA256 in build.sh soon" "https://gitlab.com/qemu-project/qemu/-/commits/v${newer##* } ; https://www.qemu.org/contribute/security-process/"
+			report NEW advisories "qemu ${newer##* } is out, a point release of the pinned ${qv%.*} after $qv ($newer): security fixes land there; bump QEMU_VERSION and QEMU_SHA256 in tools/release/Dockerfile soon" "https://gitlab.com/qemu-project/qemu/-/commits/v${newer##* } ; https://www.qemu.org/contribute/security-process/"
 		else
 			report OK advisories "qemu $qv is the newest point release of ${qv%.*}" "https://www.qemu.org/contribute/security-process/"
 		fi
@@ -1370,6 +1385,122 @@ check_go() {
 	fi
 }
 
+# --- 5b. release ------------------------------------------------------------
+# The pins of tools/release/Dockerfile outside the bundle: Go, nfpm, the
+# Debian and Arch images, the Dockerfile frontend. A newer version is
+# NEW once AGE_DAYS old; before, OK with the day it may be taken.
+
+# newer_pin CHECK LABEL PINNED NEWEST DATE HOW [WHERE]: NEWEST released on
+# DATE (YYYY-MM-DD) against PINNED.
+newer_pin() {
+	local ck=$1 label=$2 pinned=$3 newest=$4 date=$5 how=$6 where=${7:-} age
+	if [ -z "$newest" ] || [ "$newest" = null ]; then
+		report FAIL "$ck" "$label: no newest version found" "$where"
+	elif [ "$newest" = "$pinned" ] || [ "$(printf '%s\n%s\n' "$newest" "$pinned" | sort -V | tail -n 1)" = "$pinned" ]; then
+		report OK "$ck" "$label: $pinned is the newest"
+	else
+		age=$((-$(days_until "$date")))
+		if [ "$age" -ge "$AGE_DAYS" ]; then
+			report NEW "$ck" "$label: $newest is out ($age days old), pinned $pinned: $how" "$where"
+		else
+			report OK "$ck" "$label: $newest is out but $age day(s) old, pinned $pinned: not before $(date -d "$date + $AGE_DAYS days" +%F) (a security fix: after 1 day, by hand)" "$where"
+		fi
+	fi
+}
+
+# hub_newest REPO REGEX PREFIX: the newest tag of Docker Hub's REPO (library/
+# debian) that matches REGEX, as "TAG DATE".
+hub_newest() {
+	local prefix=$3
+	get "$HUB_API/v2/repositories/$1/tags?name=$prefix&page_size=100" |
+		jq -r '.results[] | "\(.name) \(.last_updated)"' | grep -E "^$2 " | sort -V | tail -n 1 |
+		awk '{ print $1, substr($2, 1, 10) }'
+}
+
+check_release() {
+	section "release: the pins of tools/release/Dockerfile (Go, nfpm, images, frontend)"
+	local gv gsum tc js have newest date hist
+	gv=$(pin GO_VERSION)
+	gsum=$(pin GO_SHA256)
+	tc=$(cd "$repo" && go mod edit -json | jq -r '.Toolchain // empty')
+	if [ "go$gv" != "$tc" ]; then
+		report FAIL release "Go: GO_VERSION $gv, go.mod's toolchain ${tc:-none}: the same, or release.sh refuses" "tools/release/Dockerfile"
+	fi
+	if js=$(get "$GO_JSON_URL"); then
+		have=$(jq -r --arg f "go$gv.linux-amd64.tar.gz" '.[].files[] | select(.filename == $f) | .sha256' <<<"$js" | head -n 1)
+		if [ "$have" = "$gsum" ]; then
+			report OK release "Go $gv: GO_SHA256 is go.dev's"
+		else
+			report FAIL release "Go $gv: GO_SHA256 ${gsum:0:12}…, go.dev says ${have:-nothing}" "$GO_JSON_URL"
+		fi
+		newest=$(jq -r '[.[] | select(.stable)][0].version' <<<"$js")
+		hist=$(get "$GO_HISTORY_URL" | tr -s ' \t\n' ' ')
+		date=$(grep -oE "id=\"$newest\"> ?$newest ?\(released [0-9-]+\)" <<<"$hist" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -n 1)
+		[ -n "$date" ] || date=$today
+		newer_pin release "Go" "$gv" "${newest#go}" "$date" \
+			"go get toolchain@${newest#go}, GO_VERSION and GO_SHA256 (linux-amd64 of $GO_JSON_URL) in tools/release/Dockerfile" "$GO_HISTORY_URL"
+	else
+		report FAIL release "Go: $GO_JSON_URL failed" "$GO_JSON_URL"
+	fi
+
+	local nv nsum rel sums
+	nv=$(pin NFPM_VERSION)
+	nsum=$(pin NFPM_SHA256)
+	if sums=$(get "$GITHUB_DL/goreleaser/nfpm/releases/download/v$nv/checksums.txt"); then
+		if grep -qx "$nsum  nfpm_${nv}_Linux_x86_64.tar.gz" <<<"$sums"; then
+			report OK release "nfpm $nv: NFPM_SHA256 is its checksums.txt's"
+		else
+			report FAIL release "nfpm $nv: NFPM_SHA256 ${nsum:0:12}… is not in its checksums.txt" "$GITHUB_DL/goreleaser/nfpm/releases/tag/v$nv"
+		fi
+	else
+		report FAIL release "nfpm $nv: no checksums.txt" "$GITHUB_DL/goreleaser/nfpm/releases/tag/v$nv"
+	fi
+	if rel=$(get "$GITHUB_API/repos/goreleaser/nfpm/releases/latest"); then
+		newer_pin release "nfpm" "$nv" "$(jq -r '.tag_name' <<<"$rel" | sed 's/^v//')" "$(jq -r '.published_at' <<<"$rel" | cut -c1-10)" \
+			"NFPM_VERSION and NFPM_SHA256 (its checksums.txt, and GitHub's asset digest) in tools/release/Dockerfile" "https://github.com/goreleaser/nfpm/releases"
+	else
+		report FAIL release "nfpm: the GitHub API failed" "$GITHUB_API/repos/goreleaser/nfpm/releases/latest"
+	fi
+
+	# Images by dated tag and digest.
+	local ref tag n
+	for n in DEBIAN ARCH; do
+		ref=$(pin "$n")
+		tag=${ref%@*}
+		tag=${tag#*:}
+		local repo_ re prefix name
+		case $n in
+		DEBIAN) name=debian repo_=library/debian re="${tag%%-*}-[0-9]{8}-slim" prefix="${tag%%-*}-" ;;
+		ARCH) name=archlinux repo_=library/archlinux re='base-[0-9]{8}\.0\.[0-9]+' prefix=base- ;;
+		esac
+		check_pinned_image "$name" "$ref" release
+		local nt
+		if nt=$(hub_newest "$repo_" "$re" "$prefix") && [ -n "$nt" ]; then
+			newer_pin release "$name" "$tag" "${nt% *}" "${nt#* }" "ARG $n (tag and digest) in tools/release/Dockerfile" "https://hub.docker.com/_/$name/tags"
+		else
+			report FAIL release "$name: no tag like $re on Docker Hub" "https://hub.docker.com/_/$name/tags"
+		fi
+	done
+
+	# The frontend: # syntax=docker/dockerfile:X@sha256:…, released as
+	# moby/buildkit's dockerfile/X.
+	local syn sv rels
+	syn=$(sed -n '1s/^# syntax=//p' "$release_df")
+	sv=${syn%@*}
+	sv=${sv#*:}
+	if [ -z "$syn" ] || [[ $syn != *@sha256:* ]]; then
+		report FAIL release "the first line of tools/release/Dockerfile is no # syntax=docker/dockerfile:X@sha256:… pin" "$release_df"
+	else
+		check_pinned_image docker/dockerfile "$syn" release
+		if rels=$(get "$GITHUB_API/repos/moby/buildkit/releases?per_page=100"); then
+			nt=$(jq -r '.[] | select(.prerelease | not) | select(.tag_name | test("^dockerfile/[0-9]+\\.[0-9]+\\.[0-9]+$")) | "\(.tag_name | sub("dockerfile/"; "")) \(.published_at[0:10])"' <<<"$rels" | sort -V | tail -n 1)
+			newer_pin release "docker/dockerfile" "$sv" "${nt% *}" "${nt#* }" "the # syntax= line (tag and digest) of tools/release/Dockerfile" "https://github.com/moby/buildkit/releases"
+		else
+			report FAIL release "docker/dockerfile: the GitHub API failed" "$GITHUB_API/repos/moby/buildkit/releases"
+		fi
+	fi
+}
+
 # --- 6. shared hosts -------------------------------------------------------
 
 check_shared() {
@@ -1429,6 +1560,7 @@ want urls && check_urls
 want groups && check_groups
 want claude-code && check_claude_code
 want go && check_go
+want release && check_release
 want shared && check_shared
 want live && check_live
 

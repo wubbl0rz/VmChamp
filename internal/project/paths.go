@@ -13,9 +13,8 @@ import (
 )
 
 // key names the project's files on the host: the directory name plus a
-// hash of Dir, which keeps two projects with the same directory name apart
-// and stays when setup names the machine otherwise (that name is in the
-// settings file key names). A scratch machine has no Dir: its name instead.
+// hash of Dir, so same-named directories stay apart and a renamed machine
+// keeps its files. A scratch machine (no Dir) uses its name.
 func (p *Project) key() string {
 	base := p.Name
 	if p.Dir != "" {
@@ -25,33 +24,34 @@ func (p *Project) key() string {
 	return base + "-" + hex.EncodeToString(sum[:4])
 }
 
-// HomeDir is where the VM user's home lives on the host with a persistent
-// home (vmchamp setup): home/<key> in DataDir. Not in the cache dir: it holds the user's files.
+// HomeDir is the persistent home on the host: home/<key> in DataDir, not
+// the cache dir, as it holds the user's files.
 func (p *Project) HomeDir() (string, error) {
 	return dataPath("home", p.key())
 }
 
-// SettingsFile holds what vmchamp setup asked: projects/<key>.conf in
-// ConfigDir. On the host, not in the project: the answers fit this machine and user.
+// SettingsFile holds what vmchamp setup asked: projects/<key>.toml in
+// ConfigDir. Not in the project: the answers fit this host and user.
 func (p *Project) SettingsFile() (string, error) {
-	return configPath("projects", p.key()+".conf")
+	return configPath("projects", p.key()+SettingsExt)
 }
 
-// ConfigFile is vmchamp's own settings, for every project (package
-// config): config in ConfigDir.
+// SettingsExt is the extension of a SettingsFile.
+const SettingsExt = ".toml"
+
+// ConfigFile is vmchamp's global settings (package config).
 func ConfigFile() (string, error) {
-	return configPath("config")
+	return configPath("config.toml")
 }
 
-// FeaturesDir holds the user's own features, <name>.toml each, in the
-// format of vmchamp's built-in ones (guest.ParseFeature):
-// features in ConfigDir; beside the projects' settings, for every project.
+// FeaturesDir holds the user's own features, <name>.toml each
+// (guest.ParseFeature), for every project.
 func FeaturesDir() (string, error) {
 	return configPath("features")
 }
 
-// GroupsFile is the user's global groups of network rules (group blocks
-// only, egress.GlobalSource): groups in ConfigDir; every project's rules may use them.
+// GroupsFile is the user's global groups of network rules
+// (egress.GlobalSource), usable by every project's rules.
 func GroupsFile() (string, error) {
 	return configPath("groups")
 }
@@ -67,10 +67,8 @@ func FeaturesDirOfRules(rulesPath string) string {
 	return filepath.Join(filepath.Dir(filepath.Dir(rulesPath)), "features")
 }
 
-// RulesFile is the network rules of network mode filtered (netd reads it,
-// egress.Filter): <key>.rules next to SettingsFile, scratch machines'
-// too; vmchamp filter writes it. What reads or writes it takes
-// SafeRulesFile.
+// RulesFile is the network rules of network mode filtered: <key>.rules
+// next to SettingsFile. What reads or writes it takes SafeRulesFile.
 func (p *Project) RulesFile() (string, error) {
 	return configPath("projects", p.key()+".rules")
 }
@@ -107,30 +105,33 @@ func (p *Project) CustomStateFile() (string, error) { return p.cacheFile(".custo
 // SettingsOfRules is the SettingsFile beside the RulesFile rulesPath:
 // for netd, which knows only the rules file.
 func SettingsOfRules(rulesPath string) string {
-	return strings.TrimSuffix(rulesPath, ".rules") + ".conf"
+	return strings.TrimSuffix(rulesPath, ".rules") + SettingsExt
 }
 
-// BlockedFile is the record of what network mode filtered refused
-// (package blocks, blocks.Path of RulesFile): <key>.blocked beside the
-// rules; the machine's netd writes it, rm removes it.
+// BlockedFile is netd's record of what network mode filtered refused
+// (blocks.Path of RulesFile).
 func (p *Project) BlockedFile() (string, error) {
 	return configPath("projects", p.key()+".blocked")
 }
 
-// TimedRulesFile holds the project's timed rules (vmchamp filter add
-// --for, egress.ParseTimed): <key>.timed beside the rules, vmchamp's own
-// file, not the user's (the rules file stays as the user wrote it); the
-// machine's netd reads it (TimedFileOfRules), rm removes it.
+// TimedRulesFile holds the timed rules (vmchamp filter add --for), apart
+// from the rules file so that stays as the user wrote it.
 func (p *Project) TimedRulesFile() (string, error) {
 	return configPath("projects", p.key()+".timed")
 }
 
-// GitSeenFile is the record of what in a mounted project's .git runs
-// programs on the host (hostgit.Seen), as start last saw it: <key>.githooks
-// beside the settings; start and status warn of what is new, rm
-// removes it.
+// GitSeenFile records what in the project's .git runs programs on the
+// host (hostgit.Seen) as start last saw it, so start and status warn of
+// what is new.
 func (p *Project) GitSeenFile() (string, error) {
 	return configPath("projects", p.key()+".githooks")
+}
+
+// SecretsFile lists the host files the machine may ask to read, by name
+// (package secret): beside the settings, never in the project or the
+// home, which the machine writes. Not .toml: that is the settings'.
+func (p *Project) SecretsFile() (string, error) {
+	return configPath("projects", p.key()+".secrets")
 }
 
 // TimedFileOfRules is the TimedRulesFile beside the RulesFile
@@ -139,12 +140,10 @@ func TimedFileOfRules(rulesPath string) string {
 	return strings.TrimSuffix(rulesPath, ".rules") + ".timed"
 }
 
-// SafeRulesFile is RulesFile, an error if the file is looked up through
-// a directory entry (lookups: the file itself, a dir on the way, a
-// symlink's target) in the project directory or the home on the host
-// (HomeDir): the machine writes there, and must not widen its own rules.
-// CheckPlace checks this and more (every machine's trees, every file
-// netd reads again) at each start.
+// SafeRulesFile is RulesFile, an error if resolving it looks up any entry
+// (the file, a dir on the way, a symlink's target) in the project dir or
+// HomeDir: the machine writes there and must not widen its own rules.
+// CheckPlace checks this and more at each start.
 func (p *Project) SafeRulesFile() (string, error) {
 	path, err := p.RulesFile()
 	if err != nil {
@@ -177,10 +176,8 @@ func (p *Project) notInMachine(what, path string) error {
 	return nil
 }
 
-// resolve is path with its symlinks followed, also those of a part that
-// is not there yet: the parts that are not there are kept as they are,
-// and a symlink to nothing is followed to where it points. depth counts
-// the symlinks followed so.
+// resolve is path with its symlinks followed, dangling ones included;
+// missing parts are kept as they are. depth counts the symlinks followed.
 func resolve(path string, depth int) (string, error) {
 	if depth > 40 {
 		return "", errors.New("too many symlinks")
@@ -219,21 +216,25 @@ func within(path, root string) bool {
 	return err == nil && (rel == "." || rel != ".." && !strings.HasPrefix(rel, "../"))
 }
 
-// BuildLogFile holds the whole output of the last build of the base image
-// for the project, in CacheDir.
+// BuildLogFile holds the output of the project's last base image build.
 func (p *Project) BuildLogFile() (string, error) { return p.cacheFile(".build.log") }
 
-// BridgeLockFile is the lock of the project's vmchamp-open bridge (see
-// package bridge), which holds its PID, in CacheDir.
+// BridgeLockFile is the vmchamp-open bridge's lock, holding its PID.
 func (p *Project) BridgeLockFile() (string, error) { return p.cacheFile(".bridge.lock") }
 
-// MachineLockFile is the flock that start, stop and the bridge take
-// before they look at the project's machine and start or stop it, so that
-// they do not both, in CacheDir.
+// MachineLockFile is the flock start, stop and the bridge take so they
+// never start or stop the machine at once.
 func (p *Project) MachineLockFile() (string, error) { return p.cacheFile(".machine.lock") }
 
-// BridgeLogFile is what the project's vmchamp-open bridge logs, in CacheDir.
+// BridgeLogFile is the vmchamp-open bridge's log.
 func (p *Project) BridgeLogFile() (string, error) { return p.cacheFile(".bridge.log") }
+
+// BridgeSocketFile is where the bridge listens for vmchamp secret (the
+// host socket of package bridge).
+func (p *Project) BridgeSocketFile() (string, error) { return p.cacheFile(BridgeSocketExt) }
+
+// BridgeSocketExt ends every BridgeSocketFile.
+const BridgeSocketExt = ".bridge.sock"
 
 // cacheFile is the project's file with suffix ext in the cache dir.
 func (p *Project) cacheFile(ext string) (string, error) {
@@ -258,15 +259,13 @@ func under(dir func() (string, error), elem []string) (string, error) {
 	return filepath.Join(append([]string{d}, elem...)...), nil
 }
 
-// RemoveHome removes a home dir from HomeDir (or the dir of all of them)
-// with everything in it. Some tools leave read-only directories in a home,
-// Go's module cache for one, which os.RemoveAll alone cannot empty: if it
-// fails, the directories are made writable and it tries again.
+// RemoveHome removes a home dir (or HomesDir) entirely. Read-only dirs
+// (Go's module cache) defeat os.RemoveAll, so on failure it makes them
+// writable and retries.
 //
-// The machine writes in a home: nothing here follows a symlink in it.
-// os.RemoveAll removes a link, not what it points to; WalkDir does not
-// go into one; chmodDir changes a directory only (O_NOFOLLOW), also if
-// one was swapped for a link after the walk saw it.
+// The machine writes in a home, so nothing here follows a symlink:
+// RemoveAll and WalkDir don't, and chmodDir uses O_NOFOLLOW in case a dir
+// was swapped for a link after the walk saw it.
 func RemoveHome(dir string) error {
 	err := os.RemoveAll(dir)
 	if err == nil {
@@ -283,9 +282,8 @@ func RemoveHome(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-// chmodDir sets the mode of the directory path, an error if it is a
-// symlink (or no directory): through a descriptor opened without
-// following one, not os.Chmod, which would change what it points to.
+// chmodDir chmods directory path via an O_NOFOLLOW descriptor (not
+// os.Chmod, which follows a symlink); a symlink is an error.
 func chmodDir(path string, mode fs.FileMode) error {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
 	if err != nil {
@@ -295,31 +293,26 @@ func chmodDir(path string, mode fs.FileMode) error {
 	return f.Chmod(mode)
 }
 
-// Key is what names the project's files on the host (see key): the
-// name, a dash and 8 hex digits. For vmchamp status, which matches files
-// to machines and projects.
+// Key is what names the project's files on the host (see key), for
+// vmchamp status to match files to projects.
 func (p *Project) Key() string { return p.key() }
 
 // HomesDir holds the homes kept on the host, one per HomeDir.
 func HomesDir() (string, error) { return dataPath("home") }
 
-// ForkDir holds the journals of vmchamp fork's receives (package fork):
-// the temp dirs each made, for the next one to remove if it broke off.
-// fork in DataDir.
+// ForkDir holds vmchamp fork's receive journals: the temp dirs each
+// made, for the next receive to remove if it broke off.
 func ForkDir() (string, error) { return dataPath("fork") }
 
-// KeysDir holds vmchamp's root key (runcfg.EnsureRootKey):
-// keys in DataDir. Not in ~/.ssh,
-// where an agent might pick it up, nor in ~/.config, which dotfiles
-// repos often keep.
+// KeysDir holds vmchamp's root key (runcfg.EnsureRootKey). Not in ~/.ssh,
+// where an agent might pick it up, nor in ~/.config, which dotfiles repos
+// often publish.
 func KeysDir() (string, error) { return dataPath("keys") }
 
 // SettingsDir holds the SettingsFile of every project.
 func SettingsDir() (string, error) { return configPath("projects") }
 
-// ProjectsCacheDir holds the per-project files of CacheDir:
-// BuildLogFile, BridgeLockFile, BridgeLogFile and MachineLockFile (and
-// the image record of an older vmchamp, <key>.image).
+// ProjectsCacheDir holds the per-project files of CacheDir.
 func ProjectsCacheDir() (string, error) {
 	cache, err := CacheDir()
 	if err != nil {
@@ -327,3 +320,10 @@ func ProjectsCacheDir() (string, error) {
 	}
 	return filepath.Join(cache, "projects"), nil
 }
+
+// RealPath is path with its symlinks followed, also those of a part that
+// is not there yet (resolve).
+func RealPath(path string) (string, error) { return resolve(path, 0) }
+
+// Within tells whether path is root or lies under it; both clean.
+func Within(path, root string) bool { return within(path, root) }

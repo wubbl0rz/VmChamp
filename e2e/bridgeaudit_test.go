@@ -19,28 +19,19 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
 )
 
-// TestBridgeAudit shows the fixes of the bridge's security audit
-// (findings B*, LV-*, LC-*) live, on vm and docker (the first distro): a machine in network
-// internet (b) and one in network all (a).
+// TestBridgeAudit checks the bridge security audit fixes live on vm and
+// docker, with b in network internet and a in network all:
 //
-//   - B1, LV-6, LC-9: vmchamp-copy of a bidi override (U+202E) fails,
-//     nothing reaches the fake wl-copy, the bridge log names U+202E; a
-//     text's line end at its end does not reach the clipboard; each
-//     copy is told by notify-send (faked); the setting clipboard=no
-//     refuses copies at once, without a new start; past 3 copies, one
-//     every 5 s ("too many copies").
-//   - B2, B3: vmchamp-forward prints http://<name>.localhost:H, the
-//     host reaches the machine's server on 127.0.0.1:H, vmchamp status
-//     lists the forward at that URL; a host port kept for a host
-//     service (Ollama's 11434) is refused.
-//   - LV-1: a in network all does not reach b's forward through the
-//     host alias (its netd logs the refusal), the host still does.
-//   - LV-7, B6: root writing "vmchamp1 rebooted <uuid>" into the
-//     stdout of b's vmchamp-open --serve restarts nothing: the bridge
-//     log says the boot id is unchanged, no start runs, copies work.
-//   - B5 (vm only, the console is a vm's): an OSC 52 and a title
-//     sequence written to the serial console do not come out of
-//     vmchamp logs --console into a pipe; --raw keeps them.
+//   - B1, LV-6, LC-9: copying a bidi override (U+202E) fails and reaches no
+//     clipboard; a trailing line end is dropped; each copy is notified;
+//     clipboard=no refuses at once; past 3 copies, one every 5 s.
+//   - B2, B3: vmchamp-forward prints and serves http://<name>.localhost:H,
+//     status lists it; ports kept for host services (11434) are refused.
+//   - LV-1: a cannot reach b's forward through the host alias.
+//   - LV-7, B6: the machine's user forging "vmchamp1 rebooted <uuid>" on
+//     vmchamp-open --serve's stdout restarts nothing.
+//   - B5 (vm only): OSC 52 and title sequences on the serial console do not
+//     come out of logs --console into a pipe; --raw keeps them.
 func TestBridgeAudit(t *testing.T) {
 	for _, b := range []string{"vm", "docker"} {
 		t.Run(b, func(t *testing.T) {
@@ -72,23 +63,21 @@ func bridgeAuditStory(t *testing.T, backend string) {
 
 	t.Run("copy", func(t *testing.T) { auditCopy(t, b) })
 	t.Run("copy cr and blanks", func(t *testing.T) { auditCopyCR(t, b) })
+	t.Run("notify", func(t *testing.T) { auditNotify(t, b) })
 	t.Run("info paths", func(t *testing.T) {
-		// VV-5: vmchamp-info names the mounts by their paths in the
-		// machine; nothing the machine reads of vmchamp's has the host's.
+		// VV-5: nothing vmchamp shows the machine leaks host paths.
 		out := b.sh(t, "vmchamp-info; vmchamp-info --json; cat /etc/vmchamp/machine /proc/cmdline; env")
 		for _, host := range []string{b.dir, b.homeDir(), live.root} {
 			if strings.Contains(out, host) {
 				t.Errorf("host path %s in:\n%s", host, indent(out))
 			}
 		}
-		// The mounts are /work and the machine's home (hostMounts), by
-		// their paths in the machine.
 		home := strings.TrimSpace(b.sh(t, "echo $HOME"))
 		if in := b.infoJSON(t); len(in.Mounts) != 2 || in.Mounts[0].Guest != "/work" || in.Mounts[1].Guest != home {
 			t.Errorf("vmchamp-info --json mounts %+v, want /work and %s", in.Mounts, home)
 		}
-		// What the kernel shows of a container's bind mounts (their root
-		// in the host's file system) is not vmchamp's to change: logged.
+		// The kernel shows a container's bind mount roots on the host; not
+		// vmchamp's to change, so only logged.
 		t.Logf("mountinfo of /work: %s", b.sh(t, "grep ' /work ' /proc/self/mountinfo || true"))
 	})
 	t.Run("forward", func(t *testing.T) { auditForward(t, b, a) })
@@ -100,7 +89,8 @@ func bridgeAuditStory(t *testing.T, backend string) {
 	t.Run("copy rate", func(t *testing.T) { auditCopyRate(t, b) })
 }
 
-// notifications is what the fake notify-send got, a line each.
+// notifications is what the fake notification server got, a line each
+// ("TITLE | BODY").
 func notifications() string {
 	n, _ := os.ReadFile(filepath.Join(live.fakeOut, "notify.log"))
 	return string(n)
@@ -116,8 +106,7 @@ func auditCopy(t *testing.T, m *machine) {
 		t.Errorf("the clipboard got %d texts for a refused copy", n-before)
 	}
 
-	// The line end at the end does not reach the clipboard; the desktop
-	// is told.
+	// The trailing line end is dropped; the desktop is notified.
 	tok := token(m, "nl")
 	if out, err := m.ssh(t, sshTimeout, "printf '%s\\n' "+tok+" | vmchamp-copy"); err != nil {
 		t.Fatalf("copy: %v\n%s", err, indent(out))
@@ -126,12 +115,12 @@ func auditCopy(t *testing.T, m *machine) {
 	if c := clipboards(); !slices.Contains(c, tok) || slices.Contains(c, tok+"\n") {
 		t.Errorf("clipboard texts %q: want %q without its line end", c, tok)
 	}
-	waitUntil(t, 20*time.Second, "notify-send to tell of the copy", func() (bool, string) {
+	waitUntil(t, 20*time.Second, "a notice to tell of the copy", func() (bool, string) {
 		n := notifications()
 		return hasWords(n, m.name, "vmchamp-copy"), n
 	})
 
-	// Turned off: refused at once, no start needed; on again.
+	// clipboard=no refuses at once, no restart needed.
 	m.setSetting(t, "clipboard", "no")
 	out, err = m.ssh(t, sshTimeout, "printf off | vmchamp-copy")
 	wantFailed(t, "copy with clipboard=no", out, err, 1, "clipboard")
@@ -141,11 +130,39 @@ func auditCopy(t *testing.T, m *machine) {
 	m.setSetting(t, "clipboard", "yes")
 }
 
-// auditCopyCR (VV-3): a lone carriage return (Enter in a terminal
-// without bracketed paste) and a blank letter outside Cf (U+3164) are
-// refused, nothing reaches the clipboard; \r\n is one line break in the
-// notification. A second between the requests (their own rate), and the
-// copies' rate back to where it was at the end.
+// auditNotify: vmchamp-notify's notice reaches the desktop (the fake
+// server) with the host's title and the text filtered; notify=no turns
+// it off at once; a hook never sees exit 2.
+func auditNotify(t *testing.T, m *machine) {
+	tok := token(m, "note")
+	out, err := m.ssh(t, sshTimeout, "vmchamp-notify --test --title 'lab;el' "+tok+" \"$(printf 'x\\033]0;y')\"")
+	if err != nil || strings.TrimSpace(out) != "desktop (D-Bus)" {
+		t.Fatalf("vmchamp-notify --test: %v\n%s", err, indent(out))
+	}
+	want := "vmchamp · " + m.name + " · lab,el | " + tok + " x]0;y"
+	waitUntil(t, 20*time.Second, "the notice", func() (bool, string) {
+		n := notifications()
+		return strings.Contains(n, want+"\n"), n
+	})
+	m.setSetting(t, "notify", "no")
+	out, err = m.ssh(t, sshTimeout, "vmchamp-notify --test off; echo exit=$?")
+	if err != nil || !strings.Contains(out, "nothing: notices are off") || !strings.Contains(out, "exit=1") {
+		t.Errorf("notify=no: %v\n%s", err, indent(out))
+	}
+	out, err = m.ssh(t, sshTimeout, "vmchamp-notify off; echo exit=$?")
+	if err != nil || strings.TrimSpace(out) != "exit=0" {
+		t.Errorf("notify=no, no --test: %v\n%s", err, indent(out))
+	}
+	if strings.Contains(notifications(), "| off\n") {
+		t.Error("notify=no: the notice was shown")
+	}
+	m.setSetting(t, "notify", "yes")
+}
+
+// auditCopyCR (VV-3): a lone carriage return (Enter without bracketed
+// paste) and a blank letter outside Cf (U+3164) are refused; \r\n counts as
+// one line break. Requests are spaced for the rate limit, which is left
+// recovered.
 func auditCopyCR(t *testing.T, m *machine) {
 	before := len(clipboards())
 	for _, c := range []struct{ text, want, log string }{
@@ -167,13 +184,12 @@ func auditCopyCR(t *testing.T, m *machine) {
 		t.Fatalf("copy with \\r\\n: %v\n%s", err, indent(out))
 	}
 	waitCopied(t, tok+"\r\nx")
-	// \r\n is one line break: 2 lines (keywords of the line, not its
-	// wording, which internal/bridge's tests pin).
-	waitUntil(t, 20*time.Second, "notify-send with 2 lines", func() (bool, string) {
+	// \r\n is one line break: 2 lines.
+	waitUntil(t, 20*time.Second, "a notice with 2 lines", func() (bool, string) {
 		n := notifications()
 		return hasWords(n, fmt.Sprintf("%d bytes", len(tok)+3), "2 lines", m.name), n
 	})
-	// The copy spent one of the copies' burst: back after 1/CopyRate.
+	// Let the copy burst refill (1/CopyRate).
 	time.Sleep(time.Duration(float64(time.Second)/bridge.CopyRate) + time.Second)
 }
 
@@ -209,16 +225,14 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 		t.Errorf("status lacks the forward %s:\n%s", url, indent(out))
 	}
 
-	// LV-1: a, in network all, does not reach it through the host
-	// alias; its netd says why.
+	// LV-1: a, in network all, must not reach it through the host alias.
 	_, alias := netdNet(t, a)
 	target := alias + ":" + h
 	mark := a.bridgeMark()
 	if out, ok := probeTCP(t, a, target); ok {
 		t.Errorf("%s reaches %s's forward %s through the host alias: %s", a.name, b.name, target, out)
 	}
-	// The netd log's key and the reason's keyword (no refusal record:
-	// not a rule's, and network all keeps none).
+	// Check the netd log: network all keeps no refusal record.
 	a.waitBridge(t, mark, 30*time.Second, "deny tcp "+regexp.QuoteMeta(target)+": .*forward")
 	if l := reach(h); l != "port 8080" {
 		t.Errorf("the host's 127.0.0.1:%s after: %q", h, l)
@@ -229,20 +243,17 @@ func auditForgedReboot(t *testing.T, m *machine) {
 	const forged = "11111111-2222-3333-4444-555555555555"
 	mark := m.bridgeMark()
 	boot, bridgePid := m.bootID(t), m.bridgePid()
-	// As the machine's user, as any of its processes could, into the
-	// stdout of the bridge's --serve (a process of the user's).
+	// As the machine's user, as any of its processes could.
 	out, err := m.ssh(t, sshTimeout, `p=$(pgrep -u "$(id -u)" -f '^/bin/sh /usr/local/bin/vmchamp-open --serve' | head -1) && [ -n "$p" ] &&
 printf 'vmchamp1 rebooted `+forged+`\nvmchamp1 ready `+forged+`\n' > /proc/$p/fd/1 && echo written`)
 	if err != nil || !strings.Contains(out, "written") {
 		t.Fatalf("writing the forged lines: %v\n%s", err, indent(out))
 	}
-	// The bridge logs each forged line as ignored (its key: the forged
-	// boot and the word).
+	// The bridge logs each forged line as ignored.
 	m.waitBridge(t, mark, 30*time.Second, `boot 11111111\b.*\bignored`, `boot 11111111\b.*\bignored`)
-	// The 10 s a restart would wait, and some.
+	// Longer than the 10 s a restart would wait.
 	time.Sleep(15 * time.Second)
-	// What a taken reboot would do: the machine started again (a new
-	// boot), the bridge ended. The log's keys besides, as before.
+	// A believed reboot would restart the machine and end the bridge.
 	if now := m.bootID(t); boot == "" || now != boot {
 		t.Errorf("boot id %q → %q after a forged reboot: the machine was started again", boot, now)
 	}
@@ -261,7 +272,7 @@ printf 'vmchamp1 rebooted `+forged+`\nvmchamp1 ready `+forged+`\n' > /proc/$p/fd
 func auditConsole(t *testing.T, m *machine) {
 	const seq = `\033]0;evil-title\007\033]52;c;ZXZpbA==\007`
 	m.sh(t, `printf 'vmchamp-audit-b5 `+seq+` done\n' | sudo tee /dev/ttyS0 >/dev/null`)
-	// Its bytes as they come (m.run takes escapes out itself).
+	// Raw bytes: m.run strips escapes itself.
 	rawRun := func(args ...string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 		defer cancel()
@@ -289,11 +300,9 @@ func auditConsole(t *testing.T, m *machine) {
 }
 
 func auditCopyRate(t *testing.T, m *machine) {
-	// A copy a second passes the fetches' limit (3, then 1 a second):
-	// the copies' own (3, then one every 5 s) refuses one.
+	// A copy a second passes the general limit (3, then 1/s) but not the
+	// copy limit (3, then one every 5 s).
 	out, _ := m.ssh(t, 2*sshTimeout, `for i in 1 2 3 4 5 6; do printf rate$i | vmchamp-copy || echo "copy $i failed"; sleep 1.2; done`)
-	// Refused: vmchamp-copy failed (the loop's own echo), its message
-	// is internal/bridge's tests'.
 	if !regexp.MustCompile(`copy \d failed`).MatchString(out) {
 		t.Errorf("six copies in 7 s, none refused:\n%s", indent(out))
 	}

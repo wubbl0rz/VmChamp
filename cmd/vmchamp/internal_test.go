@@ -11,10 +11,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// The names of vmchamp internal: the commands that had them top level
-// before, and none other.
+// internalNames are exactly the commands under vmchamp internal.
 var internalNames = []string{"bridge", "ssh-stdio", "netd", "vsockd", "confine", "consoled", "tap",
-	"container-boot", "container-limits", "guest", "reclaimd", "complete", "fork-receive"}
+	"container-boot", "container-limits", "guest", "reclaimd", "complete", "fork-receive", "manpages"}
 
 func TestInternalCommands(t *testing.T) {
 	cmds := internalCommands()
@@ -28,10 +27,10 @@ func TestInternalCommands(t *testing.T) {
 	}
 }
 
-// vmchamp internal NAME runs NAME; alone or with another name it says
-// it is vmchamp's own and exits 2.
+// vmchamp internal NAME runs NAME; alone or with an unknown name it says
+// it is internal and exits 2.
 func TestInternalDispatch(t *testing.T) {
-	// guest without a tool: its own usage error, under its new name.
+	// guest without a tool: its own usage error.
 	_, stderr, code := runMain(t, "internal", "guest")
 	if code != 2 || !strings.Contains(stderr, "error: want a tool") {
 		t.Errorf("internal guest: exit %d, %q", code, stderr)
@@ -48,16 +47,15 @@ func TestInternalDispatch(t *testing.T) {
 	}
 }
 
-// Commands for vmchamp's own use (internal and its commands) or for
-// programs (unattended): not among the overview's commands (named only
-// in a sentence, overview times; -1: not looked at), in no completion
-// (script: looked for in the shells' scripts, which call only vmchamp
-// internal complete); a help page only where page.
+// Commands for internal use or for programs (unattended) stay out of the
+// overview's command list (named only in a sentence, overview times; -1:
+// not checked) and out of completion (script: checked in the shell
+// scripts, which call only vmchamp internal complete); a help page only
+// where page.
 func TestHiddenCommands(t *testing.T) {
 	var ov bytes.Buffer
 	overview(&ov)
-	// The scripts name the test's binary, whose path (TMPDIR) may hold
-	// any word.
+	// The scripts name the test binary, whose path (TMPDIR) may hold any word.
 	defer func(e string) { compExe = e }(compExe)
 	compExe = "vmchamp"
 	scripts := map[string]string{}
@@ -96,9 +94,8 @@ func TestHiddenCommands(t *testing.T) {
 			}
 		}
 	}
-	// apparmor-profile is gone (start and self status write the profile
-	// to the cache); what bridge gives the machine (vmchamp-open) is on
-	// start's page.
+	// apparmor-profile has no page; what bridge gives the machine
+	// (vmchamp-open) is on start's page.
 	if _, ok := findDoc("apparmor-profile"); ok {
 		t.Error("apparmor-profile still has a help page")
 	}

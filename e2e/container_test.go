@@ -18,10 +18,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// TestContainer is the container backend's story on Docker and on Podman,
-// where their engine answers, both at once: Debian only (the distros
-// differ in the VM's kernel and boot, not here). It runs beside the
-// other backends' matrices (TestVM, TestFeatureMachine).
+// TestContainer runs the container story on Docker and Podman in parallel,
+// where their engine answers. Debian only: distros differ in a VM's kernel
+// and boot, not here.
 func TestContainer(t *testing.T) {
 	t.Parallel()
 	for _, b := range []string{"docker", "podman"} {
@@ -41,8 +40,8 @@ func TestContainer(t *testing.T) {
 	}
 }
 
-// ctrRebootMax is the bound on a container's reboot inside (7–12 s
-// measured): systemd waiting out a stop timeout goes over it.
+// ctrRebootMax bounds a container's reboot inside (7–12 s measured), so
+// systemd waiting out a stop timeout fails.
 const ctrRebootMax = 45 * time.Second
 
 func containerStory(t *testing.T, b string, d *plan.Distro) {
@@ -58,7 +57,7 @@ func containerStory(t *testing.T, b string, d *plan.Distro) {
 	}) {
 		return
 	}
-	// Before the others run: then nothing else writes meanwhile.
+	// Before the other machines start, so nothing else writes meanwhile.
 	st.step("status-writes-nothing", func(t *testing.T) {
 		out := writesNothing(t, m, "status")
 		wantWords(t, "status", out, m.name, "running")
@@ -93,11 +92,10 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 	st := &stepper{t: t, deadline: deadline}
 	st.step("no-sys-admin", func(t *testing.T) { noSysAdmin(t, m) })
 	st.check("dns", func(t *testing.T) {
-		// Network all (set for this story; the default is internet).
 		needInternet(t)
 		wantDNS(t, m, "8.8.8.8", false, true)
 	})
-	// all is netd's (its all policy), as a vm's.
+	// Network all runs through netd, as for a vm.
 	st.check("netd-all", func(t *testing.T) {
 		if got := m.ifaces(t); got != "lo tap0" {
 			t.Errorf("interfaces %q, want lo tap0", got)
@@ -117,6 +115,7 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 	st.check("x11-forward", func(t *testing.T) { x11Forward(t, m) })
 	st.check("port-forward", func(t *testing.T) { portForwards(t, m) })
 	st.check("scp-git", func(t *testing.T) { transfers(t, m) })
+	st.check("vim-defaults", func(t *testing.T) { checkVim(t, m) })
 	st.step("stop-start", func(t *testing.T) {
 		pid, _ := m.netd()
 		m.must(t, cmdTimeout, "stop")
@@ -131,9 +130,8 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 		copyNow(t, m)
 	})
 	st.step("stop-start-at-once", func(t *testing.T) {
-		// Docker's container list says running for a moment after a stop
-		// returned: start must not take it for running (409 "is not
-		// running" on its first exec).
+		// Docker reports running for a moment after a stop returned: start
+		// must not trust it (409 "is not running" on its first exec).
 		for i := range 5 {
 			m.must(t, cmdTimeout, "stop")
 			t0 := time.Now()
@@ -147,8 +145,8 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 			t.Logf("reboot %d of %d", i+1, cfg.ctrReboots)
 			t0 := time.Now()
 			rebootInside(t, m)
-			// 7–12 s; a unit that ignores SIGTERM makes systemd wait
-			// out its 90 s stop timeout (the tap client did).
+			// A unit ignoring SIGTERM makes systemd wait out its 90 s stop
+			// timeout.
 			if took := time.Since(t0); took > ctrRebootMax {
 				t.Errorf("reboot %d took %v, want under %v (a unit holding up the stop?)", i+1, took.Round(time.Second), ctrRebootMax)
 			}
@@ -170,9 +168,8 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 			p := m.bridgePid()
 			return p == 0, fmt.Sprintf("bridge pid %d", p)
 		})
-		// It stays off: nothing starts it again. The bridge, which
-		// starts a rebooted container again, has ended; the engine
-		// would at once by a restart policy, which it must not have.
+		// It must stay off: the bridge has ended, and an engine restart
+		// policy would start it again at once.
 		if p, err := engineCmd(m.backend, 30*time.Second, "inspect", "--format", "{{.HostConfig.RestartPolicy.Name}}", m.vmName()); err != nil || (p != "" && p != "no") {
 			t.Errorf("the container's restart policy: %q %v", p, err)
 		}
@@ -191,13 +188,11 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 	st.step("rm", func(t *testing.T) { rmAndCheck(t, m) })
 }
 
-// podmanWithoutFeature: Podman installed by hand, without the feature
-// podman, gets newuidmap and newgidmap with file capabilities instead of
-// the setuid bit (the repair script), also after apt installs them
-// anew; but the machine refuses user namespaces (no feature needs
-// them), so podman unshare fails. Root then leaves files of other host
-// users in the home (a dir of uid 4321, mode 700), which the rm step
-// must remove. Rootless Podman itself: TestFeatureMachine.
+// podmanWithoutFeature: Podman installed by hand (no podman feature) gets
+// newuidmap/newgidmap with file capabilities instead of setuid (the repair
+// script), also after a reinstall; user namespaces stay refused, so podman
+// unshare fails. It then leaves a uid 4321 dir (mode 700) in the home for
+// the rm step to remove. Rootless Podman itself: TestFeatureMachine.
 func podmanWithoutFeature(t *testing.T, m *machine) {
 	const apt = "sudo DEBIAN_FRONTEND=noninteractive apt-get -q -y"
 	if out, err := m.ssh(t, 10*time.Minute, apt+" update >/dev/null && "+apt+" install podman uidmap >/dev/null"); err != nil {
@@ -227,7 +222,6 @@ func podmanWithoutFeature(t *testing.T, m *machine) {
 	if err != nil {
 		t.Errorf("files of uid 4321 in the home: %v\n%s", err, indent(out))
 	}
-	// What rm has to remove.
 	uid, others := os.Getuid(), 0
 	filepath.WalkDir(m.homeDir(), func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -264,11 +258,10 @@ func hasSysAdmin(hexCaps string) bool {
 	return err != nil || v&(1<<capSysAdmin) != 0
 }
 
-// noSysAdmin: no process in the machine has CAP_SYS_ADMIN in its
-// bounding set, not even root through a host `docker exec -u <user>`
-// and sudo; mount and unshare -m fail. Processes in a user namespace of
-// their own (rootless Podman's) have all capabilities in it, which count
-// only for what that namespace owns: they are left out.
+// noSysAdmin: no process in the machine has CAP_SYS_ADMIN in its bounding
+// set, not even root via `docker exec -u <user>` and sudo; mount and
+// unshare -m fail. Processes in their own user namespace (rootless Podman)
+// are left out: their capabilities only count inside it.
 func noSysAdmin(t testing.TB, m *machine) {
 	t.Helper()
 	out := m.sh(t, `sudo sh -c 'u=$(readlink /proc/1/ns/user); for p in /proc/[0-9]*; do `+
@@ -290,14 +283,11 @@ func noSysAdmin(t testing.TB, m *machine) {
 	}
 }
 
-// containerIsolatedStory: a filtered container is on netd's network
-// with its rules; a closed one has no network of its own, the bridge
-// works over the engine. Both have NET_ADMIN and the tun device as every
-// container (for a change in place), the closed one no netd: a tap root
-// makes in it gets nothing out. The filtered one switches to internet,
-// all and back to filtered while it runs (networkLive). Then the closed one goes closed →
-// internet → all → filtered → closed in place, each mode as it should
-// be.
+// containerIsolatedStory: a filtered container is on netd's network with
+// its rules; a closed one has no network, the bridge works via the engine.
+// Every container has NET_ADMIN and tun (for in-place changes), but a tap
+// root makes in the closed one gets nothing out. The filtered one switches
+// modes live; the closed one cycles through all modes in place.
 func containerIsolatedStory(t *testing.T, b string, d *plan.Distro, deadline time.Time) {
 	f := newMachine(t, machineOpts{backend: b, distro: d, role: "filt", network: "filtered"})
 	c := newMachine(t, machineOpts{backend: b, distro: d, role: "closed", network: "closed"})
@@ -308,7 +298,7 @@ func containerIsolatedStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		for _, m := range []*machine{f, c} {
 			t.Run(m.network, func(t *testing.T) {
 				t.Parallel()
-				m.start(t, startTimeout)
+				m.start(t, buildTimeout) // creates them, may wait for the engine
 				copyNow(t, m)
 			})
 		}
@@ -316,7 +306,7 @@ func containerIsolatedStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		return
 	}
 	h := listenHost(t)
-	// All of netd's rules, but the timed ones' end (a minute, vm only).
+	// All of netd's rules but timed ones expiring (a minute, vm only).
 	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h, true, false) })
 	st.check("closed", func(t *testing.T) { closedChecks(t, c, h) })
 	st.check("root-closed", func(t *testing.T) { rootID(t, c) })

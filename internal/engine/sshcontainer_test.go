@@ -65,10 +65,8 @@ func bannerSSHD(t *testing.T, mute bool) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
-// fakeNetd writes the runtime dir of the container name on eng as
-// startContainerNetd does: port and the pidfile of a netd started with
-// args (containerNetdArgs' --container, --engine, --forward-fd of port, and
-// --control in the dir unless args has its own).
+// fakeNetd writes container name's runtime dir on eng as startContainerNetd does: port
+// and the pidfile of a netd started with args (default containerNetdArgs') and --control.
 func fakeNetd(t *testing.T, eng, name string, port int, args ...string) {
 	t.Helper()
 	run, err := containerRunDir(eng, name)
@@ -230,7 +228,7 @@ func TestSSHMachine(t *testing.T) {
 			t.Errorf("%s: %v %+v %v", name, c, m, err)
 		}
 	}
-	// Paused: not the engine's port (an older vmchamp's), no netd's.
+	// Paused: neither the engine's port nor netd's.
 	_, m, err := ContainerSSH(ctx, "vmchamp-p")
 	if err != nil || m == nil || m.State != "paused" || m.SSHPort() != 0 || len(m.PortMappings) != 0 {
 		t.Errorf("vmchamp-p: %+v %v", m, err)

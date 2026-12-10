@@ -85,7 +85,6 @@ func TestWithTimed(t *testing.T) {
 	}
 }
 
-// networkProject is a project with settings text and their path.
 func networkProject(t *testing.T, text string) (*project.Project, *settings.Settings, string) {
 	t.Helper()
 	p := isolatedProject(t)
@@ -115,10 +114,10 @@ func machine(state, network string) *engine.Machine {
 		Labels: map[string]string{engine.SettingLabel("network"): network}}
 }
 
-// vmchamp network without a mode: the head line, then after a blank line
-// the hint to start a machine that does not run.
+// vmchamp network without a mode: the head line, then the start hint for
+// a stopped machine.
 func TestNetworkReport(t *testing.T) {
-	p, s, _ := networkProject(t, "backend=container\nnetwork=filtered\n")
+	p, s, _ := networkProject(t, "backend = \"container\"\nnetwork = \"filtered\"\n")
 	for m, what := range map[*engine.Machine]string{nil: "no machine yet", machine("exited", "filtered"): "the machine does not run"} {
 		var out strings.Builder
 		networkReport(context.Background(), &out, p, s, m)
@@ -129,8 +128,8 @@ func TestNetworkReport(t *testing.T) {
 	}
 }
 
-// The modes the filter view's m offers: the backend's on this host (a
-// vm without vsock has no closed); none without settings, saying why.
+// The filter view's m offers the backend's modes on this host (no closed
+// for a vm without vsock); none without settings, saying why.
 func TestFilterModes(t *testing.T) {
 	all := []string{"all", "internet", "filtered", "closed"}
 	for _, c := range []struct {
@@ -142,7 +141,7 @@ func TestFilterModes(t *testing.T) {
 			t.Errorf("%s vsock %t: %v", c.backend, c.vsock, got)
 		}
 	}
-	p, _, path := networkProject(t, "backend=container\nnetwork=filtered\n")
+	p, _, path := networkProject(t, "backend = \"container\"\nnetwork = \"filtered\"\n")
 	if modes, why := filterModes(p); !slices.Equal(modes, all) || why != "" {
 		t.Errorf("docker: %v %q", modes, why)
 	}
@@ -152,12 +151,11 @@ func TestFilterModes(t *testing.T) {
 	}
 }
 
-// A permanent change of a machine that does not run (or of none) is
-// saved for its next start, closed too; so is one into or out of closed
-// of a running machine (it cannot switch at once).
+// A change for a stopped or missing machine is saved for the next start;
+// so is a switch into or out of closed, which cannot apply live.
 func TestNetworkSetNotLive(t *testing.T) {
 	ctx := context.Background()
-	p, s, path := networkProject(t, "backend=container\nnetwork=filtered\n")
+	p, s, path := networkProject(t, "backend = \"container\"\nnetwork = \"filtered\"\n")
 	for _, m := range []*engine.Machine{nil, machine("exited", "filtered")} {
 		for _, mode := range []string{"internet", "closed", "filtered"} {
 			if err := networkSet(ctx, termOut(), p, s, m, mode); err != nil {
@@ -185,11 +183,11 @@ func TestNetworkSetNotLive(t *testing.T) {
 	}
 }
 
-// --for: only a running machine, never closed, not its own mode; the
-// setting stays either way.
+// --for needs a running machine, refuses closed and the current mode;
+// the setting is never changed.
 func TestNetworkForRefused(t *testing.T) {
 	ctx := context.Background()
-	p, s, path := networkProject(t, "backend=container\nnetwork=filtered\n")
+	p, s, path := networkProject(t, "backend = \"container\"\nnetwork = \"filtered\"\n")
 	for _, c := range []struct {
 		m    *engine.Machine
 		mode string
@@ -212,7 +210,7 @@ func TestNetworkForRefused(t *testing.T) {
 	}
 }
 
-// Without a machine or running, network says the setting and why.
+// For a missing or stopped machine, network shows the setting and why.
 func TestNetworkNowText(t *testing.T) {
 	ctx := context.Background()
 	s := &settings.Settings{Network: "filtered"}
@@ -222,14 +220,14 @@ func TestNetworkNowText(t *testing.T) {
 	if got := networkNowText(ctx, s, machine("exited", "internet"), time.Now()); !strings.HasPrefix(got, "filtered") || !strings.Contains(got, "does not run") {
 		t.Errorf("stopped: %q", got)
 	}
-	// Running without netd (closed): its own mode, and the setting's.
+	// Running without netd (closed): its own mode and the setting's.
 	if got := networkNowText(ctx, s, machine("running", "closed"), time.Now()); !strings.HasPrefix(got, "closed") || !strings.Contains(got, "the setting is filtered") {
 		t.Errorf("running closed: %q", got)
 	}
 }
 
-// network's lines fit 77 columns for a machine name of 8, and keep
-// what they say: the modes, the end and the way back.
+// network's lines fit 77 columns for an 8-char name and keep the modes,
+// the end and the way back.
 func TestNetworkLinesFit(t *testing.T) {
 	until := time.Date(2026, 1, 2, 9, 0, 0, 0, time.Local)
 	lines := map[string][]string{

@@ -104,7 +104,7 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 	}
 	if len(pl.There) > 0 {
 		return nil, &RemoteError{Msg: fmt.Sprintf("%s has the project %s already (its %s), and fork never replaces it: remove it there first", pl.Host, m.Name, strings.Join(pl.There, ", ")),
-			Fix: "vmchamp rm " + shq.Word(where)}
+			Fix: "vmchamp rm -m " + shq.Word(where)}
 	}
 	if pl.NameTakenBy != "" {
 		return nil, &RemoteError{Msg: fmt.Sprintf("%s has another project named %s (%s): rename one of them first (vmchamp setup)", pl.Host, m.Name, pl.NameTakenBy)}

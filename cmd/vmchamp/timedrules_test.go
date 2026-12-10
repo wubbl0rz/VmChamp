@@ -15,7 +15,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// fakeTimedClock makes the timed rules go by *now.
 func fakeTimedClock(t *testing.T, now *time.Time) {
 	t.Helper()
 	old := timedNow
@@ -23,8 +22,6 @@ func fakeTimedClock(t *testing.T, now *time.Time) {
 	t.Cleanup(func() { timedNow = old })
 }
 
-// timedProject is netProject with the rules file rules and a fake
-// clock for the timed rules.
 func timedProject(t *testing.T, rules string, now *time.Time) *project.Project {
 	t.Helper()
 	p := netProject(t, rules)
@@ -32,9 +29,8 @@ func timedProject(t *testing.T, rules string, now *time.Time) *project.Project {
 	return p
 }
 
-// add --for writes the timed file (not the rules file), add again sets
-// the end anew, rm t1 and rm by text end one early, only allows, no
-// rule of the file.
+// add --for writes the timed file, not the rules file; adding again resets
+// the end; rm ends one early; only allows.
 func TestTimedAddExtendRm(t *testing.T) {
 	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.Local)
 	const rules = "deny name/https *.example.com:@https\nallow name/https ok.example:@https\n"
@@ -114,8 +110,7 @@ func TestTimedAddExtendRm(t *testing.T) {
 	}
 }
 
-// A timed allow wins over the file's deny: filter test names it with
-// its end and what decides after it; at its end the deny decides again.
+// A timed allow beats the file's deny until it ends; filter test names both.
 func TestTimedFilterTest(t *testing.T) {
 	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.Local)
 	p := timedProject(t, "deny name/https *.example.com:@https\n", &now)
@@ -141,8 +136,7 @@ func TestTimedFilterTest(t *testing.T) {
 	}
 }
 
-// A timed allow of what no rule of the file mentions: after it, denied
-// for want of a rule.
+// After a timed allow ends with no file rule, it is denied.
 func TestTimedFilterTestNoFileRule(t *testing.T) {
 	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.Local)
 	p := timedProject(t, "allow name/https other.example:@https\n", &now)
@@ -158,8 +152,7 @@ func TestTimedFilterTestNoFileRule(t *testing.T) {
 	}
 }
 
-// filter blocked marks what a timed rule allows by now; the filter view
-// leaves it out; status and the machine's views show the timed rules.
+// filter blocked marks what a timed rule allows; status and views show them.
 func TestTimedBlockedStatusViews(t *testing.T) {
 	now := time.Now().Truncate(time.Minute)
 	p := timedProject(t, "allow name/https example.com:@https\n", &now)

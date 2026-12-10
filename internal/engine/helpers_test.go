@@ -37,9 +37,8 @@ const (
 	podmanVersion = `{"Version":"5.4.2","Components":[{"Name":"Podman Engine","Version":"5.4.2"}]}`
 )
 
-// serveEngine serves h as a fake engine (Docker's API) until the test
-// ends: on the Unix socket sock, or on TCP with sock "". It returns the
-// engine's host (unix://…, tcp://…).
+// serveEngine serves h as a fake Docker API on Unix socket sock (TCP if "") until the
+// test ends, and returns its host (unix://…, tcp://…).
 func serveEngine(t *testing.T, sock string, h http.HandlerFunc) string {
 	t.Helper()
 	srv := httptest.NewUnstartedServer(h)
@@ -112,10 +111,8 @@ func useDocker(t *testing.T, cli *docker.Client) {
 	})
 }
 
-// writeExe writes data to path as an executable that parallel tests can
-// run at once: a cp writes it, so no fork of this process (another
-// test's) holds it open for writing, which makes its exec fail with
-// ETXTBSY ("text file busy").
+// writeExe writes an executable via cp, so no fork of a parallel test holds it open for
+// writing, which would make its exec fail with ETXTBSY.
 func writeExe(t *testing.T, path string, data []byte) {
 	t.Helper()
 	src, err := os.CreateTemp(t.TempDir(), "exe")

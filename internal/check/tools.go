@@ -15,11 +15,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// Tools checks what vmchamp runs on the host: ssh and ssh-keygen (the
-// editor is vmchamp-open's to tell), and its ssh key and root key (the Include in ~/.ssh/config is
-// start's to put in). Only their problems show; what is fine is not worth a
-// line, so the section's one line is vmchamp's version (self status's header).
-// Nothing is created: a missing key is the first start's to make.
+// Tools checks what vmchamp runs on the host: ssh, ssh-keygen, its ssh key
+// and root key. Only problems show; the section's one line is vmchamp's
+// version. Nothing is created: a missing key is the first start's to make.
 func Tools(e *Env) Section {
 	s := Section{Title: "version"}
 	_, sshErr := exec.LookPath("ssh")
@@ -29,7 +27,7 @@ func Tools(e *Env) Section {
 	if e != nil && e.Home != "" {
 		key = statKey(filepath.Join(runcfg.SSHDir(e.Home), "id_ed25519"))
 	}
-	// The root key (ssh NAME.root): $XDG_DATA_HOME, not the home.
+	// The root key (ssh root.NAME.vmchamp): $XDG_DATA_HOME, not the home.
 	root := keyState{}
 	if dir, err := project.KeysDir(); err == nil {
 		root = statKey(runcfg.RootKeyFile(dir))

@@ -13,9 +13,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
-// The template is short and works as it is: it reads as a feature
-// with an entry for every family and something to install, and only
-// its summary is still to write. Its commented-out keys read too.
+// The template parses as is (only the summary is missing), covers every
+// family, and parses with its commented-out keys enabled.
 func TestFeatureTemplate(t *testing.T) {
 	b, err := guest.Builtin()
 	if err != nil {
@@ -49,8 +48,7 @@ func TestFeatureTemplate(t *testing.T) {
 	if strings.Contains(tpl, "NAME") {
 		t.Error("NAME left in the template")
 	}
-	// The commented-out keys (after "# Optional:", to the blank line),
-	// uncommented, read too.
+	// Uncomment the keys after "# Optional:" up to the blank line.
 	var on []string
 	optional := false
 	for l := range strings.Lines(tpl) {
@@ -73,8 +71,7 @@ func TestFeatureTemplate(t *testing.T) {
 	}
 }
 
-// guide/features.md documents every key of the format, as the
-// template points there; the template's link is to it.
+// guide/features.md documents every key, and the template links to it.
 func TestFeatureKeysDocumented(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(guideDir, "features.md"))
 	if err != nil {
@@ -155,13 +152,12 @@ arch = ["ripgrep"]
 	}
 }
 
-// new, edit and rm of the user's features in a config dir of its own;
-// the editor a script.
-func TestFeaturesNewEditRm(t *testing.T) {
+// features new, edit and delete, with a script as the editor.
+func TestFeaturesNewEditDelete(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	editor := filepath.Join(t.TempDir(), "ed")
-	// It writes a feature with a comment, a trailing comma.
+	// Writes a feature with a comment and a trailing comma.
 	os.WriteFile(editor, []byte("#!/bin/sh\nprintf '# mine\\nsummary = \"jq\"\\npackages = { default = [\"jq\",] }\\n' > \"$1\"\n"), 0o755)
 	t.Setenv("VISUAL", editor)
 	b, _ := guest.Builtin()
@@ -188,31 +184,37 @@ func TestFeaturesNewEditRm(t *testing.T) {
 	if err := editFeature(ctx, dir, "jq", b); err != nil {
 		t.Errorf("edit jq: %v", err)
 	}
-	// A broken one, without a terminal: an error, the file stays.
+	// A broken edit without a terminal: an error, the file stays.
 	os.WriteFile(editor, []byte("#!/bin/sh\nprintf 'summary = \"jq\"\\npkgs = {}\\n' > \"$1\"\n"), 0o755)
 	if err := editFeature(ctx, dir, "jq", b); err == nil || !strings.Contains(err.Error(), "fail to start") {
 		t.Errorf("edit jq broken: %v", err)
 	}
-	if err := rmFeature(ctx, dir, "build", b); err == nil || !strings.Contains(err.Error(), "cannot be removed") {
-		t.Errorf("rm build: %v", err)
+	if err := deleteFeature(ctx, dir, "build", b); err == nil || !strings.Contains(err.Error(), "cannot be deleted; vmchamp features rm build takes it out") {
+		t.Errorf("delete build: %v", err)
 	}
-	if err := rmFeature(ctx, dir, "nope", b); err == nil {
-		t.Error("rm nope")
+	if err := deleteFeature(ctx, dir, "nope", b); err == nil {
+		t.Error("delete nope")
+	}
+	// No terminal to ask: refused, the file stays.
+	if err := deleteFeature(ctx, dir, "jq", b); err == nil || !strings.Contains(err.Error(), "deleting jq asks first") {
+		t.Errorf("delete jq: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "jq.toml")); err != nil {
+		t.Errorf("jq.toml deleted without asking: %v", err)
 	}
 
-	// Which projects have it: their saved settings.
 	projects := filepath.Join(cfg, "vmchamp", "projects")
 	os.MkdirAll(projects, 0o755)
-	os.WriteFile(filepath.Join(projects, "a-1234.conf"), []byte("# vmchamp setup for /src/a; change it with vmchamp setup\nfeatures=build jq\n"), 0o644)
-	os.WriteFile(filepath.Join(projects, "b-1234.conf"), []byte("# vmchamp setup for /src/b; change it with vmchamp setup\nfeatures=build\n"), 0o644)
-	os.WriteFile(filepath.Join(projects, "t-1234.conf"), []byte("# vmchamp setup for the scratch machine t; change it with vmchamp setup\nname=t\nfeatures=jq\n"), 0o644)
+	os.WriteFile(filepath.Join(projects, "a-1234.toml"), []byte("# vmchamp setup for /src/a; change it with vmchamp setup\nfeatures = [\"build\", \"jq\"]\n"), 0o644)
+	os.WriteFile(filepath.Join(projects, "b-1234.toml"), []byte("# vmchamp setup for /src/b; change it with vmchamp setup\nfeatures = [\"build\"]\n"), 0o644)
+	os.WriteFile(filepath.Join(projects, "t-1234.toml"), []byte("# vmchamp setup for the scratch machine t; change it with vmchamp setup\nname = \"t\"\nfeatures = [\"jq\"]\n"), 0o644)
 	if got := featureUsers("jq"); !slices.Equal(got, []string{"/src/a", "scratch t"}) {
 		t.Errorf("users of jq %q", got)
 	}
 }
 
-// new --from copies a built-in or one of yours, with a first line that
-// says whence; NAME there already or FEATURE unknown are refused.
+// new --from copies a feature with a header naming the source; an
+// existing NAME or unknown FEATURE is refused.
 func TestFeaturesNewFrom(t *testing.T) {
 	cfg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfg)
@@ -230,8 +232,8 @@ func TestFeaturesNewFrom(t *testing.T) {
 	if want := "# copied from docker (built-in); change it, then vmchamp features test mydocker\n" + string(src); string(got) != want {
 		t.Errorf("mydocker.toml %q, want %q", got, want)
 	}
-	// A copy of one of yours with groups in its filter defines them
-	// twice: it is made, and does not read until they are renamed.
+	// A copy with filter groups defines them twice: written, but it does
+	// not parse until they are renamed.
 	if err := newFeature(ctx, dir, "twice", "mydocker", b); err == nil || !strings.Contains(err.Error(), "does not read") {
 		t.Errorf("new twice --from mydocker: %v", err)
 	}
@@ -260,7 +262,7 @@ func TestFeaturesNewFrom(t *testing.T) {
 	if err := newFeature(ctx, dir, "docker", "build", b); err == nil || !strings.Contains(err.Error(), "built-in") {
 		t.Errorf("new docker --from build: %v", err)
 	}
-	// Every built-in reads as a feature of yours once copied.
+	// Every built-in parses as a user feature once copied.
 	for n := range b {
 		src, ok := guest.BuiltinSource(n)
 		if !ok {
@@ -299,7 +301,7 @@ func TestListFeatures(t *testing.T) {
 	if strings.Contains(got, "Families") {
 		t.Errorf("list %q names the families", got)
 	}
-	// requires: as wide as podman's, its two unfits.
+	// The requires column fits podman's two entries.
 	for _, want := range []string{"rg       yours     debian,ubuntu,fedora  any                                               ripgrep", "build    built-in  all                   any                                               C/C++", "docker   built-in  all                   vm                                                Docker", "vmchamp  built-in  all                   vm; docker|podman|kvm                             vmchamp", "podman   built-in  all                   not container on alma8; not with docker on alma8  rootless", "bad.toml",
 		"\nyours are in " + dir + " · vmchamp features new NAME\n"} {
 		if !strings.Contains(got, want) {

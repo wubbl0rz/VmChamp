@@ -12,20 +12,17 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// userLimitsDir holds the per-user limits of the reader's user
-// namespace (inotify instances and watches, fanotify, namespaces of
-// each kind): what one uid of that namespace may have at once.
+// userLimitsDir holds the per-uid limits (inotify, fanotify, namespaces) of
+// the reader's user namespace.
 const userLimitsDir = "/proc/sys/user"
 
-// hostUserLimits are the per-user limits a machine on the local
-// rootless Podman gets (ContainerLimits): half of what this host allows
-// the user (userLimitsDir here), "max_NAME=VALUE", sorted; none where
-// it cannot read them.
+// hostUserLimits are the limits a machine on local rootless Podman gets
+// (ContainerLimits): half the host user's, as sorted "max_NAME=VALUE".
 func hostUserLimits() []string {
 	return userLimitsOf(userLimitsDir)
 }
 
-// userLimitsOf is hostUserLimits from the dir dir.
+// userLimitsOf is hostUserLimits read from dir.
 func userLimitsOf(dir string) []string {
 	es, err := os.ReadDir(dir)
 	if err != nil {
@@ -50,27 +47,21 @@ func userLimitsOf(dir string) []string {
 	return out
 }
 
-// userLimitName tells whether name is a limit of userLimitsDir: max_ and
-// a word.
+// userLimitName tells whether name looks like max_<word>.
 func userLimitName(name string) bool {
 	w, ok := strings.CutPrefix(name, "max_")
 	return ok && w != "" && strings.Trim(w, "abcdefghijklmnopqrstuvwxyz_") == ""
 }
 
-// ContainerLimits is `vmchamp internal container-limits max_NAME=VALUE...`
-// (userLimitsCmd): run privileged in a machine on rootless Podman each
-// time it starts, before anyone logs in, it lowers the per-user limits
-// of the machine's user namespace (userLimitsDir) to the values given
-// (hostUserLimits: half the host's). The machine's charges (inotify
-// instances, watches, namespaces) also count against the host user who
-// owns the namespace, so without them a machine could use up the host
-// user's and every inotify_init() of their editors and file watchers
-// would fail (audit LC-2). A value is only ever lowered. /proc/sys is
-// read-only in the machine: a detached copy of the mount, made writable,
-// takes the writes and goes with its fd. Root in the machine can raise
-// nothing again: that takes CAP_SYS_RESOURCE and a writable mount (no
-// CAP_SYS_ADMIN). Refused in the host's own user namespace: there the
-// limits are the host's.
+// ContainerLimits is `vmchamp internal container-limits max_NAME=VALUE...`,
+// run privileged at each start of a machine on rootless Podman. It lowers
+// (never raises) its user namespace's limits: the machine's inotify and
+// namespace usage also counts against the host user, whose editors' and
+// watchers' inotify_init() would fail otherwise (audit LC-2). /proc/sys is
+// read-only there, so a detached writable copy of the mount takes the
+// writes; root in the machine cannot raise them again (needs
+// CAP_SYS_RESOURCE plus a writable mount, no CAP_SYS_ADMIN). Refused in the
+// host's own user namespace.
 func ContainerLimits(kv []string) error {
 	initial, err := initialUserNS()
 	if err != nil {
@@ -100,8 +91,7 @@ func ContainerLimits(kv []string) error {
 	return nil
 }
 
-// lowerLimit writes want to the limit name in the dir dirfd unless it
-// is that low already. One this kernel does not have is left out.
+// lowerLimit lowers the limit name in dirfd to want; a missing one is skipped.
 func lowerLimit(dirfd int, name string, want int64) error {
 	fd, err := unix.Openat(dirfd, name, unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if errors.Is(err, unix.ENOENT) {
@@ -125,8 +115,7 @@ func lowerLimit(dirfd int, name string, want int64) error {
 	return err
 }
 
-// initialUserNS tells whether this process is in the host's own user
-// namespace: its uid map is the whole range onto itself.
+// initialUserNS tells whether this process is in the host's own user namespace.
 func initialUserNS() (bool, error) {
 	b, err := os.ReadFile("/proc/self/uid_map")
 	if err != nil {
@@ -135,8 +124,7 @@ func initialUserNS() (bool, error) {
 	return isInitialUIDMap(string(b)), nil
 }
 
-// isInitialUIDMap tells whether the uid_map m is the initial user
-// namespace's.
+// isInitialUIDMap tells whether m maps the whole uid range onto itself.
 func isInitialUIDMap(m string) bool {
 	return strings.Join(strings.Fields(m), " ") == "0 0 4294967295"
 }

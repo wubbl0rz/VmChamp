@@ -184,8 +184,8 @@ func TestGatherInfoVM(t *testing.T) {
 		r.DiskTotalMiB != 40<<10 || r.DiskFreeMiB != 31<<10 || !r.Balloon || !r.Reclaimd {
 		t.Errorf("resources %+v", r)
 	}
-	if len(in.Mounts) != 2 || in.Mounts[0] != (InfoMount{"/work"}) || in.Mounts[1] != (InfoMount{"/home/max"}) {
-		t.Errorf("mounts %q", in.Mounts)
+	if len(in.Mounts) != 2 || in.Mounts[0] != (InfoMount{Guest: "/work"}) || in.Mounts[1] != (InfoMount{Guest: "/home/max"}) {
+		t.Errorf("mounts %+v", in.Mounts)
 	}
 	if len(in.Helpers) != 3 || in.Helpers[0].Command != "vmchamp-open" {
 		t.Errorf("helpers %+v", in.Helpers)
@@ -206,7 +206,7 @@ func TestGatherInfoVM(t *testing.T) {
     disk        9.0/40.0 GiB
     features    build
     custom      /etc/vmchamp/custom.sh · run_user done
-    available   chrome docker mise podman search (yours) vmchamp · more via vmchamp setup on the host
+    available   chrome docker mise podman search (yours) vmchamp · on the host: vmchamp features add NAME
     helpers     vmchamp-open, vmchamp-copy, vmchamp-forward · each has --help
 `
 	if b.String() != want {
@@ -318,11 +318,11 @@ a vmchamp machine; vmchamp-info --json says all of this for programs
     mounts      none
                 kept when the machine is replaced; the rest of the disk is not
     sudo        yes
-                sudo without a password (vmchamp setup: sudo)
+                sudo without a password (the setting sudo: vmchamp setup sudo=false on the host)
     cpus        2
     memory      212/512 MiB
     features    none
-                from the setting features= (vmchamp setup on the host), in a cached layer
+                the project's features (vmchamp features add or rm NAME on the host), from a cached layer
 `
 	if got := text("vm", "all", true); got != want {
 		t.Errorf("vm all -v: got:\n%s\nwant:\n%s", got, want)
@@ -410,10 +410,8 @@ func TestGatherInfoNotMachine(t *testing.T) {
 	}
 }
 
-// A vm with nested says whether /dev/kvm is usable: by access, else
-// the user in group kvm (the next login), else not; without the device
-// that the host's nested is off. Without nested, or in a container,
-// nothing of it.
+// A vm with nested says whether /dev/kvm is usable now, at next login,
+// denied, or missing; without nested, or in a container, nothing.
 func TestGatherInfoNested(t *testing.T) {
 	old := kvmAccess
 	t.Cleanup(func() { kvmAccess = old })

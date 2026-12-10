@@ -1,20 +1,11 @@
 // vmchamp runs a dev machine for the project in the current directory and
-// connects to it with ssh. No Dockerfile: the machine is a Debian base with
-// your user, and the features setup chose install whatever else the project
-// needs. What the machine gets (CPUs, memory, git
-// identity, …) vmchamp setup asks, the first start runs it; start then builds
-// another image or replaces the machine when that changes. All projects
-// share the image; what differs, start puts into each machine with its
-// backend's exec (ssh for a VM, the engine's for a container).
+// connects to it with ssh. The machine is a shared Debian base with the
+// user's account plus the features chosen in setup; start puts per-project
+// bits in with the backend's exec (ssh for a VM, the engine's for a container).
 //
-// The output is quiet when all goes well: a command that works a while
-// shows one line that redraws (ui.Task) and leaves one line of what came
-// of it. Only a warning or what the user is to do stays besides; the
-// settings and the state of the machine are for vmchamp status.
-//
-// The project commands take a machine name (vmchamp ls) or a project
-// directory (default: the current one), see target. A scratch machine
-// (vmchamp scratch) has no directory and mounts nothing.
+// Output stays quiet on success: one redrawing progress line (ui.Task) and
+// one result line. Project commands take the machine as -m NAME|DIR, a
+// machine name or a project directory (see target).
 //
 //	vmchamp start       start the machine (building it if needed) and connect
 //	vmchamp scratch     the same for a scratch machine
@@ -49,6 +40,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/config"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
@@ -56,7 +48,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// aliases are other names of commands: main and completion take them.
+// aliases are alternative command names, used by main and completion.
 var aliases = map[string]string{"ps": "ls", "list": "ls"}
 
 func main() {
@@ -79,17 +71,18 @@ func main() {
 		"filter":     filter,
 		"network":    network,
 		"features":   features,
+		"mounts":     mountsCmd,
+		"secret":     secretCmd,
 		"completion": completion,
 		"skill":      runSkill,
 		"unattended": unattended, // for programs: only its own help page
 		// hidden for now: only its own help page
 		"fork": forkCmd,
-		// hidden, not in docs: vmchamp's own commands (internalCommands),
-		// replaced by the one it names below
+		// hidden: dispatched to internalCommands below
 		"internal": nil,
 	}
 	args := os.Args[1:]
-	// Other names of a command, for help too (vmchamp help ps).
+	// Aliases work after help too (vmchamp help ps).
 	for i := 0; i < min(len(args), 2); i++ {
 		if a, ok := aliases[args[i]]; ok && (i == 0 || args[0] == "help") {
 			args[i] = a
@@ -103,8 +96,7 @@ func main() {
 		overview(os.Stdout)
 		return
 	case args[0] == "help":
-		// vmchamp help [command [subcommand ...]] is vmchamp command
-		// [subcommand ...] --help, as in git and go.
+		// "vmchamp help cmd ..." is "vmchamp cmd ... --help", as in git and go.
 		if len(args) == 1 || isHelp(args[1]) || args[1] == "help" {
 			overview(os.Stdout)
 			return
@@ -125,15 +117,13 @@ func main() {
 		os.Exit(1)
 	}
 	if args[0] == "internal" {
-		// From here on args[0] is the internal command's name.
 		cmd, args = internalCommand(args[1:])
 	}
-	// The commands on the host use the cache dir: only the user's (0700),
-	// or none. Not completion, skill, self config (it reads its file
-	// itself: edit fixes one that does not read), help, self upgrade (also
-	// as root), or what runs in a machine (inGuest). They all may connect
-	// to an engine: a $VMCHAMP_ENGINE they do not take is refused first.
-	if args[0] != "completion" && args[0] != "complete" && args[0] != "skill" && !selfConfigArgs(args[0], args[1:]) && !inGuest[args[0]] && !selfUpgradeArgs(args[0], args[1:]) && !slices.ContainsFunc(args[1:], isHelp) {
+	// Host commands check $VMCHAMP_ENGINE, secure the cache dir (0700) and
+	// read the config. Skipped for completion, skill, help, guest commands,
+	// manpages (a package build's), self upgrade (may run as root) and self
+	// config (edit must be able to fix a config that does not parse).
+	if args[0] != "completion" && args[0] != "complete" && args[0] != "skill" && args[0] != "manpages" && !selfConfigArgs(args[0], args[1:]) && !inGuest[args[0]] && !selfUpgradeArgs(args[0], args[1:]) && !slices.ContainsFunc(args[1:], isHelp) {
 		if err := engine.CheckEngineEnv(); err != nil {
 			ui.Problem(os.Stderr, ui.KindError, err.Error(), "unset "+engine.EngineEnv+" · or export "+engine.EngineEnv+"="+engine.EngineEnvVM)
 			os.Exit(1)
@@ -153,8 +143,16 @@ func main() {
 	ctx, cancel := commandContext()
 	defer cancel()
 	if err := cmd(ctx, args[1:]); err != nil {
+		if errors.Is(err, errSavedOnly) {
+			fmt.Println(ui.Dim("not started")) // the first setup saved: Save, not Save and start
+			return
+		}
+		if errors.Is(err, ui.ErrCancelled) {
+			// Esc or Ctrl+C in a form, which said so: exit as on Ctrl+C.
+			os.Exit(130)
+		}
 		if ctx.Err() != nil {
-			// Ctrl+C (or SIGTERM, SIGHUP): whatever error it caused says less.
+			// Ctrl+C, SIGTERM or SIGHUP: the error it caused says less.
 			ui.Error(os.Stderr, errors.New("interrupted"))
 			os.Exit(130)
 		}
@@ -163,9 +161,7 @@ func main() {
 	}
 }
 
-// loadConfig reads vmchamp's config (project.ConfigFile, package config)
-// for the commands on the host: the machine user's name, the sandbox of
-// the virtiofsd of vm machines.
+// loadConfig reads vmchamp's config (project.ConfigFile) for host commands.
 func loadConfig() error {
 	path, err := project.ConfigFile()
 	if err != nil {
@@ -182,22 +178,24 @@ func loadConfig() error {
 	project.UserName = c.User
 	engine.VirtiofsdSandbox = c.VirtiofsdSandbox
 	ui.SetTheme(c.Theme)
+	globalMounts, _ = mounts.ParseList(c.Mounts) // Parse checked it
+	settings.GlobalMounts = globalMounts
 	return nil
 }
 
-// load parses the flags and finds the project the argument names
-// (target), the current directory's without one. A request for help
-// prints the command's help page and exits.
+// load parses the flags and finds the project -m names (target), or the
+// current directory's; it adds -m to fl if fl lacks it. The command takes
+// no positionals. --help prints the help page and exits.
 func load(ctx context.Context, fl *flag.FlagSet, args []string) (*project.Project, string, error) {
-	parseFlags(fl, args)
-	if fl.NArg() > 1 {
-		commandError(fl.Name(), "unexpected arguments %q", fl.Args()[1:])
+	if fl.Lookup("machine") == nil {
+		machineFlag(fl)
 	}
+	noArgs(ctx, fl.Name(), parseInterspersed(fl, args))
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, "", err
 	}
-	p, err := target(ctx, fl.Arg(0))
+	p, err := target(ctx, fl.Lookup("machine").Value.String())
 	if err != nil {
 		return nil, "", err
 	}
@@ -205,20 +203,18 @@ func load(ctx context.Context, fl *flag.FlagSet, args []string) (*project.Projec
 	return p, home, nil
 }
 
-// target is the project arg names. Something no machine can be called
-// (with a / or ., or "": the current directory) is a directory; else it
-// is the machine of that name (vmchamp ls), else a directory of that
-// name, else a scratch machine that has settings but no machine yet.
+// target is the project arg (-m) names. An invalid machine name (with /
+// or ., or "") is a directory; else the machine of that name, else a directory
+// of that name, else a scratch machine with settings but no machine yet.
 func target(ctx context.Context, arg string) (*project.Project, error) {
 	p, err := findTarget(ctx, arg)
 	if err == nil {
-		// From here on its machine's engine, whatever DOCKER_HOST says.
+		// Use the machine's engine from here on, whatever DOCKER_HOST says.
 		useSavedEngine(p)
 	}
 	return p, err
 }
 
-// findTarget is target's project.
 func findTarget(ctx context.Context, arg string) (*project.Project, error) {
 	if arg == "" || !project.ValidName(arg) {
 		return findProject(cmp.Or(arg, "."))
@@ -231,7 +227,7 @@ func findTarget(ctx context.Context, arg string) (*project.Project, error) {
 	if i := slices.IndexFunc(ms, func(m engine.Machine) bool { return m.Name == sp.VM() }); i >= 0 {
 		dir := ms[i].Labels[engine.ProjectLabel]
 		if dir == "" {
-			// A scratch machine, or one of no vmchamp: rm can remove it.
+			// A scratch machine, or one not made by vmchamp: rm can remove it.
 			return sp, nil
 		}
 		if project.NotOurs(dir) {
@@ -239,7 +235,7 @@ func findTarget(ctx context.Context, arg string) (*project.Project, error) {
 			return nil, fmt.Errorf("the machine %s is another user's (its project %s is not yours to read)", arg, dir)
 		}
 		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
-			// The directory is gone, the machine not: rm can remove it.
+			// The directory is gone but the machine is not: rm can remove it.
 			return withSavedName(project.At(dir))
 		}
 		return findProject(dir)
@@ -252,11 +248,11 @@ func findTarget(ctx context.Context, arg string) (*project.Project, error) {
 			return sp, nil
 		}
 	}
-	return nil, fmt.Errorf("no machine or directory %s: vmchamp ls lists the machines, %s makes a scratch one", arg, ui.Cyan("vmchamp scratch "+arg))
+	return nil, fmt.Errorf("no machine or directory %s: vmchamp ls lists the machines, %s makes a scratch one", arg, ui.Cyan("vmchamp scratch"+machineOpt(arg)))
 }
 
-// findProject is project.Find with the name setup gave the machine. A
-// settings file it cannot read is for ensureSettings to report.
+// findProject is project.Find with the machine name from setup. An
+// unreadable settings file is left for ensureSettings to report.
 func findProject(dir string) (*project.Project, error) {
 	p, err := project.Find(dir)
 	if err != nil {
@@ -265,7 +261,7 @@ func findProject(dir string) (*project.Project, error) {
 	return withSavedName(p)
 }
 
-// withSavedName is p with the machine name its settings give, if any.
+// withSavedName is p with the machine name from its settings, if any.
 func withSavedName(p *project.Project) (*project.Project, error) {
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -277,21 +273,20 @@ func withSavedName(p *project.Project) (*project.Project, error) {
 	return p, nil
 }
 
-// projectArgs are the arguments for which load finds p again.
+// projectArgs are the arguments that make load find p again.
 func projectArgs(p *project.Project) []string {
-	return []string{cmp.Or(p.Dir, p.Name)}
+	return []string{"-m", cmp.Or(p.Dir, p.Name)}
 }
 
-// parseFlags parses args with fl; a wrong option is a commandError. A
-// request for help prints the command's help page and exits.
+// parseFlags parses args with fl; a bad option is a commandError. --help
+// prints the help page and exits.
 func parseFlags(fl *flag.FlagSet, args []string) {
 	for _, a := range args {
 		if a == "--" {
 			break
 		}
 		if isHelp(a) {
-			// The page of the command, or of a subcommand the words
-			// name (features test --help).
+			// The subcommand's page if the words name one (features test --help).
 			if name := helpName(fl.Name(), args); name != fl.Name() {
 				commandHelp(os.Stdout, name, nil)
 			} else {
@@ -306,22 +301,20 @@ func parseFlags(fl *flag.FlagSet, args []string) {
 	}
 }
 
-// imageLabel records on a VM the ID of the base image it was made from, so
-// that start replaces a VM once it built a newer image (the 7-day
-// question), and knows a newer base (self rebuild) from it.
+// imageLabel records the ID of the base image a VM was made from, so start
+// can tell when a newer base exists (7-day question, self rebuild).
 const imageLabel = "vmchamp.image"
 
-// builtLabel records on a VM when its base image was built (RFC 3339), for
-// the hint to rebuild an old one.
+// builtLabel records when a VM's base image was built (RFC 3339), for the
+// rebuild hint.
 const builtLabel = "vmchamp.built"
 
-// engineLabel records on a VM the engine its base image is of
-// (engine.BaseEngine): only a newer image of that engine outdates it.
+// engineLabel records the engine of a VM's base image (engine.BaseEngine):
+// only a newer image of that engine outdates it.
 const engineLabel = "vmchamp.engine"
 
-// machineBase returns the record of ref of m's engine (engineLabel), and
-// that engine. A machine without the label has none: its engine is
-// unknown.
+// machineBase looks up ref on m's engine (engineLabel); not ok without the
+// label.
 func machineBase(m *engine.Machine, ref string) (eng string, b engine.Base, ok bool) {
 	e := m.Labels[engineLabel]
 	if e == "" {
@@ -331,18 +324,16 @@ func machineBase(m *engine.Machine, ref string) (eng string, b engine.Base, ok b
 	return e, b, ok
 }
 
-// refLabel records on a machine the base image reference it was made of
-// (baseRef then): a new vmchamp with other base instructions has another
-// ref, which does not outdate the machine (plan.MachineRev does).
+// refLabel records the base image ref a machine was made of. A new ref
+// alone does not outdate the machine (plan.MachineRev does).
 const refLabel = "vmchamp.ref"
 
-// userLabel records on a machine its user's name (project.UserName then):
-// another name in vmchamp's config is a new machine (replaceReasons).
+// userLabel records the machine user's name: a different name in the
+// config means a new machine (replaceReasons).
 const userLabel = "vmchamp.user"
 
-// userOf is the user of p's machine m: the name it was made with
-// (userLabel), its own until start replaces it (an outdated machine
-// kept, without a terminal); p's for a machine without the label.
+// userOf is the user m was made with (userLabel), which stays until start
+// replaces it; p's user without the label.
 func userOf(p *project.Project, m *engine.Machine) string {
 	if m != nil && m.Labels[userLabel] != "" {
 		return m.Labels[userLabel]
@@ -354,15 +345,15 @@ func userOf(p *project.Project, m *engine.Machine) string {
 // swallow the other's answers.
 var stdin = bufio.NewReader(os.Stdin)
 
-// verbose is the --verbose of start and scratch: the whole output of a
-// build as it comes, instead of the progress line.
+// verbose is --verbose of start and scratch: full build output instead of
+// the progress line.
 var verbose bool
 
-// recreate is the --recreate of start and scratch: this project's
-// machine anew, its features installed anew, on the newest base.
+// recreate is --recreate of start and scratch: a new machine on the newest
+// base, features reinstalled.
 var recreate bool
 
-// tildeHome is path with home ("" none) as ~.
+// tildeHome abbreviates home in path as ~.
 func tildeHome(path, home string) string {
 	if home == "" || home == "/" {
 		return path
@@ -376,8 +367,7 @@ func tildeHome(path, home string) string {
 	return path
 }
 
-// stop stops the project's machine, and its vmchamp-open bridge; it keeps
-// everything, start starts it again.
+// stop stops the project's machine and its vmchamp-open bridge.
 func stop(ctx context.Context, args []string) error {
 	p, _, err := load(ctx, newFlags("stop"), args)
 	if err != nil {
@@ -402,6 +392,7 @@ func stop(ctx context.Context, args []string) error {
 	case !m.Running():
 		task.Stop()
 		fmt.Printf("%s is %s already\n", p.Name, m.State)
+		gitCheck(ctx, os.Stderr, p, gitMounts(p, m))
 		return nil
 	}
 	task.Phase("stopping")
@@ -411,13 +402,14 @@ func stop(ctx context.Context, args []string) error {
 	}
 	task.Stop()
 	fmt.Println("stopped " + p.Name)
+	// What it wrote to .git until now (gitwarn.go).
+	gitCheck(ctx, os.Stderr, p, gitMounts(p, m))
 	return nil
 }
 
-// pull fetches the branches of a cloned project's machine, and what is
-// not committed there, into branches of the project's repo (pullClone):
-// fetch only, nothing goes into the machine. A stopped machine is
-// started for it and stopped again.
+// pull fetches a cloned machine's branches and uncommitted work into the
+// project's repo (pullClone); nothing goes into the machine. A stopped
+// machine is started for it and stopped again.
 func pull(ctx context.Context, args []string) error {
 	p, home, err := load(ctx, newFlags("pull"), args)
 	if err != nil {
@@ -458,8 +450,8 @@ func pull(ctx context.Context, args []string) error {
 	return nil
 }
 
-// otherProject says why p, named on the command line, is not the project of
-// the current directory; "" if it is.
+// otherProject says why p is not the current directory's project; "" if
+// it is.
 func otherProject(p *project.Project) string {
 	if p.Dir == "" {
 		return p.Name + " is a scratch machine"
@@ -477,8 +469,8 @@ func plural(n int, s string) string {
 	return s + "s"
 }
 
-// projectNetwork is the network mode of p's settings, the default
-// backend's default without any, "" if they cannot be read.
+// projectNetwork is p's network mode: the default backend's default
+// without settings, "" if they cannot be read.
 func projectNetwork(p *project.Project) string {
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -494,26 +486,23 @@ func projectNetwork(p *project.Project) string {
 	return s.Network
 }
 
-// connect opens the engine to build with (the host's or the builder VM,
-// see engine.Connect). Call done once finished with it. What it takes
-// long for (starting the builder VM, waiting for another vmchamp) shows
-// on t's line.
+// connect opens the engine to build with (engine.Connect); call done when
+// finished. Slow steps show on t's line.
 func connect(ctx context.Context, t *ui.Task) (cli *docker.Client, done func(), err error) {
 	t.Phase("connecting to the engine")
 	cli, _, done, err = engine.Connect(ctx, t.Log())
 	return cli, done, err
 }
 
-// engineConn is the engine a start builds with; vm, on the vm backend,
-// also makes the base disks (in the QEMU builder).
+// engineConn is the engine a start builds with; vm is set on the vm
+// backend, which also makes the base disks.
 type engineConn struct {
 	cli    *docker.Client
 	vm     *engine.VMEngine
 	engine string // what its bases are recorded under: engine.BaseEngine
 }
 
-// connectFor is connect for a machine of backend: one made of a disk
-// (Caps.Artifact, vm) has engine.ConnectVM's, which makes the disks.
+// connectFor is connect for backend; disk backends use engine.ConnectVM.
 func connectFor(ctx context.Context, t *ui.Task, backend string) (*engineConn, func(), error) {
 	if engine.CapsOf(backend).Artifact != engine.ArtifactDisk {
 		cli, done, err := connect(ctx, t)
@@ -540,10 +529,9 @@ func connectFor(ctx context.Context, t *ui.Task, backend string) (*engineConn, f
 	return &engineConn{cli: e.Cli, vm: e, engine: id}, e.Close, nil
 }
 
-// plainWord is a word the shell takes as it is.
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./~+:@%-]+$`)
 
-// shellWord is s quoted for the shell where it needs it.
+// shellWord quotes s for the shell only if needed.
 func shellWord(s string) string {
 	if plainWord.MatchString(s) {
 		return s
@@ -551,9 +539,8 @@ func shellWord(s string) string {
 	return shq.Quote(s)
 }
 
-// ownVM returns the project's machine (nil if there is none), on the
-// backend its settings name, else on the other one. A machine of the same
-// name of another project is an error.
+// ownVM returns the project's machine (nil if none), looking on the saved
+// backend first. Another project's machine of the same name is an error.
 func ownVM(ctx context.Context, p *project.Project, log io.Writer) (*engine.Machine, error) {
 	m, err := findVM(ctx, p, savedBackend(p), log)
 	if err != nil {
@@ -562,8 +549,7 @@ func ownVM(ctx context.Context, p *project.Project, log io.Writer) (*engine.Mach
 	return own(p, m)
 }
 
-// savedBackend is the backend p's saved settings name, vm without (or
-// with settings that do not parse).
+// savedBackend is the backend in p's settings; vm if none or unreadable.
 func savedBackend(p *project.Project) string {
 	if path, err := p.SettingsFile(); err == nil {
 		if s, err := settings.Load(path); err == nil && s != nil {
@@ -573,9 +559,8 @@ func savedBackend(p *project.Project) string {
 	return engine.BackendVM
 }
 
-// findVM returns p's machine on backend want, its errors errors; without
-// one there, the one of the other backend (a backend changed in setup), as
-// far as it tells without failing.
+// findVM returns p's machine on backend want; else, best effort, one on
+// another backend (setup changed the backend).
 func findVM(ctx context.Context, p *project.Project, want string, log io.Writer) (*engine.Machine, error) {
 	b, err := engine.BackendNamed(want)
 	if err != nil {
@@ -585,9 +570,8 @@ func findVM(ctx context.Context, p *project.Project, want string, log io.Writer)
 	if err != nil || m != nil {
 		return m, err
 	}
-	// The other backends'; on a host engine's (docker) also p's
-	// container on another engine than this run's (settings that record
-	// none).
+	// Also look on host engines other than this run's (settings that
+	// record no engine).
 	registerSavedEngines()
 	var others []engine.Machine
 	for _, o := range engine.Registered() {
@@ -600,7 +584,7 @@ func findVM(ctx context.Context, p *project.Project, want string, log io.Writer)
 	if i := slices.IndexFunc(others, func(m engine.Machine) bool { return m.Name == p.VM() }); i >= 0 {
 		m := &others[i]
 		if m.Backend == want && m.Caps().HostEngine && m.Engine.Host != "" && takenBy(p, m) == "" {
-			// The rest of the run on its engine too.
+			// Use its engine for the rest of the run.
 			engine.UseEndpoint(m.Engine)
 		}
 		return m, nil
@@ -608,12 +592,8 @@ func findVM(ctx context.Context, p *project.Project, want string, log io.Writer)
 	return nil, nil
 }
 
-// installedMachines are the machines of all backends (engine.Registered,
-// in their order): the vm machines (err, if they cannot be listed) and
-// the containers of the host's engines (Caps.HostEngine; cerr, if the
-// engine fails; none without an engine).
-//
-// The backends are asked at once.
+// installedMachines lists the machines of all backends in parallel. err is
+// a vm backend's error, cerr a host engine's.
 func installedMachines(ctx context.Context) (ms []engine.Machine, err, cerr error) {
 	registerSavedEngines()
 	bs := engine.Registered()
@@ -635,8 +615,7 @@ func installedMachines(ctx context.Context) (ms []engine.Machine, err, cerr erro
 	return ms, err, cerr
 }
 
-// own returns m, the VM of p's name or nil, unless it is another
-// project's: that is an error.
+// own returns m (may be nil) unless it is another project's.
 func own(p *project.Project, m *engine.Machine) (*engine.Machine, error) {
 	if m == nil {
 		return nil, nil
@@ -647,21 +626,21 @@ func own(p *project.Project, m *engine.Machine) (*engine.Machine, error) {
 	return m, nil
 }
 
-// takenError is own's error: the machine of p's name is who's.
+// takenError: the machine of p's name belongs to who.
 type takenError struct {
 	p   *project.Project
 	who string
 }
 
 func (e *takenError) Error() string {
-	fix := ui.Cyan("vmchamp setup "+e.p.Dir) + " gives this project another name"
+	fix := ui.Cyan("vmchamp setup"+machineOpt(e.p.Dir)) + " gives this project another name"
 	if e.p.Dir == "" {
 		fix = "pick another name"
 	}
 	return fmt.Sprintf("the name %s is taken by %s: %s", e.p.Name, e.who, fix)
 }
 
-// takenBy is owner(m) if m, the VM of p's name, is not p's; "" if it is.
+// takenBy is owner(m) if m is not p's, else "".
 func takenBy(p *project.Project, m *engine.Machine) string {
 	if p.Dir == "" && m.Labels[engine.ScratchLabel] == "true" || p.Dir != "" && m.Labels[engine.ProjectLabel] == p.Dir {
 		return ""
@@ -680,7 +659,6 @@ func owner(m *engine.Machine) string {
 	return "a machine not made by this vmchamp"
 }
 
-// noSudo tells whether m was made without sudo for its user (setting
-// sudo no): as it was made, not as setup says now, which takes a new
-// machine.
+// noSudo tells whether m was made with setting sudo=no (as made, not as
+// the settings say now).
 func noSudo(m *engine.Machine) bool { return m.Labels[engine.SettingLabel("sudo")] == "false" }

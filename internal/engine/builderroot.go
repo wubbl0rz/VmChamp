@@ -16,22 +16,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The builder's root (security audit VM-F6): the image's root.raw is
-// fixed once the bootstrap made it: read-only (0444), its sum recorded
-// in root.sum, checked before each boot. Each boot of the builder runs
-// on a throwaway qcow2 overlay on it, a file of its own with a random
-// name in the builder's dir, removed when the builder stops (and any
-// left over before the next boot): what a build writes into the
-// builder's root (a package's scripts, an escape from its container)
-// is gone for the next boot, for every project. Builds that run at the
-// same time share one boot (one builder VM, a container each). The data
-// disk (dockerd's images, the layer cache) stays.
+// The builder's root (audit VM-F6): root.raw is sealed after bootstrap
+// (0444, sum in root.sum, checked before each boot) and each boot runs on a
+// throwaway, randomly named qcow2 overlay, removed at stop. So whatever a
+// build writes into the root (package scripts, a container escape) is gone
+// for the next boot and every other project. The data disk stays.
 
-// builderSumFile is the image dir's sum of root.raw (builderRootSum).
+// builderSumFile holds root.raw's builderRootSum.
 const builderSumFile = "root.sum"
 
-// builderOverlayPrefix and builderOverlayExt name a boot's overlay in
-// the builder's dir: root-<random>.qcow2.
+// A boot's overlay is root-<random>.qcow2.
 const (
 	builderOverlayPrefix = "root-"
 	builderOverlayExt    = ".qcow2"
@@ -40,10 +34,8 @@ const (
 // rootSumBlock is builderRootSum's block.
 const rootSumBlock = 64 << 10
 
-// builderRootSum is sha256 over the size of the file at path and each
-// rootSumBlock block that is not all zeros, with its offset: holes are
-// skipped (SEEK_DATA, SEEK_HOLE) and count as zeros, so a sparse copy
-// (cp --sparse=always) of the same disk has the same sum.
+// builderRootSum is sha256 over path's size and each non-zero block with its
+// offset; holes count as zeros, so a sparse copy has the same sum.
 func builderRootSum(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -92,8 +84,7 @@ func builderRootSum(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// sealBuilderRoot records the sum of the image dir's root.raw and makes
-// it read-only: the last step of a bootstrap.
+// sealBuilderRoot records root.raw's sum and makes it read-only (bootstrap's last step).
 func sealBuilderRoot(dir string) error {
 	root := filepath.Join(dir, "root.raw")
 	sum, err := builderRootSum(root)
@@ -106,8 +97,7 @@ func sealBuilderRoot(dir string) error {
 	return os.WriteFile(filepath.Join(dir, builderSumFile), []byte(sum+"\n"), 0o444)
 }
 
-// checkBuilderRoot tells whether img's root is the disk its bootstrap
-// made: read-only, of the recorded sum.
+// checkBuilderRoot checks img's root is read-only and has the recorded sum.
 func checkBuilderRoot(img BuilderImage) error {
 	want, err := os.ReadFile(filepath.Join(filepath.Dir(img.Root), builderSumFile))
 	if err != nil {
@@ -130,9 +120,8 @@ func checkBuilderRoot(img BuilderImage) error {
 	return nil
 }
 
-// newBuilderOverlay makes a boot's throwaway overlay on img's root in
-// dir, by a random name: no two boots share one, also when one's qemu
-// is not gone yet.
+// newBuilderOverlay makes a boot's overlay in dir, randomly named so no two
+// boots share one, even while an old qemu lingers.
 func newBuilderOverlay(dir string, img BuilderImage) (string, error) {
 	size, err := diskSize(img.Root, FormatRaw)
 	if err != nil {
@@ -149,8 +138,7 @@ func newBuilderOverlay(dir string, img BuilderImage) (string, error) {
 	return p, nil
 }
 
-// dropBuilderOverlays removes the overlays in dir (and their .tmp):
-// call it only while no builder runs on them.
+// dropBuilderOverlays removes the overlays in dir; only while no builder runs.
 func dropBuilderOverlays(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {

@@ -22,11 +22,10 @@ import (
 // leftoverBudget is how long Leftovers may walk homes for their size.
 const leftoverBudget = 3 * time.Second
 
-// Leftovers is what is left on the host of projects that are gone: their
-// homes, settings, image records, logs and ssh config entries, as one
-// item: what rm --leftovers deletes. A project
-// with neither machine nor settings counts as gone: without them nothing
-// tells its directory, and start would ask setup anew anyway.
+// Leftovers is what gone projects left on the host (homes, settings, image
+// records, logs, ssh config entries): what rm --leftovers deletes. A project
+// with neither machine nor settings counts as gone: nothing tells its
+// directory, and start would ask setup anew anyway.
 func Leftovers(e *Env) Section {
 	return Section{Title: "leftovers", Items: leftoverItems(FindLeftovers(e, false))}
 }
@@ -47,13 +46,14 @@ type Leftover struct {
 // project's home and settings) are the user's: rm --leftovers.
 var RepairKinds = []string{"ssh config"}
 
-// leftoverItems sums up ls in at most two items, as "2 gone projects (a,
-// b)" with rm --leftovers as fix and "1 ssh config" with self repair
-// (RepairKinds): a Warn if a project is gone, else a hint.
+// leftoverItems sums up ls in at most two items: "2 gone projects (a, b)"
+// with rm --leftovers (or move --relink when a gone project's settings name
+// its directory), and "1 ssh config" with self repair (RepairKinds).
 func leftoverItems(ls []Leftover) []Item {
 	var items []Item
 	for _, repair := range []bool{false, true} {
 		var kinds, gone []string
+		relink := false
 		count := map[string]int{}
 		status := Info
 		for _, l := range ls {
@@ -67,6 +67,7 @@ func leftoverItems(ls []Leftover) []Item {
 			status = max(status, l.Status)
 			if l.Kind == "gone project" {
 				gone = append(gone, l.Label)
+				relink = relink || slices.ContainsFunc(l.Paths, func(p string) bool { return strings.HasSuffix(p, project.SettingsExt) })
 			}
 		}
 		if len(kinds) == 0 {
@@ -82,6 +83,9 @@ func leftoverItems(ls []Leftover) []Item {
 		}
 		it := Item{Status: status, Label: "leftovers", Detail: strings.Join(parts, ", "),
 			Hint: "vmchamp rm --leftovers · removes them, after asking"}
+		if relink {
+			it.Hint = "vmchamp move --relink · takes one over in the current directory; vmchamp rm --leftovers removes them"
+		}
 		if repair {
 			it.Hint = "vmchamp self repair · removes them, after asking"
 		}
@@ -128,14 +132,15 @@ type leftoverInput struct {
 // cacheSuffixes are the files of a project in project.ProjectsCacheDir, after its
 // key, with what they are.
 var cacheSuffixes = []struct{ ext, what string }{
-	{".image", "image record"},
 	{".build.log", "build log"},
 	{".bridge.lock", "bridge lock"},
 	{".bridge.log", "bridge log"},
 	{".machine.lock", "machine lock"},
-	{".rules", "network rules"},      // in the settings dir, next to the .conf
+	{".rules", "network rules"},      // in the settings dir, next to the settings
 	{".blocked", "record of blocks"}, // there too
 	{".timed", "timed rules"},        // there too
+	{".secrets", "secrets list"},     // there too
+	{".bridge.sock", "bridge socket"},
 }
 
 // projectKeyRe is a project key (project.Project.Key): name, dash, 8 hex digits.
@@ -146,7 +151,7 @@ type leftoverFiles struct {
 	key, name string
 	home      string   // kept home, "" if none
 	settings  string   // settings file, "" if none
-	files     []string // in the cache dir, and the network rules (.rules)
+	files     []string // in the cache dir, and the network rule files
 }
 
 // leftovers finds the files of projects without a machine whose directory
@@ -332,11 +337,11 @@ func collectLeftovers(in leftoverInput) []leftoverFiles {
 			if e.IsDir() {
 				continue
 			}
-			if key, ok := strings.CutSuffix(e.Name(), ".conf"); ok {
+			if key, ok := strings.CutSuffix(e.Name(), project.SettingsExt); ok {
 				if k := get(key); k != nil {
 					k.settings = filepath.Join(in.settings, e.Name())
 				}
-			} else if key, ok := cutAny(e.Name(), ".rules", ".blocked", ".timed"); ok {
+			} else if key, ok := cutAny(e.Name(), ".rules", ".blocked", ".timed", ".secrets"); ok {
 				if k := get(key); k != nil {
 					k.files = append(k.files, filepath.Join(in.settings, e.Name()))
 				}

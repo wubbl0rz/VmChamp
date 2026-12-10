@@ -23,7 +23,7 @@ func TestDirsVMChampDir(t *testing.T) {
 		{"ConfigDir", ConfigDir, "/v/d/config"},
 		{"CacheDir", CacheDir, "/v/d/cache"},
 		{"DataDir", DataDir, "/v/d/data"},
-		{"ConfigFile", ConfigFile, "/v/d/config/config"},
+		{"ConfigFile", ConfigFile, "/v/d/config/config.toml"},
 		{"FeaturesDir", FeaturesDir, "/v/d/config/features"},
 		{"GroupsFile", GroupsFile, "/v/d/config/groups"},
 		{"SettingsDir", SettingsDir, "/v/d/config/projects"},
@@ -31,7 +31,7 @@ func TestDirsVMChampDir(t *testing.T) {
 		{"KeysDir", KeysDir, "/v/d/data/keys"},
 		{"ProjectsCacheDir", ProjectsCacheDir, "/v/d/cache/projects"},
 		{"HomeDir", p.HomeDir, "/v/d/data/home/" + p.key()},
-		{"SettingsFile", p.SettingsFile, "/v/d/config/projects/" + p.key() + ".conf"},
+		{"SettingsFile", p.SettingsFile, "/v/d/config/projects/" + p.key() + ".toml"},
 		{"RulesFile", p.RulesFile, "/v/d/config/projects/" + p.key() + ".rules"},
 		{"BlockedFile", p.BlockedFile, "/v/d/config/projects/" + p.key() + ".blocked"},
 		{"TimedRulesFile", p.TimedRulesFile, "/v/d/config/projects/" + p.key() + ".timed"},
@@ -50,7 +50,7 @@ func TestDirsVMChampDir(t *testing.T) {
 	if got := FeaturesDirOfRules(rules); got != "/v/d/config/features" {
 		t.Errorf("FeaturesDirOfRules = %q", got)
 	}
-	if got, want := SettingsOfRules(rules), "/v/d/config/projects/"+p.key()+".conf"; got != want {
+	if got, want := SettingsOfRules(rules), "/v/d/config/projects/"+p.key()+".toml"; got != want {
 		t.Errorf("SettingsOfRules = %q, want %q", got, want)
 	}
 }

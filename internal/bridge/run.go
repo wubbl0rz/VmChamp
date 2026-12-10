@@ -22,44 +22,38 @@ type Config struct {
 	// Editor finds the editor for each request, given its Editor (Pick
 	// with EditorEnv): one installed after start counts.
 	Editor func(want string) (ed Editor, prog string, choices []string, err error)
-	// Running tells whether the machine still runs, also while it
-	// reboots inside: Run ends once it does not (nil: after the first
-	// session). An error is "not known" (the engine timed out or
-	// failed), not "stopped": Run asks again, with backoff, up to
-	// StateWait (then ErrNoState).
+	// Running tells whether the machine still runs, also while it reboots
+	// inside (nil: Run ends after the first session). An error means "not
+	// known" (engine slow or failed), not "stopped": Run asks again with
+	// backoff, up to StateWait (then ErrNoState).
 	Running func() (bool, error)
 	// Answers tells whether its sshd answers (nil: always): after a
 	// session, Run waits for it before the next one, up to AnswerWait.
 	Answers func() bool
 	// Paused tells whether the machine is paused (nil: never): Run waits
-	// for one, after a session, as long as it is, not only AnswerWait.
-	// Running should be true for it.
+	// for a paused one beyond AnswerWait. Running should be true for it.
 	Paused func() bool
 	Log    io.Writer // what happens, one line each, with a time
-	// Now is the clock of the request rates (editors and forwards
-	// started, the copy rate CopyBurst, CopyRate, the others); nil:
-	// time.Now. Tests set it so the rates do not hang on how fast the
-	// machine (or a -race build) is.
+	// Now is the clock of the request rate limits (nil: time.Now). Tests
+	// set it so the rates do not depend on machine speed or -race.
 	Now func() time.Time
 	// Forward is the argv of an ssh that forwards as `ssh -L spec` does
 	// and runs until killed; nil refuses forwards.
 	Forward func(spec string) []string
 	// Fetch is the argv of an ssh that prints what vmchamp-copy id wants
-	// copied (`vmchamp-open --copied id`); Clipboard finds the host's
-	// command that puts its stdin into the clipboard (Clipboard), and
-	// whether the copy is quiet: without Notify (the setting clipboard
-	// quiet). Either nil refuses copies.
+	// copied (`vmchamp-open --copied id`). Clipboard finds the host command
+	// that puts its stdin into the clipboard, and whether copies are quiet
+	// (no Notice; setting clipboard quiet). Either nil refuses copies.
 	Fetch     func(id string) []string
 	Clipboard func() (argv []string, quiet bool, err error)
 	// Ready, if set, is told when a session's --serve says it is ready
 	// (true) and when that session ends (false).
 	Ready func(bool)
-	// SetClock, if set, sets the machine's clock to the host's when it
-	// is off by more than a moment, and says how far it was off (the
-	// machine's minus the host's) and whether it set it. Run calls it
-	// once a session is ready, when the host slept or its clock
-	// jumped, and every ClockEvery (see clockWatch). Nil for a container: it has the host's
-	// clock.
+	// SetClock, if set, sets the machine's clock to the host's when it is
+	// off by more than a moment; it returns the offset (machine minus
+	// host) and whether it set it. Run calls it when a session is ready,
+	// after the host slept or its clock jumped, and every ClockEvery (see
+	// clockWatch). Nil for a container: it shares the host's clock.
 	SetClock func(ctx context.Context) (off time.Duration, set bool, err error)
 	// ClockEvery is how often SetClock runs while a session serves and
 	// nothing else made it run (0: ClockEvery).
@@ -69,41 +63,52 @@ type Config struct {
 	Net func(ctx context.Context, req Request) (string, error)
 
 	// Name is the machine's name for the host: the forwards' URLs
-	// (ForwardURL) and the notes of Notify.
+	// (ForwardURL) and the notices' titles (NoticeTitle).
 	Name string
-	// Notify, if set, tells the user on the host's desktop that the
-	// machine set the clipboard (Notify), unless Clipboard says quiet:
-	// summary and body, the host's own words. It must not wait.
-	Notify func(summary, body string)
-	// BootID, if set, is the machine's boot id as the host learns it
-	// itself (as root, through the engine), not from what the machine
-	// says on the bridge: only when it changed since the first session
-	// does a "rebooted" (or "ready" in another boot) end Run with
-	// ErrRebooted. Any process of the machine's user can write such a
-	// line; a real reboot changes the boot id (audit B6, LV-7). Nil:
-	// the machine's word is taken.
+	// Notice, if set, shows a notice to the user (Desktop.Notice): of
+	// vmchamp-notify, and that the machine set the clipboard (unless
+	// Clipboard says quiet). It is the way it went (NoticeDBus,
+	// NoticePty with the pty, NoticeNone) and, for none, why; it may
+	// take a few seconds. Nil: nobody to tell.
+	Notice func(title, body string) (way, why string)
+	// NotifyOn tells whether the machine's notices are on (setting
+	// notify), asked at each; nil: on. An error is taken as off.
+	NotifyOn func() (bool, error)
+	// BootID, if set, reads the machine's boot id on the host side (as
+	// root, through the engine), not from the bridge. Only if it changed
+	// since the first session does a "rebooted" (or a "ready" with another
+	// boot) end Run with ErrRebooted: any process of the machine's user can
+	// write such a line, only a real reboot changes the boot id (audit B6,
+	// LV-7). Nil: the machine's word is taken.
 	BootID func(ctx context.Context) (string, error)
 	// Claim, if set, claims a host port for a forward before its ssh
-	// listens there (netd.Ports.Claim): the host alias of no machine's
-	// netd then reaches it (audit LV-1). release ends the claim, once
-	// the forward ended. An error refuses the forward.
+	// listens there (netd.Ports.Claim), so no machine reaches it through
+	// netd's host alias (audit LV-1). release ends the claim after the
+	// forward ended. An error refuses the forward.
 	Claim func(port int) (release func(), err error)
 	// OnForwards, if set, is told the forwards after each change (for
 	// vmchamp status), by host port; the last call before Run returns.
 	OnForwards func([]Fwd)
+	// Secret serves vmchamp-secret; nil refuses it.
+	Secret *SecretConfig
+	// Socket, if set, is where the bridge listens for the host's own
+	// commands (vmchamp secret: the questions open, the answers), a unix
+	// socket only the user may connect to (ServeSocket).
+	Socket string
 }
 
 // Net requests answered per second, after a burst of netBurst; how
 // long one may take.
 const netBurst, netRate, netWait = 30, 5, 10 * time.Second
 
-// The backoff between two runs of the ssh, doubling from backoffMin. Only
-// a run that served for stableSession after "ready" starts it over;
-// neither a bare "ready" nor a time the machine's sshd did not answer
-// does: the machine could end each session right after it (and keep its
-// sshd quiet a moment), and have the bridge reconnect (and log, and ask
-// the engine) as fast as it can (audit B6). A reboot inside ends Run
-// anyway.
+// clipNotesQueue is how many clipboard notices wait to be shown; more
+// are dropped.
+const clipNotesQueue = 8
+
+// Backoff between ssh runs, doubling from backoffMin. Only a session that
+// served for stableSession after "ready" resets it, not a bare "ready" nor
+// a quiet sshd: else the machine could end each session at once and make
+// the bridge reconnect (log, ask the engine) as fast as it can (audit B6).
 var backoffMin, backoffMax = 100 * time.Millisecond, 30 * time.Second
 
 // stableSession is how long a session must have served
@@ -119,9 +124,8 @@ var answerPoll, AnswerWait = 200 * time.Millisecond, 2 * time.Minute
 // stateRetryMax.
 var StateWait, stateRetryMax = 2 * time.Minute, 5 * time.Second
 
-// ErrRebooted is how Run ends once the machine booted anew since the
-// first session (its boot id changed): it serves it no more, the caller
-// sets it up again (vmchamp start), which starts a new bridge.
+// ErrRebooted ends Run once the machine's boot id changed since the first
+// session; the caller sets it up again (vmchamp start) with a new bridge.
 var ErrRebooted = errors.New("the machine rebooted inside")
 
 // ErrNoAnswer is how Run ends when the machine still runs but its sshd
@@ -140,18 +144,15 @@ const openBurst, openRate = 3, 1
 // controls it.
 const stderrMax = 16 << 10
 
-// Run serves requests until ctx ends or the machine is gone: it runs
-// c.SSH, reads its stdout line by line (at most MaxLine, see Parse),
-// starts the editor for each request (at most a few a second, the rest is
-// dropped and logged) without waiting for it, answers it on the ssh's
-// stdin, and starts c.SSH again when it ends while c.Running(): once the
-// machine answers, with backoff, started over by a session that served
-// for stableSession or a time the machine did not answer. The first session's boot
-// goes along to every later one: a machine that booted anew since ends
-// Run with ErrRebooted, which is how a reboot inside always ends it, also
-// one that ssh did not notice. ErrNoAnswer: see AnswerWait (a paused
-// machine is waited for as long as it is). The forwards end with Run.
-// With SetClock it keeps the machine's clock to the host's (clockWatch).
+// Run serves requests until ctx ends or the machine is gone. It runs
+// c.SSH, reads requests from its stdout (lines of at most MaxLine, see
+// Parse), handles them rate limited without waiting for editors, and
+// answers on the ssh's stdin. When the ssh ends while c.Running(), it
+// starts it again once the machine answers, with backoff. The first
+// session's boot goes along to every later one, so any reboot inside ends
+// Run with ErrRebooted, also one ssh did not notice. ErrNoAnswer: see
+// AnswerWait. Forwards end with Run. With SetClock it keeps the machine's
+// clock in step (clockWatch).
 func Run(ctx context.Context, c Config) error {
 	if len(c.SSH) == 0 {
 		return errors.New("bridge: no ssh command")
@@ -167,11 +168,32 @@ func Run(ctx context.Context, c Config) error {
 		c.Log = io.Discard
 	}
 	s := &server{c: c, log: &logger{w: c.Log}, opens: newLimiter(openBurst, openRate), copies: newLimiter(CopyBurst, CopyRate),
-		nets: newLimiter(netBurst, netRate), bootChecks: newLimiter(bootBurst, bootRate), fwds: map[int]*forward{}, served: newGate()}
+		notices: newLimiter(NotifyBurst, NotifyRate), nets: newLimiter(netBurst, netRate), bootChecks: newLimiter(bootBurst, bootRate), fwds: map[int]*forward{}, served: newGate(),
+		sec: newSecrets()}
 	defer s.log.close() // last: after the forwards ended
+	if c.Notice != nil {
+		// The clipboard's notices, in order, without holding up the copy.
+		s.clipNotes = make(chan [2]string, clipNotesQueue)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for n := range s.clipNotes {
+				c.Notice(n[0], n[1])
+			}
+		}()
+		defer func() { close(s.clipNotes); <-done }()
+	}
 	var cancel context.CancelFunc
 	s.fwdCtx, cancel = context.WithCancel(ctx)
 	defer s.stopForwards(cancel)
+	if c.Socket != "" {
+		stop, err := s.serveSocket(c.Socket)
+		if err != nil {
+			s.log.printf("host socket %s: %v (vmchamp secret pending does not see this machine)", c.Socket, err)
+		} else {
+			defer stop()
+		}
+	}
 	if c.SetClock != nil {
 		s.clockKick = make(chan struct{}, 1)
 		cctx, cancel := context.WithCancel(ctx)
@@ -221,12 +243,11 @@ func Run(ctx context.Context, c Config) error {
 // errGone: the machine no longer runs.
 var errGone = errors.New("the machine is gone")
 
-// waitAnswer waits, after a session, until the machine answers (Answers)
+// waitAnswer waits after a session until the machine answers (Answers)
 // while it runs (Running): errGone once it does not, ErrNoAnswer after
-// AnswerWait. down tells whether it did not answer at first. A state it
-// cannot learn is neither: it asks again, with backoff, and ends with
-// ErrNoState once that lasted StateWait; the time it took does not count
-// against AnswerWait.
+// AnswerWait. down tells whether it did not answer at first. An unknown
+// state is asked again with backoff, up to StateWait (then ErrNoState);
+// that time does not count against AnswerWait.
 func (s *server) waitAnswer(ctx context.Context) (down bool, err error) {
 	deadline := time.Now().Add(AnswerWait)
 	paused := false
@@ -288,14 +309,19 @@ func (s *server) waitAnswer(ctx context.Context) (down bool, err error) {
 }
 
 type server struct {
-	c          Config
-	log        *logger
-	opens      *limiter // the editors and forwards started
-	copies     *limiter // the copies into the clipboard
-	nets       *limiter // the net requests answered
-	bootChecks *limiter // the boot ids read for a "rebooted" (confirmReboot)
-	hostBoot   string   // the boot id BootID read at the first session's ready
-	fwdNoteMu  sync.Mutex
+	c       Config
+	log     *logger
+	opens   *limiter // the editors and forwards started
+	copies  *limiter // the copies into the clipboard
+	notices *limiter // the notices of vmchamp-notify
+	// noticesDropping: notices are dropped since the last one shown
+	// (one log line for all of them).
+	noticesDropping bool
+	clipNotes       chan [2]string // the clipboard's notices, title and body, to show
+	nets            *limiter       // the net requests answered
+	bootChecks      *limiter       // the boot ids read for a "rebooted" (confirmReboot)
+	hostBoot        string         // the boot id BootID read at the first session's ready
+	fwdNoteMu       sync.Mutex
 
 	fwdCtx context.Context // the forwards' ssh run in it
 	fwdMu  sync.Mutex
@@ -306,6 +332,10 @@ type server struct {
 	readyAt   time.Time     // when the last session said it is ready
 	servedFor time.Duration // how long it served, until its stdout ended
 	clockKick chan struct{} // kickClock's, nil without SetClock
+
+	sec   *secrets   // vmchamp-secret's questions and grants
+	outMu sync.Mutex // out's
+	out   *answers   // the serving session's answers, nil between sessions
 }
 
 // gate is open or shut.
@@ -356,7 +386,9 @@ func (s *server) session(ctx context.Context) (ready bool, rebooted string, err 
 	}
 	s.log.printf("ssh started")
 	aw := newAnswers(stdin, s.log)
+	s.setOut(aw)
 	ready, rebooted = s.serve(stdout, aw)
+	s.setOut(nil)
 	aw.close()
 	s.servedFor = 0
 	if ready {
@@ -403,6 +435,11 @@ func (s *server) serve(r io.Reader, w io.Writer) (ready bool, rebooted string) {
 		switch {
 		case errors.Is(err, ErrNoise):
 			continue
+		case err != nil && req.Op == "secret" && req.ID != "":
+			// The name or claim: vmchamp-secret waits for an answer.
+			s.log.requestf("dropped %s: %v", quote(line), err)
+			w.Write([]byte(SecretNo(req.ID, SecretUnknown, err.Error())))
+			continue
 		case err != nil:
 			s.log.requestf("dropped %s: %v", quote(line), err)
 		case req.Op == "rebooted" && s.boot != "",
@@ -428,11 +465,10 @@ func (s *server) serve(r io.Reader, w io.Writer) (ready bool, rebooted string) {
 				}
 				s.kickClock()
 				if first {
-					// The host's own look, to compare a later
-					// "rebooted" with (confirmReboot); after Ready: start
-					// need not wait for it. It is the boot the later
-					// sessions pass on too: a "ready" another process
-					// wrote first must not stay the boot of record.
+					// The host's own look, for confirmReboot; after Ready
+					// so start need not wait. Later sessions pass it on
+					// too: a "ready" forged by another process must not
+					// stay the boot of record.
 					s.hostBoot = s.readBoot()
 					s.boot = cmp.Or(s.hostBoot, s.boot)
 				}
@@ -444,6 +480,23 @@ func (s *server) serve(r io.Reader, w io.Writer) (ready bool, rebooted string) {
 			continue
 		case req.Op == "copy":
 			err = s.copy(req.ID)
+		case req.Op == "notify":
+			var way string
+			way, err = s.notify(req)
+			if err == nil {
+				w.Write([]byte(AnswerText(req.ID, way)))
+				continue
+			}
+		case req.Op == "secret":
+			s.secretReq(req)
+			continue
+		case req.Op == "secrets":
+			var text string
+			text, err = s.secretsList(req)
+			if err == nil {
+				w.Write([]byte(AnswerText(req.ID, text)))
+				continue
+			}
 		case req.Op == "net":
 			var text string
 			text, err = s.net(req)
@@ -498,11 +551,10 @@ func (s *server) readBoot() string {
 	return id
 }
 
-// confirmReboot tells whether the machine really booted anew since the
-// first session, as a line of the machine says (its new boot claimed):
-// by Config.BootID, the host's own look, not the machine's word, which
-// any of its processes can forge. Without BootID it takes the word. A
-// line it does not believe is logged and ignored: the session goes on.
+// confirmReboot tells whether the machine really booted anew, as a line
+// from it claims: by Config.BootID, not the machine's word, which any of
+// its processes can forge. Without BootID it takes the word. A line it
+// does not believe is logged and ignored; the session goes on.
 func (s *server) confirmReboot(claimed string) bool {
 	if s.c.BootID == nil {
 		return true
@@ -528,10 +580,9 @@ func (s *server) confirmReboot(claimed string) bool {
 // more are dropped.
 const answerQueue = 64
 
-// answers writes the answers to the machine (the ssh's stdin) in a
-// goroutine of its own, so that a machine that stops reading (a full
-// pipe) loses its answers but never blocks the bridge's serve loop:
-// past answerQueue waiting, Write drops them (logged). (audit B7.)
+// answers writes to the ssh's stdin in its own goroutine, so a machine
+// that stops reading loses answers but never blocks the serve loop: past
+// answerQueue waiting, Write drops them, logged (audit B7).
 type answers struct {
 	ch   chan []byte
 	log  *logger
@@ -653,14 +704,11 @@ func quote(s string) string {
 	return fmt.Sprintf("%q", s)
 }
 
-// logger writes lines with a time to w, from several goroutines. Both
-// kinds of line are rate limited, as the machine can make the bridge
-// write either: printf is for what happens to the machine and the bridge
-// (ssh started and ended, reconnects), limited generously (lifeBurst,
-// then lifeRate a second: ~100 a minute); requestf is for what the
-// machine asks (requests, stderr): past a burst at most one a
-// second. What either drops is counted, and a note says how many, at most
-// every dropNoteEvery.
+// logger writes timestamped lines to w from several goroutines. Both
+// kinds are rate limited, as the machine can trigger either: printf for
+// lifecycle (ssh started/ended, reconnects; ~100 a minute), requestf for
+// what the machine asks (requests, stderr; one a second past a burst).
+// Drops are counted and noted at most every dropNoteEvery.
 type logger struct {
 	mu   sync.Mutex
 	w    io.Writer
@@ -676,7 +724,7 @@ type drops struct {
 	since   time.Time // the first of them
 }
 
-// The burst and rate of requestf, and how often its note at most comes.
+// The burst and rate of requestf.
 const logBurst, logRate = 20, 1
 
 // The burst and rate of printf, the lifecycle lines: ~100 a minute.

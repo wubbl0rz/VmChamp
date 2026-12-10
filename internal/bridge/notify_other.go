@@ -2,6 +2,21 @@
 
 package bridge
 
-// Notify tells the user on the host's desktop; only on Linux so far
-// (notify_linux.go), here nothing.
-func Notify(summary, body string) {}
+import "context"
+
+// Desktop shows notices to the user of the host; only on Linux so far
+// (notify_linux.go). Here: nobody to tell (macOS later: osascript).
+type Desktop struct{}
+
+// NewDesktop is the Desktop of the user vmchamp runs as.
+func NewDesktop() *Desktop { return &Desktop{} }
+
+// Notice shows nothing here.
+func (d *Desktop) Notice(title, body string) (way, why string) {
+	return NoticeNone, "notices need a Linux host so far"
+}
+
+// Ask asks nothing here (macOS later: osascript's display dialog).
+func (d *Desktop) Ask(ctx context.Context, q Question) (<-chan SecretAnswer, string) {
+	return nil, "desktop questions need a Linux host so far"
+}

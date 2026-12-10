@@ -15,16 +15,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
-// takeWarning is the warning that vmchamp's @github would take
-// github.com in rule n of hidingRules-like rules.
+// takeWarning: vmchamp's @github would take github.com in rule n.
 func takeWarning(n string) string {
 	return "@github: vmchamp's @github would take github.com in rule " + n + ", but yours (the global groups) hides it; rename yours to use vmchamp's"
 }
 
-// filter test, on the host and through the bridge, warns when the
-// user's group hides one of vmchamp's that would take the target in a
-// rule naming it: denied, or decided by a later rule; not when
-// vmchamp's would not take it either.
+// filter test (host and bridge) warns when a user group hides one of
+// vmchamp's that would take the target in a rule naming it (denied, or
+// decided by a later rule), but not when vmchamp's would not take it either.
 func TestFilterTestHiddenTakes(t *testing.T) {
 	const later = "allow name/https @github:@https\ndeny name/https *:@https\n"
 	for _, c := range []struct {
@@ -68,8 +66,8 @@ func TestFilterTestHiddenTakes(t *testing.T) {
 	}
 }
 
-// filter blocked, its view for the machine and unattended blocked say
-// it per target still refused.
+// filter blocked, the machine's view and unattended blocked warn per target
+// still refused.
 func TestBlockedHiddenTakes(t *testing.T) {
 	now := time.Now()
 	p := blockedProject(t, []blocks.Event{

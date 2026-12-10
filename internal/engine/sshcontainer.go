@@ -1,25 +1,14 @@
 package engine
 
-// How ssh-stdio finds a container machine's sshd fast. The engine's view
-// of a machine (DockerBackend.VM: list, inspect, EngineID's info and
-// version) costs ~70 ms a connection; the ssh forward of the machine's
-// netd is on the host, in its runtime dir. So ContainerSSH first dials
-// that (no engine call), and asks the engine only if it cannot, with one
-// inspect.
+// Fast path for ssh-stdio: asking the engine costs ~70 ms per connection, so
+// ContainerSSH first dials the netd ssh forward found in the machine's
+// runtime dir, and falls back to one inspect. The runtime dir is keyed by
+// EngineID, cached per endpoint (engineIDFile) to save two engine calls.
 //
-// Its runtime dir is named by the EngineID (containerRunName), which
-// takes two engine calls: the host keeps it, by endpoint, in the
-// runtime base dir (engineIDFile), written by start (RememberEngine) and
-// by ssh-stdio's engine path.
-//
-// A port file alone could be stale (an old netd's port, now another's):
-// the connection counts only if, once made, the netd of the runtime dir
-// is alive and serves the container of that name on this endpoint with
-// its ssh forward on that port. netd holds its forward's port for as
-// long as it lives, and ends when its container stops or goes; so
-// the port is this machine's. One that stopped a moment ago may still
-// have its netd: its connection closes before sshd's banner, and the
-// engine's look says why.
+// A port file may be stale, so the connection counts only if the runtime
+// dir's live netd serves this container on this endpoint and port; netd
+// holds the port for its lifetime. A just-stopped machine's netd closes
+// before sshd's banner, and the engine then says why.
 
 import (
 	"bufio"
@@ -38,10 +27,8 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// ContainerSSH is how ssh-stdio reaches the container name on the host's
-// engine: c, a connection to its sshd that has sent its first byte, over
-// its netd's forward; else m, the machine as the engine has it (nil:
-// there is none), for DialSSH or to tell why not.
+// ContainerSSH returns c, a netd-forwarded connection whose sshd already
+// sent a byte, or else m as the engine has it (nil if none) for DialSSH.
 func ContainerSSH(ctx context.Context, name string) (c io.ReadWriteCloser, m *Machine, err error) {
 	ep, err := endpointFor(ctx)
 	if err != nil {
@@ -63,10 +50,8 @@ func ContainerSSH(ctx context.Context, name string) (c io.ReadWriteCloser, m *Ma
 	return nil, m, err
 }
 
-// sshMachine is the container name as one inspect has it, nil if there
-// is none (or not vmchamp's); one on netd with its forward's port
-// (netdPorts), by the EngineID the host keeps for ep, or asks for if
-// there is none or the kept one finds no route to a running machine.
+// sshMachine inspects name (nil if absent or not vmchamp's) and fills its
+// netd port via the cached EngineID, refreshing it if that finds no route.
 func sshMachine(ctx context.Context, cli *docker.Client, ep Endpoint, name string) (*Machine, error) {
 	c, err := cli.InspectContainerWithOptions(docker.InspectContainerOptions{ID: name, Context: ctx})
 	var gone *docker.NoSuchContainer
@@ -97,8 +82,7 @@ func sshMachine(ctx context.Context, cli *docker.Client, ep Endpoint, name strin
 	return &m, nil
 }
 
-// onEngine is m, a container on netd's network, on the engine eng: its
-// network mode as Resize set it, and its netd's port.
+// onEngine fills m's network mode and netd port for engine eng.
 func onEngine(m Machine, eng string) Machine {
 	m.Labels = containerNetwork(eng, m.Name, m.Labels)
 	m.NetdDown = false
@@ -106,8 +90,8 @@ func onEngine(m Machine, eng string) Machine {
 	return m
 }
 
-// inspectedMachine is the Machine of the inspected container c, ok if it
-// is vmchamp's machine name (inspect also takes an ID's prefix).
+// inspectedMachine is c as a Machine, ok only if it is vmchamp's machine
+// named exactly name (inspect also matches ID prefixes).
 func inspectedMachine(c *docker.Container, name string) (m Machine, ok bool) {
 	if c == nil || c.Config == nil || c.Config.Labels[DockerLabel] != "true" || strings.TrimPrefix(c.Name, "/") != name {
 		return m, false
@@ -119,11 +103,8 @@ func inspectedMachine(c *docker.Container, name string) (m Machine, ok bool) {
 	return m, true
 }
 
-// dialNetdForward connects to the ssh forward of the netd of the
-// container name on eng, reached at ep, nil if it cannot: no netd, no
-// port, refused, or closed before sshd's first byte (as when the machine
-// stopped and its netd did not end yet; a paused one answers once it
-// goes on).
+// dialNetdForward connects to the container's netd ssh forward, nil on any
+// failure, including a close before sshd's first byte (a just-stopped machine).
 func dialNetdForward(ctx context.Context, ep Endpoint, eng, name string) io.ReadWriteCloser {
 	run, err := containerRunDirRead(eng, name)
 	if err != nil {
@@ -138,7 +119,7 @@ func dialNetdForward(ctx context.Context, ep Endpoint, eng, name string) io.Read
 	if err != nil {
 		return nil
 	}
-	// Checked once connected: then a live netd still holds the port.
+	// Checked after connecting, so the port cannot change hands in between.
 	pid, ok := helperPid(filepath.Join(run, ctrNetdPid))
 	if !ok || !netdForwards(pid, ep, name, port) {
 		conn.Close()
@@ -155,8 +136,7 @@ func dialNetdForward(ctx context.Context, ep Endpoint, eng, name string) io.Read
 	return &peekedConn{Conn: conn, r: br}
 }
 
-// netdForwards tells whether the netd pid serves the container name on
-// the engine at ep with its ssh forward on port (containerNetdArgs).
+// netdForwards tells whether netd pid serves name on ep with its ssh forward on port.
 func netdForwards(pid int, ep Endpoint, name string, port int) bool {
 	b, err := procCmdline(pid)
 	if err != nil {
@@ -165,7 +145,6 @@ func netdForwards(pid int, ep Endpoint, name string, port int) bool {
 	return netdArgsForward(strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00"), ep, name, port)
 }
 
-// netdArgsForward is netdForwards on the argv of a netd.
 func netdArgsForward(argv []string, ep Endpoint, name string, port int) bool {
 	sub, args := internalSub(argv)
 	if sub != "netd" {
@@ -189,7 +168,6 @@ func netdArgsForward(argv []string, ep Endpoint, name string, port int) bool {
 		})
 }
 
-// peekedConn is a connection whose first bytes were read into r.
 type peekedConn struct {
 	net.Conn
 	r *bufio.Reader
@@ -197,15 +175,13 @@ type peekedConn struct {
 
 func (c *peekedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
-// engineIDFile is where the host keeps the EngineID of the engine at ep:
-// in the runtime base dir (vmRuntimePath), by its host.
+// engineIDFile caches ep's EngineID in the runtime base dir.
 func engineIDFile(ep Endpoint) string {
 	base, _ := vmRuntimePath("")
 	sum := sha256.Sum256([]byte(ep.Host))
 	return filepath.Join(base, "engine-"+hex.EncodeToString(sum[:])[:16])
 }
 
-// cachedEngineID is the EngineID kept for ep, "" if none.
 func cachedEngineID(ep Endpoint) string {
 	f := engineIDFile(ep)
 	if privateDir(filepath.Dir(f)) != nil {
@@ -222,7 +198,6 @@ func cachedEngineID(ep Endpoint) string {
 	return id
 }
 
-// rememberEngineID keeps id as the EngineID of ep, if it can.
 func rememberEngineID(ep Endpoint, id string) {
 	f := engineIDFile(ep)
 	if ownDir(filepath.Dir(f)) != nil {
@@ -238,9 +213,7 @@ func rememberEngineID(ep Endpoint, id string) {
 	}
 }
 
-// RememberEngine keeps the EngineID of the engine this run uses (for
-// ContainerSSH), if it is connected already and m is a container: start
-// asked for it, so it costs nothing.
+// RememberEngine caches the EngineID start already fetched, for ContainerSSH.
 func RememberEngine(m *Machine) {
 	if m.Backend != BackendContainer {
 		return

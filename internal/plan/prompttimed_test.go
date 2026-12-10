@@ -29,11 +29,8 @@ func TestInfoSetupTimed(t *testing.T) {
 	}
 }
 
-// A timed switch (network_until, network_after): before its end
-// " (internet until HH:MM)" after user@machine in internet's color (the
-// end in local time); after it, by the clock, the
-// prompt of the mode after, as without a switch. root's: the same text
-// in the mode's color after the red root@machine.
+// A timed switch shows " (internet until HH:MM)" (local time) until its
+// end, then the next mode's plain prompt; root's likewise.
 func TestPromptTimed(t *testing.T) {
 	t.Parallel()
 	me := whoami(t)
@@ -52,10 +49,8 @@ func TestPromptTimed(t *testing.T) {
 	if got != want {
 		t.Errorf("after the end: got %q, want %q", got, want)
 	}
-	// The end comes while the shell runs: the next prompt is filtered's.
-	// The shell writes the record itself, the end over a second ahead of
-	// its own clock (builtins only): a slow start cannot pass the end
-	// before its first prompt.
+	// The end passes while the shell runs. The shell writes the record
+	// itself, so a slow start cannot pass the end before the first prompt.
 	got = promptBash(t, rec(until), `printf -v e '%(%s)T' -1; e=$((e + 2)); `+
 		`printf 'name=m\nnetwork=internet\nnetwork_until=%s\nnetwork_after=filtered\n' "$e" > machine; `+
 		`for c in "${PROMPT_COMMAND[@]}"; do eval "$c"; done; a=${PS1@P}; `+

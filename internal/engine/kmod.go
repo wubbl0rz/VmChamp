@@ -14,9 +14,8 @@ import (
 	"github.com/ulikunitz/xz"
 )
 
-// Modules are always stored decompressed in the initramfs, so the init can
-// finit_module them without MODULE_INIT_COMPRESSED_FILE. Debian's kernel
-// has MODULE_DECOMPRESS=y (xz only), but other configs may not.
+// Modules go into the initramfs decompressed: not every kernel has
+// MODULE_DECOMPRESS (Debian's has, xz only).
 
 // ModGraph is the module dependency graph of one kernel, keyed by module
 // name ("virtio_net").
@@ -86,9 +85,8 @@ func (g *ModGraph) ParseBuiltin(r io.Reader) error {
 	return sc.Err()
 }
 
-// ParseBuiltinModinfo adds the names and aliases in modules.builtin.modinfo
-// ("crc32c_generic.alias=crc32c", NUL-separated) to g.Builtin, so a
-// builtin wanted by alias ("crc32c") resolves too.
+// ParseBuiltinModinfo adds names and aliases from modules.builtin.modinfo to
+// g.Builtin, so a builtin wanted by alias ("crc32c") resolves too.
 func (g *ModGraph) ParseBuiltinModinfo(b []byte) {
 	for _, kv := range bytes.Split(b, []byte{0}) {
 		mod, rest, ok := strings.Cut(string(kv), ".")
@@ -182,8 +180,8 @@ func DecompressModule(file string, data []byte) ([]byte, error) {
 	return out, nil
 }
 
-// ModuleDepends reads "depends=" from a plain module's .modinfo section.
-// Used when no modules.dep exists (Debian ships none, depmod makes it).
+// ModuleDepends reads "depends=" from a plain module's .modinfo section,
+// for when there is no modules.dep (Debian ships none).
 func ModuleDepends(ko []byte) ([]string, error) {
 	f, err := elf.NewFile(bytes.NewReader(ko))
 	if err != nil {

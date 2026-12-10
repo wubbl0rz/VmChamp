@@ -20,12 +20,9 @@ type VMAssetsRepair struct {
 	InUse    bool   // running vm machines run from it: checked, not replaced
 }
 
-// RepairVMAssets extracts this build's bundle of vm tools anew into a
-// temp dir in the cache, checks it against its SHA256SUMS (the bundle
-// itself), compares the copy there was with it, and puts the new one in
-// its place. Not while a vmchamp run uses that version (its lock) or a
-// vm machine runs helpers from it (/proc): then it only reports what
-// it found. Runs that extract or prune wait meanwhile (base/.lock).
+// RepairVMAssets extracts this build's vm tools bundle afresh, checks its
+// SHA256SUMS, compares the cached copy and replaces it, unless a run or a
+// vm machine uses that version: then it only reports. Holds base/.lock.
 func RepairVMAssets(ctx context.Context) (VMAssetsRepair, error) {
 	r := VMAssetsRepair{Embedded: vmAssets != nil}
 	if vmAssets == nil {
@@ -77,8 +74,7 @@ func RepairVMAssets(ctx context.Context) (VMAssetsRepair, error) {
 		return r, nil
 	}
 	if isDir(r.Dir) {
-		// Renamed away first, as pruneVMAssets does: a crash in between
-		// leaves a temp dir, which the next run removes.
+		// Renamed away first so a crash leaves only a temp dir, removed next run.
 		old, err := os.MkdirTemp(base, ".tmp-")
 		if err != nil {
 			return r, err
@@ -96,8 +92,7 @@ func RepairVMAssets(ctx context.Context) (VMAssetsRepair, error) {
 	return r, nil
 }
 
-// compareAssets says what is wrong with dir, a version in the cache,
-// against fresh, the bundle extracted and checked: "" if nothing.
+// compareAssets says what is wrong with cached dir against fresh, "" if nothing.
 func compareAssets(dir, fresh string) string {
 	if !isDir(dir) {
 		return "missing"

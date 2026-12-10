@@ -15,55 +15,30 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// lsFlags returns the flag set of ls and its --scratch.
 func lsFlags() (fl *flag.FlagSet, scratch *bool) {
 	fl = newFlags("ls")
 	scratch = fl.Bool("scratch", false, "list only the scratch machines")
 	return fl, scratch
 }
 
-// machineNameList are the names of the machines of all projects and
-// the scratch ones (only those: scratch), sorted, as ls lists them;
-// none if they cannot be listed.
-func machineNameList(ctx context.Context, scratch bool) []string {
-	ms, err, _ := installedMachines(ctx)
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, m := range ms {
-		if project.NameOf(m.Name) == m.Name || scratch && m.Labels[engine.ScratchLabel] != "true" {
-			continue
-		}
-		names = append(names, project.NameOf(m.Name))
-	}
-	slices.Sort(names)
-	return names
-}
-
-// ls lists the machines of all projects and the scratch ones: name (the
-// ssh host), state and project directory. It changes nothing.
 func ls(ctx context.Context, args []string) error {
 	fl, scratch := lsFlags()
 	parseFlags(fl, args)
 	if fl.NArg() > 0 {
 		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
 	}
-	// The engines are asked at once (engine.DockerMachines), the run's
-	// own at most machinesTimeout.
 	mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
 	ms, err, cErr := installedMachines(mctx)
 	cancel()
 	if err != nil {
 		return err
 	}
-	// Problems come last, after the table.
 	defer func() {
 		switch {
 		case cErr == nil:
 		case errors.Is(cErr, engine.ErrDefaultEngineDown):
-			// Only if a machine may be a container: else the builds' fallback
-			// to the builder VM is no news (status tells).
+			// Only if a machine may be a container: otherwise falling back to the
+			// builder VM is no news.
 			if dir, err := project.SettingsDir(); err == nil && anyDockerSettings(dir) {
 				ui.Warn(os.Stdout, "the host's engine does not answer (%s): its containers are not listed", engine.DownReason(cErr))
 			}
@@ -71,7 +46,7 @@ func ls(ctx context.Context, args []string) error {
 			ui.Warn(os.Stdout, "the containers are missing: %v", cErr)
 		}
 	}()
-	// What is not a project's machine is no one's.
+	// Drop machines that belong to no project.
 	ms = slices.DeleteFunc(ms, func(m engine.Machine) bool {
 		return project.NameOf(m.Name) == m.Name ||
 			*scratch && m.Labels[engine.ScratchLabel] != "true"
@@ -81,8 +56,7 @@ func ls(ctx context.Context, args []string) error {
 		fmt.Printf("no machines %s %s creates one\n", ui.Dim("·"), ui.Cyan("vmchamp start"))
 		return nil
 	}
-	// Stats samples for a quarter of a second.
-	// By backend and engine: one machine's of each says which.
+	// Stats samples for 250 ms, so ask once per backend and engine.
 	running := map[string][]string{}
 	backends := map[string]engine.Backend{}
 	for _, m := range ms {
@@ -126,8 +100,6 @@ func ls(ctx context.Context, args []string) error {
 	return nil
 }
 
-// lsWhere is ls's where of m: its project's directory (~ for home),
-// whose it is and what kind.
 func lsWhere(m *engine.Machine, home string) string {
 	who := tildeHome(owner(m), home)
 	if d := m.Labels[engine.ProjectLabel]; d != "" && project.NotOurs(d) {

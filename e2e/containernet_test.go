@@ -20,12 +20,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// containerInternetStory: a container in network internet is on netd's
-// network through its tap client (engine/containernet.go): tap0 only, no
-// CAP_SYS_ADMIN, internet but no LAN or host; a killed tap client comes
-// back by netd, a killed netd by the bridge or, without one, by start;
-// stop ends netd, start makes it anew; a reboot inside; rm leaves no
-// netd and no runtime dir.
+// containerInternetStory: a container in network internet reaches netd
+// via its tap client: tap0 only, no CAP_SYS_ADMIN, internet but no LAN or
+// host. A killed tap client comes back via netd, a killed netd via the
+// bridge or else start; stop ends netd; rm leaves no netd or runtime dir.
 func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline time.Time) {
 	m := newMachine(t, machineOpts{backend: b, distro: d, role: "inet", network: "internet"})
 	defer m.finish(t)
@@ -60,7 +58,7 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 	st.check("network-internet", func(t *testing.T) {
 		mark := m.bridgeMark()
 		internetChecks(t, m)
-		// netd's refusals go to the bridge log, as a vm's.
+		// netd's refusals go to the bridge log, as for a vm.
 		if lan := hostLANAddr(); lan != "" {
 			waitUntil(t, 10*time.Second, "netd's refusal in the bridge log", func() (bool, string) {
 				log := m.bridgeSince(mark)
@@ -82,7 +80,7 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		copyNow(t, m)
 	})
 	st.step("kill-netd", func(t *testing.T) {
-		// The bridge starts it again, on a new port (ssh reads it at connect).
+		// The bridge restarts it on a new port (ssh reads it at connect).
 		pid, _ := m.netd()
 		if !pidAlive(pid) {
 			t.Fatal("no netd")
@@ -90,8 +88,6 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		mark := m.bridgeMark()
 		t0 := time.Now()
 		syscall.Kill(pid, syscall.SIGKILL)
-		// A new netd (only the bridge starts one here), then its
-		// management session again (--serve ready): copies work.
 		waitUntil(t, time.Minute, "a new netd", func() (bool, string) {
 			n, _ := m.netd()
 			return n != 0 && n != pid && pidAlive(n), fmt.Sprintf("netd %d", n)
@@ -102,7 +98,7 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		copyNow(t, m)
 	})
 	st.step("kill-netd-start", func(t *testing.T) {
-		// Without a bridge: status says so, start starts it again.
+		// Without a bridge: status warns, start brings netd back.
 		bp := m.bridgePid()
 		if !pidAlive(bp) {
 			t.Fatal("no bridge")
@@ -167,7 +163,7 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 			m.setSetting(t, "network", n)
 			m.must(t, cmdTimeout, "stop")
 			out := m.start(t, startTimeout)
-			// In place (resized): the same container, the new mode.
+			// In place: the same container, the new mode.
 			if got := containerID(t, m); got != id {
 				t.Errorf("a new container for network %s: %s, was %s", n, got, id)
 			}
@@ -212,9 +208,8 @@ func containerID(t testing.TB, m *machine) string {
 }
 
 // otherRuntimeDir (VF-2): vmchamp with another $XDG_RUNTIME_DIR and
-// $TMPDIR (another session setup, a CI run) finds the running
-// container's netd: status does not say it does not run, and start
-// leaves the one that runs (no second netd).
+// $TMPDIR (another session, CI) still finds the container's running netd:
+// status does not call it down and start makes no second one.
 func otherRuntimeDir(t *testing.T, m *machine) {
 	pid, _ := m.netd()
 	if pid == 0 {
@@ -230,7 +225,7 @@ func otherRuntimeDir(t *testing.T, m *machine) {
 	if it, ok := m.netdDownItemEnv(t, env); ok {
 		t.Errorf("unattended self status with another runtime dir says netd is down: %+v", it)
 	}
-	out, err := m.runEnv(t, startTimeout, env, "start")
+	out, err := m.runEnv(t, startTimeout, env, "start", "--detach")
 	if err != nil {
 		t.Errorf("start with another runtime dir: %v\n%s", err, indent(out))
 	}
@@ -242,8 +237,7 @@ func otherRuntimeDir(t *testing.T, m *machine) {
 	}
 }
 
-// netdDownItem is the item of vmchamp unattended self status that says
-// m's netd does not run (a warning on m's machine naming netd); ok
+// netdDownItem is the self status warning that m's netd does not run; ok
 // false if there is none.
 func (m *machine) netdDownItem(t testing.TB) (selfCheck, bool) {
 	t.Helper()
@@ -258,7 +252,7 @@ func (m *machine) netdDownItemEnv(t testing.TB, env []string) (selfCheck, bool) 
 	cmd.Dir, cmd.Env = m.dir, append(append([]string{}, m.env...), env...)
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
-	// Exit 1 with a failed check anywhere: the JSON all the same.
+	// Exit 1 means a check failed; the JSON is there all the same.
 	if err := cmd.Run(); exitCode(err) != 0 && exitCode(err) != 1 {
 		t.Fatalf("%s: unattended self status: %v\n%s", m.name, err, indent(clean(o.String()+e.String())))
 	}
@@ -280,10 +274,9 @@ func (m *machine) netdDownItemEnv(t testing.TB, env []string) (selfCheck, bool) 
 // netdMark is in the argv of a container's netd.
 func (m *machine) netdMark() string { return "\x00--container\x00" + m.vmName() + "\x00" }
 
-// netd is the container's netd: its pid (0 if none runs) and runtime
-// dir ("" if none), found by its argv. A container's runtime dir is in
-// the user's dir of vmchamp beside the ports registry, not in
-// $XDG_RUNTIME_DIR (VF-2).
+// netd finds the container's netd by its argv: its pid (0 if none runs)
+// and runtime dir ("" if none). That dir is beside the ports registry, not
+// in $XDG_RUNTIME_DIR (VF-2).
 func (m *machine) netd() (pid int, dir string) {
 	ports, err := engine.PortsDir()
 	if err != nil {
@@ -300,7 +293,7 @@ func (m *machine) netd() (pid int, dir string) {
 		if p > 0 && strings.Contains(string(cl), m.netdMark()) {
 			return p, filepath.Dir(f)
 		}
-		// One that is gone: its log names the container.
+		// A netd that is gone: its log names the container.
 		if l, _ := os.ReadFile(filepath.Join(filepath.Dir(f), "netd.log")); strings.Contains(string(l), "serving the container "+m.vmName()+"\n") {
 			dir = filepath.Dir(f)
 		}
@@ -320,7 +313,7 @@ func (m *machine) netdLog() string {
 
 // bridgePid is the machine's bridge, 0 if none runs.
 func (m *machine) bridgePid() int {
-	want := "\x00bridge\x00" + m.dir + "\x00"
+	want := "\x00bridge\x00-m\x00" + m.dir + "\x00"
 	ents, _ := os.ReadDir("/proc")
 	for _, e := range ents {
 		pid, err := strconv.Atoi(e.Name())
@@ -351,14 +344,11 @@ func (m *machine) sshBack(t testing.TB, timeout time.Duration) time.Duration {
 	return time.Since(t0)
 }
 
-// tapEscape: root in a container without netd (filtered, closed) has
-// NET_ADMIN and the tun device, but what it makes of them has nobody
-// outside at the other end: vmchamp's own tap client run by root (tap0
-// up with a carrier, 10.0.2.15, the default route via 10.0.2.1, its
-// frames to /dev/null) and a veth pair; netd's gateway (10.0.2.1), the
-// host (10.0.2.2, 10.0.2.254,
-// its LAN address) and the internet stay out of reach, DNS does not
-// answer. No netd runs for it.
+// tapEscape: root in a container without netd has NET_ADMIN and the tun
+// device, but nothing outside is at the other end: with its own tap client
+// (default route via 10.0.2.1, frames to /dev/null) and a veth pair, netd's
+// gateway, the host (10.0.2.2, 10.0.2.254, LAN address) and the internet
+// stay out of reach, and DNS does not answer.
 func tapEscape(t *testing.T, m *machine) {
 	if pid, _ := m.netd(); pid != 0 {
 		t.Errorf("a netd (%d) for network %s", pid, m.network)
@@ -395,7 +385,7 @@ func tapEscape(t *testing.T, m *machine) {
 	wantDNS(t, m, "10.0.2.1", false, false)
 }
 
-// killTapClient kills, as root in a container, its tap clients.
+// killTapClient kills the container's tap clients (run as root in it).
 const killTapClient = `for p in /proc/[0-9]*; do case "$(tr '\0' ' ' < $p/cmdline 2>/dev/null)" in "/.vmchamp/vmchamp internal tap "*) kill -9 ${p#/proc/} && echo killed;; esac; done`
 
 // capNetAdmin is CAP_NET_ADMIN's bit.
@@ -408,9 +398,8 @@ func hasCap(hexCaps string, bit uint) bool {
 }
 
 // containerModesInPlace: m (closed) goes to internet, all, filtered and
-// closed again, each by stop, the setting and start: resized, the same
-// container, netd in all but closed (with the mode's policy), nothing in
-// closed.
+// closed again by stop, setting and start: the same container each time,
+// with netd in the mode's policy in all but closed.
 func containerModesInPlace(t *testing.T, m *machine) {
 	id := containerID(t, m)
 	for _, n := range []string{"internet", "all", "filtered", "closed"} {
@@ -421,7 +410,6 @@ func containerModesInPlace(t *testing.T, m *machine) {
 			t0 := time.Now()
 			out := m.start(t, startTimeout)
 			t.Logf("start into %s in place: %v", n, time.Since(t0).Round(100*time.Millisecond))
-			// In place (resized): the same container.
 			if got := containerID(t, m); got != id {
 				t.Fatalf("a new container for network %s: %s, was %s", n, got, id)
 			}
@@ -451,7 +439,7 @@ func containerModesInPlace(t *testing.T, m *machine) {
 				case "all":
 					netdAllChecks(t, m)
 				default:
-					// The core: the rest is the filtered machine's.
+					// The core only; the filtered story checks the rest.
 					filteredChecks(t, m, listenHost(t), false, false)
 				}
 			case "closed":

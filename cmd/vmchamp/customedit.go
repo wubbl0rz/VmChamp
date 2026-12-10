@@ -151,7 +151,7 @@ func customSaved(old custom.Script, oldErr error, text string, sc custom.Script)
 	return "custom setup saved: no change to what runs"
 }
 
-// customRow is setup's row of p's custom setup: empty or edited; → opens
+// customRow is setup's row of p's custom setup: empty or edited; Enter opens
 // it in the editor (editCustom).
 func customRow(ctx context.Context, p *project.Project) ui.Row {
 	return ui.Row{
@@ -163,7 +163,7 @@ func customRow(ctx context.Context, p *project.Project) ui.Row {
 			}
 			return "empty"
 		},
-		Help: "→ opens your script for this project's machines in the editor: run_layer runs as root into a cached layer, run_user as you at the first start",
+		Note: func() string { return "your script for the machine: Enter edits it" },
 		Open: func() error {
 			return editCustom(ctx, os.Stdout, p, func(path string) error { return runEditor(ctx, path) })
 		},

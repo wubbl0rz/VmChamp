@@ -183,9 +183,8 @@ func TestVMItems(t *testing.T) {
 	}
 }
 
-// F4: ping_group_range not covering the user's groups (stock Ubuntu's
-// "1 0") is no warning of status: only status --verbose, the host
-// check's details, shows it, as a hint with the sysctl.
+// ping_group_range not covering the user's groups (stock Ubuntu's "1 0")
+// is no warning: only status --verbose shows it, as a hint with the sysctl.
 func TestPingNotWarned(t *testing.T) {
 	var h engine.VMHost
 	h.Static, h.Vsock = true, true
@@ -219,6 +218,8 @@ func TestMemItemUnit(t *testing.T) {
 // AppArmor a Fail with the one-liner; the weaker one (confine) a Warn
 // that says why and how back; Info unless the project is on vm.
 func TestSandboxItem(t *testing.T) {
+	sandboxEnv(t)
+	engine.WriteAppArmorProfile()
 	ns, conf := config.VirtiofsdNamespace, config.VirtiofsdConfine
 	blocked := engine.UsernsCheck{State: engine.UsernsBlocked, Probe: "Error entering sandbox: CleanMount"}
 	for _, c := range []struct {
@@ -232,7 +233,7 @@ func TestSandboxItem(t *testing.T) {
 		{"free", ns, engine.UsernsCheck{}, true, OK, []string{"namespace sandbox"}},
 		{"profile", ns, engine.UsernsCheck{State: engine.UsernsAllowed}, true, OK, []string{"namespace sandbox · AppArmor profile"}},
 		{"blocked", ns, blocked, true, Fail, []string{"vm machines cannot start", "kernel.apparmor_restrict_unprivileged_userns=1", "CleanMount",
-			engine.AppArmorInstallLine(), "vmchamp self config virtiofsd_sandbox confine", "not recommended"}},
+			engine.AppArmorInstallLine(), "vmchamp self config virtiofsd_sandbox=confine", "not recommended"}},
 		{"unknown", ns, engine.UsernsCheck{State: engine.UsernsUnknown}, true, Warn, []string{"the first start of a vm machine tells", engine.AppArmorInstallLine()}},
 		{"confine, blocked", conf, blocked, true, Warn, []string{"the weaker one", "virtiofsd_sandbox=confine", "AppArmor refuses virtiofsd a user namespace here",
 			engine.AppArmorInstallLine(), "vmchamp self config --unset virtiofsd_sandbox"}},
@@ -256,6 +257,44 @@ func TestSandboxItem(t *testing.T) {
 		if it := sandboxItem(c.mode, c.c, c.ll, false); it.Status != Info {
 			t.Errorf("%s, not vm: %+v", c.name, it)
 		}
+	}
+}
+
+// sandboxEnv is a cache of its own and a virtiofsd, so the AppArmor
+// profile can be made; it returns the cache.
+func sandboxEnv(t *testing.T) string {
+	dir := t.TempDir()
+	t.Setenv("VMCHAMP_DIR", dir)
+	bin := filepath.Join(dir, "virtiofsd")
+	os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755)
+	t.Setenv("VMCHAMP_VIRTIOFSD", bin)
+	cache := filepath.Join(dir, "cache")
+	os.MkdirAll(cache, 0o700)
+	return cache
+}
+
+// status is read-only: without the profile in the cache it writes it
+// not, but says what does.
+func TestSandboxItemWritesNothing(t *testing.T) {
+	cache := sandboxEnv(t)
+	blocked := engine.UsernsCheck{State: engine.UsernsBlocked}
+	for _, c := range []struct {
+		mode string
+		c    engine.UsernsCheck
+		want string
+	}{
+		{config.VirtiofsdNamespace, blocked, "missing or outdated, " + engine.AppArmorStartWrites},
+		{config.VirtiofsdNamespace, engine.UsernsCheck{State: engine.UsernsUnknown}, "missing or outdated, " + engine.AppArmorStartWrites},
+		{config.VirtiofsdConfine, blocked, "vmchamp self config --unset virtiofsd_sandbox; then " + engine.AppArmorStartWrites},
+		{config.VirtiofsdConfine, engine.UsernsCheck{State: engine.UsernsUnknown}, "--unset virtiofsd_sandbox; then " + engine.AppArmorStartWrites},
+	} {
+		it := sandboxItem(c.mode, c.c, true, true)
+		if !strings.Contains(it.Hint, c.want) || strings.Contains(it.Hint, "sudo cp") {
+			t.Errorf("%s %v: %q", c.mode, c.c.State, it.Hint)
+		}
+	}
+	if es, _ := os.ReadDir(cache); len(es) != 0 {
+		t.Errorf("status wrote %v", es)
 	}
 }
 
@@ -283,7 +322,7 @@ func TestKernelItem(t *testing.T) {
 	}
 }
 
-// landlockItem names the ABI and what confine lacks below ABI 6 (F7).
+// landlockItem names the ABI and what confine lacks below ABI 6.
 func TestLandlockItem(t *testing.T) {
 	it := landlockItem(4)
 	if it.Brief != "Landlock ABI 4" || it.Status != Info || !strings.Contains(it.Detail, "ioctl on devices is not limited (ABI 5)") ||

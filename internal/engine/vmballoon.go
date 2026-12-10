@@ -7,19 +7,17 @@ import (
 	"time"
 )
 
-// balloonID is the virtio-balloon's id (VMSpec.Balloon): its QOM path is
-// /machine/peripheral/<balloonID>.
+// balloonID is the virtio-balloon's id; its QOM path is /machine/peripheral/<balloonID>.
 const balloonID = "balloon0"
 
-// balloonStats is the balloon's guest-stats property: the guest's
-// numbers in bytes, -1 those it does not give; last-update 0 before the
-// first.
+// balloonStats is the balloon's guest-stats property: bytes, -1 if not
+// reported; last-update is 0 before the first report.
 type balloonStats struct {
 	Stats      map[string]int64 `json:"stats"`
 	LastUpdate int64            `json:"last-update"`
 }
 
-// guestMem is what s says, nil if it says nothing (yet).
+// guestMem is nil until s has usable numbers.
 func (s balloonStats) guestMem() *GuestMem {
 	total, free, cache := s.Stats["stat-total-memory"], s.Stats["stat-free-memory"], s.Stats["stat-disk-caches"]
 	if s.LastUpdate == 0 || total <= 0 || free < 0 || cache < 0 || free+cache > total {
@@ -28,8 +26,7 @@ func (s balloonStats) guestMem() *GuestMem {
 	return &GuestMem{UsedBytes: total - free - cache, CacheBytes: cache}
 }
 
-// vmGuestMem asks the qemu of runtime dir run for the guest's memory, on
-// its stats QMP socket (statsQMPFile).
+// vmGuestMem asks run's qemu for guest memory on its stats QMP socket.
 func vmGuestMem(ctx context.Context, run string) (*GuestMem, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()

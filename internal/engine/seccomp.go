@@ -8,48 +8,46 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 )
 
-// vsock is not scoped by network namespaces: a container with
-// NetworkMode none could still reach the host's vsock listeners. No
-// machine needs it, so socket(AF_VSOCK) fails in all of them. Docker's
-// default seccomp profile denies it. Podman's denies it only from
-// containers/container-libs eaec878 (January 2026; Podman 5.4 allows it):
-// a Podman machine gets that profile, machineSeccomp. A Docker machine
-// does too (dockerSeccomp): Docker's default allows mount only to a
-// container with CAP_SYS_ADMIN, which none has, and so not to the
-// privileged exec of bootMounts either.
+// Container machine seccomp policy:
 //
-// New user namespaces (unshare, clone with CLONE_NEWUSER) are denied in
-// a machine (EPERM; clone3 ENOSYS, so that libc falls back to clone, as
-// with Docker's default) unless a feature of its needs them
-// (guest.Requires.UserNS: podman, chrome): they give no rights on the
-// host, but all capabilities in a new user and network namespace open
-// much more of the host's kernel to attack (nf_tables, overlayfs,
-// fsconfig: the way of most recent kernel exploits out of containers),
-// also to a user without sudo. The machine's label UserNSLabel and
-// vmchamp-info say which it has. Rootless Podman works in a machine on a
-// rootful engine (Docker's, or Podman's as root), with what the base and
-// Setup add for it (plan.RepairFile, plan.podmanConfFile) and
-// sethostname allowed (machineSeccomp); on rootless Podman it cannot:
-// the machine has only the 65536 ids of the user's range, its user's
-// subordinate ones are not mapped. Strong isolation is the vm backend's:
-// a kernel of its own. setup's help says so.
+// vsock is not scoped by network namespaces, so even NetworkMode none
+// could reach the host's vsock listeners: socket(AF_VSOCK) fails in every
+// machine. Docker's default profile denies it; Podman's only since
+// containers/container-libs eaec878 (Podman 5.4 still allows it), so
+// Podman machines get machineSeccomp. Docker machines get it too
+// (dockerSeccomp), since Docker's default allows mount only with
+// CAP_SYS_ADMIN, which bootMounts' privileged exec lacks.
 //
-// Kernel keyrings are denied in every machine (keyctl, add_key,
-// request_key: ENOSYS, the profile's default, so that runtimes in the
-// machine skip the session keyring as on an old kernel): only user
-// namespaces separate them, so on a rootful engine the machine user's
-// keyrings are the host user's, and root's are host root's. Docker's
-// default profile denies them for that reason.
+// socket(AF_ALG), the kernel crypto API, fails with EPERM (denyAlg), as in
+// Docker's default since 29.4.3: on host kernels without the fix for
+// CVE-2026-31431 ("Copy Fail") it writes the page cache of any readable file.
+//
+// New user namespaces (unshare, clone with CLONE_NEWUSER) fail with EPERM
+// (clone3 ENOSYS, so libc falls back to clone) unless a feature needs
+// them (guest.Requires.UserNS: podman, chrome). They give no host rights,
+// but full capabilities in a new user+net namespace expose much more of
+// the host kernel (nf_tables, overlayfs, fsconfig: most recent container
+// escapes), even without sudo. UserNSLabel and vmchamp-info show the
+// setting. Rootless Podman in a machine works only on a rootful engine:
+// on rootless Podman the machine has only the user's 65536 ids, so its
+// user's subordinate ids are unmapped. Strong isolation is the vm
+// backend's (own kernel); setup's help says so.
+//
+// Kernel keyrings (keyctl, add_key, request_key) fail with ENOSYS, the
+// profile default, so runtimes skip the session keyring as on an old
+// kernel: only user namespaces separate keyrings, so on a rootful engine
+// they would be the host user's and host root's. Docker's default denies
+// them for the same reason.
 
-// podmanSeccomp is Podman's default seccomp profile as of
-// containers/container-libs dadba8bfe851 (common/pkg/seccomp/seccomp.json,
-// verbatim). Update it by copying the file again; machineSeccomp is what
-// machines get of it.
+// podmanSeccomp is Podman's default profile, verbatim from
+// containers/container-libs dadba8bfe851 (common/pkg/seccomp/seccomp.json).
+// Update by copying the file again.
 //
 //go:embed podman-seccomp.json
 var podmanSeccomp []byte
@@ -57,18 +55,12 @@ var podmanSeccomp []byte
 // utsCalls set the hostname and the NIS domain name.
 var utsCalls = []string{"sethostname", "setdomainname"}
 
-// machineSeccomp is the profile of a container machine: podmanSeccomp
-// with sethostname and setdomainname allowed also without CAP_SYS_ADMIN
-// (allowUTS), as Docker's default profile allows them, without kernel
-// keyrings (denyKeyrings) and without new user namespaces (denyUserNS).
-// The kernel still asks for CAP_SYS_ADMIN over the UTS namespace's owner,
-// so root in the machine cannot set the machine's own hostname; a
-// rootless Podman container there sets that of its own UTS namespace
-// (its user namespace is the owner), which it fails to without it
-// ("sethostname: Operation not permitted"). The other way, Podman's
-// utsns=host, would give every such container the machine's hostname
-// and refuse --hostname. machineSeccompUserNS is the same with user
-// namespaces, for a machine with a feature that needs them.
+// machineSeccomp is podmanSeccomp with denyAlg, denyKeyrings, denyUserNS
+// and allowUTS: sethostname/setdomainname without CAP_SYS_ADMIN, as Docker
+// allows. The kernel still checks CAP_SYS_ADMIN over the UTS namespace's
+// owner, so machine root cannot change the machine's hostname, but a
+// rootless Podman container can set its own (utsns=host instead would
+// break --hostname). machineSeccompUserNS keeps user namespaces.
 var machineSeccomp, machineSeccompUserNS = func() ([]byte, []byte) {
 	without, err := profileOf(podmanSeccomp, false)
 	if err != nil {
@@ -81,8 +73,7 @@ var machineSeccomp, machineSeccompUserNS = func() ([]byte, []byte) {
 	return without, with
 }()
 
-// seccompFor is the profile of a machine with user namespaces (userns)
-// or without.
+// seccompFor is the machine profile with or without user namespaces.
 func seccompFor(userns bool) []byte {
 	if userns {
 		return machineSeccompUserNS
@@ -90,11 +81,14 @@ func seccompFor(userns bool) []byte {
 	return machineSeccomp
 }
 
-// profileOf is podman, Podman's profile, as a machine gets it: allowUTS,
-// denyKeyrings, and without userns denyUserNS.
+// profileOf applies denyAlg, allowUTS, denyKeyrings and (without userns)
+// denyUserNS to Podman's profile.
 func profileOf(podman []byte, userns bool) ([]byte, error) {
 	p, err := decodeProfile(podman)
 	if err != nil {
+		return nil, err
+	}
+	if err := denyAlg(&p); err != nil {
 		return nil, err
 	}
 	if err := allowUTS(&p); err != nil {
@@ -111,10 +105,8 @@ func profileOf(podman []byte, userns bool) ([]byte, error) {
 	return encodeProfile(p)
 }
 
-// seccompProfile is a seccomp profile as Podman's and Docker's JSON has
-// it, its fields in their order. decodeProfile decodes it strictly: a
-// field it does not know (a new upstream profile) fails, so nothing is
-// lost.
+// seccompProfile is Podman's/Docker's profile JSON, fields in their
+// order. Decoded strictly so an unknown upstream field fails, not vanishes.
 type seccompProfile struct {
 	DefaultAction   string          `json:"defaultAction"`
 	DefaultErrnoRet json.RawMessage `json:"defaultErrnoRet,omitempty"`
@@ -139,14 +131,14 @@ type seccompCond struct {
 	Arches []string `json:"arches,omitempty"`
 }
 
-// sysAdminOnly tells whether f is CAP_SYS_ADMIN and nothing else.
+// sysAdminOnly reports whether f is exactly CAP_SYS_ADMIN.
 func (f seccompCond) sysAdminOnly() bool {
 	return len(f.Arches) == 0 && slices.Equal(f.Caps, []string{"CAP_SYS_ADMIN"})
 }
 
 func (f seccompCond) empty() bool { return len(f.Caps)+len(f.Arches) == 0 }
 
-// decodeProfile reads a profile strictly (seccompProfile).
+// decodeProfile reads a profile, rejecting unknown fields.
 func decodeProfile(profile []byte) (seccompProfile, error) {
 	d := json.NewDecoder(bytes.NewReader(profile))
 	d.DisallowUnknownFields()
@@ -155,7 +147,7 @@ func decodeProfile(profile []byte) (seccompProfile, error) {
 	return p, err
 }
 
-// encodeProfile is p as JSON, indented with tabs.
+// encodeProfile is p as tab-indented JSON.
 func encodeProfile(p seccompProfile) ([]byte, error) {
 	var out bytes.Buffer
 	e := json.NewEncoder(&out)
@@ -167,10 +159,9 @@ func encodeProfile(p seccompProfile) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// allowUTS takes utsCalls out of the profile's rules that allow them only
-// with CAP_SYS_ADMIN and deny them without, and allows them in a rule of
-// their own. It fails when the profile has not exactly those two rules
-// for them (a new upstream profile: look at it again).
+// allowUTS moves utsCalls from the CAP_SYS_ADMIN allow and deny rules
+// into an unconditional allow rule. It fails unless exactly those two
+// rules name them, so a changed upstream profile gets reviewed.
 func allowUTS(p *seccompProfile) error {
 	var with, without int
 	for i, r := range p.Syscalls {
@@ -198,16 +189,61 @@ func allowUTS(p *seccompProfile) error {
 	return nil
 }
 
+// afVsock and afAlg are the address families AF_VSOCK and AF_ALG.
+const afVsock, afAlg = 40, 38
+
+// socketDeny is the rule denying socket(family) with EPERM whatever the
+// capabilities, masked to the low 32 bits as upstream's AF_VSOCK rule.
+func socketDeny(family int, comment string) seccompRule {
+	return seccompRule{Names: []string{"socket"}, Action: "SCMP_ACT_ERRNO",
+		Args:     json.RawMessage(fmt.Sprintf(`[{"index":0,"value":4294967295,"valueTwo":%d,"op":"SCMP_CMP_MASKED_EQ"}]`, family)),
+		Comment:  comment,
+		ErrnoRet: json.RawMessage("1"), Errno: json.RawMessage(`"EPERM"`)}
+}
+
+// denyAlg adds a rule denying socket(AF_ALG) like upstream's AF_VSOCK
+// one. It fails unless that rule is there, so a changed upstream profile
+// gets reviewed. The 32-bit socketcall stays allowed (its arguments are
+// out of seccomp's reach, and denying it breaks 32-bit networking,
+// moby#52506): the host kernel's fix is the real one.
+func denyAlg(p *seccompProfile) error {
+	vsock, err := json.Marshal(socketDeny(afVsock, ""))
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, r := range p.Syscalls {
+		b, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		found = found || jsonEqual(b, vsock)
+	}
+	if !found {
+		return errors.New("no rule denies socket(AF_VSOCK) as expected")
+	}
+	p.Syscalls = append(p.Syscalls, socketDeny(afAlg, "vmchamp: AF_ALG, CVE-2026-31431 (Copy Fail) on unpatched host kernels"))
+	return nil
+}
+
+// jsonEqual reports whether a and b are the same JSON value.
+func jsonEqual(a, b []byte) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
+}
+
 // keyringCalls are the kernel keyrings' calls.
 var keyringCalls = []string{"keyctl", "add_key", "request_key"}
 
-// enosys is the errno of the profile's default action, ENOSYS.
+// enosys is ENOSYS, the profile default's errno.
 const enosys = "38"
 
-// denyKeyrings takes keyringCalls out of every rule that allows them, so
-// that the profile's default denies them with ENOSYS. It fails when the
-// default is another, or no rule allowed keyctl (a new upstream profile:
-// look at it again).
+// denyKeyrings drops keyringCalls from allow rules so the default denies
+// them with ENOSYS. It fails if the default differs or nothing allowed
+// keyctl, so a changed upstream profile gets reviewed.
 func denyKeyrings(p *seccompProfile) error {
 	if p.DefaultAction != "SCMP_ACT_ERRNO" || string(p.DefaultErrnoRet) != enosys {
 		return fmt.Errorf("default action %s %s, want SCMP_ACT_ERRNO %s", p.DefaultAction, p.DefaultErrnoRet, enosys)
@@ -236,19 +272,17 @@ func denyKeyrings(p *seccompProfile) error {
 // cloneNewUser is CLONE_NEWUSER.
 const cloneNewUser = 0x10000000
 
-// usernsCalls make namespaces: denyUserNS takes them out of the rule
-// that allows them without conditions.
+// usernsCalls create namespaces (denyUserNS).
 var usernsCalls = []string{"clone", "clone3", "unshare"}
 
-// s390 are the arches where clone's flags are its second argument.
+// s390 are the arches where clone's flags are the second argument.
 var s390 = []string{"s390", "s390x"}
 
-// denyUserNS takes usernsCalls out of the one rule that allows them
-// without conditions and allows clone and unshare again only without
-// CLONE_NEWUSER (EPERM with it, as the kernel says when it may not);
-// clone3, whose flags seccomp cannot see, is left to the default
-// (ENOSYS: libc falls back to clone). It fails when no rule has all
-// three, or another rule names one of them (a new upstream profile).
+// denyUserNS removes usernsCalls from their unconditional allow rule and
+// re-allows clone and unshare only without CLONE_NEWUSER (EPERM with it,
+// as the kernel's own refusal). clone3's flags are invisible to seccomp,
+// so it gets the default ENOSYS and libc falls back to clone. Fails on an
+// unexpected upstream profile.
 func denyUserNS(p *seccompProfile) error {
 	at := -1
 	for i, r := range p.Syscalls {
@@ -290,11 +324,9 @@ func denyUserNS(p *seccompProfile) error {
 	return nil
 }
 
-// seccompFile writes the profile of a machine with user namespaces
-// (userns) or without where Podman reads it: its SecurityOpt seccomp= is
-// a path on the engine's host (inline JSON only since September 2026),
-// read at create. The user's cache: a local engine sees it, a Podman
-// machine too, as it mounts the home.
+// seccompFile writes the profile into the user's cache, because Podman's
+// seccomp= SecurityOpt is a path on the engine's host (inline JSON only
+// in recent versions); a Podman machine sees it via the mounted home.
 func seccompFile(userns bool) (string, error) {
 	cache, err := CacheRoot()
 	if err != nil {

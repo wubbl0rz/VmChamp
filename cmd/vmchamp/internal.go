@@ -1,7 +1,7 @@
 package main
 
-// vmchamp internal NAME …: the commands vmchamp runs itself, not for
-// the user. Hidden: not in the help, the guide nor the completion.
+// vmchamp internal NAME runs commands vmchamp starts itself; hidden from
+// help, the guide and completion.
 
 import (
 	"context"
@@ -9,11 +9,6 @@ import (
 	"os"
 )
 
-// internalCommands are the commands of vmchamp internal: what vmchamp
-// starts (bridge, netd, vsockd, confine, consoled), what ssh runs (the
-// ProxyCommand ssh-stdio), what runs in a machine (tap, container-boot,
-// container-limits, guest, reclaimd: its units, its boot step, its
-// tools) and what the shells' completion asks (complete).
 func internalCommands() map[string]func(context.Context, []string) error {
 	return map[string]func(context.Context, []string) error{
 		"bridge":           runBridge,       // started by start
@@ -29,12 +24,11 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"reclaimd":         runReclaimd,     // a vm machine's cache reclaim
 		"complete":         runComplete,     // the shells' completion asks it
 		"fork-receive":     forkReceive,     // the target's end of vmchamp fork (over ssh)
+		"manpages":         runManpages,     // the packages' man pages, from the guide
 	}
 }
 
-// internalCommand is the command of vmchamp internal args and the
-// arguments it runs with (its name first). Without a known name it
-// says the command is for vmchamp's own use and exits 2.
+// internalCommand exits 2 for an unknown name.
 func internalCommand(args []string) (func(context.Context, []string) error, []string) {
 	if len(args) > 0 {
 		if cmd, ok := internalCommands()[args[0]]; ok {

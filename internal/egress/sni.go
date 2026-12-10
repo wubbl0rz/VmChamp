@@ -13,9 +13,9 @@ const (
 
 var errHello = errors.New("bad TLS ClientHello")
 
-// Hello reads the first bytes a TCP client sends (netd's network mode
-// filtered, for the name the flow is for), all of a TLS
-// ClientHello if they start one, and returns them. isTLS: they are a TLS
+// Hello reads and returns the first bytes a TCP client sends (for
+// network mode filtered's name check), all of a TLS ClientHello if they
+// start one. isTLS: they are a TLS
 // handshake record; then sni is its server name, lowercased without a
 // trailing dot, "" if none. An error with isTLS is a ClientHello that is
 // malformed, too big or cut short; one without, nothing came.

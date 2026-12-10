@@ -1,8 +1,8 @@
 package main
 
-// vmchamp internal confine: runs a program confined (engine.Confine). Hidden: not
-// in docs, vsockd runs vhost-device-vsock through it, vm machines their
-// virtiofsd with virtiofsd_sandbox=confine.
+// vmchamp internal confine (hidden) runs a program confined
+// (engine.Confine): vhost-device-vsock, and virtiofsd with
+// virtiofsd_sandbox=confine.
 
 import (
 	"context"
@@ -10,11 +10,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
 
-// runConfine is `vmchamp internal confine [--no-connect] [--need-landlock] --rw
-// DIR… [--ro PATH…] -- BIN [ARG…]`: it execs BIN with no_new_privs,
-// Landlock (files: anything under the DIRs, reading the PATHs, BIN
-// itself and the system's libraries) and a seccomp filter (with
-// --no-connect, no connect at all).
+// runConfine execs BIN with no_new_privs, Landlock (read-write under the
+// --rw DIRs; read-only the --ro PATHs, BIN and system libraries) and a
+// seccomp filter (--no-connect forbids connect entirely).
 func runConfine(_ context.Context, args []string) error {
 	fl := newFlags("internal confine")
 	var p engine.ConfineProfile

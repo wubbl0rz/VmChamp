@@ -12,11 +12,9 @@ import (
 	"testing"
 )
 
-// The feature podman on every distro vmchamp has: rootless Podman
-// (without podman-docker: no docker command), what rootless needs that
-// is only a recommendation or a weak dependency (the user namespace's
-// tools, its network, the overlay in FUSE for old kernels), and its
-// script.
+// The podman feature on every distro: rootless Podman without
+// podman-docker, plus what rootless needs that is only a weak dependency
+// (uidmap tools, network, fuse-overlayfs), and its script.
 func TestResolvePodman(t *testing.T) {
 	c := testCatalog(t)
 	ubuntu22 := Target{ID: "ubuntu", VersionID: "22.04", Codename: "jammy", IDLike: []string{"debian"}, Systemd: true, PM: "apt"}
@@ -33,8 +31,8 @@ func TestResolvePodman(t *testing.T) {
 		{ubuntu24, apt},
 		// No passt in jammy: slirp4netns is Podman 3's network anyway.
 		{ubuntu22, "podman uidmap slirp4netns fuse-overlayfs dbus-user-session libcap2-bin"},
-		{fedora45, "podman passt fuse-overlayfs libcap"},
-		{rawhide, "podman passt fuse-overlayfs libcap"},
+		{fedora45, "podman crun passt fuse-overlayfs libcap"},
+		{rawhide, "podman crun passt fuse-overlayfs libcap"},
 		// No passt in EL 8: Podman 4 there takes slirp4netns.
 		{alma8, "podman slirp4netns fuse-overlayfs libcap"},
 		{alma9, "podman passt slirp4netns fuse-overlayfs libcap"},
@@ -92,16 +90,13 @@ default = "echo default"
 	}
 }
 
-// podmanStorageDir is plan.PodmanStorageDir (the engine's volume in a
-// container machine); plan imports nothing of guest, nor guest of plan.
+// podmanStorageDir mirrors plan.PodmanStorageDir (no import either way).
 const podmanStorageDir = "/var/lib/vmchamp-podman"
 
-// The podman feature's script, with its paths under a dir of the test's
-// (as the user running the test, who stands for the machine's user):
-// the rootless storage path in storage.conf's [storage] table, the
-// distro's file kept otherwise, docker.io for short names, subordinate
-// ids for the user after those there are, the user's storage dir; a
-// second run changes nothing.
+// The podman feature's script under a test dir: rootless storage path in
+// storage.conf's [storage] table (rest of the distro's file kept),
+// docker.io for short names, subordinate ids after existing ones, the
+// user's storage dir; a second run changes nothing.
 func TestPodmanScript(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
@@ -195,16 +190,13 @@ func TestPodmanScript(t *testing.T) {
 	}
 }
 
-// dockerCLIs are packages that ship a docker command (/usr/bin/docker):
-// only the feature docker may bring one. podman-docker clashes with
-// Docker's packages (dnf and apt refuse the pair; on Arch pacman leaves
-// Docker out).
+// dockerCLIs are packages that ship /usr/bin/docker: only the docker
+// feature may bring one, as podman-docker clashes with Docker's packages.
 var dockerCLIs = []string{"podman-docker", "docker", "docker-ce", "docker-ce-cli", "docker-cli", "docker.io", "moby-engine"}
 
-// The features docker and podman go together in one machine: no
-// feature but docker has a package with a docker command, the pair
-// resolves on every distro with podman's packages free of one, and
-// the requires let a vm machine have both, except on alma8 (podman's clash).
+// docker and podman go together: only docker ships a docker command, the
+// pair resolves on every distro, and a vm may have both except on alma8
+// (podman's clash).
 func TestDockerAndPodmanTogether(t *testing.T) {
 	c := testCatalog(t)
 	for _, n := range slices.Sorted(maps.Keys(c)) {

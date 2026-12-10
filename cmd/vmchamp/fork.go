@@ -1,8 +1,8 @@
 package main
 
-// vmchamp fork: a project to another host, over ssh, to a vmchamp there
-// (vmchamp internal fork-receive, package fork). The source stays as it
-// is. Hidden for now: not in the overview nor the completion.
+// vmchamp fork copies a project to another host over ssh, to the vmchamp
+// there (internal fork-receive, package fork); the source stays as is.
+// Hidden for now: not in the overview or completion.
 
 import (
 	"context"
@@ -28,13 +28,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// forkOpts are fork's options.
 type forkOpts struct {
 	noDir, yes bool
 	vmchamp    string
+	machine    *string
 }
 
-// forkFlags is fork's flag set and its options.
 func forkFlags() (*forkOpts, *flag.FlagSet) {
 	o := &forkOpts{}
 	fl := newFlags("fork")
@@ -42,12 +41,13 @@ func forkFlags() (*forkOpts, *flag.FlagSet) {
 	fl.BoolVar(&o.yes, "yes", false, "do not ask")
 	fl.BoolVar(&o.yes, "y", false, "")
 	fl.StringVar(&o.vmchamp, "vmchamp", "vmchamp", "run vmchamp at `PATH` on the target")
+	o.machine = machineFlag(fl)
 	return o, fl
 }
 
-// splitTarget splits fork's target, [user@]host:DIR as scp writes it
-// (an IPv6 address in brackets), into the host for ssh and the directory
-// there as written (fork.ResolveDir resolves it there).
+// splitTarget splits [user@]host:DIR as scp writes it (IPv6 in brackets)
+// into the ssh host and the remote directory as written (resolved there
+// by fork.ResolveDir).
 func splitTarget(s string) (host, dir string, err error) {
 	want := fmt.Errorf("%q: want [user@]host:DIR, the directory there after the colon (as scp takes it)", s)
 	if i := strings.Index(s, "["); i >= 0 {
@@ -70,14 +70,17 @@ func splitTarget(s string) (host, dir string, err error) {
 	return host, dir, nil
 }
 
-// forkCmd is vmchamp fork [options] <name | dir> <[user@]host:DIR>.
+// forkCmd is "vmchamp fork [options] [-m NAME|DIR] [USER@]HOST:DIR".
 func forkCmd(ctx context.Context, args []string) error {
 	o, fl := forkFlags()
 	rest := parseInterspersed(fl, args)
-	if len(rest) != 2 {
-		commandError("fork", "want the project and where it goes: vmchamp fork <name | dir> <[user@]host:DIR>")
+	if len(rest) == 2 {
+		oldMachineArg(ctx, "fork", rest[0], rest[1:])
 	}
-	arg, to := rest[0], rest[1]
+	if len(rest) != 1 {
+		commandError("fork", "want where it goes: vmchamp fork [-m NAME|DIR] [USER@]HOST:DIR")
+	}
+	arg, to := *o.machine, rest[0]
 	host, dirRaw, err := splitTarget(to)
 	if err != nil {
 		commandError("fork", "%v", err)
@@ -89,7 +92,7 @@ func forkCmd(ctx context.Context, args []string) error {
 		}
 	}
 	if p.Dir != "" && !isDir(p.Dir) {
-		return fmt.Errorf("%s's directory %s is not there: %s first if it moved", p.Name, p.Dir, ui.Cyan("vmchamp move "+shellWord(p.Name)+" <dir>"))
+		return fmt.Errorf("%s's directory %s is not there: %s first if it moved", p.Name, p.Dir, ui.Cyan("vmchamp move"+machineOpt(p.Name)+" <dir>"))
 	}
 	if p.Dir == "" && dirRaw != "" {
 		commandError("fork", "%s is a scratch machine, it has no directory: %s (nothing after the colon)", p.Name, host+":")
@@ -100,7 +103,6 @@ func forkCmd(ctx context.Context, args []string) error {
 	if p.Dir == "" && o.noDir {
 		commandError("fork", "--no-dir: a scratch machine has no directory")
 	}
-	// again is the command line with flag added.
 	again := func(flag string) string {
 		words := []string{"vmchamp", "fork"}
 		for _, a := range args {
@@ -145,22 +147,22 @@ func forkCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	total := src.bytes()
+	dir := ui.Clean(r.Dir) // the target's text: no escapes
 	line := "forked " + p.Name + " to " + host
-	if r.Dir != "" {
-		line += ":" + r.Dir
+	if dir != "" {
+		line += ":" + dir
 	}
 	fmt.Println(line + ui.Aside(ui.Bytes(total)+" in "+ui.Dur(time.Since(start))))
-	startCmd := "vmchamp start " + shellWord(r.Dir)
+	startCmd := "vmchamp start" + machineOpt(dir)
 	if src.m.Scratch {
-		startCmd = "vmchamp scratch " + shellWord(p.Name)
+		startCmd = "vmchamp scratch" + machineOpt(p.Name)
 	}
 	ui.Hint(os.Stdout, "on %s, %s builds the machine; here %s stays as it was", host, ui.Cyan(startCmd), p.Name)
 	return nil
 }
 
-// forkSend sends src, p's, to vmchamp (as --vmchamp names it) on host
-// over one ssh connection, its stdin and stdout the stream; ssh's own
-// prompts go to the terminal, its messages to stderr. start is fork's.
+// forkSend streams src to vmchamp on host over one ssh connection
+// (stdin/stdout); ssh's own prompts go to the terminal, its messages to stderr.
 func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src *forkSrc, start time.Time) (fork.Reply, error) {
 	remote := shq.Quote(vmchamp) + " internal fork-receive"
 	cmd := exec.CommandContext(ctx, "ssh", "-T", "-o", "ServerAliveInterval=15", "--", host, remote)
@@ -182,7 +184,7 @@ func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src
 	r, err := fork.Send(in, out, src.m, host, src.trees, func(r fork.Reply) {
 		task = ui.NewTask(p.Name, start)
 		for _, n := range r.Notes {
-			task.Print(func(w io.Writer) { fmt.Fprintln(w, ui.Dim(host+": "+n)) })
+			task.Print(func(w io.Writer) { fmt.Fprintln(w, forkNote(host, n)) })
 		}
 		if len(src.m.Parts) > 0 {
 			task.Phase("sending")
@@ -208,33 +210,38 @@ func forkSend(ctx context.Context, host, vmchamp string, p *project.Project, src
 	return r, nil
 }
 
-// forkStopped refuses p's machine m (ownVM's, err its error) if it
-// runs: the home and the directory must not change while they go. An
-// engine that does not answer runs no container of p: a warning on w.
+// forkNote is a note n from the target on host, as printed: cleaned of
+// escapes and control characters, which the target could send.
+func forkNote(host, n string) string {
+	return ui.Dim(host + ": " + ui.Clean(n))
+}
+
+// forkStopped refuses a running machine m: the home and directory must not
+// change while they are sent. An engine that does not answer runs no
+// container of p, so that is only a warning.
 func forkStopped(w io.Writer, p *project.Project, m *engine.Machine, err error) error {
 	var taken *takenError
 	if err != nil && !errors.As(err, &taken) {
 		ui.Warn(w, "cannot tell whether %s runs (%v): stop it first if it does", p.Name, err)
 	}
 	if m != nil && m.Running() {
-		return fmt.Errorf("%s is running, its home would change while it goes: %s", p.Name, ui.Cyan("vmchamp stop "+shellWord(p.Name)))
+		return fmt.Errorf("%s is running, its home would change while it goes: %s", p.Name, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
 	}
 	return nil
 }
 
-// forkError is what fork says of Send's error err, ssh's exit werr.
+// forkError turns Send's err (and ssh's exit werr) into fork's message.
 func forkError(err, werr error, host, vmchamp string) error {
 	var re *fork.RemoteError
 	switch {
-	case errors.As(err, &re) && re.Fix != "":
-		return fmt.Errorf("%s: %s", re.Msg, re.Fix+" · on "+host)
+	case errors.As(err, &re) && re.Fix != "": // the target's text: no escapes
+		return fmt.Errorf("%s: %s", ui.Clean(re.Msg), ui.Clean(re.Fix)+" · on "+host)
 	case errors.As(err, &re):
-		return errors.New(re.Msg)
+		return errors.New(ui.Clean(re.Msg))
 	case errors.Is(err, fork.ErrNoReceiver):
 		why := "the connection failed"
 		var xe *exec.ExitError
 		if errors.As(werr, &xe) && xe.ExitCode() == 127 {
-			// forkReach may offer this vmchamp.
 			return &forkMissingError{fmt.Sprintf("%s did not answer as vmchamp (no %s there); install or upgrade vmchamp there, or name it with --vmchamp", host, vmchamp)}
 		} else if errors.As(werr, &xe) && xe.ExitCode() == 2 {
 			return fmt.Errorf("%s did not answer as vmchamp (its vmchamp does not know fork (older)); install or upgrade vmchamp there, or name it with --vmchamp: %s", host, forkUpgrade(host, vmchamp))
@@ -244,8 +251,8 @@ func forkError(err, werr error, host, vmchamp string) error {
 	return err
 }
 
-// forkSrc is what fork sends of a project: the manifest, the trees of
-// its parts, and what the question shows.
+// forkSrc is what fork sends: the manifest, the parts' trees, and what the
+// question shows.
 type forkSrc struct {
 	m        *fork.Manifest
 	trees    map[string]string // part → its dir here
@@ -256,7 +263,6 @@ type forkSrc struct {
 	features []string
 }
 
-// bytes is what the parts hold together.
 func (f *forkSrc) bytes() int64 {
 	var n int64
 	for _, pt := range f.m.Parts {
@@ -265,11 +271,10 @@ func (f *forkSrc) bytes() int64 {
 	return n
 }
 
-// forkSource collects what fork sends of p to the directory dirRaw
-// (as written after host:): its settings, rules, the global groups and
-// own features they use, and the parts (its home, its directory unless
-// noDir). Files it cannot read in a part are refused here, with the
-// fix.
+// forkSource collects what fork sends to dirRaw (as written after host:):
+// settings, rules, the global groups and own features they use, and the
+// parts (home, and directory unless noDir). Unreadable files are refused
+// here, with the fix.
 func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error) {
 	sp, err := p.SettingsFile()
 	if err != nil {
@@ -355,7 +360,7 @@ func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error)
 	return f, nil
 }
 
-// show prints what goes, for the question: to is where (host:DIR).
+// show prints what is sent, for the question; to is host:DIR.
 func (f *forkSrc) show(w io.Writer, to string) {
 	fmt.Fprintf(w, "%s to %s\n", ui.Bold(f.m.Name), to)
 	var kv ui.KVList
@@ -398,9 +403,9 @@ func (f *forkSrc) show(w io.Writer, to string) {
 	}
 }
 
-// forkReceive is vmchamp internal fork-receive: the target's end, stdin
-// and stdout the stream. Its errors go back in the stream (the source
-// prints them): not again on stderr.
+// forkReceive is "vmchamp internal fork-receive", the receiving end on
+// stdin/stdout. Errors go back in the stream for the source to print, not
+// to stderr.
 func forkReceive(ctx context.Context, args []string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -421,10 +426,8 @@ func forkReceive(ctx context.Context, args []string) error {
 	return nil
 }
 
-// forkPlace is where m goes on this host, whose user's home is home;
-// machines lists the machines here. Its messages name this host
-// fork.TargetMark, which the source says as the user named it (not
-// this host's own name).
+// forkPlace is where m goes on this host. Messages name this host
+// fork.TargetMark, which the source replaces with the name the user gave.
 func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine, error)) (*fork.Place, error) {
 	host := fork.TargetMark
 	if !project.ValidName(m.Name) {
@@ -445,8 +448,8 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 	if err != nil {
 		return nil, &fork.RemoteError{Msg: fmt.Sprintf("the settings do not fit %s (%v)", host, err)}
 	}
-	// The engine's socket is the source host's: start records this
-	// one's. The name stays, whatever the directory is called here.
+	// The engine socket is the source host's; start records this one's.
+	// The name stays, whatever the directory is called here.
 	s.Engine, s.EngineHost, s.Name = "", "", m.Name
 	pl := &fork.Place{Host: host, Dir: p.Dir, Settings: string(s.Format(settingsWhere(p)))}
 	for _, f := range []struct {
@@ -480,7 +483,7 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 	}
 	slices.Sort(pl.There)
 	if m.User != "" && m.User != p.User {
-		pl.Notes = append(pl.Notes, fmt.Sprintf("the machine user here is %s, not %s: the home is mounted at /home/%s, paths in it that name /home/%s stay as they are. vmchamp self config user %s makes %s the user of every machine here: the first start of %s builds its machine so, and the next start of each other machine asks to replace it",
+		pl.Notes = append(pl.Notes, fmt.Sprintf("the machine user here is %s, not %s: the home is mounted at /home/%s, paths in it that name /home/%s stay as they are. vmchamp self config user=%s makes %s the user of every machine here: the first start of %s builds its machine so, and the next start of each other machine asks to replace it",
 			p.User, m.User, p.User, m.User, m.User, m.User, m.Name))
 	}
 	pl.RulesErrors = func(rules string, add []egress.Group, features map[string]string) []error {
@@ -489,10 +492,9 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 	return pl, nil
 }
 
-// forkRulesErrors are the errors of rules as netd here would read them
-// for a machine of s: with vmchamp's groups, the global groups file's
-// and add, every feature's (the user's in featuresDir and those of
-// features, the ones fork adds).
+// forkRulesErrors are the errors netd here would find in rules for a
+// machine of s, with vmchamp's groups, the global groups file, add, and
+// every feature's groups (the user's in featuresDir and features).
 func forkRulesErrors(rules string, s *settings.Settings, groupsFile, featuresDir string, add []egress.Group, features map[string]string) []error {
 	global, _, _ := egress.LoadGroupsFile(groupsFile, egress.OriginGlobal)
 	global = append(global, add...)

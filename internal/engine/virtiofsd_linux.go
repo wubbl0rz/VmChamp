@@ -26,8 +26,7 @@ func usernsRestricted() bool {
 	return err == nil && strings.TrimSpace(string(b)) == "1"
 }
 
-// appArmorProfilesDir lists the loaded profiles, a dir per profile with
-// its name in the file "name"; a var for tests.
+// appArmorProfilesDir has a dir per loaded profile, its name in "name"; a var for tests.
 var appArmorProfilesDir = "/sys/kernel/security/apparmor/policy/profiles"
 
 // appArmorProfileLoaded tells whether AppArmor has AppArmorProfileName
@@ -54,18 +53,28 @@ func appArmorProfileLoaded() (loaded, ok bool) {
 // probeWait bounds probeVirtiofsd.
 const probeWait = 5 * time.Second
 
-// probeOnce runs the probe once per vmchamp run and binary.
-var probeOnce sync.Map // bin -> func() error
+// probeResults are the probes' results of this run, by binary.
+var (
+	probeMu      sync.Mutex
+	probeResults = map[string]error{}
+)
 
-// probeVirtiofsd starts bin, a virtiofsd, with its namespace sandbox on
-// its own dir, read-only, for a moment: nil once it has entered the
-// sandbox (a child of it has that dir for its root, as sandboxRootIs
-// checks), else why not (what it said before it ended). It writes
-// nothing: the listening socket is an unnamed one (Linux binds it in
-// the abstract namespace), handed over by --fd.
+// probeVirtiofsd briefly runs virtiofsd bin with --sandbox=namespace,
+// read-only on its own dir: nil once a child has that dir as its root
+// (sandboxRootIs), else what it said before it ended. It writes nothing:
+// the socket is an abstract one handed over by --fd. Cached per run and
+// binary, except a probe that ctx cut short.
 func probeVirtiofsd(ctx context.Context, bin string) error {
-	f, _ := probeOnce.LoadOrStore(bin, sync.OnceValue(func() error { return probeVirtiofsdNow(ctx, bin) }))
-	return f.(func() error)()
+	probeMu.Lock()
+	defer probeMu.Unlock()
+	if err, ok := probeResults[bin]; ok {
+		return err
+	}
+	err := probeVirtiofsdNow(ctx, bin)
+	if ctx.Err() == nil {
+		probeResults[bin] = err
+	}
+	return err
 }
 
 func probeVirtiofsdNow(ctx context.Context, bin string) error {
@@ -104,10 +113,16 @@ func probeVirtiofsdNow(ctx context.Context, bin string) error {
 	for _, c := range procChildren(pid) {
 		unix.Kill(c, unix.SIGKILL)
 	}
+	// Then its whole session (Setsid: pgid = pid), children forked since.
+	unix.Kill(-pid, unix.SIGKILL)
 	cmd.Process.Kill()
 	<-exited
 	if err == nil {
 		return nil
+	}
+	// Cut short: say so, not what it managed to say meanwhile.
+	if ctx.Err() != nil {
+		return fmt.Errorf("its sandbox: %w", ctx.Err())
 	}
 	if s := lastLine(out.String()); s != "" {
 		return errors.New(s)
@@ -115,8 +130,7 @@ func probeVirtiofsdNow(ctx context.Context, bin string) error {
 	return fmt.Errorf("its sandbox: %w", err)
 }
 
-// lastLine is the last line of s that says something, without
-// virtiofsd's log prefix ("[time ERROR virtiofsd] ").
+// lastLine is s's last line without virtiofsd's "[time ERROR virtiofsd] " prefix.
 func lastLine(s string) string {
 	ls := strings.Split(strings.TrimSpace(s), "\n")
 	l := strings.TrimSpace(ls[len(ls)-1])
@@ -132,8 +146,7 @@ func lastLine(s string) string {
 // HasLandlock tells whether this kernel has Landlock on.
 func HasLandlock() bool { return LandlockABI() > 0 }
 
-// LandlockABI is the Landlock ABI this kernel has, 0 for none (not
-// built in, or not in lsm=).
+// LandlockABI is the kernel's Landlock ABI, 0 if not built in or not in lsm=.
 func LandlockABI() int {
 	abi, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
 	if e != 0 {

@@ -21,7 +21,8 @@ import (
 //   - cur: the current project, no machine
 //   - lost: no machine, no settings: directory unknown
 //
-// and an ssh config of nothing.
+// and an ssh config of nothing. Each project also has a <key>.image,
+// which is not vmchamp's and so no leftover.
 func leftoverFixture(t *testing.T) (leftoverInput, map[string]*project.Project) {
 	t.Helper()
 	h := t.TempDir()
@@ -42,8 +43,8 @@ func leftoverFixture(t *testing.T) (leftoverInput, map[string]*project.Project) 
 		k := p.Key()
 		if name != "lost" {
 			s := &settings.Settings{CPUs: 2, MemMiB: 2048}
-			writeSized(t, filepath.Join(in.settings, k+".conf"), 0)
-			os.WriteFile(filepath.Join(in.settings, k+".conf"), s.Format(dir), 0o644)
+			writeSized(t, filepath.Join(in.settings, k+".toml"), 0)
+			os.WriteFile(filepath.Join(in.settings, k+".toml"), s.Format(dir), 0o644)
 		}
 		writeSized(t, filepath.Join(in.cache, k+".build.log"), 10)
 		writeSized(t, filepath.Join(in.cache, k+".image"), 10)
@@ -77,16 +78,19 @@ func TestLeftovers(t *testing.T) {
 	if gone.Status != Warn || !strings.Contains(gone.Detail, "project gone ("+ps["gone"].Dir+")") {
 		t.Errorf("gone: %+v", gone)
 	}
-	for _, want := range []string{"home", "settings", "build log", "image record", "ssh config"} {
+	for _, want := range []string{"home", "settings", "build log", "ssh config"} {
 		if !strings.Contains(gone.Detail, want) {
 			t.Errorf("gone: no %s in %q", want, gone.Detail)
 		}
+	}
+	if strings.Contains(gone.Detail, "image") || strings.Contains(gone.Hint, ".image") {
+		t.Errorf("gone: a .image taken: %+v", gone)
 	}
 	k := ps["gone"].Key()
 	home := filepath.Join(in.homes, k)
 	for _, want := range []string{
 		"chmod -R u+w " + home + " && rm -rf " + home,
-		filepath.Join(in.settings, k+".conf"),
+		filepath.Join(in.settings, k+".toml"),
 		filepath.Join(in.cache, k+".build.log"),
 		filepath.Join(in.ssh, "gone.conf"),
 	} {
@@ -108,18 +112,24 @@ func TestLeftovers(t *testing.T) {
 	}
 
 	// What rm --leftovers deletes: all of gone and of lost.
-	if len(gone.Paths) != 5 || !slices.Contains(gone.Paths, home) || !slices.Contains(gone.Paths, filepath.Join(in.ssh, "gone.conf")) {
+	if len(gone.Paths) != 4 || !slices.Contains(gone.Paths, home) || !slices.Contains(gone.Paths, filepath.Join(in.ssh, "gone.conf")) {
 		t.Errorf("gone paths %q", gone.Paths)
 	}
-	if len(lost.Paths) != 4 || !slices.Contains(lost.Paths, filepath.Join(in.ssh, "lost.conf")) {
+	if len(lost.Paths) != 3 || !slices.Contains(lost.Paths, filepath.Join(in.ssh, "lost.conf")) {
 		t.Errorf("lost paths %q", lost.Paths)
 	}
-	// Gone projects for rm --leftovers, the ssh config for self repair.
+	// Gone projects for move --relink (gone has its settings) and rm
+	// --leftovers, the ssh config for self repair.
 	sum := leftoverItems(items)
-	if len(sum) != 2 || sum[0].Status != Warn || !strings.HasPrefix(sum[0].Hint, "vmchamp rm --leftovers") ||
+	if len(sum) != 2 || sum[0].Status != Warn || sum[0].Hint != "vmchamp move --relink · takes one over in the current directory; vmchamp rm --leftovers removes them" ||
 		sum[0].Detail != "2 gone projects (gone, lost)" ||
 		sum[1].Status != Info || !strings.HasPrefix(sum[1].Hint, "vmchamp self repair") || sum[1].Detail != "1 ssh config" {
 		t.Errorf("summed up: %+v", sum)
+	}
+	// Only lost (no settings: nothing names its directory): rm
+	// --leftovers alone.
+	if sum := leftoverItems([]Leftover{lost}); len(sum) != 1 || !strings.HasPrefix(sum[0].Hint, "vmchamp rm --leftovers · ") {
+		t.Errorf("lost summed up: %+v", sum)
 	}
 }
 
@@ -130,7 +140,7 @@ func TestLeftovers(t *testing.T) {
 func TestLeftoversAll(t *testing.T) {
 	in, ps := leftoverFixture(t)
 	s := project.Scratch("tmp")
-	writeSized(t, filepath.Join(in.settings, s.Key()+".conf"), 10)
+	writeSized(t, filepath.Join(in.settings, s.Key()+".toml"), 10)
 	writeSized(t, filepath.Join(in.settings, s.Key()+".sh"), 10)
 	writeSized(t, filepath.Join(in.settings, s.Key()+".rules"), 10)
 	idleScript := filepath.Join(in.settings, ps["idle"].Key()+".sh")
@@ -152,7 +162,7 @@ func TestLeftoversAll(t *testing.T) {
 		t.Errorf("scratch: %+v", l)
 	}
 	if l := got["idle"]; l.Kind != "idle project" || slices.Contains(l.Paths, idleScript) || !slices.Contains(l.Paths, idleAllow) ||
-		!slices.Contains(l.Paths, filepath.Join(in.settings, ps["idle"].Key()+".conf")) || !slices.Contains(l.Paths, filepath.Join(in.ssh, "idle.conf")) {
+		!slices.Contains(l.Paths, filepath.Join(in.settings, ps["idle"].Key()+".toml")) || !slices.Contains(l.Paths, filepath.Join(in.ssh, "idle.conf")) {
 		t.Errorf("idle: %+v", l)
 	}
 	if _, ok := got["live"]; ok {
@@ -206,11 +216,11 @@ func TestLeftoversNone(t *testing.T) {
 func TestSettingsDir(t *testing.T) {
 	p := &project.Project{Name: "app", Dir: "/src/app"}
 	k := leftoverFiles{key: p.Key(), name: "app"}
-	path := filepath.Join(t.TempDir(), "s.conf")
+	path := filepath.Join(t.TempDir(), "s.toml")
 	for content, want := range map[string]string{
 		string((&settings.Settings{CPUs: 1, MemMiB: 1}).Format(p.Dir)):    "/src/app",
 		string((&settings.Settings{CPUs: 1, MemMiB: 1}).Format("/other")): "", // not k's key
-		"cpus=1\n": "",
+		"cpus = 1\n": "",
 		"# vmchamp setup for relative; change it with: vmchamp setup\n": "",
 	} {
 		os.WriteFile(path, []byte(content), 0o644)

@@ -1,8 +1,7 @@
 package main
 
-// vmchamp internal consoled: the serial console log of one vm machine
-// (engine.RunConsoled). Hidden: not in docs, started per boot before its
-// QEMU.
+// vmchamp internal consoled: logs one vm's serial console
+// (engine.RunConsoled). Hidden; started before QEMU at each boot.
 
 import (
 	"context"
@@ -12,9 +11,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
 
-// runConsoled is `vmchamp internal consoled --run DIR --log FILE`: it writes what
-// the qemu of the runtime dir DIR sends to its console socket to FILE,
-// capped, until that qemu ends.
+// runConsoled is `vmchamp internal consoled --run DIR --log FILE`: it writes
+// the console socket of DIR's qemu to FILE, capped, until that qemu ends.
 func runConsoled(ctx context.Context, args []string) error {
 	fl := newFlags("internal consoled")
 	run := fl.String("run", "", "the machine's runtime dir")

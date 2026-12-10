@@ -160,7 +160,7 @@ func (d DirUse) Missing() bool { return d.u.missing }
 func (d DirUse) Add(e DirUse) DirUse { return DirUse{d.u.add(e.u)} }
 
 // String is the use in one short line: "1.2 GiB", "none" if the root is
-// not there, "> 1.2 GiB (cut short)".
+// not there, "> 1.2 GiB, cut short".
 func (d DirUse) String() string { return d.u.String() }
 
 // diskUsage adds up the disk use of root without following symlinks,

@@ -1,9 +1,8 @@
 package main
 
-// vmchamp internal tap: the tap client of a container in network mode internet
-// (netd.RunTap). Hidden: not in docs, run by the container's `vmchamp
-// netd --container` in the machine, from its read-only boot volume,
-// through the engine's exec.
+// vmchamp internal tap is a container's tap client (netd.RunTap). The
+// host's `vmchamp internal netd --container` runs it inside the container
+// from the read-only boot volume, via the engine's exec.
 
 import (
 	"context"
@@ -12,11 +11,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 )
 
-// runTap is `vmchamp internal tap [--network NET] [--mtu N]`: frames on stdin
-// and stdout; a signal ends it at once (defaultSignals).
+// runTap passes frames on stdin and stdout.
 func runTap(_ context.Context, args []string) error {
-	// Nothing to clean up, and RunTap blocks in reads: the container's
-	// shutdown (SIGTERM) ends it at once.
+	// Nothing to clean up and RunTap blocks in reads, so SIGTERM must end
+	// it at once.
 	defaultSignals()
 	fl := newFlags("internal tap")
 	network := fl.String("network", netd.Default.String(), "netd's network, an IPv4 /24")

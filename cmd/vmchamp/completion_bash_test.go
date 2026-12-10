@@ -28,11 +28,11 @@ var bashFixture = []compCommand{
 	{name: "completion", summary: "print a completion script", args: []string{"bash", "fish", "zsh"}},
 }
 
-// fakeCompExe makes compExe a fake vmchamp (not on PATH, in a dir whose
-// name needs quoting) that prints answers[args] for its arguments: the
-// scripts generated after it call it for internal complete. Given words
-// after machineNames or scratchNames, it leaves out the names among them
-// but the last, as vmchamp does (notGiven).
+// fakeCompExe makes compExe a fake vmchamp, in a dir needing quoting,
+// that prints answers[args]. For -m's value (machineNames, scratchNames)
+// it answers as machineValueCands: the names that start with the last
+// word and were not given with -m; machineNames a path directive for a
+// path-like word or when no name fits.
 func fakeCompExe(t *testing.T, answers map[string]string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "it's built")
@@ -46,11 +46,22 @@ func fakeCompExe(t *testing.T, answers map[string]string) {
 		os.WriteFile(f, []byte(out), 0o644)
 		fake += shq.Quote(args) + ") cat " + shq.Quote(f) + " ;;\n"
 		if args == machineNames || args == scratchNames {
+			dirs := map[bool]string{true: "1"}[args == machineNames]
 			given += shq.Quote(args+" ") + "*) shift " + fmt.Sprint(len(strings.Fields(args))) + `
-	g=; while [ $# -gt 1 ]; do g="$g$1
-"; shift; done
-	G=$g awk -F '\t' 'BEGIN { n = split(ENVIRON["G"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") g[a[i]] } !($1 in g)' ` +
-				shq.Quote(f) + " ;;\n"
+	g= prev= cur= i=0
+	for a; do
+		i=$((i + 1))
+		if [ $i -eq $# ]; then cur=${a#--machine=}
+		elif [ "$prev" = -m ] || [ "$prev" = --machine ]; then g="$g$a
+"
+		fi
+		prev=$a
+	done
+	case $cur in */* | .* | '~'*) [ -n "` + dirs + `" ] && { printf '\tdirs\n'; exit; } ;; esac
+	out=$(G=$g C=$cur awk -F '\t' 'BEGIN { n = split(ENVIRON["G"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") g[a[i]] } !($1 in g) && index($1, ENVIRON["C"]) == 1' ` +
+				shq.Quote(f) + `)
+	if [ -n "$out" ]; then printf '%s\n' "$out"; elif [ -n "` + dirs + `" ]; then printf '\tdirs\n'; fi ;;
+`
 		}
 	}
 	fake += given
@@ -62,8 +73,7 @@ func fakeCompExe(t *testing.T, answers map[string]string) {
 	}
 }
 
-// checkHits fails where got (a shell's candidates for line) lacks want
-// or has not; "" for neither.
+// checkHits fails if got lacks want or contains not ("" skips either).
 func checkHits(t *testing.T, line, got, want, not string) {
 	t.Helper()
 	if want != "" && !strings.Contains(got, want) {
@@ -74,8 +84,6 @@ func checkHits(t *testing.T, line, got, want, not string) {
 	}
 }
 
-// bashScript writes the bash script for cmds to a file and returns its
-// path.
 func bashScript(t *testing.T, cmds []compCommand) string {
 	t.Helper()
 	if _, err := exec.LookPath("bash"); err != nil {
@@ -92,9 +100,7 @@ func bashScript(t *testing.T, cmds []compCommand) string {
 	return path
 }
 
-// bashComplete completes each line (its words split at spaces, the
-// last "" after a space) with the script, in one bash in dir with env
-// added, and returns the COMPREPLY of each.
+// bashComplete runs the script on each line in one bash and returns each COMPREPLY.
 func bashComplete(t *testing.T, script, dir string, env []string, lines ...string) [][]string {
 	t.Helper()
 	cmd := exec.Command("bash", append([]string{"--norc", "--noprofile", "-c", `source "$1" || exit 1
@@ -136,22 +142,9 @@ func TestBashCompletionSyntax(t *testing.T) {
 	}
 }
 
-// The candidates of a line (after vmchamp) for a fixture, with what its
-// fake vmchamp (compExe) answers, in a dir with the dirs proj and app (as
-// a machine is called) and a file:
-//   - plain: commands, options (each once, none after --help or as an
-//     option's value), positionals;
-//   - target: the machine names vmchamp ls gives, directories only for
-//     a word that looks like a path or that no name fits; scratch only
-//     the names; rm several;
-//   - after value: positionals after an option with a value: the value
-//     is no positional;
-//   - values: fixed values of an option (--set <key>), described; the
-//     first positional, also after an option with its value;
-//   - value names: an option's values that vmchamp gives (features new
-//     --from);
-//   - sub names: the second positional after a subcommand (features
-//     edit <name>): the names of subNames, then nothing.
+// Bash candidates per fixture: options once each and none after --help;
+// directories only for path-like words or when no machine name fits; an
+// option's value is not a positional; fixed values are described.
 func TestBashCompletion(t *testing.T) {
 	descs := map[string]string{"user": "the name of the user in every machine", "edit": "open the file in the editor"}
 	fixtures := map[string]struct {
@@ -159,24 +152,19 @@ func TestBashCompletion(t *testing.T) {
 		answers map[string]string
 	}{
 		"plain": {bashFixture, nil},
-		"target": {[]compCommand{
-			{name: "up", flags: []compFlag{{name: "rebuild", boolean: true}}, target: true, names: machineNames},
-			{name: "scratch", names: scratchNames},
-			{name: "rm", target: true, names: machineNames, multi: true},
+		"machine": {[]compCommand{
+			{name: "up", flags: []compFlag{{name: "rebuild", boolean: true}, {name: "machine", machine: machineNames}}},
+			{name: "scratch", flags: []compFlag{{name: "machine", machine: scratchNames}}},
+			{name: "rm", flags: []compFlag{{name: "machine", machine: machineNames, multi: true}}},
 		}, map[string]string{scratchNames: "tmp\n", machineNames: "app\ntmp\n"}},
 		"after value": {[]compCommand{{name: "x", flags: []compFlag{{name: "v"}}, args: []string{"a", "b"}}}, nil},
 		"values": {[]compCommand{{name: "conf", flags: []compFlag{{name: "set", values: []string{"user"}}, {name: "v"}},
 			args: []string{"user", "edit"}, descs: descs}}, nil},
-		"value names": {[]compCommand{{name: "features", flags: []compFlag{{name: "from", valueNames: featureNames}}, args: []string{"new"}}},
-			map[string]string{featureNames: "docker\tDocker\nbuild\tC\n"}},
-		// rm takes several names: one given already is not offered
-		// again, the others are (also one that another starts with).
+		// rm takes several machines: one already given is not offered again.
 		"multi": {[]compCommand{
-			{name: "rm", flags: []compFlag{{name: "yes", boolean: true}}, target: true, names: machineNames, multi: true},
-			{name: "up", target: true, names: machineNames},
+			{name: "rm", flags: []compFlag{{name: "yes", boolean: true}, {name: "machine", machine: machineNames, multi: true}}},
+			{name: "up", flags: []compFlag{{name: "machine", machine: machineNames}}},
 		}, map[string]string{machineNames: "app\ns-1\ns-10\n"}},
-		"sub names": {[]compCommand{{name: "features", flags: []compFlag{{name: "vm", boolean: true}}, args: featuresCommands, subNames: featureNames}},
-			map[string]string{featureNames: "build\nrg\n"}},
 	}
 	described := "user  (the name of the user in every machine) edit  (open the file in the editor)"
 	cases := []struct{ fixture, line, want string }{
@@ -208,28 +196,33 @@ func TestBashCompletion(t *testing.T) {
 		{"plain", "build --engine = podman --", "--fresh --help"},
 		{"plain", "build --fresh --", "--engine --help"},
 		{"plain", "nope --", ""},
-		{"target", "up ", "app tmp"},
-		{"target", "up a", "app"},
-		{"target", "up --rebuild t", "tmp"},
-		{"target", "up p", "proj"},
-		{"target", "up ./", "./app ./proj"},
-		{"target", "scratch ", "tmp"},
-		{"target", "scratch p", ""},
-		{"target", "up proj ", ""},
-		{"target", "up --", "--rebuild --help"},
-		{"target", "rm app ", "tmp"},
-		{"target", "rm tmp ", "app"},
-		{"target", "rm app tmp ", "app proj"}, // no name left: directories
-		{"multi", "rm ", "app s-1 s-10"},
-		{"multi", "rm s", "s-1 s-10"},
-		{"multi", "rm app ", "s-1 s-10"},
-		{"multi", "rm s-10 s", "s-1"},
-		{"multi", "rm s-1 s", "s-10"},
-		{"multi", "rm s-1 --yes s-10 ", "app"},
-		{"multi", "rm app s-1 s-", "s-10"},
-		{"multi", "rm app s-1 --", "--yes --help"},
-		{"multi", "up app ", ""},
-		{"target", "rm app ./p", "./proj"},
+		{"machine", "up ", "--rebuild --machine --help"},
+		{"machine", "up -m ", "app tmp"},
+		{"machine", "up --machine a", "app"},
+		{"machine", "up --rebuild -m t", "tmp"},
+		{"machine", "up -m p", "proj"}, // no name fits: directories
+		{"machine", "up -m ./", "./app ./proj"},
+		{"machine", "up --machine = a", "app"},
+		{"machine", "up -m app ", "--rebuild --help"},
+		{"machine", "up -m app --", "--rebuild --help"},
+		{"machine", "up app", ""}, // a positional is no machine
+		{"machine", "scratch -m ", "tmp"},
+		{"machine", "scratch -m p", ""},
+		{"machine", "scratch -m ./", ""},
+		{"machine", "rm -m app -m ", "tmp"},
+		{"machine", "rm -m tmp -m ", "app"},
+		{"machine", "rm -m app -m tmp -m ", "app proj"}, // no name left: directories
+		{"machine", "rm -m app -m ./p", "./proj"},
+		{"machine", "rm -m app --", "--machine --help"},
+		{"multi", "rm -m ", "app s-1 s-10"},
+		{"multi", "rm -m s", "s-1 s-10"},
+		{"multi", "rm -m app -m ", "s-1 s-10"},
+		{"multi", "rm -m s-10 -m s", "s-1"},
+		{"multi", "rm -m s-1 -m s", "s-10"},
+		{"multi", "rm -m s-1 --yes --machine s-10 -m ", "app"},
+		{"multi", "rm -m app -m s-1 -m s-", "s-10"},
+		{"multi", "rm -m app -m s-1 --", "--yes --machine --help"},
+		{"multi", "up -m app ", "--help"},
 		{"after value", "x --v 1 ", "a b"},
 		{"after value", "x --v = 1 ", "a b"},
 		{"after value", "x a ", ""},
@@ -243,12 +236,6 @@ func TestBashCompletion(t *testing.T) {
 		{"values", "conf --v ", ""},
 		{"values", "conf --v 1 ", described},
 		{"values", "conf --", "--set --v --help"},
-		{"value names", "features new x --from d", "docker"},
-		{"value names", "features new x --from = b", "build"},
-		{"sub names", "features ", "new edit rm test"},
-		{"sub names", "features edit ", "build rg"},
-		{"sub names", "features test --vm r", "rg"},
-		{"sub names", "features test rg ", ""},
 	}
 	dir := t.TempDir()
 	os.Mkdir(filepath.Join(dir, "proj"), 0o755)
@@ -276,8 +263,8 @@ func TestBashCompletion(t *testing.T) {
 	}
 }
 
-// allDirs reports whether every name in names is a directory in dir:
-// bash lists those in the order of the file system.
+// allDirs reports whether every name is a directory in dir (bash lists
+// those in file system order).
 func allDirs(dir string, names []string) bool {
 	for _, n := range names {
 		if fi, err := os.Stat(filepath.Join(dir, strings.TrimSuffix(n, "/"))); err != nil || !fi.IsDir() {

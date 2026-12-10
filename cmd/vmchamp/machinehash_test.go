@@ -12,8 +12,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// A machine from the base gets its hash, the image and its ref, and
-// which vmchamp made it (madeByLabels).
+// A machine from the base is labelled with hash, image, ref and maker
+// (madeByLabels).
 func TestBaseSourceLabels(t *testing.T) {
 	const ref, eng = "vmchamp-base:abc", "docker:7e1c"
 	base := &baseSource{base: engine.Base{ID: "img1", Built: "b"}, engine: eng}
@@ -24,9 +24,8 @@ func TestBaseSourceLabels(t *testing.T) {
 	}
 }
 
-// A new vmchamp whose base differs, of the same plan.MachineRev, keeps
-// the machine: its hash is the same, and the record of its own ref going
-// (the new base replaced it) is no newer image.
+// A new vmchamp with a different base but the same plan.MachineRev keeps
+// the machine; its ref's record going away is not a newer image.
 func TestNewBuildKeepsMachine(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := &project.Project{Name: "app", Dir: "/src/app", User: "dev", UID: 1000, GID: 1000}
@@ -42,23 +41,21 @@ func TestNewBuildKeepsMachine(t *testing.T) {
 		l[engine.SettingLabel(k)] = v
 	}
 	m := &engine.Machine{Labels: l, Backend: engine.BackendVM}
-	// The new vmchamp builds the base of its own ref, which replaces the
-	// owner's other records.
+	// Building the new ref replaces the owner's other records.
 	if err := engine.SetBase(eng, baseRef(p, s), engine.Base{ID: "img2", Owner: "o"}, true); err != nil {
 		t.Fatal(err)
 	}
 	if why, rs := replaceReasons(m, s, "champ", machineHash(p, s, nil), ""); why != nil || rs.any() {
 		t.Errorf("new build: %q %+v", why, rs)
 	}
-	// Other features do replace it.
+	// Other features do outdate it.
 	other := plan.FeatureSet{{Name: "x", Hash: "h"}}
 	if why, _ := replaceReasons(m, s, "champ", machineHash(p, s, other), ""); len(why) != 1 {
 		t.Errorf("other features: %q", why)
 	}
 }
 
-// Another user name (vmchamp's config) outdates the machine, saying so
-// once: its hash differs too, which is no second reason.
+// A new user name outdates the machine with one reason, not also "hash".
 func TestUserNameOutdates(t *testing.T) {
 	s := &settings.Settings{Backend: engine.BackendContainer, Network: engine.NetInternet}
 	p := &project.Project{Name: "app", Dir: "/src/app", User: "champ", UID: 1000, GID: 1000}
