@@ -138,6 +138,7 @@ when they are out of date.
 | github.com/google/btree | v1.1.3 | Apache-2.0 |
 | github.com/google/go-containerregistry | v0.22.1 | Apache-2.0 |
 | github.com/insomniacslk/dhcp | v0.0.0-20261014062924-c6bb46ad3f3a | BSD-3-Clause |
+| github.com/jezek/xgb | v1.3.1 | BSD-3-Clause |
 | github.com/klauspost/compress | v1.20.5 | Apache-2.0 |
 | github.com/klauspost/pgzip | v1.3.0 | MIT |
 | github.com/lucasb-eyer/go-colorful | v1.3.0 | MIT |
@@ -175,9 +176,11 @@ when they are out of date.
 | go.podman.io/storage | v1.65.1 | Apache-2.0 |
 | golang.org/x/crypto | v0.59.0 | BSD-3-Clause |
 | golang.org/x/exp | v0.0.0-20261201173642-769317750722 | BSD-3-Clause |
+| golang.org/x/image | v0.48.0 | BSD-3-Clause |
 | golang.org/x/net | v0.63.0 | BSD-3-Clause |
 | golang.org/x/sync | v0.25.0 | BSD-3-Clause |
 | golang.org/x/sys | v0.50.0 | BSD-3-Clause |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause |
 | golang.org/x/time | v0.16.0 | BSD-3-Clause |
 | google.golang.org/protobuf | v1.36.12 | BSD-3-Clause |
 | gvisor.dev/gvisor | v0.0.0-20260413194555-9680d69bf798 | Apache-2.0 |

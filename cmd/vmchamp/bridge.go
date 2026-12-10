@@ -171,9 +171,12 @@ func runBridge(ctx context.Context, args []string) error {
 		Clipboard: func() ([]string, bool, error) { return projectClipboard(p, bridge.Clipboard) },
 		Name:      p.Name,
 		Notice:    desk.Notice,
-		NotifyOn:  func() (bool, error) { return projectNotify(p) },
-		BootID:    func(ctx context.Context) (string, error) { return machineBootID(ctx, b, p) },
-		Claim:     forwardClaim(say),
+		Popup: func(label, body string, done func(string)) (string, string) {
+			return desk.Popup(p.Name, label, body, done)
+		},
+		NotifyOn: func() (bool, error) { return projectNotify(p) },
+		BootID:   func(ctx context.Context) (string, error) { return machineBootID(ctx, b, p) },
+		Claim:    forwardClaim(say),
 		OnForwards: func(fwds []bridge.Fwd) {
 			if err := bridge.SetForwards(lockPath, fwds); err != nil {
 				say("recording the forwards: %v", err)

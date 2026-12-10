@@ -40,6 +40,13 @@ section after the version it tags).
   `VMCHAMP_KIND`** (debian ubuntu fedora rhel arch; apt dnf pacman; vm
   container) besides `VMCHAMP_USER`, `ID` and `VERSION_ID`. Features'
   layers are built anew once.
+- **`vmchamp-notify --popup TEXT`** (experimental) shows the text in
+  vmchamp's own window with an OK button: on the X display of your ssh
+  login to the host used last, else of `vmchamp start`, also through
+  several ssh hops with trusted X11 forwarding (`ssh -Y`); `ssh -X` hides
+  what it draws with, and the bridge log says to use `-Y`. If no window
+  shows, the text goes out as a notice; one window per machine at a
+  time. Machines are replaced once (the new option).
 - **`vmchamp mounts add DIR`** gives the project's machine more host
   directories, such as a dotfiles repo or a directory of skills, beside
   `/work` and its home; `--global` gives them to every machine (`mounts`
@@ -281,6 +288,24 @@ section after the version it tags).
 
 ### Internal
 
+- vmchamp's own question window, `vmchamp internal popup` (the bridge
+  runs it for `vmchamp-notify --popup`): a machine's text with up to 4
+  buttons in an X11 window, and if asked a text field, also a hidden one
+  (dots; the typed glyphs never go to the display), for a later
+  `vmchamp-secret`; nothing asks for one yet. The field selects with
+  Shift and the keys, the mouse (drag, double click) and Ctrl+A; Ctrl+C,
+  X and V use the clipboard (a hidden field gives nothing to it). Over
+  the field the pointer is the text cursor of the cursor theme (found
+  as libXcursor does, in Go), else an own I-beam in the colours of the
+  cursor shown at the start. Untrusted forwarding (`ssh -X`) hides
+  RENDER, and the popup says to use `-Y`. Pure Go (xgb, XRender, the Go
+  fonts embedded), no C libraries: the glyphs go to the display once, so
+  a hover or a key costs a few hundred bytes, not a picture of the
+  window. Request as JSON on stdin,
+  answer as JSON on stdout; the frame ("Question from machine NAME", the
+  title) is the host's, the machine's text is shown as a quote, plain,
+  with runes the font lacks as "?". Tests on an X display
+  (`VMCHAMP_POPUP_TEST_DISPLAY`, such as an Xvfb) with byte budgets.
 - Fuzz tests of what the machine or the outside sends: the bridge's
   requests, notices and copies, the terminal filter for a machine's
   output, settings and config files, feature files, fork streams, the

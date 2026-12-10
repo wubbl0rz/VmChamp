@@ -16,6 +16,11 @@ func (d *Desktop) Notice(title, body string) (way, why string) {
 	return NoticeNone, "notices need a Linux host so far"
 }
 
+// Popup shows nothing here.
+func (d *Desktop) Popup(machine, label, body string, done func(result string)) (way, why string) {
+	return NoticeNone, "the popup needs a Linux host so far"
+}
+
 // BusAddress is none here.
 func (d *Desktop) BusAddress() string { return "" }
 

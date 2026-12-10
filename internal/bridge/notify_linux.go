@@ -27,6 +27,9 @@ type Desktop struct {
 	mu   sync.Mutex
 	last uint32 // the D-Bus id of the notice shown last, 0: none
 
+	popMu   sync.Mutex
+	popOpen bool // a Popup's window is open
+
 	// What the tests change.
 	getenv  func(string) string
 	connect func(ctx context.Context, addr string) (noticeBus, error)
@@ -34,6 +37,9 @@ type Desktop struct {
 	pts     string // /dev/pts
 	runUser string // /run/user
 	uid     int
+	// popupCmd, if set, is the popup's argv (else vmchamp internal
+	// popup).
+	popupCmd func() []string
 }
 
 // NewDesktop is the Desktop of the user vmchamp runs as, in the
@@ -217,10 +223,17 @@ func (d *Desktop) onPty(title, body string) (pty, why string) {
 // pty (a /dev/pts/N of the user's) with the newest access time, which
 // input sets (what w shows as IDLE). "" and why if none.
 func (d *Desktop) loginPty() (path string, dev uint64, why string) {
+	path, dev, _, why = d.loginSession()
+	return path, dev, why
+}
+
+// loginSession is loginPty with the pid of the session's leader (the
+// login shell).
+func (d *Desktop) loginSession() (path string, dev uint64, leader string, why string) {
 	const none = "no ssh login terminal of yours on the host"
 	ents, err := os.ReadDir(d.proc)
 	if err != nil {
-		return "", 0, none + ": " + oneLine(err)
+		return "", 0, "", none + ": " + oneLine(err)
 	}
 	var best time.Time
 	for _, e := range ents {
@@ -268,13 +281,13 @@ func (d *Desktop) loginPty() (path string, dev uint64, why string) {
 			continue
 		}
 		if at := time.Unix(pt.Atim.Unix()); path == "" || at.After(best) {
-			path, dev, best = p, rdev, at
+			path, dev, leader, best = p, rdev, pid, at
 		}
 	}
 	if path == "" {
-		return "", 0, none
+		return "", 0, "", none
 	}
-	return path, dev, ""
+	return path, dev, leader, ""
 }
 
 // isPty tells whether st is the pty rdev, a character device of the

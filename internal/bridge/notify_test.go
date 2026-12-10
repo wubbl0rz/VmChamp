@@ -42,8 +42,26 @@ func TestParseNotify(t *testing.T) {
 			t.Errorf("%.60q: taken as %+v", line, req)
 		}
 	}
+	// popup after the id asks for the host's window; nothing else may
+	// follow.
+	if req, err := Parse(Prefix + "notify " + b64("x") + " - 7 popup"); err != nil || !req.Popup || req.ID != "7" || req.Text != "x" {
+		t.Errorf("popup: %+v %v", req, err)
+	}
+	if req, _ := Parse(Prefix + "notify " + b64("x") + " - 7"); req.Popup {
+		t.Error("popup without asking")
+	}
+	for _, line := range []string{
+		"notify " + b64("x") + " - 7 popupx",
+		"notify " + b64("x") + " - 7 popup x",
+		"notify " + b64("x") + " - popup",
+		"notify " + b64("x") + " - 7 Popup",
+	} {
+		if req, err := Parse(Prefix + line); err == nil {
+			t.Errorf("%q: taken as %+v", line, req)
+		}
+	}
 	// The longest request fits a line.
-	if n := len(Prefix + "notify " + b64(strings.Repeat("y", MaxNotifyIn)) + " " + b64(strings.Repeat("l", MaxLabelIn)) + " 1234567890\n"); n > MaxLine {
+	if n := len(Prefix + "notify " + b64(strings.Repeat("y", MaxNotifyIn)) + " " + b64(strings.Repeat("l", MaxLabelIn)) + " 1234567890 popup\n"); n > MaxLine {
 		t.Errorf("the longest notify request is %d bytes, more than MaxLine", n)
 	}
 }
@@ -190,5 +208,79 @@ func TestRunNotify(t *testing.T) {
 	onErr = nil
 	if got := run(false, "notify "+b64("x")+" - 1"); len(got) != 1 || got[0] != "1 ok none" {
 		t.Errorf("no Notice: %q", got)
+	}
+}
+
+// A notify request with popup: the host's window if it shows (no notice
+// then), else a notice; the setting and the rate as for a notice; what
+// the user did goes to the log.
+func TestRunNotifyPopup(t *testing.T) {
+	exe, out := helper(t)
+	type call struct{ label, body string }
+	var mu sync.Mutex
+	var pops []call
+	notices := 0
+	popWay := NoticePopup
+	on := true
+	var log syncBuf
+	run := func(popup bool, reqs ...string) []string {
+		t.Helper()
+		t.Setenv("BRIDGE_REQS", strings.Join(reqs, "\n"))
+		c := Config{
+			SSH: []string{exe, "forwarding"}, Alias: "m", Name: "proj", Editor: zedAt(exe),
+			NotifyOn: func() (bool, error) { return on, nil },
+			Running:  func() (bool, error) { return false, nil }, Log: &log, Now: rateClock(),
+			Notice: func(title, body string) (string, string) {
+				mu.Lock()
+				defer mu.Unlock()
+				notices++
+				return NoticeDBus, ""
+			},
+		}
+		if popup {
+			c.Popup = func(label, body string, done func(string)) (string, string) {
+				mu.Lock()
+				defer mu.Unlock()
+				pops = append(pops, call{label, body})
+				if popWay != NoticePopup {
+					return NoticeNone, "no X display"
+				}
+				done("the user pressed ok")
+				return NoticePopup, ""
+			}
+		}
+		if err := Run(context.Background(), c); err != nil {
+			t.Fatal(err)
+		}
+		return answersOf(t, out)
+	}
+	got := run(true, "notify "+b64("build \x1b[1mdone")+" "+b64("ci")+" 1 popup", "notify "+b64("plain")+" - 2")
+	if strings.Join(got, "|") != "1 ok popup|2 ok dbus" {
+		t.Errorf("answers %q", got)
+	}
+	if len(pops) != 1 || pops[0] != (call{"ci", "build [1mdone"}) || notices != 1 {
+		t.Errorf("popups %q, %d notices", pops, notices)
+	}
+	if !strings.Contains(log.String(), "notify request 1: the popup ended: the user pressed ok") {
+		t.Errorf("log:\n%s", log.String())
+	}
+
+	// No window: a notice, and the log says why.
+	pops, notices, popWay = nil, 0, NoticeNone
+	if got := run(true, "notify "+b64("x")+" - 3 popup"); strings.Join(got, "|") != "3 ok dbus" || len(pops) != 1 || notices != 1 {
+		t.Errorf("fallback: %q, %d popups, %d notices", got, len(pops), notices)
+	}
+	if !strings.Contains(log.String(), "notify request 3: no popup (no X display), a notice instead") {
+		t.Errorf("log:\n%s", log.String())
+	}
+	// No popup in this vmchamp: a notice.
+	pops, notices = nil, 0
+	if got := run(false, "notify "+b64("x")+" - 4 popup"); strings.Join(got, "|") != "4 ok dbus" || notices != 1 {
+		t.Errorf("no Popup: %q, %d notices", got, notices)
+	}
+	// Off by the setting: no window either.
+	pops, on = nil, false
+	if got := run(true, "notify "+b64("x")+" - 5 popup"); strings.Join(got, "|") != "5 ok off" || len(pops) != 0 {
+		t.Errorf("off: %q, %d popups", got, len(pops))
 	}
 }
