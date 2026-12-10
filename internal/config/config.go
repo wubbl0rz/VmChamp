@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -31,6 +32,9 @@ type Config struct {
 	// Theme is the colors of the network modes: ui.ThemeAuto (the
 	// terminal's), ui.ThemeDark or ui.ThemeLight (ui.SetTheme).
 	Theme string
+	// Mounts are the extra host dirs of every machine (package mounts),
+	// as the file has them: mounts.ParseList reads it.
+	Mounts string
 }
 
 // The values of virtiofsd_sandbox.
@@ -56,6 +60,9 @@ type Key struct {
 	Validate func(string) error
 	// Values are candidates for the shell completion, if any.
 	Values []string
+	// Kind is the TOML type of the value: a string (the zero Kind) or
+	// a list of strings (tomlkv.List; its text joined by commas).
+	Kind tomlkv.Kind
 	// Consequence is what a change of the value means, in whole
 	// sentences: said after a change, and on the help page. "" for
 	// nothing.
@@ -110,6 +117,19 @@ var Keys = []Key{
 		Consequence: "vmchamp's output takes the new colors at once, a machine's prompt and login greeting at its next start.",
 		get:         func(c *Config) string { return c.Theme },
 		set:         func(c *Config, v string) { c.Theme = v },
+	},
+	{
+		Name:        "mounts",
+		Description: "host dirs every machine gets, read-only unless :rw (vmchamp mounts add --global)",
+		Default:     "",
+		Kind:        tomlkv.List,
+		Validate: func(v string) error {
+			_, err := mounts.ParseList(v)
+			return err
+		},
+		Consequence: "A vm machine takes the new mounts at its next start, a container machine is replaced then (its home and /work stay).",
+		get:         func(c *Config) string { return c.Mounts },
+		set:         func(c *Config, v string) { c.Mounts = v },
 	},
 }
 
@@ -182,7 +202,7 @@ func Parse(b []byte) (*Config, error) {
 		key, err := Lookup(k)
 		if err == nil {
 			var v string
-			if v, err = tomlkv.Text(tomlkv.String, m[k]); err == nil {
+			if v, err = tomlkv.Text(key.Kind, m[k]); err == nil {
 				err = key.Validate(v)
 				key.set(c, v)
 			}

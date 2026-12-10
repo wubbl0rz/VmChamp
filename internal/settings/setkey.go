@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
@@ -40,6 +41,7 @@ var keyHelp = map[string]string{
 	"balloon":   "the VM gives the memory it frees back to the host",
 	"network":   "what the machine reaches: all, internet, filtered or closed",
 	"features":  "what is installed into the machine, by commas",
+	"mounts":    "host dirs the machine gets, read-only unless :rw, by commas (vmchamp mounts add)",
 	"ssh_agent": "ssh forwards your agent into the machine",
 	"clone":     "/work is a git repo of the machine's own",
 	"sudo":      "the machine's user has sudo",
@@ -106,6 +108,12 @@ func (s *Settings) set(h Host, key, v string) error {
 		s.Network = n
 	case "features":
 		return s.setFeatures(h, v)
+	case "mounts":
+		es, err := mounts.ParseList(v)
+		if err != nil {
+			return err
+		}
+		s.Mounts = mounts.FormatList(es)
 	case "clipboard":
 		c, err := ParseClipboard(strings.ToLower(strings.TrimSpace(v)))
 		if err != nil {

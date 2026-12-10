@@ -22,6 +22,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
@@ -78,6 +79,16 @@ type Settings struct {
 	// shared by projects with the same base and features. Changing them is a
 	// new machine.
 	Features string
+	// Mounts are the project's extra host dirs (package mounts), beside
+	// vmchamp's config's for every machine: mounts.FormatList's form
+	// ("" none; MountEntries).
+	Mounts string
+	// MountsKey, once start or setup resolved the mounts (global and
+	// the project's) for this host (MountsResolved), is their
+	// mounts.Key: VM has it then, so another one is a change of the
+	// machine. Not resolved, VM leaves it out.
+	MountsKey      string
+	MountsResolved bool
 
 	// Distro is the plan.Distro Name the machine runs; "" is plan.Distros[0].
 	Distro string
@@ -138,6 +149,9 @@ func (s *Settings) VM() map[string]string {
 		"clone":    strconv.FormatBool(s.Clone),
 		"persist":  "true", // the home is always on the host
 		"sudo":     strconv.FormatBool(!s.NoSudo),
+	}
+	if s.MountsResolved {
+		vm["mounts"] = s.MountsKey
 	}
 	for _, k := range s.Sizes() {
 		vm[k] = s.sizeValue(k)
@@ -204,6 +218,9 @@ func (s *Settings) Format(dir string) []byte {
 		}
 		if kv[0] == "sudo" && !s.NoSudo {
 			continue // the same
+		}
+		if kv[0] == "mounts" && kv[1] == "" {
+			continue // none
 		}
 		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify {
 			continue // the same
@@ -283,7 +300,7 @@ var keyKinds = map[string]tomlkv.Kind{
 	"engine": tomlkv.String, "engine_host": tomlkv.String,
 	"cpus": tomlkv.Int, "memory": tomlkv.Int, "disk": tomlkv.Int,
 	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
-	"features": tomlkv.List, "ssh_agent": tomlkv.Bool, "clone": tomlkv.Bool,
+	"features": tomlkv.List, "mounts": tomlkv.List, "ssh_agent": tomlkv.Bool, "clone": tomlkv.Bool,
 	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String, "notify": tomlkv.String,
 	"git_name": tomlkv.String, "git_email": tomlkv.String,
 }
@@ -302,6 +319,7 @@ func (s *Settings) pairs() [][2]string {
 		{"balloon", strconv.FormatBool(s.Balloon)},
 		{"network", s.Network},
 		{"features", s.Features},
+		{"mounts", s.Mounts},
 		{"ssh_agent", strconv.FormatBool(s.SSHAgent)},
 		{"clone", strconv.FormatBool(s.Clone)},
 		{"clone_id", s.CloneID},
@@ -478,6 +496,10 @@ func (s *Settings) setText(k, v string) (err error) {
 		var fs []string
 		fs, err = ParseFeatures(v)
 		s.Features = strings.Join(fs, ",")
+	case "mounts":
+		var es []mounts.Entry
+		es, err = mounts.ParseList(v)
+		s.Mounts = mounts.FormatList(es)
 	case "clone":
 		s.Clone, err = parseBool(v)
 	case "clone_id":
@@ -660,6 +682,12 @@ func (s *Settings) Machine() guest.Machine {
 func MachineOf(backend, distro string) guest.Machine {
 	c := engine.CapsOf(backend)
 	return guest.Machine{Kind: c.Kind.String(), Distro: distro, CanKVM: c.Sizes.Has(engine.SizeNested)}
+}
+
+// MountEntries are s.Mounts' entries (checked by Parse).
+func (s *Settings) MountEntries() []mounts.Entry {
+	es, _ := mounts.ParseList(s.Mounts)
+	return es
 }
 
 // ParseFeatures reads a features= value: names by commas (or spaces),

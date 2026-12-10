@@ -42,7 +42,7 @@ func TestNewVMState(t *testing.T) {
 	if s.User != "max" || s.Base != "abc" || s.CPUs != 4 || s.MemMiB != 4096 || s.DiskGiB != 30 || s.Network != NetInternet {
 		t.Errorf("state %+v", s)
 	}
-	if want := []vmMount{{"/src/web", "/work"}, {"/h/web", "/home/max"}}; !reflect.DeepEqual(s.Mounts, want) {
+	if want := []vmMount{{Host: "/src/web", Guest: "/work"}, {Host: "/h/web", Guest: "/home/max"}}; !reflect.DeepEqual(s.Mounts, want) {
 		t.Errorf("mounts %v", s.Mounts)
 	}
 	for k, v := range map[string]string{ProjectLabel: "/src/web", SettingLabel("cpus"): "4", SettingLabel("memory"): "4096",

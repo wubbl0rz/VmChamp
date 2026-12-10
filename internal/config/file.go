@@ -4,6 +4,7 @@ package config
 // the user's file (comments, order, blank lines, line ends) as it is.
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"os"
@@ -22,7 +23,11 @@ func Origin(b []byte, key string) int { return tomlkv.Line(b, key) }
 // key = "value" is added as the last line. It checks neither key nor
 // value.
 func Set(b []byte, key, value string) []byte {
-	return tomlkv.Set(b, key, tomlkv.Quote(value))
+	kind := tomlkv.String
+	if k, err := Lookup(key); err == nil {
+		kind = k.Kind
+	}
+	return tomlkv.Set(b, key, tomlkv.Format(kind, value))
 }
 
 // Unset returns the file b without the line that sets key, the rest as
@@ -37,7 +42,7 @@ func Template() []byte {
 	b.WriteString("# Each line is key = \"value\". # starts a comment.\n")
 	b.WriteString("# A key left out has its default. vmchamp self config lists the keys.\n")
 	for _, k := range Keys {
-		fmt.Fprintf(&b, "\n# %s: %s. Default: %s.\n# %s = %s\n", k.Name, k.Description, k.Default, k.Name, tomlkv.Quote(k.Default))
+		fmt.Fprintf(&b, "\n# %s: %s. Default: %s.\n# %s = %s\n", k.Name, k.Description, cmp.Or(k.Default, "none"), k.Name, tomlkv.Format(k.Kind, k.Default))
 	}
 	return []byte(b.String())
 }

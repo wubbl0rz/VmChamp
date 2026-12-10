@@ -96,13 +96,23 @@ type Sizes struct {
 	CPUs, MemMiB, DiskGiB int
 	Nested, Balloon       *bool
 	Network               string // the network mode, from the next boot
+	// Mounts, if not nil, are the vm's new volumes of the setting
+	// mounts (UpOptions.Mounts), from the next boot.
+	Mounts *[]string
 }
 
 // Resizable tells whether a stopped machine takes a new value of setting key
 // without being recreated: its Caps.Sizes and the network mode (applied at
 // every boot). A disk only grows; a running machine switches network via
 // SwitchNetwork.
+//
+// A vm takes other mounts (the setting) at its next boot too: its
+// virtiofs shares are made at each. A container's binds are fixed when
+// it is made.
 func Resizable(backend, key string) bool {
+	if key == "mounts" {
+		return CapsOf(backend).Kind == KindVM
+	}
 	return key == "network" || CapsOf(backend).Sizes.Has(key)
 }
 
