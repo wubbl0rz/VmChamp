@@ -322,9 +322,9 @@ template back. To turn the custom setup off, empty the functions;
 - **`run_layer`** runs as root, once, into a cached layer of this project
   on top of the features' layer. It runs with network internet, without
   `/work` and without the home (`HOME` is a temp dir, the directory `/`);
-  it must not write to `/home` or `/root`. Install packages here; the
-  base has no package lists, so `apt-get update` first (as the template's
-  example does). A
+  it must not write to `/home` or `/root`. Install packages here. The
+  base has apt's package lists, but they are as old as the base (up to 7
+  days), so `apt-get update` first, as the template's example does. A
   changed `run_layer` makes a new machine: start asks first.
 - **`run_user`** runs as the user without sudo, in the machine after the
   mounts, in the home, with `/work` and the project's network mode. It runs
