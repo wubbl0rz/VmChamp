@@ -72,6 +72,10 @@ trap 'rm -rf "$t"; rm -f /nix' EXIT
 nix=$(echo /nix/store/*-nix-"$V"/bin/nix)
 [ -x "$nix" ]
 export HOME="$t" NIX_CONF_DIR=/etc/nix
+# The distro's CA bundle (nix.sh finds it so at run time).
+for c in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
+  if [ -e "$c" ]; then export NIX_SSL_CERT_FILE="$c"; break; fi
+done
 s="local?root=$t/store"
 p=$("$nix" --store "$s" eval --raw nixpkgs#devbox.outPath)
 "$nix" --store "$s" copy --from https://cache.nixos.org --to "file://$o/cache" "$p"
