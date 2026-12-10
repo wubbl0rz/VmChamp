@@ -121,8 +121,16 @@ func script(t *testing.T, path, body string) string {
 	return path
 }
 
-// env is a getenv of m.
-func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+// env is an environ of m.
+func env(m map[string]string) func() []string {
+	return func() []string {
+		var out []string
+		for k, v := range m {
+			out = append(out, k+"="+v)
+		}
+		return out
+	}
+}
 
 func TestProgramRules(t *testing.T) {
 	r, home, proj := rulesIn(t)
@@ -164,11 +172,11 @@ func TestLookPathSkipsWritable(t *testing.T) {
 	r, home, proj := rulesIn(t)
 	script(t, filepath.Join(proj, "bin", "rbw"), "echo pwned\n")
 	good := script(t, filepath.Join(home, "bin", "rbw"), "echo ok\n")
-	r.Getenv = env(map[string]string{"PATH": "bin:" + filepath.Join(proj, "bin") + ":" + filepath.Join(home, "bin")})
+	r.Environ = env(map[string]string{"PATH": "bin:" + filepath.Join(proj, "bin") + ":" + filepath.Join(home, "bin")})
 	if p, err := r.lookPath("rbw"); err != nil || p != good {
 		t.Errorf("%q %v", p, err)
 	}
-	r.Getenv = env(map[string]string{"PATH": filepath.Join(proj, "bin")})
+	r.Environ = env(map[string]string{"PATH": filepath.Join(proj, "bin")})
 	if p, err := r.lookPath("rbw"); !errors.Is(err, ErrNotInstalled) {
 		t.Errorf("only the project's: %q %v", p, err)
 	}
@@ -178,12 +186,12 @@ func TestEnv(t *testing.T) {
 	r, home, proj := rulesIn(t)
 	m := map[string]string{"HOME": home, "PATH": "/usr/bin:.:" + filepath.Join(proj, "bin"), "LD_PRELOAD": "/x.so",
 		"GNUPGHOME": filepath.Join(home, ".gnupg"), "PROMPT_COMMAND": "x", "XDG_RUNTIME_DIR": "/run/user/1"}
-	r.Getenv = env(m)
+	r.Environ = env(m)
 	got, err := r.env()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"HOME=" + home, "XDG_RUNTIME_DIR=/run/user/1", "GNUPGHOME=" + filepath.Join(home, ".gnupg"), "PATH=/usr/bin"}
+	want := []string{"GNUPGHOME=" + filepath.Join(home, ".gnupg"), "HOME=" + home, "XDG_RUNTIME_DIR=/run/user/1", "PATH=/usr/bin"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
@@ -191,7 +199,7 @@ func TestEnv(t *testing.T) {
 	// (gpg-agent.conf's pinentry-program would run the machine's program).
 	for _, k := range []string{"GNUPGHOME", "PASSWORD_STORE_DIR", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME"} {
 		m2 := map[string]string{"HOME": home, k: filepath.Join(proj, ".x")}
-		r.Getenv = env(m2)
+		r.Environ = env(m2)
 		if _, err := r.env(); err == nil || !strings.Contains(err.Error(), "which a machine can write") {
 			t.Errorf("%s in the project: %v", k, err)
 		}
@@ -200,7 +208,7 @@ func TestEnv(t *testing.T) {
 
 func TestReadCmd(t *testing.T) {
 	r, home, _ := rulesIn(t)
-	r.Getenv = env(map[string]string{"HOME": home, "PATH": "/usr/bin:/bin", "LD_PRELOAD": "/x.so"})
+	r.Environ = env(map[string]string{"HOME": home, "PATH": "/usr/bin:/bin", "LD_PRELOAD": "/x.so"})
 	r.Extra = []string{"VMCHAMP_PROJECT=app"}
 	out := filepath.Join(home, "seen")
 	get := script(t, filepath.Join(home, "bin", "get"), `{ pwd; env | sort; echo "args:$*"; cat; } > `+out+`
@@ -235,7 +243,7 @@ printf 'tok\n'
 // nothing. The error is a HostError: a machine never sees its text.
 func TestReadCmdFails(t *testing.T) {
 	r, home, _ := rulesIn(t)
-	r.Getenv = env(map[string]string{"HOME": home, "PATH": "/usr/bin:/bin"})
+	r.Environ = env(map[string]string{"HOME": home, "PATH": "/usr/bin:/bin"})
 	run := func(body string) error {
 		t.Helper()
 		script(t, filepath.Join(home, "bin", "get"), body)
@@ -273,7 +281,7 @@ func TestReadCmdFails(t *testing.T) {
 func TestReadRbw(t *testing.T) {
 	r, home, _ := rulesIn(t)
 	bin := filepath.Join(home, "bin")
-	r.Getenv = env(map[string]string{"HOME": home, "PATH": bin + ":/usr/bin:/bin"})
+	r.Environ = env(map[string]string{"HOME": home, "PATH": bin + ":/usr/bin:/bin"})
 	script(t, filepath.Join(bin, "rbw"), `echo "$*" > `+filepath.Join(home, "args")+`
 printf 'pw\n'
 `)
@@ -297,7 +305,7 @@ printf 'pw\n'
 			t.Errorf("%s: args %q, want %q", ref, got, args)
 		}
 	}
-	r.Getenv = env(map[string]string{"HOME": home, "PATH": "/nonexistent"})
+	r.Environ = env(map[string]string{"HOME": home, "PATH": "/nonexistent"})
 	if _, err := r.Check(Entry{Name: "x", From: "rbw:npm"}); !errors.Is(err, ErrNotInstalled) {
 		t.Errorf("no rbw: %v", err)
 	}

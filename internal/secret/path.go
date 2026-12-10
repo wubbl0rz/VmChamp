@@ -22,9 +22,9 @@ type Rules struct {
 	// SystemDirs come on top for files.
 	Forbidden []string
 	UID       int // the user's: only their files are read
-	// Getenv is the environment programs start from (os.Getenv if nil):
-	// only envKeep of it passes (source.go).
-	Getenv func(string) string
+	// Environ is the environment programs start from, VAR=value each
+	// (os.Environ if nil): only envKeep of it passes (source.go).
+	Environ func() []string
 	// Bus is the address of the session bus, for the keyring; nil or ""
 	// is none.
 	Bus func() string

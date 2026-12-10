@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -423,11 +424,23 @@ func (r Rules) lookPath(name string) (string, error) {
 // ErrNotInstalled: a manager's program is not in PATH.
 var ErrNotInstalled = errors.New("not installed")
 
-func (r Rules) getenv(k string) string {
-	if r.Getenv != nil {
-		return r.Getenv(k)
+// environ is r.Environ, or os.Environ.
+func (r Rules) environ() []string {
+	if r.Environ != nil {
+		return r.Environ()
 	}
-	return os.Getenv(k)
+	return os.Environ()
+}
+
+// getenv is k's value in environ, the last if twice.
+func (r Rules) getenv(k string) string {
+	v := ""
+	for _, kv := range r.environ() {
+		if name, val, ok := strings.Cut(kv, "="); ok && name == k {
+			v = val
+		}
+	}
+	return v
 }
 
 // envKeep are the variables a program gets from vmchamp's environment
@@ -449,24 +462,17 @@ var envKeepPrefix = []string{"LC_", "OP_"}
 // holds a path a machine can write is an error: GNUPGHOME there could
 // bring a gpg-agent.conf that runs a program of the machine's.
 func (r Rules) env() ([]string, error) {
-	var names []string
-	if r.Getenv == nil {
-		for _, kv := range os.Environ() {
-			k, _, _ := strings.Cut(kv, "=")
-			names = append(names, k)
+	kept := map[string]string{}
+	for _, kv := range r.environ() {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || v == "" || !slices.Contains(envKeep, k) && !slices.ContainsFunc(envKeepPrefix, func(p string) bool { return strings.HasPrefix(k, p) }) {
+			continue
 		}
-	} else {
-		names = envKeep
+		kept[k] = v
 	}
 	var out []string
-	for _, k := range names {
-		if !slices.Contains(envKeep, k) && !slices.ContainsFunc(envKeepPrefix, func(p string) bool { return strings.HasPrefix(k, p) }) {
-			continue
-		}
-		v := r.getenv(k)
-		if v == "" {
-			continue
-		}
+	for _, k := range slices.Sorted(maps.Keys(kept)) {
+		v := kept[k]
 		for _, p := range filepath.SplitList(v) {
 			if filepath.IsAbs(p) {
 				if d, w := r.writable(filepath.Clean(p)); w {
