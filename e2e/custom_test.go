@@ -174,7 +174,7 @@ func customStory(t *testing.T, b string) {
 		t.Errorf("kept machine has\n%s", indent(got))
 	}
 	m.must(t, cmdTimeout, "stop")
-	out = m.must(t, buildTimeout, "start", "--recreate")
+	out = m.must(t, buildTimeout, "start", "--detach", "--recreate")
 	m.wantRunning(t, "start --recreate", out)
 	if got := m.sh(t, "cat /etc/custom-layer; test -e /opt/kept && echo kept || echo gone"); !strings.Contains(got, "mark=two") || !strings.Contains(got, "gone") {
 		t.Errorf("recreated machine has\n%s", indent(got))
@@ -187,7 +187,7 @@ func customStory(t *testing.T, b string) {
 	// run_layer writing into /root: the build fails, saying so.
 	m.must(t, cmdTimeout, "stop")
 	write(strings.Replace(customScript("three", "0"), "apt-get update >/dev/null\n\tapt-get install -y tree >/dev/null", "touch /root/x", 1))
-	out, err := m.run(t, buildTimeout, "start", "--recreate")
+	out, err := m.run(t, buildTimeout, "start", "--detach", "--recreate")
 	if err == nil || !strings.Contains(out, "wrote into /home or /root") {
 		t.Errorf("run_layer writing /root: err %v\n%s", err, indent(out))
 	}
