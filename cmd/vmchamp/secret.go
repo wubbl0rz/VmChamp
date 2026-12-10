@@ -1,12 +1,14 @@
 package main
 
-// vmchamp secret: the host files a machine may ask to read with
-// vmchamp-secret (package secret), and the questions open (package
-// bridge's host socket). Answering is interactive only: the desktop
-// notice, or the picker of vmchamp secret pending at a terminal. No
-// command answers by ID, so no script on the host says yes by accident.
+// vmchamp secret: the secrets a machine may ask for with vmchamp-secret
+// (package secret: host files, the keyring, rbw, commands), and the
+// questions open (package bridge's host socket). Answering is
+// interactive only: the desktop notice, or the picker of vmchamp secret
+// pending at a terminal. No command answers by ID, so no script on the
+// host says yes by accident.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -14,7 +16,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -29,32 +33,36 @@ import (
 var secretCommands = []string{"add", "rm", "pending"}
 
 var secretSubDescs = map[string]string{
-	"add":     "list a host file the machine may ask to read",
+	"add":     "list a secret the machine may ask for",
 	"rm":      "take a name off the list",
 	"pending": "answer the machines' open requests",
 }
 
-func secretFlags() (*flag.FlagSet, *string, *string) {
+func secretFlags() (*flag.FlagSet, *string, *bool, *string) {
 	fl := newFlags("secret")
 	comment := fl.String("comment", "", "add: a `TEXT` the machine sees with the name")
-	return fl, comment, machineFlag(fl)
+	cmd := fl.Bool("cmd", false, "add: the words after -- are a command that prints the secret")
+	return fl, comment, cmd, machineFlag(fl)
 }
 
-// secretCmd is vmchamp secret, add NAME PATH, rm NAME (each with -m), and
-// pending.
+// secretCmd is vmchamp secret, add NAME SOURCE, add NAME --cmd -- PROGRAM
+// ARG…, rm NAME (each with -m), and pending.
 func secretCmd(ctx context.Context, args []string) error {
-	fl, comment, machine := secretFlags()
+	fl, comment, isCmd, machine := secretFlags()
 	pos := parseInterspersed(fl, args)
 	sub := ""
 	if len(pos) > 0 && slices.Contains(secretCommands, pos[0]) {
 		sub, pos = pos[0], pos[1:]
 	}
 	if sub != "add" && *comment != "" {
-		commandError(fl.Name(), "--comment is add's: vmchamp secret add NAME PATH --comment TEXT")
+		commandError(fl.Name(), "--comment is add's: vmchamp secret add NAME SOURCE --comment TEXT")
+	}
+	if sub != "add" && *isCmd {
+		commandError(fl.Name(), "--cmd is add's: vmchamp secret add NAME --cmd -- PROGRAM ARG…")
 	}
 	// One argument more than the subcommand takes: the machine, given the
 	// old way.
-	if n := map[string]int{"": 1, "add": 3, "rm": 2}[sub]; n > 0 && len(pos) == n {
+	if n := map[string]int{"": 1, "add": 3, "rm": 2}[sub]; n > 0 && len(pos) == n && !*isCmd {
 		oldMachineArg(ctx, strings.TrimSpace("secret "+sub), pos[0], pos[1:])
 	}
 	switch sub {
@@ -73,8 +81,11 @@ func secretCmd(ctx context.Context, args []string) error {
 		}
 		return secretPending(ctx, os.Stdout)
 	case "add":
-		if len(pos) != 2 {
-			commandError(fl.Name(), "secret add takes NAME PATH: vmchamp secret add gh-token ~/.config/gh/token")
+		switch {
+		case *isCmd && len(pos) < 2:
+			commandError(fl.Name(), "secret add --cmd takes NAME and the command after --: vmchamp secret add db --cmd -- ~/bin/get-db-pass")
+		case !*isCmd && len(pos) != 2:
+			commandError(fl.Name(), "secret add takes NAME SOURCE: vmchamp secret add gh-token ~/.config/gh/token")
 		}
 	case "rm":
 		if len(pos) != 1 {
@@ -87,16 +98,74 @@ func secretCmd(ctx context.Context, args []string) error {
 	}
 	engine.SetLockOwner("secret " + p.Name)
 	if sub == "add" {
-		return secretAdd(os.Stdout, p, pos[0], pos[1], *comment)
+		e, err := secretEntry(pos[0], pos[1:], *isCmd, *comment)
+		if err != nil {
+			return err
+		}
+		return secretAdd(os.Stdout, p, e)
 	}
 	return secretRm(os.Stdout, p, pos[0])
 }
 
-// hostSecretRules are the rules a listed file is read under: the dirs a
-// machine can write are every project's dir (the settings say which),
+// secretEntry is the entry add makes of NAME and its source: a path, a
+// reference (keyring:…, rbw:…), or with cmd the command's words. A
+// relative path, or a program given by name, becomes absolute here (a
+// program through the PATH of this shell); a path in the home is kept
+// under ~.
+func secretEntry(name string, src []string, cmd bool, comment string) (secret.Entry, error) {
+	e := secret.Entry{Name: name, Comment: comment}
+	if !secret.ValidName(name) {
+		return e, fmt.Errorf("%q: %s", name, secret.NameRule)
+	}
+	h := homeDir()
+	abs := func(p string, program bool) (string, error) {
+		if strings.HasPrefix(p, "~") && p != "~" && !strings.HasPrefix(p, "~/") {
+			return "", fmt.Errorf("%s: only ~ and ~/… are expanded", p)
+		}
+		if !strings.HasPrefix(p, "~") && !filepath.IsAbs(p) {
+			if program && !strings.Contains(p, "/") {
+				lp, err := exec.LookPath(p)
+				if err != nil {
+					return "", fmt.Errorf("%s: no such program in PATH; give its path", p)
+				}
+				p = lp
+			}
+			a, err := filepath.Abs(p)
+			if err != nil {
+				return "", err
+			}
+			p = a
+		}
+		if h != "" && filepath.IsAbs(p) {
+			p = tildeHome(filepath.Clean(p), h)
+		}
+		return p, nil
+	}
+	switch s := src[0]; {
+	case cmd:
+		prog, err := abs(s, true)
+		if err != nil {
+			return e, err
+		}
+		e.Cmd = append([]string{prog}, src[1:]...)
+	case strings.HasPrefix(s, secret.PrefixKeyring), strings.HasPrefix(s, secret.PrefixRbw):
+		e.From = s
+	default:
+		p, err := abs(s, false)
+		if err != nil {
+			return e, err
+		}
+		e.Path = p
+	}
+	return e, e.Check()
+}
+
+// hostSecretRules are the rules a listed secret is read under: the dirs
+// a machine can write are every project's dir (the settings say which),
 // the homes kept for machines, vmchamp's own dirs; dirs, if given, too.
+// The keyring is on the desktop's session bus.
 func hostSecretRules(dirs ...string) secret.Rules {
-	r := secret.Rules{Home: homeDir(), UID: os.Getuid()}
+	r := secret.Rules{Home: homeDir(), UID: os.Getuid(), Bus: bridge.NewDesktop().BusAddress}
 	for _, f := range []func() (string, error){project.HomesDir, project.ConfigDir, project.CacheDir, project.DataDir} {
 		if d, err := f(); err == nil {
 			r.Forbidden = append(r.Forbidden, d)
@@ -115,6 +184,15 @@ func hostSecretRules(dirs ...string) secret.Rules {
 	return r
 }
 
+// bridgeSecretRules are hostSecretRules for p's bridge: the keyring on
+// desk's bus, and a command learns the machine and the project.
+func bridgeSecretRules(p *project.Project, desk *bridge.Desktop) secret.Rules {
+	r := hostSecretRules(p.Dir)
+	r.Bus = desk.BusAddress
+	r.Extra = []string{"VMCHAMP_PROJECT=" + p.Name, "VMCHAMP_PROJECT_DIR=" + p.Dir}
+	return r
+}
+
 // loadSecrets is p's list.
 func loadSecrets(p *project.Project) (string, []secret.Entry, error) {
 	path, err := p.SecretsFile()
@@ -125,35 +203,26 @@ func loadSecrets(p *project.Project) (string, []secret.Entry, error) {
 	return path, es, err
 }
 
-// secretAdd lists path as name for p, or replaces the entry.
-func secretAdd(w io.Writer, p *project.Project, name, path, comment string) error {
-	if !secret.ValidName(name) {
-		return fmt.Errorf("%q: %s", name, secret.NameRule)
-	}
-	if strings.HasPrefix(path, "~") && path != "~" && !strings.HasPrefix(path, "~/") {
-		return fmt.Errorf("%s: only ~ and ~/… are expanded", path)
-	}
-	if !strings.HasPrefix(path, "~") && !filepath.IsAbs(path) {
-		abs, err := filepath.Abs(path)
-		if err != nil {
-			return err
-		}
-		path = abs
-	}
-	if h := homeDir(); h != "" && filepath.IsAbs(path) {
-		path = tildeHome(filepath.Clean(path), h)
-	}
-	e := secret.Entry{Name: name, Path: path, Comment: comment}
+// secretAdd lists e for p, or replaces the entry of its name. Its source
+// is checked now: what the rules refuse is an error; a file not there
+// yet, or a keyring or rbw that does not answer now, only a warning.
+func secretAdd(w io.Writer, p *project.Project, e secret.Entry) error {
 	if err := e.Check(); err != nil {
 		return err
 	}
+	name := e.Name
 	file, es, err := loadSecrets(p)
 	if err != nil {
 		return err
 	}
-	if _, err := hostSecretRules(p.Dir).Check(e); errors.Is(err, fs.ErrNotExist) {
-		ui.Warn(w, "%s does not exist yet: a request for %s fails until it does", path, name)
-	} else if err != nil {
+	_, err = hostSecretRules(p.Dir).Check(e)
+	switch {
+	case err == nil:
+	case e.Kind() == secret.KindFile && errors.Is(err, fs.ErrNotExist):
+		ui.Warn(w, "%s does not exist yet: a request for %s fails until it does", e.Path, name)
+	case e.Kind() == secret.KindKeyring || e.Kind() == secret.KindRbw && errors.Is(err, secret.ErrNotInstalled):
+		ui.Warn(w, "%v: a request for %s fails until that changes", err, name)
+	default:
 		return err
 	}
 	old, had := secret.Find(es, name)
@@ -169,16 +238,16 @@ func secretAdd(w io.Writer, p *project.Project, name, path, comment string) erro
 	verb := "added"
 	if had {
 		verb = "replaced"
-		if old == e {
+		if reflect.DeepEqual(old, e) {
 			verb = "has"
 		}
 	}
-	fmt.Fprintf(w, "%s  %s %s %s %s\n", ui.Bold(p.Name), verb, name, ui.Dim("·"), path)
+	fmt.Fprintf(w, "%s  %s %s %s %s\n", ui.Bold(p.Name), verb, name, ui.Dim("·"), e.Source())
 	switch n := projectNetwork(p); n {
 	case engine.NetAll, engine.NetInternet:
 		ui.Warn(w, "%s has network %s: once read, the content can leave the machine to anywhere · %s limits where it can go", p.Name, n, ui.Cyan("vmchamp network filtered"))
 	}
-	fmt.Fprintf(w, "in the machine: %s %s the machine sees the name and comment, never the path\n", ui.Cyan("vmchamp-secret "+name), ui.Dim("·"))
+	fmt.Fprintf(w, "in the machine: %s %s the machine sees the name and comment, never where it comes from\n", ui.Cyan("vmchamp-secret "+name), ui.Dim("·"))
 	return nil
 }
 
@@ -261,7 +330,7 @@ func writeSecretOverview(w io.Writer, p *project.Project, es []secret.Entry, st 
 			if i := slices.IndexFunc(st.Grants, func(g bridge.Grant) bool { return g.Name == e.Name }); i >= 0 {
 				note = ui.Yellow(grantNote(st.Grants[i], now))
 			}
-			rows = append(rows, []string{e.Name, e.Path, e.Comment, note})
+			rows = append(rows, []string{e.Name, e.Source(), e.Comment, note})
 		}
 		writeColumns(w, rows)
 	}
@@ -381,7 +450,7 @@ func pendingPicker(list func() []pendingQ, answer func(pendingQ, bridge.Choice) 
 			t := now()
 			for _, q := range qs {
 				rows = append(rows, ui.PickRow{Key: q.sock + " " + q.ID + " " + q.Name,
-					Cells: []string{q.Asked.Format(time.TimeOnly), q.Machine, q.Name, q.Comment, tildeHome(q.Path, home)},
+					Cells: []string{q.Asked.Format(time.TimeOnly), q.Machine, q.Name, q.Comment, cmp.Or(tildeHome(q.Path, home), q.From)},
 					Help:  pendingHelp(q.Question, t)})
 			}
 			return rows
@@ -431,9 +500,17 @@ func secs(d time.Duration) string {
 	return fmt.Sprintf("%d s", max(int(d.Round(time.Second).Seconds()), 0))
 }
 
+// secretKinds are the references add takes besides a path, for
+// completion.
+var secretKinds = []cand{
+	{secret.PrefixKeyring, "an item of the desktop's keyring: keyring:ATTR=VALUE,…"},
+	{secret.PrefixRbw, "an entry of rbw (Bitwarden): rbw:NAME or rbw:NAME#FIELD"},
+}
+
 // secretComplete completes the words after vmchamp secret: subcommands,
-// then add's NAME (none offered) and PATH (files, by the shell), rm's NAME
-// (the project's), --comment, -m.
+// then add's NAME (none offered) and SOURCE (files, by the shell; or the
+// start of a reference: keyring:, rbw:), with --cmd the program after --
+// (files), rm's NAME (the project's), --comment, --cmd, -m.
 func secretComplete(ctx context.Context, w io.Writer, words []string) {
 	words, machine, done := machineComplete(ctx, w, words)
 	if done {
@@ -443,24 +520,42 @@ func secretComplete(ctx context.Context, w io.Writer, words []string) {
 	var cs []cand
 	defer func() { writeCands(w, cs, cur) }()
 	var pos []string
+	isCmd, dashes := false, false
 	for i := 0; i < len(prev); i++ {
 		switch a := prev[i]; {
+		case dashes:
+			pos = append(pos, a)
+		case a == "--":
+			dashes = true
 		case a == "--comment":
 			i++
+		case a == "--cmd":
+			isCmd = true
 		case !strings.HasPrefix(a, "-"):
 			pos = append(pos, a)
 		}
 	}
-	if len(prev) > 0 && prev[len(prev)-1] == "--comment" {
+	if !dashes && len(prev) > 0 && prev[len(prev)-1] == "--comment" {
 		return // free text
 	}
 	sub := ""
 	if len(pos) > 0 && slices.Contains(secretCommands, pos[0]) {
 		sub, pos = pos[0], pos[1:]
 	}
-	if strings.HasPrefix(cur, "-") {
+	if sub == "add" && isCmd {
+		// NAME --cmd -- PROGRAM ARG…: the program is a file; its
+		// arguments are its own.
+		if dashes && len(pos) == 1 {
+			cs = pathCands(compFiles)
+		} else if !dashes && len(pos) == 1 && strings.HasPrefix(cur, "-") {
+			cs = append(cs, cand{"--", "the command follows"})
+		}
+		return
+	}
+	if strings.HasPrefix(cur, "-") && !dashes {
 		if sub == "add" {
-			cs = append(cs, cand{"--comment", "say what it is; the machine sees it with the name"})
+			cs = append(cs, cand{"--comment", "say what it is; the machine sees it with the name"},
+				cand{"--cmd", "the words after -- are a command that prints it"})
 		}
 		if sub != "pending" {
 			cs = append(cs, machineOptCand)
@@ -476,8 +571,18 @@ func secretComplete(ctx context.Context, w io.Writer, words []string) {
 			}
 		}
 	case "add":
-		// NAME PATH: after a word, the PATH.
-		if len(pos) == 1 {
+		// NAME SOURCE: after a word, a path, or the start of a reference
+		// once the word starts like one ("k", "rb"): the shell completes
+		// files or words, not both at once.
+		if len(pos) != 1 {
+			return
+		}
+		for _, k := range secretKinds {
+			if cur != "" && strings.HasPrefix(k.word, cur) && cur != k.word {
+				cs = append(cs, k)
+			}
+		}
+		if len(cs) == 0 && !strings.HasPrefix(cur, secret.PrefixKeyring) && !strings.HasPrefix(cur, secret.PrefixRbw) {
 			cs = pathCands(compFiles)
 		}
 	case "rm":

@@ -13,24 +13,49 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 )
 
-// Rules are what Check and Read hold a path to.
+// Rules are what Check and Read hold a secret's source to.
 type Rules struct {
 	Home string // the user's home, for ~
 	// Forbidden are dirs a machine can write (every project dir, the
 	// homes kept for machines, vmchamp's own dirs): no file under them,
-	// and no symlink on the way, is read. SystemDirs come on top.
+	// and no symlink on the way, is read, and no program there runs.
+	// SystemDirs come on top for files.
 	Forbidden []string
 	UID       int // the user's: only their files are read
+	// Getenv is the environment programs start from (os.Getenv if nil):
+	// only envKeep of it passes (source.go).
+	Getenv func(string) string
+	// Bus is the address of the session bus, for the keyring; nil or ""
+	// is none.
+	Bus func() string
+	// Extra are VAR=value for a command (cmd), on top of envKeep: the
+	// machine's name and the project dir (VMCHAMP_PROJECT,
+	// VMCHAMP_PROJECT_DIR).
+	Extra []string
 }
 
 // SystemDirs are never read from: kernel and runtime files.
 var SystemDirs = []string{"/proc", "/sys", "/dev", "/run"}
 
-// Checked is a listed file as Check found it.
+// Checked is a listed secret as Check found it.
 type Checked struct {
-	Path     string // resolved: absolute, no symlinks
-	Dev, Ino uint64 // its identity, which Read wants again
+	Path     string // a file: resolved, absolute, no symlinks; "" for other kinds
+	Dev, Ino uint64 // a file's identity, which Read wants again
 	Size     int64
+	// From is where another kind reads, for the question: "keyring
+	// Title=npm", "rbw npm", "command /home/u/bin/get npm".
+	From string
+	// Prog is the program a command or rbw runs, resolved: Read wants
+	// it again.
+	Prog string
+}
+
+// Where is c for the user: the file, or From.
+func (c Checked) Where() string {
+	if c.Path != "" {
+		return c.Path
+	}
+	return c.From
 }
 
 // Expand is p with ~ for home; p is CheckPathText's.
@@ -142,10 +167,10 @@ func (r Rules) Resolve(p string) (string, error) {
 	return done, nil
 }
 
-// Check resolves e's path (Expand, Resolve) and checks the file: a
+// checkFile resolves e's path (Expand, Resolve) and checks the file: a
 // regular file of the user's (r.UID), not writable by group or others,
 // at most MaxSecret bytes, readable.
-func (r Rules) Check(e Entry) (Checked, error) {
+func (r Rules) checkFile(e Entry) (Checked, error) {
 	p, err := Expand(e.Path, r.Home)
 	if err != nil {
 		return Checked{}, err
@@ -162,10 +187,11 @@ func (r Rules) Check(e Entry) (Checked, error) {
 	return c, nil
 }
 
-// Read checks e again as Check does and reads it: it must be the file
-// Check found (want), else the file changed while the user was asked.
-func (r Rules) Read(e Entry, want Checked) ([]byte, error) {
-	c, err := r.Check(e)
+// readFile checks e again as checkFile does and reads it: it must be the
+// file checkFile found (want), else the file changed while the user was
+// asked.
+func (r Rules) readFile(e Entry, want Checked) ([]byte, error) {
+	c, err := r.checkFile(e)
 	if err != nil {
 		return nil, err
 	}

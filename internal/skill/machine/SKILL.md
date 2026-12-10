@@ -1,6 +1,6 @@
 ---
 name: vmchamp-machine
-description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for, missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), telling the user something is done or needs input (vmchamp-notify, agent hooks), opening files in the user's editor (vmchamp-open), a token or other host file the user lists (vmchamp-secret). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
+description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for, missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), telling the user something is done or needs input (vmchamp-notify, agent hooks), opening files in the user's editor (vmchamp-open), a token or other secret the user lists on the host (vmchamp-secret). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
 ---
 
 # vmchamp: working inside a vmchamp machine
@@ -94,8 +94,9 @@ Fields of `--json` worth knowing:
   - `vmchamp-forward` lists the forwards, `vmchamp-forward --list` as
     `hostport:port` lines (for scripts).
   - `vmchamp-forward --stop hostport...` ends them.
-- `vmchamp-secret NAME`: asks the user on the host to read a host file
-  they listed as NAME (a token, say), and prints its content on stdout,
+- `vmchamp-secret NAME`: asks the user on the host to read a secret
+  they listed as NAME (a token, say: from a host file, their keyring, their
+  password manager or a command of theirs), and prints it on stdout,
   byte for byte; nothing else goes there. `vmchamp-secret --list` lists
   the names with what each is (`NAME<TAB>comment`). It waits up to two
   minutes for the user's answer (a desktop notice, or `vmchamp secret

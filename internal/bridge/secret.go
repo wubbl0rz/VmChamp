@@ -48,8 +48,9 @@ type SecretAnswer struct {
 }
 
 // Question is what the user is asked: Machine (Network, project dir
-// Project) wants Name (Comment), the file Path; Claim is what the machine
-// says asks, cleaned (NoticeText); "" for none.
+// Project) wants Name (Comment), the file Path, or From another source
+// (secret.Checked.From); Claim is what the machine says asks, cleaned
+// (NoticeText); "" for none.
 type Question struct {
 	ID       string    `json:"id"`
 	Machine  string    `json:"machine"`
@@ -57,7 +58,8 @@ type Question struct {
 	Network  string    `json:"network,omitempty"`
 	Name     string    `json:"name"`
 	Comment  string    `json:"comment,omitempty"`
-	Path     string    `json:"path"`
+	Path     string    `json:"path,omitempty"`
+	From     string    `json:"from,omitempty"`
 	Claim    string    `json:"claim,omitempty"`
 	Asked    time.Time `json:"asked"`
 	Deadline time.Time `json:"deadline"`
@@ -76,9 +78,10 @@ type SecretConfig struct {
 	// List is the project's list, read at each request so changes apply
 	// at once.
 	List func() ([]secret.Entry, error)
-	// Check and Read are secret.Rules' for the host.
+	// Check and Read are secret.Rules' for the host. Their
+	// secret.HostError texts stay on the host.
 	Check func(secret.Entry) (secret.Checked, error)
-	Read  func(secret.Entry, secret.Checked) ([]byte, error)
+	Read  func(context.Context, secret.Entry, secret.Checked) ([]byte, error)
 	// Put is the argv of an ssh that runs `vmchamp-open --secret-put id`
 	// in the machine: its stdin goes into the file vmchamp-secret id
 	// waits for.
@@ -135,11 +138,11 @@ func (p *pendingQ) close() bool {
 	return true
 }
 
-// grantOf is a Grant with what it was given for: a changed path or
+// grantOf is a Grant with what it was given for: a changed source or
 // comment of the name ends it.
 type grantOf struct {
 	Grant
-	path, comment string
+	source, comment string
 }
 
 func newSecrets() *secrets {
@@ -148,7 +151,7 @@ func newSecrets() *secrets {
 
 // valid tells whether g still holds at now for e.
 func (g grantOf) valid(e secret.Entry, now time.Time) bool {
-	return g.path == e.Path && g.comment == e.Comment && (g.Stop || now.Before(g.Until))
+	return g.source == e.Kind()+" "+e.Source() && g.comment == e.Comment && (g.Stop || now.Before(g.Until))
 }
 
 // reply writes line to the session that serves now; none: dropped.
@@ -254,14 +257,14 @@ func (s *server) secretReq(req Request) {
 	}
 	checked, err := sc.Check(e)
 	if err != nil {
-		no(SecretRefused, err.Error())
+		s.refused(id, name, who, "", err)
 		return
 	}
 	if granted {
 		go s.secretGive(id, e, checked, "under the grant "+grantText(g.Grant), who, true)
 		return
 	}
-	q := Question{ID: id, Machine: s.c.Name, Project: sc.Project, Name: name, Comment: e.Comment, Path: checked.Path, Claim: claim, Asked: now, Deadline: now.Add(secretWait)}
+	q := Question{ID: id, Machine: s.c.Name, Project: sc.Project, Name: name, Comment: e.Comment, Path: checked.Path, From: checked.From, Claim: claim, Asked: now, Deadline: now.Add(secretWait)}
 	if sc.Network != nil {
 		q.Network = sc.Network()
 	}
@@ -314,7 +317,11 @@ func (s *server) secretAsk(p *pendingQ, e secret.Entry, checked secret.Checked, 
 		}
 		ways = []string{WayNotice, WayPending}
 	}
-	s.log.requestf("secret request %s: %s%s: asking (%s), file %s", q.ID, q.Name, who, strings.Join(ways, ", "), q.Path)
+	where := "file " + q.Path
+	if q.Path == "" {
+		where = "from " + q.From
+	}
+	s.log.requestf("secret request %s: %s%s: asking (%s), %s", q.ID, q.Name, who, strings.Join(ways, ", "), where)
 	s.reply(SecretAsking(q.ID, ways))
 	if desk != nil {
 		go func() {
@@ -364,7 +371,7 @@ func (s *server) secretAsk(p *pendingQ, e secret.Entry, checked secret.Checked, 
 	}
 	how := "once"
 	if a.Choice == Choice10m || a.Choice == ChoiceStop {
-		g := grantOf{Grant: Grant{Name: q.Name, Stop: a.Choice == ChoiceStop}, path: e.Path, comment: e.Comment}
+		g := grantOf{Grant: Grant{Name: q.Name, Stop: a.Choice == ChoiceStop}, source: e.Kind() + " " + e.Source(), comment: e.Comment}
 		if !g.Stop {
 			g.Until = s.now().Add(SecretGrant)
 		}
@@ -388,10 +395,13 @@ func (s *server) cooldown(name string) {
 // the user of the read (one under a grant), unless notices are off.
 func (s *server) secretGive(id string, e secret.Entry, checked secret.Checked, how, who string, notice bool) {
 	sc := s.c.Secret
-	b, err := sc.Read(e, checked)
+	if e.Kind() != secret.KindFile {
+		// A manager may ask to unlock first: the machine waits longer.
+		s.reply(SecretReading(id))
+	}
+	b, err := sc.Read(s.fwdCtx, e, checked)
 	if err != nil {
-		s.log.requestf("secret request %s: %s%s: %s, but: %v", id, e.Name, who, how, err)
-		s.reply(SecretNo(id, SecretRefused, ForMachine(err.Error())))
+		s.refused(id, e.Name, who, how+", but", err)
 		return
 	}
 	defer clear(b) // best effort: the content leaves no copy here
@@ -410,6 +420,22 @@ func (s *server) secretGive(id string, e secret.Entry, checked secret.Checked, h
 		}
 		s.c.Notice(NoticeTitle(s.c.Name, ""), "read "+e.Name+" ("+strings.TrimPrefix(how, "under the grant ")+")")
 	}
+}
+
+// refused answers request id for name with refused, for err: the log
+// gets err (after what: "allowed once by the user, but"), the machine
+// its text, or only secret.MachineText for a secret.HostError (a
+// manager's words, vaults, accounts stay on the host).
+func (s *server) refused(id, name, who, what string, err error) {
+	if what != "" {
+		what = " " + what
+	}
+	s.log.requestf("secret request %s: %s%s:%s %v (refused)", id, name, who, what, err)
+	text := err.Error()
+	if _, ok := errors.AsType[*secret.HostError](err); ok {
+		text = secret.MachineText
+	}
+	s.reply(SecretNo(id, SecretRefused, ForMachine(text)))
 }
 
 // secretPut runs SecretConfig.Put with b on its stdin.
@@ -509,7 +535,11 @@ func AskText(q Question) (title, body string) {
 	if q.Comment != "" {
 		b.WriteString(": " + q.Comment)
 	}
-	b.WriteString("\nFile: " + q.Path)
+	if q.Path != "" {
+		b.WriteString("\nFile: " + q.Path)
+	} else {
+		b.WriteString("\nFrom: " + q.From)
+	}
 	if q.Claim != "" {
 		b.WriteString("\nAsked by (the machine says): " + q.Claim)
 	}

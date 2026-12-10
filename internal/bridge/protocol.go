@@ -168,7 +168,7 @@ const (
 	SecretNobody  = "nobody"  // no one to ask on the host: exit 3
 	SecretBusy    = "busy"    // too many questions open, or one for that name: exit 4
 	SecretLimit   = "limit"   // over the rate limit: exit 4
-	SecretRefused = "refused" // the path rules, a missing file: exit 4
+	SecretRefused = "refused" // the path rules, a missing file, a source that does not read: exit 4
 	SecretError   = "error"   // anything else: exit 4
 )
 

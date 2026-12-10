@@ -185,9 +185,9 @@ func runBridge(ctx context.Context, args []string) error {
 		// request, so changes apply at once.
 		Secret: &bridge.SecretConfig{
 			List:  func() ([]secret.Entry, error) { return secret.Load(secretsPath) },
-			Check: func(e secret.Entry) (secret.Checked, error) { return hostSecretRules(p.Dir).Check(e) },
-			Read: func(e secret.Entry, c secret.Checked) ([]byte, error) {
-				return hostSecretRules(p.Dir).Read(e, c)
+			Check: func(e secret.Entry) (secret.Checked, error) { return bridgeSecretRules(p, desk).Check(e) },
+			Read: func(ctx context.Context, e secret.Entry, c secret.Checked) ([]byte, error) {
+				return bridgeSecretRules(p, desk).Read(ctx, e, c)
 			},
 			Put:     func(id string) []string { return secretPutSSH(ssh, conf, runcfg.Alias(p.Name), id) },
 			Ask:     desk.Ask,

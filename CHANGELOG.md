@@ -67,6 +67,19 @@ section after the version it tags).
   in the machine; `vmchamp unattended status` has a `secrets` field. The
   guide's page `secret` says what it guards and what not. Machines are
   replaced at the next start (machine revision 12).
+- **Secrets from your keyring, rbw or a command**: besides a file,
+  `vmchamp secret add NAME 'keyring:Title=npm token'` reads an item of the
+  desktop's keyring (KeePassXC, KWallet or GNOME Keyring as the Secret
+  Service), `vmchamp secret add NAME rbw:ENTRY[#FIELD]` an rbw (Bitwarden)
+  entry, and `vmchamp secret add NAME --cmd -- PROGRAM ARG...` what a
+  command of yours prints. Each is read only after your yes, again at
+  every read, never kept; a locked keyring or vault asks to unlock in its
+  own window then, never before. Programs run without a shell, from a
+  path no machine can write, with only part of vmchamp's environment; a
+  machine never learns where a secret comes from, nor why a read failed
+  (the bridge log says, without the secret). The question shows `From:`
+  and the source. Machines are replaced at the next start (machine
+  revision 13).
 - **`vmchamp start --no`** and **`vmchamp scratch --no`** answer no to each
   question: the machine stays as it is (an old base, a newer base, an
   outdated machine), and start prints the command that would change it.

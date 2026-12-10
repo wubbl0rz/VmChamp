@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -18,6 +21,100 @@ import (
 var ansiRe = regexp.MustCompile("\x1b\\[[0-9;?]*[a-zA-Z]")
 
 func plain(s string) string { return ansiRe.ReplaceAllString(s, "") }
+
+// addSecret is vmchamp secret add NAME SOURCE --comment COMMENT.
+func addSecret(w io.Writer, p *project.Project, name, src, comment string) error {
+	e, err := secretEntry(name, []string{src}, false, comment)
+	if err != nil {
+		return err
+	}
+	return secretAdd(w, p, e)
+}
+
+// add with a keyring or rbw reference, or a command: stored as given
+// (a program by name made absolute, under ~), shown as its source; a
+// keyring or rbw not there now only warns; a program a machine can
+// write, or a bad reference, is refused.
+func TestSecretAddSources(t *testing.T) {
+	p, home := secretHome(t)
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(home, "nobus"))
+	bin := filepath.Join(home, "bin")
+	os.MkdirAll(bin, 0o700)
+	os.WriteFile(filepath.Join(bin, "get-db"), []byte("#!/bin/sh\necho x\n"), 0o700)
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	var w bytes.Buffer
+	add := func(name string, src []string, cmd bool) error {
+		w.Reset()
+		e, err := secretEntry(name, src, cmd, "")
+		if err != nil {
+			return err
+		}
+		return secretAdd(&w, p, e)
+	}
+	if err := add("kp", []string{"keyring:Title=npm token"}, false); err != nil || !strings.Contains(w.String(), "keyring") || !strings.Contains(w.String(), "a request for kp fails until that changes") {
+		t.Errorf("keyring: %v\n%s", err, w.String())
+	}
+	if err := add("bw", []string{"rbw:npm#username"}, false); err != nil || !strings.Contains(w.String(), "rbw: not installed") {
+		t.Errorf("rbw: %v\n%s", err, w.String())
+	}
+	if err := add("db", []string{"get-db", "--field", "pass word"}, true); err != nil || !strings.Contains(plain(w.String()), "added db · ~/bin/get-db --field 'pass word'") {
+		t.Errorf("cmd: %v\n%s", err, w.String())
+	}
+	_, es, _ := loadSecrets(p)
+	want := []secret.Entry{{Name: "bw", From: "rbw:npm#username"}, {Name: "db", Cmd: []string{"~/bin/get-db", "--field", "pass word"}}, {Name: "kp", From: "keyring:Title=npm token"}}
+	if !reflect.DeepEqual(es, want) {
+		t.Errorf("%+v", es)
+	}
+	w.Reset()
+	writeSecretOverview(&w, p, es, bridge.SecretState{}, time.Now())
+	if out := plain(w.String()); !strings.Contains(out, "rbw:npm#username") || !strings.Contains(out, "~/bin/get-db --field 'pass word'") {
+		t.Errorf("overview:\n%s", out)
+	}
+	// A program in the project dir (a machine writes there), a missing
+	// one, a bad reference: refused.
+	os.WriteFile(filepath.Join(p.Dir, "get"), []byte("#!/bin/sh\n"), 0o700)
+	for _, c := range []struct {
+		src  []string
+		cmd  bool
+		want string
+	}{
+		{[]string{filepath.Join(p.Dir, "get")}, true, "which a machine can write"},
+		{[]string{"no-such-program"}, true, "no such program"},
+		{[]string{"~/bin/none"}, true, "no such file"},
+		{[]string{"rbw:-x"}, false, "must not start with -"},
+		{[]string{"keyring:Title"}, false, "ATTR=VALUE"},
+	} {
+		if err := add("bad", c.src, c.cmd); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: %v, want %q", c.src, err, c.want)
+		}
+	}
+}
+
+func TestSecretCompleteSources(t *testing.T) {
+	p, _ := secretHome(t)
+	t.Chdir(p.Dir)
+	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "none.sock"))
+	for _, c := range []struct {
+		words []string
+		want  string
+	}{
+		{[]string{"add", "x", "k"}, "keyring:\t"},
+		{[]string{"add", "x", "rb"}, "rbw:\t"},
+		{[]string{"add", "x", ""}, "\tfiles\n"},
+		{[]string{"add", "x", "./a"}, "\tfiles\n"},
+		{[]string{"add", "x", "keyring:Ti"}, ""},
+		{[]string{"add", "x", "--cmd", "-"}, "--\t"},
+		{[]string{"add", "x", "--cmd", "--", ""}, "\tfiles\n"},
+		{[]string{"add", "x", "--cmd", "--", "/bin/x", "-"}, ""},
+		{[]string{"add", "-"}, "--cmd\t"},
+	} {
+		var w bytes.Buffer
+		secretComplete(context.Background(), &w, c.words)
+		if got := w.String(); c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
+			t.Errorf("%q: %q, want %q", c.words, got, c.want)
+		}
+	}
+}
 
 // secretHome is an isolated project with HOME of its own.
 func secretHome(t *testing.T) (*project.Project, string) {
@@ -35,33 +132,33 @@ func TestSecretAddRm(t *testing.T) {
 	os.MkdirAll(filepath.Dir(tok), 0o700)
 	os.WriteFile(tok, []byte("t"), 0o600)
 	var w bytes.Buffer
-	if err := secretAdd(&w, p, "gh-token", tok, "GitHub token for releases"); err != nil {
+	if err := addSecret(&w, p, "gh-token", tok, "GitHub token for releases"); err != nil {
 		t.Fatal(err)
 	}
 	if out := plain(w.String()); !strings.Contains(out, "app  added gh-token · ~/.config/gh/token") || !strings.Contains(out, "vmchamp-secret gh-token") {
 		t.Errorf("add said:\n%s", out)
 	}
 	_, es, err := loadSecrets(p)
-	if err != nil || len(es) != 1 || es[0] != (secret.Entry{Name: "gh-token", Path: "~/.config/gh/token", Comment: "GitHub token for releases"}) {
+	if err != nil || len(es) != 1 || !reflect.DeepEqual(es[0], secret.Entry{Name: "gh-token", Path: "~/.config/gh/token", Comment: "GitHub token for releases"}) {
 		t.Fatalf("%+v %v", es, err)
 	}
 	// Missing: a warning. In the project dir: refused. Bad names,
 	// comments: refused.
 	w.Reset()
-	if err := secretAdd(&w, p, "later", "~/not-yet", ""); err != nil || !strings.Contains(w.String(), "does not exist yet") {
+	if err := addSecret(&w, p, "later", "~/not-yet", ""); err != nil || !strings.Contains(w.String(), "does not exist yet") {
 		t.Errorf("missing: %v\n%s", err, w.String())
 	}
 	os.WriteFile(filepath.Join(p.Dir, "creds"), []byte("x"), 0o600)
-	if err := secretAdd(&w, p, "in", filepath.Join(p.Dir, "creds"), ""); err == nil || !strings.Contains(err.Error(), "which a machine can write") {
+	if err := addSecret(&w, p, "in", filepath.Join(p.Dir, "creds"), ""); err == nil || !strings.Contains(err.Error(), "which a machine can write") {
 		t.Errorf("in the project: %v", err)
 	}
-	if err := secretAdd(&w, p, "Bad", tok, ""); err == nil {
+	if err := addSecret(&w, p, "Bad", tok, ""); err == nil {
 		t.Error("bad name taken")
 	}
-	if err := secretAdd(&w, p, "c", tok, "a\x1bb"); err == nil {
+	if err := addSecret(&w, p, "c", tok, "a\x1bb"); err == nil {
 		t.Error("control in a comment taken")
 	}
-	if err := secretAdd(&w, p, "u", "~user/x", ""); err == nil {
+	if err := addSecret(&w, p, "u", "~user/x", ""); err == nil {
 		t.Error("~user taken")
 	}
 	// Network all: a warning.
@@ -69,7 +166,7 @@ func TestSecretAddRm(t *testing.T) {
 	s.Network = "all"
 	mustSave(t, p, &s)
 	w.Reset()
-	if err := secretAdd(&w, p, "gh-token", tok, "new comment"); err != nil || !strings.Contains(plain(w.String()), "app  replaced gh-token") || !strings.Contains(w.String(), "has network all") {
+	if err := addSecret(&w, p, "gh-token", tok, "new comment"); err != nil || !strings.Contains(plain(w.String()), "app  replaced gh-token") || !strings.Contains(w.String(), "has network all") {
 		t.Errorf("replace, all: %v\n%s", err, w.String())
 	}
 	w.Reset()

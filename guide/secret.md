@@ -1,6 +1,8 @@
 # vmchamp secret
 
-Let a machine read a host file, such as a token, only when you say yes.
+Let a machine read a secret, such as a token, only when you say yes: from a
+host file, your desktop's keyring (KeePassXC, KWallet, GNOME Keyring), rbw,
+or a command of yours.
 
 ## Usage
 
@@ -8,11 +10,11 @@ Let a machine read a host file, such as a token, only when you say yes.
 Usage: vmchamp secret [-m NAME|DIR]
        vmchamp secret COMMAND [options] ...
 
-List the host files the project's machine may ask to read with
+List the secrets the project's machine may ask for with
 vmchamp-secret, each by a name, with what it may read now.
 
 Commands:
-  add      list a host file the machine may ask to read
+  add      list a secret the machine may ask for
   rm       take a name off the list
   pending  answer the machines' open requests
 
@@ -27,12 +29,12 @@ Examples:
 
 ### How it works
 
-- You list host files for a project, each by a NAME with a comment:
-  `vmchamp secret add gh-token ~/.config/gh/token --comment 'GitHub token for
-  releases'`. They are never mounted into the machine.
+- You list secrets for a project, each by a NAME with a comment and where it
+  comes from: `vmchamp secret add gh-token ~/.config/gh/token --comment
+  'GitHub token for releases'`. Files are never mounted into the machine.
 - In the machine, `vmchamp-secret NAME` asks for one:
   `GITHUB_TOKEN=$(vmchamp-secret gh-token) gh release create v1`. The machine
-  names only the NAME, never a path. `vmchamp-secret --list` lists the names
+  names only the NAME, never where it comes from. `vmchamp-secret --list` lists the names
   with their comments, and Tab completes them in bash, zsh and fish.
 - The host asks you, in a desktop notice with buttons and at the same time in
   `vmchamp secret pending`. The first answer counts, and the other is taken
@@ -48,8 +50,8 @@ Examples:
   Some desktops show fewer buttons than four; then answer with `vmchamp secret
   pending`. A desktop without buttons in notices gets a plain notice that says
   to run `vmchamp secret pending`.
-- Only on a yes does the content go into the machine, and `vmchamp-secret`
-  prints it on stdout, byte for byte.
+- Only on a yes is the secret read on the host and goes into the machine, and
+  `vmchamp-secret` prints it on stdout, byte for byte.
 - Nobody answers in 2 minutes: no. After a no, the same name is refused
   without asking for 60 seconds.
 - An allowance ("10 min", "until stop") is for that machine and that name,
@@ -58,6 +60,55 @@ Examples:
 - The list is per project, in `~/.config/vmchamp/projects/<project>.secrets`
   beside the settings. `vmchamp rm` removes it, `vmchamp move` takes it along,
   a fork starts without one. Changes apply at once, also to a running machine.
+
+### Where a secret comes from
+
+| source | `vmchamp secret add NAME …` | read after the yes |
+|---|---|---|
+| a host file | `~/.config/gh/token` | the whole file (rules below) |
+| the desktop's keyring | `'keyring:Title=npm token'` | the one item with all these attributes |
+| rbw (Bitwarden) | `rbw:npm` or `rbw:npm#username` | `rbw get` of that entry: the password, or that field |
+| a command of yours | `--cmd -- ~/bin/get-db-pass prod` | what it prints on stdout |
+
+Nothing is kept: each read, also under an allowance, reads again. The
+question shows where it comes from (`From: keyring Title=npm token`); the
+machine never learns it.
+
+**The keyring** is whatever program is the desktop's Secret Service:
+KeePassXC (turn on its Secret Service integration and share a group of the
+database), KWallet (Plasma: use KWallet for the Secret Service), or GNOME
+Keyring. Only one of them can be it at a time. `keyring:` takes
+`ATTR=VALUE` pairs split by commas; a `\` takes the next character as it is
+(`\,` for a comma in a value). KeePassXC's attributes are `Title`,
+`UserName`, `URL`, `Path` and `Uuid`; others use their own (`service`,
+`user`, …). Exactly one item must match. A locked keyring or database asks
+you to unlock it in its own window after your yes, never before: a machine
+cannot make it ask. A secret of at most 64 KiB.
+
+**rbw** must be in your `PATH` when the machine starts. A locked vault asks
+through rbw's pinentry, so set a graphical one (`rbw config set pinentry
+pinentry-qt`): vmchamp reads in the background, without a terminal.
+
+**A command** runs on the host, as you, only after your yes, without a
+shell: the program and its words as you gave them (`~/bin/get-db-pass prod`;
+a program given by name is looked up in your `PATH` once, when you add it).
+It gets no input, runs in `/`, and has 90 seconds. Its stdout is the secret,
+byte for byte (at most 64 KiB, not empty); a non-zero exit status is a no. It
+gets `VMCHAMP_SECRET` (the NAME), `VMCHAMP_PROJECT` (the machine's name) and
+`VMCHAMP_PROJECT_DIR`. Its stderr goes only to the bridge log (`vmchamp logs
+--bridge`), shortened and without the secret; the machine learns only that
+the host could not read it.
+
+A manager or a command gets only part of vmchamp's environment: `HOME`,
+`PATH`, the desktop's (`DBUS_SESSION_BUS_ADDRESS`, `DISPLAY`,
+`WAYLAND_DISPLAY`, `XDG_*`), the agents' and stores' (`SSH_AUTH_SOCK`,
+`GNUPGHOME`, `PASSWORD_STORE_DIR`, `RBW_PROFILE`, `SOPS_AGE_KEY_FILE`,
+`VAULT_*`, `BW_SESSION`, `OP_*`), the language's. The program, the dirs in
+`PATH` it is found in, and any of these paths must not be in a project
+directory, a machine's home, or vmchamp's own directories: a machine can
+write there (a `.envrc` that `direnv` loads, say), and must not choose what
+runs on the host. The program must be yours or root's, and neither it nor
+its directory writable by group or others.
 
 ### What a file must be
 
@@ -81,8 +132,8 @@ vmchamp-secret --list        # NAME<TAB>comment, a line each
 
 Exit status: 0 the content; 1 no (you said no, nobody answered, or asked
 again too soon); 2 no such name, or a usage error; 3 nobody to ask on the host
-(no desktop notice, no terminal to tell); 4 anything else (no bridge, a file
-refused or missing, too many requests). It says on stderr that it asks, unless
+(no desktop notice, no terminal to tell); 4 anything else (no bridge, a source
+that does not read, too many requests). It says on stderr that it asks, unless
 `-q`.
 
 Limits per machine: 3 questions open at once and one per name, 3 requests at
@@ -114,25 +165,32 @@ The comments are shown in the machine: put no secrets in them.
 ## vmchamp secret add
 
 ```text
-Usage: vmchamp secret add [options] NAME PATH
+Usage: vmchamp secret add [options] NAME SOURCE
+       vmchamp secret add [options] NAME --cmd -- PROGRAM [ARG...]
 
-List the host file PATH as NAME: the machine may ask for it with
-vmchamp-secret NAME, and gets it only once you say yes. Applies at once.
+List SOURCE as NAME: a host file, keyring:ATTR=VALUE,... (the desktop's
+keyring) or rbw:ENTRY[#FIELD]; with --cmd, a command that prints it. The
+machine asks with vmchamp-secret NAME and gets it only once you say yes.
 
 Options:
+  --cmd                   the words after -- are a command that prints it
   --comment TEXT          say what it is; the machine sees it with the name
   -m, --machine NAME|DIR  the machine, not this directory's
   -h, --help              show this help
 
 Examples:
   vmchamp secret add gh-token ~/.config/gh/token --comment 'GitHub token'
-  vmchamp secret add -m myapp npm-token ~/.npmrc
+  vmchamp secret add npm 'keyring:Title=npm token'
+  vmchamp secret add db --cmd -- ~/bin/get-db-pass
 ```
 
-Adds NAME, or replaces it. The path is stored as you give it (under `~` if it
-is in your home) and checked now: a file that does not exist yet is only a
-warning, one the rules above refuse is an error. `-m` names another project: a
-machine name or a directory.
+Adds NAME, or replaces it. SOURCE is a path, or a reference that starts with
+`keyring:` or `rbw:`; with `--cmd`, the words after `--` are a command (see
+[where a secret comes from](#where-a-secret-comes-from)). A path, or a
+command's program, is stored as you give it (under `~` if it is in your home)
+and checked now: a file that does not exist yet, a keyring that does not
+answer, or rbw not installed is only a warning; what the rules refuse is an
+error. `-m` names another project: a machine name or a directory.
 
 ## vmchamp secret rm
 
