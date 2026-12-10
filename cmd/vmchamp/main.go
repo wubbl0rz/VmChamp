@@ -72,7 +72,6 @@ func main() {
 		"network":    network,
 		"features":   features,
 		"mounts":     mountsCmd,
-		"secret":     secretCmd,
 		"completion": completion,
 		"skill":      runSkill,
 		"unattended": unattended, // for programs: only its own help page

@@ -127,13 +127,6 @@ func (p *Project) GitSeenFile() (string, error) {
 	return configPath("projects", p.key()+".githooks")
 }
 
-// SecretsFile lists the host files the machine may ask to read, by name
-// (package secret): beside the settings, never in the project or the
-// home, which the machine writes. Not .toml: that is the settings'.
-func (p *Project) SecretsFile() (string, error) {
-	return configPath("projects", p.key()+".secrets")
-}
-
 // TimedFileOfRules is the TimedRulesFile beside the RulesFile
 // rulesPath: for netd, which knows only the rules file.
 func TimedFileOfRules(rulesPath string) string {
@@ -232,13 +225,6 @@ func (p *Project) DevicesFile() (string, error) { return p.cacheFile(".devices")
 
 // BridgeLogFile is the vmchamp-open bridge's log.
 func (p *Project) BridgeLogFile() (string, error) { return p.cacheFile(".bridge.log") }
-
-// BridgeSocketFile is where the bridge listens for vmchamp secret (the
-// host socket of package bridge).
-func (p *Project) BridgeSocketFile() (string, error) { return p.cacheFile(BridgeSocketExt) }
-
-// BridgeSocketExt ends every BridgeSocketFile.
-const BridgeSocketExt = ".bridge.sock"
 
 // cacheFile is the project's file with suffix ext in the cache dir.
 func (p *Project) cacheFile(ext string) (string, error) {

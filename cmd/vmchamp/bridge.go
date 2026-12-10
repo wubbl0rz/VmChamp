@@ -26,7 +26,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
-	"github.com/wubbl0rz/VmChamp/internal/secret"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -122,14 +121,6 @@ func runBridge(ctx context.Context, args []string) error {
 	}
 	say("serving %s (pid %d)", p.Name, os.Getpid())
 	desk := bridge.NewDesktop()
-	secretsPath, err := p.SecretsFile()
-	if err != nil {
-		return err
-	}
-	sock, err := p.BridgeSocketFile()
-	if err != nil {
-		return err
-	}
 	if m != nil && engine.OnNetd(m) {
 		go watchNetd(ctx, b, p, netdWatch, say)
 	}
@@ -191,20 +182,6 @@ func runBridge(ctx context.Context, args []string) error {
 		ClockEvery: clockEvery,
 		// Answers vmchamp-info filter; the rules are computed on the host.
 		Net: func(ctx context.Context, req bridge.Request) (string, error) { return netAnswer(ctx, p, req) },
-		// vmchamp-secret: the list and the path rules are read at each
-		// request, so changes apply at once.
-		Secret: &bridge.SecretConfig{
-			List:  func() ([]secret.Entry, error) { return secret.Load(secretsPath) },
-			Check: func(e secret.Entry) (secret.Checked, error) { return bridgeSecretRules(p, desk).Check(e) },
-			Read: func(ctx context.Context, e secret.Entry, c secret.Checked) ([]byte, error) {
-				return bridgeSecretRules(p, desk).Read(ctx, e, c)
-			},
-			Put:     func(id string) []string { return secretPutSSH(ssh, conf, runcfg.Alias(p.Name), id) },
-			Ask:     desk.Ask,
-			Network: func() string { return projectNetwork(p) },
-			Project: tildeHome(p.Dir, home),
-		},
-		Socket: sock,
 	})
 	again := false
 	switch {
@@ -605,14 +582,6 @@ func bridgeSSH(ssh, conf, alias string) []string {
 func fetchSSH(ssh, conf, alias, id string) []string {
 	argv := bridgeSSH(ssh, conf, alias)
 	return append(argv[:len(argv)-1], "--copied", id)
-}
-
-// secretPutSSH is the ssh that puts what vmchamp-secret id waits for into
-// the machine: its stdin, never its argv (the id is digits only, Parse
-// checked it).
-func secretPutSSH(ssh, conf, alias, id string) []string {
-	argv := bridgeSSH(ssh, conf, alias)
-	return append(argv[:len(argv)-1], "--secret-put", id)
 }
 
 // forwardSSH is the ssh of one vmchamp-forward; it fails at once if it

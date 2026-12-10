@@ -34,7 +34,6 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"self":     selfComplete,
 	"setup":    setupComplete,
 	"move":     moveComplete,
-	"secret":   secretComplete,
 	"mounts":   mountsComplete,
 }
 
@@ -140,16 +139,13 @@ func runComplete(ctx context.Context, args []string) error {
 type cand struct{ word, desc string }
 
 // Path directives: instead of candidates, a single line of an empty word,
-// a tab and "files" or "dirs" tells the script to let the shell complete
-// files (and directories) or directories itself, as only the shell gets
-// ~, quoting, hidden files and the / after a directory right. No
-// candidate is ever empty, so the line is never one.
-const (
-	compFiles = "files"
-	compDirs  = "dirs"
-)
+// a tab and "dirs" tells the script to let the shell complete
+// directories itself, as only the shell gets ~, quoting, hidden
+// directories and the / after a directory right. No candidate is ever
+// empty, so the line is never one.
+const compDirs = "dirs"
 
-// pathCands are the candidates for a path directive (compFiles, compDirs).
+// pathCands are the candidates for a path directive (compDirs).
 func pathCands(kind string) []cand { return []cand{{"", kind}} }
 
 // writeCands writes the candidates starting with cur, one "word<TAB>desc"

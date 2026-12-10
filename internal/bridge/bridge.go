@@ -9,8 +9,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/wubbl0rz/VmChamp/internal/secret"
 )
 
 // Request is a checked request from the machine.
@@ -38,10 +36,6 @@ type Request struct {
 	// Popup: the notify request asks for the host's own window
 	// (Config.Popup) rather than a notice.
 	Popup bool
-	// Secret is the name a secret request asks for (secret.ValidName);
-	// Claim what the machine says asks for it, as sent (at most
-	// MaxClaimIn bytes, unfiltered: NoticeText), "" for none.
-	Secret, Claim string
 }
 
 // Fwd is one forward: Port of the machine to the host's
@@ -79,8 +73,6 @@ func Parse(line string) (Request, error) {
 		return parseNet(args)
 	case "notify":
 		return parseNotify(args)
-	case "secret", "secrets":
-		return parseSecret(op, args)
 	}
 	enc, ok := strings.CutPrefix(rest, "open ")
 	if !ok {
@@ -226,33 +218,6 @@ func parseNotify(args string) (Request, error) {
 	return Request{Op: "notify", ID: f[2], Text: text, Label: label, Popup: pop}, nil
 }
 
-// parseSecret parses the arguments of a secret request, "<name> <base64
-// claim or -> <id>", or of a secrets request, "<id>". A bad name or
-// claim gives the Request's Op and ID with the error.
-func parseSecret(op, args string) (Request, error) {
-	f := strings.Split(args, " ")
-	if op == "secrets" {
-		if len(f) != 1 || !validID(f[0]) {
-			return Request{}, errors.New("bad secrets request")
-		}
-		return Request{Op: op, ID: f[0]}, nil
-	}
-	if len(f) != 3 || !validID(f[2]) {
-		return Request{}, errors.New("bad secret request")
-	}
-	if !secret.ValidName(f[0]) {
-		return Request{Op: op, ID: f[2]}, errors.New("bad name: " + secret.NameRule)
-	}
-	claim := ""
-	if f[1] != "-" {
-		var err error
-		if claim, err = decode64(f[1], MaxClaimIn); err != nil {
-			return Request{Op: op, ID: f[2]}, err
-		}
-	}
-	return Request{Op: op, ID: f[2], Secret: f[0], Claim: claim}, nil
-}
-
 // decode64 decodes the standard base64 (with padding) enc, which must
 // be at most max bytes decoded.
 func decode64(enc string, max int) (string, error) {
@@ -303,31 +268,6 @@ func port(s string) (int, bool) {
 		n = 10*n + int(s[i]-'0')
 	}
 	return n, n <= 65535
-}
-
-// SecretAsking is the line that tells secret request id the question is
-// out, and the ways it went (WayDesktop, …), joined by ",".
-func SecretAsking(id string, ways []string) string {
-	return Prefix + "done " + id + " asking " + strings.Join(ways, ",") + "\n"
-}
-
-// SecretReading is the line that tells secret request id the host reads
-// now from a manager or a command, which may ask the user to unlock
-// first: the machine waits up to secret.ReadWait more.
-func SecretReading(id string) string {
-	return Prefix + "done " + id + " reading\n"
-}
-
-// SecretGiven is the line that tells secret request id the content waits
-// in its file (vmchamp-open --secret-put put it there).
-func SecretGiven(id string) string {
-	return Prefix + "done " + id + " ok file\n"
-}
-
-// SecretNo is the line that answers secret request id with no: why (one
-// of the Secret… words) and a text for the user.
-func SecretNo(id, why, text string) string {
-	return Prefix + "done " + id + " no " + why + " " + base64.StdEncoding.EncodeToString([]byte(text)) + "\n"
 }
 
 // AnswerText is the line that answers request id with ok and text to

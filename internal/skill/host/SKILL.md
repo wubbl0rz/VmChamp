@@ -62,16 +62,6 @@ sudo or as root: it refuses.
   user (the host's desktop, else the user's terminal); agents in the
   machine use it in their hooks. The user turns it off with the setting
   notify (`vmchamp setup notify=no`).
-- Secrets: `vmchamp-secret NAME` inside the machine reads a secret the
-  user listed (`vmchamp secret add NAME SOURCE --comment TEXT`, for the
-  user to run; SOURCE is a host file, `keyring:ATTR=VALUE` for an item of
-  the desktop's keyring, `rbw:ENTRY`, or `--cmd -- PROGRAM ARG...` for a
-  command that prints it) once the user says yes, in a desktop notice or with
-  `vmchamp secret pending` at their terminal. `vmchamp secret` lists the
-  names and what is allowed now. You must never answer these requests,
-  never run `vmchamp secret pending` for the user and never try to work
-  around it (reading the file or the keyring yourself, a fake terminal): the answer is
-  the user's alone. Tell the user a request waits, and for what.
 - X11 programs of the machine on the host's display (Wayland: via
   XWayland; waypipe not covered): `ssh -X NAME.vmchamp 'xclock'` is untrusted,
   limited access to the host's display (some programs misbehave).

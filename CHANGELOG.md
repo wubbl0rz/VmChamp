@@ -76,35 +76,6 @@ section after the version it tags).
   another, each under a heading; `--path` lists all their paths. `--raw`
   takes one machine. Completion offers `-m` again for logs, without the
   names already given, and `--all`.
-- **`vmchamp-secret NAME`** in a machine reads a host file, such as a
-  token, only once you say yes: `GITHUB_TOKEN=$(vmchamp-secret gh-token) gh
-  release create v1`. You list the files per project by name with
-  **`vmchamp secret add NAME PATH --comment TEXT`** (`rm` takes one off,
-  `vmchamp secret` lists them and what is allowed now). The host asks in a
-  desktop notice with four buttons (once, 10 min, until the machine stops,
-  deny) and in **`vmchamp secret pending`** at a terminal, which shows all
-  open requests newest first; the first answer counts, none in 2 minutes is
-  a no. The machine names only the name, never a path; files in a project
-  dir, a machine's home or vmchamp's dirs, or reached through a symlink
-  there, are refused, as are files not your own or over 64 KiB. Each read is
-  in the bridge log, never its content; a read under an allowance shows a
-  notice. Tab completes the names with their comments in bash, zsh and fish
-  in the machine; `vmchamp unattended status` has a `secrets` field. The
-  guide's page `secret` says what it guards and what not. Machines are
-  replaced at the next start (machine revision 12).
-- **Secrets from your keyring, rbw or a command**: besides a file,
-  `vmchamp secret add NAME 'keyring:Title=npm token'` reads an item of the
-  desktop's keyring (KeePassXC, KWallet or GNOME Keyring as the Secret
-  Service), `vmchamp secret add NAME rbw:ENTRY[#FIELD]` an rbw (Bitwarden)
-  entry, and `vmchamp secret add NAME --cmd -- PROGRAM ARG...` what a
-  command of yours prints. Each is read only after your yes, again at
-  every read, never kept; a locked keyring or vault asks to unlock in its
-  own window then, never before. Programs run without a shell, from a
-  path no machine can write, with only part of vmchamp's environment; a
-  machine never learns where a secret comes from, nor why a read failed
-  (the bridge log says, without the secret). The question shows `From:`
-  and the source. Machines are replaced at the next start (machine
-  revision 13).
 - **`vmchamp start --no`** and **`vmchamp scratch --no`** answer no to each
   question: the machine stays as it is (an old base, a newer base, an
   outdated machine), and start prints the command that would change it.
@@ -178,7 +149,7 @@ section after the version it tags).
   are gone.
 - **The machine goes with `-m NAME|DIR`** (`--machine`): every command that
   works on a machine (start, scratch, stop, pull, rm, move, status, logs,
-  setup, features add/rm, network, filter, secret, fork and the unattended
+  setup, features add/rm, network, filter, fork and the unattended
   ones) takes it only so, anywhere among the options; without it, the
   current directory's project. `rm` takes `-m` more than once. Other words
   never name the machine: `vmchamp start app` is refused with
@@ -271,8 +242,8 @@ section after the version it tags).
 - A popup in the filter view (the mode picker, its result, the save
   question) no longer lies with its edge on a line of the view's frame:
   it stays centred and gets an empty line or two above its keys.
-- Tab on a path (`vmchamp secret add NAME ~/.ssh/id…`, `setup ~/…`, `move
-  NAME ~/…`) is left to the shell: zsh no longer inserts `\~`, and names
+- Tab on a path (`vmchamp setup ~/…`, `move NAME ~/…`, `mounts add ~/…`)
+  is left to the shell: zsh no longer inserts `\~`, and names
   with spaces are quoted in bash and fish.
 - A reboot inside a machine starts it again (broken in 0.1.0-beta.1: the
   start after the reboot was refused for want of a terminal, so a vm lost
@@ -299,8 +270,8 @@ section after the version it tags).
 - vmchamp's own question window, `vmchamp internal popup` (the bridge
   runs it for `vmchamp-notify --popup`): a machine's text with up to 4
   buttons in an X11 window, and if asked a text field, also a hidden one
-  (dots; the typed glyphs never go to the display), for a later
-  `vmchamp-secret`; nothing asks for one yet. The field selects with
+  (dots; the typed glyphs never go to the display); nothing asks for
+  one yet. The field selects with
   Shift and the keys, the mouse (drag, double click) and Ctrl+A; Ctrl+C,
   X and V use the clipboard (a hidden field gives nothing to it). Over
   the field the pointer is the text cursor of the cursor theme (found
