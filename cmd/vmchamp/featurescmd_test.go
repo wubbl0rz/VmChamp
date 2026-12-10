@@ -290,7 +290,7 @@ func TestListFeatures(t *testing.T) {
 	if err := listFeatures(&w, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.String(); got != "build\nchrome\ndocker\nmise\npodman\nrg\nvmchamp\n" {
+	if got := w.String(); got != "build\nchrome\ndocker\nmise\nnix\npodman\nrg\nvmchamp\n" {
 		t.Errorf("names %q", got)
 	}
 	w.Reset()

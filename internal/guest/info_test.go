@@ -206,7 +206,7 @@ func TestGatherInfoVM(t *testing.T) {
     disk        9.0/40.0 GiB
     features    build
     custom      /etc/vmchamp/custom.sh · run_user done
-    available   chrome docker mise podman search (yours) vmchamp · on the host: vmchamp features add NAME
+    available   chrome docker mise nix podman search (yours) vmchamp · on the host: vmchamp features add NAME
     helpers     vmchamp-open, vmchamp-copy, vmchamp-forward · each has --help
 `
 	if b.String() != want {

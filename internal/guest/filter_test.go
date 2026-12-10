@@ -104,7 +104,7 @@ func TestFilterGroups(t *testing.T) {
 	for _, g := range FilterGroups(b) {
 		names = append(names, g.Name+" "+g.Origin)
 	}
-	want := []string{"@chrome feature chrome", "@docker-ce feature docker", "@mise feature mise"}
+	want := []string{"@chrome feature chrome", "@docker-ce feature docker", "@mise feature mise", "@nix feature nix"}
 	if !slices.Equal(names, want) {
 		t.Errorf("groups %q", names)
 	}

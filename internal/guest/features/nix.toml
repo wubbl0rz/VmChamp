@@ -1,0 +1,150 @@
+summary = "Nix and devbox for the user: single-user, the store in the home (~/.nix, mounted on /nix), kept when the machine is made anew"
+hosts = ["releases.nixos.org", "cache.nixos.org", "channels.nixos.org"]
+
+# The tarball is xz.
+[packages]
+debian = ["xz-utils"]
+fedora = ["xz"]
+rhel = ["xz"]
+arch = ["xz"]
+
+# ''' is a literal string: its backslashes as they are.
+#
+# Nix single-user, owned by the machine's user: no root daemon, no build
+# users. The store lives in the home (~/.nix), which vmchamp mounts on
+# /nix (the paths of Nix's binary cache are /nix/store's): it is the
+# host's and outlives a new machine, as the profile in the home does.
+# The layer only holds what the first start copies there, offline:
+# - Nix's release tarball, pinned: version and sha256 per arch (the
+#   release's .sha256 and the hash in its install script agree);
+# - devbox (nixpkgs' build: no telemetry, no self-update), not pinned:
+#   nixpkgs' at the layer build, a local binary cache of the paths
+#   cache.nixos.org signed, checked again when the start copies them.
+# vmchamp-nix (as the user, before logins) installs or updates Nix in
+# /nix and puts devbox in the profile. Root never runs anything from
+# /nix: the user owns it.
+[script]
+default = '''
+V=2.36.0
+case $(uname -m) in
+  x86_64) sys=x86_64-linux sum=c4d1aed088f62aa729823cffa3269e880de6ce6102fecb8909f2821eedb2f2eb ;;
+  aarch64) sys=aarch64-linux sum=ee696971de946d311699f6dd639cccc8c6734aec9a061b8e205de0ce6515e5ae ;;
+  *) echo "nix: no release of Nix for $(uname -m)" >&2; exit 1 ;;
+esac
+u=${VMCHAMP_USER:-}
+[ -n "$u" ] || { echo "nix: the machine has no user" >&2; exit 1; }
+o=/opt/vmchamp/nix
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+curl -fsSL --retry 3 -o "$t/nix.tar.xz" "https://releases.nixos.org/nix/nix-$V/nix-$V-$sys.tar.xz"
+echo "$sum  $t/nix.tar.xz" | sha256sum -c -
+rm -rf "$o"
+mkdir -p "$o"
+tar -xJf "$t/nix.tar.xz" -C "$o"
+mv "$o/nix-$V-$sys" "$o/release"
+echo "$V" > "$o/version"
+
+# Settings for every Nix of the machine (the user's ~/.config/nix may
+# add to them). Only cache.nixos.org's key; signatures required. A
+# container machine cannot make the build sandbox (no new /proc).
+mkdir -p /etc/nix
+sb=true
+[ "${VMCHAMP_KIND:-}" != container ] || sb=false
+printf '%s\n' \
+  '# vmchamp, feature nix (single-user: the machine user owns /nix)' \
+  'experimental-features = nix-command flakes' \
+  'build-users-group =' \
+  "sandbox = $sb" \
+  'require-sigs = true' \
+  'substituters = https://cache.nixos.org/' \
+  'trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=' \
+  > /etc/nix/nix.conf
+
+# devbox: nixpkgs' current one, its closure from cache.nixos.org into a
+# local binary cache (with cache.nixos.org's signatures). The Nix of the
+# tarball, on a store in a temporary dir: nothing is built. Its programs
+# load their libraries from /nix/store: /nix is the tarball's dir while
+# this runs (a link; the machine's /nix is vmchamp's mount).
+[ ! -e /nix ] || [ -z "$(ls -A /nix)" ] || { echo "nix: /nix is there already" >&2; exit 1; }
+rmdir /nix 2>/dev/null || true
+ln -s "$o/release" /nix
+trap 'rm -rf "$t"; rm -f /nix' EXIT
+nix=$(echo /nix/store/*-nix-"$V"/bin/nix)
+[ -x "$nix" ]
+export HOME="$t" NIX_CONF_DIR=/etc/nix
+# The distro's CA bundle (nix.sh finds it so at run time).
+for c in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
+  if [ -e "$c" ]; then export NIX_SSL_CERT_FILE="$c"; break; fi
+done
+s="local?root=$t/store"
+p=$("$nix" --store "$s" eval --raw nixpkgs#devbox.outPath)
+"$nix" --store "$s" copy --from https://cache.nixos.org --to "file://$o/cache" "$p"
+echo "$p" > "$o/devbox"
+rm /nix
+
+# What the first start does, as the user (vmchamp-nix).
+printf '%s\n' '#!/bin/sh' \
+  '# vmchamp, feature nix: Nix and devbox in the home store (/nix), as the user.' \
+  'set -eu' \
+  'o=/opt/vmchamp/nix' \
+  'mountpoint -q /nix || exit 0' \
+  'V=$(cat $o/version)' \
+  'if [ "$(cat /nix/var/vmchamp-nix 2>/dev/null)" != "$V" ]; then' \
+  '  $o/release/install --no-daemon --no-channel-add --no-modify-profile' \
+  '  echo "$V" > /nix/var/vmchamp-nix' \
+  'fi' \
+  '. "$HOME/.nix-profile/etc/profile.d/nix.sh"' \
+  'p=$(cat $o/devbox)' \
+  'if [ "$(cat /nix/var/vmchamp-devbox 2>/dev/null)" != "$p" ]; then' \
+  '  nix copy --from "file://$o/cache" "$p"' \
+  '  nix profile remove devbox >/dev/null 2>&1 || true' \
+  '  nix profile add "$p"' \
+  '  echo "$p" > /nix/var/vmchamp-devbox' \
+  'fi' \
+  > "$o/setup"
+chmod 755 "$o/setup"
+chmod -R a+rX "$o"
+
+# Before logins: a shell finds Nix there. Only where vmchamp mounted
+# /nix (not in the layer build).
+printf '%s\n' '[Unit]' \
+  'Description=vmchamp: Nix and devbox in the home (feature nix)' \
+  'ConditionPathIsMountPoint=/nix' \
+  'After=local-fs.target' \
+  'Before=systemd-user-sessions.service' \
+  '[Service]' \
+  'Type=oneshot' \
+  "User=$u" \
+  "Environment=HOME=/home/$u" \
+  "ExecStart=$o/setup" \
+  '[Install]' \
+  'WantedBy=multi-user.target' \
+  > /etc/systemd/system/vmchamp-nix.service
+if command -v systemctl >/dev/null; then systemctl enable vmchamp-nix.service; fi
+
+# Nix and devbox's global packages active in every interactive bash of
+# the user, never root's (the user owns /nix): a snippet of vmchamp's
+# bashrc. devbox global shellenv always (12-45 ms): its profile is on
+# the PATH before the first package, so what devbox global add puts
+# there shows in the same shell.
+mkdir -p /etc/vmchamp/bash.d
+printf '%s\n' \
+  '# vmchamp, feature nix: Nix and devbox for the user, not for root' \
+  'if [ "$(id -u)" != 0 ] && [ -e "$HOME/.nix-profile/etc/profile.d/nix.sh" ]; then' \
+  '  . "$HOME/.nix-profile/etc/profile.d/nix.sh"' \
+  '  export DO_NOT_TRACK=1' \
+  '  if command -v devbox >/dev/null; then eval "$(devbox global shellenv 2>/dev/null)"; fi' \
+  'fi' \
+  > /etc/vmchamp/bash.d/50-nix.sh
+'''
+
+# Network mode filtered: Nix's binary cache, the nixpkgs tarballs and
+# the flake registry; devbox's package search. Flake inputs from GitHub
+# need @github; what no cache has comes from its own hosts (vmchamp
+# filter blocked shows them).
+[filter]
+groups = { nix = ["cache.nixos.org", "channels.nixos.org", "releases.nixos.org", "tarballs.nixos.org", "www.nixsearch.com"] }
+suggest = [
+  "allow name/https @nix:@https  # Nix: binary cache, nixpkgs, devbox search",
+  "allow name/https @github:@https  # flake inputs from GitHub",
+]
