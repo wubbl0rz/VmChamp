@@ -265,6 +265,7 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 	}
 	st.check("scp-git", func(t *testing.T) { transfers(t, m) })
 	st.check("vim-defaults", func(t *testing.T) { checkVim(t, m) })
+	st.check("apt-cache", func(t *testing.T) { checkApt(t, m) })
 	st.check("share-modes", func(t *testing.T) { shareModes(t, m) })
 	st.step("reboot-inside", func(t *testing.T) {
 		for i := range cfg.reboots {

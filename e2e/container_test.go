@@ -116,6 +116,7 @@ func containerMainStory(t *testing.T, m *machine, deadline time.Time) {
 	st.check("port-forward", func(t *testing.T) { portForwards(t, m) })
 	st.check("scp-git", func(t *testing.T) { transfers(t, m) })
 	st.check("vim-defaults", func(t *testing.T) { checkVim(t, m) })
+	st.check("apt-cache", func(t *testing.T) { checkApt(t, m) })
 	st.step("stop-start", func(t *testing.T) {
 		pid, _ := m.netd()
 		m.must(t, cmdTimeout, "stop")
