@@ -43,6 +43,7 @@ func installSystemFile(ctx context.Context, path, content string) error {
 // seen here. Only from the form (ask) and after a question; KEY=VALUE
 // only prints the commands.
 func giveDevices(ctx context.Context, cur, s *settings.Settings, h settings.Host, ask bool) error {
+	name := s.Name
 	add := settings.DevicesToGive(s, h)
 	var dropped []usb.Spec
 	if cur != nil {
@@ -78,26 +79,32 @@ func giveDevices(ctx context.Context, cur, s *settings.Settings, h settings.Host
 		fmt.Println(ui.Cyan(usb.RuleHelp(out)))
 		return nil
 	}
-	title := func(sp usb.Spec) string {
-		for _, d := range h.USB {
-			if sp.Matches(d) {
-				return d.Title() + " (" + sp.String() + ")"
+	titles := func(sps []usb.Spec) string {
+		var ts []string
+		for _, sp := range sps {
+			t := sp.String()
+			for _, d := range h.USB {
+				if sp.Matches(d) {
+					t = d.Title()
+					break
+				}
 			}
+			ts = append(ts, t)
 		}
-		return sp.String()
+		return strings.Join(ts, " and ")
 	}
-	var what []string
-	for _, sp := range added {
-		what = append(what, "give "+title(sp)+" to you")
+	var qs []string
+	if len(added) > 0 {
+		qs = append(qs, fmt.Sprintf("Pass %s through to %s via udev?", titles(added), name))
 	}
-	for _, sp := range removed {
-		what = append(what, "take "+title(sp)+" back (no project picks it; root's again once replugged)")
+	if len(removed) > 0 {
+		qs = append(qs, fmt.Sprintf("Drop the udev rule of %s (no project passes it through any more)?", titles(removed)))
 	}
-	how := "a udev rule in " + usb.RuleFile
+	how := "sudo writes " + usb.RuleFile
 	if out == "" {
-		how = "removes " + usb.RuleFile + ", it holds nothing else"
+		how = "sudo removes " + usb.RuleFile
 	}
-	q := fmt.Sprintf("On this host, %s? With sudo: %s, then udevadm applies it", strings.Join(what, ", "), how)
+	q := strings.Join(qs, " ") + " " + ui.Dim("("+how+")")
 	ok, err := ui.Confirm(ctx, stdin, os.Stdout, q, true)
 	if err != nil {
 		return err
