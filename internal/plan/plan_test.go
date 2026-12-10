@@ -210,7 +210,7 @@ func TestMachineHash(t *testing.T) {
 // Pins every base's instructions: a change fails until someone decides
 // whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 17, "cec1703578ce58ba"
+	const rev, baseGolden = 18, "f60395629575bf89"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
