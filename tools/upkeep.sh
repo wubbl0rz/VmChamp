@@ -28,7 +28,7 @@ usage: tools/upkeep.sh [-q] [--only CHECK[,CHECK...]] [--live]
        tools/upkeep.sh --reviewed shared|groups|claude-code|advisories
 
 checks: bundle advisories patches distros urls groups claude-code go
-release shared (and live, only with --live)
+release nix shared (and live, only with --live)
 
   -q              print only what is not OK (and the summary)
   --only LIST     run only these checks
@@ -67,8 +67,10 @@ GO_HISTORY_URL=${UPKEEP_GO_HISTORY:-https://go.dev/doc/devel/release}
 GITHUB_API=${UPKEEP_GITHUB_API:-https://api.github.com}
 GITHUB_DL=${UPKEEP_GITHUB_DL:-https://github.com}
 HUB_API=${UPKEEP_HUB_API:-https://hub.docker.com}
+NIX_RELEASES=${UPKEEP_NIX_RELEASES:-https://releases.nixos.org/nix}
+NIX_INSTALL_URL=${UPKEEP_NIX_INSTALL:-https://nixos.org/nix/install}
 
-all_checks=(bundle advisories patches distros urls groups claude-code go release shared live)
+all_checks=(bundle advisories patches distros urls groups claude-code go release nix shared live)
 only="" live=0 quiet=0 reviewed=""
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -1501,6 +1503,51 @@ check_release() {
 	fi
 }
 
+# --- 5c. nix ----------------------------------------------------------------
+
+# The feature nix pins Nix's tarball (V= and a sha256 per arch in its
+# script). The tarballs have no signature: the sums in the repo are the
+# anchor, so they are checked against both of nixos.org's (the .sha256
+# file and the release's install script) and a newer Nix is only reported.
+check_nix() {
+	section "nix: the Nix tarball pinned by the feature nix"
+	local f=$repo/internal/guest/features/nix.toml v arch sum have inst latest lm date
+	v=$(sed -n 's/^V=//p' "$f" | head -n 1)
+	if [ -z "$v" ]; then
+		report FAIL nix "no V= in the feature's script" "$f"
+		return
+	fi
+	inst=$(get "$NIX_RELEASES/nix-$v/install") || inst=""
+	[ -n "$inst" ] || report FAIL nix "Nix $v: no install script" "$NIX_RELEASES/nix-$v/install"
+	for arch in x86_64 aarch64; do
+		sum=$(sed -nE "s/^ *$arch\) .*sum=([0-9a-f]{64}).*/\1/p" "$f" | head -n 1)
+		if [ -z "$sum" ]; then
+			report FAIL nix "Nix $v $arch: no sum= in the feature's script" "$f"
+			continue
+		fi
+		have=$(get "$NIX_RELEASES/nix-$v/nix-$v-$arch-linux.tar.xz.sha256" | tr -d ' \n') || have=""
+		if [ "$have" != "$sum" ]; then
+			report FAIL nix "Nix $v $arch: the pinned sum ${sum:0:12}…, the .sha256 file says ${have:-nothing}" "$NIX_RELEASES/nix-$v/"
+		elif [ -n "$inst" ] && ! grep -qE "^ *hash=$sum\$" <<<"$inst"; then
+			report FAIL nix "Nix $v $arch: the pinned sum ${sum:0:12}… is not in the release's install script" "$NIX_RELEASES/nix-$v/install"
+		else
+			report OK nix "Nix $v $arch: the sum is the release's (.sha256 and install script)"
+		fi
+	done
+	# The newest: the version nixos.org's installer installs; its date: when
+	# its install script was put up.
+	latest=$(get "$NIX_INSTALL_URL" | grep -oE 'nix-[0-9]+\.[0-9]+\.[0-9]+-x86_64-linux' | head -n 1 | sed -E 's/^nix-//; s/-x86_64-linux$//')
+	date=""
+	if [ -n "$latest" ]; then
+		lm=$(curl -sSI -L --connect-timeout 10 --max-time 40 -A "$UA" "$NIX_RELEASES/nix-$latest/install" | tr -d '\r' | sed -n 's/^[Ll]ast-[Mm]odified: //p' | tail -n 1)
+		[ -z "$lm" ] || date=$(date -u -d "$lm" +%F 2>/dev/null)
+	fi
+	[ -n "$date" ] || date=$today
+	newer_pin nix "Nix" "$v" "$latest" "$date" \
+		"V= and both sum= (the .sha256 files under $NIX_RELEASES/nix-$latest/, the same as in its install script) in internal/guest/features/nix.toml; a live run of the feature" \
+		"https://nix.dev/manual/nix/latest/release-notes/"
+}
+
 # --- 6. shared hosts -------------------------------------------------------
 
 check_shared() {
@@ -1561,6 +1608,7 @@ want groups && check_groups
 want claude-code && check_claude_code
 want go && check_go
 want release && check_release
+want nix && check_nix
 want shared && check_shared
 want live && check_live
 

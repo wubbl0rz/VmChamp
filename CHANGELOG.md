@@ -306,6 +306,10 @@ section after the version it tags).
   title) is the host's, the machine's text is shown as a quote, plain,
   with runes the font lacks as "?". Tests on an X display
   (`VMCHAMP_POPUP_TEST_DISPLAY`, such as an Xvfb) with byte budgets.
+- `tools/upkeep.sh --only nix` (also in a full run) checks the feature
+  nix's pinned Nix: both sums against the release's `.sha256` files and
+  its install script, and a newer Nix (the one nixos.org's installer
+  installs) is NEW once 7 days old.
 - Fuzz tests of what the machine or the outside sends: the bridge's
   requests, notices and copies, the terminal filter for a machine's
   output, settings and config files, feature files, fork streams, the
