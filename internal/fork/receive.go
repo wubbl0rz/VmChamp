@@ -287,7 +287,7 @@ func Receive(in io.Reader, out io.Writer, version string, place func(*Manifest) 
 		if err != nil {
 			return refuse(err)
 		}
-		if _, err := Unpack(br, tmp); err != nil {
+		if _, err := Unpack(br, tmp, room(pt.Bytes)); err != nil {
 			if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
 				return refuse(fmt.Errorf("the connection broke while the %s went; %s keeps nothing of it, fork again", partWords(pt.Name), pl.Host))
 			}

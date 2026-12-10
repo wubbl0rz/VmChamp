@@ -392,6 +392,19 @@ section after the version it tags).
 - `vmchamp fork` prints the target's notes, errors and directory without
   terminal escapes or control characters (C1 ones too, in every error
   line), and either end refuses an endless first line from the other.
+- Security: the receiving end of `vmchamp fork` writes no more than the
+  room it checked for (a tree that grew since the question is refused
+  before it fills the disk) and refuses sparse file entries, which never
+  come from fork.
+- Security: the `vmchamp fork` question names the host access the machine
+  gets on the target: its mounts, USB devices, ssh agent forwarding and a
+  clipboard setting other than the default, and warns of `.git` entries
+  host git would run that were not checked yet.
+- Security: `vmchamp fork` refuses a target that has a custom setup left
+  under the project's key, like its other leftover files, instead of
+  taking it over.
+- `vmchamp fork` no longer hangs on a file that turns into a fifo while it
+  packs; it is left out like the other fifos.
 
 ### Internal
 

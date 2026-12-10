@@ -119,7 +119,7 @@ func TestPackUnpack(t *testing.T) {
 	}
 	dst := t.TempDir()
 	writable(t, dst)
-	ust, err := Unpack(&buf, dst)
+	ust, err := Unpack(&buf, dst, 1<<30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestUnpackStaysInside(t *testing.T) {
 			victim := filepath.Join(outside, "victim")
 			write(t, outside, map[string]string{"victim": "mine"})
 			os.Mkdir(dst, 0o700)
-			Unpack(rawTar(t, hdrs(outside, victim)...), dst)
+			Unpack(rawTar(t, hdrs(outside, victim)...), dst, 1<<30)
 			for _, evil := range []string{filepath.Join(outside, "evil"), filepath.Join(base, "evil")} {
 				if _, err := os.Lstat(evil); err == nil {
 					t.Error("wrote outside: " + evil)
@@ -242,7 +242,7 @@ func TestUnpackStaysInside(t *testing.T) {
 	dst := t.TempDir()
 	b := rawTar(t, &tar.Header{Name: "v", Typeflag: tar.TypeSymlink, Linkname: victim},
 		&tar.Header{Name: "v/", Typeflag: tar.TypeDir, Mode: 0o777})
-	Unpack(b, dst)
+	Unpack(b, dst, 1<<30)
 	if fi, _ := os.Stat(victim); fi.Mode().Perm() != 0o644 {
 		t.Errorf("a dir entry over a link changed the victim's mode: %v", fi.Mode())
 	}
@@ -266,7 +266,7 @@ func TestUnpackCutOrChanged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dst := t.TempDir()
 			writable(t, dst)
-			if _, err := Unpack(bytes.NewReader(b), dst); err == nil {
+			if _, err := Unpack(bytes.NewReader(b), dst, 1<<30); err == nil {
 				t.Error("no error")
 			}
 		})
