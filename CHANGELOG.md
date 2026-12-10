@@ -8,6 +8,14 @@ section after the version it tags).
 
 ### New
 
+- **`vmchamp logs` of several machines**: `-m` more than once, or
+  **`--all`** for every machine. `vmchamp logs -f -m web -m api` interleaves
+  their lines, each after the machine's name in its own colour (plain with
+  `NO_COLOR`), then the log's name; it ends when the last of them is
+  removed. Without `-f` they come one after another, each under a heading.
+  With `-f`, `--all` follows the running machines. `--path` and `--raw`
+  take one machine. Completion offers `-m` again for logs, without the names
+  already given, and `--all`.
 - **`vmchamp-secret NAME`** in a machine reads a host file, such as a
   token, only once you say yes: `GITHUB_TOKEN=$(vmchamp-secret gh-token) gh
   release create v1`. You list the files per project by name with
@@ -163,6 +171,9 @@ section after the version it tags).
 
 ### Fixed
 
+- **A second `-m`** to a command that takes one machine is an error
+  (`-m given twice: start takes one machine`); the last one used to win
+  silently.
 - A new git hook or config a running machine writes is no longer taken
   as told when the bridge's notice did not reach you (over the rate
   limit): the next start or stop warns of it.

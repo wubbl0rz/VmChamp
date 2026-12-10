@@ -130,7 +130,7 @@ func TestCompCommands(t *testing.T) {
 			name = a
 		}
 		if machineCommands[name] {
-			want = compFlag{machine: machineNames, multi: c.name == "rm"}
+			want = compFlag{machine: machineNames, multi: c.name == "rm" || c.name == "logs"}
 			if c.name == "scratch" {
 				want.machine = scratchNames
 			}

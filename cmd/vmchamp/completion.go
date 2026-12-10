@@ -96,7 +96,7 @@ func compCommands() []compCommand {
 			usage := strings.Join(strings.Fields(f.Usage), " ")
 			cf := compFlag{name: f.Name, usage: usage, boolean: isBool(f)}
 			if f.Name == "machine" && machineCommands[d.name] {
-				cf.machine, cf.multi = machineNames, d.name == "rm"
+				cf.machine, cf.multi = machineNames, d.name == "rm" || d.name == "logs"
 				if d.name == "scratch" {
 					cf.machine = scratchNames
 				}
@@ -286,7 +286,7 @@ func ownFlags(name string) *flag.FlagSet {
 		fl, _ := lsFlags()
 		return fl
 	case "logs":
-		fl, _, _, _, _ := logsFlags()
+		fl, _ := logsFlags()
 		return fl
 	case "filter":
 		fl, _ := filterFlags()

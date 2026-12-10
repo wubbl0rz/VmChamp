@@ -10,20 +10,20 @@ Usage: vmchamp logs [options]
 Show the end of each project log on the host; inside the machine, journalctl.
 
 Options:
-  --build                 show the last image build
-  --bridge                show host requests and network refusals
-  --console               show the machine's console (vm) or output (container)
-  --builder               show the vm builder's console
-  --builder-net           show the vm builder's network helper
-  --bootstrap             show the last builder bootstrap
-  --bootstrap-net         show the last bootstrap's network helper
-  -f, --follow            keep printing new lines
-  --path                  print the log paths only
-  --raw                   print the log unchanged, with escape codes
-  -m, --machine NAME|DIR  the machine, not this directory's
-  -h, --help              show this help
+  --build                       the last image build
+  --bridge                      host requests and network refusals
+  --console                     the machine's console (vm) or output (container)
+  --builder, --builder-net      the vm builder's console, network helper
+  --bootstrap, --bootstrap-net  the last builder bootstrap, its helper
+  -f, --follow                  keep printing new lines
+  --path                        print the log paths only
+  --raw                         print the log unchanged, with escape codes
+  -m, --machine NAME|DIR        a machine, not this directory's; repeatable
+  --all                         every machine; with -f the running ones
+  -h, --help                    show this help
 
 Examples:
+  vmchamp logs -f -m web -m api
   vmchamp logs --console --raw | less -R
 ```
 
@@ -56,3 +56,27 @@ The machine's own logs (journalctl) are in the machine.
   console goes on after a restart with its new boot.
 - Escape sequences from the machine are removed, also in pipes and files.
   `--raw` keeps them: `vmchamp logs --console --raw | less -R`.
+
+### Several machines
+
+`-m` more than once shows the logs of each machine named, `--all` those of
+every machine (`vmchamp ls`). With `-f`, `--all` means the running ones.
+
+- Without `-f`: one machine after another, each under a heading with its
+  name and directory.
+- With `-f`: the lines of all of them interleaved, each prefixed with the
+  machine's name (each machine in its own colour; plain with `NO_COLOR` or
+  in a pipe), then the log's name:
+
+  ```text
+  web console       │ [  OK  ] Started nginx.service
+  api console       │ [  OK  ] Reached target multi-user.target
+  ```
+
+  The builder's logs, the same for all machines, come once, with no
+  machine name. When `vmchamp rm` removes one machine, its logs end; `-f`
+  ends when all of them are gone.
+- `--path` and `--raw` take one machine. `--all` and `-m` do not go
+  together.
+
+Every other command takes one machine: a second `-m` there is an error.
