@@ -316,7 +316,9 @@ its line and its `}` at the start of a line. When the editor closes,
 vmchamp checks a copy (this form and `sh -n`) and saves it only if it
 passes; else the editor opens again with the error at the top. Closing the
 editor without a change keeps the file as it was. An emptied file gets the
-template back. To turn the custom setup off, empty the functions;
+template back: the editor opens again with it, a comment at the top and a
+line in the terminal say so, and closing it without a change saves the
+template. To turn the custom setup off, empty the functions;
 `vmchamp rm` removes the file with the project.
 
 - **`run_layer`** runs as root, once, into a cached layer of this project

@@ -327,7 +327,10 @@ When the editor closes, vmchamp checks the file. Errors: a line that does not
 parse, an unknown key, a value not allowed, a network group name used
 elsewhere. Warnings: a family without an entry, no summary, nothing to install,
 a group that hides one of vmchamp's. On an error it offers the editor again.
-Projects with a broken feature fail to start until it parses.
+Projects with a broken feature fail to start until it parses. An emptied
+file gets the template of `features new` back: the editor opens again with
+it, a comment at the top and a line in the terminal say so, and closing it
+without a change saves the template.
 
 A change of meaning makes every machine with the feature outdated. A changed
 network group applies to running machines at once; edit names the projects

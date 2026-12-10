@@ -285,7 +285,8 @@ func editFeature(ctx context.Context, dir, name string, builtin map[string]*gues
 }
 
 // editFeatureFile opens path in $VISUAL/$EDITOR (else vi), then checks the
-// feature and its filter. On an error it offers the editor again when there
+// feature and its filter. Emptied, it is featureTemplate again, in the
+// editor again with resetLines on top (taken out after). On an error it offers the editor again when there
 // is a terminal; warnings and projects using changed groups are only shown.
 func editFeatureFile(ctx context.Context, w io.Writer, path, name string, builtin map[string]*guest.Feature) error {
 	old, _ := os.ReadFile(path)
@@ -298,8 +299,22 @@ func editFeatureFile(ctx context.Context, w io.Writer, path, name string, builti
 			return err
 		}
 		b, err := os.ReadFile(path)
-		if err != nil {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
+		}
+		if emptied(string(b)) {
+			// Emptied: the template again, with resetLines on top.
+			if err := os.WriteFile(path, []byte(resetLines+featureTemplate(name)), 0o600); err != nil {
+				return err
+			}
+			sayReset(w, "feature "+name)
+			continue
+		}
+		if s := withoutNotes(string(b)); s != string(b) {
+			b = []byte(s)
+			if err := os.WriteFile(path, b, 0o600); err != nil {
+				return err
+			}
 		}
 		cost := "projects with " + name + " fail to start until it does"
 		warns, err := checkFeature(name, b, builtin)

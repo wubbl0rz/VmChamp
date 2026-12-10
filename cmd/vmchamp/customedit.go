@@ -11,17 +11,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/custom"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
-
-// customNote starts the lines editCustom puts at the top of the copy
-// to say what is wrong with it; they are taken out again before the
-// check.
-const customNote = "# vmchamp: "
 
 // editCustom lets the user edit p's custom setup in the editor (edit,
 // runEditor in a terminal) and says on w how it ended, in one line:
@@ -30,7 +24,8 @@ const customNote = "# vmchamp: "
 //   - changed and not good (custom.Check): the editor again, the error
 //     at the top as comments; closed unchanged then: the previous one
 //     stays;
-//   - emptied: the template, in the editor again; closed so: saved.
+//   - emptied: the template, in the editor again with resetLines at
+//     the top and a line on w; closed so: saved.
 func editCustom(ctx context.Context, w io.Writer, p *project.Project, edit func(path string) error) error {
 	path, err := p.SafeCustomFile()
 	if err != nil {
@@ -50,12 +45,10 @@ func editCustom(ctx context.Context, w io.Writer, p *project.Project, edit func(
 	}
 	defer os.RemoveAll(dir)
 	copyPath := filepath.Join(dir, filepath.Base(path))
-	text, note, template := string(cur), "", false
+	// top: the note lines above text in the copy (an error, a reset).
+	text, top, template := string(cur), "", false
 	for {
-		give := text
-		if note != "" {
-			give = noteLines(note) + text
-		}
+		give := top + text
 		if err := os.WriteFile(copyPath, []byte(give), 0o600); err != nil {
 			return err
 		}
@@ -66,7 +59,7 @@ func editCustom(ctx context.Context, w io.Writer, p *project.Project, edit func(
 		case unchanged && template:
 			// Emptied, the template given back and taken as it is.
 			b = []byte(custom.Template)
-		case unchanged && note != "":
+		case unchanged && top != "":
 			fmt.Fprintln(w, "custom setup not saved: the previous one stays")
 			return nil
 		case unchanged:
@@ -74,13 +67,14 @@ func editCustom(ctx context.Context, w io.Writer, p *project.Project, edit func(
 			return nil
 		}
 		got := withoutNotes(string(b))
-		if strings.TrimSpace(got) == "" {
-			text, note, template = custom.Template, "", true
+		if emptied(got) {
+			sayReset(w, "custom setup")
+			text, top, template = custom.Template, resetLines, true
 			continue
 		}
 		sc, err := custom.Check(got)
 		if err != nil {
-			text, note, template = got, err.Error(), false
+			text, top, template = got, noteLines(err.Error()), false
 			continue
 		}
 		if err := writeCustom(path, got); err != nil {
@@ -89,28 +83,6 @@ func editCustom(ctx context.Context, w io.Writer, p *project.Project, edit func(
 		fmt.Fprintln(w, customSaved(old, oldErr, got, sc))
 		return nil
 	}
-}
-
-// noteLines is note as customNote lines, with how to go on.
-func noteLines(note string) string {
-	var b strings.Builder
-	b.WriteString(customNote + "not saved: fix this, or close without a change to keep the previous one:\n")
-	for l := range strings.SplitSeq(note, "\n") {
-		b.WriteString(customNote + "  " + l + "\n")
-	}
-	return b.String()
-}
-
-// withoutNotes is text without the customNote lines at its top.
-func withoutNotes(text string) string {
-	for strings.HasPrefix(text, customNote) {
-		_, rest, ok := strings.Cut(text, "\n")
-		if !ok {
-			return ""
-		}
-		text = rest
-	}
-	return text
 }
 
 // writeCustom puts text in place of the custom setup at path, at once

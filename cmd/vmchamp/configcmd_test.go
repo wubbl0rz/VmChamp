@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/wubbl0rz/VmChamp/internal/config"
 )
 
 func configEnv(t *testing.T) string {
@@ -153,6 +155,20 @@ func TestConfigEdit(t *testing.T) {
 	out, code = cmd(ed("bad", `echo 'bogus = "1"' >> "$1"`))
 	if code != 1 || !strings.Contains(out, path+": line 17: bogus: unknown key") || !strings.Contains(out, "does not read") {
 		t.Errorf("bad edit: %d %q", code, out)
+	}
+	// Emptied: the template again, said on top and in the terminal;
+	// closed so, saved without the note.
+	os.WriteFile(path, []byte("user = \"gina\"\n"), 0o600)
+	again := filepath.Join(dir, "again")
+	out, code = cmd(ed("empty", `if [ -e `+again+` ]; then cp "$1" `+seen+`; else : > "$1"; touch `+again+`; fi`))
+	if code != 0 || !strings.Contains(out, path+" emptied: the default is back in the editor") || !strings.Contains(out, "user: gina → champ") {
+		t.Errorf("emptied: %d %q", code, out)
+	}
+	if b, _ := os.ReadFile(seen); string(b) != resetLines+string(config.Template()) {
+		t.Errorf("given after emptying %q", b)
+	}
+	if b, _ := os.ReadFile(path); string(b) != string(config.Template()) {
+		t.Errorf("saved %q", b)
 	}
 }
 
