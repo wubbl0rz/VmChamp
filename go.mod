@@ -14,10 +14,12 @@ require (
 	github.com/fsouza/go-dockerclient v1.13.3
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/insomniacslk/dhcp v0.0.0-20261014062924-c6bb46ad3f3a
+	github.com/jezek/xgb v1.3.1
 	github.com/muesli/termenv v0.16.0
 	github.com/openshift/imagebuilder v1.2.22
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/sirupsen/logrus v1.10.2
+	golang.org/x/image v0.48.0
 	golang.org/x/sys v0.50.0
 	gvisor.dev/gvisor v0.0.0-20260413194555-9680d69bf798
 )

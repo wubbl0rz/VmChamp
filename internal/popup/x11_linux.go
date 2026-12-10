@@ -1,0 +1,606 @@
+package popup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/draw"
+	"io"
+	"log"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/render"
+	"github.com/jezek/xgb/xproto"
+	"golang.org/x/image/font"
+	"golang.org/x/image/math/fixed"
+)
+
+func init() {
+	// xgb tells of a missing Xauthority on stderr; Show's errors say
+	// what matters.
+	xgb.Logger = log.New(io.Discard, "", 0)
+}
+
+// readyDelay is how long after the window shows that it takes no answer:
+// a key meant for another window (Enter, typed just as it shows) must
+// not answer.
+const readyDelay = 600 * time.Millisecond
+
+// Show shows q on the X display (DISPLAY if ""), waits for the answer and
+// closes the window. ctx ends it early (an error); q's timeout is a
+// Result.
+func Show(ctx context.Context, q Request, display string) (Result, error) {
+	if err := q.Check(); err != nil {
+		return Result{}, err
+	}
+	if display == "" {
+		display = os.Getenv("DISPLAY")
+	}
+	if display == "" {
+		return Result{}, errors.New("no X display: DISPLAY is empty")
+	}
+	c, err := xgb.NewConnDisplay(display)
+	if err != nil {
+		return Result{}, fmt.Errorf("X display %s: %w", display, err)
+	}
+	defer c.Close()
+	return show(ctx, c, q, nil)
+}
+
+// window is one question on a display.
+type window struct {
+	c      *xgb.Conn
+	win    xproto.Window
+	pic    render.Picture
+	a8     render.Pictformat
+	gc8    xproto.Gcontext
+	q      Request
+	l      layout
+	solids map[uint32]render.Picture
+	sets   map[font.Face]*glyphset
+	masks  map[int]render.Picture // circles by radius
+	atoms  map[string]xproto.Atom
+
+	keys    []xproto.Keysym
+	perKey  int
+	minKey  xproto.Keycode
+	hover   int
+	pressed int
+	focus   int
+	readyAt time.Time
+}
+
+type glyphset struct {
+	id   render.Glyphset
+	sent map[rune]bool
+}
+
+// show is Show on the connection c; ready, if not nil, gets the window
+// and its layout once it is drawn (tests drive it from there).
+func show(ctx context.Context, c *xgb.Conn, q Request, ready func(xproto.Window, layout)) (Result, error) {
+	if err := render.Init(c); err != nil {
+		return Result{}, fmt.Errorf("the X display has no RENDER extension: %w", err)
+	}
+	setup := xproto.Setup(c)
+	s := setup.DefaultScreen(c)
+	scale := dpiScale(c, s.Root)
+	fs, err := newFaces(scale)
+	if err != nil {
+		return Result{}, err
+	}
+	w := &window{
+		c: c, q: q, l: newLayout(q, fs, scale),
+		solids: map[uint32]render.Picture{}, sets: map[font.Face]*glyphset{},
+		masks: map[int]render.Picture{}, atoms: map[string]xproto.Atom{},
+		hover: -1, pressed: -1, focus: q.FocusIndex(),
+	}
+	if err := w.create(s); err != nil {
+		return Result{}, err
+	}
+	defer xproto.DestroyWindow(c, w.win)
+	if err := w.keymap(setup); err != nil {
+		return Result{}, err
+	}
+
+	events := make(chan xgb.Event)
+	lost := make(chan struct{})
+	go func() {
+		for {
+			ev, xerr := c.WaitForEvent()
+			if ev == nil && xerr == nil {
+				close(lost)
+				return
+			}
+			if ev != nil {
+				select {
+				case events <- ev:
+				case <-ctx.Done():
+					return
+				}
+			}
+			// An X error (a request the server refused, such as a hint
+			// an untrusted ssh -X client may not send) changes nothing.
+		}
+	}()
+	timeout := time.NewTimer(q.Timeout())
+	defer timeout.Stop()
+	drawn := false
+	for {
+		select {
+		case <-ctx.Done():
+			return Result{}, ctx.Err()
+		case <-lost:
+			return Result{}, errors.New("the X display closed the connection")
+		case <-timeout.C:
+			return Result{Closed: ClosedTimeout}, nil
+		case ev := <-events:
+			if r, done := w.handle(ev); done {
+				return r, nil
+			}
+			if !drawn && !w.readyAt.IsZero() {
+				drawn = true
+				if ready != nil {
+					ready(w.win, w.l)
+				}
+			}
+		}
+	}
+}
+
+func (w *window) atom(name string) xproto.Atom {
+	if a, ok := w.atoms[name]; ok {
+		return a
+	}
+	r, err := xproto.InternAtom(w.c, false, uint16(len(name)), name).Reply()
+	if err != nil {
+		return 0
+	}
+	w.atoms[name] = r.Atom
+	return r.Atom
+}
+
+func (w *window) prop(name, typ string, format byte, data []byte) {
+	t := xproto.Atom(xproto.AtomString)
+	if typ != "" {
+		t = w.atom(typ)
+	}
+	n := uint32(len(data)) / uint32(format/8)
+	xproto.ChangeProperty(w.c, xproto.PropModeReplace, w.win, w.atom(name), t, format, n, data)
+}
+
+func u32s(vs ...uint32) []byte {
+	b := make([]byte, 4*len(vs))
+	for i, v := range vs {
+		xgb.Put32(b[4*i:], v)
+	}
+	return b
+}
+
+// create makes the window, its hints and pictures, and maps it.
+func (w *window) create(s *xproto.ScreenInfo) error {
+	var err error
+	if w.win, err = xproto.NewWindowId(w.c); err != nil {
+		return err
+	}
+	x := max(0, (int(s.WidthInPixels)-w.l.W)/2)
+	y := max(0, (int(s.HeightInPixels)-w.l.H)/3)
+	mask := uint32(xproto.EventMaskExposure | xproto.EventMaskKeyPress | xproto.EventMaskButtonPress |
+		xproto.EventMaskButtonRelease | xproto.EventMaskPointerMotion | xproto.EventMaskLeaveWindow |
+		xproto.EventMaskStructureNotify)
+	if err := xproto.CreateWindowChecked(w.c, s.RootDepth, w.win, s.Root, int16(x), int16(y),
+		uint16(w.l.W), uint16(w.l.H), 0, xproto.WindowClassInputOutput, s.RootVisual,
+		xproto.CwBackPixel|xproto.CwEventMask, []uint32{colBG, mask}).Check(); err != nil {
+		return fmt.Errorf("X window: %w", err)
+	}
+	title := w.q.Title()
+	w.prop("_NET_WM_NAME", "UTF8_STRING", 8, []byte(title))
+	w.prop("WM_NAME", "", 8, []byte(title))
+	w.prop("WM_CLASS", "", 8, []byte("vmchamp-popup\x00vmchamp\x00"))
+	w.prop("_NET_WM_WINDOW_TYPE", "ATOM", 32, u32s(uint32(w.atom("_NET_WM_WINDOW_TYPE_DIALOG"))))
+	w.prop("_NET_WM_STATE", "ATOM", 32, u32s(uint32(w.atom("_NET_WM_STATE_ABOVE")), uint32(w.atom("_NET_WM_STATE_DEMANDS_ATTENTION"))))
+	w.prop("WM_PROTOCOLS", "ATOM", 32, u32s(uint32(w.atom("WM_DELETE_WINDOW"))))
+	// WM_HINTS: input, urgency.
+	w.prop("WM_HINTS", "WM_HINTS", 32, u32s(1|256, 1, 0, 0, 0, 0, 0, 0, 0))
+	// WM_NORMAL_HINTS: program position and size, fixed size.
+	ww, hh := uint32(w.l.W), uint32(w.l.H)
+	w.prop("WM_NORMAL_HINTS", "WM_SIZE_HINTS", 32, u32s(4|8|16|32, uint32(x), uint32(y), ww, hh, ww, hh, ww, hh, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+
+	formats, err := render.QueryPictFormats(w.c).Reply()
+	if err != nil {
+		return err
+	}
+	var winFmt render.Pictformat
+	for _, sc := range formats.Screens {
+		for _, d := range sc.Depths {
+			for _, v := range d.Visuals {
+				if v.Visual == s.RootVisual {
+					winFmt = v.Format
+				}
+			}
+		}
+	}
+	for _, f := range formats.Formats {
+		if f.Depth == 8 && f.Type == render.PictTypeDirect && f.Direct.AlphaMask == 0xff && f.Direct.RedMask == 0 {
+			w.a8 = f.Id
+		}
+	}
+	if winFmt == 0 || w.a8 == 0 {
+		return errors.New("the X display's RENDER has no format for the window or for glyphs")
+	}
+	if w.pic, err = render.NewPictureId(w.c); err != nil {
+		return err
+	}
+	render.CreatePicture(w.c, w.pic, xproto.Drawable(w.win), winFmt, 0, nil)
+	xproto.MapWindow(w.c, w.win)
+	// Ask for the focus (a window manager may refuse: then the urgency
+	// hint marks it).
+	ev := xproto.ClientMessageEvent{Format: 32, Window: w.win, Type: w.atom("_NET_ACTIVE_WINDOW"),
+		Data: xproto.ClientMessageDataUnionData32New([]uint32{1, 0, 0, 0, 0})}
+	xproto.SendEvent(w.c, false, s.Root,
+		xproto.EventMaskSubstructureRedirect|xproto.EventMaskSubstructureNotify, string(ev.Bytes()))
+	return nil
+}
+
+// keymap reads the display's keyboard map (keycode to keysyms).
+func (w *window) keymap(setup *xproto.SetupInfo) error {
+	n := byte(setup.MaxKeycode - setup.MinKeycode + 1)
+	km, err := xproto.GetKeyboardMapping(w.c, setup.MinKeycode, n).Reply()
+	if err != nil {
+		return err
+	}
+	w.keys, w.perKey, w.minKey = km.Keysyms, int(km.KeysymsPerKeycode), setup.MinKeycode
+	return nil
+}
+
+func (w *window) keysym(code xproto.Keycode, shift bool) xproto.Keysym {
+	i := (int(code) - int(w.minKey)) * w.perKey
+	if i < 0 || i+1 >= len(w.keys) || w.perKey < 2 {
+		return 0
+	}
+	if shift && w.keys[i+1] != 0 {
+		return w.keys[i+1]
+	}
+	return w.keys[i]
+}
+
+// Keysyms the window knows.
+const (
+	ksTab      = 0xff09
+	ksLeftTab  = 0xfe20
+	ksReturn   = 0xff0d
+	ksKPEnter  = 0xff8d
+	ksEscape   = 0xff1b
+	ksLeft     = 0xff51
+	ksRight    = 0xff53
+	ksSpace    = 0x0020
+	shiftState = xproto.ModMaskShift
+)
+
+// handle does what ev asks; done with the result once answered.
+func (w *window) handle(ev xgb.Event) (Result, bool) {
+	switch e := ev.(type) {
+	case xproto.ExposeEvent:
+		if e.Count == 0 {
+			w.drawAll()
+			if w.readyAt.IsZero() {
+				w.readyAt = time.Now().Add(readyDelay)
+			}
+		}
+	case xproto.ClientMessageEvent:
+		if e.Type == w.atom("WM_PROTOCOLS") && xproto.Atom(e.Data.Data32[0]) == w.atom("WM_DELETE_WINDOW") {
+			return Result{Closed: ClosedWindow}, true
+		}
+	case xproto.MotionNotifyEvent:
+		w.setHover(w.at(int(e.EventX), int(e.EventY)))
+	case xproto.LeaveNotifyEvent:
+		w.setHover(-1)
+	case xproto.ButtonPressEvent:
+		if e.Detail == 1 {
+			if i := w.at(int(e.EventX), int(e.EventY)); i >= 0 {
+				w.pressed = i
+				w.drawButton(i)
+			}
+		}
+	case xproto.ButtonReleaseEvent:
+		if e.Detail == 1 && w.pressed >= 0 {
+			i := w.pressed
+			w.pressed = -1
+			w.drawButton(i)
+			if w.at(int(e.EventX), int(e.EventY)) == i {
+				return w.answer(i)
+			}
+		}
+	case xproto.KeyPressEvent:
+		switch w.keysym(e.Detail, e.State&shiftState != 0) {
+		case ksTab:
+			if e.State&shiftState != 0 {
+				w.setFocus(w.focus - 1)
+			} else {
+				w.setFocus(w.focus + 1)
+			}
+		case ksLeftTab, ksLeft:
+			w.setFocus(w.focus - 1)
+		case ksRight:
+			w.setFocus(w.focus + 1)
+		case ksReturn, ksKPEnter, ksSpace:
+			return w.answer(w.focus)
+		case ksEscape:
+			return Result{Closed: ClosedEscape}, true
+		}
+	}
+	return Result{}, false
+}
+
+// answer is button i's answer, unless the window is too new to take one.
+func (w *window) answer(i int) (Result, bool) {
+	if w.readyAt.IsZero() || time.Now().Before(w.readyAt) {
+		return Result{}, false
+	}
+	return Result{Answer: w.q.Buttons[i].ID}, true
+}
+
+// at is the button at x, y; -1: none.
+func (w *window) at(x, y int) int {
+	for i, r := range w.l.Buttons {
+		if image.Pt(x, y).In(r) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (w *window) setHover(i int) {
+	if i == w.hover {
+		return
+	}
+	old := w.hover
+	w.hover = i
+	if old >= 0 {
+		w.drawButton(old)
+	}
+	if i >= 0 {
+		w.drawButton(i)
+	}
+}
+
+func (w *window) setFocus(i int) {
+	n := len(w.l.Buttons)
+	i = (i%n + n) % n
+	if i == w.focus {
+		return
+	}
+	old := w.focus
+	w.focus = i
+	w.drawButton(old)
+	w.drawButton(i)
+}
+
+// Drawing.
+
+func rgb(c uint32) render.Color {
+	return render.Color{Red: uint16(c>>16&0xff) * 0x101, Green: uint16(c>>8&0xff) * 0x101, Blue: uint16(c&0xff) * 0x101, Alpha: 0xffff}
+}
+
+func xrect(r image.Rectangle) xproto.Rectangle {
+	return xproto.Rectangle{X: int16(r.Min.X), Y: int16(r.Min.Y), Width: uint16(max(0, r.Dx())), Height: uint16(max(0, r.Dy()))}
+}
+
+func (w *window) fill(col uint32, rs ...image.Rectangle) {
+	xs := make([]xproto.Rectangle, 0, len(rs))
+	for _, r := range rs {
+		if !r.Empty() {
+			xs = append(xs, xrect(r))
+		}
+	}
+	if len(xs) > 0 {
+		render.FillRectangles(w.c, render.PictOpOver, w.pic, rgb(col), xs)
+	}
+}
+
+func (w *window) solid(col uint32) render.Picture {
+	if p, ok := w.solids[col]; ok {
+		return p
+	}
+	p, err := render.NewPictureId(w.c)
+	if err != nil {
+		return 0
+	}
+	render.CreateSolidFill(w.c, p, rgb(col))
+	w.solids[col] = p
+	return p
+}
+
+// circle is an antialiased disc of radius rad as an A8 picture (sent
+// once per radius).
+func (w *window) circle(rad int) render.Picture {
+	if p, ok := w.masks[rad]; ok {
+		return p
+	}
+	d := 2 * rad
+	stride := (d + 3) &^ 3
+	data := make([]byte, stride*d)
+	const ss = 4
+	r2 := float64(rad * rad)
+	for y := 0; y < d; y++ {
+		for x := 0; x < d; x++ {
+			in := 0
+			for sy := 0; sy < ss; sy++ {
+				for sx := 0; sx < ss; sx++ {
+					dx := float64(x) + (float64(sx)+0.5)/ss - float64(rad)
+					dy := float64(y) + (float64(sy)+0.5)/ss - float64(rad)
+					if dx*dx+dy*dy <= r2 {
+						in++
+					}
+				}
+			}
+			data[y*stride+x] = byte(in * 255 / (ss * ss))
+		}
+	}
+	pm, _ := xproto.NewPixmapId(w.c)
+	xproto.CreatePixmap(w.c, 8, pm, xproto.Drawable(w.win), uint16(d), uint16(d))
+	if w.gc8 == 0 {
+		w.gc8, _ = xproto.NewGcontextId(w.c)
+		xproto.CreateGC(w.c, w.gc8, xproto.Drawable(pm), 0, nil)
+	}
+	xproto.PutImage(w.c, xproto.ImageFormatZPixmap, xproto.Drawable(pm), w.gc8, uint16(d), uint16(d), 0, 0, 0, 8, data)
+	p, _ := render.NewPictureId(w.c)
+	render.CreatePicture(w.c, p, xproto.Drawable(pm), w.a8, 0, nil)
+	xproto.FreePixmap(w.c, pm)
+	w.masks[rad] = p
+	return p
+}
+
+// roundRect fills r with rounded corners of radius rad.
+func (w *window) roundRect(col uint32, r image.Rectangle, rad int) {
+	rad = min(rad, r.Dx()/2, r.Dy()/2)
+	if rad < 1 {
+		w.fill(col, r)
+		return
+	}
+	w.fill(col,
+		image.Rect(r.Min.X, r.Min.Y+rad, r.Max.X, r.Max.Y-rad),
+		image.Rect(r.Min.X+rad, r.Min.Y, r.Max.X-rad, r.Min.Y+rad),
+		image.Rect(r.Min.X+rad, r.Max.Y-rad, r.Max.X-rad, r.Max.Y))
+	src, mask := w.solid(col), w.circle(rad)
+	for _, k := range [4][4]int{
+		{0, 0, r.Min.X, r.Min.Y},
+		{rad, 0, r.Max.X - rad, r.Min.Y},
+		{0, rad, r.Min.X, r.Max.Y - rad},
+		{rad, rad, r.Max.X - rad, r.Max.Y - rad},
+	} {
+		render.Composite(w.c, render.PictOpOver, src, mask, w.pic, 0, 0,
+			int16(k[0]), int16(k[1]), int16(k[2]), int16(k[3]), uint16(rad), uint16(rad))
+	}
+}
+
+// glyphs sends the glyphs of s in f not sent yet.
+func (w *window) glyphs(f font.Face, s string) *glyphset {
+	gs := w.sets[f]
+	if gs == nil {
+		id, err := render.NewGlyphsetId(w.c)
+		if err != nil {
+			return nil
+		}
+		render.CreateGlyphSet(w.c, id, w.a8)
+		gs = &glyphset{id: id, sent: map[rune]bool{}}
+		w.sets[f] = gs
+	}
+	for _, r := range s {
+		if gs.sent[r] {
+			continue
+		}
+		gs.sent[r] = true
+		var info render.Glyphinfo
+		var data []byte
+		dr, mask, mp, adv, ok := f.Glyph(fixed.P(0, 0), r)
+		if !ok {
+			adv, _ = f.GlyphAdvance(r)
+		} else if !dr.Empty() {
+			gw, gh := dr.Dx(), dr.Dy()
+			a := image.NewAlpha(image.Rect(0, 0, gw, gh))
+			draw.Draw(a, a.Bounds(), mask, mp, draw.Src)
+			stride := (gw + 3) &^ 3
+			data = make([]byte, stride*gh)
+			for y := 0; y < gh; y++ {
+				copy(data[y*stride:], a.Pix[y*a.Stride:y*a.Stride+gw])
+			}
+			info.Width, info.Height = uint16(gw), uint16(gh)
+			info.X, info.Y = int16(-dr.Min.X), int16(-dr.Min.Y)
+		}
+		info.XOff = int16(adv.Round())
+		render.AddGlyphs(w.c, gs.id, 1, []uint32{uint32(r)}, []render.Glyphinfo{info}, data)
+	}
+	return gs
+}
+
+// text draws t: its glyphs by index (sent once each).
+func (w *window) text(t text) {
+	if t.S == "" {
+		return
+	}
+	gs := w.glyphs(t.Face, t.S)
+	if gs == nil {
+		return
+	}
+	rs := []rune(t.S)
+	var cmds []byte
+	for i := 0; i < len(rs); i += 254 {
+		chunk := rs[i:min(i+254, len(rs))]
+		el := make([]byte, 8+4*len(chunk))
+		el[0] = byte(len(chunk))
+		if i == 0 {
+			xgb.Put16(el[4:], uint16(int16(t.X)))
+			xgb.Put16(el[6:], uint16(int16(t.Y)))
+		}
+		for k, r := range chunk {
+			xgb.Put32(el[8+4*k:], uint32(r))
+		}
+		cmds = append(cmds, el...)
+	}
+	render.CompositeGlyphs32(w.c, render.PictOpOver, w.solid(t.Colour), w.pic, 0, gs.id, 0, 0, cmds)
+}
+
+func (w *window) drawAll() {
+	w.fill(colBG, image.Rect(0, 0, w.l.W, w.l.H))
+	w.fill(colAccent, w.l.Accent)
+	if !w.l.Quote.Empty() {
+		w.roundRect(colQuoteLine, w.l.Quote, w.l.Radius)
+		one := max(1, w.l.Radius/7)
+		w.roundRect(colQuoteBG, w.l.Quote.Inset(one), w.l.Radius-one)
+	}
+	for _, t := range w.l.Texts {
+		w.text(t)
+	}
+	for i := range w.l.Buttons {
+		w.drawButton(i)
+	}
+}
+
+// drawButton draws button i as it is now (hovered, pressed, focused):
+// only its own few rectangles and glyphs.
+func (w *window) drawButton(i int) {
+	r := w.l.Buttons[i]
+	ring := max(2, int(math.Round(float64(w.l.Radius)*2/7)))
+	w.fill(colBG, r.Inset(-ring-1))
+	if i == w.focus {
+		w.roundRect(colAccent, r.Inset(-ring), w.l.Radius+ring)
+	}
+	col := uint32(colButton)
+	switch {
+	case i == w.pressed && i == w.hover:
+		col = colPress
+	case i == w.hover:
+		col = colHover
+	}
+	w.roundRect(col, r, w.l.Radius)
+	w.text(w.l.Labels[i])
+}
+
+// dpiScale is the display's scale: VMCHAMP_POPUP_SCALE if set, else
+// Xft.dpi (from RESOURCE_MANAGER) / 96, between 1 and 3 in steps of 1/4.
+func dpiScale(c *xgb.Conn, root xproto.Window) float64 {
+	pick := func(v float64) float64 {
+		return math.Min(3, math.Max(1, math.Round(v*4)/4))
+	}
+	if v, err := strconv.ParseFloat(os.Getenv("VMCHAMP_POPUP_SCALE"), 64); err == nil {
+		return pick(v)
+	}
+	r, err := xproto.GetProperty(c, false, root, xproto.AtomResourceManager, xproto.AtomString, 0, 1<<16).Reply()
+	if err != nil {
+		return 1
+	}
+	for _, line := range strings.Split(string(r.Value), "\n") {
+		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == "Xft.dpi" {
+			if dpi, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+				return pick(dpi / 96)
+			}
+		}
+	}
+	return 1
+}

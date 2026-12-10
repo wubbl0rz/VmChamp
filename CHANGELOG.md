@@ -229,6 +229,16 @@ section after the version it tags).
 
 ### Internal
 
+- A prototype of vmchamp's own question window, `vmchamp-popup` (not
+  built into releases, nothing calls it yet): a machine's question with
+  up to 4 buttons in an X11 window, also over `ssh -X` through several
+  hops. Pure Go (xgb, XRender, the Go fonts embedded), no C libraries:
+  the glyphs go to the display once, so a hover or a key costs a few
+  hundred bytes, not a picture of the window. Request as JSON on stdin,
+  answer as JSON on stdout; the frame ("Question from machine NAME", the
+  title) is the host's, the machine's text is shown as a quote, plain,
+  with runes the font lacks as "?". Tests on an X display
+  (`VMCHAMP_POPUP_TEST_DISPLAY`, such as an Xvfb) with byte budgets.
 - Fuzz tests of what the machine or the outside sends: the bridge's
   requests, notices and copies, the terminal filter for a machine's
   output, settings and config files, feature files, fork streams, the
