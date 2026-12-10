@@ -439,7 +439,18 @@ func dockerConfig(o UpOptions, k engineKind) (docker.CreateContainerOptions, err
 		Devices:   []docker.Device{{PathOnHost: tunDevice, PathInContainer: tunDevice, CgroupPermissions: "rwm"}},
 		PidsLimit: &pids,
 	}
-	if o.USB {
+	switch {
+	case o.USB && k.rootless:
+		// It cannot make nodes: the picked ones' as they are now, bound
+		// in (ContainerSyncUSB tells when one was replugged since).
+		for _, n := range o.USBNodes {
+			if !usbNodePath(n) {
+				return docker.CreateContainerOptions{}, fmt.Errorf("%q is no USB device node", n)
+			}
+			host.Devices = append(host.Devices, docker.Device{PathOnHost: n, PathInContainer: n, CgroupPermissions: "rwm"})
+		}
+		conf.Labels[USBNodesLabel] = strings.Join(o.USBNodes, ",")
+	case o.USB:
 		// The setting devices: ContainerSyncUSB makes their nodes, the
 		// picked ones only, privileged; the machine itself has no
 		// MKNOD and no /dev/bus/usb of the host.

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -17,6 +18,46 @@ import (
 // ContainerSyncUSB makes them (privileged, from the boot volume); the
 // machine has no MKNOD and the host's /dev/bus/usb is not in it.
 const usbCgroupRule = "c 189:* rwm"
+
+// USBNodesLabel holds the host nodes (UpOptions.USBNodes) a container
+// on a rootless engine got when it was made.
+const USBNodesLabel = "vmchamp.usb-nodes"
+
+// ErrUSBRecreate: a rootless engine's container has a device only as it
+// was when the machine was made.
+var ErrUSBRecreate = errors.New("plugged in after the machine was made: a rootless engine passes devices only to a new one (vmchamp stop, then vmchamp start --recreate)")
+
+// usbNodePath tells whether p is a USB device node's path, as usb.Device.Node has it.
+func usbNodePath(p string) bool {
+	b, d, ok := strings.Cut(strings.TrimPrefix(p, "/dev/bus/usb/"), "/")
+	bus, e1 := strconv.Atoi(b)
+	addr, e2 := strconv.Atoi(d)
+	return ok && strings.HasPrefix(p, "/dev/bus/usb/") && len(b) == 3 && len(d) == 3 && e1 == nil && e2 == nil && bus >= 1 && addr >= 1
+}
+
+// rootlessUSB is ContainerSyncUSB on a rootless engine: the picked
+// devices whose node the machine got when it was made (label, comma
+// separated) are attached, the others wait for a new machine.
+func rootlessUSB(picks []usb.Match, label string) USBSync {
+	got := strings.Split(label, ",")
+	var r USBSync
+	for _, m := range picks {
+		if m.Device == nil {
+			continue
+		}
+		n := m.Device.Node()
+		if slices.Contains(got, n) {
+			r.Attached = append(r.Attached, n)
+			continue
+		}
+		if r.Failed == nil {
+			r.Failed = map[string]error{}
+		}
+		r.Failed[n] = ErrUSBRecreate
+	}
+	slices.Sort(r.Attached)
+	return r
+}
 
 // usbSyncCmd runs ContainerUSB privileged in a container machine.
 var usbSyncCmd = []string{bootVolumeDir + "/" + bootVolumeBin, "internal", "container-usb"}
@@ -51,6 +92,15 @@ func (b DockerBackend) ContainerSyncUSB(ctx context.Context, name string, picks 
 	cli, err := dockerClient(ctx)
 	if err != nil {
 		return r, err
+	}
+	if k, err := kindOf(cli); err != nil {
+		return r, err
+	} else if k.rootless {
+		c, err := cli.InspectContainerWithOptions(docker.InspectContainerOptions{ID: name, Context: ctx})
+		if err != nil {
+			return r, err
+		}
+		return rootlessUSB(picks, c.Config.Labels[USBNodesLabel]), nil
 	}
 	args := []string{strconv.Itoa(uid) + ":" + strconv.Itoa(gid)}
 	for _, m := range picks {

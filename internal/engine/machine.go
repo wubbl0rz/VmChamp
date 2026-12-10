@@ -44,9 +44,11 @@ type UpOptions struct {
 	// USB: the machine takes the setting devices. A vm gets an xHCI
 	// (VMSpec.USB), a container the device rule for USB nodes
 	// (usbCgroupRule); the bridge plugs the devices in (VMSyncUSB,
-	// ContainerSyncUSB).
-	USB     bool
-	Network string // NetInternet, NetAll, NetFiltered or NetClosed
+	// ContainerSyncUSB). On a rootless engine a container gets
+	// USBNodes instead, once: what was plugged in and the user's then.
+	USB      bool
+	USBNodes []string // host /dev/bus/usb/BBB/DDD
+	Network  string   // NetInternet, NetAll, NetFiltered or NetClosed
 	// vm backend: the base disk to copy and the login user vmchamp-boot gives the key.
 	Disk VMBaseFiles
 	User string

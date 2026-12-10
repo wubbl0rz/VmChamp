@@ -195,3 +195,16 @@ func devicesLine(p *project.Project, s *settings.Settings, running bool) string 
 	}
 	return strings.Join(ws, " · ")
 }
+
+// usableNodes are the host nodes of the plugged-in devices specs pick
+// that the user may open (what a rootless engine's new container gets).
+func usableNodes(specs []usb.Spec) []string {
+	devs, _ := usb.Scan(usb.SysRoot)
+	var ns []string
+	for _, m := range usb.Pick(specs, devs) {
+		if m.Device != nil && usb.Usable(*m.Device) {
+			ns = append(ns, m.Device.Node())
+		}
+	}
+	return ns
+}

@@ -248,9 +248,15 @@ of its kind is plugged in.
 - **vm:** the machine gets a USB controller (from its next start) and the
   device by an open file vmchamp hands to QEMU; QEMU sees no other
   device. In the machine the device is the user's, also with sudo no.
-- **container:** a rootful Docker or Podman only. vmchamp makes the
-  picked devices' nodes in the machine's `/dev/bus/usb`, the user's; the
-  machine cannot make others. Rootless engines cannot pass devices.
+- **container on rootful Docker:** vmchamp makes the picked devices'
+  nodes in the machine's `/dev/bus/usb`, the user's, live; the machine
+  cannot make others.
+- **container on rootless Podman:** not live. The machine gets the
+  devices that are plugged in (and yours) when it is made. One plugged
+  in later or replugged (its node has a new number then) comes only with
+  a new machine: `vmchamp stop && vmchamp start --recreate`; `vmchamp
+  status` says so. What you installed by hand outside the home goes
+  with the old machine.
 
 A device the machine has is the machine's: it can use a hardware key
 (with its touch), read and write a USB stick raw, and send the device any

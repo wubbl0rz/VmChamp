@@ -40,15 +40,15 @@ func TestDevicesRow(t *testing.T) {
 	if s.Devices != "" {
 		t.Errorf("off: %q", s.Devices)
 	}
-	// A rootless engine cannot: locked unless the settings name some.
+	// A rootless engine: devices only when the machine is made, said.
 	c := &Settings{Backend: engine.BackendContainer}
 	hr := h
 	hr.EngineCaps = engine.EngineCaps{Podman: true, Rootless: true}
-	if why := devicesRow(c, hr).Locked(); !strings.Contains(why, "rootless") {
-		t.Errorf("rootless: %q", why)
+	if r := devicesRow(c, hr); r.Locked() != "" || !strings.Contains(r.Note(), "--recreate") {
+		t.Errorf("rootless: %q %q", r.Locked(), r.Note())
 	}
-	if why := devicesRow(c, h).Locked(); why != "" {
-		t.Errorf("rootful: %q", why)
+	if r := devicesRow(c, h); r.Locked() != "" || r.Note() != "" {
+		t.Errorf("rootful: %q %q", r.Locked(), r.Note())
 	}
 }
 

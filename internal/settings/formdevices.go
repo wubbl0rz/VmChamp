@@ -9,15 +9,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
-// DevicesWhyNot says why s's machine cannot take USB devices on h; ""
-// when it can. Rootless engines cannot: their machine's root may not
-// make a device node, and a node bound in at creation is stale once the
-// device is plugged in again.
-func DevicesWhyNot(s *Settings, h Host) string {
-	if engine.CapsOf(s.Backend).Kind == engine.KindContainer && h.EngineCaps.Rootless {
-		return "not on a rootless engine: take backend vm or a rootful engine"
-	}
-	return ""
+// RootlessDevices tells whether s's machine gets its devices only when it
+// is made: a container on a rootless engine, which cannot make device
+// nodes (engine.ErrUSBRecreate).
+func RootlessDevices(s *Settings, h Host) bool {
+	return engine.CapsOf(s.Backend).Kind == engine.KindContainer && h.EngineCaps.Rootless
 }
 
 // devicesRow is the form's row of the setting devices: a Sub of the
@@ -53,10 +49,13 @@ func devicesRow(s *Settings, h Host) ui.Row {
 			}
 			return strconv.Itoa(n) + " USB devices"
 		},
-		Locked: func() string {
-			if why := DevicesWhyNot(s, h); why != "" && s.Devices == "" {
-				return why
+		Note: func() string {
+			if RootlessDevices(s, h) {
+				return "rootless engine: a device plugged in later needs vmchamp start --recreate"
 			}
+			return ""
+		},
+		Locked: func() string {
 			if len(sub) == 0 {
 				return "no USB devices on this host"
 			}

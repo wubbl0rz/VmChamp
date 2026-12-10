@@ -11,8 +11,10 @@ section after the version it tags).
 - **USB devices in a machine** (setting `devices`): `vmchamp setup` lists
   the host's USB devices to search and pick; the machine gets them raw
   (`/dev/bus/usb`, libusb), live, also after a replug. vm: a USB
-  controller and the device by an fd vmchamp hands to QEMU; container:
-  rootful engines only. A device you may not open on the host is not
+  controller and the device by an fd vmchamp hands to QEMU; container on
+  rootful Docker: its node, made live; on rootless Podman: the devices
+  plugged in when the machine is made (a replug needs `vmchamp start
+  --recreate`). A device you may not open on the host is not
   passed: setup asks to give it to you (a udev rule, written with
   sudo) and takes it back once no project picks it.
   `vmchamp status` says per device whether the machine has it.

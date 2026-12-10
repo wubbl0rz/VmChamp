@@ -230,6 +230,10 @@ func setup(ctx context.Context, args []string) error {
 		if pairs != nil {
 			saved = "settings saved " + ui.Dim("·") + " "
 		}
+		if _, rootless := m.Labels[engine.USBNodesLabel]; rootless {
+			fmt.Printf("%s  %s%s applies them %s\n", ui.Bold(p.Name), saved, ui.Cyan("vmchamp stop"+hereOpt(p)+" && vmchamp start --recreate"+hereOpt(p)), ui.Dim("(a rootless engine: devices only in a new machine)"))
+			return nil
+		}
 		fmt.Printf("%s  %sthe running machine takes the devices at once (vmchamp status shows them)\n", ui.Bold(p.Name), saved)
 		return nil
 	}

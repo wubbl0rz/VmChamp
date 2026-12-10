@@ -351,9 +351,6 @@ func (st *starter) checkHost() error {
 		if err := s.NestedContainersMisfit(guest.CatalogLookup(st.cat), caps); err != nil {
 			return err
 		}
-		if why := settings.DevicesWhyNot(s, settings.Host{EngineCaps: caps}); why != "" && s.Devices != "" {
-			return fmt.Errorf("devices %s: %s (vmchamp setup devices= takes them out)", s.Devices, why)
-		}
 	}
 	return nil
 }
@@ -594,6 +591,10 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 		Name: p.VM(), Hostname: plan.Hostname(p), Labels: labels, Volumes: volumes, Mounts: mounts.Volumes(st.mounts),
 		CPUs: s.CPUs, MemMiB: s.MemMiB, DiskGiB: s.DiskGiB, Nested: s.Nested, Balloon: s.Balloon, Network: s.Network,
 		USB: s.Devices != "",
+	}
+	if o.USB && engine.CapsOf(s.Backend).Kind == engine.KindContainer {
+		// For a rootless engine, which takes them only now.
+		o.USBNodes = usableNodes(s.DeviceSpecs())
 	}
 	if o.DenyLog, err = p.BridgeLogFile(); err != nil {
 		return engine.UpOptions{}, err
