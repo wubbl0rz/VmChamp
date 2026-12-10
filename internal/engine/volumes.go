@@ -19,13 +19,14 @@ import (
 // machine is stopped and cannot change the dirs.
 //
 // The same holds in the machine: a volume whose guest dir lies in
-// another one's (a mount of the setting in the home, ~/ai/skills) is
-// mounted where the outer one's dir on the host leads; the machine
-// could have made a part of that way a symlink (~/ai -> /etc), and the
-// engine, or the guest's mount, would follow it and put the volume over
-// a dir of the machine's own system (a rw one over /etc/sudoers.d). So
-// each part of that way, on the host, must be a real directory; a part
-// not there is made (by vmchamp, not by the engine as root).
+// another one's (a rw mount of the setting in a read-only one; any
+// volume in a machine's home) is mounted where the outer one's dir on
+// the host leads; had the machine made a part of that way a symlink
+// (~/ai -> /etc), the engine, or the guest's mount, would follow it and
+// put the volume over a dir of the machine's own system (a rw one over
+// /etc/sudoers.d). So each part of that way, on the host, must be a
+// real directory; a part not there is made (by vmchamp, not by the
+// engine as root).
 func checkVolumes(vols []string) error {
 	var hosts []string
 	type vol struct{ host, guest string }

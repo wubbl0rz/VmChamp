@@ -33,8 +33,8 @@ Fields of `--json` worth knowing:
 - `features`: features installed; `features_available`: those the user
   could add on the host (`vmchamp features add NAME`).
 - `mounts`, `persistence`: which dirs live on the host (`/work`, the
-  home, and the extra dirs the user mounted: under the home, or under
-  `/vmchamp/host`). Everything else on the machine's disk is lost when
+  home, and the extra dirs the user mounted: under `/vmchamp/host`, at
+  their host path). Everything else on the machine's disk is lost when
   the machine is replaced (new features, a new Linux, ...). An extra
   dir with `read_only` (text: "read-only") is the host's, live: read
   it, but every write fails (EROFS), also as root, and that is on

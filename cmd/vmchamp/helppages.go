@@ -598,8 +598,8 @@ vmchamp-secret, each by a name, with what it may read now.`,
 			"mounts COMMAND [options] DIR...",
 		},
 		about: `List the host dirs the machine sees beside /work and its home: live,
-read-only unless rw. A dir in your home lands at the same place in the
-machine's home, others under /vmchamp/host. --global: every machine's.`,
+read-only unless rw, each under /vmchamp/host at its host path
+(~/dotfiles: /vmchamp/host/home/you/dotfiles). --global: every machine's.`,
 		cmds:  mountsCommands,
 		descs: subDescs(mountsCommands, mountsSubDescs),
 		opts: [][2]string{
@@ -615,13 +615,14 @@ machine's home, others under /vmchamp/host. --global: every machine's.`,
 		usage: []string{"mounts add [-m NAME|DIR | --global] [--rw [--yes]] DIR..."},
 		about: `Mount host dirs in the project's machine (--global: in every machine),
 read-only: root in the machine cannot write either. --rw lets it write,
-after a warning. The next start applies it: a vm takes it, a container
-is replaced (/work and the home stay).`,
+after a warning; so does a dir with keys or tokens (~/.ssh). The next
+start applies it: a vm takes it, a container is replaced (/work and the
+home stay).`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 			{"--global", "every machine (vmchamp's config)"},
 			{"--rw", "the machine may write in it (asks first)"},
-			{"-y, --yes", "--rw: do not ask"},
+			{"-y, --yes", "do not ask (--rw, keys or tokens)"},
 		},
 		examples: []string{
 			"vmchamp mounts add ~/dotfiles ~/notes",

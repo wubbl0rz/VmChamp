@@ -159,6 +159,12 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 	if warn != nil {
 		st.task.Warn("your features: %v", warn)
 	}
+	// A mount a symlink leads to a sensitive dir (since its add, maybe).
+	for _, m := range st.mounts {
+		if m.Linked {
+			st.task.Warn("mount %s", sensitiveWarning(m))
+		}
+	}
 	if hit := dockerNetOverlap(s.FeatureNames(), netd.HostNetworks()); len(hit) > 0 {
 		st.task.Warn("%s (%s)", dockerNetDetail(hit), dockerNetHint)
 	}

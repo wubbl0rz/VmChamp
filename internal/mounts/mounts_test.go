@@ -75,7 +75,7 @@ func testEnv(t *testing.T) Env {
 		t.Fatal(err)
 	}
 	return Env{
-		Home: home, VMHome: "/home/m", Project: filepath.Join(home, "src", "app"),
+		Home: home, Project: filepath.Join(home, "src", "app"),
 		Own: []string{filepath.Join(home, ".config/vmchamp"), filepath.Join(home, ".cache/vmchamp"), filepath.Join(home, ".local/share/vmchamp")},
 	}
 }
@@ -86,10 +86,11 @@ func TestResolveTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Guest != "/home/m/ai/skills" || m.Host != filepath.Join(env.Home, "ai/skills") {
+	host := filepath.Join(env.Home, "ai/skills")
+	if m.Guest != HostRoot+host || m.Host != host || m.Warning != "" {
 		t.Errorf("~/ai/skills: %+v", m)
 	}
-	if m.Volume() != m.Host+":/home/m/ai/skills" {
+	if m.Volume() != host+":"+HostRoot+host {
 		t.Errorf("rw volume %q", m.Volume())
 	}
 	srv := filepath.Join(filepath.Dir(filepath.Dir(env.Home)), "srv", "data")
@@ -100,65 +101,83 @@ func TestResolveTargets(t *testing.T) {
 	if m.Guest != HostRoot+srv || m.Volume() != srv+":"+HostRoot+srv+":ro" {
 		t.Errorf("srv: %+v %q", m, m.Volume())
 	}
-	// Allowed: a dir in ~/.claude and ~/.config.
-	for _, p := range []string{"~/.claude/skills", "~/.config/nvim"} {
-		if _, err := Resolve(Entry{Path: p}, env); err != nil {
-			t.Errorf("%s: %v", p, err)
+	// No warning: a dir in ~/.claude and ~/.config, one holding the project.
+	for _, p := range []string{"~/.claude/skills", "~/.config/nvim", "~/src"} {
+		if m, err := Resolve(Entry{Path: p}, env); err != nil || m.Warning != "" {
+			t.Errorf("%s: %v %q", p, err, m.Warning)
 		}
 	}
 }
 
+// Sensitive dirs: mounted, with a warning naming what they are.
+func TestResolveSensitive(t *testing.T) {
+	env := testEnv(t)
+	os.MkdirAll(filepath.Join(env.Home, ".ssh", "x"), 0o700)
+	for p, want := range map[string]string{
+		"/":                             "root directory",
+		"~":                             "your home",
+		filepath.Dir(env.Home):          "holds ~,",
+		"~/.ssh":                        "is ~/.ssh, ssh's keys",
+		"~/.ssh/x":                      "lies in ~/.ssh",
+		"~/.gnupg":                      "GnuPG",
+		"~/.minisign":                   "minisign",
+		"~/.claude":                     "Claude's",
+		"~/.config":                     "all your programs",
+		"~/.config/vmchamp":             "vmchamp's own",
+		"~/.cache":                      "holds ~/.cache/vmchamp",
+		"~/.local/share/vmchamp/home/m": "lies in ~/.local/share/vmchamp",
+	} {
+		m, err := Resolve(Entry{Path: p}, env)
+		if err != nil || !strings.Contains(m.Warning, want) || m.Linked {
+			t.Errorf("%s: %v, warning %q, linked %v; want %q", p, err, m.Warning, m.Linked, want)
+		}
+	}
+}
+
+// Refused: only what cannot work, the project and what lies in it.
 func TestResolveRefused(t *testing.T) {
 	env := testEnv(t)
-	for _, p := range []string{
-		"/", "~", filepath.Dir(env.Home), // root, home, above it
-		"~/.ssh", "~/.gnupg", "~/.minisign", // keys
-		"~/.claude", "~/.config", // as a whole
-		"~/.config/vmchamp", "~/.cache", "~/.cache/vmchamp", "~/.local/share/vmchamp/home/m", // vmchamp's
-		"~/src", "~/src/app", "~/src/app/sub", // the project, above it, in it
-	} {
+	for _, p := range []string{"~/src/app", "~/src/app/sub"} {
 		_, err := Resolve(Entry{Path: p}, env)
 		var r *Refusal
 		if !errors.As(err, &r) {
 			t.Errorf("%s: %v, want a refusal", p, err)
 		}
 	}
-	// In ~/.ssh: a dir there too.
-	os.MkdirAll(filepath.Join(env.Home, ".ssh", "x"), 0o700)
-	if _, err := Resolve(Entry{Path: "~/.ssh/x"}, env); err == nil {
-		t.Error("~/.ssh/x: not refused")
-	}
 }
 
-// A link to a refused dir is refused by its real path; one the env's
-// dirs are reached through too.
+// A link to a sensitive dir warns by its real path (Linked); the
+// project reached through one is refused.
 func TestResolveSymlinks(t *testing.T) {
 	env := testEnv(t)
 	links := map[string]string{
 		"notes":        env.Home,                           // the home
 		"keys":         filepath.Join(env.Home, ".ssh"),    // ssh's
 		"dotfiles/ssh": filepath.Join(env.Home, ".ssh"),    // through a dir that is fine
-		"work":         filepath.Join(env.Home, "src"),     // holds the project
 		"conf":         filepath.Join(env.Home, ".config"), // as a whole
 	}
 	for l, to := range links {
 		if err := os.Symlink(to, filepath.Join(env.Home, l)); err != nil {
 			t.Fatal(err)
 		}
-		_, err := Resolve(Entry{Path: "~/" + l}, env)
-		var r *Refusal
-		if !errors.As(err, &r) {
-			t.Errorf("~/%s -> %s: %v, want a refusal", l, to, err)
+		m, err := Resolve(Entry{Path: "~/" + l}, env)
+		if err != nil || !m.Linked || !strings.Contains(m.Warning, "a symlink leads there") {
+			t.Errorf("~/%s -> %s: %v %+v, want a warning of the link", l, to, err, m)
 		}
 	}
 	// A link to a fine dir: mounted by its real path, placed by the
 	// path given.
 	os.Symlink(filepath.Join(env.Home, "dotfiles"), filepath.Join(env.Home, "df"))
 	m, err := Resolve(Entry{Path: "~/df"}, env)
-	if err != nil || m.Host != filepath.Join(env.Home, "dotfiles") || m.Guest != "/home/m/df" {
+	if err != nil || m.Host != filepath.Join(env.Home, "dotfiles") || m.Guest != HostRoot+filepath.Join(env.Home, "df") || m.Warning != "" {
 		t.Errorf("~/df: %+v %v", m, err)
 	}
-	// The project reached through a link: its real path is refused too.
+	// The project through a link, and by its real path when reached
+	// through one: refused.
+	os.Symlink(filepath.Join(env.Home, "src"), filepath.Join(env.Home, "work"))
+	if _, err := Resolve(Entry{Path: "~/work/app"}, env); err == nil {
+		t.Error("the project through a link: not refused")
+	}
 	real := env.Project
 	env.Project = filepath.Join(env.Home, "work", "app")
 	if _, err := Resolve(Entry{Path: real}, env); err == nil {
@@ -171,8 +190,8 @@ func TestResolveMissing(t *testing.T) {
 	if _, err := Resolve(Entry{Path: "~/nope"}, env); !errors.Is(err, ErrMissing) {
 		t.Errorf("missing: %v", err)
 	}
-	os.WriteFile(filepath.Join(env.Home, "file"), nil, 0o600)
-	if _, err := Resolve(Entry{Path: "~/file"}, env); err == nil || !strings.Contains(err.Error(), "not a directory") {
+	os.WriteFile(filepath.Join(env.Home, "dotfiles", "file"), nil, 0o600)
+	if _, err := Resolve(Entry{Path: "~/dotfiles/file"}, env); err == nil || !strings.Contains(err.Error(), "only directories") || !strings.Contains(err.Error(), "mounts add ~/dotfiles") {
 		t.Errorf("file: %v", err)
 	}
 }
@@ -189,12 +208,8 @@ func TestMergeResolveAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k := Key(r); !strings.Contains(k, "/home/m/ai/skills,") && !strings.HasSuffix(k, "/home/m/ai/skills") {
+	if k := Key(r); !strings.Contains(k, HostRoot+filepath.Join(env.Home, "ai/skills")) {
 		t.Errorf("Key %q", k)
-	}
-	// Nested: refused.
-	if _, err := ResolveAll(Merge(nil, []Entry{{Path: "~/ai"}, {Path: "~/ai/skills"}}), env); err == nil || !strings.Contains(err.Error(), "mount only one") {
-		t.Errorf("nested: %v", err)
 	}
 	// The error names the entry.
 	_, err = ResolveAll(Merge([]Entry{{Path: "~/gone"}}, nil), env)
@@ -202,4 +217,44 @@ func TestMergeResolveAll(t *testing.T) {
 	if !errors.As(err, &e) || !e.Mount.Global || !errors.Is(err, ErrMissing) {
 		t.Errorf("missing global: %v", err)
 	}
+}
+
+// Nested mounts: a rw one in a read-only one is fine (outer first);
+// the same mode, or read-only in rw, is refused; so is one in another
+// in the machine but elsewhere on the host.
+func TestResolveAllNested(t *testing.T) {
+	env := testEnv(t)
+	ok := func(es ...Entry) []Mount {
+		t.Helper()
+		r, err := ResolveAll(Merge(nil, es), env)
+		if err != nil {
+			t.Fatalf("%v: %v", es, err)
+		}
+		return r
+	}
+	refused := func(want string, es ...Entry) {
+		t.Helper()
+		_, err := ResolveAll(Merge(nil, es), env)
+		var r *Refusal
+		if !errors.As(err, &r) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v: %v, want a refusal with %q", es, err, want)
+		}
+	}
+	r := ok(Entry{Path: "~/ai/skills", RW: true}, Entry{Path: "~/ai"})
+	if r[0].Path != "~/ai" || r[1].Path != "~/ai/skills" {
+		t.Errorf("not outer first: %+v", r)
+	}
+	refused("already (read-only too)", Entry{Path: "~/ai"}, Entry{Path: "~/ai/skills"})
+	refused("already (rw too)", Entry{Path: "~/ai", RW: true}, Entry{Path: "~/ai/skills", RW: true})
+	refused("root in the machine could write it", Entry{Path: "~/ai", RW: true}, Entry{Path: "~/ai/skills"})
+	// The same dir twice, by a link: the same mode refused.
+	os.Symlink(filepath.Join(env.Home, "ai"), filepath.Join(env.Home, "ai2"))
+	refused("already", Entry{Path: "~/ai"}, Entry{Path: "~/ai2"})
+	// In ~/ai in the machine, elsewhere on the host: refused.
+	os.Symlink(filepath.Join(env.Home, "dotfiles"), filepath.Join(env.Home, "ai", "df"))
+	refused("on the host elsewhere", Entry{Path: "~/ai"}, Entry{Path: "~/ai/df", RW: true})
+	// On the host in ~/ai, in the machine elsewhere (a link to it): a
+	// rw one is fine.
+	os.Symlink(filepath.Join(env.Home, "ai", "skills"), filepath.Join(env.Home, "sk"))
+	ok(Entry{Path: "~/ai"}, Entry{Path: "~/sk", RW: true})
 }

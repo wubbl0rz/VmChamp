@@ -11,19 +11,22 @@ section after the version it tags).
 - **`vmchamp mounts add DIR`** gives the project's machine more host
   directories, such as a dotfiles repo or a directory of skills, beside
   `/work` and its home; `--global` gives them to every machine (`mounts`
-  in vmchamp's config), `vmchamp mounts rm DIR` takes one off and
+  in vmchamp's config), `vmchamp mounts rm DIR...` takes them off and
   `vmchamp mounts` lists them. They are live (the machine sees the host's
   directory as it is) and read-only: the host refuses the writes (virtiofsd
   serves a vm read-only, a container gets a read-only bind), root in the
   machine cannot write either. `--rw` lets the machine write, after a
-  warning and a question (`--yes` without a terminal). A directory in your
-  home lands at the same place in the machine's home, any other under
-  `/vmchamp/host`. Refused: `/`, your home, `~/.ssh`, `~/.gnupg`,
-  `~/.minisign`, all of `~/.claude` or `~/.config`, vmchamp's own
-  directories and the project, also through a symlink. A vm takes a change
-  at its next start, a container is replaced then. `vmchamp setup` shows
-  them and takes `mounts=`, `vmchamp status` and `vmchamp-info` in the
-  machine list them. A missing directory makes start fail, naming it.
+  warning and a question (`--yes` without a terminal). Each lands under
+  `/vmchamp/host` at its host path (`~/dotfiles`:
+  `/vmchamp/host/home/you/dotfiles`). A directory with keys or tokens
+  warns and asks too, also when a symlink leads there: `/`, your home,
+  `~/.ssh`, `~/.gnupg`, `~/.minisign`, all of `~/.claude` or `~/.config`,
+  vmchamp's own directories. A rw directory may lie in a read-only one;
+  files and the project are refused. A vm takes a change at its next
+  start, a container is replaced then. `vmchamp setup` shows them and
+  takes `mounts=`, `vmchamp status` and `vmchamp-info` in the machine
+  list them, completion knows them. A missing directory makes start
+  fail, naming it.
 
 - **`vmchamp logs` of several machines**: `-m` more than once, or
   **`--all`** for every machine. `vmchamp logs -f -m web -m api` interleaves

@@ -160,14 +160,15 @@ exact command, and let the user run them.
   them (only reads); `vmchamp mounts add ~/dotfiles` and `vmchamp mounts
   rm ~/dotfiles` change the project's, `--global` every machine's
   (`mounts` in vmchamp's config). Live and read-only, enforced on the
-  host (root in the machine cannot write); a dir in the home lands at
-  the same place in the machine's home, others under `/vmchamp/host`.
+  host (root in the machine cannot write); each lands under
+  `/vmchamp/host` at its host path. Directories only (no single files).
   `--rw` lets the machine write there: it can then change files the
   host runs later (a `.bashrc`, a skill or hook, `.git/hooks`); never
-  suggest `--rw` without saying so. Refused: the home itself, `~/.ssh`,
-  `~/.gnupg`, `~/.minisign`, all of `~/.claude` or `~/.config`,
-  vmchamp's own dirs, the project. The next start applies a change (a
-  container is replaced).
+  suggest `--rw` without saying so. Dirs with keys or tokens (the home
+  itself, `~/.ssh`, `~/.gnupg`, `~/.minisign`, all of `~/.claude` or
+  `~/.config`, vmchamp's own dirs) warn and ask: never suggest one,
+  nor `--yes` for one; that is the user's call. The next start applies
+  a change (a container is replaced).
 - Network rules (mode filtered): `vmchamp filter` lists them (in a
   terminal: the filter view, a full-screen view for the user, where
   `m` switches the mode and `@` edits groups);

@@ -10,8 +10,8 @@ Usage: vmchamp mounts [-m NAME|DIR | --global]
        vmchamp mounts COMMAND [options] DIR...
 
 List the host dirs the machine sees beside /work and its home: live,
-read-only unless rw. A dir in your home lands at the same place in the
-machine's home, others under /vmchamp/host. --global: every machine's.
+read-only unless rw, each under /vmchamp/host at its host path
+(~/dotfiles: /vmchamp/host/home/you/dotfiles). --global: every machine's.
 
 Commands:
   add  mount host dirs in the machine, read-only unless --rw
@@ -38,10 +38,21 @@ Examples:
 - **Read-only** unless added with `--rw`. The host refuses the writes, not the
   machine: in a vm virtiofsd serves the share read-only, a container gets a
   read-only bind mount. Root in the machine cannot write either, nor remount it.
-- **Where:** a directory in your home lands at the same place in the machine
-  user's home (`~/dotfiles` → `/home/<user>/dotfiles`). Any other lands under
-  `/vmchamp/host` (`/srv/data` → `/vmchamp/host/srv/data`). `vmchamp-info` in
-  the machine lists them.
+- **Where:** every mount lands under `/vmchamp/host`, at its path on the host
+  (`~/dotfiles` → `/vmchamp/host/home/<you>/dotfiles`, `/srv/data` →
+  `/vmchamp/host/srv/data`), apart from the machine's own directories.
+  Nothing is mounted into the machine's home. `vmchamp-info` in the machine
+  lists them; a link in the machine makes one handy
+  (`ln -s /vmchamp/host/home/<you>/dotfiles ~/dotfiles`).
+- **Directories only.** For a single file, mount the directory it is in and
+  link to the file in the machine. A bind of one file would miss every save
+  of an editor that writes a new file and renames it; a vm cannot share
+  one at all. For a token there is `vmchamp-secret`.
+- **One in another:** a rw directory in a read-only one is fine
+  (`~/dotfiles` read-only, `~/dotfiles/cache` rw); the outer one is mounted
+  first. Refused are the same mode twice (it is there already) and a
+  read-only one in a rw one: root in a vm could unmount it and write it
+  through the outer one.
 - **When:** the next start applies a change. A vm takes it as it is; a
   container is replaced, since its mounts are fixed when it is made (its home
   and `/work` stay). A running machine keeps its mounts until it stops;
@@ -51,24 +62,28 @@ Examples:
 - A directory that is missing at start is an error that names it: make it, or
   `vmchamp mounts rm` it.
 
-### What is refused
+### Keys and tokens: a warning
 
-Checked when you add a directory and again at every start, by the path you
-give and by its real path, all symlinks followed, so a link cannot bring in
-what the list keeps out:
+Some directories hold what a machine, and an agent in it, should not read.
+`vmchamp mounts add` warns of them and asks (`--yes` answers it without a
+terminal); you decide:
 
 - `/`, your home, and any directory that holds your home;
 - `~/.ssh`, `~/.gnupg`, `~/.minisign`, what lies in them, what holds them;
 - `~/.claude` and `~/.config` as a whole (credentials, hooks, every program's
   settings); a directory in them, such as `~/.claude/skills` or
   `~/.config/nvim`, is fine;
-- vmchamp's own directories (config, cache, data with the machines' homes),
-  what lies in them, what holds them;
-- the project directory, what lies in it, what holds it;
-- two mounts of which one lies in the other.
+- vmchamp's own directories (config, cache, data: the machines' disks and
+  homes, the root key), what lies in them, what holds them.
 
-A mount is made of the real path vmchamp found, opened without following a
-symlink. A link changed later is noticed at the next start.
+Each is checked by the path you give and by its real path, all symlinks
+followed: `~/stuff -> ~/.ssh` warns as `~/.ssh` does. A link like that is
+also warned of at every start, since it may have changed since. `vmchamp
+mounts` shows the warning beside the mount.
+
+Refused is only what cannot work: the project directory or one in it (it is
+`/work` already), a file, and the mounts one in another above. A mount is
+made of the real path vmchamp found, opened without following a symlink.
 
 ### rw: think twice
 
@@ -83,13 +98,6 @@ symlink. A link changed later is noticed at the next start.
 
 A read-only mount has neither problem: the machine can only read it.
 
-### In the machine
-
-A mount into the machine's home needs the directories on its way there.
-vmchamp makes them on the host before the start, and refuses to start if the
-machine made one of them a symlink (`~/ai -> /etc`): a mount would follow it
-and land on a directory of the machine's own system. Remove the link in the
-machine and start again.
 
 ## vmchamp mounts add
 
@@ -98,14 +106,15 @@ Usage: vmchamp mounts add [-m NAME|DIR | --global] [--rw [--yes]] DIR...
 
 Mount host dirs in the project's machine (--global: in every machine),
 read-only: root in the machine cannot write either. --rw lets it write,
-after a warning. The next start applies it: a vm takes it, a container
-is replaced (/work and the home stay).
+after a warning; so does a dir with keys or tokens (~/.ssh). The next
+start applies it: a vm takes it, a container is replaced (/work and the
+home stay).
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
   --global                every machine (vmchamp's config)
   --rw                    the machine may write in it (asks first)
-  -y, --yes               --rw: do not ask
+  -y, --yes               do not ask (--rw, keys or tokens)
   -h, --help              show this help
 
 Examples:

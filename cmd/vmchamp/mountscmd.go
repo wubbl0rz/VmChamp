@@ -2,9 +2,9 @@ package main
 
 // vmchamp mounts: the extra host dirs of machines (package mounts), the
 // project's (settings mounts) and every machine's (vmchamp's config,
-// --global). add checks a dir as start will (the refusals, there now);
-// rw asks first, after a warning. A vm takes a change at its next start,
-// a container is replaced then.
+// --global). add checks a dir as start will (there now, beside the
+// others); a sensitive or rw one asks first, after a warning. A vm takes
+// a change at its next start, a container is replaced then.
 
 import (
 	"context"
@@ -46,7 +46,7 @@ func mountsFlags() (*flag.FlagSet, mountsOpts) {
 	var o mountsOpts
 	o.global = fl.Bool("global", false, "every machine's mounts (vmchamp's config), not the project's")
 	o.rw = fl.Bool("rw", false, "add: the machine may write in it (asks first)")
-	o.yes = fl.Bool("yes", false, "add: do not ask (--rw)")
+	o.yes = fl.Bool("yes", false, "add: do not ask (--rw, a sensitive dir)")
 	fl.BoolVar(o.yes, "y", false, "") // -y: hidden, help shows it by --yes
 	o.machine = machineFlag(fl)
 	return fl, o
@@ -117,7 +117,7 @@ func mountsCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	have := s.MountEntries()
-	changed, err := changeMounts(ctx, os.Stdout, p.Name, &have, sub == "add", es, env, *o.yes)
+	changed, err := changeMounts(ctx, os.Stdout, p.Name, &have, globalMounts, sub == "add", es, env, *o.yes)
 	if err != nil || !changed {
 		return err
 	}
@@ -171,9 +171,10 @@ func mountsApply(m *engine.Machine, backend string) string {
 
 // changeMounts adds es to have (add) or removes their paths, reporting
 // on w as name's: an added dir must be one start takes (mounts.Resolve
-// in env); one there already is only reported (its rw changed to es's);
-// a rw one asks first (rwWarning), unless yes.
-func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.Entry, add bool, es []mounts.Entry, env mounts.Env, yes bool) (bool, error) {
+// in env, and mounts.ResolveAll beside global and have); one there
+// already is only reported (its rw changed to es's); a sensitive or rw
+// one asks first (its warnings), unless yes.
+func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.Entry, global []mounts.Entry, add bool, es []mounts.Entry, env mounts.Env, yes bool) (bool, error) {
 	changed := false
 	for _, e := range es {
 		i := mounts.Index(*have, e.Path)
@@ -191,20 +192,30 @@ func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.
 			fmt.Fprintf(w, "%s has %s already\n", name, e)
 			continue
 		}
-		if _, err := mounts.Resolve(e, env); err != nil {
+		m, err := mounts.Resolve(e, env)
+		if err != nil {
 			return false, fmt.Errorf("%s: %w", e.Path, err)
 		}
-		if e.RW {
-			ok, err := confirmRW(ctx, w, e, yes)
+		next := slices.Clone(*have)
+		if i >= 0 {
+			next[i] = e
+		} else {
+			next = append(next, e)
+		}
+		if _, err := mounts.ResolveAll(mounts.Merge(global, next), env); err != nil {
+			var me *mounts.Error
+			if errors.As(err, &me) && me.Mount.Path != e.Path {
+				return false, fmt.Errorf("%s: %v (beside %s)", e.Path, me.Err, me.Mount.Path)
+			}
+			return false, fmt.Errorf("%s: %w", e.Path, errors.Unwrap(err))
+		}
+		if m.Warning != "" || e.RW {
+			ok, err := confirmMount(ctx, w, m, yes)
 			if err != nil || !ok {
 				return changed, err
 			}
 		}
-		if i >= 0 {
-			(*have)[i] = e
-		} else {
-			*have = append(*have, e)
-		}
+		*have = next
 		fmt.Fprintf(w, "%s  added %s %s %s\n", ui.Bold(name), e.Path, ui.Dim("·"), rwWord(e.RW))
 		changed = true
 	}
@@ -226,14 +237,31 @@ func rwWarning(e mounts.Entry) string {
 		"  · Several machines writing the same directory get in each other's way.", e.Path)
 }
 
-// confirmRW warns of the rw mount e and asks; yes answers it. Without a
-// terminal and without yes, an error naming --yes.
-func confirmRW(ctx context.Context, w io.Writer, e mounts.Entry, yes bool) (bool, error) {
-	ui.Warn(w, "%s", rwWarning(e))
+// sensitiveWarning is what mounting m, a sensitive dir, means.
+func sensitiveWarning(m mounts.Mount) string {
+	can := "read them"
+	if m.RW {
+		can = "read and change them"
+	}
+	return fmt.Sprintf("%s: %s.\n  The machine, and any agent in it, can %s.", m.Path, m.Warning, can)
+}
+
+// confirmMount warns of m (sensitive, rw) and asks; yes answers it.
+// Without a terminal and without yes, an error naming --yes.
+func confirmMount(ctx context.Context, w io.Writer, m mounts.Mount, yes bool) (bool, error) {
+	if m.Warning != "" {
+		ui.Warn(w, "%s", sensitiveWarning(m))
+	}
+	if m.RW {
+		ui.Warn(w, "%s", rwWarning(m.Entry))
+	}
 	if yes {
 		return true, nil
 	}
-	q := "Mount " + e.Path + " rw?"
+	q := "Mount " + m.Path + " anyway?"
+	if m.RW {
+		q = "Mount " + m.Path + " rw?"
+	}
 	if !canAsk() {
 		return false, wouldAsk("mounts add", q, "--yes")
 	}
@@ -250,12 +278,12 @@ func changeGlobalMounts(ctx context.Context, w io.Writer, add bool, es []mounts.
 	if err != nil {
 		return err
 	}
-	env := mounts.Env{Home: home, VMHome: "/home/" + project.UserName}
+	env := mounts.Env{Home: home}
 	if e, err := mounts.EnvOf(project.Scratch("x")); err == nil {
 		env = e
 	}
 	have := slices.Clone(globalMounts)
-	changed, err := changeMounts(ctx, w, "every machine", &have, add, es, env, yes)
+	changed, err := changeMounts(ctx, w, "every machine", &have, nil, add, es, env, yes)
 	if err != nil || !changed {
 		return err
 	}
@@ -317,6 +345,9 @@ func listMounts(w io.Writer, p *project.Project, s *settings.Settings) error {
 		case err != nil:
 			fmt.Fprintf(w, "%-*s  %s%s\n", width, m.Path, ui.Red(err.Error()), where)
 		default:
+			if r.Warning != "" {
+				where += " " + ui.Yellow(r.Warning)
+			}
 			fmt.Fprintf(w, "%-*s  → %-*s  %s%s\n", width, m.Path, gwidth, r.Guest, rwWord(m.RW), where)
 		}
 	}

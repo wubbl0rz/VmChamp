@@ -13,13 +13,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestMounts: the setting mounts on each backend (Debian). A read-only
-// mount is visible and live, and root in the machine cannot write it,
-// not even after a remount; a rw one is written both ways. --rw warns
-// and needs --yes without a terminal; a refused dir (~/.ssh) is refused.
-// A symlink the machine made on the way to a mount in its home stops
-// the start. rm takes a mount off at the next start (a vm in place, a
-// container replaced).
+// TestMounts: the setting mounts on each backend (Debian). Every mount
+// lands under /vmchamp/host at its host path. A read-only mount is
+// visible and live, and root in the machine cannot write it, not even
+// after a remount; a rw one in it is written both ways. --rw and a dir
+// with keys (~/.ssh, here through a symlink) warn and need --yes without
+// a terminal; the link is warned of at start too. A file and the same
+// mode twice are refused. rm takes a mount off at the next start (a vm
+// in place, a container replaced).
 func TestMounts(t *testing.T) {
 	for _, b := range []string{"vm", "docker"} {
 		t.Run(b, func(t *testing.T) {
@@ -39,39 +40,54 @@ func TestMounts(t *testing.T) {
 
 func mountsStory(t *testing.T, b string, d *plan.Distro) {
 	m := newMachine(t, machineOpts{backend: b, distro: d, role: "mt"})
-	// In the (test's) home: lands in the machine's home, through a dir
-	// on the way (mt-NAME). Outside: under /vmchamp/host.
-	hostRO := filepath.Join(live.home, "mt-"+m.name, "ro")
-	hostRW := filepath.Join(live.home, "mt-"+m.name, "rw")
+	// In the (test's) home a read-only dir with a rw one in it; one
+	// outside the home; a link to ~/.ssh.
+	hostRO := filepath.Join(live.home, "mt-"+m.name)
+	hostRW := filepath.Join(hostRO, "rw")
 	hostSrv := filepath.Join(live.root, "srv-"+m.name)
-	for _, dir := range []string{hostRO, hostRW, hostSrv, filepath.Join(live.home, ".ssh")} {
+	ssh := filepath.Join(live.home, ".ssh")
+	for _, dir := range []string{hostRW, hostSrv, ssh} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	os.WriteFile(filepath.Join(hostRO, "hello"), []byte("from the host\n"), 0o644)
 	os.WriteFile(filepath.Join(hostSrv, "srv"), []byte("srv file\n"), 0o644)
+	link := filepath.Join(live.home, "keys-"+m.name)
+	if err := os.Symlink(ssh, link); err != nil {
+		t.Fatal(err)
+	}
 
 	out := m.must(t, cmdTimeout, "mounts", "add", hostRO, hostSrv)
-	if !hasWords(out, "~/mt-"+m.name+"/ro", "read-only") {
+	if !hasWords(out, "~/mt-"+m.name, "read-only") {
 		t.Errorf("mounts add:\n%s", indent(out))
 	}
-	out, err := m.run(t, cmdTimeout, "mounts", "add", "--rw", hostRW)
+	out, err := m.run(t, cmdTimeout, "mounts", "add", filepath.Join(hostRW))
+	wantRefused(t, "the same mode in a mount", out, err, "already")
+	out, err = m.run(t, cmdTimeout, "mounts", "add", filepath.Join(hostRO, "hello"))
+	wantRefused(t, "a file", out, err, "only directories", "mounts add ~/mt-"+m.name)
+	out, err = m.run(t, cmdTimeout, "mounts", "add", "--rw", hostRW)
 	wantRefused(t, "mounts add --rw without a terminal", out, err, "--yes")
 	if !hasWords(out, "the machine may change every file") {
 		t.Errorf("mounts add --rw: no warning\n%s", indent(out))
 	}
 	m.must(t, cmdTimeout, "mounts", "add", "--rw", "--yes", hostRW)
-	out, err = m.run(t, cmdTimeout, "mounts", "add", filepath.Join(live.home, ".ssh"))
-	wantRefused(t, "mounts add ~/.ssh", out, err, "refused", "ssh")
+	out, err = m.run(t, cmdTimeout, "mounts", "add", link)
+	wantRefused(t, "mounts add a link to ~/.ssh without a terminal", out, err, "--yes")
+	if !hasWords(out, "a symlink leads there", "ssh's keys") {
+		t.Errorf("mounts add a link to ~/.ssh: no warning\n%s", indent(out))
+	}
+	m.must(t, cmdTimeout, "mounts", "add", "--yes", link)
 
 	t0 := time.Now()
-	m.start(t, buildTimeout)
+	out = m.start(t, buildTimeout)
 	t.Logf("%s: started with mounts in %v", b, time.Since(t0).Round(100*time.Millisecond))
+	if !hasWords(out, "keys-"+m.name, "a symlink leads there") {
+		t.Errorf("start: no warning of the link to ~/.ssh\n%s", indent(out))
+	}
 
-	vmHome := "/home/" + strings.TrimSpace(m.sh(t, "id -un"))
-	ro := vmHome + "/mt-" + m.name + "/ro"
-	rw := vmHome + "/mt-" + m.name + "/rw"
+	ro := "/vmchamp/host" + hostRO
+	rw := "/vmchamp/host" + hostRW
 	srv := "/vmchamp/host" + hostSrv
 	root := func(cmd string) string {
 		out, err := sshAs(t, m, m.rootAlias(), cmd)
@@ -80,8 +96,11 @@ func mountsStory(t *testing.T, b string, d *plan.Distro) {
 		}
 		return out
 	}
-	if got := m.sh(t, "cat "+ro+"/hello "+srv+"/srv"); !strings.Contains(got, "from the host") || !strings.Contains(got, "srv file") {
+	if got := m.sh(t, "cat "+ro+"/hello "+srv+"/srv; test -d /vmchamp/host"+link+" && echo has-keys"); !hasWords(got, "from the host", "srv file", "has-keys") {
 		t.Errorf("reading the mounts:\n%s", indent(got))
+	}
+	if got := m.sh(t, "ls ~"); strings.Contains(got, "mt-") {
+		t.Errorf("a mount in the machine's home:\n%s", indent(got))
 	}
 	// Root cannot write a read-only one, not after a remount either.
 	for _, dir := range []string{ro, srv} {
@@ -100,38 +119,21 @@ func mountsStory(t *testing.T, b string, d *plan.Distro) {
 	if got := m.sh(t, "cat "+ro+"/later"); !strings.Contains(got, "later") {
 		t.Errorf("a host change does not show:\n%s", indent(got))
 	}
-	// rw: the machine writes, the host sees it.
+	// rw in the read-only one: the machine writes, the host sees it.
 	m.sh(t, "echo from-the-machine > "+rw+"/m")
 	if b, err := os.ReadFile(filepath.Join(hostRW, "m")); err != nil || !strings.Contains(string(b), "from-the-machine") {
 		t.Errorf("rw: the host does not see the machine's file: %v %q", err, b)
 	}
-	if got := m.sh(t, "vmchamp-info"); !hasWords(got, ro+" · read-only", srv+" · read-only") || strings.Contains(got, hostRO) {
+	if got := m.sh(t, "vmchamp-info"); !hasWords(got, ro+" · read-only", srv+" · read-only") {
 		t.Errorf("vmchamp-info:\n%s", indent(got))
 	}
 	if out := m.must(t, cmdTimeout, "status"); !hasWords(out, "mounts", "rw") {
 		t.Errorf("status:\n%s", indent(out))
 	}
 
-	// The machine makes the way to a mount in its home a symlink: the
-	// next start refuses it.
+	// rm: the next start takes them off (vm in place, a container anew).
 	m.must(t, cmdTimeout, "stop")
-	home := filepath.Join(live.data, "vmchamp", "home", m.key)
-	way := filepath.Join(home, "mt-"+m.name)
-	if _, err := os.Lstat(way); err != nil {
-		t.Fatalf("the way to the mounts in the machine's home on the host: %v", err)
-	}
-	if err := os.RemoveAll(way); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("/etc", way); err != nil {
-		t.Fatal(err)
-	}
-	out, err = m.run(t, startTimeout, "start", "--detach")
-	wantRefused(t, "a symlink on the way to a mount", out, err, "symlink")
-	os.Remove(way)
-
-	// rm: the next start takes it off (vm in place, a container anew).
-	m.must(t, cmdTimeout, "mounts", "rm", hostSrv)
+	m.must(t, cmdTimeout, "mounts", "rm", hostSrv, link)
 	args := []string{"start", "--detach"}
 	if b != "vm" {
 		args = append(args, "--yes")

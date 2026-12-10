@@ -5,17 +5,20 @@
 // read-only is the host side's (virtiofsd --readonly, a ro bind), so
 // root in the machine cannot write either.
 //
-// A directory under the host user's home lands at the same place under
-// the machine user's home (~/dotfiles: /home/<user>/dotfiles); one
-// elsewhere under HostRoot (/srv/data: /vmchamp/host/srv/data).
+// All of them land under HostRoot, at their host path as given
+// (~/dotfiles: /vmchamp/host/home/<user>/dotfiles, /srv/data:
+// /vmchamp/host/srv/data), apart from the machine's own dirs.
 //
-// Refused (Resolve), by the path given and by its real path (symlinks
-// followed), so that no link brings in what the list keeps out: /, the
-// home and what holds it; ~/.ssh, ~/.gnupg, ~/.minisign, what lies in
-// them or holds them; ~/.claude and ~/.config as a whole (what lies in
-// them is fine); vmchamp's own dirs (config, cache, data: the machines'
-// homes), what lies in them or holds them; the project directory, what
-// lies in it or holds it.
+// Sensitive dirs are mounted, after a warning (Mount.Warning, which add
+// asks about): checked by the path given and by its real path (symlinks
+// followed), so that a link hides none of them: /, the home and what
+// holds it; ~/.ssh, ~/.gnupg, ~/.minisign, what lies in them or holds
+// them; ~/.claude and ~/.config as a whole (what lies in them is fine);
+// vmchamp's own dirs (config, cache, data: the machines' disks and
+// homes, the root key), what lies in them or holds them. Refused is
+// only what cannot work: the project directory or a dir in it (it is
+// /work already), a file, a mount in another one of the same mode
+// (ResolveAll).
 package mounts
 
 import (
@@ -140,7 +143,6 @@ func (e Entry) Expand(home string) string {
 // Env is what Resolve checks against and places by.
 type Env struct {
 	Home    string // the host user's home
-	VMHome  string // the machine user's home in the machine
 	Project string // the project directory, "" for none (scratch)
 	// Own are vmchamp's own dirs: config, cache, data.
 	Own []string
@@ -152,7 +154,7 @@ func EnvOf(p *project.Project) (Env, error) {
 	if err != nil {
 		return Env{}, err
 	}
-	env := Env{Home: home, VMHome: p.VMHome(), Project: p.Dir}
+	env := Env{Home: home, Project: p.Dir}
 	for _, d := range []func() (string, error){project.ConfigDir, project.CacheDir, project.DataDir} {
 		o, err := d()
 		if err != nil {
@@ -171,19 +173,24 @@ type Mount struct {
 	// Host is the directory's real path (no symlink in it), which is
 	// mounted; Guest where it lands in the machine.
 	Host, Guest string
+	// Warning says what sensitive dir it is or holds, "" if none (the
+	// package doc); add asks about it. Linked: only its real path is
+	// one (a symlink leads there), which start warns of.
+	Warning string
+	Linked  bool
 }
 
 // ErrMissing is Resolve's error for a directory that is not there.
 var ErrMissing = errors.New("there is no such directory")
 
-// Refusal is Resolve's error for a directory the list keeps out.
+// Refusal is Resolve's error for a directory that cannot be mounted.
 type Refusal struct{ msg string }
 
 func (r *Refusal) Error() string { return r.msg }
 
 // Resolve checks e and says where it lands: its real path must be a
-// directory, and neither it nor the path as given may be a refused one
-// (package doc).
+// directory, not the project's nor one in it; a sensitive one gets its
+// Warning (package doc).
 func Resolve(e Entry, env Env) (Mount, error) {
 	abs := e.Expand(env.Home)
 	real, err := filepath.EvalSymlinks(abs)
@@ -198,64 +205,80 @@ func Resolve(e Entry, env Env) (Mount, error) {
 		return Mount{}, err
 	}
 	if !fi.IsDir() {
-		return Mount{}, errors.New("not a directory")
-	}
-	if err := refused(abs, real, env); err != nil {
-		return Mount{}, err
-	}
-	return Mount{Entry: e, Host: real, Guest: Target(abs, env)}, nil
-}
-
-// Target is where the host directory abs lands in the machine: under
-// the machine user's home what lies under the host user's, else under
-// HostRoot.
-func Target(abs string, env Env) string {
-	if rel, err := filepath.Rel(env.Home, abs); err == nil && rel != "." && !strings.HasPrefix(rel, "../") && rel != ".." {
-		return filepath.Join(env.VMHome, rel)
-	}
-	return HostRoot + abs
-}
-
-// refused says why the dir abs, real path real, may not be mounted.
-func refused(abs, real string, env Env) error {
-	type rule struct {
-		dir  string
-		in   bool   // what lies in dir is refused too
-		what string // dir, for the error
-	}
-	h := env.Home
-	rules := []rule{
-		{h, false, "your home"},
-		{filepath.Join(h, ".ssh"), true, "ssh's keys"},
-		{filepath.Join(h, ".gnupg"), true, "GnuPG's keys"},
-		{filepath.Join(h, ".minisign"), true, "minisign's keys"},
-		{filepath.Join(h, ".claude"), false, "Claude's settings and credentials (a dir in it is fine)"},
-		{filepath.Join(h, ".config"), false, "the config of all your programs (a dir in it is fine)"},
-	}
-	for _, o := range env.Own {
-		rules = append(rules, rule{o, true, "vmchamp's own"})
+		return Mount{}, &Refusal{fmt.Sprintf("only directories can be mounted; mount the one it is in: vmchamp mounts add %s", filepath.Dir(e.Path))}
 	}
 	if env.Project != "" {
-		rules = append(rules, rule{env.Project, true, "the project directory, the machine's /work"})
-	}
-	for _, p := range []string{abs, real} {
-		if p == "/" {
-			return &Refusal{"refused: the root directory, a machine would see all of the host"}
-		}
-		for _, r := range rules {
-			for _, d := range dirForms(r.dir) {
-				switch {
-				case p == d:
-					return &Refusal{fmt.Sprintf("refused: %s is %s", d, r.what)}
-				case project.Within(d, p):
-					return &Refusal{fmt.Sprintf("refused: it holds %s, %s", d, r.what)}
-				case r.in && project.Within(p, d):
-					return &Refusal{fmt.Sprintf("refused: it lies in %s, %s", d, r.what)}
+		for _, p := range []string{abs, real} {
+			for _, d := range dirForms(env.Project) {
+				if p == d || project.Within(p, d) {
+					return Mount{}, &Refusal{"refused: it is the project directory or in it, the machine's /work already"}
 				}
 			}
 		}
 	}
-	return nil
+	m := Mount{Entry: e, Host: real, Guest: Target(abs)}
+	m.Warning = sensitive(abs, env)
+	if m.Warning == "" && real != abs {
+		if m.Warning = sensitive(real, env); m.Warning != "" {
+			m.Linked = true
+			m.Warning = fmt.Sprintf("its real path is %s (a symlink leads there): %s", tilde(real, env.Home), m.Warning)
+		}
+	}
+	return m, nil
+}
+
+// tilde is path with the home as ~.
+func tilde(path, home string) string {
+	if path == home {
+		return "~"
+	}
+	if project.Within(path, home) {
+		return "~" + strings.TrimPrefix(path, home)
+	}
+	return path
+}
+
+// Target is where the host directory abs lands in the machine: HostRoot
+// and abs.
+func Target(abs string) string {
+	return HostRoot + filepath.Clean(abs)
+}
+
+// sensitive says what sensitive dir p is, lies in or holds, "" if none.
+func sensitive(p string, env Env) string {
+	type rule struct {
+		dir  string
+		in   bool   // what lies in dir is sensitive too
+		what string // dir, for the warning
+	}
+	h := env.Home
+	rules := []rule{
+		{h, false, "your home, with all your keys and tokens"},
+		{filepath.Join(h, ".ssh"), true, "ssh's keys"},
+		{filepath.Join(h, ".gnupg"), true, "GnuPG's keys"},
+		{filepath.Join(h, ".minisign"), true, "minisign's keys"},
+		{filepath.Join(h, ".claude"), false, "Claude's settings and credentials (a dir in it would be fine)"},
+		{filepath.Join(h, ".config"), false, "the config of all your programs, with their tokens (a dir in it would be fine)"},
+	}
+	for _, o := range env.Own {
+		rules = append(rules, rule{o, true, "vmchamp's own (the machines' disks and homes, the root key)"})
+	}
+	if p == "/" {
+		return "it is the root directory: a machine sees all of the host"
+	}
+	for _, r := range rules {
+		for _, d := range dirForms(r.dir) {
+			switch {
+			case p == d:
+				return fmt.Sprintf("it is %s, %s", tilde(d, h), r.what)
+			case project.Within(d, p):
+				return fmt.Sprintf("it holds %s, %s", tilde(d, h), r.what)
+			case r.in && project.Within(p, d):
+				return fmt.Sprintf("it lies in %s, %s", tilde(d, h), r.what)
+			}
+		}
+	}
+	return ""
 }
 
 // dirForms are d and its real path (as far as it is there), cleaned.
@@ -284,8 +307,12 @@ func Merge(global, own []Entry) []Mount {
 }
 
 // ResolveAll resolves ms (Merge's) for a machine of env: each by
-// Resolve (its error names the entry, ErrMissing and *Refusal wrapped),
-// and none in another one (by real path or by place in the machine).
+// Resolve (its error names the entry, ErrMissing and *Refusal wrapped).
+// A mount in another one (by real path) is refused if it has the same
+// mode (it is there already) or is read-only in a rw one (root in a vm
+// would write it through the outer one); a rw one in a read-only one
+// is fine, if it lies in it in the machine at the same place, or not in
+// it there at all. In the order to mount: outer ones first.
 func ResolveAll(ms []Mount, env Env) ([]Mount, error) {
 	out := make([]Mount, 0, len(ms))
 	for _, m := range ms {
@@ -301,12 +328,37 @@ func ResolveAll(ms []Mount, env Env) ([]Mount, error) {
 			if a.Path == b.Path {
 				continue
 			}
-			if project.Within(a.Host, b.Host) || project.Within(a.Guest, b.Guest) {
-				return nil, &Error{Mount: a, Err: &Refusal{fmt.Sprintf("refused: it lies in %s, also mounted: mount only one of them", b.Path)}}
+			if err := nested(a, b); err != nil {
+				return nil, &Error{Mount: a, Err: err}
 			}
 		}
 	}
+	slices.SortStableFunc(out, func(a, b Mount) int { return strings.Compare(a.Guest, b.Guest) })
 	return out, nil
+}
+
+// nested says why a cannot be mounted beside b, nil if it can.
+func nested(a, b Mount) error {
+	hostIn := a.Host == b.Host || project.Within(a.Host, b.Host)
+	guestIn := a.Guest == b.Guest || project.Within(a.Guest, b.Guest)
+	switch {
+	case !hostIn && !guestIn:
+		return nil
+	case hostIn && a.RW == b.RW:
+		return &Refusal{fmt.Sprintf("refused: it is in %s already (%s too)", b.Path, rwText(b.RW))}
+	case hostIn && !a.RW:
+		return &Refusal{fmt.Sprintf("refused: read-only in %s, which is rw: root in the machine could write it there; make %s read-only, or this one rw", b.Path, b.Path)}
+	case guestIn && (!hostIn || strings.TrimPrefix(a.Guest, b.Guest) != strings.TrimPrefix(a.Host, b.Host)):
+		return &Refusal{fmt.Sprintf("refused: in the machine it lies in %s, on the host elsewhere (a symlink): mount only one of them", b.Path)}
+	}
+	return nil
+}
+
+func rwText(rw bool) string {
+	if rw {
+		return "rw"
+	}
+	return "read-only"
 }
 
 // Error is ResolveAll's error for one mount.
