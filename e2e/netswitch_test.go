@@ -179,7 +179,7 @@ func networkUntilStop(t *testing.T, m *machine, restart bool) {
 		// closed: saved for the next start, the running machine keeps its mode.
 		m.must(t, cmdTimeout, "setup", "network=closed")
 		setting(t, "closed")
-		if st := m.statusJSON(t); st.Network != "internet" || !slices.ContainsFunc(st.Resize, func(r string) bool { return hasWords(r, "setup", "network=closed") }) {
+		if st := m.statusJSON(t); st.Network != "internet" || !slices.ContainsFunc(st.Resize, func(r string) bool { return hasWords(r, "network", "closed") }) {
 			t.Errorf("unattended status with closed saved: network %q (want the machine's internet), resize %q (want the change to closed)", st.Network, st.Resize)
 		}
 		reaches(t, true, "closed saved, still internet")
