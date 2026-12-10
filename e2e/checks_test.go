@@ -237,8 +237,10 @@ func checkApt(t testing.TB, m *machine) {
 	if strings.Join(got, " ") == "no apt" {
 		return
 	}
-	if len(got) != 2 || got[0] != "ripgrep" || got[1] == "(none)" {
-		t.Errorf("%s: apt's package cache (completion) and lists: %q, want ripgrep and a candidate version", m.name, got)
+	// The names (newer releases also have ripgrep-all), then the candidate
+	// version (a Debian version starts with a digit, its epoch too).
+	if len(got) < 2 || !slices.Contains(got[:len(got)-1], "ripgrep") || !strings.ContainsAny(got[len(got)-1][:1], "0123456789") {
+		t.Errorf("%s: apt's package cache (completion) and lists: %q, want ripgrep among the names and a candidate version", m.name, got)
 	}
 }
 
