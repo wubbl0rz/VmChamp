@@ -126,5 +126,5 @@ Options:
   -h, --help              show this help
 
 Examples:
-  vmchamp mounts rm ~/notes
+  vmchamp mounts rm ~/notes ~/dotfiles
 ```

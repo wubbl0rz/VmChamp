@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -74,5 +76,58 @@ func TestReplaceReasonsMounts(t *testing.T) {
 		if why, rs := replaceReasons(m, s, "", "h", ""); len(why) > 0 || rs.any() {
 			t.Errorf("%s unresolved: %v %v", backend, why, rs)
 		}
+	}
+}
+
+// mountDirCands: dirs only, each with a /, ~ kept as typed, hidden ones
+// only after a dot, none with a character an entry may not have.
+func TestMountDirCands(t *testing.T) {
+	home := t.TempDir()
+	for _, d := range []string{"dotfiles", "docs", ".hidden", "a b", "ai/skills"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(home, "dfile"), nil, 0o644)
+	for _, c := range []struct {
+		item string
+		want []string
+	}{
+		{"", []string{"/", "~/"}},
+		{"~", []string{"~/"}},
+		{"~/d", []string{"~/docs/", "~/dotfiles/"}},
+		{"~/.", []string{"~/.hidden/"}},
+		{"~/ai/", []string{"~/ai/skills/"}},
+		{home + "/do", []string{home + "/docs/", home + "/dotfiles/"}},
+		{"rel", nil},
+	} {
+		got := mountDirCands(c.item, home)
+		slices.Sort(got)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("mountDirCands(%q) = %q, want %q", c.item, got, c.want)
+		}
+	}
+}
+
+// kvCands for mounts=: the current value first, then the dirs of the
+// item after the last comma.
+func TestKVCandsMounts(t *testing.T) {
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, "dotfiles"), 0o755)
+	os.MkdirAll(filepath.Join(home, "ai"), 0o755)
+	t.Setenv("HOME", home)
+	keys := []kvKey{{name: "mounts", list: true, dirs: true, current: func() string { return "~/x" }}}
+	words := func(cur string) []string {
+		var ws []string
+		for _, c := range kvCands(cur, nil, keys) {
+			ws = append(ws, c.word)
+		}
+		return ws
+	}
+	if got := words("mounts=~/dotfiles/,~/a"); !slices.Equal(got, []string{"mounts=~/dotfiles/,~/ai/"}) {
+		t.Errorf("mounts=~/dotfiles/,~/a: %q", got)
+	}
+	if got := words("mounts="); !slices.Equal(got, []string{"mounts=~/x", "mounts=~/", "mounts=/"}) {
+		t.Errorf("mounts=: %q", got)
 	}
 }

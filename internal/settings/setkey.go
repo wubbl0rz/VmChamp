@@ -265,6 +265,9 @@ func memValue(mib int) string {
 // completion to offer first: the sizes cpus, memory and disk where s's
 // backend has them; "" for other keys and without settings (nil).
 func CurrentValue(s *Settings, key string) string {
+	if s != nil && key == "mounts" {
+		return s.Mounts
+	}
 	if s == nil || !sizeKeys[key] || !s.Sizes().Has(key) {
 		return ""
 	}

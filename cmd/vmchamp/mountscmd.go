@@ -396,7 +396,7 @@ func mountsComplete(ctx context.Context, w io.Writer, words []string) {
 	case "add":
 		cs = pathCands(compDirs)
 	case "rm":
-		have := globalMounts
+		have, _ := mounts.ParseList(currentConfig("mounts"))
 		if !global {
 			p := completeProject(ctx, machine)
 			if p == nil {
@@ -412,8 +412,13 @@ func mountsComplete(ctx context.Context, w io.Writer, words []string) {
 			}
 			have = s.MountEntries()
 		}
+		home := homeDir()
+		var given []string
+		for _, a := range pos[1:] {
+			given = append(given, entryPath(a, home))
+		}
 		for _, e := range have {
-			if !slices.Contains(pos[1:], e.Path) {
+			if !slices.Contains(given, e.Path) && !slices.Contains(given, e.String()) {
 				cs = append(cs, cand{e.Path, rwWordPlain(e.RW)})
 			}
 		}
@@ -439,4 +444,66 @@ func mountsLine(s *settings.Settings) string {
 		ws = append(ws, w)
 	}
 	return strings.Join(ws, " · ")
+}
+
+// mountDirCands are the dirs that complete item, a path being typed as
+// a mounts entry (~/… or /…): each with a trailing /, so the shell goes
+// on into it. Hidden ones only once a dot is typed.
+func mountDirCands(item, home string) []string {
+	if item == "" {
+		return []string{"~/", "/"}
+	}
+	if item == "~" {
+		return []string{"~/"}
+	}
+	abs := item
+	if strings.HasPrefix(item, "~/") {
+		abs = home + item[1:]
+	}
+	if !filepath.IsAbs(abs) {
+		return nil
+	}
+	dir, base := abs[:strings.LastIndexByte(abs, '/')+1], abs[strings.LastIndexByte(abs, '/')+1:]
+	shown := item[:len(item)-len(base)]
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var cs []string
+	for _, e := range ents {
+		n := e.Name()
+		if !strings.HasPrefix(n, base) || strings.HasPrefix(n, ".") && !strings.HasPrefix(base, ".") || strings.IndexFunc(n, badPathRune) >= 0 {
+			continue
+		}
+		if fi, err := os.Stat(dir + n); err != nil || !fi.IsDir() {
+			continue
+		}
+		cs = append(cs, shown+n+"/")
+	}
+	return cs
+}
+
+// badPathRune is a character no mounts entry may have (mounts.Parse).
+func badPathRune(r rune) bool {
+	_, err := mounts.Parse("/" + string(r))
+	return err != nil
+}
+
+// currentConfig is key's value in vmchamp's config file, "" if it sets
+// none (or cannot be read): offered first by self config's completion.
+func currentConfig(key string) string {
+	path, err := project.ConfigFile()
+	if err != nil {
+		return ""
+	}
+	b, err := config.ReadFile(path)
+	if err != nil || config.Origin(b, key) == 0 {
+		return ""
+	}
+	c, err := config.Parse(b)
+	k, kerr := config.Lookup(key)
+	if err != nil || kerr != nil {
+		return ""
+	}
+	return k.Get(c)
 }

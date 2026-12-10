@@ -13,6 +13,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/config"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
+	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 )
 
 // The completion scripts are generated from compCommands, so they always
@@ -166,6 +167,9 @@ type kvKey struct {
 	values     func() []string // nil: free text
 	list       bool            // comma-separated (features)
 	current    func() string   // the saved value, offered first
+	// dirs: the value is a list of host dirs (mounts): the dirs of the
+	// item being typed are offered (mountDirCands).
+	dirs bool
 }
 
 // kvCands completes cur as KEY= for keys not given yet, or as KEY=value
@@ -182,7 +186,7 @@ func kvCands(cur string, given []string, keys []kvKey) []cand {
 		return cs
 	}
 	i := slices.IndexFunc(keys, func(key kvKey) bool { return key.name == k })
-	if i < 0 || keys[i].values == nil {
+	if i < 0 || keys[i].values == nil && !keys[i].dirs {
 		return nil
 	}
 	pre := k + "="
@@ -194,10 +198,18 @@ func kvCands(cur string, given []string, keys []kvKey) []cand {
 		}
 	}
 	var now string
-	if keys[i].current != nil {
+	// A list of dirs: the saved list only before the first comma.
+	if keys[i].current != nil && !(keys[i].dirs && len(have) > 0) {
 		if now = keys[i].current(); now != "" {
 			cs = append(cs, cand{pre + now, "current"})
 		}
+	}
+	if keys[i].dirs {
+		item := strings.TrimPrefix(k+"="+v, pre)
+		for _, d := range mountDirCands(item, homeDir()) {
+			cs = append(cs, cand{pre + d, ""})
+		}
+		return cs
 	}
 	for _, val := range keys[i].values() {
 		if val != now && !slices.Contains(have, val) && !(len(have) > 0 && val == "none") {
@@ -230,7 +242,7 @@ func setupComplete(ctx context.Context, w io.Writer, words []string) {
 	}
 	var keys []kvKey
 	for _, k := range settings.SetupKeys() {
-		keys = append(keys, kvKey{name: k, desc: settings.KeyHelp(k), list: k == "features",
+		keys = append(keys, kvKey{name: k, desc: settings.KeyHelp(k), list: k == "features" || k == "mounts", dirs: k == "mounts",
 			values:  func() []string { return settings.KeyValues(host(), k) },
 			current: func() string { return settings.CurrentValue(savedSettings(ctx, arg), k) }})
 	}
@@ -254,7 +266,8 @@ func savedSettings(ctx context.Context, arg string) *settings.Settings {
 func configKV() []kvKey {
 	var ks []kvKey
 	for _, k := range config.Keys {
-		ks = append(ks, kvKey{name: k.Name, desc: k.Description, values: func() []string { return k.Values }})
+		ks = append(ks, kvKey{name: k.Name, desc: k.Description, values: func() []string { return k.Values },
+			list: k.Kind == tomlkv.List, dirs: k.Name == "mounts", current: func() string { return currentConfig(k.Name) }})
 	}
 	return ks
 }

@@ -636,7 +636,7 @@ is replaced (/work and the home stay).`,
 			{"--global", "every machine's (vmchamp's config)"},
 		},
 		examples: []string{
-			"vmchamp mounts rm ~/notes",
+			"vmchamp mounts rm ~/notes ~/dotfiles",
 		},
 	},
 	"secret add": {
