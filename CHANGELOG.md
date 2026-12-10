@@ -145,6 +145,9 @@ section after the version it tags).
 
 ### Changed
 
+- The filter view's header shows the project's name plain bold, no more
+  colour gradient (it looked restless).
+
 - **The network mode changes only in `vmchamp setup`**: `vmchamp network`
   is gone, with `network --for`. `vmchamp setup network=MODE` (or the
   form's row) saves it, and a running machine switches at once where it

@@ -2,8 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"os"
-	"strings"
 )
 
 // RGB is a 24-bit color.
@@ -44,30 +42,4 @@ func GradientSGR(stops [3]RGB, t float64, colorterm string) string {
 		return min(5, (v-35)/40)
 	}
 	return fmt.Sprintf("\033[38;5;%dm", 16+36*q(c[0])+6*q(c[1])+q(c[2]))
-}
-
-// Name is s, a project's name, bold in the logo's gradient of the
-// terminal's theme (LogoStops, Light), a color a character from orange
-// to gold (the filter view's header); plain without color.
-func Name(s string) string {
-	if !color {
-		return s
-	}
-	return nameGradient(s, LogoStops(Light()), os.Getenv("COLORTERM"))
-}
-
-func nameGradient(s string, stops [3]RGB, colorterm string) string {
-	r := []rune(s)
-	if len(r) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for i, ch := range r {
-		t := 0.0
-		if len(r) > 1 {
-			t = float64(i) / float64(len(r)-1)
-		}
-		b.WriteString(bold + GradientSGR(stops, t, colorterm) + string(ch))
-	}
-	return b.String() + reset
 }

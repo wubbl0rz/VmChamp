@@ -32,31 +32,14 @@ func TestLogo(t *testing.T) {
 	}
 }
 
-// A name in the logo's gradient: the logo's colours on a dark terminal,
-// darker ones on a light one (readable on white); 24-bit or the
-// 256-colour cube; plain without colour.
-func TestName(t *testing.T) {
+// The logo's colours on a dark terminal, darker ones on a light one
+// (readable on white).
+func TestLogoStops(t *testing.T) {
 	if d := LogoStops(false); d != [3]RGB{{0xf0, 0x96, 0x48}, {0xe8, 0xa8, 0x44}, {0xfc, 0xd2, 0x3c}} {
 		t.Errorf("dark %v", d)
 	}
 	if l := LogoStops(true); l != [3]RGB{{0xc2, 0x41, 0x0c}, {0xcf, 0x5a, 0x06}, {0xad, 0x63, 0x00}} {
 		t.Errorf("light %v", l)
-	}
-	got := nameGradient("abc", LogoStops(false), "truecolor")
-	want := bold + "\033[38;2;240;150;72ma" + bold + "\033[38;2;232;168;68mb" + bold + "\033[38;2;252;210;60mc" + reset
-	if got != want {
-		t.Errorf("truecolor %q", got)
-	}
-	if got := nameGradient("abc", LogoStops(false), ""); strings.Contains(got, "38;2;") || !strings.Contains(got, "38;5;") {
-		t.Errorf("256 %q", got)
-	}
-	if nameGradient("", LogoStops(true), "") != "" {
-		t.Error("empty name")
-	}
-	old := SetColor(false)
-	defer SetColor(old)
-	if Name("myproj") != "myproj" {
-		t.Errorf("without colour %q", Name("myproj"))
 	}
 }
 

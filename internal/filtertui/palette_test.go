@@ -59,7 +59,7 @@ func paletteView(t *testing.T, light, pick bool) string {
 }
 
 // The colours are the terminal's (ANSI) beside the mode's: dark and
-// light differ only in the mode's colour (and the name's gradient);
+// light differ only in the mode's colour;
 // none of the old palette's 256 colours are left; the selection is
 // reverse video; deny red, the hint's tags the CLI's.
 func TestNoOwnPalette(t *testing.T) {
@@ -68,9 +68,6 @@ func TestNoOwnPalette(t *testing.T) {
 		for i, v := range []string{dark, light} {
 			// closed's colour is 245 too, on both
 			v = strings.ReplaceAll(v, "38;5;"+ui.ModeColor("closed", i == 1)+"mclosed", "")
-			// the name's gradient (ui.Name) may fall on one of them (the
-			// light orange on 166): it is the logo's, not the old palette
-			v = regexp.MustCompile(`\x1b\[1m\x1b\[38;5;\d+m`).ReplaceAllString(v, "")
 			for _, c := range []string{"237", "253", "203", "215", "160", "166", "245", "243"} {
 				if strings.Contains(v, "5;"+c+"m") {
 					t.Errorf("pick %t: the old palette's %s:\n%q", pick, c, v)
@@ -89,9 +86,8 @@ func TestNoOwnPalette(t *testing.T) {
 		if !strings.Contains(dark, "38;5;"+ui.ModeColor("filtered", false)) || !strings.Contains(light, "38;5;"+ui.ModeColor("filtered", true)) {
 			t.Errorf("pick %t: not the mode's colours", pick)
 		}
-		// The same but for the mode's colours and the name's gradient.
+		// The same but for the mode's colours.
 		norm := func(v string, light bool) string {
-			v = nameColours.ReplaceAllString(v, "NAME") // first: in 256 colours a name's gold may be a mode's
 			for _, md := range []string{"all", "internet", "filtered", "closed"} {
 				v = strings.ReplaceAll(v, "38;5;"+ui.ModeColor(md, light)+"m", "MODE-"+md)
 			}
@@ -111,32 +107,22 @@ func TestNoOwnPalette(t *testing.T) {
 	}
 }
 
-// The project's name runs through the logo's gradient: 24-bit with
-// COLORTERM truecolor, else the 256-colour cube; plain without colour.
-func TestNameGradient(t *testing.T) {
+// The project's name is bold in the terminal's own colour: no gradient
+// (it looked restless); plain without colour.
+func TestNameBold(t *testing.T) {
 	head := func() string {
 		m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 		h, _, _ := strings.Cut(m.View(), "\n")
 		return h
 	}
-	colored(t, false, "truecolor")
-	h := head()
-	if !strings.Contains(h, "\x1b[1m\x1b[38;2;240;150;72mm") || !strings.Contains(h, "\x1b[38;2;252;210;60mj") {
-		t.Errorf("truecolor: %q", h)
-	}
-	colored(t, true, "truecolor")
-	if h := head(); !strings.Contains(h, "\x1b[38;2;194;65;12mm") || !strings.Contains(h, "\x1b[38;2;173;99;0mj") {
-		t.Errorf("light: %q", h)
-	}
-	colored(t, false, "")
-	if h := head(); strings.Contains(h, "38;2;") || !strings.Contains(h, "\x1b[38;5;") {
-		t.Errorf("no 256-colour fallback: %q", h)
+	for _, light := range []bool{false, true} {
+		colored(t, light, "truecolor")
+		if h := head(); !strings.HasPrefix(h, "\x1b[1mmyproj\x1b[0m") || strings.Contains(h, "38;2;") {
+			t.Errorf("light %t: %q", light, h)
+		}
 	}
 	ui.SetColor(false) // NO_COLOR, not a terminal
 	if h := head(); !strings.HasPrefix(h, "myproj") {
 		t.Errorf("without colour: %q", h)
 	}
 }
-
-// nameColours are the name's colours, a bold colour a character (ui.Name).
-var nameColours = regexp.MustCompile("\x1b\\[1m\x1b\\[38;5;\\d+m")
