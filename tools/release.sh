@@ -404,6 +404,21 @@ else
 	repoline="no terminal"
 fi
 
+# --- the values in the commands printed for your machine ---
+# They are pasted into your shell, where your keys are: a branch, remote,
+# path, ssh name or DOCKER_HOST only of these characters (a branch name
+# like x$(cmd) would run cmd there), and single-quoted in the commands
+# (sh, bash, zsh and fish read '...' alike).
+safe() { case $1 in '' | -* | *[!A-Za-z0-9._/:@+=-]*) return 1 ;; esac; }
+q() { printf "'%s'" "$1"; }
+remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $1; exit }')
+branch=$(git branch --show-current)
+for v in "branch:$branch" "git remote:$remote" "folder:$(pwd)" "VMCHAMP_RELEASE_VIA:$via" "DOCKER_HOST:${DOCKER_HOST:-}"; do
+	[ -n "${v#*:}" ] || continue
+	safe "${v#*:}" || err "the ${v%%:*} \"${v#*:}\" has characters a shell reads: the commands for your machine would run them" \
+		"use only letters, digits and ._/:@+=- (not first: -)"
+done
+
 # --- space ---
 out=build/release/$tag
 mkdir_probe=.
@@ -520,11 +535,11 @@ done
 # --- the signature, on your machine ---
 abs=$(pwd)/$out
 dh=
-[ -z "${DOCKER_HOST:-}" ] || dh="DOCKER_HOST=$DOCKER_HOST "
+[ -z "${DOCKER_HOST:-}" ] || dh="DOCKER_HOST=$(q "$DOCKER_HOST") "
 echo
 echo "sign SHA256SUMS on your machine with the release key $pubid (minisign 2, asks its password):"
 echo "  (scp from and to $via; VMCHAMP_RELEASE_VIA):"
-echo "    d=\$(mktemp -d) && scp $via:$abs/SHA256SUMS \"\$d/\" && minisign -S -s ~/.minisign/minisign2.key -m \"\$d/SHA256SUMS\" -t \"vmchamp $version\" && scp \"\$d/SHA256SUMS.minisig2\" $via:$abs/ && rm -r \"\$d\""
+echo "    d=\$(mktemp -d) && scp $(q "$via:$abs/SHA256SUMS") \"\$d/\" && minisign -S -s ~/.minisign/minisign2.key -m \"\$d/SHA256SUMS\" -t \"vmchamp $version\" && scp \"\$d/SHA256SUMS.minisig2\" $(q "$via:$abs/") && rm -r \"\$d\""
 echo "waiting for $out/SHA256SUMS.minisig2 (at most $sig_wait s; Ctrl+C stops) …"
 waited=0
 last=
@@ -568,7 +583,7 @@ if [ -z "$no_repo" ]; then
 		--user "$(id -u):$(id -g)" -e HOME=/tmp -v "$(pwd)/build:/src/build" \
 		--label "vmchamp.release=$tag" "$image" sleep infinity >/dev/null ||
 		die "the signing container did not start"
-	hint="gpg --armor --export-secret-keys @FPR@ | ssh $via \"${dh}docker exec -i $ctr sh -c 'umask 077; cat >/run/vmchamp-release/repo-key.asc'\""
+	hint="gpg --armor --export-secret-keys @FPR@ | ssh $(q "$via") \"${dh}docker exec -i $ctr sh -c 'umask 077; cat >/run/vmchamp-release/repo-key.asc'\""
 	# docker exec -t sometimes starts its output with a NUL byte: tr
 	# drops it, unbuffered (pinentry's prompt has no newline); the exit
 	# status comes through a file (sh has no pipefail).
@@ -593,20 +608,20 @@ echo "release $tag in $out (notes: $out/NOTES.md, from RELEASE-NOTES.md):"
 for f in $assets; do
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
 done
-remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $1; exit }')
 pre=
 case $version in *-*) pre=" (a pre-release: GitHub marks it \"latest\" unless you add --prerelease, and self upgrade takes only \"latest\")" ;; esac
 echo "nothing is pushed. To publish$pre, on your machine (your GitHub login and keys stay there):"
-branch=$(git branch --show-current)
 head=$(git rev-parse HEAD)
-echo "  in the project folder (with the setting clone: vmchamp pull, git merge --ff-only <NAME-ID>/${branch:-BRANCH}, git tag -a $tag $head -m \"vmchamp $version\" first):"
-echo "    git push ${remote:-origin} ${branch:+$branch }$tag"
+bq=BRANCH
+[ -z "$branch" ] || bq=$(q "$branch")
+echo "  in the project folder (with the setting clone: vmchamp pull, git merge --ff-only <NAME-ID>/$bq, git tag -a $tag $head -m \"vmchamp $version\" first):"
+echo "    git push $(q "${remote:-origin}") ${branch:+$bq }$tag"
 echo "  then the release files (scp from $via):"
-echo "    d=\$(mktemp -d) && scp -r $via:$abs \"\$d/\" && (cd \"\$d/$tag\" && gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" --notes-file NOTES.md$(for f in $assets; do printf ' %s' "$f"; done)) && rm -rf \"\$d\""
+echo "    d=\$(mktemp -d) && scp -r $(q "$via:$abs") \"\$d/\" && (cd \"\$d/$tag\" && gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" --notes-file NOTES.md$(for f in $assets; do printf ' %s' "$f"; done)) && rm -rf \"\$d\""
 if [ -z "$no_repo" ]; then
 	echo "the apt and dnf repos: GitHub Pages publishes vmchamp-repo-$tag.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)"
 fi
 echo "the AUR, after gh release create, on your machine (your AUR ssh key stays there; scp from $via; makepkg, pacman -U and namcap: TestAurInstall):"
 for p in vmchamp-bin; do
-	echo "  d=\$(mktemp -d) && git clone ssh://aur@aur.archlinux.org/$p.git \"\$d\" && scp $via:$abs/aur/$p/PKGBUILD $via:$abs/aur/$p/.SRCINFO \"\$d/\" && git -C \"\$d\" add PKGBUILD .SRCINFO && git -C \"\$d\" commit -m 'vmchamp $version' && git -C \"\$d\" push && rm -rf \"\$d\""
+	echo "  d=\$(mktemp -d) && git clone ssh://aur@aur.archlinux.org/$p.git \"\$d\" && scp $(q "$via:$abs/aur/$p/PKGBUILD") $(q "$via:$abs/aur/$p/.SRCINFO") \"\$d/\" && git -C \"\$d\" add PKGBUILD .SRCINFO && git -C \"\$d\" commit -m 'vmchamp $version' && git -C \"\$d\" push && rm -rf \"\$d\""
 done

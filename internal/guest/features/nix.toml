@@ -1,5 +1,5 @@
 summary = "Nix and devbox for the user: single-user, the store in the home (~/.nix, mounted on /nix), kept when the machine is made anew"
-hosts = ["releases.nixos.org", "cache.nixos.org", "channels.nixos.org"]
+hosts = ["releases.nixos.org", "cache.nixos.org"]
 
 # The tarball is xz.
 [packages]
@@ -17,15 +17,19 @@ arch = ["xz"]
 # The layer only holds what the first start copies there, offline:
 # - Nix's release tarball, pinned: version and sha256 per arch (the
 #   release's .sha256 and the hash in its install script agree);
-# - devbox (nixpkgs' build: no telemetry, no self-update), not pinned:
-#   nixpkgs' at the layer build, a local binary cache of the paths
-#   cache.nixos.org signed, checked again when the start copies them.
+# - devbox (nixpkgs' build: no telemetry, no self-update) of a pinned
+#   release of the channel nixpkgs-unstable: its name and the sha256 of
+#   its nixexprs.tar.xz (the release's .sha256; tools/upkeep.sh, at
+#   least 7 days old); a local binary cache of the paths cache.nixos.org
+#   signed, checked again when the start copies them.
 # vmchamp-nix (as the user, before logins) installs or updates Nix in
 # /nix and puts devbox in the profile. Root never runs anything from
 # /nix: the user owns it.
 [script]
 default = '''
 V=2.36.0
+NP=nixpkgs-27.05pre1133810.478c8314389e
+NPSUM=8034670088bd36ba22bdec38a10ed77d5d841b8aab1af7c7c7b058c552df998b
 case $(uname -m) in
   x86_64) sys=x86_64-linux sum=c4d1aed088f62aa729823cffa3269e880de6ce6102fecb8909f2821eedb2f2eb ;;
   aarch64) sys=aarch64-linux sum=ee696971de946d311699f6dd639cccc8c6734aec9a061b8e205de0ce6515e5ae ;;
@@ -60,7 +64,7 @@ printf '%s\n' \
   'trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=' \
   > /etc/nix/nix.conf
 
-# devbox: nixpkgs' current one, its closure from cache.nixos.org into a
+# devbox: the pinned nixpkgs' one, its closure from cache.nixos.org into a
 # local binary cache (with cache.nixos.org's signatures). The Nix of the
 # tarball, on a store in a temporary dir: nothing is built. Its programs
 # load their libraries from /nix/store: /nix is the tarball's dir while
@@ -76,8 +80,13 @@ export HOME="$t" NIX_CONF_DIR=/etc/nix
 for c in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem; do
   if [ -e "$c" ]; then export NIX_SSL_CERT_FILE="$c"; break; fi
 done
+curl -fsSL --retry 3 -o "$t/nixpkgs.tar.xz" "https://releases.nixos.org/nixpkgs/$NP/nixexprs.tar.xz"
+echo "$NPSUM  $t/nixpkgs.tar.xz" | sha256sum -c -
+mkdir "$t/nixpkgs"
+tar -xJf "$t/nixpkgs.tar.xz" -C "$t/nixpkgs" --strip-components=1
+rm "$t/nixpkgs.tar.xz"
 s="local?root=$t/store"
-p=$("$nix" --store "$s" eval --raw nixpkgs#devbox.outPath)
+p=$("$nix" --store "$s" eval --raw --file "$t/nixpkgs" devbox.outPath)
 "$nix" --store "$s" copy --from https://cache.nixos.org --to "file://$o/cache" "$p"
 echo "$p" > "$o/devbox"
 rm /nix

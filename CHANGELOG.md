@@ -38,7 +38,8 @@ section after the version it tags).
   `nix profile`, `nix shell` or `devbox global add jq@1.7.1` is still
   there when the machine is made anew. Nix is pinned (2.36.0, sha256
   checked); packages come from cache.nixos.org with its signatures
-  required; devbox is nixpkgs' build, without telemetry. Network mode
+  required; devbox is nixpkgs' build, without telemetry, from a pinned
+  nixpkgs release (sha256 checked). Network mode
   filtered: the group `@nix`. See the guide's features page.
 - **Custom setup per project**: `vmchamp setup` has a row `custom setup`
   that opens a script of yours in the editor
@@ -49,7 +50,8 @@ section after the version it tags).
   after a change, with `/work` and the home. vmchamp checks the file when
   the editor closes and keeps the old one if it does not pass. `vmchamp
   status` and `vmchamp-info` show it, `vmchamp logs --custom` its output;
-  `rm`, `move` and `fork` take it along. See the guide's setup page.
+  `rm`, `move` and `fork` take it along. The whole file is readable in
+  the machine: no secrets in it. See the guide's setup page.
 - **Feature scripts get `VMCHAMP_FAMILY`, `VMCHAMP_PKG` and
   `VMCHAMP_KIND`** (debian ubuntu fedora rhel arch; apt dnf pacman; vm
   container) besides `VMCHAMP_USER`, `ID` and `VERSION_ID`. Features'
@@ -313,6 +315,10 @@ section after the version it tags).
   vmchamp-copy, -open, -forward and its port forwards until the next
   `vmchamp start`, and a container stayed off). It runs `start --detach
   --no` now: a reboot never rebuilds nor replaces the machine.
+- Security: tools/release.sh refuses a branch, remote, folder, ssh name
+  or `DOCKER_HOST` with characters a shell reads, and quotes them in the
+  commands it prints for your machine: a branch named `x$(cmd)` could
+  have run `cmd` where your release keys are.
 - Security: the host's git (`clone`, `pull`) no longer runs a program a
   machine planted in a project's repo while it was mounted: `status` no
   longer looks into submodules (whose own config could set a clean

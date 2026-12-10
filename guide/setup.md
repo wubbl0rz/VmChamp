@@ -349,8 +349,10 @@ docker, and its sudoers at every start. Everything else `run_layer` sets up
 stays as it is.
 
 In the machine the script is `/etc/vmchamp/custom.sh` (read-only);
-`vmchamp-info` shows it. `vmchamp status` has a line `custom`, and
-`vmchamp logs --custom` shows the output of both functions.
+`vmchamp-info` shows it. The whole file, `run_layer` too, is readable there
+by everything in the machine: put no secrets in it. `vmchamp status` has a
+line `custom`, and `vmchamp logs --custom` shows the output of both
+functions.
 
 ### Mirrors
 

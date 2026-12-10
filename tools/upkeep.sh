@@ -69,6 +69,9 @@ GITHUB_DL=${UPKEEP_GITHUB_DL:-https://github.com}
 HUB_API=${UPKEEP_HUB_API:-https://hub.docker.com}
 NIX_RELEASES=${UPKEEP_NIX_RELEASES:-https://releases.nixos.org/nix}
 NIX_INSTALL_URL=${UPKEEP_NIX_INSTALL:-https://nixos.org/nix/install}
+NIXPKGS_RELEASES=${UPKEEP_NIXPKGS_RELEASES:-https://releases.nixos.org/nixpkgs}
+# The S3 listing behind releases.nixos.org (a query is added).
+NIXPKGS_LIST=${UPKEEP_NIXPKGS_LIST:-https://nix-releases.s3.amazonaws.com/}
 
 all_checks=(bundle advisories patches distros urls groups claude-code go release nix shared live)
 only="" live=0 quiet=0 reviewed=""
@@ -1510,8 +1513,8 @@ check_release() {
 # anchor, so they are checked against both of nixos.org's (the .sha256
 # file and the release's install script) and a newer Nix is only reported.
 check_nix() {
-	section "nix: the Nix tarball pinned by the feature nix"
-	local f=$repo/internal/guest/features/nix.toml v arch sum have inst latest lm date
+	section "nix: the Nix tarball and nixpkgs pinned by the feature nix"
+	local f=$repo/internal/guest/features/nix.toml v arch sum have inst latest lm date np npsum list cut
 	v=$(sed -n 's/^V=//p' "$f" | head -n 1)
 	if [ -z "$v" ]; then
 		report FAIL nix "no V= in the feature's script" "$f"
@@ -1546,6 +1549,35 @@ check_nix() {
 	newer_pin nix "Nix" "$v" "$latest" "$date" \
 		"V= and both sum= (the .sha256 files under $NIX_RELEASES/nix-$latest/, the same as in its install script) in internal/guest/features/nix.toml; a live run of the feature" \
 		"https://nix.dev/manual/nix/latest/release-notes/"
+
+	# nixpkgs (devbox's): a release of the channel nixpkgs-unstable, NP=
+	# its name, NPSUM= its nixexprs.tar.xz's sha256. Newer: the newest
+	# release after it that is AGE_DAYS old (releases.nixos.org's listing).
+	np=$(sed -n 's/^NP=//p' "$f" | head -n 1)
+	npsum=$(sed -n 's/^NPSUM=//p' "$f" | head -n 1)
+	if [ -z "$np" ] || [ -z "$npsum" ]; then
+		report FAIL nix "no NP= or NPSUM= (nixpkgs) in the feature's script" "$f"
+		return
+	fi
+	have=$(get "$NIXPKGS_RELEASES/$np/nixexprs.tar.xz.sha256" | awk '{ print $1; exit }') || have=""
+	if [ "$have" = "$npsum" ]; then
+		report OK nix "nixpkgs $np: the sum is the release's (nixexprs.tar.xz.sha256)"
+	else
+		report FAIL nix "nixpkgs $np: the pinned sum ${npsum:0:12}…, the release says ${have:-nothing}" "$NIXPKGS_RELEASES/$np/"
+	fi
+	if ! list=$(get "${NIXPKGS_LIST}?delimiter=/&prefix=nixpkgs/nixpkgs-&marker=nixpkgs/$np"); then
+		report FAIL nix "nixpkgs: the list of releases failed" "$NIXPKGS_LIST"
+		return
+	fi
+	cut=$(date -u -d "$today - $AGE_DAYS days" +%F)
+	latest=$(grep -oE '<Key>nixpkgs/nixpkgs-[0-9.]+pre[0-9]+\.[0-9a-f]+</Key><LastModified>[0-9-]{10}' <<<"$list" |
+		sed -E 's|<Key>nixpkgs/||; s|</Key><LastModified>| |' | awk -v cut="$cut" '$2 <= cut' | sort -k 2,2 | tail -n 1)
+	if [ -z "$latest" ] || [ "${latest% *}" = "$np" ]; then
+		report OK nix "nixpkgs: $np is the newest release at least $AGE_DAYS days old"
+	else
+		report NEW nix "nixpkgs: ${latest% *} is out ($((-$(days_until "${latest#* }"))) days old), pinned $np: NP= and NPSUM= (its nixexprs.tar.xz.sha256 under $NIXPKGS_RELEASES/${latest% *}/) in internal/guest/features/nix.toml; a live run of the feature" \
+			"https://status.nixos.org/"
+	fi
 }
 
 # --- 6. shared hosts -------------------------------------------------------
