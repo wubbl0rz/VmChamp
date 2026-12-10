@@ -139,7 +139,7 @@ func auditNotify(t *testing.T, m *machine) {
 	if err != nil || strings.TrimSpace(out) != "desktop (D-Bus)" {
 		t.Fatalf("vmchamp-notify --test: %v\n%s", err, indent(out))
 	}
-	want := "vmchamp · " + m.name + " · lab,el | " + tok + " x]0;y"
+	want := "vmchamp · " + m.name + " (machine) · lab,el | " + tok + " x]0;y"
 	waitUntil(t, 20*time.Second, "the notice", func() (bool, string) {
 		n := notifications()
 		return strings.Contains(n, want+"\n"), n

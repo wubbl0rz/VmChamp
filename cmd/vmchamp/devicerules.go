@@ -24,6 +24,9 @@ var ownSystemFiles = []string{usb.RuleFile}
 var (
 	readSystemFile  = os.ReadFile
 	writeSystemFile = installSystemFile
+	// runSudoWrite is sudoWrite; TestMain makes it fail, so no test
+	// can ever run sudo.
+	runSudoWrite = sudoWrite
 )
 
 // installSystemFile writes content to path (one of ownSystemFiles) with
@@ -32,27 +35,24 @@ func installSystemFile(ctx context.Context, path, content string) error {
 	if !slices.Contains(ownSystemFiles, path) {
 		return fmt.Errorf("%s is not vmchamp's own: vmchamp writes no other system file", path)
 	}
-	return sudoWrite(ctx, path, content)
+	return runSudoWrite(ctx, path, content)
 }
 
 // giveDevices keeps usb.RuleFile in step with what the user's projects
-// pick, after setup saved s (was cur, nil: new): a rule that gives the
-// user each device s names they may not open; none for one s no longer
-// names (cur did) that no other project names; no file once it holds
-// nothing. Only one cur named: another VMCHAMP_DIR's projects are not
-// seen here. Only from the form (ask) and after a question; KEY=VALUE
-// only prints the commands.
-func giveDevices(ctx context.Context, cur, s *settings.Settings, h settings.Host, ask bool) error {
+// pick, after setup saved s (or rm removed a project: s empty): a rule
+// that gives the user each device s names they may not open; none of
+// the user's for a device no saved project names (another VMCHAMP_DIR's
+// projects are not seen here: the question lets the user keep it); no
+// file once it holds nothing. Only from the form (ask) and after a
+// question; KEY=VALUE and rm only print the commands.
+func giveDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask bool) error {
 	name := s.Name
 	add := settings.DevicesToGive(s, h)
-	var dropped []usb.Spec
-	if cur != nil {
-		dropped = cur.DeviceSpecs()
-	}
 	named := s.DeviceSpecs()
 	for _, n := range savedNames() {
-		if o, err := settings.Load(n.path); err == nil && o != nil {
-			named = append(named, o.DeviceSpecs()...)
+		// Peeked: settings that fail to load (a backend not here) still count.
+		if b, err := os.ReadFile(n.path); err == nil {
+			named = append(named, (&settings.Settings{Devices: settings.Peek(b, "devices")}).DeviceSpecs()...)
 		}
 	}
 	user := hostUserName()
@@ -61,7 +61,7 @@ func giveDevices(ctx context.Context, cur, s *settings.Settings, h settings.Host
 		return err
 	}
 	out, added, removed, changed := usb.UpdateRules(string(b), user, add, func(sp usb.Spec) bool {
-		return slices.Contains(named, sp) || !slices.Contains(dropped, sp)
+		return slices.Contains(named, sp)
 	})
 	if !changed {
 		return nil
@@ -95,7 +95,16 @@ func giveDevices(ctx context.Context, cur, s *settings.Settings, h settings.Host
 	}
 	var qs []string
 	if len(added) > 0 {
-		qs = append(qs, fmt.Sprintf("Pass %s through to %s via udev?", titles(added), name))
+		qs = append(qs, fmt.Sprintf("Make %s yours on this host (a udev rule, until no project picks it), so %s can get it?", titles(added), name))
+		var models []string
+		for _, sp := range added {
+			if sp.Serial == "" {
+				models = append(models, fmt.Sprintf("%04x:%04x", sp.Vendor, sp.Product))
+			}
+		}
+		if len(models) > 0 {
+			fmt.Printf("Without a serial number the rule matches every device of that model (%s).\n", strings.Join(models, ", "))
+		}
 	}
 	if len(removed) > 0 {
 		qs = append(qs, fmt.Sprintf("Drop the udev rule of %s (no project passes it through any more)?", titles(removed)))
@@ -122,6 +131,18 @@ func giveDevices(ctx context.Context, cur, s *settings.Settings, h settings.Host
 		fmt.Println("Yours now: a running machine takes them in a moment (vmchamp status).")
 	}
 	return nil
+}
+
+// rmDevices is giveDevices after rm removed a project whose settings
+// (old) picked devices: it prints the commands that take back what no
+// saved project picks any more (setup's form asks to as well).
+func rmDevices(ctx context.Context, old *settings.Settings) {
+	if old == nil || old.Devices == "" {
+		return
+	}
+	if err := giveDevices(ctx, &settings.Settings{}, settings.Host{}, false); err != nil {
+		ui.Warn(os.Stdout, "the udev rule: %v", err)
+	}
 }
 
 // hostUserName is the user's name on the host, as udev's OWNER takes it.

@@ -99,6 +99,13 @@ check them: a program in the machine may have written them; vmchamp warns again 
 	if got := plainLines(w.String()); got != want {
 		t.Errorf("first: got:\n%s\nwant:\n%s", got, want)
 	}
+	// A bidi control in a name would show pre-commit‮elpmas. as
+	// pre-commit.sample, git's harmless sample: it goes.
+	w.Reset()
+	gitWarning(&w, "app", []hostgit.Change{{Entry: hostgit.Entry{File: ".git/hooks/pre-commit‮elpmas.", Value: "⁦x⁩"}, New: true}}, true)
+	if got := w.String(); strings.ContainsAny(got, "‮⁦⁩") || !strings.Contains(got, ".git/hooks/pre-commitelpmas.") {
+		t.Errorf("bidi: %q", got)
+	}
 	// Many: the first 20, then how many more.
 	var many []hostgit.Change
 	for i := range 25 {

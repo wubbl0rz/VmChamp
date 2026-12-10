@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -31,6 +32,11 @@ const popupShown = "shown"
 // address, or a unix socket path before the colon.
 var displayRE = regexp.MustCompile(`^[A-Za-z0-9._/\-\[\]]*:[0-9]{1,5}(\.[0-9]{1,3})?$`)
 
+// loginDisplayRE is an X display taken from an ssh login: only one of
+// this host, ":N" or what ssh -X/-Y sets ("localhost:N"), never another
+// host or a socket path.
+var loginDisplayRE = regexp.MustCompile(`^(localhost|127\.0\.0\.1)?:[0-9]{1,4}(\.[0-9]{1,3})?$`)
+
 // xDisplay is the X display for the popup and its Xauthority file ("":
 // the default, ~/.Xauthority): those of the user's ssh login used last
 // (from its login shell's environment, so a login with ssh -Y), else
@@ -39,8 +45,8 @@ func (d *Desktop) xDisplay() (display, xauth, from, why string) {
 	_, _, leader, _ := d.loginSession()
 	if leader != "" {
 		if env, err := d.environ(leader); err == nil {
-			if v := env["DISPLAY"]; displayRE.MatchString(v) {
-				return v, absOrEmpty(env["XAUTHORITY"]), "ssh login (pid " + leader + ")", ""
+			if v := env["DISPLAY"]; loginDisplayRE.MatchString(v) {
+				return v, d.loginXauth(env["XAUTHORITY"]), "ssh login (pid " + leader + ")", ""
 			}
 		}
 	}
@@ -55,6 +61,26 @@ func absOrEmpty(p string) string {
 		return p
 	}
 	return ""
+}
+
+// loginXauth is the Xauthority file p of a login if it is a regular
+// file of the user's, not a link, in the user's home, /run/user/UID or
+// /tmp; else "" (the default file).
+func (d *Desktop) loginXauth(p string) string {
+	if !filepath.IsAbs(p) || filepath.Clean(p) != p {
+		return ""
+	}
+	in := false
+	for _, dir := range []string{d.getenv("HOME"), filepath.Join(d.runUser, strconv.Itoa(d.uid)), "/tmp"} {
+		if filepath.IsAbs(dir) && strings.HasPrefix(p, filepath.Clean(dir)+"/") {
+			in = true
+		}
+	}
+	var st syscall.Stat_t
+	if !in || syscall.Lstat(p, &st) != nil || st.Mode&syscall.S_IFMT != syscall.S_IFREG || int(st.Uid) != d.uid {
+		return ""
+	}
+	return p
 }
 
 // environ is the environment of process pid, if it is the user's.

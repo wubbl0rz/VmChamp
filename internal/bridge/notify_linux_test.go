@@ -81,8 +81,8 @@ func TestDesktopBus(t *testing.T) {
 		t.Errorf("shown %+v, closed %d", bus.shown, bus.closed)
 	}
 	bus.caps = []string{"body", "body-markup"}
-	d.Notice("t", "<a href='x'>&")
-	if got := bus.shown[2]; got.body != "&lt;a href='x'&gt;&amp;" || got.replaces != 14 {
+	d.Notice("t <b>", "<a href='x'>&")
+	if got := bus.shown[2]; got.title != "t &lt;b&gt;" || got.body != "&lt;a href='x'&gt;&amp;" || got.replaces != 14 {
 		t.Errorf("markup: %+v", got)
 	}
 
@@ -214,6 +214,52 @@ func addProc(t *testing.T, proc string, pid, ppid, session int, tty uint64, comm
 	stat := fmt.Sprintf("%d (%s) S %d %d %d %d -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0\n", pid, comm, ppid, pid, session, tty)
 	os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o644)
 	os.WriteFile(filepath.Join(dir, "comm"), []byte(comm+"\n"), 0o644)
+	// In the namespaces of the fake self, as a process of the host.
+	setNS(t, proc, "self", "pid:[4026531836]", "mnt:[4026531841]")
+	setNS(t, proc, strconv.Itoa(pid), "pid:[4026531836]", "mnt:[4026531841]")
+}
+
+// setNS makes the fake /proc/WHO/ns/pid and ns/mnt links to pidNS and
+// mntNS ("": none).
+func setNS(t *testing.T, proc, who, pidNS, mntNS string) {
+	t.Helper()
+	dir := filepath.Join(proc, who, "ns")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, to := range map[string]string{"pid": pidNS, "mnt": mntNS} {
+		os.Remove(filepath.Join(dir, name))
+		if to != "" {
+			if err := os.Symlink(to, filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// A container machine's processes are in the host's /proc, may have the
+// user's uid and a tty number of the host's pty: a leader in another pid
+// or mount namespace than vmchamp's (or whose are unreadable) is no
+// login on the host.
+func TestLoginSessionOtherNamespace(t *testing.T) {
+	a := newTestPty(t)
+	d := testDesktop(t, nil, nil)
+	addProc(t, d.proc, 10, 1, 10, 0, "sshd")
+	addProc(t, d.proc, 31, 10, 31, a.ttyNr(), "bash")
+	if p, _, _, _ := d.loginSession(); p != a.path {
+		t.Fatalf("same namespaces: %q, want %s", p, a.path)
+	}
+	for _, ns := range [][2]string{
+		{"pid:[4026532999]", "mnt:[4026531841]"},
+		{"pid:[4026531836]", "mnt:[4026532998]"},
+		{"", "mnt:[4026531841]"},
+		{"pid:[4026531836]", ""},
+	} {
+		setNS(t, d.proc, "31", ns[0], ns[1])
+		if p, _, leader, why := d.loginSession(); p != "" || leader != "" || why == "" {
+			t.Errorf("namespaces %q: %q leader %q", ns, p, leader)
+		}
+	}
 }
 
 // The host pty: of the user's session leaders with a pty under sshd,

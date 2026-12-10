@@ -16,8 +16,8 @@ import (
 
 // The options that keep the machine's files from reaching the host's.
 func TestSSHFSArgv(t *testing.T) {
-	argv := sshfsArgv("/usr/bin/sshfs", "/h/.ssh/vmchamp/p.conf", "open.p.vmchamp", "src", "/h/mnt")
-	if argv[0] != "/usr/bin/sshfs" || argv[1] != "open.p.vmchamp:src" || argv[2] != "/h/mnt" {
+	argv := sshfsArgv("/usr/bin/sshfs", "/h/.ssh/vmchamp/p.conf", "open.p.vmchamp", "/home/u/src", "/h/mnt", true)
+	if argv[0] != "/usr/bin/sshfs" || argv[1] != "open.p.vmchamp:/home/u/src" || argv[2] != "/h/mnt" {
 		t.Fatalf("argv = %q", argv)
 	}
 	if i := slices.Index(argv, "-F"); i < 0 || argv[i+1] != "/h/.ssh/vmchamp/p.conf" {
@@ -29,38 +29,57 @@ func TestSSHFSArgv(t *testing.T) {
 			opts = append(opts, argv[i+1])
 		}
 	}
-	for _, want := range []string{"transform_symlinks", "idmap=user", "nosuid", "nodev", "noexec", "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", "BatchMode=yes"} {
+	for _, want := range []string{"transform_symlinks", "contain_symlinks", "idmap=user", "nosuid", "nodev", "noexec", "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", "BatchMode=yes"} {
 		if !slices.Contains(opts, want) {
 			t.Errorf("no -o %s: %q", want, opts)
 		}
 	}
-	for _, bad := range []string{"follow_symlinks", "allow_other", "allow_root", "suid", "dev"} {
+	for _, bad := range []string{"follow_symlinks", "no_contain_symlinks", "allow_other", "allow_root", "suid", "dev"} {
 		if slices.Contains(opts, bad) {
 			t.Errorf("-o %s must not be there", bad)
 		}
 	}
-	// Only vmchamp's agent-free alias, never the one with ForwardAgent.
-	if open := sshfsArgv("sshfs", "c", "open.p.vmchamp", "", "/m"); open[1] != "open.p.vmchamp:" {
-		t.Errorf("home: %q", open[1])
+	// An sshfs without contain_symlinks: transform_symlinks at least.
+	if old := sshfsArgv("sshfs", "c", "open.p.vmchamp", "/home/u", "/m", false); !slices.Contains(old, "transform_symlinks") || slices.Contains(old, "contain_symlinks") {
+		t.Errorf("no contain: %q", old)
 	}
 }
 
+// contain_symlinks by sshfs -h, asked once per binary.
+func TestSSHFSContain(t *testing.T) {
+	old := sshfsHelp
+	t.Cleanup(func() { sshfsHelp = old; clear(sshfsContains) })
+	asked := 0
+	sshfsHelp = func(bin string) string {
+		asked++
+		if bin == "new" {
+			return "    -o contain_symlinks    reject absolute symlinks\n"
+		}
+		return "    -o transform_symlinks  transform absolute symlinks to relative\n"
+	}
+	clear(sshfsContains)
+	if !sshfsContain("new") || !sshfsContain("new") || sshfsContain("old") || asked != 2 {
+		t.Errorf("contain: asked %d", asked)
+	}
+}
+
+// The remote path is absolute (sshfs transforms links only against one).
 func TestMachinePath(t *testing.T) {
 	for _, c := range []struct{ in, shown, remote string }{
 		{"/var/log/", "/var/log", "/var/log"},
-		{"~", "~", ""},
-		{"~/", "~", ""},
-		{"~/src", "~/src", "src"},
-		{"src/a/../b", "~/src/b", "src/b"},
-		{".", "~", ""},
+		{"~", "~", "/home/you"},
+		{"~/", "~", "/home/you"},
+		{"~/src", "~/src", "/home/you/src"},
+		{"src/a/../b", "~/src/b", "/home/you/src/b"},
+		{".", "~", "/home/you"},
 	} {
-		shown, remote, err := machinePath(c.in)
+		shown, remote, err := machinePath(c.in, "/home/you")
 		if err != nil || shown != c.shown || remote != c.remote {
 			t.Errorf("machinePath(%q) = %q %q %v, want %q %q", c.in, shown, remote, err, c.shown, c.remote)
 		}
 	}
 	for _, in := range []string{"", "~root/x", "../etc", "a\nb"} {
-		if _, _, err := machinePath(in); err == nil {
+		if _, _, err := machinePath(in, "/home/you"); err == nil {
 			t.Errorf("machinePath(%q): no error", in)
 		}
 	}
@@ -94,8 +113,10 @@ type sshfsFake struct {
 func fakeSSHFS(t *testing.T) *sshfsFake {
 	t.Helper()
 	f := &sshfsFake{info: map[string]string{}}
-	old := []any{sshfsLookPath, sshfsMount, sshfsUnmount, sshfsMountInfo, sshfsOSRelease}
+	old := []any{sshfsLookPath, sshfsMount, sshfsUnmount, sshfsMountInfo, sshfsOSRelease, sshfsHelp}
 	t.Cleanup(func() {
+		sshfsHelp = old[5].(func(string) string)
+		clear(sshfsContains)
 		sshfsLookPath = old[0].(func(string) (string, error))
 		sshfsMount = old[1].(func([]string) error)
 		sshfsUnmount = old[2].(func(string, ...string) (string, error))
@@ -128,6 +149,8 @@ func fakeSSHFS(t *testing.T) *sshfsFake {
 		return b.String(), nil
 	}
 	sshfsOSRelease = func() string { return "ID=fedora\n" }
+	sshfsHelp = func(string) string { return "-o contain_symlinks\n" }
+	clear(sshfsContains)
 	return f
 }
 
@@ -228,10 +251,11 @@ func TestSSHFSOpenRecordClose(t *testing.T) {
 	if fi, err := os.Stat(made); err != nil || !fi.IsDir() {
 		t.Fatalf("open did not make %s", made)
 	}
-	if !strings.Contains(out.String(), "opened") || !strings.Contains(out.String(), "the machine serves") {
+	if !strings.Contains(out.String(), "opened") || !strings.Contains(out.String(), "the machine serves") ||
+		!strings.Contains(out.String(), "core.fsmonitor=false") || strings.Contains(out.String(), "no contain_symlinks") {
 		t.Errorf("out: %s", out.String())
 	}
-	if len(f.mounted) != 2 || f.mounted[0][1] != "open.proj.vmchamp:src" || f.mounted[1][1] != "open.proj.vmchamp:/var/log" {
+	if len(f.mounted) != 2 || f.mounted[0][1] != "open.proj.vmchamp:"+p.VMHome()+"/src" || f.mounted[1][1] != "open.proj.vmchamp:/var/log" {
 		t.Fatalf("mounted %q", f.mounted)
 	}
 	got := sshfsOf(p)
@@ -380,5 +404,41 @@ func TestStopAndRmCloseSSHFS(t *testing.T) {
 	wantSaid(t, "rm", out, "closed "+mnt, "lazily")
 	if _, ok := f.info[mnt]; ok || len(sshfsOf(e.p)) != 0 {
 		t.Errorf("rm: unmounts %q, record %+v", f.unmount, sshfsOf(e.p))
+	}
+}
+
+// HOST_DIR in a dir the machine has from the host (its home there, an
+// extra mount) is a loop: refused.
+func TestOpenSSHFSRefusesMachineHome(t *testing.T) {
+	p, root, conf := sshfsEnv(t)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	f := fakeSSHFS(t)
+	home, err := p.HomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := filepath.Join(root, "extra")
+	os.MkdirAll(home, 0o700)
+	os.MkdirAll(extra, 0o755)
+	m := &engine.Machine{Name: "vmchamp-proj", State: "running", Labels: map[string]string{
+		engine.SettingLabel("mounts"): "/srv/x:/vmchamp/host/srv/x:ro," + extra + ":/vmchamp/host" + extra,
+	}}
+	for _, host := range []string{filepath.Join(home, "mnt"), home, filepath.Join(extra, "mnt")} {
+		err := openSSHFS(io.Discard, sshfsOpenReq{p: p, m: m, conf: conf, machine: "~/src", host: host})
+		if err == nil || !strings.Contains(err.Error(), "makes a loop") {
+			t.Errorf("%s: %v, want a refusal", host, err)
+		}
+	}
+	if len(f.mounted) > 0 {
+		t.Errorf("mounted %q", f.mounted)
+	}
+	// Elsewhere it opens; an sshfs without contain_symlinks warns.
+	sshfsHelp = func(string) string { return "-o transform_symlinks\n" }
+	var out strings.Builder
+	if err := openSSHFS(&out, sshfsOpenReq{p: p, m: m, conf: conf, machine: "~/src", host: filepath.Join(root, "ok")}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "warning: this sshfs has no contain_symlinks") || !slices.Contains(f.mounted[0], "transform_symlinks") {
+		t.Errorf("no contain: %s %q", out.String(), f.mounted)
 	}
 }

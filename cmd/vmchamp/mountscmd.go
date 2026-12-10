@@ -138,12 +138,18 @@ func mountsCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	have := s.MountEntries()
-	changed, err := changeMounts(ctx, os.Stdout, p.Name, &have, globalMounts, sub == "add", es, env, *o.yes)
+	reals := map[string]string{}
+	changed, err := changeMounts(ctx, os.Stdout, p.Name, &have, globalMounts, sub == "add", es, env, *o.yes, reals, machineWrites(ctx))
 	if err != nil || !changed {
 		return err
 	}
 	s.Mounts = mounts.FormatList(have)
 	if err := saveSettings(p, s); err != nil {
+		return err
+	}
+	if rpath, err := p.MountsFile(); err != nil {
+		return err
+	} else if err := saveReals(rpath, reals); err != nil {
 		return err
 	}
 	m, _ := ownVM(ctx, p, io.Discard)
@@ -241,8 +247,10 @@ func mountsApply(m *engine.Machine, backend string) string {
 // on w as name's: an added dir must be one start takes (mounts.Resolve
 // in env, and mounts.ResolveAll beside global and have); one there
 // already is only reported (its rw changed to es's); a sensitive or rw
-// one asks first (its warnings), unless yes.
-func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.Entry, global []mounts.Entry, add bool, es []mounts.Entry, env mounts.Env, yes bool) (bool, error) {
+// one, or one a machine writes on the way of (writes), asks first (its
+// warnings), unless yes. reals gets each changed entry's real path, ""
+// for a removed one (saveReals).
+func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.Entry, global []mounts.Entry, add bool, es []mounts.Entry, env mounts.Env, yes bool, reals map[string]string, writes func(string) string) (bool, error) {
 	changed := false
 	for _, e := range es {
 		i := mounts.Index(*have, e.Path)
@@ -252,6 +260,7 @@ func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.
 				continue
 			}
 			*have = slices.Delete(*have, i, i+1)
+			reals[e.Path] = ""
 			fmt.Fprintf(w, "%s  removed %s\n", ui.Bold(name), e.Path)
 			changed = true
 			continue
@@ -277,13 +286,18 @@ func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.
 			}
 			return false, fmt.Errorf("%s: %w", e.Path, errors.Unwrap(err))
 		}
-		if m.Warning != "" || e.RW {
-			ok, err := confirmMount(ctx, w, m, yes)
+		written := ""
+		if writes != nil {
+			written = writes(e.Expand(env.Home))
+		}
+		if m.Warning != "" || e.RW || written != "" {
+			ok, err := confirmMount(ctx, w, m, written, yes)
 			if err != nil || !ok {
 				return changed, err
 			}
 		}
 		*have = next
+		reals[e.Path] = m.Host
 		fmt.Fprintf(w, "%s  added %s %s %s\n", ui.Bold(name), e.Path, ui.Dim("·"), rwWord(e.RW))
 		changed = true
 	}
@@ -314,11 +328,15 @@ func sensitiveWarning(m mounts.Mount) string {
 	return fmt.Sprintf("%s: %s.\n  The machine, and any agent in it, can %s.", m.Path, m.Warning, can)
 }
 
-// confirmMount warns of m (sensitive, rw) and asks; yes answers it.
-// Without a terminal and without yes, an error naming --yes.
-func confirmMount(ctx context.Context, w io.Writer, m mounts.Mount, yes bool) (bool, error) {
+// confirmMount warns of m (sensitive, rw, written: where a machine
+// writes on its way) and asks; yes answers it. Without a terminal and
+// without yes, an error naming --yes.
+func confirmMount(ctx context.Context, w io.Writer, m mounts.Mount, written string, yes bool) (bool, error) {
 	if m.Warning != "" {
 		ui.Warn(w, "%s", sensitiveWarning(m))
+	}
+	if written != "" {
+		ui.Warn(w, "%s: %s.\n  That machine can change its files, and point it elsewhere by a symlink (start then refuses it).", m.Path, written)
 	}
 	if m.RW {
 		ui.Warn(w, "%s", rwWarning(m.Entry))
@@ -351,7 +369,8 @@ func changeGlobalMounts(ctx context.Context, w io.Writer, add bool, es []mounts.
 		env = e
 	}
 	have := slices.Clone(globalMounts)
-	changed, err := changeMounts(ctx, w, "every machine", &have, nil, add, es, env, yes)
+	reals := map[string]string{}
+	changed, err := changeMounts(ctx, w, "every machine", &have, nil, add, es, env, yes, reals, machineWrites(ctx))
 	if err != nil || !changed {
 		return err
 	}
@@ -364,6 +383,11 @@ func changeGlobalMounts(ctx context.Context, w io.Writer, add bool, es []mounts.
 		return fmt.Errorf("%s: %v. Fix that first: %s", path, err, ui.Cyan("vmchamp self config edit"))
 	}
 	if err := config.WriteFile(path, nb); err != nil {
+		return err
+	}
+	if rpath, err := project.GlobalMountsFile(); err != nil {
+		return err
+	} else if err := saveReals(rpath, reals); err != nil {
 		return err
 	}
 	k, _ := config.Lookup("mounts")
@@ -445,8 +469,104 @@ func resolveMounts(p *project.Project, s *settings.Settings) ([]mounts.Mount, er
 		}
 		return nil, err
 	}
+	if err := pinMounts(p, ms); err != nil {
+		return nil, err
+	}
 	s.MountsKey, s.MountsResolved = mounts.Key(ms), true
 	return ms, nil
+}
+
+// pinMounts refuses a mount of ms whose real path is not the one
+// recorded when it was added (mounts.Pin; a symlink on its way changed)
+// and records the real path of one without a record.
+func pinMounts(p *project.Project, ms []mounts.Mount) error {
+	for _, global := range []bool{true, false} {
+		path, err := project.GlobalMountsFile()
+		if !global {
+			path, err = p.MountsFile()
+		}
+		if err != nil {
+			return err
+		}
+		rec, err := mounts.LoadReals(path)
+		if err != nil {
+			return err
+		}
+		added, err := mounts.Pin(ms, rec, global)
+		var mv *mounts.Moved
+		if errors.As(err, &mv) {
+			opt := hereOpt(p)
+			if global {
+				opt = " --global"
+			}
+			return fmt.Errorf("%v; if you moved it yourself: %s, then %s", err,
+				ui.Cyan("vmchamp mounts rm"+opt+" "+mv.Mount.Path), ui.Cyan("vmchamp mounts add"+opt+" "+mv.Mount.String()))
+		}
+		if added {
+			if err := mounts.SaveReals(path, rec); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// machineWrites is, for mounts add, what says whether a machine writes on
+// the way of the dir abs ("" if none): the machines' homes on the host,
+// their project dirs and rw mounts (as engines list them now; one that
+// does not answer is left out).
+func machineWrites(ctx context.Context) func(abs string) string {
+	var trees []mountTree
+	if homes, err := project.HomesDir(); err == nil {
+		trees = append(trees, mountTree{homes, "the machines' homes"})
+	}
+	ms, _, _ := installedMachines(ctx)
+	for _, m := range ms {
+		name := project.NameOf(m.Name)
+		if d := m.Labels[engine.ProjectLabel]; d != "" && !project.NotOurs(d) {
+			trees = append(trees, mountTree{d, "the project directory of the machine " + name})
+		}
+		for _, v := range strings.Split(m.Labels[engine.SettingLabel("mounts")], ",") {
+			if f := strings.Split(v, ":"); len(f) == 2 && f[0] != "" {
+				trees = append(trees, mountTree{f[0], "a rw mount of the machine " + name})
+			}
+		}
+	}
+	return func(abs string) string { return writtenBy(abs, trees) }
+}
+
+// mountTree is a dir a machine writes, and what it is.
+type mountTree struct{ dir, what string }
+
+// writtenBy is the warning for abs when it is reached through an entry in
+// one of trees (dir, what it is), "" if none. A tree that is not there is
+// skipped.
+func writtenBy(abs string, trees []mountTree) string {
+	for _, t := range trees {
+		entry, _, err := project.LookedUpIn(abs, []string{t.dir})
+		if err != nil || entry == "" {
+			continue
+		}
+		return fmt.Sprintf("it is reached through %s, in %s, where a machine writes", tildePath(entry), t.what)
+	}
+	return ""
+}
+
+// saveReals records in the file path (a MountsFile) the real paths
+// changeMounts gave (set: added, "": removed).
+func saveReals(path string, changes map[string]string) error {
+	rec, err := mounts.LoadReals(path)
+	if err != nil {
+		return err
+	}
+	for k, v := range changes {
+		if v == "" {
+			delete(rec, k)
+		} else {
+			rec[k] = v
+		}
+	}
+	return mounts.SaveReals(path, rec)
 }
 
 // mountsComplete completes the words after vmchamp mounts: subcommands,

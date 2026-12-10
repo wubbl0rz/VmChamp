@@ -249,9 +249,11 @@ of its kind is plugged in.
   give the device to you, and with yes writes a udev rule with sudo
   (`/etc/udev/rules.d/70-vmchamp-usb.rules`, vmchamp's own file). It
   stays yours, also after a replug or reboot, and you can use it on the
-  host too while no machine has it. Once you unpick it in the form and
-  no other project picks it, setup asks to take it back (root's again
-  once replugged). `setup devices=...` only prints the
+  host too while no machine has it. A device without a serial number is
+  given by its model: every device of that model is yours then. Once
+  you unpick it in the form (or `vmchamp rm` its project, which prints
+  the commands) and no other project picks it, setup asks to take it
+  back (root's again once replugged). `setup devices=...` only prints the
   commands. Serial adapters need group `dialout` instead.
 - **vm:** the machine gets a USB controller (from its next start) and the
   device by an open file vmchamp hands to QEMU; QEMU sees no other
@@ -263,7 +265,8 @@ of its kind is plugged in.
   devices that are plugged in (and yours) when it is made. One plugged
   in later or replugged (its node has a new number then) comes only with
   a new machine: `vmchamp stop && vmchamp start --recreate`; `vmchamp
-  status` says so. What you installed by hand outside the home goes
+  status` says so. Once a device it has is unpicked or gone, start
+  asks for a new machine too. What you installed by hand outside the home goes
   with the old machine.
 
 A device the machine has is the machine's: it can use a hardware key
@@ -349,8 +352,10 @@ docker, and its sudoers at every start. Everything else `run_layer` sets up
 stays as it is.
 
 In the machine the script is `/etc/vmchamp/custom.sh` (read-only);
-`vmchamp-info` shows it. `vmchamp status` has a line `custom`, and
-`vmchamp logs --custom` shows the output of both functions.
+`vmchamp-info` shows it. The whole file, `run_layer` too, is readable there
+by everything in the machine: put no secrets in it. `vmchamp status` has a
+line `custom`, and `vmchamp logs --custom` shows the output of both
+functions.
 
 ### Mirrors
 

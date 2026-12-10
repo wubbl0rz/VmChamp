@@ -4,7 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
+	"path"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -12,8 +13,8 @@ import (
 // ContainerUSB is `vmchamp internal container-usb UID:GID [BUS/ADDR...]`,
 // run privileged in a container machine (ContainerSyncUSB): it makes
 // /dev/bus/usb/BBB/DDD for each device given (major 189, its minor),
-// 0600 and owned by UID:GID, and removes every other USB node there. By
-// dir fds, never following a link the machine planted.
+// 0600 and owned by UID:GID, and removes every other USB node in /dev
+// (usbSweep). By dir fds, never following a link the machine planted.
 func ContainerUSB(args []string) error {
 	if os.Getenv("container") == "" {
 		return errors.New("container-usb: only in a container machine")
@@ -31,6 +32,22 @@ func ContainerUSB(args []string) error {
 		return err
 	}
 	defer unix.Close(dev)
+	// Away with what is not wanted, in all of /dev: a hard link to a
+	// node can be anywhere on its tmpfs (and nowhere else: links do not
+	// cross file systems, and the machine cannot mount).
+	var root unix.Stat_t
+	if err := unix.Fstat(dev, &root); err != nil {
+		return err
+	}
+	var entries []usbEntry
+	if err := walkDev(dev, "", root.Dev, 0, &entries); err != nil {
+		return err
+	}
+	for _, p := range usbSweep(entries, want) {
+		if err := removeInDev(dev, p); err != nil {
+			return fmt.Errorf("/dev/%s: %w", p, err)
+		}
+	}
 	bus, err := subDir(dev, "bus")
 	if err != nil {
 		return err
@@ -41,34 +58,6 @@ func ContainerUSB(args []string) error {
 		return err
 	}
 	defer unix.Close(top)
-	// Away with what is not wanted.
-	if err := eachEntry(top, func(name string) error {
-		b, err := strconv.Atoi(name)
-		if err != nil {
-			return nil
-		}
-		d, err := unix.Openat(top, name, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if err != nil {
-			return nil
-		}
-		defer unix.Close(d)
-		return eachEntry(d, func(n string) error {
-			a, err := strconv.Atoi(n)
-			var st unix.Stat_t
-			if unix.Fstatat(d, n, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
-				return nil
-			}
-			if err == nil && want[[2]int{b, a}] && isUSBNode(st, b, a) {
-				return nil
-			}
-			if st.Mode&unix.S_IFMT == unix.S_IFDIR {
-				return nil
-			}
-			return unix.Unlinkat(d, n, 0)
-		})
-	}); err != nil {
-		return err
-	}
 	for _, n := range nodes {
 		if err := makeUSBNode(top, n[0], n[1], uid, gid); err != nil {
 			return fmt.Errorf("/dev/bus/usb/%03d/%03d: %w", n[0], n[1], err)
@@ -93,12 +82,13 @@ func makeUSBNode(top, bus, addr, uid, gid int) error {
 	name := fmt.Sprintf("%03d", addr)
 	var st unix.Stat_t
 	err = unix.Fstatat(d, name, &st, unix.AT_SYMLINK_NOFOLLOW)
-	if err == nil && !isUSBNode(st, bus, addr) {
+	fresh := err == nil && isUSBNode(st, bus, addr) && st.Nlink == 1
+	if err == nil && !fresh {
 		if err := unix.Unlinkat(d, name, 0); err != nil {
 			return err
 		}
 	}
-	if err != nil || !isUSBNode(st, bus, addr) {
+	if !fresh {
 		if err := unix.Mknodat(d, name, unix.S_IFCHR|0o600, int(unix.Mkdev(189, usbMinor(bus, addr)))); err != nil {
 			return err
 		}
@@ -107,6 +97,72 @@ func makeUSBNode(top, bus, addr, uid, gid int) error {
 		return err
 	}
 	return unix.Fchmodat(d, name, 0o600, 0)
+}
+
+// maxDevDepth is how deep walkDev goes into /dev.
+const maxDevDepth = 64
+
+// walkDev adds what is in dir fd (at rel in /dev) to entries, subdirs
+// on the same file system (dev) included.
+func walkDev(fd int, rel string, dev uint64, depth int, entries *[]usbEntry) error {
+	if depth > maxDevDepth {
+		return fmt.Errorf("/dev/%s: more than %d dirs deep", rel, maxDevDepth)
+	}
+	return eachEntry(fd, func(name string) error {
+		var st unix.Stat_t
+		if unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Dev != dev {
+			return nil // gone meanwhile, or another mount (pts, shm, mqueue)
+		}
+		p := path.Join(rel, name)
+		mode := st.Mode & unix.S_IFMT
+		*entries = append(*entries, usbEntry{Path: p, Dir: mode == unix.S_IFDIR, Char: mode == unix.S_IFCHR,
+			Major: unix.Major(st.Rdev), Minor: unix.Minor(st.Rdev), Nlink: uint64(st.Nlink)})
+		if mode != unix.S_IFDIR {
+			return nil
+		}
+		d, err := unix.Openat(fd, name, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return nil
+		}
+		defer unix.Close(d)
+		return walkDev(d, p, dev, depth+1, entries)
+	})
+}
+
+// removeInDev removes rel (relative to dir fd dev; an empty dir too),
+// by dir fds that never follow a link; one gone already is fine.
+func removeInDev(dev int, rel string) error {
+	parts := strings.Split(rel, "/")
+	fd, err := unix.Dup(dev)
+	if err != nil {
+		return err
+	}
+	defer func() { unix.Close(fd) }()
+	for _, p := range parts[:len(parts)-1] {
+		d, err := unix.Openat(fd, p, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if errors.Is(err, unix.ENOENT) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		unix.Close(fd)
+		fd = d
+	}
+	name := parts[len(parts)-1]
+	var st unix.Stat_t
+	if err := unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); errors.Is(err, unix.ENOENT) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	flags := 0
+	if st.Mode&unix.S_IFMT == unix.S_IFDIR {
+		flags = unix.AT_REMOVEDIR
+	}
+	if err := unix.Unlinkat(fd, name, flags); err != nil && !errors.Is(err, unix.ENOENT) {
+		return err
+	}
+	return nil
 }
 
 // subDir opens dir name in parent, made 0755 if missing; a link there

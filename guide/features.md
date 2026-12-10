@@ -215,7 +215,7 @@ hint = "take podman"
   `devbox global` survive a new machine; `vmchamp rm` deletes it with the home.
   Nix is pinned and checked (version and sha256); packages come from
   `cache.nixos.org`, signatures required. devbox is nixpkgs' build (no
-  telemetry). Pin a version with `devbox global add jq@1.7.1` or `nix profile
+  telemetry), of a pinned nixpkgs release (sha256 checked). Pin a version with `devbox global add jq@1.7.1` or `nix profile
   add github:NixOS/nixpkgs/<commit>#jq`. Do not run `nix` with sudo: the
   store belongs to you. In a container machine builds from source run without
   Nix's sandbox (the container cannot make one). Network mode filtered: `@nix`.

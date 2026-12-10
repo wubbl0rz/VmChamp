@@ -72,9 +72,12 @@ func Command(ctx context.Context, dir string, args ...string) *exec.Cmd {
 // other files, and that no -c option can unset: filter drivers (status
 // runs clean filters), diff textconv and external diff, merge drivers,
 // includes (more of the same from a file of the machine's), another
-// work tree or alternate refs command, and URL rewrites (insteadOf
-// applies to URLs on the command line too).
-const risky = `^(filter\.|diff\..*\.(textconv|command)$|merge\..*\.driver$|include\.|includeif\.|core\.(worktree|alternaterefscommand)$|url\.)`
+// work tree or alternate refs command, URL rewrites (insteadOf
+// applies to URLs on the command line too), and a remote named like a
+// URL: git takes the remote of that name for a URL given on the command
+// line (machineURL's "ALIAS:/work"), with its url, pushurl and vcs. A
+// name with ":" is none git remote add takes.
+const risky = `^(filter\.|diff\..*\.(textconv|command)$|merge\..*\.driver$|include\.|includeif\.|core\.(worktree|alternaterefscommand)$|url\.|remote\..*:)`
 
 // CheckConfig refuses the repo at dir when its own config (scope local
 // or worktree, the files in its git dir, which a machine may have

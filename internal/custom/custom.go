@@ -36,6 +36,8 @@ const Template = `#!/bin/sh
 # VERSION_ID (os-release), VMCHAMP_FAMILY (debian ubuntu fedora rhel
 # arch), VMCHAMP_PKG (apt dnf pacman), VMCHAMP_KIND (vm container),
 # VMCHAMP_USER, VMCHAMP_SUDO (yes no), VMCHAMP_PROJECT.
+# The whole file, run_layer too, is readable in the machine
+# (/etc/vmchamp/custom.sh): put no secrets in it.
 
 # As root, once, into a layer of this project's own (cached): packages,
 # files in /etc, services. No /work and no home here (HOME is a temporary

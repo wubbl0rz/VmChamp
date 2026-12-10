@@ -347,6 +347,10 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 			return err
 		}
 	}
+	var old *settings.Settings // for its devices' udev rule
+	if path, err := p.SettingsFile(); err == nil {
+		old, _ = settings.Load(path)
+	}
 	if gone, err := removeSettings(p); err != nil {
 		return err
 	} else if gone {
@@ -379,6 +383,7 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	for _, note := range notes {
 		ui.Warn(os.Stdout, "%s", note)
 	}
+	rmDevices(ctx, old)
 	return nil
 }
 
@@ -621,7 +626,7 @@ func removeHome(ctx context.Context, dir string) error {
 // network rules, blocked record, custom setup and its log. It reports
 // whether settings existed.
 func removeSettings(p *project.Project) (bool, error) {
-	files := []func() (string, error){p.SettingsFile, p.RulesFile, p.BlockedFile, p.GitSeenFile,
+	files := []func() (string, error){p.SettingsFile, p.RulesFile, p.BlockedFile, p.GitSeenFile, p.MountsFile,
 		p.CustomFile, p.CustomLogFile, p.CustomStateFile}
 	removed := false
 	for i, file := range files {

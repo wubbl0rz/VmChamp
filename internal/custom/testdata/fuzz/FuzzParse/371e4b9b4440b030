@@ -1,0 +1,2 @@
+go test fuzz v1
+string("run_layer(){\n}\r\r\n}\nrun_user(){\n}")

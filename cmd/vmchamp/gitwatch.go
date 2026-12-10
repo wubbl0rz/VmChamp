@@ -33,8 +33,8 @@ var bridgeGitNotice = func() func(title, body string) (way, why string) {
 
 // watchGit runs until ctx ends. notice shows a notice (bridge.Desktop's);
 // say writes a line to the bridge log. The record takes what a scan found
-// only once the user was told (a notice that reached them) or there is
-// nothing to tell: what is still waiting when the bridge stops, or what no
+// only once the user was told (a notice a notification server took) or
+// there is nothing to tell: what is still waiting when the bridge stops, or what no
 // notice could show, stays new for stop's and start's check.
 func watchGit(ctx context.Context, p *project.Project, notice func(title, body string) (way, why string), say func(string, ...any)) {
 	path, err := p.GitSeenFile()
@@ -72,8 +72,8 @@ func watchGit(ctx context.Context, p *project.Project, notice func(title, body s
 
 // gitNotices diffs each scan from scans against the record at path and
 // shows what is new or changed, at most one notice per gitNoticeEvery (the
-// newest scan's diff then); the record takes a scan once its changes were
-// shown, or it has none.
+// newest scan's diff then); the record takes a scan once a notification
+// server took its changes (D-Bus), or it has none.
 func gitNotices(ctx context.Context, name, path string, scans <-chan []hostgit.Entry, notice func(title, body string) (way, why string), say func(string, ...any)) {
 	var cur []hostgit.Entry
 	have, untold := false, ""
@@ -120,10 +120,11 @@ func gitNotices(ctx context.Context, name, path string, scans <-chan []hostgit.E
 			way += " (" + why + ")"
 		}
 		say("git: %s; notice: %s", body, way)
-		if !strings.HasPrefix(way, bridge.NoticeDBus) && !strings.HasPrefix(way, bridge.NoticePty) {
-			// Not told (nobody, notify no, over the rate limit): the
-			// next start's or stop's check says it. Tried again only
-			// for news.
+		if !strings.HasPrefix(way, bridge.NoticeDBus) {
+			// Not told for sure (nobody, notify no, over the rate
+			// limit, or OSC 777 on a pty, which many terminals drop
+			// without a word): the next start's or stop's check says
+			// it. Tried again only for news.
 			untold = body
 			continue
 		}

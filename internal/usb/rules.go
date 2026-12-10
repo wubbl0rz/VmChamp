@@ -27,13 +27,14 @@ func ParseRules(content string) (gs []Given, other []string) {
 	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
 	for i := 0; i < len(lines); i++ {
 		l := lines[i]
-		if rest, ok := strings.CutPrefix(l, givenMark); ok && i+1 < len(lines) {
+		if rest, ok := strings.CutPrefix(l, givenMark); ok {
 			user, spec, _ := strings.Cut(rest, " ")
-			if sp, err := ParseSpec(spec); err == nil && plainName(user) {
+			sp, err := ParseSpec(spec)
+			if err == nil && plainName(user) && i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" && !strings.HasPrefix(lines[i+1], "#") {
 				gs = append(gs, Given{User: user, Spec: sp, Rule: lines[i+1]})
 				i++
-				continue
 			}
+			continue // vmchamp's mark without its rule: dropped, never kept as another line
 		}
 		if l == "" || slices.Contains(strings.Split(rulesTitle, "\n"), l) {
 			continue

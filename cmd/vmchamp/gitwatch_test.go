@@ -146,14 +146,16 @@ func TestGitNoticesWaitingAtStop(t *testing.T) {
 	}
 }
 
-// A notice nobody got (way none) leaves the record, and the same news is
+// A notice nobody got for sure (way none, pty) leaves the record, and the same news is
 // not tried again for every rescan; news after it are.
 func TestGitNoticesUntold(t *testing.T) {
 	old := gitNoticeEvery
 	gitNoticeEvery = 0
 	t.Cleanup(func() { gitNoticeEvery = old })
 	// Nobody to tell, notify no, over the rate limit: none told the user.
-	for _, way := range []string{bridge.NoticeNone, bridge.NoticeOff, bridge.NoticeDropped} {
+	// OSC 777 to a pty neither: many terminals drop it without a word,
+	// so start's and stop's checks must still say it.
+	for _, way := range []string{bridge.NoticeNone, bridge.NoticeOff, bridge.NoticeDropped, bridge.NoticePty + " /dev/pts/3"} {
 		n := &notices{}
 		untold := func(title, body string) (string, string) {
 			n.notice(title, body)

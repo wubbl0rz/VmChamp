@@ -118,6 +118,9 @@ func forkCmd(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if !o.noDir {
+		src.git = gitPending(ctx, p)
+	}
 	src.show(os.Stdout, host+":"+dirRaw)
 	if !o.yes {
 		if !ui.Interactive() {
@@ -261,6 +264,7 @@ type forkSrc struct {
 	dir      string // the project directory here, "" scratch
 	groups   []string
 	features []string
+	git      string // gitPending: entries of .git that go along unchecked
 }
 
 func (f *forkSrc) bytes() int64 {
@@ -381,6 +385,26 @@ func (f *forkSrc) show(w io.Writer, to string) {
 		kv.Add("home", "%s", "none yet")
 	}
 	kv.Add("settings", "%s", f.s.Backend+ui.Aside("network "+f.s.Network))
+	// What the machine gets of the host there: the target's, not this one's.
+	var mnts, devs []string
+	for _, e := range f.s.MountEntries() {
+		mnts = append(mnts, e.String())
+	}
+	for _, d := range f.s.DeviceSpecs() {
+		devs = append(devs, d.String())
+	}
+	if len(mnts) > 0 {
+		kv.Add("mounts", "%s", strings.Join(mnts, ", ")+ui.Aside("the target's, in the machine there"))
+	}
+	if len(devs) > 0 {
+		kv.Add("usb devices", "%s", strings.Join(devs, ", ")+ui.Aside("the target's, in the machine there"))
+	}
+	if f.s.SSHAgent {
+		kv.Add("ssh agent", "%s", "forwarded"+ui.Aside("the target's, in the machine there"))
+	}
+	if f.s.Clipboard != settings.ClipboardYes {
+		kv.Add("clipboard", "%s", f.s.Clipboard.String()+ui.Aside("the target's"))
+	}
 	if f.m.Rules != nil {
 		kv.Add("rules", "%s", "yes")
 	}
@@ -400,6 +424,9 @@ func (f *forkSrc) show(w io.Writer, to string) {
 	}
 	if len(skipped) > 0 {
 		ui.Warn(w, "left out (sockets, fifos, devices): %s", strings.Join(skipped, ", "))
+	}
+	if f.git != "" {
+		ui.Warn(w, "%s; they go along, and git there runs them", f.git)
 	}
 }
 
@@ -461,7 +488,7 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 			return nil, err
 		}
 	}
-	for what, path := range map[string]string{"settings": pl.SettingsFile, "rules": pl.RulesFile, "home": pl.HomeDir} {
+	for what, path := range map[string]string{"settings": pl.SettingsFile, "rules": pl.RulesFile, "custom setup": pl.CustomFile, "home": pl.HomeDir} {
 		if _, err := os.Lstat(path); err == nil {
 			pl.There = append(pl.There, what)
 		}

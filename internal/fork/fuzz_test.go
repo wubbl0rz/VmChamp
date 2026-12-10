@@ -4,9 +4,12 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
 // FuzzUnpack: whatever stream the other end sends, Unpack writes only
@@ -46,7 +49,7 @@ func FuzzUnpack(f *testing.F) {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		Unpack(bufio.NewReader(bytes.NewReader(data)), dir)
+		Unpack(bufio.NewReader(bytes.NewReader(data)), dir, 1<<20)
 		ents, err := os.ReadDir(parent)
 		if err != nil {
 			t.Fatal(err)
@@ -80,5 +83,71 @@ func FuzzReadLine(f *testing.F) {
 		}
 		var m Manifest
 		readLine(r, &m)
+	})
+}
+
+// FuzzReceive: whatever the source sends, the receive writes only under
+// its place's dirs (beside them nothing appears), leaves no temp dir or
+// journal, and on an error puts nothing in place.
+func FuzzReceive(f *testing.F) {
+	src := f.TempDir()
+	os.MkdirAll(filepath.Join(src, "a"), 0o755)
+	os.WriteFile(filepath.Join(src, "a", "f"), []byte("x"), 0o644)
+	os.Symlink("..", filepath.Join(src, "up"))
+	var tree bytes.Buffer
+	st, err := Pack(&tree, src, nil)
+	if err != nil {
+		f.Fatal(err)
+	}
+	rules, custom := "allow name/https @office:443\n", "#!/bin/sh\n"
+	for _, m := range []Manifest{
+		{Proto: Proto, Name: "app", Dir: "src/app", Settings: "x", Rules: &rules, Custom: &custom,
+			Groups: "group @office\n  include a.example.com\n", Features: map[string]string{"mine": "summary = \"m\"\n\n[packages]\ndefault = [\"jq\"]\n"},
+			Parts: []Part{{Name: PartDir, Bytes: st.Bytes, Files: st.Files}, {Name: PartHome, Bytes: st.Bytes, Files: st.Files}}},
+		{Proto: Proto, Name: "app", Scratch: true, Settings: "x", Parts: []Part{{Name: PartHome, Bytes: st.Bytes, Files: st.Files}}},
+		{Proto: Proto, Name: "app", Dir: "src/app", NoDir: true, Settings: "x"},
+	} {
+		var b bytes.Buffer
+		writeHello(&b)
+		writeLine(&b, m)
+		for range m.Parts {
+			b.Write(tree.Bytes())
+		}
+		f.Add(b.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		parent := t.TempDir()
+		root := filepath.Join(parent, "r")
+		os.MkdirAll(filepath.Join(root, "src"), 0o755)
+		pl := place(root)
+		err := Receive(bytes.NewReader(data), io.Discard, "v", func(m *Manifest) (*Place, error) {
+			q := *pl
+			if m.Scratch {
+				q.Dir = ""
+			}
+			if m.NoDir {
+				// --no-dir: the directory is there already.
+				os.Mkdir(q.Dir, 0o755)
+				pl.Dir = ""
+			}
+			return &q, nil
+		})
+		if ents, _ := os.ReadDir(parent); len(ents) != 1 || ents[0].Name() != "r" {
+			t.Fatalf("beside the place: %v", ents)
+		}
+		if left := temps(t, root); len(left) > 0 {
+			t.Fatalf("left behind: %v", left)
+		}
+		if err != nil {
+			for _, p := range []string{pl.SettingsFile, cmpOr(pl.Dir, pl.SettingsFile), pl.HomeDir, pl.RulesFile, pl.CustomFile, pl.GroupsFile} {
+				if _, serr := os.Lstat(p); serr == nil {
+					t.Fatalf("%s there after %v", p, err)
+				}
+			}
+			if ents, _ := os.ReadDir(pl.FeaturesDir); len(ents) > 0 {
+				t.Fatalf("features there after %v", err)
+			}
+		}
+		project.RemoveHome(parent)
 	})
 }

@@ -163,7 +163,7 @@ func TestRunNotify(t *testing.T) {
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("answers %q, want %q", got, want)
 	}
-	if len(notes) != 1 || notes[0] != (note{"vmchamp · proj · claude,[1m", "done]0;x ok"}) {
+	if len(notes) != 1 || notes[0] != (note{"vmchamp · proj (machine) · claude,[1m", "done]0;x ok"}) {
 		t.Errorf("notes %q", notes)
 	}
 

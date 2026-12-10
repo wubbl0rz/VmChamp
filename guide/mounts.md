@@ -71,7 +71,10 @@ Some directories hold what a machine, and an agent in it, should not read.
 terminal); you decide:
 
 - `/`, your home, and any directory that holds your home;
-- `~/.ssh`, `~/.gnupg`, `~/.minisign`, what lies in them, what holds them;
+- `~/.ssh`, `~/.gnupg`, `~/.minisign`, credential dirs (`~/.aws`, `~/.azure`,
+  `~/.kube`, `~/.docker`, `~/.password-store`, `~/.mozilla`,
+  `~/.local/share/keyrings`, `~/.config/gh`, `~/.config/gcloud`), what lies
+  in them, what holds them;
 - `~/.claude` and `~/.config` as a whole (credentials, hooks, every program's
   settings); a directory in them, such as `~/.claude/skills` or
   `~/.config/nvim`, is fine;
@@ -86,6 +89,10 @@ mounts` shows the warning beside the mount.
 Refused is only what cannot work: the project directory or one in it (it is
 `/work` already), a file, and the mounts one in another above. A mount is
 made of the real path vmchamp found, opened without following a symlink.
+That real path is recorded when you add the mount (or at its first start):
+if it leads elsewhere later (a machine that writes a dir on its way put a
+symlink there), start refuses; `vmchamp mounts rm DIR` and `mounts add DIR`
+take the new place. `add` warns and asks when a machine writes on the way.
 
 ### rw: think twice
 
@@ -166,8 +173,9 @@ outside `/work` with the host's tools.
   (`~/src`, or just `src`).
 - **HOST_DIR** must be empty, or not there yet: then it is made (its parent
   must exist) and `close` removes it again. Refused: a dir that is a mount
-  point already, and one in the project directory (the machine has that as
-  `/work`, so its files would show inside themselves).
+  point already, and one in the project directory, the machine's home on
+  the host or its mounts (the machine has those, so its files would show
+  inside themselves).
 - It goes over vmchamp's own ssh entry (`-F`, the alias that never forwards
   your ssh agent): the machine's pinned host key, vmchamp's key, no
   questions.
@@ -181,9 +189,12 @@ outside `/work` with the host's tools.
 Whatever the machine, or an agent in it, wants the host to see, the mount
 shows. vmchamp mounts it so that the usual traps do not work:
 
-- `transform_symlinks`: an absolute symlink in the machine
-  (`notes -> /home/you/.ssh`) is made relative, so it points into the mount,
-  not at the host's own file. Symlinks are not followed by sshfs.
+- `transform_symlinks` and `contain_symlinks`: a symlink in the machine
+  whose target is absolute or has a `..` (`notes -> /home/you/.bashrc`)
+  reads as an error, so none names the host's own file. Where the host's
+  sshfs lacks `contain_symlinks`, `open` warns: `transform_symlinks` alone
+  makes only links into the mount relative, a link to anywhere else names
+  the host's file. Symlinks are not followed by sshfs.
 - `nosuid` and `nodev`: a setuid program or a device file in the machine
   does nothing on the host (FUSE mounts of a user have both anyway; vmchamp
   asks for them all the same).
@@ -191,13 +202,19 @@ shows. vmchamp mounts it so that the usual traps do not work:
   is refused; `sh build.sh` still runs it, so read it first).
 - `idmap=user`: the machine user's files show as yours.
 - `reconnect`, `ServerAliveInterval=15`: a lost connection is noticed
-  within a minute, the mount comes back when the machine does.
+  within a minute, the mount comes back when the machine does. A machine
+  that keeps the connection but answers no file request hangs what touches
+  the mount; `vmchamp mounts close` (or `fusermount3 -uz HOST_DIR`) ends it.
 
 What stays: the files are the machine's. `noexec` stops a hook file git
 would run, but not an interpreter (`sh build.sh`), nor commands a repo's
 `.git/config` names (`core.fsmonitor`, `core.pager`, `!` aliases), an
-`.envrc` or an editor's tasks: read them before you use them there. A relative symlink can still lead out of the
-mount (`../../..`); copy with `cp -P` or `rsync -l`, not by following links.
+`.envrc` or an editor's tasks: read them before you use them there. Git in
+the mount runs the repo config as you, and so does a git-aware prompt the
+moment you `cd` there: use `git -c core.fsmonitor=false -c
+core.hooksPath=/dev/null` there, or no git (`open` says so too). Without
+`contain_symlinks` a relative symlink can still lead out of the mount
+(`../../..`); copy with `cp -P` or `rsync -l`, not by following links.
 
 ## vmchamp mounts close
 

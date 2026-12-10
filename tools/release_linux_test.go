@@ -318,6 +318,28 @@ func TestReleasePreflightRefuses(t *testing.T) {
 	mustFail(t, out, err, "RELEASE-NOTES.md has no \"## Unreleased\" with text", "write the release's notes there")
 }
 
+// The values in the commands printed for the maintainer's shell: a
+// branch, ssh name or DOCKER_HOST a shell would read (x$(cmd), a;b, an
+// option) is refused before anything is tagged.
+func TestReleaseHostCommandValues(t *testing.T) {
+	s := newSandbox(t)
+	s.git(t, "checkout", "-q", "-b", "x$(touch${IFS}PWNED)")
+	out, err := s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, `the branch "x$(touch${IFS}PWNED)" has characters a shell reads`, "use only letters, digits and ._/:@+=- (not first: -)")
+	s.untouched(t)
+	s.git(t, "checkout", "-q", "-b", "fine/branch-1.2")
+	out, err = s.run(t, []string{"VMCHAMP_RELEASE_VIA=-oProxyCommand=sh", "DOCKER_HOST=unix:///a;id"}, "--dry-run", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, `the VMCHAMP_RELEASE_VIA "-oProxyCommand=sh" has characters`, `the DOCKER_HOST "unix:///a;id" has characters`)
+	if strings.Contains(out, "the branch") {
+		t.Errorf("fine/branch-1.2 refused:\n%s", out)
+	}
+	out, err = s.run(t, []string{"DOCKER_HOST=ssh://me@host:22"}, "--dry-run", "--no-repo", "v9.9.9")
+	if err != nil {
+		t.Errorf("a plain branch, ssh name and DOCKER_HOST: %v\n%s", err, out)
+	}
+	gone(t, filepath.Join(s.repo, "PWNED"))
+}
+
 // The whole run: tag, the build of the tag, the commands for the
 // signature, a bad signature moved aside, the good one taken, the
 // commands to publish. No repos (--no-repo).
@@ -329,8 +351,8 @@ func TestReleaseSignature(t *testing.T) {
 	out := r.out.String()
 	for _, w := range []string{
 		"tagged v9.9.9 at HEAD",
-		"scp workvm.test:" + s.repo + "/build/release/v9.9.9/SHA256SUMS \"$d/\"",
-		"scp \"$d/SHA256SUMS.minisig2\" workvm.test:" + s.repo + "/build/release/v9.9.9/",
+		"scp 'workvm.test:" + s.repo + "/build/release/v9.9.9/SHA256SUMS' \"$d/\"",
+		"scp \"$d/SHA256SUMS.minisig2\" 'workvm.test:" + s.repo + "/build/release/v9.9.9/' &&",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
@@ -350,10 +372,11 @@ func TestReleaseSignature(t *testing.T) {
 		"signed by key", `trusted comment "vmchamp 9.9.9"`,
 		"release v9.9.9 in build/release/v9.9.9",
 		"gh release create v9.9.9 --repo wubbl0rz/VmChamp --verify-tag",
-		"scp -r workvm.test:" + s.repo + "/build/release/v9.9.9 \"$d/\" && (cd \"$d/v9.9.9\" && gh release create",
+		"scp -r 'workvm.test:" + s.repo + "/build/release/v9.9.9' \"$d/\" && (cd \"$d/v9.9.9\" && gh release create",
 		"--notes-file NOTES.md vmchamp-linux-amd64", "SHA256SUMS.minisig2", " vmchamp_9.9.9_amd64.deb",
 		"git tag -a v9.9.9 ",
-		"git clone ssh://aur@aur.archlinux.org/vmchamp-bin.git \"$d\" && scp workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/PKGBUILD workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/.SRCINFO \"$d/\"",
+		"git push 'origin' '" + strings.TrimSpace(s.git(t, "branch", "--show-current")) + "' v9.9.9\n",
+		"git clone ssh://aur@aur.archlinux.org/vmchamp-bin.git \"$d\" && scp 'workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/PKGBUILD' 'workvm.test:" + s.repo + "/build/release/v9.9.9/aur/vmchamp-bin/.SRCINFO' \"$d/\"",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q", w)
@@ -477,7 +500,7 @@ func TestReleaseSigningContainer(t *testing.T) {
 			if i < 0 || !strings.Contains(log[i:], ",noexec,nosuid,size=16m") || !strings.Contains(log, "/build:/src/build") {
 				t.Fatalf("no signing container as wanted:\n%s", log)
 			}
-			e := strings.Index(log, "exec -it -e VMCHAMP_REPO_KEY_HINT=gpg --armor --export-secret-keys @FPR@ | ssh workvm.test \"docker exec -i vmchamp-release-sign sh -c 'umask 077; cat >/run/vmchamp-release/repo-key.asc'\" vmchamp-release-sign tools/repo.sh --sign")
+			e := strings.Index(log, "exec -it -e VMCHAMP_REPO_KEY_HINT=gpg --armor --export-secret-keys @FPR@ | ssh 'workvm.test' \"docker exec -i vmchamp-release-sign sh -c 'umask 077; cat >/run/vmchamp-release/repo-key.asc'\" vmchamp-release-sign tools/repo.sh --sign")
 			if e < i {
 				t.Fatalf("no exec of repo.sh --sign after the start:\n%s", log)
 			}

@@ -35,7 +35,10 @@ vmchamp setup network=filtered
 running machine for now only. The saved setting stays: at the next
 `vmchamp stop`, or anything else that ends the machine, it goes back, and the
 next start has the setting's mode. Never into or out of `closed`.
-`vmchamp setup network=MODE` with the setting's mode ends it early.
+A reboot inside a vm keeps it, a reboot inside a container ends it; it
+never outlasts `vmchamp stop`.
+`vmchamp setup network=MODE` with the setting's mode ends it early, and so
+does saving a mode that applies only at the next start (`closed`).
 The form offers only what changes something: no `internet (until stop)`
 while the setting is `internet` (the default), no `all (until stop)` while it
 is `all`, and neither while it is `closed`. The line questions offer both
