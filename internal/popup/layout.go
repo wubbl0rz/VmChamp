@@ -59,10 +59,12 @@ func newFaces(scale float64) (faces, error) {
 	return fs, nil
 }
 
-// text is one line of text to draw: the baseline starts at X, Y.
+// text is one line of text to draw: the baseline starts at X, Y, on a
+// background of colour BG.
 type text struct {
 	Face   font.Face
 	Colour uint32
+	BG     uint32
 	X, Y   int
 	S      string
 }
@@ -91,12 +93,12 @@ func newLayout(q Request, fs faces, scale float64) layout {
 	head := "Question from machine "
 	name := fit(fs.bold, cover(fs.bold, Line(q.Machine, MaxName)), inner-px(10)-measure(fs.bold, head))
 	l.Accent = image.Rect(pad, y, pad+px(3), y+bm.Height.Ceil())
-	l.Texts = append(l.Texts, text{fs.bold, colText, pad + px(10), y + bm.Ascent.Ceil(), head + name})
+	l.Texts = append(l.Texts, text{fs.bold, colText, colBG, pad + px(10), y + bm.Ascent.Ceil(), head + name})
 	y += bm.Height.Ceil()
 	rm := fs.regular.Metrics()
 	if lab := cover(fs.regular, Line(q.Label, MaxName)); lab != "" {
 		y += px(2)
-		l.Texts = append(l.Texts, text{fs.regular, colMuted, pad + px(10), y + rm.Ascent.Ceil(), fit(fs.regular, lab, inner-px(10))})
+		l.Texts = append(l.Texts, text{fs.regular, colMuted, colBG, pad + px(10), y + rm.Ascent.Ceil(), fit(fs.regular, lab, inner-px(10))})
 		y += rm.Height.Ceil()
 	}
 	y += px(14)
@@ -111,11 +113,11 @@ func newLayout(q Request, fs faces, scale float64) layout {
 		h := 2*qp + len(lines)*rm.Height.Ceil()
 		l.Quote = image.Rect(pad, y, pad+inner, y+h)
 		for i, s := range lines {
-			l.Texts = append(l.Texts, text{fs.regular, colText, pad + px(14), y + qp + i*rm.Height.Ceil() + rm.Ascent.Ceil(), s})
+			l.Texts = append(l.Texts, text{fs.regular, colText, colQuoteBG, pad + px(14), y + qp + i*rm.Height.Ceil() + rm.Ascent.Ceil(), s})
 		}
 		y += h + px(6)
 		sm := fs.small.Metrics()
-		l.Texts = append(l.Texts, text{fs.small, colMuted, pad + px(2), y + sm.Ascent.Ceil(), hint})
+		l.Texts = append(l.Texts, text{fs.small, colMuted, colBG, pad + px(2), y + sm.Ascent.Ceil(), hint})
 		y += sm.Height.Ceil() + px(16)
 	}
 
@@ -141,7 +143,7 @@ func newLayout(q Request, fs faces, scale float64) layout {
 		tx := x + (ws[i]-measure(fs.regular, s))/2
 		ty := y + (bh-rm.Height.Ceil())/2 + rm.Ascent.Ceil()
 		l.Buttons = append(l.Buttons, r)
-		l.Labels = append(l.Labels, text{fs.regular, colText, tx, ty, s})
+		l.Labels = append(l.Labels, text{fs.regular, colText, colButton, tx, ty, s})
 		x += ws[i] + gap
 	}
 	l.H = y + bh + pad

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/jezek/xgb"
-	"github.com/jezek/xgb/render"
 	"github.com/jezek/xgb/xproto"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
@@ -50,22 +49,39 @@ func Show(ctx context.Context, q Request, display string) (Result, error) {
 		return Result{}, fmt.Errorf("X display %s: %w", display, err)
 	}
 	defer c.Close()
-	return show(ctx, c, q, nil)
+	return show(ctx, c, q, options{})
+}
+
+// options are for tests.
+type options struct {
+	// ready gets the window and its layout once it is drawn.
+	ready func(xproto.Window, layout)
+	// core draws with the core protocol even if there is RENDER.
+	core bool
+}
+
+// painter draws on the window. renderPainter uses XRender (glyphs and
+// masks with alpha, sent once); corePainter only the core protocol, for
+// a display that hides RENDER (an untrusted ssh -X client): its glyphs
+// and corners are blended with the colour they lie on and sent once per
+// colour.
+type painter interface {
+	fill(col uint32, rs ...image.Rectangle)
+	// roundRect fills r with corners of radius rad, on a background bg.
+	roundRect(col, bg uint32, r image.Rectangle, rad int)
+	text(t text)
+	// prepare sends what text(t) needs, so it costs little later.
+	prepare(t text)
 }
 
 // window is one question on a display.
 type window struct {
-	c      *xgb.Conn
-	win    xproto.Window
-	pic    render.Picture
-	a8     render.Pictformat
-	gc8    xproto.Gcontext
-	q      Request
-	l      layout
-	solids map[uint32]render.Picture
-	sets   map[font.Face]*glyphset
-	masks  map[int]render.Picture // circles by radius
-	atoms  map[string]xproto.Atom
+	c     *xgb.Conn
+	win   xproto.Window
+	p     painter
+	q     Request
+	l     layout
+	atoms map[string]xproto.Atom
 
 	keys    []xproto.Keysym
 	perKey  int
@@ -76,17 +92,7 @@ type window struct {
 	readyAt time.Time
 }
 
-type glyphset struct {
-	id   render.Glyphset
-	sent map[rune]bool
-}
-
-// show is Show on the connection c; ready, if not nil, gets the window
-// and its layout once it is drawn (tests drive it from there).
-func show(ctx context.Context, c *xgb.Conn, q Request, ready func(xproto.Window, layout)) (Result, error) {
-	if err := render.Init(c); err != nil {
-		return Result{}, fmt.Errorf("the X display has no RENDER extension: %w", err)
-	}
+func show(ctx context.Context, c *xgb.Conn, q Request, o options) (Result, error) {
 	setup := xproto.Setup(c)
 	s := setup.DefaultScreen(c)
 	scale := dpiScale(c, s.Root)
@@ -95,18 +101,39 @@ func show(ctx context.Context, c *xgb.Conn, q Request, ready func(xproto.Window,
 		return Result{}, err
 	}
 	w := &window{
-		c: c, q: q, l: newLayout(q, fs, scale),
-		solids: map[uint32]render.Picture{}, sets: map[font.Face]*glyphset{},
-		masks: map[int]render.Picture{}, atoms: map[string]xproto.Atom{},
+		c: c, q: q, l: newLayout(q, fs, scale), atoms: map[string]xproto.Atom{},
 		hover: -1, pressed: -1, focus: q.FocusIndex(),
 	}
 	if err := w.create(s); err != nil {
 		return Result{}, err
 	}
 	defer xproto.DestroyWindow(c, w.win)
+	if !o.core {
+		w.p, err = newRenderPainter(c, w.win, s)
+	}
+	if w.p == nil {
+		if w.p, err = newCorePainter(c, w.win, setup, s); err != nil {
+			return Result{}, err
+		}
+	}
+	// What the buttons need in each of their states, before the window
+	// shows: a hover then costs only a few requests.
+	for _, lab := range w.l.Labels {
+		for _, bg := range []uint32{colButton, colHover, colPress} {
+			lab.BG = bg
+			w.p.prepare(lab)
+		}
+	}
 	if err := w.keymap(setup); err != nil {
 		return Result{}, err
 	}
+	xproto.MapWindow(c, w.win)
+	// Ask for the focus (a window manager may refuse: then the urgency
+	// hint marks it; an untrusted ssh -X client may not send it at all).
+	ev := xproto.ClientMessageEvent{Format: 32, Window: w.win, Type: w.atom("_NET_ACTIVE_WINDOW"),
+		Data: xproto.ClientMessageDataUnionData32New([]uint32{1, 0, 0, 0, 0})}
+	xproto.SendEvent(c, false, s.Root,
+		xproto.EventMaskSubstructureRedirect|xproto.EventMaskSubstructureNotify, string(ev.Bytes()))
 
 	events := make(chan xgb.Event)
 	lost := make(chan struct{})
@@ -124,8 +151,8 @@ func show(ctx context.Context, c *xgb.Conn, q Request, ready func(xproto.Window,
 					return
 				}
 			}
-			// An X error (a request the server refused, such as a hint
-			// an untrusted ssh -X client may not send) changes nothing.
+			// An X error (a request the server refused, such as one an
+			// untrusted ssh -X client may not send) changes nothing.
 		}
 	}()
 	timeout := time.NewTimer(q.Timeout())
@@ -145,8 +172,8 @@ func show(ctx context.Context, c *xgb.Conn, q Request, ready func(xproto.Window,
 			}
 			if !drawn && !w.readyAt.IsZero() {
 				drawn = true
-				if ready != nil {
-					ready(w.win, w.l)
+				if o.ready != nil {
+					o.ready(w.win, w.l)
 				}
 			}
 		}
@@ -182,7 +209,7 @@ func u32s(vs ...uint32) []byte {
 	return b
 }
 
-// create makes the window, its hints and pictures, and maps it.
+// create makes the window and its hints (not mapped yet).
 func (w *window) create(s *xproto.ScreenInfo) error {
 	var err error
 	if w.win, err = xproto.NewWindowId(w.c); err != nil {
@@ -195,7 +222,7 @@ func (w *window) create(s *xproto.ScreenInfo) error {
 		xproto.EventMaskStructureNotify)
 	if err := xproto.CreateWindowChecked(w.c, s.RootDepth, w.win, s.Root, int16(x), int16(y),
 		uint16(w.l.W), uint16(w.l.H), 0, xproto.WindowClassInputOutput, s.RootVisual,
-		xproto.CwBackPixel|xproto.CwEventMask, []uint32{colBG, mask}).Check(); err != nil {
+		xproto.CwBackPixel|xproto.CwEventMask, []uint32{0, mask}).Check(); err != nil {
 		return fmt.Errorf("X window: %w", err)
 	}
 	title := w.q.Title()
@@ -210,40 +237,6 @@ func (w *window) create(s *xproto.ScreenInfo) error {
 	// WM_NORMAL_HINTS: program position and size, fixed size.
 	ww, hh := uint32(w.l.W), uint32(w.l.H)
 	w.prop("WM_NORMAL_HINTS", "WM_SIZE_HINTS", 32, u32s(4|8|16|32, uint32(x), uint32(y), ww, hh, ww, hh, ww, hh, 0, 0, 0, 0, 0, 0, 0, 0, 0))
-
-	formats, err := render.QueryPictFormats(w.c).Reply()
-	if err != nil {
-		return err
-	}
-	var winFmt render.Pictformat
-	for _, sc := range formats.Screens {
-		for _, d := range sc.Depths {
-			for _, v := range d.Visuals {
-				if v.Visual == s.RootVisual {
-					winFmt = v.Format
-				}
-			}
-		}
-	}
-	for _, f := range formats.Formats {
-		if f.Depth == 8 && f.Type == render.PictTypeDirect && f.Direct.AlphaMask == 0xff && f.Direct.RedMask == 0 {
-			w.a8 = f.Id
-		}
-	}
-	if winFmt == 0 || w.a8 == 0 {
-		return errors.New("the X display's RENDER has no format for the window or for glyphs")
-	}
-	if w.pic, err = render.NewPictureId(w.c); err != nil {
-		return err
-	}
-	render.CreatePicture(w.c, w.pic, xproto.Drawable(w.win), winFmt, 0, nil)
-	xproto.MapWindow(w.c, w.win)
-	// Ask for the focus (a window manager may refuse: then the urgency
-	// hint marks it).
-	ev := xproto.ClientMessageEvent{Format: 32, Window: w.win, Type: w.atom("_NET_ACTIVE_WINDOW"),
-		Data: xproto.ClientMessageDataUnionData32New([]uint32{1, 0, 0, 0, 0})}
-	xproto.SendEvent(w.c, false, s.Root,
-		xproto.EventMaskSubstructureRedirect|xproto.EventMaskSubstructureNotify, string(ev.Bytes()))
 	return nil
 }
 
@@ -381,50 +374,74 @@ func (w *window) setFocus(i int) {
 	w.drawButton(i)
 }
 
-// Drawing.
-
-func rgb(c uint32) render.Color {
-	return render.Color{Red: uint16(c>>16&0xff) * 0x101, Green: uint16(c>>8&0xff) * 0x101, Blue: uint16(c&0xff) * 0x101, Alpha: 0xffff}
-}
-
-func xrect(r image.Rectangle) xproto.Rectangle {
-	return xproto.Rectangle{X: int16(r.Min.X), Y: int16(r.Min.Y), Width: uint16(max(0, r.Dx())), Height: uint16(max(0, r.Dy()))}
-}
-
-func (w *window) fill(col uint32, rs ...image.Rectangle) {
-	xs := make([]xproto.Rectangle, 0, len(rs))
-	for _, r := range rs {
-		if !r.Empty() {
-			xs = append(xs, xrect(r))
-		}
+func (w *window) drawAll() {
+	w.p.fill(colBG, image.Rect(0, 0, w.l.W, w.l.H))
+	w.p.fill(colAccent, w.l.Accent)
+	if !w.l.Quote.Empty() {
+		w.p.roundRect(colQuoteLine, colBG, w.l.Quote, w.l.Radius)
+		one := max(1, w.l.Radius/7)
+		w.p.roundRect(colQuoteBG, colQuoteLine, w.l.Quote.Inset(one), w.l.Radius-one)
 	}
-	if len(xs) > 0 {
-		render.FillRectangles(w.c, render.PictOpOver, w.pic, rgb(col), xs)
+	for _, t := range w.l.Texts {
+		w.p.text(t)
+	}
+	for i := range w.l.Buttons {
+		w.drawButton(i)
 	}
 }
 
-func (w *window) solid(col uint32) render.Picture {
-	if p, ok := w.solids[col]; ok {
-		return p
+// drawButton draws button i as it is now (hovered, pressed, focused):
+// only its own few rectangles and glyphs.
+func (w *window) drawButton(i int) {
+	r := w.l.Buttons[i]
+	ring := max(2, int(math.Round(float64(w.l.Radius)*2/7)))
+	w.p.fill(colBG, r.Inset(-ring-1))
+	under := uint32(colBG)
+	if i == w.focus {
+		w.p.roundRect(colAccent, colBG, r.Inset(-ring), w.l.Radius+ring)
+		under = colAccent
 	}
-	p, err := render.NewPictureId(w.c)
-	if err != nil {
-		return 0
+	col := uint32(colButton)
+	switch {
+	case i == w.pressed && i == w.hover:
+		col = colPress
+	case i == w.hover:
+		col = colHover
 	}
-	render.CreateSolidFill(w.c, p, rgb(col))
-	w.solids[col] = p
-	return p
+	w.p.roundRect(col, under, r, w.l.Radius)
+	lab := w.l.Labels[i]
+	lab.BG = col
+	w.p.text(lab)
 }
 
-// circle is an antialiased disc of radius rad as an A8 picture (sent
-// once per radius).
-func (w *window) circle(rad int) render.Picture {
-	if p, ok := w.masks[rad]; ok {
-		return p
+// glyph is one rune of a face, rasterised: its alpha (W×H, no padding)
+// lies at X, Y from the dot; Adv is how far the dot moves.
+type glyph struct {
+	W, H, X, Y int
+	Adv        int
+	Alpha      []byte
+}
+
+func rasterise(f font.Face, r rune) glyph {
+	dr, mask, mp, adv, ok := f.Glyph(fixed.P(0, 0), r)
+	if !ok {
+		a, _ := f.GlyphAdvance(r)
+		return glyph{Adv: a.Round()}
 	}
+	g := glyph{W: dr.Dx(), H: dr.Dy(), X: dr.Min.X, Y: dr.Min.Y, Adv: adv.Round()}
+	if dr.Empty() {
+		return g
+	}
+	a := image.NewAlpha(image.Rect(0, 0, g.W, g.H))
+	draw.Draw(a, a.Bounds(), mask, mp, draw.Src)
+	g.Alpha = a.Pix
+	return g
+}
+
+// disc is an antialiased disc of radius rad: its alpha, 2rad × 2rad.
+func disc(rad int) []byte {
 	d := 2 * rad
-	stride := (d + 3) &^ 3
-	data := make([]byte, stride*d)
+	out := make([]byte, d*d)
 	const ss = 4
 	r2 := float64(rad * rad)
 	for y := 0; y < d; y++ {
@@ -439,147 +456,49 @@ func (w *window) circle(rad int) render.Picture {
 					}
 				}
 			}
-			data[y*stride+x] = byte(in * 255 / (ss * ss))
+			out[y*d+x] = byte(in * 255 / (ss * ss))
 		}
 	}
-	pm, _ := xproto.NewPixmapId(w.c)
-	xproto.CreatePixmap(w.c, 8, pm, xproto.Drawable(w.win), uint16(d), uint16(d))
-	if w.gc8 == 0 {
-		w.gc8, _ = xproto.NewGcontextId(w.c)
-		xproto.CreateGC(w.c, w.gc8, xproto.Drawable(pm), 0, nil)
-	}
-	xproto.PutImage(w.c, xproto.ImageFormatZPixmap, xproto.Drawable(pm), w.gc8, uint16(d), uint16(d), 0, 0, 0, 8, data)
-	p, _ := render.NewPictureId(w.c)
-	render.CreatePicture(w.c, p, xproto.Drawable(pm), w.a8, 0, nil)
-	xproto.FreePixmap(w.c, pm)
-	w.masks[rad] = p
-	return p
+	return out
 }
 
-// roundRect fills r with rounded corners of radius rad.
-func (w *window) roundRect(col uint32, r image.Rectangle, rad int) {
+// roundParts are the three rectangles of a rounded rectangle without
+// its corners, and the clamped radius.
+func roundParts(r image.Rectangle, rad int) ([]image.Rectangle, int) {
 	rad = min(rad, r.Dx()/2, r.Dy()/2)
 	if rad < 1 {
-		w.fill(col, r)
-		return
+		return []image.Rectangle{r}, 0
 	}
-	w.fill(col,
+	return []image.Rectangle{
 		image.Rect(r.Min.X, r.Min.Y+rad, r.Max.X, r.Max.Y-rad),
 		image.Rect(r.Min.X+rad, r.Min.Y, r.Max.X-rad, r.Min.Y+rad),
-		image.Rect(r.Min.X+rad, r.Max.Y-rad, r.Max.X-rad, r.Max.Y))
-	src, mask := w.solid(col), w.circle(rad)
-	for _, k := range [4][4]int{
-		{0, 0, r.Min.X, r.Min.Y},
-		{rad, 0, r.Max.X - rad, r.Min.Y},
-		{0, rad, r.Min.X, r.Max.Y - rad},
-		{rad, rad, r.Max.X - rad, r.Max.Y - rad},
-	} {
-		render.Composite(w.c, render.PictOpOver, src, mask, w.pic, 0, 0,
-			int16(k[0]), int16(k[1]), int16(k[2]), int16(k[3]), uint16(rad), uint16(rad))
+		image.Rect(r.Min.X+rad, r.Max.Y-rad, r.Max.X-rad, r.Max.Y),
+	}, rad
+}
+
+// corners are, for a rounded rectangle r of radius rad: where each
+// corner's quarter of the disc starts in the disc, and where it goes.
+func corners(r image.Rectangle, rad int) [4][2]image.Point {
+	return [4][2]image.Point{
+		{{0, 0}, {r.Min.X, r.Min.Y}},
+		{{rad, 0}, {r.Max.X - rad, r.Min.Y}},
+		{{0, rad}, {r.Min.X, r.Max.Y - rad}},
+		{{rad, rad}, {r.Max.X - rad, r.Max.Y - rad}},
 	}
 }
 
-// glyphs sends the glyphs of s in f not sent yet.
-func (w *window) glyphs(f font.Face, s string) *glyphset {
-	gs := w.sets[f]
-	if gs == nil {
-		id, err := render.NewGlyphsetId(w.c)
-		if err != nil {
-			return nil
-		}
-		render.CreateGlyphSet(w.c, id, w.a8)
-		gs = &glyphset{id: id, sent: map[rune]bool{}}
-		w.sets[f] = gs
-	}
-	for _, r := range s {
-		if gs.sent[r] {
-			continue
-		}
-		gs.sent[r] = true
-		var info render.Glyphinfo
-		var data []byte
-		dr, mask, mp, adv, ok := f.Glyph(fixed.P(0, 0), r)
-		if !ok {
-			adv, _ = f.GlyphAdvance(r)
-		} else if !dr.Empty() {
-			gw, gh := dr.Dx(), dr.Dy()
-			a := image.NewAlpha(image.Rect(0, 0, gw, gh))
-			draw.Draw(a, a.Bounds(), mask, mp, draw.Src)
-			stride := (gw + 3) &^ 3
-			data = make([]byte, stride*gh)
-			for y := 0; y < gh; y++ {
-				copy(data[y*stride:], a.Pix[y*a.Stride:y*a.Stride+gw])
-			}
-			info.Width, info.Height = uint16(gw), uint16(gh)
-			info.X, info.Y = int16(-dr.Min.X), int16(-dr.Min.Y)
-		}
-		info.XOff = int16(adv.Round())
-		render.AddGlyphs(w.c, gs.id, 1, []uint32{uint32(r)}, []render.Glyphinfo{info}, data)
-	}
-	return gs
+func xrect(r image.Rectangle) xproto.Rectangle {
+	return xproto.Rectangle{X: int16(r.Min.X), Y: int16(r.Min.Y), Width: uint16(max(0, r.Dx())), Height: uint16(max(0, r.Dy()))}
 }
 
-// text draws t: its glyphs by index (sent once each).
-func (w *window) text(t text) {
-	if t.S == "" {
-		return
-	}
-	gs := w.glyphs(t.Face, t.S)
-	if gs == nil {
-		return
-	}
-	rs := []rune(t.S)
-	var cmds []byte
-	for i := 0; i < len(rs); i += 254 {
-		chunk := rs[i:min(i+254, len(rs))]
-		el := make([]byte, 8+4*len(chunk))
-		el[0] = byte(len(chunk))
-		if i == 0 {
-			xgb.Put16(el[4:], uint16(int16(t.X)))
-			xgb.Put16(el[6:], uint16(int16(t.Y)))
+func xrects(rs []image.Rectangle) []xproto.Rectangle {
+	xs := make([]xproto.Rectangle, 0, len(rs))
+	for _, r := range rs {
+		if !r.Empty() {
+			xs = append(xs, xrect(r))
 		}
-		for k, r := range chunk {
-			xgb.Put32(el[8+4*k:], uint32(r))
-		}
-		cmds = append(cmds, el...)
 	}
-	render.CompositeGlyphs32(w.c, render.PictOpOver, w.solid(t.Colour), w.pic, 0, gs.id, 0, 0, cmds)
-}
-
-func (w *window) drawAll() {
-	w.fill(colBG, image.Rect(0, 0, w.l.W, w.l.H))
-	w.fill(colAccent, w.l.Accent)
-	if !w.l.Quote.Empty() {
-		w.roundRect(colQuoteLine, w.l.Quote, w.l.Radius)
-		one := max(1, w.l.Radius/7)
-		w.roundRect(colQuoteBG, w.l.Quote.Inset(one), w.l.Radius-one)
-	}
-	for _, t := range w.l.Texts {
-		w.text(t)
-	}
-	for i := range w.l.Buttons {
-		w.drawButton(i)
-	}
-}
-
-// drawButton draws button i as it is now (hovered, pressed, focused):
-// only its own few rectangles and glyphs.
-func (w *window) drawButton(i int) {
-	r := w.l.Buttons[i]
-	ring := max(2, int(math.Round(float64(w.l.Radius)*2/7)))
-	w.fill(colBG, r.Inset(-ring-1))
-	if i == w.focus {
-		w.roundRect(colAccent, r.Inset(-ring), w.l.Radius+ring)
-	}
-	col := uint32(colButton)
-	switch {
-	case i == w.pressed && i == w.hover:
-		col = colPress
-	case i == w.hover:
-		col = colHover
-	}
-	w.roundRect(col, r, w.l.Radius)
-	w.text(w.l.Labels[i])
+	return xs
 }
 
 // dpiScale is the display's scale: VMCHAMP_POPUP_SCALE if set, else
