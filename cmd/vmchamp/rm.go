@@ -333,6 +333,9 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 		homeSize = sizeOf(homeUsage(ctx, homeDir))
 	}
 	stopBridge(task, p)
+	// Its sshfs mounts first: without the machine they would hang.
+	closed, cerrs := closeSSHFS(p)
+	defer printClosed(os.Stdout, closed, cerrs)
 	if m != nil {
 		if err := engine.BackendOf(m).Down(ctx, task.Log(), p.VM()); err != nil {
 			return err

@@ -35,7 +35,7 @@ var docs = []doc{
 	{"network", "show or change the network mode"},
 	{"filter", "show or change the network rules of mode filtered"},
 	{"secret", "list host files a machine may ask to read; answer it"},
-	{"mounts", "list or change the host dirs a machine sees, read-only"},
+	{"mounts", "host dirs in the machine, machine dirs on the host (sshfs)"},
 	{"skill", "print the skill that teaches AI agents to use vmchamp"},
 	{"completion", "install or print shell completion (bash, zsh or fish)"},
 }

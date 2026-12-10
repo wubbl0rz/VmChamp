@@ -596,11 +596,12 @@ vmchamp-secret, each by a name, with what it may read now.`,
 	"mounts": {
 		usage: []string{
 			"mounts [-m NAME|DIR | --global]",
-			"mounts COMMAND [options] DIR...",
+			"mounts COMMAND [options] ...",
 		},
-		about: `List the host dirs the machine sees beside /work and its home: live,
-read-only unless rw, each under /vmchamp/host at its host path
-(~/dotfiles: /vmchamp/host/home/you/dotfiles). --global: every machine's.`,
+		about: `List the mounts both ways. Into the machine: the host dirs it sees
+beside /work and its home, live, read-only unless rw, each under
+/vmchamp/host at its host path. From the machine: its dirs open on the
+host with sshfs. --global: every machine's host dirs.`,
 		cmds:  mountsCommands,
 		descs: subDescs(mountsCommands, mountsSubDescs),
 		opts: [][2]string{
@@ -609,7 +610,31 @@ read-only unless rw, each under /vmchamp/host at its host path
 		},
 		examples: []string{
 			"vmchamp mounts add ~/dotfiles",
-			"vmchamp mounts add --global ~/ai/skills",
+			"vmchamp mounts open ~/src ~/mnt/src",
+		},
+	},
+	"mounts open": {
+		usage: []string{"mounts open [-m NAME|DIR] MACHINE_PATH HOST_DIR"},
+		about: `Mount a dir of the running machine on the host with the host's sshfs,
+over vmchamp's ssh entry. MACHINE_PATH: absolute, or in the machine
+user's home (~/src, src). HOST_DIR: empty or made, outside the project.
+The machine serves the files: its absolute symlinks stay in the mount,
+setuid and devices do nothing. stop and rm close it.`,
+		opts: [][2]string{
+			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+		},
+		examples: []string{
+			"vmchamp mounts open ~/src ~/mnt/src",
+			"vmchamp mounts open -m api /var/log ~/mnt/api-logs",
+		},
+	},
+	"mounts close": {
+		usage: []string{"mounts close HOST_DIR"},
+		about: `Unmount a dir mounts open mounted, of any machine; a busy one lazily
+(it goes once nothing uses it). A dir open made goes too.`,
+		opts: [][2]string{},
+		examples: []string{
+			"vmchamp mounts close ~/mnt/src",
 		},
 	},
 	"mounts add": {

@@ -230,6 +230,13 @@ func (p *Project) MachineLockFile() (string, error) { return p.cacheFile(".machi
 // running machine has (vmchamp status).
 func (p *Project) DevicesFile() (string, error) { return p.cacheFile(".devices") }
 
+// SSHFSFile records the machine's open sshfs mounts (vmchamp mounts
+// open), so mounts, status, stop and rm see them.
+func (p *Project) SSHFSFile() (string, error) { return p.cacheFile(SSHFSExt) }
+
+// SSHFSExt ends every SSHFSFile.
+const SSHFSExt = ".sshfs.json"
+
 // BridgeLogFile is the vmchamp-open bridge's log.
 func (p *Project) BridgeLogFile() (string, error) { return p.cacheFile(".bridge.log") }
 

@@ -384,6 +384,9 @@ func stop(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Its sshfs mounts first: without the machine they would hang.
+	closed, cerrs := closeSSHFS(p)
+	defer printClosed(os.Stdout, closed, cerrs)
 	switch {
 	case m == nil:
 		task.Stop()
