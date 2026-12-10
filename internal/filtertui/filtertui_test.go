@@ -488,7 +488,7 @@ func TestLayout(t *testing.T) {
 func TestQuietTexts(t *testing.T) {
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	v := ansiStrip(m.View())
-	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d del  S save  m network  / find  ? keys", "/ find"} {
+	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d del  S save  / find  ? keys", "/ find"} {
 		if !strings.Contains(v, s) {
 			t.Errorf("no %q in\n%s", s, v)
 		}

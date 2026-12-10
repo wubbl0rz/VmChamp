@@ -321,7 +321,7 @@ func containerIsolatedStory(t *testing.T, b string, d *plan.Distro, deadline tim
 		}
 	})
 	st.step("network-live", func(t *testing.T) { networkLive(t, f, h) })
-	st.step("network-timed", func(t *testing.T) { networkTimed(t, f, false) })
+	st.step("network-until-stop", func(t *testing.T) { networkUntilStop(t, f, false) })
 	st.check("tap-escape", func(t *testing.T) { tapEscape(t, c) })
 	st.check("forward-closed", func(t *testing.T) { portForwards(t, c) })
 	st.step("network-in-place", func(t *testing.T) { containerModesInPlace(t, c) })

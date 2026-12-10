@@ -287,6 +287,16 @@ func (m Model) groupsHint(text string) string {
 
 // hint is what the bar under the panes says now.
 func (m Model) hint() (hintKind, string) {
+	k, text := m.paneHint()
+	if k == noHint && !m.cfg.Global && m.cfg.Mode != "" && m.cfg.Mode != "filtered" {
+		// The mode is setup's: the rules wait for filtered.
+		return infoHint, "network " + m.cfg.Mode + ": the rules apply only in filtered (vmchamp setup network=filtered)"
+	}
+	return k, text
+}
+
+// paneHint is hint's for what has the focus.
+func (m Model) paneHint() (hintKind, string) {
 	if m.errText != "" {
 		return errHint, m.errText
 	}
@@ -452,8 +462,6 @@ func (m Model) dialog() string {
 			notes += "\n" + ui.Yellow(l)
 		}
 		return dialogS.Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
-	case m.pick.on:
-		return m.pickDialog()
 	}
 	return ""
 }
@@ -561,7 +569,7 @@ func (m Model) helpLine() string {
 	} else {
 		own = []string{k("Enter", "allow")}
 	}
-	line := " " + strings.Join(slices.Concat(own, []string{k("S", "save"), k("m", "network"), k("/", "find"), k("?", "keys")}), "  ")
+	line := " " + strings.Join(slices.Concat(own, []string{k("S", "save"), k("/", "find"), k("?", "keys")}), "  ")
 	if !m.full {
 		return line
 	}

@@ -77,11 +77,13 @@ nothing is asked. An unknown key or a bad value is an error; nothing is saved.
 vmchamp setup cpus=4 memory=8G disk=200
 vmchamp setup features=docker,mise          # the whole list; features=none: none
 vmchamp setup network=filtered              # a running machine switches at once
+vmchamp setup network=internet-until-stop   # only until the machine stops
 vmchamp setup -m myapp sudo=false clipboard=no
 ```
 
-`network=` alone is [`vmchamp network MODE`](network.md): saved, and a
-running machine switches at once where it can. Booleans take `true` or
+`network=MODE` is saved, and a running machine switches at once where it can;
+`network=internet-until-stop` or `all-until-stop` switches a running machine
+only until it stops, the setting stays (see [network modes](network.md)). Booleans take `true` or
 `false` (also `yes`, `no`). `memory` takes `8G` or `512M` too, the file holds
 MiB. Without settings yet, the keys go on top of the proposal the form would
 show.
@@ -95,7 +97,7 @@ show.
 | `engine` | container only: which engine, of those that answer here; another one makes the machine anew there. The note beside it names the engines not offered |
 | `linux` | the Linux and its version |
 | `size` | vm only: `small` (2 CPUs, 4 GiB), `medium` (4, 8 GiB; default), `large` (8, 16 GiB), `max`. The steps depend on the host: only those that fit it are offered (no `large` on a small host), `max` always |
-| `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. See [network](network.md) |
+| `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. While the machine runs, also `internet (until stop)` and `all (until stop)`: only until it stops, the saved mode stays. See [network modes](network.md) |
 | `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
 | `features` | software to install; see [features](features.md) |
 | `mounts` | more host dirs, live, read-only unless `:rw`; shown only, changed with [mounts](mounts.md) or `mounts=` |
@@ -134,7 +136,7 @@ names it). An error names the file, the line and the key.
 | `disk` | number | vm only: disk in GiB |
 | `nested` | boolean | vm only: VMs inside the machine |
 | `balloon` | boolean | vm only: freed memory goes back to the host; written only when `false` |
-| `network` | string | `all`, `internet`, `filtered` or `closed` |
+| `network` | string | `all`, `internet`, `filtered` or `closed` (`internet-until-stop` and `all-until-stop` are setup's values only, never saved) |
 | `features` | list of strings | the features, as `["docker", "mise"]` |
 | `mounts` | list of strings | extra host dirs, as `["~/dotfiles", "~/ai/skills:rw"]`; see [mounts](mounts.md) |
 | `ssh_agent` | boolean | forward the host's ssh agent |

@@ -107,8 +107,8 @@ work in every network mode, also closed.
 | `filtered` | only what the project's network rules allow |
 | `closed` | nothing: no network card, no DNS |
 
-No mode has IPv6. The mode is the user's choice (`vmchamp setup
-network=MODE` on the host). Do not ask to change it just to get your task done; ask
+No mode has IPv6. The mode is the user's choice
+(`vmchamp setup network=MODE` on the host). Do not ask to change it just to get your task done; ask
 for a rule (filtered) or tell the user what is missing.
 
 The user may open the network until the machine stops (`vmchamp setup

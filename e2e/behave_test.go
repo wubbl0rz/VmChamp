@@ -302,7 +302,7 @@ type guestInfo struct {
 		HostAlias string `json:"host_alias"`
 		Gateway   string `json:"gateway"`
 		Rules     bool   `json:"rules"`
-		Until     string `json:"until"`
+		UntilStop bool   `json:"until_stop"`
 		Then      string `json:"then"`
 	} `json:"network"`
 	Filter *struct {
@@ -403,8 +403,8 @@ func wantFailed(t testing.TB, what, out string, err error, code int, words ...st
 func (m *machine) wantNetworkNow(t testing.TB, mode, what, out string) {
 	t.Helper()
 	st := m.statusJSON(t)
-	if st.State != "running" || st.Network != mode || st.NetworkTimed != nil {
-		t.Fatalf("%s: after %s: state %q, network %q (timed %+v), want running in %s now:\n%s", m.name, what, st.State, st.Network, st.NetworkTimed, mode, indent(out))
+	if st.State != "running" || st.Network != mode || st.NetworkUntilStop != nil {
+		t.Fatalf("%s: after %s: state %q, network %q (until stop %+v), want running in %s now:\n%s", m.name, what, st.State, st.Network, st.NetworkUntilStop, mode, indent(out))
 	}
 }
 

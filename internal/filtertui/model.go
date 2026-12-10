@@ -3,7 +3,6 @@ package filtertui
 import (
 	"bytes"
 	"context"
-	"io"
 	"net/netip"
 	"slices"
 	"strings"
@@ -65,15 +64,6 @@ type Config struct {
 	// features' and vmchamp's groups, no rules.
 	Global bool
 	Now    func() time.Time
-	// Modes are the network modes the machine can have (the backend's
-	// on this host), for m; none: m says NoModes.
-	Modes     []string
-	ModeNotes map[string]string // what each mode reaches, short
-	NoModes   string            // why m switches nothing here
-	// SwitchMode switches the network mode as vmchamp network MODE does,
-	// its lines to w (no spinner: the view stays); now the mode of the
-	// settings after it ("" if unknown).
-	SwitchMode func(mode string, w io.Writer) (now string, err error)
 }
 
 // BlocksChanged tells the model that the record of blocks changed.
@@ -122,7 +112,6 @@ type Model struct {
 	errText  string // a save that failed
 	warnText string // why a key did nothing, until the next key
 
-	pick pickState // the picker of the network mode (m)
 
 	editing bool
 	adding  bool
@@ -352,8 +341,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.blks = m.env.Blocks()
 		m.clamp()
 		return m, nil
-	case modeSwitched:
-		return m.switched(msg), nil
 	case tea.KeyMsg:
 		m.errText, m.warnText = "", ""
 		switch {
@@ -361,8 +348,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.conflictKey(msg.String())
 		case m.confirm:
 			return m.confirmKey(msg.String())
-		case m.pick.on:
-			return m.pickKey(msg.String())
 		case m.gview.save:
 			return m.saveAskKey(msg.String())
 		case m.gview.naming:
@@ -487,8 +472,6 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		return m.quit()
 	case "S":
 		return m.saveKey()
-	case "m":
-		return m.modeKey()
 	case "@":
 		name := ""
 		if rules && at >= 0 {

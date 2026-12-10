@@ -4,8 +4,10 @@ Control what a machine in network mode `filtered` may reach.
 
 **The easiest way is the filter view:** run `vmchamp filter` in a terminal.
 It shows the rules and what was blocked; add, edit, delete and reorder
-rules with a key, allow a blocked target in one step, and switch the
-network mode (`m`). The commands below do the same from scripts.
+rules with a key, and allow a blocked target in one step. It shows the
+network mode at the top; the rules apply only in `filtered` (change the mode
+with `vmchamp setup network=filtered`). The commands below do the same from
+scripts.
 
 ![The filter view](https://raw.githubusercontent.com/wubbl0rz/assets/master/vmchamp/filter-tui.png)
 
@@ -49,8 +51,8 @@ work as usual. The rules count only in mode `filtered`; see
 3. Check a target without running anything: `vmchamp filter test https://pypi.org/simple`.
 
 A running machine applies every change at once, for new connections.
-In a terminal, `vmchamp filter` opens the filter view: press `?` for its keys,
-`m` to switch the network mode. Changes there apply only when you save.
+In a terminal, `vmchamp filter` opens the filter view: press `?` for its keys.
+Changes there apply only when you save.
 
 ### Rule syntax
 

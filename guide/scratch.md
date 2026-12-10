@@ -27,7 +27,7 @@ Examples:
 A scratch machine has no project directory and no `/work`: ssh lands in its
 home. Its home, settings and network rules live on the host, like a project's.
 Other commands take its name: `vmchamp stop try`, `vmchamp setup try`,
-`vmchamp network -m try internet`. List them with `vmchamp ls --scratch`.
+`vmchamp setup -m try network=internet`. List them with `vmchamp ls --scratch`.
 
 - Without a name, scratch makes one: `scratch-` and 4 hex digits. A name is
   lowercase letters, digits, `-` and `_`, at most 32.

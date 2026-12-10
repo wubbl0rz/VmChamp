@@ -534,7 +534,7 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool
 	})
 	if host {
 		st.step("network-live", func(t *testing.T) { networkLive(t, f, h) })
-		st.step("network-timed", func(t *testing.T) { networkTimed(t, f, true) })
+		st.step("network-until-stop", func(t *testing.T) { networkUntilStop(t, f, true) })
 		st.step("network-in-place", func(t *testing.T) { filteredInPlace(t, f) })
 		st.check("forward-closed", func(t *testing.T) { portForwards(t, c) })
 	}
@@ -553,7 +553,7 @@ func closedInPlace(t *testing.T, m *machine, h *hostListener) {
 		t.Run(n, func(t *testing.T) {
 			prev := m.network
 			// Saved, not applied: the running machine keeps its mode.
-			out := m.must(t, cmdTimeout, "network", n)
+			out := m.must(t, cmdTimeout, "setup", "network="+n)
 			if st := m.statusJSON(t); st.Network != prev || st.State != "running" || !strings.Contains(m.settingsText(t), "\nnetwork = \""+n+"\"\n") {
 				t.Errorf("network %s on a running %s machine: unattended status %+v, settings:\n%s\nits output:\n%s", n, prev, st, indent(m.settingsText(t)), indent(out))
 			}

@@ -116,8 +116,8 @@ func TestTwoSkills(t *testing.T) {
 		t.Error("a skill's text does not name the other")
 	}
 	// In the machine, features come from vmchamp features add on the
-	// host, the network mode from vmchamp network.
-	for _, w := range []string{"`vmchamp features add NAME` on the host", "`vmchamp network MODE`", "`vmchamp features add docker`"} {
+	// host, the network mode from vmchamp setup network=.
+	for _, w := range []string{"`vmchamp features add NAME` on the host", "`vmchamp setup network=MODE`", "`vmchamp features add docker`"} {
 		if !strings.Contains(Machine, w) {
 			t.Errorf("the machine skill lacks %q", w)
 		}

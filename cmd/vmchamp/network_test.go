@@ -91,9 +91,8 @@ func machine(state, network string) *engine.Machine {
 		Labels: map[string]string{engine.SettingLabel("network"): network}}
 }
 
-// The filter view's m offers the backend's modes on this host (no closed
-// for a vm without vsock); none without settings, saying why.
-func TestFilterModes(t *testing.T) {
+// The backend's modes on this host: no closed for a vm without vsock.
+func TestBackendNetworks(t *testing.T) {
 	all := []string{"all", "internet", "filtered", "closed"}
 	for _, c := range []struct {
 		backend string
@@ -103,14 +102,6 @@ func TestFilterModes(t *testing.T) {
 		if got := backendNetworks(c.backend, c.vsock); !slices.Equal(got, c.want) {
 			t.Errorf("%s vsock %t: %v", c.backend, c.vsock, got)
 		}
-	}
-	p, _, path := networkProject(t, "backend = \"container\"\nnetwork = \"filtered\"\n")
-	if modes, why := filterModes(p); !slices.Equal(modes, all) || why != "" {
-		t.Errorf("docker: %v %q", modes, why)
-	}
-	os.Remove(path)
-	if modes, why := filterModes(p); modes != nil || !strings.Contains(why, "no settings yet") {
-		t.Errorf("no settings: %v %q", modes, why)
 	}
 }
 

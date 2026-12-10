@@ -54,7 +54,7 @@ func TestNetdAudit(t *testing.T) {
 			installProbe(t, m)
 			m.start(t, buildTimeout) // the base may be built first
 			netdAuditFiltered(t, m)
-			out := m.must(t, cmdTimeout, "network", "all")
+			out := m.must(t, cmdTimeout, "setup", "network=all")
 			m.wantNetworkNow(t, "all", "network all", out)
 			m.network = "all"
 			netdAuditAll(t, m)
@@ -276,7 +276,7 @@ echo "rc=$?" >>/work/dial.out
 `, alias, fl.port))
 	m.sh(t, "nohup bash /work/dial.sh </dev/null >/dev/null 2>&1 &")
 	time.Sleep(2 * time.Second) // the SYN is at netd, its dial waits
-	out := m.must(t, cmdTimeout, "network", "internet")
+	out := m.must(t, cmdTimeout, "setup", "network=internet")
 	m.wantNetworkNow(t, "internet", "network internet", out)
 	fl.drain()
 	var res string
@@ -290,7 +290,7 @@ echo "rc=$?" >>/work/dial.out
 	if strings.Contains(fl.received(), "still-here") {
 		t.Errorf("a flow vetted by all reached the host's localhost after the switch to internet: %q", fl.received())
 	}
-	out = m.must(t, cmdTimeout, "network", "all")
+	out = m.must(t, cmdTimeout, "setup", "network=all")
 	m.wantNetworkNow(t, "all", "network all again", out)
 }
 

@@ -70,8 +70,9 @@ The project's machine, seen from the host.
 - `outdated`: what makes it outdated, empty if current
 - `resize`: what the next start resizes
 - `newer_base`: a newer base is ready; `newer_base_snoozed`
-- `network`: the mode; `network_timed` during `vmchamp network --for`: `mode`,
-  `until`, `then`
+- `network`: the mode; `network_until_stop` while a switch until the machine
+  stops is in force (`vmchamp setup network=internet-until-stop`): `mode` now,
+  `then` at its next start
 - `ssh`: `aliases` (`NAME.vmchamp`, `open.NAME.vmchamp`), `user`, `port` (the
   forward on 127.0.0.1, if any), `config` (the entry)
 - `paths`: its files on the host
