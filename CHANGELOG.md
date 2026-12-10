@@ -8,6 +8,23 @@ section after the version it tags).
 
 ### New
 
+- **`vmchamp mounts add DIR`** gives the project's machine more host
+  directories, such as a dotfiles repo or a directory of skills, beside
+  `/work` and its home; `--global` gives them to every machine (`mounts`
+  in vmchamp's config), `vmchamp mounts rm DIR` takes one off and
+  `vmchamp mounts` lists them. They are live (the machine sees the host's
+  directory as it is) and read-only: the host refuses the writes (virtiofsd
+  serves a vm read-only, a container gets a read-only bind), root in the
+  machine cannot write either. `--rw` lets the machine write, after a
+  warning and a question (`--yes` without a terminal). A directory in your
+  home lands at the same place in the machine's home, any other under
+  `/vmchamp/host`. Refused: `/`, your home, `~/.ssh`, `~/.gnupg`,
+  `~/.minisign`, all of `~/.claude` or `~/.config`, vmchamp's own
+  directories and the project, also through a symlink. A vm takes a change
+  at its next start, a container is replaced then. `vmchamp setup` shows
+  them and takes `mounts=`, `vmchamp status` and `vmchamp-info` in the
+  machine list them. A missing directory makes start fail, naming it.
+
 - **`vmchamp logs` of several machines**: `-m` more than once, or
   **`--all`** for every machine. `vmchamp logs -f -m web -m api` interleaves
   their lines, each after the machine's name in its own colour (plain with

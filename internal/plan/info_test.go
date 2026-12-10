@@ -130,7 +130,7 @@ func TestSetupInfo(t *testing.T) {
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "my-proj",
 		Name: "my_proj", Kind: InfoKindVM, OwnKernel: true, CanNest: true, Linux: "debian-oldstable", Network: "all", HostAlias: "10.0.2.254",
-		Mounts: []InfoMount{{"/work"}, {"/home/vmchamp-nobody"}}}
+		Mounts: []InfoMount{{Guest: "/work"}, {Guest: "/home/vmchamp-nobody"}}}
 	m.run(mc)
 	want := "name=my_proj\nuser=vmchamp-nobody\nkind=vm\nkernel=own\nlinux=debian-oldstable\nnetwork=all\nhost_alias=10.0.2.254\nsudo=yes\ntheme=\nnested=no\nmount=/work\nmount=/home/vmchamp-nobody\n"
 	if got := m.read("vmchamp/machine"); got != want {

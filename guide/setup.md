@@ -13,7 +13,7 @@ machine at once. The next start applies the rest.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features
-  ssh_agent clone sudo clipboard notify git_name git_email
+  mounts ssh_agent clone sudo clipboard notify git_name git_email
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -95,6 +95,7 @@ show.
 | `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. See [network](network.md) |
 | `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
 | `features` | software to install; see [features](features.md) |
+| `mounts` | more host dirs, live, read-only unless `:rw`; shown only, changed with [mounts](mounts.md) or `mounts=` |
 
 Under advanced (Enter opens it):
 
@@ -131,6 +132,7 @@ names it). An error names the file, the line and the key.
 | `balloon` | boolean | vm only: freed memory goes back to the host; written only when `false` |
 | `network` | string | `all`, `internet`, `filtered` or `closed` |
 | `features` | list of strings | the features, as `["docker", "mise"]` |
+| `mounts` | list of strings | extra host dirs, as `["~/dotfiles", "~/ai/skills:rw"]`; see [mounts](mounts.md) |
 | `ssh_agent` | boolean | forward the host's ssh agent |
 | `clone` | boolean | `/work` is a git repo of the machine's own |
 | `sudo` | boolean | sudo in the machine; written only when `false` |
@@ -170,10 +172,16 @@ clone_id = "3f9a12c0"
 
 The next start applies them.
 
-- No new machine for CPUs, memory, a larger disk, nested and the network mode.
-  `clipboard` applies at once.
-- A new machine for another backend, engine, Linux, sudo, clone, features, or a
-  smaller disk. setup offers to recreate a running machine right away.
+- No new machine for CPUs, memory, a larger disk, nested and the network mode,
+  nor for a vm's mounts. `clipboard` applies at once.
+- A new machine for another backend, engine, Linux, sudo, clone, features, a
+  container's mounts, or a smaller disk. setup offers to recreate a running
+  machine right away.
+
+A mount with `:rw` lets the machine write in a host directory: files the host
+runs later (a `.bashrc`, a skill or hook an agent follows, a repo's
+`.git/hooks`) may then be the machine's. Read-only ones are safe to read;
+see [mounts](mounts.md).
 
 ### Linux
 

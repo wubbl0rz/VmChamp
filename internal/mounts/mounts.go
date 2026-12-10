@@ -240,17 +240,17 @@ func refused(abs, real string, env Env) error {
 	}
 	for _, p := range []string{abs, real} {
 		if p == "/" {
-			return &Refusal{"the root directory: a machine would see all of the host"}
+			return &Refusal{"refused: the root directory, a machine would see all of the host"}
 		}
 		for _, r := range rules {
 			for _, d := range dirForms(r.dir) {
 				switch {
 				case p == d:
-					return &Refusal{fmt.Sprintf("%s is %s", d, r.what)}
+					return &Refusal{fmt.Sprintf("refused: %s is %s", d, r.what)}
 				case project.Within(d, p):
-					return &Refusal{fmt.Sprintf("it holds %s, %s", d, r.what)}
+					return &Refusal{fmt.Sprintf("refused: it holds %s, %s", d, r.what)}
 				case r.in && project.Within(p, d):
-					return &Refusal{fmt.Sprintf("it lies in %s, %s", d, r.what)}
+					return &Refusal{fmt.Sprintf("refused: it lies in %s, %s", d, r.what)}
 				}
 			}
 		}
@@ -302,7 +302,7 @@ func ResolveAll(ms []Mount, env Env) ([]Mount, error) {
 				continue
 			}
 			if project.Within(a.Host, b.Host) || project.Within(a.Guest, b.Guest) {
-				return nil, &Error{Mount: a, Err: &Refusal{fmt.Sprintf("it lies in %s, also mounted: mount only one of them", b.Path)}}
+				return nil, &Error{Mount: a, Err: &Refusal{fmt.Sprintf("refused: it lies in %s, also mounted: mount only one of them", b.Path)}}
 			}
 		}
 	}

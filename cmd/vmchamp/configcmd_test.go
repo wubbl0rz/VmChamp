@@ -68,8 +68,8 @@ func TestConfigCommand(t *testing.T) {
 		{[]string{"user=root"}, 1, `user: "root"`},
 		{[]string{"theme=light", "user=root"}, 1, `user: "root"`},
 		{[]string{"theme=blue"}, 1, `theme: "blue": want auto, dark or light`},
-		{[]string{"foo"}, 2, `unknown key "foo": the keys are user, virtiofsd_sandbox, theme`},
-		{[]string{"foo=1"}, 2, `unknown key "foo": the keys are user, virtiofsd_sandbox, theme`},
+		{[]string{"foo"}, 2, `unknown key "foo": the keys are user, virtiofsd_sandbox, theme, mounts`},
+		{[]string{"foo=1"}, 2, `unknown key "foo": the keys are user, virtiofsd_sandbox, theme, mounts`},
 		{[]string{"--unset", "user", "x"}, 2, "--unset takes the key alone"},
 		{[]string{"user", "bob"}, 2, `"user" is no KEY=VALUE`},
 		{[]string{"user=a", "user=b"}, 2, `user is given twice`},
@@ -151,7 +151,7 @@ func TestConfigEdit(t *testing.T) {
 		t.Errorf("unchanged: %d %q", code, out)
 	}
 	out, code = cmd(ed("bad", `echo 'bogus = "1"' >> "$1"`))
-	if code != 1 || !strings.Contains(out, path+": line 14: bogus: unknown key") || !strings.Contains(out, "does not read") {
+	if code != 1 || !strings.Contains(out, path+": line 17: bogus: unknown key") || !strings.Contains(out, "does not read") {
 		t.Errorf("bad edit: %d %q", code, out)
 	}
 }
@@ -182,16 +182,16 @@ func TestConfigCompletion(t *testing.T) {
 	}{
 		{[]string{""}, subcommandNames(selfCmds)},
 		{[]string{"co"}, []string{"config"}},
-		{[]string{"config", ""}, []string{"user=", "virtiofsd_sandbox=", "theme=", "edit"}},
+		{[]string{"config", ""}, []string{"user=", "virtiofsd_sandbox=", "theme=", "mounts=", "edit"}},
 		{[]string{"config", "user="}, []string{"user=champ"}},
 		{[]string{"config", "virtiofsd_sandbox="}, []string{"virtiofsd_sandbox=namespace", "virtiofsd_sandbox=confine"}},
 		{[]string{"config", "virtiofsd_sandbox=c"}, []string{"virtiofsd_sandbox=confine"}},
-		{[]string{"config", "user=bob", ""}, []string{"virtiofsd_sandbox=", "theme="}},
+		{[]string{"config", "user=bob", ""}, []string{"virtiofsd_sandbox=", "theme=", "mounts="}},
 		{[]string{"config", "user=bob", "th"}, []string{"theme="}},
 		{[]string{"config", "user", ""}, nil},
 		{[]string{"config", "nope="}, nil},
 		{[]string{"config", "edit", ""}, nil},
-		{[]string{"config", "--unset", ""}, []string{"user", "virtiofsd_sandbox", "theme"}},
+		{[]string{"config", "--unset", ""}, []string{"user", "virtiofsd_sandbox", "theme", "mounts"}},
 		{[]string{"config", "--unset", "user", ""}, nil},
 		{[]string{"config", "--"}, []string{"--unset", "--help"}},
 		{[]string{"upgrade", "--"}, []string{"--check", "--help"}},

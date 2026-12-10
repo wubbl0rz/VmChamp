@@ -10,10 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -208,6 +210,7 @@ type starter struct {
 	userFeatures map[string][]byte
 	ref, hash    string // baseRef, machineHash
 	backend      engine.Backend
+	mounts       []mounts.Mount // the machine's extra host dirs (resolveMounts)
 
 	// closeEngine releases the engine connection and the base lock.
 	ec          *engineConn
@@ -262,6 +265,10 @@ func (st *starter) prepare() (warn, err error) {
 		return nil, err
 	}
 	if err := s.FeatureMisfit(guest.CatalogLookup(st.cat)); err != nil {
+		return nil, err
+	}
+	// Before anything builds: a mount missing or refused is an error.
+	if st.mounts, err = resolveMounts(p, s); err != nil {
 		return nil, err
 	}
 	st.ref = baseRef(p, s)
@@ -519,6 +526,7 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 	labels := st.src.labels(st.hash, st.ref)
 	labels[engine.SettingLabel("clone")] = strconv.FormatBool(s.Clone)
 	labels[engine.SettingLabel("features")] = s.Features
+	labels[engine.SettingLabel("mounts")] = mounts.Key(st.mounts)
 	labels[engine.SettingLabel("sudo")] = strconv.FormatBool(!s.NoSudo)
 	labels[userLabel] = p.User
 	// The home lives on the host: it survives a new machine, rm deletes it.
@@ -557,7 +565,7 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 	}
 	volumes = append(volumes, homeDir+":"+p.VMHome())
 	o := engine.UpOptions{
-		Name: p.VM(), Hostname: plan.Hostname(p), Labels: labels, Volumes: volumes,
+		Name: p.VM(), Hostname: plan.Hostname(p), Labels: labels, Volumes: volumes, Mounts: mounts.Volumes(st.mounts),
 		CPUs: s.CPUs, MemMiB: s.MemMiB, DiskGiB: s.DiskGiB, Nested: s.Nested, Balloon: s.Balloon, Network: s.Network,
 	}
 	if o.DenyLog, err = p.BridgeLogFile(); err != nil {
@@ -709,11 +717,25 @@ func setupOf(p *project.Project, s *settings.Settings, m *engine.Machine, pub st
 		userns := v == "true"
 		mc.UserNS = &userns
 	}
-	mc.Mounts = hostMounts(p)
+	mc.Mounts = append(hostMounts(p), labelMounts(m.Labels[engine.SettingLabel("mounts")])...)
 	if t := ui.ThemeSetting(); t == ui.ThemeDark || t == ui.ThemeLight {
 		mc.Theme = t
 	}
 	return mc
+}
+
+// labelMounts are the mounts of the setting a machine has, by its label
+// (mounts.Key: host:guest[:ro] by commas), by guest path only.
+func labelMounts(key string) []plan.InfoMount {
+	var ms []plan.InfoMount
+	for _, v := range strings.Split(key, ",") {
+		f := strings.Split(v, ":")
+		if len(f) < 2 {
+			continue
+		}
+		ms = append(ms, plan.InfoMount{Guest: f[1], ReadOnly: len(f) > 2 && f[2] == "ro"})
+	}
+	return ms
 }
 
 // hostMounts lists the machine's host mounts by guest path only: the host

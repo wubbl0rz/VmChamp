@@ -592,6 +592,53 @@ vmchamp-secret, each by a name, with what it may read now.`,
 			"vmchamp secret pending",
 		},
 	},
+	"mounts": {
+		usage: []string{
+			"mounts [-m NAME|DIR | --global]",
+			"mounts COMMAND [options] DIR...",
+		},
+		about: `List the host dirs the machine sees beside /work and its home: live,
+read-only unless rw. A dir in your home lands at the same place in the
+machine's home, others under /vmchamp/host. --global: every machine's.`,
+		cmds:  mountsCommands,
+		descs: subDescs(mountsCommands, mountsSubDescs),
+		opts: [][2]string{
+			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"--global", "every machine's mounts, not the project's"},
+		},
+		examples: []string{
+			"vmchamp mounts add ~/dotfiles",
+			"vmchamp mounts add --global ~/ai/skills",
+		},
+	},
+	"mounts add": {
+		usage: []string{"mounts add [-m NAME|DIR | --global] [--rw [--yes]] DIR..."},
+		about: `Mount host dirs in the project's machine (--global: in every machine),
+read-only: root in the machine cannot write either. --rw lets it write,
+after a warning. The next start applies it: a vm takes it, a container
+is replaced (/work and the home stay).`,
+		opts: [][2]string{
+			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"--global", "every machine (vmchamp's config)"},
+			{"--rw", "the machine may write in it (asks first)"},
+			{"-y, --yes", "--rw: do not ask"},
+		},
+		examples: []string{
+			"vmchamp mounts add ~/dotfiles ~/notes",
+			"vmchamp mounts add --rw ~/ai/scratch",
+		},
+	},
+	"mounts rm": {
+		usage: []string{"mounts rm [-m NAME|DIR | --global] DIR..."},
+		about: `Take dirs off the mounts. The next start applies it.`,
+		opts: [][2]string{
+			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"--global", "every machine's (vmchamp's config)"},
+		},
+		examples: []string{
+			"vmchamp mounts rm ~/notes",
+		},
+	},
 	"secret add": {
 		usage: []string{"secret add [options] NAME PATH"},
 		about: `List the host file PATH as NAME: the machine may ask for it with
