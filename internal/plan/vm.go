@@ -63,7 +63,8 @@ func initramfsTools(image func(arch string) string, net ...string) func(string) 
 			`cp "/boot/vmlinuz-$v" ` + VMKernel,
 			`cp "/boot/initrd.img-$v" ` + VMInitrd,
 			`apt-mark hold $(dpkg-query -W -f '${Package}\n' | grep -E '^linux-(image|modules)-')`,
-			phaseMark("clean up"), "apt-get clean", "rm -rf /var/lib/apt/lists/*",
+			// apt's lists stay (user F55): apt search/install work at once.
+			phaseMark("clean up"), "apt-get clean",
 		}, "; ")
 	}
 }

@@ -156,8 +156,8 @@ func apt(name, title, from string, noFastfetch bool) *Distro {
 		install: func(pkgs []string) string {
 			return phaseMark("apt update") + " && " + aptGet + " update" +
 				" && " + phaseMark("install") + " && " + aptGet + " install -y --no-install-recommends " + strings.Join(pkgs, " ") +
-				" && " + phaseMark("clean up") + " && apt-get clean" +
-				" && rm -rf /var/lib/apt/lists/*"
+				// apt's lists stay (user F55): apt search/install work at once.
+				" && " + phaseMark("clean up") + " && apt-get clean"
 		},
 		sysBashrc: "/etc/bash.bashrc",
 		pkgHook:   hookDpkg,
