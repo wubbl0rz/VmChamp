@@ -86,7 +86,7 @@ func editCustom(ctx context.Context, w io.Writer, p *project.Project, edit func(
 		if err := writeCustom(path, got); err != nil {
 			return err
 		}
-		fmt.Fprintln(w, customSaved(old, oldErr, sc))
+		fmt.Fprintln(w, customSaved(old, oldErr, got, sc))
 		return nil
 	}
 }
@@ -127,20 +127,24 @@ func writeCustom(path, text string) error {
 }
 
 // customSaved is the line that says what a saved custom setup sc means
-// for the next start, against old (oldErr: the file did not parse).
-func customSaved(old custom.Script, oldErr error, sc custom.Script) string {
+// (text) for the next start, against old (oldErr: the file did not
+// parse). A run_layer emptied makes a new machine too (without its
+// layer).
+func customSaved(old custom.Script, oldErr error, text string, sc custom.Script) string {
 	lh, uh := custom.Hash(sc.LayerBody), custom.Hash(sc.UserBody)
 	layer := oldErr != nil || custom.Hash(old.LayerBody) != lh
 	user := oldErr != nil || custom.Hash(old.UserBody) != uh
 	switch {
-	case lh == "" && uh == "" && (layer || user):
-		return "custom setup saved: empty, nothing runs (the next start rebuilds a machine that had a run_layer)"
-	case lh == "" && uh == "":
-		return "custom setup saved: empty, nothing runs"
+	case text == custom.Template && !layer:
+		return "custom setup saved: the empty template (nothing runs)"
+	case layer && user && uh == "":
+		return "custom setup saved: run_layer changed, the next start rebuilds the machine; run_user is empty, it no longer runs"
 	case layer && user:
 		return "custom setup saved: run_layer and run_user changed, the next start rebuilds the machine"
 	case layer:
 		return "custom setup saved: run_layer changed, the next start rebuilds the machine"
+	case user && uh == "":
+		return "custom setup saved: run_user is empty, it no longer runs"
 	case user:
 		return "custom setup saved: run_user changed, it runs at the next start"
 	}

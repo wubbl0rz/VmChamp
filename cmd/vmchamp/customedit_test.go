@@ -135,11 +135,23 @@ func TestEditCustomEmptied(t *testing.T) {
 	writeCustom(path, goodCustom)
 	e := &editor{steps: []func(string) string{func(string) string { return "\n" }}}
 	got := runEdit(t, p, e)
-	if !strings.HasPrefix(got, "custom setup saved: empty, nothing runs") {
+	if got != "custom setup saved: run_layer changed, the next start rebuilds the machine; run_user is empty, it no longer runs" {
 		t.Fatal(got)
 	}
 	if len(e.seen) != 2 || e.seen[1] != custom.Template {
 		t.Fatalf("given %q", e.seen)
+	}
+	if b, _ := os.ReadFile(path); string(b) != custom.Template {
+		t.Fatalf("file %q", b)
+	}
+}
+
+// The template saved where there was none: nothing runs.
+func TestEditCustomTemplate(t *testing.T) {
+	p, path := customProject(t)
+	e := &editor{steps: []func(string) string{func(string) string { return "" }}}
+	if got := runEdit(t, p, e); got != "custom setup saved: the empty template (nothing runs)" {
+		t.Fatal(got)
 	}
 	if b, _ := os.ReadFile(path); string(b) != custom.Template {
 		t.Fatalf("file %q", b)
