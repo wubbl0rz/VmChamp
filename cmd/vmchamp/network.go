@@ -132,6 +132,10 @@ func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.S
 	}
 	if running && own != mode {
 		if ok, why := engine.LiveNetwork(m, mode); !ok {
+			// The wider mode must not stay in force until the stop.
+			if err := endUntilStop(ctx, o, p, s, m); err != nil {
+				return err
+			}
 			fmt.Fprintln(o.w, networkSavedText(p.Name, own, mode, ""))
 			ui.Problem(ui.Problems(o.w), ui.KindHint, "not at once: "+why, restartCmd(hereOpt(p)))
 			return nil
@@ -151,20 +155,7 @@ func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.S
 		return err
 	}
 	if untilStopNow(ctx, m) != "" {
-		return liveChange(ctx, o, p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
-			now := untilStopNow(ctx, m)
-			if now == "" {
-				return false, nil // ended meanwhile
-			}
-			task.Phase("ending the network %s until stop", now)
-			if err := netdUntilStop(ctx, m, mode); err != nil {
-				return false, err
-			}
-			task.Print(func(w io.Writer) {
-				fmt.Fprintln(w, untilStopEndedText(p.Name, now, mode))
-			})
-			return true, nil
-		})
+		return endUntilStop(ctx, o, p, s, m)
 	}
 	if from != mode {
 		fmt.Fprintf(o.w, "%s  %s saved %s the machine has it already\n", ui.Bold(p.Name), sizeChange("network", from, mode, ""), ui.Dim("·"))
@@ -172,6 +163,31 @@ func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.S
 	}
 	fmt.Fprintf(o.w, "%s  network %s already\n", ui.Bold(p.Name), ui.Mode(mode, ui.Color()))
 	return nil
+}
+
+// endUntilStop ends a switch until stop of p's running machine m, if
+// there is one: netd goes back to m's own mode (its record). Also before
+// a mode that cannot switch live is saved for the next start, so that a
+// wider mode until stop does not stay in force.
+func endUntilStop(ctx context.Context, o netOut, p *project.Project, s *settings.Settings, m *engine.Machine) error {
+	if untilStopNow(ctx, m) == "" {
+		return nil
+	}
+	return liveChange(ctx, o, p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
+		now := untilStopNow(ctx, m)
+		if now == "" {
+			return false, nil // ended meanwhile
+		}
+		own := m.Labels[engine.SettingLabel("network")]
+		task.Phase("ending the network %s until stop", now)
+		if err := netdUntilStop(ctx, m, own); err != nil {
+			return false, err
+		}
+		task.Print(func(w io.Writer) {
+			fmt.Fprintln(w, untilStopEndedText(p.Name, now, own))
+		})
+		return true, nil
+	})
 }
 
 // networkUntilStop is vmchamp setup network=MODE-until-stop: p's running

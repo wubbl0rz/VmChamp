@@ -319,6 +319,11 @@ section after the version it tags).
   filter), `push` signs no push certificate (`push.gpgSign` with
   `gpg.program` in the repo's config) and neither `push` nor `fetch` goes
   into submodules.
+- Security: `vmchamp setup network=closed` (or any mode that applies only
+  at the next start) on a machine in `all` or `internet` until stop ends
+  that switch at once: the machine goes back to its own mode until it
+  stops. Before, the wider mode stayed in force, while the output named
+  the machine's own mode and status pointed to this very command.
 - A suggested network rule (`vmchamp filter add`, `filter blocked`) is
   never a pattern (`*`, `*.com`) made from a name the machine sent.
 - The ssh entry refuses a ProxyCommand with a control character (a

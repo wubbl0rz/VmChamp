@@ -273,6 +273,10 @@ func setupNetworkNow(ctx context.Context, o netOut, p *project.Project, s *setti
 		return false, nil
 	}
 	if ok, why := engine.LiveNetwork(m, rs.Network); !ok {
+		// The wider mode must not stay in force until the stop.
+		if err := endUntilStop(ctx, o, p, s, m); err != nil {
+			return false, err
+		}
 		if why != "" {
 			fmt.Fprintf(o.w, "%s  %s: %s, applies at the next start\n", ui.Bold(p.Name), sizeChange("network", m.Labels[engine.SettingLabel("network")], rs.Network, ""), why)
 		}

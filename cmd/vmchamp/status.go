@@ -163,6 +163,9 @@ func (r *statusReport) goChecks() {
 		r.usage = goAt(usageTimeout, func() string { return usageText(ctx, m) })
 		r.untilStop = goAt(quickTimeout, func() string {
 			// A switch until the machine stops, as netd reports it.
+			// network=<setting> ends it: live into the setting's mode, or,
+			// where that applies only at the next start, back to the
+			// machine's own (networkSet, setupNetworkNow: endUntilStop).
 			if now := untilStopNow(ctx, m); now != "" && r.s != nil {
 				return untilStopText(now, r.s.Network, ui.Color()) + " " + ui.Dim("· "+setupCommand(p)+" network="+r.s.Network+" ends it")
 			}
