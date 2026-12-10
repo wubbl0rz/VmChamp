@@ -130,7 +130,7 @@ done
 # runtime exception), only checked against THIRD-PARTY.md. libffi and
 # util-linux are installed but not linked (no gobject, no gio).
 alpine_pkgs="glib:glib-static:apk gettext:gettext-static:apk
-libseccomp:libseccomp-static:apk
+libseccomp:libseccomp-static:apk libusb:libusb-dev:apk
 libseccomp:libseccomp-static:virtiofsd libcap-ng:libcap-ng-static:virtiofsd"
 alpine_named="musl:musl-dev:apk pcre2:pcre2-static:apk zlib:zlib-static:apk
 pixman:pixman-static:apk gcc:libgcc-static:apk"
@@ -381,7 +381,7 @@ virtiofsd/            virtiofsd at $virtiofsd_tag, vendor/ = its crates:
                       it with a changed library: here, its source and all
                       that builds it
 alpine/v<release>/    the LGPL libraries linked statically: GLib and
-                      libintl (gettext) into QEMU, libseccomp into QEMU
+                      libintl (gettext) and libusb into QEMU, libseccomp into QEMU
                       and virtiofsd, libcap-ng into virtiofsd. aport/ =
                       APKBUILD and patches, at the aports commit in
                       APORTS-COMMIT; distfiles/ = the upstream sources.

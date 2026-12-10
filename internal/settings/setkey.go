@@ -12,6 +12,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
 // SetupKeys are the keys setup KEY=VALUE sets: those of the settings
@@ -42,6 +43,7 @@ var keyHelp = map[string]string{
 	"network":   "what the machine reaches: all, internet, filtered or closed",
 	"features":  "what is installed into the machine, by commas",
 	"mounts":    "host dirs the machine gets, read-only unless :rw, by commas (vmchamp mounts add)",
+	"devices":   "host USB devices the machine gets, as vendor:product[:serial], by commas",
 	"ssh_agent": "ssh forwards your agent into the machine",
 	"clone":     "/work is a git repo of the machine's own",
 	"sudo":      "the machine's user has sudo",
@@ -114,6 +116,12 @@ func (s *Settings) set(h Host, key, v string) error {
 			return err
 		}
 		s.Mounts = mounts.FormatList(es)
+	case "devices":
+		ds, err := usb.ParseList(v)
+		if err != nil {
+			return err
+		}
+		s.Devices = usb.FormatList(ds)
 	case "clipboard":
 		c, err := ParseClipboard(strings.ToLower(strings.TrimSpace(v)))
 		if err != nil {
@@ -267,6 +275,9 @@ func memValue(mib int) string {
 func CurrentValue(s *Settings, key string) string {
 	if s != nil && key == "mounts" {
 		return s.Mounts
+	}
+	if s != nil && key == "devices" {
+		return s.Devices
 	}
 	if s == nil || !sizeKeys[key] || !s.Sizes().Has(key) {
 		return ""

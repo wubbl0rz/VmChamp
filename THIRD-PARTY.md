@@ -20,7 +20,7 @@ the binary, `vmchamp-<version>-sources.tar.xz` with the source the
 copyleft licenses below ask for: the QEMU release tarball (GPL; it holds
 SeaBIOS and the option ROM sources), our patches and the build scripts;
 the Alpine sources (aport and distfiles) of the LGPL libraries linked
-statically (GLib, libintl, libseccomp, libcap-ng); and virtiofsd with its
+statically (GLib, libintl, libseccomp, libusb, libcap-ng); and virtiofsd with its
 vendored crates, since it links libseccomp and libcap-ng statically and
 the LGPL asks for what lets one relink it. It leaves out the parts under
 permissive licenses (vhost-device-vsock and its crates, the Rust
@@ -69,7 +69,8 @@ neither (it uses no gobject and, built as it is, no gio).
 | zlib | zlib 1.4-r0 (3.25) | qemu | Zlib |
 | pixman | pixman 0.46.4-r0 (3.25) | qemu | MIT |
 | libintl (gettext) | gettext 1.0-r0 (3.25) | qemu | LGPL-2.1-or-later |
-| libseccomp | libseccomp 2.6.1-r0 (3.25 and 3.24) | qemu, virtiofsd | LGPL-2.1-only |
+| libseccomp | libseccomp 2.6.2-r0 (3.25 and 3.24) | qemu, virtiofsd | LGPL-2.1-only |
+| libusb | libusb 1.0.30-r0 (3.25) | qemu | LGPL-2.1-or-later |
 | libgcc (GCC) | gcc 15.2.0-r9 (3.25) | qemu | GPL-3.0-or-later WITH GCC-exception-3.1 |
 | libcap-ng | libcap-ng 0.8.5-r2 (3.24) | virtiofsd | LGPL-2.1-or-later |
 

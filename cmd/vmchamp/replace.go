@@ -82,6 +82,10 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 			balloon := s.Balloon
 			rs.Balloon = &balloon
 			rs.what = append(rs.what, sizeChange("balloon", got, want, ""))
+		case k == "usb":
+			on := want == "true"
+			rs.USB = &on
+			rs.what = append(rs.what, "usb controller added")
 		case k == "network":
 			rs.Network = want
 			rs.what = append(rs.what, sizeChange("network", got, want, ""))
@@ -106,7 +110,7 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 // machine in place.
 type resize struct {
 	CPUs, MemMiB, DiskGiB int    // the new values; 0: unchanged
-	Nested, Balloon       *bool  // nil: unchanged
+	Nested, Balloon, USB  *bool  // nil: unchanged
 	Network               string // the network mode (vm; a container on netd's); "": unchanged
 	// Mounts are the vm's new volumes of the setting mounts (mounts.Key
 	// split); nil: unchanged.
@@ -143,6 +147,8 @@ func (r resize) without(key string) resize {
 		r.Nested = nil
 	case "balloon":
 		r.Balloon = nil
+	case "usb":
+		r.USB = nil
 	case "mounts":
 		r.Mounts = nil
 	}
@@ -167,6 +173,9 @@ func (r resize) labels() map[string]string {
 	if r.Balloon != nil {
 		l[engine.SettingLabel("balloon")] = strconv.FormatBool(*r.Balloon)
 	}
+	if r.USB != nil {
+		l[engine.SettingLabel("usb")] = strconv.FormatBool(*r.USB)
+	}
 	if r.Network != "" {
 		l[engine.SettingLabel("network")] = r.Network
 	}
@@ -179,7 +188,7 @@ func (r resize) labels() map[string]string {
 // apply resizes the stopped machine m.
 func (r resize) apply(ctx context.Context, t *ui.Task, m *engine.Machine) error {
 	t.Phase("resizing (%s)", r)
-	s := engine.Sizes{CPUs: r.CPUs, MemMiB: r.MemMiB, DiskGiB: r.DiskGiB, Nested: r.Nested, Balloon: r.Balloon, Network: r.Network, Mounts: r.Mounts}
+	s := engine.Sizes{CPUs: r.CPUs, MemMiB: r.MemMiB, DiskGiB: r.DiskGiB, Nested: r.Nested, Balloon: r.Balloon, USB: r.USB, Network: r.Network, Mounts: r.Mounts}
 	return engine.BackendOf(m).Resize(ctx, t.Log(), m.Name, s, r.labels())
 }
 

@@ -335,9 +335,10 @@ func (r *statusReport) facts(out io.Writer) {
 		if c := customState(p); c != "empty" || r.verbose {
 			kv("custom", c)
 		}
+		kv("devices", devicesLine(p, s, r.running))
 		for _, l := range r.lines {
 			switch {
-			case slices.Contains([]string{"backend", "linux", "cpus", "memory", "disk", "network", "features", "mounts"}, l.key):
+			case slices.Contains([]string{"backend", "linux", "cpus", "memory", "disk", "network", "features", "mounts", "devices"}, l.key):
 				// In the header and the lines above.
 			case r.verbose, l.key == "sudo" && s.NoSudo, l.key == "clone" && s.Clone:
 				kv(l.key, l.value)

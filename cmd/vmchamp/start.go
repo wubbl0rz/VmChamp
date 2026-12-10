@@ -347,7 +347,8 @@ func (st *starter) checkHost() error {
 		if err := engine.CheckEngine(st.ctx, machineDirs(p, s)...); err != nil {
 			return err
 		}
-		if err := s.NestedContainersMisfit(guest.CatalogLookup(st.cat), engine.EngineCapsOf(st.ctx)); err != nil {
+		caps := engine.EngineCapsOf(st.ctx)
+		if err := s.NestedContainersMisfit(guest.CatalogLookup(st.cat), caps); err != nil {
 			return err
 		}
 	}
@@ -544,6 +545,9 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 	labels[engine.SettingLabel("features")] = s.Features
 	labels[engine.SettingLabel("mounts")] = mounts.Key(st.mounts)
 	labels[engine.SettingLabel("sudo")] = strconv.FormatBool(!s.NoSudo)
+	if s.Devices != "" {
+		labels[engine.SettingLabel("usb")] = "true" // settings.VM's
+	}
 	labels[userLabel] = p.User
 	if h := custom.Hash(st.custom.LayerBody); h != "" {
 		labels[plan.CustomLabel] = h
@@ -586,6 +590,11 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 	o := engine.UpOptions{
 		Name: p.VM(), Hostname: plan.Hostname(p), Labels: labels, Volumes: volumes, Mounts: mounts.Volumes(st.mounts),
 		CPUs: s.CPUs, MemMiB: s.MemMiB, DiskGiB: s.DiskGiB, Nested: s.Nested, Balloon: s.Balloon, Network: s.Network,
+		USB: s.Devices != "",
+	}
+	if o.USB && engine.CapsOf(s.Backend).Kind == engine.KindContainer {
+		// For a rootless engine, which takes them only now.
+		o.USBNodes = usableNodes(s.DeviceSpecs())
 	}
 	if o.DenyLog, err = p.BridgeLogFile(); err != nil {
 		return engine.UpOptions{}, err

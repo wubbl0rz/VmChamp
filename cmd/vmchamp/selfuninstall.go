@@ -28,6 +28,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/upgrade"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
 const uninstallWord = "uninstall"
@@ -213,6 +214,9 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 	pl.planSSH(settingsDir)
 	if state, err := runcfg.CheckInclude(home); err == nil && state != runcfg.IncludeMissing {
 		pl.include = true
+	}
+	if _, err := os.Stat(usb.RuleFile); err == nil {
+		pl.notes = append(pl.notes, "USB devices' udev rule "+usb.RuleFile+" (root's, maybe other users' too): "+usb.RuleRemoveHelp)
 	}
 	if _, err := os.Stat(engine.AppArmorProfileFile); err == nil {
 		pl.notes = append(pl.notes, "AppArmor profile "+engine.AppArmorProfileFile+" (root's): sudo apparmor_parser -R "+engine.AppArmorProfileFile+" && sudo rm "+engine.AppArmorProfileFile)

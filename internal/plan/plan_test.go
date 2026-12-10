@@ -279,6 +279,7 @@ func (m *setupMachine) run(mc Machine) {
 		{"/etc/hostname", filepath.Join(m.dir, "hostname")},
 		{"/etc/hosts", filepath.Join(m.dir, "hosts")},
 		{path0(podmanConfFile), filepath.Join(m.dir, "containers")},
+		{usbUdevRule, filepath.Join(m.dir, "rules.d", "70-vmchamp-usb.rules")},
 		{"/etc/sudoers.d", filepath.Join(m.dir, "sudoers.d")},
 		{"/usr/share/vmchamp", filepath.Join(m.dir, "share")},
 		{setuidOffFile, filepath.Join(m.dir, "setuid-off")},
