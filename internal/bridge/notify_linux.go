@@ -135,7 +135,9 @@ func (d *Desktop) onBus(title, body string) string {
 		return "the notification server does not answer: " + oneLine(err)
 	}
 	if slices.Contains(caps, "body-markup") {
-		body = escapeMarkup(body)
+		// The summary too: the spec says plain text, but servers that
+		// read markup in the body may do so there.
+		title, body = escapeMarkup(title), escapeMarkup(body)
 	}
 	id, err := b.Notify(ctx, d.last, title, body)
 	if err != nil {
@@ -271,6 +273,13 @@ func (d *Desktop) loginSession() (path string, dev uint64, leader string, why st
 		if major < 136 || major > 143 || minor > 255 {
 			continue
 		}
+		// A container machine's processes are in the host's /proc, may
+		// have the user's uid and a pty with the number of a host one:
+		// only a leader in vmchamp's own pid and mount namespaces is a
+		// login on the host.
+		if !d.hostNS(pid) {
+			continue
+		}
 		p := filepath.Join(d.pts, strconv.Itoa(int(major-136)*256+int(minor)))
 		rdev := unix.Mkdev(major, minor)
 		var pt unix.Stat_t
@@ -285,6 +294,22 @@ func (d *Desktop) loginSession() (path string, dev uint64, leader string, why st
 		return "", 0, "", none
 	}
 	return path, dev, leader, ""
+}
+
+// hostNS tells whether process pid is in the pid and mount namespaces
+// of vmchamp itself; not if either is unreadable.
+func (d *Desktop) hostNS(pid string) bool {
+	for _, ns := range []string{"pid", "mnt"} {
+		own, err := os.Readlink(filepath.Join(d.proc, "self", "ns", ns))
+		if err != nil {
+			return false
+		}
+		its, err := os.Readlink(filepath.Join(d.proc, pid, "ns", ns))
+		if err != nil || its != own {
+			return false
+		}
+	}
+	return true
 }
 
 // isPty tells whether st is the pty rdev, a character device of the

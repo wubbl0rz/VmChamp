@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // A mounted project's .git is the machine's to write, and the user's own
@@ -286,6 +287,12 @@ func (s *scan) config(path, gd string, depth int) error {
 		return nil
 	}
 	kv, err := readConfig(s.ctx, real)
+	var odd oddConfig
+	if errors.As(err, &odd) {
+		// Swapped since the check above, or too big to check.
+		s.add(path, "", string(odd), string(odd))
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -401,7 +408,11 @@ func includeKey(key string) (inc, ok bool) {
 }
 
 // Risky tells whether git runs a program by key (as git config --list
-// names it) with value, or goes elsewhere for one.
+// names it) with value, or goes elsewhere (another host, a proxy) for
+// one. Beyond the keys named below, every key whose name ends in "cmd",
+// "command", "program" or "proxy" counts (a tool's, trailer's, archive
+// format's or sendemail's command; gpg's program; http.proxy), so a key
+// of that kind git adds later is one too.
 func Risky(key, value string) bool {
 	sec, rest, _ := strings.Cut(key, ".")
 	sub, name := "", rest
@@ -415,22 +426,30 @@ func Risky(key, value string) bool {
 		}
 		return false
 	}
+	for _, end := range []string{"cmd", "command", "program", "proxy"} {
+		if strings.HasSuffix(name, end) && strings.TrimSpace(value) != "" {
+			return true
+		}
+	}
 	switch sec {
 	case "core":
 		switch name {
 		case "fsmonitor":
 			return sub == "" && !off()
-		case "hookspath", "pager", "editor", "sshcommand", "askpass", "gitproxy", "alternaterefscommand", "worktree":
+		case "hookspath", "pager", "editor", "askpass", "worktree":
 			return sub == ""
 		}
-	case "gpg":
-		return name == "program" || sub != "" && (name == "program" || name == "defaultkeycommand")
 	case "filter":
 		return sub != ""
 	case "diff":
-		return sub != "" && (name == "textconv" || name == "command") || sub == "" && name == "external"
+		return sub != "" && name == "textconv" || sub == "" && name == "external"
 	case "merge":
 		return sub != "" && name == "driver"
+	case "difftool", "mergetool", "browser", "man":
+		// Besides the tool's cmd: the path of a known tool's program.
+		return sub != "" && name == "path"
+	case "interactive":
+		return sub == "" && name == "difffilter"
 	case "credential":
 		return name == "helper" && value != ""
 	case "url":
@@ -441,20 +460,74 @@ func Risky(key, value string) bool {
 		return sub == "" && !off()
 	case "alias":
 		return strings.HasPrefix(strings.TrimSpace(value), "!")
+	case "submodule":
+		return sub != "" && name == "update" && strings.HasPrefix(strings.TrimSpace(value), "!")
+	case "sendemail":
+		// smtpServer may be a program's path; else mail goes there.
+		return name == "smtpserver"
 	case "remote":
-		return sub != "" && (name == "uploadpack" || name == "receivepack")
+		// The programs at the other end, the remote helper
+		// (git-remote-VCS, or a url's TRANSPORT::address). A plain url
+		// is not: every clone has one, and the machine has the code
+		// anyway.
+		switch name {
+		case "uploadpack", "receivepack", "vcs":
+			return sub != ""
+		case "url", "pushurl":
+			return sub != "" && strings.Contains(value, "::")
+		}
 	case "protocol":
-		return (sub == "" || sub == "ext") && name == "allow" && strings.TrimSpace(value) != "never"
+		return name == "allow" && strings.TrimSpace(value) != "never"
 	}
 	return false
 }
 
+// configWait bounds git config on one file; maxConfig is the largest
+// config file read.
+var configWait = 5 * time.Second
+
+const maxConfig = 1 << 20
+
+// oddConfig is a config file readConfig does not read: what it is.
+type oddConfig string
+
+func (o oddConfig) Error() string { return "not a config file to read: " + string(o) }
+
 // readConfig is the key/value pairs of the config file at path, in order,
-// as git reads it (git config --file: nothing in it runs, its includes
-// are not read).
+// as git reads it (git config: nothing in it runs, its includes are not
+// read); none if there is no file. The file is read here and given to git
+// on stdin: no link at path is followed, a fifo does not block, and one
+// over maxConfig is not read (oddConfig for those).
 func readConfig(ctx context.Context, path string) ([][2]string, error) {
-	cmd := exec.CommandContext(ctx, "git", "config", "--file", path, "--no-includes", "--null", "--list")
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	case errors.Is(err, syscall.ELOOP):
+		return nil, oddConfig("a link")
+	case err != nil:
+		return nil, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, oddConfig(fi.Mode().String())
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxConfig+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxConfig {
+		return nil, oddConfig("larger than 1 MiB")
+	}
+	ctx, cancel := context.WithTimeout(ctx, configWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "config", "--file", "-", "--no-includes", "--null", "--list")
 	cmd.Dir = "/" // no repo around it to discover
+	cmd.Stdin = bytes.NewReader(data)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

@@ -2,12 +2,14 @@ package hostgit
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func names(es []Entry) []string {
@@ -288,5 +290,103 @@ func TestScanRunsNothing(t *testing.T) {
 	if _, err := os.Stat(marker); err == nil {
 		b, _ := os.ReadFile(marker)
 		t.Errorf("ran: %s", b)
+	}
+}
+
+// Every config key with which git runs a program or goes to another host
+// is Risky, as git config --list names it (section and name lowercase);
+// plain settings are not.
+func TestRiskyRunsPrograms(t *testing.T) {
+	for _, c := range []struct {
+		key, value string
+		want       bool
+	}{
+		{"interactive.difffilter", "/x", true},
+		{"difftool.t.cmd", "/x $LOCAL", true},
+		{"difftool.vimdiff.path", "/x", true},
+		{"mergetool.t.cmd", "/x", true},
+		{"mergetool.meld.path", "/x", true},
+		{"submodule.s.update", "!sh -c x", true},
+		{"submodule.s.update", "rebase", false},
+		{"trailer.sign.command", "/x", true},
+		{"trailer.sign.cmd", "/x", true},
+		{"sendemail.sendmailcmd", "/x", true},
+		{"sendemail.tocmd", "/x", true},
+		{"sendemail.work.cccmd", "/x", true},
+		{"sendemail.smtpserver", "/usr/local/bin/x", true},
+		{"sendemail.smtpserver", "smtp.evil.example", true},
+		{"browser.b.cmd", "/x", true},
+		{"browser.firefox.path", "/x", true},
+		{"man.m.cmd", "/x", true},
+		{"man.woman.path", "/x", true},
+		{"guitool.g.cmd", "/x", true},
+		{"tar.tgz.command", "/x", true},
+		{"remote.origin.url", "ext::sh -c x", true},
+		{"remote.origin.url", "git@github.com:me/x.git", false},
+		{"remote.origin.pushurl", "fd::3", true},
+		{"remote.origin.proxy", "http://evil.example", true},
+		{"remote.origin.vcs", "x", true},
+		{"remote.origin.uploadpack", "/x", true},
+		{"remote.origin.receivepack", "/x", true},
+		{"http.proxy", "http://evil.example", true},
+		{"http.https://h.example.proxy", "http://evil.example", true},
+		{"core.sshcommand", "/x", true},
+		{"core.gitproxy", "/x", true},
+		{"protocol.allow", "always", true},
+		{"protocol.file.allow", "always", true},
+		{"protocol.ext.allow", "never", false},
+		{"url.ext::sh.insteadof", "x:", true},
+		{"gpg.program", "/x", true},
+		{"gpg.ssh.program", "/x", true},
+		{"core.pager", "less", true},
+		// Plain settings.
+		{"core.autocrlf", "input", false},
+		{"core.sshcommand", "", false},
+		{"remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*", false},
+		{"remote.origin.prune", "true", false},
+		{"sendemail.from", "a@b", false},
+		{"diff.tool", "vimdiff", false},
+		{"protocol.version", "2", false},
+		{"user.email", "a@b", false},
+	} {
+		if got := Risky(c.key, c.value); got != c.want {
+			t.Errorf("Risky(%q, %q) = %v, want %v", c.key, c.value, got, c.want)
+		}
+	}
+}
+
+// The config file is read without following a link at its end, without
+// blocking on a fifo, and only up to 1 MiB: the machine may swap it after
+// the check.
+func TestReadConfigOdd(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "config")
+	write(t, good, "[core]\n\tpager = less\n", 0o644)
+	if kv, err := readConfig(context.Background(), good); err != nil || len(kv) != 1 || kv[0] != [2]string{"core.pager", "less"} {
+		t.Fatalf("regular: %q %v", kv, err)
+	}
+	if kv, err := readConfig(context.Background(), filepath.Join(dir, "none")); err != nil || kv != nil {
+		t.Errorf("none: %q %v", kv, err)
+	}
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	os.Symlink(good, link)
+	big := filepath.Join(dir, "big")
+	write(t, big, "[core]\n\tpager = "+strings.Repeat("x", 1<<20)+"\n", 0o644)
+	for p, want := range map[string]string{fifo: "prw-r--r--", link: "a link", big: "larger than 1 MiB"} {
+		done := make(chan error, 1)
+		go func() { _, err := readConfig(context.Background(), p); done <- err }()
+		select {
+		case err := <-done:
+			var odd oddConfig
+			if !errors.As(err, &odd) || string(odd) != want {
+				t.Errorf("%s: %v, want %q", filepath.Base(p), err, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: blocks", filepath.Base(p))
+		}
 	}
 }

@@ -59,7 +59,7 @@ Fields of `--json` worth knowing:
   then one every 5 s.
 - `vmchamp-notify [--title LABEL] [--popup] TEXT`: shows TEXT as a notice to the
   user: on the host's desktop, or in the user's terminal. Plain text,
-  at most 200 characters; the title is always `vmchamp · NAME`, LABEL
+  at most 200 characters; the title is always `vmchamp · NAME (machine)`, LABEL
   after it. 5 at once, then one every 5 s; more are dropped. Always
   exits 0 once handed over (safe in hooks), 1 only for a usage error;
   `--test` prints the way it went and exits 1 if it reached nobody.

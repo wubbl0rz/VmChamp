@@ -278,7 +278,7 @@ func testNotifyScript(t *testing.T, shell []string) {
 		t.Errorf("titled: %d %q", code, out)
 	}
 	mu.Lock()
-	if len(notes) != 1 || notes[0] != "vmchamp · m_1 · claude|needs input" {
+	if len(notes) != 1 || notes[0] != "vmchamp · m_1 (machine) · claude|needs input" {
 		t.Errorf("host got %q", notes)
 	}
 	mu.Unlock()
@@ -387,7 +387,7 @@ func testNotifyStdin(t *testing.T, shell []string) {
 		}
 		return out, code
 	}
-	const title = "vmchamp · m_1"
+	const title = "vmchamp · m_1 (machine)"
 
 	// Lines, NULs, tabs and bytes that are not UTF-8: one line.
 	if out, code := e.notify("\x00multi\nline\xff\x01\n\tend\r\n\n", "-"); code != 0 || out != "" {

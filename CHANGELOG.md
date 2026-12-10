@@ -121,7 +121,8 @@ section after the version it tags).
   the hook snippets). It goes to your desktop's notification server
   (D-Bus), else as OSC 777 to the terminal of your ssh login to the host
   that you used last (past tmux or herdr on the host), else to your ssh
-  login terminal in the machine. The title is always `vmchamp · NAME`;
+  login terminal in the machine. The title is always `vmchamp · NAME
+  (machine)`, so it never looks like vmchamp's own notices;
   the text is plain, at most 200 characters; 5 at once, then one every
   5 s. It always exits 0 once handed over (safe in hooks); `--test`
   prints the way it went. `vmchamp-notify -` reads the text from stdin
@@ -305,6 +306,26 @@ section after the version it tags).
 - A new git hook or config a running machine writes is no longer taken
   as told when the bridge's notice did not reach you (over the rate
   limit): the next start or stop warns of it.
+- Security: a git warning written only to your ssh login terminal (OSC
+  777, which many terminals drop without a word) no longer counts as
+  told: start and stop still print it.
+- Security: a container machine can no longer pose as your ssh login on
+  the host: notices and popups take the terminal and X display only of a
+  login in the host's own namespaces, a display from a login only on this
+  host (`:N`, `localhost:N`), and its Xauthority file only if it is a
+  plain file of yours.
+- Security: the `.git` check warns of more config that makes git on the
+  host run a program or go elsewhere: `interactive.diffFilter`, diff and
+  merge tools, `submodule.*.update = !…`, trailer, sendemail, browser,
+  man, guitool and tar commands, `http.proxy`, and the remotes' URLs.
+  It reads `.git/config` itself (no link, no fifo, at most 1 MiB) and
+  gives it to git, which can no longer hang on it.
+- Security: `clone` and `pull` refuse a repo whose config has a remote
+  named like the machine's URL (`[remote "NAME.vmchamp:/work"]`), with
+  which git would fetch from and push to another host.
+- Security: names and values in the `.git` warning (and other lines
+  vmchamp cleans) lose bidi and other invisible format characters, so
+  `pre-commit` plus U+202E no longer shows as `pre-commit.sample`.
 - A popup in the filter view (the save question) no longer lies with its edge on a line of the view's frame:
   it stays centred and gets an empty line or two above its keys.
 - Tab on a path (`vmchamp setup ~/…`, `move NAME ~/…`, `mounts add ~/…`)
