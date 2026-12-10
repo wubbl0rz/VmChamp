@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/wubbl0rz/VmChamp/internal/custom"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -332,8 +333,12 @@ func machineDiff(p *project.Project, s *settings.Settings, m *engine.Machine) ([
 	if err != nil {
 		return nil, resize{}, err
 	}
+	_, sc, err := projectCustom(p)
+	if err != nil {
+		return nil, resize{}, err
+	}
 	why, rs := replaceReasons(m, s, p.User, machineHash(p, s, fs), "")
-	return why, rs, nil
+	return append(why, customChanged(m, custom.Hash(sc.LayerBody))...), rs, nil
 }
 
 // changedKeys are why and the keys of rs as "… changed", for a machine

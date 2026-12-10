@@ -42,6 +42,11 @@ type Row struct {
 	// Heading makes the row a heading of the rows below it (in a Sub):
 	// it is never chosen, nothing else of it is used.
 	Heading string
+	// Open makes the row the way to something on the terminal of its
+	// own (an editor): → or space leaves the form's screen, runs it
+	// with the terminal as it was, and comes back. What it returns is
+	// shown as the row's error. Move is not used then.
+	Open func() error
 }
 
 func (r *Row) hidden() bool { return r.Hidden != nil && r.Hidden() }
@@ -111,6 +116,24 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, rows []Row) error {
 				fmt.Fprintln(w)
 				return nil
 			}
+			if open := f.open; open != nil {
+				f.open = nil
+				// Its own screen, the terminal as it was: the form goes,
+				// and is drawn anew below what open left.
+				draw(nil)
+				drawn = 0
+				fmt.Fprint(w, "\033[?25h")
+				unix.IoctlSetTermios(fd, setTermios, old)
+				err := open()
+				if err := unix.IoctlSetTermios(fd, setTermios, &raw); err != nil {
+					return err
+				}
+				fmt.Fprint(w, "\033[?25l")
+				if err != nil {
+					f.err = err.Error()
+				}
+				break // the rest of buf was typed before it
+			}
 		}
 		f.height = height() // the terminal may have changed its size
 		draw(f.frame(false))
@@ -150,6 +173,7 @@ func (m *menu) step(d int) {
 }
 
 type form struct {
+	open   func() error // a row's Open, to run (Form)
 	main   *menu
 	sub    *menu // the open Sub of main's chosen row; nil: none
 	typing bool  // typed is the chosen row's value until Set takes it
@@ -206,6 +230,10 @@ func (f *form) key(k string) bool {
 		case f.typing && k == " ":
 			f.typed += k
 		case f.typing || r.locked() != "":
+		case r.Open != nil:
+			if k != "left" {
+				f.open, f.err = r.Open, ""
+			}
 		case r.Sub != nil:
 			if k != "left" {
 				f.sub, f.err = newMenu(r.Sub), ""
@@ -274,7 +302,7 @@ func (f *form) frame(final bool) []string {
 			selLine = len(lines)
 		}
 		v, mark, why, more := r.Value(), " ", r.locked(), ""
-		if r.Sub != nil && !final {
+		if (r.Sub != nil || r.Open != nil) && !final {
 			more = " ›"
 		}
 		if r.Sub != nil {

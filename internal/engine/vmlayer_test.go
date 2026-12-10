@@ -138,3 +138,69 @@ func TestPruneVMLayersSuperseded(t *testing.T) {
 		t.Errorf("left %v, want %v", left, want)
 	}
 }
+
+// A project's custom layer is on a feature layer (or a base disk): it
+// stays while its owner file is there and no newer one of that owner
+// supersedes it, and keeps what it is on; a machine on it keeps the
+// whole chain even when nothing else would. One whose owner is gone
+// goes, the feature layer below it stays as the cache it is.
+func TestPruneVMCustomLayers(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	dir, _ := VMBasesDir()
+	old := time.Now().Add(-time.Hour)
+	mk := func(name, backing string, l *VMLayer) {
+		p := filepath.Join(dir, name)
+		os.MkdirAll(p, 0o755)
+		switch {
+		case backing == "":
+			os.WriteFile(filepath.Join(p, vmRootFile), []byte("disk"), 0o644)
+		case strings.HasPrefix(backing, vmLayerPrefix):
+			if err := createQcow2(filepath.Join(p, vmOverlayFile), filepath.Join(dir, backing, vmOverlayFile), FormatQcow2, 1<<30); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			if err := createQcow2(filepath.Join(p, vmOverlayFile), filepath.Join(dir, backing, vmRootFile), FormatRaw, 1<<30); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if l != nil {
+			b, _ := json.Marshal(l)
+			os.WriteFile(filepath.Join(p, vmLayerFile), b, 0o644)
+		}
+		os.Chtimes(p, old, old)
+	}
+	owners := t.TempDir()
+	mine, gone := filepath.Join(owners, "a.custom.sh"), filepath.Join(owners, "b.custom.sh")
+	os.WriteFile(mine, []byte("x"), 0o644)
+	mk("current", "", nil)
+	mk("oldbase", "", nil)
+	mk(VMLayerName("feat"), "current", &VMLayer{Key: "feat", Prekey: "pk", Built: "2026-12-01T10:00:00Z"})
+	mk(VMLayerName("custom1"), VMLayerName("feat"), &VMLayer{Key: "custom1", Prekey: "c1", Owner: mine, Built: "2026-12-02T10:00:00Z"})
+	mk(VMLayerName("custom2"), VMLayerName("feat"), &VMLayer{Key: "custom2", Prekey: "c2", Owner: mine, Built: "2026-12-03T10:00:00Z"})
+	mk(VMLayerName("orphan"), VMLayerName("feat"), &VMLayer{Key: "orphan", Prekey: "c3", Owner: gone, Built: "2026-12-03T10:00:00Z"})
+	// A machine on a custom layer whose feature layer's base is no
+	// recorded one any more: the chain stays.
+	mk(VMLayerName("oldfeat"), "oldbase", &VMLayer{Key: "oldfeat", Prekey: "pk0", Built: "2026-11-01T10:00:00Z"})
+	mk(VMLayerName("oldcustom"), VMLayerName("oldfeat"), &VMLayer{Key: "oldcustom", Prekey: "c0", Owner: gone, Built: "2026-11-01T10:00:00Z"})
+	if err := SetBase("docker:e", "vmchamp-base:a", Base{ID: "sha256:current", Owner: "o", Disk: "current"}, false); err != nil {
+		t.Fatal(err)
+	}
+	mdir, _ := VMMachinesDir()
+	m := &vmState{Name: "vmchamp-p", Base: VMLayerName("oldcustom")}
+	os.MkdirAll(filepath.Join(mdir, m.Name), 0o700)
+	if err := m.save(filepath.Join(mdir, m.Name)); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := PruneVMBases(io.Discard); n != 2 {
+		t.Errorf("pruned %d, want the superseded custom layer and the orphan", n)
+	}
+	var left []string
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		left = append(left, e.Name())
+	}
+	want := []string{"current", VMLayerName("custom2"), VMLayerName("feat"), VMLayerName("oldcustom"), VMLayerName("oldfeat"), "oldbase"}
+	if !slices.Equal(left, want) {
+		t.Errorf("left %v, want %v", left, want)
+	}
+}

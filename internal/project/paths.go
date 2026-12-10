@@ -75,6 +75,35 @@ func (p *Project) RulesFile() (string, error) {
 	return configPath("projects", p.key()+".rules")
 }
 
+// CustomFile is the project's custom setup (package custom):
+// <key>.custom.sh beside SettingsFile, scratch machines' too; vmchamp
+// setup writes it. What reads it takes SafeCustomFile.
+func (p *Project) CustomFile() (string, error) {
+	return configPath("projects", p.key()+".custom.sh")
+}
+
+// SafeCustomFile is CustomFile, an error if it is looked up through the
+// project directory or the home on the host, where the machine writes:
+// run_layer runs as root, and the machine must not choose what.
+func (p *Project) SafeCustomFile() (string, error) {
+	path, err := p.CustomFile()
+	if err != nil {
+		return "", err
+	}
+	if err := p.notInMachine("custom setup", path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// CustomLogFile is the output of the project's custom setup, its layer
+// build and run_user's runs (vmchamp logs --custom), in CacheDir.
+func (p *Project) CustomLogFile() (string, error) { return p.cacheFile(".custom.log") }
+
+// CustomStateFile is how run_user's last run at a start went, "HASH
+// done" or "HASH failed" (for status), in CacheDir.
+func (p *Project) CustomStateFile() (string, error) { return p.cacheFile(".custom.state") }
+
 // SettingsOfRules is the SettingsFile beside the RulesFile rulesPath:
 // for netd, which knows only the rules file.
 func SettingsOfRules(rulesPath string) string {
@@ -121,6 +150,16 @@ func (p *Project) SafeRulesFile() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := p.notInMachine("rules", path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// notInMachine is an error if path (what, for it) is looked up through
+// a directory entry in the project directory or its home on the host
+// (lookedUpIn).
+func (p *Project) notInMachine(what, path string) error {
 	var roots []string
 	if p.Dir != "" {
 		roots = append(roots, p.Dir)
@@ -130,12 +169,12 @@ func (p *Project) SafeRulesFile() (string, error) {
 	}
 	entry, root, err := lookedUpIn(path, roots)
 	if err != nil {
-		return "", fmt.Errorf("rules %s: %w", path, err)
+		return fmt.Errorf("%s %s: %w", what, path, err)
 	}
 	if entry != "" {
-		return "", fmt.Errorf("rules %s lie in %s, where the machine writes: refused, move them out", path, root)
+		return fmt.Errorf("%s %s lie in %s, where the machine writes: refused, move them out", what, path, root)
 	}
-	return path, nil
+	return nil
 }
 
 // resolve is path with its symlinks followed, also those of a part that

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/wubbl0rz/VmChamp/internal/custom"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
@@ -164,6 +165,7 @@ type starter struct {
 	userFeatures map[string][]byte
 	ref, hash    string // baseRef, machineHash
 	backend      engine.Backend
+	custom       custom.Script // the project's custom setup (projectCustom)
 
 	// The engine, once connected (engineCli), and the lock of p's base;
 	// closeEngine lets go of both.
@@ -229,6 +231,10 @@ func (st *starter) prepare() (warn, err error) {
 		return nil, err
 	}
 	if err := s.FeatureMisfit(guest.CatalogLookup(st.cat)); err != nil {
+		return nil, err
+	}
+	// Before anything builds: a custom setup that does not parse stops it.
+	if _, st.custom, err = projectCustom(p); err != nil {
 		return nil, err
 	}
 	st.ref = baseRef(p, s)
@@ -354,7 +360,10 @@ func (st *starter) newSource() (*baseSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	return layerSource(st.ctx, st.task, st.engineCli, st.p, st.s, b, st.fs, st.cat, recreate)
+	if b, err = layerSource(st.ctx, st.task, st.engineCli, st.p, st.s, b, st.fs, st.cat, recreate); err != nil {
+		return nil, err
+	}
+	return customLayerSource(st.ctx, st.task, st.engineCli, st.p, st.s, b, st.ref, st.custom, recreate)
 }
 
 // replaceOld removes p's machine, for a new one from st.src (found
@@ -386,6 +395,7 @@ func (st *starter) replaceOutdated() error {
 	ok := st.rp.replace // --recreate: asked for, no question
 	if !ok {
 		why, rs := replaceReasons(m, st.s, p.User, st.hash, st.fresh)
+		why = append(why, customChanged(m, custom.Hash(st.custom.LayerBody))...)
 		var err error
 		if rs, err = networkNow(ctx, task, p, m, rs); err != nil {
 			return err
@@ -502,6 +512,9 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 	labels[engine.SettingLabel("features")] = s.Features
 	labels[engine.SettingLabel("sudo")] = strconv.FormatBool(!s.NoSudo)
 	labels[userLabel] = p.User
+	if h := custom.Hash(st.custom.LayerBody); h != "" {
+		labels[plan.CustomLabel] = h
+	}
 	// The home lives on the host: it survives a new machine, rm deletes it.
 	homeDir, err := p.HomeDir()
 	if err != nil {
@@ -606,6 +619,8 @@ func (st *starter) connect() error {
 			return fmt.Errorf("cloned /work: %w", err)
 		}
 	}
+	// With the network and /work: as the user would have them.
+	runCustomUser(ctx, task, p, st.s, m, st.custom)
 
 	task.Stop()
 	if recreate {
@@ -684,6 +699,12 @@ func setupOf(p *project.Project, s *settings.Settings, m *engine.Machine, pub st
 		Name:     p.Name, Network: network, HostAlias: alias,
 		Linux:        s.Linux().Name,
 		UserFeatures: userFeatures,
+	}
+	if path, err := p.SafeCustomFile(); err == nil {
+		// For the machine to read (CustomFile); start checked it.
+		if b, err := os.ReadFile(path); err == nil {
+			mc.Custom = string(b)
+		}
 	}
 	c := m.Caps()
 	mc.Kind, mc.OwnKernel = c.Kind.String(), c.Kind == engine.KindVM

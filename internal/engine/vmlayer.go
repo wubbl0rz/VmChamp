@@ -15,6 +15,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,6 +50,8 @@ type VMLayer struct {
 	// again on the host.
 	Target string `json:"target"`
 	Built  string `json:"built"` // RFC 3339
+	// Owner is VMLayerOptions' Owner: a custom layer's file.
+	Owner string `json:"owner,omitempty"`
 }
 
 // VMLayerName is the dir name of the layer key.
@@ -121,6 +124,13 @@ type VMLayerOptions struct {
 	// Fresh (start --recreate): a layer of its own, beside one of the
 	// same sources (plan.FreshLayerKey), whose dir machines may be on.
 	Fresh bool
+	// What the script does, for its error ("": installing the
+	// features).
+	What string
+	// Owner, if set, is a file whose removal makes the layer no cache
+	// any more (a project's custom layer: its custom setup's file; see
+	// PruneVMBases).
+	Owner string
 }
 
 // vmLayerShutdown is how long a layer's VM may take to power off.
@@ -204,7 +214,7 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	detail("running the install")
 	err = SSHRun(ctx, t, SSHRunOptions{ExecOptions: ExecOptions{Command: []string{"sh", "-c", o.Script}, Stdout: w, Stderr: w}})
 	if err != nil {
-		return VMLayerFiles{}, layerError(err, out.String())
+		return VMLayerFiles{}, layerError(cmp.Or(o.What, "installing the features"), err, out.String())
 	}
 	info, err := plan.ParseLayerInfo(out.String())
 	if err != nil {
@@ -230,6 +240,7 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	l := VMLayer{
 		Key: plan.LayerKey(o.Prekey, info.Sources), Prekey: o.Prekey, Base: o.BaseName, Features: o.Features,
 		Sources: info.Sources, Target: plan.TargetText(info.OSRelease), Built: time.Now().UTC().Format(time.RFC3339),
+		Owner: o.Owner,
 	}
 	if o.Fresh {
 		l.Key = plan.FreshLayerKey(l.Key, l.Built)
@@ -327,12 +338,11 @@ func (l *lockedWriter) Write(b []byte) (int, error) {
 
 // layerError is err of the layer script, with the end of its output out
 // (which a verbose run showed already, a quiet one not).
-func layerError(err error, out string) error {
-	if strings.Contains(out, plan.LayerHomeWrite) {
-		i := strings.Index(out, plan.LayerHomeWrite)
-		return errors.New(strings.TrimSpace(out[i:]))
+func layerError(what string, err error, out string) error {
+	if msg, ok := plan.HomeWriteError(out); ok {
+		return errors.New(msg)
 	}
-	return fmt.Errorf("installing the features: %w%s", err, tailText(out, 20))
+	return fmt.Errorf("%s: %w%s", what, err, tailText(out, 20))
 }
 
 // tailText is the last n lines of s, indented, after a newline; "" if

@@ -387,7 +387,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (
 	if ui.Live() {
 		// The form redraws its lines: stdout must be a terminal too.
 		s = settings.Proposal(propose, h)
-		if name, err = setupForm(ctx, &s, h, name, fixed, taken, cur != nil); err != nil {
+		if name, err = setupForm(ctx, &s, h, p, name, fixed, taken, cur != nil); err != nil {
 			return nil, err
 		}
 		p.Name = name
@@ -428,6 +428,17 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings) (
 		if edit {
 			if s, err = settings.Ask(ctx, stdin, os.Stdout, propose, h); err != nil {
 				return nil, err
+			}
+			// The form's row "custom setup", as a question.
+			r := customRow(ctx, p)
+			ok, err := ui.Confirm(ctx, stdin, os.Stdout, "custom setup ("+r.Value()+"): open it in the editor?", false)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				if err := r.Open(); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -605,7 +616,7 @@ func checkName(a string, taken func(string) string) error {
 // setupForm is the setup dialog on a terminal: the name (unless fixed,
 // see runSetup) and s's settings (settings.Rows) as one ui.Form, s
 // already the proposal. It returns the name; edit: s were saved before.
-func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, name string, fixed bool, taken func(string) string, edit bool) (string, error) {
+func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, p *project.Project, name string, fixed bool, taken func(string) string, edit bool) (string, error) {
 	title := "proposed settings"
 	if edit {
 		title = "settings"
@@ -624,7 +635,11 @@ func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, name 
 			return nil
 		}
 	}
-	err := ui.Form(ctx, stdin, os.Stdout, append([]ui.Row{row}, settings.Rows(s, h)...))
+	rows := append([]ui.Row{row}, settings.Rows(s, h)...)
+	// After advanced: the custom setup, a file of its own (saved when
+	// the editor closes, not with the settings).
+	rows = append(rows, customRow(ctx, p))
+	err := ui.Form(ctx, stdin, os.Stdout, rows)
 	return name, err
 }
 
