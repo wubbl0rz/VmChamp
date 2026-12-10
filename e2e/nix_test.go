@@ -38,12 +38,13 @@ func TestFeatureNix(t *testing.T) {
 			out := m.start(t, buildTimeout)
 			t.Logf("%s: start with features=nix %v", b, time.Since(t0).Round(time.Second))
 			installedOrCached(t, m, out, "nix")
-			// A login shell, as the user's: nix.sh puts the profile on PATH.
-			got, err := m.ssh(t, sshTimeout, "bash -lc 'nix --version && devbox version && readlink -f \"$(command -v devbox)\"'")
+			// An interactive bash, as the user's: vmchamp's bashrc snippet puts
+			// Nix's profile and devbox's on the PATH.
+			got, err := m.ssh(t, sshTimeout, "bash -ic 'nix --version && devbox version && readlink -f \"$(command -v devbox)\"'")
 			if err != nil || !hasWords(got, "nix", "2.36.0") || !strings.Contains(got, "/nix/store/") {
 				t.Errorf("nix and devbox after the first start: %v\n%s", err, indent(tail(got, 30)))
 			}
-			got, err = m.ssh(t, 15*time.Minute, "bash -lc 'nix shell nixpkgs#hello -c hello' 2>&1")
+			got, err = m.ssh(t, 15*time.Minute, "bash -ic 'nix shell nixpkgs#hello -c hello' 2>&1")
 			if err != nil || !strings.Contains(got, "Hello, world!") {
 				t.Errorf("nix shell nixpkgs#hello -c hello: %v\n%s", err, indent(tail(got, 30)))
 			}
