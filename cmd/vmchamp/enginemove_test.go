@@ -97,7 +97,7 @@ func TestMoveEngine(t *testing.T) {
 	if err != nil || !moved {
 		t.Fatalf("moved %v, %v", moved, err)
 	}
-	wantQ := "app is on docker at " + dockerHost + ". Recreate it on podman at " + podmanHost + " now? Everything outside /work and /home/u is lost"
+	wantQ := "app is on docker at " + dockerHost + ". Recreate it on podman at " + podmanHost + " now? /work and /home/u stay, everything else is rebuilt (Docker data too)"
 	if !strings.HasPrefix(q, wantQ) {
 		t.Errorf("question %q,\nwant %q…", q, wantQ)
 	}

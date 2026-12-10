@@ -160,6 +160,10 @@ section after the version it tags).
 
 ### Changed
 
+- **Shorter question when a machine has updates**: "app has updates
+  (features or base). Rebuild it? /work and /home/you stay, everything
+  else is rebuilt (Docker data too)"; the same ending for setup's and
+  the engine move's recreate questions and the newer base offer.
 - **zsh completion without an fpath dir of yours**: `vmchamp completion
   --install` now adds just one marked line to `~/.zshrc`, which sources
   `~/.local/share/vmchamp/completion.zsh`; before it added a block of lines.

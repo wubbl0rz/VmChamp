@@ -39,7 +39,7 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 	}
 	if m.Labels[plan.HashLabel] != hash {
 		if !userChanged {
-			why = append(why, "a feature's manifest or the base changed")
+			why = append(why, "features or base")
 		}
 	} else if fresh != "" && m.Labels[imageLabel] != fresh {
 		why = append(why, "newer image")
@@ -364,9 +364,9 @@ func appliesBy(m *engine.Machine, why []string, rs resize, opt string) string {
 	return "vmchamp start" + opt
 }
 
-// outdated warns that p's machine is outdated and how to replace it.
+// outdated warns that p's machine has updates and how to rebuild it.
 func outdated(p *project.Project, why []string) string {
-	return fmt.Sprintf("%s is outdated (%s) · %s", p.Name, strings.Join(why, ", "), ui.Cyan(restartCmd(hereOpt(p))))
+	return fmt.Sprintf("%s has updates (%s) · %s", p.Name, strings.Join(why, ", "), ui.Cyan(restartCmd(hereOpt(p))))
 }
 
 // confirmReplace asks before replacing m: Docker's data (plan.DataVolume)
@@ -377,10 +377,10 @@ func confirmReplace(ctx context.Context, t *ui.Task, p *project.Project, m *engi
 	case answerYes:
 		return true, nil
 	case answerNo:
-		t.Warn("%s is outdated (%s) · %s", p.Name, strings.Join(why, ", "), recreateHint(p, m.Running()))
+		t.Warn("%s has updates (%s) · %s", p.Name, strings.Join(why, ", "), recreateHint(p, m.Running()))
 		return false, nil
 	}
-	q := fmt.Sprintf("%s is outdated (%s). Replace it? %s", p.Name, strings.Join(why, ", "), replaceLoss(p, m))
+	q := fmt.Sprintf("%s has updates (%s). Rebuild it? %s", p.Name, strings.Join(why, ", "), replaceLoss(p, m))
 	if !canAsk() {
 		// m is stopped (settle), or runs without an ssh port (replaceNoSSH).
 		return false, wouldAsk("start", q, "--yes or --no")
@@ -416,9 +416,12 @@ func replaceLoss(p *project.Project, m *engine.Machine) string {
 	if m.Labels[engine.SettingLabel("persist")] == "true" {
 		kept = append(kept, p.VMHome())
 	}
-	lost := "Everything in it is lost"
-	if len(kept) > 0 {
-		lost = "Everything outside " + strings.Join(kept, " and ") + " is lost"
+	if len(kept) == 0 {
+		return "Everything in it is rebuilt (Docker data too)"
 	}
-	return lost + ", Docker's containers, images and volumes too"
+	verb := "stays"
+	if len(kept) > 1 {
+		verb = "stay"
+	}
+	return strings.Join(kept, " and ") + " " + verb + ", everything else is rebuilt (Docker data too)"
 }

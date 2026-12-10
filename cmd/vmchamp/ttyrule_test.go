@@ -123,7 +123,7 @@ func TestStartYesReplaces(t *testing.T) {
 		m.Labels[plan.HashLabel] = "older"
 	})
 	out, err := plainOut(t, func() error { return start(e.ctx, []string{"--detach", "-m", dir}) })
-	if err == nil || !strings.Contains(err.Error(), "start would ask: "+name+" is outdated (a feature's manifest or the base changed). Replace it?") ||
+	if err == nil || !strings.Contains(err.Error(), "start would ask: "+name+" has updates (features or base). Rebuild it?") ||
 		!strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %v\n%s", err, out)
 	}
@@ -154,7 +154,7 @@ func TestStartAgainArgs(t *testing.T) {
 		t.Fatalf("startAgainArgs: %q", argv)
 	}
 	out := e.run(t, start, argv[1:]...)
-	wantSaid(t, "start again", out, name+" is outdated (a feature's manifest or the base changed) · vmchamp start --recreate -m "+e.p.Dir+" replaces it, /work and the home stay",
+	wantSaid(t, "start again", out, name+" has updates (features or base) · vmchamp start --recreate -m "+e.p.Dir+" replaces it, /work and the home stay",
 		name+"  ready in ")
 	if strings.Contains(out, "removing the old machine") {
 		t.Errorf("start again replaced the machine:\n%s", out)
