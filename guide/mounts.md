@@ -201,10 +201,10 @@ shows. vmchamp mounts it so that the usual traps do not work:
 - `reconnect`, `ServerAliveInterval=15`: a lost connection is noticed
   within a minute, the mount comes back when the machine does.
 
-What stays: the files are the machine's. Do not run a script from there
-through an interpreter,
-nor open a repo in it with git or an editor that runs its hooks or tasks,
-without reading them first. A relative symlink can still lead out of the
+What stays: the files are the machine's. `noexec` stops a hook file git
+would run, but not an interpreter (`sh build.sh`), nor commands a repo's
+`.git/config` names (`core.fsmonitor`, `core.pager`, `!` aliases), an
+`.envrc` or an editor's tasks: read them before you use them there. A relative symlink can still lead out of the
 mount (`../../..`); copy with `cp -P` or `rsync -l`, not by following links.
 
 ## vmchamp mounts close
