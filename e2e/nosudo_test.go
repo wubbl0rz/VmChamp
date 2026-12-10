@@ -156,7 +156,7 @@ const setuidLeft = `find / -xdev -path /var/lib/vmchamp-podman -prune -o -type f
 func termStart(t testing.TB, m *machine, args ...string) string {
 	t.Helper()
 	tm := m.startTerm(t, 30*time.Minute, args...)
-	tm.expect(t, 30*time.Minute, `Replace\b.*\[y/N\]`) // the replace question, by its keyword
+	tm.expect(t, 30*time.Minute, `\[y/N\]`) // the rebuild question (wording: cmd/vmchamp)
 	tm.send("y\r")
 	tm.expect(t, 15*time.Minute, readyRe(m.name))
 	tm.expect(t, time.Minute, `[$#] *$|\$ `)

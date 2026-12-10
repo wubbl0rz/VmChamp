@@ -411,6 +411,14 @@ section after the version it tags).
 
 ### Internal
 
+- tools/upkeep.sh counts days in UTC: shortly after midnight east of UTC a
+  release was a day older than it is (its tests failed in that hour).
+- e2e: a mount through a symlink re-pointed after it was added is refused
+  at start (audit MNT-1); new TestFeatureNix (vm and docker, full mode):
+  the nix layer with the pinned nixpkgs, `nix shell nixpkgs#hello`
+  (audit CUS-2). The nightly's wording checks follow behaviour instead:
+  the rebuild question by its `[y/N]`, a changed run_layer by unattended
+  status, apt completion with ripgrep-all beside ripgrep.
 - Tests keep `--help` descriptions at two lines and the skills' feature
   lists equal to the built-in features; removed commands (`vmchamp
   network`, `--for`, vmchamp-secret) may not come back in a skill.

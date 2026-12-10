@@ -167,8 +167,8 @@ func customStory(t *testing.T, b string) {
 	// --recreate.
 	write(customScript("two", "0"))
 	out = m.start(t, buildTimeout)
-	if !strings.Contains(out, "outdated (the custom setup's run_layer changed)") || !strings.Contains(out, "vmchamp stop && vmchamp start") {
-		t.Errorf("changed run_layer: no outdated warning in\n%s", indent(out))
+	if st := m.statusJSON(t); !hasTag(out, "warning") || len(st.Outdated) == 0 || !strings.Contains(strings.Join(st.Outdated, " "), "run_layer") {
+		t.Errorf("changed run_layer: no warning, or unattended status not outdated by run_layer (%q):\n%s", st.Outdated, indent(out))
 	}
 	if got := m.sh(t, "cat /etc/custom-layer"); !strings.Contains(got, "mark=one") {
 		t.Errorf("kept machine has\n%s", indent(got))

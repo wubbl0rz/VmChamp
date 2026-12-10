@@ -118,7 +118,7 @@ func TestUpkeepNixNewer(t *testing.T) {
 		"NEW   nix         Nix: 2.37.1 is out (8 days old), pinned 2.36.0: V= and both sum=")
 	f.latestDays = 3
 	wantLines(t, runUpkeepNix(t, f),
-		"OK    nix         Nix: 2.37.1 is out but 3 day(s) old, pinned 2.36.0: not before "+time.Now().AddDate(0, 0, 4).Format("2006-01-02"))
+		"OK    nix         Nix: 2.37.1 is out but 3 day(s) old, pinned 2.36.0: not before "+time.Now().UTC().AddDate(0, 0, 4).Format("2006-01-02"))
 }
 
 // A sum the .sha256 file or the install script does not have.
