@@ -558,6 +558,9 @@ fedora = ["tree"]
 rhel = ["tree"]    # AlmaLinux
 arch = ["tree"]    # Arch Linux and CachyOS
 
+# A script gets VMCHAMP_FAMILY (debian ubuntu fedora rhel arch),
+# VMCHAMP_PKG (apt dnf pacman), VMCHAMP_KIND (vm container),
+# VMCHAMP_USER, ID and VERSION_ID.
 # Optional: a script, run as root after the packages.
 # [script]
 # default = """

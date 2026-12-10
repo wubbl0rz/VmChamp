@@ -355,7 +355,7 @@ func runTestJob(ctx context.Context, j *testJob, fs plan.FeatureSet, nonce strin
 		return fmt.Errorf("the base: %w", err)
 	}
 	prekey := plan.Hash("features test " + nonce + "\n" + plan.LayerPrekey(src.base.ID, fs))
-	script := plan.LayerScript(p.User, fs)
+	script := plan.LayerScript(p.User, layerKind(&s), fs)
 	// The output's last lines (not the build's own, "--> "), and the
 	// error's first: the whole is in the log.
 	failed := func(err error) error {

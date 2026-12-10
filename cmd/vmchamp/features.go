@@ -98,7 +98,7 @@ func layerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn, error
 		}
 		l, err := engine.BuildVMLayer(ctx, engine.VMLayerOptions{
 			Base: src.disk, BaseName: filepath.Base(src.disk.Dir), Prekey: prekey, Features: fs.Names(),
-			User: p.User, Script: plan.LayerScript(p.User, fs), CPUs: s.CPUs, MemMiB: s.MemMiB, Log: w, Spinner: sp,
+			User: p.User, Script: plan.LayerScript(p.User, layerKind(s), fs), CPUs: s.CPUs, MemMiB: s.MemMiB, Log: w, Spinner: sp,
 			Fresh: fresh,
 		})
 		resume()
@@ -143,7 +143,7 @@ func layerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn, error
 	}
 	t0 := time.Now()
 	ref, err := engine.BuildLayerImage(ctx, c.cli, engine.LayerImageOptions{
-		Base: out.image, BaseID: src.base.ID, Prekey: prekey, Script: plan.LayerScript(p.User, fs), Title: title,
+		Base: out.image, BaseID: src.base.ID, Prekey: prekey, Script: plan.LayerScript(p.User, layerKind(s), fs), Title: title,
 		Context: cmp.Or(p.Dir, os.TempDir()), Log: log, LogPath: logsCommand(p, "build"), Verbose: verbose, Spinner: sp,
 	})
 	if err != nil {
@@ -227,6 +227,15 @@ func layerOut(t *ui.Task, log io.Writer) (w io.Writer, resume func()) {
 		return log, func() {}
 	}
 	return io.MultiWriter(log, os.Stdout), t.Pause()
+}
+
+// layerKind is the kind of s's machine as its layers' scripts get it
+// (VMCHAMP_KIND): vm or container.
+func layerKind(s *settings.Settings) string {
+	if vmBase(s) {
+		return plan.InfoKindVM
+	}
+	return plan.InfoKindContainer
 }
 
 // featuresText is how status and setup show s's features.

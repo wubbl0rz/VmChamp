@@ -72,7 +72,8 @@ type Feature struct {
 	Services    []string            `json:"services,omitempty" toml:"services,omitempty"`
 	Groups      []string            `json:"groups,omitempty" toml:"groups,omitempty"`
 	// Script runs as root (sh -eu), after the packages, with
-	// VMCHAMP_FEATURE, VMCHAMP_USER, ID and VERSION_ID set, and HOME
+	// VMCHAMP_FEATURE, VMCHAMP_USER, VMCHAMP_FAMILY, VMCHAMP_PKG,
+	// VMCHAMP_KIND, ID and VERSION_ID set (ScriptEnv), and HOME
 	// (and GNUPGHOME) a dir of its own removed after the run
 	// (privateHome): nothing goes under /home or /root. A key with
 	// packages and no script takes the script of a less specific key.
@@ -794,7 +795,10 @@ func readApplied() Applied {
 type InstallOptions struct {
 	DryRun bool
 	User   string // the machine's user, who joins groups
-	Names  []string
+	// Kind is the machine's kind, vm or container (plan.InfoKindVM,
+	// InfoKindContainer), for VMCHAMP_KIND; "": InfoFile's, if any.
+	Kind  string
+	Names []string
 }
 
 // ParseInstallArgs reads `vmchamp internal guest install [--dry-run] [--user=u]
@@ -808,6 +812,8 @@ func ParseInstallArgs(args []string) (InstallOptions, error) {
 			o.DryRun = true
 		case strings.HasPrefix(a, "--user="):
 			o.User = strings.TrimPrefix(a, "--user=")
+		case strings.HasPrefix(a, "--kind="):
+			o.Kind = strings.TrimPrefix(a, "--kind=")
 		case a == "-h" || a == "--help":
 			return o, ErrHelp
 		case a == "--":
@@ -832,7 +838,7 @@ var ErrUsage = errors.New("usage")
 var ErrHelp = errors.New("help")
 
 // InstallUsage is vmchamp internal guest install --help.
-const InstallUsage = `usage: vmchamp internal guest install [--dry-run] [--user=name] [--] feature…
+const InstallUsage = `usage: vmchamp internal guest install [--dry-run] [--user=name] [--kind=vm|container] [--] feature…
 Installs features as root, with the distro's package manager: vmchamp
 runs it when it builds a machine's feature layer (the setting features=,
 vmchamp setup on the host). Running it again changes only what is

@@ -86,3 +86,48 @@ func (f *Feature) Families() []string {
 	}
 	return got
 }
+
+// FamilyOfID is the name of the family of the distro whose os-release
+// ID is id, else of the first of like (ID_LIKE) that a family is or is
+// like; "" if none.
+func FamilyOfID(id string, like []string) string {
+	for _, f := range Families {
+		if slices.Contains(f.IDs, id) {
+			return f.Name
+		}
+	}
+	for _, l := range like {
+		for _, f := range Families {
+			if f.Name == l {
+				return f.Name
+			}
+		}
+	}
+	return ""
+}
+
+// PkgOfFamily is the package manager of the family named family: apt,
+// dnf or pacman; "" if none is known.
+func PkgOfFamily(family string) string {
+	switch family {
+	case "debian", "ubuntu":
+		return "apt"
+	case "fedora", "rhel":
+		return "dnf"
+	case "arch":
+		return "pacman"
+	}
+	return ""
+}
+
+// ScriptEnv is what every script of the user's gets of the machine: a
+// feature's (as root, at a layer build) and both functions of the
+// custom setup: VMCHAMP_FAMILY (Families' names), VMCHAMP_PKG
+// (PkgOfFamily), VMCHAMP_KIND (vm or container), VMCHAMP_USER, ID and
+// VERSION_ID.
+func ScriptEnv(family, kind, user, id, versionID string) []string {
+	return []string{
+		"VMCHAMP_FAMILY=" + family, "VMCHAMP_PKG=" + PkgOfFamily(family), "VMCHAMP_KIND=" + kind,
+		"VMCHAMP_USER=" + user, "ID=" + id, "VERSION_ID=" + versionID,
+	}
+}
