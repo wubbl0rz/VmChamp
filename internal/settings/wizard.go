@@ -114,22 +114,41 @@ func askBackend(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, def s
 }
 
 // askNetwork asks what the machine reaches, proposing def, until it
-// gets one of backend's networks (Caps.Networks, vsock).
-func askNetwork(ctx context.Context, r *bufio.Reader, w io.Writer, backend string, vsock bool, def string) (string, error) {
+// gets one of backend's networks (Caps.Networks, vsock); while the
+// machine runs also MODE-until-stop, like the form: network stays def,
+// until is MODE (Settings.NetworkUntilStop).
+func askNetwork(ctx context.Context, r *bufio.Reader, w io.Writer, backend string, vsock, running bool, def string) (network, until string, err error) {
+	ns := engine.CapsOf(backend).Networks(vsock)
 	help := networkHelp
 	if n := engine.ClosedNeeds(backend, vsock); n != "" {
 		// The form shows it as the row's note; the line mode has none.
 		help += " · on " + backend + ", " + n + " (vmchamp self status)"
 	}
+	if vs := untilStopValues(ns); running && len(vs) > 0 {
+		help += " · " + strings.Join(vs, ", ") + ": the running machine only, until it stops"
+	}
 	for {
 		a, err := ui.Field(ctx, r, w, "network", def, help)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
-		if n, err := parseNetwork(backend, vsock, a); err != nil {
+		mode, ok := ParseUntilStop(a)
+		switch {
+		case ok && !running:
+			ui.Invalid(w, fmt.Sprintf("%s-until-stop only while the machine runs; %s saves it for every start", mode, mode), help)
+		case ok && !slices.Contains(ns, mode):
+			ui.Invalid(w, fmt.Sprintf("%s has no network %s", backend, mode), help)
+		case ok && mode == def:
+			// Its own mode: nothing to switch until stop.
+			return def, "", nil
+		case ok:
+			return def, mode, nil
+		default:
+			n, err := parseNetwork(backend, vsock, a)
+			if err == nil {
+				return n, "", nil
+			}
 			ui.Invalid(w, err.Error(), help)
-		} else {
-			return n, nil
 		}
 	}
 }
@@ -160,6 +179,12 @@ var UntilStopModes = []string{engine.NetInternet, engine.NetAll}
 func ParseUntilStop(v string) (string, bool) {
 	mode, ok := strings.CutSuffix(strings.ToLower(strings.TrimSpace(v)), UntilStopSuffix)
 	return mode, ok && slices.Contains(UntilStopModes, mode)
+}
+
+// untilStopOffered: a machine running in mode saved can switch until it
+// stops; never out of closed (engine.LiveNetwork).
+func untilStopOffered(h Host, saved string) bool {
+	return h.Running && !engine.IsolatedNetwork(saved)
 }
 
 // untilStopValues are the network values of UntilStopModes in ns.
@@ -333,7 +358,7 @@ func hostMem(h Host) string {
 // askRest asks network, sudo and features, proposing s's answers.
 func askRest(ctx context.Context, r *bufio.Reader, w io.Writer, s Settings, h Host) (Settings, error) {
 	var err error
-	if s.Network, err = askNetwork(ctx, r, w, s.Backend, h.Vsock, s.Network); err != nil {
+	if s.Network, s.NetworkUntilStop, err = askNetwork(ctx, r, w, s.Backend, h.Vsock, untilStopOffered(h, s.Network), s.Network); err != nil {
 		return s, err
 	}
 	sudo, err := ui.FieldYes(ctx, r, w, "sudo", !s.NoSudo, SudoHelp(s.Backend, h.onEngineOf(&s)))

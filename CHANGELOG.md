@@ -266,6 +266,13 @@ section after the version it tags).
 
 ### Fixed
 
+- **`vmchamp setup` and the network modes until stop**: the form no
+  longer offers `internet (until stop)` or `all (until stop)` for a
+  machine in network `closed`, which cannot switch; setup's line-by-line
+  questions now take `internet-until-stop` and `all-until-stop` too
+  while the machine runs. The guide says which are offered: only those
+  that change something, so no `internet (until stop)` while the setting
+  is `internet`.
 - **A vm's failed feature install no longer prints the whole install
   script**: the error says how it exited, with the last lines of output.
 - **A second `-m`** to a command that takes one machine is an error

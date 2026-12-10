@@ -673,13 +673,14 @@ var backendNotes = map[string]string{
 
 // networkRow is the form's network row: the backend's modes, and while
 // the machine runs (h.Running) internet and all until it stops
-// (Settings.NetworkUntilStop), which keep the saved mode.
+// (Settings.NetworkUntilStop), which keep the saved mode; each only
+// when it is not the saved mode, none from closed (untilStopOffered).
 func networkRow(s *Settings, h Host) ui.Row {
 	saved := s.Network
 	// values are the row's choices: modes, then MODE-until-stop.
 	values := func() []string {
 		ns := engine.CapsOf(s.Backend).Networks(h.Vsock)
-		if !h.Running {
+		if !untilStopOffered(h, saved) {
 			return ns
 		}
 		for _, v := range untilStopValues(ns) {

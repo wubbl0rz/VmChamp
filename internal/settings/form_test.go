@@ -582,12 +582,84 @@ func TestBackendRowNoVMs(t *testing.T) {
 // vsock on vm.
 func TestAskNetworkHelp(t *testing.T) {
 	var out strings.Builder
-	n, err := askNetwork(context.Background(), bufio.NewReader(strings.NewReader("?\nall\n")), &out, engine.BackendVM, false, engine.NetInternet)
-	if err != nil || n != engine.NetAll {
-		t.Fatalf("%q, %v", n, err)
+	n, until, err := askNetwork(context.Background(), bufio.NewReader(strings.NewReader("?\nall\n")), &out, engine.BackendVM, false, false, engine.NetInternet)
+	if err != nil || n != engine.NetAll || until != "" {
+		t.Fatalf("%q %q, %v", n, until, err)
 	}
 	if !strings.Contains(out.String(), "on vm, closed needs vhost-device-vsock") {
 		t.Errorf("help: %s", out.String())
+	}
+	if strings.Contains(out.String(), "until-stop") {
+		t.Errorf("until stop offered while the machine does not run: %s", out.String())
+	}
+}
+
+// While the machine runs the network row offers each MODE (until stop)
+// that is not the saved mode, on both backends; none from closed, which
+// cannot switch (engine.LiveNetwork), nor while it is stopped.
+func TestNetworkRowUntilStop(t *testing.T) {
+	offered := func(backend, saved string, running bool) []string {
+		h := Host{CPUs: 8, MemMiB: 16384, VMs: true, Vsock: true, Engine: true, Running: running}
+		s := Proposal(Defaults(h), h)
+		s.Backend, s.Network = backend, saved
+		r := networkRow(&s, h)
+		var vs []string
+		for range 10 {
+			r.Move(1)
+			if v := r.Value(); s.NetworkUntilStop != "" && !slices.Contains(vs, v) {
+				vs = append(vs, v)
+			}
+		}
+		if s.NetworkUntilStop != "" && s.Network != saved {
+			t.Errorf("%s %s: saved mode now %q", backend, saved, s.Network)
+		}
+		return vs
+	}
+	for _, b := range []string{engine.BackendVM, engine.BackendContainer} {
+		for saved, want := range map[string][]string{
+			engine.NetAll:      {"internet (until stop)"},
+			engine.NetInternet: {"all (until stop)"},
+			engine.NetFiltered: {"internet (until stop)", "all (until stop)"},
+			engine.NetClosed:   nil,
+		} {
+			if got := offered(b, saved, true); !slices.Equal(got, want) {
+				t.Errorf("%s, saved %s: %q, want %q", b, saved, got, want)
+			}
+			if got := offered(b, saved, false); got != nil {
+				t.Errorf("%s, saved %s, stopped: %q", b, saved, got)
+			}
+		}
+	}
+}
+
+// The line mode takes MODE-until-stop like the form, only while the
+// machine runs: the saved mode stays, MODE until it stops.
+func TestAskNetworkUntilStop(t *testing.T) {
+	ask := func(in string, running bool, def string) (string, string, string) {
+		var out strings.Builder
+		n, until, err := askNetwork(context.Background(), bufio.NewReader(strings.NewReader(in)), &out, engine.BackendContainer, true, running, def)
+		if err != nil {
+			t.Fatalf("%q: %v (%s)", in, err, out.String())
+		}
+		return n, until, out.String()
+	}
+	for _, tc := range []struct{ in, def, n, until string }{
+		{"internet-until-stop\n", engine.NetFiltered, engine.NetFiltered, engine.NetInternet},
+		{" All-Until-Stop \n", engine.NetInternet, engine.NetInternet, engine.NetAll},
+		{"internet-until-stop\n", engine.NetInternet, engine.NetInternet, ""},
+		{"closed\n", engine.NetInternet, engine.NetClosed, ""},
+	} {
+		if n, until, _ := ask(tc.in, true, tc.def); n != tc.n || until != tc.until {
+			t.Errorf("%q from %s: %q %q, want %q %q", tc.in, tc.def, n, until, tc.n, tc.until)
+		}
+	}
+	if _, _, out := ask("?\nall\n", true, engine.NetInternet); !strings.Contains(out, "internet-until-stop, all-until-stop") {
+		t.Errorf("help names no until stop: %s", out)
+	}
+	// Not running: refused with a reason, then asked again.
+	n, until, out := ask("internet-until-stop\nall\n", false, engine.NetFiltered)
+	if n != engine.NetAll || until != "" || !strings.Contains(out, "only while the machine runs") {
+		t.Errorf("not running: %q %q: %s", n, until, out)
 	}
 }
 

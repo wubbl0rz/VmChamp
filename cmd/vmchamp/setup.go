@@ -564,11 +564,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		p.Name = name
 	} else if ui.Live() {
 		s = settings.Proposal(propose, h)
-		if cur != nil {
-			// A running machine: the form offers the modes until stop.
-			m, err := ownVM(ctx, p, io.Discard)
-			h.Running = err == nil && m != nil && m.Running()
-		}
+		h.Running = setupRunning(ctx, p, cur != nil)
 		// The buttons follow the rows: a new size may make a restart.
 		var choices []formChoice
 		buttons := func() []ui.Button {
@@ -620,6 +616,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		}
 		p.Name = name
 		if edit {
+			h.Running = setupRunning(ctx, p, cur != nil)
 			if s, err = settings.Ask(ctx, stdin, os.Stdout, propose, h); err != nil {
 				return nil, choiceAsk, err
 			}
@@ -675,6 +672,16 @@ func settingsWhere(p *project.Project) string {
 		return "the scratch machine " + p.Name
 	}
 	return p.Dir
+}
+
+// setupRunning tells whether p's machine runs, for saved settings: then
+// the form and the questions offer the modes until stop.
+func setupRunning(ctx context.Context, p *project.Project, saved bool) bool {
+	if !saved {
+		return false
+	}
+	m, err := ownVM(ctx, p, io.Discard)
+	return err == nil && m != nil && m.Running()
 }
 
 // nameFixed tells whether setup must keep p's name: while p has a machine,
