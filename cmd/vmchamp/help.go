@@ -201,6 +201,9 @@ func pad(s string, n int) string { return s + strings.Repeat(" ", n-len(s)) }
 // options: "flag provided but not defined: -x" becomes "unknown option --x".
 func flagError(err error) string {
 	msg := err.Error()
+	if _, rest, ok := strings.Cut(msg, ": "+machineTwice); ok {
+		return machineTwice + rest
+	}
 	if n, ok := strings.CutPrefix(msg, "flag provided but not defined: "); ok {
 		return "unknown option --" + strings.TrimLeft(n, "-")
 	}

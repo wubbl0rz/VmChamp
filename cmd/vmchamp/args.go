@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"flag"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -66,12 +67,39 @@ func runSubcommand(ctx context.Context, cmd string, cs []subcommand, args []stri
 const machineFlagUsage = "the machine, not this directory's"
 
 // machineFlag adds -m, --machine NAME|DIR to fl: the machine a command
-// works on ("": the current directory's project).
+// works on ("": the current directory's project). Given twice, it is an
+// error (machineTwice), not the last one silently.
 func machineFlag(fl *flag.FlagSet) *string {
-	m := new(string)
-	fl.StringVar(m, "machine", "", machineFlagUsage)
-	fl.StringVar(m, "m", "", "")
-	return m
+	v := &machineValue{cmd: fl.Name(), val: new(string)}
+	fl.Var(v, "machine", machineFlagUsage)
+	fl.Var(v, "m", "")
+	return v.val
+}
+
+// machineTwice starts the error of a second -m to a command that takes
+// one machine; flagError takes it out of the flag package's wording.
+const machineTwice = "-m given twice: "
+
+// machineValue is the value of a one-machine -m, --machine (both names).
+type machineValue struct {
+	cmd string // the command, for the error
+	val *string
+	set bool
+}
+
+func (v *machineValue) String() string {
+	if v == nil || v.val == nil {
+		return ""
+	}
+	return *v.val
+}
+
+func (v *machineValue) Set(s string) error {
+	if v.set {
+		return fmt.Errorf("%s%s takes one machine", machineTwice, v.cmd)
+	}
+	v.set, *v.val = true, s
+	return nil
 }
 
 // machineList is a repeatable -m, --machine.

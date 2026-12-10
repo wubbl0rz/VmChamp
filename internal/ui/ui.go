@@ -95,6 +95,10 @@ func Mode(mode string, on bool) string {
 	return mode
 }
 
+// SGR is s in the SGR parameters sgr ("36", "38;5;75"), plain without
+// color.
+func SGR(sgr, s string) string { return paint("\033["+sgr+"m", s) }
+
 func Bold(s string) string { return paint(bold, s) }
 func Dim(s string) string  { return paint(dim, s) }
 func Cyan(s string) string { return paint(cyan, s) }

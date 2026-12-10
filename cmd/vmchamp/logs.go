@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -38,6 +39,20 @@ type logSource struct {
 	builder bool
 	// none says why a builder's log is missing (noLogYet).
 	none string
+	// option picks it, with others (--builder its network helper too);
+	// "" is its own name.
+	option string
+}
+
+// opt is the option that picks s: --opt.
+func (s logSource) opt() string { return cmp.Or(s.option, s.name) }
+
+// optionOf is the option that picks the source named name.
+func optionOf(name string) string {
+	if i := slices.IndexFunc(logSources, func(s logSource) bool { return s.name == name }); i >= 0 {
+		return logSources[i].opt()
+	}
+	return name
 }
 
 // Why the builder's logs may not be there yet.
@@ -52,13 +67,13 @@ var logSources = []logSource{
 	{name: "bridge", about: "host requests and network refusals",
 		file: (*project.Project).BridgeLogFile, rotates: true},
 	{name: "console", about: "the machine's console (vm) or output (container)", console: true, rotates: true},
-	{name: "builder", about: "the vm builder's console",
+	{name: "builder", about: "the vm builder's console and network helper",
 		file: builderFile(engine.BuilderConsoleLog), rotates: true, builder: true, none: noBuilderYet},
-	{name: "builder-net", about: "the vm builder's network helper",
+	{name: "builder-net", about: "the vm builder's network helper", option: "builder",
 		file: builderFile(engine.BuilderNetLog), builder: true, none: noBuilderYet},
-	{name: "bootstrap", about: "the last builder bootstrap",
+	{name: "bootstrap", about: "the last builder bootstrap and its network helper",
 		file: builderFile(engine.BootstrapLog), builder: true, none: noBootstrapYet},
-	{name: "bootstrap-net", about: "the last bootstrap's network helper",
+	{name: "bootstrap-net", about: "the last bootstrap's network helper", option: "bootstrap",
 		file: builderFile(engine.BootstrapNetLog), builder: true, none: noBootstrapYet},
 }
 
@@ -222,21 +237,34 @@ var logsPoll = 250 * time.Millisecond
 // asks the container engine.
 var logsMachinePoll = 2 * time.Second
 
-func logsFlags() (fl *flag.FlagSet, sources map[string]*bool, follow, path, raw *bool) {
-	fl = newFlags("logs")
-	sources = map[string]*bool{}
-	for _, s := range logSources {
-		sources[s.name] = fl.Bool(s.name, false, "show "+s.about)
-	}
-	follow = fl.Bool("follow", false, "keep printing new lines")
-	path = fl.Bool("path", false, "print the log paths only")
-	raw = fl.Bool("raw", false, "print the log unchanged, with escape codes")
-	return fl, sources, follow, path, raw
+// logsOpts are the options of logs.
+type logsOpts struct {
+	sources                map[string]*bool // one per logSources
+	follow, path, raw, all *bool
+	machines               *machineList
 }
 
-// logs shows an overview of the project's logs, or the requested ones in full.
+func logsFlags() (*flag.FlagSet, *logsOpts) {
+	fl := newFlags("logs")
+	o := &logsOpts{sources: map[string]*bool{}}
+	o.machines = machinesFlag(fl)
+	for _, s := range logSources {
+		if s.option == "" {
+			o.sources[s.name] = fl.Bool(s.name, false, "show "+s.about)
+		}
+	}
+	o.follow = fl.Bool("follow", false, "keep printing new lines")
+	o.all = fl.Bool("all", false, "every machine; with -f also those started later")
+	o.path = fl.Bool("path", false, "print the log paths only")
+	o.raw = fl.Bool("raw", false, "print the log unchanged, with escape codes")
+	return fl, o
+}
+
+// logs shows an overview of the project's logs, or the requested ones in
+// full; of several machines (-m more than once, --all) one after another,
+// or with --follow interleaved.
 func logs(ctx context.Context, args []string) error {
-	fl, sources, follow, path, raw := logsFlags()
+	fl, o := logsFlags()
 	// -f is short for --follow, as in tail and journalctl.
 	args = append([]string(nil), args...)
 	for i, a := range args {
@@ -247,67 +275,113 @@ func logs(ctx context.Context, args []string) error {
 			args[i] = "--follow"
 		}
 	}
-	p, _, err := load(ctx, fl, args)
-	if err != nil {
-		return err
-	}
+	noArgs(ctx, fl.Name(), parseInterspersed(fl, args))
+	follow, path, raw := *o.follow, *o.path, *o.raw
 	var picked []logSource
 	for _, s := range logSources {
-		if *sources[s.name] {
+		if *o.sources[s.opt()] {
 			picked = append(picked, s)
 		}
 	}
-	if *path && *follow {
+	if path && follow {
 		commandError("logs", "--path and --follow do not go together")
 	}
-	if *raw && (*path || *follow || len(picked) == 0) {
+	if raw && (path || follow || len(picked) == 0) {
 		commandError("logs", "--raw goes with a log asked for (%s), not with --path or --follow", logOptions())
 	}
+	if *o.all && len(*o.machines) > 0 {
+		commandError("logs", "--all and -m do not go together: --all is every machine")
+	}
+	if *o.all || len(*o.machines) > 1 {
+		if raw {
+			commandError("logs", "--raw takes one machine: it prints the log unchanged, without machine names")
+		}
+		ts, err := logsTargets(ctx, *o.machines, *o.all, picked)
+		if err != nil {
+			return err
+		}
+		switch {
+		case follow:
+			list := sharedMachines(installedMachines)
+			gs, err := followGroups(ts, list)
+			if err != nil {
+				return err
+			}
+			var more moreMachines
+			if *o.all {
+				// --all: also those that come.
+				more = moreOf(picked, list)
+			}
+			return followMachines(ctx, os.Stdout, os.Stderr, gs, true, more)
+		case len(ts) == 0:
+			fmt.Println(noMachines())
+			return nil
+		case path:
+			return printMachinesPaths(os.Stdout, os.Stderr, ts)
+		}
+		return showMachines(ctx, os.Stdout, ts, len(picked) > 0)
+	}
+	p, err := target(ctx, strings.Join(*o.machines, ""))
+	if err != nil {
+		return err
+	}
+	engine.SetLockOwner(fl.Name() + " " + p.Name)
 	m, backend := logsBackend(ctx, p)
 	if err := checkSources(p, backend, picked); err != nil {
 		return err
 	}
 	picked = withOutput(p, m, askedOf(backend, picked))
 	has := withOutput(p, m, sourcesOf(backend, logSources))
-	if *follow {
+	if follow {
 		if len(picked) == 0 {
 			picked = has
 		}
-		there := machineThere(p, backend)
+		there := machineThere(p, backend, installedMachines)
 		if onlyBuilder(picked) {
 			// Not the project's: they go on without its machine.
 			there = nil
 		}
-		var files []logFile
-		for _, s := range picked {
-			if s.output {
-				files = append(files, logFile{name: s.name, out: s.writeOutput})
-				continue
-			}
-			file, err := s.file(p)
-			if err != nil {
-				return err
-			}
-			files = append(files, logFile{name: s.name, path: file, rotates: s.rotates})
+		files, err := followFiles(p, picked)
+		if err != nil {
+			return err
 		}
 		return followLogs(ctx, os.Stdout, os.Stderr, files, there)
 	}
 	if len(picked) == 0 {
-		if *path {
+		if path {
 			return printLogPaths(os.Stdout, os.Stderr, p, m, has)
 		}
 		return logsOverview(ctx, os.Stdout, p, has)
 	}
-	if *path {
+	if path {
 		return printLogPaths(os.Stdout, os.Stderr, p, m, picked)
 	}
-	return pageLogs(ctx, p, picked, *raw)
+	return pageLogs(ctx, p, picked, raw)
+}
+
+// followFiles are the logs of sources of p to follow.
+func followFiles(p *project.Project, sources []logSource) ([]logFile, error) {
+	var files []logFile
+	for _, s := range sources {
+		if s.output {
+			files = append(files, logFile{name: s.name, out: s.writeOutput})
+			continue
+		}
+		file, err := s.file(p)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, logFile{name: s.name, path: file, rotates: s.rotates, builder: s.builder})
+	}
+	return files, nil
 }
 
 func logOptions() string {
 	var o []string
 	for _, s := range logSources {
-		o = append(o, "--"+s.name)
+		if s.option == "" {
+			o = append(o, "--"+s.name)
+		}
 	}
 	return strings.Join(o[:len(o)-1], ", ") + " or " + o[len(o)-1]
 }
@@ -498,80 +572,122 @@ func shortLine(l string, limit int) string {
 // as `vmchamp logs --console | less -R` reaches a terminal too. Output
 // sources are read before the pager starts, so a missing one is an error.
 func pageLogs(ctx context.Context, p *project.Project, sources []logSource, raw bool) error {
-	var files []string
-	outputs := map[int]*bytes.Buffer{}
+	// One option asked for (--builder: two logs): none of them there is an
+	// error.
+	one := !slices.ContainsFunc(sources, func(s logSource) bool { return s.opt() != sources[0].opt() })
+	l, err := loadLogs(ctx, p, sources, one)
+	if err != nil {
+		return err
+	}
+	return withPager(ctx, raw, func(w io.Writer, head func(string)) error {
+		return l.write(w, head, len(sources) > 1)
+	})
+}
+
+// withPager runs write with the pager's stdin (pager), through a
+// plainWriter unless raw. head writes a heading of vmchamp's own, with its
+// colours: past the plainWriter, after what it holds.
+func withPager(ctx context.Context, raw bool, write func(w io.Writer, head func(string)) error) error {
+	pw, done, err := pager(ctx)
+	if err != nil {
+		return err
+	}
+	w := pw
+	head := func(s string) { fmt.Fprintln(pw, s) }
+	if !raw {
+		// Strip the machine's escape sequences whatever $PAGER or $LESS allow.
+		lw, pdone := &plainWriter{w: pw}, done
+		w, done = lw, func() error { lw.Flush(); return pdone() }
+		head = func(s string) { lw.Flush(); fmt.Fprintln(pw, s) }
+	}
+	if err := write(w, head); err != nil && !isPipeClosed(err) {
+		done()
+		return err
+	}
+	return done()
+}
+
+// loadedLogs are the logs of p to page: each source's file, or its output
+// read already.
+type loadedLogs struct {
+	p       *project.Project
+	sources []logSource
+	files   []string
+	outputs map[int]*bytes.Buffer
+}
+
+// loadLogs reads p's output sources and finds its files; strict: none
+// there yet is an error (noLogYet of the first), else each missing one is
+// "none yet" in the text.
+func loadLogs(ctx context.Context, p *project.Project, sources []logSource, strict bool) (*loadedLogs, error) {
+	l := &loadedLogs{p: p, sources: sources, outputs: map[int]*bytes.Buffer{}}
+	missing := 0
 	for i, s := range sources {
 		if s.output {
 			var b bytes.Buffer
 			err := s.writeOutput(ctx, &b, engine.OutputOptions{})
 			switch {
 			case errors.Is(err, engine.ErrNoOutput):
-				if len(sources) == 1 {
-					return noLogYet(p, s)
-				}
+				missing++
 			case err != nil:
-				return err
+				return nil, err
 			default:
-				outputs[i] = &b
+				l.outputs[i] = &b
 			}
-			files = append(files, "")
+			l.files = append(l.files, "")
 			continue
 		}
 		file, err := s.file(p)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
-			if len(sources) == 1 {
-				return noLogYet(p, s)
-			}
+			missing++
 		} else if err != nil {
-			return err
+			return nil, err
 		}
-		files = append(files, file)
+		l.files = append(l.files, file)
 	}
-	w, done, err := pager(ctx)
-	if err != nil {
-		return err
+	if strict && len(sources) > 0 && missing == len(sources) {
+		return nil, noLogYet(p, sources[0])
 	}
-	if !raw {
-		// Strip the machine's escape sequences whatever $PAGER or $LESS allow.
-		lw, pdone := &plainWriter{w: w}, done
-		w, done = lw, func() error { lw.Flush(); return pdone() }
-	}
-	for i, s := range sources {
-		if len(sources) > 1 {
+	return l, nil
+}
+
+// write writes the logs to w; headings: each after a heading (head) of its
+// name and path, a blank line between them.
+func (l *loadedLogs) write(w io.Writer, head func(string), headings bool) error {
+	for i, s := range l.sources {
+		if headings {
 			if i > 0 {
 				fmt.Fprintln(w)
 			}
-			about := files[i]
+			about := l.files[i]
 			if s.output {
-				about = outputAbout(p)
+				about = outputAbout(l.p)
 			}
-			fmt.Fprintf(w, "%s  %s\n", ui.Bold(s.name), ui.Dim(about))
+			head(fmt.Sprintf("%s  %s", ui.Bold(s.name), ui.Dim(about)))
 		}
 		if s.output {
-			b := outputs[i]
+			b := l.outputs[i]
 			if b == nil {
 				fmt.Fprintln(w, ui.Dim("none yet"))
 				continue
 			}
-			if _, err := w.Write(b.Bytes()); err != nil && !isPipeClosed(err) {
-				done()
+			if _, err := w.Write(b.Bytes()); err != nil {
 				return err
 			}
 			continue
 		}
-		if _, err := os.Stat(files[i]); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Stat(l.files[i]); errors.Is(err, fs.ErrNotExist) {
 			fmt.Fprintln(w, ui.Dim("none yet"))
 			continue
 		}
-		if err := copyParts(w, logParts(files[i], s.rotates)); err != nil && !isPipeClosed(err) {
-			done()
+		if err := copyParts(w, logParts(l.files[i], s.rotates)); err != nil {
 			return err
 		}
 	}
-	return done()
+	return nil
 }
 
 // copyParts skips a rotated part that was removed in between.
@@ -654,6 +770,7 @@ func isPipeClosed(err error) bool {
 type logFile struct {
 	name, path string
 	rotates    bool
+	builder    bool // the builder's: the same file for every machine
 	out        func(ctx context.Context, w io.Writer, o engine.OutputOptions) error
 }
 
@@ -670,13 +787,16 @@ func logNameWidth() int {
 	return wd
 }
 
+// machineLister lists the machines as installedMachines does.
+type machineLister func(ctx context.Context) (ms []engine.Machine, err, cerr error)
+
 // machineThere reports whether p's machine exists on either backend. A
 // backend that failed to answer is an error, not a removed machine; the host
 // engine's error counts only for a host-engine backend, so an unreachable
 // docker does not stop following a VM's logs.
-func machineThere(p *project.Project, backend string) func(ctx context.Context) (bool, error) {
+func machineThere(p *project.Project, backend string, list machineLister) func(ctx context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) {
-		ms, err, cerr := installedMachines(ctx)
+		ms, err, cerr := list(ctx)
 		if slices.ContainsFunc(ms, func(m engine.Machine) bool { return m.Name == p.VM() && takenBy(p, &m) == "" }) {
 			return true, nil
 		}
@@ -690,67 +810,149 @@ func machineThere(p *project.Project, backend string) func(ctx context.Context) 
 	}
 }
 
-// followLogs works like tail -F: it prints the last logsTail lines of each
-// file, then new lines until ctx is done. A missing or recreated file is
-// read from its start; at a rotation the old file's rest comes first. One
-// loop reads all files, so lines of two logs never mix; a partial line
-// waits until its file stays quiet for a poll.
+// logGroup is the logs of one machine to follow.
+type logGroup struct {
+	// name is the machine's, for its name column with several machines;
+	// "" for the builder's logs (an empty column) or one machine.
+	name  string
+	files []logFile
+	// there, if set, tells whether the machine is there (machineThere);
+	// nil: the logs do not end with a machine (the builder's).
+	there func(context.Context) (bool, error)
+}
+
+// moreMachines returns the groups of machines that came since it was last
+// asked, given the names of those followed (live): followMachines adds
+// them. For --all.
+type moreMachines func(ctx context.Context, live []string) []logGroup
+
+// followLogs follows the logs of one machine: followMachines without a
+// name column.
+func followLogs(ctx context.Context, w, stderr io.Writer, files []logFile, there func(context.Context) (bool, error)) error {
+	return followMachines(ctx, w, stderr, []logGroup{{files: files, there: there}}, false, nil)
+}
+
+// followMachines works like tail -F: it prints the last logsTail lines of
+// each file, then new lines until ctx is done. A missing or recreated file
+// is read from its start; at a rotation the old file's rest comes first. One
+// loop reads all files of all groups, so lines of two logs never mix; a
+// partial line waits until its file stays quiet for a poll.
 //
-// there, if set, is asked every logsMachinePoll and when a log vanishes.
-// Once the machine was seen and is gone, followLogs prints what is left and
-// returns nil. Errors from there count as "not seen".
+// columns: several machines, each line after its machine's name column
+// (machineColumn), the machines in their palette colours in the order they
+// came, the column as wide as the longest name so far (a longer one widens
+// it from then on).
+//
+// A group's there, if set, is asked every logsMachinePoll and when one of
+// its logs vanishes. Once the machine was seen and is gone, its logs are
+// printed to their end and left. When no group with a there is left,
+// followMachines returns nil, unless more is set: then it asks more for new
+// machines every logsMachinePoll and goes on until ctx is done. Errors from
+// there count as "not seen".
 //
 // Outputs (logFile.out) are followed concurrently by followOutput, through
 // lockedWriter so lines stay whole.
-func followLogs(ctx context.Context, w, stderr io.Writer, all []logFile, there func(context.Context) (bool, error)) error {
-	var files []logFile
-	var outputs []logFile
-	for _, f := range all {
-		if f.out != nil {
-			outputs = append(outputs, f)
-		} else {
-			files = append(files, f)
-		}
-	}
-	if len(outputs) > 0 {
-		w, stderr = &lockedWriter{w: w}, &lockedWriter{w: stderr}
-		octx, cancel := context.WithCancel(ctx)
-		var wg sync.WaitGroup
-		defer func() { cancel(); wg.Wait() }()
-		for _, f := range outputs {
-			wg.Go(func() { followOutput(octx, w, stderr, f) })
-		}
+func followMachines(ctx context.Context, w, stderr io.Writer, groups []logGroup, columns bool, more moreMachines) error {
+	w, stderr = &lockedWriter{w: w}, &lockedWriter{w: stderr}
+	type group struct {
+		logGroup
+		color  int
+		cancel context.CancelFunc // ends its outputs
+		seen   bool               // its machine was seen
+		ended  bool
 	}
 	type tail struct {
 		logFile
+		g       *group
 		out     *plainWriter
 		off     int64
 		seen    bool        // the file was there at the last look
 		waiting bool        // its "no log yet" was said
 		last    os.FileInfo // the file read at the last look, nil if none
 	}
-	tails := make([]*tail, len(files))
-	for i, f := range files {
-		off, err := tailOffset(f.path, logsTail)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+	var (
+		mu     sync.Mutex // guards width: outputs' labels read it
+		width  int
+		gs     []*group
+		tails  []*tail
+		colors int
+		wg     sync.WaitGroup
+	)
+	defer func() {
+		for _, g := range gs {
+			g.cancel()
 		}
-		tails[i] = &tail{logFile: f, out: &plainWriter{w: w, label: logLabel(f.name)}, off: off, seen: err == nil}
-		if err == nil && f.rotates {
-			// Few lines since the last rotation: start in the rotated part.
-			if lines, more, err := tailLines(f.path, logsTail); err == nil && !more && len(lines) < logsTail {
-				old := bridge.Old(f.path)
-				if o, err := tailOffset(old, logsTail-len(lines)); err == nil {
-					if _, err := copyFrom(tails[i].out, old, o); err != nil {
-						return err
+		wg.Wait()
+	}()
+	for _, g := range groups {
+		width = max(width, len(g.name))
+	}
+	// column is g's name column ("" without columns).
+	column := func(g *group) string {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case !columns:
+			return ""
+		case g.name == "":
+			return strings.Repeat(" ", width+1)
+		}
+		return machineColumn(g.name, g.color, width)
+	}
+	label := func(g *group, name string) string { return column(g) + logLabel(name) }
+	add := func(lg logGroup) (*group, error) {
+		g := &group{logGroup: lg}
+		if lg.name != "" {
+			g.color = colors
+			colors++
+		}
+		gctx, cancel := context.WithCancel(ctx)
+		g.cancel = cancel
+		gs = append(gs, g)
+		mu.Lock()
+		wider := len(lg.name) > width
+		width = max(width, len(lg.name))
+		mu.Unlock()
+		if wider {
+			for _, t := range tails {
+				t.out.label = label(t.g, t.name)
+			}
+		}
+		for _, f := range lg.files {
+			if f.out != nil {
+				pw := &plainWriter{w: w, labelf: func() string { return label(g, f.name) }}
+				wg.Go(func() { followOutput(gctx, stderr, f, pw) })
+				continue
+			}
+			off, err := tailOffset(f.path, logsTail)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return g, err
+			}
+			t := &tail{logFile: f, g: g, out: &plainWriter{w: w, label: label(g, f.name)}, off: off, seen: err == nil}
+			tails = append(tails, t)
+			if err == nil && f.rotates {
+				// Few lines since the last rotation: start in the rotated part.
+				if lines, more, err := tailLines(f.path, logsTail); err == nil && !more && len(lines) < logsTail {
+					old := bridge.Old(f.path)
+					if o, err := tailOffset(old, logsTail-len(lines)); err == nil {
+						if _, err := copyFrom(t.out, old, o); err != nil {
+							return g, err
+						}
+						t.out.Flush()
 					}
-					tails[i].out.Flush()
 				}
 			}
 		}
+		return g, nil
 	}
-	// read reports whether a file that was there went away.
-	read := func() (vanished bool, err error) {
+	for _, lg := range groups {
+		if _, err := add(lg); err != nil {
+			return err
+		}
+	}
+	// read reports the groups of which a file that was there went away.
+	read := func() (vanished map[*group]bool, err error) {
+		vanished = map[*group]bool{}
 		for _, t := range tails {
 			fi, err := os.Stat(t.path)
 			grew := false
@@ -778,7 +980,7 @@ func followLogs(ctx context.Context, w, stderr io.Writer, all []logFile, there f
 			}
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
-				vanished = vanished || t.seen
+				vanished[t.g] = vanished[t.g] || t.seen
 				t.seen = false
 				t.off = 0
 			case err != nil:
@@ -809,37 +1011,84 @@ func followLogs(ctx context.Context, w, stderr io.Writer, all []logFile, there f
 			t.out.Flush()
 		}
 	}
-	machine := false // the machine was seen
+	// ending counts the groups that end with their machine.
+	ending := 0
 	var asked time.Time
-	if there != nil {
-		machine, _ = there(ctx)
-		asked = time.Now()
+	for _, g := range gs {
+		if g.there != nil {
+			ending++
+			g.seen, _ = g.there(ctx)
+			asked = time.Now()
+		}
+	}
+	if more != nil && len(gs) == 0 {
+		fmt.Fprintln(stderr, ui.Dim("no machines yet, waiting for one"))
 	}
 	for {
 		vanished, err := read()
 		if err != nil {
 			return err
 		}
-		if there != nil && (vanished || time.Since(asked) >= logsMachinePoll) {
-			ok, err := there(ctx)
+		poll := time.Since(asked) >= logsMachinePoll
+		for _, g := range slices.Clone(gs) {
+			if g.there == nil || g.ended || !poll && !vanished[g] {
+				continue
+			}
+			ok, err := g.there(ctx)
 			asked = time.Now()
 			switch {
 			case err != nil || ctx.Err() != nil:
 				// No answer: the machine may still be there.
 			case ok:
-				machine = true
-			case machine:
+				g.seen = true
+			case g.seen:
+				// What it wrote up to its end, then its logs are left.
 				if _, err := read(); err != nil {
 					return err
 				}
-				flush()
-				fmt.Fprintln(stderr, ui.Dim("machine removed, stopping"))
-				return nil
+				tails = slices.DeleteFunc(tails, func(t *tail) bool {
+					if t.g == g {
+						t.out.Flush()
+					}
+					return t.g == g
+				})
+				g.cancel()
+				g.ended = true
+				ending--
+				msg := "machine removed"
+				if ending == 0 && more == nil {
+					msg += ", stopping"
+				}
+				fmt.Fprintln(stderr, column(g)+ui.Dim(msg))
+				if ending == 0 && more == nil {
+					flush()
+					return nil
+				}
 			}
+		}
+		if more != nil && poll {
+			var live []string
+			for _, g := range gs {
+				if g.name != "" && !g.ended {
+					live = append(live, g.name)
+				}
+			}
+			for _, lg := range more(ctx, live) {
+				g, err := add(lg)
+				if err != nil {
+					return err
+				}
+				if g.there != nil {
+					ending++
+					g.seen = true
+				}
+				fmt.Fprintln(stderr, column(g)+ui.Dim("machine added"))
+			}
+			asked = time.Now()
 		}
 		for _, t := range tails {
 			if !t.seen && !t.waiting {
-				fmt.Fprintln(stderr, logLabel(t.name)+ui.Dim("no log yet, waiting for it"))
+				fmt.Fprintln(stderr, t.out.label+ui.Dim("no log yet, waiting for it"))
 				t.waiting = true
 			}
 		}
@@ -852,12 +1101,12 @@ func followLogs(ctx context.Context, w, stderr io.Writer, all []logFile, there f
 	}
 }
 
-// followOutput follows f's output like followLogs a file. When the machine
-// stops or is missing, it retries every logsMachinePoll from the last line's
-// time (stampWriter), so a restarted machine's boot shows. Each reason for
-// no output goes to stderr once.
-func followOutput(ctx context.Context, w, stderr io.Writer, f logFile) {
-	pw := &plainWriter{w: w, label: logLabel(f.name)}
+// followOutput follows f's output like followMachines a file, through pw
+// (its label before each line). When the machine stops or is missing, it
+// retries every logsMachinePoll from the last line's time (stampWriter), so
+// a restarted machine's boot shows. Each reason for no output goes to
+// stderr once.
+func followOutput(ctx context.Context, stderr io.Writer, f logFile, pw *plainWriter) {
 	sw := &stampWriter{w: pw}
 	o := engine.OutputOptions{Tail: logsTail, Follow: true, Timestamps: true}
 	said := ""
@@ -876,7 +1125,7 @@ func followOutput(ctx context.Context, w, stderr io.Writer, f logFile) {
 			why = err.Error() + ", trying again"
 		}
 		if why != "" && why != said {
-			fmt.Fprintln(stderr, logLabel(f.name)+ui.Dim(why))
+			fmt.Fprintln(stderr, pw.lineLabel()+ui.Dim(why))
 		}
 		said = why
 		o = engine.OutputOptions{Follow: true, Timestamps: true, Since: sw.last}
@@ -1006,7 +1255,7 @@ func copyFrom(w io.Writer, path string, off int64) (int64, error) {
 // logsCommand is the command that shows p's log source in full; it names the
 // project unless it is the current directory's.
 func logsCommand(p *project.Project, source string) string {
-	c := "vmchamp logs --" + source
+	c := "vmchamp logs --" + optionOf(source)
 	if !slices.ContainsFunc(logSources, func(s logSource) bool { return s.name == source && s.builder }) && otherProject(p) != "" {
 		c += projectOpt(p)
 	}
@@ -1025,7 +1274,8 @@ const lineMax = 4 << 10
 // ends a line too (progress bars); "\r\n" and "\r\r\n" count as one end.
 type plainWriter struct {
 	w      io.Writer
-	label  string // goes before each line
+	label  string        // goes before each line
+	labelf func() string // if set, the label instead: it may change
 	buf    []byte
 	lastCR bool // the last line ended in "\r": a "\r" or "\n" right after ends no line
 }
@@ -1047,7 +1297,7 @@ func (p *plainWriter) Write(b []byte) (int, error) {
 			continue
 		}
 		p.lastCR = end == '\r'
-		if _, err := fmt.Fprintln(p.w, p.label+ui.Plain(string(line))); err != nil {
+		if _, err := fmt.Fprintln(p.w, p.lineLabel()+ui.Plain(string(line))); err != nil {
 			return len(b), err
 		}
 	}
@@ -1055,7 +1305,14 @@ func (p *plainWriter) Write(b []byte) (int, error) {
 
 func (p *plainWriter) Flush() {
 	if len(p.buf) > 0 {
-		fmt.Fprintln(p.w, p.label+ui.Plain(string(p.buf)))
+		fmt.Fprintln(p.w, p.lineLabel()+ui.Plain(string(p.buf)))
 		p.buf = nil
 	}
+}
+
+func (p *plainWriter) lineLabel() string {
+	if p.labelf != nil {
+		return p.labelf()
+	}
+	return p.label
 }
