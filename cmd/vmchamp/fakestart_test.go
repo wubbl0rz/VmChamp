@@ -5,6 +5,7 @@ package main
 // self upgrade print without a live run.
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -24,7 +25,6 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/check"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
-	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -357,8 +357,10 @@ func TestStopSays(t *testing.T) {
 	wantSaid(t, "stopped already", out, e.p.Name+" is exited already")
 }
 
-// network MODE switches a running machine at once; status shows a timed
-// switch and the mode it returns to.
+// setup network=MODE switches a running machine at once;
+// network=all-until-stop switches netd alone (the setting and the record
+// stay), status shows it and the mode the next start has; network=MODE of
+// its own ends it.
 func TestNetworkAndStatusSay(t *testing.T) {
 	e := fakeProject(t)
 	defer func(f func(context.Context, *engine.Machine, string) error) { netdSwitch = f }(netdSwitch)
@@ -368,17 +370,39 @@ func TestNetworkAndStatusSay(t *testing.T) {
 		e.vm.set(m.Name, func(vm *engine.Machine) { vm.Labels = maps.Clone(m.Labels) })
 		return nil
 	}
-	out := e.run(t, network, engine.NetInternet, "-m", e.p.Dir)
+	out := e.run(t, setup, "-m", e.p.Dir, "network=internet")
 	wantSaid(t, "network internet", out, e.p.Name+"  network all → internet, applied now")
+
+	netdNow := ""
+	defer func(f func(context.Context, *engine.Machine) (string, bool)) { netdState = f }(netdState)
+	netdState = func(_ context.Context, m *engine.Machine) (string, bool) {
+		return cmp.Or(netdNow, m.Labels[engine.SettingLabel("network")]), true
+	}
+	defer func(f func(context.Context, *engine.Machine, string) error) { netdUntilStop = f }(netdUntilStop)
+	netdUntilStop = func(_ context.Context, m *engine.Machine, to string) error {
+		netdNow = to
+		return nil
+	}
+	out = e.run(t, setup, "-m", e.p.Dir, "network=all-until-stop")
+	wantSaid(t, "until stop", out, e.p.Name+"  network internet → all until stop, then internet again")
+	if netdNow != engine.NetAll {
+		t.Errorf("netd has %q", netdNow)
+	}
+	if s, _ := settings.Load(e.conf); s == nil || s.Network != engine.NetInternet {
+		t.Errorf("the setting changed: %+v", s)
+	}
 
 	defer func(s []func(*check.Env) check.Section) { statusSections = s }(statusSections)
 	statusSections = nil
-	defer func(f func(context.Context, *engine.Machine) (netd.ModeState, bool)) { netdState = f }(netdState)
-	netdState = func(context.Context, *engine.Machine) (netd.ModeState, bool) {
-		return netd.ModeState{Mode: engine.NetAll, Until: time.Now().Add(10 * time.Minute), After: engine.NetInternet}, true
-	}
 	out = e.run(t, status, "-m", e.p.Dir)
-	wantSaid(t, "status", out, "· vmchamp network -m "+shellWord(e.p.Dir)+" internet ends it")
+	wantSaid(t, "status", out, "all (until stop, then internet)")
+	wantSaid(t, "status", out, "· vmchamp setup -m "+shellWord(e.p.Dir)+" network=internet ends it")
+
+	out = e.run(t, setup, "-m", e.p.Dir, "network=internet")
+	wantSaid(t, "ended", out, e.p.Name+"  network all → internet now, the switch until stop ended")
+	if netdNow != engine.NetInternet {
+		t.Errorf("netd has %q after the end", netdNow)
+	}
 }
 
 // The bridge restarts a container's dead netd and says so.

@@ -101,10 +101,10 @@ type statusReport struct {
 	engineDown bool
 	running    bool
 
-	git, usage, timed *pending[string]
-	host              *pending[[]check.Section]
-	netRes            *pending[netReport]
-	netTitle          string // "rules" or "isolation"
+	git, usage, untilStop *pending[string]
+	host                  *pending[[]check.Section]
+	netRes                *pending[netReport]
+	netTitle              string // "rules" or "isolation"
 
 	ref   string
 	why   []string
@@ -161,10 +161,10 @@ func (r *statusReport) goChecks() {
 	r.host = goAt(hostTimeout, func() []check.Section { return runSections(e, statusSections, hostTimeout) })
 	if r.running {
 		r.usage = goAt(usageTimeout, func() string { return usageText(ctx, m) })
-		r.timed = goAt(quickTimeout, func() string {
-			// A timed switch (vmchamp network --for), as netd reports it.
-			if st, ok := netdState(ctx, m); ok && st.Timed() {
-				return timedText(st, time.Now(), ui.Color()) + " " + ui.Dim("· vmchamp network"+hereOpt(p)+" "+st.After+" ends it")
+		r.untilStop = goAt(quickTimeout, func() string {
+			// A switch until the machine stops, as netd reports it.
+			if now := untilStopNow(ctx, m); now != "" && r.s != nil {
+				return untilStopText(now, r.s.Network, ui.Color()) + " " + ui.Dim("· "+setupCommand(p)+" network="+r.s.Network+" ends it")
 			}
 			return ""
 		})
@@ -298,12 +298,13 @@ func (r *statusReport) facts(out io.Writer) {
 			}
 			kv("machine", what)
 		}
-		kv("network", r.setting("network"))
-	}
-	if r.timed != nil {
-		if line, _ := r.timed.wait(); line != "" {
-			kv("timed", line)
+		network := r.setting("network")
+		if r.untilStop != nil {
+			if line, _ := r.untilStop.wait(); line != "" {
+				network = line
+			}
 		}
+		kv("network", network)
 	}
 	if r.netRes != nil {
 		res, ok := r.netRes.wait()

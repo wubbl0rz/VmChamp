@@ -1,14 +1,14 @@
 package main
 
-// vmchamp network shows or changes the machine's network mode without
-// questions. With --for the setting stays: netd switches back by itself at
-// the deadline (netd.SwitchModeUntil), even if no vmchamp runs; a stop or
-// start ends it early. The machine's record carries the end time, so its
-// prompt and vmchamp-info need no update when it expires.
+// The network mode changes only by vmchamp setup (network=MODE, the form's
+// row): saved, and a running machine switches live where it can
+// (networkSet). network=internet-until-stop and all-until-stop switch a
+// running machine's netd alone (networkUntilStop): the setting and the
+// machine's record keep their mode, so its next start has that one again.
 
 import (
+	"cmp"
 	"context"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
-	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
@@ -32,65 +31,8 @@ var networkModeDescs = map[string]string{
 	engine.NetInternet: "the internet, not the LAN or the host",
 }
 
-const (
-	minNetworkFor = time.Minute
-	maxNetworkFor = 24 * time.Hour
-)
-
-var networkForValues = []string{"5m", "10m", "30m", "1h"}
-
-func networkFlags() (*flag.FlagSet, *string, *string) {
-	fl := newFlags("network")
-	dur := fl.String("for", "", "switch for `DURATION` only (1m to 24h), then back")
-	return fl, dur, machineFlag(fl)
-}
-
-func network(ctx context.Context, args []string) error {
-	fl, durArg, machine := networkFlags()
-	pos := parseInterspersed(fl, args)
-	mode := ""
-	if len(pos) > 0 && slices.Contains(networkModes, pos[0]) {
-		mode, pos = pos[0], pos[1:]
-	}
-	if len(pos) > 0 {
-		words := "network"
-		if mode != "" {
-			words += " " + mode
-		}
-		oldMachineArg(ctx, words, pos[0], pos[1:])
-		commandError("network", "unexpected arguments %q (the mode is one of all, internet, filtered or closed)", pos)
-	}
-	var dur time.Duration
-	if *durArg != "" {
-		if mode == "" {
-			commandError("network", "--for needs a mode, as in vmchamp network internet --for 10m")
-		}
-		var err error
-		if dur, err = parseNetworkFor(*durArg); err != nil {
-			commandError("network", "%v", err)
-		}
-	}
-	p, err := target(ctx, *machine)
-	if err != nil {
-		return err
-	}
-	if mode != "" && dur == 0 {
-		return switchNetwork(ctx, termOut(), p, mode)
-	}
-	engine.SetLockOwner("network " + p.Name)
-	s, m, err := networkOf(ctx, p)
-	if err != nil {
-		return err
-	}
-	if mode == "" {
-		networkReport(ctx, os.Stdout, p, s, m)
-		return nil
-	}
-	return networkFor(ctx, p, s, m, mode, dur)
-}
-
 // netOut is where a network switch reports; quiet drops the spinner and
-// phases for the filter view, which draws its own.
+// phases (tests).
 type netOut struct {
 	w     io.Writer
 	quiet bool
@@ -107,9 +49,9 @@ func (o netOut) task(name string) *ui.Task {
 	return ui.NewTask(name, time.Now())
 }
 
-// switchNetwork is vmchamp network MODE; the filter view uses it too.
+// switchNetwork is vmchamp setup network=MODE.
 func switchNetwork(ctx context.Context, o netOut, p *project.Project, mode string) error {
-	engine.SetLockOwner("network " + p.Name)
+	engine.SetLockOwner("setup " + p.Name)
 	s, m, err := networkOf(ctx, p)
 	if err != nil {
 		return err
@@ -137,18 +79,6 @@ func networkOf(ctx context.Context, p *project.Project) (*settings.Settings, *en
 	return s, m, nil
 }
 
-// networkReport is vmchamp network without a mode.
-func networkReport(ctx context.Context, w io.Writer, p *project.Project, s *settings.Settings, m *engine.Machine) {
-	fmt.Fprintln(w, ui.Bold(p.Name)+"  "+networkNowText(ctx, s, m, time.Now()))
-	if m == nil || !m.Running() {
-		what := "no machine yet"
-		if m != nil {
-			what = "the machine does not run"
-		}
-		ui.Problem(ui.Problems(w), ui.KindHint, what, startCommand(p)+" · starts it in this network")
-	}
-}
-
 func startCommand(p *project.Project) string {
 	switch {
 	case p.Dir == "":
@@ -173,62 +103,26 @@ func setupCommand(p *project.Project) string {
 	return "vmchamp setup"
 }
 
-func parseNetworkFor(s string) (time.Duration, error) {
-	d, err := time.ParseDuration(s)
-	switch {
-	case err != nil:
-		return 0, fmt.Errorf("--for %s: not a duration; as 10m, 1h or 1h30m", s)
-	case d < minNetworkFor:
-		return 0, fmt.Errorf("--for %s: at least %s", s, "1m")
-	case d > maxNetworkFor:
-		return 0, fmt.Errorf("--for %s: at most %s", s, "24h")
+// untilStopNow is the mode running m's netd has in force when that is not
+// m's own (a switch until it stops); "" otherwise.
+func untilStopNow(ctx context.Context, m *engine.Machine) string {
+	if m == nil || !m.Running() {
+		return ""
 	}
-	return d, nil
+	if now, ok := netdState(ctx, m); ok && now != m.Labels[engine.SettingLabel("network")] {
+		return now
+	}
+	return ""
 }
 
-// networkNowText is the mode in force: netd's for a running machine, else
-// the setting.
-func networkNowText(ctx context.Context, s *settings.Settings, m *engine.Machine, now time.Time) string {
-	color := ui.Color()
-	switch {
-	case m == nil:
-		return ui.Mode(s.Network, color) + ui.Aside("no machine yet")
-	case !m.Running():
-		return ui.Mode(s.Network, color) + ui.Aside("the machine does not run")
-	}
-	own := m.Labels[engine.SettingLabel("network")]
-	st, ok := netdState(ctx, m)
-	if !ok {
-		st = netd.ModeState{Mode: own}
-	}
-	text := timedText(st, now, color)
-	if !st.Timed() && st.Mode != s.Network {
-		text += ui.Aside("the setting is " + s.Network + ", applies at the next start")
-	}
-	return text
-}
-
-// timedText: "filtered", or "internet until 14:32 (7 min left), then filtered".
-func timedText(st netd.ModeState, now time.Time, color bool) string {
-	mode := ui.Mode(st.Mode, color)
-	if !st.Timed() {
-		return mode
-	}
-	return fmt.Sprintf("%s until %s (%s left), then %s", mode, st.Until.Local().Format("15:04"), leftText(st.Until.Sub(now)), ui.Mode(st.After, color))
-}
-
-// leftText rounds up to whole minutes, at least 1: "7 min", "1h 05 min".
-func leftText(d time.Duration) string {
-	mins := max(1, int((d+time.Minute-1)/time.Minute))
-	if mins < 60 {
-		return fmt.Sprintf("%d min", mins)
-	}
-	return fmt.Sprintf("%dh %02d min", mins/60, mins%60)
+// untilStopText: "internet (until stop, then filtered)".
+func untilStopText(now, after string, color bool) string {
+	return ui.Mode(now, color) + " (until stop, then " + ui.Mode(after, color) + ")"
 }
 
 // networkSet saves mode as p's setting and switches a running machine live
-// where it can, ending any timed switch; otherwise it applies at the next
-// start.
+// where it can, ending a switch until stop; otherwise it applies at the
+// next start.
 func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.Settings, m *engine.Machine, mode string) error {
 	if err := backendHas(s, mode); err != nil {
 		return err
@@ -265,17 +159,18 @@ func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.S
 		_, err := setupNetworkNow(ctx, o, p, s)
 		return err
 	}
-	if st, ok := netdState(ctx, m); ok && st.Timed() {
+	if untilStopNow(ctx, m) != "" {
 		return liveChange(ctx, o, p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
-			if st, ok := netdState(ctx, m); !ok || !st.Timed() {
+			now := untilStopNow(ctx, m)
+			if now == "" {
 				return false, nil // ended meanwhile
 			}
-			task.Phase("ending the timed network %s", st.Mode)
-			if err := engine.EndTimedNetwork(ctx, m); err != nil {
+			task.Phase("ending the network %s until stop", now)
+			if err := netdUntilStop(ctx, m, mode); err != nil {
 				return false, err
 			}
 			task.Print(func(w io.Writer) {
-				fmt.Fprintln(w, networkEndedText(p.Name, st.Mode, mode))
+				fmt.Fprintln(w, untilStopEndedText(p.Name, now, mode))
 			})
 			return true, nil
 		})
@@ -288,38 +183,53 @@ func networkSet(ctx context.Context, o netOut, p *project.Project, s *settings.S
 	return nil
 }
 
-// networkFor switches the running machine to mode for dur; the setting stays.
-func networkFor(ctx context.Context, p *project.Project, s *settings.Settings, m *engine.Machine, mode string, dur time.Duration) error {
-	if mode == engine.NetClosed {
-		return fmt.Errorf("--for: network closed has no network card or netd, a running machine cannot switch to it; %s saves it, then %s", setupCommand(p), restartCmd(hereOpt(p)))
+// networkUntilStop is vmchamp setup network=MODE-until-stop: p's running
+// machine switches to mode in netd only, until it stops; the setting stays,
+// so the next start has it again. The machine's own mode ends such a switch.
+func networkUntilStop(ctx context.Context, o netOut, p *project.Project, mode string) error {
+	engine.SetLockOwner("setup " + p.Name)
+	s, m, err := networkOf(ctx, p)
+	if err != nil {
+		return err
 	}
+	return untilStopSet(ctx, o, p, s, m, mode)
+}
+
+func untilStopSet(ctx context.Context, o netOut, p *project.Project, s *settings.Settings, m *engine.Machine, mode string) error {
 	if err := backendHas(s, mode); err != nil {
 		return err
 	}
 	if m == nil || !m.Running() {
-		return fmt.Errorf("%s does not run: --for switches a running machine for a while (vmchamp start%s first); without --for, vmchamp network%s %s saves it for the next start", p.Name, hereOpt(p), hereOpt(p), mode)
+		return fmt.Errorf("%s does not run: network=%s-until-stop switches a running machine until it stops (%s first); network=%s saves it for every start", p.Name, mode, startCommand(p), mode)
 	}
 	own := m.Labels[engine.SettingLabel("network")]
-	if mode == own {
-		return fmt.Errorf("%s is in network %s already, its own mode (vmchamp network%s %s ends a timed switch at once)", p.Name, own, hereOpt(p), own)
-	}
-	if ok, why := engine.LiveNetwork(m, mode); !ok {
-		hint := ""
-		if mode == engine.NetClosed || own == engine.NetClosed {
-			hint = "; into or out of closed only " + setupCommand(p) + " and a new start"
+	now := cmp.Or(untilStopNow(ctx, m), own)
+	if now == mode {
+		what := "until stop already"
+		if mode == own {
+			what = "already, its setting"
 		}
-		return fmt.Errorf("%s runs in network %s: it cannot switch to %s for a while (%s)%s", p.Name, own, mode, why, hint)
+		fmt.Fprintf(o.w, "%s  network %s %s\n", ui.Bold(p.Name), ui.Mode(mode, ui.Color()), what)
+		return nil
 	}
-	return liveChange(ctx, termOut(), p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
+	if mode != own {
+		if ok, why := engine.LiveNetwork(m, mode); !ok {
+			return fmt.Errorf("%s runs in network %s: it cannot switch to %s (%s); %s saves it for the next start", p.Name, own, mode, why, setupCommand(p)+" network="+mode)
+		}
+	}
+	return liveChange(ctx, o, p, s, func(task *ui.Task, m *engine.Machine) (bool, error) {
 		own := m.Labels[engine.SettingLabel("network")]
-		// Whole seconds, as the machine's record stores them.
-		until := time.Now().Add(dur).Truncate(time.Second)
-		task.Phase("switching the network to %s until %s", mode, until.Format("15:04"))
-		if err := engine.SwitchNetworkUntil(ctx, m, mode, until); err != nil {
+		now := cmp.Or(untilStopNow(ctx, m), own)
+		task.Phase("switching the network to %s until the machine stops", mode)
+		if err := netdUntilStop(ctx, m, mode); err != nil {
 			return false, err
 		}
 		task.Print(func(w io.Writer) {
-			fmt.Fprintln(w, networkForText(p.Name, own, mode, until, dur))
+			if mode == own {
+				fmt.Fprintln(w, untilStopEndedText(p.Name, now, mode))
+				return
+			}
+			fmt.Fprintln(w, untilStopSetText(p.Name, now, mode, s.Network))
 		})
 		return true, nil
 	})
@@ -334,23 +244,12 @@ func networkSavedText(name, from, mode, start string) string {
 	return line + ui.Aside("next start: ") + ui.Cyan(start)
 }
 
-func networkForText(name, own, mode string, until time.Time, dur time.Duration) string {
-	return fmt.Sprintf("%s  network %s until %s (%s), then %s again by itself", ui.Bold(name), mode, until.Format("15:04"), durText(dur), own)
+func untilStopSetText(name, from, mode, after string) string {
+	return fmt.Sprintf("%s  network %s → %s until stop, then %s again", ui.Bold(name), from, mode, after)
 }
 
-func networkEndedText(name, from, mode string) string {
-	return fmt.Sprintf("%s  network %s → %s now, the timed switch ended early", ui.Bold(name), from, mode)
-}
-
-// durText is short: "10m", "1h30m".
-func durText(d time.Duration) string {
-	s := d.Round(time.Second).String()
-	for _, z := range []string{"m0s", "h0m"} {
-		if len(s) > len(z) && s[len(s)-len(z):] == z {
-			s = s[:len(s)-len(z)+1]
-		}
-	}
-	return s
+func untilStopEndedText(name, from, mode string) string {
+	return fmt.Sprintf("%s  network %s → %s now, the switch until stop ended", ui.Bold(name), from, mode)
 }
 
 // backendHas checks the backend offers mode (a vm without vsock has no closed).
@@ -373,14 +272,56 @@ func saveSettings(p *project.Project, s *settings.Settings) error {
 	return s.Save(path, settingsWhere(p))
 }
 
-// withTimed sets mc to the timed switch st, with the host alias if either
-// mode reaches the host.
-func withTimed(mc plan.Machine, m *engine.Machine, st netd.ModeState) plan.Machine {
-	mc.Network, mc.NetworkUntil, mc.NetworkAfter = st.Mode, st.Until.Unix(), st.After
+// withUntilStop sets mc to the mode now in force until the machine stops
+// and the mode after (its next start's), with the host alias if now
+// reaches the host.
+func withUntilStop(mc plan.Machine, m *engine.Machine, now, after string) plan.Machine {
+	mc.Network, mc.NetworkAfter = now, after
 	mc.HostAlias = ""
-	viaAlias := func(mode string) bool { return mode == engine.NetAll || mode == engine.NetFiltered }
-	if (viaAlias(st.Mode) || viaAlias(st.After)) && m.Net.Valid() {
+	if (now == engine.NetAll || now == engine.NetFiltered) && m.Net.Valid() {
 		mc.HostAlias = m.Net.HostAlias().String()
 	}
 	return mc
+}
+
+// --- kept until the timed rules (filter add --for) are gone ---
+
+const (
+	minNetworkFor = time.Minute
+	maxNetworkFor = 24 * time.Hour
+)
+
+var networkForValues = []string{"5m", "10m", "30m", "1h"}
+
+func parseNetworkFor(s string) (time.Duration, error) {
+	d, err := time.ParseDuration(s)
+	switch {
+	case err != nil:
+		return 0, fmt.Errorf("--for %s: not a duration; as 10m, 1h or 1h30m", s)
+	case d < minNetworkFor:
+		return 0, fmt.Errorf("--for %s: at least %s", s, "1m")
+	case d > maxNetworkFor:
+		return 0, fmt.Errorf("--for %s: at most %s", s, "24h")
+	}
+	return d, nil
+}
+
+// leftText rounds up to whole minutes, at least 1: "7 min", "1h 05 min".
+func leftText(d time.Duration) string {
+	mins := max(1, int((d+time.Minute-1)/time.Minute))
+	if mins < 60 {
+		return fmt.Sprintf("%d min", mins)
+	}
+	return fmt.Sprintf("%dh %02d min", mins/60, mins%60)
+}
+
+// durText is short: "10m", "1h30m".
+func durText(d time.Duration) string {
+	s := d.Round(time.Second).String()
+	for _, z := range []string{"m0s", "h0m"} {
+		if len(s) > len(z) && s[len(s)-len(z):] == z {
+			s = s[:len(s)-len(z)+1]
+		}
+	}
+	return s
 }

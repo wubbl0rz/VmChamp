@@ -72,7 +72,7 @@ func (n *Net) SetMode(name string, p Policy, hostAlias bool) {
 }
 
 // switchMode is the control socket's "mode NAME": Config.Modes's policy
-// of NAME put in force. It ends a timed switch (SwitchModeUntil).
+// of NAME put in force.
 func (n *Net) switchMode(name string) error {
 	if n.cfg.Modes == nil {
 		return errors.New("this netd does not switch modes")
@@ -81,120 +81,23 @@ func (n *Net) switchMode(name string) error {
 	if err != nil {
 		return err
 	}
-	n.tmu.Lock()
-	defer n.tmu.Unlock()
-	n.stopTimed()
+	n.smu.Lock()
+	defer n.smu.Unlock()
 	n.SetMode(name, p, hostAlias)
 	return nil
 }
 
-// ModeState is the network mode in force, and of a timed switch
-// (SwitchModeUntil) when it ends and the mode after it: what the control
-// socket's "mode" answers, its String.
-type ModeState struct {
-	Mode  string
-	Until time.Time // zero: not timed
-	After string    // the mode at Until
-}
-
-// Timed tells whether s is a timed switch.
-func (s ModeState) Timed() bool { return !s.Until.IsZero() }
-
-// String is s as the control socket says it: "internet", or "internet
-// until 1764855120 then filtered" (Until in Unix seconds).
-func (s ModeState) String() string {
-	if !s.Timed() {
-		return s.Mode
-	}
-	return fmt.Sprintf("%s until %d then %s", s.Mode, s.Until.Unix(), s.After)
-}
-
-// ParseModeState parses ModeState's String.
-func ParseModeState(line string) (ModeState, error) {
-	f := strings.Fields(line)
-	switch {
-	case len(f) == 1:
-		return ModeState{Mode: f[0]}, nil
-	case len(f) == 5 && f[1] == "until" && f[3] == "then":
-		u, err := strconv.ParseInt(f[2], 10, 64)
-		if err != nil || u <= 0 {
-			return ModeState{}, fmt.Errorf("mode %q: until wants Unix seconds", line)
-		}
-		return ModeState{Mode: f[0], Until: time.Unix(u, 0), After: f[4]}, nil
-	}
-	return ModeState{}, fmt.Errorf("mode %q: want NAME or NAME until UNIXTIME then NAME", line)
-}
-
-// State is the network mode in force, with the timed switch if one is.
-func (n *Net) State() ModeState {
-	n.tmu.Lock()
-	defer n.tmu.Unlock()
-	s := ModeState{Mode: n.Mode()}
-	if t := n.timed; t != nil {
-		s.Until, s.After = t.until, t.after
-	}
-	return s
-}
-
-// timedSwitch is a mode in force until a time, then after.
-type timedSwitch struct {
-	until time.Time // wall clock: no monotonic reading
-	after string
-	stop  chan struct{}
-}
-
-// wallCheck is how often a timed switch looks at the wall clock while
-// it waits: a suspended host's monotonic clock stands still.
-var wallCheck = 10 * time.Second
-
-// SwitchModeUntil puts the network mode name in force until until, then
-// after by itself (both by Config.Modes), as SetMode does: the control
-// socket's "mode NAME until UNIXTIME then AFTER". Another switch before
-// then ends it, as Close does (a new netd starts in its mode of start).
-func (n *Net) SwitchModeUntil(name string, until time.Time, after string) error {
-	if n.cfg.Modes == nil {
-		return errors.New("this netd does not switch modes")
-	}
-	until = until.Round(0)
-	if !until.After(time.Now()) {
-		return fmt.Errorf("the end of the switch to %s, %s, is past", name, until.Format(time.RFC3339))
-	}
-	if name == after {
-		return fmt.Errorf("a timed switch to %s goes back to %s: the same", name, after)
-	}
-	if _, _, err := n.cfg.Modes(after); err != nil {
-		return err
-	}
-	p, hostAlias, err := n.cfg.Modes(name)
-	if err != nil {
-		return err
-	}
-	n.tmu.Lock()
-	defer n.tmu.Unlock()
-	n.stopTimed()
-	n.SetMode(name, p, hostAlias)
-	t := &timedSwitch{until: until, after: after, stop: make(chan struct{})}
-	n.timed = t
-	n.cfg.Log(fmt.Sprintf("network mode %s until %s, then %s", name, until.Format(time.RFC3339), after))
-	go n.expire(t)
-	return nil
-}
-
-// denyAll refuses every destination.
-type denyAll struct{}
-
-func (denyAll) VetAddr(netip.AddrPort, string) error { return egress.Denied("no network") }
-
-// QueryMode asks the netd of the control socket ctl for its ModeState.
-func QueryMode(ctx context.Context, ctl string) (ModeState, error) {
+// QueryMode asks the netd of the control socket ctl for the network mode
+// in force.
+func QueryMode(ctx context.Context, ctl string) (string, error) {
 	lines, err := Control(ctx, ctl, "mode")
 	if err != nil {
-		return ModeState{}, err
+		return "", err
 	}
-	if len(lines) != 1 {
-		return ModeState{}, fmt.Errorf("netd: mode answered %q", lines)
+	if len(lines) != 1 || lines[0] == "" || strings.ContainsAny(lines[0], " \t") {
+		return "", fmt.Errorf("netd: mode answered %q", lines)
 	}
-	return ParseModeState(lines[0])
+	return lines[0], nil
 }
 
 // FileLine is the line of the control command files for the file what
@@ -231,47 +134,6 @@ func QueryFiles(ctx context.Context, ctl string) (map[string]time.Time, error) {
 		}
 	}
 	return out, nil
-}
-
-// stopTimed ends the timed switch, if any, without a switch; n.tmu held.
-func (n *Net) stopTimed() {
-	if n.timed != nil {
-		close(n.timed.stop)
-		n.timed = nil
-	}
-}
-
-// expire puts t's mode after in force at t's end, unless it was stopped.
-func (n *Net) expire(t *timedSwitch) {
-	for {
-		// Wall clock against wall clock (until has no monotonic reading).
-		wait := time.Until(t.until)
-		if wait <= 0 {
-			break
-		}
-		tm := time.NewTimer(min(wait, wallCheck))
-		select {
-		case <-t.stop:
-			tm.Stop()
-			return
-		case <-tm.C:
-		}
-	}
-	n.tmu.Lock()
-	defer n.tmu.Unlock()
-	if n.timed != t {
-		return
-	}
-	n.timed = nil
-	p, hostAlias, err := n.cfg.Modes(t.after)
-	if err != nil {
-		// Checked at the switch: should not happen. Not open for longer
-		// than asked: the strictest there is.
-		n.cfg.Log(fmt.Sprintf("the timed network %s ended, but %s: %v; nothing gets out now", n.Mode(), t.after, err))
-		p, hostAlias = denyAll{}, false
-	}
-	n.cfg.Log(fmt.Sprintf("the timed network %s ended", n.Mode()))
-	n.SetMode(t.after, p, hostAlias)
 }
 
 // openFlow is a guest flow to dst by proto ("tcp", "udp") that close

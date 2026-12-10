@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 )
@@ -95,35 +94,36 @@ func SwitchNetwork(ctx context.Context, m *Machine, to string) error {
 	return nil
 }
 
-// NetworkState is the mode m's netd has in force, including a timed switch;
-// ok false if no netd answers.
-func NetworkState(ctx context.Context, m *Machine) (st netd.ModeState, ok bool) {
+// NetworkState is the mode m's netd has in force: m's own (its record)
+// or, until m stops, another (SwitchNetworkUntilStop); ok false if no
+// netd answers.
+func NetworkState(ctx context.Context, m *Machine) (mode string, ok bool) {
 	if !m.Running() || !netdNetwork(m.Labels[SettingLabel("network")]) {
-		return netd.ModeState{}, false
+		return "", false
 	}
 	ctl, err := NetdControl(ctx, m)
 	if err != nil || ctl == "" {
-		return netd.ModeState{}, false
+		return "", false
 	}
 	if _, err := os.Stat(ctl); err != nil {
-		return netd.ModeState{}, false
+		return "", false
 	}
-	st, err = netd.QueryMode(ctx, ctl)
-	return st, err == nil
+	mode, err = netd.QueryMode(ctx, ctl)
+	return mode, err == nil
 }
 
-// SwitchNetworkUntil switches running m to mode to until until, when netd
-// reverts by itself. m's record is unchanged, so a restart ends it too.
-func SwitchNetworkUntil(ctx context.Context, m *Machine, to string, until time.Time) error {
+// SwitchNetworkUntilStop switches running m to mode to in netd only: m's
+// record keeps its own mode, so its next start (and a netd that starts
+// again) has that one. to may be m's own mode: that ends such a switch.
+func SwitchNetworkUntilStop(ctx context.Context, m *Machine, to string) error {
 	own := m.Labels[SettingLabel("network")]
-	if to == own {
-		return fmt.Errorf("%s: network %s is its own mode", m.Name, to)
-	}
-	if ok, why := LiveNetwork(m, to); !ok {
-		if why == "" {
-			why = "it does not run"
+	if to != own {
+		if ok, why := LiveNetwork(m, to); !ok {
+			if why == "" {
+				why = "it does not run"
+			}
+			return fmt.Errorf("%s: network %s cannot be switched to at once: %s", m.Name, to, why)
 		}
-		return fmt.Errorf("%s: network %s cannot be switched to at once: %s", m.Name, to, why)
 	}
 	ctl, err := NetdControl(ctx, m)
 	if err != nil {
@@ -132,23 +132,7 @@ func SwitchNetworkUntil(ctx context.Context, m *Machine, to string, until time.T
 	if ctl == "" {
 		return fmt.Errorf("%s has no netd", m.Name)
 	}
-	st := netd.ModeState{Mode: to, Until: until, After: own}
-	if _, err := netd.Control(ctx, ctl, "mode "+st.String()); err != nil {
-		return fmt.Errorf("%s: netd: %w", m.Name, err)
-	}
-	return nil
-}
-
-// EndTimedNetwork ends m's SwitchNetworkUntil at once.
-func EndTimedNetwork(ctx context.Context, m *Machine) error {
-	ctl, err := NetdControl(ctx, m)
-	if err != nil {
-		return err
-	}
-	if ctl == "" {
-		return fmt.Errorf("%s has no netd", m.Name)
-	}
-	if _, err := netd.Control(ctx, ctl, "mode "+m.Labels[SettingLabel("network")]); err != nil {
+	if _, err := netd.Control(ctx, ctl, "mode "+to); err != nil {
 		return fmt.Errorf("%s: netd: %w", m.Name, err)
 	}
 	return nil

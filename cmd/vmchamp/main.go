@@ -69,7 +69,6 @@ func main() {
 		"rm":         rm,
 		"move":       moveCmd,
 		"filter":     filter,
-		"network":    network,
 		"features":   features,
 		"mounts":     mountsCmd,
 		"completion": completion,

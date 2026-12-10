@@ -32,7 +32,6 @@ var docs = []doc{
 	{"logs", "show the machine's logs on the host"},
 	{"setup", "ask the project settings again"},
 	{"features", "list features; make, edit, remove and test your own"},
-	{"network", "show or change the network mode"},
 	{"filter", "show or change the network rules of mode filtered"},
 	{"mounts", "list or change the host dirs a machine sees, read-only"},
 	{"skill", "print the skill that teaches AI agents to use vmchamp"},

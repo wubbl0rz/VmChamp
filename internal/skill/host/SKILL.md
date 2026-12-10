@@ -78,8 +78,9 @@ sudo or as root: it refuses.
 `unattended status` fields: `name` (its ssh alias is NAME.vmchamp),
 `state` (`none`, `running`, `stopped`; `unknown` with `error` when the
 engine does not answer), `settings` (false: setup never ran),
-`backend` (`vm` or `container`), `distro`, `network`, `network_timed`
-(a switch for a while: `mode`, `until`, `then`), `outdated` (why the
+`backend` (`vm` or `container`), `distro`, `network`,
+`network_until_stop` (a switch until the machine stops: `mode` now,
+`then` at its next start), `outdated` (why the
 next start would replace it; empty: current), `resize`, `newer_base`,
 `ssh` (`aliases`, `user`, `port`, `config`), `paths` (on the host),
 `made_by_newer` (a newer vmchamp made the machine: `fix` says what to
@@ -138,13 +139,13 @@ exact command, and let the user run them.
   does not). The settings are TOML files,
   `~/.config/vmchamp/projects/NAME-xxxxxxxx.toml` (`vmchamp status
   --verbose` names it); change them through setup.
-- `vmchamp network [MODE] [--for DURATION]`: shows the network mode
-  (only reads: you may run it); with MODE (`all`, `internet`,
-  `filtered`, `closed`) changes it without questions; `--for 10m` only
-  for a while (the setting stays, the machine goes back by itself).
-  Between internet, all and filtered a running machine switches at
-  once; to or from closed at its next start. `vmchamp setup
-  network=MODE` does the same.
+- The network mode (`all`, `internet`, `filtered`, `closed`):
+  `vmchamp status` shows it (only reads: you may run it); `vmchamp setup
+  network=MODE` changes it without questions. Between internet, all
+  and filtered a running machine switches at once; to or from closed
+  at its next start. `network=internet-until-stop` (or
+  `all-until-stop`) switches the running machine only until it stops;
+  the setting stays.
 - Features (docker, podman, build, mise, chrome, vmchamp, the user's
   own) come only from the settings: `vmchamp features` lists them (only
   reads), `vmchamp features add docker` and `vmchamp features rm docker`

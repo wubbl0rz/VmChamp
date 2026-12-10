@@ -56,7 +56,11 @@ func setup(ctx context.Context, args []string) error {
 		cur = nil
 	}
 	if mode, ok := onlyNetworkPair(pairs); ok && cur != nil {
-		// Same as vmchamp network MODE: a running machine switches live where it can.
+		if until, ok := settings.ParseUntilStop(mode); ok {
+			// The running machine alone, until it stops; the setting stays.
+			return networkUntilStop(ctx, termOut(), p, until)
+		}
+		// A running machine switches live where it can.
 		return switchNetwork(ctx, termOut(), p, mode)
 	}
 	if cur != nil {
@@ -99,6 +103,9 @@ func setup(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Not saved: applied below, to the running machine alone.
+	untilStop := s.NetworkUntilStop
+	s.NetworkUntilStop = ""
 	if cur != nil && !cur.Clone && s.Clone && p.Dir != "" {
 		// Until now the machine could write .git: what is new there may be its.
 		gitCheck(ctx, os.Stderr, p, true)
@@ -141,10 +148,18 @@ func setup(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		if applied && onlyNetwork(cur, s) {
+		if applied && onlyNetwork(cur, s) && untilStop == "" {
 			if pairs != nil { // the form's save said so already
 				fmt.Printf("%s  settings saved\n", ui.Bold(p.Name))
 			}
+			return nil
+		}
+	}
+	if untilStop != "" {
+		if err := networkUntilStop(ctx, termOut(), p, untilStop); err != nil {
+			return err
+		}
+		if onlyNetwork(cur, s) {
 			return nil
 		}
 	}
@@ -549,6 +564,11 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		p.Name = name
 	} else if ui.Live() {
 		s = settings.Proposal(propose, h)
+		if cur != nil {
+			// A running machine: the form offers the modes until stop.
+			m, err := ownVM(ctx, p, io.Discard)
+			h.Running = err == nil && m != nil && m.Running()
+		}
 		// The buttons follow the rows: a new size may make a restart.
 		var choices []formChoice
 		buttons := func() []ui.Button {

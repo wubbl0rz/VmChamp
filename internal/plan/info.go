@@ -3,7 +3,6 @@ package plan
 import (
 	"encoding/base64"
 	"path"
-	"strconv"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/shq"
@@ -114,9 +113,9 @@ func infoSetup(m Machine) []string {
 		"sudo=" + yesNo(!m.NoSudo),
 		"theme=" + m.Theme,
 	}
-	if m.NetworkUntil != 0 {
-		// A timed switch: network until then, network_after afterwards.
-		kv = append(kv, "network_until="+strconv.FormatInt(m.NetworkUntil, 10), "network_after="+m.NetworkAfter)
+	if m.NetworkAfter != "" {
+		// Network until the machine stops, network_after at its next start.
+		kv = append(kv, "network_after="+m.NetworkAfter)
 	}
 	if m.CanNest {
 		kv = append(kv, "nested="+yesNo(m.Nested))

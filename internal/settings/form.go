@@ -131,21 +131,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 			},
 			Hidden: lacks(s, engine.SizeCPUs, engine.SizeMemory), // a container takes what the host has
 		},
-		{
-			Label: "network", Value: func() string { return s.Network },
-			Values: func() []string { return engine.Caps{}.Networks(true) },
-			Note: func() string {
-				return cmp.Or(engine.ClosedNeeds(s.Backend, h.Vsock), networkNotes[s.Network])
-			},
-			Move: func(d int) {
-				ns := engine.CapsOf(s.Backend).Networks(h.Vsock)
-				s.Network = ns[stop(slices.Index(ns, s.Network), d, len(ns))]
-			},
-			Ends: func() (bool, bool) {
-				ns := engine.CapsOf(s.Backend).Networks(h.Vsock)
-				return at(slices.Index(ns, s.Network), len(ns))
-			},
-		},
+		networkRow(s, h),
 		{
 			Label: "sudo", Value: func() string { return yesNo(!s.NoSudo) },
 			Note:   func() string { return sudoNote(s, h) },
@@ -683,6 +669,67 @@ func yesNoValues() []string { return []string{"yes", "no"} }
 var backendNotes = map[string]string{
 	engine.BackendVM:        "own VM, own kernel",
 	engine.BackendContainer: "shares the host's kernel",
+}
+
+// networkRow is the form's network row: the backend's modes, and while
+// the machine runs (h.Running) internet and all until it stops
+// (Settings.NetworkUntilStop), which keep the saved mode.
+func networkRow(s *Settings, h Host) ui.Row {
+	saved := s.Network
+	// values are the row's choices: modes, then MODE-until-stop.
+	values := func() []string {
+		ns := engine.CapsOf(s.Backend).Networks(h.Vsock)
+		if !h.Running {
+			return ns
+		}
+		for _, v := range untilStopValues(ns) {
+			if mode, _ := ParseUntilStop(v); mode != saved {
+				ns = append(ns, v)
+			}
+		}
+		return ns
+	}
+	cur := func() string {
+		if s.NetworkUntilStop != "" {
+			return s.NetworkUntilStop + UntilStopSuffix
+		}
+		return s.Network
+	}
+	return ui.Row{
+		Label: "network",
+		Value: func() string {
+			if s.NetworkUntilStop != "" {
+				return s.NetworkUntilStop + " (until stop)"
+			}
+			return s.Network
+		},
+		Values: func() []string {
+			vs := engine.Caps{}.Networks(true)
+			if h.Running {
+				vs = append(vs, engine.NetInternet+" (until stop)")
+			}
+			return vs
+		},
+		Note: func() string {
+			if s.NetworkUntilStop != "" {
+				return "the running machine until it stops, then " + saved + " again (saved)"
+			}
+			return cmp.Or(engine.ClosedNeeds(s.Backend, h.Vsock), networkNotes[s.Network])
+		},
+		Move: func(d int) {
+			vs := values()
+			v := vs[stop(slices.Index(vs, cur()), d, len(vs))]
+			if mode, ok := ParseUntilStop(v); ok {
+				s.Network, s.NetworkUntilStop = saved, mode
+				return
+			}
+			s.Network, s.NetworkUntilStop = v, ""
+		},
+		Ends: func() (bool, bool) {
+			vs := values()
+			return at(slices.Index(vs, cur()), len(vs))
+		},
+	}
 }
 
 // networkNotes say beside a network mode what gets out.

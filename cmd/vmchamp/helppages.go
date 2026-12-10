@@ -347,12 +347,14 @@ settings, homes and ssh files. Show what goes and ask first.`,
 		usage: []string{"setup [-m NAME|DIR] [KEY=VALUE...]"},
 		about: `Ask the project settings again, with the saved ones as defaults. With
 KEY=VALUE, set those keys without asking; network= switches a running
-machine at once. The next start applies the rest.`,
+machine at once, network=internet-until-stop only until it stops (the
+setting stays). The next start applies the rest.`,
 		// extra: the keys (setupkv.go)
 		examples: []string{
 			"vmchamp setup",
 			"vmchamp setup cpus=4 memory=8G",
 			"vmchamp setup -m myapp network=filtered features=docker,mise",
+			"vmchamp setup network=internet-until-stop",
 		},
 	},
 	"features": {
@@ -466,23 +468,6 @@ editor closes, report errors and what a change means.`,
 		opts: [][2]string{},
 		examples: []string{
 			"vmchamp self config edit",
-		},
-	},
-	"network": {
-		usage: []string{
-			"network [-m NAME|DIR]",
-			"network [--for DURATION] [-m NAME|DIR] MODE",
-		},
-		about: `Show or change the machine's network mode: all, internet, filtered
-or closed. It never asks, so scripts can use it.`,
-		opts: [][2]string{
-			{"--for DURATION", "switch for DURATION only (1m to 24h), then back"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
-		},
-		examples: []string{
-			"vmchamp network",
-			"vmchamp network filtered",
-			"vmchamp network --for 10m internet",
 		},
 	},
 	"skill": {

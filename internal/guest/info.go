@@ -20,7 +20,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/version"
@@ -53,9 +52,9 @@ const (
 	InfoLinux     = "linux"      // the Linux by its settings name (debian-oldstable): what Requires.Linux names
 	InfoTheme     = "theme"      // vmchamp's config key theme: dark or light; "": auto (ThemeFile, what start found)
 
-	// A timed switch (vmchamp network --for): network is in force until
-	// network_until (Unix seconds), then network_after; "": none.
-	InfoNetworkUntil = "network_until"
+	// A switch until the machine stops (vmchamp setup
+	// network=internet-until-stop): network is in force until then, its
+	// next start has network_after; "": none.
 	InfoNetworkAfter = "network_after"
 )
 
@@ -141,13 +140,11 @@ type Info struct {
 		// Rules: network filtered, only what the project's network
 		// rules allow (edited on the host).
 		Rules bool `json:"rules,omitempty"`
-		// Until: a timed switch (vmchamp network --for): Mode until then
-		// (RFC 3339, local time), then After.
-		Until   string `json:"until,omitempty"`
-		After   string `json:"then,omitempty"`
-		Summary string `json:"summary"`
-
-		until time.Time
+		// UntilStop: Mode only until the machine stops (vmchamp setup
+		// network=internet-until-stop), then After at its next start.
+		UntilStop bool   `json:"until_stop,omitempty"`
+		After     string `json:"then,omitempty"`
+		Summary   string `json:"summary"`
 	} `json:"network"`
 	// Filter: network filtered, the rules as the host has them (no
 	// comments, vmchamp-info filter), Blocked what netd refused lately
@@ -287,10 +284,9 @@ func GatherInfo() (*Info, error) {
 	if mode == "" {
 		mode = cmdline[cmdlineNet]
 	}
-	mode, until, after := timedNetwork(mode, rec[InfoNetworkUntil], rec[InfoNetworkAfter], now())
 	setNetwork(in, mode, rec[InfoHostAlias], defaultGateway(readString("/proc/net/route")))
-	if !until.IsZero() {
-		setTimed(in, until, after)
+	if after := rec[InfoNetworkAfter]; after != "" && after != mode {
+		setUntilStop(in, after)
 	}
 
 	// The mounts Setup recorded (the machine's paths); a machine it
@@ -386,28 +382,16 @@ func availableFeatures(applied map[string]AppliedFeature, m Machine) (avail, own
 	return avail, own
 }
 
-// timedNetwork is the mode in force at now, with the switch's end and the
-// mode after while a timed switch is pending; a bad record means none.
-func timedNetwork(mode, untilRec, afterRec string, now time.Time) (string, time.Time, string) {
-	u, err := strconv.ParseInt(untilRec, 10, 64)
-	if err != nil || u <= 0 || afterRec == "" {
-		return mode, time.Time{}, ""
-	}
-	if now.Unix() < u {
-		return mode, time.Unix(u, 0), afterRec
-	}
-	return afterRec, time.Time{}, ""
-}
-
-// setTimed records in in's Network that its mode lasts until until.
-func setTimed(in *Info, until time.Time, after string) {
+// setUntilStop records in in's Network that its mode lasts until the
+// machine stops, then after.
+func setUntilStop(in *Info, after string) {
 	n := &in.Network
 	if n.Mode == "" {
 		return
 	}
-	n.until, n.Until, n.After = until, until.Local().Format(time.RFC3339), after
-	n.Summary = fmt.Sprintf("%s until %s, then %s by itself (a timed switch made on the host; only the host changes it). Now: %s",
-		n.Mode, until.Local().Format("15:04"), after, n.Summary)
+	n.UntilStop, n.After = true, after
+	n.Summary = fmt.Sprintf("%s until the machine stops, then %s (a switch made on the host; only the host changes it). Now: %s",
+		n.Mode, after, n.Summary)
 }
 
 // setNetwork fills in's Network for mode, with the host alias and the
@@ -507,11 +491,11 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	b.WriteString("\n")
 
 	n := in.Network
-	// The mode in its color, as the prompt has it (ui.ModeSGR); a timed
-	// switch's with its end and the mode after.
+	// The mode in its color, as the prompt has it (ui.ModeSGR); one until
+	// the machine stops with the mode after.
 	mode, only := ui.Mode(n.Mode, color), " only"
-	if n.After != "" {
-		mode += " until " + n.until.Local().Format("15:04") + ", then " + n.After
+	if n.UntilStop {
+		mode += " until stop, then " + n.After
 		only = ""
 	}
 	switch n.Mode {
@@ -547,8 +531,8 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	default:
 		line("network", "unknown (run vmchamp start on the host)")
 	}
-	if n.After != "" {
-		explain("for a while, opened on the host (vmchamp network --for); at the end it is " + n.After + " again by itself")
+	if n.UntilStop {
+		explain("until the machine stops, switched on the host (vmchamp setup network=" + n.Mode + "-until-stop); its next start has " + n.After)
 	}
 	if n.Gateway != "" && n.Mode != "closed" {
 		line("gateway", "%s", n.Gateway)

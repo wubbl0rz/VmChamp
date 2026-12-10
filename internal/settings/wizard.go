@@ -148,12 +148,41 @@ func parseNetwork(backend string, vsock bool, a string) (string, error) {
 	return "", fmt.Errorf("%q is not a network: %s", a, strings.Join(ns, ", "))
 }
 
+// UntilStopSuffix makes a network value for the running machine only,
+// until it stops: internet-until-stop (Settings.NetworkUntilStop).
+const UntilStopSuffix = "-until-stop"
+
+// UntilStopModes are the modes a running machine can have until it stops.
+var UntilStopModes = []string{engine.NetInternet, engine.NetAll}
+
+// ParseUntilStop: "internet-until-stop" is internet, true; any other
+// value false.
+func ParseUntilStop(v string) (string, bool) {
+	mode, ok := strings.CutSuffix(strings.ToLower(strings.TrimSpace(v)), UntilStopSuffix)
+	return mode, ok && slices.Contains(UntilStopModes, mode)
+}
+
+// untilStopValues are the network values of UntilStopModes in ns.
+func untilStopValues(ns []string) []string {
+	var vs []string
+	for _, m := range UntilStopModes {
+		if slices.Contains(ns, m) {
+			vs = append(vs, m+UntilStopSuffix)
+		}
+	}
+	return vs
+}
+
 // fixNetwork makes s's Network one its Backend offers (with vsock or
 // not): none, or closed for a vm without vsock, becomes the
 // backend's default.
 func (s *Settings) fixNetwork(vsock bool) {
-	if !slices.Contains(engine.CapsOf(s.Backend).Networks(vsock), s.Network) {
+	ns := engine.CapsOf(s.Backend).Networks(vsock)
+	if !slices.Contains(ns, s.Network) {
 		s.Network = engine.DefaultNetwork(s.Backend)
+	}
+	if !slices.Contains(ns, s.NetworkUntilStop) {
+		s.NetworkUntilStop = ""
 	}
 }
 
