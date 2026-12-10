@@ -103,8 +103,23 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 	if len(differ) > 0 {
 		why = append(why, strings.Join(differ, ", ")+" changed")
 	}
+	// A container on a rootless engine has the device nodes it was made
+	// with, bound by path at each start: one no longer picked (or now
+	// another device's) needs a new machine.
+	if got := m.Labels[engine.USBNodesLabel]; got != "" {
+		now := usbNodesNow(s.DeviceSpecs())
+		for _, n := range strings.Split(got, ",") {
+			if !slices.Contains(now, n) {
+				why = append(why, "devices changed ("+n+" is no picked device now)")
+				break
+			}
+		}
+	}
 	return why, rs
 }
+
+// usbNodesNow is usableNodes, stubbed in tests.
+var usbNodesNow = usableNodes
 
 // resize holds setting changes the backend's Resize applies to a stopped
 // machine in place.

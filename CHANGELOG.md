@@ -330,6 +330,23 @@ section after the version it tags).
   that switch at once: the machine goes back to its own mode until it
   stops. Before, the wider mode stayed in force, while the output named
   the machine's own mode and status pointed to this very command.
+- Security: a container machine on rootful Docker or Podman can no
+  longer keep a USB device node by a hard link (elsewhere in `/dev` or in
+  a subdir of `/dev/bus/usb`) and so reach a device that later gets that
+  bus address: each device sync removes every USB node in the machine's
+  `/dev` but the picked devices' own.
+- Security: on rootless Podman, `vmchamp start` asks for a new machine
+  once a device the machine got is unpicked or gone, instead of binding
+  that node again (by then maybe another device's).
+- Security: a container machine can no longer stall the device sync for
+  good (by stopping its helper): it gives up after 30 seconds, and
+  `vmchamp status` says the devices were not passed.
+- `vmchamp rm` of a project that picked USB devices prints the commands
+  that take back their udev rule, and the next `vmchamp setup` of any
+  project asks to take back rule entries no project picks any more.
+  The question to give a device now says it becomes yours on the host,
+  and that without a serial number the rule matches every device of
+  that model.
 - A suggested network rule (`vmchamp filter add`, `filter blocked`) is
   never a pattern (`*`, `*.com`) made from a name the machine sent.
 - The ssh entry refuses a ProxyCommand with a control character (a

@@ -347,6 +347,10 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 			return err
 		}
 	}
+	var old *settings.Settings // for its devices' udev rule
+	if path, err := p.SettingsFile(); err == nil {
+		old, _ = settings.Load(path)
+	}
 	if gone, err := removeSettings(p); err != nil {
 		return err
 	} else if gone {
@@ -379,6 +383,7 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	for _, note := range notes {
 		ui.Warn(os.Stdout, "%s", note)
 	}
+	rmDevices(ctx, old)
 	return nil
 }
 

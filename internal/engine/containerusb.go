@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	docker "github.com/fsouza/go-dockerclient"
 
@@ -58,6 +59,9 @@ func rootlessUSB(picks []usb.Match, label string) USBSync {
 	slices.Sort(r.Attached)
 	return r
 }
+
+// containerUSBWait is how long one ContainerSyncUSB may take.
+var containerUSBWait = 30 * time.Second
 
 // usbSyncCmd runs ContainerUSB privileged in a container machine.
 var usbSyncCmd = []string{bootVolumeDir + "/" + bootVolumeBin, "internal", "container-usb"}
@@ -117,8 +121,26 @@ func (b DockerBackend) ContainerSyncUSB(ctx context.Context, name string, picks 
 	if err != nil {
 		return r, fmt.Errorf("USB devices in %s: %w", name, err)
 	}
+	// The machine can stop the helper (root in it): wait only so long,
+	// StartExec itself does not heed ctx.
 	var out HeadBuffer
-	if err := cli.StartExec(x.ID, docker.StartExecOptions{OutputStream: &out, ErrorStream: &out, Context: ctx}); err != nil {
+	cw, err := cli.StartExecNonBlocking(x.ID, docker.StartExecOptions{OutputStream: &out, ErrorStream: &out, Context: ctx})
+	if err != nil {
+		return r, fmt.Errorf("USB devices in %s: %w", name, err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cw.Wait() }()
+	t := time.NewTimer(containerUSBWait)
+	defer t.Stop()
+	select {
+	case err = <-done:
+	case <-t.C:
+		err = fmt.Errorf("timed out after %s", containerUSBWait)
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	if err != nil {
+		cw.Close()
 		return r, fmt.Errorf("USB devices in %s: %w", name, err)
 	}
 	in, err := cli.InspectExec(x.ID)
@@ -158,3 +180,43 @@ func parseUSBNodes(args []string) (uid, gid int, nodes [][2]int, err error) {
 
 // usbMinor is the minor of USB device bus-addr's node.
 func usbMinor(bus, addr int) uint32 { return uint32((bus-1)*128 + addr - 1) }
+
+// usbEntry is a file in a container machine's /dev, as ContainerUSB
+// finds it: Path relative to /dev ("bus/usb/001/005").
+type usbEntry struct {
+	Path         string
+	Dir, Char    bool
+	Major, Minor uint32
+	Nlink        uint64
+}
+
+// usbSweep is what ContainerUSB removes from the machine's /dev, deepest
+// first, so that the cgroup rule (c 189:*) finds no USB node there but
+// the wanted devices' own: it removes every USB node (major 189) but a
+// wanted one at its place, a wanted one that has another name too (a
+// hard link the machine made: it outlives the device and would open
+// whatever device gets that bus address later), and everything else
+// in a bus dir (/dev/bus/usb/BBB/, subdirs included).
+func usbSweep(entries []usbEntry, want map[[2]int]bool) []string {
+	var rm []string
+	for _, e := range entries {
+		parts := strings.Split(e.Path, "/")
+		inBus := len(parts) >= 4 && parts[0] == "bus" && parts[1] == "usb"
+		switch {
+		case inBus && len(parts) == 4 && wantedUSBNode(e, parts[2], parts[3], want):
+		case inBus, e.Char && e.Major == 189:
+			rm = append(rm, e.Path)
+		}
+	}
+	slices.SortStableFunc(rm, func(a, b string) int { return strings.Count(b, "/") - strings.Count(a, "/") })
+	return rm
+}
+
+// wantedUSBNode tells whether e, at bus/usb/b/a, is a wanted device's
+// node, and has no other name.
+func wantedUSBNode(e usbEntry, b, a string, want map[[2]int]bool) bool {
+	bus, e1 := strconv.Atoi(b)
+	addr, e2 := strconv.Atoi(a)
+	return e1 == nil && e2 == nil && b == fmt.Sprintf("%03d", bus) && a == fmt.Sprintf("%03d", addr) &&
+		want[[2]int{bus, addr}] && !e.Dir && e.Char && e.Major == 189 && e.Minor == usbMinor(bus, addr) && e.Nlink == 1
+}

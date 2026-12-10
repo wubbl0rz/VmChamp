@@ -664,7 +664,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		home, _ := os.UserHomeDir()
 		fmt.Printf("%s  settings saved %s\n", ui.Bold(p.Name), ui.Dim(tildeHome(path, home)))
 	}
-	if err := giveDevices(ctx, cur, &s, h, pairs == nil); err != nil {
+	if err := giveDevices(ctx, &s, h, pairs == nil); err != nil {
 		return nil, choiceAsk, err
 	}
 	return &s, choice, nil
