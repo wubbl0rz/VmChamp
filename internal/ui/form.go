@@ -65,6 +65,11 @@ type Row struct {
 	// while it does. Backspace takes a letter back, Esc the whole search
 	// first. For a long list, as the host's USB devices.
 	Find bool
+	// Lead shows the value before the label, right-aligned in a column as
+	// wide as the widest of Values, without ‹ ›: "yes" bold, "no" dim. For
+	// a list of things to switch on, as the host's USB devices, where the
+	// eye starts at the left.
+	Lead bool
 }
 
 func (r *Row) hidden() bool { return r.Hidden != nil && r.Hidden() }
@@ -447,10 +452,11 @@ func (f *form) frame(final bool) []string {
 	// like a version, are too long for one).
 	// Hidden rows and every value a row can take count too: the column
 	// stays put when a value changes or another row shows.
-	lw, vw := 10, 0
+	// Lead rows have their own column before the labels (fw).
+	lw, vw, fw := 10, 0, 0
 	for _, r := range m.rows {
 		lw = max(lw, utf8.RuneCountInString(label(r, final)))
-		if r.Heading != "" || r.Sub != nil || (!sub && r.Note == nil) {
+		if r.Heading != "" || r.Sub != nil || (!sub && r.Note == nil && !r.Lead) {
 			continue
 		}
 		w := utf8.RuneCountInString(r.Value())
@@ -458,6 +464,10 @@ func (f *form) frame(final bool) []string {
 			for _, v := range r.Values() {
 				w = max(w, utf8.RuneCountInString(v))
 			}
+		}
+		if r.Lead {
+			fw = max(fw, w)
+			continue
 		}
 		if r.Move != nil {
 			w += 4
@@ -477,6 +487,10 @@ func (f *form) frame(final bool) []string {
 		chosen := i == m.sel && !final && !f.onButtons
 		if i == m.sel {
 			selLine = len(lines)
+		}
+		if r.Lead {
+			lines = append(lines, leadLine(r, chosen, fw, lw, wd))
+			continue
 		}
 		v, mark, why := r.Value(), " ", r.locked()
 		if r.Sub != nil {
@@ -583,6 +597,33 @@ func (f *form) frame(final bool) []string {
 		hint = strings.Replace(hint, typeHint, reset+paint(cyan, typeHint)+dim, 1)
 	}
 	return append(lines, hint)
+}
+
+// leadLine is Lead row r's line: the mark, its value right-aligned in fw
+// columns (yes bold, no dim), the label in lw, the note in what is left
+// of wd.
+func leadLine(r Row, chosen bool, fw, lw, wd int) string {
+	mark := " "
+	if chosen {
+		mark = Key("›")
+	}
+	v := r.Value()
+	pv := strings.Repeat(" ", max(fw-utf8.RuneCountInString(v), 0)) + v
+	switch {
+	case r.locked() != "", v == "no":
+		pv = paint(dim, pv)
+	case v == "yes":
+		pv = paint(bold, pv)
+	}
+	line := fmt.Sprintf("  %s %s  %-*s", mark, pv, lw, Cut(r.Label, max(wd-4-fw-2, 8)))
+	note := r.locked()
+	if note == "" && r.Note != nil {
+		note = r.Note()
+	}
+	if room := wd - 4 - fw - 2 - lw - 2; note != "" && room > 3 {
+		line += "  " + paint(dim, Cut(note, room))
+	}
+	return strings.TrimRight(line, " ")
 }
 
 // typeHint is the keys line's part that says a row takes typing.
