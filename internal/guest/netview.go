@@ -22,11 +22,8 @@ import (
 type NetRules struct {
 	// Network is the project's network mode: the rules count only in
 	// filtered.
-	Network string    `json:"network,omitempty"`
-	Rules   []NetRule `json:"rules"`
-	// Timed are the timed rules in force (vmchamp filter add --for on
-	// the host): before Rules, each until its end.
-	Timed    []NetRule  `json:"timed,omitempty"`
+	Network  string     `json:"network,omitempty"`
+	Rules    []NetRule  `json:"rules"`
 	Groups   []NetGroup `json:"groups,omitempty"`
 	Warnings []string   `json:"warnings,omitempty"`
 }
@@ -37,37 +34,13 @@ type NetRule struct {
 	Num   int    `json:"num"`
 	Text  string `json:"text"`
 	Words string `json:"words,omitempty"`
-	// Timed: a timed rule, its name ("t1"; Num 0), Until its end.
-	Timed string    `json:"timed,omitempty"`
-	Until time.Time `json:"until,omitzero"`
 }
 
-// Label is "rule 3", or "timed rule t1".
-func (r *NetRule) Label() string {
-	if r.Timed != "" {
-		return "timed rule " + r.Timed
-	}
-	return fmt.Sprintf("rule %d", r.Num)
-}
+// Label is "rule 3".
+func (r *NetRule) Label() string { return fmt.Sprintf("rule %d", r.Num) }
 
-// untilWords is "until 10:42, 8 min left" for the end until at now.
-func untilWords(until, now time.Time) string {
-	mins := max(1, int((until.Sub(now)+time.Minute-1)/time.Minute))
-	left := fmt.Sprintf("%d min", mins)
-	if mins >= 60 {
-		left = fmt.Sprintf("%dh %02d min", mins/60, mins%60)
-	}
-	return fmt.Sprintf("until %s, %s left", until.Local().Format("15:04"), left)
-}
-
-// RulesCount is "4 rules", "4 rules + 1 timed".
-func (r *NetRules) RulesCount() string {
-	s := rulesCount(len(r.Rules))
-	if len(r.Timed) > 0 {
-		s += fmt.Sprintf(" + %d timed", len(r.Timed))
-	}
-	return s
-}
+// RulesCount is "4 rules".
+func (r *NetRules) RulesCount() string { return rulesCount(len(r.Rules)) }
 
 // NetGroup is a group a rule uses: kind, where it comes from, what it
 // holds in short.
@@ -295,7 +268,7 @@ func WriteNetRules(w io.Writer, r *NetRules) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "network rules · %s (change them on the host: vmchamp filter)\n", r.RulesCount())
 	width := 0
-	for _, x := range append(r.Rules, r.Timed...) {
+	for _, x := range r.Rules {
 		width = max(width, len(x.Text))
 	}
 	width = min(width, 44)
@@ -305,13 +278,6 @@ func WriteNetRules(w io.Writer, r *NetRules) error {
 	}
 	if len(r.Rules) == 0 {
 		b.WriteString("  none: nothing is reachable\n")
-	}
-	if len(r.Timed) > 0 {
-		b.WriteString("timed rules, before those above (they win), each ends by itself (a timed allow made on the host)\n")
-		tw := len(r.Timed[len(r.Timed)-1].Timed)
-		for _, x := range r.Timed {
-			fmt.Fprintf(&b, "  %*s  %-*s  %s · timed · %s\n", tw, x.Timed, width, x.Text, x.Words, untilWords(x.Until, now()))
-		}
 	}
 	if len(r.Groups) > 0 {
 		b.WriteString("groups used\n")
@@ -365,9 +331,6 @@ func writeNetAnswer(b *strings.Builder, a NetAnswer, in string) {
 	switch {
 	case a.Rule == nil:
 		fmt.Fprintf(b, "%sdenied: no rule allows it\n", head)
-	case a.Allowed && a.Rule.Timed != "":
-		fmt.Fprintf(b, "%sallowed by timed rule %s: %s · %s\n", head, a.Rule.Timed, a.Rule.Text, a.Rule.Words)
-		fmt.Fprintf(b, "%s%s, a timed allow made on the host; after it the rules decide again\n", in, untilWords(a.Rule.Until, now()))
 	case a.Allowed:
 		fmt.Fprintf(b, "%sallowed by rule %d: %s · %s\n", head, a.Rule.Num, a.Rule.Text, a.Rule.Words)
 	default:
@@ -440,9 +403,6 @@ func WriteNetBlocked(w io.Writer, bl *NetBlocked, now time.Time) error {
 
 // blockAsk is the rule to ask for of t, with what to know of it.
 func blockAsk(t NetBlock) string {
-	if t.AllowedBy != nil && t.AllowedBy.Timed != "" {
-		return fmt.Sprintf("allowed by now (timed rule %s: %s, %s)", t.AllowedBy.Timed, t.AllowedBy.Text, untilWords(t.AllowedBy.Until, now()))
-	}
 	if t.AllowedBy != nil {
 		return fmt.Sprintf("allowed by now (rule %d: %s)", t.AllowedBy.Num, t.AllowedBy.Text)
 	}

@@ -488,6 +488,9 @@ section after the version it tags).
 - **`vmchamp self config KEY=VALUE...`** replaces `self config KEY VALUE`
   and sets several keys at once (none if one value is bad); `KEY` alone
   still prints one. The completion offers `KEY=` and the values.
+- **`vmchamp filter add --for` (timed rules) is gone**, with `filter rm
+  tN`, the timed section of `vmchamp filter` and the filter view, and the
+  `timed` field of `vmchamp unattended filter`.
 - **The long help pages moved to the guide on GitHub**: `vmchamp help
   TOPIC` and its pager pages are gone. The reference (feature TOML keys,
   filter rule syntax, network modes, settings, JSON fields, file paths)

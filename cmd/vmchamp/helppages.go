@@ -74,25 +74,23 @@ and what they blocked. Without a terminal, print the rules.`,
 			{"--top", "insert as the first rule"},
 			{"--at N", "insert as rule N"},
 			{"--note TEXT", "add TEXT as a comment"},
-			{"--for DURATION", "remove the rule after DURATION (1m to 24h)"},
 			{"--verbose", "list the shared hosts the rule opens"},
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
 		examples: []string{
 			"vmchamp filter add allow name/https registry.npmjs.org:@https",
-			"vmchamp filter add --for 10m allow ip/tcp 1.2.3.4/32:22",
+			`vmchamp filter add --note "build box" allow ip/tcp 1.2.3.4/32:22`,
 		},
 	},
 	"filter rm": {
-		usage: []string{"filter rm [-m NAME|DIR] N | tN | RULE"},
-		about: `Remove rule N, the timed rule tN, or every rule with the text RULE.
+		usage: []string{"filter rm [-m NAME|DIR] N | RULE"},
+		about: `Remove rule N or every rule with the text RULE.
 Without an argument, in a terminal, pick one in the filter view.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
 		examples: []string{
 			"vmchamp filter rm 2",
-			"vmchamp filter rm t1",
 			"vmchamp filter rm allow name/https github.com:@https",
 		},
 	},
@@ -548,8 +546,8 @@ A name group given as @GROUP also lists its DNS addresses. Read-only.`,
 	},
 	"unattended filter": {
 		usage: []string{"unattended filter [-m NAME|DIR]"},
-		about: `Print the project's network rules as JSON: rules, comments, timed
-rules, errors and warnings. Read-only.`,
+		about: `Print the project's network rules as JSON: rules, comments, errors
+and warnings. Read-only.`,
 		examples: []string{
 			"vmchamp unattended filter",
 		},

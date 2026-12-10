@@ -229,7 +229,7 @@ func filterFlagNames(sub, gsub string) []string {
 	case "":
 		names = []string{"verbose", "machine"}
 	case "add":
-		names = []string{"top", "at", "note", "for", "verbose", "machine"}
+		names = []string{"top", "at", "note", "verbose", "machine"}
 	case "blocked":
 		names = []string{"recent", "since", "kind", "follow", "clear", "yes", "machine"}
 	case "groups":
@@ -305,10 +305,6 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 			for _, k := range blocks.Kinds {
 				cs = append(cs, cand{k, "refused as " + k})
 			}
-		case "for":
-			for _, d := range networkForValues {
-				cs = append(cs, cand{d, "a timed rule for " + d})
-			}
 		case "since":
 			for _, d := range filterSinceValues {
 				cs = append(cs, cand{d, "seen within the last " + d})
@@ -344,7 +340,7 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 	rest := pos[1:]
 	switch sub {
 	case "rm":
-		// Offer rule numbers only (tN for timed ones), as filter lists
+		// Offer rule numbers only, as filter lists
 		// them, though rm also takes the rule's text.
 		if len(rest) == 0 {
 			cs = ruleNumbers(completeProject(ctx, machine))
@@ -374,10 +370,10 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 	}
 }
 
-// isRuleRef reports whether s is a rule number (3) or a timed rule's (t1).
+// isRuleRef reports whether s is a rule number (3).
 func isRuleRef(s string) bool {
 	n, err := strconv.Atoi(s)
-	return err == nil && n > 0 || egress.ParseTimedRef(s) > 0
+	return err == nil && n > 0
 }
 
 // completeProject is machine's project ("": the current directory's), or
@@ -409,12 +405,8 @@ func completeRulesFile(p *project.Project) (*egress.Rules, []string) {
 	return rs, strings.Split(string(b), "\n")
 }
 
-// ruleDesc is the rule's text with its line's # note, as filter lists it;
-// timed rules also show the time left.
+// ruleDesc is the rule's text with its line's # note, as filter lists it.
 func ruleDesc(r egress.Rule, lines []string) string {
-	if r.Timed > 0 {
-		return r.Text + " · timed, " + leftText(r.Until.Sub(timedNow())) + " left"
-	}
 	d := r.Text
 	if r.Line > 0 && r.Line <= len(lines) {
 		if _, c, ok := strings.Cut(lines[r.Line-1], "#"); ok && strings.TrimSpace(c) != "" {
@@ -427,7 +419,7 @@ func ruleDesc(r egress.Rule, lines []string) string {
 func ruleNumbers(p *project.Project) []cand {
 	var cs []cand
 	rs, lines := completeRulesFile(p)
-	for _, r := range append(rs.List(), rs.Timed()...) {
+	for _, r := range rs.List() {
 		cs = append(cs, cand{r.Ref(), ruleDesc(r, lines)})
 	}
 	return cs

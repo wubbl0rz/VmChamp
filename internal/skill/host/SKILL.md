@@ -115,8 +115,8 @@ alone lets them pick from what was blocked).
     vmchamp unattended filter [-m NAME|DIR]           # JSON: the rules
     vmchamp unattended groups [-m NAME|DIR] [@GROUP ...]  # JSON: the groups
 
-`filter` has the `rules` (`num`, `text`, `words`, `comment`), `timed`
-(`ref` as `t1`, `until`), `errors`, `warnings` and `shared_hosts`;
+`filter` has the `rules` (`num`, `text`, `words`, `comment`),
+`errors`, `warnings` and `shared_hosts`;
 `groups` each group's `kind`, `source`, `include`/`exclude`, `holds`,
 `hidden`/`hides`, `used_by`, and with `@GROUP` the addresses the
 running machine's DNS gave for its names (`live`).
@@ -173,9 +173,9 @@ exact command, and let the user run them.
 - Network rules (mode filtered): `vmchamp filter` lists them (in a
   terminal: the filter view, a full-screen view for the user, where
   `m` switches the mode and `@` edits groups);
-  `vmchamp filter add [--top|--at N] [--note TEXT] [--for DURATION] RULE`
+  `vmchamp filter add [--top|--at N] [--note TEXT] RULE`
   (a note only with --note, never a `#` in the rule),
-  `vmchamp filter rm N|tN|RULE`; `vmchamp filter groups` lists the groups
+  `vmchamp filter rm N|RULE`; `vmchamp filter groups` lists the groups
   (the same for every project), `vmchamp filter groups show @debian` shows
   one. Format: `allow|deny KIND/PROTO TARGET:PORTS`, first match wins,
   nothing matched is denied. `name/https` and `name/http` check the

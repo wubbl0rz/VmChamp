@@ -138,7 +138,6 @@ var cacheSuffixes = []struct{ ext, what string }{
 	{".machine.lock", "machine lock"},
 	{".rules", "network rules"},      // in the settings dir, next to the settings
 	{".blocked", "record of blocks"}, // there too
-	{".timed", "timed rules"},        // there too
 	{".sshfs.json", "record of sshfs mounts"},
 }
 
@@ -340,7 +339,7 @@ func collectLeftovers(in leftoverInput) []leftoverFiles {
 				if k := get(key); k != nil {
 					k.settings = filepath.Join(in.settings, e.Name())
 				}
-			} else if key, ok := cutAny(e.Name(), ".rules", ".blocked", ".timed"); ok {
+			} else if key, ok := cutAny(e.Name(), ".rules", ".blocked"); ok {
 				if k := get(key); k != nil {
 					k.files = append(k.files, filepath.Join(in.settings, e.Name()))
 				}

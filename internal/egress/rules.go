@@ -34,7 +34,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
 // Kind is how a rule decides: by address (ip/) or by name (name/).
@@ -127,11 +126,6 @@ type Rule struct {
 	Proto  Proto  // TCP, UDP, ICMP (ip/); HTTPS, HTTP (name/)
 	Target string // as written: 10.0.0.0/8, example.com, *.example.com, *, @group
 	Ports  string // as written: 443, 8000-8100, @https; "" for ip/icmp
-	// Timed: a timed rule (Rules.WithTimed), its number among those in
-	// force from 1 (t1), Until its end; 0 for a rule of the file (Line,
-	// Num are 0 then).
-	Timed int
-	Until time.Time
 
 	tgt   target
 	ports []portRange // sorted, merged; nil for ip/icmp
@@ -188,10 +182,21 @@ type Rules struct {
 	rules  []Rule
 	groups *groupSet
 	revs   []uint64 // of the levels read
-	// timed are the timed rules in force (WithTimed), act them and then
-	// rules: what decides (nil: rules alone).
-	timed, act []Rule
 }
+
+// active is what decides: the rules, in order.
+func (rs *Rules) active() []Rule {
+	if rs == nil {
+		return nil
+	}
+	return rs.rules
+}
+
+// Ref is the rule's name as vmchamp filter numbers it: "3".
+func (r *Rule) Ref() string { return strconv.Itoa(r.Num) }
+
+// Label is "rule 3".
+func (r *Rule) Label() string { return "rule " + r.Ref() }
 
 // Len is the number of rules.
 func (rs *Rules) Len() int {

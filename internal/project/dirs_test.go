@@ -34,7 +34,6 @@ func TestDirsVMChampDir(t *testing.T) {
 		{"SettingsFile", p.SettingsFile, "/v/d/config/projects/" + p.key() + ".toml"},
 		{"RulesFile", p.RulesFile, "/v/d/config/projects/" + p.key() + ".rules"},
 		{"BlockedFile", p.BlockedFile, "/v/d/config/projects/" + p.key() + ".blocked"},
-		{"TimedRulesFile", p.TimedRulesFile, "/v/d/config/projects/" + p.key() + ".timed"},
 		{"BuildLogFile", p.BuildLogFile, "/v/d/cache/projects/" + p.key() + ".build.log"},
 	} {
 		got, err := c.f()

@@ -171,12 +171,9 @@ func rulesSourcesOf(rulesPath string) []egress.GroupSource {
 		project.GroupsFileOfRules(rulesPath), project.FeaturesDirOfRules(rulesPath))
 }
 
-// parseRules parses p's rules file with the active timed rules first, as
-// netd sees them; List stays the file's alone.
+// parseRules parses p's rules file with the groups p may use.
 func parseRules(p *project.Project, data []byte) (*egress.Rules, []error) {
-	rs, errs := egress.Parse(data, ruleSources(p))
-	rs, _ = rs.WithTimed(projectTimed(p), timedNow())
-	return rs, errs
+	return egress.Parse(data, ruleSources(p))
 }
 
 // projectSettings are p's saved settings (nil: none or unreadable).

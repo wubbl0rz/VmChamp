@@ -173,7 +173,7 @@ func filterTest(ctx context.Context, p *project.Project, w io.Writer, arg string
 		}
 		warnRuleErrors(ctx, p, w, errs, "vmchamp filter")
 	}
-	if e.Rule != nil && e.Rule.Timed == 0 {
+	if e.Rule != nil {
 		hiddenInfo(rs, w, e.Rule.Num)
 	}
 	for _, h := range hiddenTakes(rs, lan, append(alts, q)...) {
@@ -201,6 +201,7 @@ func testAnswers(rs *egress.Rules, q egress.Query, lan []netip.Prefix) (e egress
 	return e, alts, allowed
 }
 
+// ruleRef is r's name ("3"), "" for nil.
 func ruleRef(r *egress.Rule) string {
 	if r == nil {
 		return ""
@@ -227,10 +228,6 @@ func writeAnswer(w io.Writer, rs *egress.Rules, q egress.Query, e egress.Explana
 	switch {
 	case e.Rule == nil:
 		fmt.Fprintf(w, "%s%s: no rule allows it\n", head, ui.Red("denied"))
-	case e.Allowed && e.Rule.Timed > 0:
-		fmt.Fprintf(w, "%s%s by timed rule %s: %s%s\n", head, ui.Green("allowed"), e.Rule.Ref(), e.Rule.Text, ui.Aside(ruleWords(rs, *e.Rule)))
-		fmt.Fprintf(w, "%s%s, before the rules file's rules (vmchamp filter rm %s ends it now)\n", in, untilWords(e.Rule.Until, timedNow()), e.Rule.Ref())
-		fmt.Fprintf(w, "%s%s\n", in, ui.Dim("after it: "+afterTimed(rs, q)))
 	case e.Allowed:
 		fmt.Fprintf(w, "%s%s by rule %d (line %d): %s%s\n", head, ui.Green("allowed"), e.Rule.Num, e.Rule.Line, e.Rule.Text, ui.Aside(ruleWords(rs, *e.Rule)))
 	default:
@@ -260,19 +257,6 @@ func writeAnswer(w io.Writer, rs *egress.Rules, q egress.Query, e egress.Explana
 			fmt.Fprintf(w, "%s%s is in %s: %s\n", in, q.Name, g, ui.Cyan(addCommand(at, alt, "")))
 		}
 	}
-}
-
-// afterTimed is what decides q once the timed rules end.
-func afterTimed(rs *egress.Rules, q egress.Query) string {
-	file, _ := rs.WithTimed(nil, timedNow())
-	e := file.Explain(q, netd.HostNetworks())
-	switch {
-	case e.Rule == nil:
-		return "denied, no rule of the file allows it"
-	case e.Allowed:
-		return fmt.Sprintf("allowed by rule %d too (%s)", e.Rule.Num, e.Rule.Text)
-	}
-	return fmt.Sprintf("denied by rule %d (%s)", e.Rule.Num, e.Rule.Text)
 }
 
 // entryWords reads like "@pypi's entry files.pythonhosted.org".

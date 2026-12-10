@@ -22,7 +22,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
-	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
 // runNetd serves the VM connected to --socket (QEMU's -netdev stream) until
@@ -165,7 +164,7 @@ func runNetd(ctx context.Context, args []string) error {
 				srcs := rulesSourcesOf(*rulesPath)
 				logf := func(f string, a ...any) { say(fmt.Sprintf(f, a...)) }
 				rf := egress.WatchRules(*rulesPath, srcs, logf)
-				filter = egress.NewFilter(timedRules(rf, project.TimedFileOfRules(*rulesPath), logf), netd.HostNetworks)
+				filter = egress.NewFilter(rf.Rules, netd.HostNetworks)
 				files = func() []string {
 					lines := []string{netd.FileLine("rules", rf.State().Good)}
 					for _, s := range srcs {
@@ -222,14 +221,7 @@ func runNetd(ctx context.Context, args []string) error {
 	return err
 }
 
-// timedRules puts the timed rules of timedPath (filter add --for) before
-// rf's rules, checked against the wall clock at each decision so they
-// expire on their own.
-func timedRules(rf *egress.RulesFile, timedPath string, log func(string, ...any)) func() *egress.Rules {
-	tf := egress.WatchTimed(timedPath, log)
-	return func() *egress.Rules { return tf.Apply(rf.Rules()) }
-}
-
+// denyOrLog is where cfg says refusals go: Deny, else Log.
 func denyOrLog(cfg netd.Config) func(string) {
 	if cfg.Deny != nil {
 		return cfg.Deny

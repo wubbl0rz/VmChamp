@@ -7,7 +7,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"sync"
@@ -75,22 +74,6 @@ func (e *tuiEnv) WriteGlobal(b []byte) error {
 
 func (e *tuiEnv) GroupUsers(names []string) map[string][]string {
 	return projectGroupUses(names)
-}
-
-func (e *tuiEnv) Timed() []egress.TimedRule {
-	if e.p == nil {
-		return nil
-	}
-	return projectTimed(e.p)
-}
-
-func (e *tuiEnv) EndTimed(texts []string) error {
-	for _, t := range texts {
-		if _, err := timedRm(e.p, io.Discard, nil, t); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Blocks are refused targets a rule would allow but none does yet (as

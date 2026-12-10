@@ -70,11 +70,7 @@ func forMachine(v any) {
 }
 
 func netRule(rs *egress.Rules, r egress.Rule) *guest.NetRule {
-	nr := &guest.NetRule{Num: r.Num, Text: r.Text, Words: ruleWords(rs, r)}
-	if r.Timed > 0 {
-		nr.Timed, nr.Until = r.Ref(), r.Until
-	}
-	return nr
+	return &guest.NetRule{Num: r.Num, Text: r.Text, Words: ruleWords(rs, r)}
 }
 
 // netRulesView is p's rules for vmchamp-info filter: texts and words, the
@@ -88,15 +84,8 @@ func netRulesView(ctx context.Context, p *project.Project) (*guest.NetRules, err
 	for _, r := range rs.List() {
 		v.Rules = append(v.Rules, *netRule(rs, r))
 	}
-	for _, r := range rs.Timed() {
-		v.Timed = append(v.Timed, *netRule(rs, r))
-	}
 	v.Groups = netGroups(rs, netd.HostNetworks())
 	v.Warnings = append(ruleWarnings(ctx, p, rs, errs), hiddenWarnings(rs, 0)...)
-	_, terrs := rs.WithTimed(projectTimed(p), timedNow())
-	for _, e := range terrs {
-		v.Warnings = append(v.Warnings, e.Error()+": it opens nothing")
-	}
 	return v, nil
 }
 
@@ -104,7 +93,7 @@ func netRulesView(ctx context.Context, p *project.Project) (*guest.NetRules, err
 // groups (@https), which the rule words already explain.
 func netGroups(rs *egress.Rules, lan []netip.Prefix) []guest.NetGroup {
 	var names []string
-	for _, r := range append(rs.List(), rs.Timed()...) {
+	for _, r := range rs.List() {
 		for _, n := range []string{r.Target, r.Ports} {
 			if strings.HasPrefix(n, "@") && !slices.Contains(names, n) {
 				names = append(names, n)
@@ -203,7 +192,7 @@ func netTestView(ctx context.Context, p *project.Project, target string, udp boo
 		v.Warnings = append(v.Warnings, "this is the answer of the rules file as it is now, without its lines with errors")
 	}
 	v.Warnings = append(v.Warnings, ruleWarnings(ctx, p, rs, errs)...)
-	if e.Rule != nil && e.Rule.Timed == 0 {
+	if e.Rule != nil {
 		// The deciding rule's group hides one of vmchamp's, as filter test says.
 		v.Warnings = append(v.Warnings, hiddenWarnings(rs, e.Rule.Num)...)
 	}
@@ -264,7 +253,7 @@ func netBlockedView(ctx context.Context, p *project.Project, now time.Time) (*gu
 			nb.DeniedBy = &guest.NetRule{Num: t.Rule, Text: t.RuleText}
 		}
 		if t.AllowedNow() {
-			nb.AllowedBy = &guest.NetRule{Num: t.AllowedBy, Text: t.AllowedText, Timed: t.AllowedTimed, Until: t.AllowedUntil}
+			nb.AllowedBy = &guest.NetRule{Num: t.AllowedBy, Text: t.AllowedText}
 		}
 		v.Targets = append(v.Targets, nb)
 	}
