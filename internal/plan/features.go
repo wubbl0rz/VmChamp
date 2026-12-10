@@ -84,7 +84,7 @@ func LayerPrekey(baseID string, fs FeatureSet) string {
 }
 
 // LayerRev is the revision of how a layer is made; a new one rebuilds layers.
-const LayerRev = 4 // bump when how a feature layer is built changes
+const LayerRev = 5 // bump when how a feature layer is built changes
 
 // LayerKey identifies a layer: its prekey plus the source each feature took,
 // which changes when e.g. a vendor repository gains the release.
@@ -109,11 +109,11 @@ const layerMark = "::vmchamp::layer "
 // LayerHomeWrite starts LayerScript's error when features wrote under /home or /root.
 const LayerHomeWrite = "vmchamp: the features wrote into /home or /root"
 
-// LayerScript makes a layer of fs, run as root on the base. It fails if the
-// install wrote under /home or /root (by ctime, which unpacking cannot set
-// back): a machine's home is the host's, mounted over it, so that would be
-// hidden.
-func LayerScript(user string, fs FeatureSet) string {
+// LayerScript makes a layer of fs, run as root on the base, for a machine
+// of kind (InfoKindVM, InfoKindContainer). It fails if the install wrote
+// under /home or /root (by ctime, which unpacking cannot set back): a
+// machine's home is the host's, mounted over it, so that would be hidden.
+func LayerScript(user, kind string, fs FeatureSet) string {
 	lines := []string{
 		"set -e",
 		"umask 022",
@@ -131,7 +131,7 @@ func LayerScript(user string, fs FeatureSet) string {
 		`trap 'rm -f "$m"' EXIT`,
 		// So the mark's ctime is strictly before anything the install does.
 		"sleep 1",
-		GuestBin+" internal guest install --user="+shq.Quote(user)+" -- "+strings.Join(fs.Names(), " "),
+		GuestBin+" internal guest install --user="+shq.Quote(user)+" --kind="+shq.Quote(kind)+" -- "+strings.Join(fs.Names(), " "),
 		`w=$(find /home /root -xdev -cnewer "$m" 2>/dev/null | head -n 20)`,
 		`if [ -n "$w" ]; then echo "`+LayerHomeWrite+` (a machine's home is the host's, mounted over it: feature scripts must not write there):" >&2; printf '  %s\n' $w >&2; exit 1; fi`,
 		`echo "`+layerMark+`os-release $(base64 -w0 /etc/os-release 2>/dev/null || base64 -w0 /usr/lib/os-release)"`,

@@ -64,6 +64,7 @@ const (
 // logSources are the project's logs, in the order the overview shows them.
 var logSources = []logSource{
 	{name: "build", about: "the last image build", file: (*project.Project).BuildLogFile},
+	{name: "custom", about: "the custom setup's run_layer and run_user", file: (*project.Project).CustomLogFile},
 	{name: "bridge", about: "host requests and network refusals",
 		file: (*project.Project).BridgeLogFile, rotates: true},
 	{name: "console", about: "the machine's console (vm) or output (container)", console: true, rotates: true},

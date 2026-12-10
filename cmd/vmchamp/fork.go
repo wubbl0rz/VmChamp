@@ -304,6 +304,12 @@ func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error)
 	if err != nil {
 		return nil, err
 	}
+	if cp, err := p.SafeCustomFile(); err != nil {
+		return nil, err
+	} else if b, err := os.ReadFile(cp); err == nil {
+		c := string(b)
+		f.m.Custom = &c
+	}
 	if b, err := os.ReadFile(rp); err == nil {
 		r := string(b)
 		f.m.Rules = &r
@@ -378,6 +384,9 @@ func (f *forkSrc) show(w io.Writer, to string) {
 	if f.m.Rules != nil {
 		kv.Add("rules", "%s", "yes")
 	}
+	if f.m.Custom != nil {
+		kv.Add("custom setup", "%s", "yes")
+	}
 	if len(f.groups) > 0 {
 		kv.Add("groups", "%s", strings.Join(f.groups, ", ")+ui.Aside("global, added there"))
 	}
@@ -446,7 +455,7 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 	for _, f := range []struct {
 		dst *string
 		get func() (string, error)
-	}{{&pl.SettingsFile, p.SettingsFile}, {&pl.RulesFile, p.RulesFile}, {&pl.HomeDir, p.HomeDir},
+	}{{&pl.SettingsFile, p.SettingsFile}, {&pl.RulesFile, p.RulesFile}, {&pl.CustomFile, p.CustomFile}, {&pl.HomeDir, p.HomeDir},
 		{&pl.GroupsFile, project.GroupsFile}, {&pl.FeaturesDir, project.FeaturesDir}, {&pl.Journals, project.ForkDir}} {
 		if *f.dst, err = f.get(); err != nil {
 			return nil, err

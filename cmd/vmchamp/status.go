@@ -332,6 +332,9 @@ func (r *statusReport) facts(out io.Writer) {
 	if s != nil {
 		kv("features", r.setting("features"))
 		kv("mounts", mountsLine(s))
+		if c := customState(p); c != "empty" || r.verbose {
+			kv("custom", c)
+		}
 		for _, l := range r.lines {
 			switch {
 			case slices.Contains([]string{"backend", "linux", "cpus", "memory", "disk", "network", "features", "mounts"}, l.key):

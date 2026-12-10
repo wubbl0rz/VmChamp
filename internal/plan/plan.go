@@ -302,6 +302,9 @@ type Machine struct {
 	// UserFeatures are the user's own feature manifests by name, for
 	// vmchamp-info (guest.UserFeaturesDir).
 	UserFeatures map[string][]byte
+	// Custom is the project's custom setup as the host has it (package
+	// custom), for the machine to read at CustomFile; "": none.
+	Custom string
 }
 
 // Setup is the root script start runs in every machine before ssh. It is
@@ -335,6 +338,7 @@ func Setup(m Machine) string {
 		lines = append(lines, kvmSetup(m.Nested)...)
 	}
 	lines = append(lines, userFeaturesSetup(m.UserFeatures)...)
+	lines = append(lines, customSetup(m.Custom)...)
 	lines = append(lines, seedHome...)
 	lines = append(lines, skillSetup()...)
 	if m.Clone {

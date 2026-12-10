@@ -666,3 +666,24 @@ func TestFormKeyHintToggle(t *testing.T) {
 		t.Errorf("other row: %q", h)
 	}
 }
+
+// A row with Open: Enter asks Form to run it (f.open), ←→ and space do
+// nothing; its label has "…" as a Sub's.
+func TestFormOpenRow(t *testing.T) {
+	opened := 0
+	f := newForm([]Row{{Label: "custom setup", Value: func() string { return "empty" }, Open: func() error { opened++; return nil }}})
+	for _, k := range []string{"left", "right", " "} {
+		if f.key(k); f.open != nil {
+			t.Fatalf("%q set open", k)
+		}
+	}
+	if f.key("enter") || f.open == nil {
+		t.Fatal("enter did not set open")
+	}
+	if f.open(); opened != 1 {
+		t.Fatal("not the row's Open")
+	}
+	if got := label(f.main.rows[0], false); got != "custom setup …" {
+		t.Errorf("label %q", got)
+	}
+}

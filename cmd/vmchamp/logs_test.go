@@ -162,10 +162,10 @@ func TestConsoleSource(t *testing.T) {
 		}
 		return n
 	}
-	if got := strings.Join(names(sourcesOf(engine.BackendContainer, logSources)), " "); got != "build bridge console" {
+	if got := strings.Join(names(sourcesOf(engine.BackendContainer, logSources)), " "); got != "build custom bridge console" {
 		t.Errorf("docker: %s", got)
 	}
-	if got := strings.Join(names(sourcesOf(engine.BackendVM, logSources)), " "); got != "build bridge console builder builder-net bootstrap bootstrap-net" {
+	if got := strings.Join(names(sourcesOf(engine.BackendVM, logSources)), " "); got != "build custom bridge console builder builder-net bootstrap bootstrap-net" {
 		t.Errorf("vm: %s", got)
 	}
 	console := sourceNamed(t, "console")

@@ -27,8 +27,9 @@ Examples:
 
 setup shows one form and saves the answers in the project's settings file on
 the host (`~/.config/vmchamp/projects/`), never in the project. It needs a
-terminal; without a form (stdout not a terminal) it asks line by line and
-leaves the advanced settings as they were. Timezone and locale are always the
+terminal; without a form (stdout not a terminal) it asks line by line,
+leaves the advanced settings as they were and asks whether to open the custom
+setup. Timezone and locale are always the
 host's. Once saved, it says so and names the file.
 
 ### The form
@@ -42,7 +43,8 @@ value the steps do not reach (as `cpus=6`) is set with
 value show which way it can go: none to the right at the last value, none to
 the left at the first. Enter goes to the next setting; `advanced …` and
 `features …` (the … marks a list of their own) open with Enter only, Enter or
-Esc goes back. In the features list
+Esc goes back. `custom setup …`, the last row, opens your editor with Enter
+([Custom setup](#custom-setup)). In the features list
 ←→ or space switch one feature on or off; the whole list at once is
 `vmchamp setup features=docker,mise` (`features=none`: none). A feature that
 cannot be on (as `docker` with sudo no) is greyed out; ←→ on it shows why.
@@ -239,6 +241,59 @@ machine runs, at once with a desktop notice. Turning clone on later keeps
 what the machine wrote
 before: check `.git` (`git config --local --list`, `.git/hooks`) or clone
 the project anew.
+
+### Custom setup
+
+Every project has a custom setup: a shell script of yours for its machines,
+in `~/.config/vmchamp/projects/<key>.custom.sh` beside the settings. The row
+`custom setup` in the form (`empty` or `edited`) opens it in your editor
+(`$VISUAL`, `$EDITOR`, else `vi`). It starts as a template with two empty
+functions:
+
+```sh
+run_layer() {
+	:
+}
+
+run_user() {
+	:
+}
+```
+
+Everything goes into these two functions. Outside them only comments and
+blank lines are allowed, both must be there, each head `name() {` alone on
+its line and its `}` at the start of a line. When the editor closes,
+vmchamp checks a copy (this form and `sh -n`) and saves it only if it
+passes; else the editor opens again with the error at the top. Closing the
+editor without a change keeps the file as it was. An emptied file gets the
+template back. To turn the custom setup off, empty the functions;
+`vmchamp rm` removes the file with the project.
+
+- **`run_layer`** runs as root, once, into a cached layer of this project
+  on top of the features' layer. It runs with network internet, without
+  `/work` and without the home (`HOME` is a temp dir, the directory `/`);
+  it must not write to `/home` or `/root`. Install packages here; the
+  base has no package lists, so `apt-get update` first (as the template's
+  example does). A
+  changed `run_layer` makes a new machine: start asks first.
+- **`run_user`** runs as the user without sudo, in the machine after the
+  mounts, in the home, with `/work` and the project's network mode. It runs
+  at the first start of a new machine and again after it changed. If it
+  fails, start warns and runs it again at the next start.
+
+Both get `VMCHAMP_STAGE` (`layer` or `user`), `ID` and `VERSION_ID` (of
+`/etc/os-release`), `VMCHAMP_FAMILY` (debian ubuntu fedora rhel arch),
+`VMCHAMP_PKG` (apt dnf pacman), `VMCHAMP_KIND` (vm container),
+`VMCHAMP_USER`, `VMCHAMP_SUDO` (yes no), `VMCHAMP_PROJECT` and `HOME`. Each
+runs with `sh -e`: the first failing command stops it.
+
+With `sudo no`, vmchamp removes sudo, the groups sudo, wheel, admin and
+docker, and its sudoers at every start. Everything else `run_layer` sets up
+stays as it is.
+
+In the machine the script is `/etc/vmchamp/custom.sh` (read-only);
+`vmchamp-info` shows it. `vmchamp status` has a line `custom`, and
+`vmchamp logs --custom` shows the output of both functions.
 
 ### Mirrors
 

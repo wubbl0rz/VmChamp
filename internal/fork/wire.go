@@ -77,6 +77,7 @@ type Manifest struct {
 	// RulesErrors is how many lines of Rules the source's vmchamp does
 	// not read itself: the target refuses only lines it reads worse.
 	RulesErrors int               `json:"rules_errors,omitempty"`
+	Custom      *string           `json:"custom,omitempty"`   // the custom setup, nil: none
 	Groups      string            `json:"groups,omitempty"`   // the global groups the rules use, as blocks
 	Features    map[string]string `json:"features,omitempty"` // the user's own features the settings use: name → file
 

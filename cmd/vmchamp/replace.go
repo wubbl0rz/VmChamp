@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/wubbl0rz/VmChamp/internal/custom"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -319,12 +320,16 @@ func machineDiff(p *project.Project, s *settings.Settings, m *engine.Machine) ([
 	if err != nil {
 		return nil, resize{}, err
 	}
+	_, sc, err := projectCustom(p)
+	if err != nil {
+		return nil, resize{}, err
+	}
 	// With the mounts as start finds them now (none it could not take:
 	// start says why then).
 	rsv := *s
 	resolveMounts(p, &rsv)
 	why, rs := replaceReasons(m, &rsv, p.User, machineHash(p, s, fs), "")
-	return why, rs, nil
+	return append(why, customChanged(m, custom.Hash(sc.LayerBody))...), rs, nil
 }
 
 // changedKeys is why plus rs's keys as "… changed".

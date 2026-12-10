@@ -54,6 +54,11 @@ type Row struct {
 	Sub []Row
 	// Heading makes the row a heading in a Sub, never chosen.
 	Heading string
+	// Open makes the row open something on the terminal of its own (an
+	// editor), shown with "…" after its label: Enter leaves the form's
+	// screen, runs it with the terminal as it was, and comes back. What
+	// it returns is shown as the row's error. Move is unused.
+	Open func() error
 }
 
 func (r *Row) hidden() bool { return r.Hidden != nil && r.Hidden() }
@@ -157,6 +162,24 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 				fmt.Fprintln(w)
 				return f.btn, nil
 			}
+			if open := f.open; open != nil {
+				f.open = nil
+				// Its own screen, the terminal as it was: the form goes,
+				// and is drawn anew below what open left.
+				draw(nil)
+				drawn = 0
+				fmt.Fprint(w, "\033[?25h")
+				unix.IoctlSetTermios(fd, setTermios, old)
+				err := open()
+				if err := unix.IoctlSetTermios(fd, setTermios, &raw); err != nil {
+					return 0, err
+				}
+				fmt.Fprint(w, "\033[?25l")
+				if err != nil {
+					f.err = err.Error()
+				}
+				break // the rest of buf was typed before it
+			}
 		}
 		f.height = height() // the terminal may have changed its size
 		draw(f.frame(false))
@@ -197,7 +220,8 @@ func (m *menu) step(d int) bool {
 }
 
 type form struct {
-	title  string // bold above the rows; "": none
+	title  string       // bold above the rows; "": none
+	open   func() error // a row's Open, to run (Form)
 	main   *menu
 	sub    *menu // the open Sub of main's chosen row; nil: none
 	typing bool  // typed is the chosen row's value until Set takes it
@@ -296,6 +320,9 @@ func (f *form) key(k string) bool {
 			case r.Sub != nil && r.locked() == "":
 				f.sub, f.err = newMenu(r.Sub), ""
 				return false
+			case r.Open != nil && r.locked() == "":
+				f.open, f.err = r.Open, ""
+				return false
 			}
 			k = "down" // on to the next row, from the last to the buttons
 		}
@@ -312,7 +339,7 @@ func (f *form) key(k string) bool {
 		case f.typing:
 		case r.locked() != "":
 			f.flash, f.flashAt = r.locked(), time.Now()
-		case r.Sub != nil: // only Enter opens it
+		case r.Sub != nil, r.Open != nil: // only Enter opens it
 		case r.Move != nil:
 			r.Move(map[string]int{"left": -1, "right": 1, " ": 0}[k])
 		}
@@ -643,7 +670,7 @@ func height() int {
 // label is r's label as the form shows it: a Sub's with " …" (it opens a
 // menu) until the form is done.
 func label(r Row, final bool) string {
-	if r.Sub != nil && !final {
+	if (r.Sub != nil || r.Open != nil) && !final {
 		return r.Label + " …"
 	}
 	return r.Label

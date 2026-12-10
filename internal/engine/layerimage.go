@@ -8,8 +8,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -26,6 +28,8 @@ type LayerImageOptions struct {
 	BaseID string // and its ID
 	Prekey string // plan.LayerPrekey
 	Script string // plan.LayerScript
+	// Labels are more labels of the image (a custom layer's owner).
+	Labels map[string]string
 	// Title is the build step's title (plan.StepMarker); "" is "features".
 	Title string
 	// As in BuildOptions.
@@ -79,15 +83,17 @@ func BuildLayerImage(ctx context.Context, cli *docker.Client, o LayerImageOption
 			}
 			key = plan.LayerKey(o.Prekey, info.Sources)
 			src, _ := json.Marshal(info.Sources)
-			return map[string]string{
+			l := map[string]string{
 				plan.LayerLabel: key, plan.LayerPrekeyLabel: o.Prekey, plan.LayerBaseLabel: o.BaseID,
 				plan.LayerSourcesLabel: string(src), plan.LayerTargetLabel: plan.TargetText(info.OSRelease),
-			}, nil
+			}
+			maps.Copy(l, o.Labels)
+			return l, nil
 		},
 	})
 	if err != nil {
-		if s := out.String(); strings.Contains(s, plan.LayerHomeWrite) {
-			return "", fmt.Errorf("%s", strings.TrimSpace(s[strings.Index(s, plan.LayerHomeWrite):]))
+		if msg, ok := plan.HomeWriteError(out.String()); ok {
+			return "", errors.New(msg)
 		}
 		return "", err
 	}

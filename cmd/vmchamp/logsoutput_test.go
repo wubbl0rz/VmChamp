@@ -173,8 +173,9 @@ func TestLogsPathContainerConsole(t *testing.T) {
 		t.Fatal(err)
 	}
 	build, _ := p.BuildLogFile()
+	cust, _ := p.CustomLogFile()
 	bridge, _ := p.BridgeLogFile()
-	if out.String() != build+"\n"+bridge+"\n" {
+	if out.String() != build+"\n"+cust+"\n"+bridge+"\n" {
 		t.Errorf("paths %q", out.String())
 	}
 	if got := ui.Plain(errOut.String()); got != "console: no file, the container's output: docker logs "+p.VM() {

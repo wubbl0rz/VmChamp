@@ -327,6 +327,7 @@ settings, homes and ssh files. Show what goes and ask first.`,
 		about: `Show the end of each project log on the host; inside the machine, journalctl.`,
 		opts: [][2]string{
 			{"--build", "the last image build"},
+			{"--custom", "the custom setup's run_layer and run_user"},
 			{"--bridge", "host requests and network refusals"},
 			{"--console", "the machine's console (vm) or output (container)"},
 			{"--builder", "the vm builder's console and network helper"},

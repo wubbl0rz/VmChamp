@@ -38,8 +38,13 @@ Where the files go: [self](self.md#where-vmchamp-keeps-its-files).
 
 ## In feature scripts and machines
 
-A feature's script gets `VMCHAMP_FEATURE`, `VMCHAMP_USER`, `ID` and
-`VERSION_ID`: see [features](features.md).
+A feature's script gets `VMCHAMP_FEATURE`, `VMCHAMP_USER`,
+`VMCHAMP_FAMILY` (debian ubuntu fedora rhel arch), `VMCHAMP_PKG` (apt dnf
+pacman), `VMCHAMP_KIND` (vm container), `ID` and `VERSION_ID`: see
+[features](features.md). The custom setup's `run_layer` and `run_user` get
+these too (but `VMCHAMP_FEATURE`), and `VMCHAMP_STAGE` (`layer` or `user`),
+`VMCHAMP_SUDO` (`yes` or `no`) and `VMCHAMP_PROJECT` (the machine's name):
+see [setup](setup.md#custom-setup).
 
 The shell that `vmchamp start` opens in a machine gets `VMCHAMP_THEME`
 (`dark` or `light`, the host's): the prompt's and `vmchamp-info`'s colors.
