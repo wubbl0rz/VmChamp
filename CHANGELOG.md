@@ -384,6 +384,9 @@ section after the version it tags).
   The question to give a device now says it becomes yours on the host,
   and that without a serial number the rule matches every device of
   that model.
+- The udev rule file keeps every user's entries when a hand edit left a
+  vmchamp mark without its rule line: the mark is dropped, no other line
+  is taken for its rule.
 - A suggested network rule (`vmchamp filter add`, `filter blocked`) is
   never a pattern (`*`, `*.com`) made from a name the machine sent.
 - The ssh entry refuses a ProxyCommand with a control character (a
