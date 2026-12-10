@@ -1,8 +1,10 @@
 package settings
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -17,14 +19,18 @@ func RootlessDevices(s *Settings, h Host) bool {
 }
 
 // devicesRow is the form's row of the setting devices: a Sub of the
-// host's USB devices to search (ui.Row.Find), each yes or no, and below
-// them those the settings name that are not plugged in. A device this
-// user may not open still shows, with why: setup offers the udev rule
-// that gives it (DevicesToGive).
+// host's USB devices to search (ui.Row.Find), each yes or no at the left
+// (ui.Row.Lead), and below them those the settings name that are not
+// plugged in. A device this user may not open shows as any other: setup
+// asks on saving whether to give it (DevicesToGive).
 func devicesRow(s *Settings, h Host) ui.Row {
+	cw := 0 // the class column: the details line up
+	for _, d := range h.USB {
+		cw = max(cw, len(d.Class))
+	}
 	var sub []ui.Row
 	for _, d := range h.USB {
-		sub = append(sub, deviceRow(s, h, d))
+		sub = append(sub, deviceRow(s, d, cw))
 	}
 	var gone []ui.Row
 	for _, sp := range s.DeviceSpecs() {
@@ -65,27 +71,25 @@ func devicesRow(s *Settings, h Host) ui.Row {
 	}
 }
 
-// deviceRow is host device d: on when an entry of s names it.
-func deviceRow(s *Settings, h Host, d usb.Device) ui.Row {
+// deviceRow is host device d: on when an entry of s names it. Its note
+// is its ID, class (in cw columns) and serial: "0fcf:1009 serial s/n A1".
+func deviceRow(s *Settings, d usb.Device, cw int) ui.Row {
 	on := func() bool {
 		return slices.ContainsFunc(s.DeviceSpecs(), func(sp usb.Spec) bool { return sp.Matches(d) })
 	}
+	note := d.ID()
+	if cw > 0 {
+		note += " " + fmt.Sprintf("%-*s", cw, d.Class)
+	}
+	if d.Serial != "" {
+		note += " s/n " + d.Serial
+	}
 	return ui.Row{
-		Label: d.Title(),
-		Value: func() string { return yesNo(on()) },
-		Note: func() string {
-			n := d.ID()
-			if d.Serial != "" {
-				n += " " + d.Serial
-			}
-			if d.Class != "" {
-				n += " · " + d.Class
-			}
-			if !h.USBUsable[d.Port] {
-				n += " · not yours on this host: setup offers to give it to you"
-			}
-			return n
-		},
+		Label:  d.Title(),
+		Value:  func() string { return yesNo(on()) },
+		Values: yesNoValues,
+		Lead:   true,
+		Note:   func() string { return strings.TrimRight(note, " ") },
 		Move: func(int) {
 			specs := s.DeviceSpecs()
 			if on() {
@@ -95,7 +99,6 @@ func deviceRow(s *Settings, h Host, d usb.Device) ui.Row {
 			}
 			s.Devices = usb.FormatList(specs)
 		},
-		Ends: func() (bool, bool) { return yesNoEnds(on()) },
 	}
 }
 
@@ -104,9 +107,11 @@ func deviceRow(s *Settings, h Host, d usb.Device) ui.Row {
 func specRow(s *Settings, sp usb.Spec) ui.Row {
 	on := func() bool { return slices.Contains(s.DeviceSpecs(), sp) }
 	return ui.Row{
-		Label: sp.String(),
-		Value: func() string { return yesNo(on()) },
-		Note:  func() string { return "not plugged in: comes when it is" },
+		Label:  sp.String(),
+		Value:  func() string { return yesNo(on()) },
+		Values: yesNoValues,
+		Lead:   true,
+		Note:   func() string { return "comes when plugged in" },
 		Move: func(int) {
 			specs := s.DeviceSpecs()
 			if on() {
@@ -116,7 +121,6 @@ func specRow(s *Settings, sp usb.Spec) ui.Row {
 			}
 			s.Devices = usb.FormatList(specs)
 		},
-		Ends: func() (bool, bool) { return yesNoEnds(on()) },
 	}
 }
 

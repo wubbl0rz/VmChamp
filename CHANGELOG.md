@@ -154,6 +154,11 @@ section after the version it tags).
   and an emptied feature was an error.
 - The filter view's header shows the project's name plain bold, no more
   colour gradient (it looked restless).
+- **`vmchamp setup`'s USB devices page** is calmer: yes or no stands at
+  the left of each device (yes bold, no dim), in a column of fixed
+  width, so the list no longer shifts while you switch one; the details
+  line up (`vendor:product`, kind, serial as `s/n`). The "not yours on
+  this host" note is gone from the list: setup still asks on saving.
 
 - **The network mode changes only in `vmchamp setup`**: `vmchamp network`
   is gone, with `network --for`. `vmchamp setup network=MODE` (or the

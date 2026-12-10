@@ -229,8 +229,9 @@ kernel, takes the host's memory minus 2 GiB, and has no disk size or nested.
 USB devices of the host (a dev board, an ANT+ stick, a JTAG probe, a
 phone for adb) that the machine gets as they are: its programs open them
 raw through `/dev/bus/usb` (libusb), as on the host. In the form,
-`devices …` lists what is plugged in (name, `vendor:product`, serial,
-kind); type to search, space picks one. The setting keeps
+`devices …` lists what is plugged in, yes or no at the left, then name,
+`vendor:product`, kind and serial (`s/n`); type to search, space picks
+one. Whether a device is yours on the host setup asks when it saves. The setting keeps
 `vendor:product:serial` (`vmchamp setup devices=0fcf:1009:A1B2`,
 `devices=none`): a device without a serial is picked only while just one
 of its kind is plugged in.

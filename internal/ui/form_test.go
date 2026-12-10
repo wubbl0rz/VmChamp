@@ -687,3 +687,54 @@ func TestFormOpenRow(t *testing.T) {
 		t.Errorf("label %q", got)
 	}
 }
+
+// Lead rows: yes or no at the left, in a column of their own, and
+// nothing moves when one is switched (it did: the notes' column took the
+// width of the values there were).
+func TestFormLead(t *testing.T) {
+	on := map[int]bool{}
+	var sub []Row
+	for i, l := range []string{"Dynastream Innovations, Inc. ANT USB-m Stick", "YubiKey"} {
+		sub = append(sub, Row{Label: l, Lead: true, Values: func() []string { return []string{"yes", "no"} },
+			Value: func() string {
+				if on[i] {
+					return "yes"
+				}
+				return "no"
+			},
+			Note: func() string { return "0fcf:1009  serial" },
+			Move: func(int) { on[i] = !on[i] }})
+	}
+	f := newForm([]Row{{Label: "devices", Value: func() string { return "none" }, Sub: sub}})
+	f.width = 80
+	f.key("enter")
+	rows := func() []string {
+		var ls []string
+		for _, l := range f.frame(false) {
+			if l := noColor(l); strings.Contains(l, "0fcf:1009") {
+				ls = append(ls, l)
+			}
+		}
+		return ls
+	}
+	before := rows()
+	if len(before) != 2 || !strings.HasPrefix(before[0], "  ›  no  Dynastream") || !strings.HasPrefix(before[1], "     no  YubiKey") {
+		t.Fatalf("lines %q", before)
+	}
+	f.key(" ")
+	after := rows()
+	if !strings.HasPrefix(after[0], "  › yes  Dynastream") {
+		t.Errorf("toggled: %q", after[0])
+	}
+	for i := range before {
+		if a, b := strings.Index(after[i], "0fcf"), strings.Index(before[i], "0fcf"); a != b {
+			t.Errorf("row %d: the note moved from %d to %d", i, b, a)
+		}
+	}
+	if h := helpLine(f); strings.TrimSpace(h) != "" {
+		t.Errorf("help line %q", h)
+	}
+	if k := f.keyHint("", 79); !strings.Contains(k, "space toggles") {
+		t.Errorf("keys %q", k)
+	}
+}
