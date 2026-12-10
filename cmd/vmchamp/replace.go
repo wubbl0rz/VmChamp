@@ -84,6 +84,13 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 		case k == "network":
 			rs.Network = want
 			rs.what = append(rs.what, sizeChange("network", got, want, ""))
+		case k == "mounts":
+			vols := []string{}
+			if want != "" {
+				vols = strings.Split(want, ",") // mounts.Key's
+			}
+			rs.Mounts = &vols
+			rs.what = append(rs.what, "mounts changed")
 		default:
 			differ = append(differ, k)
 		}
@@ -100,6 +107,9 @@ type resize struct {
 	CPUs, MemMiB, DiskGiB int    // the new values; 0: unchanged
 	Nested, Balloon       *bool  // nil: unchanged
 	Network               string // the network mode (vm; a container on netd's); "": unchanged
+	// Mounts are the vm's new volumes of the setting mounts (mounts.Key
+	// split); nil: unchanged.
+	Mounts *[]string
 	// notLive says why a running machine cannot switch network mode live
 	// (engine.LiveNetwork); "" otherwise.
 	notLive string
@@ -132,6 +142,8 @@ func (r resize) without(key string) resize {
 		r.Nested = nil
 	case "balloon":
 		r.Balloon = nil
+	case "mounts":
+		r.Mounts = nil
 	}
 	r.what = slices.DeleteFunc(slices.Clone(r.what), func(w string) bool { return strings.HasPrefix(w, key+" ") })
 	return r
@@ -157,13 +169,16 @@ func (r resize) labels() map[string]string {
 	if r.Network != "" {
 		l[engine.SettingLabel("network")] = r.Network
 	}
+	if r.Mounts != nil {
+		l[engine.SettingLabel("mounts")] = strings.Join(*r.Mounts, ",")
+	}
 	return l
 }
 
 // apply resizes the stopped machine m.
 func (r resize) apply(ctx context.Context, t *ui.Task, m *engine.Machine) error {
 	t.Phase("resizing (%s)", r)
-	s := engine.Sizes{CPUs: r.CPUs, MemMiB: r.MemMiB, DiskGiB: r.DiskGiB, Nested: r.Nested, Balloon: r.Balloon, Network: r.Network}
+	s := engine.Sizes{CPUs: r.CPUs, MemMiB: r.MemMiB, DiskGiB: r.DiskGiB, Nested: r.Nested, Balloon: r.Balloon, Network: r.Network, Mounts: r.Mounts}
 	return engine.BackendOf(m).Resize(ctx, t.Log(), m.Name, s, r.labels())
 }
 
@@ -304,7 +319,11 @@ func machineDiff(p *project.Project, s *settings.Settings, m *engine.Machine) ([
 	if err != nil {
 		return nil, resize{}, err
 	}
-	why, rs := replaceReasons(m, s, p.User, machineHash(p, s, fs), "")
+	// With the mounts as start finds them now (none it could not take:
+	// start says why then).
+	rsv := *s
+	resolveMounts(p, &rsv)
+	why, rs := replaceReasons(m, &rsv, p.User, machineHash(p, s, fs), "")
 	return why, rs, nil
 }
 

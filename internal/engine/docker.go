@@ -428,7 +428,7 @@ func dockerConfig(o UpOptions, k engineKind) (docker.CreateContainerOptions, err
 	labels[rulesLabel] = o.RulesFile
 	pids := int64(containerPids)
 	host := &docker.HostConfig{
-		Binds:        o.Volumes,
+		Binds:        o.allVolumes(),
 		Tmpfs:        map[string]string{"/run": "", "/run/lock": ""},
 		CgroupnsMode: "private",
 		NetworkMode:  "none",
@@ -452,7 +452,7 @@ func dockerConfig(o UpOptions, k engineKind) (docker.CreateContainerOptions, err
 		// Podman runs /sbin/init in its systemd mode, cgroups included.
 		conf.Cmd = append([]string{"/sbin/init"}, initArgs...)
 		// nosuid,nodev; Docker's binds take no options, so bootMounts remounts them.
-		host.Binds = nosuidBinds(o.Volumes)
+		host.Binds = nosuidBinds(o.allVolumes())
 		// Its systemd mode's /tmp could take half the host's memory.
 		tmp := "rw,exec,nosuid,nodev,mode=1777"
 		if n := tmpBytes(int64(o.MemMiB)<<20, k.memTotal); n > 0 {
@@ -501,7 +501,7 @@ func dockerConfig(o UpOptions, k engineKind) (docker.CreateContainerOptions, err
 // Up creates and starts the container of o; disk size and nested are VM-only.
 func (b DockerBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error {
 	ctx = b.bind(ctx)
-	if err := checkVolumes(o.Volumes); err != nil {
+	if err := checkVolumes(o.allVolumes()); err != nil {
 		return err
 	}
 	cli, err := dockerClient(ctx)
@@ -558,7 +558,7 @@ func (b DockerBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error
 		cli.RemoveContainer(docker.RemoveContainerOptions{ID: o.Name, Force: true, RemoveVolumes: true, Context: context.WithoutCancel(ctx)})
 		return err
 	}
-	if err := startContainer(ctx, cli, o.Name, bootOf(!k.podman, k, o.Volumes)); err != nil {
+	if err := startContainer(ctx, cli, o.Name, bootOf(!k.podman, k, o.allVolumes())); err != nil {
 		return err
 	}
 	if netdNetwork(o.Network) {

@@ -281,3 +281,10 @@ func ProjectsCacheDir() (string, error) {
 	}
 	return filepath.Join(cache, "projects"), nil
 }
+
+// RealPath is path with its symlinks followed, also those of a part that
+// is not there yet (resolve).
+func RealPath(path string) (string, error) { return resolve(path, 0) }
+
+// Within tells whether path is root or lies under it; both clean.
+func Within(path, root string) bool { return within(path, root) }

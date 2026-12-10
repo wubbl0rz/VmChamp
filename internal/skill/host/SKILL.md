@@ -136,8 +136,8 @@ exact command, and let the user run them.
 - `vmchamp setup`: the settings form (Linux, backend, engine, sizes,
   network mode, sudo, features, ...); `vmchamp setup KEY=VALUE...` sets
   keys without it (`vmchamp setup cpus=4 memory=8G`; keys: `name distro
-  backend cpus memory disk nested balloon network features ssh_agent
-  clone sudo clipboard notify git_name git_email`). Changing features,
+  backend cpus memory disk nested balloon network features mounts
+  ssh_agent clone sudo clipboard notify git_name git_email`). Changing features,
   the Linux, the backend, the engine, sudo or clone replaces the machine
   at the next start (`/work` and the home survive, the rest of its disk
   does not). The settings are TOML files,
@@ -156,6 +156,19 @@ exact command, and let the user run them.
   change the project's. Nothing installs a feature inside a running
   machine: the next start replaces the machine. `vmchamp features new`,
   `edit`, `delete` and `test` are for the user's own features.
+- Extra host dirs (a dotfiles repo, skills): `vmchamp mounts` lists
+  them (only reads); `vmchamp mounts add ~/dotfiles` and `vmchamp mounts
+  rm ~/dotfiles` change the project's, `--global` every machine's
+  (`mounts` in vmchamp's config). Live and read-only, enforced on the
+  host (root in the machine cannot write); each lands under
+  `/vmchamp/host` at its host path. Directories only (no single files).
+  `--rw` lets the machine write there: it can then change files the
+  host runs later (a `.bashrc`, a skill or hook, `.git/hooks`); never
+  suggest `--rw` without saying so. Dirs with keys or tokens (the home
+  itself, `~/.ssh`, `~/.gnupg`, `~/.minisign`, all of `~/.claude` or
+  `~/.config`, vmchamp's own dirs) warn and ask: never suggest one,
+  nor `--yes` for one; that is the user's call. The next start applies
+  a change (a container is replaced).
 - Network rules (mode filtered): `vmchamp filter` lists them (in a
   terminal: the filter view, a full-screen view for the user, where
   `m` switches the mode and `@` edits groups);
@@ -179,7 +192,7 @@ exact command, and let the user run them.
   proxies).
 - `vmchamp self config`: vmchamp's own settings for every project
   (`~/.config/vmchamp/config.toml`: `user`, the machine user's name,
-  `theme`, `virtiofsd_sandbox`). `vmchamp self config` lists them and
+  `theme`, `virtiofsd_sandbox`, `mounts`). `vmchamp self config` lists them and
   `vmchamp self config user` prints one: both only read. Setting
   (`vmchamp self config user=champ`, `--unset`, `edit`) is the user's:
   another user makes every machine outdated.

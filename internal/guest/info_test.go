@@ -182,8 +182,8 @@ func TestGatherInfoVM(t *testing.T) {
 		r.DiskTotalMiB != 40<<10 || r.DiskFreeMiB != 31<<10 || !r.Balloon || !r.Reclaimd {
 		t.Errorf("resources %+v", r)
 	}
-	if len(in.Mounts) != 2 || in.Mounts[0] != (InfoMount{"/work"}) || in.Mounts[1] != (InfoMount{"/home/max"}) {
-		t.Errorf("mounts %q", in.Mounts)
+	if len(in.Mounts) != 2 || in.Mounts[0] != (InfoMount{Guest: "/work"}) || in.Mounts[1] != (InfoMount{Guest: "/home/max"}) {
+		t.Errorf("mounts %+v", in.Mounts)
 	}
 	if len(in.Helpers) != 3 || in.Helpers[0].Command != "vmchamp-open" {
 		t.Errorf("helpers %+v", in.Helpers)

@@ -24,7 +24,10 @@ const (
 
 // InfoMount is a machine dir shared from the host. The host path is left out:
 // it names the host user and their dirs (audit VV-5).
-type InfoMount struct{ Guest string }
+type InfoMount struct {
+	Guest    string
+	ReadOnly bool // the host refuses writes (guest.InfoMount)
+}
 
 // infoScript is vmchamp-info.
 var infoScript = `#!/bin/sh
@@ -122,7 +125,11 @@ func infoSetup(m Machine) []string {
 		kv = append(kv, "userns="+yesNo(*m.UserNS))
 	}
 	for _, mt := range m.Mounts {
-		kv = append(kv, "mount="+mt.Guest)
+		if mt.ReadOnly {
+			kv = append(kv, "mount="+mt.Guest+" ro")
+		} else {
+			kv = append(kv, "mount="+mt.Guest)
+		}
 	}
 	for i, l := range kv {
 		// Control characters could break the line format.

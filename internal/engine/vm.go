@@ -97,8 +97,57 @@ type vmState struct {
 
 // vmMount is a host dir mounted in the guest by virtiofs.
 type vmMount struct {
-	Host  string `json:"host"`
-	Guest string `json:"guest"`
+	Host     string `json:"host"`
+	Guest    string `json:"guest"`
+	ReadOnly bool   `json:"ro,omitempty"` // virtiofsd refuses writes
+	// Extra: of the setting mounts (UpOptions.Mounts), which a resize
+	// replaces (Sizes.Mounts).
+	Extra bool `json:"extra,omitempty"`
+}
+
+// volume is m as checkVolumes takes it: host:guest[:ro].
+func (m vmMount) volume() string {
+	v := m.Host + ":" + m.Guest
+	if m.ReadOnly {
+		v += ":ro"
+	}
+	return v
+}
+
+// parseVMMount reads a volume host:guest[:ro] of the vm name.
+func parseVMMount(name, v string) (vmMount, error) {
+	host, guest, ok := strings.Cut(v, ":")
+	ro := false
+	if g, found := strings.CutSuffix(guest, ":ro"); found {
+		guest, ro = g, true
+	}
+	if !ok || !filepath.IsAbs(host) || !strings.HasPrefix(guest, "/") || strings.ContainsAny(guest, ":, ") {
+		return vmMount{}, fmt.Errorf("vm %s: volume %q: want /host:/guest[:ro]", name, v)
+	}
+	if guest == plan.GuestBinDir || strings.HasPrefix(guest, plan.GuestBinDir+"/") {
+		return vmMount{}, fmt.Errorf("vm %s: volume %q: %s is vmchamp's", name, v, plan.GuestBinDir)
+	}
+	return vmMount{Host: host, Guest: guest, ReadOnly: ro}, nil
+}
+
+// setExtraMounts replaces s's mounts of the setting (Extra) by vols.
+func (s *vmState) setExtraMounts(vols []string) error {
+	var ms []vmMount
+	for _, m := range s.Mounts {
+		if !m.Extra {
+			ms = append(ms, m)
+		}
+	}
+	for _, v := range vols {
+		m, err := parseVMMount(s.Name, v)
+		if err != nil {
+			return err
+		}
+		m.Extra = true
+		ms = append(ms, m)
+	}
+	s.Mounts = ms
+	return nil
 }
 
 // nic tells whether the machine has a network card (netd).
@@ -257,14 +306,14 @@ func newVMState(o UpOptions) (*vmState, error) {
 		s.DiskGiB = vmDefaultDiskGiB
 	}
 	for _, v := range o.Volumes {
-		host, guest, ok := strings.Cut(v, ":")
-		if !ok || !filepath.IsAbs(host) || !strings.HasPrefix(guest, "/") || strings.ContainsAny(guest, ":, ") {
-			return nil, fmt.Errorf("vm %s: volume %q: want /host:/guest", o.Name, v)
+		m, err := parseVMMount(o.Name, v)
+		if err != nil {
+			return nil, err
 		}
-		if guest == plan.GuestBinDir || strings.HasPrefix(guest, plan.GuestBinDir+"/") {
-			return nil, fmt.Errorf("vm %s: volume %q: %s is vmchamp's", o.Name, v, plan.GuestBinDir)
-		}
-		s.Mounts = append(s.Mounts, vmMount{Host: host, Guest: guest})
+		s.Mounts = append(s.Mounts, m)
+	}
+	if err := s.setExtraMounts(o.Mounts); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -361,7 +410,7 @@ func vmBoot(ctx context.Context, dir string, s *vmState) error {
 	killHelpers(run)
 	var vols []string
 	for _, m := range s.Mounts {
-		vols = append(vols, m.Host)
+		vols = append(vols, m.volume())
 	}
 	if err := checkVolumes(vols); err != nil {
 		return fmt.Errorf("vm %s: %w", s.Name, err)
@@ -472,7 +521,7 @@ func vmSpecOf(s *vmState, dir, run, pub, rootPub, guestBin string) (VMSpec, erro
 	}
 	for i, m := range s.Mounts {
 		tag := "vol" + strconv.Itoa(i)
-		spec.Shares = append(spec.Shares, VMShare{Tag: tag, Dir: m.Host, Pin: true})
+		spec.Shares = append(spec.Shares, VMShare{Tag: tag, Dir: m.Host, Pin: true, ReadOnly: m.ReadOnly})
 		mounts = append(mounts, tag+":"+m.Guest)
 	}
 	if len(mounts) > 0 {
@@ -885,6 +934,14 @@ func resizeVMState(dir string, s *vmState, sz Sizes, labels map[string]string) e
 	}
 	if sz.Network != "" {
 		s.Network = sz.Network
+	}
+	if sz.Mounts != nil {
+		if err := s.setExtraMounts(*sz.Mounts); err != nil {
+			if grownFrom >= 0 {
+				setDiskSize(root, grownFrom, true)
+			}
+			return err
+		}
 	}
 	if s.Labels == nil {
 		s.Labels = map[string]string{}

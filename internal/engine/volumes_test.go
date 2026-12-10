@@ -97,3 +97,42 @@ func TestCheckVolumesNamed(t *testing.T) {
 		t.Fatalf("checkVolumes(%q): %v", vols, err)
 	}
 }
+
+// A mount of the setting in the machine's home (~/ai/skills): the
+// machine could make a part of the way there a symlink (~/ai -> /etc),
+// and the mount would land over a dir of its own system. Each part must
+// be a real dir on the host; one not there is made.
+func TestCheckVolumesGuestNested(t *testing.T) {
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	skills := filepath.Join(tmp, "skills")
+	for _, d := range []string{home, skills} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vols := []string{home + ":/home/u", skills + ":/home/u/ai/skills:rw"}
+	if err := checkVolumes(vols); err != nil {
+		t.Fatalf("fresh: %v", err)
+	}
+	if fi, err := os.Lstat(filepath.Join(home, "ai", "skills")); err != nil || !fi.IsDir() {
+		t.Errorf("the way not made: %v", err)
+	}
+	// ~/ai made a link by the machine.
+	os.RemoveAll(filepath.Join(home, "ai"))
+	etc := filepath.Join(tmp, "etc")
+	os.MkdirAll(filepath.Join(etc, "skills"), 0o755)
+	if err := os.Symlink(etc, filepath.Join(home, "ai")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkVolumes(vols); err == nil || !strings.Contains(err.Error(), "/home/u/ai in the machine is a symlink") {
+		t.Errorf("link on the way: %v", err)
+	}
+	// The mount point itself a link.
+	os.Remove(filepath.Join(home, "ai"))
+	os.Mkdir(filepath.Join(home, "ai"), 0o755)
+	os.Symlink(etc, filepath.Join(home, "ai", "skills"))
+	if err := checkVolumes(vols); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Errorf("link as the mount point: %v", err)
+	}
+}

@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 )
 
 // Every key is whole: a description, a default it takes, completion
 // values it takes; none is called as a subcommand of vmchamp self config.
 func TestKeys(t *testing.T) {
-	if !slices.Equal(KeyNames(), []string{"user", "virtiofsd_sandbox", "theme"}) {
+	if !slices.Equal(KeyNames(), []string{"user", "virtiofsd_sandbox", "theme", "mounts"}) {
 		t.Errorf("KeyNames = %q", KeyNames())
 	}
 	for _, k := range Keys {
@@ -36,7 +37,7 @@ func TestKeys(t *testing.T) {
 	if err != nil || k.Default != project.DefaultUser || k.Consequence == "" {
 		t.Errorf("Lookup(user) = %+v, %v", k, err)
 	}
-	if _, err := Lookup("foo"); err == nil || err.Error() != `unknown key "foo": the keys are user, virtiofsd_sandbox, theme` {
+	if _, err := Lookup("foo"); err == nil || err.Error() != `unknown key "foo": the keys are user, virtiofsd_sandbox, theme, mounts` {
 		t.Errorf("Lookup(foo): %v", err)
 	}
 }
@@ -111,7 +112,7 @@ func TestTemplate(t *testing.T) {
 		t.Fatalf("Template parses as %+v, %v:\n%s", c, err, b)
 	}
 	for _, k := range Keys {
-		if !strings.Contains(string(b), "\n# "+k.Name+" = \""+k.Default+"\"\n") {
+		if !strings.Contains(string(b), "\n# "+k.Name+" = "+tomlkv.Format(k.Kind, k.Default)+"\n") {
 			t.Errorf("no # %s = %q in:\n%s", k.Name, k.Default, b)
 		}
 	}

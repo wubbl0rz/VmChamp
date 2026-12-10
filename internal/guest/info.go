@@ -194,10 +194,13 @@ type Info struct {
 // and their dirs (audit VV-5).
 type InfoMount struct {
 	Guest string `json:"guest"`
+	// ReadOnly: the host's side refuses every write (the setting mounts,
+	// without rw), root's too.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // InfoMountKey is InfoFile's key of a mount, a line each:
-// mount=<guest path>.
+// mount=<guest path>, then " ro" for a read-only one.
 const InfoMountKey = "mount"
 
 // InfoHelper is a helper command the machine has.
@@ -443,8 +446,9 @@ func recordedMounts(file string) []InfoMount {
 		if !ok {
 			continue
 		}
+		v, ro := strings.CutSuffix(v, " ro")
 		if strings.HasPrefix(v, "/") {
-			ms = append(ms, InfoMount{Guest: v})
+			ms = append(ms, InfoMount{Guest: v, ReadOnly: ro})
 		}
 	}
 	return ms
@@ -541,9 +545,16 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		if i == 0 {
 			label = "mounts"
 		}
-		line(label, "%s", m.Guest)
+		if m.ReadOnly {
+			line(label, "%s · read-only", m.Guest)
+		} else {
+			line(label, "%s", m.Guest)
+		}
 	}
 	explain("kept when the machine is replaced; the rest of the disk is not")
+	if slices.ContainsFunc(in.Mounts, func(m InfoMount) bool { return m.ReadOnly }) {
+		explain("the host's dirs, live; read-only ones refuse every write, root's too (vmchamp mounts on the host)")
+	}
 
 	if in.Sudo {
 		line("sudo", "yes")

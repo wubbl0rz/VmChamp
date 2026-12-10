@@ -10,6 +10,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -158,7 +159,32 @@ func Rows(s *Settings, h Host) []ui.Row {
 			Ends: func() (bool, bool) { return yesNoEnds(!s.NoSudo) },
 		},
 	}
-	return append(append(rows, featureRows(s, h)...), advancedRow(s, h))
+	return append(append(rows, featureRows(s, h)...), mountsRow(s), advancedRow(s, h))
+}
+
+// GlobalMounts are the mounts of vmchamp's config, every machine's (the
+// form shows them with the project's).
+var GlobalMounts []mounts.Entry
+
+// mountsRow shows the machine's mounts (package mounts): the form does
+// not change them, vmchamp mounts add and rm do (paths are typed best in
+// the shell, which completes them).
+func mountsRow(s *Settings) ui.Row {
+	return ui.Row{
+		Label: "mounts",
+		Value: func() string {
+			var ws []string
+			for _, m := range mounts.Merge(GlobalMounts, s.MountEntries()) {
+				w := m.Path
+				if m.RW {
+					w += " (rw)"
+				}
+				ws = append(ws, w)
+			}
+			return cmp.Or(strings.Join(ws, " · "), "none")
+		},
+		Locked: func() string { return "vmchamp mounts add|rm DIR changes them" },
+	}
 }
 
 // advancedRow is the form's row of what Ask does not ask: a Sub of

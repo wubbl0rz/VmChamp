@@ -40,6 +40,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/config"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
@@ -70,6 +71,7 @@ func main() {
 		"filter":     filter,
 		"network":    network,
 		"features":   features,
+		"mounts":     mountsCmd,
 		"secret":     secretCmd,
 		"completion": completion,
 		"skill":      runSkill,
@@ -176,6 +178,8 @@ func loadConfig() error {
 	project.UserName = c.User
 	engine.VirtiofsdSandbox = c.VirtiofsdSandbox
 	ui.SetTheme(c.Theme)
+	globalMounts, _ = mounts.ParseList(c.Mounts) // Parse checked it
+	settings.GlobalMounts = globalMounts
 	return nil
 }
 

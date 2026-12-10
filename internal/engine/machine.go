@@ -30,11 +30,15 @@ type UpOptions struct {
 	Image    string            // Docker: the image in the engine
 	Labels   map[string]string // ProjectLabel and whatever else to remember
 	Volumes  []string          // host:guest[:ro]
-	SSHPort  int               // host port on 127.0.0.1 for the VM's port 22
-	CPUs     int               // 0 = the backend's default
-	MemMiB   int               // 0 = the backend's default
-	DiskGiB  int               // the VM's disk; 0 = the backend's default
-	Nested   bool              // the VM can run its own VMs (/dev/kvm)
+	// Mounts are the volumes of the setting mounts (host:guest[:ro],
+	// package mounts): a vm takes other ones at its next start
+	// (Sizes.Mounts), a container only as a new machine.
+	Mounts  []string
+	SSHPort int  // host port on 127.0.0.1 for the VM's port 22
+	CPUs    int  // 0 = the backend's default
+	MemMiB  int  // 0 = the backend's default
+	DiskGiB int  // the VM's disk; 0 = the backend's default
+	Nested  bool // the VM can run its own VMs (/dev/kvm)
 	// Balloon returns freed guest memory to the host (VMSpec.Balloon, reclaimd).
 	Balloon bool
 	Network string // NetInternet, NetAll, NetFiltered or NetClosed
@@ -53,6 +57,11 @@ type UpOptions struct {
 	// capability raises privileges; only when sudo is off and no feature
 	// needs one (guest.Requires.Setuid).
 	NoNewPrivs bool
+}
+
+// allVolumes are o's volumes and its mounts'.
+func (o UpOptions) allVolumes() []string {
+	return append(append([]string(nil), o.Volumes...), o.Mounts...)
 }
 
 // UserNSLabel records UpOptions.UserNS on a container machine.

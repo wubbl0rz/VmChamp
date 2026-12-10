@@ -135,7 +135,7 @@ func TestHelpPages(t *testing.T) {
 				gsub = words[2]
 			}
 			want = slices.Sorted(slices.Values(filterFlagNames(sub, gsub)))
-		case len(words) == 1 && name != "features" && name != "self" && name != "unattended" && name != "secret":
+		case len(words) == 1 && name != "features" && name != "self" && name != "unattended" && name != "secret" && name != "mounts":
 			want = realOptions(commandFlags(name))
 		default:
 			// A subcommand lists a subset of its command's.

@@ -41,7 +41,7 @@ func TestParseUser(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	for in, want := range map[string]string{
-		"user = \"alice\"\nfoo = \"1\"\n": "line 2: foo: unknown key: the keys are user, virtiofsd_sandbox, theme",
+		"user = \"alice\"\nfoo = \"1\"\n": "line 2: foo: unknown key: the keys are user, virtiofsd_sandbox, theme, mounts",
 		"user = alice\n":                  "line 1: unexpected character U+0061 'a' at start of value (a string goes in quotes: \"x\")",
 		"\nuser = 1\n":                    "line 2: user: want a string in quotes, as \"x\", not a number",
 	} {

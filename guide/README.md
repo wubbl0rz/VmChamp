@@ -17,6 +17,7 @@ One page per command: its `--help` output, then the details.
 - [network](network.md): show or change the network mode
 - [filter](filter.md): show or change the network rules of mode filtered
 - [secret](secret.md): list host files a machine may ask to read; answer it
+- [mounts](mounts.md): list or change the host dirs a machine sees, read-only
 - [skill](skill.md): print the skill that teaches AI agents to use vmchamp
 - [completion](completion.md): install or print shell completion (bash, zsh or fish)
 - [unattended](unattended.md): print JSON for programs (agents, scripts, CI)

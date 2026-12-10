@@ -35,6 +35,7 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"setup":    setupComplete,
 	"move":     moveComplete,
 	"secret":   secretComplete,
+	"mounts":   mountsComplete,
 }
 
 // machinesComplete completes the last of words as the value of -m (the
