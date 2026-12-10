@@ -266,6 +266,10 @@ section after the version it tags).
 
 ### Fixed
 
+- **`apt install <Tab>` completes package names** on Debian and Ubuntu
+  machines: the base keeps apt's package cache, which the Debian and
+  Ubuntu images turned off (their `docker-clean` apt config is gone).
+  About 90 MB more per base.
 - **A vm's failed feature install no longer prints the whole install
   script**: the error says how it exited, with the last lines of output.
 - **A second `-m`** to a command that takes one machine is an error
