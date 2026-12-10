@@ -259,6 +259,10 @@ func (w *window) create(s *xproto.ScreenInfo) error {
 		return err
 	}
 	render.CreatePicture(w.c, w.pic, xproto.Drawable(w.win), winFmt, 0, nil)
+	if !w.l.Field.Empty() {
+		w.textCursor()
+	}
+	xproto.MapSubwindows(w.c, w.win)
 	xproto.MapWindow(w.c, w.win)
 	// Ask for the focus (a window manager may refuse: then the urgency
 	// hint marks it).
@@ -267,6 +271,38 @@ func (w *window) create(s *xproto.ScreenInfo) error {
 	xproto.SendEvent(w.c, false, s.Root,
 		xproto.EventMaskSubstructureRedirect|xproto.EventMaskSubstructureNotify, string(ev.Bytes()))
 	return nil
+}
+
+// xcXterm is the text cursor (the I-beam) of the X cursor font; its mask
+// is the next glyph.
+const xcXterm = 152
+
+// textCursor puts an InputOnly window with the text cursor over the
+// field: the display shows the I-beam while the pointer is over it,
+// with nothing sent on a move. Its events go on to the window (it
+// selects none). Without the cursor font: the window's own cursor.
+func (w *window) textCursor() {
+	fid, err := xproto.NewFontId(w.c)
+	if err != nil {
+		return
+	}
+	if xproto.OpenFontChecked(w.c, fid, uint16(len("cursor")), "cursor").Check() != nil {
+		return
+	}
+	defer xproto.CloseFont(w.c, fid)
+	cid, err := xproto.NewCursorId(w.c)
+	if err != nil {
+		return
+	}
+	xproto.CreateGlyphCursor(w.c, cid, fid, fid, xcXterm, xcXterm+1, 0, 0, 0, 0xffff, 0xffff, 0xffff)
+	defer xproto.FreeCursor(w.c, cid)
+	over, err := xproto.NewWindowId(w.c)
+	if err != nil {
+		return
+	}
+	r := w.l.Field
+	xproto.CreateWindow(w.c, 0, over, w.win, int16(r.Min.X), int16(r.Min.Y), uint16(r.Dx()), uint16(r.Dy()), 0,
+		xproto.WindowClassInputOnly, 0, xproto.CwCursor, []uint32{uint32(cid)})
 }
 
 // keymap reads the display's keyboard map (keycode to keysyms).

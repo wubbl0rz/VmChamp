@@ -449,6 +449,35 @@ func TestShowInputHidden(t *testing.T) {
 	h.want(Result{Closed: ClosedEscape})
 }
 
+// The field has the text cursor: a window of its own over it (the
+// display shows the cursor; motion costs nothing).
+func TestShowInputCursor(t *testing.T) {
+	h := start(t, inputReq)
+	tr, err := xproto.QueryTree(h.drv, h.win).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tr.Children) != 1 {
+		t.Fatalf("%d windows in the popup, want 1 over the field", len(tr.Children))
+	}
+	g, err := xproto.GetGeometry(h.drv, xproto.Drawable(tr.Children[0])).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := image.Rect(int(g.X), int(g.Y), int(g.X)+int(g.Width), int(g.Y)+int(g.Height)); got != h.l.Field {
+		t.Errorf("the window over the field is at %v, the field at %v", got, h.l.Field)
+	}
+	before := h.sent.Load()
+	h.move(h.fieldPt(5))
+	h.move(h.fieldPt(20))
+	h.settle()
+	if n := h.sent.Load() - before; n != 0 {
+		t.Errorf("moving over the field sent %d bytes", n)
+	}
+	h.key(ksEscape)
+	h.want(Result{Closed: ClosedEscape})
+}
+
 // Shift+Home and Shift+Left select, typing and Backspace replace the
 // selection, Ctrl+A selects all.
 func TestShowInputSelect(t *testing.T) {
