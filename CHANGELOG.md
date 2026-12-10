@@ -11,8 +11,9 @@ section after the version it tags).
 - **`vmchamp mounts open` and `close`**: a directory of a running machine
   on the host with the host's sshfs (`vmchamp mounts open ~/src
   ~/mnt/src`), over vmchamp's own ssh entry. The machine serves the
-  files, so it is mounted with `transform_symlinks`, `nosuid`, `nodev`, `noexec`
-  and `idmap=user`. `vmchamp mounts` lists both ways ("into the machine",
+  files, so it is mounted with `transform_symlinks` and `contain_symlinks`
+  (a warning where the host's sshfs lacks it), `nosuid`, `nodev`,
+  `noexec` and `idmap=user`. `vmchamp mounts` lists both ways ("into the machine",
   "from the machine"), `status` shows the open ones, `stop` and `rm`
   close them first (a busy one lazily).
 - **A logo of the day** in a machine's login greeting: one per weekday
@@ -287,6 +288,21 @@ section after the version it tags).
 
 ### Fixed
 
+- Security: an extra mount (`vmchamp mounts add`) can no longer be
+  re-pointed by a machine that writes a dir on its way: its real path is
+  recorded when it is added (or at its first start), and start refuses it
+  when a symlink now leads elsewhere (`vmchamp mounts rm DIR`, then `mounts
+  add DIR` takes the new place). `mounts add` warns and asks when a
+  machine writes on the way (its project dir, a rw mount, the machines'
+  homes).
+- Security: `vmchamp mounts add` also warns of `~/.aws`, `~/.azure`,
+  `~/.kube`, `~/.docker`, `~/.password-store`, `~/.mozilla`,
+  `~/.local/share/keyrings`, `~/.config/gh` and `~/.config/gcloud`.
+- Security: `vmchamp mounts open` keeps the machine's symlinks from naming
+  host files with sshfs's `contain_symlinks` (a warning where sshfs lacks
+  it), passes sshfs an absolute machine path, refuses a host dir in the
+  machine's home on the host or in its mounts (a loop), and warns that git
+  there runs the machine's repo config.
 - **`vmchamp setup` and the network modes until stop**: the form no
   longer offers `internet (until stop)` or `all (until stop)` for a
   machine in network `closed`, which cannot switch; setup's line-by-line

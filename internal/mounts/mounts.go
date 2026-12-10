@@ -12,7 +12,8 @@
 // Sensitive dirs are mounted, after a warning (Mount.Warning, which add
 // asks about): checked by the path given and by its real path (symlinks
 // followed), so that a link hides none of them: /, the home and what
-// holds it; ~/.ssh, ~/.gnupg, ~/.minisign, what lies in them or holds
+// holds it; ~/.ssh, ~/.gnupg, ~/.minisign and other credential dirs
+// (~/.aws, ~/.kube, ~/.config/gh, ...), what lies in them or holds
 // them; ~/.claude and ~/.config as a whole (what lies in them is fine);
 // vmchamp's own dirs (config, cache, data: the machines' disks and
 // homes, the root key), what lies in them or holds them. Refused is
@@ -22,6 +23,7 @@
 package mounts
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -31,6 +33,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
@@ -259,6 +262,15 @@ func sensitive(p string, env Env) string {
 		{filepath.Join(h, ".minisign"), true, "minisign's keys"},
 		{filepath.Join(h, ".claude"), false, "Claude's settings and credentials (a dir in it would be fine)"},
 		{filepath.Join(h, ".config"), false, "the config of all your programs, with their tokens (a dir in it would be fine)"},
+		{filepath.Join(h, ".aws"), true, "AWS's credentials"},
+		{filepath.Join(h, ".azure"), true, "Azure's credentials"},
+		{filepath.Join(h, ".kube"), true, "Kubernetes' credentials"},
+		{filepath.Join(h, ".docker"), true, "Docker's registry credentials"},
+		{filepath.Join(h, ".password-store"), true, "pass's passwords"},
+		{filepath.Join(h, ".mozilla"), true, "Firefox's passwords and cookies"},
+		{filepath.Join(h, ".local", "share", "keyrings"), true, "the desktop's keyrings"},
+		{filepath.Join(h, ".config", "gh"), true, "GitHub CLI's token"},
+		{filepath.Join(h, ".config", "gcloud"), true, "Google Cloud's credentials"},
 	}
 	for _, o := range env.Own {
 		rules = append(rules, rule{o, true, "vmchamp's own (the machines' disks and homes, the root key)"})
@@ -398,4 +410,75 @@ func Key(ms []Mount) string {
 	vs := Volumes(ms)
 	slices.Sort(vs)
 	return strings.Join(vs, ",")
+}
+
+// Reals are the real paths of entries (by Entry.Path) as they were when
+// the entry was added, or when a start first mounted it. A machine that
+// writes a dir on a mount's way (another project's dir, a rw mount) can
+// put a symlink there and so point the mount at any host dir: Pin
+// refuses a mount whose real path is no longer the recorded one, as
+// start does for the project dir.
+type Reals map[string]string
+
+// LoadReals reads the record at path; none there is an empty one.
+func LoadReals(path string) (Reals, error) {
+	r := Reals{}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return r, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &r); err != nil || r == nil {
+		return nil, fmt.Errorf("%s is broken (%v): remove it, the next start records the mounts anew", path, err)
+	}
+	return r, nil
+}
+
+// SaveReals writes r to path, or removes path if r is empty.
+func SaveReals(path string, r Reals) error {
+	if len(r) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return fsutil.WriteFile(path, append(b, '\n'), 0o600)
+}
+
+// Moved is Pin's error: Mount's real path is no longer Was.
+type Moved struct {
+	Mount Mount
+	Was   string
+}
+
+func (e *Moved) Error() string {
+	return fmt.Sprintf("mount %s now leads to %s, but it led to %s when it was added (a symlink on the way changed): refused, put the link back", e.Mount.Path, e.Mount.Host, e.Was)
+}
+
+// Pin checks the mounts of ms with Global == global against rec: one
+// whose real path is not the recorded one is a *Moved; one rec lacks is
+// recorded (added says so, to save rec).
+func Pin(ms []Mount, rec Reals, global bool) (added bool, err error) {
+	for _, m := range ms {
+		if m.Global != global {
+			continue
+		}
+		was, ok := rec[m.Path]
+		switch {
+		case !ok:
+			rec[m.Path], added = m.Host, true
+		case was != m.Host:
+			return added, &Moved{Mount: m, Was: was}
+		}
+	}
+	return added, nil
 }

@@ -134,6 +134,68 @@ func TestResolveSensitive(t *testing.T) {
 	}
 }
 
+// Credential dirs (security audit MNT-5): a warning, also for what lies
+// in them and what holds them.
+func TestSensitiveCredentialDirs(t *testing.T) {
+	env := testEnv(t)
+	for p, want := range map[string]string{
+		"~/.aws":                  "AWS",
+		"~/.azure":                "Azure",
+		"~/.kube/x":               "Kubernetes",
+		"~/.docker":               "Docker",
+		"~/.password-store":       "pass's",
+		"~/.mozilla":              "Firefox",
+		"~/.local/share/keyrings": "keyrings",
+		"~/.local/share":          "holds ~/.local/share/keyrings",
+		"~/.config/gh":            "GitHub",
+		"~/.config/gcloud/x":      "Google Cloud",
+	} {
+		os.MkdirAll(Entry{Path: p}.Expand(env.Home), 0o700)
+		m, err := Resolve(Entry{Path: p}, env)
+		if err != nil || !strings.Contains(m.Warning, want) {
+			t.Errorf("%s: %v, warning %q; want %q", p, err, m.Warning, want)
+		}
+	}
+}
+
+// Pin records a real path once and refuses another one later (MNT-1);
+// only the mounts of its kind (global or the project's).
+func TestPin(t *testing.T) {
+	rec := Reals{}
+	a := Mount{Entry: Entry{Path: "~/a"}, Host: "/h/a"}
+	g := Mount{Entry: Entry{Path: "/g"}, Host: "/g", Global: true}
+	if added, err := Pin([]Mount{a, g}, rec, false); !added || err != nil || len(rec) != 1 || rec["~/a"] != "/h/a" {
+		t.Fatalf("first: %v %v %v", added, err, rec)
+	}
+	if added, err := Pin([]Mount{a}, rec, false); added || err != nil {
+		t.Errorf("same: %v %v", added, err)
+	}
+	a.Host = "/h/.ssh"
+	_, err := Pin([]Mount{a}, rec, false)
+	var mv *Moved
+	if !errors.As(err, &mv) || mv.Was != "/h/a" || !strings.Contains(err.Error(), "now leads to /h/.ssh") {
+		t.Errorf("moved: %v", err)
+	}
+	// Saved and read back; empty removes the file.
+	path := filepath.Join(t.TempDir(), "d", "m.json")
+	if err := SaveReals(path, rec); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LoadReals(path); err != nil || got["~/a"] != "/h/a" {
+		t.Errorf("load: %v %v", got, err)
+	}
+	if err := SaveReals(path, Reals{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("an empty record stays")
+	}
+	os.WriteFile(path, []byte("{"), 0o600)
+	if _, err := LoadReals(path); err == nil {
+		t.Error("a broken record reads")
+	}
+}
+
 // Refused: only what cannot work, the project and what lies in it.
 func TestResolveRefused(t *testing.T) {
 	env := testEnv(t)

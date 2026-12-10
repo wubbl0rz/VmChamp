@@ -121,6 +121,18 @@ func (p *Project) GitSeenFile() (string, error) {
 	return configPath("projects", p.key()+".githooks")
 }
 
+// MountsFile records the real path of each of the project's extra
+// mounts as it was added or first mounted (mounts.Reals).
+func (p *Project) MountsFile() (string, error) {
+	return configPath("projects", p.key()+".mounts.json")
+}
+
+// GlobalMountsFile is MountsFile of every machine's mounts (vmchamp's
+// config).
+func GlobalMountsFile() (string, error) {
+	return configPath("mounts.json")
+}
+
 // SafeRulesFile is RulesFile, an error if resolving it looks up any entry
 // (the file, a dir on the way, a symlink's target) in the project dir or
 // HomeDir: the machine writes there and must not widen its own rules.
