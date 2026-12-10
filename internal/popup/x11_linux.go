@@ -34,8 +34,8 @@ const readyDelay = 600 * time.Millisecond
 
 // Show shows q on the X display (DISPLAY if ""), waits for the answer and
 // closes the window. ctx ends it early (an error); q's timeout is a
-// Result.
-func Show(ctx context.Context, q Request, display string) (Result, error) {
+// Result. shown, if not nil, is called once the window is drawn.
+func Show(ctx context.Context, q Request, display string, shown func()) (Result, error) {
 	if err := q.Check(); err != nil {
 		return Result{}, err
 	}
@@ -50,7 +50,11 @@ func Show(ctx context.Context, q Request, display string) (Result, error) {
 		return Result{}, fmt.Errorf("X display %s: %w", display, err)
 	}
 	defer c.Close()
-	return show(ctx, c, q, nil)
+	return show(ctx, c, q, func(xproto.Window, layout) {
+		if shown != nil {
+			shown()
+		}
+	})
 }
 
 // window is one question on a display.

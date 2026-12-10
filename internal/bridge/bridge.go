@@ -35,6 +35,9 @@ type Request struct {
 	// machine sent them (at most MaxNotifyIn and MaxLabelIn bytes,
 	// unfiltered: NoticeText, NoticeLabel); Label "" for none.
 	Text, Label string
+	// Popup: the notify request asks for the host's own window
+	// (Config.Popup) rather than a notice.
+	Popup bool
 	// Secret is the name a secret request asks for (secret.ValidName);
 	// Claim what the machine says asks for it, as sent (at most
 	// MaxClaimIn bytes, unfiltered: NoticeText), "" for none.
@@ -200,9 +203,13 @@ func parseNet(args string) (Request, error) {
 }
 
 // parseNotify parses the arguments of a notify request: "<base64 text>
-// <base64 label or -> <id>".
+// <base64 label or -> <id>", then "popup" for the host's own window.
 func parseNotify(args string) (Request, error) {
 	f := strings.Split(args, " ")
+	pop := len(f) == 4 && f[3] == "popup"
+	if pop {
+		f = f[:3]
+	}
 	if len(f) != 3 || !validID(f[2]) {
 		return Request{}, errors.New("bad notify request")
 	}
@@ -216,7 +223,7 @@ func parseNotify(args string) (Request, error) {
 			return Request{}, err
 		}
 	}
-	return Request{Op: "notify", ID: f[2], Text: text, Label: label}, nil
+	return Request{Op: "notify", ID: f[2], Text: text, Label: label, Popup: pop}, nil
 }
 
 // parseSecret parses the arguments of a secret request, "<name> <base64

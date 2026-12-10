@@ -8,6 +8,6 @@ import (
 )
 
 // Show is only on Linux for now.
-func Show(ctx context.Context, q Request, display string) (Result, error) {
+func Show(ctx context.Context, q Request, display string, shown func()) (Result, error) {
 	return Result{}, errors.ErrUnsupported
 }

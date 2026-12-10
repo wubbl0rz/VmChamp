@@ -132,6 +132,21 @@ func (s *server) notify(req Request) (string, error) {
 		s.log.requestf("notify request %s: nobody to tell (this vmchamp shows no notices)", req.ID)
 		return NoticeNone, nil
 	}
+	if req.Popup {
+		if s.c.Popup == nil {
+			s.log.requestf("notify request %s: no popup here (this vmchamp has none), a notice instead", req.ID)
+		} else {
+			id := req.ID
+			way, why := s.c.Popup(NoticeLabel(req.Label), body, func(result string) {
+				s.log.requestf("notify request %s: the popup ended: %s", id, result)
+			})
+			if way == NoticePopup {
+				s.log.requestf("notify request %s: %d runes shown by %s", req.ID, utf8.RuneCountInString(body), way)
+				return way, nil
+			}
+			s.log.requestf("notify request %s: no popup (%s), a notice instead", req.ID, why)
+		}
+	}
 	way, why := s.c.Notice(NoticeTitle(s.c.Name, NoticeLabel(req.Label)), body)
 	if way == NoticeNone {
 		s.log.requestf("notify request %s: nobody to tell (%s)", req.ID, why)

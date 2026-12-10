@@ -131,6 +131,13 @@ Each has `--help` in the machine; `vmchamp-info` lists them.
 `vmchamp-notify -` reads the text from stdin (the first 4 KiB, what comes in
 5 s): `make 2>&1 | tail -1 | vmchamp-notify -`. Without `-` it never reads stdin.
 
+`vmchamp-notify --popup TEXT` (experimental) shows the text in vmchamp's own
+window with an OK button instead: on the X display of your ssh login to the
+host that you used last, else on that of `vmchamp start`. Over ssh it needs
+trusted X11 forwarding: `ssh -Y`, or `ForwardX11Trusted yes` in
+`~/.ssh/config` (`ssh -X` hides what the window draws with). If no window
+shows, the text goes out as a notice.
+
 ### The shell
 
 Every interactive bash reads `/etc/vmchamp/bashrc`, which sources

@@ -71,6 +71,12 @@ type Config struct {
 	// NoticePty with the pty, NoticeNone) and, for none, why; it may
 	// take a few seconds. Nil: nobody to tell.
 	Notice func(title, body string) (way, why string)
+	// Popup, if set, shows a notify request that asks for it in the
+	// host's own window (Desktop.Popup): label and body are
+	// NoticeLabel's and NoticeText's. It is NoticePopup once the window
+	// shows, else NoticeNone and why (the request then goes to Notice);
+	// done gets what the user did once the window is gone.
+	Popup func(label, body string, done func(result string)) (way, why string)
 	// NotifyOn tells whether the machine's notices are on (setting
 	// notify), asked at each; nil: on. An error is taken as off.
 	NotifyOn func() (bool, error)

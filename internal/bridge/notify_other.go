@@ -16,6 +16,11 @@ func (d *Desktop) Notice(title, body string) (way, why string) {
 	return NoticeNone, "notices need a Linux host so far"
 }
 
+// Popup shows nothing here.
+func (d *Desktop) Popup(machine, label, body string, done func(result string)) (way, why string) {
+	return NoticeNone, "the popup needs a Linux host so far"
+}
+
 // Ask asks nothing here (macOS later: osascript's display dialog).
 func (d *Desktop) Ask(ctx context.Context, q Question) (<-chan SecretAnswer, string) {
 	return nil, "desktop questions need a Linux host so far"

@@ -8,6 +8,13 @@ section after the version it tags).
 
 ### New
 
+- **`vmchamp-notify --popup TEXT`** (experimental) shows the text in
+  vmchamp's own window with an OK button: on the X display of your ssh
+  login to the host used last, else of `vmchamp start`, also through
+  several ssh hops with trusted X11 forwarding (`ssh -Y`); `ssh -X` hides
+  what it draws with, and the bridge log says to use `-Y`. If no window
+  shows, the text goes out as a notice; one window per machine at a
+  time. Machines are replaced once (the new option).
 - **`vmchamp mounts add DIR`** gives the project's machine more host
   directories, such as a dotfiles repo or a directory of skills, beside
   `/work` and its home; `--global` gives them to every machine (`mounts`
@@ -229,10 +236,9 @@ section after the version it tags).
 
 ### Internal
 
-- A prototype of vmchamp's own question window, `vmchamp-popup` (not
-  built into releases, nothing calls it yet): a machine's question with
-  up to 4 buttons in an X11 window, also over trusted X11 forwarding
-  (`ssh -Y`) through several hops; untrusted forwarding (`ssh -X`) hides
+- vmchamp's own question window, `vmchamp internal popup` (the bridge
+  runs it for `vmchamp-notify --popup`): a machine's text with up to 4
+  buttons in an X11 window; untrusted forwarding (`ssh -X`) hides
   RENDER, and the popup says to use `-Y`. Pure Go (xgb, XRender, the Go
   fonts embedded), no C libraries: the glyphs go to the display once, so
   a hover or a key costs a few hundred bytes, not a picture of the

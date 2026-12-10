@@ -39,6 +39,9 @@
 //	                                 the user as a notice (Notice):
 //	                                 <label> is "-" for none, else
 //	                                 base64 too
+//	vmchamp1 notify <base64> <label> <id> popup\n  the same in the
+//	                                 host's own window (Popup), else
+//	                                 as a notice
 //	vmchamp1 secret <name> <claim> <id>\n  read the host file listed as
 //	                                 <name> (secret.ValidName), once
 //	                                 the user says yes: <claim> is
@@ -85,7 +88,7 @@
 //	                                       after them, as -<name>
 //
 // A notify request is answered "ok <base64>" with the way the notice
-// went: NoticeDBus, NoticePty and the pty, NoticeNone (the machine then
+// went: NoticePopup, NoticeDBus, NoticePty and the pty, NoticeNone (the machine then
 // writes to its own terminal), NoticeDropped (over NotifyBurst and
 // NotifyRate) or NoticeOff (setting notify); "err" only for a text that
 // is empty once filtered (NoticeText). Its text is at most MaxNotifyIn
@@ -151,6 +154,7 @@ const NotifyBurst, NotifyRate = 5, 0.2
 const (
 	NoticeDBus    = "dbus"    // the desktop's notification server
 	NoticePty     = "pty"     // OSC 777 to the user's login terminal on the host, "pty /dev/pts/N"
+	NoticePopup   = "popup"   // the host's own window on an X display (notify ... popup)
 	NoticeNone    = "none"    // nobody to tell on the host
 	NoticeDropped = "dropped" // over the rate limit
 	NoticeOff     = "off"     // setting notify no

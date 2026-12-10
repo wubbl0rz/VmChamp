@@ -58,4 +58,4 @@ vmchamp itself.
 | `VMCHAMP_VSOCKD` | the vhost-device-vsock of network mode closed; needs vmchamp's patched one | `VMCHAMP_VSOCKD=$HOME/src/vsockd` |
 | `VMCHAMP_UPGRADE_URL` | where `vmchamp self upgrade` fetches releases (a mirror, a test server); the release key's signature still decides | `VMCHAMP_UPGRADE_URL=http://127.0.0.1:8000` |
 | `VMCHAMP_CONSOLE_MAX` | the size in bytes at which the vm's console log rotates (default 8 MiB) | `VMCHAMP_CONSOLE_MAX=65536` |
-| `VMCHAMP_POPUP_SCALE` | the scale of `vmchamp-popup`'s window (a prototype), 1 to 3, instead of the display's `Xft.dpi` / 96 | `VMCHAMP_POPUP_SCALE=2` |
+| `VMCHAMP_POPUP_SCALE` | the scale of vmchamp's own window (`vmchamp-notify --popup`, experimental), 1 to 3, instead of the display's `Xft.dpi` / 96 | `VMCHAMP_POPUP_SCALE=2` |

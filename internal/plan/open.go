@@ -219,9 +219,9 @@ EOF
 
 nusage() {
 	cat <<'EOF'
-usage: vmchamp-notify [--title LABEL] [--] TEXT...
-       vmchamp-notify [--title LABEL] -
-       vmchamp-notify --test [TEXT...]
+usage: vmchamp-notify [--title LABEL] [--popup] [--] TEXT...
+       vmchamp-notify [--title LABEL] [--popup] -
+       vmchamp-notify --test [--popup] [TEXT...]
 
 Shows TEXT to the user as a notice: on the host's desktop, else in
 the user's terminal. The words are joined by spaces. - as the only
@@ -232,7 +232,11 @@ line breaks and tabs become spaces; an empty stdin shows nothing, exit
 Options:
   --title LABEL
               show LABEL in the title: vmchamp · NAME · LABEL
-  --test      send a test notice (TEXT or a text of its own) and
+  --popup     experimental: show it in vmchamp's own window with an OK
+              button, on the X display of your ssh login to the host
+              used last (ssh -Y: trusted X11 forwarding), else of
+              vmchamp start; if that fails, as a notice
+  --test     send a test notice (TEXT or a text of its own) and
               print the way it went; exit 1 if it reached nobody
   --          the next word is TEXT, even if it starts with -
   -h, --help  show this help
@@ -615,7 +619,7 @@ copy() {
 # notify is vmchamp-notify: the host shows the notice (nsend), else
 # it goes to this machine's own terminal (gpty), else nowhere.
 notify() {
-	label= test= text= dd=
+	label= test= text= dd= pop=
 	while [ $# -gt 0 ]; do
 		case $1 in
 		-h | --help)
@@ -624,6 +628,10 @@ notify() {
 			;;
 		--test)
 			test=1
+			shift
+			;;
+		--popup)
+			pop=' popup'
 			shift
 			;;
 		--title)
@@ -675,9 +683,10 @@ notify() {
 	lb=-
 	[ -z "$label" ] || lb=$(printf '%s' "$label" | head -c @MAXLABELIN@ | base64 | tr -d '\n')
 	[ -n "$e" ] && [ -n "$lb" ] || die "base64 failed"
-	ans=$(nsend "${prefix}notify $e $lb $$" 2>/dev/null)
+	ans=$(nsend "${prefix}notify $e $lb $$$pop" 2>/dev/null)
 	case $ans in
 	"err "*) die "${ans#err }" ;;
+	"ok popup") shown "popup on the host's X display" ;;
 	"ok dbus") shown "desktop (D-Bus)" ;;
 	"ok pty /dev/pts/"*) shown "host terminal ${ans#ok pty }" ;;
 	"ok dropped") nothing "dropped by the host: more than @NOTIFYBURST@ notices at once, then one every @NOTIFYEVERY@ seconds" ;;
@@ -1253,7 +1262,7 @@ _vmchamp_notify() {
 		[[ $w != -- ]] || return 0
 	done
 	if [[ ${COMP_WORDS[COMP_CWORD-1]} != --title && $cur == -* ]]; then
-		COMPREPLY=($(compgen -W '--title --test - -- --help' -- "$cur"))
+		COMPREPLY=($(compgen -W '--title --popup --test - -- --help' -- "$cur"))
 	fi
 	return 0
 }
