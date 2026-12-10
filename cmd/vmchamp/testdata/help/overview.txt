@@ -1,5 +1,5 @@
 VmChamp dev · Simple and fast sandboxed VMs and containers for your
-projects, quick tests and AI agents.
+projects, quick tests or AI agents.
 
 Usage: vmchamp COMMAND [options]
 
