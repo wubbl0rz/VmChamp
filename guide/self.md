@@ -200,7 +200,10 @@ Open the config file in `$VISUAL` or `$EDITOR`, else vi. Without a file it
 creates one first, with every key commented out and explained. When the editor
 closes it checks the file and, for each changed key, prints the old and new
 value and what the change means. On an error, in a terminal, it offers the
-editor again; otherwise the file stays as it is.
+editor again; otherwise the file stays as it is. An emptied file gets the
+template back: the editor opens again with it, a comment at the top and a
+line in the terminal say so, and closing it without a change saves the
+template (every key at its default).
 
 ## vmchamp self rebuild
 

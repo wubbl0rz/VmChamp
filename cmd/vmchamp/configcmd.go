@@ -210,8 +210,10 @@ func consequence(w io.Writer, k *config.Key) {
 }
 
 // configEdit edits the file in $VISUAL or $EDITOR (else vi), created from
-// config.Template if missing. Afterwards it reports parse errors (offering
-// to edit again if interactive) and the consequences of changed keys.
+// config.Template if missing. Emptied, it is the template again, in the
+// editor again with resetLines on top (taken out after). Afterwards it
+// reports parse errors (offering to edit again if interactive) and the
+// consequences of changed keys.
 func configEdit(ctx context.Context, w io.Writer, path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -239,6 +241,20 @@ func configEdit(ctx context.Context, w io.Writer, path string) error {
 		b, err := config.ReadFile(path)
 		if err != nil {
 			return err
+		}
+		if emptied(string(b)) {
+			// Emptied: the template again, with resetLines on top.
+			if err := config.WriteFile(path, append([]byte(resetLines), config.Template()...)); err != nil {
+				return err
+			}
+			sayReset(w, path)
+			continue
+		}
+		if s := withoutNotes(string(b)); s != string(b) {
+			b = []byte(s)
+			if err := config.WriteFile(path, b); err != nil {
+				return err
+			}
 		}
 		if _, err := config.Parse(b); err != nil {
 			fmt.Fprintf(w, "%s: %v\n", path, err)

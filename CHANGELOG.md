@@ -145,6 +145,13 @@ section after the version it tags).
 
 ### Changed
 
+- **An emptied file says it got the default back**: when you empty the
+  custom setup (`vmchamp setup`), the config (`vmchamp self config edit`)
+  or one of your features (`vmchamp features edit`) in the editor, the
+  editor opens again with the template, a comment at the top says it is
+  the default again, and the terminal says so in a line. Closing it
+  without a change saves the template. Before, the config stayed empty
+  and an emptied feature was an error.
 - The filter view's header shows the project's name plain bold, no more
   colour gradient (it looked restless).
 

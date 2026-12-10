@@ -213,6 +213,36 @@ func TestFeaturesNewEditDelete(t *testing.T) {
 	}
 }
 
+// features edit, emptied: the template again, said on top and in the
+// terminal; closed so, saved without the note.
+func TestFeatureEditEmptied(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	tmp := t.TempDir()
+	again, seen := filepath.Join(tmp, "again"), filepath.Join(tmp, "seen")
+	editor := filepath.Join(tmp, "ed")
+	os.WriteFile(editor, []byte("#!/bin/sh\nif [ -e "+again+" ]; then cp \"$1\" "+seen+"; else : > \"$1\"; touch "+again+"; fi\n"), 0o755)
+	t.Setenv("VISUAL", editor)
+	b, _ := guest.Builtin()
+	dir := filepath.Join(cfg, "vmchamp", "features")
+	os.MkdirAll(dir, 0o700)
+	path := filepath.Join(dir, "jq.toml")
+	os.WriteFile(path, []byte("summary = \"jq\"\npackages = { default = [\"jq\"] }\n"), 0o600)
+	var out bytes.Buffer
+	if err := editFeatureFile(t.Context(), &out, path, "jq", b); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "feature jq emptied: the default is back in the editor\n") {
+		t.Errorf("out %q", out.String())
+	}
+	if got, _ := os.ReadFile(seen); string(got) != resetLines+featureTemplate("jq") {
+		t.Errorf("given after emptying %q", got)
+	}
+	if got, _ := os.ReadFile(path); string(got) != featureTemplate("jq") {
+		t.Errorf("saved %q", got)
+	}
+}
+
 // new --from copies a feature with a header naming the source; an
 // existing NAME or unknown FEATURE is refused.
 func TestFeaturesNewFrom(t *testing.T) {
