@@ -93,3 +93,30 @@ func TestHostKeys(t *testing.T) {
 		}
 	}
 }
+
+// Both skills' "Features (…, the user's own)" list names exactly the
+// built-in features.
+func TestSkillFeatureList(t *testing.T) {
+	builtin, err := guest.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for name := range builtin {
+		want = append(want, name)
+	}
+	slices.Sort(want)
+	re := regexp.MustCompile(`Features \(([^)]*), the user's\s+own\)`)
+	for kind, s := range map[string]string{"host": skill.Host, "machine": skill.Machine} {
+		m := re.FindStringSubmatch(s)
+		if m == nil {
+			t.Errorf("the %s skill has no list \"Features (..., the user's own)\"", kind)
+			continue
+		}
+		got := strings.Split(m[1], ", ")
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("the %s skill lists the features %q, built in are %q", kind, got, want)
+		}
+	}
+}

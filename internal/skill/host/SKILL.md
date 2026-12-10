@@ -127,8 +127,11 @@ These change what the machine is or may do: suggest them, with the
 exact command, and let the user run them.
 
 - `vmchamp setup`: the settings form (Linux, backend, engine, sizes,
-  network mode, sudo, features, ...); `vmchamp setup KEY=VALUE...` sets
-  keys without it (`vmchamp setup cpus=4 memory=8G`; keys: `name distro
+  network mode, sudo, features, ..., and the custom setup: the user's
+  script with `run_layer`, as root into the machine, and `run_user`, as
+  the user at the first start; `vmchamp logs --custom` shows its output);
+  `vmchamp setup KEY=VALUE...` sets keys without it (`vmchamp setup
+  cpus=4 memory=8G`; keys: `name distro
   backend cpus memory disk nested balloon network features mounts
   devices ssh_agent clone sudo clipboard notify git_name git_email`).
   `devices` are host USB devices (`vendor:product[:serial]`): the user
@@ -144,9 +147,9 @@ exact command, and let the user run them.
   network=MODE` changes it without questions. Between internet, all
   and filtered a running machine switches at once; to or from closed
   at its next start. `network=internet-until-stop` (or
-  `all-until-stop`) switches the running machine only until it stops;
-  the setting stays.
-- Features (docker, podman, build, mise, chrome, vmchamp, the user's
+  `all-until-stop`) switches the running machine (not from closed)
+  only until it stops; the setting stays.
+- Features (docker, podman, build, mise, chrome, nix, vmchamp, the user's
   own) come only from the settings: `vmchamp features` lists them (only
   reads), `vmchamp features add docker` and `vmchamp features rm docker`
   change the project's. Nothing installs a feature inside a running
@@ -171,8 +174,8 @@ exact command, and let the user run them.
   it, stop and rm close them too. The machine serves those files: do
   not run scripts or git hooks from there.
 - Network rules (mode filtered): `vmchamp filter` lists them (in a
-  terminal: the filter view, a full-screen view for the user, where
-  `m` switches the mode and `@` edits groups);
+  terminal: the filter view, a full-screen view for the user that
+  shows the network mode, where `@` edits groups);
   `vmchamp filter add [--top|--at N] [--note TEXT] RULE`
   (a note only with --note, never a `#` in the rule),
   `vmchamp filter rm N|RULE`; `vmchamp filter groups` lists the groups

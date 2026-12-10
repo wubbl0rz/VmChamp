@@ -32,7 +32,7 @@ Examples:
 
 | directory | holds |
 |---|---|
-| `~/.config/vmchamp` | config, project settings, network rules, groups, features |
+| `~/.config/vmchamp` | config, project settings, network rules, custom setups, groups, features |
 | `~/.cache/vmchamp` | base disks, downloads, logs, the vm tools |
 | `~/.local/share/vmchamp` | the machines' homes, the root key |
 
@@ -73,7 +73,8 @@ Examples:
 ```
 
 Check the host for vmchamp: KVM, the virtiofsd sandbox, Landlock, the
-tools, every engine, disk use, all machines and what removed projects left.
+tools, every engine, disk use, all machines, vmchamp's own system files
+(the USB udev rule) and what removed projects left.
 Each problem comes with a fix. `--verbose` shows what is fine too. It changes
 nothing and exits 1 if something fails. Remove what removed projects left with
 `vmchamp rm --leftovers`.
@@ -159,7 +160,8 @@ start, status and the other machine commands fail.
 |---|---|---|---|
 | `user` | string | `champ` | the user in every machine, with your uid; not root or a system user. A change makes every machine outdated: the next start replaces it, the home on the host and `/work` stay |
 | `virtiofsd_sandbox` | string | `namespace` | the sandbox of virtiofsd, which serves `/work` and the home of vm machines: `namespace` or the weaker `confine` (Landlock and seccomp, no namespaces). Applies at each vm machine's next start |
-| `theme` | string | `auto` | the colors of the network modes: `auto` asks the terminal, or `dark`, `light`. Applies at once; a machine's prompt at its next start |
+| `theme` | string | `auto` | the colors of the network modes: `auto` asks the terminal, or `dark`, `light`. Applies at once; a machine's prompt and login greeting at its next start |
+| `mounts` | list | empty | host directories every machine gets, read-only unless `:rw`; `vmchamp mounts add --global` sets it ([mounts](mounts.md)). A vm takes a change at its next start; a container machine is replaced then (its home and `/work` stay) |
 
 ```toml
 # vmchamp's own settings, for every project: TOML.
@@ -278,7 +280,7 @@ Examples:
 
 Remove everything vmchamp keeps on this host: the
 machines, images and feature layers, the builder vm, the cache, the config
-(settings, rules, features, groups), the data (homes, the root key),
+(settings, rules, custom setups, features, groups), the data (homes, the root key),
 `~/.ssh/vmchamp` and its `Include` line. With `VMCHAMP_DIR` set, that
 directory's.
 

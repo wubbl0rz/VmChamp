@@ -10,16 +10,14 @@ shows a directory of a running machine on the host (sshfs).
 Usage: vmchamp mounts [-m NAME|DIR | --global]
        vmchamp mounts COMMAND [options] ...
 
-List the mounts both ways. Into the machine: the host dirs it sees
-beside /work and its home, live, read-only unless rw, each under
-/vmchamp/host at its host path. From the machine: its dirs open on the
-host with sshfs. --global: every machine's host dirs.
+List the host dirs in the machine (under /vmchamp/host) and the
+machine dirs open on the host.
 
 Commands:
   add    mount host dirs in the machine, read-only unless --rw
   rm     take dirs off the mounts
   open   mount a dir of the machine on the host (sshfs)
-  close  unmount a dir open mounted
+  close  unmount a dir that open mounted
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -108,11 +106,8 @@ A read-only mount has neither problem: the machine can only read it.
 ```text
 Usage: vmchamp mounts add [-m NAME|DIR | --global] [--rw [--yes]] DIR...
 
-Mount host dirs in the project's machine (--global: in every machine),
-read-only: root in the machine cannot write either. --rw lets it write,
-after a warning; so does a dir with keys or tokens (~/.ssh). The next
-start applies it: a vm takes it, a container is replaced (/work and the
-home stay).
+Mount host dirs in the machine, read-only unless --rw. The next start
+applies it; /work and the home stay.
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -147,11 +142,8 @@ Examples:
 ```text
 Usage: vmchamp mounts open [-m NAME|DIR] MACHINE_PATH HOST_DIR
 
-Mount a dir of the running machine on the host with the host's sshfs,
-over vmchamp's ssh entry. MACHINE_PATH: absolute, or in the machine
-user's home (~/src, src). HOST_DIR: empty or made, outside the project.
-The machine serves the files: its absolute symlinks stay in the mount,
-setuid and devices do nothing. stop and rm close it.
+Mount MACHINE_PATH of the running machine at HOST_DIR on the host
+(sshfs). HOST_DIR must be empty and outside the project.
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -212,8 +204,8 @@ mount (`../../..`); copy with `cp -P` or `rsync -l`, not by following links.
 ```text
 Usage: vmchamp mounts close HOST_DIR
 
-Unmount a dir mounts open mounted, of any machine; a busy one lazily
-(it goes once nothing uses it). A dir open made goes too.
+Unmount a dir that mounts open mounted, lazily if it is busy.
+Remove the dir if mounts open made it.
 
 Options:
   -h, --help  show this help
