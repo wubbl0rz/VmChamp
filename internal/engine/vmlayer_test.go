@@ -204,3 +204,15 @@ func TestPruneVMCustomLayers(t *testing.T) {
 		t.Errorf("left %v, want %v", left, want)
 	}
 }
+
+// A layer's script that fails: its exit status and last lines, not the
+// script (the command line is all of it).
+func TestLayerErrorNoScript(t *testing.T) {
+	err := layerError("running the custom setup's run_layer",
+		&ExecError{Command: []string{"sh", "-c", "set -e\nsecret script"}, Code: 100}, "Reading lists\nE: Unable to locate package tree\n")
+	got := err.Error()
+	if strings.Contains(got, "secret script") || !strings.HasPrefix(got, "running the custom setup's run_layer: exited with 100\n") ||
+		!strings.HasSuffix(got, "  E: Unable to locate package tree") {
+		t.Errorf("got %q", got)
+	}
+}

@@ -122,6 +122,8 @@ section after the version it tags).
 
 ### Fixed
 
+- **A vm's failed feature install no longer prints the whole install
+  script**: the error says how it exited, with the last lines of output.
 - **Ctrl+C while a VM boots ends at once** (it waited 10 s for the
   half-booted VM to power off while the timer kept counting). A first
   start cancelled this way leaves no half-made machine; the next start

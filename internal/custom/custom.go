@@ -46,9 +46,9 @@ const Template = `#!/bin/sh
 run_layer() {
 	:
 	# case $VMCHAMP_PKG in
-	# apt) DEBIAN_FRONTEND=noninteractive apt-get install -y tree ;;
+	# apt) apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y tree ;;
 	# dnf) dnf install -y tree ;;
-	# pacman) pacman -S --noconfirm tree ;;
+	# pacman) pacman -Syu --noconfirm tree ;;
 	# esac
 }
 

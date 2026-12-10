@@ -342,6 +342,11 @@ func layerError(what string, err error, out string) error {
 	if msg, ok := plan.HomeWriteError(out); ok {
 		return errors.New(msg)
 	}
+	// Not the script: the command line is all of it.
+	var ee *ExecError
+	if errors.As(err, &ee) {
+		return fmt.Errorf("%s: exited with %d%s", what, ee.Code, tailText(out, 20))
+	}
 	return fmt.Errorf("%s: %w%s", what, err, tailText(out, 20))
 }
 
