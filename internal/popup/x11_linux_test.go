@@ -18,16 +18,13 @@ import (
 // The tests here need an X display with XTEST and RENDER, and no window
 // manager (or one that does not move windows away): set
 // VMCHAMP_POPUP_TEST_DISPLAY to it, such as an Xvfb's ":77". Without MIT-SHM
-// (Xvfb -extension MIT-SHM) it is as on ssh -X. The popup's connection
+// (Xvfb -extension MIT-SHM) it is as on ssh -Y. The popup's connection
 // counts the bytes it sends: a hover or a key must cost little.
 
-// Byte budgets of what the popup sends to the display: at the start
-// (window, glyphs, masks or tiles, the first picture), with RENDER and
-// with the core protocol only; and for a change (a hover, a focus move).
+// Byte budgets of what the popup sends to the display.
 const (
-	budgetStart     = 48 << 10
-	budgetStartCore = 192 << 10
-	budgetChange    = 1536
+	budgetStart  = 48 << 10 // window, glyphs, masks, the first picture
+	budgetChange = 1 << 10  // a hover, a focus move
 )
 
 type countConn struct {
@@ -60,18 +57,7 @@ func testDisplay(t *testing.T) string {
 	return d
 }
 
-// both runs f with RENDER and with the core protocol only.
-func both(t *testing.T, f func(t *testing.T, core bool)) {
-	for _, core := range []bool{false, true} {
-		name := "render"
-		if core {
-			name = "core"
-		}
-		t.Run(name, func(t *testing.T) { f(t, core) })
-	}
-}
-
-func start(t *testing.T, q Request, core bool) *harness {
+func start(t *testing.T, q Request) *harness {
 	t.Helper()
 	d := testDisplay(t)
 	num := strings.TrimPrefix(d, ":")
@@ -114,10 +100,10 @@ func start(t *testing.T, q Request, core bool) *harness {
 	t.Cleanup(cancel)
 	ready := make(chan struct{})
 	go func() {
-		r, err := show(ctx, c, q, options{core: core, ready: func(w xproto.Window, l layout) {
+		r, err := show(ctx, c, q, func(w xproto.Window, l layout) {
 			h.win, h.l = w, l
 			close(ready)
-		}})
+		})
 		if err != nil {
 			t.Errorf("show: %v", err)
 		}
@@ -130,12 +116,8 @@ func start(t *testing.T, q Request, core bool) *harness {
 	}
 	h.settle()
 	t.Logf("start: %d bytes", h.sent.Load())
-	budget := int64(budgetStart)
-	if core {
-		budget = budgetStartCore
-	}
-	if n := h.sent.Load(); n > budget {
-		t.Errorf("start sent %d bytes, budget %d", n, budget)
+	if n := h.sent.Load(); n > budgetStart {
+		t.Errorf("start sent %d bytes, budget %d", n, budgetStart)
 	}
 	return h
 }
@@ -224,71 +206,59 @@ var testReq = Request{
 }
 
 func TestShowClick(t *testing.T) {
-	both(t, func(t *testing.T, core bool) {
-		h := start(t, testReq, core)
-		time.Sleep(readyDelay)
-		h.change("hover", func() { h.move(h.centre(1)) })
-		h.change("hover to another button", func() { h.move(h.centre(0)) })
-		h.none()
-		h.click()
-		h.want(Result{Answer: "once"})
-	})
+	h := start(t, testReq)
+	time.Sleep(readyDelay)
+	h.change("hover", func() { h.move(h.centre(1)) })
+	h.change("hover to another button", func() { h.move(h.centre(0)) })
+	h.none()
+	h.click()
+	h.want(Result{Answer: "once"})
 }
 
 func TestShowKeys(t *testing.T) {
-	both(t, func(t *testing.T, core bool) {
-		h := start(t, testReq, core)
-		time.Sleep(readyDelay)
-		h.change("tab", func() { h.key(ksTab) })
-		h.none()
-		// Focus "deny" + tab: the first, "once".
-		h.key(ksReturn)
-		h.want(Result{Answer: "once"})
-	})
+	h := start(t, testReq)
+	time.Sleep(readyDelay)
+	h.change("tab", func() { h.key(ksTab) })
+	h.none()
+	// Focus "deny" + tab: the first, "once".
+	h.key(ksReturn)
+	h.want(Result{Answer: "once"})
 }
 
 func TestShowEscape(t *testing.T) {
-	both(t, func(t *testing.T, core bool) {
-		h := start(t, testReq, core)
-		time.Sleep(readyDelay)
-		h.key(ksEscape)
-		h.want(Result{Closed: ClosedEscape})
-	})
+	h := start(t, testReq)
+	time.Sleep(readyDelay)
+	h.key(ksEscape)
+	h.want(Result{Closed: ClosedEscape})
 }
 
 // A key typed just as the window shows (meant for another window) does
 // not answer.
 func TestShowTooEarly(t *testing.T) {
-	both(t, func(t *testing.T, core bool) {
-		h := start(t, testReq, core)
-		h.key(ksReturn)
-		h.move(h.centre(0))
-		h.click()
-		h.settle()
-		h.none()
-		time.Sleep(readyDelay)
-		h.key(ksReturn)
-		h.want(Result{Answer: "deny"})
-	})
+	h := start(t, testReq)
+	h.key(ksReturn)
+	h.move(h.centre(0))
+	h.click()
+	h.settle()
+	h.none()
+	time.Sleep(readyDelay)
+	h.key(ksReturn)
+	h.want(Result{Answer: "deny"})
 }
 
 func TestShowTimeout(t *testing.T) {
-	both(t, func(t *testing.T, core bool) {
-		q := testReq
-		q.TimeoutSec = 1
-		h := start(t, q, core)
-		h.want(Result{Closed: ClosedTimeout})
-	})
+	q := testReq
+	q.TimeoutSec = 1
+	h := start(t, q)
+	h.want(Result{Closed: ClosedTimeout})
 }
 
 // A machine's text with many unknown and blank runes costs no more.
 func TestShowOddText(t *testing.T) {
-	both(t, func(t *testing.T, core bool) {
-		q := testReq
-		q.Text = strings.Repeat("日本語 ✓ ‮​", 60) + "\n" + strings.Repeat("ok ", 200)
-		h := start(t, q, core)
-		time.Sleep(readyDelay)
-		h.key(ksEscape)
-		h.want(Result{Closed: ClosedEscape})
-	})
+	q := testReq
+	q.Text = strings.Repeat("日本語 ✓ ‮​", 60) + "\n" + strings.Repeat("ok ", 200)
+	h := start(t, q)
+	time.Sleep(readyDelay)
+	h.key(ksEscape)
+	h.want(Result{Closed: ClosedEscape})
 }

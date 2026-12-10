@@ -1,6 +1,6 @@
 // Package popup is vmchamp's own question window: a machine's question
 // with a few buttons, drawn on an X11 display (also one forwarded over
-// ssh -X). vmchamp-popup runs it; vmchamp hands it a Request on stdin and
+// ssh -Y). vmchamp-popup runs it; vmchamp hands it a Request on stdin and
 // reads the Result from stdout.
 //
 // It draws with the X core protocol and XRender: the glyphs of an

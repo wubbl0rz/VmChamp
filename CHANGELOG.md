@@ -231,13 +231,12 @@ section after the version it tags).
 
 - A prototype of vmchamp's own question window, `vmchamp-popup` (not
   built into releases, nothing calls it yet): a machine's question with
-  up to 4 buttons in an X11 window, also over `ssh -X` through several
-  hops. Pure Go (xgb, the Go fonts embedded), no C libraries: the glyphs
-  go to the display once, so a hover or a key costs a few hundred bytes,
-  not a picture of the window. It draws with XRender where the display
-  offers it to the client, else with the core protocol only (ssh -X makes
-  the client untrusted, and the display hides RENDER from it): glyphs and
-  corners then go blended with the colour they lie on, once per colour. Request as JSON on stdin,
+  up to 4 buttons in an X11 window, also over trusted X11 forwarding
+  (`ssh -Y`) through several hops; untrusted forwarding (`ssh -X`) hides
+  RENDER, and the popup says to use `-Y`. Pure Go (xgb, XRender, the Go
+  fonts embedded), no C libraries: the glyphs go to the display once, so
+  a hover or a key costs a few hundred bytes, not a picture of the
+  window. Request as JSON on stdin,
   answer as JSON on stdout; the frame ("Question from machine NAME", the
   title) is the host's, the machine's text is shown as a quote, plain,
   with runes the font lacks as "?". Tests on an X display

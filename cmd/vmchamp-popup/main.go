@@ -1,5 +1,5 @@
 // vmchamp-popup shows a machine's question in a window of its own on the
-// X display (DISPLAY; also one forwarded over ssh -X) and prints the
+// X display (DISPLAY; also one forwarded over ssh -Y) and prints the
 // answer.
 //
 // It reads one request as JSON on stdin and writes one result as JSON on
