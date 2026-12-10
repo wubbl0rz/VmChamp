@@ -11,7 +11,7 @@ section after the version it tags).
 - **`vmchamp mounts open` and `close`**: a directory of a running machine
   on the host with the host's sshfs (`vmchamp mounts open ~/src
   ~/mnt/src`), over vmchamp's own ssh entry. The machine serves the
-  files, so it is mounted with `transform_symlinks`, `nosuid`, `nodev`
+  files, so it is mounted with `transform_symlinks`, `nosuid`, `nodev`, `noexec`
   and `idmap=user`. `vmchamp mounts` lists both ways ("into the machine",
   "from the machine"), `status` shows the open ones, `stop` and `rm`
   close them first (a busy one lazily).

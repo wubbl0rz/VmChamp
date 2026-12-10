@@ -29,7 +29,7 @@ func TestSSHFSArgv(t *testing.T) {
 			opts = append(opts, argv[i+1])
 		}
 	}
-	for _, want := range []string{"transform_symlinks", "idmap=user", "nosuid", "nodev", "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", "BatchMode=yes"} {
+	for _, want := range []string{"transform_symlinks", "idmap=user", "nosuid", "nodev", "noexec", "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", "BatchMode=yes"} {
 		if !slices.Contains(opts, want) {
 			t.Errorf("no -o %s: %q", want, opts)
 		}

@@ -195,11 +195,14 @@ shows. vmchamp mounts it so that the usual traps do not work:
 - `nosuid` and `nodev`: a setuid program or a device file in the machine
   does nothing on the host (FUSE mounts of a user have both anyway; vmchamp
   asks for them all the same).
+- `noexec`: nothing in the mount runs on the host by itself (`./build.sh`
+  is refused; `sh build.sh` still runs it, so read it first).
 - `idmap=user`: the machine user's files show as yours.
 - `reconnect`, `ServerAliveInterval=15`: a lost connection is noticed
   within a minute, the mount comes back when the machine does.
 
-What stays: the files are the machine's. Do not run a script from there,
+What stays: the files are the machine's. Do not run a script from there
+through an interpreter,
 nor open a repo in it with git or an editor that runs its hooks or tasks,
 without reading them first. A relative symlink can still lead out of the
 mount (`../../..`); copy with `cp -P` or `rsync -l`, not by following links.

@@ -85,6 +85,8 @@ type sshfsRecord struct {
 //   - nosuid,nodev: a setuid file or a device node in the machine has no
 //     effect on the host. FUSE mounts by a user get both by default
 //     (fusermount adds them); they are passed so that holds anyway.
+//   - noexec: nothing in the mount runs on the host directly (a script
+//     with sh script.sh still does: the machine's files stay untrusted).
 //   - reconnect, ServerAliveInterval/CountMax: a mount that lost its
 //     connection says so within a minute and comes back when it can.
 //   - BatchMode: ssh never asks (a password, a new host key).
@@ -95,6 +97,7 @@ func sshfsArgv(bin, conf, alias, remote, dir string) []string {
 		"-o", "idmap=user",
 		"-o", "nosuid",
 		"-o", "nodev",
+		"-o", "noexec",
 		"-o", "reconnect",
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=3",
