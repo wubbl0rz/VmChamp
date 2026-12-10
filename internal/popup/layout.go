@@ -24,6 +24,7 @@ const (
 	colButton    = 0xe6e6ec
 	colHover     = 0xd9d9e2
 	colPress     = 0xc9c9d6
+	colSelect    = 0xd6d1fa // selected text in the field
 )
 
 // hint is the line under the machine's text.

@@ -82,6 +82,11 @@ type window struct {
 
 	in     *field // what is typed into the Input; nil: none
 	hidden bool   // the Input shows dots
+
+	dragging  bool // button 1 went down in the field: motion selects
+	lastClick xproto.Timestamp
+	lastX     int
+	clip      string // what the window put on the clipboard; "": nothing
 }
 
 type glyphset struct {
@@ -327,6 +332,8 @@ const (
 	ksKPHome    = 0xff95
 	ksKPEnd     = 0xff9c
 	ksKPDelete  = 0xff9f
+	ksInsert    = 0xff63
+	ksKPInsert  = 0xff9e
 	ksSpace     = 0x0020
 	shiftState  = xproto.ModMaskShift
 )
@@ -346,6 +353,12 @@ func (w *window) handle(ev xgb.Event) (Result, bool) {
 			return Result{Closed: ClosedWindow}, true
 		}
 	case xproto.MotionNotifyEvent:
+		if w.dragging {
+			if w.in.move(w.fieldAt(int(e.EventX)), true) {
+				w.drawTyped()
+			}
+			break
+		}
 		w.setHover(w.at(int(e.EventX), int(e.EventY)))
 	case xproto.LeaveNotifyEvent:
 		w.setHover(-1)
@@ -355,15 +368,13 @@ func (w *window) handle(ev xgb.Event) (Result, bool) {
 				w.pressed = i
 				w.drawButton(i)
 			} else if w.in != nil && image.Pt(int(e.EventX), int(e.EventY)).In(w.l.Field) {
-				moved := w.in.move(w.in.at(w.l.Typed.Face, int(e.EventX)-w.l.Typed.X, w.hidden))
-				if w.focus != -1 {
-					w.setFocus(-1)
-				} else if moved {
-					w.drawTyped()
-				}
+				w.clickField(e)
 			}
 		}
 	case xproto.ButtonReleaseEvent:
+		if e.Detail == 1 {
+			w.dragging = false
+		}
 		if e.Detail == 1 && w.pressed >= 0 {
 			i := w.pressed
 			w.pressed = -1
@@ -396,8 +407,130 @@ func (w *window) handle(ev xgb.Event) (Result, bool) {
 		case ksEscape:
 			return Result{Closed: ClosedEscape}, true
 		}
+	case xproto.SelectionNotifyEvent:
+		w.pasted(e)
+	case xproto.SelectionRequestEvent:
+		w.giveClipboard(e)
+	case xproto.SelectionClearEvent:
+		w.clip = ""
 	}
 	return Result{}, false
+}
+
+// fieldAt is the rune index of the field at window x.
+func (w *window) fieldAt(x int) int {
+	return w.in.at(w.l.Typed.Face, x-w.l.Typed.X, w.hidden)
+}
+
+// clickField: a click puts the cursor there (Shift: the selection grows
+// to there) and dragging selects; a double click selects the word.
+func (w *window) clickField(e xproto.ButtonPressEvent) {
+	i := w.fieldAt(int(e.EventX))
+	double := e.Time-w.lastClick < 400 && abs(int(e.EventX)-w.lastX) < 5
+	w.lastClick, w.lastX = e.Time, int(e.EventX)
+	var changed bool
+	if double {
+		changed = w.in.selectWord(i)
+		w.lastClick = 0 // a third click is a new first
+	} else {
+		changed = w.in.move(i, e.State&shiftState != 0)
+		w.dragging = true
+	}
+	if w.focus != -1 {
+		w.setFocus(-1)
+	} else if changed {
+		w.drawTyped()
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// copySel puts the selection on the clipboard (CLIPBOARD; the window
+// answers who asks for it while it is open). Not from a hidden field.
+func (w *window) copySel(t xproto.Timestamp) {
+	if w.hidden {
+		return
+	}
+	if s := w.in.selected(); s != "" {
+		w.clip = s
+		xproto.SetSelectionOwner(w.c, w.win, w.atom("CLIPBOARD"), t)
+	}
+}
+
+// paste asks the clipboard's owner for its text (pasted gets it).
+func (w *window) paste(t xproto.Timestamp) {
+	xproto.ConvertSelection(w.c, w.win, w.atom("CLIPBOARD"), w.atom("UTF8_STRING"), w.atom("POPUP_PASTE"), t)
+}
+
+// pasted puts the clipboard's text, now on the window, into the field:
+// UTF8_STRING, else (asked for next) Latin-1 STRING; at most what the
+// field takes, no INCR transfer.
+func (w *window) pasted(e xproto.SelectionNotifyEvent) {
+	if w.in == nil || e.Requestor != w.win {
+		return
+	}
+	if e.Property == xproto.AtomNone {
+		if e.Target == w.atom("UTF8_STRING") {
+			xproto.ConvertSelection(w.c, w.win, e.Selection, xproto.AtomString, w.atom("POPUP_PASTE"), e.Time)
+		}
+		return
+	}
+	r, err := xproto.GetProperty(w.c, true, w.win, e.Property, xproto.GetPropertyTypeAny, 0, MaxInput).Reply()
+	if err != nil || r.Format != 8 || r.Type == w.atom("INCR") {
+		return
+	}
+	s := string(r.Value)
+	if r.Type == xproto.AtomString {
+		rs := make([]rune, len(r.Value))
+		for i, b := range r.Value {
+			rs[i] = rune(b)
+		}
+		s = string(rs)
+	}
+	if w.in.paste(s) {
+		w.drawTyped()
+	}
+}
+
+// giveClipboard answers who asks for the text the window put on the
+// clipboard: as UTF8_STRING, STRING (Latin-1, "?" for the rest), or the
+// list of those (TARGETS).
+func (w *window) giveClipboard(e xproto.SelectionRequestEvent) {
+	prop := e.Property
+	if prop == xproto.AtomNone {
+		prop = e.Target // an obsolete client
+	}
+	ok := e.Selection == w.atom("CLIPBOARD") && w.clip != ""
+	if ok {
+		switch e.Target {
+		case w.atom("TARGETS"):
+			ts := u32s(uint32(w.atom("TARGETS")), uint32(w.atom("UTF8_STRING")), uint32(xproto.AtomString))
+			xproto.ChangeProperty(w.c, xproto.PropModeReplace, e.Requestor, prop, xproto.AtomAtom, 32, uint32(len(ts)/4), ts)
+		case w.atom("UTF8_STRING"):
+			xproto.ChangeProperty(w.c, xproto.PropModeReplace, e.Requestor, prop, w.atom("UTF8_STRING"), 8, uint32(len(w.clip)), []byte(w.clip))
+		case xproto.AtomString:
+			var b []byte
+			for _, r := range w.clip {
+				if r > 0xff {
+					r = '?'
+				}
+				b = append(b, byte(r))
+			}
+			xproto.ChangeProperty(w.c, xproto.PropModeReplace, e.Requestor, prop, xproto.AtomString, 8, uint32(len(b)), b)
+		default:
+			ok = false
+		}
+	}
+	if !ok {
+		prop = xproto.AtomNone
+	}
+	ev := xproto.SelectionNotifyEvent{Time: e.Time, Requestor: e.Requestor, Selection: e.Selection, Target: e.Target, Property: prop}
+	xproto.SendEvent(w.c, false, e.Requestor, 0, string(ev.Bytes()))
 }
 
 // answer is button i's answer, unless the window is too new to take one.
@@ -413,36 +546,53 @@ func (w *window) answer(i int) (Result, bool) {
 }
 
 // edit does what key e does in the field: true if it is the field's
-// (typing, the cursor, deleting), false for the window's (Tab, Enter,
-// Escape). Nothing is typed before the window takes answers: keys
-// meant for another window stay out.
+// (typing, the cursor, selecting, deleting, the clipboard), false for
+// the window's (Tab, Enter, Escape). Nothing is typed or pasted before
+// the window takes answers: keys meant for another window stay out.
 func (w *window) edit(e xproto.KeyPressEvent) bool {
 	ks := w.typed(e.Detail, e.State)
 	ctrl := e.State&xproto.ModMaskControl != 0
+	shift := e.State&shiftState != 0
+	early := w.readyAt.IsZero() || time.Now().Before(w.readyAt)
 	f := w.in
 	var changed bool
 	switch {
 	case ks == ksTab || ks == ksLeftTab || ks == ksReturn || ks == ksKPEnter || ks == ksEscape:
 		return false
+	case ctrl && (ks == ksInsert || ks == ksKPInsert):
+		w.copySel(e.Time)
+	case shift && (ks == ksInsert || ks == ksKPInsert):
+		if !early {
+			w.paste(e.Time)
+		}
 	case ctrl:
-		// Ctrl+U empties the field, Ctrl+A and Ctrl+E go to its start
-		// and end; others do nothing.
+		// Ctrl+A selects all, C copies, X cuts, V pastes, U empties
+		// the field; others do nothing.
 		switch w.keysym(e.Detail, false) {
+		case 'a':
+			changed = f.selectAll()
+		case 'c':
+			w.copySel(e.Time)
+		case 'x':
+			if !w.hidden {
+				w.copySel(e.Time)
+				changed = f.cut()
+			}
+		case 'v':
+			if !early {
+				w.paste(e.Time)
+			}
 		case 'u':
 			changed = f.clear()
-		case 'a':
-			changed = f.move(0)
-		case 'e':
-			changed = f.move(len(f.r))
 		}
 	case ks == ksLeft || ks == ksKPLeft:
-		changed = f.move(f.cur - 1)
+		changed = f.left(shift)
 	case ks == ksRight || ks == ksKPRight:
-		changed = f.move(f.cur + 1)
+		changed = f.right(shift)
 	case ks == ksHome || ks == ksKPHome:
-		changed = f.move(0)
+		changed = f.move(0, shift)
 	case ks == ksEnd || ks == ksKPEnd:
-		changed = f.move(len(f.r))
+		changed = f.move(len(f.r), shift)
 	case ks == ksBackSpace:
 		changed = f.backspace()
 	case ks == ksDelete || ks == ksKPDelete:
@@ -451,7 +601,7 @@ func (w *window) edit(e xproto.KeyPressEvent) bool {
 		// Alt+key types nothing.
 	default:
 		r, ok := keysymRune(uint32(ks))
-		if !ok || w.readyAt.IsZero() || time.Now().Before(w.readyAt) {
+		if !ok || early {
 			break
 		}
 		if e.State&xproto.ModMaskLock != 0 && unicode.IsLetter(r) {
@@ -721,10 +871,15 @@ func (w *window) drawTyped() {
 	r, t := w.l.Field, w.l.Typed
 	bw := 2 * max(1, w.l.Radius/7)
 	w.fill(colQuoteBG, image.Rect(r.Min.X+w.l.Radius, r.Min.Y+bw, r.Max.X-w.l.Radius, r.Max.Y-bw))
-	s, cx := w.in.shown(t.Face, w.l.TypedW, w.hidden)
+	v := w.in.shown(t.Face, w.l.TypedW, w.hidden)
 	cw := max(1, w.l.Radius/7) // the cursor's width
+	m := t.Face.Metrics()
+	top, bottom := t.Y-m.Ascent.Ceil(), t.Y+m.Descent.Ceil()
+	if v.SelA < v.SelB {
+		w.fill(colSelect, image.Rect(t.X+v.SelA, top, t.X+v.SelB, bottom))
+	}
 	if len(w.in.r) > 0 {
-		t.S, t.Colour = s, colText
+		t.S, t.Colour = v.S, colText
 		w.text(t)
 	} else {
 		// The placeholder, clear of the cursor.
@@ -733,8 +888,7 @@ func (w *window) drawTyped() {
 		w.text(p)
 	}
 	if w.focus == -1 {
-		m := t.Face.Metrics()
-		w.fill(colText, image.Rect(t.X+cx, t.Y-m.Ascent.Ceil(), t.X+cx+cw, t.Y+m.Descent.Ceil()))
+		w.fill(colText, image.Rect(t.X+v.Cursor, top, t.X+v.Cursor+cw, bottom))
 	}
 }
 

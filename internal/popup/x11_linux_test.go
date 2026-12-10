@@ -196,6 +196,118 @@ func (h *harness) typeKeys(s string) {
 	}
 }
 
+// chord presses key ks with modifier key mod held (such as Shift_L
+// 0xffe1, Control_L 0xffe3).
+func (h *harness) chord(mod, ks xproto.Keysym) {
+	h.t.Helper()
+	h.press(mod, xproto.KeyPress)
+	h.key(ks)
+	h.press(mod, xproto.KeyRelease)
+}
+
+const (
+	ksShiftL = 0xffe1
+	ksCtrlL  = 0xffe3
+)
+
+// fieldPt is the root point of the field's rune boundary x pixels from
+// the start of its text.
+func (h *harness) fieldPt(x int) image.Point {
+	t := h.l.Typed
+	tr, err := xproto.TranslateCoordinates(h.drv, h.win, h.root, int16(t.X+x), int16(t.Y-2)).Reply()
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return image.Pt(int(tr.DstX), int(tr.DstY))
+}
+
+func (h *harness) button(typ byte) {
+	xtest.FakeInput(h.drv, typ, 1, 0, h.root, 0, 0, 0)
+	h.drv.Sync()
+}
+
+func (h *harness) atom(name string) xproto.Atom {
+	r, err := xproto.InternAtom(h.drv, false, uint16(len(name)), name).Reply()
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return r.Atom
+}
+
+// clipboard makes the driver another program on the display: it owns
+// the CLIPBOARD with text (UTF8_STRING) and can ask for the
+// clipboard's text (read).
+type clipboard struct {
+	h      *harness
+	win    xproto.Window
+	text   string
+	notify chan xproto.SelectionNotifyEvent
+}
+
+func (h *harness) clipboard(text string) *clipboard {
+	h.t.Helper()
+	s := xproto.Setup(h.drv).DefaultScreen(h.drv)
+	win, _ := xproto.NewWindowId(h.drv)
+	xproto.CreateWindow(h.drv, s.RootDepth, win, s.Root, 0, 0, 1, 1, 0, xproto.WindowClassInputOutput, s.RootVisual, 0, nil)
+	cb := &clipboard{h: h, win: win, text: text, notify: make(chan xproto.SelectionNotifyEvent, 1)}
+	utf8 := h.atom("UTF8_STRING")
+	go func() {
+		for {
+			ev, err := h.drv.WaitForEvent()
+			if ev == nil && err == nil {
+				return
+			}
+			switch e := ev.(type) {
+			case xproto.SelectionRequestEvent:
+				p := xproto.Atom(xproto.AtomNone)
+				if e.Target == utf8 {
+					p = e.Property
+					xproto.ChangeProperty(h.drv, xproto.PropModeReplace, e.Requestor, p, utf8, 8, uint32(len(cb.text)), []byte(cb.text))
+				}
+				n := xproto.SelectionNotifyEvent{Time: e.Time, Requestor: e.Requestor, Selection: e.Selection, Target: e.Target, Property: p}
+				xproto.SendEvent(h.drv, false, e.Requestor, 0, string(n.Bytes()))
+				h.drv.Sync()
+			case xproto.SelectionNotifyEvent:
+				cb.notify <- e
+			}
+		}
+	}()
+	xproto.SetSelectionOwner(h.drv, win, h.atom("CLIPBOARD"), xproto.TimeCurrentTime)
+	h.drv.Sync()
+	return cb
+}
+
+// read is the clipboard's text as UTF8_STRING; "" if its owner gives
+// none.
+func (cb *clipboard) read() string {
+	h := cb.h
+	h.t.Helper()
+	xproto.ConvertSelection(h.drv, cb.win, h.atom("CLIPBOARD"), h.atom("UTF8_STRING"), h.atom("TEST_CLIP"), xproto.TimeCurrentTime)
+	h.drv.Sync()
+	select {
+	case e := <-cb.notify:
+		if e.Property == xproto.AtomNone {
+			return ""
+		}
+		r, err := xproto.GetProperty(h.drv, true, cb.win, e.Property, xproto.GetPropertyTypeAny, 0, 1<<16).Reply()
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		return string(r.Value)
+	case <-time.After(5 * time.Second):
+		h.t.Fatal("no answer from the clipboard's owner")
+	}
+	return ""
+}
+
+func (h *harness) owner() xproto.Window {
+	r, err := xproto.GetSelectionOwner(h.drv, h.atom("CLIPBOARD")).Reply()
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return r.Owner
+}
+
 func (h *harness) press(ks xproto.Keysym, typ byte) {
 	h.t.Helper()
 	kc, ok := h.keys[ks]
@@ -335,6 +447,89 @@ func TestShowInputHidden(t *testing.T) {
 	h.typeKeys("abc")
 	h.key(ksEscape)
 	h.want(Result{Closed: ClosedEscape})
+}
+
+// Shift+Home and Shift+Left select, typing and Backspace replace the
+// selection, Ctrl+A selects all.
+func TestShowInputSelect(t *testing.T) {
+	h := start(t, inputReq)
+	time.Sleep(readyDelay)
+	h.typeKeys("hello world")
+	h.change("Shift+Home", func() { h.chord(ksShiftL, ksHome) })
+	h.typeKeys("X yz")
+	h.key(ksLeft)
+	h.chord(ksShiftL, ksLeft)
+	h.key(ksBackSpace)
+	h.key(ksReturn)
+	h.want(Result{Answer: "ok", Text: "X z"})
+
+	h = start(t, inputReq)
+	time.Sleep(readyDelay)
+	h.typeKeys("abc")
+	h.chord(ksCtrlL, 'a')
+	h.key(ksDelete)
+	h.typeKeys("ok")
+	h.key(ksReturn)
+	h.want(Result{Answer: "ok", Text: "ok"})
+}
+
+// Dragging with the mouse selects; a double click selects a word.
+func TestShowInputMouse(t *testing.T) {
+	h := start(t, inputReq)
+	time.Sleep(readyDelay)
+	h.typeKeys("abc def")
+	f := h.l.Typed.Face
+	h.move(h.fieldPt(1))
+	h.button(xproto.ButtonPress)
+	h.change("a drag", func() { h.move(h.fieldPt(measure(f, "abc"))) })
+	h.button(xproto.ButtonRelease)
+	h.typeKeys("Z")
+	time.Sleep(500 * time.Millisecond)
+	h.move(h.fieldPt(measure(f, "Z d")))
+	h.click()
+	h.click()
+	h.typeKeys("Q")
+	h.key(ksReturn)
+	h.want(Result{Answer: "ok", Text: "Z Q"})
+}
+
+// Ctrl+V pastes another program's clipboard (one line), Ctrl+C puts the
+// selection on it; a hidden field gives nothing to the clipboard.
+func TestShowInputClipboard(t *testing.T) {
+	h := start(t, inputReq)
+	time.Sleep(readyDelay)
+	cb := h.clipboard("ghp_pasted\n")
+	h.typeKeys("x")
+	h.chord(ksCtrlL, 'v')
+	h.settle()
+	h.chord(ksCtrlL, 'a')
+	h.chord(ksCtrlL, 'c')
+	h.settle()
+	if o := h.owner(); o != h.win {
+		t.Errorf("the clipboard's owner is %#x, not the popup %#x", o, h.win)
+	}
+	if got := cb.read(); got != "xghp_pasted" {
+		t.Errorf("copied %q", got)
+	}
+	h.key(ksReturn)
+	h.want(Result{Answer: "ok", Text: "xghp_pasted"})
+
+	q := inputReq
+	q.Input = &Input{Hidden: true}
+	h = start(t, q)
+	time.Sleep(readyDelay)
+	cb = h.clipboard("s3cret")
+	h.chord(ksCtrlL, 'v')
+	h.settle()
+	h.chord(ksCtrlL, 'a')
+	h.chord(ksCtrlL, 'c')
+	h.chord(ksCtrlL, 'x')
+	h.settle()
+	if o := h.owner(); o != cb.win {
+		t.Errorf("a hidden field took the clipboard: owner %#x", o)
+	}
+	h.key(ksReturn)
+	h.want(Result{Answer: "ok", Text: "s3cret"})
 }
 
 // Keys typed just as the window shows stay out of the field.

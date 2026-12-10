@@ -240,7 +240,9 @@ section after the version it tags).
   runs it for `vmchamp-notify --popup`): a machine's text with up to 4
   buttons in an X11 window, and if asked a text field, also a hidden one
   (dots; the typed glyphs never go to the display), for a later
-  `vmchamp-secret`; nothing asks for one yet. Untrusted forwarding (`ssh -X`) hides
+  `vmchamp-secret`; nothing asks for one yet. The field selects with
+  Shift and the keys, the mouse (drag, double click) and Ctrl+A; Ctrl+C,
+  X and V use the clipboard (a hidden field gives nothing to it). Untrusted forwarding (`ssh -X`) hides
   RENDER, and the popup says to use `-Y`. Pure Go (xgb, XRender, the Go
   fonts embedded), no C libraries: the glyphs go to the display once, so
   a hover or a key costs a few hundred bytes, not a picture of the
