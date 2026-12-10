@@ -111,11 +111,16 @@ mkdir -p "$W/tmp" "$W/dl" "$W/git" "$W/patches" "$W/keys" "$W/dump"
 # Never /tmp: go, git and gpg write their temp files here.
 export TMPDIR=$W/tmp
 export GNUPGHOME=$W/gnupg
+# Days are UTC days: release dates, Last-Modified and listings are UTC;
+# a local midnight would age them by a day shortly after midnight east
+# of UTC.
+export TZ=UTC
 
 today=$(date +%F)
 now=$(date +%s)
 
-# days_until DATE: days from now until DATE (negative: past).
+# days_until DATE: days from now until DATE (negative: past). A bare
+# YYYY-MM-DD is a UTC day (TZ=UTC above).
 days_until() {
 	local s
 	s=$(date -d "$1" +%s 2>/dev/null) || { echo 0; return; }

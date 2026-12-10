@@ -411,6 +411,8 @@ section after the version it tags).
 
 ### Internal
 
+- tools/upkeep.sh counts days in UTC: shortly after midnight east of UTC a
+  release was a day older than it is (its tests failed in that hour).
 - e2e: a mount through a symlink re-pointed after it was added is refused
   at start (audit MNT-1); new TestFeatureNix (vm and docker, full mode):
   the nix layer with the pinned nixpkgs, `nix shell nixpkgs#hello`
