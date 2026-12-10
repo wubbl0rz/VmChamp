@@ -229,6 +229,18 @@ func runCustomUser(ctx context.Context, t *ui.Task, p *project.Project, s *setti
 	ui.Sub(t.Log(), "ran the custom setup's run_user in %s", ui.Dur(time.Since(t0)))
 }
 
+// removeCustomImages removes p's custom layer images (a container's) of
+// the engine, if it answers: they are of no other project.
+func removeCustomImages(ctx context.Context, t *ui.Task, p *project.Project) {
+	cli, done, err := connect(ctx, t)
+	if err != nil {
+		ui.Sub(t.Log(), "the custom setup's layer images stay: %v", err)
+		return
+	}
+	defer done()
+	engine.RemoveTags(ctx, cli, plan.LayerRepo, "", []string{plan.CustomOwnerLabel + "=" + p.Key()}, t.Log())
+}
+
 // indentTail is the last n lines of s, indented, after a newline; ""
 // if s is empty.
 func indentTail(s string, n int) string {

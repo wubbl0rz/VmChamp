@@ -16,6 +16,8 @@ import (
 func TestInfoMatchesGuest(t *testing.T) {
 	for _, c := range [][2]string{
 		{InfoFile, guest.InfoFile},
+		{CustomFile, guest.CustomFile},
+		{CustomStateFile, guest.CustomStateFile},
 		{InfoKindVM, guest.KindVM},
 		{InfoKindContainer, guest.KindContainer},
 		{kernelText(true), guest.InfoKernelOwn},

@@ -308,6 +308,7 @@ settings, homes and ssh files. Show what goes and ask first.`,
 		about: `Show the project's logs on the host. Default: the end of each log.`,
 		opts: [][2]string{
 			{"--build", "show the last image build"},
+			{"--custom", "show the custom setup's run_layer and run_user"},
 			{"--bridge", "show host requests and network refusals"},
 			{"--console", "show the vm's serial console"},
 			{"--builder", "show the vm builder's console"},
@@ -319,14 +320,14 @@ settings, homes and ssh files. Show what goes and ask first.`,
 			{"--raw", "print the log unchanged, with escape codes"},
 		},
 		examples: []string{
-			"vmchamp logs -f",
 			"vmchamp logs --console --raw | less -R",
 		},
 	},
 	"setup": {
 		usage: []string{"setup [NAME | DIR]"},
 		about: `Ask the project settings again, with the saved ones as defaults:
-name, backend, Linux, sizes, network, features. The next start applies them.`,
+name, backend, Linux, sizes, network, features, custom setup. The next
+start applies them.`,
 		examples: []string{
 			"vmchamp setup",
 			"vmchamp setup myapp",

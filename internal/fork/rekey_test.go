@@ -27,7 +27,8 @@ func keyedPaths(t *testing.T, p *project.Project) map[string]string {
 	for what, f := range map[string]func() (string, error){
 		"settings": p.SettingsFile, "rules": p.RulesFile, "timed rules": p.TimedRulesFile,
 		"record of blocks": p.BlockedFile, "git hooks seen": p.GitSeenFile, "home": p.HomeDir,
-		"build log": p.BuildLogFile, "bridge log": p.BridgeLogFile,
+		"build log": p.BuildLogFile, "bridge log": p.BridgeLogFile, "custom setup": p.CustomFile,
+		"custom log": p.CustomLogFile, "custom state": p.CustomStateFile,
 		"bridge lock": p.BridgeLockFile, "machine lock": p.MachineLockFile,
 	} {
 		path, err := f()
@@ -68,7 +69,7 @@ func TestRekey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if moved[0] != "settings" || len(moved) != 8 {
+	if moved[0] != "settings" || len(moved) != 11 {
 		t.Errorf("moved %v", moved)
 	}
 	tp := keyedPaths(t, to)

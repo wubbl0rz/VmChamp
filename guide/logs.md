@@ -11,6 +11,7 @@ Show the project's logs on the host. Default: the end of each log.
 
 Options:
   --build          show the last image build
+  --custom         show the custom setup's run_layer and run_user
   --bridge         show host requests and network refusals
   --console        show the vm's serial console
   --builder        show the vm builder's console
@@ -23,7 +24,6 @@ Options:
   -h, --help       show this help
 
 Examples:
-  vmchamp logs -f
   vmchamp logs --console --raw | less -R
 ```
 

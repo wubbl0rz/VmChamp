@@ -349,6 +349,7 @@ func place(dir string) *Place {
 		Dir:          filepath.Join(dir, "src/app"),
 		SettingsFile: filepath.Join(dir, "config/projects/app-1234.conf"),
 		RulesFile:    filepath.Join(dir, "config/projects/app-1234.rules"),
+		CustomFile:   filepath.Join(dir, "config/projects/app-1234.custom.sh"),
 		HomeDir:      filepath.Join(dir, "data/home/app-1234"),
 		GroupsFile:   filepath.Join(dir, "config/groups"),
 		FeaturesDir:  filepath.Join(dir, "config/features"),
@@ -514,7 +515,8 @@ func TestSendReceive(t *testing.T) {
 	writable(t, pl.Dir)
 	rules := "allow name/https @office:@https\n"
 	sent, _ := GlobalBlocks(sourceGroups, UsedGroups(rules))
-	m := Manifest{Name: "app", Dir: "src/app", From: "laptop", Settings: "x", Rules: &rules, Groups: sent,
+	cs := "run_layer() {\n\t:\n}\nrun_user() {\n\t:\n}\n"
+	m := Manifest{Name: "app", Dir: "src/app", From: "laptop", Settings: "x", Rules: &rules, Custom: &cs, Groups: sent,
 		Features: map[string]string{"mine": myFeature},
 		Parts:    []Part{{Name: PartDir, Bytes: ds.Bytes, Files: ds.Files}, {Name: PartHome, Bytes: hs.Bytes, Files: hs.Files}}}
 	r, notes, err := run(t, m, map[string]string{PartHome: home, PartDir: proj}, pl)
@@ -535,7 +537,7 @@ func TestSendReceive(t *testing.T) {
 	if fi, _ := os.Stat(pl.Dir); fi.Mode().Perm() != 0o775 {
 		t.Errorf("project dir's mode %v, want the source's 0775", fi.Mode())
 	}
-	for path, want := range map[string]string{pl.SettingsFile: pl.Settings, pl.RulesFile: rules, filepath.Join(pl.FeaturesDir, "mine.toml"): myFeature} {
+	for path, want := range map[string]string{pl.SettingsFile: pl.Settings, pl.RulesFile: rules, pl.CustomFile: cs, filepath.Join(pl.FeaturesDir, "mine.toml"): myFeature} {
 		if b, _ := os.ReadFile(path); string(b) != want {
 			t.Errorf("%s = %q, want %q", path, b, want)
 		}

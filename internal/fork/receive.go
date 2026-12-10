@@ -27,6 +27,7 @@ type Place struct {
 	// scratch machine.
 	Dir                               string
 	SettingsFile, RulesFile, HomeDir  string
+	CustomFile                        string // project.CustomFile
 	GroupsFile, FeaturesDir, Journals string // Journals: project.ForkDir
 	// Settings is the settings file as the target writes it (the
 	// caller rewrites what is the source host's: the engine's socket,
@@ -373,6 +374,12 @@ func commit(m *Manifest, pl *Place, plan *Plan, tmps map[string]string) (err err
 			return err
 		}
 		undo = append(undo, func() { os.Remove(pl.RulesFile) })
+	}
+	if m.Custom != nil && pl.CustomFile != "" {
+		if err := fsutil.WriteFile(pl.CustomFile, []byte(*m.Custom), 0o644); err != nil {
+			return err
+		}
+		undo = append(undo, func() { os.Remove(pl.CustomFile) })
 	}
 	return fsutil.WriteFile(pl.SettingsFile, []byte(pl.Settings), 0o600)
 }

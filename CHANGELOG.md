@@ -8,6 +8,20 @@ section after the version it tags).
 
 ### New
 
+- **Custom setup per project**: `vmchamp setup` has a row `custom setup`
+  that opens a script of yours in the editor
+  (`~/.config/vmchamp/projects/<key>.custom.sh`). Its `run_layer` runs as
+  root once into a cached layer of the project on top of the features'
+  layer (install packages there); a change makes a new machine, after
+  asking. Its `run_user` runs as you in the machine at its first start and
+  after a change, with `/work` and the home. vmchamp checks the file when
+  the editor closes and keeps the old one if it does not pass. `vmchamp
+  status` and `vmchamp-info` show it, `vmchamp logs --custom` its output;
+  `rm`, `move` and `fork` take it along. See the guide's setup page.
+- **Feature scripts get `VMCHAMP_FAMILY`, `VMCHAMP_PKG` and
+  `VMCHAMP_KIND`** (debian ubuntu fedora rhel arch; apt dnf pacman; vm
+  container) besides `VMCHAMP_USER`, `ID` and `VERSION_ID`. Features'
+  layers are built anew once.
 - **`vmchamp move NAME NEWDIR`** moves a project's directory on this host
   and what vmchamp keeps of it by its path (settings, network rules, the
   home, logs), so a moved project keeps its home and name. A stopped

@@ -298,6 +298,10 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	} else if gone {
 		removed = append(removed, "settings")
 	}
+	if m != nil && engine.CapsOf(m.Backend).Artifact != engine.ArtifactDisk {
+		removeCustomImages(ctx, task, p)
+	}
+	// A vm's custom layer goes here: its owner (CustomFile) is gone.
 	if n, freed := engine.PruneVMBases(task.Log()); n > 0 {
 		removed = append(removed, fmt.Sprintf("%d vm base %s (%s)", n, plural(n, "disk"), ui.Bytes(freed)))
 	}
@@ -570,9 +574,10 @@ func removeHome(ctx context.Context, dir string) error {
 
 // removeSettings removes the settings of p (rm), so that the next start
 // asks setup again, and whether there were any, and its network rules
-// and the record of what they refused.
+// and the record of what they refused, its custom setup and its log.
 func removeSettings(p *project.Project) (bool, error) {
-	files := []func() (string, error){p.SettingsFile, p.RulesFile, p.BlockedFile, p.GitSeenFile}
+	files := []func() (string, error){p.SettingsFile, p.RulesFile, p.CustomFile, p.BlockedFile, p.GitSeenFile,
+		p.CustomLogFile, p.CustomStateFile}
 	removed := false
 	for i, file := range files {
 		path, err := file()

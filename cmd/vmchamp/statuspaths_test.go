@@ -73,8 +73,8 @@ func TestStatusPathsMissing(t *testing.T) {
 			t.Errorf("%s: %q, want (none yet)", key, l[key])
 		}
 	}
-	if strings.Count(l["logs"], "(none yet)") != 7 {
-		t.Errorf("logs: %q, want 7 not there", l["logs"])
+	if strings.Count(l["logs"], "(none yet)") != 8 {
+		t.Errorf("logs: %q, want 8 not there", l["logs"])
 	}
 	if !strings.HasPrefix(l["guest bin"], "none") {
 		t.Errorf("guest bin: %q", l["guest bin"])
@@ -87,7 +87,7 @@ func TestStatusPathsMissing(t *testing.T) {
 	}
 }
 
-// Without settings and machine: no machine lines, all seven logs.
+// Without settings and machine: no machine lines, all eight logs.
 func TestStatusPathsNoSettings(t *testing.T) {
 	pathsEnv(t)
 	p := &project.Project{Name: "app", Dir: t.TempDir()}
@@ -97,7 +97,7 @@ func TestStatusPathsNoSettings(t *testing.T) {
 			t.Errorf("%s without a backend: %q", key, l[key])
 		}
 	}
-	if strings.Count(l["logs"], "\n") != 7 {
+	if strings.Count(l["logs"], "\n") != 8 {
 		t.Errorf("logs: %q", l["logs"])
 	}
 }

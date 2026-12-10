@@ -31,6 +31,14 @@ import (
 // the last start, key=value lines (InfoName, ...).
 const InfoFile = "/etc/vmchamp/machine"
 
+// CustomFile is the project's custom setup in the machine (plan writes
+// it at each start; none: it has none), CustomStateFile how its
+// run_user's last run went: "HASH done" or "HASH failed".
+const (
+	CustomFile      = "/etc/vmchamp/custom.sh"
+	CustomStateFile = "/var/lib/vmchamp/custom-user.state"
+)
+
 // The keys of InfoFile.
 const (
 	InfoName      = "name"       // the machine's name on the host (ssh <name>)
@@ -190,6 +198,11 @@ type Info struct {
 	// Own too: more via vmchamp setup on the host.
 	Available []string `json:"features_available"`
 	Own       []string `json:"features_own,omitempty"`
+	// Custom is the project's custom setup (CustomFile), "" without
+	// one; CustomUser how its run_user's last run went: done, failed,
+	// "" not yet (or it has none).
+	Custom     string `json:"custom,omitempty"`
+	CustomUser string `json:"custom_user,omitempty"`
 
 	distroShort string // the text's: debian 13
 }
@@ -337,6 +350,12 @@ func GatherInfo() (*Info, error) {
 		in.Features = append(in.Features, n)
 	}
 	slices.Sort(in.Features)
+	if _, err := os.Stat(path(CustomFile)); err == nil {
+		in.Custom = CustomFile
+		if b, err := os.ReadFile(path(CustomStateFile)); err == nil {
+			_, in.CustomUser, _ = strings.Cut(strings.TrimSpace(string(b)), " ")
+		}
+	}
 	// Nested is recorded where it can be on (InfoNested).
 	_, canKVM := rec[InfoNested]
 	in.Available, in.Own = availableFeatures(applied, Machine{Kind: kind, Distro: rec[InfoLinux], CanKVM: canKVM})
@@ -631,6 +650,14 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		line("features", "none")
 	}
 	explain("from the setting features= (vmchamp setup on the host), in a cached layer")
+	if in.Custom != "" {
+		c := in.Custom
+		if in.CustomUser != "" {
+			c += " · run_user " + in.CustomUser
+		}
+		line("custom", "%s", c)
+		explain("the project's custom setup: vmchamp setup on the host edits it, vmchamp logs --custom shows its output")
+	}
 	if len(in.Available) > 0 {
 		names := make([]string, len(in.Available))
 		for i, n := range in.Available {

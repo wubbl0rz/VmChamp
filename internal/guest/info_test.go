@@ -168,6 +168,8 @@ func TestGatherInfoVM(t *testing.T) {
 		"/usr/bin/apt-get":               "",
 		AppliedFile:                      `{"features": {"build": {}}}`,
 		UserFeaturesDir + "/search.toml": userFeature,
+		CustomFile:                       "run_layer() {\n\t:\n}\n",
+		CustomStateFile:                  "abc done\n",
 	})
 	in, err := GatherInfo()
 	if err != nil {
@@ -203,6 +205,7 @@ func TestGatherInfoVM(t *testing.T) {
     memory      862 MiB/3.8 GiB · balloon, reclaimd
     disk        9.0/40.0 GiB
     features    build
+    custom      /etc/vmchamp/custom.sh · run_user done
     available   chrome docker mise podman search (yours) vmchamp · more via vmchamp setup on the host
     helpers     vmchamp-open, vmchamp-copy, vmchamp-forward · each has --help
 `

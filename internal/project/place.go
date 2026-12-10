@@ -193,7 +193,7 @@ func (p *Project) hostFiles(ssh string) ([]string, error) {
 	var files []string
 	for _, f := range []func() (string, error){
 		ConfigDir, CacheDir, DataDir, KeysDir, ConfigFile, FeaturesDir, GroupsFile,
-		p.SettingsFile, p.RulesFile, p.TimedRulesFile, p.BlockedFile, p.GitSeenFile,
+		p.SettingsFile, p.RulesFile, p.CustomFile, p.TimedRulesFile, p.BlockedFile, p.GitSeenFile,
 		p.BridgeLogFile, p.BridgeLockFile, p.MachineLockFile,
 	} {
 		path, err := f()
