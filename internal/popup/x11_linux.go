@@ -64,6 +64,10 @@ type window struct {
 	win    xproto.Window
 	pic    render.Picture
 	a8     render.Pictformat
+	argb   render.Pictformat // ARGB32, for the text cursor; 0: none
+	setup  *xproto.SetupInfo
+	res    map[string]string // the display's X resources
+	scale  float64
 	gc8    xproto.Gcontext
 	q      Request
 	l      layout
@@ -108,13 +112,14 @@ func show(ctx context.Context, c *xgb.Conn, q Request, ready func(xproto.Window,
 	}
 	setup := xproto.Setup(c)
 	s := setup.DefaultScreen(c)
-	scale := dpiScale(c, s.Root)
+	res := resources(c, s.Root)
+	scale := dpiScale(res)
 	fs, err := newFaces(scale)
 	if err != nil {
 		return Result{}, err
 	}
 	w := &window{
-		c: c, q: q, l: newLayout(q, fs, scale),
+		c: c, q: q, l: newLayout(q, fs, scale), setup: setup, res: res, scale: scale,
 		solids: map[uint32]render.Picture{}, sets: map[font.Face]*glyphset{},
 		masks: map[int]render.Picture{}, atoms: map[string]xproto.Atom{},
 		hover: -1, pressed: -1, focus: q.FocusIndex(),
@@ -248,8 +253,13 @@ func (w *window) create(s *xproto.ScreenInfo) error {
 		}
 	}
 	for _, f := range formats.Formats {
-		if f.Depth == 8 && f.Type == render.PictTypeDirect && f.Direct.AlphaMask == 0xff && f.Direct.RedMask == 0 {
+		d := f.Direct
+		if f.Depth == 8 && f.Type == render.PictTypeDirect && d.AlphaMask == 0xff && d.RedMask == 0 {
 			w.a8 = f.Id
+		}
+		if f.Depth == 32 && f.Type == render.PictTypeDirect && d.AlphaMask == 0xff && d.AlphaShift == 24 &&
+			d.RedMask == 0xff && d.RedShift == 16 && d.GreenMask == 0xff && d.GreenShift == 8 && d.BlueMask == 0xff && d.BlueShift == 0 {
+			w.argb = f.Id
 		}
 	}
 	if winFmt == 0 || w.a8 == 0 {
@@ -260,7 +270,7 @@ func (w *window) create(s *xproto.ScreenInfo) error {
 	}
 	render.CreatePicture(w.c, w.pic, xproto.Drawable(w.win), winFmt, 0, nil)
 	if !w.l.Field.Empty() {
-		w.textCursor()
+		w.textCursor(w.setup, w.res, w.scale)
 	}
 	xproto.MapSubwindows(w.c, w.win)
 	xproto.MapWindow(w.c, w.win)
@@ -278,23 +288,28 @@ func (w *window) create(s *xproto.ScreenInfo) error {
 const xcXterm = 152
 
 // textCursor puts an InputOnly window with the text cursor over the
-// field: the display shows the I-beam while the pointer is over it,
-// with nothing sent on a move. Its events go on to the window (it
-// selects none). Without the cursor font: the window's own cursor.
-func (w *window) textCursor() {
-	fid, err := xproto.NewFontId(w.c)
-	if err != nil {
-		return
+// field: the display shows it while the pointer is over it, with
+// nothing sent on a move. Its events go on to the window (it selects
+// none). The cursor: the theme's (as libXcursor finds it: XCURSOR_THEME,
+// Xcursor.theme, "default"; the files where the popup runs), else an
+// I-beam of its own; on a display without ARGB cursors the cursor
+// font's.
+func (w *window) textCursor(setup *xproto.SetupInfo, res map[string]string, scale float64) {
+	size := cursorSize(res, scale)
+	theme := os.Getenv("XCURSOR_THEME")
+	if theme == "" {
+		theme = res["Xcursor.theme"]
 	}
-	if xproto.OpenFontChecked(w.c, fid, uint16(len("cursor")), "cursor").Check() != nil {
-		return
+	img := themeCursor(theme, textCursorNames, size, cursorPath(os.Getenv))
+	if img == nil {
+		img = ibeam(size)
 	}
-	defer xproto.CloseFont(w.c, fid)
-	cid, err := xproto.NewCursorId(w.c)
-	if err != nil {
-		return
+	cid, ok := w.argbCursor(setup, img)
+	if !ok {
+		if cid, ok = w.fontCursor(); !ok {
+			return
+		}
 	}
-	xproto.CreateGlyphCursor(w.c, cid, fid, fid, xcXterm, xcXterm+1, 0, 0, 0, 0xffff, 0xffff, 0xffff)
 	defer xproto.FreeCursor(w.c, cid)
 	over, err := xproto.NewWindowId(w.c)
 	if err != nil {
@@ -303,6 +318,69 @@ func (w *window) textCursor() {
 	r := w.l.Field
 	xproto.CreateWindow(w.c, 0, over, w.win, int16(r.Min.X), int16(r.Min.Y), uint16(r.Dx()), uint16(r.Dy()), 0,
 		xproto.WindowClassInputOnly, 0, xproto.CwCursor, []uint32{uint32(cid)})
+}
+
+// argbCursor makes a cursor of img with RENDER (an ARGB picture, sent
+// once); false if the display has no format for it.
+func (w *window) argbCursor(setup *xproto.SetupInfo, img *cursorImage) (xproto.Cursor, bool) {
+	if w.argb == 0 {
+		return 0, false
+	}
+	pm, err := xproto.NewPixmapId(w.c)
+	if err != nil {
+		return 0, false
+	}
+	if xproto.CreatePixmapChecked(w.c, 32, pm, xproto.Drawable(w.win), uint16(img.W), uint16(img.H)).Check() != nil {
+		return 0, false
+	}
+	defer xproto.FreePixmap(w.c, pm)
+	gc, err := xproto.NewGcontextId(w.c)
+	if err != nil {
+		return 0, false
+	}
+	xproto.CreateGC(w.c, gc, xproto.Drawable(pm), 0, nil)
+	defer xproto.FreeGC(w.c, gc)
+	data := make([]byte, 4*len(img.Pix))
+	for i, p := range img.Pix {
+		if setup.ImageByteOrder == xproto.ImageOrderMSBFirst {
+			data[4*i], data[4*i+1], data[4*i+2], data[4*i+3] = byte(p>>24), byte(p>>16), byte(p>>8), byte(p)
+		} else {
+			data[4*i], data[4*i+1], data[4*i+2], data[4*i+3] = byte(p), byte(p>>8), byte(p>>16), byte(p>>24)
+		}
+	}
+	xproto.PutImage(w.c, xproto.ImageFormatZPixmap, xproto.Drawable(pm), gc, uint16(img.W), uint16(img.H), 0, 0, 0, 32, data)
+	pic, err := render.NewPictureId(w.c)
+	if err != nil {
+		return 0, false
+	}
+	render.CreatePicture(w.c, pic, xproto.Drawable(pm), w.argb, 0, nil)
+	defer render.FreePicture(w.c, pic)
+	cid, err := xproto.NewCursorId(w.c)
+	if err != nil {
+		return 0, false
+	}
+	if render.CreateCursorChecked(w.c, cid, pic, uint16(img.XHot), uint16(img.YHot)).Check() != nil {
+		return 0, false
+	}
+	return cid, true
+}
+
+// fontCursor is the cursor font's text cursor (black and white).
+func (w *window) fontCursor() (xproto.Cursor, bool) {
+	fid, err := xproto.NewFontId(w.c)
+	if err != nil {
+		return 0, false
+	}
+	if xproto.OpenFontChecked(w.c, fid, uint16(len("cursor")), "cursor").Check() != nil {
+		return 0, false
+	}
+	defer xproto.CloseFont(w.c, fid)
+	cid, err := xproto.NewCursorId(w.c)
+	if err != nil {
+		return 0, false
+	}
+	xproto.CreateGlyphCursor(w.c, cid, fid, fid, xcXterm, xcXterm+1, 0, 0, 0, 0xffff, 0xffff, 0xffff)
+	return cid, true
 }
 
 // keymap reads the display's keyboard map (keycode to keysyms).
@@ -477,13 +555,6 @@ func (w *window) clickField(e xproto.ButtonPressEvent) {
 	} else if changed {
 		w.drawTyped()
 	}
-}
-
-func abs(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
 }
 
 // copySel puts the selection on the clipboard (CLIPBOARD; the window
@@ -948,25 +1019,47 @@ func (w *window) drawButton(i int) {
 	w.text(w.l.Labels[i])
 }
 
+// resources are the display's X resources (RESOURCE_MANAGER on the
+// root window: Xft.dpi, Xcursor.theme, ...).
+func resources(c *xgb.Conn, root xproto.Window) map[string]string {
+	res := map[string]string{}
+	r, err := xproto.GetProperty(c, false, root, xproto.AtomResourceManager, xproto.AtomString, 0, 1<<16).Reply()
+	if err != nil {
+		return res
+	}
+	for _, line := range strings.Split(string(r.Value), "\n") {
+		if k, v, ok := strings.Cut(line, ":"); ok {
+			res[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	return res
+}
+
 // dpiScale is the display's scale: VMCHAMP_POPUP_SCALE if set, else
-// Xft.dpi (from RESOURCE_MANAGER) / 96, between 1 and 3 in steps of 1/4.
-func dpiScale(c *xgb.Conn, root xproto.Window) float64 {
+// Xft.dpi / 96, between 1 and 3 in steps of 1/4.
+func dpiScale(res map[string]string) float64 {
 	pick := func(v float64) float64 {
 		return math.Min(3, math.Max(1, math.Round(v*4)/4))
 	}
 	if v, err := strconv.ParseFloat(os.Getenv("VMCHAMP_POPUP_SCALE"), 64); err == nil {
 		return pick(v)
 	}
-	r, err := xproto.GetProperty(c, false, root, xproto.AtomResourceManager, xproto.AtomString, 0, 1<<16).Reply()
-	if err != nil {
-		return 1
-	}
-	for _, line := range strings.Split(string(r.Value), "\n") {
-		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == "Xft.dpi" {
-			if dpi, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
-				return pick(dpi / 96)
-			}
-		}
+	if dpi, err := strconv.ParseFloat(res["Xft.dpi"], 64); err == nil {
+		return pick(dpi / 96)
 	}
 	return 1
+}
+
+// cursorSize is the size of the display's cursors, as libXcursor takes
+// it: XCURSOR_SIZE, Xcursor.size, else from Xft.dpi; else 24 at scale.
+func cursorSize(res map[string]string, scale float64) int {
+	for _, v := range []string{os.Getenv("XCURSOR_SIZE"), res["Xcursor.size"]} {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return min(n, maxCursorSide)
+		}
+	}
+	if dpi, err := strconv.ParseFloat(res["Xft.dpi"], 64); err == nil && dpi > 0 {
+		return min(int(dpi*16/72), maxCursorSide)
+	}
+	return int(math.Round(24 * scale))
 }

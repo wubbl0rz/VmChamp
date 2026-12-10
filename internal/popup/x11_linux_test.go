@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/xfixes"
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgb/xtest"
 )
@@ -473,6 +474,49 @@ func TestShowInputCursor(t *testing.T) {
 	h.settle()
 	if n := h.sent.Load() - before; n != 0 {
 		t.Errorf("moving over the field sent %d bytes", n)
+	}
+	h.key(ksEscape)
+	h.want(Result{Closed: ClosedEscape})
+}
+
+// The cursor over the field is the theme's text cursor, else the own
+// I-beam (no theme): what the display shows (XFixes).
+func TestShowInputCursorImage(t *testing.T) {
+	t.Setenv("XCURSOR_THEME", "")
+	t.Setenv("XCURSOR_SIZE", "")
+	t.Setenv("XCURSOR_PATH", t.TempDir())
+	h := start(t, inputReq)
+	if err := xfixes.Init(h.drv); err != nil {
+		t.Skipf("no XFixes: %v", err)
+	}
+	xfixes.QueryVersion(h.drv, 4, 0).Reply()
+	shown := func() *xfixes.GetCursorImageReply {
+		h.move(h.fieldPt(5))
+		h.settle()
+		r, err := xfixes.GetCursorImage(h.drv).Reply()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	want := ibeam(24)
+	if r := shown(); int(r.Width) != want.W || int(r.Xhot) != want.XHot || r.CursorImage[want.YHot*want.W+want.XHot] != 0xff000000 {
+		t.Errorf("not the own I-beam: %dx%d hot %d,%d", r.Width, r.Height, r.Xhot, r.Yhot)
+	}
+	h.key(ksEscape)
+	h.want(Result{Closed: ClosedEscape})
+
+	// A theme with a text cursor of 32: that one.
+	dir := t.TempDir()
+	os.MkdirAll(dir+"/mine/cursors", 0o755)
+	os.WriteFile(dir+"/mine/cursors/text", xcursorFile(32), 0o644)
+	t.Setenv("XCURSOR_PATH", dir)
+	t.Setenv("XCURSOR_THEME", "mine")
+	h = start(t, inputReq)
+	xfixes.Init(h.drv)
+	xfixes.QueryVersion(h.drv, 4, 0).Reply()
+	if r := shown(); r.Width != 32 || r.Xhot != 1 || r.Yhot != 2 {
+		t.Errorf("not the theme's: %dx%d hot %d,%d", r.Width, r.Height, r.Xhot, r.Yhot)
 	}
 	h.key(ksEscape)
 	h.want(Result{Closed: ClosedEscape})
