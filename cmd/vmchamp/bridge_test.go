@@ -533,10 +533,10 @@ func TestEnsureBridgeFails(t *testing.T) {
 	spawnBridgeProc = func(*project.Project, string) (<-chan struct{}, error) { return nil, errors.New("no process today") }
 	var phases, log strings.Builder
 	err := ensureBridge(ui.NewLineTask("app", time.Now(), &phases, &log), p, false)
-	if phases.String() != "app: starting the bridge\n" {
+	if phases.String() != "app: connecting the helpers to the host\n" {
 		t.Errorf("phases %q", phases.String())
 	}
-	if err == nil || err.Error() != "the bridge for vmchamp-open, -forward and -notify did not start: no process today" {
+	if err == nil || err.Error() != "vmchamp-open, -forward and -notify cannot reach the host: their host side did not start: no process today" {
 		t.Errorf("err %v", err)
 	}
 }

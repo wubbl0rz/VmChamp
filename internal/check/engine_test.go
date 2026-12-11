@@ -207,7 +207,7 @@ func TestEngineVM(t *testing.T) {
 	if got := labels(s); got != "container engine, qemu builder, builder data disk, vm base disks" {
 		t.Errorf("vm: %s", got)
 	}
-	if b := s.Items[1].Brief; b != "not made yet · "+engine.BuilderRev() {
+	if b := s.Items[1].Brief; b != "(none yet)" {
 		t.Errorf("vm: %q", b)
 	}
 	s = Engine(&Env{Ctx: context.Background()})
@@ -312,19 +312,19 @@ func TestQBuilderItems(t *testing.T) {
 		}
 		return strings.Join(b, ", ")
 	}
-	if got := briefs(qbuilderItems(engine.QBuilderInfo{Rev: "abc"}, nil, 0, 0, "")); got != "not made yet · abc, no data disk yet, no base disks" {
+	if got := briefs(qbuilderItems(engine.QBuilderInfo{Rev: "abc"}, nil, 0, 0, "")); got != "(none yet), no data disk yet, no base disks" {
 		t.Errorf("none: %q", got)
 	}
 	i := engine.QBuilderInfo{Rev: "abc", Cached: true, Running: true, RunningRev: "abc", DataSize: 64 << 30, DataUsed: 3 << 30}
-	if got := briefs(qbuilderItems(i, nil, 2, 1<<30, "")); got != "running · abc, data 3.0 GiB of 64.0 GiB, 2 base disks (1.0 GiB)" {
+	if got := briefs(qbuilderItems(i, nil, 2, 1<<30, "")); got != "running, data 3.0 GiB of 64.0 GiB, 2 base disks (1.0 GiB)" {
 		t.Errorf("running: %q", got)
 	}
-	if got := qbuilderItems(i, nil, 0, 0, "host engine not usable")[0].Brief; got != "running · abc · builds: host engine not usable" {
+	if got := qbuilderItems(i, nil, 0, 0, "host engine not usable")[0].Brief; got != "running · builds: host engine not usable" {
 		t.Errorf("builds: %q", got)
 	}
 	// Another cache's builder runs: running, not "not made yet running".
 	other := engine.QBuilderInfo{Rev: "abc", Running: true, RunningRev: "abc"}
-	if got := qbuilderItems(other, nil, 0, 0, "host engine not usable")[0].Brief; got != "running · abc · builds: host engine not usable" {
+	if got := qbuilderItems(other, nil, 0, 0, "host engine not usable")[0].Brief; got != "running · builds: host engine not usable" {
 		t.Errorf("running, other cache: %q", got)
 	}
 	other.RunningRev = "old"
@@ -333,11 +333,11 @@ func TestQBuilderItems(t *testing.T) {
 	}
 	i.Cached = false
 	i.Running = false
-	if got := qbuilderItems(i, nil, 0, 0, "")[0].Brief; got != "not made yet · abc" {
+	if got := qbuilderItems(i, nil, 0, 0, "")[0].Brief; got != "(none yet)" {
 		t.Errorf("not made: %q", got)
 	}
 	i.Cached = true
-	if got := qbuilderItems(i, nil, 0, 0, "")[0].Brief; got != "stopped · abc" {
+	if got := qbuilderItems(i, nil, 0, 0, "")[0].Brief; got != "stopped" {
 		t.Errorf("stopped: %q", got)
 	}
 	i.Running = true

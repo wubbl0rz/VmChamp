@@ -145,6 +145,25 @@ func TestResolveMountsRelinkRefused(t *testing.T) {
 	}
 }
 
+// rm of a dir that is no mount, or of a project without settings, is
+// "nothing removed" (exit 0), not an error.
+func TestMountsRmNothing(t *testing.T) {
+	var b strings.Builder
+	have := []mounts.Entry{{Path: "/data"}}
+	changed, err := changeMounts(context.Background(), &b, "p", &have, nil, false, []mounts.Entry{{Path: "/nope"}}, mounts.Env{}, true, map[string]string{}, nil)
+	if err != nil || changed || len(have) != 1 || b.String() != "p  nothing removed · no mount /nope\n" {
+		t.Errorf("rm /nope: %v %v %v %q", changed, err, have, b.String())
+	}
+	dir := t.TempDir()
+	out, errOut, code := runMain(t, "mounts", "rm", "-m", dir, "/data")
+	if code != 0 || !strings.Contains(out, "nothing removed · no mounts yet") {
+		t.Errorf("rm without settings: exit %d, %q, %q", code, out, errOut)
+	}
+	if _, errOut, code := runMain(t, "mounts", "add", "-m", dir, dir); code == 0 || !strings.Contains(errOut, "has no settings yet") {
+		t.Errorf("add without settings: exit %d, %q", code, errOut)
+	}
+}
+
 // add asks about a dir a machine writes on the way of (another
 // project's dir, a rw mount).
 func TestWrittenBy(t *testing.T) {

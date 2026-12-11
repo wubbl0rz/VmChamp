@@ -37,7 +37,7 @@ func networkItem(s *settings.Settings, networkOK func(backend, network string) e
 	}
 	if err := networkOK(s.Backend, s.Network); err != nil {
 		return Item{Status: Fail, Label: "network", Detail: engine.ClosedNeeds(s.Backend, false) + ", missing here: start refuses",
-			Hint: "use a vmchamp from build.sh, which embeds it, or set VMCHAMP_VSOCKD (see host); or pick another network in vmchamp setup"}, true
+			Hint: "vmchamp setup · pick another network, or install a vmchamp release"}, true
 	}
 	return Item{}, false
 }

@@ -83,7 +83,7 @@ func TestFilterBlocked(t *testing.T) {
 	out := run(blockedOpts{})
 	for _, want := range []string{"target", "count", "suggestion", "allow name/https pypi.org:@https", "allow ip/tcp 1.2.3.4/32:5432",
 		"allow name/https *.cdn.example.com:@https (2 names)", "allow name/https ads.example.net:@https (denied by rule 2: deny name/https ads.example.net:@https)", "2h ago", "10m ago",
-		"\n\nhint: the suggestions are rules to add (not those allowed by now)\n  vmchamp filter add · offers them\n"} {
+		"\n\nhint: each suggestion is a rule to add\n  vmchamp filter add · picks from them\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
@@ -103,7 +103,7 @@ func TestFilterBlocked(t *testing.T) {
 	if got := rowTargets(run(blockedOpts{text: "cdn"})); len(got) != 3 || got[0] != "*.cdn.example.com" {
 		t.Errorf("text cdn: %q", got)
 	}
-	if out := run(blockedOpts{text: "zzz"}); !strings.Contains(out, "\n\nhint: nothing blocked fits\n") {
+	if out := run(blockedOpts{text: "zzz"}); !strings.Contains(out, "\n\nhint: nothing blocked matches \"zzz\"\n") {
 		t.Errorf("nothing fits:\n%s", out)
 	}
 }
@@ -126,7 +126,7 @@ func TestFilterBlockedAllowedNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := out.String()
-	for _, want := range []string{"allowed by now (rule 1: allow ip/tcp @gl:@allports)", "allowed by now (rule 2: allow name/https @claude-code:@https)",
+	for _, want := range []string{"already allowed (rule 1: allow ip/tcp @gl:@allports)", "already allowed (rule 2: allow name/https @claude-code:@https)",
 		"allow name/https example.com:1012", "the host is @host"} {
 		if !strings.Contains(o, want) {
 			t.Errorf("no %q in:\n%s", want, o)
@@ -169,7 +169,7 @@ func TestFilterBlockedEmpty(t *testing.T) {
 	if err := filterBlocked(context.Background(), p, &out, blockedOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "\n\nhint: nothing blocked yet: what the rules refuse shows here\n  vmchamp filter blocked --follow · follows it live\n") {
+	if !strings.Contains(out.String(), "\n\nhint: nothing blocked yet\n  vmchamp filter blocked --follow · follows it live\n") {
 		t.Errorf("%s", out.String())
 	}
 }
@@ -182,7 +182,7 @@ func TestFilterBlockedClear(t *testing.T) {
 	path, _ := p.BlockedFile()
 	var out bytes.Buffer
 	err := filterBlocked(context.Background(), p, &out, blockedOpts{clear: true})
-	if err == nil || !strings.Contains(err.Error(), "no terminal to answer: Clear the record of 5 blocked targets") || !strings.Contains(err.Error(), "pass --yes") {
+	if err == nil || !strings.Contains(err.Error(), "no terminal to answer: clear 5 blocked targets") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %v", err)
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -240,7 +240,7 @@ func TestFilterBlockedFollowFile(t *testing.T) {
 		t.Fatalf("no %q in:\n%s", s, out.String())
 	}
 	// The earlier record as a count only (its rule numbers may be stale).
-	wait("earlier, by the rules as they were then")
+	wait("blocked earlier")
 	if strings.Contains(out.String(), "1.2.3.4:5432") || strings.Contains(out.String(), "pypi.org") {
 		t.Errorf("--follow shows the record before:\n%s", out.String())
 	}
@@ -254,7 +254,7 @@ func TestFilterBlockedFollowFile(t *testing.T) {
 	}
 	wait("allow ip/tcp git.example.com:@ssh")
 	os.Remove(path)
-	wait("cleared")
+	wait("the record was cleared")
 	cancel()
 	if err := <-done; err != nil {
 		t.Error(err)

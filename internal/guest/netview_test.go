@@ -44,7 +44,7 @@ func TestInfoFilterCount(t *testing.T) {
 	AskFilter(in, true)
 	var b bytes.Buffer
 	WriteInfo(&b, in, false, false, false)
-	if l := firstLine(b.String(), "network"); l != "network     filtered · 4 rules (change them on the host: vmchamp filter)" {
+	if l := firstLine(b.String(), "network"); l != "network     filtered · 4 rules · on the host: vmchamp filter" {
 		t.Errorf("network line %q", l)
 	}
 	if strings.Contains(b.String(), "allow ") {
@@ -62,7 +62,7 @@ func TestInfoFilterCount(t *testing.T) {
 	AskFilter(in, false)
 	b.Reset()
 	WriteInfo(&b, in, false, false, false)
-	if l := firstLine(b.String(), "rules"); l != "rules       no live data: no bridge (vmchamp start on the host)" {
+	if l := firstLine(b.String(), "rules"); l != "rules       no live data: not connected to the host; run vmchamp start there" {
 		t.Errorf("without a bridge: %q\n%s", l, b.String())
 	}
 	// Not filtered: nothing asked.
@@ -89,23 +89,24 @@ func TestWriteNetRules(t *testing.T) {
 	r.Warnings = []string{"line 5: allow name/https: want a target", "the rules file has errors: netd keeps the last good version (from 15:04) until it reads"}
 	var b bytes.Buffer
 	WriteNetRules(&b, &r)
-	want := `network rules · 4 rules (change them on the host: vmchamp filter)
+	want := `network rules · 4 · change them on the host: vmchamp filter
   1  allow name/https example.com:@https  HTTPS to example.com (name checked)
   2  allow ip/tcp github.com:@ssh         tcp to the addresses netd hands out for github.com on port 22 (no name check: whatever answers there)
   3  allow name/http @distro:@http        plain HTTP to the names of @distro (name checked)
   4  allow name/https @distro:@https      HTTPS to the names of @distro (name checked)
 groups used
   @distro  names · vmchamp · deb.debian.org
+which rule decides: vmchamp-info filter test <target>; refused lately: vmchamp-info filter blocked
 warning: line 5: allow name/https: want a target
 warning: the rules file has errors: netd keeps the last good version (from 15:04) until it reads
-which rule decides: vmchamp-info filter test <target>; refused lately: vmchamp-info filter blocked
 `
 	if b.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", b.String(), want)
 	}
 	b.Reset()
 	WriteNetRules(&b, &NetRules{Network: "internet"})
-	if !strings.Contains(b.String(), "· 0 rules") || !strings.Contains(b.String(), "none: nothing is reachable") || !strings.Contains(b.String(), "network mode internet") {
+	if !strings.Contains(b.String(), "network rules · 0 ·") || !strings.Contains(b.String(), "none: nothing is reachable") ||
+		!strings.HasSuffix(b.String(), "warning: network mode is internet; these rules apply only in mode filtered\n") {
 		t.Errorf("no rules:\n%s", b.String())
 	}
 }
@@ -117,7 +118,7 @@ func TestWriteNetTest(t *testing.T) {
 	}})
 	want := `https://pypi.org: tcp to pypi.org:443, HTTPS (TLS server name pypi.org)
   denied: no rule allows it
-    netd's DNS does not answer for that name either: no allow rule mentions it
+    the machine's DNS does not resolve that name either: no allow rule mentions it
     ask for: allow name/https pypi.org:@https (or the group @pypi: allow name/https @pypi:@https)
 `
 	if b.String() != want {
@@ -151,11 +152,11 @@ func TestWriteNetBlocked(t *testing.T) {
 	}}, now)
 	s := b.String()
 	for _, w := range []string{
-		"blocked lately · from the running netd",
+		"blocked lately · live",
 		"target",
 		"pypi.org:443 (in @pypi)",
 		"allow name/https pypi.org:@https or allow name/https @pypi:@https",
-		"allowed by now (rule 1: allow name/https example.com:@https)",
+		"already allowed (rule 1: allow name/https example.com:@https)",
 		"… 3 more",
 		"ask for the rule you need",
 	} {
@@ -182,19 +183,20 @@ func TestInfoFilter(t *testing.T) {
 		out    string
 		errOut string
 	}{
-		{nil, testRules, nil, 0, "rules", "network rules · 4 rules", ""},
+		{nil, testRules, nil, 0, "rules", "network rules · 4 ·", ""},
 		{[]string{"--json"}, testRules, nil, 0, "rules", `"num": 4`, ""},
 		{[]string{"test", "example.com"}, allowed, nil, 0, "test tcp example.com", "allowed by rule 1", ""},
 		{[]string{"test", "--udp", "10.0.0.1:53"}, &NetTest{Answers: []NetAnswer{{}}}, nil, 1, "test udp 10.0.0.1:53", "denied", ""},
 		{[]string{"test", "--json", "x.org"}, &NetTest{Answers: []NetAnswer{{}}}, nil, 1, "test tcp x.org", `"allowed": false`, ""},
 		{[]string{"test", "x.org"}, nil, errors.New("x.org: not a URL"), 2, "test tcp x.org", "", "not a URL"},
-		{[]string{"test"}, nil, nil, 2, "", "", "test what?"},
+		{[]string{"test"}, nil, nil, 2, "", "", "error: filter test wants one target, as in: vmchamp-info filter test https://pypi.org\n  vmchamp-info filter --help\n"},
 		{[]string{"test", "a b"}, nil, nil, 2, "", "", "printable ASCII"},
 		{[]string{"blocked"}, &NetBlocked{Live: true}, nil, 0, "blocked", "nothing blocked yet", ""},
-		{[]string{"blocked"}, nil, ErrNoBridge, 2, "blocked", "", "no live data"},
-		{[]string{"rules"}, nil, nil, 2, "", "", "want test or blocked"},
-		{[]string{"--udp"}, nil, nil, 2, "", "", "--udp is an option of filter test"},
+		{[]string{"blocked"}, nil, ErrNoBridge, 2, "blocked", "", "error: no live data: not connected to the host"},
+		{[]string{"rules"}, nil, nil, 2, "", "", "error: rules: unknown view; want test or blocked\n  vmchamp-info filter --help\n"},
+		{[]string{"--udp"}, nil, nil, 2, "", "", "error: --udp works only with filter test\n  vmchamp-info filter --help\n"},
 		{[]string{"--help"}, nil, nil, 0, "", "usage: vmchamp-info filter", ""},
+		{[]string{"--bogus"}, nil, nil, 2, "", "", "error: unknown option --bogus\n  vmchamp-info filter --help\n"},
 	} {
 		what := ""
 		if len(c.args) > 0 && (c.args[0] == "test" || c.args[0] == "blocked") {

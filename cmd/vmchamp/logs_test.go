@@ -120,7 +120,7 @@ func TestLogsOverview(t *testing.T) {
 		"vmchamp logs --build -m toy",
 		"  step 3\n",
 		"  step 22\n",
-		"bridge  none yet",
+		"bridge  (none yet)",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("overview has no %q:\n%s", want, got)
@@ -173,7 +173,7 @@ func TestConsoleSource(t *testing.T) {
 		t.Errorf("docker --console: %v", err)
 	}
 	if err := checkSources(p, "nobackend", []logSource{console}); err == nil ||
-		err.Error() != "toy is on the backend nobackend: only machines of the backend vm or container have a console log" {
+		err.Error() != "toy is a nobackend machine: only vm or container machines have a console log" {
 		t.Errorf("--console of a backend without: %v", err)
 	}
 	if err := checkSources(p, engine.BackendVM, []logSource{console}); err != nil {
@@ -213,10 +213,10 @@ func TestBuilderSources(t *testing.T) {
 		rotates    bool
 		none       string
 	}{
-		{"builder", "console.log", true, "no builder log yet: the builder of the backend vm, the VM vmchamp-builder-vm, starts when vmchamp makes a vm's disk"},
-		{"builder-net", "netd.log", false, "no builder-net log yet: the builder of the backend vm, the VM vmchamp-builder-vm, starts when vmchamp makes a vm's disk"},
-		{"bootstrap", "bootstrap.log", false, "no bootstrap log yet: vmchamp bootstraps the builder of the backend vm at the first build of a vm's base, and again when its image is old"},
-		{"bootstrap-net", "bootstrap-netd.log", false, "no bootstrap-net log yet: vmchamp bootstraps the builder of the backend vm at the first build of a vm's base, and again when its image is old"},
+		{"builder", "console.log", true, "no builder log yet: the builder (vmchamp-builder-vm) runs only when vmchamp builds a vm image"},
+		{"builder-net", "netd.log", false, "no builder-net log yet: the builder (vmchamp-builder-vm) runs only when vmchamp builds a vm image"},
+		{"bootstrap", "bootstrap.log", false, "no bootstrap log yet: vmchamp sets up the builder at the first vm image build, and again when it is old"},
+		{"bootstrap-net", "bootstrap-netd.log", false, "no bootstrap-net log yet: vmchamp sets up the builder at the first vm image build, and again when it is old"},
 	} {
 		s := sourceNamed(t, c.name)
 		path, err := s.file(p)
@@ -280,7 +280,7 @@ func TestBuilderLogsOverview(t *testing.T) {
 	if !strings.Contains(out.String(), "bootstrap  just now  "+path) || !strings.Contains(out.String(), "the whole log: vmchamp logs --bootstrap\n") ||
 		!strings.Contains(out.String(), "  [bootstrap] step 22\n") ||
 		!strings.Contains(out.String(), "builder  just now  "+console+"\n  Linux version 6.12\n  vmchamp-builder login:\n") ||
-		!strings.Contains(out.String(), "builder-net  none yet\n") || !strings.Contains(out.String(), "bootstrap-net  none yet\n") {
+		!strings.Contains(out.String(), "builder-net  (none yet)\n") || !strings.Contains(out.String(), "bootstrap-net  (none yet)\n") {
 		t.Errorf("overview:\n%s", out.String())
 	}
 }

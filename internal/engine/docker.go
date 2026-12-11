@@ -347,7 +347,7 @@ func apparmorNote(k engineKind) string {
 	if !k.apparmor || k.podman {
 		return ""
 	}
-	return "machines on Docker run without AppArmor (its profile forbids the boot step's mounts); seccomp, no SYS_ADMIN, the masked paths and the namespaces still apply"
+	return "machines on Docker run without AppArmor · seccomp and namespaces still confine them"
 }
 
 // rootfulNote: on a rootful engine root in a machine is root on the host's

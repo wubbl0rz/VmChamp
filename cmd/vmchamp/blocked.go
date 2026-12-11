@@ -284,11 +284,13 @@ func filterBlocked(ctx context.Context, p *project.Project, w io.Writer, o block
 	}
 	switch {
 	case len(ts) > 0:
-		ui.Problem(w, ui.KindHint, "the suggestions are rules to add (not those allowed by now)", "vmchamp filter add · offers them")
+		ui.Problem(w, ui.KindHint, "each suggestion is a rule to add", "vmchamp filter add · picks from them")
 	case len(st.Targets) == 0:
-		ui.Problem(w, ui.KindHint, "nothing blocked yet: what the rules refuse shows here", "vmchamp filter blocked --follow · follows it live")
+		ui.Problem(w, ui.KindHint, "nothing blocked yet", "vmchamp filter blocked --follow · follows it live")
+	case o.text != "":
+		ui.Hint(w, "nothing blocked matches %q", o.text)
 	default:
-		ui.Hint(w, "nothing blocked fits")
+		ui.Hint(w, "nothing blocked matches --since or --kind")
 	}
 	modeHint(p, w)
 	return nil
@@ -309,7 +311,7 @@ func writeBlockedTable(w io.Writer, ts []blocks.Target, now time.Time) {
 // blockedSuggestion is t's suggestion with notes on it.
 func blockedSuggestion(t blocks.Target) string {
 	if t.AllowedBy != 0 {
-		return fmt.Sprintf("allowed by now (rule %d: %s)", t.AllowedBy, t.AllowedText)
+		return fmt.Sprintf("already allowed (rule %d: %s)", t.AllowedBy, t.AllowedText)
 	}
 	s := t.Allow
 	switch {
@@ -368,14 +370,14 @@ func followBlocked(ctx context.Context, p *project.Project, w io.Writer, src blo
 		}
 	}
 	if n > 0 {
-		ui.Problem(w, ui.KindHint, fmt.Sprintf("%d earlier, by the rules as they were then", n), "vmchamp filter blocked · lists them")
+		ui.Problem(w, ui.KindHint, fmt.Sprintf("%d blocked earlier", n), "vmchamp filter blocked · lists them")
 	}
 	fmt.Fprintln(w, ui.Dim("following what the rules refuse, until Ctrl+C"))
 	modeHint(p, w)
 	for m := range ch {
 		switch {
 		case m.Clear:
-			ui.Hint(w, "cleared")
+			ui.Hint(w, "the record was cleared")
 		case o.matchesEvent(*m.Event):
 			fmt.Fprintln(w, eventLine(*m.Event, rs))
 		}
@@ -394,11 +396,11 @@ func clearBlocked(ctx context.Context, p *project.Project, w io.Writer, src bloc
 		return err
 	}
 	if len(st.Targets) == 0 {
-		fmt.Fprintln(w, "nothing to clear")
+		fmt.Fprintln(w, "nothing cleared"+ui.Aside("no blocks recorded"))
 		return nil
 	}
 	if !yes {
-		q := fmt.Sprintf("Clear the record of %d blocked %s of %s?", len(st.Targets), plural(len(st.Targets), "target"), p.Name)
+		q := fmt.Sprintf("clear %d blocked %s of %s?", len(st.Targets), plural(len(st.Targets), "target"), p.Name)
 		if !canAsk() {
 			return wouldAsk(q, "--yes")
 		}

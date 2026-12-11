@@ -129,7 +129,7 @@ func groupsJSON(ctx context.Context, w io.Writer, p *project.Project, names []st
 	out := unattendedGroupsOut{Name: p.Name, RulesFile: path, GlobalFile: gpath, Groups: []groupJSON{}}
 	for _, n := range names {
 		if _, _, ok := rs.Group(n); !ok {
-			return fmt.Errorf("no group %s (vmchamp unattended groups lists them)", n)
+			return fmt.Errorf("no group %s: vmchamp unattended groups · lists them", n)
 		}
 	}
 	for _, g := range sortedGroups(rs.Groups()) {

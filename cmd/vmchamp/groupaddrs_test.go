@@ -60,7 +60,7 @@ func TestGroupsShowLive(t *testing.T) {
 	}
 	s := out.String()
 	for _, want := range []string{
-		"live, from the running netd of " + p.Name,
+		"live · addresses given out for these names in the last",
 		"a.example         93.184.0.1, 93.184.0.2, 93.184.0.3 +1 more  just now",
 		"*.cdn.example     7 names asked for",
 		"  n0.cdn.example  93.184.1.0  1m ago",
@@ -117,7 +117,7 @@ func TestGroupsShowNoMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := out.String()
-	if !strings.Contains(s, "  include *.cdn.example\n") || !strings.Contains(s, "no machine of "+p.Name+" runs: no live addresses") || strings.Contains(s, "live, from") {
+	if !strings.Contains(s, "  include *.cdn.example\n") || !strings.Contains(s, "no live addresses: "+p.Name+"'s machine is not running") || strings.Contains(s, "live ·") {
 		t.Errorf("show:\n%s", s)
 	}
 	out.Reset()

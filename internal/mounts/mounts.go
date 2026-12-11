@@ -282,7 +282,7 @@ func sensitive(p string, env Env) string {
 		for _, d := range dirForms(r.dir) {
 			switch {
 			case p == d:
-				return fmt.Sprintf("it is %s, %s", tilde(d, h), r.what)
+				return r.what
 			case project.Within(d, p):
 				return fmt.Sprintf("it holds %s, %s", tilde(d, h), r.what)
 			case r.in && project.Within(p, d):

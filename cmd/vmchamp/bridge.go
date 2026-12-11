@@ -446,7 +446,7 @@ func machineState(ctx context.Context, b engine.Backend, p *project.Project) (st
 	return m.State, nil
 }
 
-var errCopyOff = errors.New("copying into the host's clipboard is off for this project (setting clipboard, vmchamp setup on the host)")
+var errCopyOff = errors.New("copying to the host's clipboard is off; on the host: vmchamp setup clipboard=yes")
 
 // projectClipboard is bridge.Config.Clipboard for p. Settings are read at
 // each copy so changes apply at once; unreadable settings refuse the copy.
@@ -458,7 +458,7 @@ func projectClipboard(p *project.Project, clip func() ([]string, error)) (argv [
 	s, err := settings.Load(path)
 	switch {
 	case err != nil:
-		return nil, false, fmt.Errorf("the project's settings on the host do not read: %w", err)
+		return nil, false, fmt.Errorf("cannot read the project's settings on the host: %w", err)
 	case s != nil && s.Clipboard == settings.ClipboardNo:
 		return nil, false, errCopyOff
 	}
@@ -476,7 +476,7 @@ func projectNotify(p *project.Project) (bool, error) {
 	}
 	s, err := settings.Load(path)
 	if err != nil {
-		return false, fmt.Errorf("the project's settings on the host do not read: %w", err)
+		return false, fmt.Errorf("cannot read the project's settings on the host: %w", err)
 	}
 	return s == nil || !s.NoNotify, nil
 }
@@ -623,9 +623,9 @@ func openBridgeLog(path string) (*bridge.LogFile, error) {
 // fail, so something is broken; the machine keeps running.
 func ensureBridge(t *ui.Task, p *project.Project, booted bool) error {
 	// A phase of its own: its wait is not the previous check's.
-	t.Phase("starting the bridge")
+	t.Phase("connecting the helpers to the host")
 	if _, err := bridgeStart(p, booted); err != nil {
-		return fmt.Errorf("the bridge for vmchamp-open, -forward and -notify did not start: %w", err)
+		return fmt.Errorf("vmchamp-open, -forward and -notify cannot reach the host: their host side did not start: %w", err)
 	}
 	return nil
 }

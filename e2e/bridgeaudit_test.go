@@ -136,7 +136,7 @@ func auditCopy(t *testing.T, m *machine) {
 func auditNotify(t *testing.T, m *machine) {
 	tok := token(m, "note")
 	out, err := m.ssh(t, sshTimeout, "vmchamp-notify --test --title 'lab;el' "+tok+" \"$(printf 'x\\033]0;y')\"")
-	if err != nil || strings.TrimSpace(out) != "desktop (D-Bus)" {
+	if err != nil || strings.TrimSpace(out) != "shown on the host's desktop" {
 		t.Fatalf("vmchamp-notify --test: %v\n%s", err, indent(out))
 	}
 	want := "vmchamp · " + m.name + " (machine) · lab,el | " + tok + " x]0;y"
@@ -146,7 +146,7 @@ func auditNotify(t *testing.T, m *machine) {
 	})
 	m.setSetting(t, "notify", "no")
 	out, err = m.ssh(t, sshTimeout, "vmchamp-notify --test off; echo exit=$?")
-	if err != nil || !strings.Contains(out, "nothing: notices are off") || !strings.Contains(out, "exit=1") {
+	if err != nil || !strings.Contains(out, "not shown: notices are off") || !strings.Contains(out, "exit=1") {
 		t.Errorf("notify=no: %v\n%s", err, indent(out))
 	}
 	out, err = m.ssh(t, sshTimeout, "vmchamp-notify off; echo exit=$?")
@@ -210,14 +210,14 @@ for i in $(seq 50); do grep -q listening /tmp/serve.out && break; sleep 0.1; don
 	h := hostFree(t)
 	url := "http://" + bridge.LocalHost(b.name) + ":" + h
 	out, err = b.ssh(t, sshTimeout, "vmchamp-forward "+h+":8080")
-	if err != nil || out != url+" -> 8080\n" {
-		t.Fatalf("vmchamp-forward %s:8080: %v %q, want %q", h, err, out, url+" -> 8080\n")
+	if err != nil || out != url+" · port 8080\n" {
+		t.Fatalf("vmchamp-forward %s:8080: %v %q, want %q", h, err, out, url+" · port 8080\n")
 	}
 	defer b.ssh(t, sshTimeout, "vmchamp-forward --stop "+h)
 	if l := reach(h); l != "port 8080" {
 		t.Errorf("the host's 127.0.0.1:%s: %q, want port 8080", h, l)
 	}
-	if out, err := b.ssh(t, sshTimeout, "vmchamp-forward"); err != nil || out != url+" -> 8080\n" {
+	if out, err := b.ssh(t, sshTimeout, "vmchamp-forward"); err != nil || out != url+" · port 8080\n" {
 		t.Errorf("list: %v %q", err, out)
 	}
 	// B3: status lists it.

@@ -501,7 +501,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	switch n.Mode {
 	case "internet":
 		line("network", "%s%s", mode, only)
-		explain("reaches the internet, not the LAN nor the host's ports")
+		explain("reaches the internet; not the LAN or the host")
 	case "all":
 		if n.HostAlias != "" {
 			line("network", "%s · host at %s", mode, n.HostAlias)
@@ -512,14 +512,14 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		}
 	case "filtered":
 		if in.Filter != nil {
-			line("network", "%s · %s (change them on the host: vmchamp filter)", mode, in.Filter.RulesCount())
+			line("network", "%s · %s · on the host: vmchamp filter", mode, in.Filter.RulesCount())
 		} else {
-			line("network", "%s · rules (change them on the host: vmchamp filter)", mode)
+			line("network", "%s · rules on the host: vmchamp filter", mode)
 		}
 		if in.FilterError != "" {
 			line("rules", "%s", in.FilterError)
 		}
-		explain("only what the project's network rules allow; names by name: the DNS answers only those, no proxy needed")
+		explain("only what the project's rules allow; DNS answers only allowed names, no proxy needed")
 		explain("vmchamp-info filter shows them, filter test <target> which one decides, filter blocked what was refused")
 		if n.HostAlias != "" {
 			line("host", "%s", n.HostAlias)
@@ -536,7 +536,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	}
 	if n.Gateway != "" && n.Mode != "closed" {
 		line("gateway", "%s", n.Gateway)
-		explain("netd: the default route and DNS")
+		explain("vmchamp's network helper: default route and DNS")
 	}
 
 	if len(in.Mounts) == 0 {
@@ -560,7 +560,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 
 	if in.Sudo {
 		line("sudo", "yes")
-		explain("sudo without a password (the setting sudo: vmchamp setup sudo=false on the host)")
+		explain("sudo without a password; on the host, vmchamp setup sudo=false turns it off")
 	} else {
 		line("sudo", "no · root only from the host (ssh root.%s.vmchamp)", cmp.Or(in.Name, "NAME"))
 		explain("no root in here: packages come from the features (vmchamp features add NAME on the host)")
@@ -578,7 +578,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		default:
 			line("nested", "yes · /dev/kvm not usable (not in group kvm)")
 		}
-		explain("VMs in here with KVM (QEMU, vmchamp): the user is in group kvm (the setting nested: vmchamp setup nested=true on the host)")
+		explain("run VMs in here with KVM (QEMU, vmchamp); on the host, vmchamp setup nested=false turns it off")
 	}
 
 	if in.UserNS != nil {

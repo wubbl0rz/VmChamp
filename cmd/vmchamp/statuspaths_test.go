@@ -79,7 +79,7 @@ func TestStatusPathsMissing(t *testing.T) {
 	if !strings.HasPrefix(l["guest bin"], "none") {
 		t.Errorf("guest bin: %q", l["guest bin"])
 	}
-	if l["base"] != "(none yet) · vmchamp-base:abc not built\n" {
+	if l["base"] != "vmchamp-base:abc (none yet) · not built\n" {
 		t.Errorf("base: %q", l["base"])
 	}
 	if !strings.Contains(l["cache"], "(none yet)") {
@@ -205,7 +205,7 @@ func TestLockText(t *testing.T) {
 	}
 	// PID 2 (kthreadd) never has this file open.
 	os.WriteFile(path, []byte("2 ready\nsince 2026-12-02T10:00:00Z\n"), 0o600)
-	if got := ui.Plain(lockText(path)); got != path+" · held by none" {
+	if got := ui.Plain(lockText(path)); got != path+" · not held" {
 		t.Errorf("free: %q", got)
 	}
 	release, ok, err := bridge.Lock(path)

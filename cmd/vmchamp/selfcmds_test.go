@@ -82,8 +82,8 @@ func TestRebuildDistros(t *testing.T) {
 		{[]string{"debian"}, []string{"debian"}, ""},
 		{[]string{"debian", "fedora", "debian"}, []string{"debian", "fedora"}, ""},
 		{[]string{"fedora", "--verbose", "debian"}, []string{"fedora", "debian"}, ""},
-		{[]string{"all"}, nil, `no Linux "all"`},
-		{[]string{"debian", "windows"}, nil, `no Linux "windows", one of debian`},
+		{[]string{"all"}, nil, `unknown distro "all": debian`},
+		{[]string{"debian", "windows"}, nil, `unknown distro "windows": debian`},
 	} {
 		verbose = false
 		got, err := rebuildDistros(parseInterspersed(selfRebuildFlags(), c.args))
@@ -122,7 +122,7 @@ func (f *fakeRepair) env() repairEnv {
 				rm:     func(o engine.OrphanBuild) error { f.removed = append(f.removed, "build "+o.ID); return nil }}}, nil
 		},
 		leftover: func(context.Context) []check.Leftover {
-			return []check.Leftover{{Item: check.Item{Label: "ssh config gone", Detail: "no machine and no project named gone"}, Kind: "ssh config", Paths: []string{"/x/gone.conf"}}}
+			return []check.Leftover{{Item: check.Item{Label: "ssh entry gone", Detail: "no machine or project of that name"}, Kind: "ssh entry", Paths: []string{"/x/gone.conf"}}}
 		},
 		remove: func(_ context.Context, p string) error { f.removed = append(f.removed, p); return nil },
 	}
@@ -143,9 +143,9 @@ func TestRunRepair(t *testing.T) {
 	}
 	f := &fakeRepair{builder: true}
 	out := run(f, false, true, "n\n")
-	for _, w := range []string{"vm tools", "extracted anew into ~/.cache/vmchamp/vmassets/abc", "there was none",
+	for _, w := range []string{"vm tools", "extracted again into ~/.cache/vmchamp/vmassets/abc and checked · it was missing",
 		"moved to the top of ~/.ssh/config", "vmchamp-builder-vm", "3.0 GiB", "1 left by a killed build", "0123456789ab",
-		"remove the builder vm (3.0 GiB), 1 build container, ssh config gone?", "nothing removed"} {
+		"remove the builder vm (3.0 GiB), 1 build container, ssh entry gone?", "nothing removed"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("no %q in:\n%s", w, out)
 		}
@@ -166,7 +166,7 @@ func TestRunRepair(t *testing.T) {
 	f = &fakeRepair{}
 	var o strings.Builder
 	err := runRepair(ctx, f.env(), "/home/u", false, false, bufio.NewReader(strings.NewReader("")), &o)
-	if err == nil || !strings.Contains(err.Error(), "no terminal to answer: remove 1 build container, ssh config gone?") || !strings.Contains(err.Error(), "pass --yes") {
+	if err == nil || !strings.Contains(err.Error(), "no terminal to answer: remove 1 build container, ssh entry gone?") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %v", err)
 	}
 	if out = ui.Plain(o.String()); len(f.removed) != 0 || !strings.Contains(out, "none · the next vm build sets it up") {
@@ -198,7 +198,7 @@ func TestSelfRebuildNothing(t *testing.T) {
 		"DOCKER_HOST=unix://"+filepath.Join(home, "no-docker.sock"))
 	cmd.Dir = home
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "no base to rebuild: no project has a machine\n") {
+	if err != nil || !strings.Contains(string(out), "nothing rebuilt · no project has a machine\n") {
 		t.Errorf("self rebuild: %v\n%s", err, out)
 	}
 }
@@ -207,7 +207,7 @@ func TestIncludeText(t *testing.T) {
 	for state, want := range map[runcfg.IncludeState]string{
 		runcfg.IncludeTop:     "at the top of ~/.ssh/config",
 		runcfg.IncludeMissing: "added at the top of ~/.ssh/config · it was missing",
-		runcfg.IncludeLate:    "moved to the top of ~/.ssh/config · it was " + runcfg.IncludeLate.String(),
+		runcfg.IncludeLate:    "moved to the top of ~/.ssh/config · it was below a Host line",
 	} {
 		if got := ui.Plain(includeText(state)); got != want {
 			t.Errorf("%v: %q, want %q", state, got, want)
@@ -301,19 +301,19 @@ func TestUninstallList(t *testing.T) {
 		plain = append(plain, ui.Plain(l))
 	}
 	got := strings.Join(plain, "\n")
-	want := `vmchamp self uninstall removes:
+	want := `this removes:
     2 machines: app (vm, running), web (container)
     image aaaaaaaaaaaa base debian, 500 MiB on unix:///var/run/docker.sock
     image bbbbbbbbbbbb features layer, 100 MiB on unix:///var/run/docker.sock
     1 boot volume on unix:///var/run/docker.sock
-    the builder vm vmchamp-builder-vm, 2.0 GiB (in the cache dir)
+    the builder vm vmchamp-builder-vm, 2.0 GiB
     ~/.cache/vmchamp, 3.0 GiB
     ~/.config/vmchamp, 4.0 KiB
-    with the homes, cloned repos: web-12345678 (push them first, or --keep-homes)
+    cloned repos in the homes: web-12345678 · push them first, or use --keep-homes
     ~/.ssh/vmchamp (vmchamp's ssh key and entries)
     the Include line in ~/.ssh/config (the file too if nothing else is in it)
     in all about 3.6 GiB
-it leaves:
+this keeps:
     this vmchamp itself: rm /usr/local/bin/vmchamp`
 	if got != want {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
@@ -333,10 +333,10 @@ func TestRunUninstall(t *testing.T) {
 		err := runUninstall(ctx, pl, stop, yes, interactive, bufio.NewReader(strings.NewReader(answer)), &out)
 		return ui.Plain(out.String()), err
 	}
-	if _, err := run(&uninstallPlan{home: home, running: []string{"app"}}, false, true, true, ""); err == nil || !strings.Contains(err.Error(), "app runs: stop it first (vmchamp stop), or vmchamp self uninstall --stop") {
+	if _, err := run(&uninstallPlan{home: home, running: []string{"app"}}, false, true, true, ""); err == nil || !strings.Contains(err.Error(), "app still runs: vmchamp self uninstall --stop") {
 		t.Errorf("running: %v", err)
 	}
-	if _, err := run(&uninstallPlan{home: home}, false, false, false, ""); err == nil || !strings.Contains(err.Error(), "no terminal to ask: vmchamp self uninstall --yes removes it without asking") {
+	if _, err := run(&uninstallPlan{home: home}, false, false, false, ""); err == nil || !strings.Contains(err.Error(), "no terminal to ask: vmchamp self uninstall --yes") {
 		t.Errorf("no terminal: %v", err)
 	}
 

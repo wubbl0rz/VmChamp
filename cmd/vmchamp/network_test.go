@@ -140,7 +140,7 @@ func TestUntilStopRefused(t *testing.T) {
 	}{
 		{nil, "internet", "does not run"},
 		{machine("exited", "filtered"), "internet", "does not run"},
-		{machine("running", "closed"), "internet", "cannot switch to internet (the container has no netd in network closed)"},
+		{machine("running", "closed"), "internet", "cannot switch to internet (a container leaves network closed only by a restart)"},
 		{machine("running", "filtered"), "bogus", "has no network bogus"},
 	} {
 		err := untilStopSet(ctx, quietOut(io.Discard), p, s, c.m, c.mode)

@@ -230,7 +230,7 @@ func unattendedSelf(ctx context.Context, args []string) error {
 		if len(args) > 0 && isHelp(args[0]) {
 			parseFlags(newFlags("unattended self status"), args)
 		}
-		commandError("unattended self", "which command? status")
+		commandError("unattended self", "name a command: status")
 	}
 	fl := newFlags("unattended self status")
 	parseFlags(fl, args[1:])

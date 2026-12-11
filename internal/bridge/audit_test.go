@@ -92,13 +92,13 @@ func TestRunCopyAudit(t *testing.T) {
 	}
 	// Refused: nothing fetched counts as a copy, so all within a run.
 	for i, a := range run("copy 1", "copy 2", "copy 3") {
-		want := []string{"1 err that has an invisible format character (U+202E at byte 3)", "2 err that has an invisible format character (U+200B at byte 3)", "3 err that has an invisible format character (U+2066 at byte 1)"}[i]
+		want := []string{"1 err refused: invisible character U+202E at byte 3 (bidi control, zero-width or line separator)", "2 err refused: invisible character U+200B at byte 3 (bidi control, zero-width or line separator)", "3 err refused: invisible character U+2066 at byte 1 (bidi control, zero-width or line separator)"}[i]
 		if !strings.HasPrefix(a, want) {
 			t.Errorf("answer %q, want %q…", a, want)
 		}
 	}
 	for i, a := range run("copy 4", "copy 5", "copy 6") {
-		want := []string{"4 err that has an invisible format character (U+2028 at byte 3)", "5 err that has an invisible format character (U+FEFF at byte 0)", "6 ok"}[i]
+		want := []string{"4 err refused: invisible character U+2028 at byte 3 (bidi control, zero-width or line separator)", "5 err refused: invisible character U+FEFF at byte 0 (bidi control, zero-width or line separator)", "6 ok"}[i]
 		if !strings.HasPrefix(a, want) {
 			t.Errorf("answer %q, want %q…", a, want)
 		}
@@ -119,10 +119,10 @@ func TestRunCopyAudit(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	want := []string{
-		"vmchamp · proj | set the clipboard: 11 bytes, 1 line (vmchamp-copy)",
-		"vmchamp · proj | set the clipboard: 15 bytes, 2 lines (vmchamp-copy)",
-		"vmchamp · proj | set the clipboard: 1 byte, 1 line (vmchamp-copy)",
-		"vmchamp · proj | set the clipboard: 1 byte, 1 line (vmchamp-copy)",
+		"vmchamp · proj | copied 11 bytes, 1 line to the clipboard (vmchamp-copy)",
+		"vmchamp · proj | copied 15 bytes, 2 lines to the clipboard (vmchamp-copy)",
+		"vmchamp · proj | copied 1 byte, 1 line to the clipboard (vmchamp-copy)",
+		"vmchamp · proj | copied 1 byte, 1 line to the clipboard (vmchamp-copy)",
 	}
 	if !slices.Equal(notes, want) {
 		t.Errorf("notifications %q, want %q", notes, want)
@@ -464,9 +464,9 @@ func TestCopyBlankAndCR(t *testing.T) {
 	// Three at a time: the requests' own rate.
 	got := append(run("copy 1", "copy 2", "copy 3"), run("copy 4")...)
 	for i, want := range []string{
-		"1 err that has a carriage return without a line feed (at byte 8)",
-		"2 err that has an invisible character (U+3164 at byte 2)",
-		"3 err that has an invisible character (U+0336 at byte 0)",
+		"1 err refused: carriage return without line feed at byte 8 (a terminal takes it as Enter)",
+		"2 err refused: invisible character U+3164 at byte 2 (blank letter, or a mark with nothing before it)",
+		"3 err refused: invisible character U+0336 at byte 0 (blank letter, or a mark with nothing before it)",
 		"4 ok",
 	} {
 		if i >= len(got) || !strings.HasPrefix(got[i], want) {
@@ -479,7 +479,7 @@ func TestCopyBlankAndCR(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(notes) != 1 || notes[0] != "set the clipboard: 8 bytes, 2 lines (vmchamp-copy)" {
+	if len(notes) != 1 || notes[0] != "copied 8 bytes, 2 lines to the clipboard (vmchamp-copy)" {
 		t.Errorf("notifications %q", notes)
 	}
 	if !strings.Contains(log.String(), "not copying (request 1): a lone carriage return at byte 8") {
@@ -495,7 +495,7 @@ func TestClipboardNoDisplay(t *testing.T) {
 	}
 	t.Setenv("WAYLAND_DISPLAY", "")
 	t.Setenv("DISPLAY", "")
-	if _, err := Clipboard(); err == nil || err.Error() != "the host has no display for a clipboard (vmchamp start ran without one)" {
+	if _, err := Clipboard(); err == nil || err.Error() != "the host has no display for a clipboard; run vmchamp start in a desktop session" {
 		t.Errorf("no display: %v", err)
 	}
 }

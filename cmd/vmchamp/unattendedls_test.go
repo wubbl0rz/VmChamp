@@ -34,7 +34,7 @@ func TestLsMachines(t *testing.T) {
 // An error other than an engine down is the message alone.
 func TestLsEngineError(t *testing.T) {
 	e := lsEngineError(errors.New("boom"))
-	if e == nil || e.Message != "the containers are missing: boom" || e.Engine != "" {
+	if e == nil || e.Message != "could not list the containers: boom" || e.Engine != "" {
 		t.Errorf("lsEngineError = %+v", e)
 	}
 }

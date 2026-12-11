@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/check"
@@ -31,7 +30,7 @@ func unattended(ctx context.Context, args []string) error {
 	fl := newFlags("unattended")
 	args = helpFirst("unattended", args)
 	if len(args) == 0 {
-		commandError(fl.Name(), "which command? One of %s", strings.Join(subcommandNames(unattendedCmds), ", "))
+		commandError(fl.Name(), "name a command: %s", orList(subcommandNames(unattendedCmds)))
 	}
 	if isHelp(args[0]) {
 		parseFlags(fl, args) // the help page, and exit

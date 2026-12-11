@@ -8,7 +8,7 @@ Fetch a cloned machine's branches into the project.
 Usage: vmchamp pull [-m NAME|DIR]
 
 Fetch a cloned machine's branches into the project's repo as
-NAME-ID/BRANCH, uncommitted work as NAME-ID/wip. Merge nothing.
+NAME-ID/BRANCH, uncommitted work as NAME-ID/wip. Nothing is merged.
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's

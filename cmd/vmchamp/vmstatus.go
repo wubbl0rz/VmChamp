@@ -43,7 +43,7 @@ func diskText(used, size int64, sep string) string {
 func vmStatusLines(w io.Writer, m *engine.Machine) {
 	if tail := crashTail(m); tail != nil {
 		ui.Section(w, "console")
-		ui.KV(w, "end", "%s", ui.Dim("stopped without powering off · ")+ui.Cyan("vmchamp logs --console"))
+		ui.KV(w, "last lines", "%s", ui.Dim("stopped without a clean shutdown · ")+ui.Cyan("vmchamp logs --console"))
 		for _, l := range tail {
 			fmt.Fprintln(w, "    "+ui.Plain(l))
 		}

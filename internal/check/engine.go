@@ -78,15 +78,14 @@ func qbuilderItems(i engine.QBuilderInfo, err error, n int, used int64, why stri
 		if !i.Cached {
 			img.Brief = "not made yet, "
 		}
-		img.Brief += "running " + i.RunningRev + ", outdated"
+		img.Brief += "running " + i.RunningRev + ", outdated · " + i.Rev
 	case i.Running:
 		img.Brief = "running"
 	case i.Cached:
 		img.Brief = "stopped"
 	default:
-		img.Brief = "not made yet"
+		img.Brief = "(none yet)"
 	}
-	img.Brief += " · " + i.Rev
 	if why != "" {
 		img.Brief += " · builds: " + why
 	}
@@ -160,7 +159,7 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 		items = append(items, it)
 	}
 	if d := engine.SELinuxNote(cli); d != "" {
-		items = append(items, Item{Status: Warn, Label: "SELinux", Detail: d, Hint: "for a machine SELinux confines, use the vm backend"})
+		items = append(items, Item{Status: Warn, Label: "SELinux", Detail: d, Hint: "vmchamp setup · pick the vm backend, which SELinux confines"})
 	}
 	apparmor, rootful := engine.HostNotes(cli)
 	items = append(items, hostNoteItems(e.Backend, apparmor, rootful)...)
@@ -248,7 +247,7 @@ func imageItems(imgs []docker.APIImages, now time.Time) []Item {
 		b := Item{Status: Info, Label: "base images", Brief: plural(base.n, "base image")}
 		if now.Sub(built) > baseMaxAge {
 			b.Status, b.Detail = Warn, base.String()+" · oldest built "+ui.AgoAt(built, now)
-			b.Hint = "vmchamp self rebuild · the bases anew with fresh packages"
+			b.Hint = "vmchamp self rebuild · rebuilds them with fresh packages"
 		}
 		items = append(items, b)
 	}
@@ -292,7 +291,7 @@ func hostNoteItems(backend, apparmor, rootful string) []Item {
 	}
 	var items []Item
 	if apparmor != "" {
-		items = append(items, Item{Status: Info, Label: "AppArmor", Detail: apparmor, Hint: "for a machine AppArmor confines, use the vm backend"})
+		items = append(items, Item{Status: Info, Label: "AppArmor", Detail: apparmor, Hint: "vmchamp setup · pick the vm backend, which AppArmor confines"})
 	}
 	if rootful != "" && onEngine {
 		items = append(items, Item{Status: Warn, Label: "rootful engine", Detail: rootful,

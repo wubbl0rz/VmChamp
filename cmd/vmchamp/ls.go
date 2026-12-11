@@ -40,10 +40,10 @@ func ls(ctx context.Context, args []string) error {
 			// Only if a machine may be a container: otherwise falling back to the
 			// builder VM is no news.
 			if dir, err := project.SettingsDir(); err == nil && anyDockerSettings(dir) {
-				ui.Warn(os.Stdout, "the host's engine does not answer (%s): its containers are not listed", engine.DownReason(cErr))
+				ui.Warn(os.Stdout, "containers not listed: the container engine does not answer (%s)", engine.DownReason(cErr))
 			}
 		default:
-			ui.Warn(os.Stdout, "the containers are missing: %v", cErr)
+			ui.Warn(os.Stdout, "could not list the containers: %v", cErr)
 		}
 	}()
 	// Drop machines that belong to no project.
@@ -53,7 +53,11 @@ func ls(ctx context.Context, args []string) error {
 	})
 	slices.SortFunc(ms, func(a, b engine.Machine) int { return strings.Compare(a.Name, b.Name) })
 	if len(ms) == 0 {
-		fmt.Printf("no machines %s %s creates one\n", ui.Dim("·"), ui.Cyan("vmchamp start"))
+		if *scratch {
+			fmt.Printf("no scratch machines %s %s creates one\n", ui.Dim("·"), ui.Cyan("vmchamp scratch"))
+		} else {
+			fmt.Printf("no machines %s %s creates one\n", ui.Dim("·"), ui.Cyan("vmchamp start"))
+		}
 		return nil
 	}
 	// Stats samples for 250 ms, so ask once per backend and engine.

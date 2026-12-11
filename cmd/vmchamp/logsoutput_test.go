@@ -84,7 +84,7 @@ func TestLogsOverviewContainerConsole(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"\nconsole  the output of the container " + p.VM() + "\n",
-		"... the whole log: vmchamp logs --console",
+		"… the whole log: vmchamp logs --console",
 		"  [  OK  ] Started unit 3.\n",
 		"  [  OK  ] Started unit 22.\n",
 	} {
@@ -104,7 +104,7 @@ func TestLogsOverviewContainerConsole(t *testing.T) {
 	if err := logsOverview(context.Background(), &out, p, containerSources(t, p)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "\nconsole  none yet\n") {
+	if !strings.Contains(out.String(), "\nconsole  (none yet)\n") {
 		t.Errorf("overview without a container:\n%s", out.String())
 	}
 }
@@ -121,7 +121,7 @@ func TestLogsOverviewContainerConsoleFails(t *testing.T) {
 	if err := logsOverview(context.Background(), &out, p, containerSources(t, p)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "bridge  none yet\n\nconsole  the engine is down\n") {
+	if !strings.Contains(out.String(), "bridge  (none yet)\n\nconsole  the engine is down\n") {
 		t.Errorf("overview:\n%s", out.String())
 	}
 }

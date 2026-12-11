@@ -117,7 +117,7 @@ func TestSkillCommand(t *testing.T) {
 	if skill.Host == skill.Machine {
 		t.Error("the host and the machine skill are the same")
 	}
-	if _, errOut, code := runMain(t, "skill", "x"); code != 2 || !strings.Contains(errOut, "want no arguments") {
+	if _, errOut, code := runMain(t, "skill", "x"); code != 2 || !strings.Contains(errOut, "unexpected arguments") {
 		t.Errorf("an argument: exit %d %q", code, errOut)
 	}
 	if out, _, _ := runMain(t, "--help"); !strings.Contains(out, "skill") {

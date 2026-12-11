@@ -38,27 +38,29 @@ usage: vmchamp-info [-v] [--json]
        vmchamp-info filter [--json]
        vmchamp-info filter test [--udp] [--json] <target>
        vmchamp-info filter blocked [--json]
-What this vmchamp machine is: its name, kind (vm or container),
-distro and vmchamp, its network (internet: no LAN, no host; all: also
-the LAN and the host's 127.0.0.1 at the alias shown; filtered: only what the
-project's network rules allow (names by name, no proxy; the host at
-the alias shown), changed only on the host: vmchamp filter;
-closed: none), the dirs from the host (they survive replacing the
-machine; the rest of its disk does not), CPUs, memory, disk and the
-vmchamp-* helpers. -v adds a line on what each means; --json says it
-all for programs (AI agents, scripts).
-filter shows the network rules (filtered) in words, as the host has
-them; filter test which rule decides a connection (a URL, a name,
-name:port, address:port; exit 0 allowed, 1 denied, 2 not known) and
-the rule to ask for; filter blocked what was refused lately. Read
-only: the rules change on the host.
+
+Shows what this machine is: name, kind, distro, network, the dirs
+shared with the host, CPUs, memory, disk, features and the
+vmchamp-* helpers.
+
+Options:
+  -v          explain each line
+  --json      all of it as JSON, for scripts and AI agents
+  --udp       filter test: a udp connection
+  -h, --help  show this help
+
+filter shows the network rules (mode filtered) as the host has them.
+filter test <target> says which rule decides a connection to a URL,
+name, name:port or address:port, and the rule to ask for; exit 0
+allowed, 1 denied, 2 unknown. filter blocked shows what was refused
+lately. The rules change only on the host: vmchamp filter.
 EOF
 	exit 0
 	;;
 esac
 b='@GUESTBIN@'
 if [ ! -x "$b" ]; then
-	echo "vmchamp-info: you are not in a vmchamp machine (no $b)" >&2
+	echo "error: not in a vmchamp machine (no $b)" >&2
 	exit 1
 fi
 exec "$b" internal guest info "$@"
