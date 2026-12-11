@@ -32,6 +32,9 @@ func TestIceWM(t *testing.T) {
 	if !strings.Contains(read("theme"), "vmchamp/default.theme") || !strings.Contains(read("themes/vmchamp/default.theme"), "Look=flat") {
 		t.Error("theme not vmchamp's")
 	}
+	if start := read("themes/vmchamp/taskbar/start.xpm"); !strings.Contains(start, `"20 20 2 1"`) || strings.Count(start, `"...##`) != 6 {
+		t.Errorf("start button:\n%s", start)
+	}
 	if !strings.Contains(read("menu"), "exec xterm") {
 		t.Error("menu: no terminal")
 	}

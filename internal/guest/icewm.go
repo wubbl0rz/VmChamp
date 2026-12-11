@@ -11,7 +11,8 @@ import (
 // desktop) into dir, which the session names in ICEWM_PRIVCFG: nothing
 // in the home. The theme "vmchamp" is dark, in the colors of the xterm
 // and the wallpaper (vmchamp's gold, the mascot's green), its title
-// buttons drawn here; the preferences set the wallpaper (icewmbg covers
+// buttons and the start button (three bars) drawn here; the preferences
+// set the wallpaper (icewmbg covers
 // the screen with it and fits it anew on a resize), workspaces 1-4 on
 // Super+1-4, and a lean start menu: a terminal in /work.
 func IceWM(dir, wallpaper string) error {
@@ -27,6 +28,7 @@ func IceWM(dir, wallpaper string) error {
 		files["themes/vmchamp/"+kind+"I.xpm"] = iceWMButton(kind, iceInactive)
 		files["themes/vmchamp/"+kind+"O.xpm"] = iceWMButton(kind, iceHover[kind == "close"])
 	}
+	files["themes/vmchamp/taskbar/start.xpm"] = iceWMStart()
 	for name, content := range files {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -37,6 +39,29 @@ func IceWM(dir, wallpaper string) error {
 		}
 	}
 	return nil
+}
+
+// iceWMStart is the start button's picture: three bars, the menu's
+// sign, in the text's color on the task bar (transparent around). IceWM's
+// own logos (Debian 2.1, Linux, IceWM) are light banners of old.
+func iceWMStart() string {
+	const w, h = 20, 20
+	var b strings.Builder
+	fmt.Fprintf(&b, "/* XPM */\nstatic char *start[] = {\n\"%d %d 2 1\",\n\". c None\",\n\"# c %s\",\n", w, h, iceText)
+	for y := range h {
+		row := strings.Repeat(".", w)
+		// Bars of 2 pixels at 5, 9, 13; 3 pixels in from either side.
+		if y == 5 || y == 6 || y == 9 || y == 10 || y == 13 || y == 14 {
+			row = "..." + strings.Repeat("#", w-6) + "..."
+		}
+		sep := ","
+		if y == h-1 {
+			sep = ""
+		}
+		fmt.Fprintf(&b, "%q%s\n", row, sep)
+	}
+	b.WriteString("};\n")
+	return b.String()
 }
 
 // The colors: those of the xterm (plan's desktopResources) and of
@@ -142,8 +167,8 @@ ColorToolButton="` + icePanel + `"
 ColorToolButtonText="` + iceText + `"
 ColorNormalMenu="` + icePanel + `"
 ColorNormalMenuItemText="` + iceText + `"
-ColorActiveMenuItem="` + iceGold + `"
-ColorActiveMenuItemText="` + iceBG + `"
+ColorActiveMenuItem="` + iceLine + `"
+ColorActiveMenuItemText="` + iceGold + `"
 ColorDisabledMenuItemText="` + iceDim + `"
 ColorDisabledMenuItemShadow="` + icePanel + `"
 ColorDefaultTaskBar="` + iceBG + `"
