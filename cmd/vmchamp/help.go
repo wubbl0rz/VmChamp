@@ -94,9 +94,6 @@ func overview(w io.Writer) {
 	column("Commands:", cmds)
 	column("Options:", [][2]string{{"-h, --help", "show this help"}, {"--version", "print vmchamp's version"}})
 	fmt.Fprint(w, `
--m NAME|DIR picks the project: its machine's name or its directory.
-Without it, the project of the current directory.
-
 vmchamp unattended COMMAND prints JSON for scripts and agents and
 never asks.
 `)

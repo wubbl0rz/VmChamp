@@ -152,6 +152,10 @@ section after the version it tags).
 
 ### Changed
 
+- `vmchamp --help` no longer explains `-m`: it is no global option
+  (`vmchamp -m x status` is an error), and each command that takes it
+  lists it in its own help.
+
 - The Christmas tree in the greeting (Advent) has a star and baubles.
 
 - `vmchamp fork` leaves the settings `mounts` and `devices` out: they are

@@ -306,7 +306,11 @@ func TestHelpOverview(t *testing.T) {
 			t.Errorf("overview: line of %d: %q", n, l)
 		}
 	}
-	for _, s := range []string{"-m NAME|DIR picks the project", "vmchamp unattended COMMAND prints JSON"} {
+	// -m is each command's own (not ls, self, …): no word of it here.
+	if strings.Contains(out, "-m ") {
+		t.Errorf("overview names -m:\n%s", out)
+	}
+	for _, s := range []string{"vmchamp unattended COMMAND prints JSON"} {
 		if strings.Count(out, s) != 1 {
 			t.Errorf("overview: %q not once", s)
 		}

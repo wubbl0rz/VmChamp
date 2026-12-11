@@ -25,9 +25,6 @@ Options:
   -h, --help   show this help
   --version    print vmchamp's version
 
--m NAME|DIR picks the project: its machine's name or its directory.
-Without it, the project of the current directory.
-
 vmchamp unattended COMMAND prints JSON for scripts and agents and
 never asks.
 
