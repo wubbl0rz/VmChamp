@@ -672,6 +672,11 @@ func TestFormKeyHintToggle(t *testing.T) {
 func TestFormOpenRow(t *testing.T) {
 	opened := 0
 	f := newForm([]Row{{Label: "custom setup", Value: func() string { return "empty" }, Open: func() error { opened++; return nil }}})
+	f.width = 100
+	// The keys line said "Enter next" on it, and Enter opened the editor.
+	if l := f.keyHint("", 99); !strings.Contains(l, "Enter opens") {
+		t.Errorf("keys line %q, not Enter opens", l)
+	}
 	for _, k := range []string{"left", "right", " "} {
 		if f.key(k); f.open != nil {
 			t.Fatalf("%q set open", k)
@@ -738,3 +743,28 @@ func TestFormLead(t *testing.T) {
 		t.Errorf("keys %q", k)
 	}
 }
+
+// The chosen row's value stays in its column: ‹ goes in the gap before
+// it (the value moved two columns right when the cursor came).
+func TestFormValueStays(t *testing.T) {
+	n := 1
+	rows := []Row{
+		{Label: "name", Value: func() string { return "proj" }, Set: func(string) error { return nil }},
+		{Label: "cpus", Value: func() string { return strconv.Itoa(n) }, Move: func(d int) { n += d }, Note: func() string { return "cores" }},
+	}
+	f := newForm(rows)
+	f.width = 80
+	col := func(sel int) int {
+		f.main.sel = sel
+		l := plainText(f.frame(false)[1])
+		return utf8.RuneCountInString(l[:max(strings.Index(l, "1"), 0)])
+	}
+	if a, b := col(0), col(1); a != b || a < 0 {
+		t.Errorf("value at %d, chosen at %d", a, b)
+	}
+	if l := plainText(f.frame(false)[1]); !strings.Contains(l, "‹ 1 ›") {
+		t.Errorf("no arrows: %q", l)
+	}
+}
+
+func plainText(s string) string { return escape.ReplaceAllString(s, "") }

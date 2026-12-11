@@ -17,6 +17,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
@@ -171,9 +172,9 @@ func projectDevices(p *project.Project) []usb.Spec {
 	return s.DeviceSpecs()
 }
 
-// devicesLine is vmchamp status's line of the setting devices: each with
-// what the running machine has of it (the bridge's record), or only the
-// entries when it is not running.
+// devicesLine is vmchamp status's line of the setting devices, a line
+// per device: each with what the running machine has of it (the bridge's
+// record) as an aside, or only the entries when it is not running.
 func devicesLine(p *project.Project, s *settings.Settings, running bool) string {
 	specs := s.DeviceSpecs()
 	if len(specs) == 0 {
@@ -189,11 +190,11 @@ func devicesLine(p *project.Project, s *settings.Settings, running bool) string 
 	for _, sp := range specs {
 		w := sp.String()
 		if i := slices.IndexFunc(sts, func(st deviceState) bool { return st.Spec == sp.String() }); i >= 0 {
-			w = cmpTitle(sts[i]) + " (" + sts[i].State + ")"
+			w = cmpTitle(sts[i]) + ui.Aside(sts[i].State)
 		}
 		ws = append(ws, w)
 	}
-	return strings.Join(ws, " · ")
+	return strings.Join(ws, "\n")
 }
 
 // usableNodes are the host nodes of the plugged-in devices specs pick

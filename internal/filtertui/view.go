@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -136,9 +137,12 @@ func ansiStrip(s string) string {
 	return b.String()
 }
 
-// row is s cut or filled to w columns; the cursor's row plain in
-// reverse video, readable on every theme.
+// row is s cut (ending in "…") or filled to w columns; the cursor's row
+// plain in reverse video, readable on every theme.
 func (m Model) row(s string, w int, sel bool) string {
+	if lipgloss.Width(s) > w {
+		s = ansi.Truncate(s, w, "…")
+	}
 	s = lipgloss.NewStyle().MaxWidth(w).Render(pad(s, w))
 	if sel {
 		return rev.Render(ansiStrip(s))
@@ -164,15 +168,10 @@ func (m *Model) list(p Pane, w, rows int) []string {
 		return []string{dim.Render(empty)}
 	}
 	c := m.cur[p]
-	if c < m.top[p] {
-		m.top[p] = c
-	}
-	if c >= m.top[p]+rows {
-		m.top[p] = c - rows + 1
-	}
-	m.top[p] = max(0, min(m.top[p], len(vis)-rows))
+	var shown int
+	m.top[p], shown = window(c, m.top[p], len(vis), rows)
 	var out []string
-	for k := m.top[p]; k < len(vis) && k < m.top[p]+rows; k++ {
+	for k := m.top[p]; k < m.top[p]+shown; k++ {
 		sel := k == c && m.focus == p
 		switch {
 		case p == RulesPane && m.editing && vis[k] == m.editAt:
@@ -183,8 +182,8 @@ func (m *Model) list(p Pane, w, rows int) []string {
 			out = append(out, m.blockLine(vis[k], w, sel))
 		}
 	}
-	if more := len(vis) - (m.top[p] + rows); more > 0 && len(out) > 0 {
-		out[len(out)-1] = dim.Render(fmt.Sprintf("  … %d more", more))
+	if more := len(vis) - (m.top[p] + shown); more > 0 {
+		out = append(out, dim.Render(fmt.Sprintf("  … %d more", more)))
 	}
 	return out
 }
@@ -378,8 +377,11 @@ func (m Model) header() string {
 			n++
 		}
 	}
-	h := ui.Bold(m.cfg.Name) + dim.Render(" · ") + m.accent().Render(m.cfg.Mode) +
-		dim.Render(fmt.Sprintf(" · %d %s", n, map[bool]string{true: "rule", false: "rules"}[n == 1]))
+	h := ui.Bold(m.cfg.Name) + dim.Render(" · ") + m.accent().Render(m.cfg.Mode)
+	if m.cfg.After != "" {
+		h += dim.Render(" (until stop, then ") + accentStyle(m.cfg.After).Render(m.cfg.After) + dim.Render(")")
+	}
+	h += dim.Render(fmt.Sprintf(" · %d %s", n, map[bool]string{true: "rule", false: "rules"}[n == 1]))
 	if d := m.counts(); d != "" {
 		h += "  " + d
 	}
@@ -402,15 +404,22 @@ func (m Model) counts() string {
 	return strings.Join(parts, " ")
 }
 
+// minWidth is the least width the view draws its boxes in.
+const minWidth = 40
+
 // View is the whole terminal.
 func (m Model) View() string {
 	if m.w == 0 {
 		return ""
 	}
 	w := m.w
-	help := m.helpLine()
+	help := m.helpLine(w)
 	below := 1 + 1 + lipgloss.Height(help) + 1
-	H := max(6, m.h-1-below) // the boxes' height, borders included
+	if need := 1 + 5 + below; (m.w < minWidth || m.h < need) && m.dialog() == "" {
+		// The boxes would break and the header scroll away.
+		return dim.MaxWidth(m.w).Render(fmt.Sprintf("too small · at least %d×%d · q quits", minWidth, need))
+	}
+	H := max(5, m.h-1-below) // the boxes' height, borders included
 	box := func(title, tab string, p Pane, bw, bh int) string {
 		return m.frame(title, tab, m.focus == p, bw, bh, func(w, rows int) []string { return (&m).list(p, w, rows) })
 	}
@@ -536,9 +545,9 @@ func autoLayout(w, h int) string {
 	return "tabs"
 }
 
-func (m Model) helpLine() string {
+func (m Model) helpLine(w int) string {
 	if m.gview.on {
-		return m.groupsHelp()
+		return m.groupsHelp(w)
 	}
 	k := keyHelp
 	if m.editing {
@@ -558,7 +567,27 @@ func (m Model) helpLine() string {
 		return line
 	}
 	all := []string{k("Tab", "pane"), k("@", "groups"), k("↑↓", "move"), k("t", "on/off"), k("Shift+↑↓", "move rule"), k("Home/End", "top/bottom"), k("L", "layout"), k("q", "quit")}
-	return line + "\n " + strings.Join(all, "  ")
+	return line + "\n" + keyRows(all, w)
+}
+
+// keyRows are the keys ks (keyHelp's), two spaces apart, on as many
+// lines as they need in w columns: the whole list (?) was cut on a
+// narrow terminal, and with it the keys at its end (q quit).
+func keyRows(ks []string, w int) string {
+	var lines []string
+	line := ""
+	for _, k := range ks {
+		switch {
+		case line == "":
+			line = " " + k
+		case lipgloss.Width(line+"  "+k) > w:
+			lines = append(lines, line)
+			line = " " + k
+		default:
+			line += "  " + k
+		}
+	}
+	return strings.Join(append(lines, line), "\n")
 }
 
 // keyHelp is a key of the help line, bold cyan (as the CLI's), and

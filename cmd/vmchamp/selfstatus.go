@@ -51,7 +51,7 @@ func renderSelf(w io.Writer, sections []check.Section, verbose bool, t selfTable
 	if !verbose {
 		head += ui.Aside(strings.Join(selfBrief(sections), " · "))
 	}
-	fmt.Fprintln(w, head)
+	fmt.Fprintln(w, ui.Wrap(head, 2))
 	if verbose {
 		tables := func() {
 			if len(t.bases) > 0 {
