@@ -81,9 +81,13 @@ func TestFilterBlocked(t *testing.T) {
 		return out.String()
 	}
 	out := run(blockedOpts{})
-	for _, want := range []string{"target", "count", "suggestion", "allow name/https pypi.org:@https", "allow ip/tcp 1.2.3.4/32:5432",
+	// pypi.org is in @pypi: its row has the group's rule only.
+	if strings.Contains(out, " or ") || strings.Contains(out, "pypi.org:@https") {
+		t.Errorf("more than one rule in a row:\n%s", out)
+	}
+	for _, want := range []string{"target", "count", "allow with", "allow name/https @pypi:@https", "allow ip/tcp 1.2.3.4/32:5432",
 		"allow name/https *.cdn.example.com:@https (2 names)", "allow name/https ads.example.net:@https (denied by rule 2: deny name/https ads.example.net:@https)", "2h ago", "10m ago",
-		"\n\nhint: each suggestion is a rule to add\n  vmchamp filter add · picks from them\n"} {
+		"\n\nhint: add one with vmchamp filter add RULE\n  vmchamp filter · easier: pick and allow there\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}

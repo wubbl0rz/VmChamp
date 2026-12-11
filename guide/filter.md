@@ -248,7 +248,8 @@ List what the rules refused, by target (name, `name:port` or
 `address:port`): how often, when last, as what (`dns`, `tcp`, `udp`, `icmp`)
 and the rule that would allow it. For names of one domain it also offers
 `*.domain`; a name in a group shows the group (column `group`, the names of one
-group together) and the group's rule. Targets already allowed come last, marked
+group together) and only the group's rule (`--json` has both; to allow
+just the name, write its rule: `allow name/https NAME:@https`). Targets already allowed come last, marked
 with the rule that allows them. In the filter view, Enter on a name in a group
 asks whether to allow the group or only that name.
 

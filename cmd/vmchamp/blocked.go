@@ -6,6 +6,7 @@ package main
 // --follow).
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -283,7 +284,7 @@ func filterBlocked(ctx context.Context, p *project.Project, w io.Writer, o block
 	}
 	switch {
 	case len(ts) > 0:
-		ui.Problem(w, ui.KindHint, "each suggestion is a rule to add", "vmchamp filter add · picks from them")
+		ui.Problem(w, ui.KindHint, "add one with vmchamp filter add RULE", "vmchamp filter · easier: pick and allow there")
 	case len(st.Targets) == 0:
 		ui.Problem(w, ui.KindHint, "nothing blocked yet", "vmchamp filter blocked --follow · follows it live")
 	case o.text != "":
@@ -309,16 +310,25 @@ func writeBlockedTable(w io.Writer, ts []blocks.Target, now time.Time) {
 		rows = append(rows, append(row, fmt.Sprint(t.Count), ui.AgoAt(t.Last, now), strings.Join(t.Kinds, ","), blockedSuggestion(t)))
 	}
 	if grouped {
-		ui.Table(w, []string{"target", "group", "count", "last seen", "kind", "suggestion"}, rows, 2)
+		ui.Table(w, []string{"target", "group", "count", "last seen", "kind", "allow with"}, rows, 2)
 		return
 	}
-	ui.Table(w, []string{"target", "count", "last seen", "kind", "suggestion"}, rows, 1)
+	ui.Table(w, []string{"target", "count", "last seen", "kind", "allow with"}, rows, 1)
 }
 
-// blockedSuggestion is t's suggestion with notes on it.
+// blockedSuggestion is the one rule that allows t, with notes on it:
+// its group's rule when it has a group (the group column names it),
+// else its own; --json keeps both.
 func blockedSuggestion(t blocks.Target) string {
 	if t.AllowedBy != 0 {
 		return fmt.Sprintf("already allowed (rule %d: %s)", t.AllowedBy, t.AllowedText)
+	}
+	if t.GroupAllow != "" {
+		s := t.GroupAllow
+		if t.Rule != 0 {
+			s += fmt.Sprintf(" (denied by rule %d: %s)", t.Rule, t.RuleText)
+		}
+		return s
 	}
 	s := t.Allow
 	switch {
@@ -329,9 +339,6 @@ func blockedSuggestion(t blocks.Target) string {
 	}
 	if t.Names > 0 {
 		s += fmt.Sprintf(" (%d names)", t.Names)
-	}
-	if t.GroupAllow != "" {
-		s += " or " + t.GroupAllow
 	}
 	if t.Rule != 0 {
 		s += fmt.Sprintf(" (denied by rule %d: %s)", t.Rule, t.RuleText)
@@ -348,11 +355,8 @@ func eventLine(e blocks.Event, rs *egress.Rules) string {
 		why = fmt.Sprintf("rule %d: %s", e.Rule, e.RuleText)
 	}
 	sug := ""
-	if t.Allow != "" {
-		sug = "  " + ui.Cyan(t.Allow)
-	}
-	if t.GroupAllow != "" {
-		sug += " or " + ui.Cyan(t.GroupAllow)
+	if r := cmp.Or(t.GroupAllow, t.Allow); r != "" {
+		sug = "  " + ui.Cyan(r)
 	}
 	tgt := t.Target
 	if t.Group != "" {

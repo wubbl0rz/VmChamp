@@ -197,6 +197,8 @@ section after the version it tags).
 
 ### Changed
 
+- `vmchamp filter blocked`: one rule per row (a name in a group: the group's rule; `--json` keeps both), the column is "allow with", and the hint points to `vmchamp filter`.
+
 - `vmchamp filter add` needs a RULE: without one it is an error that
   points at `vmchamp filter`, which picks from what was blocked (it no
   longer opens the filter view itself, in a terminal or not).
