@@ -109,7 +109,8 @@ vmchamp logs -f --all                          # all machines, mixed, coloured b
 ### 🎨 Look
 
 - A **logo of the day** in the machine's login greeting: a coffee on
-  Monday, a sleeping cat on Saturday, a tree in Advent, …
+  Monday, a sleeping cat on Saturday, a tree in Advent, … and the
+  week's dots under it (●●●○○○○: Wednesday).
 - Light terminal? `vmchamp self config theme=light`.
 - Every `--help` fits a screen; the long pages are the
   [guide](https://github.com/wubbl0rz/VmChamp/tree/master/guide).

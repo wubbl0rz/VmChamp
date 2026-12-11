@@ -17,16 +17,19 @@
 # naming its flag.
 #
 # minisign signs on your own machine: release.sh prints the commands
-# (in the project folder on the host, or over ssh through
-# $VMCHAMP_RELEASE_VIA, default <this host>.vmchamp), waits for
-# SHA256SUMS.minisig2 and checks it with vmchamp's own code (minisig, in
-# the repotools image: the release key compiled in, the trusted comment
-# exactly "vmchamp <version>"); a bad one is moved aside and it waits on.
-# Then the apt and dnf repos (tools/repo.sh): the older releases'
-# packages fetched here, signed in a container without network whose
-# tmpfs alone gets the repo key; the container is removed on every exit;
-# the site packed as the asset vmchamp-repo-vX.tar.gz, which the Pages
-# workflow checks and publishes when the release is published.
+# (in the project folder on the host when this workvm shares it, and
+# over ssh through $VMCHAMP_RELEASE_VIA, default <this host>.vmchamp),
+# waits for SHA256SUMS.minisig2 and checks it with vmchamp's own code
+# (minisig, in the repotools image: the release key compiled in, the
+# trusted comment exactly "vmchamp <version>"); a bad one is moved aside
+# and it waits on. Then the apt and dnf repos (tools/repo.sh): the older
+# releases' packages fetched here, the repos built in a container
+# without network, the repo key signing on your machine too (two
+# rounds, printed the same way; checked in the container with the
+# public key alone); the container is removed on every exit; the site
+# packed as the asset vmchamp-repo-vX.tar.gz, which the Pages workflow
+# checks and publishes when the release is published. No key, password
+# or other secret is ever on this workvm.
 # Nothing is pushed: the end prints the commands to publish (git, gh
 # release, AUR). docs/dev/release.md has the steps.
 #
@@ -49,9 +52,9 @@ usage="usage: tools/release.sh [--dry-run] [--yes] [--sig-wait S] [--no-repo] [v
 
   --dry-run, -n    only the preflight overview; tags and builds nothing
   --yes, -y        answer \"go on?\" (before the tag and the build) with yes
-  --sig-wait S     wait at most S seconds for SHA256SUMS.minisig2 (default 1800)
-  --no-repo        no apt and dnf repos now (they need a terminal for the
-                   repo key's password; tools/repo.sh, docs/dev/release.md)
+  --sig-wait S     wait at most S seconds for each signature from your
+                   machine (SHA256SUMS.minisig2, the repos' rounds; default 1800)
+  --no-repo        no apt and dnf repos now (docs/dev/release.md: later)
   --test           the release tools' tests in the release's build
                    container (the Dockerfile's stage test), of HEAD
 
@@ -393,15 +396,34 @@ offline) err "cannot reach GitHub's releases to fetch the vmassets bundle" "chec
 *) bundle_from=recorded ;;
 esac
 
-# --- the repos need a terminal: the repo key's password ---
+# --- the repos ---
 if [ -n "$no_repo" ]; then
 	repoline="not now (--no-repo): tools/repo.sh later (docs/dev/release.md)"
-elif [ -t 0 ]; then
-	repoline="apt and dnf, signed in container $ctr (no network, the key in its tmpfs only)"
 else
-	err "the apt and dnf repos ask for the repo key's password on this terminal · no terminal: pass --no-repo" \
-		"tools/release.sh --no-repo${want_tag:+ $want_tag} releases without them (tools/repo.sh later, docs/dev/release.md)"
-	repoline="no terminal"
+	repoline="apt and dnf, built in container $ctr (no network), signed on your machine (gpg: the rpm headers, then InRelease and repomd.xml.asc)"
+fi
+
+# --- the values in the commands printed for your machine ---
+# They are pasted into your shell, where your keys are: a branch, remote,
+# path or ssh name only of these characters (a branch name
+# like x$(cmd) would run cmd there), and single-quoted in the commands
+# (sh, bash, zsh and fish read '...' alike).
+safe() { case $1 in '' | -* | *[!A-Za-z0-9._/:@+=-]*) return 1 ;; esac; }
+q() { printf "'%s'" "$1"; }
+remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $1; exit }')
+branch=$(git branch --show-current)
+for v in "branch:$branch" "git remote:$remote" "folder:$(pwd)" "VMCHAMP_RELEASE_VIA:$via"; do
+	[ -n "${v#*:}" ] || continue
+	safe "${v#*:}" || err "the ${v%%:*} \"${v#*:}\" has characters a shell reads: the commands for your machine would run them" \
+		"use only letters, digits and ._/:@+=- (not first: -)"
+done
+# This folder the host's too (a mount of this vmchamp machine)? Then
+# the signing can run in the project folder on the host as well.
+shared=
+if command -v vmchamp-info >/dev/null; then
+	for m in $(vmchamp-info --json 2>/dev/null | sed -n 's/^ *"guest": *"\([^"]*\)",\{0,1\}$/\1/p'); do
+		case $(pwd)/ in "${m%/}"/*) shared=1 ;; esac
+	done
 fi
 
 # --- space ---
@@ -461,11 +483,10 @@ fi
 
 # --- go ---
 # On every exit: the bundle's context folder and the signing container
-# (with the repo key in its tmpfs) go.
-bundlectx= signrc=
+# go.
+bundlectx=
 cleanup() {
 	[ -z "$bundlectx" ] || rm -rf "$bundlectx"
-	[ -z "$signrc" ] || rm -f "$signrc"
 	docker rm -f "$ctr" >/dev/null 2>&1 || :
 }
 trap cleanup EXIT
@@ -519,12 +540,16 @@ done
 
 # --- the signature, on your machine ---
 abs=$(pwd)/$out
-dh=
-[ -z "${DOCKER_HOST:-}" ] || dh="DOCKER_HOST=$DOCKER_HOST "
 echo
 echo "sign SHA256SUMS on your machine with the release key $pubid (minisign 2, asks its password):"
-echo "  (scp from and to $via; VMCHAMP_RELEASE_VIA):"
-echo "    d=\$(mktemp -d) && scp $via:$abs/SHA256SUMS \"\$d/\" && minisign -S -s ~/.minisign/minisign2.key -m \"\$d/SHA256SUMS\" -t \"vmchamp $version\" && scp \"\$d/SHA256SUMS.minisig2\" $via:$abs/ && rm -r \"\$d\""
+if [ -n "$shared" ]; then
+	echo "  in the project folder on the host (it is this workvm's $(pwd)):"
+	echo "    minisign -S -s ~/.minisign/minisign2.key -m $out/SHA256SUMS -t \"vmchamp $version\""
+	echo "  or over ssh ($via; VMCHAMP_RELEASE_VIA):"
+else
+	echo "  (scp from and to $via; VMCHAMP_RELEASE_VIA):"
+fi
+echo "    d=\$(mktemp -d) && scp $(q "$via:$abs/SHA256SUMS") \"\$d/\" && minisign -S -s ~/.minisign/minisign2.key -m \"\$d/SHA256SUMS\" -t \"vmchamp $version\" && scp \"\$d/SHA256SUMS.minisig2\" $(q "$via:$abs/") && rm -r \"\$d\""
 echo "waiting for $out/SHA256SUMS.minisig2 (at most $sig_wait s; Ctrl+C stops) …"
 waited=0
 last=
@@ -560,27 +585,19 @@ rm -f "$out"/SHA256SUMS.minisig2.bad*
 if [ -z "$no_repo" ]; then
 	tools/repo.sh --fetch
 	docker rm -f "$ctr" >/dev/null 2>&1 || :
-	# No network, read-only, no capabilities; the key only in the tmpfs
-	# (noexec, the user's), the container removed on every exit.
+	# No network, read-only, no capabilities, removed on every exit. No
+	# key ever comes into it: the repo key signs on your machine, the
+	# container checks with the public key alone.
 	docker run -d --name "$ctr" --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-		--tmpfs "/run/vmchamp-release:mode=0700,uid=$(id -u),gid=$(id -g),noexec,nosuid,size=16m" \
 		--tmpfs /tmp:mode=1777,noexec,nosuid,size=256m \
 		--user "$(id -u):$(id -g)" -e HOME=/tmp -v "$(pwd)/build:/src/build" \
 		--label "vmchamp.release=$tag" "$image" sleep infinity >/dev/null ||
 		die "the signing container did not start"
-	hint="gpg --armor --export-secret-keys @FPR@ | ssh $via \"${dh}docker exec -i $ctr sh -c 'umask 077; cat >/run/vmchamp-release/repo-key.asc'\""
-	# docker exec -t sometimes starts its output with a NUL byte: tr
-	# drops it, unbuffered (pinentry's prompt has no newline); the exit
-	# status comes through a file (sh has no pipefail).
-	signrc=$(mktemp "${TMPDIR:-/tmp}/vmchamp-release-sign.XXXXXX")
-	{
-		docker exec -it -e "VMCHAMP_REPO_KEY_HINT=$hint" "$ctr" tools/repo.sh --sign
-		echo $? >"$signrc"
-	} | stdbuf -o0 tr -d '\000'
-	[ "$(cat "$signrc")" = 0 ] ||
+	docker exec -e "VMCHAMP_REPO_VIA=$via" -e "VMCHAMP_REPO_DIR=$(pwd)" -e "VMCHAMP_REPO_SHARED=$shared" \
+		"$ctr" tools/repo.sh --sign --sig-wait "$sig_wait" ||
 		die "the repos were not signed (above); the release is ready: tools/release.sh --no-repo $tag goes on without them"
 	docker rm -f "$ctr" >/dev/null 2>&1 || :
-	echo "removed the signing container $ctr (and the key in its tmpfs)"
+	echo "removed the signing container $ctr"
 	# The site as one more release asset: the Pages workflow publishes it.
 	SOURCE_DATE_EPOCH=$epoch tools/repo.sh --pack "$tag"
 	[ -f "$out/vmchamp-repo-$tag.tar.gz" ] || die "no $out/vmchamp-repo-$tag.tar.gz (tools/repo.sh --pack $tag)"
@@ -593,20 +610,20 @@ echo "release $tag in $out (notes: $out/NOTES.md, from RELEASE-NOTES.md):"
 for f in $assets; do
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
 done
-remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $1; exit }')
 pre=
 case $version in *-*) pre=" (a pre-release: GitHub marks it \"latest\" unless you add --prerelease, and self upgrade takes only \"latest\")" ;; esac
 echo "nothing is pushed. To publish$pre, on your machine (your GitHub login and keys stay there):"
-branch=$(git branch --show-current)
 head=$(git rev-parse HEAD)
-echo "  in the project folder (with the setting clone: vmchamp pull, git merge --ff-only <NAME-ID>/${branch:-BRANCH}, git tag -a $tag $head -m \"vmchamp $version\" first):"
-echo "    git push ${remote:-origin} ${branch:+$branch }$tag"
+bq=BRANCH
+[ -z "$branch" ] || bq=$(q "$branch")
+echo "  in the project folder (with the setting clone: vmchamp pull, git merge --ff-only <NAME-ID>/$bq, git tag -a $tag $head -m \"vmchamp $version\" first):"
+echo "    git push $(q "${remote:-origin}") ${branch:+$bq }$tag"
 echo "  then the release files (scp from $via):"
-echo "    d=\$(mktemp -d) && scp -r $via:$abs \"\$d/\" && (cd \"\$d/$tag\" && gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" --notes-file NOTES.md$(for f in $assets; do printf ' %s' "$f"; done)) && rm -rf \"\$d\""
+echo "    d=\$(mktemp -d) && scp -r $(q "$via:$abs") \"\$d/\" && (cd \"\$d/$tag\" && gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" --notes-file NOTES.md$(for f in $assets; do printf ' %s' "$f"; done)) && rm -rf \"\$d\""
 if [ -z "$no_repo" ]; then
 	echo "the apt and dnf repos: GitHub Pages publishes vmchamp-repo-$tag.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)"
 fi
 echo "the AUR, after gh release create, on your machine (your AUR ssh key stays there; scp from $via; makepkg, pacman -U and namcap: TestAurInstall):"
 for p in vmchamp-bin; do
-	echo "  d=\$(mktemp -d) && git clone ssh://aur@aur.archlinux.org/$p.git \"\$d\" && scp $via:$abs/aur/$p/PKGBUILD $via:$abs/aur/$p/.SRCINFO \"\$d/\" && git -C \"\$d\" add PKGBUILD .SRCINFO && git -C \"\$d\" commit -m 'vmchamp $version' && git -C \"\$d\" push && rm -rf \"\$d\""
+	echo "  d=\$(mktemp -d) && git clone ssh://aur@aur.archlinux.org/$p.git \"\$d\" && scp $(q "$via:$abs/aur/$p/PKGBUILD") $(q "$via:$abs/aur/$p/.SRCINFO") \"\$d/\" && git -C \"\$d\" add PKGBUILD .SRCINFO && git -C \"\$d\" commit -m 'vmchamp $version' && git -C \"\$d\" push && rm -rf \"\$d\""
 done

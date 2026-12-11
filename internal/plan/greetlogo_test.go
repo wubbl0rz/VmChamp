@@ -86,12 +86,12 @@ func TestGreetLogoPick(t *testing.T) {
 	for d := day(2025, 1, 1); d.Year() < 2030; d = d.AddDate(0, 0, 1) {
 		u := (int(d.Weekday())+6)%7 + 1
 		dates.WriteString(fmt.Sprintf("%d %d %s\n", u, d.Weekday(), d.Format("01 02")))
-		want.WriteString(greetLogo(d) + "\n")
+		want.WriteString(fmt.Sprintf("%s %d\n", greetLogo(d), u))
 	}
 	script := `date() { printf '%s\n' "$F"; }
 while IFS= read -r F; do
-` + greetLogoPick("l") + `
-echo "$l"
+` + greetLogoPick("l", "n") + `
+echo "$l $n"
 done
 set | grep '^__vmchamp' || :
 `
@@ -155,5 +155,20 @@ func TestGreetLogos(t *testing.T) {
 	}
 	if got := greetLogoFile(greetLogos["cup"]); got != "$1┌─────┐\n$2╰╮ 1 ╭╯\n$3 ╰─┬─╯\n$4  ═╧═\n" {
 		t.Errorf("cup's file %q", got)
+	}
+}
+
+// The week's dots: u filled, centred under the logo, in $5 and $6.
+func TestGreetDotsFile(t *testing.T) {
+	cup := greetLogoFile(greetLogos["cup"])
+	for u, want := range map[int]string{1: "$5●$6○○○○○○\n", 3: "$5●●●$6○○○○\n", 7: "$5●●●●●●●$6\n"} {
+		if got := greetDotsFile(greetLogos["cup"], u); got != cup+want {
+			t.Errorf("cup, day %d: %q", u, strings.TrimPrefix(got, cup))
+		}
+	}
+	podium := greetLogos["podium"]
+	got := strings.TrimPrefix(greetDotsFile(podium, 2), greetLogoFile(podium))
+	if want := "$5 ●●$6○○○○○\n"; got != want {
+		t.Errorf("podium (9 wide), day 2: %q, want %q", got, want)
 	}
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
@@ -76,6 +80,84 @@ func TestReplaceReasonsMounts(t *testing.T) {
 		if why, rs := replaceReasons(m, s, "", "h", ""); len(why) > 0 || rs.any() {
 			t.Errorf("%s unresolved: %v %v", backend, why, rs)
 		}
+	}
+}
+
+// A machine that writes a dir on a mount's way swaps it for a symlink to
+// another host dir: the next start refuses the mount (security audit
+// MNT-1), the project's and a global one; rm and add again take the new
+// place.
+func TestResolveMountsRelinkRefused(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("VMCHAMP_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	oldGlobal := globalMounts
+	t.Cleanup(func() { globalMounts = oldGlobal })
+	shared, gdir, other := filepath.Join(root, "A", "shared"), filepath.Join(root, "A", "g"), filepath.Join(root, "other")
+	for _, d := range []string{shared, gdir, other, filepath.Join(root, "proj")} {
+		os.MkdirAll(d, 0o755)
+	}
+	p := project.At(filepath.Join(root, "proj"))
+	globalMounts = []mounts.Entry{{Path: gdir}}
+	s := &settings.Settings{Mounts: shared + ":rw"}
+	if _, err := resolveMounts(p, s); err != nil {
+		t.Fatal(err)
+	}
+	relink := func(dir string) {
+		t.Helper()
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(other, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	relink(shared)
+	_, err := resolveMounts(p, s)
+	if err == nil || !strings.Contains(err.Error(), "now leads to "+other) || !strings.Contains(err.Error(), "vmchamp mounts rm -m") {
+		t.Fatalf("relinked: %v", err)
+	}
+	// rm and add again: the new place is the record.
+	reals := map[string]string{}
+	have := s.MountEntries()
+	env, _ := mounts.EnvOf(p)
+	ctx := context.Background()
+	if _, err := changeMounts(ctx, io.Discard, "p", &have, globalMounts, false, have, env, true, reals, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := changeMounts(ctx, io.Discard, "p", &have, globalMounts, true, []mounts.Entry{{Path: shared, RW: true}}, env, true, reals, nil); err != nil {
+		t.Fatal(err)
+	}
+	rpath, _ := p.MountsFile()
+	if err := saveReals(rpath, reals); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveMounts(p, s); err != nil {
+		t.Errorf("added again: %v", err)
+	}
+	// A global one.
+	relink(gdir)
+	if _, err := resolveMounts(p, s); err == nil || !strings.Contains(err.Error(), "mounts rm --global "+gdir) {
+		t.Errorf("global relinked: %v", err)
+	}
+}
+
+// add asks about a dir a machine writes on the way of (another
+// project's dir, a rw mount).
+func TestWrittenBy(t *testing.T) {
+	root := t.TempDir()
+	a := filepath.Join(root, "A")
+	os.MkdirAll(filepath.Join(a, "shared"), 0o755)
+	os.MkdirAll(filepath.Join(root, "B"), 0o755)
+	trees := []mountTree{{filepath.Join(root, "gone"), "gone"}, {a, "the project directory of the machine a"}}
+	if w := writtenBy(filepath.Join(a, "shared"), trees); !strings.Contains(w, "the machine a") {
+		t.Errorf("in A: %q", w)
+	}
+	if w := writtenBy(filepath.Join(root, "B"), trees); w != "" {
+		t.Errorf("B: %q", w)
 	}
 }
 

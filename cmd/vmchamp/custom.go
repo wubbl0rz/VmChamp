@@ -231,13 +231,15 @@ func runCustomUser(ctx context.Context, t *ui.Task, p *project.Project, s *setti
 
 // removeCustomImages removes p's custom layer images (a container's) of
 // the engine, if it answers: they are of no other project.
+// Without the engine lock (engine.Open): they are p's alone (their
+// prekey holds p's key), and the caller holds p's machine lock, so no
+// start of p builds or uses them meanwhile.
 func removeCustomImages(ctx context.Context, t *ui.Task, p *project.Project) {
-	cli, done, err := connect(ctx, t)
+	cli, err := engine.Open(ctx)
 	if err != nil {
 		ui.Sub(t.Log(), "the custom setup's layer images stay: %v", err)
 		return
 	}
-	defer done()
 	engine.RemoveTags(ctx, cli, plan.LayerRepo, "", []string{plan.CustomOwnerLabel + "=" + p.Key()}, t.Log())
 }
 

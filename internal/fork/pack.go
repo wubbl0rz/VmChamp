@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"syscall"
 	"time"
 )
 
@@ -54,12 +56,16 @@ func Measure(dir string) (Stats, error) {
 		}
 		switch {
 		case fi.Mode().IsRegular():
-			if f, err := os.Open(path); err != nil {
+			f, err := openRegular(nil, path)
+			if errors.Is(err, errNotRegular) {
+				st.note(&st.Skipped, rel)
+				return nil
+			}
+			if err != nil {
 				st.note(&st.Unreadable, rel)
 				return nil
-			} else {
-				f.Close()
 			}
+			f.Close()
 			st.Bytes += fi.Size()
 		case fi.IsDir(), fi.Mode()&fs.ModeSymlink != 0:
 		default:
@@ -133,8 +139,13 @@ func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
 			}
 			return nil
 		}
-		// Through the root: never a file outside dir.
-		f, err := root.Open(rel)
+		// Through the root: never a file outside dir. Not a regular
+		// file any more (swapped since the walk saw it): left out.
+		f, err := openRegular(root, rel)
+		if errors.Is(err, errNotRegular) {
+			st.note(&st.Skipped, rel)
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
@@ -163,13 +174,47 @@ func Pack(w io.Writer, dir string, progress func(int64)) (Stats, error) {
 	return st, writeLine(w, Trailer{Files: st.Files, Bytes: st.Bytes, SHA256: hex.EncodeToString(h.Sum(nil))})
 }
 
+// errNotRegular: what was a regular file in the walk is not one at open.
+var errNotRegular = errors.New("not a regular file")
+
+// openRegular opens name for reading (in root, if not nil) without
+// following a symlink or blocking on a fifo swapped in since the walk,
+// and only if it is a regular file then.
+func openRegular(root *os.Root, name string) (*os.File, error) {
+	flags := os.O_RDONLY | syscall.O_NONBLOCK | syscall.O_NOFOLLOW
+	var f *os.File
+	var err error
+	if root != nil {
+		f, err = root.OpenFile(name, flags, 0)
+	} else {
+		f, err = os.OpenFile(name, flags, 0)
+	}
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, errNotRegular // a symlink now
+	}
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		f.Close()
+		if err == nil {
+			err = errNotRegular
+		}
+		return nil, err
+	}
+	return f, nil
+}
+
 // Unpack reads Pack's stream from r into dir (made, empty), then the
 // Trailer, and checks it: a stream cut off or changed is an error. Every
 // path stays in dir (os.Root: no .., no absolute path, no symlink out);
 // directories, dir itself too ("."), get their modes at the end (a
 // read-only one would not take its files). Anything but a directory,
-// file or symlink is skipped.
-func Unpack(r io.Reader, dir string) (Stats, error) {
+// file or symlink is skipped. Its files hold max bytes at most (the
+// room the target checked): more is an error before it is written, as
+// is a sparse file (Pack never sends one; its few bytes can stand for
+// any size).
+func Unpack(r io.Reader, dir string, max int64) (Stats, error) {
 	var st Stats
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -193,6 +238,9 @@ func Unpack(r io.Reader, dir string) (Stats, error) {
 		if err != nil {
 			return st, fmt.Errorf("the stream: %w", err)
 		}
+		if hdr.Typeflag == tar.TypeGNUSparse || sparse(hdr) {
+			return st, fmt.Errorf("the stream: %q is a sparse file, which fork never sends", hdr.Name)
+		}
 		name := filepath.Clean(filepath.FromSlash(hdr.Name))
 		if !filepath.IsLocal(name) {
 			return st, fmt.Errorf("the stream: %q leads outside", hdr.Name)
@@ -213,11 +261,14 @@ func Unpack(r io.Reader, dir string) (Stats, error) {
 				continue // dir itself: no file
 			}
 		case tar.TypeReg:
+			if hdr.Size < 0 || hdr.Size > max-st.Bytes {
+				return st, fmt.Errorf("the stream: %q goes past the room made for it (%d bytes)", hdr.Name, max)
+			}
 			f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
 				return st, err
 			}
-			n, err := io.Copy(f, tr)
+			n, err := io.CopyN(f, tr, hdr.Size)
 			if err == nil {
 				err = f.Chmod(mode)
 			}
@@ -255,4 +306,15 @@ func Unpack(r io.Reader, dir string) (Stats, error) {
 		root.Chtimes(d.name, d.mtime, d.mtime)
 	}
 	return st, nil
+}
+
+// sparse is whether hdr is a GNU sparse file in PAX records (the tar
+// reader hands it on as a regular file of its full size).
+func sparse(hdr *tar.Header) bool {
+	for k := range hdr.PAXRecords {
+		if strings.HasPrefix(k, "GNU.sparse.") {
+			return true
+		}
+	}
+	return false
 }

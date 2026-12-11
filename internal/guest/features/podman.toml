@@ -71,6 +71,11 @@ for f in /etc/subuid /etc/subgid; do
   fi
 done
 install -d -m 700 -o "$u" -g "$(id -g "$u")" /var/lib/vmchamp-podman/"$u"
+# Linger: the user's systemd starts at boot and stays, not with each
+# login (podman.socket, containers that outlive a login); vmchamp's
+# start checks it delegates the pids controller every container needs.
+mkdir -p /var/lib/systemd/linger
+touch /var/lib/systemd/linger/"$u"
 '''
 
 # Network mode filtered: short names (hello-world) come from Docker

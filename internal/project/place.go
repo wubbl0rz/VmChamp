@@ -178,8 +178,8 @@ func checkDir(dir, home, ssh string, others []Other) error {
 func (p *Project) hostFiles(ssh string) ([]string, error) {
 	var files []string
 	for _, f := range []func() (string, error){
-		ConfigDir, CacheDir, DataDir, KeysDir, ConfigFile, FeaturesDir, GroupsFile,
-		p.SettingsFile, p.RulesFile, p.CustomFile, p.BlockedFile, p.GitSeenFile,
+		ConfigDir, CacheDir, DataDir, KeysDir, ConfigFile, FeaturesDir, GroupsFile, GlobalMountsFile,
+		p.SettingsFile, p.RulesFile, p.CustomFile, p.BlockedFile, p.GitSeenFile, p.MountsFile,
 		p.BridgeLogFile, p.BridgeLockFile, p.MachineLockFile,
 	} {
 		path, err := f()
@@ -196,6 +196,13 @@ func (p *Project) hostFiles(ssh string) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// LookedUpIn is the first directory entry looked up to resolve path
+// that lies in one of roots (trees a machine writes, so it could swap
+// that entry for a symlink), and that root; "" if none.
+func LookedUpIn(path string, roots []string) (entry, root string, err error) {
+	return lookedUpIn(path, roots)
 }
 
 // lookedUpIn is the first entry looked up to resolve path that lies in

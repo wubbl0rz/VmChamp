@@ -31,7 +31,7 @@ type upkeepFix struct {
 	digests                string // "REF DIGEST" lines
 }
 
-func day(n int) string { return time.Now().AddDate(0, 0, -n).Format("2006-01-02") }
+func day(n int) string { return time.Now().UTC().AddDate(0, 0, -n).Format("2006-01-02") } // upkeep.sh runs in UTC
 
 func runUpkeep(t *testing.T, f upkeepFix) string {
 	t.Helper()
@@ -126,7 +126,7 @@ func TestUpkeepReleaseNewer(t *testing.T) {
 	out := runUpkeep(t, f)
 	wantLines(t, out,
 		"NEW   release     Go: 1.27.6 is out (8 days old), pinned 1.27.5: go get toolchain@1.27.6",
-		"OK    release     nfpm: 2.50.0 is out but 3 day(s) old, pinned 2.49.0: not before "+time.Now().AddDate(0, 0, 4).Format("2006-01-02"),
+		"OK    release     nfpm: 2.50.0 is out but 3 day(s) old, pinned 2.49.0: not before "+time.Now().UTC().AddDate(0, 0, 4).Format("2006-01-02"),
 		"NEW   release     debian: trixie-20261207-slim is out (10 days old), pinned trixie-20261123-slim: ARG DEBIAN",
 		"OK    release     archlinux: base-20261206.0.635019 is out but 2 day(s) old",
 		"NEW   release     docker/dockerfile: 1.30.0 is out (7 days old), pinned 1.29.0",

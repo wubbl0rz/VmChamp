@@ -56,12 +56,12 @@ The first start asks the settings ([setup](setup.md)); its form's buttons are
 terminal it fails, so run `vmchamp setup` first (in a terminal, or with `KEY=VALUE`
 settings). It then builds the base image, shared by
 all projects with the same Linux, timezone and locale, plus a cached layer for
-the features. A mirror slower than 200 KB/s for 20 seconds gets a warning.
+the features and one for the project's custom setup. A mirror slower than 200 KB/s for 20 seconds gets a warning.
 
 ### Outdated machines
 
-A machine is outdated when its settings, its features or a feature file
-changed, or a new vmchamp changes what goes into machines.
+A machine is outdated when its settings, its features, a feature file or its
+custom setup's `run_layer` changed, or a new vmchamp changes what goes into machines.
 
 - A running outdated machine is used as it is. Stop and start it to replace it.
 - A stopped one is replaced after asking. Without a terminal start fails,
@@ -69,7 +69,9 @@ changed, or a new vmchamp changes what goes into machines.
 - A new machine keeps `/work` and the home (they live on the host). Everything
   else is lost, Docker's data too.
 - No new machine is needed for the ssh key, git identity, CPUs, memory, a larger
-  disk, nested or the network mode. A disk only grows.
+  disk, nested, balloon or the network mode. A disk only grows. A vm also
+  takes mounts and devices without a new one; a container is replaced for
+  them.
 
 ### --recreate
 

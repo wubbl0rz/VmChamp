@@ -3,8 +3,9 @@ package main
 // vmchamp mounts open/close: a dir of the machine on the host, with the
 // host's sshfs over vmchamp's own ssh entry (its pinned host key, its
 // key, never the ssh agent). The machine serves the files, so it is
-// untrusted: sshfsArgv's options keep its absolute symlinks inside the
-// mount and its setuid bits and device files without effect.
+// untrusted: sshfsArgv's options keep its symlinks from naming host
+// files (where the host's sshfs can) and its setuid bits and device
+// files without effect.
 //
 // Each open mount is recorded per machine in vmchamp's cache
 // (Project.SSHFSFile), so mounts, status, stop and rm see it; a record
@@ -43,6 +44,11 @@ var (
 		out, err := exec.Command(bin, args...).CombinedOutput()
 		return string(out), err
 	}
+	// sshfsHelp is what sshfs (bin) -h says: its options.
+	sshfsHelp = func(bin string) string {
+		out, _ := exec.Command(bin, "-h").CombinedOutput()
+		return string(out)
+	}
 	// sshfsMountInfo is the text of /proc/self/mountinfo.
 	sshfsMountInfo = readMountInfo
 	// sshfsOSRelease is the text of the host's os-release.
@@ -73,14 +79,19 @@ type sshfsRecord struct {
 }
 
 // sshfsArgv is the sshfs command line that mounts the machine's dir
-// remote (sshfsRemote's) at dir, over the ssh entry conf's alias.
+// remote (machinePath's, absolute) at dir, over the ssh entry conf's
+// alias.
 //
 //   - -F conf: only vmchamp's entry: its pinned host key and its key;
 //     alias is the one that never forwards the ssh agent (OpenAlias).
-//   - transform_symlinks: an absolute symlink in the machine
-//     (/home/you/.ssh) is made relative, so it stays in the mount
-//     instead of pointing at the host's own file. follow_symlinks stays
-//     off (the default): the host sees links as links.
+//   - transform_symlinks: an absolute link to a place in the mount is
+//     made relative; one to anywhere else still names the host's file,
+//     and so does a relative one with ".." out of the mount. So also
+//     contain_symlinks (contain: the host's sshfs has it): a symlink
+//     whose target is absolute or has a ".." reads as an error, so none
+//     names a host file (/home/you/.bashrc); without it open warns.
+//     follow_symlinks stays off (the default): the host sees links as
+//     links.
 //   - idmap=user: the machine user's files show as the host user's.
 //   - nosuid,nodev: a setuid file or a device node in the machine has no
 //     effect on the host. FUSE mounts by a user get both by default
@@ -90,10 +101,15 @@ type sshfsRecord struct {
 //   - reconnect, ServerAliveInterval/CountMax: a mount that lost its
 //     connection says so within a minute and comes back when it can.
 //   - BatchMode: ssh never asks (a password, a new host key).
-func sshfsArgv(bin, conf, alias, remote, dir string) []string {
-	return []string{bin, alias + ":" + remote, dir,
+func sshfsArgv(bin, conf, alias, remote, dir string, contain bool) []string {
+	argv := []string{bin, alias + ":" + remote, dir,
 		"-F", conf,
 		"-o", "transform_symlinks",
+	}
+	if contain {
+		argv = append(argv, "-o", "contain_symlinks")
+	}
+	return append(argv,
 		"-o", "idmap=user",
 		"-o", "nosuid",
 		"-o", "nodev",
@@ -102,14 +118,14 @@ func sshfsArgv(bin, conf, alias, remote, dir string) []string {
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=3",
 		"-o", "BatchMode=yes",
-	}
+	)
 }
 
 // machinePath checks a MACHINE_PATH: absolute, or relative to the
-// machine user's home (~, ~/x or x). It returns the form shown and
-// recorded (/abs, ~ or ~/x) and the path sshfs gets (relative paths are
-// sftp's: under the home; "" is the home itself).
-func machinePath(a string) (shown, remote string, err error) {
+// machine user's home (~, ~/x or x), which is home. It returns the form
+// shown and recorded (/abs, ~ or ~/x) and the absolute path sshfs gets
+// (sshfs transforms links only against an absolute one).
+func machinePath(a, home string) (shown, remote string, err error) {
 	if a == "" || strings.IndexFunc(a, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
 		return "", "", fmt.Errorf("machine path %q: a path, absolute or in the machine user's home", a)
 	}
@@ -130,12 +146,66 @@ func machinePath(a string) (shown, remote string, err error) {
 		rel = filepath.Clean(rel)
 	}
 	if rel == "" || rel == "." {
-		return "~", "", nil
+		return "~", home, nil
 	}
 	if rel == ".." || strings.HasPrefix(rel, "../") {
 		return "", "", fmt.Errorf("machine path %s: give it as an absolute path", a)
 	}
-	return "~/" + rel, rel, nil
+	return "~/" + rel, home + "/" + rel, nil
+}
+
+// sshfsContains caches sshfsContain per binary, for this run.
+var sshfsContains = map[string]bool{}
+
+// sshfsSaid is sshfs's output as an error's text, without the warning
+// it prints at every mount with transform_symlinks and contain_symlinks
+// (sshfsArgv takes both on purpose): it has nothing to do with a failure.
+func sshfsSaid(out string) string {
+	var keep []string
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "warning: transform_symlinks with contain_symlinks") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.Join(keep, "\n")
+}
+
+// sshfsContain tells whether the sshfs bin has contain_symlinks (by its
+// -h; Debian's build, for one, has it on by default).
+func sshfsContain(bin string) bool {
+	c, ok := sshfsContains[bin]
+	if !ok {
+		c = strings.Contains(sshfsHelp(bin), "contain_symlinks")
+		sshfsContains[bin] = c
+	}
+	return c
+}
+
+// sshfsInMachine is why HOST_DIR dir (a real path) is refused as being
+// a dir the machine m of p has from the host (its home there, its extra
+// mounts): a loop; "" if it is none of them.
+func sshfsInMachine(p *project.Project, m *engine.Machine, dir string) string {
+	var trees []string
+	if h, err := p.HomeDir(); err == nil {
+		trees = append(trees, h)
+	}
+	if m != nil {
+		for _, v := range strings.Split(m.Labels[engine.SettingLabel("mounts")], ",") {
+			if f := strings.Split(v, ":"); len(f) >= 2 && f[0] != "" {
+				trees = append(trees, f[0])
+			}
+		}
+	}
+	for _, t := range trees {
+		rt, err := project.RealPath(t)
+		if err != nil {
+			rt = t
+		}
+		if dir == rt || project.Within(dir, rt) {
+			return tildePath(t)
+		}
+	}
+	return ""
 }
 
 // unescapeMountInfo undoes mountinfo's octal escapes (\040 a space).
@@ -285,7 +355,7 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 	if err := sshfsSupported(); err != nil {
 		return err
 	}
-	shown, remote, err := machinePath(r.machine)
+	shown, remote, err := machinePath(r.machine, r.p.VMHome())
 	if err != nil {
 		return err
 	}
@@ -305,6 +375,9 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 		if rel, err := filepath.Rel(pdir, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
 			return fmt.Errorf("%s is in the project dir, which the machine has as /work: mounting its files there makes a loop · pick a dir outside %s", tildePath(abs), tildePath(r.p.Dir))
 		}
+	}
+	if t := sshfsInMachine(r.p, r.m, dir); t != "" {
+		return fmt.Errorf("%s is in %s, which the machine has from the host: mounting its files there makes a loop · pick a dir outside it", tildePath(abs), t)
 	}
 	if _, ok := mountedAt(dir); ok {
 		return fmt.Errorf("%s is a mount point already · pick another dir, or %s if it is vmchamp's", tildePath(abs), ui.Cyan("vmchamp mounts close "+shellWord(tildePath(abs))))
@@ -352,7 +425,8 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 			return err
 		}
 	}
-	if err := sshfsMount(sshfsArgv(bin, r.conf, runcfg.OpenAlias(r.p.Name), remote, dir)); err != nil {
+	contain := sshfsContain(bin)
+	if err := sshfsMount(sshfsArgv(bin, r.conf, runcfg.OpenAlias(r.p.Name), remote, dir, contain)); err != nil {
 		if made {
 			os.Remove(dir)
 		}
@@ -374,6 +448,12 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 	}
 	fmt.Fprintf(w, "opened %s ← %s:%s %s %s\n", tildePath(dir), r.p.Name, shown,
 		ui.Dim("· the machine serves these files"+madeNote+" ·"), ui.Cyan("vmchamp mounts close "+shellWord(tildePath(dir))))
+	if !contain {
+		ui.Warn(w, "this sshfs has no contain_symlinks: a symlink of the machine there can name a file of the host (~/.bashrc); "+
+			"look before you edit a link, copy with cp -P, not -L")
+	}
+	ui.Warn(w, "git there runs the machine's repo config (core.fsmonitor, hooks) as you, a git-aware prompt too: "+
+		"use git -c core.fsmonitor=false -c core.hooksPath=/dev/null there, or no git")
 	return nil
 }
 

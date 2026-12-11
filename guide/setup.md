@@ -7,10 +7,8 @@ Ask the project settings again.
 ```text
 Usage: vmchamp setup [-m NAME|DIR] [KEY=VALUE...]
 
-Ask the project settings again, with the saved ones as defaults. With
-KEY=VALUE, set those keys without asking; network= switches a running
-machine at once, network=internet-until-stop only until it stops (the
-setting stays). The next start applies the rest.
+Ask the project settings again, the saved ones as defaults. KEY=VALUE
+sets keys without asking: network at once, the rest at the next start.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features
@@ -118,8 +116,8 @@ Under advanced (Enter opens it):
 | `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host's desktop, or in your ssh terminal; `no`: nothing; applies at once |
 
 `max` is all host CPUs but one and 2/3 of its memory. Containers have no size,
-disk or nested. `balloon = false` in the settings file turns off returning
-freed vm memory to the host.
+disk or nested. `vmchamp setup balloon=false` (or `balloon = false` in the
+settings file) stops returning freed vm memory to the host.
 
 ### The settings file
 
@@ -144,6 +142,8 @@ names it). An error names the file, the line and the key.
 | `clone` | boolean | `/work` is a git repo of the machine's own |
 | `sudo` | boolean | sudo in the machine; written only when `false` |
 | `clipboard` | string | `yes`, `quiet` or `no`; written only when not `yes` |
+| `notify` | string | `yes` or `no`; written only when `no` |
+| `devices` | list of strings | host USB devices, as `["0fcf:1009:A1B2"]` (vendor:product:serial); see [devices](#devices) |
 | `git_name`, `git_email` | string | the git identity taken over; `""`: none |
 
 Under `# managed by vmchamp` at the end, vmchamp keeps what it records itself;
@@ -177,15 +177,19 @@ clone_id = "3f9a12c0"
 
 ### When settings apply
 
-The next start applies them.
+The next start applies most of them.
 
 - No new machine for CPUs, memory, a larger disk, nested and the network mode,
-  nor for a vm's mounts. `clipboard` and the devices apply at once (the first
+  nor for a vm's mounts. The network mode switches a running machine at once,
+  except into or out of `closed`. `clipboard`, `notify` and the devices apply
+  at once (the first
   devices of a vm need a restart: its USB controller; of a container a new
   machine).
 - A new machine for another backend, engine, Linux, sudo, clone, features, a
-  container's mounts, or a smaller disk. setup offers to recreate a running
-  machine right away.
+  container's mounts, or a smaller disk. For another Linux, backend or sudo,
+  setup offers to recreate a running machine right away; for another engine
+  it asks to move the machine; for the rest it prints the command that
+  applies them.
 
 A mount with `:rw` lets the machine write in a host directory: files the host
 runs later (a `.bashrc`, a skill or hook an agent follows, a repo's
@@ -245,9 +249,11 @@ of its kind is plugged in.
   give the device to you, and with yes writes a udev rule with sudo
   (`/etc/udev/rules.d/70-vmchamp-usb.rules`, vmchamp's own file). It
   stays yours, also after a replug or reboot, and you can use it on the
-  host too while no machine has it. Once you unpick it in the form and
-  no other project picks it, setup asks to take it back (root's again
-  once replugged). `setup devices=...` only prints the
+  host too while no machine has it. A device without a serial number is
+  given by its model: every device of that model is yours then. Once
+  you unpick it in the form (or `vmchamp rm` its project, which prints
+  the commands) and no other project picks it, setup asks to take it
+  back (root's again once replugged). `setup devices=...` only prints the
   commands. Serial adapters need group `dialout` instead.
 - **vm:** the machine gets a USB controller (from its next start) and the
   device by an open file vmchamp hands to QEMU; QEMU sees no other
@@ -259,14 +265,12 @@ of its kind is plugged in.
   devices that are plugged in (and yours) when it is made. One plugged
   in later or replugged (its node has a new number then) comes only with
   a new machine: `vmchamp stop && vmchamp start --recreate`; `vmchamp
-  status` says so. What you installed by hand outside the home goes
+  status` says so. Once a device it has is unpicked or gone, start
+  asks for a new machine too. What you installed by hand outside the home goes
   with the old machine.
 
-A device the machine has is the machine's: it can use a hardware key
-(with its touch), read and write a USB stick raw, and send the device any
-command, also one that rewrites its firmware. A device rewritten so can
-pose as a keyboard later, on the host too. Pick only devices you would
-plug into the machine as if it were another computer.
+The machine has a device raw, as another computer would: pick only
+devices you would plug into another computer.
 
 ### sudo no
 
@@ -345,8 +349,10 @@ docker, and its sudoers at every start. Everything else `run_layer` sets up
 stays as it is.
 
 In the machine the script is `/etc/vmchamp/custom.sh` (read-only);
-`vmchamp-info` shows it. `vmchamp status` has a line `custom`, and
-`vmchamp logs --custom` shows the output of both functions.
+`vmchamp-info` shows it. The whole file, `run_layer` too, is readable there
+by everything in the machine: put no secrets in it. `vmchamp status` has a
+line `custom`, and `vmchamp logs --custom` shows the output of both
+functions.
 
 ### Mirrors
 

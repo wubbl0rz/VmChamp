@@ -1,6 +1,6 @@
 #!/bin/sh
 # The apt and dnf repos of vmchamp's packages, a static site for GitHub
-# Pages, in build/pages/. Two steps, which tools/release.sh runs:
+# Pages, in build/pages/. Three steps, which tools/release.sh runs:
 #
 #   tools/repo.sh --fetch [--dry-run] [--keep N]
 #       on the workvm (git, curl, sha256sum): the newest N releases'
@@ -8,19 +8,22 @@
 #       build/repo/v<version>/, from build/release/<tag>/ where
 #       tools/release.sh left them, else downloaded from the GitHub
 #       release; build/repo/versions lists them, newest first.
-#   tools/repo.sh --sign [--url URL] [--key-wait S]
+#   tools/repo.sh --sign [--url URL] [--sig-wait S]
 #       in the signing container (release.sh starts it: --network none,
 #       the image of the release Dockerfile's stage repotools, build/
 #       mounted): each release's SHA256SUMS must verify with the release
 #       key (minisig, vmchamp's own check, the key compiled in) and name
-#       exactly its version, each package its sum. Then it waits for the
-#       repo key at $VMCHAMP_REPO_KEYDIR/repo-key.asc (default
-#       /run/vmchamp-release, a tmpfs of the container only), imports it
-#       into a GnuPG home beside it, checks it is the key of
-#       tools/repo-key.pub.asc, signs (gpg may ask its password, by
-#       pinentry-tty on this terminal) and deletes both at once, and on
-#       every exit, success, failure or signal. No gpg call here uses
-#       ~/.gnupg.
+#       exactly its version, each package its sum. The repo key never
+#       comes here: it signs on your own machine, in two rounds whose
+#       command lines this prints (scp from and to the workvm, gpg in
+#       the key's own home; the files in build/repo-sign/1 and 2):
+#       1. the rpm headers (rpmsign through this script as its gpg,
+#       VMCHAMP_RPMSIG below), 2. Release (InRelease) and repomd.xml
+#       (repomd.xml.asc), which depend on the signed rpms. It waits for
+#       each round (bounded), checks every signature with
+#       tools/repo-key.pub.asc alone (gpgv: that key, SHA-256 or
+#       stronger, InRelease's text exactly Release); a bad one is moved
+#       aside and it waits on.
 #   tools/repo.sh --pack vX
 #       on the workvm (tar, gzip, git): build/pages as
 #       build/release/vX/vmchamp-repo-vX.tar.gz, the same bytes for the
@@ -30,17 +33,40 @@
 #       and publishes it on "release published".
 #
 # The site: deb/ (an apt flat repo: Packages, Packages.gz, Release,
-# InRelease, Release.gpg), rpm/ (a dnf repo: the rpms signed, repodata/
-# with repomd.xml.asc), vmchamp.asc (the repo key's public half, from
+# InRelease), rpm/ (a dnf repo: the rpms signed, repodata/ with
+# repomd.xml.asc), vmchamp.asc (the repo key's public half, from
 # tools/repo-key.pub.asc); nothing else. The install steps are in the
 # README (tools/repo-site.sh's install_steps).
 # Nothing is pushed: release.sh prints the commands to publish.
 # docs/dev/release.md has the steps.
 #
 #   VMCHAMP_RELEASES      where the releases are downloaded from (tests)
-#   VMCHAMP_REPO_KEYDIR   the key's folder (on tmpfs; tests)
-#   VMCHAMP_REPO_KEY_HINT the line that copies the key in, printed while
-#                         it waits (release.sh's, for the user's machine)
+#   VMCHAMP_REPO_VIA      the ssh name of the workvm, in the commands
+#                         for your machine (release.sh sets it)
+#   VMCHAMP_REPO_DIR      the project folder on the workvm (default: here)
+#   VMCHAMP_REPO_SHARED   set: the project folder is the host's too, so
+#                         the commands for it are printed as well
+
+# rpmsign runs this as its gpg (%__gpg) in --sign, VMCHAMP_RPMSIG the
+# file of the rpm's header: without a signature beside it
+# ($VMCHAMP_RPMSIG.sig) it keeps the header there and fails; with one
+# (made on your machine, checked) it hands it back if the header is the
+# one signed.
+if [ -n "${VMCHAMP_RPMSIG:-}" ]; then
+	[ "${1:-}" != --version ] || exec gpg --version
+	o=
+	while [ $# -gt 0 ]; do
+		case $1 in -sbo) o=${2:-} && shift ;; esac
+		shift
+	done
+	cat >"$VMCHAMP_RPMSIG.in" || exit 1
+	if [ -f "$VMCHAMP_RPMSIG.sig" ]; then
+		[ -n "$o" ] && cmp -s "$VMCHAMP_RPMSIG.in" "$VMCHAMP_RPMSIG" && cp "$VMCHAMP_RPMSIG.sig" "$o"
+		exit
+	fi
+	mv "$VMCHAMP_RPMSIG.in" "$VMCHAMP_RPMSIG"
+	exit 1
+fi
 set -eu
 cd "$(dirname "$0")/.."
 . tools/repo-site.sh
@@ -53,23 +79,23 @@ die() {
 }
 
 usage="usage: tools/repo.sh --fetch [--dry-run] [--keep N]
-       tools/repo.sh --sign [--url URL] [--key-wait S]
+       tools/repo.sh --sign [--url URL] [--sig-wait S]
        tools/repo.sh --pack vX
 
   --fetch         the releases' packages into build/repo/ (the workvm)
-  --sign          check and sign them into build/pages/ (the signing container)
+  --sign          check them, have them signed on your machine, the site into build/pages/ (the signing container)
   --pack vX       build/pages as build/release/vX/vmchamp-repo-vX.tar.gz (the workvm)
   --dry-run, -n   --fetch: only the overview; changes nothing
   --keep N        the newest N releases with packages (default 3)
   --url URL       where the site is served (default https://wubbl0rz.github.io/VmChamp)
-  --key-wait S    wait at most S seconds for the repo key (default 1800)
+  --sig-wait S    wait at most S seconds for each round of signatures (default 1800)
 
 docs/dev/release.md has the steps."
 mode=
 dry=
 keep=3
 url=$default_url
-key_wait=1800
+sig_wait=1800
 pack_tag=
 next=
 num() { case $2 in '' | *[!0-9]*) die "$1 takes a number, not \"$2\"" ;; esac; }
@@ -77,7 +103,7 @@ for a; do
 	if [ -n "$next" ]; then
 		case $next in
 		keep) num --keep "$a" && keep=$a ;;
-		key-wait) num --key-wait "$a" && key_wait=$a ;;
+		sig-wait) num --sig-wait "$a" && sig_wait=$a ;;
 		url) url=$a ;;
 		pack) pack_tag=$a ;;
 		esac
@@ -95,9 +121,9 @@ for a; do
 		[ "$mode" != pack ] || next=pack
 		;;
 	--dry-run | -n) dry=1 ;;
-	--keep | --key-wait | --url) next=${a#--} ;;
+	--keep | --sig-wait | --url) next=${a#--} ;;
 	--keep=*) num --keep "${a#*=}" && keep=${a#*=} ;;
-	--key-wait=*) num --key-wait "${a#*=}" && key_wait=${a#*=} ;;
+	--sig-wait=*) num --sig-wait "${a#*=}" && sig_wait=${a#*=} ;;
 	--url=*) url=${a#*=} ;;
 	*) die "unknown argument $a" "$(echo "$usage" | head -1) (--help)" ;;
 	esac
@@ -233,30 +259,22 @@ if [ "$mode" = fetch ]; then
 fi
 
 # =====================================================================
-# --sign: in the signing container.
-keydir=${VMCHAMP_REPO_KEYDIR:-/run/vmchamp-release}
-key=$keydir/repo-key.asc
-gnupg=$keydir/gnupg
+# --sign: in the signing container (no network). No secret key and no
+# password come here, ever: the repo key signs on your own machine, in
+# two rounds; this side checks each signature with the public key alone
+# (gpgv) and builds the site around them.
 out=build/pages
 work=$(pwd)/build/.pages-work
-# Every gpg here uses a home of its own: the public one in the work
-# folder, the secret one in RAM. Never ~/.gnupg.
+sign=build/repo-sign
+dir=${VMCHAMP_REPO_DIR:-$(pwd)}
+via=${VMCHAMP_REPO_VIA:-}
 pubhome=
-drop_key() {
-	if [ -d "$gnupg" ]; then
-		GNUPGHOME=$gnupg gpgconf --kill all 2>/dev/null || :
-		GNUPGHOME=$gnupg gpgconf --remove-socketdir 2>/dev/null || :
-		rm -rf "$gnupg"
-	fi
-	rm -f "$key"
-}
 cleanup() {
-	drop_key
 	if [ -n "$pubhome" ] && [ -d "$pubhome" ]; then
 		GNUPGHOME=$pubhome gpgconf --kill all 2>/dev/null || :
 		GNUPGHOME=$pubhome gpgconf --remove-socketdir 2>/dev/null || :
 	fi
-	rm -rf "$work"
+	rm -rf "$work" "$sign"
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
@@ -264,7 +282,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 missing=
-for t in gpg gpgconf apt-ftparchive createrepo_c rpmsign rpmkeys minisig sha256sum gzip; do
+for t in gpg gpgv apt-ftparchive createrepo_c rpmsign rpmkeys minisig sha256sum gzip cmp; do
 	command -v "$t" >/dev/null || missing="$missing $t"
 done
 [ -z "$missing" ] || err "missing:$missing" "run it in the signing container (tools/release.sh starts it: the image of the release Dockerfile's stage repotools)"
@@ -290,19 +308,16 @@ else
 	*) err "$pubkey has $(echo "$fprs" | grep -c .) keys, not one" "export only the repo key: gpg --armor --export <fingerprint> >$pubkey" ;;
 	esac
 fi
-fstype() { stat -f -c %T "$1" 2>/dev/null; }
-inram() { case $(fstype "$1") in tmpfs | ramfs) return 0 ;; esac; return 1; }
-if [ ! -d "$keydir" ] || [ -L "$keydir" ]; then
-	err "no folder $keydir for the repo key" "tools/release.sh starts the signing container with a tmpfs there"
-	keyline="$key: no $keydir"
-elif ! inram "$keydir"; then
-	err "$keydir is on $(fstype "$keydir" || echo "an unknown file system"), not in RAM (tmpfs): the repo key must not touch a disk" \
-		"tools/release.sh starts the signing container with a tmpfs there"
-	keyline="$key: not on tmpfs"
-else
-	keyline="$key (tmpfs) · waited for before signing, deleted right after"
+# The values in the commands printed for your machine: pasted into your
+# shell, so only these characters, single-quoted (as release.sh).
+safe() { case $1 in '' | -* | *[!A-Za-z0-9._/:@+=-]*) return 1 ;; esac; }
+q() { printf "'%s'" "$1"; }
+if [ -z "$via" ]; then
+	err "no VMCHAMP_REPO_VIA: the ssh name of this workvm, for the commands printed for your machine" "tools/release.sh sets it"
+elif ! safe "$via"; then
+	err "VMCHAMP_REPO_VIA \"$via\" has characters a shell reads: the commands for your machine would run them" "use only letters, digits and ._/:@+=- (not first: -)"
 fi
-[ -z "$fpr" ] || keyline="$keyline; repo key $fpr"
+safe "$dir" || err "VMCHAMP_REPO_DIR \"$dir\" has characters a shell reads" "use only letters, digits and ._/:@+=- (not first: -)"
 picked=
 if [ -f "$repo/versions" ]; then
 	picked=$(grep -E "$semver" "$repo/versions" | tr '\n' ' ')
@@ -310,7 +325,7 @@ fi
 [ -n "$picked" ] || err "no releases in $repo/versions" "tools/repo.sh --fetch puts them there (tools/release.sh runs it)"
 
 tools=
-command -v gpg >/dev/null && tools="gpg $(gpg --version | sed -n '1s/.* //p')"
+command -v gpgv >/dev/null && tools="gpgv $(gpgv --version | sed -n '1s/.* //p')"
 command -v apt-ftparchive >/dev/null && tools="$tools, apt-ftparchive $(apt-ftparchive --version 2>/dev/null | sed -n '1s/^apt \([^ ]*\).*/\1/p')"
 command -v createrepo_c >/dev/null && tools="$tools, createrepo_c $(createrepo_c --version | sed -n '1s/^Version: *\([^ ]*\).*/\1/p')"
 command -v rpmsign >/dev/null && tools="$tools, rpm $(rpm --version 2>/dev/null | sed -n '1s/.* //p')"
@@ -318,7 +333,7 @@ command -v rpmsign >/dev/null && tools="$tools, rpm $(rpm --version 2>/dev/null 
 echo "apt and dnf repos into $out"
 echo "  versions   ${picked% }"
 echo "  url        $url"
-echo "  key        $keyline"
+echo "  key        repo key ${fpr:-?}, signs on your machine (gpg, ssh, scp): 1. the rpm headers, 2. InRelease and repomd.xml.asc; checked here with $pubkey alone"
 echo "  tools      ${tools#, }, minisig"
 if [ -n "$errs" ]; then
 	printf '%s' "$errs" >&2
@@ -326,10 +341,8 @@ if [ -n "$errs" ]; then
 fi
 
 # --- the packages, checked ---
-rm -rf "$work"
-mkdir -p "$work/site/deb" "$work/site/rpm"
-pubhome=$work/gnupg-pub
-mkdir -m 700 "$pubhome"
+rm -rf "$work" "$sign"
+mkdir -p "$work/site/deb" "$work/site/rpm" "$work/orig/1" "$work/orig/2" "$work/good" "$work/size" "$sign/1" "$sign/2"
 for v in $picked; do
 	w=$repo/v$v
 	for f in SHA256SUMS SHA256SUMS.minisig2 $(pkgs "$v"); do
@@ -344,56 +357,138 @@ for v in $picked; do
 	echo "v$v: SHA256SUMS signed by the release key, packages match"
 done
 
-# --- the key ---
-if [ ! -f "$key" ]; then
-	echo "waiting for the repo key at $key (at most $key_wait s; Ctrl+C stops) …"
-	if [ -n "${VMCHAMP_REPO_KEY_HINT:-}" ]; then
-		echo "  copy it in, on your own machine:"
-		echo "    $(echo "$VMCHAMP_REPO_KEY_HINT" | sed "s/@FPR@/$fpr/g")"
+# --- the public key, for gpgv ---
+pubhome=$work/gnupg-pub
+mkdir -m 700 "$pubhome"
+keyring=$work/repo-key.gpg
+GNUPGHOME=$pubhome gpg --batch --quiet --dearmor -o "$keyring" "$pubkey" || die "gpg cannot read $pubkey"
+
+# good <kind> <sig> <data>: the signature verifies with the repo key
+# alone (gpgv), by the key of $pubkey, over SHA-256 or stronger. kind
+# bin: not armored (rpm takes the bytes as they are); clear: a clear
+# signed <data>, its text exactly <data>; det: detached. Says why not.
+good() {
+	g_kind=$1 g_sig=$2 g_data=$3
+	if [ "$g_kind" = bin ] && [ "$(head -c 5 "$g_sig")" = ----- ]; then
+		echo "armored, rpm takes a binary signature (gpg --no-armor)"
+		return 1
+	fi
+	rm -f "$work/clear.txt"
+	if [ "$g_kind" = clear ]; then
+		set -- --output "$work/clear.txt" "$g_sig"
 	else
-		echo "  copy it in: gpg --armor --export-secret-keys $fpr | <into $key>"
+		set -- "$g_sig" "$g_data"
 	fi
-fi
-waited=0
-last=
-while :; do
-	if [ -f "$key" ] && [ -r "$key" ]; then
-		size=$(wc -c <"$key")
-		[ "$size" -eq 0 ] || [ "$size" != "$last" ] || break
-		last=$size
+	g_st=$(GNUPGHOME=$pubhome gpgv --keyring "$keyring" --status-fd 1 "$@" 2>/dev/null) || {
+		echo "not the repo key's signature of $(basename "$g_data")"
+		return 1
+	}
+	echo "$g_st" | awk -v f="$fpr" '$2 == "VALIDSIG" && $12 == f && ($10 == 8 || $10 == 9 || $10 == 10) { ok = 1 } END { exit !ok }' || {
+		echo "not over SHA-256 or stronger by the key $fpr (gpg --digest-algo SHA512 -u $fpr)"
+		return 1
+	}
+	if [ "$g_kind" = clear ] && ! cmp -s "$work/clear.txt" "$g_data"; then
+		echo "its text is not this $(basename "$g_data") (an old one?)"
+		return 1
 	fi
-	[ "$waited" -lt "$key_wait" ] || die "no complete key at $key after $key_wait s (nothing signed)" \
-		"run it again; --key-wait <seconds> waits longer"
-	sleep 1
-	waited=$((waited + 1))
-done
-echo "key $key is there"
-rm -rf "$gnupg"
-mkdir -m 700 "$gnupg"
-# Ask a password on this terminal, if there is one (pinentry-tty).
-if t=$(tty 2>/dev/null); then
-	GPG_TTY=$t
-	export GPG_TTY
-fi
-[ ! -x /usr/bin/pinentry-tty ] || echo "pinentry-program /usr/bin/pinentry-tty" >"$gnupg/gpg-agent.conf"
-GNUPGHOME=$gnupg gpg --batch --quiet --import "$key" 2>"$work/import.log" ||
-	die "$key is no OpenPGP secret key: $(cat "$work/import.log")" "copy the repo key: gpg --armor --export-secret-keys $fpr"
-secs=$(GNUPGHOME=$gnupg gpg --batch --with-colons --list-secret-keys 2>/dev/null |
-	awk -F: '$1 == "sec" { p = 1; next } $1 == "fpr" && p { print $10; p = 0 }')
-case $secs in
-"$fpr") ;;
-"") die "$key has no secret key" "copy the secret key (gpg --armor --export-secret-keys $fpr), not the public one" ;;
-*) die "$key is key $(echo $secs), $pubkey is $fpr" "copy the repo key, or commit this key's public half as $pubkey" ;;
-esac
-# sign <gpg args>: with the repo key. A key with a password: gpg-agent
-# asks it once through pinentry, on this terminal (GPG_TTY).
-sign() {
-	GNUPGHOME=$gnupg gpg --batch --yes --quiet --digest-algo SHA512 --local-user "$fpr" "$@" ||
-		die "gpg could not sign with the repo key (build/pages unchanged)" \
-			"a key with a password is asked for by pinentry: run it on a terminal"
 }
 
-# --- apt: a flat repo ---
+# await <round> <sig>:<data>:<kind>...: waits (at most --sig-wait s)
+# until each signature is in $sign/<round> (a size that stayed the same
+# for a second) and good against $work/orig/<round>/<data>; the good
+# one is copied to $work/good/ first, so it cannot change after the
+# check. A bad one is moved to <sig>.badN and it waits on.
+bad=0
+await() {
+	a_r=$1
+	shift
+	a_waited=0
+	while :; do
+		a_left=0
+		for a_e; do
+			a_s=${a_e%%:*} a_d=${a_e#*:}
+			a_k=${a_d#*:} a_d=${a_d%%:*}
+			[ ! -f "$work/good/$a_s" ] || continue
+			a_left=$((a_left + 1))
+			a_f=$sign/$a_r/$a_s
+			[ -f "$a_f" ] && [ ! -L "$a_f" ] || continue
+			a_size=$(wc -c <"$a_f")
+			a_last=$(cat "$work/size/$a_s" 2>/dev/null) || a_last=
+			echo "$a_size" >"$work/size/$a_s"
+			[ "$a_size" -gt 0 ] && [ "$a_size" = "$a_last" ] || continue
+			cp "$a_f" "$work/try"
+			if a_why=$(good "$a_k" "$work/try" "$work/orig/$a_r/$a_d"); then
+				mv "$work/try" "$work/good/$a_s"
+				a_left=$((a_left - 1))
+				echo "  $a_s: good"
+			else
+				bad=$((bad + 1))
+				mv "$a_f" "$a_f.bad$bad"
+				rm -f "$work/size/$a_s" "$work/try"
+				echo "$a_f: $a_why; moved to $a_s.bad$bad, waiting on" >&2
+			fi
+		done
+		[ "$a_left" -gt 0 ] || break
+		[ "$a_waited" -lt "$sig_wait" ] || die "no good signatures in $sign/$a_r after $sig_wait s (build/pages unchanged)" \
+			"run it again; --sig-wait <seconds> waits longer"
+		sleep 1
+		a_waited=$((a_waited + 1))
+	done
+}
+
+# say <round> <what> <gpg commands> <files back>: the command lines for
+# your machine. gpg in the repo key's own home (docs/dev/release.md),
+# asking its password; scp from and to this workvm.
+say() {
+	s_dir=$sign/$1
+	echo
+	echo "sign $2 on your machine with the repo key $fpr (gpg, asks its password):"
+	if [ -n "${VMCHAMP_REPO_SHARED:-}" ]; then
+		echo "  in the project folder on the host (it is this workvm's $dir):"
+		echo "    (cd $s_dir && $3)"
+		echo "  or over ssh ($via; VMCHAMP_RELEASE_VIA):"
+	else
+		echo "  (scp from and to $via; VMCHAMP_RELEASE_VIA):"
+	fi
+	echo "    d=\$(mktemp -d) && scp -r $(q "$via:$dir/$s_dir") \"\$d/\" && (cd \"\$d/$1\" && $3) && scp $4 $(q "$via:$dir/$s_dir/") && rm -r \"\$d\""
+	echo "waiting for the signatures in $s_dir (at most $sig_wait s; Ctrl+C stops) …"
+}
+g="GNUPGHOME=\"\$HOME/.vmchamp-repo-gnupg\" gpg --local-user $fpr --digest-algo SHA512"
+
+# --- round 1: the rpm headers ---
+# rpmsign signs an rpm's header through %__gpg: here this script as a
+# shim (VMCHAMP_RPMSIG, at the top). The first time it only keeps the
+# header and fails; once the header's signature from your machine is
+# good, it hands exactly that back, for exactly that header.
+rpmdb=$work/rpmdb
+mkdir -p "$rpmdb"
+rpmsig() { # rpmsig <rpm>
+	VMCHAMP_RPMSIG=$work/orig/1/$(basename "$1").hdr rpmsign --define "_dbpath $rpmdb" --define "__gpg $(pwd)/tools/repo.sh" \
+		--define "_gpg_name $fpr" --define "_gpg_digest_algo sha512" --addsign "$1" >"$work/rpmsign.log" 2>&1
+}
+r1=
+for f in "$work"/site/rpm/*.rpm; do
+	n=$(basename "$f")
+	! rpmsig "$f" || die "rpmsign signed $n without a signature from your machine"
+	[ -s "$work/orig/1/$n.hdr" ] || die "rpmsign gave no header of $n to sign: $(cat "$work/rpmsign.log")"
+	cp "$work/orig/1/$n.hdr" "$sign/1/"
+	r1="$r1 $n.hdr.sig:$n.hdr:bin"
+done
+say 1 "the rpm headers ($(echo $r1 | wc -w))" "for f in *.hdr; do $g --no-armor --output \"\$f.sig\" --detach-sign \"\$f\" || exit 1; done" "\"\$d/1/\"*.sig"
+await 1 $r1
+for f in "$work"/site/rpm/*.rpm; do
+	n=$(basename "$f")
+	cp "$work/good/$n.hdr.sig" "$work/orig/1/$n.hdr.sig"
+	rpmsig "$f" || die "rpmsign could not put the signature into $n: $(cat "$work/rpmsign.log")"
+done
+rpmkeys --dbpath "$rpmdb" --import "$pubkey"
+for f in "$work"/site/rpm/*.rpm; do
+	rpmkeys --dbpath "$rpmdb" --checksig "$f" >"$work/k.log" 2>&1 && grep -q ': digests signatures OK$' "$work/k.log" ||
+		die "$(basename "$f") is not signed by $pubkey: $(cat "$work/k.log")"
+done
+echo "the rpms signed by the repo key"
+
+# --- the metadata: apt's flat repo, dnf's repodata ---
 (
 	cd "$work/site/deb"
 	apt-ftparchive packages . >Packages
@@ -406,32 +501,17 @@ sign() {
 		release . >"$work/Release"
 	mv "$work/Release" Release
 )
-sign --clearsign -o "$work/site/deb/InRelease" "$work/site/deb/Release"
-sign --armor --detach-sign -o "$work/site/deb/Release.gpg" "$work/site/deb/Release"
-
-# --- dnf: the rpms signed, the metadata signed ---
-rpmdb=$work/rpmdb
-mkdir -p "$rpmdb"
-rpmsign --define "_dbpath $rpmdb" --define "_gpg_path $gnupg" --define "_gpg_name $fpr" \
-	--define "_gpg_digest_algo sha512" --addsign "$work"/site/rpm/*.rpm >"$work/rpmsign.log" 2>&1 ||
-	die "rpmsign failed: $(cat "$work/rpmsign.log")"
 createrepo_c --quiet --no-database --general-compress-type=gz "$work/site/rpm" >/dev/null
-sign --armor --detach-sign -o "$work/site/rpm/repodata/repomd.xml.asc" "$work/site/rpm/repodata/repomd.xml"
-drop_key
-echo "signed; deleted the key $key"
 
-# --- checked with the public key alone ---
-GNUPGHOME=$pubhome gpg --batch --quiet --import "$pubkey" 2>/dev/null
-for s in "deb/InRelease" "deb/Release.gpg deb/Release" "rpm/repodata/repomd.xml.asc rpm/repodata/repomd.xml"; do
-	set -- $s
-	GNUPGHOME=$pubhome gpg --batch --quiet --verify "$work/site/$1" ${2:+"$work/site/$2"} 2>/dev/null ||
-		die "$1 does not verify with $pubkey"
-done
-rpmkeys --dbpath "$rpmdb" --import "$pubkey"
-for f in "$work"/site/rpm/*.rpm; do
-	rpmkeys --dbpath "$rpmdb" --checksig "$f" >"$work/k.log" 2>&1 && grep -q ': digests signatures OK$' "$work/k.log" ||
-		die "$(basename "$f") is not signed by $pubkey: $(cat "$work/k.log")"
-done
+# --- round 2: InRelease (apt reads only it) and repomd.xml.asc ---
+cp "$work/site/deb/Release" "$work/site/rpm/repodata/repomd.xml" "$work/orig/2/"
+cp "$work/orig/2/Release" "$work/orig/2/repomd.xml" "$sign/2/"
+say 2 "Release and repomd.xml" "$g --clearsign --output InRelease Release && $g --armor --output repomd.xml.asc --detach-sign repomd.xml" \
+	"\"\$d/2/InRelease\" \"\$d/2/repomd.xml.asc\""
+await 2 InRelease:Release:clear repomd.xml.asc:repomd.xml:det
+cp "$work/good/InRelease" "$work/site/deb/InRelease"
+cp "$work/good/repomd.xml.asc" "$work/site/rpm/repodata/repomd.xml.asc"
+echo "signed on your machine; checked here with $pubkey alone"
 
 # --- the rest of the site ---
 cp "$pubkey" "$work/site/vmchamp.asc"

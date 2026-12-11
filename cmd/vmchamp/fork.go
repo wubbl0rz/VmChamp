@@ -118,6 +118,9 @@ func forkCmd(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if !o.noDir {
+		src.git = gitPending(ctx, p)
+	}
 	src.show(os.Stdout, host+":"+dirRaw)
 	if !o.yes {
 		if !ui.Interactive() {
@@ -158,6 +161,9 @@ func forkCmd(ctx context.Context, args []string) error {
 		startCmd = "vmchamp scratch" + machineOpt(p.Name)
 	}
 	ui.Hint(os.Stdout, "on %s, %s builds the machine; here %s stays as it was", host, ui.Cyan(startCmd), p.Name)
+	if left := src.leftOut(); left != "" {
+		ui.Hint(os.Stdout, "%s left out: set them up on %s again", left, host)
+	}
 	return nil
 }
 
@@ -261,6 +267,7 @@ type forkSrc struct {
 	dir      string // the project directory here, "" scratch
 	groups   []string
 	features []string
+	git      string // gitPending: entries of .git that go along unchecked
 }
 
 func (f *forkSrc) bytes() int64 {
@@ -289,8 +296,13 @@ func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error)
 		return nil, fmt.Errorf("%s: %w (vmchamp setup writes it anew)", sp, err)
 	}
 	f := &forkSrc{s: s, dir: p.Dir, trees: map[string]string{}, stats: map[string]fork.Stats{}}
+	// Mounts and devices are this host's paths and USB ids: on the target
+	// they are mostly not there (a missing mount dir fails start), so they
+	// stay here; the user sets them up there again.
+	sent := *s
+	sent.Mounts, sent.Devices = "", ""
 	f.m = &fork.Manifest{Version: version.String(), Name: p.Name, Scratch: p.Dir == "", Dir: dirRaw, NoDir: noDir,
-		User: p.User, Settings: string(sb)}
+		User: p.User, Settings: string(sent.Format(settingsWhere(p)))}
 	f.m.From, _ = os.Hostname()
 	rp, err := p.RulesFile()
 	if err != nil {
@@ -360,6 +372,19 @@ func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error)
 	return f, nil
 }
 
+// leftOut names what of the settings fork leaves out ("mounts", "usb
+// devices", both, or ""), for the line after it.
+func (f *forkSrc) leftOut() string {
+	var w []string
+	if f.s.Mounts != "" {
+		w = append(w, "mounts")
+	}
+	if f.s.Devices != "" {
+		w = append(w, "usb devices")
+	}
+	return strings.Join(w, " and ")
+}
+
 // show prints what is sent, for the question; to is host:DIR.
 func (f *forkSrc) show(w io.Writer, to string) {
 	fmt.Fprintf(w, "%s to %s\n", ui.Bold(f.m.Name), to)
@@ -381,6 +406,27 @@ func (f *forkSrc) show(w io.Writer, to string) {
 		kv.Add("home", "%s", "none yet")
 	}
 	kv.Add("settings", "%s", f.s.Backend+ui.Aside("network "+f.s.Network))
+	// Mounts and devices are left out (forkSource); the rest the machine
+	// gets of the host there is the target's, not this one's.
+	var mnts, devs []string
+	for _, e := range f.s.MountEntries() {
+		mnts = append(mnts, e.String())
+	}
+	for _, d := range f.s.DeviceSpecs() {
+		devs = append(devs, d.String())
+	}
+	if len(mnts) > 0 {
+		kv.Add("mounts", "%s", strings.Join(mnts, ", ")+ui.Aside("left out: set them up there again"))
+	}
+	if len(devs) > 0 {
+		kv.Add("usb devices", "%s", strings.Join(devs, ", ")+ui.Aside("left out: set them up there again"))
+	}
+	if f.s.SSHAgent {
+		kv.Add("ssh agent", "%s", "forwarded"+ui.Aside("the target's, in the machine there"))
+	}
+	if f.s.Clipboard != settings.ClipboardYes {
+		kv.Add("clipboard", "%s", f.s.Clipboard.String()+ui.Aside("the target's"))
+	}
 	if f.m.Rules != nil {
 		kv.Add("rules", "%s", "yes")
 	}
@@ -400,6 +446,9 @@ func (f *forkSrc) show(w io.Writer, to string) {
 	}
 	if len(skipped) > 0 {
 		ui.Warn(w, "left out (sockets, fifos, devices): %s", strings.Join(skipped, ", "))
+	}
+	if f.git != "" {
+		ui.Warn(w, "%s; they go along, and git there runs them", f.git)
 	}
 }
 
@@ -451,6 +500,9 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 	// The engine socket is the source host's; start records this one's.
 	// The name stays, whatever the directory is called here.
 	s.Engine, s.EngineHost, s.Name = "", "", m.Name
+	// The source's host paths and USB ids are not this host's (the
+	// source leaves them out already).
+	s.Mounts, s.Devices = "", ""
 	pl := &fork.Place{Host: host, Dir: p.Dir, Settings: string(s.Format(settingsWhere(p)))}
 	for _, f := range []struct {
 		dst *string
@@ -461,7 +513,7 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 			return nil, err
 		}
 	}
-	for what, path := range map[string]string{"settings": pl.SettingsFile, "rules": pl.RulesFile, "home": pl.HomeDir} {
+	for what, path := range map[string]string{"settings": pl.SettingsFile, "rules": pl.RulesFile, "custom setup": pl.CustomFile, "home": pl.HomeDir} {
 		if _, err := os.Lstat(path); err == nil {
 			pl.There = append(pl.There, what)
 		}

@@ -2,6 +2,7 @@ package plan
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -120,7 +121,8 @@ func TestFastfetchJSON(t *testing.T) {
 		if logo.Type != "file" || logo.Source != "/x/cup.txt" {
 			t.Errorf("light %v: logo %+v", light, logo)
 		}
-		if len(logo.Color) != 4 || logo.Color["1"] != s[0].sgr() || logo.Color["4"] != s[2].sgr() {
+		if len(logo.Color) != 6 || logo.Color["1"] != s[0].sgr() || logo.Color["4"] != s[2].sgr() ||
+			logo.Color["5"] != s[2].sgr() || logo.Color["6"] != "90" {
 			t.Errorf("light %v: logo colors %v", light, logo.Color)
 		}
 	}
@@ -145,6 +147,12 @@ func TestSetupFastfetch(t *testing.T) {
 		if got := m.read("vmchamp/fastfetch/" + l + ".txt"); got != greetLogoFile(lines) {
 			t.Errorf("%s.txt: %q", l, got)
 		}
+		for u := 1; u <= 7; u++ {
+			f := fmt.Sprintf("%s-%d.txt", l, u)
+			if got := m.read("vmchamp/fastfetch/" + f); got != greetDotsFile(lines, u) {
+				t.Errorf("%s: %q", f, got)
+			}
+		}
 		for f, light := range map[string]bool{l + ".jsonc": false, l + "-light.jsonc": true} {
 			got := m.read("vmchamp/fastfetch/" + f)
 			if want := fastfetchJSON("vmchamp-nobody@my-proj", light, filepath.Join(dir, l+".txt")); got != want {
@@ -152,8 +160,8 @@ func TestSetupFastfetch(t *testing.T) {
 			}
 		}
 	}
-	if es, _ := os.ReadDir(dir); len(es) != 3*len(greetLogos) {
-		t.Errorf("%d files in %s, want %d", len(es), dir, 3*len(greetLogos))
+	if es, _ := os.ReadDir(dir); len(es) != 10*len(greetLogos) {
+		t.Errorf("%d files in %s, want %d", len(es), dir, 10*len(greetLogos))
 	}
 }
 
@@ -260,6 +268,16 @@ func TestFastfetchLogin(t *testing.T) {
 		}
 		os.Remove(f)
 	}
+	// The week's dots: the day's logo file with them, when it is there
+	// (a machine set up before has none: the config's own logo).
+	dots := filepath.Join(ffdir, "cup-5.txt")
+	writeFile(t, dots, "x", 0o644)
+	for _, sh := range shells {
+		if got := run(sh, "-ic", ". "+script, ssh); got != "FETCH -c "+dark+" --file "+dots+"\n" {
+			t.Errorf("%s: with the dots file: %q", sh, got)
+		}
+	}
+	os.Remove(dots)
 	// The logo of the login's day: Christmas Eve's gift, dark and light.
 	gift := filepath.Join(ffdir, "gift.jsonc")
 	writeFile(t, gift, "{}", 0o644)

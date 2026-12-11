@@ -57,12 +57,15 @@ Fields of `--json` worth knowing:
   or `no` on the host). Invisible format characters
   (bidi controls, zero-width spaces) are refused; 3 copies at once,
   then one every 5 s.
-- `vmchamp-notify [--title LABEL] TEXT`: shows TEXT as a notice to the
+- `vmchamp-notify [--title LABEL] [--popup] TEXT`: shows TEXT as a notice to the
   user: on the host's desktop, or in the user's terminal. Plain text,
-  at most 200 characters; the title is always `vmchamp · NAME`, LABEL
+  at most 200 characters; the title is always `vmchamp · NAME (machine)`, LABEL
   after it. 5 at once, then one every 5 s; more are dropped. Always
   exits 0 once handed over (safe in hooks), 1 only for a usage error;
   `--test` prints the way it went and exits 1 if it reached nobody.
+  `--popup` (experimental) shows it in a window of vmchamp's own with
+  an OK button on the host's X display, else as a notice; use it only
+  when the user asks for it.
   `-` as the only word reads the text from stdin (first 4 KiB, what
   comes in 5 s, lines joined; empty: no notice, exit 0), e.g.
   `make 2>&1 | tail -1 | vmchamp-notify -`. The user may have turned notices off
@@ -195,6 +198,8 @@ Common needs (suggest only what the task needs, the narrowest rule):
   check, so this goes by the name's addresses: suggest it only for hosts
   whose addresses are their own)
 - Go modules: `allow name/https @go:@https`; Rust: `@crates`, `@rustup`
+- Nix and devbox (feature nix): `allow name/https @nix:@https` (flake
+  inputs from GitHub: `@github`)
 - docker/podman pulls from Docker Hub: `allow name/https @docker-hub:@https`
   (the features docker and podman suggest it; Docker's own package
   updates: `@docker-ce`)
@@ -215,7 +220,7 @@ In both, tell the user what you need; do not work around it.
 
 ## Software
 
-- Features (docker, podman, build, mise, chrome, vmchamp, the user's
+- Features (docker, podman, build, mise, chrome, nix, vmchamp, the user's
   own) are installed only when the machine is made, from the project's
   settings. You cannot install a feature in the machine. To get one,
   ask the user to run `vmchamp features add NAME` on the host; the next
@@ -239,7 +244,9 @@ In both, tell the user what you need; do not work around it.
   network access to its mirrors, ask for a rule (above). Tools for
   your account alone: mise (if the feature is on), pip/npm/cargo in the home or
   the project. Installs outside the home and `/work` are lost when the
-  machine is replaced: say so if it matters, or suggest the feature.
+  machine is replaced: say so if it matters, or suggest the feature or
+  the project's custom setup (the user's script, `run_layer` in
+  `vmchamp setup`; `vmchamp-info --json`: `custom`, `custom_user`).
 
 ## sudo
 
@@ -261,9 +268,12 @@ root; install into the home, or ask the user.
   add podman` on the host). Kernel keyrings (`keyctl`) are not available in any
   container machine (ENOSYS), nor the kernel crypto socket `AF_ALG`
   (EPERM); /work and the home are nosuid.
-- Docker (feature docker) uses 10.123.0.0/16 for its networks in the
-  machine; if that clashes with a network you need, edit bip and
-  default-address-pools in `/etc/docker/daemon.json` and restart docker.
+- Docker and Podman (features docker, podman) take a /16 of
+  10.123.0.0-10.127.255.255 for their networks in the machine, one free
+  of the host's networks, chosen at each start (Docker's when the machine
+  boots). To pick your own, set bip and default-address-pools in
+  `/etc/docker/daemon.json` (Podman: default_subnet_pools in a
+  containers.conf) and restart docker; vmchamp leaves it then.
   Where the kernel lacks `xt_addrtype` (AlmaLinux 10 vm) Docker uses its
   nftables firewall backend (`nft list ruleset`, not `iptables -L`).
 - Fedora and AlmaLinux: a non-login `bash` gets the prompt and mise

@@ -232,8 +232,7 @@ Ask first. The shared image stays.`,
 	"move": {
 		usage: []string{"move [options] NEWDIR", "move --relink [-m NAME]"},
 		about: `EXPERIMENTAL: move a project directory with its settings, rules, home
-and logs. Stop the machine first; the next start rebuilds it. --relink:
-after a plain mv, take over a project whose directory is gone, here.`,
+and logs. Stop the machine first; the next start rebuilds it.`,
 		examples: []string{
 			"vmchamp move -m ~/old/app ~/src/app",
 			"vmchamp move -m myapp ~/src/myapp",
@@ -343,10 +342,8 @@ settings, homes and ssh files. Show what goes and ask first.`,
 	},
 	"setup": {
 		usage: []string{"setup [-m NAME|DIR] [KEY=VALUE...]"},
-		about: `Ask the project settings again, with the saved ones as defaults. With
-KEY=VALUE, set those keys without asking; network= switches a running
-machine at once, network=internet-until-stop only until it stops (the
-setting stays). The next start applies the rest.`,
+		about: `Ask the project settings again, the saved ones as defaults. KEY=VALUE
+sets keys without asking: network at once, the rest at the next start.`,
 		// extra: the keys (setupkv.go)
 		examples: []string{
 			"vmchamp setup",
@@ -563,10 +560,8 @@ and warnings. Read-only.`,
 			"mounts [-m NAME|DIR | --global]",
 			"mounts COMMAND [options] ...",
 		},
-		about: `List the mounts both ways. Into the machine: the host dirs it sees
-beside /work and its home, live, read-only unless rw, each under
-/vmchamp/host at its host path. From the machine: its dirs open on the
-host with sshfs. --global: every machine's host dirs.`,
+		about: `List the host dirs in the machine (under /vmchamp/host) and the
+machine dirs open on the host.`,
 		cmds:  mountsCommands,
 		descs: subDescs(mountsCommands, mountsSubDescs),
 		opts: [][2]string{
@@ -580,11 +575,8 @@ host with sshfs. --global: every machine's host dirs.`,
 	},
 	"mounts open": {
 		usage: []string{"mounts open [-m NAME|DIR] MACHINE_PATH HOST_DIR"},
-		about: `Mount a dir of the running machine on the host with the host's sshfs,
-over vmchamp's ssh entry. MACHINE_PATH: absolute, or in the machine
-user's home (~/src, src). HOST_DIR: empty or made, outside the project.
-The machine serves the files: its absolute symlinks stay in the mount,
-setuid and devices do nothing. stop and rm close it.`,
+		about: `Mount MACHINE_PATH of the running machine at HOST_DIR on the host
+(sshfs). HOST_DIR must be empty and outside the project.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
@@ -595,8 +587,8 @@ setuid and devices do nothing. stop and rm close it.`,
 	},
 	"mounts close": {
 		usage: []string{"mounts close HOST_DIR"},
-		about: `Unmount a dir mounts open mounted, of any machine; a busy one lazily
-(it goes once nothing uses it). A dir open made goes too.`,
+		about: `Unmount a dir that mounts open mounted, lazily if it is busy.
+Remove the dir if mounts open made it.`,
 		opts: [][2]string{},
 		examples: []string{
 			"vmchamp mounts close ~/mnt/src",
@@ -604,11 +596,8 @@ setuid and devices do nothing. stop and rm close it.`,
 	},
 	"mounts add": {
 		usage: []string{"mounts add [-m NAME|DIR | --global] [--rw [--yes]] DIR..."},
-		about: `Mount host dirs in the project's machine (--global: in every machine),
-read-only: root in the machine cannot write either. --rw lets it write,
-after a warning; so does a dir with keys or tokens (~/.ssh). The next
-start applies it: a vm takes it, a container is replaced (/work and the
-home stay).`,
+		about: `Mount host dirs in the machine, read-only unless --rw. The next start
+applies it; /work and the home stay.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 			{"--global", "every machine (vmchamp's config)"},
@@ -633,9 +622,8 @@ home stay).`,
 	},
 	"fork": {
 		usage: []string{"fork [options] [USER@]HOST:DIR"},
-		about: `EXPERIMENTAL: copy the project to another host over ssh: directory,
-home, settings, rules and the groups and features they use. Ask first; this
-copy stays.`,
+		about: `EXPERIMENTAL: copy the project with its home, settings and rules to
+another host over ssh. Ask first; the project here stays.`,
 		examples: []string{
 			"vmchamp fork -m myapp me@desktop:~/src/myapp",
 			"vmchamp fork --no-dir -m ~/src/app desktop:src/app",

@@ -40,6 +40,13 @@ func NoticeTitle(name, label string) string {
 	return t
 }
 
+// MachineNoticeTitle is the title of a notice the machine asked for
+// (vmchamp-notify): as NoticeTitle, with " (machine)" after the name, so
+// it never looks like one of vmchamp's own (the git warning, a copy).
+func MachineNoticeTitle(name, label string) string {
+	return NoticeTitle(name+" (machine)", label)
+}
+
 // cleanLine is NoticeText without the cut.
 func cleanLine(t string) string {
 	t = strings.ToValidUTF8(t, "�")
@@ -147,7 +154,7 @@ func (s *server) notify(req Request) (string, error) {
 			s.log.requestf("notify request %s: no popup (%s), a notice instead", req.ID, why)
 		}
 	}
-	way, why := s.c.Notice(NoticeTitle(s.c.Name, NoticeLabel(req.Label)), body)
+	way, why := s.c.Notice(MachineNoticeTitle(s.c.Name, NoticeLabel(req.Label)), body)
 	if way == NoticeNone {
 		s.log.requestf("notify request %s: nobody to tell (%s)", req.ID, why)
 	} else {

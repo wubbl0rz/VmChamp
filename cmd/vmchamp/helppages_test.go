@@ -306,7 +306,11 @@ func TestHelpOverview(t *testing.T) {
 			t.Errorf("overview: line of %d: %q", n, l)
 		}
 	}
-	for _, s := range []string{"-m NAME|DIR picks the project", "vmchamp unattended COMMAND prints JSON"} {
+	// -m is each command's own (not ls, self, …): no word of it here.
+	if strings.Contains(out, "-m ") {
+		t.Errorf("overview names -m:\n%s", out)
+	}
+	for _, s := range []string{"vmchamp unattended COMMAND prints JSON"} {
 		if strings.Count(out, s) != 1 {
 			t.Errorf("overview: %q not once", s)
 		}
@@ -430,6 +434,16 @@ func TestPagerCommand(t *testing.T) {
 		t.Setenv("PAGER", pg)
 		if got, less := pagerCommand(); got != pg || less != want {
 			t.Errorf("PAGER=%q: %q, less %v", pg, got, less)
+		}
+	}
+}
+
+// A page's description is at most two lines; the rest goes to guide/
+// (style guide, docs/notes/help-audit-2026-12-08.md 3(b) 2).
+func TestHelpAboutTwoLines(t *testing.T) {
+	for name, p := range pages {
+		if n := strings.Count(strings.TrimSpace(p.about), "\n") + 1; n > 2 {
+			t.Errorf("%s --help: description of %d lines, at most 2:\n%s", name, n, p.about)
 		}
 	}
 }

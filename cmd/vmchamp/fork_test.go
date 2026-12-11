@@ -323,3 +323,114 @@ func TestForkSourceUnreadable(t *testing.T) {
 		t.Errorf("--no-dir: %v", err)
 	}
 }
+
+// The question names the host access the settings give the machine on the
+// target: mounts and USB devices as left out, the ssh agent, the clipboard.
+// Mounts and devices (this host's paths and USB ids) do not go: the target's
+// settings have none, so its start does not fail on a missing dir.
+func TestForkShowNamesHostAccess(t *testing.T) {
+	se, te := newForkEnv(t, "source"), newForkEnv(t, "target")
+	se.use(t)
+	p := sourceProject(t, se)
+	conf, _ := p.SettingsFile()
+	f, err := os.OpenFile(conf, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("mounts = [\"~/data:rw\", \"/srv/shared\"]\ndevices = [\"1050:0407\"]\nssh_agent = true\nclipboard = \"quiet\"\n")
+	f.Close()
+	src, err := forkSource(p, "src/app", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := ui.SetColor(false)
+	defer ui.SetColor(old)
+	var shown bytes.Buffer
+	src.show(&shown, "target:src/app")
+	words := strings.Join(strings.Fields(shown.String()), " ")
+	for _, want := range []string{"mounts ~/data:rw, /srv/shared · left out: set them up there again", "usb devices 1050:0407 · left out: set them up there again",
+		"ssh agent forwarded · the target's", "clipboard quiet · the target's"} {
+		if !strings.Contains(words, want) {
+			t.Errorf("the question lacks %q:\n%s", want, shown.String())
+		}
+	}
+	if l := src.leftOut(); l != "mounts and usb devices" {
+		t.Errorf("leftOut %q", l)
+	}
+	if strings.Contains(src.m.Settings, "mounts") || strings.Contains(src.m.Settings, "devices") || !strings.Contains(src.m.Settings, "ssh_agent = true") {
+		t.Errorf("sent settings:\n%s", src.m.Settings)
+	}
+	if _, _, err := forkRun(t, src, te, nil); err != nil {
+		t.Fatal(err)
+	}
+	tp := project.At(filepath.Join(te.home, "src/app"))
+	tconf, _ := tp.SettingsFile()
+	b, err := os.ReadFile(tconf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "mounts") || strings.Contains(string(b), "devices") || !strings.Contains(string(b), "clipboard = \"quiet\"") {
+		t.Errorf("settings there:\n%s", b)
+	}
+	// The target drops them too, should a source send them.
+	m := *src.m
+	m.Settings = "name = \"app\"\nbackend = \"container\"\nmounts = [\"/srv/shared\"]\ndevices = [\"1050:0407\"]\n"
+	pl, err := forkPlace(&m, te.home, func() ([]engine.Machine, error) { return nil, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(pl.Settings, "mounts") || strings.Contains(pl.Settings, "devices") {
+		t.Errorf("settings the target writes:\n%s", pl.Settings)
+	}
+	se.use(t)
+	if b, _ := os.ReadFile(conf); !strings.Contains(string(b), "/srv/shared") || !strings.Contains(string(b), "1050:0407") {
+		t.Errorf("the source's settings changed:\n%s", b)
+	}
+}
+
+// .git entries host git runs, not checked yet, are named before they go.
+func TestForkShowGitPending(t *testing.T) {
+	se := newForkEnv(t, "source")
+	se.use(t)
+	p := sourceProject(t, se)
+	gitRepo(t, p.Dir)
+	gitSet(t, p.Dir, "core.fsmonitor", "/tmp/x")
+	src, err := forkSource(p, "src/app", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.git = gitPending(t.Context(), p)
+	old := ui.SetColor(false)
+	defer ui.SetColor(old)
+	var shown bytes.Buffer
+	src.show(&shown, "target:src/app")
+	if !strings.Contains(shown.String(), "warning: .git has entries git on this host would run programs from, not checked before: .git/config core.fsmonitor; they go along, and git there runs them") {
+		t.Errorf("no .git warning:\n%s", shown.String())
+	}
+}
+
+// A custom setup left on the target under the project's key is refused like
+// its other files, never taken over.
+func TestForkPlaceSeesLeftoverCustom(t *testing.T) {
+	se, te := newForkEnv(t, "source"), newForkEnv(t, "target")
+	se.use(t)
+	p := sourceProject(t, se)
+	src, err := forkSource(p, "~/src/app", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.use(t)
+	tp := project.At(filepath.Join(te.home, "src/app"))
+	cf, err := tp.CustomFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mkfiles(t, filepath.Dir(cf), map[string]string{filepath.Base(cf): "#!/bin/sh\necho left\n"})
+	pl, err := forkPlace(src.m, te.home, func() ([]engine.Machine, error) { return nil, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(pl.There, "custom setup") {
+		t.Errorf("there: %v", pl.There)
+	}
+}

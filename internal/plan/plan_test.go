@@ -25,8 +25,9 @@ func TestBaseDockerfile(t *testing.T) {
 	df, hash := BaseDockerfile(p, Debian, Host{}, false)
 	for _, want := range []string{
 		"FROM " + Debian.From + "\n",
-		"RUN echo '::vmchamp::step base packages' && echo '::vmchamp::phase apt update' && " + aptGet + " update && echo '::vmchamp::phase install' && " + aptGet + " install -y",
-		"&& echo '::vmchamp::phase clean up' && apt-get clean",
+		// docker-clean would delete the package cache bash completes apt install's package names from.
+		"RUN echo '::vmchamp::step base packages' && echo '::vmchamp::phase apt update' && rm -f /etc/apt/apt.conf.d/docker-clean && " + aptGet + " update && echo '::vmchamp::phase install' && " + aptGet + " install -y",
+		"&& echo '::vmchamp::phase clean up' && apt-get clean && apt-cache gencaches >/dev/null",
 		"install -y --no-install-recommends systemd dbus sudo ",
 		" libatomic1 xauth && echo '::vmchamp::phase clean up'",
 		"RUN echo '::vmchamp::step user champ' && { getent group 1000 >/dev/null || groupadd -g 1000 champ; } && useradd",
@@ -61,6 +62,11 @@ func TestBaseDockerfile(t *testing.T) {
 	}
 	if _, err := imagebuilder.ParseDockerfile(strings.NewReader(df)); err != nil {
 		t.Errorf("does not parse: %v\n%s", err, df)
+	}
+	// The vm step's apt-get clean deletes the package cache too: it is made again.
+	if vm, _ := BaseDockerfile(p, Debian, Host{}, true); !strings.Contains(vm, VMKernel) ||
+		strings.Count(vm, "apt-get clean && apt-cache gencaches >/dev/null") != 2 {
+		t.Errorf("the vm base does not make apt's package cache again after each apt-get clean:\n%s", vm)
 	}
 	// The same for every project of the user, not for another user.
 	other := *p
@@ -210,7 +216,7 @@ func TestMachineHash(t *testing.T) {
 // Pins every base's instructions: a change fails until someone decides
 // whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 18, "f60395629575bf89"
+	const rev, baseGolden = 21, "3175bbce13385c06"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -619,7 +625,7 @@ func TestDistros(t *testing.T) {
 			}
 		}
 		// No Docker: a project that wants it installs it in its script.
-		if pkgs := strings.Split(base, "\n")[1]; strings.Contains(pkgs, "docker") || strings.Contains(pkgs, "moby") {
+		if pkgs := strings.ReplaceAll(strings.Split(base, "\n")[1], aptDockerClean, ""); strings.Contains(pkgs, "docker") || strings.Contains(pkgs, "moby") {
 			t.Errorf("%s: Docker in the base:\n%s", d.Name, base)
 		}
 		install, _, _ := strings.Cut(base, " && printf ")

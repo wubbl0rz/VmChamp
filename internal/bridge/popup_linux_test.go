@@ -3,6 +3,7 @@ package bridge
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -37,14 +38,76 @@ func TestDesktopXDisplay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	environ("HOME=/h\x00DISPLAY=localhost:10.0\x00XAUTHORITY=/h/.Xauthority\x00")
-	if dp, xa, from, _ := d.xDisplay(); dp != "localhost:10.0" || xa != "/h/.Xauthority" || !strings.HasPrefix(from, "ssh login") {
-		t.Errorf("the login's: %q %q %q", dp, xa, from)
+	xa := filepath.Join(d.runUser, strconv.Itoa(d.uid), "xauth")
+	os.MkdirAll(filepath.Dir(xa), 0o700)
+	if err := os.WriteFile(xa, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	environ("HOME=/h\x00DISPLAY=localhost:10.0\x00XAUTHORITY=" + xa + "\x00")
+	if dp, x, from, _ := d.xDisplay(); dp != "localhost:10.0" || x != xa || !strings.HasPrefix(from, "ssh login") {
+		t.Errorf("the login's: %q %q %q", dp, x, from)
 	}
 	// A login without -Y: vmchamp start's.
 	environ("HOME=/h\x00")
 	if dp, _, from, _ := d.xDisplay(); dp != ":0" || from != "vmchamp start" {
 		t.Errorf("login without DISPLAY: %q %q", dp, from)
+	}
+}
+
+// The machine must not pick the display: from a login only one of this
+// host (as ssh -X/-Y sets it), never another host or a socket path; its
+// XAUTHORITY only a regular file of the user's (no link) in the user's
+// home, /run/user/UID or /tmp.
+func TestXDisplayLoginOnlyLocal(t *testing.T) {
+	a := newTestPty(t)
+	home := t.TempDir()
+	d := testDesktop(t, nil, map[string]string{"DISPLAY": ":0", "HOME": home})
+	addProc(t, d.proc, 10, 1, 10, 0, "sshd")
+	addProc(t, d.proc, 31, 10, 31, a.ttyNr(), "bash")
+	environ := func(env string) {
+		if err := os.WriteFile(filepath.Join(d.proc, "31", "environ"), []byte(env), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, bad := range []string{"evil.example:0", "/tmp/x:0", "/home/u/proj/x:0", "unix/evil:0", "10.0.0.1:0", "localhost.evil:0"} {
+		environ("DISPLAY=" + bad + "\x00")
+		if dp, _, from, _ := d.xDisplay(); dp != ":0" || from != "vmchamp start" {
+			t.Errorf("login DISPLAY %q: %q from %q", bad, dp, from)
+		}
+	}
+	for _, good := range []string{":1", ":1.0", "localhost:10.0", "127.0.0.1:10"} {
+		environ("DISPLAY=" + good + "\x00")
+		if dp, _, from, _ := d.xDisplay(); dp != good || !strings.HasPrefix(from, "ssh login") {
+			t.Errorf("login DISPLAY %q: %q from %q", good, dp, from)
+		}
+	}
+
+	file := filepath.Join(home, ".Xauthority")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, "link")
+	os.Symlink(file, link)
+	other := filepath.Join(t.TempDir(), "xauth") // not in home, /run/user or /tmp
+	os.WriteFile(other, nil, 0o600)
+	dirx := filepath.Join(home, "dir")
+	os.Mkdir(dirx, 0o700)
+	for xa, want := range map[string]string{
+		file:  file,
+		link:  "",
+		other: "",
+		dirx:  "",
+		home + "/../" + filepath.Base(home) + "/.Xauthority": "",
+		"/run/user/1000/gdm/Xauthority":                      "",
+		"rel/x":                                              "",
+	} {
+		if xa == other && strings.HasPrefix(other, "/tmp/") {
+			continue // TMPDIR is /tmp: that is allowed
+		}
+		environ("DISPLAY=localhost:10.0\x00XAUTHORITY=" + xa + "\x00")
+		if _, got, _, _ := d.xDisplay(); got != want {
+			t.Errorf("login XAUTHORITY %q: %q, want %q", xa, got, want)
+		}
 	}
 }
 

@@ -54,8 +54,15 @@ func FuzzSet(f *testing.F) {
 			return
 		}
 		for _, x := range before {
-			if _, ok := x.(map[string]any); ok {
+			switch x := x.(type) {
+			case map[string]any, []map[string]any:
 				return // a table: vmchamp's files have none, and refuse one
+			case []any:
+				for _, e := range x {
+					if _, ok := e.(map[string]any); ok {
+						return // an array of tables ([[t]]): the same
+					}
+				}
 			}
 		}
 		out := Set([]byte(b), key, Quote(v))

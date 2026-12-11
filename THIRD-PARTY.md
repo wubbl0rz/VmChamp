@@ -92,16 +92,8 @@ modules' source is public on the Go module proxy
 (`https://proxy.golang.org/<module>/@v/<version>.zip`) at the versions
 below, which `go.sum` pins.
 
-github.com/cyphar/filepath-securejoin is BSD-3-Clause AND MPL-2.0: the
-files of its `pathrs-lite/internal/` packages linked into vmchamp are
-under the MPL-2.0. Their source (MPL-2.0 section 3.2) is the module
-github.com/cyphar/filepath-securejoin v0.7.0:
-https://github.com/cyphar/filepath-securejoin/tree/v0.7.0 and
-https://proxy.golang.org/github.com/cyphar/filepath-securejoin/@v/v0.7.0.zip.
-`COPYING.md` in `THIRD-PARTY-GO.txt` says which file is under which
-licence.
-
-`go run ./tools/licences` makes this table and `THIRD-PARTY-GO.txt`
+`go run ./tools/licences` makes this table (with where the source of
+its MPL-2.0 modules is, MPL-2.0 section 3.2) and `THIRD-PARTY-GO.txt`
 from the release build; its test and `tools/sources.sh --check` fail
 when they are out of date.
 
@@ -185,6 +177,12 @@ when they are out of date.
 | google.golang.org/protobuf | v1.36.12 | BSD-3-Clause |
 | gvisor.dev/gvisor | v0.0.0-20260413194555-9680d69bf798 | Apache-2.0 |
 | k8s.io/klog | v1.0.0 | Apache-2.0 |
+
+github.com/cyphar/filepath-securejoin v0.7.0 is BSD-3-Clause AND MPL-2.0 (its licence files in `THIRD-PARTY-GO.txt` say which file is under which).
+The MPL-2.0 files of this module are in vmchamp's binary. Their
+Source Code Form is the module github.com/cyphar/filepath-securejoin v0.7.0:
+https://proxy.golang.org/github.com/cyphar/filepath-securejoin/@v/v0.7.0.zip
+https://github.com/cyphar/filepath-securejoin/tree/v0.7.0
 
 <!-- end go-modules -->
 

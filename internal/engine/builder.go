@@ -13,18 +13,29 @@ import (
 // and close; containers run there, so no builder VM stands in. Other runs
 // on the same engine wait until close (LockHost).
 func Connect(ctx context.Context, log io.Writer) (cli *docker.Client, desc string, close func(), err error) {
-	if BuildInVM() {
-		return nil, "", nil, errors.New("the container backend runs on the host's engine, not on VMCHAMP_ENGINE=vm")
-	}
-	cli, err = NewClient(ctx)
+	cli, err = Open(ctx)
 	if err != nil {
-		return nil, "", nil, connectError(err, errors.Is(err, ErrNoEngine) && CanQEMU())
+		return nil, "", nil, err
 	}
 	unlock, err := LockHost(ctx, log, cli)
 	if err != nil {
 		return nil, "", nil, err
 	}
 	return cli, cli.Endpoint(), unlock, nil
+}
+
+// Open is Connect without the host engine's lock, for what no build on
+// that engine touches: one project's own images (rm under its machine
+// lock). A start building a base elsewhere does not hold it up.
+func Open(ctx context.Context) (*docker.Client, error) {
+	if BuildInVM() {
+		return nil, errors.New("the container backend runs on the host's engine, not on VMCHAMP_ENGINE=vm")
+	}
+	cli, err := NewClient(ctx)
+	if err != nil {
+		return nil, connectError(err, errors.Is(err, ErrNoEngine) && CanQEMU())
+	}
+	return cli, nil
 }
 
 // connectError is the container backend's error after NewClient failed.

@@ -33,6 +33,7 @@ Examples:
 | log | holds |
 |---|---|
 | `build` | the last image build |
+| `custom` | the custom setup's output: its `run_layer` build and `run_user`'s runs ([setup](setup.md#custom-setup)) |
 | `bridge` | the machine's requests to the host (`vmchamp-open`, `-copy`, `-forward`), network refusals, in filtered also refused DNS names and rule reloads, and clock corrections |
 | `console` | vm: the serial console, with kernel and boot messages and the last words of a crash; container: its output, what `docker logs` shows, no file: systemd's boot status (`[  OK  ] Started …`, failed units) and its early messages |
 | `builder` | the builder vm's console, last boot (shared by all projects) |
@@ -84,4 +85,5 @@ every machine `vmchamp ls` lists, stopped ones too.
   machine: it prints a log unchanged, with no machine names. `--all` and
   `-m` do not go together.
 
-Every other command takes one machine: a second `-m` there is an error.
+`vmchamp rm` also takes `-m` more than once. Every other command takes one
+machine: a second `-m` there is an error.

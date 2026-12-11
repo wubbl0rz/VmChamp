@@ -23,7 +23,7 @@ Where the files go: [self](self.md#where-vmchamp-keeps-its-files).
 | `DOCKER_HOST` | the container engine to use, before the docker context and the default sockets. A container stays on the engine it was made on | `DOCKER_HOST=unix:///run/user/1000/podman/podman.sock` |
 | `DOCKER_CONTEXT`, `DOCKER_CONFIG` | the docker context to use, and where its config is (else `~/.docker`) | `DOCKER_CONTEXT=rootless` |
 | `DOCKER_TLS_VERIFY` | set (not `0`) with `DOCKER_HOST`: refused, an engine over TLS is on another host | |
-| `VISUAL`, `EDITOR` | the editor of `vmchamp self config edit`, `vmchamp features new` and `features edit`; else vi | `EDITOR="code -w"` |
+| `VISUAL`, `EDITOR` | the editor of `vmchamp self config edit`, `vmchamp features new` and `features edit`, and of the custom setup in `vmchamp setup`; else vi | `EDITOR="code -w"` |
 | `PAGER`, `LESS` | the pager of `vmchamp logs` with a log option (else less); `LESS` unset gets `FRX` | `PAGER=most` |
 | `NO_COLOR` | set: no colors, and the terminal is not asked for its background | `NO_COLOR=1` |
 | `TERM` | `dumb`: no colors, no spinner | `TERM=dumb` |
@@ -32,7 +32,8 @@ Where the files go: [self](self.md#where-vmchamp-keeps-its-files).
 | `SHELL` | the shell `vmchamp completion --install` installs for, without a shell given | `SHELL=/bin/zsh` |
 | `ZDOTDIR`, `BASH_COMPLETION_USER_DIR` | where `vmchamp completion --install` puts zsh's and bash's completion | `ZDOTDIR=~/.config/zsh` |
 | `TZ`, `LC_ALL`, `LANG` | the timezone and locale a new machine takes from the host | `TZ=Europe/Berlin` |
-| `WAYLAND_DISPLAY`, `DISPLAY` | which clipboard tool `vmchamp-copy` uses: wl-copy, else xclip or xsel; with one, a notification server D-Bus starts on demand shows notices | |
+| `WAYLAND_DISPLAY`, `DISPLAY` | which clipboard tool `vmchamp-copy` uses: wl-copy, else xclip or xsel; with one, a notification server D-Bus starts on demand shows notices. `DISPLAY` (with `XAUTHORITY`) is also the X display of `vmchamp-notify --popup`: that of your last ssh login (`ssh -Y`), else that of `vmchamp start` | |
+| `XCURSOR_THEME`, `XCURSOR_SIZE`, `XCURSOR_PATH` | the mouse pointer in the window of `vmchamp-notify --popup` | |
 | `DBUS_SESSION_BUS_ADDRESS` | of `vmchamp start`: the session bus whose notification server shows the notices (`vmchamp-notify`, copies); without it `$XDG_RUNTIME_DIR/bus`, else `/run/user/UID/bus` | |
 | `TMPDIR` | temporary files | `TMPDIR=/var/tmp` |
 
@@ -47,7 +48,7 @@ these too (but `VMCHAMP_FEATURE`), and `VMCHAMP_STAGE` (`layer` or `user`),
 see [setup](setup.md#custom-setup).
 
 The shell that `vmchamp start` opens in a machine gets `VMCHAMP_THEME`
-(`dark` or `light`, the host's): the prompt's and `vmchamp-info`'s colors.
+(`dark` or `light`, the host's): the prompt's, the login greeting's and `vmchamp-info`'s colors.
 The machine remembers it for a later plain `ssh NAME.vmchamp`.
 
 ## For development

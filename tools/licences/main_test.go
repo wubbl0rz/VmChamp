@@ -71,3 +71,26 @@ func TestClassify(t *testing.T) {
 		}
 	}
 }
+
+// THIRD-PARTY.md says where the source of an MPL-2.0 module is (MPL-2.0
+// section 3.2), at the version linked, inside the generated part.
+func TestTableMPLSource(t *testing.T) {
+	md := Table([]Module{
+		{Path: "github.com/a/b", Version: "v1.0.0", Licence: "MIT"},
+		{Path: "github.com/c/Sj", Version: "v0.8.1", Licence: "BSD-3-Clause AND MPL-2.0"},
+	})
+	for _, want := range []string{
+		"https://proxy.golang.org/github.com/c/!sj/@v/v0.8.1.zip\n",
+		"https://github.com/c/Sj/tree/v0.8.1\n",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("Table lacks %q:\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "github.com/a/b/@v") {
+		t.Errorf("Table has a source note for an MIT module:\n%s", md)
+	}
+	if !strings.HasSuffix(md, End) {
+		t.Errorf("Table does not end with the end marker")
+	}
+}

@@ -33,7 +33,7 @@ var docs = []doc{
 	{"setup", "ask the project settings again"},
 	{"features", "list features; make, edit, remove and test your own"},
 	{"filter", "show or change the network rules of mode filtered"},
-	{"mounts", "host dirs in the machine, machine dirs on the host (sshfs)"},
+	{"mounts", "share host dirs with the machine, machine dirs with the host"},
 	{"skill", "print the skill that teaches AI agents to use vmchamp"},
 	{"completion", "install or print shell completion (bash, zsh or fish)"},
 }
@@ -94,9 +94,6 @@ func overview(w io.Writer) {
 	column("Commands:", cmds)
 	column("Options:", [][2]string{{"-h, --help", "show this help"}, {"--version", "print vmchamp's version"}})
 	fmt.Fprint(w, `
--m NAME|DIR picks the project: its machine's name or its directory.
-Without it, the project of the current directory.
-
 vmchamp unattended COMMAND prints JSON for scripts and agents and
 never asks.
 `)

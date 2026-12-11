@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/check"
@@ -308,6 +309,14 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 		fmt.Println("nothing removed")
 		return nil
 	}
+	// p's machine lock (after the question, which may wait long), not the
+	// engine's: a start building on the engine does not hold rm up.
+	unlock, err := lockMachine(ctx, task, p)
+	if err != nil {
+		return err
+	}
+	unlock = sync.OnceFunc(unlock)
+	defer unlock()
 	var pulled string
 	var notes []string
 	if cloned(p) {
@@ -341,19 +350,25 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 			return err
 		}
 	}
+	if m != nil && engine.CapsOf(m.Backend).Artifact != engine.ArtifactDisk {
+		removeCustomImages(ctx, task, p)
+	}
+	// The machine is gone; its lock file goes with the cache files.
+	unlock()
 	removeCacheFiles(task, p)
 	if ownsSSHConfig(p, m, taken != nil) {
 		if err := removeSSHConfig(home, p.Name); err != nil {
 			return err
 		}
 	}
+	var old *settings.Settings // for its devices' udev rule
+	if path, err := p.SettingsFile(); err == nil {
+		old, _ = settings.Load(path)
+	}
 	if gone, err := removeSettings(p); err != nil {
 		return err
 	} else if gone {
 		removed = append(removed, "settings")
-	}
-	if m != nil && engine.CapsOf(m.Backend).Artifact != engine.ArtifactDisk {
-		removeCustomImages(ctx, task, p)
 	}
 	var pruned []string
 	// A vm's custom layer goes here: its owner (CustomFile) is gone.
@@ -379,6 +394,7 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	for _, note := range notes {
 		ui.Warn(os.Stdout, "%s", note)
 	}
+	rmDevices(ctx, old)
 	return nil
 }
 
@@ -621,7 +637,7 @@ func removeHome(ctx context.Context, dir string) error {
 // network rules, blocked record, custom setup and its log. It reports
 // whether settings existed.
 func removeSettings(p *project.Project) (bool, error) {
-	files := []func() (string, error){p.SettingsFile, p.RulesFile, p.BlockedFile, p.GitSeenFile,
+	files := []func() (string, error){p.SettingsFile, p.RulesFile, p.BlockedFile, p.GitSeenFile, p.MountsFile,
 		p.CustomFile, p.CustomLogFile, p.CustomStateFile}
 	removed := false
 	for i, file := range files {

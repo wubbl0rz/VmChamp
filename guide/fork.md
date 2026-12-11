@@ -10,9 +10,8 @@ Copy the project to another host over ssh.
 ```text
 Usage: vmchamp fork [options] [USER@]HOST:DIR
 
-EXPERIMENTAL: copy the project to another host over ssh: directory,
-home, settings, rules and the groups and features they use. Ask first; this
-copy stays.
+EXPERIMENTAL: copy the project with its home, settings and rules to
+another host over ssh. Ask first; the project here stays.
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -29,9 +28,16 @@ Examples:
 ### What goes
 
 The project directory, its home on the host (whole, including ssh keys, tokens
-and shell history), settings, network rules, and the global groups and own
+and shell history), settings, custom setup, network rules, and the global
+groups and own
 features they use. Not the machine (`vmchamp start` on the target builds a new
 one), the blocked record or logs.
+
+Mounts and USB devices (settings `mounts` and `devices`) stay here: they are
+this host's paths and devices. Set them up on the target again
+(`vmchamp mounts add`, `vmchamp setup devices=...`). Global mounts and open
+sshfs mounts (`vmchamp mounts open`) do not go either. The ssh agent and
+clipboard settings go and use the target's.
 
 The target directory is written as scp takes it: `~/src/app` and `src/app` are
 in the ssh user's home. It must not exist. With `--no-dir` it must exist

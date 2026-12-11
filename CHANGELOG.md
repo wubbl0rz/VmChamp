@@ -8,11 +8,15 @@ section after the version it tags).
 
 ### New
 
+- The login greeting shows the week under its logo: a dot per day, the
+  days so far filled (Monday one, Sunday all seven).
+
 - **`vmchamp mounts open` and `close`**: a directory of a running machine
   on the host with the host's sshfs (`vmchamp mounts open ~/src
   ~/mnt/src`), over vmchamp's own ssh entry. The machine serves the
-  files, so it is mounted with `transform_symlinks`, `nosuid`, `nodev`, `noexec`
-  and `idmap=user`. `vmchamp mounts` lists both ways ("into the machine",
+  files, so it is mounted with `transform_symlinks` and `contain_symlinks`
+  (a warning where the host's sshfs lacks it), `nosuid`, `nodev`,
+  `noexec` and `idmap=user`. `vmchamp mounts` lists both ways ("into the machine",
   "from the machine"), `status` shows the open ones, `stop` and `rm`
   close them first (a busy one lazily).
 - **A logo of the day** in a machine's login greeting: one per weekday
@@ -38,7 +42,8 @@ section after the version it tags).
   `nix profile`, `nix shell` or `devbox global add jq@1.7.1` is still
   there when the machine is made anew. Nix is pinned (2.36.0, sha256
   checked); packages come from cache.nixos.org with its signatures
-  required; devbox is nixpkgs' build, without telemetry. Network mode
+  required; devbox is nixpkgs' build, without telemetry, from a pinned
+  nixpkgs release (sha256 checked). Network mode
   filtered: the group `@nix`. See the guide's features page.
 - **Custom setup per project**: `vmchamp setup` has a row `custom setup`
   that opens a script of yours in the editor
@@ -49,7 +54,8 @@ section after the version it tags).
   after a change, with `/work` and the home. vmchamp checks the file when
   the editor closes and keeps the old one if it does not pass. `vmchamp
   status` and `vmchamp-info` show it, `vmchamp logs --custom` its output;
-  `rm`, `move` and `fork` take it along. See the guide's setup page.
+  `rm`, `move` and `fork` take it along. The whole file is readable in
+  the machine: no secrets in it. See the guide's setup page.
 - **Feature scripts get `VMCHAMP_FAMILY`, `VMCHAMP_PKG` and
   `VMCHAMP_KIND`** (debian ubuntu fedora rhel arch; apt dnf pacman; vm
   container) besides `VMCHAMP_USER`, `ID` and `VERSION_ID`. Features'
@@ -119,7 +125,8 @@ section after the version it tags).
   the hook snippets). It goes to your desktop's notification server
   (D-Bus), else as OSC 777 to the terminal of your ssh login to the host
   that you used last (past tmux or herdr on the host), else to your ssh
-  login terminal in the machine. The title is always `vmchamp · NAME`;
+  login terminal in the machine. The title is always `vmchamp · NAME
+  (machine)`, so it never looks like vmchamp's own notices;
   the text is plain, at most 200 characters; 5 at once, then one every
   5 s. It always exits 0 once handed over (safe in hooks); `--test`
   prints the way it went. `vmchamp-notify -` reads the text from stdin
@@ -145,6 +152,22 @@ section after the version it tags).
 
 ### Changed
 
+- `vmchamp --help` no longer explains `-m`: it is no global option
+  (`vmchamp -m x status` is an error), and each command that takes it
+  lists it in its own help.
+
+- The Christmas tree in the greeting (Advent) has a star and baubles.
+
+- `vmchamp fork` leaves the settings `mounts` and `devices` out: they are
+  this host's paths and USB devices, and a mount dir missing on the
+  target made start fail there. The question and the line after the fork
+  say so; set them up on the target again.
+- `--help` of setup, mounts (and add, open, close), move and fork is back to
+  two lines of description; the details are in guide/. The guide and both
+  skills follow today's changes: the custom setup (logs `--custom`, rm,
+  move and fork take it along), the feature nix, `vmchamp-notify --popup`,
+  `-m` for scratch machines, the config key `mounts`, what setup applies at
+  once and what start asks.
 - **An emptied file says it got the default back**: when you empty the
   custom setup (`vmchamp setup`), the config (`vmchamp self config edit`)
   or one of your features (`vmchamp features edit`) in the editor, the
@@ -278,6 +301,47 @@ section after the version it tags).
 
 ### Fixed
 
+- **Docker's and Podman's networks in a machine no longer hide the
+  host's**: the features docker and podman get a pool of
+  10.123.0.0/16 … 10.127.0.0/16 free of the host's networks (a vmchamp
+  machine with Docker as the host: nested, the feature vmchamp), chosen
+  at each start and kept while free. Docker moves when the machine
+  boots (it restarts for it; on a running machine a warning says so),
+  Podman at any start. A pool of your own (daemon.json,
+  containers.conf) stays. Only when all five are taken a one-line
+  warning remains.
+
+- **`vmchamp rm` of a container machine no longer waits for another
+  start's base build** on the same engine (minutes on a cold cache): it
+  removes the project's custom layer images without the engine's lock.
+  It takes the machine's own lock instead, so it waits only for a start
+  or stop of that same machine.
+
+- **Rootless podman in a container machine no longer fails now and then
+  with "controller pids is not available"**: the podman feature turns on
+  linger for the user, so their systemd starts at boot and stays (also
+  podman.socket, and containers that outlive a login), and every start
+  checks that it passes the pids controller on to podman's containers,
+  restarting it once if not.
+
+- **`vmchamp mounts open` errors say only why**: sshfs's warning about
+  transform_symlinks, printed at every mount, no longer comes first.
+
+- Security: an extra mount (`vmchamp mounts add`) can no longer be
+  re-pointed by a machine that writes a dir on its way: its real path is
+  recorded when it is added (or at its first start), and start refuses it
+  when a symlink now leads elsewhere (`vmchamp mounts rm DIR`, then `mounts
+  add DIR` takes the new place). `mounts add` warns and asks when a
+  machine writes on the way (its project dir, a rw mount, the machines'
+  homes).
+- Security: `vmchamp mounts add` also warns of `~/.aws`, `~/.azure`,
+  `~/.kube`, `~/.docker`, `~/.password-store`, `~/.mozilla`,
+  `~/.local/share/keyrings`, `~/.config/gh` and `~/.config/gcloud`.
+- Security: `vmchamp mounts open` keeps the machine's symlinks from naming
+  host files with sshfs's `contain_symlinks` (a warning where sshfs lacks
+  it), passes sshfs an absolute machine path, refuses a host dir in the
+  machine's home on the host or in its mounts (a loop), and warns that git
+  there runs the machine's repo config.
 - **`vmchamp setup` and the network modes until stop**: the form no
   longer offers `internet (until stop)` or `all (until stop)` for a
   machine in network `closed`, which cannot switch; setup's line-by-line
@@ -285,6 +349,10 @@ section after the version it tags).
   while the machine runs. The guide says which are offered: only those
   that change something, so no `internet (until stop)` while the setting
   is `internet`.
+- **`apt install <Tab>` completes package names** on Debian and Ubuntu
+  machines: the base keeps apt's package cache, which the Debian and
+  Ubuntu images turned off (their `docker-clean` apt config is gone).
+  About 90 MB more per base.
 - **A vm's failed feature install no longer prints the whole install
   script**: the error says how it exited, with the last lines of output.
 - **A second `-m`** to a command that takes one machine is an error
@@ -293,6 +361,26 @@ section after the version it tags).
 - A new git hook or config a running machine writes is no longer taken
   as told when the bridge's notice did not reach you (over the rate
   limit): the next start or stop warns of it.
+- Security: a git warning written only to your ssh login terminal (OSC
+  777, which many terminals drop without a word) no longer counts as
+  told: start and stop still print it.
+- Security: a container machine can no longer pose as your ssh login on
+  the host: notices and popups take the terminal and X display only of a
+  login in the host's own namespaces, a display from a login only on this
+  host (`:N`, `localhost:N`), and its Xauthority file only if it is a
+  plain file of yours.
+- Security: the `.git` check warns of more config that makes git on the
+  host run a program or go elsewhere: `interactive.diffFilter`, diff and
+  merge tools, `submodule.*.update = !…`, trailer, sendemail, browser,
+  man, guitool and tar commands, `http.proxy`, and the remotes' URLs.
+  It reads `.git/config` itself (no link, no fifo, at most 1 MiB) and
+  gives it to git, which can no longer hang on it.
+- Security: `clone` and `pull` refuse a repo whose config has a remote
+  named like the machine's URL (`[remote "NAME.vmchamp:/work"]`), with
+  which git would fetch from and push to another host.
+- Security: names and values in the `.git` warning (and other lines
+  vmchamp cleans) lose bidi and other invisible format characters, so
+  `pre-commit` plus U+202E no longer shows as `pre-commit.sample`.
 - A popup in the filter view (the save question) no longer lies with its edge on a line of the view's frame:
   it stays centred and gets an empty line or two above its keys.
 - Tab on a path (`vmchamp setup ~/…`, `move NAME ~/…`, `mounts add ~/…`)
@@ -303,12 +391,41 @@ section after the version it tags).
   vmchamp-copy, -open, -forward and its port forwards until the next
   `vmchamp start`, and a container stayed off). It runs `start --detach
   --no` now: a reboot never rebuilds nor replaces the machine.
+- Security: tools/release.sh refuses a branch, remote, folder, ssh name
+  or `DOCKER_HOST` with characters a shell reads, and quotes them in the
+  commands it prints for your machine: a branch named `x$(cmd)` could
+  have run `cmd` where your release keys are.
 - Security: the host's git (`clone`, `pull`) no longer runs a program a
   machine planted in a project's repo while it was mounted: `status` no
   longer looks into submodules (whose own config could set a clean
   filter), `push` signs no push certificate (`push.gpgSign` with
   `gpg.program` in the repo's config) and neither `push` nor `fetch` goes
   into submodules.
+- Security: `vmchamp setup network=closed` (or any mode that applies only
+  at the next start) on a machine in `all` or `internet` until stop ends
+  that switch at once: the machine goes back to its own mode until it
+  stops. Before, the wider mode stayed in force, while the output named
+  the machine's own mode and status pointed to this very command.
+- Security: a container machine on rootful Docker or Podman can no
+  longer keep a USB device node by a hard link (elsewhere in `/dev` or in
+  a subdir of `/dev/bus/usb`) and so reach a device that later gets that
+  bus address: each device sync removes every USB node in the machine's
+  `/dev` but the picked devices' own.
+- Security: on rootless Podman, `vmchamp start` asks for a new machine
+  once a device the machine got is unpicked or gone, instead of binding
+  that node again (by then maybe another device's).
+- Security: a container machine can no longer stall the device sync for
+  good (by stopping its helper): it gives up after 30 seconds, and
+  `vmchamp status` says the devices were not passed.
+- `vmchamp rm` of a project that picked USB devices prints the commands
+  that take back their udev rule, and the next `vmchamp setup` of any
+  project asks to take back rule entries no project picks any more.
+  The question to give a device now says it becomes yours on the host,
+  and that without a serial number the rule matches every device of
+  that model.
+- The udev rule file keeps every user's entries when a hand edit left a
+  vmchamp mark without its rule line: the mark is dropped, no other line
+  is taken for its rule.
 - A suggested network rule (`vmchamp filter add`, `filter blocked`) is
   never a pattern (`*`, `*.com`) made from a name the machine sent.
 - The ssh entry refuses a ProxyCommand with a control character (a
@@ -317,9 +434,35 @@ section after the version it tags).
 - `vmchamp fork` prints the target's notes, errors and directory without
   terminal escapes or control characters (C1 ones too, in every error
   line), and either end refuses an endless first line from the other.
+- Security: the receiving end of `vmchamp fork` writes no more than the
+  room it checked for (a tree that grew since the question is refused
+  before it fills the disk) and refuses sparse file entries, which never
+  come from fork.
+- Security: the `vmchamp fork` question names the host access the machine
+  gets on the target: its mounts, USB devices, ssh agent forwarding and a
+  clipboard setting other than the default, and warns of `.git` entries
+  host git would run that were not checked yet.
+- Security: `vmchamp fork` refuses a target that has a custom setup left
+  under the project's key, like its other leftover files, instead of
+  taking it over.
+- `vmchamp fork` no longer hangs on a file that turns into a fifo while it
+  packs; it is left out like the other fifos.
 
 ### Internal
 
+- tools/upkeep.sh counts days in UTC: shortly after midnight east of UTC a
+  release was a day older than it is (its tests failed in that hour).
+- e2e: a mount through a symlink re-pointed after it was added is refused
+  at start (audit MNT-1); new TestFeatureNix (vm and docker, full mode):
+  the nix layer with the pinned nixpkgs, `nix shell nixpkgs#hello`
+  (audit CUS-2). The nightly's wording checks follow behaviour instead:
+  the rebuild question by its `[y/N]`, a changed run_layer by unattended
+  status, apt completion with ripgrep-all beside ripgrep.
+- Tests keep `--help` descriptions at two lines and the skills' feature
+  lists equal to the built-in features; removed commands (`vmchamp
+  network`, `--for`, vmchamp-secret) may not come back in a skill.
+- tools/licences writes the MPL-2.0 source note in THIRD-PARTY.md too (it
+  was hand-written and would go stale on a filepath-securejoin update).
 - Release notes for users in RELEASE-NOTES.md (all versions, newest
   first); tools/release.sh takes its "## Unreleased" as the release's
   text on GitHub, with a link to CHANGELOG.md.
@@ -390,10 +533,11 @@ section after the version it tags).
   ssh through `VMCHAMP_RELEASE_VIA`), waits for `SHA256SUMS.minisig2` and
   checks it with vmchamp's own code (`tools/minisig`, internal/upgrade);
   a bad one is moved aside. The apt and dnf repos (`tools/repo.sh
-  --fetch`, then `--sign`) are signed in a container without network
-  whose tmpfs alone gets the repo key, removed on every exit. Tests sign
-  with Go (`internal/minisign`). New flags: `--sig-wait`, `--no-repo`,
-  `--test`; gone: `--install-tools`, `--key-wait`, `--sources-only`.
+  --fetch`, then `--sign`) are built in a container without network,
+  removed on every exit; the repo key signs them on your own machine
+  too (below). Tests sign with Go (`internal/minisign`). New flags:
+  `--sig-wait`, `--no-repo`, `--test`; gone: `--install-tools`,
+  `--key-wait`, `--sources-only`.
   Two builds of one tag give the same SHA256SUMS. QEMU's configure runs
   without network (`--disable-download`; wheel and pip from Alpine, so
   nothing comes from PyPI any more); a built bundle that differs from the
@@ -407,10 +551,26 @@ section after the version it tags).
   vouches for every file: the packages against their releases'
   SHA256SUMS (the release key, vmchamp's own `minisig`), the signed rpms
   by the repo key and byte for byte the release's apart from the
-  signature header, InRelease, Release.gpg and repomd.xml.asc by the
-  committed repo key and the metadata through them, `vmchamp.asc` the
+  signature header, InRelease and repomd.xml.asc by the committed repo
+  key and the metadata through them, `vmchamp.asc` the
   committed key; links, devices, unsafe names and any file without a rule fail it. The
   workflow's actions are pinned by commit, its token reads only.
+- **The repo key signs on your own machine** (audit REL-1): no key,
+  password or other secret is on the workvm any more, not even in a
+  container. `tools/repo.sh --sign` (in the signing container: no
+  network, no terminal needed) prints two command lines for your
+  machine, like minisign's (scp from and to the workvm through
+  `VMCHAMP_RELEASE_VIA`, gpg in `~/.vmchamp-repo-gnupg`; for the project
+  folder too when the host shares it, for minisign as well): first the
+  rpm headers (rpmsign takes their signatures through repo.sh as its
+  gpg), then InRelease and repomd.xml.asc, which depend on the signed
+  rpms. It waits for each round (`--sig-wait`), checks every signature
+  with `tools/repo-key.pub.asc` alone (gpgv: that key, SHA-256 or
+  stronger, InRelease's text exactly Release), moves a bad one aside and
+  waits on. apt gets only InRelease (no Release.gpg). The repos no
+  longer need a terminal (no `--no-repo` for that); your machine needs
+  only gpg and ssh/scp. A test fails if the secret key is used on the
+  workvm's side.
 - `tools/upkeep.sh --only release` (also in a full run) watches the
   release Dockerfile's pins: Go, nfpm, the Debian and Arch images, the
   `# syntax=` line; a newer one is NEW once 7 days old.

@@ -119,6 +119,8 @@ func TestCheckConfig(t *testing.T) {
 		{"include.path", "/elsewhere"},
 		{"core.worktree", "/"},
 		{"url.ext::sh.insteadOf", "vm:"},
+		{"remote.p-vm:/work.url", "evil.example:/x"},
+		{"remote.p-vm:/work.vcs", "x"},
 	} {
 		git(t, dir, "config", kv[0], kv[1])
 		err := CheckConfig(ctx, dir)

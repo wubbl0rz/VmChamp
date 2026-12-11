@@ -25,7 +25,7 @@ var greetLogos = map[string][]string{
 	"cup":       ui.Cup,
 	"cat":       {"       zZ", " /\\_/\\", "( -.- )", " > ^ <"},
 	"catbox":    {" /\\_/\\", "( o.o )", "┌┴───┴┐", "└─────┘"},
-	"tree":      {"  ▲", " ╱*╲", "╱ * ╲", "‾‾┃‾‾"},
+	"tree":      {"   ★", "  ╱•╲", " ╱• •╲", "╱•_┃_•╲"},
 	"cake":      {" ╷ ╷ ╷", "┌┴─┴─┴┐", "│~~~~~│", "└─────┘"},
 	"gift":      {" ╲ ╱", "┌─┼─┐", "│ │ │", "└─┴─┘"},
 	"fireworks": {"✦  ╲ │ ╱", "   ─ ✦ ─", "   ╱ │ ╲  ✦", "✦"},
@@ -63,10 +63,23 @@ func greetLogo(t time.Time) string {
 	return greetWeekdays[(int(t.Weekday())+6)%7]
 }
 
-// greetLogoPick is sh (POSIX) that sets v to the logo of the day: date's
-// fields read into __vmchamp_[uwmd] (weekday 1-7 and 0-6, month, day),
-// then greetLogo's choice.
-func greetLogoPick(v string) string {
+// greetDotsFile is logo l's file for weekday u (1 Monday … 7 Sunday):
+// greetLogoFile, then the week's dots centred under it, u filled ($5,
+// gold) and the rest open ($6, dim).
+func greetDotsFile(l []string, u int) string {
+	w := 0
+	for _, line := range l {
+		w = max(w, len([]rune(line)))
+	}
+	pad := strings.Repeat(" ", max(0, (w-7+1)/2))
+	return greetLogoFile(l) + "$5" + pad + strings.Repeat("●", u) + "$6" + strings.Repeat("○", 7-u) + "\n"
+}
+
+// greetLogoPick is sh (POSIX) that sets v to the logo of the day and day
+// to the weekday (1 Monday … 7 Sunday): date's fields read into
+// __vmchamp_[uwmd] (weekday 1-7 and 0-6, month, day), then greetLogo's
+// choice.
+func greetLogoPick(v, day string) string {
 	days := map[string][]string{}
 	for d, l := range greetDays {
 		days[l] = append(days[l], d)
@@ -101,5 +114,6 @@ case $__vmchamp_m$__vmchamp_d in
       case $__vmchamp_u in ` + strings.Join(week, " ") + ` esac
     fi ;;
 esac
+` + day + `=$__vmchamp_u
 unset __vmchamp_x __vmchamp_u __vmchamp_w __vmchamp_m __vmchamp_d __vmchamp_k`
 }

@@ -78,7 +78,7 @@ func TestMachineContent(t *testing.T) {
 		}
 	}
 	// Removed commands must not come back.
-	for _, w := range []string{"vmchamp-install", "edit --rules"} {
+	for _, w := range []string{"vmchamp-install", "edit --rules", "vmchamp network ", "--for ", "vmchamp-secret", "`m` switches"} {
 		if strings.Contains(Machine, w) || strings.Contains(Host, w) {
 			t.Errorf("a skill still names %q", w)
 		}

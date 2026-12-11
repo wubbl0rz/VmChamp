@@ -223,6 +223,27 @@ func checkVim(t testing.TB, m *machine) {
 	}
 }
 
+// aptCmd prints, as the user, what bash completes apt install rip to
+// (only from apt's package cache) and ripgrep's candidate (from apt's
+// lists); "no apt" where there is none.
+const aptCmd = `command -v apt-cache >/dev/null || { echo no apt; exit 0; }; ` +
+	`apt-cache --no-generate pkgnames ripgre 2>&1; apt-cache policy ripgrep 2>&1 | sed -n 's/^ *Candidate: *//p'`
+
+// checkApt: a fresh Debian or Ubuntu machine completes package names and
+// can install at once, without apt update first.
+func checkApt(t testing.TB, m *machine) {
+	t.Helper()
+	got := strings.Fields(m.sh(t, aptCmd))
+	if strings.Join(got, " ") == "no apt" {
+		return
+	}
+	// The names (newer releases also have ripgrep-all), then the candidate
+	// version (a Debian version starts with a digit, its epoch too).
+	if len(got) < 2 || !slices.Contains(got[:len(got)-1], "ripgrep") || !strings.ContainsAny(got[len(got)-1][:1], "0123456789") {
+		t.Errorf("%s: apt's package cache (completion) and lists: %q, want ripgrep among the names and a candidate version", m.name, got)
+	}
+}
+
 // checkUser: ssh logs in as project.DefaultUser in its /home, with the
 // host user's uid, which owns /work.
 func checkUser(t testing.TB, m *machine) {

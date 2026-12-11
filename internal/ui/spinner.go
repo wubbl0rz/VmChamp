@@ -287,12 +287,17 @@ func Plain(s string) string {
 }
 
 // Clean makes s safe for one line of the terminal: no escape sequences, a
-// space for each tab or other control character, no space around it.
+// space for each tab or other control character, no format characters
+// (bidi controls such as U+202E would show a name reversed, zero width
+// ones hide), but the joiner of emoji; no space around it.
 func Clean(s string) string {
 	s = escape.ReplaceAllString(s, "")
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		switch {
+		case unicode.IsControl(r):
 			return ' '
+		case unicode.Is(unicode.Cf, r) && r != 0x200d:
+			return -1
 		}
 		return r
 	}, s)

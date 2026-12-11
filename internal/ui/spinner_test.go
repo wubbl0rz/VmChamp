@@ -33,6 +33,12 @@ func TestClean(t *testing.T) {
 		"a\tb":                        "a b",
 		"\x1b[1;32mgreen\x1b[0m text": "green text",
 		"bell\a":                      "bell",
+		// Format characters: bidi controls, zero width, a BOM go; the
+		// emoji joiner stays.
+		"pre-commit\u202eelpmas.":            "pre-commitelpmas.",
+		"a\u2066b\u2069c\u200e\u200f\u061cd": "abcd",
+		"x\u200b\ufeffy":                     "xy",
+		"\U0001f469\u200d\U0001f4bb":         "\U0001f469\u200d\U0001f4bb",
 	} {
 		if got := Clean(in); got != want {
 			t.Errorf("Clean(%q) = %q, want %q", in, got, want)

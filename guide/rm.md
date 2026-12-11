@@ -26,8 +26,9 @@ Examples:
 
 ### What goes
 
-The machine, its settings and network rules, its home on the host, its logs and
-its ssh entry. The base image stays: other projects share it. With several
+The machine, its settings, custom setup and network rules, its home on the
+host, its logs and its ssh entry. Directories opened with `vmchamp mounts
+open` are closed first. The base image stays: other projects share it. With several
 names, rm first checks them all; if one is unknown, it removes nothing.
 
 ### When it asks
