@@ -231,11 +231,18 @@ func KV(w io.Writer, key, f string, a ...any) {
 }
 
 func kvLine(w io.Writer, key string, width int, v string) {
-	if color {
-		// On a terminal a long value goes on under itself, not at the
-		// line's start under the keys.
-		v = strings.Join(wrapVisible(v, termWidth()-1-4-width-2), "\n"+strings.Repeat(" ", 4+width+2))
+	// A value of several lines (one per device) and, on a terminal, a
+	// long one go on under the value, not at the line's start under the
+	// keys.
+	var lines []string
+	for _, l := range strings.Split(v, "\n") {
+		if color {
+			lines = append(lines, wrapVisible(l, termWidth()-1-4-width-2)...)
+		} else {
+			lines = append(lines, l)
+		}
 	}
+	v = strings.Join(lines, "\n"+strings.Repeat(" ", 4+width+2))
 	fmt.Fprintf(w, "    %s  %s\n", paint(dim, fmt.Sprintf("%-*s", width, key)), v)
 }
 

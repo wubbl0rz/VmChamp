@@ -120,6 +120,16 @@ func TestWrapOnTerminal(t *testing.T) {
 	if got, want := plain(Wrap("vmchamp  1.0  all fine"+Aside("docker 29 · kvm · 3 machines, 2 running"), 2)), "vmchamp  1.0  all fine · docker 29\n  · kvm · 3 machines, 2 running"; got != want {
 		t.Errorf("Wrap:\n%s\nwant\n%s", got, want)
 	}
+	// A value of several lines goes on under the value, piped too.
+	termWidth = func() int { return 80 }
+	for _, c := range []bool{true, false} {
+		color = c
+		b.Reset()
+		KV(&b, "devices", "ANT Stick · attached\nLedger Nano · not attached")
+		if got, want := plain(b.String()), "    devices     ANT Stick · attached\n                Ledger Nano · not attached\n"; got != want {
+			t.Errorf("color %v:\n%s\nwant\n%s", c, got, want)
+		}
+	}
 	color = false
 	b.Reset()
 	KV(&b, "theme", "auto · default · the colors of the network modes, long enough")

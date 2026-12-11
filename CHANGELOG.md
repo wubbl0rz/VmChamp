@@ -309,6 +309,9 @@ section after the version it tags).
   and L layout were cut off at 80 columns); a row too long for its box
   ends in "…"; a window too small for the boxes says so instead of
   breaking them.
+- `vmchamp status` lists the USB devices one per line, the state after
+  a " · " (it was one long line, "ANT Stick (attached) · Ledger Nano
+  (not attached: … (…))").
 - The filter view's header shows the network mode in force: after
   `vmchamp setup network=all-until-stop` it said the setting's mode,
   now "all (until stop, then internet)", as `vmchamp status` does.
