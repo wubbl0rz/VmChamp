@@ -1,11 +1,48 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
+
+// Two setups both have a machine foo; the default setup's Include comes
+// first, so open.foo.vmchamp reaches the default setup's foo. An editor
+// vmchamp-open starts for setup B's foo would open a session in A's:
+// refused for B, fine for A (audit2 SSH-3). Without the Include: refused.
+func TestOpenReachOtherSetup(t *testing.T) {
+	home := t.TempDir()
+	a := runcfg.SetupOf(home, "")
+	cfgB := filepath.Join(home, "b", "config")
+	b := runcfg.SetupOf(home, cfgB)
+	if err := openReach(home, a, "foo"); err == nil {
+		t.Error("no ~/.ssh/config: no error")
+	}
+	for _, s := range []runcfg.Setup{a, b} {
+		if err := s.MkDir(cfgB); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(s.Dir, "foo.conf"), []byte("Host foo.vmchamp\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runcfg.EnsureInclude(home, s.Include); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := openReach(home, a, "foo"); err != nil {
+		t.Errorf("default setup: %v", err)
+	}
+	if err := openReach(home, b, "foo"); err == nil || !strings.Contains(err.Error(), "reaches the default setup's machine foo") {
+		t.Errorf("setup B: %v", err)
+	}
+	if err := openReach(home, b, "bar"); err != nil {
+		t.Errorf("setup B, a name only it has: %v", err)
+	}
+}
 
 // The same project name in two setups: one warning line naming whose
 // NAME `ssh NAME.vmchamp` reaches, never a refusal; none when it is this

@@ -391,7 +391,7 @@ func TestSSHConfigPaths(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"/a\nHost *\n ProxyCommand x", "/a\"b", "/a\\b", "/a/${HOME}/k", "/a\tb"} {
-		ok := SSHHost{IdentityFile: "/k", HostKeyAlias: "vmchamp-proj", KnownHostsFile: "/kh"}
+		ok := SSHHost{Name: "proj", User: "dev", IdentityFile: "/k", HostKeyAlias: "vmchamp-proj", KnownHostsFile: "/kh"}
 		b := ok
 		b.IdentityFile = bad
 		if err := b.Check(); err == nil {
@@ -408,7 +408,7 @@ func TestSSHConfigPaths(t *testing.T) {
 			t.Errorf("known_hosts %q: no error", bad)
 		}
 	}
-	ok := SSHHost{IdentityFile: "/k", HostKeyAlias: "vmchamp-proj", KnownHostsFile: "/kh"}
+	ok := SSHHost{Name: "proj", User: "dev", IdentityFile: "/k", HostKeyAlias: "vmchamp-proj", KnownHostsFile: "/kh"}
 	if err := ok.Check(); err != nil {
 		t.Errorf("good: %v", err)
 	}
@@ -416,6 +416,18 @@ func TestSSHConfigPaths(t *testing.T) {
 		{IdentityFile: "/k", HostKeyAlias: "a", KnownHostsFile: "/kh", ProxyCommand: ProxyCommand("/opt/x\nHost *\n  ProxyCommand evil", "internal", "ssh-stdio")}} {
 		if err := bad.Check(); err == nil {
 			t.Errorf("%+v: no error", bad)
+		}
+	}
+	// audit2 SSH-1: Name and User go into the entry as they are; a
+	// newline in either would add options (LocalCommand) of its own.
+	for _, c := range []struct{ name, user string }{
+		{"proj", "a\nProxyCommand x"}, {"proj", "a\n  PermitLocalCommand yes"}, {"proj", "a b"}, {"proj", `a"b`}, {"proj", ""},
+		{"x\ny", "dev"}, {"x y", "dev"}, {"", "dev"}, {"Proj", "dev"},
+	} {
+		b := ok
+		b.Name, b.User = c.name, c.user
+		if err := b.Check(); err == nil {
+			t.Errorf("name %q, user %q: no error", c.name, c.user)
 		}
 	}
 }

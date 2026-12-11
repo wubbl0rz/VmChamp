@@ -3,8 +3,66 @@ package runcfg
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 )
+
+// Many setups add their Include lines at once (first starts side by
+// side): none is lost (audit2 SSH-5: read-modify-write without a lock).
+func TestEnsureIncludeConcurrent(t *testing.T) {
+	home := t.TempDir()
+	var lines []string
+	for i := range 16 {
+		lines = append(lines, SetupOf(home, filepath.Join(home, "cfg", strconv.Itoa(i))).Include)
+	}
+	var wg sync.WaitGroup
+	for _, l := range lines {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := EnsureInclude(home, l); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	b, err := os.ReadFile(filepath.Join(home, ".ssh", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range lines {
+		if !HasInclude(string(b), l) {
+			t.Errorf("lost %q:\n%s", l, b)
+		}
+	}
+}
+
+// A change by someone else (the user's editor) between vmchamp's read
+// and its rename is not overwritten: writeSSHConfigIf refuses, and
+// updateSSHConfig starts again from the new content.
+func TestUpdateSSHConfigRereads(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".ssh", "config")
+	os.MkdirAll(filepath.Dir(path), 0o700)
+	os.WriteFile(path, []byte("Host a\n"), 0o600)
+	n := 0
+	err := updateSSHConfig(home, true, func(config string, _ bool) (string, error) {
+		n++
+		if n == 1 {
+			os.WriteFile(path, []byte("Host a\nHost b\n"), 0o600) // the editor saves
+		}
+		return withInclude(config, IncludeLine), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if n != 2 || !strings.Contains(string(b), "Host b\n") || !HasInclude(string(b), IncludeLine) {
+		t.Errorf("%d rounds:\n%s", n, b)
+	}
+}
 
 func TestIncludeOf(t *testing.T) {
 	for _, c := range []struct {
@@ -104,5 +162,50 @@ func TestFixRemoveInclude(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(other, ".ssh")); err == nil {
 		t.Error("RemoveInclude made ~/.ssh")
+	}
+}
+
+// The user's own Include of a dir named vmchamp (inside Host prod) is
+// none of vmchamp's: self repair and uninstall keep it byte for byte
+// and leave it where it is (audit2 SSH-2: any line with "vmchamp/" in
+// it counted as the default setup's and was deleted).
+func TestIncludeUsersVmchampDirKept(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".ssh", "config")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mine := "Host prod\n  Include ~/dotfiles/vmchamp/prod-only.conf\n  User me\n"
+	if err := os.WriteFile(path, []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := FixInclude(home, IncludeLine); err != nil || s != IncludeMissing {
+		t.Fatalf("fix: %v %v", s, err)
+	}
+	b, _ := os.ReadFile(path)
+	if want := includeComment + "\n" + IncludeLine + "\n\n" + mine; string(b) != want {
+		t.Fatalf("after repair:\n%s\nwant:\n%s", b, want)
+	}
+	if ok, err := RemoveInclude(home, IncludeLine); err != nil || !ok {
+		t.Fatalf("remove: %v %v", ok, err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != mine {
+		t.Fatalf("after uninstall:\n%q\nwant\n%q", b, mine)
+	}
+	for line, want := range map[string]bool{
+		"Include ~/.ssh/vmchamp/*.conf":                    true,
+		"include \"~/.ssh/vmchamp/*.conf\"":                true,
+		"Include vmchamp/*.conf":                           true,
+		"Include " + home + "/.ssh/vmchamp/*.conf":         true,
+		"Include ~/.ssh/vmchamp/setup-0123456789ab/*.conf": true,
+		"Include ~/dotfiles/vmchamp/x.conf":                false,
+		"Include ~/.ssh/vmchamp/*.conf ~/.ssh/other":       false,
+		"Include ~/.ssh/vmchamp/evil/*.conf":               false,
+		"Include ~/.ssh/vmchamp/setup-0123456789ab/x.conf": false,
+		"Include /etc/vmchamp/*.conf":                      false,
+	} {
+		if _, ok := includeSetup(line); ok != want {
+			t.Errorf("%q: vmchamp's %v, want %v", line, ok, want)
+		}
 	}
 }

@@ -19,6 +19,10 @@ import (
 type Config struct {
 	SSH   []string // argv of the management ssh, which runs `vmchamp-open --serve`
 	Alias string   // ssh alias of the machine, for Editor.Args
+	// OpenCheck tells why an editor must not go to Alias now (nil: it
+	// may; nil func: always): e.g. the alias reaches another setup's
+	// machine of the same name. Its error goes back to vmchamp-open.
+	OpenCheck func() error
 	// Editor finds the editor for each request, given its Editor (Pick
 	// with EditorEnv): one installed after start counts.
 	Editor func(want string) (ed Editor, prog string, choices []string, err error)
@@ -602,6 +606,12 @@ func (s *server) open(req Request) (choices []string, err error) {
 	if choices != nil {
 		s.log.requestf("asking which editor for %q: %s", path, strings.Join(choices, ", "))
 		return choices, nil
+	}
+	if s.c.OpenCheck != nil {
+		if err := s.c.OpenCheck(); err != nil {
+			s.log.requestf("not opening %q: %v", path, err)
+			return nil, err
+		}
 	}
 	argv, err := ed.Args(prog, s.c.Alias, path)
 	if err != nil {

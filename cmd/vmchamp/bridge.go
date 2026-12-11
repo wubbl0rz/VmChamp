@@ -141,7 +141,8 @@ func runBridge(ctx context.Context, args []string) error {
 	err = bridge.Run(ctx, bridge.Config{
 		SSH: bridgeSSH(ssh, conf, runcfg.Alias(p.Name)),
 		// Editors connect without the host's ssh agent (runcfg.OpenAlias).
-		Alias: runcfg.OpenAlias(p.Name),
+		Alias:     runcfg.OpenAlias(p.Name),
+		OpenCheck: func() error { return openReach(home, sshSetup(home), p.Name) },
 		Editor: func(want string) (bridge.Editor, string, []string, error) {
 			return bridge.Pick(os.Getenv(bridge.EditorEnv), want)
 		},

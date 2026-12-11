@@ -35,49 +35,59 @@ func (s IncludeState) String() string {
 }
 
 // includeMatch tells which lines of an ssh config are the Include line
-// want (a Setup's). Another setup's names its subdir; the default one's
-// is any Include of ~/.ssh/vmchamp/ but those (the user may have written
-// it in a way of their own).
+// want (a Setup's): those that include the same setup's entries
+// (includeSetup), however the user spelled the path.
 func includeMatch(want string) func(line string) bool {
-	sub := ""
-	if i := strings.Index(want, "vmchamp/"+setupPrefix); i >= 0 {
-		sub, _, _ = strings.Cut(want[i+len("vmchamp/"):], "/")
-		sub = "vmchamp/" + sub + "/"
-	}
+	wantSub, _ := includeSetup(want)
 	return func(line string) bool {
-		f := strings.Fields(line)
-		if len(f) < 2 || !strings.EqualFold(f[0], "Include") || !strings.Contains(line, "vmchamp/") {
-			return false
-		}
-		if sub != "" {
-			return strings.Contains(line, sub)
-		}
-		return !strings.Contains(line, "vmchamp/"+setupPrefix)
+		sub, ok := includeSetup(line)
+		return ok && sub == wantSub
 	}
 }
 
 // isDefaultInclude tells whether want (a Setup's Include line) is the
 // default setup's.
-func isDefaultInclude(want string) bool { return !strings.Contains(want, "vmchamp/"+setupPrefix) }
+func isDefaultInclude(want string) bool {
+	sub, ok := includeSetup(want)
+	return ok && sub == ""
+}
 
 // includeSetup is the dir under SSHDir whose entries line includes: "" for
 // the default setup's, setup-<hash> for another setup's; ok is false for
-// a line that is no vmchamp Include.
+// a line that is no vmchamp Include. It is one only when its single
+// path is ~/.ssh/vmchamp/*.conf or ~/.ssh/vmchamp/setup-<hash>/*.conf
+// (~/ written out, or relative: ssh takes that in ~/.ssh); any other
+// Include is the user's, even of a dir named vmchamp.
 func includeSetup(line string) (sub string, ok bool) {
 	f := strings.Fields(line)
-	if len(f) < 2 || !strings.EqualFold(f[0], "Include") {
+	if len(f) != 2 || !strings.EqualFold(f[0], "Include") {
 		return "", false
 	}
-	i := strings.Index(line, "vmchamp/")
-	if i < 0 {
+	p := f[1]
+	if len(p) >= 2 && p[0] == '"' && p[len(p)-1] == '"' {
+		p = p[1 : len(p)-1]
+	}
+	switch {
+	case strings.HasPrefix(p, "~/.ssh/"):
+		p = strings.TrimPrefix(p, "~/.ssh/")
+	case strings.HasPrefix(p, "/"):
+		i := strings.LastIndex(p, "/.ssh/vmchamp/")
+		if i < 0 || strings.Contains(p[:i], "/.ssh/") {
+			return "", false
+		}
+		p = p[i+len("/.ssh/"):]
+	case strings.HasPrefix(p, "~"), strings.HasPrefix(p, "$"), strings.HasPrefix(p, "%"):
 		return "", false
 	}
-	rest := line[i+len("vmchamp/"):]
-	if !strings.HasPrefix(rest, setupPrefix) {
+	if p == "vmchamp/*.conf" {
 		return "", true
 	}
-	sub, _, _ = strings.Cut(rest, "/")
-	return sub, true
+	rest, isOurs := strings.CutPrefix(p, "vmchamp/"+setupPrefix)
+	hash, tail, cut := strings.Cut(rest, "/")
+	if !isOurs || !cut || tail != "*.conf" || len(hash) != 12 || strings.Trim(hash, "0123456789abcdef") != "" {
+		return "", false
+	}
+	return setupPrefix + hash, true
 }
 
 // defaultFirst tells whether config has the default setup's Include line
@@ -192,56 +202,45 @@ func CheckInclude(home, want string) (IncludeState, error) {
 // the default setup's line before every other setup's; it returns the
 // state it found (IncludeBehind: only the order was wrong).
 func FixInclude(home, want string) (IncludeState, error) {
-	path := sshConfigPath(home)
-	b, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return IncludeMissing, err
-	}
-	config := string(b)
-	state := IncludeOf(config, want)
-	switch state {
-	case IncludeMissing:
-		config = insertInclude(config, want)
-	case IncludeLate:
-		config = insertInclude(withoutInclude(config, want), want)
-	}
-	if !defaultFirst(config) {
-		config = withInclude(withoutInclude(config, IncludeLine), IncludeLine)
-		if state == IncludeTop {
-			state = IncludeBehind
+	var state IncludeState
+	err := updateSSHConfig(home, true, func(config string, _ bool) (string, error) {
+		state = IncludeOf(config, want)
+		switch state {
+		case IncludeMissing:
+			config = insertInclude(config, want)
+		case IncludeLate:
+			config = insertInclude(withoutInclude(config, want), want)
 		}
-	}
-	if config == string(b) {
-		return state, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return state, err
-	}
-	return state, writeSSHConfig(path, config)
+		if !defaultFirst(config) {
+			config = withInclude(withoutInclude(config, IncludeLine), IncludeLine)
+			if state == IncludeTop {
+				state = IncludeBehind
+			}
+		}
+		return config, nil
+	})
+	return state, err
 }
 
 // RemoveInclude takes the Include line want (a Setup's) out of home's
 // ~/.ssh/config and reports whether it was there; other setups' lines
 // stay. A file left empty is removed, as vmchamp made it.
 func RemoveInclude(home, want string) (bool, error) {
-	path := sshConfigPath(home)
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	out := withoutInclude(string(b), want)
-	if out == string(b) {
-		return false, nil
-	}
-	if strings.TrimSpace(out) == "" {
-		// Only vmchamp's lines were in it: EnsureInclude made it. A
-		// symlink (dotfiles) stays, emptied.
-		if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() {
-			return true, os.Remove(path)
+	removed := false
+	err := updateSSHConfig(home, false, func(config string, exists bool) (string, error) {
+		out := withoutInclude(config, want)
+		removed = exists && out != config
+		if !removed {
+			return config, nil
 		}
-	}
-	return true, writeSSHConfig(path, out)
+		if strings.TrimSpace(out) == "" {
+			// Only vmchamp's lines were in it: EnsureInclude made it. A
+			// symlink (dotfiles) stays, emptied.
+			if fi, err := os.Lstat(sshConfigPath(home)); err == nil && fi.Mode().IsRegular() {
+				return removeConfig, nil
+			}
+		}
+		return out, nil
+	})
+	return removed && err == nil, err
 }

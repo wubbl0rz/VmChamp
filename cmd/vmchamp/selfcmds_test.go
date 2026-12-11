@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -298,6 +299,41 @@ func TestPlanSSH(t *testing.T) {
 	pl.planSSH(settingsDir)
 	if pl.sshDir || !slices.Equal(pl.sshOthers, []string{cfg}) || slices.ContainsFunc(pl.sshFiles, func(f string) bool { return strings.HasPrefix(f, own.Dir) }) {
 		t.Errorf("default with another setup's subdir: dir %v, files %q, others %q", pl.sshDir, pl.sshFiles, pl.sshOthers)
+	}
+}
+
+// Another setup's uninstall planned to take ~/.ssh/vmchamp with the key
+// (nothing else used it); while it waited, the default setup's first
+// start made an entry there: the removal looks again and keeps the
+// entry and the key (audit2 SSH-4).
+func TestUninstallSSHRechecks(t *testing.T) {
+	t.Setenv("VMCHAMP_DIR", t.TempDir())
+	home := t.TempDir()
+	ssh := runcfg.SSHDir(home)
+	cfg := filepath.Join(t.TempDir(), "config")
+	own := runcfg.SetupOf(home, cfg)
+	if err := own.MkDir(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{filepath.Join(ssh, "id_ed25519"), filepath.Join(ssh, "id_ed25519.pub"), filepath.Join(own.Dir, "mine.conf")} {
+		os.WriteFile(f, nil, 0o600)
+	}
+	pl := &uninstallPlan{home: home, ssh: own, machines: []engine.Machine{{Name: project.At("/x/mine").VM()}}}
+	pl.planSSH(t.TempDir())
+	if !pl.sshDir || !pl.sshKey {
+		t.Fatalf("plan: dir %v, key %v", pl.sshDir, pl.sshKey)
+	}
+	os.WriteFile(filepath.Join(ssh, "foo.conf"), nil, 0o600) // the default setup's start
+	if err := pl.remove(context.Background(), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"foo.conf", "id_ed25519"} {
+		if _, err := os.Stat(filepath.Join(ssh, f)); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(own.Dir, "mine.conf")); err == nil {
+		t.Error("this setup's own entry kept")
 	}
 }
 

@@ -11,10 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
@@ -196,8 +198,15 @@ func configPath(path string) string {
 
 // Check refuses paths configPath cannot quote: a control char (a newline
 // would add lines), " or \ (ssh's quoting), "${" (ssh expands env vars
-// there, unescapably).
+// there, unescapably); and a Name or User that is no plain name (they go
+// into the entry as they are: a newline would add options of its own).
 func (h SSHHost) Check() error {
+	if !project.ValidName(h.Name) {
+		return fmt.Errorf("the machine name %q: want lower case letters, digits, _ and - (at most 32)", h.Name)
+	}
+	if !plainUser.MatchString(h.User) {
+		return fmt.Errorf("the machine user %q: want a Linux user name (lower case letters, digits, _ and -, at most 32)", h.User)
+	}
 	if h.HostKeyAlias == "" || strings.ContainsFunc(h.HostKeyAlias, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_')
 	}) {
@@ -224,6 +233,9 @@ func (h SSHHost) Check() error {
 	}
 	return nil
 }
+
+// plainUser is a Linux user name as config.ValidUser takes it.
+var plainUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 // ProxyCommand is argv as an ssh ProxyCommand: each word quoted for sh,
 // which ssh runs it with, and "%" doubled, which ssh would expand.
@@ -256,19 +268,77 @@ func HasInclude(config, want string) bool {
 // default setup's, insertInclude) unless it is there, creating the file if
 // need be, and reports whether it added it.
 func EnsureInclude(home, want string) (bool, error) {
-	path := filepath.Join(home, ".ssh", "config")
-	b, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return false, err
+	added := false
+	err := updateSSHConfig(home, true, func(config string, _ bool) (string, error) {
+		added = !HasInclude(config, want)
+		if !added {
+			return config, nil
+		}
+		return insertInclude(config, want), nil
+	})
+	return added && err == nil, err
+}
+
+// errConfigChanged: ~/.ssh/config changed while updateSSHConfig worked on it.
+var errConfigChanged = errors.New("~/.ssh/config changed meanwhile")
+
+// removeConfig is what an updateSSHConfig change returns to remove the
+// file (vmchamp made it, nothing else is in it).
+const removeConfig = "\x00remove"
+
+// updateSSHConfig changes home's ~/.ssh/config to change(content, exists)
+// ("" for a missing file; the same content: no write; removeConfig: the
+// file goes). One vmchamp at a time (a lock on ~/.ssh, mk: made if
+// missing), and again from the start if the file changed meanwhile (the
+// user's editor), so no update is lost.
+func updateSSHConfig(home string, mk bool, change func(config string, exists bool) (string, error)) error {
+	dir := filepath.Join(home, ".ssh")
+	if mk {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
 	}
-	if HasInclude(string(b), want) {
-		return false, nil
+	l, err := os.Open(dir)
+	if errors.Is(err, fs.ErrNotExist) && !mk {
+		_, err = change("", false)
+		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return false, err
+	if err != nil {
+		return err
 	}
-	err = writeSSHConfig(path, insertInclude(string(b), want))
-	return err == nil, err
+	defer l.Close()
+	if err := syscall.Flock(int(l.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	path := sshConfigPath(home)
+	for range 3 {
+		b, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		exists := err == nil
+		out, err := change(string(b), exists)
+		if err != nil || out == string(b) {
+			return err
+		}
+		if out == removeConfig {
+			if !exists {
+				return nil
+			}
+			if cur, err := os.ReadFile(path); err != nil || string(cur) != string(b) {
+				continue
+			}
+			return os.Remove(path)
+		}
+		err = writeSSHConfigIf(path, out, func() bool {
+			cur, err := os.ReadFile(path)
+			return (err == nil) == exists && string(cur) == string(b)
+		})
+		if !errors.Is(err, errConfigChanged) {
+			return err
+		}
+	}
+	return errConfigChanged
 }
 
 // includeComment is the line EnsureInclude puts above an Include line.
@@ -283,11 +353,13 @@ func withInclude(config, want string) string {
 	return head + config
 }
 
-// writeSSHConfig replaces the ssh config at path with content: a copy is
-// written beside it and renamed over it, so a failure never leaves it
-// half written, and a symlinked config (dotfiles) stays a link, its
-// target replaced, with the target's permissions.
-func writeSSHConfig(path, content string) error {
+// writeSSHConfigIf replaces the ssh config at path with content if
+// same() still holds right before (else errConfigChanged): a copy is
+// written beside it, synced, and renamed over it, so a failure or a
+// crash never leaves it half written or empty, and a symlinked config
+// (dotfiles) stays a link, its target replaced, with the target's
+// permissions.
+func writeSSHConfigIf(path, content string, same func() bool) error {
 	mode := fs.FileMode(0o600)
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
@@ -304,11 +376,23 @@ func writeSSHConfig(path, content string) error {
 	if err == nil {
 		err = tmp.Chmod(mode)
 	}
+	if err == nil {
+		err = tmp.Sync()
+	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
+	if err == nil && !same() {
+		err = errConfigChanged
+	}
 	if err == nil {
 		err = os.Rename(tmp.Name(), path)
+	}
+	if err == nil {
+		if d, derr := os.Open(filepath.Dir(path)); derr == nil {
+			d.Sync()
+			d.Close()
+		}
 	}
 	return err
 }
