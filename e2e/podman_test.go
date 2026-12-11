@@ -3,11 +3,14 @@
 package e2e
 
 import (
+	"net/netip"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
@@ -94,16 +97,36 @@ func podmanChecks(t *testing.T, m *machine, withDocker bool) (vol string) {
 	if err != nil || !regexp.MustCompile(`(?m)^0$`).MatchString(out) || !regexp.MustCompile(`(?m)^probe$`).MatchString(out) || !strings.Contains(out, "reached") {
 		t.Errorf("a container with /work and the internet: %v\n%s", err, indent(out))
 	}
+	// Podman's networks: a pool free of the host's networks, apart from
+	// Docker's (guest.NetPoolsApply's drop-in).
+	var avoid []netip.Prefix
+	if withDocker {
+		avoid = append(avoid, dockerPoolWant())
+	}
+	pool, _ := guest.ChoosePool(netip.Prefix{}, netd.HostNetworks(), avoid...)
+	out, err = m.ssh(t, 2*time.Minute, "podman network create vmchamptest >/dev/null && podman network inspect -f '{{range .Subnets}}{{.Subnet}}{{end}}' vmchamptest; podman network rm vmchamptest >/dev/null; cat "+guest.PodmanNetFile)
+	if err != nil || !strings.HasPrefix(out, strings.TrimSuffix(pool.Addr().String(), "0.0")) || !strings.Contains(out, `base = "`+pool.String()+`"`) {
+		t.Errorf("Podman's networks in %s: %v\n%s", pool, err, indent(out))
+	}
+	t.Logf("Podman's pool: %s", pool)
 	if out, err := m.ssh(t, sshTimeout, "ls -d ~/.local/share/containers/storage 2>&1"); err == nil {
 		t.Errorf("Podman's storage in the home: %s", out)
 	}
 	return vol
 }
 
+// dockerPoolWant is the pool vmchamp gives Docker in a new machine on this
+// host (guest.NetPoolsApply): 10.123.0.0/16 unless the host has a network
+// in it (the workvm's own docker0: 10.124.0.0/16).
+func dockerPoolWant() netip.Prefix {
+	p, _ := guest.ChoosePool(netip.MustParsePrefix(guest.DockerNet), netd.HostNetworks())
+	return p
+}
+
 // dockerChecks: feature docker beside podman (no package clash): docker is
-// real Docker (not podman-docker), docker0 is 10.123.0.1/24 and compose
-// networks in 10.123.0.0/16 (daemon.json); a container reaches the
-// internet and a published port.
+// real Docker (not podman-docker), docker0 and compose networks in the pool
+// free of the host's networks (dockerPoolWant, daemon.json); a container
+// reaches the internet and a published port.
 func dockerChecks(t *testing.T, m *machine) {
 	if out, err := m.ssh(t, time.Minute, "docker version 2>&1"); err != nil || strings.Contains(out, "Podman") || !strings.Contains(out, "Server:") {
 		t.Errorf("docker version: %v\n%s", err, indent(out))
@@ -116,9 +139,14 @@ func dockerChecks(t *testing.T, m *machine) {
 	t.Logf("docker run --rm hello-world: %v", time.Since(t1).Round(100*time.Millisecond))
 	// dockerd may start on first use (docker.socket): docker0 after.
 	got := m.sh(t, "docker network create vmchamptest >/dev/null && docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' vmchamptest; docker network rm vmchamptest >/dev/null; ip -4 -o addr show docker0; cat /etc/docker/daemon.json")
-	if !strings.Contains(got, "inet 10.123.0.1/24") || !strings.Contains(got, `"base": "10.123.0.0/16"`) || !strings.HasPrefix(got, "10.123.") {
-		t.Errorf("docker0 and networks in 10.123.0.0/16:\n%s", indent(got))
+	pool := dockerPoolWant()
+	a := pool.Addr().As4()
+	a[3] = 1
+	net := strings.TrimSuffix(pool.Addr().String(), "0.0")
+	if !strings.Contains(got, "inet "+netip.AddrFrom4(a).String()+"/24") || !strings.Contains(got, `"base": "`+pool.String()+`"`) || !strings.HasPrefix(got, net) {
+		t.Errorf("docker0 and networks in %s (host's networks %v):\n%s", pool, netd.HostNetworks(), indent(got))
 	}
+	t.Logf("Docker's pool: %s", pool)
 	// Firewall: nftables plus vmchamp's IPv4-forwarding drop-in where the
 	// kernel lacks xt_addrtype (EL 10.3); else Docker's default iptables.
 	got = m.sh(t, `if PATH=$PATH:/usr/sbin:/sbin modprobe -n -q xt_addrtype; then echo addrtype; fi; grep -o '"firewall-backend": "[a-z]*"' /etc/docker/daemon.json; cat /etc/sysctl.d/90-vmchamp-docker.conf 2>/dev/null; echo forward=$(cat /proc/sys/net/ipv4/ip_forward)`)

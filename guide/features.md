@@ -206,9 +206,12 @@ hint = "take podman"
 
 ### Built-in features
 
-- `docker`: vm only (dockerd needs CAP_SYS_ADMIN). Its networks use
-  `10.123.0.0/16`. If that clashes, change `bip` and `default-address-pools` in
-  `/etc/docker/daemon.json`.
+- `docker`: vm only (dockerd needs CAP_SYS_ADMIN). Its networks in the
+  machine use the first of `10.123.0.0/16` … `10.127.0.0/16` free of the host's
+  networks, chosen when the machine boots and kept while free (Docker restarts
+  for a move; networks made before keep their addresses until made again). A
+  `bip` and `default-address-pools` of your own in `/etc/docker/daemon.json`
+  stay as they are.
 - `nix`: Nix and devbox for the machine's user, on vm and container.
   Single-user: no root daemon, root never runs Nix. The store lives in the
   machine's home (`~/.nix`, mounted on `/nix`), so packages, `nix profile` and
@@ -222,6 +225,9 @@ hint = "take podman"
 - `podman`: rootless, on vm and container. Docker API clients find it at
   `$XDG_RUNTIME_DIR/podman/podman.sock`. Not on alma8 in a container machine,
   and not together with docker on alma8.
+  Its networks get a pool of the same range, apart from Docker's
+  (`/etc/containers/containers.conf.d/60-vmchamp-net.conf`); a
+  `default_subnet` of your own wins.
 - `vmchamp`: the host's vmchamp, read-only, for machines inside the machine.
   vm only; needs docker, podman or nested. Inner machines have no bridge.
 

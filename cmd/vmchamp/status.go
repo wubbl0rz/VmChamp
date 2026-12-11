@@ -409,9 +409,9 @@ func (r *statusReport) sections() []check.Section {
 		}
 	}
 	if s != nil {
-		if hit := dockerNetOverlap(s.FeatureNames(), netd.HostNetworks()); len(hit) > 0 {
+		if d := netPoolsDetail(s.FeatureNames(), netd.HostNetworks()); d != "" {
 			sections = append(sections, check.Section{Title: "features", Items: []check.Item{{
-				Status: check.Warn, Label: "docker", Detail: dockerNetDetail(hit), Hint: dockerNetHint,
+				Status: check.Warn, Label: "networks", Detail: d, Hint: netPoolsHint,
 			}}})
 		}
 	}

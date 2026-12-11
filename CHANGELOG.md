@@ -297,6 +297,16 @@ section after the version it tags).
 
 ### Fixed
 
+- **Docker's and Podman's networks in a machine no longer hide the
+  host's**: the features docker and podman get a pool of
+  10.123.0.0/16 … 10.127.0.0/16 free of the host's networks (a vmchamp
+  machine with Docker as the host: nested, the feature vmchamp), chosen
+  at each start and kept while free. Docker moves when the machine
+  boots (it restarts for it; on a running machine a warning says so),
+  Podman at any start. A pool of your own (daemon.json,
+  containers.conf) stays. Only when all five are taken a one-line
+  warning remains.
+
 - **`vmchamp mounts open` errors say only why**: sshfs's warning about
   transform_symlinks, printed at every mount, no longer comes first.
 

@@ -166,9 +166,6 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 			st.task.Warn("mount %s", sensitiveWarning(m))
 		}
 	}
-	if hit := dockerNetOverlap(s.FeatureNames(), netd.HostNetworks()); len(hit) > 0 {
-		st.task.Warn("%s (%s)", dockerNetDetail(hit), dockerNetHint)
-	}
 	// The engine is only needed to build; connect lazily (engineCli) and
 	// release it (stopping a builder VM) before ssh replaces vmchamp.
 	defer func() { st.closeEngine() }()
@@ -627,7 +624,12 @@ func (st *starter) setUp() error {
 	if err != nil {
 		return err
 	}
-	return setupMachine(st.ctx, st.task, st.p, st.s, st.m, st.pub, rootPub, st.userFeatures)
+	if err := setupMachine(st.ctx, st.task, st.p, st.s, st.m, st.pub, rootPub, st.userFeatures); err != nil {
+		return err
+	}
+	// Before ssh: Docker may restart for it.
+	applyNetPools(st.ctx, st.task, st.p, st.s.FeatureNames(), st.m, netd.HostNetworks(), st.booted)
+	return nil
 }
 
 // connect waits for ssh, writes the ssh config, starts the network, clones

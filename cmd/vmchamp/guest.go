@@ -36,6 +36,8 @@ var guestCmds = map[string]struct {
 	// The feature layer build (plan.LayerScript) runs before any Setup, so
 	// there is no InfoFile for a vm check.
 	"install": {-1, false, runGuestInstall},
+	// vmchamp start, after Setup: Docker's and Podman's pools.
+	"netpools": {-1, false, func(a []string) error { return guest.NetPoolsApply(os.Stdout, a) }},
 }
 
 func checkVM(cmd string) error {
@@ -60,7 +62,7 @@ func runGuest(_ context.Context, args []string) error {
 	fl := newFlags("internal guest")
 	parseFlags(fl, args)
 	if fl.NArg() < 1 {
-		commandError(fl.Name(), "want a tool: hostname, settime, info, install")
+		commandError(fl.Name(), "want a tool: hostname, settime, info, install, netpools")
 	}
 	c, ok := guestCmds[fl.Arg(0)]
 	if !ok {
