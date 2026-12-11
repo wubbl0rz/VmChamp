@@ -418,6 +418,8 @@ section after the version it tags).
 
 ### Fixed
 
+- Bash completion for `vmchamp-desktop` (feature desktop) and for `vmchamp-info filter ask` in the machine (MachineRev 26).
+
 - The help banner's name stands beside the cup's lower three lines, flush
   with its foot (it was flush with the rim, the foot alone below).
 - With `NO_COLOR` the filter view shows the cursor row again (reverse
