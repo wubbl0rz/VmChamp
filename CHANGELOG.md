@@ -419,6 +419,8 @@ section after the version it tags).
 
 ### Fixed
 
+- Feature nix: the shell runs devbox's global init hooks (`devbox global shellenv --init-hook`), not only its PATH.
+
 - The filter view's blocked pane no longer hides blocks whose rule (or
   their group's) is only a suggestion left off, as all of a new rules
   file's template are: with no rules file it stayed empty while

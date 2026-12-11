@@ -133,7 +133,8 @@ if command -v systemctl >/dev/null; then systemctl enable vmchamp-nix.service; f
 
 # Nix and devbox's global packages active in every interactive bash of
 # the user, never root's (the user owns /nix): a snippet of vmchamp's
-# bashrc. devbox global shellenv always (12-45 ms): its profile is on
+# bashrc. devbox global shellenv --init-hook always (12-45 ms; the hook
+# runs the global init_hook): its profile is on
 # the PATH before the first package, so what devbox global add puts
 # there shows in the same shell.
 mkdir -p /etc/vmchamp/bash.d
@@ -142,7 +143,7 @@ printf '%s\n' \
   'if [ "$(id -u)" != 0 ] && [ -e "$HOME/.nix-profile/etc/profile.d/nix.sh" ]; then' \
   '  . "$HOME/.nix-profile/etc/profile.d/nix.sh"' \
   '  export DO_NOT_TRACK=1' \
-  '  if command -v devbox >/dev/null; then eval "$(devbox global shellenv 2>/dev/null)"; fi' \
+  '  if command -v devbox >/dev/null; then eval "$(devbox global shellenv --init-hook 2>/dev/null)"; fi' \
   'fi' \
   > /etc/vmchamp/bash.d/50-nix.sh
 '''
