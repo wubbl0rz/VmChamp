@@ -191,7 +191,7 @@ func advancedRow(s *Settings, h Host) ui.Row {
 }
 
 // advancedRows are the rows of the form's advanced Sub: the size by
-// hand, the disk, git, ssh_agent, nested, clone, clipboard and notify; a vm's
+// hand, the disk, git, ssh agent, nested, clone, clipboard and notify; a vm's
 // hidden on container.
 func advancedRows(s *Settings, h Host) []ui.Row {
 	rows := []ui.Row{
@@ -276,7 +276,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 		clone.Locked = func() string { return noGitNote }
 	}
 	return append(rows,
-		yesNoRow("ssh_agent", &s.SSHAgent, "your keys, via your ssh agent", "no keys from the host"),
+		yesNoRow("ssh agent", &s.SSHAgent, "your keys, via your ssh agent", "no keys from the host"),
 		ui.Row{
 			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Values: yesNoValues, Hidden: lacks(s, engine.SizeNested),
 			Note: func() string { return pick(s.Nested, "VMs inside, group kvm", "no VMs inside") },
@@ -328,7 +328,7 @@ func advancedChanges(s *Settings, h Host) []string {
 	if h.GitName != "" && h.GitEmail != "" {
 		add((s.GitName != "") != (d.GitName != ""), "git", yesNo(s.GitName != ""))
 	}
-	add(s.SSHAgent != d.SSHAgent, "ssh_agent", yesNo(s.SSHAgent))
+	add(s.SSHAgent != d.SSHAgent, "ssh agent", yesNo(s.SSHAgent))
 	add(sz.Has(engine.SizeNested) && s.Nested != d.Nested, "nested", yesNo(s.Nested))
 	add(s.Clone != d.Clone, "clone", yesNo(s.Clone))
 	add(s.Clipboard != d.Clipboard, "clipboard", s.Clipboard.String())
