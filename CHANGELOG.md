@@ -156,8 +156,17 @@ section after the version it tags).
   and one fix each, the command to run on a line of its own where there
   is one, paths with `~`, no how-to for what you know (`export PATH`,
   `mkdir -p`). start without a terminal names `vmchamp start --detach`;
-  the bridge warning says what does not work (`vmchamp-open`,
-  `-forward`, `-notify`); move asks "Move app?" first.
+  move asks "Move app?" first.
+- **The fix of an error is a line of its own for any command** (`sudo
+  …`, `git …`, `mkdir …`, not only `vmchamp …`), in cyan, a dim `· aside`
+  after it. A question without a terminal says `no terminal to answer:
+  <question>` and `pass --yes` on the next line.
+- **start stops when the bridge does not start** (it warned before):
+  without it `vmchamp-open`, `-forward` and `-notify` fail. The machine
+  keeps running.
+- The first `.git` check of a machine made just now records the repo's
+  own hooks (husky's, say) without a warning; later changes warn as
+  before.
 
 - `vmchamp --help` no longer explains `-m`: it is no global option
   (`vmchamp -m x status` is an error), and each command that takes it
