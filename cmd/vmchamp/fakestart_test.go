@@ -445,7 +445,7 @@ func TestSelfRebuildSays(t *testing.T) {
 	}
 	out := e.run(t, selfRebuild)
 	wantSaid(t, "self rebuild", out, "rebuilt debian, vm", "· cdcdcdcdcdcd · for "+e.p.Name,
-		"Each project's next vmchamp start asks to rebuild its machine on the new base.")
+		"each project's next vmchamp start offers its machine the new base")
 	if built != 1 {
 		t.Errorf("built %d bases", built)
 	}

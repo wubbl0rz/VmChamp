@@ -63,9 +63,8 @@ type Key struct {
 	// Kind is the TOML type of the value: a string (the zero Kind) or
 	// a list of strings (tomlkv.List; its text joined by commas).
 	Kind tomlkv.Kind
-	// Consequence is what a change of the value means, in whole
-	// sentences: said after a change, and on the help page. "" for
-	// nothing.
+	// Consequence is what a change of the value means: said after a
+	// change (a hint). "" for nothing.
 	Consequence string
 	get         func(*Config) string
 	set         func(*Config, string)
@@ -79,14 +78,13 @@ var Keys = []Key{
 		Default:     project.DefaultUser,
 		Validate:    ValidUser,
 		Values:      []string{project.DefaultUser},
-		Consequence: "Another user makes every machine outdated. The next start of each one " +
-			"replaces it. Its home on the host and /work stay. Until then a machine keeps its old user.",
-		get: func(c *Config) string { return c.User },
-		set: func(c *Config, v string) { c.User = v },
+		Consequence: "machines get the new user at their next start, which remakes them · homes and /work are kept",
+		get:         func(c *Config) string { return c.User },
+		set:         func(c *Config, v string) { c.User = v },
 	},
 	{
 		Name:        "virtiofsd_sandbox",
-		Description: "the sandbox of virtiofsd in vm machines: namespace, or the weaker confine",
+		Description: "how vm machines' shared /work is sandboxed: namespace, or the weaker confine",
 		Default:     VirtiofsdNamespace,
 		Validate: func(v string) error {
 			if v != VirtiofsdNamespace && v != VirtiofsdConfine {
@@ -95,11 +93,8 @@ var Keys = []Key{
 			return nil
 		},
 		Values: []string{VirtiofsdNamespace, VirtiofsdConfine},
-		Consequence: "Each vm machine's virtiofsd gets the new sandbox at the machine's next start. " +
-			"confine is for a host whose AppArmor refuses virtiofsd a user namespace. " +
-			"It runs virtiofsd without namespaces, under Landlock and seccomp. " +
-			"Landlock lets it reach only the files in the shared dir. " +
-			"namespace with the AppArmor profile is better: vmchamp self status shows how to install it.",
+		Consequence: "vm machines take it at their next start. confine is only for hosts whose AppArmor " +
+			"blocks the namespace sandbox; vmchamp self status shows how to fix that instead.",
 		get: func(c *Config) string { return c.VirtiofsdSandbox },
 		set: func(c *Config, v string) { c.VirtiofsdSandbox = v },
 	},
@@ -114,7 +109,7 @@ var Keys = []Key{
 			return nil
 		},
 		Values:      []string{ui.ThemeAuto, ui.ThemeDark, ui.ThemeLight},
-		Consequence: "vmchamp's output takes the new colors at once, a machine's prompt and login greeting at its next start.",
+		Consequence: "machines' prompt and greeting take it at their next start",
 		get:         func(c *Config) string { return c.Theme },
 		set:         func(c *Config, v string) { c.Theme = v },
 	},
@@ -228,7 +223,7 @@ var userRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 func ValidUser(name string) error {
 	switch {
 	case name == "":
-		return errors.New("empty: give a name; left out (--unset) it is " + project.DefaultUser)
+		return errors.New("empty: give a name (default " + project.DefaultUser + ")")
 	case !userRe.MatchString(name):
 		return fmt.Errorf("%q is not a Linux user name: at most 32 lower case letters, digits, _ and -, starting with a letter or _", name)
 	case slices.Contains(systemNames, name) || strings.HasPrefix(name, "systemd-"):

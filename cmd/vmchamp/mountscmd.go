@@ -380,7 +380,7 @@ func changeGlobalMounts(ctx context.Context, w io.Writer, add bool, es []mounts.
 	}
 	nb := config.Set(b, "mounts", mounts.FormatList(have))
 	if _, err := config.Parse(nb); err != nil {
-		return fmt.Errorf("%s: %v. Fix that first: %s", path, err, ui.Cyan("vmchamp self config edit"))
+		return brokenConfig(path, err)
 	}
 	if err := config.WriteFile(path, nb); err != nil {
 		return err

@@ -69,7 +69,7 @@ func TestLeftovers(t *testing.T) {
 	for _, it := range items {
 		got[it.Label] = it
 	}
-	for _, l := range []string{"idle", "live", "cur", "ssh config idle", "ssh config live", "ssh config cur", "ssh config gone", "ssh config id_ed25519"} {
+	for _, l := range []string{"idle", "live", "cur", "ssh entry idle", "ssh entry live", "ssh entry cur", "ssh entry gone", "ssh entry id_ed25519"} {
 		if _, ok := got[l]; ok {
 			t.Errorf("%s reported: %+v", l, got[l])
 		}
@@ -78,7 +78,7 @@ func TestLeftovers(t *testing.T) {
 	if gone.Status != Warn || !strings.Contains(gone.Detail, "project gone ("+ps["gone"].Dir+")") {
 		t.Errorf("gone: %+v", gone)
 	}
-	for _, want := range []string{"home", "settings", "build log", "ssh config"} {
+	for _, want := range []string{"home", "settings", "build log", "ssh entry"} {
 		if !strings.Contains(gone.Detail, want) {
 			t.Errorf("gone: no %s in %q", want, gone.Detail)
 		}
@@ -100,11 +100,11 @@ func TestLeftovers(t *testing.T) {
 	}
 	lost := got["lost"]
 	// lost has neither machine nor settings: gone too, with its ssh config.
-	if lost.Status != Warn || !strings.Contains(lost.Detail, "no machine, no settings") || !strings.Contains(lost.Detail, "ssh config") ||
+	if lost.Status != Warn || !strings.Contains(lost.Detail, "no machine, no settings") || !strings.Contains(lost.Detail, "ssh entry") ||
 		!strings.Contains(lost.Hint, filepath.Join(in.cache, ps["lost"].Key()+".bridge.log")) {
 		t.Errorf("lost: %+v", lost)
 	}
-	if n := got["ssh config nobody"]; n.Status != Info || n.Hint != "rm "+filepath.Join(in.ssh, "nobody.conf") {
+	if n := got["ssh entry nobody"]; n.Status != Info || n.Hint != "rm "+filepath.Join(in.ssh, "nobody.conf") {
 		t.Errorf("nobody: %+v", n)
 	}
 	if len(items) != 3 {
@@ -123,7 +123,7 @@ func TestLeftovers(t *testing.T) {
 	sum := leftoverItems(items)
 	if len(sum) != 2 || sum[0].Status != Warn || sum[0].Hint != "vmchamp move --relink · takes one over in the current directory; vmchamp rm --leftovers removes them" ||
 		sum[0].Detail != "2 gone projects (gone, lost)" ||
-		sum[1].Status != Info || !strings.HasPrefix(sum[1].Hint, "vmchamp self repair") || sum[1].Detail != "1 ssh config" {
+		sum[1].Status != Info || !strings.HasPrefix(sum[1].Hint, "vmchamp self repair") || sum[1].Detail != "1 ssh entry" {
 		t.Errorf("summed up: %+v", sum)
 	}
 	// Only lost (no settings: nothing names its directory): rm
@@ -200,7 +200,7 @@ func TestLeftoversMachinesUnknown(t *testing.T) {
 	if strings.Join(labels, ",") != "gone" {
 		t.Errorf("labels %q", labels)
 	}
-	if strings.Contains(items[0].Detail, "ssh config") {
+	if strings.Contains(items[0].Detail, "ssh entry") {
 		t.Errorf("ssh config without the machines: %+v", items[0])
 	}
 }

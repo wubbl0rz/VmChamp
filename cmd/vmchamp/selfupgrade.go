@@ -82,27 +82,27 @@ func selfUpgrade(ctx context.Context, args []string) error {
 	if !upgradeNewer(rel.Version) {
 		stop()
 		if newest == own {
-			fmt.Printf("vmchamp %s is up to date: the newest release\n", own)
+			fmt.Printf("vmchamp %s is already the newest release\n", own)
 			return nil
 		}
-		return fmt.Errorf("the release at %s is vmchamp %s, older than this %s: no downgrade", base, newest, own)
+		return fmt.Errorf("the newest release, %s, is older than this vmchamp, %s: no downgrade", newest, own)
 	}
 	asset := upgradeAsset()
 	sum, ok := rel.Sums[asset]
 	if !ok {
-		return fmt.Errorf("vmchamp %s has no %s in its %s: none for %s/%s", newest, asset, upgrade.SumsName, runtime.GOOS, runtime.GOARCH)
+		return fmt.Errorf("vmchamp %s has no build for %s/%s", newest, runtime.GOOS, runtime.GOARCH)
 	}
 	this := "this is " + own
 	if upgradeDev() {
-		this = "this is a development build (" + own + "), not a release"
+		this += ", a development build"
 	}
 	if *check {
 		stop()
-		fmt.Printf("vmchamp %s is out, %s\n", newest, this)
+		fmt.Printf("vmchamp %s is out%s\n", newest, ui.Aside(this))
 		if owner != nil {
 			fmt.Println(owner.Message(path))
 		} else {
-			fmt.Printf("%s installs it\n", ui.Cyan("vmchamp self upgrade"))
+			ui.Problem(os.Stdout, ui.KindHint, "to install it", "vmchamp self upgrade")
 		}
 		return nil
 	}
@@ -114,13 +114,16 @@ func selfUpgrade(ctx context.Context, args []string) error {
 	})
 	var nw *upgrade.NotWritableError
 	if errors.As(err, &nw) {
-		return fmt.Errorf("%v: run it as the directory's owner (sudo vmchamp self upgrade for a system one)", err)
+		// The fix is a sudo command, which ui.Error does not split off.
+		stop()
+		ui.Problem(os.Stderr, ui.KindError, filepath.Dir(nw.Path)+" is not writable for you", "sudo vmchamp self upgrade")
+		os.Exit(1)
 	}
 	if err != nil {
 		return err
 	}
 	stop()
 	fmt.Printf("upgraded vmchamp %s → %s%s\n", own, newest, ui.Aside(path))
-	fmt.Println(ui.Dim("machines get the new vmchamp at their next start; a start says if one needs a new machine"))
+	fmt.Println(ui.Dim("machines get it at their next start"))
 	return nil
 }

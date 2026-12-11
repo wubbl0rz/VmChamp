@@ -31,7 +31,7 @@ func (e *NotWritableError) Unwrap() error { return e.Err }
 type SumError struct{ Name string }
 
 func (e *SumError) Error() string {
-	return e.Name + "'s sha256 is not the one SHA256SUMS has: the binary is not the signed one"
+	return "the download does not match the signed checksum: nothing changed, try again"
 }
 
 // Install replaces the file path by what open gives, whose sha256 must

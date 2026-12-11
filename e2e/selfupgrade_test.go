@@ -147,13 +147,13 @@ func TestSelfUpgrade(t *testing.T) {
 		mu.Lock()
 		files[asset] = append([]byte(newData), 0)
 		mu.Unlock()
-		refused(t, bin, []string{asset, "sha256"})
+		refused(t, bin, []string{"does not match the signed checksum"})
 	})
 	t.Run("binary not in the sums", func(t *testing.T) {
 		bin := install(binDir)
 		sums := sumsOf(map[string]string{"vmchamp-other-arch": "x"})
 		serve(sums, key.sign(t, sums, "vmchamp 1.1.0"), []byte(newData))
-		refused(t, bin, []string{asset, "SHA256SUMS"})
+		refused(t, bin, []string{"1.1.0", "has no build for"})
 	})
 	t.Run("older release", func(t *testing.T) {
 		bin := install(binDir)

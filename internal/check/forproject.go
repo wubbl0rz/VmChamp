@@ -91,7 +91,7 @@ func engineNoteItems(e *Env) []Item {
 	ep, err := engine.HostEndpoint()
 	if err != nil {
 		return []Item{{Status: Fail, Label: "container engine", Detail: oneLine(err.Error()),
-			Hint: "the machine is a container: start its engine, or vmchamp setup another backend"}}
+			Hint: "vmchamp setup · pick the vm backend, or start the container engine"}}
 	}
 	cli, err := engine.NewClient(ctx)
 	if err != nil {
@@ -103,7 +103,7 @@ func engineNoteItems(e *Env) []Item {
 		items = append(items, Item{Status: Fail, Label: "/dev/net/tun", Detail: d, Hint: h})
 	}
 	if d := engine.SELinuxNote(cli); d != "" {
-		items = append(items, Item{Status: Warn, Label: "SELinux", Detail: d, Hint: "for a machine SELinux confines, use the vm backend"})
+		items = append(items, Item{Status: Warn, Label: "SELinux", Detail: d, Hint: "vmchamp setup · pick the vm backend, which SELinux confines"})
 	}
 	apparmor, rootful := engine.HostNotes(cli)
 	return append(items, hostNoteItems(e.Backend, apparmor, rootful)...)

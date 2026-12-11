@@ -33,7 +33,7 @@ func rebuildDistros(words []string) ([]string, error) {
 	var ds []string
 	for _, w := range words {
 		if plan.DistroByName(w) == nil {
-			return nil, fmt.Errorf("no Linux %q, one of %s", w, strings.Join(distroNames(), ", "))
+			return nil, fmt.Errorf("unknown distro %q: %s", w, orList(distroNames()))
 		}
 		if !slices.Contains(ds, w) {
 			ds = append(ds, w)
@@ -161,7 +161,7 @@ func selfRebuild(ctx context.Context, args []string) error {
 		return msErr
 	}
 	if cErr != nil && !errors.Is(cErr, engine.ErrNoEngine) {
-		ui.Warn(os.Stderr, "the containers: %v (their bases are left out)", cErr)
+		ui.Warn(os.Stderr, "cannot list the container machines, their bases are left out · %v", cErr)
 	}
 	es, skipped := rebuildEntries(ms)
 	ts, more := rebuildTargets(es, distros, func(ref string) bool { return len(engine.BasesOf(ref)) > 0 })
@@ -170,11 +170,11 @@ func selfRebuild(ctx context.Context, args []string) error {
 		fmt.Println(ui.Dim("left out: " + s))
 	}
 	if len(ts) == 0 {
-		what := "no base to rebuild: no project has a machine"
+		why := "no project has a machine"
 		if len(distros) > 0 {
-			what += " of " + strings.Join(distros, " or ")
+			why += " of " + orList(distros)
 		}
-		fmt.Println(what)
+		fmt.Println("nothing rebuilt" + ui.Aside(why))
 		return nil
 	}
 	var failed int
@@ -190,7 +190,7 @@ func selfRebuild(ctx context.Context, args []string) error {
 	if failed > 0 {
 		return fmt.Errorf("%d of %d %s not rebuilt", failed, len(ts), plural(len(ts), "base"))
 	}
-	fmt.Printf("Each project's next %s asks to rebuild its machine on the new base.\n", ui.Cyan("vmchamp start"))
+	fmt.Println(ui.Dim("each project's next vmchamp start offers its machine the new base"))
 	return nil
 }
 
