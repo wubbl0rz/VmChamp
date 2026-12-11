@@ -62,6 +62,7 @@ vmchamp itself.
 | `VMCHAMP_VIRTIOFSD` | the virtiofsd that shares `/work` into a vm | `VMCHAMP_VIRTIOFSD=/usr/libexec/virtiofsd` |
 | `VMCHAMP_QEMU_DATA` | qemu's data directory (`-L`: firmware, option ROMs) | `VMCHAMP_QEMU_DATA=/usr/share/qemu` |
 | `VMCHAMP_VSOCKD` | the vhost-device-vsock of network mode closed; needs vmchamp's patched one | `VMCHAMP_VSOCKD=$HOME/src/vsockd` |
+| `VMCHAMP_VNCVIEWER` | the VNC viewer `vmchamp start --desktop` opens, instead of the built-in one or the host's `vncviewer`; it gets `-SendPrimary=0` and the socket path | `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer` |
 | `VMCHAMP_UPGRADE_URL` | where `vmchamp self upgrade` fetches releases (a mirror, a test server); the release key's signature still decides | `VMCHAMP_UPGRADE_URL=http://127.0.0.1:8000` |
 | `VMCHAMP_CONSOLE_MAX` | the size in bytes at which the vm's console log rotates (default 8 MiB) | `VMCHAMP_CONSOLE_MAX=65536` |
 | `VMCHAMP_POPUP_SCALE` | the scale of vmchamp's own window (`vmchamp-notify --popup`, experimental), 1 to 3, instead of the display's `Xft.dpi` / 96 | `VMCHAMP_POPUP_SCALE=2` |

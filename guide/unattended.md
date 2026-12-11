@@ -7,7 +7,8 @@ Get JSON for scripts, CI and AI agents: these commands never ask and change noth
 ```text
 Usage: vmchamp unattended COMMAND [options]
 
-Print JSON for agents, scripts and CI. These never ask and change nothing.
+Print JSON for agents, scripts and CI. These never ask; only desktop
+changes something (it starts the machine's desktop).
 
 Commands:
   status       print the project's machine
@@ -16,6 +17,7 @@ Commands:
   groups       print the groups network rules can use
   filter       print the network rules
   self status  print vmchamp self status
+  desktop      forward the machine's desktop, print its socket
 
 Options:
   -h, --help  show this help
@@ -234,3 +236,41 @@ Examples:
   `error`), `label`, `detail`, `hint`, `brief`
 
 Exit status: 1 if any item is an error, else 0.
+
+## vmchamp unattended desktop
+
+```text
+Usage: vmchamp unattended desktop [-m NAME|DIR] [--stop]
+
+Start the running machine's desktop, forward it to a VNC socket on
+the host until killed, and print it as one JSON line. Opens no viewer.
+
+Options:
+  --stop                  stop the machine's desktop
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
+
+Examples:
+  vmchamp unattended desktop
+  vmchamp unattended desktop --stop
+```
+
+Starts the desktop in the running machine (it must have the feature
+`desktop`: `vmchamp features add desktop`, then `vmchamp start -d`), forwards
+it to a new VNC socket on the host and prints one JSON line once the forward
+is up. It then holds the forward until it gets SIGTERM or SIGINT, and removes
+the socket. It never opens a viewer and never asks. The desktop keeps running
+in the machine after it ends; `--stop` stops it.
+
+- `machine`: the machine's name
+- `running`: the desktop runs (false after `--stop`)
+- `socket`: the VNC socket on the host (0600, in a 0700 dir), while the
+  command runs: `vncviewer SOCKET` opens it
+- `display`: the X display in the machine: programs started there with
+  `DISPLAY=:20` show up on the desktop
+
+```json
+{"machine":"app","running":true,"socket":"/run/user/1000/vmchamp/desktop/app-4242.sock","display":":20"}
+```
+
+Errors (no machine running, no feature `desktop`) go to stderr; exit status 1.

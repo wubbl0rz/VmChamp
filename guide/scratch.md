@@ -15,6 +15,8 @@ Options:
   -y, --yes           do not ask
   --no                answer no to each question: keep the machine as it is
   --recreate          rebuild the machine on the newest base; keep the home
+  --desktop           open its desktop in a viewer too (feature desktop)
+  --no-viewer         with --desktop: only forward it, until Ctrl+C
   --verbose           show the full build output
   -m, --machine NAME  the scratch machine NAME, else a new one
   -h, --help          show this help
@@ -36,5 +38,8 @@ Other commands take its name with `-m`: `vmchamp stop -m try`,
 - Without a terminal, scratch needs `--detach` (no ssh session), and `--yes`
   where it would ask, as [start](start.md) does. `--no` answers no to each
   question instead and keeps the machine as it is.
+- `--desktop` and `--no-viewer` open its desktop as
+  [start](start.md#the-desktop) does: `vmchamp features add -m try desktop`
+  first.
 - It stays until you remove it: `vmchamp rm -m NAME` deletes the machine, its home,
   settings and rules after asking.

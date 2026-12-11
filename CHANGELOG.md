@@ -8,6 +8,25 @@ section after the version it tags).
 
 ### New
 
+- **A desktop for a machine: feature `desktop` and `vmchamp start
+  --desktop`.** The built-in feature `desktop` (vm and container, every
+  distro but AlmaLinux 10) puts Xvnc, IceWM, an xterm and vmchamp's
+  wallpaper into the machine's feature layer. `vmchamp start --desktop`
+  opens it in a VNC viewer window beside the ssh session, `start -d
+  --desktop` the window only (no terminal needed), `--desktop
+  --no-viewer` only forwards it to a socket on the host until Ctrl+C;
+  `scratch` takes the same options. Closing the window keeps the shell
+  and the other way round; the desktop runs until the machine stops.
+  🔐 No TCP port anywhere: Xvnc listens on a 0600 Unix socket in the
+  machine (it stops again should anything listen on its TCP ports),
+  ssh forwards it to a 0600 socket in a 0700 dir on the host, and the
+  viewer opens that. In the machine `vmchamp-desktop start|stop|status`
+  runs it (`DISPLAY=:20` for programs on it); for programs on the host
+  `vmchamp unattended desktop` starts it, holds the forward and prints
+  the socket as JSON. The viewer: `VMCHAMP_VNCVIEWER`, else the host's
+  `vncviewer`. Both skills know the desktop. The proof of concept
+  `vmchamp internal desktop` (TCP on the host's localhost, `--wallpaper`)
+  is gone.
 - The login greeting shows the week under its logo: a dot per day, the
   days so far filled (Monday one, Sunday all seven).
 
@@ -154,9 +173,6 @@ section after the version it tags).
 
 - `vmchamp filter blocked --clear` empties the record without a question
   (it is only a record); its `--yes` is gone.
-
-- The desktop proof of concept (`vmchamp internal desktop`) has vmchamp's
-  wallpaper without `--wallpaper` (a 105 KB JPEG in the binary).
 
 - A feature that needs `/dev/kvm` says it needs "nested on" ("feature
   vmchamp needs docker or podman, or nested on", "a vm with nested on"),
