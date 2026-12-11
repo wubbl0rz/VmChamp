@@ -201,6 +201,29 @@ func ensureInclude(t *ui.Task, p *project.Project, home string) {
 	}
 }
 
+// openReach tells why an editor vmchamp-open starts must not go to
+// runcfg.OpenAlias(name) (through ~/.ssh/config, editors take no -F):
+// setup s's Include is not where ssh reads it for every host, or the
+// alias reaches another setup's machine of the same name (the editor
+// would open a session there, not in the machine that asked).
+func openReach(home string, s runcfg.Setup, name string) error {
+	state, err := runcfg.CheckInclude(home, s.Include)
+	if err != nil {
+		return fmt.Errorf("~/.ssh/config: %v", err)
+	}
+	if state == runcfg.IncludeMissing || state == runcfg.IncludeLate {
+		return fmt.Errorf("~/.ssh/config does not include this machine's entry (%s): vmchamp self repair on the host puts it right", state)
+	}
+	if r := runcfg.ReachedBy(home, s, name); r.Other {
+		whose := "the default setup's"
+		if !r.Default {
+			whose = "another setup's (" + tildeHome(r.ConfigDir, home) + ")"
+		}
+		return fmt.Errorf("%s reaches %s machine %s, not this one: editors cannot open files here (rename one of the two machines)", runcfg.OpenAlias(name), whose, name)
+	}
+	return nil
+}
+
 // sameNameWarning is the warning when `ssh NAME.vmchamp` reaches another
 // setup's machine NAME (r): never refused, vmchamp itself reaches its own
 // machine with -F. The default setup's line comes first (EnsureInclude),

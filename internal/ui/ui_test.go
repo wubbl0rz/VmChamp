@@ -25,6 +25,21 @@ func TestSafe(t *testing.T) {
 	if strings.Contains(b.String(), "]52") {
 		t.Errorf("Warn printed %q", b.String())
 	}
+	// Colors that hide text or pose as vmchamp's own (hidden, reverse,
+	// blink, backgrounds) go, and so do bidi and zero width characters
+	// (audit2 MSC-4); text colors stay.
+	for in, want := range map[string]string{
+		"\x1b[8mhidden\x1b[0m":              "hidden\x1b[0m",
+		"\x1b[7mrev\x1b[5mblink\x1b[41mbg":  "revblinkbg",
+		"\x1b[30;47mx\x1b[48;5;1my":         "xy",
+		"\x1b[1;36mok\x1b[38;5;75mok\x1b[m": "\x1b[1;36mok\x1b[38;5;75mok\x1b[m",
+		"\x1b[38;2;1;2;3mrgb":               "\x1b[38;2;1;2;3mrgb",
+		"pre\u202eevil\u200bx\u200dy":       "preevilx\u200dy",
+	} {
+		if got := Safe(in); got != want {
+			t.Errorf("Safe(%q) = %q, want %q", in, got, want)
+		}
+	}
 }
 
 func TestBytes(t *testing.T) {

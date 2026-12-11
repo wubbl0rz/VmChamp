@@ -327,5 +327,5 @@ func RuleHelp(content string) string {
 	if content == "" {
 		return RuleRemoveHelp
 	}
-	return "sudo tee " + RuleFile + " >/dev/null <<'EOF'\n" + strings.TrimRight(content, "\n") + "\nEOF\n" + ruleApply
+	return "sudo install -m 0644 /dev/stdin " + RuleFile + " <<'EOF'\n" + strings.TrimRight(content, "\n") + "\nEOF\n" + ruleApply
 }

@@ -17,21 +17,12 @@ func sudoWrite(ctx context.Context, path, content string) error {
 		c.Stdin, c.Stdout, c.Stderr = in, io.Discard, os.Stderr
 		return c.Run()
 	}
-	var err error
-	if content == "" {
-		err = run(os.Stdin, "rm", "-f", "--", path)
-	} else {
-		err = run(strings.NewReader(content), "tee", "--", path)
-	}
-	if err != nil {
-		return err
-	}
-	for _, s := range [][]string{
-		{"udevadm", "control", "--reload"},
-		{"udevadm", "trigger", "--action=add", "--subsystem-match=usb"},
-		{"udevadm", "settle", "--timeout=10"},
-	} {
-		if err := run(os.Stdin, s...); err != nil {
+	for i, s := range sudoWriteSteps(path, content) {
+		in := io.Reader(os.Stdin)
+		if i == 0 && content != "" {
+			in = strings.NewReader(content)
+		}
+		if err := run(in, s...); err != nil {
 			return err
 		}
 	}

@@ -87,7 +87,7 @@ func hostGit(ctx context.Context, p *project.Project, conf string, args ...strin
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("git %s: %s", args[0], msg)
+		return "", ui.Untrusted(fmt.Errorf("git %s: %s", args[0], msg)) // the machine's "remote:" lines
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -105,7 +105,7 @@ func machineSh(ctx context.Context, p *project.Project, conf, script string) (st
 	out, stderr := engine.HeadBuffer{Max: 64 << 10}, engine.HeadBuffer{}
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("in %s: %s", p.Name, cmp.Or(strings.TrimSpace(stderr.String()), err.Error()))
+		return "", ui.Untrusted(fmt.Errorf("in %s: %s", p.Name, cmp.Or(strings.TrimSpace(stderr.String()), err.Error())))
 	}
 	return strings.TrimSpace(out.String()), nil
 }

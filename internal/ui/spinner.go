@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -310,19 +312,46 @@ var sgr = regexp.MustCompile(`^\x1b\[[0-9;]*m$`)
 // Safe makes s, a message that may carry a machine's text (an error with
 // what it printed), safe for the terminal over several lines: no escape
 // sequences but colors (OSC 52 would write the clipboard, others the
-// title or the screen), a space for each control character but newline
-// and tab.
+// title or the screen), and of those only text colors, bold, dim,
+// italic, underline and their resets (not hidden, reverse, blink or a
+// background: text that hides or poses as vmchamp's own); a space for
+// each control character but newline and tab; no format characters
+// (bidi controls, zero width ones) but the joiner of emoji.
 func Safe(s string) string {
 	s = escape.ReplaceAllStringFunc(s, func(e string) string {
-		if sgr.MatchString(e) {
+		if sgr.MatchString(e) && plainSGR(e[2:len(e)-1]) {
 			return e
 		}
 		return ""
 	})
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\x1b' { // ESC: only a color's is left
+		switch {
+		case unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\x1b': // ESC: only a color's is left
 			return ' '
+		case unicode.Is(unicode.Cf, r) && r != 0x200d:
+			return -1
 		}
 		return r
 	}, s)
+}
+
+// plainSGR tells whether the SGR parameters params (as in "1;36") only
+// set text colors, bold, dim, italic, underline or reset them.
+func plainSGR(params string) bool {
+	ps := strings.Split(params, ";")
+	for i := 0; i < len(ps); i++ {
+		n, err := strconv.Atoi(cmp.Or(ps[i], "0"))
+		switch {
+		case err != nil:
+			return false
+		case n <= 4 || n == 22 || n == 23 || n == 24 || n == 39 || n >= 30 && n <= 37 || n >= 90 && n <= 97:
+		case n == 38 && i+2 < len(ps) && ps[i+1] == "5":
+			i += 2
+		case n == 38 && i+4 < len(ps) && ps[i+1] == "2":
+			i += 4
+		default:
+			return false
+		}
+	}
+	return true
 }

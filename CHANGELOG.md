@@ -497,6 +497,50 @@ section after the version it tags).
 - `vmchamp filter`: `a` on a wide group such as `@host` or `@internet` in
   a project's groups view asks before allowing it on every port.
 
+- 🔐 **USB devices in a container machine (rootful engine) fail closed.**
+  When vmchamp cannot bring the machine's USB devices up to date (the
+  helper in the machine fails, is stopped or does not end), it stops the
+  machine instead of leaving a device there it should not have, and says
+  why in `vmchamp logs --bridge`. A failed update is tried again, also
+  after the last device was taken out of the setting; a part of the
+  machine's `/dev` the helper cannot look into no longer keeps it from
+  removing what it found. Taking a device out of a running container
+  machine now says that a device a program there has open stays usable
+  until the machine stops.
+- The USB access rule file is written readable (mode 0644) whatever your
+  umask, so vmchamp can read it again and `vmchamp self repair` can take
+  its rules back; the command printed to do it by hand does the same.
+- 🔐 **~/.ssh/config: only vmchamp's own lines count as vmchamp's.** An
+  `Include` of yours that merely has `vmchamp/` in its path (say
+  `~/dotfiles/vmchamp/…` inside a `Host` block) was taken for vmchamp's:
+  `vmchamp self repair` moved it and `self uninstall` deleted it. Now only
+  `Include ~/.ssh/vmchamp/*.conf` and a setup's
+  `~/.ssh/vmchamp/setup-…/*.conf` are vmchamp's. vmchamp's changes to
+  `~/.ssh/config` wait for each other (two starts at once lost a line),
+  start over when the file changed meanwhile, and reach the disk before
+  the file is replaced (no empty config after a crash).
+- 🔐 An editor `vmchamp-open` starts no longer opens a session in another
+  setup's machine of the same name (`open.NAME.vmchamp` reaches the
+  setup whose `Include` comes first): vmchamp-open then says so and
+  starts nothing; it also refuses while `~/.ssh/config` does not include
+  the machine's entry where ssh reads it.
+- `vmchamp self uninstall` looks at `~/.ssh/vmchamp` again right before
+  removing it: entries another setup made (and the shared key it uses)
+  while the question waited stay.
+- vmchamp writes a machine's ssh entry only for a plain machine name and
+  user name.
+- 🔐 What a machine prints is never shown as vmchamp's advice: an error
+  that carries a machine's output (clone, git to the machine) no longer
+  shows its last words as the indented command to run; lines about
+  Docker's and Podman's networks in the machine are one plain, cut line
+  each; and text from a machine in errors and warnings keeps only plain
+  text colours (no hidden, reversed, blinking or background text, no
+  bidi or zero-width characters).
+- A start with feature docker or podman no longer hands all of the host's
+  networks (LAN, VPN) to the machine on its command line: only those in
+  10.123–10.127, which its Docker and Podman pools must avoid. That step
+  now gives up after 2 minutes and keeps at most 16 KiB of what the
+  machine says.
 - `vmchamp setup`, after adding a USB access rule, no longer says a
   running machine gets the device "in a moment" when it runs without a
   USB controller yet: it says the device comes with its next start.

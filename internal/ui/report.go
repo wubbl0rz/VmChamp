@@ -5,6 +5,7 @@ package ui
 // (error:, warning:, hint:, the fix indented below).
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -67,9 +68,38 @@ func Hint(w io.Writer, f string, a ...any) {
 // Error prints a fatal error, git-style: "error: err". A command that
 // ends the message after ": " or "; " (SplitFix) goes on the next line,
 // indented, as the fix.
+// An Untrusted error (or one wrapping it) never has a fix line: its
+// text holds a machine's or a project's words.
 func Error(w io.Writer, err error) {
+	if IsUntrusted(err) {
+		Problem(w, KindError, err.Error(), "")
+		return
+	}
 	what, fix := SplitFix(err.Error())
 	Problem(w, KindError, what, fix)
+}
+
+// untrustedErr is an error whose text holds what a machine or a project
+// dir said (Untrusted).
+type untrustedErr struct{ err error }
+
+func (u *untrustedErr) Error() string { return u.err.Error() }
+func (u *untrustedErr) Unwrap() error { return u.err }
+
+// Untrusted marks err as holding a machine's (or project dir's) words:
+// Error never takes a fix line from it, or from an error wrapping it, so
+// a machine printing "x: sudo …" makes no vmchamp advice of it.
+func Untrusted(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &untrustedErr{err}
+}
+
+// IsUntrusted tells whether err is, or wraps, an Untrusted error.
+func IsUntrusted(err error) bool {
+	var u *untrustedErr
+	return errors.As(err, &u)
 }
 
 // SplitFix splits a one-line message "what: vmchamp cmd …" (or "what;

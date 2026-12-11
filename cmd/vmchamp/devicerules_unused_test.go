@@ -81,7 +81,7 @@ func TestAddDevices(t *testing.T) {
 	out := ui.Plain(stdoutOf(t, func() error { return addDevices(context.Background(), s, h, false, no) }))
 	all = append(all, out)
 	if f.wrote != 0 || !strings.Contains(out, "your user has no access to Dynastream Innovations ANT USBStick2 on this host: vmchamp setup asks to add the USB access rule, or run this:") ||
-		!strings.Contains(out, "sudo tee "+usb.RuleFile) {
+		!strings.Contains(out, "sudo install -m 0644 /dev/stdin "+usb.RuleFile) {
 		t.Fatalf("KEY=VALUE: wrote %d\n%s", f.wrote, out)
 	}
 	answer("n")

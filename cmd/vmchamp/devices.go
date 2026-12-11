@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -45,27 +46,32 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, say
 		return
 	}
 	defer os.Remove(file)
+	// last: the picks of the last sync; failed: it failed, so it runs
+	// again (also after the last entry went: a device may still be in
+	// the machine).
 	var last string
+	var failed bool
+	var lastErr string
 	var lastSync time.Time
 	t := time.NewTicker(devicesEvery)
 	defer t.Stop()
 	for {
-		specs := projectDevices(p)
-		devs, _ := usb.Scan(usb.SysRoot)
+		specs := devicesOf(p)
+		devs, _ := devicesScan()
 		all := usb.Pick(specs, devs)
 		picks := slices.Clone(all)
 		// Only what this user may open, on every backend: a rootful
 		// engine could open the rest, but the machine gets what its
 		// user could hand over (deviceStates says why not).
 		for i, m := range picks {
-			if m.Device != nil && !usb.Usable(*m.Device) {
+			if m.Device != nil && !devicesUsable(*m.Device) {
 				picks[i].Device, picks[i].NoAccess = nil, true
 			}
 		}
 		key := picksKey(picks)
-		if len(specs) > 0 || last != "" {
-			if key != last || time.Since(lastSync) >= devicesRepair {
-				r, err := engine.SyncUSB(ctx, b, p.VM(), picks, p.UID, p.GID)
+		if len(specs) > 0 || last != "" || failed {
+			if key != last || failed || time.Since(lastSync) >= devicesRepair {
+				r, err := devicesSync(ctx, b, p.VM(), picks, p.UID, p.GID)
 				lastSync = time.Now()
 				states := deviceStates(all, picks, r, err)
 				writeDeviceStates(file, states, say)
@@ -77,10 +83,14 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, say
 						say("device %s (%s): %s", st.Spec, st.Title, st.State)
 					}
 				}
-				last = key
-				if len(specs) == 0 {
-					last = ""
+				if e := fmt.Sprint(err); err != nil && len(states) == 0 && e != lastErr {
+					say("devices: %v", err)
+					lastErr = e
 				}
+				last = key
+				// A vm without a USB controller gets one only at its next
+				// start: no use asking again and again.
+				failed = err != nil && !errors.Is(err, engine.ErrNoUSBController)
 			}
 		}
 		select {
@@ -90,6 +100,14 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, say
 		}
 	}
 }
+
+// watchDevices' ways to the host and the machine (tests replace them).
+var (
+	devicesOf     = projectDevices
+	devicesScan   = func() ([]usb.Device, error) { return usb.Scan(usb.SysRoot) }
+	devicesUsable = usb.Usable
+	devicesSync   = engine.SyncUSB
+)
 
 // picksKey tells picks apart by what a sync does with them: each entry,
 // its device's node, and why it has none.

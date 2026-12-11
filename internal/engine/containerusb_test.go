@@ -13,12 +13,14 @@ import (
 )
 
 // The machine stops the helper (root in it can): the exec never ends,
-// and ContainerSyncUSB gives up after containerUSBWait.
+// and ContainerSyncUSB gives up after containerUSBWait and stops the
+// machine (fail closed: the sweep did not run).
 func TestContainerSyncUSBHangs(t *testing.T) {
 	old := containerUSBWait
 	containerUSBWait = 200 * time.Millisecond
 	t.Cleanup(func() { containerUSBWait = old })
 	release := make(chan struct{})
+	stopped := make(chan struct{}, 1)
 	cli := engineClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if engineMeta(w, r, dockerVersion, `{}`) {
 			return
@@ -29,6 +31,9 @@ func TestContainerSyncUSBHangs(t *testing.T) {
 			io.WriteString(w, `{"Id":"x1"}`)
 		case strings.HasSuffix(p, "/exec/x1/start"):
 			<-release // the helper never ends
+		case strings.HasSuffix(p, "/containers/vmchamp-p/stop"):
+			stopped <- struct{}{}
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.Error(w, "unexpected "+p, http.StatusInternalServerError)
 		}
@@ -43,11 +48,58 @@ func TestContainerSyncUSBHangs(t *testing.T) {
 	}()
 	select {
 	case err := <-res:
-		if err == nil || !strings.Contains(err.Error(), "timed out") {
+		if err == nil || !strings.Contains(err.Error(), "timed out") || !strings.Contains(err.Error(), "stopped") {
 			t.Errorf("err %v", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("ContainerSyncUSB still waits")
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Error("the machine was not stopped")
+	}
+}
+
+// The helper fails (exit 1: a hostile /dev tree, or killed by root in
+// the machine): ContainerSyncUSB stops the machine, fail closed. When
+// the caller ends (ctx), it does not.
+func TestContainerSyncUSBFailsClosed(t *testing.T) {
+	for _, cancelled := range []bool{false, true} {
+		stops := 0
+		cli := engineClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if engineMeta(w, r, dockerVersion, `{}`) {
+				return
+			}
+			switch p := r.URL.Path; {
+			case strings.HasSuffix(p, "/exec") && strings.Contains(p, "/containers/"):
+				w.WriteHeader(http.StatusCreated)
+				io.WriteString(w, `{"Id":"x1"}`)
+			case strings.HasSuffix(p, "/exec/x1/start"):
+				w.WriteHeader(http.StatusOK)
+			case strings.HasSuffix(p, "/exec/x1/json"):
+				io.WriteString(w, `{"ID":"x1","ExitCode":1}`)
+			case strings.HasSuffix(p, "/containers/vmchamp-p/stop"):
+				stops++
+				w.WriteHeader(http.StatusNoContent)
+			default:
+				http.Error(w, "unexpected "+p, http.StatusInternalServerError)
+			}
+		})
+		useDocker(t, cli)
+		ctx, cancel := context.WithCancel(context.Background())
+		if cancelled {
+			cancel()
+		}
+		d := usb.Device{Bus: 1, Addr: 5}
+		_, err := DockerBackend{}.ContainerSyncUSB(ctx, "vmchamp-p", []usb.Match{{Device: &d}}, 1000, 1000)
+		cancel()
+		if err == nil {
+			t.Fatalf("cancelled %v: no error", cancelled)
+		}
+		if want := map[bool]int{false: 1, true: 0}[cancelled]; stops != want {
+			t.Errorf("cancelled %v: %d stops, want %d (%v)", cancelled, stops, want, err)
+		}
 	}
 }
 

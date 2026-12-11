@@ -65,19 +65,20 @@ type uninstallPlan struct {
 	unreached []string // engines of recorded bases that do not answer: their images stay
 	builder   bool
 	builderSz int64
-	dirs      []pathItem   // vmchamp's own dirs (or what of them goes)
-	kept      []pathItem   // the homes, with --keep-homes
-	clones    []string     // homes that hold a cloned repo
-	ssh       runcfg.Setup // this setup's entries dir and Include line (zero: the default setup's)
-	sshFiles  []string     // entries of this setup's machines in its entries dir
-	sshDir    bool         // the entries dir goes whole (nothing of another setup in it), and its Include
-	sshExists bool         // there is an entries dir
-	sshKey    bool         // another setup's whose subdir goes: ~/.ssh/vmchamp (the key) goes too, nothing else uses it
-	sshOthers []string     // entries kept, of another setup
-	include   bool         // ~/.ssh/config has this setup's Include
-	bridges   []string     // bridge lock files of this setup (stopped first)
-	comps     []compItem   // what vmchamp completion --install made
-	notes     []string     // what it does not remove, and how to
+	dirs      []pathItem      // vmchamp's own dirs (or what of them goes)
+	kept      []pathItem      // the homes, with --keep-homes
+	clones    []string        // homes that hold a cloned repo
+	ssh       runcfg.Setup    // this setup's entries dir and Include line (zero: the default setup's)
+	sshFiles  []string        // entries of this setup's machines in its entries dir
+	sshDir    bool            // the entries dir goes whole (nothing of another setup in it), and its Include
+	sshExists bool            // there is an entries dir
+	sshKey    bool            // another setup's whose subdir goes: ~/.ssh/vmchamp (the key) goes too, nothing else uses it
+	sshOthers []string        // entries kept, of another setup
+	sshNames  map[string]bool // this setup's machines, for scanSSH
+	include   bool            // ~/.ssh/config has this setup's Include
+	bridges   []string        // bridge lock files of this setup (stopped first)
+	comps     []compItem      // what vmchamp completion --install made
+	notes     []string        // what it does not remove, and how to
 }
 
 // ownDirs returns this setup's dirs, each checked to be vmchamp's own
@@ -270,6 +271,15 @@ func (pl *uninstallPlan) planSSH(settingsDir string) {
 		cfg, _ := project.ConfigDir()
 		pl.ssh = runcfg.SetupOf(pl.home, cfg)
 	}
+	pl.sshNames = names
+	pl.scanSSH()
+}
+
+// scanSSH is planSSH's look at the entries dir, for the machines
+// pl.sshNames.
+func (pl *uninstallPlan) scanSSH() {
+	names := pl.sshNames
+	pl.sshFiles, pl.sshOthers, pl.sshKey, pl.sshExists = nil, nil, false, false
 	dir := pl.ssh.Dir
 	ents, err := os.ReadDir(dir)
 	pl.sshDir = true // nothing of another setup in it: the Include goes too
@@ -300,6 +310,20 @@ func (pl *uninstallPlan) planSSH(settingsDir string) {
 			pl.sshDir = false
 		}
 	}
+}
+
+// recheckSSH plans the ssh part again (scanSSH): what was to go whole
+// (the entries dir, the key) goes only if it still may; else only this
+// setup's own entries go.
+func (pl *uninstallPlan) recheckSSH() {
+	if pl.ssh.Dir == "" || pl.sshNames == nil {
+		return
+	}
+	now := uninstallPlan{home: pl.home, ssh: pl.ssh, sshNames: pl.sshNames}
+	now.scanSSH()
+	pl.sshDir = pl.sshDir && now.sshDir
+	pl.sshKey = pl.sshKey && now.sshKey
+	pl.sshFiles = now.sshFiles
 }
 
 // settingsName is the machine name for a settings file: its saved name,
@@ -524,6 +548,9 @@ func (pl *uninstallPlan) remove(ctx context.Context, out io.Writer) error {
 			fail(tildeHome(d.path, pl.home), err)
 		}
 	}
+	// Look again right before: another setup may have made entries
+	// (and use the key) while the question waited or machines stopped.
+	pl.recheckSSH()
 	if pl.sshDir {
 		dir := pl.sshSetup().Dir
 		if pl.sshKey {

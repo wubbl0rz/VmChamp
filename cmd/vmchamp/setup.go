@@ -250,7 +250,7 @@ func setup(ctx context.Context, args []string) error {
 			fmt.Printf("%s  %s%s applies them%s\n", ui.Bold(p.Name), saved, ui.Cyan("vmchamp stop"+hereOpt(p)+" && vmchamp start --recreate"+hereOpt(p)), ui.Aside("a rootless engine gives devices only to a new machine"))
 			return nil
 		}
-		fmt.Printf("%s  %sthe running machine takes the devices now %s %s\n", ui.Bold(p.Name), saved, ui.Dim("·"), ui.Cyan("vmchamp status"+hereOpt(p)))
+		fmt.Printf("%s  %sthe running machine takes the devices now%s %s %s\n", ui.Bold(p.Name), saved, unpickNote(m, cur, s), ui.Dim("·"), ui.Cyan("vmchamp status"+hereOpt(p)))
 		return nil
 	}
 	if pairs == nil { // the form's save said "settings saved" already
@@ -303,6 +303,21 @@ func setupNetworkNow(ctx context.Context, o netOut, p *project.Project, s *setti
 // nothing for a start to apply.
 // onlyDevices tells whether s differs from cur in the setting devices
 // alone (beside what is always the host's).
+// unpickNote is the aside for a running container machine when s
+// drops a device cur had: a device its programs opened already stays
+// open until the machine stops (removing the node does not close it).
+func unpickNote(m *engine.Machine, cur, s *settings.Settings) string {
+	if m == nil || m.Backend != engine.BackendContainer || cur == nil || s == nil {
+		return ""
+	}
+	for _, c := range cur.DeviceSpecs() {
+		if !slices.Contains(s.DeviceSpecs(), c) {
+			return ui.Aside("a device the machine has open stays usable there until it stops")
+		}
+	}
+	return ""
+}
+
 func onlyDevices(cur, s *settings.Settings) bool {
 	if cur == nil || s == nil || cur.Devices == s.Devices {
 		return false
