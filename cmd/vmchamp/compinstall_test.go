@@ -115,7 +115,7 @@ func TestCompInstallNoBashCompletion(t *testing.T) {
 	home := compHome(t, zshInfo{})
 	bashCompletionFiles = []string{filepath.Join(home, "none")}
 	out, err := compRun(t, true, home, "bash")
-	if err != nil || !strings.Contains(out, "warning: bash-completion is not installed, and only it loads that file: install it, or put this in ~/.bashrc instead\n  source <(vmchamp completion bash)\n") {
+	if err != nil || !strings.Contains(out, "warning: without bash-completion, bash does not load it; install bash-completion, or add this to ~/.bashrc:\n  source <(vmchamp completion bash)\n") {
 		t.Errorf("%v %q", err, out)
 	}
 	if exists(filepath.Join(home, ".bashrc")) {
@@ -140,7 +140,7 @@ func TestCompInstallForeign(t *testing.T) {
 		os.MkdirAll(filepath.Dir(path), 0o755)
 		os.WriteFile(path, []byte("mine\n"), 0o644)
 		_, err := compRun(t, true, home, shell)
-		if err == nil || !strings.Contains(err.Error(), path+" is there and not vmchamp's: not replacing it") {
+		if err == nil || !strings.Contains(err.Error(), path+" exists and is not vmchamp's: remove it first") {
 			t.Errorf("%s: %v", shell, err)
 		}
 		if out, err := compRun(t, false, home, shell); err != nil || out != "not installed: the "+shell+" completion\n" {
@@ -238,8 +238,8 @@ func TestCompInstallZshrc(t *testing.T) {
 		{"no compinit", "PS1='%% '\n", zshInfo{found: true, ok: true}, end + "nothing in your zsh config runs compinit; a new zsh loads it\n", ""},
 		{"starship last", "source ~/.zsh/plugins.zsh\neval \"$(starship init zsh)\"\n", nofp, end + "no dir of zsh's fpath is yours; a new zsh loads it\n", ""},
 		{"syntax highlighting last", "source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh\nsource /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh\n", nofp, end + "no dir of zsh's fpath is yours; a new zsh loads it\n", ""},
-		{"exec tmux", "compinit\nexec tmux\necho never\n", nofp, "added the zsh completion to ~/.zshrc, before line 2 (exec tmux), after which zsh reads no more · no dir of zsh's fpath is yours; a new zsh loads it\n", "exec tmux\n"},
-		{"return first", "return\n", nofp, "added the zsh completion to ~/.zshrc, before line 1 (return), after which zsh reads no more · no dir of zsh's fpath is yours; a new zsh loads it\n", "return\n"},
+		{"exec tmux", "compinit\nexec tmux\necho never\n", nofp, "added the zsh completion to ~/.zshrc, before line 2 (exec tmux) · no dir of zsh's fpath is yours; a new zsh loads it\n", "exec tmux\n"},
+		{"return first", "return\n", nofp, "added the zsh completion to ~/.zshrc, before line 1 (return) · no dir of zsh's fpath is yours; a new zsh loads it\n", "return\n"},
 		{"conditional exec", "[[ -z $TMUX ]] && exec tmux\nalias l=ls\n", nofp, end + "no dir of zsh's fpath is yours; a new zsh loads it\n", ""},
 		{"exec redirect", "exec 2>>~/zsh.log\n", nofp, end + "no dir of zsh's fpath is yours; a new zsh loads it\n", ""},
 		{"no zsh", "x\n", zshInfo{}, end + "no zsh in PATH to ask for its fpath; a new zsh loads it\n", ""},
@@ -317,7 +317,7 @@ func TestCompInstallZshrcByHand(t *testing.T) {
 	os.Symlink(dots, rc)
 	out, err := compRun(t, true, home, "zsh")
 	zshBlock := zshrcLine(home)
-	want := "note: ~/.zshrc is a link to ~/dots/zshrc, vmchamp does not write through it; add this line at its end yourself:\n    " + zshBlock
+	want := "note: ~/.zshrc is a link to ~/dots/zshrc; add this line at its end:\n    " + zshBlock
 	if err != nil || out != want || readFile(t, zshSourcePath(home)) != zshSource {
 		t.Errorf("link: %v\n%s", err, out)
 	}
@@ -327,7 +327,7 @@ func TestCompInstallZshrcByHand(t *testing.T) {
 	// Added by hand: uninstall says to remove it by hand.
 	os.WriteFile(dots, []byte("compinit\n\n"+zshBlock), 0o644)
 	out, err = compRun(t, false, home, "zsh")
-	if err != nil || !strings.HasPrefix(out, "note: ~/.zshrc is a link to ~/dots/zshrc, vmchamp does not write through it; remove the vmchamp line there yourself") {
+	if err != nil || !strings.HasPrefix(out, "note: ~/.zshrc is a link to ~/dots/zshrc; remove the vmchamp line there") {
 		t.Errorf("link uninstall: %v %q", err, out)
 	}
 	if readFile(t, dots) != "compinit\n\n"+zshBlock {
@@ -340,7 +340,7 @@ func TestCompInstallZshrcByHand(t *testing.T) {
 	os.Remove(rc)
 	os.WriteFile(rc, []byte("compinit\n"), 0o444)
 	out, err = compRun(t, true, home, "zsh")
-	if err != nil || !strings.HasPrefix(out, "note: ~/.zshrc is not writable; add this line at its end yourself:\n") {
+	if err != nil || !strings.HasPrefix(out, "note: ~/.zshrc is not writable; add this line at its end:\n") {
 		t.Errorf("read-only: %v %q", err, out)
 	}
 	if readFile(t, rc) != "compinit\n" {
@@ -404,11 +404,11 @@ func TestDetectShell(t *testing.T) {
 		}
 	}
 	t.Setenv("SHELL", "/bin/dash")
-	if _, err := detectShell(); err == nil || err.Error() != "which shell? $SHELL is /bin/dash, not one of bash, fish, zsh: name the shell" {
+	if _, err := detectShell(); err == nil || err.Error() != "no completion for /bin/dash: name the shell, bash, fish or zsh" {
 		t.Errorf("dash: %v", err)
 	}
 	t.Setenv("SHELL", "")
-	if _, err := detectShell(); err == nil || err.Error() != "which shell? $SHELL is not set: name one of bash, fish, zsh" {
+	if _, err := detectShell(); err == nil || err.Error() != "$SHELL is not set: name the shell, bash, fish or zsh" {
 		t.Errorf("none: %v", err)
 	}
 }

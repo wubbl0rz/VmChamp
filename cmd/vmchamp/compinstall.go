@@ -297,7 +297,7 @@ func (c compItem) remove() error {
 		return err
 	}
 	if c.manual != "" {
-		return fmt.Errorf("%s is a link to %s: remove the vmchamp line there yourself", c.path, c.manual)
+		return fmt.Errorf("%s is a link to %s: remove the vmchamp line there", c.path, c.manual)
 	}
 	fi, err := os.Lstat(c.path)
 	if err != nil {
@@ -379,7 +379,7 @@ func writeLoader(path, content string) (string, error) {
 		return "", err
 	}
 	if exists && !ours {
-		return "", fmt.Errorf("%s is there and not vmchamp's: not replacing it (remove it first to install the completion there)", path)
+		return "", fmt.Errorf("%s exists and is not vmchamp's: remove it first", path)
 	}
 	if exists {
 		if b, _ := os.ReadFile(path); string(b) == content {
@@ -400,11 +400,11 @@ func detectShell() (string, error) {
 	if _, ok := compShells[filepath.Base(sh)]; ok && sh != "" {
 		return filepath.Base(sh), nil
 	}
-	shells := strings.Join(compShellOrder, ", ")
+	shells := orList(compShellOrder)
 	if sh == "" {
-		return "", fmt.Errorf("which shell? $SHELL is not set: name one of %s", shells)
+		return "", fmt.Errorf("$SHELL is not set: name the shell, %s", shells)
 	}
-	return "", fmt.Errorf("which shell? $SHELL is %s, not one of %s: name the shell", sh, shells)
+	return "", fmt.Errorf("no completion for %s: name the shell, %s", sh, shells)
 }
 
 // compInstall installs shell's loader, or for zsh possibly the .zshrc line.
@@ -468,7 +468,7 @@ func compInstall(ctx context.Context, w io.Writer, home, shell string) error {
 		return err
 	}
 	if shell == "bash" && !slices.ContainsFunc(bashCompletionFiles, func(f string) bool { _, err := os.Stat(f); return err == nil }) {
-		ui.Problem(w, ui.KindWarning, "bash-completion is not installed, and only it loads that file: install it, or put this in ~/.bashrc instead", "source <(vmchamp completion bash)")
+		ui.Problem(w, ui.KindWarning, "without bash-completion, bash does not load it; install bash-completion, or add this to ~/.bashrc:", "source <(vmchamp completion bash)")
 	}
 	return nil
 }
@@ -502,7 +502,7 @@ func zshrcInstall(w io.Writer, home, why string) error {
 	}
 	line := zshrcLine(home)
 	byHand := func(what string) error {
-		ui.Problem(w, ui.KindNote, what+"; add this line at its end yourself:", "")
+		ui.Problem(w, ui.KindNote, what+"; add this line at its end:", "")
 		fmt.Fprint(w, "    "+line)
 		return nil
 	}
@@ -521,7 +521,7 @@ func zshrcInstall(w io.Writer, home, why string) error {
 		if err != nil {
 			target, _ = os.Readlink(rc)
 		}
-		return byHand(fmt.Sprintf("%s is a link to %s, vmchamp does not write through it", tildeHome(rc, home), tildeHome(target, home)))
+		return byHand(fmt.Sprintf("%s is a link to %s", tildeHome(rc, home), tildeHome(target, home)))
 	case !fi.Mode().IsRegular():
 		return fmt.Errorf("%s is not a file", rc)
 	}
@@ -540,7 +540,7 @@ func zshrcInstall(w io.Writer, home, why string) error {
 	}
 	where := "the end of " + tildeHome(rc, home)
 	if n > 0 {
-		where = fmt.Sprintf("%s, before line %d (%s), after which zsh reads no more", tildeHome(rc, home), n, stop)
+		where = fmt.Sprintf("%s, before line %d (%s)", tildeHome(rc, home), n, stop)
 	}
 	fmt.Fprintf(w, "added the zsh completion to %s%s\n", where, ui.Aside(why+"; a new zsh loads it"))
 	return nil
@@ -623,7 +623,7 @@ func compUninstall(ctx context.Context, w io.Writer, home, shell string) error {
 	}
 	for _, it := range items {
 		if it.manual != "" {
-			ui.Problem(w, ui.KindNote, fmt.Sprintf("%s is a link to %s, vmchamp does not write through it; remove the vmchamp line there yourself (the one ending in %q)", tildeHome(it.path, home), tildeHome(it.manual, home), zshrcMark), "")
+			ui.Problem(w, ui.KindNote, fmt.Sprintf("%s is a link to %s; remove the vmchamp line there (the one ending in %q)", tildeHome(it.path, home), tildeHome(it.manual, home), zshrcMark), "")
 			continue
 		}
 		if err := it.remove(); err != nil {
