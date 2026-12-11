@@ -50,6 +50,37 @@ func TestDesktopNoTCP(t *testing.T) {
 	}
 }
 
+// Security (DSK-5): only the user's programs may use the display: Xvnc
+// gets a fresh cookie (-auth, a 0600 file made under umask 077), the
+// session's programs get it in XAUTHORITY, the user's uid is let in
+// without it (xhost si:localuser), and every family installs xhost.
+func TestDesktopSessionAuth(t *testing.T) {
+	xvnc := desktopSession[strings.Index(desktopSession, "Xvnc :"):]
+	xvnc = xvnc[:strings.Index(xvnc, "&\n")]
+	if !strings.Contains(xvnc, `-auth "$auth"`) {
+		t.Errorf("Xvnc's line has no -auth:\n%s", xvnc)
+	}
+	pre := desktopSession[:strings.Index(desktopSession, "Xvnc :")]
+	for _, want := range []string{"auth=$dir/" + DesktopAuthName, `rm -f "$auth"`, "umask 077", "xauth -q -f \"$auth\" add :20 MIT-MAGIC-COOKIE-1 ", "/dev/urandom", `export XAUTHORITY="$auth"`} {
+		if !strings.Contains(pre, want) {
+			t.Errorf("no %q before Xvnc:\n%s", want, pre)
+		}
+	}
+	post := desktopSession[strings.Index(desktopSession, "export DISPLAY="):]
+	if !strings.Contains(post, `xhost "+si:localuser:$(id -un)"`) || strings.Contains(desktopSession, "xhost +\n") || strings.Contains(desktopSession, "xhost + ") {
+		t.Errorf("xhost:\n%s", post)
+	}
+	c, err := Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for fam, pkg := range map[string]string{"debian": "x11-xserver-utils", "fedora": "xhost", "rhel": "xorg-x11-server-utils", "arch": "xorg-xhost"} {
+		if !slices.Contains(c["desktop"].Packages[fam], pkg) {
+			t.Errorf("%s: no %s (xhost) in %q", fam, pkg, c["desktop"].Packages[fam])
+		}
+	}
+}
+
 // The start check finds a listening TCP socket on a guarded port, in
 // tcp and tcp6 tables, on any address, and ignores other states and
 // ports.

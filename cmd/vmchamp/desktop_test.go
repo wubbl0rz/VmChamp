@@ -52,15 +52,16 @@ func TestDesktopForwardSocketsOnly(t *testing.T) {
 // could make ssh's -L listen on TCP or read as an option.
 func TestMachineSocket(t *testing.T) {
 	for out, ok := range map[string]bool{
-		"/run/user/1000/vmchamp-desktop.sock\n":  true,
-		"/tmp/vmchamp-desktop-1000/x.sock":       true,
-		"":                                       false,
-		"x.sock\n":                               false,
-		"5920\n":                                 false,
-		"localhost:5920\n":                       false,
-		"/a b.sock\n":                            false,
-		"/a.sock\n/b.sock\n":                     false,
-		"/" + strings.Repeat("a", 120) + ".sock": false,
+		"/run/user/1000/vmchamp-desktop.sock\n":          true,
+		"/tmp/vmchamp-desktop-1000/vmchamp-desktop.sock": true,
+		"/tmp/vmchamp-desktop-1000/x.sock":               false,
+		"":                                               false,
+		"x.sock\n":                                       false,
+		"5920\n":                                         false,
+		"localhost:5920\n":                               false,
+		"/a b.sock\n":                                    false,
+		"/a.sock\n/b.sock\n":                             false,
+		"/" + strings.Repeat("a", 120) + ".sock":         false,
 	} {
 		got, err := machineSocket(out)
 		if (err == nil) != ok {
