@@ -1,8 +1,6 @@
 package plan
 
 import (
-	"encoding/xml"
-	"io"
 	"os/exec"
 	"strings"
 	"testing"
@@ -25,25 +23,16 @@ func TestDesktopScriptsParse(t *testing.T) {
 	}
 }
 
-// The menu is valid XML, and neither it nor the X resources have a
-// single quote: both go into the single-quoted sh -c of the session.
-func TestDesktopMenu(t *testing.T) {
-	d := xml.NewDecoder(strings.NewReader(desktopMenu))
-	for {
-		if _, err := d.Token(); err == io.EOF {
-			break
-		} else if err != nil {
-			t.Fatalf("menu: %v", err)
-		}
+// The X resources have no single quote (they go into the single-quoted
+// sh -c of the session), the session starts IceWM with its own
+// configuration.
+func TestDesktopSessionIceWM(t *testing.T) {
+	if strings.Contains(desktopResources, "'") {
+		t.Error("resources have a single quote")
 	}
-	for name, s := range map[string]string{"menu": desktopMenu, "resources": desktopResources, "theme": desktopTheme} {
-		if strings.Contains(s, "'") {
-			t.Errorf("%s has a single quote", name)
-		}
-	}
-	for _, want := range []string{`id="root-menu"`, "exec xterm", "Reconfigure"} {
-		if !strings.Contains(desktopMenu, want) {
-			t.Errorf("menu: no %q", want)
+	for _, want := range []string{"ICEWM_PRIVCFG=", "internal guest icewm", "icewm-session", "Connections: Accepted"} {
+		if !strings.Contains(DesktopSession, want) {
+			t.Errorf("session: no %q", want)
 		}
 	}
 }

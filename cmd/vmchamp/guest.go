@@ -40,15 +40,9 @@ var guestCmds = map[string]struct {
 	// a container: a layer VM or a build container, before any Setup
 	// (no InfoFile), so no check of its own.
 	"install": {-1, false, runGuestInstall},
-	// The desktop's (plan.DesktopSession), as its user: the wallpaper,
-	// kept fitted to the screen until the X server ends.
-	"wallpaper": {1, false, func(a []string) error {
-		// Until SIGTERM (kill, the session's stop) too, not only the X
-		// server's end: the command's own context does not reach here.
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-		defer stop()
-		return guest.Wallpaper(ctx, a[0])
-	}},
+	// The desktop's (plan.DesktopSession), as its user: IceWM's
+	// configuration, into DIR, with the wallpaper WALLPAPER (may be "").
+	"icewm": {2, false, func(a []string) error { return guest.IceWM(a[0], a[1]) }},
 }
 
 // checkVM is CheckVM for the in-machine command cmd: nil in a vmchamp
@@ -76,7 +70,7 @@ func runGuest(_ context.Context, args []string) error {
 	fl := newFlags("internal guest")
 	parseFlags(fl, args)
 	if fl.NArg() < 1 {
-		commandError(fl.Name(), "want a tool: hostname, settime, info, install, wallpaper")
+		commandError(fl.Name(), "want a tool: hostname, settime, info, install, icewm")
 	}
 	c, ok := guestCmds[fl.Arg(0)]
 	if !ok {

@@ -1,7 +1,7 @@
 package main
 
 // vmchamp internal desktop NAME: the desktop proof of concept. It
-// installs and starts a VNC desktop (Xvnc + Openbox + xterm) in the
+// installs and starts a VNC desktop (Xvnc + IceWM + xterm) in the
 // running machine, forwards its port to a free port on the host's
 // localhost over ssh and opens TigerVNC's vncviewer on it (or says
 // where to connect another viewer). The desktop keeps running when the
