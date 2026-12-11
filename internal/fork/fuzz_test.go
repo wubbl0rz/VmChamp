@@ -8,13 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
 // FuzzUnpack: whatever stream the other end sends, Unpack writes only
 // into its dir: beside it nothing appears, not through "..", absolute
-// names or symlinks it made before.
+// names or symlinks it made before; and it never hangs (10 s).
 func FuzzUnpack(f *testing.F) {
 	src := f.TempDir()
 	os.MkdirAll(filepath.Join(src, "a", "b"), 0o755)
@@ -49,7 +50,16 @@ func FuzzUnpack(f *testing.F) {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		Unpack(bufio.NewReader(bytes.NewReader(data)), dir, 1<<20)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			Unpack(bufio.NewReader(bytes.NewReader(data)), dir, 1<<20)
+		}()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("Unpack hangs on %q", data)
+		}
 		ents, err := os.ReadDir(parent)
 		if err != nil {
 			t.Fatal(err)

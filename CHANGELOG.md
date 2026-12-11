@@ -727,6 +727,13 @@ section after the version it tags).
 
 ### Internal
 
+- Fuzz targets for the groups file (round trip), the asks file, the
+  blocks record and its suggestions, `vmchamp-info filter`'s views of the
+  host's answers and the host command they offer (it parses in bash as
+  exactly its words), and the bridge's `net ask`. A suggested rule is
+  now the rule's text as the rules read it (a name in lower case; netd
+  lowercases names already, so nothing changes in use).
+
 - internal/netd TestForward and TestForwardRemoveOpen no longer fail
   under `go test ./...` load: they check the removed forward's listener
   is closed instead of dialing its TCP port, which another test may
