@@ -14,7 +14,9 @@ func TestFilterAddNoteErrors(t *testing.T) {
 	}{
 		{[]string{"filter", "add", "allow name/https a.example:@https # docs"}, `a note goes in --note: vmchamp filter add --note "…" <rule>`},
 		{[]string{"filter", "add", "allow", "name/https", "a.example:@https", "#", "docs"}, "a note goes in --note"},
-		{[]string{"filter", "add", "--note", "x"}, "which rule?"},
+		{[]string{"filter", "add", "--note", "x"}, "filter add needs a RULE"},
+		{[]string{"filter", "add"}, "filter add needs a RULE\n  vmchamp filter · picks from what was blocked"},
+		{[]string{"filter", "add", "--top"}, "filter add needs a RULE"},
 		{[]string{"filter", "--note", "x"}, "--top, --at and --note are options of filter add"},
 		{[]string{"filter", "add", "--note", "a\nb", "allow", "name/https", "a.example:@https"}, "a note is one line"},
 	} {

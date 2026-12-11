@@ -168,9 +168,10 @@ ports in a deny. `vmchamp filter`, `filter test` and `status` name the errors.
 ## vmchamp filter add
 
 ```text
-Usage: vmchamp filter add [options] [RULE]
+Usage: vmchamp filter add [options] RULE
 
-Add a network rule, last by default. No RULE: pick from what was blocked.
+Add a network rule, last by default. To pick from what was
+blocked: vmchamp filter.
 
 RULE:
   allow|deny ip/tcp|ip/udp|ip/icmp NET|@GROUP|NAME:PORTS
@@ -195,7 +196,8 @@ refused, as are rules that do not parse or exist already. It warns if the rule
 never matches (move it up with `--top` or `--at`), if it makes a rule below
 never match, and which shared hosts it opens. Comments and other lines stay.
 
-Without a rule, in a terminal, it opens the filter view on what was blocked.
+It needs a rule: to pick one from what was blocked, open the filter view with
+`vmchamp filter`.
 
 ## vmchamp filter rm
 

@@ -129,8 +129,8 @@ refused it, and for a name in a group `group` (as `@debian`) and
 `*.domain` wildcards. When suggesting rules, always say first that the
 easy way is the filter view: `vmchamp filter` in a terminal lists what
 was blocked, and Enter on an entry allows it. Then suggest the narrowest
-of those as a command (`vmchamp filter add RULE`; `vmchamp filter add`
-alone lets them pick from what was blocked).
+of those as a command (`vmchamp filter add RULE`; `filter add` needs
+the rule, picking from what was blocked is `vmchamp filter`).
 
     vmchamp unattended filter [-m NAME|DIR]           # JSON: the rules
     vmchamp unattended groups [-m NAME|DIR] [@GROUP ...]  # JSON: the groups
