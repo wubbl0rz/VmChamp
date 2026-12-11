@@ -501,10 +501,11 @@ section after the version it tags).
   ssh through `VMCHAMP_RELEASE_VIA`), waits for `SHA256SUMS.minisig2` and
   checks it with vmchamp's own code (`tools/minisig`, internal/upgrade);
   a bad one is moved aside. The apt and dnf repos (`tools/repo.sh
-  --fetch`, then `--sign`) are signed in a container without network
-  whose tmpfs alone gets the repo key, removed on every exit. Tests sign
-  with Go (`internal/minisign`). New flags: `--sig-wait`, `--no-repo`,
-  `--test`; gone: `--install-tools`, `--key-wait`, `--sources-only`.
+  --fetch`, then `--sign`) are built in a container without network,
+  removed on every exit; the repo key signs them on your own machine
+  too (below). Tests sign with Go (`internal/minisign`). New flags:
+  `--sig-wait`, `--no-repo`, `--test`; gone: `--install-tools`,
+  `--key-wait`, `--sources-only`.
   Two builds of one tag give the same SHA256SUMS. QEMU's configure runs
   without network (`--disable-download`; wheel and pip from Alpine, so
   nothing comes from PyPI any more); a built bundle that differs from the
@@ -518,10 +519,26 @@ section after the version it tags).
   vouches for every file: the packages against their releases'
   SHA256SUMS (the release key, vmchamp's own `minisig`), the signed rpms
   by the repo key and byte for byte the release's apart from the
-  signature header, InRelease, Release.gpg and repomd.xml.asc by the
-  committed repo key and the metadata through them, `vmchamp.asc` the
+  signature header, InRelease and repomd.xml.asc by the committed repo
+  key and the metadata through them, `vmchamp.asc` the
   committed key; links, devices, unsafe names and any file without a rule fail it. The
   workflow's actions are pinned by commit, its token reads only.
+- **The repo key signs on your own machine** (audit REL-1): no key,
+  password or other secret is on the workvm any more, not even in a
+  container. `tools/repo.sh --sign` (in the signing container: no
+  network, no terminal needed) prints two command lines for your
+  machine, like minisign's (scp from and to the workvm through
+  `VMCHAMP_RELEASE_VIA`, gpg in `~/.vmchamp-repo-gnupg`; for the project
+  folder too when the host shares it, for minisign as well): first the
+  rpm headers (rpmsign takes their signatures through repo.sh as its
+  gpg), then InRelease and repomd.xml.asc, which depend on the signed
+  rpms. It waits for each round (`--sig-wait`), checks every signature
+  with `tools/repo-key.pub.asc` alone (gpgv: that key, SHA-256 or
+  stronger, InRelease's text exactly Release), moves a bad one aside and
+  waits on. apt gets only InRelease (no Release.gpg). The repos no
+  longer need a terminal (no `--no-repo` for that); your machine needs
+  only gpg and ssh/scp. A test fails if the secret key is used on the
+  workvm's side.
 - `tools/upkeep.sh --only release` (also in a full run) watches the
   release Dockerfile's pins: Go, nfpm, the Debian and Arch images, the
   `# syntax=` line; a newer one is NEW once 7 days old.

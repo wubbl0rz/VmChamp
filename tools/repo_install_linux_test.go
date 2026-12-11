@@ -55,17 +55,12 @@ func imageTags(t *testing.T) []string {
 	return strings.Fields(out)
 }
 
-// buildSite runs repo.sh (the key there already) and moves build/pages
-// to dst.
+// buildSite runs repo.sh (signed on "your machine", as printed) and
+// moves build/pages to dst.
 func (b *repoBox) buildSite(t *testing.T, url, dst string) {
 	t.Helper()
 	b.fetch(t)
-	write(t, b.key(), b.secret, 0o600)
-	out, err := b.run(t, nil, "--sign", "--url", url)
-	if err != nil {
-		t.Fatalf("repo.sh: %v\n%s", err, out)
-	}
-	t.Log(out)
+	t.Log(b.signSite(t, nil, "--url", url))
 	if err := os.Rename(filepath.Join(b.repo, "build/pages"), dst); err != nil {
 		t.Fatal(err)
 	}

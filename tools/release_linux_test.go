@@ -23,7 +23,7 @@ var realTools = []string{
 	"sh", "git", "tar", "gzip", "sha256sum", "sed", "awk", "grep", "cut", "od",
 	"base64", "tr", "wc", "df", "mkdir", "rm", "mv", "chmod", "cat", "dirname",
 	"head", "tail", "uname", "du", "env", "date", "ls", "sort", "mktemp",
-	"id", "stat", "sleep", "rmdir", "cp", "touch", "stdbuf",
+	"id", "stat", "sleep", "rmdir", "cp", "touch",
 }
 
 // fakeDocker: version, buildx version and build (the stage out writes
@@ -53,7 +53,7 @@ run)
 	done
 	exec "$FAKE_MINISIG" "$@"
 	;;
-exec) printf '\000repo.sh --sign ran\n'; exit "${FAKE_EXEC:-0}" ;;
+exec) echo "repo.sh --sign ran"; exit "${FAKE_EXEC:-0}" ;;
 *) exit 0 ;;
 esac
 [ "$2" != version ] || { echo "github.com/docker/buildx v0.39.1 0123456"; exit 0; }
@@ -222,19 +222,6 @@ func (s *sandbox) start(t *testing.T, extra []string, args ...string) *started {
 	return startCmd(t, cmd)
 }
 
-// startTerminal runs release.sh on a terminal (script's pty).
-func (s *sandbox) startTerminal(t *testing.T, extra []string, args ...string) *started {
-	t.Helper()
-	p, err := exec.LookPath("script")
-	if err != nil {
-		t.Skip("no script here (util-linux)")
-	}
-	cmd := exec.Command(p, "-qec", "tools/release.sh "+strings.Join(args, " "), "/dev/null")
-	cmd.Dir = s.repo
-	cmd.Env = s.env(extra)
-	return startCmd(t, cmd)
-}
-
 func (s *sandbox) dockerLog(t *testing.T) string {
 	t.Helper()
 	b, _ := os.ReadFile(s.log)
@@ -266,18 +253,17 @@ func TestReleaseNoDocker(t *testing.T) {
 	s.untouched(t)
 }
 
-// Without a terminal: "go on?" names --yes, the repos name --no-repo;
-// --dry-run asks nothing and builds nothing.
+// Without a terminal: "go on?" names --yes; the repos need none (no
+// password here: the repo key signs on your machine); --dry-run asks
+// nothing and builds nothing.
 func TestReleaseNoTerminal(t *testing.T) {
 	s := newSandbox(t)
 	out, err := s.run(t, nil, "--no-repo", "v9.9.9")
 	mustFail(t, out, err, "release v9.9.9", "go on? · no terminal to answer: pass --yes")
 	s.untouched(t)
-	out, err = s.run(t, nil, "--yes", "v9.9.9")
-	mustFail(t, out, err, "the apt and dnf repos ask for the repo key's password on this terminal · no terminal: pass --no-repo")
-	s.untouched(t)
-	out, err = s.run(t, nil, "--dry-run", "--no-repo", "v9.9.9")
-	if err != nil || strings.Contains(out, "--yes") || !strings.Contains(out, "checks     THIRD-PARTY.md, THIRD-PARTY-GO.txt current") {
+	out, err = s.run(t, nil, "--dry-run", "v9.9.9")
+	if err != nil || strings.Contains(out, "--yes") || strings.Contains(out, "--no-repo") || !strings.Contains(out, "checks     THIRD-PARTY.md, THIRD-PARTY-GO.txt current") ||
+		!strings.Contains(out, "repos      apt and dnf, built in container vmchamp-release-sign (no network), signed on your machine (gpg: the rpm headers, then InRelease and repomd.xml.asc)") {
 		t.Errorf("--dry-run: %v\n%s", err, out)
 	}
 	s.untouched(t)
@@ -319,8 +305,8 @@ func TestReleasePreflightRefuses(t *testing.T) {
 }
 
 // The values in the commands printed for the maintainer's shell: a
-// branch, ssh name or DOCKER_HOST a shell would read (x$(cmd), a;b, an
-// option) is refused before anything is tagged.
+// branch or ssh name a shell would read (x$(cmd), a;b, an option) is
+// refused before anything is tagged.
 func TestReleaseHostCommandValues(t *testing.T) {
 	s := newSandbox(t)
 	s.git(t, "checkout", "-q", "-b", "x$(touch${IFS}PWNED)")
@@ -328,14 +314,14 @@ func TestReleaseHostCommandValues(t *testing.T) {
 	mustFail(t, out, err, `the branch "x$(touch${IFS}PWNED)" has characters a shell reads`, "use only letters, digits and ._/:@+=- (not first: -)")
 	s.untouched(t)
 	s.git(t, "checkout", "-q", "-b", "fine/branch-1.2")
-	out, err = s.run(t, []string{"VMCHAMP_RELEASE_VIA=-oProxyCommand=sh", "DOCKER_HOST=unix:///a;id"}, "--dry-run", "--no-repo", "v9.9.9")
-	mustFail(t, out, err, `the VMCHAMP_RELEASE_VIA "-oProxyCommand=sh" has characters`, `the DOCKER_HOST "unix:///a;id" has characters`)
+	out, err = s.run(t, []string{"VMCHAMP_RELEASE_VIA=-oProxyCommand=sh"}, "--dry-run", "--no-repo", "v9.9.9")
+	mustFail(t, out, err, `the VMCHAMP_RELEASE_VIA "-oProxyCommand=sh" has characters`)
 	if strings.Contains(out, "the branch") {
 		t.Errorf("fine/branch-1.2 refused:\n%s", out)
 	}
-	out, err = s.run(t, []string{"DOCKER_HOST=ssh://me@host:22"}, "--dry-run", "--no-repo", "v9.9.9")
+	out, err = s.run(t, []string{"VMCHAMP_RELEASE_VIA=me@workvm.test"}, "--dry-run", "--no-repo", "v9.9.9")
 	if err != nil {
-		t.Errorf("a plain branch, ssh name and DOCKER_HOST: %v\n%s", err, out)
+		t.Errorf("a plain branch and ssh name: %v\n%s", err, out)
 	}
 	gone(t, filepath.Join(s.repo, "PWNED"))
 }
@@ -384,6 +370,9 @@ func TestReleaseSignature(t *testing.T) {
 	}
 	if strings.Contains(out, "vmchamp-repo-") || strings.Contains(out, "GitHub Pages") {
 		t.Error("--no-repo, but the repos' tarball or Pages")
+	}
+	if strings.Contains(out, "in the project folder on the host") {
+		t.Error("the project folder's command, but no vmchamp-info says it is shared")
 	}
 	gone(t, sums+".minisig2.bad1")
 	notes, err := os.ReadFile(filepath.Join(s.repo, "build/release/v9.9.9/NOTES.md"))
@@ -446,8 +435,11 @@ func TestReleaseBuildFails(t *testing.T) {
 	}
 }
 
-// The repos: the packages fetched here, the signing container without
-// network, the key only in its tmpfs, removed on success and on failure.
+// The repos, without a terminal: the packages fetched here, the signing
+// container without network and without any key (no tmpfs for one, no
+// terminal), told where your machine finds the files, removed on
+// success and on failure. "signed" is in a folder the host shares (a
+// vmchamp-info that says so): the commands for the project folder too.
 func TestReleaseSigningContainer(t *testing.T) {
 	for _, c := range []struct {
 		name, exec string
@@ -456,8 +448,14 @@ func TestReleaseSigningContainer(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := newSandbox(t)
 			s.tagged(t, "v9.9.9")
-			r := s.startTerminal(t, []string{"FAKE_EXEC=" + c.exec}, "--yes", "--sig-wait", "60")
+			if c.ok {
+				write(t, filepath.Join(s.bin, "vmchamp-info"), "#!/bin/sh\ncat <<'EOF'\n  \"mounts\": [\n    {\n      \"guest\": \""+filepath.Dir(s.repo)+"\"\n    }\n  ],\nEOF\n", 0o755)
+			}
+			r := s.start(t, []string{"FAKE_EXEC=" + c.exec}, "--yes", "--sig-wait", "60")
 			r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2")
+			if pf := "  in the project folder on the host (it is this workvm's " + s.repo + "):\n    minisign -S -s ~/.minisign/minisign2.key -m build/release/v9.9.9/SHA256SUMS -t \"vmchamp 9.9.9\"\n  or over ssh (workvm.test; VMCHAMP_RELEASE_VIA):\n    d=$(mktemp -d) && scp"; c.ok != strings.Contains(r.out.String(), pf) {
+				t.Errorf("the project folder's command (%v):\n%s", c.ok, r.out)
+			}
 			sign(t, s.key.key, filepath.Join(s.repo, "build/release/v9.9.9/SHA256SUMS"), "vmchamp 9.9.9", "")
 			err := r.wait(t)
 			out := r.out.String()
@@ -490,17 +488,20 @@ func TestReleaseSigningContainer(t *testing.T) {
 			if !c.ok && !strings.Contains(out, "the repos were not signed") {
 				t.Error("no error")
 			}
-			// The fake exec starts with a NUL, as docker exec -t may.
-			if !strings.Contains(out, "repo.sh --sign ran") || strings.ContainsRune(out, 0) {
-				t.Errorf("exec's output not there or with its NUL: %q", out)
+			if !strings.Contains(out, "repo.sh --sign ran") {
+				t.Errorf("exec's output not there: %q", out)
 			}
 			log := s.dockerLog(t)
-			run := "run -d --name vmchamp-release-sign --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /run/vmchamp-release:mode=0700,uid="
+			run := "run -d --name vmchamp-release-sign --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:mode=1777,noexec,nosuid,size=256m --user "
 			i := strings.Index(log, run)
-			if i < 0 || !strings.Contains(log[i:], ",noexec,nosuid,size=16m") || !strings.Contains(log, "/build:/src/build") {
+			if i < 0 || !strings.Contains(log, "/build:/src/build") || strings.Contains(log, "/run/vmchamp-release") || strings.Contains(log, "exec -it") || strings.Contains(log, "exec -i ") {
 				t.Fatalf("no signing container as wanted:\n%s", log)
 			}
-			e := strings.Index(log, "exec -it -e VMCHAMP_REPO_KEY_HINT=gpg --armor --export-secret-keys @FPR@ | ssh 'workvm.test' \"docker exec -i vmchamp-release-sign sh -c 'umask 077; cat >/run/vmchamp-release/repo-key.asc'\" vmchamp-release-sign tools/repo.sh --sign")
+			shared := ""
+			if c.ok {
+				shared = "1"
+			}
+			e := strings.Index(log, "exec -e VMCHAMP_REPO_VIA=workvm.test -e VMCHAMP_REPO_DIR="+s.repo+" -e VMCHAMP_REPO_SHARED="+shared+" vmchamp-release-sign tools/repo.sh --sign --sig-wait 60\n")
 			if e < i {
 				t.Fatalf("no exec of repo.sh --sign after the start:\n%s", log)
 			}

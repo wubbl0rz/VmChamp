@@ -38,10 +38,7 @@ func newPagesSite(t *testing.T) *pagesSite {
 	b.release(t, "1.0.0-beta.1", false, nil, "")
 	b.release(t, "1.0.0", true, nil, "")
 	b.fetch(t)
-	write(t, b.key(), b.secret, 0o600)
-	if out, err := b.run(t, nil, "--sign"); err != nil {
-		t.Fatalf("repo.sh --sign: %v\n%s", err, out)
-	}
+	b.signSite(t, nil)
 	out, err := b.run(t, []string{"SOURCE_DATE_EPOCH=" + pagesEpoch}, "--pack", "v1.0.0")
 	if err != nil || !strings.Contains(out, "packed build/pages into build/release/v1.0.0/vmchamp-repo-v1.0.0.tar.gz") {
 		t.Fatalf("--pack: %v\n%s", err, out)
@@ -291,14 +288,9 @@ cp "$FAKE_GH_FROM/$tag/$p" "$dir/" 2>/dev/null || { echo "release asset not foun
 func TestPagesCheckBad(t *testing.T) {
 	s := newPagesSite(t)
 	good := s.siteEntries(t)
-	_, otherPub, otherSec := gpgKey(t, "someone else")
-	_ = otherPub
 	// The other key signs Release clear (InRelease) in a home of its own.
-	home := filepath.Join(s.b.dir, "other-gpg")
-	_ = os.MkdirAll(home, 0o700)
+	_, otherPub, home := gpgKey(t, "someone else")
 	genv := gpgHome(t, home)
-	write(t, filepath.Join(home, "sec.asc"), otherSec, 0o600)
-	runIn(t, home, genv, "gpg", "--batch", "--quiet", "--import", "sec.asc")
 	var release []byte
 	for _, e := range good {
 		if e.name == "deb/Release" {

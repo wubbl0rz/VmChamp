@@ -27,8 +27,8 @@
 #     release asset, whose sum is in v's SHA256SUMS (rpmsign --addsign
 #     changes the signature header only; the main header holds the
 #     payload's digest, which --checksig checks)
-#   - deb/InRelease and deb/Release.gpg (over deb/Release) signed by
-#     the repo key, InRelease's text is Release; Packages and Packages.gz
+#   - deb/InRelease signed by the repo key, its text is deb/Release
+#     (apt reads only InRelease: no Release.gpg); Packages and Packages.gz
 #     match Release's SHA256 lines, Packages.gz is Packages, each
 #     Packages entry names a deb here with its SHA256 and each deb has one
 #   - rpm/repodata/repomd.xml.asc signed by the repo key; every other
@@ -173,7 +173,7 @@ odd=$(find "$site" -mindepth 1 ! -type f ! -type d)
 LC_ALL=C sort "$work/files" | cmp -s - "$work/found" || die "unpacked, its files are not those listed"
 
 # --- every file under a rule ---
-fixed="deb/Packages deb/Packages.gz deb/Release deb/InRelease deb/Release.gpg rpm/repodata/repomd.xml rpm/repodata/repomd.xml.asc vmchamp.asc"
+fixed="deb/Packages deb/Packages.gz deb/Release deb/InRelease rpm/repodata/repomd.xml rpm/repodata/repomd.xml.asc vmchamp.asc"
 debvs= rpmvs= repodata=
 while read -r f; do
 	case " $fixed " in *" $f "*) continue ;; esac
@@ -251,7 +251,6 @@ done
 
 # --- apt ---
 signed --verify "$site/deb/InRelease" || die "deb/InRelease is not signed by the repo key $fpr"
-signed --verify "$site/deb/Release.gpg" "$site/deb/Release" || die "deb/Release.gpg is not the repo key's signature of deb/Release"
 GNUPGHOME=$home gpg --batch --quiet --output "$work/InRelease.txt" --decrypt "$site/deb/InRelease" 2>/dev/null </dev/null || :
 cmp -s "$work/InRelease.txt" "$site/deb/Release" || die "deb/InRelease does not sign deb/Release's text"
 awk '/^SHA256:/ { s = 1; next } /^[^ ]/ { s = 0 } s && NF == 3 { print $1, $2, $3 }' "$site/deb/Release" >"$work/release.sums"
@@ -274,7 +273,7 @@ while read -r h f; do
 	case $f in ./vmchamp_*_amd64.deb) ;; *) die "deb/Packages names \"$f\", no deb here" ;; esac
 	[ -f "$site/deb/${f#./}" ] && [ "$(sha "$site/deb/${f#./}")" = "$h" ] || die "deb/Packages: $f does not match"
 done <"$work/packages"
-echo "  deb: InRelease, Release.gpg signed by the repo key; Packages its; each deb in it"
+echo "  deb: InRelease signed by the repo key; Packages its; each deb in it"
 
 # --- dnf ---
 signed --verify "$site/rpm/repodata/repomd.xml.asc" "$site/rpm/repodata/repomd.xml" ||
