@@ -369,7 +369,7 @@ func (h Host) engineMisfit(s *Settings, r *guest.Requires) string {
 
 // SaveMisfit says why setup cannot save s on h (NoSudoConflict,
 // FeatureMisfit, NestedContainersMisfit), nil if it can; a last check, the
-// form and the questions refuse these already.
+// form and KEY=VALUE refuse these already.
 func (s *Settings) SaveMisfit(h Host) error {
 	if err := s.NoSudoConflict(h.GroupsOf); err != nil {
 		return err
@@ -549,9 +549,6 @@ func featureRow(s *Settings, h Host, c FeatureChoice) ui.Row {
 	}
 }
 
-// featuresHelp is the features' help in setup's questions.
-const featuresHelp = "names, as docker build, or none; built once per Linux and set of features, shared by every project with them"
-
 // noVMsWhy is h.NoVMs for after a note, as " (no /dev/kvm)".
 func noVMsWhy(h Host) string {
 	if h.NoVMs == "" {
@@ -646,16 +643,9 @@ func yesNo(b bool) string {
 
 // The form says beside a value what it means (the notes); its rows take
 // no typing (only setup's name row does); vmchamp setup --help and
-// guide/setup.md explain more. The line-mode questions (wizard.go) have
-// no notes: they keep longer helps (backendHelp, networkHelp, sudoHelp).
+// guide/setup.md explain more.
 
 const (
-	backendHelp = "vm: a VM with its own kernel (QEMU, built in) · container: Docker or Podman on the host, sharing its kernel; for hosts without VMs"
-	networkHelp = "all: everything is allowed · internet: the internet only, no LAN or host · filtered: only what you allow (vmchamp filter) · closed: no network"
-	sudoHelp    = "yes: sudo without a password · no: no sudo, no root at all"
-	// sudoRootful is sudoWarning on backend container on a rootful engine
-	// (named by %s), where root in the machine owns the bind mounts.
-	sudoRootful = "careful on %s: root in the machine is root on the host for /work and the home"
 	// noGitNote stands by clone where the project directory is no git repo.
 	noGitNote = "no .git found"
 	noGitHelp = "the project directory is no git repo"
@@ -787,20 +777,6 @@ func cpusCount(n int) string {
 	return strconv.Itoa(n) + " CPUs"
 }
 
-func cpusHelp(h Host) string {
-	if h.CPUs > 0 {
-		return fmt.Sprintf("a number from 1 to %d, the host's CPUs", h.CPUs)
-	}
-	return "a number, at least 1"
-}
-
-func memHelp(h Host) string {
-	if c := MemCap(h); c > 0 {
-		return fmt.Sprintf("e.g. 8 GiB, 512 MiB or 4096 (MiB), 256 MiB to %s; the host has %s, %s stay free for it", FormatMem(c), hostMem(h), FormatMem(hostReserveMiB))
-	}
-	return fmt.Sprintf("e.g. 8 GiB, 512 MiB or 4096 (MiB), at least 256 MiB; the host has %s", hostMem(h))
-}
-
 // parseDisk reads a disk size in GiB: "20 GiB", "20g", "20gb" or "20",
 // minDiskGiB to MaxDiskGiB.
 func parseDisk(a string) (int, error) {
@@ -843,30 +819,6 @@ func memParser(h Host) func(string) (int, error) {
 		}
 		return n, nil
 	}
-}
-
-// SudoHelp is the help on the sudo setting for backend on h's engine: on
-// container with a rootful engine (Docker, rootful Podman; one setup did
-// not ask counts as Docker) it warns what root in the machine means on
-// the host. On a rootless engine root in the machine is the user's own
-// ids on the host.
-func SudoHelp(backend string, h Host) string {
-	if w := sudoWarning(backend, h); w != "" {
-		return sudoHelp + " · " + w
-	}
-	return sudoHelp
-}
-
-// sudoWarning is what root in the machine means on the host for backend
-// on h's engine, "" where it is harmless (SudoHelp).
-func sudoWarning(backend string, h Host) string {
-	switch {
-	case !rootfulContainer(backend, h):
-		return ""
-	case h.EngineCaps.Podman:
-		return fmt.Sprintf(sudoRootful, "rootful Podman")
-	}
-	return fmt.Sprintf(sudoRootful, "Docker")
 }
 
 // lacks is a row's Hidden: s's backend takes none of the size settings

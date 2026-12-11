@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"bufio"
-	"context"
 	"strings"
 	"testing"
 
@@ -116,19 +114,5 @@ func TestFeatureRowsRequires(t *testing.T) {
 	linux.Move(-1) // ubuntu
 	if linux.Move(-1); s.Distro != "debian" || s.Features != "docker" {
 		t.Errorf("back to debian: %s %q", s.Distro, s.Features)
-	}
-}
-
-// The questions: docker refused on backend container until the answer is
-// without it.
-func TestAskFeaturesRequires(t *testing.T) {
-	s := Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "build"}
-	var out strings.Builder
-	got, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("docker\npodman\n")), &out, requiresHost, s)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if got != "podman" || !strings.Contains(out.String(), dockerWhy) {
-		t.Errorf("got %q\n%s", got, out.String())
 	}
 }

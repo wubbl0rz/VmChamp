@@ -1,11 +1,7 @@
 package settings
 
 import (
-	"bufio"
-	"context"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -156,72 +152,11 @@ func TestPresets(t *testing.T) {
 	}
 }
 
-func TestAsk(t *testing.T) {
-	ctx := context.Background()
-	h := Host{CPUs: 8, MemMiB: 16384, GitName: "M", GitEmail: "m@x", Timezone: "Europe/Berlin", Locale: "de_DE.UTF-8", VMs: true}
-	cur := Defaults(h)
-	ask := func(in string, cur Settings) (Settings, error) {
-		return Ask(ctx, bufio.NewReader(strings.NewReader(in)), io.Discard, cur, h)
-	}
-	// Enter everywhere: the proposal.
-	s, err := ask(strings.Repeat("\n", 9), cur)
-	if err != nil || s != cur {
-		t.Fatalf("all defaults: %+v, %v; want %+v", s, err, cur)
-	}
-	// Proposal is what Enter everywhere gives.
-	if s, err := ask("", cur); err != nil || s != Proposal(cur, h) {
-		t.Errorf("Proposal: %+v, Ask: %+v, %v", Proposal(cur, h), s, err)
-	}
-	// backend, linux: Enter; size: a bad answer, then custom by number (small, medium, max,
-	// custom); cpus: a bad answer, then 2; memory 6g; network, sudo:
-	// end of input (defaults). Timezone and locale are not asked: the
-	// host's.
-	cur.Timezone, cur.Locale = "", ""
-	s, err = ask("\n\nhuge\n4\nzero\n2\n6g\n", cur)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := cur
-	want.CPUs, want.MemMiB = 2, 6144
-	want.TakeHost(h)
-	if s != want {
-		t.Errorf("Ask = %+v, want %+v", s, want)
-	}
-	// A preset by name.
-	if s, err = ask("\n\nsmall\n", cur); err != nil || s.CPUs != 2 || s.MemMiB != 4096 {
-		t.Errorf("small: %+v, %v", s, err)
-	}
-	// Too many cpus for the 8 CPU host: asked again.
-	if s, err = ask("\n\ncustom\n9\n8\n", cur); err != nil || s.CPUs != 8 {
-		t.Errorf("cpus 9, then 8: %+v, %v", s, err)
-	}
-	// Saved values no preset has: custom is proposed, with them.
-	odd := cur
-	odd.CPUs, odd.MemMiB = 3, 3072
-	if s, err = ask("\n\n\n\n\n", odd); err != nil || s.CPUs != 3 || s.MemMiB != 3072 {
-		t.Errorf("custom proposed: %+v, %v", s, err)
-	}
-	// Ctrl+C: ctx's error.
-	cctx, cancel := context.WithCancel(ctx)
-	cancel()
-	r, _ := io.Pipe() // never answers
-	if _, err := Ask(cctx, bufio.NewReader(r), io.Discard, cur, h); !errors.Is(err, context.Canceled) {
-		t.Errorf("interrupted: %v", err)
-	}
-}
-
 func TestDistro(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384}
 	cur := Defaults(h)
 	if cur.Linux() != plan.Debian {
 		t.Errorf("default: %s", cur.Linux().Name)
-	}
-	// By number, and by name after a bad answer; one more only by name.
-	for in, want := range map[string]*plan.Distro{"3\n": plan.Fedora, "gentoo\nfedora\n": plan.Fedora, "6\nalma9\n": plan.Alma9} {
-		s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader(in)), io.Discard, cur, h)
-		if err != nil || s.Linux() != want {
-			t.Errorf("%q: %s, %v", in, s.Linux().Name, err)
-		}
 	}
 	// No distro: Debian. An unknown one: an error.
 	s, err := Parse([]byte("backend = \"vm\"\ncpus = 1\nmemory = 512\n"))
@@ -239,24 +174,15 @@ func TestDistro(t *testing.T) {
 	}
 }
 
-// A host without VMs proposes a container and asks nothing that only a VM
-// has: no backend, no disk, no nested, no internet.
-func TestAskContainer(t *testing.T) {
+// A host without VMs proposes a container, and the form hides what only a
+// VM has: size, cpus, memory, disk, nested.
+func TestContainerSettings(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384, GitName: "M", GitEmail: "m@x"}
 	cur := Defaults(h)
 	if cur.Backend != engine.BackendContainer || len(cur.Sizes()) != 0 {
 		t.Fatalf("Defaults without VMs: %+v", cur)
 	}
-	// linux: Enter (no size: a container has none); network: internet.
-	// Then the input ends.
-	var out strings.Builder
-	s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader("\ninternet\n")), &out, cur, h)
-	if err != nil || s.Network != engine.NetInternet || s.GitName != cur.GitName || s.DiskGiB != cur.DiskGiB {
-		t.Errorf("Ask = %+v, %v", s, err)
-	}
-	if strings.Contains(out.String(), "size") || strings.Contains(out.String(), "cpus") {
-		t.Errorf("a container's size asked:\n%s", out.String())
-	}
+	s := Proposal(cur, h)
 	rows := Rows(&s, h)
 	for _, l := range []string{"size", "cpus", "memory", "disk", "nested"} {
 		if r := rowNamed(rows, l); r.Hidden == nil || !r.Hidden() {
@@ -283,27 +209,22 @@ func TestAskContainer(t *testing.T) {
 	if d := Defaults(h); d.Backend != engine.BackendVM {
 		t.Errorf("Defaults with VMs: %+v", d)
 	}
-	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("lxc\ndocker\ncontainer\n")), io.Discard, Defaults(h), h)
-	if err != nil || len(s.Sizes()) != 0 {
-		t.Errorf("asked for container: %+v, %v", s, err)
+	ctr := Defaults(h)
+	if err := ctr.Set(h, "backend", "lxc"); err == nil {
+		t.Error("backend lxc taken")
 	}
-	// Neither VMs nor an engine: setup says so first, on Engine alone not.
+	if err := ctr.Set(h, "backend", "container"); err != nil || len(ctr.Sizes()) != 0 {
+		t.Errorf("set container: %+v, %v", ctr, err)
+	}
+	// Neither VMs nor an engine: no machines (the form's backend note
+	// says so, TestBackendRowNoVMs); on Engine alone not.
 	for _, tc := range []struct {
 		h    Host
-		warn bool
+		none bool
 	}{{Host{CPUs: 8}, true}, {Host{CPUs: 8, Engine: true}, false}, {Host{CPUs: 8, VMs: true}, false}} {
-		var out strings.Builder
-		_, _ = Ask(context.Background(), bufio.NewReader(strings.NewReader("")), &out, Defaults(tc.h), tc.h)
-		if got := strings.Contains(out.String(), "can run no machines"); got != tc.warn || tc.h.NoMachines() != tc.warn {
-			t.Errorf("%+v: warned %v, NoMachines %v; output %q", tc.h, got, tc.h.NoMachines(), out.String())
+		if tc.h.NoMachines() != tc.none {
+			t.Errorf("%+v: NoMachines %v", tc.h, tc.h.NoMachines())
 		}
-	}
-	// Only container: setup says why.
-	out.Reset()
-	noKVM := Host{CPUs: 8, Engine: true, NoVMs: "no /dev/kvm"}
-	_, _ = Ask(context.Background(), bufio.NewReader(strings.NewReader("")), &out, Defaults(noKVM), noKVM)
-	if !strings.Contains(out.String(), "backend container: this host cannot run VMs (no /dev/kvm)") {
-		t.Errorf("only container: %q", out.String())
 	}
 }
 
@@ -429,67 +350,6 @@ func TestNetwork(t *testing.T) {
 	}
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "vmchamp setup") {
 		t.Errorf("Load of network=nope: %v", err)
-	}
-}
-
-// The wizard asks only the form's top rows; the advanced ones stay as they
-// were (defaults the first time); clone off without a git repo.
-func TestAskNoAdvanced(t *testing.T) {
-	h := Host{CPUs: 8, MemMiB: 16384, GitName: "M", GitEmail: "m@x", VMs: true, Engine: true, Git: true}
-	// Enter at each question there is, then answers for questions that
-	// must not come (they would be refused as a network, sudo, ...).
-	in := strings.Repeat("\n", 6)
-	var out strings.Builder
-	s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader(in)), &out, Defaults(h), h)
-	if err != nil || s != Proposal(Defaults(h), h) || s.GitName != "M" || s.SSHAgent || s.Nested || s.Clone || s.Clipboard != ClipboardYes || s.DiskGiB != DefaultDiskGiB {
-		t.Errorf("first time: %+v, %v", s, err)
-	}
-	for _, l := range []string{"disk", "git", "ssh_agent", "nested", "clone", "clipboard"} {
-		if strings.Contains(out.String(), " "+l+" ") {
-			t.Errorf("%s asked:\n%s", l, out.String())
-		}
-	}
-	for _, l := range []string{"backend", "linux", "size", "network", "sudo"} {
-		if !strings.Contains(out.String(), " "+l+" ") {
-			t.Errorf("%s not asked:\n%s", l, out.String())
-		}
-	}
-	cur := Defaults(h)
-	cur.DiskGiB, cur.GitName, cur.GitEmail, cur.SSHAgent, cur.Nested, cur.Clone, cur.Clipboard = 200, "", "", true, true, true, ClipboardQuiet
-	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader(in)), io.Discard, cur, h)
-	if err != nil || s.DiskGiB != 200 || s.GitName != "" || !s.SSHAgent || !s.Nested || !s.Clone || s.Clipboard != ClipboardQuiet {
-		t.Errorf("saved ones: %+v, %v", s, err)
-	}
-	h.Git = false
-	if s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader(in)), io.Discard, cur, h); err != nil || s.Clone {
-		t.Errorf("no git repo: %+v, %v", s, err)
-	}
-}
-
-// The wizard asks network on both backends, from what the backend offers;
-// a change to container keeps internet.
-func TestAskNetwork(t *testing.T) {
-	h := Host{CPUs: 8, MemMiB: 16384, Engine: true}
-	// linux: Enter; network: lan (no network), then internet.
-	var out strings.Builder
-	s, err := Ask(context.Background(), bufio.NewReader(strings.NewReader("\nlan\ninternet\n")), &out, Defaults(h), h)
-	if err != nil || s.Network != engine.NetInternet || !strings.Contains(out.String(), "is not a network") {
-		t.Errorf("container: %+v, %v\n%s", s, err, out.String())
-	}
-	h.VMs = true
-	cur := Defaults(h)
-	if cur.Network != engine.NetInternet {
-		t.Fatalf("vm default: %+v", cur)
-	}
-	// backend: container; linux: Enter; network: Enter.
-	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("container\n\n\n")), io.Discard, cur, h)
-	if err != nil || s.Backend != engine.BackendContainer || s.Network != engine.NetInternet {
-		t.Errorf("vm to container: %+v, %v", s, err)
-	}
-	// backend: container; linux: Enter; network: closed.
-	s, err = Ask(context.Background(), bufio.NewReader(strings.NewReader("container\n\nclosed\n")), io.Discard, cur, h)
-	if err != nil || s.Network != engine.NetClosed {
-		t.Errorf("container closed: %+v, %v", s, err)
 	}
 }
 

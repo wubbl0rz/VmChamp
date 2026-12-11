@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"bufio"
-	"context"
 	"strings"
 	"testing"
 
@@ -171,30 +169,6 @@ func TestFeatureRowsNeeds(t *testing.T) {
 	}
 	if s.Nested {
 		t.Error("nested switched on")
-	}
-}
-
-// The questions: vmchamp refused until what it needs is typed with it;
-// the list says what it needs.
-func TestAskFeaturesNeeds(t *testing.T) {
-	s := Settings{Backend: engine.BackendVM, Distro: "debian"}
-	var out strings.Builder
-	got, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("vmchamp\ndocker vmchamp\n")), &out, needsHost, s)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if got != "docker,vmchamp" || !strings.Contains(out.String(), "feature vmchamp "+innerNeeds) {
-		t.Errorf("got %q\n%s", got, out.String())
-	}
-	s.Nested = true
-	out.Reset()
-	if got, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("vmchamp\n")), &out, needsHost, s); err != nil || got != "vmchamp" {
-		t.Errorf("nested: %q %v\n%s", got, err, out.String())
-	}
-	s = Settings{Backend: engine.BackendContainer, Distro: "debian"}
-	out.Reset()
-	if _, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("?\npodman vmchamp\n")), &out, needsHost, s); err != nil || !strings.Contains(out.String(), "vmchamp: v (needs podman)") || !strings.Contains(out.String(), "kvmonly: k (not here: needs a vm with nested)") {
-		t.Errorf("help: %v\n%s", err, out.String())
 	}
 }
 

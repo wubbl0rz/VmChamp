@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"bufio"
-	"context"
 	"strings"
 	"testing"
 
@@ -81,20 +79,9 @@ func TestFeatureRowsRootlessPodman(t *testing.T) {
 	}
 }
 
-// The questions on rootless Podman: podman listed as not here with
-// start's reason, refused until the answer is without it.
-func TestAskFeaturesRootlessPodman(t *testing.T) {
-	s := Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "build"}
-	var out strings.Builder
-	got, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("podman\nchrome\n")), &out, podmanHost, s)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if got != "chrome" || !strings.Contains(out.String(), "(not here: "+rootlessWhy+")") || !strings.Contains(out.String(), "feature podman does not fit a container on rootless Podman") {
-		t.Errorf("got %q\n%s", got, out.String())
-	}
-	// Before asking, the questions take it out of the proposal.
-	s.Features = "build,podman"
+// On rootless Podman the proposal loses podman (dropMisfitFeatures).
+func TestProposalRootlessPodman(t *testing.T) {
+	s := Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "build,podman"}
 	s.dropMisfitFeatures(podmanHost)
 	if s.Features != "build" {
 		t.Errorf("proposal: %q", s.Features)
@@ -119,24 +106,24 @@ func TestSaveMisfitRootlessPodman(t *testing.T) {
 	}
 }
 
-// The sudo help warns of root on the host only on a rootful engine:
+// The sudo row's note warns of root on the host only on a rootful engine:
 // Docker (also when setup did not ask the engine) and rootful Podman,
 // not on rootless Podman or rootless Docker, nor on vm.
-func TestSudoHelpEngine(t *testing.T) {
-	const warn = "root on the host"
+func TestSudoNoteEngine(t *testing.T) {
+	const warn = "root on /work"
 	for _, c := range []struct {
 		name             string
 		backend          string
 		podman, rootless bool
 		want             string // "": no warning
 	}{
-		{"docker", engine.BackendContainer, false, false, "careful on Docker"},
-		{"rootful podman", engine.BackendContainer, true, false, "careful on rootful Podman"},
+		{"docker", engine.BackendContainer, false, false, warn},
+		{"rootful podman", engine.BackendContainer, true, false, warn},
 		{"rootless podman", engine.BackendContainer, true, true, ""},
 		{"rootless docker", engine.BackendContainer, false, true, ""},
 		{"vm", engine.BackendVM, false, false, ""},
 	} {
-		h := SudoHelp(c.backend, Host{EngineCaps: engine.EngineCaps{Podman: c.podman, Rootless: c.rootless}})
+		h := sudoNote(&Settings{Backend: c.backend}, Host{EngineCaps: engine.EngineCaps{Podman: c.podman, Rootless: c.rootless}})
 		switch {
 		case c.want == "" && strings.Contains(h, warn):
 			t.Errorf("%s: %q warns", c.name, h)

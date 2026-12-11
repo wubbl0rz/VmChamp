@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"bufio"
-	"context"
 	"strings"
 	"testing"
 
@@ -103,24 +101,6 @@ func TestSudoRow(t *testing.T) {
 	}
 }
 
-// The questions: sudo no, then docker refused until the answer is
-// without it.
-func TestAskSudo(t *testing.T) {
-	s := Settings{Backend: engine.BackendContainer, Network: engine.NetAll, Features: "docker"}
-	in := "\n" + // network
-		"n\n" + // sudo
-		"docker\n" + // refused
-		"podman\n"
-	var out strings.Builder
-	got, err := askRest(context.Background(), bufio.NewReader(strings.NewReader(in)), &out, s, sudoHost)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if !got.NoSudo || got.Features != "podman" || !strings.Contains(out.String(), "group docker") {
-		t.Errorf("got %+v\n%s", got, out.String())
-	}
-}
-
 // Rootless containers in a container machine: refused on a rootless
 // Podman engine; fine on rootful Docker and in a vm (alma8: the
 // feature's requires).
@@ -151,22 +131,6 @@ func TestNestedContainersMisfit(t *testing.T) {
 			t.Errorf("%+v rootless %v: %v", c.s, c.rootless, err)
 		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("%+v rootless %v: %v, want %q", c.s, c.rootless, err, c.want)
-		}
-	}
-}
-
-// TestSudoHelp: the warning about root in the machine shows on backend
-// container only, and the help stays short.
-func TestSudoHelp(t *testing.T) {
-	if h := SudoHelp(engine.BackendContainer, Host{}); !strings.Contains(h, "root on the host") {
-		t.Errorf("docker: %q lacks the warning", h)
-	}
-	if h := SudoHelp(engine.BackendVM, Host{}); strings.Contains(h, "Docker") {
-		t.Errorf("vm: %q has the docker warning", h)
-	}
-	for _, h := range []string{networkHelp, SudoHelp(engine.BackendContainer, Host{})} {
-		if len([]rune(h)) > 160 {
-			t.Errorf("help of %d chars, want at most two lines: %q", len([]rune(h)), h)
 		}
 	}
 }

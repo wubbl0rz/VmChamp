@@ -26,7 +26,7 @@ Where the files go: [self](self.md#where-vmchamp-keeps-its-files).
 | `VISUAL`, `EDITOR` | the editor of `vmchamp self config edit`, `vmchamp features new` and `features edit`, and of the custom setup in `vmchamp setup`; else vi | `EDITOR="code -w"` |
 | `PAGER`, `LESS` | the pager of `vmchamp logs` with a log option (else less); `LESS` unset gets `FRX` | `PAGER=most` |
 | `NO_COLOR` | set: no colors, and the terminal is not asked for its background | `NO_COLOR=1` |
-| `TERM` | `dumb`: no colors, no spinner | `TERM=dumb` |
+| `TERM` | `dumb`: no colors, no spinner, and no setup form: `vmchamp setup` then takes settings as `KEY=VALUE` only (as without a terminal) | `TERM=dumb` |
 | `COLORTERM` | `truecolor` or `24bit`: the logo and project names in full color, else 256 colors | `COLORTERM=truecolor` |
 | `COLORFGBG` | the terminal's colors (rxvt, Konsole): tells light or dark with theme `auto` | `COLORFGBG=0;15` |
 | `SHELL` | the shell `vmchamp completion --install` installs for, without a shell given | `SHELL=/bin/zsh` |

@@ -185,11 +185,21 @@ func TestStartTakesNothingOver(t *testing.T) {
 	if hasSettings(project.At(dir)) || !hasSettings(old) {
 		t.Fatalf("no terminal: taken over\n%s", out)
 	}
-	// A terminal with default answers: a new project; the orphan stays.
+	// A terminal (no form under go test): setup's error again, nothing
+	// taken over, no word of the orphan.
 	fakeTerminal(t, true)
 	out, err = plainOut(t, func() error { return start(e.ctx, []string{"--detach", "-m", dir}) })
-	if err != nil || spoke(out, err) {
+	if err == nil || !strings.Contains(err.Error(), "setup needs a terminal, or settings") || spoke(out, err) {
 		t.Errorf("terminal: %v\n%s", err, out)
+	}
+	if hasSettings(project.At(dir)) || !hasSettings(old) {
+		t.Fatalf("terminal: taken over\n%s", out)
+	}
+	// The first setup (KEY=VALUE): a new project under a free name; the
+	// orphan stays.
+	out, err = plainOut(t, func() error { return setup(e.ctx, []string{"-m", dir, "network=internet"}) })
+	if err != nil || spoke(out, err) {
+		t.Errorf("setup: %v\n%s", err, out)
 	}
 	if p, _ := withSavedName(project.At(dir)); p.Name == "newapp" || !hasSettings(old) || len(goneProjects("")) != 1 {
 		t.Errorf("terminal: taken over (%s)\n%s", p.Name, out)
