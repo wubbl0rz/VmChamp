@@ -91,6 +91,7 @@ func untilStopLine(l string) bool {
 // cleaned and cut by the bridge), and what became of it.
 type Ask struct {
 	Rule      string    `json:"rule"`
+	Key       string    `json:"key,omitempty"` // the rule's egress.Rule.Key
 	Why       string    `json:"why,omitempty"`
 	Asked     time.Time `json:"asked"`
 	State     string    `json:"state"`
@@ -132,32 +133,42 @@ func (f *File) Last() *Ask {
 	return &f.Asks[len(f.Asks)-1]
 }
 
-// Of is the newest ask of rule, nil if none.
-func (f *File) Of(rule string) *Ask {
+// Of is the newest ask of the rule with key (egress.Rule.Key), nil if
+// none.
+func (f *File) Of(key string) *Ask {
 	for i := len(f.Asks) - 1; i >= 0; i-- {
-		if f.Asks[i].Rule == rule {
+		if f.Asks[i].key() == key {
 			return &f.Asks[i]
 		}
 	}
 	return nil
 }
 
-// Add records an ask of rule (checked already) at now: new reports
-// whether it is new (the same rule asked again while open is the same
-// ask). ErrBusy if another is open, a DeniedError if rule was denied
-// less than DeniedFor ago.
-func (f *File) Add(rule, why string, now time.Time) (a Ask, new bool, err error) {
+// key is a's Key, its rule if it has none.
+func (a *Ask) key() string {
+	if a.Key != "" {
+		return a.Key
+	}
+	return a.Rule
+}
+
+// Add records an ask of rule (checked already), key its egress.Rule.Key,
+// at now: new reports whether it is new (the same rule asked again
+// while open, written in any way, is the same ask). ErrBusy if another
+// is open, a DeniedError if the rule was denied less than DeniedFor ago,
+// written in any way.
+func (f *File) Add(rule, key, why string, now time.Time) (a Ask, new bool, err error) {
 	f.prune(now)
 	if o := f.Open(); o != nil {
-		if o.Rule == rule {
+		if o.key() == key {
 			return *o, false, nil
 		}
 		return Ask{}, false, ErrBusy
 	}
-	if l := f.Of(rule); l != nil && l.State == Denied && now.Sub(l.Decided) < DeniedFor {
+	if l := f.Of(key); l != nil && l.State == Denied && now.Sub(l.Decided) < DeniedFor {
 		return Ask{}, false, &DeniedError{Until: l.Decided.Add(DeniedFor)}
 	}
-	a = Ask{Rule: rule, Why: why, Asked: now, State: Open}
+	a = Ask{Rule: rule, Key: key, Why: why, Asked: now, State: Open}
 	f.Asks = append(f.Asks, a)
 	return a, true, nil
 }

@@ -30,6 +30,10 @@ var ErrDesktopStopped = errors.New("the desktop does not run")
 // DesktopSocketName is the name of Xvnc's socket in the desktop's dir.
 const DesktopSocketName = "vmchamp-desktop.sock"
 
+// DesktopAuthName is the name of Xvnc's cookie file (-auth) in the
+// desktop's dir.
+const DesktopAuthName = "vmchamp-desktop.xauth"
+
 // desktopWallpaper is the desktop's background (the mascot in its box,
 // docs assets wall-v3, 1920x1080 JPEG): always vmchamp's.
 //
@@ -70,21 +74,32 @@ XTerm*saveLines: 10000`
 // -nolisten tcp), IceWM with its configuration in DIR (written before,
 // IceWM), started again should it end; a terminal in /work whenever a
 // viewer connects and none is open. Its pid file and log are in DIR.
-// No VNC password: only the user (and root) can open the socket.
+// No VNC password: only the user (and root) can open the socket. Only
+// the user's programs (and root's) may use the display: Xvnc checks a
+// cookie (-auth, DesktopAuthName in DIR, which the session's programs
+// get in XAUTHORITY) and lets in the user's uid without it (xhost
+// si:localuser, for programs started with DISPLAY=:20 only); other
+// users of the machine are refused.
 var desktopSession = `set -u
 dir=$1 sock=$2
 pidf=$dir/vmchamp-desktop.pid log=$dir/vmchamp-desktop.log
+auth=$dir/` + DesktopAuthName + `
+rm -f "$auth"
+(umask 077 && : > "$auth") || exit 1
+xauth -q -f "$auth" add :` + strconv.Itoa(DesktopDisplay) + ` MIT-MAGIC-COOKIE-1 "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || exit 1
+export XAUTHORITY="$auth"
 # 1600x900: the viewer opens a window that size, not one as big as the
 # host's screen (which its window manager maximizes); it resizes the
 # screen to its window then.
 Xvnc :` + strconv.Itoa(DesktopDisplay) + ` -geometry 1600x900 -depth 24 -rfbport -1 -nolisten tcp \
   -rfbunixpath "$sock" -rfbunixmode 0600 -SecurityTypes None -AlwaysShared \
-  -desktop "$(uname -n)" &
+  -auth "$auth" -desktop "$(uname -n)" &
 x=$!
 echo $x > "$pidf"
 i=0
 while [ ! -S /tmp/.X11-unix/X` + strconv.Itoa(DesktopDisplay) + ` ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
 export DISPLAY=:` + strconv.Itoa(DesktopDisplay) + `
+xhost "+si:localuser:$(id -un)" >/dev/null
 # The xterm theme for every xterm, those of the menu too: in the X
 # server's resources, not in a file of the home.
 printf "%s\n" "` + desktopResources + `" | xrdb -nocpp -merge

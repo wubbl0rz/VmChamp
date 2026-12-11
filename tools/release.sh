@@ -607,7 +607,7 @@ if [ -z "$no_repo" ]; then
 		--user "$(id -u):$(id -g)" -e HOME=/tmp -v "$(pwd)/build:/src/build" \
 		--label "vmchamp.release=$tag" "$image" sleep infinity >/dev/null ||
 		die "the signing container did not start"
-	docker exec -e "VMCHAMP_REPO_VIA=$via" -e "VMCHAMP_REPO_DIR=$(pwd)" -e "VMCHAMP_REPO_SHARED=$shared" \
+	docker exec -e "VMCHAMP_REPO_VIA=$via" -e "VMCHAMP_REPO_DIR=$(pwd)" \
 		"$ctr" tools/repo.sh --sign --sig-wait "$sig_wait" ||
 		die "the repos were not signed (above); the release is ready: tools/release.sh --no-repo $tag goes on without them"
 	docker rm -f "$ctr" >/dev/null 2>&1 || :

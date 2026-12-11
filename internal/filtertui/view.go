@@ -549,6 +549,8 @@ func (m Model) dialog() string {
 		return m.choiceDialog()
 	case m.achoice.on:
 		return m.askDialog()
+	case m.gview.wide != nil:
+		return m.wideDialog()
 	}
 	return ""
 }

@@ -127,6 +127,7 @@ func desktopStop(w io.Writer, dir string, pid int) error {
 	}
 	os.Remove(filepath.Join(dir, "vmchamp-desktop.pid"))
 	os.Remove(filepath.Join(dir, DesktopSocketName))
+	os.Remove(filepath.Join(dir, DesktopAuthName))
 	fmt.Fprintln(w, "desktop: stopped")
 	return nil
 }

@@ -337,7 +337,7 @@ func TestAllowBlock(t *testing.T) {
 		{Target: "10.0.0.9:22", Allow: "allow ip/tcp 10.0.0.9/32:22", Count: 3, Last: now.Add(-time.Minute), Rule: 3, RuleText: "deny ip/tcp @private:@allports"},
 		{Target: "new.org", Allow: "allow name/https new.org:@https", Count: 1, Last: now.Add(-time.Second)},
 	}}
-	m := newModel(t, env, BlockedPane)
+	m, c := clockModel(t, env)
 	if v := ansiStrip(m.View()); !strings.Contains(v, "new.org") || !strings.Contains(v, "1×  now") || !strings.Contains(v, "3×  1m") {
 		t.Fatalf("blocked pane:\n%s", v)
 	}
@@ -345,6 +345,8 @@ func TestAllowBlock(t *testing.T) {
 	if m.items[2].Text != "allow ip/tcp 10.0.0.9/32:22" || m.items[3].Text != "deny ip/tcp @private:@allports" {
 		t.Fatalf("above the deny: %q", texts(m))
 	}
+	// new.org slid under the cursor: Enter waits a moment (FLT-1).
+	c.t = c.t.Add(2 * enterGuard)
 	m, _ = press(m, "enter")
 	if m.items[len(m.items)-1].Text != "allow name/https new.org:@https" {
 		t.Errorf("last: %q", texts(m))

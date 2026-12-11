@@ -447,6 +447,48 @@ section after the version it tags).
 
 ### Fixed
 
+- Release tooling: the repo signing commands printed for the
+  maintainer's machine name each file, copy only those into a fresh temp
+  folder, check their checksums before signing and pass them to gpg after
+  `--`; repo.sh stops if anything else shows up in its signing folders.
+  The shared-folder variant is gone.
+
+- `start --desktop`: the machine's socket path is taken only as a plain
+  path ending in `vmchamp-desktop.sock`, so nothing in it can make ssh
+  fill in values from the host.
+
+- `start --desktop`: without `XDG_RUNTIME_DIR` the host's socket folder
+  is in `/run/user/UID` when there, and every folder of the temp-dir
+  fallback must be the user's own and private (no links); the viewer's
+  log and socket are checked too.
+
+- The desktop viewer no longer lets the machine set the host's selection
+  (PRIMARY), honours `clipboard=no` for the clipboard as `vmchamp-copy`
+  does, and never shows a password dialog for the machine.
+
+- The desktop in the machine takes only the machine user's programs
+  (an X cookie, plus `xhost` for the user's own uid); other users in the
+  machine are refused.
+
+- `vmchamp-info filter ask`: a machine can now only ask for
+  `name/https` or `name/http` rules on one port; `ip/` rules, ranges,
+  `@allports`, `*.` a public suffix or shared hosting domain, and
+  wildcard-DNS services are refused (add such a rule yourself on the
+  host).
+
+- A denied ask stays denied for an hour however the machine writes the
+  rule (a trailing dot, leading zeros, a one-port range, a port group).
+
+- The ask dialog in `vmchamp filter` spells out the groups and ports a
+  rule opens, and checks the rule again before allowing it.
+
+- `vmchamp filter`: in the blocked pane the cursor stays on the row you
+  were looking at when new blocks or asks arrive; Enter waits a moment
+  if the row under it just changed, and the message names the rule.
+
+- `vmchamp filter`: `a` on a wide group such as `@host` or `@internet` in
+  a project's groups view asks before allowing it on every port.
+
 - `vmchamp setup`, after adding a USB access rule, no longer says a
   running machine gets the device "in a moment" when it runs without a
   USB controller yet: it says the device comes with its next start.

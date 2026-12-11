@@ -120,6 +120,9 @@ type Model struct {
 	flashAt  time.Time
 	errText  string // a save that failed
 	warnText string // why a key did nothing, until the next key
+	// movedAt: when the row under the blocked pane's cursor last changed
+	// by itself (follow); Enter there waits enterGuard after it.
+	movedAt time.Time
 
 	choice choiceState // allow a blocked host's group or only it (Enter)
 
@@ -334,42 +337,57 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.w, m.h = msg.Width, msg.Height
 		return m, nil
 	case tickMsg:
+		id := m.blockedID()
 		m.refreshAsk()
-		m.clamp()
+		m.follow(id)
 		return m, tick()
 	case BlocksChanged:
+		id := m.blockedID()
 		m.blks = m.env.Blocks()
-		m.clamp()
+		m.follow(id)
 		return m, nil
 	case tea.KeyMsg:
-		m.errText, m.warnText = "", ""
-		switch {
-		case m.conflict:
-			return m.conflictKey(msg.String())
-		case m.confirm:
-			return m.confirmKey(msg.String())
-		case m.clearing > 0:
-			return m.clearKey(msg.String())
-		case m.choice.on:
-			return m.choiceKey(msg.String())
-		case m.achoice.on:
-			return m.askKey(msg.String())
-		case m.gview.save:
-			return m.saveAskKey(msg.String())
-		case m.gview.naming:
-			return m.nameKey(msg)
-		case m.gview.editing:
-			return m.entryKey(msg)
-		case m.editing:
-			return m.editKey(msg)
-		case m.typing:
-			return m.searchKey(msg)
-		case m.gview.on:
-			return m.groupsKey(msg.String())
+		id, typing := m.blockedID(), m.typing
+		mm, cmd := m.keyMsg(msg)
+		if n, ok := mm.(Model); ok && !typing && !n.typing && !navKey(msg.String()) {
+			n.follow(id)
+			mm = n
 		}
-		return m.key(msg.String())
+		return mm, cmd
 	}
 	return m, nil
+}
+
+// keyMsg is the model after the key msg.
+func (m Model) keyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	m.errText, m.warnText = "", ""
+	switch {
+	case m.conflict:
+		return m.conflictKey(msg.String())
+	case m.confirm:
+		return m.confirmKey(msg.String())
+	case m.clearing > 0:
+		return m.clearKey(msg.String())
+	case m.choice.on:
+		return m.choiceKey(msg.String())
+	case m.achoice.on:
+		return m.askKey(msg.String())
+	case m.gview.wide != nil:
+		return m.wideKey(msg.String())
+	case m.gview.save:
+		return m.saveAskKey(msg.String())
+	case m.gview.naming:
+		return m.nameKey(msg)
+	case m.gview.editing:
+		return m.entryKey(msg)
+	case m.editing:
+		return m.editKey(msg)
+	case m.typing:
+		return m.searchKey(msg)
+	case m.gview.on:
+		return m.groupsKey(msg.String())
+	}
+	return m.key(msg.String())
 }
 
 func (m Model) conflictKey(k string) (tea.Model, tea.Cmd) {
@@ -516,8 +534,10 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		*c = max(0, len(vis)-1)
 	case "e", "enter":
 		switch {
+		case !rules && k == "enter" && m.cfg.Now().Sub(m.movedAt) < enterGuard:
+			m.warnText = "the row under the cursor just changed: look again, then Enter"
 		case !rules && k == "enter" && at == askRow:
-			m.achoice = askChoice{on: true}
+			m.achoice = askChoice{on: true, rule: m.shownAsk().Rule}
 		case !rules && k == "enter" && at >= 0 && m.shownBlocks()[at].GroupAllow != "":
 			m.choice = choiceState{on: true, t: m.shownBlocks()[at]}
 		case !rules && k == "enter" && at >= 0:
@@ -614,12 +634,12 @@ func (m *Model) allowRule(t blocks.Target, rule string) {
 			m.items = slices.Insert(slices.Delete(m.items, j, j+1), pos, it)
 		}
 		m.analyze()
-		m.say("on")
+		m.say("on: " + r.Text)
 		return
 	}
 	m.items = slices.Insert(m.items, pos, Item{Text: r.Text, orig: -1})
 	m.analyze()
-	m.say("added")
+	m.say("added: " + r.Text)
 }
 
 // has is the row of the file (not skip) with the rule text, on or off;
@@ -642,6 +662,61 @@ func (m Model) hasOn(text string) int {
 		}
 	}
 	return -1
+}
+
+// enterGuard is how long Enter in the blocked pane does nothing after
+// the row under the cursor changed by itself (the machine's blocks and
+// asks come in; it controls their order).
+const enterGuard = time.Second
+
+// blockedID is the row at the blocked pane's cursor, whatever its
+// place: the ask's rule, a block's target and rule; "" if none.
+func (m Model) blockedID() string {
+	return m.blockedIDAt(m.at(BlockedPane))
+}
+
+// blockedIDAt is blockedID of the shown row i (askRow, or into
+// shownBlocks).
+func (m Model) blockedIDAt(i int) string {
+	switch {
+	case i == askRow && m.shownAsk() != nil:
+		return "ask " + m.shownAsk().Rule
+	case i >= 0:
+		t := m.shownBlocks()[i]
+		return "block " + t.Target + " " + t.Allow
+	}
+	return ""
+}
+
+// follow keeps the blocked pane's cursor on the row id after the rows
+// changed under it: if that row is gone and another one is at the
+// cursor now, Enter waits enterGuard (the user did not see it).
+func (m *Model) follow(id string) {
+	m.clamp()
+	if id == "" {
+		if m.blockedID() != "" {
+			m.movedAt = m.cfg.Now()
+		}
+		return
+	}
+	for k, i := range m.visible(BlockedPane) {
+		if m.blockedIDAt(i) == id {
+			m.cur[BlockedPane] = k
+			return
+		}
+	}
+	if m.blockedID() != "" {
+		m.movedAt = m.cfg.Now()
+	}
+}
+
+// navKey tells whether k moves a cursor (the user picks another row).
+func navKey(k string) bool {
+	switch k {
+	case "up", "down", "pgup", "pgdown", "home", "end":
+		return true
+	}
+	return false
 }
 
 // clamp keeps the cursors on rows.

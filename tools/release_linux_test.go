@@ -505,11 +505,7 @@ func TestReleaseSigningContainer(t *testing.T) {
 			if i < 0 || !strings.Contains(log, "/build:/src/build") || strings.Contains(log, "/run/vmchamp-release") || strings.Contains(log, "exec -it") || strings.Contains(log, "exec -i ") {
 				t.Fatalf("no signing container as wanted:\n%s", log)
 			}
-			shared := ""
-			if c.ok {
-				shared = "1"
-			}
-			e := strings.Index(log, "exec -e VMCHAMP_REPO_VIA=workvm.test -e VMCHAMP_REPO_DIR="+s.repo+" -e VMCHAMP_REPO_SHARED="+shared+" vmchamp-release-sign tools/repo.sh --sign --sig-wait 60\n")
+			e := strings.Index(log, "exec -e VMCHAMP_REPO_VIA=workvm.test -e VMCHAMP_REPO_DIR="+s.repo+" vmchamp-release-sign tools/repo.sh --sign --sig-wait 60\n")
 			if e < i {
 				t.Fatalf("no exec of repo.sh --sign after the start:\n%s", log)
 			}

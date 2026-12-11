@@ -33,6 +33,7 @@ type groupsState struct {
 	armed  gkey      // d once on a group rules use: d again deletes it
 	rule   *ruleSave // a rule edit waiting for its new group (+ new group…)
 	save   bool      // the question on save with global groups changed
+	wide   *GroupRow // a on a wide group (@internet, @host, ...): the question first
 }
 
 // ruleSave is a rule being edited while its new group is made.
@@ -342,6 +343,11 @@ func (m Model) groupsKey(k string) (tea.Model, tea.Cmd) {
 		// A project's groups view: allow the group here (the global one
 		// has no rules: a makes a new group there, as n).
 		if !m.cfg.Global {
+			if has && egress.WideGroup(cur.Name) {
+				g := cur
+				m.gview.wide = &g
+				return m, nil
+			}
 			if has {
 				return m.allowGroupHere(cur)
 			}
