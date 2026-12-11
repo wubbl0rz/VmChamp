@@ -122,7 +122,7 @@ var Keys = []Key{
 			_, err := mounts.ParseList(v)
 			return err
 		},
-		Consequence: "A vm machine takes the new mounts at its next start, a container machine is replaced then (its home and /work stay).",
+		Consequence: "The next start applies them; a container machine is replaced then, keeping its home and /work.",
 		get:         func(c *Config) string { return c.Mounts },
 		set:         func(c *Config, v string) { c.Mounts = v },
 	},

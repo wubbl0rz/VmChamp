@@ -120,7 +120,7 @@ Options:
   -m, --machine NAME|DIR  the machine, not this directory's
   --global                every machine (vmchamp's config)
   --rw                    the machine may write in it (asks first)
-  -y, --yes               do not ask (--rw, keys or tokens)
+  -y, --yes               do not ask (--rw, a sensitive dir)
   -h, --help              show this help
 
 Examples:
