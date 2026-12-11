@@ -947,8 +947,9 @@ func suggest(kind, name, addr string, port int, carried Proto) string {
 	default:
 		return ""
 	}
-	if _, err := shippedOnly().ParseLine(s); err != nil {
+	r, err := shippedOnly().ParseLine(s)
+	if err != nil {
 		return ""
 	}
-	return s
+	return r.Text // as the rules read it (a name in lower case)
 }
