@@ -152,6 +152,9 @@ section after the version it tags).
 
 ### Changed
 
+- `vmchamp filter blocked --clear` empties the record without a question
+  (it is only a record); its `--yes` is gone.
+
 - The desktop proof of concept (`vmchamp internal desktop`) has vmchamp's
   wallpaper without `--wallpaper` (a 105 KB JPEG in the binary).
 

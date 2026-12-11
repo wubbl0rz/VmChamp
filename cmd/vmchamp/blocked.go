@@ -30,7 +30,6 @@ type blockedOpts struct {
 	text   string // a fuzzy filter of the targets
 	follow bool
 	clear  bool
-	yes    bool // --clear without asking
 }
 
 // blockedSource is the running netd's control socket (ctl, "" if none),
@@ -259,7 +258,7 @@ func filterBlocked(ctx context.Context, p *project.Project, w io.Writer, o block
 		return err
 	}
 	if o.clear {
-		return clearBlocked(ctx, p, w, src, o.yes)
+		return clearBlocked(ctx, w, src)
 	}
 	if o.follow {
 		return followBlocked(ctx, p, w, src, o)
@@ -389,8 +388,9 @@ func followBlocked(ctx context.Context, p *project.Project, w io.Writer, src blo
 	return nil
 }
 
-// clearBlocked is filter blocked --clear; asks unless yes.
-func clearBlocked(ctx context.Context, p *project.Project, w io.Writer, src blockedSource, yes bool) error {
+// clearBlocked is filter blocked --clear: no question, the user typed it
+// and it is only a record of what was refused (user 2026-12-11).
+func clearBlocked(ctx context.Context, w io.Writer, src blockedSource) error {
 	st, _, err := src.state(ctx)
 	if err != nil {
 		return err
@@ -398,20 +398,6 @@ func clearBlocked(ctx context.Context, p *project.Project, w io.Writer, src bloc
 	if len(st.Targets) == 0 {
 		fmt.Fprintln(w, "nothing cleared"+ui.Aside("no blocks recorded"))
 		return nil
-	}
-	if !yes {
-		q := fmt.Sprintf("clear %d blocked %s of %s?", len(st.Targets), plural(len(st.Targets), "target"), p.Name)
-		if !canAsk() {
-			return wouldAsk(q, "--yes")
-		}
-		ok, err := ui.Confirm(ctx, stdin, w, q, true)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			fmt.Fprintln(w, "nothing cleared")
-			return nil
-		}
 	}
 	if err := src.clear(ctx); err != nil {
 		return err
