@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/wubbl0rz/VmChamp/internal/blocks"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
@@ -203,11 +202,10 @@ func featureCands() []cand {
 }
 
 var filterSubDescs = map[string]string{
-	"add":     "add a rule",
-	"blocked": "show what the rules refused",
-	"groups":  "list the groups rules can use",
-	"rm":      "remove a rule",
-	"test":    "show which rule decides a connection",
+	"add":    "add a rule",
+	"groups": "list the groups rules can use",
+	"rm":     "remove a rule",
+	"test":   "show which rule decides a connection",
 }
 
 var groupsSubDescs = map[string]string{
@@ -230,8 +228,6 @@ func filterFlagNames(sub, gsub string) []string {
 		names = []string{"verbose", "machine"}
 	case "add":
 		names = []string{"top", "at", "note", "verbose", "machine"}
-	case "blocked":
-		names = []string{"recent", "since", "kind", "follow", "clear", "machine"}
 	case "groups":
 		if gsub == "show" {
 			names = []string{"verbose", "machine"}
@@ -244,8 +240,6 @@ func filterFlagNames(sub, gsub string) []string {
 	return names
 }
 
-var filterSinceValues = []string{"10m", "1h", "24h"}
-
 // filterFlagsOf is filterFlagNames with descriptions.
 func filterFlagsOf(sub, gsub string) []cand {
 	fl, _ := filterFlags()
@@ -253,7 +247,7 @@ func filterFlagsOf(sub, gsub string) []cand {
 	for _, n := range filterFlagNames(sub, gsub) {
 		_, usage := flag.UnquoteUsage(fl.Lookup(n))
 		if before, after, ok := strings.Cut(usage, ": "); ok && slices.Contains(filterSubs, strings.Fields(before)[0]) {
-			usage = after // "add: as the first rule", "blocked: …"
+			usage = after // "add: as the first rule", "test: …"
 		}
 		if n == "verbose" {
 			// Usage reads "filter, filter add: …; groups show: …": take sub's part.
@@ -301,14 +295,6 @@ func filterComplete(ctx context.Context, w io.Writer, words []string) {
 	defer func() { writeCands(w, cs, cur) }()
 	if len(prev) > 0 && takesValue[prev[len(prev)-1]] {
 		switch strings.TrimLeft(prev[len(prev)-1], "-") {
-		case "kind":
-			for _, k := range blocks.Kinds {
-				cs = append(cs, cand{k, "refused as " + k})
-			}
-		case "since":
-			for _, d := range filterSinceValues {
-				cs = append(cs, cand{d, "seen within the last " + d})
-			}
 		case "at":
 			// --at: before rule N, or after the last.
 			rs, lines := completeRulesFile(completeProject(ctx, machine))

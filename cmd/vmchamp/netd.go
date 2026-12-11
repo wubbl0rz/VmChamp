@@ -139,7 +139,7 @@ func runNetd(ctx context.Context, args []string) error {
 		return f()
 	}
 	if *rulesPath != "" {
-		// Refusals, for vmchamp filter blocked, saved beside the rules;
+		// Refusals, for vmchamp filter's view, saved beside the rules;
 		// filtered only (also after switching to it).
 		cfg.Blocks = blocks.Open(blocks.Path(*rulesPath), denyOrLog(cfg))
 		defer cfg.Blocks.Close()

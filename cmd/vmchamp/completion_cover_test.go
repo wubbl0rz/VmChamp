@@ -129,7 +129,7 @@ func TestCompletionCoversCLI(t *testing.T) {
 			}
 		}
 	})
-	for _, words := range [][]string{{}, {"add"}, {"rm"}, {"blocked"}, {"test"}, {"groups", "show"}} {
+	for _, words := range [][]string{{}, {"add"}, {"rm"}, {"test"}, {"groups", "show"}} {
 		if got := compWords(append(words, "--")...); !slices.Contains(got, "--machine") {
 			t.Errorf("filter %s --: no --machine in %q", strings.Join(words, " "), got)
 		}
@@ -186,8 +186,6 @@ func TestCompletionCoversCLI(t *testing.T) {
 		want  string
 	}{
 		{[]string{"add", "--at", ""}, "1"},
-		{[]string{"blocked", "--since", ""}, "1h"},
-		{[]string{"blocked", "--kind", ""}, "dns"},
 		{[]string{"add", ""}, "allow"},
 		{[]string{"add", "allow", ""}, "name/https"},
 		{[]string{"add", "allow", "name/https", ""}, "@github:"},

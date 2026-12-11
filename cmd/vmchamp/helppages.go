@@ -31,7 +31,7 @@ type page struct {
 	examples []string // whole command lines
 }
 
-var filterSubOrder = []string{"add", "rm", "blocked", "test", "groups"}
+var filterSubOrder = []string{"add", "rm", "test", "groups"}
 
 var groupsSubOrder = []string{"show"}
 
@@ -54,7 +54,7 @@ var pages = map[string]page{
 			"filter COMMAND [options] ...",
 		},
 		about: `Open the filter view: the rules of mode filtered and what they
-blocked. Without a terminal, print the rules.`,
+blocked. Without a terminal, print the rules (blocks: unattended blocked).`,
 		cmds:  filterSubOrder,
 		descs: subDescs(filterSubOrder, filterSubDescs),
 		opts: [][2]string{
@@ -93,24 +93,6 @@ Without an argument, in a terminal, pick one in the filter view.`,
 		examples: []string{
 			"vmchamp filter rm 2",
 			"vmchamp filter rm allow name/https github.com:@https",
-		},
-	},
-	"filter blocked": {
-		usage: []string{"filter blocked [options] [TEXT]"},
-		about: `Show what the rules refused, with the rule that would allow it.
-TEXT shows only the targets that contain it.`,
-		opts: [][2]string{
-			{"--recent", "sort by last seen, not by count"},
-			{"--since DURATION", "show only targets seen in the last DURATION"},
-			{"--kind KIND", "show only refusals of KIND: dns, tcp, udp or icmp"},
-			{"--follow", "show new blocks as they happen"},
-			{"--clear", "empty the record"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
-		},
-		examples: []string{
-			"vmchamp filter blocked",
-			"vmchamp filter blocked --recent --since 1h",
-			"vmchamp filter blocked --kind dns pypi",
 		},
 	},
 	"filter test": {

@@ -115,7 +115,7 @@ func TestWriteNetTest(t *testing.T) {
 	var b bytes.Buffer
 	WriteNetTest(&b, &NetTest{Target: "https://pypi.org", Query: "tcp to pypi.org:443, HTTPS (TLS server name pypi.org)", Answers: []NetAnswer{
 		{NoDNS: true, Ask: "allow name/https pypi.org:@https", Group: "@pypi", AskGroup: "allow name/https @pypi:@https"},
-	}})
+	}}, false)
 	want := `https://pypi.org: tcp to pypi.org:443, HTTPS (TLS server name pypi.org)
   denied: no rule allows it
     the machine's DNS does not resolve that name either: no allow rule mentions it
@@ -130,7 +130,7 @@ func TestWriteNetTest(t *testing.T) {
 	WriteNetTest(&b, &NetTest{Target: "example.com:8443", Query: "tcp to example.com:8443", Answers: []NetAnswer{
 		{Carries: "as HTTPS (TLS server name example.com)", Allowed: true, Rule: r},
 		{Carries: "without a name (ssh, a database …)", Rule: d, Ask: "allow ip/tcp example.com:8443", Above: 2},
-	}})
+	}}, false)
 	want = `example.com:8443: tcp to example.com:8443, the answer depends on what it carries:
   as HTTPS (TLS server name example.com):
     allowed by rule 1: allow name/https example.com:@https · HTTPS to example.com (name checked)
@@ -149,7 +149,7 @@ func TestWriteNetBlocked(t *testing.T) {
 	WriteNetBlocked(&b, &NetBlocked{Live: true, More: 3, Targets: []NetBlock{
 		{Target: "pypi.org:443", Kinds: []string{"dns", "tcp"}, Count: 4, Last: now.Add(-2 * time.Minute), Ask: "allow name/https pypi.org:@https", Group: "@pypi", AskGroup: "allow name/https @pypi:@https"},
 		{Target: "example.com:443", Kinds: []string{"dns"}, Count: 1, Last: now.Add(-time.Hour), Ask: "allow name/https example.com:@https", AllowedBy: &NetRule{Num: 1, Text: "allow name/https example.com:@https"}},
-	}}, now)
+	}}, now, false)
 	s := b.String()
 	for _, w := range []string{
 		"blocked lately · live",
@@ -165,7 +165,7 @@ func TestWriteNetBlocked(t *testing.T) {
 		}
 	}
 	b.Reset()
-	WriteNetBlocked(&b, &NetBlocked{}, now)
+	WriteNetBlocked(&b, &NetBlocked{}, now, false)
 	if !strings.Contains(b.String(), "from the record saved on the host") || !strings.Contains(b.String(), "nothing blocked yet") {
 		t.Errorf("empty:\n%s", b.String())
 	}

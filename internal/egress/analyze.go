@@ -629,7 +629,7 @@ func SuggestionQuery(line string) (q Query, ok bool) {
 
 // GroupsOf are the name groups that take the name n (their includes
 // without their excludes), but broken ones, sorted by name: what
-// vmchamp filter blocked names for a host ("in @debian").
+// the filter view names for a host ("in @debian").
 func (rs *Rules) GroupsOf(n string) []Group {
 	n, ok := normName(n)
 	if !ok || rs == nil || rs.groups == nil {

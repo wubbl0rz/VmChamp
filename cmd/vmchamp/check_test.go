@@ -274,8 +274,6 @@ func TestOldMachineArg(t *testing.T) {
 		{"filter app", "vmchamp filter -m app"},
 		{"filter add app allow name/https x.com:443", "vmchamp filter add -m app allow name/https x.com:443"},
 		{"filter rm app 2", "vmchamp filter rm -m app 2"},
-		{"filter blocked app pypi", "vmchamp filter blocked -m app pypi"},
-		{"filter blocked --clear app", "vmchamp filter blocked -m app"},
 		{"filter test app github.com:22", "vmchamp filter test -m app github.com:22"},
 		{"filter groups show app @debian", "vmchamp filter groups show -m app @debian"},
 		{"features add app docker", "vmchamp features add -m app docker"},

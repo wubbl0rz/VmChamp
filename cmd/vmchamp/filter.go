@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wubbl0rz/VmChamp/internal/blocks"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/filtertui"
@@ -31,28 +30,21 @@ import (
 // A running machine's netd rereads the file on each connection, so changes
 // apply at once.
 
-var filterSubs = []string{"add", "blocked", "groups", "rm", "test"}
+var filterSubs = []string{"add", "groups", "rm", "test"}
 
-// filterOpts are the options of filter's subcommands (add, blocked, test).
+// filterOpts are the options of filter's subcommands (add, test, groups).
 type filterOpts struct {
-	top, recent, follow, clear *bool
-	udp                        *bool
-	verbose                    *bool
-	at                         *int
-	since                      *durationText
-	kind, note, machine        *string
+	top           *bool
+	udp           *bool
+	verbose       *bool
+	at            *int
+	note, machine *string
 }
 
 func filterFlags() (*flag.FlagSet, filterOpts) {
 	fl := newFlags("filter")
 	var o filterOpts
 	o.at = fl.Int("at", 0, "add: insert as rule `N`")
-	o.clear = fl.Bool("clear", false, "blocked: empty the record")
-	o.follow = fl.Bool("follow", false, "blocked: show new blocks as they happen")
-	o.kind = fl.String("kind", "", "blocked: show only refusals of `KIND`: dns, tcp, udp or icmp")
-	o.recent = fl.Bool("recent", false, "blocked: sort by last seen, not by count")
-	o.since = &durationText{}
-	fl.Var(o.since, "since", "blocked: show only targets seen in the last `DURATION`")
 	o.top = fl.Bool("top", false, "add: insert as the first rule")
 	o.note = fl.String("note", "", "add: add `TEXT` as a comment")
 	o.verbose = fl.Bool("verbose", false, "filter, filter add: list the shared hosts a rule opens; groups show: list every network, address and name")
@@ -77,9 +69,6 @@ func filter(ctx context.Context, args []string) error {
 	if strings.ContainsAny(*o.note, "\n\r") {
 		commandError("filter", "--note: a note is one line")
 	}
-	if sub != "blocked" && (*o.recent || *o.follow || *o.clear || o.since.d != 0 || *o.kind != "") {
-		commandError("filter", "--recent, --since, --kind, --follow and --clear are options of filter blocked")
-	}
 	if !slices.Contains([]string{"", "add", "groups"}, sub) && *o.verbose {
 		commandError("filter", "--verbose is an option of filter, filter add and filter groups show")
 	}
@@ -87,8 +76,6 @@ func filter(ctx context.Context, args []string) error {
 		commandError("filter", "--udp is an option of filter test")
 	}
 	switch sub {
-	case "blocked":
-		return filterBlockedCmd(ctx, pos, o)
 	case "groups":
 		return filterGroupsCmd(ctx, pos, o)
 	case "test":
@@ -147,42 +134,6 @@ func filter(ctx context.Context, args []string) error {
 		return filterTUI(ctx, p, filtertui.RulesPane)
 	}
 	return rulesList(ctx, p, w, *o.verbose)
-}
-
-// filterBlockedCmd: the argument is the search text.
-func filterBlockedCmd(ctx context.Context, pos []string, o filterOpts) error {
-	bo := blockedOpts{view: blocks.View{Recent: *o.recent, Since: o.since.d, Kind: *o.kind}, follow: *o.follow, clear: *o.clear}
-	// The machine and the text, or with --clear any word: the machine the
-	// old way.
-	if len(pos) == 2 || bo.clear && len(pos) == 1 {
-		oldMachineArg(ctx, "filter blocked", pos[0], pos[1:])
-	}
-	switch {
-	case bo.view.Kind != "" && !slices.Contains(blocks.Kinds, bo.view.Kind):
-		commandError("filter", "--kind %s: one of %s", bo.view.Kind, strings.Join(blocks.Kinds, ", "))
-	case bo.view.Since < 0:
-		commandError("filter", "--since %s: must be positive, as 1h", o.since.text)
-	case bo.clear && (bo.follow || len(pos) > 0):
-		commandError("filter", "--clear: no --follow and no text with it")
-	case len(pos) > 1:
-		commandError("filter", "unexpected arguments %q", pos[1:])
-	}
-	if len(pos) == 1 {
-		bo.text = pos[0]
-	}
-	p, err := target(ctx, *o.machine)
-	if err != nil {
-		return err
-	}
-	blockedTextHint(os.Stderr, bo.text)
-	return filterBlocked(ctx, p, os.Stdout, bo)
-}
-
-// blockedTextHint catches "filter blocked add ..." meant as "filter add".
-func blockedTextHint(w io.Writer, text string) {
-	if text != "blocked" && slices.Contains(filterSubs, text) {
-		ui.Problem(w, ui.KindHint, fmt.Sprintf("showing blocks matching %q; did you mean", text), "vmchamp filter "+text)
-	}
 }
 
 // filterOldMachine is the first of args if it may be the machine given the

@@ -30,9 +30,11 @@ func tuiTerminal() bool {
 
 // tuiEnv is filtertui.Env for p; p nil means the global groups alone.
 type tuiEnv struct {
-	p  *project.Project
-	mu sync.Mutex
-	st *blocks.State
+	p   *project.Project
+	ctx context.Context
+	src blockedSource
+	mu  sync.Mutex
+	st  *blocks.State
 }
 
 func (e *tuiEnv) ReadRules() ([]byte, error) {
@@ -103,8 +105,32 @@ func (e *tuiEnv) DecideAsk(rule string, allow, untilStop bool) error {
 	})
 }
 
-// Blocks are refused targets a rule would allow but none does yet (as
-// filter blocked decides), by the rules on disk.
+// Recorded is how many targets the record holds.
+func (e *tuiEnv) Recorded() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.st == nil {
+		return 0
+	}
+	return len(e.st.Targets)
+}
+
+// ClearBlocks empties the record: via netd if it runs, else the file.
+func (e *tuiEnv) ClearBlocks() error {
+	if e.p == nil {
+		return errors.New("no project")
+	}
+	if err := e.src.clear(e.ctx); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.st = &blocks.State{}
+	e.mu.Unlock()
+	return nil
+}
+
+// Blocks are refused targets a rule would allow but none does yet, by
+// the rules on disk.
 func (e *tuiEnv) Blocks() []blocks.Target {
 	if e.p == nil {
 		return nil
@@ -136,7 +162,7 @@ func globalGroupsTUI(ctx context.Context) error {
 		GlobalHead: globalGroupsHead,
 		LAN:        netd.HostNetworks(),
 		Global:     true,
-	}, &tuiEnv{})
+	}, &tuiEnv{ctx: ctx})
 	if err != nil {
 		return err
 	}
@@ -152,7 +178,7 @@ func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane) er
 	}
 	fctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	env := &tuiEnv{p: p}
+	env := &tuiEnv{p: p, ctx: ctx, src: src}
 	changed := make(chan struct{}, 1)
 	if st, msgs, err := src.follow(fctx); err == nil {
 		env.st = st

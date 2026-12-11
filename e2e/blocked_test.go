@@ -3,37 +3,16 @@
 package e2e
 
 import (
-	"bytes"
 	"fmt"
-	"os/exec"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
 
-// syncBuffer is a bytes.Buffer a command writes while the test reads.
-type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
-}
-
 // blockedChecks: m is filtered and denied was refused by no rule. The
-// blocks record lists it with a suggested rule, --follow shows new refusals
-// live, filter add without rule or terminal is a usage error, and the
-// suggested rule lets denied through at once.
+// blocks record (unattended blocked) lists it with a suggested rule and
+// takes new refusals live, filter add without rule or terminal is a usage
+// error, and the suggested rule lets denied through at once.
 func blockedChecks(t *testing.T, m *machine, denied string) {
 	t.Helper()
 	rec := m.blockedJSON(t)
@@ -46,38 +25,25 @@ func blockedChecks(t *testing.T, m *machine, denied string) {
 	if !rec.Live || suggest != "allow name/https "+denied+":@https" {
 		t.Errorf("unattended blocked: live %v, %s suggests %q: %+v", rec.Live, denied, suggest, rec.Targets)
 	}
-	if out, err := m.run(t, cmdTimeout, "filter", "blocked"); err != nil || !hasWords(out, denied, "allow name/https "+denied+":@https") {
-		t.Errorf("filter blocked: %v\n%s", err, indent(out))
-	}
 
-	// --follow, started before: a new refusal shows up.
-	cmd := exec.Command(live.bin, "filter", "blocked", "--follow")
-	cmd.Dir, cmd.Env = m.dir, m.env
-	var follow syncBuffer
-	cmd.Stdout, cmd.Stderr = &follow, &follow
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		cmd.Process.Kill()
-		cmd.Wait()
-	}()
-	// Refusals from before --follow attached are only counted, not shown:
-	// try new (uncached) names until the stream shows one.
-	base, fresh := time.Now().UnixNano(), ""
+	// A new refusal shows up in the record with its suggestion: try new
+	// (uncached) names, polling unattended blocked, for 30s at most.
+	base, fresh, got := time.Now().UnixNano(), "", ""
 	var asked []string
 	deadline := time.Now().Add(30 * time.Second)
 	for fresh == "" {
-		for _, n := range asked {
-			if strings.Contains(follow.String(), n) {
-				fresh = n
+		for _, tg := range m.blockedJSON(t).Targets {
+			for _, n := range asked {
+				if tg.Target == n {
+					fresh, got = n, tg.Suggest
+				}
 			}
 		}
 		if fresh != "" {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Errorf("filter blocked --follow did not show any of %q:\n%s", asked, indent(follow.String()))
+			t.Errorf("unattended blocked did not list any of %q", asked)
 			break
 		}
 		n := fmt.Sprintf("follow-%d-%d.example.org", base, len(asked))
@@ -85,8 +51,8 @@ func blockedChecks(t *testing.T, m *machine, denied string) {
 		m.ssh(t, sshTimeout, "getent hosts "+n)
 		time.Sleep(500 * time.Millisecond)
 	}
-	if fresh != "" && !strings.Contains(follow.String(), "allow name/https "+fresh+":@https") {
-		t.Errorf("--follow without the suggestion:\n%s", indent(follow.String()))
+	if fresh != "" && got != "allow name/https "+fresh+":@https" {
+		t.Errorf("unattended blocked: %s suggests %q", fresh, got)
 	}
 
 	// No terminal, no rule: a usage error.

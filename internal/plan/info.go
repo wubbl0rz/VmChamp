@@ -36,8 +36,8 @@ case ${1-} in
 	cat <<'EOF'
 usage: vmchamp-info [-v] [--json]
        vmchamp-info filter [--json]
-       vmchamp-info filter test [--udp] [--json] <target>
-       vmchamp-info filter blocked [--json]
+       vmchamp-info filter test [--udp] [-v] [--json] <target>
+       vmchamp-info filter blocked [-v] [--json]
        vmchamp-info filter ask <rule> --why <text> [--wait [d]] [--json]
        vmchamp-info filter ask --status [--json]
 
@@ -46,7 +46,8 @@ shared with the host, CPUs, memory, disk, features and the
 vmchamp-* helpers.
 
 Options:
-  -v          explain each line
+  -v          explain each line; filter test, filter blocked: also
+              each rule as the command to paste on the host
   --json      all of it as JSON, for scripts and AI agents
   --udp       filter test: a udp connection
   -h, --help  show this help
@@ -85,8 +86,8 @@ _vmchamp_info() {
 	case $sub/$sub2 in
 	/) COMPREPLY=($(compgen -W 'filter -v --json --help' -- "$cur")) ;;
 	filter/) COMPREPLY=($(compgen -W 'test blocked ask --json --help' -- "$cur")) ;;
-	filter/test) [[ $cur != -* ]] || COMPREPLY=($(compgen -W '--udp --json --help' -- "$cur")) ;;
-	filter/blocked) COMPREPLY=($(compgen -W '--json --help' -- "$cur")) ;;
+	filter/test) [[ $cur != -* ]] || COMPREPLY=($(compgen -W '--udp -v --json --help' -- "$cur")) ;;
+	filter/blocked) COMPREPLY=($(compgen -W '-v --json --help' -- "$cur")) ;;
 	filter/ask) [[ $cur != -* ]] || COMPREPLY=($(compgen -W '--why --wait --status --json --help' -- "$cur")) ;;
 	esac
 	return 0

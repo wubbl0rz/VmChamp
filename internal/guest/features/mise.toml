@@ -38,7 +38,7 @@ printf '%s\n' 'command -v mise >/dev/null && eval "$(mise activate bash)"' > /et
 
 # Network mode filtered: mise itself (its packages, version lists),
 # not the downloads of the tools it installs (GitHub, the tools' own
-# hosts: vmchamp filter blocked shows them).
+# hosts: vmchamp filter shows them).
 [filter]
 groups = { mise = ["mise.jdx.dev", "mise-versions.jdx.dev"] }
 suggest = ["allow name/https @mise:@https  # mise's package updates and version lists"]

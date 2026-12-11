@@ -47,6 +47,11 @@ type Env interface {
 	Ask() *asks.Ask
 	// DecideAsk records the user's answer to the open ask of rule.
 	DecideAsk(rule string, allow, untilStop bool) error
+	// Recorded is how many targets the record of blocks holds, those
+	// allowed by now included.
+	Recorded() int
+	// ClearBlocks empties the record of blocks (x, after a question).
+	ClearBlocks() error
 }
 
 // Config is what the view shows besides the files.
@@ -130,6 +135,7 @@ type Model struct {
 	sugSel  int
 
 	confirm      bool   // the question on quit with changes
+	clearing     int    // the question on x: clear the record of this many blocks
 	conflict     bool   // the question on save when the file changed meanwhile
 	conflictWhat string // which file: "The rules file"
 	quitAfter    bool   // save from the quit question: quit after
@@ -342,6 +348,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.conflictKey(msg.String())
 		case m.confirm:
 			return m.confirmKey(msg.String())
+		case m.clearing > 0:
+			return m.clearKey(msg.String())
 		case m.choice.on:
 			return m.choiceKey(msg.String())
 		case m.achoice.on:
@@ -396,6 +404,25 @@ func (m Model) confirmKey(k string) (tea.Model, tea.Cmd) {
 		return m.bye()
 	case "esc", "c", "q":
 		m.confirm = false
+	}
+	return m, nil
+}
+
+// clearKey answers the question on x: y clears the record at once (it
+// is not staged: only a record of what was refused).
+func (m Model) clearKey(k string) (tea.Model, tea.Cmd) {
+	switch k {
+	case "y", "enter":
+		m.clearing = 0
+		if err := m.env.ClearBlocks(); err != nil {
+			m.errText = err.Error()
+			break
+		}
+		m.blks = m.env.Blocks()
+		m.clamp()
+		m.say("cleared")
+	case "n", "esc", "q", "ctrl+c":
+		m.clearing = 0
 	}
 	return m, nil
 }
@@ -509,6 +536,13 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		m.focus = RulesPane
 		m.cur[RulesPane] = i
 		return m, m.startEdit(i, true)
+	case "x":
+		if rules {
+			break
+		}
+		if m.clearing = m.env.Recorded(); m.clearing == 0 {
+			m.say("nothing recorded")
+		}
 	case "d", "delete":
 		if !rules && at == askRow {
 			m.answerAsk(false, false)

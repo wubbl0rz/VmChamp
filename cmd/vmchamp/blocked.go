@@ -1,16 +1,14 @@
 package main
 
-// vmchamp filter blocked and unattended blocked: what network mode filtered
-// refused (package blocks), with the rule that would allow each. Read live
-// from netd's control socket, else from the file netd saves (polled for
-// --follow).
+// What network mode filtered refused (package blocks), with the rule that
+// would allow each, for the filter view and unattended blocked. Read live
+// from netd's control socket, else from the file netd saves (polled when
+// the view follows it).
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/netip"
 	"os"
@@ -23,15 +21,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/project"
-	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
-
-type blockedOpts struct {
-	view   blocks.View
-	text   string // a fuzzy filter of the targets
-	follow bool
-	clear  bool
-}
 
 // blockedSource is the running netd's control socket (ctl, "" if none),
 // else the saved file.
@@ -39,7 +29,7 @@ type blockedSource struct {
 	ctl, file string
 }
 
-// blockedPoll is how often a --follow without netd looks at the file.
+// blockedPoll is how often following without netd looks at the file.
 var blockedPoll = 250 * time.Millisecond
 
 func blockedSourceOf(ctx context.Context, p *project.Project) (blockedSource, error) {
@@ -157,21 +147,6 @@ func (s blockedSource) clear(ctx context.Context) error {
 	return err
 }
 
-// matches fuzzy-matches o's text against t's target, not its suggestion.
-func (o blockedOpts) matches(t blocks.Target) bool {
-	_, ok := ui.Fuzzy(o.text, t.Target)
-	return ok
-}
-
-func (o blockedOpts) matchesEvent(e blocks.Event) bool {
-	if o.view.Kind != "" && e.Kind != o.view.Kind {
-		return false
-	}
-	var s blocks.State
-	s.Add(e)
-	return o.matches(s.Targets[0])
-}
-
 // targetName is the host name of a target ("deb.debian.org:80" →
 // deb.debian.org); "" for an address, the host or an offer.
 func targetName(t string) string {
@@ -253,186 +228,25 @@ func blockedList(rs *egress.Rules, st *blocks.State, v blocks.View, now time.Tim
 	return out
 }
 
-func filterBlocked(ctx context.Context, p *project.Project, w io.Writer, o blockedOpts) error {
-	src, err := blockedSourceOf(ctx, p)
-	if err != nil {
-		return err
-	}
-	if o.clear {
-		return clearBlocked(ctx, w, src)
-	}
-	if o.follow {
-		return followBlocked(ctx, p, w, src, o)
-	}
-	st, _, err := src.state(ctx)
-	if err != nil {
-		return err
-	}
-	home, _ := os.UserHomeDir()
-	fmt.Fprintln(w, reportHead(p, "blocked", tildeHome(src.file, home)))
-	o.view.Offers = true
-	_, b, _ := readRulesFile(p)
-	rs, errs := parseRules(p, b)
-	ts := blockedList(rs, st, o.view, time.Now(), o.matches)
-	if len(ts) > 0 {
-		writeBlockedTable(w, ts, time.Now())
-	}
-	w = ui.Problems(w)
-	warnRuleErrors(ctx, p, w, errs, "vmchamp filter")
-	for _, h := range blockedHidden(ts) {
-		ui.Warn(w, "%s", h)
-	}
-	switch {
-	case len(ts) > 0:
-		ui.Problem(w, ui.KindHint, "add one with vmchamp filter add RULE", "vmchamp filter · easier: pick and allow there")
-	case len(st.Targets) == 0:
-		ui.Problem(w, ui.KindHint, "nothing blocked yet", "vmchamp filter blocked --follow · follows it live")
-	case o.text != "":
-		ui.Hint(w, "nothing blocked matches %q", o.text)
-	default:
-		ui.Hint(w, "nothing blocked matches --since or --kind")
-	}
-	modeHint(p, w)
-	return nil
-}
-
-// writeBlockedTable writes ts as a table: target, the group its name
-// is in (a column only if one is), count, last seen, kinds, the rule
-// that would allow it.
-func writeBlockedTable(w io.Writer, ts []blocks.Target, now time.Time) {
-	grouped := slices.ContainsFunc(ts, func(t blocks.Target) bool { return t.Group != "" })
-	var rows [][]string
-	for _, t := range ts {
-		row := []string{t.Target}
-		if grouped {
-			row = append(row, t.Group)
-		}
-		rows = append(rows, append(row, fmt.Sprint(t.Count), ui.AgoAt(t.Last, now), strings.Join(t.Kinds, ","), blockedSuggestion(t)))
-	}
-	if grouped {
-		ui.Table(w, []string{"target", "group", "count", "last seen", "kind", "allow with"}, rows, 2)
-		return
-	}
-	ui.Table(w, []string{"target", "count", "last seen", "kind", "allow with"}, rows, 1)
-}
-
-// blockedSuggestion is the one rule that allows t, with notes on it:
-// its group's rule when it has a group (the group column names it),
-// else its own; --json keeps both.
-func blockedSuggestion(t blocks.Target) string {
-	if t.AllowedBy != 0 {
-		return fmt.Sprintf("already allowed (rule %d: %s)", t.AllowedBy, t.AllowedText)
-	}
-	if t.GroupAllow != "" {
-		s := t.GroupAllow
-		if t.Rule != 0 {
-			s += fmt.Sprintf(" (denied by rule %d: %s)", t.Rule, t.RuleText)
-		}
-		return s
-	}
-	s := t.Allow
-	switch {
-	case s == "" && egress.HostName(targetName(t.Target)):
-		s = "- (the host is @host, at its address: allow ip/tcp @host:<port>)"
-	case s == "":
-		s = "-"
-	}
-	if t.Names > 0 {
-		s += fmt.Sprintf(" (%d names)", t.Names)
-	}
-	if t.Rule != 0 {
-		s += fmt.Sprintf(" (denied by rule %d: %s)", t.Rule, t.RuleText)
-	}
-	return s
-}
-
-func eventLine(e blocks.Event, rs *egress.Rules) string {
-	var s blocks.State
-	s.Add(e)
-	t := groupsOfTargets(rs, s.Targets)[0]
-	why := "no rule allows it"
-	if e.Rule != 0 {
-		why = fmt.Sprintf("rule %d: %s", e.Rule, e.RuleText)
-	}
-	sug := ""
-	if r := cmp.Or(t.GroupAllow, t.Allow); r != "" {
-		sug = "  " + ui.Cyan(r)
-	}
-	tgt := t.Target
-	if t.Group != "" {
-		tgt += "  " + t.Group
-	}
-	return fmt.Sprintf("%s  %-4s  %s  %s%s", e.Time.Local().Format("15:04:05"), e.Kind, tgt, ui.Dim(why), sug)
-}
-
-// followBlocked is filter blocked --follow: prints new refusals until
-// Ctrl+C or the network stops; earlier ones only as a count.
-func followBlocked(ctx context.Context, p *project.Project, w io.Writer, src blockedSource, o blockedOpts) error {
-	st, ch, err := src.follow(ctx)
-	if err != nil {
-		return err
-	}
-	_, b, _ := readRulesFile(p)
-	rs, _ := parseRules(p, b)
-	n := 0
-	for _, e := range st.Events {
-		if (o.view.Since == 0 || time.Since(e.Time) <= o.view.Since) && o.matchesEvent(e) {
-			n++
-		}
-	}
-	if n > 0 {
-		ui.Problem(w, ui.KindHint, fmt.Sprintf("%d blocked earlier", n), "vmchamp filter blocked · lists them")
-	}
-	fmt.Fprintln(w, ui.Dim("following what the rules refuse, until Ctrl+C"))
-	modeHint(p, w)
-	for m := range ch {
-		switch {
-		case m.Clear:
-			ui.Hint(w, "the record was cleared")
-		case o.matchesEvent(*m.Event):
-			fmt.Fprintln(w, eventLine(*m.Event, rs))
-		}
-	}
-	if ctx.Err() != nil {
-		return nil
-	}
-	ui.Hint(w, "the machine's network stopped")
-	return nil
-}
-
-// clearBlocked is filter blocked --clear: no question, the user typed it
-// and it is only a record of what was refused (user 2026-12-11).
-func clearBlocked(ctx context.Context, w io.Writer, src blockedSource) error {
-	st, _, err := src.state(ctx)
-	if err != nil {
-		return err
-	}
-	if len(st.Targets) == 0 {
-		fmt.Fprintln(w, "nothing cleared"+ui.Aside("no blocks recorded"))
-		return nil
-	}
-	if err := src.clear(ctx); err != nil {
-		return err
-	}
-	fmt.Fprintf(w, "cleared %d blocked %s\n", len(st.Targets), plural(len(st.Targets), "target"))
-	return nil
-}
-
 // unattendedBlocked prints the record as JSON.
 func unattendedBlocked(ctx context.Context, args []string) error {
 	fl := newFlags("unattended blocked")
 	recent := fl.Bool("recent", false, "sort by last seen, not by count")
-	since := fl.Duration("since", 0, "show only targets seen in the last `DURATION`")
+	since := &durationText{}
+	fl.Var(since, "since", "show only targets seen in the last `DURATION`")
 	kind := fl.String("kind", "", "show only refusals of `KIND`: dns, tcp, udp or icmp")
 	events := fl.Bool("events", false, "also list single refusals (the last 10000)")
 	p, _, err := load(ctx, fl, args)
 	if err != nil {
 		return err
 	}
-	if *kind != "" && !slices.Contains(blocks.Kinds, *kind) {
+	switch {
+	case *kind != "" && !slices.Contains(blocks.Kinds, *kind):
 		commandError(fl.Name(), "--kind %s: one of %s", *kind, strings.Join(blocks.Kinds, ", "))
+	case since.d < 0:
+		commandError(fl.Name(), "--since %s: must be positive, as 1h", since.text)
 	}
-	return blockedJSON(ctx, os.Stdout, p, blocks.View{Recent: *recent, Since: *since, Kind: *kind}, *events)
+	return blockedJSON(ctx, os.Stdout, p, blocks.View{Recent: *recent, Since: since.d, Kind: *kind}, *events)
 }
 
 // blockedJSON writes p's record as JSON; events adds single refusals.
