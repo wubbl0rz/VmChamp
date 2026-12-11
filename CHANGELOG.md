@@ -166,6 +166,8 @@ section after the version it tags).
 - `vmchamp setup` has no line mode any more: where the terminal cannot
   draw the form (`TERM=dumb`, e.g. a shell in an editor) settings come
   as `KEY=VALUE` (`vmchamp setup network=all`), as without a terminal.
+- In `vmchamp setup` the chosen row's value no longer moves two columns
+  right when its ‹ › arrows show, and the notes have more room.
 - **Shorter, plainer messages** in `ls`, `status`, `logs`, `filter`
   (and its view), `self` (status, config, upgrade, repair, rebuild,
   uninstall), `mounts`, USB devices, `completion`, `skill`, `unattended`
@@ -335,6 +337,27 @@ section after the version it tags).
 
 ### Fixed
 
+- **The filter view keeps the cursor in sight**: the "… N more" line at
+  the bottom of a long list (rules, blocked, groups) no longer covers
+  the row at the cursor; `?` lists all keys on a narrow terminal (q quit
+  and L layout were cut off at 80 columns); a row too long for its box
+  ends in "…"; a window too small for the boxes says so instead of
+  breaking them.
+- `vmchamp status` lists the USB devices one per line, the state after
+  a " · " (it was one long line, "ANT Stick (attached) · Ledger Nano
+  (not attached: … (…))").
+- The filter view's header shows the network mode in force: after
+  `vmchamp setup network=all-until-stop` it said the setting's mode,
+  now "all (until stop, then internet)", as `vmchamp status` does.
+- **`vmchamp setup` redraws when the window changes size**, at once and
+  without leftovers, and its keys line says "Enter opens" on custom
+  setup (it said "Enter next" and opened the editor).
+- **Reports fit narrow terminals**: in a table the widest middle column
+  is cut first, so the last keeps its room (`vmchamp features` showed
+  only "…" for the summary at 80 columns); long settings in `self
+  config`, problems and their fixes and the `self status` header go on
+  indented on the next line, broken between words, not mid-word under
+  the keys. Piped output is unchanged.
 - **Docker's and Podman's networks in a machine no longer hide the
   host's**: the features docker and podman get a pool of
   10.123.0.0/16 … 10.127.0.0/16 free of the host's networks (a vmchamp

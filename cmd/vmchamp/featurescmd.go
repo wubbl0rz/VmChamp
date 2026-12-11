@@ -168,6 +168,7 @@ func listFeatures(w io.Writer, names bool) error {
 	ui.Table(w, []string{"  name", "of", "families", "requires", "summary"}, rows)
 	switch {
 	case pname == "":
+		fmt.Fprintln(w) // a block of its own, as with a project
 	case len(used) == 0:
 		fmt.Fprintf(w, "\n%s has no features %s %s\n", pname, ui.Dim("·"), ui.Cyan("vmchamp features add NAME"))
 	default:
