@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/wubbl0rz/VmChamp/internal/asks"
 	"github.com/wubbl0rz/VmChamp/internal/blocks"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
@@ -42,6 +43,10 @@ type Env interface {
 	// GroupUsers are, for each of the groups names (with @), the
 	// projects whose rules files (as saved) use it.
 	GroupUsers(names []string) map[string][]string
+	// Ask is the machine's open ask for a rule (askrule), nil if none.
+	Ask() *asks.Ask
+	// DecideAsk records the user's answer to the open ask of rule.
+	DecideAsk(rule string, allow, untilStop bool) error
 }
 
 // Config is what the view shows besides the files.
@@ -113,6 +118,10 @@ type Model struct {
 
 	choice choiceState // allow a blocked host's group or only it (Enter)
 
+	ask     *asks.Ask  // the machine's open ask, nil if none
+	answer  *askAnswer // the staged answer to it
+	achoice askChoice  // the ask's choice (Enter on it)
+
 	editing bool
 	adding  bool
 	editAt  int
@@ -183,6 +192,8 @@ func (m *Model) reload() error {
 	m.items = slices.Clone(m.read)
 	m.analyze()
 	m.blks = m.env.Blocks()
+	m.answer = nil
+	m.refreshAsk()
 	m.clamp()
 	return nil
 }
@@ -236,6 +247,9 @@ func (m Model) changes() (changed, gone int, moved bool) {
 		}
 	}
 	gc, gg := m.groupChanges()
+	if m.answer != nil && !m.answer.allow {
+		changed++ // a denial; an allow's rule counts already
+	}
 	return changed + gc, gone + gg, !slices.IsSorted(order)
 }
 
@@ -282,6 +296,10 @@ func (m *Model) save(force bool) bool {
 			return false
 		}
 	}
+	if err := m.saveAnswer(); err != nil {
+		m.errText = err.Error()
+		return false
+	}
 	open := m.gview.open
 	if err := m.reload(); err != nil {
 		m.errText = err.Error()
@@ -310,6 +328,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.w, m.h = msg.Width, msg.Height
 		return m, nil
 	case tickMsg:
+		m.refreshAsk()
+		m.clamp()
 		return m, tick()
 	case BlocksChanged:
 		m.blks = m.env.Blocks()
@@ -324,6 +344,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.confirmKey(msg.String())
 		case m.choice.on:
 			return m.choiceKey(msg.String())
+		case m.achoice.on:
+			return m.askKey(msg.String())
 		case m.gview.save:
 			return m.saveAskKey(msg.String())
 		case m.gview.naming:
@@ -467,6 +489,8 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		*c = max(0, len(vis)-1)
 	case "e", "enter":
 		switch {
+		case !rules && k == "enter" && at == askRow:
+			m.achoice = askChoice{on: true}
 		case !rules && k == "enter" && at >= 0 && m.shownBlocks()[at].GroupAllow != "":
 			m.choice = choiceState{on: true, t: m.shownBlocks()[at]}
 		case !rules && k == "enter" && at >= 0:
@@ -486,6 +510,10 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		m.cur[RulesPane] = i
 		return m, m.startEdit(i, true)
 	case "d", "delete":
+		if !rules && at == askRow {
+			m.answerAsk(false, false)
+			break
+		}
 		if !rules || at < 0 {
 			break
 		}
@@ -590,6 +618,9 @@ func (m Model) visible(p Pane) []int {
 			}
 		}
 		return out
+	}
+	if a := m.shownAsk(); a != nil && fuzzy(strings.ToLower(a.Rule), q) {
+		out = append(out, askRow)
 	}
 	for i, t := range m.shownBlocks() {
 		if fuzzy(strings.ToLower(t.Target+" "+t.Allow), q) {

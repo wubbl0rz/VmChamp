@@ -8,6 +8,21 @@ section after the version it tags).
 
 ### New
 
+- **An agent in the machine can ask you for a network rule.** In mode
+  filtered, `vmchamp-info filter ask "allow name/https @pypi:@https" --why
+  "pip install" [--wait]` sends an ask to the host (`--status` shows what
+  became of it, `--json` for agents). You get a notice ("app asks for a
+  network rule: … · vmchamp filter"), `vmchamp status` and `ls` show it,
+  and you decide in the filter view, where the ask is on top of what was
+  blocked with the agent's reason marked as its words: allow until the
+  machine stops (noted `asked by app · until stop`, taken out again at the
+  stop), allow always (`asked by app`), or deny (`d`). 🔐 Only narrow
+  rules (names, `*.name`, name groups); `*`, networks and groups such as
+  `@internet`, `@lan`, `@host`, `@private` are refused without asking you.
+  One ask at a time, a denied rule not again for an hour, the reason cut
+  and cleaned of control and invisible characters; the machine never adds
+  a rule itself, and asks go over the existing channel of `vmchamp-info
+  filter`, nothing new is opened. Both skills know it.
 - **A desktop for a machine: feature `desktop` and `vmchamp start
   --desktop`.** The built-in feature `desktop` (vm and container, every
   distro but AlmaLinux 10) puts Xvnc, IceWM, an xterm and vmchamp's

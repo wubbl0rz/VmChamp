@@ -158,7 +158,7 @@ func TestWriteNetBlocked(t *testing.T) {
 		"allow name/https pypi.org:@https or allow name/https @pypi:@https",
 		"already allowed (rule 1: allow name/https example.com:@https)",
 		"… 3 more",
-		"ask for the rule you need",
+		"ask the user for the rule you need",
 	} {
 		if !strings.Contains(s, w) {
 			t.Errorf("no %q in:\n%s", w, s)
@@ -193,7 +193,7 @@ func TestInfoFilter(t *testing.T) {
 		{[]string{"test", "a b"}, nil, nil, 2, "", "", "printable ASCII"},
 		{[]string{"blocked"}, &NetBlocked{Live: true}, nil, 0, "blocked", "nothing blocked yet", ""},
 		{[]string{"blocked"}, nil, ErrNoBridge, 2, "blocked", "", "error: no live data: not connected to the host"},
-		{[]string{"rules"}, nil, nil, 2, "", "", "error: rules: unknown view; want test or blocked\n  vmchamp-info filter --help\n"},
+		{[]string{"rules"}, nil, nil, 2, "", "", "error: rules: unknown view; want test, blocked or ask\n  vmchamp-info filter --help\n"},
 		{[]string{"--udp"}, nil, nil, 2, "", "", "error: --udp works only with filter test\n  vmchamp-info filter --help\n"},
 		{[]string{"--help"}, nil, nil, 0, "", "usage: vmchamp-info filter", ""},
 		{[]string{"--bogus"}, nil, nil, 2, "", "", "error: unknown option --bogus\n  vmchamp-info filter --help\n"},

@@ -101,6 +101,7 @@ func ls(ctx context.Context, args []string) error {
 		head, right = append(head, "cpu", "memory"), []int{2}
 	}
 	ui.Table(os.Stdout, append(head, "where"), rows, right...)
+	lsAsks(os.Stdout, ms)
 	return nil
 }
 

@@ -339,7 +339,7 @@ func collectLeftovers(in leftoverInput) []leftoverFiles {
 				if k := get(key); k != nil {
 					k.settings = filepath.Join(in.settings, e.Name())
 				}
-			} else if key, ok := cutAny(e.Name(), ".rules", ".blocked"); ok {
+			} else if key, ok := cutAny(e.Name(), ".rules", ".blocked", ".ask", ".ask.lock"); ok {
 				if k := get(key); k != nil {
 					k.files = append(k.files, filepath.Join(in.settings, e.Name()))
 				}

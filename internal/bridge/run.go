@@ -59,7 +59,7 @@ type Config struct {
 	// nothing else made it run (0: ClockEvery).
 	ClockEvery time.Duration
 	// Net answers a net request (vmchamp-info filter): JSON of what it
-	// asks for, read on the host only; nil refuses them.
+	// asks for, read on the host only (an ask records an ask, never a rule); nil refuses them.
 	Net func(ctx context.Context, req Request) (string, error)
 
 	// Name is the machine's name for the host: the forwards' URLs

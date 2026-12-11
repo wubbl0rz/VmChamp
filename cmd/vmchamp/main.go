@@ -393,6 +393,7 @@ func stop(ctx context.Context, args []string) error {
 	case !m.Running():
 		task.Stop()
 		fmt.Printf("%s is %s already\n", p.Name, m.State)
+		sayEndAsks(os.Stdout, p)
 		gitCheck(ctx, os.Stderr, p, gitMounts(p, m))
 		return nil
 	}
@@ -403,6 +404,7 @@ func stop(ctx context.Context, args []string) error {
 	}
 	task.Stop()
 	fmt.Println("stopped " + p.Name)
+	sayEndAsks(os.Stdout, p)
 	// What it wrote to .git until now (gitwarn.go).
 	gitCheck(ctx, os.Stderr, p, gitMounts(p, m))
 	return nil

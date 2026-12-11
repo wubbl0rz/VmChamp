@@ -214,6 +214,16 @@ exact command, and let the user run them.
   blocked; never add or change rules or groups without the user's
   explicit OK, and never work around a block (other resolvers, raw IPs,
   proxies).
+- Asks from the machine: an agent in the machine may ask for a narrow
+  rule (`vmchamp-info filter ask`, names and name groups only). The user
+  gets a notice ("NAME asks for a network rule: RULE · vmchamp filter");
+  `vmchamp status` and `vmchamp ls` show an open ask. Only the user
+  decides, in the filter view: the ask is on top of what was blocked,
+  with the agent's why marked as the agent's; Enter allows it until the
+  machine stops (the rule's note `asked by NAME · until stop`, taken
+  out again at the stop) or always (`asked by NAME`), d denies (not
+  asked again for an hour). Never decide an ask for the user, and never
+  add its rule yourself without their explicit OK.
 - `vmchamp self config`: vmchamp's own settings for every project
   (`~/.config/vmchamp/config.toml`: `user`, the machine user's name,
   `theme`, `virtiofsd_sandbox`, `mounts`). `vmchamp self config` lists them and

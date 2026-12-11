@@ -35,6 +35,11 @@
 //	vmchamp1 net test <tcp|udp> <base64> <id>\n  which rule decides a
 //	                                 connection to the target
 //	                                 (CheckTarget)
+//	vmchamp1 net ask <base64 rule> <base64 why|-> <id>\n  ask the user
+//	                                 for a network rule (askrule): the
+//	                                 host checks it and records it, the
+//	                                 user decides in vmchamp filter
+//	vmchamp1 net asked <id>\n       what became of the ask
 //	vmchamp1 notify <base64> <label> <id>\n  show the text <base64> to
 //	                                 the user as a notice (Notice):
 //	                                 <label> is "-" for none, else
@@ -90,8 +95,14 @@
 //
 // A net request (vmchamp-info filter) is answered "ok <base64>" with
 // JSON (package guest's NetRules, NetBlocked, NetTest), at most
-// MaxNetAnswer bytes before the encoding. The host only reads for it:
+// MaxNetAnswer bytes before the encoding. The host only reads for it (but an ask, below):
 // nothing in the machine changes rules, groups or the record of blocks.
+//
+// A net ask is answered with JSON too (guest.NetAsk); its rule is at
+// most MaxAskRule bytes, its why MaxAskWhyIn, which the host cleans and
+// cuts to MaxAskWhy runes (AskWhy). It is the one net request that
+// changes something on the host: an ask in the project's record of asks
+// (package asks), never a rule; the user decides.
 //
 // The EOF of stdin, when the bridge ends, ends --serve.
 //
@@ -158,7 +169,14 @@ const (
 	NetRules   = "rules"
 	NetBlocked = "blocked"
 	NetTest    = "test"
+	NetAsk     = "ask"
+	NetAsked   = "asked"
 )
+
+// MaxAskRule is the longest rule a net ask request may carry, in bytes;
+// MaxAskWhyIn the longest why, in bytes before the encoding, MaxAskWhy
+// the most runes of it the user sees (AskWhy).
+const MaxAskRule, MaxAskWhyIn, MaxAskWhy = 256, 1024, 200
 
 // MaxPath is the longest path accepted, in bytes. vmchamp-open refuses longer
 // ones itself; the host checks again.

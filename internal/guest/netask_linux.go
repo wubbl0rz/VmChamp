@@ -20,7 +20,8 @@ var netWait = 12 * time.Second
 
 // askBridge sends a net request to the host's bridge as vmchamp-open does:
 // a line into --serve's FIFO, the answer from a FIFO of its own. Without
-// a bridge it fails at once with ErrNoBridge.
+// a bridge it fails at once with ErrNoBridge. proto and target are a
+// test's; for an ask (bridge.NetAsk) the rule and the why.
 func askBridge(what, proto, target string) (string, error) {
 	dir, err := bridgeDir()
 	if err != nil {
@@ -28,8 +29,16 @@ func askBridge(what, proto, target string) (string, error) {
 	}
 	id := strconv.Itoa(os.Getpid())
 	line := bridge.Prefix + "net " + what + " "
-	if what == bridge.NetTest {
+	switch what {
+	case bridge.NetTest:
 		line += proto + " " + base64.StdEncoding.EncodeToString([]byte(target)) + " "
+	case bridge.NetAsk:
+		// proto is the rule, target the why.
+		why := "-"
+		if target != "" {
+			why = base64.StdEncoding.EncodeToString([]byte(target))
+		}
+		line += base64.StdEncoding.EncodeToString([]byte(proto)) + " " + why + " "
 	}
 	line += id + "\n"
 	if len(line) > bridge.MaxLine {

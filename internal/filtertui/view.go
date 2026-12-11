@@ -214,6 +214,8 @@ func (m *Model) list(p Pane, w, rows int) ([]string, scrolled) {
 			out = append(out, m.editLines(w)...)
 		case p == RulesPane:
 			out = append(out, m.ruleLine(vis[k], w, sel))
+		case vis[k] == askRow:
+			out = append(out, m.askLine(w, sel))
 		default:
 			out = append(out, m.blockLine(vis[k], w, sel))
 		}
@@ -375,6 +377,9 @@ func (m Model) paneHint() (hintKind, string) {
 		return noHint, ""
 	}
 	if m.focus == BlockedPane {
+		if m.at(BlockedPane) == askRow {
+			return warnHint, m.askHint()
+		}
 		if i := m.at(BlockedPane); i >= 0 {
 			if t := m.shownBlocks()[i]; t.GroupAllow != "" {
 				n := ""
@@ -538,6 +543,8 @@ func (m Model) dialog() string {
 		return dialogS().Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
 	case m.choice.on:
 		return m.choiceDialog()
+	case m.achoice.on:
+		return m.askDialog()
 	}
 	return ""
 }
@@ -663,6 +670,9 @@ func (m Model) keys() []string {
 		own = []string{k("e", "edit"), k("a", "add"), k("d", "delete"), k("t", "on/off"), k("Shift+↑↓", "move")}
 	} else {
 		own = []string{k("Enter", "allow")}
+		if m.at(BlockedPane) == askRow {
+			own = []string{k("Enter", "decide"), k("d", "deny")}
+		}
 		other = "rules"
 	}
 	// No / find: the search line under the boxes says it.
