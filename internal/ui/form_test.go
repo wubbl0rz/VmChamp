@@ -743,3 +743,47 @@ func TestFormLead(t *testing.T) {
 		t.Errorf("keys %q", k)
 	}
 }
+
+// The chosen row's value stays in its column: ‹ goes in the gap before
+// it (the value moved two columns right when the cursor came).
+func TestFormValueStays(t *testing.T) {
+	n := 1
+	rows := []Row{
+		{Label: "name", Value: func() string { return "proj" }, Set: func(string) error { return nil }},
+		{Label: "cpus", Value: func() string { return strconv.Itoa(n) }, Move: func(d int) { n += d }, Note: func() string { return "cores" }},
+	}
+	f := newForm(rows)
+	f.width = 80
+	col := func(sel int) int {
+		f.main.sel = sel
+		l := plainText(f.frame(false)[1])
+		return utf8.RuneCountInString(l[:max(strings.Index(l, "1"), 0)])
+	}
+	if a, b := col(0), col(1); a != b || a < 0 {
+		t.Errorf("value at %d, chosen at %d", a, b)
+	}
+	if l := plainText(f.frame(false)[1]); !strings.Contains(l, "‹ 1 ›") {
+		t.Errorf("no arrows: %q", l)
+	}
+}
+
+// A note the row's line cuts shows whole below the buttons while the row
+// is chosen (it could not be read anywhere at 80 columns).
+func TestFormCutNoteBelow(t *testing.T) {
+	long := "this host cannot run VMs (this vmchamp has no QEMU and virtiofsd built in)"
+	f := newForm([]Row{
+		{Label: "backend", Value: func() string { return "container" }, Note: func() string { return long }},
+		{Label: "linux", Value: func() string { return "debian" }, Note: func() string { return "short" }},
+	})
+	f.width = 60
+	all := plainText(strings.Join(f.frame(false), "\n"))
+	if !strings.Contains(strings.Join(strings.Fields(all), " "), long) {
+		t.Errorf("not all of the note:\n%s", all)
+	}
+	f.main.sel = 1
+	if all := plainText(strings.Join(f.frame(false), "\n")); strings.Count(all, "short") != 1 || strings.Contains(all, "virtiofsd") {
+		t.Errorf("a note not cut shows twice, or the other's stays:\n%s", all)
+	}
+}
+
+func plainText(s string) string { return escape.ReplaceAllString(s, "") }
