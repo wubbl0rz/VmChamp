@@ -88,8 +88,9 @@ type Feature struct {
 	// Not in Hash either: the host checks it, nothing installs it.
 	Requires *Requires `json:"requires,omitempty" toml:"requires,omitempty"`
 
-	// Hash is of the manifest's values (as JSON, without Filter and
-	// Requires), so a change of comments or layout builds no new layer.
+	// Hash is of the manifest's values (as JSON, without Filter, Requires
+	// and Summary), so a change of comments, layout or the summary's text
+	// builds no new layer.
 	Hash string `json:"-" toml:"-"`
 	// User: the user's own feature (UserFeaturesDir), not a built-in.
 	User bool   `json:"-" toml:"-"`
@@ -433,7 +434,7 @@ func ParseFeature(name string, b []byte) (*Feature, error) {
 		return nil, err
 	}
 	h := *f
-	h.Filter, h.Requires = nil, nil
+	h.Filter, h.Requires, h.Summary = nil, nil, ""
 	hashed, err := json.Marshal(&h)
 	if err != nil {
 		return nil, fmt.Errorf("feature %s: %w", name, err)

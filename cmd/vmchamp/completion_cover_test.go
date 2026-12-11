@@ -152,8 +152,8 @@ func TestCompletionCoversCLI(t *testing.T) {
 	}
 	ffl, _ := featuresFlags()
 	ffl.VisitAll(func(f *flag.Flag) {
-		if f.Name == "m" {
-			return // shown as --machine
+		if f.Name == "m" || f.Name == "y" {
+			return // shown as --machine, --yes
 		}
 		found := false
 		for _, sub := range append([]string{""}, featuresCommands...) {

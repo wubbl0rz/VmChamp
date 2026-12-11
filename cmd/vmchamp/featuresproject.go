@@ -226,6 +226,8 @@ func featuresFlagNames(sub string) []string {
 		return []string{"machine"}
 	case "test":
 		return []string{"container", "vm", "all", "distro"}
+	case "delete":
+		return []string{"yes"}
 	}
 	return nil
 }

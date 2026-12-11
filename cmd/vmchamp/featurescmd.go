@@ -25,8 +25,8 @@ import (
 var featuresCommands = []string{"add", "rm", "new", "edit", "delete", "test"}
 
 type featuresOpts struct {
-	names, vm, container, all *bool
-	distro, from, machine     *string
+	names, vm, container, all, yes *bool
+	distro, from, machine          *string
 }
 
 func featuresFlags() (*flag.FlagSet, featuresOpts) {
@@ -39,6 +39,8 @@ func featuresFlags() (*flag.FlagSet, featuresOpts) {
 	o.all = fl.Bool("all", false, "test: test in containers and VMs")
 	o.distro = fl.String("distro", "", "test: test on these Linuxes, comma-separated, or all; default: "+
 		strings.Join(defaultTestDistros(), ","))
+	o.yes = fl.Bool("yes", false, "delete: do not ask")
+	fl.BoolVar(o.yes, "y", false, "") // -y: hidden, help shows it by --yes
 	o.machine = machineFlag(fl)
 	return fl, o
 }
@@ -67,6 +69,9 @@ func features(ctx context.Context, args []string) error {
 	if *o.names || (sub != "test" && (*o.vm || *o.container || *o.all || *o.distro != "")) || (sub != "new" && *o.from != "") {
 		commandError(fl.Name(), "options are test's (--from new's, --names the list's)")
 	}
+	if *o.yes && sub != "delete" {
+		commandError(fl.Name(), "--yes is delete's: vmchamp features delete <name> --yes")
+	}
 	if sub == "add" || sub == "rm" {
 		if len(pos) < 2 {
 			commandError(fl.Name(), "which feature? As in: vmchamp features %s docker", sub)
@@ -94,7 +99,7 @@ func features(ctx context.Context, args []string) error {
 	case "edit":
 		return editFeature(ctx, dir, name, b)
 	case "delete":
-		return deleteFeature(ctx, dir, name, b)
+		return deleteFeature(ctx, dir, name, b, *o.yes)
 	}
 	return testFeature(ctx, name, o)
 }
@@ -478,7 +483,7 @@ func installsNothing(f *guest.Feature) bool {
 
 // deleteFeature asks, naming the projects still using it: they fail to start
 // until features rm takes it out.
-func deleteFeature(ctx context.Context, dir, name string, builtin map[string]*guest.Feature) error {
+func deleteFeature(ctx context.Context, dir, name string, builtin map[string]*guest.Feature, yes bool) error {
 	if _, ok := builtin[name]; ok {
 		// They meant: out of the project.
 		return fmt.Errorf("%s is a built-in feature: it cannot be deleted; %s takes it out of the project", name, ui.Cyan("vmchamp features rm "+name))
@@ -500,12 +505,15 @@ func deleteFeature(ctx context.Context, dir, name string, builtin map[string]*gu
 			q = strings.Replace(q, ": it fails ", ": they fail ", 1)
 		}
 	}
-	if !ui.Interactive() {
-		return fmt.Errorf("deleting %s asks first, and there is no terminal to ask: delete %s yourself", name, path)
-	}
-	ok, err := ui.Confirm(ctx, stdin, os.Stdout, q, false)
-	if err != nil {
-		return err
+	ok := yes
+	if !yes {
+		if !canAsk() {
+			return wouldAsk("features delete", q, "--yes")
+		}
+		var err error
+		if ok, err = ui.Confirm(ctx, stdin, os.Stdout, q, false); err != nil {
+			return err
+		}
 	}
 	if !ok {
 		fmt.Println("kept", name)

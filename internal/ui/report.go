@@ -207,11 +207,6 @@ func (p *problems) Write(b []byte) (int, error) {
 	return p.w.Write(b)
 }
 
-// Help prints text indented below the line it is about: "  text".
-func Help(w io.Writer, text string) {
-	fmt.Fprintf(w, "  %s\n", text)
-}
-
 // Aside is s as a value's extra information: " · s", dim; "" for "".
 func Aside(s string) string {
 	if s == "" {

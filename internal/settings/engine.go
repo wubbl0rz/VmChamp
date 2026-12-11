@@ -1,19 +1,14 @@
 package settings
 
 import (
-	"bufio"
-	"context"
-	"fmt"
-	"io"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Setup's engine row (and line-mode question) offers the answering
+// Setup's engine row offers the answering
 // engines container machines can run on; refused ones are named with why.
 // Picking another engine than the machine's makes it anew there (setup asks
 // after the form).
@@ -58,33 +53,6 @@ func engineAt(opts []engineOption, host string) int {
 	return slices.IndexFunc(opts, func(o engineOption) bool { return engine.SameHost(o.Host, host) })
 }
 
-// parseEngine reads one of opts: its address, its kind (docker,
-// podman) or the start of its name, if that names one alone.
-func parseEngine(opts []engineOption, a string) (int, error) {
-	a = strings.TrimSpace(a)
-	if i := engineAt(opts, a); i >= 0 {
-		return i, nil
-	}
-	low := strings.ToLower(a)
-	var hits []int
-	for i, o := range opts {
-		if low != "" && (o.Kind == low || strings.HasPrefix(strings.ToLower(o.Name()), low)) {
-			hits = append(hits, i)
-		}
-	}
-	if len(hits) == 1 {
-		return hits[0], nil
-	}
-	var names []string
-	for _, o := range opts {
-		names = append(names, o.String())
-	}
-	if len(hits) > 1 {
-		return -1, fmt.Errorf("%q names more than one engine, type its address: %s", a, strings.Join(names, ", "))
-	}
-	return -1, fmt.Errorf("%q is no engine here: %s", a, strings.Join(names, ", "))
-}
-
 // pickEngine makes s record opts[i] and takes out the features that do
 // not fit it (a rootless Podman engine's).
 func (s *Settings) pickEngine(opts []engineOption, i int, h Host) {
@@ -116,21 +84,6 @@ func engineNote(o *engineOption, n int, refused []engine.Candidate) string {
 		parts = append(parts, "not offered: "+strings.Join(names, ", "))
 	}
 	return strings.Join(parts, " · ")
-}
-
-// engineHelp is the engine row's help: what it is, and why each engine
-// not offered is not.
-func engineHelp(n int, refused []engine.Candidate) string {
-	var b strings.Builder
-	b.WriteString("the container engine the machine runs on")
-	if n > 1 {
-		b.WriteString(", of those that answer here")
-	}
-	b.WriteString(". Another engine than its machine is on makes the machine anew there; setup asks first")
-	for _, c := range refused {
-		fmt.Fprintf(&b, ". Not offered: %s: %s", c, c.Refused)
-	}
-	return b.String()
 }
 
 // engineRow is the form's engine row, hidden for a vm: ←→ through the
@@ -168,51 +121,4 @@ func engineRow(s *Settings, h Host) ui.Row {
 		r.Ends = func() (bool, bool) { return at(engineAt(opts, s.EngineHost), len(opts)) }
 	}
 	return r
-}
-
-// askEngine is the engine row as a line-mode question: by number (Enter
-// keeps s's), address or kind; with one engine, just a line naming it.
-func askEngine(ctx context.Context, r *bufio.Reader, w io.Writer, s Settings, h Host) (Settings, error) {
-	opts, refused := engineOptions(&s, h), refusedEngines(h)
-	for _, c := range refused {
-		ui.Sub(w, "engine %s not offered: %s", c, c.Refused)
-	}
-	switch len(opts) {
-	case 0:
-		ui.Sub(w, "engine none: %s", engineNote(nil, 0, nil))
-		return s, nil
-	case 1:
-		s.pickEngine(opts, 0, h)
-		ui.Sub(w, "engine %s: %s", opts[0].Name(), engineNote(&opts[0], 1, nil))
-		return s, nil
-	}
-	fmt.Fprintln(w, "The container engines that answer here; the machine runs on the one picked:")
-	for i, o := range opts {
-		note := ""
-		if o.down {
-			note = ui.Aside("does not answer now")
-		}
-		fmt.Fprintf(w, "  %d  %s%s\n", i+1, o, note)
-	}
-	help := engineHelp(len(opts), refused)
-	def := strconv.Itoa(max(engineAt(opts, s.EngineHost), 0) + 1)
-	for {
-		a, err := ui.Field(ctx, r, w, "engine", def, help)
-		if err != nil {
-			return s, err
-		}
-		i, err := parseEngine(opts, a)
-		if n, nerr := strconv.Atoi(strings.TrimSpace(a)); nerr == nil {
-			i, err = n-1, nil
-			if n < 1 || n > len(opts) {
-				err = fmt.Errorf("a number from 1 to %d", len(opts))
-			}
-		}
-		if err != nil {
-			ui.Invalid(w, err.Error(), help)
-			continue
-		}
-		s.pickEngine(opts, i, h)
-		return s, nil
-	}
 }

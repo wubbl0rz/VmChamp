@@ -629,7 +629,7 @@ func (s *Settings) NoSudoConflict(groups func(feature string) []string) error {
 	}
 	for _, n := range s.FeatureNames() {
 		if g := groups(n); len(g) > 0 {
-			return fmt.Errorf("feature %s puts you in group %s, which can be root: with sudo no it cannot be on (podman is rootless); turn it or sudo off in vmchamp setup", n, strings.Join(g, ", "))
+			return fmt.Errorf("feature %s does not go with sudo no: group %s can become root (podman needs no group)", n, strings.Join(g, ", "))
 		}
 	}
 	return nil
@@ -645,14 +645,14 @@ func (s *Settings) FeatureMisfit(of guest.Lookup) error {
 	for _, n := range s.FeatureNames() {
 		r, _ := of(n)
 		if why := r.Possible(m, of); why != "" {
-			return fmt.Errorf("feature %s does not fit this machine (backend %s, linux %s): %s; turn it off, or change backend or linux, in vmchamp setup", n, s.Backend, m.Distro, why)
+			return fmt.Errorf("feature %s does not fit a %s with %s: %s", n, s.Backend, m.Distro, why)
 		}
 		if why := r.Clash(m); why != "" {
 			// "not with docker on alma8: …": its why says the way out.
-			return fmt.Errorf("feature %s does not go %s; change it in vmchamp setup", n, strings.TrimPrefix(why, "not "))
+			return fmt.Errorf("feature %s does not go %s", n, strings.TrimPrefix(why, "not "))
 		}
 		if why := r.Missing(m, of); why != "" {
-			return fmt.Errorf("feature %s %s; turn on what it needs, or turn %s off, in vmchamp setup", n, why, n)
+			return fmt.Errorf("feature %s %s", n, why)
 		}
 	}
 	return nil
@@ -671,7 +671,7 @@ func (s *Settings) NestedContainersMisfit(of guest.Lookup, ec engine.EngineCaps)
 	for _, n := range s.FeatureNames() {
 		r, _ := of(n)
 		if why := nestedContainersWhy(s.Backend, r, ec); why != "" {
-			return fmt.Errorf("feature %s does not fit %s, or turn %s off, in vmchamp setup", n, why, n)
+			return fmt.Errorf("feature %s does not fit %s", n, why)
 		}
 	}
 	return nil
@@ -683,7 +683,7 @@ func nestedContainersWhy(backend string, r *guest.Requires, ec engine.EngineCaps
 	if !engine.CapsOf(backend).HostEngine || !ec.RootlessPodman() || r == nil || !r.UserNS || !r.Setuid {
 		return ""
 	}
-	return "a container machine on rootless Podman: rootless containers in it would need subordinate ids its user namespace does not have; use rootful Docker or the vm backend"
+	return "a container on rootless Podman: containers in it need subordinate ids it does not have; take backend vm or Docker"
 }
 
 // Machine is what features' requires are checked against: s's

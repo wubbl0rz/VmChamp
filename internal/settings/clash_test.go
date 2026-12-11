@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"bufio"
-	"context"
 	"strings"
 	"testing"
 
@@ -27,7 +25,7 @@ var clashHost = Host{CPUs: 4, MemMiB: 8192, VMs: true, Engine: true, Features: [
 // podman's why; each alone, and both on alma9, fit.
 func TestFeatureMisfitClash(t *testing.T) {
 	s := Settings{Backend: engine.BackendVM, Distro: "alma8", Features: "build,docker,podman"}
-	want := "feature podman does not go with docker on alma8: " + clashWhy + "; change it in vmchamp setup"
+	want := "feature podman does not go with docker on alma8: " + clashWhy
 	if err := s.FeatureMisfit(clashHost.RequiresOf); err == nil || err.Error() != want {
 		t.Errorf("both on alma8: %v, want %q", err, want)
 	}
@@ -129,26 +127,5 @@ func TestDropMisfitFeaturesClash(t *testing.T) {
 	s.dropMisfitFeatures(clashHost)
 	if s.Features != "build,docker,podman" {
 		t.Errorf("alma9: %q", s.Features)
-	}
-}
-
-// The questions on alma8 list the clash beside both and refuse the
-// pair until the answer is one of them.
-func TestAskFeaturesClash(t *testing.T) {
-	s := Settings{Backend: engine.BackendVM, Distro: "alma8", Features: "build"}
-	var out strings.Builder
-	got, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("docker podman\npodman\n")), &out, clashHost, s)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	o := out.String()
-	if got != "podman" || !strings.Contains(o, "feature podman does not go with docker on alma8") ||
-		!strings.Contains(o, "docker: d (not with podman on alma8)") || !strings.Contains(o, "podman: p (not with docker on alma8)") {
-		t.Errorf("got %q\n%s", got, o)
-	}
-	s.Distro = "alma9"
-	out.Reset()
-	if got, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("docker podman\n")), &out, clashHost, s); err != nil || got != "docker,podman" || strings.Contains(out.String(), "not with") {
-		t.Errorf("alma9: %q, %v\n%s", got, err, out.String())
 	}
 }

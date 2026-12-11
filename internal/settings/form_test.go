@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"bufio"
-	"context"
 	"reflect"
 	"slices"
 	"strings"
@@ -176,12 +174,12 @@ func TestRowNotes(t *testing.T) {
 		{"network", 1, "no network at all"},
 		{"sudo", 1, "sudo without password"},
 		{"sudo", -1, "no root at all"},
-		{"disk", 1, "grows only"},
+		{"disk", 1, "can only grow"},
 		{"nested", 1, "VMs inside, group kvm"},
 		{"nested", -1, "no VMs inside"},
 		{"clone", 1, "own repo, vmchamp pull"},
 		{"clone", -1, "/work is this directory"},
-		{"ssh_agent", 1, "your keys, via the agent"},
+		{"ssh agent", 1, "your keys, via your ssh agent"},
 		{"clipboard", 1, "vmchamp-copy, with a notice"},
 		{"clipboard", -1, "vmchamp-copy, no notice"},
 		{"clipboard", -1, "vmchamp-copy refused"},
@@ -262,7 +260,7 @@ func TestRowStops(t *testing.T) {
 	}
 	s = Proposal(Defaults(h), h)
 	rows := Rows(&s, h)
-	for _, label := range []string{"sudo", "git", "ssh_agent", "nested", "clone", "build"} {
+	for _, label := range []string{"sudo", "git", "ssh agent", "nested", "clone", "build"} {
 		r := rowNamed(rows, label)
 		if r.Move == nil {
 			t.Fatalf("%s: no row", label)
@@ -561,9 +559,9 @@ func TestBackendRowNoVMs(t *testing.T) {
 		h    Host
 		want string
 	}{
-		{Host{CPUs: 4, Engine: true, NoVMs: "no /dev/kvm"}, "this host cannot run VMs (no /dev/kvm)"},
-		{Host{CPUs: 4, Engine: true}, "this host cannot run VMs"},
-		{Host{CPUs: 4, NoVMs: "no /dev/kvm"}, "this host can run no machines: no container engine, no VMs (no /dev/kvm)"},
+		{Host{CPUs: 4, Engine: true, NoVMs: "no /dev/kvm"}, "no VMs here (no /dev/kvm)"},
+		{Host{CPUs: 4, Engine: true}, "no VMs here"},
+		{Host{CPUs: 4, NoVMs: "no /dev/kvm"}, "no engine and no VMs here (no /dev/kvm)"},
 	} {
 		s := Proposal(Defaults(tc.h), tc.h)
 		r := rowNamed(Rows(&s, tc.h), "backend")
@@ -575,22 +573,6 @@ func TestBackendRowNoVMs(t *testing.T) {
 	s := Proposal(Defaults(h), h)
 	if r := rowNamed(Rows(&s, h), "backend"); !strings.Contains(r.Note(), "(no /dev/kvm)") {
 		t.Errorf("note %q", r.Note())
-	}
-}
-
-// The line mode's ? for network says that closed needs
-// vsock on vm.
-func TestAskNetworkHelp(t *testing.T) {
-	var out strings.Builder
-	n, until, err := askNetwork(context.Background(), bufio.NewReader(strings.NewReader("?\nall\n")), &out, engine.BackendVM, false, false, engine.NetInternet)
-	if err != nil || n != engine.NetAll || until != "" {
-		t.Fatalf("%q %q, %v", n, until, err)
-	}
-	if !strings.Contains(out.String(), "on vm, closed needs vhost-device-vsock") {
-		t.Errorf("help: %s", out.String())
-	}
-	if strings.Contains(out.String(), "until-stop") {
-		t.Errorf("until stop offered while the machine does not run: %s", out.String())
 	}
 }
 
@@ -629,37 +611,6 @@ func TestNetworkRowUntilStop(t *testing.T) {
 				t.Errorf("%s, saved %s, stopped: %q", b, saved, got)
 			}
 		}
-	}
-}
-
-// The line mode takes MODE-until-stop like the form, only while the
-// machine runs: the saved mode stays, MODE until it stops.
-func TestAskNetworkUntilStop(t *testing.T) {
-	ask := func(in string, running bool, def string) (string, string, string) {
-		var out strings.Builder
-		n, until, err := askNetwork(context.Background(), bufio.NewReader(strings.NewReader(in)), &out, engine.BackendContainer, true, running, def)
-		if err != nil {
-			t.Fatalf("%q: %v (%s)", in, err, out.String())
-		}
-		return n, until, out.String()
-	}
-	for _, tc := range []struct{ in, def, n, until string }{
-		{"internet-until-stop\n", engine.NetFiltered, engine.NetFiltered, engine.NetInternet},
-		{" All-Until-Stop \n", engine.NetInternet, engine.NetInternet, engine.NetAll},
-		{"internet-until-stop\n", engine.NetInternet, engine.NetInternet, ""},
-		{"closed\n", engine.NetInternet, engine.NetClosed, ""},
-	} {
-		if n, until, _ := ask(tc.in, true, tc.def); n != tc.n || until != tc.until {
-			t.Errorf("%q from %s: %q %q, want %q %q", tc.in, tc.def, n, until, tc.n, tc.until)
-		}
-	}
-	if _, _, out := ask("?\nall\n", true, engine.NetInternet); !strings.Contains(out, "internet-until-stop, all-until-stop") {
-		t.Errorf("help names no until stop: %s", out)
-	}
-	// Not running: refused with a reason, then asked again.
-	n, until, out := ask("internet-until-stop\nall\n", false, engine.NetFiltered)
-	if n != engine.NetAll || until != "" || !strings.Contains(out, "only while the machine runs") {
-		t.Errorf("not running: %q %q: %s", n, until, out)
 	}
 }
 
@@ -723,7 +674,7 @@ func TestAdvancedRows(t *testing.T) {
 		t.Errorf("vm: rows %q, want %q", got, want)
 	}
 	adv := rows[len(rows)-1]
-	if got, want := labels(adv.Sub), []string{"cpus", "memory", "disk", "git", "ssh_agent", "nested", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
+	if got, want := labels(adv.Sub), []string{"cpus", "memory", "disk", "git", "ssh agent", "nested", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
 		t.Errorf("vm: advanced %q, want %q", got, want)
 	}
 	if rowNamed(rows, "backend").Move(1); s.Backend != engine.BackendContainer {
@@ -732,7 +683,7 @@ func TestAdvancedRows(t *testing.T) {
 	if got, want := labels(rows), []string{"backend", "engine", "linux", "version", "network", "sudo", "features", "mounts", "devices", "advanced"}; !slices.Equal(got, want) {
 		t.Errorf("container: rows %q, want %q", got, want)
 	}
-	if got, want := labels(adv.Sub), []string{"git", "ssh_agent", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
+	if got, want := labels(adv.Sub), []string{"git", "ssh agent", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
 		t.Errorf("container: advanced %q, want %q", got, want)
 	}
 }
@@ -756,11 +707,11 @@ func TestAdvancedSummary(t *testing.T) {
 		t.Errorf("nested, clipboard: %q", v)
 	}
 	s.CPUs, s.MemMiB, s.DiskGiB, s.GitName, s.GitEmail, s.SSHAgent, s.Clone, s.NoNotify = 6, 8192, 200, "", "", true, true, true
-	if v := adv.Value(); v != "8 changed · cpus 6, disk 200 GiB, git no, ssh_agent yes, nested yes, clone yes, clipboard no, notify no" {
+	if v := adv.Value(); v != "8 changed · cpus 6, disk 200 GiB, git no, ssh agent yes, nested yes, clone yes, clipboard no, notify no" {
 		t.Errorf("all: %q", v)
 	}
 	s.Backend = engine.BackendContainer
-	if v := adv.Value(); v != "5 changed · git no, ssh_agent yes, clone yes, clipboard no, notify no" {
+	if v := adv.Value(); v != "5 changed · git no, ssh agent yes, clone yes, clipboard no, notify no" {
 		t.Errorf("container: %q", v)
 	}
 }
