@@ -143,6 +143,7 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 		drawn = len(lines)
 	}
 	f.height = height()
+	wd := width()
 	draw(f.frame(false))
 	buf := make([]byte, 64)
 	for {
@@ -157,6 +158,19 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 			return 0, ErrCancelled
 		}
 		if n <= 0 {
+			if nw, nh := width(), height(); nw != wd || nh != f.height {
+				// The terminal changed its size: drawn anew now, not at
+				// the next key. A narrower one may have wrapped the
+				// lines drawn, so how many to go back up is not known:
+				// the form starts again at the top of a clean screen.
+				if nw < wd {
+					fmt.Fprint(w, "\033[H\033[J")
+					drawn = 0
+				}
+				wd, f.height = nw, nh
+				draw(f.frame(false))
+				continue
+			}
 			if f.flash != "" && time.Since(f.flashAt) > flashFor {
 				f.flash = ""
 				draw(f.frame(false))
@@ -192,7 +206,7 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 				break // the rest of buf was typed before it
 			}
 		}
-		f.height = height() // the terminal may have changed its size
+		f.height, wd = height(), width() // the terminal may have changed its size
 		draw(f.frame(false))
 	}
 }
@@ -470,9 +484,15 @@ func (f *form) frame(final bool) []string {
 			continue
 		}
 		if r.Move != nil {
-			w += 4
+			w += 2 // " ›"; "‹ " goes in the gap before the values
 		}
 		vw = max(vw, w)
+	}
+	// gap is the room before the values while the form is open: the
+	// chosen row's ‹ stands there, so its value stays where it is.
+	gap := 2
+	if final {
+		gap = 0
 	}
 	var lines []string
 	selLine := 0
@@ -495,12 +515,13 @@ func (f *form) frame(final bool) []string {
 		v, mark, why := r.Value(), " ", r.locked()
 		if r.Sub != nil {
 			// Room for the note too, if there is one.
-			room := wd - lw - 5 - 2
+			room := wd - lw - 5 - gap - 2
 			if r.Note != nil {
 				room -= 14
 			}
 			v = cutWords(v, max(room, 8))
 		}
+		lead := strings.Repeat(" ", gap)
 		if chosen {
 			mark = Key("›")
 			switch {
@@ -519,22 +540,19 @@ func (f *form) frame(final bool) []string {
 						right = "  "
 					}
 				}
-				v = left + v + right
+				lead, v = left, v+right
 			}
 		}
 		pad := ""
 		if r.Sub == nil {
 			pad = strings.Repeat(" ", max(vw-utf8.RuneCountInString(v), 0))
 		}
-		room := wd - lw - 5 - utf8.RuneCountInString(v+pad) - 2
+		room := wd - lw - 5 - gap - utf8.RuneCountInString(v+pad) - 2
 		if why != "" {
 			v = paint(dim, v)
 		}
-		line := fmt.Sprintf("  %s %s %s", mark, paint(dim, fmt.Sprintf("%-*s", lw, label(r, final))), v)
-		note := why
-		if note == "" && r.Note != nil {
-			note = r.Note()
-		}
+		line := fmt.Sprintf("  %s %s %s%s", mark, paint(dim, fmt.Sprintf("%-*s", lw, label(r, final))), lead, v)
+		note := cmp.Or(why, noteOf(r))
 		if note != "" && room > 3 {
 			style := dim
 			if chosen && why != "" && f.flash != "" {
@@ -683,7 +701,7 @@ func (f *form) keyHint(scroll string, wd int) string {
 		full, mid, short = "Enter takes it · Esc drops it · ↑↓ choose", "Enter takes it · Esc drops it", "Enter takes it · Esc drops it"
 	case f.sub != nil:
 		full, mid, short = "↑↓ choose"+change+" · Enter or Esc back · Ctrl+C cancels", "↑↓ choose"+change+" · Enter or Esc back", "Enter/Esc back"
-	case r.Sub != nil:
+	case (r.Sub != nil || r.Open != nil) && r.locked() == "":
 		full, mid, short = "↑↓ choose · Enter opens"+typed+" · Esc cancels", "↑↓ choose · Enter opens · Esc cancels", "Enter opens · Esc cancels"
 	default:
 		full, mid, short = "↑↓ choose"+change+" · Enter next · Esc cancels", "↑↓ choose"+change+" · Enter next", "Enter next · Esc cancels"
@@ -762,6 +780,14 @@ func wrap(s string, n int) []string {
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+// noteOf is r's note, "" without one.
+func noteOf(r Row) string {
+	if r.Note == nil {
+		return ""
+	}
+	return r.Note()
 }
 
 // height is the terminal's height, 24 if it cannot tell.
