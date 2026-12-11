@@ -11,9 +11,9 @@ section after the version it tags).
 - **An agent in the machine can ask you for a network rule.** In mode
   filtered, `vmchamp-info filter ask "allow name/https @pypi:@https" --why
   "pip install" [--wait]` sends an ask to the host (`--status` shows what
-  became of it, `--json` for agents). You get a notice ("app asks for a
-  network rule: … · vmchamp filter"), `vmchamp status` and `ls` show it,
-  and you decide in the filter view, where the ask is on top of what was
+  became of it, `--json` for agents). No notice is sent for now: the
+  agent tells you in its reply, `vmchamp status` and `ls` show it, and
+  you decide in the filter view, where the ask is on top of what was
   blocked with the agent's reason marked as its words: allow until the
   machine stops (noted `asked by app · until stop`, taken out again at the
   stop), allow always (`asked by app`), or deny (`d`). 🔐 Only narrow

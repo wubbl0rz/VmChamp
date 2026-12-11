@@ -181,9 +181,9 @@ func runBridge(ctx context.Context, args []string) error {
 		SetClock:   guestClock(m, b, p),
 		ClockEvery: clockEvery,
 		// Answers vmchamp-info filter; the rules are computed on the host.
-		// Asks (vmchamp-info filter ask) tell the user as notices do.
+		// Asks (vmchamp-info filter ask) send no notice.
 		Net: func(ctx context.Context, req bridge.Request) (string, error) {
-			return netAnswerWith(ctx, p, req, desk.Notice)
+			return netAnswer(ctx, p, req)
 		},
 	})
 	again := false
