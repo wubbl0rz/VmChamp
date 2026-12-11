@@ -95,6 +95,7 @@ func fastfetchJSON(title string, light bool, logoFile string) string {
 	for i, c := range gradient(stops, len(ui.Cup)) {
 		colors[fmt.Sprint(i+1)] = c.sgr()
 	}
+	colors["5"], colors["6"] = stops[2].sgr(), "90" // the week's dots: done, to come
 	logo := map[string]any{"type": "file", "source": logoFile, "color": colors,
 		"padding": map[string]int{"left": 1, "right": 2}}
 	modules := []any{
@@ -138,6 +139,9 @@ func fastfetchSetup(m Machine) []string {
 	lines := []string{`mkdir -p ` + FastfetchDir}
 	for _, l := range names {
 		lines = append(lines, `printf '%s' `+shq.Quote(greetLogoFile(greetLogos[l]))+` > `+FastfetchDir+`/`+l+`.txt`)
+		for u := 1; u <= 7; u++ {
+			lines = append(lines, `printf '%s' `+shq.Quote(greetDotsFile(greetLogos[l], u))+` > `+FastfetchDir+`/`+l+`-`+fmt.Sprint(u)+`.txt`)
+		}
 	}
 	const mark = "@LOGO@"
 	for _, light := range []bool{false, true} {
@@ -156,7 +160,8 @@ func fastfetchSetup(m Machine) []string {
 // session with a terminal, not in tmux. Only interactive shells count:
 // RHEL's /etc/bashrc sources profile.d into /dev/null for the bash -c start
 // runs before the login shell, which would otherwise eat the greeting.
-// The config is the logo of the day's (greetLogoPick) in dir.
+// The config is the logo of the day's (greetLogoPick) in dir, its logo
+// the one with the week's dots (greetDotsFile) when that file is there.
 func fastfetchScript(infoFile, themeFile, dir string, userConfigs []string) string {
 	q := make([]string, len(userConfigs))
 	for i, c := range userConfigs {
@@ -180,19 +185,23 @@ case $- in *i*)
       fi
       @FALLBACK@
       @PICK@
+      __vmchamp_f=$__vmchamp_c/$__vmchamp_l-$__vmchamp_n.txt
+      if [ ! -r "$__vmchamp_f" ]; then __vmchamp_f=; fi
       __vmchamp_c=$__vmchamp_c/$__vmchamp_l
       if [ "$__vmchamp_t" = light ]; then __vmchamp_c=$__vmchamp_c-light; fi
       __vmchamp_c=$__vmchamp_c.jsonc
       if [ ! -r "$__vmchamp_c" ]; then __vmchamp_c=; fi
     fi
-    if [ -n "$__vmchamp_c" ]; then fastfetch -c "$__vmchamp_c"; else fastfetch; fi
-    unset __vmchamp_c __vmchamp_f __vmchamp_t __vmchamp_k __vmchamp_v __vmchamp_l
+    if [ -z "$__vmchamp_c" ]; then fastfetch
+    elif [ -n "$__vmchamp_f" ]; then fastfetch -c "$__vmchamp_c" --file "$__vmchamp_f"
+    else fastfetch -c "$__vmchamp_c"; fi
+    unset __vmchamp_c __vmchamp_f __vmchamp_t __vmchamp_k __vmchamp_v __vmchamp_l __vmchamp_n
   fi
 esac
 `
 	return strings.NewReplacer(
 		"@DIR@", shq.Quote(dir), "@INFO@", shq.Quote(infoFile),
-		"@PICK@", strings.ReplaceAll(greetLogoPick("__vmchamp_l"), "\n", "\n      "),
+		"@PICK@", strings.ReplaceAll(greetLogoPick("__vmchamp_l", "__vmchamp_n"), "\n", "\n      "),
 		"@USER@", strings.Join(q, " "),
 		"@FALLBACK@", strings.Join(themeFallback("__vmchamp_t", themeFile), "\n      "),
 	).Replace(s)

@@ -8,6 +8,9 @@ section after the version it tags).
 
 ### New
 
+- The login greeting shows the week under its logo: a dot per day, the
+  days so far filled (Monday one, Sunday all seven).
+
 - **`vmchamp mounts open` and `close`**: a directory of a running machine
   on the host with the host's sshfs (`vmchamp mounts open ~/src
   ~/mnt/src`), over vmchamp's own ssh entry. The machine serves the
