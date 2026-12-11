@@ -8,9 +8,10 @@ import (
 )
 
 // systemFileItems are vmchamp's own files outside the home that exist
-// (setup writes them with sudo, after asking): today the udev rules of
-// the USB devices it gave to users.
-func systemFileItems(read func(string) ([]byte, error), user string) []Item {
+// (setup writes them with sudo, after asking): today the USB access
+// rules, and a row for those of user no saved project picks (named:
+// the devices the saved projects pick), which self repair removes.
+func systemFileItems(read func(string) ([]byte, error), user string, named []usb.Spec) []Item {
 	b, err := read(usb.RuleFile)
 	if err != nil {
 		return nil
@@ -22,12 +23,21 @@ func systemFileItems(read func(string) ([]byte, error), user string) []Item {
 			mine++
 		}
 	}
-	d := fmt.Sprintf("%s · %d USB device(s) given, %d to you", usb.RuleFile, len(gs), mine)
+	d := fmt.Sprintf("%s · %s, %d for your user", usb.RuleFile, plural(len(gs), "USB access rule"), mine)
 	if len(other) > 0 {
-		d += fmt.Sprintf(", %d line(s) not vmchamp's", len(other))
+		d += fmt.Sprintf(", %s not vmchamp's", plural(len(other), "line"))
 	}
-	return []Item{{Status: Info, Label: "system files", Detail: d, Brief: usb.RuleFile, Show: true,
-		Hint: "vmchamp's own, written with sudo after asking · vmchamp setup takes a device back (and the file) once no project picks it"}}
+	items := []Item{{Status: Info, Label: "system files", Detail: d, Brief: usb.RuleFile, Show: true,
+		Hint: "vmchamp's own, written with sudo after asking · vmchamp self repair removes the rules no project uses"}}
+	if n := len(usb.UnusedRules(string(b), user, named)); n > 0 {
+		it := "it"
+		if n > 1 {
+			it = "them"
+		}
+		items = append(items, Item{Status: Info, Label: "usb access", Detail: plural(n, "rule") + " no project uses",
+			Brief: plural(n, "unused rule"), Show: true, Hint: "vmchamp self repair · removes " + it})
+	}
+	return items
 }
 
 func readFile(p string) ([]byte, error) { return os.ReadFile(p) }

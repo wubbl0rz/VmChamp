@@ -51,9 +51,13 @@ section after the version it tags).
   controller and the device by an fd vmchamp hands to QEMU; container on
   rootful Docker: its node, made live; on rootless Podman: the devices
   plugged in when the machine is made (a replug needs `vmchamp start
-  --recreate`). A device you may not open on the host is not
-  passed: setup asks to give it to you (a udev rule, written with
-  sudo) and takes it back once no project picks it.
+  --recreate`). A device you have no access to on the host is not
+  passed: setup asks `you have no access to the selected USB device
+  yet: let sudo add a rule and activate it?` (a USB access rule in
+  `/etc/udev/rules.d/70-vmchamp-usb.rules`). Setup and `vmchamp rm`
+  never remove a rule; when one becomes unused they say so in a hint
+  line, `vmchamp self status` counts unused ones (`usb access`) and
+  `vmchamp self repair` removes them after its own question.
   `vmchamp status` says per device whether the machine has it.
 - **Built-in feature `nix`**: Nix and devbox for the machine's user, on
   vm and container, without a root daemon. The store lives in the
@@ -239,8 +243,7 @@ section after the version it tags).
 - `vmchamp-copy` with an empty stdin copies nothing and exits 1; it no
   longer empties the host's clipboard.
 - `vmchamp mounts rm` of a dir that is not mounted (or in a project
-  without settings) says `nothing removed` and exits 0; taking a USB
-  device back says `took back X`.
+  without settings) says `nothing removed` and exits 0.
 - `vmchamp self status`: a leftover ssh entry is called `ssh entry`, and
   `vmchamp rm --all`'s hint says what it really removes (every project
   without a machine).
@@ -553,12 +556,11 @@ section after the version it tags).
 - Security: a container machine can no longer stall the device sync for
   good (by stopping its helper): it gives up after 30 seconds, and
   `vmchamp status` says the devices were not passed.
-- `vmchamp rm` of a project that picked USB devices prints the commands
-  that take back their udev rule, and the next `vmchamp setup` of any
-  project asks to take back rule entries no project picks any more.
-  The question to give a device now says it becomes yours on the host,
-  and that without a serial number the rule matches every device of
-  that model.
+- `vmchamp setup` of a project asks about the USB access rule only
+  when it adds one for a device that project picks: the setup of any
+  other project no longer asks to remove rules it never had to do with.
+  Without a serial number, setup warns that the rule matches every
+  device of that model.
 - The udev rule file keeps every user's entries when a hand edit left a
   vmchamp mark without its rule line: the mark is dropped, no other line
   is taken for its rule.

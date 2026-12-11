@@ -19,6 +19,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
 // setup asks the project's settings again, proposing the saved ones;
@@ -622,9 +623,10 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		home, _ := os.UserHomeDir()
 		fmt.Printf("%s  settings saved %s\n", ui.Bold(p.Name), ui.Dim(tildeHome(path, home)))
 	}
-	if err := giveDevices(ctx, &s, h, pairs == nil); err != nil {
+	if err := addDevices(ctx, &s, h, pairs == nil); err != nil {
 		return nil, choiceAsk, err
 	}
+	unusedHint(cur, func() []usb.Device { return h.USB })
 	return &s, choice, nil
 }
 

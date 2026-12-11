@@ -50,7 +50,7 @@ the foreground and asks for your password itself. Without a question
 
 | file | written by | goes |
 |---|---|---|
-| `/etc/udev/rules.d/70-vmchamp-usb.rules` | `vmchamp setup`, to give you a picked USB device ([devices](setup.md#devices)) | entries once no project picks the device; the file once it holds none |
+| `/etc/udev/rules.d/70-vmchamp-usb.rules` | `vmchamp setup`, the USB access rule of a picked device you have no access to ([devices](setup.md#devices)) | by `vmchamp self repair`: the rules no project uses; the file once it holds none |
 
 `vmchamp self status` shows them; `self uninstall` says how to remove
 them.
@@ -74,7 +74,8 @@ Examples:
 
 Check the host for vmchamp: KVM, the virtiofsd sandbox, Landlock, the
 tools, every engine, disk use, all machines, vmchamp's own system files
-(the USB udev rule) and what removed projects left.
+(the USB access rules; a `usb access` row counts those no project uses,
+which `vmchamp self repair` removes) and what removed projects left.
 Each problem comes with a fix. `--verbose` shows what is fine too. It changes
 nothing and exits 1 if something fails. Remove what removed projects left with
 `vmchamp rm --leftovers`.
@@ -240,7 +241,8 @@ the host, is lost), `n` asks again next time, `w` waits 7 days.
 Usage: vmchamp self repair [--yes]
 
 Set up vmchamp's own parts again: vm tools, ssh Include, builder vm.
-After asking, remove what aborted builds left. Machines stay as they are.
+After asking, remove what aborted builds left and USB access rules no
+project uses. Machines stay as they are.
 
 Options:
   -y, --yes   do not ask
@@ -257,6 +259,12 @@ Set up vmchamp's own parts again.
 - After asking (`--yes` skips the question): removes the builder vm, build
   containers left by killed builds, and ssh entries of removed machines.
   Without a terminal, that question fails unless `--yes`.
+- USB access rules no saved project picks any more (in
+  `/etc/udev/rules.d/70-vmchamp-usb.rules`): a question of their own,
+  `no project uses 1 USB device any more: let sudo remove its rule?`;
+  with yes `sudo` rewrites the file (removes it once it holds none) and
+  has udev apply it. `--yes` skips the question; `sudo` may still ask
+  for your password. Other users' rules stay.
 - Never touches machines, projects, their settings or homes.
 
 ## vmchamp self uninstall

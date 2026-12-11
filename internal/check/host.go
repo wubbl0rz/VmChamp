@@ -18,6 +18,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/config"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
@@ -37,7 +38,7 @@ func Host(e *Env) Section {
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
-	s.Items = append(s.Items, systemFileItems(readFile, name)...)
+	s.Items = append(s.Items, systemFileItems(readFile, name, settings.SavedDeviceSpecs())...)
 	s.Items = append(s.Items, viewerItem(engine.LookViewerTool()))
 	// For a vm project, as Info without a project (vm is the default),
 	// else only verbose: qemu -version takes time.

@@ -18,6 +18,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
 func selfRepairFlags() (fl *flag.FlagSet, yes *bool) {
@@ -32,7 +33,10 @@ type repairPart struct {
 	detail string
 	// remove, if set, names what do removes after asking.
 	remove string
-	do     func(ctx context.Context) (string, error)
+	// ask, if set, is the part's own question (yes by default) instead
+	// of the one for all removals.
+	ask string
+	do  func(ctx context.Context) (string, error)
 }
 
 // repairEnv is what repair looks at and changes; tests replace it.
@@ -44,6 +48,11 @@ type repairEnv struct {
 	orphans  func(ctx context.Context) ([]orphanSet, error)
 	leftover func(ctx context.Context) []check.Leftover
 	remove   func(ctx context.Context, path string) error
+	// usbRules are the USB access rules no project uses and the rule
+	// file without them ("": none left); writeRules writes it with sudo.
+	usbRules   func() (unused []usb.Spec, rest string, err error)
+	writeRules func(ctx context.Context, content string) error
+	usbDevices func() []usb.Device // for the devices' names
 }
 
 // orphanSet are the build containers OrphanBuilds found on one engine.
@@ -84,7 +93,12 @@ func hostRepairEnv(home string) repairEnv {
 			}
 			return ls
 		},
-		remove: removeHome,
+		remove:   removeHome,
+		usbRules: unusedRules,
+		writeRules: func(ctx context.Context, content string) error {
+			return writeSystemFile(ctx, usb.RuleFile, content)
+		},
+		usbDevices: pluggedUSB,
 	}
 }
 
@@ -120,8 +134,9 @@ func hostOrphans(ctx context.Context) ([]orphanSet, error) {
 // selfRepair is vmchamp self repair [--yes]. It never touches machines or
 // projects. At once: the vm tools are extracted anew and checked (only checked
 // while a vm machine runs from them), and the ssh Include is fixed. After
-// asking: the builder vm, build containers a killed build left, and ssh
-// entries of gone machines (check.RepairKinds) are removed.
+// asking: the builder vm, build containers a killed build left, ssh
+// entries of gone machines (check.RepairKinds) and USB access rules no
+// project uses (with sudo) are removed.
 func selfRepair(ctx context.Context, args []string) error {
 	fl, yes := selfRepairFlags()
 	parseFlags(fl, args)
@@ -213,31 +228,63 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 			})
 		}
 	}
+	switch un, rest, err := env.usbRules(); {
+	case err != nil:
+		fail("usb access", err)
+	case len(un) > 0:
+		n := len(un)
+		titles := deviceTitles(un, env.usbDevices())
+		what := "the access " + plural2(n, "rule", "rules") + " for " + titles
+		parts = append(parts, repairPart{
+			label:  "usb access",
+			detail: count(n, "rule") + " no project uses" + ui.Aside(titles),
+			remove: what,
+			ask:    "no project uses " + count(n, "USB device") + " any more: let sudo remove " + plural2(n, "its rule", "their rules") + "?",
+			do: func(ctx context.Context) (string, error) {
+				return "removed " + what, env.writeRules(ctx, rest)
+			},
+		})
+	}
 
-	var removals []repairPart
+	var removals, own []repairPart
 	var kv ui.KVList
 	for _, p := range parts {
 		kv.Add(p.label, "%s", p.detail)
-		if p.remove != "" {
+		switch {
+		case p.ask != "":
+			own = append(own, p)
+		case p.remove != "":
 			removals = append(removals, p)
 		}
 	}
 	kv.Write(out)
+	if !yes && !interactive && len(removals)+len(own) > 0 {
+		var what []string
+		for _, p := range slices.Concat(removals, own) {
+			what = append(what, p.remove)
+		}
+		err := wouldAsk("remove "+strings.Join(what, ", ")+"?", "--yes")
+		if len(errs) > 0 {
+			err = fmt.Errorf("not repaired: %s; %w", strings.Join(errs, ", "), err)
+		}
+		return err
+	}
+	run := func(p repairPart) {
+		done, err := p.do(ctx)
+		if err != nil {
+			ui.Error(out, fmt.Errorf("%s: %w", p.label, err))
+			errs = append(errs, p.label)
+			return
+		}
+		fmt.Fprintln(out, done)
+	}
 	if len(removals) > 0 {
 		var what []string
 		for _, p := range removals {
 			what = append(what, p.remove)
 		}
 		ok := yes
-		switch {
-		case yes:
-		case !interactive:
-			err := wouldAsk("remove "+strings.Join(what, ", ")+"?", "--yes")
-			if len(errs) > 0 {
-				err = fmt.Errorf("not repaired: %s; %w", strings.Join(errs, ", "), err)
-			}
-			return err
-		default:
+		if !yes {
 			var err error
 			if ok, err = ui.Confirm(ctx, in, out, "remove "+strings.Join(what, ", ")+"?", false); err != nil {
 				return err
@@ -248,14 +295,24 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 		}
 		if ok {
 			for _, p := range removals {
-				done, err := p.do(ctx)
-				if err != nil {
-					ui.Error(out, fmt.Errorf("%s: %w", p.label, err))
-					errs = append(errs, p.label)
-					continue
-				}
-				fmt.Fprintln(out, done)
+				run(p)
 			}
+		}
+	}
+	// Parts with their own question (sudo: it says so), yes by default.
+	for _, p := range own {
+		ok := yes
+		if !yes {
+			var err error
+			if ok, err = ui.Confirm(ctx, in, out, p.ask, true); err != nil {
+				return err
+			}
+			if !ok {
+				fmt.Fprintln(out, "kept "+p.remove)
+			}
+		}
+		if ok {
+			run(p)
 		}
 	}
 	if len(errs) > 0 {

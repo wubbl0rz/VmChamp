@@ -1,8 +1,8 @@
 // Package usb is the host's USB devices a machine may get (the setting
 // devices): what the host has (Scan, from sysfs, no lsusb needed), the
 // setting's entries (Spec: vendor:product, optionally :serial), which
-// device an entry picks (Pick), and the udev rule that gives the user
-// a device (UdevRule).
+// device an entry picks (Pick), and the udev rule that lets the user
+// use a device (UdevRule).
 //
 // A machine gets only the devices its entries pick, one by one, never a
 // bus or a hub. An entry picks a device only when exactly one plugged-in
@@ -163,7 +163,7 @@ type Match struct {
 func (m Match) Why() string {
 	switch {
 	case m.NoAccess:
-		return "not yours on this host: vmchamp setup offers to give it to you"
+		return "your user has no access to it on this host: vmchamp setup asks to add the USB access rule"
 	case m.Count == 0:
 		return "not plugged in"
 	case m.Device == nil:
@@ -295,7 +295,7 @@ func class(root, name, devClass string) string {
 // 73-seat-late.rules, which turns uaccess into an ACL.
 const RuleFile = "/etc/udev/rules.d/70-vmchamp-usb.rules"
 
-// UdevRule is the rule that gives user (the host's) d: its owner, and an
+// UdevRule is the rule that lets user (the host's) use d: its owner, and an
 // ACL for whoever sits at the seat (uaccess). By the user, not a group:
 // rootless Podman maps no host group into the machine.
 func UdevRule(d Device, user string) string {
