@@ -181,12 +181,12 @@ func TestGroupsEditStaged(t *testing.T) {
 	}
 }
 
-// a asks for the name of a new global group (checked); its first entry
+// n asks for the name of a new global group (checked); its first entry
 // is edited at once; Esc on it drops the group again.
 func TestGroupsNew(t *testing.T) {
 	env := &fakeEnv{file: []byte(sample), global: nil}
 	m := groupsModel(t, env)
-	m, _ = press(m, "a")
+	m, _ = press(m, "n")
 	if !m.gview.naming || m.edit.Value() != "@" || !strings.Contains(m.questionLine(100), "new global group") {
 		t.Fatalf("naming %v %q %q", m.gview.naming, m.edit.Value(), m.questionLine(100))
 	}
@@ -206,7 +206,7 @@ func TestGroupsNew(t *testing.T) {
 	}
 	// Again, with an entry: S asks first (a global group), then writes
 	// the global groups file (from its head).
-	m, _ = press(m, "a")
+	m, _ = press(m, "n")
 	m.edit.SetValue("@corp")
 	m.checkName()
 	m, _ = press(m, "enter")

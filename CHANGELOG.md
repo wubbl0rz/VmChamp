@@ -188,8 +188,20 @@ section after the version it tags).
   what no notice told yet (still waiting at stop, or no desktop to show
   it) is said by stop, and start checks before the helper starts.
   `vmchamp unattended status` has the field `git_risky`.
+- **Allow a group from the groups view.** In a project's filter view,
+  `a` on a group (`@` from the rules) adds the rule that allows it to
+  this project's rules (`allow name/https @GROUP:@https`, an address
+  group `allow ip/tcp @GROUP:@allports`) and shows the rules with it
+  chosen; a commented-out suggestion of the template is turned on
+  instead. Save with `Ctrl+S` as usual.
 
 ### Changed
+
+- `vmchamp filter add` needs a RULE: without one it is an error that
+  points at `vmchamp filter`, which picks from what was blocked (it no
+  longer opens the filter view itself, in a terminal or not).
+- In a project's groups view a new group is `n` (`a` allows the group
+  now); the global groups view (`vmchamp filter groups`) keeps `a`.
 
 - Setup form: features comes after mounts (the lists together), and the name row shows a cursor (▏) when chosen: typing renames.
 

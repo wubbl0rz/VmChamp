@@ -352,6 +352,14 @@ feature, vmchamp), and edits your global ones; changes apply when you save, to
 running machines at once. Otherwise it lists each group's kind, origin and
 content.
 
+In the filter view of a project (`@` from the rules), `a` on a group allows it
+in this project's rules: a name group as `allow name/https @GROUP:@https`, an
+address group as `allow ip/tcp @GROUP:@allports` (narrow it after, if you
+want). The rule goes last and the rules show with it chosen; a suggestion of
+the template that is still commented out is turned on instead. `n` makes a new
+group there. `vmchamp filter groups` (the global groups view) has no rules: `a`
+makes a new group.
+
 ## vmchamp filter groups show
 
 ```text
