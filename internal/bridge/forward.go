@@ -80,7 +80,7 @@ func (s *server) forwardList() []Fwd {
 func culprits(bad []string, n int) error {
 	msg := strings.Join(bad, "; ")
 	if n > 1 {
-		msg += " (none of the " + strconv.Itoa(n) + " done)"
+		msg += " · nothing changed"
 	}
 	return errors.New(msg)
 }
@@ -101,7 +101,7 @@ func (s *server) startForwards(fwds []Fwd) error {
 		switch {
 		case ok && f.port == fw.Port:
 		case ok:
-			bad = append(bad, fmt.Sprintf("localhost:%d already forwards port %d", fw.HostPort, f.port))
+			bad = append(bad, fmt.Sprintf("localhost:%d already forwards port %d; vmchamp-forward --stop %d first", fw.HostPort, f.port, fw.HostPort))
 		default:
 			todo = append(todo, fw)
 		}
@@ -131,7 +131,7 @@ func (s *server) startForwards(fwds []Fwd) error {
 	for i, fw := range todo {
 		if what := keptFor(fw.HostPort); what != "" {
 			s.log.requestf("not forwarding %d to localhost:%d: kept for %s", fw.Port, fw.HostPort, what)
-			bad = append(bad, fmt.Sprintf("localhost:%d is kept for a host service (%s), take another host port (hostport:%d)", fw.HostPort, what, fw.Port))
+			bad = append(bad, fmt.Sprintf("localhost:%d is reserved for %s on the host; give another as HOSTPORT:%d", fw.HostPort, what, fw.Port))
 			continue
 		}
 		if err := hostPortFree(fw.HostPort); err != nil {

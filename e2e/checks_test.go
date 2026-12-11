@@ -65,9 +65,9 @@ func openNow(t testing.TB, m *machine, path string) {
 }
 
 // rebootInside reboots the machine from inside while copying in a loop:
-// never "no bridge", and once the new boot answers every copy works. The
-// bridge log must show the reboot, start running again (with the checks
-// in after) and a new bridge.
+// never "not connected to the host", and once the new boot answers every
+// copy works. The bridge log must show the reboot, start running again
+// (with the checks in after) and a new bridge.
 func rebootInside(t testing.TB, m *machine, after ...string) {
 	t.Helper()
 	// Keep the guest's boot logs if this reboot fails, even via t.Fatal.
@@ -94,8 +94,8 @@ func rebootInside(t testing.TB, m *machine, after ...string) {
 		tok := token(m, "reboot")
 		out, err := m.ssh(t, 60*time.Second, bootIDCmd+" && printf %s "+tok+" | vmchamp-copy")
 		last = fmt.Sprintf("try %d: %v\n%s", tries, err, indent(out))
-		if hasWords(out, noBridge) || hasWords(out, notConnected) {
-			t.Fatalf("%s: vmchamp-copy said no bridge during the reboot (%v in):\n%s", m.name, time.Since(t0).Round(time.Second), indent(out))
+		if hasWords(out, notConnected) || hasWords(out, hostSilent) {
+			t.Fatalf("%s: vmchamp-copy found no host during the reboot (%v in):\n%s", m.name, time.Since(t0).Round(time.Second), indent(out))
 		}
 		id, _, _ := strings.Cut(out, "\n")
 		switch {
@@ -146,12 +146,13 @@ func checkedLAN(out string) bool {
 	return regexp.MustCompile(lanCheckKey).MatchString(out)
 }
 
-// noBridge is the guest helpers' keyword when no bridge answers
-// (plan/open.go), telling it apart from ssh being down during a reboot;
-// notConnected is the same from the guest binary (guest.ErrNoBridge).
+// notConnected is what the guest helpers (plan/open.go) and the guest
+// binary (guest.ErrNoBridge) say when no bridge is there, telling it
+// apart from ssh being down during a reboot; hostSilent is the helpers'
+// error when the bridge's FIFO is there but nothing reads it.
 const (
-	noBridge     = "no bridge"
 	notConnected = "not connected to the host"
+	hostSilent   = "the host does not answer; run vmchamp start there"
 )
 
 // guestJournalCmd prints the guest's boots and, for the last three, the

@@ -239,7 +239,7 @@ func (s *server) fetch(id string) ([]byte, error) {
 	if len(b) > MaxCopy {
 		cmd.Process.Kill()
 		cmd.Wait()
-		return nil, fmt.Errorf("that is more than %d MiB", MaxCopy>>20)
+		return nil, fmt.Errorf("too long: at most %d MiB", MaxCopy>>20)
 	}
 	if err := cmd.Wait(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {

@@ -28,7 +28,7 @@ Fields of `--json` worth knowing:
 - `filter` (mode filtered): the network rules as the host has them
   (`rules`: `num`, `text`, `words`; `groups`; `warnings`), `blocked`:
   what was refused lately with the rule to ask for (`ask`);
-  `filter_error`: why they are missing (no bridge).
+  `filter_error`: why they are missing (not connected to the host).
 - `sudo`: whether you (the machine's user) have sudo (no password).
 - `features`: features installed; `features_available`: those the user
   could add on the host (`vmchamp features add NAME`).
@@ -89,7 +89,7 @@ Fields of `--json` worth knowing:
   machine 8080 at host 5000. The server must listen on 127.0.0.1 or
   0.0.0.0 in the machine (not only ::1), and should accept any Host
   header (dev servers that check it: allow `.localhost`). Host ports
-  1024 or above, not those kept for the host's services (databases
+  1024 or above, not those reserved for the host's services (databases
   such as 5432, 3306, 6379, Docker 2375, Ollama 11434, debuggers such
   as 9229, ...: `vmchamp-forward --help` lists them; take another host
   port, `15432:5432`); all or none: if one fails, none is forwarded.
@@ -141,7 +141,7 @@ rules):
 
 `filter test` takes a URL, a name, `name:port`, `address:port` or
 `host:port` (`--udp` for udp); it exits 0 if allowed, 1 if denied, 2 if
-it cannot tell (no bridge: the user runs `vmchamp start` on the host). When denied
+it cannot tell (not connected to the host: the user runs `vmchamp start`). When denied
 it says `ask for: <rule>` and, if the name is in a group, the group's
 rule.
 
