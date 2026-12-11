@@ -194,8 +194,8 @@ func TestFeaturesComplete(t *testing.T) {
 		{[]string{""}, featuresCommands},
 		{[]string{"d"}, []string{"delete"}},
 		// Not build (has it), not docker and vmchamp (vm only).
-		{[]string{"add", ""}, []string{"chrome", "mise", "nix", "podman", "rg"}},
-		{[]string{"add", "rg", ""}, []string{"chrome", "mise", "nix", "podman"}},
+		{[]string{"add", ""}, []string{"chrome", "desktop", "mise", "nix", "podman", "rg"}},
+		{[]string{"add", "rg", ""}, []string{"chrome", "desktop", "mise", "nix", "podman"}},
 		// The project named first.
 		{[]string{"add", p.Dir, "m"}, []string{"mise"}},
 		// Its features, jq too (deleted since).
@@ -218,7 +218,7 @@ func TestFeaturesComplete(t *testing.T) {
 	// alma8 container machines cannot have podman (EL 8's runc), so add does
 	// not offer it.
 	mustSave(t, p, &settings.Settings{Name: p.Name, Backend: engine.BackendContainer, Distro: "alma8"})
-	if got := featuresWords(t, "add", ""); !slices.Equal(got, []string{"build", "chrome", "mise", "nix", "rg"}) {
+	if got := featuresWords(t, "add", ""); !slices.Equal(got, []string{"build", "chrome", "desktop", "mise", "nix", "rg"}) {
 		t.Errorf("add on alma8: %q", got)
 	}
 }

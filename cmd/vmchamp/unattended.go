@@ -24,6 +24,7 @@ var unattendedCmds = []subcommand{
 	{name: "groups", run: unattendedGroups},
 	{name: "filter", run: unattendedFilter},
 	{name: "self", run: unattendedSelf},
+	{name: "desktop", run: unattendedDesktop},
 }
 
 func unattended(ctx context.Context, args []string) error {

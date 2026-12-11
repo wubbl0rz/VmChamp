@@ -1,6 +1,6 @@
 ---
 name: vmchamp
-description: On the host - drive vmchamp, the CLI that runs a per-project dev machine (a QEMU VM or a Docker/Podman container) for the project in the current directory. Use it to start or stop the project's machine, run commands in it over ssh (ssh NAME.vmchamp, ssh root.NAME.vmchamp), read its state, logs and blocked connections as JSON (vmchamp unattended status), and to suggest network rules (vmchamp filter add) or features (vmchamp features add) to the user. Not for an agent inside a vmchamp machine about that machine - that is the skill vmchamp-machine. Trigger words - vmchamp, vmchamp start, machine, dev VM, scratch machine, network mode filtered, network rules, blocked download in the machine, vmchamp features.
+description: On the host - drive vmchamp, the CLI that runs a per-project dev machine (a QEMU VM or a Docker/Podman container) for the project in the current directory. Use it to start or stop the project's machine, run commands in it over ssh (ssh NAME.vmchamp, ssh root.NAME.vmchamp), read its state, logs and blocked connections as JSON (vmchamp unattended status), and to suggest network rules (vmchamp filter add) or features (vmchamp features add) to the user, and to open or forward a machine's desktop (vmchamp start --desktop, vmchamp unattended desktop). Not for an agent inside a vmchamp machine about that machine - that is the skill vmchamp-machine. Trigger words - vmchamp, vmchamp start, machine, dev VM, scratch machine, network mode filtered, network rules, blocked download in the machine, vmchamp features.
 ---
 
 # vmchamp on the host
@@ -69,6 +69,25 @@ sudo or as root: it refuses.
   `ssh -Y NAME.vmchamp` is trusted: anything in the machine, an agent included,
   can read the host's keystrokes and take screenshots. Never use `-Y`
   on your own; only the user chooses it, deliberately.
+- The desktop (feature desktop; not on alma10): `vmchamp start
+  --desktop` opens the machine's desktop (Xvnc + IceWM, display `:20`
+  in the machine) in a VNC viewer window on the host, beside the ssh
+  session; `vmchamp start -d --desktop` only the window (no terminal
+  needed); `--desktop --no-viewer` only forwards it to a socket on the
+  host until Ctrl+C. Without the feature `--desktop` fails: suggest
+  `vmchamp features add desktop` to the user (the next start replaces
+  the machine). For programs (you):
+
+      vmchamp unattended desktop [-m NAME|DIR]  # starts it, holds the forward
+      vmchamp unattended desktop --stop         # stops it in the machine
+
+  The first prints one JSON line once the forward is up: `machine`,
+  `running`, `socket` (a VNC socket on the host: `vncviewer SOCKET`),
+  `display` (`:20`, for `DISPLAY=` in the machine); it holds the
+  forward until SIGTERM or SIGINT. The machine must run (`vmchamp start
+  -d`). To show the user something graphical, start it in the machine
+  with `DISPLAY=:20` and tell them `vmchamp start --desktop` (or
+  `-d --desktop`) shows it.
 
 ## State and logs
 
@@ -86,8 +105,8 @@ next start would replace it; empty: current), `resize`, `newer_base`,
 `ssh` (`aliases`, `user`, `port`, `config`), `paths` (on the host),
 `made_by_newer` (a newer vmchamp made the machine: `fix` says what to
 install).
-The unattended commands only look; they never ask, lock or change
-anything. All fields:
+The unattended commands never ask; all but `unattended desktop` only
+look and never lock or change anything. All fields:
 https://github.com/wubbl0rz/VmChamp/blob/master/guide/unattended.md.
 
 `vmchamp status` is the same as text, with problems and their fixes
@@ -150,7 +169,7 @@ exact command, and let the user run them.
   at its next start. `network=internet-until-stop` (or
   `all-until-stop`) switches the running machine (not from closed)
   only until it stops; the setting stays.
-- Features (docker, podman, build, mise, chrome, nix, vmchamp, the user's
+- Features (docker, podman, build, mise, chrome, nix, desktop, vmchamp, the user's
   own) come only from the settings: `vmchamp features` lists them (only
   reads), `vmchamp features add docker` and `vmchamp features rm docker`
   change the project's. Nothing installs a feature inside a running

@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// IceWM writes the desktop's IceWM configuration (vmchamp internal
-// desktop) into dir, which the session names in ICEWM_PRIVCFG: nothing
+// IceWM writes the desktop's IceWM configuration (vmchamp-desktop,
+// Desktop) into dir, which the session names in ICEWM_PRIVCFG: nothing
 // in the home. The theme "vmchamp" is dark, in the colors of the xterm
 // and the wallpaper (vmchamp's gold, the mascot's green), its title
 // buttons and the start button (three bars) drawn here; the preferences

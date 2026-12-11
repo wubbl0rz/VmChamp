@@ -206,6 +206,14 @@ hint = "take podman"
 
 ### Built-in features
 
+- `desktop`: a desktop to look at, on vm and container: Xvnc (TigerVNC) with
+  IceWM, an xterm and vmchamp's wallpaper. `vmchamp start --desktop` opens it
+  in a VNC viewer on the host ([start](start.md#the-desktop)). In the machine,
+  `vmchamp-desktop start|stop|status` runs it as your user on display `:20`
+  (`DISPLAY=:20` puts a program on it); it runs until stopped or the machine
+  stops. Xvnc listens only on a Unix socket (0600) in your runtime dir, never on
+  TCP, and asks no password: only you reach it, over ssh. Nothing goes into the
+  home. Not on alma10 (no X server, no IceWM).
 - `docker`: vm only (dockerd needs CAP_SYS_ADMIN). Its networks in the
   machine use the first of `10.123.0.0/16` … `10.127.0.0/16` free of the host's
   networks, chosen when the machine boots and kept while free (Docker restarts
