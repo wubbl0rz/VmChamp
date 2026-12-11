@@ -536,3 +536,98 @@ func TestProgram(t *testing.T) {
 		t.Errorf("file:\n%s", env.file)
 	}
 }
+
+// ? on 80 columns: the whole list of keys, on two lines, not cut after
+// Home/End (q quit and L layout were gone); the groups' too.
+func TestFullKeysWrap(t *testing.T) {
+	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = mm.(Model)
+	for _, c := range []struct {
+		keys []string
+		want []string
+	}{
+		{[]string{"?"}, []string{"q quit", "Home/End top/bottom", "L layout"}},
+		{[]string{"@"}, []string{"q quit", "Home/End top/bottom", "@ rules"}},
+	} {
+		keys := c.keys
+		m, _ = press(m, keys...)
+		v := ansiStrip(m.View())
+		for _, want := range c.want {
+			if !strings.Contains(v, want) {
+				t.Errorf("%v: no %q:\n%s", keys, want, v)
+			}
+		}
+		for _, l := range strings.Split(v, "\n") {
+			if n := len([]rune(l)); n > 80 {
+				t.Errorf("%v: line of %d: %q", keys, n, l)
+			}
+		}
+		if n := strings.Count(v, "\n") + 1; n > 24 {
+			t.Errorf("%v: %d lines", keys, n)
+		}
+	}
+}
+
+// A row too long for its box ends in "…" (a rule's comment stopped at the
+// border mid-word, as if that was all of it).
+func TestRowCutMarked(t *testing.T) {
+	var m Model
+	if got := ansiStrip(m.row("allow name/https  # the package manager", 20, false)); got != "allow name/https  #…" {
+		t.Errorf("%q", got)
+	}
+	if got := ansiStrip(m.row("short", 8, true)); got != "short   " {
+		t.Errorf("%q", got)
+	}
+}
+
+// A window too small for the boxes says so (they broke, the header
+// scrolled away); a question still shows.
+func TestTooSmall(t *testing.T) {
+	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
+	for _, s := range [][2]int{{30, 24}, {80, 9}} {
+		mm, _ := m.Update(tea.WindowSizeMsg{Width: s[0], Height: s[1]})
+		v := ansiStrip(mm.(Model).View())
+		if !strings.HasPrefix(v, "too small · at least 40×11") || strings.Contains(v, "\n") {
+			t.Errorf("%v:\n%s", s, v)
+		}
+	}
+	m, _ = press(m, "d", "q")
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 9})
+	if v := ansiStrip(mm.(Model).View()); !strings.Contains(v, "Save the changes?") {
+		t.Errorf("no question:\n%s", v)
+	}
+	mm, _ = newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane).Update(tea.WindowSizeMsg{Width: 80, Height: 11})
+	if v := ansiStrip(mm.(Model).View()); strings.Contains(v, "too small") {
+		t.Errorf("80×11 is enough:\n%s", v)
+	}
+}
+
+// The "… N more" line took the last row's place, the cursor's too: going
+// down a long list, the row at the cursor was not shown.
+func TestMoreLineKeepsCursor(t *testing.T) {
+	for _, c := range []struct{ c, top, n, rows, first, shown int }{
+		{0, 0, 3, 5, 0, 3},  // all fit
+		{4, 0, 5, 5, 0, 5},  // just fit: no line for more
+		{3, 0, 10, 5, 0, 4}, // the 4th row, then "… 6 more"
+		{4, 0, 10, 5, 1, 4}, // a row further: scrolled one
+		{9, 0, 10, 5, 5, 5}, // at the end: nothing below
+	} {
+		first, shown := window(c.c, c.top, c.n, c.rows)
+		if first != c.first || shown != c.shown {
+			t.Errorf("window(%d, %d, %d, %d) = %d, %d; want %d, %d", c.c, c.top, c.n, c.rows, first, shown, c.first, c.shown)
+		}
+		if c.c < first || c.c >= first+shown {
+			t.Errorf("window(%d, %d, %d, %d): cursor not shown", c.c, c.top, c.n, c.rows)
+		}
+	}
+	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
+	all := m.visible(RulesPane)
+	for i := range all {
+		m.cur[RulesPane] = i
+		out := strings.Join(strings.Fields(strings.Join((&m).list(RulesPane, 100, 3), "\n")), " ")
+		if !strings.Contains(out, strings.Join(strings.Fields(m.items[all[i]].Text), " ")) {
+			t.Errorf("cursor on %q, not shown:\n%s", m.items[all[i]].Text, out)
+		}
+	}
+}

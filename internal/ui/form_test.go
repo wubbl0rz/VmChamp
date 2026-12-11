@@ -672,6 +672,11 @@ func TestFormKeyHintToggle(t *testing.T) {
 func TestFormOpenRow(t *testing.T) {
 	opened := 0
 	f := newForm([]Row{{Label: "custom setup", Value: func() string { return "empty" }, Open: func() error { opened++; return nil }}})
+	f.width = 100
+	// The keys line said "Enter next" on it, and Enter opened the editor.
+	if l := f.keyHint("", 99); !strings.Contains(l, "Enter opens") {
+		t.Errorf("keys line %q, not Enter opens", l)
+	}
 	for _, k := range []string{"left", "right", " "} {
 		if f.key(k); f.open != nil {
 			t.Fatalf("%q set open", k)

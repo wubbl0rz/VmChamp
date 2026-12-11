@@ -122,6 +122,19 @@ func scroll(c, top, n, rows int) int {
 	return max(0, min(top, n-rows))
 }
 
+// window is the first of n rows to show in rows lines, the cursor c
+// among them, and how many show: one less while rows are left below,
+// as the last line then says how many ("… 3 more"), never over the
+// cursor's row.
+func window(c, top, n, rows int) (first, shown int) {
+	first = scroll(c, top, n, rows)
+	if n-first <= rows || rows < 2 {
+		return first, min(rows, n-first)
+	}
+	first = scroll(c, first, n, rows-1)
+	return first, min(rows-1, n-first)
+}
+
 // groupsLines are the groups pane in at most rows lines.
 func (m *Model) groupsLines(w, rows int) []string {
 	if g, ok := m.openGroup(); ok {
@@ -133,13 +146,14 @@ func (m *Model) groupsLines(w, rows int) []string {
 		return []string{dim.Render("  no groups match")}
 	}
 	c := min(m.gview.cur, len(vis)-1)
-	m.gview.top = scroll(c, m.gview.top, len(vis), rows)
+	var shown int
+	m.gview.top, shown = window(c, m.gview.top, len(vis), rows)
 	var out []string
-	for k := m.gview.top; k < len(vis) && k < m.gview.top+rows; k++ {
+	for k := m.gview.top; k < m.gview.top+shown; k++ {
 		out = append(out, m.groupLine(all[vis[k]], w, k == c))
 	}
-	if more := len(vis) - (m.gview.top + rows); more > 0 && len(out) > 0 {
-		out[len(out)-1] = dim.Render(fmt.Sprintf("  … %d more", more))
+	if more := len(vis) - (m.gview.top + shown); more > 0 {
+		out = append(out, dim.Render(fmt.Sprintf("  … %d more", more)))
 	}
 	return out
 }
@@ -250,7 +264,7 @@ func (m Model) questionLine(w int) string {
 	return ""
 }
 
-func (m Model) groupsHelp() string {
+func (m Model) groupsHelp(w int) string {
 	k := keyHelp
 	switch {
 	case m.gview.naming:
@@ -281,7 +295,7 @@ func (m Model) groupsHelp() string {
 	}
 	out := " " + strings.Join(line, "  ")
 	if m.full {
-		out += "\n " + strings.Join(more, "  ")
+		out += "\n" + keyRows(more, w)
 	}
 	return out
 }

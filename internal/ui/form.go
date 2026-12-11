@@ -143,6 +143,7 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 		drawn = len(lines)
 	}
 	f.height = height()
+	wd := width()
 	draw(f.frame(false))
 	buf := make([]byte, 64)
 	for {
@@ -157,6 +158,19 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 			return 0, ErrCancelled
 		}
 		if n <= 0 {
+			if nw, nh := width(), height(); nw != wd || nh != f.height {
+				// The terminal changed its size: drawn anew now, not at
+				// the next key. A narrower one may have wrapped the
+				// lines drawn, so how many to go back up is not known:
+				// the form starts again at the top of a clean screen.
+				if nw < wd {
+					fmt.Fprint(w, "\033[H\033[J")
+					drawn = 0
+				}
+				wd, f.height = nw, nh
+				draw(f.frame(false))
+				continue
+			}
 			if f.flash != "" && time.Since(f.flashAt) > flashFor {
 				f.flash = ""
 				draw(f.frame(false))
@@ -192,7 +206,7 @@ func Form(ctx context.Context, r *bufio.Reader, w io.Writer, title string, rows 
 				break // the rest of buf was typed before it
 			}
 		}
-		f.height = height() // the terminal may have changed its size
+		f.height, wd = height(), width() // the terminal may have changed its size
 		draw(f.frame(false))
 	}
 }
@@ -683,7 +697,7 @@ func (f *form) keyHint(scroll string, wd int) string {
 		full, mid, short = "Enter takes it · Esc drops it · ↑↓ choose", "Enter takes it · Esc drops it", "Enter takes it · Esc drops it"
 	case f.sub != nil:
 		full, mid, short = "↑↓ choose"+change+" · Enter or Esc back · Ctrl+C cancels", "↑↓ choose"+change+" · Enter or Esc back", "Enter/Esc back"
-	case r.Sub != nil:
+	case (r.Sub != nil || r.Open != nil) && r.locked() == "":
 		full, mid, short = "↑↓ choose · Enter opens"+typed+" · Esc cancels", "↑↓ choose · Enter opens · Esc cancels", "Enter opens · Esc cancels"
 	default:
 		full, mid, short = "↑↓ choose"+change+" · Enter next · Esc cancels", "↑↓ choose"+change+" · Enter next", "Enter next · Esc cancels"
