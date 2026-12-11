@@ -39,7 +39,7 @@ func runConfig(ctx context.Context, args []string) error {
 	switch {
 	case unsetGiven:
 		if len(pos) > 0 {
-			commandError(fl.Name(), "--unset takes the key alone: vmchamp self config --unset KEY")
+			commandError(fl.Name(), "--unset takes only the key")
 		}
 		return configUnset(w, path, configKey(fl, *unset))
 	case len(pos) == 0:
@@ -81,6 +81,12 @@ func configKey(fl *flag.FlagSet, name string) *config.Key {
 	return k
 }
 
+// brokenConfig is the error for a config file that does not parse:
+// "<path>: line N: …", fixed by vmchamp self config edit (ui.SplitFix).
+func brokenConfig(path string, err error) error {
+	return fmt.Errorf("%s: %w: %s", path, err, ui.Cyan("vmchamp self config edit"))
+}
+
 // readConfig reads and parses the file at path (nil if missing); a parse
 // error points at config edit.
 func readConfig(path string) ([]byte, *config.Config, error) {
@@ -90,7 +96,7 @@ func readConfig(path string) ([]byte, *config.Config, error) {
 	}
 	c, err := config.Parse(b)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %v. %s fixes it", path, err, ui.Cyan("vmchamp self config edit"))
+		return nil, nil, brokenConfig(path, err)
 	}
 	return b, c, nil
 }
@@ -150,7 +156,7 @@ func configSet(w io.Writer, path string, sets []configPair) error {
 		nb = config.Set(nb, p.key.Name, p.value)
 	}
 	if _, err := config.Parse(nb); err != nil {
-		return fmt.Errorf("%s: %v. Fix that first: %s", path, err, ui.Cyan("vmchamp self config edit"))
+		return brokenConfig(path, err)
 	}
 	if string(nb) != string(b) {
 		if err := config.WriteFile(path, nb); err != nil {
@@ -160,7 +166,7 @@ func configSet(w io.Writer, path string, sets []configPair) error {
 	for _, p := range sets {
 		k, value := p.key, p.value
 		if old := oldValue(b, k); old == value {
-			fmt.Fprintf(w, "%s is %s already\n", k.Name, value)
+			fmt.Fprintf(w, "%s is already %s\n", k.Name, value)
 		} else {
 			fmt.Fprintf(w, "%s: %s → %s\n", k.Name, old, value)
 			consequence(w, k)
@@ -177,7 +183,7 @@ func configUnset(w io.Writer, path string, k *config.Key) error {
 	}
 	nb, removed := config.Unset(b, k.Name)
 	if removed == 0 {
-		fmt.Fprintf(w, "%s is not set: it has its default, %s\n", k.Name, k.Default)
+		fmt.Fprintf(w, "%s is already the default, %s\n", k.Name, k.Default)
 		return nil
 	}
 	old := oldValue(b, k)
@@ -256,9 +262,8 @@ func configEdit(ctx context.Context, w io.Writer, path string) error {
 				return err
 			}
 		}
-		if _, err := config.Parse(b); err != nil {
-			fmt.Fprintf(w, "%s: %v\n", path, err)
-		} else {
+		_, perr := config.Parse(b)
+		if perr == nil {
 			for i := range config.Keys {
 				k := &config.Keys[i]
 				if old, now := oldValue(before, k), oldValue(b, k); old != now {
@@ -268,16 +273,17 @@ func configEdit(ctx context.Context, w io.Writer, path string) error {
 			}
 			return nil
 		}
-		bad := fmt.Errorf("%s does not read. Every vmchamp command on the host fails until it does. %s fixes it", path, ui.Cyan("vmchamp self config edit"))
+		bad := brokenConfig(path, perr)
 		if !ui.Interactive() {
 			return bad
 		}
-		again, err := ui.Confirm(ctx, stdin, w, "Edit again?", true)
+		ui.Error(w, bad)
+		again, err := ui.Confirm(ctx, stdin, w, "open it again?", true)
 		if err != nil {
 			return err
 		}
 		if !again {
-			return bad
+			return ui.ErrCancelled // the error is out already
 		}
 	}
 }

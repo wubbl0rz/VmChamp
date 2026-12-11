@@ -266,24 +266,24 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 
 func assetsText(r engine.VMAssetsRepair, home string) string {
 	if !r.Embedded {
-		return ui.Dim("none in this vmchamp · the vm backend uses the host's qemu and virtiofsd (vmchamp self status checks them)")
+		return ui.Dim("none built in · vm machines use the host's qemu and virtiofsd")
 	}
 	was := ""
 	switch r.Was {
 	case "":
-		was = "the copy was fine"
+		was = "fine"
 	case "missing":
-		was = "there was none"
+		was = "missing"
 	default:
-		was = "the copy was damaged: " + r.Was
+		was = "damaged: " + r.Was
 	}
 	if r.InUse {
 		if r.Was == "" {
-			return "checked, fine" + ui.Aside("in use by a running vm machine or vmchamp, not extracted anew")
+			return "fine" + ui.Aside("in use, not extracted again")
 		}
-		return ui.Yellow(was) + ui.Aside("in use by a running vm machine or vmchamp: stop them (vmchamp stop), then vmchamp self repair again")
+		return ui.Yellow(was) + ui.Aside("in use · vmchamp stop, then vmchamp self repair again")
 	}
-	return "extracted anew into " + tildeHome(r.Dir, home) + " and checked" + ui.Aside(was)
+	return "extracted again into " + tildeHome(r.Dir, home) + " and checked" + ui.Aside("it was "+was)
 }
 
 func includeText(state runcfg.IncludeState) string {

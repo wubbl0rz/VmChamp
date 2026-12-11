@@ -57,8 +57,8 @@ func optionOf(name string) string {
 
 // Why the builder's logs may not be there yet.
 const (
-	noBuilderYet   = "the builder of the backend vm, the VM " + engine.QBuilderName + ", starts when vmchamp makes a vm's disk"
-	noBootstrapYet = "vmchamp bootstraps the builder of the backend vm at the first build of a vm's base, and again when its image is old"
+	noBuilderYet   = "the builder (" + engine.QBuilderName + ") runs only when vmchamp builds a vm image"
+	noBootstrapYet = "vmchamp sets up the builder at the first vm image build, and again when it is old"
 )
 
 // logSources are the project's logs, in the order the overview shows them.
@@ -219,7 +219,7 @@ func checkSources(p *project.Project, backend string, picked []logSource) error 
 	has := sourcesOf(backend, picked)
 	for _, s := range picked {
 		if !s.builder && !slices.ContainsFunc(has, func(h logSource) bool { return h.name == s.name }) {
-			return fmt.Errorf("%s is on the backend %s: only machines of the backend %s have a %s log", p.Name, backend,
+			return fmt.Errorf("%s is a %s machine: only %s machines have a %s log", p.Name, backend,
 				strings.Join(engine.BackendsWith(hasConsole), " or "), s.name)
 		}
 	}
@@ -287,15 +287,20 @@ func logs(ctx context.Context, args []string) error {
 	if path && follow {
 		commandError("logs", "--path and --follow do not go together")
 	}
-	if raw && (path || follow || len(picked) == 0) {
-		commandError("logs", "--raw goes with a log asked for (%s), not with --path or --follow", logOptions())
+	switch {
+	case raw && path:
+		commandError("logs", "--raw and --path do not go together")
+	case raw && follow:
+		commandError("logs", "--raw and --follow do not go together")
+	case raw && len(picked) == 0:
+		commandError("logs", "--raw needs one log (%s)", logOptions())
 	}
 	if *o.all && len(*o.machines) > 0 {
-		commandError("logs", "--all and -m do not go together: --all is every machine")
+		commandError("logs", "--all and -m do not go together")
 	}
 	if *o.all || len(*o.machines) > 1 {
 		if raw {
-			commandError("logs", "--raw takes one machine: it prints the log unchanged, without machine names")
+			commandError("logs", "--raw takes one machine")
 		}
 		ts, err := logsTargets(ctx, *o.machines, *o.all, picked)
 		if err != nil {
@@ -459,7 +464,7 @@ func logsOverview(ctx context.Context, w io.Writer, p *project.Project, sources 
 			lines, more, err := outputTail(ctx, s, logsTail)
 			switch {
 			case errors.Is(err, engine.ErrNoOutput):
-				fmt.Fprintf(w, "%s  %s\n", ui.Bold(s.name), ui.Dim("none yet"))
+				fmt.Fprintf(w, "%s  %s\n", ui.Bold(s.name), ui.Dim("(none yet)"))
 				continue
 			case err != nil:
 				// Engine error: still show the other logs.
@@ -476,7 +481,7 @@ func logsOverview(ctx context.Context, w io.Writer, p *project.Project, sources 
 		}
 		fi, err := os.Stat(file)
 		if errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintf(w, "%s  %s\n", ui.Bold(s.name), ui.Dim("none yet"))
+			fmt.Fprintf(w, "%s  %s\n", ui.Bold(s.name), ui.Dim("(none yet)"))
 			continue
 		} else if err != nil {
 			return err
@@ -497,7 +502,7 @@ func writeTail(w io.Writer, p *project.Project, s logSource, lines []string, mor
 		return
 	}
 	if more {
-		fmt.Fprintln(w, "  "+ui.Dim(fmt.Sprintf("... the whole log: %s", logsCommand(p, s.name))))
+		fmt.Fprintln(w, "  "+ui.Dim(fmt.Sprintf("… the whole log: %s", logsCommand(p, s.name))))
 	}
 	for _, l := range lines {
 		fmt.Fprintln(w, "  "+shortLine(ui.Plain(l), logsLineMax))
@@ -672,7 +677,7 @@ func (l *loadedLogs) write(w io.Writer, head func(string), headings bool) error 
 		if s.output {
 			b := l.outputs[i]
 			if b == nil {
-				fmt.Fprintln(w, ui.Dim("none yet"))
+				fmt.Fprintln(w, ui.Dim("(none yet)"))
 				continue
 			}
 			if _, err := w.Write(b.Bytes()); err != nil {
@@ -681,7 +686,7 @@ func (l *loadedLogs) write(w io.Writer, head func(string), headings bool) error 
 			continue
 		}
 		if _, err := os.Stat(l.files[i]); errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintln(w, ui.Dim("none yet"))
+			fmt.Fprintln(w, ui.Dim("(none yet)"))
 			continue
 		}
 		if err := copyParts(w, logParts(l.files[i], s.rotates)); err != nil {

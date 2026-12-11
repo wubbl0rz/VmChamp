@@ -26,7 +26,7 @@ func (s IncludeState) String() string {
 	case IncludeMissing:
 		return "missing"
 	case IncludeLate:
-		return "below a Host or Match line, where it applies to that block only"
+		return "below a Host line"
 	}
 	return "at the top"
 }

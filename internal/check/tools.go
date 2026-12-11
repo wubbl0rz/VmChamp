@@ -53,7 +53,7 @@ func Tools(e *Env) Section {
 func sshItem(err error) Item {
 	if err != nil {
 		return Item{Status: Fail, Label: "ssh", Detail: "not found",
-			Hint: "install the OpenSSH client (e.g. sudo apt install openssh-client)"}
+			Hint: "sudo apt install openssh-client · or your distro's OpenSSH client"}
 	}
 	return Item{Status: OK, Label: "ssh"}
 }
@@ -69,7 +69,7 @@ func keygenItem(err error, haveKey bool) Item {
 			Hint: "only needed for a new key: install the OpenSSH client"}
 	}
 	return Item{Status: Fail, Label: "ssh-keygen", Detail: "not found",
-		Hint: "install the OpenSSH client (e.g. sudo apt install openssh-client)"}
+		Hint: "sudo apt install openssh-client · or your distro's OpenSSH client"}
 }
 
 // keyState is what keyItem needs to know about vmchamp's key.

@@ -68,7 +68,7 @@ func askBridge(what, proto, target string) (string, error) {
 			return "", errors.New("the host's answer is too long")
 		}
 		if err != nil {
-			return "", errors.New("the bridge does not answer (vmchamp start on the host starts it again)")
+			return "", errors.New("the host does not answer; run vmchamp start there")
 		}
 	}
 	l, _, _ := bytes.Cut(got, []byte("\n"))
@@ -79,12 +79,12 @@ func askBridge(what, proto, target string) (string, error) {
 func netAnswer(l, id string) (string, error) {
 	rest, ok := strings.CutPrefix(l, bridge.Prefix+"done "+id+" ")
 	if !ok {
-		return "", errors.New("the host gave no answer of the form")
+		return "", errors.New("unexpected answer from the host")
 	}
 	kind, enc, _ := strings.Cut(rest, " ")
 	b, err := base64.StdEncoding.DecodeString(enc)
 	if err != nil {
-		return "", errors.New("the host gave no answer of the form")
+		return "", errors.New("unexpected answer from the host")
 	}
 	switch kind {
 	case "ok":
@@ -97,7 +97,7 @@ func netAnswer(l, id string) (string, error) {
 			return r
 		}, string(b)))
 	}
-	return "", errors.New("the host gave no answer of the form")
+	return "", errors.New("unexpected answer from the host")
 }
 
 // bridgeDir is the dir of --serve's FIFO under the runtime dir: it must be

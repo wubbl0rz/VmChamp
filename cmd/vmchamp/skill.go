@@ -20,7 +20,7 @@ func runSkill(_ context.Context, args []string) error {
 	fl, machine := skillFlags()
 	parseFlags(fl, args)
 	if fl.NArg() != 0 {
-		commandError(fl.Name(), "want no arguments")
+		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
 	}
 	s := skill.Host
 	if *machine {

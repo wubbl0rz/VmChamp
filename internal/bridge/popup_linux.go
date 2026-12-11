@@ -53,7 +53,7 @@ func (d *Desktop) xDisplay() (display, xauth, from, why string) {
 	if v := d.getenv("DISPLAY"); displayRE.MatchString(v) {
 		return v, absOrEmpty(d.getenv("XAUTHORITY")), "vmchamp start", ""
 	}
-	return "", "", "", "no X display: the ssh login used last has no DISPLAY (ssh -Y), nor had vmchamp start"
+	return "", "", "", "no X display: neither your last ssh login (ssh -Y) nor vmchamp start had DISPLAY"
 }
 
 func absOrEmpty(p string) string {

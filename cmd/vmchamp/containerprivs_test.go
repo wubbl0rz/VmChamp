@@ -45,8 +45,8 @@ func TestContainerStatusLines(t *testing.T) {
 		labels  map[string]string
 		want    []string
 	}{
-		{engine.BackendContainer, map[string]string{engine.UserNSLabel: "false", engine.NoNewPrivsLabel: "true"}, []string{"userns", "no", "unshare -U refused", "setuid", "no-new-privileges"}},
-		{engine.BackendContainer, map[string]string{engine.UserNSLabel: "true", engine.NoNewPrivsLabel: "false"}, []string{"userns", "yes", "a feature needs them"}},
+		{engine.BackendContainer, map[string]string{engine.UserNSLabel: "false", engine.NoNewPrivsLabel: "true"}, []string{"userns", "no", "podman and chrome turn them on", "setuid", "no extra rights"}},
+		{engine.BackendContainer, map[string]string{engine.UserNSLabel: "true", engine.NoNewPrivsLabel: "false"}, []string{"userns", "yes", "rootless containers"}},
 		{engine.BackendVM, map[string]string{engine.ProjectLabel: "/src/app"}, nil},
 	} {
 		var b strings.Builder

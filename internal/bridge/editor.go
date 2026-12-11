@@ -161,7 +161,7 @@ func Pick(env, want string) (ed Editor, prog string, choices []string, err error
 	}
 	e, ok := editorNamed(want)
 	if !ok {
-		return Editor{}, "", nil, fmt.Errorf("%s is no editor vmchamp-open knows (%s)", want, editorNames())
+		return Editor{}, "", nil, fmt.Errorf("unknown editor %s; known: %s", want, editorNames())
 	}
 	if prog, err = e.find(); err != nil {
 		return Editor{}, "", nil, fmt.Errorf("no %s on the host: it needs %s", want, e.Needs)
@@ -175,11 +175,11 @@ func FindEditor(name string) (Editor, string, error) {
 	if name != "" {
 		e, ok := editorNamed(name)
 		if !ok {
-			return Editor{}, "", fmt.Errorf("%s=%s is no editor vmchamp-open knows (%s)", EditorEnv, name, editorNames())
+			return Editor{}, "", fmt.Errorf("%s=%s: unknown editor; known: %s", EditorEnv, name, editorNames())
 		}
 		prog, err := e.find()
 		if err != nil {
-			return Editor{}, "", fmt.Errorf("%s=%s, but no %s: it needs %s", EditorEnv, name, name, e.Needs)
+			return Editor{}, "", fmt.Errorf("%s=%s, but the host has no %s: it needs %s", EditorEnv, name, name, e.Needs)
 		}
 		return e, prog, nil
 	}

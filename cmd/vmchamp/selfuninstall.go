@@ -137,7 +137,7 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 	}
 	if cErr != nil && !errors.Is(cErr, engine.ErrNoEngine) {
 		// Else its containers would be orphaned while their homes and settings go.
-		return nil, fmt.Errorf("the containers: %w (vmchamp self uninstall needs to see them)", cErr)
+		return nil, fmt.Errorf("cannot list the container machines: %w", cErr)
 	}
 	for _, m := range ms {
 		if !engine.OwnMachine(&m, settingsDir) {
@@ -325,7 +325,7 @@ func (pl *uninstallPlan) total() int64 {
 func (pl *uninstallPlan) lines() []string {
 	var out []string
 	add := func(f string, a ...any) { out = append(out, "    "+fmt.Sprintf(f, a...)) }
-	out = append(out, "vmchamp self uninstall removes:")
+	out = append(out, "this removes:")
 	if len(pl.machines) > 0 {
 		var names []string
 		for _, m := range pl.machines {
@@ -346,13 +346,13 @@ func (pl *uninstallPlan) lines() []string {
 		}
 	}
 	if pl.builder {
-		add("the builder vm %s, %s %s", engine.QBuilderName, ui.Bytes(pl.builderSz), ui.Dim("(in the cache dir)"))
+		add("the builder vm %s, %s", engine.QBuilderName, ui.Bytes(pl.builderSz))
 	}
 	for _, d := range pl.dirs {
 		add("%s, %s", tildeHome(d.path, pl.home), ui.Bytes(d.size))
 	}
 	if len(pl.clones) > 0 && len(pl.kept) == 0 {
-		add("%s %s", ui.Yellow("with the homes, cloned repos:"), strings.Join(pl.clones, ", ")+" (push them first, or --keep-homes)")
+		add("%s%s", ui.Yellow("cloned repos in the homes: "+strings.Join(pl.clones, ", ")), ui.Aside("push them first, or use --keep-homes"))
 	}
 	switch {
 	case pl.sshDir && pl.sshExists:
@@ -372,14 +372,14 @@ func (pl *uninstallPlan) lines() []string {
 		kept = append(kept, tildeHome(k.path, pl.home)+" ("+ui.Bytes(k.size)+", --keep-homes)")
 	}
 	if !pl.sshDir && len(pl.sshOthers) > 0 {
-		kept = append(kept, tildeHome(runcfg.SSHDir(pl.home), pl.home)+" and the Include: entries of another vmchamp setup ("+strings.Join(pl.sshOthers, ", ")+")")
+		kept = append(kept, tildeHome(runcfg.SSHDir(pl.home), pl.home)+" and its Include"+ui.Aside("another vmchamp setup uses them ("+strings.Join(pl.sshOthers, ", ")+")"))
 	}
 	for _, u := range pl.unreached {
 		kept = append(kept, "the images of the engine "+u+": it does not answer")
 	}
 	kept = append(kept, pl.notes...)
 	if len(kept) > 0 {
-		out = append(out, "it leaves:")
+		out = append(out, "this keeps:")
 		for _, k := range kept {
 			add("%s", k)
 		}
@@ -410,14 +410,14 @@ func selfUninstall(ctx context.Context, args []string) error {
 
 func runUninstall(ctx context.Context, pl *uninstallPlan, stop, yes, interactive bool, in *bufio.Reader, out io.Writer) error {
 	if len(pl.running) > 0 && !stop {
-		return fmt.Errorf("%s %s: stop %s first (vmchamp stop), or vmchamp self uninstall --stop", strings.Join(pl.running, ", "), plural2(len(pl.running), "runs", "run"), plural2(len(pl.running), "it", "them"))
+		return fmt.Errorf("%s still %s: vmchamp self uninstall --stop", strings.Join(pl.running, ", "), plural2(len(pl.running), "runs", "run"))
 	}
 	for _, l := range pl.lines() {
 		fmt.Fprintln(out, l)
 	}
 	if !yes {
 		if !interactive {
-			return errors.New("no terminal to ask: vmchamp self uninstall --yes removes it without asking")
+			return errors.New("no terminal to ask: vmchamp self uninstall --yes")
 		}
 		a, err := ui.Ask(ctx, in, out, fmt.Sprintf("this removes all of the above, for good; type %s to go on:", ui.Bold(uninstallWord)), "no")
 		if err != nil {

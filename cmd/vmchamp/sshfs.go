@@ -580,7 +580,7 @@ func closeSSHFSDir(w io.Writer, host string) error {
 	if typ, ok := mountedAt(dir); ok && typ == sshfsType {
 		return fmt.Errorf("%s is an sshfs mount vmchamp did not open · unmount it with %s", tildePath(abs), ui.Cyan("fusermount3 -u "+shellWord(tildePath(abs))))
 	}
-	return fmt.Errorf("%s is no open sshfs mount · %s lists them", tildePath(abs), ui.Cyan("vmchamp mounts"))
+	return fmt.Errorf("%s is no open sshfs mount: vmchamp mounts", tildePath(abs))
 }
 
 // sshfsFiles are the record files of every machine.

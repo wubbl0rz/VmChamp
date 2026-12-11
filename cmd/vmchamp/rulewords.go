@@ -72,7 +72,7 @@ func targetWords(rs *egress.Rules, r egress.Rule) string {
 	}
 	what := t
 	if d, ok := strings.CutPrefix(t, "*."); ok {
-		what = "the subdomains of " + d + " (not " + d + ")"
+		what = "the subdomains of " + d + ", not " + d + " itself"
 	}
 	if byAddr {
 		return "the addresses netd hands out for " + what

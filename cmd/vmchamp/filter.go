@@ -40,7 +40,7 @@ type filterOpts struct {
 	udp                        *bool
 	verbose                    *bool
 	at                         *int
-	since                      *time.Duration
+	since                      *durationText
 	kind, note, machine        *string
 }
 
@@ -54,7 +54,8 @@ func filterFlags() (*flag.FlagSet, filterOpts) {
 	o.follow = fl.Bool("follow", false, "blocked: show new blocks as they happen")
 	o.kind = fl.String("kind", "", "blocked: show only refusals of `KIND`: dns, tcp, udp or icmp")
 	o.recent = fl.Bool("recent", false, "blocked: sort by last seen, not by count")
-	o.since = fl.Duration("since", 0, "blocked: show only targets seen in the last `DURATION`")
+	o.since = &durationText{}
+	fl.Var(o.since, "since", "blocked: show only targets seen in the last `DURATION`")
 	o.top = fl.Bool("top", false, "add: insert as the first rule")
 	o.note = fl.String("note", "", "add: add `TEXT` as a comment")
 	o.verbose = fl.Bool("verbose", false, "filter, filter add: list the shared hosts a rule opens; groups show: list every network, address and name")
@@ -79,7 +80,7 @@ func filter(ctx context.Context, args []string) error {
 	if strings.ContainsAny(*o.note, "\n\r") {
 		commandError("filter", "--note: a note is one line")
 	}
-	if sub != "blocked" && (*o.recent || *o.follow || *o.clear || *o.since != 0 || *o.kind != "") {
+	if sub != "blocked" && (*o.recent || *o.follow || *o.clear || o.since.d != 0 || *o.kind != "") {
 		commandError("filter", "--recent, --since, --kind, --follow and --clear are options of filter blocked")
 	}
 	if *o.yes && (sub != "blocked" || !*o.clear) {
@@ -115,7 +116,7 @@ func filter(ctx context.Context, args []string) error {
 			commandError("filter", "unexpected arguments %q", rest)
 		}
 	case len(rest) == 0 && sub == "add" && !tuiTerminal():
-		commandError("filter", "which rule? As in: vmchamp filter add allow name/https github.com:@https (in a terminal, filter add alone opens the filter view)")
+		commandError("filter", "which rule? As in: vmchamp filter add allow name/https github.com:@https")
 	case len(rest) == 0 && sub == "add" && (*o.top || atSet || *o.note != ""):
 		commandError("filter", "--top, --at and --note need a rule")
 	case sub == "add" && slices.ContainsFunc(rest, func(a string) bool { return strings.Contains(a, "#") }):
@@ -123,11 +124,11 @@ func filter(ctx context.Context, args []string) error {
 	case len(rest) == 0 && sub == "add":
 	case len(rest) == 0 && sub == "rm" && tuiTerminal():
 	case len(rest) == 0:
-		commandError("filter", "which rule? Its number (vmchamp filter) or its text")
+		commandError("filter", "which rule? Its number from vmchamp filter, or its text")
 	case *o.top && atSet:
 		commandError("filter", "--top or --at, not both")
 	case atSet && *o.at < 1:
-		commandError("filter", "--at %d: rules count from 1 (--top is the first, without --at the last)", *o.at)
+		commandError("filter", "--at %d: rules count from 1", *o.at)
 	}
 	p, err := target(ctx, *o.machine)
 	if err != nil {
@@ -159,7 +160,7 @@ func filter(ctx context.Context, args []string) error {
 
 // filterBlockedCmd: the argument is the search text.
 func filterBlockedCmd(ctx context.Context, pos []string, o filterOpts) error {
-	bo := blockedOpts{view: blocks.View{Recent: *o.recent, Since: *o.since, Kind: *o.kind}, follow: *o.follow, clear: *o.clear, yes: *o.yes}
+	bo := blockedOpts{view: blocks.View{Recent: *o.recent, Since: o.since.d, Kind: *o.kind}, follow: *o.follow, clear: *o.clear, yes: *o.yes}
 	// The machine and the text, or with --clear any word: the machine the
 	// old way.
 	if len(pos) == 2 || bo.clear && len(pos) == 1 {
@@ -169,9 +170,9 @@ func filterBlockedCmd(ctx context.Context, pos []string, o filterOpts) error {
 	case bo.view.Kind != "" && !slices.Contains(blocks.Kinds, bo.view.Kind):
 		commandError("filter", "--kind %s: one of %s", bo.view.Kind, strings.Join(blocks.Kinds, ", "))
 	case bo.view.Since < 0:
-		commandError("filter", "--since %s: a time back from now, as 1h", bo.view.Since)
+		commandError("filter", "--since %s: must be positive, as 1h", o.since.text)
 	case bo.clear && (bo.follow || len(pos) > 0):
-		commandError("filter", "--clear takes only -m")
+		commandError("filter", "--clear: no --follow and no text with it")
 	case len(pos) > 1:
 		commandError("filter", "unexpected arguments %q", pos[1:])
 	}
@@ -189,7 +190,7 @@ func filterBlockedCmd(ctx context.Context, pos []string, o filterOpts) error {
 // blockedTextHint catches "filter blocked add ..." meant as "filter add".
 func blockedTextHint(w io.Writer, text string) {
 	if text != "blocked" && slices.Contains(filterSubs, text) {
-		ui.Problem(w, ui.KindHint, fmt.Sprintf("showing blocks matching %q; meant the subcommand?", text), "vmchamp filter "+text)
+		ui.Problem(w, ui.KindHint, fmt.Sprintf("showing blocks matching %q; did you mean", text), "vmchamp filter "+text)
 	}
 }
 
@@ -222,9 +223,9 @@ func ruleWordError(w string, rest []string) error {
 	lw := strings.ToLower(w)
 	switch {
 	case lw == "group" || lw == "include" || lw == "exclude":
-		return fmt.Errorf("%s: groups are made in the filter view: vmchamp filter groups (in a terminal)", w)
+		return fmt.Errorf("%s: groups are made in the groups view: vmchamp filter groups · in a terminal", w)
 	case len(rest) > 0 && (strings.HasPrefix(strings.ToLower(rest[0]), "ip/") || strings.HasPrefix(strings.ToLower(rest[0]), "name/")):
-		return fmt.Errorf("%s: want allow or deny, as vmchamp filter add allow %s", w, strings.Join(rest, " "))
+		return fmt.Errorf("%s: a rule starts with allow or deny: vmchamp filter add allow %s", w, strings.Join(rest, " "))
 	}
 	return nil
 }
@@ -280,9 +281,9 @@ func rulesList(ctx context.Context, p *project.Project, w io.Writer, verbose boo
 		d := distroGroup(projectDistro(p))
 		what := "no rules yet"
 		if projectNetwork(p) == engine.NetFiltered {
-			what += ": nothing is reachable"
+			what += ", so nothing is reachable"
 		}
-		ui.Problem(w, ui.KindHint, what+"; the package manager's group is @"+d, addCommand("", "allow name/http @"+d+":@http", ""))
+		ui.Problem(w, ui.KindHint, what+"; for the package manager:", addCommand("", "allow name/http @"+d+":@http", ""))
 		ui.Fix(w, addCommand("", "allow name/https @"+d+":@https", ""))
 	}
 	rulesInfo(rs, w, 0, verbose)
@@ -308,7 +309,7 @@ func usedGroups(rs *egress.Rules) []string {
 		g, _, ok := rs.Group(n)
 		switch {
 		case !ok:
-			out = append(out, n+" (defined nowhere)")
+			out = append(out, n+" (no such group)")
 		case g.Origin == egress.OriginShipped && g.Kind == egress.GroupPort:
 			// Already shown with each rule.
 		default:
@@ -426,18 +427,18 @@ func featureSuggestionsMissing(p *project.Project, rs *egress.Rules) [][2]string
 }
 
 func resolverWarning(r egress.Rule) string {
-	return fmt.Sprintf("rule %d (%s) opens an outside resolver: what it answers opens no address, but DNS to it is a way out past the rules (a DNS tunnel)", r.Num, r.Text)
+	return fmt.Sprintf("rule %d (%s) lets the machine reach an outside DNS server: data can leave through it past the rules", r.Num, r.Text)
 }
 
 // modeHint warns that p's rules are unused unless its network mode is
 // filtered.
 func modeHint(p *project.Project, w io.Writer) {
 	if !hasSettings(p) {
-		ui.Problem(w, ui.KindHint, "the rules are used only in network mode filtered, and "+p.Name+" has no settings yet", setupCommand(p))
+		ui.Problem(w, ui.KindHint, "the rules count only in network mode filtered; "+p.Name+" has no settings yet", setupCommand(p))
 		return
 	}
 	if network := projectNetwork(p); network != "" && network != engine.NetFiltered {
-		ui.Problem(w, ui.KindHint, "the rules are used only in network mode filtered, "+p.Name+" is in "+network, setupCommand(p))
+		ui.Problem(w, ui.KindHint, "the rules count only in network mode filtered; "+p.Name+" uses "+network, setupCommand(p))
 	}
 }
 
@@ -583,7 +584,7 @@ func rulesAdd(p *project.Project, w io.Writer, rule, note string, at int, verbos
 		return fmt.Errorf("%s: %w", strings.TrimSpace(text), err)
 	}
 	if i := slices.IndexFunc(old.List(), func(o egress.Rule) bool { return o.Text == r.Text }); i >= 0 {
-		return fmt.Errorf("%s is there already: rule %d (vmchamp filter)", r.Text, i+1)
+		return fmt.Errorf("%s is already rule %d", r.Text, i+1)
 	}
 	line := r.Text
 	if c := strings.TrimSpace(comment); c != "" {
@@ -631,7 +632,10 @@ func rulesRm(p *project.Project, w io.Writer, arg string) error {
 	var nums []int
 	if n, err := strconv.Atoi(arg); err == nil {
 		if n < 1 || n > len(list) {
-			return fmt.Errorf("no rule %d: there %s %d (vmchamp filter)", n, map[bool]string{true: "is", false: "are"}[len(list) == 1], len(list))
+			if len(list) == 0 {
+				return fmt.Errorf("no rule %d: there are no rules", n)
+			}
+			return fmt.Errorf("no rule %d, there %s %d: vmchamp filter · lists them", n, map[bool]string{true: "is", false: "are"}[len(list) == 1], len(list))
 		}
 		nums = []int{n}
 	} else {
@@ -646,7 +650,7 @@ func rulesRm(p *project.Project, w io.Writer, arg string) error {
 			}
 		}
 		if len(nums) == 0 {
-			return fmt.Errorf("no rule %s (vmchamp filter)", want)
+			return fmt.Errorf("no rule %s: vmchamp filter · lists them", want)
 		}
 	}
 	if err := writeRules(path, removeRules(b, nums, srcs)); err != nil {
@@ -669,5 +673,28 @@ func runEditor(ctx context.Context, path string) error {
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s %s: %w", editor, path, err)
 	}
+	return nil
+}
+
+// durationText is a duration flag that keeps the text it was given, so an
+// error quotes the user's own words (-1h, not -1h0m0s).
+type durationText struct {
+	d    time.Duration
+	text string
+}
+
+func (v *durationText) String() string {
+	if v == nil || v.text == "" {
+		return ""
+	}
+	return v.text
+}
+
+func (v *durationText) Set(s string) error {
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return errors.New("parse error")
+	}
+	v.d, v.text = d, s
 	return nil
 }

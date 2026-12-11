@@ -438,7 +438,7 @@ func (s *server) serve(r io.Reader, w io.Writer) (ready bool, rebooted string) {
 					s.boot = req.Boot
 				}
 				s.readyAt = time.Now()
-				s.log.printf("vmchamp-open --serve ready")
+				s.log.printf("connected to the machine")
 				s.served.set(true)
 				if s.c.Ready != nil {
 					s.c.Ready(true)
@@ -619,7 +619,7 @@ func (s *server) open(req Request) (choices []string, err error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		s.log.requestf("starting %s: %v", argv[0], err)
-		return nil, fmt.Errorf("cannot start %s on the host (the bridge log there says why)", ed.Name)
+		return nil, fmt.Errorf("cannot start %s on the host; vmchamp logs --bridge there says why", ed.Name)
 	}
 	s.log.requestf("opened %q in %s: %q", path, ed.Name, argv)
 	go cmd.Wait() // reaps it

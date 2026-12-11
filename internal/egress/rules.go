@@ -334,7 +334,7 @@ func ParseRule(s string, srcs []GroupSource) (Rule, error) {
 func (rs *Rules) ParseLine(s string) (Rule, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return Rule{}, errors.New("want " + Format)
+		return Rule{}, errors.New("a rule is " + Format)
 	}
 	gs := &groupSet{byName: map[string]*rgroup{}}
 	if rs != nil && rs.groups != nil {
@@ -557,7 +557,7 @@ func parseRule(f []string, gs *groupSet) (Rule, error) {
 		if len(f) == 2 && reservedWords[f[1]] {
 			return Rule{}, reservedError(f[1])
 		}
-		return Rule{}, errors.New("want " + Format)
+		return Rule{}, errors.New("a rule is " + Format)
 	}
 	if reservedWords[f[1]] {
 		return Rule{}, reservedError(f[1])
@@ -566,7 +566,7 @@ func parseRule(f []string, gs *groupSet) (Rule, error) {
 		return Rule{}, reservedError(f[1] + " host/path")
 	}
 	if len(f) > 3 {
-		return Rule{}, errors.New("one target and one port spec per rule: write a line for each")
+		return Rule{}, errors.New("one target and one port per rule: write a rule for each")
 	}
 	k, p, ok := strings.Cut(f[1], "/")
 	switch {
@@ -584,9 +584,9 @@ func parseRule(f []string, gs *groupSet) (Rule, error) {
 		if p != "icmp" {
 			spec += ":" + cmpOr(ports, "<ports>")
 		}
-		return Rule{}, fmt.Errorf("%s carries no name netd can check: %s allows the addresses of %s", p, spec, t)
+		return Rule{}, fmt.Errorf("name/%s: only https and http carry a name to check; by address: %s", p, spec)
 	case k == "ip" && (p == "https" || p == "http"):
-		return Rule{}, fmt.Errorf("ip/%s: by the name the connection carries it is name/%s, by address ip/tcp", p, p)
+		return Rule{}, fmt.Errorf("ip/%s: write name/%s (by name) or ip/tcp (by address)", p, p)
 	default:
 		return Rule{}, fmt.Errorf("%s: want ip/tcp, ip/udp, ip/icmp, name/https or name/http", f[1])
 	}
@@ -596,9 +596,9 @@ func parseRule(f []string, gs *groupSet) (Rule, error) {
 	case strings.Contains(ports, ":") || strings.HasPrefix(t, "["):
 		return Rule{}, errors.New("IPv4 only: the machine's network has no IPv6")
 	case strings.Contains(t, ",") || strings.Contains(ports, ",") || strings.Count(ports, "@") > 1:
-		return Rule{}, errors.New("one target and one port spec per rule: write a line for each")
+		return Rule{}, errors.New("one target and one port per rule: write a rule for each")
 	case t == "":
-		return Rule{}, errors.New("no target: want " + Format)
+		return Rule{}, errors.New("no target; a rule is " + Format)
 	}
 	if err := r.parseTarget(t, gs); err != nil {
 		return Rule{}, err

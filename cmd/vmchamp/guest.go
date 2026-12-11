@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/wubbl0rz/VmChamp/internal/guest"
@@ -79,6 +80,30 @@ func runGuest(_ context.Context, args []string) error {
 	return c.run(fl.Args()[1:])
 }
 
+const guestInfoUsage = "usage: vmchamp-info [-v] [--json]\n       vmchamp-info filter [test <target> | blocked] (vmchamp-info filter --help)"
+
+// guestInfoArgsError is what is wrong with vmchamp-info's arguments, given
+// the arguments, the flag parse error and the arguments left; "" if
+// nothing. An unknown option is named as given (--x, not flag's -x).
+func guestInfoArgsError(args []string, err error, rest []string) string {
+	if err != nil {
+		if opt, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: "); ok {
+			for _, a := range args {
+				if name, _, _ := strings.Cut(a, "="); strings.TrimLeft(name, "-") == strings.TrimLeft(opt, "-") {
+					opt = name
+					break
+				}
+			}
+			return "unknown option " + opt
+		}
+		return err.Error()
+	}
+	if len(rest) > 0 {
+		return "unexpected argument " + rest[0]
+	}
+	return ""
+}
+
 // runGuestInfo exits 1 outside a vmchamp machine. `info filter ...` is
 // vmchamp-info filter (guest.InfoFilter).
 func runGuestInfo(args []string) error {
@@ -89,13 +114,18 @@ func runGuestInfo(args []string) error {
 	fl.SetOutput(io.Discard)
 	asJSON := fl.Bool("json", false, "")
 	verbose := fl.Bool("v", false, "")
-	if err := fl.Parse(args); err != nil || fl.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "usage: vmchamp-info [-v] [--json]\n       vmchamp-info filter [test <target> | blocked] (vmchamp-info filter --help)")
+	err := fl.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Println(guestInfoUsage)
+		os.Exit(0)
+	}
+	if msg := guestInfoArgsError(args, err, fl.Args()); msg != "" {
+		fmt.Fprintf(os.Stderr, "error: %s\n  vmchamp-info --help\n", msg)
 		os.Exit(2)
 	}
 	in, err := guest.GatherInfo()
 	if errors.Is(err, guest.ErrNotMachine) {
-		fmt.Fprintln(os.Stderr, "vmchamp-info: you are not in a vmchamp machine")
+		fmt.Fprintln(os.Stderr, "error: not in a vmchamp machine")
 		os.Exit(1)
 	}
 	if err != nil {
@@ -129,7 +159,7 @@ func runReclaimd(ctx context.Context, args []string) error {
 	fl := newFlags("internal reclaimd")
 	parseFlags(fl, args)
 	if fl.NArg() != 0 {
-		commandError(fl.Name(), "want no arguments")
+		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
 	}
 	if err := checkVM("reclaimd"); err != nil {
 		return err

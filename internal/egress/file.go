@@ -126,7 +126,7 @@ func (f *RulesFile) reparse(levels []level) {
 	}
 	if f.good == nil {
 		f.cur = &Rules{groups: l.groups, revs: l.revs}
-		f.log("rules %s: the file has errors and none read without errors since netd started: nothing is allowed until it reads", f.path)
+		f.log("rules %s: the file has errors and none read without errors since netd started: nothing is allowed until it is fixed", f.path)
 		return
 	}
 	// The last good version, with the groups as they are now if it
