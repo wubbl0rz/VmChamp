@@ -42,7 +42,13 @@ var guestCmds = map[string]struct {
 	"install": {-1, false, runGuestInstall},
 	// The desktop's (plan.DesktopSession), as its user: the wallpaper,
 	// kept fitted to the screen until the X server ends.
-	"wallpaper": {1, false, func(a []string) error { return guest.Wallpaper(a[0]) }},
+	"wallpaper": {1, false, func(a []string) error {
+		// Until SIGTERM (kill, the session's stop) too, not only the X
+		// server's end: the command's own context does not reach here.
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+		defer stop()
+		return guest.Wallpaper(ctx, a[0])
+	}},
 }
 
 // checkVM is CheckVM for the in-machine command cmd: nil in a vmchamp

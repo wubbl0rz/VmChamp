@@ -2,5 +2,7 @@
 
 package guest
 
+import "context"
+
 // Wallpaper: the desktop runs only in a Linux machine.
-func Wallpaper(path string) error { return errGuestOS }
+func Wallpaper(_ context.Context, path string) error { return errGuestOS }

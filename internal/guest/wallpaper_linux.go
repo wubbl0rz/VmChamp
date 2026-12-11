@@ -7,6 +7,7 @@ package guest
 
 import (
 	"cmp"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -20,8 +21,9 @@ import (
 
 // Wallpaper sets the picture in path as the background of the X display
 // $DISPLAY (":N", a local one), covering the screen, and sets it again
-// whenever the screen is resized (RandR), until the X server ends.
-func Wallpaper(path string) error {
+// whenever the screen is resized (RandR), until the X server ends or
+// ctx does.
+func Wallpaper(ctx context.Context, path string) error {
 	img, err := loadPicture(path)
 	if err != nil {
 		return err
@@ -31,6 +33,10 @@ func Wallpaper(path string) error {
 		return err
 	}
 	defer c.close()
+	// Ending ctx closes the connection: the wait for an event ends, as
+	// when the X server goes.
+	stop := context.AfterFunc(ctx, c.close)
+	defer stop()
 	return c.wallpaper(img)
 }
 
