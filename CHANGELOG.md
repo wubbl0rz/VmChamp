@@ -394,6 +394,8 @@ section after the version it tags).
 
 ### Fixed
 
+- The help banner's name stands beside the cup's lower three lines, flush
+  with its foot (it was flush with the rim, the foot alone below).
 - With `NO_COLOR` the filter view shows the cursor row again (reverse
   video, bold and faint stay; only colours go, as NO_COLOR asks).
 - The groups editor (`vmchamp filter groups`) no longer crashes when

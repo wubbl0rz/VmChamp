@@ -203,10 +203,12 @@ func logo(colorterm string) string {
 		"└┐┌┘││││  ├─┤├─┤│││├─┘",
 		" └┘ ┴ ┴└─┘┴ ┴┴ ┴┴ ┴┴  ",
 	}
+	// The name beside the cup's lower three lines, flush with its foot
+	// (the cup has a line more: the rim stands alone on top).
 	var b strings.Builder
-	b.WriteString("\n")
+	b.WriteString("\n" + strings.TrimRight(cup[0], " ") + "\n")
 	for row, t := range text {
-		b.WriteString(cup[row])
+		b.WriteString(cup[row+1])
 		r := []rune(t)
 		for i, ch := range r {
 			if ch == ' ' {
@@ -218,6 +220,6 @@ func logo(colorterm string) string {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString(cup[3] + "\n\n")
+	b.WriteString("\n")
 	return b.String()
 }
