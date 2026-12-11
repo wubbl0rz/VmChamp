@@ -24,7 +24,7 @@ const viewerBin = "vncviewer"
 // ViewerInstallHint names the packages that bring TigerVNC's viewer.
 const ViewerInstallHint = "apt install tigervnc-viewer, dnf install tigervnc, pacman -S tigervnc or brew install tiger-vnc"
 
-var errNoViewer = errors.New("no VNC viewer: this vmchamp has none built in and vncviewer is not installed · " + ViewerInstallHint)
+var errNoViewer = errors.New("no VNC viewer: this vmchamp has none built in and vncviewer is not installed · " + ViewerInstallHint + ", or set VMCHAMP_VNCVIEWER")
 
 // ViewerTool is the vncviewer to run: $VMCHAMP_VNCVIEWER (source env),
 // else the embedded one, extracted once to the cache (embedded), else the

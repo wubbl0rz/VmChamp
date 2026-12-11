@@ -27,7 +27,7 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"fork-receive":     forkReceive,     // the target's end of vmchamp fork (over ssh)
 		"manpages":         runManpages,     // the packages' man pages, from the guide
 		"popup":            runPopup,        // the bridge's question window (X11)
-		"desktop":          runDesktop,      // the desktop proof of concept (a VNC desktop in a machine)
+		"desktop-view":     runDesktopView,  // start --desktop's viewer and its forward
 	}
 }
 

@@ -15,14 +15,16 @@ Options:
   -y, --yes               do not ask
   --no                    answer no to each question: keep the machine as it is
   --recreate              rebuild the machine on the newest base; keep the home
+  --desktop               open its desktop in a viewer too (feature desktop)
+  --no-viewer             with --desktop: only forward it, until Ctrl+C
   --verbose               show the full build output
   -m, --machine NAME|DIR  the machine, not this directory's
   -h, --help              show this help
 
 Examples:
-  vmchamp start
   vmchamp start -m ~/src/app
   vmchamp start -d -y
+  vmchamp start --desktop
 ```
 
 ### Which project
@@ -88,6 +90,38 @@ What start does never depends on a terminal: without one it needs `--detach`
 would ask; otherwise it fails and names the flag. `--no` answers no to each
 question instead: the machine stays as it is (an old base, a newer one, an
 outdated machine), and start prints the command that would change it.
+
+### The desktop
+
+With the feature [desktop](features.md#built-in-features)
+(`vmchamp features add desktop`), `start --desktop` opens the machine's
+desktop in a VNC viewer window too, beside the ssh session. Plain `start`
+never opens one.
+
+| command | ssh session | viewer |
+|---|---|---|
+| `start` | yes | no |
+| `start --desktop` | yes | yes |
+| `start -d --desktop` | no | yes (needs no terminal) |
+| `start --desktop --no-viewer` | no | no: forwards it until Ctrl+C |
+
+- The window and the session are apart: closing the window keeps the shell,
+  leaving the shell keeps the window. The desktop keeps running in the machine
+  until it stops (`vmchamp-desktop stop` in the machine ends it sooner); the
+  next `--desktop` finds it as it was.
+- A stopped machine is started first. Without the feature, `--desktop` fails
+  before anything starts and names `vmchamp features add`.
+- No TCP port anywhere: Xvnc listens on a Unix socket (0600) in the machine,
+  ssh forwards it to a new socket in `$XDG_RUNTIME_DIR/vmchamp/desktop` (0700)
+  on the host, and the viewer opens that socket. The desktop asks no password:
+  only you can open either socket.
+- The viewer: `VMCHAMP_VNCVIEWER`, else vmchamp's own, else the host's
+  `vncviewer` (TigerVNC). It runs on X11 and, through XWayland, on Wayland.
+  Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
+  `--desktop` fails and names `--no-viewer`.
+- `--no-viewer` prints the host's socket for a viewer of your choice
+  (`vncviewer SOCKET`) and holds the forward until Ctrl+C. For programs:
+  [unattended desktop](unattended.md#vmchamp-unattended-desktop).
 
 ### What start checks
 

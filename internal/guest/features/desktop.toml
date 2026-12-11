@@ -1,0 +1,30 @@
+summary = "a desktop to look at: Xvnc + IceWM, vmchamp start --desktop"
+
+# Xvnc (TigerVNC), IceWM, xterm, xrdb and the DejaVu fonts: the same
+# look on every distro. The session (vmchamp-desktop) is the guest
+# binary's (internal guest desktop), so it is always the host's
+# version; nothing goes into the home. AlmaLinux 10 has no X server
+# and no IceWM, not even in EPEL.
+[requires]
+unfit = [
+  { linux = ["alma10"], why = "AlmaLinux 10 has no X server and no IceWM (not even in EPEL); take alma9 or another distro" },
+]
+
+[packages]
+debian = ["tigervnc-standalone-server", "icewm", "xterm", "x11-xserver-utils", "fonts-dejavu-core"]
+fedora = ["tigervnc-x11-server", "icewm", "xterm", "xrdb", "dejavu-sans-mono-fonts", "dejavu-sans-fonts"]
+rhel = ["tigervnc-server", "icewm", "xterm", "xorg-x11-server-utils", "dejavu-sans-mono-fonts", "dejavu-sans-fonts"]
+arch = ["tigervnc", "icewm", "xterm", "xorg-xrdb", "ttf-dejavu"]
+
+[notHere]
+almalinux-10 = "AlmaLinux 10 has no X server and no IceWM (not even in EPEL); take alma9 or another distro"
+
+[enableRepos]
+rhel = ["epel"]
+
+[script]
+default = """
+mkdir -p /usr/local/bin
+printf '%s\\n' '#!/bin/sh' 'exec /.vmchamp/vmchamp internal guest desktop "$@"' > /usr/local/bin/vmchamp-desktop
+chmod 755 /usr/local/bin/vmchamp-desktop
+"""

@@ -10,7 +10,7 @@ defaults and the settings of `vmchamp self config` (`~/.config/vmchamp/config.to
 | `VMCHAMP_DIR` | keep config, cache and data under this absolute directory instead of the XDG directories; vmchamp then sees only the projects and machines kept there | `VMCHAMP_DIR=/srv/vmchamp` |
 | `VMCHAMP_ENGINE` | `vm` (its only value) ignores the host's Docker or Podman: vm bases build in the builder vm, containers cannot run | `VMCHAMP_ENGINE=vm` |
 | `VMCHAMP_EDITOR` | the editor `vmchamp-open` opens in: `zed`, `vscode`, `cursor` or `jetbrains`; unset, the first of them on the host. Set it where `vmchamp start` runs | `VMCHAMP_EDITOR=zed` |
-| `VMCHAMP_VNCVIEWER` | the VNC viewer `start --desktop` runs, instead of the built-in one (else the host's `vncviewer`); it gets the desktop's Unix socket as its argument | `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer` |
+| `VMCHAMP_VNCVIEWER` | the VNC viewer `vmchamp start --desktop` opens, instead of vmchamp's own (built in) or the host's `vncviewer`; it gets `-SendPrimary=0` and the socket path | `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer` |
 | `VMCHAMP_THEME` | `dark` or `light`: the colors when the config's `theme` is `auto`, without asking the terminal | `VMCHAMP_THEME=light` |
 
 Where the files go: [self](self.md#where-vmchamp-keeps-its-files).

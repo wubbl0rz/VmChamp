@@ -1,174 +1,427 @@
 package main
 
-// vmchamp internal desktop NAME: the desktop proof of concept. It
-// installs and starts a VNC desktop (Xvnc + IceWM + xterm) in the
-// running machine, forwards its port to a free port on the host's
-// localhost over ssh and opens TigerVNC's vncviewer on it (or says
-// where to connect another viewer). The desktop keeps running when the
-// viewer closes; --stop ends it. See plan.DesktopSession.
+// vmchamp start --desktop: the desktop of a machine with the feature
+// desktop (vmchamp-desktop in the machine, guest.Desktop) in a VNC
+// viewer on the host. Unix sockets end to end, no TCP port anywhere:
+// Xvnc on a 0600 socket in the machine, ssh -L from a 0600 socket of
+// the host's (in a 0700 dir), the viewer on that socket. The viewer
+// runs in a helper of its own (internal desktop-view, its own session),
+// so start can exec ssh: closing the window keeps the shell and the
+// other way round; the desktop keeps running in the machine until the
+// machine stops (or vmchamp-desktop stop).
 
 import (
-	"bytes"
+	"bufio"
 	"context"
-	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// desktopWallpaper is the desktop's default background (the mascot in
-// its box, docs assets wall-v3, 1920x1080 JPEG): --wallpaper replaces it.
-//
-//go:embed desktop-wallpaper.jpg
-var desktopWallpaper []byte
+// startDesktop (--desktop): open the machine's desktop in a viewer too.
+// startNoViewer (--no-viewer): with --desktop, only the forward, held
+// until Ctrl+C, no viewer and no ssh session.
+var startDesktop, startNoViewer bool
 
-// wallpaperExt is the machine's file ending for a wallpaper named name:
-// .jpg for a JPEG, else .png.
-func wallpaperExt(name string) string {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".jpg", ".jpeg":
-		return ".jpg"
-	}
-	return ".png"
-}
+// desktopFeature is the feature that gives a machine its desktop.
+const desktopFeature = "desktop"
 
 // desktopViewerArgs are vncviewer's options: the host's selected text
 // (PRIMARY) stays on the host, only what is copied goes into the machine.
 var desktopViewerArgs = []string{"-SendPrimary=0"}
 
-func runDesktop(ctx context.Context, args []string) error {
-	fl := newFlags("internal desktop")
-	wallpaper := fl.String("wallpaper", "", "a picture (PNG, JPEG) on the host for the desktop's background (default: vmchamp's)")
-	port := fl.Int("port", 0, "the host port of the forward (default: a free one)")
-	stop := fl.Bool("stop", false, "stop the machine's desktop")
-	noViewer := fl.Bool("no-viewer", false, "do not start vncviewer: forward until Ctrl+C")
-	p, home, err := load(ctx, fl, args)
-	if err != nil {
-		return err
-	}
-	conf := sshConfigPath(home, p.Name)
-	if _, err := os.Stat(conf); err != nil {
-		return fmt.Errorf("%s has no ssh entry: vmchamp start %s first", p.Name, p.Name)
-	}
-	ssh, err := exec.LookPath("ssh")
-	if err != nil {
-		return err
-	}
-	run := func(alias string, stdin io.Reader, command string) error {
-		c := exec.CommandContext(ctx, ssh, "-F", conf, "-o", "BatchMode=yes", alias, command)
-		c.Stdin, c.Stdout, c.Stderr = stdin, os.Stderr, os.Stderr
-		return c.Run()
-	}
-	if *stop {
-		return run(p.Name, strings.NewReader(plan.DesktopSession), "sh -s -- stop")
-	}
-	if err := run(p.Name+".root", strings.NewReader(plan.DesktopInstall), "sh -s"); err != nil {
-		return fmt.Errorf("installing the desktop in %s: %w", p.Name, err)
-	}
-	var img io.Reader = bytes.NewReader(desktopWallpaper)
-	dst := plan.DesktopWallpaper(".jpg")
-	if *wallpaper != "" {
-		f, err := os.Open(*wallpaper)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		img, dst = f, plan.DesktopWallpaper(wallpaperExt(*wallpaper))
-	}
-	if err := run(p.Name, img, "umask 077; cat > "+dst); err != nil {
-		return fmt.Errorf("copying the wallpaper: %w", err)
-	}
-	wall := " " + dst
-	if err := run(p.Name, strings.NewReader(plan.DesktopSession), "sh -s -- start"+wall); err != nil {
-		return fmt.Errorf("starting the desktop in %s: %w", p.Name, err)
-	}
+// desktopViewer finds the viewer (engine.ViewerTool); tests replace it.
+var desktopViewer = func() (string, error) {
+	path, _, err := engine.ViewerTool()
+	return path, err
+}
 
-	hostPort := *port
-	if hostPort == 0 {
-		if hostPort, err = freePort(); err != nil {
-			return err
-		}
+// checkDesktopFlags refuses --no-viewer without --desktop.
+func checkDesktopFlags(cmd string) {
+	if startNoViewer && !startDesktop {
+		commandError(cmd, "--no-viewer goes with --desktop")
 	}
-	addr := "127.0.0.1:" + strconv.Itoa(hostPort)
-	fwd := exec.Command(ssh, "-F", conf, "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-N",
-		"-L", addr+":127.0.0.1:"+strconv.Itoa(plan.DesktopPort), p.Name)
-	fwd.Stderr = os.Stderr
-	if err := fwd.Start(); err != nil {
-		return err
-	}
-	fwdDone := make(chan error, 1)
-	go func() { fwdDone <- fwd.Wait() }()
-	defer func() {
-		_ = fwd.Process.Kill()
-		<-fwdDone
-	}()
-	if err := waitDial(ctx, addr, fwdDone); err != nil {
-		return err
-	}
+}
 
-	viewer, verr := exec.LookPath("vncviewer")
-	if *noViewer || verr != nil {
-		if verr != nil && !*noViewer {
-			fmt.Fprintln(os.Stderr, "warning: no vncviewer (TigerVNC) on this host")
-		}
-		fmt.Fprintf(os.Stderr, "desktop of %s at %s: vncviewer %s (any VNC viewer); Ctrl+C ends the forward\n", p.Name, addr, "127.0.0.1::"+strconv.Itoa(hostPort))
-		select {
-		case <-ctx.Done():
-			return nil
-		case err := <-fwdDone:
-			fwdDone <- err
-			return fmt.Errorf("the forward ended: %v", err)
-		}
+// checkDesktop runs before anything starts: the machine's settings have
+// the feature desktop, and unless --no-viewer the host has a display and
+// a viewer. opt names the machine for the fix (hereOpt).
+func checkDesktop(p *project.Project, s *settings.Settings, opt string) error {
+	if !startDesktop {
+		return nil
 	}
-	fmt.Fprintf(os.Stderr, "desktop of %s: vncviewer on %s (the desktop keeps running when it closes; --stop ends it)\n", p.Name, addr)
-	v := exec.CommandContext(ctx, viewer, append(desktopViewerArgs, "127.0.0.1::"+strconv.Itoa(hostPort))...)
-	v.Stdout, v.Stderr = io.Discard, io.Discard
-	if err := v.Run(); err != nil && ctx.Err() == nil {
-		return fmt.Errorf("vncviewer: %w", err)
+	if !slices.Contains(s.FeatureNames(), desktopFeature) {
+		return fmt.Errorf("%s has no desktop: %s", p.Name, ui.Cyan("vmchamp features add"+opt+" "+desktopFeature))
+	}
+	if startNoViewer {
+		return nil
+	}
+	if !hostHasDisplay() {
+		return fmt.Errorf("no display on this host for the viewer (DISPLAY and WAYLAND_DISPLAY are unset): %s forwards the desktop for a viewer elsewhere",
+			ui.Cyan("--desktop --no-viewer"))
+	}
+	if _, err := desktopViewer(); err != nil {
+		return err
 	}
 	return nil
 }
 
-// freePort is a free TCP port on the host's localhost, from the
-// ephemeral range: none of bridge.KeptPorts is there.
-func freePort() (int, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+// sshMachine runs command in the machine over ssh (vmchamp's entry
+// conf, host alias), stdin from in, stdout to out, stderr to ours.
+func sshMachine(ctx context.Context, conf, alias, command string, in io.Reader, out io.Writer) error {
+	ssh, err := exec.LookPath("ssh")
 	if err != nil {
-		return 0, err
+		return err
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port, nil
+	c := exec.CommandContext(ctx, ssh, "-F", conf, "-o", "BatchMode=yes", alias, command)
+	c.Stdin, c.Stdout, c.Stderr = in, out, os.Stderr
+	return c.Run()
 }
 
-// waitDial waits until addr takes a connection (the forward is up), for
-// at most 10 s, or until the forward ends.
-func waitDial(ctx context.Context, addr string, fwdDone chan error) error {
+// startMachineDesktop starts the desktop in the machine (nothing if it
+// runs) and returns the path of its VNC socket there.
+func startMachineDesktop(ctx context.Context, conf, alias string) (string, error) {
+	var out strings.Builder
+	cmd := guest.DesktopCommand + " start >&2 && " + guest.DesktopCommand + " socket"
+	if err := sshMachine(ctx, conf, alias, cmd, nil, &out); err != nil {
+		return "", fmt.Errorf("starting the desktop in %s: %w", alias, err)
+	}
+	return machineSocket(out.String())
+}
+
+// machineSocket is the socket path vmchamp-desktop socket printed: one
+// absolute path, nothing that could be read as an ssh option.
+func machineSocket(out string) (string, error) {
+	s := strings.TrimSuffix(out, "\n")
+	if !filepath.IsAbs(s) || strings.ContainsAny(s, "\n\r\t :") || len(s) > 100 {
+		return "", fmt.Errorf("the machine's desktop socket %q is no path", s)
+	}
+	return s, nil
+}
+
+// desktopSocketDir is the host's dir for desktop forwards: vmchamp/desktop
+// in the runtime dir, else in the temp dir by uid; 0700, the user's.
+func desktopSocketDir() (string, error) {
+	base := os.Getenv("XDG_RUNTIME_DIR")
+	if base == "" {
+		base = filepath.Join(os.TempDir(), "vmchamp-"+strconv.Itoa(os.Getuid()))
+	}
+	dir := filepath.Join(base, "vmchamp", "desktop")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	if err := privateDir(dir); err != nil {
+		return "", fmt.Errorf("%s: %w", dir, err)
+	}
+	return dir, nil
+}
+
+// privateDir checks that dir is a directory (not a link) of the user's,
+// and makes it 0700 if others may enter it.
+func privateDir(dir string) error {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return errors.New("not a directory")
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	return ownedByUser(fi)
+}
+
+// hostDesktopSocket is a new socket path for name's forward: one per
+// forward, so two viewers of one machine do not clash.
+func hostDesktopSocket(name string) (string, error) {
+	dir, err := desktopSocketDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, name+"-"+strconv.Itoa(os.Getpid())+".sock"), nil
+}
+
+// desktopForwardArgs are ssh's arguments for the forward from the host's
+// socket to the machine's: sockets only (0600 by StreamLocalBindMask), a
+// failed forward ends ssh.
+func desktopForwardArgs(conf, alias, hostSock, machineSock string) []string {
+	return []string{"-F", conf, "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+		"-o", "StreamLocalBindMask=0177", "-o", "StreamLocalBindUnlink=yes",
+		"-N", "-L", hostSock + ":" + machineSock, alias}
+}
+
+// desktopForward is a running ssh forward; done gets its end once.
+type desktopForward struct {
+	cmd  *exec.Cmd
+	sock string
+	done chan error
+}
+
+// startForward forwards hostSock to machineSock and waits (10 s at most)
+// until the socket is there.
+func startForward(ctx context.Context, conf, alias, hostSock, machineSock string, stderr io.Writer) (*desktopForward, error) {
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		return nil, err
+	}
+	c := exec.Command(ssh, desktopForwardArgs(conf, alias, hostSock, machineSock)...)
+	c.Stderr = stderr
+	if err := c.Start(); err != nil {
+		return nil, err
+	}
+	f := &desktopForward{cmd: c, sock: hostSock, done: make(chan error, 1)}
+	go func() { f.done <- c.Wait() }()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		c, err := net.DialTimeout("tcp", addr, time.Second)
-		if err == nil {
-			c.Close()
-			return nil
+		if fi, err := os.Lstat(hostSock); err == nil && fi.Mode().Type() == fs.ModeSocket {
+			return f, nil
 		}
 		select {
-		case err := <-fwdDone:
-			fwdDone <- err
-			return fmt.Errorf("the forward to %s ended: %v", addr, err)
+		case err := <-f.done:
+			f.done <- err
+			f.stop()
+			return nil, fmt.Errorf("the desktop's forward ended: %v", err)
 		case <-ctx.Done():
-			return ctx.Err()
+			f.stop()
+			return nil, ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
 		if time.Now().After(deadline) {
-			return errors.New("the forward did not come up in 10 s")
+			f.stop()
+			return nil, errors.New("the desktop's forward did not come up in 10 s")
 		}
 	}
+}
+
+// stop ends the forward and removes its socket.
+func (f *desktopForward) stop() {
+	_ = f.cmd.Process.Kill()
+	err := <-f.done
+	f.done <- err
+	os.Remove(f.sock)
+}
+
+// openDesktop is start --desktop once the machine is ready: the desktop
+// in the machine, then the helper with the forward and the viewer (it
+// returns once the viewer runs), or with --no-viewer the forward, which
+// desktopHold then holds until Ctrl+C.
+func openDesktop(ctx context.Context, conf string, p *project.Project) error {
+	alias := runcfg.Alias(p.Name)
+	machineSock, err := startMachineDesktop(ctx, conf, alias)
+	if err != nil {
+		return err
+	}
+	hostSock, err := hostDesktopSocket(p.Name)
+	if err != nil {
+		return err
+	}
+	if !startNoViewer {
+		return spawnDesktopView(conf, alias, hostSock, machineSock)
+	}
+	f, err := startForward(ctx, conf, alias, hostSock, machineSock, os.Stderr)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s  desktop at %s %s %s\n", ui.Bold(p.Name), ui.Cyan(hostSock), ui.Dim("·"),
+		ui.Dim("for a VNC viewer (vncviewer "+hostSock+"); Ctrl+C ends the forward"))
+	desktopHold = func() error {
+		defer f.stop()
+		return f.hold(ctx)
+	}
+	return nil
+}
+
+// desktopOpen is openDesktop; tests replace it. desktopHold, set by
+// openDesktop with --no-viewer, holds the forward after start.
+var (
+	desktopOpen = openDesktop
+	desktopHold func() error
+)
+
+// hold waits until ctx ends (nil) or the forward does (an error).
+func (f *desktopForward) hold(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-f.done:
+		f.done <- err
+		return fmt.Errorf("the desktop's forward ended: %v", err)
+	}
+}
+
+// desktopReady is what the helper writes on its stdout once the viewer
+// runs; anything else is the error that stopped it.
+const desktopReady = "ready"
+
+// spawnDesktopView starts internal desktop-view in a session of its own
+// and waits until it says the viewer runs (or why not).
+func spawnDesktopView(conf, alias, hostSock, machineSock string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	logPath := strings.TrimSuffix(hostSock, ".sock") + ".log"
+	log, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		w.Close()
+		return err
+	}
+	defer log.Close()
+	c := exec.Command(exe, "internal", "desktop-view", conf, alias, hostSock, machineSock)
+	c.Stdout, c.Stderr = w, log
+	c.SysProcAttr = detachedProc()
+	err = c.Start()
+	w.Close()
+	if err != nil {
+		return err
+	}
+	_ = c.Process.Release()
+	// The helper closes its end once the viewer runs, or ends.
+	_ = r.SetReadDeadline(time.Now().Add(30 * time.Second))
+	got, _ := io.ReadAll(bufio.NewReader(r))
+	if msg := strings.TrimSpace(string(got)); msg != desktopReady {
+		if msg == "" {
+			msg = "it said nothing (" + logPath + ")"
+		}
+		return fmt.Errorf("the desktop's viewer: %s", msg)
+	}
+	return nil
+}
+
+// runDesktopView is internal desktop-view CONF ALIAS HOSTSOCK MACHINESOCK:
+// the forward and the viewer on its socket, until the viewer ends.
+func runDesktopView(ctx context.Context, args []string) error {
+	fl := newFlags("internal desktop-view")
+	parseFlags(fl, args)
+	if fl.NArg() != 4 {
+		commandError(fl.Name(), "want CONF ALIAS HOSTSOCK MACHINESOCK")
+	}
+	conf, alias, hostSock, machineSock := fl.Arg(0), fl.Arg(1), fl.Arg(2), fl.Arg(3)
+	report := func(msg string) {
+		fmt.Fprintln(os.Stdout, msg)
+		os.Stdout.Close()
+	}
+	viewer, err := desktopViewer()
+	if err != nil {
+		report(err.Error())
+		return err
+	}
+	f, err := startForward(ctx, conf, alias, hostSock, machineSock, os.Stderr)
+	if err != nil {
+		report(err.Error())
+		return err
+	}
+	defer f.stop()
+	v := exec.Command(viewer, append(slices.Clone(desktopViewerArgs), hostSock)...)
+	v.Stdout, v.Stderr = os.Stderr, os.Stderr
+	if err := v.Start(); err != nil {
+		report("vncviewer: " + err.Error())
+		return err
+	}
+	report(desktopReady)
+	err = v.Wait()
+	if ctx.Err() == nil && err != nil {
+		return fmt.Errorf("vncviewer: %w", err)
+	}
+	// All went well: its log (spawnDesktopView's) is not needed.
+	os.Remove(strings.TrimSuffix(hostSock, ".sock") + ".log")
+	return nil
+}
+
+// unattendedDesktopOut is the line unattended desktop prints once the
+// forward is up. Fields are only ever added, never renamed or removed.
+type unattendedDesktopOut struct {
+	Machine string `json:"machine"`          // the project's machine name
+	Running bool   `json:"running"`          // the desktop runs in the machine
+	Socket  string `json:"socket,omitempty"` // the host's VNC socket, while this command runs
+	Display string `json:"display"`          // the X display in the machine, for DISPLAY
+}
+
+// unattendedDesktop is unattended desktop [-m NAME|DIR] [--stop]: starts
+// the desktop in the running machine and holds a forward to it until
+// SIGTERM or SIGINT, printing one JSON line once it is up; --stop ends
+// the desktop. Never opens a viewer, never asks.
+func unattendedDesktop(ctx context.Context, args []string) error {
+	fl := newFlags("unattended desktop")
+	stop := fl.Bool("stop", false, "stop the machine's desktop")
+	p, home, err := load(ctx, fl, args)
+	if err != nil {
+		return err
+	}
+	conf, err := runningDesktopMachine(ctx, p, home)
+	if err != nil {
+		return err
+	}
+	alias := runcfg.Alias(p.Name)
+	out := unattendedDesktopOut{Machine: p.Name, Display: ":" + strconv.Itoa(guest.DesktopDisplay)}
+	enc := json.NewEncoder(os.Stdout)
+	if *stop {
+		if err := sshMachine(ctx, conf, alias, guest.DesktopCommand+" stop >&2", nil, io.Discard); err != nil {
+			return fmt.Errorf("stopping the desktop in %s: %w", p.Name, err)
+		}
+		return enc.Encode(out)
+	}
+	machineSock, err := startMachineDesktop(ctx, conf, alias)
+	if err != nil {
+		return err
+	}
+	hostSock, err := hostDesktopSocket(p.Name)
+	if err != nil {
+		return err
+	}
+	f, err := startForward(ctx, conf, alias, hostSock, machineSock, os.Stderr)
+	if err != nil {
+		return err
+	}
+	defer f.stop()
+	out.Running, out.Socket = true, hostSock
+	if err := enc.Encode(out); err != nil {
+		return err
+	}
+	return f.hold(ctx)
+}
+
+// runningDesktopMachine checks that p's machine runs, was made with the
+// feature desktop and has its ssh entry, and returns the entry.
+func runningDesktopMachine(ctx context.Context, p *project.Project, home string) (string, error) {
+	_, _, m, err := statusMachine(ctx, p, nil)
+	if err != nil {
+		return "", err
+	}
+	opt := hereOpt(p)
+	if m == nil || !m.Running() {
+		return "", fmt.Errorf("%s does not run: vmchamp start%s -d", p.Name, opt)
+	}
+	if fs := strings.Split(m.Labels[engine.SettingLabel("features")], ","); !slices.Contains(fs, desktopFeature) {
+		return "", fmt.Errorf("%s has no desktop: vmchamp features add%s %s, then vmchamp start%s -d", p.Name, opt, desktopFeature, opt)
+	}
+	conf := sshConfigPath(home, p.Name)
+	if _, err := os.Stat(conf); err != nil {
+		return "", fmt.Errorf("%s has no ssh entry: vmchamp start%s -d", p.Name, opt)
+	}
+	return conf, nil
 }

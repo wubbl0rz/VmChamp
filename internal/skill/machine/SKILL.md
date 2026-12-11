@@ -1,6 +1,6 @@
 ---
 name: vmchamp-machine
-description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for, missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), telling the user something is done or needs input (vmchamp-notify, agent hooks), opening files in the user's editor (vmchamp-open). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
+description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for, missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), telling the user something is done or needs input (vmchamp-notify, agent hooks), opening files in the user's editor (vmchamp-open), showing GUI programs to the user on the machine's desktop (vmchamp-desktop, DISPLAY=:20). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
 ---
 
 # vmchamp: working inside a vmchamp machine
@@ -100,6 +100,27 @@ Fields of `--json` worth knowing:
 
 All helpers need the host to run the machine with `vmchamp start`; they
 work in every network mode, also closed.
+
+### The desktop (feature desktop)
+
+With the feature desktop (`vmchamp-info` lists it under `features`)
+the machine has a desktop the user can look at: Xvnc with IceWM and an
+xterm in /work, X display `:20`, run as your user.
+
+- `vmchamp-desktop start|stop|status` starts it (nothing if it runs),
+  stops it with every program on it, or says whether it runs (exit 3
+  if not). It runs until stopped or the machine stops.
+- GUI programs you start with `DISPLAY=:20` show up on it
+  (`vmchamp-desktop start; DISPLAY=:20 firefox &`): a browser for a web
+  app, a GUI test, a window the user should check.
+- The user sees it on the host with `vmchamp start --desktop` (or
+  `vmchamp start -d --desktop` for the window only). Tell them so, e.g.
+  `vmchamp-notify 'on the desktop now: vmchamp start -d --desktop'`.
+- Without the feature there is no `vmchamp-desktop`: ask the user to
+  run `vmchamp features add desktop` on the host (the next start
+  replaces the machine). Not on AlmaLinux 10.
+- It listens only on a Unix socket, never on TCP; do not start a VNC
+  server or X server of your own on a TCP port.
 
 ## Network modes
 
@@ -220,7 +241,7 @@ In both, tell the user what you need; do not work around it.
 
 ## Software
 
-- Features (docker, podman, build, mise, chrome, nix, vmchamp, the user's
+- Features (docker, podman, build, mise, chrome, nix, desktop, vmchamp, the user's
   own) are installed only when the machine is made, from the project's
   settings. You cannot install a feature in the machine. To get one,
   ask the user to run `vmchamp features add NAME` on the host; the next

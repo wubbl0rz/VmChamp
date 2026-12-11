@@ -39,9 +39,8 @@ var guestCmds = map[string]struct {
 	"install": {-1, false, runGuestInstall},
 	// vmchamp start, after Setup: Docker's and Podman's pools.
 	"netpools": {-1, false, func(a []string) error { return guest.NetPoolsApply(os.Stdout, a) }},
-	// The desktop's (plan.DesktopSession), as its user: IceWM's
-	// configuration, into DIR, with the wallpaper WALLPAPER (may be "").
-	"icewm": {2, false, func(a []string) error { return guest.IceWM(a[0], a[1]) }},
+	// vmchamp-desktop (feature desktop), as the machine's user.
+	"desktop": {-1, false, runGuestDesktop},
 }
 
 func checkVM(cmd string) error {
@@ -66,7 +65,7 @@ func runGuest(_ context.Context, args []string) error {
 	fl := newFlags("internal guest")
 	parseFlags(fl, args)
 	if fl.NArg() < 1 {
-		commandError(fl.Name(), "want a tool: hostname, settime, info, install, netpools, icewm")
+		commandError(fl.Name(), "want a tool: hostname, settime, info, install, netpools, desktop")
 	}
 	c, ok := guestCmds[fl.Arg(0)]
 	if !ok {
@@ -152,6 +151,28 @@ func runGuestInstall(args []string) error {
 		os.Exit(2)
 	default:
 		fmt.Fprintln(os.Stderr, "vmchamp internal guest install: "+err.Error())
+	}
+	os.Exit(1)
+	return nil
+}
+
+// runGuestDesktop is vmchamp-desktop: exits 2 on wrong usage, 3 from
+// status when the desktop does not run, 1 on an error.
+func runGuestDesktop(args []string) error {
+	err := guest.Desktop(os.Stdout, args)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, guest.ErrHelp):
+		fmt.Print(guest.DesktopUsage)
+		return nil
+	case errors.Is(err, guest.ErrUsage):
+		fmt.Fprint(os.Stderr, guest.DesktopUsage)
+		os.Exit(2)
+	case errors.Is(err, guest.ErrDesktopStopped):
+		os.Exit(3)
+	default:
+		fmt.Fprintln(os.Stderr, "error: "+err.Error())
 	}
 	os.Exit(1)
 	return nil

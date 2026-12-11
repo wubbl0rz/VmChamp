@@ -66,6 +66,8 @@ func startFlags(name string) *flag.FlagSet {
 	fl.BoolVar(&startYes, "yes", false, "do not ask")
 	fl.BoolVar(&startYes, "y", false, "")
 	fl.BoolVar(&startNo, "no", false, "answer no to each question: keep the machine as it is")
+	fl.BoolVar(&startDesktop, "desktop", false, "open the machine's desktop in a viewer too (feature desktop)")
+	fl.BoolVar(&startNoViewer, "no-viewer", false, "with --desktop: no viewer, only forward the desktop until Ctrl+C")
 	if name == "scratch" {
 		m := fl.String("machine", "", "the scratch machine, else a new one")
 		fl.StringVar(m, "m", "", "")
@@ -82,7 +84,9 @@ var sessionExec = execSSH
 // start never skips the session on its own. opt names the machine for the
 // fix (hereOpt, machineOpt).
 func needSession(cmd, opt string) error {
-	if detach || canAsk() {
+	checkDesktopFlags(cmd)
+	// --no-viewer holds the forward instead of a session.
+	if detach || startNoViewer || canAsk() {
 		return nil
 	}
 	return fmt.Errorf("no terminal for the ssh session: %s", ui.Cyan("vmchamp "+cmd+opt+" --detach"))
@@ -146,8 +150,29 @@ func lockMachine(ctx context.Context, t *ui.Task, p *project.Project) (unlock fu
 // startProject builds and starts p's machine as needed and connects to it
 // (unless --detach). replace: an outdated machine is replaced without asking.
 func startProject(ctx context.Context, p *project.Project, home string, replace bool) error {
+	if err := startMachine(ctx, p, home, replace); err != nil {
+		return err
+	}
+	// --desktop --no-viewer: the forward, held once the machine's lock
+	// and the engine are let go.
+	if desktopHold != nil {
+		return desktopHold()
+	}
+	return nil
+}
+
+// startMachine is startProject until the machine is ready and, without
+// --detach, ssh replaces vmchamp.
+func startMachine(ctx context.Context, p *project.Project, home string, replace bool) error {
 	s, err := startSettings(ctx, p)
 	if err != nil {
+		return err
+	}
+	opt := hereOpt(p)
+	if p.Dir == "" {
+		opt = machineOpt(p.Name)
+	}
+	if err := checkDesktop(p, s, opt); err != nil {
 		return err
 	}
 	started := time.Now()
@@ -681,6 +706,12 @@ func (st *starter) connect() error {
 		fmt.Println(st.rp.result(p.Name))
 	}
 	fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+runcfg.Alias(p.Name)))
+	if startDesktop {
+		// With --no-viewer it sets desktopHold, and there is no session.
+		if err := desktopOpen(ctx, conf, p); err != nil || startNoViewer {
+			return err
+		}
+	}
 	if detach {
 		return nil
 	}
