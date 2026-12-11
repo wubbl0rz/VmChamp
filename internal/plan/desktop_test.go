@@ -30,7 +30,7 @@ func TestDesktopSessionIceWM(t *testing.T) {
 	if strings.Contains(desktopResources, "'") {
 		t.Error("resources have a single quote")
 	}
-	for _, want := range []string{"ICEWM_PRIVCFG=", "internal guest icewm", "icewm-session", "Connections: Accepted"} {
+	for _, want := range []string{"ICEWM_PRIVCFG=", "internal guest icewm", "icewm-session", "grep -ci \"Connections: accepted\""} {
 		if !strings.Contains(DesktopSession, want) {
 			t.Errorf("session: no %q", want)
 		}

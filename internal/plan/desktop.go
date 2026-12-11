@@ -122,11 +122,12 @@ setsid sh -c '
   export ICEWM_PRIVCFG="${pidf%/*}/icewm"
   ` + GuestBin + ` internal guest icewm "$ICEWM_PRIVCFG" "$wall"
   (while kill -0 $x 2>/dev/null; do icewm-session; sleep 1; done) &
-  # A terminal in /work whenever a viewer connects (Xvnc logs each) and
+  # A terminal in /work whenever a viewer connects (Xvnc logs each; older
+  # ones in lower case) and
   # none is open: at the first connect, and after the last one closed.
   n=0
   while kill -0 $x 2>/dev/null; do
-    m=$(grep -c "Connections: Accepted" "$log")
+    m=$(grep -ci "Connections: accepted" "$log")
     if [ "$m" != "$n" ]; then
       n=$m
       grep -qx xterm /proc/[0-9]*/comm 2>/dev/null ||
