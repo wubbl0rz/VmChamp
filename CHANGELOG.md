@@ -73,7 +73,8 @@ section after the version it tags).
   never remove a rule; when one becomes unused they say so in a hint
   line, `vmchamp self status` counts unused ones (`usb access`) and
   `vmchamp self repair` removes them after its own question.
-  `vmchamp status` says per device whether the machine has it.
+  `vmchamp status` says per device whether the machine has it (no
+  desktop notice: a device the machine cannot take yet shows there).
 - **Built-in feature `nix`**: Nix and devbox for the machine's user, on
   vm and container, without a root daemon. The store lives in the
   machine's home (`~/.nix`, mounted on `/nix`), so what you install with

@@ -125,10 +125,10 @@ func runBridge(ctx context.Context, args []string) error {
 		go watchNetd(ctx, b, p, netdWatch, say)
 	}
 	if m != nil {
-		// The setting devices, live; a Desktop of its own, as git's.
+		// The setting devices, live; no notices (the log and status say it).
 		dctx, cancel := context.WithCancel(ctx)
 		ddone := make(chan struct{})
-		go func() { defer close(ddone); watchDevices(dctx, b, p, bridge.NewDesktop().Notice, say) }()
+		go func() { defer close(ddone); watchDevices(dctx, b, p, say) }()
 		defer func() { cancel(); <-ddone }()
 	}
 	if gitMounts(p, m) {
