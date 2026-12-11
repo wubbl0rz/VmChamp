@@ -122,44 +122,27 @@ func scroll(c, top, n, rows int) int {
 	return max(0, min(top, n-rows))
 }
 
-// window is the first of n rows to show in rows lines, the cursor c
-// among them, and how many show: one less while rows are left below,
-// as the last line then says how many ("… 3 more"), never over the
-// cursor's row.
-func window(c, top, n, rows int) (first, shown int) {
-	first = scroll(c, top, n, rows)
-	if n-first <= rows || rows < 2 {
-		return first, min(rows, n-first)
-	}
-	first = scroll(c, first, n, rows-1)
-	return first, min(rows-1, n-first)
-}
-
 // groupsLines are the groups pane in at most rows lines.
-func (m *Model) groupsLines(w, rows int) []string {
+func (m *Model) groupsLines(w, rows int) ([]string, scrolled) {
 	if g, ok := m.openGroup(); ok {
 		return m.entriesLines(g, w, rows)
 	}
 	all := m.rows()
 	vis := m.shownRows(all)
 	if len(vis) == 0 {
-		return []string{dim.Render("  no groups match")}
+		return []string{dim.Render("  no groups match")}, scrolled{}
 	}
 	c := min(m.gview.cur, len(vis)-1)
-	var shown int
-	m.gview.top, shown = window(c, m.gview.top, len(vis), rows)
+	m.gview.top = scroll(c, m.gview.top, len(vis), rows)
 	var out []string
-	for k := m.gview.top; k < m.gview.top+shown; k++ {
+	for k := m.gview.top; k < len(vis) && k < m.gview.top+rows; k++ {
 		out = append(out, m.groupLine(all[vis[k]], w, k == c))
 	}
-	if more := len(vis) - (m.gview.top + shown); more > 0 {
-		out = append(out, dim.Render(fmt.Sprintf("  … %d more", more)))
-	}
-	return out
+	return out, scrolled{n: len(vis), top: m.gview.top, shown: len(out)}
 }
 
 // entriesLines are g's entries, the one edited in place.
-func (m *Model) entriesLines(g GroupRow, w, rows int) []string {
+func (m *Model) entriesLines(g GroupRow, w, rows int) ([]string, scrolled) {
 	es := entries(g)
 	n := len(es)
 	if m.gview.editing && m.gview.adding {
@@ -170,12 +153,13 @@ func (m *Model) entriesLines(g GroupRow, w, rows int) []string {
 		if eg := g.group(); eg.Dynamic {
 			what = "  " + eg.Note + ": netd fills it in when it decides"
 		}
-		return []string{dim.Render(what)}
+		return []string{dim.Render(what)}, scrolled{}
 	}
 	c := min(m.gview.ecur, n-1)
 	m.gview.etop = scroll(c, m.gview.etop, n, rows)
 	var out []string
-	for k := m.gview.etop; k < n && k < m.gview.etop+rows; k++ {
+	shown := 0
+	for k := m.gview.etop; k < n && len(out) < rows; k++ {
 		switch {
 		case m.gview.editing && k == m.gview.editAt:
 			out = append(out, m.editLinesWith(w, 3, []int{7}, m.entrySuggestions)...)
@@ -184,8 +168,11 @@ func (m *Model) entriesLines(g GroupRow, w, rows int) []string {
 		default:
 			out = append(out, m.entryLine(g, k, w, k == c && !m.gview.editing))
 		}
+		if len(out) <= rows {
+			shown++
+		}
 	}
-	return out
+	return out, scrolled{n: n, top: m.gview.etop, shown: max(1, shown)}
 }
 
 // groupsPaneHint is the hint bar on the groups pane.
@@ -264,46 +251,45 @@ func (m Model) questionLine(w int) string {
 	return ""
 }
 
-func (m Model) groupsHelp(w int) string {
+// groupsKeys are the keys of the groups view now, the most important
+// first: @ back to the rules (not in the global editor: it has none).
+func (m Model) groupsKeys() []string {
 	k := keyHelp
 	switch {
 	case m.gview.naming:
-		return " " + strings.Join([]string{k("Enter", "take"), k("Esc", "cancel")}, "  ")
+		return []string{k("Enter", "take"), k("Esc", "cancel")}
 	case m.gview.editing:
-		return " " + strings.Join([]string{k("Tab", "complete"), k("Enter", "take"), k("Esc", "cancel")}, "  ")
+		return []string{k("Tab", "complete"), k("↑↓", "pick"), k("Enter", "take"), k("Esc", "cancel"), k("PgUp/PgDn", "page")}
 	case m.typing:
-		return " " + strings.Join([]string{k("Enter", "done"), k("Esc", "clear")}, "  ")
+		return []string{k("Enter", "done"), k("Esc", "clear")}
 	}
-	back := "rules"
+	var out []string
+	rules := []string{k("@", "rules")}
 	if m.cfg.Global {
-		back = "quit"
+		rules = nil
 	}
-	var line, more []string
 	if g, ok := m.openGroup(); ok {
 		if g.own() {
-			line = []string{k("e", "edit"), k("a", "add"), k("d", "delete"), k("S", "save"), k("Esc", "back"), k("?", "keys")}
+			out = []string{k("e", "edit"), k("a", "add"), k("d", "delete"), k("c", "copy"), k("Ctrl+S", "save")}
 		} else {
-			line = []string{k("c", "copy"), k("Esc", "back"), k("?", "keys")}
+			out = []string{k("c", "copy")}
 		}
-		more = []string{k("↑↓", "move"), k("Home/End", "top/bottom"), k("c", "copy"), k("q", "quit")}
-	} else {
-		line = []string{k("e", "edit"), k("a", "new"), k("d", "delete"), k("c", "copy"), k("S", "save"), k("/", "find"), k("?", "keys")}
-		more = []string{k("Enter", "entries"), k("↑↓", "move"), k("Home/End", "top/bottom"), k("Esc", back), k("q", "quit")}
-		if !m.cfg.Global {
-			more = append(more, k("@", "rules"))
-		}
+		return slices.Concat(out, []string{k("Esc", "back")}, rules, []string{k("q", "quit"), k("↑↓", "select"), k("PgUp/PgDn", "page"), k("Home/End", "top/end")})
 	}
-	out := " " + strings.Join(line, "  ")
-	if m.full {
-		out += "\n" + keyRows(more, w)
+	back := k("Esc", "rules")
+	if m.cfg.Global {
+		back = k("Esc", "quit")
 	}
-	return out
+	out = []string{k("Enter", "entries"), k("e", "edit"), k("a", "new"), k("d", "delete"), k("c", "copy"), k("Ctrl+S", "save")}
+	out = append(out, rules...)
+	return append(out, back, k("q", "quit"), k("↑↓", "select"), k("PgUp/PgDn", "page"), k("Home/End", "top/end"))
 }
 
-// groupsTitle is the title of the groups box.
+// groupsTitle is the title of the groups box: the view's name, and the
+// group whose entries show.
 func (m Model) groupsTitle() string {
 	if g, ok := m.openGroup(); ok {
-		return g.Name + " · " + g.Origin
+		return "groups › " + g.Name + " · " + g.Origin
 	}
 	return "groups"
 }

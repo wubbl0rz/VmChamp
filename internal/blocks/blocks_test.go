@@ -266,3 +266,16 @@ func TestIgnore(t *testing.T) {
 		t.Errorf("%+v", s.Targets)
 	}
 }
+
+// The targets of a group come together, after the first of them; the
+// rest keep their order.
+func TestTogether(t *testing.T) {
+	ts := []Target{{Target: "a", Group: "@g"}, {Target: "b"}, {Target: "c", Group: "@h"}, {Target: "d", Group: "@g"}, {Target: "e", Group: "@h"}, {Target: "f"}}
+	var got []string
+	for _, x := range Together(ts) {
+		got = append(got, x.Target)
+	}
+	if want := []string{"a", "d", "b", "c", "e", "f"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}

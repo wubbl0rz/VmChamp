@@ -21,6 +21,14 @@ func TestLogo(t *testing.T) {
 			t.Errorf("truecolor banner lacks %q:\n%q", want, tc)
 		}
 	}
+	// The name beside the cup's lower three lines: the rim alone on top,
+	// the foot beside the name's last line.
+	lines := strings.Split(tc, "\n")
+	if len(lines) < 5 || strings.Contains(lines[1], "┬") || !strings.Contains(lines[1], "┌─────┐") ||
+		!strings.Contains(lines[2], "╰╮ 1 ╭╯") || !strings.Contains(lines[2], "┬") ||
+		!strings.Contains(lines[4], "═╧═") || !strings.Contains(lines[4], "┴") {
+		t.Errorf("name not flush with the foot:\n%s", tc)
+	}
 	if strings.Contains(tc, ">_") || strings.Contains(tc, "★") || strings.Contains(tc, "every round") {
 		t.Errorf("old banner: %q", tc)
 	}

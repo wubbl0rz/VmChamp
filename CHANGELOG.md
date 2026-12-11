@@ -171,6 +171,20 @@ section after the version it tags).
 
 ### Changed
 
+- **Filter view keys**: every key now shows under the lists, always (two
+  lines at 80 columns); `?` is gone. Save is **Ctrl+S** (`S` no longer
+  saves, also not in the save question). `@` switches between the rules
+  and the groups from anywhere, also from a group's entries; the key line
+  says where it goes. Page Up and Page Down move a page in every list and
+  in the suggestions. Lists that scroll show a scrollbar on their right
+  border instead of a "… N more" line; the group suggestions while
+  editing a rule have one too.
+- **Allow a group from what was blocked**: in the filter view, a blocked
+  name that is in a group (e.g. files.pythonhosted.org in `@pypi`) shows
+  the group as a tag, the names of one group together, and Enter asks:
+  allow the group (picked) or only that name. `vmchamp filter blocked`
+  shows the group in a column of its own (`group`), the names of one
+  group together, instead of "(in @group)" after the name.
 - `vmchamp filter blocked --clear` empties the record without a question
   (it is only a record); its `--yes` is gone.
 
@@ -380,6 +394,10 @@ section after the version it tags).
 
 ### Fixed
 
+- The help banner's name stands beside the cup's lower three lines, flush
+  with its foot (it was flush with the rim, the foot alone below).
+- With `NO_COLOR` the filter view shows the cursor row again (reverse
+  video, bold and faint stay; only colours go, as NO_COLOR asks).
 - The groups editor (`vmchamp filter groups`) no longer crashes when
   `d` deletes the last entry of a group twice in a row.
 
@@ -398,10 +416,10 @@ section after the version it tags).
   forked" like a no to its own question; an ssh failure says so instead
   of telling you to install vmchamp there.
 
-- **The filter view keeps the cursor in sight**: the "… N more" line at
-  the bottom of a long list (rules, blocked, groups) no longer covers
-  the row at the cursor; `?` lists all keys on a narrow terminal (q quit
-  and L layout were cut off at 80 columns); a row too long for its box
+- **The filter view keeps the cursor in sight**: in a long list (rules,
+  blocked, groups) the row at the cursor no longer hides at the bottom;
+  the keys wrap on a narrow terminal (q quit and L layout were cut off
+  at 80 columns); a row too long for its box
   ends in "…"; a window too small for the boxes says so instead of
   breaking them.
 - `vmchamp status` lists the USB devices one per line, the state after

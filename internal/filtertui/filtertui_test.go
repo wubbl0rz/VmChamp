@@ -73,10 +73,10 @@ func newModel(t *testing.T, env *fakeEnv, focus Pane) Model {
 }
 
 // keyMsg is the key message of k: a name (tab, enter, esc, up, down,
-// shift+up, shift+down, home, end, ctrl+c) or text typed.
+// shift+up, shift+down, home, end, ctrl+c, ctrl+s, pgup, pgdown) or text typed.
 func keyMsg(k string) tea.KeyMsg {
 	named := map[string]tea.KeyType{"tab": tea.KeyTab, "enter": tea.KeyEnter, "esc": tea.KeyEsc, "up": tea.KeyUp, "down": tea.KeyDown,
-		"shift+up": tea.KeyShiftUp, "shift+down": tea.KeyShiftDown, "home": tea.KeyHome, "end": tea.KeyEnd, "ctrl+c": tea.KeyCtrlC, "backspace": tea.KeyBackspace}
+		"shift+up": tea.KeyShiftUp, "shift+down": tea.KeyShiftDown, "home": tea.KeyHome, "end": tea.KeyEnd, "ctrl+c": tea.KeyCtrlC, "ctrl+s": tea.KeyCtrlS, "pgup": tea.KeyPgUp, "pgdown": tea.KeyPgDown, "backspace": tea.KeyBackspace}
 	if t, ok := named[k]; ok {
 		return tea.KeyMsg{Type: t}
 	}
@@ -165,7 +165,7 @@ allow name/https @npm:@https  # later
 	}
 }
 
-// Nothing is written before Shift+S; the header counts; S writes as
+// Nothing is written before Ctrl+S; the header counts; Ctrl+S writes as
 // build does, comments kept.
 func TestStagingAndSave(t *testing.T) {
 	env := &fakeEnv{file: []byte(sample)}
@@ -178,7 +178,7 @@ func TestStagingAndSave(t *testing.T) {
 	if !m.items[1].Off || !strings.Contains(ansiStrip(m.header()), "+1 −1") {
 		t.Fatalf("toggle: %q %q", texts(m), ansiStrip(m.header()))
 	}
-	m, _ = press(m, "S")
+	m, _ = press(m, "ctrl+s")
 	if env.writes != 1 || m.Dirty() || m.flash != "saved" {
 		t.Fatalf("save: writes %d dirty %v flash %q", env.writes, m.Dirty(), m.flash)
 	}
@@ -186,7 +186,7 @@ func TestStagingAndSave(t *testing.T) {
 		t.Errorf("file:\n%s", env.file)
 	}
 	// Nothing changed: no write.
-	m, _ = press(m, "S")
+	m, _ = press(m, "ctrl+s")
 	if env.writes != 1 || m.flash != "nothing changed" {
 		t.Errorf("again: %d %q", env.writes, m.flash)
 	}
@@ -358,18 +358,18 @@ func TestSaveConflict(t *testing.T) {
 	m := newModel(t, env, RulesPane)
 	m, _ = press(m, "d")
 	env.file = append(env.file, "allow name/https other.org:@https\n"...)
-	m, _ = press(m, "S")
+	m, _ = press(m, "ctrl+s")
 	if !m.conflict || env.writes != 0 || !strings.Contains(ansiStrip(m.View()), "changed on disk") {
 		t.Fatalf("no question")
 	}
 	m, _ = press(m, "esc")
-	m, _ = press(m, "S", "r")
+	m, _ = press(m, "ctrl+s", "r")
 	if m.Dirty() || m.items[len(m.items)-1].Text != "allow name/https other.org:@https" || env.writes != 0 {
 		t.Fatalf("reload: %q", texts(m))
 	}
 	m, _ = press(m, "d")
 	env.file = []byte("# changed\n" + sample)
-	m, _ = press(m, "S", "y")
+	m, _ = press(m, "ctrl+s", "y")
 	if env.writes != 1 || strings.Contains(string(env.file), "# changed") || strings.Contains(string(env.file), "github.com") {
 		t.Errorf("overwrite:\n%s", env.file)
 	}
@@ -456,14 +456,152 @@ func TestLayout(t *testing.T) {
 func TestQuietTexts(t *testing.T) {
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	v := ansiStrip(m.View())
-	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d delete  S save  / find  ? keys", "/ find"} {
+	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d delete  t on/off  Shift+↑↓ move  Ctrl+S save  @ groups", "/ find"} {
 		if !strings.Contains(v, s) {
 			t.Errorf("no %q in\n%s", s, v)
 		}
 	}
 	m, _ = press(m, "tab")
-	if v := ansiStrip(m.View()); !strings.Contains(v, " Enter allow  S save") || !strings.Contains(v, "nothing blocked yet") {
+	if v := ansiStrip(m.View()); !strings.Contains(v, " Enter allow  Ctrl+S save  @ groups") || !strings.Contains(v, "nothing blocked yet") {
 		t.Errorf("blocked pane:\n%s", v)
+	}
+}
+
+// keyLines are the key lines of m's view at w×h: the lines between the
+// hint and the flash.
+func keyLines(t *testing.T, m Model, w, h int) []string {
+	t.Helper()
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	l := strings.Split(ansiStrip(mm.(Model).View()), "\n")
+	if len(l) != h {
+		t.Fatalf("%d lines, not %d:\n%s", len(l), h, strings.Join(l, "\n"))
+	}
+	return l[h-3 : h-1]
+}
+
+// Every key shows, always, on two lines at 80 columns, the most
+// important first; no ? toggle, no S.
+func TestKeyLines(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample), global: []byte("group @db\n  include 5432\n")}
+	m := newModel(t, env, RulesPane)
+	gm, _ := press(m, "@")
+	em, _ := press(cursorOn(t, gm, egress.OriginGlobal, "@db"), "enter")
+	gl, err := New(Config{Name: "p", Mode: "filtered", Fixed: srcs, Global: true, Now: func() time.Time { return now }}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bm, _ := press(m, "tab")
+	cases := []struct {
+		what  string
+		m     Model
+		first string
+		want  []string
+		not   []string
+	}{
+		{"rules", m, "e edit", []string{"a add", "d delete", "t on/off", "Shift+↑↓ move", "Ctrl+S save", "@ groups", "Tab blocked", "L layout", "q quit", "↑↓ select", "PgUp/PgDn page", "Home/End top/end"}, []string{"m network"}},
+		{"blocked", bm, "Enter allow", []string{"Ctrl+S save", "@ groups", "Tab rules", "q quit"}, []string{"e edit"}},
+		{"groups", gm, "Enter entries", []string{"e edit", "a new", "d delete", "c copy", "Ctrl+S save", "@ rules", "Esc rules", "q quit", "PgUp/PgDn page", "Home/End top/end"}, nil},
+		{"entries", em, "e edit", []string{"a add", "d delete", "c copy", "Ctrl+S save", "Esc back", "@ rules", "q quit", "PgUp/PgDn page"}, nil},
+		{"global", gl, "Enter entries", []string{"Ctrl+S save", "Esc quit", "q quit"}, []string{"@ rules", "@ groups"}},
+	}
+	for _, c := range cases {
+		kl := keyLines(t, c.m, 80, 24)
+		all := strings.Join(kl, "\n")
+		if !strings.HasPrefix(kl[0], " "+c.first+"  ") {
+			t.Errorf("%s: first key not %q:\n%s", c.what, c.first, all)
+		}
+		for _, l := range kl {
+			if len([]rune(l)) > 80 {
+				t.Errorf("%s: line of %d: %q", c.what, len([]rune(l)), l)
+			}
+		}
+		for _, s := range c.want {
+			if !strings.Contains(all, s) {
+				t.Errorf("%s: no %q in\n%s", c.what, s, all)
+			}
+		}
+		for _, s := range append(c.not, "? keys", "S save\n", " S save", "/ find") {
+			if strings.Contains(all, s) {
+				t.Errorf("%s: %q in\n%s", c.what, s, all)
+			}
+		}
+		// Wide: still all of them (on one line or two).
+		if wide := strings.Join(keyLines(t, c.m, 160, 40), "\n"); !strings.Contains(wide, c.want[len(c.want)-1]) {
+			t.Errorf("%s wide:\n%s", c.what, wide)
+		}
+	}
+	// ? toggles nothing any more.
+	if q, _ := press(m, "?"); strings.Join(keyLines(t, q, 80, 24), "\n") != strings.Join(keyLines(t, m, 80, 24), "\n") {
+		t.Error("? changed the key lines")
+	}
+}
+
+// Ctrl+S saves, in the rules and in the groups; S does nothing.
+func TestCtrlSSaves(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample)}
+	m := newModel(t, env, RulesPane)
+	m, _ = press(m, "d", "S")
+	if env.writes != 0 || !m.Dirty() {
+		t.Fatalf("S wrote: %d", env.writes)
+	}
+	m, _ = press(m, "ctrl+s")
+	if env.writes != 1 || m.Dirty() {
+		t.Fatalf("Ctrl+S: writes %d dirty %v", env.writes, m.Dirty())
+	}
+	// In the quit question: S is no answer, Ctrl+S saves and quits.
+	m, _ = press(m, "d", "q", "S")
+	if !m.confirm || env.writes != 1 {
+		t.Fatalf("S answered the question: confirm %v writes %d", m.confirm, env.writes)
+	}
+	if _, quit := press(m, "ctrl+s"); !quit || env.writes != 2 {
+		t.Fatalf("Ctrl+S in the question: quit %v writes %d", quit, env.writes)
+	}
+}
+
+// @ goes from the main view to the groups and back, also from a
+// group's entries; on a rule with a group, to that group.
+func TestAtToggles(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample)}
+	m := newModel(t, env, RulesPane)
+	m, _ = press(m, "end", "@") // allow bogus: no group
+	if !m.gview.on || !strings.Contains(ansiStrip(m.View()), "╭─ groups ─") {
+		t.Fatalf("@ did not show the groups")
+	}
+	m, _ = press(m, "down", "down")
+	at := m.gview.cur
+	m, _ = press(m, "@")
+	if m.gview.on || !strings.Contains(ansiStrip(m.View()), "╭─ rules ─") {
+		t.Fatal("@ did not go back to the rules")
+	}
+	// Back where it was.
+	if m, _ = press(m, "@"); m.gview.cur != at {
+		t.Errorf("cursor %d, was %d", m.gview.cur, at)
+	}
+	// From a group's entries straight to the rules.
+	m, _ = press(m, "enter")
+	if _, ok := m.openGroup(); !ok {
+		t.Fatal("no group open")
+	}
+	if !strings.Contains(ansiStrip(m.View()), "╭─ groups › ") {
+		t.Errorf("the entries' title names no view:\n%s", ansiStrip(m.View()))
+	}
+	m, _ = press(m, "@")
+	if m.gview.on {
+		t.Fatal("@ in the entries did not go to the rules")
+	}
+	// The blocked pane too.
+	m, _ = press(m, "tab", "@")
+	if !m.gview.on {
+		t.Fatal("@ from blocked")
+	}
+	m, _ = press(m, "@")
+	if m.gview.on || m.focus != BlockedPane {
+		t.Fatalf("back: on %v focus %v", m.gview.on, m.focus)
+	}
+	// On rule 2 (@pypi): its group.
+	m, _ = press(m, "tab", "home", "down", "@")
+	if g, _ := m.curGroup(); !m.gview.on || g.Name != "@pypi" {
+		t.Fatalf("on %v group %q", m.gview.on, g.Name)
 	}
 }
 
@@ -477,11 +615,11 @@ func TestNoFile(t *testing.T) {
 	if len(m.items) != 1 || !m.items[0].Off {
 		t.Fatalf("%q", texts(m))
 	}
-	m, _ = press(m, "S")
+	m, _ = press(m, "ctrl+s")
 	if env.writes != 0 {
 		t.Error("wrote the template unchanged")
 	}
-	m, _ = press(m, "t", "S")
+	m, _ = press(m, "t", "ctrl+s")
 	if string(env.file) != "# t\nallow name/https @pypi:@https  # pip\n" {
 		t.Errorf("%q", env.file)
 	}
@@ -502,7 +640,7 @@ func (c keysCounted) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return keysCounted{m, c.n}, cmd
 }
 
-// The program on a pipe: keys in, the file written on S, quit on q. Each
+// The program on a pipe: keys in, the file written on Ctrl+S (0x13), quit on q. Each
 // write waits until the keys before it are handled: two in one read
 // would be one key.
 func TestProgram(t *testing.T) {
@@ -512,7 +650,7 @@ func TestProgram(t *testing.T) {
 	handled := make(chan int, 100)
 	go func() {
 		sent, got := 0, 0
-		for _, k := range []string{"a", "allow name/https new.org:@https", "\r", "S", "q"} {
+		for _, k := range []string{"a", "allow name/https new.org:@https", "\r", "\x13", "q"} {
 			for got < sent {
 				got += <-handled
 			}
@@ -537,9 +675,9 @@ func TestProgram(t *testing.T) {
 	}
 }
 
-// ? on 80 columns: the whole list of keys, on two lines, not cut after
+// On 80 columns the whole list of keys, on two lines, not cut after
 // Home/End (q quit and L layout were gone); the groups' too.
-func TestFullKeysWrap(t *testing.T) {
+func TestKeysWrap(t *testing.T) {
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m = mm.(Model)
@@ -547,8 +685,8 @@ func TestFullKeysWrap(t *testing.T) {
 		keys []string
 		want []string
 	}{
-		{[]string{"?"}, []string{"q quit", "Home/End top/bottom", "L layout"}},
-		{[]string{"@"}, []string{"q quit", "Home/End top/bottom", "@ rules"}},
+		{nil, []string{"q quit", "Home/End top/end", "L layout"}},
+		{[]string{"@"}, []string{"q quit", "Home/End top/end", "@ rules"}},
 	} {
 		keys := c.keys
 		m, _ = press(m, keys...)
@@ -598,13 +736,17 @@ func TestRowCutMarked(t *testing.T) {
 }
 
 // A window too small for the boxes says so (they broke, the header
-// scrolled away); a question still shows.
+// scrolled away); a question still shows. All keys always show: two
+// lines of them at 80 columns, more at 40.
 func TestTooSmall(t *testing.T) {
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
-	for _, s := range [][2]int{{30, 24}, {80, 8}} {
-		mm, _ := m.Update(tea.WindowSizeMsg{Width: s[0], Height: s[1]})
+	for _, s := range []struct {
+		w, h int
+		want string
+	}{{30, 24, "too small · at least 40×"}, {80, 8, "too small · at least 40×11 · q quits"}, {80, 10, "too small · at least 40×11 · q quits"}} {
+		mm, _ := m.Update(tea.WindowSizeMsg{Width: s.w, Height: s.h})
 		v := ansiStrip(mm.(Model).View())
-		if !strings.HasPrefix(v, "too small · at least 40×10") || strings.Contains(v, "\n") {
+		if !strings.HasPrefix(v, s.want) || strings.Contains(v, "\n") {
 			t.Errorf("%v:\n%s", s, v)
 		}
 	}
@@ -613,35 +755,32 @@ func TestTooSmall(t *testing.T) {
 	if v := ansiStrip(mm.(Model).View()); !strings.Contains(v, "Save the changes?") {
 		t.Errorf("no question:\n%s", v)
 	}
-	mm, _ = newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane).Update(tea.WindowSizeMsg{Width: 80, Height: 10})
+	mm, _ = newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane).Update(tea.WindowSizeMsg{Width: 80, Height: 11})
 	if v := ansiStrip(mm.(Model).View()); strings.Contains(v, "too small") {
-		t.Errorf("80×10 is enough:\n%s", v)
+		t.Errorf("80×11 is enough:\n%s", v)
 	}
 }
 
-// The "… N more" line took the last row's place, the cursor's too: going
-// down a long list, the row at the cursor was not shown.
-func TestMoreLineKeepsCursor(t *testing.T) {
-	for _, c := range []struct{ c, top, n, rows, first, shown int }{
-		{0, 0, 3, 5, 0, 3},  // all fit
-		{4, 0, 5, 5, 0, 5},  // just fit: no line for more
-		{3, 0, 10, 5, 0, 4}, // the 4th row, then "… 6 more"
-		{4, 0, 10, 5, 1, 4}, // a row further: scrolled one
-		{9, 0, 10, 5, 5, 5}, // at the end: nothing below
+// Going down a long list, the row at the cursor shows (a "… N more"
+// line once took its place; the scrollbar took that line's).
+func TestScrollKeepsCursor(t *testing.T) {
+	for _, c := range []struct{ c, top, n, rows, first int }{
+		{0, 0, 3, 5, 0},  // all fit
+		{4, 0, 5, 5, 0},  // just fit
+		{4, 0, 10, 5, 0}, // the last row shown
+		{5, 0, 10, 5, 1}, // a row further: scrolled one
+		{9, 0, 10, 5, 5}, // at the end
 	} {
-		first, shown := window(c.c, c.top, c.n, c.rows)
-		if first != c.first || shown != c.shown {
-			t.Errorf("window(%d, %d, %d, %d) = %d, %d; want %d, %d", c.c, c.top, c.n, c.rows, first, shown, c.first, c.shown)
-		}
-		if c.c < first || c.c >= first+shown {
-			t.Errorf("window(%d, %d, %d, %d): cursor not shown", c.c, c.top, c.n, c.rows)
+		if first := scroll(c.c, c.top, c.n, c.rows); first != c.first || c.c < first || c.c >= first+c.rows {
+			t.Errorf("scroll(%d, %d, %d, %d) = %d; want %d", c.c, c.top, c.n, c.rows, first, c.first)
 		}
 	}
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	all := m.visible(RulesPane)
 	for i := range all {
 		m.cur[RulesPane] = i
-		out := strings.Join(strings.Fields(strings.Join((&m).list(RulesPane, 100, 3), "\n")), " ")
+		lines, _ := (&m).list(RulesPane, 100, 3)
+		out := strings.Join(strings.Fields(strings.Join(lines, "\n")), " ")
 		if !strings.Contains(out, strings.Join(strings.Fields(m.items[all[i]].Text), " ")) {
 			t.Errorf("cursor on %q, not shown:\n%s", m.items[all[i]].Text, out)
 		}

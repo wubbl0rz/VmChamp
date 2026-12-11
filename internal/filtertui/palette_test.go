@@ -100,7 +100,7 @@ func TestNoOwnPalette(t *testing.T) {
 	colored(t, false, "")
 	m, _ := press(newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane), "down", "down", "down")
 	v := m.View()
-	for _, want := range []string{"\x1b[1m\x1b[33mwarning:\x1b[0m", "\x1b[1m\x1b[36mS\x1b[0m"} {
+	for _, want := range []string{"\x1b[1m\x1b[33mwarning:\x1b[0m", "\x1b[1m\x1b[36mCtrl+S\x1b[0m"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("no %q:\n%q", want, v)
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -102,7 +103,6 @@ type Model struct {
 	top    [2]int
 	search textinput.Model
 	typing bool
-	full   bool
 	w, h   int
 	lay    string // "" auto, else side, stacked or tabs (L)
 
@@ -110,6 +110,8 @@ type Model struct {
 	flashAt  time.Time
 	errText  string // a save that failed
 	warnText string // why a key did nothing, until the next key
+
+	choice choiceState // allow a blocked host's group or only it (Enter)
 
 	editing bool
 	adding  bool
@@ -320,6 +322,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.conflictKey(msg.String())
 		case m.confirm:
 			return m.confirmKey(msg.String())
+		case m.choice.on:
+			return m.choiceKey(msg.String())
 		case m.gview.save:
 			return m.saveAskKey(msg.String())
 		case m.gview.naming:
@@ -360,7 +364,7 @@ func (m Model) conflictKey(k string) (tea.Model, tea.Cmd) {
 
 func (m Model) confirmKey(k string) (tea.Model, tea.Cmd) {
 	switch k {
-	case "y", "s", "S", "enter":
+	case "y", "ctrl+s", "enter":
 		m.confirm = false
 		if m.save(false) {
 			return m.bye()
@@ -422,7 +426,7 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 	switch k {
 	case "q", "ctrl+c":
 		return m.quit()
-	case "S":
+	case "ctrl+s":
 		return m.saveKey()
 	case "@":
 		name := ""
@@ -441,8 +445,6 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 	case "/":
 		m.typing = true
 		return m, m.search.Focus()
-	case "?":
-		m.full = !m.full
 	case "L":
 		order := []string{"", "side", "stacked", "tabs"}
 		m.lay = order[(slices.Index(order, m.lay)+1)%len(order)]
@@ -457,12 +459,16 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		*c = max(0, *c-1)
 	case "down":
 		*c = min(len(vis)-1, *c+1)
+	case "pgup", "pgdown":
+		*c = paged(k, *c, m.page(m.focus), len(vis))
 	case "home":
 		*c = 0
 	case "end":
 		*c = max(0, len(vis)-1)
 	case "e", "enter":
 		switch {
+		case !rules && k == "enter" && at >= 0 && m.shownBlocks()[at].GroupAllow != "":
+			m.choice = choiceState{on: true, t: m.shownBlocks()[at]}
 		case !rules && k == "enter" && at >= 0:
 			m.allow(at)
 		case rules && at >= 0:
@@ -514,11 +520,17 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 // denied it, else last.
 func (m *Model) allow(i int) {
 	t := m.shownBlocks()[i]
-	if m.has(t.Allow, -1) >= 0 {
+	m.allowRule(t, t.Allow)
+}
+
+// allowRule stages rule, to allow block t: above the rule that denied
+// t, else last.
+func (m *Model) allowRule(t blocks.Target, rule string) {
+	if m.has(rule, -1) >= 0 {
 		m.say("already there")
 		return
 	}
-	r, err := m.rs.ParseLine(t.Allow)
+	r, err := m.rs.ParseLine(rule)
 	if err != nil {
 		m.errText = err.Error()
 		return
@@ -553,17 +565,18 @@ func (m *Model) clamp() {
 }
 
 // shownBlocks are the blocks to offer: with a rule that would allow
-// them, not allowed by now, not staged already; newest first.
+// them, not allowed by now, not staged already (nor their group's);
+// newest first, those of a group together.
 func (m Model) shownBlocks() []blocks.Target {
 	var out []blocks.Target
 	for _, t := range m.blks {
-		if t.Allow == "" || t.AllowedNow() || m.has(t.Allow, -1) >= 0 {
+		if t.Allow == "" || t.AllowedNow() || m.has(t.Allow, -1) >= 0 || t.GroupAllow != "" && m.has(t.GroupAllow, -1) >= 0 {
 			continue
 		}
 		out = append(out, t)
 	}
 	slices.SortStableFunc(out, func(a, b blocks.Target) int { return b.Last.Compare(a.Last) })
-	return out
+	return blocks.Together(out)
 }
 
 // visible are the indexes of the rows of p the search keeps.
@@ -604,6 +617,7 @@ func Run(ctx context.Context, m Model, changed <-chan struct{}) error {
 	// Detect the theme (it may query the terminal) before Bubble Tea
 	// starts reading the terminal itself.
 	ui.Light()
+	keepAttributes(os.Getenv)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
 	go func() {
 		for range changed {

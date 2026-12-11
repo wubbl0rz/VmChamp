@@ -51,8 +51,9 @@ work as usual. The rules count only in mode `filtered`; see
 3. Check a target without running anything: `vmchamp filter test https://pypi.org/simple`.
 
 A running machine applies every change at once, for new connections.
-In a terminal, `vmchamp filter` opens the filter view: press `?` for its keys.
-Changes there apply only when you save.
+In a terminal, `vmchamp filter` opens the filter view; its keys show at the
+bottom, `@` switches between the rules and the groups. Changes there apply
+only when you save (`Ctrl+S`).
 
 ### Rule syntax
 
@@ -208,8 +209,10 @@ Examples:
 List what the rules refused, by target (name, `name:port` or
 `address:port`): how often, when last, as what (`dns`, `tcp`, `udp`, `icmp`)
 and the rule that would allow it. For names of one domain it also offers
-`*.domain`; a name in a group shows the group's rule. Targets already allowed
-come last, marked with the rule that allows them.
+`*.domain`; a name in a group shows the group (column `group`, the names of one
+group together) and the group's rule. Targets already allowed come last, marked
+with the rule that allows them. In the filter view, Enter on a name in a group
+asks whether to allow the group or only that name.
 
 - Sorted by count; `--recent` by last seen. `--since 1h` and `--kind dns`
   narrow it; a TEXT matches targets with its letters in order.

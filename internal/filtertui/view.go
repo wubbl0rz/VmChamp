@@ -20,17 +20,31 @@ var (
 	bold = lipgloss.NewStyle().Bold(true)
 	dim  = lipgloss.NewStyle().Faint(true)
 	rev  = lipgloss.NewStyle().Reverse(true)
-	// dialogS is the frame of a question: ANSI yellow.
-	dialogS = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("3")).Padding(0, 2)
 )
+
+// dialogS is the frame of a question: ANSI yellow; no colour without
+// colours (NO_COLOR).
+func dialogS() lipgloss.Style {
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colour("3")).Padding(0, 2)
+}
+
+// colour is c, or no colour at all when vmchamp's output has none
+// (NO_COLOR): the view then keeps reverse, bold and faint (keepAttributes)
+// but must not colour anything itself.
+func colour(c string) lipgloss.TerminalColor {
+	if !ui.Color() {
+		return lipgloss.NoColor{}
+	}
+	return lipgloss.Color(c)
+}
 
 // accentColor is the colour of network mode mode (ui.ModeColor, of the
 // terminal's theme), filtered's for an unknown one.
-func accentColor(mode string) lipgloss.Color {
+func accentColor(mode string) lipgloss.TerminalColor {
 	if ui.ModeColor(mode, false) == "" {
 		mode = "filtered"
 	}
-	return lipgloss.Color(ui.ModeColor(mode, ui.Light()))
+	return colour(ui.ModeColor(mode, ui.Light()))
 }
 
 func accentStyle(mode string) lipgloss.Style {
@@ -101,15 +115,36 @@ func (m Model) ruleLine(i, w int, sel bool) string {
 }
 
 func (m Model) blockLine(i, w int, sel bool) string {
-	t := m.shownBlocks()[i]
+	shown := m.shownBlocks()
+	t := shown[i]
 	_, kind, _ := cols(t.Allow)
-	left := fmt.Sprintf("  %-10s %s", kind, t.Target)
+	// The columns: the target, its group (a tag, if any has one), the
+	// kind; the count and when at the right.
+	tw, gw := 0, 0
+	for _, o := range shown {
+		tw = max(tw, len([]rune(o.Target)))
+		gw = max(gw, len([]rune(o.Group)))
+	}
+	if gw > 0 {
+		gw += 2
+	}
+	lw := max(40, w-12)
+	tw = max(12, min(tw, lw-4-gw-11))
+	tgt := t.Target
+	if len([]rune(tgt)) > tw {
+		tgt = string([]rune(tgt)[:tw-1]) + "…"
+	}
+	left := "  " + pad(tgt, tw+2)
+	if gw > 0 {
+		left += m.accent().Render(fmt.Sprintf("%-*s", gw, t.Group))
+	}
+	left += kind
 	d := m.cfg.Now().Sub(t.Last)
 	right := dim.Render(fmt.Sprintf("%3d×  %s", t.Count, ago(d)))
 	if d < 2*time.Second {
 		right = m.accent().Render(fmt.Sprintf("%3d×  now", t.Count))
 	}
-	return m.row(pad(left, max(40, w-12))+right, w, sel)
+	return m.row(pad(left, lw)+right, w, sel)
 }
 
 // pad is s at least w columns wide (one space after it if wider).
@@ -150,8 +185,9 @@ func (m Model) row(s string, w int, sel bool) string {
 	return s
 }
 
-// list is pane p in at most rows lines, scrolled so the cursor shows.
-func (m *Model) list(p Pane, w, rows int) []string {
+// list is pane p in at most rows lines, scrolled so the cursor shows,
+// and where it stands (for the scrollbar).
+func (m *Model) list(p Pane, w, rows int) ([]string, scrolled) {
 	vis := m.visible(p)
 	if len(vis) == 0 {
 		empty := "  no rules match"
@@ -165,13 +201,13 @@ func (m *Model) list(p Pane, w, rows int) []string {
 		case p == BlockedPane:
 			empty = "  nothing blocked yet"
 		}
-		return []string{dim.Render(empty)}
+		return []string{dim.Render(empty)}, scrolled{}
 	}
 	c := m.cur[p]
-	var shown int
-	m.top[p], shown = window(c, m.top[p], len(vis), rows)
+	m.top[p] = scroll(c, m.top[p], len(vis), rows)
 	var out []string
-	for k := m.top[p]; k < m.top[p]+shown; k++ {
+	shown := 0
+	for k := m.top[p]; k < len(vis) && len(out) < rows; k++ {
 		sel := k == c && m.focus == p
 		switch {
 		case p == RulesPane && m.editing && vis[k] == m.editAt:
@@ -181,11 +217,11 @@ func (m *Model) list(p Pane, w, rows int) []string {
 		default:
 			out = append(out, m.blockLine(vis[k], w, sel))
 		}
+		if len(out) <= rows {
+			shown++
+		}
 	}
-	if more := len(vis) - (m.top[p] + shown); more > 0 {
-		out = append(out, dim.Render(fmt.Sprintf("  … %d more", more)))
-	}
-	return out
+	return out, scrolled{n: len(vis), top: m.top[p], shown: max(1, shown)}
 }
 
 // editLines are the row being edited, aligned in the columns, the
@@ -222,16 +258,49 @@ func (m *Model) editLinesWith(w, lead int, widths []int, sf func() (string, []su
 	}
 	out := []string{lipgloss.NewStyle().MaxWidth(w).Render(pad(col+strings.Repeat(" ", lead-1)+view, w))}
 	indent := lead + dpos - len(tok)
-	const show = 6
+	return append(out, m.dropdown(items, max(0, indent-1), w)...)
+}
+
+// dropdown are the candidates items under the word, lead columns in,
+// in a list w columns wide at most: up to 6, scrolled so the pick
+// shows, with a scrollbar at its right edge when there are more.
+func (m *Model) dropdown(items []sugg, lead, w int) []string {
+	const show = dropRows
+	if len(items) == 0 {
+		return nil
+	}
+	// One width for all, the widest candidate's: the bar stays in place.
+	dw := 0
+	for _, c := range items {
+		dw = max(dw, 1+lipgloss.Width(pad(c.text, 22))+lipgloss.Width(c.desc)+1)
+	}
 	sel := min(m.sugSel, len(items)-1)
 	off := max(0, sel-show+1)
-	for n := off; n < len(items) && n < off+show; n++ {
-		c := items[n]
-		line := " " + pad(c.text, 22) + dim.Render(c.desc)
-		if n == sel {
-			line = rev.Render(" " + pad(c.text, 22) + c.desc + " ")
+	n := min(show, len(items))
+	sb := scrolled{n: len(items), top: off, shown: n}
+	_, _, scrolls := sb.thumb(n)
+	room := 0
+	if scrolls {
+		room = 1 // the bar's column
+	}
+	// Under the word; to the left only as far as a candidate's name
+	// and some of what it is need.
+	lead = max(0, min(lead, w-room-36))
+	dw = min(dw, w-lead-room)
+	bars := bar(sb, n, dim, bold)
+	fit := lipgloss.NewStyle().MaxWidth(dw)
+	var out []string
+	for k := range n {
+		c := items[off+k]
+		line := fit.Render(pad(" "+pad(c.text, 22)+dim.Render(c.desc), dw))
+		if off+k == sel {
+			line = rev.Render(ansiStrip(fit.Render(pad(" "+pad(c.text, 22)+c.desc, dw))))
 		}
-		out = append(out, lipgloss.NewStyle().MaxWidth(w).Render(pad(strings.Repeat(" ", max(0, indent-1))+line, w)))
+		line = strings.Repeat(" ", lead) + line
+		if bars != nil {
+			line += bars[k]
+		}
+		out = append(out, lipgloss.NewStyle().MaxWidth(w).Render(pad(line, w)))
 	}
 	return out
 }
@@ -306,6 +375,15 @@ func (m Model) paneHint() (hintKind, string) {
 		return noHint, ""
 	}
 	if m.focus == BlockedPane {
+		if i := m.at(BlockedPane); i >= 0 {
+			if t := m.shownBlocks()[i]; t.GroupAllow != "" {
+				n := ""
+				if c := m.groupCount(t.Group); c != "" {
+					n = " (" + c + ")"
+				}
+				return infoHint, fmt.Sprintf("part of %s: Enter allows the group%s, or only this one", t.Group, n)
+			}
+		}
 		return noHint, ""
 	}
 	i := m.at(RulesPane)
@@ -414,14 +492,17 @@ func (m Model) View() string {
 	}
 	w := m.w
 	help := m.helpLine(w)
-	below := 1 + 1 + lipgloss.Height(help) + 1
+	below, H := boxesHeight(help, m.h)
+	if m.w < minWidth {
+		// The height needed at the least width: the keys wrap there.
+		below, _ = boxesHeight(m.helpLine(minWidth), m.h)
+	}
 	if need := 1 + 5 + below; (m.w < minWidth || m.h < need) && m.dialog() == "" {
 		// The boxes would break and the header scroll away.
 		return dim.MaxWidth(m.w).Render(fmt.Sprintf("too small · at least %d×%d · q quits", minWidth, need))
 	}
-	H := max(5, m.h-1-below) // the boxes' height, borders included
 	box := func(title, tab string, p Pane, bw, bh int) string {
-		return m.frame(title, tab, m.focus == p, bw, bh, func(w, rows int) []string { return (&m).list(p, w, rows) })
+		return m.frame(title, tab, m.focus == p, bw, bh, func(w, rows int) ([]string, scrolled) { return (&m).list(p, w, rows) })
 	}
 	var boxes string
 	switch {
@@ -443,7 +524,7 @@ func (m Model) dialog() string {
 	k := func(key, what string) string { return ui.Key(key) + " " + what }
 	switch {
 	case m.conflict:
-		return dialogS.Render(bold.Render(m.conflictWhat+" changed on disk.") + "\n\n" +
+		return dialogS().Render(bold.Render(m.conflictWhat+" changed on disk.") + "\n\n" +
 			strings.Join([]string{k("y", "overwrite"), k("r", "reload, drop mine"), k("Esc", "back")}, "   "))
 	case m.confirm || m.gview.save:
 		keys := []string{k("y", "save"), k("n", "discard"), k("Esc", "back")}
@@ -454,7 +535,9 @@ func (m Model) dialog() string {
 		for _, l := range m.globalNote() {
 			notes += "\n" + ui.Yellow(l)
 		}
-		return dialogS.Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
+		return dialogS().Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
+	case m.choice.on:
+		return m.choiceDialog()
 	}
 	return ""
 }
@@ -462,8 +545,10 @@ func (m Model) dialog() string {
 // frame is a box bw wide and bh high, borders included, titled title
 // (beside it tab, the name of the pane not shown, faint), around the
 // lines of list: focused in the mode's colour, else faint (drawn here:
-// lipgloss only colours a border).
-func (m Model) frame(title, tab string, focused bool, bw, bh int, list func(w, rows int) []string) string {
+// lipgloss only colours a border). A list that scrolls has its
+// scrollbar on the right border: the border the track, the thumb a
+// heavy line.
+func (m Model) frame(title, tab string, focused bool, bw, bh int, list func(w, rows int) ([]string, scrolled)) string {
 	bs, ts := dim, dim
 	if focused {
 		bs, ts = m.accent(), m.accent().Bold(true)
@@ -475,15 +560,21 @@ func (m Model) frame(title, tab string, focused bool, bw, bh int, list func(w, r
 	}
 	head += bs.Render(strings.Repeat("─", max(0, bw-lipgloss.Width(head)-1)) + "╮")
 	out := []string{head}
-	lines := strings.Split(strings.Join(list(inner, rows), "\n"), "\n")
+	ls, sb := list(inner, rows)
+	lines := strings.Split(strings.Join(ls, "\n"), "\n")
+	right := bar(sb, rows, bs, ts)
 	cut := lipgloss.NewStyle().MaxWidth(inner)
-	side := bs.Render("│")
+	side := bs.Render(trackRune)
 	for r := range rows {
 		l := ""
 		if r < len(lines) {
 			l = cut.Render(lines[r])
 		}
-		out = append(out, side+l+strings.Repeat(" ", max(0, inner-lipgloss.Width(l)))+side)
+		rs := side
+		if right != nil {
+			rs = right[r]
+		}
+		out = append(out, side+l+strings.Repeat(" ", max(0, inner-lipgloss.Width(l)))+rs)
 	}
 	out = append(out, bs.Render("╰"+strings.Repeat("─", max(0, inner))+"╯"))
 	return strings.Join(out, "\n")
@@ -519,6 +610,9 @@ func (m Model) finish(boxes, help string, w int) string {
 		flash = dim.Render(m.flash)
 	}
 	help = lipgloss.NewStyle().MaxWidth(w).Render(help)
+	if lipgloss.Height(help) < 2 {
+		help += "\n"
+	}
 	hint := m.hintLine(w - 2)
 	if q := m.questionLine(w - 2); q != "" {
 		hint = q
@@ -545,49 +639,35 @@ func autoLayout(w, h int) string {
 	return "tabs"
 }
 
+// helpLine are the keys of what shows now, all of them, the most
+// important first, in rows w columns wide (two at 80 columns).
 func (m Model) helpLine(w int) string {
-	if m.gview.on {
-		return m.groupsHelp(w)
-	}
-	k := keyHelp
-	if m.editing {
-		return " " + strings.Join([]string{k("Tab", "complete"), k("Enter", "take"), k("Esc", "cancel")}, "  ")
-	}
-	if m.typing {
-		return " " + strings.Join([]string{k("Enter", "done"), k("Esc", "clear")}, "  ")
-	}
-	var own []string
-	if m.focus == RulesPane {
-		own = []string{k("e", "edit"), k("a", "add"), k("d", "delete")}
-	} else {
-		own = []string{k("Enter", "allow")}
-	}
-	line := " " + strings.Join(slices.Concat(own, []string{k("S", "save"), k("/", "find"), k("?", "keys")}), "  ")
-	if !m.full {
-		return line
-	}
-	all := []string{k("Tab", "pane"), k("@", "groups"), k("↑↓", "move"), k("t", "on/off"), k("Shift+↑↓", "move rule"), k("Home/End", "top/bottom"), k("L", "layout"), k("q", "quit")}
-	return line + "\n" + keyRows(all, w)
+	return keyRows(m.keys(), w)
 }
 
-// keyRows are the keys ks (keyHelp's), two spaces apart, on as many
-// lines as they need in w columns: the whole list (?) was cut on a
-// narrow terminal, and with it the keys at its end (q quit).
-func keyRows(ks []string, w int) string {
-	var lines []string
-	line := ""
-	for _, k := range ks {
-		switch {
-		case line == "":
-			line = " " + k
-		case lipgloss.Width(line+"  "+k) > w:
-			lines = append(lines, line)
-			line = " " + k
-		default:
-			line += "  " + k
-		}
+// keys are the keys of what shows now, the most important first.
+func (m Model) keys() []string {
+	if m.gview.on {
+		return m.groupsKeys()
 	}
-	return strings.Join(append(lines, line), "\n")
+	k := keyHelp
+	switch {
+	case m.editing:
+		return []string{k("Tab", "complete"), k("↑↓", "pick"), k("Enter", "take"), k("Esc", "cancel"), k("PgUp/PgDn", "page")}
+	case m.typing:
+		return []string{k("Enter", "done"), k("Esc", "clear")}
+	}
+	var own []string
+	other := "blocked"
+	if m.focus == RulesPane {
+		own = []string{k("e", "edit"), k("a", "add"), k("d", "delete"), k("t", "on/off"), k("Shift+↑↓", "move")}
+	} else {
+		own = []string{k("Enter", "allow")}
+		other = "rules"
+	}
+	// No / find: the search line under the boxes says it.
+	return slices.Concat(own, []string{k("Ctrl+S", "save"), k("@", "groups"),
+		k("Tab", other), k("L", "layout"), k("q", "quit"), k("↑↓", "select"), k("PgUp/PgDn", "page"), k("Home/End", "top/end")})
 }
 
 // keyHelp is a key of the help line, bold cyan (as the CLI's), and

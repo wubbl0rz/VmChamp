@@ -108,6 +108,44 @@ func TestFilterBlocked(t *testing.T) {
 	}
 }
 
+// filter blocked tags a target with its group in a column of its own,
+// the targets of a group together (by count: other.example.com would
+// come between them).
+func TestFilterBlockedGroupColumn(t *testing.T) {
+	now := time.Now()
+	var es []blocks.Event
+	add := func(name string, n int) {
+		for i := range n {
+			es = append(es, blocks.Event{Time: now.Add(-time.Hour - time.Duration(i)*time.Second), Kind: "dns", Name: name})
+		}
+	}
+	add("files.pythonhosted.org", 5)
+	add("other.example.com", 3)
+	add("pypi.org", 1)
+	p := blockedProject(t, es)
+	var out bytes.Buffer
+	if err := filterBlocked(context.Background(), p, &out, blockedOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	var rows [][]string
+	for _, l := range strings.Split(out.String(), "\n") {
+		if f := strings.Fields(l); len(f) > 0 && (f[0] == "target" || strings.Contains(f[0], ".")) && strings.HasPrefix(l, "  ") {
+			rows = append(rows, f)
+		}
+	}
+	if len(rows) != 4 || strings.Join(rows[0][:3], " ") != "target group count" {
+		t.Fatalf("rows %q:\n%s", rows, out.String())
+	}
+	for i, want := range [][]string{{"files.pythonhosted.org", "@pypi", "5"}, {"pypi.org", "@pypi", "1"}, {"other.example.com", "3"}} {
+		if got := rows[i+1][:len(want)]; strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Errorf("row %d: %q, want %q", i+1, got, want)
+		}
+	}
+	if strings.Contains(out.String(), "(in @") {
+		t.Errorf("the old (in @group):\n%s", out.String())
+	}
+}
+
 // What the rules now allow (as filter test decides) is marked and sorted
 // last in filter blocked and left out of the filter view; a TLS flow on
 // another port is suggested as name/https; the host's own names never are.
