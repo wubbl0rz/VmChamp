@@ -33,6 +33,12 @@ groups and own
 features they use. Not the machine (`vmchamp start` on the target builds a new
 one), the blocked record or logs.
 
+Mounts and USB devices (settings `mounts` and `devices`) stay here: they are
+this host's paths and devices. Set them up on the target again
+(`vmchamp mounts add`, `vmchamp setup devices=...`). Global mounts and open
+sshfs mounts (`vmchamp mounts open`) do not go either. The ssh agent and
+clipboard settings go and use the target's.
+
 The target directory is written as scp takes it: `~/src/app` and `src/app` are
 in the ssh user's home. It must not exist. With `--no-dir` it must exist
 already (e.g. a git clone) and only the rest goes. A scratch machine has no
