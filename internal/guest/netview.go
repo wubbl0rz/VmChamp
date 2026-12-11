@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
+	"github.com/wubbl0rz/VmChamp/internal/shq"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
@@ -144,13 +145,15 @@ func InfoFilter(w, ew io.Writer, args []string) int {
 		}
 	}
 	var pos []string
-	asJSON, udp := false, false
+	asJSON, udp, verbose := false, false, false
 	for _, a := range args {
 		switch a {
 		case "--json":
 			asJSON = true
 		case "--udp":
 			udp = true
+		case "-v", "--verbose":
+			verbose = true
 		case "-h", "--help":
 			fmt.Fprintln(w, FilterUsage)
 			return 0
@@ -185,6 +188,9 @@ func InfoFilter(w, ew io.Writer, args []string) int {
 	if udp && sub != "test" {
 		return usage("--udp works only with filter test")
 	}
+	if verbose && sub != "test" && sub != "blocked" {
+		return usage("-v works only with filter test and filter blocked")
+	}
 	switch sub {
 	case "":
 		var r NetRules
@@ -209,7 +215,7 @@ func InfoFilter(w, ew io.Writer, args []string) int {
 		if asJSON {
 			return enc(&b)
 		}
-		if err := WriteNetBlocked(w, &b, now()); err != nil {
+		if err := WriteNetBlocked(w, &b, now(), verbose); err != nil {
 			return fail(err)
 		}
 		return 0
@@ -238,7 +244,7 @@ func InfoFilter(w, ew io.Writer, args []string) int {
 			}
 			return code
 		}
-		if err := WriteNetTest(w, &t); err != nil {
+		if err := WriteNetTest(w, &t, verbose); err != nil {
 			return fail(err)
 		}
 		return code
@@ -261,8 +267,8 @@ var askNet = func(what, proto, target string, v any) error {
 
 // FilterUsage is vmchamp-info filter's usage.
 const FilterUsage = `usage: vmchamp-info filter [--json]
-       vmchamp-info filter test [--udp] [--json] <target>
-       vmchamp-info filter blocked [--json]
+       vmchamp-info filter test [--udp] [-v] [--json] <target>
+       vmchamp-info filter blocked [-v] [--json]
        vmchamp-info filter ask <rule> --why <text> [--wait [d]] [--json]
 Read-only views of the network rules (network mode filtered), from the
 host: they change only there (vmchamp filter).
@@ -272,7 +278,9 @@ host: they change only there (vmchamp filter).
                   and the rule to ask for when denied; exit 0 allowed,
                   1 denied, 2 not known
   filter blocked  what was refused lately, with the rule to ask for
-  filter ask      ask the user for a rule: vmchamp-info filter ask --help`
+  filter ask      ask the user for a rule: vmchamp-info filter ask --help
+  -v              test, blocked: also each rule as the command to paste
+                  on the host, alone on its line`
 
 // WriteNetRules writes r as vmchamp-info filter shows it.
 func WriteNetRules(w io.Writer, r *NetRules) error {
@@ -306,8 +314,9 @@ func WriteNetRules(w io.Writer, r *NetRules) error {
 	return err
 }
 
-// WriteNetTest writes t as vmchamp-info filter test shows it.
-func WriteNetTest(w io.Writer, t *NetTest) error {
+// WriteNetTest writes t as vmchamp-info filter test shows it; verbose
+// (-v) adds the rules to ask for as host commands.
+func WriteNetTest(w io.Writer, t *NetTest, verbose bool) error {
 	var b strings.Builder
 	if len(t.Answers) == 1 {
 		fmt.Fprintf(&b, "%s: %s\n", t.Target, t.Query)
@@ -317,6 +326,15 @@ func WriteNetTest(w io.Writer, t *NetTest) error {
 		for _, a := range t.Answers {
 			fmt.Fprintf(&b, "  %s:\n", a.Carries)
 			writeNetAnswer(&b, a, "      ")
+		}
+	}
+	if verbose {
+		seen := map[string]bool{}
+		for _, a := range t.Answers {
+			if a.Ask != "" && !seen[a.Ask] {
+				seen[a.Ask] = true
+				writeHostAdds(&b, "on the host:", a.Ask, a.Group, a.AskGroup, a.Above)
+			}
 		}
 	}
 	writeNetWarnings(&b, t.Warnings, t.Network)
@@ -375,8 +393,9 @@ func askNotes(group, askGroup string, above int) string {
 	return s
 }
 
-// WriteNetBlocked writes bl as vmchamp-info filter blocked shows it.
-func WriteNetBlocked(w io.Writer, bl *NetBlocked, now time.Time) error {
+// WriteNetBlocked writes bl as vmchamp-info filter blocked shows it;
+// verbose (-v) adds the rules to ask for as host commands.
+func WriteNetBlocked(w io.Writer, bl *NetBlocked, now time.Time, verbose bool) error {
 	var b strings.Builder
 	src := "live"
 	if !bl.Live {
@@ -400,12 +419,50 @@ func WriteNetBlocked(w io.Writer, bl *NetBlocked, now time.Time) error {
 	if bl.More > 0 {
 		fmt.Fprintf(&b, "  … %d more\n", bl.More)
 	}
+	if verbose {
+		for _, t := range bl.Targets {
+			if t.Ask != "" && t.AllowedBy == nil {
+				above := 0
+				if t.DeniedBy != nil {
+					above = t.DeniedBy.Num
+				}
+				writeHostAdds(&b, t.Target+", on the host:", t.Ask, t.Group, t.AskGroup, above)
+			}
+		}
+	}
 	if len(bl.Targets) > 0 {
 		b.WriteString("ask the user for the rule you need (not \"internet\"): vmchamp-info filter ask \"<rule>\" --why <text>\n")
 	}
 	writeNetWarnings(&b, bl.Warnings, bl.Network)
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// writeHostAdds writes rule (and its group's, askGroup) as the host
+// command that adds it, each alone on its line with nothing in front, so
+// a triple-click copies exactly the command (F102); the label goes on the
+// line above.
+func writeHostAdds(b *strings.Builder, label, rule, group, askGroup string, above int) {
+	fmt.Fprintf(b, "%s\n%s\n", label, HostAddCommand(rule, above))
+	if askGroup != "" {
+		fmt.Fprintf(b, "or the group %s:\n%s\n", group, HostAddCommand(askGroup, above))
+	}
+}
+
+// HostAddCommand is the host command that adds rule, above rule above
+// (0: last): vmchamp filter add "allow name/https pypi.org:@https". A
+// rule with a character the shell takes in double quotes is quoted in
+// single quotes: the text comes from names the machine looked up.
+func HostAddCommand(rule string, above int) string {
+	q := `"` + rule + `"`
+	if strings.ContainsAny(rule, "\"$`\\!'\n\r") {
+		q = shq.Quote(rule)
+	}
+	at := ""
+	if above > 0 {
+		at = fmt.Sprintf("--at %d ", above)
+	}
+	return "vmchamp filter add " + at + q
 }
 
 // blockAsk is the rule to ask for of t, with what to know of it.

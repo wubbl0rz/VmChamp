@@ -40,6 +40,14 @@ type fakeEnv struct {
 	users   map[string][]string
 	ask     *asks.Ask
 	decided int
+	cleared int
+}
+
+func (e *fakeEnv) Recorded() int { return len(e.blks) }
+func (e *fakeEnv) ClearBlocks() error {
+	e.blks = nil
+	e.cleared++
+	return nil
 }
 
 func (e *fakeEnv) ReadGlobal() ([]byte, error) { return bytes.Clone(e.global), nil }
@@ -484,7 +492,7 @@ func TestQuietTexts(t *testing.T) {
 		}
 	}
 	m, _ = press(m, "tab")
-	if v := ansiStrip(m.View()); !strings.Contains(v, " Enter allow  Ctrl+S save  @ groups") || !strings.Contains(v, "nothing blocked yet") {
+	if v := ansiStrip(m.View()); !strings.Contains(v, " Enter allow  x clear  Ctrl+S save  @ groups") || !strings.Contains(v, "nothing blocked yet") {
 		t.Errorf("blocked pane:\n%s", v)
 	}
 }

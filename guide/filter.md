@@ -18,14 +18,13 @@ Usage: vmchamp filter [--verbose] [-m NAME|DIR]
        vmchamp filter COMMAND [options] ...
 
 Open the filter view: the rules of mode filtered and what they
-blocked. Without a terminal, print the rules.
+blocked. Without a terminal, print the rules (blocks: unattended blocked).
 
 Commands:
-  add      add a rule
-  rm       remove a rule
-  blocked  show what the rules refused
-  test     show which rule decides a connection
-  groups   list the groups rules can use
+  add     add a rule
+  rm      remove a rule
+  test    show which rule decides a connection
+  groups  list the groups rules can use
 
 Options:
   --verbose               list rules with each shared host, also in a terminal
@@ -45,15 +44,29 @@ work as usual. The rules count only in mode `filtered`; see
 
 ### Allow something
 
-1. See what was refused: `vmchamp filter blocked`. Each target comes with the
-   rule that would allow it.
-2. Add that rule: `vmchamp filter add allow name/https pypi.org:@https`.
+1. See what was refused: `vmchamp filter`, its blocked pane (live). Each
+   target comes with the rule that would allow it; Enter there adds it.
+2. Or add a rule by hand: `vmchamp filter add allow name/https pypi.org:@https`.
 3. Check a target without running anything: `vmchamp filter test https://pypi.org/simple`.
 
 A running machine applies every change at once, for new connections.
 In a terminal, `vmchamp filter` opens the filter view; its keys show at the
 bottom, `@` switches between the rules and the groups. Changes there apply
 only when you save (`Ctrl+S`).
+
+### What was blocked
+
+The blocked pane lists what the rules refused, by target (name, `name:port`
+or `address:port`): how often, when last, as what (`dns`, `tcp`, `udp`,
+`icmp`) and the rule that would allow it. For names of one domain it also
+offers `*.domain`; a name in a group shows the group, and Enter on it asks
+whether to allow the group or only that name. `x` clears the record (after a
+question; it is only a record, the rules stay).
+
+The record keeps the last 10000 blocks, on the host only, and goes with
+`vmchamp rm`. Refusals also go to `vmchamp logs --bridge`. Scripts and agents
+on the host read it as JSON: `vmchamp unattended blocked`
+([unattended](unattended.md)).
 
 ### Asks from the machine
 
@@ -220,45 +233,6 @@ Remove rule N as `vmchamp filter` numbers it, or every rule with the given
 text. Numbers shift when a rule above goes, so
 scripts read them from `vmchamp unattended filter` first, or remove by text.
 Without an argument, in a terminal, it opens the filter view on the rules.
-
-## vmchamp filter blocked
-
-```text
-Usage: vmchamp filter blocked [options] [TEXT]
-
-Show what the rules refused, with the rule that would allow it.
-TEXT shows only the targets that contain it.
-
-Options:
-  --recent                sort by last seen, not by count
-  --since DURATION        show only targets seen in the last DURATION
-  --kind KIND             show only refusals of KIND: dns, tcp, udp or icmp
-  --follow                show new blocks as they happen
-  --clear                 empty the record
-  -m, --machine NAME|DIR  the machine, not this directory's
-  -h, --help              show this help
-
-Examples:
-  vmchamp filter blocked
-  vmchamp filter blocked --recent --since 1h
-  vmchamp filter blocked --kind dns pypi
-```
-
-List what the rules refused, by target (name, `name:port` or
-`address:port`): how often, when last, as what (`dns`, `tcp`, `udp`, `icmp`)
-and the rule that would allow it. For names of one domain it also offers
-`*.domain`; a name in a group shows the group (column `group`, the names of one
-group together) and only the group's rule (`--json` has both; to allow
-just the name, write its rule: `allow name/https NAME:@https`). Targets already allowed come last, marked
-with the rule that allows them. In the filter view, Enter on a name in a group
-asks whether to allow the group or only that name.
-
-- Sorted by count; `--recent` by last seen. `--since 1h` and `--kind dns`
-  narrow it; a TEXT matches targets with its letters in order.
-- `--follow` shows new blocks until Ctrl+C. `--clear` empties the record
-  at once (it is only a record).
-- The record keeps the last 10000 blocks, on the host only, and goes with
-  `vmchamp rm`. Refusals also go to `vmchamp logs --bridge`.
 
 ## vmchamp filter test
 

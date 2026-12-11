@@ -186,7 +186,6 @@ func groupCheck(t *testing.T, m *machine, c groupCase) {
 		rules = append(rules, "allow name/https "+g+":@https")
 	}
 	setRules(t, m, rules...)
-	m.must(t, cmdTimeout, "filter", "blocked", "--clear", "--yes")
 	script := "set -e\nd=$(mktemp -d)\ncd $d\n" + strings.TrimSpace(c.script) + "\n"
 	if err := os.WriteFile(filepath.Join(m.dir, "groups", c.name+".sh"), []byte(script), 0o644); err != nil {
 		t.Fatal(err)
@@ -194,7 +193,9 @@ func groupCheck(t *testing.T, m *machine, c groupCase) {
 	t0 := time.Now()
 	out, err := m.ssh(t, 10*time.Minute, "bash /work/groups/"+c.name+".sh 2>&1")
 	took := time.Since(t0).Round(100 * time.Millisecond)
-	rec := m.blockedJSON(t)
+	// Only what was refused during the script: targets seen since t0.
+	var rec blockedState
+	m.unattended(t, &rec, "blocked", "--since", (time.Since(t0) + time.Second).Round(time.Second).String())
 	var blocked []string
 	for _, tg := range rec.Targets {
 		blocked = append(blocked, tg.Target+" ("+strings.Join(tg.Kinds, ",")+"): "+tg.Suggest)

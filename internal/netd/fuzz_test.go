@@ -15,7 +15,7 @@ import (
 // FuzzDNSQuestionName: whatever bytes a guest puts in a question's name,
 // the name netd logs and records (miekg's presentation form, through
 // egress.Filter.Name) holds no control bytes (terminal escapes in the
-// bridge log, vmchamp logs / filter blocked).
+// bridge log, vmchamp logs / the filter view).
 func FuzzDNSQuestionName(f *testing.F) {
 	f.Add([]byte("ok"), []byte("test"))
 	f.Add([]byte("a\x1b[31mb"), []byte("test"))

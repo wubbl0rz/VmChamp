@@ -299,7 +299,6 @@ func TestFilterComplete(t *testing.T) {
 		t.Errorf("filter groups offers a machine: %q", got)
 	}
 	has(comp("test", "--"), "--udp")
-	has(comp("blocked", "--kind", ""), "dns", "tcp")
 }
 
 // The scripts hand words to vmchamp internal complete and take candidates

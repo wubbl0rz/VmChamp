@@ -209,7 +209,7 @@ exact command, and let the user run them.
   Ports are mandatory (`443`, `8000-8100`, `@https`, `@ssh`, ...) but for
   `ip/icmp`. Examples: `allow name/https pypi.org:@https`,
   `allow ip/tcp github.com:@ssh`, `allow name/http @debian:@http`.
-  `vmchamp filter test https://pypi.org` and `vmchamp filter blocked`
+  `vmchamp filter test https://pypi.org` and `vmchamp unattended blocked`
   only read (you may run them). Suggest the narrowest rule for what was
   blocked; never add or change rules or groups without the user's
   explicit OK, and never work around a block (other resolvers, raw IPs,

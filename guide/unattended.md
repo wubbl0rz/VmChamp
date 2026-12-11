@@ -141,7 +141,8 @@ Examples:
   vmchamp unattended blocked --recent --since 1h
 ```
 
-What network mode filtered refused, as `vmchamp filter blocked` shows it.
+What network mode filtered refused, as the blocked pane of `vmchamp filter`
+shows it.
 
 - `targets`: `target`, `kinds`, `count`, first and last seen; `suggest` (the
   rule line that would allow it); `rule` and `rule_text` if a deny rule refused

@@ -50,7 +50,7 @@ func TestFilterTestHiddenTakes(t *testing.T) {
 			t.Fatal(err)
 		}
 		var rendered bytes.Buffer
-		guest.WriteNetTest(&rendered, &tv)
+		guest.WriteNetTest(&rendered, &tv, false)
 		if c.want == "" {
 			if strings.Contains(out.String(), "would take") || strings.Contains(got, "would take") {
 				t.Errorf("%s: host\n%s\nbridge %s", c.what, out.String(), got)
@@ -66,8 +66,7 @@ func TestFilterTestHiddenTakes(t *testing.T) {
 	}
 }
 
-// filter blocked, the machine's view and unattended blocked warn per target
-// still refused.
+// The machine's view and unattended blocked warn per target still refused.
 func TestBlockedHiddenTakes(t *testing.T) {
 	now := time.Now()
 	p := blockedProject(t, []blocks.Event{
@@ -80,13 +79,6 @@ func TestBlockedHiddenTakes(t *testing.T) {
 	}
 	writeGlobalGroups(t, hidingGroups)
 	want := takeWarning("1")
-	var out bytes.Buffer
-	if err := filterBlocked(context.Background(), p, &out, blockedOpts{}); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Count(out.String(), want) != 1 {
-		t.Errorf("filter blocked:\n%s", out.String())
-	}
 	got, err := netAnswer(context.Background(), p, bridge.Request{Op: "net", Net: bridge.NetBlocked})
 	if err != nil {
 		t.Fatal(err)
@@ -94,11 +86,11 @@ func TestBlockedHiddenTakes(t *testing.T) {
 	var bv guest.NetBlocked
 	json.Unmarshal([]byte(got), &bv)
 	var rendered bytes.Buffer
-	guest.WriteNetBlocked(&rendered, &bv, now)
+	guest.WriteNetBlocked(&rendered, &bv, now, false)
 	if !strings.Contains(rendered.String(), "warning: "+want+"\n") {
 		t.Errorf("machine:\n%s", rendered.String())
 	}
-	out.Reset()
+	var out bytes.Buffer
 	if err := blockedJSON(context.Background(), &out, p, blocks.View{}, false); err != nil {
 		t.Fatal(err)
 	}

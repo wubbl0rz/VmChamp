@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"strings"
 	"testing"
@@ -14,10 +13,10 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/filtertui"
 )
 
-// vmchamp filter blocked, vmchamp-info filter blocked and the filter
-// view show the same blocks for one record and no rules file, while the
-// new file's template suggests (off) the rules of their groups: the
-// view showed none (blockedfix 2026-12-11).
+// vmchamp-info filter blocked and the filter view show the same blocks
+// for one record and no rules file, while the new file's template
+// suggests (off) the rules of their groups: the view showed none
+// (blockedfix 2026-12-11).
 func TestBlockedSameEverywhere(t *testing.T) {
 	now := time.Now()
 	p := blockedProject(t, []blocks.Event{
@@ -28,10 +27,6 @@ func TestBlockedSameEverywhere(t *testing.T) {
 	want := []string{"mise-versions.jdx.dev", "github.com", "1.1.1.1"}
 	ctx := context.Background()
 
-	var cli bytes.Buffer
-	if err := filterBlocked(ctx, p, &cli, blockedOpts{}); err != nil {
-		t.Fatal(err)
-	}
 	v, err := netBlockedView(ctx, p, now)
 	if err != nil {
 		t.Fatal(err)
@@ -58,9 +53,6 @@ func TestBlockedSameEverywhere(t *testing.T) {
 	view := mm.View()
 
 	for _, w := range want {
-		if !strings.Contains(cli.String(), w) {
-			t.Errorf("vmchamp filter blocked: no %s\n%s", w, cli.String())
-		}
 		if !info[w] {
 			t.Errorf("vmchamp-info filter blocked: no %s refused: %+v", w, v.Targets)
 		}

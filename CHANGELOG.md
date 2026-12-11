@@ -8,6 +8,18 @@ section after the version it tags).
 
 ### New
 
+- `vmchamp-info filter test -v` and `vmchamp-info filter blocked -v` in
+  the machine also print each rule to ask for as the host command, alone
+  on its line so a triple-click copies exactly it, the label on the line
+  above:
+
+  ```text
+  on the host:
+  vmchamp filter add "allow name/https @pypi:@https"
+  ```
+
+  (machines are replaced once: MachineRev 29)
+
 - **An agent in the machine can ask you for a network rule.** In mode
   filtered, `vmchamp-info filter ask "allow name/https @pypi:@https" --why
   "pip install" [--wait]` sends an ask to the host (`--status` shows what
@@ -197,7 +209,13 @@ section after the version it tags).
 
 ### Changed
 
-- `vmchamp filter blocked`: one rule per row (a name in a group: the group's rule; `--json` keeps both), the column is "allow with", and the hint points to `vmchamp filter`.
+- **`vmchamp filter blocked` is gone** (with `--follow`, `--clear`,
+  `--recent`, `--since`, `--kind` and TEXT). What was blocked is the
+  filter view's blocked pane (`vmchamp filter`, live); scripts and agents
+  on the host use `vmchamp unattended blocked` (JSON, with `--recent`,
+  `--since`, `--kind`, `--events`). The record is cleared with `x` in the
+  blocked pane, after a short question. `vmchamp-info filter blocked` in
+  the machine stays.
 
 - `vmchamp filter add` needs a RULE: without one it is an error that
   points at `vmchamp filter`, which picks from what was blocked (it no
@@ -222,11 +240,7 @@ section after the version it tags).
 - **Allow a group from what was blocked**: in the filter view, a blocked
   name that is in a group (e.g. files.pythonhosted.org in `@pypi`) shows
   the group as a tag, the names of one group together, and Enter asks:
-  allow the group (picked) or only that name. `vmchamp filter blocked`
-  shows the group in a column of its own (`group`), the names of one
-  group together, instead of "(in @group)" after the name.
-- `vmchamp filter blocked --clear` empties the record without a question
-  (it is only a record); its `--yes` is gone.
+  allow the group (picked) or only that name.
 
 - A feature that needs `/dev/kvm` says it needs "nested on" ("feature
   vmchamp needs docker or podman, or nested on", "a vm with nested on"),
@@ -438,7 +452,7 @@ section after the version it tags).
 - The filter view's blocked pane no longer hides blocks whose rule (or
   their group's) is only a suggestion left off, as all of a new rules
   file's template are: with no rules file it stayed empty while
-  `vmchamp filter blocked` listed them. Allowing such a block turns the
+  `vmchamp-info filter blocked` listed them. Allowing such a block turns the
   suggestion on (above the rule that denied it); an agent's ask for it
   is added as a rule of its own, with the ask's note.
 
@@ -629,7 +643,7 @@ section after the version it tags).
 - The udev rule file keeps every user's entries when a hand edit left a
   vmchamp mark without its rule line: the mark is dropped, no other line
   is taken for its rule.
-- A suggested network rule (`vmchamp filter add`, `filter blocked`) is
+- A suggested network rule (filter view, `unattended blocked`) is
   never a pattern (`*`, `*.com`) made from a name the machine sent.
 - The ssh entry refuses a ProxyCommand with a control character (a
   newline in vmchamp's path, an `XDG_*` dir or the engine's host) instead

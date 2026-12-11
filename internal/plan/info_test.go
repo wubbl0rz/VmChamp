@@ -85,8 +85,9 @@ func TestInfoCompletion(t *testing.T) {
 		{"vmchamp-info filter ask ''", ""},
 		{"vmchamp-info filter b", "blocked"},
 		{"vmchamp-info filter test --", "--udp --json --help"},
+		{"vmchamp-info filter test -", "--udp -v --json --help"},
 		{"vmchamp-info filter test ''", ""},
-		{"vmchamp-info filter blocked ''", "--json --help"},
+		{"vmchamp-info filter blocked ''", "-v --json --help"},
 	} {
 		script := infoCompletion + "COMP_WORDS=(" + c.words + "); COMP_CWORD=$((${#COMP_WORDS[@]}-1)); _vmchamp_info; echo \"${COMPREPLY[*]}\"\n"
 		out, err := exec.Command("bash", "-c", script).CombinedOutput()

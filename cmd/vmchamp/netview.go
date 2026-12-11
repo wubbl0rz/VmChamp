@@ -232,7 +232,7 @@ func netTestAnswer(rs *egress.Rules, q egress.Query, e egress.Explanation) guest
 	return a
 }
 
-// netBlockedView is p's block record as filter blocked lists it: still
+// netBlockedView is p's block record as the filter view lists it: still
 // refused first (with the rule to ask for), then allowed since; at most
 // maxNetBlocked.
 func netBlockedView(ctx context.Context, p *project.Project, now time.Time) (*guest.NetBlocked, error) {

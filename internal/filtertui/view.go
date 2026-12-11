@@ -541,6 +541,10 @@ func (m Model) dialog() string {
 			notes += "\n" + ui.Yellow(l)
 		}
 		return dialogS().Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
+	case m.clearing > 0:
+		return dialogS().Render(bold.Render(fmt.Sprintf("Clear the record of %d %s?", m.clearing, map[bool]string{true: "block", false: "blocks"}[m.clearing == 1])) +
+			"\n" + dim.Render("what the machine was refused; the rules stay") + "\n\n" +
+			strings.Join([]string{k("y", "clear"), k("n", "keep")}, "   "))
 	case m.choice.on:
 		return m.choiceDialog()
 	case m.achoice.on:
@@ -669,9 +673,9 @@ func (m Model) keys() []string {
 	if m.focus == RulesPane {
 		own = []string{k("e", "edit"), k("a", "add"), k("d", "delete"), k("t", "on/off"), k("Shift+↑↓", "move")}
 	} else {
-		own = []string{k("Enter", "allow")}
+		own = []string{k("Enter", "allow"), k("x", "clear")}
 		if m.at(BlockedPane) == askRow {
-			own = []string{k("Enter", "decide"), k("d", "deny")}
+			own = []string{k("Enter", "decide"), k("d", "deny"), k("x", "clear")}
 		}
 		other = "rules"
 	}

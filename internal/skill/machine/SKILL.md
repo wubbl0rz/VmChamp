@@ -164,7 +164,9 @@ rules):
 `host:port` (`--udp` for udp); it exits 0 if allowed, 1 if denied, 2 if
 it cannot tell (not connected to the host: the user runs `vmchamp start`). When denied
 it says `ask for: <rule>` and, if the name is in a group, the group's
-rule.
+rule. With `-v`, `filter test` and `filter blocked` also print each rule
+as the host command, alone on its line, to hand the user to paste:
+`vmchamp filter add "allow name/https @pypi:@https"`.
 
 Then ask the user for exactly that rule (or the group), from here:
 

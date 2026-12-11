@@ -1,9 +1,9 @@
 // Package blocks is the record of what a machine in network mode
 // filtered was refused: the last MaxEvents refusals (Event) and a summary
 // per target (Target) with the rule line that would allow it. netd keeps
-// it (Recorder) beside the project's rules file (Path); vmchamp filter
-// blocked shows it, filter add offers its suggestions. Host only, capped,
-// cleared by filter blocked --clear, removed by rm.
+// it (Recorder) beside the project's rules file (Path); the filter view
+// shows it and offers its suggestions, unattended blocked prints it. Host
+// only, capped, cleared by x in the filter view, removed by rm.
 package blocks
 
 import (

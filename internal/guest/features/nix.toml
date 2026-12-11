@@ -151,7 +151,7 @@ printf '%s\n' \
 # Network mode filtered: Nix's binary cache, the nixpkgs tarballs and
 # the flake registry; devbox's package search. Flake inputs from GitHub
 # need @github; what no cache has comes from its own hosts (vmchamp
-# filter blocked shows them).
+# filter shows them).
 [filter]
 groups = { nix = ["cache.nixos.org", "channels.nixos.org", "releases.nixos.org", "tarballs.nixos.org", "www.nixsearch.com"] }
 suggest = [
