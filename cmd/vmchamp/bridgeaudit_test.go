@@ -94,7 +94,7 @@ func TestProjectClipboard(t *testing.T) {
 	}
 	writeLog(t, path, "backend = \"container\"\nclipboard = \"no\"\n")
 	if _, _, err := projectClipboard(p, clip); !errors.Is(err, errCopyOff) ||
-		!strings.Contains(err.Error(), "copying into the host's clipboard is off for this project (setting clipboard, vmchamp setup on the host)") {
+		!strings.Contains(err.Error(), "copying to the host's clipboard is off; on the host: vmchamp setup clipboard=yes") {
 		t.Errorf("clipboard=no: %v", err)
 	}
 	writeLog(t, path, "backend = \"container\"\nclipboard = \"quiet\"\n")

@@ -113,7 +113,7 @@ func TestAskBridgeNoAnswer(t *testing.T) {
 	old := netWait
 	netWait = 200 * time.Millisecond
 	defer func() { netWait = old }()
-	if _, err := askBridge(bridge.NetBlocked, "", ""); err == nil || !strings.Contains(err.Error(), "does not answer") {
+	if _, err := askBridge(bridge.NetBlocked, "", ""); err == nil || !strings.Contains(err.Error(), "the host does not answer; run vmchamp start there") {
 		t.Errorf("no answer: %v", err)
 	}
 }

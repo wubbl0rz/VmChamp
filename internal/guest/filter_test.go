@@ -75,7 +75,7 @@ func TestFilterCheck(t *testing.T) {
 		{`"a.example", "*.b.example"`, ``, `@x-hub includes nothing`},
 		{`@x-hub:@https  # pulls`, `@x-hub  # pulls`, `no port`},
 		{`allow name/https @x-hub:@https  # pulls`, `# pulls`, `no rule`},
-		{`allow name/https`, `allow name/tcp`, `tcp carries no name`},
+		{`allow name/https`, `allow name/tcp`, `name/tcp: only https and http carry a name`},
 		{`suggest =`, `suggests =`, `line 8: unknown key filter.suggests`},
 	} {
 		s := strings.Replace(filterBase, c.old, c.new, 1)

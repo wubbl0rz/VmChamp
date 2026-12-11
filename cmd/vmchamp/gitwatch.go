@@ -133,10 +133,10 @@ func gitNotices(ctx context.Context, name, path string, scans <-chan []hostgit.E
 }
 
 // gitNoticeBody is the notice's text: "NAME wrote FILE KEY (new), ...: git
-// on this host would run them — check before your next git", the list cut
-// to what fits (bridge.MaxNotify).
+// on this host would run them; check them before your next git command",
+// the list cut to what fits (bridge.MaxNotify).
 func gitNoticeBody(name string, ch []hostgit.Change) string {
-	tail := ": git on this host would run them — check before your next git"
+	tail := ": git on this host would run them; check them before your next git command"
 	var items []string
 	for _, c := range ch {
 		tag := " (changed)"

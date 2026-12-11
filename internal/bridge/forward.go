@@ -143,7 +143,7 @@ func (s *server) startForwards(fwds []Fwd) error {
 			r, err := s.c.Claim(fw.HostPort)
 			if err != nil {
 				s.log.requestf("not forwarding %d to localhost:%d: %v", fw.Port, fw.HostPort, err)
-				bad = append(bad, fmt.Sprintf("localhost:%d is taken on the host (a forward of a vmchamp machine)", fw.HostPort))
+				bad = append(bad, fmt.Sprintf("localhost:%d is taken by another vmchamp machine's forward", fw.HostPort))
 				continue
 			}
 			releases[i] = r
@@ -205,7 +205,7 @@ func (s *server) startForwards(fwds []Fwd) error {
 			select {
 			case <-f.done:
 				if !up[i] {
-					bad = append(bad, fmt.Sprintf("could not forward to localhost:%d, see the bridge log", f.host))
+					bad = append(bad, fmt.Sprintf("could not forward to localhost:%d; vmchamp logs --bridge on the host says why", f.host))
 				}
 			default:
 			}
@@ -235,7 +235,7 @@ func (s *server) launch(fw Fwd, release func()) (*forward, error) {
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		s.log.requestf("starting %s: %v", argv[0], err)
-		return nil, errors.New("cannot start ssh on the host (the bridge log there says why)")
+		return nil, errors.New("cannot start ssh on the host; vmchamp logs --bridge there says why")
 	}
 	f := &forward{port: fw.Port, host: fw.HostPort, cmd: cmd, release: release, done: make(chan struct{})}
 	s.fwdMu.Lock()
