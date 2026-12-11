@@ -10,7 +10,21 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
+
+// The podman feature sets linger for the user: start's pids check
+// (plan.userPidsCheck) needs the user's systemd up at boot (nightly-F2).
+func TestPodmanLinger(t *testing.T) {
+	src, ok := BuiltinSource("podman")
+	if !ok {
+		t.Fatal("no builtin podman")
+	}
+	if !strings.Contains(string(src), "touch "+plan.LingerDir+`/"$u"`) {
+		t.Error("the podman feature sets no linger")
+	}
+}
 
 // The podman feature on every distro: rootless Podman without
 // podman-docker, plus what rootless needs that is only a weak dependency
