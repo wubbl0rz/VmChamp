@@ -489,6 +489,7 @@ func (m Model) entriesKey(k string, g GroupRow) (tea.Model, tea.Cmd) {
 		case k == "e" || k == "enter":
 			return m, m.startEntry(*c, false)
 		default:
+			*c = min(*c, n-1)
 			e := g.Entries[*c]
 			if e.Word == "include" && len(g.group().Include) == 1 {
 				m.say("the last include: d on the group deletes it")
@@ -496,6 +497,7 @@ func (m Model) entriesKey(k string, g GroupRow) (tea.Model, tea.Cmd) {
 			}
 			i := m.ownIndex(keyOf(g))
 			m.groups[i].Entries = slices.Delete(slices.Clone(g.Entries), *c, *c+1)
+			n-- // the cursor stays on a row: d on the last one moves it up
 			m.analyze()
 			m.say("deleted")
 		}

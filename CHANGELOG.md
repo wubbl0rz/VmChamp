@@ -361,6 +361,9 @@ section after the version it tags).
 
 ### Fixed
 
+- The groups editor (`vmchamp filter groups`) no longer crashes when
+  `d` deletes the last entry of a group twice in a row.
+
 - Warnings from inside the machine stay on the screen as warning lines
   (also without a terminal) instead of flashing past in the spinner or
   being dropped: a timezone or locale the base lacks (it keeps UTC /

@@ -420,3 +420,26 @@ func TestGroupsGlobalOnly(t *testing.T) {
 		t.Error("Esc did not quit")
 	}
 }
+
+// d on the last entry moves the cursor up: a second d deletes the new
+// last one, no index past the end (a panic before, user 2026-12-11).
+func TestGroupsDeleteLastTwice(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample), global: []byte(officeFile)}
+	m := groupsModel(t, env)
+	m = cursorOn(t, m, "global", "@office")
+	m, _ = press(m, "e")
+	for _, a := range []string{"10.20.0.0/16", "10.30.0.0/16", "10.40.0.0/16"} {
+		m, _ = press(m, "end", "a")
+		m = typeText(m, a)
+		m, _ = press(m, "enter")
+	}
+	g, _ := m.openGroup()
+	if len(g.Entries) != 4 {
+		t.Fatalf("entries %v", g.Entries)
+	}
+	m, _ = press(m, "end", "d", "d")
+	g, _ = m.openGroup()
+	if len(g.Entries) != 2 || m.gview.ecur != 1 {
+		t.Errorf("after d d on the last: entries %v cursor %d", g.Entries, m.gview.ecur)
+	}
+}
