@@ -19,13 +19,13 @@ const (
 )
 
 // DesktopInstall is the script root runs in the machine (sh -s): it
-// installs Xvnc, Openbox, xterm, a wallpaper setter (feh, where the
-// distro has one), xsetroot, xrdb and xev, unless they are there. On
+// installs Xvnc, Openbox, xterm, xsetroot and xrdb, unless they are
+// there (the wallpaper is vmchamp's own: guest.Wallpaper). On
 // AlmaLinux 10 (no X server, no Openbox, not even in EPEL) it fails
 // saying so.
 const DesktopInstall = `set -eu
 have() { command -v "$1" >/dev/null 2>&1; }
-if have Xvnc && have openbox && have xterm && have xsetroot && have xrdb && have xev; then
+if have Xvnc && have openbox && have xterm && have xsetroot && have xrdb; then
   exit 0
 fi
 . /etc/os-release
@@ -34,31 +34,31 @@ case " ${ID:-} ${ID_LIKE:-} " in
 *" debian "*|*" ubuntu "*)
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends tigervnc-standalone-server openbox xterm feh x11-xserver-utils x11-utils >/dev/null
+  apt-get install -y -qq --no-install-recommends tigervnc-standalone-server openbox xterm x11-xserver-utils >/dev/null
   ;;
 *" fedora "*)
   if [ "$ID" = fedora ]; then
-    dnf install -y -q tigervnc-x11-server openbox xterm feh xsetroot xrdb xev >/dev/null
+    dnf install -y -q tigervnc-x11-server openbox xterm xsetroot xrdb >/dev/null
   else
     case ${VERSION_ID:-} in
     8*|9*) ;;
     *) echo "desktop: ${PRETTY_NAME:-this distro} has no X server and no Openbox (not even in EPEL): take AlmaLinux 9 or another distro" >&2; exit 3 ;;
     esac
     dnf install -y -q epel-release >/dev/null
-    dnf install -y -q tigervnc-server openbox xterm xorg-x11-server-utils xorg-x11-utils >/dev/null
+    dnf install -y -q tigervnc-server openbox xterm xorg-x11-server-utils >/dev/null
   fi
   ;;
 *" arch "*)
   # Arch upgrades as a whole (as vmchamp's feature install does).
-  pacman -Syu --needed --noconfirm -q tigervnc openbox xterm feh xorg-xsetroot xorg-xrdb xorg-xev >/dev/null
+  pacman -Syu --needed --noconfirm -q tigervnc openbox xterm xorg-xsetroot xorg-xrdb >/dev/null
   ;;
 *)
   echo "desktop: no packages known for ${PRETTY_NAME:-this distro}" >&2; exit 3 ;;
 esac
 `
 
-// DesktopBackground is the wallpaper's edge color: the screen's color
-// where there is no wallpaper (or no feh to show it).
+// DesktopBackground is the screen's color without a wallpaper (and until
+// it is drawn).
 const DesktopBackground = "#0d1117"
 
 // desktopResources are the X resources the session merges (xrdb): a
@@ -116,14 +116,9 @@ setsid sh -c '
   # The xterm theme for every xterm, those of the menu too: in the
   # resources of the X server, not in a file of the home.
   printf "%s\n" "` + desktopResources + `" | xrdb -nocpp -merge
-  if [ -n "$wall" ] && command -v feh >/dev/null 2>&1; then
-    bg() { feh --no-fehbg --bg-fill "$wall"; }
-    bg
-    # Fitted anew whenever the viewer resizes the screen.
-    xev -root -event randr | while read -r l; do
-      case $l in RRScreenChangeNotify*) bg ;; esac
-    done &
-  fi
+  # vmchamp draws the wallpaper itself (no tool of the distro needed) and
+  # fits it anew whenever the viewer resizes the screen.
+  [ -z "$wall" ] || ` + GuestBin + ` internal guest wallpaper "$wall" &
   openbox &
   (cd /work 2>/dev/null || cd; exec xterm -geometry 100x28+60+60) &
   wait $x

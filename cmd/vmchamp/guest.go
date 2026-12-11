@@ -40,6 +40,9 @@ var guestCmds = map[string]struct {
 	// a container: a layer VM or a build container, before any Setup
 	// (no InfoFile), so no check of its own.
 	"install": {-1, false, runGuestInstall},
+	// The desktop's (plan.DesktopSession), as its user: the wallpaper,
+	// kept fitted to the screen until the X server ends.
+	"wallpaper": {1, false, func(a []string) error { return guest.Wallpaper(a[0]) }},
 }
 
 // checkVM is CheckVM for the in-machine command cmd: nil in a vmchamp
@@ -67,7 +70,7 @@ func runGuest(_ context.Context, args []string) error {
 	fl := newFlags("internal guest")
 	parseFlags(fl, args)
 	if fl.NArg() < 1 {
-		commandError(fl.Name(), "want a tool: hostname, settime, info, install")
+		commandError(fl.Name(), "want a tool: hostname, settime, info, install, wallpaper")
 	}
 	c, ok := guestCmds[fl.Arg(0)]
 	if !ok {

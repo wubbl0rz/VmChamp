@@ -172,7 +172,9 @@ section after the version it tags).
   /work) in the running machine, forwards it over ssh to a free port on
   the host's localhost and opens `vncviewer` (`--wallpaper FILE`,
   `--port`, `--no-viewer`, `--stop`). Every distro but AlmaLinux 10,
-  which has no X server.
+  which has no X server. vmchamp draws the wallpaper itself (a small X11
+  client of its own, `vmchamp internal guest wallpaper`), fitted anew
+  when the viewer resizes the screen; every xterm gets a dark theme.
 
 ## v0.1.0-beta — 2026-12-06
 
