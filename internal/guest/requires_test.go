@@ -100,7 +100,8 @@ func TestRequiresFits(t *testing.T) {
 		{al8, "container", "alma8", "not on a container with alma8: EL 8 fails"},
 		{al8, "container", "alma9", ""},
 		{al8, "vm", "alma8", ""},
-		{&Requires{Unfit: []Unfit{{Linux: []string{"rhel"}, Why: "w"}}}, "vm", "alma9", "not on a vm with alma9: w"},
+		{&Requires{Unfit: []Unfit{{Linux: []string{"rhel"}, Why: "w"}}}, "vm", "alma9", "not on alma9: w"},
+		{&Requires{Unfit: []Unfit{{Kind: []string{"container"}, Why: "w"}}}, "container", "debian", "not on a container: w"},
 		{&Requires{Kind: []string{"vm"}, Unfit: []Unfit{{Kind: []string{"container"}, Why: "w"}}}, "container", "debian", "vm only"},
 	} {
 		if got := tc.r.Fits(tc.kind, tc.distro); got != tc.want {
