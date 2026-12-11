@@ -933,6 +933,15 @@ section after the version it tags).
 - Argument parsing: one helper for options after the arguments
   (`filter`, `network`, `features`, `self config`, `self rebuild`), one
   subcommand table for `self` and `unattended`.
+- Desktop proof of concept, hidden: `vmchamp internal desktop NAME`
+  installs and starts a VNC desktop (TigerVNC Xvnc, IceWM, an xterm in
+  /work) in the running machine, forwards it over ssh to a free port on
+  the host's localhost and opens `vncviewer` (`--wallpaper FILE`,
+  `--port`, `--no-viewer`, `--stop`). Every distro but AlmaLinux 10,
+  which has no X server. IceWM gets a dark theme of vmchamp's own and
+  its configuration in the runtime dir (`vmchamp internal guest icewm`),
+  the wallpaper covers the screen, Super+1-4 switch workspaces; every
+  xterm is dark, and a viewer that connects gets a terminal.
 
 ## v0.1.0-beta — 2026-12-06
 

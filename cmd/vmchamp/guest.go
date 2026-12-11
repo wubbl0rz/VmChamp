@@ -39,6 +39,9 @@ var guestCmds = map[string]struct {
 	"install": {-1, false, runGuestInstall},
 	// vmchamp start, after Setup: Docker's and Podman's pools.
 	"netpools": {-1, false, func(a []string) error { return guest.NetPoolsApply(os.Stdout, a) }},
+	// The desktop's (plan.DesktopSession), as its user: IceWM's
+	// configuration, into DIR, with the wallpaper WALLPAPER (may be "").
+	"icewm": {2, false, func(a []string) error { return guest.IceWM(a[0], a[1]) }},
 }
 
 func checkVM(cmd string) error {
@@ -63,7 +66,7 @@ func runGuest(_ context.Context, args []string) error {
 	fl := newFlags("internal guest")
 	parseFlags(fl, args)
 	if fl.NArg() < 1 {
-		commandError(fl.Name(), "want a tool: hostname, settime, info, install, netpools")
+		commandError(fl.Name(), "want a tool: hostname, settime, info, install, netpools, icewm")
 	}
 	c, ok := guestCmds[fl.Arg(0)]
 	if !ok {
