@@ -129,7 +129,7 @@ func runReclaimd(ctx context.Context, args []string) error {
 	fl := newFlags("internal reclaimd")
 	parseFlags(fl, args)
 	if fl.NArg() != 0 {
-		commandError(fl.Name(), "want no arguments")
+		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
 	}
 	if err := checkVM("reclaimd"); err != nil {
 		return err

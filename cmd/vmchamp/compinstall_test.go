@@ -437,7 +437,7 @@ func TestCompletionInstallArgs(t *testing.T) {
 	if _, e, code := env("--install", "--uninstall"); code != 2 || !strings.Contains(e, "error: --install or --uninstall, not both") {
 		t.Errorf("both: %d %q", code, e)
 	}
-	if _, e, code := env("--install", "tcsh"); code != 2 || !strings.Contains(e, `error: unknown shell "tcsh", one of bash, fish, zsh`) {
+	if _, e, code := env("--install", "tcsh"); code != 2 || !strings.Contains(e, `error: unknown shell "tcsh": bash, fish or zsh`) {
 		t.Errorf("tcsh: %d %q", code, e)
 	}
 }

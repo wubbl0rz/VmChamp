@@ -264,8 +264,8 @@ func TestCompletionErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"completion"}, "error: which shell? One of bash, fish, zsh"},
-		{[]string{"completion", "tcsh"}, `error: unknown shell "tcsh", one of bash, fish, zsh`},
+		{[]string{"completion"}, "error: name a shell: bash, fish or zsh"},
+		{[]string{"completion", "tcsh"}, `error: unknown shell "tcsh": bash, fish or zsh`},
 		{[]string{"completion", "bash", "zsh"}, `error: unexpected arguments ["zsh"]`},
 		{[]string{"completion", "--x", "bash"}, "error: unknown option --x"},
 		{[]string{"completion", "--path", "vmchamp", "bash"}, `error: --path "vmchamp" is not absolute`},
