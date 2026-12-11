@@ -1,11 +1,8 @@
 package filtertui
 
 import (
-	"errors"
-	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -113,8 +110,7 @@ func popup(t *testing.T, what, v string, want ...string) {
 }
 
 // Every question is a popup over the view: the one on quit, the
-// conflict, the global groups' save, the picker, the question before
-// all, the switch running and what it said.
+// conflict, the global groups' save.
 func TestDialogsArePopups(t *testing.T) {
 	colored(t, false, "")
 	m, _ := press(newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane), "d", "q")
@@ -124,101 +120,15 @@ func TestDialogsArePopups(t *testing.T) {
 	m, _ = press(newModel(t, env, RulesPane), "d")
 	env.file = append(env.file, "allow name/https other.org:@https\n"...)
 	m, _ = press(m, "ctrl+s")
-	popup(t, "conflict", m.View(), "The rules file changed meanwhile.", "y overwrite")
+	popup(t, "conflict", m.View(), "The rules file changed on disk.", "y overwrite")
 
 	m = newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	m.gview.save = true
 	popup(t, "groups save", m.View(), "Save the changes?", "y save   Esc back")
-
-	f := &fakeSwitch{}
-	m = run(modeModel(t, f, "all", "internet", "filtered"), "m")
-	popup(t, "picker", m.View(), "Network mode", "* filtered")
-	m = run(m, "up", "up", "enter")
-	popup(t, "all", m.View(), "Switch to network all?", "y switch   n back")
-	mm, cmd := m.Update(keyMsg("y"))
-	m = mm.(Model)
-	popup(t, "switching", m.View(), "Switching the network to all…")
-	mm, _ = m.Update(cmd())
-	m = mm.(Model)
-	popup(t, "result", m.View(), "myproj  network filtered → all, applied now", "Enter close")
-}
-
-// The switch runs in the view: a command (no tea.Exec, the view stays),
-// the shared switch gets a writer, its lines show in the popup, the
-// header takes the mode at once; keys wait while it runs; Enter closes.
-func TestModeSwitchInView(t *testing.T) {
-	colored(t, false, "")
-	f := &fakeSwitch{}
-	m := run(modeModel(t, f, "all", "internet", "filtered"), "m", "up")
-	mm, cmd := m.Update(keyMsg("enter"))
-	m = mm.(Model)
-	if cmd == nil || m.pick.busy != "internet" || len(f.asked) > 0 {
-		t.Fatalf("not started in the background: %+v %v", m.pick, f.asked)
-	}
-	for _, k := range []string{"q", "esc", "ctrl+c", "enter"} {
-		mm, c := m.Update(keyMsg(k))
-		if m2 := mm.(Model); m2.done || c != nil || m2.pick.busy != "internet" {
-			t.Fatalf("%s while it switches: %+v", k, m2.pick)
-		}
-	}
-	msg, ok := cmd().(modeSwitched)
-	if !ok || !slices.Equal(f.asked, []string{"internet"}) {
-		t.Fatalf("not the switch's message: %T, asked %v", msg, f.asked)
-	}
-	mm, _ = m.Update(msg)
-	m = mm.(Model)
-	v := ansi.Strip(m.View())
-	if !strings.Contains(v, "│  myproj  network filtered → internet, applied now") || m.cfg.Mode != "internet" || !strings.HasPrefix(v, "myproj · internet") {
-		t.Errorf("result, mode %s:\n%s", m.cfg.Mode, v)
-	}
-	m = run(m, "enter")
-	if m.pick.on || strings.Contains(ansi.Strip(m.View()), "applied now") {
-		t.Errorf("enter did not close it: %+v", m.pick)
-	}
-	// An error: the CLI's error: line, its fix under it, after what it
-	// said.
-	f.err = errors.New("myproj has no settings yet: vmchamp setup")
-	m = run(modeModel(t, f, "all", "internet", "filtered"), "m", "up", "enter")
-	v = ansi.Strip(m.View())
-	if !strings.Contains(v, "│  error: myproj has no settings yet") || !strings.Contains(v, "│    vmchamp setup") {
-		t.Errorf("error:\n%s", v)
-	}
-	if m = run(m, "esc"); m.pick.on {
-		t.Errorf("esc did not close it")
-	}
-}
-
-// What the switch said wraps in a popup wider than a small terminal:
-// all of it shows, the frame whole.
-func TestResultWraps(t *testing.T) {
-	m := modeModel(t, &fakeSwitch{}, "internet", "filtered")
-	m.cfg.SwitchMode = func(mode string, w io.Writer) (string, error) {
-		io.WriteString(w, "myproj  network filtered → internet saved · applies at the next start\n\nhint: not at once: network closed has no netd\n  vmchamp stop && vmchamp start\n")
-		return mode, nil
-	}
-	mm, _ := m.Update(tea.WindowSizeMsg{Width: 50, Height: 24})
-	m = run(mm.(Model), "m", "up", "enter")
-	v := ansi.Strip(m.View())
-	for _, l := range strings.Split(v, "\n") {
-		if ansi.StringWidth(l) > 50 {
-			t.Errorf("%d columns: %q", ansi.StringWidth(l), l)
-		}
-	}
-	for _, want := range []string{
-		"│ ╭────────────────────────────────────────────╮",
-		"│ │  myproj  network filtered → internet       │ │",
-		"│ │  saved · applies at the next start         │ │",
-		"│ │    vmchamp stop && vmchamp start           │ │",
-		"╰────────────────────────────────────────────╯",
-	} {
-		if !strings.Contains(v, want) {
-			t.Errorf("no %q:\n%s", want, v)
-		}
-	}
 }
 
 // With VMCHAMP_TUI_PREVIEW a directory: the popups as the terminal gets
-// them (picker, save, result; dark and light), for pictures.
+// them (save; dark and light), for pictures.
 func TestPopupPreview(t *testing.T) {
 	dir := os.Getenv("VMCHAMP_TUI_PREVIEW")
 	if dir == "" {
@@ -227,17 +137,54 @@ func TestPopupPreview(t *testing.T) {
 	for _, light := range []bool{false, true} {
 		theme := map[bool]string{true: "light", false: "dark"}[light]
 		colored(t, light, "")
-		m := modeModel(t, &fakeSwitch{}, "all", "internet", "filtered", "closed")
-		m.cfg.ModeNotes = map[string]string{"all": "the internet, the LAN and the host", "internet": "the internet, not the LAN or the host",
-			"filtered": "only what the network rules allow", "closed": "no network"}
-		pick := run(m, "down", "m", "up")
-		views := map[string]string{"pick": pick.View(), "result": run(pick, "enter").View()}
+		m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 		save, _ := press(m, "d", "q")
-		views["save"] = save.View()
+		views := map[string]string{"save": save.View()}
 		for name, v := range views {
 			if err := os.WriteFile(filepath.Join(dir, theme+"-"+name+".ans"), []byte(v), 0o644); err != nil {
 				t.Fatal(err)
 			}
+		}
+	}
+}
+
+// At any terminal height, in both layouts, no popup's top or bottom
+// edge lies on a line of the view's frame behind it (two frame lines
+// lie next to each other where the panes are stacked).
+func TestPopupOffFrameLines(t *testing.T) {
+	colored(t, false, "")
+	for _, w := range []int{100, 160} {
+		for h := 16; h <= 60; h++ {
+			m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
+			mm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+			m = mm.(Model)
+			base := strings.Split(ansi.Strip(m.View()), "\n")
+			check := func(what, first, last string, v string) {
+				t.Helper()
+				lines := strings.Split(ansi.Strip(v), "\n")
+				top, bottom := -1, -1
+				for i, l := range lines {
+					if top < 0 && strings.Contains(l, first) {
+						top = i - 1
+					}
+					if strings.Contains(l, last) {
+						bottom = i + 1
+					}
+				}
+				if top < 0 || bottom < 0 || bottom >= len(base) {
+					t.Fatalf("%dx%d %s: popup not found:\n%s", w, h, what, ansi.Strip(v))
+				}
+				for _, e := range []int{top, bottom} {
+					if strings.Contains(base[e], "──") {
+						t.Errorf("%dx%d %s: edge on frame line %d:\n%s", w, h, what, e, ansi.Strip(v))
+					}
+				}
+				if !strings.Contains(lines[bottom-1], last) {
+					t.Errorf("%dx%d %s: the keys are not the last line", w, h, what)
+				}
+			}
+			m = run(m, "d", "q")
+			check("save", "Save the changes?", "Esc back", m.View())
 		}
 	}
 }

@@ -26,8 +26,9 @@ type Keyed struct {
 // keyedFiles are the project's paths its key names, by what they are:
 // all of them but the locks (the cache dir's machine and bridge locks
 // are made anew; rm --leftovers lists an old one), settings first.
-// Fork sends the settings, the rules and the home of them; the rest is
-// this host's (timed rules, the record of refusals, the git hooks seen,
+// Fork sends the settings, the rules, the custom setup and the home of
+// them; the rest is
+// this host's (the record of refusals, the git hooks seen,
 // the logs).
 func keyedFiles(p *project.Project) []struct {
 	what string
@@ -39,12 +40,15 @@ func keyedFiles(p *project.Project) []struct {
 	}{
 		{"settings", p.SettingsFile},
 		{"rules", p.RulesFile},
-		{"timed rules", p.TimedRulesFile},
+		{"custom setup", p.CustomFile},
 		{"record of blocks", p.BlockedFile},
 		{"git hooks seen", p.GitSeenFile},
+		{"mounts record", p.MountsFile},
 		{"home", p.HomeDir},
 		{"build log", p.BuildLogFile},
 		{"bridge log", p.BridgeLogFile},
+		{"custom log", p.CustomLogFile},
+		{"custom state", p.CustomStateFile},
 	}
 }
 

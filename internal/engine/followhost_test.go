@@ -13,11 +13,9 @@ import (
 	docker "github.com/fsouza/go-dockerclient"
 )
 
-// The limits of a container machine follow the host at each start: its
-// memory limit is containerMemMiB of the host's memory now, so a host
-// with more (or less) RAM than when the machine was made changes it in
-// place; pids containerPids. Nothing changes where all is as it should
-// be, and the memory stays where the engine cannot limit it now.
+// A container machine's limits follow the host at each start: memory containerMemMiB of
+// the host's now, pids containerPids. Nothing changes if all fits; memory stays if the
+// engine cannot limit it.
 func TestLimitsUpdate(t *testing.T) {
 	const gib = int64(1) << 30
 	pids := int64(containerPids)
@@ -32,8 +30,7 @@ func TestLimitsUpdate(t *testing.T) {
 	if up := limitsUpdate(made(16*gib), k16); up != nil {
 		t.Errorf("made on this host: %v", up)
 	}
-	// The host got more RAM (a fake host memory: 32 GiB, the machine was
-	// made on 16).
+	// The host got more RAM: 32 GiB now, 16 when the machine was made.
 	k32 := engineKind{memTotal: 32 * gib, memLimit: true}
 	want := map[string]int64{"Memory": 30 * gib, "MemorySwap": 60 * gib}
 	if up := limitsUpdate(made(16*gib), k32); !maps.Equal(up, want) {
@@ -64,9 +61,8 @@ func TestLimitsUpdate(t *testing.T) {
 	}
 }
 
-// followHost posts only the limits that change to the engine's update
-// API (Docker's and Podman's compatible one), none if nothing does; an
-// error of the engine says what it said.
+// followHost posts only changed limits to the engine's update API, none if nothing
+// changed; an engine error passes on what it said.
 func TestFollowHost(t *testing.T) {
 	const gib = int64(1) << 30
 	var mu sync.Mutex

@@ -198,7 +198,7 @@ func (m Model) groupsPaneHint() (hintKind, string) {
 		return noHint, ""
 	}
 	if g.own() && m.gview.armed == keyOf(g) {
-		return warnHint, fmt.Sprintf("%s is used by %s: without it those rules do not read; d again deletes it", g.Name, m.usedBy(g))
+		return warnHint, fmt.Sprintf("%s is used by %s: without it those rules are invalid; d again deletes it", g.Name, m.usedBy(g))
 	}
 	if g.own() {
 		if e := m.groupErr(g); e != "" {
@@ -270,7 +270,7 @@ func (m Model) groupsKeys() []string {
 	}
 	if g, ok := m.openGroup(); ok {
 		if g.own() {
-			out = []string{k("e", "edit"), k("a", "add"), k("d", "del"), k("c", "copy"), k("Ctrl+S", "save")}
+			out = []string{k("e", "edit"), k("a", "add"), k("d", "delete"), k("c", "copy"), k("Ctrl+S", "save")}
 		} else {
 			out = []string{k("c", "copy")}
 		}
@@ -280,7 +280,7 @@ func (m Model) groupsKeys() []string {
 	if m.cfg.Global {
 		back = k("Esc", "quit")
 	}
-	out = []string{k("Enter", "entries"), k("e", "edit"), k("a", "new"), k("d", "del"), k("c", "copy"), k("Ctrl+S", "save")}
+	out = []string{k("Enter", "entries"), k("e", "edit"), k("a", "new"), k("d", "delete"), k("c", "copy"), k("Ctrl+S", "save")}
 	out = append(out, rules...)
 	return append(out, back, k("q", "quit"), k("↑↓", "select"), k("PgUp/PgDn", "page"), k("Home/End", "top/end"))
 }

@@ -2,14 +2,11 @@
 
 package e2e
 
-// The live tests check what vmchamp does, not how it words it: exit
-// codes, the JSON of vmchamp unattended and vmchamp-info --json, the
-// files it writes, and the effect in the machine. The wording of its
-// messages is the unit tests' (cmd/vmchamp: help goldens, output
-// tests), which run in seconds and regenerate; a reworded message must
-// not fail a nightly run. Where nothing else tells, a check takes a
-// short keyword that names the thing (a machine, a rule, a mode, a
-// path, the tag error:), never a sentence.
+// The live tests check what vmchamp does, not its wording (exit codes,
+// unattended and vmchamp-info JSON, files, effects in the machine): wording
+// belongs to the fast unit tests, and a reworded message must not fail a
+// nightly run. Where nothing else tells, check a short keyword (a name, a
+// rule, a path, the tag error:), never a sentence.
 
 import (
 	"bytes"
@@ -49,8 +46,8 @@ func wantExit(t testing.TB, what, out string, err error, code int) bool {
 	return true
 }
 
-// refusedErr is how vmchamp refuses: exit 1 with a line tagged error:.
-// It tells whether out and err are that.
+// refusedErr tells whether out and err are a vmchamp refusal: exit 1 with
+// a line tagged error:.
 func refusedErr(out string, err error) bool {
 	return exitCode(err) == 1 && hasTag(out, "error")
 }
@@ -77,9 +74,8 @@ func hasTag(out, tag string) bool {
 	return false
 }
 
-// hasWords tells whether out has each of words, each a keyword (not a
-// sentence): a name, a path, a rule. A word that starts or ends with a
-// letter or digit must not be part of a longer word there.
+// hasWords tells whether out has each of words (keywords, not sentences)
+// as whole words.
 func hasWords(out string, words ...string) bool {
 	for _, w := range words {
 		if !wordRe(w).MatchString(out) {
@@ -114,8 +110,7 @@ func wantWords(t testing.TB, what, out string, words ...string) bool {
 	return true
 }
 
-// runSplit is run with stdout apart: stdout (for JSON), all of the
-// output (both, for the log) and the error.
+// runSplit is run with stdout apart (for JSON); all is both, for the log.
 func (m *machine) runSplit(t testing.TB, timeout time.Duration, args ...string) (stdout, all string, err error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -169,12 +164,6 @@ type filterState struct {
 		Comment string `json:"comment"`
 		Broken  string `json:"broken"`
 	} `json:"rules"`
-	Timed []struct {
-		Ref   string `json:"ref"`
-		Text  string `json:"text"`
-		Until string `json:"until"`
-		Error string `json:"error"`
-	} `json:"timed"`
 	GroupsUsed []string `json:"groups_used"`
 	Errors     []struct {
 		File  string `json:"file"`
@@ -261,9 +250,9 @@ func (m *machine) blockedJSON(t testing.TB) blockedState {
 	return b
 }
 
-// waitEvent waits until m's netd recorded a refusal since (by its time)
-// that match tells, within timeout, and returns it. again (if not nil)
-// is called every few seconds meanwhile: the refused try once more.
+// waitEvent waits up to timeout for a netd refusal after since that
+// matches, and returns it. again, if not nil, retries the refused try every
+// few seconds.
 func (m *machine) waitEvent(t testing.TB, since time.Time, timeout time.Duration, what string, match func(blockEvent) bool, again func()) (blockEvent, bool) {
 	t.Helper()
 	end := time.Now().Add(timeout)
@@ -307,7 +296,7 @@ type guestInfo struct {
 		HostAlias string `json:"host_alias"`
 		Gateway   string `json:"gateway"`
 		Rules     bool   `json:"rules"`
-		Until     string `json:"until"`
+		UntilStop bool   `json:"until_stop"`
 		Then      string `json:"then"`
 	} `json:"network"`
 	Filter *struct {
@@ -315,10 +304,6 @@ type guestInfo struct {
 			Num  int    `json:"num"`
 			Text string `json:"text"`
 		} `json:"rules"`
-		Timed []struct {
-			Text  string `json:"text"`
-			Timed string `json:"timed"`
-		} `json:"timed"`
 		Groups []struct {
 			Name   string `json:"name"`
 			Origin string `json:"origin"`
@@ -360,9 +345,8 @@ type netTest struct {
 	Answers []struct {
 		Allowed bool `json:"allowed"`
 		Rule    *struct {
-			Num   int    `json:"num"`
-			Text  string `json:"text"`
-			Timed string `json:"timed"`
+			Num  int    `json:"num"`
+			Text string `json:"text"`
 		} `json:"rule"`
 		Ask   string `json:"ask"`
 		Entry string `json:"entry"`
@@ -384,18 +368,15 @@ func (m *machine) guestFilterTest(t testing.TB, target string) (netTest, int) {
 	return nt, code
 }
 
-// readyRe is what start shows in a terminal when the machine is ready,
-// before it connects (tm.expect): the machine's name and the word
-// ready, not the rest of the line. Without a terminal check the state
-// instead (m.start, wantRunning).
+// readyRe matches start's "name ready" in a terminal, before it connects.
+// Without a terminal check the state instead (wantRunning).
 func readyRe(name string) string {
 	return regexp.QuoteMeta(name) + `\s+ready\b`
 }
 
-// wantFailed fails t (not fatally) unless err is an exit with code and
-// out names each of words. For the guest's helpers (vmchamp-copy,
-// vmchamp-forward, ...: exit 1, "name: what" without the error: tag),
-// through ssh (whose own failure is 255).
+// wantFailed fails t (not fatally) unless err is an exit with code and out
+// names each of words. For guest helpers run through ssh (vmchamp-copy ...:
+// no error: tag; ssh's own failure is 255).
 func wantFailed(t testing.TB, what, out string, err error, code int, words ...string) bool {
 	t.Helper()
 	if exitCode(err) != code || !hasWords(out, words...) {
@@ -405,15 +386,14 @@ func wantFailed(t testing.TB, what, out string, err error, code int, words ...st
 	return true
 }
 
-// wantNetworkNow fails t (fatally) unless the running m is in network
-// mode now, no timed switch: a switch applied at once records the
-// machine's mode (unattended status network), one saved for the next
-// start does not. what and out are the command before, for the log.
+// wantNetworkNow fails t (fatally) unless the running m is in network mode
+// now with no timed switch (a switch saved for the next start would not
+// show in status). what and out are the command before, for the log.
 func (m *machine) wantNetworkNow(t testing.TB, mode, what, out string) {
 	t.Helper()
 	st := m.statusJSON(t)
-	if st.State != "running" || st.Network != mode || st.NetworkTimed != nil {
-		t.Fatalf("%s: after %s: state %q, network %q (timed %+v), want running in %s now:\n%s", m.name, what, st.State, st.Network, st.NetworkTimed, mode, indent(out))
+	if st.State != "running" || st.Network != mode || st.NetworkUntilStop != nil {
+		t.Fatalf("%s: after %s: state %q, network %q (until stop %+v), want running in %s now:\n%s", m.name, what, st.State, st.Network, st.NetworkUntilStop, mode, indent(out))
 	}
 }
 
@@ -427,9 +407,7 @@ type selfReport struct {
 	} `json:"sections"`
 }
 
-// selfCheck is one check of selfReport: status info, ok, warning or
-// error, its label (a stable name: "virtiofsd sandbox", "container
-// machines") and the words.
+// selfCheck is one check of selfReport; Label is a stable name.
 type selfCheck struct {
 	Status string `json:"status"`
 	Label  string `json:"label"`
@@ -471,9 +449,8 @@ func (m *machine) selfJSON(t testing.TB) selfReport {
 	return parseSelfReport(t, out)
 }
 
-// machineNames are the machines vmchamp unattended ls lists (m's
-// environment), sorted: "name state" each, to tell that a refused
-// command made, removed, started or stopped none.
+// machineNames lists unattended ls as sorted "name state" lines, to tell
+// that a refused command changed no machine.
 func machineNames(t testing.TB, m *machine) []string {
 	t.Helper()
 	var ls struct {

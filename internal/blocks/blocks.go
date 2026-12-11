@@ -1,11 +1,9 @@
 // Package blocks is the record of what a machine in network mode
-// filtered was refused: the last MaxEvents refusals (Event) and a
-// summary per target (Target) with the rule line that would allow it.
-// netd keeps it (Recorder) and saves it beside the project's rules file
-// (Path); vmchamp filter blocked shows it, vmchamp filter add offers its
-// suggestions. It is a record of what the machine tried to reach: on
-// the host only, capped, cleared by filter blocked --clear and removed
-// by rm.
+// filtered was refused: the last MaxEvents refusals (Event) and a summary
+// per target (Target) with the rule line that would allow it. netd keeps
+// it (Recorder) beside the project's rules file (Path); vmchamp filter
+// blocked shows it, filter add offers its suggestions. Host only, capped,
+// cleared by filter blocked --clear, removed by rm.
 package blocks
 
 import (
@@ -47,12 +45,8 @@ type Event struct {
 	RuleText string `json:"rule_text,omitempty"`
 }
 
-// Suggest is the rule line that would allow e, "" if none would (a
-// name no rule can take, the host by a name): egress.SuggestCarried, as
-// allow name/https NAME:@https for a name netd's DNS refused or HTTPS
-// (NAME:PORT for a TLS server name on another port), allow ip/tcp
-// NAME:PORT for a name off 80 and 443 that carried none, allow ip/tcp
-// A/32:PORT for an address, allow ip/tcp @host:PORT for the host.
+// Suggest is the rule line that would allow e (egress.SuggestCarried),
+// "" if none would (a name no rule can take, the host by a name).
 func (e Event) Suggest() string {
 	carried := map[string]string{"https": egress.WhatTLS, "http": egress.WhatHTTP}[e.Carries]
 	return egress.SuggestCarried(e.Kind, e.Name, e.Addr, e.Port, carried)
@@ -108,15 +102,14 @@ type Target struct {
 	// decides it), AllowedText its text; 0: none does. Set by vmchamp.
 	AllowedBy   int    `json:"allowed_by,omitempty"`
 	AllowedText string `json:"allowed_text,omitempty"`
-	// AllowedTimed: a timed rule (vmchamp filter add --for) allows it by
-	// now, its name ("t1", AllowedBy 0) and its end AllowedUntil.
-	AllowedTimed string    `json:"allowed_timed,omitempty"`
-	AllowedUntil time.Time `json:"allowed_until,omitzero"`
 	// Hidden are warnings that a group of vmchamp's, hidden by one of
 	// the user's of its name, would take the target in a rule naming
 	// it (vmchamp filter test says them too). Set by vmchamp.
 	Hidden []string `json:"hidden,omitempty"`
 }
+
+// AllowedNow tells whether a rule allows t by now (AllowedBy).
+func (t *Target) AllowedNow() bool { return t.AllowedBy != 0 }
 
 // Together is ts in their order, but the targets of one group (Group)
 // together: each right after the first of its group.
@@ -140,10 +133,6 @@ func Together(ts []Target) []Target {
 	}
 	return out
 }
-
-// AllowedNow tells whether a rule allows t by now (AllowedBy,
-// AllowedTimed).
-func (t *Target) AllowedNow() bool { return t.AllowedBy != 0 || t.AllowedTimed != "" }
 
 // HasKind tells whether t was refused as kind.
 func (t *Target) HasKind(kind string) bool { return slices.Contains(t.Kinds, kind) }

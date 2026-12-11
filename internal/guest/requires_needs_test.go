@@ -9,10 +9,8 @@ import (
 	"testing"
 )
 
-// testLookup is a catalog's requires: docker vm only, podman and build
-// anywhere, inner (as vmchamp) docker or podman or kvm, kvmonly kvm,
-// needsdocker docker, loop a cycle with loop2, ghost a feature there
-// is not.
+// testLookup is a test catalog's requires; loop and loop2 form a cycle,
+// ghost needs a feature that does not exist.
 func testLookup() Lookup {
 	rs := map[string]*Requires{
 		"docker":      {Kind: []string{"vm"}, Hint: "take podman"},
@@ -54,22 +52,22 @@ func TestRequiresMissing(t *testing.T) {
 		{"needsdocker", ct(), "needs docker"},
 		// kvm
 		{"kvmonly", vm(true), ""},
-		{"kvmonly", vm(false), "needs nested"},
-		{"kvmonly", ct(), "needs a vm with nested"},
-		{"kvmonly", Machine{Kind: "container", Nested: true}, "needs a vm with nested"}, // nested is vm's
+		{"kvmonly", vm(false), "needs nested on"},
+		{"kvmonly", ct(), "needs a vm with nested on"},
+		{"kvmonly", Machine{Kind: "container", Nested: true}, "needs a vm with nested on"}, // nested is vm's
 		// features and kvm together
 		{"both", vm(true, "build"), ""},
 		{"both", vm(true), "needs build"},
-		{"both", vm(false, "build"), "needs nested"},
-		{"both", vm(false), "needs build and nested"},
+		{"both", vm(false, "build"), "needs nested on"},
+		{"both", vm(false), "needs build and nested on"},
 		// any: one alternative is enough
 		{"inner", vm(false, "docker"), ""},
 		{"inner", vm(false, "podman"), ""},
 		{"inner", vm(true), ""},
 		{"inner", vm(true, "docker", "podman"), ""},
 		{"inner", ct("podman"), ""},
-		{"inner", vm(false), "needs docker or podman, or nested"},
-		{"inner", vm(false, "build"), "needs docker or podman, or nested"},
+		{"inner", vm(false), "needs docker or podman, or nested on"},
+		{"inner", vm(false, "build"), "needs docker or podman, or nested on"},
 		// In a container neither docker nor kvm can be: only podman.
 		{"inner", ct(), "needs podman"},
 		{"inner", ct("build"), "needs podman"},
@@ -92,7 +90,7 @@ func TestRequiresMissing(t *testing.T) {
 	if got := lin.Misfit(vm(false), of); got != "only on fedora" {
 		t.Errorf("linux first: %q", got)
 	}
-	if got := lin.Misfit(Machine{Kind: "vm", CanKVM: true, Distro: "fedora"}, of); got != "needs nested" {
+	if got := lin.Misfit(Machine{Kind: "vm", CanKVM: true, Distro: "fedora"}, of); got != "needs nested on" {
 		t.Errorf("then kvm: %q", got)
 	}
 	if got := lin.Misfit(Machine{Kind: "vm", CanKVM: true, Distro: "fedora", Nested: true}, of); got != "" {
@@ -111,10 +109,10 @@ func TestRequiresPossible(t *testing.T) {
 		{"inner", "vm", ""},
 		{"inner", "container", ""}, // podman
 		{"kvmonly", "vm", ""},
-		{"kvmonly", "container", "needs a vm with nested"},
+		{"kvmonly", "container", "needs a vm with nested on"},
 		{"needsdocker", "vm", ""},
 		{"needsdocker", "container", "needs docker (vm only: take podman)"},
-		{"both", "container", "needs a vm with nested"},
+		{"both", "container", "needs a vm with nested on"},
 		{"ghost", "vm", "needs nope (no such feature)"},
 		{"loop", "vm", ""},
 		{"docker", "container", "vm only: take podman"},
@@ -125,13 +123,13 @@ func TestRequiresPossible(t *testing.T) {
 		}
 	}
 	only := &Requires{Any: []Alternative{{Features: []string{"docker"}}, {KVM: true}}}
-	if got := only.Possible(Machine{Kind: "container", Distro: "debian"}, of); got != "needs docker or a vm with nested" {
+	if got := only.Possible(Machine{Kind: "container", Distro: "debian"}, of); got != "needs docker or a vm with nested on" {
 		t.Errorf("no alternative in a container: %q", got)
 	}
 	if got := only.Possible(Machine{Kind: "vm", Distro: "debian", CanKVM: true}, of); got != "" {
 		t.Errorf("on vm: %q", got)
 	}
-	if got := only.Missing(Machine{Kind: "container", Distro: "debian"}, of); got != "needs docker or a vm with nested" {
+	if got := only.Missing(Machine{Kind: "container", Distro: "debian"}, of); got != "needs docker or a vm with nested on" {
 		t.Errorf("missing, none possible: %q", got)
 	}
 }
@@ -165,7 +163,7 @@ func TestVmchampFeature(t *testing.T) {
 	if got := f.Requires.Text(); got != "vm; docker|podman|kvm" {
 		t.Errorf("requires %q", got)
 	}
-	if got := f.Requires.Missing(Machine{Kind: "vm", CanKVM: true, Distro: "debian"}, of); got != "needs docker or podman, or nested" {
+	if got := f.Requires.Missing(Machine{Kind: "vm", CanKVM: true, Distro: "debian"}, of); got != "needs docker or podman, or nested on" {
 		t.Errorf("vm alone: %q", got)
 	}
 	// A container machine cannot run machines of its own: vm only.

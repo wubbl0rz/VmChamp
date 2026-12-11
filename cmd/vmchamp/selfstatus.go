@@ -1,10 +1,8 @@
 package main
 
-// How vmchamp self status prints check's sections (docs/dev/output-style.md):
-// a header line "vmchamp  <version>  all fine · …" that is never left
-// out, with --verbose the blocks of check.Blocks (host, vm, the engine,
-// disk) and tables of the bases and machines, then the problems
-// git-style (check.Render).
+// self status output (docs/dev/output-style.md): an always-present header
+// line, with --verbose the check blocks and tables, then the problems
+// (check.Render).
 
 import (
 	"cmp"
@@ -23,15 +21,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// selfTables are the tables of self status --verbose: rows of the bases
-// (linux, for, age, used by) and of the machines (name, backend, state,
-// linux).
+// selfTables are the --verbose tables of bases and machines.
 type selfTables struct {
 	bases, machines [][]string
 }
 
-// renderSelf prints self status of sections on w, with tables t when
-// verbose; it returns how many items failed.
+// renderSelf returns how many items failed.
 func renderSelf(w io.Writer, sections []check.Section, verbose bool, t selfTables) int {
 	fails, warns := 0, 0
 	for _, it := range check.Problems(sections, false) {
@@ -56,7 +51,7 @@ func renderSelf(w io.Writer, sections []check.Section, verbose bool, t selfTable
 	if !verbose {
 		head += ui.Aside(strings.Join(selfBrief(sections), " · "))
 	}
-	fmt.Fprintln(w, head)
+	fmt.Fprintln(w, ui.Wrap(head, 2))
 	if verbose {
 		tables := func() {
 			if len(t.bases) > 0 {
@@ -86,8 +81,7 @@ func renderSelf(w io.Writer, sections []check.Section, verbose bool, t selfTable
 	return fails
 }
 
-// selfBrief is the aside of the header of self status: the engine, kvm,
-// the machines, the disk vmchamp uses and the free space.
+// selfBrief is the header's summary aside.
 func selfBrief(sections []check.Section) []string {
 	var parts []string
 	add := func(label, suffix string) {
@@ -103,13 +97,10 @@ func selfBrief(sections []check.Section) []string {
 	return parts
 }
 
-// selfTablesOf are the tables of self status --verbose: the bases
-// vmchamp recorded (engine.Bases) and which of the machines ms are made
-// of them, and the machines of the projects in ms.
 func selfTablesOf(ms []engine.Machine, now time.Time) selfTables {
 	var t selfTables
 	bases, _ := engine.Bases()
-	// The newest record of each reference, of whichever engine.
+	// The newest record per reference, across engines.
 	type rec struct {
 		ref string
 		b   engine.Base
@@ -165,8 +156,7 @@ func selfTablesOf(ms []engine.Machine, now time.Time) selfTables {
 	return t
 }
 
-// baseLinux is the Linux of base b, by its owner (baseOwner):
-// "Debian 13".
+// baseLinux: "Debian 13".
 func baseLinux(b engine.Base) string {
 	parts := strings.Split(b.Owner, "/")
 	if len(parts) < 2 {
@@ -180,11 +170,10 @@ func baseLinux(b engine.Base) string {
 	return title
 }
 
-// count is n and the word s for it: "1 error", "2 errors".
+// count: "1 error", "2 errors".
 func count(n int, s string) string { return fmt.Sprintf("%d %s", n, plural(n, s)) }
 
-// baseKind is what base b is for, by its owner (baseOwner): "vm" or
-// "container".
+// baseKind: "vm" or "container".
 func baseKind(b engine.Base) string {
 	if parts := strings.Split(b.Owner, "/"); len(parts) > 2 && parts[2] == plan.BaseKindVM {
 		return "vm"

@@ -5,25 +5,26 @@ Show the machine's logs on the host.
 ## Usage
 
 ```text
-Usage: vmchamp logs [options] [NAME | DIR]
+Usage: vmchamp logs [options]
 
-Show the project's logs on the host. Default: the end of each log.
+Show the end of each project log on the host; inside the machine, journalctl.
 
 Options:
-  --build          show the last image build
-  --bridge         show host requests and network refusals
-  --console        show the vm's serial console
-  --builder        show the vm builder's console
-  --builder-net    show the vm builder's network helper
-  --bootstrap      show the last builder bootstrap
-  --bootstrap-net  show the last bootstrap's network helper
-  -f, --follow     keep printing new lines
-  --path           print the log paths only
-  --raw            print the log unchanged, with escape codes
-  -h, --help       show this help
+  --build                 the last image build
+  --custom                the custom setup's run_layer and run_user
+  --bridge                host requests and network refusals
+  --console               the machine's console (vm) or output (container)
+  --builder               the vm builder's console and network helper
+  --bootstrap             the last builder bootstrap and its network helper
+  -f, --follow            keep printing new lines
+  --path                  print the log paths only
+  --raw                   print the log unchanged, with escape codes
+  -m, --machine NAME|DIR  a machine, not this directory's; repeatable
+  --all                   every machine; with -f also those started later
+  -h, --help              show this help
 
 Examples:
-  vmchamp logs -f
+  vmchamp logs -f -m web -m api
   vmchamp logs --console --raw | less -R
 ```
 
@@ -32,12 +33,13 @@ Examples:
 | log | holds |
 |---|---|
 | `build` | the last image build |
+| `custom` | the custom setup's output: its `run_layer` build and `run_user`'s runs ([setup](setup.md#custom-setup)) |
 | `bridge` | the machine's requests to the host (`vmchamp-open`, `-copy`, `-forward`), network refusals, in filtered also refused DNS names and rule reloads, and clock corrections |
-| `console` | vm only: the serial console, with kernel and boot messages and the last words of a crash |
+| `console` | vm: the serial console, with kernel and boot messages and the last words of a crash; container: its output, what `docker logs` shows, no file: systemd's boot status (`[  OK  ] Started …`, failed units) and its early messages |
 | `builder` | the builder vm's console, last boot (shared by all projects) |
-| `builder-net` | the builder's network helper, all boots |
+| `builder-net` | the builder's network helper, all boots (`--builder` shows it too) |
 | `bootstrap` | the console of the last builder bootstrap |
-| `bootstrap-net` | the network helper of the last bootstrap |
+| `bootstrap-net` | the network helper of the last bootstrap (`--bootstrap` shows it too) |
 
 The machine's own logs (journalctl) are in the machine.
 
@@ -46,10 +48,42 @@ The machine's own logs (journalctl) are in the machine.
 - Without an option: each log with its last change, path and last 20 lines.
   Lines over 300 characters are cut.
 - With a log option: that log in full, through `$PAGER` (else less) on a
-  terminal. `--console` on container is an error.
-- `--path` prints only the paths.
+  terminal.
+- `--path` prints only the paths. A container's console has none: `--path`
+  names `docker logs NAME` (or `podman logs`) on stderr instead, and with
+  `--console` alone it is an error.
 - `-f` shows the last 20 lines, then new ones until Ctrl+C, each prefixed with
   its log's name. It waits for logs and machines that do not exist yet, and
-  ends with exit 0 when `vmchamp rm` removes the machine.
+  ends with exit 0 when `vmchamp rm` removes the machine. A container's
+  console goes on after a restart with its new boot.
 - Escape sequences from the machine are removed, also in pipes and files.
   `--raw` keeps them: `vmchamp logs --console --raw | less -R`.
+
+### Several machines
+
+`-m` more than once shows the logs of each machine named, `--all` those of
+every machine `vmchamp ls` lists, stopped ones too.
+
+- Without `-f`: one machine after another, each under a heading with its
+  name and directory.
+- With `-f`: the lines of all of them interleaved as they are written, each
+  prefixed with the machine's name (each machine in its own colour; plain
+  with `NO_COLOR` or in a pipe), then the log's name:
+
+  ```text
+  web console       │ [  OK  ] Started nginx.service
+  api console       │ [  OK  ] Reached target multi-user.target
+  ```
+
+  The name column is as wide as the longest name. The builder's logs, the
+  same for all machines, come once, with no machine name. When `vmchamp rm`
+  removes one machine, its logs end; with `-m`, `-f` ends when all of them
+  are gone. With `--all`, `-f` goes on until Ctrl+C and follows machines
+  made later too (`machine added` on stderr); a longer name widens the
+  column from then on.
+- `--path` prints the paths of all of them, each once. `--raw` takes one
+  machine: it prints a log unchanged, with no machine names. `--all` and
+  `-m` do not go together.
+
+`vmchamp rm` also takes `-m` more than once. Every other command takes one
+machine: a second `-m` there is an error.

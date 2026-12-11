@@ -38,7 +38,7 @@ func TestForProject(t *testing.T) {
 		}
 	}
 	got := strings.Join(labels, ",")
-	if !strings.Contains(got, "container engine") || !strings.Contains(got, "vmchamp-app") {
+	if !strings.Contains(got, "container engine") || !strings.Contains(got, ",app") {
 		t.Errorf("items %s: want the engine that does not answer and the machine's netd\n%+v", got, s.Items)
 	}
 	for _, it := range s.Items {

@@ -1,4 +1,4 @@
-summary = "mise (tools and runtimes: node, python, go, …) from mise's own repository (Arch's package there), active in every interactive bash"
+summary = "mise, for tools and runtimes (node, python, go, …)"
 
 [packages]
 debian = ["mise"]

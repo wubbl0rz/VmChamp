@@ -25,12 +25,8 @@ func Image(cli *docker.Client, ref string) (*docker.Image, error) {
 	return img, nil
 }
 
-// RepoDigest is img's digest in the repository of ref (a tag, as
-// "docker.io/library/debian:stable-slim"): "<ref's repository>@sha256:…",
-// what the pull resolved the tag to. "" if the engine knows none (an
-// image built locally, not pulled). Engines name the repository
-// differently (Docker "debian", Podman "docker.io/library/debian"): any
-// spelling of the same one counts.
+// RepoDigest is "<ref's repo>@sha256:…" the tag ref was pulled as; "" for a
+// local build. Docker and Podman spell the repo differently; either matches.
 func RepoDigest(img *docker.Image, ref string) string {
 	if img == nil {
 		return ""
@@ -45,8 +41,7 @@ func RepoDigest(img *docker.Image, ref string) string {
 	return ""
 }
 
-// normRepo is a Docker Hub repository without the default registry and
-// namespace: "docker.io/library/debian" → "debian".
+// normRepo strips Docker Hub's registry and library/: "docker.io/library/debian" → "debian".
 func normRepo(r string) string {
 	for _, p := range []string{"docker.io/", "index.docker.io/", "registry-1.docker.io/"} {
 		if s, ok := strings.CutPrefix(r, p); ok {
@@ -57,8 +52,7 @@ func normRepo(r string) string {
 	return strings.TrimPrefix(r, "library/")
 }
 
-// ImageAge is how an image the engine has is shown when a pull of it
-// failed: its digest (else its ID) and when it was made upstream.
+// ImageAge describes a local image (digest or ID, age) when its pull failed.
 func ImageAge(img *docker.Image, ref string) string {
 	id := RepoDigest(img, ref)
 	if id == "" {
@@ -70,11 +64,8 @@ func ImageAge(img *docker.Image, ref string) string {
 	return fmt.Sprintf("%.19s, created %s", id, ui.Ago(img.Created))
 }
 
-// RemoveIfUntagged removes image id once a rebuild has moved its tag away.
-// Images that still have a tag, or that an engine container uses, are kept:
-// the engine refuses those without force. (vm machines do not count:
-// they run from a disk of their own.) Failing to remove is reported, not
-// an error.
+// RemoveIfUntagged removes image id once a rebuild moved its tag away. The
+// engine keeps it if tagged or used by a container; failure is only logged.
 func RemoveIfUntagged(ctx context.Context, cli *docker.Client, id string, log io.Writer) {
 	img, err := cli.InspectImage(id)
 	if err != nil || len(img.RepoTags) > 0 {
@@ -96,9 +87,8 @@ func RemoveImage(ctx context.Context, cli *docker.Client, ref string) error {
 	return nil
 }
 
-// ShortTag is an engine's name of an image as vmchamp writes it: Podman
-// lists vmchamp-base:x as "localhost/vmchamp-base:x" (built) or
-// "docker.io/library/vmchamp-base:x" (tagged through its Docker API).
+// ShortTag strips the prefixes Podman adds to vmchamp's tags
+// ("localhost/" when built, "docker.io/library/" when tagged via its Docker API).
 func ShortTag(tag string) string {
 	for _, p := range []string{"localhost/", "docker.io/library/", "docker.io/"} {
 		if s, ok := strings.CutPrefix(tag, p); ok {
@@ -108,12 +98,9 @@ func ShortTag(tag string) string {
 	return tag
 }
 
-// RemoveTags removes the tags of repo ("": of any repository) other than
-// keep (a full reference; "" keeps none), on images with all of labels
-// ("key" or "key=value") and none of the keys of "!key" ones. The engine
-// deletes an image along with its last tag, unless an image built on it or
-// a container still uses it: then it only loses the tag, and goes once
-// those are gone. Failing to remove is reported, not an error.
+// RemoveTags removes repo's tags ("": any repo) except keep, on images with
+// all labels ("key", "key=value") and none of the "!key" ones. An image goes
+// with its last tag unless still in use. Failures are only logged.
 func RemoveTags(ctx context.Context, cli *docker.Client, repo, keep string, labels []string, log io.Writer) {
 	filters := map[string][]string{}
 	if repo != "" {
@@ -153,8 +140,7 @@ func RemoveTags(ctx context.Context, cli *docker.Client, repo, keep string, labe
 	}
 }
 
-// RemoveVolume removes the engine volume name; a missing one is not an
-// error.
+// RemoveVolume removes the engine volume name; a missing one is not an error.
 func RemoveVolume(ctx context.Context, cli *docker.Client, name string) error {
 	err := cli.RemoveVolumeWithOptions(docker.RemoveVolumeOptions{Name: name, Context: ctx})
 	if err != nil && !errors.Is(err, docker.ErrNoSuchVolume) {

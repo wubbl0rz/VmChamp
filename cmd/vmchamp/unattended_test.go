@@ -13,12 +13,11 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// vmchamp unattended has its own help pages (hidden otherwise:
-// TestHiddenCommands).
+// vmchamp unattended has its own help pages (otherwise hidden: TestHiddenCommands).
 func TestUnattendedPages(t *testing.T) {
 	for name, want := range map[string][]string{
 		"unattended":        {"Usage: vmchamp unattended COMMAND", "  status ", "JSON"},
-		"unattended status": {"Usage: vmchamp unattended status [NAME | DIR]", "JSON"},
+		"unattended status": {"Usage: vmchamp unattended status [-m NAME|DIR]", "JSON"},
 	} {
 		if _, ok := pages[name]; !ok {
 			t.Fatalf("no help page for %s", name)
@@ -34,7 +33,7 @@ func TestUnattendedPages(t *testing.T) {
 	}
 }
 
-// unattended status: what a program reads, as JSON.
+// unattended status's JSON.
 func TestStateOf(t *testing.T) {
 	p := isolatedProject(t)
 	st, err := stateOf(p, "/home/u", nil, nil)
@@ -44,7 +43,7 @@ func TestStateOf(t *testing.T) {
 	if st.State != "none" || st.Settings || st.Name != p.Name || st.Machine != p.VM() || st.Scratch {
 		t.Errorf("no machine: %+v", st)
 	}
-	if !slices.Equal(st.SSH.Aliases, []string{p.Name, p.Name + ".open"}) || st.SSH.Config != "/home/u/.ssh/vmchamp/"+p.Name+".conf" {
+	if !slices.Equal(st.SSH.Aliases, []string{p.Name + ".vmchamp", "open." + p.Name + ".vmchamp"}) || st.SSH.Config != "/home/u/.ssh/vmchamp/"+p.Name+".conf" {
 		t.Errorf("ssh: %+v", st.SSH)
 	}
 	if st.Paths["settings"] == "" || st.Paths["home"] == "" || st.Paths["bridge_log"] == "" {
@@ -68,7 +67,7 @@ func TestStateOf(t *testing.T) {
 	if st, _ = stateOf(p, "/home/u", s, m); st.State != "running" {
 		t.Errorf("running: %q", st.State)
 	}
-	// Lists are lists, never null.
+	// Lists are never null.
 	b, _ := json.Marshal(st)
 	if strings.Contains(string(b), "null") {
 		t.Errorf("JSON with null: %s", b)
@@ -76,8 +75,8 @@ func TestStateOf(t *testing.T) {
 	if strings.Contains(string(b), "made_by_newer") {
 		t.Errorf("made_by_newer of a machine of an older vmchamp: %s", b)
 	}
-	// One a newer vmchamp made: said so, with the fix, as the downgrade
-	// guard says it; neither outdated nor resized.
+	// Made by a newer vmchamp: reported as the downgrade guard does, not as
+	// outdated or resized.
 	m.Labels[machineRevLabel] = strconv.Itoa(plan.MachineRev + 1)
 	m.Labels[builtByLabel] = "9.0.0"
 	st, _ = stateOf(p, "/home/u", s, m)

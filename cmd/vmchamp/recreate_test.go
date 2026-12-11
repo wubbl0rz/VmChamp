@@ -10,7 +10,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// start and scratch take --recreate, and --rebuild no more.
+// start and scratch take --recreate, not --rebuild.
 func TestStartFlagsRecreate(t *testing.T) {
 	for _, name := range []string{"start", "scratch"} {
 		recreate = false
@@ -31,10 +31,10 @@ func TestStartFlagsRecreate(t *testing.T) {
 	recreate = false
 }
 
-// planRecreate: a running machine is refused with the commands that
-// stop and recreate it; a stopped one goes, /work and the home stay
-// (a scratch machine has no /work); the features' layer is anew only
-// with features; without a machine nothing goes.
+// planRecreate refuses a running machine with the commands to stop and
+// recreate it; a stopped one goes while /work and home stay (scratch has
+// no /work); the feature layer is new only with features; no machine,
+// nothing goes.
 func TestPlanRecreate(t *testing.T) {
 	dir := t.TempDir()
 	p := project.At(dir)
@@ -53,8 +53,8 @@ func TestPlanRecreate(t *testing.T) {
 	if first != p.Name+" is running: --recreate replaces only a stopped machine" {
 		t.Errorf("error %q", first)
 	}
-	// Not the current directory's project: by its dir.
-	if want := "  vmchamp stop " + dir + " && vmchamp start --recreate " + dir; fix != want {
+	// Not the current directory's project: named by its dir.
+	if want := "  vmchamp stop -m " + dir + " && vmchamp start --recreate -m " + dir; fix != want {
 		t.Errorf("fix %q, want %q", fix, want)
 	}
 
@@ -91,32 +91,17 @@ func TestPlanRecreate(t *testing.T) {
 		t.Errorf("scratch kept %q", r.kept)
 	}
 	_, err = planRecreate(s, &engine.Machine{Name: s.VM(), State: "running"}, nil)
-	if err == nil || !strings.HasSuffix(err.Error(), "\n  vmchamp stop try && vmchamp scratch --recreate try") {
+	if err == nil || !strings.HasSuffix(err.Error(), "\n  vmchamp stop -m try && vmchamp scratch --recreate -m try") {
 		t.Errorf("scratch running: %v", err)
 	}
 }
 
-// Without a terminal, start names the command that replaces an
-// outdated machine without asking, start --recreate (stop first if it
-// runs), and what stays; so does the hint at a newer base.
-func TestRecreateHint(t *testing.T) {
-	other := &project.Project{Name: "app", Dir: t.TempDir()}
+// The newer-base hint for a running machine names stop, then
+// start --recreate.
+func TestNewerBaseHint(t *testing.T) {
 	scratch := project.Scratch("toy")
-	for _, c := range []struct {
-		p       *project.Project
-		running bool
-		want    string
-	}{
-		{other, false, "vmchamp start --recreate " + other.Dir + " replaces it, /work and the home stay"},
-		{other, true, "vmchamp stop " + other.Dir + " && vmchamp start --recreate " + other.Dir + " replaces it, /work and the home stay"},
-		{scratch, false, "vmchamp scratch --recreate toy replaces it, the home stays"},
-	} {
-		if got := ui.Plain(recreateHint(c.p, c.running)); got != c.want {
-			t.Errorf("%s running %v: %q, want %q", c.p.Name, c.running, got, c.want)
-		}
-	}
 	m := &engine.Machine{State: "running"}
-	if got := ui.Plain(newerBaseHint(scratch, m)); got != "a newer base is ready · vmchamp stop toy && vmchamp scratch --recreate toy rebuilds toy on it" {
+	if got := ui.Plain(newerBaseHint(scratch, m)); got != "a newer base is ready · vmchamp stop -m toy && vmchamp scratch --recreate -m toy rebuilds toy on it" {
 		t.Errorf("newer base, running: %q", got)
 	}
 }

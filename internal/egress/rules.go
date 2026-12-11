@@ -34,7 +34,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
 // Kind is how a rule decides: by address (ip/) or by name (name/).
@@ -127,11 +126,6 @@ type Rule struct {
 	Proto  Proto  // TCP, UDP, ICMP (ip/); HTTPS, HTTP (name/)
 	Target string // as written: 10.0.0.0/8, example.com, *.example.com, *, @group
 	Ports  string // as written: 443, 8000-8100, @https; "" for ip/icmp
-	// Timed: a timed rule (Rules.WithTimed), its number among those in
-	// force from 1 (t1), Until its end; 0 for a rule of the file (Line,
-	// Num are 0 then).
-	Timed int
-	Until time.Time
 
 	tgt   target
 	ports []portRange // sorted, merged; nil for ip/icmp
@@ -188,10 +182,21 @@ type Rules struct {
 	rules  []Rule
 	groups *groupSet
 	revs   []uint64 // of the levels read
-	// timed are the timed rules in force (WithTimed), act them and then
-	// rules: what decides (nil: rules alone).
-	timed, act []Rule
 }
+
+// active is what decides: the rules, in order.
+func (rs *Rules) active() []Rule {
+	if rs == nil {
+		return nil
+	}
+	return rs.rules
+}
+
+// Ref is the rule's name as vmchamp filter numbers it: "3".
+func (r *Rule) Ref() string { return strconv.Itoa(r.Num) }
+
+// Label is "rule 3".
+func (r *Rule) Label() string { return "rule " + r.Ref() }
 
 // Len is the number of rules.
 func (rs *Rules) Len() int {
@@ -209,7 +214,7 @@ func (rs *Rules) all() []Rule {
 	return rs.rules
 }
 
-// List is the rules, in order (a copy).
+// List is a copy of the rules, in order.
 func (rs *Rules) List() []Rule {
 	return slices.Clone(rs.all())
 }
@@ -310,10 +315,9 @@ const Format = "allow|deny <kind>/<proto> <target>:<ports>, as allow name/https 
 var ErrGroupInRules = errors.New("groups go in the global groups file")
 
 // Parse reads a rules file with the groups of srcs (nil: none; vmchamp's
-// are Shipped). A bad line is skipped and given as an error with its
-// number (all of them, in order of lines; those of other levels' groups
-// first, line 0): it never changes what the others do but for its own
-// place. A rule with a broken group stays (Rule.Broken).
+// are Shipped). A bad line is skipped and returned as an error, sorted by
+// line (other levels' group errors first, line 0), so it never changes
+// what the other lines do. A rule with a broken group stays (Rule.Broken).
 func Parse(b []byte, srcs []GroupSource) (*Rules, []error) {
 	return parse(b, fetch(srcs), "")
 }
@@ -330,7 +334,7 @@ func ParseRule(s string, srcs []GroupSource) (Rule, error) {
 func (rs *Rules) ParseLine(s string) (Rule, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return Rule{}, errors.New("want " + Format)
+		return Rule{}, errors.New("a rule is " + Format)
 	}
 	gs := &groupSet{byName: map[string]*rgroup{}}
 	if rs != nil && rs.groups != nil {
@@ -372,7 +376,7 @@ func lineFields(s string) ([]string, error) {
 	return strings.Fields(strings.ToLower(s)), nil
 }
 
-// reserved are words kept for a later version.
+// reservedWords are kept for a later version.
 var reservedWords = map[string]bool{"ssh": true, "git": true, "pull": true, "push": true, "@ipv4": true, "@ipv6": true}
 
 func reservedError(w string) error {
@@ -553,7 +557,7 @@ func parseRule(f []string, gs *groupSet) (Rule, error) {
 		if len(f) == 2 && reservedWords[f[1]] {
 			return Rule{}, reservedError(f[1])
 		}
-		return Rule{}, errors.New("want " + Format)
+		return Rule{}, errors.New("a rule is " + Format)
 	}
 	if reservedWords[f[1]] {
 		return Rule{}, reservedError(f[1])
@@ -562,7 +566,7 @@ func parseRule(f []string, gs *groupSet) (Rule, error) {
 		return Rule{}, reservedError(f[1] + " host/path")
 	}
 	if len(f) > 3 {
-		return Rule{}, errors.New("one target and one port spec per rule: write a line for each")
+		return Rule{}, errors.New("one target and one port per rule: write a rule for each")
 	}
 	k, p, ok := strings.Cut(f[1], "/")
 	switch {
@@ -580,9 +584,9 @@ func parseRule(f []string, gs *groupSet) (Rule, error) {
 		if p != "icmp" {
 			spec += ":" + cmpOr(ports, "<ports>")
 		}
-		return Rule{}, fmt.Errorf("%s carries no name netd can check: %s allows the addresses of %s", p, spec, t)
+		return Rule{}, fmt.Errorf("name/%s: only https and http carry a name to check; by address: %s", p, spec)
 	case k == "ip" && (p == "https" || p == "http"):
-		return Rule{}, fmt.Errorf("ip/%s: by the name the connection carries it is name/%s, by address ip/tcp", p, p)
+		return Rule{}, fmt.Errorf("ip/%s: write name/%s (by name) or ip/tcp (by address)", p, p)
 	default:
 		return Rule{}, fmt.Errorf("%s: want ip/tcp, ip/udp, ip/icmp, name/https or name/http", f[1])
 	}
@@ -592,9 +596,9 @@ func parseRule(f []string, gs *groupSet) (Rule, error) {
 	case strings.Contains(ports, ":") || strings.HasPrefix(t, "["):
 		return Rule{}, errors.New("IPv4 only: the machine's network has no IPv6")
 	case strings.Contains(t, ",") || strings.Contains(ports, ",") || strings.Count(ports, "@") > 1:
-		return Rule{}, errors.New("one target and one port spec per rule: write a line for each")
+		return Rule{}, errors.New("one target and one port per rule: write a rule for each")
 	case t == "":
-		return Rule{}, errors.New("no target: want " + Format)
+		return Rule{}, errors.New("no target; a rule is " + Format)
 	}
 	if err := r.parseTarget(t, gs); err != nil {
 		return Rule{}, err
@@ -720,6 +724,12 @@ func parseNet(s string) (netip.Prefix, error) {
 func isAddr(s string) bool {
 	_, err := netip.ParseAddr(s)
 	return err == nil
+}
+
+// isName tells whether s is a plain name (normName's), no pattern.
+func isName(s string) bool {
+	_, ok := normName(s)
+	return ok
 }
 
 // parseName reads a name, *.name, or (anyOK) *.
@@ -921,6 +931,10 @@ func suggest(kind, name, addr string, port int, carried Proto) string {
 	var s string
 	switch {
 	case tgt == "" || HostName(name):
+		return ""
+	case name != "" && !isName(name):
+		// A name the machine sent: only a plain one becomes a rule,
+		// never a pattern (*, *.com) that would allow more than it.
 		return ""
 	case kind == "dns":
 		s = "allow name/https " + name + ":@https"

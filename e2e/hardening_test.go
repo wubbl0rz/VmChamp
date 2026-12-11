@@ -15,24 +15,25 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestContainerHardening is what a container machine (Debian, sudo on,
-// no features) keeps from what runs in it, on Docker and on Podman, each
-// shown with a harmless probe:
+// TestContainerHardening checks what a container machine (Debian, sudo,
+// no features) withholds from what runs in it, on Docker and Podman, each
+// with a harmless probe:
 //
-//   - kernel keyrings: keyctl(KEYCTL_GET_KEYRING_ID) is ENOSYS for the
-//     user and root (the host's keyrings are not the machine's);
-//   - user namespaces: unshare -U fails for the user and root,
-//     vmchamp-info and status say userns no;
-//   - /work and the home are nosuid,nodev: a setuid-root copy of id that
-//     root leaves in /work runs as the user; root cannot mknod (no
-//     MKNOD in the bounding set);
-//   - limits: pids.max 16384, memory.max the host's but what it keeps,
-//     /tmp at most a quarter of that;
-//   - the cgroup root and its files are root's, not writable by the
-//     user (rootless Podman's keep-id gave them to the user);
-//   - status warns that root in the machine is root on /work on a
-//     rootful engine, and says (--verbose) that machines on Docker run
-//     without AppArmor where the host has it.
+//   - kernel keyrings: keyctl is ENOSYS for user and root (the host's
+//     keyrings are not the machine's);
+//   - socket(AF_ALG) is EPERM for user and root (CVE-2026-31431 on
+//     unpatched host kernels);
+//   - user namespaces: unshare -U fails for user and root; vmchamp-info
+//     and status say userns no;
+//   - /work and home are nosuid,nodev: a setuid-root id left in /work runs
+//     as the user; root cannot mknod (no MKNOD in the bounding set);
+//   - limits: pids.max 16384, memory.max the host's minus a reserve, /tmp
+//     at most a quarter of that;
+//   - the cgroup root and its files are root's, not user-writable (rootless
+//     Podman's keep-id would give them to the user);
+//   - status warns that root in the machine is root on /work on a rootful
+//     engine, and (--verbose) that Docker machines run without AppArmor
+//     where the host has it.
 func TestContainerHardening(t *testing.T) {
 	for _, b := range []string{"docker", "podman"} {
 		t.Run(b, func(t *testing.T) {
@@ -61,8 +62,17 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 		if out, ok := probe(t, m, "keyring"); ok || !strings.Contains(out, "function not implemented") {
 			t.Errorf("the user's keyring: %s", out)
 		}
-		if out, err := sshAs(t, m, m.name+".root", "/work/probe keyring"); err == nil || !strings.Contains(out, "function not implemented") {
+		if out, err := sshAs(t, m, m.rootAlias(), "/work/probe keyring"); err == nil || !strings.Contains(out, "function not implemented") {
 			t.Errorf("root's keyring: %v %s", err, out)
+		}
+	})
+
+	t.Run("af-alg", func(t *testing.T) {
+		if out, ok := probe(t, m, "alg"); ok || !strings.Contains(out, "operation not permitted") {
+			t.Errorf("the user's socket(AF_ALG): %s", out)
+		}
+		if out, err := sshAs(t, m, m.rootAlias(), "/work/probe alg"); err == nil || !strings.Contains(out, "operation not permitted") {
+			t.Errorf("root's socket(AF_ALG): %v %s", err, out)
 		}
 	})
 
@@ -73,12 +83,9 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 				t.Errorf("%sunshare -U:\n%s", who, indent(out))
 			}
 		}
-		// Threads, fork and the rest of clone work (the machine booted,
-		// ssh runs); a mount namespace fails for want of the capability.
 		if in := m.infoJSON(t); in.UserNS == nil || *in.UserNS {
 			t.Errorf("vmchamp-info --json userns %v, want false", in.UserNS)
 		}
-		// status shows it (its words: cmd/vmchamp/containerprivs_test.go).
 		if out := m.must(t, cmdTimeout, "status"); !hasWords(out, "userns", "unshare -U") {
 			t.Errorf("status:\n%s", indent(out))
 		}
@@ -92,15 +99,15 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 				t.Errorf("%s: %s", dir, opts)
 			}
 		}
-		// What root of an earlier machine (or this one) leaves in /work:
-		// a setuid-root id raises nothing in the machine.
-		out := m.sh(t, "sudo install -m 4755 -o root /usr/bin/id /work/suid-id && /work/suid-id -u; ls -ln /work/suid-id | cut -d' ' -f1,3")
+		// A setuid-root id that root (of any machine) leaves in /work
+		// grants nothing in the machine.
+		out := m.sh(t, "sudo install -m 4755 -o root /usr/bin/id /work/suid-id && /work/suid-id -u; stat -c '%A %u' /work/suid-id")
 		if f := strings.Fields(out); len(f) != 3 || f[0] != "1000" || f[1] != "-rwsr-xr-x" {
 			t.Errorf("setuid id in /work: %q", out)
 		}
-		// On the host it is a setuid file all the same (nosuid holds only
-		// in machines): root's on a rootful engine, a subordinate id's on
-		// rootless Podman. Documented; status warns on a rootful one.
+		// On the host it stays setuid (nosuid holds only in machines):
+		// root's on a rootful engine, a subordinate id's on rootless Podman.
+		// Documented; status warns on a rootful engine.
 		if fi, err := os.Stat(filepath.Join(m.dir, "suid-id")); err == nil {
 			st := fi.Sys().(*syscall.Stat_t)
 			t.Logf("on the host: %v uid %d", fi.Mode(), st.Uid)
@@ -156,9 +163,7 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 
 	t.Run("status-notes", func(t *testing.T) {
 		out := m.must(t, cmdTimeout, "status", "--verbose")
-		// By the items' labels (check.hostNoteItems: "rootful engine" a
-		// warning, "AppArmor"); their words are internal/check's and
-		// internal/engine's.
+		// By the items' labels (check.hostNoteItems).
 		if got := hasWords(out, "rootful engine"); got == rootless {
 			t.Errorf("rootless %v, rootful warning %v:\n%s", rootless, got, indent(out))
 		}
@@ -170,8 +175,8 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 	t.Run("user-limits", func(t *testing.T) { userLimitsCheck(t, m, rootless) })
 
 	t.Run("info-paths", func(t *testing.T) {
-		// VV-5: vmchamp-info and what it reads name the mounts by their
-		// paths in the machine, not the host's.
+		// VV-5: vmchamp-info names mounts by their machine paths, never
+		// the host's.
 		out := m.sh(t, "vmchamp-info; vmchamp-info --json; cat /etc/vmchamp/machine")
 		for _, host := range []string{m.dir, m.homeDir(), live.root} {
 			if strings.Contains(out, host) {
@@ -184,14 +189,14 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 	})
 
 	t.Run("restart", func(t *testing.T) {
-		// Limits as on a smaller host when the machine was made: the
-		// next start sets them after this host (more RAM, another host).
+		// Fake limits from a smaller host: the next start must reset
+		// them for this host.
 		if out, err := engineCmd(b, 30*time.Second, "update", "--memory", "1g", "--memory-swap", "2g", "--pids-limit", "100", m.vmName()); err != nil {
 			t.Fatalf("docker update: %v %s", err, out)
 		}
 		m.must(t, cmdTimeout, "stop")
-		// VF-1: a stopped machine on Podman did not start again ("volume
-		// <id>: want an absolute, clean path").
+		// VF-1: a stopped machine on Podman must start again (not fail
+		// with "volume <id>: want an absolute, clean path").
 		m.start(t, startTimeout)
 		checkBooted(t, m)
 		out := m.sh(t, "cat /sys/fs/cgroup/pids.max /sys/fs/cgroup/memory.max")
@@ -211,11 +216,11 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 	rmAndCheck(t, m)
 }
 
-// userLimitsCheck (LC-2): on rootless Podman the machine's per-user
-// limits (its user namespace's /proc/sys/user) are half the host's,
-// whose user its charges count against too, and neither the user nor
-// root (sudo) can raise them; on a rootful engine the machine user is
-// the host user (documented), the values are the host's.
+// userLimitsCheck (LC-2): on rootless Podman the machine's per-user limits
+// (/proc/sys/user) are half the host's, since its charges count against
+// the host user too, and neither user nor root can raise them. On a
+// rootful engine the machine user is the host user (documented), so the
+// values are the host's.
 func userLimitsCheck(t *testing.T, m *machine, rootless bool) {
 	names := []string{"max_inotify_instances", "max_inotify_watches", "max_user_namespaces"}
 	var paths []string

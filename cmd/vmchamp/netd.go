@@ -1,8 +1,8 @@
 package main
 
-// vmchamp internal netd: the user-mode network of one vm machine (package netd),
-// or of a container in network mode internet or all. Hidden: not in docs,
-// started per machine before its QEMU, or after its container started.
+// vmchamp internal netd: the user-mode network of one vm machine (package
+// netd), or of a container in network mode internet or all. Hidden; started
+// per machine before its QEMU, or after its container started.
 
 import (
 	"context"
@@ -22,16 +22,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
-	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// runNetd is `vmchamp internal netd --socket S | --container NAME [--engine
-// HOST] [--network NET] [--mode all|internet |
-// --mode filtered] [--rules FILE] [--forward L=G]… [--forward-fd FD@L=G]… [--control C] [--log
-// FILE] [--deny-log FILE] [--mtu N]`: it serves the VM that connects to S (QEMU's -netdev
-// stream) until it disconnects, or the container NAME through its tap
-// client (engine.ServeContainer) until the container stops. NET is the
-// guest network (netd.Network), the engine's choice for the machine.
+// runNetd serves the VM connected to --socket (QEMU's -netdev stream) until
+// it disconnects, or the container --container through its tap client
+// (engine.ServeContainer) until it stops. --network is the guest network
+// (netd.Network) the engine chose for the machine.
 func runNetd(ctx context.Context, args []string) error {
 	fl := newFlags("internal netd")
 	sock := fl.String("socket", "", "the unix socket QEMU connects to")
@@ -86,7 +82,7 @@ func runNetd(ctx context.Context, args []string) error {
 		forwardFDs = append(forwardFDs, forwardFD{fd, f})
 	}
 	cfg := netd.Config{MTU: *mtu, Network: gnet}
-	// In every mode: the host alias of the others must not reach this
+	// In every mode: other machines' host alias must not reach this
 	// machine's ssh forward either.
 	portsDir, err := engine.PortsDir()
 	if err != nil {
@@ -122,7 +118,7 @@ func runNetd(ctx context.Context, args []string) error {
 	}
 	cfg.Log = logTo(w)
 	if *denyPath != "" {
-		// The project's bridge log: it rotates as the bridge rotates it.
+		// The project's bridge log, rotated by the bridge.
 		f, err := bridge.OpenLog(*denyPath, maxBridgeLog)
 		if err != nil {
 			return err
@@ -143,13 +139,13 @@ func runNetd(ctx context.Context, args []string) error {
 		return f()
 	}
 	if *rulesPath != "" {
-		// What the rules refuse, for vmchamp filter blocked, saved
-		// beside them; in filtered only (also after a switch to it).
+		// Refusals, for vmchamp filter blocked, saved beside the rules;
+		// filtered only (also after switching to it).
 		cfg.Blocks = blocks.Open(blocks.Path(*rulesPath), denyOrLog(cfg))
 		defer cfg.Blocks.Close()
 	}
-	// Each mode's policy, also for a switch of the running machine
-	// (netd.Config.Modes, vmchamp setup or start).
+	// Each mode's policy, also for switching a running machine
+	// (netd.Config.Modes, via setup or start).
 	cfg.Modes = func(m string) (netd.Policy, bool, error) {
 		switch m {
 		case "all":
@@ -163,12 +159,12 @@ func runNetd(ctx context.Context, args []string) error {
 			filterMu.Lock()
 			defer filterMu.Unlock()
 			if filter == nil {
-				// Its reloads and errors where the refusals go: the bridge log.
+				// Reloads and errors go where refusals go: the bridge log.
 				say := denyOrLog(cfg)
 				srcs := rulesSourcesOf(*rulesPath)
 				logf := func(f string, a ...any) { say(fmt.Sprintf(f, a...)) }
 				rf := egress.WatchRules(*rulesPath, srcs, logf)
-				filter = egress.NewFilter(timedRules(rf, project.TimedFileOfRules(*rulesPath), logf), netd.HostNetworks)
+				filter = egress.NewFilter(rf.Rules, netd.HostNetworks)
 				files = func() []string {
 					lines := []string{netd.FileLine("rules", rf.State().Good)}
 					for _, s := range srcs {
@@ -225,14 +221,6 @@ func runNetd(ctx context.Context, args []string) error {
 	return err
 }
 
-// timedRules are the rules of rf with the timed rules of the file
-// timedPath (vmchamp filter add --for) in force before them, by the
-// wall clock at each decision: one ends by itself, no command needed.
-func timedRules(rf *egress.RulesFile, timedPath string, log func(string, ...any)) func() *egress.Rules {
-	tf := egress.WatchTimed(timedPath, log)
-	return func() *egress.Rules { return tf.Apply(rf.Rules()) }
-}
-
 // denyOrLog is where cfg says refusals go: Deny, else Log.
 func denyOrLog(cfg netd.Config) func(string) {
 	if cfg.Deny != nil {
@@ -241,7 +229,6 @@ func denyOrLog(cfg netd.Config) func(string) {
 	return cfg.Log
 }
 
-// openAppend opens the log at path for appending, made if needed.
 func openAppend(path string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err

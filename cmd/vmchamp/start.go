@@ -1,18 +1,23 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/wubbl0rz/VmChamp/internal/custom"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -21,54 +26,107 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// machineHash is plan.MachineHash of p's machine with s and its features
-// fs.
 func machineHash(p *project.Project, s *settings.Settings, fs plan.FeatureSet) string {
 	return plan.MachineHash(p, s.Linux(), s.Image(), vmBase(s), fs)
 }
 
-// startFlags returns the flag set of start or scratch (name), which sets
-// recreate and verbose.
+// startYes (--yes, -y) answers yes to every question start would ask.
+var startYes bool
+
+// startNo (--no) answers no to every question: the machine stays as it is
+// and start only prints what would change it. The bridge's restart after a
+// reboot inside the machine passes it (startAgain).
+var startNo bool
+
+func startAnswer() answer {
+	switch {
+	case startYes:
+		return answerYes
+	case startNo:
+		return answerNo
+	}
+	return answerAsk
+}
+
+func checkAnswer(cmd string) {
+	if startYes && startNo {
+		commandError(cmd, "--yes and --no: give one of them")
+	}
+}
+
+// detach (--detach, -d): no ssh session, start ends at the ready line.
+var detach bool
+
 func startFlags(name string) *flag.FlagSet {
 	fl := newFlags(name)
 	fl.BoolVar(&recreate, "recreate", false, "rebuild the machine on the newest base; keep the home")
 	fl.BoolVar(&verbose, "verbose", false, "show the full build output")
+	fl.BoolVar(&detach, "detach", false, "start it, no ssh session")
+	fl.BoolVar(&detach, "d", false, "")
+	fl.BoolVar(&startYes, "yes", false, "do not ask")
+	fl.BoolVar(&startYes, "y", false, "")
+	fl.BoolVar(&startNo, "no", false, "answer no to each question: keep the machine as it is")
+	fl.BoolVar(&startDesktop, "desktop", false, "open the machine's desktop in a viewer too (feature desktop)")
+	fl.BoolVar(&startNoViewer, "no-viewer", false, "with --desktop: no viewer, only forward the desktop until Ctrl+C")
+	if name == "scratch" {
+		m := fl.String("machine", "", "the scratch machine, else a new one")
+		fl.StringVar(m, "m", "", "")
+	} else {
+		machineFlag(fl)
+	}
 	return fl
+}
+
+// sessionExec is start's ssh session; tests replace it.
+var sessionExec = execSSH
+
+// needSession refuses to run without --detach when there is no terminal:
+// start never skips the session on its own. opt names the machine for the
+// fix (hereOpt, machineOpt).
+func needSession(cmd, opt string) error {
+	checkDesktopFlags(cmd)
+	// --no-viewer holds the forward instead of a session.
+	if detach || startNoViewer || canAsk() {
+		return nil
+	}
+	return fmt.Errorf("no terminal for the ssh session: %s", ui.Cyan("vmchamp "+cmd+opt+" --detach"))
 }
 
 func start(ctx context.Context, args []string) error {
 	return startArgs(ctx, args, false)
 }
 
-// startArgs is start; replace tells that replacing an outdated machine is
-// agreed already (setup asked), so it does not ask again.
+// startArgs is start; replace means setup already agreed to replacing an
+// outdated machine, so start does not ask again.
 func startArgs(ctx context.Context, args []string, replace bool) error {
 	p, home, err := load(ctx, startFlags("start"), args)
 	if err != nil {
 		return err
 	}
-	// A directory with no project yet: a project moved here by hand
-	// (mv) may be taken over.
-	task := ui.NewQuietTask(p.Name, time.Now(), io.Discard)
-	p, err = takeover(ctx, hostMoveEnv(ctx, task), p)
-	task.Stop()
-	if err != nil {
+	checkAnswer("start")
+	if err := needSession("start", hereOpt(p)); err != nil {
 		return err
 	}
 	return startProject(ctx, p, home, replace)
 }
 
-// scratch is start for a scratch machine: the one of the name given, else
-// a new one, with a random name without one.
+// scratch starts the scratch machine -m names, or a new one with a random
+// name.
 func scratch(ctx context.Context, args []string) error {
 	fl := startFlags("scratch")
-	parseFlags(fl, args)
-	if fl.NArg() > 1 {
-		commandError(fl.Name(), "unexpected arguments %q", fl.Args()[1:])
+	if pos := parseInterspersed(fl, args); len(pos) > 0 {
+		if project.ValidName(pos[0]) {
+			commandError(fl.Name(), "%s: the machine goes with -m: vmchamp scratch -m %s", pos[0], pos[0])
+		}
+		commandError(fl.Name(), "unexpected arguments %q", pos)
 	}
-	name := cmp.Or(fl.Arg(0), project.RandomName())
+	name := cmp.Or(fl.Lookup("machine").Value.String(), project.RandomName())
 	if !project.ValidName(name) {
 		commandError(fl.Name(), "%q is no machine name: lowercase letters, digits, - and _, at most 32", name)
+	}
+	checkAnswer("scratch")
+	if err := needSession("scratch", machineOpt(name)); err != nil {
+		return err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -77,9 +135,8 @@ func scratch(ctx context.Context, args []string) error {
 	return startProject(ctx, project.Scratch(name), home, false)
 }
 
-// lockMachine takes p's MachineLockFile, waiting (and saying so on t) while
-// another start, stop or the bridge holds it. The lock does not outlive
-// the process, nor go along to ssh when start becomes it.
+// lockMachine takes p's machine lock, waiting while another start, stop or
+// the bridge holds it. The lock does not pass to ssh when start execs it.
 func lockMachine(ctx context.Context, t *ui.Task, p *project.Project) (unlock func(), err error) {
 	path, err := p.MachineLockFile()
 	if err != nil {
@@ -90,12 +147,32 @@ func lockMachine(ctx context.Context, t *ui.Task, p *project.Project) (unlock fu
 	})
 }
 
-// startProject starts p's machine, building and creating what it needs, and
-// connects to it. replace: an outdated stopped machine is replaced without
-// asking (confirmReplace), as setup asked that already.
+// startProject builds and starts p's machine as needed and connects to it
+// (unless --detach). replace: an outdated machine is replaced without asking.
 func startProject(ctx context.Context, p *project.Project, home string, replace bool) error {
+	if err := startMachine(ctx, p, home, replace); err != nil {
+		return err
+	}
+	// --desktop --no-viewer: the forward, held once the machine's lock
+	// and the engine are let go.
+	if desktopHold != nil {
+		return desktopHold()
+	}
+	return nil
+}
+
+// startMachine is startProject until the machine is ready and, without
+// --detach, ssh replaces vmchamp.
+func startMachine(ctx context.Context, p *project.Project, home string, replace bool) error {
 	s, err := startSettings(ctx, p)
 	if err != nil {
+		return err
+	}
+	opt := hereOpt(p)
+	if p.Dir == "" {
+		opt = machineOpt(p.Name)
+	}
+	if err := checkDesktop(p, s, opt); err != nil {
 		return err
 	}
 	started := time.Now()
@@ -110,13 +187,14 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 	if warn != nil {
 		st.task.Warn("your features: %v", warn)
 	}
-	if hit := dockerNetOverlap(s.FeatureNames(), netd.HostNetworks()); len(hit) > 0 {
-		st.task.Warn("%s (%s)", dockerNetDetail(hit), dockerNetHint)
+	// A mount a symlink leads to a sensitive dir (since its add, maybe).
+	for _, m := range st.mounts {
+		if m.Linked {
+			st.task.Warn("mount %s", sensitiveWarning(m))
+		}
 	}
-	// The engine is only needed to build the image (and make its disk),
-	// not to start or enter an existing machine, nor to create a VM from
-	// the base disk there is: connect only once it is (engineCli), and let
-	// go of it (a builder VM stops) before ssh replaces vmchamp.
+	// The engine is only needed to build; connect lazily (engineCli) and
+	// release it (stopping a builder VM) before ssh replaces vmchamp.
 	defer func() { st.closeEngine() }()
 
 	if err := st.checkHost(); err != nil {
@@ -148,8 +226,7 @@ func startProject(ctx context.Context, p *project.Project, home string, replace 
 	return st.connect()
 }
 
-// starter is what the steps of startProject share: the project, its
-// settings, and what start found, made and holds of them so far.
+// starter is the state shared by the steps of startProject.
 type starter struct {
 	ctx     context.Context
 	p       *project.Project
@@ -164,9 +241,10 @@ type starter struct {
 	userFeatures map[string][]byte
 	ref, hash    string // baseRef, machineHash
 	backend      engine.Backend
+	mounts       []mounts.Mount // the machine's extra host dirs (resolveMounts)
+	custom       custom.Script  // the project's custom setup (projectCustom)
 
-	// The engine, once connected (engineCli), and the lock of p's base;
-	// closeEngine lets go of both.
+	// closeEngine releases the engine connection and the base lock.
 	ec          *engineConn
 	baseUnlock  func()
 	closeEngine func()
@@ -175,27 +253,26 @@ type starter struct {
 	fresh       string       // the ID of the image this start built, if it did
 	newerAgreed bool         // a newer base is agreed to (offerNewerBase)
 	src         *baseSource  // where a new machine comes from, once known
-	// booted: this start booted or made the machine; a bridge that runs
-	// already serves one that is gone (startBridge).
+	// booted: this start booted or made the machine, so a running bridge
+	// serves one that is gone (startBridge).
 	booted bool
-	m      *engine.Machine // p's machine, nil while there is none
+	// made: this start made the machine (create).
+	made bool
+	m    *engine.Machine // p's machine, nil while there is none
 }
 
-// startSettings checks p's place, reads (or asks) its settings and
-// records the engine of a container, before the progress line and its
-// timer.
+// startSettings runs before the progress line starts, so its questions are
+// not timed.
 func startSettings(ctx context.Context, p *project.Project) (*settings.Settings, error) {
-	// Before its settings are read and anything boots: no machine may
-	// reach the host through p's directory or vmchamp's files.
+	// Before anything is read or boots: no machine may reach the host
+	// through p's directory or vmchamp's files.
 	if err := checkPlace(ctx, p); err != nil {
 		return nil, err
 	}
-	// Questions first, before the progress line and its timer.
 	s, err := ensureSettings(ctx, p)
 	if err != nil {
 		return nil, err
 	}
-	// The engine of a container: recorded now if not yet, used from here.
 	if path, err := p.SettingsFile(); err != nil {
 		return nil, err
 	} else if err := recordEngine(ctx, p, s, path, settingsWhere(p)); err != nil {
@@ -204,18 +281,11 @@ func startSettings(ctx context.Context, p *project.Project) (*settings.Settings,
 	if err := checkMountable(p, s.Clone); err != nil {
 		return nil, err
 	}
-	if p.Dir != "" && !s.Clone {
-		// Its .git is the machine's to write: say what is new there
-		// that the user's git on the host would run.
-		warnGitNews(ctx, os.Stderr, p)
-	}
 	return s, nil
 }
 
-// prepare gets the ssh key, the features, the base's ref, the machine's
-// hash and the backend, and checks the settings against them and the
-// host, before anything builds. warn is what is wrong with the user's
-// features, not fatal.
+// prepare gathers what start needs and checks the settings before anything
+// builds. warn is a non-fatal problem with the user's features.
 func (st *starter) prepare() (warn, err error) {
 	p, s := st.p, st.s
 	engine.SetLockOwner("start " + p.Name)
@@ -226,9 +296,17 @@ func (st *starter) prepare() (warn, err error) {
 		return nil, err
 	}
 	if err := s.NoSudoConflict(func(n string) []string { return st.cat[n].Groups }); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %s", err, setupCommand(p))
 	}
 	if err := s.FeatureMisfit(guest.CatalogLookup(st.cat)); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, setupCommand(p))
+	}
+	// Before anything builds: a custom setup that does not parse stops it.
+	if _, st.custom, err = projectCustom(p); err != nil {
+		return nil, err
+	}
+	// Before anything builds: a mount missing or refused is an error.
+	if st.mounts, err = resolveMounts(p, s); err != nil {
 		return nil, err
 	}
 	st.ref = baseRef(p, s)
@@ -241,8 +319,7 @@ func (st *starter) prepare() (warn, err error) {
 		return nil, err
 	}
 	if pf, ok := st.backend.(engine.Preflighter); ok {
-		// Before a build too: a vm's virtiofsd's sandbox (AppArmor's
-		// userns restriction).
+		// E.g. virtiofsd's sandbox vs AppArmor's userns restriction.
 		if err := pf.Preflight(st.ctx); err != nil {
 			return nil, err
 		}
@@ -250,9 +327,8 @@ func (st *starter) prepare() (warn, err error) {
 	return warn, nil
 }
 
-// lockBase takes the lock of p's base (engine.LockBase), once, so that
-// two runs do not build the same base at once, nor one replace the
-// other's (buildBase), while other bases build side by side.
+// lockBase takes p's base lock once, so two runs never build or replace the
+// same base at once; other bases still build in parallel.
 func (st *starter) lockBase() error {
 	if st.baseUnlock != nil {
 		return nil
@@ -267,8 +343,7 @@ func (st *starter) lockBase() error {
 	return nil
 }
 
-// engineCli connects to the engine once it is needed, after the lock of
-// p's base (lockBase).
+// engineCli connects to the engine on first use, after taking the base lock.
 func (st *starter) engineCli() (*engineConn, error) {
 	if st.ec == nil {
 		if err := st.lockBase(); err != nil {
@@ -285,31 +360,29 @@ func (st *starter) engineCli() (*engineConn, error) {
 	return st.ec, nil
 }
 
-// checkHost refuses a rules file the machine writes now (network
-// filtered) and an engine container machines cannot run on.
 func (st *starter) checkHost() error {
 	p, s := st.p, st.s
 	if s.Network == engine.NetFiltered {
-		// netd would read it: refuse one where the machine writes now.
+		// netd reads the rules file: refuse one the machine can write.
 		if _, err := p.SafeRulesFile(); err != nil {
 			return err
 		}
 	}
 	if s.OnEngine() {
-		// Before any build: an engine container machines cannot run on
-		// (engine.CheckEngine), no container starts without the tun device.
+		// Before any build: e.g. no container starts without the tun device.
 		if err := engine.CheckEngine(st.ctx, machineDirs(p, s)...); err != nil {
 			return err
 		}
-		if err := s.NestedContainersMisfit(guest.CatalogLookup(st.cat), engine.EngineCapsOf(st.ctx)); err != nil {
-			return err
+		caps := engine.EngineCapsOf(st.ctx)
+		if err := s.NestedContainersMisfit(guest.CatalogLookup(st.cat), caps); err != nil {
+			return fmt.Errorf("%w: %s", err, setupCommand(st.p))
 		}
 	}
 	return nil
 }
 
-// findMachine looks for p's machine (st.m), checks that it may be
-// started, and offers a base that is old or newer (st.fresh).
+// findMachine finds p's machine, checks it may start, and offers to rebuild
+// an old base or move to a newer one.
 func (st *starter) findMachine() error {
 	ctx, task, p, s := st.ctx, st.task, st.p, st.s
 	task.Phase("looking for the machine")
@@ -328,37 +401,37 @@ func (st *starter) findMachine() error {
 		return err
 	}
 	st.m = m
-	// --recreate: m anew (refused while it runs), its features' layer too.
 	if recreate {
 		if st.rp, err = planRecreate(p, m, st.fs.Names()); err != nil {
 			return err
 		}
 	}
-	if st.fresh, err = offerRebuild(ctx, task, st.engineCli, p, s, st.ref, m); err != nil {
+	if st.fresh, err = offerRebuild(ctx, task, st.engineCli, p, s, st.ref, m, startAnswer()); err != nil {
 		return err
 	}
-	// A newer base is ready (self rebuild): asked as the 7-day question;
-	// yes replaces m without asking again. --recreate takes it anyway.
+	// A newer base from self rebuild: yes replaces m without asking again.
 	if st.fresh == "" && m != nil && !recreate {
-		if st.fresh, st.newerAgreed, err = offerNewerBase(ctx, task, p, m); err != nil {
+		if st.fresh, st.newerAgreed, err = offerNewerBase(ctx, task, p, m, startAnswer()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// newSource finds where a new machine comes from: the base, and the
-// features' layer on it.
+// newSource finds the base and the features' layer for a new machine.
 func (st *starter) newSource() (*baseSource, error) {
 	b, err := findBase(st.ctx, st.task, st.lockBase, st.engineCli, st.p, st.s, st.ref)
 	if err != nil {
 		return nil, err
 	}
-	return layerSource(st.ctx, st.task, st.engineCli, st.p, st.s, b, st.fs, st.cat, recreate)
+	if b, err = layerSource(st.ctx, st.task, st.engineCli, st.p, st.s, b, st.fs, st.cat, recreate); err != nil {
+		return nil, err
+	}
+	return customLayerSource(st.ctx, st.task, st.engineCli, st.p, st.s, b, st.ref, st.custom, recreate)
 }
 
-// replaceOld removes p's machine, for a new one from st.src (found
-// first: if that fails, the old machine is still there).
+// replaceOld removes p's machine, but only after the new one's source is
+// found, so a failure keeps the old machine.
 func (st *starter) replaceOld() error {
 	if st.src == nil {
 		var err error
@@ -375,9 +448,8 @@ func (st *starter) replaceOld() error {
 	return nil
 }
 
-// replaceOutdated settles p's machine with its settings, if there is one:
-// resized or switched in place, or replaced (after a question, unless
-// --recreate or startProject's replace).
+// replaceOutdated brings an existing machine in line with its settings:
+// changed in place where possible, else replaced (after asking).
 func (st *starter) replaceOutdated() error {
 	ctx, task, p, m := st.ctx, st.task, st.p, st.m
 	if m == nil {
@@ -386,15 +458,16 @@ func (st *starter) replaceOutdated() error {
 	ok := st.rp.replace // --recreate: asked for, no question
 	if !ok {
 		why, rs := replaceReasons(m, st.s, p.User, st.hash, st.fresh)
+		why = append(why, customChanged(m, custom.Hash(st.custom.LayerBody))...)
 		var err error
 		if rs, err = networkNow(ctx, task, p, m, rs); err != nil {
 			return err
 		}
 		if ok, err = settle(p, m, why, rs, st.replace || st.newerAgreed, settleActions{
-			warn:        func(msg string) { task.Warn("%s", msg) },
-			resize:      func(r resize) error { return r.apply(ctx, task, m) },
-			confirm:     func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why) },
-			interactive: ui.Interactive(),
+			warn:    func(msg string) { task.Warn("%s", msg) },
+			resize:  func(r resize) error { return r.apply(ctx, task, m) },
+			confirm: func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why, startAnswer()) },
+			keep:    startAnswer() == answerNo,
 		}); err != nil {
 			return err
 		}
@@ -405,15 +478,14 @@ func (st *starter) replaceOutdated() error {
 	return nil
 }
 
-// wake boots p's stopped machine, starts its netd again if it is gone,
-// and replaces one without ssh (after a question).
+// wake boots a stopped machine, restarts a dead netd, and replaces a
+// machine without ssh (after asking).
 func (st *starter) wake() error {
 	ctx, task, p := st.ctx, st.task, st.p
 	var err error
 	if st.m != nil && !st.m.Running() {
 		task.Phase("starting the machine")
-		// Every start gets a fresh ssh port: the one it had may have
-		// been taken while it was stopped.
+		// A fresh ssh port each boot: the old one may be taken by now.
 		mb := engine.BackendOf(st.m)
 		st.booted = true
 		if err := mb.Boot(ctx, task.Log(), st.m); err != nil {
@@ -427,8 +499,8 @@ func (st *starter) wake() error {
 		}
 	}
 	if st.m != nil && st.m.NetdDown {
-		// Running, its netd gone (killed, the host's session ended): no
-		// network, no ssh port until it runs again.
+		// netd died (killed, host session ended): no network or ssh port
+		// until it runs again.
 		task.Phase("starting its network again")
 		if err := netdRestart(ctx, st.m); err != nil {
 			return err
@@ -441,7 +513,7 @@ func (st *starter) wake() error {
 		}
 	}
 	if m := st.m; m != nil {
-		ok, err := replaceNoSSH(p, m, func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why) })
+		ok, err := replaceNoSSH(p, m, func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why, startAnswer()) })
 		if err != nil {
 			return err
 		}
@@ -452,7 +524,6 @@ func (st *starter) wake() error {
 	return nil
 }
 
-// create makes p's machine from st.src, found now if not yet.
 func (st *starter) create() error {
 	ctx, task, p, s := st.ctx, st.task, st.p, st.s
 	if st.src == nil {
@@ -462,16 +533,15 @@ func (st *starter) create() error {
 		}
 	}
 	task.Phase("creating the machine")
-	st.booted = true
+	st.booted, st.made = true, true
 	o, err := st.upOptions()
 	if err != nil {
 		return err
 	}
 	switch engine.CapsOf(s.Backend).Artifact {
 	case engine.ArtifactImage:
-		// The container is made of the image in the engine itself, and
-		// takes what the host has: no CPU limit, the backend's memory
-		// limit (all but what the host keeps).
+		// Containers get no CPU limit and the backend's default memory
+		// limit (all but the host's reserve).
 		o.Image = cmp.Or(st.src.image, st.ref)
 		o.CPUs, o.MemMiB = 0, 0
 		o.UserNS, o.NoNewPrivs = containerPrivs(s, st.cat)
@@ -492,16 +562,22 @@ func (st *starter) create() error {
 	return nil
 }
 
-// upOptions are the engine.UpOptions of p's new machine, but for what
-// its backend's artifact sets (create): its labels, mounts and sizes.
-// The home is made on the host if it is not there.
+// upOptions returns the new machine's labels, mounts and sizes; create adds
+// the image or disk. It creates the home on the host if missing.
 func (st *starter) upOptions() (engine.UpOptions, error) {
 	p, s := st.p, st.s
 	labels := st.src.labels(st.hash, st.ref)
 	labels[engine.SettingLabel("clone")] = strconv.FormatBool(s.Clone)
 	labels[engine.SettingLabel("features")] = s.Features
+	labels[engine.SettingLabel("mounts")] = mounts.Key(st.mounts)
 	labels[engine.SettingLabel("sudo")] = strconv.FormatBool(!s.NoSudo)
+	if s.Devices != "" {
+		labels[engine.SettingLabel("usb")] = "true" // settings.VM's
+	}
 	labels[userLabel] = p.User
+	if h := custom.Hash(st.custom.LayerBody); h != "" {
+		labels[plan.CustomLabel] = h
+	}
 	// The home lives on the host: it survives a new machine, rm deletes it.
 	homeDir, err := p.HomeDir()
 	if err != nil {
@@ -510,9 +586,8 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 	if err := os.MkdirAll(homeDir, 0o700); err != nil {
 		return engine.UpOptions{}, err
 	}
-	// Mounted by their real paths, the user's symlinks on the way
-	// followed once, now: each boot then opens them without
-	// following one (engine.checkVolumes, VMShare.Pin).
+	// Resolve symlinks once now; each boot then opens the real path without
+	// following any (engine.checkVolumes, VMShare.Pin).
 	if homeDir, err = realDir(homeDir); err != nil {
 		return engine.UpOptions{}, err
 	}
@@ -538,27 +613,33 @@ func (st *starter) upOptions() (engine.UpOptions, error) {
 		volumes = append(volumes, real+":/work")
 	}
 	volumes = append(volumes, homeDir+":"+p.VMHome())
-	o := engine.UpOptions{
-		Name: p.VM(), Hostname: plan.Hostname(p), Labels: labels, Volumes: volumes,
-		CPUs: s.CPUs, MemMiB: s.MemMiB, DiskGiB: s.DiskGiB, Nested: s.Nested, Balloon: s.Balloon, Network: s.Network,
+	if v, err := nixVolume(homeDir, s.Features); err != nil {
+		return engine.UpOptions{}, err
+	} else if v != "" {
+		volumes = append(volumes, v)
 	}
-	// netd's refusals (vm; a container on netd's network).
+	o := engine.UpOptions{
+		Name: p.VM(), Hostname: plan.Hostname(p), Labels: labels, Volumes: volumes, Mounts: mounts.Volumes(st.mounts),
+		CPUs: s.CPUs, MemMiB: s.MemMiB, DiskGiB: s.DiskGiB, Nested: s.Nested, Balloon: s.Balloon, Network: s.Network,
+		USB: s.Devices != "",
+	}
+	if o.USB && engine.CapsOf(s.Backend).Kind == engine.KindContainer {
+		// For a rootless engine, which takes them only now.
+		o.USBNodes = usableNodes(s.DeviceSpecs())
+	}
 	if o.DenyLog, err = p.BridgeLogFile(); err != nil {
 		return engine.UpOptions{}, err
 	}
-	// netd's rules in network filtered, also for a change to it in
-	// place later (checked as SafeRulesFile at each start).
+	// Set in any mode, for a later in-place switch to filtered.
 	if o.RulesFile, err = p.RulesFile(); err != nil {
 		return engine.UpOptions{}, err
 	}
 	return o, nil
 }
 
-// setUp prunes a superseded layer (--recreate), starts a vsock device
-// that is gone, and sets up the running machine (setupMachine).
 func (st *starter) setUp() error {
 	if recreate && vmBase(st.s) {
-		// The old layer, superseded, once no machine is on it.
+		// The superseded layer, now that no machine uses it.
 		engine.PruneVMBases(st.task.Log())
 	}
 	if st.m.VsockDown {
@@ -572,18 +653,22 @@ func (st *starter) setUp() error {
 	if err != nil {
 		return err
 	}
-	return setupMachine(st.ctx, st.task, st.p, st.s, st.m, st.pub, rootPub, st.userFeatures)
+	if err := setupMachine(st.ctx, st.task, st.p, st.s, st.m, st.pub, rootPub, st.userFeatures); err != nil {
+		return err
+	}
+	// Before ssh: Docker may restart for it.
+	applyNetPools(st.ctx, st.task, st.p, st.s.FeatureNames(), st.m, netd.HostNetworks(), st.booted)
+	return nil
 }
 
-// connect lets go of the engine, waits for ssh, writes p's ssh config,
-// starts the network and clones /work, says it is ready, and becomes
-// ssh into the machine (in a terminal).
+// connect waits for ssh, writes the ssh config, starts the network, clones
+// /work, and execs ssh (unless --detach).
 func (st *starter) connect() error {
 	ctx, task, p, m := st.ctx, st.task, st.p, st.m
 	st.closeEngine()
 	st.closeEngine = func() {}
 	if !m.HasSSH() {
-		// Only a machine made just now: an old one was replaced above.
+		// An old machine without ssh was replaced in wake, so this one is new.
 		return fmt.Errorf("%s has no ssh port, made just now: its backend mapped none", p.VM())
 	}
 	task.Phase("waiting for ssh")
@@ -595,52 +680,84 @@ func (st *starter) connect() error {
 		return err
 	}
 	ensureInclude(task, p, st.home)
+	// What git on this host would run from .git, new since the last check
+	// (written while the machine was stopped, or by the host): checked
+	// before the bridge starts its watch, whose first scan would record it
+	// as told; said after the progress line, before the session.
+	var gitNews bytes.Buffer
+	gitCheck(ctx, &gitNews, p, startGitCould(p, m, st.made))
 	// Before the clone: it may want the network.
-	if err := startNetwork(ctx, task, p, m, engine.BackendOf(m), func() { ensureBridge(task, p, st.booted) }); err != nil {
+	if err := startNetwork(ctx, task, p, m, engine.BackendOf(m), func() error { return ensureBridge(task, p, st.booted) }); err != nil {
 		return err
 	}
 	if p.Dir != "" && m.Labels[engine.SettingLabel("clone")] == "true" {
-		// As the machine was made, not as setup says now: a running one
-		// stays as it is (outdated).
+		// As the machine was made, not as the settings say now.
 		if err := cloneRepo(ctx, task, p, conf); err != nil {
-			return fmt.Errorf("cloned /work: %w", err)
+			return fmt.Errorf("could not push the project into the machine's /work: %w", err)
 		}
 	}
+	// With the network and /work: as the user would have them.
+	runCustomUser(ctx, task, p, st.s, m, st.custom)
 
 	task.Stop()
+	// While the machine runs, the bridge watches .git (gitwatch).
+	os.Stderr.Write(gitNews.Bytes())
 	if recreate {
 		fmt.Println(st.rp.result(p.Name))
 	}
-	fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+p.Name))
-	if !ui.Interactive() {
-		// Run from a script: no terminal for the session.
+	fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+runcfg.Alias(p.Name)))
+	if startDesktop {
+		// With --no-viewer it sets desktopHold, and there is no session.
+		if err := desktopOpen(ctx, conf, p); err != nil || startNoViewer {
+			return err
+		}
+	}
+	if detach {
 		return nil
 	}
-	return execSSH(conf, p.Name, p.Dir == "")
+	return sessionExec(conf, runcfg.Alias(p.Name), p.Dir == "")
 }
 
-// setupMachine runs plan.Setup in p's running machine m, as start does
-// at every start, of the settings s, the ssh public key pub and root's
-// rootPub.
+// setupMachine runs plan.Setup in the running machine m; start does this
+// every time.
 func setupMachine(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine, pub, rootPub string, userFeatures map[string][]byte) error {
 	mc := setupOf(p, s, m, pub, userFeatures)
 	mc.RootPubKey = rootPub
-	if st, ok := netdState(ctx, m); ok && st.Timed() {
-		// The machine tells by its clock when it ends.
-		mc = withTimed(mc, m, st)
+	if now := untilStopNow(ctx, m); now != "" {
+		// Until the machine stops: its next start has the setting's.
+		mc = withUntilStop(mc, m, now, s.Network)
 	}
-	if err := engine.Sh(ctx, engine.BackendOf(m), t.Log(), m.Name, plan.Setup(mc)); err != nil {
+	stderr := engine.HeadBuffer{Max: 64 << 10}
+	err := engine.BackendOf(m).Exec(ctx, t.Log(), m.Name, engine.ExecOptions{Command: []string{"sh", "-c", plan.Setup(mc)}, Stderr: &stderr})
+	rest := guestWarnings(t, stderr.String())
+	if err != nil {
+		if xe, ok := errors.AsType[*engine.ExecError](err); ok && xe.Output == "" {
+			// Streamed to stderr, so the error has it not yet.
+			xe.Output = rest
+		}
 		return fmt.Errorf("setting up the machine: %w", err)
 	}
 	return nil
 }
 
-// networkNow switches p's running machine m to the network mode of rs
-// at once, where it can (engine.LiveNetwork), and says so on t ("network
-// filtered → internet, applied now"); it returns rs without it then.
-// Else rs keeps it, with why not (resize.notLive), for its next start.
-// The machine's own record of its mode (vmchamp-info, the prompt) is
-// the caller's: Setup (setupMachine) writes it.
+// guestWarnings shows the plan.WarnMarker lines of a script's stderr out as
+// warnings that stay (on a terminal and without one) and returns the other
+// lines.
+func guestWarnings(t *ui.Task, out string) (rest string) {
+	var others []string
+	for l := range strings.SplitSeq(out, "\n") {
+		if w, ok := strings.CutPrefix(l, plan.WarnMarker); ok {
+			t.Warn("%s", ui.Clean(w))
+		} else if strings.TrimSpace(l) != "" {
+			others = append(others, l)
+		}
+	}
+	return strings.Join(others, "\n")
+}
+
+// networkNow switches the running machine's network mode live where it can
+// and drops it from rs; otherwise rs keeps it (with notLive) for the next
+// start. The machine's own record of its mode is left to setupMachine.
 func networkNow(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, rs resize) (resize, error) {
 	if rs.Network == "" {
 		return rs, nil
@@ -661,16 +778,14 @@ func networkNow(ctx context.Context, t *ui.Task, p *project.Project, m *engine.M
 	return rs.without("network"), nil
 }
 
-// setupOf is what plan.Setup sets up in p's machine m at this start, of
-// the settings s and the ssh public key pub.
+// setupOf is the plan.Setup input for m at this start.
 func setupOf(p *project.Project, s *settings.Settings, m *engine.Machine, pub string, userFeatures map[string][]byte) plan.Machine {
-	// The machine's own user, which an outdated one kept keeps.
+	// An outdated machine that was kept keeps its own user.
 	own := *p
 	own.User = userOf(p, m)
 	p = &own
-	// In network all and filtered (for rules for host) netd gives the
-	// host's 127.0.0.1 an address of the machine's subnet (m.Net;
-	// unknown: none).
+	// In network all and filtered, netd maps the host's 127.0.0.1 to an
+	// address in the machine's subnet.
 	network, alias := m.Labels[engine.SettingLabel("network")], ""
 	if (network == engine.NetAll || network == engine.NetFiltered) && m.Net.Valid() {
 		alias = m.Net.HostAlias().String()
@@ -685,29 +800,46 @@ func setupOf(p *project.Project, s *settings.Settings, m *engine.Machine, pub st
 		Linux:        s.Linux().Name,
 		UserFeatures: userFeatures,
 	}
+	if path, err := p.SafeCustomFile(); err == nil {
+		// For the machine to read (CustomFile); start checked it.
+		if b, err := os.ReadFile(path); err == nil {
+			mc.Custom = string(b)
+		}
+	}
 	c := m.Caps()
 	mc.Kind, mc.OwnKernel = c.Kind.String(), c.Kind == engine.KindVM
 	if mc.CanNest = c.Sizes.Has(engine.SizeNested); mc.CanNest {
-		// As the machine has it now (Resize changes it in place).
+		// As the machine has it now: Resize changes it in place.
 		mc.Nested = m.Labels[engine.SettingLabel(engine.SizeNested)] == "true"
 	}
 	if v, ok := m.Labels[engine.UserNSLabel]; ok {
-		// A container's: whether a feature had them turned on.
+		// Containers only: whether a feature turned user namespaces on.
 		userns := v == "true"
 		mc.UserNS = &userns
 	}
-	mc.Mounts = hostMounts(p)
+	mc.Mounts = append(hostMounts(p), labelMounts(m.Labels[engine.SettingLabel("mounts")])...)
 	if t := ui.ThemeSetting(); t == ui.ThemeDark || t == ui.ThemeLight {
 		mc.Theme = t
 	}
 	return mc
 }
 
-// hostMounts are the dirs of p's machine from the host, as Up mounts
-// them (/work: the project dir, or with clone the repo in its home dir;
-// the home): the machine's paths only. Where they are on the host names
-// the host user and their dirs, which the machine does not need to know
-// (audit VV-5).
+// labelMounts are the mounts of the setting a machine has, by its label
+// (mounts.Key: host:guest[:ro] by commas), by guest path only.
+func labelMounts(key string) []plan.InfoMount {
+	var ms []plan.InfoMount
+	for _, v := range strings.Split(key, ",") {
+		f := strings.Split(v, ":")
+		if len(f) < 2 {
+			continue
+		}
+		ms = append(ms, plan.InfoMount{Guest: f[1], ReadOnly: len(f) > 2 && f[2] == "ro"})
+	}
+	return ms
+}
+
+// hostMounts lists the machine's host mounts by guest path only: the host
+// paths would reveal the host user and directories to the machine.
 func hostMounts(p *project.Project) []plan.InfoMount {
 	var ms []plan.InfoMount
 	if p.Dir != "" {

@@ -14,7 +14,7 @@ func TestResult(t *testing.T) {
 		want    string
 	}{
 		{[]string{"app"}, "", "removed app"},
-		{[]string{"app", "1 vm base disk (286 MiB)"}, "", "removed app, 1 vm base disk (286 MiB)"},
+		{[]string{"app", "unused vm base disk (286 MiB)"}, "", "removed app, unused vm base disk (286 MiB)"},
 		{[]string{"app", "settings"}, "/h/app", "removed app, settings · home kept in /h/app"},
 		{nil, "", "nothing removed · app has no machine"},
 	} {

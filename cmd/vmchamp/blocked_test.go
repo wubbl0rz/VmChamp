@@ -14,8 +14,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// blockedProject is an isolated project whose record holds events,
-// with no netd running.
+// blockedProject is an isolated project whose record holds events, with no
+// netd running.
 func blockedProject(t *testing.T, events []blocks.Event) *project.Project {
 	t.Helper()
 	p := isolatedProject(t)
@@ -50,7 +50,6 @@ func sampleEvents(now time.Time) []blocks.Event {
 	return es
 }
 
-// rowTargets are the first words of the table rows in out.
 func rowTargets(out string) []string {
 	var ts []string
 	in := false
@@ -68,8 +67,8 @@ func rowTargets(out string) []string {
 	return ts
 }
 
-// filter blocked: a table by count, with the suggestions and the deny
-// rule; --recent, --since, --kind and a text narrow and sort it.
+// filter blocked: a table by count with suggestions and the deny rule;
+// --recent, --since, --kind and a text narrow and sort it.
 func TestFilterBlocked(t *testing.T) {
 	now := time.Now()
 	p := blockedProject(t, sampleEvents(now))
@@ -84,7 +83,7 @@ func TestFilterBlocked(t *testing.T) {
 	out := run(blockedOpts{})
 	for _, want := range []string{"target", "count", "suggestion", "allow name/https pypi.org:@https", "allow ip/tcp 1.2.3.4/32:5432",
 		"allow name/https *.cdn.example.com:@https (2 names)", "allow name/https ads.example.net:@https (denied by rule 2: deny name/https ads.example.net:@https)", "2h ago", "10m ago",
-		"\n\nhint: the suggestions are rules to add (not those allowed by now)\n  vmchamp filter add · offers them\n"} {
+		"\n\nhint: each suggestion is a rule to add\n  vmchamp filter add · picks from them\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
@@ -104,7 +103,7 @@ func TestFilterBlocked(t *testing.T) {
 	if got := rowTargets(run(blockedOpts{text: "cdn"})); len(got) != 3 || got[0] != "*.cdn.example.com" {
 		t.Errorf("text cdn: %q", got)
 	}
-	if out := run(blockedOpts{text: "zzz"}); !strings.Contains(out, "\n\nhint: nothing blocked fits\n") {
+	if out := run(blockedOpts{text: "zzz"}); !strings.Contains(out, "\n\nhint: nothing blocked matches \"zzz\"\n") {
 		t.Errorf("nothing fits:\n%s", out)
 	}
 }
@@ -147,10 +146,9 @@ func TestFilterBlockedGroupColumn(t *testing.T) {
 	}
 }
 
-// What the rules allow by now (by a group, a wider rule: as filter test
-// decides it) is marked in filter blocked, last, and left out of the
-// filter view; a TLS flow on another port is suggested as name/https, the
-// host's names never by name.
+// What the rules now allow (as filter test decides) is marked and sorted
+// last in filter blocked and left out of the filter view; a TLS flow on
+// another port is suggested as name/https; the host's own names never are.
 func TestFilterBlockedAllowedNow(t *testing.T) {
 	now := time.Now()
 	es := append(sampleEvents(now),
@@ -166,7 +164,7 @@ func TestFilterBlockedAllowedNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := out.String()
-	for _, want := range []string{"allowed by now (rule 1: allow ip/tcp @gl:@allports)", "allowed by now (rule 2: allow name/https @claude-code:@https)",
+	for _, want := range []string{"already allowed (rule 1: allow ip/tcp @gl:@allports)", "already allowed (rule 2: allow name/https @claude-code:@https)",
 		"allow name/https example.com:1012", "the host is @host"} {
 		if !strings.Contains(o, want) {
 			t.Errorf("no %q in:\n%s", want, o)
@@ -202,21 +200,23 @@ func mustBlockedFile(t *testing.T, p *project.Project) string {
 	return path
 }
 
-// Nothing recorded: says so, after a blank line, and how to follow it.
+// Nothing recorded: says so and how to follow it.
 func TestFilterBlockedEmpty(t *testing.T) {
 	p := blockedProject(t, nil)
 	var out bytes.Buffer
 	if err := filterBlocked(context.Background(), p, &out, blockedOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "\n\nhint: nothing blocked yet: what the rules refuse shows here\n  vmchamp filter blocked --follow · follows it live\n") {
+	if !strings.Contains(out.String(), "\n\nhint: nothing blocked yet\n  vmchamp filter blocked --follow · follows it live\n") {
 		t.Errorf("%s", out.String())
 	}
 }
 
-// --clear without a terminal clears without asking; the file is gone.
+// --clear clears without a question, also without a terminal.
 func TestFilterBlockedClear(t *testing.T) {
 	p := blockedProject(t, sampleEvents(time.Now()))
+	fakeTerminal(t, false)
+	path, _ := p.BlockedFile()
 	var out bytes.Buffer
 	if err := filterBlocked(context.Background(), p, &out, blockedOpts{clear: true}); err != nil {
 		t.Fatal(err)
@@ -224,13 +224,11 @@ func TestFilterBlockedClear(t *testing.T) {
 	if !strings.Contains(out.String(), "cleared 5 blocked targets") {
 		t.Errorf("%s", out.String())
 	}
-	path, _ := p.BlockedFile()
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("record still there: %v", err)
 	}
 }
 
-// lockedBuffer is a bytes.Buffer for two goroutines.
 type lockedBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -248,8 +246,7 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// --follow without netd: the record, then what the file gets, as it
-// is saved.
+// --follow without netd: the record, then new events as the file is saved.
 func TestFilterBlockedFollowFile(t *testing.T) {
 	defer func(d time.Duration) { blockedPoll = d }(blockedPoll)
 	blockedPoll = 10 * time.Millisecond
@@ -271,8 +268,8 @@ func TestFilterBlockedFollowFile(t *testing.T) {
 		}
 		t.Fatalf("no %q in:\n%s", s, out.String())
 	}
-	// The record before: how many, not each (old rule numbers).
-	wait("earlier, by the rules as they were then")
+	// The earlier record as a count only (its rule numbers may be stale).
+	wait("blocked earlier")
 	if strings.Contains(out.String(), "1.2.3.4:5432") || strings.Contains(out.String(), "pypi.org") {
 		t.Errorf("--follow shows the record before:\n%s", out.String())
 	}
@@ -286,14 +283,14 @@ func TestFilterBlockedFollowFile(t *testing.T) {
 	}
 	wait("allow ip/tcp git.example.com:@ssh")
 	os.Remove(path)
-	wait("cleared")
+	wait("the record was cleared")
 	cancel()
 	if err := <-done; err != nil {
 		t.Error(err)
 	}
 }
 
-// unattended blocked: the same as JSON, offers apart, events on ask.
+// unattended blocked: the same as JSON, offers apart, events on request.
 func TestBlockedJSON(t *testing.T) {
 	p := blockedProject(t, sampleEvents(time.Now()))
 	var out bytes.Buffer

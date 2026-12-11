@@ -27,6 +27,7 @@ type Place struct {
 	// scratch machine.
 	Dir                               string
 	SettingsFile, RulesFile, HomeDir  string
+	CustomFile                        string // project.CustomFile
 	GroupsFile, FeaturesDir, Journals string // Journals: project.ForkDir
 	// Settings is the settings file as the target writes it (the
 	// caller rewrites what is the source host's: the engine's socket,
@@ -102,27 +103,27 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 		where = pl.Dir
 	}
 	if len(pl.There) > 0 {
-		return nil, &RemoteError{Msg: fmt.Sprintf("%s has the project %s already (its %s), and fork never replaces it: remove it there first", pl.Host, m.Name, strings.Join(pl.There, ", ")),
-			Fix: "vmchamp rm " + shq.Word(where)}
+		return nil, &RemoteError{Msg: fmt.Sprintf("%s has the project %s already (its %s): fork never replaces it", pl.Host, m.Name, strings.Join(pl.There, ", ")),
+			Fix: "vmchamp rm -m " + shq.Word(where)}
 	}
 	if pl.NameTakenBy != "" {
-		return nil, &RemoteError{Msg: fmt.Sprintf("%s has another project named %s (%s): rename one of them first (vmchamp setup)", pl.Host, m.Name, pl.NameTakenBy)}
+		return nil, &RemoteError{Msg: fmt.Sprintf("%s has another project named %s (%s): vmchamp setup renames one of them", pl.Host, m.Name, pl.NameTakenBy)}
 	}
 	if !m.Scratch {
 		fi, err := os.Lstat(pl.Dir)
 		switch {
 		case m.NoDir && err != nil:
-			return nil, &RemoteError{Msg: fmt.Sprintf("no directory %s on %s; with --no-dir it must be there (git clone it), else leave --no-dir out and fork brings it", pl.Dir, pl.Host)}
+			return nil, &RemoteError{Msg: fmt.Sprintf("%s has no %s: with --no-dir it must be there already", pl.Host, pl.Dir)}
 		case m.NoDir && !fi.IsDir():
 			return nil, &RemoteError{Msg: fmt.Sprintf("%s on %s is not a directory", pl.Dir, pl.Host)}
 		case !m.NoDir && err == nil:
-			return nil, &RemoteError{Msg: fmt.Sprintf("%s has %s already; fork brings the directory and never writes into one: --no-dir if it is the project (a git clone), else name another", pl.Host, pl.Dir)}
+			return nil, &RemoteError{Msg: fmt.Sprintf("%s has %s already, and fork never writes into it: pass --no-dir if it is this project, else name another directory", pl.Host, pl.Dir)}
 		case !m.NoDir && !errors.Is(err, fs.ErrNotExist):
 			return nil, &RemoteError{Msg: fmt.Sprintf("%s on %s: %v", pl.Dir, pl.Host, err)}
 		case !m.NoDir:
 			parent := filepath.Dir(pl.Dir)
 			if fi, err := os.Stat(parent); err != nil || !fi.IsDir() {
-				return nil, &RemoteError{Msg: fmt.Sprintf("no directory %s on %s to put %s in: make it there first (mkdir -p %s)", parent, pl.Host, filepath.Base(pl.Dir), shq.Word(parent))}
+				return nil, &RemoteError{Msg: fmt.Sprintf("%s has no %s to put %s in", pl.Host, parent, filepath.Base(pl.Dir))}
 			}
 		}
 	}
@@ -159,11 +160,11 @@ func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 		clash = append(clash, "the feature "+f)
 	}
 	if len(clash) > 0 {
-		return nil, &RemoteError{Msg: fmt.Sprintf("%s has %s, different from yours (global: other projects there may use them, fork never changes them); make them the same on both, or rename yours, then fork again", pl.Host, strings.Join(clash, ", "))}
+		return nil, &RemoteError{Msg: fmt.Sprintf("%s has its own %s, different from yours, and fork never changes them: make them the same, or rename yours", pl.Host, strings.Join(clash, ", "))}
 	}
 	if m.Rules != nil && pl.RulesErrors != nil {
 		if errs := pl.RulesErrors(*m.Rules, p.Groups.Add, p.Features.Add); len(errs) > m.RulesErrors {
-			return nil, &RemoteError{Msg: fmt.Sprintf("the network rules do not read on %s (%v): upgrade vmchamp there to %s or newer, or change the rules here first (vmchamp filter)", pl.Host, errs[0], m.Version)}
+			return nil, &RemoteError{Msg: fmt.Sprintf("the network rules do not read on %s (%v): upgrade vmchamp there to %s or newer", pl.Host, errs[0], m.Version)}
 		}
 	}
 	for _, g := range p.Groups.Add {
@@ -231,7 +232,7 @@ func Receive(in io.Reader, out io.Writer, version string, place func(*Manifest) 
 		return refuse(err)
 	}
 	if proto != Proto {
-		return refuse(&RemoteError{Msg: fmt.Sprintf("the two vmchamps speak fork %d (here) and %d (the target, %s): the same version on both", proto, Proto, version)})
+		return refuse(&RemoteError{Msg: fmt.Sprintf("fork needs the same vmchamp on both hosts; the target has %s", version)})
 	}
 	var m Manifest
 	if err := readLine(br, &m); err != nil {
@@ -286,9 +287,9 @@ func Receive(in io.Reader, out io.Writer, version string, place func(*Manifest) 
 		if err != nil {
 			return refuse(err)
 		}
-		if _, err := Unpack(br, tmp); err != nil {
+		if _, err := Unpack(br, tmp, room(pt.Bytes)); err != nil {
 			if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
-				return refuse(fmt.Errorf("the connection broke while the %s went; %s keeps nothing of it, fork again", partWords(pt.Name), pl.Host))
+				return refuse(fmt.Errorf("the connection broke while the %s was sent; nothing changed on %s: fork again", partWords(pt.Name), pl.Host))
 			}
 			return refuse(fmt.Errorf("nothing changed on %s: the %s: %w", pl.Host, partWords(pt.Name), err))
 		}
@@ -373,6 +374,12 @@ func commit(m *Manifest, pl *Place, plan *Plan, tmps map[string]string) (err err
 			return err
 		}
 		undo = append(undo, func() { os.Remove(pl.RulesFile) })
+	}
+	if m.Custom != nil && pl.CustomFile != "" {
+		if err := fsutil.WriteFile(pl.CustomFile, []byte(*m.Custom), 0o644); err != nil {
+			return err
+		}
+		undo = append(undo, func() { os.Remove(pl.CustomFile) })
 	}
 	return fsutil.WriteFile(pl.SettingsFile, []byte(pl.Settings), 0o600)
 }

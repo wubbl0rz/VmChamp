@@ -5,24 +5,41 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/netd"
 )
 
-// The warning: only with the feature docker, only for the host's
-// networks in 10.123.0.0/16 (or around it).
-func TestDockerNetOverlap(t *testing.T) {
+// The machine's pools avoid the host's networks and its own; the guest tool
+// gets them all, and --boot only when this start booted it.
+func TestNetPoolsArgv(t *testing.T) {
 	p := netip.MustParsePrefix
-	lan := []netip.Prefix{p("172.17.0.0/16"), p("10.123.7.0/24"), p("192.168.1.0/24"), p("10.0.0.0/8")}
-	if got := dockerNetOverlap([]string{"build", "mise"}, lan); got != nil {
-		t.Errorf("without docker: %v", got)
+	m := &engine.Machine{Net: netd.Network{Subnet: p("10.0.3.0/24")}}
+	taken := netPoolsTaken(m, []netip.Prefix{p("10.123.0.0/24")})
+	got := netPoolsArgv(taken, true)
+	want := []string{"/.vmchamp/vmchamp", "internal", "guest", "netpools", "--boot", "10.123.0.0/24", "10.0.3.0/24"}
+	if !slices.Equal(got, want) {
+		t.Errorf("argv %q, want %q", got, want)
 	}
-	got := dockerNetOverlap([]string{"build", "docker"}, lan)
-	if !slices.Equal(got, []netip.Prefix{p("10.123.7.0/24"), p("10.0.0.0/8")}) {
-		t.Errorf("overlap %v", got)
+	if got := netPoolsArgv(netPoolsTaken(&engine.Machine{}, nil), false); slices.Contains(got, "--boot") || len(got) != 4 {
+		t.Errorf("argv %q", got)
 	}
-	if d := dockerNetDetail(got); !strings.Contains(d, "(10.123.0.0/16) overlap the host's 10.123.7.0/24, 10.0.0.0/8") {
-		t.Errorf("detail %q", d)
+}
+
+// vmchamp status warns only when the host leaves no pool, and only with
+// docker or podman.
+func TestNetPoolsDetail(t *testing.T) {
+	p := netip.MustParsePrefix
+	if d := netPoolsDetail([]string{"docker"}, []netip.Prefix{p("10.123.7.0/24"), p("172.17.0.0/16")}); d != "" {
+		t.Errorf("a free pool: %q", d)
 	}
-	if got := dockerNetOverlap([]string{"docker"}, lan[:1]); got != nil {
-		t.Errorf("172.17: %v", got)
+	vpn := []netip.Prefix{p("10.0.0.0/8")}
+	if d := netPoolsDetail([]string{"build", "mise"}, vpn); d != "" {
+		t.Errorf("without docker: %q", d)
+	}
+	for _, f := range []string{"docker", "podman"} {
+		if d := netPoolsDetail([]string{f}, vpn); !strings.Contains(d, "10.123.0.0-10.127.0.0/16") {
+			t.Errorf("%s: %q", f, d)
+		}
 	}
 }

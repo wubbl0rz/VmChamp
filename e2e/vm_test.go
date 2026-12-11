@@ -24,15 +24,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestVM is the vm backend's story, per distro: the base (from the
-// QEMU builder, or the kept cache), then the machines of every network
-// mode. The guest's checks (boot, network setup, DNS, logins, shares,
-// reboots, the kernel's vsock, nested, a package through the distro's
-// group) run on every distro; those of vmchamp's host side (its
-// commands, the bridge, netd's rules, vsockd, forwards) on one only,
-// hostSideDistro: they do not depend on the guest. It runs beside the
-// other backends' matrices (TestContainer, TestFeatureMachine);
-// VMCHAMP_LIVE_MACHINES is the cap on machines at once.
+// TestVM is the vm backend's story per distro: the base, then machines of
+// every network mode. Guest checks run on every distro, host-side checks
+// (commands, bridge, netd rules, vsockd, forwards) on hostSideDistro only.
 func TestVM(t *testing.T) {
 	if !slices.Contains(cfg.backends, "vm") {
 		t.Skipf("vm is not in %s", envBackends)
@@ -66,9 +60,8 @@ func TestVM(t *testing.T) {
 	}
 }
 
-// vmDistro: the internet machine builds the base and goes on with its
-// story, while the isolated machines (filtered and closed at once) and,
-// in full mode, network all (host side only) and clone run theirs.
+// vmDistro: the internet machine builds the base, then the other network
+// modes' stories run beside it.
 func vmDistro(t *testing.T, d *plan.Distro, base *string) {
 	host := d == hostSideDistro()
 	main := newMachine(t, machineOpts{backend: "vm", distro: d, role: "main", network: "internet"})
@@ -76,9 +69,7 @@ func vmDistro(t *testing.T, d *plan.Distro, base *string) {
 	deadline := time.Now().Add(cfg.distroTO)
 	st := &stepper{t: t, deadline: deadline}
 	if !st.step("build-and-start", func(t *testing.T) {
-		// The base disks before the start: a kept cache's, and those
-		// of this run's earlier tests (TestBridgeAudit makes the first
-		// distro's).
+		// Base disks already there (kept cache, earlier tests like TestBridgeAudit).
 		had := baseDisks(live.cache)
 		stamps := map[string]string{}
 		for disk := range had {
@@ -134,12 +125,8 @@ func vmDistro(t *testing.T, d *plan.Distro, base *string) {
 	})
 }
 
-// builtInBuilder: the base disk base was not there before TestVM's
-// first start of its distro (out its output): whichever start of the
-// run made it (this one, or another test's of the distro meanwhile:
-// the matrices run side by side) built it in the builder (the harness's
-// VMCHAMP_ENGINE=vm), never on the host's engine. That a fresh build is
-// one of this start, after it began, is TestBaseBuild's (builder).
+// builtInBuilder: a new base disk (made by whichever start of the run) was
+// built in the builder, never on the host's engine.
 func builtInBuilder(t *testing.T, out, base string) {
 	t.Helper()
 	b, ok := baseRecord(base)
@@ -151,8 +138,7 @@ func builtInBuilder(t *testing.T, out, base string) {
 	}
 }
 
-// baseStamp tells whether the base disk disk was built or made again:
-// its record's build time and its root.raw's inode and change time.
+// baseStamp changes when disk is built or made again (build time, root.raw inode and ctime).
 func baseStamp(disk string) string {
 	b, _ := baseRecord(disk)
 	var st syscall.Stat_t
@@ -162,8 +148,7 @@ func baseStamp(disk string) string {
 	return fmt.Sprintf("%s · root.raw inode %d ctime %d", b.Built, st.Ino, st.Ctim.Nano())
 }
 
-// baseRecord is the record (vmchamp-bases.json in the run's cache) of
-// the base disk disk, of whichever engine.
+// baseRecord is disk's entry in vmchamp-bases.json, of any engine.
 func baseRecord(disk string) (engine.Base, bool) {
 	raw, err := os.ReadFile(filepath.Join(live.cache, "vmchamp", "vm", "vmchamp-bases.json"))
 	if err != nil {
@@ -184,14 +169,12 @@ func baseRecord(disk string) (engine.Base, bool) {
 }
 
 func statusWritesNothing(t *testing.T, m *machine) {
-	// The human views: they work and name the machine; what they say
-	// of it is unattended status's (below) and the unit tests'.
+	// Human views: only that they work; content is checked via unattended status.
 	out := writesNothing(t, m, "status")
 	wantWords(t, "status", out, m.name, "running")
 	out = writesNothing(t, m, "status", "--verbose")
 	wantWords(t, "status --verbose (the disk use)", out, "disk")
-	// What vm needs of the host: self status's (its exit may be 1 for
-	// the host's problems: the report is there).
+	// Exit may be 1 for host problems; the report is what counts.
 	out, _ = m.run(t, cmdTimeout, "self", "status", "--verbose")
 	wantWords(t, "self status --verbose", out, "qemu", "virtiofsd", "vhost-device-vsock")
 	writesNothing(t, m, "ls")
@@ -225,9 +208,8 @@ func lsEntry(t testing.TB, m *machine) (lsMachine, bool) {
 	return lsMachine{}, false
 }
 
-// wantInPlace marks m's disk (outside /work and the home, which a new
-// machine keeps) and returns a check that the mark is still there:
-// the machine was changed in place, not made anew.
+// wantInPlace marks m's disk (outside /work and home, which a new machine
+// keeps) and returns a check that the machine was changed in place.
 func wantInPlace(t testing.TB, m *machine) func(what string) {
 	t.Helper()
 	mark := fmt.Sprintf("/var/tmp/vmchamp-live-inplace-%d", time.Now().UnixNano())
@@ -240,12 +222,9 @@ func wantInPlace(t testing.TB, m *machine) func(what string) {
 	}
 }
 
-// vmMainStory: network internet, and the machine's life: start on a
-// running machine, stop and start, reboots inside, qemu killed, logs;
-// in full mode nested and a replace in a terminal; rm. Without host
-// (not hostSideDistro) the guest's part only: stop and start, network,
-// DNS, logins, X11, scp and git, shares, reboots, nested, the guest
-// binary, reclaim, SELinux.
+// vmMainStory: network internet and the machine's life cycle (start,
+// stop, reboots, killed qemu, logs, nested, replace, rm). Without host,
+// the guest's part only.
 func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 	// Its slot is free once the story ends, also after a failure.
 	defer m.finish(t)
@@ -285,6 +264,8 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 		st.check("port-forward", func(t *testing.T) { portForwards(t, m) })
 	}
 	st.check("scp-git", func(t *testing.T) { transfers(t, m) })
+	st.check("vim-defaults", func(t *testing.T) { checkVim(t, m) })
+	st.check("apt-cache", func(t *testing.T) { checkApt(t, m) })
 	st.check("share-modes", func(t *testing.T) { shareModes(t, m) })
 	st.step("reboot-inside", func(t *testing.T) {
 		for i := range cfg.reboots {
@@ -309,9 +290,7 @@ func vmMainStory(t *testing.T, m *machine, deadline time.Time, host bool) {
 	st.step("rm", func(t *testing.T) { rmAndCheck(t, m) })
 }
 
-// vmHostSteps are the internet machine's steps of vmchamp's host side:
-// qemu killed (status, the bridge, start again), logs, the console
-// log's cap.
+// vmHostSteps: killed qemu, logs and the console log's cap (host side).
 func vmHostSteps(st *stepper, m *machine) {
 	st.step("kill-qemu", func(t *testing.T) {
 		pid := m.pidOf("qemu.pid")
@@ -342,7 +321,7 @@ func vmHostSteps(st *stepper, m *machine) {
 			t.Errorf("logs --console shows the boot before kill-qemu:\n%s", indent(tail(out, 20)))
 		}
 		out = m.must(t, cmdTimeout, "logs", "--bridge")
-		if !strings.Contains(out, "--serve ready") {
+		if !strings.Contains(out, "connected to the machine") {
 			t.Errorf("logs --bridge:\n%s", indent(tail(out, 20)))
 		}
 		out = m.must(t, cmdTimeout, "logs", "--path")
@@ -360,10 +339,8 @@ func vmHostSteps(st *stepper, m *machine) {
 // killConsoleMark is what kill-qemu writes to the console before the kill.
 const killConsoleMark = "vmchamp-live-before-kill"
 
-// consoleLogin waits for getty's login prompt in logs --console: the
-// boot that ran last is in the console log (each start begins it anew).
-// The prompt may come a moment after the machine says it runs (getty is
-// Type=idle), so a check right after a boot waits for it.
+// consoleLogin waits for getty's login prompt in logs --console; getty is
+// Type=idle, so it may come after the machine says it runs.
 func consoleLogin(t *testing.T, m *machine) {
 	t.Helper()
 	waitUntil(t, 30*time.Second, "login: in logs --console", func() (bool, string) {
@@ -372,17 +349,13 @@ func consoleLogin(t *testing.T, m *machine) {
 	})
 }
 
-// consoleMax is where the suite has vmchamp cut a console log
-// (VMCHAMP_CONSOLE_MAX; vmchamp's own cut is 8 MiB, engine.consoleMax):
-// a serial port takes about 25 KB/s. Kept small: a guest flooding its
-// serial console can stall long enough (Fedora's kernel: ~30 s for
-// 1.5 MiB) for ssh's keepalive to give up.
+// consoleMax is the suite's VMCHAMP_CONSOLE_MAX (vmchamp's default 8 MiB).
+// Small because a serial port takes ~25 KB/s: a bigger flood can stall the
+// guest long enough for ssh's keepalive to give up.
 const consoleMax = 128 << 10
 
-// consoleCap: root in the guest writes 1.5 times the cap to the serial
-// console, detached from the ssh session (systemd-run), so a slow port
-// can't hold ssh; the console log stays at its cap (the rest in
-// console.log.1) and logs --console still shows it.
+// consoleCap: 1.5x the cap written to the serial console (via systemd-run,
+// so the slow port can't hold ssh) rotates into console.log.1 at the cap.
 func consoleCap(t *testing.T, m *machine) {
 	const capped = consoleMax
 	out, err := m.ssh(t, cmdTimeout, `sudo systemd-run --quiet --collect sh -c 'head -c `+strconv.Itoa(capped*3/2)+` /dev/zero | tr "\0" x > /dev/ttyS0; echo > /dev/ttyS0; echo vmchamp-console-cap-done > /dev/ttyS0'`)
@@ -407,9 +380,8 @@ func consoleCap(t *testing.T, m *machine) {
 	}
 }
 
-// internetChecks: network internet reaches the internet, but neither
-// the host (its 127.0.0.1 through the alias, its LAN address) nor a
-// listener there sees a connection.
+// internetChecks: network internet reaches the internet but not the host
+// (loopback via the alias, or its LAN address).
 func internetChecks(t *testing.T, m *machine) {
 	h := listenHost(t)
 	_, alias := netdNet(t, m)
@@ -436,9 +408,8 @@ func internetChecks(t *testing.T, m *machine) {
 	}
 }
 
-// internetDNS: network internet answers DNS to its own resolver
-// (netd, 10.0.2.1 unless the host is on 10.0.2.0/24) and to one on the
-// internet, over UDP and TCP, but not to the LAN's resolvers.
+// internetDNS: network internet reaches netd's and internet resolvers
+// (UDP and TCP), but not the LAN's.
 func internetDNS(t *testing.T, m *machine) {
 	needInternet(t)
 	gw, _ := netdNet(t, m)
@@ -493,16 +464,9 @@ func netdAllChecks(t *testing.T, m *machine) {
 	wantDNS(t, m, gw, false, true)
 }
 
-// vmIsolatedStory: a filtered machine (netd's network card, the
-// rules), switched while it runs to internet, all and back to filtered
-// (networkLive), then changed in place by a restart to all, internet
-// and back to filtered; and a closed one, reached over vsock only, at
-// once. Without host (not hostSideDistro) the guest's part: filtered's
-// core (its network card, DNS, the rules added, a package through the
-// distro's group), closed's, root, vsockd killed (the guest's vsock
-// after a reset), the vsock probes, reboots, SELinux, closed → filtered
-// → closed in place (a network card that comes and goes); the clock
-// after a pause also on alma8 (the oldest kernel).
+// vmIsolatedStory: a filtered and a closed machine at once: rules, live and
+// in-place network switches, killed vsockd, vsock probes, reboots. Without
+// host, the guest's part; clock-after-pause also on alma8 (oldest kernel).
 func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool) {
 	f := newMachine(t, machineOpts{backend: "vm", distro: d, role: "filt", network: "filtered"})
 	c := newMachine(t, machineOpts{backend: "vm", distro: d, role: "closed", network: "closed"})
@@ -521,8 +485,8 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool
 		return
 	}
 	h := listenHost(t)
-	// netd's rules beyond the core, the timed rule's end live: host side.
-	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h, host, host) })
+	// netd's rules beyond the core: host side.
+	st.check("filtered", func(t *testing.T) { filteredChecks(t, f, h, host) })
 	st.check("closed", func(t *testing.T) { closedChecks(t, c, h) })
 	st.check("root-closed", func(t *testing.T) { rootID(t, c) })
 	if host || d.Name == "alma8" {
@@ -571,7 +535,7 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool
 	})
 	if host {
 		st.step("network-live", func(t *testing.T) { networkLive(t, f, h) })
-		st.step("network-timed", func(t *testing.T) { networkTimed(t, f, true) })
+		st.step("network-until-stop", func(t *testing.T) { networkUntilStop(t, f, true) })
 		st.step("network-in-place", func(t *testing.T) { filteredInPlace(t, f) })
 		st.check("forward-closed", func(t *testing.T) { portForwards(t, c) })
 	}
@@ -582,20 +546,16 @@ func vmIsolatedStory(t *testing.T, d *plan.Distro, deadline time.Time, host bool
 	})
 }
 
-// closedInPlace: m (closed) goes to filtered and back to closed, each by
-// vmchamp network (saved: a running machine cannot switch into or out
-// of closed, it keeps its mode), stop and start: in place (no new
-// machine); filtered has netd's network card and goes by the rules (the
-// allowed URL, not the denied one); closed again has only lo and
-// nothing gets out (closedChecks).
+// closedInPlace: closed -> filtered -> closed in place. A running machine
+// cannot switch into or out of closed, so network only saves it until a restart.
 func closedInPlace(t *testing.T, m *machine, h *hostListener) {
 	saveRules(t, m, []string{allowedRule() + " # the internet URL"})
 	for _, n := range []string{"filtered", "closed"} {
 		t.Run(n, func(t *testing.T) {
 			prev := m.network
 			// Saved, not applied: the running machine keeps its mode.
-			out := m.must(t, cmdTimeout, "network", n)
-			if st := m.statusJSON(t); st.Network != prev || st.State != "running" || !strings.Contains(m.settingsText(t), "\nnetwork="+n+"\n") {
+			out := m.must(t, cmdTimeout, "setup", "network="+n)
+			if st := m.statusJSON(t); st.Network != prev || st.State != "running" || !strings.Contains(m.settingsText(t), "\nnetwork = \""+n+"\"\n") {
 				t.Errorf("network %s on a running %s machine: unattended status %+v, settings:\n%s\nits output:\n%s", n, prev, st, indent(m.settingsText(t)), indent(out))
 			}
 			if prev == "closed" {
@@ -630,19 +590,15 @@ func closedInPlace(t *testing.T, m *machine, h *hostListener) {
 	}
 }
 
-// filteredInPlace: m (filtered, its rules edited by filteredChecks)
-// goes to all, internet and back to filtered, each by stop, the setting
-// and start: in place (no new machine), netd's mode changes; the
-// rules count again in filtered.
+// filteredInPlace: filtered -> all -> internet -> filtered by restarts, in
+// place; the rules count again once filtered.
 func filteredInPlace(t *testing.T, m *machine) {
 	for _, n := range []string{"all", "internet", "filtered"} {
 		t.Run(n, func(t *testing.T) {
 			inPlace := wantInPlace(t, m)
 			m.must(t, cmdTimeout, "stop")
 			if n == "filtered" {
-				// filteredAny left only the rest of the internet (its
-				// deny removed): the rules again without it, set while
-				// the machine is stopped, count once it is filtered.
+				// filteredAny left allow-all rules: reset them while stopped.
 				saveRules(t, m, []string{allowedRule() + " # the internet URL"})
 			}
 			m.setSetting(t, "network", n)
@@ -652,8 +608,7 @@ func filteredInPlace(t *testing.T, m *machine) {
 			if st := m.statusJSON(t); st.Network != n {
 				t.Errorf("start after the change to %s: unattended status says network %q:\n%s", n, st.Network, indent(out))
 			}
-			// start's check that the machine keeps out of the LAN (its
-			// task line; the LAN itself: the reach checks).
+			// start's own LAN isolation check ran (its task line).
 			if n != "all" && !hasWords(out, "LAN") {
 				t.Errorf("start did not check the LAN in %s:\n%s", n, indent(out))
 			}
@@ -675,34 +630,21 @@ func filteredInPlace(t *testing.T, m *machine) {
 // allowedURL is what the rules let through: the internet URL.
 func allowedURL() string { return cfg.internet }
 
-// allowedRule is the rule that lets allowedURL through: HTTPS to its
-// name.
+// allowedRule lets allowedURL through: HTTPS to its name.
 func allowedRule() string { return "allow name/https " + hostOf(allowedURL()) + ":@https" }
 
-// distroGroup is the name of d's group of package mirrors, with its @
-// (as vmchamp names it: the family, @debian for debian-sid, @alma for
-// alma10).
+// distroGroup is d's mirror group: the family (@debian for debian-sid, @alma for alma10).
 func distroGroup(d *plan.Distro) string {
 	n, _, _ := strings.Cut(d.Name, "-")
 	return "@" + strings.TrimRight(n, "0123456789")
 }
 
-// filteredChecks: m in network mode filtered, its rules empty so far:
-// netd's network card and DNS; nothing gets
-// out until filter add, which applies at once, makes the rules file
-// with the commented suggestions (the distro's group) and says of
-// ip/tcp github.com:@ssh that nothing checks a name there. Then the
-// allowed name and the distro's group (@distro, vmchamp's: a package
-// installs) get out by name, nothing else: another name is NXDOMAIN,
-// other DNS servers are out of reach, a forged TLS server name or HTTP
-// Host on an allowed address is cut, a raw address, a port without a
-// rule and the LAN are refused; github.com:22 is reached by its
-// addresses. filter test names the deciding rule of an allowed and a
-// denied target. With more (netd's rules, host side: not on every
-// distro) a timed rule (filteredTimed; with expiry its end live, which
-// waits a minute) and other rules, each live: filteredNames,
-// filteredLAN, filteredICMP, filteredAny. The groups: TestGroups.
-func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool) {
+// filteredChecks: with no rules nothing gets out. After filter add (applied
+// at once) only allowed names get out: other names are NXDOMAIN, other DNS
+// servers unreachable, a forged TLS server name or HTTP Host on an allowed
+// address is cut, raw addresses, unruled ports and the LAN are refused.
+// more adds the host-side rule checks.
+func filteredChecks(t *testing.T, m *machine, h *hostListener, more bool) {
 	gw, _ := netdNet(t, m)
 	if gw == "" {
 		t.Fatalf("no default route through netd")
@@ -737,8 +679,7 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 		}
 		addRule(t, m, words...)
 	}
-	// The rules, numbered, the note as the comment; github.com is a
-	// shared host of rule 2.
+	// Numbered rules, the note as comment; github.com is a shared host.
 	if out, err := m.run(t, cmdTimeout, "filter"); err != nil || !hasWords(out, allowedRule()) {
 		t.Errorf("filter: %v\n%s", err, indent(out))
 	}
@@ -753,8 +694,7 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 	if !shared {
 		t.Errorf("unattended filter: no shared host of allow ip/tcp github.com:@ssh: %+v", fs.SharedHosts)
 	}
-	// The first filter add made the file: vmchamp's head, the distro's
-	// group suggested (commented out), then the rules added.
+	// A new rules file has the distro's group suggested (commented out).
 	if newFile {
 		b, err := os.ReadFile(m.rulesFile())
 		dg := distroGroup(m.distro)
@@ -807,14 +747,11 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 			t.Errorf("reached the host's %s: %s", lan, out)
 		}
 	}
-	// A package from the distro's repositories (vmchamp's group of
-	// them, @distro), with its package manager.
+	// A package through @distro.
 	if out, err := m.ssh(t, 10*time.Minute, pkgInstall("tree")+" 2>&1 && tree --version"); err != nil {
 		t.Errorf("install tree: %v\n%s", err, indent(tail(out, 30)))
 	}
-	// Each refusal in the record of blocks (netd's, by kind, name,
-	// address and the deciding rule; tried again meanwhile), the denied
-	// name in the bridge log once a minute at most.
+	// Each refusal is recorded; the bridge log names it once a minute at most.
 	var never time.Time
 	m.waitEvent(t, never, 45*time.Second, "dns "+denied, func(e blockEvent) bool {
 		return e.Kind == "dns" && e.Name == denied && e.Rule == 0
@@ -822,12 +759,9 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 	m.waitEvent(t, never, 45*time.Second, "TLS server name "+denied, func(e blockEvent) bool {
 		return e.Kind == "tcp" && e.Name == denied && e.Carries == "https" && e.Rule == 0
 	}, func() { curl(t, m, "--resolve "+denied+":443:"+ip, "https://"+denied+"/") })
-	// A forged Host on the allowed name's address, port 80: where a
-	// name/http rule holds that address (Debian: @distro has
-	// deb.debian.org) netd reads the Host and refuses it; elsewhere no
-	// rule for port 80 holds the address, so it is refused by address
-	// before any byte (NETD-1/2: a name/ rule takes only its own names'
-	// addresses).
+	// Forged Host on port 80: refused by Host where a name/http rule holds
+	// the address (Debian's @distro), else by address before any byte
+	// (NETD-1/2: a name/ rule takes only its own names' addresses).
 	m.waitEvent(t, never, 45*time.Second, "HTTP Host "+denied+" or "+ip+":80 by address", func(e blockEvent) bool {
 		return e.Kind == "tcp" && (e.Name == denied && e.Carries == "http" || e.Addr == ip && e.Port == 80)
 	}, func() { curl(t, m, "-H 'Host: "+denied+"'", "http://"+ip+"/") })
@@ -838,9 +772,6 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 		t.Errorf("the bridge log names the refused %s more than once a minute:\n%s", denied, indent(tail(log, 30)))
 	}
 	blockedChecks(t, m, denied)
-	// status exits 1 for any error on the host (low disk, say): only
-	// its lines count here.
-	// (Infos, as the shared host, show with status --verbose only.)
 	if st := m.statusJSON(t); st.Network != "filtered" {
 		t.Errorf("unattended status of a filtered machine: network %q", st.Network)
 	}
@@ -852,24 +783,19 @@ func filteredChecks(t *testing.T, m *machine, h *hostListener, more, expiry bool
 	if !more {
 		return
 	}
-	t.Run("timed", func(t *testing.T) { filteredTimed(t, m, expiry) })
 	t.Run("names", func(t *testing.T) { filteredNames(t, m, h, ip) })
 	t.Run("lan", func(t *testing.T) { filteredLAN(t, m) })
 	t.Run("icmp", func(t *testing.T) { filteredICMP(t, m) })
 	t.Run("any", func(t *testing.T) { filteredAny(t, m, h, ip) })
 }
 
-// infoFilterChecks: in m (filtered, the rules of filteredChecks, one
-// with a comment; denied blocked by blockedChecks), vmchamp-info filter
-// shows the rules in words without the comment, --json has them too;
-// filter test says allowed (exit 0) and denied (exit 1) with the rule
-// to ask for; filter blocked lists denied.
+// infoFilterChecks: in-guest vmchamp-info filter (show, test, blocked) after
+// filteredChecks; rules-file comments never reach the guest.
 func infoFilterChecks(t *testing.T, m *machine, denied string) {
 	t.Helper()
 	out := m.sh(t, "vmchamp-info filter")
 	t.Logf("vmchamp-info filter:\n%s", indent(out))
 	t.Logf("vmchamp-info filter test %s, blocked:\n%s", denied, indent(m.sh(t, "vmchamp-info filter test "+denied+"; vmchamp-info filter blocked")))
-	// The text view names the rules; what they are is --json's.
 	wantWords(t, "vmchamp-info filter", out, allowedRule(), "allow ip/tcp github.com:@ssh", "@distro")
 	var rules []string
 	if in := m.infoJSON(t); in.Filter != nil {
@@ -927,9 +853,8 @@ func addRule(t *testing.T, m *machine, words ...string) string {
 	return out
 }
 
-// saveRules replaces m's rules file with lines, as the filter view
-// saves it (at once, renamed over it), and returns what vmchamp filter
-// (the list, no terminal) says of them.
+// saveRules replaces m's rules file as the filter view does (atomic rename)
+// and returns vmchamp filter's output.
 func saveRules(t *testing.T, m *machine, lines []string) string {
 	t.Helper()
 	writeAtomic(t, m.rulesFile(), strings.Join(lines, "\n")+"\n")
@@ -940,8 +865,7 @@ func saveRules(t *testing.T, m *machine, lines []string) string {
 	return out
 }
 
-// writeAtomic writes text to path as vmchamp writes its files: a new
-// file renamed over it.
+// writeAtomic writes path as vmchamp does: a new file renamed over it.
 func writeAtomic(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -956,14 +880,11 @@ func writeAtomic(t *testing.T, path, text string) {
 	}
 }
 
-// filteredNames: rules replaced live: a deny of a name's HTTPS above
-// name/https * (the name resolves, as every name does under *: DNS goes
-// by the allow rules; its HTTPS and its TLS server name on an allowed
-// address are cut by the deny), name/https * (any other name, by the
-// name it carries: a raw address stays shut), name/https on a port
-// other than 443 (the name checked there too), the host's localhost
-// at the host alias for one port, an outside resolver; filter warns of
-// a rule that never matches and of the resolver.
+// filteredNames: live name rules. A deny above name/https * still lets the
+// name resolve (DNS goes by allow rules) but cuts its HTTPS, also as TLS
+// server name on an allowed address; a raw address stays shut under *;
+// the name is checked on non-443 ports too. filter warns of a never-matching
+// rule and an outside resolver.
 func filteredNames(t *testing.T, m *machine, h *hostListener, ip string) {
 	allowed, denied := hostOf(allowedURL()), hostOf(cfg.denied)
 	gw, alias := netdNet(t, m)
@@ -978,8 +899,6 @@ func filteredNames(t *testing.T, m *machine, h *hostListener, ip string) {
 		"allow ip/tcp github.com:1-1024",
 		"deny ip/tcp github.com:@ssh             # never matches",
 	})
-	// Warnings of rule 7 (it never matches) and rule 5 (an outside
-	// resolver), each by its rule.
 	fs := m.filterJSON(t)
 	if got := fs.ruleTexts(); len(got) != 7 || got[6] != "deny ip/tcp github.com:@ssh" ||
 		!fs.warned("deny ip/tcp github.com:@ssh") || !fs.warned("allow ip/udp 8.8.8.8/32:@dns") {
@@ -1022,12 +941,8 @@ func filteredNames(t *testing.T, m *machine, h *hostListener, ip string) {
 	nameOnPort8443(t, m, ip)
 }
 
-// nameOnPort8443: under allow name/https <allowed>:8443, netd checks the
-// TLS server name of a connection to port 8443 of the allowed name's
-// address ip: the denied name is refused (bridge log), the allowed one
-// passes netd (no refusal logged; whether the server answers on 8443
-// does not matter, so curl's result is not looked at). No test server
-// answers TLS on another port, so the bridge log tells.
+// nameOnPort8443: netd checks the TLS server name on port 8443 too. No server
+// answers there, so the bridge log (not curl) tells refused from passed.
 func nameOnPort8443(t *testing.T, m *machine, ip string) {
 	allowed, denied := hostOf(allowedURL()), hostOf(cfg.denied)
 	try := func(name string) {
@@ -1049,12 +964,9 @@ func nameOnPort8443(t *testing.T, m *machine, ip string) {
 	}
 }
 
-// filteredAny: the internet with exceptions, live: a deny of a name's
-// HTTPS, allow ip/tcp @internet:@allports last. The denied name
-// resolves (an ip/ allow for the whole internet answers every name)
-// but its HTTPS is cut by the deny, a raw address passes, the LAN (the
-// host's gateway) and the host stay out (@internet has neither); filter
-// rm of the deny lets the name through at once.
+// filteredAny: a deny above allow ip/tcp @internet:@allports cuts that
+// name's HTTPS; raw addresses pass; LAN and host stay out (@internet has
+// neither); filter rm of the deny applies at once.
 func filteredAny(t *testing.T, m *machine, h *hostListener, ip string) {
 	denied := hostOf(cfg.denied)
 	_, alias := netdNet(t, m)
@@ -1085,8 +997,7 @@ func filteredAny(t *testing.T, m *machine, h *hostListener, ip string) {
 			}
 		}
 		try()
-		// Only the log says why (the record has no reason): its key
-		// and the reason's word.
+		// Only the log says why (the record has no reason).
 		deniedLogged(t, m, mark, "netd refusing the host's gateway "+gw, func(log string) bool {
 			return logDenies(log, "deny tcp "+gw+":80", "private")
 		}, try)
@@ -1100,11 +1011,8 @@ func filteredAny(t *testing.T, m *machine, h *hostListener, ip string) {
 	}
 }
 
-// filterTestChecks: filter test of m's rules as filteredChecks set them
-// (rule 1 the allowed name's HTTPS, 2 ip/tcp github.com:@ssh, 3 and 4
-// @distro over http and https) names the deciding rule, and the group
-// entry of the distro's mirror; of the denied name, that none allows
-// it, that netd's DNS does not answer it, and the rule that would.
+// filterTestChecks: filter test names the deciding rule (and group entry)
+// of allowed targets, and the rule to ask for of denied ones.
 func filterTestChecks(t *testing.T, m *machine) {
 	allowed, denied := hostOf(allowedURL()), hostOf(cfg.denied)
 	mirror := m.distro.RepoHostsFor(runtime.GOARCH)[0]
@@ -1113,8 +1021,6 @@ func filterTestChecks(t *testing.T, m *machine) {
 		allowed bool
 		want    []string
 	}{
-		// The exit says allowed (0) or denied (1); the keywords: the
-		// deciding rule, the group's entry, the rule to ask for.
 		{allowedURL(), true, []string{"rule 1", allowedRule()}},
 		{"github.com:22", true, []string{"rule 2", "allow ip/tcp github.com:@ssh"}},
 		{"http://" + mirror + "/", true, []string{"rule 3", "allow name/http @distro:@http", mirror}},
@@ -1128,8 +1034,7 @@ func filterTestChecks(t *testing.T, m *machine) {
 	}
 }
 
-// filterTestRun runs filter test arg in m: err nil if it exits as an
-// allowed (0) or a denied (1) target should.
+// filterTestRun runs filter test arg; err nil if it exits 0 (allowed) or 1 (denied) as wanted.
 func filterTestRun(t *testing.T, m *machine, arg string, allowed bool) (string, error) {
 	t.Helper()
 	out, err := m.run(t, cmdTimeout, "filter", "test", arg)
@@ -1143,13 +1048,9 @@ func filterTestRun(t *testing.T, m *machine, arg string, allowed bool) (string, 
 	return out, nil
 }
 
-// filteredGroups: groups, live (global ones: the groups file of m's
-// config, its own (ownConfig), written as the filter view saves it). A
-// group with an include and an exclude (1.0.0.0/15 without
-// 1.1.1.1/32): an address it includes is reached, the excluded one
-// refused, filter test names the group's entry and the exclude. A group
-// of ports for @host, changed while the machine runs: the same netd
-// goes by it at once.
+// filteredGroups: global groups (m's own config): include/exclude honoured
+// and named by filter test; a ports group changed while running applies
+// at once in the same netd.
 func filteredGroups(t *testing.T, m *machine) {
 	if m.config == live.config {
 		t.Fatalf("%s: the global groups need a config of the machine's own", m.name)
@@ -1158,8 +1059,7 @@ func filteredGroups(t *testing.T, m *machine) {
 	a, b := listenOn(t, "127.0.0.1"), listenOn(t, "127.0.0.1")
 	g, ng := "@e2e-ports", "@e2e-net"
 	groups := map[string][]string{}
-	// setGlobal makes the group name of lines (include X, exclude Y);
-	// none: it goes.
+	// setGlobal sets group name to lines; no lines removes it.
 	setGlobal := func(name string, lines ...string) {
 		t.Helper()
 		groups[name] = lines
@@ -1223,8 +1123,6 @@ func filteredGroups(t *testing.T, m *machine) {
 		reach(in, true, nil)
 		reach(ex, false, nil)
 	}
-	// Allowed (exit 0) by rule 1 through the group's entry; denied
-	// (exit 1), naming the entry and the exclude that takes it out.
 	for arg, want := range map[string][]string{
 		in: {"rule 1", ng, "1.0.0.0/15"},
 		ex: {"rule 1", ng, "1.0.0.0/15", "exclude 1.1.1.1/32"},
@@ -1241,9 +1139,7 @@ func filteredGroups(t *testing.T, m *machine) {
 	setGlobal(ng)
 }
 
-// logDenies tells whether a line of the bridge log is netd's refusal
-// key ("deny tcp 10.0.0.1:80") with the word why (private, host): for
-// what only the log says, as why an address is refused.
+// logDenies: a bridge log line has refusal key ("deny tcp 10.0.0.1:80") with reason why.
 func logDenies(log, key, why string) bool {
 	for l := range strings.SplitSeq(log, "\n") {
 		if i := strings.Index(l, key+": "); i >= 0 && hasWords(l[i+len(key):], why) {
@@ -1253,8 +1149,7 @@ func logDenies(log, key, why string) bool {
 	return false
 }
 
-// statusLine is the line of vmchamp status out whose first word is key,
-// "" if none.
+// statusLine is the status line whose first word is key, "" if none.
 func statusLine(out, key string) string {
 	for l := range strings.SplitSeq(out, "\n") {
 		if f := strings.Fields(l); len(f) > 0 && f[0] == key {
@@ -1264,12 +1159,9 @@ func statusLine(out, key string) string {
 	return ""
 }
 
-// deniedLogged checks that the bridge logged a refusal after mark (match
-// tells), within 45 s. netd logs a burst of lines per window and only
-// counts the rest ("N more denied" at the window's end; a name's DNS
-// refusal is then logged the next time it is asked for): after earlier
-// refusals, the line may be among those counted. Then the window is
-// over, and again (the refused try once more) is logged.
+// deniedLogged waits 45s for a refusal logged after mark. netd rate-limits
+// ("N more denied"), so the line may be only counted: then again() retries
+// in the next window.
 func deniedLogged(t *testing.T, m *machine, mark int64, what string, match func(log string) bool, again func()) bool {
 	t.Helper()
 	end := time.Now().Add(45 * time.Second)
@@ -1292,9 +1184,8 @@ func deniedLogged(t *testing.T, m *machine, mark int64, what string, match func(
 	}
 }
 
-// lanTarget is a host on the host's LAN other than the host itself, its
-// default gateway (private), and a TCP port it answers on to the host:
-// "" if there is none, port "" if no port answers.
+// lanTarget is the host's private default gateway and a TCP port it
+// answers on; "" if none.
 func lanTarget(t *testing.T) (gw, port string) {
 	gw = hostGateway()
 	if gw == "" || !netip.MustParseAddr(gw).IsPrivate() {
@@ -1322,14 +1213,9 @@ func pings(t *testing.T, m *machine, ip string) (bool, string) {
 	return err == nil, strings.TrimSpace(out)
 }
 
-// filteredLAN: rules for the LAN and the host, live, against a real host
-// on the LAN (the host's gateway, at a port it answers the host on) and
-// listeners of the host's own: one on its LAN address only, one on its
-// 127.0.0.1 only. @lan, a LAN port or a LAN address opens that host, a
-// deny above it shuts it again (first match wins); none of them opens
-// the host: its own LAN address stays refused whatever the rules (an
-// address rule for it too), its 127.0.0.1 is reached at the host alias
-// by a rule for @host only, and nothing else of the host is there.
+// filteredLAN: @lan, a LAN port or address opens the LAN gateway, a deny
+// above shuts it (first match wins). None opens the host: its LAN address
+// stays refused even with an address rule; its 127.0.0.1 needs @host.
 func filteredLAN(t *testing.T, m *machine) {
 	lan := hostLANAddr()
 	if lan == "" || !netip.MustParseAddr(lan).IsPrivate() {
@@ -1341,8 +1227,7 @@ func filteredLAN(t *testing.T, m *machine) {
 	if port == "" {
 		t.Logf("no host on the LAN answers the host (gateway %q): only the host's own addresses are tried", gw)
 	}
-	// want: whether addr is reached; h (if not nil) gets a connection
-	// then, else none.
+	// h (if set) must see a connection exactly when want.
 	reach := func(rules, addr string, want bool, h *hostListener) {
 		t.Helper()
 		var before int32
@@ -1371,8 +1256,7 @@ func filteredLAN(t *testing.T, m *machine) {
 
 	r := set("allow ip/tcp @host:"+onLo.port(), "allow ip/tcp @host:"+onLAN.port())
 	reach(r, loAt, true, onLo)
-	// The host alias is the host's 127.0.0.1: nothing listens there at
-	// the port of the listener on the LAN address.
+	// The alias is the host's 127.0.0.1: the LAN-only listener is not there.
 	reach(r, alias+":"+onLAN.port(), false, onLAN)
 	reach(r, lanAt, false, onLAN)
 	if port != "" {
@@ -1404,8 +1288,7 @@ func filteredLAN(t *testing.T, m *machine) {
 		return e.Kind == "tcp" && e.Addr == gw && strconv.Itoa(e.Port) == port && e.Rule == 1 && e.RuleText == "deny ip/tcp "+gw+"/32:@allports"
 	}, func() { reach(r, gw+":"+port, false, nil) })
 
-	// One port of the LAN, one address of it: another port is netd's
-	// refusal (the log tells it from a closed port).
+	// Another port is netd's refusal (the log tells it from a closed port).
 	other := "9"
 	if port == other {
 		other = "7"
@@ -1422,12 +1305,9 @@ func filteredLAN(t *testing.T, m *machine) {
 	}
 }
 
-// filteredICMP: rules for ICMP echo, live: ping reaches an address on the
-// internet only by an ip/icmp rule for it, not by one for tcp; a deny
-// above allow ip/icmp @internet holds; @internet is not the LAN nor the
-// host, which need @lan and @host; 0.0.0.0/0 is the LAN too, not the
-// host. A refused ping is answered as administratively prohibited, at
-// once.
+// filteredICMP: ping needs an ip/icmp rule (not tcp); @internet excludes
+// LAN and host; 0.0.0.0/0 includes the LAN, not the host. Refused pings
+// get an immediate admin-prohibited reply.
 func filteredICMP(t *testing.T, m *machine) {
 	needInternet(t)
 	const a, b = "1.1.1.1", "8.8.8.8"
@@ -1462,8 +1342,7 @@ func filteredICMP(t *testing.T, m *machine) {
 	ping(r, b, false)
 	ping(r, gw, false)
 	ping(r, alias, false)
-	// netd answers the refused ping itself: destination unreachable,
-	// administratively prohibited (iputils: "Packet filtered").
+	// netd answers admin-prohibited itself (iputils: "Packet filtered").
 	t0 := time.Now()
 	if ok, out := pings(t, m, b); ok || !strings.Contains(strings.ToLower(out), "filtered") {
 		t.Errorf("a refused ping is not answered as filtered:\n%s", indent(out))
@@ -1525,20 +1404,16 @@ func closedChecks(t *testing.T, m *machine, h *hostListener) {
 		t.Errorf("%s from network closed: %s", cfg.internet, out)
 	}
 	openNow(t, m, "/work")
-	// status probes the machine's direct egress: its isolation line
-	// says blocked (no JSON has it).
+	// Only text status has the isolation line (direct egress probe).
 	if out, _ := m.run(t, cmdTimeout, "status"); !hasWords(statusLine(out, "isolation"), "blocked") {
 		t.Errorf("status of a closed machine, its isolation:\n%s", indent(out))
 	}
 }
 
-// vsockProbes: AF_VSOCK from the guest reaches neither the host (CID 2)
-// nor any other CID; nor the other isolated machine, which has the same
-// CID (3) on a device of its own. Not CID 1 (VMADDR_CID_LOCAL): with
-// vsock_loopback (Fedora's kernel has it) that is the guest itself. Nor
-// CID -1 (VMADDR_CID_ANY) at a fixed port: new kernels take it to the
-// loopback too (where systemd's sshd listens on vsock port 22), so it
-// must be refused or land at a listener of the guest's own.
+// vsockProbes: guest AF_VSOCK reaches neither the host (CID 2), other CIDs,
+// nor the other machine with the same CID 3. CID 1 is skipped (loopback =
+// the guest itself); VMADDR_CID_ANY must be refused or hit the guest's own
+// listener (new kernels loop it back).
 func vsockProbes(t *testing.T, f, c *machine) {
 	for _, target := range [][2]string{{"2", "22"}, {"2", "1024"}, {"2", "8080"}, {"4", "22"}, {"100", "22"}} {
 		if out, ok := probe(t, f, "vsock-connect", target[0], target[1]); ok {
@@ -1560,8 +1435,7 @@ func vsockProbes(t *testing.T, f, c *machine) {
 	default:
 		t.Logf("vsock to CID %s is the guest itself (its own listener accepted it)", cidAny)
 	}
-	// The closed machine listens on vsock port 7777; the filtered one
-	// tries its own CID's (3) port 7777, and must not land there.
+	// Same CID 3 on both: filtered must not land on closed's listener.
 	ready := make(chan error, 1)
 	go func() {
 		out, err := c.ssh(t, 60*time.Second, "/work/probe vsock-listen 7777 15 > /tmp/vsock-listen.log 2>&1 & sleep 1; cat /tmp/vsock-listen.log")
@@ -1610,10 +1484,8 @@ func nestedStory(t *testing.T, m *machine) {
 	}
 }
 
-// outdatedReplace: a changed setting that takes a new machine (sudo
-// false) makes the machine outdated; running, it stays; stopped, start
-// without a terminal keeps it, start in a terminal asks and replaces
-// it, and the new machine has the setting.
+// outdatedReplace: sudo=false makes the machine outdated; start without a
+// terminal refuses naming --yes, in a terminal it asks and replaces.
 func outdatedReplace(t *testing.T, m *machine) {
 	m.sh(t, "sudo touch /etc/vmchamp-live-old")
 	m.setSetting(t, "sudo", "false")
@@ -1622,19 +1494,11 @@ func outdatedReplace(t *testing.T, m *machine) {
 		t.Errorf("unattended status after start on the running machine: not outdated:\n%s", indent(out))
 	}
 	m.must(t, cmdTimeout, "stop")
-	// Without a terminal: kept, still outdated, the way to replace it
-	// (start --recreate) named.
-	out = m.start(t, startTimeout)
-	if !hasWords(out, "--recreate") {
-		t.Errorf("start without a terminal on the outdated machine names no --recreate:\n%s", indent(out))
+	out, err := m.run(t, startTimeout, "start", "--detach")
+	wantRefused(t, "start without a terminal on the outdated machine", out, err, "--yes")
+	if st := m.statusJSON(t); st.State != "stopped" || len(st.Outdated) == 0 {
+		t.Errorf("unattended status after start without a terminal: %s, outdated %q", st.State, st.Outdated)
 	}
-	if _, err := m.ssh(t, sshTimeout, "test -e /etc/vmchamp-live-old"); err != nil {
-		t.Fatalf("start without a terminal replaced the machine")
-	}
-	if st := m.statusJSON(t); len(st.Outdated) == 0 {
-		t.Errorf("unattended status after start without a terminal: not outdated")
-	}
-	m.must(t, cmdTimeout, "stop")
 	tm := m.startTerm(t, startTimeout, "start")
 	tm.expect(t, startTimeout, `\[y/N\]`)
 	tm.send("y\r")
@@ -1651,13 +1515,9 @@ func outdatedReplace(t *testing.T, m *machine) {
 	}
 }
 
-// pruneBuilder frees the builder's data disk (its dockerd's images and
-// layer cache, about 5 GiB a distro) once a distro's base disk is made:
-// its machines come from that disk, and the disk is the limit here. A
-// later build starts with a new, empty one. Only in the run's own
-// cache, and only while no vmchamp uses the builder (pruneBuilderData):
-// builds hold its lock shared, so a distro building at the same time
-// (VMCHAMP_LIVE_PARALLEL) keeps it.
+// pruneBuilder frees the builder's data disk (~5 GiB a distro; disk space is
+// the limit) once a base is made. Only in the run's own cache and while no
+// build holds the builder's lock.
 func pruneBuilder(t *testing.T) {
 	if !cfg.prune || cfg.cache != "" {
 		return
@@ -1667,8 +1527,7 @@ func pruneBuilder(t *testing.T) {
 	}
 }
 
-// baseOf is the base disk (its dir's name) the vm machine m was made
-// of, from its state file; "" if that cannot be read.
+// baseOf is the base disk m was made of, from machine.json; "" if unreadable.
 func baseOf(m *machine) string {
 	b, err := os.ReadFile(filepath.Join(m.vmDir(), "machine.json"))
 	if err != nil {
@@ -1691,7 +1550,7 @@ func pruneBase(base string) {
 	os.RemoveAll(filepath.Join(live.cache, "vmchamp", "vm", "bases", base))
 }
 
-// stepper's deadline: steps after it are skipped.
+// late says why steps are skipped once the distro's deadline passed.
 func (s *stepper) late() string {
 	if !s.deadline.IsZero() && time.Now().After(s.deadline) {
 		return fmt.Sprintf("the distro's %v (%s) are up", cfg.distroTO, envMaxDistro)
@@ -1699,9 +1558,8 @@ func (s *stepper) late() string {
 	return ""
 }
 
-// bridgeHung: a bridge that hangs (SIGSTOP; its lock file still says
-// ready) does not make start wait for it: start stops it within a few
-// seconds (SIGTERM and SIGCONT) and starts a new one, which serves.
+// bridgeHung: start does not wait on a hung bridge (SIGSTOP, lock still says
+// ready): it stops it within seconds (SIGTERM, SIGCONT) and starts a new one.
 func bridgeHung(t *testing.T, m *machine) {
 	b, err := os.ReadFile(m.cacheFile(".bridge.lock"))
 	first, _, _ := strings.Cut(string(b), "\n")

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -19,50 +20,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-func TestParseNetworkFor(t *testing.T) {
-	for in, want := range map[string]time.Duration{"1m": time.Minute, "10m": 10 * time.Minute, "1h30m": 90 * time.Minute, "24h": 24 * time.Hour, "90s": 90 * time.Second} {
-		if got, err := parseNetworkFor(in); err != nil || got != want {
-			t.Errorf("%s: %v %v", in, got, err)
-		}
-	}
-	for in, msg := range map[string]string{
-		"10":    "not a duration",
-		"ten":   "not a duration",
-		"":      "not a duration",
-		"30s":   "at least 1m",
-		"0":     "at least 1m",
-		"-5m":   "at least 1m",
-		"24h1s": "at most 24h",
-		"48h":   "at most 24h",
-	} {
-		if _, err := parseNetworkFor(in); err == nil || !strings.Contains(err.Error(), msg) || !strings.HasPrefix(err.Error(), "--for "+in+":") {
-			t.Errorf("%q: %v, want %q", in, err, msg)
-		}
+func TestUntilStopText(t *testing.T) {
+	if got := untilStopText("internet", "filtered", false); got != "internet (until stop, then filtered)" {
+		t.Errorf("got %q", got)
 	}
 }
 
-func TestTimedText(t *testing.T) {
-	now := time.Date(2026, 12, 4, 14, 25, 0, 0, time.Local)
-	st := netd.ModeState{Mode: "internet", Until: time.Date(2026, 12, 4, 14, 32, 0, 0, time.Local), After: "filtered"}
-	if got := timedText(st, now, false); got != "internet until 14:32 (7 min left), then filtered" {
-		t.Errorf("got %q", got)
-	}
-	if got := timedText(netd.ModeState{Mode: "filtered"}, now, false); got != "filtered" {
-		t.Errorf("not timed: %q", got)
-	}
-	for d, want := range map[time.Duration]string{
-		30 * time.Second:            "1 min",
-		-time.Second:                "1 min",
-		time.Minute:                 "1 min",
-		6*time.Minute + time.Second: "7 min",
-		59 * time.Minute:            "59 min",
-		60 * time.Minute:            "1h 00 min",
-		23*time.Hour + 4*time.Minute + 30*time.Second: "23h 05 min",
-	} {
-		if got := leftText(d); got != want {
-			t.Errorf("%v: %q, want %q", d, got, want)
-		}
-	}
+// durText is short: "10m", "1h30m".
+func TestDurText(t *testing.T) {
 	for d, want := range map[time.Duration]string{10 * time.Minute: "10m", time.Hour: "1h", 90 * time.Minute: "1h30m", 90 * time.Second: "1m30s"} {
 		if got := durText(d); got != want {
 			t.Errorf("durText %v: %q, want %q", d, got, want)
@@ -70,22 +35,24 @@ func TestTimedText(t *testing.T) {
 	}
 }
 
-// During a timed switch Setup records the mode in force, its end and the
-// mode after; the host alias if either reaches the host.
-func TestWithTimed(t *testing.T) {
+// Until stop Setup records the mode in force and the mode after; the
+// host alias only if the mode in force reaches the host.
+func TestWithUntilStop(t *testing.T) {
 	m := &engine.Machine{Net: netd.Network{Subnet: netip.MustParsePrefix("10.0.7.0/24")}}
-	until := time.Unix(1764855120, 0)
-	mc := withTimed(plan.Machine{Network: "filtered", HostAlias: "x"}, m, netd.ModeState{Mode: "internet", Until: until, After: "filtered"})
-	if mc.Network != "internet" || mc.NetworkUntil != 1764855120 || mc.NetworkAfter != "filtered" || mc.HostAlias != "10.0.7.254" {
+	mc := withUntilStop(plan.Machine{Network: "filtered", HostAlias: "x"}, m, "internet", "filtered")
+	if mc.Network != "internet" || mc.NetworkAfter != "filtered" || mc.HostAlias != "" {
 		t.Errorf("internet then filtered: %+v", mc)
 	}
-	mc = withTimed(plan.Machine{Network: "internet"}, &engine.Machine{}, netd.ModeState{Mode: "all", Until: until, After: "internet"})
+	mc = withUntilStop(plan.Machine{Network: "internet"}, m, "all", "internet")
+	if mc.Network != "all" || mc.NetworkAfter != "internet" || mc.HostAlias != "10.0.7.254" {
+		t.Errorf("all then internet: %+v", mc)
+	}
+	mc = withUntilStop(plan.Machine{Network: "internet"}, &engine.Machine{}, "all", "internet")
 	if mc.Network != "all" || mc.HostAlias != "" {
 		t.Errorf("no subnet known: %+v", mc)
 	}
 }
 
-// networkProject is a project with settings text and their path.
 func networkProject(t *testing.T, text string) (*project.Project, *settings.Settings, string) {
 	t.Helper()
 	p := isolatedProject(t)
@@ -115,23 +82,8 @@ func machine(state, network string) *engine.Machine {
 		Labels: map[string]string{engine.SettingLabel("network"): network}}
 }
 
-// vmchamp network without a mode: the head line, then after a blank line
-// the hint to start a machine that does not run.
-func TestNetworkReport(t *testing.T) {
-	p, s, _ := networkProject(t, "backend=container\nnetwork=filtered\n")
-	for m, what := range map[*engine.Machine]string{nil: "no machine yet", machine("exited", "filtered"): "the machine does not run"} {
-		var out strings.Builder
-		networkReport(context.Background(), &out, p, s, m)
-		head, rest, _ := strings.Cut(out.String(), "\n")
-		if !strings.HasPrefix(head, p.Name+"  ") || !strings.HasPrefix(rest, "\nhint: "+what+"\n  vmchamp start") || !strings.HasSuffix(rest, " · starts it in this network\n") {
-			t.Errorf("%s:\n%s", what, out.String())
-		}
-	}
-}
-
-// The modes the filter view's m offers: the backend's on this host (a
-// vm without vsock has no closed); none without settings, saying why.
-func TestFilterModes(t *testing.T) {
+// The backend's modes on this host: no closed for a vm without vsock.
+func TestBackendNetworks(t *testing.T) {
 	all := []string{"all", "internet", "filtered", "closed"}
 	for _, c := range []struct {
 		backend string
@@ -142,22 +94,13 @@ func TestFilterModes(t *testing.T) {
 			t.Errorf("%s vsock %t: %v", c.backend, c.vsock, got)
 		}
 	}
-	p, _, path := networkProject(t, "backend=container\nnetwork=filtered\n")
-	if modes, why := filterModes(p); !slices.Equal(modes, all) || why != "" {
-		t.Errorf("docker: %v %q", modes, why)
-	}
-	os.Remove(path)
-	if modes, why := filterModes(p); modes != nil || !strings.Contains(why, "no settings yet") {
-		t.Errorf("no settings: %v %q", modes, why)
-	}
 }
 
-// A permanent change of a machine that does not run (or of none) is
-// saved for its next start, closed too; so is one into or out of closed
-// of a running machine (it cannot switch at once).
+// A change for a stopped or missing machine is saved for the next start;
+// so is a switch into or out of closed, which cannot apply live.
 func TestNetworkSetNotLive(t *testing.T) {
 	ctx := context.Background()
-	p, s, path := networkProject(t, "backend=container\nnetwork=filtered\n")
+	p, s, path := networkProject(t, "backend = \"container\"\nnetwork = \"filtered\"\n")
 	for _, m := range []*engine.Machine{nil, machine("exited", "filtered")} {
 		for _, mode := range []string{"internet", "closed", "filtered"} {
 			if err := networkSet(ctx, termOut(), p, s, m, mode); err != nil {
@@ -185,11 +128,11 @@ func TestNetworkSetNotLive(t *testing.T) {
 	}
 }
 
-// --for: only a running machine, never closed, not its own mode; the
-// setting stays either way.
-func TestNetworkForRefused(t *testing.T) {
+// Until stop needs a running machine that can switch live; the setting
+// is never changed.
+func TestUntilStopRefused(t *testing.T) {
 	ctx := context.Background()
-	p, s, path := networkProject(t, "backend=container\nnetwork=filtered\n")
+	p, s, path := networkProject(t, "backend = \"container\"\nnetwork = \"filtered\"\n")
 	for _, c := range []struct {
 		m    *engine.Machine
 		mode string
@@ -197,12 +140,10 @@ func TestNetworkForRefused(t *testing.T) {
 	}{
 		{nil, "internet", "does not run"},
 		{machine("exited", "filtered"), "internet", "does not run"},
-		{machine("running", "filtered"), "closed", "network closed has no network card or netd"},
-		{nil, "closed", "network closed"},
-		{machine("running", "filtered"), "filtered", "its own mode"},
-		{machine("running", "closed"), "internet", "cannot switch to internet for a while"},
+		{machine("running", "closed"), "internet", "cannot switch to internet (a container leaves network closed only by a restart)"},
+		{machine("running", "filtered"), "bogus", "has no network bogus"},
 	} {
-		err := networkFor(ctx, p, s, c.m, c.mode, 10*time.Minute)
+		err := untilStopSet(ctx, quietOut(io.Discard), p, s, c.m, c.mode)
 		if err == nil || !strings.Contains(err.Error(), c.msg) {
 			t.Errorf("%+v: %v, want %q", c.m, err, c.msg)
 		}
@@ -212,31 +153,14 @@ func TestNetworkForRefused(t *testing.T) {
 	}
 }
 
-// Without a machine or running, network says the setting and why.
-func TestNetworkNowText(t *testing.T) {
-	ctx := context.Background()
-	s := &settings.Settings{Network: "filtered"}
-	if got := networkNowText(ctx, s, nil, time.Now()); !strings.HasPrefix(got, "filtered") || !strings.Contains(got, "no machine") {
-		t.Errorf("none: %q", got)
-	}
-	if got := networkNowText(ctx, s, machine("exited", "internet"), time.Now()); !strings.HasPrefix(got, "filtered") || !strings.Contains(got, "does not run") {
-		t.Errorf("stopped: %q", got)
-	}
-	// Running without netd (closed): its own mode, and the setting's.
-	if got := networkNowText(ctx, s, machine("running", "closed"), time.Now()); !strings.HasPrefix(got, "closed") || !strings.Contains(got, "the setting is filtered") {
-		t.Errorf("running closed: %q", got)
-	}
-}
-
-// network's lines fit 77 columns for a machine name of 8, and keep
-// what they say: the modes, the end and the way back.
+// The network lines fit 77 columns for an 8-char name and keep the
+// modes and the way back.
 func TestNetworkLinesFit(t *testing.T) {
-	until := time.Date(2026, 1, 2, 9, 0, 0, 0, time.Local)
 	lines := map[string][]string{
-		networkForText("notesapp", "filtered", "internet", until, 90*time.Minute): {"internet until 09:00 (1h30m)", "then filtered again"},
-		networkEndedText("notesapp", "internet", "filtered"):                      {"internet → filtered now", "timed switch ended early"},
-		networkSavedText("notesapp", "internet", "filtered", "vmchamp start"):     {"internet → filtered saved", "next start: vmchamp start"},
-		networkSavedText("notesapp", "internet", "filtered", ""):                  {"internet → filtered saved", "applies at the next start"},
+		untilStopSetText("notesapp", "filtered", "internet", "filtered"):      {"filtered → internet until stop", "then filtered again"},
+		untilStopEndedText("notesapp", "internet", "filtered"):                {"internet → filtered now", "until stop ended"},
+		networkSavedText("notesapp", "internet", "filtered", "vmchamp start"): {"internet → filtered saved", "next start: vmchamp start"},
+		networkSavedText("notesapp", "internet", "filtered", ""):              {"internet → filtered saved", "applies at the next start"},
 	}
 	for line, want := range lines {
 		line = ui.Plain(line)

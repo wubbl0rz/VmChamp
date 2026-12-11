@@ -119,7 +119,7 @@ func TestPackUnpack(t *testing.T) {
 	}
 	dst := t.TempDir()
 	writable(t, dst)
-	ust, err := Unpack(&buf, dst)
+	ust, err := Unpack(&buf, dst, 1<<30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestUnpackStaysInside(t *testing.T) {
 			victim := filepath.Join(outside, "victim")
 			write(t, outside, map[string]string{"victim": "mine"})
 			os.Mkdir(dst, 0o700)
-			Unpack(rawTar(t, hdrs(outside, victim)...), dst)
+			Unpack(rawTar(t, hdrs(outside, victim)...), dst, 1<<30)
 			for _, evil := range []string{filepath.Join(outside, "evil"), filepath.Join(base, "evil")} {
 				if _, err := os.Lstat(evil); err == nil {
 					t.Error("wrote outside: " + evil)
@@ -242,7 +242,7 @@ func TestUnpackStaysInside(t *testing.T) {
 	dst := t.TempDir()
 	b := rawTar(t, &tar.Header{Name: "v", Typeflag: tar.TypeSymlink, Linkname: victim},
 		&tar.Header{Name: "v/", Typeflag: tar.TypeDir, Mode: 0o777})
-	Unpack(b, dst)
+	Unpack(b, dst, 1<<30)
 	if fi, _ := os.Stat(victim); fi.Mode().Perm() != 0o644 {
 		t.Errorf("a dir entry over a link changed the victim's mode: %v", fi.Mode())
 	}
@@ -266,7 +266,7 @@ func TestUnpackCutOrChanged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dst := t.TempDir()
 			writable(t, dst)
-			if _, err := Unpack(bytes.NewReader(b), dst); err == nil {
+			if _, err := Unpack(bytes.NewReader(b), dst, 1<<30); err == nil {
 				t.Error("no error")
 			}
 		})
@@ -347,13 +347,14 @@ func place(dir string) *Place {
 	return &Place{
 		Host:         "target",
 		Dir:          filepath.Join(dir, "src/app"),
-		SettingsFile: filepath.Join(dir, "config/projects/app-1234.conf"),
+		SettingsFile: filepath.Join(dir, "config/projects/app-1234.toml"),
 		RulesFile:    filepath.Join(dir, "config/projects/app-1234.rules"),
+		CustomFile:   filepath.Join(dir, "config/projects/app-1234.custom.sh"),
 		HomeDir:      filepath.Join(dir, "data/home/app-1234"),
 		GroupsFile:   filepath.Join(dir, "config/groups"),
 		FeaturesDir:  filepath.Join(dir, "config/features"),
 		Journals:     filepath.Join(dir, "data/fork"),
-		Settings:     "backend=container\n",
+		Settings:     "backend = \"container\"\n",
 	}
 }
 
@@ -406,13 +407,13 @@ func TestCheck(t *testing.T) {
 	q = *pl
 	q.There = []string{"home", "machine", "settings"}
 	re := refused("project there", base(), &q, noFree, "has the project app already (its home, machine, settings)", "never replaces")
-	if re.Fix != "vmchamp rm "+pl.Dir {
+	if re.Fix != "vmchamp rm -m "+pl.Dir {
 		t.Errorf("fix %q", re.Fix)
 	}
 	q.Dir = ""
 	m := base()
 	m.Scratch, m.Parts = true, m.Parts[1:]
-	if re := refused("scratch there", m, &q, noFree); re.Fix != "vmchamp rm app" {
+	if re := refused("scratch there", m, &q, noFree); re.Fix != "vmchamp rm -m app" {
 		t.Errorf("scratch fix %q", re.Fix)
 	}
 
@@ -425,10 +426,10 @@ func TestCheck(t *testing.T) {
 		t.Errorf("--no-dir with the dir: %v", err)
 	}
 	os.Remove(pl.Dir)
-	refused("--no-dir, none", m, pl, noFree, "no directory "+pl.Dir, "must be there")
+	refused("--no-dir, none", m, pl, noFree, "has no "+pl.Dir, "must be there")
 	q = *pl
 	q.Dir = filepath.Join(dir, "nope/app")
-	refused("no parent", base(), &q, noFree, "no directory "+filepath.Join(dir, "nope"), "mkdir -p")
+	refused("no parent", base(), &q, noFree, "has no "+filepath.Join(dir, "nope"), "to put app in")
 	m = base()
 	m.Parts = m.Parts[1:]
 	refused("dir not sent", m, pl, noFree, "not sent")
@@ -514,7 +515,8 @@ func TestSendReceive(t *testing.T) {
 	writable(t, pl.Dir)
 	rules := "allow name/https @office:@https\n"
 	sent, _ := GlobalBlocks(sourceGroups, UsedGroups(rules))
-	m := Manifest{Name: "app", Dir: "src/app", From: "laptop", Settings: "x", Rules: &rules, Groups: sent,
+	cs := "run_layer() {\n\t:\n}\nrun_user() {\n\t:\n}\n"
+	m := Manifest{Name: "app", Dir: "src/app", From: "laptop", Settings: "x", Rules: &rules, Custom: &cs, Groups: sent,
 		Features: map[string]string{"mine": myFeature},
 		Parts:    []Part{{Name: PartDir, Bytes: ds.Bytes, Files: ds.Files}, {Name: PartHome, Bytes: hs.Bytes, Files: hs.Files}}}
 	r, notes, err := run(t, m, map[string]string{PartHome: home, PartDir: proj}, pl)
@@ -535,7 +537,7 @@ func TestSendReceive(t *testing.T) {
 	if fi, _ := os.Stat(pl.Dir); fi.Mode().Perm() != 0o775 {
 		t.Errorf("project dir's mode %v, want the source's 0775", fi.Mode())
 	}
-	for path, want := range map[string]string{pl.SettingsFile: pl.Settings, pl.RulesFile: rules, filepath.Join(pl.FeaturesDir, "mine.toml"): myFeature} {
+	for path, want := range map[string]string{pl.SettingsFile: pl.Settings, pl.RulesFile: rules, pl.CustomFile: cs, filepath.Join(pl.FeaturesDir, "mine.toml"): myFeature} {
 		if b, _ := os.ReadFile(path); string(b) != want {
 			t.Errorf("%s = %q, want %q", path, b, want)
 		}
@@ -613,7 +615,7 @@ func TestReceiveCutOff(t *testing.T) {
 				t.Fatal("no error")
 			}
 			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-			if len(lines) != 2 || !strings.Contains(lines[1], "the connection broke while the "+partWords(cut)+" went; target keeps nothing of it, fork again") {
+			if len(lines) != 2 || !strings.Contains(lines[1], "the connection broke while the "+partWords(cut)+" was sent; nothing changed on target: fork again") {
 				t.Errorf("replies %q", lines)
 			}
 			if left := temps(t, target); len(left) > 0 {
@@ -710,7 +712,7 @@ func TestProtoMismatch(t *testing.T) {
 		t.Fatal("place asked")
 		return nil, nil
 	})
-	if err == nil || !strings.Contains(out.String(), "fork 99 (here) and 1 (the target, 1.2.3)") {
+	if err == nil || !strings.Contains(out.String(), "same vmchamp on both hosts; the target has 1.2.3") {
 		t.Errorf("err %v, out %s", err, out.String())
 	}
 	// A target that prints anything else (no vmchamp, an old one).
@@ -774,7 +776,7 @@ func TestSendNamesTarget(t *testing.T) {
 		var m Manifest
 		readLine(br, &m)
 		writeLine(fromT, Reply{OK: true, Notes: []string{"adds to " + TargetMark}})
-		writeLine(fromT, Reply{Error: TargetMark + " has the project app already", Fix: "vmchamp rm app"})
+		writeLine(fromT, Reply{Error: TargetMark + " has the project app already", Fix: "vmchamp rm -m app"})
 	}()
 	var notes []string
 	_, err := Send(toS, fromS, &Manifest{}, "me@desktop", nil, func(r Reply) { notes = r.Notes }, nil)
@@ -808,7 +810,7 @@ func TestSendConnectionBroke(t *testing.T) {
 	if !errors.As(err, &be) {
 		t.Fatalf("err %v", err)
 	}
-	want := "the connection broke while the home went: fork again (me@desktop keeps nothing of it; only a vmchamp killed there leaves a temp dir, which the next fork or vmchamp rm --leftovers there removes)"
+	want := "the connection broke while the home was sent; nothing changed on me@desktop: fork again"
 	if err.Error() != want {
 		t.Errorf("err %q\nwant %q", err, want)
 	}

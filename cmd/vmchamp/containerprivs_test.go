@@ -9,9 +9,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// A container machine allows user namespaces only for a feature that
-// needs them (podman, chrome), and runs with no_new_privs when sudo is
-// off and no feature needs a setuid helper (podman's newuidmap).
+// A container allows user namespaces only for features that need them
+// (podman, chrome), and runs with no_new_privs when sudo is off and no
+// feature needs a setuid helper (podman's newuidmap).
 func TestContainerPrivs(t *testing.T) {
 	cat, err := guest.Builtin()
 	if err != nil {
@@ -37,19 +37,20 @@ func TestContainerPrivs(t *testing.T) {
 	}
 }
 
-// status says what the container allows, from its labels; one of an
-// older vmchamp, without them, nothing.
+// status shows the container's privileges from its labels; none for a vm
+// machine (no labels).
 func TestContainerStatusLines(t *testing.T) {
 	for _, c := range []struct {
-		labels map[string]string
-		want   []string
+		backend string
+		labels  map[string]string
+		want    []string
 	}{
-		{map[string]string{engine.UserNSLabel: "false", engine.NoNewPrivsLabel: "true"}, []string{"userns", "no", "unshare -U refused", "setuid", "no-new-privileges"}},
-		{map[string]string{engine.UserNSLabel: "true", engine.NoNewPrivsLabel: "false"}, []string{"userns", "yes", "a feature needs them"}},
-		{nil, nil},
+		{engine.BackendContainer, map[string]string{engine.UserNSLabel: "false", engine.NoNewPrivsLabel: "true"}, []string{"userns", "no", "podman and chrome turn them on", "setuid", "no extra rights"}},
+		{engine.BackendContainer, map[string]string{engine.UserNSLabel: "true", engine.NoNewPrivsLabel: "false"}, []string{"userns", "yes", "rootless containers"}},
+		{engine.BackendVM, map[string]string{engine.ProjectLabel: "/src/app"}, nil},
 	} {
 		var b strings.Builder
-		for _, l := range containerStatusLines(&engine.Machine{Backend: engine.BackendContainer, Labels: c.labels}) {
+		for _, l := range containerStatusLines(&engine.Machine{Backend: c.backend, Labels: c.labels}) {
 			b.WriteString(l.key + " " + l.value + "\n")
 		}
 		got := b.String()

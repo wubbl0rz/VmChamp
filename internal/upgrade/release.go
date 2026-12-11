@@ -39,7 +39,7 @@ const URLEnv = "VMCHAMP_UPGRADE_URL"
 var releaseKey = "U0xfGBbPLWwyTZZ/LSDnvTdr/rksLI3FM5+oNnsp67AfGdtZ8vcFVp7n"
 
 // ErrNoKey is self upgrade's error in a build without releaseKey.
-var ErrNoKey = errors.New("no release key in this build")
+var ErrNoKey = errors.New("this build cannot upgrade itself: install a release")
 
 // Key is the release key.
 func Key() (PublicKey, error) {

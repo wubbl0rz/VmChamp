@@ -8,9 +8,9 @@ import (
 	"strings"
 )
 
-// The builder bootstrap's PID 1: vmchamp's own binary as the initramfs's
-// /init (rdinit). It loads the modules, sets up the network from the
-// cmdline, runs bootstrapScript and powers off.
+// The builder bootstrap's PID 1 is vmchamp itself as the initramfs's /init:
+// it loads modules, sets up the network from the cmdline, runs
+// bootstrapScript and powers off.
 
 // Files the init reads in the initramfs.
 const (
@@ -25,26 +25,22 @@ const (
 	cmdlineDNS = "vmchamp.dns" // 10.0.2.1
 )
 
-// bootstrapRCPrefix starts the init's last console line: rc of the script.
-// The same line (bootstrapRCRecord) is in the out disk's last
-// bootstrapRCSize bytes: the console alone loses it now and then to the
-// poweroff's kernel messages.
+// bootstrapRCPrefix starts the init's last console line, the script's rc.
+// It is also written to the out disk's end (bootstrapRCRecord): poweroff's
+// kernel messages sometimes drown it on the console.
 const bootstrapRCPrefix = "VMCHAMP-BOOTSTRAP-RC="
 
-// bootstrapRCSize is the size of the rc record at the out disk's end: one
-// sector, after the tar of the kernel and initrd at its start.
+// bootstrapRCSize is one sector at the out disk's end; the kernel and initrd tar is at its start.
 const bootstrapRCSize = 512
 
-// bootstrapRCRecord is the out disk's last bootstrapRCSize bytes for rc:
-// bootstrapRCPrefix, rc and a newline, then zeros.
+// bootstrapRCRecord is the zero-padded "prefix rc\n" record for rc.
 func bootstrapRCRecord(rc int) []byte {
 	b := make([]byte, bootstrapRCSize)
 	copy(b, bootstrapRCPrefix+strconv.Itoa(rc)+"\n")
 	return b
 }
 
-// parseBootstrapRCRecord is the rc of a bootstrapRCRecord; ok false for
-// anything else (a disk the init did not get to write: zeros).
+// parseBootstrapRCRecord returns the record's rc; ok false if the init never wrote it.
 func parseBootstrapRCRecord(b []byte) (int, bool) {
 	s, ok := strings.CutPrefix(string(b), bootstrapRCPrefix)
 	if !ok {

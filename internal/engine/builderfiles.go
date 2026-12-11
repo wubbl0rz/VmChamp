@@ -9,14 +9,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// The builder's root disk: what bootstrapScript installs and the files it
-// copies in. All of it goes into BuilderRev.
+// The builder's root disk contents; any change here needs a BuilderRev bump.
 
-// builderUser logs in to the builder over ssh, in groups docker and sudo.
+// builderUser logs in to the builder over ssh (groups docker, sudo).
 const builderUser = "vmchamp"
 
-// builderPackages are installed from Debian stable (security updates
-// included): the pins are the inputs, not the outputs.
+// builderPackages come from Debian stable, security updates included.
 var builderPackages = []string{
 	"systemd", "systemd-sysv", "systemd-resolved", "udev", "dbus", "openssh-server", "sudo", "ca-certificates",
 	"docker.io", "docker-cli", "containerd", "e2fsprogs", "initramfs-tools", "zstd", "kmod", "iproute2", "tar",
@@ -35,8 +33,7 @@ const (
 	builderDataDir    = "/var/lib/vmchamp-builder"
 )
 
-// builderStage is where the initramfs keeps builderFiles until the
-// packages are in; bootstrapScript then copies it over /.
+// builderStage holds builderFiles until the packages are in, then is copied over /.
 const builderStage = "/vmchamp-root"
 
 // builderFile is a file of the builder's root.
@@ -48,17 +45,12 @@ type builderFile struct {
 
 func lines(ls ...string) string { return strings.Join(ls, "\n") + "\n" }
 
-// mkdiskPath is vmchamp-mkdisk in the builder: SIZE EXT4OPTS OUTDIR
-// RESOLVED, as root, the rootfs tar on stdin; OUTDIR gets root.raw,
-// vmlinuz and initrd. RESOLVED 1 makes resolv.conf resolved's stub.
+// mkdiskPath is mkdiskScript's path in the builder.
 const mkdiskPath = "/usr/local/sbin/vmchamp-mkdisk"
 
-// mkdiskScript makes a vm machine's disk from the rootfs tar on stdin
-// (plan §10.3), as root: vmchamp-mkdisk SIZE EXT4OPTS OUTDIR RESOLVED.
-// OUTDIR gets root.raw, vmlinuz and initrd; RESOLVED=1 makes resolv.conf
-// resolved's stub, else a file naming netd's DNS. EXT4OPTS are split on
-// spaces, as "-O ^orphan_file,^metadata_csum_seed". The work dir is on
-// the data disk (VMCHAMP_MKDISK_TMP: elsewhere, for the tests).
+// mkdiskScript makes a vm disk (root.raw, vmlinuz, initrd in OUTDIR) from the
+// rootfs tar on stdin, as root (plan §10.3). RESOLVED=1 links resolved's
+// stub, else netd's DNS. EXT4OPTS split on spaces. VMCHAMP_MKDISK_TMP is for tests.
 var mkdiskScript = lines(
 	`#!/bin/sh`,
 	`# vmchamp-mkdisk SIZE EXT4OPTS OUTDIR RESOLVED < rootfs.tar`,
@@ -98,9 +90,8 @@ var mkdiskScript = lines(
 	`mv "$out/root.raw.part" "$out/root.raw"`,
 )
 
-// sshdConfig sorts first in sshd_config.d: the first value counts. In a
-// VM all connections come from netd's one address, so no
-// PerSourcePenalties; the host key is vmchamp-boot's.
+// sshdConfig sorts first in sshd_config.d, as sshd takes the first value. No
+// PerSourcePenalties: all connections come from netd's one address.
 var sshdConfig = lines(
 	"PasswordAuthentication no",
 	"KbdInteractiveAuthentication no",
@@ -156,11 +147,9 @@ const (
 	bootstrapKernelVer = "/kernel.version"
 )
 
-// bootstrapScript runs in the initramfs as initScript: no systemd, no root
-// disk. It installs builderPackages and the kernel .deb, copies
-// builderStage over /, configures the builder, copies / to the disk with
-// serial vmchamp-root and writes the builder's kernel and initrd as a tar
-// to the one with serial vmchamp-out.
+// bootstrapScript runs in the initramfs (no systemd, no root disk): it
+// installs and configures the builder, copies / to disk vmchamp-root and
+// writes kernel and initrd as a tar to disk vmchamp-out.
 var bootstrapScript = lines(
 	`#!/bin/sh`,
 	`set -eu`,

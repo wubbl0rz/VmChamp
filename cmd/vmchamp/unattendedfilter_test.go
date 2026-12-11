@@ -11,8 +11,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
-// A global group @github hides vmchamp's (hidingGroups); a rule with a
-// comment uses it.
+// A global group @github hides vmchamp's; a commented rule uses it.
 const (
 	hidingGroups = "group @github\n  include git.example\n"
 	hidingRules  = `allow name/https @github:@https  # for the mirror
@@ -20,8 +19,8 @@ allow name/https example.com:@https
 `
 )
 
-// unattended groups lists every group, vmchamp's hidden one marked;
-// with @group only those, a name group with its live part.
+// unattended groups lists every group, marking vmchamp's hidden one; with
+// @group only that one, a name group with its live part.
 func TestUnattendedGroups(t *testing.T) {
 	p := netProject(t, hidingRules)
 	writeGlobalGroups(t, hidingGroups)
@@ -75,8 +74,8 @@ func TestUnattendedGroups(t *testing.T) {
 	}
 }
 
-// unattended filter: the rules with their comments (the host's own
-// file), errors with what netd goes by, the hidden group's warning.
+// unattended filter: rules with comments (the host's own file), errors
+// with what netd uses meanwhile, the hidden-group warning.
 func TestUnattendedFilter(t *testing.T) {
 	p := netProject(t, hidingRules+"allow bad host!\n")
 	writeGlobalGroups(t, hidingGroups)
@@ -97,13 +96,13 @@ func TestUnattendedFilter(t *testing.T) {
 	if !strings.Contains(strings.Join(v.Warnings, "\n"), "hides vmchamp's @github") {
 		t.Errorf("warnings: %q", v.Warnings)
 	}
-	if !strings.Contains(strings.Join(v.GroupsUsed, " "), "@github") || v.Timed == nil || v.SharedHosts == nil {
+	if !strings.Contains(strings.Join(v.GroupsUsed, " "), "@github") || v.SharedHosts == nil {
 		t.Errorf("out: %s", out.String())
 	}
 }
 
-// vmchamp-info filter test and filter, through the bridge, say that
-// the deciding rule's group hides one of vmchamp's, as on the host.
+// vmchamp-info filter test and filter warn, via the bridge, that the
+// deciding rule's group hides one of vmchamp's, as on the host.
 func TestNetViewHidden(t *testing.T) {
 	p := netProject(t, hidingRules)
 	writeGlobalGroups(t, hidingGroups)
@@ -116,7 +115,7 @@ func TestNetViewHidden(t *testing.T) {
 	if !strings.Contains(strings.Join(tv.Warnings, "\n"), "hides vmchamp's @github") {
 		t.Errorf("test git.example: %s", got)
 	}
-	// Decided by another rule: no word of it.
+	// Decided by another rule: no warning.
 	got, _ = netAnswer(context.Background(), p, bridge.Request{Op: "net", Net: bridge.NetTest, Proto: "tcp", Target: "example.com"})
 	if strings.Contains(got, "hides") {
 		t.Errorf("test example.com: %s", got)

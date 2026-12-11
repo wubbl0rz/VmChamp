@@ -11,7 +11,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
-// guestRoot makes guest.Root a temp dir with files (path: content).
 func guestRoot(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -30,10 +29,8 @@ func guestRoot(t *testing.T, files map[string]string) string {
 	return root
 }
 
-// The in-machine commands of a vm refuse on a host (no
-// /etc/vmchamp/machine, a host's kernel command line) before they touch
-// anything: reclaimd writes no memory.reclaim, guest hostname no
-// /etc/hostname. In a vm they run.
+// In-machine commands refuse on a host before touching anything (no
+// memory.reclaim, no /etc/hostname written); in a vm they run.
 func TestGuestCommandsOnlyInVM(t *testing.T) {
 	host := map[string]string{
 		"/proc/cmdline":                 "BOOT_IMAGE=/vmlinuz root=UUID=1 ro\n",
@@ -61,7 +58,7 @@ func TestGuestCommandsOnlyInVM(t *testing.T) {
 		t.Error("/etc/hostname written")
 	}
 
-	// A vm's (its InfoFile): reclaimd runs until its context ends.
+	// In a vm (InfoFile present) reclaimd runs until its context ends.
 	vm := map[string]string{"/etc/vmchamp/machine": "name=web\nkind=vm\nkernel=own\n"}
 	for k, v := range host {
 		vm[k] = v

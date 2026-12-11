@@ -1,7 +1,6 @@
 package main
 
-// Rules and groups in words, for vmchamp filter, filter groups and
-// filter test.
+// Rules and groups in words, for filter, filter groups and filter test.
 
 import (
 	"strings"
@@ -9,8 +8,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 )
 
-// ruleWords is what rule r of rs does, in words: "HTTPS to github.com
-// (name checked)".
+// ruleWords: "HTTPS to github.com (name checked)".
 func ruleWords(rs *egress.Rules, r egress.Rule) string {
 	tgt := targetWords(rs, r)
 	var s string
@@ -40,12 +38,10 @@ func ruleWords(rs *egress.Rules, r egress.Rule) string {
 	return s
 }
 
-// isNetwork tells whether a rule's target is a network (10.0.0.0/8).
 func isNetwork(t string) bool {
 	return strings.Contains(t, "/")
 }
 
-// targetWords is r's target in words.
 func targetWords(rs *egress.Rules, r egress.Rule) string {
 	t := r.Target
 	byAddr := r.Kind == egress.KindIP
@@ -76,7 +72,7 @@ func targetWords(rs *egress.Rules, r egress.Rule) string {
 	}
 	what := t
 	if d, ok := strings.CutPrefix(t, "*."); ok {
-		what = "the subdomains of " + d + " (not " + d + ")"
+		what = "the subdomains of " + d + ", not " + d + " itself"
 	}
 	if byAddr {
 		return "the addresses netd hands out for " + what
@@ -84,8 +80,7 @@ func targetWords(rs *egress.Rules, r egress.Rule) string {
 	return what
 }
 
-// portWords is r's ports in words, " on port 22"; "" for icmp and for
-// def (a protocol's own port).
+// portWords: " on port 22"; "" for icmp and for def, the protocol's own port.
 func portWords(rs *egress.Rules, r egress.Rule, def string) string {
 	if r.Proto == egress.ICMP {
 		return ""
@@ -107,7 +102,6 @@ func portWords(rs *egress.Rules, r egress.Rule, def string) string {
 	return " on ports " + strings.Join(ps, ", ")
 }
 
-// groupKindWords is a group's kind, as filter groups shows it.
 func groupKindWords(g egress.Group) string {
 	if g.Dynamic {
 		return "addresses (dynamic)"
@@ -115,14 +109,12 @@ func groupKindWords(g egress.Group) string {
 	return g.Kind.String()
 }
 
-// originWords is where group g comes from: "vmchamp", "global",
-// "feature docker".
+// originWords: "vmchamp", "global", "feature docker".
 func originWords(g egress.Group) string {
 	return g.Origin
 }
 
-// groupUsers are the rules of rs that use the group name (as target or
-// as ports).
+// groupUsers are the rules using the group as target or ports.
 func groupUsers(rs *egress.Rules, name string) []egress.Rule {
 	var us []egress.Rule
 	for _, r := range rs.List() {

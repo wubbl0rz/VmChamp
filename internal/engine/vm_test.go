@@ -42,7 +42,7 @@ func TestNewVMState(t *testing.T) {
 	if s.User != "max" || s.Base != "abc" || s.CPUs != 4 || s.MemMiB != 4096 || s.DiskGiB != 30 || s.Network != NetInternet {
 		t.Errorf("state %+v", s)
 	}
-	if want := []vmMount{{"/src/web", "/work"}, {"/h/web", "/home/max"}}; !reflect.DeepEqual(s.Mounts, want) {
+	if want := []vmMount{{Host: "/src/web", Guest: "/work"}, {Host: "/h/web", Guest: "/home/max"}}; !reflect.DeepEqual(s.Mounts, want) {
 		t.Errorf("mounts %v", s.Mounts)
 	}
 	for k, v := range map[string]string{ProjectLabel: "/src/web", SettingLabel("cpus"): "4", SettingLabel("memory"): "4096",
@@ -315,24 +315,35 @@ func TestResizeVMState(t *testing.T) {
 	}
 }
 
-// A disk only grows, also when root.raw is larger than the state says
-// (a resize whose save failed, and the fs grew at the next boot); what
-// fails leaves root.raw as it was.
+// The root disk is the qcow2 overlay only, also when a root.raw lies
+// in the dir.
+func TestMachineRootOverlayOnly(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, vmRootFile), []byte("disk"), 0o600)
+	if d := machineRoot(dir); d.Path != filepath.Join(dir, vmOverlayFile) || d.Format != FormatQcow2 {
+		t.Errorf("root %+v", d)
+	}
+}
+
+// A disk only grows, also when the overlay is larger than the state
+// says (a resize whose save failed, and the fs grew at the next boot);
+// what fails leaves the overlay as it was.
 func TestResizeVMStateNoShrink(t *testing.T) {
 	setup := func(t *testing.T, fileGiB int64) (string, *vmState, string) {
 		dir := t.TempDir()
 		s, _ := newVMState(testUp()) // 30 GiB
-		root := filepath.Join(dir, vmRootFile)
-		os.WriteFile(root, nil, 0o600)
-		os.Truncate(root, fileGiB<<30)
+		root := filepath.Join(dir, vmOverlayFile)
+		if err := createQcow2(root, "", "", fileGiB<<30); err != nil {
+			t.Fatal(err)
+		}
 		if err := s.save(dir); err != nil {
 			t.Fatal(err)
 		}
 		return dir, s, root
 	}
 	size := func(root string) int64 {
-		fi, _ := os.Stat(root)
-		return fi.Size() >> 30
+		n, _ := diskSize(root, FormatQcow2)
+		return n >> 30
 	}
 
 	t.Run("file larger than the state", func(t *testing.T) {

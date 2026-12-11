@@ -19,7 +19,7 @@ func TestSecureCacheRoot(t *testing.T) {
 			t.Errorf("%s: %v %v, want 0700", d, fi.Mode(), err)
 		}
 	}
-	// An older vmchamp's 0755, or one open to the group: made private.
+	// 0755, or open to the group: made private.
 	for _, mode := range []os.FileMode{0o755, 0o775, 0o777} {
 		os.Chmod(dir, mode)
 		if err := SecureCacheRoot(); err != nil {

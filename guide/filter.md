@@ -4,19 +4,21 @@ Control what a machine in network mode `filtered` may reach.
 
 **The easiest way is the filter view:** run `vmchamp filter` in a terminal.
 It shows the rules and what was blocked; add, edit, delete and reorder
-rules with a key, allow a blocked target in one step, and switch the
-network mode (`m`). The commands below do the same from scripts.
+rules with a key, and allow a blocked target in one step. It shows the
+network mode at the top; the rules apply only in `filtered` (change the mode
+with `vmchamp setup network=filtered`). The commands below do the same from
+scripts.
 
 ![The filter view](https://raw.githubusercontent.com/wubbl0rz/assets/master/vmchamp/filter-tui.png)
 
 ## Usage
 
 ```text
-Usage: vmchamp filter [--verbose] [NAME | DIR]
-       vmchamp filter COMMAND [options] [NAME | DIR] ...
+Usage: vmchamp filter [--verbose] [-m NAME|DIR]
+       vmchamp filter COMMAND [options] ...
 
-Open the filter view, an easy screen for the rules of mode filtered
-and what they blocked. Without a terminal, print the rules.
+Open the filter view: the rules of mode filtered and what they
+blocked. Without a terminal, print the rules.
 
 Commands:
   add      add a rule
@@ -26,11 +28,11 @@ Commands:
   groups   list the groups rules can use
 
 Options:
-  --verbose   list the rules with each shared host, also in a terminal
-  -h, --help  show this help
+  --verbose               list rules with each shared host, also in a terminal
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
-  vmchamp filter
   vmchamp filter add allow name/https github.com:@https
 ```
 
@@ -50,8 +52,8 @@ work as usual. The rules count only in mode `filtered`; see
 
 A running machine applies every change at once, for new connections.
 In a terminal, `vmchamp filter` opens the filter view; its keys show at the
-bottom. `@` switches between the rules and the groups, `m` switches the network
-mode. Changes there apply only when you save (`Ctrl+S`).
+bottom, `@` switches between the rules and the groups. Changes there apply
+only when you save (`Ctrl+S`).
 
 ### Rule syntax
 
@@ -130,7 +132,7 @@ ports in a deny. `vmchamp filter`, `filter test` and `status` name the errors.
 ## vmchamp filter add
 
 ```text
-Usage: vmchamp filter add [options] [NAME | DIR] [RULE]
+Usage: vmchamp filter add [options] [RULE]
 
 Add a network rule, last by default. No RULE: pick from what was blocked.
 
@@ -139,16 +141,16 @@ RULE:
   allow|deny name/https|name/http NAME|*.NAME|*|@GROUP:PORTS
 
 Options:
-  --top           insert as the first rule
-  --at N          insert as rule N
-  --note TEXT     add TEXT as a comment
-  --for DURATION  remove the rule after DURATION (1m to 24h)
-  --verbose       list the shared hosts the rule opens
-  -h, --help      show this help
+  --top                   insert as the first rule
+  --at N                  insert as rule N
+  --note TEXT             add TEXT as a comment
+  --verbose               list the shared hosts the rule opens
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp filter add allow name/https registry.npmjs.org:@https
-  vmchamp filter add --for 10m allow ip/tcp 1.2.3.4/32:22
+  vmchamp filter add --note "build box" allow ip/tcp 1.2.3.4/32:22
 ```
 
 Add a rule last, first with `--top`, or as rule N with `--at N` (counted from
@@ -159,55 +161,44 @@ never match, and which shared hosts it opens. Comments and other lines stay.
 
 Without a rule, in a terminal, it opens the filter view on what was blocked.
 
-#### Timed rules
-
-Allow something for a while with `vmchamp filter add --for 10m RULE`
-(1m to 24h, e.g. `1h30m`). Only allow rules can be timed, without `--note`.
-
-- Timed rules are kept beside the rules file, as `t1`, `t2`, ..., and go before
-  the file's rules: a timed allow wins over a deny there.
-- They end by the host's clock, also when vmchamp is not running. Open
-  connections are not cut.
-- Adding the same rule again sets a new end. A rule the file has already is
-  refused.
-
 ## vmchamp filter rm
 
 ```text
-Usage: vmchamp filter rm [NAME | DIR] N | tN | RULE
+Usage: vmchamp filter rm [-m NAME|DIR] N | RULE
 
-Remove rule N, the timed rule tN, or every rule with the text RULE.
+Remove rule N or every rule with the text RULE.
 Without an argument, in a terminal, pick one in the filter view.
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp filter rm 2
-  vmchamp filter rm t1
   vmchamp filter rm allow name/https github.com:@https
 ```
 
 Remove rule N as `vmchamp filter` numbers it, or every rule with the given
-text. `tN` ends timed rule tN early. Numbers shift when a rule above goes, so
+text. Numbers shift when a rule above goes, so
 scripts read them from `vmchamp unattended filter` first, or remove by text.
 Without an argument, in a terminal, it opens the filter view on the rules.
 
 ## vmchamp filter blocked
 
 ```text
-Usage: vmchamp filter blocked [options] [NAME | DIR] [TEXT]
+Usage: vmchamp filter blocked [options] [TEXT]
 
 Show what the rules refused, with the rule that would allow it.
 TEXT shows only the targets that contain it.
 
 Options:
-  --recent          sort by last seen, not by count
-  --since DURATION  show only targets seen in the last DURATION
-  --kind KIND       show only refusals of KIND: dns, tcp, udp or icmp
-  --follow          show new blocks as they happen
-  --clear           empty the record; asks in a terminal
-  -h, --help        show this help
+  --recent                sort by last seen, not by count
+  --since DURATION        show only targets seen in the last DURATION
+  --kind KIND             show only refusals of KIND: dns, tcp, udp or icmp
+  --follow                show new blocks as they happen
+  --clear                 empty the record
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp filter blocked
@@ -219,28 +210,29 @@ List what the rules refused, by target (name, `name:port` or
 `address:port`): how often, when last, as what (`dns`, `tcp`, `udp`, `icmp`)
 and the rule that would allow it. For names of one domain it also offers
 `*.domain`; a name in a group shows the group (column `group`, the names of one
-group together) and the group's rule. Targets allowed by now come last, marked
+group together) and the group's rule. Targets already allowed come last, marked
 with the rule that allows them. In the filter view, Enter on a name in a group
 asks whether to allow the group or only that name.
 
 - Sorted by count; `--recent` by last seen. `--since 1h` and `--kind dns`
   narrow it; a TEXT matches targets with its letters in order.
 - `--follow` shows new blocks until Ctrl+C. `--clear` empties the record,
-  asking first in a terminal.
+  asking first; without a terminal it needs `--yes`.
 - The record keeps the last 10000 blocks, on the host only, and goes with
   `vmchamp rm`. Refusals also go to `vmchamp logs --bridge`.
 
 ## vmchamp filter test
 
 ```text
-Usage: vmchamp filter test [--udp] [NAME | DIR] TARGET
+Usage: vmchamp filter test [--udp] [-m NAME|DIR] TARGET
 
 Show which rule decides a connection to TARGET: a URL, NAME:PORT or
 ADDRESS:PORT. Exit 0 if allowed, 1 if denied, 2 on errors.
 
 Options:
-  --udp       test a udp connection, not tcp
-  -h, --help  show this help
+  --udp                   test a udp connection, not tcp
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp filter test https://pypi.org/simple
@@ -250,7 +242,7 @@ Examples:
 
 Show which rule decides a connection, and why: the rule, the group entry that
 matched, the excludes that skipped a rule above. If nothing allows it, the rule
-that would. A timed rule is named with its end.
+that would.
 
 | TARGET | tested as |
 |---|---|
@@ -268,7 +260,7 @@ allowed (any answer), 1 denied, 2 target, project or rules unreadable.
 
 ```text
 Usage: vmchamp filter groups
-       vmchamp filter groups show [--verbose] [NAME | DIR] @GROUP
+       vmchamp filter groups show [--verbose] [-m NAME|DIR] @GROUP
 
 List the groups network rules can use, shared by all projects.
 In a terminal, open the filter view to add or edit your own.
@@ -325,14 +317,15 @@ content.
 ## vmchamp filter groups show
 
 ```text
-Usage: vmchamp filter groups show [--verbose] [NAME | DIR] @GROUP
+Usage: vmchamp filter groups show [--verbose] [-m NAME|DIR] @GROUP
 
 Show a group: its entries, content, origin and the rules that use it.
 A name group also shows the addresses the machine's DNS gave lately.
 
 Options:
-  --verbose   list every network, address and name, with times
-  -h, --help  show this help
+  --verbose               list every network, address and name, with times
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp filter groups show @debian

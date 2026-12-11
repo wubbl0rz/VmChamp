@@ -1,9 +1,7 @@
 package engine
 
-// What vmchamp self uninstall removes of an engine: only what this
-// setup of vmchamp (its config and cache dirs) made, never by a
-// repository or label alone: an engine may be shared with other users
-// and with other setups of the same user (VMCHAMP_DIR).
+// self uninstall removes only what this setup (VMCHAMP_DIR) made, never by
+// repository or label alone: the engine may be shared with other setups.
 
 import (
 	"context"
@@ -18,10 +16,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// OwnContainer tells whether m, a container machine, is of the setup
-// whose projects' settings are in settingsDir (project.SettingsDir):
-// its rules file (UpOptions.RulesFile, rulesLabel) lies there. Another
-// setup's (another VMCHAMP_DIR, another user) names its own.
+// OwnContainer tells whether container machine m belongs to the setup with
+// settingsDir: its rules file (rulesLabel) lies there.
 func OwnContainer(m *Machine, settingsDir string) bool {
 	r := m.Labels[rulesLabel]
 	if r == "" || settingsDir == "" {
@@ -30,8 +26,7 @@ func OwnContainer(m *Machine, settingsDir string) bool {
 	return filepath.Dir(filepath.Clean(r)) == filepath.Clean(settingsDir)
 }
 
-// OwnImage is an image of this setup in an engine: a base image its
-// bases file records (Bases), or a features' layer built on one.
+// OwnImage is a base image this setup recorded (Bases) or a features layer on one.
 type OwnImage struct {
 	ID   string
 	Tags []string // its tags in plan.BaseRepo or plan.LayerRepo, the only ones removed
@@ -39,18 +34,16 @@ type OwnImage struct {
 	What string // "base debian", "features layer"
 }
 
-// ownRun tells whether labels are of this test run, if one runs
-// (TestRunEnv): a test removes only what it made.
+// ownRun tells whether labels are of the current test run (TestRunEnv), if
+// any: a test removes only what it made.
 func ownRun(labels map[string]string) bool {
 	run := os.Getenv(TestRunEnv)
 	return run == "" || labels[TestRunLabel] == run
 }
 
-// OwnImages lists the images of this setup on cli's engine: those of
-// recorded (the records of that engine, by ref) still there, by the ID
-// recorded, and the features' layers on them (plan.LayerBaseLabel);
-// each with its tags of vmchamp's repositories only. In a test run
-// only the run's own.
+// OwnImages lists this setup's images on cli's engine: the recorded bases
+// still there (by ID) and the features layers on them, each with only its
+// tags in vmchamp's repositories. In a test run only the run's own.
 func OwnImages(ctx context.Context, cli *docker.Client, recorded map[string]Base) ([]OwnImage, error) {
 	ids := map[string]bool{}
 	for _, b := range recorded {
@@ -104,9 +97,8 @@ func repoTags(tags []string, repo string) []string {
 	return out
 }
 
-// RemoveOwnImage removes img's tags (OwnImages: those of vmchamp's
-// repositories); the engine deletes the image with its last tag, unless
-// a container uses it. Layers first: they are built on the bases.
+// RemoveOwnImage removes img's tags; the engine deletes the image with its
+// last tag unless a container uses it. Remove layers before their bases.
 func RemoveOwnImage(ctx context.Context, cli *docker.Client, img OwnImage) error {
 	for _, t := range img.Tags {
 		if err := cli.RemoveImageExtended(t, docker.RemoveImageOptions{Context: ctx}); err != nil && !errors.Is(err, docker.ErrNoSuchImage) {

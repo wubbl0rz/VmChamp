@@ -16,6 +16,8 @@ import (
 func TestInfoMatchesGuest(t *testing.T) {
 	for _, c := range [][2]string{
 		{InfoFile, guest.InfoFile},
+		{CustomFile, guest.CustomFile},
+		{CustomStateFile, guest.CustomStateFile},
 		{InfoKindVM, guest.KindVM},
 		{InfoKindContainer, guest.KindContainer},
 		{kernelText(true), guest.InfoKernelOwn},
@@ -38,8 +40,7 @@ func TestInfoMatchesGuest(t *testing.T) {
 	}
 }
 
-// Every base, container and vm, has the vmchamp-info step, and the
-// step's shell line installs the script.
+// Every base (container and vm) installs vmchamp-info.
 func TestInfoStep(t *testing.T) {
 	p := &project.Project{Dir: "/p", Name: "p", User: "max", UID: 1000, GID: 1000}
 	for _, d := range slices.Concat(Distros, MoreDistros) {
@@ -71,8 +72,7 @@ func TestInfoStep(t *testing.T) {
 	}
 }
 
-// vmchamp-info's completion offers filter, then its subcommands, then
-// the options of each.
+// vmchamp-info completes filter, its subcommands, then their options.
 func TestInfoCompletion(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
@@ -94,8 +94,7 @@ func TestInfoCompletion(t *testing.T) {
 	}
 }
 
-// vmchamp-info runs the guest binary's guest info with its arguments,
-// and without one says it is not in a vmchamp machine.
+// vmchamp-info runs "guest info"; without the guest binary it says it is not in a vmchamp machine.
 func TestInfoScript(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "vmchamp")
@@ -116,7 +115,7 @@ func TestInfoScript(t *testing.T) {
 		}
 		return string(out), code
 	}
-	if out, code := run(); code != 1 || !strings.Contains(out, "you are not in a vmchamp machine") {
+	if out, code := run(); code != 1 || out != "error: not in a vmchamp machine (no "+bin+")\n" {
 		t.Errorf("without the guest binary: %d %q", code, out)
 	}
 	if out, code := run("--help"); code != 0 || !strings.HasPrefix(out, "usage: vmchamp-info [-v] [--json]\n") {
@@ -133,7 +132,7 @@ func TestSetupInfo(t *testing.T) {
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "my-proj",
 		Name: "my_proj", Kind: InfoKindVM, OwnKernel: true, CanNest: true, Linux: "debian-oldstable", Network: "all", HostAlias: "10.0.2.254",
-		Mounts: []InfoMount{{"/work"}, {"/home/vmchamp-nobody"}}}
+		Mounts: []InfoMount{{Guest: "/work"}, {Guest: "/home/vmchamp-nobody"}}}
 	m.run(mc)
 	want := "name=my_proj\nuser=vmchamp-nobody\nkind=vm\nkernel=own\nlinux=debian-oldstable\nnetwork=all\nhost_alias=10.0.2.254\nsudo=yes\ntheme=\nnested=no\nmount=/work\nmount=/home/vmchamp-nobody\n"
 	if got := m.read("vmchamp/machine"); got != want {

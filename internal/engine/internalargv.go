@@ -1,8 +1,7 @@
 package engine
 
-// internalSub is the internal command of the argv of a vmchamp process
-// (argv[0] the binary: `vmchamp internal NAME …`, how vmchamp starts its
-// own helpers) and its arguments; "" for another argv.
+// internalSub returns NAME and its args for a `vmchamp internal NAME …`
+// argv (how vmchamp starts its helpers), "" for any other.
 func internalSub(argv []string) (string, []string) {
 	if len(argv) < 3 || argv[1] != "internal" {
 		return "", nil

@@ -24,7 +24,7 @@ func TestKVMItem(t *testing.T) {
 		{"container, no access", kvmState{exists: true, char: true, group: "kvm", container: true}, Warn, "usermod -aG kvm"},
 		{"stat error", kvmState{err: errors.New("permission denied")}, Warn, "containers"},
 		{"not a device", kvmState{exists: true}, Warn, "containers"},
-		{"no access", kvmState{exists: true, char: true, group: "kvm"}, Warn, "sudo usermod -aG kvm $USER · then log in again"},
+		{"no access", kvmState{exists: true, char: true, group: "kvm"}, Warn, "sudo usermod -aG kvm $USER · then log in again · until then machines can only be containers"},
 		{"other group", kvmState{exists: true, char: true, group: "libvirt"}, Warn, "sudo usermod -aG libvirt $USER"},
 		{"unknown group", kvmState{exists: true, char: true}, Warn, "usermod -aG kvm"},
 		{"member, old session", kvmState{exists: true, char: true, group: "kvm", member: true}, Warn, "log out and in again"},
@@ -76,7 +76,7 @@ func TestNested(t *testing.T) {
 	p := filepath.Join(dir, "kvm_amd", "parameters")
 	os.MkdirAll(p, 0o755)
 	os.WriteFile(filepath.Join(p, "nested"), []byte("0\n"), 0o644)
-	if it := nestedItem(readNested(dir)); it.Status != Info || !strings.Contains(it.Detail, "off (kvm_amd)") || !strings.Contains(it.Hint, "kvm_amd nested=1") {
+	if it := nestedItem(readNested(dir)); it.Status != Info || !strings.Contains(it.Detail, "off (kvm_amd)") || it.Hint != "echo 'options kvm_amd nested=1' | sudo tee /etc/modprobe.d/kvm.conf · then reload kvm_amd, for VMs in machines" {
 		t.Errorf("off: %+v", it)
 	}
 	p = filepath.Join(dir, "kvm_intel", "parameters")
@@ -140,12 +140,12 @@ func TestVMItems(t *testing.T) {
 	running := 0
 	defer func(f func() int) { runningVMs = f }(runningVMs)
 	runningVMs = func() int { return running }
-	if it := vmItems(broken, true)[0]; it.Status != Warn || it.Detail != "vm assets: boom" || !strings.HasPrefix(it.Hint, "vmchamp self repair") {
+	if it := vmItems(broken, true)[0]; it.Status != Warn || it.Detail != "vm assets: boom" || it.Hint != "vmchamp self repair" {
 		t.Errorf("tools error: %+v", it)
 	}
 	// With machines running from it, stop them first.
 	running = 2
-	if it := vmItems(broken, true)[0]; !strings.HasPrefix(it.Hint, "2 vm machines run from") || !strings.Contains(it.Hint, "vmchamp stop") || !strings.Contains(it.Hint, "vmchamp self repair") {
+	if it := vmItems(broken, true)[0]; it.Hint != "vmchamp stop, then vmchamp self repair · 2 vm machines run from them" {
 		t.Errorf("tools error, machines running: %+v", it)
 	}
 	var bad engine.VMHost
@@ -159,7 +159,7 @@ func TestVMItems(t *testing.T) {
 		}
 	}
 	// Never the host's QEMU: a vmchamp without the bundle says so.
-	if is := vmItems(bad, true); !strings.Contains(is[0].Detail, "none built in") || !strings.Contains(is[1].Hint, "build.sh") {
+	if is := vmItems(bad, true); !strings.Contains(is[0].Detail, "none built in") || !strings.Contains(is[1].Hint, "install a vmchamp release · it has QEMU and virtiofsd built in") {
 		t.Errorf("no bundle: %+v %+v", is[0], is[1])
 	}
 	for _, it := range vmItems(bad, false) {
@@ -168,7 +168,7 @@ func TestVMItems(t *testing.T) {
 		}
 	}
 	is := vmItems(bad, true)
-	if is[2].Label != "vhost-device-vsock" || !strings.Contains(is[2].Detail, "network closed needs it") || !strings.Contains(is[2].Hint, "VMCHAMP_VSOCKD") || !strings.Contains(is[3].Detail, "EACCES") {
+	if is[2].Label != "vhost-device-vsock" || !strings.Contains(is[2].Detail, "network closed needs it") || is[2].Hint != "install a vmchamp release · it has it built in" || !strings.Contains(is[3].Detail, "EACCES") {
 		t.Errorf("vsock, ping: %+v %+v", is[2], is[3])
 	}
 	// vhost-device-vsock: its version and where it comes from.
@@ -183,9 +183,8 @@ func TestVMItems(t *testing.T) {
 	}
 }
 
-// F4: ping_group_range not covering the user's groups (stock Ubuntu's
-// "1 0") is no warning of status: only status --verbose, the host
-// check's details, shows it, as a hint with the sysctl.
+// ping_group_range not covering the user's groups (stock Ubuntu's "1 0")
+// is no warning: only status --verbose shows it, as a hint with the sysctl.
 func TestPingNotWarned(t *testing.T) {
 	var h engine.VMHost
 	h.Static, h.Vsock = true, true
@@ -219,6 +218,8 @@ func TestMemItemUnit(t *testing.T) {
 // AppArmor a Fail with the one-liner; the weaker one (confine) a Warn
 // that says why and how back; Info unless the project is on vm.
 func TestSandboxItem(t *testing.T) {
+	sandboxEnv(t)
+	engine.WriteAppArmorProfile()
 	ns, conf := config.VirtiofsdNamespace, config.VirtiofsdConfine
 	blocked := engine.UsernsCheck{State: engine.UsernsBlocked, Probe: "Error entering sandbox: CleanMount"}
 	for _, c := range []struct {
@@ -229,15 +230,15 @@ func TestSandboxItem(t *testing.T) {
 		status Status
 		want   []string // in Brief, Detail or Hint
 	}{
-		{"free", ns, engine.UsernsCheck{}, true, OK, []string{"namespace sandbox"}},
-		{"profile", ns, engine.UsernsCheck{State: engine.UsernsAllowed}, true, OK, []string{"namespace sandbox · AppArmor profile"}},
+		{"free", ns, engine.UsernsCheck{}, true, OK, []string{"namespace"}},
+		{"profile", ns, engine.UsernsCheck{State: engine.UsernsAllowed}, true, OK, []string{"namespace · AppArmor profile"}},
 		{"blocked", ns, blocked, true, Fail, []string{"vm machines cannot start", "kernel.apparmor_restrict_unprivileged_userns=1", "CleanMount",
-			engine.AppArmorInstallLine(), "vmchamp self config virtiofsd_sandbox confine", "not recommended"}},
+			engine.AppArmorInstallLine(), "vmchamp self config virtiofsd_sandbox=confine", "not recommended"}},
 		{"unknown", ns, engine.UsernsCheck{State: engine.UsernsUnknown}, true, Warn, []string{"the first start of a vm machine tells", engine.AppArmorInstallLine()}},
-		{"confine, blocked", conf, blocked, true, Warn, []string{"the weaker one", "virtiofsd_sandbox=confine", "AppArmor refuses virtiofsd a user namespace here",
+		{"confine, blocked", conf, blocked, true, Warn, []string{"confine, the weaker sandbox · set in vmchamp self config", "AppArmor blocks the namespace sandbox here",
 			engine.AppArmorInstallLine(), "vmchamp self config --unset virtiofsd_sandbox"}},
-		{"confine, free", conf, engine.UsernsCheck{}, true, Warn, []string{"does not restrict user namespaces", "--unset virtiofsd_sandbox"}},
-		{"confine, profile", conf, engine.UsernsCheck{State: engine.UsernsAllowed}, true, Warn, []string{"its profile is installed"}},
+		{"confine, free", conf, engine.UsernsCheck{}, true, Warn, []string{"though the namespace sandbox works here", "--unset virtiofsd_sandbox"}},
+		{"confine, profile", conf, engine.UsernsCheck{State: engine.UsernsAllowed}, true, Warn, []string{"though the namespace sandbox works here"}},
 		{"confine, no Landlock", conf, blocked, false, Fail, []string{"no Landlock", "--unset virtiofsd_sandbox"}},
 	} {
 		it := sandboxItem(c.mode, c.c, c.ll, true)
@@ -259,44 +260,75 @@ func TestSandboxItem(t *testing.T) {
 	}
 }
 
-// kernelItem: Info from MinKernel on; below it a Fail that says what
-// fails there.
+// sandboxEnv is a cache of its own and a virtiofsd, so the AppArmor
+// profile can be made; it returns the cache.
+func sandboxEnv(t *testing.T) string {
+	dir := t.TempDir()
+	t.Setenv("VMCHAMP_DIR", dir)
+	bin := filepath.Join(dir, "virtiofsd")
+	os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755)
+	t.Setenv("VMCHAMP_VIRTIOFSD", bin)
+	cache := filepath.Join(dir, "cache")
+	os.MkdirAll(cache, 0o700)
+	return cache
+}
+
+// status is read-only: without the profile in the cache it writes it
+// not, but says what does.
+func TestSandboxItemWritesNothing(t *testing.T) {
+	cache := sandboxEnv(t)
+	blocked := engine.UsernsCheck{State: engine.UsernsBlocked}
+	for _, c := range []struct {
+		mode string
+		c    engine.UsernsCheck
+		want string
+	}{
+		{config.VirtiofsdNamespace, blocked, "missing or outdated, " + engine.AppArmorStartWrites},
+		{config.VirtiofsdNamespace, engine.UsernsCheck{State: engine.UsernsUnknown}, "missing or outdated, " + engine.AppArmorStartWrites},
+		{config.VirtiofsdConfine, blocked, "vmchamp self config --unset virtiofsd_sandbox; then " + engine.AppArmorStartWrites},
+		{config.VirtiofsdConfine, engine.UsernsCheck{State: engine.UsernsUnknown}, "--unset virtiofsd_sandbox; then " + engine.AppArmorStartWrites},
+	} {
+		it := sandboxItem(c.mode, c.c, true, true)
+		if !strings.Contains(it.Hint, c.want) || strings.Contains(it.Hint, "sudo cp") {
+			t.Errorf("%s %v: %q", c.mode, c.c.State, it.Hint)
+		}
+	}
+	if es, _ := os.ReadDir(cache); len(es) != 0 {
+		t.Errorf("status wrote %v", es)
+	}
+}
+
+// kernelItem: Info from MinKernel on; below it a Fail naming MinKernel.
 func TestKernelItem(t *testing.T) {
 	for _, r := range []string{"5.15.0-91-generic", "6.12.118+deb13-amd64", "7.0"} {
 		if it := kernelItem(r); it.Status != Info || it.Brief != "kernel "+r {
 			t.Errorf("%s: %+v", r, it)
 		}
 	}
-	it := kernelItem("5.10.0-28-amd64")
-	if it.Status != Fail || !strings.Contains(it.Detail, "needs Linux 5.15 or newer") || !strings.Contains(it.Detail, "Landlock (5.13)") ||
-		!strings.Contains(it.Detail, "mount_setattr") || strings.Contains(it.Detail, "openat2") || it.Hint == "" {
-		t.Errorf("5.10: %+v", it)
-	}
-	if it := kernelItem("4.19.0"); it.Status != Fail || !strings.Contains(it.Detail, "pidfd (5.3)") || !strings.Contains(it.Detail, "openat2 (5.6)") {
-		t.Errorf("4.19: %+v", it)
-	}
-	if it := kernelItem("5.14.21"); it.Status != Fail || !strings.Contains(it.Detail, "not tested below it") {
-		t.Errorf("5.14: %+v", it)
+	for _, r := range []string{"5.14.21", "5.10.0-28-amd64", "4.19.0"} {
+		if it := kernelItem(r); it.Status != Fail || it.Detail != "kernel "+r+": vmchamp needs Linux 5.15 or newer" || it.Hint == "" {
+			t.Errorf("%s: %+v", r, it)
+		}
 	}
 	if it := kernelItem(""); it.Status != Info {
 		t.Errorf("unknown: %+v", it)
 	}
 }
 
-// landlockItem names the ABI and what confine lacks below ABI 6 (F7).
+// landlockItem names the ABI and what confine lacks below ABI 6.
 func TestLandlockItem(t *testing.T) {
 	it := landlockItem(4)
-	if it.Brief != "Landlock ABI 4" || it.Status != Info || !strings.Contains(it.Detail, "ioctl on devices is not limited (ABI 5)") ||
+	if it.Brief != "ABI 4" || it.Status != Info || !strings.Contains(it.Detail, "ioctl on devices is not limited (ABI 5)") ||
 		!strings.Contains(it.Detail, "signals are not limited (ABI 6)") || strings.Contains(it.Detail, "TCP") {
 		t.Errorf("ABI 4: %+v", it)
 	}
 	if it := landlockItem(1); !strings.Contains(it.Detail, "renames and links across dirs are refused (ABI 2)") || !strings.Contains(it.Detail, "TCP bind") {
 		t.Errorf("ABI 1: %+v", it)
 	}
-	if it := landlockItem(6); it.Brief != "Landlock ABI 6" || it.Detail != "" {
+	if it := landlockItem(6); it.Brief != "ABI 6" || it.Detail != "" {
 		t.Errorf("ABI 6: %+v", it)
 	}
-	if it := landlockItem(7); it.Brief != "Landlock ABI 7" || it.Detail != "" {
+	if it := landlockItem(7); it.Brief != "ABI 7" || it.Detail != "" {
 		t.Errorf("ABI 7: %+v", it)
 	}
 	if it := landlockItem(0); it.Brief != "no Landlock" || !strings.Contains(it.Detail, "confine is refused") {

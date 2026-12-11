@@ -17,10 +17,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// addrsProject is an isolated project with a name group @x (an exact
-// name, a wildcard with an exclude) used by a name/ rule and @y (a
-// name) used by an ip/ rule,
-// whose netd answers names (err: its error instead).
+// addrsProject has group @x (exact name, wildcard with exclude) in a
+// name/ rule and @y in an ip/ rule; its fake netd answers names or err.
 func addrsProject(t *testing.T, as []netd.NameAddr, err error) *project.Project {
 	t.Helper()
 	p := isolatedProject(t)
@@ -37,7 +35,6 @@ func addrsProject(t *testing.T, as []netd.NameAddr, err error) *project.Project 
 	return p
 }
 
-// held is the address a handed out for name ago before now.
 func held(name, a string, now time.Time, ago time.Duration) netd.NameAddr {
 	at := now.Add(-ago)
 	return netd.NameAddr{Name: name, Addr: netip.MustParseAddr(a), Answered: at, Until: at.Add(egress.HoldFor)}
@@ -63,7 +60,7 @@ func TestGroupsShowLive(t *testing.T) {
 	}
 	s := out.String()
 	for _, want := range []string{
-		"live, from the running netd of " + p.Name,
+		"live · addresses given out for these names in the last",
 		"a.example         93.184.0.1, 93.184.0.2, 93.184.0.3 +1 more  just now",
 		"*.cdn.example     7 names asked for",
 		"  n0.cdn.example  93.184.1.0  1m ago",
@@ -111,8 +108,8 @@ func TestGroupsShowLive(t *testing.T) {
 	}
 }
 
-// No machine: one line, the static content as before; netd in another
-// mode: its error.
+// Without a machine only the static content shows; netd in another mode
+// shows its error.
 func TestGroupsShowNoMachine(t *testing.T) {
 	p := addrsProject(t, nil, errNoNetd)
 	var out strings.Builder
@@ -120,7 +117,7 @@ func TestGroupsShowNoMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := out.String()
-	if !strings.Contains(s, "  include *.cdn.example\n") || !strings.Contains(s, "no machine of "+p.Name+" runs: no live addresses") || strings.Contains(s, "live, from") {
+	if !strings.Contains(s, "  include *.cdn.example\n") || !strings.Contains(s, "no live addresses: "+p.Name+"'s machine is not running") || strings.Contains(s, "live ·") {
 		t.Errorf("show:\n%s", s)
 	}
 	out.Reset()
@@ -133,7 +130,7 @@ func TestGroupsShowNoMachine(t *testing.T) {
 	if !strings.Contains(out.String(), "does not tell: not in network mode filtered (in internet)") {
 		t.Errorf("show in internet:\n%s", out.String())
 	}
-	// An address group: nothing live.
+	// An address group has nothing live.
 	out.Reset()
 	groupsShow(context.Background(), p, &out, "@lan", false)
 	if strings.Contains(out.String(), "live") {

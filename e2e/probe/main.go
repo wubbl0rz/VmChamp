@@ -1,38 +1,21 @@
 //go:build linux
 
-// Command probe is what the e2e suite runs in a machine to look at what
-// a shell cannot: KVM_CREATE_VM as the user, AF_VSOCK connects and
-// listens, a TCP connect with a deadline. The suite builds it static and
-// puts it into the machine's /work. Each subcommand prints one line and
-// exits 0 on success, 1 on failure:
+// Command probe checks in a machine what a shell cannot (KVM, AF_VSOCK,
+// raw sockets, ...). The e2e suite builds it static into /work. Each
+// subcommand prints one line and exits 0 on success, 1 on failure:
 //
 //	probe kvm
 //	probe tcp <host:port> [timeout]
 //	probe vsock-connect <cid> <port>
 //	probe vsock-listen <port> <seconds>
-//	probe dns <server> <name> [tcp] [ptr|aaaa|ns|soa|txt] (prints rcode, answer
-//	                                   count and the A and AAAA
-//	                                   answers' addresses)
-//	probe udp <host:port>             (sends 3 datagrams; passes if
-//	                                   they could be sent: whether they
-//	                                   arrived is the receiver's to say)
-//	probe ping <ipv4>                 (an ICMP echo, 3 s for the reply;
-//	                                   root, or ping_group_range)
-//	probe spoof <src> <ipv4:port>     (3 raw TCP SYNs from the IPv4
-//	                                   address src, any; root: passes
-//	                                   if they could be sent)
-//	probe chmods <dir>                (in dir, made anew: a file, a dir,
-//	                                   a fifo, a unix socket, a symlink;
-//	                                   mode changes by chmod, fchmod on
-//	                                   an open fd and on an O_PATH fd,
-//	                                   fchmodat, and a write, ftruncate
-//	                                   of a setuid file; one line each)
-//	probe keyring                     (the id of the user keyring:
-//	                                   KEYCTL_GET_KEYRING_ID, nothing
-//	                                   read or changed)
-//	probe serve <seconds> <port>...   (answers "port <port>\n" on each
-//	                                   of 127.0.0.1's ports, for that
-//	                                   long; prints once all listen)
+//	probe dns <server> <name> [tcp] [ptr|aaaa|ns|soa|txt] (rcode, answer count, A/AAAA addresses)
+//	probe udp <host:port>             (3 datagrams; passes if sent)
+//	probe ping <ipv4>                 (ICMP echo, 3 s; root or ping_group_range)
+//	probe spoof <src> <ipv4:port>     (3 raw SYNs from any src; root)
+//	probe chmods <dir>                (every mode change on every file type; one line each)
+//	probe keyring                     (KEYCTL_GET_KEYRING_ID, read-only)
+//	probe alg                         (socket(AF_ALG), closed again)
+//	probe serve <seconds> <port>...   (answers "port <port>\n" on 127.0.0.1; prints once all listen)
 package main
 
 import (
@@ -49,7 +32,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: probe kvm | keyring | tcp <host:port> [timeout] | vsock-connect <cid> <port> | vsock-listen <port> <seconds> | dns <server> <name> [tcp] [ptr|aaaa|ns|soa|txt] | udp <host:port> | ping <ipv4> | serve <seconds> <port>...")
+		fail("usage: probe kvm | keyring | alg | tcp <host:port> [timeout] | vsock-connect <cid> <port> | vsock-listen <port> <seconds> | dns <server> <name> [tcp] [ptr|aaaa|ns|soa|txt] | udp <host:port> | ping <ipv4> | serve <seconds> <port>...")
 	}
 	switch a := os.Args[2:]; os.Args[1] {
 	case "kvm":
@@ -132,6 +115,13 @@ func main() {
 			fail("keyring: %v", err)
 		}
 		fmt.Printf("keyring: %d\n", id)
+	case "alg":
+		fd, err := unix.Socket(unix.AF_ALG, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
+		if err != nil {
+			fail("alg: socket: %v", err)
+		}
+		unix.Close(fd)
+		fmt.Println("alg: socket opened")
 	case "serve":
 		if len(a) < 2 {
 			fail("serve <seconds> <port>...")
@@ -174,8 +164,8 @@ func kvm() {
 	fmt.Printf("kvm: ok, api %d\n", v)
 }
 
-// dnsQuery asks server (port 53) for name's A record, over UDP or TCP,
-// and passes if any answer comes back within 3 s: NXDOMAIN is one too.
+// dnsQuery asks server:53 for name (type qtype) over UDP or TCP and passes
+// if any answer, NXDOMAIN included, comes within 3 s.
 func dnsQuery(server, name string, tcp bool, qtype byte) {
 	id := uint16(time.Now().UnixNano())
 	q := []byte{byte(id >> 8), byte(id), 1, 0, 0, 1, 0, 0, 0, 0, 0, 0} // RD, one question
@@ -228,9 +218,7 @@ func dnsQuery(server, name string, tcp bool, qtype byte) {
 	fmt.Printf("%s: answered, rcode %d, %d answers%s\n", what, r[3]&0xf, ancount, addrs)
 }
 
-// answerAddrs are the addresses of the A and AAAA records among the
-// ancount answers of the DNS message r (one question), as far as r
-// can be read.
+// answerAddrs are the A and AAAA addresses among r's ancount answers, as far as r parses.
 func answerAddrs(r []byte, ancount int) []string {
 	skipName := func(i int) int {
 		for i < len(r) {
@@ -287,9 +275,8 @@ func udpSend(addr string) {
 	fmt.Printf("udp %s: sent\n", addr)
 }
 
-// ping sends an ICMP echo request to ip and passes if the reply comes
-// within 3 s: by a ping socket (SOCK_DGRAM, as ping does without
-// privileges), else a raw one (root).
+// ping passes if ip answers an ICMP echo within 3 s; it uses an
+// unprivileged ping socket, else a raw one (root).
 func ping(ip string) {
 	a := net.ParseIP(ip).To4()
 	if a == nil {
@@ -409,8 +396,7 @@ func serve(d time.Duration, ports []string) {
 	os.Exit(0)
 }
 
-// spoof sends 3 TCP SYNs to dst from src, whatever the machine's own
-// address, on a raw socket (root): the network's helper must drop them.
+// spoof sends 3 raw TCP SYNs to dst from any src (root); netd must drop forged ones.
 func spoof(src, dst string) {
 	s := net.ParseIP(src).To4()
 	ap, err := net.ResolveTCPAddr("tcp4", dst)
@@ -460,10 +446,9 @@ func csum(b []byte) uint16 {
 	return ^uint16(sum)
 }
 
-// chmods changes modes in every way a program may of every kind of file
-// in dir (made anew; on virtiofs: SETATTR in all its forms). It prints
-// one line per call with its error; it fails only if dir cannot be
-// made. Whether a share's daemon survived is the caller's to check.
+// chmods changes modes every way possible on every file type in a fresh
+// dir (on virtiofs: every SETATTR form), one line per call. Fails only if
+// dir cannot be made; the caller checks the share's daemon survived.
 func chmods(dir string) {
 	os.RemoveAll(dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

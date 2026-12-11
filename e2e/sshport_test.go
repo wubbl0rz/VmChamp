@@ -22,11 +22,10 @@ type machineState struct {
 	Resize   []string `json:"resize"`
 	Settings bool     `json:"settings"`
 	Distro   string   `json:"distro"`
-	// NewerBase: a newer base is ready (vmchamp self rebuild); start
-	// asks unless snoozed.
+	// NewerBase: a newer base is ready; start asks unless snoozed.
 	NewerBase        bool `json:"newer_base"`
 	NewerBaseSnoozed bool `json:"newer_base_snoozed"`
-	// MadeByNewer: the downgrade guard's (made by a newer vmchamp).
+	// MadeByNewer: the downgrade guard (made by a newer vmchamp).
 	MadeByNewer *struct {
 		By      string `json:"by"`
 		Kind    string `json:"kind"`
@@ -34,12 +33,11 @@ type machineState struct {
 		ThisRev int    `json:"this_rev"`
 		Fix     string `json:"fix"`
 	} `json:"made_by_newer"`
-	// NetworkTimed: a timed switch (vmchamp network --for) in force.
-	NetworkTimed *struct {
-		Mode  string `json:"mode"`
-		Until string `json:"until"`
-		Then  string `json:"then"`
-	} `json:"network_timed"`
+	// NetworkUntilStop: a switch until the machine stops in force.
+	NetworkUntilStop *struct {
+		Mode string `json:"mode"`
+		Then string `json:"then"`
+	} `json:"network_until_stop"`
 	Error *struct {
 		Engine  string `json:"engine"`
 		Message string `json:"message"`
@@ -75,7 +73,7 @@ func (m *machine) state(t testing.TB) (machineState, bool) {
 func checkState(t testing.TB, m *machine, st machineState) {
 	t.Helper()
 	wantBackend := m.engineBackend()
-	if st.Name != m.name || st.State != "running" || st.Backend != wantBackend || len(st.SSH.Aliases) == 0 || st.SSH.Aliases[0] != m.name || st.Paths["settings"] != m.settingsFile() {
+	if st.Name != m.name || st.State != "running" || st.Backend != wantBackend || len(st.SSH.Aliases) == 0 || st.SSH.Aliases[0] != m.alias() || st.Paths["settings"] != m.settingsFile() {
 		t.Errorf("%s: unattended status %+v", m.name, st)
 	}
 }
@@ -90,15 +88,12 @@ func hostReaches(port int) bool {
 	return true
 }
 
-// sshPortDenied: a (network all, or filtered with a rule for host) does
-// not reach the ssh forward on port through the host alias, and its
-// netd logs the refusal; false (no error) if the forward stopped
-// meanwhile (stillThere), so it says nothing.
+// sshPortDenied: a cannot reach the ssh forward on port via the host alias
+// and netd logs the refusal; false (no error) if the forward stopped meanwhile.
 func sshPortDenied(t *testing.T, a *machine, alias string, port int, stillThere func() bool) bool {
 	t.Helper()
 	target := alias + ":" + strconv.Itoa(port)
-	// The netd log key and the reason's keyword (no refusal record:
-	// not a rule's, and network all keeps none).
+	// Only the log tells: not a rule's refusal, and network all keeps no record.
 	line := regexp.MustCompile("deny tcp " + regexp.QuoteMeta(target) + ": .*forward")
 	mark := a.bridgeMark()
 	if out, ok := probeTCP(t, a, target); ok {
@@ -125,12 +120,9 @@ func sshPortDenied(t *testing.T, a *machine, alias string, port int, stillThere 
 	return true
 }
 
-// sshPortChecks: a, in network all, reaches the host's loopback through
-// the host alias, but no ssh forward of a vmchamp machine there: not
-// its own, not another's of this run that runs now (those that do,
-// with their ssh port answering on the host); nor a port of a
-// vmchamp-forward, its own or another machine's (audit LV-1:
-// TestBridgeAudit has another machine's).
+// sshPortChecks: a, in network all, reaches the host's loopback via the alias
+// but no vmchamp machine's ssh forward or vmchamp-forward port there, its
+// own or another's (audit LV-1; TestBridgeAudit has another machine's).
 func sshPortChecks(t *testing.T, a *machine) {
 	_, alias := netdNet(t, a)
 	if alias == "" {
@@ -167,16 +159,13 @@ func sshPortChecks(t *testing.T, a *machine) {
 	}
 	t.Logf("%s: other machines' ssh forwards refused: %d %v", a.name, len(checked), checked)
 
-	// A port of vmchamp-forward, a forward of the bridge (ssh -L), not
-	// netd's: claimed in the same registry, refused too.
+	// vmchamp-forward (the bridge's ssh -L, not netd's) claims the same registry.
 	hp := freeHostPort(t)
-	// HOST:GUEST, one forward (two bare ports were two forwards, 8022
-	// left open after the check).
+	// HOST:GUEST is one forward; two bare ports would be two.
 	if out, err := a.ssh(t, sshTimeout, fmt.Sprintf("vmchamp-forward %d:8022", hp)); err != nil {
 		t.Fatalf("%s: vmchamp-forward %d:8022: %v\n%s", a.name, hp, err, indent(out))
 	}
-	// Stopped again: later checks of a's forwards (port-forward) see
-	// none of this one.
+	// Stop it so later port-forward checks don't see it.
 	defer func() {
 		if out, err := a.ssh(t, sshTimeout, fmt.Sprintf("vmchamp-forward --stop %d", hp)); err != nil {
 			t.Errorf("%s: vmchamp-forward --stop %d: %v\n%s", a.name, hp, err, indent(out))

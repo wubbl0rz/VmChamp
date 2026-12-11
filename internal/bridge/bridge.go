@@ -19,8 +19,8 @@ type Request struct {
 	Boot string // ready, rebooted: the machine's boot id (ValidBoot)
 	Path string // open: absolute, clean, checked by CheckPath
 	ID   string // to answer (Answer), "" for none
-	// Editor is what the request wants opened in, for Pick: "", Ask or
-	// a name (a-z, not checked against Editors).
+	// Editor is what the request wants opened in, for Pick: "", Ask,
+	// Menu or a name (a-z, not checked against Editors).
 	Editor string
 	// Fwds are the forwards a forward request asks for, or (only
 	// HostPort) an unforward ends: at most MaxForwards, each host port
@@ -29,6 +29,13 @@ type Request struct {
 	// Net is what a net request asks for (NetRules, NetBlocked,
 	// NetTest); a test's Proto (tcp or udp) and Target (CheckTarget).
 	Net, Proto, Target string
+	// Text and Label are what a notify request wants shown, as the
+	// machine sent them (at most MaxNotifyIn and MaxLabelIn bytes,
+	// unfiltered: NoticeText, NoticeLabel); Label "" for none.
+	Text, Label string
+	// Popup: the notify request asks for the host's own window
+	// (Config.Popup) rather than a notice.
+	Popup bool
 }
 
 // Fwd is one forward: Port of the machine to the host's
@@ -64,6 +71,8 @@ func Parse(line string) (Request, error) {
 		return parseNumbers(op, args)
 	case "net":
 		return parseNet(args)
+	case "notify":
+		return parseNotify(args)
 	}
 	enc, ok := strings.CutPrefix(rest, "open ")
 	if !ok {
@@ -137,8 +146,10 @@ func parseNumbers(op, args string) (Request, error) {
 			i++
 		}
 		switch h := fw.HostPort; {
+		case h < MinHostPort && fw.Port != 0:
+			bad = append(bad, fmt.Sprintf("host port %d is below %d; give a higher one as HOSTPORT:%d", h, MinHostPort, fw.Port))
 		case h < MinHostPort:
-			bad = append(bad, fmt.Sprintf("host port %d is privileged, take one of %d or more", h, MinHostPort))
+			bad = append(bad, fmt.Sprintf("host port %d is below %d", h, MinHostPort))
 		case seen[h]:
 			bad = append(bad, fmt.Sprintf("host port %d is given twice", h))
 		}
@@ -183,6 +194,51 @@ func parseNet(args string) (Request, error) {
 	}
 	req.Target = string(b)
 	return req, nil
+}
+
+// parseNotify parses the arguments of a notify request: "<base64 text>
+// <base64 label or -> <id>", then "popup" for the host's own window.
+func parseNotify(args string) (Request, error) {
+	f := strings.Split(args, " ")
+	pop := len(f) == 4 && f[3] == "popup"
+	if pop {
+		f = f[:3]
+	}
+	if len(f) != 3 || !validID(f[2]) {
+		return Request{}, errors.New("bad notify request")
+	}
+	text, err := decode64(f[0], MaxNotifyIn)
+	if err != nil {
+		return Request{}, err
+	}
+	label := ""
+	if f[1] != "-" {
+		if label, err = decode64(f[1], MaxLabelIn); err != nil {
+			return Request{}, err
+		}
+	}
+	return Request{Op: "notify", ID: f[2], Text: text, Label: label, Popup: pop}, nil
+}
+
+// decode64 decodes the standard base64 (with padding) enc, which must
+// be at most max bytes decoded.
+func decode64(enc string, max int) (string, error) {
+	for i := 0; i < len(enc); i++ {
+		if !isBase64(enc[i]) {
+			return "", errors.New("bad base64")
+		}
+	}
+	if base64.StdEncoding.DecodedLen(len(enc)) > max+2 {
+		return "", errors.New("too long")
+	}
+	b, err := base64.StdEncoding.Strict().DecodeString(enc)
+	switch {
+	case err != nil:
+		return "", errors.New("bad base64")
+	case len(b) > max:
+		return "", errors.New("too long")
+	}
+	return string(b), nil
 }
 
 // CheckTarget accepts what vmchamp-info test may ask about: 1 to

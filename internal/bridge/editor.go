@@ -54,15 +54,11 @@ func (e Editor) Args(prog, alias, path string) ([]string, error) {
 var Editors = []Editor{Zed, VSCode, Cursor, JetBrains}
 
 // Zed opens an ssh:// URL (zed-industries/zed, crates/cli/src/main.rs and
-// crates/zed/src/zed/open_listener.rs): the CLI passes an argument that
-// starts with "ssh://" on unchanged, as a URL, without path:line:col
-// parsing. Zed parses it with url::Url::parse, takes the host from it and
-// opens url.path(), percent-decoded once (urlencoding::decode); the query
-// (from '?') and the fragment (from '#') are not part of that path. So
-// every byte of path but '/' and the unreserved A-Za-z0-9-._~ is
-// percent-encoded: space, '#', '?', '%', ';', ':', non-ASCII (as its UTF-8
-// bytes) and the rest arrive as they were. The argument starts with
-// "ssh://", never with '-', so it cannot be taken for an option.
+// crates/zed/src/zed/open_listener.rs): the CLI passes it on unchanged,
+// without path:line:col parsing, and Zed opens url.path() percent-decoded
+// once, without query ('?') or fragment ('#'). So every byte of path but
+// '/' and the unreserved A-Za-z0-9-._~ is percent-encoded and arrives as
+// it was. Starting with "ssh://", it is never taken for an option.
 var Zed = Editor{
 	Name: "zed", Command: "vmchamp-zed",
 	Needs: "zed or zeditor (Arch and others) on PATH, or ~/.local/bin/zed",
@@ -165,7 +161,7 @@ func Pick(env, want string) (ed Editor, prog string, choices []string, err error
 	}
 	e, ok := editorNamed(want)
 	if !ok {
-		return Editor{}, "", nil, fmt.Errorf("%s is no editor vmchamp-open knows (%s)", want, editorNames())
+		return Editor{}, "", nil, fmt.Errorf("unknown editor %s; known: %s", want, editorNames())
 	}
 	if prog, err = e.find(); err != nil {
 		return Editor{}, "", nil, fmt.Errorf("no %s on the host: it needs %s", want, e.Needs)
@@ -179,11 +175,11 @@ func FindEditor(name string) (Editor, string, error) {
 	if name != "" {
 		e, ok := editorNamed(name)
 		if !ok {
-			return Editor{}, "", fmt.Errorf("%s=%s is no editor vmchamp-open knows (%s)", EditorEnv, name, editorNames())
+			return Editor{}, "", fmt.Errorf("%s=%s: unknown editor; known: %s", EditorEnv, name, editorNames())
 		}
 		prog, err := e.find()
 		if err != nil {
-			return Editor{}, "", fmt.Errorf("%s=%s, but no %s: it needs %s", EditorEnv, name, name, e.Needs)
+			return Editor{}, "", fmt.Errorf("%s=%s, but the host has no %s: it needs %s", EditorEnv, name, name, e.Needs)
 		}
 		return e, prog, nil
 	}

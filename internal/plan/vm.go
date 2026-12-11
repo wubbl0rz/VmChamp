@@ -8,24 +8,20 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 )
 
-// BaseKindLabel is the label of a VM base (BaseDockerfile with vm):
-// BaseKindVM. A base without it is a container's.
+// BaseKindLabel marks a VM base with BaseKindVM; a base without it is a container's.
 const BaseKindLabel = "vmchamp.base-kind"
 
 const BaseKindVM = "vm"
 
-// VMKernel and VMInitrd are the VM base's kernel and initramfs, which
-// every Distro.kernel leaves.
+// VMKernel and VMInitrd are where every Distro.kernel leaves the VM's kernel and initramfs.
 const (
 	VMKernel = "/boot/vmchamp/vmlinuz"
 	VMInitrd = "/boot/vmchamp/initrd"
 )
 
-// The kernel command line's parameters a VM reads at boot:
-// vmchamp.key=<base64 of the public key line>, vmchamp.rootkey=<the same
-// of root's>, vmchamp.host=<hostname>,
-// vmchamp.mounts=vol0:/work,vol1:/home/u (virtiofs tag:path, by ","),
-// vmchamp.net=<network mode> (engine.NetInternet, ...).
+// Kernel command line parameters a VM reads at boot: key and rootkey are
+// base64 public key lines, mounts is "tag:path,..." of virtiofs shares,
+// net a network mode (engine.NetInternet, ...).
 const (
 	CmdlineKey     = "vmchamp.key"
 	CmdlineRootKey = "vmchamp.rootkey"
@@ -34,31 +30,24 @@ const (
 	CmdlineNet     = "vmchamp.net"
 )
 
-// VMRootFlags are the mount options of a vm machine's root (the kernel's
-// rootflags=): discard gives what the guest frees back to the disk file
-// on the host right away, not only at fstrim.timer's weekly run, which
-// stays as a backstop. It costs little.
+// VMRootFlags is the root's rootflags=: discard frees host disk space right
+// away instead of at the weekly fstrim.timer (kept as a backstop).
 const VMRootFlags = "discard"
 
-// Ext4Opts are the mkfs.ext4 options of d's VM disk: without the
-// features newer than d's e2fsprogs (orphan_file: 1.47), whose fsck
-// would fail on the root at boot.
+// Ext4Opts are the mkfs.ext4 options of d's VM disk: no features newer than
+// older distros' e2fsprogs (orphan_file: 1.47), whose fsck would fail at boot.
 func (d *Distro) Ext4Opts() []string { return []string{"-O", "^orphan_file,^metadata_csum_seed"} }
 
-// vmModules go into the initramfs: the virtio bus, disk, net and console,
-// virtiofs, vsock, the root's ext4. Built-in ones are fine.
+// vmModules go into the initramfs; built-in ones are fine.
 var vmModules = []string{
 	"virtio_pci", "virtio_mmio", "virtio_blk", "virtio_net", "virtio_console",
 	"virtiofs", "vsock", "vmw_vsock_virtio_transport", "ext4",
 }
 
-// newestKernel sets $v to the version of the kernel installed last (the
-// build's uname -r is the host's).
+// newestKernel sets $v to the installed kernel's version (uname -r in the build is the host's).
 const newestKernel = `v=$(ls /lib/modules | sort -V | tail -n 1)`
 
-// initramfsTools is the kernel step of the Debian family: image(arch) and
-// initramfs-tools with only vmModules (MODULES=list), the packages net
-// besides.
+// initramfsTools is the Debian family's kernel step, with only vmModules in the initramfs.
 func initramfsTools(image func(arch string) string, net ...string) func(string) string {
 	return func(arch string) string {
 		pkgs := append([]string{image(arch), "initramfs-tools", "zstd", "kmod", "e2fsprogs"}, net...)
@@ -69,33 +58,30 @@ func initramfsTools(image func(arch string) string, net ...string) func(string) 
 			phaseMark("apt update"), aptGet + " update",
 			phaseMark("install"), aptGet + " install -y --no-install-recommends " + strings.Join(pkgs, " "),
 			newestKernel,
-			// The package's hook made it already.
+			// Usually the package's hook made it already.
 			`[ -e "/boot/initrd.img-$v" ] || update-initramfs -c -k "$v"`,
 			`cp "/boot/vmlinuz-$v" ` + VMKernel,
 			`cp "/boot/initrd.img-$v" ` + VMInitrd,
 			`apt-mark hold $(dpkg-query -W -f '${Package}\n' | grep -E '^linux-(image|modules)-')`,
-			phaseMark("clean up"), "apt-get clean", "rm -rf /var/lib/apt/lists/*",
+			// apt's lists stay (user F55): apt search/install work at once.
+			phaseMark("clean up"), aptCleanUp,
 		}, "; ")
 	}
 }
 
-// dracutConf is dracut's config for the VM, written by dracutDrivers:
-// generic, with the modules mods.
+// dracutConf is dracut's config for the VM, written by dracutDrivers.
 const dracutConf = `/etc/dracut.conf.d/vmchamp.conf`
 
 func dracutDrivers(mods string) string {
 	return `printf '%s\n' 'hostonly="no"' "add_drivers+=\" ` + mods + ` \"" > ` + dracutConf
 }
 
-// dracutModules sets $m to the vmModules kernel $v has: dracut drops all
-// add_drivers after one it does not find (EL9 has no virtio_mmio), and
-// still succeeds.
+// dracutModules sets $m to the vmModules kernel $v has: dracut silently drops
+// all add_drivers after a missing one (EL9 has no virtio_mmio).
 var dracutModules = `m=; for d in ` + strings.Join(vmModules, " ") + `; do if modinfo -k "$v" "$d" >/dev/null 2>&1; then m="$m $d"; else echo "vmchamp: kernel $v has no $d" >&2; fi; done`
 
-// dracut is the kernel step of Fedora and EL: dracut's config first, so
-// the kernel package's own initramfs is generic too, then kernel-core and
-// extra (the guest network's packages, SELinux's), dnfHold keeping the
-// kernel as it is.
+// dracut is the Fedora/EL kernel step; the config goes first so the kernel
+// package's own initramfs is generic too.
 func dracut(extra ...string) func(string) string {
 	pkgs := append([]string{"kernel-core", "dracut", "e2fsprogs", "kmod"}, extra...)
 	return func(string) string {
@@ -110,9 +96,9 @@ func dracut(extra ...string) func(string) string {
 			dracutDrivers("$m"),
 			phaseMark("initramfs"), `dracut -f ` + VMInitrd + ` "$v"`,
 			`cp "/lib/modules/$v/vmlinuz" ` + VMKernel,
-			// kernel-install's, for a boot loader (/boot/<machine-id>/$v).
+			// kernel-install's copies for a boot loader (/boot/<machine-id>/$v).
 			`rm -rf /boot/initramfs-*.img /boot/loader; for d in /boot/*/; do if [ -e "$d$v" ]; then rm -rf "$d"; fi; done`,
-			// EL's kernel needs linux-firmware (EL8: 1.7 GB), a VM none.
+			// EL's kernel pulls in linux-firmware (EL8: 1.7 GB); a VM needs none.
 			`fw=$(rpm -qa 'linux-firmware*'); [ -z "$fw" ] || rpm -e --nodeps $fw`,
 			dnfHold,
 			phaseMark("clean up"), "dnf clean all",
@@ -120,14 +106,12 @@ func dracut(extra ...string) func(string) string {
 	}
 }
 
-// dnfHold keeps the kernel packages as they are (not kernel-headers:
-// glibc-devel needs it), and linux-firmware out.
+// dnfHold pins the kernel and keeps linux-firmware out (not kernel-headers: glibc-devel needs it).
 const dnfHold = `{ [ -e /etc/dnf/dnf.conf ] || printf '[main]\n' > /etc/dnf/dnf.conf; }; ` +
 	`sed -i '/^\[main\]/a excludepkgs=kernel,kernel-core,kernel-modules,kernel-modules-core,linux-firmware*' /etc/dnf/dnf.conf`
 
-// mkinitcpio is the Arch family's kernel step, with the kernel package
-// pkg: no autodetect (the build's hardware is not the VM's), no kms (no
-// GPU).
+// mkinitcpio is the Arch family's kernel step: no autodetect (the build's
+// hardware is not the VM's), no kms (no GPU).
 func mkinitcpio(pkg string) func(string) string {
 	return func(string) string {
 		pacman := "pacman --disable-sandbox --noconfirm"
@@ -138,7 +122,7 @@ func mkinitcpio(pkg string) func(string) string {
 			newestKernel,
 			phaseMark("initramfs"), `mkinitcpio -k "$v" -S autodetect,kms -g ` + VMInitrd,
 			`cp "/lib/modules/$v/vmlinuz" ` + VMKernel,
-			// The package hook's, for a boot loader.
+			// The package hook's images, for a boot loader.
 			"rm -f /boot/initramfs-*.img",
 			`sed -i '/^\[options\]/a IgnorePkg = ` + pkg + `' /etc/pacman.conf`,
 			phaseMark("clean up"), "rm -rf /var/cache/pacman/pkg/*",
@@ -146,21 +130,16 @@ func mkinitcpio(pkg string) func(string) string {
 	}
 }
 
-// The guest networks (Distro.guestNet): DHCP from netd on the virtio NIC
-// (eth0, net.ifnames=0 on the command line), and only there: Docker's
-// veths in the machine are no business of networkd or NetworkManager.
+// The guest networks (Distro.guestNet): DHCP on the virtio NIC only, so
+// Docker's veths in the machine stay unmanaged.
 var (
 	networkd = []string{
 		`mkdir -p /etc/systemd/network`,
 		`printf '%s\n' '[Match]' 'Driver=virtio_net' '[Network]' 'DHCP=ipv4' > /etc/systemd/network/50-vmchamp.network`,
 		// The build's resolv.conf is the engine's, bind-mounted.
 		`printf '%s\n' 'L+ /etc/resolv.conf - - - - ../run/systemd/resolve/stub-resolv.conf' > /etc/tmpfiles.d/vmchamp-resolv.conf`,
-		// No cache: netd answers by the rules of the moment, so a
-		// rule change (a deny: NXDOMAIN) takes effect at once, not
-		// after the TTL of an earlier answer. netd is a hop away.
-		// zz-: the drop-ins of /etc and /usr/lib are read in the order
-		// of their names, the last setting wins: Ubuntu's own
-		// (cache-no-negative.conf, Cache=no-negative) sorts after 50-.
+		// No cache, so a netd rule change applies at once, not after a TTL.
+		// zz- sorts after Ubuntu's cache-no-negative.conf; the last one wins.
 		`mkdir -p /etc/systemd/resolved.conf.d`,
 		`printf '%s\n' '[Resolve]' 'Cache=no' > /etc/systemd/resolved.conf.d/zz-vmchamp.conf`,
 		`systemctl enable systemd-networkd.service systemd-resolved.service`,
@@ -178,13 +157,11 @@ var (
 // hostKey is the VM's only ssh host key.
 const hostKey = "/etc/ssh/ssh_host_ed25519_key"
 
-// HostKeySerial is the virtio serial of the read-only disk that brings
-// the machine's ssh host key, which vmchamp made on the host and pins
-// (engine's hostkey.go): its private key in PEM, padded with NULs.
+// HostKeySerial is the virtio serial of the read-only disk carrying the ssh
+// host key vmchamp made and pins (engine's hostkey.go), PEM padded with NULs.
 const HostKeySerial = "vmchamp-hostkey"
 
-// cmdlineArgs sets each variable of vars (variable: parameter) to its
-// parameter's value on the kernel command line.
+// cmdlineArgs sets each {variable, parameter} of vars from the kernel command line.
 func cmdlineArgs(vars ...[2]string) []string {
 	lines := []string{"set -f", "for a in $(cat /proc/cmdline); do", "  case $a in"}
 	for _, v := range vars {
@@ -199,12 +176,10 @@ const vmOnly = "ConditionVirtualization=vm"
 // VMBootPath is where VMBootScript goes, VMBootUnit's ExecStart.
 const VMBootPath = "/opt/vmchamp/vm-boot"
 
-// VMBootScript installs the keys (base64) for u and for root (vmchamp
-// logs in as root: engine.vmTarget) and the hostname from the kernel
-// command line, and the ed25519 host key from the disk of serial
-// HostKeySerial (found by /sys/block/*/serial, no udev needed), at every
-// boot: vmchamp pins that key. Without that disk (a base booted
-// otherwise) it makes one if there is none that ssh-keygen can read.
+// VMBootScript installs, at every boot, the authorized keys of u and root
+// (engine.vmTarget) and the hostname from the kernel command line, and the
+// pinned host key from the HostKeySerial disk. Without a readable key it
+// makes one.
 func VMBootScript(u string) []string {
 	lines := []string{"#!/bin/sh", "set -e", "umask 022", "u=" + shq.Quote(u), "k= r= n="}
 	lines = append(lines, cmdlineArgs([2]string{"k", CmdlineKey}, [2]string{"r", CmdlineRootKey}, [2]string{"n", CmdlineHost})...)
@@ -238,9 +213,8 @@ func VMBootScript(u string) []string {
 		`  fi`,
 		`  rm -f `+hostKey+`.new `+hostKey+`.pub.new`,
 		`fi`,
-		// Also when the file is there but empty or cut short: a machine killed
-		// (qemu, cache=writeback) soon after its first boot may keep such a
-		// file. sync: the next such kill keeps this one.
+		// A machine killed soon after first boot (cache=writeback) may keep
+		// an empty or cut key; sync so the next such kill keeps this one.
 		`if command -v ssh-keygen >/dev/null && ! ssh-keygen -y -f `+hostKey+` >/dev/null 2>&1; then`,
 		`  rm -f `+hostKey+` `+hostKey+`.pub`,
 		`  ssh-keygen -q -t ed25519 -N '' -f `+hostKey,
@@ -255,8 +229,7 @@ func VMBootScript(u string) []string {
 	return append(lines, setHostname...)
 }
 
-// VMBootUnit, vmchamp-boot, runs VMBootScript early, before sshd (also on
-// vsock) and logins.
+// VMBootUnit, vmchamp-boot, runs VMBootScript before sshd and logins.
 var VMBootUnit = []string{
 	"[Unit]",
 	"Description=vmchamp: the key and hostname from the kernel command line",
@@ -272,8 +245,7 @@ var VMBootUnit = []string{
 	"WantedBy=sysinit.target",
 }
 
-// VMGrowfsUnit, vmchamp-growfs, grows the root to its disk, which may
-// have grown since the last boot.
+// VMGrowfsUnit, vmchamp-growfs, grows the root to its possibly resized disk.
 var VMGrowfsUnit = []string{
 	"[Unit]",
 	"Description=vmchamp: grow the root file system to its disk",
@@ -288,43 +260,30 @@ var VMGrowfsUnit = []string{
 	"WantedBy=local-fs.target",
 }
 
-// selinuxPackages are what the VM base of an SELinux Distro
-// (Distro.SELinux) installs with its kernel: the targeted policy (with
-// policycoreutils), and container-selinux, which has container_file_t
-// for /work (SELinuxWorkContext) and what Docker or Podman in the machine
-// need.
+// selinuxPackages go into an SELinux Distro's VM base; container-selinux
+// brings container_file_t (SELinuxWorkContext) and what Docker/Podman need.
 var selinuxPackages = []string{"selinux-policy-targeted", "container-selinux"}
 
-// selinuxConfig is the SELinux Distro's /etc/selinux/config in its VM
-// base: enforcing, whatever the image or a package left there.
+// selinuxConfig is the VM base's /etc/selinux/config, whatever the image left there.
 var selinuxConfig = []string{
 	"# vmchamp: SELinux enforcing, the targeted policy",
 	"SELINUX=enforcing",
 	"SELINUXTYPE=targeted",
 }
 
-// selinuxModule is the policy module vmchamp (CIL) the SELinux Distro's
-// VM base installs: what sshd on vsock (vmchamp-ssh-vsock, sshd -i with
-// the accepted socket from systemd) needs and EL 9's policy lacks, the
-// socket's getattr, read and write for sshd and its privilege-separated
-// child (sshd_net_t). Each rule is optional: one whose type the policy
-// does not have (sshd_net_t is gone where sshd-session has types of its
-// own) is left out, not an error. On Fedora sshd -i forks before it execs
-// sshd-session (sshd_session_t), which then signals that child, still
-// sshd_t: the policy denies it. systemd makes the listening socket with
-// the label of the service's sshd (sshd_t); EL 8's policy does not let
-// it (init_t) create a vsock_socket of another domain, and the socket
-// unit fails.
-//
-// The rest is for a policy behind its systemd (Fedora rawhide: systemd
-// 263, selinux-policy 45.26). systemd-networkd is a link to the multicall
-// networkctl (bin_t), so networkd runs as unconfined_service_t, and
-// systemd-networkd.socket fails (its netlink socket gets that label),
-// resolved may not connect to networkd's resolve hook. Labeling
-// networkctl systemd_networkd_exec_t instead confines networkd under a
-// policy that does not know the new binary (its fd store, memfds of
-// tmpfs_t, denied): it fails. logind maps /run/systemd/login-counters
-// (init_var_run_t); systemd removes its links in /run/varlink/registry.
+// selinuxModule (CIL) adds what the policies lack. Each rule is optional,
+// so one naming a type the policy lacks is skipped, not an error.
+//   - sshd on vsock (sshd -i on systemd's accepted socket): getattr, read,
+//     write for sshd_t and its child sshd_net_t (EL 9).
+//   - init_t creating the vsock listener labeled sshd_t (EL 8).
+//   - sshd-session (sshd_session_t) signalling a child sshd -i forked
+//     before exec, still sshd_t (Fedora).
+//   - a policy behind its systemd (rawhide: systemd 263, policy 45.26):
+//     networkd, a link to the multicall networkctl (bin_t), runs as
+//     unconfined_service_t, so its netlink socket and resolved's hook need
+//     rules; labeling it systemd_networkd_exec_t instead fails (fd store
+//     memfds denied). logind maps login-counters (init_var_run_t); systemd
+//     unlinks in /run/varlink/registry.
 var selinuxModule = []string{
 	"(optional vmchamp_init_vsock (allow init_t sshd_t (vsock_socket (create bind listen accept getattr setattr getopt setopt read write ioctl shutdown))))",
 	"(optional vmchamp_sshd_vsock (allow sshd_t self (vsock_socket (getattr read write))))",
@@ -336,23 +295,16 @@ var selinuxModule = []string{
 	"(optional vmchamp_init_varlink_registry (allow init_t systemd_varlink_registry_t (lnk_file (unlink))))",
 }
 
-// The contexts vm-mounts gives the shares under SELinux: virtiofs has no
-// labels of its own (virtiofs_t, which sshd may not even search). The
-// home is the user's (user_home_t); /work container_file_t, which the
-// user writes and containers in the machine may mount without
-// label=disable.
+// SELinux contexts for the shares: sshd may not even search virtiofs_t.
+// container_file_t lets containers in the machine mount /work without label=disable.
 const (
 	SELinuxHomeContext = "system_u:object_r:user_home_t:s0"
 	SELinuxWorkContext = "system_u:object_r:container_file_t:s0"
 )
 
-// The guest binary: the host's vmchamp, a read-only virtiofs share of
-// tag GuestBinTag (engine's ensureGuestBin), which vm-mounts mounts at
-// GuestBinDir, as GuestBin, the same path as in a container (its boot
-// volume). The units of the guest tools run it after vmchamp-mounts
-// (guestBinAfter) and only where it is (guestBinCondition), so a
-// machine without it (a base started as a container on another engine)
-// still boots.
+// The guest binary: the host's vmchamp on a read-only virtiofs share
+// (engine's ensureGuestBin), at the same path as in a container. Units
+// running it are conditional on it, so a machine without it still boots.
 const (
 	GuestBinTag  = "vmchamp"
 	GuestBinDir  = "/.vmchamp"
@@ -360,16 +312,13 @@ const (
 	GuestBin     = GuestBinDir + "/" + GuestBinName
 )
 
-// SELinuxGuestBinContext is the guest binary's context under SELinux:
-// bin_t, which systemd's units may run (as unconfined_service_t).
+// SELinuxGuestBinContext is bin_t, which systemd's units may run (as unconfined_service_t).
 const SELinuxGuestBinContext = "system_u:object_r:bin_t:s0"
 
-// guestBinMountOpts are the guest binary's mount options: read-only
-// (virtiofsd refuses writes anyway), no setuid, no devices.
+// guestBinMountOpts: read-only (virtiofsd refuses writes anyway), no setuid, no devices.
 const guestBinMountOpts = "ro,nosuid,nodev"
 
-// guestBinAfter and guestBinCondition go into the [Unit] of a unit that
-// runs GuestBin.
+// guestBinAfter and guestBinCondition go into the [Unit] of units running GuestBin.
 const (
 	guestBinAfter     = "After=vmchamp-mounts.service"
 	guestBinCondition = "ConditionPathIsExecutable=" + GuestBin
@@ -377,11 +326,8 @@ const (
 
 const mountsPath = "/opt/vmchamp/vm-mounts"
 
-// mountsScript mounts the virtiofs shares of the kernel command line,
-// GuestBinDir read-only (guestBinMountOpts). With an SELinux policy
-// loaded, /work, a dir in /home (the home) and GuestBinDir get a context
-// (SELinuxWorkContext, SELinuxHomeContext, SELinuxGuestBinContext); if
-// the policy refuses that mount (no such type), it is made without.
+// mountsScript mounts the command line's virtiofs shares, with an SELinux
+// context where a policy is loaded; if it refuses one (no such type), without.
 var mountsScript = append(append([]string{"#!/bin/sh", "m="},
 	cmdlineArgs([2]string{"m", CmdlineMounts})...),
 	`[ -n "$m" ] || exit 0`,
@@ -403,8 +349,7 @@ var mountsScript = append(append([]string{"#!/bin/sh", "m="},
 	`exit $r`,
 )
 
-// mountsUnit, vmchamp-mounts, runs mountsScript before the local file
-// systems are there.
+// mountsUnit, vmchamp-mounts, runs mountsScript before local-fs.target.
 var mountsUnit = []string{
 	"[Unit]",
 	"Description=vmchamp: mount the host's dirs",
@@ -420,9 +365,8 @@ var mountsUnit = []string{
 	"WantedBy=local-fs.target",
 }
 
-// vsockSocket and vsockService, vmchamp-ssh-vsock, run sshd on vsock
-// port 22, one per connection. sshd -e logs to stderr: the journal, not
-// the socket.
+// vsockSocket and vsockService run one sshd per connection on vsock port 22;
+// -e logs to the journal, not into the socket.
 var (
 	vsockSocket = []string{
 		"[Unit]",
@@ -447,9 +391,7 @@ var (
 	}
 )
 
-// hostnameDropIn makes vmchamp-hostname (hostnameUnit) of a VM run
-// `vmchamp internal guest hostname` from the guest binary, set-hostname where it is
-// not there.
+// hostnameDropIn makes a VM's vmchamp-hostname use the guest binary, else the script.
 var hostnameDropIn = []string{
 	"[Unit]",
 	guestBinAfter,
@@ -458,15 +400,12 @@ var hostnameDropIn = []string{
 	"ExecStart=/bin/sh -c 'if [ -x " + GuestBin + " ]; then exec " + GuestBin + " internal guest hostname; fi; exec " + hostnameScriptPath + "'",
 }
 
-// CmdlineReclaim, a bare parameter on the kernel command line, starts
-// vmchamp-reclaimd: the machine has a balloon with free page reporting,
-// which gives what it reclaims back to the host.
+// CmdlineReclaim on the kernel command line starts vmchamp-reclaimd: the
+// machine has a balloon with free page reporting.
 const CmdlineReclaim = "vmchamp.reclaim"
 
-// reclaimdUnit, vmchamp-reclaimd, runs `vmchamp internal reclaimd` (package guest)
-// from the guest binary: the guest's idle page cache goes back to the
-// host. Only with cgroup v2's memory.reclaim (Linux 5.19) and
-// CmdlineReclaim.
+// reclaimdUnit gives the guest's idle page cache back to the host; needs
+// cgroup v2 memory.reclaim (Linux 5.19).
 var reclaimdUnit = []string{
 	"[Unit]",
 	"Description=vmchamp: give the idle page cache back to the host",
@@ -483,15 +422,10 @@ var reclaimdUnit = []string{
 	"WantedBy=multi-user.target",
 }
 
-// sshPenalties turn off sshd's PerSourcePenalties (OpenSSH 9.8) where it
-// has them: in a VM every connection comes from netd's one address, so a
-// few failed or probing ones (waiting for sshd) would lock out everyone.
-// An older sshd refuses the keyword, so it is tried first; then the whole
-// config must pass. Both need host keys, which the machine has none of
-// yet: throwaway ones of every type at their real places (so that any
-// HostKey line, the distro's too, finds its key and sshd -t says nothing
-// unless the config is wrong), removed in the same step, so no image
-// layer has them. The step's set -e fails the build on a bad config.
+// sshPenalties turn off PerSourcePenalties (OpenSSH 9.8) where supported:
+// all VM connections come from netd's one address, so probes while sshd
+// starts would lock out everyone. sshd -t needs host keys: throwaway ones,
+// removed in the same step so no image layer has them.
 var sshPenalties = []string{
 	`ssh-keygen -A`,
 	`mkdir -p /run/sshd`,
@@ -500,17 +434,13 @@ var sshPenalties = []string{
 	`rm -f /etc/ssh/ssh_host_*`,
 }
 
-// containerMasks are the units container images mask that a VM needs
-// (vmStep unmasks them).
+// containerMasks are units container images mask that a VM needs.
 var containerMasks = []string{
 	"getty.target", "systemd-remount-fs.service",
 	"dev-hugepages.mount", "sys-fs-fuse-connections.mount",
 }
 
-// vmStep makes the base one for a VM: d's kernel step, and a step for the
-// guest network, the units of the VM (key, hostname and mounts from the
-// command line, growing the root, sshd on vsock) and what undoes a
-// container image's masks.
+// vmStep turns the base into a VM's: d's kernel step, then guest network and VM units.
 func vmStep(d *Distro, u string) string {
 	unit := func(name string, lines []string) string {
 		return `printf '%s\n' ` + quoteAll(lines) + ` > /etc/systemd/system/` + name
@@ -524,10 +454,8 @@ func vmStep(d *Distro, u string) string {
 	script = append(script, d.guestNet...)
 	if d.SELinux {
 		script = append(script, `printf '%s\n' `+quoteAll(selinuxConfig)+` > /etc/selinux/config`,
-			// The policy does not let systemd load a module on demand
-			// (module_request, not even logged): vmchamp-ssh-vsock's
-			// AF_VSOCK socket would fail where no vsock device loaded it
-			// (a machine with a NIC).
+			// The policy silently denies systemd's module_request, so the
+			// AF_VSOCK socket fails unless vsock is loaded at boot.
 			`mkdir -p /etc/modules-load.d`,
 			`echo vsock > /etc/modules-load.d/vmchamp-vsock.conf`,
 			`m=$(mktemp -d)`,
@@ -548,15 +476,12 @@ func vmStep(d *Distro, u string) string {
 		unit("vmchamp-hostname.service.d/vm.conf", hostnameDropIn),
 		unit("vmchamp-reclaimd.service", reclaimdUnit),
 		"systemctl enable vmchamp-boot.service vmchamp-mounts.service vmchamp-growfs.service vmchamp-ssh-vsock.socket vmchamp-reclaimd.service",
-		// A slim image's may be graphical.target.
+		// A slim image's default may be graphical.target.
 		`systemctl set-default multi-user.target`,
-		// What a container image masks (AlmaLinux's: the gettys,
-		// remount-fs; logind bootStep unmasks) a VM has: without the
-		// gettys an empty console log. A no-op where not masked.
+		// Without the gettys the console log stays empty (logind: bootStep).
 		`systemctl unmask `+strings.Join(containerMasks, " "),
-		// Only the ed25519 host key, VMBootScript's: the distros' own
-		// keygen units would make the others. Started as a container
-		// (no VMBootScript), the base makes them as before.
+		// Only VMBootScript's ed25519 host key; started as a container,
+		// the base still makes its own keys.
 		`mkdir -p /etc/systemd/system/vmchamp-host-keys.service.d`,
 		`printf '%s\n' '[Unit]' 'ConditionVirtualization=!vm' > /etc/systemd/system/vmchamp-host-keys.service.d/vm.conf`,
 		`systemctl mask sshd-keygen@rsa.service sshd-keygen@ecdsa.service sshdgenkeys.service`,
@@ -564,8 +489,7 @@ func vmStep(d *Distro, u string) string {
 		`sed -i '1i HostKey `+hostKey+`' /etc/ssh/sshd_config`,
 	)
 	script = append(script, sshPenalties...)
-	// With nested, udev makes /dev/kvm root:kvm 0660: the user in group
-	// kvm runs VMs without sudo.
+	// With nested, /dev/kvm is root:kvm 0660: group kvm runs VMs without sudo.
 	script = append(script, `getent group kvm >/dev/null || groupadd -r kvm`, `usermod -aG kvm `+shq.Quote(u))
 	return "RUN set -e; " + stepMark("kernel") + "; " + d.kernel(runtime.GOARCH) + "\n" +
 		"RUN " + strings.Join(script, "; ") + "\n"

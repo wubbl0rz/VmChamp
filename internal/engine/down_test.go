@@ -65,8 +65,8 @@ func TestPermissionDenied(t *testing.T) {
 	}
 }
 
-// noConfig clears what ResolveEndpoint reads before the default sockets,
-// which are socks.
+// noConfig clears what ResolveEndpoint reads before the default sockets, and sets those
+// to socks.
 func noConfig(t *testing.T, socks ...string) {
 	t.Setenv("VMCHAMP_ENGINE", "")
 	t.Setenv("DOCKER_HOST", "")

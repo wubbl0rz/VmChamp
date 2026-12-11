@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Problem kinds, for Problem: what the tag of its line says.
@@ -36,7 +37,7 @@ func Tag(kind string) string {
 // Problem prints a problem git-style: "kind: what" on one line, then the
 // fix, if any, indented on the next (Fix).
 func Problem(w io.Writer, kind, what, fix string) {
-	fmt.Fprintln(w, Tag(kind), Safe(what))
+	fmt.Fprintln(w, wrapIndent(Tag(kind)+" "+Safe(what), 0, 2))
 	if fix != "" {
 		Fix(w, fix)
 	}
@@ -72,10 +73,17 @@ func Error(w io.Writer, err error) {
 }
 
 // SplitFix splits a one-line message "what: vmchamp cmd …" (or "what;
-// run vmchamp …") into what and the command that fixes it; fix is "" if
-// the message does not end in one.
+// run vmchamp …", or any command IsCommand knows: "what: sudo …") into
+// what and the command that fixes it, a " · aside" after it; fix is ""
+// if the message does not end in one.
 func SplitFix(msg string) (what, fix string) {
 	msg = escape.ReplaceAllString(msg, "") // a command in colour (ui.Cyan) all the same
+	msg = strings.Map(func(r rune) rune {  // C1 controls too (U+009B is a CSI)
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return ' '
+		}
+		return r
+	}, msg)
 	if strings.Contains(msg, "\n") {
 		return msg, ""
 	}
@@ -87,7 +95,10 @@ func SplitFix(msg string) (what, fix string) {
 		}
 		rest := strings.TrimPrefix(msg[i+len(sep):], "run ")
 		rest = strings.TrimSuffix(rest, " first")
-		if strings.HasPrefix(rest, "vmchamp ") && !strings.ContainsAny(rest, ":;") {
+		// The command (up to " · ", what follows is FixText's aside)
+		// holds no ":" or ";": else it is prose about one.
+		cmd, _, _ := strings.Cut(rest, " · ")
+		if IsCommand(rest) && !strings.ContainsAny(cmd, ":;") {
 			best, what, fix = i, msg[:i], rest
 		}
 	}
@@ -127,7 +138,57 @@ func FixText(fix string) string {
 
 // Fix prints the fix of the problem above it, indented 2: "  fix".
 func Fix(w io.Writer, fix string) {
-	fmt.Fprintf(w, "  %s\n", FixText(Safe(fix)))
+	fmt.Fprintln(w, wrapIndent(FixText(Safe(fix)), 2, 4))
+}
+
+// Wrap is s on a terminal broken at its spaces to the terminal's width,
+// the lines after the first indented by more: for a long report header.
+// It breaks before a " · " where it can, keeping an aside whole.
+func Wrap(s string, more int) string {
+	n := termWidth() - 1 - more
+	if !color || n < 20 || Visible(s) <= termWidth()-1 {
+		return s
+	}
+	var parts []string
+	for _, w := range strings.Split(s, " ") {
+		if len(parts) == 0 || escape.ReplaceAllString(w, "") == "·" {
+			parts = append(parts, w)
+		} else {
+			parts[len(parts)-1] += " " + w
+		}
+	}
+	var lines []string
+	line := ""
+	for _, p := range parts {
+		switch {
+		case line == "":
+			line = p
+		case Visible(line)+1+Visible(p) > n:
+			lines = append(lines, line)
+			line = p
+		default:
+			line += " " + p
+		}
+	}
+	for _, l := range append(lines, line) {
+		if Visible(l) > n {
+			// An aside too long for a line: at its words.
+			return wrapIndent(s, 0, more)
+		}
+	}
+	return strings.Join(append(lines, line), "\n"+strings.Repeat(" ", more))
+}
+
+// wrapIndent is s after first spaces, broken at its spaces (wrapVisible)
+// on a terminal, the lines after the first indented by more: a long
+// problem broke mid-word at the terminal's edge, under the tags.
+func wrapIndent(s string, first, more int) string {
+	lead := strings.Repeat(" ", first)
+	if !color {
+		return lead + s
+	}
+	lines := wrapVisible(s, termWidth()-1-max(first, more))
+	return lead + strings.Join(lines, "\n"+strings.Repeat(" ", more))
 }
 
 // Problems is the writer of a report's problems, which follow its facts
@@ -150,11 +211,6 @@ func (p *problems) Write(b []byte) (int, error) {
 	return p.w.Write(b)
 }
 
-// Help prints text indented below the line it is about: "  text".
-func Help(w io.Writer, text string) {
-	fmt.Fprintf(w, "  %s\n", text)
-}
-
 // Aside is s as a value's extra information: " · s", dim; "" for "".
 func Aside(s string) string {
 	if s == "" {
@@ -174,7 +230,42 @@ func KV(w io.Writer, key, f string, a ...any) {
 }
 
 func kvLine(w io.Writer, key string, width int, v string) {
+	// A value of several lines (one per device) and, on a terminal, a
+	// long one go on under the value, not at the line's start under the
+	// keys.
+	var lines []string
+	for _, l := range strings.Split(v, "\n") {
+		if color {
+			lines = append(lines, wrapVisible(l, termWidth()-1-4-width-2)...)
+		} else {
+			lines = append(lines, l)
+		}
+	}
+	v = strings.Join(lines, "\n"+strings.Repeat(" ", 4+width+2))
 	fmt.Fprintf(w, "    %s  %s\n", paint(dim, fmt.Sprintf("%-*s", width, key)), v)
+}
+
+// wrapVisible breaks s, which may hold colours, into lines of at most n
+// visible runes at its spaces; a word longer than n gets a line of its
+// own. A colour goes on over the break, as the terminal keeps it.
+func wrapVisible(s string, n int) []string {
+	if n < 20 || Visible(s) <= n {
+		return []string{s}
+	}
+	var lines []string
+	line := ""
+	for _, word := range strings.Split(s, " ") {
+		switch {
+		case line == "":
+			line = word
+		case Visible(line)+1+Visible(word) > n:
+			lines = append(lines, line)
+			line = word
+		default:
+			line += " " + word
+		}
+	}
+	return append(lines, line)
 }
 
 // KVList is a block of KV lines, its key column as wide as its widest
@@ -209,7 +300,8 @@ func Section(w io.Writer, title string) {
 // Table prints rows in columns under head: the head dim (write it lower
 // case), every line indented 2, two spaces between columns, the columns
 // in right right-aligned (numbers), a line cut to the terminal's width on
-// a terminal. Cells may hold colours.
+// a terminal. Cells may hold colours. On a terminal too narrow, a long
+// middle column is cut (…) first, so the last one keeps some room.
 func Table(w io.Writer, head []string, rows [][]string, right ...int) {
 	all := append([][]string{head}, rows...)
 	width := make([]int, len(head))
@@ -220,11 +312,17 @@ func Table(w io.Writer, head []string, rows [][]string, right ...int) {
 			}
 		}
 	}
+	if color {
+		squeeze(width, right, termWidth())
+	}
 	for n, r := range all {
 		var b strings.Builder
 		for i, c := range r {
 			gap := ""
 			if i < len(width) {
+				if i < len(width)-1 {
+					c = CutVisible(c, width[i])
+				}
 				gap = strings.Repeat(" ", max(width[i]-Visible(c), 0))
 			}
 			switch {
@@ -247,6 +345,40 @@ func Table(w io.Writer, head []string, rows [][]string, right ...int) {
 			line = paint(dim, line)
 		}
 		fmt.Fprintln(w, line)
+	}
+}
+
+// tableLast is the room Table's squeeze keeps for the last column, if
+// it is that wide.
+const tableLast = 24
+
+// squeeze narrows width's middle columns (not the first, not right's,
+// not the last) for the line to fit tw with the last column at least
+// tableLast wide (or as wide as it is): the widest one first, none below
+// 8. A column cut once (the requires of a feature) left the last one
+// (its summary) nothing but "…".
+func squeeze(width []int, right []int, tw int) {
+	n := len(width)
+	if n < 3 {
+		return
+	}
+	used := 2 + 2*(n-1)
+	for _, x := range width[:n-1] {
+		used += x
+	}
+	over := used + min(width[n-1], tableLast) - tw
+	for over > 0 {
+		wide := -1
+		for i := 1; i < n-1; i++ {
+			if !slices.Contains(right, i) && width[i] > 8 && (wide < 0 || width[i] > width[wide]) {
+				wide = i
+			}
+		}
+		if wide < 0 {
+			return
+		}
+		width[wide]--
+		over--
 	}
 }
 

@@ -1,44 +1,42 @@
 #!/bin/sh
-# Makes a vmchamp release of HEAD into build/release/v1.4.2/, in one go:
+# Makes a vmchamp release of HEAD into build/release/v1.4.2/:
 #
-#   tools/release.sh [--dry-run] [v1.4.2]
+#   tools/release.sh [--dry-run] [--yes] [--sig-wait S] [--no-repo] [v1.4.2]
+#   tools/release.sh --test
 #
-# First a preflight, before anything slow and before the key's password:
-# the version and its tag, a clean tree, minisign 2, the secret key (and
-# that it is the release key compiled in, where that can be told without
-# the password), go, git, xz, curl, where the vmassets bundle comes from,
-# what tools/sources.sh needs (docker or podman, its hosts), free space.
-# It prints an overview and every problem at once, then asks "go on?".
-# --dry-run stops after the overview and changes nothing.
+# On the workvm, which needs only git, docker with buildx, and curl.
+# Everything that builds is a stage of tools/release/Dockerfile, run by
+# one docker buildx build with the tag as its context (git archive): the
+# vmassets bundle (the recorded one; built only when no release has it),
+# the sources tarball, the binary, the .deb and .rpm, SHA256SUMS and the
+# AUR files. A preflight checks everything (version, changelog, release
+# notes, clean
+# tree, release key, Go of go.mod, the bundle, THIRD-PARTY files in the
+# build container) before anything is tagged, prints all problems at
+# once, then asks "go on?". A question without a terminal is an error
+# naming its flag.
 #
-# The version: the tag at HEAD, else the one given, else one to pick
-# from suggestions after the newest tag (v0.1.0-beta: v0.1.0-beta.1,
-# v0.1.0-rc.1, v0.1.0; v1.4.2: v1.4.3, v1.5.0, v2.0.0). A new tag is
-# made, annotated and local only, after the preflight passed and you said
-# yes (`git tag -a v1.4.2 -m "vmchamp 1.4.2"`); before it, CHANGELOG.md's
-# "## Unreleased" becomes "## v1.4.2 — <date>" (tools/changelog.sh), in a
-# commit of its own; that section is the release's notes (NOTES.md, for
-# gh release create --notes-file). Unreleased without entries is a
-# problem of the preflight. Without a terminal and
-# without a tag it refuses. Nothing is pushed: the end prints the
-# commands to publish.
+# minisign signs on your own machine: release.sh prints the commands
+# (in the project folder on the host when this workvm shares it, and
+# over ssh through $VMCHAMP_RELEASE_VIA, default <this host>.vmchamp),
+# waits for SHA256SUMS.minisig2 and checks it with vmchamp's own code
+# (minisig, in the repotools image: the release key compiled in, the
+# trusted comment exactly "vmchamp <version>"); a bad one is moved aside
+# and it waits on. Then the apt and dnf repos (tools/repo.sh): the older
+# releases' packages fetched here, the repos built in a container
+# without network, the repo key signing on your machine too (two
+# rounds, printed the same way; checked in the container with the
+# public key alone); the container is removed on every exit; the site
+# packed as the asset vmchamp-repo-vX.tar.gz, which the Pages workflow
+# checks and publishes when the release is published. No key, password
+# or other secret is ever on this workvm.
+# Nothing is pushed: the end prints the commands to publish (git, gh
+# release, AUR). docs/dev/release.md has the steps.
 #
-# Then: the recorded vmassets bundle (tools/vmassets.sh: the cache, else
-# downloaded from the release that has it, else cut out of a release's
-# binary, else built), vmchamp-linux-amd64 (with it embedded; no arm64
-# release), vmassets-amd64.tar.xz (that bundle), vmchamp-1.4.2-sources.tar.xz
-# (tools/sources.sh: the source the GPL and LGPL of the programs embedded
-# ask for), SHA256SUMS of these three and SHA256SUMS.minisig2, the
-# signature with the release key (minisign 2, SLH-DSA; trusted comment
-# "vmchamp 1.4.2"), which vmchamp self upgrade checks. The key is offline
-# and has a password: run it on your own machine, never in CI.
-# docs/dev/release.md has the steps.
-#
-#   VMCHAMP_RELEASE_SECKEY  the secret key (default: minisign 2's own,
-#                           ~/.minisign/minisign2.key)
-#
-# tools/release.sh --sources-only <version> builds only the sources
-# tarball, into build/release/v<version>/ (no tag, key or minisign needed).
+#   VMCHAMP_RELEASE_VIA          the ssh name of this workvm, for the
+#                                commands printed for your machine
+#   VMCHAMP_RELEASE_BUILD_FLAGS  more flags for docker buildx build
+#                                (--no-cache: Q4's second build)
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -49,25 +47,106 @@ die() {
 	exit 1
 }
 
-if [ "${1:-}" = --sources-only ]; then
-	[ $# -eq 2 ] || die "usage: tools/release.sh --sources-only <version>"
-	exec tools/sources.sh "$2"
-fi
+usage="usage: tools/release.sh [--dry-run] [--yes] [--sig-wait S] [--no-repo] [v1.2.3]
+       tools/release.sh --test
+
+  --dry-run, -n    only the preflight overview; tags and builds nothing
+  --yes, -y        answer \"go on?\" (before the tag and the build) with yes
+  --sig-wait S     wait at most S seconds for each signature from your
+                   machine (SHA256SUMS.minisig2, the repos' rounds; default 1800)
+  --no-repo        no apt and dnf repos now (docs/dev/release.md: later)
+  --test           the release tools' tests in the release's build
+                   container (the Dockerfile's stage test), of HEAD
+
+docs/dev/release.md has the steps."
 dry=
+yes=
+test_only=
+no_repo=
 want_tag=
+sig_wait=1800
+next=
 for a; do
+	if [ "$next" = sig-wait ]; then
+		next=
+		case $a in '' | *[!0-9]*) die "--sig-wait takes seconds, not \"$a\"" ;; esac
+		sig_wait=$a
+		continue
+	fi
 	case $a in
+	--help | -h)
+		echo "$usage"
+		exit 0
+		;;
 	--dry-run | -n) dry=1 ;;
-	-*) die "unknown option $a" "usage: tools/release.sh [--dry-run] [v1.2.3]" ;;
+	--yes | -y) yes=1 ;;
+	--test) test_only=1 ;;
+	--no-repo) no_repo=1 ;;
+	--sig-wait) next=sig-wait ;;
+	--sig-wait=*)
+		sig_wait=${a#*=}
+		case $sig_wait in '' | *[!0-9]*) die "--sig-wait takes seconds, not \"$sig_wait\"" ;; esac
+		;;
+	-*) die "unknown option $a" "$(echo "$usage" | head -1) (--help)" ;;
 	*)
-		[ -z "$want_tag" ] || die "one version only" "usage: tools/release.sh [--dry-run] [v1.2.3]"
+		[ -z "$want_tag" ] || die "one version only" "$(echo "$usage" | head -1)"
 		want_tag=v${a#v}
 		;;
 	esac
 done
+[ -z "$next" ] || die "--sig-wait needs seconds" "$(echo "$usage" | head -1)"
 
 arch=amd64
-key=${VMCHAMP_RELEASE_SECKEY:-$HOME/.minisign/minisign2.key}
+dockerfile=tools/release/Dockerfile
+image=vmchamp-release-repotools
+ctr=vmchamp-release-sign
+via=${VMCHAMP_RELEASE_VIA:-$(hostname 2>/dev/null || uname -n).vmchamp}
+# Extra buildx flags (word-split on purpose).
+bflags=${VMCHAMP_RELEASE_BUILD_FLAGS:-}
+
+# --- tools: git, docker with buildx, curl; nothing else here ---
+missing=
+for t in git docker curl; do
+	command -v "$t" >/dev/null || missing="$missing $t"
+done
+[ -z "$missing" ] || die "missing:$missing (a release needs git, docker with buildx and curl here; nothing done)" \
+	"docs/dev/release.md, \"Making a release\""
+dver=$(docker version --format '{{.Server.Version}}' 2>/dev/null) ||
+	die "docker does not answer (docker version; DOCKER_HOST=${DOCKER_HOST:-unset}): nothing done" "start it, or set DOCKER_HOST"
+bxver=$(docker buildx version 2>/dev/null | awk '{ print $2; exit }') ||
+	die "no docker buildx (docker buildx version): nothing done" "install Docker's buildx plugin (docker-buildx-plugin)"
+[ -n "$bxver" ] || die "no docker buildx (docker buildx version): nothing done" "install Docker's buildx plugin (docker-buildx-plugin)"
+[ -f "$dockerfile" ] || die "no $dockerfile"
+
+# build <target> <rev> [flags...]: git archive of rev as the context of
+# the Dockerfile's target. A tag's tree, never the working tree.
+build() {
+	b_target=$1 b_rev=$2
+	shift 2
+	# buildx refuses --no-cache with --no-cache-filter: --no-cache in
+	# VMCHAMP_RELEASE_BUILD_FLAGS takes in all stages anyway.
+	case " $bflags " in
+	*" --no-cache "*)
+		for b_a; do
+			shift
+			case $b_a in
+			--no-cache-filter) b_skip=1 ;;
+			*) [ -n "${b_skip:-}" ] && b_skip= || set -- "$@" "$b_a" ;;
+			esac
+		done
+		;;
+	esac
+	git archive --format=tar "$b_rev" |
+		docker buildx build -f "$dockerfile" --target "$b_target" $bflags "$@" -
+}
+
+if [ -n "$test_only" ]; then
+	echo "the release tools' tests (stage test of $dockerfile) at HEAD ($(git rev-parse --short HEAD)) …"
+	build test HEAD --no-cache-filter test --output type=cacheonly || die "the tests failed (above)"
+	echo "the tests passed"
+	exit 0
+fi
+
 # The version as vmchamp reads it (internal/version.Parse): x.y.z[-pre].
 semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
 is_version() { echo "$1" | grep -Eq "$semver"; }
@@ -237,6 +316,28 @@ else
 	changelog="CHANGELOG.md: no section $tag"
 fi
 
+# --- the release notes ---
+# The release's text on GitHub: RELEASE-NOTES.md, one file for all
+# versions (newest first), written by hand (before you update, try it).
+# A new tag takes its "## Unreleased" like the changelog's; a tag made
+# already needs its section. NOTES.md is the section plus a link to the
+# whole CHANGELOG.md.
+notes() { CHANGELOG=RELEASE-NOTES.md tools/changelog.sh "$@"; }
+if [ -n "$tag_new" ] || [ -z "$tag" ]; then
+	if notes notes Unreleased >/dev/null 2>&1; then
+		notesline="RELEASE-NOTES.md: Unreleased, becomes ${tag:-the new version} (in the changelog's commit)"
+	else
+		err "RELEASE-NOTES.md has no \"## Unreleased\" with text" \
+			"write the release's notes there (before you update, try it), commit it"
+		notesline="RELEASE-NOTES.md: no Unreleased"
+	fi
+elif notes notes "$tag" >/dev/null 2>&1; then
+	notesline="RELEASE-NOTES.md: section $tag"
+else
+	err "RELEASE-NOTES.md has no section $tag" "add \"## $tag — <date>\" with its notes, or release a new version"
+	notesline="RELEASE-NOTES.md: no section $tag"
+fi
+
 # --- the tree ---
 changes=$(git status --porcelain | wc -l)
 if [ "$changes" -gt 0 ]; then
@@ -247,175 +348,282 @@ else
 	tree="tree clean"
 fi
 
-# --- tools ---
-# (git, xz, tar, sha256sum, curl: tools/sources.sh --check below says
-# whether one is missing; they are listed here.)
-tools=
-if command -v go >/dev/null; then
-	tools="$(go env GOVERSION 2>/dev/null || echo go)"
-else
-	err "no go" "install Go (go.mod names the version)"
-fi
-command -v git >/dev/null && tools="$tools, git $(git --version | cut -d' ' -f3)"
-command -v xz >/dev/null && tools="$tools, xz $(xz --version | sed -n '1s/.* //p')"
-command -v curl >/dev/null && tools="$tools, curl"
-mver=
-if ! command -v minisign >/dev/null; then
-	err "no minisign" "install minisign 2.0.0 or newer (https://github.com/jedisct1/minisign/releases)"
-else
-	mver=$(minisign -v 2>/dev/null | sed -n '1s/^minisign //p')
-	case $mver in
-	[2-9].* | [1-9][0-9]*) tools="$tools, minisign $mver" ;;
-	*)
-		err "minisign ${mver:-of unknown version} cannot make SLH-DSA signatures" \
-			"install minisign 2.0.0 or newer (https://github.com/jedisct1/minisign/releases)"
-		;;
-	esac
-fi
+# rpm takes no "-" in a version: 1.0.0-rc.1 is 1.0.0~rc.1, 1.0.0-rc-1 has none.
+case $version in *-*-*)
+	err "$tag has a \"-\" in its pre-release: no rpm version can say it" "use dots: v${version%%-*}-$(echo "${version#*-}" | tr - .)"
+	;;
+esac
 
-# --- the keys ---
+# --- the release key ---
 # hexof <base64 line>: its bytes as hex, no spaces.
 hexof() { echo "$1" | base64 -d 2>/dev/null | od -An -tx1 -v | tr -d ' \n'; }
 # keyid <16 hex>: the key ID as minisign shows it (little endian).
 keyid() { echo "$1" | sed 's/../& /g' | awk '{ for (i = NF; i > 0; i--) printf "%s", toupper($i); print "" }'; }
 pub=$(sed -n 's/^var releaseKey = "\(.*\)"$/\1/p' internal/upgrade/release.go)
-pubhex=
+pubid=
 if [ -z "$pub" ]; then
 	err "no release key in internal/upgrade/release.go: a release without one cannot upgrade itself" \
 		"put the public key in (docs/dev/release.md, \"The release key\")"
+	keyline="none"
 else
 	pubhex=$(hexof "$pub")
-	[ "$(echo "$pubhex" | cut -c1-4)" = 534c ] || err "the release key in internal/upgrade/release.go is no minisign 2 (SLH-DSA) key" \
-		"put the second line of minisign2.pub in (docs/dev/release.md)"
-fi
-pubid=$(keyid "$(echo "$pubhex" | cut -c5-20)")
-keyline=$(tilde "$key")
-if [ ! -e "$key" ]; then
-	err "no secret key $(tilde "$key")" "VMCHAMP_RELEASE_SECKEY=<file> names another (docs/dev/release.md: the release key)"
-	keyline="$keyline: missing"
-elif [ ! -r "$key" ] || [ ! -f "$key" ]; then
-	err "cannot read the secret key $(tilde "$key")" "check its owner and mode (ls -l $(tilde "$key"))"
-	keyline="$keyline: unreadable"
-else
-	kh=$(hexof "$(sed -n 2p "$key")")
-	case $(echo "$kh" | cut -c1-4) in
-	534c) ;;
-	4564)
-		err "$(tilde "$key") is an Ed25519 key: vmchamp takes only minisign 2's SLH-DSA" \
-			"make an SLH-DSA key (minisign 2: minisign -G) or name it with VMCHAMP_RELEASE_SECKEY"
-		;;
-	*) err "$(tilde "$key") is no minisign secret key" "name the right file with VMCHAMP_RELEASE_SECKEY" ;;
-	esac
-	if [ "$(echo "$kh" | cut -c5-8)" = 0000 ]; then
-		# Not encrypted: the key ID follows sig alg, kdf alg, chk alg,
-		# salt, opslimit and memlimit (54 bytes).
-		kid=$(keyid "$(echo "$kh" | cut -c109-124)")
-		if [ -n "$pubid" ] && [ "$kid" != "$pubid" ]; then
-			err "$(tilde "$key") is key $kid, the release key compiled in is $pubid" \
-				"name the release key with VMCHAMP_RELEASE_SECKEY, or put this key's public key into internal/upgrade/release.go"
-		fi
-		keyline="$keyline · key $kid, no password"
+	if [ "$(echo "$pubhex" | cut -c1-4)" = 534c ]; then
+		pubid=$(keyid "$(echo "$pubhex" | cut -c5-20)")
+		keyline="release key $pubid (internal/upgrade/release.go), signed on your machine"
 	else
-		keyline="$keyline · encrypted: its key ID is checked after signing"
+		err "the release key in internal/upgrade/release.go is no minisign 2 (SLH-DSA) key" \
+			"put the second line of minisign2.pub in (docs/dev/release.md)"
+		keyline="no minisign 2 key"
 	fi
 fi
-[ -z "$pubid" ] || keyline="$keyline; release key $pubid"
 
-# --- vmassets, sources, space ---
+# --- Go of go.mod is the Dockerfile's ---
+go_want=$(sed -n 's/^toolchain go//p' go.mod)
+[ -n "$go_want" ] || go_want=$(sed -n 's/^go //p' go.mod)
+go_df=$(sed -n 's/^ARG GO_VERSION=//p' "$dockerfile")
+if [ "$go_want" != "$go_df" ]; then
+	err "go.mod wants go $go_want, $dockerfile has GO_VERSION=$go_df" \
+		"set GO_VERSION and GO_SHA256 there (sums: https://go.dev/dl/?mode=json&include=all; at least 7 days old)"
+fi
+
+# --- the bundle: recorded (cache, a release) or built ---
 vm=$(tools/vmassets.sh plan "$arch" 2>&1) || err "tools/vmassets.sh plan failed: $vm" "see above"
 vm_how=${vm%% *}
 vm_text=${vm#* }
-engine=
-if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
-	engine=docker
-elif command -v podman >/dev/null; then
-	engine=podman
-fi
 case $vm_how in
-build) [ -n "$engine" ] || err "the vmassets bundle must be built, and there is no docker or podman" "install one (or start docker)" ;;
+build) bundle_from=built vm_text="$vm_text (stages qemu … of $dockerfile)" ;;
 offline) err "cannot reach GitHub's releases to fetch the vmassets bundle" "check the network" ;;
+*) bundle_from=recorded ;;
 esac
-if src=$(tools/sources.sh --check "$version" 2>&1); then
-	sources=$src
+
+# --- the repos ---
+if [ -n "$no_repo" ]; then
+	repoline="not now (--no-repo): tools/repo.sh later (docs/dev/release.md)"
 else
-	sources="see the errors"
-	errs="$errs$src
-"
+	repoline="apt and dnf, built in container $ctr (no network), signed on your machine (gpg: the rpm headers, then InRelease and repomd.xml.asc)"
 fi
+
+# --- the values in the commands printed for your machine ---
+# They are pasted into your shell, where your keys are: a branch, remote,
+# path or ssh name only of these characters (a branch name
+# like x$(cmd) would run cmd there), and single-quoted in the commands
+# (sh, bash, zsh and fish read '...' alike).
+safe() { case $1 in '' | -* | *[!A-Za-z0-9._/:@+=-]*) return 1 ;; esac; }
+q() { printf "'%s'" "$1"; }
+remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $1; exit }')
+branch=$(git branch --show-current)
+for v in "branch:$branch" "git remote:$remote" "folder:$(pwd)" "VMCHAMP_RELEASE_VIA:$via"; do
+	[ -n "${v#*:}" ] || continue
+	safe "${v#*:}" || err "the ${v%%:*} \"${v#*:}\" has characters a shell reads: the commands for your machine would run them" \
+		"use only letters, digits and ._/:@+=- (not first: -)"
+done
+# This folder the host's too (a mount of this vmchamp machine)? Then
+# the signing can run in the project folder on the host as well.
+shared=
+if command -v vmchamp-info >/dev/null; then
+	for m in $(vmchamp-info --json 2>/dev/null | sed -n 's/^ *"guest": *"\([^"]*\)",\{0,1\}$/\1/p'); do
+		case $(pwd)/ in "${m%/}"/*) shared=1 ;; esac
+	done
+fi
+
+# --- space ---
 out=build/release/$tag
 mkdir_probe=.
 [ -d build ] && mkdir_probe=build
 free=$(df -Pk "$mkdir_probe" | awk 'NR == 2 { print $4 }')
 space="$((free / 1024 / 1024)) GB free"
 if [ "${free:-0}" -lt 2097152 ]; then
-	err "only $space in $mkdir_probe: a release needs about 1 GB (the sources' work folder), 2 GB to be safe" "free some space"
+	err "only $space in $mkdir_probe: a release needs about 1 GB, 2 GB to be safe" "free some space"
 fi
 outline=$out
 [ -n "$tag" ] || outline="build/release/<version>"
 [ -z "$tag" ] || [ ! -e "$out" ] || outline="$out (replaced)"
 
+# --- the checks in the build container, on HEAD ---
+# THIRD-PARTY-GO.txt and THIRD-PARTY.md current, THIRD-PARTY.md naming
+# the bundle's versions: before the tag, not after it.
+log=$(mktemp "${TMPDIR:-/tmp}/vmchamp-release.XXXXXX")
+if build check HEAD --output type=cacheonly >"$log" 2>&1; then
+	checks="THIRD-PARTY.md, THIRD-PARTY-GO.txt current (stage check, at HEAD)"
+else
+	checks="failed (stage check)"
+	err "the checks in the build container failed (stage check of $dockerfile):
+$(grep -v '^#\|^ *$' "$log" | tail -15 | sed 's/^/    /')" \
+		"fix what it says (go run ./tools/licences; THIRD-PARTY.md), commit"
+fi
+rm -f "$log"
+
+tools="git $(git --version | cut -d' ' -f3), docker $dver, buildx ${bxver#v}, curl"
+
 echo "release ${tag:-(no version yet)}"
 echo "  tag        ${tag_line:-$tag}, $tree"
 echo "  changelog  ${changelog#CHANGELOG.md: }"
+echo "  notes      $notesline"
 echo "  vmassets   $vm_text"
 echo "  key        $keyline"
-echo "  sources    $sources"
-echo "  tools      ${tools#, }"
+echo "  checks     $checks"
+echo "  repos      $repoline"
+echo "  tools      $tools"
 echo "  out        $outline, $space"
 if [ -n "$errs" ]; then
 	printf '%s' "$errs" >&2
 	exit 1
 fi
 [ -z "$dry" ] || exit 0
-if [ -t 0 ]; then
+if [ -n "$yes" ]; then
+	echo "go on: yes (--yes)"
+elif [ -t 0 ]; then
 	printf 'go on? [y/N] '
-	read -r yes || yes=
-	case $yes in y | Y | yes) ;; *) die "stopped: nothing done" ;; esac
+	read -r a || a=
+	case $a in y | Y | yes) ;; *) die "stopped: nothing done" ;; esac
+else
+	die "go on? · no terminal to answer: pass --yes (nothing done)" \
+		"tools/release.sh --yes${want_tag:+ $want_tag} goes on to the tag, the build and the signature"
 fi
 
 # --- go ---
+# On every exit: the bundle's context folder and the signing container
+# go.
+bundlectx=
+cleanup() {
+	[ -z "$bundlectx" ] || rm -rf "$bundlectx"
+	docker rm -f "$ctr" >/dev/null 2>&1 || :
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 if [ -n "$tag_new" ]; then
 	tools/changelog.sh release "$tag"
-	git add CHANGELOG.md
-	git commit -q -m "changelog: $tag" -- CHANGELOG.md
+	notes release "$tag"
+	git commit -q -m "changelog, release notes: $tag" -- CHANGELOG.md RELEASE-NOTES.md
 	head_short=$(git rev-parse --short HEAD)
-	echo "CHANGELOG.md: Unreleased is $tag now (commit $head_short, here only)"
+	echo "CHANGELOG.md: and RELEASE-NOTES.md: Unreleased is $tag now (commit $head_short, here only)"
 	git tag -a "$tag" -m "vmchamp $version"
 	echo "tagged $tag at HEAD ($head_short), here only"
 fi
+
+# The recorded bundle into the cache (checked there and again in the
+# stage), and only it into the named context.
+mkdir -p build
+bundlectx=$(mktemp -d "$(pwd)/build/.bundlectx.XXXXXX")
+if [ "$bundle_from" = recorded ]; then
+	tools/vmassets.sh get "$arch" >/dev/null
+	cp "$(tools/vmassets.sh cache)/$(cut -d' ' -f1 "tools/qemu-static/vmassets-$arch.sha256").tar.xz" "$bundlectx/vmassets-$arch.tar.xz"
+fi
+epoch=$(git log -1 --format=%ct "$tag^{commit}")
 rm -rf "$out"
 mkdir -p "$out"
-# The bundle released is the recorded one (build.sh's download is
-# checked against it); a release builds it only when no release has it.
-tools/vmassets.sh get --build "$arch"
-cp "internal/engine/vmassets/vmassets-$arch.tar.xz" "$out/vmassets-$arch.tar.xz"
-CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -tags vmassets \
-	-ldflags "-X github.com/wubbl0rz/VmChamp/internal/version.release=$version" \
-	-o "$out/vmchamp-linux-$arch" ./cmd/vmchamp
-echo "built $out/vmchamp-linux-$arch"
-# The sources of the bundle just embedded (its VERSIONS).
-tools/sources.sh "$version" "$out"
-(cd "$out" && sha256sum "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" "vmchamp-$version-sources.tar.xz" >SHA256SUMS)
-# Asks for the key's password. minisign 2 writes SHA256SUMS.minisig2.
-minisign -S -s "$key" -m "$out/SHA256SUMS" -t "vmchamp $version"
-[ -f "$out/SHA256SUMS.minisig2" ] || die "no $out/SHA256SUMS.minisig2: is $key an SLH-DSA (minisign 2) key?"
-minisign -V -P "$pub" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig2" ||
-	die "the signature does not verify with the release key in internal/upgrade/release.go ($pubid)" \
-		"sign with that key (VMCHAMP_RELEASE_SECKEY), or put this key's public key in"
-tools/changelog.sh notes "$tag" >"$out/NOTES.md"
-files=
-echo "release $tag in $out (notes: $out/NOTES.md, from CHANGELOG.md):"
-for f in "vmchamp-linux-$arch" "vmassets-$arch.tar.xz" SHA256SUMS SHA256SUMS.minisig2 "vmchamp-$version-sources.tar.xz"; do
-	[ -f "$out/$f" ] || die "no $out/$f"
-	echo "  $f ($(du -h "$out/$f" | cut -f1))"
-	files="$files $out/$f"
+t0=$(date +%s)
+echo "building $tag in $dockerfile (bundle: $bundle_from) …"
+build out "$tag" --pull --no-cache-filter go,packages,repotools \
+	--build-arg VERSION="$version" --build-arg SOURCE_DATE_EPOCH="$epoch" \
+	--build-arg BUNDLE_FROM="$bundle_from" \
+	--build-context bundlectx="$bundlectx" \
+	--output type=local,dest="$out" || die "the build failed (above); the tag $tag stays: run it again"
+build repotools "$tag" --no-cache-filter repotools --load -t "$image" --label "vmchamp.release=$tag" >/dev/null 2>&1 ||
+	die "the repotools image did not build ($dockerfile, stage repotools)"
+rm -rf "$bundlectx"
+bundlectx=
+echo "built in $(($(date +%s) - t0)) s"
+{
+	notes notes "$tag"
+	printf '\n---\n\nAll changes: [CHANGELOG.md](https://github.com/wubbl0rz/VmChamp/blob/%s/CHANGELOG.md)\n' "$tag"
+} >"$out/NOTES.md" || die "RELEASE-NOTES.md has no section $tag"
+deb=vmchamp_${version}_$arch.deb
+rpm=vmchamp-$version-1.x86_64.rpm
+assets="vmchamp-linux-$arch vmassets-$arch.tar.xz SHA256SUMS SHA256SUMS.minisig2 vmchamp-$version-sources.tar.xz THIRD-PARTY-GO.txt $deb $rpm"
+for f in $assets aur/vmchamp-bin/PKGBUILD aur/vmchamp-bin/.SRCINFO; do
+	[ "$f" = SHA256SUMS.minisig2 ] || [ -f "$out/$f" ] || die "the build made no $out/$f"
 done
-remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/VmChamp(\.git)?$/ && $3 == "(push)" { print $1; exit }')
+
+# --- the signature, on your machine ---
+abs=$(pwd)/$out
+echo
+echo "sign SHA256SUMS on your machine with the release key $pubid (minisign 2, asks its password):"
+if [ -n "$shared" ]; then
+	echo "  in the project folder on the host (it is this workvm's $(pwd)):"
+	echo "    minisign -S -s ~/.minisign/minisign2.key -m $out/SHA256SUMS -t \"vmchamp $version\""
+	echo "  or over ssh ($via; VMCHAMP_RELEASE_VIA):"
+else
+	echo "  (scp from and to $via; VMCHAMP_RELEASE_VIA):"
+fi
+echo "    d=\$(mktemp -d) && scp $(q "$via:$abs/SHA256SUMS") \"\$d/\" && minisign -S -s ~/.minisign/minisign2.key -m \"\$d/SHA256SUMS\" -t \"vmchamp $version\" && scp \"\$d/SHA256SUMS.minisig2\" $(q "$via:$abs/") && rm -r \"\$d\""
+echo "waiting for $out/SHA256SUMS.minisig2 (at most $sig_wait s; Ctrl+C stops) …"
+waited=0
+last=
+bad=0
+while :; do
+	s=$out/SHA256SUMS.minisig2
+	if [ -f "$s" ] && [ -r "$s" ]; then
+		size=$(wc -c <"$s")
+		if [ "$size" -gt 0 ] && [ "$size" = "$last" ]; then
+			# vmchamp's own check, the release key compiled in, no network.
+			if said=$(docker run --rm --network none -v "$abs:/r:ro" "$image" \
+				minisig verify -m /r/SHA256SUMS -x /r/SHA256SUMS.minisig2 -t "vmchamp $version" 2>&1); then
+				echo "$said" | sed "s|/r/|$out/|"
+				break
+			fi
+			bad=$((bad + 1))
+			mv "$s" "$s.bad$bad"
+			echo "$s does not verify, moved to $s.bad$bad; waiting on:" >&2
+			echo "$said" | sed "s|/r/|$out/|g; s/^/  /" >&2
+			last=
+			continue
+		fi
+		last=$size
+	fi
+	[ "$waited" -lt "$sig_wait" ] || die "no good $s after $sig_wait s" \
+		"sign it and run tools/release.sh $tag again (the build is cached), or --sig-wait <seconds>"
+	sleep 1
+	waited=$((waited + 1))
+done
+rm -f "$out"/SHA256SUMS.minisig2.bad*
+
+# --- the apt and dnf repos ---
+if [ -z "$no_repo" ]; then
+	tools/repo.sh --fetch
+	docker rm -f "$ctr" >/dev/null 2>&1 || :
+	# No network, read-only, no capabilities, removed on every exit. No
+	# key ever comes into it: the repo key signs on your machine, the
+	# container checks with the public key alone.
+	docker run -d --name "$ctr" --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+		--tmpfs /tmp:mode=1777,noexec,nosuid,size=256m \
+		--user "$(id -u):$(id -g)" -e HOME=/tmp -v "$(pwd)/build:/src/build" \
+		--label "vmchamp.release=$tag" "$image" sleep infinity >/dev/null ||
+		die "the signing container did not start"
+	docker exec -e "VMCHAMP_REPO_VIA=$via" -e "VMCHAMP_REPO_DIR=$(pwd)" -e "VMCHAMP_REPO_SHARED=$shared" \
+		"$ctr" tools/repo.sh --sign --sig-wait "$sig_wait" ||
+		die "the repos were not signed (above); the release is ready: tools/release.sh --no-repo $tag goes on without them"
+	docker rm -f "$ctr" >/dev/null 2>&1 || :
+	echo "removed the signing container $ctr"
+	# The site as one more release asset: the Pages workflow publishes it.
+	SOURCE_DATE_EPOCH=$epoch tools/repo.sh --pack "$tag"
+	[ -f "$out/vmchamp-repo-$tag.tar.gz" ] || die "no $out/vmchamp-repo-$tag.tar.gz (tools/repo.sh --pack $tag)"
+	assets="$assets vmchamp-repo-$tag.tar.gz"
+fi
+
+# --- publish, by hand ---
+echo
+echo "release $tag in $out (notes: $out/NOTES.md, from RELEASE-NOTES.md):"
+for f in $assets; do
+	echo "  $f ($(du -h "$out/$f" | cut -f1))"
+done
 pre=
 case $version in *-*) pre=" (a pre-release: GitHub marks it \"latest\" unless you add --prerelease, and self upgrade takes only \"latest\")" ;; esac
-echo "nothing is pushed. To publish$pre:"
-branch=$(git branch --show-current)
-echo "  git push ${remote:-origin} ${branch:+$branch }$tag"
-echo "  gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" \\"
-echo "   --notes-file $out/NOTES.md \\"
-echo "   $files"
+echo "nothing is pushed. To publish$pre, on your machine (your GitHub login and keys stay there):"
+head=$(git rev-parse HEAD)
+bq=BRANCH
+[ -z "$branch" ] || bq=$(q "$branch")
+echo "  in the project folder (with the setting clone: vmchamp pull, git merge --ff-only <NAME-ID>/$bq, git tag -a $tag $head -m \"vmchamp $version\" first):"
+echo "    git push $(q "${remote:-origin}") ${branch:+$bq }$tag"
+echo "  then the release files (scp from $via):"
+echo "    d=\$(mktemp -d) && scp -r $(q "$via:$abs") \"\$d/\" && (cd \"\$d/$tag\" && gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" --notes-file NOTES.md$(for f in $assets; do printf ' %s' "$f"; done)) && rm -rf \"\$d\""
+if [ -z "$no_repo" ]; then
+	echo "the apt and dnf repos: GitHub Pages publishes vmchamp-repo-$tag.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)"
+fi
+echo "the AUR, after gh release create, on your machine (your AUR ssh key stays there; scp from $via; makepkg, pacman -U and namcap: TestAurInstall):"
+for p in vmchamp-bin; do
+	echo "  d=\$(mktemp -d) && git clone ssh://aur@aur.archlinux.org/$p.git \"\$d\" && scp $(q "$via:$abs/aur/$p/PKGBUILD") $(q "$via:$abs/aur/$p/.SRCINFO") \"\$d/\" && git -C \"\$d\" add PKGBUILD .SRCINFO && git -C \"\$d\" commit -m 'vmchamp $version' && git -C \"\$d\" push && rm -rf \"\$d\""
+done

@@ -15,15 +15,13 @@ import (
 )
 
 // clockPause is how long clockAfterPause stops the machine: longer than
-// the bridge's ssh outlives a machine that stands still (its
-// ServerAlive, 3×15s), so that the bridge sees it gone and back, as
-// after a host's suspend.
+// the bridge's ssh ServerAlive (3×15s), so the bridge sees it gone and
+// back, as after a host suspend.
 const clockPause = 70 * time.Second
 
-// clockAfterPause: a vm machine stopped (QMP stop) for clockPause comes
-// back with its clock that much behind, as kvm-clock stood still too;
-// the bridge waits for the paused machine (rather than ending) and,
-// within half a minute after QMP cont, sets its clock to the host's.
+// clockAfterPause: a vm paused via QMP for clockPause comes back with its
+// clock that much behind (kvm-clock stood still too); the bridge must wait
+// for it rather than end, and set its clock to the host's after cont.
 func clockAfterPause(t *testing.T, m *machine) {
 	if off, err := guestClockOff(t, m); err != nil || off.Abs() > 2*time.Second {
 		t.Fatalf("%s: the clock before the pause: %v off, %v", m.name, off, err)
@@ -47,9 +45,8 @@ func clockAfterPause(t *testing.T, m *machine) {
 		return err == nil && off.Abs() <= time.Second, fmt.Sprintf("off by %v (%v); bridge log:\n%s", off, err, indent(m.bridgeSince(mark)))
 	})
 	t.Logf("%s: clock right %v after cont", m.name, time.Since(cont).Round(time.Second))
-	// The bridge set it (its log's keys: it saw the pause, then the
-	// clock off by the pause's minute; the wording is
-	// internal/bridge/clock_test.go's), and goes on serving.
+	// The bridge set it (it logged the pause, then the clock ~1m off) and
+	// goes on serving.
 	log := m.bridgeSince(mark)
 	if _, ok := inOrder(log, `\bpaused\b`, `\bclock\b.*\b1m[0-9.]+s\b`); !ok {
 		t.Errorf("the bridge log lacks the pause and the clock 1m off, in order:\n%s", indent(log))
@@ -60,8 +57,8 @@ func clockAfterPause(t *testing.T, m *machine) {
 	copyNow(t, m)
 }
 
-// guestClockOff is m's clock minus the host's, the host's taken halfway
-// through the ssh that reads m's.
+// guestClockOff is m's clock minus the host's, estimated around the ssh
+// that reads m's.
 func guestClockOff(t *testing.T, m *machine) (time.Duration, error) {
 	t0 := time.Now()
 	out, err := m.ssh(t, sshTimeout, "date +%s%N")
@@ -73,8 +70,8 @@ func guestClockOff(t *testing.T, m *machine) (time.Duration, error) {
 	if err != nil {
 		return 0, fmt.Errorf("date said %q", out)
 	}
-	// The command runs at the end of the ssh, after its handshake: the
-	// later half is the closer guess.
+	// The command runs at the end of the ssh, after its handshake, so
+	// three quarters through is the closer guess.
 	host := t0.Add(t1.Sub(t0) * 3 / 4)
 	return time.Unix(0, n).Sub(host), nil
 }

@@ -64,6 +64,24 @@ func TestProgressLines(t *testing.T) {
 	}
 }
 
+// A WarnMarker line of a RUN step (the guest's warning, such as a missing
+// timezone) is a warning that stays, also without a terminal, not output
+// that passes with the spinner.
+func TestProgressWarnMarker(t *testing.T) {
+	var log, out bytes.Buffer
+	p := newProgress(nil, false, &log, "")
+	p.out = &out
+	p.start("RUN x")
+	w := p.writer(true)
+	w.Write([]byte(plan.WarnMarker + "Debian 13 has no timezone Mars/Olympus: the machine keeps UTC\nother\n"))
+	if got := out.String(); !strings.Contains(got, "warning") || !strings.Contains(got, "Debian 13 has no timezone Mars/Olympus: the machine keeps UTC") || strings.Contains(got, plan.WarnMarker) {
+		t.Errorf("shown %q, want the warning without its marker", got)
+	}
+	if strings.Contains(out.String(), "other") || strings.Join(p.tail, "|") != "other" {
+		t.Errorf("other output: shown %q, tail %q", out.String(), p.tail)
+	}
+}
+
 func TestProgressTail(t *testing.T) {
 	p := newProgress(nil, true, nil, "")
 	p.start("RUN x")

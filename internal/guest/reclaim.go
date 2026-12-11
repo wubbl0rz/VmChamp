@@ -13,13 +13,12 @@ import (
 	"time"
 )
 
-// Reclaimd is `vmchamp internal reclaimd`: proactive reclaim of the guest's idle
-// page cache. The pages the guest frees go back to the host by free page
-// reporting (the virtio-balloon of a vm machine), but the guest frees
-// little by itself: its page cache grows until its memory is full, so
-// the host would keep all of it. Every Interval Reclaimd asks the root
-// cgroup to reclaim (memory.reclaim; MGLRU takes the oldest first) a
-// step, min(StepPct of the memory, the cache above FloorPct of it):
+// Reclaimd is `vmchamp internal reclaimd`: proactive reclaim of the
+// guest's idle page cache. Freed pages go back to the host by free page
+// reporting (virtio-balloon), but the page cache grows until memory is
+// full, so the host would lose all of it. Every Interval Reclaimd asks
+// the root cgroup's memory.reclaim for min(StepPct of memory, the cache
+// above FloorPct):
 //
 //   - a round where memory is under pressure (PSI memory some avg10 above
 //     PSIMax) is skipped;
@@ -27,8 +26,7 @@ import (
 //     after they were reclaimed) than RefaultMax pages in a round mean it
 //     hit the working set: it backs off for Cooldown.
 //
-// Anonymous memory is the guest's own business: it gives it back when it
-// frees it.
+// Anonymous memory goes back by itself when the guest frees it.
 type Reclaimd struct {
 	Interval, Cooldown time.Duration
 	StepPct, FloorPct  int
@@ -113,9 +111,8 @@ func (r Reclaimd) round(st *reclaimState) (roundResult, error) {
 	return roundResult{n: n, wait: r.Interval}, nil
 }
 
-// Run runs rounds until ctx ends. It says on out when it backs off and,
-// every logEvery, what it reclaimed; a round that fails is retried, 10
-// failing in a row end it.
+// Run runs rounds until ctx ends, logging back-offs and, every logEvery,
+// what it reclaimed; 10 failed rounds in a row end it.
 func (r Reclaimd) Run(ctx context.Context, out io.Writer) error {
 	const logEvery = 10 * time.Minute
 	if _, err := os.Stat(path(memReclaimFile)); err != nil {

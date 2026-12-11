@@ -10,9 +10,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// Project is what is wrong with the project of the current directory:
-// its settings. It has no
-// Briefs: status shows the project above the checks.
+// Project is what is wrong with the current directory's project settings.
+// No Briefs: status shows the project above the checks.
 func Project(e *Env) Section {
 	sec := Section{Title: "project"}
 	p := e.Project
@@ -38,7 +37,7 @@ func networkItem(s *settings.Settings, networkOK func(backend, network string) e
 	}
 	if err := networkOK(s.Backend, s.Network); err != nil {
 		return Item{Status: Fail, Label: "network", Detail: engine.ClosedNeeds(s.Backend, false) + ", missing here: start refuses",
-			Hint: "use a vmchamp from build.sh, which embeds it, or set VMCHAMP_VSOCKD (see host); or pick another network in vmchamp setup"}, true
+			Hint: "vmchamp setup · pick another network, or install a vmchamp release"}, true
 	}
 	return Item{}, false
 }

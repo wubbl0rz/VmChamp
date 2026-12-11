@@ -1,8 +1,7 @@
 package main
 
-// vmchamp self config: vmchamp's own settings (package config, the file
-// project.ConfigFile), listed, read, set, unset and edited as git config
-// does it: one key's line changes, the rest of the file stays.
+// vmchamp self config: list, get, set, unset and edit vmchamp's own TOML
+// config (project.ConfigFile). Setting a key changes only its line.
 
 import (
 	"context"
@@ -13,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/config"
@@ -20,14 +20,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// configFlags is vmchamp self config's flag set; unset: --unset.
 func configFlags() (fl *flag.FlagSet, unset *string) {
 	fl = newFlags("self config")
 	unset = fl.String("unset", "", "reset KEY to its default")
 	return fl, unset
 }
 
-// runConfig is vmchamp self config [<key> [<value>] | --unset <key> | edit].
 func runConfig(ctx context.Context, args []string) error {
 	fl, unset := configFlags()
 	pos := parseInterspersed(fl, args)
@@ -41,7 +39,7 @@ func runConfig(ctx context.Context, args []string) error {
 	switch {
 	case unsetGiven:
 		if len(pos) > 0 {
-			commandError(fl.Name(), "--unset takes the key alone: vmchamp self config --unset <key>")
+			commandError(fl.Name(), "--unset takes only the key")
 		}
 		return configUnset(w, path, configKey(fl, *unset))
 	case len(pos) == 0:
@@ -51,16 +49,30 @@ func runConfig(ctx context.Context, args []string) error {
 			commandError(fl.Name(), "unexpected arguments %q", pos[1:])
 		}
 		return configEdit(ctx, w, path)
-	case len(pos) == 1:
+	case len(pos) == 1 && !strings.Contains(pos[0], "="):
 		return configGet(w, path, configKey(fl, pos[0]))
-	case len(pos) == 2:
-		return configSet(w, path, configKey(fl, pos[0]), pos[1])
 	}
-	commandError(fl.Name(), "unexpected arguments %q", pos[2:])
-	return nil
+	var sets []configPair
+	for _, a := range pos {
+		k, v, ok := strings.Cut(a, "=")
+		if !ok {
+			commandError(fl.Name(), "%q is no KEY=VALUE: vmchamp self config KEY=VALUE… sets keys, KEY alone shows one", a)
+		}
+		key := configKey(fl, k)
+		if slices.ContainsFunc(sets, func(p configPair) bool { return p.key == key }) {
+			commandError(fl.Name(), "%s is given twice", k)
+		}
+		sets = append(sets, configPair{key, v})
+	}
+	return configSet(w, path, sets)
 }
 
-// configKey is the key name; an unknown one is a usage error.
+type configPair struct {
+	key   *config.Key
+	value string
+}
+
+// configKey looks up name; an unknown key is a usage error.
 func configKey(fl *flag.FlagSet, name string) *config.Key {
 	k, err := config.Lookup(name)
 	if err != nil {
@@ -69,8 +81,14 @@ func configKey(fl *flag.FlagSet, name string) *config.Key {
 	return k
 }
 
-// readConfig is the file at path (nil if there is none) and what it
-// says; an error if it does not read, pointing at config edit.
+// brokenConfig is the error for a config file that does not parse:
+// "<path>: line N: …", fixed by vmchamp self config edit (ui.SplitFix).
+func brokenConfig(path string, err error) error {
+	return fmt.Errorf("%s: %w: %s", path, err, ui.Cyan("vmchamp self config edit"))
+}
+
+// readConfig reads and parses the file at path (nil if missing); a parse
+// error points at config edit.
 func readConfig(path string) ([]byte, *config.Config, error) {
 	b, err := config.ReadFile(path)
 	if err != nil {
@@ -78,14 +96,13 @@ func readConfig(path string) ([]byte, *config.Config, error) {
 	}
 	c, err := config.Parse(b)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %v. %s fixes it", path, err, ui.Cyan("vmchamp self config edit"))
+		return nil, nil, brokenConfig(path, err)
 	}
 	return b, c, nil
 }
 
-// configList prints a head line with the file, then every key: its
-// value, where that comes from (the file or the default) and what the
-// key is.
+// configList prints every key with its value, its source (file or
+// default) and description.
 func configList(w io.Writer, path string) error {
 	b, c, err := readConfig(path)
 	if err != nil {
@@ -109,7 +126,6 @@ func configList(w io.Writer, path string) error {
 	return nil
 }
 
-// configGet prints the value of k: the file's, else the default.
 func configGet(w io.Writer, path string, k *config.Key) error {
 	_, c, err := readConfig(path)
 	if err != nil {
@@ -119,53 +135,55 @@ func configGet(w io.Writer, path string, k *config.Key) error {
 	return err
 }
 
-// configSet sets k to value in the file at path (made if missing): its
-// line, the last if more set it, gets the value, else a line is added at
-// the end; the rest of the file stays. A value k refuses, or a file that
-// would not read after it, is refused with the reason.
-func configSet(w io.Writer, path string, k *config.Key, value string) error {
-	if strings.ContainsAny(value, "\n\r") {
-		return fmt.Errorf("%s: a value is one line", k.Name)
-	}
-	if err := k.Validate(value); err != nil {
-		return fmt.Errorf("%s: %v", k.Name, err)
+// configSet sets each key in the file at path (created if missing),
+// changing only its line. All or nothing: an invalid value or a file that
+// would not parse afterwards sets none.
+func configSet(w io.Writer, path string, sets []configPair) error {
+	for _, p := range sets {
+		if strings.ContainsAny(p.value, "\n\r") {
+			return fmt.Errorf("%s: a value is one line", p.key.Name)
+		}
+		if err := p.key.Validate(p.value); err != nil {
+			return fmt.Errorf("%s: %v", p.key.Name, err)
+		}
 	}
 	b, err := config.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	old := oldValue(b, k)
-	nb, others := config.Set(b, k.Name, value)
+	nb := b
+	for _, p := range sets {
+		nb = config.Set(nb, p.key.Name, p.value)
+	}
 	if _, err := config.Parse(nb); err != nil {
-		return fmt.Errorf("%s: %v. Fix that first: %s", path, err, ui.Cyan("vmchamp self config edit"))
+		return brokenConfig(path, err)
 	}
 	if string(nb) != string(b) {
 		if err := config.WriteFile(path, nb); err != nil {
 			return err
 		}
 	}
-	if len(others) > 0 {
-		ui.Warn(w, "%s is set on %s too. The last line counts: it has %s now", k.Name, lineList(others), value)
+	for _, p := range sets {
+		k, value := p.key, p.value
+		if old := oldValue(b, k); old == value {
+			fmt.Fprintf(w, "%s is already %s\n", k.Name, value)
+		} else {
+			fmt.Fprintf(w, "%s: %s → %s\n", k.Name, old, value)
+			consequence(w, k)
+		}
 	}
-	if old == value {
-		fmt.Fprintf(w, "%s is %s already\n", k.Name, value)
-		return nil
-	}
-	fmt.Fprintf(w, "%s: %s → %s\n", k.Name, old, value)
-	consequence(w, k)
 	return nil
 }
 
-// configUnset removes the lines that set k from the file at path: the
-// default is its value again.
+// configUnset removes k's line, so k gets its default again.
 func configUnset(w io.Writer, path string, k *config.Key) error {
 	b, err := config.ReadFile(path)
 	if err != nil {
 		return err
 	}
 	nb, removed := config.Unset(b, k.Name)
-	if len(removed) == 0 {
-		fmt.Fprintf(w, "%s is not set: it has its default, %s\n", k.Name, k.Default)
+	if removed == 0 {
+		fmt.Fprintf(w, "%s is already the default, %s\n", k.Name, k.Default)
 		return nil
 	}
 	old := oldValue(b, k)
@@ -181,8 +199,8 @@ func configUnset(w io.Writer, path string, k *config.Key) error {
 	return nil
 }
 
-// oldValue is the value of k in the file b; if b does not read, the
-// default (all the host commands fail then: no machine has that value).
+// oldValue is k's value in b; the default if b does not parse (host
+// commands fail then, so no machine has that value).
 func oldValue(b []byte, k *config.Key) string {
 	c, err := config.Parse(b)
 	if err != nil {
@@ -191,30 +209,17 @@ func oldValue(b []byte, k *config.Key) string {
 	return k.Get(c)
 }
 
-// consequence says what a change of k means, if anything.
 func consequence(w io.Writer, k *config.Key) {
 	if k.Consequence != "" {
 		ui.Hint(w, "%s", k.Consequence)
 	}
 }
 
-// lineList is the line numbers ns: "line 3", "lines 3, 5".
-func lineList(ns []int) string {
-	s := make([]string, len(ns))
-	for i, n := range ns {
-		s[i] = fmt.Sprint(n)
-	}
-	if len(ns) == 1 {
-		return "line " + s[0]
-	}
-	return "lines " + strings.Join(s, ", ")
-}
-
-// configEdit opens the file at path in $VISUAL or $EDITOR (else vi),
-// first made of config.Template if it is not there. Once the editor is
-// closed it checks the file: what does not read is said, with its line,
-// and in a terminal the editor offered again; a key whose value changed
-// says what that means.
+// configEdit edits the file in $VISUAL or $EDITOR (else vi), created from
+// config.Template if missing. Emptied, it is the template again, in the
+// editor again with resetLines on top (taken out after). Afterwards it
+// reports parse errors (offering to edit again if interactive) and the
+// consequences of changed keys.
 func configEdit(ctx context.Context, w io.Writer, path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -243,9 +248,22 @@ func configEdit(ctx context.Context, w io.Writer, path string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := config.Parse(b); err != nil {
-			fmt.Fprintf(w, "%s: %v\n", path, err)
-		} else {
+		if emptied(string(b)) {
+			// Emptied: the template again, with resetLines on top.
+			if err := config.WriteFile(path, append([]byte(resetLines), config.Template()...)); err != nil {
+				return err
+			}
+			sayReset(w, path)
+			continue
+		}
+		if s := withoutNotes(string(b)); s != string(b) {
+			b = []byte(s)
+			if err := config.WriteFile(path, b); err != nil {
+				return err
+			}
+		}
+		_, perr := config.Parse(b)
+		if perr == nil {
 			for i := range config.Keys {
 				k := &config.Keys[i]
 				if old, now := oldValue(before, k), oldValue(b, k); old != now {
@@ -255,16 +273,17 @@ func configEdit(ctx context.Context, w io.Writer, path string) error {
 			}
 			return nil
 		}
-		bad := fmt.Errorf("%s does not read. Every vmchamp command on the host fails until it does. %s fixes it", path, ui.Cyan("vmchamp self config edit"))
+		bad := brokenConfig(path, perr)
 		if !ui.Interactive() {
 			return bad
 		}
-		again, err := ui.Confirm(ctx, stdin, w, "Edit again?", true)
+		ui.Error(w, bad)
+		again, err := ui.Confirm(ctx, stdin, w, "open it again?", true)
 		if err != nil {
 			return err
 		}
 		if !again {
-			return bad
+			return ui.ErrCancelled // the error is out already
 		}
 	}
 }

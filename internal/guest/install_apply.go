@@ -1,9 +1,8 @@
 package guest
 
-// What Install does as root: each step checks first and changes only
-// what is missing, says what it did in a line (a step with nothing to
-// do says nothing), and passes the commands' output through as they
-// run, writing it to LogFile too.
+// What Install does as root: each step checks first, changes only what is
+// missing and says so in a line; command output goes to the user and to
+// LogFile.
 
 import (
 	"bytes"
@@ -33,8 +32,7 @@ const LogFile = InstallDir + "/last.log"
 // them first.
 const aptFresh = 24 * time.Hour
 
-// runner runs the commands of a run, logging their output; a var for
-// tests (run and query).
+// runner runs a run's commands, logging their output; vars for tests.
 type runner struct {
 	out    io.Writer
 	log    io.Writer
@@ -47,18 +45,15 @@ type runner struct {
 // runs (privateHome).
 var homeEnv []string
 
-// cmdEnv is the environment of a command run with env added: ours,
-// homeEnv, env (of a name twice, the later one counts).
+// cmdEnv is ours plus homeEnv plus env; the later of a duplicate wins.
 func cmdEnv(env ...string) []string {
 	return append(append(os.Environ(), homeEnv...), env...)
 }
 
-// privateHome makes a new dir for the commands apply runs to have as
-// HOME, with GNUPGHOME in it, and sets homeEnv to them until done
-// removes it: what they keep there (gpg's keyring, caches, a feature
-// script's dotfiles) must go neither into the user's home, the host's
-// mounted, nor into root's (a layer's install must not write under
-// /home or /root).
+// privateHome makes a throwaway HOME (with GNUPGHOME) for apply's
+// commands until done removes it: gpg keyrings, caches and script
+// dotfiles must not land in the user's home (the host's, mounted) nor
+// root's (a layer must not write under /home or /root).
 func privateHome() (done func(), err error) {
 	dir, err := os.MkdirTemp("", "vmchamp-features-home.")
 	if err != nil {
@@ -95,8 +90,7 @@ var runCmd = func(w io.Writer, env []string, argv ...string) error {
 	return c.Run()
 }
 
-// queryCmd runs a command that only reads, for its output; a var for
-// tests.
+// queryCmd runs a read-only command for its output; a var for tests.
 var queryCmd = func(argv ...string) ([]byte, error) {
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Env = cmdEnv("LC_ALL=C")
@@ -112,9 +106,8 @@ func (r *runner) step(format string, a ...any) {
 	fmt.Fprintf(r.out, "  "+format+"\n", a...)
 }
 
-// run runs argv as a step's command, its output passed through to the
-// user as it comes (and to the log); a failure's error names the
-// command and its exit status (its output was shown already).
+// run runs argv as a step's command, output passed through; an error
+// names only the command and exit status (the output was shown).
 func (r *runner) run(env []string, argv ...string) error {
 	fmt.Fprintf(r.log, "$ %s\n", strings.Join(argv, " "))
 	r.logBuf.Reset()
@@ -170,6 +163,12 @@ func apply(out io.Writer, p *Plan, o InstallOptions) (err error) {
 	who := o.User
 	if who == "root" {
 		who = ""
+	}
+	// VMCHAMP_KIND: the layer build's --kind, else what the machine
+	// recorded.
+	kind := o.Kind
+	if kind == "" {
+		kind = readKV(path(InfoFile))[InfoKind]
 	}
 
 	pm := pmFor(t)
@@ -230,7 +229,7 @@ func apply(out io.Writer, p *Plan, o InstallOptions) (err error) {
 		if o.DryRun {
 			continue
 		}
-		env := []string{"VMCHAMP_FEATURE=" + n, "VMCHAMP_USER=" + who, "ID=" + t.ID, "VERSION_ID=" + t.VersionID}
+		env := append([]string{"VMCHAMP_FEATURE=" + n}, ScriptEnv(FamilyOfID(t.ID, t.IDLike), kind, who, t.ID, t.VersionID)...)
 		if err := r.run(env, "/bin/sh", "-euc", p.scripts[n]); err != nil {
 			return fmt.Errorf("the script of %s: %w", n, err)
 		}
@@ -273,12 +272,10 @@ func apply(out io.Writer, p *Plan, o InstallOptions) (err error) {
 	return nil
 }
 
-// repoNeeded says whether repository name is needed: a feature of p
-// that has it misses one of its packages (missing), or has none. A
-// feature whose packages are all there needs no repository: they may
-// have come from another one for the same packages (the base's mise,
-// from extrepo's source for mise.jdx.dev, which apt refuses next to a
-// second one with another key).
+// repoNeeded says whether repository name is needed: a feature of p that
+// has it misses a package, or has none. Packages already there may come
+// from another source (the base's mise via extrepo), and apt refuses a
+// second source for mise.jdx.dev with another key.
 func repoNeeded(p *Plan, name string, missing []string) bool {
 	for _, f := range p.Features {
 		if !slices.Contains(p.repos[f.Name], name) {
@@ -363,8 +360,7 @@ func aptMissing(pkgs []string) []string {
 
 var aptEnv = []string{"DEBIAN_FRONTEND=noninteractive"}
 
-// aptListsStale says whether apt's lists are missing (the base has
-// none) or older than aptFresh.
+// aptListsStale says whether apt's lists are missing or older than aptFresh.
 func aptListsStale() bool {
 	ents, err := os.ReadDir(path("/var/lib/apt/lists"))
 	if err != nil {
@@ -500,11 +496,9 @@ func pacmanMissing(pkgs []string) []string {
 }
 
 // pacmanInstall installs pkgs with a full upgrade (-Syu): Arch does not
-// support partial upgrades. -S on the old sync database may ask for
-// versions the mirrors no longer have; -Sy then -S may install a package
-// built against newer libraries than those installed. The vm's kernel
-// package is held (IgnorePkg), so the upgrade does not replace the
-// running kernel's modules.
+// support partial upgrades (-S may want versions mirrors dropped, -Sy -S
+// may pull packages built against newer libraries). The vm's kernel
+// package is held (IgnorePkg) so the running kernel's modules stay.
 func pacmanInstall(r *runner, pkgs []string, _ bool) error {
 	r.step("install %s (with pacman -Syu: Arch upgrades as a whole)", strings.Join(pkgs, " "))
 	if r.dry {
@@ -523,9 +517,8 @@ var lookupGroup = func(g string) (gid string, ok bool) {
 	return grp.Gid, true
 }
 
-// inGroup says whether user name is in the group of gid ("": a group
-// just added, which nobody is in yet); an error if there is no such
-// user. A var for tests.
+// inGroup says whether user name is in group gid ("": just added, so
+// nobody); an error if there is no such user. A var for tests.
 var inGroup = func(name, gid string) (bool, error) {
 	u, err := user.Lookup(name)
 	if err != nil {
@@ -585,9 +578,8 @@ func ensureService(r *runner, t Target, s string) string {
 	return ""
 }
 
-// systemctlWhy is the useful line of systemctl's failed output: its
-// error ("Job for … failed …", "Failed to …"), not the hints and
-// progress around it; else its last other line, else err.
+// systemctlWhy is the error line of systemctl's failed output, not the
+// hints around it; else its last line, else err.
 func systemctlWhy(out string, err error) string {
 	var last string
 	for _, l := range strings.Split(out, "\n") {
@@ -607,8 +599,7 @@ func systemctlWhy(out string, err error) string {
 	return err.Error()
 }
 
-// writeIfChanged writes b to f (whole or not at all) unless f has it
-// already.
+// writeIfChanged writes b to f atomically unless f has it already.
 func writeIfChanged(f string, b []byte, mode os.FileMode) error {
 	if old, err := os.ReadFile(f); err == nil && bytes.Equal(old, b) {
 		return nil
@@ -681,9 +672,8 @@ func ensureRepo(r *runner, t Target, rp Repo) (bool, error) {
 	return true, writeIfChanged(path(repoFile), []byte(text), 0o644)
 }
 
-// fetchKey downloads a repository's key (at most 1 MiB), as httpClient
-// goes. In network mode filtered the network rules must allow its host
-// (Plan.Hosts).
+// fetchKey downloads a repository's key (at most 1 MiB). In network mode
+// filtered the rules must allow its host (Plan.Hosts).
 var fetchKey = func(u string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -702,10 +692,9 @@ var fetchKey = func(u string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 }
 
-// enableRepo enables dnf repository id for good: "epel" by installing
-// epel-release if there is no EPEL yet, another by enabled=1 in its
-// section of the .repo file that has it (dnf4 and dnf5 alike, no
-// config-manager plugin needed). It says whether it changed anything.
+// enableRepo enables dnf repository id for good: "epel" via epel-release,
+// others by enabled=1 in their .repo file (no config-manager plugin, so
+// dnf4 and dnf5 alike). It says whether it changed anything.
 func enableRepo(r *runner, id string) (bool, error) {
 	if id == "epel" {
 		if exists("/etc/yum.repos.d/epel.repo") {

@@ -89,14 +89,14 @@ func TestSSHConfigHostKeyRefused(t *testing.T) {
 	known := filepath.Join(dir, "proj.known_hosts")
 	os.WriteFile(known, []byte("vmchamp-proj "+string(ssh.MarshalAuthorizedKey(hk.PublicKey()))), 0o600)
 	run := func(port int) (string, error) {
-		h := SSHHost{Alias: "proj", User: "dev", Port: port, IdentityFile: key, HostKeyAlias: "vmchamp-proj", KnownHostsFile: known}
+		h := SSHHost{Name: "proj", User: "dev", Port: port, IdentityFile: key, HostKeyAlias: "vmchamp-proj", KnownHostsFile: known}
 		if err := h.Check(); err != nil {
 			t.Fatal(err)
 		}
 		os.WriteFile(filepath.Join(dir, "proj.conf"), []byte(SSHConfig(h)), 0o600)
 		user := filepath.Join(dir, "config")
 		os.WriteFile(user, []byte("Include "+filepath.Join(dir, "*.conf")+"\nHost *\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n"), 0o600)
-		out, err := exec.Command("ssh", "-F", user, "-o", "BatchMode=yes", "proj", "true").CombinedOutput()
+		out, err := exec.Command("ssh", "-F", user, "-o", "BatchMode=yes", "proj.vmchamp", "true").CombinedOutput()
 		return string(out), err
 	}
 	if out, err := run(testSSHD(t, hk)); err != nil {

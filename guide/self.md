@@ -23,22 +23,37 @@ Options:
 Examples:
   vmchamp self status
   vmchamp self upgrade
-  vmchamp self config user champ
+  vmchamp self config user=champ
 ```
 
-`vmchamp self` works outside a project and takes no name or directory.
+`vmchamp self` works outside a project and takes no `-m`.
 
 ### Where vmchamp keeps its files
 
 | directory | holds |
 |---|---|
-| `~/.config/vmchamp` | config, project settings, network rules, groups, features |
+| `~/.config/vmchamp` | config, project settings, network rules, custom setups, groups, features |
 | `~/.cache/vmchamp` | base disks, downloads, logs, the vm tools |
 | `~/.local/share/vmchamp` | the machines' homes, the root key |
 
 `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` move them when set.
 `VMCHAMP_DIR` (an absolute path) puts all three under one directory instead.
 With another directory vmchamp sees other projects and machines.
+All variables: [environment](environment.md).
+
+### System files
+
+Outside your home vmchamp writes only files of its own, named after it,
+and only after a question that says what it writes; `sudo` runs then in
+the foreground and asks for your password itself. Without a question
+(`vmchamp setup KEY=VALUE`) it prints the command instead.
+
+| file | written by | goes |
+|---|---|---|
+| `/etc/udev/rules.d/70-vmchamp-usb.rules` | `vmchamp setup`, to give you a picked USB device ([devices](setup.md#devices)) | entries once no project picks the device; the file once it holds none |
+
+`vmchamp self status` shows them; `self uninstall` says how to remove
+them.
 
 ## vmchamp self status
 
@@ -58,7 +73,8 @@ Examples:
 ```
 
 Check the host for vmchamp: KVM, the virtiofsd sandbox, Landlock, the
-tools, every engine, disk use, all machines and what removed projects left.
+tools, every engine, disk use, all machines, vmchamp's own system files
+(the USB udev rule) and what removed projects left.
 Each problem comes with a fix. `--verbose` shows what is fine too. It changes
 nothing and exits 1 if something fails. Remove what removed projects left with
 `vmchamp rm --leftovers`.
@@ -91,8 +107,11 @@ whether there is one.
   build takes any release.
 - The new binary is written beside the old one and renamed over it: all or
   nothing.
-- It refuses a vmchamp installed by a package manager (apt, rpm, pacman,
-  Homebrew, Nix): update it there. For `/usr/local/bin` run
+- It refuses a vmchamp installed by a package manager (apt, dnf, rpm, pacman,
+  Homebrew, Nix) and names the command that updates it there, e.g.
+  `sudo apt update && sudo apt install vmchamp` or
+  `sudo dnf upgrade --refresh vmchamp`; the AUR's vmchamp-bin with
+  your AUR helper (`yay -Syu`). For `/usr/local/bin` run
   `sudo vmchamp self upgrade`.
 - Machines get the new vmchamp at their next start. An older vmchamp does not
   start a machine that a newer one made.
@@ -100,11 +119,11 @@ whether there is one.
 ## vmchamp self config
 
 ```text
-Usage: vmchamp self config [KEY [VALUE] | --unset KEY]
+Usage: vmchamp self config [KEY=VALUE... | KEY | --unset KEY]
        vmchamp self config edit
 
-Show or change vmchamp's settings in ~/.config/vmchamp/config.
-Without KEY, list every key with its value.
+Show or change vmchamp's settings in ~/.config/vmchamp/config.toml.
+Without arguments, list every key with its value; KEY alone prints it.
 
 Commands:
   edit  open the file in the editor
@@ -115,31 +134,40 @@ Options:
 
 Examples:
   vmchamp self config
-  vmchamp self config user champ
+  vmchamp self config user=champ theme=dark
   vmchamp self config --unset user
 ```
 
 vmchamp's own settings apply to every project. They live in
-`~/.config/vmchamp/config` (or under `VMCHAMP_DIR` / `XDG_CONFIG_HOME`), one
-`key=value` per line, `#` for comments. A missing file or key means the default.
+`~/.config/vmchamp/config.toml` (or under `VMCHAMP_DIR` / `XDG_CONFIG_HOME`),
+TOML: `key = "value"` per line, `#` for comments. A missing file or key means
+the default. An error names the file, the line and the key.
 
 ```sh
-vmchamp self config                  # list every key, value and meaning
-vmchamp self config user alice       # set a key
-vmchamp self config --unset user     # back to the default
-vmchamp self config edit             # open the file in the editor
+vmchamp self config                         # list every key, value and meaning
+vmchamp self config user                    # print one
+vmchamp self config user=alice theme=dark   # set keys
+vmchamp self config --unset user            # back to the default
+vmchamp self config edit                    # open the file in the editor
 ```
 
-`self config KEY VALUE` checks the value, changes only that key's line (the
-last one if there are several) and keeps comments and order. `--unset` removes
-the key's lines. While the file has an error, start, status and the other
-machine commands fail.
+`self config KEY=VALUE...` checks every value first: one bad value and none is
+set. It changes only those keys' lines and keeps comments and order; a new
+key goes last. `--unset` removes the key's line. While the file has an error,
+start, status and the other machine commands fail.
 
-| key | default | meaning |
-|---|---|---|
-| `user` | `champ` | the user in every machine, with your uid; not root or a system user. A change makes every machine outdated: the next start replaces it, the home on the host and `/work` stay |
-| `virtiofsd_sandbox` | `namespace` | the sandbox of virtiofsd, which serves `/work` and the home of vm machines: `namespace` or the weaker `confine` (Landlock and seccomp, no namespaces). Applies at each vm machine's next start |
-| `theme` | `auto` | the colors of the network modes: `auto` asks the terminal, or `dark`, `light`. Applies at once; a machine's prompt at its next start |
+| key | type | default | meaning |
+|---|---|---|---|
+| `user` | string | `champ` | the user in every machine, with your uid; not root or a system user. A change makes every machine outdated: the next start replaces it, the home on the host and `/work` stay |
+| `virtiofsd_sandbox` | string | `namespace` | the sandbox of virtiofsd, which serves `/work` and the home of vm machines: `namespace` or the weaker `confine` (Landlock and seccomp, no namespaces). Applies at each vm machine's next start |
+| `theme` | string | `auto` | the colors of the network modes: `auto` asks the terminal, or `dark`, `light`. Applies at once; a machine's prompt and login greeting at its next start |
+| `mounts` | list | empty | host directories every machine gets, read-only unless `:rw`; `vmchamp mounts add --global` sets it ([mounts](mounts.md)). A vm takes a change at its next start; a container machine is replaced then (its home and `/work` stay) |
+
+```toml
+# vmchamp's own settings, for every project: TOML.
+user = "champ"
+theme = "dark"
+```
 
 ### AppArmor and virtiofsd
 
@@ -153,7 +181,7 @@ sudo cp ~/.cache/vmchamp/vmchamp-virtiofsd.apparmor /etc/apparmor.d/vmchamp-virt
 ```
 
 Run it again after moving vmchamp's cache directory. Without root, use
-`vmchamp self config virtiofsd_sandbox confine` instead: a weaker sandbox.
+`vmchamp self config virtiofsd_sandbox=confine` instead: a weaker sandbox.
 
 ## vmchamp self config edit
 
@@ -174,7 +202,10 @@ Open the config file in `$VISUAL` or `$EDITOR`, else vi. Without a file it
 creates one first, with every key commented out and explained. When the editor
 closes it checks the file and, for each changed key, prints the old and new
 value and what the change means. On an error, in a terminal, it offers the
-editor again; otherwise the file stays as it is.
+editor again; otherwise the file stays as it is. An emptied file gets the
+template back: the editor opens again with it, a comment at the top and a
+line in the terminal say so, and closing it without a change saves the
+template (every key at its default).
 
 ## vmchamp self rebuild
 
@@ -209,10 +240,10 @@ the host, is lost), `n` asks again next time, `w` waits 7 days.
 Usage: vmchamp self repair [--yes]
 
 Set up vmchamp's own parts again: vm tools, ssh Include, builder vm.
-Ask, then remove what killed builds left. Machines stay untouched.
+After asking, remove what aborted builds left. Machines stay as they are.
 
 Options:
-  --yes       do not ask
+  -y, --yes   do not ask
   -h, --help  show this help
 
 Examples:
@@ -225,6 +256,7 @@ Set up vmchamp's own parts again.
   vhost-device-vsock), and fixes the `Include` line in `~/.ssh/config`.
 - After asking (`--yes` skips the question): removes the builder vm, build
   containers left by killed builds, and ssh entries of removed machines.
+  Without a terminal, that question fails unless `--yes`.
 - Never touches machines, projects, their settings or homes.
 
 ## vmchamp self uninstall
@@ -238,7 +270,7 @@ settings, homes and ssh files. Show what goes and ask first.
 Options:
   --keep-homes  keep the machines' homes on the host
   --stop        stop and remove running machines too
-  --yes         do not ask
+  -y, --yes     do not ask
   -h, --help    show this help
 
 Examples:
@@ -248,7 +280,7 @@ Examples:
 
 Remove everything vmchamp keeps on this host: the
 machines, images and feature layers, the builder vm, the cache, the config
-(settings, rules, features, groups), the data (homes, the root key),
+(settings, rules, custom setups, features, groups), the data (homes, the root key),
 `~/.ssh/vmchamp` and its `Include` line. With `VMCHAMP_DIR` set, that
 directory's.
 
@@ -256,5 +288,6 @@ directory's.
   skips the question.
 - It refuses while a machine runs; `--stop` stops and removes them too.
 - `--keep-homes` keeps the machines' homes. Push a cloned repo first.
-- It leaves the vmchamp binary, other setups' containers and images, and an
-  AppArmor profile in `/etc`; it prints how to remove them.
+- It leaves the vmchamp binary, other setups' containers and images, an
+  AppArmor profile in `/etc` and the USB devices' udev rule (other users
+  may have entries there); it prints how to remove them.

@@ -15,9 +15,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// A machine of a higher MachineRev (or a container of a higher
-// ContainerRev) is refused, saying which vmchamp to install; one of
-// this rev, an older one or one without the labels (older) is not.
+// A machine of a higher MachineRev (or container of a higher ContainerRev)
+// is refused, naming the vmchamp to install; this rev, older or unlabelled
+// machines are not.
 func TestMadeByNewer(t *testing.T) {
 	rev, crev := strconv.Itoa(plan.MachineRev), engine.ContainerRev
 	up := func(s string) string { n, _ := strconv.Atoi(s); return strconv.Itoa(n + 1) }
@@ -71,8 +71,8 @@ func TestNewerStatusLine(t *testing.T) {
 	}
 }
 
-// machineDiff does not call a newer machine outdated (which start would
-// replace with older contents): it says it is newer.
+// machineDiff must not call a newer machine outdated (start would replace it
+// with older contents).
 func TestMachineDiffNewer(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

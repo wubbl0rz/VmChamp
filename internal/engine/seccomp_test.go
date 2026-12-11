@@ -9,53 +9,75 @@ import (
 	"testing"
 )
 
-// The embedded profile denies socket(AF_VSOCK) with EPERM, whatever the
-// capabilities.
-func TestPodmanSeccompDeniesVsock(t *testing.T) {
-	for _, profile := range [][]byte{machineSeccomp, machineSeccompUserNS} {
-		var p struct {
-			DefaultAction string `json:"defaultAction"`
-			Syscalls      []struct {
-				Names    []string `json:"names"`
-				Action   string   `json:"action"`
-				ErrnoRet int      `json:"errnoRet"`
-				Args     []struct {
-					Index    uint64 `json:"index"`
-					Value    uint64 `json:"value"`
-					ValueTwo uint64 `json:"valueTwo"`
-					Op       string `json:"op"`
-				} `json:"args"`
-				Includes map[string]any `json:"includes"`
-				Excludes map[string]any `json:"excludes"`
-			} `json:"syscalls"`
+// The machine profiles deny socket(AF_VSOCK) and socket(AF_ALG) with
+// EPERM, whatever the capabilities; Podman's own only AF_VSOCK.
+func TestMachineSeccompDeniesSocketFamilies(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		profile []byte
+		family  uint64
+		want    bool
+	}{
+		{"machine", machineSeccomp, afVsock, true},
+		{"machine", machineSeccomp, afAlg, true},
+		{"machine userns", machineSeccompUserNS, afVsock, true},
+		{"machine userns", machineSeccompUserNS, afAlg, true},
+		{"podman", podmanSeccomp, afAlg, false},
+	} {
+		if got := deniesSocket(t, c.profile, c.family); got != c.want {
+			t.Errorf("%s: socket(%d) denied %v, want %v", c.name, c.family, got, c.want)
 		}
-		if err := json.Unmarshal(profile, &p); err != nil {
-			t.Fatal(err)
-		}
-		if p.DefaultAction != "SCMP_ACT_ERRNO" {
-			t.Errorf("default action %s", p.DefaultAction)
-		}
-		found := false
-		for _, s := range p.Syscalls {
-			if len(s.Names) != 1 || s.Names[0] != "socket" || s.Action != "SCMP_ACT_ERRNO" || s.ErrnoRet != 1 ||
-				len(s.Args) != 1 || len(s.Includes)+len(s.Excludes) != 0 {
-				continue
-			}
-			a := s.Args[0]
-			if a.Index == 0 && (a.Op == "SCMP_CMP_EQ" && a.Value == 40 || a.Op == "SCMP_CMP_MASKED_EQ" && a.Value == 0xffffffff && a.ValueTwo == 40) {
-				found = true
-			}
-		}
-		if !found {
-			t.Error("no rule denying socket(AF_VSOCK)")
-		}
+	}
+	p, _ := decodeProfile([]byte(`{"defaultAction":"SCMP_ACT_ERRNO","syscalls":[{"names":["socket"],"action":"SCMP_ACT_ALLOW"}]}`))
+	if err := denyAlg(&p); err == nil {
+		t.Error("denyAlg took a profile without the AF_VSOCK rule")
 	}
 }
 
-// machineSeccompUserNS is podmanSeccomp but for sethostname and
-// setdomainname, which it allows without conditions, and the keyring
-// calls, which it leaves to the default; allowUTS fails on a profile
-// that does not have the two rules it changes.
+// deniesSocket reports whether profile has a rule denying socket(family)
+// with EPERM for any capabilities.
+func deniesSocket(t *testing.T, profile []byte, family uint64) bool {
+	t.Helper()
+	var p struct {
+		DefaultAction string `json:"defaultAction"`
+		Syscalls      []struct {
+			Names    []string `json:"names"`
+			Action   string   `json:"action"`
+			ErrnoRet int      `json:"errnoRet"`
+			Args     []struct {
+				Index    uint64 `json:"index"`
+				Value    uint64 `json:"value"`
+				ValueTwo uint64 `json:"valueTwo"`
+				Op       string `json:"op"`
+			} `json:"args"`
+			Includes map[string]any `json:"includes"`
+			Excludes map[string]any `json:"excludes"`
+		} `json:"syscalls"`
+	}
+	if err := json.Unmarshal(profile, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.DefaultAction != "SCMP_ACT_ERRNO" {
+		t.Errorf("default action %s", p.DefaultAction)
+	}
+	for _, s := range p.Syscalls {
+		if len(s.Names) != 1 || s.Names[0] != "socket" || s.Action != "SCMP_ACT_ERRNO" || s.ErrnoRet != 1 ||
+			len(s.Args) != 1 || len(s.Includes)+len(s.Excludes) != 0 {
+			continue
+		}
+		a := s.Args[0]
+		if a.Index == 0 && (a.Op == "SCMP_CMP_EQ" && a.Value == family || a.Op == "SCMP_CMP_MASKED_EQ" && a.Value == 0xffffffff && a.ValueTwo == family) {
+			return true
+		}
+	}
+	return false
+}
+
+// machineSeccompUserNS is podmanSeccomp but for the AF_ALG rule (after
+// upstream's rules), sethostname and setdomainname, which it allows
+// without conditions, and the keyring calls, which it leaves to the
+// default; allowUTS fails on a profile that does not have the two rules
+// it changes.
 func TestMachineSeccompAllowsUTS(t *testing.T) {
 	type rule struct {
 		Names    []string       `json:"names"`
@@ -73,7 +95,7 @@ func TestMachineSeccompAllowsUTS(t *testing.T) {
 	if err := json.Unmarshal(machineSeccompUserNS, &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Syscalls) != len(orig.Syscalls)+1 || got.DefaultAction != orig.DefaultAction {
+	if len(got.Syscalls) != len(orig.Syscalls)+2 || got.DefaultAction != orig.DefaultAction {
 		t.Fatalf("%d rules, was %d", len(got.Syscalls), len(orig.Syscalls))
 	}
 	changed := 0
@@ -87,6 +109,9 @@ func TestMachineSeccompAllowsUTS(t *testing.T) {
 		if !slices.Equal(g.Names, names) || g.Action != o.Action {
 			t.Errorf("rule %d: %v %s, was %v %s", i, g.Names, g.Action, o.Names, o.Action)
 		}
+	}
+	if alg := got.Syscalls[len(orig.Syscalls)]; !slices.Equal(alg.Names, []string{"socket"}) || alg.Action != "SCMP_ACT_ERRNO" {
+		t.Errorf("the rule after upstream's: %+v", alg)
 	}
 	last := got.Syscalls[len(got.Syscalls)-1]
 	if changed != 2 || !slices.Equal(last.Names, utsCalls) || last.Action != "SCMP_ACT_ALLOW" || len(last.Includes)+len(last.Excludes) != 0 {
@@ -126,10 +151,8 @@ type evalRule struct {
 	} `json:"excludes"`
 }
 
-// evalSeccomp is what profile does to the call name with args on arch
-// in a process without capabilities: "allow", or the errno it returns.
-// It knows the operators of the rules it is used on (EQ, NE,
-// MASKED_EQ); a rule with another fails the test.
+// evalSeccomp is what profile does to call name with args on arch without capabilities:
+// "allow" or the errno. It knows EQ, NE and MASKED_EQ; another operator fails the test.
 func evalSeccomp(t *testing.T, profile []byte, arch, name string, args ...uint64) any {
 	t.Helper()
 	var p struct {

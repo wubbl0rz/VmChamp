@@ -7,18 +7,15 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// No colours of its own: the terminal's, as the CLI's (internal/ui):
-// deny and what does not read ANSI red (ui.Red), what to look at ANSI
-// yellow (ui.Yellow), the hint's tags the CLI's (ui.Tag), keys bold
-// cyan (ui.Key), the project's name the logo's gradient (ui.Name).
-// What is secondary is faint, the selection reverse video. The one
-// colour of a theme (ui.Light): the mode's, the accent (as the
-// machine's prompt has it).
+// No palette of its own: the terminal's ANSI colours as the CLI uses
+// them (internal/ui), faint for secondary, reverse for the selection.
+// The only themed colour is the mode's accent (ui.Light).
 var (
 	bold = lipgloss.NewStyle().Bold(true)
 	dim  = lipgloss.NewStyle().Faint(true)
@@ -41,14 +38,6 @@ func accentStyle(mode string) lipgloss.Style {
 }
 
 func (m Model) accent() lipgloss.Style { return accentStyle(m.cfg.Mode) }
-
-// timeLeft is a timed rule's time left, short: 8m, 45s.
-func timeLeft(d time.Duration) string {
-	if d >= time.Minute {
-		return fmt.Sprintf("%dm", int((d + 30*time.Second).Minutes()))
-	}
-	return fmt.Sprintf("%ds", max(0, int(d.Seconds())))
-}
 
 // ago is how long ago, short: 13s, 4m, 2h, 3d.
 func ago(d time.Duration) string {
@@ -75,10 +64,7 @@ func cols(text string) (act, kind, rest string) {
 func (m Model) ruleLine(i, w int, sel bool) string {
 	it := m.items[i]
 	num := "  "
-	switch {
-	case it.Timed:
-		num = egress.TimedRef(slices.IndexFunc(m.items, func(o Item) bool { return o.Timed && o.Text == it.Text }))
-	case i < len(m.num) && m.num[i] > 0:
+	if i < len(m.num) && m.num[i] > 0 {
 		num = fmt.Sprintf("%2d", m.num[i])
 	}
 	act, kind, rest := cols(it.Text)
@@ -87,7 +73,7 @@ func (m Model) ruleLine(i, w int, sel bool) string {
 		actS = ui.Red(actS)
 	}
 	mark := "  "
-	if !it.Timed && it.changed() {
+	if it.changed() {
 		mark = m.accent().Render("+ ")
 	}
 	// No cursor: the selection's reverse bar marks the row.
@@ -99,8 +85,6 @@ func (m Model) ruleLine(i, w int, sel bool) string {
 		right = ui.Red("invalid")
 	case it.Off:
 		right = "off"
-	case it.Timed:
-		right = dim.Render(timeLeft(it.Until.Sub(m.cfg.Now())))
 	case shadowed:
 		right = ui.Yellow(fmt.Sprintf("shadowed by %d", s.By.Num))
 	case it.Note != "":
@@ -174,9 +158,12 @@ func ansiStrip(s string) string {
 	return b.String()
 }
 
-// row is s cut or filled to w columns; the cursor's row plain in
-// reverse video, readable on every theme.
+// row is s cut (ending in "…") or filled to w columns; the cursor's row
+// plain in reverse video, readable on every theme.
 func (m Model) row(s string, w int, sel bool) string {
+	if lipgloss.Width(s) > w {
+		s = ansi.Truncate(s, w, "…")
+	}
 	s = lipgloss.NewStyle().MaxWidth(w).Render(pad(s, w))
 	if sel {
 		return rev.Render(ansiStrip(s))
@@ -341,6 +328,16 @@ func (m Model) groupsHint(text string) string {
 
 // hint is what the bar under the panes says now.
 func (m Model) hint() (hintKind, string) {
+	k, text := m.paneHint()
+	if k == noHint && !m.cfg.Global && m.cfg.Mode != "" && m.cfg.Mode != "filtered" {
+		// The mode is setup's: the rules wait for filtered.
+		return infoHint, "network " + m.cfg.Mode + ": the rules apply only in filtered (vmchamp setup network=filtered)"
+	}
+	return k, text
+}
+
+// paneHint is hint's for what has the focus.
+func (m Model) paneHint() (hintKind, string) {
 	if m.errText != "" {
 		return errHint, m.errText
 	}
@@ -382,9 +379,6 @@ func (m Model) hint() (hintKind, string) {
 	it := m.items[i]
 	if it.Err != "" {
 		return errHint, it.Err
-	}
-	if it.Timed {
-		return infoHint, fmt.Sprintf("timed, ends by itself in %s; d ends it now (not editable)", timeLeft(it.Until.Sub(m.cfg.Now())))
 	}
 	if s, ok := m.shadow[i]; ok {
 		switch {
@@ -443,12 +437,15 @@ func (m Model) header() string {
 	}
 	n := 0
 	for _, it := range m.items {
-		if it.active() || it.Timed {
+		if it.active() {
 			n++
 		}
 	}
-	h := ui.Name(m.cfg.Name) + dim.Render(" · ") + m.accent().Render(m.cfg.Mode) +
-		dim.Render(fmt.Sprintf(" · %d %s", n, map[bool]string{true: "rule", false: "rules"}[n == 1]))
+	h := ui.Bold(m.cfg.Name) + dim.Render(" · ") + m.accent().Render(m.cfg.Mode)
+	if m.cfg.After != "" {
+		h += dim.Render(" (until stop, then ") + accentStyle(m.cfg.After).Render(m.cfg.After) + dim.Render(")")
+	}
+	h += dim.Render(fmt.Sprintf(" · %d %s", n, map[bool]string{true: "rule", false: "rules"}[n == 1]))
 	if d := m.counts(); d != "" {
 		h += "  " + d
 	}
@@ -471,6 +468,9 @@ func (m Model) counts() string {
 	return strings.Join(parts, " ")
 }
 
+// minWidth is the least width the view draws its boxes in.
+const minWidth = 40
+
 // View is the whole terminal.
 func (m Model) View() string {
 	if m.w == 0 {
@@ -478,10 +478,15 @@ func (m Model) View() string {
 	}
 	w := m.w
 	help := m.helpLine(w)
-	// The keys take two lines at least: the boxes keep their size
-	// while a row is edited.
-	below := 1 + 1 + max(2, lipgloss.Height(help)) + 1
-	H := max(6, m.h-1-below) // the boxes' height, borders included
+	below, H := boxesHeight(help, m.h)
+	if m.w < minWidth {
+		// The height needed at the least width: the keys wrap there.
+		below, _ = boxesHeight(m.helpLine(minWidth), m.h)
+	}
+	if need := 1 + 5 + below; (m.w < minWidth || m.h < need) && m.dialog() == "" {
+		// The boxes would break and the header scroll away.
+		return dim.MaxWidth(m.w).Render(fmt.Sprintf("too small · at least %d×%d · q quits", minWidth, need))
+	}
 	box := func(title, tab string, p Pane, bw, bh int) string {
 		return m.frame(title, tab, m.focus == p, bw, bh, func(w, rows int) ([]string, scrolled) { return (&m).list(p, w, rows) })
 	}
@@ -505,7 +510,7 @@ func (m Model) dialog() string {
 	k := func(key, what string) string { return ui.Key(key) + " " + what }
 	switch {
 	case m.conflict:
-		return dialogS.Render(bold.Render(m.conflictWhat+" changed meanwhile.") + "\n\n" +
+		return dialogS.Render(bold.Render(m.conflictWhat+" changed on disk.") + "\n\n" +
 			strings.Join([]string{k("y", "overwrite"), k("r", "reload, drop mine"), k("Esc", "back")}, "   "))
 	case m.confirm || m.gview.save:
 		keys := []string{k("y", "save"), k("n", "discard"), k("Esc", "back")}
@@ -517,8 +522,6 @@ func (m Model) dialog() string {
 			notes += "\n" + ui.Yellow(l)
 		}
 		return dialogS.Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
-	case m.pick.on:
-		return m.pickDialog()
 	case m.choice.on:
 		return m.choiceDialog()
 	}
@@ -643,13 +646,13 @@ func (m Model) keys() []string {
 	var own []string
 	other := "blocked"
 	if m.focus == RulesPane {
-		own = []string{k("e", "edit"), k("a", "add"), k("d", "del"), k("t", "on/off"), k("Shift+↑↓", "move")}
+		own = []string{k("e", "edit"), k("a", "add"), k("d", "delete"), k("t", "on/off"), k("Shift+↑↓", "move")}
 	} else {
 		own = []string{k("Enter", "allow")}
 		other = "rules"
 	}
 	// No / find: the search line under the boxes says it.
-	return slices.Concat(own, []string{k("Ctrl+S", "save"), k("@", "groups"), k("m", "network"),
+	return slices.Concat(own, []string{k("Ctrl+S", "save"), k("@", "groups"),
 		k("Tab", other), k("L", "layout"), k("q", "quit"), k("↑↓", "select"), k("PgUp/PgDn", "page"), k("Home/End", "top/end")})
 }
 

@@ -38,9 +38,8 @@ func TestModeColors(t *testing.T) {
 	}
 }
 
-// The config decides when it says dark or light; auto takes
-// VMCHAMP_THEME, then COLORFGBG, then asks the terminal; nothing known
-// is dark, not known.
+// An explicit config wins; auto tries VMCHAMP_THEME, COLORFGBG, then the
+// terminal; nothing known means dark, not known.
 func TestPickTheme(t *testing.T) {
 	env := func(kv map[string]string) func(string) string { return func(k string) string { return kv[k] } }
 	asked := false

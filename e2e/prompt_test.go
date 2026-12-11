@@ -11,16 +11,13 @@ import (
 	"time"
 )
 
-// The prompt's colors, as ${PS1@P} renders them. The prompt itself is
-// unit tests' (internal/plan); live: the feature machine's bashrc story
-// (bash -i, per distro) and the timed network switch (netswitch_test.go).
+// The prompt's colors, as ${PS1@P} renders them (the prompt itself: internal/plan's tests).
 const (
 	promptInternet = "\x01\x1b[01;38;5;114m\x02"
 	promptFiltered = "\x01\x1b[01;38;5;221m\x02"
 )
 
-// prompts runs script in an interactive bash of a login over ssh to
-// host (m's entry, or its .root) and returns the P: lines, raw.
+// prompts runs script in an interactive bash over ssh to host and returns the raw P: lines.
 func prompts(t *testing.T, m *machine, host, script string) []string {
 	t.Helper()
 	out, err := sshRaw(t, m, []string{host, "exec bash -li"}, script+"exit\n")

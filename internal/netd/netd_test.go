@@ -986,7 +986,7 @@ func TestInternet(t *testing.T) {
 		"10.0.2.15":       "in the VM's subnet",
 		"::1":             "not an IPv4 address",
 		"2606:4700::1111": "not an IPv4 address",
-		// Let through by netd's own list before.
+		// Reserved ranges: IETF protocol assignments, benchmarking.
 		"192.0.0.1":  "192.0.0.1 is a reserved address",
 		"198.18.0.1": "198.18.0.1 is a reserved address",
 		"198.19.9.9": "198.19.9.9 is a reserved address",

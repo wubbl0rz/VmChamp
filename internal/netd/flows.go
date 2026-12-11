@@ -19,14 +19,12 @@ import (
 
 const dialTimeout = 30 * time.Second
 
-// The guest's flows on the host, per VM: each holds a host socket and
-// buffers (UDP ~130 KiB, TCP see tcpBudget), so a guest that opened
-// them without end would take the host's memory. Past the TCP cap a new
-// connection is refused (and logged): an open one may be busy. Past the
-// UDP cap the flow idle the longest is closed for the new one: UDP has
-// no end, and a DNS checker (a new source port per query) would fill
-// the cap with flows that wait out udpIdle. Idle ones end. A Net takes
-// them as New finds them: tests set them before.
+// Per-VM caps on the guest's flows: each holds a host socket and buffers,
+// so without caps a guest could take the host's memory. Past the TCP cap
+// a new connection is refused (an open one may be busy); past the UDP cap
+// the flow idle the longest is closed, since UDP has no end and a DNS
+// checker (new source port per query) would fill it. New copies these:
+// tests change them before.
 var limits = flowLimits{
 	maxUDP:        1024,
 	maxTCP:        4096,
@@ -71,8 +69,7 @@ func (n *Net) target(dst netip.AddrPort, proto string) (netip.AddrPort, bool) {
 
 // route is where a guest flow to dst goes on the host in mode m, or why
 // m refuses it. ports: refuse a forward of a machine on the host (ssh,
-// vmchamp-forward)
-// (Config.Ports) behind the host alias.
+// vmchamp-forward; Config.Ports) behind the host alias.
 func (n *Net) route(m *mode, dst netip.AddrPort, proto string, ports bool) (netip.AddrPort, error) {
 	a := dst.Addr()
 	switch {
@@ -236,10 +233,10 @@ func (n *Net) forwardPort(port uint16) bool {
 	return n.cfg.Ports != nil && n.cfg.Ports.Has(port)
 }
 
-// dialTCP dials to, the host's side of the guest's dst (target). Once
-// more after the dial for the host's loopback: a forward whose netd
-// started meanwhile claimed its port before it listened, so it is
-// claimed by now if the dial reached it.
+// dialTCP dials to, the host's side of the guest's dst. For the host's
+// loopback it checks Config.Ports again after the dial: a forward that
+// started meanwhile claims its port before it listens, so if the dial
+// reached it, the claim is visible now.
 func (n *Net) dialTCP(ctx context.Context, dst, to netip.AddrPort) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()

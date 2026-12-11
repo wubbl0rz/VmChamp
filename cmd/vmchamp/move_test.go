@@ -15,7 +15,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// fakeMove is a moveEnv's machine and questions.
+// fakeMove fakes a moveEnv's machine and questions.
 type fakeMove struct {
 	m           *engine.Machine
 	err         error
@@ -45,9 +45,8 @@ func (f *fakeMove) env() moveEnv {
 	}
 }
 
-// moveSetup makes, in its own vmchamp dirs, the project app in
-// <tmp>/src/old/app with settings (no name= line: named after its
-// dir), rules, a home and a build log; it returns it and <tmp>/src.
+// moveSetup makes project app in <tmp>/src/old/app with settings (no
+// name=), rules, a home and a build log; it returns it and <tmp>/src.
 func moveSetup(t *testing.T) (*project.Project, string) {
 	t.Helper()
 	ui.SetColor(false)
@@ -57,7 +56,7 @@ func moveSetup(t *testing.T) (*project.Project, string) {
 	p := project.At(filepath.Join(src, "old/app"))
 	mkfiles(t, p.Dir, map[string]string{"main.go": "package main\n"})
 	conf, _ := p.SettingsFile()
-	mkfiles(t, filepath.Dir(conf), map[string]string{filepath.Base(conf): "# vmchamp setup for " + p.Dir + "; change it with: vmchamp setup\nbackend=container\n"})
+	mkfiles(t, filepath.Dir(conf), map[string]string{filepath.Base(conf): "# vmchamp setup for " + p.Dir + "; change it with: vmchamp setup\nbackend = \"container\"\n"})
 	rules, _ := p.RulesFile()
 	mkfiles(t, filepath.Dir(rules), map[string]string{filepath.Base(rules): "allow name/https x.example:443\n"})
 	home, _ := p.HomeDir()
@@ -67,7 +66,7 @@ func moveSetup(t *testing.T) (*project.Project, string) {
 	return p, src
 }
 
-// keyedThere says which of p's settings, rules, home and build log are there.
+// keyedThere says which of p's settings, rules, home and build log exist.
 func keyedThere(p *project.Project) []string {
 	var out []string
 	for _, f := range []struct {
@@ -83,9 +82,8 @@ func keyedThere(p *project.Project) []string {
 
 var allKeyed = []string{"settings", "rules", "home", "build log"}
 
-// move: the directory to a new path (another name too), its files
-// re-keyed, the machine's name kept, the stopped machine removed after
-// asking.
+// move re-keys the files, keeps the machine name and removes the stopped
+// machine after asking.
 func TestMoveProject(t *testing.T) {
 	p, src := moveSetup(t)
 	newDir := filepath.Join(src, "new/renamed")
@@ -108,27 +106,27 @@ func TestMoveProject(t *testing.T) {
 		t.Errorf("left at the old key: %v", got)
 	}
 	conf, _ := to.SettingsFile()
-	if b, _ := os.ReadFile(conf); string(b) != "# vmchamp setup for "+newDir+"; change it with: vmchamp setup\nname=app\nbackend=container\n" {
+	if b, _ := os.ReadFile(conf); string(b) != "# vmchamp setup for "+newDir+"; change it with: vmchamp setup\nname = \"app\"\nbackend = \"container\"\n" {
 		t.Errorf("settings:\n%s", b)
 	}
-	// What start then finds there: the same name.
+	// start finds the same name there.
 	if q, _ := withSavedName(project.At(newDir)); q.Name != "app" {
 		t.Errorf("start would name it %s", q.Name)
 	}
-	if f.removed != 1 || len(f.asked) != 1 || !strings.Contains(f.asked[0], "app's machine (exited) knows it at "+p.Dir+" and goes") {
+	if f.removed != 1 || len(f.asked) != 1 || !strings.Contains(f.asked[0], "Move app? Its machine goes") {
 		t.Errorf("removed %d, asked %q", f.removed, f.asked)
 	}
 	if !slices.Equal(f.cleaned, []string{p.Dir}) {
 		t.Errorf("cleaned %v", f.cleaned)
 	}
 	out := f.out.String()
-	if !strings.Contains(out, "moved app to "+newDir+" · directory, settings, rules, home, build log") || !strings.Contains(out, "hint: its machine is gone, vmchamp start") {
+	if !strings.Contains(out, "moved app to "+tildePath(newDir)+" · directory, settings, rules, home, build log") || !strings.Contains(out, "hint: its machine is gone: vmchamp start") {
 		t.Errorf("out %q", out)
 	}
 }
 
-// After a plain mv: the old dir gone, the new one there; only vmchamp's
-// files follow. Without a machine nothing is asked.
+// After a plain mv only vmchamp's files are re-keyed; without a machine
+// nothing is asked.
 func TestMoveRekeyOnly(t *testing.T) {
 	p, src := moveSetup(t)
 	newDir := filepath.Join(src, "app")
@@ -159,7 +157,7 @@ func TestMoveRefusals(t *testing.T) {
 		{"new dir there", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			os.MkdirAll(filepath.Join(src, "taken"), 0o755)
 			return filepath.Join(src, "taken")
-		}, false, "is there already: move puts"},
+		}, false, "exists: move needs a path that is not there yet"},
 		{"new dir a file", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			os.Rename(p.Dir, filepath.Join(src, "moved"))
 			mkfiles(t, src, map[string]string{"file": "x"})
@@ -171,21 +169,21 @@ func TestMoveRefusals(t *testing.T) {
 		}, false, "nothing to move"},
 		{"no parent", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			return filepath.Join(src, "no/parent/app")
-		}, false, "mkdir -p"},
+		}, false, "to put app in"},
 		{"inside", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			return filepath.Join(p.Dir, "sub")
-		}, false, "is inside"},
+		}, false, "into itself"},
 		{"same", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			return p.Dir
 		}, false, "old/app already"},
 		{"running", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			f.m = &engine.Machine{State: "running"}
 			return filepath.Join(src, "new")
-		}, true, "app is running: vmchamp stop app first"},
+		}, true, "app is running: vmchamp stop -m app first"},
 		{"stopped, no terminal", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			f.m = &engine.Machine{State: "exited"}
 			return filepath.Join(src, "new")
-		}, false, "no terminal to ask: vmchamp move --yes app"},
+		}, false, "no terminal to ask: vmchamp move --yes -m app"},
 		{"engine down", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			f.err = errors.New("no engine")
 			return filepath.Join(src, "new")
@@ -195,7 +193,7 @@ func TestMoveRefusals(t *testing.T) {
 			home, _ := q.HomeDir()
 			os.MkdirAll(home, 0o700)
 			return q.Dir
-		}, false, "has a project of its own already (its home): vmchamp rm"},
+		}, false, "has a project of its own already (its home): move app elsewhere, or remove that one: vmchamp rm"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, src := moveSetup(t)
@@ -211,7 +209,7 @@ func TestMoveRefusals(t *testing.T) {
 			}
 		})
 	}
-	// No: nothing moved, said so.
+	// Declined: nothing moved.
 	p, src := moveSetup(t)
 	f := &fakeMove{m: &engine.Machine{State: "exited"}, interactive: true}
 	if to, err := moveProject(context.Background(), f.env(), p, filepath.Join(src, "new"), false); to != nil || err != nil || f.out.String() != "nothing moved\n" {
@@ -220,14 +218,13 @@ func TestMoveRefusals(t *testing.T) {
 	if !exists(p.Dir) || !slices.Equal(keyedThere(p), allKeyed) {
 		t.Error("declined, but moved")
 	}
-	// A scratch machine has no directory.
 	if _, err := moveProject(context.Background(), f.env(), project.Scratch("tmp"), src, false); err == nil {
 		t.Error("moved a scratch machine")
 	}
 }
 
-// moveSource finds a project by the name its settings save, also when
-// its directory is gone (what start's hint names), or by its directory.
+// moveSource finds a project by saved name, even with its directory gone
+// (for move --relink), or by directory.
 func TestMoveSource(t *testing.T) {
 	p, src := moveSetup(t)
 	os.Rename(p.Dir, filepath.Join(src, "app"))
@@ -239,142 +236,5 @@ func TestMoveSource(t *testing.T) {
 	got, err = moveSource(context.Background(), p.Dir)
 	if err != nil || got.Dir != p.Dir || got.Name != "named" {
 		t.Errorf("by dir: %+v, %v", got, err)
-	}
-}
-
-// start's takeover: the one project whose directory is not there and
-// had this one's name; asked in a terminal only, else a hint.
-func TestTakeover(t *testing.T) {
-	p, src := moveSetup(t)
-	saveAs(t, &project.Project{Dir: p.Dir, Name: "app"})
-	// Not candidates: another name; a dir that is there.
-	saveAs(t, &project.Project{Dir: filepath.Join(src, "gone/other"), Name: "other"})
-	there := filepath.Join(src, "there/app")
-	os.MkdirAll(there, 0o755)
-	saveAs(t, &project.Project{Dir: there, Name: "there"})
-	defer func(f func(string) string) { mayOnlyLookGone = f }(mayOnlyLookGone)
-	mayOnlyLookGone = func(dir string) string { return "" }
-	newDir := filepath.Join(src, "app")
-	if err := os.Rename(p.Dir, newDir); err != nil {
-		t.Fatal(err)
-	}
-	if got := takeoverCandidates(newDir, goneProjects(newDir)); len(got) != 1 || got[0] != (goneProject{"app", p.Dir, ""}) {
-		t.Fatalf("candidates %v", got)
-	}
-	here := project.At(newDir)
-
-	// No terminal: a hint, nothing moved.
-	f := &fakeMove{}
-	got, err := takeover(context.Background(), f.env(), here)
-	if err != nil || got != here || !strings.Contains(f.out.String(), "hint: app was at "+p.Dir+", which is gone: vmchamp move app "+newDir+" takes it over here") {
-		t.Errorf("no terminal: %v %v %q", got, err, f.out.String())
-	}
-	// No: nothing moved, setup asks after.
-	f = &fakeMove{interactive: true}
-	if got, err = takeover(context.Background(), f.env(), here); err != nil || got != here || len(f.asked) != 1 || keyedThere(here) != nil {
-		t.Errorf("no: %v %v %v", got, err, f.asked)
-	}
-	// Yes: taken over, the project started is the one moved here.
-	f = &fakeMove{interactive: true, answer: true}
-	got, err = takeover(context.Background(), f.env(), here)
-	if err != nil || got.Dir != newDir || got.Name != "app" || !slices.Equal(keyedThere(got), allKeyed) {
-		t.Fatalf("yes: %+v %v, there %v", got, err, keyedThere(got))
-	}
-	if !strings.Contains(f.asked[0], newDir+" has no project yet, but app was at "+p.Dir+", which is gone. Take it over here") {
-		t.Errorf("asked %q", f.asked)
-	}
-	// It has settings now: no question again.
-	f = &fakeMove{interactive: true, answer: true}
-	if _, err := takeover(context.Background(), f.env(), got); err != nil || len(f.asked) > 0 {
-		t.Errorf("again: %v %v", err, f.asked)
-	}
-}
-
-// A project whose dir may only look gone (a drive not mounted, its
-// parent left empty): a candidate; the question says "not there", not
-// the doubt itself (a rare case).
-func TestTakeoverDoubt(t *testing.T) {
-	p, src := moveSetup(t)
-	saveAs(t, &project.Project{Dir: p.Dir, Name: "app"})
-	defer func(f func(string) string) { mayOnlyLookGone = f }(mayOnlyLookGone)
-	mayOnlyLookGone = func(string) string { return "nothing is mounted on /media/x" }
-	newDir := filepath.Join(src, "app")
-	os.Rename(p.Dir, newDir)
-	f := &fakeMove{interactive: true}
-	if _, err := takeover(context.Background(), f.env(), project.At(newDir)); err != nil || len(f.asked) != 1 ||
-		!strings.Contains(f.asked[0], ", which is not there. Take it over here") || strings.Contains(f.asked[0], "mounted") {
-		t.Errorf("asked %q, %v", f.asked, err)
-	}
-}
-
-// A plain mv that renamed the dir too (app → app3): no question, but
-// with exactly one gone project in the same parent and of a similar
-// name (renamedCandidates) a hint names vmchamp move.
-func TestTakeoverRenamedHint(t *testing.T) {
-	p, src := moveSetup(t)
-	saveAs(t, &project.Project{Dir: p.Dir, Name: "app"})
-	// Gone too, but neither in the same parent nor of a similar name:
-	// not counted.
-	saveAs(t, &project.Project{Dir: filepath.Join(src, "gone/other"), Name: "other"})
-	defer func(f func(string) string) { mayOnlyLookGone = f }(mayOnlyLookGone)
-	mayOnlyLookGone = func(string) string { return "" }
-	cur := p.Dir
-	mvTo := func(dir string) *project.Project {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(cur, dir); err != nil {
-			t.Fatal(err)
-		}
-		cur = dir
-		return project.At(dir)
-	}
-	noHint := func(what string, here *project.Project) {
-		t.Helper()
-		f := &fakeMove{interactive: true, answer: true}
-		if got, err := takeover(context.Background(), f.env(), here); err != nil || got != here || f.out.Len() > 0 || len(f.asked) > 0 {
-			t.Errorf("%s: %v %v, asked %v, out %q", what, got, err, f.asked, f.out.String())
-		}
-	}
-
-	// Same parent, similar name: the hint.
-	newDir := filepath.Join(src, "old/app3")
-	here := mvTo(newDir)
-	want := "hint: app was at " + p.Dir + ", which is gone: vmchamp move app " + newDir + " takes it over here\n"
-	for _, interactive := range []bool{false, true} {
-		f := &fakeMove{interactive: interactive, answer: true}
-		got, err := takeover(context.Background(), f.env(), here)
-		if err != nil || got != here || len(f.asked) > 0 || f.out.String() != want || keyedThere(here) != nil {
-			t.Errorf("interactive %v: %v %v, asked %v, out %q", interactive, got, err, f.asked, f.out.String())
-		}
-	}
-	// Another parent (an unrelated mkdir elsewhere): none.
-	noHint("other parent", mvTo(filepath.Join(src, "new/app3")))
-	// Same parent, an unrelated name: none.
-	noHint("unrelated name", mvTo(filepath.Join(src, "old/shop")))
-	// Two that pass (app and app2 for app3): none (which one?).
-	here = mvTo(newDir)
-	saveAs(t, &project.Project{Dir: filepath.Join(src, "old/app2"), Name: "app2"})
-	noHint("two similar", here)
-}
-
-// Two gone projects of this name: no question, a hint for each.
-func TestTakeoverSeveral(t *testing.T) {
-	_, src := moveSetup(t)
-	a, b := filepath.Join(src, "a/app"), filepath.Join(src, "b/app")
-	saveAs(t, &project.Project{Dir: a, Name: "app"})
-	saveAs(t, &project.Project{Dir: b, Name: "app-2"})
-	defer func(f func(string) string) { mayOnlyLookGone = f }(mayOnlyLookGone)
-	mayOnlyLookGone = func(string) string { return "" }
-	dir := filepath.Join(src, "app")
-	os.MkdirAll(dir, 0o755)
-	f := &fakeMove{interactive: true, answer: true}
-	here := project.At(dir)
-	if got, err := takeover(context.Background(), f.env(), here); err != nil || got != here || len(f.asked) > 0 {
-		t.Errorf("several: %v %v %v", got, err, f.asked)
-	}
-	if strings.Count(f.out.String(), "hint: app") != 2 {
-		t.Errorf("out %q", f.out.String())
 	}
 }

@@ -1,18 +1,22 @@
 // Package config is vmchamp's own settings, for every project: the file
-// project.ConfigFile (~/.config/vmchamp/config), key=value lines as the
-// projects' settings files have them, # starting a comment line. The
-// file is optional, each key too: what it leaves out is the default.
+// project.ConfigFile (~/.config/vmchamp/config.toml), TOML as the
+// projects' settings files are, # starting a comment. The file is
+// optional, each key too: what it leaves out is the default.
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
@@ -28,6 +32,9 @@ type Config struct {
 	// Theme is the colors of the network modes: ui.ThemeAuto (the
 	// terminal's), ui.ThemeDark or ui.ThemeLight (ui.SetTheme).
 	Theme string
+	// Mounts are the extra host dirs of every machine (package mounts),
+	// as the file has them: mounts.ParseList reads it.
+	Mounts string
 }
 
 // The values of virtiofsd_sandbox.
@@ -53,9 +60,11 @@ type Key struct {
 	Validate func(string) error
 	// Values are candidates for the shell completion, if any.
 	Values []string
-	// Consequence is what a change of the value means, in whole
-	// sentences: said after a change, and on the help page. "" for
-	// nothing.
+	// Kind is the TOML type of the value: a string (the zero Kind) or
+	// a list of strings (tomlkv.List; its text joined by commas).
+	Kind tomlkv.Kind
+	// Consequence is what a change of the value means: said after a
+	// change (a hint). "" for nothing.
 	Consequence string
 	get         func(*Config) string
 	set         func(*Config, string)
@@ -69,14 +78,13 @@ var Keys = []Key{
 		Default:     project.DefaultUser,
 		Validate:    ValidUser,
 		Values:      []string{project.DefaultUser},
-		Consequence: "Another user makes every machine outdated. The next start of each one " +
-			"replaces it. Its home on the host and /work stay. Until then a machine keeps its old user.",
-		get: func(c *Config) string { return c.User },
-		set: func(c *Config, v string) { c.User = v },
+		Consequence: "machines get the new user at their next start, which remakes them · homes and /work are kept",
+		get:         func(c *Config) string { return c.User },
+		set:         func(c *Config, v string) { c.User = v },
 	},
 	{
 		Name:        "virtiofsd_sandbox",
-		Description: "the sandbox of virtiofsd in vm machines: namespace, or the weaker confine",
+		Description: "how vm machines' shared /work is sandboxed: namespace, or the weaker confine",
 		Default:     VirtiofsdNamespace,
 		Validate: func(v string) error {
 			if v != VirtiofsdNamespace && v != VirtiofsdConfine {
@@ -85,11 +93,8 @@ var Keys = []Key{
 			return nil
 		},
 		Values: []string{VirtiofsdNamespace, VirtiofsdConfine},
-		Consequence: "Each vm machine's virtiofsd gets the new sandbox at the machine's next start. " +
-			"confine is for a host whose AppArmor refuses virtiofsd a user namespace. " +
-			"It runs virtiofsd without namespaces, under Landlock and seccomp. " +
-			"Landlock lets it reach only the files in the shared dir. " +
-			"namespace with the AppArmor profile is better: vmchamp self status shows how to install it.",
+		Consequence: "vm machines take it at their next start. confine is only for hosts whose AppArmor " +
+			"blocks the namespace sandbox; vmchamp self status shows how to fix that instead.",
 		get: func(c *Config) string { return c.VirtiofsdSandbox },
 		set: func(c *Config, v string) { c.VirtiofsdSandbox = v },
 	},
@@ -104,9 +109,22 @@ var Keys = []Key{
 			return nil
 		},
 		Values:      []string{ui.ThemeAuto, ui.ThemeDark, ui.ThemeLight},
-		Consequence: "vmchamp's output takes the new colors at once, a machine's prompt and login greeting at its next start.",
+		Consequence: "machines' prompt and greeting take it at their next start",
 		get:         func(c *Config) string { return c.Theme },
 		set:         func(c *Config, v string) { c.Theme = v },
+	},
+	{
+		Name:        "mounts",
+		Description: "host dirs every machine gets, read-only unless :rw (vmchamp mounts add --global)",
+		Default:     "",
+		Kind:        tomlkv.List,
+		Validate: func(v string) error {
+			_, err := mounts.ParseList(v)
+			return err
+		},
+		Consequence: "The next start applies them; a container machine is replaced then, keeping its home and /work.",
+		get:         func(c *Config) string { return c.Mounts },
+		set:         func(c *Config, v string) { c.Mounts = v },
 	},
 }
 
@@ -164,28 +182,33 @@ func ReadFile(path string) ([]byte, error) {
 	return b, err
 }
 
-// Parse reads key=value lines; # starts a comment line. An unknown key
-// is an error, as is a bad value: the file is the user's own, written by
-// hand. A key given twice takes the last line's value.
+// Parse reads the file: TOML, top-level keys of string values; #
+// starts a comment. An unknown key is an error, as is a bad value: the
+// file is the user's own, written by hand. Errors name the line.
 func Parse(b []byte) (*Config, error) {
+	m, err := tomlkv.Decode(b)
+	if err != nil {
+		return nil, err
+	}
 	c := Default()
-	for n, line := range lines(b) {
-		k, v, ok, err := parseLine(line)
-		if err != nil {
-			return nil, fmt.Errorf("line %d: %v", n+1, err)
-		}
-		if !ok {
-			continue
-		}
+	names := slices.Collect(maps.Keys(m))
+	slices.SortFunc(names, func(a, b2 string) int { return cmp.Compare(Origin(b, a), Origin(b, b2)) })
+	for _, k := range names {
 		key, err := Lookup(k)
 		if err == nil {
-			err = key.Validate(v)
-			key.set(c, v)
+			var v string
+			if v, err = tomlkv.Text(key.Kind, m[k]); err == nil {
+				err = key.Validate(v)
+				key.set(c, v)
+			}
 		} else {
 			err = fmt.Errorf("unknown key: the keys are %s", strings.Join(KeyNames(), ", "))
 		}
 		if err != nil {
-			return nil, fmt.Errorf("line %d: %s: %v", n+1, k, err)
+			if n := Origin(b, k); n > 0 {
+				return nil, fmt.Errorf("line %d: %s: %v", n, k, err)
+			}
+			return nil, fmt.Errorf("%s: %v", k, err)
 		}
 	}
 	return c, nil
@@ -200,7 +223,7 @@ var userRe = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 func ValidUser(name string) error {
 	switch {
 	case name == "":
-		return errors.New("empty: give a name, or leave the line out for " + project.DefaultUser)
+		return errors.New("empty: give a name (default " + project.DefaultUser + ")")
 	case !userRe.MatchString(name):
 		return fmt.Errorf("%q is not a Linux user name: at most 32 lower case letters, digits, _ and -, starting with a letter or _", name)
 	case slices.Contains(systemNames, name) || strings.HasPrefix(name, "systemd-"):

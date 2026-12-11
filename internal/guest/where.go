@@ -8,15 +8,11 @@ import (
 // ErrNotVM is CheckVM's error outside a vmchamp vm.
 var ErrNotVM = errors.New("not in a vmchamp vm")
 
-// CheckVM tells whether this system is a vmchamp vm, where the tools of
-// a vm run as root (vmchamp internal reclaimd, vmchamp internal guest hostname and
-// settime): elsewhere, on a host, they would change its clock, its
-// hostname or shrink its page cache. A vm is one whose InfoFile says
-// kernel=own (its own kernel) or, before the first start's Setup wrote InfoFile (its
-// units run at boot), whose kernel command line has vmchamp's network
-// mode (vmchamp.net) without a container engine's marker (a container
-// sees its host's command line). The error wraps ErrNotVM and names
-// what it found.
+// CheckVM guards the vm-only root tools (reclaimd, hostname, settime),
+// which on a host would change its clock, hostname or page cache. A vm's
+// InfoFile says kernel=own; before Setup wrote it, the kernel command
+// line has vmchamp.net and no container marker is present (a container
+// sees its host's command line). The error wraps ErrNotVM.
 func CheckVM() error {
 	if exists(InfoFile) {
 		switch k := readKV(path(InfoFile))[InfoKernel]; k {

@@ -6,30 +6,31 @@ Install software into machines with features, and write your own.
 
 ```text
 Usage: vmchamp features [--names]
-       vmchamp features COMMAND NAME [options]
+       vmchamp features COMMAND [options] ...
 
-List the built-in features and yours. Features install software into
-machines; vmchamp setup picks a project's.
+List the features, built-in and yours, the project's marked.
 
 Commands:
-  new   make your own feature from a template
-  edit  open your feature in the editor
-  rm    remove your feature
-  test  install it in throwaway layers on each Linux
+  add     add features to the project
+  rm      remove features from the project
+  new     make your own feature from a template
+  edit    open your feature in the editor
+  delete  delete your feature
+  test    install it in throwaway layers on each Linux
 
 Options:
   --names     print only the names, one per line
   -h, --help  show this help
 
 Examples:
-  vmchamp features
+  vmchamp features add docker
   vmchamp features new mytools
-  vmchamp features test docker
 ```
 
 ### How features work
 
-- A project's features are a setting: pick them with `vmchamp setup`.
+- A project's features are a setting: add and remove them with
+  `vmchamp features add` and `rm`, or pick them in `vmchamp setup`.
 - `start` installs them once per Linux, base and set of features into a cached
   layer. Every project with the same set starts from it. On vm the layer is a
   qcow2 overlay of the base disk; on container it is an image.
@@ -45,8 +46,8 @@ Examples:
 ### Your own features
 
 Your features are files in `~/.config/vmchamp/features/NAME.toml`. Make one
-with `vmchamp features new`, try it with `vmchamp features test`, then turn it
-on for a project with `vmchamp setup`. Built-in feature names are refused.
+with `vmchamp features new`, try it with `vmchamp features test`, then add it
+to a project with `vmchamp features add`. Built-in feature names are refused.
 
 ### File format
 
@@ -89,7 +90,9 @@ Quote a key with a dot: `"ubuntu-22.04" = [...]`.
 | `filter` | table | what the feature brings to network mode filtered |
 | `requires` | table | where the feature fits and what it needs |
 
-The script gets `VMCHAMP_FEATURE`, `VMCHAMP_USER`, `ID` and `VERSION_ID`.
+The script gets `VMCHAMP_FEATURE`, `VMCHAMP_USER`, `VMCHAMP_FAMILY` (`debian`,
+`ubuntu`, `fedora`, `rhel` or `arch`), `VMCHAMP_PKG` (`apt`, `dnf` or `pacman`),
+`VMCHAMP_KIND` (`vm` or `container`), `ID` and `VERSION_ID`.
 `HOME` is a temporary directory.
 
 #### `repos`
@@ -203,13 +206,93 @@ hint = "take podman"
 
 ### Built-in features
 
-- `docker`: vm only (dockerd needs CAP_SYS_ADMIN). Its networks use
-  `10.123.0.0/16`. If that clashes, change `bip` and `default-address-pools` in
-  `/etc/docker/daemon.json`.
+- `desktop`: a desktop to look at, on vm and container: Xvnc (TigerVNC) with
+  IceWM, an xterm and vmchamp's wallpaper. `vmchamp start --desktop` opens it
+  in a VNC viewer on the host ([start](start.md#the-desktop)). In the machine,
+  `vmchamp-desktop start|stop|status` runs it as your user on display `:20`
+  (`DISPLAY=:20` puts a program on it); it runs until stopped or the machine
+  stops. Xvnc listens only on a Unix socket (0600) in your runtime dir, never on
+  TCP, and asks no password: only you reach it, over ssh. Nothing goes into the
+  home. Not on alma10 (no X server, no IceWM).
+- `docker`: vm only (dockerd needs CAP_SYS_ADMIN). Its networks in the
+  machine use the first of `10.123.0.0/16` … `10.127.0.0/16` free of the host's
+  networks, chosen when the machine boots and kept while free (Docker restarts
+  for a move; networks made before keep their addresses until made again). A
+  `bip` and `default-address-pools` of your own in `/etc/docker/daemon.json`
+  stay as they are.
+- `nix`: Nix and devbox for the machine's user, on vm and container.
+  Single-user: no root daemon, root never runs Nix. The store lives in the
+  machine's home (`~/.nix`, mounted on `/nix`), so packages, `nix profile` and
+  `devbox global` survive a new machine; `vmchamp rm` deletes it with the home.
+  Nix is pinned and checked (version and sha256); packages come from
+  `cache.nixos.org`, signatures required. devbox is nixpkgs' build (no
+  telemetry), of a pinned nixpkgs release (sha256 checked). Pin a version with `devbox global add jq@1.7.1` or `nix profile
+  add github:NixOS/nixpkgs/<commit>#jq`. Do not run `nix` with sudo: the
+  store belongs to you. In a container machine builds from source run without
+  Nix's sandbox (the container cannot make one). Network mode filtered: `@nix`.
 - `podman`: rootless, on vm and container. Docker API clients find it at
-  `$XDG_RUNTIME_DIR/podman/podman.sock`. Not together with docker on alma8.
+  `$XDG_RUNTIME_DIR/podman/podman.sock`. Not on alma8 in a container machine,
+  and not together with docker on alma8.
+  Its networks get a pool of the same range, apart from Docker's
+  (`/etc/containers/containers.conf.d/60-vmchamp-net.conf`); a
+  `default_subnet` of your own wins.
 - `vmchamp`: the host's vmchamp, read-only, for machines inside the machine.
   vm only; needs docker, podman or nested. Inner machines have no bridge.
+
+## vmchamp features add
+
+```text
+Usage: vmchamp features add [-m NAME|DIR] FEATURE...
+
+Add features to the project. The next start applies them: a new
+machine, the files in /work and the home stay.
+
+Options:
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
+
+Examples:
+  vmchamp features add docker
+  vmchamp features add -m myapp podman mise
+```
+
+Add features to the project's settings, as setup's form would: each must be
+a feature there is, and the set must fit the machine (backend, Linux, sudo,
+the engine). A feature that does not fit is refused with the reason, and
+nothing changes; one the project has already is only said. Add what a feature
+needs in the same command: `vmchamp features add vmchamp podman`.
+
+`-m` names another project: a machine name or a directory, as in other
+commands.
+
+Nothing changes in a running machine. The next `vmchamp start` says the
+machine has updates and asks to rebuild it: `/work` and the home stay, what
+was installed by hand and Docker's data go. A new feature's network suggestions
+are listed if the project has a rules file already.
+
+## vmchamp features rm
+
+```text
+Usage: vmchamp features rm [-m NAME|DIR] FEATURE...
+
+Remove features from the project. The next start applies it: a new
+machine, the files in /work and the home stay.
+
+Options:
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
+
+Examples:
+  vmchamp features rm docker
+  vmchamp features rm -m myapp podman mise
+```
+
+Remove features from the project's settings. A feature another one needs is
+refused while that one stays: remove both. One the project does not have is
+only said. As add, the next `vmchamp start` applies it in a new machine.
+
+Also removes a feature of yours that is not there any more (deleted since),
+which keeps the project from starting.
 
 ## vmchamp features new
 
@@ -259,31 +342,36 @@ When the editor closes, vmchamp checks the file. Errors: a line that does not
 parse, an unknown key, a value not allowed, a network group name used
 elsewhere. Warnings: a family without an entry, no summary, nothing to install,
 a group that hides one of vmchamp's. On an error it offers the editor again.
-Projects with a broken feature fail to start until it parses.
+Projects with a broken feature fail to start until it parses. An emptied
+file gets the template of `features new` back: the editor opens again with
+it, a comment at the top and a line in the terminal say so, and closing it
+without a change saves the template.
 
 A change of meaning makes every machine with the feature outdated. A changed
 network group applies to running machines at once; edit names the projects
 whose rules use it.
 
-## vmchamp features rm
+## vmchamp features delete
 
 ```text
-Usage: vmchamp features rm NAME
+Usage: vmchamp features delete NAME
 
-Remove your feature, after asking. Projects that still use it fail
-to start until vmchamp setup drops it.
+Delete your own feature, after asking. Projects that still have it
+fail to start until vmchamp features rm takes it out.
 
 Options:
+  -y, --yes   do not ask
   -h, --help  show this help
 
 Examples:
-  vmchamp features rm mytools
+  vmchamp features delete mytools
 ```
 
-Remove your feature after asking. It names the projects and scratch machines
-that still use it: they fail to start until setup takes it out. Without a
-terminal it refuses; delete the file yourself then. Running machines lose the
-feature's network groups at once.
+Delete your feature after asking. It names the projects and scratch machines
+that still have it: they fail to start until `vmchamp features rm` takes it
+out. Without a terminal it refuses; delete the file yourself then. Running
+machines lose the feature's network groups at once. A built-in feature cannot
+be deleted; `features rm` takes it out of a project.
 
 ## vmchamp features test
 

@@ -269,8 +269,7 @@ func TestBuilderFiles(t *testing.T) {
 	}
 }
 
-// TestMkdisk runs vmchamp-mkdisk with a stub mkfs.ext4 that records its
-// arguments and the tree it gets.
+// TestMkdisk runs vmchamp-mkdisk with a stub mkfs.ext4 that records its args and tree.
 func TestMkdisk(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("tar"); err != nil {
@@ -440,8 +439,7 @@ func TestBootstrapRC(t *testing.T) {
 	for in, want := range map[string]int{
 		"[init 31.32s] VMCHAMP-BOOTSTRAP-RC=0\r\n[ 33.3] reboot: Power down\n": 0,
 		"VMCHAMP-BOOTSTRAP-RC=1\nVMCHAMP-BOOTSTRAP-RC=100":                     100,
-		// The poweroff's kernel messages in the middle of the line
-		// (host test 2026-12-05, B2).
+		// The poweroff's kernel messages in the middle of the line.
 		"[bootstrap 154s] done\r\n[init 155.01s] VMCHAMP-BOOTST[  155.031234] reboot: Power down\r\nRAP-RC=0\r\n":                                            0,
 		"[init 9.10s] VMCHAMP-BOOTSTRAP-RC=1[    9.120001] ACPI: PM: Preparing to enter system sleep state S5\r\n[    9.130002] reboot: Power down\r\n7\r\n": 17,
 	} {
@@ -575,9 +573,8 @@ func TestPruneBuilderRevs(t *testing.T) {
 	}
 }
 
-// A rev another vmchamp uses (useBuilderRev: it waits for the builder,
-// say) stays, its .tmp too; once it lets go, the next prune takes it,
-// with its lock. A free rev's lock goes with its image.
+// A rev another vmchamp uses (useBuilderRev) stays, its .tmp too; once let go, the next
+// prune takes it with its lock. A free rev's lock goes with its image.
 func TestPruneBuilderRevsInUse(t *testing.T) {
 	dir := t.TempDir()
 	for _, p := range []string{"aaaaaaaaaaaa/root.raw", "bbbbbbbbbbbb/root.raw", "bbbbbbbbbbbb.tmp/x", "cccccccccccc/root.raw"} {

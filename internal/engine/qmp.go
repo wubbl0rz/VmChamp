@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // qmpClient is a QMP connection to one qemu. Not safe for concurrent use.
@@ -101,7 +104,17 @@ func (q *qmpClient) Execute(ctx context.Context, cmd string, args, out any) erro
 	return q.call(cmd, args, out)
 }
 
-func (q *qmpClient) call(cmd string, args, out any) error {
+// ExecuteFD is Execute with f sent along (SCM_RIGHTS), as add-fd takes
+// it.
+func (q *qmpClient) ExecuteFD(ctx context.Context, cmd string, args, out any, f *os.File) error {
+	stop := q.watch(ctx)
+	defer stop()
+	return q.callFD(cmd, args, out, f)
+}
+
+func (q *qmpClient) call(cmd string, args, out any) error { return q.callFD(cmd, args, out, nil) }
+
+func (q *qmpClient) callFD(cmd string, args, out any, f *os.File) error {
 	q.id++
 	id := q.id
 	req := map[string]any{"execute": cmd, "id": id}
@@ -112,7 +125,20 @@ func (q *qmpClient) call(cmd string, args, out any) error {
 	if err != nil {
 		return err
 	}
-	if _, err := q.conn.Write(append(b, '\n')); err != nil {
+	b = append(b, '\n')
+	if f != nil {
+		uc, ok := q.conn.(*net.UnixConn)
+		if !ok {
+			return errors.New("qmp: an fd needs a unix socket")
+		}
+		n, oobn, err := uc.WriteMsgUnix(b, unix.UnixRights(int(f.Fd())), nil)
+		if err == nil && (n != len(b) || oobn == 0) {
+			err = errors.New("qmp: short write")
+		}
+		if err != nil {
+			return err
+		}
+	} else if _, err := q.conn.Write(b); err != nil {
 		return err
 	}
 	for {

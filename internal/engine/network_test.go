@@ -33,9 +33,9 @@ func TestLiveNetwork(t *testing.T) {
 		{vm(NetClosed, "running"), NetInternet, false, "no network card in network closed"},
 		{ctr(NetInternet), NetFiltered, true, ""},
 		{ctr(NetFiltered), NetAll, true, ""},
-		{ctr(NetAll), NetClosed, false, "network closed has no netd"},
-		{ctr(NetClosed), NetAll, false, "no netd in network closed"},
-		{down, NetInternet, false, "netd does not run"},
+		{ctr(NetAll), NetClosed, false, "a container goes to network closed only by a restart"},
+		{ctr(NetClosed), NetAll, false, "a container leaves network closed only by a restart"},
+		{down, NetInternet, false, "network helper does not run"},
 	} {
 		ok, why := LiveNetwork(tc.m, tc.to)
 		if ok != tc.want || (tc.why == "") != (why == "") || !strings.Contains(why, tc.why) {

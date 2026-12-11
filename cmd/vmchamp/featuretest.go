@@ -1,9 +1,8 @@
 package main
 
-// vmchamp features test: a feature installed, as a layer would be
-// (plan.LayerScript), on the base of each Linux asked for, per backend,
-// side by side; the layers made only for this, under a prekey of their
-// own (no project's cache), removed after.
+// vmchamp features test: install a feature as a layer (plan.LayerScript)
+// on each requested Linux and backend in parallel. The layers use their
+// own prekey, so no project's cache is touched, and are removed after.
 
 import (
 	"bytes"
@@ -27,24 +26,20 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// testParallel is how many installs run at once: each a build container
-// or a VM of its own, and a base build first where there is none.
+// testParallel bounds concurrent installs: each needs its own build
+// container or VM, maybe a base build too.
 const testParallel = 3
 
-// allDistros are the Linuxes setup offers.
 func allDistros() []*plan.Distro { return slices.Concat(plan.Distros, plan.MoreDistros) }
 
-// distroFamily is the guest.Families name of the distro named n.
 func distroFamily(n string) string { return guest.FamilyOf(n) }
 
-// defaultTestDistros are test's Linuxes without --distro: the default
-// of each family (the newest AlmaLinux for rhel).
+// defaultTestDistros are the default of each family (rhel: the newest AlmaLinux).
 func defaultTestDistros() []string {
 	return []string{plan.Debian.Name, plan.Ubuntu.Name, plan.Fedora.Name, plan.Alma10.Name, plan.Arch.Name}
 }
 
-// testDistros are the Linuxes of --distro v: names, a family's name
-// (its default), all.
+// testDistros parses --distro: names, a family (its default), or all.
 func testDistros(v string) ([]*plan.Distro, error) {
 	if v == "" {
 		v = strings.Join(defaultTestDistros(), ",")
@@ -73,8 +68,7 @@ func testDistros(v string) ([]*plan.Distro, error) {
 	return ds, nil
 }
 
-// testBackends are the backends of test's options: container (docker)
-// by default.
+// testBackends are the backends to test; container (docker) by default.
 func testBackends(o featuresOpts, h settings.Host) ([]string, error) {
 	var bs []string
 	if *o.all || *o.container || !*o.vm {
@@ -101,10 +95,8 @@ func testBackends(o featuresOpts, h settings.Host) ([]string, error) {
 	return bs, nil
 }
 
-// backendText is how test names a backend.
 func backendText(b string) string { return engine.CapsOf(b).Noun }
 
-// testJob is one install of test: a Linux on a backend, and how it went.
 type testJob struct {
 	d       *plan.Distro
 	backend string
@@ -113,8 +105,7 @@ type testJob struct {
 	took    time.Duration
 }
 
-// lineWriter writes whole writes to w one at a time: the jobs' phase
-// lines.
+// lineWriter serializes writes so the jobs' phase lines don't interleave.
 type lineWriter struct {
 	mu sync.Mutex
 	w  io.Writer
@@ -126,8 +117,8 @@ func (l *lineWriter) Write(b []byte) (int, error) {
 	return l.w.Write(b)
 }
 
-// testFeature is features test name: name installed on the Linuxes and
-// backends of o, testParallel at a time, a table of how each went.
+// testFeature installs name on the Linuxes and backends of o and prints a
+// table of the results.
 func testFeature(ctx context.Context, name string, o featuresOpts) error {
 	b, err := guest.Builtin()
 	if err != nil {
@@ -185,8 +176,8 @@ func testFeature(ctx context.Context, name string, o featuresOpts) error {
 			run++
 		}
 	}
-	fmt.Printf("Installing %s in %d throwaway %s (%s), %d at a time. Each takes as long as its packages;\n"+
-		"a Linux whose base is not built yet takes minutes more (the base stays, for your projects).\n",
+	fmt.Printf("Installing %s in %d throwaway %s (%s), %d at a time;\n"+
+		"a Linux without a built base takes minutes more (the base stays for your projects).\n",
 		name, run, plural(run, "layer"), strings.Join(backendsText(backends), " and "), min(run, testParallel))
 	started := time.Now()
 	out := &lineWriter{w: os.Stdout}
@@ -239,8 +230,7 @@ func backendsText(bs []string) []string {
 	return t
 }
 
-// testLogDir is where test keeps the output of each install of name:
-// <cache>/vmchamp/features-test/<name>, the last run's.
+// testLogDir is <cache>/vmchamp/features-test/<name>, the last run's logs.
 func testLogDir(name string) (string, error) {
 	cache, err := project.CacheDir()
 	if err != nil {
@@ -253,8 +243,8 @@ func testLogDir(name string) (string, error) {
 	return dir, os.MkdirAll(dir, 0o755)
 }
 
-// printTestTable prints how the jobs went, a failure's last lines
-// under it; it returns how many failed.
+// printTestTable prints the results with each failure's last lines and
+// returns how many failed.
 func printTestTable(w io.Writer, jobs []*testJob) (failed int) {
 	dw := len("linux")
 	for _, j := range jobs {
@@ -285,15 +275,14 @@ func printTestTable(w io.Writer, jobs []*testJob) (failed int) {
 	return failed
 }
 
-// lastLines is the last n lines of s.
 func lastLines(s string, n int) string {
 	ls := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	return strings.Join(ls[max(len(ls)-n, 0):], "\n") + "\n"
 }
 
-// runTestJob installs fs on j's Linux and backend: the base (built if
-// there is none, as start would), a layer of fs on it under a prekey of
-// this run (nonce), removed again. The output goes to logs/<linux>-<backend>.log.
+// runTestJob builds a layer of fs on j's base (building the base if
+// missing) under this run's prekey (nonce), then removes it. Output goes
+// to logs/<linux>-<backend>.log.
 func runTestJob(ctx context.Context, j *testJob, fs plan.FeatureSet, nonce string, h settings.Host, logs string, out io.Writer) error {
 	s := settings.Defaults(h)
 	s.Distro, s.Backend, s.Network = j.d.Name, j.backend, engine.DefaultNetwork(j.backend)
@@ -306,8 +295,7 @@ func runTestJob(ctx context.Context, j *testJob, fs plan.FeatureSet, nonce strin
 	defer log.Close()
 	var tail bytes.Buffer
 	lw := io.MultiWriter(log, &tail)
-	// A project of its own, which no machine has: its base is the
-	// user's of that Linux (plan.BaseUser), its build log goes along.
+	// A machine-less project; its base is the user's of that Linux (plan.BaseUser).
 	p := project.Scratch("ftest-" + label)
 	if bl, err := p.BuildLogFile(); err == nil {
 		defer func() {
@@ -355,9 +343,9 @@ func runTestJob(ctx context.Context, j *testJob, fs plan.FeatureSet, nonce strin
 		return fmt.Errorf("the base: %w", err)
 	}
 	prekey := plan.Hash("features test " + nonce + "\n" + plan.LayerPrekey(src.base.ID, fs))
-	script := plan.LayerScript(p.User, fs)
-	// The output's last lines (not the build's own, "--> "), and the
-	// error's first: the whole is in the log.
+	script := plan.LayerScript(p.User, layerKind(&s), fs)
+	// The output's last lines (without the build's "--> ") and the error's
+	// first line; the log has everything.
 	failed := func(err error) error {
 		var ls []string
 		for l := range strings.Lines(tail.String()) {
@@ -370,7 +358,7 @@ func runTestJob(ctx context.Context, j *testJob, fs plan.FeatureSet, nonce strin
 	}
 	task.Phase("installing %s", fs[0].Name)
 	if engine.CapsOf(j.backend).Artifact == engine.ArtifactDisk {
-		// The engine only made the base: let go of it (a builder VM).
+		// The engine was only needed for the base: release it (a builder VM).
 		closeEngine()
 		closeEngine = func() {}
 		l, err := engine.BuildVMLayer(ctx, engine.VMLayerOptions{
@@ -391,7 +379,7 @@ func runTestJob(ctx context.Context, j *testJob, fs plan.FeatureSet, nonce strin
 	}
 	ref, err := engine.BuildLayerImage(ctx, c.cli, engine.LayerImageOptions{
 		Base: src.image, BaseID: src.base.ID, Prekey: prekey, Script: script,
-		// Its step and a failure's lines: the table has them.
+		// The table shows the step and a failure's lines.
 		Context: os.TempDir(), Log: lw, LogPath: tildeHome(logPath, homeDir()), Out: io.Discard,
 	})
 	if err != nil {

@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// LC-2: a machine on rootless Podman gets half of each of the host's
-// per-user limits (/proc/sys/user/max_*), so that the host user keeps
-// the other half (editors' inotify instances, watches).
+// LC-2: a rootless Podman machine gets half of each host per-user limit
+// (/proc/sys/user/max_*), so the host user keeps the other half (e.g. inotify watches).
 func TestUserLimitsOf(t *testing.T) {
 	dir := t.TempDir()
 	for name, v := range map[string]string{

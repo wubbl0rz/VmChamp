@@ -1,27 +1,9 @@
-# vmchamp network
+# Network modes
 
-Show or change what the machine may reach: its network mode.
+What a machine may reach: its network mode, the setting `network`. Change it
+with [`vmchamp setup`](setup.md); `vmchamp status` shows it.
 
-## Usage
-
-```text
-Usage: vmchamp network [NAME | DIR]
-       vmchamp network [--for DURATION] MODE [NAME | DIR]
-
-Show or change the machine's network mode: all, internet, filtered
-or closed. It never asks, so scripts can use it.
-
-Options:
-  --for DURATION  switch for DURATION only (1m to 24h), then back
-  -h, --help      show this help
-
-Examples:
-  vmchamp network
-  vmchamp network filtered
-  vmchamp network --for 10m internet
-```
-
-### Modes
+## Modes
 
 | mode | reaches |
 |---|---|
@@ -32,11 +14,11 @@ Examples:
 
 ### Switch the mode
 
-Change the mode with `vmchamp network MODE`. It asks nothing, so scripts can use
-it. `vmchamp setup` asks the same setting.
+`vmchamp setup` asks it (the form's row `network`); `vmchamp setup
+network=MODE` sets it without asking, so scripts can use it.
 
 ```sh
-vmchamp network filtered
+vmchamp setup network=filtered
 ```
 
 - Between `all`, `internet` and `filtered` a running machine switches at once,
@@ -45,21 +27,30 @@ vmchamp network filtered
 - Into or out of `closed` a running machine cannot switch. The setting is
   saved; stop and start the machine to apply it.
 - A stopped machine gets any new mode at its next start, without a new machine.
-- The filter view (`vmchamp filter`, key `m`) switches the mode too.
 
-### Switch for a while
+### Until the machine stops
 
-`vmchamp network MODE --for DURATION` switches a running machine for 1m to 24h,
-e.g. `10m` or `1h30m`. The saved setting stays; when the time is up the machine
-goes back by itself (the helper on the host keeps the time). Never into or out
-of `closed`. A stop, a new start, another switch, or `vmchamp network` with the
-machine's own mode ends it early.
+`internet (until stop)` and `all (until stop)` in the form, or
+`vmchamp setup network=internet-until-stop` (`all-until-stop`), switch a
+running machine for now only. The saved setting stays: at the next
+`vmchamp stop`, or anything else that ends the machine, it goes back, and the
+next start has the setting's mode. Never into or out of `closed`.
+A reboot inside a vm keeps it, a reboot inside a container ends it; it
+never outlasts `vmchamp stop`.
+`vmchamp setup network=MODE` with the setting's mode ends it early, and so
+does saving a mode that applies only at the next start (`closed`).
+The form offers only what changes something: no `internet (until stop)`
+while the setting is `internet` (the default), no `all (until stop)` while it
+is `all`, and neither while it is `closed`. The line questions offer both
+while the machine runs and the setting is not `closed`; the saved mode's own
+`-until-stop` there changes nothing.
 
-`vmchamp network` and `vmchamp status` show the end and the time left. In the
-machine the prompt shows it, e.g. `(internet until 14:32)`. Only the host can
-switch the mode.
+`vmchamp status` shows it, e.g. `network internet (until stop, then filtered)`;
+`vmchamp unattended status` has `network_until_stop`. In the machine the prompt
+shows `(internet until stop)`, and `vmchamp-info` the mode after. Only the
+host can switch the mode.
 
-### How it works
+## How it works
 
 In `all`, `internet` and `filtered` the machine is on vmchamp's own network. A
 helper on the host, `vmchamp netd`, lets through what the mode allows and logs
@@ -111,7 +102,7 @@ embeds.
 Each mode has a color in vmchamp's output, the machine's prompt and
 `vmchamp-info`, with a set for dark and one for light terminals. vmchamp asks
 the terminal for its background; no answer means dark.
-`vmchamp self config theme dark` (or `light`) fixes it. The machine uses the
+`vmchamp self config theme=dark` (or `light`) fixes it. The machine uses the
 set of the last `vmchamp start`.
 
 ### The clock

@@ -66,8 +66,7 @@ const dropRows = 6
 // the rows of its box (pane p; the groups and their entries when they
 // show), as View lays them out.
 func (m Model) page(p Pane) int {
-	below := 1 + 1 + max(2, lipgloss.Height(m.helpLine(m.w))) + 1
-	H := max(6, m.h-1-below)
+	_, H := boxesHeight(m.helpLine(m.w), m.h)
 	rows := H - 2
 	if !m.gview.on && m.layout() == "stacked" {
 		rh := max(3, H*3/5)
@@ -77,6 +76,15 @@ func (m Model) page(p Pane) int {
 		}
 	}
 	return max(1, rows)
+}
+
+// boxesHeight is how many lines go below the boxes (search, hint, the
+// keys help, the status) and the boxes' height, borders included, in a
+// terminal h lines high. The keys take two lines at least: the boxes
+// keep their size while a row is edited.
+func boxesHeight(help string, h int) (below, H int) {
+	below = 1 + 1 + max(2, lipgloss.Height(help)) + 1
+	return below, max(5, h-1-below)
 }
 
 // paged is cursor c moved a page (k: pgup or pgdown) in n rows.

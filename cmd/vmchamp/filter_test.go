@@ -14,33 +14,31 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// The first argument names the machine unless it starts a rule or is a
-// rule's number.
-func TestFilterTarget(t *testing.T) {
+// A first argument that is neither a rule nor a rule number may be the
+// machine given the old way, without -m.
+func TestFilterOldMachine(t *testing.T) {
 	cases := []struct {
 		sub  string
 		args []string
-		tgt  string
-		rest []string
+		want string
 	}{
-		{"", nil, "", nil},
-		{"", []string{"app"}, "app", []string{}},
-		{"add", []string{"allow", "tcp", "github.com:22"}, "", []string{"allow", "tcp", "github.com:22"}},
-		{"add", []string{"Deny", "x.com"}, "", []string{"Deny", "x.com"}},
-		{"add", []string{"app", "allow", "x.com"}, "app", []string{"allow", "x.com"}},
+		{"", nil, ""},
+		{"", []string{"app"}, "app"},
+		{"add", []string{"allow", "tcp", "github.com:22"}, ""},
+		{"add", []string{"Deny", "x.com"}, ""},
+		{"add", []string{"app", "allow", "x.com"}, "app"},
 		// Quoted, as the features' suggestions print it.
-		{"add", []string{"allow name/https @mise:@https  # mise"}, "", []string{"allow name/https @mise:@https  # mise"}},
-		{"add", []string{"app", "allow name/https x.com:@https"}, "app", []string{"allow name/https x.com:@https"}},
-		{"rm", []string{"3"}, "", []string{"3"}},
-		{"rm", []string{"app", "3"}, "app", []string{"3"}},
-		{"rm", []string{"allow", "x.com"}, "", []string{"allow", "x.com"}},
-		{"rm", []string{"app", "allow", "x.com"}, "app", []string{"allow", "x.com"}},
-		{"rm", []string{"app"}, "", []string{"app"}},
+		{"add", []string{"allow name/https @mise:@https  # mise"}, ""},
+		{"add", []string{"app", "allow name/https x.com:@https"}, "app"},
+		{"rm", []string{"3"}, ""},
+		{"rm", []string{"app", "3"}, "app"},
+		{"rm", []string{"allow", "x.com"}, ""},
+		{"rm", []string{"app", "allow", "x.com"}, "app"},
+		{"rm", []string{"app"}, ""},
 	}
 	for _, c := range cases {
-		tgt, rest := filterTarget(c.sub, c.args)
-		if tgt != c.tgt || !slices.Equal(rest, c.rest) {
-			t.Errorf("filterTarget(%q, %q) = %q, %q; want %q, %q", c.sub, c.args, tgt, rest, c.tgt, c.rest)
+		if got := filterOldMachine(c.sub, c.args); got != c.want {
+			t.Errorf("filterOldMachine(%q, %q) = %q, want %q", c.sub, c.args, got, c.want)
 		}
 	}
 }
@@ -49,9 +47,9 @@ func TestFilterTarget(t *testing.T) {
 func TestFilterFlagsInterspersed(t *testing.T) {
 	fl, o := filterFlags()
 	top, at := o.top, o.at
-	pos := parseInterspersed(fl, []string{"app", "--top", "allow", "--at", "2", "x.com"})
-	if !slices.Equal(pos, []string{"app", "allow", "x.com"}) || !*top || *at != 2 {
-		t.Errorf("pos %q top %v at %d", pos, *top, *at)
+	pos := parseInterspersed(fl, []string{"--top", "allow", "-m", "app", "--at", "2", "x.com"})
+	if !slices.Equal(pos, []string{"allow", "x.com"}) || !*top || *at != 2 || *o.machine != "app" {
+		t.Errorf("pos %q top %v at %d machine %q", pos, *top, *at, *o.machine)
 	}
 	fl, o = filterFlags()
 	top = o.top
@@ -60,7 +58,6 @@ func TestFilterFlagsInterspersed(t *testing.T) {
 	}
 }
 
-// testSources are the groups rules of a test may use: vmchamp's.
 var testSources = []egress.GroupSource{egress.Shipped(nil, "")}
 
 const rulesFile = `# head
@@ -102,9 +99,8 @@ func TestRemoveRules(t *testing.T) {
 	}
 }
 
-// NETD-9: an allow of a wildcard name says, in one line, that the
-// machine can send data to the domain's name servers; other rules do
-// not. Timed ones (--for) too.
+// An allow of a wildcard name warns in one line that the machine can send
+// data to the domain's name servers.
 func TestRulesAddWildcardHint(t *testing.T) {
 	p := isolatedProject(t)
 	const hint = "*.example.org lets the machine send data to example.org's name servers through DNS lookups"
@@ -125,18 +121,10 @@ func TestRulesAddWildcardHint(t *testing.T) {
 			t.Errorf("%s: hint %d times:\n%s", c.rule, got, out.String())
 		}
 	}
-	var out strings.Builder
-	if err := timedAdd(p, &out, "allow name/http *.example.org:@http", 10*time.Minute, false); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), hint) {
-		t.Errorf("timed:\n%s", out.String())
-	}
 }
 
-// add writes the file (the template first), keeps comments, refuses a
-// bad rule and one there already, warns of a rule that never matches;
-// rm takes a number or the text; list numbers the rules.
+// add keeps comments, refuses bad and duplicate rules, warns of a rule that
+// never matches; rm takes a number or the text.
 func TestRulesAddRmList(t *testing.T) {
 	p := isolatedProject(t)
 	path, _ := p.RulesFile()
@@ -158,7 +146,7 @@ func TestRulesAddRmList(t *testing.T) {
 	if err := rulesAdd(p, &out, "allow bad host!", "", 0, false); err == nil || !strings.Contains(err.Error(), "allow bad host!: ") {
 		t.Errorf("bad rule: %v", err)
 	}
-	if err := rulesAdd(p, &out, "allow name/https github.com:@https", "", 0, false); err == nil || !strings.Contains(err.Error(), "there already: rule 1") {
+	if err := rulesAdd(p, &out, "allow name/https github.com:@https", "", 0, false); err == nil || !strings.Contains(err.Error(), "github.com:@https is already rule 1") {
 		t.Errorf("twice: %v", err)
 	}
 
@@ -178,7 +166,7 @@ func TestRulesAddRmList(t *testing.T) {
 	if err := rulesAdd(p, &out, "allow ip/udp 8.8.8.8/32:@dns", "", 1, false); err != nil {
 		t.Fatal(err)
 	}
-	if o := out.String(); !strings.Contains(o, "added rule 1: allow ip/udp 8.8.8.8/32:@dns") || !strings.Contains(o, "outside resolver") {
+	if o := out.String(); !strings.Contains(o, "added rule 1: allow ip/udp 8.8.8.8/32:@dns") || !strings.Contains(o, "reach an outside DNS server") {
 		t.Errorf("at 1:\n%s", o)
 	}
 	// Now: 8.8.8.8, github.com, any, ads.example.com.
@@ -193,8 +181,7 @@ func TestRulesAddRmList(t *testing.T) {
 		"  2  allow name/https github.com:@https      HTTPS to github.com (name checked)  # code\n",
 		"  3  allow ip/tcp @internet:@allports        tcp to the internet (@internet) on any port\n",
 		"  4  deny name/https ads.example.com:@https  no HTTPS to ads.example.com (name checked)\n",
-		// The problems after a blank line.
-		"  groups used: @internet (vmchamp)\n\nwarning: rule 4 (deny name/https ads.example.com:@https) never matches", "outside resolver",
+		"  groups used: @internet (vmchamp)\n\nwarning: rule 4 (deny name/https ads.example.com:@https) never matches", "reach an outside DNS server",
 	} {
 		if !strings.Contains(o, s) {
 			t.Errorf("list lacks %q:\n%s", s, o)
@@ -215,7 +202,7 @@ func TestRulesAddRmList(t *testing.T) {
 	if err := rulesRm(p, &out, "allow  IP/UDP 8.8.8.8/32:@dns"); err != nil || !strings.Contains(out.String(), "removed rule 1: allow ip/udp 8.8.8.8/32:@dns") {
 		t.Errorf("rm by text: %v\n%s", err, out.String())
 	}
-	if err := rulesRm(p, &out, "3"); err == nil || !strings.Contains(err.Error(), "no rule 3: there are 2") {
+	if err := rulesRm(p, &out, "3"); err == nil || !strings.Contains(err.Error(), "no rule 3, there are 2: vmchamp filter · lists them") {
 		t.Errorf("rm 3: %v", err)
 	}
 	b, _ = os.ReadFile(path)
@@ -235,6 +222,9 @@ func TestRulesListEmptySymlink(t *testing.T) {
 	if err := rulesList(context.Background(), p, &out, false); err != nil || !strings.Contains(out.String(), "\n\nhint: no rules yet") {
 		t.Errorf("%v\n%s", err, out.String())
 	}
+	if err := rulesRm(p, &out, "1"); err == nil || err.Error() != "no rule 1: there are no rules" {
+		t.Errorf("rm 1 of none: %v", err)
+	}
 	path, _ := p.RulesFile()
 	real := filepath.Join(t.TempDir(), "real.rules")
 	os.WriteFile(real, []byte("allow name/https a.com:443\n"), 0o600)
@@ -253,8 +243,7 @@ func TestRulesListEmptySymlink(t *testing.T) {
 	}
 }
 
-// A rule taking several shared hosts: one hint line; --verbose adds a
-// line per host (add and list), not for a rule taking one.
+// Several shared hosts: one hint line; --verbose adds one per host.
 func TestRulesSharedVerbose(t *testing.T) {
 	p := isolatedProject(t)
 	var out strings.Builder
@@ -281,8 +270,7 @@ func TestRulesSharedVerbose(t *testing.T) {
 	}
 }
 
-// The rules file's and the global groups file's errors: each a warning
-// with the command that fixes it on the next line.
+// Rules and global groups errors each name their fix on the next line.
 func TestWarnRuleErrorsFix(t *testing.T) {
 	defer func(f func(context.Context, *project.Project) map[string]time.Time) { netdFiles = f }(netdFiles)
 	netdFiles = func(context.Context, *project.Project) map[string]time.Time { return nil }
@@ -297,8 +285,8 @@ func TestWarnRuleErrorsFix(t *testing.T) {
 		t.Errorf("a group block in the rules file:\n%s", out.String())
 	}
 	for _, want := range []string{
-		"\nwarning: the rules file has errors: no machine runs in filtered: one started now denies everything until it reads (netd keeps no last good version over a restart)\n  vmchamp filter\n",
-		"\nwarning: the global groups file has errors: no machine of this project runs in filtered: one started now counts its groups as broken until it reads (netd keeps no last good version over a restart)\n  vmchamp filter groups\n",
+		"\nwarning: the rules file has errors: no machine runs in filtered: one started now denies everything until the file is fixed (no last good version is kept over a restart)\n  vmchamp filter\n",
+		"\nwarning: the global groups file has errors: no machine of this project runs in filtered: one started now counts its groups as broken until the file is fixed (no last good version is kept over a restart)\n  vmchamp filter groups\n",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("lacks %q:\n%s", want, out.String())
@@ -306,8 +294,7 @@ func TestWarnRuleErrorsFix(t *testing.T) {
 	}
 }
 
-// A rule taking shared hosts its line does not name: the command that
-// lists them as the fix, without --verbose; with it, a line per host.
+// Unnamed shared hosts: the fix lists them; --verbose prints one per host.
 func TestSharedHostHintFix(t *testing.T) {
 	long := strings.Repeat("anyone's files ", 8)
 	s := egress.SharedHost{Rule: egress.Rule{Num: 2, Text: "allow name/https @x:@https"}, Hosts: []egress.SharedTake{

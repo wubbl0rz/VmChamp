@@ -12,28 +12,16 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// The guest binary: a vm machine gets this vmchamp's own static binary,
-// as a container gets it in its boot volume (containerboot.go), for the
-// guest tools that run from it (vmchamp internal reclaimd, vmchamp internal guest …): they
-// update with vmchamp, without a new base. It is a read-only virtiofs
-// share (plan.GuestBinTag, virtiofsd --readonly) of a dir that holds only
-// the binary: a copy, by its SHA-256, in guestBinRoot. The guest mounts
-// it read-only at plan.GuestBinDir (vm-mounts); virtiofsd refuses every
-// write whatever the guest mounts, and the host's other files are not
-// in the share.
-//
-// A copy, not the binary's own dir (it has others) nor a hard link (a
-// binary replaced in place, cp over it, would change under a running
-// machine). One dir per binary, never changed once complete; a boot
-// prunes those no machine's runtime dir names (guestBinRef) any more,
-// under guestBinLock, as a boot records its own there before the lock
-// goes.
+// A vm machine gets this vmchamp's static binary for its guest tools, so they
+// update without a new base. It is shared read-only by virtiofsd --readonly
+// (plan.GuestBinTag) from a dir holding only a copy of it, keyed by SHA-256:
+// the guest can't write it and sees no other host files. A copy, not a hard
+// link: a binary overwritten in place would change under a running machine.
+// Boots prune dirs no runtime dir names (guestBinRef), under the lock.
 
-// guestBinRef is the file in a machine's runtime dir that names the
-// guest binary dir it boots with.
+// guestBinRef is the runtime-dir file naming the guest binary dir in use.
 const guestBinRef = "guestbin"
 
-// guestBinRoot is <cache>/vmchamp/vm/guestbin.
 func guestBinRoot() (string, error) {
 	cache, err := CacheRoot()
 	if err != nil {
@@ -42,8 +30,7 @@ func guestBinRoot() (string, error) {
 	return filepath.Join(cache, "vm", "guestbin"), nil
 }
 
-// guestBinExe is the binary the guest gets: this static vmchamp
-// (initBinary's check); a var for tests.
+// guestBinExe is the binary the guest gets, checked static; a var for tests.
 var guestBinExe = func() (string, error) {
 	p, err := helperExe()
 	if err != nil {
@@ -55,9 +42,8 @@ var guestBinExe = func() (string, error) {
 	return p, nil
 }
 
-// ensureGuestBin makes sure the guest binary dir of this vmchamp is
-// there, complete, records it in the runtime dir run (guestBinRef) and
-// prunes the dirs no machine names. It returns the dir.
+// ensureGuestBin fills this vmchamp's guest binary dir, records it in run and
+// prunes unused dirs.
 func ensureGuestBin(ctx context.Context, run string) (string, error) {
 	exe, err := guestBinExe()
 	if err != nil {
@@ -86,9 +72,8 @@ func ensureGuestBin(ctx context.Context, run string) (string, error) {
 	return dir, nil
 }
 
-// fillGuestBin copies exe into its dir in root, <sha256[:16]>, unless it
-// is there; the binary read-only (0555). The dir is 0755, writable:
-// one that is not is one rm -rf of the cache cannot remove.
+// fillGuestBin copies exe (0555) into root/<sha256[:16]> unless there. The
+// dir stays writable so rm -rf of the cache can remove it.
 func fillGuestBin(root, exe string) (string, error) {
 	b, err := os.ReadFile(exe)
 	if err != nil {
@@ -105,8 +90,7 @@ func fillGuestBin(root, exe string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	// The guest sees the host's modes and owner (this user's uid): every
-	// user there may run it.
+	// The guest sees host modes and owner: let every guest user run it.
 	if err := os.Chmod(tmp, 0o755); err != nil {
 		return "", err
 	}
@@ -120,8 +104,7 @@ func fillGuestBin(root, exe string) (string, error) {
 	return dir, nil
 }
 
-// guestBinsInUse are the guest binary dirs the machines' runtime dirs
-// name (guestBinRef): those running or about to.
+// guestBinsInUse are the guest binary dirs named by runtime dirs.
 func guestBinsInUse() map[string]bool {
 	in := map[string]bool{}
 	base, _ := vmRuntimePath("")
@@ -138,8 +121,7 @@ func guestBinsInUse() map[string]bool {
 	return in
 }
 
-// pruneGuestBins removes the dirs in root that are not in use, the
-// left-overs of a fill (new-*) too.
+// pruneGuestBins removes unused dirs in root, leftover new-* too.
 func pruneGuestBins(root string, inUse map[string]bool) {
 	entries, err := os.ReadDir(root)
 	if err != nil {

@@ -14,9 +14,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// A rules file full of comments: a comment line, comments after rules,
-// in a group block (an error: groups go in the global groups file), and
-// one on a line with an error.
+// A rules file full of comments, including one in a group block (an error)
+// and one on an erroring line.
 const commentedRules = `# SECRET-HEAD the project's rules
 allow name/https example.com:@https  # SECRET-1 for the docs
 # SECRET-2 between
@@ -42,7 +41,7 @@ func netProject(t *testing.T, rules string) *project.Project {
 	return p
 }
 
-// No answer to the machine holds a word of a comment of the rules file.
+// No answer to the machine contains any word of a rules file comment.
 func TestNetAnswerNoComments(t *testing.T) {
 	p := netProject(t, commentedRules)
 	for _, req := range []bridge.Request{
@@ -92,7 +91,7 @@ func TestNetRulesView(t *testing.T) {
 		t.Errorf("groups %+v", v.Groups)
 	}
 	w := strings.Join(v.Warnings, "\n")
-	if !strings.Contains(w, "line 4: groups go in the global groups file") || !strings.Contains(w, "line 7: ") || !strings.Contains(w, "netd keeps the last good version (from 15:04)") {
+	if !strings.Contains(w, "line 4: groups go in the global groups file") || !strings.Contains(w, "line 7: ") || !strings.Contains(w, "the machine keeps the last good version (from 15:04)") {
 		t.Errorf("warnings:\n%s", w)
 	}
 }
@@ -129,7 +128,6 @@ func TestNetTestView(t *testing.T) {
 	if v.Allowed || v.Answers[0].Rule == nil || v.Answers[0].Above != 1 {
 		t.Errorf("deny: %+v", v.Answers)
 	}
-	// udp
 	v, err = netTestView(ctx, p, "10.0.0.1:53", true)
 	if err != nil || v.Allowed || v.Answers[0].Ask == "" {
 		t.Errorf("udp: %v %+v", err, v)
@@ -173,8 +171,7 @@ func TestNetBlockedView(t *testing.T) {
 	}
 }
 
-// B8: the views' warnings and broken rules reach the machine without
-// the host's paths.
+// The views' warnings and broken rules reach the machine without host paths.
 func TestNetViewForMachine(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "/" {

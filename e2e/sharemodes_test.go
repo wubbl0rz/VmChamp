@@ -10,15 +10,10 @@ import (
 	"testing"
 )
 
-// shareModes (virtiofsd's musl chmod, upstream 81d26c5): mode changes
-// in every form (probe chmods: chmod, fchmodat, fchmod on an fd and on
-// an O_PATH one, through /proc/self/fd, setuid bits, a write and a
-// truncate of a setuid file; on a file, a dir, a fifo, a unix socket, a
-// symlink) under /work and the home, as the user and as root, and
-// setfacl where the machine has it, leave every virtiofsd of the vm m
-// running (its seccomp filter kills it at a call it does not allow, and
-// the share is gone), and both shares work after: a file written in the
-// machine is read on the host.
+// shareModes (virtiofsd's musl chmod, upstream 81d26c5): every form of mode
+// change (probe chmods, setfacl) on every file type under /work and home,
+// as user and root, leaves each virtiofsd running (its seccomp filter
+// kills it at a disallowed call, and the share is gone) and both shares working.
 func shareModes(t *testing.T, m *machine) {
 	installProbe(t, m)
 	pids, _ := filepath.Glob(filepath.Join(m.runtimeDir(), "virtiofsd-*.pid"))

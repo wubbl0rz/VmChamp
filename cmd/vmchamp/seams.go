@@ -8,31 +8,28 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// What a command calls of a running netd, of the release and of this
-// executable, through variables that are the real functions: the tests
-// put fakes in their place (with engine.SwapBackend for the backend) to
-// drive the commands and check what they say. Nothing else sets them.
+// Test seams: real functions behind variables so tests can swap in fakes
+// (with engine.SwapBackend for the backend). Nothing else sets them.
 var (
-	// netdSwitch is engine.SwitchNetwork (start's and network's switch
-	// in place).
+	// netdSwitch switches a running machine's network in place.
 	netdSwitch = engine.SwitchNetwork
-	// netdState is engine.NetworkState (a timed switch, as netd has it).
+	// netdState reads the mode in force from netd.
 	netdState = engine.NetworkState
-	// netdRestart is engine.RestartContainerNetd (a container's netd
-	// gone: start and the bridge start it again).
+	// netdUntilStop switches a running machine's netd alone, until it stops.
+	netdUntilStop = engine.SwitchNetworkUntilStop
+	// netdRestart restarts a container's netd that is gone.
 	netdRestart = engine.RestartContainerNetd
 
-	// rebuildConnect and rebuildBuild are connectFor and buildBase of
-	// self rebuild.
+	// self rebuild
 	rebuildConnect = connectFor
 	rebuildBuild   = buildBase
 
-	// Self upgrade's release key, asset, this vmchamp's version and
-	// executable.
+	// self upgrade
 	upgradeKey     = upgrade.Key
 	upgradeAsset   = upgrade.AssetName
 	upgradeOwn     = version.String
 	upgradeDev     = version.Dev
 	upgradeNewer   = version.Upgrade
 	upgradeExePath = os.Executable
+	upgradeOwner   = upgrade.PackageOwner
 )

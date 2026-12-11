@@ -11,10 +11,8 @@ import (
 	"time"
 )
 
-// guestInBootQMP serves QMP on dir's qmp.sock, any number of
-// connections, as qemu does with a guest in its boot: the power button
-// is taken but the guest never powers off; quit ends qemu (quit). It
-// returns the commands it got.
+// guestInBootQMP serves QMP on dir's qmp.sock as qemu with a booting guest: the power
+// button is taken but never powers off; quit ends it. It returns the commands it got.
 func guestInBootQMP(t *testing.T, dir string, quit func()) func() []string {
 	t.Helper()
 	l, err := net.Listen("unix", filepath.Join(dir, qmpSockFile))
@@ -62,9 +60,8 @@ func guestInBootQMP(t *testing.T, dir string, quit func()) func() []string {
 	}
 }
 
-// After Ctrl+C (ctx ended) a boot that failed stops its qemu at once:
-// no power button the guest in its boot does not answer, which kept
-// vmchamp start hanging for 10 s in "creating the machine".
+// After Ctrl+C a failed boot stops qemu at once: a booting guest ignores the power
+// button, so waiting for it would hang start for 10 s.
 func TestVMStopFailedBootCancelled(t *testing.T) {
 	dir := t.TempDir()
 	q := fakeHelper(t, dir, qemuBin, qemuPidFile)

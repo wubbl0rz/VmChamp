@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // repo makes a git repo with one commit, in a HOME of its own (no
@@ -118,6 +119,8 @@ func TestCheckConfig(t *testing.T) {
 		{"include.path", "/elsewhere"},
 		{"core.worktree", "/"},
 		{"url.ext::sh.insteadOf", "vm:"},
+		{"remote.p-vm:/work.url", "evil.example:/x"},
+		{"remote.p-vm:/work.vcs", "x"},
 	} {
 		git(t, dir, "config", kv[0], kv[1])
 		err := CheckConfig(ctx, dir)
@@ -125,5 +128,90 @@ func TestCheckConfig(t *testing.T) {
 			t.Errorf("%s: %v", kv[0], err)
 		}
 		git(t, dir, "config", "--unset", kv[0])
+	}
+}
+
+// allowFile lets the test's git use local paths as remotes (Safe
+// allows ssh only): protocol.file.allow, which Safe does not set, as
+// config of the command's scope from the environment.
+func allowFile(t *testing.T) {
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
+	t.Setenv("GIT_CONFIG_VALUE_0", "always")
+}
+
+// A submodule's config is the machine's too, and CheckConfig does not
+// read it: status must not run its clean filter (git status recurses
+// into submodules, and submodule.NAME.ignore=none in the repo's config
+// beats a -c diff.ignoreSubmodules).
+func TestStatusRunsNoSubmoduleFilter(t *testing.T) {
+	dir, marker := repo(t)
+	allowFile(t)
+	sub := t.TempDir()
+	git(t, sub, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(sub, "f.txt"), []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, sub, "add", "f.txt")
+	git(t, sub, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "f")
+	git(t, dir, "submodule", "add", "-q", sub, "sub")
+	git(t, dir, "config", "submodule.sub.ignore", "none")
+	filter := filepath.Join(t.TempDir(), "clean")
+	if err := os.WriteFile(filter, []byte("#!/bin/sh\necho \"$0\" >> "+marker+"\ncat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, filepath.Join(dir, "sub"), "config", "filter.ev.clean", filter)
+	if err := os.WriteFile(filepath.Join(dir, "sub", ".gitattributes"), []byte("*.txt filter=ev\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := CheckConfig(ctx, dir); err != nil {
+		t.Fatalf("CheckConfig: %v", err)
+	}
+	f := filepath.Join(dir, "sub", "f.txt")
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(f, old, old)
+	if out, err := Command(ctx, dir, "status", "--porcelain").CombinedOutput(); err != nil {
+		t.Fatalf("status: %v %s", err, out)
+	}
+	if b, err := os.ReadFile(marker); err == nil {
+		t.Fatalf("the submodule's filter ran: %s", b)
+	}
+	// A plain git status runs it.
+	old = old.Add(-time.Hour)
+	os.Chtimes(f, old, old)
+	git(t, dir, "status", "--porcelain")
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("a plain git ran no filter either: the test proves nothing")
+	}
+}
+
+// push.gpgSign and gpg.program in the repo's config: the machine's
+// repo may ask for a push certificate (receive.certNonceSeed), which a
+// push must not sign with the planted program.
+func TestPushRunsNoGPG(t *testing.T) {
+	dir, marker := repo(t)
+	allowFile(t)
+	machine := t.TempDir()
+	git(t, machine, "init", "-q", "--bare")
+	git(t, machine, "config", "receive.certNonceSeed", "s")
+	gpg := filepath.Join(t.TempDir(), "gpg")
+	script(t, gpg, marker)
+	git(t, dir, "config", "push.gpgSign", "if-asked")
+	git(t, dir, "config", "gpg.program", gpg)
+	git(t, dir, "config", "user.signingKey", "k")
+	ctx := context.Background()
+	if err := CheckConfig(ctx, dir); err != nil {
+		t.Fatalf("CheckConfig: %v", err)
+	}
+	if out, err := Command(ctx, dir, "push", "-q", machine, "HEAD:refs/heads/a").CombinedOutput(); err != nil {
+		t.Fatalf("push: %v %s", err, out)
+	}
+	if b, err := os.ReadFile(marker); err == nil {
+		t.Fatalf("gpg.program ran: %s", b)
+	}
+	exec.Command("git", "-C", dir, "push", "-q", machine, "HEAD:refs/heads/b").Run()
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("a plain git push ran no gpg.program either: the test proves nothing")
 	}
 }

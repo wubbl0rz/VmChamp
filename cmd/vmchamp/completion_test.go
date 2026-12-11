@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"slices"
@@ -11,9 +13,15 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
 
-// TestMain runs main instead of the tests when runMain asks for it, with
-// the arguments after the test binary's own.
+// TestMain runs main instead of the tests when runMain asks for it.
+// errSudoInTest is what sudo gives in tests: none runs.
+var errSudoInTest = errors.New("tests run no sudo")
+
 func TestMain(m *testing.M) {
+	// No test writes a system file (sudo may need no password here).
+	writeSystemFile = func(context.Context, string, string) error { return errors.New("tests write no system file") }
+	readSystemFile = func(string) ([]byte, error) { return nil, fs.ErrNotExist }
+	runSudoWrite = func(context.Context, string, string) error { return errSudoInTest }
 	if path := os.Getenv("VMCHAMP_TEST_BRIDGE_HOLD"); path != "" {
 		holdBridgeLock(path, os.Getenv("VMCHAMP_TEST_BRIDGE_READY") == "1")
 	}
@@ -28,8 +36,7 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
-	// Never the user's real dir of vmchamp (engine.userBase: the
-	// containers' runtime dirs, the ports registry).
+	// Never touch the user's real runtime dir (engine.userBase).
 	if os.Getenv(engine.TestUserRunEnv) == "" {
 		dir, err := os.MkdirTemp("", "vmchamp-user-run-")
 		if err != nil {
@@ -46,8 +53,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// runMain runs vmchamp with args and returns its stdout, stderr and exit
-// code.
 func runMain(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], args...)
@@ -115,91 +120,102 @@ func TestCompCommands(t *testing.T) {
 	if c := findComp(t, cmds, "filter"); c.dynamic != "internal complete filter" || len(c.args) > 0 {
 		t.Errorf("filter dynamic %q, args %q; want internal complete filter, no args", c.dynamic, c.args)
 	}
+	// The machine goes with -m, completed by vmchamp; scratch's only
+	// names scratch machines, rm takes several. Dynamic commands
+	// complete -m themselves (machineComplete).
 	for _, c := range cmds {
-		target := slices.Contains([]string{"start", "status", "logs", "setup", "network", "pull", "rm"}, c.name)
-		names := map[bool]string{true: machineNames}[target]
-		switch c.name {
-		case "scratch":
-			names = scratchNames
-		case "stop": // only machine names, no dirs
-			names = machineNames
+		if c.dynamic != "" {
+			continue
 		}
-		if c.target != target || c.names != names {
-			t.Errorf("%s: target %v, names %q; want %v, %q", c.name, c.target, c.names, target, names)
+		var got compFlag
+		for _, f := range c.flags {
+			if f.name == "machine" {
+				got = f
+			}
 		}
-		if multi := c.name == "rm"; c.multi != multi { // rm takes several
-			t.Errorf("%s: multi %v, want %v", c.name, c.multi, multi)
+		want := compFlag{}
+		name := c.name
+		if a, ok := aliases[name]; ok {
+			name = a
+		}
+		if machineCommands[name] {
+			want = compFlag{machine: machineNames, multi: c.name == "rm" || c.name == "logs"}
+			if c.name == "scratch" {
+				want.machine = scratchNames
+			}
+		}
+		if got.machine != want.machine || got.multi != want.multi {
+			t.Errorf("%s: --machine completes by %q (multi %v), want %q (%v)", c.name, got.machine, got.multi, want.machine, want.multi)
 		}
 	}
 
 	if got := findComp(t, cmds, "completion").args; !slices.Equal(got, []string{"bash", "fish", "zsh"}) {
 		t.Errorf("completion args %q, want bash fish zsh", got)
 	}
-	// help takes the commands, then their subcommands (helpComplete).
 	if got := findComp(t, cmds, "help").dynamic; got != "internal complete help" {
 		t.Errorf("help completes by %q", got)
 	}
 }
 
-// internal complete machines (and scratch) given the words after a
-// command: the names among them but the last (the one completed) are
-// left out, the others stay in their order with their descriptions; a
-// name another starts with (s-1, s-10) is left out only itself.
-func TestNotGiven(t *testing.T) {
-	cs := []cand{{"app", "vm"}, {"s-1", "container"}, {"s-10", "vm"}}
+// The words of a dynamic completion: -m and its value are the machine,
+// not positionals; names given with -m are not offered again, only whole
+// ones (s-1 does not hide s-10).
+func TestMachineWords(t *testing.T) {
 	for _, c := range []struct {
-		words []string
-		want  []cand
+		words, rest, given []string
 	}{
-		{[]string{""}, cs},
-		{[]string{"app"}, cs}, // the one completed
-		{[]string{"app", ""}, cs[1:]},
-		{[]string{"s-1", "s"}, []cand{cs[0], cs[2]}},
-		{[]string{"s-10", "s"}, cs[:2]},
-		{[]string{"--yes", "s-1", "app", ""}, cs[2:]},
-		{[]string{"app", "s-1", "s-10", ""}, nil},
-		{[]string{"s-", "ap", ""}, cs}, // only whole names
+		{[]string{""}, []string{""}, nil},
+		{[]string{"add", "-m", "app", "tok", ""}, []string{"add", "tok", ""}, []string{"app"}},
+		{[]string{"--machine", "s-1", "-m", "s"}, []string{"s"}, []string{"s-1"}},
+		{[]string{"--machine=a", "x", "--yes", ""}, []string{"x", "--yes", ""}, []string{"a"}},
+		{[]string{"-m"}, []string{"-m"}, nil},
 	} {
-		if got := notGiven(slices.Clone(cs), c.words); !slices.Equal(got, c.want) {
-			t.Errorf("notGiven %q = %q, want %q", c.words, got, c.want)
+		rest, given := machineWords(c.words)
+		if !slices.Equal(rest, c.rest) || !slices.Equal(given, c.given) {
+			t.Errorf("machineWords %q = %q, %q; want %q, %q", c.words, rest, given, c.rest, c.given)
 		}
+	}
+	for _, c := range []struct{ in, want string }{
+		{"--machine=ap", "ap"}, {"-m=./x", "./x"}, {"app", "app"}, {"--machinex", "--machinex"},
+	} {
+		if got := machineValueWord(c.in); got != c.want {
+			t.Errorf("machineValueWord %q = %q, want %q", c.in, got, c.want)
+		}
+	}
+	for _, w := range []string{"./a", "~/src", "a/b", ".x"} {
+		if !looksLikePath(w) {
+			t.Errorf("%q looks like no path", w)
+		}
+	}
+	if looksLikePath("app") {
+		t.Errorf("app looks like a path")
 	}
 }
 
-// The scripts give the words after a multi command (rm) to the names
-// command (the last the one completed), so vmchamp can leave out those
-// given; a command with one name runs it without them. bash runs the
-// scripts in TestBashCompletion, zsh and fish in TestCompletionDescribed
-// where they are installed; this checks their text everywhere.
-func TestCompletionMultiWords(t *testing.T) {
+// The scripts complete -m's value by vmchamp, given the typed words.
+// Checks the script text; the shells run them in TestBashCompletion,
+// TestPathCompletionReal and TestCompletionDescribed where installed.
+func TestCompletionMachineValue(t *testing.T) {
 	cmds := []compCommand{
-		{name: "rm", summary: "remove", target: true, names: machineNames, multi: true},
-		{name: "up", summary: "start", target: true, names: machineNames},
+		{name: "rm", summary: "remove", flags: []compFlag{{name: "machine", machine: machineNames, multi: true}}},
+		{name: "scratch", summary: "start", flags: []compFlag{{name: "machine", machine: scratchNames}}},
 	}
-	for _, c := range []struct {
-		sh, words string
-		n         int // rm's names: fish runs them twice (names, then dirs if none fits)
-	}{
-		{"bash", `"${COMP_WORDS[@]:2:COMP_CWORD-1}"`, 1},
-		{"zsh", `"${(@)words[2,CURRENT]}"`, 1},
-		{"fish", `(commandline -opc)[3..-1] (commandline -ct)`, 2},
-	} {
+	for _, sh := range []string{"bash", "zsh", "fish"} {
 		var b strings.Builder
-		if err := compShells[c.sh](&b, cmds); err != nil {
+		if err := compShells[sh](&b, cmds); err != nil {
 			t.Fatal(err)
 		}
 		out := b.String()
-		if n := strings.Count(out, machineNames+" "+c.words+" 2>/dev/null"); n != c.n {
-			t.Errorf("%s: names with the words %d times, want %d (rm only):\n%s", c.sh, n, c.n, out)
-		}
-		if !strings.Contains(out, machineNames+" 2>/dev/null") {
-			t.Errorf("%s: up's names not without the words:\n%s", c.sh, out)
+		for _, n := range []string{machineNames, scratchNames} {
+			if !strings.Contains(out, n) {
+				t.Errorf("%s: -m not completed by %s:\n%s", sh, n, out)
+			}
 		}
 	}
 }
 
-// vmchamp help <TAB> offers the commands, then after a command its
-// subcommands, after filter groups theirs; no topics, nothing hidden.
+// help <TAB> offers commands, then subcommands at each level; nothing
+// hidden.
 func TestCompletionHelpWords(t *testing.T) {
 	words := func(args ...string) []string {
 		out, stderr, code := runMain(t, append([]string{"internal", "complete", "help"}, args...)...)
@@ -248,10 +264,12 @@ func TestCompletionErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"completion"}, "error: which shell? One of bash, fish, zsh"},
-		{[]string{"completion", "tcsh"}, `error: unknown shell "tcsh", one of bash, fish, zsh`},
+		{[]string{"completion"}, "error: name a shell: bash, fish or zsh"},
+		{[]string{"completion", "tcsh"}, `error: unknown shell "tcsh": bash, fish or zsh`},
 		{[]string{"completion", "bash", "zsh"}, `error: unexpected arguments ["zsh"]`},
 		{[]string{"completion", "--x", "bash"}, "error: unknown option --x"},
+		{[]string{"completion", "--path", "vmchamp", "bash"}, `error: --path "vmchamp" is not absolute`},
+		{[]string{"completion", "--install", "--path", "/usr/bin/vmchamp", "bash"}, "error: --path only when printing a script"},
 	} {
 		stdout, stderr, code := runMain(t, tc.args...)
 		if code != 2 || !strings.Contains(stderr, tc.want) || stdout != "" {
@@ -269,8 +287,7 @@ func TestCompletionHelp(t *testing.T) {
 		if code != 0 || stderr != "" {
 			t.Errorf("%q: exit %d, stderr %q", args, code, stderr)
 		}
-		// --install first, with and without a shell; vmchamp help
-		// completion is the same page.
+		// vmchamp help completion is the same page.
 		wants := []string{
 			"vmchamp completion --install [SHELL]\n",
 			"vmchamp completion --uninstall [SHELL]\n",
@@ -294,6 +311,32 @@ func TestCompletionScripts(t *testing.T) {
 		_, stderr, code := runMain(t, "completion", shell)
 		if code != 0 || stderr != "" {
 			t.Errorf("completion %s: exit %d, stderr %q", shell, code, stderr)
+		}
+	}
+}
+
+// TestCompletionPath: completion --path makes the scripts run that vmchamp
+// (a package's /usr/bin/vmchamp), not the one that printed them.
+func TestCompletionPath(t *testing.T) {
+	const path = "/opt/pkg/vmchamp"
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		with, stderr, code := runMain(t, "completion", "--path", path, shell)
+		if code != 0 || stderr != "" {
+			t.Fatalf("completion --path %s: exit %d, stderr %q", shell, code, stderr)
+		}
+		if !strings.Contains(with, path) {
+			t.Errorf("completion --path %s: the script does not run %s:\n%s", shell, path, with)
+		}
+		if strings.Contains(with, exe) {
+			t.Errorf("completion --path %s: the script still names %s", shell, exe)
+		}
+		without, _, _ := runMain(t, "completion", shell)
+		if strings.Contains(without, path) {
+			t.Errorf("completion %s names %s without --path", shell, path)
 		}
 	}
 }

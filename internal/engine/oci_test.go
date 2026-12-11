@@ -160,9 +160,8 @@ type blobSwap struct {
 	blob   []byte
 }
 
-// pushTestImage pushes testImage to a registry that serves swap's blob
-// as set when it is asked, and returns the image's reference and its top
-// layer's digest.
+// pushTestImage pushes testImage to a registry serving swap's blob, and returns the
+// image's reference and its top layer's digest.
 func pushTestImage(t *testing.T, swap *blobSwap) (ref string, top v1.Hash) {
 	t.Helper()
 	reg := registry.New(registry.Logger(log.New(io.Discard, "", 0)))

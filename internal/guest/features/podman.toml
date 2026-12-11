@@ -1,4 +1,4 @@
-summary = "rootless Podman for the user, storage on the machine disk"
+summary = "rootless Podman, storage on the machine disk"
 
 # Rootless containers: user namespaces, and newuidmap and newgidmap
 # (file capabilities) to map the subordinate ids.
@@ -22,10 +22,13 @@ unfit = [
 # nftables: netavark's bridge networks (the API's default network,
 # which a build through the Docker API uses: an inner vmchamp's) run
 # nft; Debian has it as a recommendation only (found live 2026-12-05).
+# crun: Fedora's podman runs crun (its containers.conf names it), but
+# its packages need only some oci-runtime, which runc gives too: the
+# rawhide vm had runc and no crun (three nightlies, 2026-12-08).
 [packages]
 "ubuntu-22.04" = ["podman", "uidmap", "slirp4netns", "fuse-overlayfs", "dbus-user-session", "libcap2-bin"]
 debian = ["podman", "uidmap", "passt", "slirp4netns", "fuse-overlayfs", "dbus-user-session", "catatonit", "libcap2-bin", "nftables"]
-fedora = ["podman", "passt", "fuse-overlayfs", "libcap"]
+fedora = ["podman", "crun", "passt", "fuse-overlayfs", "libcap"]
 almalinux-8 = ["podman", "slirp4netns", "fuse-overlayfs", "libcap"]
 rhel = ["podman", "passt", "slirp4netns", "fuse-overlayfs", "libcap"]
 arch = ["podman", "passt", "fuse-overlayfs", "libcap"]
@@ -68,6 +71,11 @@ for f in /etc/subuid /etc/subgid; do
   fi
 done
 install -d -m 700 -o "$u" -g "$(id -g "$u")" /var/lib/vmchamp-podman/"$u"
+# Linger: the user's systemd starts at boot and stays, not with each
+# login (podman.socket, containers that outlive a login); vmchamp's
+# start checks it delegates the pids controller every container needs.
+mkdir -p /var/lib/systemd/linger
+touch /var/lib/systemd/linger/"$u"
 '''
 
 # Network mode filtered: short names (hello-world) come from Docker

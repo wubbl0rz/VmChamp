@@ -38,8 +38,7 @@ func TestLayerKeys(t *testing.T) {
 	if k == LayerKey(a, map[string]string{"docker": "docker.io"}) || k == LayerKey(a, nil) || k != LayerKey(a, map[string]string{"docker": "docker-ce"}) {
 		t.Error("key and sources")
 	}
-	// A layer made anew (start --recreate) has a key of its own, one
-	// per time it was made.
+	// A recreated layer (start --recreate) gets a new key each time.
 	f := FreshLayerKey(k, "2026-12-06T10:00:00Z")
 	if f == k || f == FreshLayerKey(k, "2026-12-06T10:00:01Z") || f != FreshLayerKey(k, "2026-12-06T10:00:00Z") {
 		t.Error("fresh key")
@@ -59,11 +58,11 @@ func TestMachineHashFeatures(t *testing.T) {
 }
 
 func TestLayerScript(t *testing.T) {
-	s := LayerScript("max", testSet())
+	s := LayerScript("max", InfoKindVM, testSet())
 	b64 := base64.StdEncoding.EncodeToString([]byte("summary = \"x\"\n"))
 	for _, want := range []string{
 		"printf '%s' '" + b64 + "' | base64 -d > '/etc/vmchamp/features/search.toml'",
-		GuestBin + " internal guest install --user='max' -- build search",
+		GuestBin + " internal guest install --user='max' --kind='vm' -- build search",
 		`find /home /root -xdev -cnewer "$m"`,
 		LayerHomeWrite,
 		layerMark + "applied",

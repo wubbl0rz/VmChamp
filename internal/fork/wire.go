@@ -14,15 +14,14 @@
 //	source → target  each of Manifest.Parts in order: a tar stream, then its Trailer (one JSON line)
 //	target → source  a Reply: done, or why not (nothing changed)
 //
-// The target checks everything it can before a part goes (Check): the
-// project there, its machine, its name, the directory, the groups and
-// features, the room. It unpacks each part into a temp dir beside where
-// it goes, and moves them into place only once all came; settings last.
-// A receiver killed on the way leaves its temp dirs, listed in a
-// journal (stale.go) that the next receive cleans up.
+// The target checks everything it can before a part goes (Check). It
+// unpacks each part into a temp dir beside where it goes and moves them
+// into place only once all came, settings last. A receiver killed on the
+// way leaves temp dirs listed in a journal (stale.go); the next receive
+// cleans them up.
 //
-// The project's re-keying on this host (vmchamp move, start's
-// takeover) is in rekey.go: what is named by the project's directory.
+// The project's re-keying on this host (vmchamp move, move
+// --relink) is in rekey.go: what is named by the project's directory.
 package fork
 
 import (
@@ -39,7 +38,7 @@ import (
 const Magic = "vmchamp-fork"
 
 // Proto is the version of the stream. A target that reads another one
-// refuses (both ends say theirs: the error names the side to upgrade).
+// refuses, naming both versions.
 const Proto = 1
 
 // The parts a Manifest may send, in this order.
@@ -78,6 +77,7 @@ type Manifest struct {
 	// RulesErrors is how many lines of Rules the source's vmchamp does
 	// not read itself: the target refuses only lines it reads worse.
 	RulesErrors int               `json:"rules_errors,omitempty"`
+	Custom      *string           `json:"custom,omitempty"`   // the custom setup, nil: none
 	Groups      string            `json:"groups,omitempty"`   // the global groups the rules use, as blocks
 	Features    map[string]string `json:"features,omitempty"` // the user's own features the settings use: name → file
 
@@ -184,13 +184,27 @@ func writeHello(w io.Writer) error {
 	return err
 }
 
+// maxHello bounds the hello line ("vmchamp-fork N"): a peer that sends
+// no newline is not read on and on.
+const maxHello = 256
+
 // readHello reads the stream's start: the peer's Proto.
 func readHello(r *bufio.Reader) (int, error) {
-	line, err := r.ReadString('\n')
-	if err != nil {
-		return 0, err
+	var line []byte
+	for {
+		b, err := r.ReadByte()
+		if err != nil {
+			return 0, err
+		}
+		if b == '\n' {
+			break
+		}
+		if len(line) >= maxHello {
+			return 0, errors.New("not a vmchamp fork stream (its first line is too long)")
+		}
+		line = append(line, b)
 	}
-	rest, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), Magic+" ")
+	rest, ok := strings.CutPrefix(string(line), Magic+" ")
 	if !ok {
 		return 0, errors.New("not a vmchamp fork stream")
 	}

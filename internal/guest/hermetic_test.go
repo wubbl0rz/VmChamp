@@ -13,10 +13,9 @@ import (
 	"testing"
 )
 
-// The package's tests are hermetic: they never read nor change the
-// machine they run on (a vmchamp machine with features, say), never
-// run its package manager, systemctl or user tools, never ask the
-// network. TestMain makes that so for all of them:
+// The package's tests are hermetic: they never read or change the machine
+// they run on, run its package manager, systemctl or user tools, or touch
+// the network. TestMain enforces it:
 //   - Root is an empty temp dir (fakeRoot gives a test its own), so
 //     AppliedFile, /etc and the rest are never the real ones;
 //   - runCmd and queryCmd refuse the system's tools (forbiddenCmds),

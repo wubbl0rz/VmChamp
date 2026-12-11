@@ -18,8 +18,8 @@ groups = { x-hub = ["a.example", "*.b.example"] }
 suggest = ["allow name/https @x-hub:@https  # pulls"]
 `
 
-// The hash covers the manifest but its filter: a change of filter keeps
-// it, a change of anything else changes it.
+// The hash covers the manifest but its filter and summary: a change of
+// those keeps it, a change of anything else changes it.
 func TestHashWithoutFilter(t *testing.T) {
 	hash := func(s string) string {
 		f, err := ParseFeature("x", []byte(s))
@@ -37,14 +37,16 @@ func TestHashWithoutFilter(t *testing.T) {
 groups = { x-hub = ["a.example", "*.b.example"] }
 suggest = ["allow name/https @x-hub:@https  # pulls"]
 `, ``, 1),
+		// The summary is only shown: a new text builds no new layer.
+		strings.Replace(filterBase, `summary = "x"`, `summary = "y"`, 1),
 	} {
 		if got := hash(s); got != h {
-			t.Errorf("filter changed, hash too:\n%s", s)
+			t.Errorf("filter or summary changed, hash too:\n%s", s)
 		}
 	}
 	for _, s := range []string{
 		strings.Replace(filterBase, `["x"]`, `["y"]`, 1),
-		strings.Replace(filterBase, `summary = "x"`, `summary = "y"`, 1),
+		strings.Replace(filterBase, `default = ["x"]`, `default = ["x"]`+"\n"+`debian = ["z"]`, 1),
 	} {
 		if got := hash(s); got == h {
 			t.Errorf("hash kept for\n%s", s)
@@ -75,7 +77,7 @@ func TestFilterCheck(t *testing.T) {
 		{`"a.example", "*.b.example"`, ``, `@x-hub includes nothing`},
 		{`@x-hub:@https  # pulls`, `@x-hub  # pulls`, `no port`},
 		{`allow name/https @x-hub:@https  # pulls`, `# pulls`, `no rule`},
-		{`allow name/https`, `allow name/tcp`, `tcp carries no name`},
+		{`allow name/https`, `allow name/tcp`, `name/tcp: only https and http carry a name`},
 		{`suggest =`, `suggests =`, `line 8: unknown key filter.suggests`},
 	} {
 		s := strings.Replace(filterBase, c.old, c.new, 1)
@@ -104,7 +106,7 @@ func TestFilterGroups(t *testing.T) {
 	for _, g := range FilterGroups(b) {
 		names = append(names, g.Name+" "+g.Origin)
 	}
-	want := []string{"@chrome feature chrome", "@docker-ce feature docker", "@mise feature mise"}
+	want := []string{"@chrome feature chrome", "@docker-ce feature docker", "@mise feature mise", "@nix feature nix"}
 	if !slices.Equal(names, want) {
 		t.Errorf("groups %q", names)
 	}

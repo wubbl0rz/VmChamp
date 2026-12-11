@@ -24,27 +24,24 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestNetdAudit: the findings of the security audit 2026-12-05 in
-// netd (NETD-*, VV-*), each live on a Debian machine of each backend of VMCHAMP_LIVE_BACKENDS,
-// started in filtered:
+// TestNetdAudit: netd's security audit findings, live per backend (Debian):
 //
-//   - name-own-addresses (NETD-1/2): under allow ip/icmp @internet every
-//     name resolves, but a name/https allow does not take another
-//     name's address with its server name (curl --resolve).
-//   - http-every-request (NETD-5, LC-5): the second request of a
-//     keep-alive connection with a Host no rule allows is cut and
-//     logged.
-//   - dns-tcp-cap (NETD-7): past 64 DNS over TCP connections to the
-//     gateway the oldest is closed.
-//   - Then network all: unspecified (NETD-8: a ping to 0.1.2.3 is
-//     refused), ports-registry (LC-3: a port claimed in the user's
-//     registry by a netd of another runtime dir is refused at the host
-//     alias), switch-during-dial (NETD-3: a dial held back by the host
-//     at the switch to internet is cut, its bytes never arrive),
-//     stalled-flows (NETD-4: 128 flows whose far end does not read pin
-//     a bounded amount of netd's memory), forged-source (VV-4: a SYN
-//     to the host alias from another source than the machine's address
-//     is dropped, never dialed).
+// In filtered:
+//   - name-own-addresses (NETD-1/2): a name/https allow does not reach
+//     another name's address with its server name.
+//   - http-every-request (NETD-5, LC-5): a disallowed Host in the second
+//     request of a keep-alive connection is cut and logged.
+//   - dns-tcp-cap (NETD-7): past 64 DNS-over-TCP connections the oldest closes.
+//
+// In all:
+//   - unspecified (NETD-8): a ping to 0.1.2.3 is refused.
+//   - ports-registry (LC-3): a port another runtime dir's netd claimed is
+//     refused at the host alias.
+//   - switch-during-dial (NETD-3): a dial pending at the switch to internet
+//     is cut; its bytes never arrive.
+//   - stalled-flows (NETD-4): 128 unread flows pin bounded netd memory.
+//   - forged-source (VV-4): a SYN to the host alias from a source other
+//     than the machine's address is dropped, never dialed.
 func TestNetdAudit(t *testing.T) {
 	for _, b := range cfg.backends {
 		t.Run(b, func(t *testing.T) {
@@ -57,7 +54,7 @@ func TestNetdAudit(t *testing.T) {
 			installProbe(t, m)
 			m.start(t, buildTimeout) // the base may be built first
 			netdAuditFiltered(t, m)
-			out := m.must(t, cmdTimeout, "network", "all")
+			out := m.must(t, cmdTimeout, "setup", "network=all")
 			m.wantNetworkNow(t, "all", "network all", out)
 			m.network = "all"
 			netdAuditAll(t, m)
@@ -113,14 +110,12 @@ true
 			t.Errorf("%d answers on the connection, want 1 (the second request cut)", n)
 		}
 		deniedLogged(t, m, mark, "the refusal of the second request", func(log string) bool {
-			// The log line's key: the flow and the name it carried.
 			return strings.Contains(log, ":80: HTTP Host "+denied+":")
 		}, func() { m.ssh(t, sshTimeout, "bash /work/keepalive.sh") })
 	})
 	t.Run("dns-tcp-cap", func(t *testing.T) {
-		// 70 connections at once, then a question (example.com A) on
-		// the first and on the last: miekg's server closes a connection
-		// without a question after 2 s, so all within that.
+		// 70 connections, then a query on the first and last; all within
+		// 2s, as miekg's server closes idle connections after that.
 		script := `gw=$1
 fds=()
 for i in $(seq 70); do exec {fd}<>/dev/tcp/$gw/53 || { echo "open $i failed"; exit 2; }; fds+=($fd); done
@@ -146,8 +141,7 @@ func netdAuditAll(t *testing.T, m *machine) {
 			t.Errorf("ping 0.1.2.3: %s", out)
 		}
 		deniedLogged(t, m, mark, "the refusal of the ping", func(log string) bool {
-			// The log's key and the reason's keyword (network all keeps
-			// no refusal record).
+			// Network all keeps no refusal record: only the log tells.
 			return regexp.MustCompile(`deny icmp 0\.1\.2\.3: .*unspecified`).MatchString(log)
 		}, func() { pings(t, m, "0.1.2.3") })
 	})
@@ -155,9 +149,7 @@ func netdAuditAll(t *testing.T, m *machine) {
 		netdForgedSource(t, m, alias)
 	})
 	t.Run("ports-registry", func(t *testing.T) {
-		// A forward port of a machine of another run (another
-		// $XDG_RUNTIME_DIR than this suite's): claimed in the user's
-		// registry as its netd would.
+		// Claimed as another runtime dir's netd would for a forward.
 		h := listenOn(t, "127.0.0.1")
 		port, _ := strconv.Atoi(h.port())
 		if out, ok := probeTCP(t, m, alias+":"+h.port()); !ok {
@@ -193,9 +185,8 @@ func writeScript(t testing.TB, m *machine, name, body string) {
 	}
 }
 
-// fullListener listens on the host's 127.0.0.1 with an accept queue the
-// host fills itself: a SYN to it is dropped (the dial waits) until
-// drain accepts. What each connection then sends is kept.
+// fullListener is a 127.0.0.1 listener whose accept queue the host fills
+// itself, so new SYNs are dropped (dials wait) until drain; it records what arrives.
 type fullListener struct {
 	ln    net.Listener
 	port  int
@@ -230,8 +221,6 @@ func newFullListener(t *testing.T) *fullListener {
 			c.Close()
 		}
 	})
-	// Fill the queue: the first connection takes its one place; more
-	// wait as SYNs.
 	for range 3 {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		c, err := (&net.Dialer{}).DialContext(ctx, "tcp4", ln.Addr().String())
@@ -276,10 +265,9 @@ func (fl *fullListener) received() string {
 	return fl.got.String()
 }
 
-// netdSwitchDuringDial: m (all) connects to the host's localhost at the
-// host alias, where the host holds the dial back (a full accept queue);
-// network internet meanwhile; then the host accepts. The flow, vetted
-// by all, is cut at the switch: nothing of it reaches the host.
+// netdSwitchDuringDial: a dial to the host alias, vetted under all and held
+// back by a full accept queue, is cut at the switch to internet: nothing
+// of it reaches the host.
 func netdSwitchDuringDial(t *testing.T, m *machine, alias string) {
 	fl := newFullListener(t)
 	writeScript(t, m, "dial.sh", fmt.Sprintf(`rm -f /work/dial.out
@@ -288,7 +276,7 @@ echo "rc=$?" >>/work/dial.out
 `, alias, fl.port))
 	m.sh(t, "nohup bash /work/dial.sh </dev/null >/dev/null 2>&1 &")
 	time.Sleep(2 * time.Second) // the SYN is at netd, its dial waits
-	out := m.must(t, cmdTimeout, "network", "internet")
+	out := m.must(t, cmdTimeout, "setup", "network=internet")
 	m.wantNetworkNow(t, "internet", "network internet", out)
 	fl.drain()
 	var res string
@@ -302,14 +290,12 @@ echo "rc=$?" >>/work/dial.out
 	if strings.Contains(fl.received(), "still-here") {
 		t.Errorf("a flow vetted by all reached the host's localhost after the switch to internet: %q", fl.received())
 	}
-	out = m.must(t, cmdTimeout, "network", "all")
+	out = m.must(t, cmdTimeout, "setup", "network=all")
 	m.wantNetworkNow(t, "all", "network all again", out)
 }
 
-// netdStalledFlows: m (all) opens 128 connections to a host listener
-// that accepts and never reads, and writes into each until it blocks:
-// netd's memory grows by a bounded amount (its flows' budget, 128 MiB,
-// and the least per flow past it), not ~4 MiB per flow as before.
+// netdStalledFlows: 128 flows into a host listener that never reads grow
+// netd's memory by a bounded amount (128 MiB flow budget plus a minimum per flow).
 func netdStalledFlows(t *testing.T, m *machine, alias string) {
 	const flows = 128
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -376,11 +362,9 @@ func rssKiB(pid int) int64 {
 	return 0
 }
 
-// netdForgedSource (VV-4): root in the machine m (network all) sends
-// raw SYNs to a host listener at the host alias from addresses not its
-// own (another in its subnet, netd's own, outside): none arrives, the
-// bridge log says netd dropped them; the same SYN from the machine's
-// own address arrives (so the probe's SYNs do reach netd).
+// netdForgedSource (VV-4): raw SYNs from root in m to the host alias with
+// forged sources (subnet neighbour, netd's own, outside) are dropped and
+// logged; the same SYN from m's own address arrives (the control).
 func netdForgedSource(t *testing.T, m *machine, alias string) {
 	gw, _ := netdNet(t, m)
 	g := netip.MustParseAddr(gw).As4()
@@ -405,7 +389,6 @@ func netdForgedSource(t *testing.T, m *machine, alias string) {
 		t.Errorf("forged sources: %d connections at the host's listener, want none", n)
 	}
 	deniedLogged(t, m, mark, "the forged source", func(log string) bool {
-		// The log line's key: a source not the machine's is dropped.
 		return strings.Contains(log, "deny ipv4 from 192.168.7.7:")
 	}, func() { m.ssh(t, sshTimeout, "sudo /work/probe spoof 192.168.7.7 "+dst) })
 	own := netip.AddrFrom4(guest).String()

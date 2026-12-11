@@ -10,22 +10,17 @@ import (
 	"syscall"
 )
 
-// The cache knob (VMCHAMP_LIVE_CACHE): vmchamp's XDG_CACHE_HOME in a dir
-// kept across runs instead of the run's root. What it keeps: the builder
-// image and its data disk (dockerd's images), the base disks and their
-// record. A rerun's start finds the base of its distro recorded with its
-// disk and makes the machine from it: no builder, no build. A base whose
-// recipe changed has another hash (plan.BaseDockerfile): no record, it is
-// built and replaces the old one's record (its disk goes at the next rm,
-// engine.PruneVMBases). The rest of the cache is the runs' own and goes:
-// see openCache.
+// VMCHAMP_LIVE_CACHE keeps vmchamp's XDG_CACHE_HOME across runs: the
+// builder image and data disk and the base disks with their record, so a
+// rerun starts machines without building. A changed base recipe has another
+// hash and is rebuilt. Machines and projects of earlier runs go (openCache).
 
 // cacheDefault is the dir VMCHAMP_LIVE_CACHE=1 names, in VMCHAMP_LIVE_DIR;
-// not vmchamp-live-*: that is a run's root (cleanStale).
+// not vmchamp-live-*, which cleanStale treats as a run's root.
 const cacheDefault = "vmchamp-cache-live"
 
 // envCacheMax is the size in GiB above which a kept cache's builder data
-// disk goes at the start of a run (default cacheMaxGiB).
+// disk is removed at the start of a run (default cacheMaxGiB).
 const (
 	envCacheMax = "VMCHAMP_LIVE_CACHE_MAX"
 	cacheMaxGiB = 30
@@ -48,18 +43,14 @@ func cacheDir(v, dir string) (string, error) {
 // cacheLock is the kept cache's lock file, open while the run lasts.
 var cacheLock *os.File
 
-// freshCache: the kept cache is new (or was emptied: rm -rf, as the
-// weekly run does), so the images and volumes on Docker and Podman
-// labeled with it (suite.runLabel) are an earlier cache's: the first
-// use of an engine removes them (engineReady), and the run starts from
-// nothing there too.
+// freshCache: the kept cache is new or was emptied, so engine images and
+// volumes with its label (runLabel) belong to an earlier cache; engineReady
+// removes them on first use.
 var freshCache bool
 
-// openCache takes the kept cache for this run (one run at a time: an
-// flock held until the process ends) and prunes it: what earlier runs
-// left of their machines and projects (a run killed, say), and the
-// builder's data disk once it takes more than VMCHAMP_LIVE_CACHE_MAX
-// GiB (the next build pulls again; the base disks stay).
+// openCache locks the kept cache for this run (one run at a time) and
+// prunes machines and projects left by earlier runs, and the builder's data
+// disk above VMCHAMP_LIVE_CACHE_MAX GiB (the base disks stay).
 func openCache(dir string, maxGiB int) error {
 	if _, err := os.Stat(filepath.Join(dir, ".suite.lock")); err != nil {
 		freshCache = true
@@ -75,8 +66,7 @@ func openCache(dir string, maxGiB int) error {
 		f.Close()
 		return fmt.Errorf("%s: another run uses it", dir)
 	}
-	// f stays open (and locked) until the process ends: held here, else
-	// its finalizer closes it at the next GC and the lock is gone.
+	// Hold f, else its finalizer closes it at the next GC and drops the lock.
 	cacheLock = f
 	vm := filepath.Join(dir, "vmchamp", "vm")
 	machines, _ := filepath.Glob(filepath.Join(vm, "machines", "vmchamp-l*-*")) // vmName
@@ -108,8 +98,7 @@ func openCache(dir string, maxGiB int) error {
 	return nil
 }
 
-// baseDisks are the base disks (and feature layers) in the cache dir
-// cache now, by dir name.
+// baseDisks are the base disks (and feature layers) in cache, by dir name.
 func baseDisks(cache string) map[string]bool {
 	bases := map[string]bool{}
 	entries, _ := os.ReadDir(filepath.Join(cache, "vmchamp", "vm", "bases"))
@@ -138,10 +127,9 @@ func fileUsage(path string) int64 {
 	return st.Blocks * 512
 }
 
-// pruneBuilderData removes the builder's data disk in the cache dir
-// cache, only while no vmchamp uses the builder: its lock
-// (engine-qbuilder.lock, which builds hold shared) taken exclusive, and
-// no process of it left. It tells whether it did.
+// pruneBuilderData removes the builder's data disk in cache only while no
+// vmchamp uses the builder (its lock, held shared by builds, taken
+// exclusive, and no process left). It tells whether it did.
 func pruneBuilderData(cache string) bool {
 	lock := filepath.Join(cache, "vmchamp", "engine-qbuilder.lock")
 	f, err := os.OpenFile(lock, os.O_RDWR|os.O_CREATE, 0o644)

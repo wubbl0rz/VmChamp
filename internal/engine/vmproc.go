@@ -25,37 +25,32 @@ import (
 // sunPathMax is sockaddr_un's sun_path size, the NUL included.
 const sunPathMax = 108
 
-// sockNameMax is room for the longest socket name in a runtime dir
-// (fs-<tag>.sock, qmp.sock, net.sock, vsock/vsock-vu.sock, console.sock).
+// sockNameMax fits the longest socket name in a runtime dir (vsock/vsock-vu.sock).
 const sockNameMax = 24
 
-// helperExes maps a pidfile's name (up to the first '-' or '.') to the
-// exe base names its process may have; others are never killed.
+// helperExes maps a pidfile's name (up to the first '-' or '.') to the exe
+// base names its process may have; anything else is never killed.
 var helperExes = map[string][]string{
 	"qemu":      {qemuBin},
 	"virtiofsd": {"virtiofsd"},
 	"vsockd":    {vsockdName},
 }
 
-// selfHelpers maps the pidfile names of vmchamp's own helpers to their
-// subcommand. Those are told by their argv, not their exe's name: the
-// vmchamp that started one may have another file name than this one
-// (a build of its own, a renamed or replaced binary).
+// selfHelpers maps pidfile names of vmchamp's own helpers to their
+// subcommand. They are matched by argv, not exe name: the vmchamp that
+// started one may be another (renamed, replaced) binary.
 var selfHelpers = map[string]string{
 	"vsockwatch": "vsockd",
 	"netd":       "netd",
 	"consoled":   "consoled",
 }
 
-// supervisors are helpers that start another again when it ends:
-// killHelpers ends them first.
+// supervisors restart another helper when it ends, so killHelpers ends them first.
 var supervisors = []string{"vsockwatch"}
 
-// selfIs tells whether pid is a vmchamp helper of this user running
-// internal command sub for the runtime dir dir: its argv is `vmchamp
-// internal sub …` and one of sub's arguments is dir or a path in it. A
-// reused pid is not (its argv has no private 0700 dir of this user's
-// machine), nor a zombie (no argv).
+// selfIs tells whether pid is this user's `vmchamp internal sub …` with dir
+// (or a path in it) among its arguments. A reused pid fails that (dir is a
+// private 0700 dir), and so does a zombie (no argv).
 func selfIs(pid int, sub, dir string) bool {
 	proc := "/proc/" + strconv.Itoa(pid)
 	var st unix.Stat_t
@@ -76,17 +71,13 @@ func selfIs(pid int, sub, dir string) bool {
 	})
 }
 
-// cmdlineWait bounds how long procCmdline waits for the argv of a
-// process in execve.
+// cmdlineWait bounds procCmdline's wait for a process in execve.
 const cmdlineWait = time.Second
 
-// procCmdline is /proc/<pid>/cmdline, once the process is past execve.
-// Right after cmd.Start it may not be: the child may still show the
-// argv of the process that forked it (with PF_FORKNOEXEC set), even
-// though its close-on-exec fds (whose close ends cmd.Start) are closed
-// already; then for a while it has none, until the kernel sets up the
-// new argv. So for a live user process in either state it waits (up to
-// cmdlineWait); a zombie or kernel thread has no argv for good.
+// procCmdline is /proc/<pid>/cmdline once the process is past execve. Right
+// after cmd.Start the child may still show its parent's argv (PF_FORKNOEXEC
+// set) and then briefly none, so a live user process is waited for up to
+// cmdlineWait; a zombie or kernel thread never gets one.
 func procCmdline(pid int) ([]byte, error) {
 	proc := "/proc/" + strconv.Itoa(pid)
 	end := time.Now().Add(cmdlineWait)
@@ -108,10 +99,8 @@ func procCmdline(pid int) ([]byte, error) {
 	}
 }
 
-// procState reads a /proc/<pid>/stat line: live tells whether it is of
-// a process that has or will have an argv (neither dead nor a zombie nor
-// a kernel thread), forked whether it has not called execve yet since
-// its fork (PF_FORKNOEXEC).
+// procState parses a /proc/<pid>/stat line: live means it has or will have an
+// argv (not dead, zombie or kernel thread), forked that it has not exec'd since fork.
 func procState(stat string) (live, forked bool) {
 	i := strings.LastIndexByte(stat, ')')
 	if i < 0 {
@@ -130,8 +119,7 @@ func procState(stat string) (live, forked bool) {
 	return true, flags&pfForkNoExec != 0
 }
 
-// helperIs tells whether pid is the helper of pidfile name in the
-// runtime dir dir.
+// helperIs tells whether pid is the helper of pidfile name in dir.
 func helperIs(pid int, name, dir string) bool {
 	if sub, ok := selfHelpers[name]; ok {
 		return selfIs(pid, sub, dir)
@@ -140,18 +128,14 @@ func helperIs(pid int, name, dir string) bool {
 	return ok && exeIs(pid, exes)
 }
 
-// vmRuntimeDir is the 0700 dir for name's pids and sockets:
-// $XDG_RUNTIME_DIR/vmchamp/<sha256(name)[:12]>, else
-// /tmp/vmchamp-<uid>/<...>. It makes the dir.
+// vmRuntimeDir makes and returns the 0700 dir for name's pids and sockets.
 func vmRuntimeDir(name string) (string, error) {
 	return runDirMake(vmRuntimePath(name))
 }
 
-// PortsDir is the 0700 dir of the registry of the ports netd forwards
-// into machines (netd.Ports), the same for all machines of the user,
-// whatever their $XDG_RUNTIME_DIR or $TMPDIR (a CI run, another session
-// setup): /run/user/<uid>/vmchamp/ports if logind made the user's dir,
-// else /tmp/vmchamp-<uid>/ports. It makes the dir.
+// PortsDir makes the 0700 dir of the ports registry netd forwards
+// (netd.Ports), shared by all the user's machines whatever their
+// $XDG_RUNTIME_DIR or $TMPDIR.
 func PortsDir() (string, error) {
 	base := userBase()
 	if err := ownDir(base); err != nil {
@@ -161,9 +145,8 @@ func PortsDir() (string, error) {
 	return dir, ownDir(dir)
 }
 
-// PortsDirs are both places of PortsDir, made or not: netd looks into
-// each (a machine started while logind's dir was not there claims in
-// the other).
+// PortsDirs are both possible PortsDir places: netd checks each, as a machine
+// started without logind's dir claims in /tmp's.
 func PortsDirs() []string {
 	var dirs []string
 	for _, b := range portsBases() {
@@ -177,11 +160,9 @@ func portsBases() []string {
 	return []string{filepath.Join(userRunDir(), "vmchamp"), filepath.Join(portsTmp, "vmchamp-"+strconv.Itoa(os.Getuid()))}
 }
 
-// userBase is the parent of PortsDir, made or not: the user's dir of
-// vmchamp whatever $XDG_RUNTIME_DIR or $TMPDIR say, logind's if it is
-// there, else /tmp's. What every vmchamp of the user must find, also one
-// started from another session setup, lives there: the ports registry
-// and the runtime dirs of the containers' netds (containerRunPath).
+// userBase is the user's vmchamp dir independent of $XDG_RUNTIME_DIR and
+// $TMPDIR (logind's if present, else /tmp's), for what every vmchamp of the
+// user must find: the ports registry and container netds' runtime dirs.
 func userBase() string {
 	bases := portsBases()
 	if userRunOK() {
@@ -190,16 +171,14 @@ func userBase() string {
 	return bases[1]
 }
 
-// userRunOK tells whether logind's dir of the user is there, a dir of
-// the user's.
+// userRunOK tells whether logind's dir of the user exists and is theirs.
 func userRunOK() bool {
 	var st unix.Stat_t
 	x := userRunDir()
 	return unix.Stat(x, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && int(st.Uid) == os.Getuid()
 }
 
-// userRunDir is logind's runtime dir of the user (tests change it, or
-// other packages' tests with TestUserRunEnv).
+// userRunDir is logind's runtime dir of the user; tests override it.
 var userRunDir = func() string {
 	if d := os.Getenv(TestUserRunEnv); d != "" {
 		return d
@@ -207,21 +186,17 @@ var userRunDir = func() string {
 	return "/run/user/" + strconv.Itoa(os.Getuid())
 }
 
-// TestUserRunEnv (only for tests) is a dir that stands for logind's
-// runtime dir of the user (userBase): the tests of other packages keep
-// their containers' runtime dirs and ports registry out of the real
-// one, which every vmchamp of the user shares.
+// TestUserRunEnv (tests only) replaces logind's runtime dir so other
+// packages' tests keep out of the registry every vmchamp of the user shares.
 const TestUserRunEnv = "VMCHAMP_TEST_USER_RUN"
 
-// portsTmp is where PortsDir goes without logind's dir: /tmp, not
-// $TMPDIR (tests change it).
+// portsTmp is /tmp, not $TMPDIR (tests change it).
 var portsTmp = "/tmp"
 
 // vmRuntimePath is vmRuntimeDir's dir and its parent, made or not.
 func vmRuntimePath(name string) (base, dir string) {
-	// Without $XDG_RUNTIME_DIR (cron, su, a service) the user's
-	// /run/user/<uid> if logind made it: the pidfiles of the machines
-	// started from a session are there, else they would seem stopped.
+	// Without $XDG_RUNTIME_DIR (cron, su, a service) use logind's dir if there:
+	// else machines started from a session would look stopped.
 	for _, x := range []string{os.Getenv("XDG_RUNTIME_DIR"), userRunDir()} {
 		if !filepath.IsAbs(x) {
 			continue
@@ -255,8 +230,7 @@ func runDirMake(base, dir string) (string, error) {
 	return dir, ownDir(dir)
 }
 
-// runDirRead is dir in base for a look only: it makes nothing. A dir not
-// there is fine, it holds no pidfile; one there must pass ownDir's check.
+// runDirRead creates nothing: a missing dir is fine (no pidfiles), an existing one must be private.
 func runDirRead(base, dir string) (string, error) {
 	for _, d := range []string{base, dir} {
 		if err := privateDir(d); errors.Is(err, os.ErrNotExist) {
@@ -268,9 +242,7 @@ func runDirRead(base, dir string) (string, error) {
 	return dir, nil
 }
 
-// vmRuntimeDirRead is vmRuntimeDir for a look only (status, ls): it
-// makes nothing. A dir not there is fine, it holds no pidfile; one there
-// must pass ownDir's check.
+// vmRuntimeDirRead is vmRuntimeDir without creating anything (status, ls).
 func vmRuntimeDirRead(name string) (string, error) {
 	return runDirRead(vmRuntimePath(name))
 }
@@ -296,7 +268,6 @@ func privateDir(dir string) error {
 	return nil
 }
 
-// readPid reads a pidfile.
 func readPid(path string) (int, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -309,15 +280,13 @@ func readPid(path string) (int, error) {
 	return pid, nil
 }
 
-// exeIs tells whether pid runs one of exes (base names); a reused pid or
-// a zombie does not.
+// exeIs tells whether pid runs one of exes (base names); not a reused pid or zombie.
 func exeIs(pid int, exes []string) bool {
 	proc := "/proc/" + strconv.Itoa(pid)
 	p, err := os.Readlink(proc + "/exe")
 	if err != nil {
-		// exe is not for us under another gid (sg docker, newgrp): the
-		// kernel's ptrace check. Its argv[0] is, of a process of ours;
-		// a zombie has none.
+		// /proc/<pid>/exe is denied under another gid (sg docker, newgrp) by the
+		// kernel's ptrace check; argv[0] of our own process is readable.
 		var st unix.Stat_t
 		if unix.Stat(proc, &st) != nil || int(st.Uid) != os.Getuid() {
 			return false
@@ -346,12 +315,12 @@ func helperPid(path string) (int, bool) {
 	return pid, true
 }
 
-// vmAlive is the pid of the machine's qemu, if it runs.
+// vmAlive returns the machine's qemu pid if it runs.
 func vmAlive(runtimeDir string) (int, bool) {
 	return helperPid(filepath.Join(runtimeDir, qemuPidFile))
 }
 
-// vmProc is a process to wait for, by pidfd: no pid reuse races.
+// vmProc waits by pidfd, so there are no pid reuse races.
 type vmProc struct {
 	pid int
 	fd  int
@@ -366,8 +335,8 @@ func (p *vmProc) kill(grace time.Duration) {
 	}
 }
 
-// killHelpers ends every helper with a pidfile in dir (exe-checked) and
-// removes the pidfiles, supervisors first. It returns the pids it ended.
+// killHelpers ends every exe-checked helper with a pidfile in dir,
+// supervisors first, removes the pidfiles and returns the ended pids.
 func killHelpers(dir string, only ...string) []int {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.pid"))
 	var pids []int
@@ -388,14 +357,12 @@ func killHelpers(dir string, only ...string) []int {
 	return pids
 }
 
-// helperName is the helper of a pidfile: its name up to the first '-'
-// or '.'.
+// helperName is a pidfile's name up to the first '-' or '.'.
 func helperName(pidfile string) string {
 	n := filepath.Base(pidfile)
 	return n[:strings.IndexAny(n, "-.")]
 }
 
-// helperOrder is pidfiles, those of supervisors first.
 func helperOrder(pidfiles []string) []string {
 	rank := func(f string) int {
 		if slices.Contains(supervisors, helperName(f)) {
@@ -413,13 +380,10 @@ func vmCleanup(runtimeDir string) []int {
 	return pids
 }
 
-// vmStart boots spec: ends a stale qemu, virtiofsd and vsock device of
-// its runtime dir, starts one virtiofsd per share and the vsock device
-// (spec.Vsock: vmchamp internal vsockd), the console's vmchamp internal consoled
-// (spec.ConsoleCap), then qemu, all detached (own session),
-// and returns qemu's pid once its pidfile and QMP socket are there. The
-// forwarder (spec.NetSocket) is the caller's and must already listen. A
-// running machine is an error.
+// vmStart ends stale helpers in the runtime dir, starts virtiofsd per share,
+// vsockd and consoled as needed, then qemu, all detached, and returns qemu's
+// pid once its pidfile and QMP socket exist. The caller's forwarder
+// (spec.NetSocket) must already listen. A running machine is an error.
 func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 	if err := checkSpec(spec); err != nil {
 		return 0, err
@@ -432,7 +396,7 @@ func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 		return 0, err
 	}
 	killHelpers(dir, "qemu", "virtiofsd", "vsockwatch", "vsockd", "consoled")
-	for _, f := range []string{qmpSockFile, statsQMPFile, qemuErrFile} {
+	for _, f := range []string{qmpSockFile, statsQMPFile, usbQMPFile, qemuErrFile} {
 		os.Remove(filepath.Join(dir, f))
 	}
 	if spec.NetSocket != "" {
@@ -469,8 +433,7 @@ func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 	return pid, nil
 }
 
-// startVirtiofsd starts a detached virtiofsd of share sh on socket and
-// waits for the socket. Its pidfile is virtiofsd-<tag>.pid.
+// startVirtiofsd starts a detached virtiofsd for sh and waits for its socket.
 func startVirtiofsd(ctx context.Context, dir string, sh VMShare, socket string) error {
 	tag := sh.Tag
 	os.Remove(socket)
@@ -521,24 +484,20 @@ func startVirtiofsd(ctx context.Context, dir string, sh VMShare, socket string) 
 	return nil
 }
 
-// pinWait is how long startVirtiofsd waits for virtiofsd's sandbox in
-// a pinned share's dir; a var for tests.
+// pinWait bounds the wait for virtiofsd's sandbox in a pinned share; a var for tests.
 var pinWait = 5 * time.Second
 
-// confineExe is the vmchamp binary that serves `confine`: this one; a
-// var for tests.
+// confineExe is the binary serving `confine`; a var for tests.
 var confineExe = os.Executable
 
 // virtiofsdWaiting is what virtiofsd logs once it waits for QEMU.
 const virtiofsdWaiting = "Waiting for vhost-user socket connection"
 
-// startVirtiofsdConfined is startVirtiofsd with virtiofsd_sandbox=confine:
-// virtiofsd without a sandbox of its own, under `vmchamp internal confine`
-// (VirtiofsdConfine). vmchamp opens the shared dir (a pinned one without
-// following a symlink, OpenDirNoFollow) and listens on socket; virtiofsd
-// gets both as fds, serves that very dir (/proc/self/fd/N, which it
-// opens again at every FUSE_INIT: the fd it holds) and may open files
-// only below it. It waits until virtiofsd says it waits for QEMU.
+// startVirtiofsdConfined runs virtiofsd without its own sandbox under
+// `vmchamp internal confine` (virtiofsd_sandbox=confine). vmchamp opens the
+// shared dir (pinned: without following symlinks) and the socket and passes
+// both as fds; virtiofsd serves /proc/self/fd/N, reopened at each FUSE_INIT,
+// and may open files only below it.
 func startVirtiofsdConfined(ctx context.Context, dir string, sh VMShare, socket, bin string, log *os.File) error {
 	exe, err := confineExe()
 	if err != nil {
@@ -594,20 +553,13 @@ func startVirtiofsdConfined(ctx context.Context, dir string, sh VMShare, socket,
 	return nil
 }
 
-// pinError is a pinned share's refusal (OpenDirNoFollow).
-//
-// Why a share is opened and checked so (VMShare.Pin): a
-// machine's mounts are recorded as real paths (the user's symlinks
-// resolved once, when it was made). At each boot the path is opened
-// part by part without following a symlink (fsutil.OpenDirNoFollow), so
-// a part some other process swapped for a link since is refused. The
-// dir fd itself cannot go to virtiofsd: its namespace sandbox clones the
-// shared dir's mount (open_tree) in a mount namespace of its own, which
-// refuses a mount of another namespace (EINVAL), and its /proc/self/fd
-// is gone there. So virtiofsd gets the path, and once its sandbox is up,
-// its root (/proc/<child>/root, after its pivot_root into the dir) must
-// be the inode held open: check and mount saw the same dir. qemu starts
-// only after that, so the guest never sees another.
+// pinError explains a pinned share's refusal (OpenDirNoFollow).
+// Mounts are recorded as real paths when the machine is made; each boot opens
+// them without following symlinks, refusing a part swapped for a link since.
+// The dir fd cannot go to virtiofsd: its namespace sandbox clones the mount
+// (open_tree) into its own mount namespace, which refuses a foreign mount
+// (EINVAL), and /proc/self/fd is gone there. So virtiofsd gets the path, and
+// its root after pivot_root must be the inode held open before qemu starts.
 func pinError(err error) error {
 	if errors.Is(err, fsutil.ErrSymlinkOnPath) {
 		return fmt.Errorf("%w: refused; a symlink there now leads elsewhere than when the machine was made. Put the directory back, or make the machine anew (vmchamp rm, then vmchamp start)", err)
@@ -615,8 +567,7 @@ func pinError(err error) error {
 	return err
 }
 
-// startQemu starts a detached qemu and waits for its pidfile and QMP
-// socket.
+// startQemu starts a detached qemu and waits for its pidfile and QMP socket.
 func startQemu(ctx context.Context, spec VMSpec) (int, error) {
 	dir := spec.RuntimeDir
 	bin, _, data, _, err := VMTools()
@@ -651,8 +602,8 @@ func startQemu(ctx context.Context, spec VMSpec) (int, error) {
 	return cmd.Process.Pid, nil
 }
 
-// waitFor polls cond until it holds, exited closes, or d passes. The
-// helpers give no readiness signal but the file they create.
+// waitFor polls cond until it holds, exited closes or d passes: the helpers
+// signal readiness only by the file they create.
 func waitFor(ctx context.Context, d time.Duration, exited <-chan struct{}, cond func() bool) error {
 	t := time.NewTicker(20 * time.Millisecond)
 	defer t.Stop()
@@ -692,9 +643,8 @@ func logTail(path string) string {
 	return ": " + s
 }
 
-// vmStop shuts the machine down: QMP system_powerdown (every 5 s) and up
-// to timeout for the guest, then quit, SIGTERM, SIGKILL. Then it ends the helpers
-// and removes the runtime dir.
+// vmStop powers the guest down via QMP (repeated every 5 s) up to timeout,
+// then quit, SIGTERM, SIGKILL; then ends the helpers and removes the runtime dir.
 func vmStop(ctx context.Context, runtimeDir string, timeout time.Duration) error {
 	defer vmCleanup(runtimeDir)
 	pid, ok := vmAlive(runtimeDir)
@@ -716,7 +666,7 @@ func vmStop(ctx context.Context, runtimeDir string, timeout time.Duration) error
 		defer q.Close()
 		return f(q, c)
 	}
-	// A press before the guest's logind is up gets lost: press again.
+	// A press before the guest's logind is up gets lost, so press again.
 	pressed := false
 	for end := time.Now().Add(timeout); time.Until(end) > 0; {
 		if qmpCall((*qmpClient).SystemPowerdown) != nil {

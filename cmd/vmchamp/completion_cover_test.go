@@ -4,19 +4,20 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
+
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
-// compWords are the candidates of filterComplete for words (the last
-// the one completed).
+// compWords completes the last of words with filterComplete.
 func compWords(words ...string) []string {
 	var b strings.Builder
 	filterComplete(context.Background(), &b, words)
@@ -29,10 +30,8 @@ func compWords(words ...string) []string {
 	return out
 }
 
-// helpOptions are the options vmchamp name --help lists: the flag set
-// the command itself builds, not commandFlags.
-// A command whose page lists its subcommands (self) has the options of
-// those (optionsPage).
+// helpOptions are the options `vmchamp name --help` lists, from the command's
+// real flag set; for a page that lists subcommands (self), theirs.
 func helpOptions(t *testing.T, name string) []string {
 	t.Helper()
 	if subs := optionsPage[name]; subs != nil {
@@ -59,21 +58,15 @@ func helpOptions(t *testing.T, name string) []string {
 	return out
 }
 
-// optionsPage are the pages with the options of a command whose own
-// page lists its subcommands.
 var optionsPage = map[string][]string{"self": {"self status", "self upgrade", "self config", "self rebuild", "self repair", "self uninstall"}}
 
-// freeValues are the options whose value is free text, with no
-// candidates to offer: the rest must offer some.
-var freeValues = map[string]bool{"filter --note": true}
+// freeValues are options with free-text values or files; all others must offer
+// candidates.
+var freeValues = map[string]bool{"filter --note": true, "completion --path": true}
 
-// Every command, subcommand and option of the CLI completes: the options
-// each command's own --help lists (its real flag set) are in its
-// completion, each with candidates for its value unless it is free
-// text; filter's (completed by filterComplete) each where its usage
-// says it belongs; filter's and filter groups' subcommands, features'
-// and config's are offered. A new option or subcommand without
-// completion fails here.
+// TestCompletionCoversCLI fails when a command, subcommand or option lacks
+// completion: every option its --help lists, with candidates for its value
+// unless free text, and filter's options where its usage says they belong.
 func TestCompletionCoversCLI(t *testing.T) {
 	cmds := compCommands()
 	for _, d := range docs {
@@ -92,18 +85,18 @@ func TestCompletionCoversCLI(t *testing.T) {
 			if !f.boolean && len(f.values) == 0 && !freeValues[d.name+" "+o] {
 				t.Errorf("%s %s takes a value but completion offers none", d.name, o)
 			}
-			// An option of a subcommand ("test: in VMs") goes after it:
-			// zsh and fish must offer it there.
-			if sub, _, ok := strings.Cut(f.usage, ": "); ok && slices.Contains(c.args, sub) && !c.optsAfter {
-				t.Errorf("%s %s is an option of %s %s, but not offered after it (optsAfter)", d.name, o, d.name, sub)
-			}
 		}
 	}
-	// filter: each option where its usage says ("add: …", "groups
-	// show: …", "filter, filter add: …").
+	// filter: each option where its usage says it belongs.
 	fl, _ := filterFlags()
 	ctxRe := regexp.MustCompile(`(?:^|; )([a-z][a-z ,]*): `)
 	fl.VisitAll(func(f *flag.Flag) {
+		if f.Usage == "" && shortFlags["filter "+f.Name] != "" || f.Name == "m" {
+			return // a short name, shown by its long one
+		}
+		if f.Name == "machine" {
+			return // every subcommand's but groups' list, below
+		}
 		ms := ctxRe.FindAllStringSubmatch(strings.Join(strings.Fields(f.Usage), " "), -1)
 		if len(ms) == 0 {
 			t.Errorf("filter --%s: its usage says not of which subcommand (as \"add: …\")", f.Name)
@@ -136,6 +129,11 @@ func TestCompletionCoversCLI(t *testing.T) {
 			}
 		}
 	})
+	for _, words := range [][]string{{}, {"add"}, {"rm"}, {"blocked"}, {"test"}, {"groups", "show"}} {
+		if got := compWords(append(words, "--")...); !slices.Contains(got, "--machine") {
+			t.Errorf("filter %s --: no --machine in %q", strings.Join(words, " "), got)
+		}
+	}
 	for _, s := range filterSubs {
 		if !slices.Contains(compWords(""), s) || filterSubDescs[s] == "" {
 			t.Errorf("filter %s: not offered (with a description)", s)
@@ -146,23 +144,47 @@ func TestCompletionCoversCLI(t *testing.T) {
 			t.Errorf("filter groups %s: not offered (with a description)", s)
 		}
 	}
-	// The others' subcommands and values are the lists the commands
-	// take.
-	if c := findComp(t, cmds, "features"); !slices.Equal(c.args, featuresCommands) || c.subNames == "" {
-		t.Errorf("features: args %q", c.args)
+	// features: each option after its subcommand, with values.
+	for _, s := range featuresCommands {
+		if !slices.Contains(featuresWords(t, ""), s) || featuresSubDescs[s] == "" {
+			t.Errorf("features %s: not offered (with a description)", s)
+		}
 	}
-	if c := findComp(t, cmds, "network"); !slices.Equal(c.args, networkModes) {
-		t.Errorf("network: args %q", c.args)
-	}
+	ffl, _ := featuresFlags()
+	ffl.VisitAll(func(f *flag.Flag) {
+		if f.Name == "m" || f.Name == "y" {
+			return // shown as --machine, --yes
+		}
+		found := false
+		for _, sub := range append([]string{""}, featuresCommands...) {
+			if !slices.Contains(featuresFlagNames(sub), f.Name) {
+				continue
+			}
+			found = true
+			words := []string{"--"}
+			if sub != "" {
+				words = []string{sub, "x", "--"}
+			}
+			if got := featuresWords(t, words...); !slices.Contains(got, "--"+f.Name) {
+				t.Errorf("features %q: no --%s in %q", words, f.Name, got)
+			}
+			if !isBool(f) {
+				if got := featuresWords(t, sub, "x", "--"+f.Name, ""); len(got) == 0 {
+					t.Errorf("features %s --%s: no value offered", sub, f.Name)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("features --%s: of no subcommand (featuresFlagNames)", f.Name)
+		}
+	})
 	if c := findComp(t, cmds, "completion"); len(c.args) != len(compShells) {
 		t.Errorf("completion: args %q", c.args)
 	}
-	// Positionals with values of their own.
 	for _, c := range []struct {
 		words []string
 		want  string
 	}{
-		{[]string{"add", "--for", ""}, "10m"},
 		{[]string{"add", "--at", ""}, "1"},
 		{[]string{"blocked", "--since", ""}, "1h"},
 		{[]string{"blocked", "--kind", ""}, "dns"},
@@ -178,7 +200,7 @@ func TestCompletionCoversCLI(t *testing.T) {
 			t.Errorf("filter %q: no %s in %q", c.words, c.want, got)
 		}
 	}
-	// vmchamp unattended is for programs: not completed, as said.
+	// vmchamp unattended is for programs and not completed.
 	for _, c := range cmds {
 		if c.name == "unattended" || slices.Contains(c.args, "unattended") {
 			t.Errorf("unattended is completed: %+v", c)
@@ -186,19 +208,13 @@ func TestCompletionCoversCLI(t *testing.T) {
 	}
 }
 
-// A number or name that stands for something completes with what it
-// stands for, and only the value goes into the line, in every shell:
-// filter rm's rule numbers (in order, 10 after 9, t1 last) with their
-// rule, note and time left; add --at's; network's modes and --for's
-// durations; features' subcommands and names; machine names with their
-// state (rm's: not those on the line already). bash lists them as "2  (rule)", cut to $COLUMNS, and gives the
-// bare value where one alone fits (bash inserts it) or in a menu
-// completion; zsh and fish describe them their own way. A word of a
-// command's that is another command's name (filter rm, features rm)
-// does not bring in that command's candidates (rm's machine names): the
-// command is the first word (words). The scripts are those of the real
-// commands; a fake vmchamp (compExe) answers internal complete with what
-// filterComplete gives for a project with rules.
+// TestCompletionDescribed: values that stand for something (rule numbers,
+// modes, features, machine names) come with a description, but
+// only the bare value goes into the line, in bash, zsh and fish. bash cuts
+// descriptions to $COLUMNS and gives the bare value when one alone fits or in
+// menu completion. A command's word that names another command (filter rm)
+// must not bring in that command's candidates. A fake vmchamp (compExe)
+// answers internal complete.
 func TestCompletionDescribed(t *testing.T) {
 	p := isolatedProject(t)
 	t.Chdir(p.Dir)
@@ -209,9 +225,6 @@ func TestCompletionDescribed(t *testing.T) {
 		rules += fmt.Sprintf("allow name/https host%d.example.com:@https\n", i)
 	}
 	os.WriteFile(path, []byte(rules), 0o600)
-	if err := timedAdd(p, io.Discard, "allow name/https example.org:@https", 10*time.Minute, false); err != nil {
-		t.Fatal(err)
-	}
 	// The fake answers what filterComplete answers here, two machines,
 	// the features.
 	answers := map[string]string{machineNames: "app\trunning · ~/src/app · vm\ntool\tstopped · ~/src/tool · container\n"}
@@ -220,27 +233,57 @@ func TestCompletionDescribed(t *testing.T) {
 		filterComplete(context.Background(), &b, words)
 		answers["internal complete filter "+strings.Join(words, " ")] = b.String()
 	}
-	feats := featureCands()
-	var fb strings.Builder
-	writeCands(&fb, feats, "")
-	answers[featureNames] = fb.String()
+	// A feature of the user's; the project has build and it.
+	fdir, _ := project.FeaturesDir()
+	os.MkdirAll(fdir, 0o700)
+	os.WriteFile(filepath.Join(fdir, "rg.toml"), []byte("summary = \"ripgrep\"\npackages = { default = [\"ripgrep\"] }\n"), 0o600)
+	set, _ := p.SettingsFile()
+	if err := (&settings.Settings{Backend: engine.BackendContainer, Features: "build,rg"}).Save(set, p.Dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, words := range [][]string{{""}, {"edit", ""}, {"edit", "rg"}, {"delete", ""}, {"rm", ""}, {"add", ""}} {
+		var b strings.Builder
+		featuresComplete(context.Background(), &b, words)
+		answers["internal complete features "+strings.Join(words, " ")] = b.String()
+	}
+	// move is completed by vmchamp itself too (its --relink orphans).
+	for _, words := range [][]string{{"-m", "app", "--"}} {
+		var b strings.Builder
+		moveComplete(context.Background(), &b, words)
+		answers["internal complete move "+strings.Join(words, " ")] = b.String()
+	}
+	feats := slices.DeleteFunc(featureCands(), func(c cand) bool { return c.word != "rg" }) // yours
 	fakeCompExe(t, answers)
 	rm := compWords("rm", "")
-	if want := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "t1"}; !slices.Equal(rm, want) {
+	if want := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}; !slices.Equal(rm, want) {
 		t.Fatalf("filter rm: %q, want %q", rm, want)
 	}
-	if len(feats) < 2 {
+	if len(feats) != 1 {
 		t.Fatalf("features: %q", feats)
 	}
 	cmds := compCommands()
 	words := []struct{ line, want, not string }{
-		{"vmchamp rm ", "tool", ""},
-		// A name on the line already is not offered again.
-		{"vmchamp rm app ", "tool", "running · ~/src/app"},
-		{"vmchamp rm --yes tool ", "app", "stopped · ~/src/tool"},
-		{"vmchamp filter rm ", "t1", "~/src/"},
+		{"vmchamp rm -m ", "tool", ""},
+		// A name already on the line is not offered again.
+		{"vmchamp rm -m app -m ", "tool", "running · ~/src/app"},
+		{"vmchamp rm --yes --machine tool -m ", "app", "stopped · ~/src/tool"},
+		// A positional is no machine.
+		{"vmchamp rm ", "", "tool"},
+		{"vmchamp filter rm ", "10", "~/src/"},
 		{"vmchamp filter rm 1 ", "", "~/src/"},
-		{"vmchamp features rm ", feats[0].word, "~/src/"},
+		// rm: the project's; add: others that fit (not docker: vm only);
+		// delete: yours.
+		{"vmchamp features rm ", "build", "chrome"},
+		// Options after -m too.
+		{"vmchamp logs -m app -", "--follow", ""},
+		{"vmchamp status -m app --", "--verbose", ""},
+		{"vmchamp start -m app --", "--recreate", ""},
+		{"vmchamp rm -m app --", "--yes", ""},
+		{"vmchamp move -m app --", "--yes", ""},
+		{"vmchamp completion zsh --", "--install", ""},
+		{"vmchamp features add ", "chrome", "docker"},
+		{"vmchamp features add ", "podman", "build"},
+		{"vmchamp features delete ", "rg", "build"},
 	}
 
 	t.Run("bash", func(t *testing.T) {
@@ -252,24 +295,22 @@ func TestCompletionDescribed(t *testing.T) {
 		got := complete("vmchamp filter rm ", "COLUMNS=200")
 		if len(got) != len(rm) || got[0] != "1   (allow name/https pypi.org:@https)" ||
 			got[1] != "2   (allow name/http @debian:@http  # for the mirrors)" ||
-			got[9] != "10  (allow name/https host10.example.com:@https)" ||
-			!regexp.MustCompile(`^t1  \(allow name/https example\.org:@https · timed, (9|10) min left\)$`).MatchString(got[10]) {
+			got[9] != "10  (allow name/https host10.example.com:@https)" {
 			t.Errorf("filter rm: %q", got)
 		}
-		// One fits: the bare number, which bash inserts (with a space).
+		// One fits: the bare number, which bash inserts.
 		if got := complete("vmchamp filter rm 2"); !slices.Equal(got, []string{"2"}) {
 			t.Errorf("filter rm 2: %q", got)
 		}
-		// Several fit what is typed: listed; their common start is the
-		// number typed, so bash inserts nothing of a description.
+		// Several fit: their common start is the typed number, so bash
+		// inserts nothing of a description.
 		if got := complete("vmchamp filter rm 1"); len(got) != 2 || !strings.HasPrefix(got[0], "1   (") || !strings.HasPrefix(got[1], "10  (") {
 			t.Errorf("filter rm 1: %q", got)
 		}
-		// A menu completion inserts each in turn: bare.
+		// Menu completion inserts each in turn: bare.
 		if got := complete("vmchamp filter rm ", "COMP_TYPE=37"); !slices.Equal(got, rm) {
 			t.Errorf("filter rm, menu completion: %q", got)
 		}
-		// Cut to the terminal's width.
 		narrow := complete("vmchamp filter rm ", "COLUMNS=40")
 		for _, l := range narrow {
 			if n := utf8.RuneCountInString(l); n > 40-2 {
@@ -279,23 +320,19 @@ func TestCompletionDescribed(t *testing.T) {
 		if len(narrow) < 10 || narrow[9] != "10  (allow name/https host10.example…)" {
 			t.Errorf("COLUMNS=40: %q", narrow)
 		}
-		width := len(slices.MaxFunc(feats, func(a, b cand) int { return len(a.word) - len(b.word) }).word)
 		for _, c := range []struct{ line, want string }{
 			{"vmchamp filter add --at ", "2   (before: allow name/http @debian:@http  # for the mirrors)"},
-			{"vmchamp network ", "internet  (" + networkModeDescs["internet"] + ")"},
-			{"vmchamp network --for ", "10m  (this mode for 10m, then back to its own)"},
-			{"vmchamp features ", "test  (" + featuresSubDescs["test"] + ")"},
-			{"vmchamp start ", "tool  (stopped · ~/src/tool · container)"},
-			{"vmchamp network a", "app  (running · ~/src/app · vm)"},
-			{"vmchamp features edit ", fmt.Sprintf("%-*s  (", width, feats[0].word)},
+			{"vmchamp features ", "test    (" + featuresSubDescs["test"] + ")"},
+			{"vmchamp start -m ", "tool  (stopped · ~/src/tool · container)"},
+			{"vmchamp status --machine ", "app   (running · ~/src/app · vm)"},
+			{"vmchamp features edit ", feats[0].word},
 		} {
 			if got := complete(c.line, "COLUMNS=500"); !slices.ContainsFunc(got, func(g string) bool { return strings.HasPrefix(g, c.want) }) {
 				t.Errorf("%q: no %q in %q", c.line, c.want, got)
 			}
 		}
 		for _, c := range []struct{ line, want string }{
-			{"vmchamp start t", "tool"},
-			{"vmchamp network i", "internet"},
+			{"vmchamp start -m t", "tool"},
 			{"vmchamp features edit " + feats[0].word, feats[0].word},
 		} {
 			if got := complete(c.line); !slices.Equal(got, []string{c.want}) {
@@ -311,16 +348,11 @@ func TestCompletionDescribed(t *testing.T) {
 		cases := []struct{ line, want, not string }{
 			{"vmchamp filter rm ", "2   -- allow name/http @debian:@http  # for the mirrors", "allow\n"},
 			{"vmchamp filter rm ", "10  -- allow name/https host10.example.com:@https", ""},
-			{"vmchamp filter rm ", "t1  -- allow name/https example.org:@https · timed, ", ""},
 			{"vmchamp filter add --at ", "1   -- before: allow name/https pypi.org:@https", ""},
-			{"vmchamp network ", "internet  -- " + networkModeDescs["internet"], ""},
-			{"vmchamp network --for ", "10m  -- this mode for 10m, then back to its own", ""},
-			{"vmchamp features ", "test  -- " + featuresSubDescs["test"], ""},
-			{"vmchamp features edit ", feats[0].word + " ", ""},
-			{"vmchamp start ", "tool  -- stopped · ~/src/tool · container", ""},
-			// A mode or a machine: one spec (_arguments refuses two).
-			{"vmchamp network ", "app       -- running · ~/src/app · vm", ""},
-			{"vmchamp network ", "all       -- " + networkModeDescs["all"], ""},
+			{"vmchamp features ", "-- " + featuresSubDescs["test"], ""},
+			{"vmchamp features edit ", feats[0].word, ""},
+			{"vmchamp start -m ", "tool  -- stopped · ~/src/tool · container", ""},
+			{"vmchamp stop -m ", "-- running · ~/src/app · vm", "internet"},
 		}
 		cases = append(cases, words...)
 		var lines []string
@@ -336,11 +368,10 @@ func TestCompletionDescribed(t *testing.T) {
 		cases := []struct{ line, want string }{
 			{"vmchamp filter rm 2", "2\tallow name/http @debian:@http  # for the mirrors"},
 			{"vmchamp filter add --at ", "1\tbefore: allow name/https pypi.org:@https"},
-			{"vmchamp network ", "internet\t" + networkModeDescs["internet"]},
-			{"vmchamp network --for ", "10m\tthis mode for 10m, then back to its own"},
 			{"vmchamp features ", "test\t" + featuresSubDescs["test"]},
 			{"vmchamp features edit ", feats[0].word + "\t" + feats[0].desc},
-			{"vmchamp start ", "tool\tstopped · ~/src/tool · container"},
+			{"vmchamp start -m ", "tool\tstopped · ~/src/tool · container"},
+			{"vmchamp status --machine ", "app\trunning · ~/src/app · vm"},
 		}
 		lines := []string{"vmchamp filter rm "}
 		for _, c := range cases {

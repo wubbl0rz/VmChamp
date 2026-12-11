@@ -19,9 +19,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// rebuildTargets: one base per backend, engine and ref, for all the
-// projects that use it; distros named take only theirs; a base never built is
-// left out with the reason.
+// rebuildTargets: one base per backend, engine and ref; named distros
+// filter; a never-built base is skipped with the reason.
 func TestRebuildTargets(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	mk := func(name, distro, backend, tz, engineHost string) rebuildEntry {
@@ -71,9 +70,8 @@ func TestRebuildTargets(t *testing.T) {
 	}
 }
 
-// self rebuild's words are Linux distros, each once; none is all; a
-// word that is none is an error; --verbose goes anywhere, --distro is
-// no more.
+// self rebuild takes distros (deduplicated, none means all), rejects
+// unknown ones, allows --verbose anywhere and has no --distro flag.
 func TestRebuildDistros(t *testing.T) {
 	for _, c := range []struct {
 		args []string
@@ -84,8 +82,8 @@ func TestRebuildDistros(t *testing.T) {
 		{[]string{"debian"}, []string{"debian"}, ""},
 		{[]string{"debian", "fedora", "debian"}, []string{"debian", "fedora"}, ""},
 		{[]string{"fedora", "--verbose", "debian"}, []string{"fedora", "debian"}, ""},
-		{[]string{"all"}, nil, `no Linux "all"`},
-		{[]string{"debian", "windows"}, nil, `no Linux "windows", one of debian`},
+		{[]string{"all"}, nil, `unknown distro "all": debian`},
+		{[]string{"debian", "windows"}, nil, `unknown distro "windows": debian`},
 	} {
 		verbose = false
 		got, err := rebuildDistros(parseInterspersed(selfRebuildFlags(), c.args))
@@ -105,7 +103,6 @@ func TestRebuildDistros(t *testing.T) {
 	}
 }
 
-// fakeRepair is a repairEnv that records what it removes.
 type fakeRepair struct {
 	removed []string
 	builder bool
@@ -125,15 +122,15 @@ func (f *fakeRepair) env() repairEnv {
 				rm:     func(o engine.OrphanBuild) error { f.removed = append(f.removed, "build "+o.ID); return nil }}}, nil
 		},
 		leftover: func(context.Context) []check.Leftover {
-			return []check.Leftover{{Item: check.Item{Label: "ssh config gone", Detail: "no machine and no project named gone"}, Kind: "ssh config", Paths: []string{"/x/gone.conf"}}}
+			return []check.Leftover{{Item: check.Item{Label: "ssh entry gone", Detail: "no machine or project of that name"}, Kind: "ssh entry", Paths: []string{"/x/gone.conf"}}}
 		},
 		remove: func(_ context.Context, p string) error { f.removed = append(f.removed, p); return nil },
 	}
 }
 
-// self repair: the vm tools and the Include at once; the builder, the
-// build containers and the ssh entries of gone machines only after a yes (or --yes); no
-// terminal keeps them and says --yes.
+// self repair fixes the vm tools and the Include at once; the builder,
+// build containers and stale ssh entries only after a yes (or --yes);
+// without a terminal it names --yes and removes nothing.
 func TestRunRepair(t *testing.T) {
 	ctx := context.Background()
 	run := func(f *fakeRepair, yes, interactive bool, answer string) string {
@@ -146,9 +143,9 @@ func TestRunRepair(t *testing.T) {
 	}
 	f := &fakeRepair{builder: true}
 	out := run(f, false, true, "n\n")
-	for _, w := range []string{"vm tools", "extracted anew into ~/.cache/vmchamp/vmassets/abc", "there was none",
+	for _, w := range []string{"vm tools", "extracted again into ~/.cache/vmchamp/vmassets/abc and checked · it was missing",
 		"moved to the top of ~/.ssh/config", "vmchamp-builder-vm", "3.0 GiB", "1 left by a killed build", "0123456789ab",
-		"remove the builder vm (3.0 GiB), 1 build container, ssh config gone?", "nothing removed"} {
+		"remove the builder vm (3.0 GiB), 1 build container, ssh entry gone?", "nothing removed"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("no %q in:\n%s", w, out)
 		}
@@ -167,8 +164,12 @@ func TestRunRepair(t *testing.T) {
 		t.Errorf("y removed %q, want %q", f.removed, want)
 	}
 	f = &fakeRepair{}
-	out = run(f, false, false, "")
-	if len(f.removed) != 0 || !strings.Contains(out, "no terminal to ask") || !strings.Contains(out, "  vmchamp self repair --yes") || !strings.Contains(out, "none · the next vm build sets it up") {
+	var o strings.Builder
+	err := runRepair(ctx, f.env(), "/home/u", false, false, bufio.NewReader(strings.NewReader("")), &o)
+	if err == nil || !strings.Contains(err.Error(), "no terminal to answer: remove 1 build container, ssh entry gone?") || !strings.Contains(err.Error(), "pass --yes") {
+		t.Errorf("no terminal: %v", err)
+	}
+	if out = ui.Plain(o.String()); len(f.removed) != 0 || !strings.Contains(out, "none · the next vm build sets it up") {
 		t.Errorf("no terminal: removed %q\n%s", f.removed, out)
 	}
 	f = &fakeRepair{}
@@ -176,19 +177,18 @@ func TestRunRepair(t *testing.T) {
 	if len(f.removed) != 2 {
 		t.Errorf("--yes removed %q", f.removed)
 	}
-	// A failing part: the rest goes on, the error names it.
+	// A failing part does not stop the rest; the error names it.
 	f = &fakeRepair{}
 	env := f.env()
 	env.include = func() (runcfg.IncludeState, error) { return 0, errors.New("read-only") }
-	var o strings.Builder
-	err := runRepair(ctx, env, "/home/u", true, false, bufio.NewReader(strings.NewReader("")), &o)
+	o.Reset()
+	err = runRepair(ctx, env, "/home/u", true, false, bufio.NewReader(strings.NewReader("")), &o)
 	if err == nil || !strings.Contains(err.Error(), "ssh Include") || len(f.removed) != 2 {
 		t.Errorf("failing part: %v, removed %q", err, f.removed)
 	}
 }
 
-// self rebuild with no machine anywhere (no engine, no vm): nothing to
-// build, it says so and succeeds.
+// self rebuild with no machines says so and succeeds.
 func TestSelfRebuildNothing(t *testing.T) {
 	home := t.TempDir()
 	cmd := exec.Command(os.Args[0], "self", "rebuild")
@@ -198,17 +198,16 @@ func TestSelfRebuildNothing(t *testing.T) {
 		"DOCKER_HOST=unix://"+filepath.Join(home, "no-docker.sock"))
 	cmd.Dir = home
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "no base to rebuild: no project has a machine\n") {
+	if err != nil || !strings.Contains(string(out), "nothing rebuilt · no project has a machine\n") {
 		t.Errorf("self rebuild: %v\n%s", err, out)
 	}
 }
 
-// repair's line of the ssh Include, of each state it found.
 func TestIncludeText(t *testing.T) {
 	for state, want := range map[runcfg.IncludeState]string{
 		runcfg.IncludeTop:     "at the top of ~/.ssh/config",
 		runcfg.IncludeMissing: "added at the top of ~/.ssh/config · it was missing",
-		runcfg.IncludeLate:    "moved to the top of ~/.ssh/config · it was " + runcfg.IncludeLate.String(),
+		runcfg.IncludeLate:    "moved to the top of ~/.ssh/config · it was below a Host line",
 	} {
 		if got := ui.Plain(includeText(state)); got != want {
 			t.Errorf("%v: %q, want %q", state, got, want)
@@ -216,16 +215,15 @@ func TestIncludeText(t *testing.T) {
 	}
 }
 
-// check.RepairKinds: never a gone project's files (the user's).
+// check.RepairKinds never includes a gone project's files: they are the user's.
 func TestRepairLeftoverKinds(t *testing.T) {
 	if slices.Contains(check.RepairKinds, "gone project") || slices.Contains(check.RepairKinds, "idle project") {
 		t.Errorf("repair takes projects' files: %q", check.RepairKinds)
 	}
 }
 
-// ownDirs: vmchamp's three dirs, of VMCHAMP_DIR if set; --keep-homes
-// keeps the homes and takes the rest of the data dir; a dir not named
-// vmchamp is refused.
+// ownDirs: vmchamp's three dirs (VMCHAMP_DIR if set); --keep-homes keeps
+// the homes; a dir not named vmchamp is refused.
 func TestOwnDirs(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("VMCHAMP_DIR", root)
@@ -252,8 +250,8 @@ func TestOwnDirs(t *testing.T) {
 	}
 }
 
-// planSSH: the entries of this setup's projects go; the dir goes whole
-// (with the Include) only without another setup's entries in it.
+// planSSH removes this setup's entries; the dir (and the Include) only if
+// no other setup's entries remain.
 func TestPlanSSH(t *testing.T) {
 	home := t.TempDir()
 	settingsDir := t.TempDir()
@@ -262,8 +260,8 @@ func TestPlanSSH(t *testing.T) {
 	for _, f := range []string{"id_ed25519", "id_ed25519.pub", "mine.conf", "mine.known_hosts", "scr.conf"} {
 		os.WriteFile(filepath.Join(ssh, f), nil, 0o600)
 	}
-	os.WriteFile(filepath.Join(settingsDir, "mine-1234abcd.conf"), []byte("backend=vm\n"), 0o600)
-	os.WriteFile(filepath.Join(settingsDir, "x-89abcdef.conf"), []byte("name=scr\nbackend=vm\n"), 0o600)
+	os.WriteFile(filepath.Join(settingsDir, "mine-1234abcd.toml"), []byte("backend = \"vm\"\n"), 0o600)
+	os.WriteFile(filepath.Join(settingsDir, "x-89abcdef.toml"), []byte("name = \"scr\"\nbackend = \"vm\"\n"), 0o600)
 	pl := &uninstallPlan{home: home}
 	pl.planSSH(settingsDir)
 	if !pl.sshDir || len(pl.sshFiles) != 3 {
@@ -277,8 +275,8 @@ func TestPlanSSH(t *testing.T) {
 	}
 }
 
-// uninstall's list: what goes with sizes, the total, then what stays;
-// a cloned repo in a home is named.
+// uninstall's list: what goes with sizes, the total, what stays; names a
+// cloned repo in a home.
 func TestUninstallList(t *testing.T) {
 	pl := &uninstallPlan{
 		home: "/home/u",
@@ -303,28 +301,28 @@ func TestUninstallList(t *testing.T) {
 		plain = append(plain, ui.Plain(l))
 	}
 	got := strings.Join(plain, "\n")
-	want := `vmchamp self uninstall removes:
+	want := `this removes:
     2 machines: app (vm, running), web (container)
     image aaaaaaaaaaaa base debian, 500 MiB on unix:///var/run/docker.sock
     image bbbbbbbbbbbb features layer, 100 MiB on unix:///var/run/docker.sock
     1 boot volume on unix:///var/run/docker.sock
-    the builder vm vmchamp-builder-vm, 2.0 GiB (in the cache dir)
+    the builder vm vmchamp-builder-vm, 2.0 GiB
     ~/.cache/vmchamp, 3.0 GiB
     ~/.config/vmchamp, 4.0 KiB
-    with the homes, cloned repos: web-12345678 (push them first, or --keep-homes)
+    cloned repos in the homes: web-12345678 · push them first, or use --keep-homes
     ~/.ssh/vmchamp (vmchamp's ssh key and entries)
     the Include line in ~/.ssh/config (the file too if nothing else is in it)
     in all about 3.6 GiB
-it leaves:
+this keeps:
     this vmchamp itself: rm /usr/local/bin/vmchamp`
 	if got != want {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
 	}
 }
 
-// runUninstall refuses running machines without --stop, and without a
-// terminal without --yes; a wrong word removes nothing; the word removes
-// the dirs, the ssh dir and the Include, and nothing else of the home.
+// runUninstall needs --stop for running machines and --yes without a
+// terminal; a wrong word removes nothing; the right one removes only the
+// dirs, the ssh dir and the Include.
 func TestRunUninstall(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -335,10 +333,10 @@ func TestRunUninstall(t *testing.T) {
 		err := runUninstall(ctx, pl, stop, yes, interactive, bufio.NewReader(strings.NewReader(answer)), &out)
 		return ui.Plain(out.String()), err
 	}
-	if _, err := run(&uninstallPlan{home: home, running: []string{"app"}}, false, true, true, ""); err == nil || !strings.Contains(err.Error(), "app runs: stop it first (vmchamp stop), or vmchamp self uninstall --stop") {
+	if _, err := run(&uninstallPlan{home: home, running: []string{"app"}}, false, true, true, ""); err == nil || !strings.Contains(err.Error(), "app still runs: vmchamp self uninstall --stop") {
 		t.Errorf("running: %v", err)
 	}
-	if _, err := run(&uninstallPlan{home: home}, false, false, false, ""); err == nil || !strings.Contains(err.Error(), "no terminal to ask: vmchamp self uninstall --yes removes it without asking") {
+	if _, err := run(&uninstallPlan{home: home}, false, false, false, ""); err == nil || !strings.Contains(err.Error(), "no terminal to ask: vmchamp self uninstall --yes") {
 		t.Errorf("no terminal: %v", err)
 	}
 
@@ -377,13 +375,13 @@ func TestRunUninstall(t *testing.T) {
 	}
 }
 
-// settingsName: the name= of the settings, else that of the key.
+// settingsName: the settings' name=, else derived from the key.
 func TestSettingsName(t *testing.T) {
 	d := t.TempDir()
 	a := filepath.Join(d, "proj-1234abcd.conf")
-	os.WriteFile(a, []byte("backend=vm\n"), 0o600)
-	b := filepath.Join(d, "x-89abcdef.conf")
-	os.WriteFile(b, []byte("# c\nname=web\n"), 0o600)
+	os.WriteFile(a, []byte("backend = \"vm\"\n"), 0o600)
+	b := filepath.Join(d, "x-89abcdef.toml")
+	os.WriteFile(b, []byte("# c\nname = \"web\"\n"), 0o600)
 	if settingsName(a) != "proj" || settingsName(b) != "web" || settingsName(filepath.Join(d, "my-app-0000aaaa.conf")) != "my-app" {
 		t.Errorf("%q %q", settingsName(a), settingsName(b))
 	}

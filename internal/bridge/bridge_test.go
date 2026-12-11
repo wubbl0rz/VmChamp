@@ -166,7 +166,7 @@ func TestParseForward(t *testing.T) {
 	// The error names each culprit.
 	for line, want := range map[string]string{
 		"forward 3000 80 0 8080 x 9000 7":      `"0" is not a port (1-65535); "x" is not a port (1-65535)`,
-		"forward 3000 80 4000 443 5000 5001 7": "host port 80 is privileged, take one of 1024 or more; host port 443 is privileged, take one of 1024 or more",
+		"forward 3000 80 4000 443 5000 5001 7": "host port 80 is below 1024; give a higher one as HOSTPORT:3000; host port 443 is below 1024; give a higher one as HOSTPORT:4000",
 		"forward 3000 5000 4000 5000 7":        "host port 5000 is given twice",
 	} {
 		if _, err := Parse(Prefix + line); err == nil || err.Error() != want {
@@ -454,6 +454,6 @@ func TestPick(t *testing.T) {
 		{"cursor", "", "cursor"},
 		{"cursor", "vscode", "vscode"},
 		{"", "jetbrains", "err no jetbrains on the host"},
-		{"", "emacs", "err emacs is no editor"},
+		{"", "emacs", "err unknown editor emacs; known: "},
 	})
 }

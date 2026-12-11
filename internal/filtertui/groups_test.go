@@ -117,7 +117,7 @@ func TestGroupsPane(t *testing.T) {
 	}
 	// vmchamp's cannot be changed: e shows it, d says c copies it.
 	m, _ = press(m, "d")
-	if m.flash != "vmchamp's: c copies it" || len(m.groups) != 3 {
+	if m.flash != "vmchamp's group: c makes a copy you can change" || len(m.groups) != 3 {
 		t.Errorf("d on vmchamp's: %q", m.flash)
 	}
 }
@@ -259,7 +259,7 @@ func TestGroupsDeleteInUse(t *testing.T) {
 	m := groupsModel(t, env)
 	m = cursorOn(t, m, "global", "@office")
 	m, _ = press(m, "d")
-	if k, h := m.hint(); k != warnHint || !strings.Contains(h, "@office is used by rule 5: without it those rules do not read; d again deletes it") {
+	if k, h := m.hint(); k != warnHint || !strings.Contains(h, "@office is used by rule 5: without it those rules are invalid; d again deletes it") {
 		t.Fatalf("hint %v %q", k, h)
 	}
 	m, _ = press(m, "d")
@@ -418,5 +418,28 @@ func TestGroupsGlobalOnly(t *testing.T) {
 	}
 	if _, quit := press(m, "esc"); !quit {
 		t.Error("Esc did not quit")
+	}
+}
+
+// d on the last entry moves the cursor up: a second d deletes the new
+// last one, no index past the end (a panic before, user 2026-12-11).
+func TestGroupsDeleteLastTwice(t *testing.T) {
+	env := &fakeEnv{file: []byte(sample), global: []byte(officeFile)}
+	m := groupsModel(t, env)
+	m = cursorOn(t, m, "global", "@office")
+	m, _ = press(m, "e")
+	for _, a := range []string{"10.20.0.0/16", "10.30.0.0/16", "10.40.0.0/16"} {
+		m, _ = press(m, "end", "a")
+		m = typeText(m, a)
+		m, _ = press(m, "enter")
+	}
+	g, _ := m.openGroup()
+	if len(g.Entries) != 4 {
+		t.Fatalf("entries %v", g.Entries)
+	}
+	m, _ = press(m, "end", "d", "d")
+	g, _ = m.openGroup()
+	if len(g.Entries) != 2 || m.gview.ecur != 1 {
+		t.Errorf("after d d on the last: entries %v cursor %d", g.Entries, m.gview.ecur)
 	}
 }

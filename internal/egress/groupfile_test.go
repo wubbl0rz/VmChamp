@@ -134,7 +134,7 @@ func TestGlobalSource(t *testing.T) {
 	os.Remove(path)
 	os.Mkdir(path, 0o700)
 	rs, errs = Parse([]byte("allow ip/tcp @office:22\n"), []GroupSource{src})
-	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "do not read") || rs.Len() != 1 || rs.rules[0].Broken() == "" {
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "file (") || rs.Len() != 1 || rs.rules[0].Broken() == "" {
 		t.Errorf("unreadable: %v, %d rules", errs, rs.Len())
 	}
 }

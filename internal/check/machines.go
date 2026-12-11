@@ -70,8 +70,7 @@ func dialAll(ms []engine.Machine, timeout time.Duration) map[string]bool {
 func machinesSection(ms []engine.Machine, msErr error, pr probes) Section {
 	s := Section{Title: "machines"}
 	if msErr != nil {
-		s.Items = append(s.Items, Item{Status: Fail, Label: "machines", Detail: oneLine(msErr.Error()),
-			Hint: "the machines cannot be listed; try again, the next vmchamp start shows the same error"})
+		s.Items = append(s.Items, Item{Status: Fail, Label: "machines", Detail: oneLine(msErr.Error())})
 		return s
 	}
 	ms = slices.Clone(ms)
@@ -105,7 +104,7 @@ func machineProblem(m *engine.Machine, pr probes) (it Item, ok bool) {
 	if scratch {
 		target = project.NameOf(m.Name)
 	}
-	it = Item{Status: Warn, Label: m.Name}
+	it = Item{Status: Warn, Label: project.NameOf(m.Name)}
 	if !scratch && dir != "" && pr.notOurs != nil && pr.notOurs(dir) {
 		// Another host user's, on a shared engine: theirs to look after.
 		return Item{}, false
@@ -113,19 +112,19 @@ func machineProblem(m *engine.Machine, pr probes) (it Item, ok bool) {
 	switch {
 	case dir == "" && !scratch:
 		it.Detail = "not made by this vmchamp"
-		it.Hint = "vmchamp rm " + project.NameOf(m.Name) + " · removes it, after asking"
+		it.Hint = "vmchamp rm -m " + project.NameOf(m.Name) + " · removes it"
 	case !scratch && !pr.dirExists(dir):
 		it.Detail = "project directory gone · " + dir
-		it.Hint = "vmchamp rm " + project.NameOf(m.Name) + " · removes it, after asking"
+		it.Hint = "vmchamp move --relink -m " + project.NameOf(m.Name) + " · in its new directory takes it over; vmchamp rm -m " + project.NameOf(m.Name) + " removes it"
 	case m.VsockDown:
-		it.Detail = "its vsock device (" + engine.VsockdName + ") does not run · ssh and the bridge cannot reach it"
-		it.Hint = "vmchamp start " + target + " · starts it again"
+		it.Detail = "a helper (" + engine.VsockdName + ") stopped · ssh cannot reach the machine"
+		it.Hint = "vmchamp start -m " + target + " · starts it again"
 	case m.NetdDown:
-		it.Detail = "its network (netd) does not run · it reaches nothing, ssh and the bridge cannot reach it"
-		it.Hint = "vmchamp start " + target + " · starts it again"
+		it.Detail = "its network helper stopped · it has no network, ssh cannot reach it"
+		it.Hint = "vmchamp start -m " + target + " · starts it again"
 	case m.Running() && m.HasSSH() && !pr.sshUp[m.Name]:
-		it.Detail = "sshd does not answer"
-		it.Hint = "it may still be booting; if it stays so: vmchamp stop " + target + " && vmchamp start " + target
+		it.Detail = "ssh does not answer · it may still be booting"
+		it.Hint = "vmchamp stop -m " + target + " && vmchamp start -m " + target
 	default:
 		return Item{}, false
 	}

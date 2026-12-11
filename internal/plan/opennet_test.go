@@ -9,8 +9,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
 )
 
-// --serve passes on vmchamp-info filter's net requests (base64 in
-// them), and drops those with other characters.
+// --serve passes on filter's net requests (base64) and drops ones with other characters.
 func TestOpenScriptServeNet(t *testing.T) {
 	t.Parallel()
 	for name, shell := range openShells(t) {

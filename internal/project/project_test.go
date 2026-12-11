@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The one IsFile (check and engine had copies).
+// The one IsFile.
 func TestIsFile(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "f")

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -89,7 +90,7 @@ func TestResolveDistros(t *testing.T) {
 		{fedora45, []string{"build", "mise"}, "@development-tools @c-development mise", "mise", "", ""},
 		{alma9, []string{"build", "mise"}, "@development mise", "mise", "", ""},
 		{arch, []string{"build", "mise"}, "base-devel mise", "", "", ""},
-		{debian13, []string{"nope"}, "", "", "", `"nope" is not a feature (vmchamp setup lists them); install packages with apt-get: sudo apt-get install nope`},
+		{debian13, []string{"nope"}, "", "", "", `"nope" is not a feature (vmchamp features on the host lists them); install packages with apt-get: sudo apt-get install nope`},
 		{alma9, []string{"tree"}, "", "", "", "install packages with dnf: sudo dnf install tree"},
 	} {
 		p, err := Resolve(c, tc.names, tc.t)
@@ -302,11 +303,9 @@ var familyTargets = []Target{
 	arch, cachyos,
 }
 
-// Every built-in feature has an entry for each distro family (debian,
-// ubuntu, fedora, rhel, arch: an own one, its family's, or a deliberate
-// refusal), not the "default" by chance: a "default" counts only where
-// the feature has one on purpose (packages or sources under it, or no
-// packages at all, a script only).
+// Every built-in feature has an entry (or a deliberate refusal) for each
+// distro family, not "default" by chance: "default" counts only where the
+// feature has one on purpose (packages or sources under it, or script only).
 func TestBuiltinFamilies(t *testing.T) {
 	c, err := Builtin()
 	if err != nil {
@@ -611,9 +610,8 @@ func TestApplyRepo(t *testing.T) {
 	}
 }
 
-// A feature whose packages are all there adds no repository (the
-// base's mise came from another source for the same packages); its
-// script still runs.
+// A feature whose packages are all there adds no repository (the base's
+// mise came from another source); its script still runs.
 func TestApplyNoRepoWhenInstalled(t *testing.T) {
 	fakeRoot(t, map[string]string{"/etc/bashrc": ""})
 	fs := &fakeSystem{installed: map[string]bool{"mise": true}}
@@ -654,6 +652,35 @@ func TestApplyDryRun(t *testing.T) {
 	for _, w := range []string{"would add repository docker-ce", "would install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin", "would enable and start docker"} {
 		if !strings.Contains(out.String(), w) {
 			t.Errorf("no %q in\n%s", w, out.String())
+		}
+	}
+}
+
+// The feature nix takes devbox from a pinned nixpkgs (a release of
+// nixpkgs-unstable, its tarball's sha256 checked), never the flake
+// registry's nixpkgs of the moment: the pin is in the manifest, so in the
+// layer's key, and tools/upkeep.sh checks it.
+func TestNixFeaturePinsNixpkgs(t *testing.T) {
+	fs, err := Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := fs["nix"].Script["default"]
+	if strings.Contains(s, "nixpkgs#") || strings.Contains(s, "registry") {
+		t.Error("the script takes nixpkgs from the flake registry")
+	}
+	np := regexp.MustCompile(`(?m)^NP=(nixpkgs-[0-9.]+pre[0-9]+\.[0-9a-f]{12})$`).FindStringSubmatch(s)
+	sum := regexp.MustCompile(`(?m)^NPSUM=([0-9a-f]{64})$`).FindStringSubmatch(s)
+	if np == nil || sum == nil {
+		t.Fatalf("no NP= (a nixpkgs-unstable release) or NPSUM= (64 hex) in the script:\n%s", s)
+	}
+	for _, w := range []string{
+		`"https://releases.nixos.org/nixpkgs/$NP/nixexprs.tar.xz"`,
+		`echo "$NPSUM  $t/nixpkgs.tar.xz" | sha256sum -c -`,
+		`eval --raw --file "$t/nixpkgs" devbox.outPath`,
+	} {
+		if !strings.Contains(s, w) {
+			t.Errorf("the script lacks %s", w)
 		}
 	}
 }

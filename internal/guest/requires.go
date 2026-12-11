@@ -6,42 +6,33 @@ import (
 	"strings"
 )
 
-// Requires is where a feature fits (a manifest's "requires"): the
-// kinds of machine (a vm, a container) and the Linuxes it can be on,
-// and what else the machine must have for it: other features,
-// /dev/kvm, or one of several alternatives. An empty list: all of
-// them, nothing. The host checks it (setup's features, start); the
-// machine's vmchamp-info only for its list of features available
-// (InfoFile's kind, nested and linux).
+// Requires is where a feature fits (a manifest's "requires"): kinds of
+// machine, Linuxes, and what else it needs (features, /dev/kvm, or one of
+// several alternatives). An empty list means any. The host enforces it;
+// vmchamp-info uses it only to list available features.
 type Requires struct {
 	// Kind are kinds of machine (RequireKinds): vm (its own kernel),
 	// container (the host's).
 	Kind []string `json:"kind,omitempty" toml:"kind,omitempty"`
-	// Linux are Linuxes by their settings name (debian-oldstable,
-	// alma9, cachyos) or a family's (Families: debian, ubuntu, fedora,
-	// rhel, arch), which stands for all of its Linuxes ("arch" for
-	// CachyOS too).
+	// Linux are settings names (debian-oldstable, alma9) or family names
+	// (Families), which stand for all of their Linuxes.
 	Linux []string `json:"linux,omitempty" toml:"linux,omitempty"`
 	// Features are other features the machine must have on too.
 	Features []string `json:"features,omitempty" toml:"features,omitempty"`
-	// KVM: the machine must have /dev/kvm: nested on a machine that
-	// can have it (Machine.CanKVM: a vm; a container never has it).
+	// KVM: the machine must have /dev/kvm (nested on a vm).
 	KVM bool `json:"kvm,omitempty" toml:"kvm,omitempty"`
 	// Any are alternatives: one of them met is enough.
 	Any []Alternative `json:"any,omitempty" toml:"any,omitempty"`
-	// Hint follows the reason a machine does not fit its kind or
-	// Linux: what to take instead, say.
+	// Hint follows the reason a machine's kind or Linux does not fit.
 	Hint string `json:"hint,omitempty" toml:"hint,omitempty"`
 	// Unfit are machines it does not work on although Kind and Linux
-	// take them: a kind on certain Linuxes, with why; or with certain
-	// other features on there (a clash: Clash).
+	// allow them, or clashes with other features (Clash).
 	Unfit []Unfit `json:"unfit,omitempty" toml:"unfit,omitempty"`
 
-	// What it needs of a container machine, which denies both
-	// otherwise. UserNS: its programs make user namespaces (rootless
-	// containers, a browser's sandbox). Setuid: they run a setuid or
-	// file-capability helper (newuidmap): without sudo the machine
-	// would run with no_new_privs, which ignores both.
+	// What it needs of a container machine, which denies both otherwise.
+	// UserNS: it creates user namespaces (rootless containers, browser
+	// sandbox). Setuid: it runs a setuid or file-capability helper
+	// (newuidmap), which no_new_privs (set without sudo) would ignore.
 	UserNS bool `json:"userns,omitempty" toml:"userns,omitempty"`
 	Setuid bool `json:"setuid,omitempty" toml:"setuid,omitempty"`
 }
@@ -53,10 +44,9 @@ type Alternative struct {
 	KVM      bool     `json:"kvm,omitempty" toml:"kvm,omitempty"`
 }
 
-// Unfit is one of Requires.Unfit: machines of one of Kind (none: any)
-// with one of Linux (settings names or families; none: any) and, if
-// there are Features, with all of those on too (a clash: turning one
-// of them off makes it fit), and Why it does not work there.
+// Unfit is one of Requires.Unfit: machines of one of Kind and one of
+// Linux (empty: any) and, with Features, all of those on (a clash), and
+// Why it does not work there.
 type Unfit struct {
 	Kind     []string `json:"kind,omitempty" toml:"kind,omitempty"`
 	Linux    []string `json:"linux,omitempty" toml:"linux,omitempty"`
@@ -71,8 +61,7 @@ func (u Unfit) takes(kind, distro string) bool {
 		(len(u.Linux) == 0 || slices.Contains(u.Linux, distro) || slices.Contains(u.Linux, FamilyOf(distro)))
 }
 
-// clashes tells whether u is a clash (it has Features) that takes m:
-// its kind and Linux, all of its Features on.
+// clashes tells whether u is a clash that applies to m.
 func (u Unfit) clashes(m Machine) bool {
 	return len(u.Features) > 0 && u.takes(m.Kind, m.Distro) &&
 		!slices.ContainsFunc(u.Features, func(f string) bool { return !slices.Contains(m.Features, f) })
@@ -92,10 +81,8 @@ func (u Unfit) clashText(m Machine) string {
 	return t + ": " + u.Why
 }
 
-// Machine is what a feature's Requires are checked against: a machine's
-// kind (KindVM, KindContainer), Linux (settings names), whether it can
-// have /dev/kvm (CanKVM: its backend has nested) and has it (Nested
-// on), and the features it has on.
+// Machine is what a feature's Requires are checked against. CanKVM: its
+// backend supports nested; Nested: it is on.
 type Machine struct {
 	Kind, Distro   string
 	CanKVM, Nested bool
@@ -105,8 +92,7 @@ type Machine struct {
 // kvm tells whether m has /dev/kvm: nested on one that can have it.
 func (m Machine) kvm() bool { return m.CanKVM && m.Nested }
 
-// The kinds of machine Requires.Kind names (engine.Kind's names): a vm,
-// its own kernel; a container, the host's.
+// The kinds of machine Requires.Kind names (engine.Kind's names).
 const (
 	KindVM        = "vm"
 	KindContainer = "container"
@@ -134,8 +120,7 @@ func CatalogLookup(cat map[string]*Feature) Lookup {
 	}
 }
 
-// Needs tells what the features names of cat (missing ones: nothing)
-// need of a container machine: user namespaces, setuid helpers.
+// Needs tells what the features names need of a container machine.
 func Needs(cat map[string]*Feature, names []string) (userns, setuid bool) {
 	for _, n := range names {
 		if f := cat[n]; f != nil && f.Requires != nil {
@@ -149,8 +134,8 @@ func Needs(cat map[string]*Feature, names []string) (userns, setuid bool) {
 // RequireKinds are the kinds Requires.Kind may name.
 var RequireKinds = []string{KindVM, KindContainer}
 
-// check is an error for a name r does not know, or a need it cannot
-// mean (itself, an empty alternative).
+// check refuses unknown names and meaningless needs (itself, an empty
+// alternative).
 func (r *Requires) check(name string) error {
 	if r == nil {
 		return nil
@@ -228,12 +213,9 @@ func knownLinux(l string) bool {
 	return slices.Contains(familyNames(), l) || FamilyOf(l) != ""
 }
 
-// Fits says why a machine of kind with the Linux distro (settings
-// names) cannot have the feature, "" if it can: "vm only", "only on
-// debian, ubuntu", the Hint after a colon, an Unfit's why ("not on a
-// container with alma8: …"). nil fits everywhere. Only kind and Linux:
-// Possible, Clash and Missing say the rest (an Unfit with Features is a
-// clash, not here: turning those off makes it fit).
+// Fits says why a machine of kind with the Linux distro cannot have the
+// feature ("vm only", "only on debian, ubuntu", plus Hint), "" if it can.
+// Kind and Linux only: Possible, Clash and Missing say the rest.
 func (r *Requires) Fits(kind, distro string) string {
 	if r == nil {
 		return ""
@@ -258,11 +240,8 @@ func (r *Requires) Fits(kind, distro string) string {
 	return why
 }
 
-// Possible says why the feature can never be on a machine like m (its
-// Kind, Distro and CanKVM), whatever its other features and nested are,
-// "" if some choice of them makes it fit: Fits, or a need nothing
-// there meets ("needs docker (vm only: …)", "needs a vm with nested").
-// of looks up the features it needs.
+// Possible says why the feature can never be on a machine like m,
+// whatever its features and nested are; "" if some choice makes it fit.
 func (r *Requires) Possible(m Machine, of Lookup) string {
 	return r.possible(m, of, nil)
 }
@@ -290,9 +269,7 @@ func (r *Requires) possible(m Machine, of Lookup, seen []*Requires) string {
 	return ""
 }
 
-// featuresPossible says why one of the features fs can never be on
-// such a machine: "needs docker (vm only)", "needs x (no such
-// feature)".
+// featuresPossible says why one of fs can never be on such a machine.
 func featuresPossible(fs []string, m Machine, of Lookup, seen []*Requires) string {
 	for _, f := range fs {
 		fr, ok := of(f)
@@ -322,11 +299,9 @@ func (r *Requires) possibleAny(m Machine, of Lookup, seen []*Requires) []Alterna
 	return as
 }
 
-// Missing says what m lacks of what the feature needs beyond its
-// kind and Linux (Fits): "needs docker", "needs nested", "needs
-// docker or podman, or nested"; "" if nothing. Of the alternatives
-// (Any) it names those a machine like m (Possible) can have;
-// of looks them up.
+// Missing says what m lacks beyond kind and Linux ("needs docker or
+// podman, or nested on"), "" if nothing. Of Any it names only the
+// alternatives m could have.
 func (r *Requires) Missing(m Machine, of Lookup) string {
 	if r == nil {
 		return ""
@@ -353,9 +328,8 @@ func (r *Requires) Missing(m Machine, of Lookup) string {
 	return "needs " + r.anyText(as, m.CanKVM)
 }
 
-// Clash says why the feature cannot be on m beside other features m
-// has on (an Unfit with Features that takes m), "" if it can: "not with
-// docker on alma8: why". Only its own Unfit: ClashWith says both ways.
+// Clash says why the feature clashes with m's features by its own Unfit,
+// "" if not. ClashWith checks both ways.
 func (r *Requires) Clash(m Machine) string {
 	if r == nil {
 		return ""
@@ -368,9 +342,8 @@ func (r *Requires) Clash(m Machine) string {
 	return ""
 }
 
-// ClashWith says why feature name (off) cannot go on m beside the
-// features m has on, "" if it can: its own Unfit names them (Clash on
-// m with it on), or one of theirs names it. of looks them up.
+// ClashWith says why feature name cannot be turned on beside m's
+// features, by its Unfit or theirs; "" if it can.
 func ClashWith(name string, m Machine, of Lookup) string {
 	on := m
 	on.Features = append(slices.DeleteFunc(slices.Clone(m.Features), func(f string) bool { return f == name }), name)
@@ -418,8 +391,7 @@ func (a Alternative) met(m Machine) bool {
 	return !a.KVM || m.kvm()
 }
 
-// text is a for a reason on a machine that can have /dev/kvm (canKVM)
-// or not: "docker", "build and nested".
+// text is a for a reason: "docker", "build and nested on".
 func (a Alternative) text(canKVM bool) string {
 	parts := slices.Clone(a.Features)
 	if a.KVM {
@@ -429,7 +401,7 @@ func (a Alternative) text(canKVM bool) string {
 }
 
 // anyText is the alternatives as for "needs ": "docker or podman, or
-// nested".
+// nested on".
 func (r *Requires) anyText(as []Alternative, canKVM bool) string {
 	var ts []string
 	for _, a := range as {
@@ -441,13 +413,12 @@ func (r *Requires) anyText(as []Alternative, canKVM bool) string {
 	return strings.Join(ts, " or ")
 }
 
-// kvmText is what gives a machine /dev/kvm: nested if it can have it
-// (Machine.CanKVM), else another machine.
+// kvmText is what gives a machine /dev/kvm.
 func kvmText(canKVM bool) string {
 	if canKVM {
-		return "nested"
+		return "nested on"
 	}
-	return "a vm with nested"
+	return "a vm with nested on"
 }
 
 // Text is r for a list: "vm", "debian,fedora", "vm; debian", "docker",

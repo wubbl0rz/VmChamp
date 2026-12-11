@@ -8,10 +8,8 @@ import (
 	"testing"
 )
 
-// kvmRun runs kvmSetup(nested) for user max with its commands faked:
-// group kvm there or not, max's groups, /dev/kvm's mode ("" no device),
-// a udev rule for kvm in the distro's rules or not. It returns the log
-// of what changed and the dir.
+// kvmRun runs kvmSetup for user max with faked commands (mode "": no
+// /dev/kvm) and returns the log of changes and the dir.
 func kvmRun(t *testing.T, nested, group bool, groups, mode string, udevRule bool) (string, string) {
 	t.Helper()
 	if _, err := exec.LookPath("sh"); err != nil {
@@ -62,8 +60,7 @@ func kvmRun(t *testing.T, nested, group bool, groups, mode string, udevRule bool
 		{kvmDev, filepath.Join(dir, "kvm")},
 		{kvmUdevRule, filepath.Join(dir, "etc/rules.d/65-vmchamp-kvm.rules")},
 		{kvmUdevDirs[0] + "/", lib + "/"},
-		{kvmUdevDirs[1] + "/", filepath.Join(dir, "none") + "/"},
-		{kvmUdevDirs[2] + "/", filepath.Join(dir, "etc/rules.d") + "/"},
+		{kvmUdevDirs[1] + "/", filepath.Join(dir, "etc/rules.d") + "/"},
 		{"mkdir -p /etc/udev/rules.d", "mkdir -p " + filepath.Join(dir, "etc/rules.d")},
 	} {
 		if nested && !strings.Contains(s, r[0]) {
@@ -80,8 +77,7 @@ func kvmRun(t *testing.T, nested, group bool, groups, mode string, udevRule bool
 	return string(b), dir
 }
 
-// With nested the user gets into group kvm, made if missing, and
-// /dev/kvm is root:kvm 0660 unless all may use it.
+// With nested: user in group kvm (made if missing), /dev/kvm root:kvm 0660 unless world-usable.
 func TestKVMSetupNested(t *testing.T) {
 	log, dir := kvmRun(t, true, false, "max users", "600", true)
 	for _, want := range []string{"groupadd -r kvm\n", "chown root:kvm " + filepath.Join(dir, "kvm") + "\n", "chmod 0660 " + filepath.Join(dir, "kvm") + "\n", "gpasswd -a max kvm\n"} {
@@ -103,7 +99,7 @@ func TestKVMSetupNested(t *testing.T) {
 	}
 }
 
-// No udev rule for kvm in the distro's: vmchamp's.
+// Without a distro udev rule for kvm, vmchamp writes its own.
 func TestKVMSetupUdevRule(t *testing.T) {
 	_, dir := kvmRun(t, true, true, "max kvm", "660", false)
 	b, err := os.ReadFile(filepath.Join(dir, "etc/rules.d/65-vmchamp-kvm.rules"))
@@ -112,8 +108,7 @@ func TestKVMSetupUdevRule(t *testing.T) {
 	}
 }
 
-// Without nested the user leaves group kvm (the base put it in), and
-// nothing else changes; not in it, nothing at all.
+// Without nested the user only leaves group kvm (the base put it in).
 func TestKVMSetupNotNested(t *testing.T) {
 	if log, _ := kvmRun(t, false, true, "max users kvm", "660", true); log != "gpasswd -d max kvm\n" {
 		t.Errorf("got:\n%s", log)

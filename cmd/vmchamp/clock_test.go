@@ -15,16 +15,15 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// clockBackend answers vmchamp internal guest settime as a machine whose clock
-// is off by off, and records the command and its user.
+// clockBackend fakes settime on a machine whose clock is off by off, and
+// records the command and its user.
 type clockBackend struct {
 	fakeBase
 	off  time.Duration
 	argv []string
 	user string
 	fail string
-	// flood: bytes written to stdout and stderr (as a machine's root
-	// may) before failing.
+	// flood: bytes written to stdout and stderr before failing.
 	flood int
 }
 
@@ -46,8 +45,8 @@ func (c *clockBackend) Exec(_ context.Context, _ io.Writer, _ string, o engine.E
 	return nil
 }
 
-// A vm's clock is set by the guest binary, as root, from the host's
-// clock as it was sent; a container has the host's: nothing to set.
+// A vm's clock is set as root from the host's; a container shares the
+// host's clock.
 func TestGuestClock(t *testing.T) {
 	p := isolatedProject(t)
 	if guestClock(&engine.Machine{Backend: engine.BackendContainer}, &clockBackend{}, p) != nil {
@@ -76,8 +75,6 @@ func TestGuestClock(t *testing.T) {
 	}
 }
 
-// floodAlloc is what the host allocates while f takes a machine's
-// endless output.
 func floodAlloc(f func()) uint64 {
 	var a, b runtime.MemStats
 	runtime.GC()
@@ -87,8 +84,8 @@ func floodAlloc(f func()) uint64 {
 	return b.TotalAlloc - a.TotalAlloc
 }
 
-// A machine that answers settime with endless output does not take the
-// host's memory: the bridge keeps the head of it.
+// A machine flooding settime's output cannot exhaust the host's memory:
+// the bridge keeps only the head.
 func TestGuestClockFlood(t *testing.T) {
 	p := isolatedProject(t)
 	b := &clockBackend{flood: 64 << 20}
@@ -102,7 +99,7 @@ func TestGuestClockFlood(t *testing.T) {
 	}
 }
 
-// probe keeps probeMax of what a probe prints.
+// probe keeps at most probeMax of a probe's output.
 func TestProbeFlood(t *testing.T) {
 	b := &clockBackend{flood: 64 << 20}
 	var out string

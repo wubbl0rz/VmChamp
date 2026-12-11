@@ -1,14 +1,11 @@
 package netd
 
-// The tap client (`vmchamp internal tap`): it runs in a container's own network
-// namespace (NET_ADMIN there, /dev/net/tun), makes tap0, gives it the
-// guest address of netd's Network (--network), the default route via
-// its gateway, the MTU and resolv.conf, and pumps its frames in the
-// framing link.serve speaks (QEMU's stream netdev: a 4-byte big-endian
-// length, then the Ethernet frame) over its stdin and stdout, to a
-// `vmchamp internal netd --container` on the host that owns that stream (a
-// hijacked exec of the engine). When the stream ends, tap0 goes with the
-// process: the container is left without a network (fails closed).
+// The tap client (`vmchamp internal tap`) runs in a container's own
+// network namespace: it makes tap0 with the guest address, default route,
+// MTU and resolv.conf of netd's Network, and pumps its frames in
+// link.serve's framing over stdin/stdout to `vmchamp internal netd
+// --container` on the host (a hijacked exec of the engine). When the
+// stream ends, tap0 goes with the process: no network (fails closed).
 
 import (
 	"bufio"
@@ -128,10 +125,10 @@ const header14 = 14
 // 4 MiB at netd.MTU, in the container's memory.
 const tapBuffers = 64
 
-// writeResolv makes path name netd's DNS (w's gateway): in place if it is a file (a
-// bind mount of the engine's, which cannot be replaced), else (a
-// symlink, as to systemd-resolved's stub, which has no DNS here) a file
-// put in its place. It follows no symlink.
+// writeResolv makes path name netd's DNS (w's gateway): in place if it
+// is a file (the engine's bind mount, which cannot be replaced), else (a
+// symlink, as to systemd-resolved's stub) a file put in its place. It
+// follows no symlink.
 func writeResolv(path string, w Network) error {
 	data := []byte("nameserver " + w.Gateway().String() + "\n")
 	fd, err := unix.Open(path, unix.O_WRONLY|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)

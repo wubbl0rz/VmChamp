@@ -2,9 +2,8 @@ package engine
 
 import "fmt"
 
-// MachinePaths are where vmchamp keeps a machine's files on the host, for
-// vmchamp status --verbose. "" is a path not known (or of none: a
-// container has no machine dir). Finding them makes and changes nothing.
+// MachinePaths are a machine's files on the host, for status --verbose; ""
+// if unknown or none. Read only.
 type MachinePaths struct {
 	Dir      string // vm: the machine dir (root disk, kernel, initrd, console.log, machine.json)
 	Console  string // its console log (Caps.Console): a vm's, in Dir
@@ -18,9 +17,8 @@ type pather interface {
 	paths(m *Machine, eng string) MachinePaths
 }
 
-// PathsOf are the paths of m; eng is the engine a container is of
-// (BaseEngine, as its vmchamp.engine label says), "" if not known: then
-// it has no runtime dir.
+// PathsOf are m's paths; eng is a container's engine (BaseEngine), "" if
+// unknown, and then there is no runtime dir.
 func PathsOf(m *Machine, eng string) MachinePaths {
 	if b, err := BackendNamed(m.Backend); err == nil {
 		if p, ok := b.(pather); ok {
@@ -30,8 +28,7 @@ func PathsOf(m *Machine, eng string) MachinePaths {
 	return MachinePaths{}
 }
 
-// ConsoleLog is the console log of the machine name of backend (one
-// with Caps.Console), whether it is there or not.
+// ConsoleLog is the console log path of machine name (Caps.Console), existing or not.
 func ConsoleLog(backend, name string) (string, error) {
 	if p := PathsOf(&Machine{Name: name, Backend: backend}, "").Console; p != "" {
 		return p, nil

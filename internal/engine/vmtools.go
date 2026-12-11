@@ -29,33 +29,26 @@ const (
 	SourceEnv      = "env"
 )
 
-// errVMToolMissing: a helper is not there at all.
 var errVMToolMissing = errors.New("not found")
 
-// errNoBundle is VMTools of a vmchamp built without the bundle (no
-// vmassets tag) and without the developers' variables.
+// errNoBundle: built without the vmassets tag and no developer variables set.
 var errNoBundle = fmt.Errorf("this vmchamp has no QEMU and virtiofsd built in (build.sh embeds them): %w", errVMToolMissing)
 
-// VMTools is the qemu and virtiofsd the vm backend runs and qemu's -L
-// dir ("" = qemu's own). In order: $VMCHAMP_QEMU, $VMCHAMP_VIRTIOFSD and
-// $VMCHAMP_QEMU_DATA ("env", for developers); the embedded bundle,
-// extracted once to the user cache ("embedded"). Never the host's own:
-// vmchamp runs only the QEMU and virtiofsd it ships. Missing paths are
-// "" and err says so.
+// VMTools is the qemu, virtiofsd and qemu -L dir ("" = qemu's own) to run:
+// $VMCHAMP_QEMU, $VMCHAMP_VIRTIOFSD, $VMCHAMP_QEMU_DATA for developers, else
+// the embedded bundle extracted to the cache. Never the host's own: vmchamp
+// runs only the QEMU and virtiofsd it ships.
 func VMTools() (qemu, virtiofsd, dataDir, source string, err error) {
 	t := vmToolsNow()
 	return t.qemu, t.virtiofsd, t.data, t.source, t.err
 }
 
-// vmToolsNow is VMTools' tools, the bundle extracted, with
-// vhost-device-vsock (vmTools.vsockd).
+// vmToolsNow is VMTools with the bundle extracted, plus vsockd.
 func vmToolsNow() vmTools {
 	return vmToolsFrom(os.Getenv, embeddedTools)
 }
 
-// lookVMTools is VMTools without writing a file: the embedded bundle's
-// paths are where it is or would be extracted, with the versions of its
-// VERSIONS. For status, ls and the like; start extracts (VMTools).
+// lookVMTools is VMTools without extracting anything, for status and ls.
 func lookVMTools() vmTools {
 	return vmToolsFrom(os.Getenv, embeddedLook)
 }
@@ -63,18 +56,17 @@ func lookVMTools() vmTools {
 type vmTools struct {
 	qemu, virtiofsd, data, source string
 	err                           error
-	// vsockd is the vhost-device-vsock that network closed needs, "" for none: $VMCHAMP_VSOCKD, else the bundle's. Not the
-	// host's: vmchamp's is patched (tools/qemu-static/patches), an
-	// upstream one loses what the guest sends. Its absence is no err.
+	// vsockd (network closed): $VMCHAMP_VSOCKD, else the bundle's, never the
+	// host's: upstream loses guest data, ours is patched
+	// (tools/qemu-static/patches). Its absence is no err.
 	vsockd string
-	// Of the embedded bundle's VERSIONS, "" for a tool not from it.
+	// From the bundle's VERSIONS; "" for a tool not from it.
 	qemuVer, virtiofsdVer, vsockdVer string
-	// bundled: data is the bundle's, checked by its SHA256SUMS.
+	// bundled: data is the bundle's, checked against its SHA256SUMS.
 	bundled bool
 }
 
-// vmToolsFrom resolves VMTools: env overrides on top of embedded.
-// embedded is not called when env sets both binaries.
+// vmToolsFrom applies env overrides on top of embedded, which is not called when env sets both binaries.
 func vmToolsFrom(getenv func(string) string, embedded func() (vmTools, bool)) vmTools {
 	t := vmToolsEnv(getenv, embedded)
 	if p := getenv("VMCHAMP_VSOCKD"); p != "" {
@@ -83,7 +75,6 @@ func vmToolsFrom(getenv func(string) string, embedded func() (vmTools, bool)) vm
 	return t
 }
 
-// vmToolsEnv is vmToolsFrom for qemu, virtiofsd and qemu's data.
 func vmToolsEnv(getenv func(string) string, embedded func() (vmTools, bool)) vmTools {
 	eq, ev, ed := getenv("VMCHAMP_QEMU"), getenv("VMCHAMP_VIRTIOFSD"), getenv("VMCHAMP_QEMU_DATA")
 	var t vmTools
@@ -113,7 +104,6 @@ func vmToolsEnv(getenv func(string) string, embedded func() (vmTools, bool)) vmT
 	return t
 }
 
-// embeddedTools is the extracted bundle; false without one.
 var embeddedTools = sync.OnceValues(func() (vmTools, bool) {
 	if vmAssets == nil {
 		return vmTools{}, false
@@ -122,8 +112,7 @@ var embeddedTools = sync.OnceValues(func() (vmTools, bool) {
 	if err != nil {
 		return vmTools{source: SourceEmbedded, err: err}, true
 	}
-	// Its lock is held until this run ends: no other run removes the
-	// version while this one starts helpers from it.
+	// The lock is held until exit, so no run removes this version under us.
 	dir, _, err := useVMAssets(base, vmAssets)
 	if err != nil {
 		return vmTools{source: SourceEmbedded, err: err}, true
@@ -135,7 +124,6 @@ var embeddedTools = sync.OnceValues(func() (vmTools, bool) {
 	return t, true
 })
 
-// embeddedLook is embeddedTools without extracting (lookVMTools).
 var embeddedLook = sync.OnceValues(func() (vmTools, bool) {
 	if vmAssets == nil {
 		return vmTools{}, false
@@ -147,10 +135,8 @@ var embeddedLook = sync.OnceValues(func() (vmTools, bool) {
 	return lookEmbedded(base, vmAssets), true
 })
 
-// lookEmbedded is the tools of bundle as extracted to base: the extracted
-// copy's VERSIONS if it is there, else the bundle's own. vhost-device-vsock
-// only if the bundle has it: the extracted copy, else the bundle's
-// SHA256SUMS (its first file), which the extraction checks it against.
+// lookEmbedded is the bundle's tools as (to be) extracted to base; vsockd
+// only if the extracted copy or the bundle's SHA256SUMS (its first file) has it.
 func lookEmbedded(base string, bundle []byte) vmTools {
 	dir := bundleDir(base, bundle)
 	t := bundleTools(dir, readVersions(filepath.Join(dir, "VERSIONS"), bundle))
@@ -164,7 +150,6 @@ func lookEmbedded(base string, bundle []byte) vmTools {
 	return t
 }
 
-// bundleLists tells whether the SHA256SUMS of bundle names the file name.
 func bundleLists(bundle []byte, name string) bool {
 	b, err := bundleFile(bundle, "SHA256SUMS")
 	if err != nil {
@@ -186,8 +171,7 @@ func vmAssetsBase() (string, error) {
 	return filepath.Join(cache, "vmassets"), nil
 }
 
-// bundleTools is the tools in dir, the bundle's, of versions v: qemu's
-// unknownVersion if v does not say (a bundle without VERSIONS).
+// bundleTools is the bundle's tools in dir; qemu is unknownVersion without VERSIONS.
 func bundleTools(dir string, v bundleVersions) vmTools {
 	if v.qemu == "" {
 		v.qemu = unknownVersion
@@ -199,10 +183,8 @@ func bundleTools(dir string, v bundleVersions) vmTools {
 	}
 }
 
-// bundleVersions are the versions a bundle's VERSIONS names, "" if not.
 type bundleVersions struct{ qemu, virtiofsd, vsockd string }
 
-// readVersions reads the VERSIONS file at path, else the one in bundle.
 func readVersions(path string, bundle []byte) bundleVersions {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -213,9 +195,7 @@ func readVersions(path string, bundle []byte) bundleVersions {
 	return parseVersions(string(b))
 }
 
-// parseVersions reads VERSIONS (tools/qemu-static): "qemu 11.1.3 sha256:…",
-// "virtiofsd v1.15.0 commit:…" and "vhost-device-vsock main@ff9c679
-// commit:…" lines.
+// parseVersions reads VERSIONS lines like "qemu 11.1.3 sha256:…" (tools/qemu-static).
 func parseVersions(s string) bundleVersions {
 	var v bundleVersions
 	for line := range strings.Lines(s) {
@@ -235,11 +215,10 @@ func parseVersions(s string) bundleVersions {
 	return v
 }
 
-// maxVersions bounds the VERSIONS read from a bundle.
+// maxVersions bounds a file read from a bundle.
 const maxVersions = 1 << 20
 
-// bundleFile reads the file name of tar.xz bundle, decompressing only up
-// to it (VERSIONS comes second).
+// bundleFile reads name from the tar.xz bundle, decompressing only up to it.
 func bundleFile(bundle []byte, name string) ([]byte, error) {
 	xr, err := xz.NewReader(bytes.NewReader(bundle))
 	if err != nil {
@@ -260,15 +239,12 @@ func bundleFile(bundle []byte, name string) ([]byte, error) {
 	}
 }
 
-// bundleDir is where bundle is extracted to in base: base/<sha256[:12]>.
 func bundleDir(base string, bundle []byte) string {
 	sum := sha256.Sum256(bundle)
 	return filepath.Join(base, hex.EncodeToString(sum[:])[:12])
 }
 
-// untarXZ extracts the dirs and regular files of tar.xz b into dir:
-// binaries (qemu-system-*, virtiofsd, vhost-device-vsock) 0755, the rest
-// 0644.
+// untarXZ extracts dirs and regular files of b into dir; only the known binaries get 0755.
 func untarXZ(dir string, b []byte) error {
 	xr, err := xz.NewReader(bytes.NewReader(b))
 	if err != nil {
@@ -321,8 +297,7 @@ func untarXZ(dir string, b []byte) error {
 	}
 }
 
-// checkSums checks every file in dir against dir/SHA256SUMS
-// ("<hex>  <path>" lines), which must list all of them.
+// checkSums checks every file in dir against dir/SHA256SUMS, which must list exactly them.
 func checkSums(dir string) error {
 	f, err := os.Open(filepath.Join(dir, "SHA256SUMS"))
 	if err != nil {

@@ -38,7 +38,7 @@ func TestBytes(t *testing.T) {
 	}
 }
 
-// AgoAt is the one copy of the rule (check had its own, without "just now").
+// AgoAt's boundaries: under a minute is "just now", 48h turns into days.
 func TestAgoAt(t *testing.T) {
 	now := time.Date(2026, 12, 2, 16, 0, 0, 0, time.UTC)
 	for d, want := range map[time.Duration]string{

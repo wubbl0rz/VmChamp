@@ -1,11 +1,8 @@
-// Package engine builds the image and runs the machines. Build talks to
-// the host's engine (Docker, Podman, …), or the QEMU builder VM's (see
-// qbuilder.go), through the Docker Engine API (no CLI) and runs the
-// Dockerfile with openshift/imagebuilder, which executes it with plain
-// container/exec/archive/commit calls: no BuildKit, no /build endpoint.
-// A machine is a QEMU VM booting the distro's own kernel from a disk made
-// of the image (vm.go, vmdisk.go), or a container of the host's engine
-// (docker.go).
+// Package engine builds images and runs machines. Builds go through the
+// Docker Engine API (host engine or the builder VM, qbuilder.go) with
+// openshift/imagebuilder: plain container/exec/commit calls, no BuildKit.
+// A machine is a QEMU VM booting a disk made of the image (vm.go, vmdisk.go)
+// or a container of the host's engine (docker.go).
 package engine
 
 import (
@@ -28,38 +25,28 @@ type BuildOptions struct {
 	Dockerfile string // the instructions (not a path)
 	Context    string // build context directory
 	OutRef     string // e.g. "vmchamp-proj:latest"
-	// WorkingDir is set on the committed image instead of a WORKDIR, which
-	// makes imagebuilder archive the directory and its parents after every
-	// later step. "" keeps what the Dockerfile left.
+	// WorkingDir is set at commit: a WORKDIR makes imagebuilder archive the
+	// dir and its parents after every later step.
 	WorkingDir string
-	// Log gets the whole output, raw, LogPath names it (a path, or the
-	// command that shows it) in the error of a failed step. Nil logs
-	// nothing.
+	// Log gets the raw output; a failed step's error names LogPath.
 	Log     io.Writer
 	LogPath string
-	// Verbose shows the whole output on a terminal too, not the progress
-	// line (see progress).
+	// Verbose shows the whole output instead of the progress line.
 	Verbose bool
-	// Spinner is the line the build shows its progress on, the command's
-	// (ui.Task.Spinner), whose clock it keeps. Nil: a line per step.
+	// Spinner shows the progress; nil prints a line per step.
 	Spinner *ui.Spinner
 	// Out gets the lines shown without a spinner (nil: stdout).
 	Out io.Writer
-	// Mounts go into the build container (the RUN steps see them; the
-	// image does not get them).
+	// Mounts go into the build container only, not the image.
 	Mounts []docker.HostMount
-	// Prepared is called once the build container is made (nil: not).
+	// Prepared, if set, is called once the build container is made.
 	Prepared func()
-	// Labels, if not nil, gives labels to put on the image after the
-	// last step, before the commit (an error fails the build): what the
-	// steps found out.
+	// Labels, if set, gives labels for the image after the last step.
 	Labels func() (map[string]string, error)
 }
 
-// Build runs the Dockerfile in one build container and commits the result
-// as OutRef, showing its progress on stdout (see progress). Only
-// single-stage Dockerfiles are supported. The image OutRef named before
-// stays: see RemoveIfUntagged.
+// Build runs a single-stage Dockerfile in one build container and commits it
+// as OutRef. The image OutRef named before stays (see RemoveIfUntagged).
 func Build(ctx context.Context, cli *docker.Client, o BuildOptions) error {
 	node, err := imagebuilder.ParseDockerfile(strings.NewReader(o.Dockerfile))
 	if err != nil {
@@ -101,9 +88,7 @@ func Build(ctx context.Context, cli *docker.Client, o BuildOptions) error {
 	if o.Prepared != nil {
 		o.Prepared()
 	}
-	// A RUN step does not watch ctx: on Ctrl+C the build container is
-	// killed, which ends the step. Release removes it then. Prepare made the
-	// container, so this does not race with setting it.
+	// A RUN step ignores ctx: kill the container on cancel to end it.
 	if e.Container != nil {
 		id := e.Container.ID
 		defer context.AfterFunc(ctx, func() {
@@ -127,8 +112,7 @@ func Build(ctx context.Context, cli *docker.Client, o BuildOptions) error {
 		maps.Copy(b.RunConfig.Labels, ls)
 	}
 	b.RunConfig.Labels = labelTestRun(b.RunConfig.Labels)
-	// The commit would take the build container's BuildLabel over:
-	// empty, the image's (and its machines') says no build.
+	// Clear the build container's BuildLabel so the image does not inherit it.
 	if b.RunConfig.Labels == nil {
 		b.RunConfig.Labels = map[string]string{}
 	}
@@ -138,14 +122,12 @@ func Build(ctx context.Context, cli *docker.Client, o BuildOptions) error {
 	if err := e.Commit(b); err != nil {
 		return err
 	}
-	// Interrupted during the commit: the image may be there, but the
-	// caller is to stop.
+	// Interrupted during the commit: the image may exist, but stop anyway.
 	return ctx.Err()
 }
 
-// Pull pulls ref from its registry, also when the engine has it: a build
-// FROM it only pulls a missing image. It shows so on sp, the command's
-// line, or without one in a line on out (nil: stdout).
+// Pull pulls ref even if the engine has it (a build FROM only pulls missing
+// images); progress on sp, else a line on out (nil: stdout).
 func Pull(ctx context.Context, cli *docker.Client, ref string, sp *ui.Spinner, out io.Writer) error {
 	repo, tag := docker.ParseRepositoryTag(ref)
 	if tag == "" {
@@ -166,9 +148,8 @@ func Pull(ctx context.Context, cli *docker.Client, ref string, sp *ui.Spinner, o
 	return nil
 }
 
-// execute is dockerclient's Execute plus a ctx check before each step: main
-// catches Ctrl+C with signal.NotifyContext, so without it a build would not
-// stop until it is done. It reports each RUN step to pr.
+// execute is dockerclient's Execute with a ctx check before each step, so
+// Ctrl+C stops a build, and RUN steps reported to pr.
 func execute(ctx context.Context, e *dockerclient.ClientExecutor, b *imagebuilder.Builder, node *parser.Node, pr *progress, stdout, stderr *lineWriter) error {
 	for i, child := range node.Children {
 		if err := ctx.Err(); err != nil {

@@ -1,8 +1,8 @@
 package main
 
-// The downgrade guard: a machine made by a newer vmchamp (a higher
-// plan.MachineRev or engine.ContainerRev than this one's) is neither
-// started nor replaced by this one, which would give it older contents.
+// Downgrade guard: a machine made by a newer vmchamp (higher plan.MachineRev
+// or engine.ContainerRev) is neither started nor replaced by an older one,
+// which would give it older contents.
 
 import (
 	"fmt"
@@ -13,23 +13,18 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// builtByLabel records on a machine the vmchamp that made it
-// (version.String: "1.4.2", "dev-3516242ab12c"); status shows it.
+// builtByLabel records the vmchamp version that made a machine; status shows it.
 const builtByLabel = "vmchamp.built-by"
 
-// machineRevLabel records on a machine the plan.MachineRev of the
-// vmchamp that made it (the hash has it too, but not readably): one of
-// a higher rev is made by a newer vmchamp (madeByNewer).
+// machineRevLabel records plan.MachineRev readably (the hash has it too).
 const machineRevLabel = "vmchamp.machine-rev"
 
-// madeByLabels are the labels saying which vmchamp made a new machine.
 func madeByLabels() map[string]string {
 	return map[string]string{builtByLabel: version.String(), machineRevLabel: strconv.Itoa(plan.MachineRev)}
 }
 
-// newerError is madeByNewer's: machine name was made by vmchamp by
-// (builtByLabel, "" unknown), of machine rev rev (container rev on
-// container, kind says which), newer than this one's, own.
+// newerError: machine name was made by vmchamp by ("" unknown) with a higher
+// rev of kind than this one's own.
 type newerError struct {
 	name, by   string
 	kind       string
@@ -49,11 +44,8 @@ func (e *newerError) Error() string {
 	return fmt.Sprintf("%s was made by %s (%s rev %d, this one has %d), this is %s: install a newer vmchamp", e.name, by, e.kind, e.rev, e.own, e.thisVer)
 }
 
-// madeByNewer is the error for machine m (of name) made by a newer
-// vmchamp: its machineRevLabel above plan.MachineRev, or a container's
-// engine.ContainerRevLabel above engine.ContainerRev. nil for m nil or
-// one of this vmchamp's revs or older (one without the labels is of a
-// vmchamp before them: older).
+// madeByNewer is an error if m was made by a newer vmchamp (by its rev
+// labels; one without them is not refused).
 func madeByNewer(name string, m *engine.Machine) error {
 	if m == nil {
 		return nil
@@ -74,7 +66,6 @@ func madeByNewer(name string, m *engine.Machine) error {
 	return nil
 }
 
-// newerHint is newerError's fix, for status's line.
 func (e *newerError) hint() string {
 	if e.byIsSemver {
 		return "install vmchamp " + e.by + " or newer (vmchamp self upgrade)"
@@ -82,7 +73,7 @@ func (e *newerError) hint() string {
 	return "install a newer vmchamp (vmchamp self upgrade)"
 }
 
-// detail is newerError's problem without the fix, for status's line.
+// detail is the problem without the fix, for status's line.
 func (e *newerError) detail() string {
 	by := "a newer vmchamp"
 	if e.by != "" {

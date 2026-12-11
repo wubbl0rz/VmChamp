@@ -9,13 +9,11 @@ import (
 	"time"
 )
 
-// ClockSlack is how far a vm machine's clock may be off the host's
-// before SetTime sets it: less is the latency of the ssh that carries the
-// host's time, and not worth a step.
+// ClockSlack is how far a vm's clock may be off the host's before SetTime
+// steps it: less is ssh latency, not worth a step.
 const ClockSlack = 2 * time.Second
 
-// minHostTime is the earliest host time SetTime takes: before it, the
-// number is garbage, not a clock.
+// minHostTime is the earliest plausible host time; earlier is garbage.
 var minHostTime = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // now and setClock are the machine's clock, age how long this process
@@ -26,14 +24,11 @@ var (
 	age      = procAge
 )
 
-// SetTime is `vmchamp internal guest settime <unix-nanos>`, which the bridge runs
-// as root when the host's clock may have jumped (it slept) or the
-// machine stood still: hostNanos is the host's clock as it sent it. A
-// machine clock off by more than ClockSlack, either way, is set to the
-// host's, plus the time this process took to start and since the
-// comparison (the ssh and sudo before it are not counted: a little
-// behind). out gets one line, FormatSetTime's, which ParseSetTime reads
-// on the host.
+// SetTime is `vmchamp internal guest settime <unix-nanos>`, run as root by
+// the bridge when the host may have slept or the machine stood still. A
+// clock off by more than ClockSlack is set to the host's plus this
+// process's startup (ssh and sudo are not counted, so a little behind).
+// out gets FormatSetTime's line for ParseSetTime on the host.
 func SetTime(out io.Writer, hostNanos string) error {
 	n, err := strconv.ParseInt(hostNanos, 10, 64)
 	if err != nil || n <= 0 {
@@ -70,9 +65,8 @@ func FormatSetTime(off time.Duration, set bool) string {
 	return word + " " + strconv.FormatInt(int64(off), 10) + "\n"
 }
 
-// ParseSetTime reads SetTime's output: how far the machine's clock was
-// off the host's (machine minus host), and whether SetTime set it. Its
-// last line counts: noise before it (a login's) does not.
+// ParseSetTime reads SetTime's output (machine minus host, and whether it
+// was set) from its last line, so login noise before it is ignored.
 func ParseSetTime(s string) (off time.Duration, set bool, err error) {
 	s = strings.TrimSpace(s)
 	word, num, ok := strings.Cut(s[strings.LastIndexByte(s, '\n')+1:], " ")

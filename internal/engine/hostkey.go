@@ -1,26 +1,17 @@
 package engine
 
-// The machine's ssh host key, pinned (audit VM-F3). vmchamp makes each
-// machine's ed25519 host key on the host when it makes the machine, and
-// records the public key on the machine (HostKeyLabel: the vm state, the
-// container's labels, which nothing in the machine can change). Every ssh
-// vmchamp runs checks the machine's key against it: the in-process
-// client (SSHTarget.HostKey) and ssh itself through the entry vmchamp
-// writes (StrictHostKeyChecking yes, a known_hosts of the machine's
-// own). So a local user who takes a machine's port on 127.0.0.1 (or a
-// stale entry's) gets no login, no typed secret and no ssh agent. A
-// machine made anew gets a new key, and the entry the new one.
+// Pinned ssh host keys (audit VM-F3): vmchamp makes each machine's ed25519
+// host key on the host and records the public key where the machine cannot
+// change it (HostKeyLabel). The in-process client and ssh (StrictHostKeyChecking,
+// own known_hosts) check it, so a local user who grabs a machine's 127.0.0.1
+// port gets no login, typed secret or agent.
 //
-// The private key gets into the machine on a way no other user of the
-// host can read:
-//   - vm: a read-only raw disk of its own (serial plan.HostKeySerial),
-//     a file in the runtime dir (0600, 0700 dir), which vmchamp-boot
-//     installs as /etc/ssh/ssh_host_ed25519_key at every boot, before
-//     sshd. Not the kernel command line: /proc/<qemu>/cmdline is
-//     world-readable. The host keeps it in the machine's dir (0600).
-//   - container: copied into the created container through the engine's
-//     API before its first start (the engine's archive upload), not on a
-//     command line; the host does not keep it.
+// The private key reaches the machine unreadable to other host users:
+//   - vm: a read-only raw disk (serial plan.HostKeySerial) from a 0600 file
+//     in the 0700 runtime dir, installed by vmchamp-boot before sshd. Not the
+//     kernel command line: /proc/<qemu>/cmdline is world-readable.
+//   - container: uploaded via the engine's archive API before first start;
+//     the host does not keep it.
 
 import (
 	"archive/tar"
@@ -43,15 +34,13 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// HostKeyLabel is the machine's ssh host key, as an authorized_keys line
-// (ssh-ed25519 AAAA...), made by vmchamp when it made the machine.
+// HostKeyLabel is the machine's ssh host key as an authorized_keys line.
 const HostKeyLabel = "vmchamp.hostkey"
 
-// guestHostKey is the host key's place in the machine (sshd's HostKey).
+// guestHostKey is the host key's path in the machine.
 const guestHostKey = "/etc/ssh/ssh_host_ed25519_key"
 
-// newHostKey is a new ed25519 key pair: the private key in OpenSSH's PEM
-// format, the public one as an authorized_keys line.
+// newHostKey makes an ed25519 key pair: OpenSSH PEM and authorized_keys line.
 func newHostKey(comment string) (priv []byte, pub string, err error) {
 	pk, sk, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -68,15 +57,14 @@ func newHostKey(comment string) (priv []byte, pub string, err error) {
 	return pem.EncodeToMemory(blk), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp))), nil
 }
 
-// HostKey is the pinned host key of m (HostKeyLabel); an error if it has
-// none (made by an older vmchamp: make it anew).
+// HostKey is m's pinned host key (HostKeyLabel).
 func HostKey(m *Machine) (ssh.PublicKey, error) {
 	return parseHostKey(m.Name, m.Labels[HostKeyLabel])
 }
 
 func parseHostKey(name, line string) (ssh.PublicKey, error) {
 	if line == "" {
-		return nil, fmt.Errorf("%s has no pinned ssh host key (made by an older vmchamp): make it anew (vmchamp rm, then vmchamp start)", name)
+		return nil, fmt.Errorf("%s has no pinned ssh host key: make it anew (vmchamp rm, then vmchamp start)", name)
 	}
 	k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
 	if err != nil {
@@ -85,8 +73,7 @@ func parseHostKey(name, line string) (ssh.PublicKey, error) {
 	return k, nil
 }
 
-// KnownHosts is the known_hosts line of m's host key under alias (the
-// HostKeyAlias of its ssh entry).
+// KnownHosts is the known_hosts line of m's host key under alias (HostKeyAlias).
 func KnownHosts(m *Machine, alias string) (string, error) {
 	k, err := HostKey(m)
 	if err != nil {
@@ -101,9 +88,7 @@ const vmHostKeyFile = "ssh_host_ed25519_key"
 // vmHostKeyDisk is the host key's disk in the runtime dir (vmBoot).
 const vmHostKeyDisk = "hostkey.img"
 
-// setVMHostKey makes a new host key for the vm machine s in dir: the
-// private key in dir, the public one in s's labels (saved by the
-// caller).
+// setVMHostKey makes a host key: private in dir, public in s.Labels (caller saves).
 func setVMHostKey(dir string, s *vmState) error {
 	priv, pub, err := newHostKey(s.Name)
 	if err != nil {
@@ -119,13 +104,12 @@ func setVMHostKey(dir string, s *vmState) error {
 	return nil
 }
 
-// writeHostKeyDisk writes the raw disk that brings the private host key
-// of the machine in dir to its boot: the PEM, padded with NULs to whole
-// sectors; in the runtime dir run, 0600.
+// writeHostKeyDisk writes the private key, NUL-padded to whole sectors, as a
+// 0600 raw disk in the runtime dir run.
 func writeHostKeyDisk(dir, run string) error {
 	b, err := os.ReadFile(filepath.Join(dir, vmHostKeyFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s has no ssh host key (made by an older vmchamp): make it anew (vmchamp rm, then vmchamp start)", filepath.Base(dir))
+		return fmt.Errorf("%s has no ssh host key: make it anew (vmchamp rm, then vmchamp start)", filepath.Base(dir))
 	}
 	if err != nil {
 		return err
@@ -141,14 +125,12 @@ func writeHostKeyDisk(dir, run string) error {
 // hostKeyDiskSize is the host key disk's size: 8 sectors.
 const hostKeyDiskSize = 4096
 
-// hostKeyDisk is the boot's disk of writeHostKeyDisk, in run.
+// hostKeyDisk is writeHostKeyDisk's disk in run.
 func hostKeyDisk(run string) VMDisk {
 	return VMDisk{Path: filepath.Join(run, vmHostKeyDisk), ReadOnly: true, Serial: plan.HostKeySerial}
 }
 
-// uploadHostKey puts priv, with its public key pub, into the created
-// container name as its ed25519 host key (root's, 0600; the public one
-// 0644), through the engine's archive upload.
+// uploadHostKey puts priv (0600) and pub into the created container name.
 func uploadHostKey(ctx context.Context, cli *docker.Client, name string, priv []byte, pub string) error {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)

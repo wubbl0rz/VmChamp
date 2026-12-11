@@ -16,7 +16,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// openPTY is a new pseudo terminal: its master and its slave.
 func openPTY(t *testing.T) (master, slave *os.File) {
 	t.Helper()
 	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY, 0)
@@ -39,9 +38,9 @@ func openPTY(t *testing.T) (master, slave *os.File) {
 	return m, s
 }
 
-// An outdated machine: on a terminal start asks before it replaces it,
-// with why and what is lost; without one it stays, and a warning says
-// how to replace it.
+// An outdated machine: on a terminal start asks before replacing it, saying
+// why and what is lost; without one it is an error naming --yes, never a
+// silent no; --yes replaces it without asking.
 func TestConfirmReplace(t *testing.T) {
 	p := &project.Project{Name: "app", Dir: "/src/app"}
 	m := &engine.Machine{Name: p.VM(), State: "exited", Labels: map[string]string{}}
@@ -55,23 +54,25 @@ func TestConfirmReplace(t *testing.T) {
 	defer null.Close()
 	os.Stdin = null // no terminal, whatever go test runs with
 
-	var log strings.Builder
-	ok, err := confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, &log), p, m, why)
-	if ok || err != nil || !strings.Contains(ui.Plain(log.String()), "app is outdated (cpus 2 → 4) · ") {
-		t.Errorf("no terminal: %v %v\n%s", ok, err, log.String())
+	ok, err := confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, answerAsk)
+	if ok || err == nil || !strings.Contains(err.Error(), "no terminal to answer: app has updates (cpus 2 → 4). Rebuild it?") || !strings.Contains(err.Error(), "pass --yes") {
+		t.Errorf("no terminal: %v %v", ok, err)
+	}
+	if ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, answerYes); !ok || err != nil {
+		t.Errorf("--yes, no terminal: %v %v", ok, err)
 	}
 
 	_, tty := openPTY(t)
 	os.Stdin = tty
 	stdin = bufio.NewReader(strings.NewReader("y\n"))
 	q := ui.Plain(stdoutOf(t, func() error {
-		ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why)
+		ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, answerAsk)
 		return err
 	}))
 	if !ok || err != nil {
 		t.Errorf("y: %v %v", ok, err)
 	}
-	if want := "app is outdated (cpus 2 → 4). Replace it? Everything outside /work is lost, Docker's containers, images and volumes too [y/N]"; !strings.Contains(q, want) {
+	if want := "app has updates (cpus 2 → 4). Rebuild it? /work stays, everything else is rebuilt (Docker data too) [y/N]"; !strings.Contains(q, want) {
 		t.Errorf("question %q, want %q", q, want)
 	}
 }

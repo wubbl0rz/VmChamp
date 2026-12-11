@@ -59,11 +59,11 @@ type goodVersion struct {
 	mod  time.Time
 }
 
-// FileState is how a file of rules or groups is gone by: Errors are
-// those of the file as it is now (nil: none), its lines; Good the time
-// (mtime) of the version in force, the last one without errors (zero:
-// none, so a rules file denies everything, a groups file's groups are
-// broken); Err: the file does not read now.
+// FileState is how netd uses a file of rules or groups: Errors are the
+// line errors of the file as it is now; Good the mtime of the version in
+// force, the last one without errors (zero: none, so a rules file denies
+// everything, a groups file's groups are broken); Err: the file does not
+// read now.
 type FileState struct {
 	Errors []error
 	Good   time.Time
@@ -71,18 +71,15 @@ type FileState struct {
 }
 
 // WatchRules is the rules of the file at path, with the groups of srcs
-// (Parse). Each call of Rules stats it: a new mtime or size, or an
+// (Parse). Each Rules call stats the file: a new mtime or size, or an
 // mtime within checkEvery (too close for its granularity), reads it at
-// once, else it is read once per checkEvery; it is parsed again when
-// its content (sha256) changed, or the revision of one of srcs (each
-// call asks them: a group changed in another level counts at once,
-// too). So an edit counts from the next request on. No file is no rules.
-// A file with an error in any of its lines is not gone by at all: the
-// last version without errors stays in force (read again with the
-// groups of srcs as they are now, if it still reads so), or, if there
-// was none since the start, nothing is allowed (FileState says which).
-// A file that cannot be read keeps the rules in force too. Errors and
-// reloads go to log (nil: nowhere), once per change.
+// once, else once per checkEvery. It is parsed again when its sha256 or
+// a revision of srcs changed, so an edit counts from the next request
+// on. No file is no rules. A file with any bad line is not used at all:
+// the last good version stays in force (with the groups as they are now,
+// if it still reads so), or, if none since the start, nothing is
+// allowed. A file that cannot be read keeps the rules in force too.
+// Errors and reloads go to log (nil: nowhere), once per change.
 func WatchRules(path string, srcs []GroupSource, log func(format string, a ...any)) *RulesFile {
 	if log == nil {
 		log = func(string, ...any) {}
@@ -129,7 +126,7 @@ func (f *RulesFile) reparse(levels []level) {
 	}
 	if f.good == nil {
 		f.cur = &Rules{groups: l.groups, revs: l.revs}
-		f.log("rules %s: the file has errors and none read without errors since netd started: nothing is allowed until it reads", f.path)
+		f.log("rules %s: the file has errors and none read without errors since netd started: nothing is allowed until it is fixed", f.path)
 		return
 	}
 	// The last good version, with the groups as they are now if it
@@ -185,7 +182,7 @@ func (f *RulesFile) Rules() *Rules {
 	return f.cur
 }
 
-// State is how the file is gone by now (it reads it first, as Rules).
+// State is the file's state now (it reads the file first, as Rules).
 func (f *RulesFile) State() FileState {
 	f.Rules()
 	f.mu.Lock()

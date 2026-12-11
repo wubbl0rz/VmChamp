@@ -21,6 +21,7 @@ import (
 	"github.com/miekg/dns"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/checksum"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
@@ -130,9 +131,8 @@ func TestTCPBudget(t *testing.T) {
 }
 
 // TestStalledFlowsMemory: guest flows whose far end accepts but never
-// reads pin a bounded amount of netd's memory: before, gVisor's
-// receive buffer grew to 8 MiB each (~4 MiB of heap per flow measured,
-// GiBs at maxTCP) (NETD-4).
+// reads pin a bounded amount of netd's memory, not gVisor's receive
+// buffer grown to 8 MiB each (GiBs at maxTCP) (NETD-4).
 func TestStalledFlowsMemory(t *testing.T) {
 	const n = 64
 	setVar(t, &limits.tcpMem, 8<<20)
@@ -199,7 +199,7 @@ func TestStalledFlowsMemory(t *testing.T) {
 	grew := int64(after.HeapAlloc) - int64(before.HeapAlloc)
 	t.Logf("%d stalled flows: guest wrote %d MiB; heap +%d MiB (both stacks), %d KiB/flow", n, sent>>20, grew>>20, grew/n>>10)
 	// The budget, the least for each flow past it, gVisor's overhead
-	// and the guest's own side; before: ~260 MiB.
+	// and the guest's own side; unbounded it was ~260 MiB.
 	if grew > 48<<20 {
 		t.Errorf("%d stalled flows pin %d MiB of heap", n, grew>>20)
 	}
@@ -276,18 +276,28 @@ func TestFilteredHTTPEveryRequest(t *testing.T) {
 	_, c, l := vm(t, Config{Policy: filter(t, "allow name/http ok.test:@http\nallow name/http ads.test:@http\n"), Dial: dial,
 		upstream: filterResolver{net.DefaultResolver}})
 	s := guest(t, c)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	start := time.Now()
+	// dial connects the guest to ok.test:80, each dial with its own
+	// time; a failure says which and when (seen once in a full run on 2026-12-09: a
+	// dial past a deadline then shared by the whole test).
+	dial2 := func(what string) *gonet.TCPConn {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		t0 := time.Now()
+		gc, err := dialGuest(ctx, s, netip.AddrPortFrom(okIP, 80))
+		if err != nil {
+			t.Fatalf("%s: dial: %v after %v (%v into the test)", what, err, time.Since(t0).Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
+		}
+		return gc
+	}
 	ask(t, s, false, "ok.test.", dns.TypeA, 0)
 	ask(t, s, false, "ads.test.", dns.TypeA, 0)
 
 	// conn sends each of reqs (one write each) and reads a response
 	// for each request in it, until the flow ends.
-	conn := func(reqs ...string) string {
-		gc, err := dialGuest(ctx, s, netip.AddrPortFrom(okIP, 80))
-		if err != nil {
-			t.Fatal(err)
-		}
+	conn := func(what string, reqs ...string) string {
+		gc := dial2(what)
 		defer gc.Close()
 		var got strings.Builder
 		br := bufio.NewReader(gc)
@@ -329,7 +339,7 @@ func TestFilteredHTTPEveryRequest(t *testing.T) {
 		{"garbage later", []string{get("ok.test"), "\x16\x03\x01 not http\r\n\r\n"}, []string{"ok.test"}, "not an HTTP request"},
 	} {
 		before := len(hs.seen())
-		out := conn(c.reqs...)
+		out := conn(c.name, c.reqs...)
 		got := hs.since(before, len(c.hosts))
 		if !slices.Equal(got, c.hosts) {
 			t.Errorf("%s: the server saw %q, want %q (got back %q)", c.name, got, c.hosts, out)
@@ -341,10 +351,7 @@ func TestFilteredHTTPEveryRequest(t *testing.T) {
 
 	// An Upgrade as the first request: once the server switched
 	// protocols, the bytes go as they are.
-	gc, err := dialGuest(ctx, s, netip.AddrPortFrom(okIP, 80))
-	if err != nil {
-		t.Fatal(err)
-	}
+	gc := dial2("upgrade first")
 	gc.SetDeadline(time.Now().Add(5 * time.Second))
 	gc.Write([]byte("GET /up HTTP/1.1\r\nHost: ok.test\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n"))
 	br := bufio.NewReader(gc)
@@ -367,14 +374,14 @@ func TestFilteredHTTPEveryRequest(t *testing.T) {
 	gc.Close()
 	// Not as the first request: refused.
 	before := len(hs.seen())
-	conn(get("ok.test"), "GET /up HTTP/1.1\r\nHost: ok.test\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n")
+	conn("upgrade later", get("ok.test"), "GET /up HTTP/1.1\r\nHost: ok.test\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n")
 	if got := hs.since(before, 1); !slices.Equal(got, []string{"ok.test"}) {
 		t.Errorf("a later Upgrade reached the server: %q", got)
 	}
 	l.waitLog(t, "an HTTP Upgrade or CONNECT that is not the first request")
 	// An Upgrade the server does not take: still HTTP, still checked.
 	before = len(hs.seen())
-	conn("GET /no HTTP/1.1\r\nHost: ok.test\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n", get("evil.test"))
+	conn("upgrade not taken", "GET /no HTTP/1.1\r\nHost: ok.test\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n", get("evil.test"))
 	if got := hs.since(before, 1); !slices.Equal(got, []string{"ok.test"}) {
 		t.Errorf("after an Upgrade not taken the server saw %q", got)
 	}
@@ -420,8 +427,8 @@ func TestDNSTCPConnsCapped(t *testing.T) {
 }
 
 // TestUnspecifiedDst: no flow to 0.0.0.0/8, whatever the mode or rules
-// say: Linux takes 0.0.0.0 for the host itself. TCP and UDP never get
-// to a forwarder (gVisor drops them), a ping did (NETD-8).
+// say: Linux takes 0.0.0.0 for the host itself. gVisor drops TCP and UDP
+// to it before a forwarder, but not pings (NETD-8).
 func TestUnspecifiedDst(t *testing.T) {
 	t.Parallel()
 	ports := NewPorts(t.TempDir())

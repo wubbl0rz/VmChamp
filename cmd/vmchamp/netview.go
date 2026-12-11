@@ -1,12 +1,10 @@
 package main
 
-// The host side of vmchamp-info filter: the bridge's net requests
-// (bridge.Config.Net). The machine asks, the host computes the view with
-// the code of vmchamp filter (ruleWords, Explain, the groups, the record
-// of blocks) and answers with JSON (package guest's NetRules, NetTest,
-// NetBlocked). Only reads: nothing of it changes rules, groups or the
-// record. No comment of the rules file reaches the machine: only the
-// rules' normalised texts, the groups' entries and texts made here.
+// The host side of vmchamp-info filter: the machine sends net requests
+// over the bridge, the host computes the view with vmchamp filter's code
+// and answers with JSON (guest.NetRules, NetTest, NetBlocked). Read-only.
+// Rules-file comments never reach the machine: only normalised rule texts,
+// group entries and texts made here.
 
 import (
 	"cmp"
@@ -27,11 +25,8 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
-// maxNetBlocked is the most blocked targets a view holds; maxGroupText
-// the longest content of a group in it.
 const maxNetBlocked, maxGroupText = 30, 300
 
-// netAnswer answers the net request req of p's machine with JSON.
 func netAnswer(ctx context.Context, p *project.Project, req bridge.Request) (string, error) {
 	var v any
 	var err error
@@ -53,9 +48,8 @@ func netAnswer(ctx context.Context, p *project.Project, req bridge.Request) (str
 	return string(b), err
 }
 
-// forMachine takes the host's paths and user name out of the texts of
-// view v that can hold an error of a file (audit B8): its warnings and
-// broken rules.
+// forMachine strips the host's paths and user name from texts that may
+// hold a file error (warnings, broken rules).
 func forMachine(v any) {
 	clean := func(ws []string) {
 		for i, w := range ws {
@@ -75,18 +69,12 @@ func forMachine(v any) {
 	}
 }
 
-// netRule is r as the machine sees it.
 func netRule(rs *egress.Rules, r egress.Rule) *guest.NetRule {
-	nr := &guest.NetRule{Num: r.Num, Text: r.Text, Words: ruleWords(rs, r)}
-	if r.Timed > 0 {
-		nr.Timed, nr.Until = r.Ref(), r.Until
-	}
-	return nr
+	return &guest.NetRule{Num: r.Num, Text: r.Text, Words: ruleWords(rs, r)}
 }
 
-// netRulesView is p's rules for vmchamp-info filter: each rule's text
-// and words, the groups they use, and the warnings that matter in the
-// machine.
+// netRulesView is p's rules for vmchamp-info filter: texts and words, the
+// groups used, and the warnings that matter inside the machine.
 func netRulesView(ctx context.Context, p *project.Project) (*guest.NetRules, error) {
 	_, _, rs, errs, err := projectRules(p)
 	if err != nil {
@@ -96,24 +84,16 @@ func netRulesView(ctx context.Context, p *project.Project) (*guest.NetRules, err
 	for _, r := range rs.List() {
 		v.Rules = append(v.Rules, *netRule(rs, r))
 	}
-	for _, r := range rs.Timed() {
-		v.Timed = append(v.Timed, *netRule(rs, r))
-	}
 	v.Groups = netGroups(rs, netd.HostNetworks())
 	v.Warnings = append(ruleWarnings(ctx, p, rs, errs), hiddenWarnings(rs, 0)...)
-	_, terrs := rs.WithTimed(projectTimed(p), timedNow())
-	for _, e := range terrs {
-		v.Warnings = append(v.Warnings, e.Error()+": it opens nothing")
-	}
 	return v, nil
 }
 
-// netGroups are the groups rs's rules use, each with what it holds in
-// short; not vmchamp's port groups (@https), which the rules' words
-// say.
+// netGroups are the groups rs's rules use, summarised; not vmchamp's port
+// groups (@https), which the rule words already explain.
 func netGroups(rs *egress.Rules, lan []netip.Prefix) []guest.NetGroup {
 	var names []string
-	for _, r := range append(rs.List(), rs.Timed()...) {
+	for _, r := range rs.List() {
 		for _, n := range []string{r.Target, r.Ports} {
 			if strings.HasPrefix(n, "@") && !slices.Contains(names, n) {
 				names = append(names, n)
@@ -124,7 +104,7 @@ func netGroups(rs *egress.Rules, lan []netip.Prefix) []guest.NetGroup {
 	for _, n := range names {
 		g, broken, ok := rs.Group(n)
 		if !ok {
-			out = append(out, guest.NetGroup{Name: n, Content: "defined nowhere"})
+			out = append(out, guest.NetGroup{Name: n, Content: "no such group"})
 			continue
 		}
 		if g.Origin == egress.OriginShipped && g.Kind == egress.GroupPort && broken == "" {
@@ -146,12 +126,10 @@ func netGroups(rs *egress.Rules, lan []netip.Prefix) []guest.NetGroup {
 	return out
 }
 
-// ruleWarnings are the warnings of p's rules that matter in the
-// machine: the errors (without comments: a LineError has the line's
-// text without its comment) and what netd goes by meanwhile, and rules
-// whose group cannot be used. The groups of vmchamp's that the user's
-// hide (hiddenWarnings) the rules and test views add, as filter and
-// filter test say them.
+// ruleWarnings are the warnings that matter in the machine: errors (a
+// LineError carries the line without its comment), what netd uses
+// meanwhile, and rules with unusable groups. Hidden-group warnings are
+// added by the rules and test views, as filter and filter test do.
 func ruleWarnings(ctx context.Context, p *project.Project, rs *egress.Rules, errs []error) []string {
 	var out []string
 	if len(errs) > 0 {
@@ -183,9 +161,8 @@ func ruleWarnings(ctx context.Context, p *project.Project, rs *egress.Rules, err
 	return out
 }
 
-// netTestView is vmchamp filter test of target for the machine: each
-// answer with the rule to ask for when denied. A target testQuery
-// cannot read is an error.
+// netTestView is vmchamp filter test for the machine: each answer with the
+// rule to ask for when denied.
 func netTestView(ctx context.Context, p *project.Project, target string, udp bool) (*guest.NetTest, error) {
 	q, err := testQuery(target, udp)
 	if err != nil {
@@ -215,16 +192,14 @@ func netTestView(ctx context.Context, p *project.Project, target string, udp boo
 		v.Warnings = append(v.Warnings, "this is the answer of the rules file as it is now, without its lines with errors")
 	}
 	v.Warnings = append(v.Warnings, ruleWarnings(ctx, p, rs, errs)...)
-	if e.Rule != nil && e.Rule.Timed == 0 {
-		// The deciding rule's group hides one of vmchamp's, as filter
-		// test says.
+	if e.Rule != nil {
+		// The deciding rule's group hides one of vmchamp's, as filter test says.
 		v.Warnings = append(v.Warnings, hiddenWarnings(rs, e.Rule.Num)...)
 	}
 	v.Warnings = append(v.Warnings, hiddenTakes(rs, lan, append(alts, q)...)...)
 	return v, nil
 }
 
-// netTestAnswer is the answer e of rs for q.
 func netTestAnswer(rs *egress.Rules, q egress.Query, e egress.Explanation) guest.NetAnswer {
 	a := guest.NetAnswer{Allowed: e.Allowed, Broken: ""}
 	for _, x := range e.Excluded {
@@ -253,9 +228,9 @@ func netTestAnswer(rs *egress.Rules, q egress.Query, e egress.Explanation) guest
 	return a
 }
 
-// netBlockedView is p's record of blocks for the machine, as vmchamp
-// filter blocked lists it: those still refused first, with the rule to
-// ask for, then those allowed by now; at most maxNetBlocked.
+// netBlockedView is p's block record as filter blocked lists it: still
+// refused first (with the rule to ask for), then allowed since; at most
+// maxNetBlocked.
 func netBlockedView(ctx context.Context, p *project.Project, now time.Time) (*guest.NetBlocked, error) {
 	src, err := blockedSourceOf(ctx, p)
 	if err != nil {
@@ -278,7 +253,7 @@ func netBlockedView(ctx context.Context, p *project.Project, now time.Time) (*gu
 			nb.DeniedBy = &guest.NetRule{Num: t.Rule, Text: t.RuleText}
 		}
 		if t.AllowedNow() {
-			nb.AllowedBy = &guest.NetRule{Num: t.AllowedBy, Text: t.AllowedText, Timed: t.AllowedTimed, Until: t.AllowedUntil}
+			nb.AllowedBy = &guest.NetRule{Num: t.AllowedBy, Text: t.AllowedText}
 		}
 		v.Targets = append(v.Targets, nb)
 	}

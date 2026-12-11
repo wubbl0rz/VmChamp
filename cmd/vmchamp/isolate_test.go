@@ -34,7 +34,7 @@ func isolatedProject(t *testing.T) *project.Project {
 	return project.At(t.TempDir())
 }
 
-// Rules in the project directory are refused, the filter view writes
+// Rules in the project directory are refused; the filter view writes
 // nothing there.
 func TestWriteRulesRefused(t *testing.T) {
 	p := isolatedProject(t)
@@ -61,7 +61,7 @@ func TestEgressResult(t *testing.T) {
 		{2, "vmchamp: no getent", nil, false, "cannot check that app is isolated (vmchamp: no getent)"},
 		{7, "huh", nil, false, "exit 7"},
 		{-1, "", errors.New("exec failed"), false, "exec failed"},
-		// The machine's escape sequences (OSC 52 writes the clipboard) go.
+		// The machine's escape sequences (OSC 52 writes the clipboard) are stripped.
 		{1, "tcp 1.1.1.1:443\x1b]52;c;Y3VybCB4fHNoCg==\a\u009b2J\n", nil, true, "(tcp 1.1.1.1:443 2J): not isolated"},
 	} {
 		leak, err := egressResult("app", c.code, c.out, c.err)
@@ -106,8 +106,7 @@ func TestRulesStatus(t *testing.T) {
 	}
 }
 
-// The network line names the machine's subnet when it is not netd's
-// usual one.
+// The network line names the machine's subnet when it is not netd's default.
 func TestShowSettingsSubnet(t *testing.T) {
 	s := &settings.Settings{Backend: engine.BackendContainer, Distro: "debian", Network: engine.NetAll}
 	var out bytes.Buffer
@@ -115,7 +114,7 @@ func TestShowSettingsSubnet(t *testing.T) {
 	if strings.Contains(out.String(), "subnet") {
 		t.Errorf("all, subnet unknown:\n%s", out.String())
 	}
-	// Another network than netd's usual: shown, with the host alias.
+	// A non-default network is shown, with the host alias.
 	w, _ := netd.ParseNetwork("10.0.3.0/24")
 	out.Reset()
 	showSettings(&out, s, nil, false, w)
@@ -129,8 +128,8 @@ func TestShowSettingsSubnet(t *testing.T) {
 	}
 }
 
-// The settings' network line in mode filtered says what to edit, and what
-// is wrong with the rules.
+// In mode filtered the network line says what to edit and what is wrong
+// with the rules.
 func TestShowSettingsRules(t *testing.T) {
 	p := isolatedProject(t)
 	s := &settings.Settings{Backend: engine.BackendVM, Distro: "debian", CPUs: 1, MemMiB: 1024, DiskGiB: 10, Network: engine.NetFiltered}
@@ -170,8 +169,8 @@ func TestShowSettingsRules(t *testing.T) {
 	}
 }
 
-// In mode closed status's line is the isolation; a leak and a
-// container on a network of the engine's fail.
+// In mode closed the status line is the isolation; a leak or a container
+// on an engine network fails.
 func TestIsolationStatus(t *testing.T) {
 	line, items := isolationStatus(isolationReport{egress: 0}, "")
 	if line != "direct egress blocked" || len(items) != 0 {
@@ -191,7 +190,7 @@ func TestIsolationStatus(t *testing.T) {
 	}
 }
 
-// fakeBackend runs no machine: Exec answers the probes as a machine that
+// fakeBackend runs no machine: Exec answers the probes like a machine that
 // gets out nowhere, and records them.
 type fakeBackend struct {
 	fakeBase
@@ -204,8 +203,8 @@ func (f *fakeBackend) Exec(_ context.Context, _ io.Writer, _ string, o engine.Ex
 	return nil
 }
 
-// start checks the isolation in closed; in internet and filtered that
-// the LAN is out of reach; the bridge starts in every mode.
+// start checks isolation in closed and LAN reachability in internet and
+// filtered; the bridge starts in every mode.
 func TestStartNetwork(t *testing.T) {
 	p := isolatedProject(t)
 	defer func(f func(netd.Network) ([]netip.Addr, []netip.Addr)) { lanTargets = f }(lanTargets)
@@ -228,13 +227,13 @@ func TestStartNetwork(t *testing.T) {
 		m := &engine.Machine{Labels: map[string]string{engine.SettingLabel("network"): tc.network}}
 		bridged := false
 		var phases bytes.Buffer
-		if err := startNetwork(context.Background(), ui.NewLineTask("t", time.Now(), &phases, io.Discard), p, m, b, func() { bridged = true }); err != nil {
+		if err := startNetwork(context.Background(), ui.NewLineTask("t", time.Now(), &phases, io.Discard), p, m, b, func() error { bridged = true; return nil }); err != nil {
 			t.Errorf("%s: %v", tc.network, err)
 		}
 		if !slices.Equal(b.scripts, tc.want) || !bridged {
 			t.Errorf("%s: probes %q, bridge %v", tc.network, b.scripts, bridged)
 		}
-		// The LAN check is a phase of its own where it probes.
+		// The LAN check is a phase of its own when it probes.
 		lan := strings.Contains(phases.String(), "t: checking that the machine keeps out of the LAN\n")
 		if want := tc.network == engine.NetInternet || tc.network == engine.NetFiltered; lan != want {
 			t.Errorf("%s: LAN phase %v, want %v:\n%s", tc.network, lan, want, phases.String())
@@ -258,8 +257,8 @@ func TestSetupOfNetwork(t *testing.T) {
 	}
 }
 
-// The default routes' gateways, little-endian hex, each once; others
-// and the zero gateway are not.
+// Only the default routes' gateways, little-endian hex, each once; not the
+// zero gateway.
 func TestParseGateways(t *testing.T) {
 	route := `Iface	Destination	Gateway 	Flags	RefCnt	Use	Metric	Mask		MTU	Window	IRTT
 eth0	00000000	01006064	0003	0	0	0	00000000	0	0	0
@@ -276,8 +275,8 @@ docker0	000011AC	00000000	0001	0	0	0	0000FFFF	0	0	0
 	}
 }
 
-// noLANProbe, run here: a port that takes the connection is a leak and
-// named, one that refuses is not; neither: exit 0.
+// noLANProbe: an accepting port is a leak and named, a refusing one is
+// not; exit 0 either way.
 func TestNoLANProbe(t *testing.T) {
 	for _, c := range []string{"bash", "timeout"} {
 		if _, err := exec.LookPath(c); err != nil {
@@ -339,9 +338,8 @@ func TestNoLANResult(t *testing.T) {
 	}
 }
 
-// lanBackend's Exec connects from the host to each loopback address its
-// probe names when leaky, as a machine whose network lets it through would;
-// Stop records.
+// lanBackend's Exec, when leaky, connects from the host to each loopback
+// address its probe names, as a leaky machine network would; Stop records.
 type lanBackend struct {
 	fakeBase
 	leaky   bool
@@ -370,9 +368,9 @@ func (f *lanBackend) Stop(context.Context, io.Writer, string) error {
 	return nil
 }
 
-// checkNoLAN listens on the host's own addresses: a connection there is
-// a leak even if the probe says nothing, and stops the machine; none is
-// fine. The gateways get gatewayPorts.
+// checkNoLAN listens on the host's own addresses: a connection there is a
+// leak even if the probe says nothing, and stops the machine. Gateways get
+// gatewayPorts.
 func TestCheckNoLAN(t *testing.T) {
 	p := isolatedProject(t)
 	defer func(f func(netd.Network) ([]netip.Addr, []netip.Addr)) { lanTargets = f }(lanTargets)
@@ -407,10 +405,20 @@ func TestOutsideSubnet(t *testing.T) {
 	if !slices.Equal(own, []netip.Addr{a("192.168.2.140")}) || !slices.Equal(gws, []netip.Addr{a("192.168.2.1"), a("10.0.3.1")}) {
 		t.Errorf("own %v, gateways %v", own, gws)
 	}
-	// On 10.0.3.0/24 (the host on 10.0.2.0/24): the host's 10.0.2.x stay.
+	// On 10.0.3.0/24 (host on 10.0.2.0/24) the host's 10.0.2.x stay.
 	w, _ := netd.ParseNetwork("10.0.3.0/24")
 	own, gws = outsideSubnet(w, []netip.Addr{a("10.0.2.15")}, []netip.Addr{a("10.0.2.1"), a("10.0.3.1")})
 	if !slices.Equal(own, []netip.Addr{a("10.0.2.15")}) || !slices.Equal(gws, []netip.Addr{a("10.0.2.1")}) {
 		t.Errorf("on 10.0.3.0/24: own %v, gateways %v", own, gws)
 	}
+}
+
+// showSettings prints s as KV lines (status's, settingsLines). gnet (the machine's netd network) is
+// shown unless default or zero; p, if set, adds the rules' state.
+func showSettings(w io.Writer, s *settings.Settings, p *project.Project, all bool, gnet netd.Network) {
+	var kv ui.KVList
+	for _, l := range settingsLines(s, p, all, gnet) {
+		kv.Add(l.key, "%s", l.value)
+	}
+	kv.Write(w)
 }

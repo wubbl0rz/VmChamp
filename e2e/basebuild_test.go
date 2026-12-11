@@ -16,33 +16,21 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
-// TestBaseBuild is the run's fresh vm bases, Debian, each from scratch
-// also with a kept cache (a timezone of its own, TZ: a base nobody else
-// has; rm takes it, the cleanup too), one after the other (their times
-// compare):
+// TestBaseBuild builds fresh Debian vm bases from scratch, even with a kept
+// cache (a TZ of its own makes a base nobody else has), one after the other
+// so their times compare:
 //
-//   - host: built on the host's Docker (DOCKER_HOST, no VMCHAMP_ENGINE;
-//     the base's record says engine.ViaHost). Skipped when the run's
-//     DOCKER_HOST does not answer.
-//   - builder: built in the builder VM (VMCHAMP_ENGINE=vm, the
-//     harness's default for vm; engine.ViaBuilder). Security audit
-//     VM-F6: each boot of the builder runs on a throwaway overlay of its
-//     own on the fixed image: during the build root in the builder
-//     writes a file into its root; the builder stops after it and its
-//     overlay is gone. Then self rebuild builds the base anew, which
-//     boots the builder again, on another overlay, where the file is
-//     not there; self rebuild leaves the machine, status says a newer
-//     base is ready, self repair without --yes and a terminal checks the
-//     vm tools (in use: only checked) and keeps the builder; start in a
-//     terminal asks and y makes the machine anew of the new disk. The
-//     builder image's root.raw is read-only and has its root.sum.
+//   - host: on the host's Docker (DOCKER_HOST, no VMCHAMP_ENGINE); skipped
+//     when DOCKER_HOST does not answer. The only test building on the host.
+//   - builder: in the builder VM. Security audit VM-F6: each builder boot
+//     gets a throwaway overlay on the read-only, summed image, so a file
+//     root writes there during one build is gone in the next (self
+//     rebuild). Also: self rebuild leaves the machine and status says a
+//     newer base is ready, self repair without --yes refuses and keeps the
+//     builder, start in a terminal asks and y remakes the machine.
 //
-// Each start's record has a build time after the start began. The
-// machine works: ssh runs echo, /work is the project dir, mounted, both
-// ways. Each logs its build time (the start up to "ready").
-//
-// TestVM checks that the bases of its distros came from the builder;
-// this is the one place that builds on the host's engine.
+// Each base must be built by this start, and the machine must work (ssh,
+// /work mounted both ways).
 func TestBaseBuild(t *testing.T) {
 	if !slices.Contains(cfg.backends, "vm") {
 		t.Skipf("vm is not in %s", envBackends)
@@ -77,10 +65,9 @@ func TestBaseBuild(t *testing.T) {
 	}
 }
 
-// baseBuildStory makes a vm machine of d whose base is built via via
-// (engine.ViaHost or engine.ViaBuilder; the builder's with the taint
-// written in it) with timezone tz and checks it; it returns the machine
-// and the start's time (0 after a failure).
+// baseBuildStory starts a vm machine of d whose base is built via via with
+// timezone tz and checks it; it returns the machine and the start's time
+// (0 after a failure).
 func baseBuildStory(t *testing.T, d *plan.Distro, via, tz string) (*machine, time.Duration) {
 	role := map[string]string{engine.ViaHost: "bh", engine.ViaBuilder: "bb"}[via]
 	m := newMachine(t, machineOpts{backend: "vm", distro: d, role: role, network: "internet"})
@@ -89,15 +76,14 @@ func baseBuildStory(t *testing.T, d *plan.Distro, via, tz string) (*machine, tim
 		m.env = slices.DeleteFunc(m.env, func(kv string) bool { return kv == "VMCHAMP_ENGINE=vm" })
 		m.env = append(m.env, "DOCKER_HOST="+cfg.dockerURL, "DOCKER_CONFIG="+filepath.Join(live.root, "dockercfg"))
 	}
-	// Every command of the machine: self rebuild rebuilds this base.
+	// On every command, so self rebuild rebuilds this base.
 	m.env = append(m.env, "TZ="+tz)
 	var bases []string
 	t.Cleanup(func() {
-		// Only this test's bases (its timezone), if rm left them: the
-		// next run, also with a kept cache, builds them again. An image
-		// on the host's Docker carries a kept cache's label, which keeps
-		// it across runs (runLabel): it goes too. (Before the machine's
-		// own cleanup: its base now, a rebuilt one, is still known.)
+		// Remove this test's bases if rm left them, so a kept cache still
+		// builds anew next run; host images carry the kept-cache label
+		// (runLabel), so remove those too. Runs before the machine's own
+		// cleanup, while a rebuilt base is still known.
 		if b := baseOf(m); b != "" && !slices.Contains(bases, b) {
 			bases = append(bases, b)
 		}
@@ -134,7 +120,6 @@ func baseBuildStory(t *testing.T, d *plan.Distro, via, tz string) (*machine, tim
 	}
 	t.Logf("%s: fresh %s vm base via %s (TZ=%s), start to ready in %v", m.name, d.Name, via, tz, took)
 
-	// The machine works: ssh, and /work is the project, mounted.
 	if got := strings.TrimSpace(m.sh(t, "echo vmchamp-e2e-ssh")); got != "vmchamp-e2e-ssh" {
 		t.Errorf("ssh echo: %q", got)
 	}
@@ -156,12 +141,9 @@ func baseBuildStory(t *testing.T, d *plan.Distro, via, tz string) (*machine, tim
 	return m, took
 }
 
-// selfRebuildVM: on m (running, its base built in the builder with the
-// taint), self rebuild debian builds the base anew in the builder,
-// another boot of it, where the taint is not there; it leaves the
-// machine, status says a newer base is ready; self repair (no --yes, no
-// terminal) checks the vm tools and keeps the builder; stopped, start
-// in a terminal asks and y makes the machine anew of the new disk.
+// selfRebuildVM checks that self rebuild uses a fresh builder overlay (no
+// taint) and leaves m alone, that self repair without --yes keeps the
+// builder, and that start then asks and y remakes m on the new base.
 func selfRebuildVM(t *testing.T, m *machine) {
 	disk := func() string {
 		b, _ := os.ReadFile(filepath.Join(m.vmDir(), "machine.json"))
@@ -186,9 +168,10 @@ func selfRebuildVM(t *testing.T, m *machine) {
 			return r
 		}
 		before := builders()
-		out := m.must(t, cmdTimeout, "self", "repair")
-		// Its parts, by their labels.
-		wantWords(t, "self repair", out, "vm tools", "builder vm")
+		// It would ask to remove the builder: without a terminal it
+		// refuses, naming --yes.
+		out, err := m.run(t, cmdTimeout, "self", "repair")
+		wantRefused(t, "self repair without --yes", out, err, "vm tools", "builder vm", "--yes")
 		if after := builders(); len(before) == 0 || !slices.Equal(after, before) {
 			t.Errorf("repair (no --yes, no terminal) changed the builder: %q → %q", before, after)
 		}
@@ -212,8 +195,7 @@ func selfRebuildVM(t *testing.T, m *machine) {
 	})
 }
 
-// builderImageSealed: the builder's image, read-only, as its bootstrap
-// sealed it, with its sum.
+// builderImageSealed checks the builder image is read-only and has its sum.
 func builderImageSealed(t *testing.T) {
 	roots, _ := filepath.Glob(filepath.Join(live.cache, "vmchamp", "vm", "builder", "*", "root.raw"))
 	if len(roots) == 0 {
@@ -230,13 +212,10 @@ func builderImageSealed(t *testing.T) {
 	}
 }
 
-// builderTaint runs vmchamp what (start, or self rebuild debian) for m,
-// which builds a base in the builder, and meanwhile, once the builder is
-// ready, cmd as root in it, which must say want (VM-F6: the first
-// writes the taint, a later one finds it gone). The builder's overlay
-// must be one no boot before had; after the command the builder stops
-// (m let go of it, the last user) and its overlay is gone. It returns
-// the command's output.
+// builderTaint runs vmchamp what (start or self rebuild debian) for m and,
+// once the builder is up, cmd as root in it, which must print want (VM-F6).
+// The overlay must be new to this run and gone after the builder stops.
+// It returns vmchamp's output.
 func builderTaint(t *testing.T, m *machine, what, cmd, want string) string {
 	t.Helper()
 	type result struct {
@@ -248,7 +227,7 @@ func builderTaint(t *testing.T, m *machine, what, cmd, want string) string {
 		var out string
 		var err error
 		if what == "start" {
-			out, err = m.run(t, buildTimeout, "start")
+			out, err = m.run(t, buildTimeout, "start", "--detach", "--yes")
 		} else {
 			out, err = m.run(t, buildTimeout, "self", "rebuild", "debian")
 		}
@@ -292,8 +271,7 @@ wait:
 		t.Errorf("%s: the builder's overlay %q (before: %q)", what, overlay, builderOverlays)
 	}
 	builderOverlays = append(builderOverlays, overlay)
-	// The command let go of the builder, the last user: it stopped, and
-	// its overlay went with it.
+	// m was the builder's last user: it must stop and drop its overlay.
 	waitUntil(t, 90*time.Second, "the builder to stop and its overlay to go", func() (bool, string) {
 		left, _ := filepath.Glob(filepath.Join(live.cache, "vmchamp", "vm", "builder", "root-*.qcow2*"))
 		return !builderRunning() && len(left) == 0, fmt.Sprintf("running %t, overlays %q", builderRunning(), left)
@@ -301,6 +279,5 @@ wait:
 	return r.out
 }
 
-// builderOverlays are the overlays the builder booted on in this run
-// (builderTaint).
+// builderOverlays are the overlays the builder booted on in this run.
 var builderOverlays []string

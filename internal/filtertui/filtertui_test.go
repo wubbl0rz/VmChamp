@@ -31,8 +31,6 @@ allow bogus
 // fakeEnv is an Env in memory.
 type fakeEnv struct {
 	file    []byte
-	timed   []egress.TimedRule
-	ended   []string
 	blks    []blocks.Target
 	writes  int
 	global  []byte
@@ -58,12 +56,6 @@ func (e *fakeEnv) ReadRules() ([]byte, error) { return bytes.Clone(e.file), nil 
 func (e *fakeEnv) WriteRules(b []byte) error {
 	e.file = bytes.Clone(b)
 	e.writes++
-	return nil
-}
-func (e *fakeEnv) Timed() []egress.TimedRule { return e.timed }
-func (e *fakeEnv) EndTimed(ts []string) error {
-	e.ended = append(e.ended, ts...)
-	e.timed = slices.DeleteFunc(e.timed, func(t egress.TimedRule) bool { return slices.Contains(ts, t.Text) })
 	return nil
 }
 func (e *fakeEnv) Blocks() []blocks.Target { return e.blks }
@@ -111,9 +103,6 @@ func texts(m Model) []string {
 		if it.Off {
 			s = "off " + s
 		}
-		if it.Timed {
-			s = "timed " + s
-		}
 		out = append(out, s)
 	}
 	return out
@@ -122,7 +111,7 @@ func texts(m Model) []string {
 // The rows of a file: rules, off rules (# allow …, not an example
 // indented in a comment), broken lines; and back unchanged.
 func TestLoadBuildRoundTrip(t *testing.T) {
-	items := load([]byte(sample), srcs, nil)
+	items := load([]byte(sample), srcs)
 	got := texts(Model{items: items})
 	want := []string{"allow name/https github.com:@https", "allow name/https @pypi:@https", "deny ip/tcp @private:@allports",
 		"allow ip/tcp 10.0.0.5/32:8080", "off allow name/https @npm:@https", "allow bogus"}
@@ -145,7 +134,7 @@ func TestLoadBuildRoundTrip(t *testing.T) {
 // one is written anew, a new one goes after the row above it, moved
 // rows swap their lines, an off rule is written as a comment.
 func TestBuildChanges(t *testing.T) {
-	read := load([]byte(sample), srcs, nil)
+	read := load([]byte(sample), srcs)
 	items := slices.Clone(read)
 	items[1].Note = "pip and uv"            // changed
 	items[4].Off = false                    // on
@@ -203,21 +192,17 @@ func TestStagingAndSave(t *testing.T) {
 	}
 }
 
-// Moving rows only: "~order"; Shift+↑ on the first file rule below a
-// timed one does nothing.
+// Moving rows only: "~order"; Shift+↑ on the first row does nothing.
 func TestMoveOrder(t *testing.T) {
-	env := &fakeEnv{file: []byte(sample), timed: []egress.TimedRule{{Text: "allow name/https x.org:@https", Until: now.Add(8 * time.Minute)}}}
+	env := &fakeEnv{file: []byte(sample)}
 	m := newModel(t, env, RulesPane)
-	m, _ = press(m, "down", "shift+up")
-	if m.items[0].Timed != true || m.Dirty() {
-		t.Fatalf("moved above a timed rule: %q", texts(m))
+	m, _ = press(m, "shift+up")
+	if m.cur[RulesPane] != 0 || m.Dirty() {
+		t.Fatalf("moved above the first row: %q", texts(m))
 	}
 	m, _ = press(m, "shift+down")
-	if !strings.Contains(m.header(), "~order") || m.cur[RulesPane] != 2 {
+	if !strings.Contains(m.header(), "~order") || m.cur[RulesPane] != 1 {
 		t.Fatalf("header %q cur %d", m.header(), m.cur[RulesPane])
-	}
-	if v := ansiStrip(m.View()); !strings.Contains(v, "t1  allow name/https x.org:@https") || !strings.Contains(v, "  8m  ") {
-		t.Errorf("timed row:\n%s", v)
 	}
 }
 
@@ -286,7 +271,7 @@ func TestAddWithCompletion(t *testing.T) {
 	}
 }
 
-// Errors are those of the rule parser; a rule there already is one.
+// Errors are those of the rule parser; a rule already there is one.
 func TestEditErrors(t *testing.T) {
 	env := &fakeEnv{file: []byte(sample)}
 	m := newModel(t, env, RulesPane)
@@ -299,7 +284,7 @@ func TestEditErrors(t *testing.T) {
 		t.Fatalf("esc drops the new row: %q", texts(m))
 	}
 	m, _ = press(m, "a", "allow name/https github.com:@https")
-	if m.editErr != "there already: rule 1" {
+	if m.editErr != "already there: rule 1" {
 		t.Errorf("dup: %q", m.editErr)
 	}
 	m, _ = press(m, "enter")
@@ -374,7 +359,7 @@ func TestSaveConflict(t *testing.T) {
 	m, _ = press(m, "d")
 	env.file = append(env.file, "allow name/https other.org:@https\n"...)
 	m, _ = press(m, "ctrl+s")
-	if !m.conflict || env.writes != 0 || !strings.Contains(ansiStrip(m.View()), "changed meanwhile") {
+	if !m.conflict || env.writes != 0 || !strings.Contains(ansiStrip(m.View()), "changed on disk") {
 		t.Fatalf("no question")
 	}
 	m, _ = press(m, "esc")
@@ -400,23 +385,6 @@ func TestSaveConflict(t *testing.T) {
 	}
 }
 
-// Timed rules: delete ends them on save; e and t only say so.
-func TestTimed(t *testing.T) {
-	env := &fakeEnv{file: []byte(sample), timed: []egress.TimedRule{{Text: "allow name/https x.org:@https", Until: now.Add(8 * time.Minute)}}}
-	m := newModel(t, env, RulesPane)
-	if k, h := m.hint(); k != infoHint || !strings.Contains(h, "8m") || !strings.Contains(h, "not editable") {
-		t.Errorf("hint %v %q", k, h)
-	}
-	m, _ = press(m, "e")
-	if m.editing {
-		t.Fatal("a timed rule is edited")
-	}
-	m, _ = press(m, "d", "ctrl+s")
-	if !slices.Equal(env.ended, []string{"allow name/https x.org:@https"}) || env.writes != 0 {
-		t.Errorf("ended %q writes %d", env.ended, env.writes)
-	}
-}
-
 // Hints: warning: for a rule that never matches and a shared host, the groups
 // written out dim, error: for a line that does not read; the rows say
 // "shadowed by N" and "invalid", no symbols.
@@ -426,7 +394,7 @@ func TestHints(t *testing.T) {
 	want := []struct {
 		k    hintKind
 		text string
-	}{{warnHint, "shared host github.com"}, {infoHint, "@pypi = pypi.org"}, {infoHint, "@private = "}, {warnHint, "never matches: rule 3 above"}, {infoHint, "@npm"}, {errHint, "want allow|deny"}}
+	}{{warnHint, "shared host github.com"}, {infoHint, "@pypi = pypi.org"}, {infoHint, "@private = "}, {warnHint, "never matches: rule 3 above"}, {infoHint, "@npm"}, {errHint, "a rule is allow|deny"}}
 	for i, w := range want {
 		k, h := m.hint()
 		if k != w.k || !strings.Contains(h, w.text) {
@@ -488,7 +456,7 @@ func TestLayout(t *testing.T) {
 func TestQuietTexts(t *testing.T) {
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	v := ansiStrip(m.View())
-	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d del  t on/off  Shift+↑↓ move  Ctrl+S save  @ groups", "/ find"} {
+	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d delete  t on/off  Shift+↑↓ move  Ctrl+S save  @ groups", "/ find"} {
 		if !strings.Contains(v, s) {
 			t.Errorf("no %q in\n%s", s, v)
 		}
@@ -530,10 +498,10 @@ func TestKeyLines(t *testing.T) {
 		want  []string
 		not   []string
 	}{
-		{"rules", m, "e edit", []string{"a add", "d del", "t on/off", "Shift+↑↓ move", "Ctrl+S save", "@ groups", "m network", "Tab blocked", "L layout", "q quit", "↑↓ select", "PgUp/PgDn page", "Home/End top/end"}, nil},
-		{"blocked", bm, "Enter allow", []string{"Ctrl+S save", "@ groups", "m network", "Tab rules", "q quit"}, []string{"e edit"}},
-		{"groups", gm, "Enter entries", []string{"e edit", "a new", "d del", "c copy", "Ctrl+S save", "@ rules", "Esc rules", "q quit", "PgUp/PgDn page", "Home/End top/end"}, nil},
-		{"entries", em, "e edit", []string{"a add", "d del", "c copy", "Ctrl+S save", "Esc back", "@ rules", "q quit", "PgUp/PgDn page"}, nil},
+		{"rules", m, "e edit", []string{"a add", "d delete", "t on/off", "Shift+↑↓ move", "Ctrl+S save", "@ groups", "Tab blocked", "L layout", "q quit", "↑↓ select", "PgUp/PgDn page", "Home/End top/end"}, []string{"m network"}},
+		{"blocked", bm, "Enter allow", []string{"Ctrl+S save", "@ groups", "Tab rules", "q quit"}, []string{"e edit"}},
+		{"groups", gm, "Enter entries", []string{"e edit", "a new", "d delete", "c copy", "Ctrl+S save", "@ rules", "Esc rules", "q quit", "PgUp/PgDn page", "Home/End top/end"}, nil},
+		{"entries", em, "e edit", []string{"a add", "d delete", "c copy", "Ctrl+S save", "Esc back", "@ rules", "q quit", "PgUp/PgDn page"}, nil},
 		{"global", gl, "Enter entries", []string{"Ctrl+S save", "Esc quit", "q quit"}, []string{"@ rules", "@ groups"}},
 	}
 	for _, c := range cases {
@@ -704,5 +672,117 @@ func TestProgram(t *testing.T) {
 	}
 	if !strings.Contains(string(env.file), "allow name/https github.com:@https  # CI\nallow name/https new.org:@https\n") {
 		t.Errorf("file:\n%s", env.file)
+	}
+}
+
+// On 80 columns the whole list of keys, on two lines, not cut after
+// Home/End (q quit and L layout were gone); the groups' too.
+func TestKeysWrap(t *testing.T) {
+	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = mm.(Model)
+	for _, c := range []struct {
+		keys []string
+		want []string
+	}{
+		{nil, []string{"q quit", "Home/End top/end", "L layout"}},
+		{[]string{"@"}, []string{"q quit", "Home/End top/end", "@ rules"}},
+	} {
+		keys := c.keys
+		m, _ = press(m, keys...)
+		v := ansiStrip(m.View())
+		for _, want := range c.want {
+			if !strings.Contains(v, want) {
+				t.Errorf("%v: no %q:\n%s", keys, want, v)
+			}
+		}
+		for _, l := range strings.Split(v, "\n") {
+			if n := len([]rune(l)); n > 80 {
+				t.Errorf("%v: line of %d: %q", keys, n, l)
+			}
+		}
+		if n := strings.Count(v, "\n") + 1; n > 24 {
+			t.Errorf("%v: %d lines", keys, n)
+		}
+	}
+}
+
+// A switch until stop shows in the header as status says it (the header
+// showed the setting's mode, not the one in force).
+func TestHeaderUntilStop(t *testing.T) {
+	m, err := New(Config{Name: "p", Mode: "all", After: "internet", Fixed: srcs, Now: func() time.Time { return now }}, &fakeEnv{file: []byte(sample)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := ansiStrip(m.header()); !strings.HasPrefix(h, "p · all (until stop, then internet) · ") {
+		t.Errorf("header %q", h)
+	}
+	m.cfg.After = ""
+	if h := ansiStrip(m.header()); strings.Contains(h, "until") {
+		t.Errorf("header %q", h)
+	}
+}
+
+// A row too long for its box ends in "…" (a rule's comment stopped at the
+// border mid-word, as if that was all of it).
+func TestRowCutMarked(t *testing.T) {
+	var m Model
+	if got := ansiStrip(m.row("allow name/https  # the package manager", 20, false)); got != "allow name/https  #…" {
+		t.Errorf("%q", got)
+	}
+	if got := ansiStrip(m.row("short", 8, true)); got != "short   " {
+		t.Errorf("%q", got)
+	}
+}
+
+// A window too small for the boxes says so (they broke, the header
+// scrolled away); a question still shows. All keys always show: two
+// lines of them at 80 columns, more at 40.
+func TestTooSmall(t *testing.T) {
+	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
+	for _, s := range []struct {
+		w, h int
+		want string
+	}{{30, 24, "too small · at least 40×"}, {80, 8, "too small · at least 40×11 · q quits"}, {80, 10, "too small · at least 40×11 · q quits"}} {
+		mm, _ := m.Update(tea.WindowSizeMsg{Width: s.w, Height: s.h})
+		v := ansiStrip(mm.(Model).View())
+		if !strings.HasPrefix(v, s.want) || strings.Contains(v, "\n") {
+			t.Errorf("%v:\n%s", s, v)
+		}
+	}
+	m, _ = press(m, "d", "q")
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 8})
+	if v := ansiStrip(mm.(Model).View()); !strings.Contains(v, "Save the changes?") {
+		t.Errorf("no question:\n%s", v)
+	}
+	mm, _ = newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane).Update(tea.WindowSizeMsg{Width: 80, Height: 11})
+	if v := ansiStrip(mm.(Model).View()); strings.Contains(v, "too small") {
+		t.Errorf("80×11 is enough:\n%s", v)
+	}
+}
+
+// Going down a long list, the row at the cursor shows (a "… N more"
+// line once took its place; the scrollbar took that line's).
+func TestScrollKeepsCursor(t *testing.T) {
+	for _, c := range []struct{ c, top, n, rows, first int }{
+		{0, 0, 3, 5, 0},  // all fit
+		{4, 0, 5, 5, 0},  // just fit
+		{4, 0, 10, 5, 0}, // the last row shown
+		{5, 0, 10, 5, 1}, // a row further: scrolled one
+		{9, 0, 10, 5, 5}, // at the end
+	} {
+		if first := scroll(c.c, c.top, c.n, c.rows); first != c.first || c.c < first || c.c >= first+c.rows {
+			t.Errorf("scroll(%d, %d, %d, %d) = %d; want %d", c.c, c.top, c.n, c.rows, first, c.first)
+		}
+	}
+	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
+	all := m.visible(RulesPane)
+	for i := range all {
+		m.cur[RulesPane] = i
+		lines, _ := (&m).list(RulesPane, 100, 3)
+		out := strings.Join(strings.Fields(strings.Join(lines, "\n")), " ")
+		if !strings.Contains(out, strings.Join(strings.Fields(m.items[all[i]].Text), " ")) {
+			t.Errorf("cursor on %q, not shown:\n%s", m.items[all[i]].Text, out)
+		}
 	}
 }

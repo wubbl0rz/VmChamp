@@ -18,14 +18,11 @@ type keptPort struct {
 	what     string
 }
 
-// KeptPorts are the host ports a forward may not take (docs: the
-// vmchamp-forward help, docs/dev/host-trust.md). The service's own
-// clients connect to them on localhost without asking: databases and
-// queues, the container engines' APIs, cluster APIs, local AI servers,
-// debuggers and browsers' remote debugging, proxies, X11 and VNC
-// displays, Jupyter. The Podman API has no TCP port of its own (a unix
-// socket, as Docker's usually). Common web dev ports (3000, 5173, 8000,
-// 8080, …)
+// KeptPorts are the host ports a forward may not take (documented in the
+// vmchamp-forward help and docs/dev/host-trust.md): their clients connect
+// on localhost without asking (databases, queues, engine and cluster APIs,
+// local AI servers, debuggers, proxies, X11, VNC, Jupyter). Podman's API
+// is a unix socket only. Common web dev ports (3000, 5173, 8000, 8080, …)
 // stay free: forwarding to them is what vmchamp-forward is for.
 var KeptPorts = []keptPort{
 	{1080, 1080, "SOCKS proxy"},
@@ -56,7 +53,7 @@ var KeptPorts = []keptPort{
 	{8123, 8123, "ClickHouse"},
 	{8200, 8200, "Vault"},
 	{8500, 8500, "Consul"},
-	{8888, 8888, "Jupyter (its token in every URL)"},
+	{8888, 8888, "Jupyter"}, // its token is in every URL
 	{9000, 9000, "ClickHouse, MinIO, php-fpm"},
 	{9042, 9042, "Cassandra"},
 	{9050, 9051, "Tor"},
@@ -86,20 +83,46 @@ func keptFor(port int) string {
 	return ""
 }
 
-// KeptPortsText lists KeptPorts for a help text: "1080 (SOCKS proxy),
-// 2375-2377 (the Docker API), …".
+// KeptPortsText lists KeptPorts for a help text in two columns, each
+// line indented two spaces: a port (or range) and its service without
+// a leading "the", "a" or "an", as
+//
+//	1080  SOCKS proxy                 8086  InfluxDB
+//	2375-2377 Docker API              9000  ClickHouse, MinIO, php-fpm
+//
+// Ports are in order down the first column, then the second.
 func KeptPortsText() string {
-	var b strings.Builder
-	for i, k := range KeptPorts {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		b.WriteString(strconv.Itoa(k.from))
-		if k.to != k.from {
-			b.WriteString("-" + strconv.Itoa(k.to))
+	width := 0 // of the single ports, for the names to line up
+	for _, k := range KeptPorts {
+		if k.from == k.to {
+			width = max(width, len(strconv.Itoa(k.from)))
 		}
 	}
-	return b.String()
+	cells := make([]string, len(KeptPorts))
+	for i, k := range KeptPorts {
+		port := strconv.Itoa(k.from)
+		if k.to != k.from {
+			port += "-" + strconv.Itoa(k.to)
+		}
+		what := k.what
+		for _, a := range []string{"the ", "a ", "an "} {
+			what = strings.TrimPrefix(what, a)
+		}
+		cells[i] = fmt.Sprintf("%-*s %s", width, port, what)
+	}
+	rows := (len(cells) + 1) / 2
+	left := 0
+	for _, c := range cells[:rows] {
+		left = max(left, len(c))
+	}
+	lines := make([]string, rows)
+	for i := range lines {
+		lines[i] = "  " + cells[i]
+		if j := rows + i; j < len(cells) {
+			lines[i] = fmt.Sprintf("  %-*s   %s", left, cells[i], cells[j])
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // LocalHost is the host name a forward of the machine name is opened at

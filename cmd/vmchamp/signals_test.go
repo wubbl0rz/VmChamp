@@ -13,14 +13,11 @@ import (
 	"time"
 )
 
-// signalsEnv makes the test binary (TestMain) run awaitSignal with the
-// path it names ("tap:": awaitTap).
+// signalsEnv makes TestMain run awaitSignal with the path it names ("tap:": awaitTap).
 const signalsEnv = "VMCHAMP_TEST_SIGNALS"
 
-// awaitSignal is a command under commandContext: it says "ready", waits
-// for its context to end, writes "cleaned up" to path (as a build
-// removes its container) and then hangs in its cleanup, which only a
-// second signal ends.
+// awaitSignal acts as a command under commandContext: after cancel it
+// writes "cleaned up" to path, then hangs until a second signal.
 func awaitSignal(path string) {
 	if path == "tap:" {
 		awaitTap()
@@ -35,9 +32,8 @@ func awaitSignal(path string) {
 	os.Exit(0)
 }
 
-// A command killed with SIGTERM or SIGHUP cleans up as on Ctrl+C (a
-// build removes its build container, which was left behind); a second
-// such signal ends it at once.
+// SIGTERM or SIGHUP cleans up as Ctrl+C does (build containers were left
+// behind); a second one kills at once.
 func TestCommandContextSignals(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP} {
 		t.Run(sig.String(), func(t *testing.T) {
@@ -79,8 +75,7 @@ func TestCommandContextSignals(t *testing.T) {
 	}
 }
 
-// awaitTap is the tap client's signal setup (runTap): under
-// commandContext, then defaultSignals, blocked in a read of stdin.
+// awaitTap mirrors runTap's signal setup, blocked reading stdin.
 func awaitTap() {
 	_, cancel := commandContext()
 	defer cancel()
@@ -90,9 +85,8 @@ func awaitTap() {
 	os.Exit(0)
 }
 
-// The tap client in a container ends at the first SIGTERM (systemd's at
-// the machine's shutdown), though blocked in a read of stdin, else every
-// reboot and poweroff waits out the stop timeout (90 s).
+// The tap client ends at the first SIGTERM despite blocking on stdin;
+// else every container reboot waits out systemd's 90 s stop timeout.
 func TestTapSignals(t *testing.T) {
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), signalsEnv+"=tap:")

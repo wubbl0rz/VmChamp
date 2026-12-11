@@ -145,8 +145,7 @@ func TestDLAptStatusFast(t *testing.T) {
 	}
 }
 
-// The first seconds alone (a slow start) do not warn: only a whole
-// window does.
+// A slow start alone does not warn: only a whole window does.
 func TestDLAptShortSlow(t *testing.T) {
 	m, step := fakeMeter("the build")
 	feed(m, "Need to get 1000 kB of archives.")

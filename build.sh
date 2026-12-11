@@ -9,7 +9,7 @@
 # falls back to building the bundle.
 #
 #   VMASSETS_BUILD=1      build the bundle here instead (tools/qemu-static/
-#                         build.sh, with docker or podman; no download)
+#                         build.sh, with docker buildx; no download)
 #   VMASSETS_URL          download from there instead: a URL (also file://)
 #                         that /vmassets-<goarch>.tar.xz is appended to
 #   VMASSETS_CACHE        the cache folder

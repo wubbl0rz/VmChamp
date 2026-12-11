@@ -96,9 +96,8 @@ func infoEngine(t *testing.T, name string, podman bool, security ...string) stri
 	})
 }
 
-// setup offers no engine container machines cannot run on: with only
-// such one, EngineCandidates says why; start refuses it before any
-// build (CheckEngine).
+// An engine container machines cannot run on: EngineCandidates says why, and start
+// refuses it before any build (CheckEngine).
 func TestEngineCandidatesRefused(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux")

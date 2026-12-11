@@ -1,10 +1,6 @@
-// Package project finds the project vmchamp works on. There is no config
-// file in the project: the project is the given directory, never one above it (that would
-// mount the parent). The machine's name is
-// the directory name unless setup gave it another; the VM user is
-// UserName (vmchamp's own config, DefaultUser) with the host user's uid and
-// primary gid (so files in the mounted project keep their owner and group). A
-// scratch machine (Scratch) has no directory: nothing is mounted.
+// Package project finds the project vmchamp works on: the given directory,
+// never one above it (that would mount the parent). A scratch machine has
+// no directory and mounts nothing.
 package project
 
 import (
@@ -41,8 +37,7 @@ func Find(dir string) (*Project, error) {
 	return At(dir), nil
 }
 
-// At is the project of the absolute dir, which need not be there any more:
-// for a machine whose directory is gone.
+// At is the project of the absolute dir, which may no longer exist.
 func At(dir string) *Project {
 	p := &Project{Dir: dir, Name: Sanitize(filepath.Base(dir), "project")}
 	p.User, p.UID, p.GID = vmUser()
@@ -80,21 +75,19 @@ func NameOf(vm string) string { return strings.TrimPrefix(vm, vmPrefix) }
 
 const vmPrefix = "vmchamp-"
 
-// DefaultUser is the machine user's name, on every Linux and backend,
-// unless vmchamp's config (ConfigFile, user=) names another: not the
-// host's, which stays out of machines (and a user@machine prompt does not
-// look like the host).
+// DefaultUser is the machine user's name unless the config's user= names
+// another. Not the host's, so a user@machine prompt never looks like the
+// host.
 const DefaultUser = "champ"
 
-// UserName is the machine user's name of the projects At, Find and
-// Scratch make: DefaultUser, or what main read from ConfigFile before.
+// UserName is the machine user's name for new projects; main sets it
+// from ConfigFile.
 var UserName = DefaultUser
 
-// vmUser is the machine user: UserName with the host user's uid and
-// primary gid, so that files in the mounted project and home keep their
-// owner and group (virtiofsd maps only these two; rootless Podman's
-// keep-id maps them to themselves). main refuses root on the host, so the
-// uid is never 0 for a machine.
+// vmUser is UserName with the host user's uid and primary gid, so files
+// in the mounted project and home keep their owner (virtiofsd and
+// Podman's keep-id map only these). main refuses root on the host, so the
+// uid is never 0.
 func vmUser() (string, int, int) {
 	return UserName, os.Getuid(), os.Getgid()
 }

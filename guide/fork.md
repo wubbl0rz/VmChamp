@@ -8,29 +8,36 @@ Copy the project to another host over ssh.
 ## Usage
 
 ```text
-Usage: vmchamp fork [options] (NAME | DIR) [USER@]HOST:DIR
+Usage: vmchamp fork [options] [USER@]HOST:DIR
 
-EXPERIMENTAL: copy the project to another host over ssh: directory,
-home, settings, rules and the groups and features they use. Ask first; this
-copy stays.
+EXPERIMENTAL: copy the project with its home, settings and rules to
+another host over ssh. Ask first; the project here stays.
 
 Options:
-  --no-dir        do not send the directory; it is on the target already
-  --vmchamp PATH  run vmchamp at PATH on the target
-  -y, --yes       do not ask
-  -h, --help      show this help
+  -m, --machine NAME|DIR  the machine, not this directory's
+  --no-dir                do not send the directory; it is on the target already
+  --vmchamp PATH          run vmchamp at PATH on the target
+  -y, --yes               do not ask
+  -h, --help              show this help
 
 Examples:
-  vmchamp fork myapp me@desktop:~/src/myapp
-  vmchamp fork --no-dir ~/src/app desktop:src/app
+  vmchamp fork -m myapp me@desktop:~/src/myapp
+  vmchamp fork --no-dir -m ~/src/app desktop:src/app
 ```
 
 ### What goes
 
 The project directory, its home on the host (whole, including ssh keys, tokens
-and shell history), settings, network rules, and the global groups and own
+and shell history), settings, custom setup, network rules, and the global
+groups and own
 features they use. Not the machine (`vmchamp start` on the target builds a new
-one), timed rules, the blocked record or logs.
+one), the blocked record or logs.
+
+Mounts and USB devices (settings `mounts` and `devices`) stay here: they are
+this host's paths and devices. Set them up on the target again
+(`vmchamp mounts add`, `vmchamp setup devices=...`). Global mounts and open
+sshfs mounts (`vmchamp mounts open`) do not go either. The ssh agent and
+clipboard settings go and use the target's.
 
 The target directory is written as scp takes it: `~/src/app` and `src/app` are
 in the ssh user's home. It must not exist. With `--no-dir` it must exist

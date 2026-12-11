@@ -22,16 +22,13 @@ type Network struct{ Subnet netip.Prefix }
 // host's (Choose).
 var Default = Network{Subnet: netip.MustParsePrefix("10.0.2.0/24")}
 
-// Candidates are the networks Choose tries, in order. Default first;
-// then the /24s after it (a host inside a vmchamp machine or behind
-// VirtualBox's NAT is on 10.0.2.0/24, VirtualBox's further NAT adapters
-// on 10.0.3 and 10.0.4); then two of 172.16.0.0/16 for a host that routes
-// all of 10.0.0.0/8 (a VPN). Left out on purpose: Docker's default
-// pools (172.17–172.31.0.0/16, 192.168.0.0/16), Podman's (10.88.0.0/16,
-// 10.89.0.0/16), home LANs and libvirt/VirtualBox host-only nets
-// (192.168.x), Kubernetes' usual pods and services (10.42, 10.43, 10.96,
-// 10.244), CGNAT and Tailscale (100.64.0.0/10): a network made on the
-// host later is not seen.
+// Candidates are the networks Choose tries, in order: Default, the /24s
+// after it (a host in a vmchamp machine or behind VirtualBox's NAT is on
+// 10.0.2.0/24, VirtualBox's further adapters on 10.0.3, 10.0.4), then two
+// of 172.16.0.0/16 for a host routing all of 10/8 (a VPN). Left out on
+// purpose, since a network made on the host later is not seen: Docker's
+// and Podman's default pools, 192.168.x LANs and host-only nets,
+// Kubernetes' usual ranges, CGNAT/Tailscale (100.64.0.0/10).
 var Candidates = []Network{
 	Default,
 	{netip.MustParsePrefix("10.0.3.0/24")},

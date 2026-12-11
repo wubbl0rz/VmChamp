@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"bufio"
-	"context"
 	"strings"
 	"testing"
 
@@ -27,7 +25,7 @@ var clashHost = Host{CPUs: 4, MemMiB: 8192, VMs: true, Engine: true, Features: [
 // podman's why; each alone, and both on alma9, fit.
 func TestFeatureMisfitClash(t *testing.T) {
 	s := Settings{Backend: engine.BackendVM, Distro: "alma8", Features: "build,docker,podman"}
-	want := "feature podman does not go with docker on alma8: " + clashWhy + "; change it in vmchamp setup"
+	want := "feature podman does not go with docker on alma8: " + clashWhy
 	if err := s.FeatureMisfit(clashHost.RequiresOf); err == nil || err.Error() != want {
 		t.Errorf("both on alma8: %v, want %q", err, want)
 	}
@@ -48,10 +46,9 @@ func TestFeatureMisfitClash(t *testing.T) {
 	}
 }
 
-// The form on alma8: with podman on docker is locked, with docker on
-// podman is, each saying the other; typed together refused; a switch
-// to alma8 with both on drops podman (the one whose unfit says so) and
-// keeps docker; on from a settings file podman's note says why.
+// The form on alma8: podman and docker lock each other, set together
+// (KEY=VALUE) they are refused, a switch to alma8 with both on drops podman, and from a
+// settings file podman's note says why.
 func TestFeatureRowsClash(t *testing.T) {
 	s := Proposal(Defaults(clashHost), clashHost)
 	s.Backend, s.Distro, s.Features = engine.BackendVM, "alma9", "build,docker,podman"
@@ -74,14 +71,14 @@ func TestFeatureRowsClash(t *testing.T) {
 			podman = r
 		}
 	}
-	if linux.Set == nil || version.Set == nil || docker.Label == "" || podman.Label == "" {
+	if linux.Move == nil || version.Move == nil || docker.Label == "" || podman.Label == "" {
 		t.Fatal("rows missing")
 	}
 	if docker.Locked() != "" || podman.Locked() != "" || podman.Note() != "p" {
 		t.Fatalf("alma9: docker locked %q, podman locked %q note %q", docker.Locked(), podman.Locked(), podman.Note())
 	}
-	if err := version.Set("alma8"); err != nil {
-		t.Fatal(err)
+	if version.Move(1); s.Distro != "alma8" {
+		t.Fatalf("version → from alma9: %s", s.Distro)
 	}
 	if s.Features != "build,docker" {
 		t.Errorf("switched to alma8 with both: features %q, want build,docker", s.Features)
@@ -93,8 +90,8 @@ func TestFeatureRowsClash(t *testing.T) {
 	if s.Features != "build,docker" {
 		t.Errorf("podman moved on beside docker: features %q", s.Features)
 	}
-	if err := features.Set("docker podman"); err == nil || !strings.Contains(err.Error(), "does not go with docker on alma8") {
-		t.Errorf("typed docker podman on alma8: %v", err)
+	if err := s.Set(clashHost, "features", "docker podman"); err == nil || !strings.Contains(err.Error(), "does not go with docker on alma8") {
+		t.Errorf("docker podman on alma8: %v", err)
 	}
 	s.Features = "podman"
 	if got, want := docker.Locked(), "not with podman on alma8: "+clashWhy; got != want {
@@ -107,8 +104,11 @@ func TestFeatureRowsClash(t *testing.T) {
 	if got := podman.Note(); got != "does not fit: not with docker on alma8: "+clashWhy {
 		t.Errorf("both on from a file: podman note %q", got)
 	}
-	if err := linux.Set("debian"); err != nil || s.Features != "docker,podman" {
-		t.Errorf("debian: %v, features %q", err, s.Features)
+	for range 20 { // ← to the first Linux, debian
+		linux.Move(-1)
+	}
+	if s.Distro != "debian" || s.Features != "docker,podman" {
+		t.Errorf("debian: %s, features %q", s.Distro, s.Features)
 	}
 	if docker.Locked() != "" || podman.Note() != "p" {
 		t.Errorf("debian: docker locked %q, podman note %q", docker.Locked(), podman.Note())
@@ -127,26 +127,5 @@ func TestDropMisfitFeaturesClash(t *testing.T) {
 	s.dropMisfitFeatures(clashHost)
 	if s.Features != "build,docker,podman" {
 		t.Errorf("alma9: %q", s.Features)
-	}
-}
-
-// The questions on alma8 list the clash beside both and refuse the
-// pair until the answer is one of them.
-func TestAskFeaturesClash(t *testing.T) {
-	s := Settings{Backend: engine.BackendVM, Distro: "alma8", Features: "build"}
-	var out strings.Builder
-	got, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("docker podman\npodman\n")), &out, clashHost, s)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	o := out.String()
-	if got != "podman" || !strings.Contains(o, "feature podman does not go with docker on alma8") ||
-		!strings.Contains(o, "docker: d (not with podman on alma8)") || !strings.Contains(o, "podman: p (not with docker on alma8)") {
-		t.Errorf("got %q\n%s", got, o)
-	}
-	s.Distro = "alma9"
-	out.Reset()
-	if got, err := askFeatures(context.Background(), bufio.NewReader(strings.NewReader("docker podman\n")), &out, clashHost, s); err != nil || got != "docker,podman" || strings.Contains(out.String(), "not with") {
-		t.Errorf("alma9: %q, %v\n%s", got, err, out.String())
 	}
 }

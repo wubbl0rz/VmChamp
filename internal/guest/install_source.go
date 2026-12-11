@@ -1,11 +1,9 @@
 package guest
 
-// A feature's sources (Feature.Sources): the first one that has the
-// running release, found by its Probe URL, e.g. Docker's own repository
-// where Docker publishes this release, else the distro's own package.
-// A probe asks the network, so a feature installed before keeps the
-// source it was installed from (AppliedFile) as long as its manifest is
-// the same: a second run asks nothing.
+// A feature's sources: the first whose Probe finds the running release
+// (Docker's repository, say), else the distro's package. A feature keeps
+// the source it was installed from while its manifest is unchanged, so a
+// rerun probes nothing.
 
 import (
 	"context"
@@ -44,9 +42,8 @@ var probeURL = func(u string) error {
 	return fmt.Errorf("%s: %s", u, resp.Status)
 }
 
-// httpClient goes through the environment's proxy if it names one,
-// else straight out: in network mode filtered the host must be on the
-// network rules (netd lets it through by name).
+// httpClient uses the environment's proxy if any; in network mode
+// filtered the host must be allowed by the rules.
 func httpClient() *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = http.ProxyFromEnvironment

@@ -1,9 +1,8 @@
 package main
 
-// fork's offer to a target without vmchamp: this binary, sent over ssh
-// to ~/.local/bin/vmchamp there (where the README installs it), if the
-// target runs the same OS and architecture. Never over a file that is
-// there: a program at that path is used as it is.
+// fork offers this binary to a target without vmchamp: sent over ssh to
+// ~/.local/bin/vmchamp (where the README installs it) if the target runs the
+// same OS and architecture. It never overwrites an existing file there.
 
 import (
 	"bufio"
@@ -25,37 +24,32 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
-// forkBinShown is where fork puts its binary on the target, in the
-// home of the user ssh logs in as: as the messages name it.
+// forkBinShown is the install path on the target, as messages name it.
 const forkBinShown = "~/.local/bin/vmchamp"
 
-// forkSSH runs remote, a command line for the target user's shell, on
-// host over ssh: in its stdin (nil: none), out its stdout, ssh's
-// messages to stderr. A var for the tests.
+// forkSSH runs remote on host over ssh; a seam for tests.
 var forkSSH = func(ctx context.Context, host, remote string, in io.Reader, out io.Writer) error {
 	cmd := exec.CommandContext(ctx, "ssh", "-T", "-o", "ServerAliveInterval=15", "--", host, remote)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, os.Stderr
 	return cmd.Run()
 }
 
-// forkSelf is the file of this vmchamp, the one fork offers. A var for
-// the tests.
+// forkSelf and forkTask are seams for tests.
 var forkSelf = os.Executable
 
-// forkTask is the line the binary's way to the target shows. A var for
-// the tests.
 var forkTask = func(name string) *ui.Task { return ui.NewTask(name, time.Now()) }
 
-// forkMissingError: ssh found no vmchamp on the target (the shell's
-// exit 127, command not found).
+// forkMissingError: the target has no vmchamp (the shell's exit 127).
 type forkMissingError struct{ msg string }
 
 func (e *forkMissingError) Error() string { return e.msg }
 
-// forkReach is send (fork's stream to the target's vmchamp, named as
-// --vmchamp names it). When the target has none and --vmchamp was not
-// given, it offers this vmchamp (forkInstall: ask the question, nil
-// without a terminal) and sends again with the one there.
+// errNotInstalled: the user answered no to installing vmchamp on the
+// target; fork ends with "nothing forked", like a no to its question.
+var errNotInstalled = errors.New("vmchamp not installed on the target")
+
+// forkReach calls send; if the target has no vmchamp and --vmchamp was not
+// given, it offers to install this one (forkInstall) and sends again.
 func forkReach(ctx context.Context, w io.Writer, host string, o *forkOpts, ask func(q string) (bool, error), send func(vmchamp string) (fork.Reply, error)) (fork.Reply, error) {
 	r, err := send(o.vmchamp)
 	var miss *forkMissingError
@@ -69,33 +63,30 @@ func forkReach(ctx context.Context, w io.Writer, host string, o *forkOpts, ask f
 	return send(path)
 }
 
-// forkUpgrade is the fix for an older vmchamp (as --vmchamp names it)
-// on host: its self upgrade, run there. fork never replaces it itself.
+// forkUpgrade is the hint for an older vmchamp on host: fork never replaces
+// it itself.
 func forkUpgrade(host, vmchamp string) string {
 	return ui.Cyan(shellWord(vmchamp)+" self upgrade") + " · on " + host
 }
 
-// forkTarget is what the probe found on the target.
 type forkTarget struct {
 	goos, goarch string // as Go names them
 	state        string // of ~/.local/bin/vmchamp: "program", "other" (no program), "none"
 	home         string
 }
 
-// forkProbeScript says the target's system, its user's home and what is
-// at ~/.local/bin/vmchamp, on a line of its own (whatever a shell's
-// startup prints besides).
+// forkProbeScript prints its answer on a line of its own, apart from whatever
+// the shell's startup prints.
 const forkProbeScript = `f="$HOME/.local/bin/vmchamp"
 if [ -f "$f" ] && [ -x "$f" ]; then s=program
 elif [ -e "$f" ] || [ -L "$f" ]; then s=other
 else s=none; fi
 printf 'vmchamp-probe %s %s %s %s\n' "$(uname -s)" "$(uname -m)" "$s" "$HOME"`
 
-// forkInstallScript puts the binary from stdin, $1 bytes, in place as
-// ~/.local/bin/vmchamp: into a temp file beside it, checked (the size,
-// it runs: --version) before it is linked into place. ln never replaces
-// a file: one that came meanwhile stays (and is used). A transfer that
-// broke leaves nothing there. Then where a login shell finds vmchamp.
+// forkInstallScript writes the binary from stdin ($1 bytes) to a temp file,
+// checks its size and that it runs, then links it into place. ln never
+// replaces a file, so one that appeared meanwhile wins; a broken transfer
+// leaves nothing behind.
 const forkInstallScript = `set -e
 d="$HOME/.local/bin"; f="$d/vmchamp"
 mkdir -p "$d"
@@ -113,8 +104,7 @@ echo "vmchamp-install ok $v"
 l=$(sh -lc 'command -v vmchamp' </dev/null 2>/dev/null | tail -n 1) || true
 echo "vmchamp-install login $l"`
 
-// forkScript is the command line that runs script with sh there, args
-// its $1…: sh whatever the user's login shell is.
+// forkScript runs script with sh whatever the user's login shell is.
 func forkScript(script string, args ...string) string {
 	s := "sh -c " + shq.Quote(script) + " sh"
 	for _, a := range args {
@@ -123,7 +113,6 @@ func forkScript(script string, args ...string) string {
 	return s
 }
 
-// forkProbe asks host what forkTarget holds.
 func forkProbe(ctx context.Context, host string) (*forkTarget, error) {
 	var out bytes.Buffer
 	err := forkSSH(ctx, host, forkScript(forkProbeScript), nil, &out)
@@ -140,12 +129,10 @@ func forkProbe(ctx context.Context, host string) (*forkTarget, error) {
 	return nil, err
 }
 
-// goOS is uname -s as Go's GOOS names it.
 func goOS(s string) string {
 	return strings.ToLower(s) // Linux, Darwin, FreeBSD, …
 }
 
-// goArch is uname -m as Go's GOARCH names it.
 func goArch(m string) string {
 	switch m {
 	case "x86_64", "amd64":
@@ -161,28 +148,26 @@ func goArch(m string) string {
 	return strings.ToLower(m)
 }
 
-// forkInstall offers host, which has no vmchamp on the PATH of ssh's
-// commands, this one as ~/.local/bin/vmchamp: asked by ask unless yes.
-// A program there already is used. It returns the full path of the
-// vmchamp there.
+// forkInstall offers this vmchamp to host as ~/.local/bin/vmchamp, asking
+// unless yes; an existing program there is used. It returns the full path.
 func forkInstall(ctx context.Context, w io.Writer, host string, yes bool, ask func(q string) (bool, error)) (string, error) {
 	t, err := forkProbe(ctx, host)
 	if err != nil {
-		return "", fmt.Errorf("%s has no vmchamp, and what it runs could not be asked (%v): install vmchamp there, or name it with --vmchamp", host, err)
+		return "", fmt.Errorf("%s has no vmchamp, and fork could not check its system (%v): install vmchamp there, or name it with --vmchamp", host, err)
 	}
 	path := strings.TrimSuffix(t.home, "/") + "/.local/bin/vmchamp"
 	switch t.state {
 	case "program":
-		fmt.Fprintf(w, "%s has no vmchamp on the PATH of ssh's commands: using %s there\n", host, forkBinShown)
+		fmt.Fprintf(w, "using %s on %s%s\n", forkBinShown, host, ui.Aside("not in the PATH of ssh's commands there"))
 		return path, nil
 	case "other":
-		return "", fmt.Errorf("%s has no vmchamp, and %s there is no program: look at it there (fork never replaces it), or name a vmchamp with --vmchamp", host, forkBinShown)
+		return "", fmt.Errorf("%s has no vmchamp, and its %s is no program (fork never replaces it): remove it there, or name a vmchamp with --vmchamp", host, forkBinShown)
 	case "none":
 	default:
 		return "", fmt.Errorf("%s has no vmchamp, and what it said of %s does not read (%q)", host, forkBinShown, t.state)
 	}
 	if t.goos != runtime.GOOS || t.goarch != runtime.GOARCH {
-		return "", fmt.Errorf("%s has no vmchamp, and this one (%s/%s) does not run there (%s/%s): install vmchamp there as the README says (Install), or name it with --vmchamp",
+		return "", fmt.Errorf("%s has no vmchamp, and this one (%s/%s) does not run there (%s/%s): install vmchamp there, or name it with --vmchamp",
 			host, runtime.GOOS, runtime.GOARCH, t.goos, t.goarch)
 	}
 	exe, err := forkSelf()
@@ -211,7 +196,7 @@ func forkInstall(ctx context.Context, w io.Writer, host string, yes bool, ask fu
 			return "", err
 		}
 		if !ok {
-			return "", fmt.Errorf("nothing forked: %s has no vmchamp; install vmchamp there as the README says, or name it with --vmchamp", host)
+			return "", errNotInstalled
 		}
 	}
 
@@ -229,7 +214,7 @@ func forkInstall(ctx context.Context, w io.Writer, host string, yes bool, ask fu
 		}
 	}
 	if _, ok := res["exists"]; ok {
-		// One came meanwhile: never replaced, used.
+		// One appeared meanwhile: never replaced, used.
 		fmt.Fprintf(w, "%s has %s now: using it\n", host, forkBinShown)
 		return path, nil
 	}
@@ -244,29 +229,27 @@ func forkInstall(ctx context.Context, w io.Writer, host string, yes bool, ask fu
 		case err != nil:
 			why = err.Error()
 		}
-		return "", fmt.Errorf("installing vmchamp on %s failed (%s): nothing is at %s there", host, why, forkBinShown)
+		return "", fmt.Errorf("could not install vmchamp on %s (%s): nothing is at %s there", host, why, forkBinShown)
 	}
 	if want := "vmchamp " + version.String(); got != want {
-		return "", fmt.Errorf("%s there says %q, not %q: look at it there", forkBinShown, got, want)
+		return "", fmt.Errorf("%s on %s says %q, not %q", forkBinShown, host, got, want)
 	}
 	fmt.Fprintf(w, "installed vmchamp %s on %s as %s\n", version.String(), host, forkBinShown)
 	if login := res["login"]; login != path {
 		if login == "" {
-			ui.Problem(w, ui.KindHint, "~/.local/bin is not in your PATH on "+host+"; better add it to your shell's config there:", `export PATH="$HOME/.local/bin:$PATH"`)
+			ui.Hint(w, "~/.local/bin is not in your PATH on %s", host)
 		} else {
-			ui.Hint(w, "a login shell on %s finds %s first, not %s", host, login, forkBinShown)
+			ui.Hint(w, "vmchamp in a shell on %s runs %s, not the one just installed", host, login)
 		}
 	}
 	return path, nil
 }
 
-// hasKey tells whether m has k.
 func hasKey(m map[string]string, k string) bool {
 	_, ok := m[k]
 	return ok
 }
 
-// countReader is r that tells on the bytes read so far.
 type countReader struct {
 	r  io.Reader
 	n  int64
@@ -282,9 +265,8 @@ func (c *countReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// notFoundFilter passes ssh's stderr on to w a line at a time, without
-// the shell's "vmchamp: not found" (or "command not found") line: fork
-// says itself that vmchamp is missing there and offers to install it.
+// notFoundFilter drops the shell's "vmchamp: not found" line from ssh's
+// stderr: fork reports that itself and offers to install it.
 type notFoundFilter struct {
 	w   io.Writer
 	buf []byte

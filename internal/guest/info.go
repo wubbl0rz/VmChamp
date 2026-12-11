@@ -1,8 +1,8 @@
 package guest
 
-// vmchamp internal guest info: what vmchamp-info (plan's InfoCommand) prints, for
-// a person or an AI agent in the machine. Unlike the other tools it runs
-// as whoever asks, in a vm machine and in a container, and only reads.
+// vmchamp internal guest info: what vmchamp-info prints, for a person or an
+// AI agent in the machine. Unlike the other tools it runs as whoever asks
+// and only reads.
 
 import (
 	"bufio"
@@ -20,7 +20,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/version"
@@ -31,9 +30,17 @@ import (
 // the last start, key=value lines (InfoName, ...).
 const InfoFile = "/etc/vmchamp/machine"
 
+// CustomFile is the project's custom setup in the machine (plan writes
+// it at each start; none: it has none), CustomStateFile how its
+// run_user's last run went: "HASH done" or "HASH failed".
+const (
+	CustomFile      = "/etc/vmchamp/custom.sh"
+	CustomStateFile = "/var/lib/vmchamp/custom-user.state"
+)
+
 // The keys of InfoFile.
 const (
-	InfoName      = "name"       // the machine's name on the host (ssh <name>)
+	InfoName      = "name"       // the project's name (ssh <name>.vmchamp on the host)
 	InfoUser      = "user"       // the login user
 	InfoKind      = "kind"       // KindVM or KindContainer: what Requires.Kind names
 	InfoKernel    = "kernel"     // InfoKernelOwn (a vm's) or InfoKernelHost (a container's)
@@ -45,9 +52,9 @@ const (
 	InfoLinux     = "linux"      // the Linux by its settings name (debian-oldstable): what Requires.Linux names
 	InfoTheme     = "theme"      // vmchamp's config key theme: dark or light; "": auto (ThemeFile, what start found)
 
-	// A timed switch (vmchamp network --for): network is in force until
-	// network_until (Unix seconds), then network_after; "": none.
-	InfoNetworkUntil = "network_until"
+	// A switch until the machine stops (vmchamp setup
+	// network=internet-until-stop): network is in force until then, its
+	// next start has network_after; "": none.
 	InfoNetworkAfter = "network_after"
 )
 
@@ -67,11 +74,9 @@ func NoSudo() bool { return readKV(path(InfoFile))[InfoSudo] == "no" }
 // the host, dark or light.
 const ThemeFile = "/var/lib/vmchamp/theme"
 
-// Theme is the theme for ui.SetTheme, as the prompt decides it: the one
-// Setup recorded (vmchamp's config key theme), else ui.ThemeEnv (the
-// session vmchamp start opened), else ThemeFile, else dark. Never auto:
-// the machine never asks the terminal (its answer could eat keys typed
-// meanwhile, or land in the output).
+// Theme is the theme for ui.SetTheme: the recorded config key, else
+// ui.ThemeEnv, else ThemeFile, else dark. Never auto: asking the terminal
+// could eat keys typed meanwhile or land in the output.
 func Theme() string {
 	theme := func(t string) bool { return t == ui.ThemeDark || t == ui.ThemeLight }
 	if t := readKV(path(InfoFile))[InfoTheme]; theme(t) {
@@ -88,10 +93,8 @@ func Theme() string {
 	return ui.ThemeDark
 }
 
-// What InfoFile's kernel says: the machine's own (a vm's: its command
-// line, CPUs, memory, disk, clock and hostname are its own) or the
-// host's (a container's: those are its host's, its memory its
-// cgroup's).
+// What InfoFile's kernel says: a vm's own (its cmdline, CPUs, memory, clock
+// are its own) or the host's (a container's; its memory is its cgroup's).
 const (
 	InfoKernelOwn  = "own"
 	InfoKernelHost = "host"
@@ -112,6 +115,7 @@ type infoHelper struct{ path, usage, what string }
 var infoHelpers = []infoHelper{
 	{"/usr/local/bin/vmchamp-open", "vmchamp-open [path]", "opens path (default .) in the editor on the host"},
 	{"/usr/local/bin/vmchamp-copy", "... | vmchamp-copy", "puts its stdin into the host's clipboard"},
+	{"/usr/local/bin/vmchamp-notify", "vmchamp-notify TEXT", "shows TEXT to you on the host's desktop or terminal"},
 	{"/usr/local/bin/vmchamp-forward", "vmchamp-forward [hostport:]port...", "forwards ports of the machine to the host's localhost"},
 }
 
@@ -136,14 +140,11 @@ type Info struct {
 		// Rules: network filtered, only what the project's network
 		// rules allow (edited on the host).
 		Rules bool `json:"rules,omitempty"`
-		// Until: a timed switch (vmchamp network --for, on the host):
-		// Mode is in force until then (RFC 3339, the machine's local
-		// time), then After, by itself.
-		Until   string `json:"until,omitempty"`
-		After   string `json:"then,omitempty"`
-		Summary string `json:"summary"`
-
-		until time.Time
+		// UntilStop: Mode only until the machine stops (vmchamp setup
+		// network=internet-until-stop), then After at its next start.
+		UntilStop bool   `json:"until_stop,omitempty"`
+		After     string `json:"then,omitempty"`
+		Summary   string `json:"summary"`
 	} `json:"network"`
 	// Filter: network filtered, the rules as the host has them (no
 	// comments, vmchamp-info filter), Blocked what netd refused lately
@@ -156,7 +157,7 @@ type Info struct {
 	Mounts  []InfoMount `json:"mounts"`
 	Persist string      `json:"persistence"`
 	// Sudo: the user has sudo (no password). Without it there is no way
-	// to root in the machine; the host's ssh NAME.root is root.
+	// to root in the machine; the host's ssh root.NAME.vmchamp is root.
 	Sudo bool `json:"sudo"`
 	// Nested: a vm that runs VMs itself (setting nested), the user in
 	// group kvm; then KVM says whether /dev/kvm is usable (KVMUsable...).
@@ -182,14 +183,17 @@ type Info struct {
 		Reclaimd bool `json:"reclaimd"`
 	} `json:"resources"`
 	Helpers []InfoHelper `json:"helpers"`
-	// Features are those installed (AppliedFile): the setting features=
-	// (vmchamp setup on the host), from the cached layer.
+	// Features are those installed (AppliedFile).
 	Features []string `json:"features"`
-	// Available are the features not installed that this distro can
-	// have, built-in and the user's own (UserFeaturesDir), which are
-	// Own too: more via vmchamp setup on the host.
+	// Available are the features not installed that this machine can have;
+	// Own are the user's own (UserFeaturesDir).
 	Available []string `json:"features_available"`
 	Own       []string `json:"features_own,omitempty"`
+	// Custom is the project's custom setup (CustomFile), "" without
+	// one; CustomUser how its run_user's last run went: done, failed,
+	// "" not yet (or it has none).
+	Custom     string `json:"custom,omitempty"`
+	CustomUser string `json:"custom_user,omitempty"`
 
 	distroShort string // the text's: debian 13
 }
@@ -199,10 +203,13 @@ type Info struct {
 // and their dirs (audit VV-5).
 type InfoMount struct {
 	Guest string `json:"guest"`
+	// ReadOnly: the host's side refuses every write (the setting mounts,
+	// without rw), root's too.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // InfoMountKey is InfoFile's key of a mount, a line each:
-// mount=<guest path>.
+// mount=<guest path>, then " ro" for a read-only one.
 const InfoMountKey = "mount"
 
 // InfoHelper is a helper command the machine has.
@@ -215,9 +222,7 @@ type InfoHelper struct {
 // ErrNotMachine is the error outside a vmchamp machine.
 var ErrNotMachine = errors.New("not in a vmchamp machine")
 
-// What GatherInfo asks the system, vars for tests: the CPUs, the size
-// and free space of a file system, the build of this binary, the
-// environment.
+// What GatherInfo asks the system, vars for tests.
 var (
 	numCPU = runtime.NumCPU
 	statFS = func(p string) (total, free uint64, err error) {
@@ -250,7 +255,7 @@ func GatherInfo() (*Info, error) {
 		return nil, ErrNotMachine
 	}
 	if kernel != InfoKernelOwn {
-		// Only its own kernel's.
+		// A container's /proc/cmdline is its host's.
 		cmdline = map[string]string{}
 		kernel = InfoKernelHost
 	}
@@ -279,10 +284,9 @@ func GatherInfo() (*Info, error) {
 	if mode == "" {
 		mode = cmdline[cmdlineNet]
 	}
-	mode, until, after := timedNetwork(mode, rec[InfoNetworkUntil], rec[InfoNetworkAfter], now())
 	setNetwork(in, mode, rec[InfoHostAlias], defaultGateway(readString("/proc/net/route")))
-	if !until.IsZero() {
-		setTimed(in, until, after)
+	if after := rec[InfoNetworkAfter]; after != "" && after != mode {
+		setUntilStop(in, after)
 	}
 
 	// The mounts Setup recorded (the machine's paths); a machine it
@@ -337,17 +341,21 @@ func GatherInfo() (*Info, error) {
 		in.Features = append(in.Features, n)
 	}
 	slices.Sort(in.Features)
+	if _, err := os.Stat(path(CustomFile)); err == nil {
+		in.Custom = CustomFile
+		if b, err := os.ReadFile(path(CustomStateFile)); err == nil {
+			_, in.CustomUser, _ = strings.Cut(strings.TrimSpace(string(b)), " ")
+		}
+	}
 	// Nested is recorded where it can be on (InfoNested).
 	_, canKVM := rec[InfoNested]
 	in.Available, in.Own = availableFeatures(applied, Machine{Kind: kind, Distro: rec[InfoLinux], CanKVM: canKVM})
 	return in, nil
 }
 
-// availableFeatures are the features of the machine's catalog not in
-// applied that resolve on its distro and that a machine like m (its
-// Kind, Distro: the settings name, CanKVM) can have at all
-// (Requires.Possible, as setup checks it), and the user's own of the
-// catalog, each sorted; none if the catalog or distro is unknown.
+// availableFeatures are the catalog's features not in applied that resolve
+// on this distro and that m can have (Requires.Possible), and the user's
+// own, each sorted; none if the catalog or distro is unknown.
 func availableFeatures(applied map[string]AppliedFeature, m Machine) (avail, own []string) {
 	cat, err := Catalog()
 	if err != nil {
@@ -374,31 +382,16 @@ func availableFeatures(applied map[string]AppliedFeature, m Machine) (avail, own
 	return avail, own
 }
 
-// timedNetwork is the mode in force at now of the record's network mode
-// and its timed switch (InfoNetworkUntil, InfoNetworkAfter: none if
-// either is empty or wrong): before its end mode, until then, and after;
-// after it the mode after (no until).
-func timedNetwork(mode, untilRec, afterRec string, now time.Time) (string, time.Time, string) {
-	u, err := strconv.ParseInt(untilRec, 10, 64)
-	if err != nil || u <= 0 || afterRec == "" {
-		return mode, time.Time{}, ""
-	}
-	if now.Unix() < u {
-		return mode, time.Unix(u, 0), afterRec
-	}
-	return afterRec, time.Time{}, ""
-}
-
-// setTimed adds to in's Network that its mode lasts until until, then
-// it is after's.
-func setTimed(in *Info, until time.Time, after string) {
+// setUntilStop records in in's Network that its mode lasts until the
+// machine stops, then after.
+func setUntilStop(in *Info, after string) {
 	n := &in.Network
 	if n.Mode == "" {
 		return
 	}
-	n.until, n.Until, n.After = until, until.Local().Format(time.RFC3339), after
-	n.Summary = fmt.Sprintf("%s until %s, then %s by itself (a timed switch made on the host; only the host changes it). Now: %s",
-		n.Mode, until.Local().Format("15:04"), after, n.Summary)
+	n.UntilStop, n.After = true, after
+	n.Summary = fmt.Sprintf("%s until the machine stops, then %s (a switch made on the host; only the host changes it). Now: %s",
+		n.Mode, after, n.Summary)
 }
 
 // setNetwork fills in's Network for mode, with the host alias and the
@@ -455,16 +448,16 @@ func recordedMounts(file string) []InfoMount {
 		if !ok {
 			continue
 		}
+		v, ro := strings.CutSuffix(v, " ro")
 		if strings.HasPrefix(v, "/") {
-			ms = append(ms, InfoMount{Guest: v})
+			ms = append(ms, InfoMount{Guest: v, ReadOnly: ro})
 		}
 	}
 	return ms
 }
 
-// WriteInfo writes in as JSON with asJSON, else as terse text, one line
-// per item as vmchamp status does; verbose adds a short line on what an
-// item means; color: the network mode in its color (ui.Mode).
+// WriteInfo writes in as JSON or terse text as vmchamp status does; verbose
+// explains each item, color colors the network mode.
 func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	if asJSON {
 		e := json.NewEncoder(w)
@@ -498,17 +491,17 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	b.WriteString("\n")
 
 	n := in.Network
-	// The mode in its color, as the prompt has it (ui.ModeSGR); a timed
-	// switch's with its end and the mode after.
+	// The mode in its color, as the prompt has it (ui.ModeSGR); one until
+	// the machine stops with the mode after.
 	mode, only := ui.Mode(n.Mode, color), " only"
-	if n.After != "" {
-		mode += " until " + n.until.Local().Format("15:04") + ", then " + n.After
+	if n.UntilStop {
+		mode += " until stop, then " + n.After
 		only = ""
 	}
 	switch n.Mode {
 	case "internet":
 		line("network", "%s%s", mode, only)
-		explain("reaches the internet, not the LAN nor the host's ports")
+		explain("reaches the internet; not the LAN or the host")
 	case "all":
 		if n.HostAlias != "" {
 			line("network", "%s · host at %s", mode, n.HostAlias)
@@ -519,14 +512,14 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		}
 	case "filtered":
 		if in.Filter != nil {
-			line("network", "%s · %s (change them on the host: vmchamp filter)", mode, in.Filter.RulesCount())
+			line("network", "%s · %s · on the host: vmchamp filter", mode, in.Filter.RulesCount())
 		} else {
-			line("network", "%s · rules (change them on the host: vmchamp filter)", mode)
+			line("network", "%s · rules on the host: vmchamp filter", mode)
 		}
 		if in.FilterError != "" {
 			line("rules", "%s", in.FilterError)
 		}
-		explain("only what the project's network rules allow; names by name: the DNS answers only those, no proxy needed")
+		explain("only what the project's rules allow; DNS answers only allowed names, no proxy needed")
 		explain("vmchamp-info filter shows them, filter test <target> which one decides, filter blocked what was refused")
 		if n.HostAlias != "" {
 			line("host", "%s", n.HostAlias)
@@ -538,12 +531,12 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	default:
 		line("network", "unknown (run vmchamp start on the host)")
 	}
-	if n.After != "" {
-		explain("for a while, opened on the host (vmchamp network --for); at the end it is " + n.After + " again by itself")
+	if n.UntilStop {
+		explain("until the machine stops, switched on the host (vmchamp setup network=" + n.Mode + "-until-stop); its next start has " + n.After)
 	}
 	if n.Gateway != "" && n.Mode != "closed" {
 		line("gateway", "%s", n.Gateway)
-		explain("netd: the default route and DNS")
+		explain("vmchamp's network helper: default route and DNS")
 	}
 
 	if len(in.Mounts) == 0 {
@@ -554,16 +547,23 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		if i == 0 {
 			label = "mounts"
 		}
-		line(label, "%s", m.Guest)
+		if m.ReadOnly {
+			line(label, "%s · read-only", m.Guest)
+		} else {
+			line(label, "%s", m.Guest)
+		}
 	}
 	explain("kept when the machine is replaced; the rest of the disk is not")
+	if slices.ContainsFunc(in.Mounts, func(m InfoMount) bool { return m.ReadOnly }) {
+		explain("the host's dirs, live; read-only ones refuse every write, root's too (vmchamp mounts on the host)")
+	}
 
 	if in.Sudo {
 		line("sudo", "yes")
-		explain("sudo without a password (vmchamp setup: sudo)")
+		explain("sudo without a password; on the host, vmchamp setup sudo=false turns it off")
 	} else {
-		line("sudo", "no · root only from the host (ssh %s.root)", cmp.Or(in.Name, "NAME"))
-		explain("no root in here: packages come from the features (vmchamp setup on the host)")
+		line("sudo", "no · root only from the host (ssh root.%s.vmchamp)", cmp.Or(in.Name, "NAME"))
+		explain("no root in here: packages come from the features (vmchamp features add NAME on the host)")
 		explain("setuid helpers such as sudo, su and pkexec are disabled (no setuid bit)")
 	}
 
@@ -578,7 +578,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		default:
 			line("nested", "yes · /dev/kvm not usable (not in group kvm)")
 		}
-		explain("VMs in here with KVM (QEMU, vmchamp): the user is in group kvm (vmchamp setup: nested)")
+		explain("run VMs in here with KVM (QEMU, vmchamp); on the host, vmchamp setup nested=false turns it off")
 	}
 
 	if in.UserNS != nil {
@@ -586,7 +586,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 			line("userns", "yes · for a feature (podman, chrome): rootless containers, browser sandboxes")
 		} else {
 			line("userns", "no · unshare -U and rootless containers are refused")
-			explain("the features podman and chrome turn them on (vmchamp setup on the host)")
+			explain("the features podman and chrome turn them on (vmchamp features add podman on the host)")
 		}
 	}
 
@@ -630,7 +630,15 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	} else {
 		line("features", "none")
 	}
-	explain("from the setting features= (vmchamp setup on the host), in a cached layer")
+	explain("the project's features (vmchamp features add or rm NAME on the host), from a cached layer")
+	if in.Custom != "" {
+		c := in.Custom
+		if in.CustomUser != "" {
+			c += " · run_user " + in.CustomUser
+		}
+		line("custom", "%s", c)
+		explain("the project's custom setup: vmchamp setup on the host edits it, vmchamp logs --custom shows its output")
+	}
 	if len(in.Available) > 0 {
 		names := make([]string, len(in.Available))
 		for i, n := range in.Available {
@@ -639,7 +647,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 				names[i] += " (yours)"
 			}
 		}
-		line("available", "%s · more via vmchamp setup on the host", strings.Join(names, " "))
+		line("available", "%s · on the host: vmchamp features add NAME", strings.Join(names, " "))
 		explain("features this machine can have; yours are the host's ~/.config/vmchamp/features")
 	}
 	if len(in.Helpers) > 0 {
@@ -657,9 +665,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	return err
 }
 
-// usedOf is used/total of total MiB with free of them free, as vmchamp
-// ls says it: one unit at the end when both have it (0.2/1.9 GiB), else
-// each its own (381 MiB/1.5 GiB).
+// usedOf is used/total as vmchamp ls says it: 0.2/1.9 GiB, 381 MiB/1.5 GiB.
 func usedOf(free, total uint64) string {
 	used := total - min(free, total)
 	switch {
@@ -679,8 +685,7 @@ func mib(n uint64) string {
 	return fmt.Sprintf("%.1f GiB", float64(n)/1024)
 }
 
-// guestVersion says which vmchamp bi is, as on the host
-// (version.String): a release's version, else "dev-<commit>".
+// guestVersion is bi's version as the host says it: a release, else "dev-<commit>".
 func guestVersion(bi *debug.BuildInfo) string { return version.Of(bi) }
 
 // parseCmdline is a kernel command line's parameters (a bare one: "").
@@ -816,9 +821,8 @@ func reclaimdRuns() bool {
 	return false
 }
 
-// kvmState is Info.KVM: whether /dev/kvm (under Root) is usable by
-// whoever asks, else whether user is in group kvm (/etc/group) and
-// gets it at the next login.
+// kvmState is Info.KVM: /dev/kvm usable now, or at user's next login
+// (in group kvm), or neither.
 func kvmState(user string) string {
 	if !exists("/dev/kvm") {
 		return KVMMissing

@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// The guest binary dir: a copy, read-only, by its hash, recorded in the
-// runtime dir; a new binary gets a new dir and the old one goes once no
-// runtime dir names it.
+// The guest binary dir is a read-only copy named by hash; a new binary gets a new dir,
+// the old one goes once no runtime dir names it.
 func TestEnsureGuestBin(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())

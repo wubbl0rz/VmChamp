@@ -11,25 +11,21 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ContainerBoot is `vmchamp internal container-boot [dir...]`, bootMounts: run
-// privileged in a machine on Docker before its systemd starts, it makes
-// the machine's cgroup tree writable for systemd (but its own limits:
-// lockCgroupLimits), remounts the bind mounts at binds (/work, the home)
-// nosuid,nodev (remountNosuid), mounts a tmpfs on /tmp where the distro
-// has tmp.mount (systemd cannot without CAP_SYS_ADMIN), and writes
-// bootReady, which containerInit waits for. Only syscalls: it runs
-// nothing of the machine's and follows no symlink it does not have to.
+// ContainerBoot (`vmchamp internal container-boot`) runs privileged before
+// systemd: cgroup tree writable except the limits, binds nosuid,nodev, a
+// tmpfs on /tmp where the distro has tmp.mount (systemd cannot without
+// CAP_SYS_ADMIN), then bootReady. Only syscalls: it runs nothing of the
+// machine's and avoids following symlinks.
 func ContainerBoot(binds []string) error {
 	return containerBoot("/", binds)
 }
 
-// containerBoot is ContainerBoot in the root root; the mounts only for
-// "/" (tests).
+// containerBoot mounts only when root is "/" (tests use another root).
 func containerBoot(root string, binds []string) error {
 	mounts := root == "/"
 	if mounts {
-		// Only the mount's own read-only flag (MS_BIND): a remount of
-		// the superblock would reconfigure the host's cgroup2 options.
+		// MS_BIND changes only this mount's flag; a superblock remount
+		// would reconfigure the host's cgroup2 options.
 		var st unix.Statfs_t
 		if err := unix.Statfs("/sys/fs/cgroup", &st); err != nil {
 			return fmt.Errorf("/sys/fs/cgroup: %w", err)
@@ -70,8 +66,7 @@ func containerBoot(root string, binds []string) error {
 	return unix.Close(fd)
 }
 
-// mountFlags are the flags of the mount st is of that a bind remount
-// keeps (nosuid, nodev, noexec, atime), but read-only.
+// mountFlags are st's flags a bind remount must keep (nosuid, nodev, noexec, atime), not ro.
 func mountFlags(st *unix.Statfs_t) uintptr {
 	var flags uintptr
 	for _, f := range []struct{ st, ms int64 }{
@@ -85,15 +80,11 @@ func mountFlags(st *unix.Statfs_t) uintptr {
 	return flags
 }
 
-// openCgroup makes the machine's cgroup tree writable for systemd but
-// its limits: lock first (lockCgroupLimits), while Docker still has the
-// whole tree read-only, then writable remounts it. The other way round,
-// the limits would be writable in between, and the machine runs meanwhile:
-// containerInit, its PID 1, is the image's sh, which root in the machine
-// may have replaced. Locking happens on the read-only tree: a bind mount
-// needs no write access, and making the tree writable later changes
-// only its own mount, not the locked files' mounts on it. If locking
-// fails, the tree stays read-only (and systemd does not start).
+// openCgroup locks the limits while the tree is still read-only, then makes
+// it writable. The other order would leave the limits writable meanwhile,
+// while PID 1 (the image's sh, replaceable by root inside) already runs. A
+// bind mount needs no write access, and the later remount does not touch
+// the locked files' mounts. If locking fails the tree stays read-only.
 func openCgroup(lock, writable func() error) error {
 	if err := lock(); err != nil {
 		return err
@@ -101,13 +92,9 @@ func openCgroup(lock, writable func() error) error {
 	return writable()
 }
 
-// cgroupTypeErr tells why systemd cannot boot in a machine whose own
-// cgroup (its namespace's root) is of type typ (cgroup.type): it needs a
-// domain cgroup, for the domain cgroups of its slices and services. A
-// threaded one is what a dockerd gets whose cgroup2 controllers are not
-// delegated to it (a dockerd in a container that leaves its processes in
-// the namespace's root): it can enable only the threaded controllers, and
-// systemd exits at once, saying nothing.
+// cgroupTypeErr: systemd needs a domain cgroup. A dockerd without delegated
+// cgroup2 controllers (e.g. nested in a container) gives threaded ones,
+// where systemd exits at once without a message.
 func cgroupTypeErr(typ string) error {
 	switch t := strings.TrimSpace(typ); t {
 	case "domain", "":
@@ -117,29 +104,23 @@ func cgroupTypeErr(typ string) error {
 	}
 }
 
-// cgroupFree are the writable files of the machine's own cgroup (its
-// cgroup namespace's root) that stay writable: what systemd as its init
-// writes there, and what only concerns the machine itself.
+// cgroupFree stay writable in the machine's root cgroup: systemd writes
+// them and they concern only the machine.
 var cgroupFree = []string{
 	"cgroup.procs", "cgroup.threads", "cgroup.subtree_control", "cgroup.type",
 	"cgroup.freeze", "cgroup.kill", "cgroup.pressure", "memory.reclaim",
 }
 
-// cgroupLocked tells whether the file name of the machine's own cgroup
-// is to be read-only: its limits (memory.max, cpu.max, pids.max, ...,
-// cgroup.max.descendants), weights, cpusets, everything writable but
-// cgroupFree and the pressure files (PSI triggers).
+// cgroupLocked: every writable file but cgroupFree and *.pressure (PSI
+// triggers) is locked: limits, weights, cpusets.
 func cgroupLocked(name string, mode os.FileMode) bool {
 	return mode.IsRegular() && mode.Perm()&0o222 != 0 && !slices.Contains(cgroupFree, name) && !strings.HasSuffix(name, ".pressure")
 }
 
-// lockCgroupLimits makes cgroupLocked files in dir, the machine's own
-// cgroup as its cgroup namespace shows it, read-only: one bind mount of
-// each onto itself. The engine set the machine's limits there (CPUs,
-// memory); root in the machine could raise them where the host's cgroup2
-// is mounted without nsdelegate (else the kernel refuses such writes
-// from inside a cgroup namespace). Without CAP_SYS_ADMIN it cannot
-// unmount them. The cgroups below (systemd's slices) stay as they are.
+// lockCgroupLimits bind-mounts each cgroupLocked file in dir read-only onto
+// itself. Without nsdelegate on the host's cgroup2, root inside could
+// otherwise raise the engine's CPU/memory limits; without CAP_SYS_ADMIN it
+// cannot unmount the binds. Child cgroups are untouched.
 func lockCgroupLimits(dir string) error {
 	es, err := os.ReadDir(dir)
 	if err != nil {
@@ -157,8 +138,7 @@ func lockCgroupLimits(dir string) error {
 	return nil
 }
 
-// bindReadOnly bind mounts the file path read-only onto itself, through
-// no symlink.
+// bindReadOnly bind mounts path read-only onto itself, following no symlink.
 func bindReadOnly(path string) error {
 	fd, err := unix.Open(path, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -172,11 +152,9 @@ func bindReadOnly(path string) error {
 	return unix.Mount("", path, "", unix.MS_REMOUNT|unix.MS_BIND|unix.MS_RDONLY|unix.MS_NOSUID|unix.MS_NODEV|unix.MS_NOEXEC, "")
 }
 
-// remountNosuid remounts the mount at dir, a bind mount of the host's,
-// nosuid and nodev, its other flags as they are: a setuid file or a
-// device node in /work or the home, which root of this machine or of
-// another one left there, raises nothing in the machine. dir is reached
-// through no symlink and must be a mount's root.
+// remountNosuid adds nosuid,nodev to the host bind mount at dir (a mount
+// root, reached without symlinks), so setuid files or device nodes left in
+// /work or the home by root of any machine grant nothing.
 func remountNosuid(dir string) error {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
 		return fmt.Errorf("%q: not an absolute path", dir)
@@ -208,9 +186,7 @@ func remountNosuid(dir string) error {
 	return nil
 }
 
-// tmpSize is the size= option of a machine's /tmp, of memMax, its
-// cgroup's memory.max: a quarter of the limit, at least 256 MiB; a
-// quarter of the host's memory without one (tmpBytes).
+// tmpSize is /tmp's size= from memory.max (tmpBytes), 25% without a limit.
 func tmpSize(memMax string) string {
 	n, err := strconv.ParseInt(strings.TrimSpace(memMax), 10, 64)
 	if err != nil || n <= 0 {
@@ -219,9 +195,7 @@ func tmpSize(memMax string) string {
 	return "size=" + strconv.FormatInt(tmpBytes(n, 0)>>10, 10) + "k"
 }
 
-// mountTmp mounts systemd's tmp.mount on /tmp: on the dir itself, never
-// where a symlink there points; its size bound (tmpSize), as it is
-// memory.
+// mountTmp does systemd's tmp.mount on /tmp itself (no symlink), size-bound as it is memory.
 func mountTmp() error {
 	fd, err := unix.Open("/tmp", unix.O_PATH|unix.O_NOFOLLOW|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {

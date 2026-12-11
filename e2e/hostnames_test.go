@@ -17,16 +17,12 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 )
 
-// TestInternetDNSNoHostNames (security audit LV-3, H2): in network
-// internet netd's DNS tells the machine no name of the host or its LAN:
-// PTR of the host's LAN address and of 127.0.0.1, the host's name, its
-// name under .local (mDNS on the host's LAN), _gateway and _outbound
-// (systemd-resolved's) are NXDOMAIN with no answer, over UDP and TCP,
-// single labels and .local of other types too (NS, SOA, TXT: VV-1);
-// so is a name the host's resolver gives only private or loopback
-// addresses (privateNames), A and AAAA; a public name still resolves.
-// Switched to network all, the host's names and that name resolve. On
-// vm and docker (the first distro).
+// TestInternetDNSNoHostNames (security audit LV-3, H2): in network internet
+// netd's DNS leaks no name of the host or its LAN. PTRs of the host's
+// addresses, its name, name.local (mDNS), _gateway, _outbound, single
+// labels and .local of any type (VV-1), and names resolving only to
+// private/loopback addresses are NXDOMAIN without answers (UDP and TCP).
+// In network all they resolve.
 func TestInternetDNSNoHostNames(t *testing.T) {
 	for _, b := range []string{"vm", "docker"} {
 		t.Run(b, func(t *testing.T) {
@@ -77,10 +73,9 @@ func TestInternetDNSNoHostNames(t *testing.T) {
 					}
 				}
 			}
-			// VV-1: a single label of any type stays in netd: an NS or
-			// SOA made the host ask LLMNR on its LAN (a made-up name
-			// waited for it past the probe's 3 s) and NOERROR told that
-			// the name exists (_gateway). .local of another type too.
+			// VV-1: single labels of any type stay in netd: an NS or SOA
+			// made the host ask LLMNR on its LAN, and NOERROR told that the
+			// name exists (_gateway). .local of another type too.
 			odd := []struct{ name, qt string }{
 				{"_gateway", "ns"}, {"_gateway", "soa"}, {fmt.Sprintf("vmchampnx%d", os.Getpid()), "ns"},
 				{"_outbound", "txt"}, {"printer.local", "ns"},
@@ -100,13 +95,11 @@ func TestInternetDNSNoHostNames(t *testing.T) {
 				}
 			}
 			deniedLogged(t, m, mark, "the NXDOMAIN of _gateway", func(log string) bool {
-				// The log's key and the reason's keyword (network
-				// internet keeps no refusal record).
+				// Network internet keeps no refusal record: only the log tells.
 				return regexp.MustCompile(`deny dns _gateway: .*single-label`).MatchString(log)
 			}, func() { probe(t, m, "dns", gw, "_gateway") })
 
-			// A name the host's resolver gives only special addresses
-			// (H2): NXDOMAIN, A and AAAA, no address.
+			// H2: a name resolving only to special addresses is NXDOMAIN.
 			priv := privateNames(t)
 			for _, name := range priv {
 				for _, tcp := range []bool{false, true} {
@@ -149,9 +142,8 @@ func TestInternetDNSNoHostNames(t *testing.T) {
 				}
 			})
 
-			// Network all reaches the LAN: its names resolve, the
-			// host's too (LV-3 is internet's only).
-			out := m.must(t, cmdTimeout, "network", "all")
+			// LV-3 is internet's only: in all the names resolve.
+			out := m.must(t, cmdTimeout, "setup", "network=all")
 			m.wantNetworkNow(t, "all", "network all", out)
 			m.network = "all"
 			all := priv
@@ -182,11 +174,9 @@ func TestInternetDNSNoHostNames(t *testing.T) {
 	}
 }
 
-// privateNames are names the host's resolver gives only addresses
-// network internet refuses (egress.Special's), none of them a name netd
-// refuses before it asks (hostOnly): a resolver such as
-// systemd-resolved or nss-myhostname gives localhost.localdomain
-// 127.0.0.1 and ::1. None if the host's resolver knows none of them.
+// privateNames are names the host resolves only to egress.Special
+// addresses, but that netd does not refuse up front (hostOnly), e.g.
+// localhost.localdomain via systemd-resolved or nss-myhostname.
 func privateNames(t *testing.T) []string {
 	var out []string
 	for _, name := range []string{"localhost.localdomain"} {

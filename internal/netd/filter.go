@@ -32,16 +32,11 @@ const (
 	maxLookups = 64               // questions resolved at once; more: SERVFAIL
 )
 
-// The host lookups one machine's DNS may make: a token bucket of
-// lookupBurst, refilled at lookupRate a second; over it: SERVFAIL. A
-// name allowed only by a wildcard (*.example.com) can be asked for
-// without end, each name a lookup by the host's resolver. Normal use is
-// far below: a guest resolves a few dozen names to start, an install or
-// a build some hundreds at most, each name once per TTL (30 s) and
-// cached or not, so the burst takes a cold start of all of them at once
-// and the rate a busy crawler; a loop over made-up names hits it within
-// seconds. Only lookups count: denied names and other types are
-// answered from the rules alone.
+// Host lookups per machine: a token bucket (over it: SERVFAIL). A
+// wildcard rule (*.example.com) allows endless made-up names, each one a
+// lookup by the host's resolver; the limit stops such a loop within
+// seconds while a cold start or a busy build (hundreds of names) fits.
+// Only lookups count: denied names and other types never reach the host.
 const (
 	lookupRate  = 40  // a second, sustained
 	lookupBurst = 400 // at once, from full
@@ -157,8 +152,8 @@ func (n *Net) filteredAnswer(f *egress.Filter, u *upstream, q *dns.Msg) *dns.Msg
 			m.Rcode = dns.RcodeServerFailure
 		case u.rate.Allow() && u.exists(ctx, name+"."):
 			// There, but neither A nor AAAA (only MX, TXT, ...): NODATA.
-			// Go's resolver says "not found" to both, a second question
-			// tells them apart (over the limit: NXDOMAIN, as before).
+			// Go's resolver says "not found" to both; a second question
+			// tells them apart (over the rate limit: NXDOMAIN).
 		default:
 			m.Rcode = dns.RcodeNameError
 		}
@@ -353,19 +348,15 @@ func (r *recReader) Read(p []byte) (int, error) {
 	return k, err
 }
 
-// httpRequests copies the guest's HTTP/1.x requests on a flow to dst
-// (to: the host's side) as they came, byte for byte, each only after f
-// allows its Host (keep-alive, pipelining): a request for a Host the
-// rules do not allow ends the flow (refused and logged), as does
-// anything that does not parse as a request, or a request with both a
-// Transfer-Encoding and a Content-Length (the two framings a server
-// could read differently). Go's parser reads the framing (Content-Length,
-// chunked) so the next head is found. An Upgrade (WebSocket) or
-// CONNECT, only as the first request, turns the flow into a plain
-// copy once the server's answer (out) starts with 101 (2xx for
-// CONNECT); else the requests go on being checked. An Upgrade to
-// HTTP/2 (h2c) is refused: its requests would not be seen. head: the bytes the
-// peek read, which come first.
+// httpRequests copies the guest's HTTP/1.x requests to dst byte for
+// byte, each only after f allows its Host (keep-alive, pipelining), so a
+// later request can't smuggle in another Host. It ends the flow on a
+// denied Host, on anything that does not parse, and on a request with
+// both Transfer-Encoding and Content-Length (framings a server could read
+// differently from Go's parser). An Upgrade or CONNECT, only as the first
+// request, turns the flow into a plain copy once the server answers 101
+// (2xx for CONNECT). h2c is refused: its requests could not be checked.
+// head: the bytes the peek read, which come first.
 func (n *Net) httpRequests(f *egress.Filter, dst, to netip.AddrPort, head []byte, out *sniffConn) func(io.Writer, io.Reader, []byte) error {
 	return func(w io.Writer, src io.Reader, buf []byte) error {
 		rr := &recReader{r: io.MultiReader(bytes.NewReader(head), src)}
@@ -453,8 +444,7 @@ func (n *Net) httpRequests(f *egress.Filter, dst, to netip.AddrPort, head []byte
 	}
 }
 
-// reqHost is req's Host (the absolute-form URI's if it has one, as Go
-// reads it).
+// reqHost is req's Host (an absolute-form URI's wins, as Go reads it).
 func reqHost(req *http.Request) string { return req.Host }
 
 // normHost is an HTTP Host lowercase without port or trailing dot.
@@ -521,10 +511,9 @@ func (n *Net) peekAny(fl *tcpFlow, in net.Conn, f *egress.Filter, dst, to netip.
 			select {
 			case c = <-cc:
 			case s := <-sc:
-				// The server spoke first. A client that spoke too, or
-				// does in a moment, still has its bytes decide; one that
-				// speaks only later goes by the address (as before name
-				// checks off 80 and 443).
+				// The server spoke first. A client that speaks within
+				// 20 ms still has its bytes checked; a later one goes by
+				// the address alone.
 				in.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
 				c = <-cc
 				in.SetReadDeadline(time.Now().Add(peekWait))

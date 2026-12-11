@@ -23,13 +23,12 @@ const CopyFetchWait, CopyClipWait = 6 * time.Second, 3 * time.Second
 
 var fetchWait, clipWait = CopyFetchWait, CopyClipWait
 
-// copy puts what request id of vmchamp-copy wants copied into the host's
-// clipboard: read by Config.Fetch, at most MaxCopy bytes of UTF-8
-// without control or format characters, blank letters and lone
-// combining marks (blank) or a carriage return outside \r\n (loneCR):
-// those are refused; the line ends at its end cut off (Trim). At most CopyBurst, then one every 1/CopyRate
-// seconds; each is told on the host's desktop (Config.Notify), unless
-// Config.Clipboard says quiet.
+// copy puts what vmchamp-copy request id wants copied into the host's
+// clipboard: read by Config.Fetch, at most MaxCopy bytes of UTF-8. Control
+// and format characters, blank letters, lone combining marks (blank) and a
+// carriage return outside \r\n (loneCR) are refused; trailing line ends
+// are cut (Trim). At most CopyBurst, then CopyRate a second; each is told
+// to the user (Config.Notice) unless Config.Clipboard says quiet.
 func (s *server) copy(id string) error {
 	if s.c.Fetch == nil || s.c.Clipboard == nil {
 		return errors.New("this vmchamp copies nothing")
@@ -56,20 +55,20 @@ func (s *server) copy(id string) error {
 	}
 	if r, at := control(b); at >= 0 {
 		s.log.requestf("not copying (request %s): control character %U at byte %d", id, r, at)
-		return fmt.Errorf("that has a control character (%U at byte %d): only tabs and line ends go into the clipboard", r, at)
+		return fmt.Errorf("refused: control character %U at byte %d (only tab and line ends are allowed)", r, at)
 	}
 	if r, at := format(b); at >= 0 {
 		s.log.requestf("not copying (request %s): invisible character %U at byte %d", id, r, at)
-		return fmt.Errorf("that has an invisible format character (%U at byte %d): bidi controls, zero-width characters and line separators do not go into the clipboard", r, at)
+		return fmt.Errorf("refused: invisible character %U at byte %d (bidi control, zero-width or line separator)", r, at)
 	}
 	if r, at := blank(b); at >= 0 {
 		s.log.requestf("not copying (request %s): invisible character %U at byte %d", id, r, at)
-		return fmt.Errorf("that has an invisible character (%U at byte %d): blank letters (fillers, the braille blank, the grapheme joiner) and combining marks with nothing to combine with do not go into the clipboard", r, at)
+		return fmt.Errorf("refused: invisible character %U at byte %d (blank letter, or a mark with nothing before it)", r, at)
 	}
 	b = Trim(b)
 	if at := loneCR(b); at >= 0 {
 		s.log.requestf("not copying (request %s): a lone carriage return at byte %d", id, at)
-		return fmt.Errorf("that has a carriage return without a line feed (at byte %d): a terminal takes it for Enter, and it hides what is before it on the line; line ends go in as \\n or \\r\\n only", at)
+		return fmt.Errorf("refused: carriage return without line feed at byte %d (a terminal takes it as Enter)", at)
 	}
 	// Only what would go into the clipboard counts: a refused text
 	// changed nothing.
@@ -92,11 +91,12 @@ func (s *server) copy(id string) error {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return fmt.Errorf("%s did not finish within %s", filepath.Base(clip[0]), clipWait)
 		}
-		return fmt.Errorf("%s failed on the host (the bridge log there says why)", filepath.Base(clip[0]))
+		return fmt.Errorf("%s failed on the host; vmchamp logs --bridge there says why", filepath.Base(clip[0]))
 	}
 	s.log.requestf("copy request %s: %d bytes into the clipboard with %s", id, len(b), clip[0])
-	if s.c.Notify != nil && !quiet {
-		// Host-made words only, nothing of the machine's text.
+	if s.c.Notice != nil && !quiet {
+		// Host-made words only, nothing of the machine's text. Shown
+		// after the answer (Run's clipNotes): the copy is done.
 		lines := lineCount(b)
 		n := func(k int, one, more string) string {
 			if k == 1 {
@@ -104,7 +104,12 @@ func (s *server) copy(id string) error {
 			}
 			return fmt.Sprintf("%d %s", k, more)
 		}
-		s.c.Notify(s.c.Name+" set the clipboard", fmt.Sprintf("%s, %s, by vmchamp-copy in the machine %s", n(len(b), "byte", "bytes"), n(lines, "line", "lines"), s.c.Name))
+		title, body := NoticeTitle(s.c.Name, ""), fmt.Sprintf("copied %s, %s to the clipboard (vmchamp-copy)", n(len(b), "byte", "bytes"), n(lines, "line", "lines"))
+		select {
+		case s.clipNotes <- [2]string{title, body}:
+		default:
+			s.log.requestf("copy request %s: no notice, %d wait to be shown", id, clipNotesQueue)
+		}
 	}
 	return nil
 }
@@ -125,14 +130,19 @@ const CopyBurst, CopyRate = 3, 0.2
 // and they change no order.
 func format(b []byte) (rune, int) {
 	for i, r := range string(b) {
-		if r == 0x200C || r == 0x200D {
-			continue
-		}
-		if unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029 {
+		if isFormat(r) {
 			return r, i
 		}
 	}
 	return 0, -1
+}
+
+// isFormat tells whether r is one of format's invisible characters.
+func isFormat(r rune) bool {
+	if r == 0x200C || r == 0x200D {
+		return false
+	}
+	return unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029
 }
 
 // blankRunes are letters and marks outside Cf (format) that show as
@@ -223,13 +233,13 @@ func (s *server) fetch(id string) ([]byte, error) {
 	}
 	if err := cmd.Start(); err != nil {
 		s.log.requestf("starting %s: %v", argv[0], err)
-		return nil, errors.New("cannot start ssh on the host (the bridge log there says why)")
+		return nil, errors.New("cannot start ssh on the host; vmchamp logs --bridge there says why")
 	}
 	b, _ := io.ReadAll(io.LimitReader(out, MaxCopy+1))
 	if len(b) > MaxCopy {
 		cmd.Process.Kill()
 		cmd.Wait()
-		return nil, fmt.Errorf("that is more than %d MiB", MaxCopy>>20)
+		return nil, fmt.Errorf("too long: at most %d MiB", MaxCopy>>20)
 	}
 	if err := cmd.Wait(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -259,7 +269,7 @@ func Clipboard() ([]string, error) {
 		}
 	}
 	if len(cands) == 0 {
-		return nil, errors.New("the host has no display for a clipboard (vmchamp start ran without one)")
+		return nil, errors.New("the host has no display for a clipboard; run vmchamp start in a desktop session")
 	}
 	return nil, errors.New("the host has no clipboard command: install wl-clipboard, xclip or xsel")
 }

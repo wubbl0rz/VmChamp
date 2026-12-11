@@ -3,7 +3,6 @@ package filtertui
 import (
 	"bytes"
 	"context"
-	"io"
 	"net/netip"
 	"slices"
 	"strings"
@@ -32,10 +31,6 @@ type Env interface {
 	ReadRules() ([]byte, error)
 	// WriteRules replaces the rules file at once (as filter add does).
 	WriteRules([]byte) error
-	// Timed are the timed rules in force now.
-	Timed() []egress.TimedRule
-	// EndTimed ends the timed rules of these texts now.
-	EndTimed(texts []string) error
 	// Blocks are the targets refused that no rule allows by now, with
 	// the rule that would allow each.
 	Blocks() []blocks.Target
@@ -50,8 +45,11 @@ type Env interface {
 
 // Config is what the view shows besides the files.
 type Config struct {
-	Name     string // the project
-	Mode     string // its network mode
+	Name string // the project
+	Mode string // its network mode in force
+	// After is the machine's own mode while Mode is a switch until it
+	// stops (vmchamp setup network=all-until-stop); "" otherwise.
+	After    string
 	Running  bool   // its machine runs: blocks come in live
 	Template string // what a new rules file starts as
 	// Fixed are the levels of groups shown only: vmchamp's and the
@@ -65,15 +63,6 @@ type Config struct {
 	// features' and vmchamp's groups, no rules.
 	Global bool
 	Now    func() time.Time
-	// Modes are the network modes the machine can have (the backend's
-	// on this host), for m; none: m says NoModes.
-	Modes     []string
-	ModeNotes map[string]string // what each mode reaches, short
-	NoModes   string            // why m switches nothing here
-	// SwitchMode switches the network mode as vmchamp network MODE does,
-	// its lines to w (no spinner: the view stays); now the mode of the
-	// settings after it ("" if unknown).
-	SwitchMode func(mode string, w io.Writer) (now string, err error)
 }
 
 // BlocksChanged tells the model that the record of blocks changed.
@@ -121,7 +110,6 @@ type Model struct {
 	errText  string // a save that failed
 	warnText string // why a key did nothing, until the next key
 
-	pick   pickState   // the picker of the network mode (m)
 	choice choiceState // allow a blocked host's group or only it (Enter)
 
 	editing bool
@@ -138,7 +126,6 @@ type Model struct {
 	done         bool   // it quit
 }
 
-// bye quits.
 func (m Model) bye() (tea.Model, tea.Cmd) {
 	m.done = true
 	return m, tea.Quit
@@ -191,11 +178,7 @@ func (m *Model) reload() error {
 	m.users = m.env.GroupUsers(names)
 	m.gview.open, m.gview.armed = gkey{}, gkey{}
 	m.srcs = m.sources()
-	var ts []egress.TimedRule
-	if !m.cfg.Global {
-		ts = m.env.Timed()
-	}
-	m.read = load(m.base, m.srcs, ts)
+	m.read = load(m.base, m.srcs)
 	m.items = slices.Clone(m.read)
 	m.analyze()
 	m.blks = m.env.Blocks()
@@ -226,7 +209,7 @@ func (m *Model) analyze() {
 		}
 	}
 	for _, s := range rs.SharedHosts() {
-		if i, ok := byNum[s.Rule.Num]; ok && s.Rule.Timed == 0 {
+		if i, ok := byNum[s.Rule.Num]; ok {
 			m.shared[i] = s
 		}
 	}
@@ -236,22 +219,18 @@ func (m *Model) analyze() {
 // rows kept changed.
 func (m Model) changes() (changed, gone int, moved bool) {
 	have := map[int]bool{}
-	timed := map[string]bool{}
 	var order []int
 	for _, it := range m.items {
-		switch {
-		case it.Timed:
-			timed[it.Text] = true
-		case it.orig >= 0:
+		if it.orig >= 0 {
 			have[it.orig] = true
 			order = append(order, it.orig)
 		}
-		if !it.Timed && it.changed() {
+		if it.changed() {
 			changed++
 		}
 	}
 	for _, it := range m.read {
-		if it.Timed && !timed[it.Text] || !it.Timed && !have[it.orig] {
+		if !have[it.orig] {
 			gone++
 		}
 	}
@@ -263,17 +242,6 @@ func (m Model) changes() (changed, gone int, moved bool) {
 func (m Model) Dirty() bool {
 	c, g, mv := m.changes()
 	return c+g > 0 || mv
-}
-
-// timedGone are the texts of the timed rules deleted.
-func (m Model) timedGone() []string {
-	var out []string
-	for _, r := range m.read {
-		if r.Timed && !slices.ContainsFunc(m.items, func(it Item) bool { return it.Timed && it.Text == r.Text }) {
-			out = append(out, r.Text)
-		}
-	}
-	return out
 }
 
 // save writes the staged changes; force: also if the file changed on
@@ -313,12 +281,6 @@ func (m *Model) save(force bool) bool {
 			return false
 		}
 	}
-	if gone := m.timedGone(); len(gone) > 0 {
-		if err := m.env.EndTimed(gone); err != nil {
-			m.errText = err.Error()
-			return false
-		}
-	}
 	open := m.gview.open
 	if err := m.reload(); err != nil {
 		m.errText = err.Error()
@@ -333,7 +295,7 @@ func (m *Model) save(force bool) bool {
 
 func (m *Model) say(s string) { m.flash, m.flashAt, m.errText = s, m.cfg.Now(), "" }
 
-// Init starts the clock (time left, fresh blocks).
+// Init starts the clock (ages, fresh blocks).
 func (m Model) Init() tea.Cmd { return tick() }
 
 func tick() tea.Cmd {
@@ -347,14 +309,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.w, m.h = msg.Width, msg.Height
 		return m, nil
 	case tickMsg:
-		m.expire()
 		return m, tick()
 	case BlocksChanged:
 		m.blks = m.env.Blocks()
 		m.clamp()
 		return m, nil
-	case modeSwitched:
-		return m.switched(msg), nil
 	case tea.KeyMsg:
 		m.errText, m.warnText = "", ""
 		switch {
@@ -362,8 +321,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.conflictKey(msg.String())
 		case m.confirm:
 			return m.confirmKey(msg.String())
-		case m.pick.on:
-			return m.pickKey(msg.String())
 		case m.choice.on:
 			return m.choiceKey(msg.String())
 		case m.gview.save:
@@ -382,26 +339,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.key(msg.String())
 	}
 	return m, nil
-}
-
-// expire drops the timed rules that ended.
-func (m *Model) expire() {
-	now := m.cfg.Now()
-	over := func(it Item) bool { return it.Timed && !it.Until.After(now) }
-	if !slices.ContainsFunc(m.read, over) && !slices.ContainsFunc(m.items, over) {
-		return
-	}
-	if m.editing {
-		for i := range m.editAt {
-			if over(m.items[i]) {
-				m.editAt--
-			}
-		}
-	}
-	m.read = slices.DeleteFunc(m.read, over)
-	m.items = slices.DeleteFunc(m.items, over)
-	m.analyze()
-	m.clamp()
 }
 
 func (m Model) conflictKey(k string) (tea.Model, tea.Cmd) {
@@ -490,8 +427,6 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		return m.quit()
 	case "ctrl+s":
 		return m.saveKey()
-	case "m":
-		return m.modeKey()
 	case "@":
 		name := ""
 		if rules && at >= 0 {
@@ -535,8 +470,6 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 			m.choice = choiceState{on: true, t: m.shownBlocks()[at]}
 		case !rules && k == "enter" && at >= 0:
 			m.allow(at)
-		case rules && at >= 0 && m.items[at].Timed:
-			m.say("timed: d ends it")
 		case rules && at >= 0:
 			return m, m.startEdit(at, false)
 		}
@@ -545,9 +478,6 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 			break
 		}
 		i := at + 1
-		for i < len(m.items) && m.items[i].Timed || i == 0 && len(m.items) > 0 && m.items[0].Timed {
-			i++
-		}
 		m.items = slices.Insert(m.items, i, Item{orig: -1})
 		m.analyze()
 		m.search.SetValue("")
@@ -564,10 +494,8 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 	case "t":
 		switch {
 		case !rules || at < 0:
-		case m.items[at].Timed:
-			m.say("timed: d ends it")
 		case m.items[at].Err != "":
-			m.say("fix it first")
+			m.say("fix the rule first (e)")
 		default:
 			m.items[at].Off = !m.items[at].Off
 			m.analyze()
@@ -576,7 +504,7 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 	case "shift+up", "shift+down":
 		d := map[string]int{"shift+up": -1, "shift+down": 1}[k]
 		j := at + d
-		if !rules || at < 0 || m.search.Value() != "" || j < 0 || j >= len(m.items) || m.items[at].Timed || m.items[j].Timed {
+		if !rules || at < 0 || m.search.Value() != "" || j < 0 || j >= len(m.items) {
 			break
 		}
 		m.items[at], m.items[j] = m.items[j], m.items[at]
@@ -598,7 +526,7 @@ func (m *Model) allow(i int) {
 // t, else last.
 func (m *Model) allowRule(t blocks.Target, rule string) {
 	if m.has(rule, -1) >= 0 {
-		m.say("there already")
+		m.say("already there")
 		return
 	}
 	r, err := m.rs.ParseLine(rule)
@@ -620,7 +548,7 @@ func (m *Model) allowRule(t blocks.Target, rule string) {
 // has is the row of the file (not skip) with the rule text, -1 if none.
 func (m Model) has(text string, skip int) int {
 	for i, it := range m.items {
-		if i != skip && !it.Timed && it.Text == text {
+		if i != skip && it.Text == text {
 			return i
 		}
 	}
@@ -685,8 +613,8 @@ func fuzzy(s, q string) bool {
 // Run shows m on the terminal until it quits; each value on changed
 // (the record of blocks changed) refreshes the blocks.
 func Run(ctx context.Context, m Model, changed <-chan struct{}) error {
-	// The theme (it may ask the terminal) before the program reads the
-	// terminal itself: the mode's colour and the name's.
+	// Detect the theme (it may query the terminal) before Bubble Tea
+	// starts reading the terminal itself.
 	ui.Light()
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
 	go func() {

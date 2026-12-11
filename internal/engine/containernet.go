@@ -1,27 +1,13 @@
 package engine
 
-// Every container has no network of the engine's (NetworkMode none), but
-// NET_ADMIN in its own network namespace and /dev/net/tun, in each mode:
-// so that a stopped one changes between all four in place (Resize). In
-// network mode internet, all or filtered a `vmchamp internal netd --container` on the host (the client's,
-// for a remote engine too) runs its network as for a vm: it execs
-// `vmchamp internal tap` (netd.RunTap, from the read-only boot volume) in the
-// container through the engine's exec API, hijacked, as uid 0; that
-// makes tap0 and pumps its frames over the exec's stdin and stdout to
-// netd, which applies its mode's policy (egress.Internet, egress.All,
-// egress.Filter with the network rules) and
-// forwards a port on 127.0.0.1 to the machine's sshd. netd runs detached,
-// its pidfile, log, control socket and that port in a runtime dir of the
-// container (containerRunDir: per engine and name); it runs the tap
-// client again when it ends (with a backoff), and ends when the container
-// stops. Stop ends it first; a start finds it gone while the container
-// runs (Machine.NetdDown) and starts it again (RestartContainerNetd), as
-// the bridge does meanwhile. In closed nothing runs the tap client:
-// there is no tap0, no route, and a tap the container's root makes
-// itself has nobody at its other end. Without a usable tun device no
-// container is made or started (checkTun, tunEngineError). The mode
-// Resize sets is kept in a file of the host (setNetwork), a container's
-// labels being fixed.
+// Containers get no engine network (NetworkMode none) but NET_ADMIN and
+// /dev/net/tun, so a stopped one can switch network mode in place (Resize).
+// In internet, all or filtered, a host-side `vmchamp internal netd --container`
+// (also for a remote engine) execs `vmchamp internal tap` in the container as
+// uid 0 and pumps tap0's frames over the exec's stdio, applying the mode's
+// egress policy and forwarding a loopback port to sshd. In closed no tap
+// client runs, so a tap made by the container's root has no other end.
+// The mode Resize sets lives in a host file (setNetwork): labels are fixed.
 
 import (
 	"context"
@@ -47,9 +33,7 @@ import (
 )
 
 const (
-	// denyLogLabel is where its netd logs refusals (UpOptions.DenyLog),
-	// rulesLabel the network rules it reads in network filtered
-	// (UpOptions.RulesFile).
+	// denyLogLabel: where netd logs refusals; rulesLabel: the rules file of network filtered.
 	denyLogLabel = "vmchamp.deny-log"
 	rulesLabel   = "vmchamp.rules"
 )
@@ -77,18 +61,14 @@ func OnNetd(m *Machine) bool {
 	return m.Caps().NetdApart && netdNetwork(m.Labels[SettingLabel("network")])
 }
 
-// What the host keeps of the container name on eng (containerFile), a
-// container's labels being fixed when it is made: its network mode once
-// Resize changed it (setNetwork), and the network its netd gives it
-// (startContainerNetd), so that it stays across starts. Down removes
-// them, Up too (a new container has its label, and chooses again).
+// Host-side files per container (containerFile), since labels are fixed at
+// create: the mode Resize set and netd's subnet, kept across starts.
 const (
 	networkExt = ".network"
 	subnetExt  = ".subnet"
 )
 
-// containerFile is the file of ext (networkExt, subnetExt) of the
-// container name on eng.
+// containerFile is the host file of ext for the container name on eng.
 func containerFile(eng, name, ext string) (string, error) {
 	cache, err := CacheRoot()
 	if err != nil {
@@ -98,8 +78,7 @@ func containerFile(eng, name, ext string) (string, error) {
 	return filepath.Join(cache, "containers", hex.EncodeToString(sum[:])[:16]+ext), nil
 }
 
-// setContainerFile writes v to the file of ext of the container name on
-// eng, atomically.
+// setContainerFile writes v to the container's file of ext atomically.
 func setContainerFile(eng, name, ext, v string) error {
 	path, err := containerFile(eng, name, ext)
 	if err != nil {
@@ -115,8 +94,7 @@ func setContainerFile(eng, name, ext, v string) error {
 	return os.Rename(tmp, path)
 }
 
-// readContainerFile is the file of ext of the container name on eng, ""
-// if there is none.
+// readContainerFile returns the container's file of ext, "" if none.
 func readContainerFile(eng, name, ext string) string {
 	path, err := containerFile(eng, name, ext)
 	if err != nil {
@@ -138,29 +116,24 @@ func clearNetwork(eng, name string) {
 	}
 }
 
-// containerSubnet is the network the netd of the container name on eng
-// gave it last, the zero Network if none.
+// containerSubnet is the network netd last gave the container, zero if none.
 func containerSubnet(eng, name string) netd.Network {
 	w, _ := netd.ParseNetwork(readContainerFile(eng, name, subnetExt))
 	return w
 }
 
-// hostNetworks are this host's networks, which a machine's netd network
-// keeps out of; a var for tests.
+// hostNetworks is a var for tests.
 var hostNetworks = netd.HostNetworks
 
-// guestNetwork is the network for the netd of a machine that had prev
-// (the zero Network: none yet): prev while it clashes with none of the
-// host's networks, else the first of netd.Candidates that does not
-// (netd.Choose; a host inside a vmchamp machine is on 10.0.2.0/24).
-// netd runs here, for a remote engine too: this host's networks count.
+// guestNetwork keeps prev unless it clashes with a host network, else picks
+// the first free netd candidate. netd runs on this host even for a remote
+// engine, so this host's networks count.
 func guestNetwork(prev netd.Network) netd.Network {
 	w, _ := netd.Choose(prev, hostNetworks())
 	return w
 }
 
-// containerNetwork gives the labels of the container name on eng (a
-// copy, if it changes them) the network mode setNetwork recorded.
+// containerNetwork returns labels (copied if changed) with the mode setNetwork recorded.
 func containerNetwork(eng, name string, labels map[string]string) map[string]string {
 	mode := readContainerFile(eng, name, networkExt)
 	if !slices.Contains(dockerCaps.Networks(true), mode) || mode == labels[SettingLabel("network")] {
@@ -171,9 +144,7 @@ func containerNetwork(eng, name string, labels map[string]string) map[string]str
 	return l
 }
 
-// containerRunName is what names the runtime dir (vmRuntimeDir) of the
-// container name on the engine eng (EngineID): a Docker and a Podman
-// machine may have the same name.
+// containerRunName names the runtime dir: Docker and Podman machines may share a name.
 func containerRunName(eng, name string) string { return "container\x00" + eng + "\x00" + name }
 
 // tapCommand is the tap client in a container, on netd's network w.
@@ -181,9 +152,8 @@ func tapCommand(w netd.Network, mtu int) []string {
 	return []string{bootVolumeDir + "/" + bootVolumeBin, "internal", "tap", "--network", w.String(), "--mtu", strconv.Itoa(mtu)}
 }
 
-// execTap runs the tap client in the container name, as uid 0 by number
-// (the machine's /etc/passwd may say another root), and returns its
-// stdin and stdout: the frames.
+// execTap runs the tap client as uid 0 by number (the machine's passwd may
+// name another root) and returns its stdio as the frame stream.
 func execTap(ctx context.Context, cli *docker.Client, name string, w netd.Network, mtu int) (net.Conn, error) {
 	x, err := cli.CreateExec(docker.CreateExecOptions{
 		Container: name, Cmd: tapCommand(w, mtu), User: "0:0",
@@ -215,8 +185,7 @@ func execTap(ctx context.Context, cli *docker.Client, name string, w netd.Networ
 	return c, nil
 }
 
-// tapConn is the tap client's stdin and stdout as the net.Conn netd's
-// Serve takes.
+// tapConn is the tap client's stdio as the net.Conn netd.Serve takes.
 type tapConn struct {
 	in     *io.PipeWriter
 	out    *io.PipeReader
@@ -228,9 +197,8 @@ type tapConn struct {
 func (c *tapConn) Read(p []byte) (int, error)  { return c.out.Read(p) }
 func (c *tapConn) Write(p []byte) (int, error) { return c.in.Write(p) }
 
-// Close ends the exec's stdin, and the attach with it. Once: netd's link,
-// Serve and ServeContainer all close it, and the client's CloseWaiter
-// may not be closed twice.
+// Close is once-only: netd's link, Serve and ServeContainer all close it,
+// and the CloseWaiter must not be closed twice.
 func (c *tapConn) Close() error {
 	c.once.Do(func() {
 		c.in.Close()
@@ -251,8 +219,7 @@ type tapAddr struct{}
 func (tapAddr) Network() string { return "exec" }
 func (tapAddr) String() string  { return "tap" }
 
-// containerRunning tells whether the container name runs; a missing one
-// does not.
+// containerRunning reports false for a missing container.
 func containerRunning(ctx context.Context, cli *docker.Client, name string) (bool, error) {
 	c, err := cli.InspectContainerWithOptions(docker.InspectContainerOptions{ID: name, Context: ctx})
 	var gone *docker.NoSuchContainer
@@ -265,10 +232,8 @@ func containerRunning(ctx context.Context, cli *docker.Client, name string) (boo
 	return c.State.Running, nil
 }
 
-// ServeContainer runs n, on the network w, for the container name until
-// it stops or ctx ends: its tap client, again whenever it ends while the
-// container runs, at once, then with a backoff (tapRestart doubling up
-// to tapMaxDelay) while it keeps ending within tapMaxDelay.
+// ServeContainer runs the tap client for n until the container stops or ctx
+// ends, restarting it with a backoff while it keeps ending quickly.
 func ServeContainer(ctx context.Context, n *netd.Net, name string, w netd.Network, mtu int, log func(string)) error {
 	cli, err := dockerClient(ctx)
 	if err != nil {
@@ -311,12 +276,9 @@ func ServeContainer(ctx context.Context, n *netd.Net, name string, w netd.Networ
 	return nil
 }
 
-// containerRunPath is the runtime dir of the container name on eng and
-// its parent, made or not: in userBase, not in $XDG_RUNTIME_DIR, so that
-// every vmchamp of the user finds the container's netd (its pidfile,
-// port, control socket), also one with another runtime dir than the one
-// that started it (audit VF-2: status said its netd did not run, and a
-// start would have started a second one).
+// containerRunPath is under userBase, not $XDG_RUNTIME_DIR, so every vmchamp
+// of the user finds the netd, whatever its runtime dir (audit VF-2: else a
+// second netd could be started).
 func containerRunPath(eng, name string) (base, dir string) {
 	base = userBase()
 	return base, runDirIn(base, containerRunName(eng, name))
@@ -327,15 +289,12 @@ func containerRunDir(eng, name string) (string, error) {
 	return runDirMake(containerRunPath(eng, name))
 }
 
-// containerRunDirRead is containerRunDir for a look only: it makes
-// nothing (runDirRead).
+// containerRunDirRead is containerRunDir without creating anything.
 func containerRunDirRead(eng, name string) (string, error) {
 	return runDirRead(containerRunPath(eng, name))
 }
 
-// ctrNetd is what the netd of a container goes by: its network mode,
-// where it logs refusals ("": its log), the network rules of network
-// filtered.
+// ctrNetd is a container netd's mode, deny log ("": its log) and rules file.
 type ctrNetd struct{ mode, denyLog, rules string }
 
 // ctrNetdOf is the ctrNetd of a container of network mode with labels.
@@ -343,9 +302,7 @@ func ctrNetdOf(mode string, labels map[string]string) ctrNetd {
 	return ctrNetd{mode: mode, denyLog: labels[denyLogLabel], rules: labels[rulesLabel]}
 }
 
-// containerNetdArgs is the `vmchamp internal netd` argv (without the binary) of the
-// container name in its runtime dir run: the engine at ep, the network
-// w, the ssh forward on port, c's mode, refusals and rules.
+// containerNetdArgs is the netd argv without the binary.
 func containerNetdArgs(name, run string, c ctrNetd, ep Endpoint, w netd.Network, port int) []string {
 	args := []string{"internal", "netd", "--container", name, "--engine", ep.Host,
 		"--network", w.String(),
@@ -358,18 +315,15 @@ func containerNetdArgs(name, run string, c ctrNetd, ep Endpoint, w netd.Network,
 		args = append(args, "--deny-log", c.denyLog)
 	}
 	if c.rules != "" {
-		// Also in another mode: for a switch to filtered (SwitchNetwork).
+		// Also in other modes, for a later switch to filtered.
 		args = append(args, "--rules", c.rules)
 	}
 	return args
 }
 
-// startContainerNetd starts the netd of the running container name on
-// eng, ending one that runs, with its ssh forward on a free port, bound
-// here and handed to netd as a socket, on its network (guestNetwork of
-// the one it had, recorded: setSubnet), and waits until it serves. A
-// netd started again gets a new port (netd.BindLoopback): ssh reads it
-// from the port file at each connect (ssh-stdio), never from its config.
+// startContainerNetd (re)starts the container's netd with its ssh forward on
+// a fresh loopback socket handed over as fd 3, and waits until it serves.
+// ssh reads the port file at each connect, so a new port is fine.
 func startContainerNetd(ctx context.Context, eng, name string, c ctrNetd) error {
 	run, err := containerRunDir(eng, name)
 	if err != nil {
@@ -418,7 +372,7 @@ func (DockerBackend) netdControl(ctx context.Context, m *Machine) (string, error
 	return filepath.Join(run, ctrNetdCtl), nil
 }
 
-// recordNetwork of a container: the host's file of it (setNetwork).
+// recordNetwork of a container writes the host's file (setNetwork).
 func (DockerBackend) recordNetwork(ctx context.Context, m *Machine, mode string) error {
 	cli, err := dockerClient(ctx)
 	if err != nil {
@@ -431,8 +385,7 @@ func (DockerBackend) recordNetwork(ctx context.Context, m *Machine, mode string)
 	return setNetwork(eng, m.Name, mode)
 }
 
-// RestartContainerNetd starts the netd of the running container m again
-// (Machine.NetdDown), its ssh forward on a new port (startContainerNetd).
+// RestartContainerNetd starts the netd of the running container m again.
 func RestartContainerNetd(ctx context.Context, m *Machine) error {
 	cli, err := dockerClient(ctx)
 	if err != nil {
@@ -458,8 +411,7 @@ func readPort(path string) int {
 	return p
 }
 
-// containerNetdPort is the port of the ssh forward of the container
-// name's netd on eng; ok false if that netd does not run.
+// containerNetdPort: ok is false if the netd does not run.
 func containerNetdPort(eng, name string) (port int, ok bool) {
 	run, err := containerRunDirRead(eng, name)
 	if err != nil {
@@ -471,16 +423,14 @@ func containerNetdPort(eng, name string) (port int, ok bool) {
 	return readPort(filepath.Join(run, ctrSSHPort)), true
 }
 
-// stopContainerNetd ends the netd of the container name on eng, if it
-// runs.
+// stopContainerNetd ends the container's netd if it runs.
 func stopContainerNetd(eng, name string) {
 	if run, err := containerRunDirRead(eng, name); err == nil {
 		killHelpers(run, "netd")
 	}
 }
 
-// removeContainerRun ends the netd of the container name on eng and
-// removes its runtime dir.
+// removeContainerRun ends the container's netd and removes its runtime dir.
 func removeContainerRun(eng, name string) {
 	if run, err := containerRunDirRead(eng, name); err == nil {
 		if _, err := os.Lstat(run); err == nil {
@@ -489,8 +439,7 @@ func removeContainerRun(eng, name string) {
 	}
 }
 
-// netdPorts gives m, a container on eng, the port of its netd's ssh
-// forward, or NetdDown while it runs without one.
+// netdPorts sets m's ssh port from its netd, or NetdDown if it runs without one.
 func netdPorts(m *Machine, eng string) {
 	if !OnNetd(m) {
 		return
@@ -516,10 +465,8 @@ type tunState struct {
 // TunHint is how to make /dev/net/tun usable for rootless Podman.
 const TunHint = "sudo chmod 0666 " + tunDevice + `; for good, a udev rule: KERNEL=="tun", MODE="0666"`
 
-// tunProblem is why no container can be made or started on a local
-// engine of kind k with the host's tun device st, nil if it can: the
-// engine passes it into every container, rootless Podman only one this
-// user may open.
+// tunProblem is why no container can start on a local engine of kind k:
+// every container gets the tun device, and rootless Podman must be able to open it.
 func tunProblem(k engineKind, st tunState) error {
 	switch {
 	case !st.exists:
@@ -530,8 +477,7 @@ func tunProblem(k engineKind, st tunState) error {
 	return nil
 }
 
-// checkTun is tunProblem for the host's engine of kind k, if it is
-// local: a remote engine's host is not looked at (tunEngineError).
+// checkTun skips remote engines; tunEngineError covers those.
 func checkTun(k engineKind) error {
 	if !k.local() {
 		return nil
@@ -539,8 +485,7 @@ func checkTun(k engineKind) error {
 	return tunProblem(k, statTun(tunDevice))
 }
 
-// TunProblem is what status says of the host's tun device for the
-// engine cli, "" if nothing is amiss or the engine is not on this host.
+// TunProblem is status's note on the tun device, "" if fine or the engine is remote.
 func TunProblem(cli *docker.Client) (detail, hint string) {
 	k, err := kindOf(cli)
 	if err != nil || !k.local() {
@@ -560,9 +505,8 @@ func tunStatus(k engineKind, st tunState) (detail, hint string) {
 	return "", ""
 }
 
-// tunEngineError is err, of creating or starting a container, with how
-// to fix it if the engine says its host has no usable tun device: a
-// remote engine's host is not looked at before (checkTun).
+// tunEngineError adds the fix when the engine reports an unusable tun
+// device (remote engines are not checked up front).
 func tunEngineError(err error) error {
 	if err == nil || !strings.Contains(err.Error(), tunDevice) {
 		return err

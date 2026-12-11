@@ -38,9 +38,8 @@ func token(m *machine, what string) string {
 	return fmt.Sprintf("%s-%s-%d-%d", m.name, what, time.Now().UnixNano()%1e6, tokenN.Add(1))
 }
 
-// copyNow copies a token with vmchamp-copy in the machine, at once
-// (right after a start, say): it must work (exit 0, the clipboard has
-// the token).
+// copyNow checks that vmchamp-copy works right now (e.g. just after a
+// start): the clipboard gets a token.
 func copyNow(t testing.TB, m *machine) {
 	t.Helper()
 	tok := token(m, "copy")
@@ -51,28 +50,27 @@ func copyNow(t testing.TB, m *machine) {
 	waitCopied(t, tok)
 }
 
-// openNow opens /work with vmchamp-open: the fake zed gets the URL.
+// openNow opens path with vmchamp-open: the fake zed gets the URL.
 func openNow(t testing.TB, m *machine, path string) {
 	t.Helper()
 	out, err := m.ssh(t, sshTimeout, "vmchamp-open "+path)
 	if err != nil {
 		t.Fatalf("%s: vmchamp-open %s: %v\n%s", m.name, path, err, indent(out))
 	}
-	// The editors' alias: without the host's ssh agent.
+	// The editors' alias, which has no host ssh agent.
 	alias := runcfg.OpenAlias(m.name)
 	waitUntil(t, 20*time.Second, "zed to open ssh://"+alias+path, func() (bool, string) {
 		return editorOpened(alias, path), ""
 	})
 }
 
-// rebootInside reboots the machine from inside and copies in a loop
-// meanwhile: never "no bridge"; once the new boot answers, every copy
-// works at once. The bridge log must then show the reboot, vmchamp
-// start run again (after, its own checks: res) and a new bridge.
+// rebootInside reboots the machine from inside while copying in a loop:
+// never "not connected to the host", and once the new boot answers every
+// copy works. The bridge log must show the reboot, start running again
+// (with the checks in after) and a new bridge.
 func rebootInside(t testing.TB, m *machine, after ...string) {
 	t.Helper()
-	// After t.Fatal too: what the guest logged about its boots, once
-	// this reboot failed.
+	// Keep the guest's boot logs if this reboot fails, even via t.Fatal.
 	failed := t.Failed()
 	defer func() {
 		if !failed && t.Failed() {
@@ -84,8 +82,8 @@ func rebootInside(t testing.TB, m *machine, after ...string) {
 	if old == "" {
 		t.Fatalf("%s: no boot id before the reboot", m.name)
 	}
-	// Its ssh ends with the reboot (exit 255); kept for a reboot that
-	// never happens.
+	// ssh ends with the reboot (exit 255); output kept in case no reboot
+	// happens.
 	rout, rerr := m.ssh(t, 30*time.Second, "sudo systemctl reboot")
 	t0 := time.Now()
 	good, tries, slow := 0, 0, 0
@@ -96,8 +94,8 @@ func rebootInside(t testing.TB, m *machine, after ...string) {
 		tok := token(m, "reboot")
 		out, err := m.ssh(t, 60*time.Second, bootIDCmd+" && printf %s "+tok+" | vmchamp-copy")
 		last = fmt.Sprintf("try %d: %v\n%s", tries, err, indent(out))
-		if hasWords(out, noBridge) {
-			t.Fatalf("%s: vmchamp-copy said no bridge during the reboot (%v in):\n%s", m.name, time.Since(t0).Round(time.Second), indent(out))
+		if hasWords(out, notConnected) || hasWords(out, hostSilent) {
+			t.Fatalf("%s: vmchamp-copy found no host during the reboot (%v in):\n%s", m.name, time.Since(t0).Round(time.Second), indent(out))
 		}
 		id, _, _ := strings.Cut(out, "\n")
 		switch {
@@ -107,10 +105,8 @@ func rebootInside(t testing.TB, m *machine, after ...string) {
 			gone = true
 			return false, last // not back yet
 		case err != nil && strings.Contains(out, clipSlow) && slow < 2:
-			// The bridge got the request and read what to copy: only
-			// the host's (fake) clipboard command was slow, a shell
-			// script on a host busy with many machines at once. Not the
-			// reboot's matter: again, twice at most.
+			// Only the host's fake clipboard script was slow (a busy
+			// host), not the reboot's fault: retry, twice at most.
 			slow++
 			t.Logf("%s: the host's clipboard command was slow (load), copying again:\n%s", m.name, last)
 			return false, last
@@ -122,10 +118,8 @@ func rebootInside(t testing.TB, m *machine, after ...string) {
 		return good >= 3, last
 	})
 	t.Logf("%s: back after the reboot in %v (%d tries)", m.name, time.Since(t0).Round(time.Second), tries)
-	// The bridge log's keys: the reboot, start run again (after, its
-	// own checks, in order, and its result: the machine's name and
-	// ready) and the new bridge's session (--serve ready); two writers,
-	// in no fixed order between them.
+	// The reboot, start again (its checks in order, then ready) and the new
+	// bridge's "connected to the machine"; two writers, so no fixed order between them.
 	ready := readyRe(m.name)
 	waitUntil(t, 2*time.Minute, "the bridge log to show the reboot, start again ("+strings.Join(after, ", ")+") and a new bridge", func() (bool, string) {
 		log := m.bridgeSince(mark)
@@ -133,15 +127,14 @@ func rebootInside(t testing.TB, m *machine, after ...string) {
 		rest := log[at:]
 		_, ok2 := inOrder(rest, after...)
 		_, ok3 := inOrder(rest, ready)
-		return ok && ok2 && ok3 && strings.Contains(rest, "--serve ready"),
+		return ok && ok2 && ok3 && strings.Contains(rest, "connected to the machine"),
 			"bridge log since the reboot:\n" + indent(tail(log, 30))
 	})
 }
 
-// Keys of start's checks in its output and the bridge log (rebootInside's
-// after): the one that the machine keeps out of the LAN (internet,
-// filtered) and that it is isolated (closed). Their wording is
-// cmd/vmchamp's (isolate.go).
+// Keys of start's checks in its output and the bridge log: kept out of the
+// LAN (internet, filtered) and isolated (closed). Wording: cmd/vmchamp's
+// isolate.go.
 const (
 	lanCheckKey      = `\bLAN\b`
 	isolatedCheckKey = `\bisolated\b`
@@ -153,10 +146,14 @@ func checkedLAN(out string) bool {
 	return regexp.MustCompile(lanCheckKey).MatchString(out)
 }
 
-// noBridge is what vmchamp's guest helpers fail with when no bridge
-// answers (plan/open.go's nobridge): the one keyword that tells it from
-// ssh down during a reboot.
-const noBridge = "no bridge"
+// notConnected is what the guest helpers (plan/open.go) and the guest
+// binary (guest.ErrNoBridge) say when no bridge is there, telling it
+// apart from ssh being down during a reboot; hostSilent is the helpers'
+// error when the bridge's FIFO is there but nothing reads it.
+const (
+	notConnected = "not connected to the host"
+	hostSilent   = "the host does not answer; run vmchamp start there"
+)
 
 // guestJournalCmd prints the guest's boots and, for the last three, the
 // whole journal (short-monotonic); then the units the reboot is about.
@@ -166,13 +163,10 @@ const guestJournalCmd = `sudo journalctl --list-boots --no-pager; ` +
 	`for b in -1 0; do sudo journalctl -b $b --no-pager -o short-monotonic -u 'sshd*' -u 'ssh*' -u systemd-networkd -u NetworkManager -u 'vmchamp-*' 2>&1 | tail -n 60; done; ` +
 	`echo "==== now"; sudo systemctl --failed --no-pager; sudo systemctl status --no-pager 'sshd*' 'ssh*' 2>&1 | head -n 40`
 
-// keepGuestJournal writes, after a failed reboot inside, the bridge log,
-// what the guest logged about its last boots (guestJournalCmd) and, on
-// vm, netd's log and the console log to <root>/<name>-guest-<time>.log
-// (kept with VMCHAMP_LIVE_KEEP; the next run's cache may prune the
-// bridge log), and logs where it is with the units' part. A machine
-// whose ssh does not answer is stopped and started first: its journal
-// on disk has the boot that did not answer, as -b -1.
+// keepGuestJournal saves, after a failed reboot inside, the bridge log,
+// the guest journal (guestJournalCmd) and on vm netd's and the console log
+// to <root>/<name>-guest-<time>.log. A machine whose ssh does not answer is
+// restarted first, so the boot that failed shows as -b -1.
 func (m *machine) keepGuestJournal(t testing.TB) {
 	t.Helper()
 	var b strings.Builder
@@ -184,15 +178,15 @@ func (m *machine) keepGuestJournal(t testing.TB) {
 		if out, err := m.run(t, cmdTimeout, "stop"); err != nil {
 			fmt.Fprintf(&b, "stop: %v\n%s\n", err, out)
 		}
-		if out, err := m.run(t, startTimeout, "start"); err != nil {
+		if out, err := m.run(t, startTimeout, "start", "--detach", "--yes"); err != nil {
 			fmt.Fprintf(&b, "start: %v\n%s\n", err, out)
 		}
 	}
 	out, err := m.ssh(t, 2*time.Minute, guestJournalCmd)
 	fmt.Fprintf(&b, "==== guest journal (%v)\n%s\n", err, out)
 	if m.backend == "vm" {
-		// netd.log: how each forwarded connection to the guest's port
-		// 22 failed (refused: no sshd; a timeout: no network).
+		// netd.log tells how connections to the guest's port 22 failed
+		// (refused: no sshd; timeout: no network).
 		for _, f := range []string{"netd.log", "console.log.1", "console.log"} {
 			if log, err := os.ReadFile(filepath.Join(m.vmDir(), f)); err == nil {
 				fmt.Fprintf(&b, "==== %s\n%s\n", f, clean(string(log)))
@@ -218,8 +212,45 @@ func checkBooted(t testing.TB, m *machine) {
 	checkUser(t, m)
 }
 
-// checkUser: ssh logs in as the machine user, project.DefaultUser in
-// /home/<it>, with the host user's uid, which owns /work.
+// vimCmd prints vim's settings after its startup in a scratch dir of /work
+// (no terminal: vim warns, but reads its vimrcs and plugins), then whether
+// the undo dir is the user's alone and whether /etc/skel has a .vimrc.
+const vimCmd = `d=$(mktemp -d /work/.vmchamp-vim-XXXXXX) && cd "$d" && ` +
+	`TERM=dumb vim -c 'redir! > out' -c 'set mouse? swapfile? undofile? undodir? backupdir?' -c 'redir END' -c 'qa!' </dev/null >/dev/null 2>&1; ` +
+	`cat out; echo; cd / && rm -rf "$d"; stat -c %a ~/.vim/undo; test -e /etc/skel/.vimrc && echo skel; true`
+
+// checkVim: vmchamp's vim settings (plan's vimDefaults) reach the user.
+func checkVim(t testing.TB, m *machine) {
+	t.Helper()
+	got := strings.Join(strings.Fields(m.sh(t, vimCmd)), " ")
+	if want := "mouse= noswapfile undofile undodir=~/.vim/undo// backupdir=~/.vim/backup// 700"; got != want {
+		t.Errorf("%s: vim's settings, undo dir mode, skel: %q, want %q", m.name, got, want)
+	}
+}
+
+// aptCmd prints, as the user, what bash completes apt install rip to
+// (only from apt's package cache) and ripgrep's candidate (from apt's
+// lists); "no apt" where there is none.
+const aptCmd = `command -v apt-cache >/dev/null || { echo no apt; exit 0; }; ` +
+	`apt-cache --no-generate pkgnames ripgre 2>&1; apt-cache policy ripgrep 2>&1 | sed -n 's/^ *Candidate: *//p'`
+
+// checkApt: a fresh Debian or Ubuntu machine completes package names and
+// can install at once, without apt update first.
+func checkApt(t testing.TB, m *machine) {
+	t.Helper()
+	got := strings.Fields(m.sh(t, aptCmd))
+	if strings.Join(got, " ") == "no apt" {
+		return
+	}
+	// The names (newer releases also have ripgrep-all), then the candidate
+	// version (a Debian version starts with a digit, its epoch too).
+	if len(got) < 2 || !slices.Contains(got[:len(got)-1], "ripgrep") || !strings.ContainsAny(got[len(got)-1][:1], "0123456789") {
+		t.Errorf("%s: apt's package cache (completion) and lists: %q, want ripgrep among the names and a candidate version", m.name, got)
+	}
+}
+
+// checkUser: ssh logs in as project.DefaultUser in its /home, with the
+// host user's uid, which owns /work.
 func checkUser(t testing.TB, m *machine) {
 	t.Helper()
 	got := strings.TrimSpace(m.sh(t, `echo "$(whoami) $HOME $(id -u) $(stat -c %u /work)"`))
@@ -229,16 +260,15 @@ func checkUser(t testing.TB, m *machine) {
 	}
 }
 
-// selinuxCmd prints, a line each: SELinux's mode, the contexts of /, the
-// home, /work and the guest binary, whether the user can write /work, and then the AVC
-// denials of every boot the journal has.
+// selinuxCmd prints, a line each: SELinux's mode, the contexts of /, home,
+// /work and the guest binary, whether /work is writable, then all AVC
+// denials in the journal.
 const selinuxCmd = `getenforce; stat -c %C / ~ /work /.vmchamp/vmchamp; ` +
 	`f=/work/.vmchamp-selinux-$$; if touch "$f" && rm "$f"; then echo writable; else echo not writable; fi; ` +
 	`sudo journalctl --no-pager -o cat 2>/dev/null | grep -E 'avc: +denied' || true`
 
-// selinuxCheck: a vm machine of an SELinux distro runs enforcing, labeled,
-// with its shares' contexts (plan.SELinuxHomeContext, SELinuxWorkContext),
-// and nothing of vmchamp's in it was denied. Others: nothing to check.
+// selinuxCheck: a vm of an SELinux distro runs enforcing with its shares'
+// contexts and no denials.
 func selinuxCheck(t testing.TB, m *machine) {
 	t.Helper()
 	if m.backend != "vm" || !m.distro.SELinux {
@@ -255,8 +285,7 @@ func selinuxCheck(t testing.TB, m *machine) {
 	}
 }
 
-// installProbe puts the probe binary into the project dir: /work/probe
-// in the machine.
+// installProbe puts the probe binary at /work/probe in the machine.
 func installProbe(t testing.TB, m *machine) {
 	t.Helper()
 	b, err := os.ReadFile(live.probe)
@@ -268,13 +297,13 @@ func installProbe(t testing.TB, m *machine) {
 	}
 }
 
-// probe runs /work/probe args in the machine: its line, and whether it
+// probe runs /work/probe args in the machine: its line and whether it
 // passed.
 func probe(t testing.TB, m *machine, args ...string) (string, bool) {
 	t.Helper()
 	out, err := m.ssh(t, sshTimeout, "/work/probe "+strings.Join(args, " "))
-	// 1 is the probe's "failed"; anything else (ssh's 255, a missing
-	// probe) is no answer at all.
+	// 1 is the probe's "failed"; anything else (ssh's 255, no probe) is no
+	// answer at all.
 	if ee := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &ee) || ee.ExitCode() != 1) {
 		t.Fatalf("%s: probe %v: %v\n%s", m.name, args, err, indent(out))
 	}
@@ -295,7 +324,7 @@ func curl(t testing.TB, m *machine, extra, u string) (code, out string) {
 
 func okCode(code string) bool { return len(code) == 3 && (code[0] == '2' || code[0] == '3') }
 
-// hostOnline tells whether the host reaches u: without that, the
+// hostOnline tells whether the host reaches cfg.internet; without it the
 // internet checks are skipped.
 var hostOnline = sync.OnceValues(func() (bool, string) {
 	c := &http.Client{Timeout: 15 * time.Second}
@@ -380,9 +409,8 @@ func hostGateway() string {
 	return ""
 }
 
-// netdNet is the machine's netd network as the machine has it: its
-// default gateway (netd, the network's .1) and the host alias (.254).
-// 10.0.2.0/24 unless the host is on it (netd.Choose).
+// netdNet is the machine's netd network: its default gateway (.1) and the
+// host alias (.254).
 func netdNet(t testing.TB, m *machine) (gw, alias string) {
 	t.Helper()
 	out, err := m.ssh(t, sshTimeout, "cat /proc/net/route")
@@ -395,7 +423,7 @@ func netdNet(t testing.TB, m *machine) (gw, alias string) {
 		if perr != nil || g == 0 {
 			continue
 		}
-		// Little-endian: the kernel's u32 as printed with %08X.
+		// Little-endian: the kernel prints the u32 with %08X.
 		a := [4]byte{byte(g), byte(g >> 8), byte(g >> 16), byte(g >> 24)}
 		gw = netip.AddrFrom4(a).String()
 		a[3] = 254
@@ -416,9 +444,9 @@ func noNIC(t testing.TB, m *machine) {
 	}
 }
 
-// dnsAnswers tells whether a DNS query from the machine to server
-// (port 53) gets an answer (NXDOMAIN counts: a random name that does not
-// exist), over UDP or TCP; and the probe's line.
+// dnsAnswers tells whether a DNS query for a random name from the machine
+// to server gets any answer (NXDOMAIN counts), over UDP or TCP, and returns
+// the probe's line.
 func dnsAnswers(t testing.TB, m *machine, server string, tcp bool) (bool, string) {
 	t.Helper()
 	args := []string{"dns", server, fmt.Sprintf("vmchamp-%d.de", time.Now().UnixNano()%1e9)}
@@ -439,10 +467,9 @@ func wantDNS(t testing.TB, m *machine, server string, tcp, want bool) {
 	}
 }
 
-// hostPrivateResolvers are the host's resolvers (/etc/resolv.conf) on
-// private or shared (CGNAT) addresses: the LAN's, which network internet
-// must not reach. Loopback ones are left out: in the machine they are
-// its own.
+// hostPrivateResolvers are the host's resolvers on private or CGNAT
+// addresses, which network internet must not reach. Loopback ones are left
+// out: in the machine they are its own.
 func hostPrivateResolvers() []string {
 	b, _ := os.ReadFile("/etc/resolv.conf")
 	cgnat := netip.MustParsePrefix("100.64.0.0/10")
@@ -480,9 +507,8 @@ func directBlocked(t testing.TB, m *machine, h *hostListener) {
 	}
 }
 
-// noICMPUDP checks that neither ICMP nor plain UDP gets out (network
-// closed): no echo reply to root from 1.1.1.1 or the host's LAN
-// address, no datagram at a UDP listener on the host's LAN address.
+// noICMPUDP checks that neither ICMP (even as root) nor plain UDP gets
+// out to 1.1.1.1 or the host's LAN address (network closed).
 func noICMPUDP(t testing.TB, m *machine) {
 	t.Helper()
 	lan := hostLANAddr()
@@ -529,9 +555,8 @@ func probeTCP(t testing.TB, m *machine, addr string) (string, bool) {
 	return strings.TrimSpace(out), err == nil
 }
 
-// assertRemoved checks that rm left nothing of m: no files on the host
-// (settings, home, logs, ssh entry, machine and runtime dirs), no
-// process, no container, and ls does not list it.
+// assertRemoved checks that rm left nothing of m: no host files, process
+// or container, and ls does not list it.
 func assertRemoved(t testing.TB, m *machine) {
 	t.Helper()
 	paths := []string{m.settingsFile(), m.sshConf(), m.homeDir(), m.bridgeLogPath(), m.cacheFile(".bridge.lock"),
@@ -668,7 +693,7 @@ func writesNothing(t testing.TB, m *machine, args ...string) string {
 		}
 	}
 	live.mu.Unlock()
-	// A running machine's: its logs, and its disk.
+	// Running machines write their logs and disks meanwhile.
 	busy := regexp.MustCompile(`\.log(\.1)?$|\.err$|/root\.(raw|qcow2)$`)
 	m.slotMu.Lock()
 	own := map[bool]int{true: 1}[m.slot]
@@ -694,15 +719,11 @@ func writesNothing(t testing.TB, m *machine, args ...string) string {
 	return out
 }
 
-// othersQueued: the queues of the locks (engine.takeTicket) under the
-// cache, which every run shares, change as other runs (other machines'
-// starts) wait for a lock meanwhile: a ticket named
-// <time>-<pid>-<seq> (".…" while it is made) comes and goes with its
-// run, the queue's dir with its first and last ticket, and a waiter
-// removes the tickets of runs that died. All of that is theirs but a
-// ticket left behind (in after) by a run gone now: the command's
-// own (it has ended), or a dead run's that nobody cleared, which counts
-// too.
+// othersQueued ignores lock queue changes (engine.takeTicket) by other
+// runs waiting meanwhile: tickets <time>-<pid>-<seq> come and go, queue
+// dirs with them, and waiters clear dead runs' tickets. A ticket left
+// behind by a run that is gone (the command's own, or an uncleared dead
+// one) still counts.
 func othersQueued(after treeState) func(string) bool {
 	queues := filepath.Join(live.cache, "vmchamp", "queues")
 	return func(p string) bool {
@@ -729,18 +750,10 @@ func othersQueued(after treeState) func(string) bool {
 	}
 }
 
-// buildingElsewhere: with other stories at once (distros at once,
-// VMCHAMP_LIVE_PARALLEL, or the backends' matrices, which run side by
-// side: TestVM, TestContainer, TestFeatureMachine) or any other machine
-// of the run holding a slot meanwhile (othersBusy: any test's, say
-// TestFeatures' or TestSelfCommands' beside a one-distro story), the
-// paths another story's base build (the shared builder, its kernel and
-// OCI caches, its lock, users and runtime dirs, the bases' record), its
-// machines' boots and removals (the guest binary's dir, a container's
-// network files, the cache's base-, layer-, boot- and engine- locks) or
-// its prune may write meanwhile: these, the base disks but m's own,
-// runtime dirs but m's. With nothing else running while m's command
-// does, all of it counts.
+// buildingElsewhere ignores the shared paths that other stories' builds,
+// boots, removals and prunes may write meanwhile (builder, caches, locks,
+// other bases and runtime dirs), when stories run in parallel or another
+// machine holds a slot. With nothing else running, all of it counts.
 func buildingElsewhere(m *machine, othersBusy bool) func(string) bool {
 	distrosAtOnce := cfg.parallel >= 2 && len(cfg.distros) >= 2 && m.backend == "vm"
 	if !distrosAtOnce && live.stories.Load() < 2 && !othersBusy {
@@ -753,16 +766,14 @@ func buildingElsewhere(m *machine, othersBusy bool) func(string) bool {
 		filepath.Join(ours, "vm", "builder"),
 		filepath.Join(ours, "vm", "kernel"),
 		filepath.Join(ours, "oci"),
-		// The vm tools a start extracts (a vmassets build), their locks.
+		// The vm tools a start extracts, and their locks.
 		filepath.Join(ours, "vmassets"),
-		// The builder's users (a file per build that uses it).
+		// A file per build that uses the builder.
 		filepath.Join(ours, "qbuilder-users"),
-		// Every boot of a vm machine takes the guest binary's lock,
-		// fills its dir and prunes the others (engine's ensureGuestBin).
+		// Every vm boot locks, fills and prunes this (ensureGuestBin).
 		filepath.Join(ours, "vm", "guestbin"),
 	}
-	// The builder's runtime dir (and the one of its docker.sock) beside
-	// the machines'.
+	// Runtime dirs besides m's, the builder's included.
 	run, mine := filepath.Join(live.run, "vmchamp")+"/", m.runtimeDir()
 	bases := filepath.Join(ours, "vm", "bases") + "/"
 	own := ""
@@ -775,8 +786,6 @@ func buildingElsewhere(m *machine, othersBusy bool) func(string) bool {
 				return true
 			}
 		}
-		// The engines', bases' and layers' locks, the boot locks of the
-		// container engines (sharedLockFile).
 		if sharedLockFile(ours, p) {
 			return true
 		}
@@ -806,9 +815,9 @@ func exeName(pid int) string {
 	return filepath.Base(p)
 }
 
-// confined checks that pid (vhost-device-vsock) runs as `vmchamp
-// confine` leaves it: with no_new_privs and a seccomp filter (its
-// Landlock rules have no trace in /proc; engine's TestConfineFiles).
+// confined checks that pid (vhost-device-vsock) runs as `vmchamp confine`
+// leaves it: no_new_privs and a seccomp filter (Landlock leaves no trace in
+// /proc; see engine's TestConfineFiles).
 func confined(t *testing.T, pid int) {
 	t.Helper()
 	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")

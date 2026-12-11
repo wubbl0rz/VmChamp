@@ -1,8 +1,7 @@
 package runcfg
 
-// The Include line in ~/.ssh/config: checked and set right by vmchamp
-// self repair (FixInclude), taken out by vmchamp self uninstall
-// (RemoveInclude).
+// The Include line in ~/.ssh/config: fixed by vmchamp self repair,
+// removed by vmchamp self uninstall.
 
 import (
 	"errors"
@@ -27,7 +26,7 @@ func (s IncludeState) String() string {
 	case IncludeMissing:
 		return "missing"
 	case IncludeLate:
-		return "below a Host or Match line, where it applies to that block only"
+		return "below a Host line"
 	}
 	return "at the top"
 }
@@ -65,8 +64,7 @@ func IncludeOf(config string) IncludeState {
 }
 
 // withoutInclude is config without vmchamp's Include lines and the
-// comment EnsureInclude put above one, nor the blank line it put below
-// at the top. Other lines stay as they are.
+// comment and blank line EnsureInclude added with them.
 func withoutInclude(config string) string {
 	lines := strings.SplitAfter(config, "\n")
 	var out []string
@@ -103,9 +101,9 @@ func CheckInclude(home string) (IncludeState, error) {
 	return IncludeOf(string(b)), nil
 }
 
-// FixInclude puts vmchamp's Include at the top of home's ~/.ssh/config
-// if it is not there: added if missing (EnsureInclude), moved up from
-// below a Host or Match line. It returns the state it found.
+// FixInclude puts vmchamp's Include at the top of home's ~/.ssh/config,
+// adding it or moving it above any Host or Match line; it returns the
+// state it found.
 func FixInclude(home string) (IncludeState, error) {
 	path := sshConfigPath(home)
 	b, err := os.ReadFile(path)
@@ -122,10 +120,9 @@ func FixInclude(home string) (IncludeState, error) {
 	return state, err
 }
 
-// RemoveInclude takes vmchamp's Include lines (and the comment vmchamp
-// put above) out of home's ~/.ssh/config, the rest as it was; it
-// reports whether there were any. A file left empty goes: vmchamp made
-// it (EnsureInclude). Without the file it does nothing.
+// RemoveInclude takes vmchamp's Include lines out of home's
+// ~/.ssh/config and reports whether there were any. A file left empty is
+// removed, as vmchamp made it.
 func RemoveInclude(home string) (bool, error) {
 	path := sshConfigPath(home)
 	b, err := os.ReadFile(path)

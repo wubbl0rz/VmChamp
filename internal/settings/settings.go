@@ -1,19 +1,18 @@
-// Package settings holds what vmchamp setup asks for a project: the VM's
-// resources and permissions, whether the machine takes over the host's git
-// identity and whether ssh forwards the agent. They are kept per project on
-// the host (project.SettingsFile), as key=value lines. Timezone and locale
-// are always the host's, neither asked nor kept.
+// Package settings holds what vmchamp setup asks for a project (resources,
+// permissions, git identity, ssh agent), kept on the host as TOML
+// (project.SettingsFile). Timezone and locale are always the host's.
 package settings
 
 import (
-	"bufio"
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 	"io/fs"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -23,8 +22,11 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
+	"github.com/wubbl0rz/VmChamp/internal/mounts"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
 	"github.com/wubbl0rz/VmChamp/internal/version"
 )
 
@@ -32,28 +34,27 @@ type Settings struct {
 	// Name is the machine's name (VM and ssh alias); "" is the project's
 	// directory name. Asked by vmchamp's setup, not by Ask.
 	Name string
-	// CPUs and MemMiB are the VM's size; a container (docker) has none of
-	// its own and takes what the host has. They, DiskGiB and Nested
-	// apply only to a VM: a container's settings neither save nor read
-	// them (zero after Parse).
+	// CPUs, MemMiB, DiskGiB and Nested apply only to a VM: a container takes
+	// what the host has, and its settings neither save nor read them.
 	CPUs   int
 	MemMiB int
 	Nested bool // the VM can run its own VMs (/dev/kvm)
-	// Balloon: the VM gives the memory it frees back to the host (free
-	// page reporting) and its idle page cache (vmchamp internal reclaimd). On
-	// unless the settings say balloon=false.
+	// Balloon: the VM gives freed memory (free page reporting) and idle page
+	// cache (reclaimd) back to the host. On unless balloon=false.
 	Balloon bool
-	// Network is what the machine reaches, one of engine.Networks of its
-	// Backend: engine.NetAll (the internet, the LAN and the host's
-	// loopback), NetInternet (the internet only), NetFiltered (only the
-	// what the project's network rules allow, which netd decides) or
-	// NetClosed (nothing at all).
-	Network  string
-	SSHAgent bool // ssh forwards the host's agent into the VM
-	// Clone: /work is a git repo of the machine's own, in its home,
-	// not the project directory; git push vmchamp and vmchamp pull
-	// carry commits between them, so the machine cannot write to the
-	// project's .git (hooks, config), which git on the host runs.
+	// Network is what the machine reaches, one of its Backend's
+	// engine.Networks: NetAll (internet, LAN, host loopback), NetInternet,
+	// NetFiltered (only what the project's network rules allow, enforced by
+	// netd) or NetClosed (nothing).
+	Network string
+	// NetworkUntilStop, if not "", is a mode for the running machine only
+	// until it stops (setup network=internet-until-stop, the form's
+	// "internet (until stop)"): neither saved nor read; Network stays.
+	NetworkUntilStop string
+	SSHAgent         bool // ssh forwards the host's agent into the VM
+	// Clone: /work is the machine's own git repo in its home, not the project
+	// directory (git push vmchamp / vmchamp pull carry commits), so the
+	// machine cannot write the project's .git (hooks, config) that host git runs.
 	Clone bool
 	// CloneID names the branches vmchamp pull fetches the machine's
 	// repo into (<name>-<id>/<branch>): random, made by the first pull,
@@ -62,7 +63,7 @@ type Settings struct {
 	// NoSudo: the machine's user gets no sudo, nor any other way to
 	// root (sudo=false; the default is sudo). Packages then come from
 	// Features, installed as root; root is the host's
-	// only (ssh NAME.root). Changing it is a new machine: one that had
+	// only (ssh root.NAME.vmchamp). Changing it is a new machine: one that had
 	// sudo may hold whatever root left there.
 	NoSudo bool
 	// Clipboard is whether vmchamp-copy in the machine may set the
@@ -70,32 +71,43 @@ type Settings struct {
 	// each copy), quiet (without one) or no. The bridge reads it at
 	// each copy: no new machine.
 	Clipboard Clipboard
-	// DiskGiB is the size of the VM's storage disk: the image, what
-	// changes on its root (packages) and
-	// guest-only volumes such as Docker's data.
+	// NoNotify: vmchamp-notify in the machine shows nothing on the host
+	// (notify = "no"; the default is yes). The bridge reads it at each
+	// notice: no new machine.
+	NoNotify bool
+	// DiskGiB is the size of the VM's storage disk: the image, changes to
+	// its root (packages) and guest-only volumes such as Docker's data.
 	DiskGiB int
 
-	// Features are what the layer build installs into the machine
-	// (guest's features: the built-in ones and the user's own), their names sorted, by commas ("" none; FeatureNames): from
-	// a cached layer shared by every project with the same base and
-	// features. Changing them is a new machine.
+	// Features are the guest features the layer build installs, names sorted
+	// and comma-separated ("" none; FeatureNames). The layer is cached and
+	// shared by projects with the same base and features. Changing them is a
+	// new machine.
 	Features string
+	// Mounts are the project's extra host dirs (package mounts), beside
+	// vmchamp's config's for every machine: mounts.FormatList's form
+	// ("" none; MountEntries).
+	Mounts string
+	// MountsKey, once start or setup resolved the mounts (global and
+	// the project's) for this host (MountsResolved), is their
+	// mounts.Key: VM has it then, so another one is a change of the
+	// machine. Not resolved, VM leaves it out.
+	MountsKey      string
+	MountsResolved bool
+	// Devices are the host's USB devices the machine gets (package usb):
+	// usb.FormatList's form, "" none (DeviceSpecs). A vm plugs them in
+	// and out live; a container makes their nodes live too.
+	Devices string
 
-	// Distro is the plan.Distro's Name the machine runs; "" is the
-	// first of plan.Distros (settings from before there was a choice).
+	// Distro is the plan.Distro Name the machine runs; "" is plan.Distros[0].
 	Distro string
 
-	// Backend is what runs the machine, one of engine.Backends. A container
-	// (docker) has no disk of its own size and no nested VMs: DiskGiB and
-	// Nested do not apply to it.
+	// Backend is what runs the machine, one of engine.Backends.
 	Backend string
-	// Engine and EngineHost are the container engine a container's
-	// machine is on (engine.KindDocker or KindPodman) and its socket
-	// (unix://…, tcp://…): recorded by setup or when start makes the
-	// machine; every command then uses that engine, whatever DOCKER_HOST
-	// says. "": not recorded yet (the engine DOCKER_HOST or the first
-	// default socket names). Only a container's: a VM's settings
-	// neither save nor read them.
+	// Engine and EngineHost are a container machine's engine
+	// (engine.KindDocker or KindPodman) and socket (unix://…, tcp://…),
+	// recorded by setup or the first start; every command then uses them,
+	// whatever DOCKER_HOST says. "": not recorded yet. VMs have neither.
 	Engine, EngineHost string
 
 	// Taken over from the host into the machine (plan.Setup, at every start);
@@ -135,11 +147,10 @@ func (s *Settings) Sizes() engine.SizeSet { return engine.CapsOf(s.Backend).Size
 // engine (Caps.HostEngine), which the settings' engine keys record.
 func (s *Settings) OnEngine() bool { return engine.CapsOf(s.Backend).HostEngine }
 
-// VM is what of s the backend fixes when it creates the machine, named
-// and valued like engine.SettingLabel records it (memory in MiB): changing
-// it means a new machine, from the same image, but for what Resize
-// changes (engine.Resizable). The sizes only those its backend takes
-// (Sizes): a container has none, it takes what the host has.
+// VM is what of s the backend fixes when it creates the machine, keyed and
+// valued as engine.SettingLabel records it (memory in MiB): changing it
+// means a new machine, except what Resize changes (engine.Resizable). Sizes
+// only those the backend takes.
 func (s *Settings) VM() map[string]string {
 	vm := map[string]string{
 		"features": s.Features,
@@ -147,6 +158,15 @@ func (s *Settings) VM() map[string]string {
 		"clone":    strconv.FormatBool(s.Clone),
 		"persist":  "true", // the home is always on the host
 		"sudo":     strconv.FormatBool(!s.NoSudo),
+	}
+	if s.MountsResolved {
+		vm["mounts"] = s.MountsKey
+	}
+	if s.Devices != "" {
+		// A USB controller (vm: at its next boot) or a container's
+		// device rule (made with it); the devices themselves are live.
+		// Only when there are some: machines without stay as they are.
+		vm["usb"] = "true"
 	}
 	for _, k := range s.Sizes() {
 		vm[k] = s.sizeValue(k)
@@ -195,15 +215,17 @@ func (s *Settings) Save(path, dir string) error {
 	return fsutil.WriteFile(path, s.Format(dir), 0o600)
 }
 
-// Format renders s as Parse reads it.
+// Format renders s as Parse reads it: TOML, the header first, then the
+// keys the user sets (setup), then those vmchamp keeps itself
+// (managedKeys) under a comment of their own.
 func (s *Settings) Format(dir string) []byte {
-	var b bytes.Buffer
+	var b, managed bytes.Buffer
 	b.WriteString(Header(dir))
 	for _, kv := range s.pairs() {
 		if sizeKeys[kv[0]] && !s.Sizes().Has(kv[0]) || !s.OnEngine() && engineKeys[kv[0]] {
 			continue
 		}
-		if engineKeys[kv[0]] && kv[1] == "" {
+		if managedKeys[kv[0]] && kv[1] == "" {
 			continue // not recorded yet
 		}
 		if kv[0] == "balloon" && s.Balloon {
@@ -212,13 +234,27 @@ func (s *Settings) Format(dir string) []byte {
 		if kv[0] == "sudo" && !s.NoSudo {
 			continue // the same
 		}
-		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes {
+		if (kv[0] == "mounts" || kv[0] == "devices") && kv[1] == "" {
+			continue // none
+		}
+		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify {
 			continue // the same
 		}
-		fmt.Fprintf(&b, "%s=%s\n", kv[0], kv[1])
+		w := &b
+		if managedKeys[kv[0]] {
+			w = &managed
+		}
+		fmt.Fprintf(w, "%s = %s\n", kv[0], tomlkv.Format(keyKinds[kv[0]], kv[1]))
+	}
+	if managed.Len() > 0 {
+		b.WriteString("\n" + managedComment + "\n")
+		b.Write(managed.Bytes())
 	}
 	return b.Bytes()
 }
+
+// managedComment heads the keys vmchamp keeps itself (managedKeys).
+const managedComment = "# managed by vmchamp"
 
 // Header is the first line of the settings of the project in dir (a
 // comment, for whoever opens the file; vmchamp reads the dir from it:
@@ -235,25 +271,17 @@ func Header(dir string) string {
 	return fmt.Sprintf("# vmchamp setup for %s; change it with: vmchamp setup\n", dir)
 }
 
-// Rekeyed is the settings file b for the project now in dir (vmchamp
-// move, fork): its first line names dir (Header), and it has a name=
-// line, name if it had none (the machine keeps its name when the
-// directory's differs). The rest stays as it is, also what this vmchamp
-// would not write (it is the same host's, or Parse checks it).
+// Rekeyed is the settings file b for the project now in dir (move, fork):
+// the Header names dir, and a missing name key becomes name so the machine
+// keeps its name. The rest stays byte for byte (Parse checks it later).
 func Rekeyed(b []byte, dir, name string) []byte {
 	text := string(b)
 	if first, rest, _ := strings.Cut(text, "\n"); strings.HasPrefix(first, "# vmchamp setup for ") {
 		text = rest
 	}
-	hasName := false
-	for l := range strings.Lines(text) {
-		if strings.HasPrefix(strings.TrimSpace(l), "name=") {
-			hasName = true
-		}
-	}
 	out := Header(dir)
-	if !hasName && name != "" {
-		out += "name=" + name + "\n"
+	if tomlkv.Line([]byte(text), "name") == 0 && name != "" {
+		out += "name = " + tomlkv.Quote(name) + "\n"
 	}
 	return []byte(out + text)
 }
@@ -277,6 +305,21 @@ var sizeKeys = map[string]bool{engine.SizeCPUs: true, engine.SizeMemory: true, e
 // engine it is on.
 var engineKeys = map[string]bool{"engine": true, "engine_host": true}
 
+// managedKeys are the keys vmchamp keeps itself, not setup: the file
+// has them last, under managedComment; setup KEY=VALUE refuses them.
+var managedKeys = map[string]bool{"engine": true, "engine_host": true, "clone_id": true}
+
+// keyKinds are the TOML types of the keys' values.
+var keyKinds = map[string]tomlkv.Kind{
+	"name": tomlkv.String, "distro": tomlkv.String, "backend": tomlkv.String,
+	"engine": tomlkv.String, "engine_host": tomlkv.String,
+	"cpus": tomlkv.Int, "memory": tomlkv.Int, "disk": tomlkv.Int,
+	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
+	"features": tomlkv.List, "mounts": tomlkv.List, "devices": tomlkv.List, "ssh_agent": tomlkv.Bool, "clone": tomlkv.Bool,
+	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String, "notify": tomlkv.String,
+	"git_name": tomlkv.String, "git_email": tomlkv.String,
+}
+
 func (s *Settings) pairs() [][2]string {
 	return [][2]string{
 		{"name", s.Name},
@@ -291,11 +334,14 @@ func (s *Settings) pairs() [][2]string {
 		{"balloon", strconv.FormatBool(s.Balloon)},
 		{"network", s.Network},
 		{"features", s.Features},
+		{"mounts", s.Mounts},
+		{"devices", s.Devices},
 		{"ssh_agent", strconv.FormatBool(s.SSHAgent)},
 		{"clone", strconv.FormatBool(s.Clone)},
 		{"clone_id", s.CloneID},
 		{"sudo", strconv.FormatBool(!s.NoSudo)},
 		{"clipboard", s.Clipboard.String()},
+		{"notify", yesNo(!s.NoNotify)},
 		{"git_name", s.GitName},
 		{"git_email", s.GitEmail},
 	}
@@ -305,128 +351,59 @@ func (s *Settings) pairs() [][2]string {
 // for tests.
 var canVM = engine.CanQEMU
 
-// Parse reads key=value lines; # starts a comment line. An unknown key
-// is refused (unknownKey): a newer vmchamp may have written it, which an
-// older one must not drop. Missing ones are zero;
-// the size keys a backend does not take (sizeKeys, Caps.Sizes; a
-// container none) are not checked either. backend
-// vm is refused where it does not run (canVM), saying why.
+// Parse reads a settings file: TOML, top-level keys typed as keyKinds says.
+// An unknown key is refused: a newer vmchamp may have written it, and an
+// older one must not drop it. Missing keys are zero; size keys the backend
+// does not take are not checked. backend vm is refused where it cannot run
+// (canVM). Errors name the key and its line.
 func Parse(b []byte) (*Settings, error) {
+	m, err := tomlkv.Decode(b)
+	if err != nil {
+		return nil, err
+	}
 	// balloon: on unless it says otherwise.
 	s := &Settings{Balloon: true}
-	netLine := 0
-	// sizeErrs are the errors in the size settings (sizeKeys), in
-	// their order: the backend, maybe on a later line, says whether
-	// they count (Caps.Sizes).
+	// Size key errors wait: the backend, maybe on a later line, says
+	// whether they count.
 	type sizeErr struct {
 		key string
 		err error
 	}
 	var sizeErrs []sizeErr
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	for n := 1; sc.Scan(); n++ {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			return nil, fmt.Errorf("line %d: want key=value", n)
-		}
+	keys := slices.Collect(maps.Keys(m))
+	slices.SortFunc(keys, func(a, c string) int { return cmp.Compare(tomlkv.Line(b, a), tomlkv.Line(b, c)) })
+	for _, k := range keys {
 		var err error
-		switch k {
-		case "name":
-			if v != "" && !project.ValidName(v) {
-				err = fmt.Errorf("%q is not a valid name", v)
-			}
-			s.Name = v
-		case "distro":
-			if d := plan.DistroByName(v); d == nil {
-				err = fmt.Errorf("%q is not a known Linux", v)
-			} else if e := d.ArchError(runtime.GOARCH); e != nil {
-				err = e
-			}
-			s.Distro = v
-		case "backend":
-			switch {
-			case !slices.Contains(engine.Backends, v):
-				err = fmt.Errorf("%q is not a backend: %s", v, strings.Join(engine.Backends, ", "))
-			case engine.CapsOf(v).Kind == engine.KindVM && !canVM():
-				err = fmt.Errorf("%s is not available on this host (%s)", v, engine.NoVMsReason())
-			}
-			s.Backend = v
-		case "engine":
-			if v != "" && v != engine.KindDocker && v != engine.KindPodman {
-				err = fmt.Errorf("%q is not an engine: %s or %s", v, engine.KindDocker, engine.KindPodman)
-			}
-			s.Engine = v
-		case "engine_host":
-			if v != "" && !strings.HasPrefix(v, "unix:///") && !strings.HasPrefix(v, "tcp://") {
-				err = fmt.Errorf("%q is not a unix:/// or tcp:// address", v)
-			}
-			s.EngineHost = v
-		case "cpus":
-			s.CPUs, err = positive(v, "")
-		case "disk":
-			s.DiskGiB, err = positive(v, "GiB")
-		case "memory":
-			s.MemMiB, err = positive(v, "MiB")
-		case "nested":
-			s.Nested, err = parseBool(v)
-		case "balloon":
-			s.Balloon, err = parseBool(v)
-		case "network":
-			s.Network, netLine = v, n // checked against the backend's below
-		case "features":
-			var fs []string
-			fs, err = ParseFeatures(v)
-			s.Features = strings.Join(fs, ",")
-		case "clone":
-			s.Clone, err = parseBool(v)
-		case "clone_id":
-			if v != "" && !ValidCloneID(v) {
-				err = fmt.Errorf("%q is not 8 hex digits", v)
-			}
-			s.CloneID = v
-		case "sudo":
-			var sudo bool
-			sudo, err = parseBool(v)
-			s.NoSudo = !sudo
-		case "clipboard":
-			s.Clipboard, err = ParseClipboard(v)
-		case "ssh_agent":
-			s.SSHAgent, err = parseBool(v)
-		case "git_name":
-			s.GitName = v
-		case "git_email":
-			s.GitEmail = v
-		default:
+		if kind, ok := keyKinds[k]; !ok {
 			err = unknownKey()
+		} else {
+			var v string
+			if v, err = tomlkv.Text(kind, m[k]); err == nil {
+				err = s.setText(k, v)
+			}
 		}
 		switch {
 		case err != nil && sizeKeys[k]:
-			sizeErrs = append(sizeErrs, sizeErr{k, fmt.Errorf("line %d: %s: %v", n, k, err)})
+			sizeErrs = append(sizeErrs, sizeErr{k, keyError(b, k, err)})
 		case err != nil:
-			return nil, fmt.Errorf("line %d: %s: %v", n, k, err)
+			return nil, keyError(b, k, err)
 		}
 	}
 	if s.Backend == "" {
 		return nil, errors.New("backend is missing")
 	}
+	// vsock true: all modes; start says what the host lacks for one.
 	nets := engine.CapsOf(s.Backend).Networks(true)
 	ns := strings.Join(nets, ", ")
 	switch {
 	case s.Network == "":
 		s.Network = engine.DefaultNetwork(s.Backend)
 	case !slices.Contains(nets, s.Network):
-		// vsock true: start says what the host lacks for a mode.
-		return nil, fmt.Errorf("line %d: network: %q is not a network on %s: %s", netLine, s.Network, s.Backend, ns)
+		return nil, keyError(b, "network", fmt.Errorf("%q is not a network on %s: %s", s.Network, s.Backend, ns))
 	}
 	if !s.OnEngine() {
 		s.Engine, s.EngineHost = "", ""
 	}
-	// A size the backend does not take is not its machine's (a
-	// container has none).
 	sz := s.Sizes()
 	for k := range sizeKeys {
 		if !sz.Has(k) {
@@ -452,9 +429,124 @@ func Parse(b []byte) (*Settings, error) {
 		return nil, errors.New("cpus and memory are missing")
 	}
 	if sz.Has(engine.SizeDisk) && s.DiskGiB == 0 {
-		s.DiskGiB = DefaultDiskGiB // settings from before it was asked
+		s.DiskGiB = DefaultDiskGiB
 	}
-	return s, sc.Err()
+	return s, nil
+}
+
+// Peek is the value of key in the settings file b as text (tomlkv.Text:
+// a list by commas), "" if it has none: for one key of settings that
+// may not load (a backend not here, say). Of a file that is no TOML
+// (a line broken by hand) it reads key's line alone.
+func Peek(b []byte, key string) string {
+	m, err := tomlkv.Decode(b)
+	if err != nil {
+		n := tomlkv.Line(b, key)
+		if n == 0 {
+			return ""
+		}
+		if m, err = tomlkv.Decode([]byte(tomlkv.Lines(b)[n-1])); err != nil {
+			return ""
+		}
+	}
+	v, _ := tomlkv.Text(keyKinds[key], m[key])
+	return v
+}
+
+// keyError is err of key k in the settings file b, with its line.
+func keyError(b []byte, k string, err error) error {
+	if n := tomlkv.Line(b, k); n > 0 {
+		return fmt.Errorf("line %d: %s: %v", n, k, err)
+	}
+	return fmt.Errorf("%s: %v", k, err)
+}
+
+// setText sets the key k of s to v, the file's value as text
+// (tomlkv.Text), checked as Parse checks it; network only later, with
+// the backend.
+func (s *Settings) setText(k, v string) (err error) {
+	switch k {
+	case "name":
+		if v != "" && !project.ValidName(v) {
+			err = fmt.Errorf("%q is not a valid name", v)
+		}
+		s.Name = v
+	case "distro":
+		if d := plan.DistroByName(v); d == nil {
+			err = fmt.Errorf("%q is not a known Linux", v)
+		} else if e := d.ArchError(runtime.GOARCH); e != nil {
+			err = e
+		}
+		s.Distro = v
+	case "backend":
+		switch {
+		case !slices.Contains(engine.Backends, v):
+			err = fmt.Errorf("%q is not a backend: %s", v, strings.Join(engine.Backends, ", "))
+		case engine.CapsOf(v).Kind == engine.KindVM && !canVM():
+			err = fmt.Errorf("%s is not available on this host (%s)", v, engine.NoVMsReason())
+		}
+		s.Backend = v
+	case "engine":
+		if v != "" && v != engine.KindDocker && v != engine.KindPodman {
+			err = fmt.Errorf("%q is not an engine: %s or %s", v, engine.KindDocker, engine.KindPodman)
+		}
+		s.Engine = v
+	case "engine_host":
+		if v != "" && !strings.HasPrefix(v, "unix:///") && !strings.HasPrefix(v, "tcp://") {
+			err = fmt.Errorf("%q is not a unix:/// or tcp:// address", v)
+		}
+		s.EngineHost = v
+	case "cpus":
+		s.CPUs, err = positive(v, "")
+	case "disk":
+		s.DiskGiB, err = positive(v, "GiB")
+	case "memory":
+		s.MemMiB, err = positive(v, "MiB")
+	case "nested":
+		s.Nested, err = parseBool(v)
+	case "balloon":
+		s.Balloon, err = parseBool(v)
+	case "network":
+		s.Network = v // checked against the backend's by Parse
+	case "features":
+		var fs []string
+		fs, err = ParseFeatures(v)
+		s.Features = strings.Join(fs, ",")
+	case "mounts":
+		var es []mounts.Entry
+		es, err = mounts.ParseList(v)
+		s.Mounts = mounts.FormatList(es)
+	case "devices":
+		var ds []usb.Spec
+		ds, err = usb.ParseList(v)
+		s.Devices = usb.FormatList(ds)
+	case "clone":
+		s.Clone, err = parseBool(v)
+	case "clone_id":
+		if v != "" && !ValidCloneID(v) {
+			err = fmt.Errorf("%q is not 8 hex digits", v)
+		}
+		s.CloneID = v
+	case "sudo":
+		var sudo bool
+		sudo, err = parseBool(v)
+		s.NoSudo = !sudo
+	case "clipboard":
+		s.Clipboard, err = ParseClipboard(v)
+	case "notify":
+		var on bool
+		on, err = ParseNotify(v)
+		s.NoNotify = !on
+	case "ssh_agent":
+		s.SSHAgent, err = parseBool(v)
+	case "git_name":
+		s.GitName = v
+	case "git_email":
+		s.GitEmail = v
+	default:
+		err = unknownKey()
+	}
+	return err
 }
 
 // setZero sets s's size setting k (sizeKeys) to its zero value.
@@ -508,6 +600,17 @@ func ParseClipboard(v string) (Clipboard, error) {
 	return ClipboardYes, fmt.Errorf("%q is not yes, quiet or no", v)
 }
 
+// ParseNotify reads a value of the setting notify: yes or no.
+func ParseNotify(v string) (bool, error) {
+	switch v {
+	case "yes":
+		return true, nil
+	case "no":
+		return false, nil
+	}
+	return true, fmt.Errorf("%q is not yes or no", v)
+}
+
 // FeatureNames are s's Features, by name.
 func (s *Settings) FeatureNames() []string {
 	if s.Features == "" {
@@ -526,7 +629,7 @@ func (s *Settings) NoSudoConflict(groups func(feature string) []string) error {
 	}
 	for _, n := range s.FeatureNames() {
 		if g := groups(n); len(g) > 0 {
-			return fmt.Errorf("feature %s puts you in group %s, which can be root: with sudo no it cannot be on (podman is rootless); turn it or sudo off in vmchamp setup", n, strings.Join(g, ", "))
+			return fmt.Errorf("feature %s does not go with sudo no: group %s can become root (podman needs no group)", n, strings.Join(g, ", "))
 		}
 	}
 	return nil
@@ -542,27 +645,25 @@ func (s *Settings) FeatureMisfit(of guest.Lookup) error {
 	for _, n := range s.FeatureNames() {
 		r, _ := of(n)
 		if why := r.Possible(m, of); why != "" {
-			return fmt.Errorf("feature %s does not fit this machine (backend %s, linux %s): %s; turn it off, or change backend or linux, in vmchamp setup", n, s.Backend, m.Distro, why)
+			return fmt.Errorf("feature %s does not fit a %s with %s: %s", n, s.Backend, m.Distro, why)
 		}
 		if why := r.Clash(m); why != "" {
 			// "not with docker on alma8: …": its why says the way out.
-			return fmt.Errorf("feature %s does not go %s; change it in vmchamp setup", n, strings.TrimPrefix(why, "not "))
+			return fmt.Errorf("feature %s does not go %s", n, strings.TrimPrefix(why, "not "))
 		}
 		if why := r.Missing(m, of); why != "" {
-			return fmt.Errorf("feature %s %s; turn on what it needs, or turn %s off, in vmchamp setup", n, why, n)
+			return fmt.Errorf("feature %s %s", n, why)
 		}
 	}
 	return nil
 }
 
-// NestedContainersMisfit says why a feature of s for rootless
-// containers in the machine (it needs user namespaces and setuid
-// helpers: podman's subordinate ids, guest.Requires) cannot work in s's
-// container machine, nil if it can or s is no container of an engine
-// (Caps.HostEngine): on a rootless Podman engine (ec) the machine's
-// user namespace has no ids left to map. (alma8, where EL 8's runc and
-// crun cannot either, says so in the podman feature's requires:
-// unfit.) of looks a feature's up.
+// NestedContainersMisfit says why a feature of s for rootless containers
+// (needs user namespaces and setuid helpers, guest.Requires) cannot work in
+// s's container machine, nil if it can or s is not on an engine: on a
+// rootless Podman engine (ec) the machine's user namespace has no ids left
+// to map. (alma8's runc/crun cannot either; the podman feature's requires
+// says so.)
 func (s *Settings) NestedContainersMisfit(of guest.Lookup, ec engine.EngineCaps) error {
 	if !s.OnEngine() {
 		return nil
@@ -570,21 +671,19 @@ func (s *Settings) NestedContainersMisfit(of guest.Lookup, ec engine.EngineCaps)
 	for _, n := range s.FeatureNames() {
 		r, _ := of(n)
 		if why := nestedContainersWhy(s.Backend, r, ec); why != "" {
-			return fmt.Errorf("feature %s does not fit %s, or turn %s off, in vmchamp setup", n, why, n)
+			return fmt.Errorf("feature %s does not fit %s", n, why)
 		}
 	}
 	return nil
 }
 
-// nestedContainersWhy says why a feature (where it fits: r) cannot be in
-// a machine of backend on the engine ec (rootless Podman), "" if it can
-// (NestedContainersMisfit): setup's form and questions show it as start
-// refuses it.
+// nestedContainersWhy is NestedContainersMisfit's reason for one feature's
+// requires r, "" if none; setup's form shows it as start would refuse it.
 func nestedContainersWhy(backend string, r *guest.Requires, ec engine.EngineCaps) string {
 	if !engine.CapsOf(backend).HostEngine || !ec.RootlessPodman() || r == nil || !r.UserNS || !r.Setuid {
 		return ""
 	}
-	return "a container machine on rootless Podman: rootless containers in it would need subordinate ids its user namespace does not have; use rootful Docker or the vm backend"
+	return "a container on rootless Podman: containers in it need subordinate ids it does not have; take backend vm or Docker"
 }
 
 // Machine is what features' requires are checked against: s's
@@ -603,6 +702,18 @@ func (s *Settings) Machine() guest.Machine {
 func MachineOf(backend, distro string) guest.Machine {
 	c := engine.CapsOf(backend)
 	return guest.Machine{Kind: c.Kind.String(), Distro: distro, CanKVM: c.Sizes.Has(engine.SizeNested)}
+}
+
+// DeviceSpecs are s.Devices' entries (checked by Parse).
+func (s *Settings) DeviceSpecs() []usb.Spec {
+	ds, _ := usb.ParseList(s.Devices)
+	return ds
+}
+
+// MountEntries are s.Mounts' entries (checked by Parse).
+func (s *Settings) MountEntries() []mounts.Entry {
+	es, _ := mounts.ParseList(s.Mounts)
+	return es
 }
 
 // ParseFeatures reads a features= value: names by commas (or spaces),

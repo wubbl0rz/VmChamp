@@ -8,16 +8,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The machine's clock (Config.SetClock). A vm's guest keeps its own
-// clock, kvm-clock, which stands still while the vm does: a vm paused
-// for 3 minutes (QMP stop) is 3 minutes behind after it goes on, and
-// stays so, as nothing in it (no NTP in any network mode; none in
-// vmchamp's bases at all) puts it right. Run sets it from the host's
-// whenever it may be off: once a session is ready (the bridge started,
-// or the machine is back after it did not answer, paused say), when the
-// host slept or its clock jumped (hostJumped), and every ClockEvery
-// anyway (a clock that drifts, or one set in the machine): the guest's
-// only time sync.
+// The machine's clock (Config.SetClock). A vm's kvm-clock stands still
+// while the vm is paused (QMP stop) and stays behind after, as nothing in
+// the guest puts it right (no NTP in any network mode or base). So Run
+// sets it from the host's, the guest's only time sync: once a session is
+// ready, when the host slept or its clock jumped (hostJumped), and every
+// ClockEvery (drift, or a clock set in the machine).
 
 // clockTick is how often Run looks whether the host slept or its clock
 // jumped, and tries again a SetClock that failed.
@@ -87,13 +83,11 @@ func (s *server) kickClock() {
 }
 
 // clockWatch runs SetClock when a session got ready (kickClock) and,
-// while one serves, when the host slept or its clock jumped, the
-// machine went on after a pause (Paused, seen at a clockTick), or
-// ClockEvery (Config.ClockEvery) passed since the last check; a failure
-// it tries again each clockTick, clockTries times in all. It logs a
-// clock it set, and one it found right after a jump of the host's; a
-// session's or a periodic check that found it right says nothing. One
-// that took long is checked again: the host's time it sent was that old.
+// while one serves, when the host slept or its clock jumped, the machine
+// resumed from a pause (Paused, seen at a clockTick), or ClockEvery passed
+// since the last check. A failure is retried each clockTick, clockTries
+// times in all. It logs a clock it set, and one found right after a host
+// jump. A slow check is repeated: the host's time it sent was that old.
 func (s *server) clockWatch(ctx context.Context) {
 	t := time.NewTicker(clockTick)
 	defer t.Stop()

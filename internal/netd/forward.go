@@ -183,9 +183,7 @@ func (n *Net) Forwards() []Forward {
 //	add LOCAL=GUEST
 //	remove LOCAL
 //	list
-//	mode [NAME [until UNIXTIME then AFTER]]   the network mode in force
-//	              (ModeState), or switch to NAME (mode.go): until a time,
-//	              then to AFTER by itself (SwitchModeUntil)
+//	mode [NAME]   the network mode in force, or switch to NAME (mode.go)
 //	blocked [follow | clear]   (blocked.go)
 //	files      how filtered goes by its files (Config.Files): a line
 //	           each, "WHAT good UNIXNANO" (the version in force, of that
@@ -233,16 +231,13 @@ func (n *Net) control(ctx context.Context, c net.Conn) {
 				fmt.Fprintln(c, f)
 			}
 		case "mode":
-			var st ModeState
 			switch {
 			case arg == "":
-				fmt.Fprintln(c, n.State())
+				fmt.Fprintln(c, n.Mode())
 			case !strings.Contains(arg, " "):
 				err = n.switchMode(arg)
 			default:
-				if st, err = ParseModeState(arg); err == nil {
-					err = n.SwitchModeUntil(st.Mode, st.Until, st.After)
-				}
+				err = fmt.Errorf("mode %q: want NAME", arg)
 			}
 		case "files":
 			if n.cfg.Files == nil || n.filtering() == nil {

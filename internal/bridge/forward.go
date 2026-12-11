@@ -80,7 +80,7 @@ func (s *server) forwardList() []Fwd {
 func culprits(bad []string, n int) error {
 	msg := strings.Join(bad, "; ")
 	if n > 1 {
-		msg += " (none of the " + strconv.Itoa(n) + " done)"
+		msg += " · nothing changed"
 	}
 	return errors.New(msg)
 }
@@ -101,7 +101,7 @@ func (s *server) startForwards(fwds []Fwd) error {
 		switch {
 		case ok && f.port == fw.Port:
 		case ok:
-			bad = append(bad, fmt.Sprintf("localhost:%d already forwards port %d", fw.HostPort, f.port))
+			bad = append(bad, fmt.Sprintf("localhost:%d already forwards port %d; vmchamp-forward --stop %d first", fw.HostPort, f.port, fw.HostPort))
 		default:
 			todo = append(todo, fw)
 		}
@@ -126,12 +126,12 @@ func (s *server) startForwards(fwds []Fwd) error {
 			}
 		}
 	}
-	// ssh would only say so in its log; ExitOnForwardFailure still
-	// catches who takes it in between.
+	// Checked here, as ssh would only say so in its log;
+	// ExitOnForwardFailure still catches a port taken in between.
 	for i, fw := range todo {
 		if what := keptFor(fw.HostPort); what != "" {
 			s.log.requestf("not forwarding %d to localhost:%d: kept for %s", fw.Port, fw.HostPort, what)
-			bad = append(bad, fmt.Sprintf("localhost:%d is kept for a host service (%s), take another host port (hostport:%d)", fw.HostPort, what, fw.Port))
+			bad = append(bad, fmt.Sprintf("localhost:%d is reserved for %s on the host; give another as HOSTPORT:%d", fw.HostPort, what, fw.Port))
 			continue
 		}
 		if err := hostPortFree(fw.HostPort); err != nil {
@@ -143,7 +143,7 @@ func (s *server) startForwards(fwds []Fwd) error {
 			r, err := s.c.Claim(fw.HostPort)
 			if err != nil {
 				s.log.requestf("not forwarding %d to localhost:%d: %v", fw.Port, fw.HostPort, err)
-				bad = append(bad, fmt.Sprintf("localhost:%d is taken on the host (a forward of a vmchamp machine)", fw.HostPort))
+				bad = append(bad, fmt.Sprintf("localhost:%d is taken by another vmchamp machine's forward", fw.HostPort))
 				continue
 			}
 			releases[i] = r
@@ -205,7 +205,7 @@ func (s *server) startForwards(fwds []Fwd) error {
 			select {
 			case <-f.done:
 				if !up[i] {
-					bad = append(bad, fmt.Sprintf("could not forward to localhost:%d, see the bridge log", f.host))
+					bad = append(bad, fmt.Sprintf("could not forward to localhost:%d; vmchamp logs --bridge on the host says why", f.host))
 				}
 			default:
 			}
@@ -235,7 +235,7 @@ func (s *server) launch(fw Fwd, release func()) (*forward, error) {
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		s.log.requestf("starting %s: %v", argv[0], err)
-		return nil, errors.New("cannot start ssh on the host (the bridge log there says why)")
+		return nil, errors.New("cannot start ssh on the host; vmchamp logs --bridge there says why")
 	}
 	f := &forward{port: fw.Port, host: fw.HostPort, cmd: cmd, release: release, done: make(chan struct{})}
 	s.fwdMu.Lock()
@@ -259,10 +259,9 @@ func (s *server) launch(fw Fwd, release func()) (*forward, error) {
 }
 
 // hostPortFree tells whether port is free on the host's loopback, IPv4
-// and IPv6: a service on [::1] alone (whose clients of localhost may
-// fall back to 127.0.0.1) keeps its port too, not handed to the machine
-// to take its clients' passwords. A host without IPv6 has no [::1] to
-// guard.
+// and IPv6: a service on [::1] alone (whose localhost clients may fall
+// back to 127.0.0.1) keeps its port too, else the machine could take its
+// clients' passwords. A host without IPv6 has no [::1] to guard.
 func hostPortFree(port int) error {
 	for _, ip := range []string{"127.0.0.1", "::1"} {
 		ln, err := net.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(port)))

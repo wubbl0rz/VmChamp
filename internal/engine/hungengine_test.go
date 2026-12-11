@@ -46,9 +46,8 @@ func hungSocket(t *testing.T, dir, name string) string {
 	return sock
 }
 
-// ls with engines that hang: they are asked at once, so all of them
-// together cost one otherEngineTimeout, not one each; the run's engine's
-// machines are there, and no error (only the run's own reports one).
+// ls asks hanging engines at once: together one otherEngineTimeout, not one each; the
+// run's engine's machines are listed, and no error (only the run's own reports one).
 func TestDockerMachinesHungEngines(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	freshClients(t)
@@ -77,9 +76,8 @@ func TestDockerMachinesHungEngines(t *testing.T) {
 	}
 }
 
-// quickStats: two one-shot samples quickGap apart, the first as the
-// PreCPUStats; an engine that samples twice itself (no one-shot) is
-// taken as it answers.
+// quickStats: two one-shot samples quickGap apart, the first as PreCPUStats; an engine
+// without one-shot (it samples twice itself) is taken as it answers.
 func TestQuickStats(t *testing.T) {
 	freshClients(t)
 	defer func(d time.Duration) { quickGap = d }(quickGap)

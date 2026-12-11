@@ -5,13 +5,11 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 )
 
-// The network modes of a machine (settings' network), recorded as its
-// SettingLabel("network").
+// Network modes, recorded as SettingLabel("network").
 const (
 	NetAll      = "all"      // the internet, the LAN and the host's loopback
 	NetInternet = "internet" // the internet, not the LAN or the host (netd's, also a container's)
@@ -19,23 +17,19 @@ const (
 	NetClosed   = "closed"   // no network at all
 )
 
-// DefaultNetwork is the default mode of a new project, on every backend:
-// the internet, not the LAN nor the host.
+// DefaultNetwork is a new project's mode on every backend.
 func DefaultNetwork(string) string { return NetInternet }
 
-// IsolatedNetwork tells whether mode gives the machine no network at
-// all: NetClosed. (NetFiltered has netd's, which lets through the
-// network rules allow.)
+// IsolatedNetwork tells whether mode gives no network at all.
 func IsolatedNetwork(mode string) bool { return mode == NetClosed }
 
-// Isolated tells whether m has no network at all: network mode closed.
+// Isolated tells whether m has no network at all.
 func (m *Machine) Isolated() bool { return IsolatedNetwork(m.Labels[SettingLabel("network")]) }
 
-// Filtered tells whether m runs in network mode filtered: netd lets it
-// reach only what its network rules allow.
+// Filtered tells whether m runs in network mode filtered.
 func (m *Machine) Filtered() bool { return m.Labels[SettingLabel("network")] == NetFiltered }
 
-// netdMode is netd's --mode of network mode (one with a NIC).
+// netdMode is netd's --mode for a network mode with a NIC.
 func netdMode(mode string) string {
 	switch mode {
 	case NetAll, NetFiltered:
@@ -44,41 +38,33 @@ func netdMode(mode string) string {
 	return NetInternet
 }
 
-// LiveNetwork tells whether the running machine m changes to network
-// mode to at once (SwitchNetwork): between internet, all and filtered,
-// on netd's network (a vm, a container whose netd runs), only netd's
-// policy differs. If not, why not, ""
-// for a machine that does not run (its next start applies it, as any
-// change) or that has the mode already.
+// LiveNetwork tells whether running m can switch to mode to at once (only
+// netd's policy differs) and if not why; "" if m is stopped or already in to.
 func LiveNetwork(m *Machine, to string) (bool, string) {
 	from := m.Labels[SettingLabel("network")]
 	if !m.Running() || from == to {
 		return false, ""
 	}
-	// A container's netd runs apart from it (else the network card is
-	// netd's).
+	// A container's netd runs apart from it; a vm's NIC is netd's.
 	ctr := m.Caps().NetdApart
 	switch {
 	case !netdNetwork(to) && ctr:
-		return false, "network " + to + " has no netd"
+		return false, "a container goes to network " + to + " only by a restart"
 	case !netdNetwork(to):
 		return false, "network " + to + " has no network card"
 	case !netdNetwork(from) && ctr:
-		return false, "the container has no netd in network " + from
+		return false, "a container leaves network " + from + " only by a restart"
 	case !netdNetwork(from) || m.Vsock:
 		return false, "the machine has no network card in network " + from
 	case ctr && m.NetdDown:
-		return false, "its netd does not run"
+		return false, "its network helper does not run"
 	}
 	return true, ""
 }
 
-// SwitchNetwork changes the network mode of the running machine m to to
-// at once (LiveNetwork says whether it can): its netd's policy (netd's
-// control socket, "mode"), and what the machine is recorded with, so
-// that its next start and a netd started again keep it. m's labels say
-// the new mode then. What the machine itself says of its mode (Setup's
-// record: vmchamp-info, the prompt) is the caller's to write.
+// SwitchNetwork switches running m to mode to at once, in netd and in m's
+// record (so a restart keeps it), and updates m.Labels. The guest's own
+// record (vmchamp-info, the prompt) is the caller's to write.
 func SwitchNetwork(ctx context.Context, m *Machine, to string) error {
 	if ok, why := LiveNetwork(m, to); !ok {
 		if why == "" {
@@ -98,7 +84,7 @@ func SwitchNetwork(ctx context.Context, m *Machine, to string) error {
 		return fmt.Errorf("%s: netd: %w", m.Name, err)
 	}
 	if err := recordNetwork(ctx, m, to); err != nil {
-		// As it was: netd and the record agree.
+		// Roll netd back so it agrees with the record.
 		netd.Control(ctx, ctl, "mode "+from)
 		return err
 	}
@@ -108,41 +94,36 @@ func SwitchNetwork(ctx context.Context, m *Machine, to string) error {
 	return nil
 }
 
-// NetworkState is what the netd of the running machine m has in force
-// now (netd.ModeState): during a timed switch (SwitchNetworkUntil) its
-// mode, end and the mode after; else m's mode. ok false: m has no netd
-// that answers (not running, closed, a vm on vsock, a container's netd
-// down).
-func NetworkState(ctx context.Context, m *Machine) (st netd.ModeState, ok bool) {
+// NetworkState is the mode m's netd has in force: m's own (its record)
+// or, until m stops, another (SwitchNetworkUntilStop); ok false if no
+// netd answers.
+func NetworkState(ctx context.Context, m *Machine) (mode string, ok bool) {
 	if !m.Running() || !netdNetwork(m.Labels[SettingLabel("network")]) {
-		return netd.ModeState{}, false
+		return "", false
 	}
 	ctl, err := NetdControl(ctx, m)
 	if err != nil || ctl == "" {
-		return netd.ModeState{}, false
+		return "", false
 	}
 	if _, err := os.Stat(ctl); err != nil {
-		return netd.ModeState{}, false
+		return "", false
 	}
-	st, err = netd.QueryMode(ctx, ctl)
-	return st, err == nil
+	mode, err = netd.QueryMode(ctx, ctl)
+	return mode, err == nil
 }
 
-// SwitchNetworkUntil changes the network mode of the running machine m
-// to to until until, when its netd goes back to m's own mode by itself
-// (netd's control socket, "mode NAME until T then AFTER"): what m is
-// recorded with stays, so that a stop or a new start ends it. A switch
-// LiveNetwork refuses is refused; also one to m's own mode.
-func SwitchNetworkUntil(ctx context.Context, m *Machine, to string, until time.Time) error {
+// SwitchNetworkUntilStop switches running m to mode to in netd only: m's
+// record keeps its own mode, so its next start (and a netd that starts
+// again) has that one. to may be m's own mode: that ends such a switch.
+func SwitchNetworkUntilStop(ctx context.Context, m *Machine, to string) error {
 	own := m.Labels[SettingLabel("network")]
-	if to == own {
-		return fmt.Errorf("%s: network %s is its own mode", m.Name, to)
-	}
-	if ok, why := LiveNetwork(m, to); !ok {
-		if why == "" {
-			why = "it does not run"
+	if to != own {
+		if ok, why := LiveNetwork(m, to); !ok {
+			if why == "" {
+				why = "it does not run"
+			}
+			return fmt.Errorf("%s: network %s cannot be switched to at once: %s", m.Name, to, why)
 		}
-		return fmt.Errorf("%s: network %s cannot be switched to at once: %s", m.Name, to, why)
 	}
 	ctl, err := NetdControl(ctx, m)
 	if err != nil {
@@ -151,24 +132,7 @@ func SwitchNetworkUntil(ctx context.Context, m *Machine, to string, until time.T
 	if ctl == "" {
 		return fmt.Errorf("%s has no netd", m.Name)
 	}
-	st := netd.ModeState{Mode: to, Until: until, After: own}
-	if _, err := netd.Control(ctx, ctl, "mode "+st.String()); err != nil {
-		return fmt.Errorf("%s: netd: %w", m.Name, err)
-	}
-	return nil
-}
-
-// EndTimedNetwork ends the timed switch of the running machine m
-// (SwitchNetworkUntil) at once: its netd goes back to m's own mode.
-func EndTimedNetwork(ctx context.Context, m *Machine) error {
-	ctl, err := NetdControl(ctx, m)
-	if err != nil {
-		return err
-	}
-	if ctl == "" {
-		return fmt.Errorf("%s has no netd", m.Name)
-	}
-	if _, err := netd.Control(ctx, ctl, "mode "+m.Labels[SettingLabel("network")]); err != nil {
+	if _, err := netd.Control(ctx, ctl, "mode "+to); err != nil {
 		return fmt.Errorf("%s: netd: %w", m.Name, err)
 	}
 	return nil
@@ -178,14 +142,11 @@ func EndTimedNetwork(ctx context.Context, m *Machine) error {
 type netdBackend interface {
 	// netdControl is NetdControl of its machine m.
 	netdControl(ctx context.Context, m *Machine) (string, error)
-	// recordNetwork records mode as the network of its machine m, for
-	// its next start.
+	// recordNetwork records mode as m's network for its next start.
 	recordNetwork(ctx context.Context, m *Machine, mode string) error
 }
 
-// NetdControl is the control socket of the netd of the machine m
-// (netd.ServeControl), there while it runs; "" if m has no netd (network
-// closed, a vm on vsock, a backend without netd).
+// NetdControl is the path of m's netd control socket; "" if m has no netd.
 func NetdControl(ctx context.Context, m *Machine) (string, error) {
 	if b, ok := BackendOf(m).(netdBackend); ok {
 		return b.netdControl(ctx, m)
@@ -193,8 +154,7 @@ func NetdControl(ctx context.Context, m *Machine) (string, error) {
 	return "", nil
 }
 
-// recordNetwork records mode as the network of m: a vm's state (its
-// next boot's), a container's file of the host (setNetwork).
+// recordNetwork records mode as m's network for its next start.
 func recordNetwork(ctx context.Context, m *Machine, mode string) error {
 	if b, ok := BackendOf(m).(netdBackend); ok {
 		return b.recordNetwork(ctx, m, mode)

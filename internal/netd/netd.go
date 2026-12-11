@@ -58,9 +58,8 @@ type Config struct {
 	// Blocks records what network mode filtered refuses (blocked.go);
 	// nil: nothing is recorded.
 	Blocks *blocks.Recorder
-	// Files says how network mode filtered goes by its files (the rules
-	// file, the global groups), a line each, for the control command
-	// files (FilesState); nil, or nil from it: not in filtered.
+	// Files gives the control command files' lines (FileLine) for the
+	// rules file and the global groups; nil, or nil from it: not filtered.
 	Files func() []string
 
 	ping     func() (pingConn, error) // nil: unprivileged ICMP sockets
@@ -100,10 +99,8 @@ type Net struct {
 	mode atomic.Pointer[mode] // the policy in force (SetMode)
 	dns  *dnsDemux            // the gateway's port 53, by mode
 
-	// tmu orders the control socket's switches and a timed one's end
-	// (SwitchModeUntil); timed is that switch, nil if none.
-	tmu   sync.Mutex
-	timed *timedSwitch
+	// smu orders the control socket's switches.
+	smu sync.Mutex
 
 	mu       sync.Mutex
 	forwards map[string]*forward // by Local
@@ -275,9 +272,6 @@ func (n *Net) ListenAndServe(ctx context.Context, path string) error {
 
 // Close stops the forwards and the stack.
 func (n *Net) Close() {
-	n.tmu.Lock()
-	n.stopTimed()
-	n.tmu.Unlock()
 	n.closeForwards()
 	if n.dns != nil {
 		n.dns.close()

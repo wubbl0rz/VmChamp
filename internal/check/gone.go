@@ -87,8 +87,8 @@ func deviceOf(path string) (uint64, error) {
 
 // MayOnlyLookGone is why the project directory dir, which os.Stat does
 // not find, may still be there (a drive not mounted, ...), "" if it is
-// gone for sure: for start's takeover of a project whose directory is
-// gone.
+// gone for sure: for move --relink, which lists the projects whose
+// directory is gone.
 func MayOnlyLookGone(dir string) string { return hostGoneCheck().why(dir) }
 
 // why tells why dir, which os.Stat does not find, may still be there,

@@ -320,7 +320,7 @@ func TestRunServe(t *testing.T) {
 		t.Errorf("editor got %q, want %q\nlog:\n%s", urls, want, log.String())
 	}
 	l := log.String()
-	for _, s := range []string{"ready", "not clean", "bad base64", "longer than 4096", `"\x1b[31mred\x1b[0m warning"`, "machine gone"} {
+	for _, s := range []string{"connected to the machine", "not clean", "bad base64", "longer than 4096", `"\x1b[31mred\x1b[0m warning"`, "machine gone"} {
 		if !strings.Contains(l, s) {
 			t.Errorf("log lacks %q:\n%s", s, l)
 		}
@@ -381,14 +381,11 @@ func TestRunReconnect(t *testing.T) {
 	}
 }
 
-// A machine rebooted inside ends Run with ErrRebooted, however the
-// sessions went: the first session's boot goes along to the later ones,
-// and one in a new boot serves nothing, whether --serve says "rebooted"
-// or (ignoring the boot passed) "ready" in another boot. One that
-// stopped answering in between is waited for, and reconnected to with
-// the backoff going on: a machine could keep its sshd quiet a moment
-// after each short session and so have the bridge reconnect at once
-// (audit B6).
+// A reboot inside ends Run with ErrRebooted: a session in a new boot
+// serves nothing, whether --serve says "rebooted" or (ignoring the boot
+// passed) "ready" in another boot. A machine that stopped answering in
+// between does not reset the backoff, else a quiet sshd after each short
+// session would make the bridge reconnect at once (audit B6).
 func TestRunReboot(t *testing.T) {
 	const other = "11111111-2222-3333-4444-555555555555"
 	defer func(a, b, p time.Duration) { backoffMin, backoffMax, answerPoll = a, b, p }(backoffMin, backoffMax, answerPoll)
@@ -468,12 +465,10 @@ func TestRunNoAnswer(t *testing.T) {
 	}
 }
 
-// A machine state the engine cannot tell (a timeout, an error) is not
-// "stopped": Run asks again, with backoff, and goes on with what the
-// engine says once it answers, whichever way; only a state unknown for
-// StateWait ends it, with ErrNoState. "e": an error, "r": running, "s":
-// stopped (a container still stopping for its reboot says "r", then
-// "s"). The ssh session ends at once each time.
+// An unknown machine state (engine timeout or error) is not "stopped":
+// Run asks again with backoff and follows the engine once it answers;
+// only StateWait of not knowing ends it, with ErrNoState. "e": error,
+// "r": running, "s": stopped. The ssh session ends at once each time.
 func TestRunStateUnknown(t *testing.T) {
 	defer func(a, b, p, w, m time.Duration) {
 		backoffMin, backoffMax, answerPoll, StateWait, stateRetryMax = a, b, p, w, m
@@ -613,11 +608,9 @@ func TestRunAnswers(t *testing.T) {
 	}
 }
 
-// freePorts are n ports of localhost, not kept, that were free a moment
-// ago (hostPortFree). They are below the ports the kernel picks itself
-// (for a listen on port 0, a connect; Linux from 32768, macOS from
-// 49152): a socket of another test or process takes one meanwhile only
-// if it asks for it by number.
+// freePorts are n free, not kept localhost ports (hostPortFree), below
+// the kernel's ephemeral range (Linux 32768+, macOS 49152+), so no other
+// socket takes one meanwhile unless it asks for it by number.
 func freePorts(t *testing.T, n int) []int {
 	t.Helper()
 	var ports []int
@@ -656,31 +649,31 @@ func TestRunForwards(t *testing.T) {
 	reqs := []struct{ req, want string }{
 		{fmt.Sprintf("forward 3000 %d 1", h1), "1 ok"},
 		{fmt.Sprintf("forward 3000 %d 2", h1), "2 ok"},
-		{fmt.Sprintf("forward 4000 %d 3", h1), fmt.Sprintf("3 err localhost:%d already forwards port 3000", h1)},
+		{fmt.Sprintf("forward 4000 %d 3", h1), fmt.Sprintf("3 err localhost:%d already forwards port 3000; vmchamp-forward --stop %d first", h1, h1)},
 		// All or none: h2 is free, ht is not, neither is forwarded.
-		{fmt.Sprintf("forward 5000 %d 6000 %d 4", h2, ht), fmt.Sprintf("4 err localhost:%d is taken on the host (none of the 2 done)", ht)},
-		{fmt.Sprintf("forward 3000 %d 5000 %d 4000 %d 5", h1, ht, h2), fmt.Sprintf("5 err localhost:%d is taken on the host (none of the 3 done)", ht)},
+		{fmt.Sprintf("forward 5000 %d 6000 %d 4", h2, ht), fmt.Sprintf("4 err localhost:%d is taken on the host · nothing changed", ht)},
+		{fmt.Sprintf("forward 3000 %d 5000 %d 4000 %d 5", h1, ht, h2), fmt.Sprintf("5 err localhost:%d is taken on the host · nothing changed", ht)},
 		{"forwards 6", "6 ok " + fmt.Sprintf("%d 3000 http://m-1.localhost:%d\n", h1, h1)},
 		// One already there, two new.
 		{fmt.Sprintf("forward 3000 %d 5000 %d 6000 %d 7", h1, h2, h3), fmt.Sprintf("7 ok %d 3000 http://m-1.localhost:%d\n%d 5000 http://m-1.localhost:%d\n%d 6000 http://m-1.localhost:%d\n", h1, h1, h2, h2, h3, h3)},
 		{"forwards 8", fmt.Sprintf("8 ok %d 3000 http://m-1.localhost:%d\n%d 5000 http://m-1.localhost:%d\n%d 6000 http://m-1.localhost:%d\n", h1, h1, h2, h2, h3, h3)},
 		// One whose ssh fails: the other one is ended again.
-		{fmt.Sprintf("forward 7000 %d 8000 %d 9", h4, hf), fmt.Sprintf("9 err could not forward to localhost:%d, see the bridge log (none of the 2 done)", hf)},
-		{fmt.Sprintf("unforward %d %d 10", h1, ht), fmt.Sprintf("10 err localhost:%d is not forwarded (none of the 2 done)", ht)},
+		{fmt.Sprintf("forward 7000 %d 8000 %d 9", h4, hf), fmt.Sprintf("9 err could not forward to localhost:%d; vmchamp logs --bridge on the host says why · nothing changed", hf)},
+		{fmt.Sprintf("unforward %d %d 10", h1, ht), fmt.Sprintf("10 err localhost:%d is not forwarded · nothing changed", ht)},
 		{fmt.Sprintf("unforward %d %d 11", h1, h2), "11 ok"},
 		{fmt.Sprintf("unforward %d 12", h1), fmt.Sprintf("12 err localhost:%d is not forwarded", h1)},
-		{"forward 80 80 13", "13 err host port 80 is privileged"},
+		{"forward 80 80 13", "13 err host port 80 is below 1024; give a higher one as HOSTPORT:80"},
 		{"forward 0 8080 14", "14 err \"0\" is not a port"},
 		{"forwards 15", fmt.Sprintf("15 ok %d 6000 http://m-1.localhost:%d\n", h3, h3)},
 		{fmt.Sprintf("unforward %d 16", h3), "16 ok"},
 		{"forwards 17", "17 ok"},
 		// Kept for host services, all or none (audit B3).
-		{fmt.Sprintf("forward 3000 %d 6379 11434 18", h2), "18 err localhost:11434 is kept for a host service (Ollama), take another host port (hostport:6379) (none of the 2 done)"},
-		{"forward 5432 5432 19", "19 err localhost:5432 is kept for a host service (PostgreSQL)"},
-		{"forward 3000 6010 20", "20 err localhost:6010 is kept for a host service (X11 displays (ssh -X))"},
+		{fmt.Sprintf("forward 3000 %d 6379 11434 18", h2), "18 err localhost:11434 is reserved for Ollama on the host; give another as HOSTPORT:6379 · nothing changed"},
+		{"forward 5432 5432 19", "19 err localhost:5432 is reserved for PostgreSQL on the host; give another as HOSTPORT:5432"},
+		{"forward 3000 6010 20", "20 err localhost:6010 is reserved for X11 displays (ssh -X) on the host; give another as HOSTPORT:3000"},
 		// Claimed by another machine's forward (audit LV-1): refused,
 		// the other one of the request not left behind.
-		{fmt.Sprintf("forward 3000 %d 3001 %d 21", h4, hc), fmt.Sprintf("21 err localhost:%d is taken on the host (a forward of a vmchamp machine) (none of the 2 done)", hc)},
+		{fmt.Sprintf("forward 3000 %d 3001 %d 21", h4, hc), fmt.Sprintf("21 err localhost:%d is taken by another vmchamp machine's forward · nothing changed", hc)},
 		{"forwards 22", "22 ok"},
 	}
 	// A service on [::1] alone keeps its port: 127.0.0.1's is free, but
@@ -798,10 +791,10 @@ func TestRunCopy(t *testing.T) {
 	var log syncBuf
 	// Each run within the burst of the rate limit.
 	for _, run := range [][]struct{ req, want string }{
-		{{"copy 1", "1 ok"}, {"copy 2", "2 err that is not UTF-8"}, {"copy 3", "3 err that is more than 1 MiB"}},
+		{{"copy 1", "1 ok"}, {"copy 2", "2 err that is not UTF-8"}, {"copy 3", "3 err too long: at most 1 MiB"}},
 		{{"copy 5", "5 err could not read"}, {"copy 4", "4 ok"}},
-		{{"copy 6", "6 err that has a control character (U+001B at byte 1)"}, {"copy 7", "7 err that has a control character (U+009B at byte 3)"}},
-		{{"copy 8", "8 err that has a control character (U+007F at byte 1)"}, {"copy 9", "9 ok"}},
+		{{"copy 6", "6 err refused: control character U+001B at byte 1 (only tab and line ends are allowed)"}, {"copy 7", "7 err refused: control character U+009B at byte 3 (only tab and line ends are allowed)"}},
+		{{"copy 8", "8 err refused: control character U+007F at byte 1 (only tab and line ends are allowed)"}, {"copy 9", "9 ok"}},
 	} {
 		var reqs []string
 		for _, r := range run {

@@ -217,7 +217,7 @@ func TestHostAliasSSHPort(t *testing.T) {
 		}
 		l.waitLog(t, "deny tcp "+ap.String()+": a forward of a vmchamp machine on the host (its ssh or vmchamp-forward)")
 	}
-	// The rest of the host's loopback: reached, as before.
+	// The rest of the host's loopback: still reached.
 	gc, err := dialGuest(ctx, s, netip.AddrPortFrom(HostAlias, echoPort))
 	if err != nil {
 		t.Fatal(err)
@@ -264,8 +264,7 @@ func TestHostAliasSSHPortUDP(t *testing.T) {
 	if to, ok := n.target(ap, "udp"); !ok || to != netip.MustParseAddrPort("127.0.0.1:2222") {
 		t.Errorf("udp: %v %v", to, ok)
 	}
-	// Without the host alias (internet): the host alias is refused as
-	// in the subnet, as before.
+	// Without the host alias (internet): refused as in the subnet.
 	n2, err := New(Config{Policy: egress.Internet(), Ports: ports})
 	if err != nil {
 		t.Fatal(err)

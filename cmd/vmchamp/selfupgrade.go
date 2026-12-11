@@ -19,29 +19,26 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/upgrade"
 )
 
-// selfUpgradeFlags returns the flag set of self upgrade and its --check.
 func selfUpgradeFlags() (fl *flag.FlagSet, check *bool) {
 	fl = newFlags("self upgrade")
 	check = fl.Bool("check", false, "only check for a newer release")
 	return fl, check
 }
 
-// upgradeClient fetches the release: no overall timeout (the binary is
-// large on a slow line), but one for the answer to come.
+// upgradeClient has no overall timeout (the binary is large on a slow line),
+// only ones for the handshake and the response headers.
 var upgradeClient = &http.Client{Transport: &http.Transport{
 	Proxy:                 http.ProxyFromEnvironment,
 	TLSHandshakeTimeout:   15 * time.Second,
 	ResponseHeaderTimeout: 30 * time.Second,
 }}
 
-// selfUpgrade is vmchamp self upgrade: it fetches the latest release's
-// SHA256SUMS and its minisign 2 signature (upgrade.BaseURL), checks them
-// with the release key compiled in, takes the version from the signed
-// comment and, if it is newer than this vmchamp, the binary for this
-// OS and architecture, checks its sum and puts it in place of this
-// executable atomically. It refuses without a release key, for an
-// executable a package manager installed, in a directory it cannot
-// write, and for a release not newer (no downgrade). --check only says.
+// selfUpgrade fetches the latest release's SHA256SUMS and its minisign
+// signature, verifies them with the compiled-in release key, and takes the
+// version from the signed comment. If newer, it downloads this platform's
+// binary, checks its sum and replaces this executable atomically. It refuses
+// without a release key, for package-managed installs, for unwritable
+// directories and for downgrades. --check only reports.
 func selfUpgrade(ctx context.Context, args []string) error {
 	fl, check := selfUpgradeFlags()
 	parseFlags(fl, args)
@@ -60,7 +57,7 @@ func selfUpgrade(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	owner := upgrade.PackageOwner(ctx, exe, path)
+	owner := upgradeOwner(ctx, exe, path)
 	if owner != nil && !*check {
 		return errors.New(owner.Message(path))
 	}
@@ -85,27 +82,27 @@ func selfUpgrade(ctx context.Context, args []string) error {
 	if !upgradeNewer(rel.Version) {
 		stop()
 		if newest == own {
-			fmt.Printf("vmchamp %s is up to date: the newest release\n", own)
+			fmt.Printf("vmchamp %s is already the newest release\n", own)
 			return nil
 		}
-		return fmt.Errorf("the release at %s is vmchamp %s, older than this %s: no downgrade", base, newest, own)
+		return fmt.Errorf("the newest release, %s, is older than this vmchamp, %s: no downgrade", newest, own)
 	}
 	asset := upgradeAsset()
 	sum, ok := rel.Sums[asset]
 	if !ok {
-		return fmt.Errorf("vmchamp %s has no %s in its %s: none for %s/%s", newest, asset, upgrade.SumsName, runtime.GOOS, runtime.GOARCH)
+		return fmt.Errorf("vmchamp %s has no build for %s/%s", newest, runtime.GOOS, runtime.GOARCH)
 	}
 	this := "this is " + own
 	if upgradeDev() {
-		this = "this is a development build (" + own + "), not a release"
+		this += ", a development build"
 	}
 	if *check {
 		stop()
-		fmt.Printf("vmchamp %s is out, %s\n", newest, this)
+		fmt.Printf("vmchamp %s is out%s\n", newest, ui.Aside(this))
 		if owner != nil {
 			fmt.Println(owner.Message(path))
 		} else {
-			fmt.Printf("%s installs it\n", ui.Cyan("vmchamp self upgrade"))
+			ui.Problem(os.Stdout, ui.KindHint, "to install it", "vmchamp self upgrade")
 		}
 		return nil
 	}
@@ -117,13 +114,16 @@ func selfUpgrade(ctx context.Context, args []string) error {
 	})
 	var nw *upgrade.NotWritableError
 	if errors.As(err, &nw) {
-		return fmt.Errorf("%v: run it as the directory's owner (sudo vmchamp self upgrade for a system one)", err)
+		// The fix is a sudo command, which ui.Error does not split off.
+		stop()
+		ui.Problem(os.Stderr, ui.KindError, filepath.Dir(nw.Path)+" is not writable for you", "sudo vmchamp self upgrade")
+		os.Exit(1)
 	}
 	if err != nil {
 		return err
 	}
 	stop()
 	fmt.Printf("upgraded vmchamp %s → %s%s\n", own, newest, ui.Aside(path))
-	fmt.Println(ui.Dim("machines get the new vmchamp at their next start; a start says if one needs a new machine"))
+	fmt.Println(ui.Dim("machines get it at their next start"))
 	return nil
 }
