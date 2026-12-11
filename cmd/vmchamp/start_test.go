@@ -576,6 +576,25 @@ func TestReplaceNoSSH(t *testing.T) {
 	}
 }
 
+// A terminal to answer but none that redraws (TERM=dumb; ui.Live is
+// false under go test): no form, so the first setup is the same error as
+// without a terminal, and nothing is saved. There is no line mode.
+func TestEnsureSettingsNoForm(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if ui.Live() {
+		t.Skip("stdout redraws: the form would open")
+	}
+	fakeTerminal(t, true)
+	p := &project.Project{Name: "app", Dir: t.TempDir(), User: "dev"}
+	if _, err := ensureSettings(context.Background(), p); err == nil || !strings.Contains(err.Error(), "setup's form needs a terminal, or give settings") {
+		t.Errorf("no form: %v", err)
+	}
+	path, _ := p.SettingsFile()
+	if _, err := os.Stat(path); err == nil {
+		t.Error("settings saved")
+	}
+}
+
 // Without a terminal or settings start creates nothing (no silent
 // defaults) and names setup; with settings it goes on.
 func TestEnsureSettingsNoTerminal(t *testing.T) {
@@ -590,7 +609,7 @@ func TestEnsureSettingsNoTerminal(t *testing.T) {
 
 	p := &project.Project{Name: "app", Dir: t.TempDir(), User: "dev"}
 	_, err = ensureSettings(context.Background(), p)
-	if err == nil || !strings.Contains(err.Error(), "app has no settings yet: setup needs a terminal, or settings: vmchamp setup -m "+p.Dir+" KEY=VALUE…") {
+	if err == nil || !strings.Contains(err.Error(), "app has no settings yet: setup's form needs a terminal, or give settings: vmchamp setup -m "+p.Dir+" KEY=VALUE…") {
 		t.Errorf("project: %v", err)
 	}
 	path, _ := p.SettingsFile()

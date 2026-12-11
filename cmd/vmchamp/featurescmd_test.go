@@ -189,18 +189,25 @@ func TestFeaturesNewEditDelete(t *testing.T) {
 	if err := editFeature(ctx, dir, "jq", b); err == nil || !strings.Contains(err.Error(), "fail to start") {
 		t.Errorf("edit jq broken: %v", err)
 	}
-	if err := deleteFeature(ctx, dir, "build", b); err == nil || !strings.Contains(err.Error(), "cannot be deleted; vmchamp features rm build takes it out") {
+	if err := deleteFeature(ctx, dir, "build", b, false); err == nil || !strings.Contains(err.Error(), "cannot be deleted; vmchamp features rm build takes it out") {
 		t.Errorf("delete build: %v", err)
 	}
-	if err := deleteFeature(ctx, dir, "nope", b); err == nil {
+	if err := deleteFeature(ctx, dir, "nope", b, false); err == nil {
 		t.Error("delete nope")
 	}
 	// No terminal to ask: refused, the file stays.
-	if err := deleteFeature(ctx, dir, "jq", b); err == nil || !strings.Contains(err.Error(), "deleting jq asks first") {
+	if err := deleteFeature(ctx, dir, "jq", b, false); err == nil || !strings.Contains(err.Error(), "no terminal to answer") || !strings.Contains(err.Error(), "--yes") {
 		t.Errorf("delete jq: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "jq.toml")); err != nil {
 		t.Errorf("jq.toml deleted without asking: %v", err)
+	}
+	// --yes: deleted without a question.
+	if err := deleteFeature(ctx, dir, "jq", b, true); err != nil {
+		t.Errorf("delete jq --yes: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "jq.toml")); err == nil {
+		t.Error("jq.toml still there after delete --yes")
 	}
 
 	projects := filepath.Join(cfg, "vmchamp", "projects")

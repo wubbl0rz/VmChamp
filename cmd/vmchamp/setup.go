@@ -37,7 +37,7 @@ func setup(ctx context.Context, args []string) error {
 		return err
 	}
 	engine.SetLockOwner("setup " + p.Name)
-	if pairs == nil && !canAsk() {
+	if pairs == nil && !canForm() {
 		return errors.New(setupNeedsTerminal(p))
 	}
 	if err := checkPlace(ctx, p); err != nil {
@@ -246,10 +246,10 @@ func setup(ctx context.Context, args []string) error {
 			saved = "settings saved " + ui.Dim("·") + " "
 		}
 		if _, rootless := m.Labels[engine.USBNodesLabel]; rootless {
-			fmt.Printf("%s  %s%s applies them %s\n", ui.Bold(p.Name), saved, ui.Cyan("vmchamp stop"+hereOpt(p)+" && vmchamp start --recreate"+hereOpt(p)), ui.Dim("(a rootless engine: devices only in a new machine)"))
+			fmt.Printf("%s  %s%s applies them%s\n", ui.Bold(p.Name), saved, ui.Cyan("vmchamp stop"+hereOpt(p)+" && vmchamp start --recreate"+hereOpt(p)), ui.Aside("a rootless engine gives devices only to a new machine"))
 			return nil
 		}
-		fmt.Printf("%s  %sthe running machine takes the devices at once (vmchamp status shows them)\n", ui.Bold(p.Name), saved)
+		fmt.Printf("%s  %sthe running machine takes the devices now %s %s\n", ui.Bold(p.Name), saved, ui.Dim("·"), ui.Cyan("vmchamp status"+hereOpt(p)))
 		return nil
 	}
 	if pairs == nil { // the form's save said "settings saved" already
@@ -473,7 +473,7 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		s.TakeHost(h)
 		return s, nil
 	}
-	if !canAsk() {
+	if !canForm() {
 		// No defaults: backend, network, ... are the user's choice.
 		return nil, noSettingsError(p)
 	}
@@ -498,14 +498,19 @@ func startAfterSetup(s *settings.Settings, c formChoice, err error) (*settings.S
 // was saved with Save, not Save and start.
 var errSavedOnly = errors.New("saved, not started")
 
-// setupNeedsTerminal is setup's error without a terminal: settings then
+// canForm tells whether setup can show its form: a terminal to answer
+// and one that redraws (ui.Live; not TERM=dumb). Without it settings come
+// as KEY=VALUE.
+func canForm() bool { return canAsk() && ui.Live() }
+
+// setupNeedsTerminal is setup's error without the form: settings then
 // come as KEY=VALUE.
 func setupNeedsTerminal(p *project.Project) string {
 	cmd := "vmchamp setup"
 	if otherProject(p) != "" {
 		cmd += machineOpt(p.Dir)
 	}
-	return "setup needs a terminal, or settings: " + cmd + " KEY=VALUE…"
+	return "setup's form needs a terminal, or give settings: " + cmd + " KEY=VALUE…"
 }
 
 // noSettingsError is start's (and scratch's) error without a terminal
@@ -520,7 +525,7 @@ func noSettingsError(p *project.Project) error {
 // outOfRange warns that p's saved sizes do not fit this host and start
 // uses the fitted ones (notes from settings.Fit).
 func outOfRange(p *project.Project, notes []string) string {
-	return fmt.Sprintf("%s's settings do not fit this host, start uses %s · %s saves them so", p.Name, strings.Join(notes, ", "), ui.Cyan("vmchamp setup"))
+	return fmt.Sprintf("%s's settings do not fit this host, start uses %s · %s saves the sizes that fit", p.Name, strings.Join(notes, ", "), ui.Cyan("vmchamp setup"))
 }
 
 // runSetup asks the settings, proposing cur (nil: host defaults), and
@@ -566,7 +571,10 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 			return nil, choiceAsk, err
 		}
 		p.Name = name
-	} else if ui.Live() {
+	} else {
+		if !canForm() {
+			return nil, choiceAsk, errors.New(setupNeedsTerminal(p)) // the callers check it first
+		}
 		s = settings.Proposal(propose, h)
 		h.Running = setupRunning(ctx, p, cur != nil)
 		// The buttons follow the rows: a new size may make a restart.
@@ -586,56 +594,6 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		}
 		choice = choices[min(pressed, len(choices)-1)]
 		p.Name = name
-	} else {
-		fixedName := func() {
-			ui.KV(os.Stdout, "name", "%s %s", name, ui.Dim("("+fixedNote+")"))
-		}
-		// With saved settings ask right away; the first time show the
-		// proposal, which Enter accepts whole.
-		edit := cur != nil
-		if edit {
-			fmt.Printf("%s  settings %s\n\n", ui.Bold(name), ui.Dim("(Enter keeps, ? explains)"))
-			if fixed {
-				fixedName()
-			}
-		} else {
-			s = settings.Proposal(propose, h)
-			fmt.Printf("%s  proposed settings\n\n", ui.Bold(name))
-			if fixed {
-				fixedName()
-			} else {
-				ui.KV(os.Stdout, "name", "%s", name)
-			}
-			showSettings(os.Stdout, &s, p, true, netd.Network{})
-			ok, err := ui.Confirm(ctx, stdin, os.Stdout, "use these settings?", true)
-			if err != nil {
-				return nil, choiceAsk, err
-			}
-			edit = !ok
-		}
-		if edit && !fixed {
-			if name, err = askName(ctx, name, taken); err != nil {
-				return nil, choiceAsk, err
-			}
-		}
-		p.Name = name
-		if edit {
-			h.Running = setupRunning(ctx, p, cur != nil)
-			if s, err = settings.Ask(ctx, stdin, os.Stdout, propose, h); err != nil {
-				return nil, choiceAsk, err
-			}
-			// The form's row "custom setup", as a question.
-			r := customRow(ctx, p)
-			ok, err := ui.Confirm(ctx, stdin, os.Stdout, "custom setup ("+r.Value()+"): open it in the editor?", false)
-			if err != nil {
-				return nil, choiceAsk, err
-			}
-			if ok {
-				if err := r.Open(); err != nil {
-					return nil, choiceAsk, err
-				}
-			}
-		}
 	}
 	s.Name = p.Name
 	path, err := p.SettingsFile()
@@ -651,7 +609,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		s.Clone = false // the form locks it
 	}
 	if err := s.SaveMisfit(h); err != nil {
-		return nil, choiceAsk, err // the form and the questions refuse it already
+		return nil, choiceAsk, err // the form and KEY=VALUE refuse it already
 	}
 	if err := s.Save(path, where); err != nil {
 		return nil, choiceAsk, err
@@ -679,7 +637,7 @@ func settingsWhere(p *project.Project) string {
 }
 
 // setupRunning tells whether p's machine runs, for saved settings: then
-// the form and the questions offer the modes until stop.
+// the form offers the modes until stop.
 func setupRunning(ctx context.Context, p *project.Project, saved bool) bool {
 	if !saved {
 		return false
@@ -782,22 +740,6 @@ func freeName(name string, taken func(string) string) string {
 	return def
 }
 
-const nameHelp = "the machine's name (ssh host NAME.vmchamp): lowercase letters, digits, - and _, at most 32"
-
-func askName(ctx context.Context, def string, taken func(string) string) (string, error) {
-	for {
-		a, err := ui.Field(ctx, stdin, os.Stdout, "name", def, nameHelp)
-		if err != nil {
-			return "", err
-		}
-		if err := checkName(a, taken); err != nil {
-			ui.Invalid(os.Stdout, err.Error(), nameHelp)
-		} else {
-			return a, nil
-		}
-	}
-}
-
 func checkName(a string, taken func(string) string) error {
 	if !project.ValidName(a) {
 		return fmt.Errorf("%q is not a name", a)
@@ -839,16 +781,6 @@ func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, p *pr
 		fmt.Println(ui.Dim("cancelled, nothing saved"))
 	}
 	return name, pressed, err
-}
-
-// showSettings prints s as KV lines. gnet (the machine's netd network) is
-// shown unless default or zero; p, if set, adds the rules' state.
-func showSettings(w io.Writer, s *settings.Settings, p *project.Project, all bool, gnet netd.Network) {
-	var kv ui.KVList
-	for _, l := range settingsLines(s, p, all, gnet) {
-		kv.Add(l.key, "%s", l.value)
-	}
-	kv.Write(w)
 }
 
 type kvPair struct{ key, value string }

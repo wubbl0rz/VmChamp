@@ -298,24 +298,17 @@ func TestSandboxItemWritesNothing(t *testing.T) {
 	}
 }
 
-// kernelItem: Info from MinKernel on; below it a Fail that says what
-// fails there.
+// kernelItem: Info from MinKernel on; below it a Fail naming MinKernel.
 func TestKernelItem(t *testing.T) {
 	for _, r := range []string{"5.15.0-91-generic", "6.12.118+deb13-amd64", "7.0"} {
 		if it := kernelItem(r); it.Status != Info || it.Brief != "kernel "+r {
 			t.Errorf("%s: %+v", r, it)
 		}
 	}
-	it := kernelItem("5.10.0-28-amd64")
-	if it.Status != Fail || !strings.Contains(it.Detail, "needs Linux 5.15 or newer") || !strings.Contains(it.Detail, "Landlock (5.13)") ||
-		!strings.Contains(it.Detail, "mount_setattr") || strings.Contains(it.Detail, "openat2") || it.Hint == "" {
-		t.Errorf("5.10: %+v", it)
-	}
-	if it := kernelItem("4.19.0"); it.Status != Fail || !strings.Contains(it.Detail, "pidfd (5.3)") || !strings.Contains(it.Detail, "openat2 (5.6)") {
-		t.Errorf("4.19: %+v", it)
-	}
-	if it := kernelItem("5.14.21"); it.Status != Fail || !strings.Contains(it.Detail, "not tested below it") {
-		t.Errorf("5.14: %+v", it)
+	for _, r := range []string{"5.14.21", "5.10.0-28-amd64", "4.19.0"} {
+		if it := kernelItem(r); it.Status != Fail || it.Detail != "kernel "+r+": vmchamp needs Linux 5.15 or newer" || it.Hint == "" {
+			t.Errorf("%s: %+v", r, it)
+		}
 	}
 	if it := kernelItem(""); it.Status != Info {
 		t.Errorf("unknown: %+v", it)

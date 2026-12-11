@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"bufio"
-	"context"
 	"strings"
 	"testing"
 
@@ -67,20 +65,6 @@ func TestEngineRow(t *testing.T) {
 	if s.EngineHost != testPodman.Host {
 		t.Errorf("→: %s", s.EngineHost)
 	}
-	// The line-mode question's names (askEngine): kind, address; the
-	// refused one is none.
-	opts := engineOptions(s, h)
-	for a, want := range map[string]string{"podman": testPodman.Host, " " + testDocker.Host + " ": testDocker.Host, "unix:///run/podman/podman.sock": "", "nope": ""} {
-		i, err := parseEngine(opts, a)
-		if want == "" {
-			if err == nil {
-				t.Errorf("%q: %d, want an error", a, i)
-			}
-		} else if err != nil || opts[i].Host != want {
-			t.Errorf("%q: %d %v, want %s", a, i, err, want)
-		}
-	}
-
 	// The recorded engine does not answer: still chosen, said so.
 	s, h = engineHost("", testDocker)
 	s.Engine, s.EngineHost = engine.KindPodman, "unix:///run/user/1000/podman/podman.sock"
@@ -102,47 +86,18 @@ func TestEngineRow(t *testing.T) {
 
 // The engine picked decides what fits: on rootless Podman, a feature for
 // rootless containers in the machine does not (NestedContainersMisfit),
-// on Docker it does; and the sudo help warns of root on the host on
-// Docker only.
+// on Docker it does; and the sudo row's note warns of root on the host
+// on Docker only.
 func TestEngineRowCaps(t *testing.T) {
 	s, h := engineHost(testDocker.Host, testDocker, testPodman)
-	if got := SudoHelp(s.Backend, h.onEngineOf(s)); !strings.Contains(got, "Docker") {
+	if got := sudoNote(s, h); !strings.Contains(got, "root on /work") {
 		t.Errorf("docker: %q", got)
 	}
 	s.EngineHost = testPodman.Host
 	if got := h.onEngineOf(s).EngineCaps; !got.RootlessPodman() {
 		t.Errorf("podman: %+v", got)
 	}
-	if got := SudoHelp(s.Backend, h.onEngineOf(s)); strings.Contains(got, "Docker") {
-		t.Errorf("podman sudo help: %q", got)
-	}
-}
-
-// Without a form: the engine asked by number (Enter keeps the
-// recorded), its kind or address; one engine is only named; the refused
-// named with why.
-func TestAskEngine(t *testing.T) {
-	for in, want := range map[string]string{"\n": testPodman.Host, "1\n": testDocker.Host, "x\n3\ndocker\n": testDocker.Host} {
-		s, h := engineHost(testPodman.Host, testDocker, testRootful, testPodman)
-		var out strings.Builder
-		got, err := askEngine(context.Background(), bufio.NewReader(strings.NewReader(in)), &out, *s, h)
-		if err != nil || got.EngineHost != want {
-			t.Errorf("%q: %s %v\n%s", in, got.EngineHost, err, out.String())
-		}
-		for _, l := range []string{
-			"engine podman 5.4.2 at unix:///run/podman/podman.sock not offered: rootful Podman is not supported",
-			"  1  docker 29.1.0 at unix:///var/run/docker.sock",
-			"  2  podman 5.4.2 (rootless) at unix:///run/user/1000/podman/podman.sock",
-		} {
-			if !strings.Contains(out.String(), l) {
-				t.Errorf("%q: no %q in\n%s", in, l, out.String())
-			}
-		}
-	}
-	s, h := engineHost("", testDocker)
-	var out strings.Builder
-	got, err := askEngine(context.Background(), bufio.NewReader(strings.NewReader("")), &out, *s, h)
-	if err != nil || got.EngineHost != testDocker.Host || !strings.Contains(out.String(), "engine docker 29.1.0: at unix:///var/run/docker.sock, the only one here") {
-		t.Errorf("one: %s %v\n%s", got.EngineHost, err, out.String())
+	if got := sudoNote(s, h); strings.Contains(got, "root on /work") {
+		t.Errorf("podman sudo note: %q", got)
 	}
 }

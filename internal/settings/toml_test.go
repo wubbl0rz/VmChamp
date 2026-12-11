@@ -137,11 +137,11 @@ func TestSet(t *testing.T) {
 		{"disk", "5", `disk: "5" is not a disk size (10 to 2048 GiB)`},
 		{"network", "wifi", `network: "wifi" is not a network: all, internet, filtered, closed`},
 		{"backend", "qemu", `backend: "qemu" is not a backend: vm or container`},
-		{"features", "nope", "features: no feature nope (there are: docker, mise)"},
+		{"features", "nope", "no feature nope (there are: docker, mise)"},
 		{"nested", "maybe", `nested: "maybe" is not true or false`},
 		{"clipboard", "loud", `clipboard: "loud" is not yes, quiet or no`},
 		{"distro", "plan9", `distro: "plan9" is not one of the Linuxes: `},
-		{"name", "a b", `name: "a b" is not a valid name`},
+		{"name", "a b", `name: "a b" is not a name: lowercase letters`},
 		{"clone_id", "0123abcd", `unknown key "clone_id": the keys are name, distro, backend, cpus,`},
 		{"engine", "docker", `unknown key "engine": `},
 		{"timezone", "UTC", `unknown key "timezone": `},
@@ -158,7 +158,7 @@ func TestSet(t *testing.T) {
 	// A container has no sizes; docker does not fit it (vm only).
 	ctr := base
 	ctr.Backend = engine.BackendContainer
-	if err := ctr.Set(h, "cpus", "2"); err == nil || !strings.Contains(err.Error(), "a machine of backend container has none") {
+	if err := ctr.Set(h, "cpus", "2"); err == nil || !strings.Contains(err.Error(), "cpus: not with backend container") {
 		t.Errorf("container cpus: %v", err)
 	}
 	if err := ctr.Set(h, "features", "docker"); err == nil || !strings.Contains(err.Error(), "feature docker does not fit") {

@@ -44,8 +44,8 @@ func (e *newerError) Error() string {
 	return fmt.Sprintf("%s was made by %s (%s rev %d, this one has %d), this is %s: install a newer vmchamp", e.name, by, e.kind, e.rev, e.own, e.thisVer)
 }
 
-// madeByNewer is an error if m was made by a newer vmchamp. A machine without
-// the labels predates them, so it counts as older.
+// madeByNewer is an error if m was made by a newer vmchamp (by its rev
+// labels; one without them is not refused).
 func madeByNewer(name string, m *engine.Machine) error {
 	if m == nil {
 		return nil

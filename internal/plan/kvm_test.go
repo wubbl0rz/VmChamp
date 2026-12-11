@@ -60,8 +60,7 @@ func kvmRun(t *testing.T, nested, group bool, groups, mode string, udevRule bool
 		{kvmDev, filepath.Join(dir, "kvm")},
 		{kvmUdevRule, filepath.Join(dir, "etc/rules.d/65-vmchamp-kvm.rules")},
 		{kvmUdevDirs[0] + "/", lib + "/"},
-		{kvmUdevDirs[1] + "/", filepath.Join(dir, "none") + "/"},
-		{kvmUdevDirs[2] + "/", filepath.Join(dir, "etc/rules.d") + "/"},
+		{kvmUdevDirs[1] + "/", filepath.Join(dir, "etc/rules.d") + "/"},
 		{"mkdir -p /etc/udev/rules.d", "mkdir -p " + filepath.Join(dir, "etc/rules.d")},
 	} {
 		if nested && !strings.Contains(s, r[0]) {

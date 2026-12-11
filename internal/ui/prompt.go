@@ -26,43 +26,6 @@ func Ask(ctx context.Context, r *bufio.Reader, w io.Writer, q, def string) (stri
 	return ask(ctx, r, w, fmt.Sprintf("%s %s ", q, paint(dim, "["+def+"]")), def)
 }
 
-// Field asks for one setting as a KV line: "    name      myproj › ". An
-// empty answer is def; "?" shows help and asks again. Ctrl+C as in Ask.
-func Field(ctx context.Context, r *bufio.Reader, w io.Writer, label, def, help string) (string, error) {
-	for {
-		a, err := ask(ctx, r, w, fmt.Sprintf("    %s %s %s ", paint(dim, fmt.Sprintf("%-10s", label)), def, Key("›")), def)
-		if err != nil || a != "?" {
-			return a, err
-		}
-		Help(w, help)
-	}
-}
-
-// FieldYes is a yes/no Field, asked until it gets one.
-func FieldYes(ctx context.Context, r *bufio.Reader, w io.Writer, label string, def bool, help string) (bool, error) {
-	d := "no"
-	if def {
-		d = "yes"
-	}
-	for {
-		a, err := Field(ctx, r, w, label, d, help)
-		if err != nil {
-			return false, err
-		}
-		if ok, valid := yesNo(a); valid {
-			return ok, nil
-		}
-		Invalid(w, fmt.Sprintf("%q is not yes or no", a), help)
-	}
-}
-
-// Invalid reports an answer that does not do, the way check reports an
-// error: "error: msg", then the help indented below.
-func Invalid(w io.Writer, msg, help string) {
-	fmt.Fprintln(w, Tag(KindError), msg)
-	Help(w, help)
-}
-
 func ask(ctx context.Context, r *bufio.Reader, w io.Writer, prompt, def string) (string, error) {
 	fmt.Fprint(w, prompt)
 	line, err := readLine(ctx, r)

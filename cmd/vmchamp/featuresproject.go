@@ -74,7 +74,7 @@ func featuresChange(ctx context.Context, sub, machine string, names []string) er
 		return err
 	}
 	if sub == "add" {
-		// An older rules file lacks their suggestions.
+		// The project's rules file may lack their suggestions.
 		for _, l := range featureRulesInfo(p, names) {
 			fmt.Fprintln(os.Stdout, l)
 		}
@@ -226,6 +226,8 @@ func featuresFlagNames(sub string) []string {
 		return []string{"machine"}
 	case "test":
 		return []string{"container", "vm", "all", "distro"}
+	case "delete":
+		return []string{"yes"}
 	}
 	return nil
 }

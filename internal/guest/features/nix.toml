@@ -1,4 +1,4 @@
-summary = "Nix and devbox for the user: single-user, the store in the home (~/.nix, mounted on /nix), kept when the machine is made anew"
+summary = "Nix and devbox; the store is in the home and stays"
 hosts = ["releases.nixos.org", "cache.nixos.org"]
 
 # The tarball is xz.

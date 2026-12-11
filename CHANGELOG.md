@@ -168,6 +168,22 @@ section after the version it tags).
 - The first `.git` check of a machine made just now records the repo's
   own hooks (husky's, say) without a warning; later changes warn as
   before.
+- `vmchamp status` on a kernel older than 5.15 says only that vmchamp
+  needs Linux 5.15 or newer, no longer which kernel features it lacks.
+- Setup's texts are shorter: the built-in features' summaries fit the
+  setup form and `vmchamp features` (no more cut off with "…"); a
+  feature that does not fit says why in one line ("feature docker does
+  not fit a container with debian: vm only: in a container take
+  podman"), and `start` names `vmchamp setup` below it; clearer notes
+  and errors for memory, disk, name, clone and the sizes of a container.
+  A feature's summary is no longer part of its cache key: a new text
+  builds no new layer (this once, machines with built-in features are
+  made anew at their next start).
+- `vmchamp features delete` takes `-y`/`--yes`; without a terminal and
+  without it, it fails naming `--yes`.
+- `vmchamp setup` has no line mode any more: where the terminal cannot
+  draw the form (`TERM=dumb`, e.g. a shell in an editor) settings come
+  as `KEY=VALUE` (`vmchamp setup network=all`), as without a terminal.
 - In `vmchamp setup` the chosen row's value no longer moves two columns
   right when its ‹ › arrows show, and the notes have more room.
 - **Shorter, plainer messages** in `ls`, `status`, `logs`, `filter`
@@ -517,6 +533,12 @@ section after the version it tags).
 
 ### Internal
 
+- Compatibility with state from before v0.1.0-beta.1 is gone: base
+  records keyed by an engine's socket path, a machine's missing `clone`
+  label read as false, the kvm udev rule looked for in
+  `/lib/udev/rules.d` (every supported guest is usr-merged; machine
+  revision 23: machines are rebuilt at their next start). The refusal of
+  a machine made by a newer vmchamp stays.
 - tools/upkeep.sh counts days in UTC: shortly after midnight east of UTC a
   release was a day older than it is (its tests failed in that hour).
 - e2e: a mount through a symlink re-pointed after it was added is refused

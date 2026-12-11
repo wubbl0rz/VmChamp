@@ -30,7 +30,7 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 		return []string{"backend changed to " + s.Backend}, resize{}
 	}
 	if c := m.Caps(); c.RevLabel != "" && m.Labels[c.RevLabel] != c.Rev {
-		// E.g. an older Docker machine still has CAP_SYS_ADMIN.
+		// The backend's revision (engine.ContainerRev) went up.
 		why = append(why, c.Noun+" of an older vmchamp")
 	}
 	userChanged := m.Labels[userLabel] != "" && m.Labels[userLabel] != user
@@ -47,10 +47,7 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 	var differ []string
 	vm := s.VM() // a container's has no sizes
 	for _, k := range slices.Sorted(maps.Keys(vm)) {
-		got, ok := m.Labels[engine.SettingLabel(k)]
-		if !ok && k == "clone" {
-			got = "false" // from before setup asked
-		}
+		got := m.Labels[engine.SettingLabel(k)]
 		want := vm[k]
 		if got == want {
 			continue

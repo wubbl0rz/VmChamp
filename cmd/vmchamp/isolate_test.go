@@ -412,3 +412,13 @@ func TestOutsideSubnet(t *testing.T) {
 		t.Errorf("on 10.0.3.0/24: own %v, gateways %v", own, gws)
 	}
 }
+
+// showSettings prints s as KV lines (status's, settingsLines). gnet (the machine's netd network) is
+// shown unless default or zero; p, if set, adds the rules' state.
+func showSettings(w io.Writer, s *settings.Settings, p *project.Project, all bool, gnet netd.Network) {
+	var kv ui.KVList
+	for _, l := range settingsLines(s, p, all, gnet) {
+		kv.Add(l.key, "%s", l.value)
+	}
+	kv.Write(w)
+}

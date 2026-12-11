@@ -1,4 +1,4 @@
-summary = "C/C++ build tools, the distro's own set (build-essential; dnf groups development-tools + c-development, Development Tools on EL; base-devel)"
+summary = "C/C++ build tools (build-essential, base-devel, …)"
 
 [packages]
 debian = ["build-essential"]
