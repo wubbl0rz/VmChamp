@@ -58,9 +58,11 @@ const FilterAskUsage = `usage: vmchamp-info filter ask <rule> --why <text> [--wa
 Ask the user for a network rule (network mode filtered). The user decides
 on the host in vmchamp filter: allow until the machine stops, allow
 always, or deny. No notice goes to the user: tell them yourself to open
-vmchamp filter on the host. Only narrow rules: names and groups of names, as
-vmchamp-info filter test offers them; never *, a network or a group such
-as @internet. One ask at a time; a denied rule not again for an hour.
+vmchamp filter on the host. Only narrow rules: allow name/https or
+name/http to names and groups of names on one port (@https, @http or one
+number); never *, a network, a group such as @internet, *.<public
+suffix> or a wildcard-DNS service. Anything wider: the user adds it on
+the host. One ask at a time; a denied rule not again for an hour.
   --why <text>   why the machine needs it; the user sees it, marked as
                  from the agent
   --wait [d]     wait for the answer (default 10m): exit 0 allowed,

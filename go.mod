@@ -86,7 +86,7 @@ require (
 	go.podman.io/storage v1.65.1 // indirect
 	golang.org/x/crypto v0.59.0
 	golang.org/x/exp v0.0.0-20261201173642-769317750722 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.63.0
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/time v0.16.0
 	google.golang.org/protobuf v1.36.12 // indirect

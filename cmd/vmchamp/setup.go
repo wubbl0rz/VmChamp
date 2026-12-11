@@ -623,7 +623,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		home, _ := os.UserHomeDir()
 		fmt.Printf("%s  settings saved %s\n", ui.Bold(p.Name), ui.Dim(tildeHome(path, home)))
 	}
-	if err := addDevices(ctx, &s, h, pairs == nil); err != nil {
+	if err := addDevices(ctx, &s, h, pairs == nil, func() bool { return runsWithoutUSB(ctx, p) }); err != nil {
 		return nil, choiceAsk, err
 	}
 	unusedHint(cur, func() []usb.Device { return h.USB })

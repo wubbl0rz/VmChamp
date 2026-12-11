@@ -15,12 +15,15 @@
 #       key (minisig, vmchamp's own check, the key compiled in) and name
 #       exactly its version, each package its sum. The repo key never
 #       comes here: it signs on your own machine, in two rounds whose
-#       command lines this prints (scp from and to the workvm, gpg in
-#       the key's own home; the files in build/repo-sign/1 and 2):
-#       1. the rpm headers (rpmsign through this script as its gpg,
-#       VMCHAMP_RPMSIG below), 2. Release (InRelease) and repomd.xml
-#       (repomd.xml.asc), which depend on the signed rpms. It waits for
-#       each round (bounded), checks every signature with
+#       command lines this prints (the files of build/repo-sign/1 and 2
+#       by name, no glob, into a fresh temp folder there, their sha256
+#       checked against the ones printed, gpg in the key's own home,
+#       the signatures back by name): 1. the rpm headers (rpmsign
+#       through this script as its gpg, VMCHAMP_RPMSIG below), 2.
+#       Release (InRelease) and repomd.xml (repomd.xml.asc), which
+#       depend on the signed rpms. A name in build/repo-sign it did not
+#       write stops it. It waits for each round (bounded), checks
+#       every signature with
 #       tools/repo-key.pub.asc alone (gpgv: that key, SHA-256 or
 #       stronger, InRelease's text exactly Release); a bad one is moved
 #       aside and it waits on.
@@ -44,8 +47,6 @@
 #   VMCHAMP_REPO_VIA      the ssh name of the workvm, in the commands
 #                         for your machine (release.sh sets it)
 #   VMCHAMP_REPO_DIR      the project folder on the workvm (default: here)
-#   VMCHAMP_REPO_SHARED   set: the project folder is the host's too, so
-#                         the commands for it are printed as well
 
 # rpmsign runs this as its gpg (%__gpg) in --sign, VMCHAMP_RPMSIG the
 # file of the rpm's header: without a signature beside it
@@ -312,6 +313,9 @@ fi
 # shell, so only these characters, single-quoted (as release.sh).
 safe() { case $1 in '' | -* | *[!A-Za-z0-9._/:@+=-]*) return 1 ;; esac; }
 q() { printf "'%s'" "$1"; }
+# okname <name>: a file name for the signing rounds, as this script
+# picks them: no option (no - first), no glob, quote or slash.
+okname() { case $1 in [A-Za-z0-9]*) case $1 in *[!A-Za-z0-9._+-]*) return 1 ;; esac ;; *) return 1 ;; esac; }
 if [ -z "$via" ]; then
 	err "no VMCHAMP_REPO_VIA: the ssh name of this workvm, for the commands printed for your machine" "tools/release.sh sets it"
 elif ! safe "$via"; then
@@ -404,6 +408,7 @@ await() {
 	shift
 	a_waited=0
 	while :; do
+		strict "$a_r" "$@"
 		a_left=0
 		for a_e; do
 			a_s=${a_e%%:*} a_d=${a_e#*:}
@@ -436,21 +441,57 @@ await() {
 	done
 }
 
-# say <round> <what> <gpg commands> <files back>: the command lines for
-# your machine. gpg in the repo key's own home (docs/dev/release.md),
-# asking its password; scp from and to this workvm.
+# strict <round> <sig>:<data>:<kind>...: $sign/<round> holds only the
+# names this wrote (each <data>), the signatures it waits for and those
+# it moved aside (<sig>.badN); anything else (something on this workvm
+# writes there) stops it. The names shown made safe for a terminal.
+strict() {
+	t_dir=$sign/$1
+	shift
+	t_odd=
+	for t_p in "$t_dir"/* "$t_dir"/.[!.]* "$t_dir"/..?*; do
+		[ -e "$t_p" ] || [ -L "$t_p" ] || continue
+		t_n=${t_p##*/}
+		t_ok=
+		for t_e; do
+			t_s=${t_e%%:*} t_d=${t_e#*:}
+			t_d=${t_d%%:*}
+			case $t_n in
+			"$t_s" | "$t_d") t_ok=1 ;;
+			"$t_s".bad*) case ${t_n#"$t_s".bad} in '' | *[!0-9]*) ;; *) t_ok=1 ;; esac ;;
+			esac
+		done
+		[ -n "$t_ok" ] || t_odd="$t_odd $(printf '%s' "$t_n" | tr -c 'A-Za-z0-9._+=-' '?')"
+	done
+	[ -z "$t_odd" ] || die "$t_dir holds names this did not write:$t_odd" \
+		"something on this workvm writes there: find out what before you sign anything (build/pages unchanged)"
+}
+
+# say <round> <what> <gpg commands> <back> <name>...: the command line
+# for your machine: the named files (okname) by name into a fresh temp
+# folder, their sha256 checked against this side's copies (exactly
+# these files, exactly these bytes), gpg in the repo key's own home
+# (docs/dev/release.md) asking its password, the files <back> (names
+# apart by spaces) back; scp from and to this workvm. No glob, no
+# folder copied: a name planted on this workvm never reaches your
+# machine, and gpg gets each file after --.
 say() {
-	s_dir=$sign/$1
+	s_round=$1 s_what=$2 s_gpg=$3 s_back=
+	for s_n in $4; do
+		okname "$s_n" || die "an odd name to sign: $s_n"
+		s_back="$s_back $(q "$s_n")"
+	done
+	shift 4
+	s_dir=$sign/$s_round
+	s_from= s_sums=
+	for s_n; do
+		okname "$s_n" || die "an odd name to sign: $s_n"
+		s_from="$s_from $(q "$via:$dir/$s_dir/$s_n")"
+		s_sums="$s_sums $(q "$(cd "$work/orig/$s_round" && sha256sum -- "$s_n")")"
+	done
 	echo
-	echo "sign $2 on your machine with the repo key $fpr (gpg, asks its password):"
-	if [ -n "${VMCHAMP_REPO_SHARED:-}" ]; then
-		echo "  in the project folder on the host (it is this workvm's $dir):"
-		echo "    (cd $s_dir && $3)"
-		echo "  or over ssh ($via; VMCHAMP_RELEASE_VIA):"
-	else
-		echo "  (scp from and to $via; VMCHAMP_RELEASE_VIA):"
-	fi
-	echo "    d=\$(mktemp -d) && scp -r $(q "$via:$dir/$s_dir") \"\$d/\" && (cd \"\$d/$1\" && $3) && scp $4 $(q "$via:$dir/$s_dir/") && rm -r \"\$d\""
+	echo "sign $s_what on your machine with the repo key $fpr (gpg, asks its password; scp from and to $via, VMCHAMP_RELEASE_VIA):"
+	printf '%s\n' "    d=\$(mktemp -d) && (cd \"\$d\" && scp --$s_from . && printf '%s\\n'$s_sums | sha256sum -c --quiet --strict - && $s_gpg && scp --$s_back $(q "$via:$dir/$s_dir/")) && rm -r \"\$d\""
 	echo "waiting for the signatures in $s_dir (at most $sig_wait s; Ctrl+C stops) …"
 }
 g="GNUPGHOME=\"\$HOME/.vmchamp-repo-gnupg\" gpg --local-user $fpr --digest-algo SHA512"
@@ -467,14 +508,21 @@ rpmsig() { # rpmsig <rpm>
 		--define "_gpg_name $fpr" --define "_gpg_digest_algo sha512" --addsign "$1" >"$work/rpmsign.log" 2>&1
 }
 r1=
+hdrs=
 for f in "$work"/site/rpm/*.rpm; do
 	n=$(basename "$f")
+	okname "$n.hdr" || die "an odd rpm name: $n"
 	! rpmsig "$f" || die "rpmsign signed $n without a signature from your machine"
 	[ -s "$work/orig/1/$n.hdr" ] || die "rpmsign gave no header of $n to sign: $(cat "$work/rpmsign.log")"
 	cp "$work/orig/1/$n.hdr" "$sign/1/"
 	r1="$r1 $n.hdr.sig:$n.hdr:bin"
+	hdrs="$hdrs $n.hdr"
 done
-say 1 "the rpm headers ($(echo $r1 | wc -w))" "for f in *.hdr; do $g --no-armor --output \"\$f.sig\" --detach-sign \"\$f\" || exit 1; done" "\"\$d/1/\"*.sig"
+# The names: okname, quoted in the loop.
+# shellcheck disable=SC2086
+say 1 "the rpm headers ($(echo $r1 | wc -w))" \
+	"for f in$(for h in $hdrs; do printf ' %s' "$(q "$h")"; done); do $g --no-armor --output \"\$f.sig\" --detach-sign -- \"\$f\" || exit 1; done" \
+	"$(for h in $hdrs; do printf ' %s' "$h.sig"; done)" $hdrs
 await 1 $r1
 for f in "$work"/site/rpm/*.rpm; do
 	n=$(basename "$f")
@@ -506,8 +554,8 @@ createrepo_c --quiet --no-database --general-compress-type=gz "$work/site/rpm" >
 # --- round 2: InRelease (apt reads only it) and repomd.xml.asc ---
 cp "$work/site/deb/Release" "$work/site/rpm/repodata/repomd.xml" "$work/orig/2/"
 cp "$work/orig/2/Release" "$work/orig/2/repomd.xml" "$sign/2/"
-say 2 "Release and repomd.xml" "$g --clearsign --output InRelease Release && $g --armor --output repomd.xml.asc --detach-sign repomd.xml" \
-	"\"\$d/2/InRelease\" \"\$d/2/repomd.xml.asc\""
+say 2 "Release and repomd.xml" "$g --clearsign --output InRelease -- Release && $g --armor --output repomd.xml.asc --detach-sign -- repomd.xml" \
+	"InRelease repomd.xml.asc" Release repomd.xml
 await 2 InRelease:Release:clear repomd.xml.asc:repomd.xml:det
 cp "$work/good/InRelease" "$work/site/deb/InRelease"
 cp "$work/good/repomd.xml.asc" "$work/site/rpm/repodata/repomd.xml.asc"

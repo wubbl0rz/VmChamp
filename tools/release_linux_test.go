@@ -345,8 +345,8 @@ func TestReleaseSignature(t *testing.T) {
 	out := r.out.String()
 	for _, w := range []string{
 		"tagged v9.9.9 at HEAD",
-		"scp 'workvm.test:" + s.repo + "/build/release/v9.9.9/SHA256SUMS' \"$d/\"",
-		"scp \"$d/SHA256SUMS.minisig2\" 'workvm.test:" + s.repo + "/build/release/v9.9.9/' &&",
+		"scp -- 'workvm.test:" + s.repo + "/build/release/v9.9.9/SHA256SUMS' ./SHA256SUMS && ",
+		"scp -- SHA256SUMS.minisig2 'workvm.test:" + s.repo + "/build/release/v9.9.9/')",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
@@ -447,7 +447,7 @@ func TestReleaseBuildFails(t *testing.T) {
 // container without network and without any key (no tmpfs for one, no
 // terminal), told where your machine finds the files, removed on
 // success and on failure. "signed" is in a folder the host shares (a
-// vmchamp-info that says so): the commands for the project folder too.
+// vmchamp-info that says so): still no line that signs in it.
 func TestReleaseSigningContainer(t *testing.T) {
 	for _, c := range []struct {
 		name, exec string
@@ -461,8 +461,8 @@ func TestReleaseSigningContainer(t *testing.T) {
 			}
 			r := s.start(t, []string{"FAKE_EXEC=" + c.exec}, "--yes", "--sig-wait", "60")
 			r.waitFor(t, "waiting for build/release/v9.9.9/SHA256SUMS.minisig2")
-			if pf := "  in the project folder on the host (it is this workvm's " + s.repo + "):\n    minisign -S -s ~/.minisign/minisign2.key -m build/release/v9.9.9/SHA256SUMS -t \"vmchamp 9.9.9\"\n  or over ssh (workvm.test; VMCHAMP_RELEASE_VIA):\n    d=$(mktemp -d) && scp"; c.ok != strings.Contains(r.out.String(), pf) {
-				t.Errorf("the project folder's command (%v):\n%s", c.ok, r.out)
+			if strings.Contains(r.out.String(), "in the project folder on the host") {
+				t.Errorf("a line that signs in the shared folder:\n%s", r.out)
 			}
 			sign(t, s.key.key, filepath.Join(s.repo, "build/release/v9.9.9/SHA256SUMS"), "vmchamp 9.9.9", "")
 			err := r.wait(t)
@@ -505,11 +505,7 @@ func TestReleaseSigningContainer(t *testing.T) {
 			if i < 0 || !strings.Contains(log, "/build:/src/build") || strings.Contains(log, "/run/vmchamp-release") || strings.Contains(log, "exec -it") || strings.Contains(log, "exec -i ") {
 				t.Fatalf("no signing container as wanted:\n%s", log)
 			}
-			shared := ""
-			if c.ok {
-				shared = "1"
-			}
-			e := strings.Index(log, "exec -e VMCHAMP_REPO_VIA=workvm.test -e VMCHAMP_REPO_DIR="+s.repo+" -e VMCHAMP_REPO_SHARED="+shared+" vmchamp-release-sign tools/repo.sh --sign --sig-wait 60\n")
+			e := strings.Index(log, "exec -e VMCHAMP_REPO_VIA=workvm.test -e VMCHAMP_REPO_DIR="+s.repo+" vmchamp-release-sign tools/repo.sh --sign --sig-wait 60\n")
 			if e < i {
 				t.Fatalf("no exec of repo.sh --sign after the start:\n%s", log)
 			}

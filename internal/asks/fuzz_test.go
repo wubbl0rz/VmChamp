@@ -13,7 +13,8 @@ import (
 // is a file in the user's state) reads or fails, never panics; one that
 // reads, written as Update writes it, reads again the same; Add, Decide
 // and Drop on it never leave a second open ask beside the one they
-// found, and Decide ends the open ask it answers.
+// found, a rule asked again with its key (written otherwise) is the
+// same ask, and Decide ends the open ask it answers.
 func FuzzRead(f *testing.F) {
 	for _, s := range []string{
 		`{"asks":[]}`,
@@ -23,10 +24,11 @@ func FuzzRead(f *testing.F) {
 		`{"asks":null}`,
 		`[]`,
 	} {
-		f.Add([]byte(s), "allow ip/tcp 1.2.3.4:22", true, false)
+		f.Add([]byte(s), "allow ip/tcp 1.2.3.4:22", "", true, false)
+		f.Add([]byte(s), "allow  ip/tcp 1.2.3.4:22", "allow ip/tcp 1.2.3.4/32:22", false, false)
 	}
 	now := time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)
-	f.Fuzz(func(t *testing.T, b []byte, rule string, allowed, untilStop bool) {
+	f.Fuzz(func(t *testing.T, b []byte, rule, key string, allowed, untilStop bool) {
 		path := filepath.Join(t.TempDir(), "asks.json")
 		if err := os.WriteFile(path, b, 0o600); err != nil {
 			t.Fatal(err)
@@ -55,9 +57,14 @@ func FuzzRead(f *testing.F) {
 			return n
 		}
 		before := opens()
-		_, isNew, err := fl.Add(rule, "why", now)
+		_, isNew, err := fl.Add(rule, key, "why", now)
 		if after := opens(); after > max(before, 1) || isNew && before > 0 {
-			t.Fatalf("%q: Add(%q): %d open asks, then %d (new %v, %v)", b, rule, before, after, isNew, err)
+			t.Fatalf("%q: Add(%q, %q): %d open asks, then %d (new %v, %v)", b, rule, key, before, after, isNew, err)
+		}
+		if isNew && key != "" { // the bridge always gives the key (egress.Rule.Key)
+			if _, again, err := fl.Add(rule+" ", key, "why", now); err != nil || again {
+				t.Fatalf("%q: Add(%q, %q) again, written otherwise: new %v, %v", b, rule, key, again, err)
+			}
 		}
 		if o := fl.Open(); o != nil {
 			r := o.Rule

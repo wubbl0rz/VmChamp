@@ -447,6 +447,66 @@ section after the version it tags).
 
 ### Fixed
 
+- Release tooling: the repo signing commands printed for the
+  maintainer's machine name each file, copy only those into a fresh temp
+  folder, check their checksums before signing and pass them to gpg after
+  `--`; repo.sh stops if anything else shows up in its signing folders.
+  The shared-folder variant is gone.
+
+- Release tooling: the release signature command printed for the
+  maintainer's machine no longer signs SHA256SUMS in the folder the
+  workvm shares; it copies that one file by name into a fresh temp
+  folder, checks it is a plain file with the checksum release.sh built
+  (`shasum -a 256` where `sha256sum` is missing, as on macOS), signs it
+  there and copies only the signature back. The shared-folder variant is
+  gone here too.
+
+- `start --desktop`: the machine's socket path is taken only as a plain
+  path ending in `vmchamp-desktop.sock`, so nothing in it can make ssh
+  fill in values from the host.
+
+- `start --desktop`: without `XDG_RUNTIME_DIR` the host's socket folder
+  is in `/run/user/UID` when there, and every folder of the temp-dir
+  fallback must be the user's own and private (no links); the viewer's
+  log and socket are checked too.
+
+- The desktop viewer no longer lets the machine set the host's selection
+  (PRIMARY), honours `clipboard=no` for the clipboard as `vmchamp-copy`
+  does, and never shows a password dialog for the machine.
+
+- The desktop in the machine takes only the machine user's programs
+  (an X cookie, plus `xhost` for the user's own uid); other users in the
+  machine are refused.
+
+- `vmchamp-info filter ask`: a machine can now only ask for
+  `name/https` or `name/http` rules on one port; `ip/` rules, ranges,
+  `@allports`, `*.` a public suffix or shared hosting domain, and
+  wildcard-DNS services are refused (add such a rule yourself on the
+  host).
+
+- A denied ask stays denied for an hour however the machine writes the
+  rule (a trailing dot, leading zeros, a one-port range, a port group).
+
+- The ask dialog in `vmchamp filter` spells out the groups and ports a
+  rule opens, and checks the rule again before allowing it.
+
+- `vmchamp filter`: in the blocked pane the cursor stays on the row you
+  were looking at when new blocks or asks arrive; Enter waits a moment
+  if the row under it just changed, and the message names the rule.
+
+- `vmchamp filter`: `a` on a wide group such as `@host` or `@internet` in
+  a project's groups view asks before allowing it on every port.
+
+- `vmchamp setup`, after adding a USB access rule, no longer says a
+  running machine gets the device "in a moment" when it runs without a
+  USB controller yet: it says the device comes with its next start.
+- A feature that does not fit a Linux says so once, in one sentence:
+  `feature desktop does not go on alma10: AlmaLinux 10 has no X server …`
+  (was "does not fit a container with alma10: not on a container with
+  alma10: …", for a vm too).
+- The filter view's key line lists Esc beside q for quitting (`q/Esc
+  quit`); both lines still fit 80 columns.
+
 - Feature nix: the shell runs devbox's global init hooks (`devbox global shellenv --init-hook`), not only its PATH.
 
 - The filter view's blocked pane no longer hides blocks whose rule (or
@@ -673,6 +733,11 @@ section after the version it tags).
   exactly its words), and the bridge's `net ask`. A suggested rule is
   now the rule's text as the rules read it (a name in lower case; netd
   lowercases names already, so nothing changes in use).
+
+- internal/netd TestForward and TestForwardRemoveOpen no longer fail
+  under `go test ./...` load: they check the removed forward's listener
+  is closed instead of dialing its TCP port, which another test may
+  take as soon as it is free.
 
 - **A built-in VNC viewer** for the coming `start --desktop`: TigerVNC
   1.16.2's `vncviewer`, fully static (musl, FLTK 1.3, X11 + Xft; no

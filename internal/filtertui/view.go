@@ -549,6 +549,8 @@ func (m Model) dialog() string {
 		return m.choiceDialog()
 	case m.achoice.on:
 		return m.askDialog()
+	case m.gview.wide != nil:
+		return m.wideDialog()
 	}
 	return ""
 }
@@ -681,7 +683,7 @@ func (m Model) keys() []string {
 	}
 	// No / find: the search line under the boxes says it.
 	return slices.Concat(own, []string{k("Ctrl+S", "save"), k("@", "groups"),
-		k("Tab", other), k("L", "layout"), k("q", "quit"), k("↑↓", "select"), k("PgUp/PgDn", "page"), k("Home/End", "top/end")})
+		k("Tab", other), k("L", "layout"), k("q/Esc", "quit"), k("↑↓", "select"), k("PgUp/PgDn", "page"), k("Home/End", "top/end")})
 }
 
 // keyHelp is a key of the help line, bold cyan (as the CLI's), and
