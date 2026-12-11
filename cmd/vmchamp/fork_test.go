@@ -325,9 +325,11 @@ func TestForkSourceUnreadable(t *testing.T) {
 }
 
 // The question names the host access the settings give the machine on the
-// target: mounts, USB devices, the ssh agent, the clipboard.
+// target: mounts and USB devices as left out, the ssh agent, the clipboard.
+// Mounts and devices (this host's paths and USB ids) do not go: the target's
+// settings have none, so its start does not fail on a missing dir.
 func TestForkShowNamesHostAccess(t *testing.T) {
-	se := newForkEnv(t, "source")
+	se, te := newForkEnv(t, "source"), newForkEnv(t, "target")
 	se.use(t)
 	p := sourceProject(t, se)
 	conf, _ := p.SettingsFile()
@@ -346,11 +348,43 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	var shown bytes.Buffer
 	src.show(&shown, "target:src/app")
 	words := strings.Join(strings.Fields(shown.String()), " ")
-	for _, want := range []string{"mounts ~/data:rw, /srv/shared · the target's", "usb devices 1050:0407 · the target's",
+	for _, want := range []string{"mounts ~/data:rw, /srv/shared · left out: set them up there again", "usb devices 1050:0407 · left out: set them up there again",
 		"ssh agent forwarded · the target's", "clipboard quiet · the target's"} {
 		if !strings.Contains(words, want) {
 			t.Errorf("the question lacks %q:\n%s", want, shown.String())
 		}
+	}
+	if l := src.leftOut(); l != "mounts and usb devices" {
+		t.Errorf("leftOut %q", l)
+	}
+	if strings.Contains(src.m.Settings, "mounts") || strings.Contains(src.m.Settings, "devices") || !strings.Contains(src.m.Settings, "ssh_agent = true") {
+		t.Errorf("sent settings:\n%s", src.m.Settings)
+	}
+	if _, _, err := forkRun(t, src, te, nil); err != nil {
+		t.Fatal(err)
+	}
+	tp := project.At(filepath.Join(te.home, "src/app"))
+	tconf, _ := tp.SettingsFile()
+	b, err := os.ReadFile(tconf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "mounts") || strings.Contains(string(b), "devices") || !strings.Contains(string(b), "clipboard = \"quiet\"") {
+		t.Errorf("settings there:\n%s", b)
+	}
+	// The target drops them too, should a source send them.
+	m := *src.m
+	m.Settings = "name = \"app\"\nbackend = \"container\"\nmounts = [\"/srv/shared\"]\ndevices = [\"1050:0407\"]\n"
+	pl, err := forkPlace(&m, te.home, func() ([]engine.Machine, error) { return nil, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(pl.Settings, "mounts") || strings.Contains(pl.Settings, "devices") {
+		t.Errorf("settings the target writes:\n%s", pl.Settings)
+	}
+	se.use(t)
+	if b, _ := os.ReadFile(conf); !strings.Contains(string(b), "/srv/shared") || !strings.Contains(string(b), "1050:0407") {
+		t.Errorf("the source's settings changed:\n%s", b)
 	}
 }
 
