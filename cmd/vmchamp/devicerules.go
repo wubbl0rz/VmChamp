@@ -131,6 +131,9 @@ func giveDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask
 	if len(added) > 0 {
 		fmt.Println("made " + titles(added) + " yours" + ui.Aside("a running machine gets "+plural2(len(added), "it", "them")+" in a moment"))
 	}
+	if len(removed) > 0 {
+		fmt.Println("took back " + titles(removed))
+	}
 	return nil
 }
 

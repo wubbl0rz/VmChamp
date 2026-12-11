@@ -130,6 +130,10 @@ func mountsCmd(ctx context.Context, args []string) error {
 		listSSHFS(os.Stdout, sshfsOf(p))
 		return nil
 	}
+	if s == nil && sub == "rm" {
+		fmt.Fprintf(os.Stdout, "%s  nothing removed%s\n", ui.Bold(p.Name), ui.Aside("no mounts yet"))
+		return nil
+	}
 	if s == nil {
 		return fmt.Errorf("%s has no settings yet: %s first", p.Name, ui.Cyan(setupCommand(p)))
 	}
@@ -256,7 +260,7 @@ func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.
 		i := mounts.Index(*have, e.Path)
 		if !add {
 			if i < 0 {
-				fmt.Fprintf(w, "%s has no mount %s\n", name, e.Path)
+				fmt.Fprintf(w, "%s  nothing removed%s\n", ui.Bold(name), ui.Aside("no mount "+e.Path))
 				continue
 			}
 			*have = slices.Delete(*have, i, i+1)

@@ -102,8 +102,9 @@ func TestGiveDevices(t *testing.T) {
 	s.Devices = ""
 	save(s)
 	answer("y")
-	if err := giveDevices(context.Background(), s, h, true); err != nil || len(wrote) != 2 || file != "" {
-		t.Fatalf("take back: wrote %v, file %q (%v)", wrote, file, err)
+	out := stdoutOf(t, func() error { return giveDevices(context.Background(), s, h, true) })
+	if len(wrote) != 2 || file != "" || !strings.Contains(out, "took back ") {
+		t.Fatalf("take back: wrote %v, file %q, %q", wrote, file, out)
 	}
 }
 
