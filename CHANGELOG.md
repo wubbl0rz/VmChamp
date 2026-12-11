@@ -297,6 +297,12 @@ section after the version it tags).
 
 ### Fixed
 
+- **`vmchamp rm` of a container machine no longer waits for another
+  start's base build** on the same engine (minutes on a cold cache): it
+  removes the project's custom layer images without the engine's lock.
+  It takes the machine's own lock instead, so it waits only for a start
+  or stop of that same machine.
+
 - **`vmchamp mounts open` errors say only why**: sshfs's warning about
   transform_symlinks, printed at every mount, no longer comes first.
 

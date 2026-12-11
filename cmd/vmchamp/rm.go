@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/check"
@@ -308,6 +309,14 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 		fmt.Println("nothing removed")
 		return nil
 	}
+	// p's machine lock (after the question, which may wait long), not the
+	// engine's: a start building on the engine does not hold rm up.
+	unlock, err := lockMachine(ctx, task, p)
+	if err != nil {
+		return err
+	}
+	unlock = sync.OnceFunc(unlock)
+	defer unlock()
 	var pulled string
 	var notes []string
 	if cloned(p) {
@@ -341,6 +350,11 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 			return err
 		}
 	}
+	if m != nil && engine.CapsOf(m.Backend).Artifact != engine.ArtifactDisk {
+		removeCustomImages(ctx, task, p)
+	}
+	// The machine is gone; its lock file goes with the cache files.
+	unlock()
 	removeCacheFiles(task, p)
 	if ownsSSHConfig(p, m, taken != nil) {
 		if err := removeSSHConfig(home, p.Name); err != nil {
@@ -355,9 +369,6 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 		return err
 	} else if gone {
 		removed = append(removed, "settings")
-	}
-	if m != nil && engine.CapsOf(m.Backend).Artifact != engine.ArtifactDisk {
-		removeCustomImages(ctx, task, p)
 	}
 	var pruned []string
 	// A vm's custom layer goes here: its owner (CustomFile) is gone.
