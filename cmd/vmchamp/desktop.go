@@ -347,6 +347,8 @@ func runDesktopView(ctx context.Context, args []string) error {
 	if ctx.Err() == nil && err != nil {
 		return fmt.Errorf("vncviewer: %w", err)
 	}
+	// All went well: its log (spawnDesktopView's) is not needed.
+	os.Remove(strings.TrimSuffix(hostSock, ".sock") + ".log")
 	return nil
 }
 
