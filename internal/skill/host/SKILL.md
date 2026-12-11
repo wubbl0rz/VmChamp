@@ -215,8 +215,8 @@ exact command, and let the user run them.
   explicit OK, and never work around a block (other resolvers, raw IPs,
   proxies).
 - Asks from the machine: an agent in the machine may ask for a narrow
-  rule (`vmchamp-info filter ask`, names and name groups only). The user
-  gets a notice ("NAME asks for a network rule: RULE · vmchamp filter");
+  rule (`vmchamp-info filter ask`, names and name groups only). No
+  notice is sent (the agent tells the user itself);
   `vmchamp status` and `vmchamp ls` show an open ask. Only the user
   decides, in the filter view: the ask is on top of what was blocked,
   with the agent's why marked as the agent's; Enter allows it until the

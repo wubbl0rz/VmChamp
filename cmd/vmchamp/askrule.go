@@ -17,20 +17,16 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/asks"
 	"github.com/wubbl0rz/VmChamp/internal/bridge"
 	"github.com/wubbl0rz/VmChamp/internal/check"
-	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// askNotice tells the user of a new ask: the way it went (bridge's
-// Notice...). Nil: nobody to tell.
-type askNotice func(title, body string) (way, why string)
-
 // netAskView answers a net ask: the ask as recorded, or refused and
-// why. notice tells the user of a new one (setting notify decides).
-func netAskView(_ context.Context, p *project.Project, req bridge.Request, notice askNotice, now time.Time) (*guest.NetAsk, error) {
+// why. No notice goes to the user (too many notices, user 2026-12-11):
+// the agent tells them in its reply; status and ls show the open ask.
+func netAskView(_ context.Context, p *project.Project, req bridge.Request, now time.Time) (*guest.NetAsk, error) {
 	refuse := func(rule, why string) (*guest.NetAsk, error) {
 		return &guest.NetAsk{Rule: rule, State: guest.AskRefused, Reason: why}, nil
 	}
@@ -85,28 +81,7 @@ func netAskView(_ context.Context, p *project.Project, req bridge.Request, notic
 	}
 	v := netAsk(a)
 	v.New = isNew
-	if isNew {
-		v.Notice = tellAsk(p, r, notice)
-	}
 	return v, nil
-}
-
-// tellAsk tells the user of the new ask of rule r, the way bridge's
-// notify goes (setting notify decides); the way it went.
-func tellAsk(p *project.Project, r egress.Rule, notice askNotice) string {
-	if on, err := projectNotify(p); err != nil || !on {
-		return bridge.NoticeOff
-	}
-	if notice == nil {
-		return bridge.NoticeNone
-	}
-	way, _ := notice(bridge.NoticeTitle(p.Name, ""), askNoticeText(p.Name, r.Text))
-	return way
-}
-
-// askNoticeText is the notice of an ask of rule by machine name.
-func askNoticeText(name, rule string) string {
-	return bridge.NoticeText(name + " asks for a network rule: " + rule + " · vmchamp filter")
 }
 
 // netAsk is a as the machine sees it.

@@ -11,9 +11,9 @@ section after the version it tags).
 - **An agent in the machine can ask you for a network rule.** In mode
   filtered, `vmchamp-info filter ask "allow name/https @pypi:@https" --why
   "pip install" [--wait]` sends an ask to the host (`--status` shows what
-  became of it, `--json` for agents). You get a notice ("app asks for a
-  network rule: … · vmchamp filter"), `vmchamp status` and `ls` show it,
-  and you decide in the filter view, where the ask is on top of what was
+  became of it, `--json` for agents). No notice is sent for now: the
+  agent tells you in its reply, `vmchamp status` and `ls` show it, and
+  you decide in the filter view, where the ask is on top of what was
   blocked with the agent's reason marked as its words: allow until the
   machine stops (noted `asked by app · until stop`, taken out again at the
   stop), allow always (`asked by app`), or deny (`d`). 🔐 Only narrow
@@ -73,7 +73,8 @@ section after the version it tags).
   never remove a rule; when one becomes unused they say so in a hint
   line, `vmchamp self status` counts unused ones (`usb access`) and
   `vmchamp self repair` removes them after its own question.
-  `vmchamp status` says per device whether the machine has it.
+  `vmchamp status` says per device whether the machine has it (no
+  desktop notice: a device the machine cannot take yet shows there).
 - **Built-in feature `nix`**: Nix and devbox for the machine's user, on
   vm and container, without a root daemon. The store lives in the
   machine's home (`~/.nix`, mounted on `/nix`), so what you install with

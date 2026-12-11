@@ -2,8 +2,9 @@ package guest
 
 // vmchamp-info filter ask: an agent in the machine asks the user for a
 // network rule (askrule). The host checks it (only narrow rules: names
-// and groups of names), records it and tells the user; the user decides
-// in vmchamp filter on the host. Nothing here changes a rule.
+// and groups of names) and records it; no notice goes out: the agent
+// tells the user, who decides in vmchamp filter on the host. Nothing
+// here changes a rule.
 
 import (
 	"encoding/json"
@@ -35,10 +36,8 @@ type NetAsk struct {
 	UntilStop bool      `json:"until_stop,omitempty"` // allowed until the machine stops
 	// Reason says why the host refused it, or why it is allowed already.
 	Reason string `json:"reason,omitempty"`
-	// New: this request made the ask; Notice is the way the user was
-	// told (bridge.NoticeDBus, ...; "" when not).
-	New    bool   `json:"new,omitempty"`
-	Notice string `json:"notice,omitempty"`
+	// New: this request made the ask.
+	New bool `json:"new,omitempty"`
 	// Retry: a denied rule may be asked again from then.
 	Retry time.Time `json:"retry,omitzero"`
 }
@@ -58,7 +57,8 @@ const FilterAskUsage = `usage: vmchamp-info filter ask <rule> --why <text> [--wa
        vmchamp-info filter ask --status [--json]
 Ask the user for a network rule (network mode filtered). The user decides
 on the host in vmchamp filter: allow until the machine stops, allow
-always, or deny. Only narrow rules: names and groups of names, as
+always, or deny. No notice goes to the user: tell them yourself to open
+vmchamp filter on the host. Only narrow rules: names and groups of names, as
 vmchamp-info filter test offers them; never *, a network or a group such
 as @internet. One ask at a time; a denied rule not again for an hour.
   --why <text>   why the machine needs it; the user sees it, marked as
@@ -239,23 +239,12 @@ func writeNetAsk(w io.Writer, a *NetAsk) {
 		} else {
 			fmt.Fprintf(&b, "already asked, still open: %s\n", a.Rule)
 		}
-		fmt.Fprintf(&b, "  the user decides on the host (vmchamp filter)%s\n", noticeWords(a.Notice))
+		b.WriteString("  no notice went to the user: tell them yourself, in your reply, to open vmchamp filter on the host and allow or deny it\n")
 		b.WriteString("  what became of it: vmchamp-info filter ask --status\n")
 	default:
 		writeAskOutcome(&b, a)
 	}
 	io.WriteString(w, b.String())
-}
-
-// noticeWords says how the user was told of a new ask.
-func noticeWords(way string) string {
-	switch {
-	case way == bridge.NoticeDBus || strings.HasPrefix(way, bridge.NoticePty):
-		return "; a notice went to them"
-	case way == bridge.NoticeOff:
-		return "; notices are off for this machine (setting notify), so they see it only there"
-	}
-	return ""
 }
 
 // writeAskOutcome writes a decided ask.

@@ -19,9 +19,10 @@ func runAsk(args ...string) (string, string, int) {
 // An ask goes to the host with the rule and why; the answer says what
 // happens next; misuse asks nothing.
 func TestFilterAsk(t *testing.T) {
-	asked := fakeNet(t, map[string]any{bridge.NetAsk: &NetAsk{Rule: "allow name/https pypi.org:@https", State: AskOpen, New: true, Notice: bridge.NoticeDBus}}, nil)
+	asked := fakeNet(t, map[string]any{bridge.NetAsk: &NetAsk{Rule: "allow name/https pypi.org:@https", State: AskOpen, New: true}}, nil)
 	out, _, code := runAsk("ask", "allow name/https pypi.org:@https", "--why", "pip install requests")
-	if code != 0 || !strings.Contains(out, "asked the user for: allow name/https pypi.org:@https") || !strings.Contains(out, "a notice went to them") {
+	if code != 0 || !strings.Contains(out, "asked the user for: allow name/https pypi.org:@https") ||
+		!strings.Contains(out, "no notice went to the user: tell them yourself") || !strings.Contains(out, "vmchamp filter on the host") {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 	if len(*asked) != 1 || (*asked)[0] != "ask allow name/https pypi.org:@https pip install requests" {
