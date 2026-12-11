@@ -179,7 +179,7 @@ func TestStartTakesNothingOver(t *testing.T) {
 	}
 	// No terminal, --yes: setup's error, nothing taken over.
 	out, err := plainOut(t, func() error { return start(e.ctx, []string{"--detach", "--yes", "-m", dir}) })
-	if err == nil || !strings.Contains(err.Error(), "setup needs a terminal, or settings") || spoke(out, err) {
+	if err == nil || !strings.Contains(err.Error(), "setup's form needs a terminal, or give settings") || spoke(out, err) {
 		t.Errorf("no terminal: %v\n%s", err, out)
 	}
 	if hasSettings(project.At(dir)) || !hasSettings(old) {
@@ -189,7 +189,7 @@ func TestStartTakesNothingOver(t *testing.T) {
 	// taken over, no word of the orphan.
 	fakeTerminal(t, true)
 	out, err = plainOut(t, func() error { return start(e.ctx, []string{"--detach", "-m", dir}) })
-	if err == nil || !strings.Contains(err.Error(), "setup needs a terminal, or settings") || spoke(out, err) {
+	if err == nil || !strings.Contains(err.Error(), "setup's form needs a terminal, or give settings") || spoke(out, err) {
 		t.Errorf("terminal: %v\n%s", err, out)
 	}
 	if hasSettings(project.At(dir)) || !hasSettings(old) {

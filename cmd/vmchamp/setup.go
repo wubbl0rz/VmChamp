@@ -510,7 +510,7 @@ func setupNeedsTerminal(p *project.Project) string {
 	if otherProject(p) != "" {
 		cmd += machineOpt(p.Dir)
 	}
-	return "setup needs a terminal, or settings: " + cmd + " KEY=VALUE…"
+	return "setup's form needs a terminal, or give settings: " + cmd + " KEY=VALUE…"
 }
 
 // noSettingsError is start's (and scratch's) error without a terminal

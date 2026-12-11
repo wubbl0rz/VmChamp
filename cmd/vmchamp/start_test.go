@@ -586,7 +586,7 @@ func TestEnsureSettingsNoForm(t *testing.T) {
 	}
 	fakeTerminal(t, true)
 	p := &project.Project{Name: "app", Dir: t.TempDir(), User: "dev"}
-	if _, err := ensureSettings(context.Background(), p); err == nil || !strings.Contains(err.Error(), "setup needs a terminal, or settings") {
+	if _, err := ensureSettings(context.Background(), p); err == nil || !strings.Contains(err.Error(), "setup's form needs a terminal, or give settings") {
 		t.Errorf("no form: %v", err)
 	}
 	path, _ := p.SettingsFile()
@@ -609,7 +609,7 @@ func TestEnsureSettingsNoTerminal(t *testing.T) {
 
 	p := &project.Project{Name: "app", Dir: t.TempDir(), User: "dev"}
 	_, err = ensureSettings(context.Background(), p)
-	if err == nil || !strings.Contains(err.Error(), "app has no settings yet: setup needs a terminal, or settings: vmchamp setup -m "+p.Dir+" KEY=VALUE…") {
+	if err == nil || !strings.Contains(err.Error(), "app has no settings yet: setup's form needs a terminal, or give settings: vmchamp setup -m "+p.Dir+" KEY=VALUE…") {
 		t.Errorf("project: %v", err)
 	}
 	path, _ := p.SettingsFile()
