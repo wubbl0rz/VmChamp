@@ -624,7 +624,7 @@ func ensureBridge(t *ui.Task, p *project.Project, booted bool) {
 	// A phase of its own: its wait is not the previous check's.
 	t.Phase("starting the bridge")
 	if _, err := startBridge(p, booted); err != nil {
-		t.Warn("bridge not started: %v", err)
+		t.Warn("vmchamp-open, -forward and -notify do not work in this session: their bridge did not start (%v)", err)
 	}
 }
 

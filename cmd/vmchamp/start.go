@@ -78,12 +78,13 @@ func startFlags(name string) *flag.FlagSet {
 var sessionExec = execSSH
 
 // needSession refuses to run without --detach when there is no terminal:
-// start never skips the session on its own.
-func needSession(cmd string) error {
+// start never skips the session on its own. opt names the machine for the
+// fix (hereOpt, machineOpt).
+func needSession(cmd, opt string) error {
 	if detach || canAsk() {
 		return nil
 	}
-	return fmt.Errorf("%s opens an ssh session, and there is no terminal for it: pass --detach to start the machine without one", cmd)
+	return fmt.Errorf("no terminal for the ssh session: %s", ui.Cyan("vmchamp "+cmd+opt+" --detach"))
 }
 
 func start(ctx context.Context, args []string) error {
@@ -98,7 +99,7 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 		return err
 	}
 	checkAnswer("start")
-	if err := needSession("start"); err != nil {
+	if err := needSession("start", hereOpt(p)); err != nil {
 		return err
 	}
 	return startProject(ctx, p, home, replace)
@@ -119,7 +120,7 @@ func scratch(ctx context.Context, args []string) error {
 		commandError(fl.Name(), "%q is no machine name: lowercase letters, digits, - and _, at most 32", name)
 	}
 	checkAnswer("scratch")
-	if err := needSession("scratch"); err != nil {
+	if err := needSession("scratch", machineOpt(name)); err != nil {
 		return err
 	}
 	home, err := os.UserHomeDir()
@@ -664,7 +665,7 @@ func (st *starter) connect() error {
 	if p.Dir != "" && m.Labels[engine.SettingLabel("clone")] == "true" {
 		// As the machine was made, not as the settings say now.
 		if err := cloneRepo(ctx, task, p, conf); err != nil {
-			return fmt.Errorf("cloned /work: %w", err)
+			return fmt.Errorf("setting up the cloned /work: %w", err)
 		}
 	}
 	// With the network and /work: as the user would have them.

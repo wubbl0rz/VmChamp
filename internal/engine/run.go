@@ -22,7 +22,7 @@ func WaitSSH(ctx context.Context, m *Machine, timeout time.Duration) error {
 			return ctx.Err()
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the sshd of %s does not answer after %s: %v", m.Name, timeout, err)
+			return fmt.Errorf("%s did not answer ssh within %s (%v)", m.Name, timeout, err)
 		}
 		select {
 		case <-ctx.Done():

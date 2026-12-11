@@ -70,13 +70,13 @@ func TestRelinkPick(t *testing.T) {
 		"  1  app    container  just now    ~/src/old/app\n",
 		"  2  other  container  -           ~/src/gone/other\n",
 		"a number from 1 to 2, a name of the list, or none",
-		"moved app to " + cwd + " · settings, rules, home, build log",
+		"moved app to " + tildePath(cwd) + " · settings, rules, home, build log",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
 	}
-	if len(asked) != 2 || !strings.Contains(asked[0], "Take which one over here, in "+cwd+"?") {
+	if len(asked) != 2 || !strings.Contains(asked[0], "Take which one over in "+tildePath(cwd)+"?") {
 		t.Errorf("asked %q", asked)
 	}
 	if to.Dir != cwd || to.Name != "app" || !slices.Equal(keyedThere(to), allKeyed) || keyedThere(p) != nil {
@@ -90,7 +90,7 @@ func TestRelinkPick(t *testing.T) {
 		t.Errorf("start would name it %s", q.Name)
 	}
 	// Now a project: --relink again refuses; the other orphan stays one.
-	if _, err := relinkChoose(&f.out, true, nil, cwd, "other"); err == nil || !strings.Contains(err.Error(), cwd+" is a project already (app)") {
+	if _, err := relinkChoose(&f.out, true, nil, cwd, "other"); err == nil || !strings.Contains(err.Error(), tildePath(cwd)+" is the project app already") {
 		t.Errorf("again: %v", err)
 	}
 	if gone := goneProjects(""); len(gone) != 1 || gone[0].name != "other" {
@@ -138,15 +138,15 @@ func TestRelinkRefusals(t *testing.T) {
 	_, cwd := relinkSetup(t)
 	src := filepath.Dir(cwd)
 	_, err := relinkChoose(&bytes.Buffer{}, false, nil, cwd, "")
-	if err == nil || ui.Plain(err.Error()) != "move --relink would ask: 2 projects lost their directory: which one to take over in "+cwd+
-		"? · no terminal to answer: pass its NAME (vmchamp move --relink -m NAME), one of app (was at ~/src/old/app), other (was at ~/src/gone/other)" {
+	if err == nil || ui.Plain(err.Error()) != "move --relink would ask: 2 projects lost their directory: which one to take over in "+tildePath(cwd)+
+		"? · no terminal to answer: pass -m NAME, one of app (was at ~/src/old/app), other (was at ~/src/gone/other)" {
 		t.Errorf("no terminal: %v", err)
 	}
 	there := filepath.Join(src, "there")
 	os.MkdirAll(there, 0o755)
 	saveAs(t, &project.Project{Dir: there, Name: "there"})
 	if _, err := relinkChoose(&bytes.Buffer{}, false, nil, cwd, "there"); err == nil ||
-		!strings.Contains(ui.Plain(err.Error()), "there is at "+there+", which is there: --relink takes over only a project whose directory is gone; vmchamp move -m there NEWDIR moves it") {
+		!strings.Contains(ui.Plain(err.Error()), "there's directory "+tildePath(there)+" is still there, and --relink takes over only a project whose directory is gone: vmchamp move -m there NEWDIR") {
 		t.Errorf("not an orphan: %v", err)
 	}
 	if _, err := relinkChoose(&bytes.Buffer{}, false, nil, cwd, "nope"); err == nil ||
@@ -154,7 +154,7 @@ func TestRelinkRefusals(t *testing.T) {
 		t.Errorf("unknown: %v", err)
 	}
 	saveAs(t, &project.Project{Dir: cwd, Name: "mine"})
-	if _, err := relinkChoose(&bytes.Buffer{}, true, nil, cwd, "app"); err == nil || !strings.Contains(err.Error(), cwd+" is a project already (mine)") {
+	if _, err := relinkChoose(&bytes.Buffer{}, true, nil, cwd, "app"); err == nil || !strings.Contains(err.Error(), tildePath(cwd)+" is the project mine already") {
 		t.Errorf("cwd a project: %v", err)
 	}
 	_, src = moveSetup(t)

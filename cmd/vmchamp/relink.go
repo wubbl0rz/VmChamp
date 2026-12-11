@@ -48,7 +48,7 @@ func relinkCmd(ctx context.Context, name string, yes bool) error {
 func relinkChoose(out io.Writer, interactive bool, ask func(q string) (string, error), cwd, name string) (*project.Project, error) {
 	if here := project.At(cwd); hasSettings(here) {
 		here, _ = withSavedName(here)
-		return nil, fmt.Errorf("%s is a project already (%s): --relink takes a project over into a directory that has none", cwd, here.Name)
+		return nil, fmt.Errorf("%s is the project %s already: --relink needs a directory without one", tildePath(cwd), here.Name)
 	}
 	orphans := goneProjects(cwd)
 	slices.SortFunc(orphans, func(a, b goneProject) int { return strings.Compare(a.name, b.name) })
@@ -57,8 +57,8 @@ func relinkChoose(out io.Writer, interactive bool, ask func(q string) (string, e
 			return orphanProject(orphans[i]), nil
 		}
 		if p := savedProject(name); p != nil {
-			return nil, fmt.Errorf("%s is at %s, which is there: --relink takes over only a project whose directory is gone; %s moves it",
-				name, p.Dir, ui.Cyan("vmchamp move"+machineOpt(name)+" NEWDIR"))
+			return nil, fmt.Errorf("%s's directory %s is still there, and --relink takes over only a project whose directory is gone: %s",
+				name, tildePath(p.Dir), ui.Cyan("vmchamp move"+machineOpt(name)+" NEWDIR"))
 		}
 		if len(orphans) == 0 {
 			return nil, fmt.Errorf("%s is no project whose directory is gone; no project lost its directory", name)
@@ -68,14 +68,14 @@ func relinkChoose(out io.Writer, interactive bool, ask func(q string) (string, e
 	if len(orphans) == 0 {
 		return nil, fmt.Errorf("no project lost its directory: nothing to take over")
 	}
-	q := fmt.Sprintf("%s: which one to take over in %s?", lostTheirDir(len(orphans)), cwd)
+	q := fmt.Sprintf("%s: which one to take over in %s?", lostTheirDir(len(orphans)), tildePath(cwd))
 	if !interactive {
-		return nil, wouldAsk("move --relink", q, "its NAME (vmchamp move --relink -m NAME), one of "+orphanNames(orphans))
+		return nil, wouldAsk("move --relink", q, "-m NAME, one of "+orphanNames(orphans))
 	}
 	fmt.Fprintln(out, lostTheirDir(len(orphans))+":")
 	writeOrphans(out, orphans, time.Now())
 	for {
-		a, err := ask(fmt.Sprintf("Take which one over here, in %s? Number or name", cwd))
+		a, err := ask(fmt.Sprintf("Take which one over in %s? Number or name", tildePath(cwd)))
 		if err != nil {
 			return nil, err
 		}

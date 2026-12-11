@@ -536,7 +536,7 @@ func TestEnsureBridgeFails(t *testing.T) {
 	if phases.String() != "app: starting the bridge\n" {
 		t.Errorf("phases %q", phases.String())
 	}
-	if got := ui.Plain(log.String()); !strings.Contains(got, "bridge not started: no process today") {
+	if got := ui.Plain(log.String()); !strings.Contains(got, "their bridge did not start (no process today)") {
 		t.Errorf("warning %q", got)
 	}
 }

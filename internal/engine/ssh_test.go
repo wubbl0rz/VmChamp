@@ -107,7 +107,7 @@ func TestWaitSSH(t *testing.T) {
 	if err := WaitSSH(context.Background(), portMachine(l.Addr().(*net.TCPAddr).Port), 10*time.Second); err != nil {
 		t.Errorf("WaitSSH: %v", err)
 	}
-	if err := WaitSSH(context.Background(), portMachine(listen(t, "")), 100*time.Millisecond); err == nil || !strings.Contains(err.Error(), "does not answer") {
+	if err := WaitSSH(context.Background(), portMachine(listen(t, "")), 100*time.Millisecond); err == nil || !strings.Contains(err.Error(), "did not answer ssh within") {
 		t.Errorf("silent: %v", err)
 	}
 }

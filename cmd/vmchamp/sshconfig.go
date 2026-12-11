@@ -175,6 +175,6 @@ func sshArgs(conf, alias, command, theme string, env []string) ([]string, []stri
 // <name>.vmchamp` works outside vmchamp; it only speaks up if it cannot.
 func ensureInclude(t *ui.Task, p *project.Project, home string) {
 	if _, err := runcfg.EnsureInclude(home); err != nil {
-		t.Warn("%v: for ssh %s outside vmchamp, add as first line of ~/.ssh/config: %s", err, runcfg.Alias(p.Name), ui.Cyan(runcfg.IncludeLine))
+		t.Warn("ssh %s works only through vmchamp: ~/.ssh/config has no vmchamp line (%v); add %s as its first line", runcfg.Alias(p.Name), err, ui.Cyan(runcfg.IncludeLine))
 	}
 }

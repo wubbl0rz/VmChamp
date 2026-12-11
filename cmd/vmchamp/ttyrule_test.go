@@ -48,14 +48,14 @@ func TestStartDetach(t *testing.T) {
 
 	for _, args := range [][]string{{"-m", dir}, {"-y", "-m", dir}} {
 		out, err := plainOut(t, func() error { return start(e.ctx, args) })
-		if err == nil || !strings.Contains(err.Error(), "start opens an ssh session, and there is no terminal for it: pass --detach") {
+		if err == nil || !strings.Contains(err.Error(), "no terminal for the ssh session: vmchamp start -m "+dir+" --detach") {
 			t.Errorf("start %q, no terminal: %v\n%s", args, err, out)
 		}
 		if m, _ := e.vm.VM(e.ctx, io.Discard, e.p.VM()); m == nil || m.Running() {
 			t.Errorf("start %q, no terminal: the machine started: %+v", args, m)
 		}
 	}
-	if err := scratch(e.ctx, []string{"-m", "toy"}); err == nil || !strings.Contains(err.Error(), "scratch opens an ssh session, and there is no terminal for it: pass --detach") {
+	if err := scratch(e.ctx, []string{"-m", "toy"}); err == nil || !strings.Contains(err.Error(), "no terminal for the ssh session: vmchamp scratch -m toy --detach") {
 		t.Errorf("scratch, no terminal: %v", err)
 	}
 	if len(*sessions) > 0 {
