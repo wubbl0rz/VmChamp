@@ -187,10 +187,36 @@ func sshArgs(conf, alias, command, theme string, env []string) ([]string, []stri
 }
 
 // ensureInclude adds vmchamp's Include to ~/.ssh/config so `ssh
-// <name>.vmchamp` works outside vmchamp; it only speaks up if it cannot.
+// <name>.vmchamp` works outside vmchamp; it only speaks up if it cannot,
+// or if that alias reaches another setup's machine of the same name
+// (sameNameWarning).
 func ensureInclude(t *ui.Task, p *project.Project, home string) {
-	line := sshSetup(home).Include
-	if _, err := runcfg.EnsureInclude(home, line); err != nil {
-		t.Warn("ssh %s works only through vmchamp: ~/.ssh/config has no vmchamp line (%v); add %s as its first line", runcfg.Alias(p.Name), err, ui.Cyan(line))
+	s := sshSetup(home)
+	if _, err := runcfg.EnsureInclude(home, s.Include); err != nil {
+		t.Warn("ssh %s works only through vmchamp: ~/.ssh/config has no vmchamp line (%v); add %s as its first line", runcfg.Alias(p.Name), err, ui.Cyan(s.Include))
+		return
 	}
+	if w := sameNameWarning(runcfg.ReachedBy(home, s, p.Name), s.Own, p.Name, home); w != "" {
+		t.Warn("%s", w)
+	}
+}
+
+// sameNameWarning is the warning when `ssh NAME.vmchamp` reaches another
+// setup's machine NAME (r): never refused, vmchamp itself reaches its own
+// machine with -F. The default setup's line comes first (EnsureInclude),
+// so only another setup sees it, unless the order was changed: then self
+// repair puts it right.
+func sameNameWarning(r runcfg.Reached, own bool, name, home string) string {
+	if !r.Other {
+		return ""
+	}
+	whose := "the default setup's " + name
+	fix := ""
+	if !r.Default {
+		whose = "another setup's " + name + " (" + tildeHome(r.ConfigDir, home) + ")"
+		if !own {
+			fix = "; vmchamp self repair puts this setup's line first"
+		}
+	}
+	return fmt.Sprintf("ssh %s reaches %s; this one: %s%s", runcfg.Alias(name), whose, ui.Cyan("vmchamp start"), fix)
 }

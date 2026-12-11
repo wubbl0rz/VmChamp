@@ -252,8 +252,9 @@ func HasInclude(config, want string) bool {
 }
 
 // EnsureInclude puts want (a Setup's Include line) at the top of home's
-// ~/.ssh/config (where it applies to every host) unless it is there,
-// creating the file if need be, and reports whether it added it.
+// ~/.ssh/config (where it applies to every host; another setup's below the
+// default setup's, insertInclude) unless it is there, creating the file if
+// need be, and reports whether it added it.
 func EnsureInclude(home, want string) (bool, error) {
 	path := filepath.Join(home, ".ssh", "config")
 	b, err := os.ReadFile(path)
@@ -266,7 +267,7 @@ func EnsureInclude(home, want string) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return false, err
 	}
-	err = writeSSHConfig(path, withInclude(string(b), want))
+	err = writeSSHConfig(path, insertInclude(string(b), want))
 	return err == nil, err
 }
 
