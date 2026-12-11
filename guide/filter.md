@@ -17,8 +17,8 @@ scripts.
 Usage: vmchamp filter [--verbose] [-m NAME|DIR]
        vmchamp filter COMMAND [options] ...
 
-Open the filter view, an easy screen for the rules of mode filtered
-and what they blocked. Without a terminal, print the rules.
+Open the filter view: the rules of mode filtered and what they
+blocked. Without a terminal, print the rules.
 
 Commands:
   add      add a rule

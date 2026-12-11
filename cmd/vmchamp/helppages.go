@@ -53,8 +53,8 @@ var pages = map[string]page{
 			"filter [--verbose] [-m NAME|DIR]",
 			"filter COMMAND [options] ...",
 		},
-		about: `Open the filter view, an easy screen for the rules of mode filtered
-and what they blocked. Without a terminal, print the rules.`,
+		about: `Open the filter view: the rules of mode filtered and what they
+blocked. Without a terminal, print the rules.`,
 		cmds:  filterSubOrder,
 		descs: subDescs(filterSubOrder, filterSubDescs),
 		opts: [][2]string{
@@ -203,7 +203,7 @@ no project and no /work, and stays until vmchamp rm.`,
 	"pull": {
 		usage: []string{"pull [-m NAME|DIR]"},
 		about: `Fetch a cloned machine's branches into the project's repo as
-NAME-ID/BRANCH, uncommitted work as NAME-ID/wip. Merge nothing.`,
+NAME-ID/BRANCH, uncommitted work as NAME-ID/wip. Nothing is merged.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
@@ -305,7 +305,7 @@ of DISTRO. Machines stay; their next start asks to update.`,
 	"self repair": {
 		usage: []string{"self repair [--yes]"},
 		about: `Set up vmchamp's own parts again: vm tools, ssh Include, builder vm.
-Ask, then remove what killed builds left. Machines stay untouched.`,
+After asking, remove what aborted builds left. Machines stay as they are.`,
 		examples: []string{
 			"vmchamp self repair",
 		},
