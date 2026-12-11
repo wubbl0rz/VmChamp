@@ -127,7 +127,7 @@ func findBase(ctx context.Context, t *ui.Task, lock func() error, cli func() (*e
 			b.Disk, b.Via = old.Disk, old.Via
 			b.From, b.Local = old.From, old.Local
 		} else {
-			// Built by an older vmchamp, or its record is gone.
+			// Its record is gone (or names another build).
 			if err := engine.SetBase(c.engine, ref, b, false); err != nil {
 				t.Warn("recording the image: %v", err)
 			}

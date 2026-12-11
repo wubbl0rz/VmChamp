@@ -64,7 +64,7 @@ func HostKey(m *Machine) (ssh.PublicKey, error) {
 
 func parseHostKey(name, line string) (ssh.PublicKey, error) {
 	if line == "" {
-		return nil, fmt.Errorf("%s has no pinned ssh host key (made by an older vmchamp): make it anew (vmchamp rm, then vmchamp start)", name)
+		return nil, fmt.Errorf("%s has no pinned ssh host key: make it anew (vmchamp rm, then vmchamp start)", name)
 	}
 	k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
 	if err != nil {
@@ -109,7 +109,7 @@ func setVMHostKey(dir string, s *vmState) error {
 func writeHostKeyDisk(dir, run string) error {
 	b, err := os.ReadFile(filepath.Join(dir, vmHostKeyFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s has no ssh host key (made by an older vmchamp): make it anew (vmchamp rm, then vmchamp start)", filepath.Base(dir))
+		return fmt.Errorf("%s has no ssh host key: make it anew (vmchamp rm, then vmchamp start)", filepath.Base(dir))
 	}
 	if err != nil {
 		return err

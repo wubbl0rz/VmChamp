@@ -564,7 +564,7 @@ func (b DockerBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error
 	o.Labels[HostKeyLabel] = pub
 	err = createContainer(ctx, cli, o, k)
 	if err == nil {
-		// Prune boot volumes of older vmchamps whose machines are gone.
+		// Prune boot volumes of other vmchamp builds whose machines are gone.
 		pruneBootVolumesLocked(ctx, cli, k.boot)
 	}
 	unlock()

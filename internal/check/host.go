@@ -309,20 +309,7 @@ func kernelRelease() string {
 // oldest LTS host it is meant for.
 const MinKernel = "5.15"
 
-// kernelNeeds are the kernel features vmchamp uses, the release that
-// brought each, and what fails without it.
-var kernelNeeds = []struct {
-	major, minor int
-	fails        string
-}{
-	{5, 3, "pidfd (5.3): vm machines' QEMU, virtiofsd and helpers are not tracked"},
-	{5, 6, "openat2 (5.6): shared dirs cannot be opened without following symlinks, start refuses"},
-	{5, 12, "mount_setattr (5.12): limits of container machines on rootless Podman"},
-	{5, 13, "Landlock (5.13): vhost-device-vsock runs without a file limit, virtiofsd_sandbox=confine is refused"},
-}
-
-// kernelItem is the kernel release r: a Fail below MinKernel, with what
-// fails there.
+// kernelItem is the kernel release r: a Fail below MinKernel.
 func kernelItem(r string) Item {
 	if r == "" {
 		return Item{Status: Info, Label: "kernel"}
@@ -332,19 +319,8 @@ func kernelItem(r string) Item {
 	if n, _ := fmt.Sscanf(r, "%d.%d", &major, &minor); n != 2 || major > 5 || major == 5 && minor >= 15 {
 		return it
 	}
-	var fails []string
-	for _, k := range kernelNeeds {
-		if major < k.major || major == k.major && minor < k.minor {
-			fails = append(fails, k.fails)
-		}
-	}
 	it.Status = Fail
 	it.Detail = "kernel " + r + ": vmchamp needs Linux " + MinKernel + " or newer"
-	if len(fails) > 0 {
-		it.Detail += "; here it lacks " + strings.Join(fails, "; ")
-	} else {
-		it.Detail += "; it is not tested below it"
-	}
 	it.Hint = "update the kernel"
 	return it
 }

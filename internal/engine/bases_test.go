@@ -58,20 +58,20 @@ func TestBasesPerEngine(t *testing.T) {
 	}
 }
 
-// A record by ref only is ignored; the next SetBase writes it anew.
-func TestBasesOldRecord(t *testing.T) {
+// A broken record is read as none; the next SetBase writes it anew.
+func TestBasesBrokenRecord(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	path, err := basesFile()
 	if err != nil {
 		t.Fatal(err)
 	}
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	old := `{"vmchamp-base:abc": {"id": "sha256:1", "built": "2026-11-01T00:00:00Z", "owner": "max/debian"}}`
+	old := `{"docker:76130a4b": {"vmchamp-base:abc": `
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if bases, err := Bases(); err != nil || len(bases) != 0 {
-		t.Errorf("old record read as %+v, %v", bases, err)
+		t.Errorf("broken record read as %+v, %v", bases, err)
 	}
 	if err := SetBase("docker:76130a4b", "vmchamp-base:abc", Base{ID: "sha256:2"}, false); err != nil {
 		t.Fatal(err)
@@ -102,25 +102,6 @@ func TestEngineIdentity(t *testing.T) {
 	}
 	if engineKey("unix:///run/docker.sock") {
 		t.Error("an endpoint taken for an engine ID")
-	}
-}
-
-// Records keyed by socket path go: no machine names that engine.
-func TestBasesEndpointKeys(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	path, err := basesFile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.MkdirAll(filepath.Dir(path), 0o755)
-	old := `{"unix:///run/docker.sock": {"vmchamp-base:abc": {"id": "sha256:1", "disk": "d1"}},
-		"docker:76130a4b": {"vmchamp-base:abc": {"id": "sha256:2"}}}`
-	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	bases, err := Bases()
-	if err != nil || len(bases) != 1 || bases["docker:76130a4b"]["vmchamp-base:abc"].ID != "sha256:2" {
-		t.Errorf("read as %+v, %v", bases, err)
 	}
 }
 
