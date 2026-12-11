@@ -59,3 +59,20 @@ func TestResultSizes(t *testing.T) {
 		t.Errorf("a failed measurement shows %q, want no size", got)
 	}
 }
+
+// tildeWord: the home as ~, unquoted, the rest one shell word.
+func TestTildeWord(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for in, want := range map[string]string{
+		home:                     "~",
+		home + "/.local/share/x": "~/.local/share/x",
+		home + "/a b":            "~/'a b'",
+		"/srv/x":                 "/srv/x",
+		"/srv/it's":              `'/srv/it'\''s'`,
+	} {
+		if got := tildeWord(in); got != want {
+			t.Errorf("tildeWord(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

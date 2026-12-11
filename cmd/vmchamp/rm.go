@@ -97,6 +97,19 @@ func tildePath(path string) string {
 	return path
 }
 
+// tildeWord is path as one shell word, with the user's home dir as ~
+// (left unquoted, so the shell expands it): ~/'a b'.
+func tildeWord(path string) string {
+	t := tildePath(path)
+	if t == "~" {
+		return t
+	}
+	if rest, ok := strings.CutPrefix(t, "~/"); ok {
+		return "~/" + shq.Word(rest)
+	}
+	return shq.Word(path)
+}
+
 // result is rm's final line; kept is the home it kept, if any.
 func result(p *project.Project, removed []string, kept string) string {
 	line := "removed " + strings.Join(removed, ", ")
@@ -633,7 +646,7 @@ func removeHome(ctx context.Context, dir string) error {
 	}
 	if eerr := emptyDir(ctx, dir); eerr != nil {
 		return fmt.Errorf("%w; it holds files of other users, made in a container machine, which the engine could not remove either (%v): %s",
-			err, eerr, ui.Cyan("sudo rm -rf "+shq.Quote(dir)))
+			err, eerr, ui.Cyan("sudo rm -rf "+tildeWord(dir)))
 	}
 	return removeTree(dir)
 }

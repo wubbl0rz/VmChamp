@@ -270,7 +270,7 @@ func checkNoLAN(ctx context.Context, t *ui.Task, p *project.Project, b engine.Ba
 
 // startNetwork verifies the network mode of p's machine once ssh answers,
 // before anything in it uses the network, then starts the bridge.
-func startNetwork(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, b engine.Backend, ensureBridge func()) error {
+func startNetwork(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Machine, b engine.Backend, ensureBridge func() error) error {
 	switch m.Labels[engine.SettingLabel("network")] {
 	case engine.NetClosed:
 		if err := checkIsolated(ctx, t, p, b); err != nil {
@@ -285,8 +285,7 @@ func startNetwork(ctx context.Context, t *ui.Task, p *project.Project, m *engine
 			return err
 		}
 	}
-	ensureBridge()
-	return nil
+	return ensureBridge()
 }
 
 // quietProbe keeps checkNoLAN's tries out of netd's blocked record: they

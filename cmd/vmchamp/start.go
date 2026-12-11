@@ -661,7 +661,7 @@ func (st *starter) connect() error {
 	var gitNews bytes.Buffer
 	gitCheck(ctx, &gitNews, p, startGitCould(p, m, st.made))
 	// Before the clone: it may want the network.
-	if err := startNetwork(ctx, task, p, m, engine.BackendOf(m), func() { ensureBridge(task, p, st.booted) }); err != nil {
+	if err := startNetwork(ctx, task, p, m, engine.BackendOf(m), func() error { return ensureBridge(task, p, st.booted) }); err != nil {
 		return err
 	}
 	if p.Dir != "" && m.Labels[engine.SettingLabel("clone")] == "true" {

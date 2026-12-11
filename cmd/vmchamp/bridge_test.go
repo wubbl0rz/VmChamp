@@ -525,19 +525,19 @@ func TestStartBridgeOldEnds(t *testing.T) {
 	}
 }
 
-// A bridge that does not start is a warning on start's line, in its own
-// phase: the terminal works without it.
+// A bridge that does not start stops start with an error (user
+// 2026-12-11), in its own phase.
 func TestEnsureBridgeFails(t *testing.T) {
 	p := isolatedProject(t)
 	defer func(f func(*project.Project, string) (<-chan struct{}, error)) { spawnBridgeProc = f }(spawnBridgeProc)
 	spawnBridgeProc = func(*project.Project, string) (<-chan struct{}, error) { return nil, errors.New("no process today") }
 	var phases, log strings.Builder
-	ensureBridge(ui.NewLineTask("app", time.Now(), &phases, &log), p, false)
+	err := ensureBridge(ui.NewLineTask("app", time.Now(), &phases, &log), p, false)
 	if phases.String() != "app: starting the bridge\n" {
 		t.Errorf("phases %q", phases.String())
 	}
-	if got := ui.Plain(log.String()); !strings.Contains(got, "their bridge did not start (no process today)") {
-		t.Errorf("warning %q", got)
+	if err == nil || err.Error() != "the bridge for vmchamp-open, -forward and -notify did not start: no process today" {
+		t.Errorf("err %v", err)
 	}
 }
 

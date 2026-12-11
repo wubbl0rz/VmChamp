@@ -227,7 +227,7 @@ func TestStartNetwork(t *testing.T) {
 		m := &engine.Machine{Labels: map[string]string{engine.SettingLabel("network"): tc.network}}
 		bridged := false
 		var phases bytes.Buffer
-		if err := startNetwork(context.Background(), ui.NewLineTask("t", time.Now(), &phases, io.Discard), p, m, b, func() { bridged = true }); err != nil {
+		if err := startNetwork(context.Background(), ui.NewLineTask("t", time.Now(), &phases, io.Discard), p, m, b, func() error { bridged = true; return nil }); err != nil {
 			t.Errorf("%s: %v", tc.network, err)
 		}
 		if !slices.Equal(b.scripts, tc.want) || !bridged {

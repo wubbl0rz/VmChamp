@@ -618,15 +618,20 @@ func openBridgeLog(path string) (*bridge.LogFile, error) {
 	return bridge.OpenLog(path, maxBridgeLog)
 }
 
-// ensureBridge starts p's bridge unless one serves it. A failure is only a
-// warning: the terminal works without vmchamp-open.
-func ensureBridge(t *ui.Task, p *project.Project, booted bool) {
+// ensureBridge starts p's bridge unless one serves it. A failure stops
+// start (user 2026-12-11): without it vmchamp-open, -forward and -notify
+// fail, so something is broken; the machine keeps running.
+func ensureBridge(t *ui.Task, p *project.Project, booted bool) error {
 	// A phase of its own: its wait is not the previous check's.
 	t.Phase("starting the bridge")
-	if _, err := startBridge(p, booted); err != nil {
-		t.Warn("vmchamp-open, -forward and -notify do not work in this session: their bridge did not start (%v)", err)
+	if _, err := bridgeStart(p, booted); err != nil {
+		return fmt.Errorf("the bridge for vmchamp-open, -forward and -notify did not start: %w", err)
 	}
+	return nil
 }
+
+// bridgeStart is startBridge; tests without a bridge process replace it.
+var bridgeStart = startBridge
 
 var bridgeReady = 20 * time.Second
 

@@ -272,7 +272,9 @@ func fakeBridgeOff(t *testing.T) {
 	t.Helper()
 	old := spawnBridgeProc
 	spawnBridgeProc = func(*project.Project, string) (<-chan struct{}, error) { return nil, fmt.Errorf("no bridge in tests") }
-	t.Cleanup(func() { spawnBridgeProc = old })
+	oldStart := bridgeStart
+	bridgeStart = func(*project.Project, bool) (bool, error) { return false, nil } // one serves it
+	t.Cleanup(func() { spawnBridgeProc, bridgeStart = old, oldStart })
 }
 
 func (e *fakeEnv) writeSettings(t *testing.T, network string) {
