@@ -425,8 +425,20 @@ section after the version it tags).
   `vmchamp filter blocked` listed them. Allowing such a block turns the
   suggestion on (above the rule that denied it); an agent's ask for it
   is added as a rule of its own, with the ask's note.
-- Bash completion for `vmchamp-desktop` (feature desktop) and for `vmchamp-info filter ask` in the machine (MachineRev 26).
 
+- **Setups with `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) no longer touch each
+  other's ssh entries.** All setups shared `~/.ssh/vmchamp`, so `vmchamp
+  self repair` in one setup offered another setup's entries as leftovers
+  (`--yes` removed them), `rm` and `self uninstall` could take another
+  setup's entry of a project of the same name, and two such projects
+  overwrote each other's entry. Now a setup other than the default keeps
+  its entries in a folder of its own (`~/.ssh/vmchamp/setup-…`) with its
+  own `Include` line, and repair, `rm` and uninstall look only there. The
+  default setup's entries stay where they were. Such a setup writes its
+  entries anew in its folder at the next start; its old ones in
+  `~/.ssh/vmchamp` are then offered as leftovers by the default setup's
+  `vmchamp self repair`.
+- Bash completion for `vmchamp-desktop` (feature desktop) and for `vmchamp-info filter ask` in the machine (MachineRev 26).
 - The help banner's name stands beside the cup's lower three lines, flush
   with its foot (it was flush with the rim, the foot alone below).
 - With `NO_COLOR` the filter view shows the cursor row again (reverse

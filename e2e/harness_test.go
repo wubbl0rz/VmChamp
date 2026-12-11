@@ -199,7 +199,9 @@ func (m *machine) cacheFile(ext string) string {
 func (m *machine) bridgeLogPath() string { return m.cacheFile(".bridge.log") }
 func (m *machine) homeDir() string       { return filepath.Join(live.data, "vmchamp", "home", m.key) }
 func (m *machine) sshConf() string {
-	return filepath.Join(live.home, ".ssh", "vmchamp", m.name+".conf")
+	// The machine's config dir is its XDG_CONFIG_HOME's: not the default,
+	// so its entries are in a subdir of their own (runcfg.Setup).
+	return filepath.Join(runcfg.SetupOf(live.home, filepath.Join(m.config, "vmchamp")).Dir, m.name+".conf")
 }
 func (m *machine) vmName() string { return "vmchamp-" + m.name }
 

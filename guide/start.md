@@ -148,6 +148,13 @@ of vmchamp's that `~/.ssh/config` includes. Every alias ends in `.vmchamp`, so
 a project never takes the name of a real host. In the machine, the hostname is
 the plain NAME.
 
+With `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) set, the entries go to a folder of
+that setup's own in `~/.ssh/vmchamp` (`setup-…`, its file `setup` names the
+config dir), with an `Include` line of its own. Two setups then never touch
+each other's entries. If both have a project of the same name, `ssh
+NAME.vmchamp` reaches the one whose `Include` line comes first; vmchamp itself
+always reaches its own.
+
 `poweroff` in the machine stops it; `reboot` restarts it.
 
 `ssh -X NAME.vmchamp` forwards X11 untrusted; `ssh -Y NAME.vmchamp` trusted

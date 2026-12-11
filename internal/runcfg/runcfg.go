@@ -235,45 +235,47 @@ func ProxyCommand(argv ...string) string {
 	return strings.Join(q, " ")
 }
 
-// IncludeLine is what ~/.ssh/config needs (at the top) to pick up the entries.
+// IncludeLine is what ~/.ssh/config needs (at the top) to pick up the
+// default setup's entries; another setup has a line of its own (Setup).
 const IncludeLine = "Include ~/.ssh/vmchamp/*.conf"
 
-// HasInclude reports whether an ssh config already includes vmchamp entries.
-func HasInclude(config string) bool {
+// HasInclude reports whether an ssh config already has the Include line
+// want (a Setup's).
+func HasInclude(config, want string) bool {
+	is := includeMatch(want)
 	for _, line := range strings.Split(config, "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 2 && strings.EqualFold(f[0], "Include") && strings.Contains(line, "vmchamp/") {
+		if is(line) {
 			return true
 		}
 	}
 	return false
 }
 
-// EnsureInclude puts IncludeLine at the top of home's ~/.ssh/config (where
-// it applies to every host) unless it is there, creating the file if need
-// be, and reports whether it added it.
-func EnsureInclude(home string) (bool, error) {
+// EnsureInclude puts want (a Setup's Include line) at the top of home's
+// ~/.ssh/config (where it applies to every host) unless it is there,
+// creating the file if need be, and reports whether it added it.
+func EnsureInclude(home, want string) (bool, error) {
 	path := filepath.Join(home, ".ssh", "config")
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
-	if HasInclude(string(b)) {
+	if HasInclude(string(b), want) {
 		return false, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return false, err
 	}
-	err = writeSSHConfig(path, withInclude(string(b)))
+	err = writeSSHConfig(path, withInclude(string(b), want))
 	return err == nil, err
 }
 
-// includeComment is the line EnsureInclude puts above IncludeLine.
+// includeComment is the line EnsureInclude puts above an Include line.
 const includeComment = "# vmchamp's machines, for ssh <name>.vmchamp and editors"
 
-// withInclude is config with IncludeLine (and includeComment) at the top.
-func withInclude(config string) string {
-	head := includeComment + "\n" + IncludeLine + "\n"
+// withInclude is config with want (and includeComment) at the top.
+func withInclude(config, want string) string {
+	head := includeComment + "\n" + want + "\n"
 	if len(config) > 0 {
 		head += "\n"
 	}

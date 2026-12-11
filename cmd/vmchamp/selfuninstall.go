@@ -65,17 +65,19 @@ type uninstallPlan struct {
 	unreached []string // engines of recorded bases that do not answer: their images stay
 	builder   bool
 	builderSz int64
-	dirs      []pathItem // vmchamp's own dirs (or what of them goes)
-	kept      []pathItem // the homes, with --keep-homes
-	clones    []string   // homes that hold a cloned repo
-	sshFiles  []string   // entries of this setup's machines in ~/.ssh/vmchamp
-	sshDir    bool       // ~/.ssh/vmchamp goes whole (nothing of another setup in it), and the Include
-	sshExists bool       // there is a ~/.ssh/vmchamp
-	sshOthers []string   // entries kept, of another setup
-	include   bool       // ~/.ssh/config has vmchamp's Include
-	bridges   []string   // bridge lock files of this setup (stopped first)
-	comps     []compItem // what vmchamp completion --install made
-	notes     []string   // what it does not remove, and how to
+	dirs      []pathItem   // vmchamp's own dirs (or what of them goes)
+	kept      []pathItem   // the homes, with --keep-homes
+	clones    []string     // homes that hold a cloned repo
+	ssh       runcfg.Setup // this setup's entries dir and Include line (zero: the default setup's)
+	sshFiles  []string     // entries of this setup's machines in its entries dir
+	sshDir    bool         // the entries dir goes whole (nothing of another setup in it), and its Include
+	sshExists bool         // there is an entries dir
+	sshKey    bool         // another setup's whose subdir goes: ~/.ssh/vmchamp (the key) goes too, nothing else uses it
+	sshOthers []string     // entries kept, of another setup
+	include   bool         // ~/.ssh/config has this setup's Include
+	bridges   []string     // bridge lock files of this setup (stopped first)
+	comps     []compItem   // what vmchamp completion --install made
+	notes     []string     // what it does not remove, and how to
 }
 
 // ownDirs returns this setup's dirs, each checked to be vmchamp's own
@@ -212,7 +214,7 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 	}
 
 	pl.planSSH(settingsDir)
-	if state, err := runcfg.CheckInclude(home); err == nil && state != runcfg.IncludeMissing {
+	if state, err := runcfg.CheckInclude(home, pl.sshSetup().Include); err == nil && state != runcfg.IncludeMissing {
 		pl.include = true
 	}
 	if _, err := os.Stat(usb.RuleFile); err == nil {
@@ -243,8 +245,18 @@ func isBuilderEngine(id string, refs map[string]engine.Base) bool {
 	return false
 }
 
-// planSSH finds this setup's entries in ~/.ssh/vmchamp. The dir and the
-// Include go only if nothing else but the key is left.
+// sshSetup is pl.ssh, the default setup's if unset.
+func (pl *uninstallPlan) sshSetup() runcfg.Setup {
+	if pl.ssh.Dir == "" {
+		return runcfg.SetupOf(pl.home, "")
+	}
+	return pl.ssh
+}
+
+// planSSH finds this setup's entries (runcfg.Setup: the default setup's
+// in ~/.ssh/vmchamp, another's in a subdir of it). The entries dir and
+// its Include go only if nothing of another setup is in it; the default
+// dir takes vmchamp's key with it, another setup's leaves it.
 func (pl *uninstallPlan) planSSH(settingsDir string) {
 	names := map[string]bool{}
 	for _, m := range pl.machines {
@@ -254,17 +266,30 @@ func (pl *uninstallPlan) planSSH(settingsDir string) {
 	for _, c := range confs {
 		names[settingsName(c)] = true
 	}
-	dir := runcfg.SSHDir(pl.home)
+	if pl.ssh.Dir == "" {
+		cfg, _ := project.ConfigDir()
+		pl.ssh = runcfg.SetupOf(pl.home, cfg)
+	}
+	dir := pl.ssh.Dir
 	ents, err := os.ReadDir(dir)
 	pl.sshDir = true // nothing of another setup in it: the Include goes too
 	if err != nil {
 		return
 	}
 	pl.sshExists = true
+	pl.sshKey = runcfg.KeyOnlyFor(pl.home, pl.ssh)
+	others := runcfg.OtherSetups(pl.home, pl.ssh)
+	if !pl.ssh.Own && len(others) > 0 {
+		// Other setups' entries in subdirs: the dir and the key stay.
+		pl.sshDir = false
+		pl.sshOthers = append(pl.sshOthers, others...)
+	}
 	for _, e := range ents {
 		n := e.Name()
 		base := strings.TrimSuffix(strings.TrimSuffix(n, ".conf"), ".known_hosts")
 		switch {
+		case e.IsDir() || pl.ssh.Own && runcfg.IsSetupMark(n):
+			// another setup's subdir (above), or this one's mark
 		case base != n && names[base]:
 			pl.sshFiles = append(pl.sshFiles, filepath.Join(dir, n))
 		case strings.HasSuffix(n, ".conf"):
@@ -355,10 +380,14 @@ func (pl *uninstallPlan) lines() []string {
 		add("%s%s", ui.Yellow("cloned repos in the homes: "+strings.Join(pl.clones, ", ")), ui.Aside("push them first, or use --keep-homes"))
 	}
 	switch {
+	case pl.sshDir && pl.sshExists && pl.sshKey:
+		add("%s (this setup's ssh entries, and vmchamp's ssh key in %s: nothing else uses it)", tildeHome(pl.sshSetup().Dir, pl.home), tildeHome(runcfg.SSHDir(pl.home), pl.home))
+	case pl.sshDir && pl.sshExists && pl.sshSetup().Own:
+		add("%s (this setup's ssh entries)", tildeHome(pl.sshSetup().Dir, pl.home))
 	case pl.sshDir && pl.sshExists:
-		add("%s (vmchamp's ssh key and entries)", tildeHome(runcfg.SSHDir(pl.home), pl.home))
+		add("%s (vmchamp's ssh key and entries)", tildeHome(pl.sshSetup().Dir, pl.home))
 	case len(pl.sshFiles) > 0:
-		add("%d %s in %s", len(pl.sshFiles), plural(len(pl.sshFiles), "ssh file"), tildeHome(runcfg.SSHDir(pl.home), pl.home))
+		add("%d %s in %s", len(pl.sshFiles), plural(len(pl.sshFiles), "ssh file"), tildeHome(pl.sshSetup().Dir, pl.home))
 	}
 	if pl.include && pl.sshDir {
 		add("the Include line in ~/.ssh/config (the file too if nothing else is in it)")
@@ -372,7 +401,7 @@ func (pl *uninstallPlan) lines() []string {
 		kept = append(kept, tildeHome(k.path, pl.home)+" ("+ui.Bytes(k.size)+", --keep-homes)")
 	}
 	if !pl.sshDir && len(pl.sshOthers) > 0 {
-		kept = append(kept, tildeHome(runcfg.SSHDir(pl.home), pl.home)+" and its Include"+ui.Aside("another vmchamp setup uses them ("+strings.Join(pl.sshOthers, ", ")+")"))
+		kept = append(kept, tildeHome(pl.sshSetup().Dir, pl.home)+" and its Include"+ui.Aside("another vmchamp setup uses them ("+strings.Join(pl.sshOthers, ", ")+")"))
 	}
 	for _, u := range pl.unreached {
 		kept = append(kept, "the images of the engine "+u+": it does not answer")
@@ -496,11 +525,15 @@ func (pl *uninstallPlan) remove(ctx context.Context, out io.Writer) error {
 		}
 	}
 	if pl.sshDir {
-		if err := os.RemoveAll(runcfg.SSHDir(pl.home)); err != nil {
-			fail("~/.ssh/vmchamp", err)
+		dir := pl.sshSetup().Dir
+		if pl.sshKey {
+			dir = runcfg.SSHDir(pl.home)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			fail(tildeHome(dir, pl.home), err)
 		}
 		if pl.include {
-			if _, err := runcfg.RemoveInclude(pl.home); err != nil {
+			if _, err := runcfg.RemoveInclude(pl.home, pl.sshSetup().Include); err != nil {
 				fail("the Include in ~/.ssh/config", err)
 			}
 		}

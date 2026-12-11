@@ -43,7 +43,7 @@ func TestSSHConfig(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, c)
 		}
 	}
-	if !HasInclude("Host *\nInclude ~/.ssh/vmchamp/*.conf\n") || HasInclude("Include ~/.ssh/other/*\n") {
+	if !HasInclude("Host *\nInclude ~/.ssh/vmchamp/*.conf\n", IncludeLine) || HasInclude("Include ~/.ssh/other/*\n", IncludeLine) {
 		t.Error("HasInclude wrong")
 	}
 }
@@ -270,14 +270,14 @@ func TestEnsureInclude(t *testing.T) {
 	home := t.TempDir()
 	conf := filepath.Join(home, ".ssh", "config")
 	// No ~/.ssh at all: it is made, with the line alone.
-	if added, err := EnsureInclude(home); err != nil || !added {
+	if added, err := EnsureInclude(home, IncludeLine); err != nil || !added {
 		t.Fatalf("new: %v, %v", added, err)
 	}
 	if b, _ := os.ReadFile(conf); !strings.HasSuffix(string(b), IncludeLine+"\n") {
 		t.Errorf("new config: %q", b)
 	}
 	// There already: untouched.
-	if added, err := EnsureInclude(home); err != nil || added {
+	if added, err := EnsureInclude(home, IncludeLine); err != nil || added {
 		t.Errorf("again: %v, %v", added, err)
 	}
 	// A config of its own behind a symlink: the line on top, the rest
@@ -286,7 +286,7 @@ func TestEnsureInclude(t *testing.T) {
 	os.WriteFile(target, []byte("Host x\n  User me\n"), 0o644)
 	os.Remove(conf)
 	os.Symlink(target, conf)
-	if added, err := EnsureInclude(home); err != nil || !added {
+	if added, err := EnsureInclude(home, IncludeLine); err != nil || !added {
 		t.Fatalf("symlink: %v, %v", added, err)
 	}
 	b, _ := os.ReadFile(target)

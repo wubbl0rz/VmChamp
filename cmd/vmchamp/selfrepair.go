@@ -65,7 +65,7 @@ type orphanSet struct {
 func hostRepairEnv(home string) repairEnv {
 	return repairEnv{
 		assets:  engine.RepairVMAssets,
-		include: func() (runcfg.IncludeState, error) { return runcfg.FixInclude(home) },
+		include: func() (runcfg.IncludeState, error) { return runcfg.FixInclude(home, sshSetup(home).Include) },
 		builder: func() (bool, int64) {
 			if !engine.HasQBuilder() {
 				return false, 0
