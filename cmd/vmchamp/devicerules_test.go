@@ -55,3 +55,38 @@ func TestUSBNodesNeedRecreate(t *testing.T) {
 		t.Error("other node: no recreate")
 	}
 }
+
+// Dropping a device from a running container machine says that what
+// the machine opened already stays usable until it stops (audit2
+// USB-12: removing the node does not close an open file).
+func TestUnpickNoteContainer(t *testing.T) {
+	ctr := &engine.Machine{Backend: engine.BackendContainer}
+	vm := &engine.Machine{Backend: engine.BackendVM}
+	two := &settings.Settings{Devices: "0fcf:1009:A1 1234:5678"}
+	one := &settings.Settings{Devices: "1234:5678"}
+	if n := unpickNote(ctr, two, one); !strings.Contains(n, "stays usable there until it stops") {
+		t.Errorf("container, dropped: %q", n)
+	}
+	if n := unpickNote(ctr, one, two); n != "" {
+		t.Errorf("container, added: %q", n)
+	}
+	if n := unpickNote(vm, two, one); n != "" {
+		t.Errorf("vm (device_del closes it): %q", n)
+	}
+}
+
+// The rules file is written 0644 whatever the user's umask (audit2
+// USB-14): with tee and umask 077 it was root's alone, vmchamp could not
+// read it again and self repair could never take the rules back.
+func TestSudoWriteMode0644(t *testing.T) {
+	steps := sudoWriteSteps(usb.RuleFile, "x\n")
+	if want := []string{"install", "-m", "0644", "/dev/stdin", usb.RuleFile}; !slices.Equal(steps[0], want) {
+		t.Errorf("writes with %q, want %q", steps[0], want)
+	}
+	if rm := sudoWriteSteps(usb.RuleFile, "")[0]; !slices.Equal(rm, []string{"rm", "-f", "--", usb.RuleFile}) {
+		t.Errorf("removes with %q", rm)
+	}
+	if h := usb.RuleHelp("x\n"); !strings.HasPrefix(h, "sudo install -m 0644 /dev/stdin "+usb.RuleFile+" <<'EOF'\n") {
+		t.Errorf("printed: %q", h)
+	}
+}

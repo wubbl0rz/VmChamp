@@ -170,3 +170,20 @@ func hostUserName() string {
 	}
 	return os.Getenv("USER")
 }
+
+// sudoWriteSteps are the commands sudoWrite runs with sudo: write path
+// (content on stdin; mode 0644 whatever the user's umask, so vmchamp can
+// read it again and self repair can take it back) or remove it, then
+// have udev apply the rules.
+func sudoWriteSteps(path, content string) [][]string {
+	first := []string{"install", "-m", "0644", "/dev/stdin", path}
+	if content == "" {
+		first = []string{"rm", "-f", "--", path}
+	}
+	return [][]string{
+		first,
+		{"udevadm", "control", "--reload"},
+		{"udevadm", "trigger", "--action=add", "--subsystem-match=usb"},
+		{"udevadm", "settle", "--timeout=10"},
+	}
+}

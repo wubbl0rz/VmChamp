@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,7 +87,9 @@ func SyncUSB(ctx context.Context, b Backend, name string, picks []usb.Match, uid
 // ContainerSyncUSB runs ContainerUSB privileged in the container name,
 // from its read-only boot volume (no binary of the machine's gets the
 // privilege), as uid 0 by number: it makes the picked devices' nodes in
-// the machine's /dev/bus/usb and removes every other one there.
+// the machine's /dev/bus/usb and removes every other one there. When
+// the helper fails (or does not end), the machine is stopped: fail
+// closed, it may still hold a node it should not have.
 func (b DockerBackend) ContainerSyncUSB(ctx context.Context, name string, picks []usb.Match, uid, gid int) (USBSync, error) {
 	var r USBSync
 	if uid < 0 || gid < 0 {
@@ -114,19 +117,38 @@ func (b DockerBackend) ContainerSyncUSB(ctx context.Context, name string, picks 
 		}
 	}
 	slices.Sort(r.Attached)
+	err = runUSBHelper(ctx, cli, name, args)
+	if err != nil && ctx.Err() == nil {
+		// Fail closed: the helper did not sweep (root in the machine can
+		// kill or stop it, or a hostile /dev tree makes it fail), so a
+		// node the machine should not have any more may still be there.
+		// The machine stops; it keeps no device it was not given.
+		sctx, cancel := context.WithTimeout(context.Background(), containerUSBWait)
+		defer cancel()
+		if serr := b.Stop(sctx, io.Discard, name); serr != nil {
+			return r, fmt.Errorf("%w; stopping the machine (so it keeps no device): %v", err, serr)
+		}
+		return r, fmt.Errorf("%w; the machine was stopped so it keeps no device it should not have", err)
+	}
+	return r, err
+}
+
+// runUSBHelper runs ContainerUSB with args, privileged, in the container
+// name and waits for it, containerUSBWait at most.
+func runUSBHelper(ctx context.Context, cli *docker.Client, name string, args []string) error {
 	x, err := cli.CreateExec(docker.CreateExecOptions{
 		Container: name, Cmd: append(slices.Clip(usbSyncCmd), args...), User: "0:0", Privileged: true,
 		AttachStdout: true, AttachStderr: true, Context: ctx,
 	})
 	if err != nil {
-		return r, fmt.Errorf("USB devices in %s: %w", name, err)
+		return fmt.Errorf("USB devices in %s: %w", name, err)
 	}
 	// The machine can stop the helper (root in it): wait only so long,
 	// StartExec itself does not heed ctx.
 	var out HeadBuffer
 	cw, err := cli.StartExecNonBlocking(x.ID, docker.StartExecOptions{OutputStream: &out, ErrorStream: &out, Context: ctx})
 	if err != nil {
-		return r, fmt.Errorf("USB devices in %s: %w", name, err)
+		return fmt.Errorf("USB devices in %s: %w", name, err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cw.Wait() }()
@@ -141,16 +163,16 @@ func (b DockerBackend) ContainerSyncUSB(ctx context.Context, name string, picks 
 	}
 	if err != nil {
 		cw.Close()
-		return r, fmt.Errorf("USB devices in %s: %w", name, err)
+		return fmt.Errorf("USB devices in %s: %w", name, err)
 	}
 	in, err := cli.InspectExec(x.ID)
 	if err != nil {
-		return r, fmt.Errorf("USB devices in %s: %w", name, err)
+		return fmt.Errorf("USB devices in %s: %w", name, err)
 	}
 	if in.ExitCode != 0 {
-		return r, fmt.Errorf("USB devices in %s failed (exit %d): %s", name, in.ExitCode, strings.TrimSpace(out.String()))
+		return fmt.Errorf("USB devices in %s failed (exit %d): %s", name, in.ExitCode, strings.TrimSpace(out.String()))
 	}
-	return r, nil
+	return nil
 }
 
 // parseUSBNodes reads ContainerUSB's arguments: "UID:GID", then
