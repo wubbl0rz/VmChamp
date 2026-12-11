@@ -12,9 +12,9 @@ import (
 )
 
 // The names of vmchamp internal: the commands that had them top level
-// before, and none other.
+// before, the desktop proof of concept, and none other.
 var internalNames = []string{"bridge", "ssh-stdio", "netd", "vsockd", "confine", "consoled", "tap",
-	"container-boot", "container-limits", "guest", "reclaimd", "complete", "fork-receive"}
+	"container-boot", "container-limits", "guest", "reclaimd", "complete", "fork-receive", "desktop"}
 
 func TestInternalCommands(t *testing.T) {
 	cmds := internalCommands()

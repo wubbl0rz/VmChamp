@@ -13,7 +13,8 @@ import (
 // starts (bridge, netd, vsockd, confine, consoled), what ssh runs (the
 // ProxyCommand ssh-stdio), what runs in a machine (tap, container-boot,
 // container-limits, guest, reclaimd: its units, its boot step, its
-// tools) and what the shells' completion asks (complete).
+// tools), what the shells' completion asks (complete) and the desktop
+// proof of concept (desktop).
 func internalCommands() map[string]func(context.Context, []string) error {
 	return map[string]func(context.Context, []string) error{
 		"bridge":           runBridge,       // started by start
@@ -29,6 +30,7 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"reclaimd":         runReclaimd,     // a vm machine's cache reclaim
 		"complete":         runComplete,     // the shells' completion asks it
 		"fork-receive":     forkReceive,     // the target's end of vmchamp fork (over ssh)
+		"desktop":          runDesktop,      // the desktop proof of concept (a VNC desktop in a machine)
 	}
 }
 
