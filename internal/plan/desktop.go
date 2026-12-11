@@ -20,12 +20,12 @@ const (
 
 // DesktopInstall is the script root runs in the machine (sh -s): it
 // installs Xvnc, Openbox, xterm, a wallpaper setter (feh, where the
-// distro has one) and xsetroot and xev, unless they are there. On
+// distro has one), xsetroot, xrdb and xev, unless they are there. On
 // AlmaLinux 10 (no X server, no Openbox, not even in EPEL) it fails
 // saying so.
 const DesktopInstall = `set -eu
 have() { command -v "$1" >/dev/null 2>&1; }
-if have Xvnc && have openbox && have xterm && have xsetroot && have xev; then
+if have Xvnc && have openbox && have xterm && have xsetroot && have xrdb && have xev; then
   exit 0
 fi
 . /etc/os-release
@@ -38,7 +38,7 @@ case " ${ID:-} ${ID_LIKE:-} " in
   ;;
 *" fedora "*)
   if [ "$ID" = fedora ]; then
-    dnf install -y -q tigervnc-x11-server openbox xterm feh xsetroot xev >/dev/null
+    dnf install -y -q tigervnc-x11-server openbox xterm feh xsetroot xrdb xev >/dev/null
   else
     case ${VERSION_ID:-} in
     8*|9*) ;;
@@ -50,7 +50,7 @@ case " ${ID:-} ${ID_LIKE:-} " in
   ;;
 *" arch "*)
   # Arch upgrades as a whole (as vmchamp's feature install does).
-  pacman -Syu --needed --noconfirm -q tigervnc openbox xterm feh xorg-xsetroot xorg-xev >/dev/null
+  pacman -Syu --needed --noconfirm -q tigervnc openbox xterm feh xorg-xsetroot xorg-xrdb xorg-xev >/dev/null
   ;;
 *)
   echo "desktop: no packages known for ${PRETTY_NAME:-this distro}" >&2; exit 3 ;;
@@ -60,6 +60,18 @@ esac
 // DesktopBackground is the wallpaper's edge color: the screen's color
 // where there is no wallpaper (or no feh to show it).
 const DesktopBackground = "#0d1117"
+
+// desktopResources are the X resources the session merges (xrdb): a
+// dark xterm in the wallpaper's tones, the cursor in vmchamp's gold
+// (ui.LogoStops), a readable font. Lines of "name: value", without
+// double quotes (they go into a double-quoted shell word).
+const desktopResources = `XTerm*faceName: Monospace
+XTerm*faceSize: 11
+XTerm*background: #161b22
+XTerm*foreground: #c9d1d9
+XTerm*cursorColor: #fcd23c
+XTerm*selectToClipboard: true
+XTerm*saveLines: 10000`
 
 // DesktopSession is the script the machine's user runs (sh -s -- ACTION
 // [WALLPAPER]): start starts the desktop unless it runs (Xvnc on
@@ -101,6 +113,9 @@ setsid sh -c '
   while [ ! -S /tmp/.X11-unix/X` + strconv.Itoa(DesktopDisplay) + ` ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
   export DISPLAY=:` + strconv.Itoa(DesktopDisplay) + `
   xsetroot -solid "` + DesktopBackground + `"
+  # The xterm theme for every xterm, those of the menu too: in the
+  # resources of the X server, not in a file of the home.
+  printf "%s\n" "` + desktopResources + `" | xrdb -nocpp -merge
   if [ -n "$wall" ] && command -v feh >/dev/null 2>&1; then
     bg() { feh --no-fehbg --bg-fill "$wall"; }
     bg
@@ -110,7 +125,7 @@ setsid sh -c '
     done &
   fi
   openbox &
-  (cd /work 2>/dev/null || cd; exec xterm -geometry 100x28+60+60 -fa Monospace -fs 11 -bg "#161b22" -fg "#c9d1d9" -cr "#16d3f0") &
+  (cd /work 2>/dev/null || cd; exec xterm -geometry 100x28+60+60) &
   wait $x
 ' desktop "$wall" "$pidf" </dev/null >"$log" 2>&1 &
 i=0
