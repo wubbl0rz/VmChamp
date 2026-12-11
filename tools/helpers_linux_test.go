@@ -1,6 +1,6 @@
 package tools
 
-// Helpers of the release tools' tests: files, tmpfs, scripts running in
+// Helpers of the release tools' tests: files, scripts running in
 // the background, and the throwaway release key with a minisig built
 // for it (as the release's repotools image has one built for the real
 // key). Signatures are made in Go (internal/minisign): no minisign
@@ -11,10 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -29,30 +27,6 @@ func write(t *testing.T, path, content string, mode os.FileMode) {
 	if err := os.WriteFile(path, []byte(content), mode); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// tmpfsDir: a new folder on tmpfs (the runtime folder or /dev/shm), as
-// the key folders want; the test is skipped without one.
-func tmpfsDir(t *testing.T) string {
-	t.Helper()
-	for _, base := range []string{os.Getenv("XDG_RUNTIME_DIR"), "/run/user/" + strconv.Itoa(os.Getuid()), "/dev/shm"} {
-		if base == "" || !onTmpfs(base) {
-			continue
-		}
-		d, err := os.MkdirTemp(base, "release-test-")
-		if err != nil {
-			continue
-		}
-		t.Cleanup(func() { _ = os.RemoveAll(d) })
-		return d
-	}
-	t.Skip("no tmpfs folder here")
-	return ""
-}
-
-func onTmpfs(dir string) bool {
-	var st syscall.Statfs_t
-	return syscall.Statfs(dir, &st) == nil && st.Type == 0x01021994 // TMPFS_MAGIC
 }
 
 func mustFail(t *testing.T, out string, err error, want ...string) {

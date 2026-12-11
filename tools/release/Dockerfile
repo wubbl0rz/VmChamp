@@ -350,11 +350,12 @@ COPY --from=aur /out/aur/ /aur/
 
 # ---------------------------------------------------------------------
 # The image of the signing container (tools/repo.sh --sign, release.sh
-# runs it with --network none and the repo key only in a tmpfs) and of
-# the signature check (minisig verify).
+# runs it with --network none; the repo key never comes into it: it
+# signs on the user's machine, gpgv here checks) and of the signature
+# check (minisig verify).
 
 FROM ${DEBIAN} AS repotools
-RUN apt-get update && apt-get install -y --no-install-recommends gnupg gpg-agent pinentry-tty apt-utils createrepo-c rpm && \
+RUN apt-get update && apt-get install -y --no-install-recommends gpg gpgv gpgconf apt-utils createrepo-c rpm && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=minisig /minisig /usr/local/bin/minisig
 WORKDIR /src
@@ -363,7 +364,7 @@ COPY tools/repo.sh tools/repo-site.sh tools/repo-key.pub.asc tools/
 # release.sh --test: the release tools' tests (tools/, the verifier), in
 # the release's own tools, without network.
 FROM repotools AS test
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl xz-utils util-linux && \
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl xz-utils util-linux gpg-agent && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=go /usr/local/go /usr/local/go
 COPY --from=go /root/go/pkg/mod /gomod
@@ -371,8 +372,8 @@ COPY --from=nfpm /usr/local/bin/nfpm /usr/local/bin/nfpm
 ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=0 GOPROXY=off GOFLAGS="-buildvcs=false -mod=readonly" \
     GOMODCACHE=/gomod HOME=/tmp GOCACHE=/tmp/gocache TMPDIR=/tmp
 COPY . .
-# As nobody (makepkg, so aur.sh, refuses root); /dev/shm (a tmpfs, 1777)
-# is where the tests put their key folders.
+# As nobody (makepkg, so aur.sh, refuses root); gpg-agent for the
+# tests' throwaway keys (the fake signer, the user's machine).
 USER nobody
 RUN --network=none \
     go test -count=1 ./tools/... ./internal/upgrade/ ./internal/minisign/
