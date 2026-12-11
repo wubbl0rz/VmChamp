@@ -667,6 +667,13 @@ section after the version it tags).
 
 ### Internal
 
+- Fuzz targets for the groups file (round trip), the asks file, the
+  blocks record and its suggestions, `vmchamp-info filter`'s views of the
+  host's answers and the host command they offer (it parses in bash as
+  exactly its words), and the bridge's `net ask`. A suggested rule is
+  now the rule's text as the rules read it (a name in lower case; netd
+  lowercases names already, so nothing changes in use).
+
 - **A built-in VNC viewer** for the coming `start --desktop`: TigerVNC
   1.16.2's `vncviewer`, fully static (musl, FLTK 1.3, X11 + Xft; no
   TLS, RSA-AES, H.264 or translations, as it only talks to the user's
