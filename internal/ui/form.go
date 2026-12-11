@@ -496,9 +496,6 @@ func (f *form) frame(final bool) []string {
 	}
 	var lines []string
 	selLine := 0
-	// cutNote is the chosen row's note when its line cut it: the line
-	// below the buttons shows all of it.
-	cutNote := ""
 	for i, r := range m.rows {
 		if !m.shown(i) {
 			continue
@@ -513,9 +510,6 @@ func (f *form) frame(final bool) []string {
 		}
 		if r.Lead {
 			lines = append(lines, leadLine(r, chosen, fw, lw, wd))
-			if note := cmp.Or(r.locked(), noteOf(r)); chosen && utf8.RuneCountInString(note) > wd-4-fw-2-lw-2 {
-				cutNote = note
-			}
 			continue
 		}
 		v, mark, why := r.Value(), " ", r.locked()
@@ -559,9 +553,6 @@ func (f *form) frame(final bool) []string {
 		}
 		line := fmt.Sprintf("  %s %s %s%s", mark, paint(dim, fmt.Sprintf("%-*s", lw, label(r, final))), lead, v)
 		note := cmp.Or(why, noteOf(r))
-		if chosen && note != "" && (room <= 3 || utf8.RuneCountInString(note) > room) {
-			cutNote = note
-		}
 		if note != "" && room > 3 {
 			style := dim
 			if chosen && why != "" && f.flash != "" {
@@ -579,9 +570,8 @@ func (f *form) frame(final bool) []string {
 	}
 	foot := []string{"", f.buttonLine(sub, wd), ""}
 	// One line below, always, blank unless it says why a row is locked,
-	// what was wrong with a typed value, what the row takes while
-	// typing, or all of the chosen row's note where its line cut it: the
-	// rows above never move.
+	// what was wrong with a typed value, or what the row takes while
+	// typing: the rows above never move.
 	r := &m.rows[m.sel]
 	switch {
 	case f.flash != "":
@@ -596,10 +586,6 @@ func (f *form) frame(final bool) []string {
 		}
 	case f.typing:
 		foot = append(foot, "    "+Cut(strings.Join(strings.Fields(r.TypeHelp), " "), wd-4))
-	case cutNote != "":
-		for _, l := range wrap(cutNote, wd-4) {
-			foot = append(foot, "    "+paint(dim, l))
-		}
 	default:
 		foot = append(foot, "")
 	}

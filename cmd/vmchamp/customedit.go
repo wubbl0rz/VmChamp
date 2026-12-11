@@ -135,7 +135,7 @@ func customRow(ctx context.Context, p *project.Project) ui.Row {
 			}
 			return "empty"
 		},
-		Note: func() string { return "your script for the machine: Enter edits it" },
+		Note: func() string { return "your own script for the machine" },
 		Open: func() error {
 			return editCustom(ctx, os.Stdout, p, func(path string) error { return runEditor(ctx, path) })
 		},

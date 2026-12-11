@@ -152,10 +152,8 @@ section after the version it tags).
 
 ### Changed
 
-- **`vmchamp setup` shows a cut note whole**: when the line of the
-  chosen row cuts its note (a feature's description, why a backend is
-  not there), all of it stands below the buttons. The chosen row's
-  value no longer moves two columns right when its ‹ › arrows show.
+- In `vmchamp setup` the chosen row's value no longer moves two columns
+  right when its ‹ › arrows show, and the notes have more room.
 - `vmchamp --help` no longer explains `-m`: it is no global option
   (`vmchamp -m x status` is an error), and each command that takes it
   lists it in its own help.
