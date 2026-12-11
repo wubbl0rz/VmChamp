@@ -268,9 +268,12 @@ root; install into the home, or ask the user.
   add podman` on the host). Kernel keyrings (`keyctl`) are not available in any
   container machine (ENOSYS), nor the kernel crypto socket `AF_ALG`
   (EPERM); /work and the home are nosuid.
-- Docker (feature docker) uses 10.123.0.0/16 for its networks in the
-  machine; if that clashes with a network you need, edit bip and
-  default-address-pools in `/etc/docker/daemon.json` and restart docker.
+- Docker and Podman (features docker, podman) take a /16 of
+  10.123.0.0-10.127.255.255 for their networks in the machine, one free
+  of the host's networks, chosen at each start (Docker's when the machine
+  boots). To pick your own, set bip and default-address-pools in
+  `/etc/docker/daemon.json` (Podman: default_subnet_pools in a
+  containers.conf) and restart docker; vmchamp leaves it then.
   Where the kernel lacks `xt_addrtype` (AlmaLinux 10 vm) Docker uses its
   nftables firewall backend (`nft list ruleset`, not `iptables -L`).
 - Fedora and AlmaLinux: a non-login `bash` gets the prompt and mise
