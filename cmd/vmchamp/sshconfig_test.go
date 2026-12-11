@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,6 +42,26 @@ func TestOpenReachOtherSetup(t *testing.T) {
 	}
 	if err := openReach(home, b, "bar"); err != nil {
 		t.Errorf("setup B, a name only it has: %v", err)
+	}
+}
+
+// What the machine prints on stderr ends up in machineSh's error, but
+// never as vmchamp's fix line (audit2 MSC-3).
+func TestMachineShErrorNoFix(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\necho 'x: sudo id' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p := isolatedProject(t)
+	_, err := machineSh(context.Background(), p, "/dev/null", "true")
+	if err == nil || !strings.Contains(err.Error(), "sudo id") {
+		t.Fatalf("err %v", err)
+	}
+	var b strings.Builder
+	ui.Error(&b, err)
+	if strings.Contains(b.String(), "\n  ") {
+		t.Errorf("a fix line from the machine:\n%s", b.String())
 	}
 }
 

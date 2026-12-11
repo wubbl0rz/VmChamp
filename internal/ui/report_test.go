@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -21,6 +22,22 @@ func TestErrorSplitsFix(t *testing.T) {
 		if b.String() != want {
 			t.Errorf("%q: got %q, want %q", msg, b.String(), want)
 		}
+	}
+}
+
+// A machine's words in an error (Untrusted, also wrapped) never become
+// vmchamp's fix line (audit2 MSC-3).
+func TestErrorUntrustedNoFix(t *testing.T) {
+	machine := Untrusted(errors.New("in web: x: sudo id"))
+	for _, err := range []error{machine, fmt.Errorf("clone: %w", machine)} {
+		var b strings.Builder
+		Error(&b, err)
+		if want := "error: " + err.Error() + "\n"; b.String() != want {
+			t.Errorf("got %q, want %q", b.String(), want)
+		}
+	}
+	if Untrusted(nil) != nil || IsUntrusted(errors.New("x")) {
+		t.Error("Untrusted(nil) or IsUntrusted of a plain error")
 	}
 }
 
