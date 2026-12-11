@@ -171,6 +171,8 @@ section after the version it tags).
 
 ### Changed
 
+- The setup form shows both arrows (‹ ›) on the chosen row always; the one toward an end the value is at is dim, so the value no longer jumps.
+
 - **Filter view keys**: every key now shows under the lists, always (two
   lines at 80 columns); `?` is gone. Save is **Ctrl+S** (`S` no longer
   saves, also not in the save question). `@` switches between the rules
