@@ -26,8 +26,8 @@ func TestHostOnly(t *testing.T) {
 		name string
 		qt   uint16
 	}{
-		{"_gateway.", dns.TypeA}, {"_outbound", dns.TypeAAAA}, {"smolbake.", dns.TypeA}, {"localhost.", dns.TypeA},
-		{"smolbake.local.", dns.TypeA}, {"Printer.LOCAL.", dns.TypeAAAA}, {"local.", dns.TypeSOA},
+		{"_gateway.", dns.TypeA}, {"_outbound", dns.TypeAAAA}, {"myhost.", dns.TypeA}, {"localhost.", dns.TypeA},
+		{"myhost.local.", dns.TypeA}, {"Printer.LOCAL.", dns.TypeAAAA}, {"local.", dns.TypeSOA},
 		{"_ipp._tcp.local.", dns.TypePTR}, {"x.localhost.", dns.TypeA}, {"nas.home.arpa.", dns.TypeA},
 		{"box.example.org.", dns.TypeA}, // the host's name
 		{"15.2.0.10.in-addr.arpa.", dns.TypePTR}, {"1.0.0.127.in-addr.arpa.", dns.TypePTR},
@@ -103,7 +103,7 @@ func TestPlainDNSHostNames(t *testing.T) {
 			name string
 			qt   uint16
 		}{
-			{"smolbake.local.", dns.TypeA}, {"_gateway.", dns.TypeA}, {"_outbound.", dns.TypeA},
+			{"myhost.local.", dns.TypeA}, {"_gateway.", dns.TypeA}, {"_outbound.", dns.TypeA},
 			{strings.ToLower(host) + ".", dns.TypeA}, {"1.0.0.127.in-addr.arpa.", dns.TypePTR},
 			{"15.2.0.10.in-addr.arpa.", dns.TypePTR}, {"1.0.17.172.in-addr.arpa.", dns.TypePTR},
 			{"workpc7.", dns.TypeNS}, {"_gateway.", dns.TypeSOA}, {"nas.local.", dns.TypeTXT}, // VV-1
@@ -123,7 +123,7 @@ func TestPlainDNSHostNames(t *testing.T) {
 		t.Errorf("the host's resolver was asked %q, want %q", names, want)
 	}
 	mu.Unlock()
-	l.waitLog(t, "deny dns smolbake.local: an mDNS name (.local, the host's LAN), answered NXDOMAIN")
+	l.waitLog(t, "deny dns myhost.local: an mDNS name (.local, the host's LAN), answered NXDOMAIN")
 	l.waitLog(t, "deny dns workpc7: a single-label name (the host's own names, LLMNR on its LAN), answered NXDOMAIN")
 
 	// Several queries on one TCP connection: refused and passed mixed,

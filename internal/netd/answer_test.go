@@ -158,7 +158,7 @@ func TestPlainDNSAllHostNames(t *testing.T) {
 	host, _ := os.Hostname()
 	var want []string
 	for _, tcp := range []bool{false, true} {
-		for _, name := range []string{"smolbake.local.", "nas.", "_gateway.", "x.localhost.", "nas.home.arpa.", strings.ToLower(host) + "."} {
+		for _, name := range []string{"myhost.local.", "nas.", "_gateway.", "x.localhost.", "nas.home.arpa.", strings.ToLower(host) + "."} {
 			m := ask(t, s, tcp, name, dns.TypeA, 0)
 			if m.Rcode != dns.RcodeSuccess || strings.Join(answerAddrs(m), " ") != "198.20.0.8" {
 				t.Errorf("tcp %v %s: %v", tcp, name, m)
