@@ -170,9 +170,11 @@ Then ask the user for exactly that rule (or the group), from here:
 
     vmchamp-info filter ask "allow name/https @pypi:@https" --why "pip install -r requirements.txt" --wait
 
-The user gets a notice and decides on the host in `vmchamp filter` (the
-ask is on top, with your why marked as yours): allow until the machine
-stops, allow always, or deny. `--wait [10m]` waits for the answer: exit
+No notice goes to the user: tell them yourself, in your reply (before
+you wait), "please open `vmchamp filter` on the host and allow or deny
+RULE". They decide there (the ask is on top, with your why marked as
+yours): allow until the machine stops, allow always, or deny. `--wait
+[10m]` waits for the answer: exit
 0 allowed (go on, the rule applies at once), 1 denied or refused, 3 no
 answer yet (the ask stays open; `vmchamp-info filter ask --status`
 shows it later, `--json` for both). Rules:
@@ -185,8 +187,8 @@ shows it later, `--json` for both). Rules:
   report what you could not do.
 - `--why` is one honest sentence: what you run and why it needs the
   name. The user sees it marked as yours.
-- Without an answer (exit 3), tell the user (vmchamp-notify) and do
-  other work; do not loop on asks.
+- Without an answer (exit 3), say again in your reply that the ask
+  waits in `vmchamp filter` and do other work; do not loop on asks.
 
 Without the bridge (exit 2: not connected to the host) or when the ask
 is refused as too wide, tell the user instead, the easy way first: on

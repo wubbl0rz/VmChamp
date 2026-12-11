@@ -34,15 +34,15 @@ func wantLogo(t time.Time) string {
 		return "heart"
 	case md == "10-31":
 		return "ghost"
-	case !t.Before(firstAdvent(t.Year())) && md <= "12-23":
+	case t.Weekday() == time.Sunday && !t.Before(firstAdvent(t.Year())) && md <= "12-23":
 		return "tree"
 	}
 	return map[time.Weekday]string{time.Monday: "coffee", time.Tuesday: "medal", time.Wednesday: "podium",
 		time.Thursday: "terminal", time.Friday: "cup", time.Saturday: "cat", time.Sunday: "catbox"}[t.Weekday()]
 }
 
-// The logo of the day: each weekday, each special day, Advent's start and
-// end, 06.12. inside Advent, the year's turn.
+// The logo of the day: each weekday, each special day, the Advent
+// Sundays (06.12. on one: the cake), the year's turn.
 func TestGreetLogo(t *testing.T) {
 	for _, c := range []struct {
 		t    time.Time
@@ -54,9 +54,11 @@ func TestGreetLogo(t *testing.T) {
 		// The year's turn.
 		{day(2026, 12, 30), "podium"}, {day(2026, 12, 31), "fireworks"}, {day(2027, 1, 1), "fireworks"},
 		{day(2027, 1, 2), "cat"},
-		// Advent: 2026 from 29.11., 2028 from 03.12., 2022 from 27.11.
-		{day(2026, 11, 28), "cat"}, {day(2026, 11, 29), "tree"}, {day(2026, 12, 5), "tree"},
-		{day(2026, 12, 6), "cake"}, {day(2026, 12, 7), "tree"}, {day(2026, 12, 23), "tree"},
+		// The Advent Sundays only: 2026 from 29.11., 2028 from 03.12.,
+		// 2022 from 27.11.; the days between are their weekday's.
+		{day(2026, 11, 28), "cat"}, {day(2026, 11, 29), "tree"}, {day(2026, 11, 30), "coffee"},
+		{day(2026, 12, 5), "cat"}, {day(2026, 12, 6), "cake"}, {day(2026, 12, 7), "coffee"},
+		{day(2026, 12, 13), "tree"}, {day(2026, 12, 20), "tree"}, {day(2026, 12, 23), "podium"},
 		{day(2026, 12, 24), "gift"}, {day(2026, 12, 25), "gift"}, {day(2026, 12, 26), "gift"},
 		{day(2026, 12, 27), "catbox"},
 		{day(2028, 12, 2), "cat"}, {day(2028, 12, 3), "tree"}, {day(2028, 12, 6), "cake"},

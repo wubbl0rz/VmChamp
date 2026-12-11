@@ -38,6 +38,8 @@ usage: vmchamp-info [-v] [--json]
        vmchamp-info filter [--json]
        vmchamp-info filter test [--udp] [--json] <target>
        vmchamp-info filter blocked [--json]
+       vmchamp-info filter ask <rule> --why <text> [--wait [d]] [--json]
+       vmchamp-info filter ask --status [--json]
 
 Shows what this machine is: name, kind, distro, network, the dirs
 shared with the host, CPUs, memory, disk, features and the
@@ -82,9 +84,10 @@ _vmchamp_info() {
 	done
 	case $sub/$sub2 in
 	/) COMPREPLY=($(compgen -W 'filter -v --json --help' -- "$cur")) ;;
-	filter/) COMPREPLY=($(compgen -W 'test blocked --json --help' -- "$cur")) ;;
+	filter/) COMPREPLY=($(compgen -W 'test blocked ask --json --help' -- "$cur")) ;;
 	filter/test) [[ $cur != -* ]] || COMPREPLY=($(compgen -W '--udp --json --help' -- "$cur")) ;;
 	filter/blocked) COMPREPLY=($(compgen -W '--json --help' -- "$cur")) ;;
+	filter/ask) [[ $cur != -* ]] || COMPREPLY=($(compgen -W '--why --wait --status --json --help' -- "$cur")) ;;
 	esac
 	return 0
 }

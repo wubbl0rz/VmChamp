@@ -27,9 +27,8 @@ Examples:
 
 setup shows one form and saves the answers in the project's settings file on
 the host (`~/.config/vmchamp/projects/`), never in the project. It needs a
-terminal; without a form (stdout not a terminal) it asks line by line,
-leaves the advanced settings as they were and asks whether to open the custom
-setup. Timezone and locale are always the
+terminal; without one, give the settings as
+[KEY=VALUE](#keyvalue). Timezone and locale are always the
 host's. Once saved, it says so and names the file.
 
 ### The form
@@ -40,8 +39,8 @@ takes, Enter takes it. Every other setting changes with ←→ and space only; a
 value the steps do not reach (as `cpus=6`) is set with
 [KEY=VALUE](#keyvalue). A grey note beside each value says what it means
 (`medium` · 4 CPUs, 8 GiB) and follows it as it changes. The arrows beside a
-value show which way it can go: none to the right at the last value, none to
-the left at the first. Enter goes to the next setting; `advanced …` and
+value show which way it can go: the one toward the first or last value is
+dim there. The name row shows a cursor: typing renames. Enter goes to the next setting; `advanced …` and
 `features …` (the … marks a list of their own) open with Enter only, Enter or
 Esc goes back. `custom setup …`, the last row, opens your editor with Enter
 ([Custom setup](#custom-setup)). In the features list

@@ -28,17 +28,11 @@ import (
 const maxNetBlocked, maxGroupText = 30, 300
 
 func netAnswer(ctx context.Context, p *project.Project, req bridge.Request) (string, error) {
-	return netAnswerWith(ctx, p, req, nil)
-}
-
-// netAnswerWith is netAnswer; notice tells the user of a new ask
-// (vmchamp-info filter ask), nil: nobody.
-func netAnswerWith(ctx context.Context, p *project.Project, req bridge.Request, notice askNotice) (string, error) {
 	var v any
 	var err error
 	switch req.Net {
 	case bridge.NetAsk:
-		v, err = netAskView(ctx, p, req, notice, time.Now())
+		v, err = netAskView(ctx, p, req, time.Now())
 	case bridge.NetAsked:
 		v, err = netAskedView(p)
 	case bridge.NetRules:

@@ -27,4 +27,15 @@ default = """
 mkdir -p /usr/local/bin
 printf '%s\\n' '#!/bin/sh' 'exec /.vmchamp/vmchamp internal guest desktop "$@"' > /usr/local/bin/vmchamp-desktop
 chmod 755 /usr/local/bin/vmchamp-desktop
+mkdir -p /usr/share/bash-completion/completions
+cat > /usr/share/bash-completion/completions/vmchamp-desktop <<'END'
+# bash completion of vmchamp-desktop. Installed by the feature desktop.
+_vmchamp_desktop() {
+	local cur=${COMP_WORDS[COMP_CWORD]}
+	COMPREPLY=()
+	[[ $COMP_CWORD -ne 1 ]] || COMPREPLY=($(compgen -W 'start stop status socket --help' -- "$cur"))
+	return 0
+}
+complete -F _vmchamp_desktop vmchamp-desktop
+END
 """

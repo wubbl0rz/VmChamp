@@ -36,9 +36,9 @@ type deviceState struct {
 
 // watchDevices keeps the running machine's USB devices those the setting
 // devices picks (usb.Pick) until ctx ends. Each change goes to the log
-// (say), a device that cannot be plugged in also to the user (notice),
-// once.
-func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, notice func(title, body string) (string, string), say func(string, ...any)) {
+// (say) and the record vmchamp status shows; no notice goes to the user
+// (too many notices, user 2026-12-11).
+func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, say func(string, ...any)) {
 	file, err := p.DevicesFile()
 	if err != nil {
 		say("devices: %v", err)
@@ -47,7 +47,6 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, not
 	defer os.Remove(file)
 	var last string
 	var lastSync time.Time
-	told := map[string]string{}
 	t := time.NewTicker(devicesEvery)
 	defer t.Stop()
 	for {
@@ -76,14 +75,6 @@ func watchDevices(ctx context.Context, b engine.Backend, p *project.Project, not
 					}
 					for _, st := range states {
 						say("device %s (%s): %s", st.Spec, st.Title, st.State)
-					}
-				}
-				for _, st := range states {
-					if st.State != "attached" && st.State != "not plugged in" && told[st.Spec] != st.State {
-						told[st.Spec] = st.State
-						if notice != nil {
-							notice("vmchamp · "+p.Name, "USB device "+cmpTitle(st)+": "+st.State)
-						}
 					}
 				}
 				last = key

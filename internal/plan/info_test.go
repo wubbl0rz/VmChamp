@@ -80,7 +80,9 @@ func TestInfoCompletion(t *testing.T) {
 	for _, c := range []struct{ words, want string }{
 		{"vmchamp-info ''", "filter -v --json --help"},
 		{"vmchamp-info f", "filter"},
-		{"vmchamp-info filter ''", "test blocked --json --help"},
+		{"vmchamp-info filter ''", "test blocked ask --json --help"},
+		{"vmchamp-info filter ask --", "--why --wait --status --json --help"},
+		{"vmchamp-info filter ask ''", ""},
 		{"vmchamp-info filter b", "blocked"},
 		{"vmchamp-info filter test --", "--udp --json --help"},
 		{"vmchamp-info filter test ''", ""},

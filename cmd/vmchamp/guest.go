@@ -82,7 +82,7 @@ func runGuest(_ context.Context, args []string) error {
 	return c.run(fl.Args()[1:])
 }
 
-const guestInfoUsage = "usage: vmchamp-info [-v] [--json]\n       vmchamp-info filter [test <target> | blocked] (vmchamp-info filter --help)"
+const guestInfoUsage = "usage: vmchamp-info [-v] [--json]\n       vmchamp-info filter [test <target> | blocked | ask <rule>] (vmchamp-info filter --help)"
 
 // guestInfoArgsError is what is wrong with vmchamp-info's arguments, given
 // the arguments, the flag parse error and the arguments left; "" if

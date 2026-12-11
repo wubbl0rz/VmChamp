@@ -124,3 +124,45 @@ func TestDesktopFeature(t *testing.T) {
 		t.Errorf("script:\n%s", s)
 	}
 }
+
+// The feature writes vmchamp-desktop's bash completion: every action of
+// its usage and --help complete as the first word, nothing after it.
+func TestDesktopCompletion(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	c, err := Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := c["desktop"].Script["default"]
+	_, rest, ok := strings.Cut(script, "completions/vmchamp-desktop <<'END'\n")
+	comp, _, ok2 := strings.Cut(rest, "\nEND\n")
+	if !ok || !ok2 {
+		t.Fatalf("no completion in the feature's script:\n%s", script)
+	}
+	run := func(words string) string {
+		sh := comp + "\nCOMP_WORDS=(" + words + "); COMP_CWORD=$((${#COMP_WORDS[@]}-1)); _vmchamp_desktop; echo \"${COMPREPLY[*]}\"\n"
+		out, err := exec.Command("bash", "--norc", "--noprofile", "-c", sh).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", words, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if got, want := run("vmchamp-desktop ''"), "start stop status socket --help"; got != want {
+		t.Errorf("first word: %q, want %q", got, want)
+	}
+	if got := run("vmchamp-desktop st"); got != "start stop status" {
+		t.Errorf("st: %q", got)
+	}
+	if got := run("vmchamp-desktop start ''"); got != "" {
+		t.Errorf("after start: %q", got)
+	}
+	// Every action the usage names completes.
+	first, _, _ := strings.Cut(DesktopUsage, "\n")
+	for _, a := range strings.Split(strings.TrimPrefix(first, "usage: vmchamp-desktop "), "|") {
+		if !strings.Contains(" "+run("vmchamp-desktop ''")+" ", " "+a+" ") {
+			t.Errorf("usage action %q does not complete", a)
+		}
+	}
+}

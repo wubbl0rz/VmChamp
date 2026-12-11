@@ -64,9 +64,9 @@ what to type:
 vmchamp-info filter ask "allow name/https @pypi:@https" --why "pip install -r requirements.txt" --wait
 ```
 
-You get a notice (`app asks for a network rule: allow name/https
-@pypi:@https · vmchamp filter`, the way `vmchamp-notify` goes; setting
-`notify`), and `vmchamp status` and `vmchamp ls` show the open ask. Decide
+No notice is sent for an ask (for now): the agent tells you in its reply
+to open `vmchamp filter`, and `vmchamp status` and `vmchamp ls` show the
+open ask. Decide
 in the filter view: the ask is on top of what was blocked, marked
 `asked`, and the line below the boxes shows the agent's reason, marked
 as the agent's words (vmchamp does not check them). Enter offers:
@@ -252,8 +252,8 @@ asks whether to allow the group or only that name.
 
 - Sorted by count; `--recent` by last seen. `--since 1h` and `--kind dns`
   narrow it; a TEXT matches targets with its letters in order.
-- `--follow` shows new blocks until Ctrl+C. `--clear` empties the record,
-  asking first; without a terminal it needs `--yes`.
+- `--follow` shows new blocks until Ctrl+C. `--clear` empties the record
+  at once (it is only a record).
 - The record keeps the last 10000 blocks, on the host only, and goes with
   `vmchamp rm`. Refusals also go to `vmchamp logs --bridge`.
 
