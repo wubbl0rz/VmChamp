@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"sync"
@@ -148,9 +149,20 @@ func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane) er
 	} else {
 		close(changed)
 	}
+	// The mode in force: a switch until the machine stops (status says
+	// so too), else the setting's.
+	mode, after := projectNetwork(p), ""
+	if src.ctl != "" {
+		if vm, err := ownVM(ctx, p, io.Discard); err == nil {
+			if now := untilStopNow(ctx, vm); now != "" {
+				mode, after = now, mode
+			}
+		}
+	}
 	m, err := filtertui.New(filtertui.Config{
 		Name:       p.Name,
-		Mode:       projectNetwork(p),
+		Mode:       mode,
+		After:      after,
 		Running:    src.ctl != "",
 		Template:   rulesTemplate(p),
 		Fixed:      fixedSources(projectDistro(p)),

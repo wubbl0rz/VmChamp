@@ -45,8 +45,11 @@ type Env interface {
 
 // Config is what the view shows besides the files.
 type Config struct {
-	Name     string // the project
-	Mode     string // its network mode
+	Name string // the project
+	Mode string // its network mode in force
+	// After is the machine's own mode while Mode is a switch until it
+	// stops (vmchamp setup network=all-until-stop); "" otherwise.
+	After    string
 	Running  bool   // its machine runs: blocks come in live
 	Template string // what a new rules file starts as
 	// Fixed are the levels of groups shown only: vmchamp's and the

@@ -377,8 +377,11 @@ func (m Model) header() string {
 			n++
 		}
 	}
-	h := ui.Bold(m.cfg.Name) + dim.Render(" · ") + m.accent().Render(m.cfg.Mode) +
-		dim.Render(fmt.Sprintf(" · %d %s", n, map[bool]string{true: "rule", false: "rules"}[n == 1]))
+	h := ui.Bold(m.cfg.Name) + dim.Render(" · ") + m.accent().Render(m.cfg.Mode)
+	if m.cfg.After != "" {
+		h += dim.Render(" (until stop, then ") + accentStyle(m.cfg.After).Render(m.cfg.After) + dim.Render(")")
+	}
+	h += dim.Render(fmt.Sprintf(" · %d %s", n, map[bool]string{true: "rule", false: "rules"}[n == 1]))
 	if d := m.counts(); d != "" {
 		h += "  " + d
 	}

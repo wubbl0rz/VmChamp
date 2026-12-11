@@ -569,6 +569,22 @@ func TestFullKeysWrap(t *testing.T) {
 	}
 }
 
+// A switch until stop shows in the header as status says it (the header
+// showed the setting's mode, not the one in force).
+func TestHeaderUntilStop(t *testing.T) {
+	m, err := New(Config{Name: "p", Mode: "all", After: "internet", Fixed: srcs, Now: func() time.Time { return now }}, &fakeEnv{file: []byte(sample)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := ansiStrip(m.header()); !strings.HasPrefix(h, "p · all (until stop, then internet) · ") {
+		t.Errorf("header %q", h)
+	}
+	m.cfg.After = ""
+	if h := ansiStrip(m.header()); strings.Contains(h, "until") {
+		t.Errorf("header %q", h)
+	}
+}
+
 // A row too long for its box ends in "…" (a rule's comment stopped at the
 // border mid-word, as if that was all of it).
 func TestRowCutMarked(t *testing.T) {

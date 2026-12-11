@@ -309,6 +309,9 @@ section after the version it tags).
   and L layout were cut off at 80 columns); a row too long for its box
   ends in "…"; a window too small for the boxes says so instead of
   breaking them.
+- The filter view's header shows the network mode in force: after
+  `vmchamp setup network=all-until-stop` it said the setting's mode,
+  now "all (until stop, then internet)", as `vmchamp status` does.
 - **`vmchamp setup` redraws when the window changes size**, at once and
   without leftovers, and its keys line says "Enter opens" on custom
   setup (it said "Enter next" and opened the editor).
