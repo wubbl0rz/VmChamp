@@ -1,6 +1,8 @@
 package plan
 
 import (
+	"encoding/xml"
+	"io"
 	"os/exec"
 	"strings"
 	"testing"
@@ -19,6 +21,29 @@ func TestDesktopScriptsParse(t *testing.T) {
 			if out, err := c.CombinedOutput(); err != nil {
 				t.Errorf("%s -n %s: %v\n%s", sh, name, err, out)
 			}
+		}
+	}
+}
+
+// The menu is valid XML, and neither it nor the X resources have a
+// single quote: both go into the single-quoted sh -c of the session.
+func TestDesktopMenu(t *testing.T) {
+	d := xml.NewDecoder(strings.NewReader(desktopMenu))
+	for {
+		if _, err := d.Token(); err == io.EOF {
+			break
+		} else if err != nil {
+			t.Fatalf("menu: %v", err)
+		}
+	}
+	for name, s := range map[string]string{"menu": desktopMenu, "resources": desktopResources} {
+		if strings.Contains(s, "'") {
+			t.Errorf("%s has a single quote", name)
+		}
+	}
+	for _, want := range []string{`id="root-menu"`, "exec xterm", "Reconfigure"} {
+		if !strings.Contains(desktopMenu, want) {
+			t.Errorf("menu: no %q", want)
 		}
 	}
 }

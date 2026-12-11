@@ -73,6 +73,24 @@ XTerm*cursorColor: #fcd23c
 XTerm*selectToClipboard: true
 XTerm*saveLines: 10000`
 
+// desktopMenu is Openbox's right-click menu: a terminal in /work and
+// reloading Openbox, nothing of the distro's (its default menu has
+// entries a dev machine lacks, Debian's a part that needs the menu
+// package). No Exit: the session starts Openbox again anyway. No single
+// quotes (it is in a single-quoted sh -c).
+const desktopMenu = `<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="vmchamp">
+    <item label="Terminal">
+      <action name="Execute"><command>sh -c "cd /work 2&gt;/dev/null || cd; exec xterm"</command></action>
+    </item>
+    <separator />
+    <item label="Reload Openbox">
+      <action name="Reconfigure" />
+    </item>
+  </menu>
+</openbox_menu>`
+
 // DesktopSession is the script the machine's user runs (sh -s -- ACTION
 // [WALLPAPER]): start starts the desktop unless it runs (Xvnc on
 // DesktopDisplay, Openbox, an xterm in /work; the wallpaper, a file in
@@ -119,7 +137,22 @@ setsid sh -c '
   # vmchamp draws the wallpaper itself (no tool of the distro needed) and
   # fits it anew whenever the viewer resizes the screen.
   [ -z "$wall" ] || ` + GuestBin + ` internal guest wallpaper "$wall" &
-  openbox &
+  # Openbox with a menu of its own (desktopMenu): the rc.xml of the
+  # distro (keys, mouse), copied into the runtime dir with only that
+  # menu in it; nothing in the home. Started again should it end (a crash, or
+  # Exit) while the desktop runs.
+  d=${pidf%/*}
+  cat > "$d/openbox-menu.xml" <<"EOF"
+` + desktopMenu + `
+EOF
+  rc=
+  if [ -f /etc/xdg/openbox/rc.xml ]; then
+    rc=$d/openbox-rc.xml
+    sed -e "/<file>.*<\/file>/d" \
+      -e "s|^\([[:space:]]*\)<menu>[[:space:]]*$|&\n\1  <file>$d/openbox-menu.xml</file>|" \
+      /etc/xdg/openbox/rc.xml > "$rc"
+  fi
+  (while kill -0 $x 2>/dev/null; do openbox ${rc:+--config-file "$rc"}; sleep 1; done) &
   (cd /work 2>/dev/null || cd; exec xterm -geometry 100x28+60+60) &
   wait $x
 ' desktop "$wall" "$pidf" </dev/null >"$log" 2>&1 &
