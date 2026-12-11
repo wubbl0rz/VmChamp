@@ -561,9 +561,9 @@ func TestBackendRowNoVMs(t *testing.T) {
 		h    Host
 		want string
 	}{
-		{Host{CPUs: 4, Engine: true, NoVMs: "no /dev/kvm"}, "this host cannot run VMs (no /dev/kvm)"},
-		{Host{CPUs: 4, Engine: true}, "this host cannot run VMs"},
-		{Host{CPUs: 4, NoVMs: "no /dev/kvm"}, "this host can run no machines: no container engine, no VMs (no /dev/kvm)"},
+		{Host{CPUs: 4, Engine: true, NoVMs: "no /dev/kvm"}, "no VMs here (no /dev/kvm)"},
+		{Host{CPUs: 4, Engine: true}, "no VMs here"},
+		{Host{CPUs: 4, NoVMs: "no /dev/kvm"}, "no engine and no VMs here (no /dev/kvm)"},
 	} {
 		s := Proposal(Defaults(tc.h), tc.h)
 		r := rowNamed(Rows(&s, tc.h), "backend")

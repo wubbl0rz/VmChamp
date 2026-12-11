@@ -1,4 +1,4 @@
-summary = "vmchamp inside, for machines of its own; their first start takes minutes and GBs"
+summary = "vmchamp inside; its first start takes minutes and GBs"
 
 # Inner machines are containers of the machine's Docker or Podman, or
 # VMs on its /dev/kvm (vm with nested). vmchamp never turns either on

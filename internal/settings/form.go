@@ -41,9 +41,9 @@ func Rows(s *Settings, h Host) []ui.Row {
 		}
 		backend.Ends = func() (bool, bool) { return at(slices.Index(bs, s.Backend), len(bs)) }
 	} else if h.NoMachines() {
-		backend.Note = func() string { return "this host can run no machines: no container engine, no VMs" + noVMsWhy(h) }
+		backend.Note = func() string { return "no engine and no VMs here" + noVMsWhy(h) }
 	} else {
-		backend.Note = func() string { return "this host cannot run VMs" + noVMsWhy(h) }
+		backend.Note = func() string { return "no VMs here" + noVMsWhy(h) }
 	}
 	rows := []ui.Row{
 		backend,
@@ -168,7 +168,7 @@ func mountsRow(s *Settings) ui.Row {
 			}
 			return cmp.Or(strings.Join(ws, " · "), "none")
 		},
-		Locked: func() string { return "vmchamp mounts add|rm DIR changes them" },
+		Locked: func() string { return "vmchamp mounts add|rm DIR" },
 	}
 }
 

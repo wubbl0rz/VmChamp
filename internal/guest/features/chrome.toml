@@ -1,4 +1,4 @@
-summary = "Google Chrome (on Arch: Chromium); the command is chromium"
+summary = "Google Chrome (Arch: Chromium), run as chromium"
 
 # Its sandbox is a user namespace (chrome-sandbox, setuid root, is
 # stripped without sudo).
