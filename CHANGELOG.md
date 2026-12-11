@@ -190,6 +190,10 @@ section after the version it tags).
 
 ### Changed
 
+- Setup form: features comes after mounts (the lists together), and the name row shows a cursor (▏) when chosen: typing renames.
+
+- A new custom setup's template is short: two lines on top, one per function; the details are in the guide.
+
 - The setup form shows both arrows (‹ ›) on the chosen row always; the one toward an end the value is at is dim, so the value no longer jumps.
 
 - **Filter view keys**: every key now shows under the lists, always (two

@@ -528,6 +528,9 @@ func (f *form) frame(final bool) []string {
 			switch {
 			case f.typing:
 				v = f.typed + "▏"
+			case r.Set != nil && r.Move == nil && r.Sub == nil && why == "":
+				// A row only typing changes (name): the cursor says so.
+				v += "▏"
 			case r.Move != nil && r.Sub == nil && why == "":
 				// Both arrows always, so the value keeps its place; one
 				// toward an end it is at is dim (painted after the padding).

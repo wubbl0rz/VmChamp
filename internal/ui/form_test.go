@@ -778,3 +778,23 @@ func TestFormValueStays(t *testing.T) {
 }
 
 func plainText(s string) string { return escape.ReplaceAllString(s, "") }
+
+// A chosen row only typing changes shows a cursor after its value; a
+// row with ←→ does not, nor one not chosen.
+func TestFormTypeCursor(t *testing.T) {
+	f := newForm([]Row{
+		{Label: "name", Value: func() string { return "app" }, Set: func(string) error { return nil }},
+		{Label: "sudo", Value: func() string { return "yes" }, Move: func(int) {}},
+	})
+	fr := f.frame(false)
+	if l := noColor(fr[0]); !strings.Contains(l, "app▏") {
+		t.Errorf("chosen name row %q: no cursor", l)
+	}
+	if l := noColor(fr[1]); strings.Contains(l, "▏") {
+		t.Errorf("sudo row %q: a cursor", l)
+	}
+	f.key("down")
+	if l := noColor(f.frame(false)[0]); strings.Contains(l, "▏") {
+		t.Errorf("name row not chosen %q: a cursor", l)
+	}
+}

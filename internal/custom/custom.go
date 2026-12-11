@@ -30,21 +30,10 @@ const (
 // they get and examples commented out. A file that is not there is the
 // same as this.
 const Template = `#!/bin/sh
-# Custom setup of this project's machines (vmchamp setup opens it).
-# Only the two functions below; nothing outside them but comments.
-# Each runs with sh -e. Both get: VMCHAMP_STAGE (layer or user), ID and
-# VERSION_ID (os-release), VMCHAMP_FAMILY (debian ubuntu fedora rhel
-# arch), VMCHAMP_PKG (apt dnf pacman), VMCHAMP_KIND (vm container),
-# VMCHAMP_USER, VMCHAMP_SUDO (yes no), VMCHAMP_PROJECT.
-# The whole file, run_layer too, is readable in the machine
-# (/etc/vmchamp/custom.sh): put no secrets in it.
+# Custom setup of this project's machines. Readable in the machine: no secrets.
+# Variables and rules: vmchamp's guide, setup.md (Custom setup).
 
-# As root, once, into a layer of this project's own (cached): packages,
-# files in /etc, services. No /work and no home here (HOME is a temporary
-# dir); it must not write to /home or /root. A change makes the next
-# start build the layer and the machine anew.
-# With sudo=no, vmchamp takes away sudo, the groups sudo, wheel, admin
-# and docker, its sudoers and setuid bits at every start.
+# As root, once, cached: packages, /etc, services.
 run_layer() {
 	:
 	# case $VMCHAMP_PKG in
@@ -54,9 +43,7 @@ run_layer() {
 	# esac
 }
 
-# As the user, without sudo, in the home, in the project's network mode:
-# at the first start of a new machine and after it changed. /work is
-# there. It fails: a warning, and it runs again at the next start.
+# As the user, in the home, at a new machine's first start.
 run_user() {
 	:
 	# cd /work && mise install
