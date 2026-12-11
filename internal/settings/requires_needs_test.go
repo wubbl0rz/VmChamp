@@ -9,7 +9,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-const innerNeeds = "needs docker or podman, or nested"
+const innerNeeds = "needs docker or podman, or nested on"
 
 // needsHost has features that need others or nested: vmchamp (docker
 // or podman or nested, as the built-in one), kvmonly (nested),
@@ -39,8 +39,8 @@ func TestFeatureMisfitNeeds(t *testing.T) {
 		// nested is a vm's only
 		{Settings{Backend: engine.BackendContainer, Distro: "debian", Nested: true, Features: "vmchamp"}, "feature vmchamp needs podman"},
 		{Settings{Backend: engine.BackendVM, Distro: "debian", Nested: true, Features: "kvmonly"}, ""},
-		{Settings{Backend: engine.BackendVM, Distro: "debian", Features: "kvmonly"}, "feature kvmonly needs nested"},
-		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "kvmonly"}, "feature kvmonly does not fit a container with debian: needs a vm with nested"},
+		{Settings{Backend: engine.BackendVM, Distro: "debian", Features: "kvmonly"}, "feature kvmonly needs nested on"},
+		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "kvmonly"}, "feature kvmonly does not fit a container with debian: needs a vm with nested on"},
 		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "build,needsbuild"}, ""},
 		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "needsbuild"}, "feature needsbuild needs build"},
 	} {
@@ -123,7 +123,7 @@ func TestFeatureRowsNeeds(t *testing.T) {
 		t.Fatalf("nested: %q", s.Features)
 	}
 	nested.Move(-1)
-	if s.Nested || s.Features != "" || inner.Locked() != innerNeeds || rs["f:kvmonly"].Locked() != "needs nested" {
+	if s.Nested || s.Features != "" || inner.Locked() != innerNeeds || rs["f:kvmonly"].Locked() != "needs nested on" {
 		t.Errorf("nested off: %v %q locked %q", s.Nested, s.Features, inner.Locked())
 	}
 	// Two of its alternatives on: one off keeps it.
@@ -142,7 +142,7 @@ func TestFeatureRowsNeeds(t *testing.T) {
 	if rs["backend"].Move(1); s.Backend != engine.BackendContainer {
 		t.Fatalf("backend → %s", s.Backend)
 	}
-	if s.Features != "" || inner.Locked() != "needs podman" || rs["f:kvmonly"].Locked() != "needs a vm with nested" {
+	if s.Features != "" || inner.Locked() != "needs podman" || rs["f:kvmonly"].Locked() != "needs a vm with nested on" {
 		t.Errorf("backend container: %q, locked %q, kvmonly %q", s.Features, inner.Locked(), rs["f:kvmonly"].Locked())
 	}
 	// A chain: needsbuild goes with build.
@@ -181,7 +181,7 @@ func TestFeatureMisfitBuiltinVmchamp(t *testing.T) {
 	}
 	of := guest.CatalogLookup(cat)
 	s := Settings{Backend: engine.BackendVM, Distro: "debian", Features: "vmchamp"}
-	if err := s.FeatureMisfit(of); err == nil || err.Error() != "feature vmchamp needs docker or podman, or nested" {
+	if err := s.FeatureMisfit(of); err == nil || err.Error() != "feature vmchamp needs docker or podman, or nested on" {
 		t.Errorf("vm: %v", err)
 	}
 	s.Backend, s.Features = engine.BackendContainer, "podman,vmchamp"

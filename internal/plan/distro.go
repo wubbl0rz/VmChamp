@@ -176,7 +176,7 @@ func apt(name, title, from string, noFastfetch bool) *Distro {
 		locale: func(l string) string {
 			entry := shq.Quote(l + " UTF-8")
 			return `if grep -qxF ` + entry + ` /usr/share/i18n/SUPPORTED; then printf '%s\n' ` + entry + ` >> /etc/locale.gen && locale-gen && update-locale LANG=` + shq.Quote(l) + `; ` +
-				`else echo ` + shq.Quote("vmchamp: "+title+" has no locale "+l+", keeping C.UTF-8") + ` >&2; fi`
+				`else ` + warnMark(title+" has no locale "+l+": the machine keeps C.UTF-8") + `; fi`
 		},
 		localeConf: `update-locale LANG=C.UTF-8`,
 		kernel:     initramfsTools(func(arch string) string { return "linux-image-" + arch }, "systemd-resolved"),
@@ -298,7 +298,7 @@ func langpack(title string) func(l string) string {
 		lang, _, _ := strings.Cut(l, "_")
 		lang, _, _ = strings.Cut(lang, ".")
 		return `if dnf -y install glibc-langpack-` + shq.Quote(lang) + `; then printf 'LANG=%s\n' ` + shq.Quote(l) + ` > /etc/locale.conf; ` +
-			`else echo ` + shq.Quote("vmchamp: "+title+" has no locale "+l+", keeping C.UTF-8") + ` >&2; fi`
+			`else ` + warnMark(title+" has no locale "+l+": the machine keeps C.UTF-8") + `; fi`
 	}
 }
 
@@ -381,7 +381,7 @@ func localeGen(title string) func(l string) string {
 	return func(l string) string {
 		entry := shq.Quote(l + " UTF-8")
 		return `if grep -qxF ` + entry + ` /usr/share/i18n/SUPPORTED; then printf '%s\n' ` + entry + ` >> /etc/locale.gen && locale-gen && printf 'LANG=%s\n' ` + shq.Quote(l) + ` > /etc/locale.conf; ` +
-			`else echo ` + shq.Quote("vmchamp: "+title+" has no locale "+l+", keeping C.UTF-8") + ` >&2; fi`
+			`else ` + warnMark(title+" has no locale "+l+": the machine keeps C.UTF-8") + `; fi`
 	}
 }
 

@@ -22,14 +22,21 @@ import (
 const HashLabel = "vmchamp.hash"
 
 // StepMarker and PhaseMarker prefix the progress lines RUN steps print for
-// engine.Build; they are not shown as output.
+// engine.Build; they are not shown as output. WarnMarker starts a warning a
+// RUN step or Setup prints on stderr: the host shows the rest as a warning
+// line that stays (engine.Build, start's setup), not as passing output. A
+// marker, not a plain "warn: ", as tools in a feature print that themselves.
 const (
 	StepMarker  = "::vmchamp::step "
 	PhaseMarker = "::vmchamp::phase "
+	WarnMarker  = "::vmchamp::warn "
 )
 
 func stepMark(title string) string { return "echo " + shq.Quote(StepMarker+title) }
 func phaseMark(what string) string { return "echo " + shq.Quote(PhaseMarker+what) }
+
+// warnMark prints msg as a WarnMarker line on stderr.
+func warnMark(msg string) string { return "echo " + shq.Quote(WarnMarker+msg) + " >&2" }
 
 // aptGet prints apt's status protocol on stdout, for the build's progress.
 const aptGet = "DEBIAN_FRONTEND=noninteractive apt-get -o APT::Status-Fd=1"
@@ -209,7 +216,7 @@ func localeStep(d *Distro, h Host) string {
 	if tz := h.Timezone; tz != "" {
 		z := shq.Quote("/usr/share/zoneinfo/" + tz)
 		cmds = append(cmds, `if [ -f `+z+` ]; then ln -sf `+z+` /etc/localtime && printf '%s\n' `+shq.Quote(tz)+` > /etc/timezone; `+
-			`else echo `+shq.Quote("vmchamp: "+d.Title+" has no timezone "+tz+", keeping UTC")+` >&2; fi`)
+			`else `+warnMark(d.Title+" has no timezone "+tz+": the machine keeps UTC")+`; fi`)
 	}
 	if l := h.Locale; l != "" {
 		if l == "C.UTF-8" {
@@ -228,7 +235,7 @@ func localeStep(d *Distro, h Host) string {
 // machines are replaced (MachineHash). Bump it when existing machines lack
 // something vmchamp needs, not for what only new machines need.
 // TestMachineRev fails on every base change until someone has looked.
-const MachineRev = 23 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 24 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash covers everything that needs a new machine: MachineRev, the
 // base choices and the features (with manifest hashes). Not the base
@@ -531,7 +538,7 @@ const userPidsCheck = `if command -v podman >/dev/null && command -v systemd-run
   # Only when PID 1 gives user@ pids (else podman leaves the limit out).
   if ! pidsok && grep -qw pids "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers" 2>/dev/null; then
     systemctl restart "user@$uid.service" || true
-    pidsok || echo "vmchamp: the user's systemd does not delegate the pids controller: rootless podman run may fail until the next start" >&2
+    pidsok || echo "` + WarnMarker + `the user's systemd in the machine does not delegate the pids controller: rootless podman run may fail until the next start" >&2
   fi
 fi`
 
@@ -540,8 +547,8 @@ const pinReposFile = "/opt/vmchamp/pin-repos"
 
 // pinSetup runs pinReposFile every start, as the mode changes in place. Pins
 // stay in other modes: their hosts serve there too.
-const pinSetup = `if [ -x ` + pinReposFile + ` ]; then ` + pinReposFile + ` || echo "vmchamp: pinning the package manager's repositories failed" >&2; ` +
-	`else echo "vmchamp: the base has no ` + pinReposFile + `, the package manager's repositories are not pinned" >&2; fi`
+const pinSetup = `if [ -x ` + pinReposFile + ` ]; then ` + pinReposFile + ` || echo "` + WarnMarker + `pinning the package manager's repositories in the machine failed" >&2; ` +
+	`else echo "` + WarnMarker + `the machine's base has no ` + pinReposFile + `: the package manager's repositories are not pinned" >&2; fi`
 
 // EgressProbe (root, sh -c) checks a machine has no network of its own: TCP
 // to 1.1.1.1/2606:4700:4700::1111 :443, DNS to 8.8.8.8 (TCP and UDP) and a
@@ -674,7 +681,7 @@ var seedHome = []string{
 	`h=$(awk -F: -v u="$u" '$1==u{print $6}' /etc/passwd)`,
 	`if mountpoint -q "$h" && [ ! -e "$h/` + HomeSeedMark + `" ]; then`,
 	`  ` + seedAs + `sh -c '{ cp -r --update=none /etc/skel/. "$0/" 2>/dev/null || cp -rn /etc/skel/. "$0/"; } && touch "$0/` + HomeSeedMark + `"' "$h" ||`,
-	`    echo "vmchamp: seeding $h failed" >&2`,
+	`    echo "` + WarnMarker + `seeding the home $h in the machine failed" >&2`,
 	`fi`,
 }
 
@@ -700,9 +707,9 @@ func skillSetup() []string {
 		`chmod 644 ` + f + `.new`,
 		`mv -f ` + f + `.new ` + f,
 		`if [ -n "$h" ] && [ -d "$h" ]; then`,
-		`  ` + seedAs + `sh -c 'for l do [ -e "$l" ] || [ -L "$l" ] || { mkdir -p "${l%/*}" && ln -s "$0" "$l"; } || echo "vmchamp: cannot link $l to $0" >&2; done' ` +
+		`  ` + seedAs + `sh -c 'for l do [ -e "$l" ] || [ -L "$l" ] || { mkdir -p "${l%/*}" && ln -s "$0" "$l"; } || echo "` + WarnMarker + `cannot link $l to $0 in the machine" >&2; done' ` +
 			SkillDir + ` ` + strings.Join(links, " ") + ` ||`,
-		`    echo "vmchamp: linking the skill in $h failed" >&2`,
+		`    echo "` + WarnMarker + `linking the machine skill in $h failed" >&2`,
 		`fi`,
 	}
 }

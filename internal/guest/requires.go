@@ -300,7 +300,7 @@ func (r *Requires) possibleAny(m Machine, of Lookup, seen []*Requires) []Alterna
 }
 
 // Missing says what m lacks beyond kind and Linux ("needs docker or
-// podman, or nested"), "" if nothing. Of Any it names only the
+// podman, or nested on"), "" if nothing. Of Any it names only the
 // alternatives m could have.
 func (r *Requires) Missing(m Machine, of Lookup) string {
 	if r == nil {
@@ -391,7 +391,7 @@ func (a Alternative) met(m Machine) bool {
 	return !a.KVM || m.kvm()
 }
 
-// text is a for a reason: "docker", "build and nested".
+// text is a for a reason: "docker", "build and nested on".
 func (a Alternative) text(canKVM bool) string {
 	parts := slices.Clone(a.Features)
 	if a.KVM {
@@ -401,7 +401,7 @@ func (a Alternative) text(canKVM bool) string {
 }
 
 // anyText is the alternatives as for "needs ": "docker or podman, or
-// nested".
+// nested on".
 func (r *Requires) anyText(as []Alternative, canKVM bool) string {
 	var ts []string
 	for _, a := range as {
@@ -416,9 +416,9 @@ func (r *Requires) anyText(as []Alternative, canKVM bool) string {
 // kvmText is what gives a machine /dev/kvm.
 func kvmText(canKVM bool) string {
 	if canKVM {
-		return "nested"
+		return "nested on"
 	}
-	return "a vm with nested"
+	return "a vm with nested on"
 }
 
 // Text is r for a list: "vm", "debian,fedora", "vm; debian", "docker",

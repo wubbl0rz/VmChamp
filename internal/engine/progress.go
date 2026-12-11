@@ -137,6 +137,10 @@ func (p *progress) line(l string, stderr bool) {
 	if w := p.dl.line(l); w != "" {
 		p.warn(w)
 	}
+	if t, ok := strings.CutPrefix(l, plan.WarnMarker); ok {
+		p.warn(ui.Clean(t))
+		return
+	}
 	if t, ok := strings.CutPrefix(l, plan.StepMarker); ok {
 		// Usually start already has this title.
 		if t = ui.Clean(t); t != p.title {

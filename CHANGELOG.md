@@ -152,6 +152,9 @@ section after the version it tags).
 
 ### Changed
 
+- A feature that needs `/dev/kvm` says it needs "nested on" ("feature
+  vmchamp needs docker or podman, or nested on", "a vm with nested on"),
+  so it reads as the setting to turn on, in setup's form and at start.
 - **Shorter messages around start, stop, rm, move and fork**: one reason
   and one fix each, the command to run on a line of its own where there
   is one, paths with `~`, no how-to for what you know (`export PATH`,
@@ -355,6 +358,13 @@ section after the version it tags).
 
 ### Fixed
 
+- Warnings from inside the machine stay on the screen as warning lines
+  (also without a terminal) instead of flashing past in the spinner or
+  being dropped: a timezone or locale the base lacks (it keeps UTC /
+  C.UTF-8), the user's systemd without the pids controller (rootless
+  Podman), unpinned repositories in network mode filtered, and a home
+  that could not be seeded or get the machine skill's links. Machines
+  are replaced once (MachineRev 24).
 - `rm --leftovers` and `rm --all` named `rm --force` for a kept repo,
   which removes the current project instead: they now name
   `rm --leftovers --force` / `rm --all --force`. A no to its question

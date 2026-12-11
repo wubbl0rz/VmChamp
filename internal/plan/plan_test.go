@@ -216,7 +216,7 @@ func TestMachineHash(t *testing.T) {
 // Pins every base's instructions: a change fails until someone decides
 // whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 23, "d591fab085349b1d"
+	const rev, baseGolden = 24, "a3a563cbf33ceb51"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
@@ -588,6 +588,25 @@ func TestVimDefaults(t *testing.T) {
 		} else if src < 0 || skip < src || strings.Index(text, "set mouse=") < skip || strings.Contains(text, "s:Free") {
 			t.Errorf("%s: defaults.vim not sourced before mouse=:\n%s", d.Name, text)
 		}
+	}
+}
+
+// A timezone the base lacks warns with WarnMarker on stderr (shown on the
+// host as a warning that stays), and the step goes on.
+func TestLocaleStepWarns(t *testing.T) {
+	step := localeStep(Debian, Host{Timezone: "Mars/Olympus"})
+	script, ok := strings.CutPrefix(strings.TrimSpace(step), "RUN ")
+	if !ok {
+		t.Fatalf("no RUN step: %q", step)
+	}
+	var stdout, stderr strings.Builder
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%v: %s", err, stderr.String())
+	}
+	if want := WarnMarker + Debian.Title + " has no timezone Mars/Olympus: the machine keeps UTC\n"; stderr.String() != want {
+		t.Errorf("stderr %q, want %q", stderr.String(), want)
 	}
 }
 
