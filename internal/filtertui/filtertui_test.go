@@ -585,21 +585,21 @@ func TestRowCutMarked(t *testing.T) {
 // scrolled away); a question still shows.
 func TestTooSmall(t *testing.T) {
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
-	for _, s := range [][2]int{{30, 24}, {80, 9}} {
+	for _, s := range [][2]int{{30, 24}, {80, 8}} {
 		mm, _ := m.Update(tea.WindowSizeMsg{Width: s[0], Height: s[1]})
 		v := ansiStrip(mm.(Model).View())
-		if !strings.HasPrefix(v, "too small · at least 40×11") || strings.Contains(v, "\n") {
+		if !strings.HasPrefix(v, "too small · at least 40×10") || strings.Contains(v, "\n") {
 			t.Errorf("%v:\n%s", s, v)
 		}
 	}
 	m, _ = press(m, "d", "q")
-	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 9})
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 8})
 	if v := ansiStrip(mm.(Model).View()); !strings.Contains(v, "Save the changes?") {
 		t.Errorf("no question:\n%s", v)
 	}
-	mm, _ = newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane).Update(tea.WindowSizeMsg{Width: 80, Height: 11})
+	mm, _ = newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane).Update(tea.WindowSizeMsg{Width: 80, Height: 10})
 	if v := ansiStrip(mm.(Model).View()); strings.Contains(v, "too small") {
-		t.Errorf("80×11 is enough:\n%s", v)
+		t.Errorf("80×10 is enough:\n%s", v)
 	}
 }
 

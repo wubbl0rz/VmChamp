@@ -412,11 +412,11 @@ func (m Model) View() string {
 	w := m.w
 	help := m.helpLine(w)
 	below := 1 + 1 + lipgloss.Height(help) + 1
-	if need := 1 + 6 + below; (m.w < minWidth || m.h < need) && m.dialog() == "" {
+	if need := 1 + 5 + below; (m.w < minWidth || m.h < need) && m.dialog() == "" {
 		// The boxes would break and the header scroll away.
 		return dim.MaxWidth(m.w).Render(fmt.Sprintf("too small · at least %d×%d · q quits", minWidth, need))
 	}
-	H := max(6, m.h-1-below) // the boxes' height, borders included
+	H := max(5, m.h-1-below) // the boxes' height, borders included
 	box := func(title, tab string, p Pane, bw, bh int) string {
 		return m.frame(title, tab, m.focus == p, bw, bh, func(w, rows int) []string { return (&m).list(p, w, rows) })
 	}
