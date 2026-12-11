@@ -1,4 +1,4 @@
-summary = "Docker Engine with compose and buildx; the user joins group docker"
+summary = "Docker Engine with compose and buildx; you join group docker"
 services = ["docker"]
 groups = ["docker"]
 

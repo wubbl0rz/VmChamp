@@ -66,9 +66,12 @@ func (s *Settings) Set(h Host, key, v string) error {
 		return fmt.Errorf("unknown key %q: the keys are %s", key, strings.Join(SetupKeys(), ", "))
 	}
 	if sizeKeys[key] && !s.Sizes().Has(key) {
-		return fmt.Errorf("%s: a machine of backend %s has none, it takes what the host has", key, s.Backend)
+		return fmt.Errorf("%s: not with backend %s, which takes what the host has", key, s.Backend)
 	}
 	err := s.set(h, key, v)
+	if err != nil && key == "features" && strings.Contains(err.Error(), "feature") {
+		return err // it names the feature: "features: " would say it twice
+	}
 	if err != nil {
 		return fmt.Errorf("%s: %v", key, err)
 	}
@@ -80,7 +83,7 @@ func (s *Settings) set(h Host, key, v string) error {
 	switch key {
 	case "name":
 		if !project.ValidName(v) {
-			return fmt.Errorf("%q is not a valid name (letters, digits, - and _)", v)
+			return fmt.Errorf("%q is not a name: lowercase letters, digits, - and _, at most 32", v)
 		}
 		s.Name = v
 	case "distro":

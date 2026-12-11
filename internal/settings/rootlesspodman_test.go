@@ -13,7 +13,7 @@ import (
 
 // rootlessWhy is how setup shows the feature podman on a container
 // machine on rootless Podman: the reason start refuses it with.
-const rootlessWhy = "not in a container machine on rootless Podman: rootless containers in it would need subordinate ids its user namespace does not have; use rootful Docker or the vm backend"
+const rootlessWhy = "not in a container on rootless Podman: containers in it need subordinate ids it does not have; take backend vm or Docker"
 
 // podmanHost has a feature for rootless containers (podman) and one
 // that only makes user namespaces (chrome), on rootless Podman.
@@ -90,7 +90,7 @@ func TestAskFeaturesRootlessPodman(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if got != "chrome" || !strings.Contains(out.String(), "(not here: "+rootlessWhy+")") || !strings.Contains(out.String(), "feature podman does not fit a container machine on rootless Podman") {
+	if got != "chrome" || !strings.Contains(out.String(), "(not here: "+rootlessWhy+")") || !strings.Contains(out.String(), "feature podman does not fit a container on rootless Podman") {
 		t.Errorf("got %q\n%s", got, out.String())
 	}
 	// Before asking, the questions take it out of the proposal.
@@ -105,7 +105,7 @@ func TestAskFeaturesRootlessPodman(t *testing.T) {
 // Podman as start does; in a vm or on rootful Podman it saves.
 func TestSaveMisfitRootlessPodman(t *testing.T) {
 	s := Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "build,podman"}
-	if err := s.SaveMisfit(podmanHost); err == nil || !strings.Contains(err.Error(), "feature podman does not fit a container machine on rootless Podman") {
+	if err := s.SaveMisfit(podmanHost); err == nil || !strings.Contains(err.Error(), "feature podman does not fit a container on rootless Podman") {
 		t.Errorf("rootless Podman: %v", err)
 	}
 	rootful := podmanHost

@@ -47,7 +47,7 @@ func TestFeatureMisfit(t *testing.T) {
 	// Settings without a Linux are of the default one (Linux), for
 	// requires too.
 	s = Settings{Backend: engine.BackendVM, Features: "fed"}
-	if err := s.FeatureMisfit(requiresHost.RequiresOf); err == nil || !strings.Contains(err.Error(), "linux debian)") {
+	if err := s.FeatureMisfit(requiresHost.RequiresOf); err == nil || !strings.Contains(err.Error(), "a vm with debian:") {
 		t.Errorf("fed on the default: %v", err)
 	}
 	deb := func(n string) (*guest.Requires, bool) { return &guest.Requires{Linux: []string{"debian"}}, true }

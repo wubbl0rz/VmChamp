@@ -176,8 +176,8 @@ func testFeature(ctx context.Context, name string, o featuresOpts) error {
 			run++
 		}
 	}
-	fmt.Printf("Installing %s in %d throwaway %s (%s), %d at a time. Each takes as long as its packages;\n"+
-		"a Linux whose base is not built yet takes minutes more (the base stays, for your projects).\n",
+	fmt.Printf("Installing %s in %d throwaway %s (%s), %d at a time;\n"+
+		"a Linux without a built base takes minutes more (the base stays for your projects).\n",
 		name, run, plural(run, "layer"), strings.Join(backendsText(backends), " and "), min(run, testParallel))
 	started := time.Now()
 	out := &lineWriter{w: os.Stdout}

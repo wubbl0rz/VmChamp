@@ -352,6 +352,7 @@ Delete your own feature, after asking. Projects that still have it
 fail to start until vmchamp features rm takes it out.
 
 Options:
+  -y, --yes   do not ask
   -h, --help  show this help
 
 Examples:

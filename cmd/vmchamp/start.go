@@ -267,10 +267,10 @@ func (st *starter) prepare() (warn, err error) {
 		return nil, err
 	}
 	if err := s.NoSudoConflict(func(n string) []string { return st.cat[n].Groups }); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %s", err, setupCommand(p))
 	}
 	if err := s.FeatureMisfit(guest.CatalogLookup(st.cat)); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %s", err, setupCommand(p))
 	}
 	// Before anything builds: a custom setup that does not parse stops it.
 	if _, st.custom, err = projectCustom(p); err != nil {
@@ -346,7 +346,7 @@ func (st *starter) checkHost() error {
 		}
 		caps := engine.EngineCapsOf(st.ctx)
 		if err := s.NestedContainersMisfit(guest.CatalogLookup(st.cat), caps); err != nil {
-			return err
+			return fmt.Errorf("%w: %s", err, setupCommand(st.p))
 		}
 	}
 	return nil

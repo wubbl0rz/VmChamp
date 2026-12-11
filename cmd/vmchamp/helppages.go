@@ -416,7 +416,9 @@ when the editor closes. Built-in features cannot be edited.`,
 		usage: []string{"features delete NAME"},
 		about: `Delete your own feature, after asking. Projects that still have it
 fail to start until vmchamp features rm takes it out.`,
-		opts: [][2]string{},
+		opts: [][2]string{
+			{"-y, --yes", "do not ask"},
+		},
 		examples: []string{
 			"vmchamp features delete mytools",
 		},

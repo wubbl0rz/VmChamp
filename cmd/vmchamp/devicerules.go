@@ -74,7 +74,7 @@ func giveDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask
 		if len(added) > 0 {
 			ui.Warn(os.Stdout, "%d of the devices are not yours on this host: vmchamp setup (the form) gives them to you, or:", len(added))
 		} else {
-			fmt.Printf("No project picks %d device(s) given to you any more: vmchamp setup (the form) takes them back, or:\n", len(removed))
+			fmt.Printf("No project uses %s given to you any more: vmchamp setup (the form) takes them back, or:\n", fmt.Sprintf("%d %s", len(removed), plural(len(removed), "device")))
 		}
 		fmt.Println(ui.Cyan(usb.RuleHelp(out)))
 		return nil

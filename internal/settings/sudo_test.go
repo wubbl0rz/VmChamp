@@ -140,7 +140,7 @@ func TestNestedContainersMisfit(t *testing.T) {
 		want     string
 	}{
 		{Settings{Backend: engine.BackendContainer, Features: "build,podman"}, false, ""},
-		{Settings{Backend: engine.BackendContainer, Features: "build,podman"}, true, "feature podman does not fit a container machine on rootless Podman"},
+		{Settings{Backend: engine.BackendContainer, Features: "build,podman"}, true, "feature podman does not fit a container on rootless Podman"},
 		{Settings{Backend: engine.BackendContainer, Features: "chrome"}, true, ""},
 		{Settings{Backend: engine.BackendContainer, Distro: "alma9", Features: "podman"}, false, ""},
 		{Settings{Backend: engine.BackendVM, Distro: "alma8", Features: "podman"}, true, ""},
@@ -149,7 +149,7 @@ func TestNestedContainersMisfit(t *testing.T) {
 		switch {
 		case c.want == "" && err != nil:
 			t.Errorf("%+v rootless %v: %v", c.s, c.rootless, err)
-		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "vmchamp setup")):
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("%+v rootless %v: %v, want %q", c.s, c.rootless, err, c.want)
 		}
 	}

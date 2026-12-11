@@ -152,6 +152,18 @@ section after the version it tags).
 
 ### Changed
 
+- Setup's texts are shorter: the built-in features' summaries fit the
+  setup form and `vmchamp features` (no more cut off with "…"); a
+  feature that does not fit says why in one line ("feature docker does
+  not fit a container with debian: vm only: in a container take
+  podman"), and `start` names `vmchamp setup` below it; clearer notes
+  and errors for memory, disk, name, clone and the sizes of a container.
+  A feature's summary is no longer part of its cache key: a new text
+  builds no new layer (this once, machines with built-in features are
+  made anew at their next start).
+- `vmchamp features delete` takes `-y`/`--yes`; without a terminal and
+  without it, it fails naming `--yes`.
+
 - `vmchamp --help` no longer explains `-m`: it is no global option
   (`vmchamp -m x status` is an error), and each command that takes it
   lists it in its own help.

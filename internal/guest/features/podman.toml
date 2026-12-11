@@ -1,4 +1,4 @@
-summary = "rootless Podman for the user, storage on the machine disk"
+summary = "rootless Podman, storage on the machine disk"
 
 # Rootless containers: user namespaces, and newuidmap and newgidmap
 # (file capabilities) to map the subordinate ids.

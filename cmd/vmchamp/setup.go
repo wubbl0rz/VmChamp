@@ -246,10 +246,10 @@ func setup(ctx context.Context, args []string) error {
 			saved = "settings saved " + ui.Dim("·") + " "
 		}
 		if _, rootless := m.Labels[engine.USBNodesLabel]; rootless {
-			fmt.Printf("%s  %s%s applies them %s\n", ui.Bold(p.Name), saved, ui.Cyan("vmchamp stop"+hereOpt(p)+" && vmchamp start --recreate"+hereOpt(p)), ui.Dim("(a rootless engine: devices only in a new machine)"))
+			fmt.Printf("%s  %s%s applies them%s\n", ui.Bold(p.Name), saved, ui.Cyan("vmchamp stop"+hereOpt(p)+" && vmchamp start --recreate"+hereOpt(p)), ui.Aside("a rootless engine gives devices only to a new machine"))
 			return nil
 		}
-		fmt.Printf("%s  %sthe running machine takes the devices at once (vmchamp status shows them)\n", ui.Bold(p.Name), saved)
+		fmt.Printf("%s  %sthe running machine takes the devices now %s %s\n", ui.Bold(p.Name), saved, ui.Dim("·"), ui.Cyan("vmchamp status"+hereOpt(p)))
 		return nil
 	}
 	if pairs == nil { // the form's save said "settings saved" already
@@ -520,7 +520,7 @@ func noSettingsError(p *project.Project) error {
 // outOfRange warns that p's saved sizes do not fit this host and start
 // uses the fitted ones (notes from settings.Fit).
 func outOfRange(p *project.Project, notes []string) string {
-	return fmt.Sprintf("%s's settings do not fit this host, start uses %s · %s saves them so", p.Name, strings.Join(notes, ", "), ui.Cyan("vmchamp setup"))
+	return fmt.Sprintf("%s's settings do not fit this host, start uses %s · %s saves the sizes that fit", p.Name, strings.Join(notes, ", "), ui.Cyan("vmchamp setup"))
 }
 
 // runSetup asks the settings, proposing cur (nil: host defaults), and

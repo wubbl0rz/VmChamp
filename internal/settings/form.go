@@ -2,7 +2,6 @@ package settings
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -198,7 +197,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 	rows := []ui.Row{
 		{
 			Label: "cpus", Value: func() string { return strconv.Itoa(s.CPUs) },
-			Note:   func() string { return fmt.Sprintf("host: %d", h.CPUs) },
+			Note:   func() string { return fmt.Sprintf("the host has %d", h.CPUs) },
 			Values: func() []string { return []string{strconv.Itoa(max(h.CPUs, 99))} },
 			Move: func(d int) {
 				s.CPUs = max(s.CPUs+cmp.Or(d, 1), 1)
@@ -213,9 +212,9 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 			Label: "memory", Value: func() string { return FormatMem(s.MemMiB) },
 			Note: func() string {
 				if c := MemCap(h); c > 0 && s.MemMiB >= c {
-					return fmt.Sprintf("max · host: %s, %s stay free", hostMem(h), FormatMem(hostReserveMiB))
+					return fmt.Sprintf("max, %s left to the host", FormatMem(hostReserveMiB))
 				}
-				return "host: " + hostMem(h)
+				return "the host has " + hostMem(h)
 			},
 			// The widest below 2 GiB (256 MiB steps) and the most.
 			Values: func() []string { return []string{FormatMem(1792), FormatMem(cmp.Or(MemCap(h), 1024*1024))} },
@@ -239,7 +238,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 		},
 		{
 			Label: "disk", Value: func() string { return strconv.Itoa(s.DiskGiB) + " GiB" },
-			Note:   func() string { return "grows only" },
+			Note:   func() string { return "can only grow" },
 			Values: func() []string { return []string{strconv.Itoa(MaxDiskGiB) + " GiB"} },
 			Move:   func(d int) { s.DiskGiB = min(max(next(s.DiskGiB, 5, cmp.Or(d, 1)), minDiskGiB), MaxDiskGiB) },
 			Ends:   func() (bool, bool) { return s.DiskGiB <= minDiskGiB, s.DiskGiB >= MaxDiskGiB },
@@ -277,7 +276,7 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 		clone.Locked = func() string { return noGitNote }
 	}
 	return append(rows,
-		yesNoRow("ssh_agent", &s.SSHAgent, "your keys, via the agent", "no ssh agent"),
+		yesNoRow("ssh_agent", &s.SSHAgent, "your keys, via your ssh agent", "no keys from the host"),
 		ui.Row{
 			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Values: yesNoValues, Hidden: lacks(s, engine.SizeNested),
 			Note: func() string { return pick(s.Nested, "VMs inside, group kvm", "no VMs inside") },
@@ -551,7 +550,7 @@ func featureRow(s *Settings, h Host, c FeatureChoice) ui.Row {
 }
 
 // featuresHelp is the features' help in setup's questions.
-const featuresHelp = "installed once per Linux and set of features into a cache every project with them shares; typed: all at once, as docker build or none"
+const featuresHelp = "names, as docker build, or none; built once per Linux and set of features, shared by every project with them"
 
 // noVMsWhy is h.NoVMs for after a note, as " (no /dev/kvm)".
 func noVMsWhy(h Host) string {
@@ -651,7 +650,7 @@ func yesNo(b bool) string {
 // no notes: they keep longer helps (backendHelp, networkHelp, sudoHelp).
 
 const (
-	backendHelp = "vm: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; container: a container of the host's engine (Docker or Podman), for hosts without VMs: it shares the host's kernel"
+	backendHelp = "vm: a VM with its own kernel (QEMU, built in) · container: Docker or Podman on the host, sharing its kernel; for hosts without VMs"
 	networkHelp = "all: everything is allowed · internet: the internet only, no LAN or host · filtered: only what you allow (vmchamp filter) · closed: no network"
 	sudoHelp    = "yes: sudo without a password · no: no sudo, no root at all"
 	// sudoRootful is sudoWarning on backend container on a rootful engine
@@ -659,7 +658,7 @@ const (
 	sudoRootful = "careful on %s: root in the machine is root on the host for /work and the home"
 	// noGitNote stands by clone where the project directory is no git repo.
 	noGitNote = "no .git found"
-	noGitHelp = "clone needs the project directory to be a git repo: git init there, then vmchamp setup again"
+	noGitHelp = "the project directory is no git repo"
 )
 
 // yesNoValues are a yes/no row's Values.
@@ -810,7 +809,7 @@ func parseDisk(a string) (int, error) {
 		return 0, fmt.Errorf("%q is not a disk size (%d to %d GiB)", a, minDiskGiB, MaxDiskGiB)
 	}
 	if n > MaxDiskGiB {
-		return 0, fmt.Errorf("%d GiB is more than a disk may have (at most %d GiB): a disk never shrinks", n, MaxDiskGiB)
+		return 0, fmt.Errorf("%d GiB is too big: at most %d GiB", n, MaxDiskGiB)
 	}
 	return n, nil
 }
@@ -836,7 +835,7 @@ func memParser(h Host) func(string) (int, error) {
 	return func(a string) (int, error) {
 		b, err := runcfg.ParseMemory(a)
 		if err != nil || b < minMemMiB<<20 {
-			return 0, errors.New(strconv.Quote(a) + " is not an amount of memory")
+			return 0, fmt.Errorf("%q is not an amount of memory: at least %s, as 8G or 512M", a, FormatMem(minMemMiB))
 		}
 		n := int(b >> 20)
 		if c := MemCap(h); c > 0 && n > c {

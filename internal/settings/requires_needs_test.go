@@ -32,19 +32,19 @@ func TestFeatureMisfitNeeds(t *testing.T) {
 		s    Settings
 		want string // "" fits
 	}{
-		{Settings{Backend: engine.BackendVM, Distro: "debian", Features: "vmchamp"}, "feature vmchamp " + innerNeeds + "; turn on what it needs, or turn vmchamp off, in vmchamp setup"},
+		{Settings{Backend: engine.BackendVM, Distro: "debian", Features: "vmchamp"}, "feature vmchamp " + innerNeeds},
 		{Settings{Backend: engine.BackendVM, Distro: "debian", Features: "docker,vmchamp"}, ""},
 		{Settings{Backend: engine.BackendVM, Distro: "debian", Features: "podman,vmchamp"}, ""},
 		{Settings{Backend: engine.BackendVM, Distro: "debian", Nested: true, Features: "vmchamp"}, ""},
 		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "podman,vmchamp"}, ""},
-		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "vmchamp"}, "feature vmchamp needs podman; turn on what it needs"},
+		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "vmchamp"}, "feature vmchamp needs podman"},
 		// nested is a vm's only
 		{Settings{Backend: engine.BackendContainer, Distro: "debian", Nested: true, Features: "vmchamp"}, "feature vmchamp needs podman"},
 		{Settings{Backend: engine.BackendVM, Distro: "debian", Nested: true, Features: "kvmonly"}, ""},
-		{Settings{Backend: engine.BackendVM, Distro: "debian", Features: "kvmonly"}, "feature kvmonly needs nested; turn on what it needs, or turn kvmonly off"},
-		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "kvmonly"}, "feature kvmonly does not fit this machine (backend container, linux debian): needs a vm with nested; turn it off, or change backend or linux, in vmchamp setup"},
+		{Settings{Backend: engine.BackendVM, Distro: "debian", Features: "kvmonly"}, "feature kvmonly needs nested"},
+		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "kvmonly"}, "feature kvmonly does not fit a container with debian: needs a vm with nested"},
 		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "build,needsbuild"}, ""},
-		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "needsbuild"}, "feature needsbuild needs build;"},
+		{Settings{Backend: engine.BackendContainer, Distro: "debian", Features: "needsbuild"}, "feature needsbuild needs build"},
 	} {
 		err := tc.s.FeatureMisfit(needsHost.RequiresOf)
 		switch {
@@ -207,11 +207,11 @@ func TestFeatureMisfitBuiltinVmchamp(t *testing.T) {
 	}
 	of := guest.CatalogLookup(cat)
 	s := Settings{Backend: engine.BackendVM, Distro: "debian", Features: "vmchamp"}
-	if err := s.FeatureMisfit(of); err == nil || err.Error() != "feature vmchamp needs docker or podman, or nested; turn on what it needs, or turn vmchamp off, in vmchamp setup" {
+	if err := s.FeatureMisfit(of); err == nil || err.Error() != "feature vmchamp needs docker or podman, or nested" {
 		t.Errorf("vm: %v", err)
 	}
 	s.Backend, s.Features = engine.BackendContainer, "podman,vmchamp"
-	if err := s.FeatureMisfit(of); err == nil || err.Error() != "feature vmchamp does not fit this machine (backend container, linux debian): vm only: a container machine cannot run machines of its own; turn it off, or change backend or linux, in vmchamp setup" {
+	if err := s.FeatureMisfit(of); err == nil || err.Error() != "feature vmchamp does not fit a container with debian: vm only: a container machine cannot run machines of its own" {
 		t.Errorf("container: %v", err)
 	}
 	for _, s := range []Settings{

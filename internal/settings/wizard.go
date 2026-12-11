@@ -278,7 +278,7 @@ func askDistro(ctx context.Context, r *bufio.Reader, w io.Writer, s Settings) (*
 	help := fmt.Sprintf("a number from 1 to %d, or the name", len(ds))
 	if more := moreNames(); more != "" {
 		fmt.Fprintf(w, "               %s\n", ui.Dim("more: "+more))
-		help += ", also of one more"
+		help += ", also one of more"
 	}
 	for {
 		a, err := ui.Field(ctx, r, w, "linux", s.Distro, help)
@@ -418,7 +418,7 @@ func askFeatures(ctx context.Context, r *bufio.Reader, w io.Writer, h Host, s Se
 		fs, err := ParseFeatures(a)
 		for _, n := range fs {
 			if err == nil && !slices.ContainsFunc(h.Features, func(c FeatureChoice) bool { return c.Name == n }) {
-				err = fmt.Errorf("no feature %s (? lists them)", n)
+				err = fmt.Errorf("no feature %s: ? lists them", n)
 			}
 		}
 		try := &Settings{NoSudo: s.NoSudo, Backend: s.Backend, Distro: s.Distro, Nested: s.Nested, Features: strings.Join(fs, ",")}

@@ -81,7 +81,7 @@ func TestChangeFeatures(t *testing.T) {
 		t.Errorf("add podman on alma8: %v %v %q", ok, err, alma.Features)
 	}
 	ctr := &settings.Settings{Backend: engine.BackendContainer}
-	if ok, _, err := change(ctr, true, "docker"); ok || err == nil || !strings.Contains(err.Error(), "feature docker does not fit this machine (backend container") {
+	if ok, _, err := change(ctr, true, "docker"); ok || err == nil || !strings.Contains(err.Error(), "feature docker does not fit a container") {
 		t.Errorf("add docker to a container: %v %v", ok, err)
 	}
 	// rm keeps what another needs (vmchamp needs docker, podman or kvm).
@@ -126,7 +126,7 @@ func TestFeaturesAddRmCommand(t *testing.T) {
 	if out, _, code := runMain(t, "features", "add", "podman"); code != 0 || out != p.Name+" has podman already\n" {
 		t.Errorf("add again: %d %q", code, out)
 	}
-	if _, errOut, code := runMain(t, "features", "add", "docker"); code != 1 || !strings.Contains(errOut, "feature docker does not fit this machine") {
+	if _, errOut, code := runMain(t, "features", "add", "docker"); code != 1 || !strings.Contains(errOut, "feature docker does not fit a container") {
 		t.Errorf("add docker: %d %q", code, errOut)
 	}
 	if _, errOut, code := runMain(t, "features", "add"); code != 2 || !strings.Contains(errOut, "which feature?") {
