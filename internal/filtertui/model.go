@@ -121,7 +121,8 @@ type Model struct {
 	errText  string // a save that failed
 	warnText string // why a key did nothing, until the next key
 
-	pick pickState // the picker of the network mode (m)
+	pick   pickState   // the picker of the network mode (m)
+	choice choiceState // allow a blocked host's group or only it (Enter)
 
 	editing bool
 	adding  bool
@@ -363,6 +364,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.confirmKey(msg.String())
 		case m.pick.on:
 			return m.pickKey(msg.String())
+		case m.choice.on:
+			return m.choiceKey(msg.String())
 		case m.gview.save:
 			return m.saveAskKey(msg.String())
 		case m.gview.naming:
@@ -528,6 +531,8 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		*c = max(0, len(vis)-1)
 	case "e", "enter":
 		switch {
+		case !rules && k == "enter" && at >= 0 && m.shownBlocks()[at].GroupAllow != "":
+			m.choice = choiceState{on: true, t: m.shownBlocks()[at]}
 		case !rules && k == "enter" && at >= 0:
 			m.allow(at)
 		case rules && at >= 0 && m.items[at].Timed:
@@ -586,11 +591,17 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 // denied it, else last.
 func (m *Model) allow(i int) {
 	t := m.shownBlocks()[i]
-	if m.has(t.Allow, -1) >= 0 {
+	m.allowRule(t, t.Allow)
+}
+
+// allowRule stages rule, to allow block t: above the rule that denied
+// t, else last.
+func (m *Model) allowRule(t blocks.Target, rule string) {
+	if m.has(rule, -1) >= 0 {
 		m.say("there already")
 		return
 	}
-	r, err := m.rs.ParseLine(t.Allow)
+	r, err := m.rs.ParseLine(rule)
 	if err != nil {
 		m.errText = err.Error()
 		return
@@ -625,17 +636,18 @@ func (m *Model) clamp() {
 }
 
 // shownBlocks are the blocks to offer: with a rule that would allow
-// them, not allowed by now, not staged already; newest first.
+// them, not allowed by now, not staged already (nor their group's);
+// newest first, those of a group together.
 func (m Model) shownBlocks() []blocks.Target {
 	var out []blocks.Target
 	for _, t := range m.blks {
-		if t.Allow == "" || t.AllowedNow() || m.has(t.Allow, -1) >= 0 {
+		if t.Allow == "" || t.AllowedNow() || m.has(t.Allow, -1) >= 0 || t.GroupAllow != "" && m.has(t.GroupAllow, -1) >= 0 {
 			continue
 		}
 		out = append(out, t)
 	}
 	slices.SortStableFunc(out, func(a, b blocks.Target) int { return b.Last.Compare(a.Last) })
-	return out
+	return blocks.Together(out)
 }
 
 // visible are the indexes of the rows of p the search keeps.

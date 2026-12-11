@@ -118,6 +118,29 @@ type Target struct {
 	Hidden []string `json:"hidden,omitempty"`
 }
 
+// Together is ts in their order, but the targets of one group (Group)
+// together: each right after the first of its group.
+func Together(ts []Target) []Target {
+	out := make([]Target, 0, len(ts))
+	done := make([]bool, len(ts))
+	for i, t := range ts {
+		if done[i] {
+			continue
+		}
+		out = append(out, t)
+		if t.Group == "" {
+			continue
+		}
+		for j := i + 1; j < len(ts); j++ {
+			if !done[j] && ts[j].Group == t.Group {
+				out = append(out, ts[j])
+				done[j] = true
+			}
+		}
+	}
+	return out
+}
+
 // AllowedNow tells whether a rule allows t by now (AllowedBy,
 // AllowedTimed).
 func (t *Target) AllowedNow() bool { return t.AllowedBy != 0 || t.AllowedTimed != "" }

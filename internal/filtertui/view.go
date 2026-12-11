@@ -117,15 +117,36 @@ func (m Model) ruleLine(i, w int, sel bool) string {
 }
 
 func (m Model) blockLine(i, w int, sel bool) string {
-	t := m.shownBlocks()[i]
+	shown := m.shownBlocks()
+	t := shown[i]
 	_, kind, _ := cols(t.Allow)
-	left := fmt.Sprintf("  %-10s %s", kind, t.Target)
+	// The columns: the target, its group (a tag, if any has one), the
+	// kind; the count and when at the right.
+	tw, gw := 0, 0
+	for _, o := range shown {
+		tw = max(tw, len([]rune(o.Target)))
+		gw = max(gw, len([]rune(o.Group)))
+	}
+	if gw > 0 {
+		gw += 2
+	}
+	lw := max(40, w-12)
+	tw = max(12, min(tw, lw-4-gw-11))
+	tgt := t.Target
+	if len([]rune(tgt)) > tw {
+		tgt = string([]rune(tgt)[:tw-1]) + "…"
+	}
+	left := "  " + pad(tgt, tw+2)
+	if gw > 0 {
+		left += m.accent().Render(fmt.Sprintf("%-*s", gw, t.Group))
+	}
+	left += kind
 	d := m.cfg.Now().Sub(t.Last)
 	right := dim.Render(fmt.Sprintf("%3d×  %s", t.Count, ago(d)))
 	if d < 2*time.Second {
 		right = m.accent().Render(fmt.Sprintf("%3d×  now", t.Count))
 	}
-	return m.row(pad(left, max(40, w-12))+right, w, sel)
+	return m.row(pad(left, lw)+right, w, sel)
 }
 
 // pad is s at least w columns wide (one space after it if wider).
@@ -343,6 +364,15 @@ func (m Model) hint() (hintKind, string) {
 		return noHint, ""
 	}
 	if m.focus == BlockedPane {
+		if i := m.at(BlockedPane); i >= 0 {
+			if t := m.shownBlocks()[i]; t.GroupAllow != "" {
+				n := ""
+				if c := m.groupCount(t.Group); c != "" {
+					n = " (" + c + ")"
+				}
+				return infoHint, fmt.Sprintf("part of %s: Enter allows the group%s, or only this one", t.Group, n)
+			}
+		}
 		return noHint, ""
 	}
 	i := m.at(RulesPane)
@@ -489,6 +519,8 @@ func (m Model) dialog() string {
 		return dialogS.Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
 	case m.pick.on:
 		return m.pickDialog()
+	case m.choice.on:
+		return m.choiceDialog()
 	}
 	return ""
 }

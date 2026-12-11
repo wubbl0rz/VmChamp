@@ -218,8 +218,10 @@ Examples:
 List what the rules refused, by target (name, `name:port` or
 `address:port`): how often, when last, as what (`dns`, `tcp`, `udp`, `icmp`)
 and the rule that would allow it. For names of one domain it also offers
-`*.domain`; a name in a group shows the group's rule. Targets allowed by now
-come last, marked with the rule that allows them.
+`*.domain`; a name in a group shows the group (column `group`, the names of one
+group together) and the group's rule. Targets allowed by now come last, marked
+with the rule that allows them. In the filter view, Enter on a name in a group
+asks whether to allow the group or only that name.
 
 - Sorted by count; `--recent` by last seen. `--since 1h` and `--kind dns`
   narrow it; a TEXT matches targets with its letters in order.

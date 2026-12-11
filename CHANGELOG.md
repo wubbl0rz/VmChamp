@@ -66,6 +66,12 @@ section after the version it tags).
   in the suggestions. Lists that scroll show a scrollbar on their right
   border instead of a "… N more" line; the group suggestions while
   editing a rule have one too.
+- **Allow a group from what was blocked**: in the filter view, a blocked
+  name that is in a group (e.g. files.pythonhosted.org in `@pypi`) shows
+  the group as a tag, the names of one group together, and Enter asks:
+  allow the group (picked) or only that name. `vmchamp filter blocked`
+  shows the group in a column of its own (`group`), the names of one
+  group together, instead of "(in @group)" after the name.
 - **The long help pages moved to the guide on GitHub**: `vmchamp help
   TOPIC` and its pager pages are gone. The reference (feature TOML keys,
   filter rule syntax, network modes, settings, JSON fields, file paths)

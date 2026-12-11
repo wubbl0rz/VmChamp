@@ -257,7 +257,7 @@ func blockedList(rs *egress.Rules, st *blocks.State, v blocks.View, now time.Tim
 	}
 	out := (&blocks.State{Targets: open}).List(v, now)
 	v.Offers = false
-	out = append(groupsOfTargets(rs, out), (&blocks.State{Targets: allowed}).List(v, now)...)
+	out = append(blocks.Together(groupsOfTargets(rs, out)), (&blocks.State{Targets: allowed}).List(v, now)...)
 	if keep != nil {
 		out = slices.DeleteFunc(out, func(t blocks.Target) bool { return !keep(t) })
 	}
@@ -307,16 +307,22 @@ func filterBlocked(ctx context.Context, p *project.Project, w io.Writer, o block
 	return nil
 }
 
-// writeBlockedTable writes ts as a table: target, count, last seen,
-// kinds, the rule that would allow it.
+// writeBlockedTable writes ts as a table: target, the group its name
+// is in (a column only if one is), count, last seen, kinds, the rule
+// that would allow it.
 func writeBlockedTable(w io.Writer, ts []blocks.Target, now time.Time) {
+	grouped := slices.ContainsFunc(ts, func(t blocks.Target) bool { return t.Group != "" })
 	var rows [][]string
 	for _, t := range ts {
-		tgt := t.Target
-		if t.Group != "" {
-			tgt += " (in " + t.Group + ")"
+		row := []string{t.Target}
+		if grouped {
+			row = append(row, t.Group)
 		}
-		rows = append(rows, []string{tgt, fmt.Sprint(t.Count), ui.AgoAt(t.Last, now), strings.Join(t.Kinds, ","), blockedSuggestion(t)})
+		rows = append(rows, append(row, fmt.Sprint(t.Count), ui.AgoAt(t.Last, now), strings.Join(t.Kinds, ","), blockedSuggestion(t)))
+	}
+	if grouped {
+		ui.Table(w, []string{"target", "group", "count", "last seen", "kind", "suggestion"}, rows, 2)
+		return
 	}
 	ui.Table(w, []string{"target", "count", "last seen", "kind", "suggestion"}, rows, 1)
 }
@@ -366,7 +372,7 @@ func eventLine(e blocks.Event, rs *egress.Rules) string {
 	}
 	tgt := t.Target
 	if t.Group != "" {
-		tgt += " (in " + t.Group + ")"
+		tgt += "  " + t.Group
 	}
 	return fmt.Sprintf("%s  %-4s  %s  %s%s", e.Time.Local().Format("15:04:05"), e.Kind, tgt, ui.Dim(why), sug)
 }
