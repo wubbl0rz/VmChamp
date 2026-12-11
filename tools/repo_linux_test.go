@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -122,16 +123,14 @@ func pinentry(pass, log string) string {
 // userPass: the repo key's password on "your machine".
 const userPass = "the-repo-key-password"
 
-// fakeScp copies: host:path is path (scp [-r] src... dst).
+// fakeScp copies: host:path is path (scp [--] src... dst).
 const fakeScp = `#!/bin/sh
-r=
-[ "$1" != -r ] || { r=-r; shift; }
 n=$#
 for a; do
 	set -- "$@" "${a#workvm.test:}"
 done
 shift $n
-exec cp $r "$@"
+exec cp "$@"
 `
 
 func newRepoBox(t *testing.T) *repoBox {
@@ -257,25 +256,23 @@ func waiting(n int) string {
 }
 
 // userCmd: round n's command line for your machine in repo.sh's
-// output: the one over ssh, or with shared the one for the project
-// folder.
-func userCmd(t *testing.T, out string, n int, shared bool) string {
+// output.
+func userCmd(t *testing.T, out string, n int) string {
 	t.Helper()
 	end := strings.Index(out, waiting(n))
-	start := strings.LastIndex(out[:end], "\nsign ")
-	if end < 0 || start < 0 {
+	if end < 0 {
 		t.Fatalf("no round %d in:\n%s", n, out)
 	}
-	lines := strings.Split(out[start:end], "\n")
-	for i, l := range lines {
-		if shared && strings.HasPrefix(l, "  in the project folder on the host") && i+1 < len(lines) {
-			return strings.TrimSpace(lines[i+1])
-		}
-		if !shared && strings.HasPrefix(l, "    d=$(mktemp -d) && scp -r ") {
+	start := strings.LastIndex(out[:end], "\nsign ")
+	if start < 0 {
+		t.Fatalf("no round %d in:\n%s", n, out)
+	}
+	for _, l := range strings.Split(out[start:end], "\n") {
+		if strings.HasPrefix(l, "    d=$(mktemp -d) && (cd \"$d\" && scp -- ") {
 			return strings.TrimSpace(l)
 		}
 	}
-	t.Fatalf("no command line (shared %v) for round %d in:\n%s", shared, n, out[start:end])
+	t.Fatalf("no command line for round %d in:\n%s", n, out[start:end])
 	return ""
 }
 
@@ -291,24 +288,19 @@ func (b *repoBox) userEnv() []string {
 	return append(env, "HOME="+b.user, "PATH="+b.userBin+":"+os.Getenv("PATH"))
 }
 
-// userRun runs a command line as you would on your machine: the one
-// over ssh anywhere, the one for the project folder there.
-func (b *repoBox) userRun(t *testing.T, line string, shared bool) {
+// userRun runs a command line as you would on your machine.
+func (b *repoBox) userRun(t *testing.T, line string) {
 	t.Helper()
-	dir := b.dir
-	if shared {
-		dir = b.repo
-	}
-	runIn(t, dir, b.userEnv(), "sh", "-c", line)
+	runIn(t, b.dir, b.userEnv(), "sh", "-c", line)
 }
 
 // signRounds plays your machine for a running --sign: each round's
 // command line run as printed.
-func (b *repoBox) signRounds(t *testing.T, r *started, shared bool) {
+func (b *repoBox) signRounds(t *testing.T, r *started) {
 	t.Helper()
 	for n := 1; n <= 2; n++ {
 		r.waitFor(t, waiting(n))
-		b.userRun(t, userCmd(t, r.out.String(), n, shared), shared)
+		b.userRun(t, userCmd(t, r.out.String(), n))
 	}
 }
 
@@ -317,7 +309,7 @@ func (b *repoBox) signRounds(t *testing.T, r *started, shared bool) {
 func (b *repoBox) signSite(t *testing.T, extra []string, args ...string) string {
 	t.Helper()
 	r := b.start(t, extra, append([]string{"--sign"}, args...)...)
-	b.signRounds(t, r, false)
+	b.signRounds(t, r)
 	if err := r.wait(t); err != nil {
 		t.Fatalf("repo.sh --sign: %v\n%s", err, r.out)
 	}
@@ -344,14 +336,14 @@ func TestRepoSite(t *testing.T) {
 		"url        https://example.test/vm",
 		"key        repo key " + b.fpr + ", signs on your machine",
 		"v1.0.0-beta.1: SHA256SUMS signed by the release key, packages match",
-		"sign the rpm headers (3) on your machine with the repo key " + b.fpr,
-		"  (scp from and to workvm.test; VMCHAMP_RELEASE_VIA):",
-		"    d=$(mktemp -d) && scp -r 'workvm.test:" + b.repo + "/build/repo-sign/1' \"$d/\" && (cd \"$d/1\" && for f in *.hdr; do " + g +
-			` --no-armor --output "$f.sig" --detach-sign "$f" || exit 1; done) && scp "$d/1/"*.sig 'workvm.test:` + b.repo + `/build/repo-sign/1/' && rm -r "$d"`,
+		"sign the rpm headers (3) on your machine with the repo key " + b.fpr + " (gpg, asks its password; scp from and to workvm.test, VMCHAMP_RELEASE_VIA):",
 		"  vmchamp-1.0.0-beta.1-1.x86_64.rpm.hdr.sig: good",
 		"the rpms signed by the repo key",
-		"    d=$(mktemp -d) && scp -r 'workvm.test:" + b.repo + "/build/repo-sign/2' \"$d/\" && (cd \"$d/2\" && " + g + " --clearsign --output InRelease Release && " +
-			g + ` --armor --output repomd.xml.asc --detach-sign repomd.xml) && scp "$d/2/InRelease" "$d/2/repomd.xml.asc" 'workvm.test:` + b.repo + `/build/repo-sign/2/' && rm -r "$d"`,
+		"    d=$(mktemp -d) && (cd \"$d\" && scp -- 'workvm.test:" + b.repo + "/build/repo-sign/2/Release' 'workvm.test:" + b.repo + "/build/repo-sign/2/repomd.xml' . && " +
+			`printf '%s\n' '` + sha256Line(t, filepath.Join(b.repo, "build/pages/deb/Release"), "Release") + `' '` +
+			sha256Line(t, filepath.Join(b.repo, "build/pages/rpm/repodata/repomd.xml"), "repomd.xml") + `' | sha256sum -c --quiet --strict - && ` +
+			g + " --clearsign --output InRelease -- Release && " + g + ` --armor --output repomd.xml.asc --detach-sign -- repomd.xml && scp -- 'InRelease' 'repomd.xml.asc' 'workvm.test:` +
+			b.repo + `/build/repo-sign/2/') && rm -r "$d"`,
 		"  InRelease: good", "  repomd.xml.asc: good",
 		"the site in build/pages (",
 		"  deb/InRelease", "  rpm/repodata/repomd.xml.asc", "  vmchamp.asc",
@@ -360,8 +352,28 @@ func TestRepoSite(t *testing.T) {
 			t.Errorf("output lacks %q", w)
 		}
 	}
-	if strings.Contains(out, "in the project folder") {
-		t.Error("the project folder's commands without VMCHAMP_REPO_SHARED")
+	// Round 1: the three headers by name (sorted), each sum, each after --.
+	hdrs := []string{"vmchamp-1.0.0-1.x86_64.rpm.hdr", "vmchamp-1.0.0-beta.1-1.x86_64.rpm.hdr", "vmchamp-1.0.0-beta.2-1.x86_64.rpm.hdr"}
+	var from, sums, hnames, sigs string
+	for _, h := range hdrs {
+		from += ` 'workvm.test:` + b.repo + `/build/repo-sign/1/` + h + `'`
+		sums += ` '[0-9a-f]{64}  ` + regexp.QuoteMeta(h) + `'`
+		hnames += ` '` + h + `'`
+		sigs += ` '` + h + `.sig'`
+	}
+	r1 := regexp.MustCompile(`(?m)^    d=\$\(mktemp -d\) && \(cd "\$d" && scp --` + regexp.QuoteMeta(from) + ` \. && printf '%s\\n'` + sums +
+		` \| sha256sum -c --quiet --strict - && ` + regexp.QuoteMeta(`for f in`+hnames+`; do `+g+` --no-armor --output "$f.sig" --detach-sign -- "$f" || exit 1; done && scp --`+sigs+
+		` 'workvm.test:`+b.repo+`/build/repo-sign/1/') && rm -r "$d"`) + `$`)
+	if !r1.MatchString(out) {
+		t.Errorf("no round 1 line as %s", r1)
+	}
+	if strings.Contains(out, "in the project folder") || strings.Contains(out, "scp -r") {
+		t.Error("a command for the project folder or a folder copied")
+	}
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "    d=") && strings.Contains(l, "*") {
+			t.Errorf("a glob in %s", l)
+		}
 	}
 	gone(t, filepath.Join(b.repo, "build/repo-sign"))
 	gone(t, filepath.Join(b.repo, "build/.pages-work"))
@@ -402,30 +414,6 @@ func TestRepoSite(t *testing.T) {
 	if got := strings.Join(names, " "); got != "deb rpm vmchamp.asc" {
 		t.Errorf("the site holds %s, want deb rpm vmchamp.asc", got)
 	}
-}
-
-// With the project folder the host's too (VMCHAMP_REPO_SHARED), the
-// commands for it come first, and they sign in place.
-func TestRepoSignShared(t *testing.T) {
-	b := newRepoBox(t)
-	b.release(t, "1.0.0", true, nil, "")
-	b.fetch(t)
-	r := b.start(t, []string{"VMCHAMP_REPO_SHARED=1"}, "--sign")
-	b.signRounds(t, r, true)
-	if err := r.wait(t); err != nil {
-		t.Fatalf("repo.sh --sign: %v\n%s", err, r.out)
-	}
-	out := r.out.String()
-	for _, w := range []string{
-		"  in the project folder on the host (it is this workvm's " + b.repo + "):\n    (cd build/repo-sign/1 && for f in *.hdr; do ",
-		"  or over ssh (workvm.test; VMCHAMP_RELEASE_VIA):\n    d=$(mktemp -d) && scp -r 'workvm.test:",
-		"    (cd build/repo-sign/2 && GNUPGHOME=",
-	} {
-		if !strings.Contains(out, w) {
-			t.Errorf("output lacks %q:\n%s", w, out)
-		}
-	}
-	there(t, filepath.Join(b.repo, "build/pages/deb/InRelease"))
 }
 
 // The repo key never is on this side: repo.sh runs with your machine's
@@ -556,7 +544,7 @@ func TestRepoBadSignatures(t *testing.T) {
 	r.waitFor(t, "build/repo-sign/1/vmchamp-1.0.0-1.x86_64.rpm.hdr.sig: not the repo key's signature of vmchamp-1.0.0-1.x86_64.rpm.hdr; moved to vmchamp-1.0.0-1.x86_64.rpm.hdr.sig.bad1, waiting on")
 	runIn(t, s1, uenv, "gpg", "--batch", "--yes", "--armor", "--output", hdr+".sig", "--detach-sign", hdr)
 	r.waitFor(t, "armored, rpm takes a binary signature (gpg --no-armor); moved to vmchamp-1.0.0-1.x86_64.rpm.hdr.sig.bad2")
-	b.userRun(t, userCmd(t, r.out.String(), 1, false), false)
+	b.userRun(t, userCmd(t, r.out.String(), 1))
 	r.waitFor(t, waiting(2))
 	s2 := filepath.Join(b.repo, "build/repo-sign/2")
 	write(t, filepath.Join(b.dir, "Release"), "Origin: someone\n", 0o644)
@@ -564,7 +552,7 @@ func TestRepoBadSignatures(t *testing.T) {
 	r.waitFor(t, "InRelease: its text is not this Release (an old one?); moved to InRelease.bad3")
 	runIn(t, s2, uenv, "gpg", "--batch", "--yes", "--digest-algo", "SHA1", "--armor", "--output", "repomd.xml.asc", "--detach-sign", "repomd.xml")
 	r.waitFor(t, "repomd.xml.asc: not over SHA-256 or stronger by the key "+b.fpr)
-	b.userRun(t, userCmd(t, r.out.String(), 2, false), false)
+	b.userRun(t, userCmd(t, r.out.String(), 2))
 	if err := r.wait(t); err != nil {
 		t.Fatalf("repo.sh --sign: %v\n%s", err, r.out)
 	}
