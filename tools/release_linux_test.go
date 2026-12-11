@@ -58,12 +58,12 @@ exec) echo "repo.sh --sign ran"; exit "${FAKE_EXEC:-0}" ;;
 esac
 [ "$2" != version ] || { echo "github.com/docker/buildx v0.39.1 0123456"; exit 0; }
 shift 2
-target= dest= ver= ctx= from=
+target= dest= ver= ctx= from= vfrom=
 while [ $# -gt 0 ]; do
 	case $1 in
 	--target) target=$2; shift ;;
 	--output) case $2 in type=local,dest=*) dest=${2#type=local,dest=} ;; esac; shift ;;
-	--build-arg) case $2 in VERSION=*) ver=${2#VERSION=} ;; BUNDLE_FROM=*) from=${2#BUNDLE_FROM=} ;; esac; shift ;;
+	--build-arg) case $2 in VERSION=*) ver=${2#VERSION=} ;; BUNDLE_FROM=*) from=${2#BUNDLE_FROM=} ;; VIEWER_FROM=*) vfrom=${2#VIEWER_FROM=} ;; esac; shift ;;
 	--build-context) ctx=${2#bundlectx=}; shift ;;
 	-f | -t | --label | --no-cache-filter) shift ;;
 	esac
@@ -78,11 +78,12 @@ check)
 out)
 	[ "${FAKE_BUILD:-}" != fail ] || { echo "fake build: failed" >&2; exit 1; }
 	[ "$from" != recorded ] || [ -s "$ctx/vmassets-amd64.tar.xz" ] || { echo "fake build: no bundle in $ctx" >&2; exit 1; }
+	[ "$vfrom" != recorded ] || [ -s "$ctx/viewer-amd64.tar.xz" ] || { echo "fake build: no viewer bundle in $ctx" >&2; exit 1; }
 	cd "$dest"
-	for f in vmchamp-linux-amd64 vmassets-amd64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm; do
+	for f in vmchamp-linux-amd64 vmassets-amd64.tar.xz viewer-amd64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm; do
 		echo "$f" >"$f"
 	done
-	sha256sum vmchamp-linux-amd64 vmassets-amd64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm >SHA256SUMS
+	sha256sum vmchamp-linux-amd64 vmassets-amd64.tar.xz viewer-amd64.tar.xz vmchamp-$ver-sources.tar.xz THIRD-PARTY-GO.txt vmchamp_${ver}_amd64.deb vmchamp-$ver-1.x86_64.rpm >SHA256SUMS
 	mkdir -p aur/vmchamp-bin
 	echo pkgbuild >aur/vmchamp-bin/PKGBUILD
 	echo srcinfo >aur/vmchamp-bin/.SRCINFO
@@ -141,12 +142,19 @@ outer:
 	write(t, filepath.Join(r, "RELEASE-NOTES.md"), "# Release notes\n\n## Unreleased\n\n### Try it\n\n- the notes of 9.9.9\n", 0o644)
 	sum := strings.Repeat("ab", 32)
 	write(t, filepath.Join(r, "tools/qemu-static/vmassets-amd64.sha256"), sum+"  vmassets-amd64.tar.xz\n", 0o644)
+	vsum := strings.Repeat("cd", 32)
+	write(t, filepath.Join(r, "tools/viewer-static/viewer-amd64.sha256"), vsum+"  viewer-amd64.tar.xz\n", 0o644)
 	cache := filepath.Join(d, "cache")
 	write(t, filepath.Join(r, "tools/vmassets.sh"), `#!/bin/sh
+c=`+cache+` s=`+sum+` plan=${FAKE_PLAN:-cache abababab… · cached}
+if [ "$1" = --viewer ]; then
+	shift
+	c=`+cache+`/viewer s=`+vsum+` plan=${FAKE_VIEWER_PLAN:-cache cdcdcdcd… · cached}
+fi
 case $1 in
-plan) echo "${FAKE_PLAN:-cache abababab… · cached}" ;;
-get) mkdir -p `+cache+` && echo bundle >`+cache+`/`+sum+`.tar.xz ;;
-cache) echo `+cache+` ;;
+plan) echo "$plan" ;;
+get) mkdir -p $c && echo bundle >$c/$s.tar.xz ;;
+cache) echo $c ;;
 esac
 `, 0o755)
 	// --pack writes a tarball (the real one: repo_linux_test.go).
@@ -389,7 +397,7 @@ func TestReleaseSignature(t *testing.T) {
 	log := s.dockerLog(t)
 	for _, w := range []string{
 		"--target out --pull --no-cache-filter go,packages,repotools --build-arg VERSION=9.9.9 --build-arg SOURCE_DATE_EPOCH=",
-		"--build-arg BUNDLE_FROM=recorded --build-context bundlectx=" + s.repo + "/build/.bundlectx.",
+		"--build-arg BUNDLE_FROM=recorded --build-arg VIEWER_FROM=recorded --build-context bundlectx=" + s.repo + "/build/.bundlectx.",
 		"--output type=local,dest=build/release/v9.9.9 -",
 		"--target repotools --no-cache-filter repotools --load -t vmchamp-release-repotools",
 		"run --rm --network none -v " + s.repo + "/build/release/v9.9.9:/r:ro vmchamp-release-repotools minisig verify",

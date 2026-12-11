@@ -14,6 +14,12 @@
 #   tools/vmassets.sh cache
 #       prints the cache folder.
 #
+# --viewer first (tools/vmassets.sh --viewer get …) does the same for the
+# viewer bundle (static vncviewer, tools/viewer-static/viewer-<goarch>.sha256,
+# embedded by the build tag viewer from internal/engine/viewer/), with its
+# own cache folder (vmchamp-build/viewer). VMASSETS_BUILD and VMASSETS_URL
+# apply to it too.
+#
 # The cache is content-addressed (<cache>/<sha256>.tar.xz, checked on every
 # use) and shared by all clones: ${XDG_CACHE_HOME:-~/.cache}/vmchamp-build/
 # vmassets, not vmchamp/ (where vmchamp unpacks bundles); VMASSETS_CACHE
@@ -25,6 +31,12 @@
 # a base URL (also file://) to download from instead.
 set -eu
 cd "$(dirname "$0")/.."
+
+kind=vmassets
+if [ "${1:-}" = --viewer ]; then
+	kind=viewer
+	shift
+fi
 
 # VMASSETS_RELEASES: another base for the releases (tests; also file://).
 releases=${VMASSETS_RELEASES:-https://github.com/wubbl0rz/VmChamp/releases}
@@ -83,18 +95,30 @@ goarch_of() {
 	echo "$g"
 }
 
-# setup goarch: sets name, record, want, cache, placed, built.
+# setup goarch: sets name, record, want, cache, placed, built, builder
+# and cutout (whether a release binary without the asset may hold it:
+# v0.1.0-beta's, for vmassets only).
 setup() {
 	goarch=$(goarch_of "${1:-}")
-	name=vmassets-$goarch.tar.xz
-	record=tools/qemu-static/vmassets-$goarch.sha256
-	[ -f "$record" ] || die "no $record: no vmassets bundle recorded for $goarch" \
-		"to build and record one: VMASSETS_BUILD=1 VMASSETS_UPDATE=1 ./build.sh"
+	name=$kind-$goarch.tar.xz
+	if [ "$kind" = viewer ]; then
+		dir=tools/viewer-static
+		update="VMASSETS_BUILD=1 VIEWER_UPDATE=1 ./build.sh"
+		cutout=
+	else
+		dir=tools/qemu-static
+		update="VMASSETS_BUILD=1 VMASSETS_UPDATE=1 ./build.sh"
+		cutout=1
+	fi
+	builder=$dir/build.sh
+	record=$dir/$kind-$goarch.sha256
+	[ -f "$record" ] || die "no $record: no $kind bundle recorded for $goarch" \
+		"to build and record one: $update"
 	want=$(cut -d' ' -f1 "$record")
-	cache=${VMASSETS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/vmchamp-build/vmassets}
+	cache=${VMASSETS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/vmchamp-build/$kind}
 	cached=$cache/$want.tar.xz
-	placed=internal/engine/vmassets/$name
-	built=tools/qemu-static/out/$name
+	placed=internal/engine/$kind/$name
+	built=$dir/out/$name
 }
 
 short() { echo "$1" | cut -c1-8; }
@@ -193,7 +217,7 @@ plan() {
 		fi
 		if [ -n "$got" ]; then
 			notes="$notes; $t has $(short "$got")…"
-		elif [ -z "$bin" ] && [ -n "$(listed "vmchamp-linux-$goarch" "$tmp")" ]; then
+		elif [ -n "$cutout" ] && [ -z "$bin" ] && [ -n "$(listed "vmchamp-linux-$goarch" "$tmp")" ]; then
 			bin=$t
 		fi
 	done
@@ -209,10 +233,11 @@ plan() {
 	echo "build $s… · new: no release has it${notes:+ (${notes#; })}; built here (docker buildx)"
 }
 
-# build_it: tools/qemu-static/build.sh, which checks the result against
-# the record (or records it, VMASSETS_UPDATE=1).
+# build_it: tools/qemu-static/build.sh (or viewer-static's), which checks
+# the result against the record (or records it, VMASSETS_UPDATE=1 or
+# VIEWER_UPDATE=1).
 build_it() {
-	tools/qemu-static/build.sh "$goarch"
+	"$builder" "$goarch"
 	want=$(cut -d' ' -f1 "$record")
 	cached=$cache/$want.tar.xz
 	[ "$(sum_of "$built")" = "$want" ] || die "$built does not match $record"
@@ -258,7 +283,7 @@ get() {
 						break
 					fi
 					echo "warning: $name of release $t does not match its SHA256SUMS" >&2
-				elif [ -z "$got" ]; then
+				elif [ -z "$got" ] && [ -n "$cutout" ]; then
 					bsum=$(listed "vmchamp-linux-$goarch" "$tmp/sums")
 					[ -n "$bsum" ] || continue
 					echo "downloading vmchamp-linux-$goarch of release $t (it embeds the bundle)"
@@ -277,7 +302,7 @@ get() {
 				fi
 			done
 			if ! in_cache; then
-				[ -n "$may_build" ] || die "no release has the vmassets bundle $record records ($(short "$want")…)" \
+				[ -n "$may_build" ] || die "no release has the $kind bundle $record records ($(short "$want")…)" \
 					"it is new (VMASSETS_UPDATE=1), or the download failed; $hint"
 				echo "no release has the bundle $(short "$want")…: building it"
 				build_it
@@ -299,5 +324,5 @@ case ${1:-} in
 get) shift; get "$@" ;;
 plan) shift; plan "$@" ;;
 cache) setup "${2:-}"; echo "$cache" ;;
-*) die "usage: tools/vmassets.sh get [--build] [goarch] | plan [goarch] | cache" ;;
+*) die "usage: tools/vmassets.sh [--viewer] get [--build] [goarch] | plan [goarch] | cache" ;;
 esac

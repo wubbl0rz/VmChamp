@@ -6,12 +6,13 @@
 #
 #   git archive vX | docker buildx build -f tools/release/Dockerfile \
 #     --build-arg VERSION=X --build-arg SOURCE_DATE_EPOCH=<the tag's commit time> \
-#     --build-arg BUNDLE_FROM=recorded \
-#     --build-context bundlectx=<folder with the recorded bundle> \
+#     --build-arg BUNDLE_FROM=recorded --build-arg VIEWER_FROM=recorded \
+#     --build-context bundlectx=<folder with the recorded bundles> \
 #     --target out --output type=local,dest=build/release/vX -
 #
 # tools/qemu-static/build.sh builds the target qemu-static of it (the
-# vmassets bundle, checked against its record there).
+# vmassets bundle, checked against its record there),
+# tools/viewer-static/build.sh the target viewer-static (the viewer).
 #
 # Network: only the steps that download (ADD, apt-get, apk, git, cargo,
 # go mod download, the sources' fetches) have it; every other RUN is
@@ -49,6 +50,32 @@ ARG QARCH=x86_64
 ARG QEMU_FDT=--disable-fdt
 ARG GOARCH=amd64
 
+# The viewer bundle's pins (tools/upkeep.sh reads them here): TigerVNC,
+# FLTK (1.3: TigerVNC 1.16 refuses 1.4) and x.org's libraries Alpine
+# ships without a static archive. The viewer stages build on ${ALPINE}.
+ARG TIGERVNC_VERSION=1.16.2
+ARG TIGERVNC_SHA256=b107c0c8b8a962594281690366c24186e95c2ea4a169acbc0076aa62ed01f467
+ARG FLTK_VERSION=1.3.11
+ARG FLTK_SHA256=92805abc84505e3e7e27aec775ab0754ecb4182fe2d8ff2a9d568ccdcb2811ac
+ARG LIBXAU_VERSION=1.0.12
+ARG LIBXAU_SHA256=74d0e4dfa3d39ad8939e99bda37f5967aba528211076828464d2777d477fc0fb
+ARG LIBXDMCP_VERSION=1.1.5
+ARG LIBXDMCP_SHA256=d8a5222828c3adab70adf69a5583f1d32eb5ece04304f7f8392b6a353aa2228c
+ARG LIBXRENDER_VERSION=0.9.13
+ARG LIBXRENDER_SHA256=3fe88c609df6782e1e7af2e4de36b2563d70cd70ff7dcb1cda561ad64912bb64
+ARG LIBXFIXES_VERSION=6.0.2
+ARG LIBXFIXES_SHA256=39f115d72d9c5f8111e4684164d3d68cc1fd21f9b27ff2401b08fddfc0f409ba
+ARG LIBXFT_VERSION=2.3.9
+ARG LIBXFT_SHA256=60a25b78945ed6932635b3bb1899a517d31df7456e69867ffba27f89ff3976f5
+ARG LIBXCURSOR_VERSION=1.2.3
+ARG LIBXCURSOR_SHA256=fde9402dd4cfe79da71e2d96bb980afc5e6ff4f8a7d74c159e1966afb2b2c2c0
+ARG LIBXINERAMA_VERSION=1.1.6
+ARG LIBXINERAMA_SHA256=d00fc1599c303dc5cbc122b8068bdc7405d6fcb19060f4597fc51bd3a8be51d7
+ARG LIBXRANDR_VERSION=1.5.5
+ARG LIBXRANDR_SHA256=72b922c2e765434e9e9f0960148070bd4504b288263e2868a4ccce1b7cf2767a
+ARG LIBXDAMAGE_VERSION=1.1.7
+ARG LIBXDAMAGE_SHA256=127067f521d3ee467b97bcb145aeba1078e2454d448e8748eb984d5b397bde24
+
 # Go of go.mod's toolchain line (release.sh's preflight compares), the
 # official tarball; its sha256 from https://go.dev/dl/?mode=json&include=all,
 # recomputed from the download (2026-12-09).
@@ -64,6 +91,8 @@ ARG NFPM_SHA256=2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
 # vmassets-amd64.sha256 from the named context bundlectx) or built (no
 # release has it yet: built here, and it must match the record).
 ARG BUNDLE_FROM=recorded
+# The same for the viewer bundle (tools/viewer-static/viewer-amd64.sha256).
+ARG VIEWER_FROM=recorded
 ARG VERSION=0.0.0-dev
 
 # ---------------------------------------------------------------------
@@ -227,8 +256,175 @@ RUN --network=none cd /bundle && sha256sum -c --strict --status /check/vmassets-
 FROM bundle-${BUNDLE_FROM} AS bundle
 
 # ---------------------------------------------------------------------
+# The viewer bundle: TigerVNC's vncviewer, fully static (musl, FLTK 1.3,
+# X11 + Xft; no TLS, RSA-AES, H.264 or translations: it only ever talks
+# to the user's own 0600 Unix socket of an ssh forward). docs/dev/
+# viewer-static.md; tools/viewer-static/build.sh builds the target
+# viewer-static. Its pins are at the top.
+
+
+# The tarballs, checked by ADD; the sources tarball takes them from here.
+FROM ${DEBIAN} AS viewer-src
+ARG TIGERVNC_VERSION
+ARG TIGERVNC_SHA256
+ARG FLTK_VERSION
+ARG FLTK_SHA256
+ARG LIBXAU_VERSION
+ARG LIBXAU_SHA256
+ARG LIBXDMCP_VERSION
+ARG LIBXDMCP_SHA256
+ARG LIBXRENDER_VERSION
+ARG LIBXRENDER_SHA256
+ARG LIBXFIXES_VERSION
+ARG LIBXFIXES_SHA256
+ARG LIBXFT_VERSION
+ARG LIBXFT_SHA256
+ARG LIBXCURSOR_VERSION
+ARG LIBXCURSOR_SHA256
+ARG LIBXINERAMA_VERSION
+ARG LIBXINERAMA_SHA256
+ARG LIBXRANDR_VERSION
+ARG LIBXRANDR_SHA256
+ARG LIBXDAMAGE_VERSION
+ARG LIBXDAMAGE_SHA256
+# TigerVNC publishes no source tarball: GitHub's archive of the tag.
+ADD --checksum=sha256:${TIGERVNC_SHA256} https://github.com/TigerVNC/tigervnc/archive/refs/tags/v${TIGERVNC_VERSION}.tar.gz /dl/tigervnc-${TIGERVNC_VERSION}.tar.gz
+ADD --checksum=sha256:${FLTK_SHA256} https://github.com/fltk/fltk/releases/download/release-${FLTK_VERSION}/fltk-${FLTK_VERSION}-source.tar.gz /dl/
+ADD --checksum=sha256:${LIBXAU_SHA256} https://www.x.org/releases/individual/lib/libXau-${LIBXAU_VERSION}.tar.xz /dl/xlib/
+ADD --checksum=sha256:${LIBXDMCP_SHA256} https://www.x.org/releases/individual/lib/libXdmcp-${LIBXDMCP_VERSION}.tar.xz /dl/xlib/
+ADD --checksum=sha256:${LIBXRENDER_SHA256} https://www.x.org/releases/individual/lib/libXrender-${LIBXRENDER_VERSION}.tar.xz /dl/xlib/
+ADD --checksum=sha256:${LIBXFIXES_SHA256} https://www.x.org/releases/individual/lib/libXfixes-${LIBXFIXES_VERSION}.tar.xz /dl/xlib/
+ADD --checksum=sha256:${LIBXFT_SHA256} https://www.x.org/releases/individual/lib/libXft-${LIBXFT_VERSION}.tar.xz /dl/xlib/
+ADD --checksum=sha256:${LIBXCURSOR_SHA256} https://www.x.org/releases/individual/lib/libXcursor-${LIBXCURSOR_VERSION}.tar.xz /dl/xlib/
+ADD --checksum=sha256:${LIBXINERAMA_SHA256} https://www.x.org/releases/individual/lib/libXinerama-${LIBXINERAMA_VERSION}.tar.xz /dl/xlib/
+ADD --checksum=sha256:${LIBXRANDR_SHA256} https://www.x.org/releases/individual/lib/libXrandr-${LIBXRANDR_VERSION}.tar.xz /dl/xlib/
+ADD --checksum=sha256:${LIBXDAMAGE_SHA256} https://www.x.org/releases/individual/lib/libXdamage-${LIBXDAMAGE_VERSION}.tar.xz /dl/xlib/
+
+FROM ${ALPINE} AS viewer
+RUN apk upgrade --no-cache && apk add --no-cache build-base cmake samurai pkgconf perl linux-headers \
+    xorgproto xtrans util-macros libx11-dev libx11-static libxcb-dev libxcb-static libxext-dev libxext-static \
+    libxi-dev libxi-static fontconfig-dev fontconfig-static freetype-dev freetype-static expat-dev expat-static \
+    libpng-dev libpng-static zlib-dev zlib-static bzip2-dev bzip2-static brotli-dev brotli-static \
+    libjpeg-turbo-dev libjpeg-turbo-static pixman-dev pixman-static linux-pam-dev
+SHELL ["/bin/sh", "-e", "-c"]
+ARG TIGERVNC_VERSION
+ARG FLTK_VERSION
+COPY --from=viewer-src /dl/ /dl/
+# -ffile-prefix-map: no build path in the binary (reproducible).
+ENV CFLAGS="-Os -ffunction-sections -fdata-sections -ffile-prefix-map=/src/=" \
+    CXXFLAGS="-Os -ffunction-sections -fdata-sections -ffile-prefix-map=/src/="
+WORKDIR /src
+# In the order they need each other.
+RUN --network=none for l in libXau libXdmcp libXrender libXfixes libXft libXcursor libXinerama libXrandr libXdamage; do \
+      t=$(echo /dl/xlib/$l-[0-9]*.tar.xz); tar xf "$t"; d=$(basename "$t" .tar.xz); \
+      (cd "$d" && ./configure -q --prefix=/usr --enable-static --disable-shared >/dev/null && \
+        make -s -j"$(nproc)" >/dev/null && make -s install >/dev/null); \
+      rm -rf "$d"; done
+# CMake finds only static archives: set after project() (a -D of it loses
+# against CMake's platform files). TigerVNC wants PAM even for the viewer
+# alone (headers; the empty archive is never linked into it).
+RUN --network=none echo 'set(CMAKE_FIND_LIBRARY_SUFFIXES .a)' > /src/static.cmake && ar rcs /src/libpam.a && \
+    pkg-config --static --libs xft fontconfig freetype2 xcursor xinerama xrandr xfixes xdamage xi xext x11 xcb xrender libpng zlib > /src/libs && \
+    echo "-Wl,--start-group $(cat /src/libs) -lXau -lXdmcp -lbz2 -lbrotlidec -lbrotlicommon -lstdc++ -Wl,--end-group" > /src/libs
+RUN --network=none tar xf /dl/fltk-${FLTK_VERSION}-source.tar.gz && cd fltk-${FLTK_VERSION} && LIBS=$(cat /src/libs) && \
+    cmake -G Ninja -B b -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_PROJECT_INCLUDE=/src/static.cmake \
+      -DCMAKE_EXE_LINKER_FLAGS=-static -DCMAKE_CXX_STANDARD_LIBRARIES="$LIBS" -DCMAKE_C_STANDARD_LIBRARIES="$LIBS" \
+      -DOPTION_BUILD_SHARED_LIBS=OFF -DOPTION_USE_XFT=ON -DOPTION_USE_PANGO=OFF -DOPTION_USE_GL=OFF -DOPTION_CAIRO=OFF \
+      -DOPTION_BUILD_FLUID=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF -DFLTK_BUILD_FLUID=OFF \
+      -DOPTION_BUILD_HTML_DOCUMENTATION=OFF -DOPTION_BUILD_PDF_DOCUMENTATION=OFF \
+      -DOPTION_USE_SYSTEM_LIBJPEG=ON -DOPTION_USE_SYSTEM_LIBPNG=ON -DOPTION_USE_SYSTEM_ZLIB=ON >/dev/null && \
+    cmake --build b >/dev/null && cmake --install b >/dev/null && cd .. && rm -rf fltk-${FLTK_VERSION}
+# vncviewer shows its build time ("Built on"): SOURCE_DATE_EPOCH, which
+# CMake takes, is the tag's commit time (the archive's mtimes).
+RUN --network=none tar xf /dl/tigervnc-${TIGERVNC_VERSION}.tar.gz && cd tigervnc-${TIGERVNC_VERSION} && LIBS=$(cat /src/libs) && \
+    export SOURCE_DATE_EPOCH=$(stat -c %Y CMakeLists.txt) && \
+    cmake -G Ninja -B b -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_PROJECT_INCLUDE=/src/static.cmake -DBUILD_VIEWER=ON -DBUILD_JAVA=OFF \
+      -DENABLE_NLS=OFF -DENABLE_GNUTLS=OFF -DENABLE_NETTLE=OFF -DENABLE_H264=OFF -DENABLE_WAYLAND=OFF \
+      -DPAM_LIBRARY=/src/libpam.a -DPAM_INCLUDE_DIR=/usr/include \
+      -DCMAKE_EXE_LINKER_FLAGS="-static -Wl,--gc-sections -s" -DCMAKE_REQUIRED_LINK_OPTIONS=-static \
+      -DCMAKE_CXX_STANDARD_LIBRARIES="$LIBS" -DCMAKE_C_STANDARD_LIBRARIES="$LIBS" >/dev/null && \
+    cmake --build b --target vncviewer >/dev/null && cp b/vncviewer/vncviewer /vncviewer && cd .. && rm -rf tigervnc-${TIGERVNC_VERSION} && \
+    if readelf -lW /vncviewer | grep -q INTERP || readelf -dW /vncviewer | grep -q NEEDED; then echo "vncviewer is not static" >&2; exit 1; fi && \
+    apk info -v 2>/dev/null | sort > /apk-viewer.txt
+
+FROM ${ALPINE} AS viewer-pack
+RUN apk add --no-cache tar xz
+ARG ALPINE
+ARG GOARCH
+ARG TIGERVNC_VERSION
+ARG TIGERVNC_SHA256
+ARG FLTK_VERSION
+ARG FLTK_SHA256
+ARG LIBXAU_VERSION
+ARG LIBXAU_SHA256
+ARG LIBXDMCP_VERSION
+ARG LIBXDMCP_SHA256
+ARG LIBXRENDER_VERSION
+ARG LIBXRENDER_SHA256
+ARG LIBXFIXES_VERSION
+ARG LIBXFIXES_SHA256
+ARG LIBXFT_VERSION
+ARG LIBXFT_SHA256
+ARG LIBXCURSOR_VERSION
+ARG LIBXCURSOR_SHA256
+ARG LIBXINERAMA_VERSION
+ARG LIBXINERAMA_SHA256
+ARG LIBXRANDR_VERSION
+ARG LIBXRANDR_SHA256
+ARG LIBXDAMAGE_VERSION
+ARG LIBXDAMAGE_SHA256
+COPY --from=viewer /vncviewer /apk-viewer.txt /
+# engine reads the "tigervnc <version>" line of VERSIONS.
+RUN --network=none set -e; d=/out/${GOARCH}; mkdir -p $d; cp /vncviewer $d/; chmod 0755 $d/vncviewer; \
+    { echo "tigervnc ${TIGERVNC_VERSION} sha256:${TIGERVNC_SHA256}"; \
+      echo "fltk ${FLTK_VERSION} sha256:${FLTK_SHA256}"; \
+      echo "libXau ${LIBXAU_VERSION} sha256:${LIBXAU_SHA256}"; \
+      echo "libXdmcp ${LIBXDMCP_VERSION} sha256:${LIBXDMCP_SHA256}"; \
+      echo "libXrender ${LIBXRENDER_VERSION} sha256:${LIBXRENDER_SHA256}"; \
+      echo "libXfixes ${LIBXFIXES_VERSION} sha256:${LIBXFIXES_SHA256}"; \
+      echo "libXft ${LIBXFT_VERSION} sha256:${LIBXFT_SHA256}"; \
+      echo "libXcursor ${LIBXCURSOR_VERSION} sha256:${LIBXCURSOR_SHA256}"; \
+      echo "libXinerama ${LIBXINERAMA_VERSION} sha256:${LIBXINERAMA_SHA256}"; \
+      echo "libXrandr ${LIBXRANDR_VERSION} sha256:${LIBXRANDR_SHA256}"; \
+      echo "libXdamage ${LIBXDAMAGE_VERSION} sha256:${LIBXDAMAGE_SHA256}"; \
+      echo "image ${ALPINE} (viewer, pack)"; \
+      echo; echo "# apk, viewer stage"; cat /apk-viewer.txt; } > $d/VERSIONS; \
+    cd $d && sha256sum VERSIONS vncviewer > SHA256SUMS; \
+    find . -exec touch -h -d @0 {} +; \
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - SHA256SUMS VERSIONS vncviewer | \
+      xz -9 -T1 -c > /out/viewer-${GOARCH}.tar.xz
+
+# tools/viewer-static/build.sh's target.
+FROM scratch AS viewer-static
+COPY --from=viewer-pack /out/ /
+
+# The viewer bundle a release embeds and ships, as the vmassets bundle
+# above: the recorded one from bundlectx, or the one built here; either
+# must have tools/viewer-static/viewer-<goarch>.sha256's sum.
+FROM ${DEBIAN} AS viewer-recorded
+ARG GOARCH
+COPY --from=bundlectx viewer-${GOARCH}.tar.xz /bundle/
+COPY tools/viewer-static/viewer-${GOARCH}.sha256 /bundle/
+RUN --network=none cd /bundle && sha256sum -c --strict viewer-${GOARCH}.sha256 && rm viewer-${GOARCH}.sha256
+
+FROM ${DEBIAN} AS viewer-built
+ARG GOARCH
+COPY --from=viewer-pack /out/viewer-${GOARCH}.tar.xz /bundle/
+COPY --from=viewer-pack /out/${GOARCH}/VERSIONS /check/VERSIONS
+COPY tools/viewer-static/viewer-${GOARCH}.sha256 tools/viewer-static/viewer-${GOARCH}.versions /check/
+RUN --network=none cd /bundle && sha256sum -c --strict --status /check/viewer-${GOARCH}.sha256 || { \
+      echo "the viewer bundle built here is not the one tools/viewer-static/viewer-${GOARCH}.sha256 records" >&2; \
+      if diff -u /check/viewer-${GOARCH}.versions /check/VERSIONS >&2; then \
+        echo "VERSIONS are the same: the build is not reproducible (a bug; docs/dev/viewer-static.md)" >&2; \
+      else \
+        echo "VERSIONS differ (above: - recorded, + built here). To take the new bundle: VIEWER_UPDATE=1 tools/viewer-static/build.sh ${GOARCH}, commit tools/viewer-static/viewer-${GOARCH}.sha256 and .versions (THIRD-PARTY.md too if a version there changed), then release again" >&2; \
+      fi; exit 1; }
+
+FROM viewer-${VIEWER_FROM} AS viewer-bundle
+
+# ---------------------------------------------------------------------
 # The sources tarball: what the licences of the embedded programs ask
-# for (tools/sources.sh), from the VERSIONS of the bundle above. cargo
+# for (tools/sources.sh), from the VERSIONS of the bundles above. cargo
 # vendor runs here directly, in the bundle's Rust image (sources.sh
 # compares rustc with VERSIONS).
 
@@ -237,11 +433,14 @@ RUN apk add --no-cache bash curl git tar xz coreutils
 WORKDIR /src
 COPY . .
 COPY --from=bundle /bundle/ /bundle/
+COPY --from=viewer-bundle /bundle/ /bundle/
 COPY --from=qemu-src /dl/ tools/qemu-static/dl/
+COPY --from=viewer-src /dl/ tools/viewer-static/dl/
 ARG VERSION
 ARG GOARCH
 RUN VMASSETS_ENGINE=none VMCHAMP_SOURCES_WORK=/tmp/sources \
-    tools/sources.sh --bundle /bundle/vmassets-${GOARCH}.tar.xz --no-licence-check "${VERSION}" /out && rm -rf /tmp/sources
+    tools/sources.sh --bundle /bundle/vmassets-${GOARCH}.tar.xz --viewer-bundle /bundle/viewer-${GOARCH}.tar.xz \
+      --no-licence-check "${VERSION}" /out && rm -rf /tmp/sources
 
 # ---------------------------------------------------------------------
 # Go, the binary, the verifier.
@@ -276,10 +475,11 @@ RUN --network=none go run ./tools/licences -check && tools/sources.sh --check "0
 FROM src AS build
 ARG GOARCH
 COPY --from=bundle /bundle/vmassets-${GOARCH}.tar.xz internal/engine/vmassets/
+COPY --from=viewer-bundle /bundle/viewer-${GOARCH}.tar.xz internal/engine/viewer/
 ARG VERSION
 # THIRD-PARTY-GO.txt is the binary's (the licences of what it links).
 RUN --network=none go run ./tools/licences -check && \
-    GOOS=linux GOARCH=${GOARCH} go build -trimpath -tags vmassets \
+    GOOS=linux GOARCH=${GOARCH} go build -trimpath -tags vmassets,viewer \
       -ldflags "-X github.com/wubbl0rz/VmChamp/internal/version.release=${VERSION}" \
       -o /out/vmchamp-linux-${GOARCH} ./cmd/vmchamp && \
     cp THIRD-PARTY-GO.txt /out/ && /out/vmchamp-linux-${GOARCH} --version
@@ -319,7 +519,7 @@ RUN --network=none set -e; \
     VMCHAMP_VERSION=${VERSION} nfpm package -f nfpm.yaml -p rpm -t /out/vmchamp-${VERSION}-1.x86_64.rpm
 
 # ---------------------------------------------------------------------
-# SHA256SUMS of the six release files (minisign signs it afterwards, on
+# SHA256SUMS of the seven release files (minisign signs it afterwards, on
 # the maintainer's machine), and the AUR files with its sums.
 
 FROM ${DEBIAN} AS sums
@@ -328,9 +528,10 @@ ARG VERSION
 WORKDIR /r
 COPY --from=build /out/ ./
 COPY --from=bundle /bundle/vmassets-${GOARCH}.tar.xz ./
+COPY --from=viewer-bundle /bundle/viewer-${GOARCH}.tar.xz ./
 COPY --from=sources /out/vmchamp-${VERSION}-sources.tar.xz ./
 COPY --from=packages /out/ ./
-RUN --network=none sha256sum vmchamp-linux-${GOARCH} vmassets-${GOARCH}.tar.xz vmchamp-${VERSION}-sources.tar.xz \
+RUN --network=none sha256sum vmchamp-linux-${GOARCH} vmassets-${GOARCH}.tar.xz viewer-${GOARCH}.tar.xz vmchamp-${VERSION}-sources.tar.xz \
       THIRD-PARTY-GO.txt vmchamp_${VERSION}_${GOARCH}.deb vmchamp-${VERSION}-1.x86_64.rpm > SHA256SUMS
 
 FROM ${ARCH} AS aur
