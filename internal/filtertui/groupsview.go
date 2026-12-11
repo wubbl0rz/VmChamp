@@ -339,6 +339,16 @@ func (m Model) groupsKey(k string) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "a":
+		// A project's groups view: allow the group here (the global one
+		// has no rules: a makes a new group there, as n).
+		if !m.cfg.Global {
+			if has {
+				return m.allowGroupHere(cur)
+			}
+			break
+		}
+		return m, m.startNew(nil)
+	case "n":
 		return m, m.startNew(nil)
 	case "c":
 		if has {

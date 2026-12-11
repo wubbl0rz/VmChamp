@@ -168,9 +168,10 @@ ports in a deny. `vmchamp filter`, `filter test` and `status` name the errors.
 ## vmchamp filter add
 
 ```text
-Usage: vmchamp filter add [options] [RULE]
+Usage: vmchamp filter add [options] RULE
 
-Add a network rule, last by default. No RULE: pick from what was blocked.
+Add a network rule, last by default. To pick from what was
+blocked: vmchamp filter.
 
 RULE:
   allow|deny ip/tcp|ip/udp|ip/icmp NET|@GROUP|NAME:PORTS
@@ -195,7 +196,8 @@ refused, as are rules that do not parse or exist already. It warns if the rule
 never matches (move it up with `--top` or `--at`), if it makes a rule below
 never match, and which shared hosts it opens. Comments and other lines stay.
 
-Without a rule, in a terminal, it opens the filter view on what was blocked.
+It needs a rule: to pick one from what was blocked, open the filter view with
+`vmchamp filter`.
 
 ## vmchamp filter rm
 
@@ -349,6 +351,14 @@ In a terminal, the groups view lists every group with its origin (global,
 feature, vmchamp), and edits your global ones; changes apply when you save, to
 running machines at once. Otherwise it lists each group's kind, origin and
 content.
+
+In the filter view of a project (`@` from the rules), `a` on a group allows it
+in this project's rules: a name group as `allow name/https @GROUP:@https`, an
+address group as `allow ip/tcp @GROUP:@allports` (narrow it after, if you
+want). The rule goes last and the rules show with it chosen; a suggestion of
+the template that is still commented out is turned on instead. `n` makes a new
+group there. `vmchamp filter groups` (the global groups view) has no rules: `a`
+makes a new group.
 
 ## vmchamp filter groups show
 

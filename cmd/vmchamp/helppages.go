@@ -66,8 +66,9 @@ blocked. Without a terminal, print the rules.`,
 		},
 	},
 	"filter add": {
-		usage: []string{"filter add [options] [RULE]"},
-		about: `Add a network rule, last by default. No RULE: pick from what was blocked.`,
+		usage: []string{"filter add [options] RULE"},
+		about: `Add a network rule, last by default. To pick from what was
+blocked: vmchamp filter.`,
 		extra: [2]string{"RULE:", `  allow|deny ip/tcp|ip/udp|ip/icmp NET|@GROUP|NAME:PORTS
   allow|deny name/https|name/http NAME|*.NAME|*|@GROUP:PORTS`},
 		opts: [][2]string{

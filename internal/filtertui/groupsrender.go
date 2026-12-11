@@ -280,7 +280,12 @@ func (m Model) groupsKeys() []string {
 	if m.cfg.Global {
 		back = k("Esc", "quit")
 	}
-	out = []string{k("Enter", "entries"), k("e", "edit"), k("a", "new"), k("d", "delete"), k("c", "copy"), k("Ctrl+S", "save")}
+	// A project's: a allows the group in its rules, n makes a new one;
+	// the global view has no rules: a makes a new one there.
+	out = []string{k("Enter", "entries"), k("a", "allow"), k("n", "new"), k("e", "edit"), k("d", "delete"), k("c", "copy"), k("Ctrl+S", "save")}
+	if m.cfg.Global {
+		out = []string{k("Enter", "entries"), k("e", "edit"), k("a", "new"), k("d", "delete"), k("c", "copy"), k("Ctrl+S", "save")}
+	}
 	out = append(out, rules...)
 	return append(out, back, k("q", "quit"), k("↑↓", "select"), k("PgUp/PgDn", "page"), k("Home/End", "top/end"))
 }

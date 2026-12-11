@@ -522,9 +522,9 @@ func TestKeyLines(t *testing.T) {
 	}{
 		{"rules", m, "e edit", []string{"a add", "d delete", "t on/off", "Shift+↑↓ move", "Ctrl+S save", "@ groups", "Tab blocked", "L layout", "q quit", "↑↓ select", "PgUp/PgDn page", "Home/End top/end"}, []string{"m network"}},
 		{"blocked", bm, "Enter allow", []string{"Ctrl+S save", "@ groups", "Tab rules", "q quit"}, []string{"e edit"}},
-		{"groups", gm, "Enter entries", []string{"e edit", "a new", "d delete", "c copy", "Ctrl+S save", "@ rules", "Esc rules", "q quit", "PgUp/PgDn page", "Home/End top/end"}, nil},
+		{"groups", gm, "Enter entries", []string{"e edit", "a allow", "n new", "d delete", "c copy", "Ctrl+S save", "@ rules", "Esc rules", "q quit", "PgUp/PgDn page", "Home/End top/end"}, nil},
 		{"entries", em, "e edit", []string{"a add", "d delete", "c copy", "Ctrl+S save", "Esc back", "@ rules", "q quit", "PgUp/PgDn page"}, nil},
-		{"global", gl, "Enter entries", []string{"Ctrl+S save", "Esc quit", "q quit"}, []string{"@ rules", "@ groups"}},
+		{"global", gl, "Enter entries", []string{"a new", "Ctrl+S save", "Esc quit", "q quit"}, []string{"@ rules", "@ groups", "a allow", "n new"}},
 	}
 	for _, c := range cases {
 		kl := keyLines(t, c.m, 80, 24)

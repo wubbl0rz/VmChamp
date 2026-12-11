@@ -109,13 +109,13 @@ func filter(ctx context.Context, args []string) error {
 		if len(rest) > 0 {
 			commandError("filter", "unexpected arguments %q", rest)
 		}
-	case len(rest) == 0 && sub == "add" && !tuiTerminal():
-		commandError("filter", "which rule? As in: vmchamp filter add allow name/https github.com:@https")
-	case len(rest) == 0 && sub == "add" && (*o.top || atSet || *o.note != ""):
-		commandError("filter", "--top, --at and --note need a rule")
+	case len(rest) == 0 && sub == "add":
+		// Picking from what was blocked is vmchamp filter's: add only
+		// adds the rule it is given, with or without a terminal.
+		ui.Problem(os.Stderr, ui.KindError, "filter add needs a RULE", "vmchamp filter · picks from what was blocked")
+		os.Exit(2)
 	case sub == "add" && slices.ContainsFunc(rest, func(a string) bool { return strings.Contains(a, "#") }):
 		commandError("filter", "%v", errNoteInRule)
-	case len(rest) == 0 && sub == "add":
 	case len(rest) == 0 && sub == "rm" && tuiTerminal():
 	case len(rest) == 0:
 		commandError("filter", "which rule? Its number from vmchamp filter, or its text")
@@ -132,9 +132,6 @@ func filter(ctx context.Context, args []string) error {
 	w := os.Stdout
 	switch sub {
 	case "add":
-		if len(rest) == 0 {
-			return filterTUI(ctx, p, filtertui.BlockedPane)
-		}
 		n := *o.at
 		if *o.top {
 			n = 1
