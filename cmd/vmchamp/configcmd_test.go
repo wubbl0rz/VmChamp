@@ -40,7 +40,7 @@ func TestConfigCommand(t *testing.T) {
 	}
 	// Set: file and dir made, the consequence reported.
 	out, _, code = run("user=bob")
-	if code != 0 || !strings.Contains(out, "user: champ → bob") || !strings.Contains(out, "every machine outdated") {
+	if code != 0 || !strings.Contains(out, "user: champ → bob") || !strings.Contains(out, "hint: machines get the new user at their next start, which remakes them") {
 		t.Errorf("set: %d %q", code, out)
 	}
 	if b, _ := os.ReadFile(path); string(b) != "user = \"bob\"\n" {
@@ -49,12 +49,12 @@ func TestConfigCommand(t *testing.T) {
 	if out, _, _ := run(); !strings.Contains(out, "user               bob · from the file · ") {
 		t.Errorf("list after set: %q", out)
 	}
-	if out, _, code := run("user=bob"); code != 0 || out != "user is bob already\n" {
+	if out, _, code := run("user=bob"); code != 0 || out != "user is already bob\n" {
 		t.Errorf("set again: %d %q", code, out)
 	}
 	// Several at once: the file keeps its order, the new key last.
 	out, _, code = run("theme=dark", "user=bob")
-	if code != 0 || !strings.Contains(out, "theme: auto → dark") || !strings.Contains(out, "user is bob already") {
+	if code != 0 || !strings.Contains(out, "theme: auto → dark") || !strings.Contains(out, "user is already bob") {
 		t.Errorf("set two: %d %q", code, out)
 	}
 	if b, _ := os.ReadFile(path); string(b) != "user = \"bob\"\ntheme = \"dark\"\n" {
@@ -72,7 +72,7 @@ func TestConfigCommand(t *testing.T) {
 		{[]string{"theme=blue"}, 1, `theme: "blue": want auto, dark or light`},
 		{[]string{"foo"}, 2, `unknown key "foo": the keys are user, virtiofsd_sandbox, theme, mounts`},
 		{[]string{"foo=1"}, 2, `unknown key "foo": the keys are user, virtiofsd_sandbox, theme, mounts`},
-		{[]string{"--unset", "user", "x"}, 2, "--unset takes the key alone"},
+		{[]string{"--unset", "user", "x"}, 2, "--unset takes only the key"},
 		{[]string{"user", "bob"}, 2, `"user" is no KEY=VALUE`},
 		{[]string{"user=a", "user=b"}, 2, `user is given twice`},
 	} {
@@ -86,13 +86,13 @@ func TestConfigCommand(t *testing.T) {
 	}
 	run("--unset", "theme")
 	out, _, code = run("--unset", "user")
-	if code != 0 || !strings.Contains(out, "user: bob → champ (default)") || !strings.Contains(out, "outdated") {
+	if code != 0 || !strings.Contains(out, "user: bob → champ (default)") || !strings.Contains(out, "remakes them") {
 		t.Errorf("unset: %d %q", code, out)
 	}
 	if b, _ := os.ReadFile(path); string(b) != "" {
 		t.Errorf("file %q", b)
 	}
-	if out, _, code := run("--unset=user"); code != 0 || out != "user is not set: it has its default, champ\n" {
+	if out, _, code := run("--unset=user"); code != 0 || out != "user is already the default, champ\n" {
 		t.Errorf("unset again: %d %q", code, out)
 	}
 	// Comments and the user's spacing stay.
@@ -108,7 +108,7 @@ func TestConfigCommand(t *testing.T) {
 	if _, errOut, code := run(); code != 1 || !strings.Contains(errOut, "line 2: expected '=' after key") || !strings.Contains(errOut, "vmchamp self config edit") {
 		t.Errorf("list broken: %d %q", code, errOut)
 	}
-	if _, errOut, code := run("user=frank"); code != 1 || !strings.Contains(errOut, "line 2: expected '=' after key") {
+	if _, errOut, code := run("user=frank"); code != 1 || !strings.Contains(errOut, "line 2: expected '=' after key") || !strings.Contains(errOut, "\n  vmchamp self config edit") {
 		t.Errorf("set with a bad line: %d %q", code, errOut)
 	}
 	if b, _ := os.ReadFile(path); string(b) != "user = \"erin\"\nnokey\n" {
@@ -143,7 +143,7 @@ func TestConfigEdit(t *testing.T) {
 	}
 	seen := filepath.Join(dir, "seen")
 	out, code := cmd(ed("ok", `cp "$1" `+seen+`; echo 'user = "gina"' >> "$1"`))
-	if code != 0 || !strings.Contains(out, "user: champ → gina") || !strings.Contains(out, "outdated") {
+	if code != 0 || !strings.Contains(out, "user: champ → gina") || !strings.Contains(out, "remakes them") {
 		t.Errorf("edit: %d %q", code, out)
 	}
 	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "# user = \"champ\"") {
@@ -153,7 +153,8 @@ func TestConfigEdit(t *testing.T) {
 		t.Errorf("unchanged: %d %q", code, out)
 	}
 	out, code = cmd(ed("bad", `echo 'bogus = "1"' >> "$1"`))
-	if code != 1 || !strings.Contains(out, path+": line 17: bogus: unknown key") || !strings.Contains(out, "does not read") {
+	if code != 1 || !strings.Contains(out, path+": line 17: bogus: unknown key") ||
+		strings.Count(out, "line 17") != 1 || !strings.Contains(out, "\n  vmchamp self config edit") {
 		t.Errorf("bad edit: %d %q", code, out)
 	}
 	// Emptied: the template again, said on top and in the terminal;

@@ -63,7 +63,7 @@ func TestInstallRefused(t *testing.T) {
 	}
 	var se *SumError
 	if err := Install(path, "vmchamp-linux-amd64", sha256.Sum256([]byte("signed")), body("changed")); !errors.As(err, &se) ||
-		err.Error() != "vmchamp-linux-amd64's sha256 is not the one SHA256SUMS has: the binary is not the signed one" {
+		err.Error() != "the download does not match the signed checksum: nothing changed, try again" {
 		t.Errorf("changed binary: %v", err)
 	}
 	unchanged("changed binary")

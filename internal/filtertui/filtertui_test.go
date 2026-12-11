@@ -271,7 +271,7 @@ func TestAddWithCompletion(t *testing.T) {
 	}
 }
 
-// Errors are those of the rule parser; a rule there already is one.
+// Errors are those of the rule parser; a rule already there is one.
 func TestEditErrors(t *testing.T) {
 	env := &fakeEnv{file: []byte(sample)}
 	m := newModel(t, env, RulesPane)
@@ -284,7 +284,7 @@ func TestEditErrors(t *testing.T) {
 		t.Fatalf("esc drops the new row: %q", texts(m))
 	}
 	m, _ = press(m, "a", "allow name/https github.com:@https")
-	if m.editErr != "there already: rule 1" {
+	if m.editErr != "already there: rule 1" {
 		t.Errorf("dup: %q", m.editErr)
 	}
 	m, _ = press(m, "enter")
@@ -359,7 +359,7 @@ func TestSaveConflict(t *testing.T) {
 	m, _ = press(m, "d")
 	env.file = append(env.file, "allow name/https other.org:@https\n"...)
 	m, _ = press(m, "S")
-	if !m.conflict || env.writes != 0 || !strings.Contains(ansiStrip(m.View()), "changed meanwhile") {
+	if !m.conflict || env.writes != 0 || !strings.Contains(ansiStrip(m.View()), "changed on disk") {
 		t.Fatalf("no question")
 	}
 	m, _ = press(m, "esc")
@@ -394,7 +394,7 @@ func TestHints(t *testing.T) {
 	want := []struct {
 		k    hintKind
 		text string
-	}{{warnHint, "shared host github.com"}, {infoHint, "@pypi = pypi.org"}, {infoHint, "@private = "}, {warnHint, "never matches: rule 3 above"}, {infoHint, "@npm"}, {errHint, "want allow|deny"}}
+	}{{warnHint, "shared host github.com"}, {infoHint, "@pypi = pypi.org"}, {infoHint, "@private = "}, {warnHint, "never matches: rule 3 above"}, {infoHint, "@npm"}, {errHint, "a rule is allow|deny"}}
 	for i, w := range want {
 		k, h := m.hint()
 		if k != w.k || !strings.Contains(h, w.text) {
@@ -456,7 +456,7 @@ func TestLayout(t *testing.T) {
 func TestQuietTexts(t *testing.T) {
 	m := newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	v := ansiStrip(m.View())
-	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d del  S save  / find  ? keys", "/ find"} {
+	for _, s := range []string{"myproj · filtered · 4 rules\n", "╭─ rules ─", "╭─ blocked ─", " e edit  a add  d delete  S save  / find  ? keys", "/ find"} {
 		if !strings.Contains(v, s) {
 			t.Errorf("no %q in\n%s", s, v)
 		}

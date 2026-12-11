@@ -83,7 +83,7 @@ func TestFilterGroupsGlobal(t *testing.T) {
 	}
 	os.Remove(gf)
 	out.Reset()
-	if err := groupsList(&out); err != nil || !strings.Contains(out.String(), "hint: no groups of yours yet: in a terminal this makes one\n  vmchamp filter groups\n") {
+	if err := groupsList(&out); err != nil || !strings.Contains(out.String(), "hint: no groups of your own yet; to make one, in a terminal:\n  vmchamp filter groups\n") {
 		t.Errorf("list, none: %v\n%s", err, out.String())
 	}
 }
@@ -169,9 +169,13 @@ func TestTestQuery(t *testing.T) {
 		{"host:5432", false, egress.Query{Proto: "tcp", Addr: netip.MustParseAddr("127.0.0.1"), Port: 5432}, ""},
 		{"8.8.8.8:53", true, egress.Query{Proto: "udp", Addr: netip.MustParseAddr("8.8.8.8"), Port: 53}, ""},
 		{"x.org", true, egress.Query{}, "which port"},
-		{"ftp://x.org", false, egress.Query{}, "https or http"},
-		{"x.org:99999", false, egress.Query{}, "1 to 65535"},
-		{"localhost:80", false, egress.Query{}, "not a URL"},
+		{"ftp://x.org", false, egress.Query{}, "only https:// or http:// URLs"},
+		{"x.org:99999", false, egress.Query{}, "x.org:99999: a port is 1 to 65535"},
+		{"localhost:80", false, egress.Query{}, "want a URL"},
+		// IPv6: its colons are no port.
+		{"::1", false, egress.Query{}, "::1: IPv4 only"},
+		{"[2001:db8::1]:443", false, egress.Query{}, "IPv4 only"},
+		{"https://[::1]/", false, egress.Query{}, "IPv4 only"},
 	}
 	for _, c := range cases {
 		q, err := testQuery(c.in, c.udp)
@@ -218,7 +222,7 @@ func TestFilterTest(t *testing.T) {
 		"denied: no rule allows it", "to allow it: vmchamp filter add allow ip/tcp 10.10.5.1/32:@ssh")
 	run("http://deb.debian.org/x", true, "allowed by rule 2", "by @debian's entry deb.debian.org")
 	run("https://deb.debian.org", false, "denied", "vmchamp filter add allow name/https deb.debian.org:@https", "to allow it: vmchamp filter add allow name/https deb.debian.org:@https", "deb.debian.org is in @debian: vmchamp filter add allow name/https @debian:@https")
-	run("github.com:22", true, "tcp to github.com:22, carrying no name (as ssh or a database; https://github.com:22 for TLS)", "allowed by rule 3", "the addresses netd hands out for github.com")
+	run("github.com:22", true, "github.com:22: tcp to github.com:22, no name to check (as ssh or a database; for HTTPS: https://github.com:22)", "allowed by rule 3", "the addresses netd hands out for github.com")
 	run("httpbin.org:9999", false, "denied: no rule allows it")
 	run("httpbin.org:8443", true, "the answer depends on what it carries", "  as HTTPS (TLS server name httpbin.org):\n    allowed by rule 4", "  without a name (ssh, a database …):\n    denied: no rule allows it")
 }

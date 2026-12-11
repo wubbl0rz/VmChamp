@@ -92,7 +92,7 @@ func containerInternetStory(t *testing.T, b string, d *plan.Distro, deadline tim
 			n, _ := m.netd()
 			return n != 0 && n != pid && pidAlive(n), fmt.Sprintf("netd %d", n)
 		})
-		m.waitBridge(t, mark, time.Minute, `--serve ready`)
+		m.waitBridge(t, mark, time.Minute, `connected to the machine`)
 		d := m.sshBack(t, time.Minute)
 		t.Logf("ssh back %v after netd was killed (%v after the bridge)", time.Since(t0).Round(100*time.Millisecond), d.Round(100*time.Millisecond))
 		copyNow(t, m)

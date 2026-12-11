@@ -63,7 +63,7 @@ func TestReleaseKey(t *testing.T) {
 func TestKey(t *testing.T) {
 	defer func(k string) { releaseKey = k }(releaseKey)
 	releaseKey = ""
-	if _, err := Key(); !errors.Is(err, ErrNoKey) || err.Error() != "no release key in this build" {
+	if _, err := Key(); !errors.Is(err, ErrNoKey) || err.Error() != "this build cannot upgrade itself: install a release" {
 		t.Errorf("no key: %v", err)
 	}
 	releaseKey = "U0xe4MUR+Qt/4I8n4eVOHTLJaBwb4/7WErzeyelDhj4Zb6k00XAYqfua"

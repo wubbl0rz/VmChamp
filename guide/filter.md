@@ -17,8 +17,8 @@ scripts.
 Usage: vmchamp filter [--verbose] [-m NAME|DIR]
        vmchamp filter COMMAND [options] ...
 
-Open the filter view, an easy screen for the rules of mode filtered
-and what they blocked. Without a terminal, print the rules.
+Open the filter view: the rules of mode filtered and what they
+blocked. Without a terminal, print the rules.
 
 Commands:
   add      add a rule
@@ -209,7 +209,7 @@ Examples:
 List what the rules refused, by target (name, `name:port` or
 `address:port`): how often, when last, as what (`dns`, `tcp`, `udp`, `icmp`)
 and the rule that would allow it. For names of one domain it also offers
-`*.domain`; a name in a group shows the group's rule. Targets allowed by now
+`*.domain`; a name in a group shows the group's rule. Targets already allowed
 come last, marked with the rule that allows them.
 
 - Sorted by count; `--recent` by last seen. `--since 1h` and `--kind dns`

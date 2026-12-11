@@ -333,7 +333,7 @@ func (m Model) groupsKey(k string) (tea.Model, tea.Cmd) {
 		if has {
 			m.gview.open, m.gview.ecur, m.gview.etop = keyOf(cur), 0, 0
 			if !cur.own() && k == "e" {
-				m.say(whose(cur) + ": c copies it")
+				m.say(whose(cur) + " group: c makes a copy you can change")
 			}
 		}
 	case "a":
@@ -352,7 +352,7 @@ func (m Model) groupsKey(k string) (tea.Model, tea.Cmd) {
 			break
 		}
 		if !cur.own() {
-			m.say(whose(cur) + ": c copies it")
+			m.say(whose(cur) + " group: c makes a copy you can change")
 			break
 		}
 		if m.gview.armed != keyOf(cur) && m.usedBy(cur) != "" {
@@ -479,7 +479,7 @@ func (m Model) entriesKey(k string, g GroupRow) (tea.Model, tea.Cmd) {
 		*c = max(0, n-1)
 	case "e", "enter", "a", "d", "delete":
 		if !g.own() {
-			m.say(whose(g) + ": c copies it")
+			m.say(whose(g) + " group: c makes a copy you can change")
 			break
 		}
 		switch {
@@ -686,7 +686,7 @@ func (m *Model) checkEntry() {
 	g, _ := m.openGroup()
 	for i, o := range g.Entries {
 		if (m.gview.adding || i != m.gview.editAt) && o.Word == e.Word && o.Value == e.Value {
-			m.editErr = "there already"
+			m.editErr = "already there"
 			return
 		}
 	}

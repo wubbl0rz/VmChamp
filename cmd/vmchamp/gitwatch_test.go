@@ -52,7 +52,7 @@ func waitUntil(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("%s: not within 5s", what)
 }
 
-const gitTail = ": git on this host would run them — check before your next git"
+const gitTail = ": git on this host would run them; check them before your next git command"
 
 // The notice names what the machine wrote, new or changed, and cuts the
 // list to fit.

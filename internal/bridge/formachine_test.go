@@ -54,7 +54,7 @@ func TestRunAnswersForMachine(t *testing.T) {
 		find func(string) (Editor, string, []string, error)
 		want string // answer 7's error
 	}{
-		{zedAt(missing), "7 err cannot start zed on the host (the bridge log there says why)"},
+		{zedAt(missing), "7 err cannot start zed on the host; vmchamp logs --bridge there says why"},
 		{func(string) (Editor, string, []string, error) {
 			return Editor{}, "", nil, errors.New("reading " + filepath.Join(home, "x") + " of " + u.Username + ": broken")
 		}, "7 err reading " + HostPath + " of "},
@@ -72,7 +72,7 @@ func TestRunAnswersForMachine(t *testing.T) {
 			t.Errorf("answers %q, want %q…", got, tc.want)
 		}
 		for _, a := range got {
-			if strings.Contains(a, home) || (len(u.Username) >= 3 && strings.Contains(a, u.Username)) {
+			if strings.Contains(a, home) || (len(u.Username) >= 3 && strings.Contains(strings.ReplaceAll(a, "vmchamp", ""), u.Username)) {
 				t.Errorf("answer %q names the home or the user", a)
 			}
 		}

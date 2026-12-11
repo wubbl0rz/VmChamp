@@ -146,8 +146,10 @@ func parseNumbers(op, args string) (Request, error) {
 			i++
 		}
 		switch h := fw.HostPort; {
+		case h < MinHostPort && fw.Port != 0:
+			bad = append(bad, fmt.Sprintf("host port %d is below %d; give a higher one as HOSTPORT:%d", h, MinHostPort, fw.Port))
 		case h < MinHostPort:
-			bad = append(bad, fmt.Sprintf("host port %d is privileged, take one of %d or more", h, MinHostPort))
+			bad = append(bad, fmt.Sprintf("host port %d is below %d", h, MinHostPort))
 		case seen[h]:
 			bad = append(bad, fmt.Sprintf("host port %d is given twice", h))
 		}

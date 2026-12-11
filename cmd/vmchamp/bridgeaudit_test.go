@@ -59,12 +59,20 @@ func TestPageLogsFiltered(t *testing.T) {
 }
 
 func TestLogsRawCommandLine(t *testing.T) {
-	for _, args := range [][]string{{"logs", "--raw"}, {"logs", "--raw", "--console", "-f"}, {"logs", "--raw", "--bridge", "--path"}} {
-		_, stderr, code := runMain(t, args...)
-		if code != 2 || !strings.Contains(stderr, "--raw goes with a log asked for") {
-			t.Errorf("%q: exit %d, %q", args, code, stderr)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"logs", "--raw"}, "--raw needs one log (--build, "},
+		{[]string{"logs", "--raw", "--console", "-f"}, "--raw and --follow do not go together"},
+		{[]string{"logs", "--raw", "--bridge", "--path"}, "--raw and --path do not go together"},
+	} {
+		_, stderr, code := runMain(t, c.args...)
+		if code != 2 || !strings.Contains(stderr, c.want) {
+			t.Errorf("%q: exit %d, %q", c.args, code, stderr)
 		}
 	}
+
 	stdout, _, code := runMain(t, "logs", "--help")
 	if code != 0 || !strings.Contains(stdout, "--raw") {
 		t.Errorf("logs --help: exit %d, %q", code, stdout)
@@ -86,7 +94,7 @@ func TestProjectClipboard(t *testing.T) {
 	}
 	writeLog(t, path, "backend = \"container\"\nclipboard = \"no\"\n")
 	if _, _, err := projectClipboard(p, clip); !errors.Is(err, errCopyOff) ||
-		!strings.Contains(err.Error(), "copying into the host's clipboard is off for this project (setting clipboard, vmchamp setup on the host)") {
+		!strings.Contains(err.Error(), "copying to the host's clipboard is off; on the host: vmchamp setup clipboard=yes") {
 		t.Errorf("clipboard=no: %v", err)
 	}
 	writeLog(t, path, "backend = \"container\"\nclipboard = \"quiet\"\n")

@@ -495,7 +495,7 @@ func TestOpenScriptServe(t *testing.T) {
 				func() { os.WriteFile(fifo, nil, 0o600) },
 			} {
 				setup()
-				if out, err := e.open(e.work); err == nil || !strings.Contains(out, "no bridge, run vmchamp start on the host") {
+				if out, err := e.open(e.work); err == nil || !strings.Contains(out, "error: not connected to the host; run vmchamp start there\n") {
 					t.Errorf("no bridge %d: %v %q", i, err, out)
 				}
 			}
@@ -504,7 +504,7 @@ func TestOpenScriptServe(t *testing.T) {
 				t.Fatal(err)
 			}
 			start := time.Now()
-			if out, err := e.open(e.work); err == nil || !strings.Contains(out, "no bridge") {
+			if out, err := e.open(e.work); err == nil || !strings.Contains(out, "error: the host does not answer; run vmchamp start there\n") {
 				t.Errorf("stale FIFO: %v %q", err, out)
 			}
 			t.Logf("stale FIFO: %v", time.Since(start))
@@ -535,7 +535,7 @@ func TestOpenScriptServe(t *testing.T) {
 					t.Errorf("%s left: %v", p, err)
 				}
 			}
-			if out, err := e.open(e.work); err == nil || !strings.Contains(out, "no bridge") {
+			if out, err := e.open(e.work); err == nil || !strings.Contains(out, "error: not connected to the host; run vmchamp start there\n") {
 				t.Errorf("after the end: %v %q", err, out)
 			}
 
@@ -615,7 +615,7 @@ func TestOpenScriptWaits(t *testing.T) {
 			}()
 			select {
 			case l := <-said:
-				if l != "vmchamp-open: waiting for the bridge (vmchamp start on the host)\n" {
+				if l != "waiting for the host (vmchamp start)…\n" {
 					t.Fatalf("said %q", l)
 				}
 			case <-time.After(10 * time.Second):
@@ -638,7 +638,7 @@ func TestOpenScriptWaits(t *testing.T) {
 				t.Fatal(err)
 			}
 			start = time.Now()
-			if out, err := e.openWithin(20*time.Second, e.work); err == nil || !strings.Contains(out, "no bridge") {
+			if out, err := e.openWithin(20*time.Second, e.work); err == nil || !strings.Contains(out, "error: not connected to the host; run vmchamp start there\n") {
 				t.Errorf("after the end: %v %q", err, out)
 			}
 			if d := time.Since(start); d < time.Second {
@@ -725,18 +725,18 @@ func TestOpenScriptShutdown(t *testing.T) {
 				out, err := c.CombinedOutput()
 				return string(out), err
 			}
-			if out, err := run("stopping"); err == nil || out != "vmchamp-copy: the machine is shutting down\n" {
+			if out, err := run("stopping"); err == nil || out != "error: the machine is shutting down\n" {
 				t.Errorf("unset, stopping: %v %q", err, out)
 			}
-			if out, err := run("running"); err == nil || out != "vmchamp-copy: XDG_RUNTIME_DIR is not set\n" {
+			if out, err := run("running"); err == nil || out != "error: XDG_RUNTIME_DIR is not set\n" {
 				t.Errorf("unset, running: %v %q", err, out)
 			}
 			gone := "XDG_RUNTIME_DIR=" + filepath.Join(e.run, "gone")
-			if out, err := run("stopping", gone); err == nil || out != "vmchamp-copy: the machine is shutting down\n" {
+			if out, err := run("stopping", gone); err == nil || out != "error: the machine is shutting down\n" {
 				t.Errorf("gone, stopping: %v %q", err, out)
 			}
 			start := time.Now()
-			if out, err := run("stopping", "XDG_RUNTIME_DIR="+e.run); err == nil || out != "vmchamp-copy: the machine is shutting down\n" {
+			if out, err := run("stopping", "XDG_RUNTIME_DIR="+e.run); err == nil || out != "error: the machine is shutting down\n" {
 				t.Errorf("no bridge, stopping: %v %q", err, out)
 			}
 			// At once, not after the 30s wait (much slack for a busy host).
@@ -747,7 +747,7 @@ func TestOpenScriptShutdown(t *testing.T) {
 			if err := os.WriteFile(e.script, []byte(openScriptWaits(1, 1, 0)), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if out, err := run("running", "XDG_RUNTIME_DIR="+e.run); err == nil || !strings.Contains(out, "no bridge") {
+			if out, err := run("running", "XDG_RUNTIME_DIR="+e.run); err == nil || !strings.Contains(out, "error: not connected to the host; run vmchamp start there\n") {
 				t.Errorf("no bridge, running: %v %q", err, out)
 			}
 		})
@@ -761,11 +761,11 @@ func TestOpenScriptWithBridge(t *testing.T) {
 	e.withBridge(func(string) (bridge.Editor, string, []string, error) {
 		return bridge.Editor{}, "", nil, errors.New("no editor on the host")
 	})
-	if out, err := e.open(e.work); err == nil || !strings.Contains(out, "vmchamp-open: no editor on the host") {
+	if out, err := e.open(e.work); err == nil || !strings.Contains(out, "error: no editor on the host") {
 		t.Errorf("%v %q", err, out)
 	}
 	// Any path of the machine goes to the host, / too.
-	if out, err := e.open("/"); err == nil || !strings.Contains(out, "vmchamp-open: no editor on the host") {
+	if out, err := e.open("/"); err == nil || !strings.Contains(out, "error: no editor on the host") {
 		t.Errorf("/: %v %q", err, out)
 	}
 }
@@ -805,17 +805,17 @@ func TestOpenScriptEditors(t *testing.T) {
 	}
 	bin := filepath.Dir(e.script)
 	for _, tc := range []struct{ script, stdin, want string }{
-		{e.script, "", "vmchamp-open: want .\n"},
-		{filepath.Join(bin, "vmchamp-code"), "", "vmchamp-code: want vscode.\n"},
-		{filepath.Join(bin, "vmchamp-jetbrains"), "", "vmchamp-jetbrains: want jetbrains.\n"},
-		{menu, "2\n", "  1) zed\n  2) vscode\n  3) cursor (not found on the host)\nOpen in which editor? [1] vmchamp-open: want vscode.\n"},
+		{e.script, "", "error: want .\n"},
+		{filepath.Join(bin, "vmchamp-code"), "", "error: want vscode.\n"},
+		{filepath.Join(bin, "vmchamp-jetbrains"), "", "error: want jetbrains.\n"},
+		{menu, "2\n", "  1) zed\n  2) vscode\n  3) cursor (not found on the host)\nOpen in which editor? [1] error: want vscode.\n"},
 		{menu, "\n", "want zed.\n"},
 		{menu, "vscode\n", "want vscode.\n"},
 		// Not on the host, picked: the host says why it does not open.
 		{menu, "3\n", "want cursor.\n"},
 		{menu, "cursor\n", "want cursor.\n"},
-		{menu, "-cursor\n", "vmchamp-open: -cursor: no such editor\n"},
-		{menu, "9\n", "vmchamp-open: 9: no such editor\n"},
+		{menu, "-cursor\n", "error: -cursor: no such editor\n"},
+		{menu, "9\n", "error: 9: no such editor\n"},
 	} {
 		if got := run(tc.script, tc.stdin); !strings.HasSuffix(got, tc.want) {
 			t.Errorf("%s <%q: %q, want …%q", filepath.Base(tc.script), tc.stdin, got, tc.want)
@@ -892,7 +892,7 @@ func TestOpenScriptAnswer(t *testing.T) {
 				t.Errorf("ok: %v %q", err, out)
 			}
 			out, err := e.open(bad)
-			if err == nil || !strings.Contains(out, "vmchamp-open: no editor on the host:[31m install one") || strings.Contains(out, "\x1b") {
+			if err == nil || !strings.Contains(out, "error: no editor on the host:[31m install one") || strings.Contains(out, "\x1b") {
 				t.Errorf("err: %v %q", err, out)
 			}
 			start := time.Now()
@@ -940,7 +940,7 @@ func testCopyScript(t *testing.T, shell []string) {
 		out, err := c.CombinedOutput()
 		return string(out), err
 	}
-	if out, err := run(strings.NewReader("x")); err == nil || !strings.Contains(out, "vmchamp-copy: no bridge") {
+	if out, err := run(strings.NewReader("x")); err == nil || !strings.Contains(out, "error: not connected to the host; run vmchamp start there\n") {
 		t.Errorf("without a bridge: %v %q", err, out)
 	}
 
@@ -957,14 +957,24 @@ func testCopyScript(t *testing.T, shell []string) {
 	if b, _ := os.ReadFile(clip); string(b) != strings.TrimSuffix(text, "\n") {
 		t.Errorf("clipboard %q, want %q", b, strings.TrimSuffix(text, "\n"))
 	}
-	if out, err := run(strings.NewReader("\xff\xfe")); err == nil || !strings.Contains(out, "vmchamp-copy: that is not UTF-8 text") {
+	// Empty stdin: refused here, the host's clipboard keeps what it has.
+	if err := os.WriteFile(clip, []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(strings.NewReader("")); err == nil || out != "error: nothing to copy: stdin is empty\n" {
+		t.Errorf("empty: %v %q", err, out)
+	}
+	if b, _ := os.ReadFile(clip); string(b) != "kept" {
+		t.Errorf("empty: clipboard %q, want it unchanged", b)
+	}
+	if out, err := run(strings.NewReader("\xff\xfe")); err == nil || !strings.Contains(out, "error: that is not UTF-8 text") {
 		t.Errorf("binary: %v %q", err, out)
 	}
 	big := strings.NewReader(strings.Repeat("x", bridge.MaxCopy+10))
-	if out, err := run(big); err == nil || !strings.Contains(out, "vmchamp-copy: that is more than 1 MiB") {
+	if out, err := run(big); err == nil || !strings.Contains(out, "error: too long: at most 1 MiB") {
 		t.Errorf("too big: %v %q", err, out)
 	}
-	if out, err := run(strings.NewReader("x"), "file"); err == nil || !strings.Contains(out, "takes no arguments") {
+	if out, err := run(strings.NewReader("x"), "file"); err == nil || out != "error: takes no arguments; pipe in what to copy\n  vmchamp-copy --help\n" {
 		t.Errorf("argument: %v %q", err, out)
 	}
 	if out, err := run(nil, "--help"); err != nil || !strings.HasPrefix(out, "usage: ... | vmchamp-copy") {
@@ -1016,7 +1026,7 @@ func TestForwardCompletion(t *testing.T) {
 	}
 	// A fake vmchamp-forward: --list prints FAKE_LIST or fails as without a bridge.
 	fake := "#!/bin/sh\n[ \"$1\" = --list ] || exit 2\n" +
-		"if [ -z \"${FAKE_LIST+x}\" ]; then echo 'vmchamp-forward: no bridge' >&2; exit 1; fi\n" +
+		"if [ -z \"${FAKE_LIST+x}\" ]; then echo 'error: not connected to the host; run vmchamp start there' >&2; exit 1; fi\n" +
 		"printf '%s' \"$FAKE_LIST\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "vmchamp-forward"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
@@ -1131,10 +1141,10 @@ func testForwardScript(t *testing.T, shell []string) {
 		out, err := c.CombinedOutput()
 		return string(out), err
 	}
-	if out, err := run("3000"); err == nil || !strings.Contains(out, "vmchamp-forward: no bridge") {
+	if out, err := run("3000"); err == nil || !strings.Contains(out, "error: not connected to the host; run vmchamp start there") {
 		t.Errorf("without a bridge: %v %q", err, out)
 	}
-	if out, err := run("--list"); err == nil || !strings.Contains(out, "vmchamp-forward: no bridge") {
+	if out, err := run("--list"); err == nil || !strings.Contains(out, "error: not connected to the host; run vmchamp start there") {
 		t.Errorf("--list without a bridge: %v %q", err, out)
 	}
 
@@ -1183,38 +1193,38 @@ func testForwardScript(t *testing.T, shell []string) {
 	}
 	for _, tc := range []struct {
 		args []string
-		want string // the output; an error if it starts with "vmchamp-forward: "
+		want string // the output; an error if it starts with "error: "
 	}{
 		// The URL the host's browser opens it at: the name a DNS label.
-		{[]string{h + ":3000"}, "http://m-1.localhost:" + h + " -> 3000\n"},
-		{[]string{h + ":3000"}, "http://m-1.localhost:" + h + " -> 3000\n"},
+		{[]string{h + ":3000"}, "http://m-1.localhost:" + h + " · port 3000\n"},
+		{[]string{h + ":3000"}, "http://m-1.localhost:" + h + " · port 3000\n"},
 		{[]string{"--list"}, h + ":3000\n"},
-		{nil, "http://m-1.localhost:" + h + " -> 3000\n"},
+		{nil, "http://m-1.localhost:" + h + " · port 3000\n"},
 		// Kept for a host service.
-		{[]string{"11434:3000"}, "vmchamp-forward: localhost:11434 is kept for a host service (Ollama), take another host port (hostport:3000)\n"},
-		{[]string{ht + ":3000"}, "vmchamp-forward: localhost:" + ht + " is taken on the host\n"},
-		{[]string{h + ":4000"}, "vmchamp-forward: localhost:" + h + " already forwards port 3000\n"},
+		{[]string{"11434:3000"}, "error: localhost:11434 is reserved for Ollama on the host; give another as HOSTPORT:3000\n"},
+		{[]string{ht + ":3000"}, "error: localhost:" + ht + " is taken on the host\n"},
+		{[]string{h + ":4000"}, "error: localhost:" + h + " already forwards port 3000; vmchamp-forward --stop " + h + " first\n"},
 		// All or none: h2 stays free.
-		{[]string{h2 + ":5000", ht + ":6000"}, "vmchamp-forward: localhost:" + ht + " is taken on the host (none of the 2 done)\n"},
-		{[]string{h2 + ":5000", "80", "x:1", h2}, "vmchamp-forward: 80: host port below 1024 (take hostport:80); x: not a port (1-65535); " + h2 + ": host port given twice (none of the 4 done)\n"},
-		{[]string{"80"}, "vmchamp-forward: 80: host port below 1024"},
-		{[]string{"0"}, "vmchamp-forward: 0: not a port"},
-		{[]string{"080"}, "vmchamp-forward: 080: not a port"},
-		{[]string{"65536"}, "vmchamp-forward: 65536: not a port"},
-		{[]string{"x y"}, "vmchamp-forward: x y: not a port"},
-		{[]string{h2 + ":0"}, "vmchamp-forward: " + h2 + ":0: 0 is not a port"},
-		{[]string{h2 + ":"}, "vmchamp-forward: " + h2 + ":: no port of the machine after the colon"},
-		{[]string{":80"}, "vmchamp-forward: :80: no host port before the colon"},
-		{[]string{"--stop"}, "vmchamp-forward: --stop takes host ports"},
-		{[]string{"--stop", "80", "x"}, "vmchamp-forward: 80: host port below 1024; x: not a port (1-65535) (none of the 2 done)"},
-		{[]string{"--list", "x"}, "vmchamp-forward: --list takes no arguments"},
-		{[]string{"-x"}, "vmchamp-forward: unknown option -x"},
+		{[]string{h2 + ":5000", ht + ":6000"}, "error: localhost:" + ht + " is taken on the host · nothing changed\n"},
+		{[]string{h2 + ":5000", "80", "x:1", h2}, "error: 80: host port below 1024; give one as HOSTPORT:80; x: not a port (1-65535); " + h2 + ": host port given twice · nothing changed\n"},
+		{[]string{"80"}, "error: 80: host port below 1024"},
+		{[]string{"0"}, "error: 0: not a port"},
+		{[]string{"080"}, "error: 080: not a port"},
+		{[]string{"65536"}, "error: 65536: not a port"},
+		{[]string{"x y"}, "error: x y: not a port"},
+		{[]string{h2 + ":0"}, "error: " + h2 + ":0: 0 is not a port"},
+		{[]string{h2 + ":"}, "error: " + h2 + ":: no port of the machine after the colon"},
+		{[]string{":80"}, "error: :80: no host port before the colon"},
+		{[]string{"--stop"}, "error: --stop takes host ports\n  vmchamp-forward --help\n"},
+		{[]string{"--stop", "80", "x"}, "error: 80: host port below 1024; x: not a port (1-65535) · nothing changed\n"},
+		{[]string{"--list", "x"}, "error: --list takes no arguments\n  vmchamp-forward --help\n"},
+		{[]string{"-x"}, "error: unknown option -x\n  vmchamp-forward --help\n"},
 		{[]string{"1:2", "3:4", "5:6", "7:8", "9:10", "11:12", "13:14", "15:16", "17:18", "19:20", "21:22", "23:24", "25:26", "27:28", "29:30", "31:32",
 			"33:34", "35:36", "37:38", "39:40", "41:42", "43:44", "45:46", "47:48", "49:50", "51:52", "53:54", "55:56", "57:58", "59:60", "61:62", "63:64", "65:66"},
-			"vmchamp-forward: at most 32 ports at once"},
+			"error: at most 32 ports at once"},
 	} {
 		out, err := run(tc.args...)
-		isErr := strings.HasPrefix(tc.want, "vmchamp-forward: ")
+		isErr := strings.HasPrefix(tc.want, "error: ")
 		if isErr != (err != nil) || !strings.Contains(out, tc.want) || (!isErr && out != tc.want) {
 			t.Errorf("%q: %v %q, want %q", tc.args, err, out, tc.want)
 		}
@@ -1226,7 +1236,7 @@ func testForwardScript(t *testing.T, shell []string) {
 		t.Errorf("localhost:%s forwarded, though its request failed", h2)
 	}
 	// The existing one plus two new; listed by host port.
-	if out, err := run(h+":3000", h2+":5000", h3); err != nil || out != "http://m-1.localhost:"+h+" -> 3000\nhttp://m-1.localhost:"+h2+" -> 5000\nhttp://m-1.localhost:"+h3+" -> "+h3+"\n" {
+	if out, err := run(h+":3000", h2+":5000", h3); err != nil || out != "http://m-1.localhost:"+h+" · port 3000\nhttp://m-1.localhost:"+h2+" · port 5000\nhttp://m-1.localhost:"+h3+" · port "+h3+"\n" {
 		t.Errorf("three: %v %q", err, out)
 	}
 	if !up(h2) || !up(h3) {
@@ -1243,7 +1253,7 @@ func testForwardScript(t *testing.T, shell []string) {
 		t.Errorf("--list: %v %q, want %q", err, out, wantList)
 	}
 	// --stop of one not forwarded stops none.
-	if out, err := run("--stop", h2, ht); err == nil || !strings.Contains(out, "localhost:"+ht+" is not forwarded (none of the 2 done)") {
+	if out, err := run("--stop", h2, ht); err == nil || !strings.Contains(out, "localhost:"+ht+" is not forwarded · nothing changed") {
 		t.Errorf("--stop with one not forwarded: %v %q", err, out)
 	}
 	if !up(h2) {
@@ -1299,9 +1309,9 @@ func TestHelperHelp(t *testing.T) {
 		{OpenCommand, "usage: vmchamp-open [--] [path]\n\nOpens path in an editor on the host",
 			[]string{"VMCHAMP_EDITOR", "vmchamp-code       vscode", "upload_binary_over_ssh", "JetBrains Gateway"}},
 		{ForwardCommand, "usage: vmchamp-forward [hostport:]port...\n       vmchamp-forward --stop hostport...\n       vmchamp-forward [--list]\n\nForwards each port",
-			[]string{"http://NAME.localhost:hostport", "all or none", "15432:5432", "The kept ports:\n\n  1080  SOCKS proxy ", "11434 Ollama\n", "vmchamp status"}},
+			[]string{"http://NAME.localhost:hostport", "all or none", "15432:5432", "The reserved ports:\n\n  1080  SOCKS proxy ", "11434 Ollama\n", "vmchamp status"}},
 		{CopyCommand, "usage: ... | vmchamp-copy\n\nPuts its stdin into the host's clipboard: UTF-8 text of at most\n1 MiB.",
-			[]string{"U+202E", "U+3164", "3 at once", "every 5 seconds", "setting clipboard", "wl-copy, xclip, xsel or pbcopy"}},
+			[]string{"U+202E", "U+3164", "3 at once", "every 5 seconds", "clipboard=quiet turns the", "clipboard=no turns copying off", "wl-copy, xclip, xsel or pbcopy"}},
 		{NotifyCommand, "usage: vmchamp-notify [--title LABEL] [--popup] [--] TEXT...\n       vmchamp-notify [--title LABEL] [--popup] -\n       vmchamp-notify --test [--popup] [TEXT...]\n\nShows TEXT",
 			[]string{"200 characters", "5 at once", "one every 5 seconds", "D-Bus", "OSC 777", "exits 0", "notify=no", "first 4 KiB", "what comes in 5 s"}},
 	} {

@@ -173,10 +173,10 @@ func testNotifyScript(t *testing.T, shell []string) {
 		args []string
 		want string
 	}{
-		{nil, "vmchamp-notify: no text: give it as words, or - to read it from stdin\n"},
-		{[]string{"--bogus"}, "vmchamp-notify: unknown option --bogus\n"},
-		{[]string{"--title"}, "vmchamp-notify: --title takes a label\n"},
-		{[]string{"  "}, "vmchamp-notify: the text is empty\n"},
+		{nil, "error: no text: give it as words, or - to read it from stdin\n  vmchamp-notify --help\n"},
+		{[]string{"--bogus"}, "error: unknown option --bogus\n  vmchamp-notify --help\n"},
+		{[]string{"--title"}, "error: --title takes a label\n  vmchamp-notify --help\n"},
+		{[]string{"  "}, "error: the text is empty\n"},
 	} {
 		if out, code := e.notify("", tc.args...); code != 1 || !strings.HasSuffix(out, tc.want) {
 			t.Errorf("%q: %d %q, want 1 …%q", tc.args, code, out, tc.want)
@@ -190,7 +190,7 @@ func testNotifyScript(t *testing.T, shell []string) {
 	if out, code := e.notify("", "build", "done"); code != 0 || out != "" {
 		t.Errorf("nobody: %d %q", code, out)
 	}
-	if out, code := e.notify("", "--test"); code != 1 || out != "nothing: no bridge (vmchamp start on the host), no ssh login terminal in this machine\n" {
+	if out, code := e.notify("", "--test"); code != 1 || out != "not shown: not connected to the host (vmchamp start), and no ssh login terminal here\n" {
 		t.Errorf("nobody, --test: %d %q", code, out)
 	}
 
@@ -216,7 +216,7 @@ func testNotifyScript(t *testing.T, shell []string) {
 	ts(b.path, now)
 	host, _ := os.Hostname()
 	out, code := e.notify("", "--test", "--title", "lab;el", "hi\x1b]0;x\x07", "you")
-	if code != 0 || out != "machine terminal "+b.path+"\n" {
+	if code != 0 || out != "shown in this machine's terminal "+b.path+"\n" {
 		t.Errorf("own terminal: %d %q", code, out)
 	}
 	if got, want := b.read(t), "\x1b]777;notify;vmchamp · "+host+" · lab,el;hi]0,x you\x1b\\"; got != want {
@@ -257,10 +257,11 @@ func testNotifyScript(t *testing.T, shell []string) {
 		out  string
 		pty  bool // the machine's terminal gets it
 	}{
-		{bridge.NoticeDBus, true, 0, "desktop (D-Bus)\n", false},
-		{bridge.NoticePty + " /dev/pts/9", true, 0, "host terminal /dev/pts/9\n", false},
-		{bridge.NoticeNone, true, 0, "machine terminal " + a.path + "\n", true},
-		{bridge.NoticeDBus, false, 1, "nothing: notices are off for this machine (setting notify on the host)\n", false},
+		{bridge.NoticeDBus, true, 0, "shown on the host's desktop\n", false},
+		{bridge.NoticePty + " /dev/pts/9", true, 0, "shown in the host terminal /dev/pts/9\n", false},
+		{bridge.NoticePopup, true, 0, "shown in a popup on the host\n", false},
+		{bridge.NoticeNone, true, 0, "shown in this machine's terminal " + a.path + "\n", true},
+		{bridge.NoticeDBus, false, 1, "not shown: notices are off; on the host: vmchamp setup notify=yes\n", false},
 	} {
 		set(tc.way, tc.on)
 		if out, code := e.notify("", "--test", "--", "-n", "x"); code != tc.code || out != tc.out {
@@ -283,7 +284,7 @@ func testNotifyScript(t *testing.T, shell []string) {
 	}
 	mu.Unlock()
 	// Empty once the host filtered it: an error.
-	if out, code := e.notify("", "​"); code != 1 || !strings.Contains(out, "vmchamp-notify: the text is empty once control and invisible characters are taken out") {
+	if out, code := e.notify("", "​"); code != 1 || !strings.Contains(out, "error: the text is empty once control and invisible characters are taken out") {
 		t.Errorf("empty on the host: %d %q", code, out)
 	}
 	// Over the rate: dropped, exit 0; --test says so. (4 so far; the
@@ -292,7 +293,7 @@ func testNotifyScript(t *testing.T, shell []string) {
 	for i := 0; i < 20 && code == 0; i++ {
 		out, code = e.notify("", "--test", "n")
 	}
-	if code != 1 || out != "nothing: dropped by the host: more than 5 notices at once, then one every 5 seconds\n" {
+	if code != 1 || out != "not shown: too many notices (5 at once, then one every 5 s)\n" {
 		t.Errorf("over the rate: %d %q", code, out)
 	}
 	if out, code := e.notify("", "n"); code != 0 || out != "" {
@@ -428,7 +429,7 @@ func testNotifyStdin(t *testing.T, shell []string) {
 		if out, code := e.notify(in, "-"); code != 0 || out != "" {
 			t.Errorf("empty %q: %d %q", in, code, out)
 		}
-		if out, code := e.notify(in, "--test", "-"); code != 1 || out != "nothing: the text from stdin is empty\n" {
+		if out, code := e.notify(in, "--test", "-"); code != 1 || out != "not shown: the text from stdin is empty\n" {
 			t.Errorf("empty %q, --test: %d %q", in, code, out)
 		}
 	}

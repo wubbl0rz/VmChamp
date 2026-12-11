@@ -240,7 +240,7 @@ the host, is lost), `n` asks again next time, `w` waits 7 days.
 Usage: vmchamp self repair [--yes]
 
 Set up vmchamp's own parts again: vm tools, ssh Include, builder vm.
-Ask, then remove what killed builds left. Machines stay untouched.
+After asking, remove what aborted builds left. Machines stay as they are.
 
 Options:
   -y, --yes   do not ask

@@ -154,6 +154,26 @@ section after the version it tags).
 
 - In `vmchamp setup` the chosen row's value no longer moves two columns
   right when its ‹ › arrows show, and the notes have more room.
+- **Shorter, plainer messages** in `ls`, `status`, `logs`, `filter`
+  (and its view), `self` (status, config, upgrade, repair, rebuild,
+  uninstall), `mounts`, USB devices, `completion`, `skill`, `unattended`
+  and the helpers in a machine (`vmchamp-info`, `-open`, `-forward`,
+  `-copy`, `-notify`): no internal names (bridge, netd, vsock), each
+  problem says the one thing to do with the command first, `(none yet)`
+  for what is not there yet, "already …" and "nothing …" for no-op
+  results. A machine helper's usage error prints `error: …` and
+  `  vmchamp-forward --help` instead of the whole help; forwards list as
+  `http://NAME.localhost:8080 · port 8080`. Machines are replaced once
+  at their next start (the helpers live in the image).
+- `vmchamp-copy` with an empty stdin copies nothing and exits 1; it no
+  longer empties the host's clipboard.
+- `vmchamp mounts rm` of a dir that is not mounted (or in a project
+  without settings) says `nothing removed` and exits 0; taking a USB
+  device back says `took back X`.
+- `vmchamp self status`: a leftover ssh entry is called `ssh entry`, and
+  `vmchamp rm --all`'s hint says what it really removes (every project
+  without a machine).
+
 - `vmchamp --help` no longer explains `-m`: it is no global option
   (`vmchamp -m x status` is an error), and each command that takes it
   lists it in its own help.

@@ -72,7 +72,7 @@ func (m Model) editKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if m.editErr != "" || strings.TrimSpace(m.edit.Value()) == "" {
 			if m.editErr == "" {
-				m.editErr = "want " + egress.Format
+				m.editErr = "a rule is " + egress.Format
 			}
 			return m, nil
 		}
@@ -114,9 +114,9 @@ func (m *Model) check() {
 	}
 	if j := m.has(r.Text, m.editAt); j >= 0 {
 		if n := m.num[j]; n > 0 {
-			m.editErr = fmt.Sprintf("there already: rule %d", n)
+			m.editErr = fmt.Sprintf("already there: rule %d", n)
 		} else {
-			m.editErr = "there already"
+			m.editErr = "already there"
 		}
 	}
 }

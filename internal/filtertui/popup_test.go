@@ -120,7 +120,7 @@ func TestDialogsArePopups(t *testing.T) {
 	m, _ = press(newModel(t, env, RulesPane), "d")
 	env.file = append(env.file, "allow name/https other.org:@https\n"...)
 	m, _ = press(m, "S")
-	popup(t, "conflict", m.View(), "The rules file changed meanwhile.", "y overwrite")
+	popup(t, "conflict", m.View(), "The rules file changed on disk.", "y overwrite")
 
 	m = newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
 	m.gview.save = true

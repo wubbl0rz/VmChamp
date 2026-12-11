@@ -443,7 +443,7 @@ func (m Model) dialog() string {
 	k := func(key, what string) string { return ui.Key(key) + " " + what }
 	switch {
 	case m.conflict:
-		return dialogS.Render(bold.Render(m.conflictWhat+" changed meanwhile.") + "\n\n" +
+		return dialogS.Render(bold.Render(m.conflictWhat+" changed on disk.") + "\n\n" +
 			strings.Join([]string{k("y", "overwrite"), k("r", "reload, drop mine"), k("Esc", "back")}, "   "))
 	case m.confirm || m.gview.save:
 		keys := []string{k("y", "save"), k("n", "discard"), k("Esc", "back")}
@@ -558,7 +558,7 @@ func (m Model) helpLine(w int) string {
 	}
 	var own []string
 	if m.focus == RulesPane {
-		own = []string{k("e", "edit"), k("a", "add"), k("d", "del")}
+		own = []string{k("e", "edit"), k("a", "add"), k("d", "delete")}
 	} else {
 		own = []string{k("Enter", "allow")}
 	}

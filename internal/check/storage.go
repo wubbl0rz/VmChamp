@@ -273,7 +273,7 @@ func freeItem(free uint64) Item {
 	switch {
 	case free < freeFail:
 		it.Status = Fail
-		it.Hint = "vmchamp rm --all · removes all that projects share"
+		it.Hint = "vmchamp rm --all · removes every project without a machine"
 	case free < freeWarn:
 		it.Status = Warn
 		it.Hint = "vmchamp rm --leftovers · removes what gone projects left"

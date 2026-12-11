@@ -240,7 +240,7 @@ func (r *statusReport) header(out io.Writer) {
 		state = ui.Green("running")
 	default:
 		state = ui.Yellow(m.State)
-		r.stateHint = check.Item{Label: "the machine is " + m.State, Hint: "vmchamp start" + r.target}
+		r.stateHint = check.Item{Label: "the machine does not run", Hint: "vmchamp start" + r.target}
 	}
 	var about []string
 	switch {
@@ -376,8 +376,8 @@ func (r *statusReport) sections() []check.Section {
 	var sections []check.Section
 	if len(r.unfit) > 0 {
 		sections = append(sections, check.Section{Title: "settings", Items: []check.Item{{
-			Status: check.Warn, Label: "sizes", Detail: "do not fit this host, start uses " + strings.Join(r.unfit, ", "),
-			Hint: "vmchamp setup · saves them so",
+			Status: check.Warn, Label: "sizes", Detail: "too big for this host, start uses " + strings.Join(r.unfit, ", "),
+			Hint: "vmchamp setup · saves the sizes that fit",
 		}}})
 	}
 	var newer *newerError
@@ -421,7 +421,7 @@ func (r *statusReport) sections() []check.Section {
 		// The host checks (which report it too) timed out: report it here.
 		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{{
 			Status: check.Fail, Label: "engine", Detail: engine.Describe(r.downEP) + " does not answer (" + engine.DownReason(r.machineErr) + ")",
-			Hint: engine.StartHint(r.downEP),
+			Hint: check.DownHint(r.downEP, r.machineErr),
 		}}})
 	}
 	if r.stateHint.Label != "" {
@@ -520,12 +520,12 @@ func containerStatusLines(m *engine.Machine) []kvPair {
 	var ls []kvPair
 	switch m.Labels[engine.UserNSLabel] {
 	case "true":
-		ls = append(ls, kvPair{"userns", "yes" + ui.Aside("a feature needs them (rootless containers, browser sandboxes)")})
+		ls = append(ls, kvPair{"userns", "yes" + ui.Aside("for rootless containers and browser sandboxes")})
 	case "false":
-		ls = append(ls, kvPair{"userns", "no" + ui.Aside("unshare -U refused; the features podman and chrome turn them on")})
+		ls = append(ls, kvPair{"userns", "no" + ui.Aside("the features podman and chrome turn them on")})
 	}
 	if m.Labels[engine.NoNewPrivsLabel] == "true" {
-		ls = append(ls, kvPair{"setuid", "off" + ui.Aside("no-new-privileges: no setuid program raises anything")})
+		ls = append(ls, kvPair{"setuid", "off" + ui.Aside("setuid programs get no extra rights")})
 	}
 	return ls
 }

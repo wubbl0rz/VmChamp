@@ -93,5 +93,5 @@ func lsEngineError(cErr error) *stateError {
 			Hint:    check.DownHint(ep, cErr),
 		}
 	}
-	return &stateError{Message: "the containers are missing: " + cErr.Error()}
+	return &stateError{Message: "could not list the containers: " + cErr.Error()}
 }

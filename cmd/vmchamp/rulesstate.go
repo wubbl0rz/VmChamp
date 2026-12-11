@@ -60,15 +60,15 @@ func keepsWords(what string, got map[string]time.Time) string {
 	t, ok := got[what]
 	switch {
 	case ok && !t.IsZero():
-		return fmt.Sprintf("netd keeps the last good version (from %s) until it reads", t.Local().Format("15:04"))
+		return fmt.Sprintf("the machine keeps the last good version (from %s) until the file is fixed", t.Local().Format("15:04"))
 	case ok && what == "rules":
-		return "netd denies everything until it reads (it read none without errors since it started)"
+		return "the machine denies everything until the file is fixed (it had no version without errors since it started)"
 	case ok:
-		return "netd counts its groups as broken until it reads (it read none without errors since it started): an allow with one opens nothing, a deny with one takes everything"
+		return "the machine counts its groups as broken until the file is fixed (it had no version without errors since it started): an allow with one opens nothing, a deny with one takes everything"
 	case what == "rules":
-		return "no machine runs in filtered: one started now denies everything until it reads (netd keeps no last good version over a restart)"
+		return "no machine runs in filtered: one started now denies everything until the file is fixed (no last good version is kept over a restart)"
 	}
-	return "no machine of this project runs in filtered: one started now counts its groups as broken until it reads (netd keeps no last good version over a restart)"
+	return "no machine of this project runs in filtered: one started now counts its groups as broken until the file is fixed (no last good version is kept over a restart)"
 }
 
 // globalKeepsWords: every netd reads the global groups file; got is the
@@ -77,7 +77,7 @@ func globalKeepsWords(got map[string]time.Time) string {
 	if got != nil {
 		return keepsWords("groups", got) + " (in this project's machine; each running machine keeps the last version it read without errors)"
 	}
-	return "a running machine's netd keeps the last version it read without errors until it reads; one started now counts its groups as broken until then"
+	return "a running machine keeps the last version without errors until the file is fixed; one started now counts its groups as broken until then"
 }
 
 // ruleErrors sorts errs into rules-file lines, the global groups file, and
@@ -130,6 +130,6 @@ func warnRuleErrors(ctx context.Context, p *project.Project, w io.Writer, errs [
 			ui.Warn(w, "%v", e)
 			continue
 		}
-		ui.Warn(w, "%v: a rule with a group of it is broken until it reads (an allow opens nothing, a deny takes everything on its ports)", e)
+		ui.Warn(w, "%v: a rule with a group of it is broken until it is fixed (an allow opens nothing, a deny takes everything on its ports)", e)
 	}
 }
