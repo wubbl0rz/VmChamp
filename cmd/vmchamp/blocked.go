@@ -402,7 +402,7 @@ func clearBlocked(ctx context.Context, p *project.Project, w io.Writer, src bloc
 	if !yes {
 		q := fmt.Sprintf("clear %d blocked %s of %s?", len(st.Targets), plural(len(st.Targets), "target"), p.Name)
 		if !canAsk() {
-			return wouldAsk("filter blocked --clear", q, "--yes")
+			return wouldAsk(q, "--yes")
 		}
 		ok, err := ui.Confirm(ctx, stdin, w, q, true)
 		if err != nil {

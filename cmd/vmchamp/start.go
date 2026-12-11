@@ -78,12 +78,13 @@ func startFlags(name string) *flag.FlagSet {
 var sessionExec = execSSH
 
 // needSession refuses to run without --detach when there is no terminal:
-// start never skips the session on its own.
-func needSession(cmd string) error {
+// start never skips the session on its own. opt names the machine for the
+// fix (hereOpt, machineOpt).
+func needSession(cmd, opt string) error {
 	if detach || canAsk() {
 		return nil
 	}
-	return fmt.Errorf("%s opens an ssh session, and there is no terminal for it: pass --detach to start the machine without one", cmd)
+	return fmt.Errorf("no terminal for the ssh session: %s", ui.Cyan("vmchamp "+cmd+opt+" --detach"))
 }
 
 func start(ctx context.Context, args []string) error {
@@ -98,7 +99,7 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 		return err
 	}
 	checkAnswer("start")
-	if err := needSession("start"); err != nil {
+	if err := needSession("start", hereOpt(p)); err != nil {
 		return err
 	}
 	return startProject(ctx, p, home, replace)
@@ -119,7 +120,7 @@ func scratch(ctx context.Context, args []string) error {
 		commandError(fl.Name(), "%q is no machine name: lowercase letters, digits, - and _, at most 32", name)
 	}
 	checkAnswer("scratch")
-	if err := needSession("scratch"); err != nil {
+	if err := needSession("scratch", machineOpt(name)); err != nil {
 		return err
 	}
 	home, err := os.UserHomeDir()
@@ -229,7 +230,9 @@ type starter struct {
 	// booted: this start booted or made the machine, so a running bridge
 	// serves one that is gone (startBridge).
 	booted bool
-	m      *engine.Machine // p's machine, nil while there is none
+	// made: this start made the machine (create).
+	made bool
+	m    *engine.Machine // p's machine, nil while there is none
 }
 
 // startSettings runs before the progress line starts, so its questions are
@@ -504,7 +507,7 @@ func (st *starter) create() error {
 		}
 	}
 	task.Phase("creating the machine")
-	st.booted = true
+	st.booted, st.made = true, true
 	o, err := st.upOptions()
 	if err != nil {
 		return err
@@ -656,15 +659,15 @@ func (st *starter) connect() error {
 	// before the bridge starts its watch, whose first scan would record it
 	// as told; said after the progress line, before the session.
 	var gitNews bytes.Buffer
-	gitCheck(ctx, &gitNews, p, gitMounts(p, m))
+	gitCheck(ctx, &gitNews, p, startGitCould(p, m, st.made))
 	// Before the clone: it may want the network.
-	if err := startNetwork(ctx, task, p, m, engine.BackendOf(m), func() { ensureBridge(task, p, st.booted) }); err != nil {
+	if err := startNetwork(ctx, task, p, m, engine.BackendOf(m), func() error { return ensureBridge(task, p, st.booted) }); err != nil {
 		return err
 	}
 	if p.Dir != "" && m.Labels[engine.SettingLabel("clone")] == "true" {
 		// As the machine was made, not as the settings say now.
 		if err := cloneRepo(ctx, task, p, conf); err != nil {
-			return fmt.Errorf("cloned /work: %w", err)
+			return fmt.Errorf("could not push the project into the machine's /work: %w", err)
 		}
 	}
 	// With the network and /work: as the user would have them.

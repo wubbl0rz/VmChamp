@@ -72,7 +72,7 @@ func PlanGroups(sent, target string) (GroupPlan, error) {
 	var p GroupPlan
 	in, errs := egress.ParseGroups([]byte(sent), egress.OriginGlobal)
 	if len(errs) > 0 {
-		return p, fmt.Errorf("the groups sent do not read here: %v", errs[0])
+		return p, fmt.Errorf("the groups sent do not read on this host: %v", errs[0])
 	}
 	have, _ := egress.ParseGroups([]byte(target), egress.OriginGlobal)
 	for _, g := range in {

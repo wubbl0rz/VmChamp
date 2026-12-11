@@ -157,24 +157,24 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 	}
 	newDir = filepath.Clean(newDir)
 	if newDir == p.Dir {
-		return nil, fmt.Errorf("%s is in %s already", p.Name, newDir)
+		return nil, fmt.Errorf("%s is in %s already", p.Name, tildePath(newDir))
 	}
 	oldThere, newThere := isDir(p.Dir), exists(newDir)
 	moveDir := false
 	switch {
 	case oldThere && newThere:
-		return nil, fmt.Errorf("%s is there already: move puts %s at a new path, never into a directory", newDir, p.Dir)
+		return nil, fmt.Errorf("%s exists: move needs a path that is not there yet", tildePath(newDir))
 	case !oldThere && !newThere:
-		return nil, fmt.Errorf("neither %s nor %s is there: nothing to move", p.Dir, newDir)
+		return nil, fmt.Errorf("neither %s nor %s is there: nothing to move", tildePath(p.Dir), tildePath(newDir))
 	case newThere && !isDir(newDir):
 		return nil, fmt.Errorf("%s is not a directory", newDir)
 	case oldThere:
 		parent := filepath.Dir(newDir)
 		if !isDir(parent) {
-			return nil, fmt.Errorf("no directory %s to put %s in: make it first (mkdir -p %s)", parent, filepath.Base(newDir), shellWord(parent))
+			return nil, fmt.Errorf("no directory %s to put %s in", tildePath(parent), filepath.Base(newDir))
 		}
 		if strings.HasPrefix(newDir, p.Dir+string(filepath.Separator)) {
-			return nil, fmt.Errorf("%s is inside %s", newDir, p.Dir)
+			return nil, fmt.Errorf("cannot move %s into itself (%s)", tildePath(p.Dir), tildePath(newDir))
 		}
 		if !fork.SameFS(p.Dir, parent) {
 			return nil, fmt.Errorf("%s is on another filesystem than %s: mv it there yourself, then %s takes over the rest",
@@ -197,8 +197,8 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 	plan, err := fork.RekeyPlan(p, to)
 	var conflict *fork.Conflict
 	if errors.As(err, &conflict) {
-		return nil, fmt.Errorf("%s has a project of its own already (its %s): %s removes it, or move %s elsewhere",
-			newDir, strings.Join(takenWhats(conflict), ", "), ui.Cyan("vmchamp rm"+machineOpt(newDir)), p.Name)
+		return nil, fmt.Errorf("%s has a project of its own already (its %s): move %s elsewhere, or remove that one: %s",
+			tildePath(newDir), strings.Join(takenWhats(conflict), ", "), p.Name, ui.Cyan("vmchamp rm"+machineOpt(newDir)))
 	}
 	if err != nil {
 		return nil, err
@@ -216,13 +216,13 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 		return nil, fmt.Errorf("%s is running: %s first", p.Name, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
 	}
 	if len(plan) == 0 && m == nil && !moveDir {
-		return nil, fmt.Errorf("no project %s here: no settings, rules, home or machine of it", p.Dir)
+		return nil, fmt.Errorf("%s is no vmchamp project: no settings, rules, home or machine", tildePath(p.Dir))
 	}
 	if m != nil && !yes {
-		q := fmt.Sprintf("%s's machine (%s) knows it at %s and goes: the next start makes it anew, the home and /work stay, what else is installed in it is lost. Move it?", p.Name, m.State, p.Dir)
+		q := fmt.Sprintf("Move %s? Its machine goes, and the next start makes it anew: the home and /work stay, what else is installed in it is lost.", p.Name)
 		if !env.interactive {
-			return nil, fmt.Errorf("%s's machine (%s) would be removed and made anew at the next start; no terminal to ask: %s",
-				p.Name, m.State, ui.Cyan("vmchamp move --yes"+machineOpt(p.Name)+" "+shellWord(newDir)))
+			return nil, fmt.Errorf("%s's machine would be removed and made anew at the next start, and there is no terminal to ask: %s",
+				p.Name, ui.Cyan("vmchamp move --yes"+machineOpt(p.Name)+" "+shellWord(newDir)))
 		}
 		ok, err := env.confirm(q)
 		if err != nil {
@@ -258,13 +258,13 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 	if moveDir {
 		moved = append([]string{"directory"}, moved...)
 	}
-	line := "moved " + p.Name + " to " + newDir
+	line := "moved " + p.Name + " to " + tildePath(newDir)
 	if len(moved) > 0 {
 		line += ui.Aside(strings.Join(moved, ", "))
 	}
 	fmt.Fprintln(env.out, line)
 	if m != nil {
-		ui.Hint(env.out, "its machine is gone, %s makes it anew", ui.Cyan("vmchamp start"+machineOpt(newDir)))
+		ui.Hint(env.out, "its machine is gone: %s makes it anew", ui.Cyan("vmchamp start"+hereOpt(to)))
 	}
 	return to, nil
 }

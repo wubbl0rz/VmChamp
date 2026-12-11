@@ -193,7 +193,7 @@ func offerRebuild(ctx context.Context, t *ui.Task, cli func() (*engineConn, erro
 	a := "y"
 	if ans != answerYes {
 		if !canAsk() {
-			return "", wouldAsk("start", q, "--yes or --no")
+			return "", wouldAsk(q, "--yes or --no")
 		}
 		var err error
 		if a, err = askRebuild(ctx, t, q); err != nil {

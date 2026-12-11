@@ -132,7 +132,7 @@ func removeRemote(ctx context.Context, p *project.Project) {
 // branch yet, pushes the current branch and checks it out there.
 func cloneRepo(ctx context.Context, t *ui.Task, p *project.Project, conf string) error {
 	if !isGitRepo(p.Dir) {
-		return fmt.Errorf("%s is no git repo any more: git init there, or turn clone off (vmchamp setup)", p.Dir)
+		return fmt.Errorf("%s is no git repo any more: git init there, or turn clone off: vmchamp setup", p.Dir)
 	}
 	if err := ensureRemote(ctx, p); err != nil {
 		return err
@@ -161,7 +161,7 @@ func cloneRepo(ctx context.Context, t *ui.Task, p *project.Project, conf string)
 		return nil
 	}
 	if _, err := machineSh(ctx, p, conf, "cd /work && "+checkoutScript(branch)); err != nil {
-		t.Warn("/work has changes of its own: %s was pushed but not checked out (git -C /work checkout %s)", branch, branch)
+		t.Warn("/work has changes of its own: %s was pushed but not checked out (in the machine: git -C /work checkout %s)", branch, branch)
 		return nil
 	}
 	if dirty, _ := hostGit(ctx, p, "", "status", "--porcelain"); dirty != "" {
@@ -473,7 +473,7 @@ func notInTheWay(before map[string]prefixBranch, stale, branches []string, prefi
 		}
 		for _, b := range branches {
 			if n := prefix + "/" + b; strings.HasPrefix(n, name+"/") || strings.HasPrefix(name, n+"/") {
-				return fmt.Errorf("%s, kept from before, is in the way of the machine's branch %s: git branch -D (or -m) it first, nothing pulled", name, b)
+				return fmt.Errorf("%s, kept from before, is in the way of the machine's branch %s, nothing pulled: git branch -D %s · or -m to keep it", name, b, name)
 			}
 		}
 	}

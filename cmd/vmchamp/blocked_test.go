@@ -182,7 +182,7 @@ func TestFilterBlockedClear(t *testing.T) {
 	path, _ := p.BlockedFile()
 	var out bytes.Buffer
 	err := filterBlocked(context.Background(), p, &out, blockedOpts{clear: true})
-	if err == nil || !strings.Contains(err.Error(), "filter blocked --clear would ask: clear 5 blocked targets") || !strings.Contains(err.Error(), "pass --yes") {
+	if err == nil || !strings.Contains(err.Error(), "no terminal to answer: clear 5 blocked targets") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %v", err)
 	}
 	if _, err := os.Stat(path); err != nil {

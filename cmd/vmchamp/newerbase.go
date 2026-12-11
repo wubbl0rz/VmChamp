@@ -83,7 +83,7 @@ func offerNewerBase(ctx context.Context, t *ui.Task, p *project.Project, m *engi
 	case newerTake:
 		return b.ID, true, nil
 	case newerNoTerminal:
-		return "", false, wouldAsk("start", q, "--yes or --no")
+		return "", false, wouldAsk(q, "--yes or --no")
 	}
 	a, err := askRebuild(ctx, t, q)
 	if err != nil {

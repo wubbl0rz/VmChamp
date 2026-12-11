@@ -41,7 +41,7 @@ func TestNotAsRoot(t *testing.T) {
 	}
 
 	t.Setenv("SUDO_USER", "champ")
-	if err := notAsRoot("start", nil); err == nil || !strings.HasSuffix(err.Error(), " (drop sudo)") {
+	if err := notAsRoot("start", nil); err == nil || !strings.HasSuffix(err.Error(), ", without sudo") {
 		t.Errorf("under sudo: %v", err)
 	}
 }

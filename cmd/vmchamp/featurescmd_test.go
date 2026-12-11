@@ -196,7 +196,7 @@ func TestFeaturesNewEditDelete(t *testing.T) {
 		t.Error("delete nope")
 	}
 	// No terminal to ask: refused, the file stays.
-	if err := deleteFeature(ctx, dir, "jq", b, false); err == nil || !strings.Contains(err.Error(), "would ask") || !strings.Contains(err.Error(), "--yes") {
+	if err := deleteFeature(ctx, dir, "jq", b, false); err == nil || !strings.Contains(err.Error(), "no terminal to answer") || !strings.Contains(err.Error(), "--yes") {
 		t.Errorf("delete jq: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "jq.toml")); err != nil {

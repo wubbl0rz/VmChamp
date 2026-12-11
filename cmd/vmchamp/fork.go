@@ -49,7 +49,7 @@ func forkFlags() (*forkOpts, *flag.FlagSet) {
 // into the ssh host and the remote directory as written (resolved there
 // by fork.ResolveDir).
 func splitTarget(s string) (host, dir string, err error) {
-	want := fmt.Errorf("%q: want [user@]host:DIR, the directory there after the colon (as scp takes it)", s)
+	want := fmt.Errorf("%q: want [USER@]HOST:DIR, as scp takes it", s)
 	if i := strings.Index(s, "["); i >= 0 {
 		j := strings.Index(s, "]")
 		if j < i || !strings.HasPrefix(s[j+1:], ":") {
@@ -78,7 +78,7 @@ func forkCmd(ctx context.Context, args []string) error {
 		oldMachineArg(ctx, "fork", rest[0], rest[1:])
 	}
 	if len(rest) != 1 {
-		commandError("fork", "want where it goes: vmchamp fork [-m NAME|DIR] [USER@]HOST:DIR")
+		commandError("fork", "say where it goes: [USER@]HOST:DIR")
 	}
 	arg, to := *o.machine, rest[0]
 	host, dirRaw, err := splitTarget(to)
@@ -92,10 +92,10 @@ func forkCmd(ctx context.Context, args []string) error {
 		}
 	}
 	if p.Dir != "" && !isDir(p.Dir) {
-		return fmt.Errorf("%s's directory %s is not there: %s first if it moved", p.Name, p.Dir, ui.Cyan("vmchamp move"+machineOpt(p.Name)+" <dir>"))
+		return fmt.Errorf("%s's directory %s is gone: %s", p.Name, tildePath(p.Dir), ui.Cyan("vmchamp move"+machineOpt(p.Name)+" NEWDIR"))
 	}
 	if p.Dir == "" && dirRaw != "" {
-		commandError("fork", "%s is a scratch machine, it has no directory: %s (nothing after the colon)", p.Name, host+":")
+		commandError("fork", "%s is a scratch machine: leave the directory out (%s)", p.Name, host+":")
 	}
 	if p.Dir != "" && dirRaw == "" {
 		commandError("fork", "name the project's directory on %s, after the colon: %s", host, host+":~/src/"+filepath.Base(p.Dir))
@@ -138,14 +138,16 @@ func forkCmd(ctx context.Context, args []string) error {
 
 	start := time.Now()
 	ask := func(q string) (bool, error) {
-		if !ui.Interactive() {
-			return false, fmt.Errorf("%s has no vmchamp, and there is no terminal to ask whether to install this one there: %s", host, again("--yes"))
-		}
+		// Without a terminal fork asked nothing: it has --yes by now.
 		return ui.Confirm(ctx, stdin, os.Stdout, q, false)
 	}
 	r, err := forkReach(ctx, os.Stdout, host, o, ask, func(vmchamp string) (fork.Reply, error) {
 		return forkSend(ctx, host, vmchamp, p, src, start)
 	})
+	if errors.Is(err, errNotInstalled) {
+		fmt.Println("nothing forked" + ui.Aside(host+" has no vmchamp"))
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -160,7 +162,7 @@ func forkCmd(ctx context.Context, args []string) error {
 	if src.m.Scratch {
 		startCmd = "vmchamp scratch" + machineOpt(p.Name)
 	}
-	ui.Hint(os.Stdout, "on %s, %s builds the machine; here %s stays as it was", host, ui.Cyan(startCmd), p.Name)
+	ui.Hint(os.Stdout, "on %s, %s builds the machine", host, ui.Cyan(startCmd))
 	if left := src.leftOut(); left != "" {
 		ui.Hint(os.Stdout, "%s left out: set them up on %s again", left, host)
 	}
@@ -231,7 +233,7 @@ func forkStopped(w io.Writer, p *project.Project, m *engine.Machine, err error) 
 		ui.Warn(w, "cannot tell whether %s runs (%v): stop it first if it does", p.Name, err)
 	}
 	if m != nil && m.Running() {
-		return fmt.Errorf("%s is running, its home would change while it goes: %s", p.Name, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
+		return fmt.Errorf("%s is running, its home must not change while it is sent: %s", p.Name, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
 	}
 	return nil
 }
@@ -245,14 +247,17 @@ func forkError(err, werr error, host, vmchamp string) error {
 	case errors.As(err, &re):
 		return errors.New(ui.Clean(re.Msg))
 	case errors.Is(err, fork.ErrNoReceiver):
-		why := "the connection failed"
 		var xe *exec.ExitError
-		if errors.As(werr, &xe) && xe.ExitCode() == 127 {
-			return &forkMissingError{fmt.Sprintf("%s did not answer as vmchamp (no %s there); install or upgrade vmchamp there, or name it with --vmchamp", host, vmchamp)}
-		} else if errors.As(werr, &xe) && xe.ExitCode() == 2 {
-			return fmt.Errorf("%s did not answer as vmchamp (its vmchamp does not know fork (older)); install or upgrade vmchamp there, or name it with --vmchamp: %s", host, forkUpgrade(host, vmchamp))
+		switch {
+		case errors.As(werr, &xe) && xe.ExitCode() == 127:
+			return &forkMissingError{fmt.Sprintf("%s has no %s: install vmchamp there, or name it with --vmchamp", host, vmchamp)}
+		case errors.As(werr, &xe) && xe.ExitCode() == 2:
+			return fmt.Errorf("%s has an older vmchamp, without fork: %s", host, forkUpgrade(host, vmchamp))
+		case errors.As(werr, &xe) && xe.ExitCode() == 255:
+			// ssh's own failure: ssh said why above.
+			return fmt.Errorf("ssh to %s failed", host)
 		}
-		return fmt.Errorf("%s did not answer as vmchamp (%s); install or upgrade vmchamp there, or name it with --vmchamp", host, why)
+		return fmt.Errorf("%s did not answer as vmchamp: is %s there vmchamp?", host, vmchamp)
 	}
 	return err
 }
@@ -293,7 +298,7 @@ func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error)
 	}
 	s, err := settings.Parse(sb)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w (vmchamp setup writes it anew)", sp, err)
+		return nil, fmt.Errorf("%s: %w: %s", sp, err, setupCommand(p))
 	}
 	f := &forkSrc{s: s, dir: p.Dir, trees: map[string]string{}, stats: map[string]fork.Stats{}}
 	// Mounts and devices are this host's paths and USB ids: on the target
@@ -353,19 +358,20 @@ func forkSource(p *project.Project, dirRaw string, noDir bool) (*forkSrc, error)
 			return err
 		}
 		if len(st.Unreadable) > 0 {
-			return fmt.Errorf("%s has what you cannot read, as %s (files of another user%s)", dir, strings.Join(st.Unreadable, ", "), fix)
+			return fmt.Errorf("you cannot read %s in %s (%s)", strings.Join(st.Unreadable, ", "), tildePath(dir), fix)
 		}
 		f.m.Parts = append(f.m.Parts, fork.Part{Name: name, Bytes: st.Bytes, Files: st.Files})
 		f.trees[name], f.stats[name] = dir, st
 		return nil
 	}
 	if p.Dir != "" && !noDir {
-		if err := add(fork.PartDir, p.Dir, ""); err != nil {
+		if err := add(fork.PartDir, p.Dir, "files of another user"); err != nil {
 			return nil, err
 		}
 	}
 	if home := keptHome(p); home != "" {
-		if err := add(fork.PartHome, home, ", made in the machine as root?; in the machine: sudo chown -R "+p.User+" ~"); err != nil {
+		if err := add(fork.PartHome, home, "made as root in the machine? sudo chown -R "+p.User+" ~ there fixes it"); err != nil {
+
 			return nil, err
 		}
 	}
@@ -531,12 +537,12 @@ func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine,
 			pl.There = append(pl.There, "machine")
 		}
 	} else if err != nil {
-		pl.Notes = append(pl.Notes, fmt.Sprintf("could not list all machines here (%v): start says if one has the name %s", err, m.Name))
+		pl.Notes = append(pl.Notes, fmt.Sprintf("could not list its machines (%v): start says if one has the name %s", err, m.Name))
 	}
 	slices.Sort(pl.There)
 	if m.User != "" && m.User != p.User {
-		pl.Notes = append(pl.Notes, fmt.Sprintf("the machine user here is %s, not %s: the home is mounted at /home/%s, paths in it that name /home/%s stay as they are. vmchamp self config user=%s makes %s the user of every machine here: the first start of %s builds its machine so, and the next start of each other machine asks to replace it",
-			p.User, m.User, p.User, m.User, m.User, m.User, m.Name))
+		pl.Notes = append(pl.Notes, fmt.Sprintf("its machine user is %s, not %s: paths in the home that name /home/%s stay as they are · vmchamp self config user=%s there changes it for every machine",
+			p.User, m.User, m.User, m.User))
 	}
 	pl.RulesErrors = func(rules string, add []egress.Group, features map[string]string) []error {
 		return forkRulesErrors(rules, s, pl.GroupsFile, pl.FeaturesDir, add, features)

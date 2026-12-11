@@ -232,7 +232,7 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 		switch {
 		case yes:
 		case !interactive:
-			err := wouldAsk("self repair", "remove "+strings.Join(what, ", ")+"?", "--yes")
+			err := wouldAsk("remove "+strings.Join(what, ", ")+"?", "--yes")
 			if len(errs) > 0 {
 				err = fmt.Errorf("not repaired: %s; %w", strings.Join(errs, ", "), err)
 			}

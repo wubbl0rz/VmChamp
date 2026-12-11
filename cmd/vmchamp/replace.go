@@ -395,7 +395,7 @@ func confirmReplace(ctx context.Context, t *ui.Task, p *project.Project, m *engi
 	q := fmt.Sprintf("%s has updates (%s). Rebuild it? %s", p.Name, strings.Join(why, ", "), replaceLoss(p, m))
 	if !canAsk() {
 		// m is stopped (settle), or runs without an ssh port (replaceNoSSH).
-		return false, wouldAsk("start", q, "--yes or --no")
+		return false, wouldAsk(q, "--yes or --no")
 	}
 	defer t.Ask()()
 	return ui.Confirm(ctx, stdin, os.Stdout, q, false)

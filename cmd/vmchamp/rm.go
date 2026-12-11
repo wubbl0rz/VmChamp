@@ -38,7 +38,7 @@ func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 	}
 	q := rmQuestion(p, m, home != "", otherProject(p) != "")
 	if !canAsk() {
-		return false, "", wouldAsk("rm", q, "--yes")
+		return false, "", wouldAsk(q, "--yes")
 	}
 	defer t.Ask()()
 	ok, err := ui.Confirm(ctx, stdin, os.Stdout, q, false)
@@ -97,6 +97,19 @@ func tildePath(path string) string {
 	return path
 }
 
+// tildeWord is path as one shell word, with the user's home dir as ~
+// (left unquoted, so the shell expands it): ~/'a b'.
+func tildeWord(path string) string {
+	t := tildePath(path)
+	if t == "~" {
+		return t
+	}
+	if rest, ok := strings.CutPrefix(t, "~/"); ok {
+		return "~/" + shq.Word(rest)
+	}
+	return shq.Word(path)
+}
+
 // result is rm's final line; kept is the home it kept, if any.
 func result(p *project.Project, removed []string, kept string) string {
 	line := "removed " + strings.Join(removed, ", ")
@@ -104,7 +117,7 @@ func result(p *project.Project, removed []string, kept string) string {
 		line = "nothing removed" + ui.Aside(p.Name+" has no machine")
 	}
 	if kept != "" {
-		line += " " + ui.Dim("· home kept in "+kept)
+		line += " " + ui.Dim("· home kept in "+tildePath(kept))
 	}
 	return line
 }
@@ -161,7 +174,7 @@ func rmLeftovers(ctx context.Context, p *project.Project, home string, force, ye
 	}
 	ls, repos := keepClones(ls, force)
 	if len(repos) > 0 {
-		fmt.Println(ui.Dim(keptRepos(repos)))
+		fmt.Println(keptRepos(repos, "vmchamp rm --leftovers --force"))
 	}
 	if len(ls) == 0 {
 		fmt.Println("no leftovers")
@@ -187,7 +200,7 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 		for _, l := range ask {
 			what = append(what, ui.Clean(l.Label)+" ("+ui.Clean(l.Unsure)+")")
 		}
-		return wouldAsk("rm --leftovers", "remove "+strings.Join(what, ", ")+", not found but maybe not gone?", "--yes")
+		return wouldAsk("Remove "+strings.Join(what, ", ")+" (not found, but maybe not gone; homes too)?", "--yes")
 	}
 	for _, l := range sure {
 		fmt.Fprintf(out, "    %s: %s\n", ui.Bold(ui.Clean(l.Label)), ui.Clean(l.Detail))
@@ -214,6 +227,10 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 				return err
 			}
 		}
+	}
+	if len(gone) == 0 {
+		fmt.Fprintln(out, "nothing removed")
+		return nil
 	}
 	fmt.Fprintf(out, "removed %d %s\n", len(gone), plural(len(gone), "leftover"))
 	return nil
@@ -323,7 +340,7 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 		if homeDir != "" && !force {
 			// The machine goes anyway, whether booted for this or not.
 			if pulled, notes, _, err = pullClone(ctx, task, p, m, home); err != nil {
-				return fmt.Errorf("nothing removed: %w; rm --force removes it without pulling /work first", err)
+				return fmt.Errorf("could not pull /work, so nothing was removed (%w): %s", err, ui.Cyan("vmchamp rm --force"+hereOpt(p)))
 			}
 		}
 		removeRemote(ctx, p)
@@ -456,7 +473,7 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 			for _, l := range ask {
 				what = append(what, ui.Clean(l.Label))
 			}
-			return wouldAsk("rm --all", "Remove "+strings.Join(what, ", ")+" (homes too)?", "--yes")
+			return wouldAsk("Remove "+strings.Join(what, ", ")+" (homes too)?", "--yes")
 		}
 		resume := task.Ask()
 		fmt.Println("rm --all removes:")
@@ -553,7 +570,7 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 	}
 	fmt.Println(line)
 	if len(repos) > 0 {
-		fmt.Println(ui.Dim(keptRepos(repos)))
+		fmt.Println(keptRepos(repos, "vmchamp rm --all --force"))
 	}
 	return nil
 }
@@ -599,9 +616,10 @@ func keepClones(ls []check.Leftover, force bool) (rest []check.Leftover, kept []
 	return rest, kept
 }
 
-func keptRepos(labels []string) string {
-	return fmt.Sprintf("kept %s: %s the repo of a cloned machine, which rm cannot pull without it; rm --force removes it",
-		strings.Join(labels, ", "), map[bool]string{true: "its home holds", false: "their homes hold"}[len(labels) == 1])
+func keptRepos(labels []string, force string) string {
+	return ui.Dim(fmt.Sprintf("kept %s: %s the repo of a cloned machine, which rm cannot pull without it ·",
+		strings.Join(labels, ", "), map[bool]string{true: "its home holds", false: "their homes hold"}[len(labels) == 1])) +
+		" " + ui.Cyan(force) + ui.Dim(" removes it")
 }
 
 // cleanHome deletes dir, or if dir is "" returns p's kept home.
@@ -627,8 +645,8 @@ func removeHome(ctx context.Context, dir string) error {
 		return err
 	}
 	if eerr := emptyDir(ctx, dir); eerr != nil {
-		return fmt.Errorf("%w; it holds files of other users (root or rootless Podman in a container machine made them), "+
-			"which the engine could not remove either (%v): sudo rm -rf %s removes them", err, eerr, shq.Quote(dir))
+		return fmt.Errorf("%w; it holds files of other users, made in a container machine, which the engine could not remove either (%v): %s",
+			err, eerr, ui.Cyan("sudo rm -rf "+tildeWord(dir)))
 	}
 	return removeTree(dir)
 }

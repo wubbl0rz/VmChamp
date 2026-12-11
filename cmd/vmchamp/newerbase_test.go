@@ -104,7 +104,7 @@ func TestOfferNewerBase(t *testing.T) {
 	// No terminal: an error naming --yes, not a silent no.
 	canAsk = func() bool { return false }
 	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, answerAsk); fresh != "" || agreed || err == nil ||
-		!strings.Contains(err.Error(), "start would ask: A newer base is ready") || !strings.Contains(err.Error(), "pass --yes") {
+		!strings.Contains(err.Error(), "no terminal to answer: A newer base is ready") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %q %v %v", fresh, agreed, err)
 	}
 	if fresh, agreed, err := offerNewerBase(context.Background(), task, p, m, answerYes); fresh != "img2" || !agreed || err != nil {

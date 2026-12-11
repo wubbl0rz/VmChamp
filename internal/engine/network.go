@@ -49,15 +49,15 @@ func LiveNetwork(m *Machine, to string) (bool, string) {
 	ctr := m.Caps().NetdApart
 	switch {
 	case !netdNetwork(to) && ctr:
-		return false, "network " + to + " has no netd"
+		return false, "a container goes to network " + to + " only by a restart"
 	case !netdNetwork(to):
 		return false, "network " + to + " has no network card"
 	case !netdNetwork(from) && ctr:
-		return false, "the container has no netd in network " + from
+		return false, "a container leaves network " + from + " only by a restart"
 	case !netdNetwork(from) || m.Vsock:
 		return false, "the machine has no network card in network " + from
 	case ctr && m.NetdDown:
-		return false, "its netd does not run"
+		return false, "its network helper does not run"
 	}
 	return true, ""
 }

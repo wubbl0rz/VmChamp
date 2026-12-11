@@ -508,7 +508,7 @@ func deleteFeature(ctx context.Context, dir, name string, builtin map[string]*gu
 	ok := yes
 	if !yes {
 		if !canAsk() {
-			return wouldAsk("features delete", q, "--yes")
+			return wouldAsk(q, "--yes")
 		}
 		var err error
 		if ok, err = ui.Confirm(ctx, stdin, os.Stdout, q, false); err != nil {

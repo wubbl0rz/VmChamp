@@ -48,14 +48,14 @@ func TestStartDetach(t *testing.T) {
 
 	for _, args := range [][]string{{"-m", dir}, {"-y", "-m", dir}} {
 		out, err := plainOut(t, func() error { return start(e.ctx, args) })
-		if err == nil || !strings.Contains(err.Error(), "start opens an ssh session, and there is no terminal for it: pass --detach") {
+		if err == nil || !strings.Contains(err.Error(), "no terminal for the ssh session: vmchamp start -m "+dir+" --detach") {
 			t.Errorf("start %q, no terminal: %v\n%s", args, err, out)
 		}
 		if m, _ := e.vm.VM(e.ctx, io.Discard, e.p.VM()); m == nil || m.Running() {
 			t.Errorf("start %q, no terminal: the machine started: %+v", args, m)
 		}
 	}
-	if err := scratch(e.ctx, []string{"-m", "toy"}); err == nil || !strings.Contains(err.Error(), "scratch opens an ssh session, and there is no terminal for it: pass --detach") {
+	if err := scratch(e.ctx, []string{"-m", "toy"}); err == nil || !strings.Contains(err.Error(), "no terminal for the ssh session: vmchamp scratch -m toy --detach") {
 		t.Errorf("scratch, no terminal: %v", err)
 	}
 	if len(*sessions) > 0 {
@@ -99,7 +99,7 @@ func TestOfferRebuildNoTerminal(t *testing.T) {
 	cli := func() (*engineConn, error) { built0++; return nil, errors.New("no engine here") }
 
 	_, err := offerRebuild(context.Background(), task, cli, p, s, ref, m, answerAsk)
-	if err == nil || !strings.Contains(err.Error(), "start would ask: The image was built 9d ago. Rebuild it now with fresh packages?") ||
+	if err == nil || !strings.Contains(err.Error(), "no terminal to answer: The image was built 9d ago. Rebuild it now with fresh packages?") ||
 		!strings.Contains(err.Error(), "pass --yes") || built0 != 0 {
 		t.Errorf("no terminal: %v, %d builds", err, built0)
 	}
@@ -123,7 +123,7 @@ func TestStartYesReplaces(t *testing.T) {
 		m.Labels[plan.HashLabel] = "older"
 	})
 	out, err := plainOut(t, func() error { return start(e.ctx, []string{"--detach", "-m", dir}) })
-	if err == nil || !strings.Contains(err.Error(), "start would ask: "+name+" has updates (features or base). Rebuild it?") ||
+	if err == nil || !strings.Contains(err.Error(), "no terminal to answer: "+name+" has updates (features or base). Rebuild it?") ||
 		!strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %v\n%s", err, out)
 	}

@@ -152,9 +152,24 @@ section after the version it tags).
 
 ### Changed
 
+- **Shorter messages around start, stop, rm, move and fork**: one reason
+  and one fix each, the command to run on a line of its own where there
+  is one, paths with `~`, no how-to for what you know (`export PATH`,
+  `mkdir -p`). start without a terminal names `vmchamp start --detach`;
+  move asks "Move app?" first.
+- **The fix of an error is a line of its own for any command** (`sudo
+  …`, `git …`, `mkdir …`, not only `vmchamp …`), in cyan, a dim `· aside`
+  after it. A question without a terminal says `no terminal to answer:
+  <question>` and `pass --yes` on the next line.
+- **start stops when the host side of `vmchamp-open` and co. does not
+  start** (it warned before):
+  without it `vmchamp-open`, `-forward` and `-notify` fail. The machine
+  keeps running.
+- The first `.git` check of a machine made just now records the repo's
+  own hooks (husky's, say) without a warning; later changes warn as
+  before.
 - `vmchamp status` on a kernel older than 5.15 says only that vmchamp
   needs Linux 5.15 or newer, no longer which kernel features it lacks.
-
 - Setup's texts are shorter: the built-in features' summaries fit the
   setup form and `vmchamp features` (no more cut off with "…"); a
   feature that does not fit says why in one line ("feature docker does
@@ -339,6 +354,14 @@ section after the version it tags).
   `sudo pacman -Syu` (it said "update it with pacman").
 
 ### Fixed
+
+- `rm --leftovers` and `rm --all` named `rm --force` for a kept repo,
+  which removes the current project instead: they now name
+  `rm --leftovers --force` / `rm --all --force`. A no to its question
+  says "nothing removed", not "removed 0 leftovers".
+- fork: a no to installing vmchamp on the target ends with "nothing
+  forked" like a no to its own question; an ssh failure says so instead
+  of telling you to install vmchamp there.
 
 - **The filter view keeps the cursor in sight**: the "… N more" line at
   the bottom of a long list (rules, blocked, groups) no longer covers

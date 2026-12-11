@@ -113,14 +113,14 @@ func TestMoveProject(t *testing.T) {
 	if q, _ := withSavedName(project.At(newDir)); q.Name != "app" {
 		t.Errorf("start would name it %s", q.Name)
 	}
-	if f.removed != 1 || len(f.asked) != 1 || !strings.Contains(f.asked[0], "app's machine (exited) knows it at "+p.Dir+" and goes") {
+	if f.removed != 1 || len(f.asked) != 1 || !strings.Contains(f.asked[0], "Move app? Its machine goes") {
 		t.Errorf("removed %d, asked %q", f.removed, f.asked)
 	}
 	if !slices.Equal(f.cleaned, []string{p.Dir}) {
 		t.Errorf("cleaned %v", f.cleaned)
 	}
 	out := f.out.String()
-	if !strings.Contains(out, "moved app to "+newDir+" · directory, settings, rules, home, build log") || !strings.Contains(out, "hint: its machine is gone, vmchamp start") {
+	if !strings.Contains(out, "moved app to "+tildePath(newDir)+" · directory, settings, rules, home, build log") || !strings.Contains(out, "hint: its machine is gone: vmchamp start") {
 		t.Errorf("out %q", out)
 	}
 }
@@ -157,7 +157,7 @@ func TestMoveRefusals(t *testing.T) {
 		{"new dir there", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			os.MkdirAll(filepath.Join(src, "taken"), 0o755)
 			return filepath.Join(src, "taken")
-		}, false, "is there already: move puts"},
+		}, false, "exists: move needs a path that is not there yet"},
 		{"new dir a file", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			os.Rename(p.Dir, filepath.Join(src, "moved"))
 			mkfiles(t, src, map[string]string{"file": "x"})
@@ -169,10 +169,10 @@ func TestMoveRefusals(t *testing.T) {
 		}, false, "nothing to move"},
 		{"no parent", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			return filepath.Join(src, "no/parent/app")
-		}, false, "mkdir -p"},
+		}, false, "to put app in"},
 		{"inside", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			return filepath.Join(p.Dir, "sub")
-		}, false, "is inside"},
+		}, false, "into itself"},
 		{"same", func(t *testing.T, p *project.Project, src string, f *fakeMove) string {
 			return p.Dir
 		}, false, "old/app already"},
@@ -193,7 +193,7 @@ func TestMoveRefusals(t *testing.T) {
 			home, _ := q.HomeDir()
 			os.MkdirAll(home, 0o700)
 			return q.Dir
-		}, false, "has a project of its own already (its home): vmchamp rm"},
+		}, false, "has a project of its own already (its home): move app elsewhere, or remove that one: vmchamp rm"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, src := moveSetup(t)
