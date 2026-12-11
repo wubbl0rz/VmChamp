@@ -308,8 +308,7 @@ of DISTRO. Machines stay; their next start asks to update.`,
 	"self repair": {
 		usage: []string{"self repair [--yes]"},
 		about: `Set up vmchamp's own parts again: vm tools, ssh Include, builder vm.
-After asking, remove what aborted builds left and USB access rules no
-project uses. Machines stay as they are.`,
+After asking, remove leftovers (aborted builds, unused USB rules); machines stay.`,
 		examples: []string{
 			"vmchamp self repair",
 		},

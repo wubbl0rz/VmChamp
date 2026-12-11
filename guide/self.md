@@ -241,8 +241,7 @@ the host, is lost), `n` asks again next time, `w` waits 7 days.
 Usage: vmchamp self repair [--yes]
 
 Set up vmchamp's own parts again: vm tools, ssh Include, builder vm.
-After asking, remove what aborted builds left and USB access rules no
-project uses. Machines stay as they are.
+After asking, remove leftovers (aborted builds, unused USB rules); machines stay.
 
 Options:
   -y, --yes   do not ask
