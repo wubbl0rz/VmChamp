@@ -46,8 +46,8 @@ var greetDays = map[string]string{
 	"1031": "ghost",
 }
 
-// greetAdvent is Advent's logo: from the first Advent Sunday (the fourth
-// Sunday before 25.12., between 27.11. and 03.12.) to 23.12.
+// greetAdvent is Advent's logo, on the four Advent Sundays only (the
+// first between 27.11. and 03.12., the last before 25.12.).
 const greetAdvent = "tree"
 
 // greetLogo is the logo of day t (greetLogoPick's choice).
@@ -55,9 +55,9 @@ func greetLogo(t time.Time) string {
 	if l, ok := greetDays[t.Format("0102")]; ok {
 		return l
 	}
-	// k: days since 27.11.; Advent from the Sunday on or after it.
+	// k: days since 27.11.; an Advent Sunday is a Sunday from then to 23.12.
 	k := t.YearDay() - time.Date(t.Year(), 11, 27, 0, 0, 0, 0, time.UTC).YearDay()
-	if k >= int(t.Weekday()) && k <= 26 {
+	if t.Weekday() == time.Sunday && k >= 0 && k <= 26 {
 		return greetAdvent
 	}
 	return greetWeekdays[(int(t.Weekday())+6)%7]
@@ -108,7 +108,7 @@ case $__vmchamp_m$__vmchamp_d in
       12) __vmchamp_k=$((${__vmchamp_d#0} + 3)) ;;
       *) __vmchamp_k=-1 ;;
     esac
-    if [ "$__vmchamp_k" -ge "$__vmchamp_w" ] && [ "$__vmchamp_k" -le 26 ]; then
+    if [ "$__vmchamp_w" -eq 0 ] && [ "$__vmchamp_k" -ge 0 ] && [ "$__vmchamp_k" -le 26 ]; then
       ` + v + `=` + greetAdvent + `
     else
       case $__vmchamp_u in ` + strings.Join(week, " ") + ` esac

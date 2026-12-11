@@ -55,7 +55,7 @@ section after the version it tags).
   close them first (a busy one lazily).
 - **A logo of the day** in a machine's login greeting: one per weekday
   (coffee, medal, podium, terminal, the cup on Friday, a sleeping cat,
-  a cat in a box), a Christmas tree in Advent, a cake on 06.12. (the
+  a cat in a box), a Christmas tree on the four Advent Sundays, a cake on 06.12. (the
   first beta's birthday), a gift from 24. to 26.12., fireworks at the
   year's turn, a heart on 14.02. and a ghost on 31.10. By the date of
   the login, the same on every machine that day. `vmchamp --help` keeps
@@ -273,7 +273,7 @@ section after the version it tags).
   (`vmchamp -m x status` is an error), and each command that takes it
   lists it in its own help.
 
-- The Christmas tree in the greeting (Advent) has a star and baubles.
+- The Christmas tree in the greeting (the Advent Sundays) has a star and baubles.
 
 - `vmchamp fork` leaves the settings `mounts` and `devices` out: they are
   this host's paths and USB devices, and a mount dir missing on the
