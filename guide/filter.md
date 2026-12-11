@@ -104,11 +104,17 @@ on the host:
 vmchamp filter add -m myapp "allow name/https @pypi:@https"
 ```
 
-The machine is not trusted, so an ask is limited: only narrow rules
-(names, `*.name` and groups of names, as `vmchamp-info filter test`
-suggests them). `*`, networks, addresses and groups such as `@internet`,
-`@lan`, `@host`, `@private` or `@metadata` are refused in the machine
-without asking you. One ask is open at a time; the agent's reason is cut
+The machine is not trusted, so an ask is limited: only narrow rules,
+`allow name/https` or `allow name/http` to names, `*.name` and groups of
+names, on one port (`@https`, `@http` or one number). `*`, `ip/` rules,
+port ranges, `@allports`, networks, addresses, groups such as
+`@internet`, `@lan`, `@host`, `@private` or `@metadata`, `*.` a public
+suffix (`*.co.uk`, `*.github.io`) or shared hosting domain, and
+wildcard-DNS services (`nip.io`, `sslip.io`, …) are refused in the
+machine without asking you; a rule like that you add yourself on the
+host (`vmchamp filter add`). The ask dialog spells out the groups and
+ports a rule opens, and a rule denied once stays denied for an hour
+however the machine writes it. One ask is open at a time; the agent's reason is cut
 to 200 characters, without control or invisible characters. An ask only
 asks: nothing in the machine adds a rule. Asks go over the same channel as
 `vmchamp-info filter`; nothing new is opened for them, and outside mode

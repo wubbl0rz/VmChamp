@@ -59,6 +59,11 @@ func TestAskRefusesWide(t *testing.T) {
 		"allow name/https *.com:@https",
 		"deny name/https pypi.org:@https",
 		"allow nonsense",
+		"allow ip/tcp github.com:22",
+		"allow ip/tcp *.nip.io:@allports",
+		"allow name/https pypi.org:@allports",
+		"allow name/https *.github.io:@https",
+		"allow name/https 1-2-3-4.sslip.io:443",
 	} {
 		if v := ask(t, p, rule, "because", askAt); v.State != guest.AskRefused || v.Reason == "" {
 			t.Errorf("%s: %+v, want refused", rule, v)
@@ -157,9 +162,26 @@ func TestAskNoNotice(t *testing.T) {
 // A rule already in the file is no ask.
 func TestAskAlreadyThere(t *testing.T) {
 	p := askProject(t, "allow name/https pypi.org:@https\n", engine.NetFiltered)
-	v := ask(t, p, "allow name/https pypi.org:@https", "pip", askAt)
-	if v.State != guest.AskAllowed || v.Reason != "rule 1" || openAsk(p) != nil {
-		t.Fatalf("%+v", v)
+	for _, rule := range []string{"allow name/https pypi.org:@https", "allow name/https pypi.org.:0443"} {
+		v := ask(t, p, rule, "pip", askAt)
+		if v.State != guest.AskAllowed || v.Reason != "rule 1" || openAsk(p) != nil {
+			t.Fatalf("%s: %+v", rule, v)
+		}
+	}
+}
+
+// ASK-2: a denied rule asked again written another way is still denied.
+func TestAskDeniedOtherSpelling(t *testing.T) {
+	p := askProject(t, "", engine.NetFiltered)
+	rule := "allow name/https evil.com:443"
+	ask(t, p, rule, "x", askAt)
+	if err := (&tuiEnv{p: p}).DecideAsk(rule, false, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"allow name/https evil.com.:443", "allow name/https evil.com:0443", "allow name/https evil.com:443-443", "allow name/https evil.com:@https"} {
+		if a := ask(t, p, v, "please", time.Now().Add(time.Minute)); a.State != guest.AskRefused || a.Retry.IsZero() {
+			t.Errorf("%s after a denial of %s: %+v", v, rule, a)
+		}
 	}
 }
 
