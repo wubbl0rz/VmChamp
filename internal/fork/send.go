@@ -116,7 +116,7 @@ type BrokeError struct {
 }
 
 func (e *BrokeError) Error() string {
-	return fmt.Sprintf("the connection broke while the %s went: fork again (%s keeps nothing of it; only a vmchamp killed there leaves a temp dir, which the next fork or vmchamp rm --leftovers there removes)",
+	return fmt.Sprintf("the connection broke while the %s was sent; nothing changed on %s: fork again",
 		partWords(e.Part), e.Target)
 }
 

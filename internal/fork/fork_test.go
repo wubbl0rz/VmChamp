@@ -426,10 +426,10 @@ func TestCheck(t *testing.T) {
 		t.Errorf("--no-dir with the dir: %v", err)
 	}
 	os.Remove(pl.Dir)
-	refused("--no-dir, none", m, pl, noFree, "no directory "+pl.Dir, "must be there")
+	refused("--no-dir, none", m, pl, noFree, "has no "+pl.Dir, "must be there")
 	q = *pl
 	q.Dir = filepath.Join(dir, "nope/app")
-	refused("no parent", base(), &q, noFree, "no directory "+filepath.Join(dir, "nope"), "mkdir -p")
+	refused("no parent", base(), &q, noFree, "has no "+filepath.Join(dir, "nope"), "to put app in")
 	m = base()
 	m.Parts = m.Parts[1:]
 	refused("dir not sent", m, pl, noFree, "not sent")
@@ -615,7 +615,7 @@ func TestReceiveCutOff(t *testing.T) {
 				t.Fatal("no error")
 			}
 			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-			if len(lines) != 2 || !strings.Contains(lines[1], "the connection broke while the "+partWords(cut)+" went; target keeps nothing of it, fork again") {
+			if len(lines) != 2 || !strings.Contains(lines[1], "the connection broke while the "+partWords(cut)+" was sent; nothing changed on target: fork again") {
 				t.Errorf("replies %q", lines)
 			}
 			if left := temps(t, target); len(left) > 0 {
@@ -712,7 +712,7 @@ func TestProtoMismatch(t *testing.T) {
 		t.Fatal("place asked")
 		return nil, nil
 	})
-	if err == nil || !strings.Contains(out.String(), "fork 99 (here) and 1 (the target, 1.2.3)") {
+	if err == nil || !strings.Contains(out.String(), "same vmchamp on both hosts; the target has 1.2.3") {
 		t.Errorf("err %v, out %s", err, out.String())
 	}
 	// A target that prints anything else (no vmchamp, an old one).
@@ -810,7 +810,7 @@ func TestSendConnectionBroke(t *testing.T) {
 	if !errors.As(err, &be) {
 		t.Fatalf("err %v", err)
 	}
-	want := "the connection broke while the home went: fork again (me@desktop keeps nothing of it; only a vmchamp killed there leaves a temp dir, which the next fork or vmchamp rm --leftovers there removes)"
+	want := "the connection broke while the home was sent; nothing changed on me@desktop: fork again"
 	if err.Error() != want {
 		t.Errorf("err %q\nwant %q", err, want)
 	}

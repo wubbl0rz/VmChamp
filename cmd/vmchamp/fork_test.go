@@ -243,12 +243,12 @@ func TestForkPlaceMachines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pl.NameTakenBy != "/srv/other" || !strings.Contains(strings.Join(pl.Notes, "\n"), "could not list all machines here (engine down)") {
+	if pl.NameTakenBy != "/srv/other" || !strings.Contains(strings.Join(pl.Notes, "\n"), "could not list its machines (engine down)") {
 		t.Errorf("saved name: %q, notes %v", pl.NameTakenBy, pl.Notes)
 	}
 	m := *src.m
 	m.User = "bob"
-	if pl, _ = forkPlace(&m, te.home, func() ([]engine.Machine, error) { return nil, nil }); !strings.Contains(strings.Join(pl.Notes, "\n"), "the machine user here is champ, not bob: the home is mounted at /home/champ, paths in it that name /home/bob stay as they are. vmchamp self config user=bob makes bob the user of every machine here: the first start of app builds its machine so, and the next start of each other machine asks to replace it") {
+	if pl, _ = forkPlace(&m, te.home, func() ([]engine.Machine, error) { return nil, nil }); !strings.Contains(strings.Join(pl.Notes, "\n"), "its machine user is champ, not bob: paths in the home that name /home/bob stay as they are · vmchamp self config user=bob there changes it for every machine") {
 		t.Errorf("user notes %v", pl.Notes)
 	}
 	m = *src.m

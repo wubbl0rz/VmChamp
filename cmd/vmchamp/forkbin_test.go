@@ -163,7 +163,7 @@ func TestForkInstall(t *testing.T) {
 		t.Errorf("a dev build not said: %q", k.qs[0])
 	}
 	out := w.String()
-	for _, want := range []string{"installed vmchamp " + version.String() + " on me@desktop as ~/.local/bin/vmchamp", "~/.local/bin is not in your PATH on me@desktop; better add it to your shell's config there:", `export PATH="$HOME/.local/bin:$PATH"`} {
+	for _, want := range []string{"installed vmchamp " + version.String() + " on me@desktop as ~/.local/bin/vmchamp", "hint: ~/.local/bin is not in your PATH on me@desktop"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
@@ -202,7 +202,7 @@ func TestForkInstallOtherArch(t *testing.T) {
 	var s fakeSend
 	k := &asker{a: true}
 	_, err := forkReach(context.Background(), io.Discard, "desktop", &forkOpts{vmchamp: "vmchamp"}, k.ask, s.send)
-	if err == nil || !strings.Contains(err.Error(), "does not run there (linux/riscv64)") || !strings.Contains(err.Error(), "README") {
+	if err == nil || !strings.Contains(err.Error(), "does not run there (linux/riscv64)") || !strings.Contains(err.Error(), "install vmchamp there") {
 		t.Fatalf("err %v", err)
 	}
 	if len(k.qs) > 0 || len(s.used) != 1 || len(ft.calls) != 1 {
@@ -234,7 +234,7 @@ func TestForkInstallExisting(t *testing.T) {
 	if b, _ := os.ReadFile(ft.dest()); string(b) != "#!/bin/sh\necho old\n" {
 		t.Errorf("replaced: %q", b)
 	}
-	if !strings.Contains(w.String(), "using ~/.local/bin/vmchamp there") {
+	if !strings.Contains(w.String(), "using ~/.local/bin/vmchamp on desktop") {
 		t.Errorf("output %q", w.String())
 	}
 
@@ -248,14 +248,14 @@ func TestForkInstallExisting(t *testing.T) {
 	}
 }
 
-// Answering no: a clean error, nothing installed.
+// Answering no: errNotInstalled (fork says "nothing forked"), nothing installed.
 func TestForkInstallNo(t *testing.T) {
 	ft := thisTarget(t)
 	fakeSelf(t)
 	var s fakeSend
 	k := &asker{a: false}
 	_, err := forkReach(context.Background(), io.Discard, "desktop", &forkOpts{vmchamp: "vmchamp"}, k.ask, s.send)
-	if err == nil || !strings.HasPrefix(err.Error(), "nothing forked: desktop has no vmchamp") {
+	if !errors.Is(err, errNotInstalled) {
 		t.Fatalf("err %v", err)
 	}
 	if len(s.used) != 1 || len(ft.calls) != 1 {
@@ -275,7 +275,7 @@ func TestForkInstallBroken(t *testing.T) {
 	var s fakeSend
 	k := &asker{a: true}
 	_, err := forkReach(context.Background(), io.Discard, "desktop", &forkOpts{vmchamp: "vmchamp"}, k.ask, s.send)
-	if err == nil || !strings.Contains(err.Error(), "installing vmchamp on desktop failed") || !strings.Contains(err.Error(), "nothing is at ~/.local/bin/vmchamp there") {
+	if err == nil || !strings.Contains(err.Error(), "could not install vmchamp on desktop") || !strings.Contains(err.Error(), "nothing is at ~/.local/bin/vmchamp there") {
 		t.Fatalf("err %v", err)
 	}
 	if _, err := os.Lstat(ft.dest()); err == nil {
@@ -330,14 +330,14 @@ func TestForkReachNoOffer(t *testing.T) {
 func TestForkErrorExit(t *testing.T) {
 	exit := func(n string) error { return exec.Command("sh", "-c", "exit "+n).Run() }
 	var miss *forkMissingError
-	if err := forkError(fork.ErrNoReceiver, exit("127"), "desktop", "vmchamp"); !errors.As(err, &miss) || !strings.Contains(err.Error(), "no vmchamp there") {
+	if err := forkError(fork.ErrNoReceiver, exit("127"), "desktop", "vmchamp"); !errors.As(err, &miss) || !strings.Contains(err.Error(), "desktop has no vmchamp") {
 		t.Errorf("127: %v", err)
 	}
 	err := forkError(fork.ErrNoReceiver, exit("2"), "desktop", "/home/u/.local/bin/vmchamp")
 	if errors.As(err, &miss) || !strings.Contains(ui.Plain(err.Error()), "/home/u/.local/bin/vmchamp self upgrade · on desktop") {
 		t.Errorf("2: %v", err)
 	}
-	if err := forkError(fork.ErrNoReceiver, exit("255"), "desktop", "vmchamp"); errors.As(err, &miss) {
+	if err := forkError(fork.ErrNoReceiver, exit("255"), "desktop", "vmchamp"); errors.As(err, &miss) || err.Error() != "ssh to desktop failed" {
 		t.Errorf("255: %v", err)
 	}
 }

@@ -44,6 +44,10 @@ type forkMissingError struct{ msg string }
 
 func (e *forkMissingError) Error() string { return e.msg }
 
+// errNotInstalled: the user answered no to installing vmchamp on the
+// target; fork ends with "nothing forked", like a no to its question.
+var errNotInstalled = errors.New("vmchamp not installed on the target")
+
 // forkReach calls send; if the target has no vmchamp and --vmchamp was not
 // given, it offers to install this one (forkInstall) and sends again.
 func forkReach(ctx context.Context, w io.Writer, host string, o *forkOpts, ask func(q string) (bool, error), send func(vmchamp string) (fork.Reply, error)) (fork.Reply, error) {
@@ -149,21 +153,21 @@ func goArch(m string) string {
 func forkInstall(ctx context.Context, w io.Writer, host string, yes bool, ask func(q string) (bool, error)) (string, error) {
 	t, err := forkProbe(ctx, host)
 	if err != nil {
-		return "", fmt.Errorf("%s has no vmchamp, and what it runs could not be asked (%v): install vmchamp there, or name it with --vmchamp", host, err)
+		return "", fmt.Errorf("%s has no vmchamp, and fork could not check its system (%v): install vmchamp there, or name it with --vmchamp", host, err)
 	}
 	path := strings.TrimSuffix(t.home, "/") + "/.local/bin/vmchamp"
 	switch t.state {
 	case "program":
-		fmt.Fprintf(w, "%s has no vmchamp on the PATH of ssh's commands: using %s there\n", host, forkBinShown)
+		fmt.Fprintf(w, "using %s on %s%s\n", forkBinShown, host, ui.Aside("not in the PATH of ssh's commands there"))
 		return path, nil
 	case "other":
-		return "", fmt.Errorf("%s has no vmchamp, and %s there is no program: look at it there (fork never replaces it), or name a vmchamp with --vmchamp", host, forkBinShown)
+		return "", fmt.Errorf("%s has no vmchamp, and its %s is no program (fork never replaces it): remove it there, or name a vmchamp with --vmchamp", host, forkBinShown)
 	case "none":
 	default:
 		return "", fmt.Errorf("%s has no vmchamp, and what it said of %s does not read (%q)", host, forkBinShown, t.state)
 	}
 	if t.goos != runtime.GOOS || t.goarch != runtime.GOARCH {
-		return "", fmt.Errorf("%s has no vmchamp, and this one (%s/%s) does not run there (%s/%s): install vmchamp there as the README says (Install), or name it with --vmchamp",
+		return "", fmt.Errorf("%s has no vmchamp, and this one (%s/%s) does not run there (%s/%s): install vmchamp there, or name it with --vmchamp",
 			host, runtime.GOOS, runtime.GOARCH, t.goos, t.goarch)
 	}
 	exe, err := forkSelf()
@@ -192,7 +196,7 @@ func forkInstall(ctx context.Context, w io.Writer, host string, yes bool, ask fu
 			return "", err
 		}
 		if !ok {
-			return "", fmt.Errorf("nothing forked: %s has no vmchamp; install vmchamp there as the README says, or name it with --vmchamp", host)
+			return "", errNotInstalled
 		}
 	}
 
@@ -225,17 +229,17 @@ func forkInstall(ctx context.Context, w io.Writer, host string, yes bool, ask fu
 		case err != nil:
 			why = err.Error()
 		}
-		return "", fmt.Errorf("installing vmchamp on %s failed (%s): nothing is at %s there", host, why, forkBinShown)
+		return "", fmt.Errorf("could not install vmchamp on %s (%s): nothing is at %s there", host, why, forkBinShown)
 	}
 	if want := "vmchamp " + version.String(); got != want {
-		return "", fmt.Errorf("%s there says %q, not %q: look at it there", forkBinShown, got, want)
+		return "", fmt.Errorf("%s on %s says %q, not %q", forkBinShown, host, got, want)
 	}
 	fmt.Fprintf(w, "installed vmchamp %s on %s as %s\n", version.String(), host, forkBinShown)
 	if login := res["login"]; login != path {
 		if login == "" {
-			ui.Problem(w, ui.KindHint, "~/.local/bin is not in your PATH on "+host+"; better add it to your shell's config there:", `export PATH="$HOME/.local/bin:$PATH"`)
+			ui.Hint(w, "~/.local/bin is not in your PATH on %s", host)
 		} else {
-			ui.Hint(w, "a login shell on %s finds %s first, not %s", host, login, forkBinShown)
+			ui.Hint(w, "vmchamp in a shell on %s runs %s, not the one just installed", host, login)
 		}
 	}
 	return path, nil
