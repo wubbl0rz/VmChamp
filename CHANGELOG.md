@@ -165,6 +165,9 @@ section after the version it tags).
   at their next start (the helpers live in the image).
 - `vmchamp-copy` with an empty stdin copies nothing and exits 1; it no
   longer empties the host's clipboard.
+- `vmchamp mounts rm` of a dir that is not mounted (or in a project
+  without settings) says `nothing removed` and exits 0; taking a USB
+  device back says `took back X`.
 - `vmchamp self status`: a leftover ssh entry is called `ssh entry`, and
   `vmchamp rm --all`'s hint says what it really removes (every project
   without a machine).
