@@ -19,13 +19,15 @@ const (
 )
 
 // DesktopInstall is the script root runs in the machine (sh -s): it
-// installs Xvnc, Openbox, xterm, xsetroot and xrdb, unless they are
+// installs Xvnc, Openbox, xterm, xsetroot, xrdb and the DejaVu fonts
+// (the same look on every distro, whatever else it has), unless they are
 // there (the wallpaper is vmchamp's own: guest.Wallpaper). On
 // AlmaLinux 10 (no X server, no Openbox, not even in EPEL) it fails
 // saying so.
 const DesktopInstall = `set -eu
 have() { command -v "$1" >/dev/null 2>&1; }
-if have Xvnc && have openbox && have xterm && have xsetroot && have xrdb; then
+if have Xvnc && have openbox && have xterm && have xsetroot && have xrdb &&
+  [ "$(fc-list 2>/dev/null | grep -c -e DejaVuSans.ttf -e DejaVuSansMono.ttf)" = 2 ]; then
   exit 0
 fi
 . /etc/os-release
@@ -34,23 +36,23 @@ case " ${ID:-} ${ID_LIKE:-} " in
 *" debian "*|*" ubuntu "*)
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends tigervnc-standalone-server openbox xterm x11-xserver-utils >/dev/null
+  apt-get install -y -qq --no-install-recommends tigervnc-standalone-server openbox xterm x11-xserver-utils fonts-dejavu-core >/dev/null
   ;;
 *" fedora "*)
   if [ "$ID" = fedora ]; then
-    dnf install -y -q tigervnc-x11-server openbox xterm xsetroot xrdb >/dev/null
+    dnf install -y -q tigervnc-x11-server openbox xterm xsetroot xrdb dejavu-sans-mono-fonts dejavu-sans-fonts >/dev/null
   else
     case ${VERSION_ID:-} in
     8*|9*) ;;
     *) echo "desktop: ${PRETTY_NAME:-this distro} has no X server and no Openbox (not even in EPEL): take AlmaLinux 9 or another distro" >&2; exit 3 ;;
     esac
     dnf install -y -q epel-release >/dev/null
-    dnf install -y -q tigervnc-server openbox xterm xorg-x11-server-utils >/dev/null
+    dnf install -y -q tigervnc-server openbox xterm xorg-x11-server-utils dejavu-sans-mono-fonts dejavu-sans-fonts >/dev/null
   fi
   ;;
 *" arch "*)
   # Arch upgrades as a whole (as vmchamp's feature install does).
-  pacman -Syu --needed --noconfirm -q tigervnc openbox xterm xorg-xsetroot xorg-xrdb >/dev/null
+  pacman -Syu --needed --noconfirm -q tigervnc openbox xterm xorg-xsetroot xorg-xrdb ttf-dejavu >/dev/null
   ;;
 *)
   echo "desktop: no packages known for ${PRETTY_NAME:-this distro}" >&2; exit 3 ;;
@@ -65,7 +67,7 @@ const DesktopBackground = "#0d1117"
 // dark xterm in the wallpaper's tones, the cursor in vmchamp's gold
 // (ui.LogoStops), a readable font. Lines of "name: value", without
 // double quotes (they go into a double-quoted shell word).
-const desktopResources = `XTerm*faceName: Monospace
+const desktopResources = `XTerm*faceName: DejaVu Sans Mono
 XTerm*faceSize: 11
 XTerm*background: #161b22
 XTerm*foreground: #c9d1d9
@@ -90,6 +92,13 @@ const desktopMenu = `<?xml version="1.0" encoding="UTF-8"?>
     </item>
   </menu>
 </openbox_menu>`
+
+// desktopTheme goes after the distro's Openbox theme (later lines win):
+// more room around the menu's items and window titles. No double quotes
+// (it goes into a double-quoted shell word).
+const desktopTheme = `padding.width: 6
+padding.height: 4
+menu.separator.padding.height: 4`
 
 // DesktopSession is the script the machine's user runs (sh -s -- ACTION
 // [WALLPAPER]): start starts the desktop unless it runs (Xvnc on
@@ -117,6 +126,11 @@ start) ;;
 *) echo "desktop: start or stop" >&2; exit 2 ;;
 esac
 if running; then
+  # A viewer connects: a terminal, should none be open (closed, ended).
+  if ! grep -qx xterm /proc/[0-9]*/comm 2>/dev/null; then
+    (cd /work 2>/dev/null || cd
+     DISPLAY=:` + strconv.Itoa(DesktopDisplay) + ` setsid xterm -geometry 80x30+40+40 </dev/null >>"$log" 2>&1 &)
+  fi
   echo "desktop: running"
   exit 0
 fi
@@ -139,8 +153,9 @@ setsid sh -c '
   [ -z "$wall" ] || ` + GuestBin + ` internal guest wallpaper "$wall" &
   # Openbox with a menu of its own (desktopMenu): the rc.xml of the
   # distro (keys, mouse), copied into the runtime dir with only that
-  # menu in it; nothing in the home. Started again should it end (a crash, or
-  # Exit) while the desktop runs.
+  # menu in it, and its theme with more room (desktopTheme), found
+  # through XDG_DATA_DIRS; nothing in the home. Started again should it
+  # end (a crash, or Exit) while the desktop runs.
   d=${pidf%/*}
   cat > "$d/openbox-menu.xml" <<"EOF"
 ` + desktopMenu + `
@@ -148,12 +163,23 @@ EOF
   rc=
   if [ -f /etc/xdg/openbox/rc.xml ]; then
     rc=$d/openbox-rc.xml
+    t=$(sed -n "/<theme>/,/<\/theme>/s|.*<name>\(.*\)</name>.*|\1|p" /etc/xdg/openbox/rc.xml | head -1)
+    tn=$t
+    if [ -n "$t" ] && [ -f "/usr/share/themes/$t/openbox-3/themerc" ]; then
+      rm -rf "$d/share/themes/vmchamp"
+      mkdir -p "$d/share/themes/vmchamp"
+      cp -r "/usr/share/themes/$t/openbox-3" "$d/share/themes/vmchamp/"
+      printf "%s\n" "` + desktopTheme + `" >> "$d/share/themes/vmchamp/openbox-3/themerc"
+      tn=vmchamp
+    fi
     sed -e "/<file>.*<\/file>/d" \
       -e "s|^\([[:space:]]*\)<menu>[[:space:]]*$|&\n\1  <file>$d/openbox-menu.xml</file>|" \
+      -e "s|<name>$t</name>|<name>$tn</name>|" \
       /etc/xdg/openbox/rc.xml > "$rc"
   fi
+  export XDG_DATA_DIRS="$d/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
   (while kill -0 $x 2>/dev/null; do openbox ${rc:+--config-file "$rc"}; sleep 1; done) &
-  (cd /work 2>/dev/null || cd; exec xterm -geometry 100x28+60+60) &
+  (cd /work 2>/dev/null || cd; exec xterm -geometry 80x30+40+40) &
   wait $x
 ' desktop "$wall" "$pidf" </dev/null >"$log" 2>&1 &
 i=0

@@ -174,7 +174,8 @@ section after the version it tags).
   `--port`, `--no-viewer`, `--stop`). Every distro but AlmaLinux 10,
   which has no X server. vmchamp draws the wallpaper itself (a small X11
   client of its own, `vmchamp internal guest wallpaper`), fitted anew
-  when the viewer resizes the screen; every xterm gets a dark theme.
+  when the viewer resizes the screen; every xterm gets a dark theme, Openbox
+  a menu of its own, and a viewer that connects a terminal.
 
 ## v0.1.0-beta — 2026-12-06
 

@@ -36,7 +36,7 @@ func TestDesktopMenu(t *testing.T) {
 			t.Fatalf("menu: %v", err)
 		}
 	}
-	for name, s := range map[string]string{"menu": desktopMenu, "resources": desktopResources} {
+	for name, s := range map[string]string{"menu": desktopMenu, "resources": desktopResources, "theme": desktopTheme} {
 		if strings.Contains(s, "'") {
 			t.Errorf("%s has a single quote", name)
 		}
