@@ -81,7 +81,7 @@ func engineIdentity(info *docker.DockerInfo, podman bool) string {
 	return "docker:" + info.Name + ":" + info.DockerRootDir
 }
 
-// engineKey tells an EngineID key from an older endpoint key, which Bases drops.
+// engineKey tells an EngineID from other text (a cached one, sshcontainer.go).
 func engineKey(k string) bool {
 	return strings.HasPrefix(k, "docker:") || strings.HasPrefix(k, "podman:")
 }
@@ -105,8 +105,6 @@ func Bases() (map[string]map[string]Base, error) {
 		// A broken record only costs a rebuild: start over.
 		return map[string]map[string]Base{}, nil
 	}
-	// No machine names those engines; their disks stay until PruneVMBases.
-	maps.DeleteFunc(bases, func(k string, _ map[string]Base) bool { return !engineKey(k) })
 	return bases, nil
 }
 

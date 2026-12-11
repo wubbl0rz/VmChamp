@@ -228,7 +228,7 @@ func localeStep(d *Distro, h Host) string {
 // machines are replaced (MachineHash). Bump it when existing machines lack
 // something vmchamp needs, not for what only new machines need.
 // TestMachineRev fails on every base change until someone has looked.
-const MachineRev = 22 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 23 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash covers everything that needs a new machine: MachineRev, the
 // base choices and the features (with manifest hashes). Not the base
@@ -433,7 +433,7 @@ const (
 	kvmUdevRule = "/etc/udev/rules.d/65-vmchamp-kvm.rules"
 )
 
-var kvmUdevDirs = []string{"/usr/lib/udev/rules.d", "/lib/udev/rules.d", "/etc/udev/rules.d"}
+var kvmUdevDirs = []string{"/usr/lib/udev/rules.d", "/etc/udev/rules.d"}
 
 // kvmSetup (vm only) puts $u in group kvm with nested, so the user runs VMs
 // without sudo, or removes it. Runs every start: nested changes in place.

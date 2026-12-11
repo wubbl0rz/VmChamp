@@ -152,6 +152,8 @@ section after the version it tags).
 
 ### Changed
 
+- `vmchamp status` on a kernel older than 5.15 says only that vmchamp
+  needs Linux 5.15 or newer, no longer which kernel features it lacks.
 - **Shorter, plainer messages** in `ls`, `status`, `logs`, `filter`
   (and its view), `self` (status, config, upgrade, repair, rebuild,
   uninstall), `mounts`, USB devices, `completion`, `skill`, `unattended`
@@ -470,6 +472,12 @@ section after the version it tags).
 
 ### Internal
 
+- Compatibility with state from before v0.1.0-beta.1 is gone: base
+  records keyed by an engine's socket path, a machine's missing `clone`
+  label read as false, the kvm udev rule looked for in
+  `/lib/udev/rules.d` (every supported guest is usr-merged; machine
+  revision 23: machines are rebuilt at their next start). The refusal of
+  a machine made by a newer vmchamp stays.
 - tools/upkeep.sh counts days in UTC: shortly after midnight east of UTC a
   release was a day older than it is (its tests failed in that hour).
 - e2e: a mount through a symlink re-pointed after it was added is refused
