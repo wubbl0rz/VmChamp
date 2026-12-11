@@ -269,11 +269,8 @@ of its kind is plugged in.
   asks for a new machine too. What you installed by hand outside the home goes
   with the old machine.
 
-A device the machine has is the machine's: it can use a hardware key
-(with its touch), read and write a USB stick raw, and send the device any
-command, also one that rewrites its firmware. A device rewritten so can
-pose as a keyboard later, on the host too. Pick only devices you would
-plug into the machine as if it were another computer.
+The machine has a device raw, as another computer would: pick only
+devices you would plug into another computer.
 
 ### sudo no
 

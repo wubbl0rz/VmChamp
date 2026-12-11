@@ -307,6 +307,19 @@ section after the version it tags).
   containers.conf) stays. Only when all five are taken a one-line
   warning remains.
 
+- **`vmchamp rm` of a container machine no longer waits for another
+  start's base build** on the same engine (minutes on a cold cache): it
+  removes the project's custom layer images without the engine's lock.
+  It takes the machine's own lock instead, so it waits only for a start
+  or stop of that same machine.
+
+- **Rootless podman in a container machine no longer fails now and then
+  with "controller pids is not available"**: the podman feature turns on
+  linger for the user, so their systemd starts at boot and stays (also
+  podman.socket, and containers that outlive a login), and every start
+  checks that it passes the pids controller on to podman's containers,
+  restarting it once if not.
+
 - **`vmchamp mounts open` errors say only why**: sshfs's warning about
   transform_symlinks, printed at every mount, no longer comes first.
 

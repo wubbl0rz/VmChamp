@@ -499,8 +499,41 @@ func podmanSetup(container bool) []string {
 	return []string{
 		`mkdir -p ` + path.Dir(podmanConfFile),
 		`printf '%s\n' ` + quoteAll(podmanConf) + ` > ` + podmanConfFile,
+		userPidsCheck,
 	}
 }
+
+// LingerDir holds logind's linger flags: the podman feature sets the
+// user's, so the user's systemd starts at boot and stays (podman.socket,
+// containers that outlive a login).
+const LingerDir = "/var/lib/systemd/linger"
+
+// userPidsCheck (a container with the podman feature, which sets linger)
+// waits, bounded, for the user's systemd and checks that a delegated scope
+// of it gets the pids controller, as each rootless Podman container needs
+// ("crun: controller pids is not available under …/user@UID.service/…").
+// A user manager that came up early in the boot can lack it for its whole
+// life: it is restarted once, only then (PID 1 gives user@ pids, the
+// user's manager does not pass it on). A failure is a warning, start
+// goes on.
+const userPidsCheck = `if command -v podman >/dev/null && command -v systemd-run >/dev/null && [ -e ` + LingerDir + `/"$u" ]; then
+  uid=$(id -u "$u")
+  pidsok() {
+    i=0
+    while ! systemctl -q is-active "user@$uid.service"; do
+      i=$((i+1)); [ $i -le 60 ] || return 1; sleep 0.25
+    done
+    c=$(runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus \
+      timeout 10 systemd-run --user --scope -q -p Delegate=yes sh -c 'cat "/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)/cgroup.controllers"' 2>/dev/null) || return 1
+    case " $c " in *" pids "*) return 0 ;; esac
+    return 1
+  }
+  # Only when PID 1 gives user@ pids (else podman leaves the limit out).
+  if ! pidsok && grep -qw pids "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers" 2>/dev/null; then
+    systemctl restart "user@$uid.service" || true
+    pidsok || echo "vmchamp: the user's systemd does not delegate the pids controller: rootless podman run may fail until the next start" >&2
+  fi
+fi`
 
 // pinReposFile runs the Distro's repoPins (pinSetup).
 const pinReposFile = "/opt/vmchamp/pin-repos"

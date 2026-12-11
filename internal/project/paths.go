@@ -215,7 +215,7 @@ func (p *Project) BuildLogFile() (string, error) { return p.cacheFile(".build.lo
 // BridgeLockFile is the vmchamp-open bridge's lock, holding its PID.
 func (p *Project) BridgeLockFile() (string, error) { return p.cacheFile(".bridge.lock") }
 
-// MachineLockFile is the flock start, stop and the bridge take so they
+// MachineLockFile is the flock start, stop, rm and the bridge take so they
 // never start or stop the machine at once.
 func (p *Project) MachineLockFile() (string, error) { return p.cacheFile(".machine.lock") }
 
