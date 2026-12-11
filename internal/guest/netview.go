@@ -443,26 +443,35 @@ func WriteNetBlocked(w io.Writer, bl *NetBlocked, now time.Time, verbose bool) e
 // a triple-click copies exactly the command (F102); the label goes on the
 // line above.
 func writeHostAdds(b *strings.Builder, label, rule, group, askGroup string, above int) {
-	fmt.Fprintf(b, "%s\n%s\n", label, HostAddCommand(rule, above))
+	name := machineName()
+	fmt.Fprintf(b, "%s\n%s\n", label, HostAddCommand(name, rule, above))
 	if askGroup != "" {
-		fmt.Fprintf(b, "or the group %s:\n%s\n", group, HostAddCommand(askGroup, above))
+		fmt.Fprintf(b, "or the group %s:\n%s\n", group, HostAddCommand(name, askGroup, above))
 	}
 }
 
-// HostAddCommand is the host command that adds rule, above rule above
-// (0: last): vmchamp filter add "allow name/https pypi.org:@https". A
-// rule with a character the shell takes in double quotes is quoted in
+// machineName is the project's name as the host knows it (InfoFile), ""
+// if not recorded; a var for tests.
+var machineName = func() string { return readKV(path(InfoFile))[InfoName] }
+
+// HostAddCommand is the host command that adds rule to machine's rules
+// (-m: from any folder; none if machine is ""), above rule above (0:
+// last): vmchamp filter add -m myapp "allow name/https pypi.org:@https".
+// A rule with a character the shell takes in double quotes is quoted in
 // single quotes: the text comes from names the machine looked up.
-func HostAddCommand(rule string, above int) string {
+func HostAddCommand(machine, rule string, above int) string {
 	q := `"` + rule + `"`
 	if strings.ContainsAny(rule, "\"$`\\!'\n\r") {
 		q = shq.Quote(rule)
 	}
-	at := ""
-	if above > 0 {
-		at = fmt.Sprintf("--at %d ", above)
+	opts := ""
+	if machine != "" {
+		opts = "-m " + shq.Word(machine) + " "
 	}
-	return "vmchamp filter add " + at + q
+	if above > 0 {
+		opts += fmt.Sprintf("--at %d ", above)
+	}
+	return "vmchamp filter add " + opts + q
 }
 
 // blockAsk is the rule to ask for of t, with what to know of it.

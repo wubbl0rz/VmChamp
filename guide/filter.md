@@ -94,6 +94,16 @@ as the agent's words (vmchamp does not check them). Enter offers:
 counts once you save (`Ctrl+S`); quit without saving and the ask stays
 open. The agent's `--wait` returns as soon as you saved.
 
+In the machine, `vmchamp-info filter test -v <target>` and
+`vmchamp-info filter blocked -v` also print each rule to ask for as a
+host command, alone on its line (a triple-click copies exactly it), the
+label on the line above. It names the machine, so it works in any folder:
+
+```text
+on the host:
+vmchamp filter add -m myapp "allow name/https @pypi:@https"
+```
+
 The machine is not trusted, so an ask is limited: only narrow rules
 (names, `*.name` and groups of names, as `vmchamp-info filter test`
 suggests them). `*`, networks, addresses and groups such as `@internet`,

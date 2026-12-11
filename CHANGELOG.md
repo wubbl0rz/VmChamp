@@ -11,11 +11,11 @@ section after the version it tags).
 - `vmchamp-info filter test -v` and `vmchamp-info filter blocked -v` in
   the machine also print each rule to ask for as the host command, alone
   on its line so a triple-click copies exactly it, the label on the line
-  above:
+  above; it names the machine (`-m`), so it works in any folder:
 
   ```text
   on the host:
-  vmchamp filter add "allow name/https @pypi:@https"
+  vmchamp filter add -m myapp "allow name/https @pypi:@https"
   ```
 
   (machines are replaced once: MachineRev 29)

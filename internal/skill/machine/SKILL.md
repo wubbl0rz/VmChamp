@@ -165,8 +165,9 @@ rules):
 it cannot tell (not connected to the host: the user runs `vmchamp start`). When denied
 it says `ask for: <rule>` and, if the name is in a group, the group's
 rule. With `-v`, `filter test` and `filter blocked` also print each rule
-as the host command, alone on its line, to hand the user to paste:
-`vmchamp filter add "allow name/https @pypi:@https"`.
+as the host command, alone on its line, to hand the user to paste (it
+names this machine, so it works in any folder on the host):
+`vmchamp filter add -m myapp "allow name/https @pypi:@https"`.
 
 Then ask the user for exactly that rule (or the group), from here:
 
