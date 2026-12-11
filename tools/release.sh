@@ -17,9 +17,10 @@
 # once, then asks "go on?". A question without a terminal is an error
 # naming its flag.
 #
-# minisign signs on your own machine: release.sh prints the commands
-# (in the project folder on the host when this workvm shares it, and
-# over ssh through $VMCHAMP_RELEASE_VIA, default <this host>.vmchamp),
+# minisign signs on your own machine: release.sh prints the command
+# (SHA256SUMS by name over ssh through $VMCHAMP_RELEASE_VIA, default
+# <this host>.vmchamp, into a fresh temp folder, its sha256 checked,
+# signed there; never in a folder this workvm can write),
 # waits for SHA256SUMS.minisig2 and checks it with vmchamp's own code
 # (minisig, in the repotools image: the release key compiled in, the
 # trusted comment exactly "vmchamp <version>"); a bad one is moved aside
@@ -426,15 +427,6 @@ for v in "branch:$branch" "git remote:$remote" "folder:$(pwd)" "VMCHAMP_RELEASE_
 	safe "${v#*:}" || err "the ${v%%:*} \"${v#*:}\" has characters a shell reads: the commands for your machine would run them" \
 		"use only letters, digits and ._/:@+=- (not first: -)"
 done
-# This folder the host's too (a mount of this vmchamp machine)? Then
-# the signing can run in the project folder on the host as well.
-shared=
-if command -v vmchamp-info >/dev/null; then
-	for m in $(vmchamp-info --json 2>/dev/null | sed -n 's/^ *"guest": *"\([^"]*\)",\{0,1\}$/\1/p'); do
-		case $(pwd)/ in "${m%/}"/*) shared=1 ;; esac
-	done
-fi
-
 # --- space ---
 out=build/release/$tag
 mkdir_probe=.
@@ -553,17 +545,20 @@ for f in $assets aur/vmchamp-bin/PKGBUILD aur/vmchamp-bin/.SRCINFO; do
 done
 
 # --- the signature, on your machine ---
+# The command line for your machine: SHA256SUMS by name into a fresh
+# temp folder there (scp over ssh: your machine never reads or writes
+# this folder itself, even where it shares it), checked a plain file
+# with exactly the sha256 printed here (sha256sum, or shasum -a 256 on
+# macOS), signed there, the signature back by name, the temp folder
+# removed on every outcome. No glob, no folder copied.
 abs=$(pwd)/$out
+[ -f "$out/SHA256SUMS" ] && [ ! -L "$out/SHA256SUMS" ] || die "$out/SHA256SUMS is no plain file"
+sum=$(sha256sum -- "$out/SHA256SUMS" | cut -c1-64)
+case $sum in *[!0-9a-f]* | '') die "no sha256 of $out/SHA256SUMS" ;; esac
+[ ${#sum} -eq 64 ] || die "no sha256 of $out/SHA256SUMS"
 echo
-echo "sign SHA256SUMS on your machine with the release key $pubid (minisign 2, asks its password):"
-if [ -n "$shared" ]; then
-	echo "  in the project folder on the host (it is this workvm's $(pwd)):"
-	echo "    minisign -S -s ~/.minisign/minisign2.key -m $out/SHA256SUMS -t \"vmchamp $version\""
-	echo "  or over ssh ($via; VMCHAMP_RELEASE_VIA):"
-else
-	echo "  (scp from and to $via; VMCHAMP_RELEASE_VIA):"
-fi
-echo "    d=\$(mktemp -d) && scp $(q "$via:$abs/SHA256SUMS") \"\$d/\" && minisign -S -s ~/.minisign/minisign2.key -m \"\$d/SHA256SUMS\" -t \"vmchamp $version\" && scp \"\$d/SHA256SUMS.minisig2\" $(q "$via:$abs/") && rm -r \"\$d\""
+echo "sign SHA256SUMS on your machine with the release key $pubid (minisign 2, asks its password; scp from and to $via, VMCHAMP_RELEASE_VIA):"
+printf '%s\n' "    d=\$(mktemp -d) && { (cd \"\$d\" && scp -- $(q "$via:$abs/SHA256SUMS") ./SHA256SUMS && [ -f SHA256SUMS ] && [ ! -L SHA256SUMS ] && h=\$( (sha256sum -- SHA256SUMS 2>/dev/null || shasum -a 256 -- SHA256SUMS) | cut -c1-64) && { [ \"\$h\" = $sum ] || { echo 'SHA256SUMS is not the one release.sh built: not signed' >&2; false; }; } && minisign -S -s ~/.minisign/minisign2.key -m SHA256SUMS -t \"vmchamp $version\" && scp -- SHA256SUMS.minisig2 $(q "$via:$abs/")); e=\$?; rm -r \"\$d\"; [ \$e = 0 ]; }"
 echo "waiting for $out/SHA256SUMS.minisig2 (at most $sig_wait s; Ctrl+C stops) …"
 waited=0
 last=

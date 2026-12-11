@@ -453,6 +453,14 @@ section after the version it tags).
   `--`; repo.sh stops if anything else shows up in its signing folders.
   The shared-folder variant is gone.
 
+- Release tooling: the release signature command printed for the
+  maintainer's machine no longer signs SHA256SUMS in the folder the
+  workvm shares; it copies that one file by name into a fresh temp
+  folder, checks it is a plain file with the checksum release.sh built
+  (`shasum -a 256` where `sha256sum` is missing, as on macOS), signs it
+  there and copies only the signature back. The shared-folder variant is
+  gone here too.
+
 - `start --desktop`: the machine's socket path is taken only as a plain
   path ending in `vmchamp-desktop.sock`, so nothing in it can make ssh
   fill in values from the host.
