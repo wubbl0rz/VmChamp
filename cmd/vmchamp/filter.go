@@ -47,7 +47,7 @@ func filterFlags() (*flag.FlagSet, filterOpts) {
 	fl := newFlags("filter")
 	var o filterOpts
 	o.at = fl.Int("at", 0, "add: insert as rule `N`")
-	o.clear = fl.Bool("clear", false, "blocked: empty the record; asks first")
+	o.clear = fl.Bool("clear", false, "blocked: empty the record")
 	o.follow = fl.Bool("follow", false, "blocked: show new blocks as they happen")
 	o.kind = fl.String("kind", "", "blocked: show only refusals of `KIND`: dns, tcp, udp or icmp")
 	o.recent = fl.Bool("recent", false, "blocked: sort by last seen, not by count")

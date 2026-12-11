@@ -252,8 +252,8 @@ asks whether to allow the group or only that name.
 
 - Sorted by count; `--recent` by last seen. `--since 1h` and `--kind dns`
   narrow it; a TEXT matches targets with its letters in order.
-- `--follow` shows new blocks until Ctrl+C. `--clear` empties the record,
-  asking first; without a terminal it needs `--yes`.
+- `--follow` shows new blocks until Ctrl+C. `--clear` empties the record
+  at once (it is only a record).
 - The record keeps the last 10000 blocks, on the host only, and goes with
   `vmchamp rm`. Refusals also go to `vmchamp logs --bridge`.
 
