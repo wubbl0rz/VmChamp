@@ -197,7 +197,7 @@ func (m Model) groupsPaneHint() (hintKind, string) {
 		return noHint, ""
 	}
 	if g.own() && m.gview.armed == keyOf(g) {
-		return warnHint, fmt.Sprintf("%s is used by %s: without it those rules do not read; d again deletes it", g.Name, m.usedBy(g))
+		return warnHint, fmt.Sprintf("%s is used by %s: without it those rules are invalid; d again deletes it", g.Name, m.usedBy(g))
 	}
 	if g.own() {
 		if e := m.groupErr(g); e != "" {
@@ -267,13 +267,13 @@ func (m Model) groupsHelp() string {
 	var line, more []string
 	if g, ok := m.openGroup(); ok {
 		if g.own() {
-			line = []string{k("e", "edit"), k("a", "add"), k("d", "del"), k("S", "save"), k("Esc", "back"), k("?", "keys")}
+			line = []string{k("e", "edit"), k("a", "add"), k("d", "delete"), k("S", "save"), k("Esc", "back"), k("?", "keys")}
 		} else {
 			line = []string{k("c", "copy"), k("Esc", "back"), k("?", "keys")}
 		}
 		more = []string{k("↑↓", "move"), k("Home/End", "top/bottom"), k("c", "copy"), k("q", "quit")}
 	} else {
-		line = []string{k("e", "edit"), k("a", "new"), k("d", "del"), k("c", "copy"), k("S", "save"), k("/", "find"), k("?", "keys")}
+		line = []string{k("e", "edit"), k("a", "new"), k("d", "delete"), k("c", "copy"), k("S", "save"), k("/", "find"), k("?", "keys")}
 		more = []string{k("Enter", "entries"), k("↑↓", "move"), k("Home/End", "top/bottom"), k("Esc", back), k("q", "quit")}
 		if !m.cfg.Global {
 			more = append(more, k("@", "rules"))

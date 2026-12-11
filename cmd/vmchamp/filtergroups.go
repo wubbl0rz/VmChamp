@@ -48,7 +48,7 @@ func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 	}
 	if sub == "" {
 		if len(pos) > 0 || *o.machine != "" {
-			commandError("filter", "filter groups takes nothing else: the groups are the same for every project (one in full: vmchamp filter groups show @name)")
+			commandError("filter", "filter groups takes no arguments; for one group: vmchamp filter groups show @name")
 		}
 		if tuiTerminal() {
 			return globalGroupsTUI(ctx)
@@ -71,7 +71,7 @@ func filterGroupsCmd(ctx context.Context, pos []string, o filterOpts) error {
 	case len(pos) != 1:
 		commandError("filter", "which group? As in: vmchamp filter groups show @office")
 	case len(pos) > 0 && !strings.HasPrefix(pos[0], "@"):
-		commandError("filter", "%s: a group's name starts with @, as @office", pos[0])
+		commandError("filter", "%s: a group's name starts with @ (@%s)", pos[0], strings.ToLower(pos[0]))
 	}
 	p, err := target(ctx, *o.machine)
 	if err != nil {
@@ -157,7 +157,7 @@ func groupsList(w io.Writer) error {
 	fmt.Fprintln(w, ui.Bold("groups")+"  of the network rules"+ui.Aside(tildeHome(gpath, home)))
 	writeGroups(w, rs, sortedGroups(gs))
 	if !slices.ContainsFunc(gs, func(g egress.Group) bool { return g.Origin == egress.OriginGlobal }) {
-		ui.Problem(w, ui.KindHint, "no groups of yours yet: in a terminal this makes one", "vmchamp filter groups")
+		ui.Problem(w, ui.KindHint, "no groups of your own yet; to make one, in a terminal:", "vmchamp filter groups")
 	}
 	ui.Problem(w, ui.KindHint, "one group in full, with the rules that use it", "vmchamp filter groups show @name")
 	return nil
@@ -200,7 +200,7 @@ func groupsShow(ctx context.Context, p *project.Project, w io.Writer, name strin
 	}
 	g, broken, ok := rs.Group(name)
 	if !ok {
-		return fmt.Errorf("no group %s (vmchamp filter groups lists them)", name)
+		return fmt.Errorf("no group %s: vmchamp filter groups · lists them", name)
 	}
 	fmt.Fprintf(w, "%s · %s · %s\n", ui.Bold(g.Name), groupKindWords(g), originWords(g))
 	if g.Note != "" {
@@ -269,7 +269,7 @@ func groupHolds(rs *egress.Rules, g egress.Group, verbose bool) []string {
 		return []string{fmt.Sprintf("holds: %s, but %s", strings.Join(g.Include, ", "), strings.Join(g.Exclude, ", "))}
 	case g.Kind == egress.GroupAddr && len(g.Exclude) > 0 && !verbose:
 		return []string{fmt.Sprintf("holds: %s without %s = %d %s %s", strings.Join(g.Include, ", "), strings.Join(g.Exclude, ", "),
-			len(content), plural(len(content), "network"), ui.Dim("(each: --verbose)"))}
+			len(content), plural(len(content), "network"), ui.Dim("(--verbose lists them)"))}
 	case g.Kind == egress.GroupAddr && len(g.Exclude) > 0:
 		return append([]string{fmt.Sprintf("holds %d %s:", len(content), plural(len(content), "network"))}, indent(content, "  ")...)
 	case g.Kind == egress.GroupPort && !slices.Equal(content, g.Include):

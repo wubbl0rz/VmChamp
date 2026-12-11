@@ -170,7 +170,7 @@ func (g *GlobalGroups) load() ([]Group, error) {
 	gs, errs, err := LoadGroupsFile(g.path, OriginGlobal)
 	g.errs = errs
 	if err != nil {
-		return nil, fmt.Errorf("the global groups (%s) do not read: %v", g.path, err)
+		return nil, fmt.Errorf("the global groups file (%s) cannot be read: %v", g.path, err)
 	}
 	if len(errs) == 0 {
 		g.good, g.goodMod = gs, mod
@@ -208,11 +208,11 @@ type GroupsFileError struct {
 func (e *GroupsFileError) Broken() string {
 	switch {
 	case !e.Kept.IsZero():
-		return fmt.Sprintf("netd keeps its last good version (from %s)", e.Kept.Local().Format("15:04"))
+		return fmt.Sprintf("the machine keeps the last good version (from %s)", e.Kept.Local().Format("15:04"))
 	case e.Partial:
-		return "the groups of those that do not read count as broken until they read"
+		return "the groups of files with errors count as broken until they are fixed"
 	}
-	return "and none read without errors since netd started: its groups count as broken until it reads"
+	return "and none without errors since the machine started: its groups count as broken until it is fixed"
 }
 
 func (e *GroupsFileError) Error() string {

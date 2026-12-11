@@ -209,7 +209,7 @@ Examples:
 List what the rules refused, by target (name, `name:port` or
 `address:port`): how often, when last, as what (`dns`, `tcp`, `udp`, `icmp`)
 and the rule that would allow it. For names of one domain it also offers
-`*.domain`; a name in a group shows the group's rule. Targets allowed by now
+`*.domain`; a name in a group shows the group's rule. Targets already allowed
 come last, marked with the rule that allows them.
 
 - Sorted by count; `--recent` by last seen. `--since 1h` and `--kind dns`

@@ -91,7 +91,7 @@ func TestNetRulesView(t *testing.T) {
 		t.Errorf("groups %+v", v.Groups)
 	}
 	w := strings.Join(v.Warnings, "\n")
-	if !strings.Contains(w, "line 4: groups go in the global groups file") || !strings.Contains(w, "line 7: ") || !strings.Contains(w, "netd keeps the last good version (from 15:04)") {
+	if !strings.Contains(w, "line 4: groups go in the global groups file") || !strings.Contains(w, "line 7: ") || !strings.Contains(w, "the machine keeps the last good version (from 15:04)") {
 		t.Errorf("warnings:\n%s", w)
 	}
 }

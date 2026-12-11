@@ -487,7 +487,7 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		switch {
 		case !rules || at < 0:
 		case m.items[at].Err != "":
-			m.say("fix it first")
+			m.say("fix the rule first (e)")
 		default:
 			m.items[at].Off = !m.items[at].Off
 			m.analyze()
@@ -512,7 +512,7 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 func (m *Model) allow(i int) {
 	t := m.shownBlocks()[i]
 	if m.has(t.Allow, -1) >= 0 {
-		m.say("there already")
+		m.say("already there")
 		return
 	}
 	r, err := m.rs.ParseLine(t.Allow)
