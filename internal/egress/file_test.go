@@ -56,7 +56,7 @@ func TestFile(t *testing.T) {
 	if l.Len() != 0 {
 		t.Fatalf("a first file with errors: %d rules", l.Len())
 	}
-	if s := lg.take(); len(s) != 2 || !strings.Contains(s[0], "line 2") || !strings.Contains(s[1], "nothing is allowed until it reads") {
+	if s := lg.take(); len(s) != 2 || !strings.Contains(s[0], "line 2") || !strings.Contains(s[1], "nothing is allowed until it is fixed") {
 		t.Errorf("logs %q", s)
 	}
 	if get() != l {

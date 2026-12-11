@@ -21,7 +21,7 @@ func runTap(_ context.Context, args []string) error {
 	mtu := fl.Int("mtu", netd.MTU, "tap0's MTU")
 	parseFlags(fl, args)
 	if fl.NArg() != 0 {
-		commandError(fl.Name(), "want no arguments")
+		commandError(fl.Name(), "unexpected arguments %q", fl.Args())
 	}
 	w, err := netd.ParseNetwork(*network)
 	if err != nil {

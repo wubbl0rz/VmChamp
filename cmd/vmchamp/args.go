@@ -58,9 +58,17 @@ func findSubcommand(cs []subcommand, name string) *subcommand {
 func runSubcommand(ctx context.Context, cmd string, cs []subcommand, args []string) error {
 	c := findSubcommand(cs, args[0])
 	if c == nil {
-		commandError(cmd, "unknown command %q, one of %s", args[0], strings.Join(subcommandNames(cs), ", "))
+		commandError(cmd, "unknown command %q: %s", args[0], orList(subcommandNames(cs)))
 	}
 	return c.run(ctx, args[1:])
+}
+
+// orList is xs as "a, b or c" for a message.
+func orList(xs []string) string {
+	if len(xs) < 2 {
+		return strings.Join(xs, "")
+	}
+	return strings.Join(xs[:len(xs)-1], ", ") + " or " + xs[len(xs)-1]
 }
 
 // machineFlagUsage is the help text of -m, --machine.

@@ -175,7 +175,7 @@ func TestRunBackoffStable(t *testing.T) {
 				t.Fatal(err)
 			}
 			l := log.String()
-			if n := strings.Count(l, "--serve ready"); n != 4 {
+			if n := strings.Count(l, "connected to the machine"); n != 4 {
 				t.Errorf("%d sessions ready, want 4:\n%s", n, l)
 			}
 			for _, s := range tc.want {

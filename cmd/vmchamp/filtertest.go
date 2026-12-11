@@ -72,15 +72,19 @@ func testQuery(s string, udp bool) (egress.Query, error) {
 		case "http":
 			q.Carries, port = egress.WhatHTTP, "80"
 		default:
-			return q, fmt.Errorf("%s: a URL of https or http, or host:port", s)
+			return q, fmt.Errorf("%s: only https:// or http:// URLs, or host:port", s)
 		}
 		if udp {
-			return q, fmt.Errorf("%s: a URL is tcp, --udp wants host:port", s)
+			return q, fmt.Errorf("%s: --udp takes host:port, not a URL", s)
 		}
 		host = u.Hostname()
 		if u.Port() != "" {
 			port = u.Port()
 		}
+	} else if _, err := netip.ParseAddr(s); err == nil {
+		// An IPv6 address alone: its colons are no port.
+	} else if ap, err := netip.ParseAddrPort(s); err == nil {
+		host, port = ap.Addr().String(), strconv.Itoa(int(ap.Port()))
 	} else if h, pt, ok := strings.Cut(s, ":"); ok {
 		host, port = h, pt
 	}
@@ -92,7 +96,7 @@ func testQuery(s string, udp bool) (egress.Query, error) {
 	}
 	q.Port = egress.ParsePort(port)
 	if q.Port == 0 {
-		return q, fmt.Errorf("%s: port %s: 1 to 65535", s, port)
+		return q, fmt.Errorf("%s: a port is 1 to 65535", s)
 	}
 	if q.Carries == "" && !udp && !strings.Contains(s, "://") {
 		q.Carries = map[int]string{443: egress.WhatTLS, 80: egress.WhatHTTP}[q.Port]
@@ -109,13 +113,13 @@ func testQuery(s string, udp bool) (egress.Query, error) {
 		return q, nil
 	}
 	if host == "" || strings.Trim(host, "abcdefghijklmnopqrstuvwxyz0123456789.-_") != "" || !strings.Contains(host, ".") {
-		return q, fmt.Errorf("%s: not a URL, a name (with its dots), host:port or address:port", s)
+		return q, fmt.Errorf("%s: want a URL, a full name (pypi.org), name:port or address:port", s)
 	}
 	q.Name = host
 	return q, nil
 }
 
-// queryWords is q in words: "tcp to pypi.org:443, carrying its TLS server name".
+// queryWords is q in words: "HTTPS to pypi.org:443".
 func queryWords(q egress.Query) string {
 	to := q.Name
 	switch {
@@ -124,19 +128,16 @@ func queryWords(q egress.Query) string {
 	case q.Addr.IsValid():
 		to = q.Addr.String()
 	}
-	s := fmt.Sprintf("%s to %s:%d", q.Proto, to, q.Port)
-	if q.Addr.IsLoopback() {
-		s = fmt.Sprintf("%s to port %d of %s", q.Proto, q.Port, to)
+	proto := map[string]string{egress.WhatTLS: "HTTPS", egress.WhatHTTP: "HTTP"}[q.Carries]
+	if proto == "" {
+		proto = q.Proto
 	}
-	switch q.Carries {
-	case egress.WhatTLS:
-		s += ", HTTPS (TLS server name " + q.Name + ")"
-	case egress.WhatHTTP:
-		s += ", plain HTTP (Host " + q.Name + ")"
-	default:
-		if q.Proto == "tcp" && q.Name != "" {
-			s += ", carrying no name (as ssh or a database; https://" + q.Name + ":" + strconv.Itoa(q.Port) + " for TLS)"
-		}
+	s := fmt.Sprintf("%s to %s:%d", proto, to, q.Port)
+	if q.Addr.IsLoopback() {
+		s = fmt.Sprintf("%s to port %d of %s", proto, q.Port, to)
+	}
+	if q.Carries == "" && q.Proto == "tcp" && q.Name != "" {
+		s += ", no name to check (as ssh or a database; for HTTPS: https://" + q.Name + ":" + strconv.Itoa(q.Port) + ")"
 	}
 	return s
 }
@@ -169,7 +170,7 @@ func filterTest(ctx context.Context, p *project.Project, w io.Writer, arg string
 	if len(errs) > 0 {
 		lines, _, _ := ruleErrors(errs)
 		if len(lines) > 0 {
-			ui.Warn(w, "this is the answer of the rules file as it is now, without its lines with errors")
+			ui.Warn(w, "the rules file has errors: this answer leaves out those lines")
 		}
 		warnRuleErrors(ctx, p, w, errs, "vmchamp filter")
 	}
@@ -245,7 +246,7 @@ func writeAnswer(w io.Writer, rs *egress.Rules, q egress.Query, e egress.Explana
 		return
 	}
 	if q.Name != "" && !e.Resolves {
-		fmt.Fprintf(w, "%s%s\n", in, ui.Dim("netd's DNS does not answer for "+q.Name+" either: no allow rule mentions it"))
+		fmt.Fprintf(w, "%s%s\n", in, ui.Dim("the machine cannot look up "+q.Name+" either: no allow rule names it"))
 	}
 	if sug := testSuggestion(q); sug != "" {
 		at := ""

@@ -146,7 +146,7 @@ func TestRulesAddRmList(t *testing.T) {
 	if err := rulesAdd(p, &out, "allow bad host!", "", 0, false); err == nil || !strings.Contains(err.Error(), "allow bad host!: ") {
 		t.Errorf("bad rule: %v", err)
 	}
-	if err := rulesAdd(p, &out, "allow name/https github.com:@https", "", 0, false); err == nil || !strings.Contains(err.Error(), "there already: rule 1") {
+	if err := rulesAdd(p, &out, "allow name/https github.com:@https", "", 0, false); err == nil || !strings.Contains(err.Error(), "github.com:@https is already rule 1") {
 		t.Errorf("twice: %v", err)
 	}
 
@@ -166,7 +166,7 @@ func TestRulesAddRmList(t *testing.T) {
 	if err := rulesAdd(p, &out, "allow ip/udp 8.8.8.8/32:@dns", "", 1, false); err != nil {
 		t.Fatal(err)
 	}
-	if o := out.String(); !strings.Contains(o, "added rule 1: allow ip/udp 8.8.8.8/32:@dns") || !strings.Contains(o, "outside resolver") {
+	if o := out.String(); !strings.Contains(o, "added rule 1: allow ip/udp 8.8.8.8/32:@dns") || !strings.Contains(o, "reach an outside DNS server") {
 		t.Errorf("at 1:\n%s", o)
 	}
 	// Now: 8.8.8.8, github.com, any, ads.example.com.
@@ -181,7 +181,7 @@ func TestRulesAddRmList(t *testing.T) {
 		"  2  allow name/https github.com:@https      HTTPS to github.com (name checked)  # code\n",
 		"  3  allow ip/tcp @internet:@allports        tcp to the internet (@internet) on any port\n",
 		"  4  deny name/https ads.example.com:@https  no HTTPS to ads.example.com (name checked)\n",
-		"  groups used: @internet (vmchamp)\n\nwarning: rule 4 (deny name/https ads.example.com:@https) never matches", "outside resolver",
+		"  groups used: @internet (vmchamp)\n\nwarning: rule 4 (deny name/https ads.example.com:@https) never matches", "reach an outside DNS server",
 	} {
 		if !strings.Contains(o, s) {
 			t.Errorf("list lacks %q:\n%s", s, o)
@@ -202,7 +202,7 @@ func TestRulesAddRmList(t *testing.T) {
 	if err := rulesRm(p, &out, "allow  IP/UDP 8.8.8.8/32:@dns"); err != nil || !strings.Contains(out.String(), "removed rule 1: allow ip/udp 8.8.8.8/32:@dns") {
 		t.Errorf("rm by text: %v\n%s", err, out.String())
 	}
-	if err := rulesRm(p, &out, "3"); err == nil || !strings.Contains(err.Error(), "no rule 3: there are 2") {
+	if err := rulesRm(p, &out, "3"); err == nil || !strings.Contains(err.Error(), "no rule 3, there are 2: vmchamp filter · lists them") {
 		t.Errorf("rm 3: %v", err)
 	}
 	b, _ = os.ReadFile(path)
@@ -221,6 +221,9 @@ func TestRulesListEmptySymlink(t *testing.T) {
 	var out strings.Builder
 	if err := rulesList(context.Background(), p, &out, false); err != nil || !strings.Contains(out.String(), "\n\nhint: no rules yet") {
 		t.Errorf("%v\n%s", err, out.String())
+	}
+	if err := rulesRm(p, &out, "1"); err == nil || err.Error() != "no rule 1: there are no rules" {
+		t.Errorf("rm 1 of none: %v", err)
 	}
 	path, _ := p.RulesFile()
 	real := filepath.Join(t.TempDir(), "real.rules")
@@ -282,8 +285,8 @@ func TestWarnRuleErrorsFix(t *testing.T) {
 		t.Errorf("a group block in the rules file:\n%s", out.String())
 	}
 	for _, want := range []string{
-		"\nwarning: the rules file has errors: no machine runs in filtered: one started now denies everything until it reads (netd keeps no last good version over a restart)\n  vmchamp filter\n",
-		"\nwarning: the global groups file has errors: no machine of this project runs in filtered: one started now counts its groups as broken until it reads (netd keeps no last good version over a restart)\n  vmchamp filter groups\n",
+		"\nwarning: the rules file has errors: no machine runs in filtered: one started now denies everything until the file is fixed (no last good version is kept over a restart)\n  vmchamp filter\n",
+		"\nwarning: the global groups file has errors: no machine of this project runs in filtered: one started now counts its groups as broken until the file is fixed (no last good version is kept over a restart)\n  vmchamp filter groups\n",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("lacks %q:\n%s", want, out.String())

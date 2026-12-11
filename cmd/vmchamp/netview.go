@@ -104,7 +104,7 @@ func netGroups(rs *egress.Rules, lan []netip.Prefix) []guest.NetGroup {
 	for _, n := range names {
 		g, broken, ok := rs.Group(n)
 		if !ok {
-			out = append(out, guest.NetGroup{Name: n, Content: "defined nowhere"})
+			out = append(out, guest.NetGroup{Name: n, Content: "no such group"})
 			continue
 		}
 		if g.Origin == egress.OriginShipped && g.Kind == egress.GroupPort && broken == "" {

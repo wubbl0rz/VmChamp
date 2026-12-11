@@ -337,7 +337,7 @@ func completionFlags() (fl *flag.FlagSet, install, uninstall *bool, path *string
 func completion(ctx context.Context, args []string) error {
 	fl, install, uninstall, path := completionFlags()
 	args = parseInterspersed(fl, args)
-	shells := strings.Join(slices.Sorted(maps.Keys(compShells)), ", ")
+	shells := orList(slices.Sorted(maps.Keys(compShells)))
 	switch {
 	case *install && *uninstall:
 		commandError(fl.Name(), "--install or --uninstall, not both")
@@ -346,7 +346,7 @@ func completion(ctx context.Context, args []string) error {
 	case *path != "" && !filepath.IsAbs(*path):
 		commandError(fl.Name(), "--path %q is not absolute (e.g. /usr/bin/vmchamp)", *path)
 	case len(args) == 0 && !*install && !*uninstall:
-		commandError(fl.Name(), "which shell? One of %s", shells)
+		commandError(fl.Name(), "name a shell: %s", shells)
 	case len(args) > 1:
 		commandError(fl.Name(), "unexpected arguments %q", args[1:])
 	}
@@ -362,7 +362,8 @@ func completion(ctx context.Context, args []string) error {
 	}
 	gen, ok := compShells[shell]
 	if !ok {
-		commandError(fl.Name(), "unknown shell %q, one of %s", shell, shells)
+		commandError(fl.Name(), "unknown shell %q: %s", shell, shells)
+
 	}
 	if *install || *uninstall {
 		home, err := os.UserHomeDir()

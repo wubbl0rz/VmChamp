@@ -72,10 +72,10 @@ func mountsCmd(ctx context.Context, args []string) error {
 		return mountsOpen(ctx, o, pos)
 	case "close":
 		if *o.machine != "" || *o.global || *o.rw || *o.yes {
-			commandError("mounts close", "close takes HOST_DIR alone: the dir names the mount")
+			commandError("mounts close", "close takes only the host dir: it names the mount")
 		}
 		if len(pos) != 1 {
-			commandError("mounts close", "which dir? As in: vmchamp mounts close ~/mnt/src")
+			commandError("mounts close", "which host dir? As in: vmchamp mounts close ~/mnt/src")
 		}
 		return closeSSHFSDir(os.Stdout, pos[0])
 	}
@@ -83,11 +83,11 @@ func mountsCmd(ctx context.Context, args []string) error {
 	case *o.global && *o.machine != "":
 		commandError(fl.Name(), "-m or --global, not both")
 	case sub != "add" && (*o.rw || *o.yes):
-		commandError(fl.Name(), "--rw and --yes are add's")
+		commandError(fl.Name(), "--rw and --yes are only for add")
 	case sub == "" && len(pos) > 0:
 		commandError(fl.Name(), "unexpected arguments %q: vmchamp mounts add DIR adds one", pos)
 	case sub != "" && len(pos) == 0:
-		commandError(fl.Name(), "which directory? As in: vmchamp mounts %s ~/dotfiles", sub)
+		commandError(fl.Name(), "which dir? As in: vmchamp mounts %s ~/dotfiles", sub)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -130,6 +130,10 @@ func mountsCmd(ctx context.Context, args []string) error {
 		listSSHFS(os.Stdout, sshfsOf(p))
 		return nil
 	}
+	if s == nil && sub == "rm" {
+		fmt.Fprintf(os.Stdout, "%s  nothing removed%s\n", ui.Bold(p.Name), ui.Aside("no mounts yet"))
+		return nil
+	}
 	if s == nil {
 		return fmt.Errorf("%s has no settings yet: %s first", p.Name, ui.Cyan(setupCommand(p)))
 	}
@@ -160,10 +164,10 @@ func mountsCmd(ctx context.Context, args []string) error {
 // mountsOpen is mounts open [-m NAME|DIR] MACHINE_PATH HOST_DIR.
 func mountsOpen(ctx context.Context, o mountsOpts, pos []string) error {
 	if *o.global || *o.rw || *o.yes {
-		commandError("mounts open", "open takes -m alone")
+		commandError("mounts open", "open takes only -m")
 	}
 	if len(pos) != 2 {
-		commandError("mounts open", "a machine path and a host dir, as in: vmchamp mounts open ~/src ~/mnt/src")
+		commandError("mounts open", "open needs a machine path and a host dir, as in: vmchamp mounts open ~/src ~/mnt/src")
 	}
 	p, err := target(ctx, *o.machine)
 	if err != nil {
@@ -240,7 +244,7 @@ func mountsApply(m *engine.Machine, backend string) string {
 	if m == nil {
 		return "the first start applies it"
 	}
-	return "the next start replaces the machine for it (its home and /work stay)"
+	return "the next start replaces the machine for it, keeping its home and /work"
 }
 
 // changeMounts adds es to have (add) or removes their paths, reporting
@@ -256,7 +260,7 @@ func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.
 		i := mounts.Index(*have, e.Path)
 		if !add {
 			if i < 0 {
-				fmt.Fprintf(w, "%s has no mount %s\n", name, e.Path)
+				fmt.Fprintf(w, "%s  nothing removed%s\n", ui.Bold(name), ui.Aside("no mount "+e.Path))
 				continue
 			}
 			*have = slices.Delete(*have, i, i+1)
@@ -282,7 +286,7 @@ func changeMounts(ctx context.Context, w io.Writer, name string, have *[]mounts.
 		if _, err := mounts.ResolveAll(mounts.Merge(global, next), env); err != nil {
 			var me *mounts.Error
 			if errors.As(err, &me) && me.Mount.Path != e.Path {
-				return false, fmt.Errorf("%s: %v (beside %s)", e.Path, me.Err, me.Mount.Path)
+				return false, fmt.Errorf("%s: then %s is %v", e.Path, me.Mount.Path, me.Err)
 			}
 			return false, fmt.Errorf("%s: %w", e.Path, errors.Unwrap(err))
 		}
@@ -314,9 +318,9 @@ func rwWord(rw bool) string {
 // rwWarning is what a rw mount of e means, before add asks.
 func rwWarning(e mounts.Entry) string {
 	return fmt.Sprintf("%s rw: the machine may change every file in it, and the host sees it at once.\n"+
-		"  · Files the host runs later may be the machine's then: a .bashrc in dotfiles, a skill or hook\n"+
-		"    an agent on the host follows, a repo's .git/hooks and .git/config (git on the host runs them).\n"+
-		"  · Several machines writing the same directory get in each other's way.", e.Path)
+		"  · files the host runs later may then be the machine's: a .bashrc, an agent's skills and\n"+
+		"    hooks, a repo's .git/hooks and .git/config, which git on the host runs\n"+
+		"  · machines writing the same dir get in each other's way", e.Path)
 }
 
 // sensitiveWarning is what mounting m, a sensitive dir, means.
@@ -336,7 +340,7 @@ func confirmMount(ctx context.Context, w io.Writer, m mounts.Mount, written stri
 		ui.Warn(w, "%s", sensitiveWarning(m))
 	}
 	if written != "" {
-		ui.Warn(w, "%s: %s.\n  That machine can change its files, and point it elsewhere by a symlink (start then refuses it).", m.Path, written)
+		ui.Warn(w, "%s: %s.\n  That machine can change its files, or swap it for a symlink, which start then refuses.", m.Path, written)
 	}
 	if m.RW {
 		ui.Warn(w, "%s", rwWarning(m.Entry))
@@ -344,9 +348,9 @@ func confirmMount(ctx context.Context, w io.Writer, m mounts.Mount, written stri
 	if yes {
 		return true, nil
 	}
-	q := "Mount " + m.Path + " anyway?"
+	q := "mount " + m.Path + " anyway?"
 	if m.RW {
-		q = "Mount " + m.Path + " rw?"
+		q = "mount " + m.Path + " rw?"
 	}
 	if !canAsk() {
 		return false, wouldAsk("mounts add", q, "--yes")
@@ -380,7 +384,7 @@ func changeGlobalMounts(ctx context.Context, w io.Writer, add bool, es []mounts.
 	}
 	nb := config.Set(b, "mounts", mounts.FormatList(have))
 	if _, err := config.Parse(nb); err != nil {
-		return fmt.Errorf("%s: %v. Fix that first: %s", path, err, ui.Cyan("vmchamp self config edit"))
+		return brokenConfig(path, err)
 	}
 	if err := config.WriteFile(path, nb); err != nil {
 		return err
@@ -405,7 +409,11 @@ func listMounts(w io.Writer, p *project.Project, s *settings.Settings) error {
 	}
 	ms := mounts.Merge(globalMounts, own)
 	if len(ms) == 0 {
-		fmt.Fprintf(w, "no mounts %s %s\n", ui.Dim("·"), ui.Cyan("vmchamp mounts add DIR"))
+		opt := " --global"
+		if p != nil {
+			opt = hereOpt(p)
+		}
+		fmt.Fprintf(w, "no mounts %s %s\n", ui.Dim("·"), ui.Cyan("vmchamp mounts add"+opt+" DIR"))
 		return nil
 	}
 	var env mounts.Env
@@ -428,7 +436,7 @@ func listMounts(w io.Writer, p *project.Project, s *settings.Settings) error {
 	for _, m := range ms {
 		where := ""
 		if m.Global {
-			where = ui.Dim(" (every machine)")
+			where = ui.Aside("every machine")
 		}
 		r, err := mounts.Resolve(m.Entry, env)
 		switch {
@@ -438,7 +446,7 @@ func listMounts(w io.Writer, p *project.Project, s *settings.Settings) error {
 			fmt.Fprintf(w, "%-*s  %s%s\n", width, m.Path, ui.Red(err.Error()), where)
 		default:
 			if r.Warning != "" {
-				where += " " + ui.Yellow(r.Warning)
+				where += " " + ui.Dim("·") + " " + ui.Yellow(r.Warning)
 			}
 			fmt.Fprintf(w, "%-*s  → %-*s  %s%s\n", width, m.Path, gwidth, r.Guest, rwWord(m.RW), where)
 		}
@@ -463,9 +471,9 @@ func resolveMounts(p *project.Project, s *settings.Settings) ([]mounts.Mount, er
 				rm = "vmchamp mounts rm --global " + me.Mount.Path
 			}
 			if errors.Is(err, mounts.ErrMissing) {
-				return nil, fmt.Errorf("%v: make it, or %s", err, ui.Cyan(rm))
+				return nil, fmt.Errorf("%v · create it, or take it off: %s", err, ui.Cyan(rm))
 			}
-			return nil, fmt.Errorf("%v · %s", err, ui.Cyan(rm))
+			return nil, fmt.Errorf("%v: %s", err, ui.Cyan(rm))
 		}
 		return nil, err
 	}
@@ -599,7 +607,7 @@ func mountsComplete(ctx context.Context, w io.Writer, words []string) {
 			cs = append(cs, cand{"--global", "every machine's mounts, not the project's"})
 		}
 		if sub == "add" {
-			cs = append(cs, cand{"--rw", "the machine may write in it (asks first)"}, cand{"--yes", "--rw: do not ask"})
+			cs = append(cs, cand{"--rw", "the machine may write in it (asks first)"}, cand{"--yes", "do not ask (--rw, a sensitive dir)"})
 		}
 		if !global && sub != "close" {
 			cs = append(cs, machineOptCand)

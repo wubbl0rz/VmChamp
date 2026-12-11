@@ -204,7 +204,7 @@ func lockText(path string) string {
 	case err != nil:
 		return path + " " + ui.Dim("("+err.Error()+")")
 	case !ok:
-		return pathText(path, "· held by none")
+		return pathText(path, "· not held")
 	}
 	t := "· held by bridge " + h.String()
 	if h.Ready {
@@ -296,7 +296,7 @@ func baseText(m *engine.Machine, s *settings.Settings, ref string, mp engine.Mac
 		if f, has := engine.VMBaseOf(b); ok && has {
 			return dirText(f.Dir)
 		}
-		return ui.Dim("(none yet) · " + ref + " not built")
+		return ref + " " + ui.Dim("(none yet) · not built")
 	}
 	if !ok {
 		return ref + " " + ui.Dim("(none yet) · not built")

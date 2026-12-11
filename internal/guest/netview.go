@@ -102,7 +102,7 @@ type NetBlock struct {
 }
 
 // ErrNoBridge: the host's bridge (started by vmchamp start) is not there.
-var ErrNoBridge = errors.New("no live data: no bridge (vmchamp start on the host)")
+var ErrNoBridge = errors.New("no live data: not connected to the host; run vmchamp start there")
 
 // AskFilter fills in's Filter (network filtered) and, with blocked, its
 // Blocked from the host; FilterError says why not.
@@ -147,18 +147,18 @@ func InfoFilter(w, ew io.Writer, args []string) int {
 			return 0
 		default:
 			if strings.HasPrefix(a, "-") {
-				fmt.Fprintf(ew, "vmchamp-info filter: unknown option %s\n%s\n", a, FilterUsage)
+				fmt.Fprintf(ew, "error: unknown option %s\n  vmchamp-info filter --help\n", a)
 				return 2
 			}
 			pos = append(pos, a)
 		}
 	}
 	fail := func(err error) int {
-		fmt.Fprintf(ew, "vmchamp-info filter: %v\n", err)
+		fmt.Fprintf(ew, "error: %v\n", err)
 		return 2
 	}
 	usage := func(msg string) int {
-		fmt.Fprintf(ew, "vmchamp-info filter: %s\n%s\n", msg, FilterUsage)
+		fmt.Fprintf(ew, "error: %s\n  vmchamp-info filter --help\n", msg)
 		return 2
 	}
 	enc := func(v any) int {
@@ -174,7 +174,7 @@ func InfoFilter(w, ew io.Writer, args []string) int {
 		sub, pos = pos[0], pos[1:]
 	}
 	if udp && sub != "test" {
-		return usage("--udp is an option of filter test")
+		return usage("--udp works only with filter test")
 	}
 	switch sub {
 	case "":
@@ -206,7 +206,7 @@ func InfoFilter(w, ew io.Writer, args []string) int {
 		return 0
 	case "test":
 		if len(pos) != 1 {
-			return usage("test what? As in: vmchamp-info filter test https://pypi.org, github.com:22, 10.0.0.5:5432")
+			return usage("filter test wants one target, as in: vmchamp-info filter test https://pypi.org")
 		}
 		if err := bridge.CheckTarget(pos[0]); err != nil {
 			return fail(fmt.Errorf("%s: %v", pos[0], err))
@@ -234,7 +234,7 @@ func InfoFilter(w, ew io.Writer, args []string) int {
 		}
 		return code
 	}
-	return usage("filter " + sub + ": want test or blocked")
+	return usage(sub + ": unknown view; want test or blocked")
 }
 
 // askNet asks the host's bridge for a net view (bridge.NetRules, ...)
@@ -245,7 +245,7 @@ var askNet = func(what, proto, target string, v any) error {
 		return err
 	}
 	if err := json.Unmarshal([]byte(text), v); err != nil {
-		return fmt.Errorf("the host's answer: %v", err)
+		return fmt.Errorf("cannot read the host's answer: %v", err)
 	}
 	return nil
 }
@@ -261,12 +261,12 @@ host: they change only there (vmchamp filter).
                   a name, name:port, address:port, host:port; --udp),
                   and the rule to ask for when denied; exit 0 allowed,
                   1 denied, 2 not known
-  filter blocked  what netd refused recently, with the rule to ask for`
+  filter blocked  what was refused lately, with the rule to ask for`
 
 // WriteNetRules writes r as vmchamp-info filter shows it.
 func WriteNetRules(w io.Writer, r *NetRules) error {
 	var b strings.Builder
-	fmt.Fprintf(&b, "network rules · %s (change them on the host: vmchamp filter)\n", r.RulesCount())
+	fmt.Fprintf(&b, "network rules · %d · change them on the host: vmchamp filter\n", len(r.Rules))
 	width := 0
 	for _, x := range r.Rules {
 		width = max(width, len(x.Text))
@@ -289,13 +289,8 @@ func WriteNetRules(w io.Writer, r *NetRules) error {
 			fmt.Fprintf(&b, "  %-*s  %s\n", gw, g.Name, strings.Join(nonEmpty(g.Kind, g.Origin, g.Content), " · "))
 		}
 	}
-	for _, s := range r.Warnings {
-		ui.Warn(&b, "%s", s)
-	}
-	if r.Network != "" && r.Network != "filtered" {
-		fmt.Fprintf(&b, "the machine is in network mode %s: the rules count only in filtered\n", r.Network)
-	}
 	b.WriteString("which rule decides: vmchamp-info filter test <target>; refused lately: vmchamp-info filter blocked\n")
+	writeNetWarnings(&b, r.Warnings, r.Network)
 	_, err := io.WriteString(w, b.String())
 	return err
 }
@@ -313,14 +308,20 @@ func WriteNetTest(w io.Writer, t *NetTest) error {
 			writeNetAnswer(&b, a, "      ")
 		}
 	}
-	for _, s := range t.Warnings {
-		ui.Warn(&b, "%s", s)
-	}
-	if t.Network != "" && t.Network != "filtered" {
-		fmt.Fprintf(&b, "the machine is in network mode %s: the rules count only in filtered\n", t.Network)
-	}
+	writeNetWarnings(&b, t.Warnings, t.Network)
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// writeNetWarnings writes a view's warnings, last: the host's, then one
+// if the machine is not in network mode filtered.
+func writeNetWarnings(b *strings.Builder, warnings []string, network string) {
+	for _, s := range warnings {
+		ui.Warn(b, "%s", s)
+	}
+	if network != "" && network != "filtered" {
+		ui.Warn(b, "network mode is %s; these rules apply only in mode filtered", network)
+	}
 }
 
 func writeNetAnswer(b *strings.Builder, a NetAnswer, in string) {
@@ -343,7 +344,7 @@ func writeNetAnswer(b *strings.Builder, a NetAnswer, in string) {
 		fmt.Fprintf(b, "%sby %s\n", in, a.Entry)
 	}
 	if a.NoDNS {
-		fmt.Fprintf(b, "%snetd's DNS does not answer for that name either: no allow rule mentions it\n", in)
+		fmt.Fprintf(b, "%sthe machine's DNS does not resolve that name either: no allow rule mentions it\n", in)
 	}
 	if a.Ask != "" {
 		fmt.Fprintf(b, "%sask for: %s%s\n", in, a.Ask, askNotes(a.Group, a.AskGroup, a.Above))
@@ -366,7 +367,7 @@ func askNotes(group, askGroup string, above int) string {
 // WriteNetBlocked writes bl as vmchamp-info filter blocked shows it.
 func WriteNetBlocked(w io.Writer, bl *NetBlocked, now time.Time) error {
 	var b strings.Builder
-	src := "from the running netd"
+	src := "live"
 	if !bl.Live {
 		src = "from the record saved on the host"
 	}
@@ -388,15 +389,10 @@ func WriteNetBlocked(w io.Writer, bl *NetBlocked, now time.Time) error {
 	if bl.More > 0 {
 		fmt.Fprintf(&b, "  … %d more\n", bl.More)
 	}
-	for _, s := range bl.Warnings {
-		ui.Warn(&b, "%s", s)
-	}
-	if bl.Network != "" && bl.Network != "filtered" {
-		fmt.Fprintf(&b, "the machine is in network mode %s: the rules count only in filtered\n", bl.Network)
-	}
 	if len(bl.Targets) > 0 {
 		b.WriteString("ask for the rule you need (not \"internet\"); it is added on the host: vmchamp filter add\n")
 	}
+	writeNetWarnings(&b, bl.Warnings, bl.Network)
 	_, err := io.WriteString(w, b.String())
 	return err
 }
@@ -404,7 +400,7 @@ func WriteNetBlocked(w io.Writer, bl *NetBlocked, now time.Time) error {
 // blockAsk is the rule to ask for of t, with what to know of it.
 func blockAsk(t NetBlock) string {
 	if t.AllowedBy != nil {
-		return fmt.Sprintf("allowed by now (rule %d: %s)", t.AllowedBy.Num, t.AllowedBy.Text)
+		return fmt.Sprintf("already allowed (rule %d: %s)", t.AllowedBy.Num, t.AllowedBy.Text)
 	}
 	s := t.Ask
 	switch {

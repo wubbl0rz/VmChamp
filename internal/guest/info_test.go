@@ -314,11 +314,11 @@ a vmchamp machine; vmchamp-info --json says all of this for programs
     network     all · host at 10.0.3.254
                 reaches the internet, the LAN and the host's 127.0.0.1 at 10.0.3.254
     gateway     10.0.3.1
-                netd: the default route and DNS
+                vmchamp's network helper: default route and DNS
     mounts      none
                 kept when the machine is replaced; the rest of the disk is not
     sudo        yes
-                sudo without a password (the setting sudo: vmchamp setup sudo=false on the host)
+                sudo without a password; on the host, vmchamp setup sudo=false turns it off
     cpus        2
     memory      212/512 MiB
     features    none
@@ -334,7 +334,7 @@ a vmchamp machine; vmchamp-info --json says all of this for programs
 	}{
 		{"vm", "internet", false, []string{"\n    network     internet only\n    gateway     10.0.3.1\n    mounts      none\n    sudo", "\n    cpus        2\n    memory      212/512 MiB\n"}},
 		{"docker", "filtered", false, []string{"a-rather-long-name  docker container · arch",
-			"\n    network     filtered · rules (change them on the host: vmchamp filter)\n    host        10.0.3.254\n    gateway     10.0.3.1\n",
+			"\n    network     filtered · rules on the host: vmchamp filter\n    host        10.0.3.254\n    gateway     10.0.3.1\n",
 			"\n    cpus        2 (shared)\n    memory      400/512 MiB (shared)\n"}},
 		{"", "closed", true, []string{"a-rather-long-name  container · arch", "\n    network     closed · no network\n                no network card\n    mounts      none\n", "vmchamp-info --json says"}},
 		{"vm", "", false, []string{"\n    network     unknown (run vmchamp start on the host)\n    mounts      none\n"}},

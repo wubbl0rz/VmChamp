@@ -121,14 +121,14 @@ func liveNames(rs *egress.Rules, g egress.Group, as []netd.NameAddr, more int) *
 func writeGroupLive(w io.Writer, p *project.Project, l *groupLive, users []egress.Rule, now time.Time, verbose bool) {
 	switch {
 	case !l.Running:
-		fmt.Fprintf(w, "  %s\n", ui.Dim("no machine of "+p.Name+" runs: no live addresses (netd learns them from the DNS answers it gives in network mode filtered)"))
+		fmt.Fprintf(w, "  %s\n", ui.Dim("no live addresses: "+p.Name+"'s machine is not running"))
 		return
 	case l.Error != "":
 		fmt.Fprintf(w, "  %s\n", ui.Dim("live addresses: the netd of "+p.Name+"'s machine does not tell: "+l.Error))
 		return
 	}
 	hold := durText(time.Duration(l.HoldFor) * time.Second)
-	fmt.Fprintf(w, "  live, from the running netd of %s: the addresses its DNS gave for these names in the last %s (IPv4 only)\n", p.Name, hold)
+	fmt.Fprintf(w, "  live · addresses given out for these names in the last %s (IPv4 only)\n", hold)
 	if len(l.Names) == 0 {
 		fmt.Fprintf(w, "    %s\n", ui.Dim("none: no name of the group was asked for lately"))
 	}

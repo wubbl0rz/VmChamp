@@ -70,19 +70,19 @@ func TestSelfUpgradeSays(t *testing.T) {
 
 	fakeRelease(t, "1.4.2", false)
 	out, err := run()
-	if err != nil || !strings.Contains(out, "vmchamp 1.4.2 is up to date: the newest release") {
+	if err != nil || !strings.Contains(out, "vmchamp 1.4.2 is already the newest release") {
 		t.Errorf("same release: %v\n%s", err, out)
 	}
 
 	fakeRelease(t, "1.5.0", false)
 	_, err = run()
-	if want := "is vmchamp 1.4.2, older than this 1.5.0: no downgrade"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "the newest release, 1.4.2, is older than this vmchamp, 1.5.0: no downgrade"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("older release: %v, want %q", err, want)
 	}
 
 	exe := fakeRelease(t, "1.4.1", false)
 	out, err = run("--check")
-	if err != nil || !strings.Contains(out, "vmchamp 1.4.2 is out, this is 1.4.1") || !strings.Contains(out, "vmchamp self upgrade installs it") {
+	if err != nil || !strings.Contains(out, "vmchamp 1.4.2 is out · this is 1.4.1\nhint: to install it\n  vmchamp self upgrade") {
 		t.Errorf("--check: %v\n%s", err, out)
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "old binary\n" {
@@ -91,14 +91,14 @@ func TestSelfUpgradeSays(t *testing.T) {
 
 	fakeRelease(t, "dev-3516242ab12c", true)
 	out, err = run("--check")
-	if want := "vmchamp 1.4.2 is out, this is a development build (dev-3516242ab12c), not a release"; err != nil || !strings.Contains(out, want) {
+	if want := "vmchamp 1.4.2 is out · this is dev-3516242ab12c, a development build\nhint: to install it\n  vmchamp self upgrade"; err != nil || !strings.Contains(out, want) {
 		t.Errorf("--check of a development build: %v\n%s", err, out)
 	}
 
 	fakeRelease(t, "1.4.1", false)
 	upgradeAsset = func() string { return "vmchamp-plan9-amd64" }
 	_, err = run()
-	if want := "vmchamp 1.4.2 has no vmchamp-plan9-amd64 in its SHA256SUMS: none for " + runtime.GOOS + "/" + runtime.GOARCH; err == nil || err.Error() != want {
+	if want := "vmchamp 1.4.2 has no build for " + runtime.GOOS + "/" + runtime.GOARCH; err == nil || err.Error() != want {
 		t.Errorf("no binary: %v, want %q", err, want)
 	}
 
@@ -109,7 +109,7 @@ func TestSelfUpgradeSays(t *testing.T) {
 	}
 	real, _ := filepath.EvalSymlinks(exe)
 	for _, want := range []string{"upgraded vmchamp 1.4.1 → 1.4.2", real,
-		"machines get the new vmchamp at their next start; a start says if one needs a new machine"} {
+		"machines get it at their next start"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("upgrade: no %q in:\n%s", want, out)
 		}
@@ -150,7 +150,7 @@ func TestSelfUpgradePackaged(t *testing.T) {
 		}
 		fakeRelease(t, "1.4.1", false)
 		out, err := plainOut(t, func() error { return selfUpgrade(ctx, []string{"--check"}) })
-		if err != nil || !strings.Contains(out, "vmchamp 1.4.2 is out, this is 1.4.1") || !strings.Contains(out, "update it with "+o.Update) {
+		if err != nil || !strings.Contains(out, "vmchamp 1.4.2 is out · this is 1.4.1") || !strings.Contains(out, "update it with "+o.Update) {
 			t.Errorf("%s --check: %v\n%s", o.Manager, err, out)
 		}
 	}

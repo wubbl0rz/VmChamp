@@ -171,7 +171,7 @@ func loadConfig() error {
 	}
 	c, err := config.Parse(b)
 	if err != nil {
-		return fmt.Errorf("%s: %w (%s fixes it)", path, err, ui.Cyan("vmchamp self config edit"))
+		return brokenConfig(path, err)
 	}
 	project.UserName = c.User
 	engine.VirtiofsdSandbox = c.VirtiofsdSandbox

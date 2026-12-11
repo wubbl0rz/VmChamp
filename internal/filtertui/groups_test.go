@@ -117,7 +117,7 @@ func TestGroupsPane(t *testing.T) {
 	}
 	// vmchamp's cannot be changed: e shows it, d says c copies it.
 	m, _ = press(m, "d")
-	if m.flash != "vmchamp's: c copies it" || len(m.groups) != 3 {
+	if m.flash != "vmchamp's group: c makes a copy you can change" || len(m.groups) != 3 {
 		t.Errorf("d on vmchamp's: %q", m.flash)
 	}
 }
@@ -259,7 +259,7 @@ func TestGroupsDeleteInUse(t *testing.T) {
 	m := groupsModel(t, env)
 	m = cursorOn(t, m, "global", "@office")
 	m, _ = press(m, "d")
-	if k, h := m.hint(); k != warnHint || !strings.Contains(h, "@office is used by rule 5: without it those rules do not read; d again deletes it") {
+	if k, h := m.hint(); k != warnHint || !strings.Contains(h, "@office is used by rule 5: without it those rules are invalid; d again deletes it") {
 		t.Fatalf("hint %v %q", k, h)
 	}
 	m, _ = press(m, "d")

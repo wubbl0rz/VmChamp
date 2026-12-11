@@ -34,7 +34,7 @@ func Leftovers(e *Env) Section {
 // alone, and Paths, what rm --leftovers deletes for it.
 type Leftover struct {
 	Item
-	Kind  string // "gone project", "ssh config"; with all also "idle project", "scratch"
+	Kind  string // "gone project", "ssh entry"; with all also "idle project", "scratch"
 	Paths []string
 	// Unsure, of a gone project, tells why its directory may only look
 	// gone (a drive not mounted): rm asks before it deletes it.
@@ -44,11 +44,11 @@ type Leftover struct {
 // RepairKinds are the kinds of Leftover that self repair removes: ssh
 // entries of machines that are gone, vmchamp's own. The others (a gone
 // project's home and settings) are the user's: rm --leftovers.
-var RepairKinds = []string{"ssh config"}
+var RepairKinds = []string{"ssh entry"}
 
 // leftoverItems sums up ls in at most two items: "2 gone projects (a, b)"
 // with rm --leftovers (or move --relink when a gone project's settings name
-// its directory), and "1 ssh config" with self repair (RepairKinds).
+// its directory), and "1 ssh entry" with self repair (RepairKinds).
 func leftoverItems(ls []Leftover) []Item {
 	var items []Item
 	for _, repair := range []bool{false, true} {
@@ -82,12 +82,12 @@ func leftoverItems(ls []Leftover) []Item {
 			}
 		}
 		it := Item{Status: status, Label: "leftovers", Detail: strings.Join(parts, ", "),
-			Hint: "vmchamp rm --leftovers · removes them, after asking"}
+			Hint: "vmchamp rm --leftovers · removes them"}
 		if relink {
 			it.Hint = "vmchamp move --relink · takes one over in the current directory; vmchamp rm --leftovers removes them"
 		}
 		if repair {
-			it.Hint = "vmchamp self repair · removes them, after asking"
+			it.Hint = "vmchamp self repair · removes them"
 		}
 		items = append(items, it)
 	}
@@ -248,16 +248,16 @@ func leftovers(ctx context.Context, in leftoverInput) []Leftover {
 			if idx := gone[name]; len(idx) == 1 {
 				// The entry of that gone project: one rm for both.
 				it := &items[idx[0]]
-				it.Detail += ", ssh config"
+				it.Detail += ", ssh entry"
 				it.Hint += " " + hintPath(in.home, c)
 				it.Paths = append(it.Paths, c)
 				continue
 			}
 			items = append(items, Leftover{Item: Item{
-				Status: Info, Label: "ssh config " + name,
-				Detail: "no machine and no project named " + name,
+				Status: Info, Label: "ssh entry " + name,
+				Detail: "no machine or project of that name",
 				Hint:   "rm " + hintPath(in.home, c),
-			}, Kind: "ssh config", Paths: []string{c}})
+			}, Kind: "ssh entry", Paths: []string{c}})
 		}
 	}
 	return items

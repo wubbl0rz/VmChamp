@@ -117,7 +117,7 @@ func TestResolveSensitive(t *testing.T) {
 		"/":                             "root directory",
 		"~":                             "your home",
 		filepath.Dir(env.Home):          "holds ~,",
-		"~/.ssh":                        "is ~/.ssh, ssh's keys",
+		"~/.ssh":                        "ssh's keys",
 		"~/.ssh/x":                      "lies in ~/.ssh",
 		"~/.gnupg":                      "GnuPG",
 		"~/.minisign":                   "minisign",

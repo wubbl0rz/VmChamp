@@ -53,18 +53,18 @@ func Host(e *Env) Section {
 // profiles before the first start), landlock whether the kernel has
 // Landlock. Unless the project is on vm (vm false) it is Info.
 func sandboxItem(mode string, c engine.UsernsCheck, landlock, vm bool) Item {
-	it := Item{Status: OK, Label: "virtiofsd sandbox", Brief: "namespace sandbox"}
+	it := Item{Status: OK, Label: "virtiofsd sandbox", Brief: "namespace"}
 	unset := "vmchamp self config --unset virtiofsd_sandbox"
 	switch {
 	case mode == config.VirtiofsdConfine && !landlock:
 		it = Item{Status: Fail, Label: it.Label, Detail: "virtiofsd_sandbox=confine, but this kernel has no Landlock: vm machines do not start",
 			Hint: unset + " · back to the namespace sandbox"}
 	case mode == config.VirtiofsdConfine:
-		it = Item{Status: Warn, Label: it.Label, Brief: "confine, the weaker one",
-			Detail: "the weaker one, as vmchamp self config's virtiofsd_sandbox=confine says: Landlock and seccomp, no namespaces"}
+		it = Item{Status: Warn, Label: it.Label, Brief: "confine, the weaker sandbox",
+			Detail: "confine, the weaker sandbox · set in vmchamp self config"}
 		switch c.State {
 		case engine.UsernsBlocked, engine.UsernsUnknown:
-			it.Detail += ", as AppArmor refuses virtiofsd a user namespace here"
+			it.Detail += ", as AppArmor blocks the namespace sandbox here"
 			if engine.AppArmorProfileCopied() {
 				it.Hint = "the namespace sandbox with an AppArmor profile (once, with sudo): " + engine.AppArmorInstallLine() + "; then " + unset
 			} else {
@@ -72,14 +72,14 @@ func sandboxItem(mode string, c engine.UsernsCheck, landlock, vm bool) Item {
 				it.Hint = "the namespace sandbox with an AppArmor profile: " + unset + "; then " + engine.AppArmorStartWrites
 			}
 		case engine.UsernsAllowed:
-			it.Detail += "; AppArmor lets virtiofsd make the namespace sandbox here (its profile is installed)"
+			it.Detail += ", though the namespace sandbox works here"
 			it.Hint = unset
 		default:
-			it.Detail += "; this host does not restrict user namespaces"
+			it.Detail += ", though the namespace sandbox works here"
 			it.Hint = unset
 		}
 	case c.State == engine.UsernsAllowed:
-		it.Brief = "namespace sandbox · AppArmor profile"
+		it.Brief = "namespace · AppArmor profile"
 	case c.State == engine.UsernsBlocked:
 		it = Item{Status: Fail, Label: it.Label, Detail: "vm machines cannot start: " + engine.UsernsProblem(c), Hint: engine.UsernsFixLine()}
 	case c.State == engine.UsernsUnknown:
@@ -107,15 +107,14 @@ var runningVMs = func() int {
 // the cache (vmassets), with running vm machines: those run their
 // helpers from it, so self repair only checks it then.
 func toolsErrHint(running int) string {
-	const env = "or set VMCHAMP_QEMU and VMCHAMP_VIRTIOFSD"
 	if running == 0 {
-		return "vmchamp self repair · extracts them anew, " + env
+		return "vmchamp self repair"
 	}
 	verb := " run"
 	if running == 1 {
 		verb = " runs"
 	}
-	return plural(running, "vm machine") + verb + " from them: stop the machines (vmchamp stop), then vmchamp self repair extracts them anew, " + env
+	return "vmchamp stop, then vmchamp self repair · " + plural(running, "vm machine") + verb + " from them"
 }
 
 // vmItems are what the vm backend needs of the host, h: qemu, virtiofsd,
@@ -123,7 +122,7 @@ func toolsErrHint(running int) string {
 // is on vm (vm false) they are Info: only status --verbose shows them.
 func vmItems(h engine.VMHost, vm bool) []Item {
 	const noBundle = "missing: this vmchamp has none built in"
-	const bundleHint = "use a vmchamp release or one from build.sh, which embeds QEMU and virtiofsd"
+	const bundleHint = "install a vmchamp release · it has QEMU and virtiofsd built in"
 	brief := strings.TrimSpace("qemu " + h.QEMUVersion)
 	if h.Source != engine.SourceEmbedded {
 		brief += " (" + h.Source + ")" // a developer's, VMCHAMP_QEMU
@@ -145,7 +144,7 @@ func vmItems(h engine.VMHost, vm bool) []Item {
 	}
 	if !h.Vsock {
 		vsock = Item{Status: Warn, Label: engine.VsockdName, Detail: "missing: network closed needs it (vm backend)",
-			Hint: "use a vmchamp from build.sh, which embeds it (patched: docs/dev/qemu-static.md), or set VMCHAMP_VSOCKD"}
+			Hint: "install a vmchamp release · it has it built in"}
 	}
 	ping := Item{Status: OK, Label: "ping_group_range"}
 	if !h.Ping {
@@ -234,11 +233,8 @@ func kvmItem(st kvmState) (it Item) {
 	it = Item{Status: Warn, Label: "/dev/kvm"}
 	defer func() {
 		if it.Status != OK {
-			sep := "; "
-			if ui.IsCommand(it.Hint) && !strings.Contains(it.Hint, " · ") {
-				sep = " · "
-			}
-			it.Hint = strings.TrimPrefix(it.Hint+sep+"until then machines can only be containers (setup's backend container)", sep)
+			const sep = " · "
+			it.Hint = strings.TrimPrefix(it.Hint+sep+"until then machines can only be containers", sep)
 		}
 	}()
 	group := st.group
@@ -294,7 +290,7 @@ func nestedItem(nested map[string]string) Item {
 			return it
 		}
 		it.Detail = "off (" + mod + ")"
-		it.Hint = "for VMs in machines (setup's nested): options " + mod + " nested=1 in /etc/modprobe.d/kvm.conf, then reload " + mod
+		it.Hint = "echo 'options " + mod + " nested=1' | sudo tee /etc/modprobe.d/kvm.conf · then reload " + mod + ", for VMs in machines"
 		return it
 	}
 	return it
@@ -349,7 +345,7 @@ func kernelItem(r string) Item {
 	} else {
 		it.Detail += "; it is not tested below it"
 	}
-	it.Hint = "update the kernel (" + MinKernel + " or newer)"
+	it.Hint = "update the kernel"
 	return it
 }
 
@@ -372,13 +368,13 @@ func landlockItem(abi int) Item {
 		it.Detail = "no Landlock in this kernel (5.13 or newer, in lsm=): vhost-device-vsock runs without a file limit, virtiofsd_sandbox=confine is refused"
 		return it
 	}
-	it.Brief = "Landlock ABI " + strconv.Itoa(abi)
+	it.Brief = "ABI " + strconv.Itoa(abi)
 	var lacks []string
 	for v := abi + 1; v < len(landlockLacks); v++ {
 		lacks = append(lacks, landlockLacks[v]+" (ABI "+strconv.Itoa(v)+")")
 	}
 	if len(lacks) > 0 {
-		it.Detail = "Landlock ABI " + strconv.Itoa(abi) + ": in confine " + strings.Join(lacks, ", ")
+		it.Detail = "ABI " + strconv.Itoa(abi) + ": in confine " + strings.Join(lacks, ", ")
 	}
 	return it
 }

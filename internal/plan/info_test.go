@@ -115,7 +115,7 @@ func TestInfoScript(t *testing.T) {
 		}
 		return string(out), code
 	}
-	if out, code := run(); code != 1 || !strings.Contains(out, "you are not in a vmchamp machine") {
+	if out, code := run(); code != 1 || out != "error: not in a vmchamp machine (no "+bin+")\n" {
 		t.Errorf("without the guest binary: %d %q", code, out)
 	}
 	if out, code := run("--help"); code != 0 || !strings.HasPrefix(out, "usage: vmchamp-info [-v] [--json]\n") {

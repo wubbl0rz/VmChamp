@@ -77,12 +77,18 @@ maxwait=
 proc=/proc
 # How many seconds vmchamp-notify - reads stdin at most.
 nwait=@NOTIFYSTDINWAIT@
-nobridge='no bridge, run vmchamp start on the host'
+nobridge='not connected to the host; run vmchamp start there'
 # How many seconds send waits for the host's answer.
 aw=@ANSWERWAIT@
 
 die() {
-	printf '%s: %s\n' "$me" "$*" >&2
+	printf 'error: %s\n' "$*" >&2
+	exit 1
+}
+
+# uerr dies of a usage error: what is wrong, then where the help is.
+uerr() {
+	printf 'error: %s\n  %s --help\n' "$*" "$me" >&2
 	exit 1
 }
 
@@ -105,7 +111,7 @@ Examples:
 The editor: VMCHAMP_EDITOR on the host names it (zed, vscode,
 cursor, jetbrains). Else, in a terminal, vmchamp-open asks, with
 those the host has first. Without a terminal it takes the first the
-host has. These open it in their editor, if the host has it:
+host has. These commands pick the editor:
 @EDITORUSAGE@
 Zed, VS Code, Cursor and the JetBrains Toolbox use the system's ssh
 and find the machine. JetBrains Gateway's own ssh client may not.
@@ -124,7 +130,7 @@ usage: vmchamp-forward [hostport:]port...
        vmchamp-forward [--list]
 
 Forwards each port of this machine to the host's 127.0.0.1:hostport.
-hostport defaults to the same port. The order is docker's -p.
+hostport defaults to the same port. Same order as docker -p.
 
 Options:
   --stop      end the forwards of these host ports
@@ -150,13 +156,13 @@ on the host lists them too. In bash, Tab offers the ports the
 machine listens on.
 
 It forwards all or none. If one host port is taken, below @MINHOSTPORT@,
-given twice or kept, none is forwarded, and the error names each.
---stop with a port that is not forwarded stops none. Kept are the
+given twice or reserved, none is forwarded, and the error names each.
+--stop with a port that is not forwarded stops none. Reserved are the
 ports of the host's services: databases, Docker, Kubernetes, Ollama,
-debuggers, proxies, X11, VNC and more. Without this, a service of
-yours that is down would find its port taken by the machine, and
-send it your passwords. Take another host port for them, as
-15432:5432. The kept ports:
+debuggers, proxies, X11, VNC and more. Otherwise, while one of your
+host services is down, the machine could take its port and receive
+what your clients send it, passwords included. Take another host
+port for them, as 15432:5432. The reserved ports:
 
 @KEPTPORTS@
 
@@ -180,15 +186,16 @@ Examples:
 
 Line ends at the end are cut off: echo x | vmchamp-copy copies x.
 So a paste into a terminal never ends in Enter. It refuses control
-characters but tab and line ends (\n, \r\n), and a lone \r. It
+characters except tab and line ends (\n, \r\n), and a lone \r. It
 refuses invisible characters too: bidi controls such as U+202E,
 zero-width spaces, line separators, blank letters such as U+3164 or
 U+2800, and a combining mark at the start of a line.
 
 Copies: @COPYBURST@ at once, then one every @COPYEVERY@ seconds. The
-host shows a notification for each. With the setting clipboard quiet
-it does not; no turns copying off. Both apply at once (on the host:
-vmchamp setup clipboard=quiet).
+host shows a notification for each. An empty stdin copies nothing,
+exit 1. On the host, vmchamp setup clipboard=quiet turns the
+notification off and clipboard=no turns copying off; both apply at
+once.
 
 The host must run the machine with vmchamp start, in a desktop
 session: it needs wl-copy, xclip, xsel or pbcopy.
@@ -204,8 +211,9 @@ usage: vmchamp-notify [--title LABEL] [--popup] [--] TEXT...
 Shows TEXT to the user as a notice: on the host's desktop, else in
 the user's terminal. The words are joined by spaces. - as the only
 word reads the text from stdin: the first @MAXNOTIFYSTDINKIB@ KiB, what comes in @NOTIFYSTDINWAIT@ s;
-line breaks and tabs become spaces; an empty stdin shows nothing, exit
-0. Without -, stdin is not read. The text - itself: -- -.
+line breaks and tabs become spaces; an empty stdin shows nothing,
+exit 0. Without -, stdin is not read. To send the text "-" itself:
+vmchamp-notify -- -
 
 Options:
   --title LABEL
@@ -214,7 +222,7 @@ Options:
               button, on the X display of your ssh login to the host
               used last (ssh -Y: trusted X11 forwarding), else of
               vmchamp start; if that fails, as a notice
-  --test     send a test notice (TEXT or a text of its own) and
+  --test      send a test notice (TEXT or a text of its own) and
               print the way it went; exit 1 if it reached nobody
   --          the next word is TEXT, even if it starts with -
   -h, --help  show this help
@@ -238,10 +246,11 @@ login to this machine. A tmux or herdr on the host does not pass the
 last one on.
 
 It exits 0 once the text is handed over, shown or not, so it is safe
-in hooks of agents; so does - with nothing on stdin. Exit status 1:
-a usage error, or no text. With
-the setting notify no the host shows nothing (on the host: vmchamp
-setup notify=no); it applies at once.
+in hooks of agents; so does - with nothing on stdin. Exit status 1: a
+usage error, or no text.
+
+On the host, vmchamp setup notify=no turns notices off; it applies
+at once.
 
 The host must run the machine with vmchamp start.
 EOF
@@ -378,7 +387,7 @@ waitfifo() {
 	until dirok && [ -p "$fifo" ] && mine "$fifo"; do
 		[ "$i" -lt "$n" ] || return 1
 		[ $((i % 10)) -ne 0 ] || down
-		[ "$i" -ne 10 ] || printf '%s: waiting for the bridge (vmchamp start on the host)\n' "$me" >&2
+		[ "$i" -ne 10 ] || printf '%s\n' 'waiting for the host (vmchamp start)…' >&2
 		sleep 0.1
 		i=$((i + 1))
 	done
@@ -400,7 +409,7 @@ connect() {
 send() {
 	timeout 2 sh -c 'printf "%s\n" "$1" > "$2"' sh "$1" "$fifo"
 	s=$?
-	[ "$s" -eq 124 ] && die "$nobridge (the bridge does not answer)"
+	[ "$s" -eq 124 ] && die "the host does not answer; run vmchamp start there"
 	[ "$s" -eq 0 ] || die "cannot write to $fifo"
 	l=$(timeout "$aw" sh -c 'head -n 1 < "$1"' sh "$r" 2>/dev/null)
 }
@@ -433,7 +442,7 @@ hostport() {
 	if ! isport "$1"; then
 		culprit "$1: not a port (1-65535)"
 	elif [ "$1" -lt @MINHOSTPORT@ ]; then
-		culprit "$1: host port below @MINHOSTPORT@${hint:+ (take hostport:$1)}"
+		culprit "$1: host port below @MINHOSTPORT@${hint:+; give one as HOSTPORT:$1}"
 	else
 		case $seen in
 		*" $1 "*) culprit "$1: host port given twice" ;;
@@ -451,18 +460,12 @@ forward() {
 		exit 0
 		;;
 	--list)
-		[ $# -eq 1 ] || {
-			fusage >&2
-			die "--list takes no arguments"
-		}
+		[ $# -eq 1 ] || uerr "--list takes no arguments"
 		list=1 nowait=1 req=forwards
 		;;
 	--stop)
 		shift
-		[ $# -ge 1 ] || {
-			fusage >&2
-			die "--stop takes host ports"
-		}
+		[ $# -ge 1 ] || uerr "--stop takes host ports"
 		req=unforward hint=
 		for h do
 			hostport "$h"
@@ -470,8 +473,7 @@ forward() {
 		done
 		;;
 	-*)
-		fusage >&2
-		die "unknown option $1"
+		uerr "unknown option $1"
 		;;
 	*)
 		req=forwards
@@ -502,16 +504,16 @@ forward() {
 	esac
 	[ $# -le @MAXFORWARDS@ ] || die "at most @MAXFORWARDS@ ports at once"
 	if [ -n "$bad" ]; then
-		[ $# -le 1 ] || bad="$bad (none of the $# done)"
+		[ $# -le 1 ] || bad="$bad · nothing changed"
 		die "$bad"
 	fi
 	connect
-	send "${prefix}$req $$" || die "the host does not answer (is vmchamp on the host older?)"
+	send "${prefix}$req $$" || die "the host does not answer; update vmchamp on the host"
 	failed "the host refused"
 	case $l in
 	"${prefix}done $$ ok") t= ;;
 	"${prefix}done $$ ok "*) t=$(printf '%s' "${l#"${prefix}done $$ ok "}" | base64 -d) ;;
-	*) die "the host gave no answer of the form" ;;
+	*) die "unexpected answer from the host" ;;
 	esac
 	# forwards: the list; forward: what it asked for; a line
 	# "<hostport> <port> <url>" each.
@@ -530,7 +532,7 @@ forward() {
 		if [ -n "$list" ]; then
 			printf '%s:%s\n' "$h" "$p"
 		else
-			printf '%s -> %s\n' "$u" "$p"
+			printf '%s · port %s\n' "$u" "$p"
 		fi
 	done
 	exit 0
@@ -545,21 +547,17 @@ copy() {
 		exit 0
 		;;
 	esac
-	[ $# -eq 0 ] || {
-		cusage >&2
-		die "takes no arguments, it copies its stdin"
-	}
-	[ ! -t 0 ] || {
-		cusage >&2
-		die "stdin is a terminal: pipe in what to copy"
-	}
+	[ $# -eq 0 ] || uerr "takes no arguments; pipe in what to copy"
+	[ ! -t 0 ] || uerr "nothing piped in; as in: git diff | vmchamp-copy"
 	connect
 	c=$dir/c.$$
 	trap 'rm -f -- "$r" "$c"' EXIT
 	{ rm -f -- "$c" && head -c @MAXCOPY1@ > "$c"; } || die "cannot write $c"
-	[ "$(($(wc -c < "$c")))" -le @MAXCOPY@ ] || die "that is more than @MAXCOPYMIB@ MiB"
+	n=$(($(wc -c < "$c")))
+	[ "$n" -gt 0 ] || die "nothing to copy: stdin is empty"
+	[ "$n" -le @MAXCOPY@ ] || die "too long: at most @MAXCOPYMIB@ MiB"
 	aw=@COPYWAIT@
-	send "${prefix}copy $$" || die "the host does not answer (is vmchamp on the host older?)"
+	send "${prefix}copy $$" || die "the host does not answer; update vmchamp on the host"
 	failed "the host could not copy it"
 	exit 0
 }
@@ -583,10 +581,7 @@ notify() {
 			shift
 			;;
 		--title)
-			[ $# -ge 2 ] || {
-				nusage >&2
-				die "--title takes a label"
-			}
+			[ $# -ge 2 ] || uerr "--title takes a label"
 			label=$2
 			shift 2
 			;;
@@ -601,8 +596,7 @@ notify() {
 			;;
 		-) break ;;
 		-*)
-			nusage >&2
-			die "unknown option $1"
+			uerr "unknown option $1"
 			;;
 		*) break ;;
 		esac
@@ -620,10 +614,9 @@ notify() {
 		text="$*"
 		unset IFS
 	elif [ -n "$test" ]; then
-		text='a test notice of vmchamp-notify'
+		text='test notice from vmchamp-notify'
 	else
-		nusage >&2
-		die "no text: give it as words, or - to read it from stdin"
+		uerr "no text: give it as words, or - to read it from stdin"
 	fi
 	text=$(printf '%s' "$text" | head -c @MAXNOTIFYIN@)
 	case $text in *[![:space:]]*) ;; *) die "the text is empty" ;; esac
@@ -634,20 +627,20 @@ notify() {
 	ans=$(nsend "${prefix}notify $e $lb $$$pop" 2>/dev/null)
 	case $ans in
 	"err "*) die "${ans#err }" ;;
-	"ok popup") shown "popup on the host's X display" ;;
-	"ok dbus") shown "desktop (D-Bus)" ;;
-	"ok pty /dev/pts/"*) shown "host terminal ${ans#ok pty }" ;;
-	"ok dropped") nothing "dropped by the host: more than @NOTIFYBURST@ notices at once, then one every @NOTIFYEVERY@ seconds" ;;
-	"ok off") nothing "notices are off for this machine (setting notify on the host)" ;;
+	"ok popup") shown "shown in a popup on the host" ;;
+	"ok dbus") shown "shown on the host's desktop" ;;
+	"ok pty /dev/pts/"*) shown "shown in the host terminal ${ans#ok pty }" ;;
+	"ok dropped") nothing "too many notices (@NOTIFYBURST@ at once, then one every @NOTIFYEVERY@ s)" ;;
+	"ok off") nothing "notices are off; on the host: vmchamp setup notify=yes" ;;
 	esac
 	# Nobody on the host, or no host: this machine's terminal.
 	t=$(gpty)
 	if [ -n "$t" ] && gwrite "$t"; then
-		shown "machine terminal $t"
+		shown "shown in this machine's terminal $t"
 	fi
 	case $ans in
-	"ok none") nothing "no notification server on the host's desktop, no ssh login terminal on the host or in this machine" ;;
-	*) nothing "no bridge (vmchamp start on the host), no ssh login terminal in this machine" ;;
+	"ok none") nothing "no notification server on the host's desktop, and no ssh login terminal on the host or here" ;;
+	*) nothing "not connected to the host (vmchamp start), and no ssh login terminal here" ;;
 	esac
 }
 
@@ -661,7 +654,7 @@ shown() {
 # an error only for --test.
 nothing() {
 	[ -n "$test" ] || exit 0
-	printf 'nothing: %s\n' "$1"
+	printf 'not shown: %s\n' "$1"
 	exit 1
 }
 
@@ -888,13 +881,11 @@ case ${1-} in
 	shift
 	;;
 -*)
-	usage >&2
-	die "unknown option $1"
+	uerr "unknown option $1"
 	;;
 esac
 [ $# -le 1 ] || {
-	usage >&2
-	die "takes at most one path"
+	uerr "takes at most one path"
 }
 request "${1-.}"
 `
