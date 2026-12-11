@@ -107,7 +107,7 @@ func TestSetupSkillFails(t *testing.T) {
 		if err != nil || !strings.HasSuffix(string(out), "done\n") {
 			t.Errorf("h=%s: %v %s", h, err, out)
 		}
-		if h == home && !strings.Contains(string(out), "vmchamp: cannot link "+home+"/.agents/skills/vmchamp-machine") {
+		if h == home && !strings.Contains(string(out), WarnMarker+"cannot link "+home+"/.agents/skills/vmchamp-machine") {
 			t.Errorf("no warning: %s", out)
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -695,10 +696,32 @@ func setupMachine(ctx context.Context, t *ui.Task, p *project.Project, s *settin
 		// Until the machine stops: its next start has the setting's.
 		mc = withUntilStop(mc, m, now, s.Network)
 	}
-	if err := engine.Sh(ctx, engine.BackendOf(m), t.Log(), m.Name, plan.Setup(mc)); err != nil {
+	stderr := engine.HeadBuffer{Max: 64 << 10}
+	err := engine.BackendOf(m).Exec(ctx, t.Log(), m.Name, engine.ExecOptions{Command: []string{"sh", "-c", plan.Setup(mc)}, Stderr: &stderr})
+	rest := guestWarnings(t, stderr.String())
+	if err != nil {
+		if xe, ok := errors.AsType[*engine.ExecError](err); ok && xe.Output == "" {
+			// Streamed to stderr, so the error has it not yet.
+			xe.Output = rest
+		}
 		return fmt.Errorf("setting up the machine: %w", err)
 	}
 	return nil
+}
+
+// guestWarnings shows the plan.WarnMarker lines of a script's stderr out as
+// warnings that stay (on a terminal and without one) and returns the other
+// lines.
+func guestWarnings(t *ui.Task, out string) (rest string) {
+	var others []string
+	for l := range strings.SplitSeq(out, "\n") {
+		if w, ok := strings.CutPrefix(l, plan.WarnMarker); ok {
+			t.Warn("%s", ui.Clean(w))
+		} else if strings.TrimSpace(l) != "" {
+			others = append(others, l)
+		}
+	}
+	return strings.Join(others, "\n")
 }
 
 // networkNow switches the running machine's network mode live where it can
