@@ -70,21 +70,36 @@ func sshHost(p *project.Project, m *engine.Machine, key string, agent bool) runc
 	return h
 }
 
+// sshSetup is where this setup (its config dir: VMCHAMP_DIR,
+// XDG_CONFIG_HOME) keeps its ssh entries, and their Include line: other
+// setups' are not its own.
+func sshSetup(home string) runcfg.Setup {
+	dir, _ := project.ConfigDir() // an error: the default, as elsewhere then
+	return runcfg.SetupOf(home, dir)
+}
+
+// mkSSHSetup makes this setup's entries dir.
+func mkSSHSetup(home string) error {
+	dir, _ := project.ConfigDir()
+	return runcfg.SetupOf(home, dir).MkDir(dir)
+}
+
 func sshConfigPath(home, name string) string {
-	return filepath.Join(runcfg.SSHDir(home), name+".conf")
+	return filepath.Join(sshSetup(home).Dir, name+".conf")
 }
 
 // knownHostsPath holds the machine's host key, the only one ssh accepts
 // (runcfg.SSHConfig). It sits beside the entry; the Include matches *.conf
 // only.
 func knownHostsPath(home, name string) string {
-	return filepath.Join(runcfg.SSHDir(home), name+".known_hosts")
+	return filepath.Join(sshSetup(home).Dir, name+".known_hosts")
 }
 
-// writeSSHConfig writes ~/.ssh/vmchamp/<name>.conf. Of the user's own
-// ~/.ssh/config, start touches only the Include line (ensureInclude).
+// writeSSHConfig writes this setup's <name>.conf (sshSetup). Of the
+// user's own ~/.ssh/config, start touches only the Include line
+// (ensureInclude).
 func writeSSHConfig(p *project.Project, home string, m *engine.Machine, key string, agent bool) (string, error) {
-	if err := os.MkdirAll(runcfg.SSHDir(home), 0o700); err != nil {
+	if err := mkSSHSetup(home); err != nil {
 		return "", err
 	}
 	h, err := withRootKey(sshHost(p, m, key, agent))
@@ -120,7 +135,7 @@ func writeKnownHosts(home string, m *engine.Machine, h runcfg.SSHHost) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(runcfg.SSHDir(home), 0o700); err != nil {
+	if err := mkSSHSetup(home); err != nil {
 		return err
 	}
 	return writeChanged(h.KnownHostsFile, []byte(line))
@@ -174,7 +189,8 @@ func sshArgs(conf, alias, command, theme string, env []string) ([]string, []stri
 // ensureInclude adds vmchamp's Include to ~/.ssh/config so `ssh
 // <name>.vmchamp` works outside vmchamp; it only speaks up if it cannot.
 func ensureInclude(t *ui.Task, p *project.Project, home string) {
-	if _, err := runcfg.EnsureInclude(home); err != nil {
-		t.Warn("ssh %s works only through vmchamp: ~/.ssh/config has no vmchamp line (%v); add %s as its first line", runcfg.Alias(p.Name), err, ui.Cyan(runcfg.IncludeLine))
+	line := sshSetup(home).Include
+	if _, err := runcfg.EnsureInclude(home, line); err != nil {
+		t.Warn("ssh %s works only through vmchamp: ~/.ssh/config has no vmchamp line (%v); add %s as its first line", runcfg.Alias(p.Name), err, ui.Cyan(line))
 	}
 }

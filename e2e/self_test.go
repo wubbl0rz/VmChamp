@@ -266,8 +266,8 @@ func TestSelfCommands(t *testing.T) {
 		}
 		m.must(t, cmdTimeout, "self", "repair", "--yes")
 		// vmchamp puts a comment above the Include.
-		if b, err := os.ReadFile(filepath.Join(su.home, ".ssh", "config")); err != nil || firstDirective(string(b)) != runcfg.IncludeLine {
-			t.Errorf("after self repair --yes ~/.ssh/config does not start with %q (%v):\n%s", runcfg.IncludeLine, err, b)
+		if b, err := os.ReadFile(filepath.Join(su.home, ".ssh", "config")); err != nil || firstDirective(string(b)) != runcfg.SetupOf(su.home, filepath.Join(su.dir, "config")).Include {
+			t.Errorf("after self repair --yes ~/.ssh/config does not start with %q (%v):\n%s", runcfg.SetupOf(su.home, filepath.Join(su.dir, "config")).Include, err, b)
 		}
 		if left, _ := listLines("docker", "ps", "-aq", "--no-trunc", "--filter", "label="+label); len(left) != 0 {
 			t.Errorf("left: %q", left)

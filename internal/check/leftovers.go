@@ -112,14 +112,17 @@ func FindLeftovers(e *Env, all bool) []Leftover {
 	in.homes, _ = project.HomesDir()
 	in.forks, _ = project.ForkDir()
 	if e.Home != "" {
-		in.ssh = runcfg.SSHDir(e.Home)
+		// This setup's entries only: another setup's (VMCHAMP_DIR,
+		// XDG_CONFIG_HOME) are in a subdir of their own, never leftovers.
+		cfg, _ := project.ConfigDir()
+		in.ssh = runcfg.SetupOf(e.Home, cfg).Dir
 	}
 	return leftovers(ctx, in)
 }
 
 // leftoverInput is what leftovers looks at; the dirs may be "" or missing.
 type leftoverInput struct {
-	cache, settings, homes, ssh string // project.ProjectsCacheDir, SettingsDir, HomesDir, runcfg.SSHDir
+	cache, settings, homes, ssh string // project.ProjectsCacheDir, SettingsDir, HomesDir, runcfg.Setup.Dir
 	forks                       string // project.ForkDir: the journals of fork's receives
 	home                        string // the user's, for ~/ in hints
 	machines                    []engine.Machine

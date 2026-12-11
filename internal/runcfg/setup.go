@@ -1,0 +1,111 @@
+package runcfg
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/wubbl0rz/VmChamp/internal/fsutil"
+)
+
+// A Setup is where one vmchamp setup (its config dir: the default one, or
+// one VMCHAMP_DIR or XDG_CONFIG_HOME moves) keeps its ssh entries, and the
+// Include line of ~/.ssh/config that picks them up. Every setup of a user
+// shares ~/.ssh/vmchamp (and its key); the default setup's entries are at
+// its top, another setup's in a subdir of its own, so no setup takes
+// another's entries for its own (rm, self repair, self uninstall) and
+// none overwrites another's entry of a machine of the same name.
+type Setup struct {
+	Dir     string // the entries: NAME.conf and NAME.known_hosts
+	Include string // the line of ~/.ssh/config for them
+	Own     bool   // Dir is a subdir of SSHDir: not the default setup
+}
+
+// setupPrefix starts the name of another setup's subdir of SSHDir.
+const setupPrefix = "setup-"
+
+// setupMark is the file in such a subdir naming its setup's config dir,
+// for whoever looks.
+const setupMark = "setup"
+
+// SetupOf is the Setup of the config dir configDir (project.ConfigDir)
+// for home. "" is the default one.
+func SetupOf(home, configDir string) Setup {
+	if configDir == "" || filepath.Clean(configDir) == filepath.Join(home, ".config", "vmchamp") {
+		return Setup{Dir: SSHDir(home), Include: IncludeLine}
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(configDir)))
+	sub := setupPrefix + hex.EncodeToString(sum[:6])
+	return Setup{
+		Dir:     filepath.Join(SSHDir(home), sub),
+		Include: "Include ~/.ssh/vmchamp/" + sub + "/*.conf",
+		Own:     true,
+	}
+}
+
+// MkDir makes s.Dir (0700); another setup's subdir gets its mark naming
+// configDir.
+func (s Setup) MkDir(configDir string) error {
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return err
+	}
+	if !s.Own {
+		return nil
+	}
+	mark := filepath.Join(s.Dir, setupMark)
+	if b, err := os.ReadFile(mark); err == nil && strings.TrimSpace(string(b)) == filepath.Clean(configDir) {
+		return nil
+	}
+	return fsutil.WriteFile(mark, []byte(filepath.Clean(configDir)+"\n"), 0o600)
+}
+
+// OtherSetups are the subdirs of home's SSHDir of setups other than s,
+// each named by its mark (the config dir), else by the subdir.
+func OtherSetups(home string, s Setup) []string {
+	ents, err := os.ReadDir(SSHDir(home))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		p := filepath.Join(SSHDir(home), e.Name())
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), setupPrefix) || p == s.Dir {
+			continue
+		}
+		name := p
+		if b, err := os.ReadFile(filepath.Join(p, setupMark)); err == nil && strings.TrimSpace(string(b)) != "" {
+			name = strings.TrimSpace(string(b))
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// KeyOnlyFor tells whether vmchamp's key is all of home's SSHDir that is
+// left once another setup s takes its subdir away: no entries of the
+// default setup, no other setup's subdir, and no default Include in
+// ~/.ssh/config (the default setup adds it at its first start). Then
+// that setup's uninstall takes the key too.
+func KeyOnlyFor(home string, s Setup) bool {
+	if !s.Own {
+		return false
+	}
+	ents, err := os.ReadDir(SSHDir(home))
+	if err != nil {
+		return false
+	}
+	for _, e := range ents {
+		switch e.Name() {
+		case "id_ed25519", "id_ed25519.pub", "key.lock", filepath.Base(s.Dir):
+		default:
+			return false
+		}
+	}
+	state, err := CheckInclude(home, IncludeLine)
+	return err == nil && state == IncludeMissing
+}
+
+// IsSetupMark tells whether name (in a setup's Dir) is its mark.
+func IsSetupMark(name string) bool { return name == setupMark }

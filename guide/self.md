@@ -289,7 +289,9 @@ Remove everything vmchamp keeps on this host: the
 machines, images and feature layers, the builder vm, the cache, the config
 (settings, rules, custom setups, features, groups), the data (homes, the root key),
 `~/.ssh/vmchamp` and its `Include` line. With `VMCHAMP_DIR` set, that
-directory's.
+directory's, its ssh folder `~/.ssh/vmchamp/setup-…` and its `Include` line
+(vmchamp's ssh key too, if nothing else is in `~/.ssh/vmchamp`). Another
+setup's ssh entries always stay.
 
 - It lists everything with sizes, then asks you to type `uninstall`. `--yes`
   skips the question.

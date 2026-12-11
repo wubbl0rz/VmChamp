@@ -31,11 +31,26 @@ func (s IncludeState) String() string {
 	return "at the top"
 }
 
-// vmchampInclude tells whether line is an Include of vmchamp's entries
-// (as HasInclude).
-func vmchampInclude(line string) bool {
-	f := strings.Fields(line)
-	return len(f) >= 2 && strings.EqualFold(f[0], "Include") && strings.Contains(line, "vmchamp/")
+// includeMatch tells which lines of an ssh config are the Include line
+// want (a Setup's). Another setup's names its subdir; the default one's
+// is any Include of ~/.ssh/vmchamp/ but those (the user may have written
+// it in a way of their own).
+func includeMatch(want string) func(line string) bool {
+	sub := ""
+	if i := strings.Index(want, "vmchamp/"+setupPrefix); i >= 0 {
+		sub, _, _ = strings.Cut(want[i+len("vmchamp/"):], "/")
+		sub = "vmchamp/" + sub + "/"
+	}
+	return func(line string) bool {
+		f := strings.Fields(line)
+		if len(f) < 2 || !strings.EqualFold(f[0], "Include") || !strings.Contains(line, "vmchamp/") {
+			return false
+		}
+		if sub != "" {
+			return strings.Contains(line, sub)
+		}
+		return !strings.Contains(line, "vmchamp/"+setupPrefix)
+	}
 }
 
 // blockStart tells whether line starts a Host or Match block.
@@ -44,9 +59,11 @@ func blockStart(line string) bool {
 	return len(f) >= 1 && (strings.EqualFold(f[0], "Host") || strings.EqualFold(f[0], "Match"))
 }
 
-// IncludeOf is where config has vmchamp's Include: one before the first
-// Host or Match line is at the top, whatever else there is.
-func IncludeOf(config string) IncludeState {
+// IncludeOf is where config has the Include line want (a Setup's): one
+// before the first Host or Match line is at the top, whatever else there
+// is.
+func IncludeOf(config, want string) IncludeState {
+	vmchampInclude := includeMatch(want)
 	state := IncludeMissing
 	inBlock := false
 	for line := range strings.Lines(config) {
@@ -63,9 +80,11 @@ func IncludeOf(config string) IncludeState {
 	return state
 }
 
-// withoutInclude is config without vmchamp's Include lines and the
-// comment and blank line EnsureInclude added with them.
-func withoutInclude(config string) string {
+// withoutInclude is config without the Include line want (a Setup's) and
+// the comment and blank line EnsureInclude added with it; other setups'
+// lines stay.
+func withoutInclude(config, want string) string {
+	vmchampInclude := includeMatch(want)
 	lines := strings.SplitAfter(config, "\n")
 	var out []string
 	for i := 0; i < len(lines); i++ {
@@ -88,9 +107,9 @@ func withoutInclude(config string) string {
 // sshConfigPath is home's ~/.ssh/config.
 func sshConfigPath(home string) string { return filepath.Join(home, ".ssh", "config") }
 
-// CheckInclude is where home's ~/.ssh/config has vmchamp's Include
-// (missing without the file).
-func CheckInclude(home string) (IncludeState, error) {
+// CheckInclude is where home's ~/.ssh/config has the Include line want (a
+// Setup's; missing without the file).
+func CheckInclude(home, want string) (IncludeState, error) {
 	b, err := os.ReadFile(sshConfigPath(home))
 	if errors.Is(err, fs.ErrNotExist) {
 		return IncludeMissing, nil
@@ -98,32 +117,32 @@ func CheckInclude(home string) (IncludeState, error) {
 	if err != nil {
 		return IncludeMissing, err
 	}
-	return IncludeOf(string(b)), nil
+	return IncludeOf(string(b), want), nil
 }
 
-// FixInclude puts vmchamp's Include at the top of home's ~/.ssh/config,
-// adding it or moving it above any Host or Match line; it returns the
-// state it found.
-func FixInclude(home string) (IncludeState, error) {
+// FixInclude puts the Include line want (a Setup's) at the top of home's
+// ~/.ssh/config, adding it or moving it above any Host or Match line; it
+// returns the state it found.
+func FixInclude(home, want string) (IncludeState, error) {
 	path := sshConfigPath(home)
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return IncludeMissing, err
 	}
-	state := IncludeOf(string(b))
+	state := IncludeOf(string(b), want)
 	switch state {
 	case IncludeMissing:
-		_, err = EnsureInclude(home)
+		_, err = EnsureInclude(home, want)
 	case IncludeLate:
-		err = writeSSHConfig(path, withInclude(withoutInclude(string(b))))
+		err = writeSSHConfig(path, withInclude(withoutInclude(string(b), want), want))
 	}
 	return state, err
 }
 
-// RemoveInclude takes vmchamp's Include lines out of home's
-// ~/.ssh/config and reports whether there were any. A file left empty is
-// removed, as vmchamp made it.
-func RemoveInclude(home string) (bool, error) {
+// RemoveInclude takes the Include line want (a Setup's) out of home's
+// ~/.ssh/config and reports whether it was there; other setups' lines
+// stay. A file left empty is removed, as vmchamp made it.
+func RemoveInclude(home, want string) (bool, error) {
 	path := sshConfigPath(home)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -132,7 +151,7 @@ func RemoveInclude(home string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	out := withoutInclude(string(b))
+	out := withoutInclude(string(b), want)
 	if out == string(b) {
 		return false, nil
 	}

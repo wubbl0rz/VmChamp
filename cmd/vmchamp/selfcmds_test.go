@@ -266,16 +266,37 @@ func TestPlanSSH(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(settingsDir, "mine-1234abcd.toml"), []byte("backend = \"vm\"\n"), 0o600)
 	os.WriteFile(filepath.Join(settingsDir, "x-89abcdef.toml"), []byte("name = \"scr\"\nbackend = \"vm\"\n"), 0o600)
-	pl := &uninstallPlan{home: home}
+	pl := &uninstallPlan{home: home, ssh: runcfg.SetupOf(home, "")}
 	pl.planSSH(settingsDir)
 	if !pl.sshDir || len(pl.sshFiles) != 3 {
 		t.Errorf("only own: dir %v, files %q", pl.sshDir, pl.sshFiles)
 	}
 	os.WriteFile(filepath.Join(ssh, "other.conf"), nil, 0o600)
-	pl = &uninstallPlan{home: home}
+	pl = &uninstallPlan{home: home, ssh: runcfg.SetupOf(home, "")}
 	pl.planSSH(settingsDir)
 	if pl.sshDir || len(pl.sshFiles) != 3 || !slices.Equal(pl.sshOthers, []string{"other"}) {
 		t.Errorf("another setup's: dir %v, files %q, others %q", pl.sshDir, pl.sshFiles, pl.sshOthers)
+	}
+
+	// Another setup (VMCHAMP_DIR) has its entries in a subdir: its
+	// uninstall takes only that, never the default setup's of the same
+	// name; the default's keeps ~/.ssh/vmchamp while the subdir is there.
+	os.Remove(filepath.Join(ssh, "other.conf"))
+	cfg := filepath.Join(t.TempDir(), "config")
+	own := runcfg.SetupOf(home, cfg)
+	if err := own.MkDir(cfg); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(own.Dir, "mine.conf"), nil, 0o600)
+	pl = &uninstallPlan{home: home, ssh: own}
+	pl.planSSH(settingsDir)
+	if !pl.sshDir || len(pl.sshFiles) != 1 || filepath.Dir(pl.sshFiles[0]) != own.Dir || pl.sshSetup().Dir != own.Dir {
+		t.Errorf("own setup: dir %v, files %q", pl.sshDir, pl.sshFiles)
+	}
+	pl = &uninstallPlan{home: home, ssh: runcfg.SetupOf(home, "")}
+	pl.planSSH(settingsDir)
+	if pl.sshDir || !slices.Equal(pl.sshOthers, []string{cfg}) || slices.ContainsFunc(pl.sshFiles, func(f string) bool { return strings.HasPrefix(f, own.Dir) }) {
+		t.Errorf("default with another setup's subdir: dir %v, files %q, others %q", pl.sshDir, pl.sshFiles, pl.sshOthers)
 	}
 }
 
@@ -348,7 +369,7 @@ func TestRunUninstall(t *testing.T) {
 	os.MkdirAll(filepath.Join(cache, "vm"), 0o755)
 	os.MkdirAll(runcfg.SSHDir(home), 0o700)
 	os.WriteFile(filepath.Join(home, "keep.txt"), []byte("mine"), 0o600)
-	if _, err := runcfg.EnsureInclude(home); err != nil {
+	if _, err := runcfg.EnsureInclude(home, runcfg.IncludeLine); err != nil {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(home, ".ssh", "config")
