@@ -554,7 +554,7 @@ func (m *Model) allow(i int) {
 // allowRule stages rule, to allow block t: above the rule that denied
 // t, else last.
 func (m *Model) allowRule(t blocks.Target, rule string) {
-	if m.has(rule, -1) >= 0 {
+	if m.hasOn(rule) >= 0 {
 		m.say("already there")
 		return
 	}
@@ -569,15 +569,41 @@ func (m *Model) allowRule(t blocks.Target, rule string) {
 			pos = j
 		}
 	}
+	// The rule there but off (a suggestion of the template): on, where
+	// it is if that is above the rule that denied t, else moved there.
+	if j := m.has(r.Text, -1); j >= 0 {
+		it := m.items[j]
+		it.Off = false
+		if j < pos {
+			m.items[j] = it
+		} else {
+			m.items = slices.Insert(slices.Delete(m.items, j, j+1), pos, it)
+		}
+		m.analyze()
+		m.say("on")
+		return
+	}
 	m.items = slices.Insert(m.items, pos, Item{Text: r.Text, orig: -1})
 	m.analyze()
 	m.say("added")
 }
 
-// has is the row of the file (not skip) with the rule text, -1 if none.
+// has is the row of the file (not skip) with the rule text, on or off;
+// -1 if none.
 func (m Model) has(text string, skip int) int {
 	for i, it := range m.items {
 		if i != skip && it.Text == text {
+			return i
+		}
+	}
+	return -1
+}
+
+// hasOn is the row with the rule text that is on (not off), -1 if none:
+// a rule staged or in the file, not a suggestion left off.
+func (m Model) hasOn(text string) int {
+	for i, it := range m.items {
+		if !it.Off && it.Text == text {
 			return i
 		}
 	}
@@ -593,12 +619,13 @@ func (m *Model) clamp() {
 }
 
 // shownBlocks are the blocks to offer: with a rule that would allow
-// them, not allowed by now, not staged already (nor their group's);
-// newest first, those of a group together.
+// them, not allowed by now, not staged already (nor their group's; a
+// rule there but off does not count); newest first, those of a group
+// together.
 func (m Model) shownBlocks() []blocks.Target {
 	var out []blocks.Target
 	for _, t := range m.blks {
-		if t.Allow == "" || t.AllowedNow() || m.has(t.Allow, -1) >= 0 || t.GroupAllow != "" && m.has(t.GroupAllow, -1) >= 0 {
+		if t.Allow == "" || t.AllowedNow() || m.hasOn(t.Allow) >= 0 || t.GroupAllow != "" && m.hasOn(t.GroupAllow) >= 0 {
 			continue
 		}
 		out = append(out, t)

@@ -61,13 +61,15 @@ func (m *Model) answerAsk(allow, untilStop bool) {
 		m.say("denied (Ctrl+S saves)")
 		return
 	}
-	if m.has(a.Rule, -1) < 0 {
+	if m.hasOn(a.Rule) < 0 {
 		r, err := m.rs.ParseLine(a.Rule)
 		if err != nil {
 			m.answer = nil
 			m.errText = err.Error()
 			return
 		}
+		// Also when it is there but off (a suggestion of the template):
+		// the new one carries the ask's note (until stop goes by it).
 		m.items = append(m.items, Item{Text: r.Text, Note: asks.Note(m.cfg.Name, untilStop), orig: -1})
 		m.analyze()
 	}
@@ -82,7 +84,7 @@ func (m *Model) saveAnswer() error {
 	if a == nil {
 		return nil
 	}
-	if a.allow && m.has(a.rule, -1) < 0 {
+	if a.allow && m.hasOn(a.rule) < 0 {
 		return nil
 	}
 	return m.env.DecideAsk(a.rule, a.allow, a.untilStop)

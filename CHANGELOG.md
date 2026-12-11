@@ -419,6 +419,12 @@ section after the version it tags).
 
 ### Fixed
 
+- The filter view's blocked pane no longer hides blocks whose rule (or
+  their group's) is only a suggestion left off, as all of a new rules
+  file's template are: with no rules file it stayed empty while
+  `vmchamp filter blocked` listed them. Allowing such a block turns the
+  suggestion on (above the rule that denied it); an agent's ask for it
+  is added as a rule of its own, with the ask's note.
 - Bash completion for `vmchamp-desktop` (feature desktop) and for `vmchamp-info filter ask` in the machine (MachineRev 26).
 
 - The help banner's name stands beside the cup's lower three lines, flush
