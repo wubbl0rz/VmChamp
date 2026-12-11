@@ -454,6 +454,13 @@ section after the version it tags).
   entries anew in its folder at the next start; its old ones in
   `~/.ssh/vmchamp` are then offered as leftovers by the default setup's
   `vmchamp self repair`.
+- **The same project name in two setups: `ssh NAME.vmchamp` reaches the
+  default setup's.** The default setup's `Include` line in `~/.ssh/config`
+  now always comes first: another setup puts its line below it (it went on
+  top), and `vmchamp self repair` puts the order right. Start in a setup
+  whose `ssh NAME.vmchamp` reaches another setup's machine says so in one
+  warning line and goes on; `vmchamp start` there always reaches its own.
+  All setups still share one ssh key.
 - Bash completion for `vmchamp-desktop` (feature desktop) and for `vmchamp-info filter ask` in the machine (MachineRev 26).
 - The help banner's name stands beside the cup's lower three lines, flush
   with its foot (it was flush with the rim, the foot alone below).

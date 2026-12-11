@@ -74,13 +74,55 @@ func OtherSetups(home string, s Setup) []string {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), setupPrefix) || p == s.Dir {
 			continue
 		}
-		name := p
-		if b, err := os.ReadFile(filepath.Join(p, setupMark)); err == nil && strings.TrimSpace(string(b)) != "" {
-			name = strings.TrimSpace(string(b))
-		}
-		out = append(out, name)
+		out = append(out, setupName(p))
 	}
 	return out
+}
+
+// setupName is another setup's subdir dir named by its mark (the config
+// dir), else by itself.
+func setupName(dir string) string {
+	if b, err := os.ReadFile(filepath.Join(dir, setupMark)); err == nil && strings.TrimSpace(string(b)) != "" {
+		return strings.TrimSpace(string(b))
+	}
+	return dir
+}
+
+// Reached is the setup whose entry `ssh NAME.vmchamp` reaches when that is
+// not s's: ssh takes the first entry of a host, so it is the setup whose
+// Include line comes first in home's ~/.ssh/config among those with an
+// entry NAME. Other is false when it is s's (or none's); else Default
+// tells whether it is the default setup's, ConfigDir names another one.
+type Reached struct {
+	Other     bool
+	Default   bool
+	ConfigDir string
+}
+
+// ReachedBy is the Reached of project name for setup s.
+func ReachedBy(home string, s Setup, name string) Reached {
+	b, err := os.ReadFile(sshConfigPath(home))
+	if err != nil {
+		return Reached{}
+	}
+	for line := range strings.Lines(string(b)) {
+		sub, ok := includeSetup(line)
+		if !ok {
+			continue
+		}
+		dir := filepath.Join(SSHDir(home), sub)
+		if _, err := os.Stat(filepath.Join(dir, name+".conf")); err != nil {
+			continue
+		}
+		if dir == s.Dir {
+			return Reached{}
+		}
+		if sub == "" {
+			return Reached{Other: true, Default: true}
+		}
+		return Reached{Other: true, ConfigDir: setupName(dir)}
+	}
+	return Reached{}
 }
 
 // KeyOnlyFor tells whether vmchamp's key is all of home's SSHDir that is

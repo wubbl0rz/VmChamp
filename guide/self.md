@@ -254,7 +254,8 @@ Examples:
 Set up vmchamp's own parts again.
 
 - At once: re-extracts and checks the built-in vm tools (QEMU, virtiofsd,
-  vhost-device-vsock), and fixes the `Include` line in `~/.ssh/config`.
+  vhost-device-vsock), and fixes the `Include` line in `~/.ssh/config`
+  (at the top; the default setup's before every other setup's).
 - After asking (`--yes` skips the question): removes the builder vm, build
   containers left by killed builds, and ssh entries of removed machines.
   Without a terminal, that question fails unless `--yes`.

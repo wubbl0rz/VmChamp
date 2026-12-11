@@ -150,10 +150,13 @@ the plain NAME.
 
 With `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) set, the entries go to a folder of
 that setup's own in `~/.ssh/vmchamp` (`setup-…`, its file `setup` names the
-config dir), with an `Include` line of its own. Two setups then never touch
-each other's entries. If both have a project of the same name, `ssh
-NAME.vmchamp` reaches the one whose `Include` line comes first; vmchamp itself
-always reaches its own.
+config dir), with an `Include` line of its own, below the default setup's.
+Two setups then never touch each other's entries. If both have a project of
+the same name, `ssh NAME.vmchamp` reaches the default setup's; start in the
+other setup warns once (`ssh NAME.vmchamp reaches the default setup's NAME`)
+and goes on: `vmchamp start` there always reaches its own. Between two
+non-default setups, the one whose `Include` line comes first wins, named in
+the warning. All setups share one ssh key (`~/.ssh/vmchamp/id_ed25519`).
 
 `poweroff` in the machine stops it; `reboot` restarts it.
 
