@@ -235,7 +235,8 @@ phone for adb) that the machine gets as they are: its programs open them
 raw through `/dev/bus/usb` (libusb), as on the host. In the form,
 `devices …` lists what is plugged in, yes or no at the left, then name,
 `vendor:product`, kind and serial (`s/n`); type to search, space picks
-one. Whether a device is yours on the host setup asks when it saves. The setting keeps
+one. If you have no access to a picked device on the host, setup asks
+when it saves. The setting keeps
 `vendor:product:serial` (`vmchamp setup devices=0fcf:1009:A1B2`,
 `devices=none`): a device without a serial is picked only while just one
 of its kind is plugged in.
@@ -243,18 +244,25 @@ of its kind is plugged in.
 - **Live.** While the machine runs, vmchamp plugs a picked device in when
   it appears and out when it goes, also after a replug. `vmchamp status`
   says per device whether the machine has it, or why not ("not plugged
-  in", "not yours"). A picked device that is not plugged in is no error.
+  in", "no access"). A picked device that is not plugged in is no error.
 - **Your access.** The machine gets only devices you may open on the
-  host. Most are root's (`/dev/bus/usb/*` is 0664): setup then asks to
-  give the device to you, and with yes writes a udev rule with sudo
-  (`/etc/udev/rules.d/70-vmchamp-usb.rules`, vmchamp's own file). It
-  stays yours, also after a replug or reboot, and you can use it on the
-  host too while no machine has it. A device without a serial number is
-  given by its model: every device of that model is yours then. Once
-  you unpick it in the form (or `vmchamp rm` its project, which prints
-  the commands) and no other project picks it, setup asks to take it
-  back (root's again once replugged). `setup devices=...` only prints the
-  commands. Serial adapters need group `dialout` instead.
+  host. Most are root's (`/dev/bus/usb/*` is 0664): setup then asks
+  `you have no access to the selected USB device yet: let sudo add a
+  rule and activate it?`, and with yes writes a USB access rule with
+  sudo (`/etc/udev/rules.d/70-vmchamp-usb.rules`, vmchamp's own file)
+  and has udev apply it. Your user keeps access, also after a replug or
+  reboot, and you can use the device on the host too while no machine
+  has it. A device without a serial number gets a rule by its model:
+  every device of that model then. `setup devices=...` asks nothing and
+  prints the commands instead. Serial adapters need group `dialout`
+  instead.
+- **Unused rules.** Setup and `vmchamp rm` never remove a rule. When
+  you unpick a device (or rm its project) and no other project picks
+  it, they say so in one line: `hint: the USB access rule for … is
+  unused now · vmchamp self repair removes it`. `vmchamp self status`
+  counts unused rules (`usb access`), and
+  [`vmchamp self repair`](self.md#vmchamp-self-repair) removes them
+  after asking.
 - **vm:** the machine gets a USB controller (from its next start) and the
   device by an open file vmchamp hands to QEMU; QEMU sees no other
   device. In the machine the device is the user's, also with sudo no.
@@ -262,7 +270,7 @@ of its kind is plugged in.
   nodes in the machine's `/dev/bus/usb`, the user's, live; the machine
   cannot make others.
 - **container on rootless Podman:** not live. The machine gets the
-  devices that are plugged in (and yours) when it is made. One plugged
+  devices that are plugged in (with access) when it is made. One plugged
   in later or replugged (its node has a new number then) comes only with
   a new machine: `vmchamp stop && vmchamp start --recreate`; `vmchamp
   status` says so. Once a device it has is unpicked or gone, start

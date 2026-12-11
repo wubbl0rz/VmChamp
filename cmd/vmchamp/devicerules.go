@@ -39,114 +39,128 @@ func installSystemFile(ctx context.Context, path, content string) error {
 	return runSudoWrite(ctx, path, content)
 }
 
-// giveDevices keeps usb.RuleFile in step with what the user's projects
-// pick, after setup saved s (or rm removed a project: s empty): a rule
-// that gives the user each device s names they may not open; none of
-// the user's for a device no saved project names (another VMCHAMP_DIR's
-// projects are not seen here: the question lets the user keep it); no
-// file once it holds nothing. Only from the form (ask) and after a
-// question; KEY=VALUE and rm only print the commands.
-func giveDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask bool) error {
-	name := s.Name
-	add := settings.DevicesToGive(s, h)
-	named := s.DeviceSpecs()
-	for _, n := range savedNames() {
-		// Peeked: settings that fail to load (a backend not here) still count.
-		if b, err := os.ReadFile(n.path); err == nil {
-			named = append(named, (&settings.Settings{Devices: settings.Peek(b, "devices")}).DeviceSpecs()...)
-		}
+// addDevices adds to usb.RuleFile, after setup saved s, the access rule
+// for each device s picks that the user may not open on the host. Only
+// from the form (ask) and after a question; KEY=VALUE only prints the
+// commands. It never removes a rule: self repair removes those no
+// project uses (unusedRules).
+func addDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask bool) error {
+	add := settings.DevicesWithoutAccess(s, h)
+	if len(add) == 0 {
+		return nil
 	}
-	user := hostUserName()
 	b, err := readSystemFile(usb.RuleFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	out, added, removed, changed := usb.UpdateRules(string(b), user, add, func(sp usb.Spec) bool {
-		return slices.Contains(named, sp)
-	})
+	out, added, _, changed := usb.UpdateRules(string(b), hostUserName(), add, func(usb.Spec) bool { return true })
 	if !changed {
 		return nil
 	}
-	if gs, other := usb.ParseRules(out); len(gs) == 0 && len(other) == 0 {
-		out = "" // nothing left: no file
-	}
+	titles := deviceTitles(added, h.USB)
 	if !ask {
 		// No question: the commands, for the user to run.
-		if len(added) > 0 {
-			ui.Warn(os.Stdout, "%s not yours on this host: vmchamp setup makes %s yours, or run this:", count(len(added), "device"), plural2(len(added), "it", "them"))
-		} else {
-			ui.Hint(os.Stdout, "no project picks %s given to you any more: vmchamp setup takes %s back, or run this:", count(len(removed), "device"), plural2(len(removed), "it", "them"))
-		}
+		ui.Warn(os.Stdout, "your user has no access to %s on this host: vmchamp setup asks to add the USB access rule, or run this:", titles)
 		fmt.Println(ui.Cyan(usb.RuleHelp(out)))
 		return nil
 	}
-	titles := func(sps []usb.Spec) string {
-		var ts []string
-		for _, sp := range sps {
-			t := sp.String()
-			for _, d := range h.USB {
-				if sp.Matches(d) {
-					t = d.Title()
-					break
-				}
-			}
-			ts = append(ts, t)
-		}
-		return strings.Join(ts, " and ")
-	}
-	var qs []string
-	if len(added) > 0 {
-		qs = append(qs, fmt.Sprintf("make %s yours on this host while a project picks it, so %s can use it?", titles(added), cmp.Or(name, "the machine")))
-		var models []string
-		for _, sp := range added {
-			if sp.Serial == "" {
-				models = append(models, fmt.Sprintf("%04x:%04x", sp.Vendor, sp.Product))
-			}
-		}
-		if len(models) > 0 {
-			ui.Warn(os.Stdout, "no serial number: the rule matches every device of model %s", strings.Join(models, ", "))
+	var models []string
+	for _, sp := range added {
+		if sp.Serial == "" {
+			models = append(models, fmt.Sprintf("%04x:%04x", sp.Vendor, sp.Product))
 		}
 	}
-	if len(removed) > 0 {
-		qs = append(qs, fmt.Sprintf("take back %s, which no project picks any more?", titles(removed)))
+	if len(models) > 0 {
+		ui.Warn(os.Stdout, "no serial number: the rule matches every device of model %s", strings.Join(models, ", "))
 	}
-	how := "sudo writes " + usb.RuleFile
-	if out == "" {
-		how = "sudo removes " + usb.RuleFile
-	}
-	q := strings.Join(qs, " ") + ui.Aside(how)
+	who := cmp.Or(s.Name, "the machine")
+	it := plural2(len(added), "it", "them")
+	sel := "the selected " + plural2(len(added), "USB device", "USB devices")
+	q := "you have no access to " + sel + " yet: let sudo add a rule and activate it?"
 	ok, err := ui.Confirm(ctx, stdin, os.Stdout, q, true)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		if len(added) > 0 {
-			fmt.Println("nothing changed" + ui.Aside("the next vmchamp setup asks again"))
-		}
+		fmt.Println("nothing changed" + ui.Aside("the next vmchamp setup asks again"))
 		return nil
 	}
 	if err := writeSystemFile(ctx, usb.RuleFile, out); err != nil {
-		return fmt.Errorf("the udev rule: %w", err)
+		return fmt.Errorf("the USB access rule: %w", err)
 	}
-	if len(added) > 0 {
-		fmt.Println("made " + titles(added) + " yours" + ui.Aside("a running machine gets "+plural2(len(added), "it", "them")+" in a moment"))
-	}
-	if len(removed) > 0 {
-		fmt.Println("took back " + titles(removed))
-	}
+	fmt.Println(who + " can use " + sel + " now" + ui.Aside("a running machine gets "+it+" in a moment"))
 	return nil
 }
 
-// rmDevices is giveDevices after rm removed a project whose settings
-// (old) picked devices: it prints the commands that take back what no
-// saved project picks any more (setup's form asks to as well).
-func rmDevices(ctx context.Context, old *settings.Settings) {
+// unusedHint, after setup or rm changed a project whose settings were
+// old, says which access rules of old's devices no saved project picks
+// any more (devs: the plugged-in devices, for their names). It never
+// asks and never removes: self repair does. A rule another project left
+// unused earlier is not this command's business.
+func unusedHint(old *settings.Settings, devs func() []usb.Device) {
 	if old == nil || old.Devices == "" {
 		return
 	}
-	if err := giveDevices(ctx, &settings.Settings{}, settings.Host{}, false); err != nil {
-		ui.Warn(os.Stdout, "the udev rule: %v", err)
+	b, err := readSystemFile(usb.RuleFile)
+	if err != nil {
+		return
 	}
+	picked := old.DeviceSpecs()
+	un := slices.DeleteFunc(usb.UnusedRules(string(b), hostUserName(), settings.SavedDeviceSpecs()), func(sp usb.Spec) bool {
+		return !slices.Contains(picked, sp)
+	})
+	if len(un) == 0 {
+		return
+	}
+	n := len(un)
+	ui.Hint(os.Stdout, "the USB access %s for %s %s unused now · vmchamp self repair removes %s",
+		plural2(n, "rule", "rules"), deviceTitles(un, devs()), plural2(n, "is", "are"), plural2(n, "it", "them"))
+}
+
+// unusedRules are the user's entries in usb.RuleFile no saved project
+// picks, and the file's content without them ("": no file is left).
+func unusedRules() (un []usb.Spec, out string, err error) {
+	b, err := readSystemFile(usb.RuleFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	user := hostUserName()
+	un = usb.UnusedRules(string(b), user, settings.SavedDeviceSpecs())
+	if len(un) == 0 {
+		return nil, "", nil
+	}
+	out, _, _, _ = usb.UpdateRules(string(b), user, nil, func(sp usb.Spec) bool { return !slices.Contains(un, sp) })
+	if usb.NoRules(out) {
+		out = ""
+	}
+	return un, out, nil
+}
+
+// deviceTitles names sps: a plugged-in device by its title, else the
+// entry ("0fcf:1009:A1"), joined by "and".
+func deviceTitles(sps []usb.Spec, devs []usb.Device) string {
+	var ts []string
+	for _, sp := range sps {
+		t := sp.String()
+		for _, d := range devs {
+			if sp.Matches(d) {
+				t = d.Title()
+				break
+			}
+		}
+		ts = append(ts, t)
+	}
+	return strings.Join(ts, " and ")
+}
+
+// pluggedUSB are the host's plugged-in USB devices, none if it cannot
+// tell.
+func pluggedUSB() []usb.Device {
+	ds, _ := usb.Scan(usb.SysRoot)
+	return ds
 }
 
 // hostUserName is the user's name on the host, as udev's OWNER takes it.

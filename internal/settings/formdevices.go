@@ -2,11 +2,14 @@ package settings
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
@@ -22,7 +25,7 @@ func RootlessDevices(s *Settings, h Host) bool {
 // host's USB devices to search (ui.Row.Find), each yes or no at the left
 // (ui.Row.Lead), and below them those the settings name that are not
 // plugged in. A device this user may not open shows as any other: setup
-// asks on saving whether to give it (DevicesToGive).
+// asks on saving whether to add its access rule (DevicesWithoutAccess).
 func devicesRow(s *Settings, h Host) ui.Row {
 	cw := 0 // the class column: the details line up
 	for _, d := range h.USB {
@@ -124,9 +127,9 @@ func specRow(s *Settings, sp usb.Spec) ui.Row {
 	}
 }
 
-// DevicesToGive are the entries of s whose plugged-in device the user
+// DevicesWithoutAccess are the entries of s whose plugged-in device the user
 // may not open on h: setup offers a udev rule (usb.SpecRule) for each.
-func DevicesToGive(s *Settings, h Host) []usb.Spec {
+func DevicesWithoutAccess(s *Settings, h Host) []usb.Spec {
 	var sp []usb.Spec
 	for _, m := range usb.Pick(s.DeviceSpecs(), h.USB) {
 		if m.Device != nil && !h.USBUsable[m.Device.Port] {
@@ -143,4 +146,22 @@ func (h *Host) detectUSB() {
 	for _, d := range h.USB {
 		h.USBUsable[d.Port] = usb.Usable(d)
 	}
+}
+
+// SavedDeviceSpecs are the devices the saved settings of all projects
+// pick, peeked: settings that fail to load (a backend not here) still
+// count. Another VMCHAMP_DIR's projects are not seen.
+func SavedDeviceSpecs() []usb.Spec {
+	dir, err := project.SettingsDir()
+	if err != nil {
+		return nil
+	}
+	confs, _ := filepath.Glob(filepath.Join(dir, "*"+project.SettingsExt))
+	var named []usb.Spec
+	for _, c := range confs {
+		if b, err := os.ReadFile(c); err == nil {
+			named = append(named, (&Settings{Devices: Peek(b, "devices")}).DeviceSpecs()...)
+		}
+	}
+	return named
 }

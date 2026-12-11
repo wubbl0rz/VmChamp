@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// A Given is an entry of RuleFile: the udev rule that gives a device
-// (Spec) to a host user. In the file each is a comment line
+// A Given is an entry of RuleFile: the udev rule that lets a host user
+// use a device (Spec). In the file each is a comment line
 // "# vmchamp USER SPEC" and the rule below it.
 type Given struct {
 	User string
@@ -16,9 +16,9 @@ type Given struct {
 
 const (
 	givenMark  = "# vmchamp "
-	rulesTitle = "# vmchamp: USB devices given to their users (vmchamp setup, setting devices).\n" +
-		"# vmchamp writes this file after asking; it takes an entry back once no\n" +
-		"# project of that user picks the device.\n"
+	rulesTitle = "# vmchamp: USB access rules, one per device a project picks (vmchamp setup).\n" +
+		"# vmchamp writes this file after asking; vmchamp self repair removes the\n" +
+		"# rules no project uses any more.\n"
 )
 
 // ParseRules reads RuleFile's content: its entries, and the lines that
@@ -57,7 +57,7 @@ func FormatRules(gs []Given, other []string) string {
 	return b.String()
 }
 
-// SpecRule is the udev rule that gives the devices sp names to user
+// SpecRule is the udev rule that lets user use the devices sp names
 // (UdevRule).
 func SpecRule(sp Spec, user string) string {
 	return UdevRule(Device{Vendor: sp.Vendor, Product: sp.Product, Serial: sp.Serial}, user)
@@ -89,4 +89,24 @@ func UpdateRules(content, user string, add []Spec, keep func(Spec) bool) (out st
 		return content, nil, nil, false
 	}
 	return FormatRules(gs, other), added, removed, true
+}
+
+// UnusedRules are user's entries of content whose device is not in
+// named (no saved project picks it), each once.
+func UnusedRules(content, user string, named []Spec) []Spec {
+	gs, _ := ParseRules(content)
+	var un []Spec
+	for _, g := range gs {
+		if g.User == user && !slices.Contains(named, g.Spec) && !slices.Contains(un, g.Spec) {
+			un = append(un, g.Spec)
+		}
+	}
+	return un
+}
+
+// NoRules tells whether content holds nothing but RuleFile's title:
+// then the file goes.
+func NoRules(content string) bool {
+	gs, other := ParseRules(content)
+	return len(gs) == 0 && len(other) == 0
 }

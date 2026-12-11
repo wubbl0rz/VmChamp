@@ -62,12 +62,12 @@ func TestDevicesRow(t *testing.T) {
 	}
 }
 
-func TestDevicesToGive(t *testing.T) {
+func TestDevicesWithoutAccess(t *testing.T) {
 	ant := usb.Device{Bus: 1, Addr: 5, Port: "1-2", Vendor: 0x0fcf, Product: 0x1009, Serial: "A1"}
 	key := usb.Device{Bus: 1, Addr: 6, Port: "1-3", Vendor: 0x1050, Product: 0x0407}
 	h := Host{USB: []usb.Device{ant, key}, USBUsable: map[string]bool{"1-2": true}}
 	s := &Settings{Devices: "0fcf:1009,1050:0407"}
-	sp := DevicesToGive(s, h)
+	sp := DevicesWithoutAccess(s, h)
 	if len(sp) != 1 || sp[0].String() != "1050:0407" {
 		t.Errorf("%v: only the key, the stick is the user's already", sp)
 	}

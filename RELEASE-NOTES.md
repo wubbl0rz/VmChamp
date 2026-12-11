@@ -32,8 +32,9 @@ vmchamp setup devices=0fcf:1009:A1B2           # without the form (vendor:produc
 ```
 
 Unplug and plug it in again: the machine gets it back (VM, container on
-Docker). A device owned by root: setup asks to give it to you (a udev
-rule with sudo, in a vmchamp file only; taken back when unused).
+Docker). A device owned by root: setup asks to add a USB access rule
+for it (with sudo, in a vmchamp file only); `vmchamp self repair`
+removes the rules no project uses any more.
 
 ### 🎛️ Setup
 

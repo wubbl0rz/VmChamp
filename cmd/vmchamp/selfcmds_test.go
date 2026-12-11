@@ -17,6 +17,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
+	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
 // rebuildTargets: one base per backend, engine and ref; named distros
@@ -124,7 +125,10 @@ func (f *fakeRepair) env() repairEnv {
 		leftover: func(context.Context) []check.Leftover {
 			return []check.Leftover{{Item: check.Item{Label: "ssh entry gone", Detail: "no machine or project of that name"}, Kind: "ssh entry", Paths: []string{"/x/gone.conf"}}}
 		},
-		remove: func(_ context.Context, p string) error { f.removed = append(f.removed, p); return nil },
+		remove:     func(_ context.Context, p string) error { f.removed = append(f.removed, p); return nil },
+		usbRules:   func() ([]usb.Spec, string, error) { return nil, "", nil },
+		writeRules: func(context.Context, string) error { f.removed = append(f.removed, "usb rules"); return nil },
+		usbDevices: func() []usb.Device { return nil },
 	}
 }
 

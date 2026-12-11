@@ -13,7 +13,7 @@ import (
 // foreground (it asks for the password itself, once).
 func sudoWrite(ctx context.Context, path, content string) error {
 	run := func(in io.Reader, args ...string) error {
-		c := exec.CommandContext(ctx, "sudo", append([]string{"-p", "[sudo] password for %u (vmchamp: " + path + "): ", "--"}, args...)...)
+		c := exec.CommandContext(ctx, "sudo", append([]string{"-p", "[sudo] password for %u (vmchamp): ", "--"}, args...)...)
 		c.Stdin, c.Stdout, c.Stderr = in, io.Discard, os.Stderr
 		return c.Run()
 	}
