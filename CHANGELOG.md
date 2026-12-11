@@ -491,6 +491,15 @@ section after the version it tags).
   10.123–10.127, which its Docker and Podman pools must avoid. That step
   now gives up after 2 minutes and keeps at most 16 KiB of what the
   machine says.
+- `vmchamp setup`, after adding a USB access rule, no longer says a
+  running machine gets the device "in a moment" when it runs without a
+  USB controller yet: it says the device comes with its next start.
+- A feature that does not fit a Linux says so once, in one sentence:
+  `feature desktop does not go on alma10: AlmaLinux 10 has no X server …`
+  (was "does not fit a container with alma10: not on a container with
+  alma10: …", for a vm too).
+- The filter view's key line lists Esc beside q for quitting (`q/Esc
+  quit`); both lines still fit 80 columns.
 
 - Feature nix: the shell runs devbox's global init hooks (`devbox global shellenv --init-hook`), not only its PATH.
 
@@ -711,6 +720,11 @@ section after the version it tags).
   packs; it is left out like the other fifos.
 
 ### Internal
+
+- internal/netd TestForward and TestForwardRemoveOpen no longer fail
+  under `go test ./...` load: they check the removed forward's listener
+  is closed instead of dialing its TCP port, which another test may
+  take as soon as it is free.
 
 - **A built-in VNC viewer** for the coming `start --desktop`: TigerVNC
   1.16.2's `vncviewer`, fully static (musl, FLTK 1.3, X11 + Xft; no
