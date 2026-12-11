@@ -99,7 +99,7 @@ func checkProjectReal(p *project.Project, m *engine.Machine) error {
 		return fmt.Errorf("the project directory %s: %w", p.Dir, err)
 	}
 	if real != rec {
-		return fmt.Errorf("the project directory %s now leads to %s, not %s as its machine was made for: a symlink on the way changed; put it back, or if you moved the project yourself: %s", p.Dir, real, rec, "vmchamp rm -m "+p.Name+" && vmchamp start")
+		return fmt.Errorf("%s now leads to %s, but its machine uses %s (a symlink in the path changed): change the link back, or make a new machine: %s", tildePath(p.Dir), tildePath(real), tildePath(rec), "vmchamp rm -m "+p.Name+" && vmchamp start")
 	}
 	return nil
 }

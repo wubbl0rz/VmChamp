@@ -73,8 +73,9 @@ func Error(w io.Writer, err error) {
 }
 
 // SplitFix splits a one-line message "what: vmchamp cmd …" (or "what;
-// run vmchamp …") into what and the command that fixes it; fix is "" if
-// the message does not end in one.
+// run vmchamp …", or any command IsCommand knows: "what: sudo …") into
+// what and the command that fixes it, a " · aside" after it; fix is ""
+// if the message does not end in one.
 func SplitFix(msg string) (what, fix string) {
 	msg = escape.ReplaceAllString(msg, "") // a command in colour (ui.Cyan) all the same
 	msg = strings.Map(func(r rune) rune {  // C1 controls too (U+009B is a CSI)
@@ -94,7 +95,10 @@ func SplitFix(msg string) (what, fix string) {
 		}
 		rest := strings.TrimPrefix(msg[i+len(sep):], "run ")
 		rest = strings.TrimSuffix(rest, " first")
-		if strings.HasPrefix(rest, "vmchamp ") && !strings.ContainsAny(rest, ":;") {
+		// The command (up to " · ", what follows is FixText's aside)
+		// holds no ":" or ";": else it is prose about one.
+		cmd, _, _ := strings.Cut(rest, " · ")
+		if IsCommand(rest) && !strings.ContainsAny(cmd, ":;") {
 			best, what, fix = i, msg[:i], rest
 		}
 	}

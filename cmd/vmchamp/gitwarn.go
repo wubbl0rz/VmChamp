@@ -58,6 +58,24 @@ func gitCheck(ctx context.Context, w io.Writer, p *project.Project, could bool) 
 	}
 }
 
+// startGitCould is gitCheck's could at start: whether a machine could have
+// written p's .git. One made by this start (made) wrote nothing yet: with
+// no record, the first check only records what is there (the repo's own
+// hooks, husky's say), so a new project starts without a warning.
+func startGitCould(p *project.Project, m *engine.Machine, made bool) bool {
+	return gitMounts(p, m) && !(made && !gitRecorded(p))
+}
+
+// gitRecorded tells whether p's .git was checked before (GitSeenFile).
+func gitRecorded(p *project.Project) bool {
+	path, err := p.GitSeenFile()
+	if err != nil {
+		return false
+	}
+	_, had := hostgit.LoadSeen(path)
+	return had
+}
+
 // gitShown is the most entries gitWarning lists.
 const gitShown = 20
 
@@ -100,9 +118,9 @@ func gitWarning(w io.Writer, name string, ch []hostgit.Change, first bool) {
 		fmt.Fprintf(w, "  … and %d more\n", more)
 	}
 	if first {
-		fmt.Fprintln(w, "check them: a program in the machine may have written them; vmchamp warns again only when they change")
+		ui.Hint(w, "check them: a program in the machine may have written them; vmchamp warns again only when they change")
 	} else {
-		fmt.Fprintln(w, "check them: a program in the machine may have written them")
+		ui.Hint(w, "check them: a program in the machine may have written them")
 	}
 }
 

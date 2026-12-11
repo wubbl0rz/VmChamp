@@ -138,9 +138,9 @@ func TestRelinkRefusals(t *testing.T) {
 	_, cwd := relinkSetup(t)
 	src := filepath.Dir(cwd)
 	_, err := relinkChoose(&bytes.Buffer{}, false, nil, cwd, "")
-	if err == nil || ui.Plain(err.Error()) != "move --relink would ask: 2 projects lost their directory: which one to take over in "+tildePath(cwd)+
-		"? · no terminal to answer: pass -m NAME, one of app (was at ~/src/old/app), other (was at ~/src/gone/other)" {
-		t.Errorf("no terminal: %v", err)
+	if err == nil || err.Error() != "no terminal to answer: 2 projects lost their directory: which one to take over in "+tildePath(cwd)+
+		"?\n  pass -m NAME, one of app (was at ~/src/old/app), other (was at ~/src/gone/other)" {
+		t.Errorf("no terminal: %q", err)
 	}
 	there := filepath.Join(src, "there")
 	os.MkdirAll(there, 0o755)

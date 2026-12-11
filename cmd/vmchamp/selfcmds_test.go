@@ -166,7 +166,7 @@ func TestRunRepair(t *testing.T) {
 	f = &fakeRepair{}
 	var o strings.Builder
 	err := runRepair(ctx, f.env(), "/home/u", false, false, bufio.NewReader(strings.NewReader("")), &o)
-	if err == nil || !strings.Contains(err.Error(), "self repair would ask: remove 1 build container, ssh config gone?") || !strings.Contains(err.Error(), "pass --yes") {
+	if err == nil || !strings.Contains(err.Error(), "no terminal to answer: remove 1 build container, ssh config gone?") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %v", err)
 	}
 	if out = ui.Plain(o.String()); len(f.removed) != 0 || !strings.Contains(out, "none · the next vm build sets it up") {

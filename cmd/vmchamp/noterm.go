@@ -1,11 +1,21 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
 
-// wouldAsk is the error when cmd would ask q without a terminal: behaviour
-// never depends on a terminal, so it names the flags that answer instead.
-func wouldAsk(cmd, q, flags string) error {
-	return fmt.Errorf("%s would ask: %s · no terminal to answer: pass %s", cmd, q, flags)
+	"github.com/wubbl0rz/VmChamp/internal/ui"
+)
+
+// wouldAsk is the error when a command would ask q without a terminal:
+// behaviour never depends on a terminal, so it names the flags that
+// answer instead, on a line of their own.
+func wouldAsk(q, flags string) error {
+	parts := strings.Split(flags, " or ")
+	for i, f := range parts {
+		parts[i] = ui.Cyan(f)
+	}
+	return fmt.Errorf("no terminal to answer: %s\n  pass %s", q, strings.Join(parts, " or "))
 }
 
 // answer is how start or scratch answers its questions: ask in a terminal

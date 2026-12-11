@@ -70,7 +70,7 @@ func relinkChoose(out io.Writer, interactive bool, ask func(q string) (string, e
 	}
 	q := fmt.Sprintf("%s: which one to take over in %s?", lostTheirDir(len(orphans)), tildePath(cwd))
 	if !interactive {
-		return nil, wouldAsk("move --relink", q, "-m NAME, one of "+orphanNames(orphans))
+		return nil, wouldAsk(q, "-m NAME, one of "+orphanNames(orphans))
 	}
 	fmt.Fprintln(out, lostTheirDir(len(orphans))+":")
 	writeOrphans(out, orphans, time.Now())

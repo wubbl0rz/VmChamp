@@ -473,7 +473,7 @@ func notInTheWay(before map[string]prefixBranch, stale, branches []string, prefi
 		}
 		for _, b := range branches {
 			if n := prefix + "/" + b; strings.HasPrefix(n, name+"/") || strings.HasPrefix(name, n+"/") {
-				return fmt.Errorf("%s, kept from before, is in the way of the machine's branch %s: git branch -D (or -m) it first, nothing pulled", name, b)
+				return fmt.Errorf("%s, kept from before, is in the way of the machine's branch %s, nothing pulled: git branch -D %s · or -m to keep it", name, b, name)
 			}
 		}
 	}

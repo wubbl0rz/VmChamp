@@ -55,7 +55,7 @@ func TestConfirmReplace(t *testing.T) {
 	os.Stdin = null // no terminal, whatever go test runs with
 
 	ok, err := confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, answerAsk)
-	if ok || err == nil || !strings.Contains(err.Error(), "start would ask: app has updates (cpus 2 → 4). Rebuild it?") || !strings.Contains(err.Error(), "pass --yes") {
+	if ok || err == nil || !strings.Contains(err.Error(), "no terminal to answer: app has updates (cpus 2 → 4). Rebuild it?") || !strings.Contains(err.Error(), "pass --yes") {
 		t.Errorf("no terminal: %v %v", ok, err)
 	}
 	if ok, err = confirmReplace(context.Background(), ui.NewLineTask("app", time.Now(), io.Discard, io.Discard), p, m, why, answerYes); !ok || err != nil {

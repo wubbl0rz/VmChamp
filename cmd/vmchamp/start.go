@@ -230,7 +230,9 @@ type starter struct {
 	// booted: this start booted or made the machine, so a running bridge
 	// serves one that is gone (startBridge).
 	booted bool
-	m      *engine.Machine // p's machine, nil while there is none
+	// made: this start made the machine (create).
+	made bool
+	m    *engine.Machine // p's machine, nil while there is none
 }
 
 // startSettings runs before the progress line starts, so its questions are
@@ -505,7 +507,7 @@ func (st *starter) create() error {
 		}
 	}
 	task.Phase("creating the machine")
-	st.booted = true
+	st.booted, st.made = true, true
 	o, err := st.upOptions()
 	if err != nil {
 		return err
@@ -657,7 +659,7 @@ func (st *starter) connect() error {
 	// before the bridge starts its watch, whose first scan would record it
 	// as told; said after the progress line, before the session.
 	var gitNews bytes.Buffer
-	gitCheck(ctx, &gitNews, p, gitMounts(p, m))
+	gitCheck(ctx, &gitNews, p, startGitCould(p, m, st.made))
 	// Before the clone: it may want the network.
 	if err := startNetwork(ctx, task, p, m, engine.BackendOf(m), func() { ensureBridge(task, p, st.booted) }); err != nil {
 		return err
@@ -665,7 +667,7 @@ func (st *starter) connect() error {
 	if p.Dir != "" && m.Labels[engine.SettingLabel("clone")] == "true" {
 		// As the machine was made, not as the settings say now.
 		if err := cloneRepo(ctx, task, p, conf); err != nil {
-			return fmt.Errorf("setting up the cloned /work: %w", err)
+			return fmt.Errorf("could not push the project into the machine's /work: %w", err)
 		}
 	}
 	// With the network and /work: as the user would have them.

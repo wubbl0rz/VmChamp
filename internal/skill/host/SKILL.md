@@ -36,8 +36,8 @@ sudo or as root: it refuses.
   starts the machine (building it if needed), prints the ready line and
   returns. What vmchamp does never depends on a terminal: where a
   command would ask and there is none, it fails with an error that
-  names the flag that answers it (`… no terminal to answer: pass
-  --yes`). Plain `start` without a terminal needs `--detach`.
+  names the flag that answers it (`no terminal to answer: …`, then
+  `pass --yes`). Plain `start` without a terminal needs `--detach`.
 - Without saved settings start fails (`setup needs a terminal, or
   settings: vmchamp setup KEY=VALUE…`): the settings are the user's.
 - `--yes` (`-y`) answers every question with yes. On start that means

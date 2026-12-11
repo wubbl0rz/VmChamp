@@ -349,7 +349,7 @@ func confirmMount(ctx context.Context, w io.Writer, m mounts.Mount, written stri
 		q = "Mount " + m.Path + " rw?"
 	}
 	if !canAsk() {
-		return false, wouldAsk("mounts add", q, "--yes")
+		return false, wouldAsk(q, "--yes")
 	}
 	return ui.Confirm(ctx, stdin, w, q, false)
 }

@@ -38,7 +38,7 @@ func confirmRm(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 	}
 	q := rmQuestion(p, m, home != "", otherProject(p) != "")
 	if !canAsk() {
-		return false, "", wouldAsk("rm", q, "--yes")
+		return false, "", wouldAsk(q, "--yes")
 	}
 	defer t.Ask()()
 	ok, err := ui.Confirm(ctx, stdin, os.Stdout, q, false)
@@ -187,7 +187,7 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 		for _, l := range ask {
 			what = append(what, ui.Clean(l.Label)+" ("+ui.Clean(l.Unsure)+")")
 		}
-		return wouldAsk("rm --leftovers", "Remove "+strings.Join(what, ", ")+" (not found, but maybe not gone; homes too)?", "--yes")
+		return wouldAsk("Remove "+strings.Join(what, ", ")+" (not found, but maybe not gone; homes too)?", "--yes")
 	}
 	for _, l := range sure {
 		fmt.Fprintf(out, "    %s: %s\n", ui.Bold(ui.Clean(l.Label)), ui.Clean(l.Detail))
@@ -460,7 +460,7 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 			for _, l := range ask {
 				what = append(what, ui.Clean(l.Label))
 			}
-			return wouldAsk("rm --all", "Remove "+strings.Join(what, ", ")+" (homes too)?", "--yes")
+			return wouldAsk("Remove "+strings.Join(what, ", ")+" (homes too)?", "--yes")
 		}
 		resume := task.Ask()
 		fmt.Println("rm --all removes:")
@@ -632,7 +632,7 @@ func removeHome(ctx context.Context, dir string) error {
 		return err
 	}
 	if eerr := emptyDir(ctx, dir); eerr != nil {
-		return fmt.Errorf("%w; it holds files of other users, made in a container machine, which the engine could not remove either (%v): %s removes them",
+		return fmt.Errorf("%w; it holds files of other users, made in a container machine, which the engine could not remove either (%v): %s",
 			err, eerr, ui.Cyan("sudo rm -rf "+shq.Quote(dir)))
 	}
 	return removeTree(dir)

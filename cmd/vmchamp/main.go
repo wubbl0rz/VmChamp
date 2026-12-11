@@ -246,7 +246,7 @@ func findTarget(ctx context.Context, arg string) (*project.Project, error) {
 			return sp, nil
 		}
 	}
-	return nil, fmt.Errorf("no machine or directory %s: vmchamp ls lists the machines, %s makes a scratch one", arg, ui.Cyan("vmchamp scratch"+machineOpt(arg)))
+	return nil, fmt.Errorf("no machine or directory %s: %s", arg, ui.Cyan("vmchamp scratch"+machineOpt(arg))+" · makes a scratch one, vmchamp ls lists the machines")
 }
 
 // findProject is project.Find with the machine name from setup. An
@@ -634,7 +634,7 @@ type takenError struct {
 }
 
 func (e *takenError) Error() string {
-	fix := ui.Cyan("vmchamp setup"+machineOpt(e.p.Dir)) + " gives this project another name"
+	fix := ui.Cyan("vmchamp setup"+machineOpt(e.p.Dir)) + " · gives this project another name"
 	if e.p.Dir == "" {
 		fix = "pick another name"
 	}
