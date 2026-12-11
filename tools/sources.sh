@@ -4,19 +4,21 @@
 # (GPLv2, SeaBIOS and ROMs included) with our patches and build scripts,
 # virtiofsd with its crates and the statically linked LGPL libraries
 # (glib, libintl, libseccomp, libcap-ng; LGPL-2.1 section 6: enough to
-# relink). Permissive parts and GCC's runtime (exception) are left out;
+# relink), and the viewer bundle's TigerVNC (GPLv2) and FLTK (LGPL with
+# FLTK's exceptions) with the build. Permissive parts and GCC's runtime
+# (exception) are left out;
 # the README in the tarball says why. A release builds it in the stage
 # "sources" of tools/release/Dockerfile.
 #
-#   tools/sources.sh [--bundle FILE] [--no-licence-check] <version> [outdir]
+#   tools/sources.sh [--bundle FILE] [--viewer-bundle FILE] [--no-licence-check] <version> [outdir]
 #                                 (default outdir: build/release/v<version>)
 #   tools/sources.sh --check [--no-licence-check] <version>
 #                                 only the checks before a release: THIRD-PARTY.md
 #                                 names the record's versions, THIRD-PARTY-GO.txt
 #                                 is current (go run ./tools/licences -check)
 #
-# Contents follow the embedded bundle's VERSIONS: those in --bundle (it
-# must have the recorded sha256), else the record. Every download is
+# Contents follow the embedded bundles' VERSIONS: those in --bundle and
+# --viewer-bundle (each must have the recorded sha256), else the record. Every download is
 # checked against a pin (sha256, git commit, APKBUILD sha512sums). The
 # tarball is reproducible: the same VERSIONS give the same bytes.
 # --no-licence-check: the caller checks THIRD-PARTY-GO.txt (the release
@@ -37,10 +39,11 @@ die() {
 	exit 1
 }
 
-usage="usage: tools/sources.sh [--bundle FILE] [--no-licence-check] <version> [outdir]
+usage="usage: tools/sources.sh [--bundle FILE] [--viewer-bundle FILE] [--no-licence-check] <version> [outdir]
        tools/sources.sh --check [--no-licence-check] <version>"
 check=
 bundle_arg=
+viewer_arg=
 licence_check=1
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -49,6 +52,11 @@ while [ $# -gt 0 ]; do
 	--bundle)
 		[ $# -ge 2 ] || die "--bundle needs a file"
 		bundle_arg=$2
+		shift
+		;;
+	--viewer-bundle)
+		[ $# -ge 2 ] || die "--viewer-bundle needs a file"
+		viewer_arg=$2
 		shift
 		;;
 	-*) die "unknown option $1
@@ -71,6 +79,7 @@ version=$1
 out=${2:-build/release/v$version}
 arch=amd64
 qs=tools/qemu-static
+vs=tools/viewer-static
 work=${VMCHAMP_SOURCES_WORK:-build/sources}
 case $work in /*) ;; *) work=$root/$work ;; esac
 case $out in /*) ;; *) out=$root/$out ;; esac
@@ -111,8 +120,8 @@ if [ -z "$check" ] && [ -f "$bundle" ] && [ "$(sha256sum "$bundle" | cut -d' ' -
 	versions=$work/VERSIONS
 fi
 [ -f "$versions" ] || die "no $versions"
-field() { # field <first word> <n>: the n-th word of that VERSIONS line
-	awk -v k="$1" -v n="$2" '$1 == k { print $n; exit }' "$versions"
+field() { # field <first word> <n> [file]: the n-th word of that VERSIONS line
+	awk -v k="$1" -v n="$2" '$1 == k { print $n; exit }' "${3:-$versions}"
 }
 qemu_version=$(field qemu 2)
 qemu_sha256=$(field qemu 3 | sed 's/^sha256://')
@@ -122,6 +131,29 @@ vsock_commit=$(field vhost-device-vsock 3 | sed 's/^commit://')
 rust_image=$(awk '$1 == "image" && $2 ~ /^rust:/ { print $2; exit }' "$versions")
 for v in qemu_version qemu_sha256 virtiofsd_tag virtiofsd_commit vsock_commit rust_image; do
 	eval "[ -n \"\$$v\" ]" || die "VERSIONS has no $v"
+done
+
+# The viewer bundle's VERSIONS, chosen the same way.
+vversions=$vs/viewer-$arch.versions
+vwant=$(cut -d' ' -f1 "$vs/viewer-$arch.sha256")
+vbundle=${viewer_arg:-internal/engine/viewer/viewer-$arch.tar.xz}
+if [ -n "$viewer_arg" ]; then
+	[ -f "$vbundle" ] || die "no $vbundle"
+	[ "$(sha256sum "$vbundle" | cut -d' ' -f1)" = "$vwant" ] ||
+		die "$vbundle is not the bundle $vs/viewer-$arch.sha256 records"
+fi
+if [ -z "$check" ] && [ -f "$vbundle" ] && [ "$(sha256sum "$vbundle" | cut -d' ' -f1)" = "$vwant" ]; then
+	mkdir -p "$work"
+	tar -xOJf "$vbundle" VERSIONS >"$work/VERSIONS.viewer"
+	vversions=$work/VERSIONS.viewer
+fi
+[ -f "$vversions" ] || die "no $vversions"
+tigervnc_version=$(field tigervnc 2 "$vversions")
+tigervnc_sha256=$(field tigervnc 3 "$vversions" | sed 's/^sha256://')
+fltk_version=$(field fltk 2 "$vversions")
+fltk_sha256=$(field fltk 3 "$vversions" | sed 's/^sha256://')
+for v in tigervnc_version tigervnc_sha256 fltk_version fltk_sha256; do
+	eval "[ -n \"\$$v\" ]" || die "the viewer's VERSIONS has no $v"
 done
 
 # The statically linked LGPL libraries, shipped as aport (at the commit
@@ -134,8 +166,17 @@ libseccomp:libseccomp-static:apk libusb:libusb-dev:apk
 libseccomp:libseccomp-static:virtiofsd libcap-ng:libcap-ng-static:virtiofsd"
 alpine_named="musl:musl-dev:apk pcre2:pcre2-static:apk zlib:zlib-static:apk
 pixman:pixman-static:apk gcc:libgcc-static:apk"
-section() { # section <stage>: the lines of that VERSIONS section
-	awk -v s="$1" '/^# / { w = $2; sub(/,$/, "", w); on = (w == s) } on && !/^#/' "$versions"
+# viewer_named: the viewer's Alpine libraries (all permissive), checked
+# against THIRD-PARTY.md in the viewer's VERSIONS (its section apk).
+viewer_named="libx11:libx11-static:apk libxcb:libxcb-static:apk
+libxext:libxext-static:apk libxi:libxi-static:apk
+fontconfig:fontconfig-static:apk expat:expat-static:apk
+freetype:freetype-static:apk libpng:libpng-static:apk
+zlib:zlib-static:apk bzip2:bzip2-static:apk brotli:brotli-static:apk
+libjpeg-turbo:libjpeg-turbo-static:apk pixman:pixman-static:apk
+musl:musl-dev:apk gcc:libstdc++-dev:apk"
+section() { # section <stage>: the lines of that VERSIONS section (of $secfile)
+	awk -v s="$1" '/^# / { w = $2; sub(/,$/, "", w); on = (w == s) } on && !/^#/' "${secfile:-$versions}"
 }
 # pkg_version <spec>: sets origin, pkg, pv (<ver>-rN) and rel (3.25) of
 # a spec; notes it in $stale if THIRD-PARTY.md does not name it.
@@ -153,13 +194,19 @@ pkg_version() {
 # THIRD-PARTY.md names the versions embedded: checked first, before
 # anything is downloaded.
 stale=
-for v in "$qemu_version" "$virtiofsd_tag" "$vsock_commit" "Rust $(awk '$1 == "rustc" { print $2; exit }' "$versions")"; do
+for v in "$qemu_version" "$virtiofsd_tag" "$vsock_commit" "Rust $(awk '$1 == "rustc" { print $2; exit }' "$versions")" \
+	"TigerVNC $tigervnc_version" "FLTK $fltk_version"; do
 	grep -qF "$v" THIRD-PARTY.md 2>/dev/null || stale="$stale $v"
 done
 for spec in $alpine_named $alpine_pkgs; do
 	pkg_version "$spec"
 done
-[ -z "$stale" ] || problem "THIRD-PARTY.md does not name:$stale" "update THIRD-PARTY.md to $versions"
+secfile=$vversions
+for spec in $viewer_named; do
+	pkg_version "$spec"
+done
+secfile=
+[ -z "$stale" ] || problem "THIRD-PARTY.md does not name:$stale" "update THIRD-PARTY.md to $versions and $vversions"
 # THIRD-PARTY-GO.txt and THIRD-PARTY.md's Go modules are those linked.
 if [ -n "$licence_check" ] && ! lic=$(go run ./tools/licences -check 2>&1); then
 	problem "$(printf '%s\n' "$lic" | sed '/^run: /d; /^exit status /d; s/^licences: //' | awk '{ printf "%s%s", (NR > 1 ? "; " : ""), $0 }')" \
@@ -171,7 +218,7 @@ if [ -n "$check" ]; then
 		printf '%s' "$errs"
 		exit 1
 	fi
-	echo "qemu $qemu_version, virtiofsd $virtiofsd_tag: THIRD-PARTY.md names them"
+	echo "qemu $qemu_version, virtiofsd $virtiofsd_tag, TigerVNC $tigervnc_version: THIRD-PARTY.md names them"
 	exit 0
 fi
 
@@ -227,9 +274,10 @@ mkdir -p "$stage/tools"
 # .git) all of them but dl/ and out/.
 build_files() {
 	if git rev-parse --git-dir >/dev/null 2>&1; then
-		git ls-files -co --exclude-standard "$qs" tools/release/Dockerfile
+		git ls-files -co --exclude-standard "$qs" "$vs" tools/release/Dockerfile
 	else
-		find "$qs" tools/release/Dockerfile -type f ! -path "$qs/dl/*" ! -path "$qs/out/*" | sort
+		find "$qs" "$vs" tools/release/Dockerfile -type f ! -path "$qs/dl/*" ! -path "$qs/out/*" \
+			! -path "$vs/dl/*" ! -path "$vs/out/*" | sort
 	fi
 }
 build_files | while read -r f; do
@@ -240,6 +288,27 @@ done
 awk '$1 == "patch" { print $3 "  " $2 }' "$versions" | sed 's/^sha256://' |
 	(cd "$qs/patches" && sha256sum -c --quiet) || die "$qs/patches differ from the patches in VERSIONS"
 cp "$versions" "$stage/VERSIONS"
+cp "$vversions" "$stage/VERSIONS.viewer"
+
+# 1b. The viewer: TigerVNC (GPLv2) and FLTK (LGPL with FLTK's
+# exceptions), the tarballs the Dockerfile builds from (its stage
+# viewer-src puts them in $vs/dl, else downloaded and checked here). Its
+# build is tools/viewer-static and the Dockerfile, copied above.
+echo "sources.sh: tigervnc $tigervnc_version, fltk $fltk_version"
+mkdir -p "$stage/viewer"
+# viewer_tarball <file> <sha256> <url>
+viewer_tarball() {
+	if echo "$2  $vs/dl/$1" | sha256sum -c --status 2>/dev/null; then
+		cp "$vs/dl/$1" "$stage/viewer/"
+	else
+		fetch "$3" "$1" sha256 "$2" || die "no $1"
+		cp "$dl/$1" "$stage/viewer/"
+	fi
+}
+viewer_tarball "tigervnc-$tigervnc_version.tar.gz" "$tigervnc_sha256" \
+	"https://github.com/TigerVNC/tigervnc/archive/refs/tags/v$tigervnc_version.tar.gz"
+viewer_tarball "fltk-$fltk_version-source.tar.gz" "$fltk_sha256" \
+	"https://github.com/fltk/fltk/releases/download/release-$fltk_version/fltk-$fltk_version-source.tar.gz"
 
 # cargo_vendor <dir>: cargo vendor (Cargo.lock as is) into <dir>/vendor,
 # in the image the bundle's Rust programs were built in (at most 15 min;
@@ -356,7 +425,8 @@ cp LICENSE THIRD-PARTY.md THIRD-PARTY-GO.txt "$stage/"
 cat >"$stage/README" <<EOF
 vmchamp $version: the source that the licenses of the programs embedded
 in vmchamp's binary ask to come with it (the vm assets:
-qemu-system-x86_64 with its firmware, virtiofsd, vhost-device-vsock).
+qemu-system-x86_64 with its firmware, virtiofsd, vhost-device-vsock;
+the viewer bundle: TigerVNC's vncviewer).
 THIRD-PARTY.md lists every program and library in them and its license;
 LICENSE is vmchamp's own (GPLv3); THIRD-PARTY-GO.txt has the license
 texts and NOTICE files of the Go modules linked into vmchamp. vmchamp's own source is the git tag
@@ -365,6 +435,7 @@ v$version of https://github.com/wubbl0rz/VmChamp.
 In here:
 
 VERSIONS              the bundle's record: pins, patches, every package
+VERSIONS.viewer       the viewer bundle's record, the same
 qemu/                 the QEMU release tarball and its signature: QEMU is
                       GPLv2, which asks for its complete source. It holds
                       roms/seabios (LGPL-3.0) and pc-bios/optionrom, the
@@ -373,7 +444,12 @@ tools/qemu-static/    the build (GPLv2 section 3: the scripts to build):
                       build.sh, device lists, patches/ (ours, to QEMU and
                       vhost-device-vsock), QEMU's release key
 tools/release/        Dockerfile: the build's stages and pins (qemu,
-                      virtiofsd, vsock, pack)
+                      virtiofsd, vsock, pack; viewer, viewer-pack)
+viewer/               TigerVNC's source (GPLv2: the tag's archive, of
+                      which only vncviewer is built) and FLTK's (LGPL-2.0
+                      with FLTK's exceptions, which allow static linking),
+                      linked statically into vncviewer
+tools/viewer-static/  the viewer's build.sh and its record
 virtiofsd/            virtiofsd at $virtiofsd_tag, vendor/ = its crates:
                       virtiofsd itself is Apache-2.0 AND BSD-3-Clause, but
                       it links libseccomp and libcap-ng (LGPL) statically,
@@ -403,9 +479,15 @@ public, at the version in VERSIONS and THIRD-PARTY.md):
   and linked with these under the program's own terms.
 - libffi and util-linux: the build installs them, but QEMU links neither
   (no gobject, no gio).
+- The viewer's other libraries (libX11, libxcb, libXext, libXi, libXau,
+  libXdmcp, libXrender, libXfixes, libXft, libXcursor, libXinerama,
+  libXrandr, libXdamage, fontconfig, expat, freetype (FTL), libpng, zlib,
+  bzip2, brotli, libjpeg-turbo, pixman, musl, libstdc++): MIT, BSD-like,
+  FTL, IJG, or GCC's runtime exception; credited in THIRD-PARTY.md.
 
 Building: tools/qemu-static/build.sh $arch (needs docker with buildx;
-it builds the target qemu-static of tools/release/Dockerfile). The
+it builds the target qemu-static of tools/release/Dockerfile), and
+tools/viewer-static/build.sh $arch (the target viewer-static). The
 Dockerfile downloads qemu-$qemu_version.tar.xz by its sha256 (the file
 in qemu/ here) and fetches virtiofsd and vhost-device itself; to build
 virtiofsd offline from here instead: cargo build --offline --config

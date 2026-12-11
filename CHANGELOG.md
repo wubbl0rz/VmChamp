@@ -23,8 +23,8 @@ section after the version it tags).
   viewer opens that. In the machine `vmchamp-desktop start|stop|status`
   runs it (`DISPLAY=:20` for programs on it); for programs on the host
   `vmchamp unattended desktop` starts it, holds the forward and prints
-  the socket as JSON. The viewer: `VMCHAMP_VNCVIEWER`, else the host's
-  `vncviewer`. Both skills know the desktop. The proof of concept
+  the socket as JSON. The viewer: `VMCHAMP_VNCVIEWER`, else vmchamp's own
+  (built in), else the host's `vncviewer`. Both skills know the desktop. The proof of concept
   `vmchamp internal desktop` (TCP on the host's localhost, `--wallpaper`)
   is gone.
 - The login greeting shows the week under its logo: a dot per day, the
@@ -568,6 +568,21 @@ section after the version it tags).
 
 ### Internal
 
+- **A built-in VNC viewer** for the coming `start --desktop`: TigerVNC
+  1.16.2's `vncviewer`, fully static (musl, FLTK 1.3, X11 + Xft; no
+  TLS, RSA-AES, H.264 or translations, as it only talks to the user's
+  own Unix socket), built in the release Dockerfile's stages `viewer`
+  (all tarballs pinned by sha256, reproducible) and shipped as its own
+  bundle `viewer-amd64.tar.xz` (a release asset, ~1.9 MB, recorded in
+  `tools/viewer-static/`). vmchamp embeds it (build tag `viewer`) and
+  extracts it once to the cache, checked and locked as the vm tools;
+  `engine.ViewerTool()` takes `VMCHAMP_VNCVIEWER`, else the built-in
+  one, else the host's `vncviewer`. `build.sh` builds without it when
+  it cannot get the bundle. `vmchamp self status --verbose` shows the
+  viewer; the sources tarball has TigerVNC's and FLTK's source;
+  THIRD-PARTY.md credits the viewer's libraries; `tools/upkeep.sh
+  --only viewer` watches TigerVNC, FLTK 1.3, x.org's libraries and the
+  stage's Alpine packages.
 - Compatibility with state from before v0.1.0-beta.1 is gone: base
   records keyed by an engine's socket path, a machine's missing `clone`
   label read as false, the kvm udev rule looked for in

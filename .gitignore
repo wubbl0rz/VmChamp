@@ -4,6 +4,9 @@ build/
 /internal/engine/vmassets/*.tar.xz
 /tools/qemu-static/dl/
 /tools/qemu-static/out/
+/internal/engine/viewer/*.tar.xz
+/tools/viewer-static/dl/
+/tools/viewer-static/out/
 /cmd/vmchamp/vmchamp
 # The maintainer's own, not part of the repository
 /docs/

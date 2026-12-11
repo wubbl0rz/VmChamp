@@ -335,3 +335,18 @@ func TestLandlockItem(t *testing.T) {
 		t.Errorf("none: %+v", it)
 	}
 }
+
+// viewerItem: always Info; says where the viewer is from, the path when
+// it is not the embedded one, and the error with the install hint.
+func TestViewerItem(t *testing.T) {
+	if it := viewerItem("/c/viewer/ab/vncviewer", engine.SourceEmbedded, "1.16.2", nil); it.Status != Info || it.Brief != "vncviewer 1.16.2 (embedded)" || it.Detail != "" {
+		t.Errorf("embedded: %+v", it)
+	}
+	if it := viewerItem("/usr/bin/vncviewer", engine.SourceHost, "", nil); it.Brief != "vncviewer (host)" || it.Detail != "vncviewer (host): /usr/bin/vncviewer" {
+		t.Errorf("host: %+v", it)
+	}
+	it := viewerItem("", "", "", errors.New("no VNC viewer: … apt install tigervnc-viewer"))
+	if it.Status != Info || it.Brief != "no vnc viewer" || !strings.Contains(it.Detail, "tigervnc-viewer") {
+		t.Errorf("none: %+v", it)
+	}
+}

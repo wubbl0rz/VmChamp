@@ -13,6 +13,11 @@ vmchamp is mere aggregation (GPLv2 section 2, GPLv3 section 5). Their
 exact versions, patches and every package of the build are in the
 bundle's `VERSIONS` (`tools/qemu-static/vmassets-amd64.versions`).
 
+A second bundle, `viewer-amd64.tar.xz`, carries TigerVNC's `vncviewer`
+(static) for `start --desktop`, the same way: unpacked to disk and run
+as its own process with command-line arguments, not linked with
+vmchamp. Its record is `tools/viewer-static/viewer-amd64.versions`.
+
 ## Where the source is
 
 Each release on https://github.com/wubbl0rz/VmChamp/releases has, next to
@@ -35,6 +40,13 @@ built. The bundle itself is a release asset too,
 binary, and checks it against the recorded
 `tools/qemu-static/vmassets-amd64.sha256`, or builds it with
 `VMASSETS_BUILD=1 ./build.sh`.
+
+For the viewer the sources tarball holds TigerVNC's source (GPL) and
+FLTK's (LGPL with FLTK's exceptions), both linked into `vncviewer`, and
+its build (`tools/viewer-static/`, the Dockerfile's viewer stages). The
+viewer's other libraries are under permissive licenses (below) and ask
+for no source. The bundle is a release asset too, `viewer-amd64.tar.xz`,
+checked against `tools/viewer-static/viewer-amd64.sha256`.
 
 ## The programs in the bundle
 
@@ -79,6 +91,43 @@ and in each sources tarball is the record for that release.
 The LGPL libraries are linked statically: the sources tarball holds what
 is needed to relink them (their source, and the source and build of
 QEMU and virtiofsd).
+
+## The viewer bundle
+
+| Program | Version | License | Upstream |
+|---|---|---|---|
+| TigerVNC (`vncviewer` only; no TLS, RSA-AES, H.264 or translations) | TigerVNC 1.16.2 | GPL-2.0-or-later | https://tigervnc.org, https://github.com/TigerVNC/tigervnc |
+
+Libraries linked statically into `vncviewer`. FLTK and x.org's
+libraries are built from their release tarballs (pinned by sha256 in
+`tools/release/Dockerfile`), the rest are Alpine Linux packages
+(https://alpinelinux.org):
+
+| Library | Version | License |
+|---|---|---|
+| FLTK | FLTK 1.3.11 | LGPL-2.0-only with FLTK's exceptions (static linking allowed) |
+| libXau, libXdmcp, libXrender, libXfixes, libXft, libXcursor, libXinerama, libXrandr, libXdamage (x.org) | 1.0.12, 1.1.5, 0.9.13, 6.0.2, 2.3.9, 1.2.3, 1.1.6, 1.5.5, 1.1.7 | MIT and MIT-like (X11) |
+| libX11 | libx11 1.8.14-r0 (3.25) | MIT and MIT-like (X11) |
+| libxcb | libxcb 1.17.0-r2 (3.25) | MIT (X11) |
+| libXext | libxext 1.3.7-r0 (3.25) | MIT and MIT-like (X11) |
+| libXi | libxi 1.8.4-r0 (3.25) | MIT and MIT-like (X11) |
+| fontconfig | fontconfig 2.18.4-r0 (3.25) | MIT-like (HPND) |
+| expat | expat 2.11.0-r0 (3.25) | MIT |
+| FreeType | freetype 2.14.3-r0 (3.25) | FTL (chosen of FTL OR GPL-2.0-or-later) |
+| libpng | libpng 1.6.59-r0 (3.25) | libpng-2.0 |
+| zlib | zlib 1.4-r0 (3.25) | Zlib |
+| bzip2 | bzip2 1.0.8-r6 (3.25) | bzip2-1.0.6 |
+| brotli | brotli 1.2.1-r0 (3.25) | MIT |
+| libjpeg-turbo | libjpeg-turbo 3.1.3-r0 (3.25) | IJG AND BSD-3-Clause |
+| pixman | pixman 0.46.4-r0 (3.25) | MIT |
+| musl | musl 1.2.6-r7 (3.25) | MIT |
+| libstdc++, libgcc (GCC) | gcc 15.2.0-r9 (3.25) | GPL-3.0-or-later WITH GCC-exception-3.1 |
+
+Portions of this software are copyright © The FreeType Project
+(www.freetype.org). All rights reserved.
+
+This software is based in part on the work of the Independent JPEG
+Group.
 
 ## Go modules linked into vmchamp
 
