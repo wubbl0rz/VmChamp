@@ -134,13 +134,13 @@ func deviceStates(all, picks []usb.Match, r engine.USBSync, err error) []deviceS
 			d := *m.Device
 			switch {
 			case errors.Is(err, engine.ErrNoUSBController):
-				st.State = "comes with the machine's next start (no USB controller yet)"
+				st.State = "comes with the next start, the machine has no USB controller yet"
 			case err != nil:
-				st.State = "not passed: " + err.Error()
+				st.State = "not attached: " + err.Error()
 			default:
 				st.State = "attached"
 				if e := r.Failed[d.Node()]; e != nil {
-					st.State = "not passed: " + e.Error()
+					st.State = "not attached: " + e.Error()
 				}
 			}
 		}

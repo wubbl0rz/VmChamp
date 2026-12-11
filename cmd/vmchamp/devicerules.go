@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -72,9 +73,9 @@ func giveDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask
 	if !ask {
 		// No question: the commands, for the user to run.
 		if len(added) > 0 {
-			ui.Warn(os.Stdout, "%d of the devices are not yours on this host: vmchamp setup (the form) gives them to you, or:", len(added))
+			ui.Warn(os.Stdout, "%s not yours on this host: vmchamp setup makes %s yours, or run this:", count(len(added), "device"), plural2(len(added), "it", "them"))
 		} else {
-			fmt.Printf("No project picks %d device(s) given to you any more: vmchamp setup (the form) takes them back, or:\n", len(removed))
+			ui.Hint(os.Stdout, "no project picks %s given to you any more: vmchamp setup takes %s back, or run this:", count(len(removed), "device"), plural2(len(removed), "it", "them"))
 		}
 		fmt.Println(ui.Cyan(usb.RuleHelp(out)))
 		return nil
@@ -95,7 +96,7 @@ func giveDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask
 	}
 	var qs []string
 	if len(added) > 0 {
-		qs = append(qs, fmt.Sprintf("Make %s yours on this host (a udev rule, until no project picks it), so %s can get it?", titles(added), name))
+		qs = append(qs, fmt.Sprintf("make %s yours on this host while a project picks it, so %s can use it?", titles(added), cmp.Or(name, "the machine")))
 		var models []string
 		for _, sp := range added {
 			if sp.Serial == "" {
@@ -103,24 +104,24 @@ func giveDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask
 			}
 		}
 		if len(models) > 0 {
-			fmt.Printf("Without a serial number the rule matches every device of that model (%s).\n", strings.Join(models, ", "))
+			ui.Warn(os.Stdout, "no serial number: the rule matches every device of model %s", strings.Join(models, ", "))
 		}
 	}
 	if len(removed) > 0 {
-		qs = append(qs, fmt.Sprintf("Drop the udev rule of %s (no project passes it through any more)?", titles(removed)))
+		qs = append(qs, fmt.Sprintf("take back %s, which no project picks any more?", titles(removed)))
 	}
 	how := "sudo writes " + usb.RuleFile
 	if out == "" {
 		how = "sudo removes " + usb.RuleFile
 	}
-	q := strings.Join(qs, " ") + " " + ui.Dim("("+how+")")
+	q := strings.Join(qs, " ") + ui.Aside(how)
 	ok, err := ui.Confirm(ctx, stdin, os.Stdout, q, true)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		if len(added) > 0 {
-			fmt.Println("The machine gets them once they are yours; the next vmchamp setup asks again.")
+			fmt.Println("nothing changed" + ui.Aside("the next vmchamp setup asks again"))
 		}
 		return nil
 	}
@@ -128,7 +129,7 @@ func giveDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask
 		return fmt.Errorf("the udev rule: %w", err)
 	}
 	if len(added) > 0 {
-		fmt.Println("Yours now: a running machine takes them in a moment (vmchamp status).")
+		fmt.Println("made " + titles(added) + " yours" + ui.Aside("a running machine gets "+plural2(len(added), "it", "them")+" in a moment"))
 	}
 	return nil
 }
