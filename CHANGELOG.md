@@ -152,6 +152,9 @@ section after the version it tags).
 
 ### Changed
 
+- The desktop proof of concept (`vmchamp internal desktop`) has vmchamp's
+  wallpaper without `--wallpaper` (a 105 KB JPEG in the binary).
+
 - A feature that needs `/dev/kvm` says it needs "nested on" ("feature
   vmchamp needs docker or podman, or nested on", "a vm with nested on"),
   so it reads as the setting to turn on, in setup's form and at start.

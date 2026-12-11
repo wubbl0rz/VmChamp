@@ -152,6 +152,9 @@ echo "desktop: started"
 `
 
 // DesktopWallpaper is where the machine keeps the wallpaper the host
-// sends (DesktopSession's WALLPAPER), in its user's runtime dir or /tmp:
-// a shell word, expanded in the machine.
-const DesktopWallpaper = `"${XDG_RUNTIME_DIR:-/tmp}/vmchamp-desktop-wallpaper-$(id -u).png"`
+// sends (DesktopSession's WALLPAPER), in its user's runtime dir or /tmp,
+// ending in ext (".png", ".jpg": IceWM's image loader goes by it): a
+// shell word, expanded in the machine.
+func DesktopWallpaper(ext string) string {
+	return `"${XDG_RUNTIME_DIR:-/tmp}/vmchamp-desktop-wallpaper-$(id -u)` + ext + `"`
+}

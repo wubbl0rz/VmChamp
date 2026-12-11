@@ -8,13 +8,16 @@ package main
 // viewer closes; --stop ends it. See plan.DesktopSession.
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -22,13 +25,29 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 )
 
+// desktopWallpaper is the desktop's default background (the mascot in
+// its box, docs assets wall-v3, 1920x1080 JPEG): --wallpaper replaces it.
+//
+//go:embed desktop-wallpaper.jpg
+var desktopWallpaper []byte
+
+// wallpaperExt is the machine's file ending for a wallpaper named name:
+// .jpg for a JPEG, else .png.
+func wallpaperExt(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg":
+		return ".jpg"
+	}
+	return ".png"
+}
+
 // desktopViewerArgs are vncviewer's options: the host's selected text
 // (PRIMARY) stays on the host, only what is copied goes into the machine.
 var desktopViewerArgs = []string{"-SendPrimary=0"}
 
 func runDesktop(ctx context.Context, args []string) error {
 	fl := newFlags("internal desktop")
-	wallpaper := fl.String("wallpaper", "", "a picture (PNG, JPEG) on the host for the desktop's background")
+	wallpaper := fl.String("wallpaper", "", "a picture (PNG, JPEG) on the host for the desktop's background (default: vmchamp's)")
 	port := fl.Int("port", 0, "the host port of the forward (default: a free one)")
 	stop := fl.Bool("stop", false, "stop the machine's desktop")
 	noViewer := fl.Bool("no-viewer", false, "do not start vncviewer: forward until Ctrl+C")
@@ -55,19 +74,20 @@ func runDesktop(ctx context.Context, args []string) error {
 	if err := run(p.Name+".root", strings.NewReader(plan.DesktopInstall), "sh -s"); err != nil {
 		return fmt.Errorf("installing the desktop in %s: %w", p.Name, err)
 	}
-	wall := ""
+	var img io.Reader = bytes.NewReader(desktopWallpaper)
+	dst := plan.DesktopWallpaper(".jpg")
 	if *wallpaper != "" {
 		f, err := os.Open(*wallpaper)
 		if err != nil {
 			return err
 		}
-		err = run(p.Name, f, "umask 077; cat > "+plan.DesktopWallpaper)
-		f.Close()
-		if err != nil {
-			return fmt.Errorf("copying the wallpaper: %w", err)
-		}
-		wall = " " + plan.DesktopWallpaper
+		defer f.Close()
+		img, dst = f, plan.DesktopWallpaper(wallpaperExt(*wallpaper))
 	}
+	if err := run(p.Name, img, "umask 077; cat > "+dst); err != nil {
+		return fmt.Errorf("copying the wallpaper: %w", err)
+	}
+	wall := " " + dst
 	if err := run(p.Name, strings.NewReader(plan.DesktopSession), "sh -s -- start"+wall); err != nil {
 		return fmt.Errorf("starting the desktop in %s: %w", p.Name, err)
 	}
