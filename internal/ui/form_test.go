@@ -481,8 +481,8 @@ func TestFormTitle(t *testing.T) {
 	}
 }
 
-// The chosen row shows only the arrows that go somewhere: none toward
-// an end it is at; the value stays in its column.
+// The chosen row shows both arrows always; one toward an end the value
+// is at is dim; the value stays in its column.
 func TestFormEndArrows(t *testing.T) {
 	vs := []string{"all", "internet", "closed"}
 	i := 0
@@ -490,10 +490,20 @@ func TestFormEndArrows(t *testing.T) {
 		Move: func(d int) { i = min(max(i+d, 0), len(vs)-1) },
 		Ends: func() (bool, bool) { return i == 0, i == len(vs)-1 }}})
 	col := -1
-	for _, want := range []string{"   all ›", " ‹ internet ›", " ‹ closed  "} {
-		l := noColor(f.frame(false)[0])
-		if !strings.HasSuffix(l, want) {
+	defer func(c bool) { color = c }(color)
+	color = true
+	dimL, dimR := paint(dim, "‹")+" ", paint(dim, "›")
+	for n, want := range []string{" ‹ all ›", " ‹ internet ›", " ‹ closed ›"} {
+		raw := f.frame(false)[0]
+		l := noColor(raw)
+		if !strings.HasSuffix(strings.TrimRight(l, " "), want) {
 			t.Errorf("%q, want it to end in %q", l, want)
+		}
+		if got, want := strings.Contains(raw, dimL), n == 0; got != want {
+			t.Errorf("%d: ‹ dim %v, want %v: %q", n, got, want, raw)
+		}
+		if got, want := strings.Contains(raw, dimR), n == 2; got != want {
+			t.Errorf("%d: › dim %v, want %v: %q", n, got, want, raw)
 		}
 		if c := utf8.RuneCountInString(l[:strings.Index(l, vs[i])]); col < 0 {
 			col = c

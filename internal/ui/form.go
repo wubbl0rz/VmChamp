@@ -522,25 +522,19 @@ func (f *form) frame(final bool) []string {
 			v = cutWords(v, max(room, 8))
 		}
 		lead := strings.Repeat(" ", gap)
+		endL, endR := false, false // an arrow toward an end the value is at
 		if chosen {
 			mark = Key("›")
 			switch {
 			case f.typing:
 				v = f.typed + "▏"
 			case r.Move != nil && r.Sub == nil && why == "":
-				// Only the arrows that go somewhere; spaces keep the value
-				// where it is.
-				left, right := "‹ ", " ›"
+				// Both arrows always, so the value keeps its place; one
+				// toward an end it is at is dim (painted after the padding).
+				lead, v = "‹ ", v+" ›"
 				if r.Ends != nil {
-					first, last := r.Ends()
-					if first {
-						left = "  "
-					}
-					if last {
-						right = "  "
-					}
+					endL, endR = r.Ends()
 				}
-				lead, v = left, v+right
 			}
 		}
 		pad := ""
@@ -550,6 +544,12 @@ func (f *form) frame(final bool) []string {
 		room := wd - lw - 5 - gap - utf8.RuneCountInString(v+pad) - 2
 		if why != "" {
 			v = paint(dim, v)
+		}
+		if endL {
+			lead = paint(dim, "‹") + " "
+		}
+		if endR {
+			v = strings.TrimSuffix(v, "›") + paint(dim, "›")
 		}
 		line := fmt.Sprintf("  %s %s %s%s", mark, paint(dim, fmt.Sprintf("%-*s", lw, label(r, final))), lead, v)
 		note := cmp.Or(why, noteOf(r))
