@@ -21,6 +21,9 @@ need to do, then what you can try.
   `vmchamp start app`.
 - **The network mode changes only in `vmchamp setup`:** `vmchamp network`
   and `--for` are gone.
+- **`vmchamp filter blocked` is gone:** what was blocked is in
+  `vmchamp filter` (`x` there clears it); scripts use
+  `vmchamp unattended blocked`.
 - **zsh completion:** run `vmchamp completion --install` again and delete
   an old vmchamp block in `~/.zshrc`.
 
@@ -35,6 +38,16 @@ Unplug and plug it in again: the machine gets it back (VM, container on
 Docker). A device owned by root: setup asks to add a USB access rule
 for it (with sudo, in a vmchamp file only); `vmchamp self repair`
 removes the rules no project uses any more.
+
+### 🖥️ Desktop
+
+```bash
+vmchamp features add desktop                   # Xvnc and IceWM in the machine
+vmchamp start --desktop                        # a VNC window beside the shell, no TCP port
+```
+
+The viewer is built in. In the machine, programs show on it with
+`DISPLAY=:20`.
 
 ### 🎛️ Setup
 
@@ -60,6 +73,8 @@ vmchamp filter                                 # what was blocked: Enter allows 
 - `vmchamp status`, the prompt and `vmchamp-info` show the mode, also
   "until stop".
 - `internet` is the default everywhere.
+- An agent in the machine can ask for a rule
+  (`vmchamp-info filter ask`); you allow or deny it in `vmchamp filter`.
 
 ### 📂 Folders between host and machine
 

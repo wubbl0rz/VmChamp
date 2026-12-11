@@ -51,9 +51,7 @@ section after the version it tags).
   runs it (`DISPLAY=:20` for programs on it); for programs on the host
   `vmchamp unattended desktop` starts it, holds the forward and prints
   the socket as JSON. The viewer: `VMCHAMP_VNCVIEWER`, else vmchamp's own
-  (built in), else the host's `vncviewer`. Both skills know the desktop. The proof of concept
-  `vmchamp internal desktop` (TCP on the host's localhost, `--wallpaper`)
-  is gone.
+  (built in), else the host's `vncviewer`. Both skills know the desktop.
 - The login greeting shows the week under its logo: a dot per day, the
   days so far filled (Monday one, Sunday all seven).
 
@@ -103,7 +101,8 @@ section after the version it tags).
   layer (install packages there); a change makes a new machine, after
   asking. Its `run_user` runs as you in the machine at its first start and
   after a change, with `/work` and the home. vmchamp checks the file when
-  the editor closes and keeps the old one if it does not pass. `vmchamp
+  the editor closes; if it does not pass, the editor opens again with the
+  error at the top. `vmchamp
   status` and `vmchamp-info` show it, `vmchamp logs --custom` its output;
   `rm`, `move` and `fork` take it along. The whole file is readable in
   the machine: no secrets in it. See the guide's setup page.
@@ -227,8 +226,6 @@ section after the version it tags).
 
 - A new custom setup's template is short: two lines on top, one per function; the details are in the guide.
 
-- The setup form shows both arrows (‹ ›) on the chosen row always; the one toward an end the value is at is dim, so the value no longer jumps.
-
 - **Filter view keys**: every key now shows under the lists, always (two
   lines at 80 columns); `?` is gone. Save is **Ctrl+S** (`S` no longer
   saves, also not in the save question). `@` switches between the rules
@@ -277,8 +274,7 @@ section after the version it tags).
 - `vmchamp setup` has no line mode any more: where the terminal cannot
   draw the form (`TERM=dumb`, e.g. a shell in an editor) settings come
   as `KEY=VALUE` (`vmchamp setup network=all`), as without a terminal.
-- In `vmchamp setup` the chosen row's value no longer moves two columns
-  right when its ‹ › arrows show, and the notes have more room.
+- In `vmchamp setup` the notes have more room.
 - **Shorter, plainer messages** in `ls`, `status`, `logs`, `filter`
   (and its view), `self` (status, config, upgrade, repair, rebuild,
   uninstall), `mounts`, USB devices, `completion`, `skill`, `unattended`
@@ -339,7 +335,9 @@ section after the version it tags).
   `network internet (until stop, then filtered)`, `vmchamp unattended
   status` the field `network_until_stop` (`network_timed` is gone); in
   the machine the prompt shows `(internet until stop)` and `vmchamp-info`
-  the mode after. Machines are replaced once.
+  the mode after. The form offers only the modes that change something,
+  and none until stop for a machine in `closed`. Machines are replaced
+  once.
 - **`vmchamp filter` is for the rules only**: the filter view shows the
   network mode at the top but no longer switches it (key `m` is gone);
   outside `filtered` it says the rules apply only there (`vmchamp setup
@@ -393,7 +391,7 @@ section after the version it tags).
   features list are `vmchamp setup KEY=VALUE`. The line below the buttons
   stays blank unless it says why a setting is locked, what was wrong with
   the typed name, or, while typing it, what it takes; the form never
-  jumps. Arrows show only where a value can go. Esc cancels the form
+  jumps. The chosen row always shows both arrows, the one at an end dim. Esc cancels the form
   ("cancelled, nothing saved", exit code 130 as Ctrl+C); after the save
   setup names the saved file. The first `vmchamp start` or `scratch`
   without settings shows the form with `[ Save and start ]` `[ Save ]`;
@@ -447,6 +445,19 @@ section after the version it tags).
 
 ### Fixed
 
+- **`vmchamp self status` writes nothing**: it no longer writes the
+  virtiofsd AppArmor profile to the cache. Without a current copy there,
+  its hint says that the next `vmchamp start` of a vm machine writes it
+  and shows the sudo line (with `virtiofsd_sandbox=confine`: unset it
+  first). `status --verbose` of a container in network mode `filtered`
+  (or `internet`, `all`) whose netd has no runtime dir yet no longer says
+  "no netd". Over TCP, netd's DNS no longer hands the machine an empty
+  message for a server answer it cannot read (nothing, as over UDP); a
+  start cancelled while it checked virtiofsd's sandbox no longer makes
+  later checks in that run fail.
+- Feature podman on Fedora installs `crun`: Fedora's podman runs crun,
+  but its packages may bring only runc (a Fedora rawhide machine had no
+  crun).
 - Feature nix: the shell runs devbox's global init hooks (`devbox global shellenv --init-hook`), not only its PATH.
 
 - The filter view's blocked pane no longer hides blocks whose rule (or
@@ -560,13 +571,6 @@ section after the version it tags).
   it), passes sshfs an absolute machine path, refuses a host dir in the
   machine's home on the host or in its mounts (a loop), and warns that git
   there runs the machine's repo config.
-- **`vmchamp setup` and the network modes until stop**: the form no
-  longer offers `internet (until stop)` or `all (until stop)` for a
-  machine in network `closed`, which cannot switch; setup's line-by-line
-  questions now take `internet-until-stop` and `all-until-stop` too
-  while the machine runs. The guide says which are offered: only those
-  that change something, so no `internet (until stop)` while the setting
-  is `internet`.
 - **`apt install <Tab>` completes package names** on Debian and Ubuntu
   machines: the base keeps apt's package cache, which the Debian and
   Ubuntu images turned off (their `docker-clean` apt config is gone).
@@ -667,7 +671,12 @@ section after the version it tags).
 
 ### Internal
 
-- **A built-in VNC viewer** for the coming `start --desktop`: TigerVNC
+- The vm tools bundle's QEMU is built with USB host passthrough (libusb,
+  usb-host): a new recorded vmassets bundle.
+- golang.org/x/net 0.64.0 (GO-2026-7051, GO-2026-7052: CPU use in IDNA
+  and HTTP/2 trailers; vmchamp does not call the affected code) and
+  golang.org/x/crypto 0.60.0, which it needs.
+- **A built-in VNC viewer** for `start --desktop`: TigerVNC
   1.16.2's `vncviewer`, fully static (musl, FLTK 1.3, X11 + Xft; no
   TLS, RSA-AES, H.264 or translations, as it only talks to the user's
   own Unix socket), built in the release Dockerfile's stages `viewer`
@@ -698,7 +707,7 @@ section after the version it tags).
   status, apt completion with ripgrep-all beside ripgrep.
 - Tests keep `--help` descriptions at two lines and the skills' feature
   lists equal to the built-in features; removed commands (`vmchamp
-  network`, `--for`, vmchamp-secret) may not come back in a skill.
+  network`, `--for`) may not come back in a skill.
 - tools/licences writes the MPL-2.0 source note in THIRD-PARTY.md too (it
   was hand-written and would go stale on a filepath-securejoin update).
 - Release notes for users in RELEASE-NOTES.md (all versions, newest
@@ -1003,16 +1012,6 @@ section after the version it tags).
 - **Options after the machine name** (`vmchamp logs app --follow`): every
   command takes them now, and zsh and fish complete them there
   (`vmchamp logs app -<Tab>` offered nothing in zsh).
-- **`vmchamp self status` writes nothing**: it no longer writes the
-  virtiofsd AppArmor profile to the cache. Without a current copy there,
-  its hint says that the next `vmchamp start` of a vm machine writes it
-  and shows the sudo line (with `virtiofsd_sandbox=confine`: unset it
-  first). `status --verbose` of a container in network mode `filtered`
-  (or `internet`, `all`) whose netd has no runtime dir yet no longer says
-  "no netd". Over TCP, netd's DNS no longer hands the machine an empty
-  message for a server answer it cannot read (nothing, as over UDP); a
-  start cancelled while it checked virtiofsd's sandbox no longer makes
-  later checks in that run fail.
 - **Ctrl+C while a VM boots ends at once** (it waited 10 s for the
   half-booted VM to power off while the timer kept counting). A first
   start cancelled this way leaves no half-made machine; the next start
@@ -1072,15 +1071,6 @@ section after the version it tags).
 - Argument parsing: one helper for options after the arguments
   (`filter`, `network`, `features`, `self config`, `self rebuild`), one
   subcommand table for `self` and `unattended`.
-- Desktop proof of concept, hidden: `vmchamp internal desktop NAME`
-  installs and starts a VNC desktop (TigerVNC Xvnc, IceWM, an xterm in
-  /work) in the running machine, forwards it over ssh to a free port on
-  the host's localhost and opens `vncviewer` (`--wallpaper FILE`,
-  `--port`, `--no-viewer`, `--stop`). Every distro but AlmaLinux 10,
-  which has no X server. IceWM gets a dark theme of vmchamp's own and
-  its configuration in the runtime dir (`vmchamp internal guest icewm`),
-  the wallpaper covers the screen, Super+1-4 switch workspaces; every
-  xterm is dark, and a viewer that connects gets a terminal.
 
 ## v0.1.0-beta — 2026-12-06
 
