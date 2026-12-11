@@ -74,24 +74,25 @@ func TestAddDevices(t *testing.T) {
 	f.use(t)
 	answer := func(a string) { stdin = bufio.NewReader(strings.NewReader(a + "\n")) }
 	var all []string
+	no := func() bool { return false }
 
 	// KEY=VALUE: never asks, never writes; the warning says what to run.
 	answer("y")
-	out := ui.Plain(stdoutOf(t, func() error { return addDevices(context.Background(), s, h, false) }))
+	out := ui.Plain(stdoutOf(t, func() error { return addDevices(context.Background(), s, h, false, no) }))
 	all = append(all, out)
 	if f.wrote != 0 || !strings.Contains(out, "your user has no access to Dynastream Innovations ANT USBStick2 on this host: vmchamp setup asks to add the USB access rule, or run this:") ||
 		!strings.Contains(out, "sudo tee "+usb.RuleFile) {
 		t.Fatalf("KEY=VALUE: wrote %d\n%s", f.wrote, out)
 	}
 	answer("n")
-	out = ui.Plain(stdoutOf(t, func() error { return addDevices(context.Background(), s, h, true) }))
+	out = ui.Plain(stdoutOf(t, func() error { return addDevices(context.Background(), s, h, true, no) }))
 	all = append(all, out)
 	if f.wrote != 0 || !strings.Contains(out, "you have no access to the selected USB device yet: let sudo add a rule and activate it? [Y/n]") ||
 		!strings.Contains(out, "nothing changed") {
 		t.Fatalf("no: wrote %d\n%s", f.wrote, out)
 	}
 	answer("y")
-	out = ui.Plain(stdoutOf(t, func() error { return addDevices(context.Background(), s, h, true) }))
+	out = ui.Plain(stdoutOf(t, func() error { return addDevices(context.Background(), s, h, true, no) }))
 	all = append(all, out)
 	if f.wrote != 1 || !strings.Contains(out, "app can use the selected USB device now · a running machine gets it in a moment") {
 		t.Fatalf("yes: wrote %d\n%s", f.wrote, out)
@@ -99,17 +100,28 @@ func TestAddDevices(t *testing.T) {
 	if !strings.Contains(f.file, usb.SpecRule(antDevice.Spec(), hostUserName())) {
 		t.Errorf("no rule:\n%s", f.file)
 	}
+	// A running machine without a USB controller gets it with its next
+	// start, not in a moment.
+	f.file, f.wrote = "", 0
+	answer("y")
+	out = ui.Plain(stdoutOf(t, func() error {
+		return addDevices(context.Background(), s, h, true, func() bool { return true })
+	}))
+	if f.wrote != 1 || strings.Contains(out, "in a moment") ||
+		!strings.Contains(out, "app can use the selected USB device now · the running machine has no USB controller yet: it gets it with its next start") {
+		t.Fatalf("no controller: wrote %d\n%s", f.wrote, out)
+	}
 	// Usable now: nothing to do, nothing asked.
 	h.USBUsable["1-2"] = true
 	answer("y")
-	if err := addDevices(context.Background(), s, h, true); err != nil || f.wrote != 1 {
+	if err := addDevices(context.Background(), s, h, true, no); err != nil || f.wrote != 1 {
 		t.Fatalf("again: wrote %d (%v)", f.wrote, err)
 	}
 	// Unpicked: setup removes nothing, asks nothing.
 	s.Devices = ""
 	h.USBUsable["1-2"] = false
 	stdin = bufio.NewReader(strings.NewReader("")) // a question would fail
-	if err := addDevices(context.Background(), s, h, true); err != nil || f.wrote != 1 {
+	if err := addDevices(context.Background(), s, h, true, no); err != nil || f.wrote != 1 {
 		t.Fatalf("unpicked: wrote %d (%v)", f.wrote, err)
 	}
 	for _, w := range []string{"yours", "take back", "took back", "give"} {
