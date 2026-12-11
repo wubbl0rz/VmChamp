@@ -528,8 +528,8 @@ func TestKeyLines(t *testing.T) {
 		want  []string
 		not   []string
 	}{
-		{"rules", m, "e edit", []string{"a add", "d delete", "t on/off", "Shift+↑↓ move", "Ctrl+S save", "@ groups", "Tab blocked", "L layout", "q quit", "↑↓ select", "PgUp/PgDn page", "Home/End top/end"}, []string{"m network"}},
-		{"blocked", bm, "Enter allow", []string{"Ctrl+S save", "@ groups", "Tab rules", "q quit"}, []string{"e edit"}},
+		{"rules", m, "e edit", []string{"a add", "d delete", "t on/off", "Shift+↑↓ move", "Ctrl+S save", "@ groups", "Tab blocked", "L layout", "q/Esc quit", "↑↓ select", "PgUp/PgDn page", "Home/End top/end"}, []string{"m network"}},
+		{"blocked", bm, "Enter allow", []string{"Ctrl+S save", "@ groups", "Tab rules", "q/Esc quit"}, []string{"e edit"}},
 		{"groups", gm, "Enter entries", []string{"e edit", "a allow", "n new", "d delete", "c copy", "Ctrl+S save", "@ rules", "Esc rules", "q quit", "PgUp/PgDn page", "Home/End top/end"}, nil},
 		{"entries", em, "e edit", []string{"a add", "d delete", "c copy", "Ctrl+S save", "Esc back", "@ rules", "q quit", "PgUp/PgDn page"}, nil},
 		{"global", gl, "Enter entries", []string{"a new", "Ctrl+S save", "Esc quit", "q quit"}, []string{"@ rules", "@ groups", "a allow", "n new"}},
@@ -715,7 +715,7 @@ func TestKeysWrap(t *testing.T) {
 		keys []string
 		want []string
 	}{
-		{nil, []string{"q quit", "Home/End top/end", "L layout"}},
+		{nil, []string{"q/Esc quit", "Home/End top/end", "L layout"}},
 		{[]string{"@"}, []string{"q quit", "Home/End top/end", "@ rules"}},
 	} {
 		keys := c.keys

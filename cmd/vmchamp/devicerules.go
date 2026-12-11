@@ -5,12 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	osuser "os/user"
 	"slices"
 	"strings"
 
+	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/usb"
@@ -43,8 +46,10 @@ func installSystemFile(ctx context.Context, path, content string) error {
 // for each device s picks that the user may not open on the host. Only
 // from the form (ask) and after a question; KEY=VALUE only prints the
 // commands. It never removes a rule: self repair removes those no
-// project uses (unusedRules).
-func addDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask bool) error {
+// project uses (unusedRules). noUSBYet tells whether the machine runs
+// without a USB controller (runsWithoutUSB): then the devices come with
+// its next start, not in a moment.
+func addDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask bool, noUSBYet func() bool) error {
 	add := settings.DevicesWithoutAccess(s, h)
 	if len(add) == 0 {
 		return nil
@@ -88,8 +93,20 @@ func addDevices(ctx context.Context, s *settings.Settings, h settings.Host, ask 
 	if err := writeSystemFile(ctx, usb.RuleFile, out); err != nil {
 		return fmt.Errorf("the USB access rule: %w", err)
 	}
-	fmt.Println(who + " can use " + sel + " now" + ui.Aside("a running machine gets "+it+" in a moment"))
+	when := "a running machine gets " + it + " in a moment"
+	if noUSBYet() {
+		when = "the running machine has no USB controller yet: it gets " + it + " with its next start"
+	}
+	fmt.Println(who + " can use " + sel + " now" + ui.Aside(when))
 	return nil
+}
+
+// runsWithoutUSB tells whether p's machine runs without the USB
+// controller (vm) or device rule (container) the setting devices need:
+// it started before it had any (settings.VM's "usb").
+func runsWithoutUSB(ctx context.Context, p *project.Project) bool {
+	m, err := ownVM(ctx, p, io.Discard)
+	return err == nil && m != nil && m.Running() && m.Labels[engine.SettingLabel("usb")] != "true"
 }
 
 // unusedHint, after setup or rm changed a project whose settings were
