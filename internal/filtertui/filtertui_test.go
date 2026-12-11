@@ -3,6 +3,7 @@ package filtertui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/wubbl0rz/VmChamp/internal/asks"
 	"github.com/wubbl0rz/VmChamp/internal/blocks"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 )
@@ -36,6 +38,8 @@ type fakeEnv struct {
 	global  []byte
 	gwrites int
 	users   map[string][]string
+	ask     *asks.Ask
+	decided int
 }
 
 func (e *fakeEnv) ReadGlobal() ([]byte, error) { return bytes.Clone(e.global), nil }
@@ -59,6 +63,24 @@ func (e *fakeEnv) WriteRules(b []byte) error {
 	return nil
 }
 func (e *fakeEnv) Blocks() []blocks.Target { return e.blks }
+
+func (e *fakeEnv) Ask() *asks.Ask {
+	if e.ask == nil || e.ask.State != asks.Open {
+		return nil
+	}
+	a := *e.ask
+	return &a
+}
+
+func (e *fakeEnv) DecideAsk(rule string, allow, untilStop bool) error {
+	f := asks.File{Asks: []asks.Ask{*e.ask}}
+	if !f.Decide(rule, allow, untilStop, now) {
+		return errors.New("no such ask")
+	}
+	*e.ask = f.Asks[0]
+	e.decided++
+	return nil
+}
 
 var now = time.Date(2026, 12, 5, 18, 0, 0, 0, time.UTC)
 

@@ -55,6 +55,42 @@ In a terminal, `vmchamp filter` opens the filter view; its keys show at the
 bottom, `@` switches between the rules and the groups. Changes there apply
 only when you save (`Ctrl+S`).
 
+### Asks from the machine
+
+An agent in the machine can ask you for a rule instead of telling you
+what to type:
+
+```text
+vmchamp-info filter ask "allow name/https @pypi:@https" --why "pip install -r requirements.txt" --wait
+```
+
+You get a notice (`app asks for a network rule: allow name/https
+@pypi:@https · vmchamp filter`, the way `vmchamp-notify` goes; setting
+`notify`), and `vmchamp status` and `vmchamp ls` show the open ask. Decide
+in the filter view: the ask is on top of what was blocked, marked
+`asked`, and the line below the boxes shows the agent's reason, marked
+as the agent's words (vmchamp does not check them). Enter offers:
+
+- **allow until the machine stops**: the rule goes in with the note
+  `asked by app · until stop`; `vmchamp stop` (or the machine stopping
+  by itself) takes it out again.
+- **allow always**: the rule stays, noted `asked by app`.
+- **deny**: no rule; the machine cannot ask for it again for an hour.
+
+`d` on the ask denies at once. As every change in the view, the answer
+counts once you save (`Ctrl+S`); quit without saving and the ask stays
+open. The agent's `--wait` returns as soon as you saved.
+
+The machine is not trusted, so an ask is limited: only narrow rules
+(names, `*.name` and groups of names, as `vmchamp-info filter test`
+suggests them). `*`, networks, addresses and groups such as `@internet`,
+`@lan`, `@host`, `@private` or `@metadata` are refused in the machine
+without asking you. One ask is open at a time; the agent's reason is cut
+to 200 characters, without control or invisible characters. An ask only
+asks: nothing in the machine adds a rule. Asks go over the same channel as
+`vmchamp-info filter`; nothing new is opened for them, and outside mode
+`filtered` they are refused.
+
 ### Rule syntax
 
 One rule per line, outbound only. The first matching rule decides; nothing

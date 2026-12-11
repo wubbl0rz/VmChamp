@@ -181,7 +181,10 @@ func runBridge(ctx context.Context, args []string) error {
 		SetClock:   guestClock(m, b, p),
 		ClockEvery: clockEvery,
 		// Answers vmchamp-info filter; the rules are computed on the host.
-		Net: func(ctx context.Context, req bridge.Request) (string, error) { return netAnswer(ctx, p, req) },
+		// Asks (vmchamp-info filter ask) tell the user as notices do.
+		Net: func(ctx context.Context, req bridge.Request) (string, error) {
+			return netAnswerWith(ctx, p, req, desk.Notice)
+		},
 	})
 	again := false
 	switch {
@@ -200,6 +203,19 @@ func runBridge(ctx context.Context, args []string) error {
 		say("ended: %v", err)
 	default:
 		again = shutDown(ctx, b, p, say)
+	}
+	if !again && ctx.Err() == nil && (err == nil || errors.Is(err, bridge.ErrNoState)) {
+		// The machine stopped by itself: what was allowed until it stops
+		// ends now, as at vmchamp stop.
+		if s, serr := machineState(ctx, b, p); serr == nil && s != "running" && s != "paused" {
+			gone, aerr := endAsks(p)
+			for _, l := range gone {
+				say("rule allowed until stop taken out: %s", l)
+			}
+			if aerr != nil {
+				say("rules allowed until stop: %v", aerr)
+			}
+		}
 	}
 	if again && !waitRestart(ctx, started, say) {
 		again = false

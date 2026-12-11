@@ -114,6 +114,12 @@ func (p *Project) BlockedFile() (string, error) {
 	return configPath("projects", p.key()+".blocked")
 }
 
+// AskFile is what the machine asked for (vmchamp-info filter ask) and
+// what the user decided (asks.File).
+func (p *Project) AskFile() (string, error) {
+	return configPath("projects", p.key()+".ask")
+}
+
 // GitSeenFile records what in the project's .git runs programs on the
 // host (hostgit.Seen) as start last saw it, so start and status warn of
 // what is new.

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wubbl0rz/VmChamp/internal/asks"
 	"github.com/wubbl0rz/VmChamp/internal/blocks"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/filtertui"
@@ -75,6 +76,31 @@ func (e *tuiEnv) WriteGlobal(b []byte) error {
 
 func (e *tuiEnv) GroupUsers(names []string) map[string][]string {
 	return projectGroupUses(names)
+}
+
+// Ask is the machine's open ask (vmchamp-info filter ask), nil if none.
+func (e *tuiEnv) Ask() *asks.Ask {
+	if e.p == nil {
+		return nil
+	}
+	return openAsk(e.p)
+}
+
+// DecideAsk records the user's answer to the open ask of rule.
+func (e *tuiEnv) DecideAsk(rule string, allow, untilStop bool) error {
+	if e.p == nil {
+		return errors.New("no project")
+	}
+	path, err := e.p.AskFile()
+	if err != nil {
+		return err
+	}
+	return asks.Update(path, func(f *asks.File) error {
+		if !f.Decide(rule, allow, untilStop, time.Now()) {
+			return errors.New("the machine's ask is no longer open")
+		}
+		return nil
+	})
 }
 
 // Blocks are refused targets a rule would allow but none does yet (as

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -134,6 +135,14 @@ const (
 // InfoFilter is vmchamp-info filter; it returns the exit code: 0, 1 (test:
 // denied), 2 (no answer or misuse, the error on ew).
 func InfoFilter(w, ew io.Writer, args []string) int {
+	for i, a := range args {
+		if a == "ask" {
+			return infoFilterAsk(w, ew, append(slices.Clone(args[:i]), args[i+1:]...))
+		}
+		if !strings.HasPrefix(a, "-") {
+			break
+		}
+	}
 	var pos []string
 	asJSON, udp := false, false
 	for _, a := range args {
@@ -234,7 +243,7 @@ func InfoFilter(w, ew io.Writer, args []string) int {
 		}
 		return code
 	}
-	return usage(sub + ": unknown view; want test or blocked")
+	return usage(sub + ": unknown view; want test, blocked or ask")
 }
 
 // askNet asks the host's bridge for a net view (bridge.NetRules, ...)
@@ -254,6 +263,7 @@ var askNet = func(what, proto, target string, v any) error {
 const FilterUsage = `usage: vmchamp-info filter [--json]
        vmchamp-info filter test [--udp] [--json] <target>
        vmchamp-info filter blocked [--json]
+       vmchamp-info filter ask <rule> --why <text> [--wait [d]] [--json]
 Read-only views of the network rules (network mode filtered), from the
 host: they change only there (vmchamp filter).
   filter          the rules in words, the groups they use, what is wrong
@@ -261,7 +271,8 @@ host: they change only there (vmchamp filter).
                   a name, name:port, address:port, host:port; --udp),
                   and the rule to ask for when denied; exit 0 allowed,
                   1 denied, 2 not known
-  filter blocked  what was refused lately, with the rule to ask for`
+  filter blocked  what was refused lately, with the rule to ask for
+  filter ask      ask the user for a rule: vmchamp-info filter ask --help`
 
 // WriteNetRules writes r as vmchamp-info filter shows it.
 func WriteNetRules(w io.Writer, r *NetRules) error {
@@ -390,7 +401,7 @@ func WriteNetBlocked(w io.Writer, bl *NetBlocked, now time.Time) error {
 		fmt.Fprintf(&b, "  … %d more\n", bl.More)
 	}
 	if len(bl.Targets) > 0 {
-		b.WriteString("ask for the rule you need (not \"internet\"); it is added on the host: vmchamp filter add\n")
+		b.WriteString("ask the user for the rule you need (not \"internet\"): vmchamp-info filter ask \"<rule>\" --why <text>\n")
 	}
 	writeNetWarnings(&b, bl.Warnings, bl.Network)
 	_, err := io.WriteString(w, b.String())

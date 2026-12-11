@@ -485,6 +485,9 @@ func (st *starter) wake() error {
 	var err error
 	if st.m != nil && !st.m.Running() {
 		task.Phase("starting the machine")
+		// Rules allowed until the last stop, if that stop did not take
+		// them out (the host crashed).
+		sayEndAsks(task.Log(), p)
 		// A fresh ssh port each boot: the old one may be taken by now.
 		mb := engine.BackendOf(st.m)
 		st.booted = true

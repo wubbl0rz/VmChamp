@@ -1,6 +1,6 @@
 ---
 name: vmchamp-machine
-description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for, missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), telling the user something is done or needs input (vmchamp-notify, agent hooks), opening files in the user's editor (vmchamp-open), showing GUI programs to the user on the machine's desktop (vmchamp-desktop, DISPLAY=:20). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
+description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for (vmchamp-info filter ask), missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), telling the user something is done or needs input (vmchamp-notify, agent hooks), opening files in the user's editor (vmchamp-open), showing GUI programs to the user on the machine's desktop (vmchamp-desktop, DISPLAY=:20). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
 ---
 
 # vmchamp: working inside a vmchamp machine
@@ -166,9 +166,32 @@ it cannot tell (not connected to the host: the user runs `vmchamp start`). When 
 it says `ask for: <rule>` and, if the name is in a group, the group's
 rule.
 
-Then ask the user, and always start with the easy way: on the host,
-`vmchamp filter` opens the filter view, which lists what was blocked;
-there they select the entry and press Enter to allow it. Then give
+Then ask the user for exactly that rule (or the group), from here:
+
+    vmchamp-info filter ask "allow name/https @pypi:@https" --why "pip install -r requirements.txt" --wait
+
+The user gets a notice and decides on the host in `vmchamp filter` (the
+ask is on top, with your why marked as yours): allow until the machine
+stops, allow always, or deny. `--wait [10m]` waits for the answer: exit
+0 allowed (go on, the rule applies at once), 1 denied or refused, 3 no
+answer yet (the ask stays open; `vmchamp-info filter ask --status`
+shows it later, `--json` for both). Rules:
+
+- Only narrow rules: names, `*.name` and name groups, as `filter test`
+  offers them. `*`, networks, addresses and groups such as `@internet`,
+  `@lan`, `@host`, `@private` are refused without asking: never try.
+- One ask at a time; a denied rule is not asked again for an hour. Do
+  not ask again in other words: a denial is the user's answer. Stop and
+  report what you could not do.
+- `--why` is one honest sentence: what you run and why it needs the
+  name. The user sees it marked as yours.
+- Without an answer (exit 3), tell the user (vmchamp-notify) and do
+  other work; do not loop on asks.
+
+Without the bridge (exit 2: not connected to the host) or when the ask
+is refused as too wide, tell the user instead, the easy way first: on
+the host, `vmchamp filter` opens the filter view, which lists what was
+blocked; there they select the entry and press Enter to allow it. Give
 exactly that rule (or the group), never "internet" or a wider mode, as
 commands for the host:
 

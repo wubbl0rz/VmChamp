@@ -27,8 +27,10 @@ type Request struct {
 	// once.
 	Fwds []Fwd
 	// Net is what a net request asks for (NetRules, NetBlocked,
-	// NetTest); a test's Proto (tcp or udp) and Target (CheckTarget).
-	Net, Proto, Target string
+	// NetTest, NetAsk, NetAsked); a test's Proto (tcp or udp) and Target
+	// (CheckTarget); an ask's Rule (CheckRule) and its why in Text (at
+	// most MaxAskWhyIn bytes, unfiltered: AskWhy).
+	Net, Proto, Target, Rule string
 	// Text and Label are what a notify request wants shown, as the
 	// machine sent them (at most MaxNotifyIn and MaxLabelIn bytes,
 	// unfiltered: NoticeText, NoticeLabel); Label "" for none.
@@ -163,7 +165,8 @@ func parseNumbers(op, args string) (Request, error) {
 }
 
 // parseNet parses the arguments of a net request: "rules <id>",
-// "blocked <id>" or "test <tcp|udp> <base64 target> <id>".
+// "blocked <id>", "test <tcp|udp> <base64 target> <id>", "ask <base64
+// rule> <base64 why or -> <id>" or "asked <id>".
 func parseNet(args string) (Request, error) {
 	f := strings.Split(args, " ")
 	id := f[len(f)-1]
@@ -172,8 +175,10 @@ func parseNet(args string) (Request, error) {
 	}
 	req := Request{Op: "net", ID: id, Net: f[0]}
 	switch {
-	case (f[0] == NetRules || f[0] == NetBlocked) && len(f) == 2:
+	case (f[0] == NetRules || f[0] == NetBlocked || f[0] == NetAsked) && len(f) == 2:
 		return req, nil
+	case f[0] == NetAsk && len(f) == 4:
+		return parseAsk(req, f[1], f[2])
 	case f[0] == NetTest && len(f) == 4 && (f[1] == "tcp" || f[1] == "udp"):
 	default:
 		return Request{}, errors.New("bad net request")
@@ -194,6 +199,45 @@ func parseNet(args string) (Request, error) {
 	}
 	req.Target = string(b)
 	return req, nil
+}
+
+// parseAsk reads a net ask's rule and why into req.
+func parseAsk(req Request, rule, why string) (Request, error) {
+	r, err := decode64(rule, MaxAskRule)
+	if err != nil {
+		return Request{Op: "net", ID: req.ID}, fmt.Errorf("the rule: %v", err)
+	}
+	if err := CheckRule(r); err != nil {
+		return Request{Op: "net", ID: req.ID}, err
+	}
+	req.Rule = r
+	if why != "-" {
+		if req.Text, err = decode64(why, MaxAskWhyIn); err != nil {
+			return Request{Op: "net", ID: req.ID}, fmt.Errorf("the why: %v", err)
+		}
+	}
+	return req, nil
+}
+
+// CheckRule accepts what vmchamp-info filter ask may carry as a rule: 1
+// to MaxAskRule bytes of printable ASCII and spaces (a rule is ASCII);
+// the host reads it further (egress, Rule.Wide).
+func CheckRule(r string) error {
+	if strings.TrimSpace(r) == "" || len(r) > MaxAskRule {
+		return fmt.Errorf("a rule is 1 to %d bytes", MaxAskRule)
+	}
+	for i := 0; i < len(r); i++ {
+		if r[i] < ' ' || r[i] >= 0x7f {
+			return errors.New("a rule is printable ASCII")
+		}
+	}
+	return nil
+}
+
+// AskWhy is what of an ask's why the user sees: as NoticeText, at most
+// MaxAskWhy runes; "" if nothing is left.
+func AskWhy(t string) string {
+	return clip(cleanLine(t), MaxAskWhy)
 }
 
 // parseNotify parses the arguments of a notify request: "<base64 text>
