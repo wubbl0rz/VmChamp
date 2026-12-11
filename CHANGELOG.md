@@ -301,6 +301,21 @@ section after the version it tags).
 
 ### Fixed
 
+- **The filter view keeps the cursor in sight**: the "… N more" line at
+  the bottom of a long list (rules, blocked, groups) no longer covers
+  the row at the cursor; `?` lists all keys on a narrow terminal (q quit
+  and L layout were cut off at 80 columns); a row too long for its box
+  ends in "…"; a window too small for the boxes says so instead of
+  breaking them.
+- **`vmchamp setup` redraws when the window changes size**, at once and
+  without leftovers, and its keys line says "Enter opens" on custom
+  setup (it said "Enter next" and opened the editor).
+- **Reports fit narrow terminals**: in a table the widest middle column
+  is cut first, so the last keeps its room (`vmchamp features` showed
+  only "…" for the summary at 80 columns); long settings in `self
+  config`, problems and their fixes and the `self status` header go on
+  indented on the next line, broken between words, not mid-word under
+  the keys. Piped output is unchanged.
 - **Docker's and Podman's networks in a machine no longer hide the
   host's**: the features docker and podman get a pool of
   10.123.0.0/16 … 10.127.0.0/16 free of the host's networks (a vmchamp
