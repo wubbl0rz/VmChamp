@@ -163,8 +163,9 @@ func (m Model) row(s string, w int, sel bool) string {
 	return s
 }
 
-// list is pane p in at most rows lines, scrolled so the cursor shows.
-func (m *Model) list(p Pane, w, rows int) []string {
+// list is pane p in at most rows lines, scrolled so the cursor shows,
+// and where it stands (for the scrollbar).
+func (m *Model) list(p Pane, w, rows int) ([]string, scrolled) {
 	vis := m.visible(p)
 	if len(vis) == 0 {
 		empty := "  no rules match"
@@ -178,18 +179,13 @@ func (m *Model) list(p Pane, w, rows int) []string {
 		case p == BlockedPane:
 			empty = "  nothing blocked yet"
 		}
-		return []string{dim.Render(empty)}
+		return []string{dim.Render(empty)}, scrolled{}
 	}
 	c := m.cur[p]
-	if c < m.top[p] {
-		m.top[p] = c
-	}
-	if c >= m.top[p]+rows {
-		m.top[p] = c - rows + 1
-	}
-	m.top[p] = max(0, min(m.top[p], len(vis)-rows))
+	m.top[p] = scroll(c, m.top[p], len(vis), rows)
 	var out []string
-	for k := m.top[p]; k < len(vis) && k < m.top[p]+rows; k++ {
+	shown := 0
+	for k := m.top[p]; k < len(vis) && len(out) < rows; k++ {
 		sel := k == c && m.focus == p
 		switch {
 		case p == RulesPane && m.editing && vis[k] == m.editAt:
@@ -199,11 +195,11 @@ func (m *Model) list(p Pane, w, rows int) []string {
 		default:
 			out = append(out, m.blockLine(vis[k], w, sel))
 		}
+		if len(out) <= rows {
+			shown++
+		}
 	}
-	if more := len(vis) - (m.top[p] + rows); more > 0 && len(out) > 0 {
-		out[len(out)-1] = dim.Render(fmt.Sprintf("  … %d more", more))
-	}
-	return out
+	return out, scrolled{n: len(vis), top: m.top[p], shown: max(1, shown)}
 }
 
 // editLines are the row being edited, aligned in the columns, the
@@ -240,16 +236,49 @@ func (m *Model) editLinesWith(w, lead int, widths []int, sf func() (string, []su
 	}
 	out := []string{lipgloss.NewStyle().MaxWidth(w).Render(pad(col+strings.Repeat(" ", lead-1)+view, w))}
 	indent := lead + dpos - len(tok)
-	const show = 6
+	return append(out, m.dropdown(items, max(0, indent-1), w)...)
+}
+
+// dropdown are the candidates items under the word, lead columns in,
+// in a list w columns wide at most: up to 6, scrolled so the pick
+// shows, with a scrollbar at its right edge when there are more.
+func (m *Model) dropdown(items []sugg, lead, w int) []string {
+	const show = dropRows
+	if len(items) == 0 {
+		return nil
+	}
+	// One width for all, the widest candidate's: the bar stays in place.
+	dw := 0
+	for _, c := range items {
+		dw = max(dw, 1+lipgloss.Width(pad(c.text, 22))+lipgloss.Width(c.desc)+1)
+	}
 	sel := min(m.sugSel, len(items)-1)
 	off := max(0, sel-show+1)
-	for n := off; n < len(items) && n < off+show; n++ {
-		c := items[n]
-		line := " " + pad(c.text, 22) + dim.Render(c.desc)
-		if n == sel {
-			line = rev.Render(" " + pad(c.text, 22) + c.desc + " ")
+	n := min(show, len(items))
+	sb := scrolled{n: len(items), top: off, shown: n}
+	_, _, scrolls := sb.thumb(n)
+	room := 0
+	if scrolls {
+		room = 1 // the bar's column
+	}
+	// Under the word; to the left only as far as a candidate's name
+	// and some of what it is need.
+	lead = max(0, min(lead, w-room-36))
+	dw = min(dw, w-lead-room)
+	bars := bar(sb, n, dim, bold)
+	fit := lipgloss.NewStyle().MaxWidth(dw)
+	var out []string
+	for k := range n {
+		c := items[off+k]
+		line := fit.Render(pad(" "+pad(c.text, 22)+dim.Render(c.desc), dw))
+		if off+k == sel {
+			line = rev.Render(ansiStrip(fit.Render(pad(" "+pad(c.text, 22)+c.desc, dw))))
 		}
-		out = append(out, lipgloss.NewStyle().MaxWidth(w).Render(pad(strings.Repeat(" ", max(0, indent-1))+line, w)))
+		line = strings.Repeat(" ", lead) + line
+		if bars != nil {
+			line += bars[k]
+		}
+		out = append(out, lipgloss.NewStyle().MaxWidth(w).Render(pad(line, w)))
 	}
 	return out
 }
@@ -418,11 +447,13 @@ func (m Model) View() string {
 		return ""
 	}
 	w := m.w
-	help := m.helpLine()
-	below := 1 + 1 + lipgloss.Height(help) + 1
+	help := m.helpLine(w)
+	// The keys take two lines at least: the boxes keep their size
+	// while a row is edited.
+	below := 1 + 1 + max(2, lipgloss.Height(help)) + 1
 	H := max(6, m.h-1-below) // the boxes' height, borders included
 	box := func(title, tab string, p Pane, bw, bh int) string {
-		return m.frame(title, tab, m.focus == p, bw, bh, func(w, rows int) []string { return (&m).list(p, w, rows) })
+		return m.frame(title, tab, m.focus == p, bw, bh, func(w, rows int) ([]string, scrolled) { return (&m).list(p, w, rows) })
 	}
 	var boxes string
 	switch {
@@ -465,8 +496,10 @@ func (m Model) dialog() string {
 // frame is a box bw wide and bh high, borders included, titled title
 // (beside it tab, the name of the pane not shown, faint), around the
 // lines of list: focused in the mode's colour, else faint (drawn here:
-// lipgloss only colours a border).
-func (m Model) frame(title, tab string, focused bool, bw, bh int, list func(w, rows int) []string) string {
+// lipgloss only colours a border). A list that scrolls has its
+// scrollbar on the right border: the border the track, the thumb a
+// heavy line.
+func (m Model) frame(title, tab string, focused bool, bw, bh int, list func(w, rows int) ([]string, scrolled)) string {
 	bs, ts := dim, dim
 	if focused {
 		bs, ts = m.accent(), m.accent().Bold(true)
@@ -478,15 +511,21 @@ func (m Model) frame(title, tab string, focused bool, bw, bh int, list func(w, r
 	}
 	head += bs.Render(strings.Repeat("─", max(0, bw-lipgloss.Width(head)-1)) + "╮")
 	out := []string{head}
-	lines := strings.Split(strings.Join(list(inner, rows), "\n"), "\n")
+	ls, sb := list(inner, rows)
+	lines := strings.Split(strings.Join(ls, "\n"), "\n")
+	right := bar(sb, rows, bs, ts)
 	cut := lipgloss.NewStyle().MaxWidth(inner)
-	side := bs.Render("│")
+	side := bs.Render(trackRune)
 	for r := range rows {
 		l := ""
 		if r < len(lines) {
 			l = cut.Render(lines[r])
 		}
-		out = append(out, side+l+strings.Repeat(" ", max(0, inner-lipgloss.Width(l)))+side)
+		rs := side
+		if right != nil {
+			rs = right[r]
+		}
+		out = append(out, side+l+strings.Repeat(" ", max(0, inner-lipgloss.Width(l)))+rs)
 	}
 	out = append(out, bs.Render("╰"+strings.Repeat("─", max(0, inner))+"╯"))
 	return strings.Join(out, "\n")
@@ -522,6 +561,9 @@ func (m Model) finish(boxes, help string, w int) string {
 		flash = dim.Render(m.flash)
 	}
 	help = lipgloss.NewStyle().MaxWidth(w).Render(help)
+	if lipgloss.Height(help) < 2 {
+		help += "\n"
+	}
 	hint := m.hintLine(w - 2)
 	if q := m.questionLine(w - 2); q != "" {
 		hint = q
@@ -548,29 +590,35 @@ func autoLayout(w, h int) string {
 	return "tabs"
 }
 
-func (m Model) helpLine() string {
+// helpLine are the keys of what shows now, all of them, the most
+// important first, in rows w columns wide (two at 80 columns).
+func (m Model) helpLine(w int) string {
+	return keyRows(m.keys(), w)
+}
+
+// keys are the keys of what shows now, the most important first.
+func (m Model) keys() []string {
 	if m.gview.on {
-		return m.groupsHelp()
+		return m.groupsKeys()
 	}
 	k := keyHelp
-	if m.editing {
-		return " " + strings.Join([]string{k("Tab", "complete"), k("Enter", "take"), k("Esc", "cancel")}, "  ")
-	}
-	if m.typing {
-		return " " + strings.Join([]string{k("Enter", "done"), k("Esc", "clear")}, "  ")
+	switch {
+	case m.editing:
+		return []string{k("Tab", "complete"), k("↑↓", "pick"), k("Enter", "take"), k("Esc", "cancel"), k("PgUp/PgDn", "page")}
+	case m.typing:
+		return []string{k("Enter", "done"), k("Esc", "clear")}
 	}
 	var own []string
+	other := "blocked"
 	if m.focus == RulesPane {
-		own = []string{k("e", "edit"), k("a", "add"), k("d", "del")}
+		own = []string{k("e", "edit"), k("a", "add"), k("d", "del"), k("t", "on/off"), k("Shift+↑↓", "move")}
 	} else {
 		own = []string{k("Enter", "allow")}
+		other = "rules"
 	}
-	line := " " + strings.Join(slices.Concat(own, []string{k("S", "save"), k("m", "network"), k("/", "find"), k("?", "keys")}), "  ")
-	if !m.full {
-		return line
-	}
-	all := []string{k("Tab", "pane"), k("@", "groups"), k("↑↓", "move"), k("t", "on/off"), k("Shift+↑↓", "move rule"), k("Home/End", "top/bottom"), k("L", "layout"), k("q", "quit")}
-	return line + "\n " + strings.Join(all, "  ")
+	// No / find: the search line under the boxes says it.
+	return slices.Concat(own, []string{k("Ctrl+S", "save"), k("@", "groups"), k("m", "network"),
+		k("Tab", other), k("L", "layout"), k("q", "quit"), k("↑↓", "select"), k("PgUp/PgDn", "page"), k("Home/End", "top/end")})
 }
 
 // keyHelp is a key of the help line, bold cyan (as the CLI's), and

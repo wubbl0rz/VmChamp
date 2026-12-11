@@ -123,7 +123,7 @@ func TestDialogsArePopups(t *testing.T) {
 	env := &fakeEnv{file: []byte(sample)}
 	m, _ = press(newModel(t, env, RulesPane), "d")
 	env.file = append(env.file, "allow name/https other.org:@https\n"...)
-	m, _ = press(m, "S")
+	m, _ = press(m, "ctrl+s")
 	popup(t, "conflict", m.View(), "The rules file changed meanwhile.", "y overwrite")
 
 	m = newModel(t, &fakeEnv{file: []byte(sample)}, RulesPane)
@@ -209,7 +209,7 @@ func TestResultWraps(t *testing.T) {
 		"│ │  myproj  network filtered → internet       │ │",
 		"│ │  saved · applies at the next start         │ │",
 		"│ │    vmchamp stop && vmchamp start           │ │",
-		"│ ╰────────────────────────────────────────────╯ │",
+		"╰────────────────────────────────────────────╯",
 	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("no %q:\n%s", want, v)

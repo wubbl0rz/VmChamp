@@ -113,7 +113,6 @@ type Model struct {
 	top    [2]int
 	search textinput.Model
 	typing bool
-	full   bool
 	w, h   int
 	lay    string // "" auto, else side, stacked or tabs (L)
 
@@ -424,7 +423,7 @@ func (m Model) conflictKey(k string) (tea.Model, tea.Cmd) {
 
 func (m Model) confirmKey(k string) (tea.Model, tea.Cmd) {
 	switch k {
-	case "y", "s", "S", "enter":
+	case "y", "ctrl+s", "enter":
 		m.confirm = false
 		if m.save(false) {
 			return m.bye()
@@ -486,7 +485,7 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 	switch k {
 	case "q", "ctrl+c":
 		return m.quit()
-	case "S":
+	case "ctrl+s":
 		return m.saveKey()
 	case "m":
 		return m.modeKey()
@@ -507,8 +506,6 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 	case "/":
 		m.typing = true
 		return m, m.search.Focus()
-	case "?":
-		m.full = !m.full
 	case "L":
 		order := []string{"", "side", "stacked", "tabs"}
 		m.lay = order[(slices.Index(order, m.lay)+1)%len(order)]
@@ -523,6 +520,8 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		*c = max(0, *c-1)
 	case "down":
 		*c = min(len(vis)-1, *c+1)
+	case "pgup", "pgdown":
+		*c = paged(k, *c, m.page(m.focus), len(vis))
 	case "home":
 		*c = 0
 	case "end":

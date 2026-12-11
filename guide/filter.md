@@ -49,8 +49,9 @@ work as usual. The rules count only in mode `filtered`; see
 3. Check a target without running anything: `vmchamp filter test https://pypi.org/simple`.
 
 A running machine applies every change at once, for new connections.
-In a terminal, `vmchamp filter` opens the filter view: press `?` for its keys,
-`m` to switch the network mode. Changes there apply only when you save.
+In a terminal, `vmchamp filter` opens the filter view; its keys show at the
+bottom. `@` switches between the rules and the groups, `m` switches the network
+mode. Changes there apply only when you save (`Ctrl+S`).
 
 ### Rule syntax
 

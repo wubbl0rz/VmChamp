@@ -45,7 +45,7 @@ func (m Model) modeKey() (tea.Model, tea.Cmd) {
 		}
 		m.warnText = why
 	case m.Dirty():
-		m.warnText = "changes not saved: save first (S), then m"
+		m.warnText = "changes not saved: save first (Ctrl+S), then m"
 	default:
 		m.pick = pickState{on: true, sel: max(0, slices.Index(m.cfg.Modes, m.cfg.Mode))}
 	}

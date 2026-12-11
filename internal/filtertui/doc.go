@@ -1,7 +1,7 @@
 // Package filtertui is vmchamp filter's full-screen view (Bubble Tea):
 // the rules of a project's rules file on one side, what its machine's
 // network refused (live) on the other. Changes are staged and written
-// only on Shift+S, as filter add, rm and edit write the file: every
+// only on Ctrl+S, as filter add, rm and edit write the file: every
 // other line (comments, blank lines) stays as it is.
 //
 // The model (Model) is plain data driven by messages: it needs no

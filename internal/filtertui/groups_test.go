@@ -172,7 +172,7 @@ func TestGroupsEditStaged(t *testing.T) {
 	if m.flash != "the last include: d on the group deletes it" {
 		t.Errorf("last include: %q", m.flash)
 	}
-	m, _ = press(m, "S", "y")
+	m, _ = press(m, "ctrl+s", "y")
 	if env.writes != 0 || env.gwrites != 1 {
 		t.Fatalf("writes %d %d", env.writes, env.gwrites)
 	}
@@ -218,7 +218,7 @@ func TestGroupsNew(t *testing.T) {
 	if k, h := m.hint(); k != noHint && !strings.Contains(h, "") {
 		t.Errorf("hint %v %q", k, h)
 	}
-	m, _ = press(m, "S")
+	m, _ = press(m, "ctrl+s")
 	if !m.gview.save || env.gwrites != 0 {
 		t.Fatalf("no question before saving a global group")
 	}
@@ -243,7 +243,7 @@ func TestGroupsGlobalWarning(t *testing.T) {
 	if k, h := m.hint(); k != warnHint || h != "global: saving applies it to 3 projects: a, b, myproj" {
 		t.Errorf("hint %v %q", k, h)
 	}
-	m, _ = press(m, "S")
+	m, _ = press(m, "ctrl+s")
 	if v := m.View(); !strings.Contains(v, "@mirrors applies to 3 projects: a, b, myproj") {
 		t.Errorf("question:\n%s", v)
 	}
@@ -278,7 +278,7 @@ func TestGroupsDeleteInUse(t *testing.T) {
 	if m.ownIndex(gkey{"global", "@mirrors"}) >= 0 {
 		t.Error("unused not deleted at once")
 	}
-	m, _ = press(m, "S", "y")
+	m, _ = press(m, "ctrl+s", "y")
 	if strings.Contains(string(env.global), "@office") || strings.Contains(string(env.global), "@mirrors") {
 		t.Errorf("files:\n%s\n%s", env.file, env.global)
 	}
@@ -333,8 +333,8 @@ func TestGroupsJump(t *testing.T) {
 	}
 	m.cur[RulesPane] = 3 // allow ip/tcp 10.0.0.5/32:8080: no group
 	m, _ = press(m, "@")
-	if !m.gview.on || m.gview.cur != 0 {
-		t.Error("@ on a rule without a group")
+	if g, _ := m.curGroup(); !m.gview.on || g.Name != "@pypi" {
+		t.Errorf("@ on a rule without a group: not where it was: %v %q", m.gview.on, g.Name)
 	}
 }
 
@@ -374,7 +374,7 @@ func TestGroupsNewFromRule(t *testing.T) {
 	if m.editing {
 		t.Fatalf("rule not taken: %q", m.editErr)
 	}
-	m, _ = press(m, "S", "y")
+	m, _ = press(m, "ctrl+s", "y")
 	if !strings.Contains(string(env.file), "\nallow name/https @pkgs:@https\n") || string(env.global) != "group @pkgs\n  include pkg.example.net\n" {
 		t.Errorf("rules file:\n%s\nglobal groups file:\n%s", env.file, env.global)
 	}

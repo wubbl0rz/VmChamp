@@ -113,7 +113,7 @@ func TestModeAllConfirm(t *testing.T) {
 func TestModeRefused(t *testing.T) {
 	f := &fakeSwitch{}
 	m := run(modeModel(t, f, "all", "internet", "filtered"), "t", "m")
-	if k, h := m.hint(); m.pick.on || k != warnHint || !strings.Contains(h, "save first (S)") {
+	if k, h := m.hint(); m.pick.on || k != warnHint || !strings.Contains(h, "save first (Ctrl+S)") {
 		t.Errorf("unsaved: pick %t, hint %v %q", m.pick.on, k, h)
 	}
 	m = run(m, "t", "m", "esc")

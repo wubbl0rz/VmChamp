@@ -63,6 +63,10 @@ func (m Model) editKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		_, items := m.suggestions()
 		m.sugSel = min(max(0, len(items)-1), m.sugSel+1)
 		return m, nil
+	case "pgup", "pgdown":
+		_, items := m.suggestions()
+		m.sugSel = paged(msg.String(), m.sugSel, dropRows, len(items))
+		return m, nil
 	case "enter":
 		// While the rule does not read yet, Enter takes the pick like
 		// Tab; a rule that reads it takes as it is.

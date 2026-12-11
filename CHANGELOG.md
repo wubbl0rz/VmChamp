@@ -58,6 +58,14 @@ section after the version it tags).
 
 ### Changed
 
+- **Filter view keys**: every key now shows under the lists, always (two
+  lines at 80 columns); `?` is gone. Save is **Ctrl+S** (`S` no longer
+  saves, also not in the save question). `@` switches between the rules
+  and the groups from anywhere, also from a group's entries; the key line
+  says where it goes. Page Up and Page Down move a page in every list and
+  in the suggestions. Lists that scroll show a scrollbar on their right
+  border instead of a "… N more" line; the group suggestions while
+  editing a rule have one too.
 - **The long help pages moved to the guide on GitHub**: `vmchamp help
   TOPIC` and its pager pages are gone. The reference (feature TOML keys,
   filter rule syntax, network modes, settings, JSON fields, file paths)

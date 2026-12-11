@@ -266,13 +266,15 @@ func projects(n int) string {
 }
 
 // jumpTo shows the groups with the cursor on the group name (the one
-// the rules use: the user's over vmchamp's).
+// the rules use: the user's over vmchamp's); "": where it was.
 func (m *Model) jumpTo(name string) {
 	m.gview.on, m.gview.open = true, gkey{}
 	m.search.SetValue("")
+	if name == "" {
+		return // where it was the last time
+	}
 	rows := m.rows()
 	at := -1
-	m.gview.cur = 0
 	for i, g := range rows {
 		if g.Name == name && (at < 0 || g.own()) {
 			at = i
@@ -280,7 +282,7 @@ func (m *Model) jumpTo(name string) {
 	}
 	if at >= 0 {
 		m.gview.cur = at
-	} else if name != "" {
+	} else {
 		m.say("no group " + name)
 	}
 }
@@ -301,7 +303,7 @@ func (m Model) groupsKey(k string) (tea.Model, tea.Cmd) {
 	switch k {
 	case "q", "ctrl+c":
 		return m.quit()
-	case "S":
+	case "ctrl+s":
 		return m.saveKey()
 	case "esc":
 		switch {
@@ -310,21 +312,21 @@ func (m Model) groupsKey(k string) (tea.Model, tea.Cmd) {
 		case m.cfg.Global:
 			return m.quit()
 		default:
-			m.gview.on = false
+			return m.toRules()
 		}
 	case "@":
 		if !m.cfg.Global {
-			m.gview.on = false
+			return m.toRules()
 		}
 	case "/":
 		m.typing = true
 		return m, m.search.Focus()
-	case "?":
-		m.full = !m.full
 	case "up":
 		*c = max(0, *c-1)
 	case "down":
 		*c = min(len(vis)-1, *c+1)
+	case "pgup", "pgdown":
+		*c = paged(k, *c, m.page(RulesPane), len(vis))
 	case "home":
 		*c = 0
 	case "end":
@@ -369,6 +371,18 @@ func (m Model) groupsKey(k string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// toRules leaves the groups for the main view (rules and blocked); a
+// rule waiting for a new group is edited again, without one.
+func (m Model) toRules() (tea.Model, tea.Cmd) {
+	if m.gview.rule != nil {
+		return m, m.backToRule("")
+	}
+	m.gview.on, m.gview.open = false, gkey{}
+	m.search.SetValue("")
+	m.clamp()
+	return m, nil
+}
+
 // whose is "vmchamp's", "feature docker's": who g is of.
 func whose(g GroupRow) string {
 	if g.Origin == egress.OriginShipped {
@@ -409,7 +423,7 @@ func (m Model) usedBy(g GroupRow) string {
 	return strings.Join(who[:len(who)-1], ", ") + " and " + who[len(who)-1]
 }
 
-// saveKey is S: with global groups changed it asks first (they apply
+// saveKey is Ctrl+S: with global groups changed it asks first (they apply
 // to other projects too).
 func (m Model) saveKey() (tea.Model, tea.Cmd) {
 	switch {
@@ -427,7 +441,7 @@ func (m Model) saveKey() (tea.Model, tea.Cmd) {
 
 func (m Model) saveAskKey(k string) (tea.Model, tea.Cmd) {
 	switch k {
-	case "y", "S", "enter":
+	case "y", "ctrl+s", "enter":
 		m.gview.save = false
 		m.save(false)
 	case "esc", "n", "q":
@@ -463,16 +477,25 @@ func (m Model) entriesKey(k string, g GroupRow) (tea.Model, tea.Cmd) {
 	switch k {
 	case "q", "ctrl+c":
 		return m.quit()
-	case "S":
+	case "ctrl+s":
 		return m.saveKey()
-	case "esc", "@":
+	case "esc":
 		return m.closeGroup()
-	case "?":
-		m.full = !m.full
+	case "@":
+		if m.cfg.Global {
+			break
+		}
+		mm, cmd := m.closeGroup()
+		if m := mm.(Model); m.gview.on {
+			return m.toRules()
+		}
+		return mm, cmd
 	case "up":
 		*c = max(0, *c-1)
 	case "down":
 		*c = min(n-1, *c+1)
+	case "pgup", "pgdown":
+		*c = paged(k, *c, m.page(RulesPane), n)
 	case "home":
 		*c = 0
 	case "end":
@@ -725,6 +748,10 @@ func (m Model) entryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "down":
 		_, items := m.entrySuggestions()
 		m.sugSel = min(max(0, len(items)-1), m.sugSel+1)
+		return m, nil
+	case "pgup", "pgdown":
+		_, items := m.entrySuggestions()
+		m.sugSel = paged(msg.String(), m.sugSel, dropRows, len(items))
 		return m, nil
 	case "enter":
 		if m.checkEntry(); m.editErr != "" && m.acceptEntry() {
