@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -616,6 +617,7 @@ func Run(ctx context.Context, m Model, changed <-chan struct{}) error {
 	// Detect the theme (it may query the terminal) before Bubble Tea
 	// starts reading the terminal itself.
 	ui.Light()
+	keepAttributes(os.Getenv)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
 	go func() {
 		for range changed {

@@ -20,17 +20,31 @@ var (
 	bold = lipgloss.NewStyle().Bold(true)
 	dim  = lipgloss.NewStyle().Faint(true)
 	rev  = lipgloss.NewStyle().Reverse(true)
-	// dialogS is the frame of a question: ANSI yellow.
-	dialogS = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("3")).Padding(0, 2)
 )
+
+// dialogS is the frame of a question: ANSI yellow; no colour without
+// colours (NO_COLOR).
+func dialogS() lipgloss.Style {
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colour("3")).Padding(0, 2)
+}
+
+// colour is c, or no colour at all when vmchamp's output has none
+// (NO_COLOR): the view then keeps reverse, bold and faint (keepAttributes)
+// but must not colour anything itself.
+func colour(c string) lipgloss.TerminalColor {
+	if !ui.Color() {
+		return lipgloss.NoColor{}
+	}
+	return lipgloss.Color(c)
+}
 
 // accentColor is the colour of network mode mode (ui.ModeColor, of the
 // terminal's theme), filtered's for an unknown one.
-func accentColor(mode string) lipgloss.Color {
+func accentColor(mode string) lipgloss.TerminalColor {
 	if ui.ModeColor(mode, false) == "" {
 		mode = "filtered"
 	}
-	return lipgloss.Color(ui.ModeColor(mode, ui.Light()))
+	return colour(ui.ModeColor(mode, ui.Light()))
 }
 
 func accentStyle(mode string) lipgloss.Style {
@@ -510,7 +524,7 @@ func (m Model) dialog() string {
 	k := func(key, what string) string { return ui.Key(key) + " " + what }
 	switch {
 	case m.conflict:
-		return dialogS.Render(bold.Render(m.conflictWhat+" changed on disk.") + "\n\n" +
+		return dialogS().Render(bold.Render(m.conflictWhat+" changed on disk.") + "\n\n" +
 			strings.Join([]string{k("y", "overwrite"), k("r", "reload, drop mine"), k("Esc", "back")}, "   "))
 	case m.confirm || m.gview.save:
 		keys := []string{k("y", "save"), k("n", "discard"), k("Esc", "back")}
@@ -521,7 +535,7 @@ func (m Model) dialog() string {
 		for _, l := range m.globalNote() {
 			notes += "\n" + ui.Yellow(l)
 		}
-		return dialogS.Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
+		return dialogS().Render(bold.Render("Save the changes?") + "  " + m.counts() + notes + "\n\n" + strings.Join(keys, "   "))
 	case m.choice.on:
 		return m.choiceDialog()
 	}

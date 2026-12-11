@@ -99,5 +99,5 @@ func (m Model) choiceDialog() string {
 		"",
 		strings.Join([]string{k("↑↓", "pick"), k("Enter", "allow"), k("Esc", "back")}, "   "),
 	}
-	return dialogS.Render(strings.Join(lines, "\n"))
+	return dialogS().Render(strings.Join(lines, "\n"))
 }

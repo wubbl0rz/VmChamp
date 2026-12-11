@@ -394,6 +394,8 @@ section after the version it tags).
 
 ### Fixed
 
+- With `NO_COLOR` the filter view shows the cursor row again (reverse
+  video, bold and faint stay; only colours go, as NO_COLOR asks).
 - The groups editor (`vmchamp filter groups`) no longer crashes when
   `d` deletes the last entry of a group twice in a row.
 
