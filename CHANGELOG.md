@@ -288,6 +288,9 @@ section after the version it tags).
 
 ### Fixed
 
+- **`vmchamp mounts open` errors say only why**: sshfs's warning about
+  transform_symlinks, printed at every mount, no longer comes first.
+
 - Security: an extra mount (`vmchamp mounts add`) can no longer be
   re-pointed by a machine that writes a dir on its way: its real path is
   recorded when it is added (or at its first start), and start refuses it

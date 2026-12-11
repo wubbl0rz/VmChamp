@@ -442,3 +442,15 @@ func TestOpenSSHFSRefusesMachineHome(t *testing.T) {
 		t.Errorf("no contain: %s %q", out.String(), f.mounted)
 	}
 }
+
+// A failed sshfs (a dir missing in the machine) says why, without the
+// transform_symlinks warning it prints at every mount.
+func TestSSHFSSaid(t *testing.T) {
+	out := "warning: transform_symlinks with contain_symlinks may reject transformed links containing '..' - consider adding -o no_contain_symlinks\nremote: No such file or directory\n"
+	if got := sshfsSaid(out); got != "remote: No such file or directory" {
+		t.Errorf("%q", got)
+	}
+	if got := sshfsSaid("warning: transform_symlinks with contain_symlinks may reject …\n"); got != "" {
+		t.Errorf("only the warning: %q", got)
+	}
+}

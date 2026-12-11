@@ -157,6 +157,19 @@ func machinePath(a, home string) (shown, remote string, err error) {
 // sshfsContains caches sshfsContain per binary, for this run.
 var sshfsContains = map[string]bool{}
 
+// sshfsSaid is sshfs's output as an error's text, without the warning
+// it prints at every mount with transform_symlinks and contain_symlinks
+// (sshfsArgv takes both on purpose): it has nothing to do with a failure.
+func sshfsSaid(out string) string {
+	var keep []string
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "warning: transform_symlinks with contain_symlinks") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.Join(keep, "\n")
+}
+
 // sshfsContain tells whether the sshfs bin has contain_symlinks (by its
 // -h; Debian's build, for one, has it on by default).
 func sshfsContain(bin string) bool {
