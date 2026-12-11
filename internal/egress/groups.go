@@ -158,7 +158,7 @@ var (
 )
 
 // Forge and package groups: what a client needs to fetch from the
-// forge or registry, as seen in a filtered machine (e2e TestLiveGroups
+// forge or registry, as seen in a filtered machine (e2e TestGroupsLive
 // checks them). None includes another group: that goes into the note
 // ("also needs @github"). Not yet: storage.googleapis.com users (go
 // toolchains, flutter), ECR Public, Hugging Face, NuGet, conda,

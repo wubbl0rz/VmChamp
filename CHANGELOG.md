@@ -771,6 +771,13 @@ section after the version it tags).
 
 ### Internal
 
+- e2e `TestGroupsLive` (was `TestLiveGroups`) runs in the weekly live
+  run, on a filtered Debian container: every shipped forge, package and
+  registry group, now with `@claude-code`, `@docker-hub`, `@ghcr` and
+  `@quay`; per group a host of it is blocked with nothing allowed, and
+  the tool's typical install works with only the group allowed.
+  `e2e/run.sh` no longer runs it as a separate vm step after the main
+  run (nightly skips it).
 - Fuzz targets for the groups file (round trip), the asks file, the
   blocks record and its suggestions, `vmchamp-info filter`'s views of the
   host's answers and the host command they offer (it parses in bash as

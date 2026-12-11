@@ -8,7 +8,8 @@
 #                        layer built, the builder bootstrapped), 3
 #                        container reboots, TestFeatures on Podman: ~3 h
 #
-# Then TestLiveGroups (the shipped groups against the real services).
+# The weekly also runs TestGroupsLive (the shipped groups against the real
+# services, on a Debian container).
 # Logs, times and the run's root go under $E2E_WORK (one dir per run);
 # the cache is $E2E_CACHE, kept across runs (the weekly empties it).
 # Runs from the checkout it is in; nothing is pushed or installed.
@@ -77,13 +78,7 @@ VMCHAMP_LIVE_MODE=$suite_mode VMCHAMP_LIVE_DISTROS=${VMCHAMP_LIVE_DISTROS:-all} 
 rc=$?
 echo "main end $(date +%T) exit $rc" >>"$times"
 
-echo "groups start $(date +%T)" >>"$times"
-VMCHAMP_LIVE_GROUPS=1 VMCHAMP_LIVE_MEMORY=3072 VMCHAMP_LIVE_BACKENDS=vm VMCHAMP_LIVE_DISTROS=debian \
-	go test -tags vmlive -count=1 -v -timeout 90m -run TestLiveGroups ./e2e/ </dev/null >"$run/logs/groups.log" 2>&1
-grc=$?
-echo "groups end $(date +%T) exit $grc" >>"$times"
-
 rm -rf "$run/tmp"
-grep -E '^(--- FAIL|FAIL|ok|PASS)' "$run/logs/main.log" "$run/logs/groups.log" >"$run/logs/summary" 2>/dev/null
+grep -E '^(--- FAIL|FAIL|ok|PASS)' "$run/logs/main.log" >"$run/logs/summary" 2>/dev/null
 cat "$times"
-[ $rc -eq 0 ] && [ $grc -eq 0 ]
+[ $rc -eq 0 ]
