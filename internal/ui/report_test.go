@@ -67,6 +67,77 @@ func TestTable(t *testing.T) {
 	}
 }
 
+// On a narrow terminal a long middle column is cut, so the last keeps
+// room: a feature's long requires left its summary only "…".
+func TestTableSqueeze(t *testing.T) {
+	defer func(c bool, tw func() int) { color, termWidth = c, tw }(color, termWidth)
+	color, termWidth = true, func() int { return 50 }
+	var b strings.Builder
+	Table(&b, []string{"name", "requires", "summary"}, [][]string{
+		{"podman", "not container on alma8; not with docker on alma8", "rootless Podman for the user"},
+		{"build", "any", "C/C++ build tools"},
+	})
+	lines := strings.Split(strings.TrimSuffix(escape.ReplaceAllString(b.String(), ""), "\n"), "\n")
+	for _, l := range lines {
+		if n := Visible(l); n > 50 {
+			t.Errorf("line of %d: %q", n, l)
+		}
+	}
+	if !strings.Contains(lines[1], "not container…  rootless Podman") || !strings.Contains(lines[2], "C/C++ build tools") {
+		t.Errorf("got\n%s", strings.Join(lines, "\n"))
+	}
+	// Wide enough: nothing cut.
+	termWidth = func() int { return 200 }
+	b.Reset()
+	Table(&b, []string{"name", "requires", "summary"}, [][]string{{"podman", "not container on alma8; not with docker on alma8", "rootless"}})
+	if !strings.Contains(escape.ReplaceAllString(b.String(), ""), "on alma8  rootless") {
+		t.Errorf("got\n%s", b.String())
+	}
+}
+
+// On a terminal a long KV value, problem or header goes on indented,
+// broken at a space (a header before a " · "), not mid-word at the edge
+// under the keys and tags; piped, nothing is broken.
+func TestWrapOnTerminal(t *testing.T) {
+	defer func(c bool, tw func() int) { color, termWidth = c, tw }(color, termWidth)
+	color, termWidth = true, func() int { return 40 }
+	plain := func(s string) string { return escape.ReplaceAllString(s, "") }
+	var b strings.Builder
+	KV(&b, "theme", "auto%s", Aside("default · the colors of the network modes"))
+	if got, want := plain(b.String()), "    theme       auto · default · the\n                colors of the network\n                modes\n"; got != want {
+		t.Errorf("KV:\n%s\nwant\n%s", got, want)
+	}
+	b.Reset()
+	Problem(&b, KindWarning, "nixpod: project directory gone · /var/tmp/nix", "vmchamp move --relink · in its new directory takes it over")
+	for _, l := range strings.Split(strings.TrimSuffix(plain(b.String()), "\n"), "\n") {
+		if len([]rune(l)) > 39 {
+			t.Errorf("line of %d: %q", len([]rune(l)), l)
+		}
+	}
+	if got := plain(b.String()); !strings.Contains(got, "\n  vmchamp move --relink · in its new\n    directory") {
+		t.Errorf("problem:\n%s", got)
+	}
+	if got, want := plain(Wrap("vmchamp  1.0  all fine"+Aside("docker 29 · kvm · 3 machines, 2 running"), 2)), "vmchamp  1.0  all fine · docker 29\n  · kvm · 3 machines, 2 running"; got != want {
+		t.Errorf("Wrap:\n%s\nwant\n%s", got, want)
+	}
+	// A value of several lines goes on under the value, piped too.
+	termWidth = func() int { return 80 }
+	for _, c := range []bool{true, false} {
+		color = c
+		b.Reset()
+		KV(&b, "devices", "ANT Stick · attached\nLedger Nano · not attached")
+		if got, want := plain(b.String()), "    devices     ANT Stick · attached\n                Ledger Nano · not attached\n"; got != want {
+			t.Errorf("color %v:\n%s\nwant\n%s", c, got, want)
+		}
+	}
+	color = false
+	b.Reset()
+	KV(&b, "theme", "auto · default · the colors of the network modes, long enough")
+	if strings.Count(b.String(), "\n") != 1 {
+		t.Errorf("piped KV broken:\n%s", b.String())
+	}
+}
+
 // SplitFix leaves no C1 control (U+009B is a CSI, as UTF-8 too) in what
 // or fix, nor any other control but newline and tab.
 func TestSplitFixC1(t *testing.T) {
