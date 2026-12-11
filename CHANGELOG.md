@@ -149,6 +149,8 @@ section after the version it tags).
 
 ### Changed
 
+- The Christmas tree in the greeting (Advent) has a star and baubles.
+
 - `vmchamp fork` leaves the settings `mounts` and `devices` out: they are
   this host's paths and USB devices, and a mount dir missing on the
   target made start fail there. The question and the line after the fork
