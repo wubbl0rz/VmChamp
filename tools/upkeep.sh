@@ -27,7 +27,7 @@ usage() {
 usage: tools/upkeep.sh [-q] [--only CHECK[,CHECK...]] [--live]
        tools/upkeep.sh --reviewed shared|groups|claude-code|advisories
 
-checks: bundle advisories patches distros urls groups claude-code go
+checks: bundle viewer advisories patches distros urls groups claude-code go
 release nix shared (and live, only with --live)
 
   -q              print only what is not OK (and the summary)
@@ -45,6 +45,7 @@ EOF
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 state=$repo/tools/upkeep.state
 qs=$repo/tools/qemu-static
+vs=$repo/tools/viewer-static
 # The bundle's pins and images: ARG lines of the release Dockerfile.
 release_df=$repo/tools/release/Dockerfile
 W=${UPKEEP_DIR:-/var/tmp/upkeep}
@@ -73,7 +74,7 @@ NIXPKGS_RELEASES=${UPKEEP_NIXPKGS_RELEASES:-https://releases.nixos.org/nixpkgs}
 # The S3 listing behind releases.nixos.org (a query is added).
 NIXPKGS_LIST=${UPKEEP_NIXPKGS_LIST:-https://nix-releases.s3.amazonaws.com/}
 
-all_checks=(bundle advisories patches distros urls groups claude-code go release nix shared live)
+all_checks=(bundle viewer advisories patches distros urls groups claude-code go release nix shared live)
 only="" live=0 quiet=0 reviewed=""
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -564,6 +565,80 @@ check_bundle() {
 	fi
 }
 
+# --- 1b. viewer ------------------------------------------------------------
+
+# check_viewer: the viewer bundle's pins (TigerVNC, FLTK 1.3, x.org's
+# libraries) against upstream, the tarballs still there, and its Alpine
+# packages (the stage builds on ARG ALPINE, which check bundle watches).
+# A new version is taken once it is AGE_DAYS old.
+check_viewer() {
+	section "viewer: TigerVNC, FLTK, x.org libraries, Alpine packages (tools/viewer-static)"
+	local tv fv tags newest u
+	tv=$(pin TIGERVNC_VERSION)
+	fv=$(pin FLTK_VERSION)
+
+	# TigerVNC: x.y.80 and up are betas of the next release.
+	if tags=$(git ls-remote --tags --refs https://github.com/TigerVNC/tigervnc.git 'v*' | awk '{ sub("refs/tags/v", "", $2); print $2 }'); then
+		newest=$(grep -E '^[0-9]+\.[0-9]+\.[0-7]?[0-9]$' <<<"$tags" | sort -V | tail -n 1)
+		if [ "$newest" = "$tv" ]; then
+			report OK viewer "tigervnc $tv is the newest release" "https://github.com/TigerVNC/tigervnc/releases"
+		else
+			report NEW viewer "tigervnc $newest is out, pinned $tv: bump TIGERVNC_VERSION and TIGERVNC_SHA256 in tools/release/Dockerfile once it is $AGE_DAYS days old (does it still take FLTK 1.3?)" "https://github.com/TigerVNC/tigervnc/releases/tag/v$newest"
+		fi
+	else
+		report FAIL viewer "tigervnc: git ls-remote of github.com/TigerVNC/tigervnc failed" "git ls-remote --tags https://github.com/TigerVNC/tigervnc.git"
+	fi
+	u="$GITHUB_DL/TigerVNC/tigervnc/archive/refs/tags/v$tv.tar.gz"
+	if probe "$u" && [ "$P_CODE" -lt 400 ]; then
+		report OK viewer "tigervnc v$tv's archive still on GitHub"
+	else
+		report FAIL viewer "tigervnc v$tv's archive: GitHub answers ${P_CODE:-nothing} ${P_ERR}" "$u"
+	fi
+
+	# FLTK: TigerVNC 1.16 takes 1.3 only, so the newest 1.3.
+	if tags=$(git ls-remote --tags --refs https://github.com/fltk/fltk.git 'release-1.3.*' | awk '{ sub("refs/tags/release-", "", $2); print $2 }'); then
+		newest=$(grep -E '^1\.3\.[0-9]+$' <<<"$tags" | sort -V | tail -n 1)
+		if [ "$newest" = "$fv" ]; then
+			report OK viewer "fltk $fv is the newest 1.3" "https://github.com/fltk/fltk/releases"
+		else
+			report NEW viewer "fltk $newest is out, pinned $fv: bump FLTK_VERSION and FLTK_SHA256 in tools/release/Dockerfile once it is $AGE_DAYS days old" "https://github.com/fltk/fltk/releases/tag/release-$newest"
+		fi
+	else
+		report FAIL viewer "fltk: git ls-remote of github.com/fltk/fltk failed" "git ls-remote --tags https://github.com/fltk/fltk.git"
+	fi
+
+	# x.org's libraries, from their release folder.
+	local list lib var pv nv
+	if list=$(get https://www.x.org/releases/individual/lib/ | grep -oE 'lib[A-Za-z]+-[0-9]+\.[0-9]+(\.[0-9]+)?\.tar\.xz' | sort -u); then
+		local old=()
+		for lib in libXau libXdmcp libXrender libXfixes libXft libXcursor libXinerama libXrandr libXdamage; do
+			var=$(tr '[:lower:]' '[:upper:]' <<<"$lib")_VERSION
+			pv=$(pin "$var")
+			nv=$(sed -nE "s/^$lib-([0-9.]+)\.tar\.xz$/\1/p" <<<"$list" | sort -V | tail -n 1)
+			if [ -z "$nv" ]; then
+				old+=("$lib: not in the listing (pinned $pv)")
+			elif [ "$nv" != "$pv" ]; then
+				old+=("$lib $nv (pinned $pv; $var)")
+			fi
+		done
+		if [ ${#old[@]} -eq 0 ]; then
+			report OK viewer "x.org: the 9 pinned libraries are the newest" "https://www.x.org/releases/individual/lib/"
+		else
+			report NEW viewer "x.org: ${#old[@]} pinned libraries have newer releases: bump *_VERSION and *_SHA256 in tools/release/Dockerfile once $AGE_DAYS days old" "https://www.x.org/releases/individual/lib/"
+			local o
+			for o in "${old[@]}"; do detail "$o"; done
+		fi
+	else
+		report FAIL viewer "x.org: no listing of the libraries" "https://www.x.org/releases/individual/lib/"
+	fi
+
+	local alpine
+	alpine=$(sed -n 's/^ARG ALPINE=//p' "$release_df")
+	alpine=${alpine%@*}
+	alpine=${alpine#*:}
+	check_apk "${alpine%.*}" "apk, viewer stage" "$vs/viewer-amd64.versions" viewer
+}
+
 # check_pinned_image NAME IMAGE@DIGEST [CHECK]: the tag still names the
 # digest, the digest still pulls.
 check_pinned_image() {
@@ -583,19 +658,24 @@ check_pinned_image() {
 	fi
 }
 
-# check_apk BRANCH (3.24) [SECTION]: the recorded Alpine packages (only
-# SECTION's, if given) against the branch's index now. Alpine keeps only
-# the newest build, so a newer one breaks the recorded build.
+# check_apk BRANCH (3.24) [SECTION] [VERSIONS] [CHECK]: the recorded
+# Alpine packages (only SECTION's, if given; of the vmassets record, or
+# VERSIONS) against the branch's index now. Alpine keeps only the newest
+# build, so a newer one breaks the recorded build.
 check_apk() {
-	local br=$1 sec=${2:-} idx=$W/dl/apkindex-$1.txt r
+	local br=$1 sec=${2:-} file=${3:-$qs/vmassets-amd64.versions} ck=${4:-bundle} idx=$W/dl/apkindex-$1.txt r
+	local rebuild="VMASSETS_UPDATE=1 tools/qemu-static/build.sh" doc=docs/dev/qemu-static.md
+	if [ "$ck" = viewer ]; then
+		rebuild="VIEWER_UPDATE=1 tools/viewer-static/build.sh" doc=docs/dev/viewer-static.md
+	fi
 	: >"$idx"
 	for r in main community; do
 		get "https://dl-cdn.alpinelinux.org/alpine/v$br/$r/x86_64/APKINDEX.tar.gz" | tar -xzOf - APKINDEX 2>/dev/null |
 			awk -F: '$1 == "P" { p = substr($0, 3) } $1 == "V" { print p "-" substr($0, 3) }' >>"$idx" ||
-			{ report FAIL bundle "alpine v$br $r: no APKINDEX" "https://dl-cdn.alpinelinux.org/alpine/v$br/"; return; }
+			{ report FAIL "$ck" "alpine v$br $r: no APKINDEX" "https://dl-cdn.alpinelinux.org/alpine/v$br/"; return; }
 	done
 	local recorded changed=() pkg name now_v
-	recorded=$(awk -v sec="$sec" 'sec == "" { print; next } $0 == "# " sec { on = 1; next } /^$/ { on = 0 } on' "$qs/vmassets-amd64.versions" |
+	recorded=$(awk -v sec="$sec" 'sec == "" { print; next } $0 == "# " sec { on = 1; next } /^$/ { on = 0 } on' "$file" |
 		grep -E '^[a-z0-9][A-Za-z0-9._+-]*-[0-9][^-]*-r[0-9]+$' | sort -u)
 	while read -r pkg; do
 		name=$(sed -E 's/-[^-]+-r[0-9]+$//' <<<"$pkg")
@@ -604,9 +684,9 @@ check_apk() {
 		[ "$now_v" = "$pkg" ] || changed+=("$pkg -> ${now_v:-gone}")
 	done <<<"$recorded"
 	if [ ${#changed[@]} -eq 0 ]; then
-		report OK bundle "alpine v$br${sec:+ ($sec)}: the $(wc -l <<<"$recorded") recorded packages are still current"
+		report OK "$ck" "alpine v$br${sec:+ ($sec)}: the $(wc -l <<<"$recorded") recorded packages are still current"
 	else
-		report NEW bundle "alpine v$br${sec:+ ($sec)}: ${#changed[@]} of $(wc -l <<<"$recorded") recorded packages have newer builds: the next build fails until VMASSETS_UPDATE=1 tools/qemu-static/build.sh" "docs/dev/qemu-static.md"
+		report NEW "$ck" "alpine v$br${sec:+ ($sec)}: ${#changed[@]} of $(wc -l <<<"$recorded") recorded packages have newer builds: the next build fails until $rebuild" "$doc"
 		local c
 		for c in "${changed[@]:0:12}"; do detail "$c"; done
 		[ ${#changed[@]} -gt 12 ] && detail "… and $((${#changed[@]} - 12)) more"
@@ -1637,6 +1717,7 @@ fi
 
 [ "$quiet" = 1 ] || echo "upkeep $today (work dir $W)"
 want bundle && check_bundle
+want viewer && check_viewer
 want advisories && check_advisories
 want patches && check_patches
 want distros && check_distros

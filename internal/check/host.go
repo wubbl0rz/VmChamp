@@ -38,6 +38,7 @@ func Host(e *Env) Section {
 		name = u.Username
 	}
 	s.Items = append(s.Items, systemFileItems(readFile, name)...)
+	s.Items = append(s.Items, viewerItem(engine.LookViewerTool()))
 	// For a vm project, as Info without a project (vm is the default),
 	// else only verbose: qemu -version takes time.
 	if vm := e != nil && e.Backend == engine.BackendVM; vm || e == nil || e.Backend == "" || e.Verbose {
@@ -45,6 +46,24 @@ func Host(e *Env) Section {
 		s.Items = append(s.Items, sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), vm))
 	}
 	return s
+}
+
+// viewerItem is the VNC viewer start --desktop runs (engine.ViewerTool):
+// where it is from; none is Info, as only --desktop needs one.
+func viewerItem(path, source, version string, err error) Item {
+	if err != nil {
+		return Item{Status: Info, Label: "vnc viewer", Brief: "no vnc viewer", Detail: err.Error()}
+	}
+	brief := "vncviewer"
+	if version != "" {
+		brief += " " + version
+	}
+	brief += " (" + source + ")"
+	it := Item{Status: Info, Label: "vnc viewer", Brief: brief}
+	if source != engine.SourceEmbedded {
+		it.Detail = brief + ": " + path
+	}
+	return it
 }
 
 // sandboxItem is how the virtiofsd of vm machines is sandboxed: mode is

@@ -1,0 +1,132 @@
+tigervnc 1.16.2 sha256:b107c0c8b8a962594281690366c24186e95c2ea4a169acbc0076aa62ed01f467
+fltk 1.3.11 sha256:92805abc84505e3e7e27aec775ab0754ecb4182fe2d8ff2a9d568ccdcb2811ac
+libXau 1.0.12 sha256:74d0e4dfa3d39ad8939e99bda37f5967aba528211076828464d2777d477fc0fb
+libXdmcp 1.1.5 sha256:d8a5222828c3adab70adf69a5583f1d32eb5ece04304f7f8392b6a353aa2228c
+libXrender 0.9.13 sha256:3fe88c609df6782e1e7af2e4de36b2563d70cd70ff7dcb1cda561ad64912bb64
+libXfixes 6.0.2 sha256:39f115d72d9c5f8111e4684164d3d68cc1fd21f9b27ff2401b08fddfc0f409ba
+libXft 2.3.9 sha256:60a25b78945ed6932635b3bb1899a517d31df7456e69867ffba27f89ff3976f5
+libXcursor 1.2.3 sha256:fde9402dd4cfe79da71e2d96bb980afc5e6ff4f8a7d74c159e1966afb2b2c2c0
+libXinerama 1.1.6 sha256:d00fc1599c303dc5cbc122b8068bdc7405d6fcb19060f4597fc51bd3a8be51d7
+libXrandr 1.5.5 sha256:72b922c2e765434e9e9f0960148070bd4504b288263e2868a4ccce1b7cf2767a
+libXdamage 1.1.7 sha256:127067f521d3ee467b97bcb145aeba1078e2454d448e8748eb984d5b397bde24
+image alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc (viewer, pack)
+
+# apk, viewer stage
+acl-libs-2.3.2-r1
+alpine-baselayout-3.8.0-r0
+alpine-baselayout-data-3.8.0-r0
+alpine-keys-2.6-r0
+alpine-release-3.25.0-r0
+apk-tools-3.0.12-r0
+binutils-2.45.1-r1
+brotli-1.2.1-r0
+brotli-dev-1.2.1-r0
+brotli-libs-1.2.1-r0
+brotli-static-1.2.1-r0
+build-base-0.5-r4
+busybox-1.38.0-r9
+busybox-binsh-1.38.0-r9
+bzip2-dev-1.0.8-r6
+bzip2-static-1.0.8-r6
+ca-certificates-bundle-20261020-r0
+cmake-4.3.4-r0
+expat-2.11.0-r0
+expat-dev-2.11.0-r0
+expat-static-2.11.0-r0
+file-5.48-r0
+fontconfig-2.18.4-r0
+fontconfig-dev-2.18.4-r0
+fontconfig-static-2.18.4-r0
+fortify-headers-3.0.2-r0
+freetype-2.14.3-r0
+freetype-dev-2.14.3-r0
+freetype-static-2.14.3-r0
+g++-15.2.0-r9
+gcc-15.2.0-r9
+gmp-6.3.0-r4
+isl26-0.26-r2
+jansson-2.15.1-r0
+libapk-3.0.12-r0
+libarchive-3.8.11-r1
+libatomic-15.2.0-r9
+libbsd-0.12.2-r0
+libbz2-1.0.8-r6
+libcrypto3-3.5.10-r0
+libexpat-2.11.0-r0
+libffi-3.8.3-r0
+libgcc-15.2.0-r9
+libgcc-static-15.2.0-r9
+libgomp-15.2.0-r9
+libjpeg-turbo-3.1.3-r0
+libjpeg-turbo-dev-3.1.3-r0
+libjpeg-turbo-static-3.1.3-r0
+libmagic-5.48-r0
+libmd-1.3.0-r0
+libncursesw-6.6_p20261114-r0
+libpanelw-6.6_p20261114-r0
+libpng-1.6.59-r0
+libpng-dev-1.6.59-r0
+libpng-static-1.6.59-r0
+libssl3-3.5.10-r0
+libstdc++-15.2.0-r9
+libstdc++-dev-15.2.0-r9
+libturbojpeg-3.1.3-r0
+libuv-1.52.1-r0
+libx11-1.8.14-r0
+libx11-dev-1.8.14-r0
+libx11-static-1.8.14-r0
+libxau-1.0.12-r0
+libxau-dev-1.0.12-r0
+libxcb-1.17.0-r2
+libxcb-dev-1.17.0-r2
+libxcb-static-1.17.0-r2
+libxdmcp-1.1.5-r1
+libxdmcp-dev-1.1.5-r1
+libxext-1.3.7-r0
+libxext-dev-1.3.7-r0
+libxext-static-1.3.7-r0
+libxfixes-6.0.2-r0
+libxfixes-dev-6.0.2-r0
+libxi-1.8.4-r0
+libxi-dev-1.8.4-r0
+libxi-static-1.8.4-r0
+linux-headers-7.2.1-r0
+linux-pam-1.7.3-r0
+linux-pam-dev-1.7.3-r0
+lz4-libs-1.10.0-r1
+make-4.4.1-r4
+mpc1-1.3.1-r1
+mpdecimal-4.0.1-r0
+mpfr4-4.2.2-r0
+musl-1.2.6-r7
+musl-dev-1.2.6-r7
+musl-utils-1.2.6-r7
+ncurses-terminfo-base-6.6_p20261114-r0
+patch-2.8.1-r0
+perl-5.44.0-r0
+pixman-0.46.4-r0
+pixman-dev-0.46.4-r0
+pixman-static-0.46.4-r0
+pkgconf-3.0.11-r0
+pyc-3.14.11-r0
+python3-3.14.11-r0
+python3-pyc-3.14.11-r0
+python3-pycache-pyc0-3.14.11-r0
+readline-8.3.3-r1
+rhash-libs-1.4.6-r1
+samurai-1.3-r0
+scanelf-1.3.11-r0
+skalibs-libs-2.16.0.0-r0
+sqlite-libs-3.54.1-r0
+ssl_client-1.38.0-r9
+util-macros-1.20.2-r0
+utmps-libs-0.1.3.4-r1
+xcb-proto-1.17.0-r1
+xcb-proto-pyc-1.17.0-r1
+xorgproto-2026.1-r0
+xtrans-1.6.0-r0
+xz-libs-5.8.5-r0
+zlib-1.4-r0
+zlib-dev-1.4-r0
+zlib-static-1.4-r0
+zstd-libs-1.6.0-r1

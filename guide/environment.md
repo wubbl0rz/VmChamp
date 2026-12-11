@@ -10,6 +10,7 @@ defaults and the settings of `vmchamp self config` (`~/.config/vmchamp/config.to
 | `VMCHAMP_DIR` | keep config, cache and data under this absolute directory instead of the XDG directories; vmchamp then sees only the projects and machines kept there | `VMCHAMP_DIR=/srv/vmchamp` |
 | `VMCHAMP_ENGINE` | `vm` (its only value) ignores the host's Docker or Podman: vm bases build in the builder vm, containers cannot run | `VMCHAMP_ENGINE=vm` |
 | `VMCHAMP_EDITOR` | the editor `vmchamp-open` opens in: `zed`, `vscode`, `cursor` or `jetbrains`; unset, the first of them on the host. Set it where `vmchamp start` runs | `VMCHAMP_EDITOR=zed` |
+| `VMCHAMP_VNCVIEWER` | the VNC viewer `vmchamp start --desktop` opens, instead of vmchamp's own (built in) or the host's `vncviewer`; it gets `-SendPrimary=0` and the socket path | `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer` |
 | `VMCHAMP_THEME` | `dark` or `light`: the colors when the config's `theme` is `auto`, without asking the terminal | `VMCHAMP_THEME=light` |
 
 Where the files go: [self](self.md#where-vmchamp-keeps-its-files).
@@ -62,7 +63,6 @@ vmchamp itself.
 | `VMCHAMP_VIRTIOFSD` | the virtiofsd that shares `/work` into a vm | `VMCHAMP_VIRTIOFSD=/usr/libexec/virtiofsd` |
 | `VMCHAMP_QEMU_DATA` | qemu's data directory (`-L`: firmware, option ROMs) | `VMCHAMP_QEMU_DATA=/usr/share/qemu` |
 | `VMCHAMP_VSOCKD` | the vhost-device-vsock of network mode closed; needs vmchamp's patched one | `VMCHAMP_VSOCKD=$HOME/src/vsockd` |
-| `VMCHAMP_VNCVIEWER` | the VNC viewer `vmchamp start --desktop` opens, instead of the built-in one or the host's `vncviewer`; it gets `-SendPrimary=0` and the socket path | `VMCHAMP_VNCVIEWER=/usr/bin/vncviewer` |
 | `VMCHAMP_UPGRADE_URL` | where `vmchamp self upgrade` fetches releases (a mirror, a test server); the release key's signature still decides | `VMCHAMP_UPGRADE_URL=http://127.0.0.1:8000` |
 | `VMCHAMP_CONSOLE_MAX` | the size in bytes at which the vm's console log rotates (default 8 MiB) | `VMCHAMP_CONSOLE_MAX=65536` |
 | `VMCHAMP_POPUP_SCALE` | the scale of vmchamp's own window (`vmchamp-notify --popup`, experimental), 1 to 3, instead of the display's `Xft.dpi` / 96 | `VMCHAMP_POPUP_SCALE=2` |

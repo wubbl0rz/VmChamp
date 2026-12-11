@@ -7,7 +7,8 @@
 # On the workvm, which needs only git, docker with buildx, and curl.
 # Everything that builds is a stage of tools/release/Dockerfile, run by
 # one docker buildx build with the tag as its context (git archive): the
-# vmassets bundle (the recorded one; built only when no release has it),
+# vmassets and viewer bundles (the recorded ones; built only when no
+# release has them),
 # the sources tarball, the binary, the .deb and .rpm, SHA256SUMS and the
 # AUR files. A preflight checks everything (version, changelog, release
 # notes, clean
@@ -395,6 +396,14 @@ build) bundle_from=built vm_text="$vm_text (stages qemu … of $dockerfile)" ;;
 offline) err "cannot reach GitHub's releases to fetch the vmassets bundle" "check the network" ;;
 *) bundle_from=recorded ;;
 esac
+vw=$(tools/vmassets.sh --viewer plan "$arch" 2>&1) || err "tools/vmassets.sh --viewer plan failed: $vw" "see above"
+vw_how=${vw%% *}
+vw_text=${vw#* }
+case $vw_how in
+build) viewer_from=built vw_text="$vw_text (stages viewer … of $dockerfile)" ;;
+offline) err "cannot reach GitHub's releases to fetch the viewer bundle" "check the network" ;;
+*) viewer_from=recorded ;;
+esac
 
 # --- the repos ---
 if [ -n "$no_repo" ]; then
@@ -460,6 +469,7 @@ echo "  tag        ${tag_line:-$tag}, $tree"
 echo "  changelog  ${changelog#CHANGELOG.md: }"
 echo "  notes      $notesline"
 echo "  vmassets   $vm_text"
+echo "  viewer     $vw_text"
 echo "  key        $keyline"
 echo "  checks     $checks"
 echo "  repos      $repoline"
@@ -504,22 +514,26 @@ if [ -n "$tag_new" ]; then
 	echo "tagged $tag at HEAD ($head_short), here only"
 fi
 
-# The recorded bundle into the cache (checked there and again in the
-# stage), and only it into the named context.
+# The recorded bundles into the cache (checked there and again in the
+# stage), and only they into the named context.
 mkdir -p build
 bundlectx=$(mktemp -d "$(pwd)/build/.bundlectx.XXXXXX")
 if [ "$bundle_from" = recorded ]; then
 	tools/vmassets.sh get "$arch" >/dev/null
 	cp "$(tools/vmassets.sh cache)/$(cut -d' ' -f1 "tools/qemu-static/vmassets-$arch.sha256").tar.xz" "$bundlectx/vmassets-$arch.tar.xz"
 fi
+if [ "$viewer_from" = recorded ]; then
+	tools/vmassets.sh --viewer get "$arch" >/dev/null
+	cp "$(tools/vmassets.sh --viewer cache)/$(cut -d' ' -f1 "tools/viewer-static/viewer-$arch.sha256").tar.xz" "$bundlectx/viewer-$arch.tar.xz"
+fi
 epoch=$(git log -1 --format=%ct "$tag^{commit}")
 rm -rf "$out"
 mkdir -p "$out"
 t0=$(date +%s)
-echo "building $tag in $dockerfile (bundle: $bundle_from) …"
+echo "building $tag in $dockerfile (bundle: $bundle_from, viewer: $viewer_from) …"
 build out "$tag" --pull --no-cache-filter go,packages,repotools \
 	--build-arg VERSION="$version" --build-arg SOURCE_DATE_EPOCH="$epoch" \
-	--build-arg BUNDLE_FROM="$bundle_from" \
+	--build-arg BUNDLE_FROM="$bundle_from" --build-arg VIEWER_FROM="$viewer_from" \
 	--build-context bundlectx="$bundlectx" \
 	--output type=local,dest="$out" || die "the build failed (above); the tag $tag stays: run it again"
 build repotools "$tag" --no-cache-filter repotools --load -t "$image" --label "vmchamp.release=$tag" >/dev/null 2>&1 ||
@@ -533,7 +547,7 @@ echo "built in $(($(date +%s) - t0)) s"
 } >"$out/NOTES.md" || die "RELEASE-NOTES.md has no section $tag"
 deb=vmchamp_${version}_$arch.deb
 rpm=vmchamp-$version-1.x86_64.rpm
-assets="vmchamp-linux-$arch vmassets-$arch.tar.xz SHA256SUMS SHA256SUMS.minisig2 vmchamp-$version-sources.tar.xz THIRD-PARTY-GO.txt $deb $rpm"
+assets="vmchamp-linux-$arch vmassets-$arch.tar.xz viewer-$arch.tar.xz SHA256SUMS SHA256SUMS.minisig2 vmchamp-$version-sources.tar.xz THIRD-PARTY-GO.txt $deb $rpm"
 for f in $assets aur/vmchamp-bin/PKGBUILD aur/vmchamp-bin/.SRCINFO; do
 	[ "$f" = SHA256SUMS.minisig2 ] || [ -f "$out/$f" ] || die "the build made no $out/$f"
 done
