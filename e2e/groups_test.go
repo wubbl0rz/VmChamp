@@ -236,6 +236,8 @@ func groupBlocked(t *testing.T, m *machine, c groupCase) {
 	t.Helper()
 	setRules(t, m, "# TestGroupsLive: nothing allowed")
 	t0 := time.Now()
+	// groupCheck's --since reaches up to 1.5s back: out of its window.
+	defer time.Sleep(2 * time.Second)
 	out, err := m.ssh(t, cmdTimeout, "curl -sS -m 15 -o /dev/null https://"+c.probe+"/ 2>&1")
 	if err == nil {
 		t.Errorf("%s: https://%s/ answered with nothing allowed (filtered):\n%s", c.name, c.probe, indent(out))
