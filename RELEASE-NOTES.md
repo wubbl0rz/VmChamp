@@ -5,6 +5,8 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
+## v0.1.0-beta.2 — 2026-12-12
+
 Everything new since the first beta (v0.1.0-beta), in one place: what you
 need to do, then what you can try.
 

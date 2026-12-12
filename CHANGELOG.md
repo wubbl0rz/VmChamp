@@ -6,6 +6,8 @@ section after the version it tags).
 
 ## Unreleased
 
+## v0.1.0-beta.2 — 2026-12-12
+
 ### New
 
 - `vmchamp help --guide` shows the whole guide at once in a pager: a
