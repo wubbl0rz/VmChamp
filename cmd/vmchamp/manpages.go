@@ -65,6 +65,33 @@ func manPages(guideFS fs.FS) ([]manPage, error) {
 // reGuideLine is a page's line in guide/README.md: its file and summary.
 var reGuideLine = regexp.MustCompile(`(?m)^- \[[^\]]+\]\(([a-z-]+\.md)\)(?: \([a-z]+\))?: (.+)$`)
 
+// guideLines are the pages guide/README.md lists: each file's summary,
+// and the files in the README's order.
+func guideLines(guideFS fs.FS) (summaries map[string]string, order []string, err error) {
+	readme, err := fs.ReadFile(guideFS, "README.md")
+	if err != nil {
+		return nil, nil, err
+	}
+	summaries = map[string]string{}
+	for _, m := range reGuideLine.FindAllStringSubmatch(string(readme), -1) {
+		summaries[m[1]] = m[2]
+		order = append(order, m[1])
+	}
+	return summaries, order, nil
+}
+
+// pageSummary is a guide page's one line: a command's summary, the
+// tagline for README.md, else its line in guide/README.md ("": none).
+func pageSummary(file string, summaries map[string]string) string {
+	if file == "README.md" {
+		return strings.TrimSuffix(tagline, ".")
+	}
+	if d, ok := findDoc(strings.TrimSuffix(file, ".md")); ok {
+		return d.summary
+	}
+	return summaries[file]
+}
+
 // renderManPages renders the guide's pages: their files under a man
 // directory and their text. date is the pages' date, "" for none.
 func renderManPages(guideFS fs.FS, date string) (map[string]string, error) {
@@ -72,13 +99,9 @@ func renderManPages(guideFS fs.FS, date string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	readme, err := fs.ReadFile(guideFS, "README.md")
+	summaries, _, err := guideLines(guideFS)
 	if err != nil {
 		return nil, err
-	}
-	summaries := map[string]string{}
-	for _, m := range reGuideLine.FindAllStringSubmatch(string(readme), -1) {
-		summaries[m[1]] = m[2]
 	}
 	byFile := map[string]manPage{}
 	for _, p := range pages {
@@ -91,13 +114,9 @@ func renderManPages(guideFS fs.FS, date string) (map[string]string, error) {
 			return nil, err
 		}
 		body, usage := manBody(string(md))
-		summary := summaries[p.file]
-		if d, ok := findDoc(strings.TrimSuffix(p.file, ".md")); ok {
-			summary = d.summary
-		}
+		summary := pageSummary(p.file, summaries)
 		see := []string{"vmchamp(1)"}
 		if p.file == "README.md" {
-			summary = strings.TrimSuffix(tagline, ".")
 			usage = []string{"vmchamp COMMAND [options]", "vmchamp --version"}
 			see = nil
 		}
