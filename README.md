@@ -12,17 +12,48 @@
 </div>
 
 <p align="center">
-    <br>
-    <img src="https://raw.githubusercontent.com/wubbl0rz/assets/master/vmchamp/demo.gif" alt="vmchamp demo: vmchamp start in a project dir, ready in under a second, inside the machine with the project in /work" width="100%" />
+  <br>
+  <img src="https://raw.githubusercontent.com/wubbl0rz/assets/master/vmchamp/demo.gif" alt="vmchamp start: the project's own machine, ready in under a second, the project in /work">
+  <br>
+  <b><a href="DEMO.md">View the demo: 13 things VmChamp can do</a></b>
 </p>
 
-## Prerequisites
+## ✨ Features
 
-- Linux on x86-64
+- Linux VMs and containers with all major [distros](guide/distros.md). Ready in seconds.
+- All included: one binary, QEMU built in. No libvirt. 
+- Network under control: closed, filtered, internet or all.
+- Easy port forwarding to your host.
+- Extra tools one keypress away: Docker, Podman, mise, Nix, Chrome, a desktop, ...
+- Mount host folders into the machine. Readonly by default.
+- Passtrough USB devices that can be attached/removed live.
+- Scratch machines: try anything and then throw it away.
+- AI agent support: full permissions inside but sandboxed
+
+## 🤔 Why?
+
+I wanted one tool that can cover (among other things):
+
+- Fast dev environments. One per project.
+- Tests on the major distros with their own kernel if needed.
+- A sandbox for agents.
+- Trying out low-level stuff: network, firewall, systemd.
+- An isolated place for third-party code.
+- VMs and Containers all in one.
+
+VMs are especially slow to set up from scratch: download an ISO, create
+the VM, run the installer, configure the network, reboot, log in via
+ssh. This usually takes at least 5–15 minutes. And sometimes I work in
+environments that don't support virtualization (e.g. cloud VM without
+nested virtualization). So I wanted a tool that manages VMs and containers and makes both behave as much alike as possible. VmChamp creates an environment within seconds and connects you to it. Simple by default, powerful when you need it.
+
+## 🔧 Prerequisites
+
+- Linux on x86-64 (with kernel 5.15 or newer)
 - For VMs: virtualization turned on in the BIOS/UEFI. Your user needs access to /dev/kvm.
 - Or containers: Docker or rootless Podman
 
-## Install
+## 📦 Install
 
 Just grab the latest `vmchamp-linux-amd64` from [releases](https://github.com/wubbl0rz/VmChamp/releases) manually, or run:
 
@@ -94,7 +125,12 @@ Updates come with your package manager. Man pages: `man vmchamp`, `man vmchamp-s
 
 </details>
 
-## Usage
+## 👀 Demo
+
+Here you can watch VmChamp in action:
+<a href="DEMO.md">13 things VmChamp can do</a>
+
+## 🚀 Getting started
 
 The first start takes a few minutes because it builds the image once.
 
@@ -120,10 +156,16 @@ ssh myproj.vmchamp
 vmchamp stop
 ```
 
-## Docs
+## 📖 Docs
+
+```
+Run vmchamp --help for help overview.
+Run vmchamp COMMAND --help for details.
+Run vmchamp help --guide for the whole guide.
+```
 
 See the [guide](guide/README.md).
 
-## Old version
+## 👴 Old version
 
 The old C# version (up to v0.0.7) is in [`legacy/`](legacy/).
