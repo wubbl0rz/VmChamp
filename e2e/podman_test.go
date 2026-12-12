@@ -104,11 +104,29 @@ func podmanChecks(t *testing.T, m *machine, withDocker bool) (vol string) {
 		avoid = append(avoid, dockerPoolWant())
 	}
 	pool, _ := guest.ChoosePool(netip.Prefix{}, netd.HostNetworks(), avoid...)
+	ver := strings.Fields(m.sh(t, "podman --version"))
+	if len(ver) > 0 && strings.HasPrefix(ver[len(ver)-1], "3.") {
+		// Podman 3 (Ubuntu 22.04, CNI) knows no default_subnet_pools: only
+		// its default network in the pool, and no warning at any command.
+		out, err = m.ssh(t, 2*time.Minute, "podman network ls 2>&1; cat "+guest.PodmanNetFile)
+		first := netip.PrefixFrom(pool.Addr(), 24).String()
+		if err != nil || strings.Contains(out, "level=warning") || !strings.Contains(out, `default_subnet = "`+first+`"`) || strings.Contains(out, "default_subnet_pools =") {
+			t.Errorf("Podman 3's default network in %s: %v\n%s", pool, err, indent(out))
+		}
+		t.Logf("Podman's pool: %s (Podman 3: its default network only)", pool)
+		return podmanStorageHome(t, m, vol)
+	}
 	out, err = m.ssh(t, 2*time.Minute, "podman network create vmchamptest >/dev/null && podman network inspect -f '{{range .Subnets}}{{.Subnet}}{{end}}' vmchamptest; podman network rm vmchamptest >/dev/null; cat "+guest.PodmanNetFile)
 	if err != nil || !strings.HasPrefix(out, strings.TrimSuffix(pool.Addr().String(), "0.0")) || !strings.Contains(out, `base = "`+pool.String()+`"`) {
 		t.Errorf("Podman's networks in %s: %v\n%s", pool, err, indent(out))
 	}
 	t.Logf("Podman's pool: %s", pool)
+	return podmanStorageHome(t, m, vol)
+}
+
+// podmanStorageHome: nothing of Podman's storage in the home; vol passes through.
+func podmanStorageHome(t *testing.T, m *machine, vol string) string {
+	t.Helper()
 	if out, err := m.ssh(t, sshTimeout, "ls -d ~/.local/share/containers/storage 2>&1"); err == nil {
 		t.Errorf("Podman's storage in the home: %s", out)
 	}

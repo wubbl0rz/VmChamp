@@ -645,6 +645,10 @@ func (s *Settings) FeatureMisfit(of guest.Lookup) error {
 	for _, n := range s.FeatureNames() {
 		r, _ := of(n)
 		if why := r.Possible(m, of); why != "" {
+			if on, ok := strings.CutPrefix(why, "not on "); ok {
+				// Its own unfit, "not on alma10: …": says where already.
+				return fmt.Errorf("feature %s does not go on %s", n, on)
+			}
 			return fmt.Errorf("feature %s does not fit a %s with %s: %s", n, s.Backend, m.Distro, why)
 		}
 		if why := r.Clash(m); why != "" {

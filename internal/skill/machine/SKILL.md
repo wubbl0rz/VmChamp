@@ -182,9 +182,13 @@ yours): allow until the machine stops, allow always, or deny. `--wait
 answer yet (the ask stays open; `vmchamp-info filter ask --status`
 shows it later, `--json` for both). Rules:
 
-- Only narrow rules: names, `*.name` and name groups, as `filter test`
-  offers them. `*`, networks, addresses and groups such as `@internet`,
-  `@lan`, `@host`, `@private` are refused without asking: never try.
+- Only narrow rules: `allow name/https` or `allow name/http` to names,
+  `*.name` and name groups, on one port (`@https`, `@http` or one
+  number). `*`, `ip/` rules, port ranges, `@allports`, networks,
+  addresses, groups such as `@internet`, `@lan`, `@host`, `@private`,
+  `*.` a public suffix (`*.github.io`) and wildcard-DNS services
+  (`nip.io`, `sslip.io`) are refused without asking: never try. For
+  such a rule hand the user the host command (`-v`) instead.
 - One ask at a time; a denied rule is not asked again for an hour. Do
   not ask again in other words: a denial is the user's answer. Stop and
   report what you could not do.
@@ -301,7 +305,8 @@ In both, tell the user what you need; do not work around it.
 
 `vmchamp-info --json` says `"sudo": true|false`. With false you have
 no way to root in the machine: no sudo, no su, no docker group. Only the
-user can be root, from the host (`ssh root.NAME.vmchamp`). Do not try to get
+user can be root, from the host (`ssh root.NAME.vmchamp`; the exact host is
+`ssh` in `vmchamp-info --json`, with "root." before it). Do not try to get
 root; install into the home, or ask the user.
 
 ## Limits (do not debug these)

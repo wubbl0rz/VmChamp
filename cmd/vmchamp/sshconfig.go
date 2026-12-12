@@ -49,6 +49,7 @@ func sshConfig(ctx context.Context, p *project.Project, home string) error {
 	// Write known_hosts too, so the printed entry works without a start
 	// under this home.
 	h.HostKeyAlias, h.KnownHostsFile = m.Name, knownHostsPath(home, p.Name)
+	h.Setup = sshSetup(home).ID
 	if err := h.Check(); err != nil {
 		return err
 	}
@@ -76,6 +77,14 @@ func sshHost(p *project.Project, m *engine.Machine, key string, agent bool) runc
 func sshSetup(home string) runcfg.Setup {
 	dir, _ := project.ConfigDir() // an error: the default, as elsewhere then
 	return runcfg.SetupOf(home, dir)
+}
+
+// thisSetup is sshSetup for the user's home: its Alias, OpenAlias and
+// RootAlias are this setup's ssh aliases of a machine (NAME.vmchamp in
+// the default setup, NAME.ID.vmchamp in another).
+func thisSetup() runcfg.Setup {
+	home, _ := os.UserHomeDir() // an error: "", as load has it then
+	return sshSetup(home)
 }
 
 // mkSSHSetup makes this setup's entries dir.
@@ -109,6 +118,7 @@ func writeSSHConfig(p *project.Project, home string, m *engine.Machine, key stri
 	// Written at each start: a recreated machine brings its new key without
 	// a prompt.
 	h.HostKeyAlias, h.KnownHostsFile = m.Name, knownHostsPath(home, p.Name)
+	h.Setup = sshSetup(home).ID
 	if err := h.Check(); err != nil {
 		return "", err
 	}
@@ -187,36 +197,31 @@ func sshArgs(conf, alias, command, theme string, env []string) ([]string, []stri
 }
 
 // ensureInclude adds vmchamp's Include to ~/.ssh/config so `ssh
-// <name>.vmchamp` works outside vmchamp; it only speaks up if it cannot,
-// or if that alias reaches another setup's machine of the same name
-// (sameNameWarning).
+// <name>.vmchamp` (another setup's: <name>.<id>.vmchamp) works outside
+// vmchamp; it only speaks up if it cannot.
 func ensureInclude(t *ui.Task, p *project.Project, home string) {
 	s := sshSetup(home)
 	if _, err := runcfg.EnsureInclude(home, s.Include); err != nil {
-		t.Warn("ssh %s works only through vmchamp: ~/.ssh/config has no vmchamp line (%v); add %s as its first line", runcfg.Alias(p.Name), err, ui.Cyan(s.Include))
-		return
-	}
-	if w := sameNameWarning(runcfg.ReachedBy(home, s, p.Name), s.Own, p.Name, home); w != "" {
-		t.Warn("%s", w)
+		t.Warn("ssh %s works only through vmchamp: ~/.ssh/config has no vmchamp line (%v); add %s as its first line", s.Alias(p.Name), err, ui.Cyan(s.Include))
 	}
 }
 
-// sameNameWarning is the warning when `ssh NAME.vmchamp` reaches another
-// setup's machine NAME (r): never refused, vmchamp itself reaches its own
-// machine with -F. The default setup's line comes first (EnsureInclude),
-// so only another setup sees it, unless the order was changed: then self
-// repair puts it right.
-func sameNameWarning(r runcfg.Reached, own bool, name, home string) string {
-	if !r.Other {
-		return ""
+// openReach tells why an editor vmchamp-open starts must not go to
+// s.OpenAlias(name) (through ~/.ssh/config, editors take no -F): setup
+// s's Include is not where ssh reads it for every host, or the alias
+// reaches another setup's machine of the same name (two setups with the
+// same ID, runcfg.ReachedBy: the editor would open a session there, not
+// in the machine that asked).
+func openReach(home string, s runcfg.Setup, name string) error {
+	state, err := runcfg.CheckInclude(home, s.Include)
+	if err != nil {
+		return fmt.Errorf("~/.ssh/config: %v", err)
 	}
-	whose := "the default setup's " + name
-	fix := ""
-	if !r.Default {
-		whose = "another setup's " + name + " (" + tildeHome(r.ConfigDir, home) + ")"
-		if !own {
-			fix = "; vmchamp self repair puts this setup's line first"
-		}
+	if state == runcfg.IncludeMissing || state == runcfg.IncludeLate {
+		return fmt.Errorf("~/.ssh/config does not include this machine's entry (%s): vmchamp self repair on the host puts it right", state)
 	}
-	return fmt.Sprintf("ssh %s reaches %s; this one: %s%s", runcfg.Alias(name), whose, ui.Cyan("vmchamp start"), fix)
+	if r := runcfg.ReachedBy(home, s, name); r.Other {
+		return fmt.Errorf("%s reaches another setup's (%s) machine %s, not this one: editors cannot open files here (rename one of the two machines)", s.OpenAlias(name), tildeHome(r.ConfigDir, home), name)
+	}
+	return nil
 }

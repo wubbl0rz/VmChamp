@@ -75,7 +75,8 @@ The project's machine, seen from the host.
 - `network`: the mode; `network_until_stop` while a switch until the machine
   stops is in force (`vmchamp setup network=internet-until-stop`): `mode` now,
   `then` at its next start
-- `ssh`: `aliases` (`NAME.vmchamp`, `open.NAME.vmchamp`), `user`, `port` (the
+- `ssh`: `aliases` (`NAME.vmchamp`, `open.NAME.vmchamp`; another setup's
+  `NAME.ID.vmchamp`, `open.NAME.ID.vmchamp`), `user`, `port` (the
   forward on 127.0.0.1, if any), `config` (the entry)
 - `paths`: its files on the host
 - `made_by_newer`: only for a machine made by a newer vmchamp: `by`, `kind`
@@ -108,7 +109,8 @@ Examples:
 
 `machines`, sorted by name, each with:
 
-- `name`: the project's name; its ssh host is `NAME.vmchamp`
+- `name`: the project's name; its ssh host is `NAME.vmchamp` (another
+  setup's `NAME.ID.vmchamp`)
 - `machine`: `vmchamp-NAME`
 - `scratch`: true for a scratch machine
 - `dir`: the project directory (none for scratch machines)

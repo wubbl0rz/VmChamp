@@ -21,15 +21,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
-	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -42,9 +43,30 @@ var startDesktop, startNoViewer bool
 // desktopFeature is the feature that gives a machine its desktop.
 const desktopFeature = "desktop"
 
-// desktopViewerArgs are vncviewer's options: the host's selected text
-// (PRIMARY) stays on the host, only what is copied goes into the machine.
-var desktopViewerArgs = []string{"-SendPrimary=0"}
+// desktopViewerArgs are vncviewer's options. The host's selected text
+// (PRIMARY) stays on the host, only what is copied goes into the machine;
+// the machine never sets the host's PRIMARY (what a middle click pastes)
+// and, with clipboard=no (clipOff), not its clipboard either, like
+// vmchamp-copy. No security type but None: a machine cannot make the
+// viewer ask the user for a password.
+func desktopViewerArgs(clipOff bool) []string {
+	args := []string{"-SendPrimary=0", "-SetPrimary=0", "-SecurityTypes=None"}
+	if clipOff {
+		args = append(args, "-AcceptClipboard=0")
+	}
+	return args
+}
+
+// desktopClipOff tells whether p's settings say clipboard=no; settings
+// it cannot read count as no.
+func desktopClipOff(p *project.Project) bool {
+	path, err := p.SettingsFile()
+	if err != nil {
+		return true
+	}
+	s, err := settings.Load(path)
+	return err != nil || (s != nil && s.Clipboard == settings.ClipboardNo)
+}
 
 // desktopViewer finds the viewer (engine.ViewerTool); tests replace it.
 var desktopViewer = func() (string, error) {
@@ -105,29 +127,55 @@ func startMachineDesktop(ctx context.Context, conf, alias string) (string, error
 	return machineSocket(out.String())
 }
 
+// machineSocketRE is what a machine's desktop socket path may be made
+// of: no space, colon, $, %, ~ or braces, nothing ssh's -L would expand
+// (${VAR}, %u, …) with the host's values and send to the machine.
+var machineSocketRE = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
+
 // machineSocket is the socket path vmchamp-desktop socket printed: one
-// absolute path, nothing that could be read as an ssh option.
+// absolute path of plain characters, no "..", ending in
+// guest.DesktopSocketName; nothing ssh could read as an option or expand.
 func machineSocket(out string) (string, error) {
 	s := strings.TrimSuffix(out, "\n")
-	if !filepath.IsAbs(s) || strings.ContainsAny(s, "\n\r\t :") || len(s) > 100 {
+	if !machineSocketRE.MatchString(s) || len(s) > 100 || filepath.Base(s) != guest.DesktopSocketName ||
+		slices.Contains(strings.Split(s, "/"), "..") {
 		return "", fmt.Errorf("the machine's desktop socket %q is no path", s)
 	}
 	return s, nil
 }
 
+// desktopUserRunDir is logind's runtime dir of the user; tests change it.
+var desktopUserRunDir = func() string { return "/run/user/" + strconv.Itoa(os.Getuid()) }
+
 // desktopSocketDir is the host's dir for desktop forwards: vmchamp/desktop
-// in the runtime dir, else in the temp dir by uid; 0700, the user's.
+// in the runtime dir (XDG_RUNTIME_DIR, else logind's), else in the temp
+// dir by uid. Every dir from the base down is the user's, not a link, and
+// no one else may enter it: made 0700 if missing, refused if another's.
 func desktopSocketDir() (string, error) {
-	base := os.Getenv("XDG_RUNTIME_DIR")
+	var base string
+	var parts []string
+	for _, x := range []string{os.Getenv("XDG_RUNTIME_DIR"), desktopUserRunDir()} {
+		if !filepath.IsAbs(x) {
+			continue
+		}
+		if fi, err := os.Lstat(x); err == nil && fi.IsDir() && ownedByUser(fi) == nil {
+			base = x
+			break
+		}
+	}
 	if base == "" {
-		base = filepath.Join(os.TempDir(), "vmchamp-"+strconv.Itoa(os.Getuid()))
+		base = os.TempDir()
+		parts = append(parts, "vmchamp-"+strconv.Itoa(os.Getuid()))
 	}
-	dir := filepath.Join(base, "vmchamp", "desktop")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	if err := privateDir(dir); err != nil {
-		return "", fmt.Errorf("%s: %w", dir, err)
+	dir := base
+	for _, part := range append(parts, "vmchamp", "desktop") {
+		dir = filepath.Join(dir, part)
+		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		if err := privateDir(dir); err != nil {
+			return "", fmt.Errorf("%s: %w", dir, err)
+		}
 	}
 	return dir, nil
 }
@@ -142,12 +190,13 @@ func privateDir(dir string) error {
 	if !fi.IsDir() {
 		return errors.New("not a directory")
 	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		if err := os.Chmod(dir, 0o700); err != nil {
-			return err
-		}
+	if err := ownedByUser(fi); err != nil {
+		return err
 	}
-	return ownedByUser(fi)
+	if fi.Mode().Perm()&0o077 != 0 {
+		return os.Chmod(dir, 0o700)
+	}
+	return nil
 }
 
 // hostDesktopSocket is a new socket path for name's forward: one per
@@ -193,6 +242,11 @@ func startForward(ctx context.Context, conf, alias, hostSock, machineSock string
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if fi, err := os.Lstat(hostSock); err == nil && fi.Mode().Type() == fs.ModeSocket {
+			// ssh's own: not one another user put there.
+			if err := ownedByUser(fi); err != nil {
+				f.stop()
+				return nil, fmt.Errorf("the desktop's socket %s: %w", hostSock, err)
+			}
 			return f, nil
 		}
 		select {
@@ -225,7 +279,7 @@ func (f *desktopForward) stop() {
 // returns once the viewer runs), or with --no-viewer the forward, which
 // desktopHold then holds until Ctrl+C.
 func openDesktop(ctx context.Context, conf string, p *project.Project) error {
-	alias := runcfg.Alias(p.Name)
+	alias := thisSetup().Alias(p.Name)
 	machineSock, err := startMachineDesktop(ctx, conf, alias)
 	if err != nil {
 		return err
@@ -235,7 +289,7 @@ func openDesktop(ctx context.Context, conf string, p *project.Project) error {
 		return err
 	}
 	if !startNoViewer {
-		return spawnDesktopView(conf, alias, hostSock, machineSock)
+		return spawnDesktopView(conf, alias, hostSock, machineSock, desktopClipOff(p))
 	}
 	f, err := startForward(ctx, conf, alias, hostSock, machineSock, os.Stderr)
 	if err != nil {
@@ -274,7 +328,7 @@ const desktopReady = "ready"
 
 // spawnDesktopView starts internal desktop-view in a session of its own
 // and waits until it says the viewer runs (or why not).
-func spawnDesktopView(conf, alias, hostSock, machineSock string) error {
+func spawnDesktopView(conf, alias, hostSock, machineSock string, clipOff bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -285,13 +339,13 @@ func spawnDesktopView(conf, alias, hostSock, machineSock string) error {
 	}
 	defer r.Close()
 	logPath := strings.TrimSuffix(hostSock, ".sock") + ".log"
-	log, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	log, err := openDesktopLog(logPath)
 	if err != nil {
 		w.Close()
 		return err
 	}
 	defer log.Close()
-	c := exec.Command(exe, "internal", "desktop-view", conf, alias, hostSock, machineSock)
+	c := exec.Command(exe, "internal", "desktop-view", "--no-clipboard="+strconv.FormatBool(clipOff), conf, alias, hostSock, machineSock)
 	c.Stdout, c.Stderr = w, log
 	c.SysProcAttr = detachedProc()
 	err = c.Start()
@@ -312,10 +366,22 @@ func spawnDesktopView(conf, alias, hostSock, machineSock string) error {
 	return nil
 }
 
-// runDesktopView is internal desktop-view CONF ALIAS HOSTSOCK MACHINESOCK:
-// the forward and the viewer on its socket, until the viewer ends.
+// openDesktopLog makes the helper's log anew: never through a link, never
+// one already there (one left by an earlier pid is removed first).
+func openDesktopLog(path string) (*os.File, error) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+}
+
+// runDesktopView is internal desktop-view [--no-clipboard] CONF ALIAS
+// HOSTSOCK MACHINESOCK: the forward and the viewer on its socket, until
+// the viewer ends; --no-clipboard: the machine may not set the host's
+// clipboard (clipboard=no).
 func runDesktopView(ctx context.Context, args []string) error {
 	fl := newFlags("internal desktop-view")
+	noClip := fl.Bool("no-clipboard", false, "the machine may not set the host's clipboard")
 	parseFlags(fl, args)
 	if fl.NArg() != 4 {
 		commandError(fl.Name(), "want CONF ALIAS HOSTSOCK MACHINESOCK")
@@ -336,7 +402,7 @@ func runDesktopView(ctx context.Context, args []string) error {
 		return err
 	}
 	defer f.stop()
-	v := exec.Command(viewer, append(slices.Clone(desktopViewerArgs), hostSock)...)
+	v := exec.Command(viewer, append(desktopViewerArgs(*noClip), hostSock)...)
 	v.Stdout, v.Stderr = os.Stderr, os.Stderr
 	if err := v.Start(); err != nil {
 		report("vncviewer: " + err.Error())
@@ -376,7 +442,7 @@ func unattendedDesktop(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	alias := runcfg.Alias(p.Name)
+	alias := thisSetup().Alias(p.Name)
 	out := unattendedDesktopOut{Machine: p.Name, Display: ":" + strconv.Itoa(guest.DesktopDisplay)}
 	enc := json.NewEncoder(os.Stdout)
 	if *stop {

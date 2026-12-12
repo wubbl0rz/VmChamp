@@ -603,6 +603,39 @@ func freeLocal(t *testing.T, listen func(local string) error) string {
 	return ""
 }
 
+// listenerOf is the listener of n's forward on local.
+func listenerOf(t *testing.T, n *Net, local string) net.Listener {
+	t.Helper()
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	f, ok := n.forwards[local]
+	if !ok {
+		t.Fatalf("%s is not forwarded", local)
+	}
+	return f.ln
+}
+
+// stopped checks that ln, a removed forward's listener on local, takes
+// no connection any more. Not by dialing a TCP local: the port is free
+// once removed, and under go test ./... another test may listen on it
+// at once (it did: "removed forward still listens"). A closed listener
+// answers Accept with net.ErrClosed; the deadline in the past makes an
+// open one answer at once too (a timeout), never block.
+func stopped(t *testing.T, ln net.Listener, local string) {
+	t.Helper()
+	_ = ln.(interface{ SetDeadline(time.Time) error }).SetDeadline(time.Now())
+	if _, err := ln.Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("%s: removed forward still listens (accept: %v)", local, err)
+	}
+	if strings.Contains(local, "/") {
+		// A socket path in the test's own dir: no one else can take it.
+		if c, err := net.Dial("unix", local); err == nil {
+			c.Close()
+			t.Errorf("%s: removed forward still listens", local)
+		}
+	}
+}
+
 func TestForward(t *testing.T) {
 	t.Parallel()
 	n, c, _ := vm(t, Config{Policy: egress.All()})
@@ -654,13 +687,11 @@ func TestForward(t *testing.T) {
 		roundTrip(t, hc)
 		hc.Close()
 	}
+	ln := listenerOf(t, n, tcpLocal)
 	if _, err := Control(ctx, ctl, "remove "+tcpLocal); err != nil {
 		t.Fatal(err)
 	}
-	if hc, err := net.Dial("tcp", tcpLocal); err == nil {
-		hc.Close()
-		t.Error("removed forward still listens")
-	}
+	stopped(t, ln, tcpLocal)
 }
 
 // serveGuest runs h for each connection to port on the guest.
@@ -787,16 +818,14 @@ func TestForwardRemoveOpen(t *testing.T) {
 		}
 		defer hc.Close()
 		roundTrip(t, hc)
+		ln := listenerOf(t, n, local)
 		if err := n.RemoveForward(local); err != nil {
 			t.Fatal(err)
 		}
 		if err := n.RemoveForward(local); err == nil {
 			t.Error("removed twice")
 		}
-		if c, err := net.Dial(network, local); err == nil {
-			c.Close()
-			t.Errorf("%s: removed forward still listens", local)
-		}
+		stopped(t, ln, local)
 		roundTrip(t, hc)
 	}
 	if _, err := os.Lstat(sock); !os.IsNotExist(err) {

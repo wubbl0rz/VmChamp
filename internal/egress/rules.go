@@ -198,6 +198,50 @@ func (r *Rule) Ref() string { return strconv.Itoa(r.Num) }
 // Label is "rule 3".
 func (r *Rule) Label() string { return "rule " + r.Ref() }
 
+// Key is r in one form for every way of writing it, to tell whether two
+// rules are the same: the name without a trailing dot, lower case, the
+// ports as numbers (443 for @https, 0443 or 443-443), ranges merged.
+// Not a rule to write (a port group of several ports gives 80,443).
+func (r *Rule) Key() string {
+	var b strings.Builder
+	if r.Allow {
+		b.WriteString("allow ")
+	} else {
+		b.WriteString("deny ")
+	}
+	b.WriteString(r.Kind.String() + "/" + r.Proto.String() + " ")
+	switch {
+	case r.tgt.group != nil:
+		b.WriteString(r.tgt.group.Name)
+	case r.tgt.net.IsValid():
+		b.WriteString(r.tgt.net.String())
+	case r.tgt.isName():
+		b.WriteString(r.tgt.pat.String())
+	default:
+		b.WriteString(strings.ToLower(r.Target))
+	}
+	if r.Proto != ICMP {
+		b.WriteString(":" + r.PortNumbers())
+	}
+	return b.String()
+}
+
+// PortNumbers are r's ports as numbers, whatever way written: 443 for
+// @https, 80,443 for @web, 1-65535 for @allports; "" for ip/icmp.
+func (r *Rule) PortNumbers() string {
+	var b strings.Builder
+	for i, pr := range mergePorts(r.ports) {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(int(pr.lo)))
+		if pr.hi != pr.lo {
+			b.WriteString("-" + strconv.Itoa(int(pr.hi)))
+		}
+	}
+	return b.String()
+}
+
 // Len is the number of rules.
 func (rs *Rules) Len() int {
 	if rs == nil {
@@ -947,8 +991,9 @@ func suggest(kind, name, addr string, port int, carried Proto) string {
 	default:
 		return ""
 	}
-	if _, err := shippedOnly().ParseLine(s); err != nil {
+	r, err := shippedOnly().ParseLine(s)
+	if err != nil {
 		return ""
 	}
-	return s
+	return r.Text // as the rules read it (a name in lower case)
 }

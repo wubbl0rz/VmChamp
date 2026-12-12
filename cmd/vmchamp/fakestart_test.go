@@ -300,7 +300,7 @@ func (e *fakeEnv) run(t *testing.T, cmd func(context.Context, []string) error, a
 func TestStartSays(t *testing.T) {
 	e := fakeProject(t)
 	name, dir := e.p.Name, e.p.Dir
-	wantSaid(t, "new machine", e.stdout, name+": creating the machine", name+"  ready in ", "· ssh "+name+".vmchamp")
+	wantSaid(t, "new machine", e.stdout, name+": creating the machine", name+"  ready in ", "· ssh "+thisSetup().Alias(name))
 	if m, _ := e.vm.VM(e.ctx, io.Discard, e.p.VM()); m == nil || !m.Running() || e.vm.execs == 0 {
 		t.Fatalf("no machine running and set up: %+v", m)
 	}

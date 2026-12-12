@@ -87,7 +87,7 @@ func hostGit(ctx context.Context, p *project.Project, conf string, args ...strin
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("git %s: %s", args[0], msg)
+		return "", ui.Untrusted(fmt.Errorf("git %s: %s", args[0], msg)) // the machine's "remote:" lines
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -97,15 +97,15 @@ var gitChecked sync.Map
 
 // machineURL is p's machine's repo for host git; remoteName points there
 // too, for the user's "git push vmchamp".
-func machineURL(p *project.Project) string { return runcfg.Alias(p.Name) + ":/work" }
+func machineURL(p *project.Project) string { return thisSetup().Alias(p.Name) + ":/work" }
 
 func machineSh(ctx context.Context, p *project.Project, conf, script string) (string, error) {
-	cmd := exec.CommandContext(ctx, "ssh", "-F", conf, runcfg.Alias(p.Name), script)
+	cmd := exec.CommandContext(ctx, "ssh", "-F", conf, thisSetup().Alias(p.Name), script)
 	// Capped: the machine's output may never end.
 	out, stderr := engine.HeadBuffer{Max: 64 << 10}, engine.HeadBuffer{}
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("in %s: %s", p.Name, cmp.Or(strings.TrimSpace(stderr.String()), err.Error()))
+		return "", ui.Untrusted(fmt.Errorf("in %s: %s", p.Name, cmp.Or(strings.TrimSpace(stderr.String()), err.Error())))
 	}
 	return strings.TrimSpace(out.String()), nil
 }

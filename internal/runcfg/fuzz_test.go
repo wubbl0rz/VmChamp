@@ -6,18 +6,18 @@ import (
 )
 
 // FuzzSSHConfig: an entry whose SSHHost passes Check (with a valid
-// name and user, as vmchamp has them) is the blocks it should be and no
+// name and user, as vmchamp has them, and any setup ID) is the blocks it should be and no
 // more: every line a comment, a Host line of vmchamp's aliases or an
 // indented option; no line from a path or the ProxyCommand.
 func FuzzSSHConfig(f *testing.F) {
-	f.Add("web", "dev", "/home/u/.local/share/vmchamp/key", "/home/u/k root", "/home/u/known", "web.vmchamp", "/usr/bin/vmchamp internal ssh-stdio web", 2222)
-	f.Add("x", "u", "/a b/%d/${HOME}", "", "/k\nHost *\n ProxyCommand x", "a", "", 1)
-	f.Add("x", "u", "/k", "/r", "/kh", "a", "sh -c 'x'\nHost evil", 1)
-	f.Fuzz(func(t *testing.T, name, user, id, rootID, known, alias, proxy string, port int) {
+	f.Add("web", "", "dev", "/home/u/.local/share/vmchamp/key", "/home/u/k root", "/home/u/known", "web.vmchamp", "/usr/bin/vmchamp internal ssh-stdio web", 2222)
+	f.Add("x", "1a2b", "u", "/a b/%d/${HOME}", "", "/k\nHost *\n ProxyCommand x", "a", "", 1)
+	f.Add("x", "x\nHost y", "u", "/k", "/r", "/kh", "a", "sh -c 'x'\nHost evil", 1)
+	f.Fuzz(func(t *testing.T, name, setup, user, id, rootID, known, alias, proxy string, port int) {
 		if !validName(name) || !validName(user) {
 			return
 		}
-		h := SSHHost{Name: name, User: user, Port: port, IdentityFile: id, RootIdentityFile: rootID,
+		h := SSHHost{Name: name, Setup: setup, User: user, Port: port, IdentityFile: id, RootIdentityFile: rootID,
 			KnownHostsFile: known, HostKeyAlias: alias, ProxyCommand: proxy}
 		if h.Check() != nil {
 			return
@@ -29,7 +29,7 @@ func FuzzSSHConfig(f *testing.F) {
 			case strings.HasPrefix(l, "Host "):
 				hosts++
 				a := strings.TrimPrefix(l, "Host ")
-				if a != Alias(name) && a != OpenAlias(name) && a != RootAlias(name) {
+				if a != Alias(setup, name) && a != OpenAlias(setup, name) && a != RootAlias(setup, name) {
 					t.Fatalf("Host line %q", l)
 				}
 			case strings.HasPrefix(l, "  ") && l[2] != ' ':

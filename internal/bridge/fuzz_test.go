@@ -13,7 +13,9 @@ import (
 // FuzzParseOps: every request Parse accepts is within the protocol's
 // bounds: ports 1-65535, host ports at least MinHostPort and each once,
 // at most MaxForwards; a notify text and label within MaxNotifyIn and
-// MaxLabelIn; a net test target CheckTarget's; an id validID's.
+// MaxLabelIn; a net test target CheckTarget's; a net ask rule CheckRule's and
+// its why, as the user sees it (AskWhy), one line within MaxAskWhy;
+// an id validID's.
 func FuzzParseOps(f *testing.F) {
 	for _, s := range []string{
 		Prefix + "forward 8080 8080 12",
@@ -27,6 +29,10 @@ func FuzzParseOps(f *testing.F) {
 		Prefix + "net blocked 2",
 		Prefix + "net test tcp " + b64("github.com:443") + " 3",
 		Prefix + "net test udp " + b64("1.1.1.1:53") + " 3",
+		Prefix + "net ask " + b64("allow name/https pypi.org:@https") + " " + b64("pip install\x1b[31m x") + " 4",
+		Prefix + "net ask " + b64("allow ip/tcp 1.2.3.4:22") + " - 4",
+		Prefix + "net ask " + b64("allow\tx") + " - 4",
+		Prefix + "net asked 6",
 		Prefix + "notify " + b64("build done") + " - 5",
 		Prefix + "notify " + b64("x\x1b]777;y") + " " + b64("t;i") + " 5",
 		Prefix + "open " + b64("/work") + " 1 zed",
@@ -66,7 +72,15 @@ func FuzzParseOps(f *testing.F) {
 				if CheckTarget(req.Target) != nil || req.Proto != "tcp" && req.Proto != "udp" {
 					t.Fatalf("%q: %+v", line, req)
 				}
-			} else if req.Net != NetRules && req.Net != NetBlocked {
+			} else if req.Net == NetAsk {
+				if CheckRule(req.Rule) != nil || len(req.Text) > MaxAskWhyIn {
+					t.Fatalf("%q: %+v", line, req)
+				}
+				why := AskWhy(req.Text)
+				if utf8.RuneCountInString(why) > MaxAskWhy || strings.ContainsFunc(why, unicode.IsControl) {
+					t.Fatalf("%q: why %q", line, why)
+				}
+			} else if req.Net != NetRules && req.Net != NetBlocked && req.Net != NetAsked {
 				t.Fatalf("%q: %+v", line, req)
 			}
 		case "notify":

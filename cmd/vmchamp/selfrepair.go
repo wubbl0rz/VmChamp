@@ -349,8 +349,6 @@ func includeText(state runcfg.IncludeState) string {
 		return "added at the top of ~/.ssh/config" + ui.Aside("it was missing")
 	case runcfg.IncludeLate:
 		return "moved to the top of ~/.ssh/config" + ui.Aside("it was "+state.String())
-	case runcfg.IncludeBehind:
-		return "the default setup's line put first in ~/.ssh/config" + ui.Aside("ssh NAME.vmchamp reached another setup's NAME")
 	}
 	return "at the top of ~/.ssh/config"
 }

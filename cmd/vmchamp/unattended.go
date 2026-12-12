@@ -13,7 +13,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/check"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/project"
-	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
@@ -186,7 +185,7 @@ func stateOf(p *project.Project, home string, s *settings.Settings, m *engine.Ma
 			st.MadeByNewer = &newerState{By: newer.by, Kind: newer.kind, Rev: newer.rev, ThisRev: newer.own, Fix: newer.hint()}
 		}
 	}
-	st.SSH.Aliases = []string{runcfg.Alias(p.Name), runcfg.OpenAlias(p.Name)}
+	st.SSH.Aliases = []string{thisSetup().Alias(p.Name), thisSetup().OpenAlias(p.Name)}
 	st.SSH.User = userOf(p, m)
 	st.SSH.Config = sshConfigPath(home, p.Name)
 

@@ -55,7 +55,46 @@ func netPoolsRoot(t *testing.T, features string, files map[string]string) *int {
 	old := restartDocker
 	restartDocker = func() error { restarts++; return nil }
 	t.Cleanup(func() { restartDocker = old })
+	setPodmanVersion(t, "podman version 5.4.2\n")
 	return &restarts
+}
+
+func setPodmanVersion(t *testing.T, v string) {
+	t.Helper()
+	old := podmanVersion
+	podmanVersion = func() string { return v }
+	t.Cleanup(func() { podmanVersion = old })
+}
+
+// Podman 3 (Ubuntu 22.04) knows no default_subnet_pools and warns of it
+// at every podman command (weekly 2026-12-11): only default_subnet, the
+// pool in a comment so a move is still told; a machine upgraded to
+// Podman 4 gets the pools at its next start.
+func TestNetPoolsPodman3(t *testing.T) {
+	netPoolsRoot(t, `"podman": {}`, nil)
+	setPodmanVersion(t, "podman version 3.4.4\n")
+	runNetPools(t, "--boot", "10.123.0.0/24")
+	b, err := os.ReadFile(path(PodmanNetFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "default_subnet_pools =") || !strings.Contains(string(b), `default_subnet = "10.124.0.0/24"`) {
+		t.Errorf("drop-in:\n%s", b)
+	}
+	if out := runNetPools(t, "10.124.3.0/24"); !strings.Contains(out, "moved to 10.123.0.0/16") {
+		t.Errorf("out %q", out)
+	}
+	setPodmanVersion(t, "podman version 4.9.3\n")
+	runNetPools(t, "--boot")
+	if b, _ := os.ReadFile(path(PodmanNetFile)); !strings.Contains(string(b), `default_subnet_pools = [{ base = "10.123.0.0/16", size = 24 }]`) {
+		t.Errorf("after the upgrade:\n%s", b)
+	}
+	for v, want := range map[string]bool{"podman version 3.4.4": false, "podman version 4.0.0": true, "podman version 10.1": true, "": true, "podman version x": true} {
+		setPodmanVersion(t, v)
+		if got := podmanTakesPools(); got != want {
+			t.Errorf("%q: %v", v, got)
+		}
+	}
 }
 
 func runNetPools(t *testing.T, args ...string) string {

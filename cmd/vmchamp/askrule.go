@@ -45,7 +45,7 @@ func netAskView(_ context.Context, p *project.Project, req bridge.Request, now t
 		return refuse(r.Text, w)
 	}
 	for _, x := range rs.List() {
-		if x.Text == r.Text {
+		if x.Key() == r.Key() {
 			return &guest.NetAsk{Rule: r.Text, State: guest.AskAllowed, Reason: x.Label()}, nil
 		}
 	}
@@ -60,7 +60,7 @@ func netAskView(_ context.Context, p *project.Project, req bridge.Request, now t
 	var a asks.Ask
 	var isNew bool
 	err = asks.Update(path, func(f *asks.File) error {
-		a, isNew, err = f.Add(r.Text, why, now)
+		a, isNew, err = f.Add(r.Text, r.Key(), why, now)
 		return err
 	})
 	var de *asks.DeniedError

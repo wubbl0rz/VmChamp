@@ -85,7 +85,8 @@ func FuzzHello(f *testing.F) {
 }
 
 // FuzzParse: Parse never panics; every rule's Text reads again to the
-// same rule (what vmchamp filter add compares).
+// same rule (what vmchamp filter add compares), with the same Key (what
+// an ask is known by).
 func FuzzParse(f *testing.F) {
 	for _, s := range []string{
 		"allow name/https github.com:@https\n",
@@ -105,6 +106,9 @@ func FuzzParse(f *testing.F) {
 			}
 			if r2.Text != r.Text || r2.Allow != r.Allow || r2.Kind != r.Kind || r2.Proto != r.Proto {
 				t.Fatalf("rule %q reads again as %q", r.Text, r2.Text)
+			}
+			if r2.Key() != r.Key() {
+				t.Fatalf("rule %q: key %q, read again %q", r.Text, r.Key(), r2.Key())
 			}
 		}
 		ParseGroups([]byte(src), OriginGlobal)

@@ -1,6 +1,7 @@
 package guest
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -69,16 +70,21 @@ func (u Unfit) clashes(m Machine) bool {
 
 // clashText is u, a clash on m, as "not with docker on alma8: why".
 func (u Unfit) clashText(m Machine) string {
-	t := "not with " + strings.Join(u.Features, " and ")
+	return "not with " + strings.Join(u.Features, " and ") + u.on(m.Kind, m.Distro) + ": " + u.Why
+}
+
+// on names what u restricts on a machine of kind with distro, as
+// " on a container with alma8", " on a vm" or " on alma10" ("": all).
+func (u Unfit) on(kind, distro string) string {
 	switch {
 	case len(u.Kind) > 0 && len(u.Linux) > 0:
-		t += " on a " + m.Kind + " with " + m.Distro
+		return " on a " + kind + " with " + distro
 	case len(u.Kind) > 0:
-		t += " on a " + m.Kind
+		return " on a " + kind
 	case len(u.Linux) > 0:
-		t += " on " + m.Distro
+		return " on " + distro
 	}
-	return t + ": " + u.Why
+	return ""
 }
 
 // Machine is what a feature's Requires are checked against. CanKVM: its
@@ -229,7 +235,7 @@ func (r *Requires) Fits(kind, distro string) string {
 	default:
 		for _, u := range r.Unfit {
 			if len(u.Features) == 0 && u.takes(kind, distro) {
-				return "not on a " + kind + " with " + distro + ": " + u.Why
+				return "not" + cmp.Or(u.on(kind, distro), " here") + ": " + u.Why
 			}
 		}
 		return ""

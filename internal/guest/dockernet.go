@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -260,6 +261,26 @@ var podmanSubnet = regexp.MustCompile(`(?m)^[ \t]*default_subnet(_pools)?[ \t]*=
 // podmanOurBase reads the pool of PodmanNetFile.
 var podmanOurBase = regexp.MustCompile(`base = "([0-9./]+)"`)
 
+// podmanVersion is `podman --version`'s output ("podman version 3.4.4");
+// a var for tests.
+var podmanVersion = func() string {
+	out, _ := exec.Command("podman", "--version").Output()
+	return string(out)
+}
+
+// podmanTakesPools tells whether the machine's Podman knows
+// default_subnet_pools (4.0 and later); a version it cannot read counts
+// as new.
+func podmanTakesPools() bool {
+	f := strings.Fields(podmanVersion())
+	if len(f) == 0 {
+		return true
+	}
+	major, _, _ := strings.Cut(f[len(f)-1], ".")
+	n, err := strconv.Atoi(major)
+	return err != nil || n >= 4
+}
+
 // podmanPool writes PodmanNetFile with a free pool, not docker's (if
 // valid), unless a config of the user's sets Podman's networks. Podman
 // reads it at its next command; networks made before keep their
@@ -297,24 +318,33 @@ func podmanPool(out io.Writer, taken []netip.Prefix, docker netip.Prefix) error 
 			return nil
 		}
 	}
-	if p == prev {
-		return nil
-	}
 	a := p.Addr().As4()
-	conf := strings.Join([]string{
+	lines := []string{
 		"# vmchamp: Podman's networks in the machine in a pool free of the host's",
 		"# networks (features docker and podman), chosen at every start.",
-		"[network]",
-		`default_subnet = "` + netip.PrefixFrom(netip.AddrFrom4(a), 24).String() + `"`,
-		`default_subnet_pools = [{ base = "` + p.String() + `", size = 24 }]`,
-	}, "\n") + "\n"
+	}
+	pools := `default_subnet_pools = [{ base = "` + p.String() + `", size = 24 }]`
+	if !podmanTakesPools() {
+		// Podman 3 (Ubuntu 22.04) warns of the key at every command: only
+		// its default network in the pool; the pool, for the next start.
+		lines = append(lines, `# Podman 3 takes no default_subnet_pools: base = "`+p.String()+`"`)
+		pools = ""
+	}
+	lines = append(lines, "[network]", `default_subnet = "`+netip.PrefixFrom(netip.AddrFrom4(a), 24).String()+`"`)
+	if pools != "" {
+		lines = append(lines, pools)
+	}
+	conf := strings.Join(lines, "\n") + "\n"
+	if b, err := os.ReadFile(own); err == nil && string(b) == conf {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(own), 0o755); err != nil {
 		return err
 	}
 	if err := writeAtomic(own, []byte(conf), 0o644); err != nil {
 		return err
 	}
-	if prev.IsValid() {
+	if prev.IsValid() && p != prev {
 		fmt.Fprintf(out, "%sPodman's networks in the machine moved to %s (%s overlaps the host's %s); networks made before keep their addresses until made again\n",
 			NetPoolsNote, p, prev, netList(overlaps(prev, taken)))
 	}

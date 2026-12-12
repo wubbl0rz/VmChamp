@@ -215,10 +215,10 @@ when they are out of date.
 | github.com/ulikunitz/xz | v0.5.18 | BSD-3-Clause |
 | github.com/xo/terminfo | v0.0.0-20220910002029-abceb7e1c41e | MIT |
 | go.podman.io/storage | v1.65.1 | Apache-2.0 |
-| golang.org/x/crypto | v0.59.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
 | golang.org/x/exp | v0.0.0-20261201173642-769317750722 | BSD-3-Clause |
 | golang.org/x/image | v0.48.0 | BSD-3-Clause |
-| golang.org/x/net | v0.63.0 | BSD-3-Clause |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause |
 | golang.org/x/sync | v0.25.0 | BSD-3-Clause |
 | golang.org/x/sys | v0.50.0 | BSD-3-Clause |
 | golang.org/x/text | v0.44.0 | BSD-3-Clause |

@@ -250,7 +250,7 @@ func setup(ctx context.Context, args []string) error {
 			fmt.Printf("%s  %s%s applies them%s\n", ui.Bold(p.Name), saved, ui.Cyan("vmchamp stop"+hereOpt(p)+" && vmchamp start --recreate"+hereOpt(p)), ui.Aside("a rootless engine gives devices only to a new machine"))
 			return nil
 		}
-		fmt.Printf("%s  %sthe running machine takes the devices now %s %s\n", ui.Bold(p.Name), saved, ui.Dim("·"), ui.Cyan("vmchamp status"+hereOpt(p)))
+		fmt.Printf("%s  %sthe running machine takes the devices now%s %s %s\n", ui.Bold(p.Name), saved, unpickNote(m, cur, s), ui.Dim("·"), ui.Cyan("vmchamp status"+hereOpt(p)))
 		return nil
 	}
 	if pairs == nil { // the form's save said "settings saved" already
@@ -303,6 +303,21 @@ func setupNetworkNow(ctx context.Context, o netOut, p *project.Project, s *setti
 // nothing for a start to apply.
 // onlyDevices tells whether s differs from cur in the setting devices
 // alone (beside what is always the host's).
+// unpickNote is the aside for a running container machine when s
+// drops a device cur had: a device its programs opened already stays
+// open until the machine stops (removing the node does not close it).
+func unpickNote(m *engine.Machine, cur, s *settings.Settings) string {
+	if m == nil || m.Backend != engine.BackendContainer || cur == nil || s == nil {
+		return ""
+	}
+	for _, c := range cur.DeviceSpecs() {
+		if !slices.Contains(s.DeviceSpecs(), c) {
+			return ui.Aside("a device the machine has open stays usable there until it stops")
+		}
+	}
+	return ""
+}
+
 func onlyDevices(cur, s *settings.Settings) bool {
 	if cur == nil || s == nil || cur.Devices == s.Devices {
 		return false
@@ -623,7 +638,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 		home, _ := os.UserHomeDir()
 		fmt.Printf("%s  settings saved %s\n", ui.Bold(p.Name), ui.Dim(tildeHome(path, home)))
 	}
-	if err := addDevices(ctx, &s, h, pairs == nil); err != nil {
+	if err := addDevices(ctx, &s, h, pairs == nil, func() bool { return runsWithoutUSB(ctx, p) }); err != nil {
 		return nil, choiceAsk, err
 	}
 	unusedHint(cur, func() []usb.Device { return h.USB })
@@ -764,7 +779,7 @@ func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, p *pr
 	if fixed {
 		row.Note = func() string { return "fixed while the machine exists" }
 	} else {
-		row.TypeHelp = "a-z, 0-9, - and _, at most 32: also its ssh host NAME.vmchamp"
+		row.TypeHelp = "a-z, 0-9, - and _, at most 32: also its ssh host " + thisSetup().Alias("NAME")
 		row.Set = func(a string) error {
 			if err := checkName(a, taken); err != nil {
 				return err
@@ -826,7 +841,7 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	kv("clipboard", s.Clipboard.String())
 	kv("notify", map[bool]string{true: "no", false: "yes"}[s.NoNotify])
 	if s.NoSudo {
-		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+runcfg.RootAlias(cmp.Or(s.Name, "NAME"))))
+		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+thisSetup().RootAlias(cmp.Or(s.Name, "NAME"))))
 	} else {
 		kv("sudo", onOff(true))
 	}

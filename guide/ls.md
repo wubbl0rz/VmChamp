@@ -18,7 +18,8 @@ Examples:
   vmchamp ls --scratch
 ```
 
-Each line has the machine's name (its ssh host is NAME.vmchamp), its state and
+Each line has the machine's name (its ssh host is NAME.vmchamp; in a setup
+under `VMCHAMP_DIR` NAME.ID.vmchamp, see [start](start.md)), its state and
 its project directory, or `scratch`. A running machine also shows its CPU and
 memory use, and a vm its disk use: what its own layer on the shared base disk
 takes. A machine of a project you cannot read is marked as another user's.

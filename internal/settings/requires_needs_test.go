@@ -198,3 +198,21 @@ func TestFeatureMisfitBuiltinVmchamp(t *testing.T) {
 		}
 	}
 }
+
+// desktop on alma10 (vm or container): one sentence that says where
+// once, not "does not fit a container with alma10: not on a container
+// with alma10: …".
+func TestFeatureMisfitBuiltinDesktopAlma10(t *testing.T) {
+	cat, err := guest.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	of := guest.CatalogLookup(cat)
+	want := "feature desktop does not go on alma10: AlmaLinux 10 has no X server and no IceWM (not even in EPEL); take alma9 or another distro"
+	for _, b := range []string{engine.BackendVM, engine.BackendContainer} {
+		s := Settings{Backend: b, Distro: "alma10", Features: "desktop"}
+		if err := s.FeatureMisfit(of); err == nil || err.Error() != want {
+			t.Errorf("%s: %v\nwant %s", b, err, want)
+		}
+	}
+}
