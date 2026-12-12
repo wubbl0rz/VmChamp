@@ -1,14 +1,19 @@
 package filtertui
 
-// The machine's ask (askrule): an agent in the machine asked for a rule
-// (vmchamp-info filter ask). It shows on top of the blocked pane, marked;
-// Enter opens a choice (allow until the machine stops, allow always,
-// deny), d denies. As every change here it is staged: Ctrl+S writes the
-// rule (noted "asked by NAME", "· until stop" if so) and then the answer.
+// The machine's asks (askrule): an agent in the machine asked for rules
+// (vmchamp-info filter ask), up to asks.MaxOpen at once. They show on
+// top of the blocked pane, each marked; Enter on one opens a choice
+// (allow until the machine stops, allow always, deny), d denies, A
+// allows all after a confirmation that lists each again. As every
+// change here they are staged: Ctrl+S writes the rules (noted "asked by
+// NAME", "· until stop" if so) and then the answers.
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -18,63 +23,110 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// askRow is the ask's index in the blocked pane's visible rows.
-const askRow = -2
+// askRow is the index of the shown ask k (0 the first) in the blocked
+// pane's visible rows: askRow(0) is -2, the next -3 and so on (-1 is no
+// row, blocks count from 0).
+func askRow(k int) int { return -2 - k }
 
-// askAnswer is the staged answer to the ask.
+// isAskRow tells whether the visible row i is an ask's.
+func isAskRow(i int) bool { return i <= askRow(0) }
+
+// askOf is the shown ask of the visible row i, nil if it is none.
+func (m Model) askOf(i int) *asks.Ask {
+	k := askRow(0) - i
+	as := m.shownAsks()
+	if !isAskRow(i) || k >= len(as) {
+		return nil
+	}
+	return &as[k]
+}
+
+// askAnswer is the staged answer to an ask.
 type askAnswer struct {
 	rule      string
+	asked     time.Time
 	allow     bool
 	untilStop bool
 }
 
+// of tells whether the answer is to a.
+func (x askAnswer) of(a asks.Ask) bool { return x.rule == a.Rule && x.asked.Equal(a.Asked) }
+
 // askChoice is the open choice of the ask dialog.
 type askChoice struct {
-	on   bool
-	sel  int    // 0 until stop, 1 always, 2 deny
-	rule string // the ask's rule it opened on
+	on    bool
+	sel   int // 0 until stop, 1 always, 2 deny
+	rule  string
+	asked time.Time // the ask it opened on
 }
 
-// shownAsk is the open ask, nil if none or answered (staged).
-func (m Model) shownAsk() *asks.Ask {
-	if m.ask == nil || m.answer != nil && m.answer.rule == m.ask.Rule {
-		return nil
+// allChoice is the open "allow all asked" dialog: the asks it lists.
+type allChoice struct {
+	on      bool
+	sel     int // 0 until stop, 1 always, 2 back
+	asks    []asks.Ask
+	compact bool // one line per ask: the window is too low for more
+}
+
+// shownAsks are the open asks not answered (staged), oldest first.
+func (m Model) shownAsks() []asks.Ask {
+	var out []asks.Ask
+	for _, a := range m.asks {
+		if !slices.ContainsFunc(m.answers, func(x askAnswer) bool { return x.of(a) }) {
+			out = append(out, a)
+		}
 	}
-	return m.ask
+	return out
 }
 
-// refreshAsk reads the open ask anew; a staged answer to one that is no
+// shownAsk is the shown ask of rule asked at asked, nil if it is not.
+func (m Model) shownAsk(rule string, asked time.Time) *asks.Ask {
+	for _, a := range m.shownAsks() {
+		if a.Rule == rule && a.Asked.Equal(asked) {
+			return &a
+		}
+	}
+	return nil
+}
+
+// refreshAsk reads the open asks anew; a staged answer to one that is no
 // longer open goes.
 func (m *Model) refreshAsk() {
-	m.ask = m.env.Ask()
-	if m.answer != nil && (m.ask == nil || m.ask.Rule != m.answer.rule) {
-		m.answer = nil
-	}
+	m.asks = m.env.Asks()
+	m.answers = slices.DeleteFunc(m.answers, func(x askAnswer) bool {
+		return !slices.ContainsFunc(m.asks, x.of)
+	})
 }
 
-// answerAsk stages the answer to the open ask: allowing stages its rule
-// (last, noted) if it is not there already.
-func (m *Model) answerAsk(allow, untilStop bool) {
-	a := m.shownAsk()
-	if a == nil {
-		return
-	}
-	if !allow {
-		m.answer = &askAnswer{rule: a.Rule}
-		m.say("denied: " + a.Rule + " (Ctrl+S saves)")
-		return
-	}
-	// The groups may have changed since the bridge checked it.
+// askRule is a's rule as the staged rules read it, if a machine may ask
+// for it by now (the groups may have changed since the bridge checked
+// it); else why not.
+func (m *Model) askRule(a asks.Ask) (egress.Rule, string) {
 	r, err := m.rs.ParseLine(a.Rule)
 	if err != nil {
-		m.errText = err.Error()
-		return
+		return r, err.Error()
 	}
 	if w := r.Wide(); w != "" {
-		m.errText = "not allowed, too wide for a machine to ask: " + w
-		return
+		return r, "not allowed, too wide for a machine to ask: " + w
 	}
-	m.answer = &askAnswer{rule: a.Rule, allow: true, untilStop: untilStop}
+	return r, ""
+}
+
+// answerAsk stages the answer to the shown ask a: allowing stages its
+// rule (last, noted) if it is not there already. False if it could not
+// (m.errText says why).
+func (m *Model) answerAsk(a asks.Ask, allow, untilStop bool) bool {
+	if !allow {
+		m.answers = append(m.answers, askAnswer{rule: a.Rule, asked: a.Asked})
+		m.say("denied: " + a.Rule + " (Ctrl+S saves)")
+		return true
+	}
+	r, why := m.askRule(a)
+	if why != "" {
+		m.errText = why
+		return false
+	}
+	m.answers = append(m.answers, askAnswer{rule: a.Rule, asked: a.Asked, allow: true, untilStop: untilStop})
 	if m.hasOn(a.Rule) < 0 {
 		// Also when it is there but off (a suggestion of the template):
 		// the new one carries the ask's note (until stop goes by it).
@@ -82,20 +134,35 @@ func (m *Model) answerAsk(allow, untilStop bool) {
 		m.analyze()
 	}
 	m.say("allowed: " + a.Rule + map[bool]string{true: " until stop", false: " always"}[untilStop] + " (Ctrl+S saves)")
+	return true
 }
 
-// saveAnswer tells the record of asks the staged answer, once the rules
+// saveAnswer tells the record of asks the staged answers, once the rules
 // are written: an allow only if its rule is in force by then.
 func (m *Model) saveAnswer() error {
-	a := m.answer
-	m.answer = nil
-	if a == nil {
-		return nil
+	xs := m.answers
+	m.answers = nil
+	var errs []error
+	for _, a := range xs {
+		if a.allow && m.hasOn(a.rule) < 0 {
+			continue
+		}
+		if err := m.env.DecideAsk(a.rule, a.asked, a.allow, a.untilStop); err != nil {
+			errs = append(errs, err)
+		}
 	}
-	if a.allow && m.hasOn(a.rule) < 0 {
-		return nil
+	return errors.Join(errs...)
+}
+
+// denials is how many staged answers deny.
+func (m Model) denials() int {
+	n := 0
+	for _, a := range m.answers {
+		if !a.allow {
+			n++
+		}
 	}
-	return m.env.DecideAsk(a.rule, a.allow, a.untilStop)
+	return n
 }
 
 func (m Model) askKey(k string) (tea.Model, tea.Cmd) {
@@ -105,13 +172,14 @@ func (m Model) askKey(k string) (tea.Model, tea.Cmd) {
 	case "down", "tab":
 		m.achoice.sel = (m.achoice.sel + 1) % 3
 	case "enter":
-		sel, rule := m.achoice.sel, m.achoice.rule
+		c := m.achoice
 		m.achoice = askChoice{}
-		if a := m.shownAsk(); a == nil || a.Rule != rule {
+		a := m.shownAsk(c.rule, c.asked)
+		if a == nil {
 			m.warnText = "the machine's ask changed: look at it again"
 			break
 		}
-		m.answerAsk(sel < 2, sel == 0)
+		m.answerAsk(*a, c.sel < 2, c.sel == 0)
 		m.clamp()
 	case "esc", "q":
 		m.achoice = askChoice{}
@@ -119,18 +187,126 @@ func (m Model) askKey(k string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// askLine is the ask's row in the blocked pane: marked, the rule.
-func (m Model) askLine(w int, sel bool) string {
-	a := m.shownAsk()
+// openAll opens the "allow all asked" dialog on the shown asks, with
+// one line per ask if the window is too low for more; if it cannot list
+// each of them even so, it says so and opens nothing.
+func (m *Model) openAll() {
+	as := m.shownAsks()
+	if len(as) == 0 {
+		return
+	}
+	for _, compact := range []bool{false, true} {
+		m.all = allChoice{on: true, asks: as, compact: compact}
+		if lipgloss.Height(m.allDialog()) <= m.h {
+			return
+		}
+	}
+	m.all = allChoice{}
+	m.warnText = "the window is too small to list every ask: decide them one by one (Enter)"
+}
+
+func (m Model) allKey(k string) (tea.Model, tea.Cmd) {
+	switch k {
+	case "up", "shift+tab":
+		m.all.sel = (m.all.sel + 2) % 3
+	case "down", "tab":
+		m.all.sel = (m.all.sel + 1) % 3
+	case "enter":
+		c := m.all
+		m.all = allChoice{}
+		if c.sel == 2 {
+			break
+		}
+		// Only what the dialog listed, and only if that is still all.
+		if !slices.EqualFunc(c.asks, m.shownAsks(), func(a, b asks.Ask) bool {
+			return a.Rule == b.Rule && a.Asked.Equal(b.Asked) && a.Why == b.Why
+		}) {
+			m.warnText = "the machine's asks changed: look at them again"
+			break
+		}
+		n, skip := 0, 0
+		for _, a := range c.asks {
+			if _, why := m.askRule(a); why != "" {
+				skip++
+				continue
+			}
+			if m.answerAsk(a, true, c.sel == 0) {
+				n++
+			}
+		}
+		msg := fmt.Sprintf("allowed %d asked %s", n, map[bool]string{true: "rule", false: "rules"}[n == 1])
+		msg += map[bool]string{true: " until stop", false: " always"}[c.sel == 0]
+		if skip > 0 {
+			msg += fmt.Sprintf(", %d too wide left to decide", skip)
+		}
+		m.say(msg + " (Ctrl+S saves)")
+		m.clamp()
+	case "esc", "q":
+		m.all = allChoice{}
+	}
+	return m, nil
+}
+
+// allDialog is the confirmation of "allow all asked": every rule again,
+// what it opens and the agent's why, so none slips through unseen.
+func (m Model) allDialog() string {
+	if !m.all.on {
+		return ""
+	}
+	inner := max(20, min(90, m.w-10))
+	wrap := lipgloss.NewStyle().Width(inner)
+	opt := func(i int, s string) string {
+		if i == m.all.sel {
+			return ui.Key("›") + " " + rev.Render(pad(s, inner-2))
+		}
+		return "  " + s
+	}
+	k := func(key, what string) string { return ui.Key(key) + " " + what }
+	lines := []string{bold.Render(fmt.Sprintf("Allow all %d rules %s asks for?", len(m.all.asks), m.cfg.Name)), ""}
+	for i, a := range m.all.asks {
+		r, wide := m.askRule(a)
+		head := fmt.Sprintf("%d. %s", i+1, a.Rule)
+		if wide != "" {
+			lines = append(lines, wrap.Render(head), wrap.Render(ui.Yellow("   skipped, decide it alone: "+wide)))
+			continue
+		}
+		lines = append(lines, wrap.Render(head))
+		if m.all.compact {
+			continue
+		}
+		what, _ := m.askWhat(r.Text)
+		if len(what) > 0 {
+			lines = append(lines, wrap.Render(dim.Render("   "+what[0])))
+		}
+		why := strings.TrimSpace(a.Why)
+		if why == "" {
+			why = "-"
+		}
+		lines = append(lines, wrap.Render("   "+dim.Render("why (from the agent):")+" "+ui.Yellow("“")+why+ui.Yellow("”")))
+	}
+	lines = append(lines,
+		"",
+		opt(0, "allow all until the machine stops"),
+		opt(1, "allow all always"),
+		opt(2, "back (decide one by one)"),
+		"",
+		strings.Join([]string{k("↑↓", "pick"), k("Enter", "ok"), k("Esc", "back")}, "   "),
+	)
+	return dialogS().Render(strings.Join(lines, "\n"))
+}
+
+// askLine is the row of the visible ask row i in the blocked pane:
+// marked, the rule.
+func (m Model) askLine(i, w int, sel bool) string {
+	a := m.askOf(i)
 	left := "  " + ui.Yellow("asked") + "  " + a.Rule
 	right := dim.Render(ago(m.cfg.Now().Sub(a.Asked)))
 	lw := max(40, w-12)
 	return m.row(pad(left, lw)+right, w, sel)
 }
 
-// askHint is the hint under the panes on the ask: why, from the agent.
-func (m Model) askHint() string {
-	a := m.shownAsk()
+// askHint is the hint under the panes on the ask a: why, from the agent.
+func (m Model) askHint(a *asks.Ask) string {
 	why := a.Why
 	if why == "" {
 		why = "-"
@@ -198,7 +374,7 @@ func portWords(ps string) string {
 // askDialog is the choice: allow until the machine stops (first), allow
 // always, deny; the agent's why marked as its words.
 func (m Model) askDialog() string {
-	a := m.shownAsk()
+	a := m.shownAsk(m.achoice.rule, m.achoice.asked)
 	if a == nil {
 		return ""
 	}
@@ -233,7 +409,7 @@ func (m Model) askDialog() string {
 		"",
 		opt(0, "allow until the machine stops"),
 		opt(1, "allow always"),
-		opt(2, "deny (not asked again for an hour)"),
+		opt(2, "deny (not asked again for 5 minutes)"),
 		"",
 		strings.Join([]string{k("↑↓", "pick"), k("Enter", "ok"), k("Esc", "back")}, "   "),
 	)

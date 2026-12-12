@@ -38,7 +38,8 @@ type fakeEnv struct {
 	global  []byte
 	gwrites int
 	users   map[string][]string
-	ask     *asks.Ask
+	ask     *asks.Ask   // the first ask, nil if none
+	more    []*asks.Ask // more asks
 	decided int
 	cleared int
 }
@@ -72,22 +73,33 @@ func (e *fakeEnv) WriteRules(b []byte) error {
 }
 func (e *fakeEnv) Blocks() []blocks.Target { return e.blks }
 
-func (e *fakeEnv) Ask() *asks.Ask {
-	if e.ask == nil || e.ask.State != asks.Open {
-		return nil
+func (e *fakeEnv) all() []*asks.Ask {
+	if e.ask == nil {
+		return e.more
 	}
-	a := *e.ask
-	return &a
+	return append([]*asks.Ask{e.ask}, e.more...)
 }
 
-func (e *fakeEnv) DecideAsk(rule string, allow, untilStop bool) error {
-	f := asks.File{Asks: []asks.Ask{*e.ask}}
-	if !f.Decide(rule, allow, untilStop, now) {
-		return errors.New("no such ask")
+func (e *fakeEnv) Asks() []asks.Ask {
+	var out []asks.Ask
+	for _, a := range e.all() {
+		if a.State == asks.Open {
+			out = append(out, *a)
+		}
 	}
-	*e.ask = f.Asks[0]
-	e.decided++
-	return nil
+	return out
+}
+
+func (e *fakeEnv) DecideAsk(rule string, asked time.Time, allow, untilStop bool) error {
+	for _, a := range e.all() {
+		f := asks.File{Asks: []asks.Ask{*a}}
+		if f.Decide(rule, asked, allow, untilStop, now) {
+			*a = f.Asks[0]
+			e.decided++
+			return nil
+		}
+	}
+	return errors.New("no such ask")
 }
 
 var now = time.Date(2026, 12, 5, 18, 0, 0, 0, time.UTC)

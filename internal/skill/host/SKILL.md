@@ -225,13 +225,15 @@ exact command, and let the user run them.
 - Asks from the machine: an agent in the machine may ask for a narrow
   rule (`vmchamp-info filter ask`, names and name groups only). No
   notice is sent (the agent tells the user itself);
-  `vmchamp status` and `vmchamp ls` show an open ask. Only the user
-  decides, in the filter view: the ask is on top of what was blocked,
-  with the agent's why marked as the agent's; Enter allows it until the
-  machine stops (the rule's note `asked by NAME · until stop`, taken
-  out again at the stop) or always (`asked by NAME`), d denies (not
-  asked again for an hour). Never decide an ask for the user, and never
-  add its rule yourself without their explicit OK.
+  `vmchamp status` and `vmchamp ls` show the open asks (up to 10 at
+  once, "3 asks open"). Only the user decides, in the filter view: the
+  asks are on top of what was blocked, each with the agent's why marked
+  as the agent's; Enter allows one until the machine stops (the rule's
+  note `asked by NAME · until stop`, taken out again at the stop) or
+  always (`asked by NAME`), d denies (not asked again for 5 minutes), A
+  allows all after a confirmation listing each; one Ctrl+S saves all.
+  Never decide an ask for the user, and never add its rule yourself
+  without their explicit OK.
 - `vmchamp self config`: vmchamp's own settings for every project
   (`~/.config/vmchamp/config.toml`: `user`, the machine user's name,
   `theme`, `virtiofsd_sandbox`, `mounts`). `vmchamp self config` lists them and

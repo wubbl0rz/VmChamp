@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/wubbl0rz/VmChamp/internal/asks"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
@@ -48,6 +50,18 @@ func TestStateOf(t *testing.T) {
 	}
 	if st.Paths["settings"] == "" || st.Paths["home"] == "" || st.Paths["bridge_log"] == "" {
 		t.Errorf("paths: %v", st.Paths)
+	}
+	if st.AsksOpen != 0 {
+		t.Errorf("asks_open %d without asks", st.AsksOpen)
+	}
+	apath, _ := p.AskFile()
+	for _, r := range []string{"allow name/https pypi.org:443", "allow name/https crates.io:443"} {
+		if err := asks.Update(apath, func(f *asks.File) error { _, _, err := f.Add(r, r, "why", time.Now()); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st, _ := stateOf(p, "/home/u", nil, nil); st.AsksOpen != 2 {
+		t.Errorf("asks_open %d, want 2", st.AsksOpen)
 	}
 	s := &settings.Settings{Backend: engine.BackendContainer, Network: engine.NetAll}
 	m := &engine.Machine{Name: p.VM(), State: "exited", Backend: engine.BackendContainer,

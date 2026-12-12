@@ -87,6 +87,9 @@ The project's machine, seen from the host.
   core.pager`), `FILE` for a hook or `info/attributes`. Without
   [clone](setup.md#clone) the machine can write them; start, stop and a
   desktop notice while it runs warn when they are new or changed.
+- `asks_open`: how many asks for network rules from the machine wait for
+  the user (`vmchamp-info filter ask`, up to 10); the user decides them
+  in `vmchamp filter`.
 
 Exit status: 0 if it could look at the machine. 1 if the engine does not
 answer (after the JSON with `error`). Any other error: 1, a message on stderr,

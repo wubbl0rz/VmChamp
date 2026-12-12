@@ -215,8 +215,8 @@ func (m *Model) list(p Pane, w, rows int) ([]string, scrolled) {
 			out = append(out, m.editLines(w)...)
 		case p == RulesPane:
 			out = append(out, m.ruleLine(vis[k], w, sel))
-		case vis[k] == askRow:
-			out = append(out, m.askLine(w, sel))
+		case isAskRow(vis[k]):
+			out = append(out, m.askLine(vis[k], w, sel))
 		default:
 			out = append(out, m.blockLine(vis[k], w, sel))
 		}
@@ -388,8 +388,8 @@ func (m Model) paneHint() (hintKind, string) {
 		return noHint, ""
 	}
 	if m.focus == BlockedPane {
-		if m.at(BlockedPane) == askRow {
-			return warnHint, m.askHint()
+		if a := m.askOf(m.at(BlockedPane)); a != nil {
+			return warnHint, m.askHint(a)
 		}
 		if i := m.at(BlockedPane); i >= 0 {
 			if t := m.shownBlocks()[i]; t.GroupAllow != "" {
@@ -560,6 +560,8 @@ func (m Model) dialog() string {
 		return m.choiceDialog()
 	case m.achoice.on:
 		return m.askDialog()
+	case m.all.on:
+		return m.allDialog()
 	case m.gview.wide != nil:
 		return m.wideDialog()
 	}
@@ -687,8 +689,8 @@ func (m Model) keys() []string {
 		own = []string{k("e", "edit"), k("a", "add"), k("d", "delete"), k("t", "on/off"), k("Shift+↑↓", "move")}
 	} else {
 		own = []string{k("Enter", "allow"), k("x", "clear")}
-		if m.at(BlockedPane) == askRow {
-			own = []string{k("Enter", "decide"), k("d", "deny"), k("x", "clear")}
+		if isAskRow(m.at(BlockedPane)) {
+			own = []string{k("Enter", "decide"), k("d", "deny"), k("A", "allow all asked"), k("x", "clear")}
 		}
 		other = "rules"
 	}

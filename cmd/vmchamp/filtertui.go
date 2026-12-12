@@ -80,16 +80,18 @@ func (e *tuiEnv) GroupUsers(names []string) map[string][]string {
 	return projectGroupUses(names)
 }
 
-// Ask is the machine's open ask (vmchamp-info filter ask), nil if none.
-func (e *tuiEnv) Ask() *asks.Ask {
+// Asks are the machine's open asks (vmchamp-info filter ask), oldest
+// first.
+func (e *tuiEnv) Asks() []asks.Ask {
 	if e.p == nil {
 		return nil
 	}
-	return openAsk(e.p)
+	return openAsks(e.p)
 }
 
-// DecideAsk records the user's answer to the open ask of rule.
-func (e *tuiEnv) DecideAsk(rule string, allow, untilStop bool) error {
+// DecideAsk records the user's answer to the open ask of rule asked at
+// asked.
+func (e *tuiEnv) DecideAsk(rule string, asked time.Time, allow, untilStop bool) error {
 	if e.p == nil {
 		return errors.New("no project")
 	}
@@ -98,8 +100,8 @@ func (e *tuiEnv) DecideAsk(rule string, allow, untilStop bool) error {
 		return err
 	}
 	return asks.Update(path, func(f *asks.File) error {
-		if !f.Decide(rule, allow, untilStop, time.Now()) {
-			return errors.New("the machine's ask is no longer open")
+		if !f.Decide(rule, asked, allow, untilStop, time.Now()) {
+			return errors.New("the machine's ask is no longer open: " + rule)
 		}
 		return nil
 	})
