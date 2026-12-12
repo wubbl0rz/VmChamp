@@ -26,7 +26,7 @@ Options:
 
 Examples:
   vmchamp mounts add ~/dotfiles
-  vmchamp mounts open ~/src ~/mnt/src
+  vmchamp mounts open /home/champ/build ~/mnt/build
 ```
 
 ### How it works
@@ -157,7 +157,7 @@ Options:
   -h, --help              show this help
 
 Examples:
-  vmchamp mounts open ~/src ~/mnt/src
+  vmchamp mounts open /home/champ/build ~/mnt/build
   vmchamp mounts open -m api /var/log ~/mnt/api-logs
 ```
 
@@ -169,8 +169,10 @@ running machine on the host, with the host's `sshfs` (install it:
 RHEL). Handy to look at a machine's build output, logs or a checkout
 outside `/work` with the host's tools.
 
-- **MACHINE_PATH** is absolute (`/var/log`) or in the machine user's home
-  (`~/src`, or just `src`).
+- **MACHINE_PATH** is absolute in the machine (`/var/log`,
+  `/home/champ/build`). A relative one (`build`) is in the machine user's
+  home. Tab completion offers the machine user's home and `/work`, and
+  when the machine runs the dirs in it.
 - **HOST_DIR** must be empty, or not there yet: then it is made (its parent
   must exist) and `close` removes it again. Refused: a dir that is a mount
   point already, and one in the project directory, the machine's home on
@@ -228,5 +230,5 @@ Options:
   -h, --help  show this help
 
 Examples:
-  vmchamp mounts close ~/mnt/src
+  vmchamp mounts close ~/mnt/build
 ```
