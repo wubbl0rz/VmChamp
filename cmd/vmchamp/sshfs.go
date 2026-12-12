@@ -358,7 +358,7 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 	if err != nil {
 		return err
 	}
-	abs, err := filepath.Abs(r.host)
+	abs, err := filepath.Abs(hostTilde(r.host))
 	if err != nil {
 		return err
 	}
@@ -555,7 +555,7 @@ func printClosed(w io.Writer, lines []string, errs []error) {
 // closeSSHFSDir is mounts close HOST_DIR: the open mount at host, of
 // whichever machine opened it.
 func closeSSHFSDir(w io.Writer, host string) error {
-	abs, err := filepath.Abs(host)
+	abs, err := filepath.Abs(hostTilde(host))
 	if err != nil {
 		return err
 	}
@@ -580,6 +580,19 @@ func closeSSHFSDir(w io.Writer, host string) error {
 		return fmt.Errorf("%s is an sshfs mount vmchamp did not open · unmount it with %s", tildePath(abs), ui.Cyan("fusermount3 -u "+shellWord(tildePath(abs))))
 	}
 	return fmt.Errorf("%s is no open sshfs mount: vmchamp mounts", tildePath(abs))
+}
+
+// hostTilde is the host path a with a leading ~ or ~/ as the user's
+// home: a shell (zsh's completion, quotes) may leave the ~ to vmchamp.
+func hostTilde(a string) string {
+	if a != "~" && !strings.HasPrefix(a, "~/") {
+		return a
+	}
+	home := homeDir()
+	if home == "" {
+		return a
+	}
+	return home + a[1:]
 }
 
 // sshfsFiles are the record files of every machine.

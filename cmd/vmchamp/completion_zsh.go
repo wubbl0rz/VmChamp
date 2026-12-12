@@ -17,21 +17,28 @@ func zshCompletion(w io.Writer, cmds []compCommand) error {
 
 # The candidates in $1, lines of candidate, tab, description (as vmchamp
 # internal complete gives them), described and in their order; one ending in :,
-# / or = takes no space.
+# / or = takes no space. A leading ~ (a host path in the home) is
+# inserted as it is, so the shell expands it: compadd would quote it
+# (\~), the rest is quoted here (-Q).
 _vmchamp_lines() {
-  local -a lines sp nos
-  local l c d r=1
+  local -a lines sp nos tsp tnos
+  local l w c d r=1
   lines=(${(f)1})
   for l in $lines; do
-    c=${l%%$'\t'*} d=
+    w=${l%%$'\t'*} c=$w d=
     [[ $l == *$'\t'* ]] && d=${l#*$'\t'}
+    [[ $w == '~' || $w == '~/'* ]] && c='~'${(q)w#'~'}
     c=${c//\\/\\\\}
     c=${c//:/\\:}
     [[ -n $d ]] && c+=":$d"
-    if [[ ${l%%$'\t'*} == *[:/=] ]]; then nos+=("$c"); else sp+=("$c"); fi
+    if [[ $w == '~' || $w == '~/'* ]]; then
+      if [[ $w == *[:/=] ]]; then tnos+=("$c"); else tsp+=("$c"); fi
+    elif [[ $w == *[:/=] ]]; then nos+=("$c"); else sp+=("$c"); fi
   done
   (( $#sp )) && _describe -V -t values value sp && r=0
   (( $#nos )) && _describe -V -t values value nos -S '' && r=0
+  (( $#tsp )) && _describe -V -t values value tsp -Q && r=0
+  (( $#tnos )) && _describe -V -t values value tnos -Q -S '' && r=0
   return r
 }
 

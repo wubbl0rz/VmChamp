@@ -75,7 +75,7 @@ func mountsCmd(ctx context.Context, args []string) error {
 			commandError("mounts close", "close takes only the host dir: it names the mount")
 		}
 		if len(pos) != 1 {
-			commandError("mounts close", "which host dir? As in: vmchamp mounts close ~/mnt/src")
+			commandError("mounts close", "which host dir? As in: vmchamp mounts close ~/mnt/build")
 		}
 		return closeSSHFSDir(os.Stdout, pos[0])
 	}
@@ -167,7 +167,7 @@ func mountsOpen(ctx context.Context, o mountsOpts, pos []string) error {
 		commandError("mounts open", "open takes only -m")
 	}
 	if len(pos) != 2 {
-		commandError("mounts open", "open needs a machine path and a host dir, as in: vmchamp mounts open ~/src ~/mnt/src")
+		commandError("mounts open", "open needs a machine path and a host dir, as in: vmchamp mounts open /home/champ/build ~/mnt/build")
 	}
 	p, err := target(ctx, *o.machine)
 	if err != nil {
@@ -625,8 +625,10 @@ func mountsComplete(ctx context.Context, w io.Writer, words []string) {
 	case "add":
 		cs = pathCands(compDirs)
 	case "open":
-		// The machine path is the machine's: nothing to offer.
-		if len(pos) == 2 {
+		switch len(pos) {
+		case 1:
+			cs = machinePathCands(ctx, machine, cur)
+		case 2:
 			cs = pathCands(compDirs)
 		}
 	case "close":
@@ -663,6 +665,41 @@ func mountsComplete(ctx context.Context, w io.Writer, words []string) {
 			}
 		}
 	}
+}
+
+// machinePathCands complete open's MACHINE_PATH cur in machine (""
+// the current dir's): always absolute, as a ~ would read as the host's
+// home. The machine user's home and /work, and when the machine runs the
+// dirs in it that complete cur (machineSubdirs; a machine is never
+// started). Names a shell would have to quote are left out.
+func machinePathCands(ctx context.Context, machine, cur string) []cand {
+	p := completeProject(ctx, machine)
+	if p == nil {
+		return nil
+	}
+	m, _ := ownVM(ctx, p, io.Discard)
+	return machinePathCandsOf(ctx, p, m, cur)
+}
+
+// machinePathCandsOf is machinePathCands for p's machine m (nil: none).
+func machinePathCandsOf(ctx context.Context, p *project.Project, m *engine.Machine, cur string) []cand {
+	home := "/home/" + userOf(p, m) + "/"
+	cs := []cand{{home, "the machine user's home"}, {"/work/", "the project dir"}}
+	i := strings.LastIndexByte(cur, '/')
+	if m == nil || m.State != "running" || !strings.HasPrefix(cur, "/") {
+		return cs
+	}
+	dir, base := cur[:i+1], cur[i+1:]
+	for _, n := range machineSubdirs(ctx, sshConfigPath(homeDir(), p.Name), thisSetup().OpenAlias(p.Name), dir) {
+		w := dir + n + "/"
+		if n == "" || !strings.HasPrefix(n, base) || strings.HasPrefix(n, ".") && !strings.HasPrefix(base, ".") ||
+			strings.IndexFunc(n, func(r rune) bool { return !compPlain(r) }) >= 0 ||
+			slices.ContainsFunc(cs, func(c cand) bool { return c.word == w }) {
+			continue
+		}
+		cs = append(cs, cand{w, ""})
+	}
+	return cs
 }
 
 func rwWordPlain(rw bool) string {

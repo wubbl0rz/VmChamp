@@ -607,7 +607,7 @@ machine dirs open on the host.`,
 		},
 		examples: []string{
 			"vmchamp mounts add ~/dotfiles",
-			"vmchamp mounts open ~/src ~/mnt/src",
+			"vmchamp mounts open /home/champ/build ~/mnt/build",
 		},
 	},
 	"mounts open": {
@@ -618,7 +618,7 @@ machine dirs open on the host.`,
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
 		examples: []string{
-			"vmchamp mounts open ~/src ~/mnt/src",
+			"vmchamp mounts open /home/champ/build ~/mnt/build",
 			"vmchamp mounts open -m api /var/log ~/mnt/api-logs",
 		},
 	},
@@ -628,7 +628,7 @@ machine dirs open on the host.`,
 Remove the dir if mounts open made it.`,
 		opts: [][2]string{},
 		examples: []string{
-			"vmchamp mounts close ~/mnt/src",
+			"vmchamp mounts close ~/mnt/build",
 		},
 	},
 	"mounts add": {

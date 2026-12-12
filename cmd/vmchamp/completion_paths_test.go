@@ -69,6 +69,12 @@ func TestPathCompletionReal(t *testing.T) {
 		// help takes only --guide, no command.
 		{"vmchamp help --g", "vmchamp help --guide "},
 		{"vmchamp help sta", "vmchamp help sta"},
+		// A candidate ~/… (rm's entries, close's dirs) keeps its ~ unquoted,
+		// so the shell expands it (zsh quoted it as \~).
+		{"vmchamp mounts rm --global ~/dot", "vmchamp mounts rm --global ~/dotfiles "},
+		{"vmchamp mounts rm --global ", "vmchamp mounts rm --global ~/dotfiles "},
+		// open's machine path: absolute, no space after a dir.
+		{"vmchamp mounts open /wo", "vmchamp mounts open /work/"},
 	}
 	var lines []string
 	for _, c := range cases {
@@ -100,6 +106,8 @@ bind \co _dump`,
 			dir := t.TempDir()
 			script, rc, out := filepath.Join(dir, "vmchamp."+sh.name), filepath.Join(dir, "rc"), filepath.Join(dir, "out")
 			os.WriteFile(script, []byte(b.String()), 0o644)
+			os.MkdirAll(filepath.Join(dir, "config", "vmchamp"), 0o755)
+			os.WriteFile(filepath.Join(dir, "config", "vmchamp", "config.toml"), []byte("mounts = [\"~/dotfiles\"]\n"), 0o644)
 			os.WriteFile(rc, []byte(sh.rc+"\nsource "+shq.Quote(script)+"\ncd "+shq.Quote(home)+"\n"), 0o644)
 			cmd := exec.Command(zsh, "-f", "-c", pathDrive)
 			cmd.Env = append(os.Environ(), "HOME="+home, "ZDOTDIR="+dir, "HISTFILE=/dev/null",

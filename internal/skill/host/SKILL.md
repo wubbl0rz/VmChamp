@@ -198,9 +198,9 @@ exact command, and let the user run them.
   `~/.config`, vmchamp's own dirs) warn and ask: never suggest one,
   nor `--yes` for one; that is the user's call. The next start applies
   a change (a container is replaced).
-- The other way: `vmchamp mounts open ~/src ~/mnt/src` mounts a dir of
+- The other way: `vmchamp mounts open /home/champ/build ~/mnt/build` mounts a dir of
   the running machine on the host (the host's sshfs; HOST_DIR empty or
-  new, outside the project); `vmchamp mounts close ~/mnt/src` unmounts
+  new, outside the project); `vmchamp mounts close ~/mnt/build` unmounts
   it, stop and rm close them too. The machine serves those files: do
   not run scripts or git hooks from there.
 - Network rules (mode filtered): `vmchamp filter` lists them (in a
