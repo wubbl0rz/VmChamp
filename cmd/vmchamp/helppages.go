@@ -8,10 +8,8 @@ package main
 // cmds and descs, and its section in guide/<command>.md.
 
 import (
-	"context"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -623,6 +621,14 @@ applies it; /work and the home stay.`,
 			"vmchamp mounts rm ~/notes ~/dotfiles",
 		},
 	},
+	"help": {
+		usage: []string{"help [--guide]"},
+		about: `Show vmchamp's overview, or the whole guide.`,
+		examples: []string{
+			"vmchamp help",
+			"vmchamp help --guide",
+		},
+	},
 	"fork": {
 		usage: []string{"fork [options] [USER@]HOST:DIR"},
 		about: `EXPERIMENTAL: copy the project with its home, settings and rules to
@@ -766,39 +772,4 @@ func writeColumn(w io.Writer, title string, rows [][2]string) {
 			fmt.Fprintf(w, "  %s  %s\n", strings.Repeat(" ", width), l)
 		}
 	}
-}
-
-// helpComplete completes vmchamp help: commands and aliases, then
-// subcommands.
-func helpComplete(_ context.Context, w io.Writer, words []string) {
-	cur, typed := words[len(words)-1], words[:len(words)-1]
-	var cs []cand
-	if len(typed) == 0 {
-		if strings.HasPrefix(cur, "-") {
-			writeCands(w, []cand{{"--guide", "the whole guide in a pager"}}, cur)
-			return
-		}
-		for _, d := range docs {
-			cs = append(cs, cand{d.name, d.summary})
-		}
-		for _, a := range slices.Sorted(maps.Keys(aliases)) {
-			cs = append(cs, cand{a, "same as " + aliases[a]})
-		}
-		writeCands(w, cs, cur)
-		return
-	}
-	if a, ok := aliases[typed[0]]; ok {
-		typed = append([]string{a}, typed[1:]...)
-	}
-	if !slices.ContainsFunc(docs, func(d doc) bool { return d.name == typed[0] }) {
-		return // not a command, or a hidden one
-	}
-	name := strings.Join(typed, " ")
-	p := pages[name]
-	for i, c := range p.cmds {
-		if !strings.Contains(c, " ") {
-			cs = append(cs, cand{c, p.descs[i]})
-		}
-	}
-	writeCands(w, cs, cur)
 }

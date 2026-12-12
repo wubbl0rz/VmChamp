@@ -18,6 +18,7 @@ One page per command: its `--help` output, then the details.
 - [mounts](mounts.md): share host dirs with the machine, machine dirs with the host
 - [skill](skill.md): print the skill that teaches AI agents to use vmchamp
 - [completion](completion.md): install or print shell completion (bash, zsh or fish)
+- [help](help.md): show the overview, or the whole guide
 - [unattended](unattended.md): print JSON for programs (agents, scripts, CI)
 - [fork](fork.md) (experimental): copy the project to another host over ssh
 

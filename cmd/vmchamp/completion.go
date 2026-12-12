@@ -84,8 +84,7 @@ var compShells = map[string]func(w io.Writer, cmds []compCommand) error{
 	"fish": fishCompletion,
 }
 
-// compCommands returns all commands in overview order, aliases and help
-// included.
+// compCommands returns all commands in overview order, then the aliases.
 func compCommands() []compCommand {
 	var cmds []compCommand
 	for _, d := range docs {
@@ -134,7 +133,7 @@ func compCommands() []compCommand {
 		c.name, c.summary = a, "same as "+aliases[a]
 		cmds = append(cmds, c)
 	}
-	return append(cmds, compCommand{name: "help", summary: "show a command's help", dynamic: "internal complete help"})
+	return cmds
 }
 
 // distroValues are the candidates for features test --distro.
@@ -300,6 +299,9 @@ func ownFlags(name string) *flag.FlagSet {
 		return fl
 	case "skill":
 		fl, _ := skillFlags()
+		return fl
+	case "help":
+		fl, _ := helpFlags()
 		return fl
 	case "move":
 		fl, _, _, _ := moveFlags()

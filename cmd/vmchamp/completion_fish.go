@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 )
 
@@ -39,7 +38,7 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 			fishArg(c.name), fishQuote(compOneLine(c.summary)))
 	}
 	for _, c := range cmds {
-		// c as the command, not as a later word (help start).
+		// c as the command, not as a later word.
 		using := "__vmchamp_using " + fishQuote(c.name)
 		cond := using
 		// Nothing follows --help.
@@ -93,9 +92,7 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 		}
 		for _, a := range c.args {
 			desc := ""
-			if i := slices.IndexFunc(cmds, func(o compCommand) bool { return o.name == a }); i >= 0 && c.name == "help" {
-				desc = " -d " + fishQuote(compOneLine(cmds[i].summary))
-			} else if d := c.descs[a]; d != "" {
+			if d := c.descs[a]; d != "" {
 				desc = " -d " + fishQuote(compOneLine(d))
 			}
 			fmt.Fprintf(&b, "complete -c vmchamp -n %s -a %s%s\n", fishQuote(cond), fishArg(a), desc)

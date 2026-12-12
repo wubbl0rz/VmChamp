@@ -73,6 +73,7 @@ func main() {
 		"mounts":     mountsCmd,
 		"completion": completion,
 		"skill":      runSkill,
+		"help":       helpCmd,
 		"unattended": unattended, // for programs: only its own help page
 		// hidden for now: only its own help page
 		"fork": forkCmd,
@@ -80,10 +81,9 @@ func main() {
 		"internal": nil,
 	}
 	args := os.Args[1:]
-	// Aliases work after help too (vmchamp help ps).
-	for i := 0; i < min(len(args), 2); i++ {
-		if a, ok := aliases[args[i]]; ok && (i == 0 || args[0] == "help") {
-			args[i] = a
+	if len(args) > 0 {
+		if a, ok := aliases[args[0]]; ok {
+			args[0] = a
 		}
 	}
 	switch {
@@ -93,23 +93,6 @@ func main() {
 	case isHelp(args[0]):
 		overview(os.Stdout)
 		return
-	case args[0] == "help":
-		// "vmchamp help cmd ..." is "vmchamp cmd ... --help", as in git and go.
-		if len(args) == 1 || isHelp(args[1]) || args[1] == "help" {
-			overview(os.Stdout)
-			return
-		}
-		if args[1] == "--guide" {
-			if len(args) > 2 {
-				usageError("help --guide takes no arguments, not %s", strings.Join(args[2:], " "))
-			}
-			if err := showGuide(os.Stdout); err != nil {
-				ui.Error(os.Stderr, err)
-				os.Exit(1)
-			}
-			return
-		}
-		args = append(args[1:], "--help")
 	case args[0] == "--version":
 		fmt.Println("vmchamp " + version.String())
 		return
@@ -128,10 +111,10 @@ func main() {
 		cmd, args = internalCommand(args[1:])
 	}
 	// Host commands check $VMCHAMP_ENGINE, secure the cache dir (0700) and
-	// read the config. Skipped for completion, skill, help, guest commands,
+	// read the config. Skipped for help, completion, skill, --help, guest commands,
 	// manpages (a package build's), self upgrade (may run as root) and self
 	// config (edit must be able to fix a config that does not parse).
-	if args[0] != "completion" && args[0] != "complete" && args[0] != "skill" && args[0] != "manpages" && !selfConfigArgs(args[0], args[1:]) && !inGuest[args[0]] && !selfUpgradeArgs(args[0], args[1:]) && !slices.ContainsFunc(args[1:], isHelp) {
+	if args[0] != "help" && args[0] != "completion" && args[0] != "complete" && args[0] != "skill" && args[0] != "manpages" && !selfConfigArgs(args[0], args[1:]) && !inGuest[args[0]] && !selfUpgradeArgs(args[0], args[1:]) && !slices.ContainsFunc(args[1:], isHelp) {
 		if err := engine.CheckEngineEnv(); err != nil {
 			ui.Problem(os.Stderr, ui.KindError, err.Error(), "unset "+engine.EngineEnv+" · or export "+engine.EngineEnv+"="+engine.EngineEnvVM)
 			os.Exit(1)

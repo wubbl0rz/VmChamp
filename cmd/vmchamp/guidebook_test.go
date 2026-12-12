@@ -76,13 +76,3 @@ func TestGuideMarkdown(t *testing.T) {
 		}
 	}
 }
-
-// help <TAB> with a dash offers --guide.
-func TestCompletionHelpGuide(t *testing.T) {
-	for _, cur := range []string{"-", "--g"} {
-		out, stderr, code := runMain(t, "internal", "complete", "help", cur)
-		if code != 0 || stderr != "" || !strings.HasPrefix(out, "--guide\t") || strings.Count(out, "\n") != 1 {
-			t.Errorf("help %q: exit %d, %q %s", cur, code, out, stderr)
-		}
-	}
-}

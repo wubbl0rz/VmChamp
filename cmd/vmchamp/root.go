@@ -12,7 +12,7 @@ var geteuid = os.Geteuid
 // rootOK are the commands that may run as root: those that touch no
 // machine, project, settings or cache, and internal (runs in a machine or
 // is started by vmchamp after its own root check).
-var rootOK = map[string]bool{"completion": true, "skill": true, "internal": true}
+var rootOK = map[string]bool{"help": true, "completion": true, "skill": true, "internal": true}
 
 // selfUpgradeArgs reports self upgrade, which may run as root (a vmchamp
 // in /usr/local/bin): it touches only its own executable.

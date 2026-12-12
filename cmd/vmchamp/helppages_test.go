@@ -76,7 +76,7 @@ func helpOut(t *testing.T, name string) string {
 }
 
 // Every (sub)command's --help fits 24x80, has Usage, Options and Examples,
-// lists exactly its options, and equals vmchamp help X.
+// and lists exactly its options.
 func TestHelpPages(t *testing.T) {
 	names := pageNames()
 	for name := range pages {
@@ -101,6 +101,9 @@ func TestHelpPages(t *testing.T) {
 			}
 		}
 		for _, s := range []string{"vmchamp help ", "More:", "human"} {
+			if name == "help" && s == "vmchamp help " {
+				continue // its own examples
+			}
 			if strings.Contains(strings.ToLower(out), strings.ToLower(s)) {
 				t.Errorf("%s --help says %q:\n%s", name, s, out)
 			}
@@ -112,15 +115,12 @@ func TestHelpPages(t *testing.T) {
 		if n := strings.Count(strings.SplitN(out, "\nExamples:\n", 2)[1], "\n"); n < 1 || n > 3 {
 			t.Errorf("%s --help: %d examples, want 1 to 3", name, n)
 		}
-		// --help between the words and vmchamp help WORDS give the same page.
+		// --help between the words gives the same page.
 		if len(words) > 1 {
 			mixed := append([]string{words[0], "--help"}, words[1:]...)
 			if got, _, _ := runMain(t, mixed...); got != out {
 				t.Errorf("%q: not the page of %s", mixed, name)
 			}
-		}
-		if got, _, code := runMain(t, append([]string{"help"}, words...)...); code != 0 || got != out {
-			t.Errorf("help %s: exit %d, not the page of %s --help:\n%s", name, code, name, got)
 		}
 
 		got := pageOptions(out)
@@ -269,7 +269,7 @@ func TestGuideUsage(t *testing.T) {
 				t.Errorf("guide/%s: a section of %q, which is no subcommand", e.Name(), m[1])
 			}
 		}
-		if strings.Contains(string(b), "vmchamp help") {
+		if e.Name() != "help.md" && strings.Contains(string(b), "vmchamp help") {
 			t.Errorf("guide/%s names vmchamp help", e.Name())
 		}
 	}
@@ -283,7 +283,7 @@ func TestHelpOverview(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	golden(t, filepath.Join("testdata", "help", "overview.txt"), out)
-	for _, args := range [][]string{{"-h"}, {"help"}, {"help", "--help"}, {"help", "help"}} {
+	for _, args := range [][]string{{"-h"}, {"help"}} {
 		if got, _, _ := runMain(t, args...); got != out {
 			t.Errorf("vmchamp %q differs from vmchamp --help", args)
 		}
@@ -321,20 +321,27 @@ func TestHelpOverview(t *testing.T) {
 	}
 }
 
-// help for an unknown command and the unknown command itself exit 2;
-// command aliases work with help.
-func TestHelpUnknown(t *testing.T) {
-	for _, args := range [][]string{{"nope"}, {"nope", "start"}} {
-		_, stderr, code := runMain(t, append([]string{"help"}, args...)...)
-		if code != 2 || !strings.Contains(stderr, `unknown command "nope"`) {
-			t.Errorf("help %q: exit %d %s", args, code, stderr)
+// help takes only --guide: help X is an error, also for a command or an
+// alias (X --help is a command's help); help --help is help's own page.
+func TestHelpCommand(t *testing.T) {
+	for _, args := range [][]string{{"start"}, {"ps"}, {"help"}, {"filter", "add"}, {"nope"}, {"--guide", "start"}} {
+		out, stderr, code := runMain(t, append([]string{"help"}, args...)...)
+		if code != 2 || out != "" || !strings.Contains(stderr, "help takes only --guide, not "+strings.Join(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--guide" }), " ")) {
+			t.Errorf("help %q: exit %d, stdout %q, stderr %s", args, code, out, stderr)
+		}
+	}
+	if _, stderr, code := runMain(t, "help", "--nope"); code != 2 || !strings.Contains(stderr, "unknown option --nope") {
+		t.Errorf("help --nope: exit %d %s", code, stderr)
+	}
+	overview, _, _ := runMain(t, "--help")
+	for _, args := range [][]string{{"help", "--help"}, {"help", "-h"}, {"help", "--guide", "--help"}} {
+		out, _, code := runMain(t, args...)
+		if code != 0 || out == overview || !strings.HasPrefix(out, "Usage: vmchamp help [--guide]\n") || !strings.Contains(out, "  --guide ") {
+			t.Errorf("%q: exit %d, not help's page:\n%s", args, code, out)
 		}
 	}
 	if _, stderr, code := runMain(t, "nope"); code != 2 || !strings.Contains(stderr, `unknown command "nope"`) {
 		t.Errorf("nope: exit %d %s", code, stderr)
-	}
-	if out, _, code := runMain(t, "help", "ps"); code != 0 || out != helpOut(t, "ls") {
-		t.Errorf("help ps: exit %d\n%s", code, out)
 	}
 }
 
