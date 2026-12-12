@@ -774,6 +774,10 @@ func helpComplete(_ context.Context, w io.Writer, words []string) {
 	cur, typed := words[len(words)-1], words[:len(words)-1]
 	var cs []cand
 	if len(typed) == 0 {
+		if strings.HasPrefix(cur, "-") {
+			writeCands(w, []cand{{"--guide", "the whole guide in a pager"}}, cur)
+			return
+		}
 		for _, d := range docs {
 			cs = append(cs, cand{d.name, d.summary})
 		}
