@@ -30,6 +30,17 @@ sandbox on vm, the engine on container, free disk space on both.
 
 - `--verbose` adds settings without a value and where the project's files are.
 - `--ssh-config` prints only the running machine's ssh entry.
+- In a folder with no settings and no machine it says only that, with one
+  hint:
+
+  ```text
+  myapp  no machine yet
+
+  hint: vmchamp setup, or vmchamp start
+  ```
+
+  `--verbose` then lists only the files there are; the project's own are
+  made at its first start.
 - It changes nothing and exits 1 if something fails.
 
 For the whole host use [`vmchamp self status`](self.md); for JSON

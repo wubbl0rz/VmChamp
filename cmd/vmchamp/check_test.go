@@ -137,7 +137,7 @@ func TestStatusLeavesHostToSelf(t *testing.T) {
 	if code != 0 || strings.Contains(stderr, "fake section ran") || strings.Contains(stdout, "fake failure") {
 		t.Errorf("status ran the host's sections: exit %d\n%s\n%s", code, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "no settings") || !strings.Contains(stdout, "vmchamp setup") {
+	if !strings.Contains(stdout, "no machine yet") || !strings.Contains(stdout, "hint: vmchamp setup, or vmchamp start") {
 		t.Errorf("status: %s", stdout)
 	}
 

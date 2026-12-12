@@ -135,6 +135,39 @@ func statusPaths(ctx context.Context, w io.Writer, p *project.Project, s *settin
 	}
 }
 
+// emptyPaths is the files section of a project with neither settings
+// nor a machine: only what exists (the config, the builder's logs, the
+// cache), then that the rest comes with the first start.
+func emptyPaths(ctx context.Context, w io.Writer, p *project.Project) {
+	ui.Section(w, "files")
+	kv := func(key, f string, a ...any) { ui.KV(w, key, f, a...) }
+	there := func(path string) bool { _, err := os.Lstat(path); return err == nil }
+	kv("dir", "%s", p.Dir)
+	if f, err := project.ConfigFile(); err == nil && there(f) {
+		kv("config", "%s", pathText(f, "· user "+p.User))
+	}
+	if dir, err := p.HomeDir(); err == nil && there(dir) {
+		kv("home", "%s", pathText(dir, ""))
+	}
+	key := "logs"
+	for _, src := range sourcesOf("", logSources) {
+		if src.output {
+			continue
+		}
+		if file, err := src.file(p); err == nil && there(file) {
+			kv(key, "%-*s %s", logNameWidth(), src.name, logText(file, src.rotates))
+			key = ""
+		}
+	}
+	if lock, err := p.BridgeLockFile(); err == nil && there(lock) {
+		kv("lock", "%s", lockText(lock))
+	}
+	if cache, err := project.CacheDir(); err == nil && there(cache) {
+		kv("cache", "%s", cacheText(ctx, cache))
+	}
+	fmt.Fprintln(w, "    "+ui.Dim("the project's files are made at its first start"))
+}
+
 // pathText is path with note if it exists, else marked as missing.
 func pathText(path, note string) string {
 	if _, err := os.Lstat(path); err != nil {
