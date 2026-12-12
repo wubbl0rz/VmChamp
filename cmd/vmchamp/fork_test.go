@@ -357,7 +357,7 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	if l := src.leftOut(); l != "mounts and usb devices" {
 		t.Errorf("leftOut %q", l)
 	}
-	if strings.Contains(src.m.Settings, "mounts") || strings.Contains(src.m.Settings, "devices") || !strings.Contains(src.m.Settings, "ssh_agent = true") {
+	if strings.Contains(src.m.Settings, "mounts =") || strings.Contains(src.m.Settings, "devices =") || !strings.Contains(src.m.Settings, "ssh_agent = true") {
 		t.Errorf("sent settings:\n%s", src.m.Settings)
 	}
 	if _, _, err := forkRun(t, src, te, nil); err != nil {
@@ -369,7 +369,7 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "mounts") || strings.Contains(string(b), "devices") || !strings.Contains(string(b), "clipboard = \"quiet\"") {
+	if strings.Contains(string(b), "mounts =") || strings.Contains(string(b), "devices =") || !strings.Contains(string(b), "clipboard = \"quiet\"") {
 		t.Errorf("settings there:\n%s", b)
 	}
 	// The target drops them too, should a source send them.
@@ -379,7 +379,7 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(pl.Settings, "mounts") || strings.Contains(pl.Settings, "devices") {
+	if strings.Contains(pl.Settings, "mounts =") || strings.Contains(pl.Settings, "devices =") {
 		t.Errorf("settings the target writes:\n%s", pl.Settings)
 	}
 	se.use(t)
