@@ -27,6 +27,15 @@ section after the version it tags).
 ### Fixed
 
 - The desktop's wallpaper shows the current mascot (it had an old drawing).
+- `vmchamp filter`: the groups editor crashed on `e` after Esc out of a
+  new entry at the end of a group.
+- `vmchamp filter`: Tab (and →) after a word with ü, 日 or another
+  non-ASCII letter mangled the rule or entry being typed (a stray
+  letter after the pick).
+- `vmchamp filter`: a crash of the view now ends with the panic kept in
+  a file of the cache dir (`crash-….txt`) and where to report it,
+  instead of only "program was killed"; a view ended from outside no
+  longer reports "program was killed: context canceled".
 - Without a terminal there was no way to make a new scratch machine:
   scratch failed with "no terminal to ask them; in a terminal: …".
   Without a terminal, start and scratch of a machine without settings

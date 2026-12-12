@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -47,7 +49,7 @@ func (m Model) editKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.analyze()
 		return m.quit()
 	case "tab", "right":
-		if msg.String() == "tab" || m.edit.Position() == len(m.edit.Value()) {
+		if msg.String() == "tab" || cursorAt(m.edit) == len(m.edit.Value()) {
 			if m.accept() {
 				m.check()
 				return m, nil
@@ -146,7 +148,8 @@ func word(v string, pos int) (idx int, tok string, fields []string) {
 	}
 	f := strings.Fields(before)
 	idx = len(f)
-	if !strings.HasSuffix(before, " ") && len(f) > 0 {
+	last, _ := utf8.DecodeLastRuneInString(before)
+	if !unicode.IsSpace(last) && len(f) > 0 {
 		idx, tok = len(f)-1, f[len(f)-1]
 	}
 	return idx, tok, f
@@ -158,7 +161,7 @@ func word(v string, pos int) (idx int, tok string, fields []string) {
 // colon the port groups (the kind's own first).
 func (m Model) suggestions() (tok string, items []sugg) {
 	v := m.edit.Value()
-	idx, tok, f := word(v, m.edit.Position())
+	idx, tok, f := word(v, cursorAt(m.edit))
 	var all []sugg
 	switch idx {
 	case 0:
@@ -264,7 +267,7 @@ func (m *Model) accept() bool {
 		return true
 	}
 	v := m.edit.Value()
-	pos := min(m.edit.Position(), len(v))
+	pos := cursorAt(m.edit)
 	idx, _, f := word(v, pos)
 	before, after := v[:pos-len(tok)], v[pos:]
 	ins := c.text
@@ -275,7 +278,7 @@ func (m *Model) accept() bool {
 		ins += ":"
 	}
 	m.edit.SetValue(before + ins + after)
-	m.edit.SetCursor(len(before) + len(ins))
+	setCursorAt(&m.edit, len(before)+len(ins))
 	m.sugSel = 0
 	return true
 }

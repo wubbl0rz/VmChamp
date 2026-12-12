@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -233,6 +234,16 @@ func (m *Model) editLines(w int) []string {
 	return m.editLinesWith(w, 7, []int{5, 10}, m.suggestions)
 }
 
+// withCursor is s with the character at byte at in style cur (a space
+// after the end if at is there).
+func withCursor(s string, at int, cur lipgloss.Style) string {
+	if at >= len(s) {
+		return s + cur.Render(" ")
+	}
+	_, n := utf8.DecodeRuneInString(s[at:])
+	return s[:at] + cur.Render(s[at:at+n]) + s[at+n:]
+}
+
 // editLinesWith are editLines of a line whose text starts lead columns
 // in, its words in columns widths wide, with the candidates of sf.
 func (m *Model) editLinesWith(w, lead int, widths []int, sf func() (string, []sugg)) []string {
@@ -240,26 +251,26 @@ func (m *Model) editLinesWith(w, lead int, widths []int, sf func() (string, []su
 	col := ui.Key("›") // the CLI form's cursor
 	tok, items := sf()
 	v := m.edit.Value()
-	pos := min(m.edit.Position(), len(v))
+	pos := cursorAt(m.edit)
 	disp, dpos := aligned(v, pos, widths)
 	ghost := ""
 	if len(items) > 0 && pos == len(v) {
-		if c := items[min(m.sugSel, len(items)-1)]; c.text != newGroup && strings.HasPrefix(strings.ToLower(c.text), strings.ToLower(tok)) {
+		// The rest of the pick, if it starts with tok (as typed: case
+		// folding may change a rune's length, as K, the kelvin sign).
+		if c := items[min(m.sugSel, len(items)-1)]; c.text != newGroup && len(tok) <= len(c.text) && strings.EqualFold(c.text[:len(tok)], tok) {
 			ghost = c.text[len(tok):]
 		}
 	}
 	cur := lipgloss.NewStyle().Reverse(true)
 	var view string
-	switch {
-	case ghost != "":
-		view = disp + cur.Faint(true).Render(ghost[:1]) + dim.Render(ghost[1:])
-	case dpos < len(disp):
-		view = disp[:dpos] + cur.Render(disp[dpos:dpos+1]) + disp[dpos+1:]
-	default:
-		view = disp + cur.Render(" ")
+	if ghost != "" {
+		_, n := utf8.DecodeRuneInString(ghost)
+		view = disp + cur.Faint(true).Render(ghost[:n]) + dim.Render(ghost[n:])
+	} else {
+		view = withCursor(disp, dpos, cur)
 	}
 	out := []string{lipgloss.NewStyle().MaxWidth(w).Render(pad(col+strings.Repeat(" ", lead-1)+view, w))}
-	indent := lead + dpos - len(tok)
+	indent := lead + ansi.StringWidth(disp[:min(dpos, len(disp))]) - ansi.StringWidth(tok)
 	return append(out, m.dropdown(items, max(0, indent-1), w)...)
 }
 

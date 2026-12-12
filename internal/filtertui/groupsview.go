@@ -490,6 +490,7 @@ func (m Model) entriesKey(k string, g GroupRow) (tea.Model, tea.Cmd) {
 	if !g.own() {
 		n = len(g.G.Include) + len(g.G.Exclude)
 	}
+	*c = max(0, min(*c, n-1)) // on an entry, whatever left it where
 	switch k {
 	case "q", "ctrl+c":
 		return m.quit()
@@ -746,12 +747,17 @@ func (m Model) entryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.gview.adding && g.isNew && len(g.Entries) == 0 {
 			return m.closeGroup()
 		}
+		if m.gview.adding {
+			// Back on the entry a was pressed on: the new one's place
+			// may be past the last entry.
+			m.gview.ecur = max(0, min(m.gview.editAt-1, len(g.Entries)-1))
+		}
 		return m, nil
 	case "ctrl+c":
 		m.gview.editing = false
 		return m.quit()
 	case "tab", "right":
-		if msg.String() == "tab" || m.edit.Position() == len(m.edit.Value()) {
+		if msg.String() == "tab" || cursorAt(m.edit) == len(m.edit.Value()) {
 			if m.acceptEntry() {
 				m.checkEntry()
 				return m, nil
@@ -812,7 +818,7 @@ func (m Model) entryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // the group's kind.
 func (m Model) entrySuggestions() (tok string, items []sugg) {
 	v := m.edit.Value()
-	idx, tok, _ := word(v, m.edit.Position())
+	idx, tok, _ := word(v, cursorAt(m.edit))
 	var all []sugg
 	switch idx {
 	case 0:
@@ -881,7 +887,7 @@ func (m *Model) acceptEntry() bool {
 	}
 	c := items[min(m.sugSel, len(items)-1)]
 	v := m.edit.Value()
-	pos := min(m.edit.Position(), len(v))
+	pos := cursorAt(m.edit)
 	idx, _, _ := word(v, pos)
 	before, after := v[:pos-len(tok)], v[pos:]
 	ins := c.text
@@ -889,7 +895,7 @@ func (m *Model) acceptEntry() bool {
 		ins += " "
 	}
 	m.edit.SetValue(before + ins + after)
-	m.edit.SetCursor(len(before) + len(ins))
+	setCursorAt(&m.edit, len(before)+len(ins))
 	m.sugSel = 0
 	return true
 }
@@ -911,14 +917,14 @@ func (m *Model) backToRule(name string) tea.Cmd {
 	m.edit, m.editAt, m.adding, m.editing = r.edit, r.at, r.adding, true
 	if name != "" {
 		v := m.edit.Value()
-		pos := min(m.edit.Position(), len(v))
+		pos := cursorAt(m.edit)
 		before, after := v[:pos-len(r.tok)], v[pos:]
 		ins := name
 		if f := strings.Fields(before); len(f) > 1 && strings.ToLower(f[1]) != "ip/icmp" && !strings.HasPrefix(after, ":") {
 			ins += ":"
 		}
 		m.edit.SetValue(before + ins + after)
-		m.edit.SetCursor(len(before) + len(ins))
+		setCursorAt(&m.edit, len(before)+len(ins))
 	}
 	m.sugSel = 0
 	m.analyze()
