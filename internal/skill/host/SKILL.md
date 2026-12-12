@@ -21,9 +21,11 @@ take it only as `-m NAME|DIR` (`--machine`), default: the project of the
 current directory; a bare NAME or DIR is refused (`vmchamp status -m
 app`, not `vmchamp status app`).
 Its ssh alias is `NAME.vmchamp` (root's `root.NAME.vmchamp`, the
-editors' `open.NAME.vmchamp`), never the bare name; inside the machine
-the hostname is the plain NAME. Run vmchamp as the user, never with
-sudo or as root: it refuses.
+editors' `open.NAME.vmchamp`), never the bare name; in a setup under
+`VMCHAMP_DIR` or another `XDG_CONFIG_HOME` it is `NAME.ID.vmchamp` (ID: 4
+characters of that setup's; `unattended status` lists it in `ssh.aliases`).
+Inside the machine the hostname is the plain NAME. Run vmchamp as the
+user, never with sudo or as root: it refuses.
 
 ## Run things in the machine
 
@@ -95,7 +97,7 @@ sudo or as root: it refuses.
     vmchamp unattended ls [--scratch]        # JSON: all machines
     vmchamp unattended self status           # JSON: the host's problems
 
-`unattended status` fields: `name` (its ssh alias is NAME.vmchamp),
+`unattended status` fields: `name` (its ssh alias is in `ssh.aliases`),
 `state` (`none`, `running`, `stopped`; `unknown` with `error` when the
 engine does not answer), `settings` (false: setup never ran),
 `backend` (`vm` or `container`), `distro`, `network`,

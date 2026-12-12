@@ -25,7 +25,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
-	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -139,9 +138,9 @@ func runBridge(ctx context.Context, args []string) error {
 		defer func() { cancel(); <-gdone }()
 	}
 	err = bridge.Run(ctx, bridge.Config{
-		SSH: bridgeSSH(ssh, conf, runcfg.Alias(p.Name)),
+		SSH: bridgeSSH(ssh, conf, thisSetup().Alias(p.Name)),
 		// Editors connect without the host's ssh agent (runcfg.OpenAlias).
-		Alias:     runcfg.OpenAlias(p.Name),
+		Alias:     thisSetup().OpenAlias(p.Name),
 		OpenCheck: func() error { return openReach(home, sshSetup(home), p.Name) },
 		Editor: func(want string) (bridge.Editor, string, []string, error) {
 			return bridge.Pick(os.Getenv(bridge.EditorEnv), want)
@@ -158,8 +157,8 @@ func runBridge(ctx context.Context, args []string) error {
 			return sshAlive(ctx, func(ctx context.Context) (*engine.Machine, error) { return b.VM(ctx, io.Discard, p.VM()) })
 		},
 		Log:       logf,
-		Forward:   func(spec string) []string { return forwardSSH(ssh, conf, runcfg.Alias(p.Name), spec) },
-		Fetch:     func(id string) []string { return fetchSSH(ssh, conf, runcfg.Alias(p.Name), id) },
+		Forward:   func(spec string) []string { return forwardSSH(ssh, conf, thisSetup().Alias(p.Name), spec) },
+		Fetch:     func(id string) []string { return fetchSSH(ssh, conf, thisSetup().Alias(p.Name), id) },
 		Clipboard: func() ([]string, bool, error) { return projectClipboard(p, bridge.Clipboard) },
 		Name:      p.Name,
 		Notice:    desk.Notice,

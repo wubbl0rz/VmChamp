@@ -779,7 +779,7 @@ func setupForm(ctx context.Context, s *settings.Settings, h settings.Host, p *pr
 	if fixed {
 		row.Note = func() string { return "fixed while the machine exists" }
 	} else {
-		row.TypeHelp = "a-z, 0-9, - and _, at most 32: also its ssh host NAME.vmchamp"
+		row.TypeHelp = "a-z, 0-9, - and _, at most 32: also its ssh host " + thisSetup().Alias("NAME")
 		row.Set = func(a string) error {
 			if err := checkName(a, taken); err != nil {
 				return err
@@ -841,7 +841,7 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	kv("clipboard", s.Clipboard.String())
 	kv("notify", map[bool]string{true: "no", false: "yes"}[s.NoNotify])
 	if s.NoSudo {
-		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+runcfg.RootAlias(cmp.Or(s.Name, "NAME"))))
+		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+thisSetup().RootAlias(cmp.Or(s.Name, "NAME"))))
 	} else {
 		kv("sudo", onOff(true))
 	}

@@ -213,7 +213,6 @@ func TestIncludeText(t *testing.T) {
 		runcfg.IncludeTop:     "at the top of ~/.ssh/config",
 		runcfg.IncludeMissing: "added at the top of ~/.ssh/config · it was missing",
 		runcfg.IncludeLate:    "moved to the top of ~/.ssh/config · it was below a Host line",
-		runcfg.IncludeBehind:  "the default setup's line put first in ~/.ssh/config · ssh NAME.vmchamp reached another setup's NAME",
 	} {
 		if got := ui.Plain(includeText(state)); got != want {
 			t.Errorf("%v: %q, want %q", state, got, want)

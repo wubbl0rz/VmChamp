@@ -17,11 +17,30 @@ import (
 // its top, another setup's in a subdir of its own, so no setup takes
 // another's entries for its own (rm, self repair, self uninstall) and
 // none overwrites another's entry of a machine of the same name.
+//
+// Its machines' ssh aliases carry its ID (Alias), so no two setups'
+// machines share one: ssh NAME.vmchamp is the default setup's NAME,
+// ssh NAME.ID.vmchamp another setup's.
 type Setup struct {
 	Dir     string // the entries: NAME.conf and NAME.known_hosts
 	Include string // the line of ~/.ssh/config for them
 	Own     bool   // Dir is a subdir of SSHDir: not the default setup
+	// ID is in its machines' aliases: "" for the default setup, else
+	// the first idLen hex digits of its subdir's hash.
+	ID string
 }
+
+// idLen is the length of a Setup's ID: 4 hex digits keep the alias
+// short. Two setups of one user with the same ID (1 in 65536 for a
+// pair) and a machine of the same name would share its aliases again:
+// openReach refuses vmchamp-open then (ReachedBy), vmchamp's own ssh
+// takes the machine's own entry (-F) as always.
+const idLen = 4
+
+// Alias, OpenAlias and RootAlias are the ssh aliases of s's machine name.
+func (s Setup) Alias(name string) string     { return Alias(s.ID, name) }
+func (s Setup) OpenAlias(name string) string { return OpenAlias(s.ID, name) }
+func (s Setup) RootAlias(name string) string { return RootAlias(s.ID, name) }
 
 // setupPrefix starts the name of another setup's subdir of SSHDir.
 const setupPrefix = "setup-"
@@ -37,12 +56,23 @@ func SetupOf(home, configDir string) Setup {
 		return Setup{Dir: SSHDir(home), Include: IncludeLine}
 	}
 	sum := sha256.Sum256([]byte(filepath.Clean(configDir)))
-	sub := setupPrefix + hex.EncodeToString(sum[:6])
+	hash := hex.EncodeToString(sum[:6])
+	sub := setupPrefix + hash
 	return Setup{
 		Dir:     filepath.Join(SSHDir(home), sub),
 		Include: "Include ~/.ssh/vmchamp/" + sub + "/*.conf",
 		Own:     true,
+		ID:      hash[:idLen],
 	}
+}
+
+// idOf is the Setup.ID of the setup whose entries are in the subdir sub
+// of SSHDir (includeSetup's).
+func idOf(sub string) string {
+	if sub == "" {
+		return ""
+	}
+	return strings.TrimPrefix(sub, setupPrefix)[:idLen]
 }
 
 // MkDir makes s.Dir (0700); another setup's subdir gets its mark naming
@@ -88,14 +118,14 @@ func setupName(dir string) string {
 	return dir
 }
 
-// Reached is the setup whose entry `ssh NAME.vmchamp` reaches when that is
-// not s's: ssh takes the first entry of a host, so it is the setup whose
-// Include line comes first in home's ~/.ssh/config among those with an
-// entry NAME. Other is false when it is s's (or none's); else Default
-// tells whether it is the default setup's, ConfigDir names another one.
+// Reached is the setup whose entry s's alias of NAME reaches when that is
+// not s's: only a setup with the same ID has the same alias (idLen), and
+// ssh takes the first entry of a host, so it is the setup whose Include
+// line comes first in home's ~/.ssh/config among those with s's ID and
+// an entry NAME. Other is false when it is s's (or none's); ConfigDir
+// names the other one.
 type Reached struct {
 	Other     bool
-	Default   bool
 	ConfigDir string
 }
 
@@ -107,7 +137,7 @@ func ReachedBy(home string, s Setup, name string) Reached {
 	}
 	for line := range strings.Lines(string(b)) {
 		sub, ok := includeSetup(line)
-		if !ok {
+		if !ok || idOf(sub) != s.ID {
 			continue
 		}
 		dir := filepath.Join(SSHDir(home), sub)
@@ -116,9 +146,6 @@ func ReachedBy(home string, s Setup, name string) Reached {
 		}
 		if dir == s.Dir {
 			return Reached{}
-		}
-		if sub == "" {
-			return Reached{Other: true, Default: true}
 		}
 		return Reached{Other: true, ConfigDir: setupName(dir)}
 	}

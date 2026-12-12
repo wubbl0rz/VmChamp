@@ -31,7 +31,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
-	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -280,7 +279,7 @@ func (f *desktopForward) stop() {
 // returns once the viewer runs), or with --no-viewer the forward, which
 // desktopHold then holds until Ctrl+C.
 func openDesktop(ctx context.Context, conf string, p *project.Project) error {
-	alias := runcfg.Alias(p.Name)
+	alias := thisSetup().Alias(p.Name)
 	machineSock, err := startMachineDesktop(ctx, conf, alias)
 	if err != nil {
 		return err
@@ -443,7 +442,7 @@ func unattendedDesktop(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	alias := runcfg.Alias(p.Name)
+	alias := thisSetup().Alias(p.Name)
 	out := unattendedDesktopOut{Machine: p.Name, Display: ":" + strconv.Itoa(guest.DesktopDisplay)}
 	enc := json.NewEncoder(os.Stdout)
 	if *stop {

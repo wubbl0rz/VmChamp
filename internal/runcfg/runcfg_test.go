@@ -51,8 +51,8 @@ func TestSSHConfig(t *testing.T) {
 // Every host of the entry ends in .vmchamp, none is the bare project
 // name: a project never shadows a real host of that name.
 func TestSSHConfigAliasSuffix(t *testing.T) {
-	if Alias("proj") != "proj.vmchamp" {
-		t.Errorf("Alias = %q", Alias("proj"))
+	if Alias("", "proj") != "proj.vmchamp" {
+		t.Errorf("Alias = %q", Alias("", "proj"))
 	}
 	c := SSHConfig(SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k", RootIdentityFile: "/r"})
 	var hosts []string
@@ -99,8 +99,8 @@ func TestSSHConfigOpenAliasNoAgent(t *testing.T) {
 			}
 		}
 	}
-	if OpenAlias("proj") != "open.proj.vmchamp" {
-		t.Errorf("OpenAlias = %q", OpenAlias("proj"))
+	if OpenAlias("", "proj") != "open.proj.vmchamp" {
+		t.Errorf("OpenAlias = %q", OpenAlias("", "proj"))
 	}
 	if _, err := exec.LookPath("ssh"); err != nil {
 		t.Skip("no ssh")
@@ -127,8 +127,8 @@ func TestSSHConfigOpenAliasNoAgent(t *testing.T) {
 // against a user's "Host *" that forwards the agent and names other keys.
 // No root key: no root alias.
 func TestSSHConfigRootAlias(t *testing.T) {
-	if RootAlias("proj") != "root.proj.vmchamp" {
-		t.Errorf("RootAlias = %q", RootAlias("proj"))
+	if RootAlias("", "proj") != "root.proj.vmchamp" {
+		t.Errorf("RootAlias = %q", RootAlias("", "proj"))
 	}
 	if c := SSHConfig(SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k"}); strings.Contains(c, "root.proj") {
 		t.Errorf("no root key, yet:\n%s", c)

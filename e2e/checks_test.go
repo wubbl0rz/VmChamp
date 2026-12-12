@@ -26,7 +26,6 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
-	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
 // Checks shared by the backends' stories.
@@ -58,7 +57,7 @@ func openNow(t testing.TB, m *machine, path string) {
 		t.Fatalf("%s: vmchamp-open %s: %v\n%s", m.name, path, err, indent(out))
 	}
 	// The editors' alias, which has no host ssh agent.
-	alias := runcfg.OpenAlias(m.name)
+	alias := m.openAlias()
 	waitUntil(t, 20*time.Second, "zed to open ssh://"+alias+path, func() (bool, string) {
 		return editorOpened(alias, path), ""
 	})

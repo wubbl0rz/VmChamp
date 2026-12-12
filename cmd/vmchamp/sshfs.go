@@ -28,7 +28,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 	"github.com/wubbl0rz/VmChamp/internal/project"
-	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
@@ -426,7 +425,7 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 		}
 	}
 	contain := sshfsContain(bin)
-	if err := sshfsMount(sshfsArgv(bin, r.conf, runcfg.OpenAlias(r.p.Name), remote, dir, contain)); err != nil {
+	if err := sshfsMount(sshfsArgv(bin, r.conf, thisSetup().OpenAlias(r.p.Name), remote, dir, contain)); err != nil {
 		if made {
 			os.Remove(dir)
 		}

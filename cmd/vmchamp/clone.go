@@ -97,10 +97,10 @@ var gitChecked sync.Map
 
 // machineURL is p's machine's repo for host git; remoteName points there
 // too, for the user's "git push vmchamp".
-func machineURL(p *project.Project) string { return runcfg.Alias(p.Name) + ":/work" }
+func machineURL(p *project.Project) string { return thisSetup().Alias(p.Name) + ":/work" }
 
 func machineSh(ctx context.Context, p *project.Project, conf, script string) (string, error) {
-	cmd := exec.CommandContext(ctx, "ssh", "-F", conf, runcfg.Alias(p.Name), script)
+	cmd := exec.CommandContext(ctx, "ssh", "-F", conf, thisSetup().Alias(p.Name), script)
 	// Capped: the machine's output may never end.
 	out, stderr := engine.HeadBuffer{Max: 64 << 10}, engine.HeadBuffer{}
 	cmd.Stdout, cmd.Stderr = &out, &stderr

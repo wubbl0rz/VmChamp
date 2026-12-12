@@ -208,6 +208,20 @@ section after the version it tags).
 
 ### Changed
 
+- **Another setup's machines have ssh names of their own:
+  `ssh NAME.ID.vmchamp`.** A setup under `VMCHAMP_DIR` or another
+  `XDG_CONFIG_HOME` puts its ID (the first 4 characters of its
+  `~/.ssh/vmchamp/setup-…` folder) in the middle of its machines' aliases
+  (`root.NAME.ID.vmchamp`, `open.NAME.ID.vmchamp`), so `ssh NAME<Tab>`
+  still completes. The default setup stays `ssh NAME.vmchamp`. The same
+  project name in two setups is now two hosts: no setup's machine hides
+  another's, the "reaches another setup's NAME" warning at start is gone,
+  and the order of the setups' `Include` lines in `~/.ssh/config` no
+  longer matters (`vmchamp self repair` leaves it). Start, `vmchamp
+  status`, `unattended status` (`ssh.aliases`), the setup form and
+  `vmchamp-info` in the machine show the alias. Such a setup's entries
+  get the new names at the next start.
+
 - **`vmchamp filter blocked` is gone** (with `--follow`, `--clear`,
   `--recent`, `--since`, `--kind` and TEXT). What was blocked is the
   filter view's blocked pane (`vmchamp filter`, live); scripts and agents
@@ -535,10 +549,10 @@ section after the version it tags).
   start over when the file changed meanwhile, and reach the disk before
   the file is replaced (no empty config after a crash).
 - 🔐 An editor `vmchamp-open` starts no longer opens a session in another
-  setup's machine of the same name (`open.NAME.vmchamp` reaches the
-  setup whose `Include` comes first): vmchamp-open then says so and
-  starts nothing; it also refuses while `~/.ssh/config` does not include
-  the machine's entry where ssh reads it.
+  setup's machine of the same name (with two setups of the same ID,
+  `open.NAME.ID.vmchamp` reaches the one whose `Include` comes first):
+  vmchamp-open then says so and starts nothing; it also refuses while
+  `~/.ssh/config` does not include the machine's entry where ssh reads it.
 - `vmchamp self uninstall` looks at `~/.ssh/vmchamp` again right before
   removing it: entries another setup made (and the shared key it uses)
   while the question waited stay.
@@ -600,13 +614,6 @@ section after the version it tags).
   entries anew in its folder at the next start; its old ones in
   `~/.ssh/vmchamp` are then offered as leftovers by the default setup's
   `vmchamp self repair`.
-- **The same project name in two setups: `ssh NAME.vmchamp` reaches the
-  default setup's.** The default setup's `Include` line in `~/.ssh/config`
-  now always comes first: another setup puts its line below it (it went on
-  top), and `vmchamp self repair` puts the order right. Start in a setup
-  whose `ssh NAME.vmchamp` reaches another setup's machine says so in one
-  warning line and goes on; `vmchamp start` there always reaches its own.
-  All setups still share one ssh key.
 - Bash completion for `vmchamp-desktop` (feature desktop) and for `vmchamp-info filter ask` in the machine (MachineRev 26).
 - The help banner's name stands beside the cup's lower three lines, flush
   with its foot (it was flush with the rim, the foot alone below).

@@ -305,7 +305,8 @@ In both, tell the user what you need; do not work around it.
 
 `vmchamp-info --json` says `"sudo": true|false`. With false you have
 no way to root in the machine: no sudo, no su, no docker group. Only the
-user can be root, from the host (`ssh root.NAME.vmchamp`). Do not try to get
+user can be root, from the host (`ssh root.NAME.vmchamp`; the exact host is
+`ssh` in `vmchamp-info --json`, with "root." before it). Do not try to get
 root; install into the home, or ask the user.
 
 ## Limits (do not debug these)

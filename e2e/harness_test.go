@@ -201,20 +201,26 @@ func (m *machine) cacheFile(ext string) string {
 }
 func (m *machine) bridgeLogPath() string { return m.cacheFile(".bridge.log") }
 func (m *machine) homeDir() string       { return filepath.Join(live.data, "vmchamp", "home", m.key) }
-func (m *machine) sshConf() string {
-	// The machine's config dir is its XDG_CONFIG_HOME's: not the default,
-	// so its entries are in a subdir of their own (runcfg.Setup).
+
+// sshSetup is where m's ssh entries are and what its aliases are: its
+// config dir is its XDG_CONFIG_HOME's, not the default, so its entries
+// are in a subdir of their own and its aliases carry the setup's ID
+// (runcfg.Setup).
+func (m *machine) sshSetup() runcfg.Setup {
 	dir := m.confDir
 	if dir == "" {
 		dir = filepath.Join(m.config, "vmchamp")
 	}
-	return filepath.Join(runcfg.SetupOf(live.home, dir).Dir, m.name+".conf")
+	return runcfg.SetupOf(live.home, dir)
 }
-func (m *machine) vmName() string { return "vmchamp-" + m.name }
+func (m *machine) sshConf() string { return filepath.Join(m.sshSetup().Dir, m.name+".conf") }
+func (m *machine) vmName() string  { return "vmchamp-" + m.name }
 
-// alias is m's ssh alias (NAME.vmchamp), rootAlias root's (root.NAME.vmchamp).
-func (m *machine) alias() string     { return runcfg.Alias(m.name) }
-func (m *machine) rootAlias() string { return runcfg.RootAlias(m.name) }
+// alias is m's ssh alias (NAME.ID.vmchamp), rootAlias root's
+// (root.NAME.ID.vmchamp), openAlias the editors' (open.NAME.ID.vmchamp).
+func (m *machine) alias() string     { return m.sshSetup().Alias(m.name) }
+func (m *machine) rootAlias() string { return m.sshSetup().RootAlias(m.name) }
+func (m *machine) openAlias() string { return m.sshSetup().OpenAlias(m.name) }
 func (m *machine) vmDir() string {
 	return filepath.Join(live.cache, "vmchamp", "vm", "machines", m.vmName())
 }

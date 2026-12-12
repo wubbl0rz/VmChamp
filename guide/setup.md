@@ -90,7 +90,7 @@ show.
 
 | setting | meaning |
 |---|---|
-| `name` | machine name (ssh host NAME.vmchamp); default: the directory's name. Unique; fixed once the machine exists |
+| `name` | machine name (ssh host NAME.vmchamp, another setup's NAME.ID.vmchamp); default: the directory's name. Unique; fixed once the machine exists |
 | `backend` | `vm`: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; `container`: a container of the host's engine (Docker or Podman), for hosts without VMs; it shares the host's kernel |
 | `engine` | container only: which engine, of those that answer here; another one makes the machine anew there. The note beside it names the engines not offered |
 | `linux` | the Linux and its version |

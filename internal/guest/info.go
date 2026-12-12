@@ -40,7 +40,8 @@ const (
 
 // The keys of InfoFile.
 const (
-	InfoName      = "name"       // the project's name (ssh <name>.vmchamp on the host)
+	InfoName      = "name"       // the project's name
+	InfoSSH       = "ssh"        // its ssh host on the host: NAME.vmchamp, another setup's NAME.ID.vmchamp
 	InfoUser      = "user"       // the login user
 	InfoKind      = "kind"       // KindVM or KindContainer: what Requires.Kind names
 	InfoKernel    = "kernel"     // InfoKernelOwn (a vm's) or InfoKernelHost (a container's)
@@ -122,6 +123,7 @@ var infoHelpers = []infoHelper{
 // Info is what vmchamp-info says, its --json as is.
 type Info struct {
 	Name    string `json:"name"`
+	SSH     string `json:"ssh,omitempty"`    // the ssh host on the host (InfoSSH)
 	Kind    string `json:"kind"`             // KindVM or KindContainer
 	Engine  string `json:"engine,omitempty"` // a container's: EngineDocker or EnginePodman; "": a vm, or neither known
 	Kernel  string `json:"kernel"`           // own (a vm's), host (a container's): InfoKernelOwn, InfoKernelHost
@@ -157,7 +159,7 @@ type Info struct {
 	Mounts  []InfoMount `json:"mounts"`
 	Persist string      `json:"persistence"`
 	// Sudo: the user has sudo (no password). Without it there is no way
-	// to root in the machine; the host's ssh root.NAME.vmchamp is root.
+	// to root in the machine; the host's ssh root.NAME.vmchamp (InfoSSH) is root.
 	Sudo bool `json:"sudo"`
 	// Nested: a vm that runs VMs itself (setting nested), the user in
 	// group kvm; then KVM says whether /dev/kvm is usable (KVMUsable...).
@@ -269,7 +271,7 @@ func GatherInfo() (*Info, error) {
 	case exists("/.dockerenv"):
 		in.Engine = EngineDocker
 	}
-	in.Name = rec[InfoName]
+	in.Name, in.SSH = rec[InfoName], rec[InfoSSH]
 	if in.Name == "" {
 		in.Name = cmdline[cmdlineHost]
 	}
@@ -562,7 +564,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		line("sudo", "yes")
 		explain("sudo without a password; on the host, vmchamp setup sudo=false turns it off")
 	} else {
-		line("sudo", "no · root only from the host (ssh root.%s.vmchamp)", cmp.Or(in.Name, "NAME"))
+		line("sudo", "no · root only from the host (ssh root.%s)", cmp.Or(in.SSH, cmp.Or(in.Name, "NAME")+".vmchamp"))
 		explain("no root in here: packages come from the features (vmchamp features add NAME on the host)")
 		explain("setuid helpers such as sudo, su and pkexec are disabled (no setuid bit)")
 	}

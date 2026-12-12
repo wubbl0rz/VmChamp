@@ -11,7 +11,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
-	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -75,7 +74,7 @@ func TestStartDetach(t *testing.T) {
 		t.Errorf("--detach in a terminal: sessions %q", *sessions)
 	}
 	e.run(t, start, "-m", dir)
-	if len(*sessions) != 1 || (*sessions)[0] != runcfg.Alias(name) {
+	if len(*sessions) != 1 || (*sessions)[0] != thisSetup().Alias(name) {
 		t.Errorf("in a terminal: sessions %q, want one into %s", *sessions, name)
 	}
 }
