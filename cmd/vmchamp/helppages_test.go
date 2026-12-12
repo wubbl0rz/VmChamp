@@ -288,15 +288,15 @@ func TestHelpOverview(t *testing.T) {
 			t.Errorf("vmchamp %q differs from vmchamp --help", args)
 		}
 	}
-	// The version, the README's tagline, the global options, VMCHAMP_DIR in one line.
+	// The version, the README's tagline, the global options, help --guide, the online guide.
 	ver, _, _ := runMain(t, "--version")
 	head := "VmChamp " + strings.TrimPrefix(strings.TrimSpace(ver), "vmchamp ") + " · " + tagline
 	if got := strings.Join(strings.Fields(strings.SplitN(out, "\n\n", 2)[0]), " "); got != head {
 		t.Errorf("overview starts with %q, want %q", got, head)
 	}
-	for _, s := range []string{"\nOptions:\n  -h, --help   show this help\n  --version    print vmchamp's version\n",
-		"\nEnvironment:\n  VMCHAMP_DIR  keep vmchamp's files in this directory\n",
-		"\nDocs: " + guideURL + "\n"} {
+	for _, s := range []string{"\nOptions:\n  -h, --help  show this help\n  --version   print vmchamp's version\n",
+		"\n  help        this overview; --guide: the whole guide in a pager\n",
+		"vmchamp help --guide for the\nwhole guide. Online: " + guideURL + "\n"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("overview lacks %q", s)
 		}

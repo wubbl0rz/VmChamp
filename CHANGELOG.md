@@ -217,6 +217,9 @@ section after the version it tags).
 
 ### Changed
 
+- `vmchamp --help` lists `help` itself (with `--guide`) and no longer the
+  `VMCHAMP_DIR` environment line (it is in the guide, environment page).
+
 - **Another setup's machines have ssh names of their own:
   `ssh NAME.ID.vmchamp`.** A setup under `VMCHAMP_DIR` or another
   `XDG_CONFIG_HOME` puts its ID (the first 4 characters of its

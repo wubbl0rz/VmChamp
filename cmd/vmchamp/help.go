@@ -77,7 +77,7 @@ func overview(w io.Writer) {
 		fmt.Fprintln(w, l)
 	}
 	fmt.Fprintf(w, "\n%s vmchamp COMMAND [options]\n", ui.Bold("Usage:"))
-	width := len("VMCHAMP_DIR")
+	width := 0
 	for _, d := range docs {
 		width = max(width, len(d.name))
 	}
@@ -91,16 +91,14 @@ func overview(w io.Writer) {
 	for _, d := range docs {
 		cmds = append(cmds, [2]string{d.name, d.summary})
 	}
+	cmds = append(cmds, [2]string{"help", "this overview; --guide: the whole guide in a pager"})
 	column("Commands:", cmds)
 	column("Options:", [][2]string{{"-h, --help", "show this help"}, {"--version", "print vmchamp's version"}})
 	fmt.Fprint(w, `
 vmchamp unattended COMMAND prints JSON for scripts and agents and
 never asks.
 `)
-	column("Environment:", [][2]string{{"VMCHAMP_DIR", "keep vmchamp's files in this directory"}})
-	fmt.Fprintf(w, "\nRun vmchamp COMMAND --help for details.\n")
-	fmt.Fprintf(w, "vmchamp help --guide shows the whole guide in a pager.\n")
-	fmt.Fprintf(w, "%s %s\n", ui.Bold("Docs:"), guideURL)
+	fmt.Fprintf(w, "\nRun vmchamp COMMAND --help for details, vmchamp help --guide for the\nwhole guide. %s %s\n", ui.Bold("Online:"), guideURL)
 }
 
 func wrapWords(s string, n int) []string {
