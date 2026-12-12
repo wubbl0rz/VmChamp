@@ -49,6 +49,14 @@ func TestFirstSettingsNoTerminal(t *testing.T) {
 	if s := savedSettingsOf(t, project.Scratch("none1")); s != nil {
 		t.Errorf("scratch, neither: saved %+v", s)
 	}
+	// MODE-until-stop is for a running machine: refused, nothing saved.
+	_, err = plainOut(t, func() error { return scratch(e.ctx, []string{"-m", "until1", "-d", "network=internet-until-stop"}) })
+	if err == nil || !strings.Contains(err.Error(), "network=internet-until-stop is for a running machine; a new one: network=internet") {
+		t.Errorf("scratch, until-stop: %v", err)
+	}
+	if s := savedSettingsOf(t, project.Scratch("until1")); s != nil {
+		t.Errorf("scratch, until-stop: saved %+v", s)
+	}
 
 	// start in a new project directory: the same.
 	newDir := func(name string) string {

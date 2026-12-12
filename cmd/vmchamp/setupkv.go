@@ -66,6 +66,16 @@ func checkPairs(cmd string, pairs []string) {
 	}
 }
 
+// untilStopPair is the mode of a network=MODE-until-stop among pairs.
+func untilStopPair(pairs []string) (string, bool) {
+	for _, a := range pairs {
+		if v, ok := strings.CutPrefix(a, "network="); ok {
+			return settings.ParseUntilStop(v)
+		}
+	}
+	return "", false
+}
+
 func onlyNetworkPair(pairs []string) (string, bool) {
 	if len(pairs) != 1 {
 		return "", false

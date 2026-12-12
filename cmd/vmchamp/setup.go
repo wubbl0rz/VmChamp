@@ -495,6 +495,10 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		return s, nil
 	}
 	if startPairs != nil || startYes {
+		if mode, ok := untilStopPair(startPairs); ok {
+			// Not saved, and the new machine does not run yet.
+			return nil, fmt.Errorf("network=%s%s is for a running machine; a new one: network=%s", mode, settings.UntilStopSuffix, mode)
+		}
 		pairs := startPairs
 		if pairs == nil {
 			pairs = []string{} // the proposal as it is
