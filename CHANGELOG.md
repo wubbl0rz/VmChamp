@@ -8,6 +8,15 @@ section after the version it tags).
 
 ### New
 
+- `vmchamp help --guide` shows the whole guide at once in a pager: a
+  contents list, then every page, rendered as man pages (`man` picks the
+  pager: `MANPAGER`, `PAGER`, less). Without `man` it shows the Markdown
+  through `PAGER` or less. `vmchamp help X` stays `X --help`.
+
+- New guide page `distros` (`man 7 vmchamp-distros`): every Linux a
+  machine can run with its setting name, what the names mean, what every
+  machine has, the limits per distro, and switching.
+
 - `vmchamp-info filter test -v` and `vmchamp-info filter blocked -v` in
   the machine also print each rule to ask for as the host command, alone
   on its line so a triple-click copies exactly it, the label on the line

@@ -202,7 +202,7 @@ func guideBlock(md, head string) (from, to int, ok bool) {
 }
 
 // guideTopics are guide pages not tied to a command.
-var guideTopics = []string{"environment", "network"}
+var guideTopics = []string{"distros", "environment", "network"}
 
 // Each command has guide/X.md and each subcommand a section there, with
 // its current --help under the heading; no stale pages or sections;
@@ -315,8 +315,9 @@ func TestHelpOverview(t *testing.T) {
 			t.Errorf("overview: %q not once", s)
 		}
 	}
-	if strings.Contains(out, "vmchamp help") {
-		t.Errorf("overview names vmchamp help:\n%s", out)
+	// No help TOPIC pages: vmchamp help names only --guide, once.
+	if strings.Count(out, "vmchamp help --guide") != 1 || strings.Contains(strings.Replace(out, "vmchamp help --guide", "", 1), "vmchamp help") {
+		t.Errorf("overview names vmchamp help other than --guide once:\n%s", out)
 	}
 }
 

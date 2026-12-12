@@ -99,6 +99,7 @@ never asks.
 `)
 	column("Environment:", [][2]string{{"VMCHAMP_DIR", "keep vmchamp's files in this directory"}})
 	fmt.Fprintf(w, "\nRun vmchamp COMMAND --help for details.\n")
+	fmt.Fprintf(w, "vmchamp help --guide shows the whole guide in a pager.\n")
 	fmt.Fprintf(w, "%s %s\n", ui.Bold("Docs:"), guideURL)
 }
 

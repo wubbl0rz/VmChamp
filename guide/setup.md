@@ -93,7 +93,7 @@ show.
 | `name` | machine name (ssh host NAME.vmchamp, another setup's NAME.ID.vmchamp); default: the directory's name. Unique; fixed once the machine exists |
 | `backend` | `vm`: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; `container`: a container of the host's engine (Docker or Podman), for hosts without VMs; it shares the host's kernel |
 | `engine` | container only: which engine, of those that answer here; another one makes the machine anew there. The note beside it names the engines not offered |
-| `linux` | the Linux and its version |
+| `linux` | the Linux and its version; see [distros](distros.md) |
 | `size` | vm only: `small` (2 CPUs, 4 GiB), `medium` (4, 8 GiB; default), `large` (8, 16 GiB), `max`. The steps depend on the host: only those that fit it are offered (no `large` on a small host), `max` always |
 | `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. While the machine runs, also `internet (until stop)` and `all (until stop)`: only until it stops, the saved mode stays; each only when it is not the saved mode, neither from `closed`. See [network modes](network.md) |
 | `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
@@ -127,7 +127,7 @@ names it). An error names the file, the line and the key.
 | key | type | meaning |
 |---|---|---|
 | `name` | string | machine name and ssh host |
-| `distro` | string | the Linux, as `debian`, `ubuntu24`, `alma9` |
+| `distro` | string | the Linux, as `debian`, `ubuntu24`, `alma9`; all in [distros](distros.md) |
 | `backend` | string | `vm` or `container` |
 | `cpus` | number | vm only: CPUs |
 | `memory` | number | vm only: memory in MiB |
@@ -201,6 +201,7 @@ see [mounts](mounts.md).
 `fedora` 45, rawhide · `rhel` AlmaLinux 10, 9, 8 · `arch` Arch Linux or
 CachyOS (x86-64 only). Images are Docker Hub's official ones; CachyOS's come
 from `docker.io/cachyos`. On vm, Fedora and AlmaLinux run SELinux enforcing.
+All of them, what each has and their limits: [distros](distros.md).
 
 ### Backend vm
 

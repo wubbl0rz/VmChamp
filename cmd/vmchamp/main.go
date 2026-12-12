@@ -99,6 +99,16 @@ func main() {
 			overview(os.Stdout)
 			return
 		}
+		if args[1] == "--guide" {
+			if len(args) > 2 {
+				usageError("help --guide takes no arguments, not %s", strings.Join(args[2:], " "))
+			}
+			if err := showGuide(os.Stdout); err != nil {
+				ui.Error(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
+		}
 		args = append(args[1:], "--help")
 	case args[0] == "--version":
 		fmt.Println("vmchamp " + version.String())
