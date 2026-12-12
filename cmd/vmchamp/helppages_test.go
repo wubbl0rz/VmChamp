@@ -202,7 +202,7 @@ func guideBlock(md, head string) (from, to int, ok bool) {
 }
 
 // guideTopics are guide pages not tied to a command.
-var guideTopics = []string{"distros", "environment", "network"}
+var guideTopics = []string{"distros", "environment", "install", "network"}
 
 // Each command has guide/X.md and each subcommand a section there, with
 // its current --help under the heading; no stale pages or sections;

@@ -6,6 +6,10 @@ section after the version it tags).
 
 ## Unreleased
 
+### New
+
+- guide/install.md (man vmchamp-install, in `vmchamp help --guide`): the binary, the apt and dnf repos, the AUR, all on one page.
+
 ## v0.1.0-beta.2 — 2026-12-12
 
 ### New
