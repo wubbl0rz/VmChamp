@@ -7,8 +7,8 @@
     <p>Simple and fast sandboxed VMs and containers for your projects, quick tests or AI agents. Single static binary, no dependencies. Rewritten in Go 🐹 (not in Rust 🦀). Currently Beta.</p>
     <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/releases"><img src="https://img.shields.io/github/v/release/wubbl0rz/VmChamp?display_name=tag&include_prereleases" /></a>
     <a target="_blank" href="https://aur.archlinux.org/packages/vmchamp-bin"><img src="https://img.shields.io/aur/version/vmchamp-bin" /></a>
-    <a href="#-install"><img src="https://img.shields.io/badge/deb-apt%20repo-A81D33?logo=debian" /></a>
-    <a href="#-install"><img src="https://img.shields.io/badge/rpm-dnf%20repo-51A2DA?logo=fedora" /></a>
+    <a href="guide/install.md#debian-ubuntu-apt"><img src="https://img.shields.io/badge/deb-apt%20repo-A81D33?logo=debian" /></a>
+    <a href="guide/install.md#fedora-rhel-almalinux-rocky-linux-dnf"><img src="https://img.shields.io/badge/rpm-dnf%20repo-51A2DA?logo=fedora" /></a>
     <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/blob/master/LICENSE"><img src="https://img.shields.io/github/license/wubbl0rz/VmChamp" /></a>
     <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/stargazers"><img src="https://img.shields.io/github/stars/wubbl0rz/VmChamp" /></a>
     <a target="_blank" href="https://github.com/wubbl0rz/VmChamp/commits/master"><img src="https://img.shields.io/github/last-commit/wubbl0rz/VmChamp" /></a>
