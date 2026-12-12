@@ -170,7 +170,7 @@ func globalGroupsTUI(ctx context.Context) error {
 	}
 	none := make(chan struct{})
 	close(none)
-	return tuiCrash(filtertui.Run(ctx, m, none))
+	return filtertui.Run(ctx, m, none)
 }
 
 func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane) error {
@@ -227,5 +227,5 @@ func filterTUI(ctx context.Context, p *project.Project, focus filtertui.Pane) er
 	if err != nil {
 		return err
 	}
-	return tuiCrash(filtertui.Run(ctx, m, changed))
+	return filtertui.Run(ctx, m, changed)
 }
