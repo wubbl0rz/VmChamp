@@ -79,7 +79,11 @@ func status(ctx context.Context, args []string) error {
 		sp.Stop()
 	}
 	os.Stdout.Write(out.Bytes())
-	if fails, _ := check.Render(os.Stdout, sections, *verbose); fails > 0 {
+	fails, _ := check.Render(os.Stdout, sections, *verbose)
+	if r.empty() {
+		r.emptyHint(os.Stdout, len(check.Problems(sections, *verbose)) == 0)
+	}
+	if fails > 0 {
 		os.Exit(1)
 	}
 	return nil
@@ -214,6 +218,21 @@ func (r *statusReport) compare() {
 	r.lines = settingsLines(s, r.p, r.verbose, gnet)
 }
 
+// empty tells whether the project has neither settings nor a machine:
+// status then shows only that, the hint and (verbose) the files there are.
+func (r *statusReport) empty() bool {
+	return r.s == nil && r.m == nil && !r.engineDown
+}
+
+// emptyHint is the one hint of an empty project, last; first a blank
+// line when no problem above made one.
+func (r *statusReport) emptyHint(w io.Writer, first bool) {
+	if first {
+		fmt.Fprintln(w)
+	}
+	ui.Hint(w, "%s, or %s", ui.Cyan("vmchamp setup"+r.target), ui.Cyan("vmchamp start"+r.target))
+}
+
 func (r *statusReport) setting(key string) string {
 	for _, l := range r.lines {
 		if l.key == key {
@@ -229,9 +248,9 @@ func (r *statusReport) header(out io.Writer) {
 	switch {
 	case r.engineDown:
 		state = ui.Yellow("unknown") + ui.Aside("engine "+r.downEP.Host+" does not answer")
-	case s == nil && m == nil:
-		state = ui.Dim("no settings")
-		r.stateHint = check.Item{Label: "no settings yet", Hint: "vmchamp setup" + r.target}
+	case r.empty():
+		// The hint comes last (emptyHint).
+		state = ui.Dim("no machine yet")
 	case m == nil:
 		state = ui.Dim("no machine")
 		r.stateHint = check.Item{Label: "no machine yet", Hint: "vmchamp start" + r.target}
@@ -277,6 +296,13 @@ func (r *statusReport) header(out io.Writer) {
 // and the machine's and files' lines.
 func (r *statusReport) facts(out io.Writer) {
 	p, s, m := r.p, r.s, r.m
+	if r.empty() {
+		// No empty rows for "nothing here".
+		if r.verbose {
+			emptyPaths(r.ctx, out, p)
+		}
+		return
+	}
 	var kvs ui.KVList
 	kv := func(key, v string) {
 		if v == "" && !r.verbose {

@@ -225,6 +225,12 @@ section after the version it tags).
 - `vmchamp --help` lists `help` itself (with `--guide`) and no longer the
   `VMCHAMP_DIR` environment line (it is in the guide, environment page).
 
+- `vmchamp status` in a folder with no settings and no machine says just
+  that: `NAME  no machine yet` and one hint, `vmchamp setup, or vmchamp
+  start`, without the empty ssh, forwards, usage and image rows. With
+  `--verbose` its files block lists only the files there are (the config,
+  the builder's logs, the cache) and notes that the project's files are
+  made at its first start, instead of a row of "(none yet)" each.
 - **Another setup's machines have ssh names of their own:
   `ssh NAME.ID.vmchamp`.** A setup under `VMCHAMP_DIR` or another
   `XDG_CONFIG_HOME` puts its ID (the first 4 characters of its
