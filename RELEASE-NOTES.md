@@ -16,7 +16,10 @@ need to do, then what you can try.
 - **Settings are TOML now** (`~/.config/vmchamp/projects/NAME-….toml`,
   `~/.config/vmchamp/config.toml`). Old `.conf` files are not read: run
   `vmchamp setup` once per project.
-- **ssh is `ssh NAME.vmchamp`** (root: `ssh root.NAME.vmchamp`).
+- **ssh is `ssh NAME.vmchamp`** (root: `ssh root.NAME.vmchamp`). A
+  second setup (`VMCHAMP_DIR`, another `XDG_CONFIG_HOME`) names its
+  machines `ssh NAME.ID.vmchamp`.
+- **`vmchamp help X` is gone:** use `vmchamp X --help`.
 - **A machine is named with `-m`:** `vmchamp start -m app`, not
   `vmchamp start app`.
 - **The network mode changes only in `vmchamp setup`:** `vmchamp network`
@@ -129,7 +132,11 @@ vmchamp logs -f --all                          # all machines, mixed, coloured b
   week's dots under it (●●●○○○○: Wednesday).
 - Light terminal? `vmchamp self config theme=light`.
 - Every `--help` fits a screen; the long pages are the
-  [guide](https://github.com/wubbl0rz/VmChamp/tree/master/guide).
+  [guide](https://github.com/wubbl0rz/VmChamp/tree/master/guide), also
+  in your terminal: `vmchamp help --guide`. Which Linux a machine can
+  run: [distros](https://github.com/wubbl0rz/VmChamp/blob/master/guide/distros.md).
+- 🎬 **The demo:** [13 things vmchamp can do](https://github.com/wubbl0rz/VmChamp/blob/master/DEMO.md),
+  a short video each.
 
 ### ⬆️ Install and upgrade
 
