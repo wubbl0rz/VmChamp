@@ -81,7 +81,7 @@ func filterTUIGroups(t *testing.T, m *machine) {
 	key("@")
 	tm.expect(t, 10*time.Second, `@allports`)
 	// The group of the host.
-	key("a")
+	key("n") // a new group (a allows the one under the cursor)
 	tm.expect(t, 10*time.Second, `global`) // asks the new group's name
 	key(strings.TrimPrefix(hostG, "@"))
 	key("\r")
@@ -93,7 +93,7 @@ func filterTUIGroups(t *testing.T, m *machine) {
 	tm.expect(t, 10*time.Second, `\+ include `+regexp.QuoteMeta(host))
 	key("\x1b")
 	// The group of the port.
-	key("a")
+	key("n") // a new group (a allows the one under the cursor)
 	tm.expect(t, 10*time.Second, `global`) // asks the new group's name
 	key(strings.TrimPrefix(portG, "@"))
 	key("\r")
