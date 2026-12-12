@@ -6,8 +6,8 @@
 //
 // The machine is not trusted: the bridge checks a rule before it gets
 // here (egress.Rule.Wide, the network mode), and only the host writes
-// a decision. File keeps at most one open ask, and a denied rule is not
-// asked again for DeniedFor.
+// a decision. File keeps at most MaxOpen open asks, one per rule, and a
+// denied rule is not asked again for DeniedFor.
 package asks
 
 import (
@@ -29,6 +29,10 @@ const (
 	Allowed = "allowed"
 	Denied  = "denied"
 )
+
+// MaxOpen is how many asks may be open at once: one more is refused
+// (ErrFull) until the user decided some.
+const MaxOpen = 10
 
 // DeniedFor is how long a denied rule is not asked for again.
 const DeniedFor = time.Hour
@@ -99,14 +103,14 @@ type Ask struct {
 	UntilStop bool      `json:"until_stop,omitempty"` // allowed until the machine stops
 }
 
-// File is the asks of a project: the open one, if any, and those decided
+// File is the asks of a project: the open ones and those decided
 // lately, oldest first.
 type File struct {
 	Asks []Ask `json:"asks"`
 }
 
-// ErrBusy: another ask is open; the user decides it first.
-var ErrBusy = errors.New("another ask is open")
+// ErrFull: MaxOpen asks are open; the user decides some first.
+var ErrFull = fmt.Errorf("%d asks are open, the most there may be", MaxOpen)
 
 // DeniedError: the rule was denied lately.
 type DeniedError struct{ Until time.Time }
@@ -115,10 +119,21 @@ func (e *DeniedError) Error() string {
 	return "denied lately; not asked again before " + e.Until.Format("15:04")
 }
 
-// Open is the open ask, nil if none.
-func (f *File) Open() *Ask {
+// Opens are the open asks, oldest first.
+func (f *File) Opens() []Ask {
+	var out []Ask
+	for _, a := range f.Asks {
+		if a.State == Open {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// open is the open ask of the rule with key, nil if none.
+func (f *File) open(key string) *Ask {
 	for i := range f.Asks {
-		if f.Asks[i].State == Open {
+		if f.Asks[i].State == Open && f.Asks[i].key() == key {
 			return &f.Asks[i]
 		}
 	}
@@ -154,31 +169,38 @@ func (a *Ask) key() string {
 
 // Add records an ask of rule (checked already), key its egress.Rule.Key,
 // at now: new reports whether it is new (the same rule asked again
-// while open, written in any way, is the same ask). ErrBusy if another
-// is open, a DeniedError if the rule was denied less than DeniedFor ago,
-// written in any way.
+// while open, written in any way, is the same ask). A DeniedError if
+// the rule was denied less than DeniedFor ago, written in any way;
+// ErrFull if MaxOpen asks are open.
 func (f *File) Add(rule, key, why string, now time.Time) (a Ask, new bool, err error) {
 	f.prune(now)
-	if o := f.Open(); o != nil {
-		if o.key() == key {
-			return *o, false, nil
-		}
-		return Ask{}, false, ErrBusy
+	if o := f.open(key); o != nil {
+		return *o, false, nil
 	}
 	if l := f.Of(key); l != nil && l.State == Denied && now.Sub(l.Decided) < DeniedFor {
 		return Ask{}, false, &DeniedError{Until: l.Decided.Add(DeniedFor)}
+	}
+	if len(f.Opens()) >= MaxOpen {
+		return Ask{}, false, ErrFull
 	}
 	a = Ask{Rule: rule, Key: key, Why: why, Asked: now, State: Open}
 	f.Asks = append(f.Asks, a)
 	return a, true, nil
 }
 
-// Decide records the user's answer to the open ask of rule: allowed
-// (until the machine stops or always) or denied. False if no such ask is
-// open.
-func (f *File) Decide(rule string, allowed, untilStop bool, now time.Time) bool {
-	o := f.Open()
-	if o == nil || o.Rule != rule {
+// Decide records the user's answer to the open ask of rule asked at
+// asked (the ask the user saw: one asked again after a stop is another):
+// allowed (until the machine stops or always) or denied. False if no
+// such ask is open.
+func (f *File) Decide(rule string, asked time.Time, allowed, untilStop bool, now time.Time) bool {
+	var o *Ask
+	for i := range f.Asks {
+		if a := &f.Asks[i]; a.State == Open && a.Rule == rule && a.Asked.Equal(asked) {
+			o = a
+			break
+		}
+	}
+	if o == nil {
 		return false
 	}
 	o.State, o.Decided, o.UntilStop = Denied, now, false
@@ -189,8 +211,8 @@ func (f *File) Decide(rule string, allowed, untilStop bool, now time.Time) bool 
 	return true
 }
 
-// Drop ends the open ask without an answer (the machine stopped): it
-// goes. True if there was one.
+// Drop ends the open asks without an answer (the machine stopped): they
+// go. True if there was one.
 func (f *File) Drop() bool {
 	n := len(f.Asks)
 	f.Asks = slices.DeleteFunc(f.Asks, func(a Ask) bool { return a.State == Open })

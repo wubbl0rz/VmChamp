@@ -173,11 +173,22 @@ Then ask the user for exactly that rule (or the group), from here:
 
     vmchamp-info filter ask "allow name/https @pypi:@https" --why "pip install -r requirements.txt" --wait
 
+Need several rules (say crates, PyPI and Docker Hub)? Find them all
+first, then ask for each without `--wait` (one rule per ask, up to 10
+open at once), tell the user once, and then run each ask again with
+`--wait`: the user decides them together and saves once, so after the
+first wait the others return at once.
+
+    vmchamp-info filter ask "allow name/https @pypi:@https" --why "pip install -r requirements.txt"
+    vmchamp-info filter ask "allow name/https crates.io:@https" --why "cargo build"
+    vmchamp-info filter ask "allow name/https @pypi:@https" --why "pip install -r requirements.txt" --wait
+    vmchamp-info filter ask "allow name/https crates.io:@https" --why "cargo build" --wait
+
 No notice goes to the user: tell them yourself, in your reply (before
 you wait), "please open `vmchamp filter` on the host and allow or deny
-RULE". They decide there (the ask is on top, with your why marked as
-yours): allow until the machine stops, allow always, or deny. `--wait
-[10m]` waits for the answer: exit
+RULE" (all the rules, in one message). They decide there (the asks are
+on top, each with your why marked as yours): allow until the machine
+stops, allow always, or deny. `--wait [10m]` waits for the answer: exit
 0 allowed (go on, the rule applies at once), 1 denied or refused, 3 no
 answer yet (the ask stays open; `vmchamp-info filter ask --status`
 shows it later, `--json` for both). Rules:
@@ -189,9 +200,10 @@ shows it later, `--json` for both). Rules:
   `*.` a public suffix (`*.github.io`) and wildcard-DNS services
   (`nip.io`, `sslip.io`) are refused without asking: never try. For
   such a rule hand the user the host command (`-v`) instead.
-- One ask at a time; a denied rule is not asked again for an hour. Do
-  not ask again in other words: a denial is the user's answer. Stop and
-  report what you could not do.
+- Up to 10 asks open at once; ask only for what the task needs. A
+  denied rule is not asked again for an hour. Do not ask again in other
+  words: a denial is the user's answer. Stop and report what you could
+  not do.
 - `--why` is one honest sentence: what you run and why it needs the
   name. The user sees it marked as yours.
 - Without an answer (exit 3), say again in your reply that the ask

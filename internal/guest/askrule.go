@@ -62,7 +62,9 @@ vmchamp filter on the host. Only narrow rules: allow name/https or
 name/http to names and groups of names on one port (@https, @http or one
 number); never *, a network, a group such as @internet, *.<public
 suffix> or a wildcard-DNS service. Anything wider: the user adds it on
-the host. One ask at a time; a denied rule not again for an hour.
+the host. One rule per ask; up to 10 asks may be open at once: ask for
+every rule the task needs first, then tell the user once. A denied rule
+is not asked again for an hour.
   --why <text>   why the machine needs it; the user sees it, marked as
                  from the agent
   --wait [d]     wait for the answer (default 10m): exit 0 allowed,

@@ -1,6 +1,8 @@
 package asks
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,10 +13,12 @@ import (
 
 // FuzzRead: an asks file (the bridge and vmchamp filter write it, but it
 // is a file in the user's state) reads or fails, never panics; one that
-// reads, written as Update writes it, reads again the same; Add, Decide
-// and Drop on it never leave a second open ask beside the one they
-// found, a rule asked again with its key (written otherwise) is the
-// same ask, and Decide ends the open ask it answers.
+// reads, written as Update writes it, reads again the same; Add never
+// makes an open ask beyond MaxOpen nor a second of a key open already,
+// a rule asked again with its key (written otherwise) is the same ask,
+// a rule just denied is not asked again, Decide ends just the open ask
+// it answers (not one of the same rule asked at another time), Drop
+// all.
 func FuzzRead(f *testing.F) {
 	for _, s := range []string{
 		`{"asks":[]}`,
@@ -22,6 +26,7 @@ func FuzzRead(f *testing.F) {
 		`{"asks":[{"rule":"a","asked":"2026-12-01T10:00:00Z","state":"denied","decided":"2026-12-01T10:05:00Z"},{"rule":"b","asked":"2026-12-01T10:06:00Z","state":"allowed","decided":"2026-12-01T10:07:00Z","until_stop":true}]}`,
 		`{"asks":[{"rule":"a","state":"open"},{"rule":"b","state":"open"}]}`,
 		`{"asks":null}`,
+		tenOpen(),
 		`[]`,
 	} {
 		f.Add([]byte(s), "allow ip/tcp 1.2.3.4:22", "", true, false)
@@ -57,8 +62,10 @@ func FuzzRead(f *testing.F) {
 			return n
 		}
 		before := opens()
+		hadKey := fl.open(key) != nil
 		_, isNew, err := fl.Add(rule, key, "why", now)
-		if after := opens(); after > max(before, 1) || isNew && before > 0 {
+		after := opens()
+		if isNew && (after > MaxOpen || after != before+1 || hadKey) || !isNew && after != before {
 			t.Fatalf("%q: Add(%q, %q): %d open asks, then %d (new %v, %v)", b, rule, key, before, after, isNew, err)
 		}
 		if isNew && key != "" { // the bridge always gives the key (egress.Rule.Key)
@@ -66,18 +73,27 @@ func FuzzRead(f *testing.F) {
 				t.Fatalf("%q: Add(%q, %q) again, written otherwise: new %v, %v", b, rule, key, again, err)
 			}
 		}
-		if o := fl.Open(); o != nil {
-			r := o.Rule
+		if o := fl.Opens(); len(o) > 0 {
+			a := o[len(o)-1]
 			n := opens()
-			if !fl.Decide(r, allowed, untilStop, now) {
-				t.Fatalf("%q: Decide(%q) of the open ask: false", b, r)
+			if fl.Decide(a.Rule, a.Asked.Add(time.Nanosecond), allowed, untilStop, now) {
+				t.Fatalf("%q: Decide(%q) of an ask asked at another time: true", b, a.Rule)
+			}
+			if !fl.Decide(a.Rule, a.Asked, allowed, untilStop, now) {
+				t.Fatalf("%q: Decide(%q) of the open ask: false", b, a.Rule)
 			}
 			if opens() != n-1 {
-				t.Fatalf("%q: Decide(%q): %d open asks, then %d", b, r, n, opens())
+				t.Fatalf("%q: Decide(%q): %d open asks, then %d", b, a.Rule, n, opens())
+			}
+			if !allowed && a.Key != "" && fl.open(a.Key) == nil {
+				var de *DeniedError
+				if _, _, err := fl.Add(a.Rule, a.Key, "again", now); !errors.As(err, &de) {
+					t.Fatalf("%q: %q denied, asked again: %v", b, a.Rule, err)
+				}
 			}
 		}
 		fl.Drop()
-		if fl.Open() != nil {
+		if opens() != 0 {
 			t.Fatalf("%q: an open ask after Drop", b)
 		}
 	})
@@ -139,4 +155,14 @@ func FuzzStripUntilStop(f *testing.F) {
 			t.Fatalf("%q: a second strip takes %q", src, gone2)
 		}
 	})
+}
+
+// tenOpen is a file with MaxOpen open asks (a seed: the next is
+// refused).
+func tenOpen() string {
+	var as []string
+	for i := range MaxOpen {
+		as = append(as, fmt.Sprintf(`{"rule":"allow name/https a%d.example:443","key":"k%d","asked":"2026-12-01T10:0%d:00Z","state":"open"}`, i, i, i))
+	}
+	return `{"asks":[` + strings.Join(as, ",") + `]}`
 }

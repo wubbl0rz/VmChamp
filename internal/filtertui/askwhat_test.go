@@ -62,11 +62,11 @@ func TestAskWideNotAllowed(t *testing.T) {
 	m := newModel(t, env, BlockedPane)
 	n := len(m.items)
 	m, _ = press(m, "enter", "enter")
-	if len(m.items) != n || m.answer != nil || !strings.Contains(m.errText, "too wide") {
-		t.Fatalf("allowed a wide ask: rules %q, answer %+v, error %q", texts(m), m.answer, m.errText)
+	if len(m.items) != n || len(m.answers) != 0 || !strings.Contains(m.errText, "too wide") {
+		t.Fatalf("allowed a wide ask: rules %q, answers %+v, error %q", texts(m), m.answers, m.errText)
 	}
 	m, _ = press(m, "d")
-	if m.answer == nil || m.answer.allow {
-		t.Fatalf("deny: answer %+v", m.answer)
+	if len(m.answers) != 1 || m.answers[0].allow {
+		t.Fatalf("deny: answers %+v", m.answers)
 	}
 }

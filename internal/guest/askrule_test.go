@@ -78,6 +78,35 @@ func TestFilterAskWait(t *testing.T) {
 	}
 }
 
+// With several asks open, --wait goes by its own: others decided do not
+// end it, its own decided does while others stay open.
+func TestFilterAskWaitSeveral(t *testing.T) {
+	at := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	clock := at
+	oldNow, oldSleep := now, sleep
+	t.Cleanup(func() { now, sleep = oldNow, oldSleep })
+	now = func() time.Time { return clock }
+	sleep = func(d time.Duration) { clock = clock.Add(d) }
+	rule := "allow name/https pypi.org:@https"
+	open := &NetAsk{Rule: rule, State: AskOpen, Asked: at, New: true}
+	others := []NetAsk{
+		{Rule: "allow name/https crates.io:@https", State: AskAllowed, Asked: at},
+		{Rule: "allow name/https npmjs.org:@https", State: AskDenied, Asked: at},
+		{Rule: rule, State: AskDenied, Asked: at.Add(-2 * time.Hour)}, // an older ask of the same rule
+	}
+	fakeNet(t, map[string]any{bridge.NetAsk: open, bridge.NetAsked: &NetAsks{Asks: append(others, *open)}}, nil)
+	if out, _, code := runAsk("ask", rule, "--why", "pip", "--wait", "10s"); code != 3 {
+		t.Fatalf("others decided, own open: exit %d:\n%s", code, out)
+	}
+	allowed := *open
+	allowed.State = AskAllowed
+	still := NetAsk{Rule: "allow name/https deb.debian.org:@https", State: AskOpen, Asked: at}
+	fakeNet(t, map[string]any{bridge.NetAsk: open, bridge.NetAsked: &NetAsks{Asks: append(others, allowed, still)}}, nil)
+	if out, _, code := runAsk("ask", rule, "--why", "pip", "--wait", "10s"); code != 0 || !strings.Contains(out, "allowed: "+rule) {
+		t.Fatalf("own allowed, another open: exit %d:\n%s", code, out)
+	}
+}
+
 func TestFilterAskStatus(t *testing.T) {
 	at := time.Now().Add(-time.Minute)
 	fakeNet(t, map[string]any{bridge.NetAsked: &NetAsks{Network: "filtered", Asks: []NetAsk{

@@ -75,8 +75,8 @@ func TestAskArrivesEnterEnterNoAllow(t *testing.T) {
 		t.Fatalf("cursor on %q after the ask came", id)
 	}
 	m, _ = press(m, "enter", "enter", "enter")
-	if m.achoice.on || m.answer != nil || slices.Contains(texts(m), evilAllow) {
-		t.Fatalf("Enter Enter went to the ask: dialog %v, answer %+v, staged %q", m.achoice.on, m.answer, texts(m))
+	if m.achoice.on || len(m.answers) != 0 || slices.Contains(texts(m), evilAllow) {
+		t.Fatalf("Enter Enter went to the ask: dialog %v, answers %+v, staged %q", m.achoice.on, m.answers, texts(m))
 	}
 	if !slices.Contains(texts(m), mirrorAllow) {
 		t.Fatalf("the block looked at is not staged: %q", texts(m))

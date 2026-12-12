@@ -8,6 +8,15 @@ section after the version it tags).
 
 ### New
 
+- A machine may have up to 10 asks for network rules open at once
+  (`vmchamp-info filter ask`), no longer one: an agent that needs rules
+  for crates, PyPI and Docker Hub asks for all of them, and you decide
+  them together in `vmchamp filter` and save once. Each ask is on top of
+  the blocked pane with its own reason; `A` allows all of them after a
+  confirmation that lists every rule again. `vmchamp status` and
+  `vmchamp ls` say how many are open ("3 asks open"). Each agent's
+  `--wait` returns once you saved.
+
 - guide/install.md (man vmchamp-install, in `vmchamp help --guide`): the binary, the apt and dnf repos, the AUR, all on one page.
 
 - `vmchamp start` and `vmchamp scratch` take setup's KEY=VALUE for a

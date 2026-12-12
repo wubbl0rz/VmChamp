@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -69,7 +70,7 @@ func TestAskRefusesWide(t *testing.T) {
 			t.Errorf("%s: %+v, want refused", rule, v)
 		}
 	}
-	if openAsk(p) != nil {
+	if openAsks(p) != nil {
 		t.Fatal("refused asks were recorded")
 	}
 }
@@ -82,15 +83,16 @@ func TestAskOnlyFiltered(t *testing.T) {
 		if v := ask(t, p, "allow name/https pypi.org:@https", "pip", askAt); v.State != guest.AskRefused {
 			t.Errorf("%s: %+v, want refused", mode, v)
 		}
-		if openAsk(p) != nil {
+		if openAsks(p) != nil {
 			t.Errorf("%s: asked anyway", mode)
 		}
 	}
 }
 
 // A narrow ask is recorded once, with the normalised rule; the same ask
-// again is not new; another rule waits for the user's answer.
-func TestAskOneAtATime(t *testing.T) {
+// again is not new; up to asks.MaxOpen rules are open at once, one more
+// is refused, saying so.
+func TestAskSeveralOpen(t *testing.T) {
 	p := askProject(t, "", engine.NetFiltered)
 	v := ask(t, p, "allow   name/https PyPI.org:@https", "pip install requests", askAt)
 	if v.State != guest.AskOpen || !v.New || v.Rule != "allow name/https pypi.org:@https" {
@@ -99,9 +101,25 @@ func TestAskOneAtATime(t *testing.T) {
 	if v := ask(t, p, "allow name/https pypi.org:@https", "again", askAt.Add(time.Second)); v.State != guest.AskOpen || v.New {
 		t.Fatalf("same ask: %+v", v)
 	}
-	v = ask(t, p, "allow name/https npmjs.org:@https", "npm", askAt.Add(2*time.Second))
-	if v.State != guest.AskRefused || !strings.Contains(v.Reason, "pypi.org") {
-		t.Fatalf("second rule: %+v", v)
+	for i := 1; i < asks.MaxOpen; i++ {
+		if v := ask(t, p, fmt.Sprintf("allow name/https a%d.example.com:@https", i), "build", askAt.Add(time.Duration(i)*time.Second)); v.State != guest.AskOpen || !v.New {
+			t.Fatalf("ask %d: %+v", i+1, v)
+		}
+	}
+	if n := len(openAsks(p)); n != asks.MaxOpen {
+		t.Fatalf("%d open, want %d", n, asks.MaxOpen)
+	}
+	v = ask(t, p, "allow name/https npmjs.org:@https", "npm", askAt.Add(time.Minute))
+	if v.State != guest.AskRefused || !strings.Contains(v.Reason, fmt.Sprint(asks.MaxOpen)+" asks are open") {
+		t.Fatalf("ask %d: %+v", asks.MaxOpen+1, v)
+	}
+}
+
+// The machine's own usage says how many asks may be open (the guest
+// cannot import asks).
+func TestAskUsageMaxOpen(t *testing.T) {
+	if !strings.Contains(guest.FilterAskUsage, fmt.Sprintf("up to %d asks", asks.MaxOpen)) {
+		t.Fatalf("vmchamp-info filter ask --help does not say %d:\n%s", asks.MaxOpen, guest.FilterAskUsage)
 	}
 }
 
@@ -109,8 +127,8 @@ func TestAskOneAtATime(t *testing.T) {
 func TestAskDeniedWaits(t *testing.T) {
 	p := askProject(t, "", engine.NetFiltered)
 	rule := "allow name/https pypi.org:@https"
-	ask(t, p, rule, "pip", askAt)
-	if err := (&tuiEnv{p: p}).DecideAsk(rule, false, false); err != nil {
+	a := ask(t, p, rule, "pip", askAt)
+	if err := (&tuiEnv{p: p}).DecideAsk(rule, a.Asked, false, false); err != nil {
 		t.Fatal(err)
 	}
 	v := ask(t, p, rule, "please", time.Now().Add(time.Minute))
@@ -128,7 +146,7 @@ func TestAskWhyCleaned(t *testing.T) {
 	if v.State != guest.AskOpen {
 		t.Fatalf("%+v", v)
 	}
-	a := openAsk(p)
+	a := openAsks(p)[0]
 	if strings.ContainsAny(a.Why, "\x1b\x07‮⁦") || utf8.RuneCountInString(a.Why) > bridge.MaxAskWhy {
 		t.Fatalf("why kept %q", a.Why)
 	}
@@ -164,7 +182,7 @@ func TestAskAlreadyThere(t *testing.T) {
 	p := askProject(t, "allow name/https pypi.org:@https\n", engine.NetFiltered)
 	for _, rule := range []string{"allow name/https pypi.org:@https", "allow name/https pypi.org.:0443"} {
 		v := ask(t, p, rule, "pip", askAt)
-		if v.State != guest.AskAllowed || v.Reason != "rule 1" || openAsk(p) != nil {
+		if v.State != guest.AskAllowed || v.Reason != "rule 1" || openAsks(p) != nil {
 			t.Fatalf("%s: %+v", rule, v)
 		}
 	}
@@ -174,8 +192,8 @@ func TestAskAlreadyThere(t *testing.T) {
 func TestAskDeniedOtherSpelling(t *testing.T) {
 	p := askProject(t, "", engine.NetFiltered)
 	rule := "allow name/https evil.com:443"
-	ask(t, p, rule, "x", askAt)
-	if err := (&tuiEnv{p: p}).DecideAsk(rule, false, false); err != nil {
+	a0 := ask(t, p, rule, "x", askAt)
+	if err := (&tuiEnv{p: p}).DecideAsk(rule, a0.Asked, false, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"allow name/https evil.com.:443", "allow name/https evil.com:0443", "allow name/https evil.com:443-443", "allow name/https evil.com:@https"} {
@@ -203,13 +221,14 @@ func TestNetAsked(t *testing.T) {
 	}
 }
 
-// A stop takes out what was allowed until it, and drops an open ask.
+// A stop takes out what was allowed until it, and drops the open asks.
 func TestEndAsks(t *testing.T) {
 	rules := "allow name/https github.com:@https  # CI\n" +
 		"allow name/https pypi.org:@https  # " + asks.Note("app", true) + "\n" +
 		"allow name/https crates.io:@https  # " + asks.Note("app", false) + "\n"
 	p := askProject(t, rules, engine.NetFiltered)
 	ask(t, p, "allow name/https npmjs.org:@https", "npm", askAt)
+	ask(t, p, "allow name/https crates.io:@https", "cargo", askAt)
 	var out bytes.Buffer
 	sayEndAsks(&out, p)
 	path, _ := p.RulesFile()
@@ -217,22 +236,35 @@ func TestEndAsks(t *testing.T) {
 	if strings.Contains(string(b), "pypi.org") || !strings.Contains(string(b), "crates.io") || !strings.Contains(string(b), "github.com") {
 		t.Fatalf("rules after the stop:\n%s", b)
 	}
-	if !strings.Contains(out.String(), "pypi.org") || openAsk(p) != nil {
-		t.Fatalf("said %q, open ask %v", out.String(), openAsk(p))
+	if !strings.Contains(out.String(), "pypi.org") || openAsks(p) != nil {
+		t.Fatalf("said %q, open asks %v", out.String(), openAsks(p))
 	}
 }
 
-// status and ls name an open ask and where to decide it.
+// status and ls name an open ask and where to decide it; several, their
+// count (status their rules too).
 func TestAskInStatusAndLs(t *testing.T) {
 	p := askProject(t, "", engine.NetFiltered)
 	ask(t, p, "allow name/https pypi.org:@https", "pip", askAt)
-	it := askItem(openAsk(p), " -m "+p.Name)
+	it := askItem(openAsks(p), " -m "+p.Name)
 	if !strings.Contains(it.Detail, "pypi.org") || !strings.HasPrefix(it.Hint, "vmchamp filter -m ") {
 		t.Fatalf("%+v", it)
 	}
+	ms := []engine.Machine{{Name: p.VM(), Labels: map[string]string{engine.ProjectLabel: p.Dir}}}
 	var out bytes.Buffer
-	lsAsks(&out, []engine.Machine{{Name: p.VM(), Labels: map[string]string{engine.ProjectLabel: p.Dir}}})
+	lsAsks(&out, ms)
 	if !strings.Contains(out.String(), "asks for a network rule: allow name/https pypi.org:@https") {
+		t.Fatalf("ls: %q", out.String())
+	}
+	ask(t, p, "allow name/https crates.io:@https", "cargo", askAt)
+	ask(t, p, "allow name/https npmjs.org:@https", "npm", askAt)
+	it = askItem(openAsks(p), "")
+	if !strings.HasPrefix(it.Detail, "3 asks open: ") || !strings.Contains(it.Detail, "crates.io") || !strings.Contains(it.Detail, "npmjs.org") {
+		t.Fatalf("%+v", it)
+	}
+	out.Reset()
+	lsAsks(&out, ms)
+	if !strings.Contains(out.String(), "3 asks open") {
 		t.Fatalf("ls: %q", out.String())
 	}
 }
