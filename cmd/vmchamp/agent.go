@@ -115,12 +115,14 @@ func agentRead(ctx context.Context, run agentRun) (agentlogin.Token, error) {
 var errOwnLogin = errors.New("Claude Code in it has a login of its own: left alone")
 
 // agentInstall puts t into the machine run reaches.
-func agentInstall(ctx context.Context, run agentRun, t agentlogin.Token) error {
-	err := run(ctx, []string{"install"}, strings.NewReader(string(t.Marshal())), io.Discard)
+// changed is false when the machine had it already.
+func agentInstall(ctx context.Context, run agentRun, t agentlogin.Token) (changed bool, err error) {
+	out := engine.HeadBuffer{Max: 64}
+	err = run(ctx, []string{"install"}, strings.NewReader(string(t.Marshal())), &out)
 	if exitCode(err) == agentExitOwnLogin {
-		return errOwnLogin
+		return false, errOwnLogin
 	}
-	return err
+	return strings.TrimSpace(out.String()) == "installed", err
 }
 
 // agentRemove takes the login agentInstall put there out again.
@@ -145,8 +147,11 @@ var agentRefresh = func(ctx context.Context, run agentRun) error {
 // it triggers a refresh, and at most how often.
 var agentSourceEvery, agentRefreshBefore, agentRefreshGap = time.Minute, 10 * time.Minute, 5 * time.Minute
 
-// How often a machine's bridge looks for a new token or a changed setting.
-var agentPushEvery = 10 * time.Second
+// How often a machine's bridge looks for a new token or a changed setting;
+// how often it puts the same token there again: Claude Code may write
+// over it after a 401 (expiresAt 0, seen in anthropics/claude-code#76561),
+// and it would stay so until the next token.
+var agentPushEvery, agentRecheckEvery = 10 * time.Second, time.Minute
 
 // watchAgent runs the login machine's watchAgentSource or a machine's
 // watchAgentPush until ctx ends.
@@ -246,6 +251,8 @@ func watchAgentPush(ctx context.Context, run agentRun, on func() (bool, error), 
 		return
 	}
 	var pushed agentlogin.Token // zero: none of ours known in the machine
+	var checked time.Time       // when pushed was last put there
+	own := false                // the machine has a login of its own (for pushed)
 	first := true
 	o := &sayOnce{say: say}
 	for {
@@ -255,20 +262,25 @@ func watchAgentPush(ctx context.Context, run agentRun, on func() (bool, error), 
 		switch {
 		case serr != nil:
 			o.err("reading the setting", serr)
-		case want && terr == nil && t.Valid(time.Now(), 0) && !t.Same(pushed):
-			err := agentInstall(ctx, run, t)
+		case want && terr == nil && t.Valid(time.Now(), 0) && (!t.Same(pushed) || !own && time.Since(checked) >= agentRecheckEvery):
+			changed, err := agentInstall(ctx, run, t)
 			switch {
 			case errors.Is(err, errOwnLogin):
-				if !first || pushed.AccessToken == "" {
+				if !own {
 					say("agent login: %v", err)
 				}
-				pushed = t // not again until the next token
+				pushed, own = t, true // not again until the next token
 			case err != nil:
 				o.err("handing on the login", err)
 			default:
 				o.err("handing on the login", nil)
-				say("agent login: %s handed on", t)
-				pushed = t
+				switch {
+				case !t.Same(pushed):
+					say("agent login: %s handed on", t)
+				case changed:
+					say("agent login: %s put back: the machine's copy had changed", t)
+				}
+				pushed, own, checked = t, false, time.Now()
 			}
 		case want && gone && (first || pushed.AccessToken != ""), !want && (pushed.AccessToken != "" || first && !gone):
 			if err := agentRemove(ctx, run); err != nil {
@@ -279,7 +291,7 @@ func watchAgentPush(ctx context.Context, run agentRun, on func() (bool, error), 
 			if pushed.AccessToken != "" {
 				say("agent login: taken out of the machine")
 			}
-			pushed = agentlogin.Token{}
+			pushed, own = agentlogin.Token{}, false
 		}
 		first = false
 		select {
@@ -314,7 +326,7 @@ func startAgentLogin(ctx context.Context, t *ui.Task, p *project.Project, s *set
 		t.Warn("agent_login = yes, but the login expired %s: is the login machine running? vmchamp agent status", tok.Expires().Format("15:04"))
 		return
 	}
-	err = agentInstall(ctx, agentRunner(engine.BackendOf(m), p), tok)
+	_, err = agentInstall(ctx, agentRunner(engine.BackendOf(m), p), tok)
 	switch {
 	case errors.Is(err, errOwnLogin):
 		t.Warn("agent login: %v (~/%s)", err, agentlogin.CredFile)

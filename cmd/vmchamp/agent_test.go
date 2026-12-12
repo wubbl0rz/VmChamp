@@ -50,10 +50,12 @@ func fakeAgentMachine(t *testing.T) (agentRun, string) {
 func agentTest(t *testing.T) (tokenFile string, log *agentLog) {
 	t.Helper()
 	tokenFile = filepath.Join(t.TempDir(), "agentlogin", "token")
-	oldFile, oldPush, oldSource := agentTokenFile, agentPushEvery, agentSourceEvery
+	oldFile, oldPush, oldSource, oldRecheck := agentTokenFile, agentPushEvery, agentSourceEvery, agentRecheckEvery
 	agentTokenFile = func() (string, error) { return tokenFile, nil }
-	agentPushEvery, agentSourceEvery = 5*time.Millisecond, 5*time.Millisecond
-	t.Cleanup(func() { agentTokenFile, agentPushEvery, agentSourceEvery = oldFile, oldPush, oldSource })
+	agentPushEvery, agentSourceEvery, agentRecheckEvery = 5*time.Millisecond, 5*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() {
+		agentTokenFile, agentPushEvery, agentSourceEvery, agentRecheckEvery = oldFile, oldPush, oldSource, oldRecheck
+	})
 	return tokenFile, &agentLog{}
 }
 
@@ -225,5 +227,26 @@ func TestAgentSourceRefreshTrigger(t *testing.T) {
 	}
 	os.Remove(loginPath) // claude auth logout there
 	eventually(t, "host token gone", func() bool { _, err := os.Stat(tokenFile); return os.IsNotExist(err) })
+	noTokens(t, "the log", log.String())
+}
+
+// Claude Code may write over the machine's copy after a 401 (expiresAt 0,
+// anthropics/claude-code issue 76561): the bridge puts the token back
+// without waiting for the next one, and says so.
+func TestAgentPushPutsBack(t *testing.T) {
+	tokenFile, log := agentTest(t)
+	machine, machinePath := fakeAgentMachine(t)
+	tok := fakeAgentToken(1, 8*time.Hour)
+	agentlogin.Save(tokenFile, tok)
+	runWatcher(t, func(ctx context.Context) {
+		watchAgentPush(ctx, machine, func() (bool, error) { return true, nil }, log.say)
+	})
+	eventually(t, "handed on", func() bool { return machineToken(machinePath).Same(tok) })
+	gutted := tok
+	gutted.ExpiresAt = 0
+	b, _ := json.Marshal(map[string]any{"claudeAiOauth": gutted})
+	os.WriteFile(machinePath, b, 0o600)
+	eventually(t, "put back", func() bool { return machineToken(machinePath).Same(tok) })
+	eventually(t, "said", func() bool { return strings.Contains(log.String(), "put back") })
 	noTokens(t, "the log", log.String())
 }
