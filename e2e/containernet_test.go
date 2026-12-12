@@ -260,15 +260,17 @@ func (m *machine) netdDownItemEnv(t testing.TB, env []string) (selfCheck, bool) 
 	var mine []selfCheck
 	for _, s := range r.Sections {
 		for _, it := range s.Items {
-			if it.Label == m.vmName() {
-				if it.Status == "warning" && hasWords(it.Detail, "netd") {
+			// The machine's item is labelled with its name (not the
+			// container's); its network helper is netd.
+			if it.Label == m.name {
+				if it.Status == "warning" && hasWords(it.Detail, "network") {
 					return it, true
 				}
 				mine = append(mine, it)
 			}
 		}
 	}
-	return selfCheck{Label: fmt.Sprintf("none; of %s: %+v", m.vmName(), mine)}, false
+	return selfCheck{Label: fmt.Sprintf("none; of %s: %+v", m.name, mine)}, false
 }
 
 // netdMark is in the argv of a container's netd.

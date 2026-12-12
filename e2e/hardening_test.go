@@ -5,6 +5,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -86,7 +87,7 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 		if in := m.infoJSON(t); in.UserNS == nil || *in.UserNS {
 			t.Errorf("vmchamp-info --json userns %v, want false", in.UserNS)
 		}
-		if out := m.must(t, cmdTimeout, "status"); !hasWords(out, "userns", "unshare -U") {
+		if out := m.must(t, cmdTimeout, "status"); !regexp.MustCompile(`(?m)^\s*userns\s+no\b`).MatchString(out) {
 			t.Errorf("status:\n%s", indent(out))
 		}
 	})

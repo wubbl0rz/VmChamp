@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -87,7 +88,7 @@ func noSudoStory(t *testing.T, b string, d *plan.Distro) {
 		if got := m.sh(t, "grep NoNewPrivs /proc/self/status; unshare -Ur true 2>&1; echo exit=$?"); !strings.Contains(got, "NoNewPrivs:\t1") || !strings.Contains(got, "exit=1") {
 			t.Errorf("no_new_privs, user namespaces:\n%s", indent(got))
 		}
-		if out := m.must(t, cmdTimeout, "status"); !hasWords(out, "no-new-privileges") {
+		if out := m.must(t, cmdTimeout, "status"); !regexp.MustCompile(`(?m)^\s*setuid\s+off\b`).MatchString(out) {
 			t.Errorf("status:\n%s", indent(out))
 		}
 	}
