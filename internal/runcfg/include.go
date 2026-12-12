@@ -91,13 +91,18 @@ func includeSetup(line string) (sub string, ok bool) {
 }
 
 // defaultFirst tells whether config has the default setup's Include line
-// before every other setup's (or none of it): ssh takes a host's first
+// before every other setup's, or no default line at all (nothing to
+// order then: only the default setup adds it): ssh takes a host's first
 // entry, so `ssh NAME.vmchamp` reaches the default setup's NAME when two
 // setups have one.
 func defaultFirst(config string) bool {
+	other := false
 	for line := range strings.Lines(config) {
 		if sub, ok := includeSetup(line); ok {
-			return sub == ""
+			if sub == "" {
+				return !other
+			}
+			other = true
 		}
 	}
 	return true

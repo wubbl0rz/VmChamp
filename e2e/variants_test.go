@@ -50,6 +50,7 @@ func (m *machine) moveSettings(t *testing.T, cfgDir string) string {
 	if err := os.Remove(m.settingsFile()); err != nil {
 		t.Fatal(err)
 	}
+	m.confDir = cfgDir // its ssh entries move too (runcfg.SetupOf)
 	return f
 }
 

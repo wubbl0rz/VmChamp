@@ -445,6 +445,18 @@ section after the version it tags).
 
 ### Fixed
 
+- ssh entries of another setup (`VMCHAMP_DIR`, another
+  `XDG_CONFIG_HOME`): `self repair` and every start no longer add the
+  default setup's `Include ~/.ssh/vmchamp/*.conf` line to
+  `~/.ssh/config` when only that setup's line is there, so `self
+  uninstall` of such a setup leaves `~/.ssh/config` as it found it.
+
+- Feature podman on Ubuntu 22.04 (Podman 3): podman commands in the
+  machine no longer print warnings about `default_subnet_pools`, which
+  Podman 3 does not know. There only Podman's default network gets the
+  free range; networks made with `podman network create` take Podman's
+  own addresses as before.
+
 - Release tooling: the repo signing commands printed for the
   maintainer's machine name each file, copy only those into a fresh temp
   folder, check their checksums before signing and pass them to gpg after
@@ -774,6 +786,13 @@ section after the version it tags).
   packs; it is left out like the other fifos.
 
 ### Internal
+
+- e2e fixes from the weekly run of 2026-12-11: the filter view test
+  opens `vmchamp filter` (Tab to the blocked pane, Ctrl+S saves), the
+  ssh entries of a machine whose config dir a test moved, status rows
+  `userns no` and `setuid off`, the self status item of a container whose
+  netd is gone (labelled with the machine's name), the bridge log after
+  a hung bridge, Podman 3's network check.
 
 - e2e `TestGroupsLive` (was `TestLiveGroups`) runs in the weekly live
   run, on a filtered Debian container: every shipped forge, package and

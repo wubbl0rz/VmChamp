@@ -1587,7 +1587,7 @@ func bridgeHung(t *testing.T, m *machine) {
 	if took > 15*time.Second {
 		t.Errorf("start with a hung bridge took %s:\n%s", took, indent(out))
 	}
-	m.waitBridge(t, mark, 30*time.Second, fmt.Sprintf(`stopped the bridge \(pid %d\b`, pid), `serving `+m.name, `ready`)
+	m.waitBridge(t, mark, 30*time.Second, fmt.Sprintf(`stopped the bridge \(pid %d\b`, pid), `serving `+m.name, `connected to the machine`)
 	waitUntil(t, 10*time.Second, "the hung bridge to end", func() (bool, string) {
 		return !pidAlive(pid), fmt.Sprintf("pid %d", pid)
 	})

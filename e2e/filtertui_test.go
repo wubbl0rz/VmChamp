@@ -32,15 +32,20 @@ func TestFilterTUI(t *testing.T) {
 	if code, out := curl(t, m, "", cfg.denied); okCode(code) {
 		t.Fatalf("%s before any rule: %s", cfg.denied, out)
 	}
-	tm := m.startTerm(t, 2*time.Minute, "filter", "add")
+	// The view opens on the rules; Tab to the blocked pane.
+	tm := m.startTerm(t, 2*time.Minute, "filter")
 	tm.expect(t, 30*time.Second, `blocked`)
 	tm.expect(t, 30*time.Second, regexp.QuoteMeta(denied))
+	tm.send("\t")
+	// Enter right after the row under the cursor changed is refused
+	// (enterGuard, 1s): wait it out.
+	time.Sleep(1500 * time.Millisecond)
 	tm.send("\r") // Enter: its rule, staged
 	tm.expect(t, 10*time.Second, `added`)
 	if b, _ := os.ReadFile(m.rulesFile()); strings.Contains(string(b), denied) {
-		t.Errorf("the rule is in the file before S:\n%s", b)
+		t.Errorf("the rule is in the file before Ctrl+S:\n%s", b)
 	}
-	tm.send("S")
+	tm.send("\x13") // Ctrl+S
 	tm.expect(t, 10*time.Second, `saved`)
 	tm.send("q")
 	if err := tm.wait(30 * time.Second); err != nil {
@@ -106,9 +111,9 @@ func filterTUIGroups(t *testing.T, m *machine) {
 	key("\r")
 	tm.expect(t, 10*time.Second, `[0-9]+  `+regexp.QuoteMeta(rule)) // numbered: taken
 	if b, _ := os.ReadFile(gfile); strings.Contains(string(b), hostG) {
-		t.Errorf("the group is in the global groups file before S:\n%s", b)
+		t.Errorf("the group is in the global groups file before Ctrl+S:\n%s", b)
 	}
-	key("S")
+	key("\x13") // Ctrl+S
 	// The confirmation names the global group and the one project using it.
 	tm.expect(t, 10*time.Second, regexp.QuoteMeta(portG)+`[^\n]*\b1 project\b`)
 	key("y")

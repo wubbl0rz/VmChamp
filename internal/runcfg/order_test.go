@@ -110,6 +110,33 @@ func TestFixIncludeOrder(t *testing.T) {
 	}
 }
 
+// Another setup's fix with no default line in ~/.ssh/config adds none:
+// only the default setup adds its line (weekly 2026-12-11: self repair
+// under VMCHAMP_DIR wrote the default Include, uninstall left it).
+func TestFixIncludeNoDefault(t *testing.T) {
+	home := t.TempDir()
+	other := SetupOf(home, "/var/tmp/a/config")
+	cfg := filepath.Join(home, ".ssh", "config")
+	os.MkdirAll(filepath.Dir(cfg), 0o700)
+	mine := "Host x\n  User y\n"
+	want := includeComment + "\n" + other.Include + "\n\n" + mine
+	for _, start := range []string{mine, want} {
+		os.WriteFile(cfg, []byte(start), 0o600)
+		if _, err := FixInclude(home, other.Include); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(cfg); string(b) != want {
+			t.Errorf("from %q:\n%s", start, b)
+		}
+	}
+	if ok, err := RemoveInclude(home, other.Include); err != nil || !ok {
+		t.Fatalf("remove: %v %v", ok, err)
+	}
+	if b, _ := os.ReadFile(cfg); strings.Contains(string(b), "vmchamp") {
+		t.Errorf("left:\n%s", b)
+	}
+}
+
 // ReachedBy names the setup whose NAME `ssh NAME.vmchamp` reaches when it
 // is not this one's: the first Include line with an entry NAME.
 func TestReachedBy(t *testing.T) {

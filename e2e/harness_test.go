@@ -55,10 +55,13 @@ type machine struct {
 	name   string // the machine's name and ssh alias
 	dir    string // the project dir
 	config string // its XDG_CONFIG_HOME: the run's, or its own (ownConfig)
-	key    string // what names its files on the host
-	env    []string
-	slotMu sync.Mutex
-	slot   bool
+	// confDir: vmchamp's config dir when a test moved it (moveSettings:
+	// VMCHAMP_DIR, another XDG_CONFIG_HOME); "": config's vmchamp.
+	confDir string
+	key     string // what names its files on the host
+	env     []string
+	slotMu  sync.Mutex
+	slot    bool
 
 	mu        sync.Mutex
 	outputs   []string // of each vmchamp command, for the diagnosis
@@ -201,7 +204,11 @@ func (m *machine) homeDir() string       { return filepath.Join(live.data, "vmch
 func (m *machine) sshConf() string {
 	// The machine's config dir is its XDG_CONFIG_HOME's: not the default,
 	// so its entries are in a subdir of their own (runcfg.Setup).
-	return filepath.Join(runcfg.SetupOf(live.home, filepath.Join(m.config, "vmchamp")).Dir, m.name+".conf")
+	dir := m.confDir
+	if dir == "" {
+		dir = filepath.Join(m.config, "vmchamp")
+	}
+	return filepath.Join(runcfg.SetupOf(live.home, dir).Dir, m.name+".conf")
 }
 func (m *machine) vmName() string { return "vmchamp-" + m.name }
 
