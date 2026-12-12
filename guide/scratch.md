@@ -5,14 +5,14 @@ Start a scratch machine without a project and connect.
 ## Usage
 
 ```text
-Usage: vmchamp scratch [options]
+Usage: vmchamp scratch [options] [KEY=VALUE...]
 
-Start a scratch machine and connect with ssh, in its home. It has
-no project and no /work, and stays until vmchamp rm.
+Start a scratch machine (no project, no /work; until vmchamp rm) and
+ssh into its home. A new one takes setup's KEY=VALUE as its settings.
 
 Options:
   -d, --detach        start it, no ssh session (needed without a terminal)
-  -y, --yes           do not ask
+  -y, --yes           do not ask; a new machine takes the proposed settings
   --no                answer no to each question: keep the machine as it is
   --recreate          rebuild the machine on the newest base; keep the home
   --desktop           open its desktop in a viewer too (feature desktop)
@@ -24,6 +24,7 @@ Options:
 Examples:
   vmchamp scratch
   vmchamp scratch -m try
+  vmchamp scratch -m try -d network=internet distro=fedora
 ```
 
 A scratch machine has no project directory and no `/work`: ssh lands in its
@@ -34,7 +35,11 @@ Other commands take its name with `-m`: `vmchamp stop -m try`,
 - Without a name, scratch makes one: `scratch-` and 4 hex digits. A name is
   lowercase letters, digits, `-` and `_`, at most 32.
 - A new one runs setup first, proposing the smallest size (2 CPUs, 4 GiB).
-  Without a terminal it fails.
+  `KEY=VALUE` (setup's [keys](setup.md#keyvalue)) gives its settings without
+  the form, `--yes` takes the proposed ones for what is not given:
+  `vmchamp scratch -m try -d network=internet distro=fedora`. Without a
+  terminal one of the two is needed. Later `vmchamp setup -m try KEY=VALUE`
+  changes them; scratch refuses `KEY=VALUE` then.
 - Without a terminal, scratch needs `--detach` (no ssh session), and `--yes`
   where it would ask, as [start](start.md) does. `--no` answers no to each
   question instead and keeps the machine as it is.

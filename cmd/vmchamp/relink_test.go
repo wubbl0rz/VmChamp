@@ -177,19 +177,31 @@ func TestStartTakesNothingOver(t *testing.T) {
 	spoke := func(out string, err error) bool {
 		return strings.Contains(out, "gone") || strings.Contains(out, "relink") || err != nil && strings.Contains(err.Error(), "gone")
 	}
-	// No terminal, --yes: setup's error, nothing taken over.
-	out, err := plainOut(t, func() error { return start(e.ctx, []string{"--detach", "--yes", "-m", dir}) })
-	if err == nil || !strings.Contains(err.Error(), "setup's form needs a terminal, or give settings") || spoke(out, err) {
+	// No terminal: the error naming -y and KEY=VALUE, nothing taken over.
+	out, err := plainOut(t, func() error { return start(e.ctx, []string{"--detach", "-m", dir}) })
+	if err == nil || !strings.Contains(err.Error(), "has no settings yet and no terminal to ask them") || spoke(out, err) {
 		t.Errorf("no terminal: %v\n%s", err, out)
 	}
 	if hasSettings(project.At(dir)) || !hasSettings(old) {
 		t.Fatalf("no terminal: taken over\n%s", out)
 	}
-	// A terminal (no form under go test): setup's error again, nothing
+	// --yes: the proposal under a free name; the orphan stays.
+	yes := filepath.Join(root, "other/newapp")
+	if err := os.MkdirAll(yes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err = plainOut(t, func() error { return start(e.ctx, []string{"--detach", "--yes", "-m", yes}) })
+	if err != nil || spoke(out, err) {
+		t.Errorf("--yes: %v\n%s", err, out)
+	}
+	if p, _ := withSavedName(project.At(yes)); p.Name == "newapp" || !hasSettings(old) || len(goneProjects("")) != 1 {
+		t.Errorf("--yes: taken over (%s)\n%s", p.Name, out)
+	}
+	// A terminal (no form under go test): the error again, nothing
 	// taken over, no word of the orphan.
 	fakeTerminal(t, true)
 	out, err = plainOut(t, func() error { return start(e.ctx, []string{"--detach", "-m", dir}) })
-	if err == nil || !strings.Contains(err.Error(), "setup's form needs a terminal, or give settings") || spoke(out, err) {
+	if err == nil || !strings.Contains(err.Error(), "has no settings yet and no terminal to ask them") || spoke(out, err) {
 		t.Errorf("terminal: %v\n%s", err, out)
 	}
 	if hasSettings(project.At(dir)) || !hasSettings(old) {

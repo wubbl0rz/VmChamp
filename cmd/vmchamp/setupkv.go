@@ -51,16 +51,16 @@ func splitPairs(args []string) (rest, pairs []string) {
 	return rest, pairs
 }
 
-// checkPairs fails on an unknown key or a key given twice.
-func checkPairs(pairs []string) {
+// checkPairs fails on an unknown key or a key given twice to cmd.
+func checkPairs(cmd string, pairs []string) {
 	var seen []string
 	for _, a := range pairs {
 		k, _, _ := strings.Cut(a, "=")
 		if !slices.Contains(settings.SetupKeys(), k) {
-			commandError("setup", "unknown key %q; the keys are:\n%s", k, keyLines("    ", 60)) // fits a narrow terminal too
+			commandError(cmd, "unknown key %q; the keys are:\n%s", k, keyLines("    ", 60)) // fits a narrow terminal too
 		}
 		if slices.Contains(seen, k) {
-			commandError("setup", "%s is given twice", k)
+			commandError(cmd, "%s is given twice", k)
 		}
 		seen = append(seen, k)
 	}

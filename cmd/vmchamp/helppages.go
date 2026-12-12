@@ -135,12 +135,12 @@ A name group also shows the addresses the machine's DNS gave lately.`,
 		},
 	},
 	"start": {
-		usage: []string{"start [options]"},
-		about: `Start the project's machine and connect with ssh, in /work. The
-first start asks the settings and builds the machine.`,
+		usage: []string{"start [options] [KEY=VALUE...]"},
+		about: `Start the project's machine and connect with ssh, in /work. A new
+one asks its settings, or takes them as setup's KEY=VALUE.`,
 		opts: [][2]string{
 			{"-d, --detach", "start it, no ssh session (needed without a terminal)"},
-			{"-y, --yes", "do not ask"},
+			{"-y, --yes", "do not ask; a new machine takes the proposed settings"},
 			{"--no", "answer no to each question: keep the machine as it is"},
 			{"--recreate", "rebuild the machine on the newest base; keep the home"},
 			{"--desktop", "open its desktop in a viewer too (feature desktop)"},
@@ -150,17 +150,17 @@ first start asks the settings and builds the machine.`,
 		},
 		examples: []string{
 			"vmchamp start -m ~/src/app",
-			"vmchamp start -d -y",
+			"vmchamp start -d network=filtered features=docker",
 			"vmchamp start --desktop",
 		},
 	},
 	"scratch": {
-		usage: []string{"scratch [options]"},
-		about: `Start a scratch machine and connect with ssh, in its home. It has
-no project and no /work, and stays until vmchamp rm.`,
+		usage: []string{"scratch [options] [KEY=VALUE...]"},
+		about: `Start a scratch machine (no project, no /work; until vmchamp rm) and
+ssh into its home. A new one takes setup's KEY=VALUE as its settings.`,
 		opts: [][2]string{
 			{"-d, --detach", "start it, no ssh session (needed without a terminal)"},
-			{"-y, --yes", "do not ask"},
+			{"-y, --yes", "do not ask; a new machine takes the proposed settings"},
 			{"--no", "answer no to each question: keep the machine as it is"},
 			{"--recreate", "rebuild the machine on the newest base; keep the home"},
 			{"--desktop", "open its desktop in a viewer too (feature desktop)"},
@@ -171,6 +171,7 @@ no project and no /work, and stays until vmchamp rm.`,
 		examples: []string{
 			"vmchamp scratch",
 			"vmchamp scratch -m try",
+			"vmchamp scratch -m try -d network=internet distro=fedora",
 		},
 	},
 	"stop": {

@@ -32,7 +32,7 @@ func setup(ctx context.Context, args []string) error {
 		oldMachineArg(ctx, "setup", rest[0], append(rest[1:], pairs...))
 		commandError("setup", "unexpected arguments %q: settings go as KEY=VALUE", rest)
 	}
-	checkPairs(pairs)
+	checkPairs("setup", pairs)
 	p, err := target(ctx, *machine)
 	if err != nil {
 		return err
@@ -470,8 +470,10 @@ func setupOffer(cur, s *settings.Settings, noMachines bool, find func() (*engine
 	return offerNone, m, nil
 }
 
-// ensureSettings returns the project's settings, running the setup dialog
-// first if there are none yet; without a terminal to ask, that fails.
+// ensureSettings returns the project's settings. If there are none yet,
+// start's KEY=VALUE (startPairs) and --yes set them on the proposal, else
+// the setup form asks them; without a form that fails, naming both ways.
+// KEY=VALUE for saved settings is an error naming setup.
 func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings, error) {
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -482,6 +484,9 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		return nil, err
 	}
 	if s != nil {
+		if startPairs != nil {
+			return nil, settingsSavedError(p, startPairs)
+		}
 		h := settings.DetectHost()
 		if notes := s.Fit(h); len(notes) > 0 {
 			ui.Warn(os.Stderr, "%s", outOfRange(p, notes))
@@ -489,11 +494,37 @@ func ensureSettings(ctx context.Context, p *project.Project) (*settings.Settings
 		s.TakeHost(h)
 		return s, nil
 	}
+	if startPairs != nil || startYes {
+		pairs := startPairs
+		if pairs == nil {
+			pairs = []string{} // the proposal as it is
+		}
+		s, _, err := runSetup(ctx, p, nil, pairs, nil)
+		if err != nil {
+			return nil, err
+		}
+		home, _ := os.UserHomeDir()
+		fmt.Printf("%s  settings saved %s\n", ui.Bold(p.Name), ui.Dim(tildeHome(path, home)))
+		return s, nil
+	}
 	if !canForm() {
-		// No defaults: backend, network, ... are the user's choice.
+		// No silent defaults: backend, network, ... are the user's choice.
 		return nil, noSettingsError(p)
 	}
 	return startAfterSetup(runSetup(ctx, p, nil, nil, firstSetupOffer))
+}
+
+// settingsSavedError is start's (scratch's) error for KEY=VALUE when p
+// has settings already: setup changes them.
+func settingsSavedError(p *project.Project, pairs []string) error {
+	line := "vmchamp setup" + hereOpt(p)
+	for _, a := range pairs {
+		if !restWord.MatchString(a) {
+			a = shellWord(a)
+		}
+		line += " " + a
+	}
+	return fmt.Errorf("%s has settings already, KEY=VALUE sets only a new machine's: %s changes them", p.Name, ui.Cyan(line))
 }
 
 // firstSetupOffer is the offer of the first setup from start or scratch:
@@ -529,13 +560,15 @@ func setupNeedsTerminal(p *project.Project) string {
 	return "setup's form needs a terminal, or give settings: " + cmd + " KEY=VALUE…"
 }
 
-// noSettingsError is start's (and scratch's) error without a terminal
-// when p has no settings yet.
+// noSettingsError is start's (and scratch's) error without the form when
+// p has no settings yet: -y takes the proposal, KEY=VALUE sets keys.
 func noSettingsError(p *project.Project) error {
+	line := "vmchamp start" + hereOpt(p)
 	if p.Dir == "" {
-		return fmt.Errorf("%s has no settings yet and there is no terminal to ask them; in a terminal: %s", p.Name, setupCommand(p))
+		line = "vmchamp scratch" + machineOpt(p.Name)
 	}
-	return fmt.Errorf("%s has no settings yet: %s", p.Name, setupNeedsTerminal(p))
+	return fmt.Errorf("%s has no settings yet and no terminal to ask them: %s, or KEY=VALUE (%s lists them)",
+		p.Name, ui.Cyan(line+" -d -y"), ui.Cyan("vmchamp setup --help"))
 }
 
 // outOfRange warns that p's saved sizes do not fit this host and start

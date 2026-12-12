@@ -54,6 +54,10 @@ func checkAnswer(cmd string) {
 	}
 }
 
+// startPairs are start's (scratch's) KEY=VALUE: the settings of a machine
+// that has none yet (ensureSettings); nil if none are given.
+var startPairs []string
+
 // detach (--detach, -d): no ssh session, start ends at the ready line.
 var detach bool
 
@@ -63,7 +67,7 @@ func startFlags(name string) *flag.FlagSet {
 	fl.BoolVar(&verbose, "verbose", false, "show the full build output")
 	fl.BoolVar(&detach, "detach", false, "start it, no ssh session")
 	fl.BoolVar(&detach, "d", false, "")
-	fl.BoolVar(&startYes, "yes", false, "do not ask")
+	fl.BoolVar(&startYes, "yes", false, "do not ask; a new machine takes the proposed settings")
 	fl.BoolVar(&startYes, "y", false, "")
 	fl.BoolVar(&startNo, "no", false, "answer no to each question: keep the machine as it is")
 	fl.BoolVar(&startDesktop, "desktop", false, "open the machine's desktop in a viewer too (feature desktop)")
@@ -99,10 +103,11 @@ func start(ctx context.Context, args []string) error {
 // startArgs is start; replace means setup already agreed to replacing an
 // outdated machine, so start does not ask again.
 func startArgs(ctx context.Context, args []string, replace bool) error {
-	p, home, err := load(ctx, startFlags("start"), args)
+	p, home, pairs, err := loadPairs(ctx, startFlags("start"), args)
 	if err != nil {
 		return err
 	}
+	startPairs = pairs
 	checkAnswer("start")
 	if err := needSession("start", hereOpt(p)); err != nil {
 		return err
@@ -114,7 +119,8 @@ func startArgs(ctx context.Context, args []string, replace bool) error {
 // name.
 func scratch(ctx context.Context, args []string) error {
 	fl := startFlags("scratch")
-	if pos := parseInterspersed(fl, args); len(pos) > 0 {
+	pos, pairs := splitPairs(parseInterspersed(fl, args))
+	if len(pos) > 0 {
 		if project.ValidName(pos[0]) {
 			commandError(fl.Name(), "%s: the machine goes with -m: vmchamp scratch -m %s", pos[0], pos[0])
 		}
@@ -124,6 +130,8 @@ func scratch(ctx context.Context, args []string) error {
 	if !project.ValidName(name) {
 		commandError(fl.Name(), "%q is no machine name: lowercase letters, digits, - and _, at most 32", name)
 	}
+	checkPairs(fl.Name(), pairs)
+	startPairs = pairs
 	checkAnswer("scratch")
 	if err := needSession("scratch", machineOpt(name)); err != nil {
 		return err

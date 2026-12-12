@@ -40,9 +40,15 @@ user, never with sudo or as root: it refuses.
   command would ask and there is none, it fails with an error that
   names the flag that answers it (`no terminal to answer: …`, then
   `pass --yes`). Plain `start` without a terminal needs `--detach`.
-- Without saved settings start fails (`setup's form needs a terminal,
-  or give settings: vmchamp setup KEY=VALUE…`): the settings are the
-  user's.
+- Without saved settings start and scratch fail (`NAME has no settings
+  yet and no terminal to ask them: vmchamp start -d -y, or KEY=VALUE`):
+  the settings are the user's. Ask the user for them (network mode,
+  Linux, features), then give them as setup's keys:
+  `vmchamp start -d network=filtered features=docker`,
+  `vmchamp scratch -m NAME -d network=internet distro=fedora`. `-y`
+  takes the proposal for every key not given: only when the user says
+  so. A machine with settings refuses KEY=VALUE on start; `vmchamp
+  setup KEY=VALUE` changes them.
 - `--yes` (`-y`) answers every question with yes. On start that means
   replacing an outdated machine (all but `/work` and the home is lost),
   rebuilding an old or newer base. Never pass `--yes` on your own, to

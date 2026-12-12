@@ -10,6 +10,21 @@ section after the version it tags).
 
 - guide/install.md (man vmchamp-install, in `vmchamp help --guide`): the binary, the apt and dnf repos, the AUR, all on one page.
 
+- `vmchamp start` and `vmchamp scratch` take setup's KEY=VALUE for a
+  machine that has no settings yet, also without a terminal:
+  `vmchamp scratch -m try -d network=internet distro=fedora`,
+  `vmchamp start -d network=filtered`. `-y` takes the proposed settings
+  for every key not given. The shells complete the keys for both. A
+  machine that has settings refuses KEY=VALUE on start and names
+  `vmchamp setup KEY=VALUE`.
+
+### Fixed
+
+- Without a terminal there was no way to make a new scratch machine:
+  scratch failed with "no terminal to ask them; in a terminal: …".
+  Without a terminal, start and scratch of a machine without settings
+  now fail naming `-y` and KEY=VALUE.
+
 ## v0.1.0-beta.2 — 2026-12-12
 
 ### New

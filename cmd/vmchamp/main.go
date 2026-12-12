@@ -182,6 +182,21 @@ func load(ctx context.Context, fl *flag.FlagSet, args []string) (*project.Projec
 		machineFlag(fl)
 	}
 	noArgs(ctx, fl.Name(), parseInterspersed(fl, args))
+	return loadTarget(ctx, fl)
+}
+
+// loadPairs is load for a command that takes setup's KEY=VALUE too
+// (start): pairs are those, checked; nil if there are none.
+func loadPairs(ctx context.Context, fl *flag.FlagSet, args []string) (p *project.Project, home string, pairs []string, err error) {
+	pos, pairs := splitPairs(parseInterspersed(fl, args))
+	noArgs(ctx, fl.Name(), pos)
+	checkPairs(fl.Name(), pairs)
+	p, home, err = loadTarget(ctx, fl)
+	return p, home, pairs, err
+}
+
+// loadTarget is load once fl (with -m) is parsed.
+func loadTarget(ctx context.Context, fl *flag.FlagSet) (*project.Project, string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, "", err

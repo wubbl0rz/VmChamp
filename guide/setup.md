@@ -70,6 +70,8 @@ Esc (or Ctrl+C) cancels: nothing is saved, the exit code is 130.
 also without a terminal. Values are checked as the form checks them, and
 applied as the form's save does: what needs a new machine or a restart is said,
 nothing is asked. An unknown key or a bad value is an error; nothing is saved.
+A new machine takes the same keys on [start](start.md#the-first-start) and
+[scratch](scratch.md): `vmchamp scratch -m try -d network=internet`.
 
 ```sh
 vmchamp setup cpus=4 memory=8G disk=200
