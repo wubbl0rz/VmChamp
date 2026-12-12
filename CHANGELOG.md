@@ -451,6 +451,11 @@ section after the version it tags).
   `~/.ssh/config` when only that setup's line is there, so `self
   uninstall` of such a setup leaves `~/.ssh/config` as it found it.
 
+- `start --desktop` on a Fedora vm machine: the viewer stayed black.
+  SELinux kept the machine's ssh from reaching the desktop; the desktop
+  now runs in the user's own SELinux domain, as the user's other
+  programs do.
+
 - Feature podman on Ubuntu 22.04 (Podman 3): podman commands in the
   machine no longer print warnings about `default_subnet_pools`, which
   Podman 3 does not know. There only Podman's default network gets the

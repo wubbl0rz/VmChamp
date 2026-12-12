@@ -91,7 +91,14 @@ export XAUTHORITY="$auth"
 # 1600x900: the viewer opens a window that size, not one as big as the
 # host's screen (which its window manager maximizes); it resizes the
 # screen to its window then.
-Xvnc :` + strconv.Itoa(DesktopDisplay) + ` -geometry 1600x900 -depth 24 -rfbport -1 -nolisten tcp \
+# SELinux (Fedora 45): sshd-session, which forwards the socket, may not
+# connect to an Xvnc in its own domain (xserver_t): Xvnc stays in the
+# user's (unconfined_t), as the user's other programs.
+rc=
+case $(tr -d '\0' 2>/dev/null </proc/self/attr/current) in
+*:unconfined_t:*) command -v runcon >/dev/null 2>&1 && rc="runcon -t unconfined_t --" ;;
+esac
+$rc Xvnc :` + strconv.Itoa(DesktopDisplay) + ` -geometry 1600x900 -depth 24 -rfbport -1 -nolisten tcp \
   -rfbunixpath "$sock" -rfbunixmode 0600 -SecurityTypes None -AlwaysShared \
   -auth "$auth" -desktop "$(uname -n)" &
 x=$!
