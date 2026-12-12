@@ -797,18 +797,14 @@ func Run(ctx context.Context, m Model, changed <-chan struct{}) error {
 	// starts reading the terminal itself.
 	ui.Light()
 	keepAttributes(os.Getenv)
-	var crash *Crash
-	p := tea.NewProgram(guard{m, &crash}, tea.WithAltScreen(), tea.WithContext(ctx))
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
 	go func() {
 		for range changed {
 			p.Send(BlocksChanged{})
 		}
 	}()
 	_, err := p.Run()
-	switch {
-	case crash != nil:
-		return crash
-	case errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil:
+	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
 		return nil // Bubble Tea wraps the context's error in it
 	}
 	return err
