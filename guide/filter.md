@@ -90,7 +90,7 @@ reason of the one under the cursor, marked as the agent's words
   `asked by app · until stop`; `vmchamp stop` (or the machine stopping
   by itself) takes it out again.
 - **allow always**: the rule stays, noted `asked by app`.
-- **deny**: no rule; the machine cannot ask for it again for an hour.
+- **deny**: no rule; the machine cannot ask for it again for 5 minutes.
 
 `d` on an ask denies it at once. `A` allows all asks in one go: first a
 confirmation lists every rule again, with what it opens and the agent's
@@ -119,7 +119,7 @@ suffix (`*.co.uk`, `*.github.io`) or shared hosting domain, and
 wildcard-DNS services (`nip.io`, `sslip.io`, …) are refused in the
 machine without asking you; a rule like that you add yourself on the
 host (`vmchamp filter add`). The ask dialog spells out the groups and
-ports a rule opens, and a rule denied once stays denied for an hour
+ports a rule opens, and a rule denied once stays denied for 5 minutes
 however the machine writes it. At most 10 asks are open at a time (one
 more is refused until you decided some); the agent's reason is cut
 to 200 characters, without control or invisible characters. An ask only

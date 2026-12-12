@@ -123,7 +123,7 @@ func TestAskUsageMaxOpen(t *testing.T) {
 	}
 }
 
-// A denied rule is not asked again for an hour.
+// A denied rule is not asked again for asks.DeniedFor.
 func TestAskDeniedWaits(t *testing.T) {
 	p := askProject(t, "", engine.NetFiltered)
 	rule := "allow name/https pypi.org:@https"

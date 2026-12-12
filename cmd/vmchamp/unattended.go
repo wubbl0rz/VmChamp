@@ -81,6 +81,9 @@ type unattendedState struct {
 	// run a program ("FILE KEY" for config, "FILE" for a hook), as start and
 	// stop check them; without clone the machine can write them.
 	GitRisky []string `json:"git_risky"`
+	// AsksOpen: how many asks for network rules from the machine wait for
+	// the user (vmchamp-info filter ask; decided in vmchamp filter).
+	AsksOpen int `json:"asks_open"`
 }
 
 type newerState struct {
@@ -154,7 +157,8 @@ func unattendedStatus(ctx context.Context, args []string) error {
 
 func stateOf(p *project.Project, home string, s *settings.Settings, m *engine.Machine) (*unattendedState, error) {
 	st := &unattendedState{Name: p.Name, Machine: p.VM(), Dir: p.Dir, Scratch: p.Dir == "", Settings: s != nil,
-		State: "none", Outdated: []string{}, Resize: []string{}, Paths: map[string]string{}, GitRisky: []string{}}
+		State: "none", Outdated: []string{}, Resize: []string{}, Paths: map[string]string{}, GitRisky: []string{},
+		AsksOpen: len(openAsks(p))}
 	if s != nil {
 		h := settings.DetectHost()
 		s.Fit(h)

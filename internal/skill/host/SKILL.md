@@ -230,7 +230,7 @@ exact command, and let the user run them.
   asks are on top of what was blocked, each with the agent's why marked
   as the agent's; Enter allows one until the machine stops (the rule's
   note `asked by NAME · until stop`, taken out again at the stop) or
-  always (`asked by NAME`), d denies (not asked again for an hour), A
+  always (`asked by NAME`), d denies (not asked again for 5 minutes), A
   allows all after a confirmation listing each; one Ctrl+S saves all.
   Never decide an ask for the user, and never add its rule yourself
   without their explicit OK.

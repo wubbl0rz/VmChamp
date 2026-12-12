@@ -409,7 +409,7 @@ func (m Model) askDialog() string {
 		"",
 		opt(0, "allow until the machine stops"),
 		opt(1, "allow always"),
-		opt(2, "deny (not asked again for an hour)"),
+		opt(2, "deny (not asked again for 5 minutes)"),
 		"",
 		strings.Join([]string{k("↑↓", "pick"), k("Enter", "ok"), k("Esc", "back")}, "   "),
 	)

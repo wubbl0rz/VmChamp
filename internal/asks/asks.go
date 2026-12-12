@@ -34,12 +34,13 @@ const (
 // (ErrFull) until the user decided some.
 const MaxOpen = 10
 
-// DeniedFor is how long a denied rule is not asked for again.
-const DeniedFor = time.Hour
+// DeniedFor is how long a denied rule is not asked for again: a short
+// brake on an agent asking again at once (user, 2026-12-12).
+const DeniedFor = 5 * time.Minute
 
 // keepFor is how long a decided ask stays in the file (the last one
 // always stays, for vmchamp-info filter ask --status).
-const keepFor = DeniedFor
+const keepFor = time.Hour
 
 // NoteUntilStop ends the note of a rule allowed until the machine stops
 // ("asked by NAME · until stop"): StopRules takes such rules out again.

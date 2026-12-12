@@ -17,6 +17,9 @@ section after the version it tags).
   `vmchamp ls` say how many are open ("3 asks open"). Each agent's
   `--wait` returns once you saved.
 
+- `vmchamp unattended status` has `asks_open`: how many asks from the
+  machine wait for you.
+
 - guide/install.md (man vmchamp-install, in `vmchamp help --guide`): the binary, the apt and dnf repos, the AUR, all on one page.
 
 - `vmchamp start` and `vmchamp scratch` take setup's KEY=VALUE for a
@@ -32,6 +35,11 @@ section after the version it tags).
   it (over its ssh entry, given up after 2 seconds; it never starts the
   machine). Always absolute: a `~` stays the host's home. The examples
   in the help and the guide use absolute machine paths too.
+
+### Changed
+
+- A denied ask may be asked again after 5 minutes (was an hour). The
+  agent is still told not to ask again in other words.
 
 ### Fixed
 

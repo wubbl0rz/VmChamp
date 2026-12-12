@@ -201,7 +201,7 @@ shows it later, `--json` for both). Rules:
   (`nip.io`, `sslip.io`) are refused without asking: never try. For
   such a rule hand the user the host command (`-v`) instead.
 - Up to 10 asks open at once; ask only for what the task needs. A
-  denied rule is not asked again for an hour. Do not ask again in other
+  denied rule is not asked again for 5 minutes. Do not ask again in other
   words: a denial is the user's answer. Stop and report what you could
   not do.
 - `--why` is one honest sentence: what you run and why it needs the
