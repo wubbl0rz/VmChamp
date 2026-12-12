@@ -25,6 +25,7 @@ Also:
 
 - [environment](environment.md): the environment variables vmchamp reads
 - [network](network.md): the network modes, how to switch them, how they work
+- [distros](distros.md): the Linuxes a machine can run, what each has, their limits
 
 vmchamp installed from a package (.deb, .rpm or the AUR) has these pages as
 man pages too: `man vmchamp`, `man vmchamp-start` for a command,
