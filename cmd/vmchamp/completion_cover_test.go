@@ -226,6 +226,15 @@ func TestCompletionDescribed(t *testing.T) {
 	// The fake answers what filterComplete answers here, two machines,
 	// the features.
 	answers := map[string]string{machineNames: "app\trunning · ~/src/app · vm\ntool\tstopped · ~/src/tool · container\n"}
+	// start completes all its words itself (KEY=VALUE): -m's machines as
+	// above, its options.
+	answers["internal complete start -m "] = answers[machineNames]
+	answers["internal complete start -m t"] = "tool\tstopped · ~/src/tool · container\n"
+	{
+		var b strings.Builder
+		startComplete(false)(context.Background(), &b, []string{"-m", "app", "--"})
+		answers["internal complete start -m app --"] = b.String()
+	}
 	for _, words := range [][]string{{"rm", ""}, {"rm", "2"}, {"rm", "1"}, {"add", "--at", ""}} {
 		var b strings.Builder
 		filterComplete(context.Background(), &b, words)

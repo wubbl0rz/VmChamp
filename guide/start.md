@@ -5,14 +5,14 @@ Start the project's machine, building it if needed, and connect with ssh.
 ## Usage
 
 ```text
-Usage: vmchamp start [options]
+Usage: vmchamp start [options] [KEY=VALUE...]
 
-Start the project's machine and connect with ssh, in /work. The
-first start asks the settings and builds the machine.
+Start the project's machine and connect with ssh, in /work. A new
+one asks its settings, or takes them as setup's KEY=VALUE.
 
 Options:
   -d, --detach            start it, no ssh session (needed without a terminal)
-  -y, --yes               do not ask
+  -y, --yes               do not ask; a new machine takes the proposed settings
   --no                    answer no to each question: keep the machine as it is
   --recreate              rebuild the machine on the newest base; keep the home
   --desktop               open its desktop in a viewer too (feature desktop)
@@ -23,7 +23,7 @@ Options:
 
 Examples:
   vmchamp start -m ~/src/app
-  vmchamp start -d -y
+  vmchamp start -d network=filtered features=docker
   vmchamp start --desktop
 ```
 
@@ -54,9 +54,13 @@ loginctl enable-linger $USER
 ### The first start
 
 The first start asks the settings ([setup](setup.md)); its form's buttons are
-`[ Save and start ]` and `[ Save ]`, which saves without starting. Without a
-terminal it fails, so run `vmchamp setup` first (in a terminal, or with `KEY=VALUE`
-settings). It then builds the base image, shared by
+`[ Save and start ]` and `[ Save ]`, which saves without starting.
+`KEY=VALUE` (setup's [keys](setup.md#keyvalue)) gives them without the form,
+`--yes` takes the proposed ones for what is not given:
+`vmchamp start -d network=filtered features=docker`, `vmchamp start -d -y`.
+Without a terminal one of the two is needed, else start fails naming both.
+Once a machine has settings, `KEY=VALUE` on start is an error: `vmchamp setup
+KEY=VALUE` changes them. It then builds the base image, shared by
 all projects with the same Linux, timezone and locale, plus a cached layer for
 the features and one for the project's custom setup. A mirror slower than 200 KB/s for 20 seconds gets a warning.
 
@@ -87,7 +91,8 @@ start offers a rebuild: `y` now, `n` next time, `w` in 7 days.
 
 What start does never depends on a terminal: without one it needs `--detach`
 (start the machine, print the ready line, no ssh session) and `--yes` where it
-would ask; otherwise it fails and names the flag. `--no` answers no to each
+would ask (a new machine: `--yes` or `KEY=VALUE` for its settings); otherwise
+it fails and names the flag. `--no` answers no to each
 question instead: the machine stays as it is (an old base, a newer one, an
 outdated machine), and start prints the command that would change it.
 

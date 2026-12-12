@@ -586,7 +586,7 @@ func TestEnsureSettingsNoForm(t *testing.T) {
 	}
 	fakeTerminal(t, true)
 	p := &project.Project{Name: "app", Dir: t.TempDir(), User: "dev"}
-	if _, err := ensureSettings(context.Background(), p); err == nil || !strings.Contains(err.Error(), "setup's form needs a terminal, or give settings") {
+	if _, err := ensureSettings(context.Background(), p); err == nil || !strings.Contains(err.Error(), "app has no settings yet and no terminal to ask them") {
 		t.Errorf("no form: %v", err)
 	}
 	path, _ := p.SettingsFile()
@@ -609,14 +609,14 @@ func TestEnsureSettingsNoTerminal(t *testing.T) {
 
 	p := &project.Project{Name: "app", Dir: t.TempDir(), User: "dev"}
 	_, err = ensureSettings(context.Background(), p)
-	if err == nil || !strings.Contains(err.Error(), "app has no settings yet: setup's form needs a terminal, or give settings: vmchamp setup -m "+p.Dir+" KEY=VALUE…") {
+	if err == nil || !strings.Contains(err.Error(), "app has no settings yet and no terminal to ask them: vmchamp start -m "+p.Dir+" -d -y, or KEY=VALUE") {
 		t.Errorf("project: %v", err)
 	}
 	path, _ := p.SettingsFile()
 	if _, err := os.Stat(path); err == nil {
 		t.Error("settings saved")
 	}
-	if _, err := ensureSettings(context.Background(), project.Scratch("tmp1")); err == nil || !strings.Contains(err.Error(), "vmchamp scratch -m tmp1") {
+	if _, err := ensureSettings(context.Background(), project.Scratch("tmp1")); err == nil || !strings.Contains(err.Error(), "vmchamp scratch -m tmp1 -d -y") {
 		t.Errorf("scratch: %v", err)
 	}
 	s := &settings.Settings{Backend: engine.BackendContainer, Network: engine.NetAll}

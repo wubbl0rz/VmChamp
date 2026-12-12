@@ -27,7 +27,8 @@ import (
 var completeCommands = map[string]func(ctx context.Context, w io.Writer, words []string){
 	"filter":   filterComplete,
 	"machines": func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, false) },
-	"scratch":  func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, true) },
+	"start":    startComplete(false),
+	"scratch":  startComplete(true), // -m: the scratch machines (scratchNames)
 	"features": featuresComplete,
 	"self":     selfComplete,
 	"setup":    setupComplete,

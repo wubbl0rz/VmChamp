@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/config"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
 	"github.com/wubbl0rz/VmChamp/internal/tomlkv"
@@ -116,6 +117,12 @@ func compCommands() []compCommand {
 		if d.name == "setup" {
 			c.dynamic = "internal complete setup"
 		}
+		if d.name == "start" {
+			c.dynamic = "internal complete start"
+		}
+		if d.name == "scratch" {
+			c.dynamic = scratchNames // KEY=VALUE and -m's scratch machines
+		}
 		if d.name == "self" {
 			c.dynamic = "internal complete self"
 		}
@@ -216,6 +223,12 @@ func setupComplete(ctx context.Context, w io.Writer, words []string) {
 		cs = []cand{machineOptCand, {"--help", "show help"}}
 		return
 	}
+	cs = kvCands(cur, prev, setupKV(func() *settings.Settings { return savedSettings(ctx, arg) }))
+}
+
+// setupKV are setup's keys for completion; saved gives the settings whose
+// values are offered first (nil: none).
+func setupKV(saved func() *settings.Settings) []kvKey {
 	var h *settings.Host
 	host := func() settings.Host {
 		if h == nil {
@@ -228,9 +241,59 @@ func setupComplete(ctx context.Context, w io.Writer, words []string) {
 	for _, k := range settings.SetupKeys() {
 		keys = append(keys, kvKey{name: k, desc: settings.KeyHelp(k), list: k == "features" || k == "mounts", dirs: k == "mounts",
 			values:  func() []string { return settings.KeyValues(host(), k) },
-			current: func() string { return settings.CurrentValue(savedSettings(ctx, arg), k) }})
+			current: func() string { return settings.CurrentValue(saved(), k) }})
 	}
-	cs = kvCands(cur, prev, keys)
+	return keys
+}
+
+// startComplete completes the last of words after vmchamp start (scratch:
+// after vmchamp scratch): -m's machine, an option, or KEY=VALUE, which only
+// a machine without settings takes.
+func startComplete(scratch bool) func(ctx context.Context, w io.Writer, words []string) {
+	name := "start"
+	if scratch {
+		name = "scratch"
+	}
+	return func(ctx context.Context, w io.Writer, words []string) {
+		cur := words[len(words)-1]
+		if len(words) > 1 && isMachineOpt(words[len(words)-2]) || machineValueWord(cur) != cur {
+			machinesComplete(ctx, w, words, scratch)
+			return
+		}
+		words, given := machineWords(words)
+		prev := words[:len(words)-1]
+		var cs []cand
+		defer func() { writeCands(w, cs, cur) }()
+		if strings.HasPrefix(cur, "-") {
+			startFlags(name).VisitAll(func(f *flag.Flag) {
+				if f.Usage != "" { // not a short name (-d, -y, -m)
+					cs = append(cs, cand{"--" + f.Name, compOneLine(strings.Join(strings.Fields(f.Usage), " "))})
+				}
+			})
+			cs = append(cs, cand{"--help", "show help"})
+			return
+		}
+		// Only a new machine takes KEY=VALUE: scratch without -m makes one.
+		switch {
+		case scratch && len(given) > 0:
+			if s, _ := settingsOf(project.Scratch(given[len(given)-1])); s != nil {
+				return
+			}
+		case !scratch:
+			if savedSettings(ctx, lastOr(given, "")) != nil {
+				return
+			}
+		}
+		cs = kvCands(cur, prev, setupKV(func() *settings.Settings { return nil }))
+	}
+}
+
+// lastOr is the last of s, else or.
+func lastOr(s []string, or string) string {
+	if len(s) == 0 {
+		return or
+	}
+	return s[len(s)-1]
 }
 
 // savedSettings returns the project's saved settings, or nil.
@@ -239,12 +302,17 @@ func savedSettings(ctx context.Context, arg string) *settings.Settings {
 	if err != nil {
 		return nil
 	}
+	s, _ := settingsOf(p)
+	return s
+}
+
+// settingsOf loads p's saved settings (nil, nil if none).
+func settingsOf(p *project.Project) (*settings.Settings, error) {
 	path, err := p.SettingsFile()
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	s, _ := settings.Load(path)
-	return s
+	return settings.Load(path)
 }
 
 func configKV() []kvKey {
