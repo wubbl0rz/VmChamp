@@ -27,6 +27,12 @@ section after the version it tags).
   machine that has settings refuses KEY=VALUE on start and names
   `vmchamp setup KEY=VALUE`.
 
+- `vmchamp mounts open <Tab>` completes the machine path: the machine
+  user's home and `/work`, and when the machine runs the directories in
+  it (over its ssh entry, given up after 2 seconds; it never starts the
+  machine). Always absolute: a `~` stays the host's home. The examples
+  in the help and the guide use absolute machine paths too.
+
 ### Fixed
 
 - The desktop's wallpaper shows the current mascot (it had an old drawing).
@@ -34,6 +40,10 @@ section after the version it tags).
   scratch failed with "no terminal to ask them; in a terminal: …".
   Without a terminal, start and scratch of a machine without settings
   now fail naming `-y` and KEY=VALUE.
+- `vmchamp mounts close <Tab>` in zsh inserted `\~/dir`, and close then
+  found "no open sshfs mount". zsh now inserts `~/dir` (also for
+  `mounts rm`'s entries), and `mounts close` and `mounts open` take a
+  literal `~/` host dir as one in the home.
 
 ## v0.1.0-beta.2 — 2026-12-12
 
