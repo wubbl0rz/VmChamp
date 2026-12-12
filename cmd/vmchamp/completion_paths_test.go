@@ -66,6 +66,9 @@ func TestPathCompletionReal(t *testing.T) {
 		{"vmchamp rm -m ~/.ss", "vmchamp rm -m ~/.ssh/"},
 		{"vmchamp filter add -m ~/a=", "vmchamp filter add -m ~/a=bdir/"},
 		{"vmchamp mounts -m ./di", `vmchamp mounts -m ./dir\ with\ space/`},
+		// help takes only --guide, no command.
+		{"vmchamp help --g", "vmchamp help --guide "},
+		{"vmchamp help sta", "vmchamp help sta"},
 	}
 	var lines []string
 	for _, c := range cases {

@@ -29,7 +29,6 @@ var completeCommands = map[string]func(ctx context.Context, w io.Writer, words [
 	"machines": func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, false) },
 	"scratch":  func(ctx context.Context, w io.Writer, words []string) { machinesComplete(ctx, w, words, true) },
 	"features": featuresComplete,
-	"help":     helpComplete,
 	"self":     selfComplete,
 	"setup":    setupComplete,
 	"move":     moveComplete,

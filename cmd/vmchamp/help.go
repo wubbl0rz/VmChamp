@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -36,6 +37,7 @@ var docs = []doc{
 	{"mounts", "share host dirs with the machine, machine dirs with the host"},
 	{"skill", "print the skill that teaches AI agents to use vmchamp"},
 	{"completion", "install or print shell completion (bash, zsh or fish)"},
+	{"help", "this overview; --guide: the whole guide in a pager"},
 }
 
 // hiddenDocs are commands with pages that are in neither the overview nor
@@ -91,7 +93,6 @@ func overview(w io.Writer) {
 	for _, d := range docs {
 		cmds = append(cmds, [2]string{d.name, d.summary})
 	}
-	cmds = append(cmds, [2]string{"help", "this overview; --guide: the whole guide in a pager"})
 	column("Commands:", cmds)
 	column("Options:", [][2]string{{"-h, --help", "show this help"}, {"--version", "print vmchamp's version"}})
 	fmt.Fprint(w, `
@@ -99,6 +100,27 @@ vmchamp unattended COMMAND prints JSON for scripts and agents and
 never asks.
 `)
 	fmt.Fprintf(w, "\nRun vmchamp COMMAND --help for details, vmchamp help --guide for the\nwhole guide. %s %s\n", ui.Bold("Online:"), guideURL)
+}
+
+func helpFlags() (fl *flag.FlagSet, guide *bool) {
+	fl = newFlags("help")
+	guide = fl.Bool("guide", false, "the whole guide in a pager, with contents")
+	return fl, guide
+}
+
+// helpCmd prints the overview or, with --guide, the whole guide. A
+// command's help is its --help only.
+func helpCmd(_ context.Context, args []string) error {
+	fl, guide := helpFlags()
+	parseFlags(fl, args)
+	if fl.NArg() > 0 {
+		commandError(fl.Name(), "help takes only --guide, not %s", strings.Join(fl.Args(), " "))
+	}
+	if *guide {
+		return showGuide(os.Stdout)
+	}
+	overview(os.Stdout)
+	return nil
 }
 
 func wrapWords(s string, n int) []string {

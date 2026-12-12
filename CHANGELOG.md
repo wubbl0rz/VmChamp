@@ -11,7 +11,7 @@ section after the version it tags).
 - `vmchamp help --guide` shows the whole guide at once in a pager: a
   contents list, then every page, rendered as man pages (`man` picks the
   pager: `MANPAGER`, `PAGER`, less). Without `man` it shows the Markdown
-  through `PAGER` or less. `vmchamp help X` stays `X --help`.
+  through `PAGER` or less.
 
 - New guide page `distros` (`man 7 vmchamp-distros`): every Linux a
   machine can run with its setting name, what the names mean, what every
@@ -216,6 +216,11 @@ section after the version it tags).
   instead. Save with `Ctrl+S` as usual.
 
 ### Changed
+
+- `vmchamp help` takes only `--guide`: a command's help is its `--help`
+  (`vmchamp start --help`), `vmchamp help start` is an error. `vmchamp
+  help --help` shows help's own page, and `vmchamp help <TAB>` offers only
+  `--guide`.
 
 - `vmchamp --help` lists `help` itself (with `--guide`) and no longer the
   `VMCHAMP_DIR` environment line (it is in the guide, environment page).

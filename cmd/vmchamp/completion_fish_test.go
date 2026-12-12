@@ -25,7 +25,6 @@ func TestFishCompletion(t *testing.T) {
 		"complete -c vmchamp -n " + up + `; and not __fish_contains_opt \'rebuild\'' -l 'rebuild' -d 'rebuild first'`,
 		`-l 'cpus' -r -F -d 'cpus: "n" [1-8] $X \'y\''`,
 		"function __vmchamp_using\n",
-		`complete -c vmchamp -n '__vmchamp_using \'help\'; and not __fish_contains_opt help; and not __fish_seen_subcommand_from \'up\' \'completion\'' -a up -d 'start it: "now" [fast] $HOME \'x\''`,
 		`complete -c vmchamp -n '__vmchamp_using \'completion\'; and not __fish_contains_opt help; and not __fish_seen_subcommand_from \'bash\' \'zsh\' \'fish\'' -a zsh`,
 	} {
 		if !strings.Contains(out, want) {
@@ -93,7 +92,7 @@ func TestFishReal(t *testing.T) {
 		{"vmchamp up --cpus ", "vmchamp.fish", "--"}, // a value: files, no options
 		{"vmchamp up --cpus=", "--cpus=vmchamp.fish", ""},
 		{"vmchamp up --cpus 4 --", "--rebuild", "--cpus"},
-		{"vmchamp help ", "completion\tprint a completion script", "--help"},
+		{"vmchamp help ", "completion", "--help"},
 		{"vmchamp help up ", "", "up"},
 		{"vmchamp help up --", "--help", ""}, // options after it too
 		{"vmchamp completion ", "fish", ""},

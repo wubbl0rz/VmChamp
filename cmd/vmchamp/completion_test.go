@@ -107,7 +107,7 @@ func TestCompCommands(t *testing.T) {
 	for _, d := range docs {
 		want = append(want, d.name)
 	}
-	want = append(want, "list", "ps", "help") // the aliases, sorted, after the docs
+	want = append(want, "list", "ps") // the aliases, sorted, after the docs
 	if !slices.Equal(names, want) {
 		t.Errorf("commands %q, want %q", names, want)
 	}
@@ -152,8 +152,9 @@ func TestCompCommands(t *testing.T) {
 	if got := findComp(t, cmds, "completion").args; !slices.Equal(got, []string{"bash", "fish", "zsh"}) {
 		t.Errorf("completion args %q, want bash fish zsh", got)
 	}
-	if got := findComp(t, cmds, "help").dynamic; got != "internal complete help" {
-		t.Errorf("help completes by %q", got)
+	// help takes only --guide: no commands after it.
+	if c := findComp(t, cmds, "help"); !slices.Equal(flagNames(c), []string{"guide"}) || c.args != nil || c.dynamic != "" {
+		t.Errorf("help completes flags %q, args %q, dynamic %q; want only --guide", flagNames(c), c.args, c.dynamic)
 	}
 }
 
@@ -214,51 +215,6 @@ func TestCompletionMachineValue(t *testing.T) {
 	}
 }
 
-// help <TAB> offers commands, then subcommands at each level; nothing
-// hidden.
-func TestCompletionHelpWords(t *testing.T) {
-	words := func(args ...string) []string {
-		out, stderr, code := runMain(t, append([]string{"internal", "complete", "help"}, args...)...)
-		if code != 0 || stderr != "" {
-			t.Fatalf("%q: exit %d %s", args, code, stderr)
-		}
-		var ws []string
-		for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
-			if w, _, _ := strings.Cut(l, "\t"); w != "" {
-				ws = append(ws, w)
-			}
-		}
-		return ws
-	}
-	var cmds []string
-	for _, d := range docs {
-		cmds = append(cmds, d.name)
-	}
-	if got := words(""); !slices.Equal(got, append(cmds, "list", "ps")) {
-		t.Errorf("help: %q", got)
-	}
-	if got := words("fi"); !slices.Equal(got, []string{"filter"}) {
-		t.Errorf("help fi: %q", got)
-	}
-	for _, tc := range []struct {
-		args []string
-		want []string
-	}{
-		{[]string{"filter", ""}, filterSubOrder},
-		{[]string{"filter", "groups", ""}, groupsSubOrder},
-		{[]string{"features", ""}, featuresCommands},
-		{[]string{"self", "config", ""}, []string{"edit"}},
-		{[]string{"self", ""}, subcommandNames(selfCmds)},
-		{[]string{"start", ""}, nil},
-		{[]string{"unattended", ""}, nil},
-		{[]string{"rules"}, nil},
-	} {
-		if got := words(tc.args...); !slices.Equal(got, tc.want) {
-			t.Errorf("help %q: %q, want %q", tc.args, got, tc.want)
-		}
-	}
-}
-
 func TestCompletionErrors(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
@@ -282,12 +238,11 @@ func TestCompletionErrors(t *testing.T) {
 }
 
 func TestCompletionHelp(t *testing.T) {
-	for _, args := range [][]string{{"completion", "--help"}, {"completion", "bash", "-h"}, {"help", "completion"}} {
+	for _, args := range [][]string{{"completion", "--help"}, {"completion", "bash", "-h"}} {
 		stdout, stderr, code := runMain(t, args...)
 		if code != 0 || stderr != "" {
 			t.Errorf("%q: exit %d, stderr %q", args, code, stderr)
 		}
-		// vmchamp help completion is the same page.
 		wants := []string{
 			"vmchamp completion --install [SHELL]\n",
 			"vmchamp completion --uninstall [SHELL]\n",

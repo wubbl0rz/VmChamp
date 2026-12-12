@@ -229,7 +229,7 @@ func TestConfigCompletion(t *testing.T) {
 // self config's help, by each way to ask for it.
 func TestConfigHelp(t *testing.T) {
 	configEnv(t)
-	for _, args := range [][]string{{"self", "config", "--help"}, {"help", "self", "config"}, {"self", "config", "edit", "--help"}} {
+	for _, args := range [][]string{{"self", "config", "--help"}, {"self", "config", "edit", "--help"}} {
 		out, _, code := runMain(t, args...)
 		if code != 0 || !strings.Contains(out, "vmchamp self config") {
 			t.Errorf("%q: exit %d, %q", args, code, out)
