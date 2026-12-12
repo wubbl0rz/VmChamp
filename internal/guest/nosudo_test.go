@@ -8,9 +8,10 @@ import (
 	"testing"
 )
 
-const noSudoInfo = "name=smol\nuser=max\nkind=vm\nkernel=own\nnetwork=internet\nhost_alias=\nsudo=no\n"
+const noSudoInfo = "name=smol\nssh=smol.1a2b.vmchamp\nuser=max\nkind=vm\nkernel=own\nnetwork=internet\nhost_alias=\nsudo=no\n"
 
-// vmchamp-info says whether the user has sudo: Setup's sudo=no, else yes.
+// vmchamp-info says whether the user has sudo: Setup's sudo=no, else yes;
+// without, root's ssh host on the host, with the setup's ID (InfoSSH).
 func TestInfoSudo(t *testing.T) {
 	fakeMachine(t, map[string]string{"/proc/cmdline": vmCmdline, InfoFile: noSudoInfo})
 	in, err := GatherInfo()
@@ -22,7 +23,7 @@ func TestInfoSudo(t *testing.T) {
 	}
 	var b bytes.Buffer
 	WriteInfo(&b, in, false, true, false)
-	if !strings.Contains(b.String(), "\n    sudo        no · root only from the host (ssh root.smol.vmchamp)\n                no root in here:") {
+	if !strings.Contains(b.String(), "\n    sudo        no · root only from the host (ssh root.smol.1a2b.vmchamp)\n                no root in here:") {
 		t.Errorf("text:\n%s", b.String())
 	}
 	b.Reset()

@@ -17,7 +17,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/netd"
 	"github.com/wubbl0rz/VmChamp/internal/project"
-	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -320,7 +319,7 @@ func (r *statusReport) facts(out io.Writer) {
 	// The Include written by start makes NAME.vmchamp an ssh host.
 	login := ""
 	if m != nil && m.HasSSH() {
-		login = ui.Cyan(fmt.Sprintf("ssh %s@%s", userOf(p, m), runcfg.Alias(p.Name)))
+		login = ui.Cyan(fmt.Sprintf("ssh %s@%s", userOf(p, m), thisSetup().Alias(p.Name)))
 	}
 	kv("ssh", login)
 	fwds := ""

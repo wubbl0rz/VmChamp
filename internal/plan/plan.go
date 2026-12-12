@@ -296,6 +296,8 @@ type Machine struct {
 	// For vmchamp-info (InfoFile): name on the host, network mode, and how
 	// it reaches the host's 127.0.0.1 ("": not at all).
 	Name, Network, HostAlias string
+	// SSH is its ssh host on the host (runcfg.Alias), for vmchamp-info.
+	SSH string
 	// Linux is the Distro's Name, for vmchamp-info's available features.
 	Linux string
 	// NetworkAfter, if not "", is the mode of the next start: Network is

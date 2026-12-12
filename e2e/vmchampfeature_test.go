@@ -104,13 +104,14 @@ func innerStory(t *testing.T, m *machine) {
 	if st := parseState(t, m, stOut); st.Name != "inner" || st.State != "running" {
 		t.Errorf("inner status:\n%s", indent(stOut))
 	}
-	in := m.sh(t, "ssh "+runcfg.Alias("inner")+" 'cat /etc/vmchamp/machine; . /etc/os-release; echo $ID'")
-	if !strings.Contains(in, "name=inner\n") || !strings.Contains(in, "kind=container\n") || !strings.HasSuffix(in, "debian\n") {
+	// The machine's default setup: the inner machine is inner.vmchamp.
+	in := m.sh(t, "ssh "+runcfg.Alias("", "inner")+" 'cat /etc/vmchamp/machine; . /etc/os-release; echo $ID'")
+	if !strings.Contains(in, "name=inner\nssh=inner.vmchamp\n") || !strings.Contains(in, "kind=container\n") || !strings.HasSuffix(in, "debian\n") {
 		t.Errorf("in the inner machine:\n%s", indent(in))
 	}
 	// No bridge to the host: inner helpers reach this machine's vmchamp at
 	// most, which has no clipboard.
-	out, err = m.ssh(t, sshTimeout, "echo x | ssh "+runcfg.Alias("inner")+" vmchamp-copy 2>&1")
+	out, err = m.ssh(t, sshTimeout, "echo x | ssh "+runcfg.Alias("", "inner")+" vmchamp-copy 2>&1")
 	if err == nil || !hasWords(out, "display") {
 		t.Errorf("vmchamp-copy in the inner machine: %v\n%s", err, indent(out))
 	}

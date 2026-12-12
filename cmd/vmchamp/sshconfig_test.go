@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,33 +12,48 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Two setups both have a machine foo; the default setup's Include comes
-// first, so open.foo.vmchamp reaches the default setup's foo. An editor
-// vmchamp-open starts for setup B's foo would open a session in A's:
-// refused for B, fine for A (audit2 SSH-3). Without the Include: refused.
+// Three setups have a machine foo: the default one (foo.vmchamp), B
+// (foo.ID.vmchamp) and a twin of B with B's ID (1 in 65536), whose
+// Include comes first: open.foo.ID.vmchamp reaches the twin's foo. An
+// editor vmchamp-open starts for B's foo would open a session in the
+// twin's: refused for B (audit2 SSH-3), fine for the twin and the
+// default setup, whose aliases are their own (F104). Without the
+// Include: refused.
 func TestOpenReachOtherSetup(t *testing.T) {
 	home := t.TempDir()
 	a := runcfg.SetupOf(home, "")
 	cfgB := filepath.Join(home, "b", "config")
 	b := runcfg.SetupOf(home, cfgB)
+	cfgTwin := ""
+	for i := 0; cfgTwin == ""; i++ {
+		if d := filepath.Join(home, fmt.Sprintf("twin%d", i), "config"); runcfg.SetupOf(home, d).ID == b.ID {
+			cfgTwin = d
+		}
+	}
+	twin := runcfg.SetupOf(home, cfgTwin)
 	if err := openReach(home, a, "foo"); err == nil {
 		t.Error("no ~/.ssh/config: no error")
 	}
-	for _, s := range []runcfg.Setup{a, b} {
-		if err := s.MkDir(cfgB); err != nil {
+	for _, s := range []struct {
+		s   runcfg.Setup
+		dir string
+	}{{b, cfgB}, {a, ""}, {twin, cfgTwin}} {
+		if err := s.s.MkDir(s.dir); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(s.Dir, "foo.conf"), []byte("Host foo.vmchamp\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(s.s.Dir, "foo.conf"), []byte("Host "+s.s.Alias("foo")+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := runcfg.EnsureInclude(home, s.Include); err != nil {
+		if _, err := runcfg.EnsureInclude(home, s.s.Include); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := openReach(home, a, "foo"); err != nil {
-		t.Errorf("default setup: %v", err)
+	for _, s := range []runcfg.Setup{a, twin} {
+		if err := openReach(home, s, "foo"); err != nil {
+			t.Errorf("%s: %v", s.Dir, err)
+		}
 	}
-	if err := openReach(home, b, "foo"); err == nil || !strings.Contains(err.Error(), "reaches the default setup's machine foo") {
+	if err := openReach(home, b, "foo"); err == nil || !strings.Contains(err.Error(), "open.foo."+b.ID+".vmchamp reaches another setup's (~/twin") {
 		t.Errorf("setup B: %v", err)
 	}
 	if err := openReach(home, b, "bar"); err != nil {
@@ -62,29 +78,5 @@ func TestMachineShErrorNoFix(t *testing.T) {
 	ui.Error(&b, err)
 	if strings.Contains(b.String(), "\n  ") {
 		t.Errorf("a fix line from the machine:\n%s", b.String())
-	}
-}
-
-// The same project name in two setups: one warning line naming whose
-// NAME `ssh NAME.vmchamp` reaches, never a refusal; none when it is this
-// setup's own.
-func TestSameNameWarning(t *testing.T) {
-	home := "/home/u"
-	for _, c := range []struct {
-		r    runcfg.Reached
-		own  bool
-		want string
-	}{
-		{runcfg.Reached{}, true, ""},
-		{runcfg.Reached{Other: true, Default: true}, true,
-			"ssh web.vmchamp reaches the default setup's web; this one: vmchamp start"},
-		{runcfg.Reached{Other: true, ConfigDir: "/home/u/b/config"}, true,
-			"ssh web.vmchamp reaches another setup's web (~/b/config); this one: vmchamp start"},
-		{runcfg.Reached{Other: true, ConfigDir: "/var/tmp/a/config"}, false,
-			"ssh web.vmchamp reaches another setup's web (/var/tmp/a/config); this one: vmchamp start; vmchamp self repair puts this setup's line first"},
-	} {
-		if got := ui.Plain(sameNameWarning(c.r, c.own, "web", home)); got != c.want {
-			t.Errorf("%+v own=%v:\n%q\nwant\n%q", c.r, c.own, got, c.want)
-		}
 	}
 }

@@ -110,6 +110,7 @@ func infoStep() string {
 func infoSetup(m Machine) []string {
 	kv := []string{
 		"name=" + m.Name,
+		"ssh=" + m.SSH,
 		"user=" + m.User,
 		"kind=" + m.Kind,
 		"kernel=" + kernelText(m.OwnKernel),

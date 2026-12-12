@@ -29,7 +29,7 @@ func TestInfoMatchesGuest(t *testing.T) {
 			t.Errorf("plan %q, guest %q", c[0], c[1])
 		}
 	}
-	for _, k := range []string{guest.InfoName, guest.InfoUser, guest.InfoKind, guest.InfoKernel, guest.InfoNetwork, guest.InfoHostAlias, guest.InfoSudo, guest.InfoMountKey} {
+	for _, k := range []string{guest.InfoName, guest.InfoSSH, guest.InfoUser, guest.InfoKind, guest.InfoKernel, guest.InfoNetwork, guest.InfoHostAlias, guest.InfoSudo, guest.InfoMountKey} {
 		found := false
 		for _, l := range infoSetup(Machine{Mounts: []InfoMount{{}}}) {
 			found = found || strings.Contains(l, "'"+k+"=")
@@ -134,18 +134,18 @@ func TestInfoScript(t *testing.T) {
 func TestSetupInfo(t *testing.T) {
 	m := newSetupMachine(t)
 	mc := Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA", Hostname: "my-proj",
-		Name: "my_proj", Kind: InfoKindVM, OwnKernel: true, CanNest: true, Linux: "debian-oldstable", Network: "all", HostAlias: "10.0.2.254",
+		Name: "my_proj", SSH: "my_proj.1a2b.vmchamp", Kind: InfoKindVM, OwnKernel: true, CanNest: true, Linux: "debian-oldstable", Network: "all", HostAlias: "10.0.2.254",
 		Mounts: []InfoMount{{Guest: "/work"}, {Guest: "/home/vmchamp-nobody"}}}
 	m.run(mc)
-	want := "name=my_proj\nuser=vmchamp-nobody\nkind=vm\nkernel=own\nlinux=debian-oldstable\nnetwork=all\nhost_alias=10.0.2.254\nsudo=yes\ntheme=\nnested=no\nmount=/work\nmount=/home/vmchamp-nobody\n"
+	want := "name=my_proj\nssh=my_proj.1a2b.vmchamp\nuser=vmchamp-nobody\nkind=vm\nkernel=own\nlinux=debian-oldstable\nnetwork=all\nhost_alias=10.0.2.254\nsudo=yes\ntheme=\nnested=no\nmount=/work\nmount=/home/vmchamp-nobody\n"
 	if got := m.read("vmchamp/machine"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	no := false
 	mc.Kind, mc.OwnKernel, mc.CanNest, mc.UserNS = InfoKindContainer, false, false, &no
-	mc.Network, mc.HostAlias, mc.Name, mc.Mounts, mc.NoSudo, mc.Theme = "filtered", "", "a\nb", nil, true, "light"
+	mc.Network, mc.HostAlias, mc.Name, mc.SSH, mc.Mounts, mc.NoSudo, mc.Theme = "filtered", "", "a\nb", "ab.vmchamp", nil, true, "light"
 	m.run(mc)
-	want = "name=ab\nuser=vmchamp-nobody\nkind=container\nkernel=host\nlinux=debian-oldstable\nnetwork=filtered\nhost_alias=\nsudo=no\ntheme=light\nuserns=no\n"
+	want = "name=ab\nssh=ab.vmchamp\nuser=vmchamp-nobody\nkind=container\nkernel=host\nlinux=debian-oldstable\nnetwork=filtered\nhost_alias=\nsudo=no\ntheme=light\nuserns=no\n"
 	if got := m.read("vmchamp/machine"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

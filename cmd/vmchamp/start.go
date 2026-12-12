@@ -708,7 +708,7 @@ func (st *starter) connect() error {
 	if recreate {
 		fmt.Println(st.rp.result(p.Name))
 	}
-	fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+runcfg.Alias(p.Name)))
+	fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+thisSetup().Alias(p.Name)))
 	if startDesktop {
 		// With --no-viewer it sets desktopHold, and there is no session.
 		if err := desktopOpen(ctx, conf, p); err != nil || startNoViewer {
@@ -718,7 +718,7 @@ func (st *starter) connect() error {
 	if detach {
 		return nil
 	}
-	return sessionExec(conf, runcfg.Alias(p.Name), p.Dir == "")
+	return sessionExec(conf, thisSetup().Alias(p.Name), p.Dir == "")
 }
 
 // setupMachine runs plan.Setup in the running machine m; start does this
@@ -799,7 +799,7 @@ func setupOf(p *project.Project, s *settings.Settings, m *engine.Machine, pub st
 		Clone:    p.Dir != "" && m.Labels[engine.SettingLabel("clone")] == "true",
 		NoSudo:   noSudo(m),
 		Filtered: m.Filtered(),
-		Name:     p.Name, Network: network, HostAlias: alias,
+		Name:     p.Name, Network: network, HostAlias: alias, SSH: thisSetup().Alias(p.Name),
 		Linux:        s.Linux().Name,
 		UserFeatures: userFeatures,
 	}

@@ -69,9 +69,12 @@ func parseMemTotal(r io.Reader) int64 {
 
 // SSHHost is one ~/.ssh/config entry.
 type SSHHost struct {
-	// Name is the project's name; the entry's hosts are Alias(Name),
-	// OpenAlias(Name) and RootAlias(Name).
-	Name         string
+	// Name is the project's name; the entry's hosts are Alias(Setup,
+	// Name), OpenAlias(Setup, Name) and RootAlias(Setup, Name).
+	Name string
+	// Setup is the ID of the setup the entry is of (Setup.ID): "" for
+	// the default one.
+	Setup        string
 	User         string
 	Port         int    // on 127.0.0.1, unless ProxyCommand
 	IdentityFile string // optional
@@ -92,24 +95,32 @@ type SSHHost struct {
 // shadows a real host's name in the user's ssh config or network.
 const AliasSuffix = ".vmchamp"
 
-// Alias is the ssh alias of project name's machine (ssh NAME.vmchamp).
-// The machine's hostname stays the plain name; only ssh sees the suffix.
-func Alias(name string) string { return name + AliasSuffix }
+// Alias is the ssh alias of project name's machine in the setup with ID
+// id (Setup.ID): ssh NAME.vmchamp in the default setup, NAME.ID.vmchamp
+// in another one, so two setups' machines of the same name never share
+// an alias. The ID goes in the middle: ssh NAME<Tab> still completes.
+// The machine's hostname stays the plain name; only ssh sees the rest.
+func Alias(id, name string) string {
+	if id == "" {
+		return name + AliasSuffix
+	}
+	return name + "." + id + AliasSuffix
+}
 
 // OpenAlias is the alias editors started by vmchamp-open use: never with
 // the host's ssh agent, even with SSHHost.ForwardAgent, since the guest
 // decides when such a connection happens; only sessions the user starts
 // get the agent. Project names have no dot, so it never names another
 // machine.
-func OpenAlias(name string) string { return "open." + Alias(name) }
+func OpenAlias(id, name string) string { return "open." + Alias(id, name) }
 
 // RootAlias is the alias for root in project name's machine: the root key
 // only (IdentitiesOnly) and never the host's ssh agent, so nothing in the
 // machine gets an agent that could log it in as root. A prefix so that
-// ssh NAME<Tab> still completes to the one alias NAME.vmchamp.
-func RootAlias(name string) string { return "root." + Alias(name) }
+// ssh NAME<Tab> still completes to the one alias of NAME.
+func RootAlias(id, name string) string { return "root." + Alias(id, name) }
 
-// SSHConfig renders the entry: Alias(h.Name), its OpenAlias and, with
+// SSHConfig renders the entry: Alias(h.Setup, h.Name), its OpenAlias and, with
 // h.RootIdentityFile, its RootAlias.
 //
 // X11: no entry turns forwarding on; the user asks per session (ssh -X/-Y).
@@ -136,16 +147,16 @@ func SSHConfig(h SSHHost) string {
 	if h.ForwardAgent {
 		agent = "yes"
 	}
-	hostBlock(&b, Alias(h.Name), h, agent, "")
+	hostBlock(&b, Alias(h.Setup, h.Name), h, agent, "")
 	b.WriteString("\n# for editors vmchamp-open starts: never the ssh agent\n")
 	// "no" outright, ahead of any "Host *" with ForwardAgent yes in the
 	// user's config: the first value ssh finds wins.
-	hostBlock(&b, OpenAlias(h.Name), h, "no", "no")
+	hostBlock(&b, OpenAlias(h.Setup, h.Name), h, "no", "no")
 	if h.RootIdentityFile != "" {
 		b.WriteString("\n# root in the machine: only with the root key, never the ssh agent\n")
 		r := h
 		r.User, r.IdentityFile = "root", h.RootIdentityFile
-		hostBlock(&b, RootAlias(h.Name), r, "no", "no")
+		hostBlock(&b, RootAlias(h.Setup, h.Name), r, "no", "no")
 	}
 	return b.String()
 }
@@ -203,6 +214,9 @@ func configPath(path string) string {
 func (h SSHHost) Check() error {
 	if !project.ValidName(h.Name) {
 		return fmt.Errorf("the machine name %q: want lower case letters, digits, _ and - (at most 32)", h.Name)
+	}
+	if h.Setup != "" && (len(h.Setup) != idLen || strings.Trim(h.Setup, "0123456789abcdef") != "") {
+		return fmt.Errorf("the setup ID %q: want %d hex digits", h.Setup, idLen)
 	}
 	if !plainUser.MatchString(h.User) {
 		return fmt.Errorf("the machine user %q: want a Linux user name (lower case letters, digits, _ and -, at most 32)", h.User)
@@ -264,9 +278,8 @@ func HasInclude(config, want string) bool {
 }
 
 // EnsureInclude puts want (a Setup's Include line) at the top of home's
-// ~/.ssh/config (where it applies to every host; another setup's below the
-// default setup's, insertInclude) unless it is there, creating the file if
-// need be, and reports whether it added it.
+// ~/.ssh/config (where it applies to every host) unless it is there,
+// creating the file if need be, and reports whether it added it.
 func EnsureInclude(home, want string) (bool, error) {
 	added := false
 	err := updateSSHConfig(home, true, func(config string, _ bool) (string, error) {
@@ -274,7 +287,7 @@ func EnsureInclude(home, want string) (bool, error) {
 		if !added {
 			return config, nil
 		}
-		return insertInclude(config, want), nil
+		return withInclude(config, want), nil
 	})
 	return added && err == nil, err
 }
