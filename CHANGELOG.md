@@ -26,6 +26,10 @@ section after the version it tags).
   its own is left alone. Not supported by Anthropic; may break with a
   Claude Code update. Guide page `agent`.
 
+- Filter groups `@codex` (OpenAI's Codex CLI: sign-in, the model, its
+  installer) and `@antigravity` (Google's Antigravity CLI: sign-in, the
+  model, its install script), without their telemetry.
+
 ### Fixed
 
 - The desktop's wallpaper shows the current mascot (it had an old drawing).

@@ -228,7 +228,8 @@ Rule format: `allow|deny <kind>/<proto> <target>:<ports>`
   hosting), `@pypi` `@npm` `@nodejs` `@go` `@crates` `@rustup`
   `@rubygems` `@maven` `@gradle` (package registries and toolchains),
   `@docker-hub` `@ghcr` `@quay` `@gcr` `@mcr` (container registries),
-  `@claude-code`, one per distro family (`@debian`, ...) and `@distro`
+  `@claude-code` `@codex` `@antigravity` (coding agents' sign-in and
+  model), one per distro family (`@debian`, ...) and `@distro`
   (this machine's). Prefer the group when a tool needs several of its
   names.
 - The first rule that matches decides; nothing matched is denied.

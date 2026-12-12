@@ -877,6 +877,9 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	kv("ssh agent", onOff(s.SSHAgent))
 	kv("clipboard", s.Clipboard.String())
 	kv("notify", map[bool]string{true: "no", false: "yes"}[s.NoNotify])
+	if s.AgentLogin || all {
+		kv("agent", onOff(s.AgentLogin)+ui.Aside("experimental: the login of vmchamp agent login"))
+	}
 	if s.NoSudo {
 		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+thisSetup().RootAlias(cmp.Or(s.Name, "NAME"))))
 	} else {

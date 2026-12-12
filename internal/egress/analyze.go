@@ -352,6 +352,11 @@ var notShared = map[string]string{
 	// One publisher.
 	"api.anthropic.com": "Anthropic", "claude.ai": "Anthropic", "platform.claude.com": "Anthropic",
 	"mcp-proxy.anthropic.com": "Anthropic", "downloads.claude.ai": "Anthropic",
+	"auth.openai.com": "OpenAI", "chatgpt.com": "OpenAI", "api.openai.com": "OpenAI", "releases.openai.com": "OpenAI",
+	"oauth2.googleapis.com": "Google", "cloudcode-pa.googleapis.com": "Google", "daily-cloudcode-pa.googleapis.com": "Google",
+	"antigravity.google": "Google",
+	// A run.app subdomain is one service's: this one is Antigravity's updater.
+	"antigravity-cli-auto-updater-974169037036.us-central1.run.app": "Google",
 	"nodejs.org":   "the Node.js project",
 	"sh.rustup.rs": "the Rust project", "static.rust-lang.org": "the Rust project",
 	"services.gradle.org": "Gradle", "downloads.gradle.org": "Gradle",

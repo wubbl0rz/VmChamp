@@ -80,6 +80,27 @@ in and refreshes the login. vmchamp never talks to Anthropic itself.
 The bridge's log (`vmchamp logs --bridge`) names a token by a short
 fingerprint and its expiry, never the token itself.
 
+### Codex and Antigravity
+
+`vmchamp agent` is for Claude Code only. For the others, log in once in each
+machine; the login stays in the machine's home:
+
+- OpenAI's Codex CLI: `codex login --device-auth` in the machine (open the
+  URL on the host, enter the code). Its refresh tokens are used once and
+  replaced, so one `~/.codex/auth.json` copied into several machines logs
+  them out in turn: never copy it between machines.
+- Google's Antigravity CLI: run `agy` over ssh; it shows a URL to open on
+  the host and takes the code back. A running `agy` does not read a new
+  login from its file, and Google's terms forbid using its tokens outside
+  its own runtime: there is no shared login for it.
+
+In network mode `filtered`, the groups `@codex` and `@antigravity` allow
+what each needs (`vmchamp filter groups`):
+`vmchamp filter add allow name/https @codex:@https`. Neither has its
+telemetry. Codex's installer falls back to GitHub (`@github`); Antigravity's
+downloads come from `storage.googleapis.com`, which serves anyone's buckets,
+so it is not in the group: allow it only while you install or update.
+
 ## vmchamp agent login
 
 ```text
