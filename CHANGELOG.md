@@ -20,6 +20,7 @@ section after the version it tags).
 
 ### Fixed
 
+- The desktop's wallpaper shows the current mascot (it had an old drawing).
 - Without a terminal there was no way to make a new scratch machine:
   scratch failed with "no terminal to ask them; in a terminal: …".
   Without a terminal, start and scratch of a machine without settings
