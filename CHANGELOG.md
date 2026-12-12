@@ -18,6 +18,14 @@ section after the version it tags).
   machine that has settings refuses KEY=VALUE on start and names
   `vmchamp setup KEY=VALUE`.
 
+- `vmchamp agent login|status|logout` (experimental): log Claude Code in
+  once, in a login machine of its own (`agent-login`, network filtered to
+  Claude Code's hosts), and hand its access token, never its refresh
+  token, to the machines with the new setting `agent_login = yes` (off by
+  default; applies at once). A machine whose Claude Code has a login of
+  its own is left alone. Not supported by Anthropic; may break with a
+  Claude Code update. Guide page `agent`.
+
 ### Fixed
 
 - The desktop's wallpaper shows the current mascot (it had an old drawing).
@@ -25,6 +33,11 @@ section after the version it tags).
   scratch failed with "no terminal to ask them; in a terminal: …".
   Without a terminal, start and scratch of a machine without settings
   now fail naming `-y` and KEY=VALUE.
+
+### Internal
+
+- `engine.ExecOptions` has `Stdin` for every backend (it was the vm's
+  ssh only).
 
 ## v0.1.0-beta.2 — 2026-12-12
 

@@ -12,8 +12,8 @@ sets keys without asking: network at once, the rest at the next start.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features
-  mounts devices ssh_agent clone sudo clipboard notify git_name
-  git_email
+  mounts devices ssh_agent clone sudo clipboard notify agent_login
+  git_name git_email
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -115,6 +115,7 @@ Under advanced (Enter opens it):
 | `clone` | `/work` is a git repo of the machine's own (below) |
 | `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused; applies at once |
 | `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host's desktop, or in your ssh terminal; `no`: nothing; applies at once |
+| `agent login` | experimental: `yes`: Claude Code in the machine gets the login of [vmchamp agent login](agent.md); `no` (default): it logs in itself; applies at once |
 
 `max` is all host CPUs but one and 2/3 of its memory. Containers have no size,
 disk or nested. `vmchamp setup balloon=false` (or `balloon = false` in the
@@ -144,6 +145,7 @@ names it). An error names the file, the line and the key.
 | `sudo` | boolean | sudo in the machine; written only when `false` |
 | `clipboard` | string | `yes`, `quiet` or `no`; written only when not `yes` |
 | `notify` | string | `yes` or `no`; written only when `no` |
+| `agent_login` | string | `yes` or `no`; written only when `yes`; see [agent](agent.md) |
 | `devices` | list of strings | host USB devices, as `["0fcf:1009:A1B2"]` (vendor:product:serial); see [devices](#devices) |
 | `git_name`, `git_email` | string | the git identity taken over; `""`: none |
 
@@ -182,7 +184,7 @@ The next start applies most of them.
 
 - No new machine for CPUs, memory, a larger disk, nested and the network mode,
   nor for a vm's mounts. The network mode switches a running machine at once,
-  except into or out of `closed`. `clipboard`, `notify` and the devices apply
+  except into or out of `closed`. `clipboard`, `notify`, `agent_login` and the devices apply
   at once (the first
   devices of a vm need a restart: its USB controller; of a container a new
   machine).

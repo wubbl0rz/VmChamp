@@ -191,8 +191,7 @@ func keepalive(c *ssh.Client) {
 // SSHRunOptions is a command run over ssh; User "" is root.
 type SSHRunOptions struct {
 	ExecOptions
-	Stdin  io.Reader // nil: empty
-	NoSudo bool      // as the login user; User is then ignored
+	NoSudo bool // as the login user; User is then ignored
 }
 
 // sshCommand is o's remote command line: `sudo -n [-u user] -- sh -c ...`.

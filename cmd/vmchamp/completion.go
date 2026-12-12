@@ -107,6 +107,8 @@ func compCommands() []compCommand {
 		switch d.name {
 		case "completion":
 			c.args = slices.Sorted(maps.Keys(compShells))
+		case "agent":
+			c.args = agentCommands
 		}
 		if d.name == "filter" {
 			c.dynamic = "internal complete filter"

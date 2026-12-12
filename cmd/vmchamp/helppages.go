@@ -451,6 +451,41 @@ editor closes, report errors and what a change means.`,
 			"vmchamp self config edit",
 		},
 	},
+	"agent": {
+		usage: []string{"agent COMMAND"},
+		about: `Log Claude Code in once, in the login machine agent-login; machines
+with agent_login = yes get its access token, never its refresh token.`,
+		extra: [2]string{"EXPERIMENTAL:", `  Not supported by Anthropic; may break with a Claude Code update.
+  I'm no lawyer, but as I read Anthropic's terms this is OK: your own
+  login, your own machines, the unmodified Claude Code.`},
+		cmds:  agentCommands,
+		descs: subDescs(agentCommands, agentSubDescs),
+		opts:  [][2]string{},
+		examples: []string{
+			"vmchamp agent login",
+			"vmchamp setup -m api agent_login=yes",
+		},
+	},
+	"agent login": {
+		usage: []string{"agent login"},
+		about: `Start the login machine agent-login (made at first), install Claude
+Code there and log it in with your browser. It keeps running.`,
+		opts:     [][2]string{},
+		examples: []string{"vmchamp agent login"},
+	},
+	"agent status": {
+		usage:    []string{"agent status"},
+		about:    `Show the login machine and until when its login holds.`,
+		opts:     [][2]string{},
+		examples: []string{"vmchamp agent status"},
+	},
+	"agent logout": {
+		usage: []string{"agent logout"},
+		about: `Log Claude Code out in the login machine. The machines' bridges take
+the login out of them; the login machine stays (vmchamp rm -m agent-login).`,
+		opts:     [][2]string{},
+		examples: []string{"vmchamp agent logout"},
+	},
 	"skill": {
 		usage: []string{"skill [--machine]"},
 		about: `Print the Agent Skill (SKILL.md) that teaches an AI agent on this

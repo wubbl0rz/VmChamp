@@ -14,6 +14,9 @@ type ExecOptions struct {
 	// Stdout and Stderr get the command's output as it comes (--stream).
 	// Both nil: it is collected, and a failure carries it.
 	Stdout, Stderr io.Writer
+	// Stdin is the command's input (nil: empty). It keeps a secret out of
+	// the command line, which every process in the machine can read.
+	Stdin io.Reader
 }
 
 // ExecError is a command run with Backend.Exec that exited with Code

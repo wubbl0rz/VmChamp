@@ -490,7 +490,7 @@ func TestMkdiskStdin(t *testing.T) {
 	tg := f.target()
 	defer tg.Close()
 	dir := t.TempDir()
-	o := SSHRunOptions{ExecOptions: ExecOptions{Command: []string{"sh", "-c", mkdiskShell("", MkdiskOptions{})}}, Stdin: strings.NewReader("rootfs tar")}
+	o := SSHRunOptions{ExecOptions: ExecOptions{Command: []string{"sh", "-c", mkdiskShell("", MkdiskOptions{})}, Stdin: strings.NewReader("rootfs tar")}}
 	if err := mkdisk(context.Background(), tg, o, dir); err != nil {
 		t.Fatal(err)
 	}

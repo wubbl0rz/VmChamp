@@ -214,7 +214,7 @@ func TestSSHRun(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := SSHRun(ctx, tg, SSHRunOptions{ExecOptions: ExecOptions{Command: []string{"cat"}, Stdout: &out}, Stdin: strings.NewReader("in put")}); err != nil {
+	if err := SSHRun(ctx, tg, SSHRunOptions{ExecOptions: ExecOptions{Command: []string{"cat"}, Stdout: &out, Stdin: strings.NewReader("in put")}}); err != nil {
 		t.Fatal(err)
 	}
 	if out.String() != "in put" {

@@ -145,6 +145,18 @@ func PortsDir() (string, error) {
 	return dir, ownDir(dir)
 }
 
+// AgentLoginDir makes the 0700 dir of vmchamp agent login's token (the
+// access token only, package agentlogin): in the user's runtime dir, so it
+// is gone after a reboot, like the login machine's run.
+func AgentLoginDir() (string, error) {
+	base := userBase()
+	if err := ownDir(base); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(base, "agentlogin")
+	return dir, ownDir(dir)
+}
+
 // PortsDirs are both possible PortsDir places: netd checks each, as a machine
 // started without logind's dir claims in /tmp's.
 func PortsDirs() []string {

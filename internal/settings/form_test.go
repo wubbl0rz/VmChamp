@@ -674,7 +674,7 @@ func TestAdvancedRows(t *testing.T) {
 		t.Errorf("vm: rows %q, want %q", got, want)
 	}
 	adv := rows[len(rows)-1]
-	if got, want := labels(adv.Sub), []string{"cpus", "memory", "disk", "git", "ssh agent", "nested", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
+	if got, want := labels(adv.Sub), []string{"cpus", "memory", "disk", "git", "ssh agent", "nested", "clone", "clipboard", "notify", "agent login"}; !slices.Equal(got, want) {
 		t.Errorf("vm: advanced %q, want %q", got, want)
 	}
 	if rowNamed(rows, "backend").Move(1); s.Backend != engine.BackendContainer {
@@ -683,7 +683,7 @@ func TestAdvancedRows(t *testing.T) {
 	if got, want := labels(rows), []string{"backend", "engine", "linux", "version", "network", "sudo", "mounts", "features", "devices", "advanced"}; !slices.Equal(got, want) {
 		t.Errorf("container: rows %q, want %q", got, want)
 	}
-	if got, want := labels(adv.Sub), []string{"git", "ssh agent", "clone", "clipboard", "notify"}; !slices.Equal(got, want) {
+	if got, want := labels(adv.Sub), []string{"git", "ssh agent", "clone", "clipboard", "notify", "agent login"}; !slices.Equal(got, want) {
 		t.Errorf("container: advanced %q, want %q", got, want)
 	}
 }

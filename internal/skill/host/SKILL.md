@@ -161,7 +161,9 @@ exact command, and let the user run them.
   `vmchamp setup KEY=VALUE...` sets keys without it (`vmchamp setup
   cpus=4 memory=8G`; keys: `name distro
   backend cpus memory disk nested balloon network features mounts
-  devices ssh_agent clone sudo clipboard notify git_name git_email`).
+  devices ssh_agent clone sudo clipboard notify agent_login git_name
+  git_email`; `agent_login` is the user's experimental opt-in to `vmchamp
+  agent login`, never set it for them).
   `devices` are host USB devices (`vendor:product[:serial]`): the user
   picks them in the form, which lists them; never add one they did not
   name. Changing features,

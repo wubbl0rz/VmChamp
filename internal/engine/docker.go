@@ -1017,7 +1017,7 @@ func (b DockerBackend) Exec(ctx context.Context, log io.Writer, name string, o E
 	}
 	x, err := cli.CreateExec(docker.CreateExecOptions{
 		Container: name, Cmd: o.Command, User: o.User, WorkingDir: o.WorkDir,
-		AttachStdout: true, AttachStderr: true, Context: ctx,
+		AttachStdin: o.Stdin != nil, AttachStdout: true, AttachStderr: true, Context: ctx,
 	})
 	if err != nil {
 		return &MachineError{Args: append([]string{"exec", name}, o.Command...), Message: err.Error()}
@@ -1033,7 +1033,7 @@ func (b DockerBackend) Exec(ctx context.Context, log io.Writer, name string, o E
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	if err := cli.StartExec(x.ID, docker.StartExecOptions{OutputStream: stdout, ErrorStream: stderr, Context: ctx}); err != nil {
+	if err := cli.StartExec(x.ID, docker.StartExecOptions{InputStream: o.Stdin, OutputStream: stdout, ErrorStream: stderr, Context: ctx}); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

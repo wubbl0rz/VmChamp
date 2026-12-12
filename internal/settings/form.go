@@ -191,7 +191,7 @@ func advancedRow(s *Settings, h Host) ui.Row {
 }
 
 // advancedRows are the rows of the form's advanced Sub: the size by
-// hand, the disk, git, ssh agent, nested, clone, clipboard and notify; a vm's
+// hand, the disk, git, ssh agent, nested, clone, clipboard, notify and agent login; a vm's
 // hidden on container.
 func advancedRows(s *Settings, h Host) []ui.Row {
 	rows := []ui.Row{
@@ -305,6 +305,14 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 			Note: func() string { return pick(!s.NoNotify, "notices on this host", "no notices here") },
 			Move: func(d int) { s.NoNotify = !toggle(!s.NoNotify, d) },
 			Ends: func() (bool, bool) { return yesNoEnds(!s.NoNotify) },
+		},
+		ui.Row{
+			Label: "agent login", Value: func() string { return yesNo(s.AgentLogin) }, Values: yesNoValues,
+			Note: func() string {
+				return pick(s.AgentLogin, "experimental: Claude Code gets vmchamp agent login's login", "Claude Code logs in itself")
+			},
+			Move: func(d int) { s.AgentLogin = toggle(s.AgentLogin, d) },
+			Ends: func() (bool, bool) { return yesNoEnds(s.AgentLogin) },
 		})
 }
 
@@ -333,6 +341,7 @@ func advancedChanges(s *Settings, h Host) []string {
 	add(s.Clone != d.Clone, "clone", yesNo(s.Clone))
 	add(s.Clipboard != d.Clipboard, "clipboard", s.Clipboard.String())
 	add(s.NoNotify != d.NoNotify, "notify", yesNo(!s.NoNotify))
+	add(s.AgentLogin != d.AgentLogin, "agent login", yesNo(s.AgentLogin))
 	return cs
 }
 

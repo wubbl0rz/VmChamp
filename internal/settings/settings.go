@@ -75,6 +75,10 @@ type Settings struct {
 	// (notify = "no"; the default is yes). The bridge reads it at each
 	// notice: no new machine.
 	NoNotify bool
+	// AgentLogin: the bridge hands Claude Code in the machine the access
+	// token of vmchamp agent login (agent_login = "yes"; experimental, the
+	// default is no). The bridge reads it live: no new machine.
+	AgentLogin bool
 	// DiskGiB is the size of the VM's storage disk: the image, changes to
 	// its root (packages) and guest-only volumes such as Docker's data.
 	DiskGiB int
@@ -237,7 +241,7 @@ func (s *Settings) Format(dir string) []byte {
 		if (kv[0] == "mounts" || kv[0] == "devices") && kv[1] == "" {
 			continue // none
 		}
-		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify {
+		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify || kv[0] == "agent_login" && !s.AgentLogin {
 			continue // the same
 		}
 		w := &b
@@ -317,7 +321,8 @@ var keyKinds = map[string]tomlkv.Kind{
 	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
 	"features": tomlkv.List, "mounts": tomlkv.List, "devices": tomlkv.List, "ssh_agent": tomlkv.Bool, "clone": tomlkv.Bool,
 	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String, "notify": tomlkv.String,
-	"git_name": tomlkv.String, "git_email": tomlkv.String,
+	"agent_login": tomlkv.String,
+	"git_name":    tomlkv.String, "git_email": tomlkv.String,
 }
 
 func (s *Settings) pairs() [][2]string {
@@ -342,6 +347,7 @@ func (s *Settings) pairs() [][2]string {
 		{"sudo", strconv.FormatBool(!s.NoSudo)},
 		{"clipboard", s.Clipboard.String()},
 		{"notify", yesNo(!s.NoNotify)},
+		{"agent_login", yesNo(s.AgentLogin)},
 		{"git_name", s.GitName},
 		{"git_email", s.GitEmail},
 	}
@@ -537,6 +543,8 @@ func (s *Settings) setText(k, v string) (err error) {
 		var on bool
 		on, err = ParseNotify(v)
 		s.NoNotify = !on
+	case "agent_login":
+		s.AgentLogin, err = ParseYesNo(v)
 	case "ssh_agent":
 		s.SSHAgent, err = parseBool(v)
 	case "git_name":
@@ -598,6 +606,12 @@ func ParseClipboard(v string) (Clipboard, error) {
 		}
 	}
 	return ClipboardYes, fmt.Errorf("%q is not yes, quiet or no", v)
+}
+
+// ParseYesNo reads a value of a yes-or-no setting (agent_login).
+func ParseYesNo(v string) (bool, error) {
+	on, err := ParseNotify(v)
+	return on && err == nil, err
 }
 
 // ParseNotify reads a value of the setting notify: yes or no.
