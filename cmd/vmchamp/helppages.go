@@ -458,7 +458,9 @@ when its token holds and when its sign-in ends.`,
 		extra: [2]string{"EXPERIMENTAL:", authExtra},
 		cmds:  authCommands,
 		descs: subDescs(authCommands, authSubDescs),
-		opts:  [][2]string{},
+		opts: [][2]string{
+			{"-m, --machine NAME|DIR", "add, rm: the machine, not this directory's"},
+		},
 		examples: []string{
 			"vmchamp auth",
 			"vmchamp auth claude login",
@@ -474,7 +476,31 @@ auth = claude get its access token, never its refresh token.`,
 		opts:  [][2]string{},
 		examples: []string{
 			"vmchamp auth claude login",
-			"vmchamp setup -m api auth=claude",
+			"vmchamp auth add claude -m api",
+		},
+	},
+	"auth add": {
+		usage: []string{"auth add [-m NAME|DIR] TOOL..."},
+		about: `Give the project's machine the login of vmchamp auth TOOL (claude).
+Its bridge hands it on within seconds, no restart.`,
+		opts: [][2]string{
+			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+		},
+		examples: []string{
+			"vmchamp auth add claude",
+			"vmchamp auth add claude -m api",
+		},
+	},
+	"auth rm": {
+		usage: []string{"auth rm [-m NAME|DIR] TOOL..."},
+		about: `Take the login of vmchamp auth TOOL (claude) out of the project's
+machine. Its bridge does it within seconds; a login of its own stays.`,
+		opts: [][2]string{
+			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+		},
+		examples: []string{
+			"vmchamp auth rm claude",
+			"vmchamp auth rm claude -m api",
 		},
 	},
 	"auth claude login": {
@@ -769,9 +795,9 @@ func filterHelp(args []string) {
 }
 
 // authExtra is authNote as the auth pages show it.
-const authExtra = `  Not supported by Anthropic; may break with a Claude Code update.
-  I'm no lawyer, but as I read Anthropic's terms this is OK: your own
-  login, your own machines, the unmodified Claude Code.`
+const authExtra = `  May break with a Claude Code update. I'm no lawyer, but as I read
+  Anthropic's terms this is OK: your own login, your own machines, the
+  unmodified Claude Code.`
 
 // experimental prefixes the description of an unfinished command.
 const experimental = "EXPERIMENTAL:"

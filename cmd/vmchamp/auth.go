@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -40,13 +41,15 @@ import (
 const authName = "auth"
 
 // authNote is what the user reads before they use it (help, guide, login).
-const authNote = "Experimental. Not supported by Anthropic; may break with a Claude Code update. " +
+const authNote = "Experimental. May break with a Claude Code update. " +
 	"I'm no lawyer, but as I read Anthropic's terms this is OK: your own login, your own machines, the unmodified Claude Code."
 
-var authCommands = []string{"claude"}
+var authCommands = []string{"claude", "add", "rm"}
 
 var authSubDescs = map[string]string{
 	"claude": "one Claude Code login for your machines (experimental)",
+	"add":    "give the project's machine a tool's login: claude",
+	"rm":     "take a tool's login out of the project's machine",
 }
 
 var claudeCommands = []string{"login", "refresh", "logout"}
@@ -578,8 +581,14 @@ func claudeSummary(t claudeauth.Token) string {
 	return s
 }
 
-// authComplete completes vmchamp auth's words: claude, then its commands.
-func authComplete(_ context.Context, w io.Writer, words []string) {
+// authComplete completes vmchamp auth's words: claude, add, rm, then
+// claude's commands, or the tools the project lacks (add) or has (rm); -m
+// as features add's.
+func authComplete(ctx context.Context, w io.Writer, words []string) {
+	words, machine, done := machineComplete(ctx, w, words)
+	if done {
+		return
+	}
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	var pos []string
 	for _, a := range prev {
@@ -590,7 +599,10 @@ func authComplete(_ context.Context, w io.Writer, words []string) {
 	var cs []cand
 	switch {
 	case strings.HasPrefix(cur, "-"):
-		cs = []cand{{"--help", "show help"}}
+		if len(pos) > 0 && (pos[0] == "add" || pos[0] == "rm") {
+			cs = append(cs, machineOptCand)
+		}
+		cs = append(cs, cand{"--help", "show help"})
 	case len(pos) == 0:
 		for _, c := range authCommands {
 			cs = append(cs, cand{c, authSubDescs[c]})
@@ -599,19 +611,162 @@ func authComplete(_ context.Context, w io.Writer, words []string) {
 		for _, c := range claudeCommands {
 			cs = append(cs, cand{c, claudeSubDescs[c]})
 		}
+	case pos[0] == "add" || pos[0] == "rm":
+		cs = authToolCands(completeProject(ctx, machine), pos[0] == "add", pos[1:])
 	}
 	writeCands(w, cs, cur)
 }
 
+// authToolDescs say what each tool of settings.AuthTools hands on.
+var authToolDescs = map[string]string{"claude": "Claude Code gets the login of vmchamp auth claude"}
+
+// authToolCands are the tools p lacks (add) or has (rm), but those typed.
+func authToolCands(p *project.Project, add bool, typed []string) []cand {
+	if p == nil {
+		return nil
+	}
+	path, err := p.SettingsFile()
+	if err != nil {
+		return nil
+	}
+	s, err := settings.Load(path)
+	if err != nil || s == nil {
+		return nil
+	}
+	var cs []cand
+	for _, t := range settings.AuthTools {
+		if slices.Contains(s.Auth, t) != add && !slices.Contains(typed, t) {
+			cs = append(cs, cand{t, authToolDescs[t]})
+		}
+	}
+	return cs
+}
+
+func authFlags() (*flag.FlagSet, *string) {
+	fl := newFlags("auth")
+	return fl, machineFlag(fl)
+}
+
+// authChange is vmchamp auth add|rm [-m NAME|DIR] TOOL...: the setting
+// auth, which the machine's bridge reads live.
+func authChange(ctx context.Context, w io.Writer, add bool, machine string, tools []string) error {
+	p, err := target(ctx, machine)
+	if err != nil {
+		return err
+	}
+	path, err := p.SettingsFile()
+	if err != nil {
+		return err
+	}
+	s, err := settings.Load(path)
+	if err != nil {
+		return err
+	}
+	changed, err := changeAuth(w, p, s, add, tools)
+	if err != nil || !changed {
+		return err
+	}
+	if err := saveSettings(p, s); err != nil {
+		return err
+	}
+	if add && s.AuthClaude() {
+		claudeAddHints(w, p, s)
+	}
+	return nil
+}
+
+// changeAuth adds tools to s's setting auth (add) or removes them,
+// reporting on w; s is nil without settings. An unknown tool is an error;
+// one already there, or not there to remove, is only reported.
+func changeAuth(w io.Writer, p *project.Project, s *settings.Settings, add bool, tools []string) (changed bool, err error) {
+	if s == nil {
+		return false, fmt.Errorf("%s has no settings yet: %s first", p.Name, ui.Cyan(setupCommand(p)))
+	}
+	for _, t := range tools {
+		if !slices.Contains(settings.AuthTools, t) {
+			return false, fmt.Errorf("no tool %q for vmchamp auth: %s", t, strings.Join(settings.AuthTools, ", "))
+		}
+	}
+	have := slices.Clone(s.Auth)
+	var done, noop []string
+	for _, t := range tools {
+		switch {
+		case slices.Contains(have, t) == add, slices.Contains(done, t):
+			noop = append(noop, t)
+		case add:
+			have = append(have, t)
+			done = append(done, t)
+		default:
+			have = slices.DeleteFunc(have, func(o string) bool { return o == t })
+			done = append(done, t)
+		}
+	}
+	for _, t := range slices.Compact(noop) {
+		if add {
+			fmt.Fprintf(w, "%s has auth %s already\n", p.Name, t)
+		} else {
+			fmt.Fprintf(w, "%s has no auth %s\n", p.Name, t)
+		}
+	}
+	if len(done) == 0 {
+		return false, nil
+	}
+	slices.Sort(have)
+	s.Auth = slices.Compact(have)
+	if len(s.Auth) == 0 {
+		s.Auth = nil
+	}
+	if add {
+		fmt.Fprintf(w, "%s  auth: %s added %s its bridge hands the login on within seconds (no restart)\n", ui.Bold(p.Name), strings.Join(done, ", "), ui.Dim("·"))
+	} else {
+		fmt.Fprintf(w, "%s  auth: %s removed %s its bridge takes the login out within seconds\n", ui.Bold(p.Name), strings.Join(done, ", "), ui.Dim("·"))
+	}
+	return true, nil
+}
+
+// claudeAddHints are the hints after auth add claude: the rule Claude Code
+// needs in network mode filtered (never added here), and the login when
+// the host has none yet.
+func claudeAddHints(w io.Writer, p *project.Project, s *settings.Settings) {
+	if s.Network == engine.NetFiltered && !hasClaudeRule(p) {
+		ui.Hint(w, "Claude Code in it reaches Anthropic only with a rule (network filtered): %s",
+			ui.Cyan("vmchamp filter add"+machineOpt(p.Name)+" "+claudeRule))
+	}
+	if path, err := claudeTokenFile(); err == nil {
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			ui.Hint(w, "log in first: %s", ui.Cyan("vmchamp auth claude login"))
+		}
+	}
+}
+
+// hasClaudeRule tells whether p's rules allow the group @claude-code.
+func hasClaudeRule(p *project.Project) bool {
+	_, b, err := readRulesFile(p)
+	if err != nil || b == nil {
+		return false
+	}
+	rs, _ := egress.Parse(b, ruleSources(p))
+	return slices.ContainsFunc(rs.List(), func(r egress.Rule) bool { return r.Allow && r.Target == "@claude-code" })
+}
+
 // authCmd is vmchamp auth [claude login|refresh|logout].
 func authCmd(ctx context.Context, args []string) error {
-	fl := newFlags("auth")
+	fl, machine := authFlags()
 	pos := parseInterspersed(fl, args)
+	if len(pos) > 0 && (pos[0] == "add" || pos[0] == "rm") {
+		if len(pos) < 2 {
+			commandError(fl.Name(), "which tool? As in: vmchamp auth %s claude", pos[0])
+		}
+		return authChange(ctx, os.Stdout, pos[0] == "add", *machine, pos[1:])
+	}
+	if *machine != "" {
+		commandError(fl.Name(), "-m is add's and rm's: vmchamp auth add claude -m NAME")
+	}
 	switch {
 	case len(pos) == 0:
 		return authStatus(ctx, os.Stdout, authProject(), time.Now())
 	case pos[0] != "claude":
-		commandError(fl.Name(), "unknown %q: want claude", pos[0])
+		commandError(fl.Name(), "unknown %q: one of %s", pos[0], strings.Join(authCommands, ", "))
 	case len(pos) != 2 || !slices.Contains(claudeCommands, pos[1]):
 		commandError(fl.Name()+" claude", "want one of %s", strings.Join(claudeCommands, ", "))
 	}
@@ -689,7 +844,7 @@ printf '%s\n' "$script" | bash`
 const claudeLoginCommand = `PATH="$HOME/.local/bin:$PATH" exec claude auth login --claudeai`
 
 // claudeGetsIt says how a machine gets the login.
-const claudeGetsIt = "a machine gets it with: vmchamp setup -m NAME auth=claude"
+const claudeGetsIt = "next: turn it on for a machine with  vmchamp auth add claude -m NAME"
 
 func claudeLogin(ctx context.Context, p *project.Project) error {
 	fmt.Fprintln(os.Stderr, ui.Dim(authNote))

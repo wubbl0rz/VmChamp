@@ -3,9 +3,9 @@
 Logins your machines share: one Claude Code login for your machines
 (experimental).
 
-> Experimental. Not supported by Anthropic; may break with a Claude Code
-> update. I'm no lawyer, but as I read Anthropic's terms this is OK: your own
-> login, your own machines, the unmodified Claude Code.
+> Experimental. May break with a Claude Code update. I'm no lawyer, but as I
+> read Anthropic's terms this is OK: your own login, your own machines, the
+> unmodified Claude Code.
 
 ## Usage
 
@@ -16,15 +16,18 @@ Show the logins your machines share: the login machine auth, until
 when its token holds and when its sign-in ends.
 
 EXPERIMENTAL:
-  Not supported by Anthropic; may break with a Claude Code update.
-  I'm no lawyer, but as I read Anthropic's terms this is OK: your own
-  login, your own machines, the unmodified Claude Code.
+  May break with a Claude Code update. I'm no lawyer, but as I read
+  Anthropic's terms this is OK: your own login, your own machines, the
+  unmodified Claude Code.
 
 Commands:
   claude  one Claude Code login for your machines (experimental)
+  add     give the project's machine a tool's login: claude
+  rm      take a tool's login out of the project's machine
 
 Options:
-  -h, --help  show this help
+  -m, --machine NAME|DIR  add, rm: the machine, not this directory's
+  -h, --help              show this help
 
 Examples:
   vmchamp auth
@@ -39,7 +42,7 @@ claude  one Claude Code login for your machines (experimental)
   login machine  auth, running (container)
   token          valid until Sun 21:46 (7h12m0s), got 14:34
   sign-in ends   Mon 11.01. 13:10 (in 28 days)
-a machine gets it with: vmchamp setup -m NAME auth=claude
+next: turn it on for a machine with  vmchamp auth add claude -m NAME
 ```
 
 Without it, Claude Code in each machine logs in by itself (`/login`), one
@@ -50,9 +53,9 @@ browser login per machine. With it you log in once:
    mode `filtered` with one rule: `allow name/https @claude-code:@https`. It
    installs Claude Code there (Anthropic's installer) and runs `claude auth
    login`: open the URL it shows in your browser and paste the code back.
-2. `vmchamp setup -m NAME auth=claude` for each machine that should use it
-   (none by default; the setup form has it under advanced, `auth`). It
-   applies at once, also to a running machine.
+2. `vmchamp auth add claude -m NAME` for each machine that should use it
+   (none by default; it sets the setting `auth`, which the setup form has
+   under advanced). It applies at once, also to a running machine.
 
 The login machine keeps running; Claude Code there is the only one that logs
 in and refreshes the login. vmchamp never talks to Anthropic itself.
@@ -131,6 +134,49 @@ telemetry. Codex's installer falls back to GitHub (`@github`); Antigravity's
 downloads come from `storage.googleapis.com`, which serves anyone's buckets,
 so it is not in the group: allow it only while you install or update.
 
+## vmchamp auth add
+
+```text
+Usage: vmchamp auth add [-m NAME|DIR] TOOL...
+
+Give the project's machine the login of vmchamp auth TOOL (claude).
+Its bridge hands it on within seconds, no restart.
+
+Options:
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
+
+Examples:
+  vmchamp auth add claude
+  vmchamp auth add claude -m api
+```
+
+It adds `claude` to the machine's setting `auth`; its bridge hands the login
+on within seconds, no restart. In network mode `filtered` without a rule for
+`@claude-code` it shows the command that adds one (it never adds it itself):
+`vmchamp filter add -m NAME allow name/https @claude-code:@https`. Without a
+login on the host yet it says `log in first: vmchamp auth claude login`.
+
+## vmchamp auth rm
+
+```text
+Usage: vmchamp auth rm [-m NAME|DIR] TOOL...
+
+Take the login of vmchamp auth TOOL (claude) out of the project's
+machine. Its bridge does it within seconds; a login of its own stays.
+
+Options:
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
+
+Examples:
+  vmchamp auth rm claude
+  vmchamp auth rm claude -m api
+```
+
+It takes `claude` out of the setting `auth`; within seconds the bridge takes
+the login out of the machine. A login of the machine's own stays.
+
 ## vmchamp auth claude
 
 ```text
@@ -140,9 +186,9 @@ Log Claude Code in once, in the login machine auth; machines with
 auth = claude get its access token, never its refresh token.
 
 EXPERIMENTAL:
-  Not supported by Anthropic; may break with a Claude Code update.
-  I'm no lawyer, but as I read Anthropic's terms this is OK: your own
-  login, your own machines, the unmodified Claude Code.
+  May break with a Claude Code update. I'm no lawyer, but as I read
+  Anthropic's terms this is OK: your own login, your own machines, the
+  unmodified Claude Code.
 
 Commands:
   login    start the login machine and log Claude Code in there
@@ -154,7 +200,7 @@ Options:
 
 Examples:
   vmchamp auth claude login
-  vmchamp setup -m api auth=claude
+  vmchamp auth add claude -m api
 ```
 
 ## vmchamp auth claude login

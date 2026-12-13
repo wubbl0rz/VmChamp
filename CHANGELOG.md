@@ -30,17 +30,18 @@ section after the version it tags).
   machine that has settings refuses KEY=VALUE on start and names
   `vmchamp setup KEY=VALUE`.
 
-- `vmchamp auth` and `vmchamp auth claude login|refresh|logout`
-  (experimental): log Claude Code in once, in a login machine of its own
-  (`auth`, network filtered to Claude Code's hosts), and hand its access
-  token, never its refresh token, to the machines with the new setting
-  `auth = ["claude"]` (`vmchamp setup auth=claude`; none by default;
-  applies at once). The login machine has Claude Code renew the token in
-  its last minutes; a machine's start brings it up and renews first when
-  needed. `vmchamp auth` shows until when the token holds and when the
-  sign-in ends; starts warn 3 days before. A machine whose Claude Code has
-  a login of its own is left alone. Not supported by Anthropic; may break
-  with a Claude Code update. Guide page `auth`.
+- `vmchamp auth`, `vmchamp auth claude login|refresh|logout` and
+  `vmchamp auth add|rm claude [-m NAME]` (experimental): log Claude Code
+  in once, in a login machine of its own (`auth`, network filtered to
+  Claude Code's hosts), and hand its access token, never its refresh
+  token, to the machines with the new setting `auth = ["claude"]`
+  (`vmchamp auth add claude`; none by default; applies at once). The
+  login machine has Claude Code renew the token in its last minutes; a
+  machine's start brings it up and renews first when needed.
+  `vmchamp auth` shows until when the token holds and when the sign-in
+  ends; starts warn 3 days before. A machine whose Claude Code has a
+  login of its own is left alone. May break with a Claude Code update.
+  Guide page `auth`.
 
 - Filter groups `@codex` (OpenAI's Codex CLI: sign-in, the model, its
   installer) and `@antigravity` (Google's Antigravity CLI: sign-in, the

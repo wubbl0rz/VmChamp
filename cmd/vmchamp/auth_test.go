@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/settings"
 )
 
 // Fake credentials only: no real token is ever in a test.
@@ -480,7 +482,7 @@ func TestAuthComplete(t *testing.T) {
 		words []string
 		want  string
 	}{
-		{[]string{""}, "claude"},
+		{[]string{""}, "claude add rm"},
 		{[]string{"claude", ""}, "login refresh logout"},
 		{[]string{"claude", "re"}, "refresh"},
 		{[]string{"claude", "login", ""}, ""},
@@ -506,7 +508,9 @@ func TestAuthComplete(t *testing.T) {
 // Usage errors name the valid words.
 func TestAuthUsage(t *testing.T) {
 	for args, want := range map[string]string{
-		"auth other":         "want claude",
+		"auth other":         "one of claude, add, rm",
+		"auth add":           "which tool? As in: vmchamp auth add claude",
+		"auth claude -m x":   "-m is add's and rm's",
 		"auth claude":        "want one of login, refresh, logout",
 		"auth claude status": "want one of login, refresh, logout",
 	} {
@@ -514,5 +518,124 @@ func TestAuthUsage(t *testing.T) {
 		if code != 2 || !strings.Contains(stderr, want) {
 			t.Errorf("%s: exit %d, %q, want %q", args, code, stderr, want)
 		}
+	}
+}
+
+// auth add|rm change the setting auth (sorted, once) and say so; again
+// they change nothing and say that; an unknown tool is refused. After add
+// claude: the rule hint only in network filtered without a rule for
+// @claude-code (never the rule itself), the login hint only without a login.
+func TestAuthAddRm(t *testing.T) {
+	p := isolatedProject(t)
+	tokenFile, _ := authTest(t)
+	mustSave(t, p, &settings.Settings{Name: p.Name, Backend: engine.BackendContainer, Network: engine.NetFiltered})
+	load := func() *settings.Settings {
+		path, _ := p.SettingsFile()
+		s, err := settings.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	change := func(add bool, tools ...string) (string, error) {
+		var b strings.Builder
+		err := authChange(context.Background(), &b, add, p.Dir, tools)
+		return b.String(), err
+	}
+	ruleCmd := "vmchamp filter add -m " + p.Name + " allow name/https @claude-code:@https"
+
+	out, err := change(true, "claude", "claude")
+	if err != nil || !slices.Equal(load().Auth, []string{"claude"}) {
+		t.Fatalf("add: %v %q", err, load().Auth)
+	}
+	for _, want := range []string{"auth: claude added", "within seconds (no restart)", ruleCmd, "log in first: vmchamp auth claude login"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("add: no %q in\n%s", want, out)
+		}
+	}
+	if hasClaudeRule(p) {
+		t.Error("add claude added the rule")
+	}
+	if out, err = change(true, "claude"); err != nil || !strings.Contains(out, "has auth claude already") || strings.Contains(out, "added") {
+		t.Errorf("add again: %v\n%s", err, out)
+	}
+	if _, err = change(true, "codex"); err == nil || !strings.Contains(err.Error(), "claude") {
+		t.Errorf("unknown tool: %v", err)
+	}
+	if _, err = change(false, "claude", "codex"); err == nil || !slices.Equal(load().Auth, []string{"claude"}) {
+		t.Errorf("rm with an unknown tool: %v %q", err, load().Auth)
+	}
+
+	out, err = change(false, "claude")
+	if err != nil || load().Auth != nil || !strings.Contains(out, "auth: claude removed") || !strings.Contains(out, "takes the login out within seconds") {
+		t.Errorf("rm: %v %q\n%s", err, load().Auth, out)
+	}
+	if out, err = change(false, "claude"); err != nil || !strings.Contains(out, "has no auth claude") || strings.Contains(out, "removed") {
+		t.Errorf("rm again: %v\n%s", err, out)
+	}
+
+	// With the rule and a login: no hints.
+	if err := claudeEnsureRule(p); err != nil {
+		t.Fatal(err)
+	}
+	claudeauth.Save(tokenFile, fakeClaudeToken(1, 8*time.Hour))
+	if out, _ = change(true, "claude"); strings.Contains(out, "hint") {
+		t.Errorf("hints with the rule and a login:\n%s", out)
+	}
+	// Network internet: no rule hint either.
+	change(false, "claude")
+	os.Remove(tokenFile)
+	s := load()
+	s.Network = engine.NetInternet
+	mustSave(t, p, s)
+	path, _ := p.RulesFile()
+	os.Remove(path)
+	if out, _ = change(true, "claude"); strings.Contains(out, "filter add") || !strings.Contains(out, "log in first") {
+		t.Errorf("network internet:\n%s", out)
+	}
+}
+
+// auth add completes the tools the project lacks, rm those it has; -m as
+// features add.
+func TestAuthCompleteTools(t *testing.T) {
+	p := isolatedProject(t)
+	t.Chdir(p.Dir)
+	mustSave(t, p, &settings.Settings{Name: p.Name, Backend: engine.BackendContainer})
+	words := func(ws ...string) string {
+		var b strings.Builder
+		authComplete(context.Background(), &b, ws)
+		var got []string
+		for _, l := range strings.Split(strings.TrimSpace(b.String()), "\n") {
+			if w, _, _ := strings.Cut(l, "\t"); w != "" {
+				got = append(got, w)
+			}
+		}
+		return strings.Join(got, " ")
+	}
+	if got := words("add", ""); got != "claude" {
+		t.Errorf("add, without: %q", got)
+	}
+	if got := words("rm", ""); got != "" {
+		t.Errorf("rm, without: %q", got)
+	}
+	if got := words("add", "--"); got != "--machine --help" {
+		t.Errorf("add --: %q", got)
+	}
+	mustSave(t, p, &settings.Settings{Name: p.Name, Backend: engine.BackendContainer, Auth: []string{"claude"}})
+	if got := words("add", ""); got != "" {
+		t.Errorf("add, with: %q", got)
+	}
+	if got := words("rm", ""); got != "claude" {
+		t.Errorf("rm, with: %q", got)
+	}
+	if got := words("rm", "claude", ""); got != "" {
+		t.Errorf("rm claude: %q", got)
+	}
+	t.Chdir(t.TempDir()) // -m names it, not the directory
+	if got := words("rm", ""); got != "" {
+		t.Errorf("rm, elsewhere: %q", got)
+	}
+	if got := words("rm", "-m", p.Dir, ""); got != "claude" {
+		t.Errorf("rm -m DIR: %q", got)
 	}
 }
