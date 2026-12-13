@@ -122,7 +122,7 @@ func TestEngineChoices(t *testing.T) {
 	// Only the refused rootless Docker answers; Podman is not there.
 	t.Setenv("DOCKER_HOST", "")
 	noConfig(t, rootless)
-	if got, want := describe(EngineChoices(ctx)), "docker only rootless Docker runs here: not supported · podman not installed"; got != want {
+	if got, want := describe(EngineChoices(ctx)), "docker rootless only · podman not installed"; got != want {
 		t.Errorf("refused: %s, want %s", got, want)
 	}
 	// Start without a usable engine still names the refused one.
@@ -134,8 +134,17 @@ func TestEngineChoices(t *testing.T) {
 	// without a socket.
 	noPrograms(t, "podman", "docker")
 	noConfig(t, deadSocket(t, dir, "dead", "docker.sock"))
-	if got, want := describe(EngineChoices(ctx)), "docker not running: sudo systemctl start docker · podman installed, not running: "+PodmanSocketUnit; got != want {
+	cs = EngineChoices(ctx)
+	if got, want := describe(cs), "docker not running · podman not running"; got != want {
 		t.Errorf("down: %s, want %s", got, want)
+	}
+	// The hints say what to do.
+	if !strings.HasSuffix(cs[0].Hint, "docker.sock: start it with sudo systemctl start docker") || cs[1].Hint != "podman is installed, but not running: start it with "+PodmanSocketUnit {
+		t.Errorf("hints: %q, %q", cs[0].Hint, cs[1].Hint)
+	}
+	noPrograms(t)
+	if cs = EngineChoices(ctx); cs[1].Hint != "podman is not installed: install it, then run vmchamp setup again" {
+		t.Errorf("hint, not installed: %q", cs[1].Hint)
 	}
 }
 
@@ -155,12 +164,12 @@ func TestMissingWhy(t *testing.T) {
 		fails []probeFail
 		want  string
 	}{
-		{[]Candidate{desktop, rootful}, nil, "docker only in a VM of its own: not usable · podman only rootful Podman runs here: " + PodmanSocketUnit},
+		{[]Candidate{desktop, rootful}, nil, "docker in its own VM · podman rootful only"},
 		{nil, []probeFail{{Endpoint{Host: "unix:///var/run/docker.sock"}, denied}, {Endpoint{Host: "unix:///run/user/1000/podman/podman.sock"}, denied}},
-			"docker no access: sudo usermod -aG docker $USER, log in again · podman no access to /run/user/1000/podman/podman.sock"},
+			"docker no access · podman no access"},
 		// Rootful Podman's dead socket and the user's: the user's says it.
 		{nil, []probeFail{{Endpoint{Host: "unix:///run/podman/podman.sock"}, denied}, {Endpoint{Host: "unix:///run/user/1000/podman/podman.sock"}, errors.New("refused")}},
-			"docker not installed · podman not running: " + PodmanSocketUnit},
+			"docker not installed · podman not running"},
 	} {
 		if got := describe(engineChoices(c.cs, c.fails, none)); got != c.want {
 			t.Errorf("%d: %s\nwant %s", i, got, c.want)

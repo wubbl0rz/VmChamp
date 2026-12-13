@@ -108,6 +108,51 @@ func TestFormLocked(t *testing.T) {
 	}
 }
 
+// An unusable value can be chosen, dim, with its reason in yellow below
+// the rows; Enter on a button does not end the form but goes back to the
+// row and says why; another value ends it.
+func TestFormUnusable(t *testing.T) {
+	v := "ok"
+	f := newForm([]Row{
+		{Label: "a", Value: func() string { return "x" }, Move: func(int) {}},
+		{Label: "e", Value: func() string { return v },
+			Move: func(int) {
+				if v == "ok" {
+					v = "grey"
+				} else {
+					v = "ok"
+				}
+			},
+			Unusable: func() string {
+				if v == "grey" {
+					return "grey is not running: start it"
+				}
+				return ""
+			}},
+	})
+	f.width = 80
+	f.key("down")
+	f.key("right")
+	if v != "grey" {
+		t.Fatalf("unusable value not chosen: %q", v)
+	}
+	if fr := strings.Join(f.frame(false), "\n"); !strings.Contains(fr, "grey is not running: start it") {
+		t.Errorf("no reason below the rows:\n%s", fr)
+	}
+	f.key("enter") // to the buttons
+	if !f.onButtons {
+		t.Fatal("not on the buttons")
+	}
+	if f.key("enter") || f.onButtons || f.main.sel != 1 || f.flash != "not saved: grey is not running: start it" {
+		t.Errorf("saved an unusable value: buttons %v, row %d, flash %q", f.onButtons, f.main.sel, f.flash)
+	}
+	f.key("right")
+	f.key("enter")
+	if !f.key("enter") {
+		t.Error("a usable value does not save")
+	}
+}
+
 // subForm is a form of a row and one with a Sub of n rows, under the
 // headings "a" (the first half) and "b"; on are those switched on.
 func subForm(n int) (*form, map[string]bool) {

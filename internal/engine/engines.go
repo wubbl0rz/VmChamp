@@ -246,6 +246,10 @@ type Candidate struct {
 	// Missing: no engine of Kind that takes container machines answers
 	// here; says why in a few words ("not installed"). Host is "".
 	Missing string
+	// Hint is Missing at length, with what to do: "podman is installed,
+	// but not running: start it with systemctl --user enable --now
+	// podman.socket".
+	Hint string
 	// short is Refused in a few words, for Missing.
 	short string
 }
@@ -341,20 +345,21 @@ func engineChoices(cs []Candidate, fails []probeFail, look func(string) (string,
 			}
 		}
 		if len(out) == n {
-			out = append(out, Candidate{Endpoint: Endpoint{Kind: kind}, Missing: missingWhy(kind, cs, fails, look)})
+			why, hint := missingWhy(kind, cs, fails, look)
+			out = append(out, Candidate{Endpoint: Endpoint{Kind: kind}, Missing: why, Hint: hint})
 		}
 	}
 	return out
 }
 
-// missingWhy says in a few words why no engine of kind takes container
-// machines here: a refused one answers, one does not answer (no access,
-// not running), the program is there without a socket, or it is not
-// installed.
-func missingWhy(kind string, cs []Candidate, fails []probeFail, look func(string) (string, error)) string {
+// missingWhy says in a word or three why no engine of kind takes container
+// machines here, and at length with what to do (hint): a refused one
+// answers, one does not answer (no access, not running), the program is
+// there without a socket, or it is not installed.
+func missingWhy(kind string, cs []Candidate, fails []probeFail, look func(string) (string, error)) (why, hint string) {
 	for _, c := range cs {
 		if c.Kind == kind && c.Refused != "" {
-			return c.short
+			return c.short, c.Refused
 		}
 	}
 	var down *probeFail
@@ -369,17 +374,15 @@ func missingWhy(kind string, cs []Candidate, fails []probeFail, look func(string
 		start = PodmanSocketUnit
 	}
 	switch {
-	case down != nil && PermissionDenied(down.err) && kind == KindDocker:
-		return "no access: sudo usermod -aG docker $USER, log in again"
 	case down != nil && PermissionDenied(down.err):
-		return "no access to " + strings.TrimPrefix(down.ep.Host, "unix://")
+		return "no access", "no access to " + strings.TrimPrefix(down.ep.Host, "unix://") + ": " + PermissionHint(down.ep)
 	case down != nil:
-		return "not running: " + start
+		return "not running", kind + " does not answer at " + strings.TrimPrefix(down.ep.Host, "unix://") + ": start it with " + start
 	}
 	if _, err := look(kind); err == nil {
-		return "installed, not running: " + start
+		return "not running", kind + " is installed, but not running: start it with " + start
 	}
-	return "not installed"
+	return "not installed", kind + " is not installed: install it, then run vmchamp setup again"
 }
 
 // machineSocket tells whether ep is where an engine for container machines
@@ -392,15 +395,15 @@ func machineSocket(ep Endpoint) bool {
 func refusalShort(k engineKind) string {
 	switch {
 	case k.rootless && !k.podman:
-		return "only rootless Docker runs here: not supported"
+		return "rootless only"
 	case k.usernsRemap && !k.podman:
-		return "Docker with userns-remap: not supported"
+		return "userns-remap"
 	case k.podman && !k.rootless:
-		return "only rootful Podman runs here: " + PodmanSocketUnit
+		return "rootful only"
 	case k.elsewhere != "" && k.otherKernel:
-		return "only in a VM of its own: not usable"
+		return "in its own VM"
 	case k.cgroup1:
-		return "this host has no cgroup v2"
+		return "no cgroup v2"
 	}
 	return ""
 }
