@@ -90,6 +90,13 @@ section after the version it tags).
   found "no open sshfs mount". zsh now inserts `~/dir` (also for
   `mounts rm`'s entries), and `mounts close` and `mounts open` take a
   literal `~/` host dir as one in the home.
+- vm machines: a `git status` in the machine right after a commit on
+  the host could write the old index back over the new one: the
+  commit's files then showed as staged and changed on both sides, and
+  a `git commit` without `-a` would have reverted them. The machine's
+  ssh sessions now run git with `GIT_OPTIONAL_LOCKS=0` (status no
+  longer rewrites the index; add and commit work as before).
+  Machines are made anew once (new MachineRev).
 
 ### Internal
 
