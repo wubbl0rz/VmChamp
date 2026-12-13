@@ -45,11 +45,19 @@ const refreshKey = "refreshToken"
 const MaxFile = 1 << 20
 
 // Token is what a machine gets: the access token, when it expires and its
-// scopes (without them Claude Code says "Not logged in").
+// scopes (without them Claude Code says "Not logged in"); and what the login
+// is, no secrets: without them Claude Code takes it for an API login (its
+// default model, "Claude API"). Never the refresh token nor its expiry.
 type Token struct {
 	AccessToken string   `json:"accessToken"`
 	ExpiresAt   int64    `json:"expiresAt"` // Unix milliseconds
 	Scopes      []string `json:"scopes"`
+
+	SubscriptionType       string `json:"subscriptionType,omitempty"` // max, pro, ...
+	SubscriptionTypeSource string `json:"subscriptionTypeSource,omitempty"`
+	RateLimitTier          string `json:"rateLimitTier,omitempty"`
+	AccountUUID            string `json:"accountUuid,omitempty"`
+	OrganizationUUID       string `json:"organizationUuid,omitempty"`
 }
 
 // ErrOwnLogin: the file holds a refresh token, a login of its own; it is
@@ -92,11 +100,21 @@ func (t Token) check() error {
 		return errors.New("no scopes")
 	}
 	for _, s := range t.Scopes {
-		if s == "" || len(s) > 200 || strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		if s == "" || !word(s) {
 			return fmt.Errorf("scope %.40q is not a scope", s)
 		}
 	}
+	for _, s := range []string{t.SubscriptionType, t.SubscriptionTypeSource, t.RateLimitTier, t.AccountUUID, t.OrganizationUUID} {
+		if !word(s) {
+			return fmt.Errorf("%.40q is not a word", s)
+		}
+	}
 	return nil
+}
+
+// word: at most 200 printable ASCII characters, no spaces.
+func word(s string) bool {
+	return len(s) <= 200 && !strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' || r > '~' })
 }
 
 // Marshal is t as ParseForward reads it.

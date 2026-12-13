@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/agentlogin"
+	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -381,8 +382,24 @@ func agentLoginArgs(engineHere bool) []string {
 	return []string{"scratch", "-m", agentLoginName, "--detach", "--yes", "backend=" + backend, "network=filtered"}
 }
 
-// agentFilterArgs allow what Claude Code needs (egress group @claude-code).
-var agentFilterArgs = []string{"filter", "add", "-m", agentLoginName, "allow", "name/https", "@claude-code:@https"}
+// agentRule allows what Claude Code needs (egress group @claude-code).
+const agentRule = "allow name/https @claude-code:@https"
+
+// agentEnsureRule adds agentRule to the login machine's rules unless it is
+// there: also after a first agent login that stopped half way.
+func agentEnsureRule(p *project.Project) error {
+	_, b, err := readRulesFile(p)
+	if err != nil {
+		return err
+	}
+	if b != nil {
+		rs, _ := egress.Parse(b, ruleSources(p))
+		if r, err := rs.ParseLine(agentRule); err == nil && slices.ContainsFunc(rs.List(), func(o egress.Rule) bool { return o.Text == r.Text }) {
+			return nil
+		}
+	}
+	return rulesAdd(p, os.Stderr, agentRule, "", 0, false)
+}
 
 // agentInstallScript installs Claude Code with Anthropic's installer
 // unless it is there; as the machine's user (HOME from passwd: runuser
@@ -393,7 +410,8 @@ export HOME="$home" PATH="$home/.local/bin:$PATH"
 cd "$home"
 command -v claude >/dev/null 2>&1 && exit 0
 echo "installing Claude Code (https://claude.ai/install.sh)"
-curl -fsSL https://claude.ai/install.sh | bash`
+script=$(curl -fsSL https://claude.ai/install.sh)
+printf '%s\n' "$script" | bash`
 
 // agentLoginCommand is the browser login, over ssh with a terminal.
 const agentLoginCommand = `PATH="$HOME/.local/bin:$PATH" exec claude auth login --claudeai`
@@ -411,7 +429,7 @@ func agentLogin(ctx context.Context, p *project.Project) error {
 			return err
 		}
 		if _, err := os.Stat(path); err == nil {
-			// Settings and rules, no machine (removed by hand): start makes it again.
+			// Settings, no machine (removed, or the first try stopped): start makes it.
 			if err := vmchampSelf(ctx, "start", "-m", agentLoginName, "--detach"); err != nil {
 				return err
 			}
@@ -420,13 +438,13 @@ func agentLogin(ctx context.Context, p *project.Project) error {
 		if err := vmchampSelf(ctx, agentLoginArgs(engine.HasEngine())...); err != nil {
 			return err
 		}
-		if err := vmchampSelf(ctx, agentFilterArgs...); err != nil {
-			return err
-		}
 	case m.State != "running":
 		if err := vmchampSelf(ctx, "start", "-m", agentLoginName, "--detach"); err != nil {
 			return err
 		}
+	}
+	if err := agentEnsureRule(p); err != nil {
+		return fmt.Errorf("the login machine's rule %s: %w", agentRule, err)
 	}
 	if m, err = agentMachine(ctx, p); err != nil {
 		return err

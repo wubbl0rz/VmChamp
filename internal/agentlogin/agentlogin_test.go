@@ -17,16 +17,16 @@ const (
 )
 
 func loginFile(refresh any) string {
-	o := map[string]any{"accessToken": fakeAccess, "expiresAt": int64(1_900_000_000_000), "scopes": []string{"user:inference", "user:profile"}, "subscriptionType": "max"}
+	o := map[string]any{"accessToken": fakeAccess, "expiresAt": int64(1_900_000_000_000), "scopes": []string{"user:inference", "user:profile"}, "subscriptionType": "max", "rateLimitTier": "default_claude_max_20x", "accountUuid": "00000000-fake-acct"}
 	if refresh != nil {
-		o["refreshToken"] = refresh
+		o["refreshToken"], o["refreshTokenExpiresAt"] = refresh, int64(1_950_000_000_000)
 	}
 	b, _ := json.Marshal(map[string]any{"claudeAiOauth": o, "mcpOAuth": map[string]any{"srv": map[string]any{"accessToken": "mcp-FAKE"}}})
 	return string(b)
 }
 
 func tok() Token {
-	return Token{AccessToken: fakeAccess, ExpiresAt: 1_900_000_000_000, Scopes: []string{"user:inference", "user:profile"}}
+	return Token{AccessToken: fakeAccess, ExpiresAt: 1_900_000_000_000, Scopes: []string{"user:inference", "user:profile"}, SubscriptionType: "max", RateLimitTier: "default_claude_max_20x", AccountUUID: "00000000-fake-acct"}
 }
 
 func write(t *testing.T, path, data string, mode os.FileMode) {

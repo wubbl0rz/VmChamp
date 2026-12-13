@@ -250,3 +250,19 @@ func TestAgentPushPutsBack(t *testing.T) {
 	eventually(t, "said", func() bool { return strings.Contains(log.String(), "put back") })
 	noTokens(t, "the log", log.String())
 }
+
+// A first agent login that stopped after the settings were saved left the
+// login machine without its rule; the next one adds it, once.
+func TestAgentEnsureRule(t *testing.T) {
+	p := isolatedProject(t)
+	for range 2 {
+		if err := agentEnsureRule(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path, _ := p.RulesFile()
+	b, _ := os.ReadFile(path)
+	if n := strings.Count(string(b), "\n"+agentRule+"\n"); n != 1 {
+		t.Fatalf("rule %d times in\n%s", n, b)
+	}
+}
