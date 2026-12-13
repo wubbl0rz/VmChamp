@@ -46,6 +46,9 @@ func TestKrunCaps(t *testing.T) {
 	if !c.Sizes.Has(SizeMemory) || !c.Sizes.Has(SizeBalloon) || c.Kind != KindVM || !slices.Contains(c.Networks(HasVsock()), NetClosed) {
 		t.Errorf("caps lost: %+v", c)
 	}
+	if n := krunCaps(true); !n.Sizes.Has(SizeNested) || n.USB {
+		t.Errorf("caps with nested: %+v", n)
+	}
 	if !vmCaps.Sizes.Has(SizeNested) {
 		t.Error("krun's caps changed QEMU's")
 	}

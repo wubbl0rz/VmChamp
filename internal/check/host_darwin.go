@@ -54,8 +54,28 @@ func linuxBinItem(has bool) Item {
 		Hint: "build it with ./build.sh"}
 }
 
-// vmToolItems: the vm backend's helper comes with it.
-func vmToolItems(*Env, bool) []Item { return nil }
+// vmToolItems is the vm backend's helper. Until vms run here its absence is
+// no warning.
+func vmToolItems(*Env, bool) []Item {
+	path, source, version, err := engine.LookKrunTool()
+	return []Item{krunItem(path, source, version, err)}
+}
+
+func krunItem(path, source, version string, err error) Item {
+	it := Item{Status: Info, Label: "vm helper"}
+	switch {
+	case err != nil && source == "":
+		it.Brief = "none"
+		it.Detail = err.Error()
+	case err != nil:
+		it.Status, it.Detail = Fail, err.Error()
+	case version == "":
+		it.Brief = path + " (" + source + ")"
+	default:
+		it.Brief = "libkrun " + version + " (" + source + ")"
+	}
+	return it
+}
 
 // vmProjectItems says why a vm project's machine does not run here.
 func vmProjectItems(*Env) []func() []Item {

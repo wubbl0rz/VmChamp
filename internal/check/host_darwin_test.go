@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
 
 // hvfItem never warns: there is nothing to change on a Mac, and it names
@@ -49,5 +51,25 @@ func TestLinuxBinItem(t *testing.T) {
 	}
 	if it := linuxBinItem(true); it.Status != OK || it.Detail != "" {
 		t.Errorf("built in: %+v", it)
+	}
+}
+
+func TestKrunItem(t *testing.T) {
+	for _, c := range []struct {
+		name                  string
+		path, source, version string
+		err                   error
+		status                Status
+		brief, detail         string
+	}{
+		{"embedded", "/c/vmchamp-krun", engine.SourceEmbedded, "1.19.8", nil, Info, "libkrun 1.19.8 (embedded)", ""},
+		{"a developer's", "/b/vmchamp-krun", engine.SourceEnv, "", nil, Info, "/b/vmchamp-krun (env)", ""},
+		{"none built in", "", "", "", errors.New("build.sh"), Info, "none", "build.sh"},
+		{"broken", "", engine.SourceEnv, "", errors.New("no file"), Fail, "", "no file"},
+	} {
+		it := krunItem(c.path, c.source, c.version, c.err)
+		if it.Status != c.status || it.Brief != c.brief || it.Detail != c.detail {
+			t.Errorf("%s: %+v", c.name, it)
+		}
 	}
 }

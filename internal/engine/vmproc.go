@@ -33,6 +33,7 @@ var helperExes = map[string][]string{
 	"qemu":      {qemuBin},
 	"virtiofsd": {"virtiofsd"},
 	"vsockd":    {vsockdName},
+	"krun":      {krunBin},
 }
 
 // selfHelpers maps pidfile names of vmchamp's own helpers to their

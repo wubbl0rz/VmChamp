@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -560,6 +561,9 @@ func loginRepairState(ctx context.Context) (ok bool, detail string, logins []str
 
 func assetsText(r engine.VMAssetsRepair, home string) string {
 	if !r.Embedded {
+		if runtime.GOOS == "darwin" {
+			return ui.Dim("none built in")
+		}
 		return ui.Dim("none built in · vm machines use the host's qemu and virtiofsd")
 	}
 	was := ""

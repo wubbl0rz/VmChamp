@@ -20,6 +20,11 @@
 # own cache folder (vmchamp-build/viewer). VMASSETS_BUILD and VMASSETS_URL
 # apply to it too.
 #
+# The goarch darwin-arm64 is the bundle for macOS (vmchamp-krun with
+# libkrun, tools/vmassets-darwin, recorded and built there). No release has
+# it, so none is asked: it is cached, local, from VMASSETS_URL or built,
+# and only on a Mac.
+#
 # The cache is content-addressed (<cache>/<sha256>.tar.xz, checked on every
 # use) and shared by all clones: ${XDG_CACHE_HOME:-~/.cache}/vmchamp-build/
 # vmassets, not vmchamp/ (where vmchamp unpacks bundles); VMASSETS_CACHE
@@ -61,7 +66,12 @@ fetch() {
 	fi
 }
 
-sum_of() { sha256sum "$1" | cut -d' ' -f1; }
+# sum_of file: its sha256 (older macOS has only shasum).
+if command -v sha256sum >/dev/null; then
+	sum_of() { sha256sum "$1" | cut -d' ' -f1; }
+else
+	sum_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
+fi
 
 # latest_tag: the tag of GitHub's latest release (empty if unknown).
 latest_tag() {
@@ -77,6 +87,7 @@ latest_tag() {
 # before HEAD (not one at HEAD: that is the release being made), then
 # the latest release.
 candidates() {
+	[ -n "$released" ] || return 0
 	c=
 	head_tag=$(git describe --tags --exact-match HEAD 2>/dev/null) || head_tag=
 	rev=HEAD
@@ -95,13 +106,22 @@ goarch_of() {
 	echo "$g"
 }
 
-# setup goarch: sets name, record, want, cache, placed, built, builder
-# and cutout (whether a release binary without the asset may hold it:
+# setup goarch: sets name, record, want, cache, placed, built, builder,
+# released (whether releases have such a bundle), with (what builds it) and
+# cutout (whether a release binary without the asset may hold it:
 # v0.1.0-beta's, for vmassets only).
 setup() {
 	goarch=$(goarch_of "${1:-}")
 	name=$kind-$goarch.tar.xz
-	if [ "$kind" = viewer ]; then
+	released=1
+	with="docker buildx"
+	if [ "$kind-$goarch" = vmassets-darwin-arm64 ]; then
+		dir=tools/vmassets-darwin
+		update="VMASSETS_BUILD=1 VMASSETS_UPDATE=1 ./build.sh"
+		cutout=
+		released=
+		with="on a Mac, $dir/build.sh"
+	elif [ "$kind" = viewer ]; then
 		dir=tools/viewer-static
 		update="VMASSETS_BUILD=1 VIEWER_UPDATE=1 ./build.sh"
 		cutout=
@@ -184,7 +204,7 @@ plan() {
 	setup "${1:-}"
 	s=$(short "$want")
 	if [ "${VMASSETS_BUILD:-}" = 1 ]; then
-		echo "build $s… · VMASSETS_BUILD=1: built here (docker buildx)"
+		echo "build $s… · VMASSETS_BUILD=1: built here ($with)"
 		return 0
 	fi
 	if in_cache; then
@@ -197,6 +217,10 @@ plan() {
 	fi
 	if [ -n "${VMASSETS_URL:-}" ]; then
 		echo "url $s… · from ${VMASSETS_URL%/}/$name (checked after the download)"
+		return 0
+	fi
+	if [ -z "$released" ]; then
+		echo "build $s… · releases have no such bundle; built here ($with)"
 		return 0
 	fi
 	tmp=$(mktemp "${TMPDIR:-/tmp}/vmassets-sums.XXXXXX")
@@ -263,7 +287,7 @@ get() {
 		tmp=$(mktemp -d "$cache/.get.XXXXXX")
 		trap 'rm -rf "$tmp"' EXIT
 		trap 'exit 1' HUP INT TERM
-		hint="to build it here: VMASSETS_BUILD=1 ./build.sh (docker buildx)"
+		hint="to build it here: VMASSETS_BUILD=1 ./build.sh ($with)"
 		if [ -n "${VMASSETS_URL:-}" ]; then
 			url=${VMASSETS_URL%/}/$name
 			echo "downloading $url"
@@ -302,6 +326,7 @@ get() {
 				fi
 			done
 			if ! in_cache; then
+				[ -n "$may_build" ] || [ -n "$released" ] || die "no $kind bundle for $goarch here ($(short "$want")…)" "$hint"
 				[ -n "$may_build" ] || die "no release has the $kind bundle $record records ($(short "$want")…)" \
 					"it is new (VMASSETS_UPDATE=1), or the download failed; $hint"
 				echo "no release has the bundle $(short "$want")…: building it"
