@@ -38,6 +38,14 @@ section after the version it tags).
 
 ### Changed
 
+- setup's engine row (backend container) always has docker and podman
+  on ←→. One that is missing is grey with a short why (`podman not
+  installed`, `docker not running`); the line below the form says what
+  to do (`start it with systemctl --user enable --now podman.socket`),
+  and the form does not save it. Engines container machines cannot run
+  on (Docker Desktop and others in a VM of their own, rootful Podman,
+  rootless Docker) are no longer listed as "not offered"; their kind is
+  grey with why (`in its own VM`, `rootful only`).
 - A denied ask may be asked again after 5 minutes (was an hour). The
   agent is still told not to ask again in other words.
 - A vm machine starts faster: its network no longer waits for a second,

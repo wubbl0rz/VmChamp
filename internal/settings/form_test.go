@@ -202,7 +202,7 @@ func TestRowsTakeNoTyping(t *testing.T) {
 	feats := []FeatureChoice{{Name: "build", Summary: "b"}, {Name: "docker", Summary: "d"}, {Name: "mine", Summary: "m", User: true}}
 	for _, h := range []Host{
 		{CPUs: 16, MemMiB: 32768, VMs: true, Vsock: true, Engine: true, Git: true, GitName: "Me", GitEmail: "me@example.org", Features: feats},
-		{CPUs: 4, MemMiB: 8192, Engine: true, Engines: []engine.Candidate{testDocker, testRootful, testPodman}, Features: feats},
+		{CPUs: 4, MemMiB: 8192, Engine: true, Engines: []engine.Candidate{testDocker, testPodman}, Features: feats},
 		{CPUs: 4, MemMiB: 8192, VMs: true},
 	} {
 		for _, b := range h.Backends() {
