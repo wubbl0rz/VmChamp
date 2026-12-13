@@ -8,9 +8,10 @@ description: On the host - drive vmchamp, the CLI that runs a per-project dev ma
 `vmchamp` runs one dev machine per project directory (a VM, or a
 container of Docker or Podman). The project dir is `/work` in the
 machine; the machine's home lives on the host too. `vmchamp --help` and
-`vmchamp COMMAND --help` are the reference; the long one is the guide,
-https://github.com/wubbl0rz/VmChamp/tree/master/guide (a page per
-command).
+`vmchamp COMMAND --help` are the reference; the long one is the guide:
+`vmchamp help --guide` (every page at once, offline; piped it just
+prints) or https://github.com/wubbl0rz/VmChamp/tree/master/guide (a page
+per command).
 
 The other skill: inside a machine, an agent uses `vmchamp-machine` (what
 the machine has and may do). This one is for driving vmchamp; in a
@@ -112,7 +113,10 @@ engine does not answer), `settings` (false: setup never ran),
 next start would replace it; empty: current), `resize`, `newer_base`,
 `ssh` (`aliases`, `user`, `port`, `config`), `paths` (on the host),
 `made_by_newer` (a newer vmchamp made the machine: `fix` says what to
-install).
+install), `asks_open` (how many asks for network rules from the machine
+wait for the user in `vmchamp filter`), `git_risky` (entries in the
+project's `.git`, config keys or hooks, that make git on the host run a
+program and that the machine could write: show them to the user).
 The unattended commands never ask; all but `unattended desktop` only
 look and never lock or change anything. All fields:
 https://github.com/wubbl0rz/VmChamp/blob/master/guide/unattended.md.
@@ -155,7 +159,7 @@ These change what the machine is or may do: suggest them, with the
 exact command, and let the user run them.
 
 - `vmchamp setup`: the settings form (Linux, backend, engine, sizes,
-  network mode, sudo, features, ..., and the custom setup: the user's
+  network mode, sudo, features, logins, ..., and the custom setup: the user's
   script with `run_layer`, as root into the machine, and `run_user`, as
   the user at the first start; `vmchamp logs --custom` shows its output);
   `vmchamp setup KEY=VALUE...` sets keys without it (`vmchamp setup
@@ -236,6 +240,15 @@ exact command, and let the user run them.
   allows all after a confirmation listing each; one Ctrl+S saves all.
   Never decide an ask for the user, and never add its rule yourself
   without their explicit OK.
+- Claude Code's shared login (experimental): `vmchamp auth` and
+  `vmchamp auth claude status` only read (you may run them; they never
+  show the token): the login machine, until when the token holds, when
+  the sign-in ends, and per machine with `auth = ["claude"]` whether it
+  has the current token. `vmchamp auth claude login|refresh|logout` and
+  `vmchamp auth add|rm -m NAME claude` are the user's. The login machine
+  is the scratch machine `auth`: never ssh into it, stop, rm or reuse it.
+  Claude Code in a machine says its login expired: suggest `vmchamp auth
+  claude refresh`; the sign-in ended: `vmchamp auth claude login`.
 - `vmchamp self config`: vmchamp's own settings for every project
   (`~/.config/vmchamp/config.toml`: `user`, the machine user's name,
   `theme`, `virtiofsd_sandbox`, `mounts`). `vmchamp self config` lists them and
