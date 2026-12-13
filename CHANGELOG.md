@@ -130,6 +130,10 @@ section after the version it tags).
   ssh sessions now run git with `GIT_OPTIONAL_LOCKS=0` (status no
   longer rewrites the index; add and commit work as before).
   Machines are made anew once (new MachineRev).
+- Help, guide and skills brought up to date: `self repair --help` (it
+  removes the builder vm after asking), `setup --help` (what applies at
+  once), KEY=VALUE on a first start, `vmchamp auth` in the host skill,
+  open asks in status and ls, the mounts completion.
 
 ### Internal
 
