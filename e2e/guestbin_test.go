@@ -14,9 +14,10 @@ import (
 )
 
 // guestBinCheck: a vm has this vmchamp at /.vmchamp/vmchamp, read-only
-// even for root after a rw remount (virtiofsd refuses); the hostname unit
-// ran it, and vmchamp-reclaimd runs where the kernel has cgroup v2
-// memory.reclaim (Linux 5.19+), else its unit's condition keeps it off.
+// even for root after a rw remount (virtiofsd refuses); vmchamp-hostname
+// is skipped (vmchamp-boot set the hostname), and vmchamp-reclaimd runs
+// where the kernel has cgroup v2 memory.reclaim (Linux 5.19+), else its
+// unit's condition keeps it off.
 func guestBinCheck(t *testing.T, m *machine) {
 	b, err := os.ReadFile(live.bin)
 	if err != nil {
@@ -28,7 +29,7 @@ func guestBinCheck(t *testing.T, m *machine) {
 		`sudo mount -o remount,rw /.vmchamp 2>/dev/null; `+
 		`if sudo sh -c 'echo x >> /.vmchamp/vmchamp' 2>/dev/null; then echo writable; else echo read-only; fi; `+
 		`sudo mount -o remount,ro /.vmchamp 2>/dev/null; `+
-		`sudo journalctl -b --no-pager -o cat -u vmchamp-hostname | grep -c 'vmchamp internal guest hostname:'; `+
+		`systemctl show -P ConditionResult vmchamp-hostname; `+
 		`systemctl is-active vmchamp-reclaimd; `+
 		`if test -e /sys/fs/cgroup/memory.reclaim; then echo reclaim; else echo no-reclaim; fi`)
 	lines := strings.Split(strings.TrimSpace(out), "\n")
@@ -44,8 +45,8 @@ func guestBinCheck(t *testing.T, m *machine) {
 	if lines[2] != "read-only" || lines[3] != "read-only" {
 		t.Errorf("root in the guest writes /.vmchamp: %q, remounted rw: %q", lines[2], lines[3])
 	}
-	if lines[4] == "0" {
-		t.Errorf("vmchamp-hostname did not run vmchamp internal guest hostname")
+	if lines[4] != "no" {
+		t.Errorf("vmchamp-hostname's condition: %q, want no (skipped in a vm)", lines[4])
 	}
 	switch {
 	case lines[6] == "reclaim" && lines[5] != "active":

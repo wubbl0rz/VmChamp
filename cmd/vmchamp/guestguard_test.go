@@ -30,7 +30,7 @@ func guestRoot(t *testing.T, files map[string]string) string {
 }
 
 // In-machine commands refuse on a host before touching anything (no
-// memory.reclaim, no /etc/hostname written); in a vm they run.
+// memory.reclaim written); in a vm they run.
 func TestGuestCommandsOnlyInVM(t *testing.T) {
 	host := map[string]string{
 		"/proc/cmdline":                 "BOOT_IMAGE=/vmlinuz root=UUID=1 ro\n",
@@ -38,10 +38,9 @@ func TestGuestCommandsOnlyInVM(t *testing.T) {
 		"/proc/meminfo":                 "MemTotal: 16384000 kB\nCached: 8000000 kB\n",
 		"/proc/vmstat":                  "workingset_refault_file 0\n",
 		"/proc/pressure/memory":         "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
-		"/etc/vmchamp/hostname":         "web\n",
 	}
 	root := guestRoot(t, host)
-	for _, args := range [][]string{{"hostname"}, {"settime", "1764950400000000000"}} {
+	for _, args := range [][]string{{"settime", "1764950400000000000"}} {
 		err := runGuest(context.Background(), args)
 		if !errors.Is(err, guest.ErrNotVM) || !strings.Contains(err.Error(), "guest "+args[0]+" runs only in a vmchamp vm") {
 			t.Errorf("guest %s on a host: %v", args[0], err)
@@ -53,9 +52,6 @@ func TestGuestCommandsOnlyInVM(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(root, "sys/fs/cgroup/memory.reclaim")); len(b) != 0 {
 		t.Errorf("memory.reclaim written: %q", b)
-	}
-	if _, err := os.Stat(filepath.Join(root, "etc/hostname")); err == nil {
-		t.Error("/etc/hostname written")
 	}
 
 	// In a vm (InfoFile present) reclaimd runs until its context ends.
