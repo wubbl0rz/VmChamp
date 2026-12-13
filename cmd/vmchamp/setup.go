@@ -940,7 +940,7 @@ func loginsText(s *settings.Settings) string {
 		}
 	}
 	if len(warns) > 0 {
-		return v + " " + ui.Yellow(strings.Join(warns, " · "))
+		return v + " " + ui.Dim("·") + " " + ui.Yellow(strings.Join(warns, " · "))
 	}
 	return v + ui.Aside("experimental: shared logins of vmchamp auth")
 }

@@ -45,9 +45,6 @@ func claudeMarkFile(vm string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
 	return filepath.Join(dir, vm), nil
 }
 
@@ -59,6 +56,9 @@ func claudeMarkSave(vm string, t claudeauth.Token, own bool) error {
 	}
 	path, err := claudeMarkFile(vm)
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	m := claudeMark{Got: time.Now().UTC().Truncate(time.Second), Own: own}
@@ -229,11 +229,16 @@ func claudeMarkText(vm string, running bool, cur claudeauth.Token, now time.Time
 		return ui.Green("current token") + ui.Aside(got)
 	}
 	exp := time.UnixMilli(m.Expires)
-	old := "an older token, until " + exp.Format("15:04")
-	if !exp.After(now) {
-		old = "an older token, expired " + exp.Format("15:04")
+	old := "an older token"
+	if cur.AccessToken == "" {
+		old = "a token" // none on the host: none is current
 	}
-	if !running {
+	if exp.After(now) {
+		old += ", until " + exp.Format("15:04")
+	} else {
+		old += ", expired " + exp.Format("15:04")
+	}
+	if !running && cur.AccessToken != "" {
 		return ui.Dim(old + " · " + got + " · its start hands on the current one")
 	}
 	return ui.Yellow(old) + ui.Aside(got)

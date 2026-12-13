@@ -101,8 +101,8 @@ func TestClaudeMachinesStatus(t *testing.T) {
 	// No host token: none is current.
 	b.Reset()
 	claudeMachinesStatus(context.Background(), &b, claudeauth.Token{}, now)
-	if strings.Contains(b.String(), "current token") {
-		t.Errorf("current without a host token:\n%s", b.String())
+	if s := b.String(); strings.Contains(s, "current") || strings.Contains(s, "older") || !strings.Contains(s, "a token, expired") {
+		t.Errorf("without a host token:\n%s", s)
 	}
 
 	// None: says how to give one the login.
