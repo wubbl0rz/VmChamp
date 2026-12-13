@@ -95,6 +95,10 @@ section after the version it tags).
 
 - `engine.ExecOptions` has `Stdin` for every backend (it was the vm's
   ssh only).
+- The live suite's build tag is `e2e` (was `vmlive`; it runs containers
+  too): `go test -tags e2e ./e2e/`.
+- `TestForkInProcess` checks for an `engine =` line, not the word
+  "engine" anywhere (it failed with "engine" in TMPDIR).
 
 ## v0.1.0-beta.2 — 2026-12-12
 
