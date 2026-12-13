@@ -2,21 +2,22 @@ package settings
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Setup's engine row opens a list of Docker's and Podman's engines
-// (engine.EngineChoices): those container machines can run on to pick,
-// a kind with none grey with why ("podman  not installed"). Picking
-// another engine than the machine's makes it anew there (setup asks
-// after the form).
+// Setup's engine row: ←→ through the engines container machines can run
+// on here (engine.EngineChoices); a kind with none, Docker or Podman, is
+// named in the note with why ("podman: not installed"). Picking another
+// engine than the machine's makes it anew there (setup asks after the
+// form).
 
-// engineOption is a line of the engine list: an engine to pick, or
-// (Missing, not recorded) a kind of engine that cannot be picked; down:
-// the one s records, which does not answer now or does not take machines
-// (kept, as it is the machine's; its kind's Missing says why).
+// engineOption is an engine of h.Engines: one to pick, or (Missing, not
+// recorded) a kind of engine that cannot be picked; down: the one s
+// records, which does not answer now or does not take machines (kept, as
+// it is the machine's; its kind's Missing says why).
 type engineOption struct {
 	engine.Candidate
 	down bool
@@ -25,10 +26,9 @@ type engineOption struct {
 // pickable tells whether the option can be picked.
 func (o engineOption) pickable() bool { return o.Host != "" }
 
-// engineOptions are the lines of the engine list for s on h: h.Engines,
-// with the one s records in its kind's place if it is not among them
-// (down: instead of its kind's Missing line, or before its kind's
-// engines).
+// engineOptions are h.Engines for s, with the one s records in its kind's
+// place if it is not among them (down: instead of its kind's Missing
+// one, or before its kind's engines).
 func engineOptions(s *Settings, h Host) []engineOption {
 	var opts []engineOption
 	for _, c := range h.Engines {
@@ -67,43 +67,39 @@ func (s *Settings) pickEngine(o engineOption, h Host) {
 }
 
 // engineNote is what the engine row says beside o, the engine picked
-// (nil: none), of n that can be picked.
-func engineNote(o *engineOption, n int) string {
+// (nil: none), of n to pick, and why each of missing cannot be.
+func engineNote(o *engineOption, n int, missing []engineOption) string {
+	var parts []string
 	switch {
+	case o == nil && len(missing) == 0:
+		parts = append(parts, "no engine for container machines answers here: vmchamp self status says what to do")
 	case o == nil:
-		return "no engine for container machines answers here: vmchamp self status says what to do"
 	case o.down && o.Missing != "":
-		return "at " + o.Host + ", does not answer now · " + o.Missing
+		parts = append(parts, "at "+o.Host+", does not answer now: "+o.Missing)
 	case o.down:
-		return "at " + o.Host + ", does not answer now"
-	case n == 1:
-		return "at " + o.Host + ", the only one here"
-	}
-	return "at " + o.Host
-}
-
-// optionNote is what the list says beside o.
-func optionNote(o engineOption) string {
-	switch {
-	case o.down && o.Missing != "":
-		return "at " + o.Host + " · " + o.Missing
-	case o.down:
-		return "at " + o.Host + ", does not answer now"
+		parts = append(parts, "at "+o.Host+", does not answer now")
 	case o.Named():
-		return "at " + o.Host + " · " + o.Source
+		parts = append(parts, "at "+o.Host+" ("+o.Source+")")
+	case n == 1 && len(missing) == 0:
+		parts = append(parts, "at "+o.Host+", the only one here")
+	default:
+		parts = append(parts, "at "+o.Host)
 	}
-	return "at " + o.Host
+	for _, m := range missing {
+		parts = append(parts, m.Kind+": "+m.Missing)
+	}
+	return strings.Join(parts, " · ")
 }
 
-// engineRow is the form's engine row, hidden for a vm: a list of the
-// engine options, each yes (picked) or no at the left; one that cannot
-// be picked is grey with why.
+// engineRow is the form's engine row, hidden for a vm: ←→ through the
+// engines to pick; the note names a kind without one, with why.
 func engineRow(s *Settings, h Host) ui.Row {
-	opts := engineOptions(s, h)
-	n := 0
-	for _, o := range opts {
+	var opts, missing []engineOption
+	for _, o := range engineOptions(s, h) {
 		if o.pickable() {
-			n++
+			opts = append(opts, o)
+		} else {
+			missing = append(missing, o)
 		}
 	}
 	picked := func() *engineOption {
@@ -112,31 +108,7 @@ func engineRow(s *Settings, h Host) ui.Row {
 		}
 		return nil
 	}
-	var sub []ui.Row
-	for _, o := range opts {
-		r := ui.Row{
-			Label:  o.Name(),
-			Lead:   true,
-			Values: yesNoValues,
-		}
-		if !o.pickable() {
-			r.Value = func() string { return "no" }
-			r.Locked = func() string { return o.Missing }
-			sub = append(sub, r)
-			continue
-		}
-		on := func() bool { return engine.SameHost(o.Host, s.EngineHost) }
-		r.Value = func() string { return yesNo(on()) }
-		r.Note = func() string { return optionNote(o) }
-		// One is always picked: picking one unpicks the other.
-		r.Move = func(int) {
-			if !on() {
-				s.pickEngine(o, h)
-			}
-		}
-		sub = append(sub, r)
-	}
-	return ui.Row{
+	r := ui.Row{
 		Label: "engine",
 		Value: func() string {
 			if o := picked(); o != nil {
@@ -144,8 +116,21 @@ func engineRow(s *Settings, h Host) ui.Row {
 			}
 			return "none"
 		},
-		Note:   func() string { return engineNote(picked(), n) },
+		Note:   func() string { return engineNote(picked(), len(opts), missing) },
 		Hidden: func() bool { return !s.OnEngine() },
-		Sub:    sub,
+		Values: func() []string {
+			vs := []string{"none"}
+			for _, o := range opts {
+				vs = append(vs, o.Name())
+			}
+			return vs
+		},
 	}
+	if len(opts) > 1 {
+		r.Move = func(d int) {
+			s.pickEngine(opts[stop(engineAt(opts, s.EngineHost), d, len(opts))], h)
+		}
+		r.Ends = func() (bool, bool) { return at(engineAt(opts, s.EngineHost), len(opts)) }
+	}
+	return r
 }

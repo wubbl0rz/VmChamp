@@ -32,85 +32,70 @@ func engineHost(host string, engines ...engine.Candidate) (*Settings, Host) {
 	return &s, h
 }
 
-// engineList is the engine row's list: "yes docker 29.1.0 (at …) · no podman [not installed]".
-func engineList(s *Settings, h Host) string {
-	var ls []string
-	for _, r := range engineRow(s, h).Sub {
-		l := r.Value() + " " + r.Label
-		if r.Locked != nil {
-			l += " [" + r.Locked() + "]"
-		} else if r.Note != nil {
-			l += " (" + r.Note() + ")"
-		}
-		ls = append(ls, l)
-	}
-	return strings.Join(ls, " · ")
-}
-
-// The engine row: shows the recorded engine; its list always has docker
-// and podman, a missing one grey with why and not to pick, the picked one
-// yes. Hidden for a vm.
+// The engine row: shows the recorded engine; ←→ through those to pick
+// (stopping at the ends); a kind without one is named in the note with
+// why, never picked. Hidden for a vm.
 func TestEngineRow(t *testing.T) {
 	// Docker; Podman not installed.
 	s, h := engineHost(testDocker.Host, testDocker, noPodman)
 	r := rowNamed(Rows(s, h), "engine")
-	if r.Label != "engine" || r.Hidden() || r.Sub == nil {
+	if r.Label != "engine" || r.Hidden() || r.Sub != nil {
 		t.Fatalf("no engine row: %+v", r)
 	}
-	if v, n := r.Value(), r.Note(); v != "docker 29.1.0" || n != "at unix:///var/run/docker.sock, the only one here" {
+	if v, n := r.Value(), r.Note(); v != "docker 29.1.0" || n != "at unix:///var/run/docker.sock · podman: not installed" {
 		t.Errorf("one engine: %q · %q", v, n)
 	}
-	if got, want := engineList(s, h), "yes docker 29.1.0 (at unix:///var/run/docker.sock) · no podman [not installed]"; got != want {
-		t.Errorf("list: %s\nwant %s", got, want)
-	}
-	if grey := r.Sub[1]; grey.Move != nil || !grey.Lead {
-		t.Error("podman not installed: can be picked")
+	if r.Move != nil {
+		t.Error("one engine: a choice")
 	}
 
 	// Two, the recorded one (podman, second) picked.
 	s, h = engineHost(testPodman.Host, testDocker, testPodman)
 	r = rowNamed(Rows(s, h), "engine")
-	if v := r.Value(); v != "podman 5.4.2 (rootless)" {
-		t.Errorf("recorded: %q", v)
+	if v, n := r.Value(), r.Note(); v != "podman 5.4.2 (rootless)" || n != "at unix:///run/user/1000/podman/podman.sock" {
+		t.Errorf("recorded: %q · %q", v, n)
 	}
-	r.Sub[0].Move(0)
+	r.Move(-1)
 	if s.EngineHost != testDocker.Host || s.Engine != engine.KindDocker || r.Value() != "docker 29.1.0" {
-		t.Errorf("pick docker: %s %s %q", s.Engine, s.EngineHost, r.Value())
+		t.Errorf("←: %s %s %q", s.Engine, s.EngineHost, r.Value())
 	}
-	r.Sub[0].Move(0) // picked stays picked: one always is
+	r.Move(-1) // stops at the first
 	if s.EngineHost != testDocker.Host {
-		t.Errorf("docker again: %s", s.EngineHost)
+		t.Errorf("← at the first: %s", s.EngineHost)
 	}
-	if got, want := engineList(s, h), "yes docker 29.1.0 (at unix:///var/run/docker.sock) · no podman 5.4.2 (rootless) (at unix:///run/user/1000/podman/podman.sock)"; got != want {
-		t.Errorf("list: %s\nwant %s", got, want)
+	r.Move(1)
+	if s.EngineHost != testPodman.Host {
+		t.Errorf("→: %s", s.EngineHost)
 	}
 
-	// The named one says so.
+	// The named one says so; Docker not running.
 	s, h = engineHost(namedPodman.Host, noDocker, namedPodman, testPodman)
-	if got, want := engineList(s, h), "no docker [not running: sudo systemctl start docker] · yes podman 5.4.2 (rootless) (at unix:///tmp/p.sock · $DOCKER_HOST) · no podman 5.4.2 (rootless) (at unix:///run/user/1000/podman/podman.sock)"; got != want {
-		t.Errorf("named: %s\nwant %s", got, want)
+	r = rowNamed(Rows(s, h), "engine")
+	if n := r.Note(); n != "at unix:///tmp/p.sock ($DOCKER_HOST) · docker: not running: sudo systemctl start docker" {
+		t.Errorf("named: %q", n)
+	}
+	r.Move(1)
+	if s.EngineHost != testPodman.Host {
+		t.Errorf("→ from the named one: %s", s.EngineHost)
 	}
 
-	// The recorded engine does not answer: picked, in its kind's place
-	// with its kind's why; another can be picked.
+	// The recorded engine does not answer: still picked, with its kind's
+	// why; another can be picked.
 	s, h = engineHost("", testDocker, noPodman)
 	s.Engine, s.EngineHost = engine.KindPodman, "unix:///run/user/1000/podman/podman.sock"
 	r = rowNamed(Rows(s, h), "engine")
-	if v, n := r.Value(), r.Note(); v != "podman" || n != "at unix:///run/user/1000/podman/podman.sock, does not answer now · not installed" {
+	if v, n := r.Value(), r.Note(); v != "podman" || n != "at unix:///run/user/1000/podman/podman.sock, does not answer now: not installed" {
 		t.Errorf("down: %q · %q", v, n)
 	}
-	if got, want := engineList(s, h), "no docker 29.1.0 (at unix:///var/run/docker.sock) · yes podman (at unix:///run/user/1000/podman/podman.sock · not installed)"; got != want {
-		t.Errorf("down list: %s\nwant %s", got, want)
-	}
-	r.Sub[0].Move(0)
+	r.Move(-1)
 	if s.EngineHost != testDocker.Host {
-		t.Errorf("pick from the down one: %s", s.EngineHost)
+		t.Errorf("← from the down one: %s", s.EngineHost)
 	}
 
-	// No engine to pick.
+	// No engine to pick: both kinds say why.
 	s, h = engineHost("", noDocker, noPodman)
 	r = rowNamed(Rows(s, h), "engine")
-	if v, n := r.Value(), r.Note(); v != "none" || !strings.Contains(n, "no engine for container machines answers here") {
+	if v, n := r.Value(), r.Note(); v != "none" || n != "docker: not running: sudo systemctl start docker · podman: not installed" || r.Move != nil {
 		t.Errorf("none: %q · %q", v, n)
 	}
 
