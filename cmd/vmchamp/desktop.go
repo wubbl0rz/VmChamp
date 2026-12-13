@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,9 +49,13 @@ const desktopFeature = "desktop"
 // the machine never sets the host's PRIMARY (what a middle click pastes)
 // and, with clipboard=no (clipOff), not its clipboard either, like
 // vmchamp-copy. No security type but None: a machine cannot make the
-// viewer ask the user for a password.
+// viewer ask the user for a password. macOS has no PRIMARY, and its
+// vncviewer ends at once on an option it does not know.
 func desktopViewerArgs(clipOff bool) []string {
-	args := []string{"-SendPrimary=0", "-SetPrimary=0", "-SecurityTypes=None"}
+	args := []string{"-SecurityTypes=None"}
+	if runtime.GOOS != "darwin" {
+		args = append(args, "-SendPrimary=0", "-SetPrimary=0")
+	}
 	if clipOff {
 		args = append(args, "-AcceptClipboard=0")
 	}
