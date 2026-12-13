@@ -28,9 +28,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
-// The vm backend: a QEMU VM booting the distro's own kernel. A machine is its
-// dir in VMMachinesDir; while it runs, its runtime dir holds the pids and
-// sockets of qemu, the virtiofsds, and netd (with a NIC) or vsockd (without).
+// The vm backend: a VM (hypervisor) booting the distro's own kernel. A machine
+// is its dir in VMMachinesDir; while it runs, its runtime dir holds the pids and
+// sockets of the VM and its helpers, and of netd (with a NIC).
 // All run detached in their own session so the machine outlives the vmchamp
 // that started it; netd is a child process per boot for the same reason.
 
@@ -208,19 +208,14 @@ func (s *vmState) save(dir string) error {
 	return fsutil.WriteFile(filepath.Join(dir, vmStateFile), append(b, '\n'), 0o600)
 }
 
-// vmRunState is "stopped", "running" (also when QMP does not answer), or QMP's status (paused, …).
+// vmRunState is "stopped", "running" (also when the hypervisor does not answer), or its status (paused, …).
 func vmRunState(ctx context.Context, run string) string {
 	if _, ok := vmAlive(run); !ok {
 		return "stopped"
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	q, err := dialQMP(ctx, filepath.Join(run, qmpSockFile))
-	if err != nil {
-		return "running"
-	}
-	defer q.Close()
-	st, err := q.QueryStatus(ctx)
+	st, err := hyper.status(ctx, run)
 	if err != nil || st == "" {
 		return "running"
 	}
@@ -251,7 +246,7 @@ func vmMachine(ctx context.Context, name string) (*Machine, *vmState, error) {
 		return nil, nil, err
 	}
 	m := s.machine(vmRunState(ctx, run))
-	m.VsockDown = m.Vsock && m.Running() && !vsockUp(run)
+	m.VsockDown = m.Vsock && m.Running() && !hyper.vsockUp(run)
 	return &m, s, nil
 }
 
@@ -367,7 +362,7 @@ func (VMBackend) Up(ctx context.Context, log io.Writer, o UpOptions) error {
 }
 
 // removeUnbooted removes the dir of a machine whose first boot was
-// interrupted, unless its qemu still runs.
+// interrupted, unless its vm still runs.
 func removeUnbooted(dir, name string) {
 	run, err := vmRuntimeDir(name)
 	if err != nil {
@@ -431,25 +426,19 @@ func vmGone(run string, wait time.Duration) bool {
 // paused again), a wakeup for one that sleeps. Any other state, and a
 // guest that does not run after it, is a HaltedError.
 func vmResume(ctx context.Context, name, run, st string) error {
-	var do func(*qmpClient, context.Context) error
+	var do func(context.Context, string) error
 	wait := vmResumeSettle
 	switch st {
 	case "paused", "io-error":
-		do = (*qmpClient).Cont
+		do = hyper.cont
 	case "suspended":
-		do, wait = (*qmpClient).SystemWakeup, vmWakeWait
+		do, wait = hyper.wakeup, vmWakeWait
 	default:
 		return &HaltedError{Name: name, State: st}
 	}
 	c, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	q, err := dialQMP(c, filepath.Join(run, qmpSockFile))
-	if err != nil {
-		return fmt.Errorf("vm %s: %w", name, err)
-	}
-	err = do(q, c)
-	q.Close()
-	if err != nil {
+	if err := do(c, run); err != nil {
 		return fmt.Errorf("vm %s: %w", name, err)
 	}
 	now := st
@@ -684,12 +673,12 @@ func startNetdSock(ctx context.Context, run string, args []string, sock string, 
 	return nil
 }
 
-// waitLogin waits for a login on t, ending early if qemu (pid) exits; errors
-// carry the end of qemu's stderr or of the console log.
+// waitLogin waits for a login on t, ending early if the vm process (pid)
+// exits; errors carry the end of its stderr or of the console log.
 func waitLogin(ctx context.Context, name string, pid int, t *SSHTarget, timeout time.Duration, run, console string) error {
 	bootCtx, booted := context.WithCancel(ctx)
 	defer booted()
-	if p, ok := openProc(pid, "qemu", run); ok {
+	if p, ok := openVM(pid, run); ok {
 		go func() {
 			defer p.close()
 			for bootCtx.Err() == nil {
@@ -706,7 +695,7 @@ func waitLogin(ctx context.Context, name string, pid int, t *SSHTarget, timeout 
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case bootCtx.Err() != nil:
-		return fmt.Errorf("%s: qemu exited while it booted%s%s", name, logTail(filepath.Join(run, qemuErrFile)), logTail(console))
+		return fmt.Errorf("%s: %s exited while it booted%s%s", name, hyper.name(), logTail(filepath.Join(run, hyper.errFile())), logTail(console))
 	}
 	return fmt.Errorf("%s: %w%s", name, err, logTail(console))
 }
@@ -733,7 +722,7 @@ func dialVMVsock(ctx context.Context, name string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return DialHybridVsock(ctx, filepath.Join(vsockdDir(run), vsockUDSSock), 22)
+	return hyper.dialVsock(ctx, run, 22)
 }
 
 func (VMBackend) Stop(ctx context.Context, log io.Writer, name string) error {
@@ -869,7 +858,7 @@ func (VMBackend) Stats(ctx context.Context, names []string) map[string]Usage {
 			}
 			u := Usage{UsedBytes: int64(rss)}
 			if s.Balloon {
-				u.Guest, _ = vmGuestMem(ctx, run)
+				u.Guest, _ = hyper.guestMem(ctx, run)
 			}
 			if dt := t1.Sub(t0).Seconds(); dt > 0 && s.CPUs > 0 {
 				u.CPUPercent = min(100, float64(c1-c0)/clockTicks/dt/float64(s.CPUs)*100)
@@ -1086,8 +1075,8 @@ func (VMBackend) recordNetwork(ctx context.Context, m *Machine, mode string) err
 // Machines lists VMMachines.
 func (VMBackend) Machines(ctx context.Context) ([]Machine, error) { return VMMachines(ctx) }
 
-// Preflight checks VirtiofsdReady before a build.
-func (VMBackend) Preflight(ctx context.Context) error { return VirtiofsdReady(ctx) }
+// Preflight checks the hypervisor before a build.
+func (VMBackend) Preflight(ctx context.Context) error { return hyper.preflight(ctx) }
 
 // paths of a vm machine.
 func (VMBackend) paths(m *Machine, _ string) MachinePaths {

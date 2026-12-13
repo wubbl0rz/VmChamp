@@ -43,31 +43,39 @@ const usbSyncWait = 10 * time.Second
 // VMSyncUSB makes the usb-host devices of the running vm name those of
 // picks that picked a device (usb.Pick), and only those: it unplugs
 // (device_del) every one of ours that is not, and plugs in each that is
-// missing. vmchamp opens each device's node itself (usb.Open: that very
-// node, read-write) and hands QEMU the fd (add-fd, hostdevice=
-// /dev/fdset/N); QEMU never looks for a device by itself, so it gets no
-// other device and no other node.
+// missing.
 func VMSyncUSB(ctx context.Context, name string, picks []usb.Match) (USBSync, error) {
-	var r USBSync
+	h, ok := hyper.(usbPlugger)
+	if !ok {
+		return USBSync{}, fmt.Errorf("vm %s: %s passes no USB devices to a vm", name, hyper.name())
+	}
 	run, err := vmRuntimeDirRead(name)
 	if err != nil {
-		return r, err
+		return USBSync{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, usbSyncWait)
 	defer cancel()
+	return h.syncUSB(ctx, run, picks)
+}
+
+// syncUSB is VMSyncUSB on qemu. vmchamp opens each device's node itself
+// (usb.Open: that very node, read-write) and hands QEMU the fd (add-fd,
+// hostdevice=/dev/fdset/N); QEMU never looks for a device by itself, so it
+// gets no other device and no other node.
+func (qemu) syncUSB(ctx context.Context, run string, picks []usb.Match) (USBSync, error) {
 	q, err := dialQMP(ctx, filepath.Join(run, usbQMPFile))
 	if err != nil {
-		return r, ErrNoUSBController
+		return USBSync{}, ErrNoUSBController
 	}
 	defer q.Close()
-	return syncUSB(ctx, q, picks)
+	return syncUSBOn(ctx, q, picks)
 }
 
 // usbOpen opens a device for VMSyncUSB (tests replace it).
 var usbOpen = usb.Open
 
-// syncUSB is VMSyncUSB on the QMP connection q.
-func syncUSB(ctx context.Context, q *qmpClient, picks []usb.Match) (USBSync, error) {
+// syncUSBOn is syncUSB on the QMP connection q.
+func syncUSBOn(ctx context.Context, q *qmpClient, picks []usb.Match) (USBSync, error) {
 	var r USBSync
 	var kids []struct {
 		Name string `json:"name"`

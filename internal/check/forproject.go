@@ -14,7 +14,7 @@ import (
 const projectDialTimeout = 2 * time.Second
 
 // ForProject is the host checks that touch the project's machine, for
-// vmchamp status: /dev/kvm and virtiofsd's sandbox (vm), the engine's host
+// vmchamp status: what its vm needs (vmProjectItems), the engine's host
 // notes (container), the network mode's needs, free space (statfs, no walk)
 // and the machine itself (sshd, netd, vsock). Only Warn and Fail (verbose
 // also hints); its parts run concurrently.
@@ -26,13 +26,7 @@ func ForProject(e *Env) Section {
 	var parts []func() []Item
 	switch e.Backend {
 	case engine.BackendVM:
-		parts = append(parts, func() []Item {
-			st := statKVM("/dev/kvm")
-			st.container = inContainer("/")
-			return []Item{kvmItem(st)}
-		}, func() []Item {
-			return []Item{sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), true)}
-		})
+		parts = append(parts, vmProjectItems(e)...)
 	case engine.BackendContainer:
 		parts = append(parts, func() []Item { return engineNoteItems(e) })
 	}

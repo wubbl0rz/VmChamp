@@ -592,7 +592,7 @@ func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, ou
 	if err != nil {
 		return err
 	}
-	if p, ok := openProc(pid, "qemu", rdir); ok {
+	if p, ok := openVM(pid, rdir); ok {
 		defer p.close()
 		tail := &consoleTail{path: console}
 		end := time.Now().Add(bootstrapTimeout)

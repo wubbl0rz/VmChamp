@@ -18,6 +18,7 @@ import (
 var errSudoInTest = errors.New("tests run no sudo")
 
 func TestMain(m *testing.M) {
+	engine.SwapQEMU()
 	// No test writes a system file (sudo may need no password here).
 	writeSystemFile = func(context.Context, string, string) error { return errors.New("tests write no system file") }
 	readSystemFile = func(string) ([]byte, error) { return nil, fs.ErrNotExist }

@@ -27,6 +27,9 @@ var linuxBin []byte
 
 var errNoLinuxBin = errors.New("this build has no Linux vmchamp in it, which machines run: build vmchamp with ./build.sh")
 
+// HasLinuxBin tells whether this build can make machines: linuxExe has one.
+func HasLinuxBin() bool { return linuxBin != nil }
+
 // linuxBinKeep is how long another build's unpacked binary stays after its
 // last use: two builds may start machines at once.
 const linuxBinKeep = time.Hour

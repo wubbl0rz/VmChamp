@@ -22,18 +22,14 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Host checks the host itself: architecture, CPUs and memory, /dev/kvm,
-// nested virtualization, the kernel and what the vm backend needs.
+// Host checks the host itself: architecture, CPUs and memory, what runs
+// vms (hypervisorItems), the kernel and what the vm backend needs.
 func Host(e *Env) Section {
 	s := Section{Title: "host"}
 	s.Items = append(s.Items, Item{Status: OK, Label: "os", Brief: runtime.GOOS + "/" + runtime.GOARCH})
 	s.Items = append(s.Items, Item{Status: Info, Label: "cpus", Brief: strconv.Itoa(runtime.NumCPU()) + " cpus"})
 	s.Items = append(s.Items, memItem(runcfg.HostMemory()))
-	kvm := statKVM("/dev/kvm")
-	kvm.container = inContainer("/")
-	s.Items = append(s.Items, kvmItem(kvm))
-	s.Items = append(s.Items, nestedItem(readNested("/sys/module")))
-	s.Items = append(s.Items, kernelItem(kernelRelease()), landlockItem(engine.LandlockABI()))
+	s.Items = append(s.Items, hypervisorItems()...)
 	name := os.Getenv("USER")
 	if u, err := user.Current(); err == nil {
 		name = u.Username
@@ -43,8 +39,7 @@ func Host(e *Env) Section {
 	// For a vm project, as Info without a project (vm is the default),
 	// else only verbose: qemu -version takes time.
 	if vm := e != nil && e.Backend == engine.BackendVM; vm || e == nil || e.Backend == "" || e.Verbose {
-		s.Items = append(s.Items, vmItems(engine.DetectVMHost(), vm)...)
-		s.Items = append(s.Items, sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), vm))
+		s.Items = append(s.Items, vmToolItems(e, vm)...)
 	}
 	return s
 }

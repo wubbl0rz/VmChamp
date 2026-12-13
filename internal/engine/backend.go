@@ -10,7 +10,7 @@ import (
 	"slices"
 )
 
-// Backends: vm (QEMU with the distro's kernel, default where possible) or
+// Backends: vm (a VM with the distro's kernel, default where possible) or
 // container (the host's Docker/Podman). Both boot the same base with systemd.
 const (
 	BackendVM        = "vm"
@@ -36,11 +36,8 @@ func Registered() []Backend { return slices.Clone(allBackends) }
 // (docs/dev/variants.md); else CanQEMU is false.
 var vmReady = runtime.GOARCH == "amd64"
 
-// NoMachinesHint tells a host with no engine and no usable KVM how to get one.
-const NoMachinesHint = "install Docker or Podman, or make /dev/kvm usable (VT-x/AMD-V on in the firmware, sudo modprobe kvm_intel or kvm_amd, your user in group kvm)"
-
 // ErrNoMachines: neither a container engine nor CanQEMU, so nothing can run or build.
-var ErrNoMachines = errors.New("this host can run no machines: no container engine found and no usable /dev/kvm; " + NoMachinesHint)
+var ErrNoMachines = errors.New("this host can run no machines: no container engine found and " + NoVMs + "; " + NoMachinesHint)
 
 // EngineEnv=EngineEnvVM builds vm bases in the builder VM even if the host has an engine.
 const EngineEnv, EngineEnvVM = "VMCHAMP_ENGINE", "vm"
@@ -116,8 +113,11 @@ type Sizes struct {
 // virtiofs shares are made at each. A container's binds are fixed when
 // it is made.
 func Resizable(backend, key string) bool {
-	if key == "mounts" || key == "usb" {
+	switch key {
+	case "mounts":
 		return CapsOf(backend).Kind == KindVM
+	case "usb":
+		return CapsOf(backend).USB
 	}
 	return key == "network" || CapsOf(backend).Sizes.Has(key)
 }

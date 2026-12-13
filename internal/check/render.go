@@ -118,6 +118,7 @@ var places = map[string]string{
 	"memory":             "host/system",
 	"/dev/kvm":           "vm/kvm",
 	"nested virt":        "vm/kvm",
+	"hypervisor":         "vm/hypervisor", // macOS
 	"virtiofsd sandbox":  "vm/sandbox",
 	"qemu":               "vm/tools",
 	"virtiofsd":          "vm/tools",

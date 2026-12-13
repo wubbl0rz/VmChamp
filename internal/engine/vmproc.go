@@ -377,9 +377,9 @@ func helperPid(path string) (int, bool) {
 	return pid, true
 }
 
-// vmAlive returns the machine's qemu pid if it runs.
+// vmAlive returns the pid of the machine's vm process if it runs.
 func vmAlive(runtimeDir string) (int, bool) {
-	return helperPid(filepath.Join(runtimeDir, qemuPidFile))
+	return helperPid(filepath.Join(runtimeDir, hyper.pidFile()))
 }
 
 // vmProc waits by pidfd (macOS: kqueue), so there are no pid reuse races.
@@ -442,9 +442,8 @@ func vmCleanup(runtimeDir string) []int {
 	return pids
 }
 
-// vmStart ends stale helpers in the runtime dir, starts virtiofsd per share,
-// vsockd and consoled as needed, then qemu, all detached, and returns qemu's
-// pid once its pidfile and QMP socket exist. The caller's forwarder
+// vmStart ends stale helpers in the runtime dir and starts spec on this
+// host's hypervisor, returning the vm process's pid. The caller's forwarder
 // (spec.NetSocket) must already listen. A running machine is an error.
 func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 	if err := checkSpec(spec); err != nil {
@@ -457,8 +456,8 @@ func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 	if err := ownDir(dir); err != nil {
 		return 0, err
 	}
-	killHelpers(dir, "qemu", "virtiofsd", "vsockwatch", "vsockd", "consoled")
-	for _, f := range []string{qmpSockFile, statsQMPFile, usbQMPFile, qemuErrFile} {
+	killHelpers(dir, hyper.helpers()...)
+	for _, f := range hyper.leftovers() {
 		os.Remove(filepath.Join(dir, f))
 	}
 	if spec.NetSocket != "" {
@@ -466,32 +465,11 @@ func vmStart(ctx context.Context, spec VMSpec) (int, error) {
 			return 0, fmt.Errorf("vm %s: no network socket %s", spec.Name, spec.NetSocket)
 		}
 	}
-	ok := false
-	defer func() {
-		if !ok {
-			killHelpers(dir, "qemu", "virtiofsd", "vsockwatch", "vsockd", "consoled")
-		}
-	}()
-	for _, sh := range spec.Shares {
-		if err := startVirtiofsd(ctx, dir, sh, spec.shareSocket(sh)); err != nil {
-			return 0, fmt.Errorf("vm %s: share %s: %w", spec.Name, sh.Dir, err)
-		}
-	}
-	if spec.Vsock {
-		if err := startVsockd(ctx, dir); err != nil {
-			return 0, fmt.Errorf("vm %s: %w", spec.Name, err)
-		}
-	}
-	if spec.ConsoleCap {
-		if err := startConsoled(ctx, dir, spec.ConsoleLog); err != nil {
-			return 0, fmt.Errorf("vm %s: %w", spec.Name, err)
-		}
-	}
-	pid, err := startQemu(ctx, spec)
+	pid, err := hyper.start(ctx, spec)
 	if err != nil {
+		killHelpers(dir, hyper.helpers()...)
 		return 0, fmt.Errorf("vm %s: %w", spec.Name, err)
 	}
-	ok = true
 	return pid, nil
 }
 
@@ -629,41 +607,6 @@ func pinError(err error) error {
 	return err
 }
 
-// startQemu starts a detached qemu and waits for its pidfile and QMP socket.
-func startQemu(ctx context.Context, spec VMSpec) (int, error) {
-	dir := spec.RuntimeDir
-	bin, _, data, _, err := VMTools()
-	if err != nil {
-		return 0, fmt.Errorf("qemu: %w", err)
-	}
-	args := qemuArgs(spec, hostCPUVendor())
-	if data != "" {
-		args = append([]string{"-L", data}, args...)
-	}
-	errf, err := os.Create(filepath.Join(dir, qemuErrFile))
-	if err != nil {
-		return 0, err
-	}
-	defer errf.Close()
-	cmd := exec.Command(bin, args...)
-	cmd.Stdout, cmd.Stderr = errf, errf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return 0, fmt.Errorf("qemu: %w", err)
-	}
-	exited := make(chan struct{})
-	go func() { cmd.Wait(); close(exited) }() // reaps it while we live
-	ready := func() bool {
-		pid, ok := vmAlive(dir)
-		return ok && pid == cmd.Process.Pid && isSocket(filepath.Join(dir, qmpSockFile))
-	}
-	if err := waitFor(ctx, 10*time.Second, exited, ready); err != nil {
-		cmd.Process.Kill()
-		return 0, fmt.Errorf("qemu: %w%s", err, logTail(errf.Name()))
-	}
-	return cmd.Process.Pid, nil
-}
-
 // waitFor polls cond until it holds, exited closes or d passes: the helpers
 // signal readiness only by the file they create.
 func waitFor(ctx context.Context, d time.Duration, exited <-chan struct{}, cond func() bool) error {
@@ -705,46 +648,41 @@ func logTail(path string) string {
 	return ": " + s
 }
 
-// vmStop powers the guest down via QMP (repeated every 5 s) up to timeout
-// (not at all a guest that does not run), then quit, SIGTERM, SIGKILL; then ends the helpers and removes the runtime dir.
+// vmStop powers the guest down (repeated every 5 s) up to timeout (not at
+// all a guest that does not run), then quit, SIGTERM, SIGKILL; then ends the helpers and removes the runtime dir.
 func vmStop(ctx context.Context, runtimeDir string, timeout time.Duration) error {
 	defer vmCleanup(runtimeDir)
 	pid, ok := vmAlive(runtimeDir)
 	if !ok {
 		return nil
 	}
-	p, ok := openProc(pid, "qemu", runtimeDir)
+	p, ok := openVM(pid, runtimeDir)
 	if !ok {
 		return nil
 	}
 	defer p.close()
-	qmpCall := func(f func(*qmpClient, context.Context) error) error {
+	call := func(f func(context.Context, string) error) error {
 		c, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		q, err := dialQMP(c, filepath.Join(runtimeDir, qmpSockFile))
-		if err != nil {
-			return err
-		}
-		defer q.Close()
-		return f(q, c)
+		return f(c, runtimeDir)
 	}
 	// A guest that does not run (QEMU paused it after a failed disk write,
 	// it is paused, it crashed) cannot answer the power button: no grace
 	// time for it. One that sleeps is woken for it.
 	var st string
-	qmpCall(func(q *qmpClient, c context.Context) (err error) { st, err = q.QueryStatus(c); return })
+	call(func(c context.Context, run string) (err error) { st, err = hyper.status(c, run); return })
 	switch st {
 	case "", "running":
 	case "suspended":
-		qmpCall((*qmpClient).SystemWakeup)
+		call(hyper.wakeup)
 	default:
 		timeout = 0
 	}
 	// A press before the guest's logind is up gets lost, so press again.
 	pressed := false
 	for end := time.Now().Add(timeout); time.Until(end) > 0; {
-		if qmpCall((*qmpClient).SystemPowerdown) != nil {
-			// QMP gone: qemu may just have ended, powered off.
+		if call(hyper.powerdown) != nil {
+			// No answer: the vm may just have ended, powered off.
 			if pressed && p.wait(time.Second) {
 				return nil
 			}
@@ -755,12 +693,12 @@ func vmStop(ctx context.Context, runtimeDir string, timeout time.Duration) error
 			return nil
 		}
 	}
-	if qmpCall((*qmpClient).Quit) == nil && p.wait(5*time.Second) {
+	if call(hyper.quit) == nil && p.wait(5*time.Second) {
 		return nil
 	}
 	p.kill(5 * time.Second)
 	if !p.wait(0) {
-		return fmt.Errorf("qemu %d does not end", pid)
+		return fmt.Errorf("%s %d does not end", hyper.name(), pid)
 	}
 	return nil
 }

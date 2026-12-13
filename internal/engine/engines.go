@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -80,7 +81,16 @@ func permissionHint(err error) string {
 }
 
 // StartHint is how to start the engine at ep that does not answer.
-func StartHint(ep Endpoint) string {
+func StartHint(ep Endpoint) string { return startHintOn(runtime.GOOS, ep) }
+
+func startHintOn(goos string, ep Endpoint) string {
+	if goos == "darwin" {
+		// The engine is in a VM of its own, which an app or a command starts.
+		if KindOf(ep) == KindPodman {
+			return "start it: podman machine start"
+		}
+		return "start it: Docker Desktop, or colima start"
+	}
 	user := userSocket(ep.Host)
 	switch {
 	case KindOf(ep) == KindPodman && user:

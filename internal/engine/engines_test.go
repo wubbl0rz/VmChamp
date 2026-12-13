@@ -191,10 +191,10 @@ func TestPermissionHints(t *testing.T) {
 	if got := PermissionHint(Endpoint{Host: "tcp://10.0.0.1:2375", Kind: KindPodman}); strings.Contains(got, "group docker") {
 		t.Errorf("recorded podman: %q", got)
 	}
-	if got := StartHint(Endpoint{Host: "unix:///run/user/1000/podman/podman.sock"}); !strings.Contains(got, "systemctl --user enable --now podman.socket") || !strings.Contains(got, "loginctl enable-linger") {
+	if got := startHintOn("linux", Endpoint{Host: "unix:///run/user/1000/podman/podman.sock"}); !strings.Contains(got, "systemctl --user enable --now podman.socket") || !strings.Contains(got, "loginctl enable-linger") {
 		t.Errorf("start rootless podman: %q", got)
 	}
-	if got := StartHint(Endpoint{Host: "unix:///var/run/docker.sock"}); got != "start it: sudo systemctl start docker" {
+	if got := startHintOn("linux", Endpoint{Host: "unix:///var/run/docker.sock"}); got != "start it: sudo systemctl start docker" {
 		t.Errorf("start docker: %q", got)
 	}
 }
@@ -254,7 +254,7 @@ func TestRecordedEngineDown(t *testing.T) {
 		t.Fatal("no error")
 	}
 	msg := err.Error()
-	for _, want := range []string{gone + " (the project settings) does not answer", "the machine is on podman at " + gone, "systemctl --user enable --now podman.socket"} {
+	for _, want := range []string{gone + " (the project settings) does not answer", "the machine is on podman at " + gone, StartHint(Endpoint{Host: gone})} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("%q lacks %q", msg, want)
 		}

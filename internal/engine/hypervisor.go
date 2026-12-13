@@ -1,0 +1,64 @@
+package engine
+
+import (
+	"context"
+	"net"
+
+	"github.com/wubbl0rz/VmChamp/internal/usb"
+)
+
+// hypervisor runs the vms of this host: qemu on Linux, krun on macOS. run
+// is a vm's runtime dir. What is the same for both is around it: vmStart,
+// vmStop, netd, consoled, the disks.
+type hypervisor interface {
+	// name is the vm process in messages.
+	name() string
+	// pidFile and errFile are the vm process's pidfile and stderr in run;
+	// helperName(pidFile) is its key in helperExes.
+	pidFile() string
+	errFile() string
+	// helpers are the pidfile names (helperName) of all start starts, the vm
+	// process among them; leftovers the other files of an earlier boot,
+	// removed before start.
+	helpers() []string
+	leftovers() []string
+	// start starts what s needs and the vm, all detached, and returns the vm
+	// process's pid once it can be controlled. vmStart has checked s, and
+	// ends the helpers if start fails.
+	start(ctx context.Context, s VMSpec) (int, error)
+	// powerdown presses the guest's power button, quit ends the vm at once.
+	powerdown(ctx context.Context, run string) error
+	quit(ctx context.Context, run string) error
+	// status is "running", "paused", …; cont continues a paused guest,
+	// wakeup wakes one that sleeps ("suspended").
+	status(ctx context.Context, run string) (string, error)
+	cont(ctx context.Context, run string) error
+	wakeup(ctx context.Context, run string) error
+	// guestMem is the memory the guest uses (VMSpec.Balloon).
+	guestMem(ctx context.Context, run string) (*GuestMem, error)
+	// vsockUp tells whether the vsock device of a running vm works;
+	// dialVsock connects to a port of its guest (VMSpec.Vsock).
+	vsockUp(run string) bool
+	dialVsock(ctx context.Context, run string, port uint32) (net.Conn, error)
+	// host is what DetectVMHost finds; lack says why no vms run here, ""
+	// if they do; preflight checks what only a try tells, before a build.
+	host() VMHost
+	lack() string
+	preflight(ctx context.Context) error
+	// caps are the vm backend's.
+	caps() Caps
+}
+
+// usbPlugger is a hypervisor that can give a vm the host's USB devices
+// (Caps.USB).
+type usbPlugger interface {
+	syncUSB(ctx context.Context, run string, picks []usb.Match) (USBSync, error)
+}
+
+// hyper is this host's hypervisor; a var for tests.
+var hyper = hostHypervisor
+
+// openVM opens the vm process pid of the runtime dir run, if it still is one.
+func openVM(pid int, run string) (*vmProc, bool) {
+	return openProc(pid, helperName(hyper.pidFile()), run)
+}

@@ -254,14 +254,14 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	return VMLayerFiles{Files: vmBaseFiles(final), Layer: l}, nil
 }
 
-// vmPoweroff powers the VM off from inside and waits for qemu to end; if it
+// vmPoweroff powers the VM off from inside and waits for it to end; if it
 // does not in time, it is stopped and that is an error (no clean layer).
 func vmPoweroff(ctx context.Context, run string, t *SSHTarget) error {
 	pid, ok := vmAlive(run)
 	if !ok {
 		return errors.New("the layer's VM ended before its power-off")
 	}
-	p, ok := openProc(pid, "qemu", run)
+	p, ok := openVM(pid, run)
 	if !ok {
 		return errors.New("the layer's VM ended before its power-off")
 	}

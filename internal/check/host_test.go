@@ -110,7 +110,7 @@ func TestHost(t *testing.T) {
 // vmItems: OK where all is there; each lack a Warn with a hint, only on
 // vm; else all Info.
 func TestVMItems(t *testing.T) {
-	good := engine.VMHost{QEMU: "/c/qemu-system-x86_64", QEMUVersion: "10.0.13", Virtiofsd: "/c/virtiofsd", Source: engine.SourceEmbedded, KVM: true, Vsock: true, Ping: true, Static: true}
+	good := engine.VMHost{QEMU: "/c/qemu-system-x86_64", QEMUVersion: "10.0.13", Virtiofsd: "/c/virtiofsd", Source: engine.SourceEmbedded, Accel: true, Vsock: true, Ping: true, Static: true}
 	for _, it := range vmItems(good, true) {
 		quiet := it.Label == "ping_group_range" || it.Label == "vmchamp binary" // shown only when wrong
 		if it.Status != OK || (it.Brief == "") != quiet {

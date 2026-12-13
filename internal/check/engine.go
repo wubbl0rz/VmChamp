@@ -70,9 +70,12 @@ func (b builder) builds(env bool, why string) []Item {
 	if !b.can {
 		hint := engine.NoMachinesHint
 		if env {
-			hint = "unset VMCHAMP_ENGINE to use the host's engine, or make /dev/kvm usable (see host)"
+			hint = "unset VMCHAMP_ENGINE to use the host's engine"
+			if engine.VMsHint != "" {
+				hint += ", or " + engine.VMsHint + " (see host)"
+			}
 		}
-		return []Item{{Status: Fail, Label: "machines", Detail: "none can run here: " + why + " and no VMs (no usable /dev/kvm)",
+		return []Item{{Status: Fail, Label: "machines", Detail: "none can run here: " + why + " and no VMs (" + engine.NoVMs + ")",
 			Hint: hint}}
 	}
 	return b.items(why)
@@ -136,7 +139,7 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 	desc := ep.Host + " (" + ep.Source + ")"
 	if strings.HasPrefix(ep.Host, "ssh://") {
 		return []Item{{Status: Warn, Label: "container engine", Detail: desc + " is ssh, not supported",
-			Hint: "point DOCKER_HOST at a unix:// or tcp:// endpoint, or set VMCHAMP_ENGINE=vm to build in a VM"}}, false
+			Hint: "point DOCKER_HOST at a unix:// or tcp:// endpoint" + inVM(", or set VMCHAMP_ENGINE=vm to build in a VM")}}, false
 	}
 	ctx, cancel := context.WithTimeout(ctxOf(e), engineTimeout)
 	defer cancel()
@@ -213,17 +216,25 @@ func DownHint(ep engine.Endpoint, err error) string {
 	return startHint(ep)
 }
 
+// inVM is s, advice to build in a vm, "" on a system without vms.
+func inVM(s string) string {
+	if !engine.VMsHere {
+		return ""
+	}
+	return s
+}
+
 // startHint is what to do about the engine at ep not answering.
 func startHint(ep engine.Endpoint) string {
 	switch {
 	case ep.Source == engine.SettingsSource:
 		return engine.StartHint(ep) + "; the machine stays on " + engine.Describe(ep) + " (vmchamp rm, then vmchamp setup, to make it on another engine)"
 	case ep.Source == "default socket" && engine.KindOf(ep) == engine.KindPodman:
-		return engine.StartHint(ep) + ", or set VMCHAMP_ENGINE=vm to build in a VM"
+		return engine.StartHint(ep) + inVM(", or set VMCHAMP_ENGINE=vm to build in a VM")
 	case ep.Source == "default socket":
-		return "sudo systemctl start docker · or set VMCHAMP_ENGINE=vm to build in a VM"
+		return startDocker + inVM(" · or set VMCHAMP_ENGINE=vm to build in a VM")
 	case strings.HasPrefix(ep.Source, "$"):
-		return "start it, or unset " + ep.Source[1:] + " (VMCHAMP_ENGINE=vm builds in a VM)"
+		return "start it, or unset " + ep.Source[1:] + inVM(" (VMCHAMP_ENGINE=vm builds in a VM)")
 	default:
 		return "start it, or switch the docker context (docker context use default)"
 	}

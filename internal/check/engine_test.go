@@ -136,7 +136,7 @@ func TestImageItemsAfterRebuild(t *testing.T) {
 
 func TestStartHint(t *testing.T) {
 	for src, want := range map[string]string{
-		"default socket":        "systemctl start docker",
+		"default socket":        startDocker,
 		"$DOCKER_HOST":          "unset DOCKER_HOST",
 		"docker context colima": "docker context use default",
 	} {
@@ -328,9 +328,9 @@ func TestUnusableItems(t *testing.T) {
 		{"default, denied, no project", def, deny, "", true, Warn, "not usable (permission denied)", "sg docker", true},
 		{"default, denied, container backend", def, deny, "container", true, Fail, "does not answer (permission denied)", "usermod -aG docker", false},
 		{"DOCKER_HOST, denied", dh, deny, "vm", true, Fail, "($DOCKER_HOST) does not answer (permission denied)", "usermod -aG docker", false},
-		{"default, refused, vm", def, refused, "vm", true, Warn, "not usable (connection refused)", "systemctl start docker", true},
+		{"default, refused, vm", def, refused, "vm", true, Warn, "not usable (connection refused)", startDocker, true},
 		{"default, denied, no kvm", def, deny, "vm", false, Fail, "does not answer (permission denied)", "usermod -aG docker", false},
-		{"default, refused, no kvm", def, refused, "", false, Fail, "does not answer (connection refused)", "systemctl start docker", false},
+		{"default, refused, no kvm", def, refused, "", false, Fail, "does not answer (connection refused)", startDocker, false},
 	} {
 		its, built := unusableItems(c.ep, wrap(c.ep, c.err), c.backend, fakeBuilder(c.canVM))
 		it := its[0]

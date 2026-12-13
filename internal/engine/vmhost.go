@@ -26,23 +26,26 @@ type VMHost struct {
 	ToolsErr         error
 	// Vsock: network closed needs it. Ping: unprivileged ICMP sockets are
 	// allowed. Static: no ELF interpreter, so vmchamp runs in an initrd as is.
-	KVM, Vsock, Ping, Static bool
+	// Accel: the CPU's virtualization is usable (/dev/kvm; macOS: HVF).
+	Accel, Vsock, Ping, Static bool
 }
 
 // unknownVersion is the embedded QEMU's version without a VERSIONS file.
 const unknownVersion = "unknown"
 
-// OK tells whether vm machines run on h: QEMU, virtiofsd and /dev/kvm.
-func (h VMHost) OK() bool { return h.QEMU != "" && h.Virtiofsd != "" && h.KVM }
+// OK tells whether vm machines run on h: QEMU, virtiofsd and KVM.
+func (h VMHost) OK() bool { return h.QEMU != "" && h.Virtiofsd != "" && h.Accel }
 
 // CanQEMU tells whether the vm backend runs machines here.
-func CanQEMU() bool { return vmReady && DetectVMHost().OK() }
+func CanQEMU() bool { return hyper.lack() == "" }
 
 // HasVsock tells whether vm machines get vsock here (needed by network closed).
-func HasVsock() bool { return lookVMTools().vsockd != "" }
+func HasVsock() bool { return hyper.caps().ClosedNeeds == "" || lookVMTools().vsockd != "" }
 
 // DetectVMHost inspects the host for the vm backend without writing or extracting.
-func DetectVMHost() VMHost {
+func DetectVMHost() VMHost { return hyper.host() }
+
+func (qemu) host() VMHost {
 	t := lookVMTools()
 	h := VMHost{
 		QEMU:             t.qemu,
@@ -54,7 +57,7 @@ func DetectVMHost() VMHost {
 		Source:           t.source,
 		QEMUData:         t.data,
 		DataBundled:      t.bundled,
-		KVM:              unix.Access("/dev/kvm", unix.R_OK|unix.W_OK) == nil,
+		Accel:            unix.Access("/dev/kvm", unix.R_OK|unix.W_OK) == nil,
 		Vsock:            t.vsockd != "",
 		Ping:             pingAllowed(),
 		Static:           staticBinary(),
