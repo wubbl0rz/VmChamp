@@ -141,9 +141,12 @@ is in the bundle's `VERSIONS`
 
 | Part | Version | License | Upstream |
 |---|---|---|---|
-| libkrun, without its guest init and without libkrunfw | v1.19.8 (commit c4d283c233bc0ae1993c289ec2a1b4da2242f1f8) | Apache-2.0 | https://github.com/containers/libkrun |
+| libkrun, patched, without its guest init and without libkrunfw | v1.19.8 (commit c4d283c233bc0ae1993c289ec2a1b4da2242f1f8) | Apache-2.0 | https://github.com/containers/libkrun |
 | The Rust crates it is built with (`Cargo.lock`) | as locked | each crate's own (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0) | https://crates.io |
 | The Rust standard library | Rust 1.100.1 | MIT OR Apache-2.0 | https://www.rust-lang.org |
+
+Our patches (`tools/vmassets-darwin/patches/`) are under the license of
+the files they change, Apache-2.0.
 
 All of these are compatible with the GPLv3 and ask for no source with a
 binary, but for their notices: whoever publishes this bundle has to ship

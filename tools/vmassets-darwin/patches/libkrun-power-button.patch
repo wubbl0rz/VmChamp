@@ -1,0 +1,28 @@
+libkrun: krun_get_shutdown_eventfd presses the power button.
+
+It sent KEY_RESTART: the guest rebooted, and systemd before 250 (EL 8,
+Ubuntu 22.04) does nothing on that key. KEY_POWER powers it off, as the same
+button of QEMU (virt) does.
+
+--- a/src/devices/src/fdt/aarch64.rs
++++ b/src/devices/src/fdt/aarch64.rs
+@@ -28,8 +28,8 @@
+ const ADDRESS_CELLS: u32 = 0x2;
+ const SIZE_CELLS: u32 = 0x2;
+ 
+-// System restart
+-const KEY_RESTART: u32 = 0x198;
++// The power button
++const KEY_POWER: u32 = 116;
+ 
+ // As per kvm tool and
+ // https://www.kernel.org/doc/Documentation/devicetree/bindings/interrupt-controller/arm%2Cgic.txt
+@@ -424,7 +424,7 @@
+     fdt.property_u32("#address-cells", 1)?;
+     let gpio_keys_poweroff_node = fdt.begin_node("button@1")?;
+     fdt.property_string("label", "GPIO Key Poweroff")?;
+-    fdt.property_u32("linux,code", KEY_RESTART)?;
++    fdt.property_u32("linux,code", KEY_POWER)?;
+     let gpios = [GPIO_PHANDLE, 3, 0];
+     fdt.property_array_u32("gpios", &gpios)?;
+     fdt.end_node(gpio_keys_poweroff_node)?;

@@ -52,12 +52,15 @@ type Spec struct {
 // Disk is a disk image.
 type Disk struct {
 	Path     string
-	Qcow2    bool // else raw; backing files are opened read-only
+	Qcow2    bool     // else raw
+	Backing  []string // the qcow2's backing files, all the way down: read-only
 	ReadOnly bool
 	Serial   string // the virtio serial, cut to 20 bytes; "" = libkrun's own
 }
 
-// Share is a virtiofs share of Dir. ReadOnly holds against the guest's root.
+// Share is a virtiofs share of Dir, which may be the directory's number
+// instead of its path, /.vol/<device>/<inode>: that names the same directory
+// whatever is put in its place. ReadOnly holds against the guest's root.
 type Share struct {
 	Tag, Dir string
 	ReadOnly bool
@@ -122,8 +125,10 @@ func (s Spec) Check() error {
 		return errors.New("the kernel command line has a NUL")
 	}
 	for _, d := range s.Disks {
-		if err := checkPath("disk", d.Path); err != nil {
-			return err
+		for _, p := range append([]string{d.Path}, d.Backing...) {
+			if err := checkPath("disk", p); err != nil {
+				return err
+			}
 		}
 		if strings.ContainsRune(d.Serial, 0) {
 			return fmt.Errorf("disk %s: bad serial", d.Path)

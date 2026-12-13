@@ -70,6 +70,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("console: %w", err)
 	}
+	// Before libkrun does anything.
+	if err := confine(s); err != nil {
+		return err
+	}
 	v, err := newVM(s, con)
 	if err != nil {
 		return err

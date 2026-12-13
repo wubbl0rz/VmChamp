@@ -14,8 +14,8 @@
 #
 # The result must match vmassets-darwin-<goarch>.versions and .sha256, else
 # it fails into out/rejected-<goarch>/. VMASSETS_UPDATE=1 records the new
-# result instead: after a change of a pin, of cmd/vmchamp-krun or of
-# internal/krun, or with another go, Xcode or SDK than recorded.
+# result instead: after a change of a pin, of patches/, of cmd/vmchamp-krun
+# or of internal/krun, or with another go, Xcode or SDK than recorded.
 #
 #   LIBKRUN_GIT   another repository to fetch the pinned commit from (a path)
 set -eu
@@ -59,6 +59,9 @@ if [ "$(git -C "$src" rev-parse HEAD 2>/dev/null)" != "$LIBKRUN_COMMIT" ] || [ !
 fi
 git -C "$src" reset -q --hard
 git -C "$src" clean -qfdx
+for p in "$root"/tools/vmassets-darwin/patches/*.patch; do
+	git -C "$src" apply "$p" || die "$p does not apply"
+done
 
 # Without its default features: no guest init (vmchamp has its own), so no
 # Linux cross compiler. Linked in, not a dylib: the hardened runtime below

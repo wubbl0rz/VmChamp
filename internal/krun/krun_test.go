@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -54,7 +55,7 @@ func TestSpecCheck(t *testing.T) {
 
 func TestReadSpec(t *testing.T) {
 	b, _ := json.Marshal(good())
-	if s, err := ReadSpec(strings.NewReader(string(b))); err != nil || s.Disks[0] != good().Disks[0] || s.Vsock[0] != good().Vsock[0] {
+	if s, err := ReadSpec(strings.NewReader(string(b))); err != nil || !reflect.DeepEqual(s.Disks[0], good().Disks[0]) || s.Vsock[0] != good().Vsock[0] {
 		t.Errorf("%+v, %v", s, err)
 	}
 	for _, bad := range []string{"", "{", `{"CPUs":1}`, strings.Replace(string(b), `"Net"`, `"Nett"`, 1)} {
@@ -149,6 +150,8 @@ func TestKrunRecorded(t *testing.T) {
 	files = slices.DeleteFunc(files, func(f string) bool { return strings.HasSuffix(f, "_test.go") })
 	slices.Sort(files)
 	files = append(files, filepath.Join(root, "tools/vmassets-darwin/entitlements.plist"))
+	patches, _ := filepath.Glob(filepath.Join(root, "tools/vmassets-darwin/patches/*.patch")) // sorted
+	files = append(files, patches...)
 	h := sha256.New()
 	for _, f := range files {
 		b, err := os.ReadFile(f)
