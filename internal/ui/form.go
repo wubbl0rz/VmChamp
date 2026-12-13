@@ -47,6 +47,11 @@ type Row struct {
 	// instead of Note; ←→ and space bring the reason up below the rows
 	// for a while, typing does nothing, ↑↓ still stop on it.
 	Locked func() string
+	// Unusable, while it returns a reason, says the value can be chosen
+	// but not saved (an engine that is not running): the value is dim,
+	// the reason stands in yellow below the rows while the row is
+	// chosen, and the buttons refuse with it until another value is.
+	Unusable func() string
 	// Sub makes the row open a menu of its own rows (the features), shown
 	// with "…" after its label: Enter opens it (←→ and space do nothing),
 	// Enter or Esc goes back. Move is unused; Value and
@@ -80,6 +85,14 @@ func (r *Row) locked() string {
 		return ""
 	}
 	return r.Locked()
+}
+
+// unusable is why the row's value cannot be saved, "" if it can.
+func (r *Row) unusable() string {
+	if r.Unusable == nil || r.hidden() {
+		return ""
+	}
+	return r.Unusable()
 }
 
 // Button is one of the buttons below a Form's rows.
@@ -290,8 +303,9 @@ type form struct {
 	err    string // what Set said of typed
 	height int    // the terminal's lines; 0: as many as it takes
 	width  int    // the terminal's columns; 0: ask it (tests set them)
-	// flash is a locked row's reason, the help line since ←→ or space
-	// tried the row at flashAt; "": none.
+	// flash is the help line since flashAt: a locked row's reason since
+	// ←→ or space tried it, or why a button did not save (Unusable);
+	// "": none.
 	flash     string
 	flashAt   time.Time
 	cancelled bool // Esc or Ctrl+C ended the form: nothing stays
@@ -326,6 +340,14 @@ func (f *form) buttonKey(k string) bool {
 	case "up":
 		f.onButtons = false
 	case "enter":
+		// A value that cannot be saved: back to its row, saying why.
+		for i := range f.main.rows {
+			if why := f.main.rows[i].unusable(); why != "" {
+				f.onButtons, f.main.sel = false, i
+				f.flash, f.flashAt = "not saved: "+why, time.Now()
+				return false
+			}
+		}
 		return true
 	case "esc":
 		f.cancelled = true
@@ -401,7 +423,7 @@ func (f *form) key(k string) bool {
 		case f.typing:
 		case !m.choosable(m.sel): // a search found nothing
 		case r.locked() != "":
-			f.flash, f.flashAt = r.locked(), time.Now()
+			f.flash, f.flashAt = "locked: "+r.locked(), time.Now()
 		case r.Sub != nil, r.Open != nil: // only Enter opens it
 		case r.Move != nil:
 			r.Move(map[string]int{"left": -1, "right": 1, " ": 0}[k])
@@ -545,8 +567,13 @@ func (f *form) frame(final bool) []string {
 			pad = strings.Repeat(" ", max(vw-utf8.RuneCountInString(v), 0))
 		}
 		room := wd - lw - 5 - gap - utf8.RuneCountInString(v+pad) - 2
-		if why != "" {
-			v = paint(dim, v)
+		if why != "" || r.unusable() != "" {
+			// The value only: an unusable one's › stays as any.
+			if s, ok := strings.CutSuffix(v, " ›"); ok {
+				v = paint(dim, s) + " ›"
+			} else {
+				v = paint(dim, v)
+			}
 		}
 		if endL {
 			lead = paint(dim, "‹") + " "
@@ -572,13 +599,14 @@ func (f *form) frame(final bool) []string {
 		return append(head, lines...)
 	}
 	foot := []string{"", f.buttonLine(sub, wd), ""}
-	// One line below, always, blank unless it says why a row is locked,
+	// One line below, always, blank unless it says why a row is locked
+	// or its value cannot be saved,
 	// what was wrong with a typed value, or what the row takes while
 	// typing: the rows above never move.
 	r := &m.rows[m.sel]
 	switch {
 	case f.flash != "":
-		foot = append(foot, "    "+paint(yellow, Cut("locked: "+f.flash, wd-4)))
+		foot = append(foot, "    "+paint(yellow, Cut(f.flash, wd-4)))
 	case f.err != "":
 		e := "error: " + f.err
 		if f.typing && r.TypeHelp != "" {
@@ -589,6 +617,8 @@ func (f *form) frame(final bool) []string {
 		}
 	case f.typing:
 		foot = append(foot, "    "+Cut(strings.Join(strings.Fields(r.TypeHelp), " "), wd-4))
+	case !f.onButtons && r.unusable() != "":
+		foot = append(foot, "    "+paint(yellow, Cut(r.unusable(), wd-4)))
 	default:
 		foot = append(foot, "")
 	}

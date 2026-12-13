@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -234,14 +235,27 @@ func otherEngineMachines(ctx context.Context) []engineList {
 	return out
 }
 
-// Candidate is an engine that answers on this host.
+// Candidate is an engine that answers on this host, or (Missing) a kind
+// of engine none of which can take a container machine here.
 type Candidate struct {
 	Endpoint
 	Version  string // "podman 5.4.2"
 	Rootless bool
-	// Refused: why container machines cannot run on it; setup shows it but not as a choice.
+	// Refused: why container machines cannot run on it.
 	Refused string
+	// Missing: no engine of Kind that takes container machines answers
+	// here; says why in a few words ("not installed"). Host is "".
+	Missing string
+	// Hint is Missing at length, with what to do: "podman is installed,
+	// but not running: start it with systemctl --user enable --now
+	// podman.socket".
+	Hint string
+	// short is Refused in a few words, for Missing.
+	short string
 }
+
+// Usable tells whether a container machine can be made on c.
+func (c Candidate) Usable() bool { return c.Refused == "" && c.Missing == "" }
 
 // String is "podman 5.4.2 (rootless) at unix://…".
 func (c Candidate) String() string {
@@ -277,7 +291,11 @@ func EngineCandidates(ctx context.Context) ([]Candidate, error) {
 	if cur.Source == defaultSource {
 		eps = defaultEndpoints()
 	}
-	all, first := probeEngines(ctx, eps)
+	all, fails := probeEngines(ctx, eps)
+	var first error
+	if len(fails) > 0 {
+		first = fails[0].err
+	}
 	var cs []Candidate
 	var refused error
 	for _, c := range all {
@@ -299,15 +317,95 @@ func EngineCandidates(ctx context.Context) ([]Candidate, error) {
 	return cs, first
 }
 
-// EngineChoices are the answering engines for setup's engine row: the named
-// one first, then the default sockets', refused ones marked.
+// EngineChoices are setup's engine choices: always Docker's, then
+// Podman's. Each kind is its answering usable engines (a named one, as
+// $DOCKER_HOST's, first, then the default sockets' other daemons), or
+// one Missing candidate that says why there is none. Refused
+// engines (one in a VM of its own, rootful Podman, …) are left out; with
+// no other of their kind, the Missing one says so.
 func EngineChoices(ctx context.Context) []Candidate {
 	var eps []Endpoint
 	if cur, err := ResolveEndpoint(os.Getenv, fileExists); err == nil && cur.Source != defaultSource {
 		eps = append(eps, cur)
 	}
-	cs, _ := probeEngines(ctx, append(eps, defaultEndpoints()...))
-	return cs
+	cs, fails := probeEngines(ctx, append(eps, defaultEndpoints()...))
+	return engineChoices(cs, fails, lookPath)
+}
+
+// lookPath is exec.LookPath; a var for tests.
+var lookPath = exec.LookPath
+
+func engineChoices(cs []Candidate, fails []probeFail, look func(string) (string, error)) []Candidate {
+	var out []Candidate
+	for _, kind := range []string{KindDocker, KindPodman} {
+		n := len(out)
+		for _, c := range cs {
+			if c.Kind == kind && c.Usable() {
+				out = append(out, c)
+			}
+		}
+		if len(out) == n {
+			why, hint := missingWhy(kind, cs, fails, look)
+			out = append(out, Candidate{Endpoint: Endpoint{Kind: kind}, Missing: why, Hint: hint})
+		}
+	}
+	return out
+}
+
+// missingWhy says in a word or three why no engine of kind takes container
+// machines here, and at length with what to do (hint): a refused one
+// answers, one does not answer (no access, not running), the program is
+// there without a socket, or it is not installed.
+func missingWhy(kind string, cs []Candidate, fails []probeFail, look func(string) (string, error)) (why, hint string) {
+	for _, c := range cs {
+		if c.Kind == kind && c.Refused != "" {
+			return c.short, c.Refused
+		}
+	}
+	var down *probeFail
+	for i, f := range fails {
+		// Prefer the socket an engine for machines would be at.
+		if KindOf(f.ep) == kind && (down == nil || machineSocket(f.ep) && !machineSocket(down.ep)) {
+			down = &fails[i]
+		}
+	}
+	start := "sudo systemctl start docker"
+	if kind == KindPodman {
+		start = PodmanSocketUnit
+	}
+	switch {
+	case down != nil && PermissionDenied(down.err):
+		return "no access", "no access to " + strings.TrimPrefix(down.ep.Host, "unix://") + ": " + PermissionHint(down.ep)
+	case down != nil:
+		return "not running", kind + " does not answer at " + strings.TrimPrefix(down.ep.Host, "unix://") + ": start it with " + start
+	}
+	if _, err := look(kind); err == nil {
+		return "not running", kind + " is installed, but not running: start it with " + start
+	}
+	return "not installed", kind + " is not installed: install it, then run vmchamp setup again"
+}
+
+// machineSocket tells whether ep is where an engine for container machines
+// would be: rootful Docker's or the user's own Podman's.
+func machineSocket(ep Endpoint) bool {
+	return userSocket(ep.Host) == (KindOf(ep) == KindPodman)
+}
+
+// refusalShort is engineRefusal(k) in a few words, "" if none.
+func refusalShort(k engineKind) string {
+	switch {
+	case k.rootless && !k.podman:
+		return "rootless only"
+	case k.usernsRemap && !k.podman:
+		return "userns-remap"
+	case k.podman && !k.rootless:
+		return "rootful only"
+	case k.elsewhere != "" && k.otherKernel:
+		return "in its own VM"
+	case k.cgroup1:
+		return "no cgroup v2"
+	}
+	return ""
 }
 
 // defaultEndpoints are the default sockets that exist.
@@ -319,18 +417,22 @@ func defaultEndpoints() []Endpoint {
 	return eps
 }
 
+// probeFail is an endpoint that does not answer, with why.
+type probeFail struct {
+	ep  Endpoint
+	err error
+}
+
 // probeEngines asks each of eps (otherEngineTimeout each) for its kind and
-// refusal, one per daemon; first is the first non-answer's error.
-func probeEngines(ctx context.Context, eps []Endpoint) (cs []Candidate, first error) {
+// refusal, one per daemon; fails are those that do not answer, in order.
+func probeEngines(ctx context.Context, eps []Endpoint) (cs []Candidate, fails []probeFail) {
 	seen := map[string]bool{}
 	for _, ep := range eps {
 		ectx, cancel := context.WithTimeout(ctx, otherEngineTimeout)
 		cli, err := NewClientAt(ectx, ep)
 		if err != nil {
 			cancel()
-			if first == nil {
-				first = err
-			}
+			fails = append(fails, probeFail{ep: ep, err: err})
 			continue
 		}
 		k, kerr := kindOf(cli)
@@ -347,11 +449,11 @@ func probeEngines(ctx context.Context, eps []Endpoint) (cs []Candidate, first er
 		}
 		c := Candidate{Endpoint: ep, Version: version, Rootless: k.rootless}
 		if err := engineRefusal(k); err != nil {
-			c.Refused = err.Error()
+			c.Refused, c.short = err.Error(), refusalShort(k)
 		}
 		cs = append(cs, c)
 	}
-	return cs, first
+	return cs, fails
 }
 
 // EngineKind is the kind the engine at ep reports, else KindOf.

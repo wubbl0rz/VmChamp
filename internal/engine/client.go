@@ -24,6 +24,12 @@ type Endpoint struct {
 	Kind string
 }
 
+// Named tells whether the user named ep ($DOCKER_HOST, a docker context),
+// not vmchamp (a default socket, the settings).
+func (ep Endpoint) Named() bool {
+	return ep.Source != "" && ep.Source != defaultSource && ep.Source != SettingsSource
+}
+
 // NewClient connects to the host's Docker-API engine (Docker, Podman,
 // Colima, …), chosen by ResolveEndpoint unless UseEndpoint pinned one.
 func NewClient(ctx context.Context) (*docker.Client, error) {

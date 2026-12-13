@@ -94,7 +94,7 @@ show.
 |---|---|
 | `name` | machine name (ssh host NAME.vmchamp, another setup's NAME.ID.vmchamp); default: the directory's name. Unique; fixed once the machine exists |
 | `backend` | `vm`: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; `container`: a container of the host's engine (Docker or Podman), for hosts without VMs; it shares the host's kernel |
-| `engine` | container only: which engine, of those that answer here; another one makes the machine anew there. The note beside it names the engines not offered |
+| `engine` | container only: which engine; ←→ goes through docker's and podman's. One that answers here shows its version and socket. If docker or podman has none that takes container machines, it is grey with why (`not installed`, `not running`, `no access`, or one that cannot: `in its own VM`, `rootful only`, `rootless only`); the line below the form says what to do, and the form does not save it. Another engine makes the machine anew there |
 | `linux` | the Linux and its version; see [distros](distros.md) |
 | `size` | vm only: `small` (2 CPUs, 4 GiB), `medium` (4, 8 GiB; default), `large` (8, 16 GiB), `max`. The steps depend on the host: only those that fit it are offered (no `large` on a small host), `max` always |
 | `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. While the machine runs, also `internet (until stop)` and `all (until stop)`: only until it stops, the saved mode stays; each only when it is not the saved mode, neither from `closed`. See [network modes](network.md) |

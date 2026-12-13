@@ -154,12 +154,15 @@ func TestMoveEngine(t *testing.T) {
 }
 
 // Without a recorded engine, setup proposes the machine's engine, else the
-// first usable one; never a refused one.
+// usable one $DOCKER_HOST names, else the first usable one; never a
+// refused or missing one.
 func TestProposeEngine(t *testing.T) {
 	p := &project.Project{Dir: "/p/app", Name: "app"}
 	docker := engine.Candidate{Endpoint: engine.Endpoint{Host: "unix:///var/run/docker.sock", Kind: engine.KindDocker}, Version: "docker 29.1.0"}
 	podman := engine.Candidate{Endpoint: engine.Endpoint{Host: "unix:///run/user/1000/podman/podman.sock", Kind: engine.KindPodman}, Version: "podman 5.4.2", Rootless: true}
 	rootful := engine.Candidate{Endpoint: engine.Endpoint{Host: "unix:///run/podman/podman.sock", Kind: engine.KindPodman}, Version: "podman 5.4.2", Refused: "rootful Podman is not supported"}
+	missing := engine.Candidate{Endpoint: engine.Endpoint{Kind: engine.KindDocker}, Missing: "not installed"}
+	named := engine.Candidate{Endpoint: engine.Endpoint{Host: "unix:///tmp/p.sock", Kind: engine.KindPodman, Source: "$DOCKER_HOST"}, Version: "podman 5.4.2", Rootless: true}
 	mine := engine.Machine{Name: p.VM(), Backend: engine.BackendContainer, Engine: podman.Endpoint, Labels: map[string]string{engine.ProjectLabel: p.Dir}}
 	theirs := engine.Machine{Name: p.VM(), Backend: engine.BackendContainer, Engine: podman.Endpoint, Labels: map[string]string{engine.ProjectLabel: "/p/other"}}
 	for i, c := range []struct {
@@ -172,6 +175,9 @@ func TestProposeEngine(t *testing.T) {
 		{[]engine.Machine{mine}, []engine.Candidate{docker, podman}, podman.Host},
 		{[]engine.Machine{theirs}, []engine.Candidate{docker, podman}, docker.Host},
 		{nil, []engine.Candidate{rootful}, ""},
+		{nil, []engine.Candidate{missing, podman}, podman.Host},
+		{nil, []engine.Candidate{docker, named}, named.Host},
+		{nil, []engine.Candidate{missing, missing}, ""},
 	} {
 		_, host, ok := proposeEngine(p, c.ms, c.choices)
 		if host != c.want || ok != (c.want != "") {
