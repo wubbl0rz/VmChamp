@@ -170,7 +170,7 @@ func TestQBuilderLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmdline, err := KernelCmdline("root=/dev/vda rw console=ttyS0 quiet net.ifnames=0 systemd.ssh_auto=0", map[string]string{
+	cmdline, err := KernelCmdline(vmCmdlineBase, map[string]string{
 		plan.CmdlineKey: base64.StdEncoding.EncodeToString([]byte(pub)), plan.CmdlineHost: "wp7-machine",
 	})
 	if err != nil {

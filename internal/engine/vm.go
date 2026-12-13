@@ -50,11 +50,11 @@ const (
 )
 
 // vmCmdlineBase is every vm boot's kernel command line before the vmchamp.* parameters.
-const vmCmdlineBase = "root=/dev/vda rw console=ttyS0 quiet net.ifnames=0 systemd.ssh_auto=0"
+var vmCmdlineBase = "root=/dev/vda rw " + hostGuest.cmdline + " quiet net.ifnames=0 systemd.ssh_auto=0"
 
 // vmMachineCmdline adds plan.VMRootFlags; it is read at every boot, so older
 // machines pick it up at their next start.
-const vmMachineCmdline = vmCmdlineBase + " rootflags=" + plan.VMRootFlags
+var vmMachineCmdline = vmCmdlineBase + " rootflags=" + plan.VMRootFlags
 
 // vmRootSerial is the root disk's virtio serial.
 const vmRootSerial = "vmchamp-root"

@@ -32,7 +32,7 @@ func TestQBuilderSpec(t *testing.T) {
 		t.Errorf("spec %+v", s)
 	}
 	key := base64.StdEncoding.EncodeToString([]byte(strings.TrimSpace(pub)))
-	for _, w := range []string{"root=/dev/vda rw ", "console=ttyS0", "vmchamp.key=" + key, "vmchamp.host=vmchamp-builder"} {
+	for _, w := range []string{"root=/dev/vda rw ", hostGuest.cmdline, "vmchamp.key=" + key, "vmchamp.host=vmchamp-builder"} {
 		if !strings.Contains(s.Cmdline, w) {
 			t.Errorf("cmdline %q: no %q", s.Cmdline, w)
 		}

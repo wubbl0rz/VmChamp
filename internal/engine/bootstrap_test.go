@@ -65,15 +65,6 @@ func TestBuilderRev(t *testing.T) {
 	}
 }
 
-func TestBuilderNoArm64Yet(t *testing.T) {
-	if p := builderKernels["arm64"]; p.URL != "" || p.SHA256 != "" {
-		t.Fatal("arm64 is pinned: drop this test")
-	}
-	if p := builderKernels["amd64"]; len(p.SHA256) != 64 || !strings.HasPrefix(p.URL, "https://snapshot.debian.org/") {
-		t.Fatalf("amd64 pin %+v", p)
-	}
-}
-
 // fakeRootfs is an image with what docker export leaves too.
 func fakeRootfs(t *testing.T) func() (io.ReadCloser, error) {
 	t.Helper()
