@@ -15,6 +15,7 @@ package main
 // vmchamp never talks to Anthropic itself.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -53,9 +54,10 @@ var authSubDescs = map[string]string{
 	"rm":     "take a tool's login out of the project's machine",
 }
 
-var claudeCommands = []string{"login", "refresh", "logout"}
+var claudeCommands = []string{"status", "login", "refresh", "logout"}
 
 var claudeSubDescs = map[string]string{
+	"status":  "the login, its token and the machines that get it",
 	"login":   "start the login machine and log Claude Code in there",
 	"refresh": "renew the token in the login machine and read it",
 	"logout":  "log Claude Code out there; machines lose the login",
@@ -257,7 +259,7 @@ func watchClaude(ctx context.Context, b engine.Backend, p *project.Project, say 
 		watchClaudeSource(ctx, p, run, say)
 		return
 	}
-	watchClaudePush(ctx, run, func() (bool, error) { return projectAuthClaude(p) }, say)
+	watchClaudePush(ctx, run, p.VM(), func() (bool, error) { return projectAuthClaude(p) }, say)
 }
 
 // projectAuthClaude reads whether the setting auth has claude, live as
@@ -375,8 +377,9 @@ func watchClaudeSource(ctx context.Context, p *project.Project, run claudeRun, s
 // watchClaudePush puts the host's token into the machine while on() and
 // takes it out when on() turns false or the login is gone. A machine with
 // its own login is left alone. At its start, it takes out a stale one:
-// with the setting off while a token is around, or on without a login.
-func watchClaudePush(ctx context.Context, run claudeRun, on func() (bool, error), say func(string, ...any)) {
+// with the setting off while a token is around, or on without a login. It
+// notes what the machine vm has (claudeMark) for the status.
+func watchClaudePush(ctx context.Context, run claudeRun, vm string, on func() (bool, error), say func(string, ...any)) {
 	path, err := claudeTokenFile()
 	if err != nil {
 		say("auth claude: no place for the token: %v", err)
@@ -400,6 +403,7 @@ func watchClaudePush(ctx context.Context, run claudeRun, on func() (bool, error)
 			case errors.Is(err, errOwnLogin):
 				if !own {
 					say("auth claude: %v", err)
+					o.err("noting it", claudeMarkSave(vm, t, true))
 				}
 				pushed, own = t, true // not again until the next token
 			case err != nil:
@@ -413,6 +417,7 @@ func watchClaudePush(ctx context.Context, run claudeRun, on func() (bool, error)
 					say("auth claude: %s put back: the machine's copy had changed", t)
 				}
 				pushed, own, checked = t, false, time.Now()
+				o.err("noting it", claudeMarkSave(vm, t, false))
 			}
 		case want && gone && (first || pushed.AccessToken != ""), !want && (pushed.AccessToken != "" || first && !gone):
 			if err := claudeRemove(ctx, run); err != nil {
@@ -423,6 +428,7 @@ func watchClaudePush(ctx context.Context, run claudeRun, on func() (bool, error)
 			if pushed.AccessToken != "" {
 				say("auth claude: taken out of the machine")
 			}
+			o.err("noting it", claudeMarkRemove(vm))
 			pushed, own = claudeauth.Token{}, false
 		}
 		first = false
@@ -456,8 +462,11 @@ func startClaudeAuth(ctx context.Context, t *ui.Task, p *project.Project, s *set
 	switch {
 	case errors.Is(err, errOwnLogin):
 		t.Warn("auth claude: %v (~/%s)", err, claudeauth.CredFile)
+		claudeMarkSave(p.VM(), tok, true)
 	case err != nil:
 		t.Warn("auth claude: handing on the login: %v", err)
+	default:
+		claudeMarkSave(p.VM(), tok, false) // the status; its bridge notes it again
 	}
 }
 
@@ -478,7 +487,7 @@ func claudeStartToken(ctx context.Context, out startOut) (tok claudeauth.Token, 
 	tok, err = claudeauth.Load(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		out.Warn("auth = claude, but there is no login to hand on: vmchamp auth claude login")
+		out.Warn("auth %s", cmp.Or(claudeLoginWarning(time.Now()), "claude: no shared login yet: vmchamp auth claude login"))
 		return tok, false
 	case err != nil:
 		out.Warn("auth claude: %v", err)
@@ -755,10 +764,8 @@ func claudeAddHints(w io.Writer, p *project.Project, s *settings.Settings) {
 		ui.Hint(w, "Claude Code in it reaches Anthropic only with a rule (network filtered): %s",
 			ui.Cyan("vmchamp filter add"+machineOpt(p.Name)+" "+claudeRule))
 	}
-	if path, err := claudeTokenFile(); err == nil {
-		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-			ui.Hint(w, "log in first: %s", ui.Cyan("vmchamp auth claude login"))
-		}
+	if warn := claudeLoginWarning(time.Now()); warn != "" {
+		ui.Warn(w, "%s", warn)
 	}
 }
 
@@ -795,6 +802,8 @@ func authCmd(ctx context.Context, args []string) error {
 	}
 	p := authProject()
 	switch pos[1] {
+	case "status":
+		return claudeStatus(ctx, os.Stdout, p, time.Now())
 	case "login":
 		return claudeLogin(ctx, p)
 	case "refresh":
@@ -1090,9 +1099,15 @@ func claudeRefreshCmd(ctx context.Context) error {
 	return nil
 }
 
-// authStatus is vmchamp auth: the login machine, until when its token
-// holds and when its sign-in ends.
+// authStatus is vmchamp auth: each tool's status, today claude's.
 func authStatus(ctx context.Context, w io.Writer, p *project.Project, now time.Time) error {
+	return claudeStatus(ctx, w, p, now)
+}
+
+// claudeStatus is vmchamp auth claude status: the login machine, until
+// when its token holds, when its sign-in ends, and the machines with
+// auth = claude (claudeMachinesStatus).
+func claudeStatus(ctx context.Context, w io.Writer, p *project.Project, now time.Time) error {
 	m, err := authMachine(ctx, p)
 	if err != nil {
 		return err
@@ -1115,6 +1130,7 @@ func authStatus(ctx context.Context, w io.Writer, p *project.Project, now time.T
 	t, err := claudeauth.Load(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
+		t = claudeauth.Token{}
 		fmt.Fprintln(w, "  token          none")
 	case err != nil:
 		return err
@@ -1142,8 +1158,7 @@ func authStatus(ctx context.Context, w io.Writer, p *project.Project, now time.T
 			fmt.Fprintf(w, "  sign-in ends   %s (%s)\n", whenLong(ends), relTime(ends, now))
 		}
 	}
-	fmt.Fprintln(w, ui.Dim(claudeGetsIt))
-	return nil
+	return claudeMachinesStatus(ctx, w, t, now)
 }
 
 // claudeVersionWait bounds the overview's look at Claude Code's version:

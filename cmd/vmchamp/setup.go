@@ -589,6 +589,7 @@ func runSetup(ctx context.Context, p *project.Project, cur *settings.Settings, p
 	choice := choiceAsk
 	h := settings.DetectHost()
 	h.Git = isGitRepo(p.Dir)
+	h.LoginWarns = authLogins()
 	propose := settings.Defaults(h)
 	if cur != nil {
 		propose = *cur
@@ -877,13 +878,6 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	kv("ssh agent", onOff(s.SSHAgent))
 	kv("clipboard", s.Clipboard.String())
 	kv("notify", map[bool]string{true: "no", false: "yes"}[s.NoNotify])
-	if len(s.Auth) > 0 || all {
-		v := strings.Join(s.Auth, ", ")
-		if v == "" {
-			v = "none"
-		}
-		kv("auth", v+ui.Aside("experimental: logins from vmchamp auth"))
-	}
 	if s.NoSudo {
 		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+thisSetup().RootAlias(cmp.Or(s.Name, "NAME"))))
 	} else {
@@ -925,5 +919,28 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	if s.Features != "" || all {
 		kv("features", featuresText(s))
 	}
+	if len(s.Auth) > 0 || all {
+		kv("logins", loginsText(s))
+	}
 	return ls
+}
+
+// loginsText is the setting auth for settingsLines: the tools, or none,
+// with the warning of one without a shared login on the host.
+func loginsText(s *settings.Settings) string {
+	if len(s.Auth) == 0 {
+		return "none" + ui.Aside("experimental: shared logins of vmchamp auth")
+	}
+	v := strings.Join(s.Auth, " ")
+	ws := authLogins()
+	var warns []string
+	for _, t := range s.Auth {
+		if w := ws[t]; w != "" {
+			warns = append(warns, w)
+		}
+	}
+	if len(warns) > 0 {
+		return v + " " + ui.Yellow(strings.Join(warns, " · "))
+	}
+	return v + ui.Aside("experimental: shared logins of vmchamp auth")
 }

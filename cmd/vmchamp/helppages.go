@@ -453,8 +453,8 @@ editor closes, report errors and what a change means.`,
 	},
 	"auth": {
 		usage: []string{"auth [claude COMMAND]"},
-		about: `Show the logins your machines share: the login machine auth, until
-when its token holds and when its sign-in ends.`,
+		about: `Show the logins your machines share: for each tool its status
+(vmchamp auth claude status).`,
 		extra: [2]string{"EXPERIMENTAL:", authExtra},
 		cmds:  authCommands,
 		descs: subDescs(authCommands, authSubDescs),
@@ -502,6 +502,13 @@ machine. Its bridge does it within seconds; a login of its own stays.`,
 			"vmchamp auth rm claude",
 			"vmchamp auth rm claude -m api",
 		},
+	},
+	"auth claude status": {
+		usage: []string{"auth claude status"},
+		about: `Show the login machine auth, its token and sign-in end, and the
+machines with auth = claude: whether each has the current token.`,
+		opts:     [][2]string{},
+		examples: []string{"vmchamp auth claude status"},
 	},
 	"auth claude login": {
 		usage: []string{"auth claude login"},

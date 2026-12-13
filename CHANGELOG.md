@@ -45,6 +45,20 @@ section after the version it tags).
   login of its own is left alone. May break with a Claude Code update.
   Guide page `auth`.
 
+- `vmchamp auth claude status` (experimental): the login machine, the
+  token, the sign-in end, and now also the machines with
+  `auth = ["claude"]`: running or stopped, and whether each has the
+  current token, an older one (until or since when), none, or a login of
+  its own, with when it got it. Never the token. `vmchamp auth` shows the
+  same for Claude Code.
+
+- setup has a row `logins` of its own for the setting `auth` (it was
+  under advanced): a tick per tool, so far `claude`. A ticked tool
+  without a shared login on the host warns in yellow
+  (`claude: no shared login yet: vmchamp auth claude login`), but saves;
+  `vmchamp auth add claude`, the machine's start and the settings in
+  `vmchamp status` warn the same.
+
 - Filter groups `@codex` (OpenAI's Codex CLI: sign-in, the model, its
   installer) and `@antigravity` (Google's Antigravity CLI: sign-in, the
   model, its install script), without their telemetry.

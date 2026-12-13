@@ -144,7 +144,7 @@ func Rows(s *Settings, h Host) []ui.Row {
 			Ends: func() (bool, bool) { return yesNoEnds(!s.NoSudo) },
 		},
 	}
-	return append(append(append(rows, mountsRow(s)), featureRows(s, h)...), devicesRow(s, h), advancedRow(s, h))
+	return append(append(append(rows, mountsRow(s)), featureRows(s, h)...), loginsRow(s, h), devicesRow(s, h), advancedRow(s, h))
 }
 
 // GlobalMounts are the mounts of vmchamp's config, every machine's (the
@@ -191,7 +191,7 @@ func advancedRow(s *Settings, h Host) ui.Row {
 }
 
 // advancedRows are the rows of the form's advanced Sub: the size by
-// hand, the disk, git, ssh agent, nested, clone, clipboard, notify and auth; a vm's
+// hand, the disk, git, ssh agent, nested, clone, clipboard and notify; a vm's
 // hidden on container.
 func advancedRows(s *Settings, h Host) []ui.Row {
 	rows := []ui.Row{
@@ -305,20 +305,6 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 			Note: func() string { return pick(!s.NoNotify, "notices on this host", "no notices here") },
 			Move: func(d int) { s.NoNotify = !toggle(!s.NoNotify, d) },
 			Ends: func() (bool, bool) { return yesNoEnds(!s.NoNotify) },
-		},
-		ui.Row{
-			Label: "auth", Value: func() string { return authValue(s) }, Values: func() []string { return []string{"none", "claude"} },
-			Note: func() string {
-				return pick(s.AuthClaude(), "experimental: Claude Code gets the login of vmchamp auth", "Claude Code logs in itself")
-			},
-			Move: func(d int) {
-				on := toggle(s.AuthClaude(), d)
-				s.Auth = nil
-				if on {
-					s.Auth = []string{"claude"}
-				}
-			},
-			Ends: func() (bool, bool) { return yesNoEnds(s.AuthClaude()) },
 		})
 }
 
@@ -347,7 +333,6 @@ func advancedChanges(s *Settings, h Host) []string {
 	add(s.Clone != d.Clone, "clone", yesNo(s.Clone))
 	add(s.Clipboard != d.Clipboard, "clipboard", s.Clipboard.String())
 	add(s.NoNotify != d.NoNotify, "notify", yesNo(!s.NoNotify))
-	add(!slices.Equal(s.Auth, d.Auth), "auth", authValue(s))
 	return cs
 }
 
@@ -654,7 +639,57 @@ func authValue(s *Settings) string {
 	if len(s.Auth) == 0 {
 		return "none"
 	}
-	return strings.Join(s.Auth, ",")
+	return strings.Join(s.Auth, " ")
+}
+
+// loginDescs say what each tool of AuthTools gets from vmchamp auth.
+var loginDescs = map[string]string{"claude": "Claude Code gets the login of vmchamp auth claude"}
+
+// loginsRow is the form's logins row, the setting auth: a Sub with a tick
+// per tool of AuthTools, as the features. Runtime, not a feature: the
+// machine's bridge hands the login on, live, no rebuild. A ticked tool
+// without a shared login on the host (Host.LoginWarns) warns in yellow,
+// but saves: the machine gets the login once there is one.
+func loginsRow(s *Settings, h Host) ui.Row {
+	var sub []ui.Row
+	for _, t := range AuthTools {
+		on := func() bool { return slices.Contains(s.Auth, t) }
+		sub = append(sub, ui.Row{
+			Label: t, Value: func() string { return yesNo(on()) }, Values: yesNoValues,
+			Note: func() string { return loginDescs[t] },
+			Warn: func() string { return pick(on(), h.LoginWarns[t], "") },
+			Move: func(d int) {
+				if toggle(on(), d) == on() {
+					return
+				}
+				if on() {
+					s.Auth = slices.DeleteFunc(slices.Clone(s.Auth), func(o string) bool { return o == t })
+				} else {
+					s.Auth = append(slices.Clone(s.Auth), t)
+				}
+				slices.Sort(s.Auth)
+				if len(s.Auth) == 0 {
+					s.Auth = nil
+				}
+			},
+			Ends: func() (bool, bool) { return yesNoEnds(on()) },
+		})
+	}
+	return ui.Row{
+		Label: "logins",
+		Value: func() string { return authValue(s) },
+		Note:  func() string { return "experimental: shared logins of vmchamp auth" },
+		Warn: func() string {
+			var ws []string
+			for _, t := range s.Auth {
+				if w := h.LoginWarns[t]; w != "" {
+					ws = append(ws, w)
+				}
+			}
+			return strings.Join(ws, " · ")
+		},
+		Sub: sub,
+	}
 }
 
 func yesNo(b bool) string {

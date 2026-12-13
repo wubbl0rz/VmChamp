@@ -136,7 +136,7 @@ func TestClaudeSourceNeverForwardsRefresh(t *testing.T) {
 	machine, machinePath := fakeClaudeMachine(t)
 	runWatcher(t, func(ctx context.Context) { watchClaudeSource(ctx, loginP, login, log.say) })
 	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, func() (bool, error) { return true, nil }, log.say)
+		watchClaudePush(ctx, machine, "", func() (bool, error) { return true, nil }, log.say)
 	})
 	eventually(t, "the machine has the token", func() bool { return machineToken(machinePath).Same(tok) })
 	for _, f := range []string{tokenFile, machinePath} {
@@ -163,7 +163,7 @@ func TestClaudePushAfterChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, func() (bool, error) { return on.Load(), nil }, log.say)
+		watchClaudePush(ctx, machine, "", func() (bool, error) { return on.Load(), nil }, log.say)
 	})
 	eventually(t, "first token", func() bool { return machineToken(machinePath).Same(t1) })
 	claudeauth.Save(tokenFile, t2)
@@ -183,7 +183,7 @@ func TestClaudePushNotExpired(t *testing.T) {
 	machine, machinePath := fakeClaudeMachine(t)
 	claudeauth.Save(tokenFile, fakeClaudeToken(1, -time.Minute))
 	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, func() (bool, error) { return true, nil }, log.say)
+		watchClaudePush(ctx, machine, "", func() (bool, error) { return true, nil }, log.say)
 	})
 	time.Sleep(50 * time.Millisecond)
 	if _, err := os.Stat(machinePath); !os.IsNotExist(err) {
@@ -203,7 +203,7 @@ func TestClaudePushKeepsOwnLogin(t *testing.T) {
 	var on atomic.Bool
 	on.Store(true)
 	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, func() (bool, error) { return on.Load(), nil }, log.say)
+		watchClaudePush(ctx, machine, "", func() (bool, error) { return on.Load(), nil }, log.say)
 	})
 	eventually(t, "said once", func() bool { return strings.Contains(log.String(), "login of its own") })
 	time.Sleep(30 * time.Millisecond)
@@ -314,7 +314,7 @@ func TestClaudeSourceSavesEnds(t *testing.T) {
 	fakeLogin(t, loginPath, fakeClaudeToken(1, 8*time.Hour), ends1)
 	runWatcher(t, func(ctx context.Context) { watchClaudeSource(ctx, loginP, login, log.say) })
 	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, func() (bool, error) { return true, nil }, log.say)
+		watchClaudePush(ctx, machine, "", func() (bool, error) { return true, nil }, log.say)
 	})
 	eventually(t, "ends saved", func() bool { got, err := claudeauth.LoadEnds(endsFile); return err == nil && got.Equal(ends1) })
 	tok2 := fakeClaudeToken(2, 8*time.Hour)
@@ -459,7 +459,7 @@ func TestClaudePushPutsBack(t *testing.T) {
 	tok := fakeClaudeToken(1, 8*time.Hour)
 	claudeauth.Save(tokenFile, tok)
 	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, func() (bool, error) { return true, nil }, log.say)
+		watchClaudePush(ctx, machine, "", func() (bool, error) { return true, nil }, log.say)
 	})
 	eventually(t, "handed on", func() bool { return machineToken(machinePath).Same(tok) })
 	gutted := tok
@@ -494,7 +494,7 @@ func TestAuthComplete(t *testing.T) {
 		want  string
 	}{
 		{[]string{""}, "claude add rm"},
-		{[]string{"claude", ""}, "login refresh logout"},
+		{[]string{"claude", ""}, "status login refresh logout"},
 		{[]string{"claude", "re"}, "refresh"},
 		{[]string{"claude", "login", ""}, ""},
 		{[]string{"other", ""}, ""},
@@ -519,11 +519,11 @@ func TestAuthComplete(t *testing.T) {
 // Usage errors name the valid words.
 func TestAuthUsage(t *testing.T) {
 	for args, want := range map[string]string{
-		"auth other":         "one of claude, add, rm",
-		"auth add":           "which tool? As in: vmchamp auth add claude",
-		"auth claude -m x":   "-m is add's and rm's",
-		"auth claude":        "want one of login, refresh, logout",
-		"auth claude status": "want one of login, refresh, logout",
+		"auth other":        "one of claude, add, rm",
+		"auth add":          "which tool? As in: vmchamp auth add claude",
+		"auth claude -m x":  "-m is add's and rm's",
+		"auth claude":       "want one of status, login, refresh, logout",
+		"auth claude other": "want one of status, login, refresh, logout",
 	} {
 		_, stderr, code := runMain(t, strings.Fields(args)...)
 		if code != 2 || !strings.Contains(stderr, want) {
@@ -559,7 +559,7 @@ func TestAuthAddRm(t *testing.T) {
 	if err != nil || !slices.Equal(load().Auth, []string{"claude"}) {
 		t.Fatalf("add: %v %q", err, load().Auth)
 	}
-	for _, want := range []string{"auth: claude added", "within seconds (no restart)", ruleCmd, "log in first: vmchamp auth claude login"} {
+	for _, want := range []string{"auth: claude added", "within seconds (no restart)", ruleCmd, "claude: no shared login yet: vmchamp auth claude login"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("add: no %q in\n%s", want, out)
 		}
@@ -590,7 +590,7 @@ func TestAuthAddRm(t *testing.T) {
 		t.Fatal(err)
 	}
 	claudeauth.Save(tokenFile, fakeClaudeToken(1, 8*time.Hour))
-	if out, _ = change(true, "claude"); strings.Contains(out, "hint") {
+	if out, _ = change(true, "claude"); strings.Contains(out, "hint") || strings.Contains(out, "warning") {
 		t.Errorf("hints with the rule and a login:\n%s", out)
 	}
 	// Network internet: no rule hint either.
@@ -601,7 +601,7 @@ func TestAuthAddRm(t *testing.T) {
 	mustSave(t, p, s)
 	path, _ := p.RulesFile()
 	os.Remove(path)
-	if out, _ = change(true, "claude"); strings.Contains(out, "filter add") || !strings.Contains(out, "log in first") {
+	if out, _ = change(true, "claude"); strings.Contains(out, "filter add") || !strings.Contains(out, "no shared login yet") {
 		t.Errorf("network internet:\n%s", out)
 	}
 }
