@@ -213,6 +213,10 @@ func BuildVMLayer(ctx context.Context, o VMLayerOptions) (VMLayerFiles, error) {
 	for _, f := range []string{vmStateFile, vmConsoleFile, vmNetdLog, vmHostKeyFile} {
 		os.Remove(filepath.Join(tmp, f))
 	}
+	// Its package downloads are gone again; every machine keeps the layer.
+	if err := trimDisk(filepath.Join(tmp, vmOverlayFile)); err != nil {
+		ui.Sub(cmpWriter(o.Log), "giving back the layer's free space: %v", err)
+	}
 	// noFlush: QEMU wrote it on exit without a flush.
 	if err := syncPath(filepath.Join(tmp, vmOverlayFile)); err != nil {
 		return VMLayerFiles{}, err

@@ -66,7 +66,7 @@ func (krunHV) leftovers() []string {
 
 // start runs vmchamp-krun detached. It answers on its control socket before
 // the vm starts: what fails after that ends it, with the reason in krunErrFile.
-func (krunHV) start(ctx context.Context, s VMSpec) (int, error) {
+func (k krunHV) start(ctx context.Context, s VMSpec) (int, error) {
 	bin, err := KrunTool()
 	if err != nil {
 		return 0, err
@@ -74,6 +74,12 @@ func (krunHV) start(ctx context.Context, s VMSpec) (int, error) {
 	spec, err := krunSpec(s)
 	if err != nil {
 		return 0, err
+	}
+	// Stop did, but not if the vm crashed or was powered off inside.
+	for _, d := range spec.Disks {
+		if d.Qcow2 && !d.ReadOnly {
+			k.trimDisk(d.Path)
+		}
 	}
 	in, err := json.Marshal(spec)
 	if err != nil {

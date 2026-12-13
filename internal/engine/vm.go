@@ -26,6 +26,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // The vm backend: a VM (hypervisor) booting the distro's own kernel. A machine
@@ -731,7 +732,16 @@ func (VMBackend) Stop(ctx context.Context, log io.Writer, name string) error {
 		return err
 	}
 	forgetTarget(name)
-	return vmStop(ctx, run, vmStopTimeout)
+	if err := vmStop(ctx, run, vmStopTimeout); err != nil {
+		return err
+	}
+	// Only space: the machine did stop.
+	if dir, err := vmDir(name); err == nil {
+		if err := trimDisk(filepath.Join(dir, vmOverlayFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			ui.Sub(log, "giving back the disk's free space: %v", err)
+		}
+	}
+	return nil
 }
 
 func (b VMBackend) Down(ctx context.Context, log io.Writer, name string) error {

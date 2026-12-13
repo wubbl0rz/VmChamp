@@ -70,6 +70,21 @@ type usbPlugger interface {
 	syncUSB(ctx context.Context, run string, picks []usb.Match) (USBSync, error)
 }
 
+// diskTrimmer is a hypervisor whose vms do not give the host back the space
+// the guest frees in a qcow2 disk. trimDisk does, for one that no vm has open.
+type diskTrimmer interface {
+	trimDisk(path string) error
+}
+
+// trimDisk has the qcow2 path, which no vm has open, take no more space than
+// it needs.
+func trimDisk(path string) error {
+	if t, ok := hyper.(diskTrimmer); ok {
+		return t.trimDisk(path)
+	}
+	return nil
+}
+
 // hyper is this host's hypervisor; a var for tests.
 var hyper = hostHypervisor
 
