@@ -40,8 +40,8 @@ value the steps do not reach (as `cpus=6`) is set with
 [KEY=VALUE](#keyvalue). A grey note beside each value says what it means
 (`medium` · 4 CPUs, 8 GiB) and follows it as it changes. The arrows beside a
 value show which way it can go: the one toward the first or last value is
-dim there. The name row shows a cursor: typing renames. Enter goes to the next setting; `advanced …` and
-`features …` (the … marks a list of their own) open with Enter only, Enter or
+dim there. The name row shows a cursor: typing renames. Enter goes to the next setting; `advanced …`,
+`features …` and `logins …` (the … marks a list of their own) open with Enter only, Enter or
 Esc goes back. `custom setup …`, the last row, opens your editor with Enter
 ([Custom setup](#custom-setup)). In the features list
 ←→ or space switch one feature on or off; the whole list at once is
@@ -100,6 +100,7 @@ show.
 | `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. While the machine runs, also `internet (until stop)` and `all (until stop)`: only until it stops, the saved mode stays; each only when it is not the saved mode, neither from `closed`. See [network modes](network.md) |
 | `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
 | `features` | software to install; see [features](features.md) |
+| `logins` | the setting `auth`, experimental: a tick per tool whose shared login the machine gets, so far `claude` ([vmchamp auth claude](auth.md)); none by default; applies at once, no new machine. A ticked tool without a shared login on the host warns in yellow (`claude: no shared login yet: vmchamp auth claude login`), and the form saves it: the machine gets the login once there is one |
 | `mounts` | more host dirs, live, read-only unless `:rw`; shown only, changed with [mounts](mounts.md) or `mounts=` |
 | `devices` | host USB devices the machine gets, live (below); Enter opens the list of the host's devices, typing searches it |
 
@@ -115,7 +116,6 @@ Under advanced (Enter opens it):
 | `clone` | `/work` is a git repo of the machine's own (below) |
 | `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused; applies at once |
 | `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host's desktop, or in your ssh terminal; `no`: nothing; applies at once |
-| `auth` | experimental: `claude`: Claude Code in the machine gets the login of [vmchamp auth claude](auth.md); `none` (default): it logs in itself; applies at once |
 
 `max` is all host CPUs but one and 2/3 of its memory. Containers have no size,
 disk or nested. `vmchamp setup balloon=false` (or `balloon = false` in the

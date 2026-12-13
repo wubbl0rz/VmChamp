@@ -12,8 +12,8 @@ Logins your machines share: one Claude Code login for your machines
 ```text
 Usage: vmchamp auth [claude COMMAND]
 
-Show the logins your machines share: the login machine auth, until
-when its token holds and when its sign-in ends.
+Show the logins your machines share: for each tool its status
+(vmchamp auth claude status).
 
 EXPERIMENTAL:
   May break with a Claude Code update. I'm no lawyer, but as I read
@@ -34,8 +34,10 @@ Examples:
   vmchamp auth claude login
 ```
 
-`vmchamp auth` shows the login machine, until when the token holds and when
-the sign-in ends (never the token):
+`vmchamp auth` shows each tool's status, today Claude Code's as
+`vmchamp auth claude status` shows it: the login machine, until when the
+token holds, when the sign-in ends and the machines with `auth = claude`
+(never the token):
 
 ```text
 claude  one Claude Code login for your machines (experimental)
@@ -43,7 +45,9 @@ claude  one Claude Code login for your machines (experimental)
   Claude Code    2.1.346 · updated Sun 09:12 (5 h ago)
   token          valid until Sun 21:46 (7h12m0s), got 14:34
   sign-in ends   Mon 11.01. 13:10 (in 28 days)
-next: turn it on for a machine with  vmchamp auth add claude -m NAME
+  machines       2 with auth = claude
+    api  running  current token · got 14:34 (12 min ago)
+    web  stopped  an older token, expired 13:46 · got 05:46 (9 h ago) · its start hands on the current one
 ```
 
 Without it, Claude Code in each machine logs in by itself (`/login`), one
@@ -56,8 +60,8 @@ browser login per machine. With it you log in once:
    mise (below) and runs `claude auth login`: open the URL it shows in your
    browser and paste the code back.
 2. `vmchamp auth add claude -m NAME` for each machine that should use it
-   (none by default; it sets the setting `auth`, which the setup form has
-   under advanced). It applies at once, also to a running machine.
+   (none by default; it sets the setting `auth`, the setup form's row
+   `logins`). It applies at once, also to a running machine.
 
 The login machine keeps running; Claude Code there is the only one that logs
 in and refreshes the login. vmchamp never talks to Anthropic itself.
@@ -175,7 +179,10 @@ It adds `claude` to the machine's setting `auth`; its bridge hands the login
 on within seconds, no restart. In network mode `filtered` without a rule for
 `@claude-code` it shows the command that adds one (it never adds it itself):
 `vmchamp filter add -m NAME allow name/https @claude-code:@https`. Without a
-login on the host yet it says `log in first: vmchamp auth claude login`.
+shared login on the host it warns
+`claude: no shared login yet: vmchamp auth claude login` (or that the sign-in
+ended), and so do the setup form's row `logins` and the machine's start; the
+setting is saved anyway, and the machine gets the login once there is one.
 
 ## vmchamp auth rm
 
@@ -211,6 +218,7 @@ EXPERIMENTAL:
   unmodified Claude Code.
 
 Commands:
+  status   the login, its token and the machines that get it
   login    start the login machine and log Claude Code in there
   refresh  renew the token in the login machine and read it
   logout   log Claude Code out there; machines lose the login
@@ -222,6 +230,34 @@ Examples:
   vmchamp auth claude login
   vmchamp auth add claude -m api
 ```
+
+## vmchamp auth claude status
+
+```text
+Usage: vmchamp auth claude status
+
+Show the login machine auth, its token and sign-in end, and the
+machines with auth = claude: whether each has the current token.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp auth claude status
+```
+
+The lines of `vmchamp auth` above. For each machine with `auth = claude`:
+whether it is running, and what its bridge last handed on: `current token`,
+`an older token` (until or since when), `no token`, or
+`a login of its own: left alone`; with when it got it. The bridge notes that
+on the host next to the token (`claude-machines/` in the same dir: the
+token's fingerprint and expiry, never the token), so the status asks no
+machine. A stopped machine keeps the last token it got until its start
+hands on the current one.
+
+After a host reboot the host's copy of the token is gone (it lives in the
+runtime dir) until the login machine runs again: `vmchamp auth claude login`
+starts it and hands its login on.
 
 ## vmchamp auth claude login
 

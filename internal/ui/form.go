@@ -52,6 +52,11 @@ type Row struct {
 	// the reason stands in yellow below the rows while the row is
 	// chosen, and the buttons refuse with it until another value is.
 	Unusable func() string
+	// Warn, while it returns a warning, says the value can be saved but
+	// lacks something to work yet (a login not made): the warning stands
+	// in yellow instead of Note, and below the rows while the row is
+	// chosen. Saving is not refused.
+	Warn func() string
 	// Sub makes the row open a menu of its own rows (the features), shown
 	// with "…" after its label: Enter opens it (←→ and space do nothing),
 	// Enter or Esc goes back. Move is unused; Value and
@@ -93,6 +98,14 @@ func (r *Row) unusable() string {
 		return ""
 	}
 	return r.Unusable()
+}
+
+// warning is the row's Warn, "" if none.
+func (r *Row) warning() string {
+	if r.Warn == nil || r.hidden() {
+		return ""
+	}
+	return r.Warn()
 }
 
 // Button is one of the buttons below a Form's rows.
@@ -583,10 +596,14 @@ func (f *form) frame(final bool) []string {
 		}
 		line := fmt.Sprintf("  %s %s %s%s", mark, paint(dim, fmt.Sprintf("%-*s", lw, label(r, final))), lead, v)
 		note := cmp.Or(why, noteOf(r))
+		warn := why == "" && r.warning() != ""
+		if warn {
+			note = r.warning()
+		}
 		if note != "" && room > 3 {
 			style := dim
-			if chosen && why != "" && f.flash != "" {
-				style = yellow // ←→ or space tried it: this is why not
+			if chosen && why != "" && f.flash != "" || warn {
+				style = yellow // ←→ or space tried it: this is why not; or a warning
 			}
 			line += pad + "  " + paint(style, Cut(note, room))
 		}
@@ -619,6 +636,8 @@ func (f *form) frame(final bool) []string {
 		foot = append(foot, "    "+Cut(strings.Join(strings.Fields(r.TypeHelp), " "), wd-4))
 	case !f.onButtons && r.unusable() != "":
 		foot = append(foot, "    "+paint(yellow, Cut(r.unusable(), wd-4)))
+	case !f.onButtons && r.warning() != "":
+		foot = append(foot, "    "+paint(yellow, Cut(r.warning(), wd-4)))
 	default:
 		foot = append(foot, "")
 	}
