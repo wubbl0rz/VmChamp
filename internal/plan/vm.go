@@ -484,6 +484,11 @@ func vmStep(d *Distro, u string) string {
 		`mkdir -p /etc/systemd/system/vmchamp-host-keys.service.d`,
 		`printf '%s\n' '[Unit]' 'ConditionVirtualization=!vm' > /etc/systemd/system/vmchamp-host-keys.service.d/vm.conf`,
 		`systemctl mask sshd-keygen@rsa.service sshd-keygen@ecdsa.service sshdgenkeys.service`,
+		// vmchamp's root ssh logins (start's first one included) would wait
+		// ~0.3 s for root's user manager, which nothing of ours uses: root's
+		// sessions still get /run/user/0 (user-runtime-dir@0), only
+		// `systemctl --user` as root is gone.
+		`systemctl mask user@0.service`,
 		`sed -i '/^HostKey /d' /etc/ssh/sshd_config`,
 		`sed -i '1i HostKey `+hostKey+`' /etc/ssh/sshd_config`,
 	)

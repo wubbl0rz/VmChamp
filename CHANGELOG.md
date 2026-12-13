@@ -71,6 +71,10 @@ section after the version it tags).
   slower setting of the hostname at boot (sshd is up ~0.8 s sooner), and
   start notices sooner when the machine answers ssh. Every vm machine is
   made anew once (new MachineRev).
+- A vm machine's first root login (vmchamp's own, at start) no longer
+  waits ~0.3 s for root's user manager: vm machines have `user@0.service`
+  masked. Root keeps /run/user/0; `systemctl --user` as root is gone.
+  Every vm machine is made anew once (new MachineRev).
 
 ### Fixed
 
