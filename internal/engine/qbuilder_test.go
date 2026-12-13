@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,7 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/wubbl0rz/VmChamp/internal/netd"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
 func TestQBuilderSpec(t *testing.T) {
@@ -142,5 +146,66 @@ func TestQBuilderDocker(t *testing.T) {
 	defer cancel()
 	if err := b.serveDocker(ctx, filepath.Join(dir, "none.sock")); err == nil {
 		t.Error("no dockerd, no error")
+	}
+}
+
+// The builder is told to power off over its ssh: whether it answers or goes
+// down before that, it took the command.
+func TestQBuilderPoweroff(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	_, line, err := runcfg.EnsureKey(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := os.MkdirTemp("/tmp", "qb") // a socket's path is short
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(run)
+	if qbuilderPoweroff(context.Background(), run) {
+		t.Error("nobody there, and it took the command")
+	}
+
+	f := newFakeSSHD(t)
+	if f.pub, _, _, _, err = ssh.ParseAuthorizedKey([]byte(line)); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("unix", filepath.Join(run, qbuilderSSHSock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go f.serve(c)
+		}
+	}()
+	var cmd atomic.Value
+	for name, c := range map[string]struct {
+		code uint32
+		drop bool
+		want bool
+	}{"answers": {want: true}, "goes down": {drop: true, want: true}, "refuses": {code: 1}} {
+		f.handle = func(s string, _ io.Reader, _, _ io.Writer) uint32 {
+			cmd.Store(s)
+			if c.drop {
+				(<-f.clients).Close()
+			}
+			return c.code
+		}
+		for len(f.clients) > 0 {
+			<-f.clients
+		}
+		if got := qbuilderPoweroff(context.Background(), run); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+		if s, _ := cmd.Load().(string); !strings.Contains(s, "systemctl") || !strings.Contains(s, "poweroff") {
+			t.Errorf("%s: ran %q", name, s)
+		}
 	}
 }

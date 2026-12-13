@@ -411,6 +411,9 @@ func (st *starter) checkHost() error {
 			return err
 		}
 	}
+	if c := engine.CapsOf(s.Backend); s.Devices != "" && c.Kind == engine.KindVM && !c.USB {
+		return fmt.Errorf("devices: a vm gets no USB devices on this system; take them out: %s", setupCommand(p))
+	}
 	if s.OnEngine() {
 		// Before any build: e.g. no container starts without the tun device.
 		if err := engine.CheckEngine(st.ctx, machineDirs(p, s)...); err != nil {

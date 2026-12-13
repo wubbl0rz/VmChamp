@@ -107,6 +107,25 @@ take the new place. `add` warns and asks when a machine writes on the way.
 
 A read-only mount has neither problem: the machine can only read it.
 
+### A vm on macOS
+
+There the vm's own process serves `/work`, the home and the mounts
+(libkrun). macOS's sandbox confines it to those directories, the vm's disks
+and its sockets: what breaks out of the vm gets to nothing else of yours.
+What is different from Linux:
+
+- **Names:** the Mac's file system usually ignores case. `Readme` and
+  `readme` are one file, in `/work`, the home and the mounts. The machine's
+  own disk (`/srv`, `/var/tmp`) tells them apart.
+- **Owners:** every file is yours on the Mac. Who owns it in the machine is
+  kept in its extended attribute `user.containers.override_stat`. The mode is
+  the same on both sides, only that you can always read and write on the
+  Mac, and that a setuid bit stays in the machine.
+- **Moved or replaced:** a directory moved away while the machine runs can
+  no longer be changed from it. Move it back, or stop and start.
+- **File systems:** the directory must be on one that finds files by their
+  number: APFS and HFS+ do. Start refuses others, most network shares among
+  them.
 
 ## vmchamp mounts add
 

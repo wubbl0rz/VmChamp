@@ -8,9 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/ulikunitz/xz"
+
+	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 )
 
 // The arm64 distros pack their kernels differently, and a hypervisor without
@@ -85,6 +88,38 @@ func arm64Image(b []byte) ([]byte, error) {
 		}
 	}
 	return nil, errors.New("kernel: packed too many times")
+}
+
+// unpackArm64Kernel replaces the arm64 kernel file path by its plain Image.
+// Every boot of every machine on the base reads it, so it is done once.
+func unpackArm64Kernel(path string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	img, err := arm64Image(b)
+	if err != nil {
+		return err
+	}
+	if len(img) == len(b) {
+		return nil
+	}
+	return fsutil.WriteFile(path, img, 0o644)
+}
+
+// plainKernel checks that the kernel file path is a plain arm64 Image:
+// libkrun starts anything.
+func plainKernel(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b := make([]byte, len(arm64ImageMagic))
+	if _, err := f.ReadAt(b, arm64ImageMagicAt); err != nil || string(b) != arm64ImageMagic {
+		return fmt.Errorf("kernel %s: not a plain arm64 Image", path)
+	}
+	return nil
 }
 
 // unpackKernel decompresses b of the zboot compression typ, up to kernelImageMax.

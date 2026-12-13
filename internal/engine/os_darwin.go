@@ -4,6 +4,7 @@ package engine
 
 import (
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -42,3 +43,24 @@ func pingSocket() (int, error) {
 
 // dieWithParent: no Pdeathsig here; the child outlives a killed parent.
 func dieWithParent() *syscall.SysProcAttr { return nil }
+
+// osUserRunDir is ~/Library/Caches/vmchamp/run: macOS has no runtime dir, and
+// every night it deletes what was not used for three days from /tmp
+// (tmp_cleaner) and $TMPDIR (dirhelper). Without its pidfile a machine that
+// still runs would look stopped, and start would boot a second one on its disk.
+func osUserRunDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "/nonexistent"
+	}
+	return filepath.Join(home, "Library", "Caches", "vmchamp", "run")
+}
+
+// osMakeUserRunDir makes dir if it is osUserRunDir. If the home's path is too
+// long for the sockets in it, it does not, and /tmp and $TMPDIR are used all
+// the same.
+func osMakeUserRunDir(dir string) {
+	if dir == osUserRunDir() && len(runDirIn(filepath.Join(dir, "vmchamp"), ""))+1+sockNameMax < sunPathMax {
+		os.MkdirAll(dir, 0o700)
+	}
+}

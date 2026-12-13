@@ -2,6 +2,10 @@ package check
 
 import "github.com/wubbl0rz/VmChamp/internal/engine"
 
+// builderLabel is the builder VM in checks, vmToolsPart the cache of what
+// runs vms.
+const builderLabel, vmToolsPart = "qemu builder", "qemu"
+
 // startDocker is how to start the default engine.
 const startDocker = "sudo systemctl start docker"
 

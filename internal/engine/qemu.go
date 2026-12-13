@@ -118,6 +118,8 @@ func (qemu) wakeup(ctx context.Context, run string) error {
 	return qmpDo(ctx, run, (*qmpClient).SystemWakeup)
 }
 
+func (qemu) use(_ context.Context, _ string, pid int) (vmUse, error) { return procUse(pid) }
+
 func (qemu) vsockUp(run string) bool { return vsockUp(run) }
 
 func (qemu) dialVsock(ctx context.Context, run string, port uint32) (net.Conn, error) {

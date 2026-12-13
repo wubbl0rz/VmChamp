@@ -820,7 +820,7 @@ const vmStatsSample = 250 * time.Millisecond
 // clockTicks is the kernel's USER_HZ, which /proc/<pid>/stat counts in.
 const clockTicks = 100
 
-// Stats is each machine's qemu CPU use over vmStatsSample (relative to its CPUs) and RSS.
+// Stats is each machine's vm process' CPU use over vmStatsSample (relative to its CPUs) and RSS.
 func (VMBackend) Stats(ctx context.Context, names []string) map[string]Usage {
 	out := map[string]Usage{}
 	var mu sync.Mutex
@@ -839,7 +839,7 @@ func (VMBackend) Stats(ctx context.Context, names []string) map[string]Usage {
 			if !ok {
 				return
 			}
-			t0, c0, err := procCPU(pid)
+			u0, err := hyper.use(ctx, run, pid)
 			if err != nil {
 				return
 			}
@@ -848,20 +848,19 @@ func (VMBackend) Stats(ctx context.Context, names []string) map[string]Usage {
 				return
 			case <-time.After(vmStatsSample):
 			}
-			t1, c1, err := procCPU(pid)
+			u1, err := hyper.use(ctx, run, pid)
 			if err != nil {
 				return
 			}
-			rss, err := procRSS(pid)
-			if err != nil {
-				return
-			}
-			u := Usage{UsedBytes: int64(rss)}
+			u := Usage{UsedBytes: u1.mem}
 			if s.Balloon {
-				u.Guest, _ = hyper.guestMem(ctx, run)
+				u.Guest, err = hyper.guestMem(ctx, run)
+				if errors.Is(err, errAskGuest) {
+					u.Guest, _ = askGuestMem(ctx, name)
+				}
 			}
-			if dt := t1.Sub(t0).Seconds(); dt > 0 && s.CPUs > 0 {
-				u.CPUPercent = min(100, float64(c1-c0)/clockTicks/dt/float64(s.CPUs)*100)
+			if dt := u1.at.Sub(u0.at).Seconds(); dt > 0 && s.CPUs > 0 {
+				u.CPUPercent = min(100, (u1.cpu-u0.cpu).Seconds()/dt/float64(s.CPUs)*100)
 			}
 			mu.Lock()
 			out[name] = u
@@ -870,6 +869,48 @@ func (VMBackend) Stats(ctx context.Context, names []string) map[string]Usage {
 	}
 	wg.Wait()
 	return out
+}
+
+// askGuestWait bounds askGuestMem: ls and status wait for it.
+const askGuestWait = time.Second
+
+// askGuestMem is the memory the guest of the vm name uses, from its
+// /proc/meminfo.
+func askGuestMem(ctx context.Context, name string) (*GuestMem, error) {
+	ctx, cancel := context.WithTimeout(ctx, askGuestWait)
+	defer cancel()
+	var out HeadBuffer // the machine's: may not end
+	if err := (VMBackend{}).Exec(ctx, io.Discard, name, ExecOptions{Command: []string{"cat", "/proc/meminfo"}, Stdout: &out, Stderr: io.Discard}); err != nil {
+		return nil, err
+	}
+	return parseMeminfo(out.String())
+}
+
+// parseMeminfo counts like QEMU's balloon (guestMem): the cache is all file
+// pages.
+func parseMeminfo(s string) (*GuestMem, error) {
+	kb := map[string]int64{}
+	for l := range strings.Lines(s) {
+		k, v, _ := strings.Cut(l, ":")
+		if n, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimSpace(v), " kB"), 10, 64); err == nil && n >= 0 && n < 1<<40 {
+			kb[k] = n
+		}
+	}
+	total, free, cache := kb["MemTotal"], kb["MemFree"], kb["Buffers"]+kb["Cached"]+kb["SwapCached"]
+	if total == 0 || free+cache > total {
+		return nil, errors.New("bad /proc/meminfo")
+	}
+	return &GuestMem{UsedBytes: (total - free - cache) << 10, CacheBytes: cache << 10}, nil
+}
+
+// procUse is vmUse from /proc.
+func procUse(pid int) (vmUse, error) {
+	t, c, err := procCPU(pid)
+	if err != nil {
+		return vmUse{}, err
+	}
+	rss, err := procRSS(pid)
+	return vmUse{at: t, cpu: time.Duration(c) * time.Second / clockTicks, mem: rss}, err
 }
 
 // procCPU is pid's utime+stime in clock ticks and when it was read.

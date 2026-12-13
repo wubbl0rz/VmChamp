@@ -1,9 +1,10 @@
 package engine
 
-// The host's OS-specific calls of the engine (os_other.go: elsewhere).
+// The host's OS-specific calls of the engine (os_darwin.go: on macOS).
 
 import (
 	"os"
+	"strconv"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -26,3 +27,9 @@ func pingSocket() (int, error) {
 func dieWithParent() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 }
+
+// osUserRunDir is logind's runtime dir of the user.
+func osUserRunDir() string { return "/run/user/" + strconv.Itoa(os.Getuid()) }
+
+// osMakeUserRunDir: logind makes it.
+func osMakeUserRunDir(string) {}

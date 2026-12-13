@@ -5,6 +5,8 @@ import (
 	"compress/gzip"
 	"debug/pe"
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -107,5 +109,32 @@ func TestARM64Image(t *testing.T) {
 		if got, err := arm64Image(c.b); err == nil || got != nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %d bytes, %v, want an error with %q", name, len(got), err, c.want)
 		}
+	}
+}
+
+// A base's kernel file is unpacked once; libkrun gets nothing but that.
+func TestUnpackArm64Kernel(t *testing.T) {
+	image := bytes.Repeat([]byte("kernel "), 4000)
+	copy(image, "MZ\x40\xfa")
+	copy(image[arm64ImageMagicAt:], arm64ImageMagic)
+	p := filepath.Join(t.TempDir(), "vmlinuz")
+	for name, b := range map[string][]byte{"plain": image, "packed": gz(t, image)} {
+		os.WriteFile(p, b, 0o644)
+		if err := plainKernel(p); (err == nil) != (name == "plain") {
+			t.Errorf("%s: plainKernel %v", name, err)
+		}
+		if err := unpackArm64Kernel(p); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got, err := os.ReadFile(p); err != nil || !bytes.Equal(got, image) || plainKernel(p) != nil {
+			t.Errorf("%s: %d bytes, %v", name, len(got), err)
+		}
+	}
+	os.WriteFile(p, []byte("none"), 0o644)
+	if err := unpackArm64Kernel(p); err == nil {
+		t.Error("no kernel: no error")
+	}
+	if err := plainKernel(p); err == nil || !strings.Contains(err.Error(), p) {
+		t.Errorf("no kernel: %v", err)
 	}
 }

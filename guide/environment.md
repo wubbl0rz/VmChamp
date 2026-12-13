@@ -20,7 +20,7 @@ Where the files go: [self](self.md#where-vmchamp-keeps-its-files).
 | name | effect | example |
 |---|---|---|
 | `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` | move the vmchamp config, cache and data (`vmchamp` in each); `VMCHAMP_DIR` wins | `XDG_CACHE_HOME=/var/cache/me` |
-| `XDG_RUNTIME_DIR` | holds the running vms' sockets (else a directory in `TMPDIR`); where the rootless Podman and Docker sockets are looked for | `XDG_RUNTIME_DIR=/run/user/1000` |
+| `XDG_RUNTIME_DIR` | holds the running vms' sockets (else a directory in `TMPDIR`; on macOS `~/Library/Caches/vmchamp/run`, as macOS cleans `TMPDIR` of files of three days); where the rootless Podman and Docker sockets are looked for | `XDG_RUNTIME_DIR=/run/user/1000` |
 | `DOCKER_HOST` | the container engine to use, before the docker context and the default sockets. A container stays on the engine it was made on | `DOCKER_HOST=unix:///run/user/1000/podman/podman.sock` |
 | `DOCKER_CONTEXT`, `DOCKER_CONFIG` | the docker context to use, and where its config is (else `~/.docker`) | `DOCKER_CONTEXT=rootless` |
 | `DOCKER_TLS_VERIFY` | set (not `0`) with `DOCKER_HOST`: refused, an engine over TLS is on another host | |

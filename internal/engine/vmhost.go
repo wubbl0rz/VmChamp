@@ -18,6 +18,9 @@ type VMHost struct {
 	Virtiofsd, VirtiofsdVersion string
 	// Vsockd is vhost-device-vsock ($VMCHAMP_VSOCKD or the bundle's, never the host's).
 	Vsockd, VsockdVersion, VsockdSource string
+	// Krun is vmchamp-krun on macOS, "" if none; it takes the place of all
+	// the above.
+	Krun string
 	// Source is where the tools come from; QEMUData is qemu's -L dir ("" for
 	// its own). Bundle paths may not be extracted yet. DataBundled: QEMUData
 	// is the bundle's, checked against SHA256SUMS on extraction.
@@ -33,8 +36,9 @@ type VMHost struct {
 // unknownVersion is the embedded QEMU's version without a VERSIONS file.
 const unknownVersion = "unknown"
 
-// OK tells whether vm machines run on h: QEMU, virtiofsd and KVM.
-func (h VMHost) OK() bool { return h.QEMU != "" && h.Virtiofsd != "" && h.Accel }
+// OK tells whether vm machines run on h: QEMU, virtiofsd and KVM, or
+// vmchamp-krun and Hypervisor.framework.
+func (h VMHost) OK() bool { return (h.Krun != "" || h.QEMU != "" && h.Virtiofsd != "") && h.Accel }
 
 // CanQEMU tells whether the vm backend runs machines here.
 func CanQEMU() bool { return hyper.lack() == "" }

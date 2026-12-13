@@ -614,7 +614,7 @@ func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, ou
 	rc, ok := bootstrapResult(out, b)
 	switch {
 	case !ok:
-		return fmt.Errorf("the bootstrap VM ended without a result%s", consoleEnd(b))
+		return fmt.Errorf("the bootstrap VM ended without a result%s%s", logTail(filepath.Join(rdir, hyper.errFile())), consoleEnd(b))
 	case rc != 0:
 		return fmt.Errorf("the bootstrap failed (rc %d)%s", rc, consoleEnd(b))
 	}

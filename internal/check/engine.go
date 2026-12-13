@@ -21,8 +21,8 @@ const engineTimeout = 4 * time.Second
 // build (the build's own baseMaxAge).
 const baseMaxAge = 7 * 24 * time.Hour
 
-// Engine is what builds the images (the host's engine or the QEMU builder
-// VM) and vmchamp's images on the engine. The QEMU builder also makes vm
+// Engine is what builds the images (the host's engine or the builder
+// VM) and vmchamp's images on the engine. The builder also makes vm
 // disks, so its items show for a vm project (or none), for a container one
 // only with Verbose. It never starts the builder.
 func Engine(e *Env) Section {
@@ -33,7 +33,7 @@ func Engine(e *Env) Section {
 		n, used := engine.VMBaseDisks()
 		return qbuilderItems(qi, err, n, used, why)
 	}
-	b := builder{name: "qemu builder", can: engine.DetectVMHost().OK(), items: qb}
+	b := builder{name: builderLabel, can: engine.DetectVMHost().OK(), items: qb}
 	items, built := engineItems(e, b)
 	s.Items = append(s.Items, items...)
 	if !built && (vm || e.Verbose) {
@@ -81,15 +81,15 @@ func (b builder) builds(env bool, why string) []Item {
 	return b.items(why)
 }
 
-// qbuilderItems are the QEMU builder of i (err: its cache dir) and the
+// qbuilderItems are the builder VM of i (err: its cache dir) and the
 // n vm base disks, taking used; why, if not "", is why builds go to it.
 func qbuilderItems(i engine.QBuilderInfo, err error, n int, used int64, why string) []Item {
 	if err != nil {
-		return []Item{{Status: Warn, Label: "qemu builder", Detail: oneLine(err.Error())}}
+		return []Item{{Status: Warn, Label: builderLabel, Detail: oneLine(err.Error())}}
 	}
 	// The running builder may be another cache's (XDG_CACHE_HOME), so
 	// RunningRev can differ from what this cache holds.
-	img := Item{Status: Info, Label: "qemu builder"}
+	img := Item{Status: Info, Label: builderLabel}
 	switch {
 	case i.Running && i.RunningRev != "" && i.RunningRev != i.Rev:
 		if !i.Cached {

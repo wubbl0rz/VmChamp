@@ -1,10 +1,16 @@
 package check
 
 import (
+	"runtime"
+
 	"golang.org/x/sys/unix"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 )
+
+// builderLabel is the builder VM in checks, vmToolsPart the cache of what
+// runs vms.
+const builderLabel, vmToolsPart = "vm builder", "vm helper"
 
 // startDocker is how to start the default engine.
 const startDocker = "start Docker Desktop, or colima start"
@@ -14,7 +20,11 @@ const startDocker = "start Docker Desktop, or colima start"
 func hypervisorItems() []Item {
 	ok, err := engine.HVFSupport()
 	release, _ := unix.Sysctl("kern.osproductversion")
-	return []Item{hvfItem(ok, err, engine.NoVMsReason()), macOSItem(release), linuxBinItem(engine.HasLinuxBin())}
+	lack := ""
+	if runtime.GOARCH != "arm64" {
+		lack = engine.NoVMsReason()
+	}
+	return []Item{hvfItem(ok, err, lack), macOSItem(release), linuxBinItem(engine.HasLinuxBin())}
 }
 
 // hvfItem is Hypervisor.framework: whether this Mac has it (err: the kernel
@@ -54,8 +64,7 @@ func linuxBinItem(has bool) Item {
 		Hint: "build it with ./build.sh"}
 }
 
-// vmToolItems is the vm backend's helper. Until vms run here its absence is
-// no warning.
+// vmToolItems is the vm backend's helper.
 func vmToolItems(*Env, bool) []Item {
 	path, source, version, err := engine.LookKrunTool()
 	return []Item{krunItem(path, source, version, err)}
@@ -65,13 +74,17 @@ func krunItem(path, source, version string, err error) Item {
 	it := Item{Status: Info, Label: "vm helper"}
 	switch {
 	case err != nil && source == "":
-		it.Brief = "none"
-		it.Detail = err.Error()
+		it.Brief, it.Detail = "none", err.Error()
+		// An Intel Mac's vmchamp never has one.
+		if runtime.GOARCH == "arm64" {
+			it.Status = Warn
+		}
 	case err != nil:
 		it.Status, it.Detail = Fail, err.Error()
 	case version == "":
 		it.Brief = path + " (" + source + ")"
 	default:
+		it.Status = OK
 		it.Brief = "libkrun " + version + " (" + source + ")"
 	}
 	return it

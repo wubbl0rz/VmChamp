@@ -84,3 +84,16 @@ func TestBalloonGuestMem(t *testing.T) {
 		t.Error("stats without the cache")
 	}
 }
+
+// A guest asked for its memory may answer anything.
+func TestParseMeminfo(t *testing.T) {
+	g, err := parseMeminfo("MemTotal:  4000 kB\nMemFree: 1000 kB\nMemAvailable: 3000 kB\nBuffers: 100 kB\nCached: 800 kB\nSwapCached: 100 kB\n")
+	if err != nil || *g != (GuestMem{UsedBytes: 2000 << 10, CacheBytes: 1000 << 10}) {
+		t.Errorf("%+v %v", g, err)
+	}
+	for _, s := range []string{"", "MemTotal: x kB\n", "MemTotal: 10 kB\nMemFree: 11 kB\n", "MemTotal: -5 kB\n", "MemTotal: 10 kB\nMemFree: -9 kB\nCached: 9223372036854775807 kB\nBuffers: 99 kB\n"} {
+		if g, err := parseMeminfo(s); err == nil {
+			t.Errorf("%q: %+v", s, g)
+		}
+	}
+}

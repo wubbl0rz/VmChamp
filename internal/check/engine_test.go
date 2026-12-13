@@ -251,14 +251,14 @@ func TestEngineVM(t *testing.T) {
 		return strings.Join(l, ", ")
 	}
 	s := Engine(&Env{Ctx: context.Background(), Backend: engine.BackendVM})
-	if got := labels(s); got != "container engine, qemu builder, builder data disk, vm base disks" {
+	if got := labels(s); got != "container engine, "+builderLabel+", builder data disk, vm base disks" {
 		t.Errorf("vm: %s", got)
 	}
 	if b := s.Items[1].Brief; b != "(none yet)" {
 		t.Errorf("vm: %q", b)
 	}
 	s = Engine(&Env{Ctx: context.Background()})
-	if got := labels(s); got != "container engine, qemu builder, builder data disk, vm base disks" {
+	if got := labels(s); got != "container engine, "+builderLabel+", builder data disk, vm base disks" {
 		t.Errorf("no project: %s", got)
 	}
 	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer})
@@ -267,7 +267,7 @@ func TestEngineVM(t *testing.T) {
 		t.Errorf("docker: %s", got)
 	}
 	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer, Verbose: true})
-	if got := labels(s); got != "container engine, rootful engine, qemu builder, builder data disk, vm base disks" {
+	if got := labels(s); got != "container engine, rootful engine, "+builderLabel+", builder data disk, vm base disks" {
 		t.Errorf("docker verbose: %s", got)
 	}
 }

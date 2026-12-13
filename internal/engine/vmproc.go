@@ -103,6 +103,7 @@ func helperIs(pid int, name, dir string) bool {
 
 // vmRuntimeDir makes and returns the 0700 dir for name's pids and sockets.
 func vmRuntimeDir(name string) (string, error) {
+	osMakeUserRunDir(userRunDir())
 	return runDirMake(vmRuntimePath(name))
 }
 
@@ -110,6 +111,7 @@ func vmRuntimeDir(name string) (string, error) {
 // (netd.Ports), shared by all the user's machines whatever their
 // $XDG_RUNTIME_DIR or $TMPDIR.
 func PortsDir() (string, error) {
+	osMakeUserRunDir(userRunDir())
 	base := userBase()
 	if err := ownDir(base); err != nil {
 		return "", err
@@ -187,13 +189,13 @@ func PortsDirs() []string {
 	return dirs
 }
 
-// portsBases are the parents of PortsDir: logind's, then /tmp's.
+// portsBases are the parents of PortsDir: userRunDir's, then /tmp's.
 func portsBases() []string {
 	return []string{filepath.Join(userRunDir(), "vmchamp"), filepath.Join(portsTmp, "vmchamp-"+strconv.Itoa(os.Getuid()))}
 }
 
 // userBase is the user's vmchamp dir independent of $XDG_RUNTIME_DIR and
-// $TMPDIR (logind's if present, else /tmp's), for what every vmchamp of the
+// $TMPDIR (userRunDir's if present, else /tmp's), for what every vmchamp of the
 // user must find: the ports registry and container netds' runtime dirs.
 func userBase() string {
 	bases := portsBases()
@@ -203,22 +205,24 @@ func userBase() string {
 	return bases[1]
 }
 
-// userRunOK tells whether logind's dir of the user exists and is theirs.
+// userRunOK tells whether userRunDir exists and is the user's.
 func userRunOK() bool {
 	var st unix.Stat_t
 	x := userRunDir()
 	return unix.Stat(x, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && int(st.Uid) == os.Getuid()
 }
 
-// userRunDir is logind's runtime dir of the user; tests override it.
+// userRunDir is the user's runtime dir, which need not be there
+// (osUserRunDir: logind's, or on macOS one of vmchamp's own); tests override
+// it.
 var userRunDir = func() string {
 	if d := os.Getenv(TestUserRunEnv); d != "" {
 		return d
 	}
-	return "/run/user/" + strconv.Itoa(os.Getuid())
+	return osUserRunDir()
 }
 
-// TestUserRunEnv (tests only) replaces logind's runtime dir so other
+// TestUserRunEnv (tests only) replaces userRunDir so other
 // packages' tests keep out of the registry every vmchamp of the user shares.
 const TestUserRunEnv = "VMCHAMP_TEST_USER_RUN"
 
@@ -227,7 +231,7 @@ var portsTmp = "/tmp"
 
 // vmRuntimePath is vmRuntimeDir's dir and its parent, made or not.
 func vmRuntimePath(name string) (base, dir string) {
-	// Without $XDG_RUNTIME_DIR (cron, su, a service) use logind's dir if there:
+	// Without $XDG_RUNTIME_DIR (cron, su, a service; macOS) use userRunDir if there:
 	// else machines started from a session would look stopped.
 	for _, x := range []string{os.Getenv("XDG_RUNTIME_DIR"), userRunDir()} {
 		if !filepath.IsAbs(x) {

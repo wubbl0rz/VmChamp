@@ -286,6 +286,7 @@ func containerRunPath(eng, name string) (base, dir string) {
 
 // containerRunDir is the runtime dir of the container name on eng, made.
 func containerRunDir(eng, name string) (string, error) {
+	osMakeUserRunDir(userRunDir())
 	return runDirMake(containerRunPath(eng, name))
 }
 

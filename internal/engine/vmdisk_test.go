@@ -302,6 +302,10 @@ func diskTar(t *testing.T, names ...string) []byte {
 	tw := tar.NewWriter(&buf)
 	for _, n := range names {
 		data := []byte(n)
+		if strings.HasSuffix(n, vmKernelFile) { // on arm64 MakeVMBase looks into it
+			data = append(data, make([]byte, 64)...)
+			copy(data[arm64ImageMagicAt:], arm64ImageMagic)
+		}
 		if n == "root.raw" {
 			data = make([]byte, 16<<20)
 			copy(data, "superblock")
@@ -376,7 +380,7 @@ func TestMakeVMBase(t *testing.T) {
 	if len(b) != 16<<20 || !bytes.HasPrefix(b, []byte("superblock")) || string(b[12<<20:12<<20+5]) != "inode" {
 		t.Error("root.raw differs")
 	}
-	if k, _ := os.ReadFile(files.Kernel); string(k) != "vmlinuz" {
+	if k, _ := os.ReadFile(files.Kernel); !strings.HasPrefix(string(k), "vmlinuz") {
 		t.Errorf("kernel %q", k)
 	}
 	// There: not made again.

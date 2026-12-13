@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -227,6 +228,11 @@ func (e *VMEngine) MakeVMBase(ctx context.Context, ref, id string, o MkdiskOptio
 		// The tar may have been cut without mkdisk noticing.
 		if err := exported(); err != nil {
 			return "", fmt.Errorf("making the disk of %s: %w", ref, err)
+		}
+	}
+	if runtime.GOARCH == "arm64" {
+		if err := unpackArm64Kernel(filepath.Join(tmp, vmKernelFile)); err != nil {
+			return "", fmt.Errorf("image %s: %w", ref, err)
 		}
 	}
 	if err := os.Chmod(tmp, 0o755); err != nil {

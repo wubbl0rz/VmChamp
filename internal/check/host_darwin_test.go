@@ -2,6 +2,7 @@ package check
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 // hvfItem never warns: there is nothing to change on a Mac, and it names
 // nothing of Linux.
 func TestHVFItem(t *testing.T) {
-	const lack = "the vm backend does not run on macOS yet"
+	const lack = "vms need a Mac with Apple Silicon: machines are containers here"
 	for _, c := range []struct {
 		name          string
 		ok            bool
@@ -21,7 +22,7 @@ func TestHVFItem(t *testing.T) {
 		brief, detail string
 	}{
 		{"vms run", true, nil, "", OK, "hvf", ""},
-		{"no backend yet", true, nil, lack, Info, "hvf · " + lack, ""},
+		{"an Intel Mac", true, nil, lack, Info, "hvf · " + lack, ""},
 		{"not supported", false, nil, "", Info, "none", "only be containers"},
 		{"not told", false, errors.New("operation not permitted"), "", Info, "unknown", "operation not permitted"},
 	} {
@@ -55,6 +56,10 @@ func TestLinuxBinItem(t *testing.T) {
 }
 
 func TestKrunItem(t *testing.T) {
+	none := Info // an Intel Mac runs no vms anyway
+	if runtime.GOARCH == "arm64" {
+		none = Warn
+	}
 	for _, c := range []struct {
 		name                  string
 		path, source, version string
@@ -62,9 +67,9 @@ func TestKrunItem(t *testing.T) {
 		status                Status
 		brief, detail         string
 	}{
-		{"embedded", "/c/vmchamp-krun", engine.SourceEmbedded, "1.19.8", nil, Info, "libkrun 1.19.8 (embedded)", ""},
+		{"embedded", "/c/vmchamp-krun", engine.SourceEmbedded, "1.19.8", nil, OK, "libkrun 1.19.8 (embedded)", ""},
 		{"a developer's", "/b/vmchamp-krun", engine.SourceEnv, "", nil, Info, "/b/vmchamp-krun (env)", ""},
-		{"none built in", "", "", "", errors.New("build.sh"), Info, "none", "build.sh"},
+		{"none built in", "", "", "", errors.New("build.sh"), none, "none", "build.sh"},
 		{"broken", "", engine.SourceEnv, "", errors.New("no file"), Fail, "", "no file"},
 	} {
 		it := krunItem(c.path, c.source, c.version, c.err)

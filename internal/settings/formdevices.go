@@ -65,6 +65,9 @@ func devicesRow(s *Settings, h Host) ui.Row {
 			return ""
 		},
 		Locked: func() string {
+			if c := engine.CapsOf(s.Backend); c.Kind == engine.KindVM && !c.USB && s.Devices == "" {
+				return "a vm gets no USB devices on this system"
+			}
 			if len(sub) == 0 {
 				return "no USB devices on this host"
 			}

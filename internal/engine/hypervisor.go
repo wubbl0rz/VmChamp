@@ -2,12 +2,14 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net"
+	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/usb"
 )
 
-// hypervisor runs the vms of this host: qemu on Linux, krun on macOS. run
+// hypervisor runs the vms of this host: qemu on Linux, krunHV on macOS. run
 // is a vm's runtime dir. What is the same for both is around it: vmStart,
 // vmStop, netd, consoled, the disks.
 type hypervisor interface {
@@ -34,7 +36,10 @@ type hypervisor interface {
 	status(ctx context.Context, run string) (string, error)
 	cont(ctx context.Context, run string) error
 	wakeup(ctx context.Context, run string) error
-	// guestMem is the memory the guest uses (VMSpec.Balloon).
+	// use is what the vm process pid uses.
+	use(ctx context.Context, run string, pid int) (vmUse, error)
+	// guestMem is the memory the guest uses (VMSpec.Balloon); errAskGuest if
+	// only the guest can tell.
 	guestMem(ctx context.Context, run string) (*GuestMem, error)
 	// vsockUp tells whether the vsock device of a running vm works;
 	// dialVsock connects to a port of its guest (VMSpec.Vsock).
@@ -48,6 +53,16 @@ type hypervisor interface {
 	// caps are the vm backend's.
 	caps() Caps
 }
+
+// vmUse is what a vm process used until at: cpu since its start, and memory,
+// the guest's included in both.
+type vmUse struct {
+	at  time.Time
+	cpu time.Duration
+	mem int64 // bytes
+}
+
+var errAskGuest = errors.New("the hypervisor does not know the guest's memory")
 
 // usbPlugger is a hypervisor that can give a vm the host's USB devices
 // (Caps.USB).

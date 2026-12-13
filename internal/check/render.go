@@ -127,6 +127,8 @@ var places = map[string]string{
 	"ping_group_range":   "vm/tools",
 	"vmchamp binary":     "vm/tools",
 	"qemu builder":       "vm/builder",
+	"vm builder":         "vm/builder", // macOS
+	"vm helper":          "vm/tools",   // macOS
 	"builder data disk":  "vm/builder",
 	"vm base disks":      "vm/builder",
 	"old builder vm":     "vm/builder",
