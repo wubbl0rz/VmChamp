@@ -755,6 +755,8 @@ func bootStep(d *Distro, u string) string {
 		// back over the host's new one: the commit's files showed as
 		// staged and changed on both sides (a commit without -a then
 		// reverted them). Writes git needs (add, commit) still happen.
+		// SetEnv is OpenSSH 8.7+; AlmaLinux 8's 8.0p1-35.el8_10 has it
+		// backported (sshd -t passes, sessions get the variable).
 		`printf '%s\n' 'PasswordAuthentication no' '` + kbd + ` no' 'PermitRootLogin prohibit-password' "AllowUsers $u root" 'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' 'AcceptEnv ` + ui.ThemeEnv + `' 'SetEnv ` + gitOptionalLocks + `' > /etc/ssh/sshd_config.d/10-vmchamp.conf`,
 		// A locked password ("!") can make sshd refuse key logins; "*" is
 		// no password but unlocked. Same for root; empty becomes "*".
