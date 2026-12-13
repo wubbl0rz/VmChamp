@@ -39,9 +39,9 @@ type Host struct {
 	// (engine.EngineCapsOf); zero, taken as rootful Docker, when unknown.
 	// Set by SetEngineCaps, not DetectHost.
 	EngineCaps engine.EngineCaps
-	// Engines are the container engines that answer here
-	// (engine.EngineChoices), unusable ones with their Refused. Set by
-	// setup, not DetectHost.
+	// Engines are setup's engine choices (engine.EngineChoices): the
+	// usable engines that answer here, a kind without one as Missing. Set
+	// by setup, not DetectHost.
 	Engines []engine.Candidate
 	// Git: the project's directory is a git repo, which Settings.Clone
 	// needs. Set by the caller, not DetectHost.

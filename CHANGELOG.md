@@ -38,6 +38,13 @@ section after the version it tags).
 
 ### Changed
 
+- setup's engine row (backend container) opens a list that always has
+  docker and podman: an engine that answers can be picked, with its
+  version and socket; one that cannot is grey with why, e.g. `podman
+  not installed` or `docker  not running: sudo systemctl start docker`.
+  Engines container machines cannot run on (Docker Desktop and others
+  in a VM of their own, rootful Podman, rootless Docker) are no longer
+  listed; their kind's grey line names them.
 - A denied ask may be asked again after 5 minutes (was an hour). The
   agent is still told not to ask again in other words.
 - A vm machine starts faster: its network no longer waits for a second,

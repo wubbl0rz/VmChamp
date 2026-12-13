@@ -100,21 +100,23 @@ func machineEngine(p *project.Project, ms []engine.Machine) (engine.Endpoint, bo
 }
 
 // proposeEngine is setup's proposal without a recorded engine: the engine p's
-// machine is on, else the first of choices that takes a container machine,
-// the user's named one first.
+// machine is on, else the user's named one ($DOCKER_HOST) if usable, else
+// the first of choices that takes a container machine.
 func proposeEngine(p *project.Project, ms []engine.Machine, choices []engine.Candidate) (kind, host string, ok bool) {
 	if ep, ok := machineEngine(p, ms); ok {
-		if i := slices.IndexFunc(choices, func(c engine.Candidate) bool { return engine.SameHost(c.Host, ep.Host) }); i >= 0 {
+		if i := slices.IndexFunc(choices, func(c engine.Candidate) bool { return c.Host != "" && engine.SameHost(c.Host, ep.Host) }); i >= 0 {
 			return choices[i].Kind, choices[i].Host, true
 		}
 		return engine.KindOf(ep), ep.Host, true
 	}
-	for _, c := range choices {
-		if c.Refused == "" {
-			return c.Kind, c.Host, true
-		}
+	i := slices.IndexFunc(choices, func(c engine.Candidate) bool { return c.Usable() && c.Named() })
+	if i < 0 {
+		i = slices.IndexFunc(choices, engine.Candidate.Usable)
 	}
-	return "", "", false
+	if i < 0 {
+		return "", "", false
+	}
+	return choices[i].Kind, choices[i].Host, true
 }
 
 // otherEngineMachine is p's machine if it is on another engine than s records
