@@ -109,7 +109,7 @@ func TestClaudeMachinesStatus(t *testing.T) {
 	ams = nil
 	b.Reset()
 	claudeMachinesStatus(context.Background(), &b, cur, now)
-	if !strings.Contains(b.String(), "none with auth = claude") || !strings.Contains(b.String(), "vmchamp auth add claude -m NAME") {
+	if !strings.Contains(b.String(), "none with auth = claude") || !strings.Contains(b.String(), "vmchamp auth add -m NAME claude") {
 		t.Errorf("no machines:\n%s", b.String())
 	}
 }

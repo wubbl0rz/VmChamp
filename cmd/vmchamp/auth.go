@@ -49,7 +49,7 @@ const authNote = "Experimental. May break with a Claude Code update. " +
 var authCommands = []string{"claude", "add", "rm"}
 
 var authSubDescs = map[string]string{
-	"claude": "one Claude Code login for your machines (experimental)",
+	"claude": "share one Claude Code login with your machines (experimental)",
 	"add":    "give the project's machine a tool's login: claude",
 	"rm":     "take a tool's login out of the project's machine",
 }
@@ -57,7 +57,7 @@ var authSubDescs = map[string]string{
 var claudeCommands = []string{"status", "login", "refresh", "logout"}
 
 var claudeSubDescs = map[string]string{
-	"status":  "the login, its token and the machines that get it",
+	"status":  "show the login, its token and the machines that get it",
 	"login":   "start the login machine and log Claude Code in there",
 	"refresh": "renew the token in the login machine and read it",
 	"logout":  "log Claude Code out there; machines lose the login",
@@ -790,7 +790,7 @@ func authCmd(ctx context.Context, args []string) error {
 		return authChange(ctx, os.Stdout, pos[0] == "add", *machine, pos[1:])
 	}
 	if *machine != "" {
-		commandError(fl.Name(), "-m is add's and rm's: vmchamp auth add claude -m NAME")
+		commandError(fl.Name(), "-m is add's and rm's: vmchamp auth add -m NAME claude")
 	}
 	switch {
 	case len(pos) == 0:
@@ -995,7 +995,7 @@ func claudeUpdateNow(ctx context.Context, p *project.Project, run claudeRun) (st
 }
 
 // claudeGetsIt says how a machine gets the login.
-const claudeGetsIt = "next: turn it on for a machine with  vmchamp auth add claude -m NAME"
+const claudeGetsIt = "next: turn it on for a machine with  vmchamp auth add -m NAME claude"
 
 func claudeLogin(ctx context.Context, p *project.Project) error {
 	fmt.Fprintln(os.Stderr, ui.Dim(authNote))

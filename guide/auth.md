@@ -21,7 +21,7 @@ EXPERIMENTAL:
   unmodified Claude Code.
 
 Commands:
-  claude  one Claude Code login for your machines (experimental)
+  claude  share one Claude Code login with your machines (experimental)
   add     give the project's machine a tool's login: claude
   rm      take a tool's login out of the project's machine
 
@@ -59,7 +59,7 @@ browser login per machine. With it you log in once:
    `allow name/https @claude-code:@https`. It installs Claude Code there with
    mise (below) and runs `claude auth login`: open the URL it shows in your
    browser and paste the code back.
-2. `vmchamp auth add claude -m NAME` for each machine that should use it
+2. `vmchamp auth add -m NAME claude` for each machine that should use it
    (none by default; it sets the setting `auth`, the setup form's row
    `logins`). It applies at once, also to a running machine.
 
@@ -100,7 +100,8 @@ takes uploads. Rules of your own are never touched.
   Claude Code there takes it without a restart.
 - A machine whose Claude Code has a login of its own (a refresh token in its
   credentials file) is left alone: vmchamp never overwrites nor removes it.
-- `auth = none` takes the login out of the machine again, as does
+- `vmchamp auth rm claude` (or `vmchamp setup auth=none`) takes the login
+  out of the machine again, as does
   `vmchamp auth claude logout` from every machine.
 
 ### Refresh
@@ -172,7 +173,7 @@ Options:
 
 Examples:
   vmchamp auth add claude
-  vmchamp auth add claude -m api
+  vmchamp auth add -m api claude
 ```
 
 It adds `claude` to the machine's setting `auth`; its bridge hands the login
@@ -198,7 +199,7 @@ Options:
 
 Examples:
   vmchamp auth rm claude
-  vmchamp auth rm claude -m api
+  vmchamp auth rm -m api claude
 ```
 
 It takes `claude` out of the setting `auth`; within seconds the bridge takes
@@ -218,7 +219,7 @@ EXPERIMENTAL:
   unmodified Claude Code.
 
 Commands:
-  status   the login, its token and the machines that get it
+  status   show the login, its token and the machines that get it
   login    start the login machine and log Claude Code in there
   refresh  renew the token in the login machine and read it
   logout   log Claude Code out there; machines lose the login
@@ -228,7 +229,7 @@ Options:
 
 Examples:
   vmchamp auth claude login
-  vmchamp auth add claude -m api
+  vmchamp auth add -m api claude
 ```
 
 ## vmchamp auth claude status

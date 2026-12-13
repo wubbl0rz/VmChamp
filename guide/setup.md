@@ -8,7 +8,7 @@ Ask the project settings again.
 Usage: vmchamp setup [-m NAME|DIR] [KEY=VALUE...]
 
 Ask the project settings again, the saved ones as defaults. KEY=VALUE
-sets keys without asking: network at once, the rest at the next start.
+sets keys without asking; network, auth and a few more apply at once.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features

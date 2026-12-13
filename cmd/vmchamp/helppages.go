@@ -289,8 +289,8 @@ of DISTRO. Machines stay; their next start asks to update.`,
 	},
 	"self repair": {
 		usage: []string{"self repair [--yes]"},
-		about: `Set up vmchamp's own parts again: vm tools, ssh Include, builder vm.
-After asking, remove leftovers (aborted builds, unused USB rules); not machines.`,
+		about: `Set up vmchamp's own parts again: vm tools, ssh Include. After asking,
+remove the builder vm and leftovers (builds, ssh entries, USB rules).`,
 		examples: []string{
 			"vmchamp self repair",
 		},
@@ -328,7 +328,7 @@ settings, homes and ssh files. Show what goes and ask first.`,
 	"setup": {
 		usage: []string{"setup [-m NAME|DIR] [KEY=VALUE...]"},
 		about: `Ask the project settings again, the saved ones as defaults. KEY=VALUE
-sets keys without asking: network at once, the rest at the next start.`,
+sets keys without asking; network, auth and a few more apply at once.`,
 		// extra: the keys (setupkv.go)
 		examples: []string{
 			"vmchamp setup",
@@ -476,7 +476,7 @@ auth = claude get its access token, never its refresh token.`,
 		opts:  [][2]string{},
 		examples: []string{
 			"vmchamp auth claude login",
-			"vmchamp auth add claude -m api",
+			"vmchamp auth add -m api claude",
 		},
 	},
 	"auth add": {
@@ -488,7 +488,7 @@ Its bridge hands it on within seconds, no restart.`,
 		},
 		examples: []string{
 			"vmchamp auth add claude",
-			"vmchamp auth add claude -m api",
+			"vmchamp auth add -m api claude",
 		},
 	},
 	"auth rm": {
@@ -500,7 +500,7 @@ machine. Its bridge does it within seconds; a login of its own stays.`,
 		},
 		examples: []string{
 			"vmchamp auth rm claude",
-			"vmchamp auth rm claude -m api",
+			"vmchamp auth rm -m api claude",
 		},
 	},
 	"auth claude status": {
