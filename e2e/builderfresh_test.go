@@ -82,7 +82,7 @@ func builderRoot(t *testing.T, cmd string) (string, error) {
 }
 
 // TestGuestGuard: the in-vm root commands (internal reclaimd, guest
-// settime, guest hostname) must refuse with exit 1 before doing anything
+// settime) must refuse with exit 1 before doing anything
 // when run as root outside a vmchamp vm (user+mount namespace with the
 // vm marks hidden). Skipped without unprivileged user namespaces.
 func TestGuestGuard(t *testing.T) {
@@ -101,7 +101,7 @@ func TestGuestGuard(t *testing.T) {
 	os.Mkdir(empty, 0o755)
 	// Hide the marks in case this host is itself a vmchamp vm.
 	hide := "mount --bind " + empty + " /etc/vmchamp 2>/dev/null; mount --bind " + cmdline + " /proc/cmdline && "
-	for _, args := range [][]string{{"internal", "reclaimd"}, {"internal", "guest", "settime", strconv.FormatInt(time.Now().UnixNano(), 10)}, {"internal", "guest", "hostname"}} {
+	for _, args := range [][]string{{"internal", "reclaimd"}, {"internal", "guest", "settime", strconv.FormatInt(time.Now().UnixNano(), 10)}} {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		c := exec.CommandContext(ctx, "unshare", append([]string{"-Urm", "sh", "-c", hide + `exec "$0" "$@"`, live.bin}, args...)...)
 		out, err := c.CombinedOutput()
@@ -114,7 +114,7 @@ func TestGuestGuard(t *testing.T) {
 		text := string(out)
 		t.Logf("as root, not in a vmchamp vm: vmchamp %s: exit %d: %s", strings.Join(args, " "), code, strings.TrimSpace(text))
 		// Run instead of refused, reclaimd would hit the timeout and
-		// settime and hostname would exit 0.
+		// settime would exit 0.
 		if code != 1 || !hasTag(text, "error") || !hasWords(text, "vmchamp vm") || timedOut {
 			t.Errorf("vmchamp %s: exit %d (%v), want 1 with the error:\n%s", strings.Join(args, " "), code, err, text)
 		}

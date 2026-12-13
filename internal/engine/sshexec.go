@@ -278,8 +278,9 @@ func newSession(ctx context.Context, t *SSHTarget) (*ssh.Session, error) {
 	}
 }
 
-// sshLoginPoll is SSHWaitLogin's pause between tries (a var for tests).
-var sshLoginPoll = 500 * time.Millisecond
+// sshLoginPoll is SSHWaitLogin's pause between tries (a var for tests):
+// short, as a try ends at once while sshd is not up yet (refused).
+var sshLoginPoll = 200 * time.Millisecond
 
 // SSHWaitLogin waits until a login on t runs `sudo -n true` (as root: until
 // /run/nologin is gone). A banner is not enough: user logins fail until

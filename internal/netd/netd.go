@@ -13,6 +13,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/containers/gvisor-tap-vsock/pkg/services/dns"
 	"github.com/wubbl0rz/VmChamp/internal/blocks"
@@ -161,6 +162,9 @@ func New(cfg Config) (*Net, error) {
 	}, stack.AddressProperties{})); err != nil {
 		return nil, err
 	}
+	if err := tcpipErr(s.SetNUDConfigurations(nic, ipv4.ProtocolNumber, nudConfig())); err != nil {
+		return nil, err
+	}
 	// Every destination is ours: the forwarders take what no endpoint does.
 	s.SetSpoofing(nic, true)
 	s.SetPromiscuousMode(nic, true)
@@ -301,4 +305,16 @@ func tcpipErr(e tcpip.Error) error {
 		return nil
 	}
 	return fmt.Errorf("netd: %s", e)
+}
+
+// nudConfig asks for the VM's MAC (ARP) every 100 ms instead of every
+// second, as long as before (3 s): a forward dialed while the VM boots
+// (vmchamp start's ssh, waiting for its login) reaches it within 100 ms of
+// it taking its address, not up to a second later or after a failed dial.
+func nudConfig() stack.NUDConfigurations {
+	c := stack.DefaultNUDConfigurations()
+	c.RetransmitTimer = 100 * time.Millisecond
+	c.MaxMulticastProbes = 30
+	c.MaxUnicastProbes = 30
+	return c
 }

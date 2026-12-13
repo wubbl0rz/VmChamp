@@ -40,6 +40,10 @@ section after the version it tags).
 
 - A denied ask may be asked again after 5 minutes (was an hour). The
   agent is still told not to ask again in other words.
+- A vm machine starts faster: its network no longer waits for a second,
+  slower setting of the hostname at boot (sshd is up ~0.8 s sooner), and
+  start notices sooner when the machine answers ssh. Every vm machine is
+  made anew once (new MachineRev).
 
 ### Fixed
 

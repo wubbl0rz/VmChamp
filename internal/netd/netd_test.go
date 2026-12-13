@@ -1053,3 +1053,18 @@ func TestMain(m *testing.M) {
 	logrus.SetOutput(io.Discard) // gvisor-tap-vsock's chatter
 	os.Exit(m.Run())
 }
+
+// While the VM boots, netd asks for its MAC every 100 ms, as long as
+// before (3 s): a forward dialed early reaches it soon after it has its
+// address.
+func TestNUDConfig(t *testing.T) {
+	t.Parallel()
+	n, _, _ := vm(t, Config{Policy: egress.All()})
+	c, err := n.stack.NUDConfigurations(nic, ipv4.ProtocolNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.RetransmitTimer != 100*time.Millisecond || c.MaxMulticastProbes != 30 || c.MaxUnicastProbes != 30 {
+		t.Errorf("NUD %+v", c)
+	}
+}

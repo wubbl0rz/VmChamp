@@ -3,8 +3,7 @@ package main
 // vmchamp internal guest and reclaimd are in-machine tools (package guest),
 // run as root by the machine's units; guest info backs vmchamp-info.
 // The vm-only tools refuse to run elsewhere (guest.CheckVM): as root on a
-// host they would set its clock or hostname, or drop its page cache every
-// 10 s.
+// host they would set its clock, or drop its page cache every 10 s.
 
 import (
 	"context"
@@ -28,8 +27,6 @@ var guestCmds = map[string]struct {
 	vm   bool
 	run  func(args []string) error
 }{
-	// vmchamp-hostname, at each vm boot.
-	"hostname": {0, true, func([]string) error { return guest.Hostname(os.Stdout) }},
 	// From the bridge over ssh (guestClock): settime <unix-nanos>.
 	"settime": {1, true, func(a []string) error { return guest.SetTime(os.Stdout, a[0]) }},
 	// vmchamp-info, as any user; outside a machine it says so itself.
@@ -65,7 +62,7 @@ func runGuest(_ context.Context, args []string) error {
 	fl := newFlags("internal guest")
 	parseFlags(fl, args)
 	if fl.NArg() < 1 {
-		commandError(fl.Name(), "want a tool: hostname, settime, info, install, netpools, desktop")
+		commandError(fl.Name(), "want a tool: settime, info, install, netpools, desktop")
 	}
 	c, ok := guestCmds[fl.Arg(0)]
 	if !ok {
