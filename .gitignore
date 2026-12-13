@@ -4,6 +4,7 @@ build/
 /internal/engine/vmassets/*.tar.xz
 /tools/qemu-static/dl/
 /tools/qemu-static/out/
+/tools/vmassets-darwin/out/
 /internal/engine/viewer/*.tar.xz
 /internal/engine/linuxbin/*.gz
 /tools/viewer-static/dl/

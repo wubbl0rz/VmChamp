@@ -129,6 +129,26 @@ Portions of this software are copyright © The FreeType Project
 This software is based in part on the work of the Independent JPEG
 Group.
 
+## The bundle for macOS
+
+A vmchamp built on a Mac can carry `vmassets-darwin-arm64.tar.xz` instead
+of the bundles above, with one program: `vmchamp-krun`. Its own source is
+vmchamp's (`cmd/vmchamp-krun`, GPLv3); libkrun and the Go standard library
+(BSD-3-Clause) are linked into it. No release has this bundle.
+`tools/vmassets-darwin/build.sh` builds it; every crate with its licence
+is in the bundle's `VERSIONS`
+(`tools/vmassets-darwin/vmassets-darwin-arm64.versions`).
+
+| Part | Version | License | Upstream |
+|---|---|---|---|
+| libkrun, without its guest init and without libkrunfw | v1.19.8 (commit c4d283c233bc0ae1993c289ec2a1b4da2242f1f8) | Apache-2.0 | https://github.com/containers/libkrun |
+| The Rust crates it is built with (`Cargo.lock`) | as locked | each crate's own (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0) | https://crates.io |
+| The Rust standard library | Rust 1.100.1 | MIT OR Apache-2.0 | https://www.rust-lang.org |
+
+All of these are compatible with the GPLv3 and ask for no source with a
+binary, but for their notices: whoever publishes this bundle has to ship
+them.
+
 ## Go modules linked into vmchamp
 
 vmchamp's binary is built with Go and links the Go standard library and
