@@ -90,6 +90,13 @@ section after the version it tags).
   found "no open sshfs mount". zsh now inserts `~/dir` (also for
   `mounts rm`'s entries), and `mounts close` and `mounts open` take a
   literal `~/` host dir as one in the home.
+- Feature nix: a shell in a fresh home printed `.hooks.sh: No such file
+  or directory` until devbox global was first used; devbox's global
+  init hook now runs only once devbox made it.
+- Feature nix: `devbox global add`, `rm`, `update`, `install` and
+  `pull` bring the shell up to date themselves (as `refresh-global`
+  does): no "Your devbox environment may be out of date" warning, and
+  the packages are there in the same shell.
 
 ### Internal
 

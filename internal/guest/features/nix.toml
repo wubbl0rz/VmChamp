@@ -133,17 +133,40 @@ if command -v systemctl >/dev/null; then systemctl enable vmchamp-nix.service; f
 
 # Nix and devbox's global packages active in every interactive bash of
 # the user, never root's (the user owns /nix): a snippet of vmchamp's
-# bashrc. devbox global shellenv --init-hook always (12-45 ms; the hook
-# runs the global init_hook): its profile is on
+# bashrc. devbox global shellenv always (12-45 ms): its profile is on
 # the PATH before the first package, so what devbox global add puts
-# there shows in the same shell.
+# there shows in the same shell. --init-hook (runs the global
+# init_hook) only once devbox wrote .hooks.sh: before, the line it
+# prints fails in every shell ("No such file or directory"); it adds
+# nothing else. The function devbox refreshes the shell after a
+# successful global add, rm, update, install or pull, as devbox's own
+# refresh-global does, so the shell is current. devbox itself warns
+# during these that the shell "may be out of date", unless direnv
+# reloads it (DIRENV_DIR is the global dir; devbox 0.22.0 reads it only
+# for that warning): the function says so for that one call. Its exit
+# code is devbox's.
 mkdir -p /etc/vmchamp/bash.d
 printf '%s\n' \
   '# vmchamp, feature nix: Nix and devbox for the user, not for root' \
   'if [ "$(id -u)" != 0 ] && [ -e "$HOME/.nix-profile/etc/profile.d/nix.sh" ]; then' \
   '  . "$HOME/.nix-profile/etc/profile.d/nix.sh"' \
   '  export DO_NOT_TRACK=1' \
-  '  if command -v devbox >/dev/null; then eval "$(devbox global shellenv --init-hook 2>/dev/null)"; fi' \
+  '  if command -v devbox >/dev/null; then' \
+  '    if [ -e "${XDG_DATA_HOME:-$HOME/.local/share}/devbox/global/default/.devbox/gen/scripts/.hooks.sh" ]; then' \
+  '      eval "$(devbox global shellenv --init-hook 2>/dev/null)"' \
+  '    else' \
+  '      eval "$(devbox global shellenv 2>/dev/null)"' \
+  '    fi' \
+  '    devbox() {' \
+  '      case "${1-} ${2-}" in' \
+  '        "global add"|"global rm"|"global remove"|"global update"|"global install"|"global pull") ;;' \
+  '        *) command devbox "$@"; return ;;' \
+  '      esac' \
+  '      DIRENV_DIR="-${XDG_DATA_HOME:-$HOME/.local/share}/devbox/global/default" command devbox "$@" || return' \
+  '      eval "$(command devbox global shellenv --preserve-path-stack -r 2>/dev/null)" && hash -r' \
+  '      return 0' \
+  '    }' \
+  '  fi' \
   'fi' \
   > /etc/vmchamp/bash.d/50-nix.sh
 '''
