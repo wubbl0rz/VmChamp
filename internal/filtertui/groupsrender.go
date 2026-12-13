@@ -232,12 +232,8 @@ func (m Model) questionLine(w int) string {
 	switch {
 	case m.gview.naming:
 		v := m.edit.Value()
-		pos := min(m.edit.Position(), len(v))
-		cur := lipgloss.NewStyle().Reverse(true)
-		view := v + cur.Render(" ")
-		if pos < len(v) {
-			view = v[:pos] + cur.Render(v[pos:pos+1]) + v[pos+1:]
-		}
+		pos := cursorAt(m.edit)
+		view := withCursor(v, pos, lipgloss.NewStyle().Reverse(true))
 		what := "new global group"
 		if m.gview.copyOf != nil {
 			what = "copy " + m.gview.copyOf.Name + " as global group"

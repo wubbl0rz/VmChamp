@@ -15,7 +15,7 @@ func askEnv() *fakeEnv {
 // as the agent's words.
 func TestAskShownOnTop(t *testing.T) {
 	m := newModel(t, askEnv(), BlockedPane)
-	if m.at(BlockedPane) != askRow {
+	if m.at(BlockedPane) != askRow(0) {
 		t.Fatalf("first row of blocked: %d, want the ask", m.at(BlockedPane))
 	}
 	v := ansiStrip(m.View())
@@ -50,7 +50,7 @@ func TestAskAllowUntilStop(t *testing.T) {
 	if !strings.Contains(string(env.file), "allow name/https pypi.org:@https  # asked by myproj · until stop") {
 		t.Fatalf("rules file:\n%s", env.file)
 	}
-	if m.at(BlockedPane) == askRow {
+	if isAskRow(m.at(BlockedPane)) {
 		t.Fatal("the ask still shows")
 	}
 }

@@ -3,6 +3,7 @@ package filtertui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/netip"
 	"os"
 	"slices"
@@ -43,10 +44,12 @@ type Env interface {
 	// GroupUsers are, for each of the groups names (with @), the
 	// projects whose rules files (as saved) use it.
 	GroupUsers(names []string) map[string][]string
-	// Ask is the machine's open ask for a rule (askrule), nil if none.
-	Ask() *asks.Ask
-	// DecideAsk records the user's answer to the open ask of rule.
-	DecideAsk(rule string, allow, untilStop bool) error
+	// Asks are the machine's open asks for rules (askrule), oldest
+	// first.
+	Asks() []asks.Ask
+	// DecideAsk records the user's answer to the open ask of rule asked
+	// at asked.
+	DecideAsk(rule string, asked time.Time, allow, untilStop bool) error
 	// Recorded is how many targets the record of blocks holds, those
 	// allowed by now included.
 	Recorded() int
@@ -126,9 +129,10 @@ type Model struct {
 
 	choice choiceState // allow a blocked host's group or only it (Enter)
 
-	ask     *asks.Ask  // the machine's open ask, nil if none
-	answer  *askAnswer // the staged answer to it
-	achoice askChoice  // the ask's choice (Enter on it)
+	asks    []asks.Ask  // the machine's open asks
+	answers []askAnswer // the staged answers to them
+	achoice askChoice   // an ask's choice (Enter on it)
+	all     allChoice   // allow all asked (A)
 
 	editing bool
 	adding  bool
@@ -201,7 +205,7 @@ func (m *Model) reload() error {
 	m.items = slices.Clone(m.read)
 	m.analyze()
 	m.blks = m.env.Blocks()
-	m.answer = nil
+	m.answers = nil
 	m.refreshAsk()
 	m.clamp()
 	return nil
@@ -256,9 +260,7 @@ func (m Model) changes() (changed, gone int, moved bool) {
 		}
 	}
 	gc, gg := m.groupChanges()
-	if m.answer != nil && !m.answer.allow {
-		changed++ // a denial; an allow's rule counts already
-	}
+	changed += m.denials() // an allow's rule counts already
 	return changed + gc, gone + gg, !slices.IsSorted(order)
 }
 
@@ -372,6 +374,8 @@ func (m Model) keyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.choiceKey(msg.String())
 	case m.achoice.on:
 		return m.askKey(msg.String())
+	case m.all.on:
+		return m.allKey(msg.String())
 	case m.gview.wide != nil:
 		return m.wideKey(msg.String())
 	case m.gview.save:
@@ -536,8 +540,9 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		switch {
 		case !rules && k == "enter" && m.cfg.Now().Sub(m.movedAt) < enterGuard:
 			m.warnText = "the row under the cursor just changed: look again, then Enter"
-		case !rules && k == "enter" && at == askRow:
-			m.achoice = askChoice{on: true, rule: m.shownAsk().Rule}
+		case !rules && k == "enter" && isAskRow(at):
+			a := m.askOf(at)
+			m.achoice = askChoice{on: true, rule: a.Rule, asked: a.Asked}
 		case !rules && k == "enter" && at >= 0 && m.shownBlocks()[at].GroupAllow != "":
 			m.choice = choiceState{on: true, t: m.shownBlocks()[at]}
 		case !rules && k == "enter" && at >= 0:
@@ -556,6 +561,10 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		m.focus = RulesPane
 		m.cur[RulesPane] = i
 		return m, m.startEdit(i, true)
+	case "A":
+		if !rules {
+			m.openAll()
+		}
 	case "x":
 		if rules {
 			break
@@ -564,8 +573,8 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 			m.say("nothing recorded")
 		}
 	case "d", "delete":
-		if !rules && at == askRow {
-			m.answerAsk(false, false)
+		if !rules && isAskRow(at) {
+			m.answerAsk(*m.askOf(at), false, false)
 			break
 		}
 		if !rules || at < 0 {
@@ -679,8 +688,9 @@ func (m Model) blockedID() string {
 // shownBlocks).
 func (m Model) blockedIDAt(i int) string {
 	switch {
-	case i == askRow && m.shownAsk() != nil:
-		return "ask " + m.shownAsk().Rule
+	case m.askOf(i) != nil:
+		a := m.askOf(i)
+		return "ask " + a.Rule + " " + a.Asked.String()
 	case i >= 0:
 		t := m.shownBlocks()[i]
 		return "block " + t.Target + " " + t.Allow
@@ -755,8 +765,10 @@ func (m Model) visible(p Pane) []int {
 		}
 		return out
 	}
-	if a := m.shownAsk(); a != nil && fuzzy(strings.ToLower(a.Rule), q) {
-		out = append(out, askRow)
+	for k, a := range m.shownAsks() {
+		if fuzzy(strings.ToLower(a.Rule), q) {
+			out = append(out, askRow(k))
+		}
 	}
 	for i, t := range m.shownBlocks() {
 		if fuzzy(strings.ToLower(t.Target+" "+t.Allow), q) {
@@ -792,8 +804,8 @@ func Run(ctx context.Context, m Model, changed <-chan struct{}) error {
 		}
 	}()
 	_, err := p.Run()
-	if err == tea.ErrProgramKilled && ctx.Err() != nil {
-		return nil
+	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
+		return nil // Bubble Tea wraps the context's error in it
 	}
 	return err
 }

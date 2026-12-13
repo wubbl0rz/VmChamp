@@ -8,6 +8,18 @@ section after the version it tags).
 
 ### New
 
+- A machine may have up to 10 asks for network rules open at once
+  (`vmchamp-info filter ask`), no longer one: an agent that needs rules
+  for crates, PyPI and Docker Hub asks for all of them, and you decide
+  them together in `vmchamp filter` and save once. Each ask is on top of
+  the blocked pane with its own reason; `A` allows all of them after a
+  confirmation that lists every rule again. `vmchamp status` and
+  `vmchamp ls` say how many are open ("3 asks open"). Each agent's
+  `--wait` returns once you saved.
+
+- `vmchamp unattended status` has `asks_open`: how many asks from the
+  machine wait for you.
+
 - guide/install.md (man vmchamp-install, in `vmchamp help --guide`): the binary, the apt and dnf repos, the AUR, all on one page.
 
 - `vmchamp start` and `vmchamp scratch` take setup's KEY=VALUE for a
@@ -36,9 +48,21 @@ section after the version it tags).
   machine). Always absolute: a `~` stays the host's home. The examples
   in the help and the guide use absolute machine paths too.
 
+### Changed
+
+- A denied ask may be asked again after 5 minutes (was an hour). The
+  agent is still told not to ask again in other words.
+
 ### Fixed
 
 - The desktop's wallpaper shows the current mascot (it had an old drawing).
+- `vmchamp filter`: the groups editor crashed on `e` after Esc out of a
+  new entry at the end of a group.
+- `vmchamp filter`: Tab (and →) after a word with ü, 日 or another
+  non-ASCII letter mangled the rule or entry being typed (a stray
+  letter after the pick).
+- `vmchamp filter`: a view ended from outside no longer reports
+  "program was killed: context canceled".
 - Without a terminal there was no way to make a new scratch machine:
   scratch failed with "no terminal to ask them; in a terminal: …".
   Without a terminal, start and scratch of a machine without settings

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -214,8 +215,8 @@ func (m *Model) list(p Pane, w, rows int) ([]string, scrolled) {
 			out = append(out, m.editLines(w)...)
 		case p == RulesPane:
 			out = append(out, m.ruleLine(vis[k], w, sel))
-		case vis[k] == askRow:
-			out = append(out, m.askLine(w, sel))
+		case isAskRow(vis[k]):
+			out = append(out, m.askLine(vis[k], w, sel))
 		default:
 			out = append(out, m.blockLine(vis[k], w, sel))
 		}
@@ -233,6 +234,16 @@ func (m *Model) editLines(w int) []string {
 	return m.editLinesWith(w, 7, []int{5, 10}, m.suggestions)
 }
 
+// withCursor is s with the character at byte at in style cur (a space
+// after the end if at is there).
+func withCursor(s string, at int, cur lipgloss.Style) string {
+	if at >= len(s) {
+		return s + cur.Render(" ")
+	}
+	_, n := utf8.DecodeRuneInString(s[at:])
+	return s[:at] + cur.Render(s[at:at+n]) + s[at+n:]
+}
+
 // editLinesWith are editLines of a line whose text starts lead columns
 // in, its words in columns widths wide, with the candidates of sf.
 func (m *Model) editLinesWith(w, lead int, widths []int, sf func() (string, []sugg)) []string {
@@ -240,26 +251,26 @@ func (m *Model) editLinesWith(w, lead int, widths []int, sf func() (string, []su
 	col := ui.Key("›") // the CLI form's cursor
 	tok, items := sf()
 	v := m.edit.Value()
-	pos := min(m.edit.Position(), len(v))
+	pos := cursorAt(m.edit)
 	disp, dpos := aligned(v, pos, widths)
 	ghost := ""
 	if len(items) > 0 && pos == len(v) {
-		if c := items[min(m.sugSel, len(items)-1)]; c.text != newGroup && strings.HasPrefix(strings.ToLower(c.text), strings.ToLower(tok)) {
+		// The rest of the pick, if it starts with tok (as typed: case
+		// folding may change a rune's length, as K, the kelvin sign).
+		if c := items[min(m.sugSel, len(items)-1)]; c.text != newGroup && len(tok) <= len(c.text) && strings.EqualFold(c.text[:len(tok)], tok) {
 			ghost = c.text[len(tok):]
 		}
 	}
 	cur := lipgloss.NewStyle().Reverse(true)
 	var view string
-	switch {
-	case ghost != "":
-		view = disp + cur.Faint(true).Render(ghost[:1]) + dim.Render(ghost[1:])
-	case dpos < len(disp):
-		view = disp[:dpos] + cur.Render(disp[dpos:dpos+1]) + disp[dpos+1:]
-	default:
-		view = disp + cur.Render(" ")
+	if ghost != "" {
+		_, n := utf8.DecodeRuneInString(ghost)
+		view = disp + cur.Faint(true).Render(ghost[:n]) + dim.Render(ghost[n:])
+	} else {
+		view = withCursor(disp, dpos, cur)
 	}
 	out := []string{lipgloss.NewStyle().MaxWidth(w).Render(pad(col+strings.Repeat(" ", lead-1)+view, w))}
-	indent := lead + dpos - len(tok)
+	indent := lead + ansi.StringWidth(disp[:min(dpos, len(disp))]) - ansi.StringWidth(tok)
 	return append(out, m.dropdown(items, max(0, indent-1), w)...)
 }
 
@@ -377,8 +388,8 @@ func (m Model) paneHint() (hintKind, string) {
 		return noHint, ""
 	}
 	if m.focus == BlockedPane {
-		if m.at(BlockedPane) == askRow {
-			return warnHint, m.askHint()
+		if a := m.askOf(m.at(BlockedPane)); a != nil {
+			return warnHint, m.askHint(a)
 		}
 		if i := m.at(BlockedPane); i >= 0 {
 			if t := m.shownBlocks()[i]; t.GroupAllow != "" {
@@ -549,6 +560,8 @@ func (m Model) dialog() string {
 		return m.choiceDialog()
 	case m.achoice.on:
 		return m.askDialog()
+	case m.all.on:
+		return m.allDialog()
 	case m.gview.wide != nil:
 		return m.wideDialog()
 	}
@@ -676,8 +689,8 @@ func (m Model) keys() []string {
 		own = []string{k("e", "edit"), k("a", "add"), k("d", "delete"), k("t", "on/off"), k("Shift+↑↓", "move")}
 	} else {
 		own = []string{k("Enter", "allow"), k("x", "clear")}
-		if m.at(BlockedPane) == askRow {
-			own = []string{k("Enter", "decide"), k("d", "deny"), k("x", "clear")}
+		if isAskRow(m.at(BlockedPane)) {
+			own = []string{k("Enter", "decide"), k("d", "deny"), k("A", "allow all asked"), k("x", "clear")}
 		}
 		other = "rules"
 	}

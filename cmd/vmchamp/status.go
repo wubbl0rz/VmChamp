@@ -426,8 +426,8 @@ func (r *statusReport) sections() []check.Section {
 	if len(r.netItems) > 0 {
 		sections = append(sections, check.Section{Title: r.netTitle, Items: r.netItems})
 	}
-	if a := openAsk(p); a != nil {
-		sections = append(sections, check.Section{Title: "network", Items: []check.Item{askItem(a, r.target)}})
+	if as := openAsks(p); len(as) > 0 {
+		sections = append(sections, check.Section{Title: "network", Items: []check.Item{askItem(as, r.target)}})
 	}
 	if r.git != nil {
 		if msg, _ := r.git.wait(); msg != "" {

@@ -3,8 +3,9 @@ package main
 // askrule: an agent in the machine asks for a network rule
 // (vmchamp-info filter ask); the bridge checks it and records it (package
 // asks), the user decides in vmchamp filter. The machine is not trusted:
-// it gets only narrow rules asked (egress.Rule.Wide), one at a time, a
-// denied one not again for asks.DeniedFor, and never changes a rule.
+// it gets only narrow rules asked (egress.Rule.Wide), at most
+// asks.MaxOpen open at once, a denied one not again for asks.DeniedFor,
+// and never changes a rule.
 
 import (
 	"context"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/asks"
@@ -25,7 +27,7 @@ import (
 
 // netAskView answers a net ask: the ask as recorded, or refused and
 // why. No notice goes to the user (too many notices, user 2026-12-11):
-// the agent tells them in its reply; status and ls show the open ask.
+// the agent tells them in its reply; status and ls show the open asks.
 func netAskView(_ context.Context, p *project.Project, req bridge.Request, now time.Time) (*guest.NetAsk, error) {
 	refuse := func(rule, why string) (*guest.NetAsk, error) {
 		return &guest.NetAsk{Rule: rule, State: guest.AskRefused, Reason: why}, nil
@@ -65,13 +67,8 @@ func netAskView(_ context.Context, p *project.Project, req bridge.Request, now t
 	})
 	var de *asks.DeniedError
 	switch {
-	case errors.Is(err, asks.ErrBusy):
-		f, _ := asks.Read(path)
-		open := ""
-		if o := f.Open(); o != nil {
-			open = ": " + o.Rule
-		}
-		return refuse(r.Text, "another ask is open"+open+"; the user decides it first")
+	case errors.Is(err, asks.ErrFull):
+		return refuse(r.Text, fmt.Sprintf("%d asks are open, the most there may be; the user decides them first (vmchamp-info filter ask --status)", asks.MaxOpen))
 	case errors.As(err, &de):
 		v, _ := refuse(r.Text, "the user denied it lately")
 		v.Retry = de.Until
@@ -110,10 +107,26 @@ func netAskedView(p *project.Project) (*guest.NetAsks, error) {
 	return v, nil
 }
 
-// askItem is status's line of the open ask a; target is the -m that
-// names the machine, if any.
-func askItem(a *asks.Ask, target string) check.Item {
-	return check.Item{Status: check.Warn, Label: "ask", Detail: "the machine asks for a rule: " + a.Rule, Hint: "vmchamp filter" + target + " · decide there"}
+// asksOpen says n open asks: "1 ask open", "3 asks open".
+func asksOpen(n int) string {
+	if n == 1 {
+		return "1 ask open"
+	}
+	return fmt.Sprintf("%d asks open", n)
+}
+
+// askItem is status's line of the open asks as (at least one); target is
+// the -m that names the machine, if any.
+func askItem(as []asks.Ask, target string) check.Item {
+	d := "the machine asks for a rule: " + as[0].Rule
+	if len(as) > 1 {
+		rules := make([]string, len(as))
+		for i, a := range as {
+			rules[i] = a.Rule
+		}
+		d = asksOpen(len(as)) + ": " + strings.Join(rules, ", ")
+	}
+	return check.Item{Status: check.Warn, Label: "ask", Detail: d, Hint: "vmchamp filter" + target + " · decide there"}
 }
 
 // lsAsks writes ls's lines of the machines' open asks.
@@ -127,8 +140,12 @@ func lsAsks(w io.Writer, ms []engine.Machine) {
 			p = project.At(d)
 			p.Name = project.NameOf(m.Name)
 		}
-		if a := openAsk(p); a != nil {
-			ui.Problem(w, ui.KindNote, p.Name+" asks for a network rule: "+a.Rule, "vmchamp filter -m "+p.Name+" · decide there")
+		switch as := openAsks(p); len(as) {
+		case 0:
+		case 1:
+			ui.Problem(w, ui.KindNote, p.Name+" asks for a network rule: "+as[0].Rule, "vmchamp filter -m "+p.Name+" · decide there")
+		default:
+			ui.Problem(w, ui.KindNote, p.Name+": "+asksOpen(len(as))+" for network rules", "vmchamp filter -m "+p.Name+" · decide there")
 		}
 	}
 }
@@ -142,7 +159,7 @@ func askLockFile(p *project.Project) func() (string, error) {
 }
 
 // endAsks is what a stop of p's machine ends of its asks: the rules
-// allowed until it stops go from the rules file, an open ask goes (its
+// allowed until it stops go from the rules file, the open asks go (their
 // agent is gone). The rules taken out, for the caller to say.
 func endAsks(p *project.Project) ([]string, error) {
 	path, b, err := readRulesFile(p)
@@ -185,8 +202,8 @@ func sayEndAsks(w io.Writer, p *project.Project) {
 	}
 }
 
-// openAsk is p's open ask, nil if none (or unreadable).
-func openAsk(p *project.Project) *asks.Ask {
+// openAsks are p's open asks, oldest first; none if unreadable.
+func openAsks(p *project.Project) []asks.Ask {
 	path, err := p.AskFile()
 	if err != nil {
 		return nil
@@ -195,5 +212,5 @@ func openAsk(p *project.Project) *asks.Ask {
 	if err != nil {
 		return nil
 	}
-	return f.Open()
+	return f.Opens()
 }

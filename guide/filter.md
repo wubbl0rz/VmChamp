@@ -77,22 +77,28 @@ what to type:
 vmchamp-info filter ask "allow name/https @pypi:@https" --why "pip install -r requirements.txt" --wait
 ```
 
-No notice is sent for an ask (for now): the agent tells you in its reply
-to open `vmchamp filter`, and `vmchamp status` and `vmchamp ls` show the
-open ask. Decide
-in the filter view: the ask is on top of what was blocked, marked
-`asked`, and the line below the boxes shows the agent's reason, marked
-as the agent's words (vmchamp does not check them). Enter offers:
+An agent that needs several rules asks for all of them at once (up to
+10 may be open), so you decide them together. No notice is sent for an
+ask (for now): the agent tells you in its reply to open `vmchamp
+filter`, and `vmchamp status` and `vmchamp ls` show the open asks
+(`3 asks open`). Decide in the filter view: the asks are on top of what
+was blocked, each marked `asked`, and the line below the boxes shows the
+reason of the one under the cursor, marked as the agent's words
+(vmchamp does not check them). Enter on an ask offers:
 
 - **allow until the machine stops**: the rule goes in with the note
   `asked by app · until stop`; `vmchamp stop` (or the machine stopping
   by itself) takes it out again.
 - **allow always**: the rule stays, noted `asked by app`.
-- **deny**: no rule; the machine cannot ask for it again for an hour.
+- **deny**: no rule; the machine cannot ask for it again for 5 minutes.
 
-`d` on the ask denies at once. As every change in the view, the answer
-counts once you save (`Ctrl+S`); quit without saving and the ask stays
-open. The agent's `--wait` returns as soon as you saved.
+`d` on an ask denies it at once. `A` allows all asks in one go: first a
+confirmation lists every rule again, with what it opens and the agent's
+reason, and asks "until the machine stops" or "always" (a rule too wide
+by now is skipped there and stays open). As every change in the view,
+the answers count once you save (`Ctrl+S`), all with one save; quit
+without saving and the asks stay open. Each ask's `--wait` returns as
+soon as you saved.
 
 In the machine, `vmchamp-info filter test -v <target>` and
 `vmchamp-info filter blocked -v` also print each rule to ask for as a
@@ -113,8 +119,9 @@ suffix (`*.co.uk`, `*.github.io`) or shared hosting domain, and
 wildcard-DNS services (`nip.io`, `sslip.io`, …) are refused in the
 machine without asking you; a rule like that you add yourself on the
 host (`vmchamp filter add`). The ask dialog spells out the groups and
-ports a rule opens, and a rule denied once stays denied for an hour
-however the machine writes it. One ask is open at a time; the agent's reason is cut
+ports a rule opens, and a rule denied once stays denied for 5 minutes
+however the machine writes it. At most 10 asks are open at a time (one
+more is refused until you decided some); the agent's reason is cut
 to 200 characters, without control or invisible characters. An ask only
 asks: nothing in the machine adds a rule. Asks go over the same channel as
 `vmchamp-info filter`; nothing new is opened for them, and outside mode
