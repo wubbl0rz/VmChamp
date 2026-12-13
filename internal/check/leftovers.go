@@ -27,7 +27,11 @@ const leftoverBudget = 3 * time.Second
 // with neither machine nor settings counts as gone: nothing tells its
 // directory, and start would ask setup anew anyway.
 func Leftovers(e *Env) Section {
-	return Section{Title: "leftovers", Items: leftoverItems(FindLeftovers(e, false))}
+	ls := FindLeftovers(e, false)
+	if e != nil {
+		ls = append(ls, staleSetupLeftovers(e.Home)...)
+	}
+	return Section{Title: "leftovers", Items: leftoverItems(ls)}
 }
 
 // Leftover is one thing FindLeftovers found: Item as it would be reported
@@ -42,9 +46,11 @@ type Leftover struct {
 }
 
 // RepairKinds are the kinds of Leftover that self repair removes: ssh
-// entries of machines that are gone, vmchamp's own. The others (a gone
-// project's home and settings) are the user's: rm --leftovers.
-var RepairKinds = []string{"ssh entry"}
+// entries of machines that are gone, and what another setup that is gone
+// left in ~/.ssh ("ssh setup": Leftovers only, never FindLeftovers, so rm
+// --leftovers leaves it to self repair), vmchamp's own. The others (a
+// gone project's home and settings) are the user's: rm --leftovers.
+var RepairKinds = []string{"ssh entry", "ssh setup"}
 
 // leftoverItems sums up ls in at most two items: "2 gone projects (a, b)"
 // with rm --leftovers (or move --relink when a gone project's settings name
@@ -55,7 +61,7 @@ func leftoverItems(ls []Leftover) []Item {
 		var kinds, gone []string
 		relink := false
 		count := map[string]int{}
-		status := Info
+		status, show := Info, false
 		for _, l := range ls {
 			if slices.Contains(RepairKinds, l.Kind) != repair {
 				continue
@@ -64,7 +70,7 @@ func leftoverItems(ls []Leftover) []Item {
 				kinds = append(kinds, l.Kind)
 			}
 			count[l.Kind]++
-			status = max(status, l.Status)
+			status, show = max(status, l.Status), show || l.Show
 			if l.Kind == "gone project" {
 				gone = append(gone, l.Label)
 				relink = relink || slices.ContainsFunc(l.Paths, func(p string) bool { return strings.HasSuffix(p, project.SettingsExt) })
@@ -81,7 +87,7 @@ func leftoverItems(ls []Leftover) []Item {
 				parts[i] = plural(count[k], k)
 			}
 		}
-		it := Item{Status: status, Label: "leftovers", Detail: strings.Join(parts, ", "),
+		it := Item{Status: status, Show: show, Label: "leftovers", Detail: strings.Join(parts, ", "),
 			Hint: "vmchamp rm --leftovers · removes them"}
 		if relink {
 			it.Hint = "vmchamp move --relink · takes one over in the current directory; vmchamp rm --leftovers removes them"

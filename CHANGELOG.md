@@ -90,6 +90,14 @@ section after the version it tags).
   found "no open sshfs mount". zsh now inserts `~/dir` (also for
   `mounts rm`'s entries), and `mounts close` and `mounts open` take a
   literal `~/` host dir as one in the home.
+- A setup of its own whose `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) was
+  deleted left its `Include` line in `~/.ssh/config` and its
+  `~/.ssh/vmchamp/setup-<hash>/` for good. `vmchamp self status` lists
+  them under leftovers ("1 ssh setup"), and `vmchamp self repair`
+  removes them after asking: that line (and the comment above it) and
+  that dir, no other line of the file. `vmchamp self repair` in such a
+  setup now makes its `setup-<hash>/` together with the `Include` line.
+- `vmchamp self status` said "2 ssh entrys".
 
 ### Internal
 

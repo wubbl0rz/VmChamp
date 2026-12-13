@@ -75,7 +75,9 @@ Examples:
 Check the host for vmchamp: KVM, the virtiofsd sandbox, Landlock, the
 tools, every engine, disk use, all machines, vmchamp's own system files
 (the USB access rules; a `usb access` row counts those no project uses,
-which `vmchamp self repair` removes) and what removed projects left.
+which `vmchamp self repair` removes) and what removed projects left
+(and removed setups: their ssh entries and `Include` lines, for `vmchamp
+self repair`).
 Each problem comes with a fix. `--verbose` shows what is fine too. It changes
 nothing and exits 1 if something fails. Remove what removed projects left with
 `vmchamp rm --leftovers`.
@@ -257,8 +259,14 @@ Set up vmchamp's own parts again.
   vhost-device-vsock), and fixes the `Include` line in `~/.ssh/config`
   (at the top).
 - After asking (`--yes` skips the question): removes the builder vm, build
-  containers left by killed builds, and ssh entries of removed machines.
-  Without a terminal, that question fails unless `--yes`.
+  containers left by killed builds, ssh entries of removed machines, and
+  what a removed setup left in `~/.ssh`: another setup whose
+  `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) was deleted keeps its
+  `~/.ssh/vmchamp/setup-<hash>/` and its `Include` line in
+  `~/.ssh/config`; both go, and no other line of the file. A setup with
+  only its config dir deleted, or one that may only look gone (a drive
+  not mounted), keeps them. Without a terminal, that question fails
+  unless `--yes`.
 - USB access rules no saved project picks any more (in
   `/etc/udev/rules.d/70-vmchamp-usb.rules`): a question of their own,
   `no project uses 1 USB device any more: let sudo remove its rule?`;

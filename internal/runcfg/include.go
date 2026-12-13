@@ -171,8 +171,18 @@ func FixInclude(home, want string) (IncludeState, error) {
 // ~/.ssh/config and reports whether it was there; other setups' lines
 // stay. A file left empty is removed, as vmchamp made it.
 func RemoveInclude(home, want string) (bool, error) {
+	return removeIncludeIf(home, want, nil)
+}
+
+// removeIncludeIf is RemoveInclude, done only if ok (nil: always) still
+// holds under the lock on ~/.ssh.
+func removeIncludeIf(home, want string, ok func() bool) (bool, error) {
 	removed := false
 	err := updateSSHConfig(home, false, func(config string, exists bool) (string, error) {
+		if ok != nil && !ok() {
+			removed = false
+			return config, nil
+		}
 		out := withoutInclude(config, want)
 		removed = exists && out != config
 		if !removed {
