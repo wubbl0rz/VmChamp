@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -58,6 +59,9 @@ func testFrame(n int, b byte) []byte {
 // up to MTU's; framed ones from the stream come out of the tap as they
 // went in; the end of the stream ends the pump without an error.
 func TestPumpTap(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("taps are Linux's")
+	}
 	t.Parallel()
 	tap, kernel := fakeTap(t)
 	stream, pump := streamPair(t)
@@ -110,6 +114,9 @@ func TestPumpTap(t *testing.T) {
 
 // TestPumpTapBigFrame: a frame larger than netd takes ends the pump.
 func TestPumpTapBigFrame(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("taps are Linux's")
+	}
 	t.Parallel()
 	tap, _ := fakeTap(t)
 	stream, pump := streamPair(t)
@@ -129,6 +136,9 @@ func TestPumpTapBigFrame(t *testing.T) {
 // TestTapNetd: the tap client speaks netd's link: an ARP request for
 // the gateway from the tap gets the gateway's answer back on it.
 func TestTapNetd(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("taps are Linux's")
+	}
 	t.Parallel()
 	_, c, _ := vm(t, Config{Policy: egress.All(), MTU: MTU})
 	tap, kernel := fakeTap(t)

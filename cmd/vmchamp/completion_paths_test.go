@@ -19,8 +19,9 @@ zpty -w s "source $RC"
 local -a cases=(${(f)CASES}) got
 local l n=0 junk
 for l in $cases; do
+  while zpty -rt s junk; do :; done # macOS: the shell waits for that
   zpty -n -w s "$l"$'\t'
-  sleep 0.3
+  for i in {1..6}; do while zpty -rt s junk; do :; done; sleep 0.05; done
   zpty -n -w s $'\x0f'
   (( n++ ))
   for i in {1..200}; do
@@ -111,6 +112,9 @@ bind \co _dump`,
 		t.Run(sh.name, func(t *testing.T) {
 			if _, err := exec.LookPath(sh.sh[0]); err != nil {
 				t.Skip("no " + sh.name)
+			}
+			if sh.name == "bash" {
+				needBash4(t)
 			}
 			var b strings.Builder
 			if err := compShells[sh.script](&b, compCommands()); err != nil {

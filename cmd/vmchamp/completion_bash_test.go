@@ -84,11 +84,18 @@ func checkHits(t *testing.T, line, got, want, not string) {
 	}
 }
 
+// needBash4 skips a test without the bash the script is for: macOS has
+// bash 3.2.
+func needBash4(t *testing.T) {
+	t.Helper()
+	if exec.Command("bash", "-c", "((BASH_VERSINFO[0] >= 4))").Run() != nil {
+		t.Skip("no bash 4+")
+	}
+}
+
 func bashScript(t *testing.T, cmds []compCommand) string {
 	t.Helper()
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
+	needBash4(t)
 	var b strings.Builder
 	if err := bashCompletion(&b, cmds); err != nil {
 		t.Fatal(err)

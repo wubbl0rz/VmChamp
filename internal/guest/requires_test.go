@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -384,6 +385,9 @@ func TestDockerScript(t *testing.T) {
 // forwarding via sysctl.d and restarts a running dockerd; a rerun changes
 // nothing.
 func TestDockerScriptNoAddrtype(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("a guest script, for GNU sed")
+	}
 	c := testCatalog(t)
 	const nft = "# vmchamp, feature docker: Docker's nftables firewall backend leaves forwarding to the machine\nnet.ipv4.ip_forward = 1\n"
 	type daemon struct {

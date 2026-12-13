@@ -343,6 +343,7 @@ func mkdir(t *testing.T, p string) string {
 }
 
 func TestOpenScript(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
@@ -482,6 +483,7 @@ func TestOpenScript(t *testing.T) {
 }
 
 func TestOpenScriptServe(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
@@ -560,6 +562,7 @@ func TestOpenScriptServe(t *testing.T) {
 
 // --serve <boot> serves only in that boot, else says "rebooted" (the bridge parses it).
 func TestOpenScriptServeBoot(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
@@ -589,6 +592,7 @@ func TestOpenScriptServeBoot(t *testing.T) {
 
 // vmchamp-open waits for a bridge on its way and says so after a second.
 func TestOpenScriptWaits(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
@@ -652,6 +656,7 @@ func TestOpenScriptWaits(t *testing.T) {
 
 // The runtime dir must exist and be the user's; the vmchamp dir no symlink.
 func TestOpenScriptServeRefuses(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
@@ -697,6 +702,7 @@ func TestOpenScriptServeRefuses(t *testing.T) {
 // In a machine shutting down the helpers say so at once instead of
 // waiting for a bridge that never comes.
 func TestOpenScriptShutdown(t *testing.T) {
+	guestScript(t)
 	// The fake systemctl before t.Parallel: see TestHelperHelp.
 	bin := t.TempDir()
 	fake := "#!/bin/sh\n[ \"$*\" = is-system-running ] && cat \"$FAKE_STATE\"\n"
@@ -758,6 +764,7 @@ func TestOpenScriptShutdown(t *testing.T) {
 
 // With the real bridge, vmchamp-open hears why the host could not open its path.
 func TestOpenScriptWithBridge(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	e := newOpenEnv(t, []string{"sh"})
 	e.withBridge(func(string) (bridge.Editor, string, []string, error) {
@@ -775,6 +782,7 @@ func TestOpenScriptWithBridge(t *testing.T) {
 // Editor commands ask for their editor; vmchamp-open offers a menu on a
 // terminal, else leaves the choice to the host.
 func TestOpenScriptEditors(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	e := newOpenEnv(t, []string{"sh"})
 	// A terminal, for the menu: stdin is a pipe here.
@@ -866,6 +874,7 @@ func (e *openEnv) withBridge(editor func(string) (bridge.Editor, string, []strin
 
 // vmchamp-open prints the host's answer, if any, and leaves no FIFO behind.
 func TestOpenScriptAnswer(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {
@@ -923,6 +932,7 @@ func TestOpenScriptAnswer(t *testing.T) {
 
 // vmchamp-copy puts stdin into the host clipboard, reports refusals, leaves nothing behind.
 func TestCopyScript(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) { testCopyScript(t, shell) })
@@ -1019,6 +1029,7 @@ func TestForwardHelper(t *testing.T) {
 // listening ports not yet forwarded or typed, with or without : in
 // COMP_WORDBREAKS; never a word on stderr, bridge or not.
 func TestForwardCompletion(t *testing.T) {
+	guestScript(t)
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}
@@ -1125,6 +1136,7 @@ func TestForwardCompletion(t *testing.T) {
 
 // vmchamp-forward forwards, lists, stops and reports host refusals.
 func TestForwardScript(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) { testForwardScript(t, shell) })

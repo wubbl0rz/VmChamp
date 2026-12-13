@@ -20,15 +20,14 @@ const (
 	codeFiltered = 13 // communication administratively prohibited
 )
 
-// pingConn is an unprivileged ICMP socket: it sends echo requests (the
-// kernel sets the id) and reads echo replies, ICMP header first.
+// pingConn is an unprivileged ICMP socket: it sends echo requests (with an
+// id of its own, the kernel's or sockPing's) and reads the echo replies to
+// them, ICMP header first.
 type pingConn interface {
 	Send(msg []byte, dst netip.Addr) error
 	Recv(buf []byte, deadline time.Time) (int, error)
 	Close() error
 }
-
-type sockPing struct{ c net.PacketConn }
 
 func openPing() (pingConn, error) {
 	fd, err := pingSocket()
@@ -41,21 +40,8 @@ func openPing() (pingConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sockPing{c}, nil
+	return newSockPing(c), nil
 }
-
-func (s sockPing) Send(msg []byte, dst netip.Addr) error {
-	_, err := s.c.WriteTo(msg, &net.UDPAddr{IP: dst.AsSlice()})
-	return err
-}
-
-func (s sockPing) Recv(buf []byte, deadline time.Time) (int, error) {
-	s.c.SetReadDeadline(deadline)
-	n, _, err := s.c.ReadFrom(buf)
-	return n, err
-}
-
-func (s sockPing) Close() error { return s.c.Close() }
 
 type pingKey struct {
 	id  uint16

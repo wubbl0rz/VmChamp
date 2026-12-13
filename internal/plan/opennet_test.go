@@ -11,6 +11,7 @@ import (
 
 // --serve passes on filter's net requests (base64) and drops ones with other characters.
 func TestOpenScriptServeNet(t *testing.T) {
+	guestScript(t)
 	t.Parallel()
 	for name, shell := range openShells(t) {
 		t.Run(name, func(t *testing.T) {

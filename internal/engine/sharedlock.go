@@ -179,15 +179,7 @@ func sharedUsers(dir string) []sharedUser {
 	return us
 }
 
-// procStart is pid's start time (stat field 22); with the PID it names a process despite PID reuse.
-func procStart(pid int) (uint64, bool) {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return 0, false
-	}
-	return parseProcStart(string(b))
-}
-
+// parseProcStart is the start time in a Linux /proc/<pid>/stat line.
 func parseProcStart(s string) (uint64, bool) {
 	i := strings.LastIndexByte(s, ')')
 	if i < 0 {

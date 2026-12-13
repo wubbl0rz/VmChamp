@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -280,20 +279,13 @@ func lockIsFile(fd int, path string) bool {
 	return unix.Fstat(fd, &a) == nil && unix.Stat(path, &b) == nil && a.Dev == b.Dev && a.Ino == b.Ino
 }
 
-// procDir is /proc; tests change it.
-var procDir = "/proc"
-
 // vmAssetsUsed are the versions some visible process runs from or names
 // in an argument. Any process counts, as helper binaries may be renamed;
 // a false positive only keeps a version longer.
 func vmAssetsUsed(base string) (map[string]bool, error) {
-	ents, err := os.ReadDir(procDir)
-	if err != nil {
-		return nil, err
-	}
 	prefixes := []string{base + "/"}
 	if real, err := filepath.EvalSymlinks(base); err == nil && real != base {
-		prefixes = append(prefixes, real+"/") // /proc/<pid>/exe is resolved
+		prefixes = append(prefixes, real+"/") // the kernel's path of an exe is resolved
 	}
 	used := map[string]bool{}
 	note := func(s string) {
@@ -309,21 +301,8 @@ func vmAssetsUsed(base string) (map[string]bool, error) {
 			}
 		}
 	}
-	for _, e := range ents {
-		if _, err := strconv.Atoi(e.Name()); err != nil {
-			continue
-		}
-		proc := filepath.Join(procDir, e.Name())
-		if exe, err := os.Readlink(proc + "/exe"); err == nil {
-			note(strings.TrimSuffix(exe, " (deleted)"))
-		}
-		// exe may be unreadable (another gid: sg docker), but argv[0]
-		// still holds the path.
-		if b, err := os.ReadFile(proc + "/cmdline"); err == nil {
-			for a := range strings.SplitSeq(string(b), "\x00") {
-				note(a)
-			}
-		}
+	if err := eachProc(note); err != nil {
+		return nil, err
 	}
 	return used, nil
 }

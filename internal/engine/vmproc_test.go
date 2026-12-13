@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -135,6 +136,10 @@ func TestVMRuntimeDirRead(t *testing.T) {
 // dir/pidfile.
 func fakeHelper(t *testing.T, dir, exe, pidfile string) *exec.Cmd {
 	t.Helper()
+	if runtime.GOOS == "darwin" {
+		// macOS kills a copy of its own sleep: a copy of this test blocks.
+		return fakeSelf(t, dir, exe, pidfile, "60")
+	}
 	bin := filepath.Join(t.TempDir(), exe)
 	src, err := exec.LookPath("sleep")
 	if err != nil {

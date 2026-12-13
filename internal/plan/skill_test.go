@@ -12,6 +12,7 @@ import (
 
 // Setup writes the machine skill and links it into the home only where nothing is.
 func TestSetupSkill(t *testing.T) {
+	guestScript(t)
 	m := newSetupMachine(t)
 	home := filepath.Join(m.dir, "home")
 	if err := os.Mkdir(home, 0o755); err != nil {

@@ -140,6 +140,7 @@ func TestFastfetchJSON(t *testing.T) {
 // Setup writes every logo and both its configs for the user and the short
 // hostname.
 func TestSetupFastfetch(t *testing.T) {
+	guestScript(t)
 	m := newSetupMachine(t)
 	m.run(Machine{User: "vmchamp-nobody", PubKey: "ssh-ed25519 AAAA k", Hostname: "my-proj.lan"})
 	dir := filepath.Join(m.dir, "vmchamp", "fastfetch")

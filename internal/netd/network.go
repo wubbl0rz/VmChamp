@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,8 +100,8 @@ func Choose(prev Network, taken []netip.Prefix) (_ Network, ok bool) {
 }
 
 // HostNetworks are the host's IPv4 networks: those of its interfaces'
-// addresses but loopback, and the destinations of its routes
-// (/proc/net/route, main table) but the default route.
+// addresses but loopback, and the destinations of its routes but the
+// default route.
 func HostNetworks() []netip.Prefix {
 	var ps []netip.Prefix
 	ifas, _ := net.InterfaceAddrs()
@@ -113,10 +112,7 @@ func HostNetworks() []netip.Prefix {
 			}
 		}
 	}
-	if f, err := os.Open("/proc/net/route"); err == nil {
-		defer f.Close()
-		ps = append(ps, parseRoutes(f)...)
-	}
+	ps = append(ps, hostRoutes()...)
 	slices.SortFunc(ps, func(a, b netip.Prefix) int {
 		if c := a.Addr().Compare(b.Addr()); c != 0 {
 			return c

@@ -271,6 +271,9 @@ func TestBuilderFiles(t *testing.T) {
 
 // TestMkdisk runs vmchamp-mkdisk with a stub mkfs.ext4 that records its args and tree.
 func TestMkdisk(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("a script for the Linux builder")
+	}
 	t.Parallel()
 	if _, err := exec.LookPath("tar"); err != nil {
 		t.Skip("no tar")
@@ -537,6 +540,9 @@ func TestConsoleTail(t *testing.T) {
 }
 
 func TestInitBinaryStatic(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("this binary is no Linux guest's init")
+	}
 	p, err := initBinary()
 	if err != nil {
 		// go test may link the test binary dynamically (cgo).

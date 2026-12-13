@@ -127,11 +127,7 @@ func hostLAN() (own, gateways []netip.Addr) {
 			}
 		}
 	}
-	if f, err := os.Open("/proc/net/route"); err == nil {
-		defer f.Close()
-		gateways = parseGateways(f)
-	}
-	return own, gateways
+	return own, hostGateways()
 }
 
 // parseGateways returns the default routes' gateways of /proc/net/route, deduplicated.

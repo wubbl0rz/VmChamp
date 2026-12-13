@@ -41,6 +41,7 @@ func TestDistroFromRegistry(t *testing.T) {
 // Arch keeps the image's pacman.conf and mirrorlist, drops NoExtract (for
 // the locales) and keeps signature checks.
 func TestArchInstall(t *testing.T) {
+	guestScript(t)
 	if Arch.From != "docker.io/library/archlinux:latest" || !slices.Equal(Arch.Arches, []string{"amd64"}) {
 		t.Errorf("arch: %s %v", Arch.From, Arch.Arches)
 	}

@@ -108,6 +108,7 @@ func TestRmMachineLock(t *testing.T) {
 	time.AfterFunc(hold, unlock)
 	t0 := time.Now()
 	if out, errOut, code := runMain(t, "rm", "--yes", "-m", "rmmlock"); code != 0 {
+		skipNoEngine(t, errOut)
 		t.Fatalf("rm: %d %q %q", code, out, errOut)
 	}
 	if d := time.Since(t0); d < hold {

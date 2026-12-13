@@ -24,9 +24,6 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
-// sunPathMax is sockaddr_un's sun_path size, the NUL included.
-const sunPathMax = 108
-
 // sockNameMax fits the longest socket name in a runtime dir (vsock/vsock-vu.sock).
 const sockNameMax = 24
 
@@ -54,9 +51,7 @@ var supervisors = []string{"vsockwatch"}
 // (or a path in it) among its arguments. A reused pid fails that (dir is a
 // private 0700 dir), and so does a zombie (no argv).
 func selfIs(pid int, sub, dir string) bool {
-	proc := "/proc/" + strconv.Itoa(pid)
-	var st unix.Stat_t
-	if unix.Stat(proc, &st) != nil || int(st.Uid) != os.Getuid() {
+	if !procMine(pid) {
 		return false
 	}
 	b, err := procCmdline(pid)
@@ -75,31 +70,6 @@ func selfIs(pid int, sub, dir string) bool {
 
 // cmdlineWait bounds procCmdline's wait for a process in execve.
 const cmdlineWait = time.Second
-
-// procCmdline is /proc/<pid>/cmdline once the process is past execve. Right
-// after cmd.Start the child may still show its parent's argv (PF_FORKNOEXEC
-// set) and then briefly none, so a live user process is waited for up to
-// cmdlineWait; a zombie or kernel thread never gets one.
-func procCmdline(pid int) ([]byte, error) {
-	proc := "/proc/" + strconv.Itoa(pid)
-	end := time.Now().Add(cmdlineWait)
-	for wait := 100 * time.Microsecond; ; wait = min(2*wait, 10*time.Millisecond) {
-		// stat first: once it shows the exec done, cmdline is the new one.
-		st, err := os.ReadFile(proc + "/stat")
-		if err != nil {
-			return nil, err
-		}
-		b, err := os.ReadFile(proc + "/cmdline")
-		if err != nil || time.Now().After(end) {
-			return b, err
-		}
-		live, forked := procState(string(st))
-		if !live || len(b) > 0 && !forked {
-			return b, nil
-		}
-		time.Sleep(wait)
-	}
-}
 
 // procState parses a /proc/<pid>/stat line: live means it has or will have an
 // argv (not dead, zombie or kernel thread), forked that it has not exec'd since fork.
@@ -376,13 +346,11 @@ func readPid(path string) (int, error) {
 
 // exeIs tells whether pid runs one of exes (base names); not a reused pid or zombie.
 func exeIs(pid int, exes []string) bool {
-	proc := "/proc/" + strconv.Itoa(pid)
-	p, err := os.Readlink(proc + "/exe")
+	p, err := procExe(pid)
 	if err != nil {
-		// /proc/<pid>/exe is denied under another gid (sg docker, newgrp) by the
-		// kernel's ptrace check; argv[0] of our own process is readable.
-		var st unix.Stat_t
-		if unix.Stat(proc, &st) != nil || int(st.Uid) != os.Getuid() {
+		// On Linux /proc/<pid>/exe is denied under another gid (sg docker, newgrp)
+		// by the kernel's ptrace check; argv[0] of our own process is readable.
+		if !procMine(pid) {
 			return false
 		}
 		b, err := procCmdline(pid)
@@ -414,7 +382,7 @@ func vmAlive(runtimeDir string) (int, bool) {
 	return helperPid(filepath.Join(runtimeDir, qemuPidFile))
 }
 
-// vmProc waits by pidfd, so there are no pid reuse races.
+// vmProc waits by pidfd (macOS: kqueue), so there are no pid reuse races.
 type vmProc struct {
 	pid int
 	fd  int

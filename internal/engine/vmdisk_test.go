@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -124,7 +125,9 @@ func TestCopySparse(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatal("content differs")
 	}
-	if u := diskUsage(sdir); u > 2<<20 {
+	// APFS allocates holes of some MiB once it writes a file out: no holes
+	// in src either.
+	if u, with := diskUsage(sdir), diskUsage(dir); u > 2<<20 && with <= 2<<20 {
 		t.Errorf("holes lost: %d bytes on disk", u)
 	}
 }
@@ -245,6 +248,9 @@ func TestMkdiskArgv(t *testing.T) {
 
 // mkdiskShell's tar, run here with a fake mkdisk, is what untarDisk takes.
 func TestMkdiskShell(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("a script for the Linux builder")
+	}
 	t.Parallel()
 	if _, err := exec.LookPath("tar"); err != nil {
 		t.Skip("no tar")

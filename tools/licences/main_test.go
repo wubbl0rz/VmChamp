@@ -15,6 +15,11 @@ func TestUpToDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if std, err := stdlib(root); err == nil {
+		if _, err := os.Stat(filepath.Join(std.Dir, "LICENSE")); err != nil {
+			t.Skipf("a Go without its licence files (Homebrew's) in %s", std.Dir)
+		}
+	}
 	if err := Check(root); err != nil {
 		t.Fatal(err)
 	}

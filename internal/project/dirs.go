@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // DirEnv names the variable that moves vmchamp's config, cache and data
@@ -66,7 +67,7 @@ func DataDir() (string, error) {
 }
 
 // CacheDir is vmchamp's cache dir: $VMCHAMP_DIR/cache, else
-// os.UserCacheDir()/vmchamp. It holds images, layers, downloads, and the
+// $XDG_CACHE_HOME/vmchamp, else os.UserCacheDir()/vmchamp. It holds images, layers, downloads, and the
 // projects' logs and locks.
 func CacheDir() (string, error) {
 	root, err := Root()
@@ -76,6 +77,10 @@ func CacheDir() (string, error) {
 	if root != "" {
 		return filepath.Join(root, "cache"), nil
 	}
+	// os.UserCacheDir looks at $XDG_CACHE_HOME on Linux, not on macOS.
+	if cache := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(cache) {
+		return filepath.Join(cache, "vmchamp"), nil
+	}
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
@@ -83,15 +88,25 @@ func CacheDir() (string, error) {
 	return filepath.Join(cache, "vmchamp"), nil
 }
 
+// DefaultCacheDir is the cache dir of home without VMCHAMP_DIR and
+// XDG_CACHE_HOME: os.UserCacheDir's, ~/Library/Caches/vmchamp on macOS,
+// else ~/.cache/vmchamp.
+func DefaultCacheDir(home string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Caches", "vmchamp")
+	}
+	return filepath.Join(home, ".cache", "vmchamp")
+}
+
 // CacheHash names the cache dir cacheDir for home: "" for the default one
-// (~/.cache/vmchamp, by whatever path leads to it), else 12 hex digits of
+// (DefaultCacheDir, by whatever path leads to it), else 12 hex digits of
 // its hash. What one user's cache dirs share (the runtime dir) and what
 // belongs to one cache dir (the builder vm: its disk and lock are in it)
 // is kept apart by it. The config dir is not in it: setups with their own
 // config and one cache share the builder.
 func CacheHash(home, cacheDir string) string {
 	dir := resolved(cacheDir)
-	if cacheDir == "" || home != "" && dir == resolved(filepath.Join(home, ".cache", "vmchamp")) {
+	if cacheDir == "" || home != "" && dir == resolved(DefaultCacheDir(home)) {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(dir))
