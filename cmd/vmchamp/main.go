@@ -71,7 +71,7 @@ func main() {
 		"filter":     filter,
 		"features":   features,
 		"mounts":     mountsCmd,
-		"agent":      agentCmd,
+		"auth":       authCmd,
 		"completion": completion,
 		"skill":      runSkill,
 		"help":       helpCmd,

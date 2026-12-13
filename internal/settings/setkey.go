@@ -32,26 +32,26 @@ func SetupKeys() []string {
 func KeyHelp(key string) string { return keyHelp[key] }
 
 var keyHelp = map[string]string{
-	"name":        "the machine's name: its VM or container and ssh alias",
-	"distro":      "the Linux the machine runs",
-	"backend":     "vm (a VM of its own) or container (of the host's engine)",
-	"cpus":        "the VM's CPUs",
-	"memory":      "the VM's memory in MiB (setup takes 8G or 512M too)",
-	"disk":        "the VM's disk in GiB",
-	"nested":      "VMs inside the VM (nested KVM)",
-	"balloon":     "the VM gives the memory it frees back to the host",
-	"network":     "what the machine reaches: all, internet, filtered or closed; internet-until-stop, all-until-stop: the running machine until it stops",
-	"features":    "what is installed into the machine, by commas",
-	"mounts":      "host dirs the machine gets, read-only unless :rw, by commas (vmchamp mounts add)",
-	"devices":     "host USB devices the machine gets, as vendor:product[:serial], by commas",
-	"ssh_agent":   "ssh forwards your agent into the machine",
-	"clone":       "/work is a git repo of the machine's own",
-	"sudo":        "the machine's user has sudo",
-	"clipboard":   "vmchamp-copy may set the host's clipboard: yes, quiet or no",
-	"notify":      "vmchamp-notify may show notices on the host: yes or no",
-	"agent_login": "experimental: Claude Code gets the login of vmchamp agent login: yes or no",
-	"git_name":    "the git user.name the machine takes over",
-	"git_email":   "the git user.email the machine takes over",
+	"name":      "the machine's name: its VM or container and ssh alias",
+	"distro":    "the Linux the machine runs",
+	"backend":   "vm (a VM of its own) or container (of the host's engine)",
+	"cpus":      "the VM's CPUs",
+	"memory":    "the VM's memory in MiB (setup takes 8G or 512M too)",
+	"disk":      "the VM's disk in GiB",
+	"nested":    "VMs inside the VM (nested KVM)",
+	"balloon":   "the VM gives the memory it frees back to the host",
+	"network":   "what the machine reaches: all, internet, filtered or closed; internet-until-stop, all-until-stop: the running machine until it stops",
+	"features":  "what is installed into the machine, by commas",
+	"mounts":    "host dirs the machine gets, read-only unless :rw, by commas (vmchamp mounts add)",
+	"devices":   "host USB devices the machine gets, as vendor:product[:serial], by commas",
+	"ssh_agent": "ssh forwards your agent into the machine",
+	"clone":     "/work is a git repo of the machine's own",
+	"sudo":      "the machine's user has sudo",
+	"clipboard": "vmchamp-copy may set the host's clipboard: yes, quiet or no",
+	"notify":    "vmchamp-notify may show notices on the host: yes or no",
+	"auth":      "experimental: logins the machine gets from vmchamp auth: claude",
+	"git_name":  "the git user.name the machine takes over",
+	"git_email": "the git user.email the machine takes over",
 }
 
 // KeyKind names the type of key's value in the file, for the help: "a
@@ -145,12 +145,12 @@ func (s *Settings) set(h Host, key, v string) error {
 			return err
 		}
 		s.NoNotify = !on
-	case "agent_login":
-		on, err := ParseYesNo(strings.ToLower(strings.TrimSpace(v)))
+	case "auth":
+		ts, err := ParseAuth(strings.ToLower(strings.TrimSpace(v)))
 		if err != nil {
 			return err
 		}
-		s.AgentLogin = on
+		s.Auth = ts
 	case "git_name", "git_email":
 		if strings.ContainsAny(v, "\n\r") {
 			return fmt.Errorf("%q is more than one line", v)
@@ -224,8 +224,10 @@ func KeyValues(h Host, key string) []string {
 			cs = append(cs, c.String())
 		}
 		return cs
-	case "notify", "agent_login":
+	case "notify":
 		return []string{"yes", "no"}
+	case "auth":
+		return append(slices.Clone(AuthTools), "none")
 	case "cpus":
 		return cpusValues(h)
 	case "memory":

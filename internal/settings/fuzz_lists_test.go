@@ -2,6 +2,7 @@ package settings
 
 import (
 	"bytes"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -62,7 +63,7 @@ func FuzzParseLists(f *testing.F) {
 			t.Fatalf("%q reads, its Format %q not: %v", b, out, err)
 		}
 		s.Distro = s.Linux().Name
-		if *s2 != *s {
+		if !reflect.DeepEqual(s2, s) {
 			t.Fatalf("Parse(%q) = %+v, Parse(Format) = %+v", b, *s, *s2)
 		}
 	})
@@ -107,7 +108,7 @@ func FuzzRekeyed(f *testing.F) {
 		if s.Name == "" {
 			s.Name = name
 		}
-		if *s2 != *s {
+		if !reflect.DeepEqual(s2, s) {
 			t.Fatalf("Rekeyed(%q, %q, %q) = %q: %+v, was %+v", b, dir, name, out, *s2, *s)
 		}
 	})

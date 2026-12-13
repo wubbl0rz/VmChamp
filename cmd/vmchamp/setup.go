@@ -327,7 +327,7 @@ func onlyDevices(cur, s *settings.Settings) bool {
 	if s.Backend == engine.BackendContainer {
 		c.CPUs, c.MemMiB, c.DiskGiB = s.CPUs, s.MemMiB, s.DiskGiB // a container has no sizes
 	}
-	return c == *s
+	return c.Equal(*s)
 }
 
 func onlyNetwork(cur, s *settings.Settings) bool {
@@ -336,7 +336,7 @@ func onlyNetwork(cur, s *settings.Settings) bool {
 	}
 	c := *cur
 	c.Network, c.Timezone, c.Locale = s.Network, s.Timezone, s.Locale
-	return c == *s
+	return c.Equal(*s)
 }
 
 // liveChange runs change on p's running machine under its lock (nothing if
@@ -877,8 +877,12 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	kv("ssh agent", onOff(s.SSHAgent))
 	kv("clipboard", s.Clipboard.String())
 	kv("notify", map[bool]string{true: "no", false: "yes"}[s.NoNotify])
-	if s.AgentLogin || all {
-		kv("agent", onOff(s.AgentLogin)+ui.Aside("experimental: the login of vmchamp agent login"))
+	if len(s.Auth) > 0 || all {
+		v := strings.Join(s.Auth, ", ")
+		if v == "" {
+			v = "none"
+		}
+		kv("auth", v+ui.Aside("experimental: logins from vmchamp auth"))
 	}
 	if s.NoSudo {
 		kv("sudo", onOff(false)+ui.Aside("root only from the host: ")+ui.Cyan("ssh "+thisSetup().RootAlias(cmp.Or(s.Name, "NAME"))))

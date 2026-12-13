@@ -145,15 +145,15 @@ func PortsDir() (string, error) {
 	return dir, ownDir(dir)
 }
 
-// AgentLoginDir makes the 0700 dir of vmchamp agent login's token (the
-// access token only, package agentlogin): in the user's runtime dir, so it
-// is gone after a reboot, like the login machine's run.
-func AgentLoginDir() (string, error) {
+// AuthDir makes the 0700 dir of vmchamp auth's files (claude-token: the
+// access token only, package claudeauth; claude-ends): in the user's
+// runtime dir, so it is gone after a reboot, like the login machine's run.
+func AuthDir() (string, error) {
 	base := userBase()
 	if err := ownDir(base); err != nil {
 		return "", err
 	}
-	dir := filepath.Join(base, "agentlogin")
+	dir := filepath.Join(base, "auth")
 	return dir, ownDir(dir)
 }
 

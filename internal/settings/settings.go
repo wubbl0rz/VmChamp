@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -75,10 +76,11 @@ type Settings struct {
 	// (notify = "no"; the default is yes). The bridge reads it at each
 	// notice: no new machine.
 	NoNotify bool
-	// AgentLogin: the bridge hands Claude Code in the machine the access
-	// token of vmchamp agent login (agent_login = "yes"; experimental, the
-	// default is no). The bridge reads it live: no new machine.
-	AgentLogin bool
+	// Auth are the tools whose login of vmchamp auth the bridge hands to
+	// the machine (auth = ["claude"]: Claude Code gets the access token
+	// of vmchamp auth claude; experimental, the default is none;
+	// AuthTools). The bridge reads it live: no new machine.
+	Auth []string
 	// DiskGiB is the size of the VM's storage disk: the image, changes to
 	// its root (packages) and guest-only volumes such as Docker's data.
 	DiskGiB int
@@ -238,10 +240,10 @@ func (s *Settings) Format(dir string) []byte {
 		if kv[0] == "sudo" && !s.NoSudo {
 			continue // the same
 		}
-		if (kv[0] == "mounts" || kv[0] == "devices") && kv[1] == "" {
+		if (kv[0] == "mounts" || kv[0] == "devices" || kv[0] == "auth") && kv[1] == "" {
 			continue // none
 		}
-		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify || kv[0] == "agent_login" && !s.AgentLogin {
+		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify {
 			continue // the same
 		}
 		w := &b
@@ -321,8 +323,8 @@ var keyKinds = map[string]tomlkv.Kind{
 	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
 	"features": tomlkv.List, "mounts": tomlkv.List, "devices": tomlkv.List, "ssh_agent": tomlkv.Bool, "clone": tomlkv.Bool,
 	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String, "notify": tomlkv.String,
-	"agent_login": tomlkv.String,
-	"git_name":    tomlkv.String, "git_email": tomlkv.String,
+	"auth":     tomlkv.List,
+	"git_name": tomlkv.String, "git_email": tomlkv.String,
 }
 
 func (s *Settings) pairs() [][2]string {
@@ -347,7 +349,7 @@ func (s *Settings) pairs() [][2]string {
 		{"sudo", strconv.FormatBool(!s.NoSudo)},
 		{"clipboard", s.Clipboard.String()},
 		{"notify", yesNo(!s.NoNotify)},
-		{"agent_login", yesNo(s.AgentLogin)},
+		{"auth", strings.Join(s.Auth, ",")},
 		{"git_name", s.GitName},
 		{"git_email", s.GitEmail},
 	}
@@ -543,8 +545,8 @@ func (s *Settings) setText(k, v string) (err error) {
 		var on bool
 		on, err = ParseNotify(v)
 		s.NoNotify = !on
-	case "agent_login":
-		s.AgentLogin, err = ParseYesNo(v)
+	case "auth":
+		s.Auth, err = ParseAuth(v)
 	case "ssh_agent":
 		s.SSHAgent, err = parseBool(v)
 	case "git_name":
@@ -608,11 +610,40 @@ func ParseClipboard(v string) (Clipboard, error) {
 	return ClipboardYes, fmt.Errorf("%q is not yes, quiet or no", v)
 }
 
-// ParseYesNo reads a value of a yes-or-no setting (agent_login).
-func ParseYesNo(v string) (bool, error) {
-	on, err := ParseNotify(v)
-	return on && err == nil, err
+// AuthTools are the values of the setting auth: the tools vmchamp auth
+// logs in.
+var AuthTools = []string{"claude"}
+
+// ParseAuth reads a value of the setting auth: tools of AuthTools by
+// commas, none for none; sorted, each once.
+func ParseAuth(v string) ([]string, error) {
+	var ts []string
+	for _, n := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' }) {
+		if n == "none" {
+			continue
+		}
+		if !slices.Contains(AuthTools, n) {
+			return nil, fmt.Errorf("%.40q is not a tool of vmchamp auth: %s (or none)", n, strings.Join(AuthTools, ", "))
+		}
+		ts = append(ts, n)
+	}
+	slices.Sort(ts)
+	return slices.Compact(ts), nil
 }
+
+// Equal tells whether s and o are the same settings (Auth by its tools,
+// nil or empty alike).
+func (s Settings) Equal(o Settings) bool {
+	if !slices.Equal(s.Auth, o.Auth) {
+		return false
+	}
+	s.Auth, o.Auth = nil, nil
+	return reflect.DeepEqual(s, o)
+}
+
+// AuthClaude tells whether the machine gets the login of vmchamp auth
+// claude (auth = claude).
+func (s *Settings) AuthClaude() bool { return slices.Contains(s.Auth, "claude") }
 
 // ParseNotify reads a value of the setting notify: yes or no.
 func ParseNotify(v string) (bool, error) {

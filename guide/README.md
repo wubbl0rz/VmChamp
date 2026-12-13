@@ -16,7 +16,7 @@ One page per command: its `--help` output, then the details.
 - [features](features.md): list features; make, edit, remove and test your own
 - [filter](filter.md): show or change the network rules of mode filtered
 - [mounts](mounts.md): share host dirs with the machine, machine dirs with the host
-- [agent](agent.md) (experimental): one Claude Code login for your machines
+- [auth](auth.md) (experimental): logins your machines share: Claude Code
 - [skill](skill.md): print the skill that teaches AI agents to use vmchamp
 - [completion](completion.md): install or print shell completion (bash, zsh or fish)
 - [help](help.md): show the overview, or the whole guide

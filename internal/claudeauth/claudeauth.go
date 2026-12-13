@@ -1,9 +1,9 @@
-// Package agentlogin shares one Claude Code login with the user's machines
-// (experimental): Claude Code in the login machine logs in and refreshes;
-// vmchamp hands the machines that opt in (setting agent-login) its access
-// token only, never the refresh token.
+// Package claudeauth shares one Claude Code login with the user's machines
+// (experimental, vmchamp auth claude): Claude Code in the login machine
+// logs in and refreshes; vmchamp hands the machines that opt in (setting
+// auth = claude) its access token only, never the refresh token.
 //
-// Rules (docs: guide/agent.md):
+// Rules (docs: guide/auth.md):
 //   - vmchamp never calls Anthropic's token endpoint and never imitates
 //     Claude Code's requests: only Claude Code logs in and refreshes.
 //   - A Token has no field for the refresh token: FromLogin drops it in the
@@ -12,7 +12,10 @@
 //   - Files are written whole (temp file, rename), mode 0600; symlinks are
 //     refused.
 //   - No token in output or logs: Token.String says only when it expires.
-package agentlogin
+//   - The sign-in's end (SignInEnds, the refresh token's expiry) is no
+//     secret; the host keeps it as a number (SaveEnds) and never hands it
+//     to a machine.
+package claudeauth
 
 import (
 	"bytes"
@@ -24,6 +27,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -304,4 +308,75 @@ func Load(path string) (Token, error) {
 		return Token{}, err
 	}
 	return ParseForward(data)
+}
+
+// ErrNoEnds: the login has no sign-in end.
+var ErrNoEnds = errors.New("no sign-in end in it")
+
+// SignInEnds reads when the sign-in of the login machine's credentials
+// file (data) ends: the refresh token's expiry, refreshTokenExpiresAt
+// (Unix milliseconds; "Sign-in ends" of claude auth status --text).
+// ErrNoLogin without a login, ErrNoEnds without an end. Nothing else of
+// the file comes out of it.
+func SignInEnds(data []byte) (time.Time, error) {
+	var f struct {
+		OAuth *struct {
+			Ends int64 `json:"refreshTokenExpiresAt"`
+		} `json:"claudeAiOauth"`
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		return time.Time{}, fmt.Errorf("not a credentials file: %w", err)
+	}
+	if f.OAuth == nil {
+		return time.Time{}, ErrNoLogin
+	}
+	if f.OAuth.Ends <= 0 {
+		return time.Time{}, ErrNoEnds
+	}
+	return time.UnixMilli(f.OAuth.Ends), nil
+}
+
+// FormatEnds is t as ParseEnds reads it: Unix milliseconds.
+func FormatEnds(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 10) }
+
+// ParseEnds reads a sign-in end as the login machine prints it and the
+// host keeps it (FormatEnds): digits only, nothing else gets through.
+func ParseEnds(s string) (time.Time, error) {
+	s = strings.TrimSuffix(s, "\n")
+	if s == "" || len(s) > 16 || strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' }) {
+		return time.Time{}, fmt.Errorf("%.40q is not a sign-in end", s)
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n <= 0 {
+		return time.Time{}, fmt.Errorf("%.40q is not a sign-in end", s)
+	}
+	return time.UnixMilli(n), nil
+}
+
+// SaveEnds writes the sign-in end t to the host's file at path, whole,
+// mode 0600.
+func SaveEnds(path string, t time.Time) error {
+	if t.UnixMilli() <= 0 {
+		return errors.New("no sign-in end")
+	}
+	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file: left alone", path)
+	}
+	return fsutil.WriteFile(path, []byte(FormatEnds(t)+"\n"), 0o600)
+}
+
+// LoadEnds reads what SaveEnds wrote. fs.ErrNotExist: none known.
+func LoadEnds(path string) (time.Time, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > 64 {
+		return time.Time{}, fmt.Errorf("%s is not a sign-in end file", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return ParseEnds(string(data))
 }

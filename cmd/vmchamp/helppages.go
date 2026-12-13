@@ -451,40 +451,52 @@ editor closes, report errors and what a change means.`,
 			"vmchamp self config edit",
 		},
 	},
-	"agent": {
-		usage: []string{"agent COMMAND"},
-		about: `Log Claude Code in once, in the login machine agent-login; machines
-with agent_login = yes get its access token, never its refresh token.`,
-		extra: [2]string{"EXPERIMENTAL:", `  Not supported by Anthropic; may break with a Claude Code update.
-  I'm no lawyer, but as I read Anthropic's terms this is OK: your own
-  login, your own machines, the unmodified Claude Code.`},
-		cmds:  agentCommands,
-		descs: subDescs(agentCommands, agentSubDescs),
+	"auth": {
+		usage: []string{"auth [claude COMMAND]"},
+		about: `Show the logins your machines share: the login machine auth, until
+when its token holds and when its sign-in ends.`,
+		extra: [2]string{"EXPERIMENTAL:", authExtra},
+		cmds:  authCommands,
+		descs: subDescs(authCommands, authSubDescs),
 		opts:  [][2]string{},
 		examples: []string{
-			"vmchamp agent login",
-			"vmchamp setup -m api agent_login=yes",
+			"vmchamp auth",
+			"vmchamp auth claude login",
 		},
 	},
-	"agent login": {
-		usage: []string{"agent login"},
-		about: `Start the login machine agent-login (made at first), install Claude
-Code there and log it in with your browser. It keeps running.`,
-		opts:     [][2]string{},
-		examples: []string{"vmchamp agent login"},
+	"auth claude": {
+		usage: []string{"auth claude COMMAND"},
+		about: `Log Claude Code in once, in the login machine auth; machines with
+auth = claude get its access token, never its refresh token.`,
+		extra: [2]string{"EXPERIMENTAL:", authExtra},
+		cmds:  claudeCommands,
+		descs: subDescs(claudeCommands, claudeSubDescs),
+		opts:  [][2]string{},
+		examples: []string{
+			"vmchamp auth claude login",
+			"vmchamp setup -m api auth=claude",
+		},
 	},
-	"agent status": {
-		usage:    []string{"agent status"},
-		about:    `Show the login machine and until when its login holds.`,
+	"auth claude login": {
+		usage: []string{"auth claude login"},
+		about: `Start the login machine auth (made at first), install Claude Code
+there and log it in with your browser. It keeps running.`,
 		opts:     [][2]string{},
-		examples: []string{"vmchamp agent status"},
+		examples: []string{"vmchamp auth claude login"},
 	},
-	"agent logout": {
-		usage: []string{"agent logout"},
+	"auth claude refresh": {
+		usage: []string{"auth claude refresh"},
+		about: `Start the login machine if stopped, have Claude Code renew the token
+and read it. It renews only in the last minutes: mostly a re-read.`,
+		opts:     [][2]string{},
+		examples: []string{"vmchamp auth claude refresh"},
+	},
+	"auth claude logout": {
+		usage: []string{"auth claude logout"},
 		about: `Log Claude Code out in the login machine. The machines' bridges take
-the login out of them; the login machine stays (vmchamp rm -m agent-login).`,
+the login out of them; the login machine stays (vmchamp rm -m auth).`,
 		opts:     [][2]string{},
-		examples: []string{"vmchamp agent logout"},
+		examples: []string{"vmchamp auth claude logout"},
 	},
 	"skill": {
 		usage: []string{"skill [--machine]"},
@@ -755,6 +767,11 @@ func filterHelp(args []string) {
 		os.Exit(0)
 	}
 }
+
+// authExtra is authNote as the auth pages show it.
+const authExtra = `  Not supported by Anthropic; may break with a Claude Code update.
+  I'm no lawyer, but as I read Anthropic's terms this is OK: your own
+  login, your own machines, the unmodified Claude Code.`
 
 // experimental prefixes the description of an unfinished command.
 const experimental = "EXPERIMENTAL:"

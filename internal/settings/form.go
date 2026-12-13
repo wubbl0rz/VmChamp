@@ -191,7 +191,7 @@ func advancedRow(s *Settings, h Host) ui.Row {
 }
 
 // advancedRows are the rows of the form's advanced Sub: the size by
-// hand, the disk, git, ssh agent, nested, clone, clipboard, notify and agent login; a vm's
+// hand, the disk, git, ssh agent, nested, clone, clipboard, notify and auth; a vm's
 // hidden on container.
 func advancedRows(s *Settings, h Host) []ui.Row {
 	rows := []ui.Row{
@@ -307,12 +307,18 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 			Ends: func() (bool, bool) { return yesNoEnds(!s.NoNotify) },
 		},
 		ui.Row{
-			Label: "agent login", Value: func() string { return yesNo(s.AgentLogin) }, Values: yesNoValues,
+			Label: "auth", Value: func() string { return authValue(s) }, Values: func() []string { return []string{"none", "claude"} },
 			Note: func() string {
-				return pick(s.AgentLogin, "experimental: Claude Code gets vmchamp agent login's login", "Claude Code logs in itself")
+				return pick(s.AuthClaude(), "experimental: Claude Code gets the login of vmchamp auth", "Claude Code logs in itself")
 			},
-			Move: func(d int) { s.AgentLogin = toggle(s.AgentLogin, d) },
-			Ends: func() (bool, bool) { return yesNoEnds(s.AgentLogin) },
+			Move: func(d int) {
+				on := toggle(s.AuthClaude(), d)
+				s.Auth = nil
+				if on {
+					s.Auth = []string{"claude"}
+				}
+			},
+			Ends: func() (bool, bool) { return yesNoEnds(s.AuthClaude()) },
 		})
 }
 
@@ -341,7 +347,7 @@ func advancedChanges(s *Settings, h Host) []string {
 	add(s.Clone != d.Clone, "clone", yesNo(s.Clone))
 	add(s.Clipboard != d.Clipboard, "clipboard", s.Clipboard.String())
 	add(s.NoNotify != d.NoNotify, "notify", yesNo(!s.NoNotify))
-	add(s.AgentLogin != d.AgentLogin, "agent login", yesNo(s.AgentLogin))
+	add(!slices.Equal(s.Auth, d.Auth), "auth", authValue(s))
 	return cs
 }
 
@@ -641,6 +647,14 @@ func setInt(p *int, parse func(string) (int, error)) func(string) error {
 		}
 		return err
 	}
+}
+
+// authValue is s's setting auth as the form shows it: none or the tools.
+func authValue(s *Settings) string {
+	if len(s.Auth) == 0 {
+		return "none"
+	}
+	return strings.Join(s.Auth, ",")
 }
 
 func yesNo(b bool) string {

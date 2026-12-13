@@ -710,7 +710,7 @@ func (st *starter) connect() error {
 	// With the network and /work: as the user would have them.
 	runCustomUser(ctx, task, p, st.s, m, st.custom)
 	// Before the session: Claude Code must start with a valid login.
-	startAgentLogin(ctx, task, p, st.s, m)
+	startClaudeAuth(ctx, task, p, st.s, m)
 
 	task.Stop()
 	// While the machine runs, the bridge watches .git (gitwatch).

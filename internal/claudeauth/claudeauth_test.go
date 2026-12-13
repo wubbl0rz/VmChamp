@@ -1,4 +1,4 @@
-package agentlogin
+package claudeauth
 
 import (
 	"encoding/json"
@@ -210,5 +210,46 @@ func TestStringHidesToken(t *testing.T) {
 	}
 	if !tok().Valid(time.UnixMilli(1_900_000_000_000).Add(-time.Hour), time.Minute) || tok().Valid(time.UnixMilli(1_900_000_000_000), 0) {
 		t.Error("Valid")
+	}
+}
+
+// The sign-in end comes out of the login machine's file alone, as a
+// number; the host keeps it as that number, 0600, and nothing else.
+func TestSignInEnds(t *testing.T) {
+	got, err := SignInEnds([]byte(loginFile(fakeRefresh)))
+	if err != nil || got.UnixMilli() != 1_950_000_000_000 {
+		t.Fatal(got, err)
+	}
+	if _, err := SignInEnds([]byte(loginFile(nil))); !errors.Is(err, ErrNoEnds) {
+		t.Errorf("no end: %v", err)
+	}
+	if _, err := SignInEnds([]byte(`{"mcpOAuth":{}}`)); !errors.Is(err, ErrNoLogin) {
+		t.Errorf("no login: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "d", "claude-ends")
+	os.MkdirAll(filepath.Dir(path), 0o700)
+	if err := SaveEnds(path, got); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if string(b) != "1950000000000\n" {
+		t.Errorf("saved %q", b)
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+	if back, err := LoadEnds(path); err != nil || !back.Equal(got) {
+		t.Error(back, err)
+	}
+	// Anything but the number is refused: a token can never pass as one.
+	for _, s := range []string{"", fakeRefresh, "1950000000000 " + fakeRefresh, "-1", "0", "12345678901234567"} {
+		if _, err := ParseEnds(s); err == nil {
+			t.Errorf("ParseEnds(%q) taken", s)
+		}
+	}
+	link := path + ".link"
+	os.Symlink(path, link)
+	if err := SaveEnds(link, got); err == nil {
+		t.Error("symlink written")
 	}
 }

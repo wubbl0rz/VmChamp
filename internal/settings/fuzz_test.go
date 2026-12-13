@@ -2,6 +2,7 @@ package settings
 
 import (
 	"bytes"
+	"reflect"
 	"testing"
 )
 
@@ -34,7 +35,7 @@ func FuzzParse(f *testing.F) {
 			t.Fatalf("Parse(%q) took it, its Format %q not: %v", b, out, err)
 		}
 		s.Distro = s.Linux().Name // "" is the first distro, Format names it
-		if *s2 != *s {
+		if !reflect.DeepEqual(s2, s) {
 			t.Fatalf("Parse(%q) = %+v, Parse(Format) = %+v", b, *s, *s2)
 		}
 		if out2 := s2.Format(dir); !bytes.Equal(out, out2) {
