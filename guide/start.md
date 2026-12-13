@@ -125,6 +125,11 @@ never opens one.
   `vncviewer` (TigerVNC). It runs on X11 and, through XWayland, on Wayland.
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
+- On a Mac vmchamp has no viewer of its own: `brew install tiger-vnc`. That
+  one draws the desktop into a quarter of its window on a Retina display, so
+  vmchamp runs a copy of it from a small app in its cache, which turns Retina
+  off for it: the size is right, the text a little soft. An updated viewer
+  gets a new copy. A viewer in `VMCHAMP_VNCVIEWER` runs as it is.
 - `--no-viewer` prints the host's socket for a viewer of your choice
   (`vncviewer SOCKET`) and holds the forward until Ctrl+C. For programs:
   [unattended desktop](unattended.md#vmchamp-unattended-desktop).

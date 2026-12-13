@@ -31,8 +31,18 @@ const vmAssetsLock = ".lock"
 // prunes unused versions. It returns the dir and the release of its
 // shared lock, which keeps other runs from removing it.
 func useVMAssets(base string, bundle []byte) (dir string, release func(), err error) {
-	dir = bundleDir(base, bundle)
-	id := filepath.Base(dir)
+	return useVersion(base, filepath.Base(bundleDir(base, bundle)), func(tmp string) error {
+		if err := untarXZ(tmp, bundle); err != nil {
+			return err
+		}
+		return checkSums(tmp)
+	})
+}
+
+// useVersion is useVMAssets for version id (isHexID), which fill makes in
+// an empty dir.
+func useVersion(base, id string, fill func(tmp string) error) (dir string, release func(), err error) {
+	dir = filepath.Join(base, id)
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		return "", nil, fmt.Errorf("vm assets: %w", err)
 	}
@@ -57,7 +67,7 @@ func useVMAssets(base string, bundle []byte) (dir string, release func(), err er
 	}
 	defer unlock()
 	if !isDir(dir) {
-		if err := extractBundle(base, dir, bundle); err != nil {
+		if err := makeVersion(base, dir, fill); err != nil {
 			release()
 			if unlock, ok := tryLockVersion(base, id); ok { // nobody waits for it
 				os.Remove(filepath.Join(base, id+".lock"))
@@ -70,17 +80,14 @@ func useVMAssets(base string, bundle []byte) (dir string, release func(), err er
 	return dir, release, nil
 }
 
-// extractBundle extracts bundle into a temp dir, checks its SHA256SUMS
-// and renames it to dir. The caller holds base/.lock.
-func extractBundle(base, dir string, bundle []byte) error {
+// makeVersion has fill make a version in a temp dir and renames it to dir.
+// The caller holds base/.lock.
+func makeVersion(base, dir string, fill func(tmp string) error) error {
 	tmp, err := os.MkdirTemp(base, ".tmp-")
 	if err != nil {
 		return err
 	}
-	err = untarXZ(tmp, bundle)
-	if err == nil {
-		err = checkSums(tmp)
-	}
+	err = fill(tmp)
 	if err == nil {
 		err = os.Chmod(tmp, 0o755)
 	}

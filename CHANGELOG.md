@@ -21,6 +21,11 @@ section after the version it tags).
 - On a Mac, container machines run on Docker Desktop (Colima and podman
   machine are not tested).
 
+- `start --desktop` on a Mac opens the desktop in Homebrew's TigerVNC
+  (`brew install tiger-vnc`). vmchamp runs it from a small app in its
+  cache, else the desktop fills only a quarter of the window on a Retina
+  display.
+
 - `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
   on macOS (for development).
 

@@ -129,7 +129,7 @@ Do that for this one file only. Do not turn Gatekeeper off.
 | `/work`, the home and mounts | names ignore case, and more: [a vm on macOS](mounts.md#a-vm-on-macos) |
 | a machine's disk file | shrinks when the machine stops, not while it runs |
 | `vmchamp mounts open` | Linux only |
-| `start --desktop` | no viewer built in: `brew install tiger-vnc`, or use `--no-viewer` (not tested with a viewer) |
+| `start --desktop` | no viewer built in: `brew install tiger-vnc`, or use `--no-viewer` ([the viewer](start.md#the-desktop)) |
 | `vmchamp-notify --popup` | a notice in the Notification Center instead |
 | theme `auto` | cannot ask the terminal, mostly dark: `vmchamp self config theme=light` |
 | container machines | need Docker Desktop or the like ([container](setup.md#backend-container)) |
