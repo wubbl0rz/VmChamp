@@ -111,6 +111,14 @@ section after the version it tags).
   `pull` bring the shell up to date themselves (as `refresh-global`
   does): no "Your devbox environment may be out of date" warning, and
   the packages are there in the same shell.
+- A setup of its own whose `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) was
+  deleted left its `Include` line in `~/.ssh/config` and its
+  `~/.ssh/vmchamp/setup-<hash>/` for good. `vmchamp self status` lists
+  them under leftovers ("1 ssh setup"), and `vmchamp self repair`
+  removes them after asking: that line (and the comment above it) and
+  that dir, no other line of the file. `vmchamp self repair` in such a
+  setup now makes its `setup-<hash>/` together with the `Include` line.
+- `vmchamp self status` said "2 ssh entrys".
 
 ### Internal
 

@@ -108,6 +108,7 @@ func TestRebuildDistros(t *testing.T) {
 type fakeRepair struct {
 	removed []string
 	builder bool
+	setups  []runcfg.StaleSetup
 }
 
 func (f *fakeRepair) env() repairEnv {
@@ -130,6 +131,45 @@ func (f *fakeRepair) env() repairEnv {
 		usbRules:   func() ([]usb.Spec, string, error) { return nil, "", nil },
 		writeRules: func(context.Context, string) error { f.removed = append(f.removed, "usb rules"); return nil },
 		usbDevices: func() []usb.Device { return nil },
+		setups:     func() []runcfg.StaleSetup { return f.setups },
+		dropSetup:  func(s runcfg.StaleSetup) error { f.removed = append(f.removed, "setup "+s.Dir); return nil },
+	}
+}
+
+// self repair lists other setups that are gone and removes their ssh
+// entries and Include lines with the other removals, after the one
+// question.
+func TestRunRepairStaleSetups(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeRepair{setups: []runcfg.StaleSetup{
+		{Dir: "/home/u/.ssh/vmchamp/setup-0123456789ab", ConfigDir: "/var/tmp/x/config", Included: true, Entries: []string{"a", "b"}},
+		{Dir: "/home/u/.ssh/vmchamp/setup-ba9876543210", Included: true},
+	}}
+	var o strings.Builder
+	err := runRepair(ctx, f.env(), "/home/u", false, false, bufio.NewReader(strings.NewReader("")), &o)
+	if err == nil || !strings.Contains(err.Error(), "the ssh entries of the removed setup /var/tmp/x/config, the Include line for ~/.ssh/vmchamp/setup-ba9876543210?") {
+		t.Errorf("no terminal: %v", err)
+	}
+	out := ui.Plain(o.String())
+	for _, w := range []string{"its setup /var/tmp/x/config is gone: 2 ssh entries, its Include line in ~/.ssh/config",
+		"an Include line in ~/.ssh/config for ~/.ssh/vmchamp/setup-ba9876543210, which is gone"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("no %q in:\n%s", w, out)
+		}
+	}
+	if len(f.removed) != 0 {
+		t.Errorf("no terminal removed %q", f.removed)
+	}
+	o.Reset()
+	if err := runRepair(ctx, f.env(), "/home/u", false, true, bufio.NewReader(strings.NewReader("y\n")), &o); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"build 0123456789abcdef", "/x/gone.conf", "setup /home/u/.ssh/vmchamp/setup-0123456789ab", "setup /home/u/.ssh/vmchamp/setup-ba9876543210"}
+	if !slices.Equal(f.removed, want) {
+		t.Errorf("y removed %q, want %q", f.removed, want)
+	}
+	if out := ui.Plain(o.String()); !strings.Contains(out, "removed the ssh entries of the removed setup /var/tmp/x/config") {
+		t.Errorf("y:\n%s", out)
 	}
 }
 
