@@ -1,4 +1,4 @@
-//go:build vmlive
+//go:build e2e
 
 package e2e
 
@@ -15,7 +15,7 @@ import (
 // filter view (filter add in a terminal); Enter stages the rule, S saves
 // it, and the machine reaches the target at once. Then filterTUIGroups.
 //
-//	DOCKER_HOST=unix:///var/run/docker.sock VMCHAMP_LIVE_BACKENDS=docker go test -tags vmlive -count=1 -v -timeout 40m -run TestFilterTUI ./e2e/
+//	DOCKER_HOST=unix:///var/run/docker.sock VMCHAMP_LIVE_BACKENDS=docker go test -tags e2e -count=1 -v -timeout 40m -run TestFilterTUI ./e2e/
 func TestFilterTUI(t *testing.T) {
 	b := "docker"
 	if !slices.Contains(cfg.backends, b) {

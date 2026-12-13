@@ -1685,11 +1685,11 @@ check_live() {
 	local f t log=$W/live.log
 	f=$(grep -l VMCHAMP_LIVE_GROUPS "$repo"/e2e/*.go 2>/dev/null | head -n 1)
 	if [ -z "$f" ]; then
-		report CHECK live "not in this tree yet (VMCHAMP_LIVE_GROUPS in e2e/): skipped; once there: VMCHAMP_LIVE_GROUPS=1 go test -tags vmlive -count=1 -timeout 60m -run <its test> ./e2e/" "docs/dev/testing.md"
+		report CHECK live "not in this tree yet (VMCHAMP_LIVE_GROUPS in e2e/): skipped; once there: VMCHAMP_LIVE_GROUPS=1 go test -tags e2e -count=1 -timeout 60m -run <its test> ./e2e/" "docs/dev/testing.md"
 		return
 	fi
 	t=$(awk '/^func Test/ { match($0, /Test[A-Za-z0-9_]+/); t = substr($0, RSTART, RLENGTH) } /VMCHAMP_LIVE_GROUPS/ && t != "" { print t; exit }' "$f")
-	if (cd "$repo" && VMCHAMP_LIVE_GROUPS=1 go test -tags vmlive -count=1 -timeout 60m -run "^${t:-.}\$" ./e2e/ </dev/null) >"$log" 2>&1; then
+	if (cd "$repo" && VMCHAMP_LIVE_GROUPS=1 go test -tags e2e -count=1 -timeout 60m -run "^${t:-.}\$" ./e2e/ </dev/null) >"$log" 2>&1; then
 		report OK live "VMCHAMP_LIVE_GROUPS=1 ${t:-e2e}: passed" "$log"
 	else
 		report FAIL live "VMCHAMP_LIVE_GROUPS=1 ${t:-e2e}: failed" "$log"

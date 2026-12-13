@@ -154,7 +154,7 @@ func TestForkInProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "# vmchamp setup for " + dir + "; change it with: vmchamp setup\nname = \"app\"\ndistro = \"debian\"\nbackend = \"container\"\nnetwork = \"filtered\"\nfeatures = [\"mine\"]\n"
-	if !strings.HasPrefix(string(b), want) || strings.Contains(string(b), "engine") {
+	if !strings.HasPrefix(string(b), want) || setsKey(string(b), "engine") {
 		t.Errorf("settings there:\n%s\nwant\n%s(and no engine)", b, want)
 	}
 	rules, _ := tp.RulesFile()
@@ -433,4 +433,16 @@ func TestForkPlaceSeesLeftoverCustom(t *testing.T) {
 	if !slices.Contains(pl.There, "custom setup") {
 		t.Errorf("there: %v", pl.There)
 	}
+}
+
+// setsKey says whether a settings file sets key: a line "key = ...", not
+// the word anywhere (the temp dir in the header may contain it).
+func setsKey(conf, key string) bool {
+	for _, l := range strings.Split(conf, "\n") {
+		k, _, ok := strings.Cut(l, "=")
+		if ok && strings.TrimSpace(k) == key {
+			return true
+		}
+	}
+	return false
 }
