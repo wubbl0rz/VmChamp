@@ -309,13 +309,12 @@ func TestVMUnitsVMOnly(t *testing.T) {
 	}
 }
 
-// Guest tool units run after vmchamp-mounts, only if the binary exists;
-// the hostname unit falls back to set-hostname.
+// Guest tool units run after vmchamp-mounts, only if the binary exists. A
+// VM skips vmchamp-hostname (vmchamp-boot sets the hostname): it would wait
+// for the shares before network-pre.target.
 func TestGuestBinUnits(t *testing.T) {
-	for name, u := range map[string][]string{"vmchamp-reclaimd": reclaimdUnit, "vmchamp-hostname drop-in": hostnameDropIn} {
-		if !slices.Contains(u, "After=vmchamp-mounts.service") {
-			t.Errorf("%s: not after vmchamp-mounts", name)
-		}
+	if !slices.Contains(reclaimdUnit, "After=vmchamp-mounts.service") {
+		t.Error("vmchamp-reclaimd: not after vmchamp-mounts")
 	}
 	for _, want := range []string{"ConditionPathIsExecutable=/.vmchamp/vmchamp", "ConditionKernelCommandLine=vmchamp.reclaim",
 		"ConditionPathExists=/sys/fs/cgroup/memory.reclaim", "ExecStart=/.vmchamp/vmchamp internal reclaimd"} {
@@ -323,7 +322,7 @@ func TestGuestBinUnits(t *testing.T) {
 			t.Errorf("vmchamp-reclaimd: no %s", want)
 		}
 	}
-	if got := strings.Join(hostnameDropIn, "\n"); !strings.Contains(got, "ExecStart=\nExecStart=/bin/sh -c 'if [ -x /.vmchamp/vmchamp ]; then exec /.vmchamp/vmchamp internal guest hostname; fi; exec /opt/vmchamp/set-hostname'") {
+	if got := strings.Join(hostnameDropIn, "\n"); got != "[Unit]\nConditionVirtualization=!vm" {
 		t.Errorf("hostname drop-in:\n%s", got)
 	}
 }

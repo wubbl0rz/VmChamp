@@ -43,51 +43,6 @@ func read(t *testing.T, p string) string {
 	return string(b)
 }
 
-func TestHostname(t *testing.T) {
-	var set []string
-	old := sethostname
-	sethostname = func(n string) error { set = append(set, n); return nil }
-	defer func() { sethostname = old }()
-
-	// None recorded yet: nothing.
-	fakeRoot(t, map[string]string{"/proc/sys/kernel/hostname": "debian\n"})
-	var out bytes.Buffer
-	if err := Hostname(&out); err != nil || out.Len() != 0 || set != nil {
-		t.Fatalf("none recorded: %v %q %v", err, out.String(), set)
-	}
-
-	fakeRoot(t, map[string]string{
-		HostnameFile:                "my-proj\n",
-		"/proc/sys/kernel/hostname": "debian\n",
-		"/etc/hosts":                "127.0.0.1\tlocalhost # my-proj\n::1 localhost",
-	})
-	if err := Hostname(&out); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(t, "/etc/hostname"); got != "my-proj\n" {
-		t.Errorf("/etc/hostname %q", got)
-	}
-	if got := read(t, "/etc/hosts"); got != "127.0.0.1\tlocalhost # my-proj\n::1 localhost\n127.0.1.1\tmy-proj\n" {
-		t.Errorf("/etc/hosts %q", got)
-	}
-	if len(set) != 1 || set[0] != "my-proj" || !strings.Contains(out.String(), "my-proj") {
-		t.Errorf("set %v, out %q", set, out.String())
-	}
-	// Again, the kernel's already set: nothing changes.
-	write(t, "/proc/sys/kernel/hostname", "my-proj\n")
-	if err := Hostname(&out); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(t, "/etc/hosts"); strings.Count(got, "my-proj") != 2 || len(set) != 1 {
-		t.Errorf("again: hosts %q, set %v", got, set)
-	}
-
-	fakeRoot(t, map[string]string{HostnameFile: "a b\n"})
-	if err := Hostname(&out); err == nil {
-		t.Error("a bad name taken")
-	}
-}
-
 // fakeMem writes the files a round reads: the memory and cache in
 // MiB, refaults, PSI avg10, and a memory.reclaim.
 func fakeMem(t *testing.T, totalMiB, cacheMiB, refaults int, psi string) {

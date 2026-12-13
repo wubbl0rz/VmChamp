@@ -22,7 +22,6 @@ func TestInfoMatchesGuest(t *testing.T) {
 		{InfoKindContainer, guest.KindContainer},
 		{kernelText(true), guest.InfoKernelOwn},
 		{kernelText(false), guest.InfoKernelHost},
-		{hostnameFile, guest.HostnameFile},
 		{ThemeFile, guest.ThemeFile},
 	} {
 		if c[0] != c[1] {

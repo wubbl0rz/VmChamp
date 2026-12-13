@@ -236,7 +236,7 @@ var VMBootUnit = []string{
 	vmOnly,
 	"DefaultDependencies=no",
 	"After=local-fs.target",
-	"Before=sysinit.target network-pre.target systemd-user-sessions.service vmchamp-hostname.service ssh.service sshd.service ssh.socket vmchamp-ssh-vsock.socket",
+	"Before=sysinit.target network-pre.target systemd-user-sessions.service ssh.service sshd.service ssh.socket vmchamp-ssh-vsock.socket",
 	"Wants=network-pre.target",
 	"[Service]",
 	"Type=oneshot",
@@ -391,13 +391,12 @@ var (
 	}
 )
 
-// hostnameDropIn makes a VM's vmchamp-hostname use the guest binary, else the script.
+// hostnameDropIn skips vmchamp-hostname in a VM: vmchamp-boot sets the
+// hostname from the kernel command line already, and the unit would hold
+// network-pre.target back until the shares are mounted.
 var hostnameDropIn = []string{
 	"[Unit]",
-	guestBinAfter,
-	"[Service]",
-	"ExecStart=",
-	"ExecStart=/bin/sh -c 'if [ -x " + GuestBin + " ]; then exec " + GuestBin + " internal guest hostname; fi; exec " + hostnameScriptPath + "'",
+	"ConditionVirtualization=!vm",
 }
 
 // CmdlineReclaim on the kernel command line starts vmchamp-reclaimd: the
