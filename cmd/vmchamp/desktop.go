@@ -28,6 +28,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
@@ -211,7 +212,26 @@ func hostDesktopSocket(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, name+"-"+strconv.Itoa(os.Getpid())+".sock"), nil
+	return desktopSocketIn(dir, name, os.Getpid())
+}
+
+// maxSocketPath is the longest path a Unix socket can have: sun_path but
+// its NUL (macOS 103, Linux 107).
+const maxSocketPath = len(syscall.RawSockaddrUnix{}.Path) - 1
+
+// desktopSocketIn is NAME-PID.sock in dir, with the end of name cut off
+// where the path is too long for a socket (macOS's temp dir is long
+// itself); the pid alone makes it unique.
+func desktopSocketIn(dir, name string, pid int) (string, error) {
+	end := "-" + strconv.Itoa(pid) + ".sock"
+	room := maxSocketPath - len(dir) - len("/") - len(end)
+	if room < 1 {
+		return "", fmt.Errorf("the desktop's socket dir %s: too long for unix sockets; set XDG_RUNTIME_DIR to a shorter one", dir)
+	}
+	if len(name) > room {
+		name = name[:room]
+	}
+	return filepath.Join(dir, name+end), nil
 }
 
 // desktopForwardArgs are ssh's arguments for the forward from the host's
@@ -327,6 +347,53 @@ func (f *desktopForward) hold(ctx context.Context) error {
 	}
 }
 
+// desktopViewerGrace is how long the viewer must run to count as running:
+// one that cannot (an option it does not know, a library that is gone)
+// ends at once.
+const desktopViewerGrace = time.Second
+
+// startViewer starts v and returns once it has run for grace, or has ended
+// well before (its window closed at once); done gets its end. One that
+// failed before is an error with the end of logPath, which v writes to.
+func startViewer(v *exec.Cmd, logPath string, grace time.Duration) (done chan error, err error) {
+	if err := v.Start(); err != nil {
+		return nil, fmt.Errorf("vncviewer: %w", err)
+	}
+	done = make(chan error, 1)
+	go func() { done <- v.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			return nil, fmt.Errorf("vncviewer ended at once: %w%s", err, logTail(logPath))
+		}
+		done <- nil
+	case <-time.After(grace):
+	}
+	return done, nil
+}
+
+// logTail is the last lines of the log at path, each on a line of its own
+// and indented, without control characters; "" if there are none.
+func logTail(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	for line := range strings.Lines(string(b)) {
+		line = strings.TrimSpace(strings.Map(func(r rune) rune {
+			if unicode.IsPrint(r) {
+				return r
+			}
+			return -1
+		}, line))
+		if line != "" {
+			lines = append(lines, "\n  "+line)
+		}
+	}
+	return strings.Join(lines[max(0, len(lines)-5):], "")
+}
+
 // desktopReady is what the helper writes on its stdout once the viewer
 // runs; anything else is the error that stopped it.
 const desktopReady = "ready"
@@ -409,17 +476,19 @@ func runDesktopView(ctx context.Context, args []string) error {
 	defer f.stop()
 	v := exec.Command(viewer, append(desktopViewerArgs(*noClip), hostSock)...)
 	v.Stdout, v.Stderr = os.Stderr, os.Stderr
-	if err := v.Start(); err != nil {
-		report("vncviewer: " + err.Error())
+	logPath := strings.TrimSuffix(hostSock, ".sock") + ".log"
+	done, err := startViewer(v, logPath, desktopViewerGrace)
+	if err != nil {
+		report(err.Error())
 		return err
 	}
 	report(desktopReady)
-	err = v.Wait()
+	err = <-done
 	if ctx.Err() == nil && err != nil {
 		return fmt.Errorf("vncviewer: %w", err)
 	}
 	// All went well: its log (spawnDesktopView's) is not needed.
-	os.Remove(strings.TrimSuffix(hostSock, ".sock") + ".log")
+	os.Remove(logPath)
 	return nil
 }
 

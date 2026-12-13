@@ -3,13 +3,17 @@ package main
 import (
 	"errors"
 	"io"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/project"
@@ -73,7 +77,12 @@ func TestMachineSocket(t *testing.T) {
 
 // The host's sockets are in a 0700 dir of the user's, one per forward.
 func TestHostDesktopSocket(t *testing.T) {
-	rt := t.TempDir()
+	// Not t.TempDir: too long for a socket on macOS.
+	rt, err := os.MkdirTemp("/tmp", "vmc-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(rt)
 	t.Setenv("XDG_RUNTIME_DIR", rt)
 	s, err := hostDesktopSocket("app")
 	if err != nil {
@@ -101,6 +110,78 @@ func TestHostDesktopSocket(t *testing.T) {
 	os.Symlink(t.TempDir(), filepath.Join(rt2, "vmchamp", "desktop"))
 	if _, err := hostDesktopSocket("app"); err == nil {
 		t.Error("a link taken")
+	}
+}
+
+// The socket's path always fits a Unix socket: a long name is cut, the pid
+// stays; a dir with no room is an error, not a forward that fails.
+func TestDesktopSocketIn(t *testing.T) {
+	// As macOS's: the user's temp dir, vmchamp-UID and ours.
+	dir := "/var/folders/nk/n9yjwmy52mlg8ngqfp_d2vjc0000gn/T/vmchamp-501/vmchamp/desktop"
+	for _, name := range []string{"app", strings.Repeat("n", 32)} {
+		for _, pid := range []int{7, 4194304} {
+			s, err := desktopSocketIn(dir, name, pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(s) > maxSocketPath || filepath.Dir(s) != dir || !strings.HasSuffix(s, "-"+strconv.Itoa(pid)+".sock") {
+				t.Errorf("%s, %d: %s (%d bytes, at most %d)", name, pid, s, len(s), maxSocketPath)
+			}
+		}
+	}
+	if s, _ := desktopSocketIn(dir, "app", 7); filepath.Base(s) != "app-7.sock" {
+		t.Errorf("a short name is cut: %s", s)
+	}
+	if s, err := desktopSocketIn("/"+strings.Repeat("d", maxSocketPath), "app", 7); err == nil {
+		t.Errorf("a dir too long taken: %s", s)
+	}
+	// The longest one is one the system takes.
+	tmp, err := os.MkdirTemp("/tmp", "vmc-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tmp)
+	s, err := desktopSocketIn(tmp, strings.Repeat("n", 200), 7)
+	if err != nil || len(s) != maxSocketPath {
+		t.Fatalf("%s (%d bytes, want %d): %v", s, len(s), maxSocketPath, err)
+	}
+	l, err := net.Listen("unix", s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+}
+
+// A viewer that fails at once is an error with what it said; one that runs,
+// or whose window is closed at once, is not.
+func TestStartViewer(t *testing.T) {
+	run := func(script string, grace time.Duration) (chan error, error) {
+		logPath := filepath.Join(t.TempDir(), "app-1.log")
+		log, err := openDesktopLog(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer log.Close()
+		v := exec.Command("/bin/sh", "-c", script)
+		v.Stdout, v.Stderr = log, log
+		return startViewer(v, logPath, grace)
+	}
+	_, err := run(`printf 'TigerVNC\n\nvncviewer: Unrecognized \033[31moption\n' >&2; exit 1`, time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "exit status 1\n  TigerVNC\n  vncviewer: Unrecognized [31moption") {
+		t.Errorf("failed at once: %q", err)
+	}
+	if done, err := run("exit 0", time.Minute); err != nil || <-done != nil {
+		t.Errorf("closed at once: %v", err)
+	}
+	done, err := run("sleep 0.5; exit 3", 10*time.Millisecond)
+	if err != nil {
+		t.Fatalf("runs: %v", err)
+	}
+	if err := <-done; err == nil {
+		t.Error("its later end is lost")
+	}
+	if _, err := startViewer(exec.Command("/nonexistent/vncviewer"), "", time.Minute); err == nil {
+		t.Error("no such viewer: no error")
 	}
 }
 

@@ -29,6 +29,14 @@ section after the version it tags).
 - `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
   on macOS (for development).
 
+### Fixed
+
+- `start --desktop`: a viewer that ends at once is an error with what it
+  said; before, start said nothing and no window came up.
+
+- `start --desktop` on a Mac: a machine with a long name got a socket path
+  longer than macOS allows, so the desktop could not be forwarded.
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New
