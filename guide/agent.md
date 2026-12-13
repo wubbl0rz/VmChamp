@@ -153,7 +153,16 @@ Examples:
   vmchamp agent logout
 ```
 
-Runs `claude auth logout` in the login machine and removes the host's copy;
-within seconds the bridges take the login out of the machines with
-`agent_login = yes`. `vmchamp rm -m agent-login` removes the login machine
-itself.
+Runs `claude auth logout` in the login machine (it starts it if stopped)
+and removes the host's copy; within seconds the bridges take the login out
+of the machines with `agent_login = yes`. `vmchamp rm -m agent-login`
+removes the login machine itself.
+
+Claude Code's logout also asks Anthropic to revoke the login (Claude Code
+2.1.326 and newer) and says so when that is not confirmed.
+
+**If a token got out:** a machine only ever has the access token, valid
+for at most about 8 hours, never the refresh token. Run
+`vmchamp agent logout`, and to be sure revoke the login at
+<https://claude.ai/settings/claude-code> (or Settings, Account, "Log out of
+all devices"). Then `vmchamp agent login` again.

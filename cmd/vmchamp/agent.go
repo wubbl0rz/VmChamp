@@ -528,10 +528,22 @@ func agentStatus(ctx context.Context, w io.Writer, p *project.Project) error {
 	return nil
 }
 
+// agentRevokeURL is where claude.ai lists Claude Code's logins to revoke.
+const agentRevokeURL = "https://claude.ai/settings/claude-code"
+
 func agentLogout(ctx context.Context, p *project.Project) error {
 	m, err := agentMachine(ctx, p)
 	if err != nil {
 		return err
+	}
+	if m != nil && m.State != "running" {
+		// Claude Code's logout revokes the login at Anthropic: only in it.
+		if err := vmchampSelf(ctx, "start", "-m", agentLoginName, "--detach"); err != nil {
+			return err
+		}
+		if m, err = agentMachine(ctx, p); err != nil {
+			return err
+		}
 	}
 	if m != nil && m.State == "running" {
 		script := `PATH="$(getent passwd "$(id -un)" | cut -d: -f6)/.local/bin:$PATH" HOME="$(getent passwd "$(id -un)" | cut -d: -f6)" exec claude auth logout`
@@ -547,6 +559,7 @@ func agentLogout(ctx context.Context, p *project.Project) error {
 		return err
 	}
 	fmt.Println("logged out · the machines' bridges take the login out of them")
+	fmt.Println(ui.Dim("unless Claude Code said the login is revoked, or a token got out: revoke it at " + agentRevokeURL))
 	if m != nil {
 		fmt.Println(ui.Dim("the login machine stays: vmchamp rm -m " + agentLoginName))
 	}
