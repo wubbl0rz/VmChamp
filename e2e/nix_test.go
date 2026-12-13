@@ -40,7 +40,7 @@ func TestFeatureNix(t *testing.T) {
 			installedOrCached(t, m, out, "nix")
 			// An interactive bash, as the user's: vmchamp's bashrc snippet puts
 			// Nix's profile and devbox's on the PATH.
-			got, err := m.ssh(t, sshTimeout, "bash -ic 'nix --version && devbox version && readlink -f \"$(command -v devbox)\"'")
+			got, err := m.ssh(t, sshTimeout, "bash -ic 'nix --version && devbox version && readlink -f \"$(type -P devbox)\"'")
 			if err != nil || !hasWords(got, "nix", "2.36.0") || !strings.Contains(got, "/nix/store/") {
 				t.Errorf("nix and devbox after the first start: %v\n%s", err, indent(tail(got, 30)))
 			}
