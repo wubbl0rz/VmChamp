@@ -31,6 +31,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
 	"github.com/wubbl0rz/VmChamp/internal/egress"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
@@ -96,8 +97,12 @@ var claudeTimeout = 30 * time.Second
 func claudeRunner(b engine.Backend, p *project.Project) claudeRun {
 	return func(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 		wait := claudeTimeout
-		if len(args) > 0 && args[0] == "refresh" {
+		switch {
+		case len(args) == 0:
+		case args[0] == "refresh":
 			wait = claudeRefreshWait + 15*time.Second
+		case args[0] == "setup" || args[0] == "update":
+			wait = claudeMiseWait + 30*time.Second
 		}
 		ctx, cancel := context.WithTimeout(ctx, wait)
 		defer cancel()
@@ -249,7 +254,7 @@ var claudePushEvery, claudeRecheckEvery = 10 * time.Second, time.Minute
 func watchClaude(ctx context.Context, b engine.Backend, p *project.Project, say func(string, ...any)) {
 	run := claudeRunner(b, p)
 	if isAuthMachine(p) {
-		watchClaudeSource(ctx, run, say)
+		watchClaudeSource(ctx, p, run, say)
 		return
 	}
 	watchClaudePush(ctx, run, func() (bool, error) { return projectAuthClaude(p) }, say)
@@ -288,8 +293,11 @@ func (o *sayOnce) err(what string, err error) {
 
 // watchClaudeSource keeps the host's token (claudeTokenFile) and sign-in
 // end (claudeEndsFile) the login machine's, has it refresh in the token's
-// last minutes, and takes them back when the login machine has none.
-func watchClaudeSource(ctx context.Context, run claudeRun, say func(string, ...any)) {
+// last minutes, and takes them back when the login machine has none. It
+// takes out temporary rules a crash left in p's rules (the login machine's)
+// and updates Claude Code there once a day (claudeUpdateDue), never in the
+// same round as a refresh trigger.
+func watchClaudeSource(ctx context.Context, p *project.Project, run claudeRun, say func(string, ...any)) {
 	path, err := claudeTokenFile()
 	if err == nil {
 		_, err = claudeEndsFile()
@@ -298,12 +306,19 @@ func watchClaudeSource(ctx context.Context, run claudeRun, say func(string, ...a
 		say("auth claude: no place for the token: %v", err)
 		return
 	}
+	if n, err := claudeTempRulesRemove(p); err != nil {
+		say("auth claude: taking out temporary rules: %v", err)
+	} else if n > 0 {
+		say("auth claude: took out %d temporary rules left from an install or update", n)
+	}
 	saved, _ := claudeauth.Load(path)
 	endsRead := false // since the last new token
-	var triggered time.Time
+	started := time.Now()
+	var triggered, updateTried time.Time
 	o := &sayOnce{say: say}
 	oe := &sayOnce{say: say}
 	or := &sayOnce{say: say}
+	ou := &sayOnce{say: say}
 	for {
 		next := claudeSourceEvery
 		t, err := claudeRead(ctx, run)
@@ -339,6 +354,14 @@ func watchClaudeSource(ctx context.Context, run claudeRun, say func(string, ...a
 				say("auth claude: %s, near its end: triggering a refresh", t)
 				or.err("refresh trigger", claudeRefresh(ctx, run))
 				next = 0 // read what it left at once
+			}
+		}
+		if next != 0 && time.Since(started) >= claudeUpdateDelay && time.Since(updateTried) >= claudeUpdateRetry && claudeUpdateDue(time.Now()) {
+			updateTried = time.Now()
+			line, err := claudeUpdateNow(ctx, p, run)
+			ou.err("updating Claude Code", err)
+			if err == nil {
+				say("auth claude: Claude Code %s", line)
 			}
 		}
 		select {
@@ -800,13 +823,14 @@ var vmchampSelf = func(ctx context.Context, args ...string) error {
 }
 
 // authMachineArgs make the login machine: a container when an engine is
-// there, else a vm; network filtered, which the @claude-code rule opens.
+// there, else a vm; network filtered, which the @claude-code rule opens;
+// mise, which installs and updates Claude Code (claudeauth setup, update).
 func authMachineArgs(engineHere bool) []string {
 	backend := engine.BackendVM
 	if engineHere {
 		backend = engine.BackendContainer
 	}
-	return []string{"scratch", "-m", authName, "--detach", "--yes", "backend=" + backend, "network=filtered"}
+	return []string{"scratch", "-m", authName, "--detach", "--yes", "backend=" + backend, "network=filtered", "features=mise"}
 }
 
 // claudeRule allows what Claude Code needs (egress group @claude-code).
@@ -828,20 +852,138 @@ func claudeEnsureRule(p *project.Project) error {
 	return rulesAdd(p, os.Stderr, claudeRule, "", 0, false)
 }
 
-// claudeInstallScript installs Claude Code with Anthropic's installer
-// unless it is there; as the machine's user (HOME from passwd: runuser
-// keeps root's).
-const claudeInstallScript = `set -e
-home=$(getent passwd "$(id -un)" | cut -d: -f6)
-export HOME="$home" PATH="$home/.local/bin:$PATH"
-cd "$home"
-command -v claude >/dev/null 2>&1 && exit 0
-echo "installing Claude Code (https://claude.ai/install.sh)"
-script=$(curl -fsSL https://claude.ai/install.sh)
-printf '%s\n' "$script" | bash`
+// claudeLoginCommand is the browser login, over ssh with a terminal: with
+// mise's shims on PATH and Claude Code's auto-updater off (claudeEnv).
+const claudeLoginCommand = `PATH="$HOME/` + claudeShims + `:$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1 exec claude auth login --claudeai`
 
-// claudeLoginCommand is the browser login, over ssh with a terminal.
-const claudeLoginCommand = `PATH="$HOME/.local/bin:$PATH" exec claude auth login --claudeai`
+// claudeTempNote marks the login machine's temporary rules (claudeTempRules).
+const claudeTempNote = "vmchamp auth: while installing Claude Code"
+
+// claudeTempRules open what mise needs to install or update Claude Code:
+// its version lists (@mise) and GitHub's releases (@github). Only while
+// mise runs (claudeWithTempRules): the login machine holds the refresh
+// token, and GitHub takes uploads. Its one rule for good is claudeRule.
+var claudeTempRules = []string{"allow name/https @mise:@https", "allow name/https @github:@https"}
+
+// claudeWithTempRules runs f with claudeTempRules in p's rules (the login
+// machine's), each with claudeTempNote unless p has it already; they go
+// again after f, also when it fails.
+func claudeWithTempRules(p *project.Project, f func() error) (err error) {
+	defer func() {
+		if _, rerr := claudeTempRulesRemove(p); rerr != nil && err == nil {
+			err = fmt.Errorf("taking out the temporary rules: %w", rerr)
+		}
+	}()
+	for _, r := range claudeTempRules {
+		if hasRule(p, r) {
+			continue // the user's: stays, as it is
+		}
+		if err := rulesAdd(p, io.Discard, r, claudeTempNote, 0, false); err != nil {
+			return fmt.Errorf("adding the temporary rule %s: %w", r, err)
+		}
+	}
+	return f()
+}
+
+// hasRule tells whether p's rules have rule (as written).
+func hasRule(p *project.Project, rule string) bool {
+	_, b, err := readRulesFile(p)
+	if err != nil || b == nil {
+		return false
+	}
+	rs, _ := egress.Parse(b, ruleSources(p))
+	r, err := rs.ParseLine(rule)
+	return err == nil && slices.ContainsFunc(rs.List(), func(o egress.Rule) bool { return o.Text == r.Text })
+}
+
+// claudeTempRulesRemove takes the rules with the note claudeTempNote out
+// of p's rules, and no other; n is how many.
+func claudeTempRulesRemove(p *project.Project) (n int, err error) {
+	path, b, err := readRulesFile(p)
+	if err != nil || b == nil {
+		return 0, err
+	}
+	srcs := ruleSources(p)
+	rs, _ := egress.Parse(b, srcs)
+	lines := strings.Split(string(b), "\n")
+	var nums []int
+	for _, r := range rs.List() {
+		if r.Line < 1 || r.Line > len(lines) {
+			continue
+		}
+		if _, note, ok := strings.Cut(lines[r.Line-1], "#"); ok && strings.TrimSpace(note) == claudeTempNote {
+			nums = append(nums, r.Num)
+		}
+	}
+	if len(nums) == 0 {
+		return 0, nil
+	}
+	return len(nums), writeRules(path, removeRules(b, nums, srcs))
+}
+
+// claudeUpdatedFile is when Claude Code in the login machine was last
+// updated (RFC 3339), 0600.
+func claudeUpdatedFile() (string, error) { return authFile("claude-updated") }
+
+// How often the login machine's bridge updates Claude Code; how long after
+// its start it does the first one (not into a first install of vmchamp
+// auth claude login, which runs then), and how soon after a failed one it
+// tries again.
+var claudeUpdateEvery, claudeUpdateDelay, claudeUpdateRetry = 24 * time.Hour, 5 * time.Minute, time.Hour
+
+// claudeUpdateDue tells whether the last update (claudeUpdatedFile) is
+// claudeUpdateEvery ago, or there is none.
+func claudeUpdateDue(now time.Time) bool {
+	path, err := claudeUpdatedFile()
+	if err != nil {
+		return false
+	}
+	last, ok := claudeLastUpdate(path)
+	return !ok || now.Sub(last) >= claudeUpdateEvery
+}
+
+// claudeLastUpdate reads claudeUpdatedFile at path.
+func claudeLastUpdate(path string) (time.Time, bool) {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > 64 {
+		return time.Time{}, false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+	return t, err == nil
+}
+
+// claudeUpdate updates Claude Code in the login machine (guest claudeauth
+// update: mise) and returns its line: "2.1.346 → 2.1.350" or "2.1.350 up
+// to date".
+var claudeUpdate = func(ctx context.Context, run claudeRun) (string, error) {
+	out := engine.HeadBuffer{Max: 200}
+	if err := run(ctx, []string{"update"}, nil, &out); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// claudeUpdateNow runs claudeUpdate with the temporary rules and, when it
+// worked, saves the time.
+func claudeUpdateNow(ctx context.Context, p *project.Project, run claudeRun) (string, error) {
+	var line string
+	err := claudeWithTempRules(p, func() (err error) {
+		line, err = claudeUpdate(ctx, run)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	path, err := claudeUpdatedFile()
+	if err != nil {
+		return line, err
+	}
+	return line, fsutil.WriteFile(path, []byte(time.Now().Format(time.RFC3339)+"\n"), 0o600)
+}
 
 // claudeGetsIt says how a machine gets the login.
 const claudeGetsIt = "next: turn it on for a machine with  vmchamp auth add claude -m NAME"
@@ -865,6 +1007,7 @@ func claudeLogin(ctx context.Context, p *project.Project) error {
 			}
 			break
 		}
+		fmt.Fprintf(os.Stderr, "first time: making the login machine %s (an image build the first time: a few minutes)\n", authName)
 		if err := vmchampSelf(ctx, authMachineArgs(engine.HasEngine())...); err != nil {
 			return err
 		}
@@ -883,10 +1026,10 @@ func claudeLogin(ctx context.Context, p *project.Project) error {
 		return fmt.Errorf("the login machine %s is not there after its start", authName)
 	}
 	b := engine.BackendOf(m)
-	if err := b.Exec(ctx, io.Discard, p.VM(), engine.ExecOptions{User: p.User, Command: []string{"sh", "-c", claudeInstallScript}, Stdout: os.Stderr, Stderr: os.Stderr}); err != nil {
+	run := claudeRunner(b, p)
+	if err := claudeWithTempRules(p, func() error { return run(ctx, []string{"setup"}, nil, os.Stderr) }); err != nil {
 		return fmt.Errorf("installing Claude Code in the login machine: %w", err)
 	}
-	run := claudeRunner(b, p)
 	t, err := claudeRead(ctx, run)
 	if errors.Is(err, errNoLogin) {
 		if !ui.Interactive() {
@@ -960,6 +1103,11 @@ func authStatus(ctx context.Context, w io.Writer, p *project.Project, now time.T
 		state = m.State + " (" + engine.BackendOf(m).Name() + ")"
 	}
 	fmt.Fprintf(w, "  login machine  %s, %s\n", authName, state)
+	if m != nil && m.State == "running" {
+		if line := claudeVersionLine(ctx, claudeRunner(engine.BackendOf(m), p), now); line != "" {
+			fmt.Fprintf(w, "  Claude Code    %s\n", line)
+		}
+	}
 	path, err := claudeTokenFile()
 	if err != nil {
 		return err
@@ -996,6 +1144,33 @@ func authStatus(ctx context.Context, w io.Writer, p *project.Project, now time.T
 	}
 	fmt.Fprintln(w, ui.Dim(claudeGetsIt))
 	return nil
+}
+
+// claudeVersionWait bounds the overview's look at Claude Code's version:
+// it leaves the line out rather than be slow.
+var claudeVersionWait = time.Second
+
+// claudeVersionLine is "2.1.346 · updated Sun 12:00 (3 h ago)": the login
+// machine's Claude Code (guest claudeauth version) and its last update
+// (claudeUpdatedFile); "" when the version takes longer than
+// claudeVersionWait or fails.
+func claudeVersionLine(ctx context.Context, run claudeRun, now time.Time) string {
+	ctx, cancel := context.WithTimeout(ctx, claudeVersionWait)
+	defer cancel()
+	out := engine.HeadBuffer{Max: 64}
+	if err := run(ctx, []string{"version"}, nil, &out); err != nil {
+		return ""
+	}
+	v := strings.TrimSpace(out.String())
+	if v == "" || !versionWord(v) {
+		return ""
+	}
+	if path, err := claudeUpdatedFile(); err == nil {
+		if last, ok := claudeLastUpdate(path); ok {
+			v += " · updated " + last.Format("Mon 15:04") + " (" + relTime(last, now) + ")"
+		}
+	}
+	return v
 }
 
 // claudeRevokeURL is where claude.ai lists Claude Code's logins to revoke.

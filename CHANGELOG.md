@@ -37,7 +37,9 @@ section after the version it tags).
   token, to the machines with the new setting `auth = ["claude"]`
   (`vmchamp auth add claude`; none by default; applies at once). The
   login machine has Claude Code renew the token in its last minutes; a
-  machine's start brings it up and renews first when needed.
+  machine's start brings it up and renews first when needed. mise
+  installs Claude Code there (releases at least 24 h old) and updates it
+  once a day, with `@mise` and `@github` open only meanwhile.
   `vmchamp auth` shows until when the token holds and when the sign-in
   ends; starts warn 3 days before. A machine whose Claude Code has a
   login of its own is left alone. May break with a Claude Code update.

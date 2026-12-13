@@ -40,6 +40,7 @@ the sign-in ends (never the token):
 ```text
 claude  one Claude Code login for your machines (experimental)
   login machine  auth, running (container)
+  Claude Code    2.1.346 · updated Sun 09:12 (5 h ago)
   token          valid until Sun 21:46 (7h12m0s), got 14:34
   sign-in ends   Mon 11.01. 13:10 (in 28 days)
 next: turn it on for a machine with  vmchamp auth add claude -m NAME
@@ -49,16 +50,35 @@ Without it, Claude Code in each machine logs in by itself (`/login`), one
 browser login per machine. With it you log in once:
 
 1. `vmchamp auth claude login` makes the login machine `auth`, a scratch
-   machine (a container when Docker or Podman is there, else a vm) in network
-   mode `filtered` with one rule: `allow name/https @claude-code:@https`. It
-   installs Claude Code there (Anthropic's installer) and runs `claude auth
-   login`: open the URL it shows in your browser and paste the code back.
+   machine (a container when Docker or Podman is there, else a vm) with the
+   feature `mise`, in network mode `filtered` with one rule:
+   `allow name/https @claude-code:@https`. It installs Claude Code there with
+   mise (below) and runs `claude auth login`: open the URL it shows in your
+   browser and paste the code back.
 2. `vmchamp auth add claude -m NAME` for each machine that should use it
    (none by default; it sets the setting `auth`, which the setup form has
    under advanced). It applies at once, also to a running machine.
 
 The login machine keeps running; Claude Code there is the only one that logs
 in and refreshes the login. vmchamp never talks to Anthropic itself.
+
+### Install and updates
+
+mise installs Claude Code in the login machine:
+`MISE_MINIMUM_RELEASE_AGE=24h mise use -g claude-code@latest`, the newest
+release that is at least a day old, from Anthropic's GitHub releases with
+their checksums. The login machine's bridge runs it again once a day (the
+first time a few minutes after it starts) and logs the version before and
+after (`vmchamp logs --bridge -m auth`). Claude Code's own auto-updater is
+off there (`DISABLE_AUTOUPDATER=1` whenever vmchamp runs `claude`).
+
+mise needs `@mise` (its version lists) and `@github` (the releases). Only
+while it runs, the login machine's rules get
+`allow name/https @mise:@https` and `allow name/https @github:@https`, both
+with the note `# vmchamp auth: while installing Claude Code`; they go right
+after, also when it fails, and a bridge start takes out any a crash left.
+Why not for good: the login machine holds the refresh token, and GitHub
+takes uploads. Rules of your own are never touched.
 
 ### How it works
 
