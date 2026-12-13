@@ -67,7 +67,8 @@ The package checks the release's sums.
 For Macs with Apple Silicon (M1 and later) and macOS 14 or newer. Machines
 are VMs on Apple's Hypervisor.framework, through
 [libkrun](https://github.com/containers/libkrun), which is built in: no
-Docker, no Homebrew. Tested so far on an M4 with macOS 15.6.
+Docker, no Homebrew (only the viewer for `start --desktop` comes from
+there). Tested so far on an M4 with macOS 15.6.
 
 ### Build it
 
@@ -100,6 +101,16 @@ vmchamp self status
   Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc`.
 - **Update:** `git pull` and build again. `vmchamp self upgrade` finds no
   build for macOS and says so.
+- **A desktop in the machine** (optional): `vmchamp start --desktop` opens it
+  in TigerVNC's viewer, which vmchamp does not bring on a Mac. Install it with
+  [Homebrew](https://brew.sh); there is nothing to set up, and it adds a
+  command, `vncviewer`, not an app in Applications. More:
+  [the desktop](start.md#the-desktop).
+
+  ```bash
+  brew install tiger-vnc
+  ```
+
 - **Completion:** works in zsh. macOS's own bash is too old (3.2), it needs
   bash 4 or newer.
 
