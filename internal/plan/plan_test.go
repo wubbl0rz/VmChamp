@@ -34,7 +34,7 @@ func TestBaseDockerfile(t *testing.T) {
 		"systemctl mask systemd-networkd-wait-online.service NetworkManager-wait-online.service",
 		"useradd -m -u 1000 -g 1000 -N -s /bin/bash champ && mkdir -p /work && chown champ:1000 /work\n",
 		"RUN set -e; echo '::vmchamp::step ssh and boot'; umask 022;",
-		"'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' 'AcceptEnv VMCHAMP_THEME' > /etc/ssh/sshd_config.d/10-vmchamp.conf;",
+		"'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' 'AcceptEnv VMCHAMP_THEME' 'SetEnv GIT_OPTIONAL_LOCKS=0' > /etc/ssh/sshd_config.d/10-vmchamp.conf;",
 		// Filtered mode's script, run only by Setup in that mode: Debian has nothing to pin.
 		"printf '%s\\n' '#!/bin/sh' '# vmchamp: network mode filtered, run by Setup' 'set -e' > /opt/vmchamp/pin-repos; chmod 755 /opt/vmchamp/pin-repos;",
 		"rm -f /etc/ssh/ssh_host_*; rm -f /usr/sbin/policy-rc.d;",
@@ -216,7 +216,7 @@ func TestMachineHash(t *testing.T) {
 // Pins every base's instructions: a change fails until someone decides
 // whether to bump MachineRev, then updates baseGolden.
 func TestMachineRev(t *testing.T) {
-	const rev, baseGolden = 31, "8d39c4873cccd9ef"
+	const rev, baseGolden = 32, "5532211fef24c34c"
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the golden hash is amd64's (the kernel packages)")
 	}
