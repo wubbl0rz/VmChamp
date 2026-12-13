@@ -365,10 +365,13 @@ func (h Host) engineMisfit(s *Settings, r *guest.Requires) string {
 	return ""
 }
 
-// SaveMisfit says why setup cannot save s on h (NoSudoConflict,
+// SaveMisfit says why setup cannot save s on h (DistroMisfit, NoSudoConflict,
 // FeatureMisfit, NestedContainersMisfit), nil if it can; a last check, the
 // form and KEY=VALUE refuse these already.
 func (s *Settings) SaveMisfit(h Host) error {
+	if err := s.DistroMisfit(); err != nil {
+		return err
+	}
 	if err := s.NoSudoConflict(h.GroupsOf); err != nil {
 		return err
 	}
