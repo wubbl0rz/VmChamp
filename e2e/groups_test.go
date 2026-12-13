@@ -32,7 +32,8 @@ type groupCase struct {
 
 // groupCases: one typical client per shipped forge, package or registry
 // group, whose hosts were verified in a filtered machine on 2026-12-04
-// (the registries and @claude-code added 2026-12-11). Pinned, well-known
+// (the registries and @claude-code added 2026-12-11, @codex and
+// @antigravity 2026-12-12). Pinned, well-known
 // targets; nothing fetched runs but the tool itself.
 var groupCases = []groupCase{
 	{"pypi", []string{"@pypi"}, "pypi.org", `
@@ -142,6 +143,29 @@ chmod +x claude
 HOME=$d DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ./claude --version
 c=$(curl -sS -o /dev/null -w '%{http_code}' https://api.anthropic.com/v1/messages)
 test "$c" != 000`},
+	// Codex: its installer (chatgpt.com redirects to releases.openai.com)
+	// and the sign-in's issuer; the APIs answer (any HTTP status). Nothing
+	// downloaded runs.
+	{"codex", []string{"@codex"}, "releases.openai.com", `
+curl -fsSL -o install.sh https://chatgpt.com/codex/install.sh
+grep -q 'https://releases.openai.com/codex' install.sh
+curl -fsSL -o oidc.json https://auth.openai.com/.well-known/openid-configuration
+grep -q auth.openai.com oidc.json
+for u in https://api.openai.com/v1/models https://chatgpt.com/backend-api/codex/models; do
+  c=$(curl -sS -o /dev/null -w '%{http_code}' $u); test "$c" != 000
+done`},
+	// Antigravity CLI: its install script and update manifest (whose
+	// binaries are on storage.googleapis.com, not in the group); Google's
+	// token and model hosts answer. Nothing downloaded runs.
+	{"antigravity", []string{"@antigravity"}, "antigravity.google", `
+curl -fsSL -o install.sh https://antigravity.google/cli/install.sh
+grep -q 'antigravity-cli-auto-updater' install.sh
+case $(uname -m) in x86_64) a=amd64 ;; aarch64) a=arm64 ;; *) echo "arch $(uname -m)"; exit 1 ;; esac
+curl -fsSL -o m.json https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_$a.json
+grep -q 'storage.googleapis.com/antigravity-public' m.json
+for u in https://oauth2.googleapis.com/token https://cloudcode-pa.googleapis.com/ https://daily-cloudcode-pa.googleapis.com/; do
+  c=$(curl -sS -o /dev/null -w '%{http_code}' $u); test "$c" != 000
+done`},
 	{"docker-hub", []string{"@docker-hub"}, "registry-1.docker.io", `
 podman pull -q docker.io/library/busybox:1.37
 podman rmi docker.io/library/busybox:1.37`},

@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ clone_id = "0123abcd"
 		t.Errorf("Format:\n%s\nwant:\n%s", b, want)
 	}
 	back, err := Parse(b)
-	if err != nil || *back != s {
+	if err != nil || !reflect.DeepEqual(*back, s) {
 		t.Errorf("Parse(Format) = %+v, %v; want %+v", back, err, s)
 	}
 
@@ -59,7 +60,7 @@ clone_id = "0123abcd"
 	if strings.Contains(string(b), "managed") {
 		t.Errorf("a managed section without managed keys:\n%s", b)
 	}
-	if back, err := Parse(b); err != nil || *back != vm {
+	if back, err := Parse(b); err != nil || !reflect.DeepEqual(*back, vm) {
 		t.Errorf("vm: Parse(Format) = %+v, %v; want %+v", back, err, vm)
 	}
 }
@@ -151,7 +152,7 @@ func TestSet(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), c.want) {
 			t.Errorf("%s=%s: %v, want %s…", c.key, c.value, err, c.want)
 		}
-		if s != base {
+		if !reflect.DeepEqual(s, base) {
 			t.Errorf("%s=%s changed s: %+v", c.key, c.value, s)
 		}
 	}
@@ -181,5 +182,36 @@ func TestSet(t *testing.T) {
 		if KeyHelp(k) == "" {
 			t.Errorf("%s has no help", k)
 		}
+	}
+}
+
+// auth takes only the tools of vmchamp auth (claude), from setup and from
+// the file; the file has it only when some are set.
+func TestAuthSetting(t *testing.T) {
+	h := Host{CPUs: 8, MemMiB: 16384, VMs: true, Engine: true}
+	s := Settings{Distro: "debian", Backend: engine.BackendContainer, Network: engine.NetFiltered}
+	if strings.Contains(string(s.Format("/p")), "auth") {
+		t.Errorf("auth written while none:\n%s", s.Format("/p"))
+	}
+	for _, v := range []string{"codex", "claude,codex", "agent", "yes"} {
+		if err := s.Set(h, "auth", v); err == nil || !strings.Contains(err.Error(), "claude") {
+			t.Errorf("auth=%s: %v, want refused naming claude", v, err)
+		}
+	}
+	if _, err := Parse([]byte(`auth = ["codex"]` + "\n")); err == nil {
+		t.Error("auth = [codex] read")
+	}
+	if err := s.Set(h, "auth", "Claude, claude"); err != nil || !s.AuthClaude() || !slices.Equal(s.Auth, []string{"claude"}) {
+		t.Fatalf("auth=claude: %v %q", err, s.Auth)
+	}
+	b := s.Format("/p")
+	if !strings.Contains(string(b), "\nauth = [\"claude\"]\n") {
+		t.Errorf("auth not written:\n%s", b)
+	}
+	if back, err := Parse(b); err != nil || !back.AuthClaude() {
+		t.Errorf("read back: %v %+v", err, back)
+	}
+	if err := s.Set(h, "auth", "none"); err != nil || s.AuthClaude() || s.Auth != nil {
+		t.Errorf("auth=none: %v %q", err, s.Auth)
 	}
 }

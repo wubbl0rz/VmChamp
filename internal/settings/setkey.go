@@ -49,6 +49,7 @@ var keyHelp = map[string]string{
 	"sudo":      "the machine's user has sudo",
 	"clipboard": "vmchamp-copy may set the host's clipboard: yes, quiet or no",
 	"notify":    "vmchamp-notify may show notices on the host: yes or no",
+	"auth":      "experimental: logins the machine gets from vmchamp auth: claude",
 	"git_name":  "the git user.name the machine takes over",
 	"git_email": "the git user.email the machine takes over",
 }
@@ -144,6 +145,12 @@ func (s *Settings) set(h Host, key, v string) error {
 			return err
 		}
 		s.NoNotify = !on
+	case "auth":
+		ts, err := ParseAuth(strings.ToLower(strings.TrimSpace(v)))
+		if err != nil {
+			return err
+		}
+		s.Auth = ts
 	case "git_name", "git_email":
 		if strings.ContainsAny(v, "\n\r") {
 			return fmt.Errorf("%q is more than one line", v)
@@ -219,6 +226,8 @@ func KeyValues(h Host, key string) []string {
 		return cs
 	case "notify":
 		return []string{"yes", "no"}
+	case "auth":
+		return append(slices.Clone(AuthTools), "none")
 	case "cpus":
 		return cpusValues(h)
 	case "memory":

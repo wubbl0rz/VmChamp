@@ -30,6 +30,25 @@ section after the version it tags).
   machine that has settings refuses KEY=VALUE on start and names
   `vmchamp setup KEY=VALUE`.
 
+- `vmchamp auth`, `vmchamp auth claude login|refresh|logout` and
+  `vmchamp auth add|rm claude [-m NAME]` (experimental): log Claude Code
+  in once, in a login machine of its own (`auth`, network filtered to
+  Claude Code's hosts), and hand its access token, never its refresh
+  token, to the machines with the new setting `auth = ["claude"]`
+  (`vmchamp auth add claude`; none by default; applies at once). The
+  login machine has Claude Code renew the token in its last minutes; a
+  machine's start brings it up and renews first when needed. mise
+  installs Claude Code there (releases at least 24 h old) and updates it
+  once a day, with `@mise` and `@github` open only meanwhile.
+  `vmchamp auth` shows until when the token holds and when the sign-in
+  ends; starts warn 3 days before. A machine whose Claude Code has a
+  login of its own is left alone. May break with a Claude Code update.
+  Guide page `auth`.
+
+- Filter groups `@codex` (OpenAI's Codex CLI: sign-in, the model, its
+  installer) and `@antigravity` (Google's Antigravity CLI: sign-in, the
+  model, its install script), without their telemetry.
+
 - `vmchamp mounts open <Tab>` completes the machine path: the machine
   user's home and `/work`, and when the machine runs the directories in
   it (over its ssh entry, given up after 2 seconds; it never starts the
@@ -71,6 +90,11 @@ section after the version it tags).
   found "no open sshfs mount". zsh now inserts `~/dir` (also for
   `mounts rm`'s entries), and `mounts close` and `mounts open` take a
   literal `~/` host dir as one in the home.
+
+### Internal
+
+- `engine.ExecOptions` has `Stdin` for every backend (it was the vm's
+  ssh only).
 
 ## v0.1.0-beta.2 — 2026-12-12
 

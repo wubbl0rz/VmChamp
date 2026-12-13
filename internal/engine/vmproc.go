@@ -145,6 +145,18 @@ func PortsDir() (string, error) {
 	return dir, ownDir(dir)
 }
 
+// AuthDir makes the 0700 dir of vmchamp auth's files (claude-token: the
+// access token only, package claudeauth; claude-ends): in the user's
+// runtime dir, so it is gone after a reboot, like the login machine's run.
+func AuthDir() (string, error) {
+	base := userBase()
+	if err := ownDir(base); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(base, "auth")
+	return dir, ownDir(dir)
+}
+
 // PortsDirs are both possible PortsDir places: netd checks each, as a machine
 // started without logind's dir claims in /tmp's.
 func PortsDirs() []string {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func TestSaveLoad(t *testing.T) {
 	}
 	// Timezone and locale are not saved: always the host's.
 	got, err := Load(path)
-	if err != nil || got == nil || *got != want {
+	if err != nil || got == nil || !reflect.DeepEqual(*got, want) {
 		t.Fatalf("Load = %+v, %v; want %+v", got, err, want)
 	}
 	// A file without disk gets the default.
@@ -245,7 +246,7 @@ func TestCloneID(t *testing.T) {
 			want.CPUs, want.MemMiB, want.DiskGiB = 1, 512, DefaultDiskGiB
 		}
 		got, err := Parse(want.Format("/p"))
-		if err != nil || *got != want {
+		if err != nil || !reflect.DeepEqual(*got, want) {
 			t.Errorf("%s: Parse(Format) = %+v, %v; want %+v", backend, got, err, want)
 		}
 	}
@@ -322,7 +323,7 @@ func TestNetwork(t *testing.T) {
 				s.CPUs, s.MemMiB, s.DiskGiB = 0, 0, 0
 			}
 			got, err := Parse(s.Format("/p"))
-			if err != nil || *got != s {
+			if err != nil || !reflect.DeepEqual(*got, s) {
 				t.Errorf("%s/%s: %+v, %v", b, n, got, err)
 			}
 			if v := s.VM()["network"]; v != n {

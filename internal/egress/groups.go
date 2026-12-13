@@ -141,6 +141,36 @@ var claudeCodeHosts = []string{
 	"downloads.claude.ai",
 }
 
+// codexHosts are what OpenAI's Codex CLI needs (its source, openai/codex
+// 2026-12): sign-in, device auth and token refresh (auth.openai.com), the
+// model in ChatGPT-plan mode (chatgpt.com/backend-api/codex, also over a
+// WebSocket) and with an API key (api.openai.com), its installer's
+// downloads (releases.openai.com; its fallback is @github). Not its
+// telemetry (ab.chatgpt.com, Sentry); its analytics go to chatgpt.com
+// and only its own setting turns them off.
+var codexHosts = []string{
+	"auth.openai.com",
+	"chatgpt.com",
+	"api.openai.com",
+	"releases.openai.com",
+}
+
+// antigravityHosts are what Google's Antigravity CLI (agy) needs with a
+// Google account (antigravity.google/docs/enterprise, its issues
+// 2026-12): token refresh (oauth2.googleapis.com), sign-in and account
+// checks (cloudcode-pa), the model (daily-cloudcode-pa), its install
+// script (antigravity.google) and update manifests. Not its binaries:
+// they come from storage.googleapis.com, which serves anyone's buckets
+// (uploads too), so it is not in a shipped group. Not its telemetry
+// (play.googleapis.com).
+var antigravityHosts = []string{
+	"oauth2.googleapis.com",
+	"cloudcode-pa.googleapis.com",
+	"daily-cloudcode-pa.googleapis.com",
+	"antigravity.google",
+	"antigravity-cli-auto-updater-974169037036.us-central1.run.app",
+}
+
 // Registry groups: what a pull from a public container registry needs
 // (docker, podman, buildah, skopeo): its API and where it redirects the
 // blobs. Docker Hub: docs.docker.com/desktop/setup/allow-list;
@@ -219,6 +249,8 @@ var shippedGroups = []Group{
 	{Name: "@lan", Kind: GroupAddr, Dynamic: true, Note: "the host's networks (now)"},
 	{Name: "@host", Kind: GroupAddr, Dynamic: true, Note: "the host's 127.0.0.1, at the address vmchamp-info shows"},
 	{Name: "@claude-code", Kind: GroupName, Include: claudeCodeHosts, Note: "what Claude Code requires (no telemetry)"},
+	{Name: "@codex", Kind: GroupName, Include: codexHosts, Note: "what OpenAI's Codex CLI needs: sign-in, the model, its installer (no telemetry; its fallback downloads need @github)"},
+	{Name: "@antigravity", Kind: GroupName, Include: antigravityHosts, Note: "what Google's Antigravity CLI (agy) needs: sign-in, the model, its install script (no telemetry; its downloads need storage.googleapis.com, anyone's buckets: add it yourself only to install or update)"},
 	{Name: "@docker-hub", Kind: GroupName, Include: dockerHubHosts, Note: "pulls from Docker Hub (docker, podman, buildah, skopeo)"},
 	{Name: "@ghcr", Kind: GroupName, Include: ghcrHosts, Note: "pulls from GitHub's ghcr.io (docker, podman, buildah, skopeo)"},
 	{Name: "@quay", Kind: GroupName, Include: quayHosts, Note: "pulls from quay.io (docker, podman, buildah, skopeo)"},

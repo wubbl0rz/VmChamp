@@ -129,6 +129,12 @@ func runBridge(ctx context.Context, args []string) error {
 		ddone := make(chan struct{})
 		go func() { defer close(ddone); watchDevices(dctx, b, p, say) }()
 		defer func() { cancel(); <-ddone }()
+		// auth claude (experimental): the login machine's token, or a
+		// machine's copy of it (auth.go).
+		actx, acancel := context.WithCancel(ctx)
+		adone := make(chan struct{})
+		go func() { defer close(adone); watchClaude(actx, b, p, say) }()
+		defer func() { acancel(); <-adone }()
 	}
 	if gitMounts(p, m) {
 		// A Desktop of its own: the machine's notices do not replace these.

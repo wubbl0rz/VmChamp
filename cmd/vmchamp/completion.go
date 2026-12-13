@@ -126,6 +126,9 @@ func compCommands() []compCommand {
 		if d.name == "self" {
 			c.dynamic = "internal complete self"
 		}
+		if d.name == "auth" {
+			c.dynamic = "internal complete auth"
+		}
 		if d.name == "move" {
 			c.dynamic = "internal complete move"
 		}
@@ -337,7 +340,7 @@ func commandFlags(name string) *flag.FlagSet {
 var machineCommands = map[string]bool{
 	"start": true, "scratch": true, "stop": true, "pull": true, "rm": true, "move": true,
 	"status": true, "logs": true, "setup": true, "features": true,
-	"filter": true, "fork": true, "mounts": true,
+	"filter": true, "fork": true, "mounts": true, "auth": true,
 }
 
 func ownFlags(name string) *flag.FlagSet {
@@ -364,6 +367,9 @@ func ownFlags(name string) *flag.FlagSet {
 		return fl
 	case "mounts":
 		fl, _ := mountsFlags()
+		return fl
+	case "auth":
+		fl, _ := authFlags()
 		return fl
 	case "skill":
 		fl, _ := skillFlags()
