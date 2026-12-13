@@ -32,7 +32,7 @@ func guestBinRoot() (string, error) {
 
 // guestBinExe is the binary the guest gets, checked static; a var for tests.
 var guestBinExe = func() (string, error) {
-	p, err := helperExe()
+	p, err := linuxExe()
 	if err != nil {
 		return "", err
 	}

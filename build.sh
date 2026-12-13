@@ -22,10 +22,24 @@
 #                         backend (but for a developer's VMCHAMP_QEMU and
 #                         VMCHAMP_VIRTIOFSD)
 #   VMCHAMP_NO_VIEWER=1   no viewer bundle (the host's vncviewer)
+#
+# On macOS there are no bundles yet (no vm backend). Instead vmchamp gets a
+# Linux vmchamp of the same source embedded, which its machines run
+# (internal/engine/linuxbin_other.go).
 set -eu
 cd "$(dirname "$0")"
 
 tags=
+if [ "$(go env GOOS)" = darwin ]; then
+	VMCHAMP_NO_VMASSETS=1 VMCHAMP_NO_VIEWER=1
+	dir=internal/engine/linuxbin
+	bin=$dir/vmchamp-linux-$(go env GOARCH)
+	rm -rf "$dir"
+	mkdir -p "$dir"
+	GOOS=linux CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$bin" ./cmd/vmchamp
+	gzip -9n "$bin"
+	tags=linuxbin
+fi
 if [ "${VMCHAMP_NO_VMASSETS:-}" != 1 ]; then
 	tools/vmassets.sh get "$(go env GOARCH)"
 	tags=vmassets

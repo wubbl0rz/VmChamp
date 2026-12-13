@@ -396,10 +396,10 @@ func sparseFile(p string, size int64) error {
 	return f.Close()
 }
 
-// initBinary is this vmchamp as the initramfs's /init; it must be static
-// since the rootfs has another libc or none.
+// initBinary is vmchamp (linuxExe) as the initramfs's /init; it must be
+// static since the rootfs has another libc or none.
 func initBinary() (string, error) {
-	p, err := os.Executable()
+	p, err := linuxExe()
 	if err != nil {
 		return "", err
 	}
