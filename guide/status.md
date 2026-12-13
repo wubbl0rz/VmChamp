@@ -26,7 +26,7 @@ status shows the machine state (running, stopped, none, or what halts it) and wh
 outdated, its settings and ssh command, what it uses while running, its image's
 Linux and age, and its network rules or isolation. Then each problem of the
 machine, or of the host for it, with a fix: `/dev/kvm` and the virtiofsd
-sandbox on vm, the engine on container, free disk space on both.
+sandbox on vm (Hypervisor.framework on a Mac), the engine on container, free disk space on both.
 
 - `--verbose` adds settings without a value and where the project files are.
 - `--ssh-config` prints only the ssh entry of the running machine.

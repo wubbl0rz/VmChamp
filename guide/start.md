@@ -43,7 +43,7 @@ Run vmchamp as your own user. As root every command refuses, except
 `completion`, `skill` and `self upgrade`. The machine user has your uid and
 group, so files in `/work` and the home stay yours.
 
-- The vm backend needs you in group `kvm`.
+- The vm backend needs you in group `kvm` (on a Mac in none).
 - The container backend needs group `docker`, or rootless Podman:
 
 ```sh

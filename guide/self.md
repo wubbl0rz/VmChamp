@@ -33,9 +33,9 @@ Examples:
 | directory | holds |
 |---|---|
 | `~/.config/vmchamp` | config, project settings, network rules, custom setups, groups, features, the records of ssh keys (`ssh-keys/`, no secret) |
-| `~/.cache/vmchamp` | base disks, downloads, logs, the vm tools |
+| `~/.cache/vmchamp` (on a Mac `~/Library/Caches/vmchamp`) | base disks, downloads, logs, the vm tools |
 | `~/.local/share/vmchamp` | the machine homes, the root key, the notes of `vmchamp auth` (`auth/`, no secret) |
-| `/run/user/UID/vmchamp` | sockets and locks while machines run, the vmchamp ssh agent; gone after a reboot |
+| `/run/user/UID/vmchamp` (on a Mac `~/Library/Caches/vmchamp/run`) | sockets and locks while machines run, the vmchamp ssh agent; on Linux gone after a reboot |
 
 `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` move them when set.
 `VMCHAMP_DIR` (an absolute path) puts all three under one directory instead.
@@ -80,7 +80,9 @@ which `vmchamp self repair` removes) and what removed projects left
 (and removed setups: their ssh entries and `Include` lines, for `vmchamp
 self repair`).
 Each problem comes with a fix. `--verbose` shows what is fine too. It changes
-nothing and exits 1 if something fails. Remove what removed projects left with
+nothing and exits 1 if something fails. On a Mac it checks
+Hypervisor.framework and the built-in helper instead of KVM, virtiofsd and
+Landlock. Remove what removed projects left with
 `vmchamp rm --leftovers`.
 
 ## vmchamp self upgrade
@@ -107,6 +109,8 @@ whether there is one.
   (`SHA256SUMS.minisig2`, minisign 2 with SLH-DSA) from GitHub. The release key
   is built into vmchamp. `VMCHAMP_UPGRADE_URL` names another source; the
   signature decides either way.
+- There is no build for macOS yet: there it says so and changes nothing
+  ([macOS](install.md#macos)).
 - Only a newer version is installed; an older one is refused. A development
   build takes any release.
 - The new binary is written beside the old one and renamed over it: all or

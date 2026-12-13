@@ -29,7 +29,7 @@ and some environments (e.g. a cloud VM without nested virtualization)
 can't run VMs at all. I wanted one tool that gives me a machine within seconds (VM or container) and makes both behave alike.
 
 - Linux VMs and containers with all major [distros](guide/distros.md). Ready in seconds.
-- All included: one binary, QEMU built in. No libvirt.
+- All included: one binary, QEMU built in (libkrun on macOS). No libvirt.
 - One machine per project, or a scratch machine to try something and throw it away.
 - Network under control: closed, filtered, internet or all. Easy port forwarding to your host.
 - Extra tools one keypress away: Docker, Podman, mise, Nix, Chrome, a desktop, ...
@@ -42,6 +42,7 @@ can't run VMs at all. I wanted one tool that gives me a machine within seconds (
 - Linux on x86-64 (with kernel 5.15 or newer)
 - For VMs: virtualization turned on in the BIOS/UEFI. Your user needs access to /dev/kvm.
 - Or containers: Docker or rootless Podman
+- macOS: a Mac with Apple Silicon and macOS 14 or newer. VMs need nothing else. There is no download yet, you [build it yourself](guide/install.md#macos).
 
 ## 📦 Install
 

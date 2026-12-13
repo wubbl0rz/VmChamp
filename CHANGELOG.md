@@ -6,6 +6,24 @@ section after the version it tags).
 
 ## Unreleased
 
+### New
+
+- **macOS on Apple Silicon.** Machines are VMs there too, on Apple's
+  Hypervisor.framework through libkrun, which is built in: no Docker
+  needed. Features, network modes, rules and ssh are the same as on
+  Linux, and so are the distros but Arch, CachyOS and AlmaLinux 8. Every
+  VM runs in a macOS sandbox that lets it reach only its disks, its
+  sockets and the folders you share with it. Needs macOS 14 and, for
+  now, a build of your own: there is no macOS release. How to build it,
+  and what a Mac cannot do (USB devices, x86-64 machines, `mounts
+  open`): guide/install.md, "macOS".
+
+- On a Mac, container machines run on Docker Desktop (Colima and podman
+  machine are not tested).
+
+- `VMCHAMP_KRUN` names another `vmchamp-krun`, the helper that runs VMs
+  on macOS (for development).
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New
