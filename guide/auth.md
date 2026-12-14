@@ -90,7 +90,8 @@ takes uploads. Rules of your own are never touched.
   token left behind in the machine: only the access token, when it expires
   and its scopes leave it. The host keeps that in its runtime dir
   (`$XDG_RUNTIME_DIR/vmchamp/auth/claude-token`, mode 0600; gone after a
-  reboot), and next to it when the sign-in ends (`claude-ends`, a date, no
+  reboot; another setup, e.g. one with its own `VMCHAMP_DIR`, has its own
+  under `vmchamp/setup-<hash>/auth/`), and next to it when the sign-in ends (`claude-ends`, a date, no
   secret; it never goes into a machine).
 - The bridge of each machine with `auth = claude` writes the token into the
   machine's `~/.claude/.credentials.json` as the machine's user: a new file

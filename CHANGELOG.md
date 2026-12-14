@@ -92,6 +92,9 @@ section after the version it tags).
 
 ### Fixed
 
+- `vmchamp auth`: each setup keeps its own token dir; another setup (its
+  own `VMCHAMP_DIR`, a test's) no longer shares or overwrites the default
+  setup's token.
 - The desktop's wallpaper shows the current mascot (it had an old drawing).
 - `vmchamp filter`: the groups editor crashed on `e` after Esc out of a
   new entry at the end of a group.

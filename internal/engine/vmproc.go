@@ -20,6 +20,8 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
+	"github.com/wubbl0rz/VmChamp/internal/project"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
 // sunPathMax is sockaddr_un's sun_path size, the NUL included.
@@ -148,13 +150,49 @@ func PortsDir() (string, error) {
 // AuthDir makes the 0700 dir of vmchamp auth's files (claude-token: the
 // access token only, package claudeauth; claude-ends): in the user's
 // runtime dir, so it is gone after a reboot, like the login machine's run.
+// Each setup has its own (authSub): another setup (VMCHAMP_DIR, a test's)
+// never reads or overwrites the default setup's token.
 func AuthDir() (string, error) {
 	base := userBase()
 	if err := ownDir(base); err != nil {
 		return "", err
 	}
+	sub, err := authSub()
+	if err != nil {
+		return "", err
+	}
+	if sub != "" {
+		base = filepath.Join(base, sub)
+		if err := ownDir(base); err != nil {
+			return "", err
+		}
+	}
 	dir := filepath.Join(base, "auth")
 	return dir, ownDir(dir)
+}
+
+// authSub is "" for the default setup, else its subdir name, the one its
+// ssh entries have (setup-<12 hex digits of its config dir's hash>: the
+// long form, not the 4-digit alias ID, so two setups never share it).
+func authSub() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	cfg, err := project.ConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return authSubOf(home, cfg), nil
+}
+
+// authSubOf is authSub for home and the config dir cfg.
+func authSubOf(home, cfg string) string {
+	s := runcfg.SetupOf(home, cfg)
+	if !s.Own {
+		return ""
+	}
+	return filepath.Base(s.Dir)
 }
 
 // PortsDirs are both possible PortsDir places: netd checks each, as a machine
