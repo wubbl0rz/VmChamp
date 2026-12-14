@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/wubbl0rz/VmChamp/internal/bridge"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/sshagent"
@@ -93,13 +92,6 @@ func sshOwnStatus(ctx context.Context, w io.Writer, r *authReport) error {
 	if alive {
 		kv.Add("agent", "%s", up.Sock())
 	}
-	if len(ks) > 0 {
-		ask := "notification with buttons, or code words"
-		if err := askCanFunc(ctx); err != nil {
-			ask = "code words only" + ui.Aside(strings.TrimPrefix(err.Error(), "the notifications here have no buttons: "))
-		}
-		kv.Add("confirm", "%s", ask)
-	}
 	kv.Write(w)
 	if len(ks) > 0 {
 		ui.Section(w, "keys")
@@ -156,9 +148,6 @@ func sshOwnStatus(ctx context.Context, w io.Writer, r *authReport) error {
 	ui.Table(w, []string{"name", "state", "keys", "agent"}, rows)
 	return nil
 }
-
-// askCanFunc says why questions have no buttons here; a var for tests.
-var askCanFunc = func(ctx context.Context) error { return bridge.NewDesktop().AskCan(ctx) }
 
 // machineSettings are p's settings, nil if none read.
 func machineSettings(p *project.Project) *settings.Settings {

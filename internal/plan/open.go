@@ -546,13 +546,14 @@ forward() {
 # kusage is vmchamp-confirm's help.
 kusage() {
 	cat <<'EOF'
-usage: vmchamp-confirm WORD-WORD
+usage: vmchamp-confirm WORD-WORD [10m]
 
 Answers the host's question about a key of vmchamp's ssh agent. Before
 this machine may use a key with confirm, the host asks in a
 notification, which shows two code words: vmchamp-confirm crazy-fox,
-say. Typing them here allows that one use; two wrong tries deny it.
-The question ends after a minute.
+say. Typing them here allows that one use; with 10m after them, that
+key for 10 minutes. Two wrong tries deny it. The question ends after a
+minute.
 
 Options:
   -h, --help  show this help
@@ -587,6 +588,10 @@ confirm() {
 	case $a in
 	ok)
 		printf 'allowed\n'
+		exit 0
+		;;
+	ok-10m)
+		printf 'allowed for 10 minutes\n'
 		exit 0
 		;;
 	wrong) die "wrong code: one more try" ;;

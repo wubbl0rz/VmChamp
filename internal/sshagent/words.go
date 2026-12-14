@@ -92,14 +92,16 @@ func (c *Codes) Open(code string) (<-chan Answer, func()) {
 // The results of Try.
 const (
 	CodeOK     = "ok"
+	CodeOKFor  = "ok-10m"
 	CodeWrong  = "wrong"
 	CodeNone   = "none"
 	CodeDenied = "denied"
 )
 
-// Try answers the open question with typed: CodeOK (allowed), CodeWrong
-// (tries left), CodeDenied (the last try was wrong: denied) or CodeNone
-// (no question is open).
+// Try answers the open question with typed: CodeOK (allowed), CodeOKFor
+// (the code, then ForWindow: allowed for AllowWindow), CodeWrong (tries
+// left), CodeDenied (the last try was wrong: denied) or CodeNone (no
+// question is open).
 func (c *Codes) Try(typed string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -107,8 +109,13 @@ func (c *Codes) Try(typed string) string {
 	if p == nil {
 		return CodeNone
 	}
-	if NormCode(typed) == p.code {
+	code, window := strings.CutSuffix(NormCode(typed), "-"+ForWindow)
+	if code == p.code {
 		c.cur = nil
+		if window {
+			p.done <- AllowFor
+			return CodeOKFor
+		}
 		p.done <- Allow
 		return CodeOK
 	}

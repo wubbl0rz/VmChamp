@@ -80,14 +80,18 @@ section after the version it tags).
   signs with that machine's keys only and refuses all else. With
   `--confirm` (`"github:confirm"`) each use waits for you: a desktop
   notification names the machine, the key and what for (a git commit, a
-  login to `git@github.com`), with `Allow`, `Allow 10 min` and `Deny`,
-  and two code words that `vmchamp-confirm crazy-fox` in the machine
-  takes instead (no buttons: words only); no answer in a minute denies.
+  login to `git@github.com`) and two code words:
+  `vmchamp-confirm crazy-fox` in the machine allows that use,
+  `vmchamp-confirm crazy-fox 10m` that key for 10 minutes; no answer in
+  a minute, or a notice that reached nobody, denies.
   A key file whose key changed is not loaded; one in a folder a machine
   has is refused. The keys are gone after a reboot; the next
-  `vmchamp start` loads its machine's again, `vmchamp auth ssh load` all;
+  `vmchamp start` loads its machine's again first (a key that does not
+  load, or needs a passphrase without a terminal, stops it, naming
+  `vmchamp auth ssh load`), `vmchamp auth ssh load` all;
   `rm`, `unload`. A line per use in the bridge's log. The machine gets
-  `vmchamp-confirm` (machines are made new).
+  `vmchamp-confirm`, and `vmchamp-info` shows the keys of the session's
+  agent by name (machines are made new).
 
 - The setting `ssh_agent` (forward the host's whole ssh agent) is gone,
   for `auth = ["ssh"]` with chosen keys: the line in older settings files

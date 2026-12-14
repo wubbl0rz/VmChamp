@@ -135,16 +135,6 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 	}
 	codes := &sshagent.Codes{}
 	ask := &sshagent.Asker{
-		Buttons: func(ctx context.Context, title, body string, buttons [][2]string) (string, error) {
-			key, err := desk.Ask(ctx, title, body, buttons)
-			switch {
-			case errors.Is(err, bridge.ErrNoButtons):
-				return "", sshagent.ErrNoButtons
-			case key == bridge.Dismissed:
-				return sshagent.Dismissed, err
-			}
-			return key, err
-		},
 		Notice: func(title, body string) bool {
 			if way, why := desk.Notice(title, body); way == bridge.NoticeNone {
 				say("ssh agent: the question reached nobody: %s", why)
@@ -388,19 +378,7 @@ func sshAdd(ctx context.Context, w io.Writer, machine, file, name string, confir
 		ui.Warn(w, "not loaded into vmchamp's agent: %v", loadErr)
 		fmt.Fprintf(w, "  %s\n", ui.Cyan("vmchamp auth ssh load"))
 	}
-	if confirm {
-		sshConfirmHint(ctx, w)
-	}
 	return nil
-}
-
-// sshConfirmHint warns when the desktop's notifications have no buttons:
-// a key with confirm is then asked by its code words only.
-var sshConfirmHint = func(ctx context.Context, w io.Writer) {
-	if err := bridge.NewDesktop().AskCan(ctx); err != nil {
-		ui.Hint(w, "%s · a question shows code words only: %s in the machine",
-			err.Error(), sshagent.ConfirmCommand+" WORD-WORD")
-	}
 }
 
 // sshRm is vmchamp auth ssh rm [-m NAME] KEY: takes key from the project's

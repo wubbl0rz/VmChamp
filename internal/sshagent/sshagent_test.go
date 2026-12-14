@@ -227,6 +227,12 @@ func TestCodes(t *testing.T) {
 		t.Error("right code")
 	}
 	end()
+	// The code, then 10m: allowed for the window.
+	ch, end = cs.Open("crazy-fox")
+	if cs.Try("Crazy fox 10m") != CodeOKFor || <-ch != AllowFor {
+		t.Error("code 10m")
+	}
+	end()
 	// One wrong try is fine, the second denies.
 	ch, end = cs.Open("blue-lamp")
 	if cs.Try("blue-lmap") != CodeWrong || cs.Try("x") != CodeDenied || <-ch != Deny {
@@ -247,52 +253,34 @@ func TestCodes(t *testing.T) {
 func TestAsker(t *testing.T) {
 	q := Question{Machine: "app", Key: "github", Use: Use{Kind: UseSig, Namespace: "git"}}
 	title, body := QuestionText(q, "crazy-fox")
-	if title != "app · ssh key github" || body != "app wants to sign a git commit or tag with github.\nTo allow, in app: vmchamp-confirm crazy-fox" {
+	if title != "app · ssh key github" || body != "app wants to sign a git commit or tag with github.\nIn app, to allow: vmchamp-confirm crazy-fox · for 10 min: vmchamp-confirm crazy-fox 10m" {
 		t.Errorf("text: %q %q", title, body)
 	}
-	for _, c := range []struct {
-		key  string
-		err  error
-		want Answer
-	}{
-		{BtnAllow, nil, Allow}, {BtnAllowFor, nil, AllowFor}, {BtnDeny, nil, Deny}, {Dismissed, nil, Deny},
-	} {
-		a := &Asker{Codes: &Codes{}, NewCode: func() string { return "crazy-fox" },
-			Buttons: func(ctx context.Context, title, body string, b [][2]string) (string, error) { return c.key, c.err },
-			Notice:  func(string, string) bool { t.Error("notice with buttons"); return true }}
-		if got := a.Confirm(context.Background(), q); got != c.want {
-			t.Errorf("%q: %v, want %v", c.key, got, c.want)
-		}
-	}
-	// No buttons: a notice with the words, and the code answers.
+	// A notice with the words; the code answers.
 	codes := &Codes{}
 	noticed := make(chan string, 1)
 	a := &Asker{Codes: codes, NewCode: func() string { return "crazy-fox" },
-		Buttons: func(ctx context.Context, title, body string, b [][2]string) (string, error) { return "", ErrNoButtons },
-		Notice:  func(title, body string) bool { noticed <- body; return true }}
+		Notice: func(title, body string) bool { noticed <- body; return true }}
 	done := make(chan Answer, 1)
 	go func() { done <- a.Confirm(context.Background(), q) }()
 	if b := <-noticed; !strings.Contains(b, "vmchamp-confirm crazy-fox") {
 		t.Errorf("notice: %q", b)
 	}
-	for codes.Try("crazy-fox") == CodeNone {
-		time.Sleep(time.Millisecond)
+	if codes.Try("crazy-fox 10m") != CodeOKFor {
+		t.Error("code not taken")
 	}
-	if got := <-done; got != Allow {
+	if got := <-done; got != AllowFor {
 		t.Errorf("by code: %v", got)
 	}
-	// Expired notification: the code still answers; no answer at all
-	// until ctx ends: deny.
-	a.Buttons = func(ctx context.Context, title, body string, b [][2]string) (string, error) { return "", nil }
+	// No answer until ctx ends: deny.
 	a.Notice = func(string, string) bool { return true }
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	if got := a.Confirm(ctx, q); got != Deny {
 		t.Errorf("timeout: %v", got)
 	}
-	// No buttons and the notice reached nobody (no notification server,
-	// no terminal): denied at once, not after the minute.
-	a.Buttons = func(ctx context.Context, title, body string, b [][2]string) (string, error) { return "", ErrNoButtons }
+	// The notice reached nobody (no notification server, no terminal):
+	// denied at once, not after the minute.
 	a.Notice = func(string, string) bool { return false }
 	start := time.Now()
 	if got := a.Confirm(context.Background(), q); got != Deny || time.Since(start) > 5*time.Second {

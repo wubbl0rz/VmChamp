@@ -80,6 +80,15 @@ Fields of `--json` worth knowing:
   `notify = ["sh", "-c", "vmchamp-notify --title codex 'turn done'", "sh"]`.
   Prefer this to an agent's own terminal notices: a tmux or herdr on
   the host swallows those.
+- ssh keys: `vmchamp-info` (and `ssh-add -l`) name the keys the user
+  gave this machine from the host (`vmchamp auth ssh add`), in an ssh
+  session; git signing and ssh to e.g. GitHub use them, nothing can read
+  them. A key that asks first makes `git commit`, `git push` or `ssh`
+  wait up to a minute while the host shows the user two code words; the
+  user types `vmchamp-confirm WORD-WORD` in the machine. Never run
+  `vmchamp-confirm` yourself or guess words: tell the user it waits.
+  "agent refused operation": denied, or no answer in time. No keys, or
+  another one needed: only the user adds them on the host.
 - `vmchamp-forward [hostport:]port...`: makes port of the machine
   reachable on the host at the URL it prints,
   `http://NAME.localhost:hostport` (NAME: this machine's; tell the

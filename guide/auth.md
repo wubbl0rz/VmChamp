@@ -57,7 +57,6 @@ machines
 
 ssh  agent ready · 2 keys loaded · vmchamp's own agent, chosen keys
     agent    /run/user/1000/vmchamp/auth/ssh/agent.sock
-    confirm  notification with buttons, or code words
 
 keys
   name     type     fingerprint          state   file
@@ -217,14 +216,12 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   each use waits for you, at most a minute, then it is denied. The host
   shows a notification: `api wants to sign a git commit or tag with
   signing`, or `log in as git@github.com` (the host named by the machine's
-  checked session binding and your `known_hosts`). Where the notification
-  server has buttons: `Allow`, `Allow 10 min` (that key, that machine) and
-  `Deny`; closing it denies. It also shows two code words, as in
-  `vmchamp-confirm crazy-fox`: typed in the machine they allow that one
-  use, two wrong tries deny it. Where there are no buttons (no desktop,
-  over ssh) the notice, or OSC 777 in your terminal, has only the words.
-  Where neither reaches you, the use is denied at once (a line in the
-  bridge's log says so).
+  checked session binding and your `known_hosts`), with two code words:
+  `vmchamp-confirm crazy-fox` typed in the machine allows that one use,
+  `vmchamp-confirm crazy-fox 10m` that key in that machine for 10 minutes;
+  two wrong tries deny it. Without a desktop (over ssh) the notice comes
+  as OSC 777 in your terminal. Where neither reaches you, the use is
+  denied at once (a line in the bridge's log says so).
   The machine never sees the words before you type them. Never through
   the terminal alone: whatever runs in the machine writes to it too.
 - **git signing** works through it: `git config gpg.format ssh`,
@@ -378,9 +375,7 @@ added key github to api · fingerprint SHA256:Xk3fA1b2c9QeR7uVwYz0aBcDeFgHiJkLmN
 ```
 
 A key of that name with another file or fingerprint is refused (take
-another `--name`); the same key under another name too. With `--confirm` and a
-notification server without buttons it hints that questions show code
-words only.
+another `--name`); the same key under another name too.
 
 ## vmchamp auth ssh rm
 

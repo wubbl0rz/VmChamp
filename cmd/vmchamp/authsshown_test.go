@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,17 +30,15 @@ func sshOwnTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, oldHint, oldCan := authDir, sshConfirmHint, askCanFunc
+	old := authDir
 	authDir = func() (string, error) {
 		return filepath.Join(dir, "auth"), os.MkdirAll(filepath.Join(dir, "auth"), 0o700)
 	}
-	sshConfirmHint = func(context.Context, io.Writer) {}
-	askCanFunc = func(context.Context) error { return sshagent.ErrNoButtons }
 	t.Cleanup(func() {
 		if up, err := sshUpstream(); err == nil && up.Pid() != "" {
 			exec.Command("kill", up.Pid()).Run()
 		}
-		authDir, sshConfirmHint, askCanFunc = old, oldHint, oldCan
+		authDir = old
 		os.RemoveAll(dir)
 	})
 }
@@ -114,7 +111,7 @@ func TestSSHAddRm(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out := b.String(); !strings.HasPrefix(out, "ssh  agent ready · 1 key loaded · vmchamp's own agent, chosen keys\n") ||
-		!strings.Contains(out, "code words only") || !strings.Contains(out, "github  ed25519  "+fp[:19]+"…  loaded  "+key) {
+		!strings.Contains(out, "github  ed25519  "+fp[:19]+"…  loaded  "+key) {
 		t.Errorf("status:\n%s", out)
 	}
 
