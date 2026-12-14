@@ -60,6 +60,15 @@ func TestLoginsRow(t *testing.T) {
 	if err := s.Set(Host{}, "ssh_agent", "true"); err == nil || !strings.Contains(err.Error(), `unknown key "ssh_agent"`) {
 		t.Errorf("ssh_agent=true: %v", err)
 	}
+	// An old settings file with ssh_agent reads as without it, either value.
+	for _, v := range []string{"true", "false"} {
+		got, err := Parse([]byte("backend = \"container\"\nssh_agent = " + v + "\n"))
+		if err != nil || got.AuthSSH() {
+			t.Errorf("old ssh_agent = %s: %v %+v", v, err, got)
+		} else if strings.Contains(string(got.Format("/p")), "ssh_agent") {
+			t.Errorf("ssh_agent = %s saved again", v)
+		}
+	}
 
 	// With a login: no warning.
 	s.Auth = []string{"claude"}

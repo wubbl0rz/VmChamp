@@ -297,10 +297,10 @@ func Rekeyed(b []byte, dir, name string) []byte {
 	return []byte(out + text)
 }
 
-// droppedSSHAgent is the key every settings file of the first betas has
-// (ssh_agent = false): Parse skips it, the next save leaves it out.
-// auth = ssh with chosen keys took its place.
-const droppedSSHAgent = "ssh_agent"
+// droppedKeys are keys of older settings files that Parse skips without a
+// word: ssh_agent (forward the host's whole agent) is gone, auth = ["ssh"]
+// with chosen keys took its place. The next save leaves the line out.
+var droppedKeys = map[string]bool{"ssh_agent": true}
 
 // unknownKey is Parse's error for a key it does not know.
 func unknownKey() error {
@@ -392,7 +392,7 @@ func Parse(b []byte) (*Settings, error) {
 	slices.SortFunc(keys, func(a, c string) int { return cmp.Compare(tomlkv.Line(b, a), tomlkv.Line(b, c)) })
 	for _, k := range keys {
 		var err error
-		if k == droppedSSHAgent {
+		if droppedKeys[k] {
 			continue
 		}
 		if kind, ok := keyKinds[k]; !ok {
