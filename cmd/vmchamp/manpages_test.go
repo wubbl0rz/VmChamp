@@ -97,7 +97,7 @@ func TestManPageCommand(t *testing.T) {
 		t.Error("vmchamp-self(1): the usage line is still in DESCRIPTION")
 	}
 	filter := pages["man1/vmchamp-filter.1"]
-	if !strings.Contains(filter, "\\fBvmchamp filter\\fR [\\-\\-verbose] [\\-m NAME|DIR]\n\\fBvmchamp filter\\fR COMMAND [options] ...\n") {
+	if !strings.Contains(filter, "\\fBvmchamp filter\\fR [options]\n\\fBvmchamp filter\\fR COMMAND [options] ...\n") {
 		t.Errorf("vmchamp-filter(1): two usage lines in SYNOPSIS:\n%s", filter[:min(len(filter), 600)])
 	}
 }

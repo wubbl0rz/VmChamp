@@ -27,7 +27,7 @@ import (
 // host's engine stay valid; host networking makes published ssh ports reachable.
 
 // hostBoxDockerfile is the box's image.
-const hostBoxDockerfile = `FROM debian:trixie-slim
+const hostBoxDockerfile = `FROM ` + hubMirror + `debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-client git ca-certificates && rm -rf /var/lib/apt/lists/*
 `
 
