@@ -50,7 +50,7 @@ var authCommands = []string{"claude", "add", "rm"}
 
 var authSubDescs = map[string]string{
 	"claude": "share one Claude Code login with your machines (experimental)",
-	"add":    "give the project's machine a tool's login: claude",
+	"add":    "give the project's machine a tool's login: claude, ssh",
 	"rm":     "take a tool's login out of the project's machine",
 }
 
@@ -264,7 +264,10 @@ func watchClaude(ctx context.Context, b engine.Backend, p *project.Project, say 
 
 // projectAuthClaude reads whether the setting auth has claude, live as
 // notify.
-func projectAuthClaude(p *project.Project) (bool, error) {
+func projectAuthClaude(p *project.Project) (bool, error) { return projectAuth(p, "claude") }
+
+// projectAuth reads whether the setting auth has tool.
+func projectAuth(p *project.Project, tool string) (bool, error) {
 	path, err := p.SettingsFile()
 	if err != nil {
 		return false, err
@@ -273,7 +276,7 @@ func projectAuthClaude(p *project.Project) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return s != nil && s.AuthClaude(), nil
+	return s != nil && slices.Contains(s.Auth, tool), nil
 }
 
 // sayOnce logs a problem once, until it changes or goes.
@@ -650,7 +653,10 @@ func authComplete(ctx context.Context, w io.Writer, words []string) {
 }
 
 // authToolDescs say what each tool of settings.AuthTools hands on.
-var authToolDescs = map[string]string{"claude": "Claude Code gets the login of vmchamp auth claude"}
+var authToolDescs = map[string]string{
+	"claude": "Claude Code gets the login of vmchamp auth claude",
+	"ssh":    "ssh forwards your ssh agent into the machine",
+}
 
 // authToolCands are the tools p lacks (add) or has (rm), but those typed.
 func authToolCands(p *project.Project, add bool, typed []string) []cand {
@@ -701,8 +707,11 @@ func authChange(ctx context.Context, w io.Writer, add bool, machine string, tool
 	if err := saveSettings(p, s); err != nil {
 		return err
 	}
-	if add && s.AuthClaude() {
+	if add && s.AuthClaude() && slices.Contains(tools, "claude") {
 		claudeAddHints(w, p, s)
+	}
+	if add && slices.Contains(tools, "ssh") {
+		sshAddHints(w, s)
 	}
 	return nil
 }
@@ -748,12 +757,26 @@ func changeAuth(w io.Writer, p *project.Project, s *settings.Settings, add bool,
 	if len(s.Auth) == 0 {
 		s.Auth = nil
 	}
-	if add {
-		fmt.Fprintf(w, "%s  auth: %s added %s its bridge hands the login on within seconds (no restart)\n", ui.Bold(p.Name), strings.Join(done, ", "), ui.Dim("·"))
-	} else {
-		fmt.Fprintf(w, "%s  auth: %s removed %s its bridge takes the login out within seconds\n", ui.Bold(p.Name), strings.Join(done, ", "), ui.Dim("·"))
+	verb := map[bool]string{true: "added", false: "removed"}[add]
+	for _, t := range done {
+		fmt.Fprintf(w, "%s  auth: %s %s%s\n", ui.Bold(p.Name), t, verb, ui.Aside(authApplies(p, t, add)))
 	}
 	return true, nil
+}
+
+// authApplies says when tool t's change (add or rm) reaches p's machine:
+// claude's bridge, live; ssh's entry, written by the next start (a
+// running machine needs no restart).
+func authApplies(p *project.Project, t string, add bool) string {
+	switch {
+	case t == "ssh" && add:
+		return "the next " + ui.Cyan("vmchamp start"+hereOpt(p)) + " writes it into its ssh entry, no restart"
+	case t == "ssh":
+		return "the next " + ui.Cyan("vmchamp start"+hereOpt(p)) + " takes it out of its ssh entry, no restart"
+	case add:
+		return "its bridge hands the login on within seconds, no restart"
+	}
+	return "its bridge takes the login out within seconds"
 }
 
 // claudeAddHints are the hints after auth add claude: the rule Claude Code
@@ -795,6 +818,8 @@ func authCmd(ctx context.Context, args []string) error {
 	switch {
 	case len(pos) == 0:
 		return authStatus(ctx, os.Stdout, authProject(), time.Now())
+	case pos[0] == "ssh":
+		commandError(fl.Name(), "%s", sshNoLogin)
 	case pos[0] != "claude":
 		commandError(fl.Name(), "unknown %q: one of %s", pos[0], strings.Join(authCommands, ", "))
 	case len(pos) != 2 || !slices.Contains(claudeCommands, pos[1]):
@@ -1099,73 +1124,11 @@ func claudeRefreshCmd(ctx context.Context) error {
 	return nil
 }
 
-// authStatus is vmchamp auth: each tool's status, today claude's.
-func authStatus(ctx context.Context, w io.Writer, p *project.Project, now time.Time) error {
-	return claudeStatus(ctx, w, p, now)
-}
-
-// claudeStatus is vmchamp auth claude status: the login machine, until
-// when its token holds, when its sign-in ends, and the machines with
-// auth = claude (claudeMachinesStatus).
-func claudeStatus(ctx context.Context, w io.Writer, p *project.Project, now time.Time) error {
-	m, err := authMachine(ctx, p)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(w, "%s  %s\n", ui.Bold("claude"), ui.Dim(authSubDescs["claude"]))
-	state := "not made: vmchamp auth claude login"
-	if m != nil {
-		state = m.State + " (" + engine.BackendOf(m).Name() + ")"
-	}
-	fmt.Fprintf(w, "  login machine  %s, %s\n", authName, state)
-	if m != nil && m.State == "running" {
-		if line := claudeVersionLine(ctx, claudeRunner(engine.BackendOf(m), p), now); line != "" {
-			fmt.Fprintf(w, "  Claude Code    %s\n", line)
-		}
-	}
-	path, err := claudeTokenFile()
-	if err != nil {
-		return err
-	}
-	t, err := claudeauth.Load(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		t = claudeauth.Token{}
-		fmt.Fprintln(w, "  token          none")
-	case err != nil:
-		return err
-	default:
-		when := "valid until"
-		if !t.Valid(now, 0) {
-			when = "expired"
-		}
-		var got string
-		if fi, err := os.Stat(path); err == nil {
-			got = ", got " + fi.ModTime().Format("15:04")
-		}
-		fmt.Fprintf(w, "  token          %s %s (%s)%s\n", when, t.Expires().Format("Mon 15:04"), ui.Dur(t.Expires().Sub(now).Abs()), got)
-		endsPath, err := claudeEndsFile()
-		if err != nil {
-			return err
-		}
-		ends, err := claudeauth.LoadEnds(endsPath)
-		switch {
-		case err != nil:
-			fmt.Fprintln(w, "  sign-in ends   not known")
-		case !ends.After(now):
-			fmt.Fprintf(w, "  sign-in ended  %s (%s): vmchamp auth claude login\n", whenLong(ends), relTime(ends, now))
-		default:
-			fmt.Fprintf(w, "  sign-in ends   %s (%s)\n", whenLong(ends), relTime(ends, now))
-		}
-	}
-	return claudeMachinesStatus(ctx, w, t, now)
-}
-
 // claudeVersionWait bounds the overview's look at Claude Code's version:
 // it leaves the line out rather than be slow.
 var claudeVersionWait = time.Second
 
-// claudeVersionLine is "2.1.346 · updated Sun 12:00 (3 h ago)": the login
+// claudeVersionLine is "Claude Code 2.1.346 · updated 3h ago": the login
 // machine's Claude Code (guest claudeauth version) and its last update
 // (claudeUpdatedFile); "" when the version takes longer than
 // claudeVersionWait or fails.
@@ -1180,9 +1143,10 @@ func claudeVersionLine(ctx context.Context, run claudeRun, now time.Time) string
 	if v == "" || !versionWord(v) {
 		return ""
 	}
+	v = "Claude Code " + v
 	if path, err := claudeUpdatedFile(); err == nil {
 		if last, ok := claudeLastUpdate(path); ok {
-			v += " · updated " + last.Format("Mon 15:04") + " (" + relTime(last, now) + ")"
+			v += " · updated " + ui.AgoAt(last, now)
 		}
 	}
 	return v

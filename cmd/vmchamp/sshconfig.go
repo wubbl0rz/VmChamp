@@ -38,7 +38,7 @@ func sshConfig(ctx context.Context, p *project.Project, home string) error {
 	agent := false
 	if path, err := p.SettingsFile(); err == nil {
 		if s, err := settings.Load(path); err == nil && s != nil {
-			agent = s.SSHAgent
+			agent = s.AuthSSH()
 		}
 	}
 	// Point at the root key without creating it: status writes no key.

@@ -12,8 +12,7 @@ sets keys without asking; network, auth and a few more apply at once.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features
-  mounts devices ssh_agent clone sudo clipboard notify auth git_name
-  git_email
+  mounts devices clone sudo clipboard notify auth git_name git_email
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -100,7 +99,7 @@ show.
 | `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. While the machine runs, also `internet (until stop)` and `all (until stop)`: only until it stops, the saved mode stays; each only when it is not the saved mode, neither from `closed`. See [network modes](network.md) |
 | `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
 | `features` | software to install; see [features](features.md) |
-| `logins` | the setting `auth`, experimental: a tick per tool whose shared login the machine gets, so far `claude` ([vmchamp auth claude](auth.md)); none by default; applies at once, no new machine. A ticked tool without a shared login on the host warns in yellow (`claude: no shared login yet: vmchamp auth claude login`), and the form saves it: the machine gets the login once there is one |
+| `logins` | the setting `auth`: a tick per tool whose login the machine gets ([vmchamp auth](auth.md)); none by default; no new machine. `claude` (experimental): the shared login of `vmchamp auth claude`, at once. `ssh`: ssh forwards your ssh agent into the machine, your keys without copying them; the next `vmchamp start` writes it into the machine's ssh entry. A ticked tool without a login on the host warns in yellow (`claude: no shared login yet: vmchamp auth claude login`, `ssh: no ssh agent on the host (SSH_AUTH_SOCK)`), and the form saves it: the machine gets the login once there is one |
 | `mounts` | more host dirs, live, read-only unless `:rw`; shown only, changed with [mounts](mounts.md) or `mounts=` |
 | `devices` | host USB devices the machine gets, live (below); Enter opens the list of the host's devices, typing searches it |
 
@@ -111,7 +110,6 @@ Under advanced (Enter opens it):
 | `cpus`, `memory` | vm only: a custom size |
 | `disk` | vm only: 10 to 2048 GiB, default 100, for the image, packages and Docker's data; the host holds only what is written. A disk only grows: a smaller one is a new machine |
 | `git` | take over the host's git identity; default yes |
-| `ssh_agent` | forward the host's ssh agent; default no |
 | `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm` |
 | `clone` | `/work` is a git repo of the machine's own (below) |
 | `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused; applies at once |
@@ -140,12 +138,11 @@ names it). An error names the file, the line and the key.
 | `network` | string | `all`, `internet`, `filtered` or `closed` (`internet-until-stop` and `all-until-stop` are setup's values only, never saved) |
 | `features` | list of strings | the features, as `["docker", "mise"]` |
 | `mounts` | list of strings | extra host dirs, as `["~/dotfiles", "~/ai/skills:rw"]`; see [mounts](mounts.md) |
-| `ssh_agent` | boolean | forward the host's ssh agent |
 | `clone` | boolean | `/work` is a git repo of the machine's own |
 | `sudo` | boolean | sudo in the machine; written only when `false` |
 | `clipboard` | string | `yes`, `quiet` or `no`; written only when not `yes` |
 | `notify` | string | `yes` or `no`; written only when `no` |
-| `auth` | list of strings | the logins of `vmchamp auth` the machine gets: `["claude"]` (the only one so far); written only when set; see [auth](auth.md) |
+| `auth` | list of strings | the logins of `vmchamp auth` the machine gets: `"claude"`, `"ssh"` (forward the host's ssh agent), as `["claude", "ssh"]`; written only when set; see [auth](auth.md) |
 | `devices` | list of strings | host USB devices, as `["0fcf:1009:A1B2"]` (vendor:product:serial); see [devices](#devices) |
 | `git_name`, `git_email` | string | the git identity taken over; `""`: none |
 
@@ -169,8 +166,8 @@ disk = 100
 nested = false
 network = "filtered"
 features = ["docker", "mise"]
-ssh_agent = false
 clone = true
+auth = ["ssh"]
 git_name = "Me"
 git_email = "me@example.org"
 

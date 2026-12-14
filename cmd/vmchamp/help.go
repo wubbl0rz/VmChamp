@@ -35,7 +35,7 @@ var docs = []doc{
 	{"features", "list features; make, edit, remove and test your own"},
 	{"filter", "show or change the network rules of mode filtered"},
 	{"mounts", "share host dirs with the machine, machine dirs with the host"},
-	{"auth", "logins your machines share: Claude Code (experimental)"},
+	{"auth", "logins your machines share: Claude Code (experimental), ssh agent"},
 	{"skill", "print the skill that teaches AI agents to use vmchamp"},
 	{"completion", "install or print shell completion (bash, zsh or fish)"},
 	{"help", "this overview; --guide: the whole guide in a pager"},

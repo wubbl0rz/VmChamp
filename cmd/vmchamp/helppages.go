@@ -453,8 +453,8 @@ editor closes, report errors and what a change means.`,
 	},
 	"auth": {
 		usage: []string{"auth [claude COMMAND]"},
-		about: `Show the logins your machines share: for each tool its status
-(vmchamp auth claude status).`,
+		about: `Show the logins your machines share: Claude Code's and your ssh
+agent's (ssh has no login machine and no login command).`,
 		extra: [2]string{"EXPERIMENTAL:", authExtra},
 		cmds:  authCommands,
 		descs: subDescs(authCommands, authSubDescs),
@@ -464,6 +464,7 @@ editor closes, report errors and what a change means.`,
 		examples: []string{
 			"vmchamp auth",
 			"vmchamp auth claude login",
+			"vmchamp auth add -m api ssh",
 		},
 	},
 	"auth claude": {
@@ -481,26 +482,26 @@ auth = claude get its access token, never its refresh token.`,
 	},
 	"auth add": {
 		usage: []string{"auth add [-m NAME|DIR] TOOL..."},
-		about: `Give the project's machine the login of vmchamp auth TOOL (claude).
-Its bridge hands it on within seconds, no restart.`,
+		about: `Give the project's machine a login: claude within seconds, ssh
+(your ssh agent) from the next vmchamp start. No restart.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
 		examples: []string{
 			"vmchamp auth add claude",
-			"vmchamp auth add -m api claude",
+			"vmchamp auth add -m api claude ssh",
 		},
 	},
 	"auth rm": {
 		usage: []string{"auth rm [-m NAME|DIR] TOOL..."},
-		about: `Take the login of vmchamp auth TOOL (claude) out of the project's
-machine. Its bridge does it within seconds; a login of its own stays.`,
+		about: `Take a login out of the project's machine: claude within seconds
+(one of its own stays), ssh from the next vmchamp start.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
 		examples: []string{
 			"vmchamp auth rm claude",
-			"vmchamp auth rm -m api claude",
+			"vmchamp auth rm -m api ssh",
 		},
 	},
 	"auth claude status": {

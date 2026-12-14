@@ -686,7 +686,7 @@ func (st *starter) connect() error {
 	if err := engine.WaitSSH(ctx, m, 60*time.Second); err != nil {
 		return err
 	}
-	conf, err := writeSSHConfig(p, st.home, m, st.key, st.s.SSHAgent)
+	conf, err := writeSSHConfig(p, st.home, m, st.key, st.s.AuthSSH())
 	if err != nil {
 		return err
 	}
