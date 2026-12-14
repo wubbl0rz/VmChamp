@@ -46,7 +46,8 @@ with the command that fixes it:
 
 ```text
 claude  logged in · experimental
-    login machine  auth · running · Claude Code 2.1.346 · updated 5h ago
+    login machine  auth · stopped · starts to renew
+    claude code    2.1.346 · updated 5h ago
     token          until 21:46 (7h12m left) · renewed 5h ago
     sign-in        until Mon 11.01. (28 days left)
 
@@ -93,41 +94,52 @@ Without it, Claude Code in each machine logs in by itself (`/login`), one
 browser login per machine. With it you log in once:
 
 1. `vmchamp auth claude login` makes the login machine `auth`, a scratch
-   machine (a container when Docker or Podman is there, else a vm) with the
-   feature `mise`, in network mode `filtered` with one rule:
-   `allow name/https @claude-code:@https`. It installs Claude Code there with
-   mise (below) and runs `claude auth login`: open the URL it shows in your
-   browser and paste the code back.
+   machine (a container when Docker or Podman is there, else a small vm: 1
+   CPU, 1 GiB) with the feature `mise`, without sudo, in network mode
+   `filtered` with one rule: `allow name/https @claude-code:@https`. It
+   installs Claude Code there with mise (below) and runs `claude auth
+   login`: open the URL it shows in your browser and paste the code back.
+   Then it stops the login machine.
 2. `vmchamp auth add -m NAME claude` for each machine that should use it
    (none by default; it sets the setting `auth`, the setup form's row
    `logins`). It applies at once, also to a running machine.
 
-The login machine keeps running; Claude Code there is the only one that logs
-in and refreshes the login. vmchamp never talks to Anthropic itself.
+Claude Code in the login machine is the only one that logs in and refreshes
+the login; vmchamp never talks to Anthropic itself. The login machine runs
+only while it is needed: a few minutes around each renewal of the token
+(below), and for `vmchamp auth claude login`, `refresh` and `logout`. It is
+stopped the rest of the time; `vmchamp auth` says so
+(`auth · stopped · starts to renew`). It has no sudo: it holds the refresh
+token and needs root for nothing.
 
 ### Install and updates
 
 mise installs Claude Code in the login machine:
 `MISE_MINIMUM_RELEASE_AGE=24h mise use -g claude-code@latest`, the newest
 release that is at least a day old, from Anthropic's GitHub releases with
-their checksums. The login machine's bridge runs it again once a day (the
-first time a few minutes after it starts) and logs the version before and
-after (`vmchamp logs --bridge -m auth`). Claude Code's own auto-updater is
-off there (`DISABLE_AUTOUPDATER=1` whenever vmchamp runs `claude`).
+their checksums. It runs again when the login machine is started for a
+renewal (or by `login` or `refresh`) and the last update is a day or more
+ago: there is no timer of its own, and no start only to update. The bridge
+that renewed logs the version before and after (`vmchamp logs --bridge`);
+`vmchamp auth` shows the version and when it was last updated. Claude
+Code's own auto-updater is off there (`DISABLE_AUTOUPDATER=1` whenever
+vmchamp runs `claude`).
 
 mise needs `@mise` (its version lists) and `@github` (the releases). Only
 while it runs, the login machine's rules get
 `allow name/https @mise:@https` and `allow name/https @github:@https`, both
 with the note `# vmchamp auth: while installing Claude Code`; they go right
-after, also when it fails, and a bridge start takes out any a crash left.
+after, also when it fails, and a start of the login machine takes out any a
+crash left.
 Why not for good: the login machine holds the refresh token, and GitHub
 takes uploads. Rules of your own are never touched.
 
 ### How it works
 
-- The login machine's bridge reads its login every minute, with the refresh
-  token left behind in the machine: only the access token, when it expires
-  and its scopes leave it. The host keeps that in its runtime dir
+- After a login and after each renewal vmchamp reads the login machine's
+  login, with the refresh token left behind in the machine: only the access
+  token, when it expires and its scopes leave it. The host keeps that in
+  its runtime dir
   (`$XDG_RUNTIME_DIR/vmchamp/auth/claude-token`, mode 0600; gone after a
   reboot; another setup, e.g. one with its own `VMCHAMP_DIR`, has its own
   under `vmchamp/setup-<hash>/auth/`), and next to it when the sign-in ends (`claude-ends`, a date, no
@@ -149,14 +161,26 @@ takes uploads. Rules of your own are never touched.
 A token holds about 8 hours. Claude Code renews it only in its last
 minutes: `claude doctor` renews it when 5 minutes or less are left or it has
 expired, `claude auth status` never does, and an idle running `claude` did
-not either (tried with Claude Code 2.1.346). So in the token's last 4
-minutes the login machine's bridge runs `claude doctor` there, at most once a
-minute, and hands the new token on.
+not either (tried with Claude Code 2.1.346). So a renewal cannot be done
+hours ahead, and the login machine need not run in between:
 
-That needs the login machine running. A machine's `vmchamp start` with the
-token expired or in its last 4 minutes starts the login machine if it is
-stopped and has it renew the login first, so Claude Code in the machine
-starts with a valid one. `vmchamp auth claude refresh` does the same by hand.
+- The bridges of the running machines with `auth = claude` watch the
+  token's expiry on the host. 10 minutes before it, one of them (a lock
+  picks one) starts the login machine, so it is up in time, and updates
+  Claude Code there if that is due. In the token's last 4 minutes it runs
+  `claude doctor` there, reads the new token and stops the login machine
+  again. The other bridges hand the new token on within seconds.
+- A start or a renewal that fails is tried again every minute, the login
+  machine left up, also after the token has expired (after 30 minutes of
+  failing, every 5 minutes): the sign-in holds for weeks, so the first try
+  that works brings a new token to every machine, and only then the login
+  machine stops. Meanwhile `vmchamp auth` says what fails, since when, and
+  names `vmchamp auth claude refresh`.
+- No machine with `auth = claude` running: nothing happens, the token may
+  expire. The next `vmchamp start` of such a machine, with the token
+  expired or in its last 4 minutes, starts the login machine, has it renew
+  the login first (so Claude Code in the machine starts with a valid one)
+  and stops it again. `vmchamp auth claude refresh` does the same by hand.
 
 ### When the sign-in ends
 
@@ -170,8 +194,10 @@ machine's own that vmchamp then leaves alone.
 
 - It does not log the host's own Claude Code in, nor read the host's
   `~/.claude`.
-- No refresh while the login machine is stopped: the machines keep the last
-  token until it expires. A machine's start brings the login machine up.
+- No renewal while no machine with `auth = claude` runs: the token on the
+  host expires, and the next start of such a machine renews it first.
+- Do not work in the login machine: whoever used it last stops it, also
+  while you are in it.
 - The access token in a machine can be read by whatever runs there as its
   user, for up to 8 hours, as with a login of its own.
 
@@ -438,8 +464,8 @@ EXPERIMENTAL:
 
 Commands:
   status   show the login, its token and the machines that get it
-  login    start the login machine and log Claude Code in there
-  refresh  renew the token in the login machine and read it
+  login    log Claude Code in, in the login machine (made at first)
+  refresh  start the login machine, renew the token there, stop it
   logout   log Claude Code out there; machines lose the login
 
 Options:
@@ -455,8 +481,8 @@ Examples:
 ```text
 Usage: vmchamp auth claude status
 
-Show the login machine auth, its token and sign-in end, and the
-machines with auth = claude: whether each has the current token.
+Show the login machine auth (stopped but to renew), its token and sign-in
+end, and the machines with auth = claude: whether each has the token.
 
 Options:
   -h, --help  show this help
@@ -477,16 +503,16 @@ machine. A stopped machine keeps the last token it got until its start
 hands on the current one.
 
 After a host reboot the host's copy of the token is gone (it lives in the
-runtime dir) until the login machine runs again: `vmchamp auth claude login`
-starts it and hands its login on.
+runtime dir): `vmchamp auth claude login` starts the login machine, reads
+its login again (no browser: it is still logged in) and stops it.
 
 ## vmchamp auth claude login
 
 ```text
 Usage: vmchamp auth claude login
 
-Start the login machine auth (made at first), install Claude Code
-there and log it in with your browser. It keeps running.
+Log Claude Code in with your browser, in the login machine auth (made
+at first, stopped after). From then on it starts only to renew the token.
 
 Options:
   -h, --help  show this help
@@ -496,17 +522,17 @@ Examples:
 ```
 
 Run it in a terminal: the browser login needs one. Run again when already
-logged in, it starts the login machine if it is stopped and hands its login
-on. Each start of the login machine (`vmchamp start -m auth`) does the same,
-minus the login.
+logged in, it starts the login machine, reads its login again and stops it.
+A login machine made by an older vmchamp (with sudo, kept running) works
+on; to get the new one, `vmchamp rm -m auth` and log in again.
 
 ## vmchamp auth claude refresh
 
 ```text
 Usage: vmchamp auth claude refresh
 
-Start the login machine if stopped, have Claude Code renew the token
-and read it. It renews only in the last minutes: mostly a re-read.
+Start the login machine, have Claude Code renew the token, read it
+and stop it again. It renews only in the last minutes: mostly a re-read.
 
 Options:
   -h, --help  show this help
@@ -515,8 +541,8 @@ Examples:
   vmchamp auth claude refresh
 ```
 
-Starts the login machine if it is stopped, runs `claude doctor` there and
-saves the token and the sign-in end on the host:
+Starts the login machine, runs `claude doctor` there, saves the token and
+the sign-in end on the host and stops the login machine again:
 
 ```text
 auth  token until 21:46 · sign-in ends Mon 11.01. 13:10
@@ -531,8 +557,8 @@ mostly reads it again. Without a login there it says
 ```text
 Usage: vmchamp auth claude logout
 
-Log Claude Code out in the login machine. The machines' bridges take
-the login out of them; the login machine stays (vmchamp rm -m auth).
+Log Claude Code out in the login machine. The machines' bridges take the
+login out of them; the login machine stays, stopped (vmchamp rm -m auth).
 
 Options:
   -h, --help  show this help
@@ -541,8 +567,8 @@ Examples:
   vmchamp auth claude logout
 ```
 
-Runs `claude auth logout` in the login machine (it starts it if stopped)
-and removes the host's copy; within seconds the bridges take the login out
+Runs `claude auth logout` in the login machine (started for it, stopped
+after) and removes the host's copy; within seconds the bridges take the login out
 of the machines with `auth = claude`. `vmchamp rm -m auth` removes the login
 machine itself.
 

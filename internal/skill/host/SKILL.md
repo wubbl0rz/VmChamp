@@ -248,7 +248,9 @@ exact command, and let the user run them.
   the sign-in ends, and per machine with `auth = ["claude"]` whether it
   has the current token. `vmchamp auth claude login|refresh|logout` and
   `vmchamp auth add|rm -m NAME claude` are the user's. The login machine
-  is the scratch machine `auth`: never ssh into it, stop, rm or reuse it.
+  is the scratch machine `auth`: never ssh into it, start, stop, rm or
+  reuse it. It is stopped most of the time and starts by itself for a few
+  minutes to renew the token: `stopped` is no problem to fix.
   Claude Code in a machine says its login expired: suggest `vmchamp auth
   claude refresh`; the sign-in ended: `vmchamp auth claude login`.
 - `vmchamp self config`: vmchamp's own settings for every project
