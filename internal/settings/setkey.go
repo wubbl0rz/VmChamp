@@ -44,12 +44,11 @@ var keyHelp = map[string]string{
 	"features":  "what is installed into the machine, by commas",
 	"mounts":    "host dirs the machine gets, read-only unless :rw, by commas (vmchamp mounts add)",
 	"devices":   "host USB devices the machine gets, as vendor:product[:serial], by commas",
-	"ssh_agent": "ssh forwards your agent into the machine",
 	"clone":     "/work is a git repo of the machine's own",
 	"sudo":      "the machine's user has sudo",
 	"clipboard": "vmchamp-copy may set the host's clipboard: yes, quiet or no",
 	"notify":    "vmchamp-notify may show notices on the host: yes or no",
-	"auth":      "experimental: logins the machine gets from vmchamp auth: claude",
+	"auth":      "logins the machine gets from vmchamp auth: claude (experimental), ssh (your ssh agent), by commas",
 	"git_name":  "the git user.name the machine takes over",
 	"git_email": "the git user.email the machine takes over",
 }
@@ -170,8 +169,6 @@ func (s *Settings) set(h Host, key, v string) error {
 			s.Nested = b
 		case "balloon":
 			s.Balloon = b
-		case "ssh_agent":
-			s.SSHAgent = b
 		case "clone":
 			if b && !h.Git {
 				return fmt.Errorf("%s", noGitHelp)
@@ -234,7 +231,7 @@ func KeyValues(h Host, key string) []string {
 		return memValues(h)
 	case "disk":
 		return []string{"50G", "100G", "150G", "200G", "250G"}
-	case "nested", "balloon", "ssh_agent", "clone", "sudo":
+	case "nested", "balloon", "clone", "sudo":
 		return []string{"true", "false"}
 	}
 	return nil

@@ -278,7 +278,7 @@ Set up vmchamp's own parts again.
 ## vmchamp self uninstall
 
 ```text
-Usage: vmchamp self uninstall [--stop] [--keep-homes] [--yes]
+Usage: vmchamp self uninstall [options]
 
 Remove everything vmchamp keeps on this host: machines, images, caches,
 settings, homes and ssh files. Show what goes and ask first.

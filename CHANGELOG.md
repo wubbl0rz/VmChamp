@@ -71,6 +71,24 @@ section after the version it tags).
 
 ### Changed
 
+- The ssh agent is a login of `vmchamp auth` now: `auth = ["ssh"]`, the
+  tick `ssh` in setup's row `logins` next to `claude`,
+  `vmchamp auth add|rm ssh [-m NAME]`, `vmchamp setup auth=ssh,claude`.
+  The setting `ssh_agent` is gone: a settings file with it reads as
+  without it (ssh off; tick it again), and the next save drops the line.
+  Without an ssh agent on the
+  host (`SSH_AUTH_SOCK`), setup, `auth add ssh` and `vmchamp auth` warn,
+  and save anyway. `vmchamp auth` shows the host's agent (its number of
+  keys, never the keys) and the machines with `auth = ssh`: whether their
+  ssh entry forwards it yet or does from the next `vmchamp start`.
+
+- `vmchamp auth` and `vmchamp auth claude status` read like the other
+  reports: a header with the login's state (`logged in`,
+  `not logged in`, `sign-in ended`), the login machine, token and
+  sign-in, a table of the machines (`up to date`, `update pending`,
+  `at its next start`, `none yet`, `own login`), problems last with the
+  command that fixes them.
+
 - setup's engine row (backend container) always has docker and podman
   on ←→. One that is missing is grey with a short why (`podman not
   installed`, `docker not running`); the line below the form says what
@@ -85,10 +103,6 @@ section after the version it tags).
   slower setting of the hostname at boot (sshd is up ~0.8 s sooner), and
   start notices sooner when the machine answers ssh. Every vm machine is
   made anew once (new MachineRev).
-- A vm machine's first root login (vmchamp's own, at start) no longer
-  waits ~0.3 s for root's user manager: vm machines have `user@0.service`
-  masked. Root keeps /run/user/0; `systemctl --user` as root is gone.
-  Every vm machine is made anew once (new MachineRev).
 
 ### Fixed
 

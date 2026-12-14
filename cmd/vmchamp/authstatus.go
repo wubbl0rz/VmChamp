@@ -132,24 +132,28 @@ func claudeLoginWarning(now time.Time) string {
 }
 
 // authLogins are setup's warnings per tool of settings.AuthTools without a
-// shared login (Host.Logins).
+// login on the host (Host.LoginWarns): no shared Claude login, no ssh
+// agent.
 func authLogins() map[string]string {
 	ws := map[string]string{}
 	if w := claudeLoginWarning(time.Now()); w != "" {
 		ws["claude"] = w
 	}
+	if w := sshAgentWarning(); w != "" {
+		ws["ssh"] = w
+	}
 	return ws
 }
 
-// authClaudeMachine is a machine with auth = claude.
-type authClaudeMachine struct {
+// authToolMachine is a machine with auth = a tool.
+type authToolMachine struct {
 	name, state string
 }
 
-// claudeAuthMachines are the machines with auth = claude, by name, but the
-// login machine; cerr is the container engine's error, if it did not
-// answer (its machines are missing then).
-var claudeAuthMachines = func(ctx context.Context) (ams []authClaudeMachine, err, cerr error) {
+// authMachines are the machines with auth = tool, by name, but the login
+// machine; cerr is the container engine's error, if it did not answer
+// (its machines are missing then).
+var authMachines = func(ctx context.Context, tool string) (ams []authToolMachine, err, cerr error) {
 	ctx, cancel := context.WithTimeout(ctx, machinesTimeout)
 	defer cancel()
 	ms, err, cerr := installedMachines(ctx)
@@ -172,74 +176,214 @@ var claudeAuthMachines = func(ctx context.Context) (ams []authClaudeMachine, err
 		if isAuthMachine(p) {
 			continue
 		}
-		if on, err := projectAuthClaude(p); err != nil || !on {
+		if on, err := projectAuth(p, tool); err != nil || !on {
 			continue
 		}
-		ams = append(ams, authClaudeMachine{name: name, state: m.State})
+		ams = append(ams, authToolMachine{name: name, state: m.State})
 	}
-	slices.SortFunc(ams, func(a, b authClaudeMachine) int { return strings.Compare(a.name, b.name) })
+	slices.SortFunc(ams, func(a, b authToolMachine) int { return strings.Compare(a.name, b.name) })
 	return ams, nil, cerr
 }
 
-// claudeMachinesStatus writes status's machines part: each machine with
+// authProblem is a problem of the auth report, printed after the facts.
+type authProblem struct{ kind, what, fix string }
+
+// authReport collects the problems of vmchamp auth's parts: the output
+// style puts them last, errors first, then warnings, then hints.
+type authReport struct{ problems []authProblem }
+
+func (r *authReport) add(kind, what, fix string) {
+	r.problems = append(r.problems, authProblem{kind, what, fix})
+}
+
+// write prints r's problems after a blank line, if it has any.
+func (r *authReport) write(w io.Writer) {
+	if len(r.problems) == 0 {
+		return
+	}
+	fmt.Fprintln(w)
+	for _, k := range []string{ui.KindError, ui.KindWarning, ui.KindHint} {
+		for _, p := range r.problems {
+			if p.kind == k {
+				ui.Problem(w, p.kind, p.what, p.fix)
+			}
+		}
+	}
+}
+
+// authStatus is vmchamp auth: claude's part, ssh's, then their problems.
+func authStatus(ctx context.Context, w io.Writer, p *project.Project, now time.Time) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	var r authReport
+	if err := claudePart(ctx, w, &r, p, now); err != nil {
+		return err
+	}
+	fmt.Fprintln(w)
+	if err := sshStatus(ctx, w, &r, home); err != nil {
+		return err
+	}
+	r.write(w)
+	return nil
+}
+
+// claudeStatus is vmchamp auth claude status: claude's part of vmchamp
+// auth, then its problems.
+func claudeStatus(ctx context.Context, w io.Writer, p *project.Project, now time.Time) error {
+	var r authReport
+	if err := claudePart(ctx, w, &r, p, now); err != nil {
+		return err
+	}
+	r.write(w)
+	return nil
+}
+
+// claudePart writes claude's part: a header with the login's state, the
+// login machine, until when its token holds, when its sign-in ends, then
+// the machines with auth = claude (claudeMachinesStatus); its problems go
+// to r.
+func claudePart(ctx context.Context, w io.Writer, r *authReport, p *project.Project, now time.Time) error {
+	m, err := authMachine(ctx, p)
+	if err != nil {
+		return err
+	}
+	path, err := claudeTokenFile()
+	if err != nil {
+		return err
+	}
+	t, err := claudeauth.Load(path)
+	have := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if !have {
+		t = claudeauth.Token{}
+	}
+	endsPath, err := claudeEndsFile()
+	if err != nil {
+		return err
+	}
+	ends, eerr := claudeauth.LoadEnds(endsPath)
+	ended := eerr == nil && !ends.After(now)
+
+	state := ui.Green("logged in")
+	switch {
+	case ended:
+		state = ui.Red("sign-in ended")
+		r.add(ui.KindError, "the Claude sign-in ended "+whenLong(ends)+" · "+ui.AgoAt(ends, now), "vmchamp auth claude login")
+	case !have:
+		state = ui.Yellow("not logged in")
+		r.add(ui.KindWarning, "no shared Claude Code login yet", "vmchamp auth claude login")
+	case !t.Valid(now, 0):
+		r.add(ui.KindWarning, "the token expired "+ui.AgoAt(t.Expires(), now), "vmchamp auth claude refresh")
+	}
+	fmt.Fprintf(w, "%s  %s%s\n", ui.Bold("claude"), state, ui.Aside("experimental"))
+
+	var kv ui.KVList
+	if m == nil {
+		kv.Add("login machine", "%s", authName+ui.Aside("not made yet"))
+	} else {
+		v := authName + ui.Aside(m.State)
+		if m.State == "running" {
+			if line := claudeVersionLine(ctx, claudeRunner(engine.BackendOf(m), p), now); line != "" {
+				v += ui.Aside(line)
+			}
+		}
+		kv.Add("login machine", "%s", v)
+	}
+	if have {
+		v := untilText(t.Expires(), now)
+		if !t.Valid(now, 0) {
+			v = ui.Yellow("expired " + t.Expires().Format("15:04"))
+		}
+		if fi, err := os.Stat(path); err == nil {
+			v += ui.Aside("renewed " + ui.AgoAt(fi.ModTime(), now))
+		}
+		kv.Add("token", "%s", v)
+	}
+	switch {
+	case eerr != nil || !have && !ended:
+	case ended:
+		kv.Add("sign-in", "%s", ui.Red("ended "+whenLong(ends)))
+	default:
+		kv.Add("sign-in", "%s", untilText(ends, now))
+	}
+	kv.Write(w)
+	return claudeMachinesStatus(ctx, w, r, t, now)
+}
+
+// claudeMachinesStatus writes claude's machines block: each machine with
 // auth = claude, its state, and whether it has the host's token (cur,
 // zero without one), from its bridge's claudeMark.
-func claudeMachinesStatus(ctx context.Context, w io.Writer, cur claudeauth.Token, now time.Time) error {
-	ams, err, cerr := claudeAuthMachines(ctx)
+func claudeMachinesStatus(ctx context.Context, w io.Writer, r *authReport, cur claudeauth.Token, now time.Time) error {
+	ams, err, cerr := authMachines(ctx, "claude")
 	if err != nil {
 		return err
 	}
 	if cerr != nil {
-		ui.Warn(w, "containers not listed: %v", cerr)
+		r.add(ui.KindWarning, "containers not listed: "+cerr.Error(), "")
 	}
 	if len(ams) == 0 {
-		fmt.Fprintln(w, "  machines       none with auth = claude")
-		fmt.Fprintln(w, ui.Dim(claudeGetsIt))
+		r.add(ui.KindHint, "no machine has auth = claude yet", "vmchamp auth add -m NAME claude")
 		return nil
 	}
-	fmt.Fprintf(w, "  machines       %d with auth = claude\n", len(ams))
-	nw, sw := 0, 0
+	ui.Section(w, "machines")
+	var rows [][]string
 	for _, a := range ams {
-		nw, sw = max(nw, len(a.name)), max(sw, len(a.state))
+		rows = append(rows, []string{a.name, stateCell(a.state), claudeMarkText(project.Scratch(a.name).VM(), a.state == "running", cur)})
 	}
-	for _, a := range ams {
-		state := fmt.Sprintf("%-*s", sw, a.state)
-		if a.state == "running" {
-			state = ui.Green(state)
-		}
-		fmt.Fprintf(w, "    %s  %s  %s\n", ui.Bold(fmt.Sprintf("%-*s", nw, a.name)), state, claudeMarkText(project.Scratch(a.name).VM(), a.state == "running", cur, now))
-	}
+	ui.Table(w, []string{"name", "state", "login"}, rows)
 	return nil
 }
 
+// stateCell is a machine's state for a table: running green.
+func stateCell(state string) string {
+	if state == "running" {
+		return ui.Green(state)
+	}
+	return state
+}
+
 // claudeMarkText says whether machine vm (running or not) has the host's
-// token cur, how old the one it has is.
-func claudeMarkText(vm string, running bool, cur claudeauth.Token, now time.Time) string {
+// token cur: up to date, update pending (running with another), at its
+// next start (stopped), none yet, own login (left alone).
+func claudeMarkText(vm string, running bool, cur claudeauth.Token) string {
 	m, ok := claudeMarkLoad(vm)
 	switch {
 	case ok && m.Own:
-		return "a login of its own: left alone"
-	case !ok && running:
-		return ui.Yellow("no token") + ui.Aside("its bridge hands one on within seconds of a login")
+		return ui.Dim("own login")
+	case ok && cur.AccessToken != "" && m.ID == cur.ID():
+		return ui.Green("up to date")
+	case !running && cur.AccessToken != "":
+		return ui.Dim("at its next start")
 	case !ok:
-		return ui.Dim("no token · gets it at its start")
+		return ui.Yellow("none yet")
+	case cur.AccessToken == "":
+		return ui.Yellow("old token") // none on the host to update to
 	}
-	got := "got " + m.Got.Local().Format("15:04") + " (" + relTime(m.Got, now) + ")"
-	if cur.AccessToken != "" && m.ID == cur.ID() {
-		return ui.Green("current token") + ui.Aside(got)
+	return ui.Yellow("update pending")
+}
+
+// untilText is "until 21:46 (7h12m left)", a day or more ahead "until
+// Mon 11.01. (28 days left)".
+func untilText(t, now time.Time) string {
+	d := t.Sub(now).Round(time.Minute)
+	when := t.Format("15:04")
+	if d >= 24*time.Hour {
+		when = t.Format("Mon 02.01.")
 	}
-	exp := time.UnixMilli(m.Expires)
-	old := "an older token"
-	if cur.AccessToken == "" {
-		old = "a token" // none on the host: none is current
+	var left string
+	switch {
+	case d >= 48*time.Hour:
+		left = fmt.Sprintf("%d days", int(d.Hours()/24))
+	case d >= time.Hour && d%time.Hour == 0:
+		left = fmt.Sprintf("%dh", int(d.Hours()))
+	case d >= time.Hour:
+		left = fmt.Sprintf("%dh%dm", int(d.Hours()), int(d.Minutes())%60)
+	default:
+		left = fmt.Sprintf("%d min", int(d.Minutes()))
 	}
-	if exp.After(now) {
-		old += ", until " + exp.Format("15:04")
-	} else {
-		old += ", expired " + exp.Format("15:04")
-	}
-	if !running && cur.AccessToken != "" {
-		return ui.Dim(old + " · " + got + " · its start hands on the current one")
-	}
-	return ui.Yellow(old) + ui.Aside(got)
+	return "until " + when + " (" + left + " left)"
 }

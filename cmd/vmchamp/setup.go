@@ -875,7 +875,6 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 	} else if all {
 		kv("git", ui.Dim("-"))
 	}
-	kv("ssh agent", onOff(s.SSHAgent))
 	kv("clipboard", s.Clipboard.String())
 	kv("notify", map[bool]string{true: "no", false: "yes"}[s.NoNotify])
 	if s.NoSudo {
@@ -929,7 +928,7 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 // with the warning of one without a shared login on the host.
 func loginsText(s *settings.Settings) string {
 	if len(s.Auth) == 0 {
-		return "none" + ui.Aside("experimental: shared logins of vmchamp auth")
+		return "none" + ui.Aside("shared logins of vmchamp auth: claude, ssh")
 	}
 	v := strings.Join(s.Auth, " ")
 	ws := authLogins()
@@ -942,5 +941,5 @@ func loginsText(s *settings.Settings) string {
 	if len(warns) > 0 {
 		return v + " " + ui.Dim("·") + " " + ui.Yellow(strings.Join(warns, " · "))
 	}
-	return v + ui.Aside("experimental: shared logins of vmchamp auth")
+	return v + ui.Aside("shared logins of vmchamp auth")
 }

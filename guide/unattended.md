@@ -246,7 +246,7 @@ Exit status: 1 if any item is an error, else 0.
 ## vmchamp unattended desktop
 
 ```text
-Usage: vmchamp unattended desktop [-m NAME|DIR] [--stop]
+Usage: vmchamp unattended desktop [options]
 
 Start the running machine's desktop, forward it to a VNC socket on
 the host until killed, and print it as one JSON line. Opens no viewer.

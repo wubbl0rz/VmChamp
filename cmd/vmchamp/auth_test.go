@@ -559,7 +559,7 @@ func TestAuthAddRm(t *testing.T) {
 	if err != nil || !slices.Equal(load().Auth, []string{"claude"}) {
 		t.Fatalf("add: %v %q", err, load().Auth)
 	}
-	for _, want := range []string{"auth: claude added", "within seconds (no restart)", ruleCmd, "claude: no shared login yet: vmchamp auth claude login"} {
+	for _, want := range []string{"auth: claude added", "within seconds, no restart", ruleCmd, "claude: no shared login yet: vmchamp auth claude login"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("add: no %q in\n%s", want, out)
 		}
@@ -623,7 +623,7 @@ func TestAuthCompleteTools(t *testing.T) {
 		}
 		return strings.Join(got, " ")
 	}
-	if got := words("add", ""); got != "claude" {
+	if got := words("add", ""); got != "claude ssh" {
 		t.Errorf("add, without: %q", got)
 	}
 	if got := words("rm", ""); got != "" {
@@ -633,7 +633,7 @@ func TestAuthCompleteTools(t *testing.T) {
 		t.Errorf("add --: %q", got)
 	}
 	mustSave(t, p, &settings.Settings{Name: p.Name, Backend: engine.BackendContainer, Auth: []string{"claude"}})
-	if got := words("add", ""); got != "" {
+	if got := words("add", ""); got != "ssh" {
 		t.Errorf("add, with: %q", got)
 	}
 	if got := words("rm", ""); got != "claude" {

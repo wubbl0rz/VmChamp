@@ -427,7 +427,7 @@ func (f *forkSrc) show(w io.Writer, to string) {
 	if len(devs) > 0 {
 		kv.Add("usb devices", "%s", strings.Join(devs, ", ")+ui.Aside("left out: set them up there again"))
 	}
-	if f.s.SSHAgent {
+	if f.s.AuthSSH() {
 		kv.Add("ssh agent", "%s", "forwarded"+ui.Aside("the target's, in the machine there"))
 	}
 	if f.s.Clipboard != settings.ClipboardYes {
