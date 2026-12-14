@@ -111,7 +111,7 @@ A read-only mount has neither problem: the machine can only read it.
 ## vmchamp mounts add
 
 ```text
-Usage: vmchamp mounts add [-m NAME|DIR | --global] [--rw [--yes]] DIR...
+Usage: vmchamp mounts add [options] DIR...
 
 Mount host dirs in the machine, read-only unless --rw. The next start
 applies it; /work and the home stay.
