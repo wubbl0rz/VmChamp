@@ -74,8 +74,9 @@ section after the version it tags).
 - The ssh agent is a login of `vmchamp auth` now: `auth = ["ssh"]`, the
   tick `ssh` in setup's row `logins` next to `claude`,
   `vmchamp auth add|rm ssh [-m NAME]`, `vmchamp setup auth=ssh,claude`.
-  The setting `ssh_agent` is gone: a settings file with it is refused:
-  remove the line. Without an ssh agent on the
+  The setting `ssh_agent` is gone: a settings file with it reads as
+  without it (ssh off; tick it again), and the next save drops the line.
+  Without an ssh agent on the
   host (`SSH_AUTH_SOCK`), setup, `auth add ssh` and `vmchamp auth` warn,
   and save anyway. `vmchamp auth` shows the host's agent (its number of
   keys, never the keys) and the machines with `auth = ssh`: whether their

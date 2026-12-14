@@ -292,6 +292,11 @@ func Rekeyed(b []byte, dir, name string) []byte {
 	return []byte(out + text)
 }
 
+// droppedKeys are keys of older settings files that Parse skips without a
+// word: ssh_agent is auth = ["ssh"] now, and an old file reads as without
+// it. The next save leaves the line out.
+var droppedKeys = map[string]bool{"ssh_agent": true}
+
 // unknownKey is Parse's error for a key it does not know.
 func unknownKey() error {
 	var known []string
@@ -381,6 +386,9 @@ func Parse(b []byte) (*Settings, error) {
 	slices.SortFunc(keys, func(a, c string) int { return cmp.Compare(tomlkv.Line(b, a), tomlkv.Line(b, c)) })
 	for _, k := range keys {
 		var err error
+		if droppedKeys[k] {
+			continue
+		}
 		if kind, ok := keyKinds[k]; !ok {
 			err = unknownKey()
 		} else {
