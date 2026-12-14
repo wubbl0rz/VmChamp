@@ -143,6 +143,8 @@ type openEnv struct {
 	// notice and notifyOn are its Config.Notice and NotifyOn.
 	notice   func(title, body string) (string, string)
 	notifyOn func() (bool, error)
+	// confirm is its Config.Confirm (vmchamp-confirm).
+	confirm func(code string) string
 }
 
 var errNoAnswer = errors.New("no answer")
@@ -843,6 +845,7 @@ func (e *openEnv) withBridge(editor func(string) (bridge.Editor, string, []strin
 			Clipboard: e.clipboard,
 			Notice:    e.notice,
 			NotifyOn:  e.notifyOn,
+			Confirm:   e.confirm,
 		})
 	}()
 	t.Cleanup(func() {

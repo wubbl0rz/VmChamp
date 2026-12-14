@@ -223,6 +223,8 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   `vmchamp-confirm crazy-fox`: typed in the machine they allow that one
   use, two wrong tries deny it. Where there are no buttons (no desktop,
   over ssh) the notice, or OSC 777 in your terminal, has only the words.
+  Where neither reaches you, the use is denied at once (a line in the
+  bridge's log says so).
   The machine never sees the words before you type them. Never through
   the terminal alone: whatever runs in the machine writes to it too.
 - **git signing** works through it: `git config gpg.format ssh`,

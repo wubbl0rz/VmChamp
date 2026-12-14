@@ -183,6 +183,13 @@ func hostBlock(b *strings.Builder, alias string, h SSHHost, agent, x11 string) {
 	if agent != "" {
 		fmt.Fprintf(b, "  ForwardAgent %s\n", agent)
 	}
+	if agent != "" && agent != "yes" && agent != "no" {
+		// ssh forwards only if an agent is there: SSH_AUTH_SOCK, which
+		// IdentityAgent sets, else nothing reaches the machine without
+		// one on the host. Logins still take only IdentityFile
+		// (IdentitiesOnly); the host's own agent is never asked.
+		fmt.Fprintf(b, "  IdentityAgent %s\n", agent)
+	}
 	if x11 != "" {
 		fmt.Fprintf(b, "  ForwardX11 %s\n", x11)
 	}

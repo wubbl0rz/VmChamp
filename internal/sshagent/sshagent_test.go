@@ -259,7 +259,7 @@ func TestAsker(t *testing.T) {
 	} {
 		a := &Asker{Codes: &Codes{}, NewCode: func() string { return "crazy-fox" },
 			Buttons: func(ctx context.Context, title, body string, b [][2]string) (string, error) { return c.key, c.err },
-			Notice:  func(string, string) { t.Error("notice with buttons") }}
+			Notice:  func(string, string) bool { t.Error("notice with buttons"); return true }}
 		if got := a.Confirm(context.Background(), q); got != c.want {
 			t.Errorf("%q: %v, want %v", c.key, got, c.want)
 		}
@@ -269,7 +269,7 @@ func TestAsker(t *testing.T) {
 	noticed := make(chan string, 1)
 	a := &Asker{Codes: codes, NewCode: func() string { return "crazy-fox" },
 		Buttons: func(ctx context.Context, title, body string, b [][2]string) (string, error) { return "", ErrNoButtons },
-		Notice:  func(title, body string) { noticed <- body }}
+		Notice:  func(title, body string) bool { noticed <- body; return true }}
 	done := make(chan Answer, 1)
 	go func() { done <- a.Confirm(context.Background(), q) }()
 	if b := <-noticed; !strings.Contains(b, "vmchamp-confirm crazy-fox") {
@@ -284,11 +284,19 @@ func TestAsker(t *testing.T) {
 	// Expired notification: the code still answers; no answer at all
 	// until ctx ends: deny.
 	a.Buttons = func(ctx context.Context, title, body string, b [][2]string) (string, error) { return "", nil }
-	a.Notice = func(string, string) {}
+	a.Notice = func(string, string) bool { return true }
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	if got := a.Confirm(ctx, q); got != Deny {
 		t.Errorf("timeout: %v", got)
+	}
+	// No buttons and the notice reached nobody (no notification server,
+	// no terminal): denied at once, not after the minute.
+	a.Buttons = func(ctx context.Context, title, body string, b [][2]string) (string, error) { return "", ErrNoButtons }
+	a.Notice = func(string, string) bool { return false }
+	start := time.Now()
+	if got := a.Confirm(context.Background(), q); got != Deny || time.Since(start) > 5*time.Second {
+		t.Errorf("nobody: %v after %v", got, time.Since(start))
 	}
 }
 

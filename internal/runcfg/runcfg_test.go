@@ -438,11 +438,11 @@ func TestSSHConfigAgentSocket(t *testing.T) {
 	h := SSHHost{Name: "proj", User: "dev", Port: 2222, IdentityFile: "/k", AgentSocket: "/run/user/1000/vmchamp/auth/ssh/m-proj.sock", RootIdentityFile: "/r"}
 	c := SSHConfig(h)
 	blocks := strings.Split(c, "\nHost ")
-	if len(blocks) != 4 || !strings.Contains(blocks[1], "  ForwardAgent \"/run/user/1000/vmchamp/auth/ssh/m-proj.sock\"\n") {
+	if len(blocks) != 4 || !strings.Contains(blocks[1], "  ForwardAgent \"/run/user/1000/vmchamp/auth/ssh/m-proj.sock\"\n  IdentityAgent \"/run/user/1000/vmchamp/auth/ssh/m-proj.sock\"\n") {
 		t.Fatalf("entry:\n%s", c)
 	}
 	for _, b := range blocks[2:] {
-		if !strings.Contains(b, "  ForwardAgent no\n") {
+		if !strings.Contains(b, "  ForwardAgent no\n") || strings.Contains(b, "IdentityAgent") {
 			t.Errorf("open/root forward:\n%s", b)
 		}
 	}

@@ -33,8 +33,9 @@ type Asker struct {
 	// (and closes it) when ctx ends.
 	Buttons func(ctx context.Context, title, body string, buttons [][2]string) (string, error)
 	// Notice shows a notice without buttons (a notification, else OSC
-	// 777 on the user's terminal).
-	Notice func(title, body string)
+	// 777 on the user's terminal); false if it reached nobody: the
+	// question is denied at once, its words could never be read.
+	Notice func(title, body string) bool
 	Codes  *Codes
 	// NewCode is a question's code (nil: NewCode).
 	NewCode func() string
@@ -67,14 +68,15 @@ func (a *Asker) Confirm(ctx context.Context, q Question) Answer {
 	byButton := make(chan Answer, 1)
 	go func() {
 		key, err := a.Buttons(ctx, title, body, Buttons)
-		switch {
-		case errors.Is(err, ErrNoButtons):
-			a.Notice(title, body)
+		if err != nil {
+			if !errors.Is(err, ErrNoButtons) {
+				a.logf("ssh agent: the question's notification: %v", err)
+			}
+			if !a.Notice(title, body) {
+				a.logf("ssh agent: %s wanting to %s with %s · denied: the question reached nobody", q.Machine, q.Use, q.Key)
+				byButton <- Deny
+			}
 			return // the code alone answers
-		case err != nil:
-			a.logf("ssh agent: the question's notification: %v", err)
-			a.Notice(title, body)
-			return
 		}
 		switch key {
 		case BtnAllow:

@@ -145,10 +145,12 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 			}
 			return key, err
 		},
-		Notice: func(title, body string) {
+		Notice: func(title, body string) bool {
 			if way, why := desk.Notice(title, body); way == bridge.NoticeNone {
 				say("ssh agent: the question reached nobody: %s", why)
+				return false
 			}
+			return true
 		},
 		Codes: codes,
 		Log:   say,

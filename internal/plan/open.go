@@ -894,6 +894,9 @@ serve() {
 			"${prefix}notify "*)
 				case ${l#"$prefix"} in *[!A-Za-z0-9+/=\ -]*) continue ;; esac
 				;;
+			"${prefix}confirm "*)
+				case ${l#"$prefix"} in *[!A-Za-z0-9+/=\ ]*) continue ;; esac
+				;;
 			*) continue ;;
 			esac
 			printf '%s\n' "$l" || break
