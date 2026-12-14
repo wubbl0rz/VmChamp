@@ -218,7 +218,7 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   signing`, or `log in as git@github.com` (the host named by the machine's
   checked session binding and your `known_hosts`), with two code words:
   `vmchamp-confirm crazy-fox` typed in the machine allows that one use,
-  `vmchamp-confirm crazy-fox 10m` that key in that machine for 10 minutes;
+  `vmchamp-confirm 10m crazy-fox` that key in that machine for 10 minutes;
   two wrong tries deny it. Without a desktop (over ssh) the notice comes
   as OSC 777 in your terminal. Where neither reaches you, the use is
   denied at once (a line in the bridge's log says so).

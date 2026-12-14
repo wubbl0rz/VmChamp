@@ -23,14 +23,14 @@ type Asker struct {
 // ConfirmCommand is the command in the machine that answers with a code.
 const ConfirmCommand = "vmchamp-confirm"
 
-// ForWindow is the word after the code that allows for AllowWindow.
+// ForWindow is the word before the code that allows for AllowWindow.
 const ForWindow = "10m"
 
 // QuestionText is q's notice: its title and body, code included.
 func QuestionText(q Question, code string) (title, body string) {
 	title = fmt.Sprintf("%s · ssh key %s", q.Machine, q.Key)
 	body = fmt.Sprintf("%s wants to %s with %s.\nIn %s, to allow: %s %s · for 10 min: %s %s %s",
-		q.Machine, q.Use, q.Key, q.Machine, ConfirmCommand, code, ConfirmCommand, code, ForWindow)
+		q.Machine, q.Use, q.Key, q.Machine, ConfirmCommand, code, ConfirmCommand, ForWindow, code)
 	return title, body
 }
 

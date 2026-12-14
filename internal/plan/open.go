@@ -546,12 +546,12 @@ forward() {
 # kusage is vmchamp-confirm's help.
 kusage() {
 	cat <<'EOF'
-usage: vmchamp-confirm WORD-WORD [10m]
+usage: vmchamp-confirm [10m] WORD-WORD
 
 Answers the host's question about a key of vmchamp's ssh agent. Before
 this machine may use a key with confirm, the host asks in a
 notification, which shows two code words: vmchamp-confirm crazy-fox,
-say. Typing them here allows that one use; with 10m after them, that
+say. Typing them here allows that one use; with 10m before them, that
 key for 10 minutes. Two wrong tries deny it. The question ends after a
 minute.
 
@@ -1127,8 +1127,9 @@ complete -F _vmchamp_copy @COPY@
 _vmchamp_confirm() {
 	local cur=${COMP_WORDS[COMP_CWORD]}
 	COMPREPLY=()
-	if [[ $COMP_CWORD == 1 && $cur == -* ]]; then
-		COMPREPLY=($(compgen -W '--help' -- "$cur"))
+	# The words are only in the host's notice: nothing to offer for them.
+	if [[ $COMP_CWORD == 1 ]]; then
+		COMPREPLY=($(compgen -W '10m --help' -- "$cur"))
 	fi
 	return 0
 }

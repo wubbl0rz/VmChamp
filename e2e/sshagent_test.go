@@ -25,7 +25,7 @@ import (
 //   - vmchamp-info names them; it signs for git with a key without confirm;
 //   - a key with confirm asks: the notice (the fake notification server)
 //     has two code words; wrong twice denies, the words allow once,
-//     the words and 10m allow that key for a while without asking;
+//     10m and the words allow that key for a while without asking;
 //   - adding or removing keys from the machine is refused;
 //   - auth ssh rm takes a key away at once; after unload, start loads
 //     the machine's keys again;
@@ -143,8 +143,8 @@ func testOwnSSHAgent(t *testing.T, backend string) {
 		}
 
 		c, done = ask()
-		if out := m.sh(t, "vmchamp-confirm "+c+" 10m"); !strings.Contains(out, "allowed for 10 minutes") {
-			t.Errorf("words and 10m:\n%s", indent(out))
+		if out := m.sh(t, "vmchamp-confirm 10m "+c); !strings.Contains(out, "allowed for 10 minutes") {
+			t.Errorf("10m and words:\n%s", indent(out))
 		}
 		if out := <-done; !strings.Contains(out, "sign=0") {
 			t.Errorf("not signed after 10m:\n%s", indent(out))

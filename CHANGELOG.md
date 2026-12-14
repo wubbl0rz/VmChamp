@@ -82,8 +82,9 @@ section after the version it tags).
   notification names the machine, the key and what for (a git commit, a
   login to `git@github.com`) and two code words:
   `vmchamp-confirm crazy-fox` in the machine allows that use,
-  `vmchamp-confirm crazy-fox 10m` that key for 10 minutes; no answer in
-  a minute, or a notice that reached nobody, denies.
+  `vmchamp-confirm 10m crazy-fox` that key for 10 minutes; no answer in
+  a minute, or a notice that reached nobody, denies; the shells
+  complete `10m`.
   A key file whose key changed is not loaded; one in a folder a machine
   has is refused. The keys are gone after a reboot; the next
   `vmchamp start` loads its machine's again first (a key that does not

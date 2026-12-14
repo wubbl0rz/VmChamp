@@ -99,7 +99,7 @@ const (
 )
 
 // Try answers the open question with typed: CodeOK (allowed), CodeOKFor
-// (the code, then ForWindow: allowed for AllowWindow), CodeWrong (tries
+// (ForWindow, then the code: allowed for AllowWindow), CodeWrong (tries
 // left), CodeDenied (the last try was wrong: denied) or CodeNone (no
 // question is open).
 func (c *Codes) Try(typed string) string {
@@ -109,7 +109,7 @@ func (c *Codes) Try(typed string) string {
 	if p == nil {
 		return CodeNone
 	}
-	code, window := strings.CutSuffix(NormCode(typed), "-"+ForWindow)
+	code, window := strings.CutPrefix(NormCode(typed), ForWindow+"-")
 	if code == p.code {
 		c.cur = nil
 		if window {

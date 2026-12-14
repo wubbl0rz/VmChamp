@@ -227,9 +227,9 @@ func TestCodes(t *testing.T) {
 		t.Error("right code")
 	}
 	end()
-	// The code, then 10m: allowed for the window.
+	// 10m, then the code: allowed for the window.
 	ch, end = cs.Open("crazy-fox")
-	if cs.Try("Crazy fox 10m") != CodeOKFor || <-ch != AllowFor {
+	if cs.Try("10m Crazy fox") != CodeOKFor || <-ch != AllowFor {
 		t.Error("code 10m")
 	}
 	end()
@@ -253,7 +253,7 @@ func TestCodes(t *testing.T) {
 func TestAsker(t *testing.T) {
 	q := Question{Machine: "app", Key: "github", Use: Use{Kind: UseSig, Namespace: "git"}}
 	title, body := QuestionText(q, "crazy-fox")
-	if title != "app · ssh key github" || body != "app wants to sign a git commit or tag with github.\nIn app, to allow: vmchamp-confirm crazy-fox · for 10 min: vmchamp-confirm crazy-fox 10m" {
+	if title != "app · ssh key github" || body != "app wants to sign a git commit or tag with github.\nIn app, to allow: vmchamp-confirm crazy-fox · for 10 min: vmchamp-confirm 10m crazy-fox" {
 		t.Errorf("text: %q %q", title, body)
 	}
 	// A notice with the words; the code answers.
@@ -266,7 +266,7 @@ func TestAsker(t *testing.T) {
 	if b := <-noticed; !strings.Contains(b, "vmchamp-confirm crazy-fox") {
 		t.Errorf("notice: %q", b)
 	}
-	if codes.Try("crazy-fox 10m") != CodeOKFor {
+	if codes.Try("10m crazy-fox") != CodeOKFor {
 		t.Error("code not taken")
 	}
 	if got := <-done; got != AllowFor {
