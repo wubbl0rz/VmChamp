@@ -562,29 +562,29 @@ auth = claude get its access token, never its refresh token.`,
 	},
 	"auth claude status": {
 		usage: []string{"auth claude status"},
-		about: `Show the login machine auth, its token and sign-in end, and the
-machines with auth = claude: whether each has the current token.`,
+		about: `Show the login machine auth (stopped but to renew), its token and sign-in
+end, and the machines with auth = claude: whether each has the token.`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth claude status"},
 	},
 	"auth claude login": {
 		usage: []string{"auth claude login"},
-		about: `Start the login machine auth (made at first), install Claude Code
-there and log it in with your browser. It keeps running.`,
+		about: `Log Claude Code in with your browser, in the login machine auth (made
+at first, stopped after). From then on it starts only to renew the token.`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth claude login"},
 	},
 	"auth claude refresh": {
 		usage: []string{"auth claude refresh"},
-		about: `Start the login machine if stopped, have Claude Code renew the token
-and read it. It renews only in the last minutes: mostly a re-read.`,
+		about: `Start the login machine, have Claude Code renew the token, read it
+and stop it again. It renews only in the last minutes: mostly a re-read.`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth claude refresh"},
 	},
 	"auth claude logout": {
 		usage: []string{"auth claude logout"},
-		about: `Log Claude Code out in the login machine. The machines' bridges take
-the login out of them; the login machine stays (vmchamp rm -m auth).`,
+		about: `Log Claude Code out in the login machine. The machines' bridges take the
+login out of them; the login machine stays, stopped (vmchamp rm -m auth).`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth claude logout"},
 	},

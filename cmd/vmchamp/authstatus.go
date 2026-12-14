@@ -262,6 +262,14 @@ func claudePart(ctx context.Context, w io.Writer, r *authReport, p *project.Proj
 	ends, eerr := claudeauth.LoadEnds(endsPath)
 	ended := eerr == nil && !ends.After(now)
 
+	ams, err, cerr := authMachines(ctx, "claude")
+	if err != nil {
+		return err
+	}
+	// A machine with auth = claude runs: its bridge renews the token.
+	renewing := slices.ContainsFunc(ams, func(a authToolMachine) bool { return a.state == "running" })
+	fail, failing := claudeFailLoad()
+
 	state := ui.Green("logged in")
 	switch {
 	case ended:
@@ -270,22 +278,32 @@ func claudePart(ctx context.Context, w io.Writer, r *authReport, p *project.Proj
 	case !have:
 		state = ui.Yellow("not logged in")
 		r.add(ui.KindWarning, "no shared Claude Code login yet", "vmchamp auth claude login")
-	case !t.Valid(now, 0):
+	case failing && !t.Valid(now, claudeRenewBefore):
+		// Tried and failed: said also when no machine runs to try again.
+		kind, what := ui.KindWarning, "renewing the token fails since "+fail.Since.Local().Format("15:04")
+		if !t.Valid(now, 0) {
+			kind, what = ui.KindError, what+", it expired "+ui.AgoAt(t.Expires(), now)
+		}
+		if renewing {
+			what += " · tried again every " + ui.Dur(claudeFailWait(fail))
+		}
+		r.add(kind, what+" · "+fail.What, "vmchamp auth claude refresh")
+	case !t.Valid(now, 0) && renewing:
 		r.add(ui.KindWarning, "the token expired "+ui.AgoAt(t.Expires(), now), "vmchamp auth claude refresh")
 	}
 	fmt.Fprintf(w, "%s  %s%s\n", ui.Bold("claude"), state, ui.Aside("experimental"))
 
 	var kv ui.KVList
-	if m == nil {
+	switch {
+	case m == nil:
 		kv.Add("login machine", "%s", authName+ui.Aside("not made yet"))
-	} else {
-		v := authName + ui.Aside(m.State)
-		if m.State == "running" {
-			if line := claudeVersionLine(ctx, claudeRunner(engine.BackendOf(m), p), now); line != "" {
-				v += ui.Aside(line)
-			}
-		}
-		kv.Add("login machine", "%s", v)
+	case m.State == "running":
+		kv.Add("login machine", "%s", authName+ui.Aside(m.State)+ui.Aside("stops after the renewal"))
+	default:
+		kv.Add("login machine", "%s", authName+ui.Aside(m.State)+ui.Aside("starts to renew"))
+	}
+	if v := claudeVersionLine(now); v != "" && m != nil {
+		kv.Add("claude code", "%s", v)
 	}
 	if have {
 		v := untilText(t.Expires(), now)
@@ -294,6 +312,9 @@ func claudePart(ctx context.Context, w io.Writer, r *authReport, p *project.Proj
 		}
 		if fi, err := os.Stat(path); err == nil {
 			v += ui.Aside("renewed " + ui.AgoAt(fi.ModTime(), now))
+		}
+		if !t.Valid(now, 0) && !renewing && !ended {
+			v += ui.Aside("renewed again when a machine with auth = claude starts")
 		}
 		kv.Add("token", "%s", v)
 	}
@@ -305,23 +326,32 @@ func claudePart(ctx context.Context, w io.Writer, r *authReport, p *project.Proj
 		kv.Add("sign-in", "%s", untilText(ends, now))
 	}
 	kv.Write(w)
-	return claudeMachinesStatus(ctx, w, r, t, now)
+	claudeMachinesTable(w, r, ams, cerr, t)
+	return nil
 }
 
-// claudeMachinesStatus writes claude's machines block: each machine with
-// auth = claude, its state, and whether it has the host's token (cur,
-// zero without one), from its bridge's claudeMark.
+// claudeMachinesStatus writes claude's machines block (claudeMachinesTable)
+// for the machines with auth = claude.
 func claudeMachinesStatus(ctx context.Context, w io.Writer, r *authReport, cur claudeauth.Token, now time.Time) error {
 	ams, err, cerr := authMachines(ctx, "claude")
 	if err != nil {
 		return err
 	}
+	claudeMachinesTable(w, r, ams, cerr, cur)
+	return nil
+}
+
+// claudeMachinesTable writes claude's machines block: each machine with
+// auth = claude (ams; cerr: the engine did not answer), its state, and
+// whether it has the host's token (cur, zero without one), from its
+// bridge's claudeMark.
+func claudeMachinesTable(w io.Writer, r *authReport, ams []authToolMachine, cerr error, cur claudeauth.Token) {
 	if cerr != nil {
 		r.add(ui.KindWarning, "containers not listed: "+cerr.Error(), "")
 	}
 	if len(ams) == 0 {
 		r.add(ui.KindHint, "no machine has auth = claude yet", "vmchamp auth add -m NAME claude")
-		return nil
+		return
 	}
 	ui.Section(w, "machines")
 	var rows [][]string
@@ -329,7 +359,6 @@ func claudeMachinesStatus(ctx context.Context, w io.Writer, r *authReport, cur c
 		rows = append(rows, []string{a.name, stateCell(a.state), claudeMarkText(project.Scratch(a.name).VM(), a.state == "running", cur)})
 	}
 	ui.Table(w, []string{"name", "state", "login"}, rows)
-	return nil
 }
 
 // stateCell is a machine's state for a table: running green.

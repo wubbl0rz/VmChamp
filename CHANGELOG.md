@@ -71,6 +71,24 @@ section after the version it tags).
 
 ### Changed
 
+- `vmchamp auth claude` (experimental): the login machine `auth` no
+  longer runs all the time. It starts only to renew the token: 10 minutes
+  before the token expires, the bridge of a running machine with
+  `auth = ["claude"]` starts it, Claude Code renews there in the token's
+  last minutes, the new token goes to the machines and the login machine
+  stops again. A start or renewal that fails is tried again every minute,
+  the login machine left up, also after the token expired, until one
+  works; `vmchamp auth` says meanwhile what fails and names `vmchamp auth
+  claude refresh`. While no such machine runs nothing happens; the next
+  start of one renews first. `vmchamp auth claude login`, `refresh` and
+  `logout` start the login machine and stop it after; the status starts
+  nothing and shows `login machine  auth · stopped · starts to renew`,
+  with Claude Code's version on a line of its own. The daily update of
+  Claude Code there runs at such a start when it is due, no longer on a
+  timer. A new login machine has no sudo (`sudo=no`) and, as a vm, 1 CPU
+  and 1 GiB instead of 4 and 8. One made before works on; for the new
+  one: `vmchamp rm -m auth`, then `vmchamp auth claude login`.
+
 - vmchamp's own ssh agent, `vmchamp auth ssh`: a machine gets only the
   keys you give it. `vmchamp auth ssh add -m api ~/.ssh/github` loads
   the key into an OpenSSH ssh-agent of vmchamp's (ssh-add asks for the
