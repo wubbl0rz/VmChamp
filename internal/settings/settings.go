@@ -78,9 +78,14 @@ type Settings struct {
 	// Auth are the tools whose login of vmchamp auth the machine gets
 	// (AuthTools; the default is none). claude: Claude Code gets the
 	// access token of vmchamp auth claude (experimental; the bridge reads
-	// it live: no new machine). ssh: ssh forwards the host's agent into
-	// the machine (AuthSSH; the ssh entry start writes).
+	// it live: no new machine). ssh: vmchamp's own ssh agent with the
+	// keys of SSHKeys only, through the machine's bridge (AuthSSH; package
+	// sshagent; the ssh entry start writes).
 	Auth []string
+	// SSHKeys are the keys of vmchamp's ssh agent the machine may use
+	// (auth = ssh): names of vmchamp auth ssh add, each with ":confirm"
+	// if every use asks the user first (SSHKey). Sorted, each name once.
+	SSHKeys []string
 	// DiskGiB is the size of the VM's storage disk: the image, changes to
 	// its root (packages) and guest-only volumes such as Docker's data.
 	DiskGiB int
@@ -240,7 +245,7 @@ func (s *Settings) Format(dir string) []byte {
 		if kv[0] == "sudo" && !s.NoSudo {
 			continue // the same
 		}
-		if (kv[0] == "mounts" || kv[0] == "devices" || kv[0] == "auth") && kv[1] == "" {
+		if (kv[0] == "mounts" || kv[0] == "devices" || kv[0] == "auth" || kv[0] == "ssh_keys") && kv[1] == "" {
 			continue // none
 		}
 		if kv[0] == "clipboard" && s.Clipboard == ClipboardYes || kv[0] == "notify" && !s.NoNotify {
@@ -293,8 +298,8 @@ func Rekeyed(b []byte, dir, name string) []byte {
 }
 
 // droppedKeys are keys of older settings files that Parse skips without a
-// word: ssh_agent is auth = ["ssh"] now, and an old file reads as without
-// it. The next save leaves the line out.
+// word: ssh_agent (forward the host's whole agent) is gone, auth = ["ssh"]
+// with chosen keys took its place. The next save leaves the line out.
 var droppedKeys = map[string]bool{"ssh_agent": true}
 
 // unknownKey is Parse's error for a key it does not know.
@@ -328,7 +333,7 @@ var keyKinds = map[string]tomlkv.Kind{
 	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
 	"features": tomlkv.List, "mounts": tomlkv.List, "devices": tomlkv.List, "clone": tomlkv.Bool,
 	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String, "notify": tomlkv.String,
-	"auth":     tomlkv.List,
+	"auth": tomlkv.List, "ssh_keys": tomlkv.List,
 	"git_name": tomlkv.String, "git_email": tomlkv.String,
 }
 
@@ -354,6 +359,7 @@ func (s *Settings) pairs() [][2]string {
 		{"clipboard", s.Clipboard.String()},
 		{"notify", yesNo(!s.NoNotify)},
 		{"auth", strings.Join(s.Auth, ",")},
+		{"ssh_keys", strings.Join(s.SSHKeys, ",")},
 		{"git_name", s.GitName},
 		{"git_email", s.GitEmail},
 	}
@@ -554,6 +560,8 @@ func (s *Settings) setText(k, v string) (err error) {
 		s.NoNotify = !on
 	case "auth":
 		s.Auth, err = ParseAuth(v)
+	case "ssh_keys":
+		s.SSHKeys, err = ParseSSHKeys(v)
 	case "git_name":
 		s.GitName = v
 	case "git_email":
@@ -616,7 +624,7 @@ func ParseClipboard(v string) (Clipboard, error) {
 }
 
 // AuthTools are the values of the setting auth: the tools vmchamp auth
-// hands on: claude its login, ssh the host's ssh agent.
+// hands on: claude its login, ssh chosen keys of vmchamp's own ssh agent.
 var AuthTools = []string{"claude", "ssh"}
 
 // ParseAuth reads a value of the setting auth: tools of AuthTools by
@@ -636,13 +644,113 @@ func ParseAuth(v string) ([]string, error) {
 	return slices.Compact(ts), nil
 }
 
+// SSHKey is one entry of the setting ssh_keys: a key's name and whether
+// each use asks first.
+type SSHKey struct {
+	Name    string
+	Confirm bool
+}
+
+// String is the entry as the setting has it: NAME or NAME:confirm.
+func (k SSHKey) String() string {
+	if k.Confirm {
+		return k.Name + ":confirm"
+	}
+	return k.Name
+}
+
+// MaxSSHKeyName is the longest name of a key of vmchamp auth ssh.
+const MaxSSHKeyName = 32
+
+// CheckSSHKeyName refuses a name that is not 1 to MaxSSHKeyName of a-z,
+// 0-9, - and _, starting with a letter or digit.
+func CheckSSHKeyName(n string) error {
+	if n == "" || len(n) > MaxSSHKeyName {
+		return fmt.Errorf("%.40q: a key's name is 1 to %d characters", n, MaxSSHKeyName)
+	}
+	for i, r := range n {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case (r == '-' || r == '_') && i > 0:
+		default:
+			return fmt.Errorf("%.40q: a key's name has only a-z, 0-9, - and _", n)
+		}
+	}
+	return nil
+}
+
+// ParseSSHKeys reads a value of the setting ssh_keys: NAME or
+// NAME:confirm by commas, none for none; sorted by name, each name once
+// (with :confirm if any of its entries has it).
+func ParseSSHKeys(v string) ([]string, error) {
+	var ks []SSHKey
+	for _, e := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' }) {
+		if e == "none" {
+			continue
+		}
+		n, opt, has := strings.Cut(e, ":")
+		if err := CheckSSHKeyName(n); err != nil {
+			return nil, err
+		}
+		if has && opt != "confirm" {
+			return nil, fmt.Errorf("%.40q: after a key's name only :confirm", e)
+		}
+		if i := slices.IndexFunc(ks, func(k SSHKey) bool { return k.Name == n }); i >= 0 {
+			ks[i].Confirm = ks[i].Confirm || has
+			continue
+		}
+		ks = append(ks, SSHKey{n, has})
+	}
+	return sshKeyStrings(ks), nil
+}
+
+// sshKeyStrings are ks sorted by name, as SSHKeys has them (nil for none).
+func sshKeyStrings(ks []SSHKey) []string {
+	ks = slices.Clone(ks)
+	slices.SortFunc(ks, func(a, b SSHKey) int { return cmp.Compare(a.Name, b.Name) })
+	var out []string
+	for _, k := range ks {
+		out = append(out, k.String())
+	}
+	return out
+}
+
+// Keys are the entries of SSHKeys.
+func (s *Settings) Keys() []SSHKey {
+	var ks []SSHKey
+	for _, e := range s.SSHKeys {
+		n, opt, _ := strings.Cut(e, ":")
+		ks = append(ks, SSHKey{n, opt == "confirm"})
+	}
+	return ks
+}
+
+// SetSSHKey puts k into SSHKeys, replacing an entry of its name.
+func (s *Settings) SetSSHKey(k SSHKey) {
+	ks := slices.DeleteFunc(s.Keys(), func(o SSHKey) bool { return o.Name == k.Name })
+	s.SSHKeys = sshKeyStrings(append(ks, k))
+}
+
+// DropSSHKey takes key name out of SSHKeys; false if it was not there.
+func (s *Settings) DropSSHKey(name string) bool {
+	ks := s.Keys()
+	n := len(ks)
+	ks = slices.DeleteFunc(ks, func(o SSHKey) bool { return o.Name == name })
+	s.SSHKeys = sshKeyStrings(ks)
+	return len(ks) != n
+}
+
 // Equal tells whether s and o are the same settings (Auth by its tools,
 // nil or empty alike).
 func (s Settings) Equal(o Settings) bool {
 	if !slices.Equal(s.Auth, o.Auth) {
 		return false
 	}
+	if !slices.Equal(s.SSHKeys, o.SSHKeys) {
+		return false
+	}
 	s.Auth, o.Auth = nil, nil
+	s.SSHKeys, o.SSHKeys = nil, nil
 	return reflect.DeepEqual(s, o)
 }
 
@@ -650,8 +758,8 @@ func (s Settings) Equal(o Settings) bool {
 // claude (auth = claude).
 func (s *Settings) AuthClaude() bool { return slices.Contains(s.Auth, "claude") }
 
-// AuthSSH tells whether ssh forwards the host's ssh agent into the
-// machine (auth = ssh).
+// AuthSSH tells whether the machine gets its keys of vmchamp's own ssh
+// agent (auth = ssh, SSHKeys).
 func (s *Settings) AuthSSH() bool { return slices.Contains(s.Auth, "ssh") }
 
 // ParseNotify reads a value of the setting notify: yes or no.

@@ -493,7 +493,7 @@ func TestAuthComplete(t *testing.T) {
 		words []string
 		want  string
 	}{
-		{[]string{""}, "claude add rm"},
+		{[]string{""}, "claude ssh add rm"},
 		{[]string{"claude", ""}, "status login refresh logout"},
 		{[]string{"claude", "re"}, "refresh"},
 		{[]string{"claude", "login", ""}, ""},
@@ -519,7 +519,7 @@ func TestAuthComplete(t *testing.T) {
 // Usage errors name the valid words.
 func TestAuthUsage(t *testing.T) {
 	for args, want := range map[string]string{
-		"auth other":        "one of claude, add, rm",
+		"auth other":        "one of claude, ssh, add, rm",
 		"auth add":          "which tool? As in: vmchamp auth add claude",
 		"auth claude -m x":  "-m is add's and rm's",
 		"auth claude":       "want one of status, login, refresh, logout",

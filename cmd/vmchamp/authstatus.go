@@ -139,15 +139,13 @@ func authLogins() map[string]string {
 	if w := claudeLoginWarning(time.Now()); w != "" {
 		ws["claude"] = w
 	}
-	if w := sshAgentWarning(); w != "" {
-		ws["ssh"] = w
-	}
 	return ws
 }
 
 // authToolMachine is a machine with auth = a tool.
 type authToolMachine struct {
 	name, state string
+	p           *project.Project
 }
 
 // authMachines are the machines with auth = tool, by name, but the login
@@ -179,7 +177,7 @@ var authMachines = func(ctx context.Context, tool string) (ams []authToolMachine
 		if on, err := projectAuth(p, tool); err != nil || !on {
 			continue
 		}
-		ams = append(ams, authToolMachine{name: name, state: m.State})
+		ams = append(ams, authToolMachine{name: name, state: m.State, p: p})
 	}
 	slices.SortFunc(ams, func(a, b authToolMachine) int { return strings.Compare(a.name, b.name) })
 	return ams, nil, cerr
@@ -213,16 +211,12 @@ func (r *authReport) write(w io.Writer) {
 
 // authStatus is vmchamp auth: claude's part, ssh's, then their problems.
 func authStatus(ctx context.Context, w io.Writer, p *project.Project, now time.Time) error {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
 	var r authReport
 	if err := claudePart(ctx, w, &r, p, now); err != nil {
 		return err
 	}
 	fmt.Fprintln(w)
-	if err := sshStatus(ctx, w, &r, home); err != nil {
+	if err := sshOwnStatus(ctx, w, &r); err != nil {
 		return err
 	}
 	r.write(w)

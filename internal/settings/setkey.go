@@ -48,7 +48,8 @@ var keyHelp = map[string]string{
 	"sudo":      "the machine's user has sudo",
 	"clipboard": "vmchamp-copy may set the host's clipboard: yes, quiet or no",
 	"notify":    "vmchamp-notify may show notices on the host: yes or no",
-	"auth":      "logins the machine gets from vmchamp auth: claude (experimental), ssh (your ssh agent), by commas",
+	"auth":      "logins the machine gets from vmchamp auth: claude (experimental), ssh (chosen keys of vmchamp's ssh agent), by commas",
+	"ssh_keys":  "keys of vmchamp's ssh agent the machine may use (auth = ssh), NAME or NAME:confirm, by commas (vmchamp auth ssh add)",
 	"git_name":  "the git user.name the machine takes over",
 	"git_email": "the git user.email the machine takes over",
 }
@@ -150,6 +151,12 @@ func (s *Settings) set(h Host, key, v string) error {
 			return err
 		}
 		s.Auth = ts
+	case "ssh_keys":
+		ks, err := ParseSSHKeys(strings.ToLower(strings.TrimSpace(v)))
+		if err != nil {
+			return err
+		}
+		s.SSHKeys = ks
 	case "git_name", "git_email":
 		if strings.ContainsAny(v, "\n\r") {
 			return fmt.Errorf("%q is more than one line", v)

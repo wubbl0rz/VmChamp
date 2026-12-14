@@ -81,6 +81,9 @@ type Config struct {
 	// shows, else NoticeNone and why (the request then goes to Notice);
 	// done gets what the user did once the window is gone.
 	Popup func(label, body string, done func(result string)) (way, why string)
+	// Confirm answers a confirm request (vmchamp-confirm) with the code
+	// typed: what became of it. nil: "none".
+	Confirm func(code string) string
 	// NotifyOn tells whether the machine's notices are on (setting
 	// notify), asked at each; nil: on. An error is taken as off.
 	NotifyOn func() (bool, error)
@@ -471,6 +474,14 @@ func (s *server) serve(r io.Reader, w io.Writer) (ready bool, rebooted string) {
 				w.Write([]byte(AnswerText(req.ID, way)))
 				continue
 			}
+		case req.Op == "confirm":
+			text := "none"
+			if s.c.Confirm != nil {
+				text = s.c.Confirm(req.Text)
+			}
+			s.log.requestf("confirm: %s", text)
+			w.Write([]byte(AnswerText(req.ID, text)))
+			continue
 		case req.Op == "net":
 			var text string
 			text, err = s.net(req)

@@ -136,6 +136,14 @@ func runBridge(ctx context.Context, args []string) error {
 		go func() { defer close(adone); watchClaude(actx, b, p, say) }()
 		defer func() { acancel(); <-adone }()
 	}
+	// auth ssh: the machine's proxy of vmchamp's ssh agent.
+	sctx, scancel := context.WithCancel(ctx)
+	defer scancel()
+	codes := serveSSHAgent(sctx, p, desk, say)
+	var confirm func(string) string
+	if codes != nil {
+		confirm = codes.Try
+	}
 	if gitMounts(p, m) {
 		// A Desktop of its own: the machine's notices do not replace these.
 		gctx, cancel := context.WithCancel(ctx)
@@ -172,6 +180,7 @@ func runBridge(ctx context.Context, args []string) error {
 			return desk.Popup(p.Name, label, body, done)
 		},
 		NotifyOn: func() (bool, error) { return projectNotify(p) },
+		Confirm:  confirm,
 		BootID:   func(ctx context.Context) (string, error) { return machineBootID(ctx, b, p) },
 		Claim:    forwardClaim(say),
 		OnForwards: func(fwds []bridge.Fwd) {

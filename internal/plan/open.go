@@ -30,6 +30,11 @@ const CopyCommand = "/usr/local/bin/vmchamp-copy"
 // NotifyCommand is vmchamp-notify, another link to vmchamp-open: a notice to the user.
 const NotifyCommand = "/usr/local/bin/vmchamp-notify"
 
+// ConfirmCommand is vmchamp-confirm, another link to vmchamp-open: the
+// code words that answer the host's question about a key of vmchamp's
+// ssh agent (package sshagent).
+const ConfirmCommand = "/usr/local/bin/vmchamp-confirm"
+
 // maxNotifyStdin is the most bytes vmchamp-notify - reads from stdin,
 // notifyStdinWait the most seconds it reads them for; the text it sends
 // is then cut to bridge.MaxNotifyIn bytes.
@@ -538,6 +543,64 @@ forward() {
 	exit 0
 }
 
+# kusage is vmchamp-confirm's help.
+kusage() {
+	cat <<'EOF'
+usage: vmchamp-confirm [10m] WORD-WORD
+
+Answers the host's question about a key of vmchamp's ssh agent. Before
+this machine may use a key with confirm, the host asks in a
+notification, which shows two code words: vmchamp-confirm crazy-fox,
+say. Typing them here allows that one use; with 10m before them, that
+key for 10 minutes. Two wrong tries deny it. The question ends after a
+minute.
+
+Options:
+  -h, --help  show this help
+
+The words are only in the host's notification: nothing in this
+machine knows them. The host must run the machine with vmchamp start.
+EOF
+}
+
+# confirm is vmchamp-confirm: the code words of the open question of the
+# host's ssh agent.
+confirm() {
+	case ${1-} in
+	-h | --help)
+		kusage
+		exit 0
+		;;
+	esac
+	[ $# -ge 1 ] || uerr "no code: the words in the host's notification, as in: vmchamp-confirm crazy-fox"
+	IFS=' '
+	code="$*"
+	unset IFS
+	e=$(printf '%s' "$code" | head -c @MAXCONFIRMIN@ | base64 | tr -d '\n')
+	[ -n "$e" ] || die "base64 failed"
+	connect
+	send "${prefix}confirm $e $$" || die "the host does not answer; run vmchamp start there"
+	failed "the host refused the code"
+	case $l in
+	"${prefix}done $$ ok "*) a=$(printf '%s' "${l#"${prefix}done $$ ok "}" | base64 -d 2>/dev/null | tr -d '[:cntrl:]') ;;
+	*) die "the host does not answer; run vmchamp start there" ;;
+	esac
+	case $a in
+	ok)
+		printf 'allowed\n'
+		exit 0
+		;;
+	ok-10m)
+		printf 'allowed for 10 minutes\n'
+		exit 0
+		;;
+	wrong) die "wrong code: one more try" ;;
+	denied) die "wrong code again: denied" ;;
+	none) die "no question is open (a minute is over, or it was answered)" ;;
+	*) die "the host says: $a" ;;
+	esac
+}
+
 # copy is vmchamp-copy: stdin goes to c.$$, which the host reads with
 # --copied once asked to.
 copy() {
@@ -836,6 +899,9 @@ serve() {
 			"${prefix}notify "*)
 				case ${l#"$prefix"} in *[!A-Za-z0-9+/=\ -]*) continue ;; esac
 				;;
+			"${prefix}confirm "*)
+				case ${l#"$prefix"} in *[!A-Za-z0-9+/=\ ]*) continue ;; esac
+				;;
 			*) continue ;;
 			esac
 			printf '%s\n' "$l" || break
@@ -864,6 +930,7 @@ serve() {
 [ "$me" != '@FORWARD@' ] || forward "$@"
 [ "$me" != '@COPY@' ] || copy "$@"
 [ "$me" != '@NOTIFY@' ] || notify "$@"
+[ "$me" != '@CONFIRM@' ] || confirm "$@"
 case ${1-} in
 -h | --help)
 	usage
@@ -916,6 +983,8 @@ func openScriptWaits(wait, bootWait, bootTime int) string {
 		"@FORWARD@", path.Base(ForwardCommand),
 		"@COPY@", path.Base(CopyCommand),
 		"@NOTIFY@", path.Base(NotifyCommand),
+		"@CONFIRM@", path.Base(ConfirmCommand),
+		"@MAXCONFIRMIN@", strconv.Itoa(bridge.MaxConfirmIn),
 		"@MAXNOTIFYIN@", strconv.Itoa(bridge.MaxNotifyIn),
 		"@MAXNOTIFYSTDIN@", strconv.Itoa(maxNotifyStdin),
 		"@MAXNOTIFYSTDINKIB@", strconv.Itoa(maxNotifyStdin>>10),
@@ -1055,22 +1124,32 @@ _vmchamp_notify() {
 }
 complete -o default -F _vmchamp_open @OPENERS@
 complete -F _vmchamp_copy @COPY@
+_vmchamp_confirm() {
+	local cur=${COMP_WORDS[COMP_CWORD]}
+	COMPREPLY=()
+	# The words are only in the host's notice: nothing to offer for them.
+	if [[ $COMP_CWORD == 1 ]]; then
+		COMPREPLY=($(compgen -W '10m --help' -- "$cur"))
+	fi
+	return 0
+}
 complete -F _vmchamp_notify @NOTIFY@
+complete -F _vmchamp_confirm @CONFIRM@
 `
 
 // openCompleted are the command names OpenCompletion completes.
-func openCompleted() (openers []string, copyCmd, notifyCmd string) {
+func openCompleted() (openers []string, copyCmd, notifyCmd, confirmCmd string) {
 	openers = []string{path.Base(OpenCommand)}
 	for _, e := range bridge.Editors {
 		openers = append(openers, e.Command)
 	}
-	return openers, path.Base(CopyCommand), path.Base(NotifyCommand)
+	return openers, path.Base(CopyCommand), path.Base(NotifyCommand), path.Base(ConfirmCommand)
 }
 
 // openCompletionText is openCompletion with the commands' names.
 func openCompletionText() string {
-	openers, copyCmd, notifyCmd := openCompleted()
-	return strings.NewReplacer("@OPENERS@", strings.Join(openers, " "), "@COPY@", copyCmd, "@NOTIFY@", notifyCmd).Replace(openCompletion)
+	openers, copyCmd, notifyCmd, confirmCmd := openCompleted()
+	return strings.NewReplacer("@OPENERS@", strings.Join(openers, " "), "@COPY@", copyCmd, "@NOTIFY@", notifyCmd, "@CONFIRM@", confirmCmd).Replace(openCompletion)
 }
 
 // openStep installs vmchamp-open, its symlinks and completions.
@@ -1082,6 +1161,7 @@ func openStep() string {
 	links += "; ln -sf " + path.Base(OpenCommand) + " " + ForwardCommand
 	links += "; ln -sf " + path.Base(OpenCommand) + " " + CopyCommand
 	links += "; ln -sf " + path.Base(OpenCommand) + " " + NotifyCommand
+	links += "; ln -sf " + path.Base(OpenCommand) + " " + ConfirmCommand
 	return "RUN set -e; umask 022; " + stepMark("vmchamp-open") +
 		"; printf '%s' " + shq.Quote(base64.StdEncoding.EncodeToString([]byte(openScriptText()))) + " | base64 -d > " + OpenCommand +
 		"; chown root:root " + OpenCommand + "; chmod 755 " + OpenCommand + links +
@@ -1094,8 +1174,8 @@ func openStep() string {
 func openCompletionStep() string {
 	s := "; printf '%s' " + shq.Quote(base64.StdEncoding.EncodeToString([]byte(openCompletionText()))) + " | base64 -d > " + OpenCompletion +
 		"; chmod 644 " + OpenCompletion
-	openers, copyCmd, notifyCmd := openCompleted()
-	for _, n := range append(openers[1:], copyCmd, notifyCmd) {
+	openers, copyCmd, notifyCmd, confirmCmd := openCompleted()
+	for _, n := range append(openers[1:], copyCmd, notifyCmd, confirmCmd) {
 		s += "; ln -sf " + path.Base(OpenCompletion) + " " + path.Join(path.Dir(OpenCompletion), n)
 	}
 	return s

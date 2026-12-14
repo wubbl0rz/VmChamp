@@ -369,7 +369,7 @@ func ownFlags(name string) *flag.FlagSet {
 		fl, _ := mountsFlags()
 		return fl
 	case "auth":
-		fl, _ := authFlags()
+		fl, _, _ := authFlags()
 		return fl
 	case "skill":
 		fl, _ := skillFlags()

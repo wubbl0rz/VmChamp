@@ -71,16 +71,34 @@ section after the version it tags).
 
 ### Changed
 
-- The ssh agent is a login of `vmchamp auth` now: `auth = ["ssh"]`, the
-  tick `ssh` in setup's row `logins` next to `claude`,
-  `vmchamp auth add|rm ssh [-m NAME]`, `vmchamp setup auth=ssh,claude`.
-  The setting `ssh_agent` is gone: a settings file with it reads as
-  without it (ssh off; tick it again), and the next save drops the line.
-  Without an ssh agent on the
-  host (`SSH_AUTH_SOCK`), setup, `auth add ssh` and `vmchamp auth` warn,
-  and save anyway. `vmchamp auth` shows the host's agent (its number of
-  keys, never the keys) and the machines with `auth = ssh`: whether their
-  ssh entry forwards it yet or does from the next `vmchamp start`.
+- vmchamp's own ssh agent, `vmchamp auth ssh`: a machine gets only the
+  keys you give it. `vmchamp auth ssh add -m api ~/.ssh/github` loads
+  the key into an OpenSSH ssh-agent of vmchamp's (ssh-add asks for the
+  passphrase; vmchamp records only the key's name, path and fingerprint)
+  and sets `auth = ["ssh"]`, `ssh_keys = ["github"]`. The machine's ssh
+  entry forwards a socket of its own, served by its bridge: it lists and
+  signs with that machine's keys only and refuses all else. With
+  `--confirm` (`"github:confirm"`) each use waits for you: a desktop
+  notification names the machine, the key and what for (a git commit, a
+  login to `git@github.com`) and two code words:
+  `vmchamp-confirm crazy-fox` in the machine allows that use,
+  `vmchamp-confirm 10m crazy-fox` that key for 10 minutes; no answer in
+  a minute, or a notice that reached nobody, denies; the shells
+  complete `10m`.
+  A key file whose key changed is not loaded; one in a folder a machine
+  has is refused. The keys are gone after a reboot; the next
+  `vmchamp start` loads its machine's again first (a key that does not
+  load, or needs a passphrase without a terminal, stops it, naming
+  `vmchamp auth ssh load`), `vmchamp auth ssh load` all;
+  `rm`, `unload`. A line per use in the bridge's log. The machine gets
+  `vmchamp-confirm`, and `vmchamp-info` shows the keys of the session's
+  agent by name (machines are made new).
+
+- The setting `ssh_agent` (forward the host's whole ssh agent) is gone,
+  for `auth = ["ssh"]` with chosen keys: the line in older settings files
+  is skipped and left out at the next save; add your keys with
+  `vmchamp auth ssh add`. Keys that are no files (a password manager's
+  agent, a hardware key) do not work yet.
 
 - `vmchamp auth` and `vmchamp auth claude status` read like the other
   reports: a header with the login's state (`logged in`,

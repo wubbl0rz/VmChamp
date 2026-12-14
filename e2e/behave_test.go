@@ -315,6 +315,7 @@ type guestInfo struct {
 		Guest string `json:"guest"`
 	} `json:"mounts"`
 	Sudo      bool     `json:"sudo"`
+	SSHKeys   []string `json:"ssh_keys"`
 	Nested    bool     `json:"nested"`
 	KVM       string   `json:"kvm"`
 	UserNS    *bool    `json:"userns"`

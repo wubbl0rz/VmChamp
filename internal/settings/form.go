@@ -643,7 +643,7 @@ func authValue(s *Settings) string {
 // loginDescs say what each tool of AuthTools gets from vmchamp auth.
 var loginDescs = map[string]string{
 	"claude": "Claude Code gets the login of vmchamp auth claude",
-	"ssh":    "your keys, via your ssh agent",
+	"ssh":    "chosen keys of vmchamp's agent",
 }
 
 // loginsRow is the form's logins row, the setting auth: a Sub with a tick

@@ -46,10 +46,11 @@ const authName = "auth"
 const authNote = "Experimental. May break with a Claude Code update. " +
 	"I'm no lawyer, but as I read Anthropic's terms this is OK: your own login, your own machines, the unmodified Claude Code."
 
-var authCommands = []string{"claude", "add", "rm"}
+var authCommands = []string{"claude", "ssh", "add", "rm"}
 
 var authSubDescs = map[string]string{
 	"claude": "share one Claude Code login with your machines (experimental)",
+	"ssh":    "vmchamp's own ssh agent: chosen keys for machines, asks if you want",
 	"add":    "give the project's machine a tool's login: claude, ssh",
 	"rm":     "take a tool's login out of the project's machine",
 }
@@ -634,13 +635,26 @@ func authComplete(ctx context.Context, w io.Writer, words []string) {
 	var cs []cand
 	switch {
 	case strings.HasPrefix(cur, "-"):
-		if len(pos) > 0 && (pos[0] == "add" || pos[0] == "rm") {
+		if len(pos) > 0 && (pos[0] == "add" || pos[0] == "rm") || len(pos) > 1 && pos[0] == "ssh" && (pos[1] == "add" || pos[1] == "rm") {
 			cs = append(cs, machineOptCand)
+		}
+		if len(pos) > 1 && pos[0] == "ssh" && pos[1] == "add" {
+			cs = append(cs, cand{"--confirm", "ask before each use of the key"}, cand{"--name", "the key's name"})
 		}
 		cs = append(cs, cand{"--help", "show help"})
 	case len(pos) == 0:
 		for _, c := range authCommands {
 			cs = append(cs, cand{c, authSubDescs[c]})
+		}
+	case len(pos) == 1 && pos[0] == "ssh":
+		for _, c := range sshCommands {
+			cs = append(cs, cand{c, sshSubDescs[c]})
+		}
+	case len(pos) == 2 && pos[0] == "ssh" && pos[1] == "rm":
+		if s := machineSettings(completeProject(ctx, machine)); s != nil {
+			for _, k := range s.Keys() {
+				cs = append(cs, cand{k.Name, "a key of the machine"})
+			}
 		}
 	case len(pos) == 1 && pos[0] == "claude":
 		for _, c := range claudeCommands {
@@ -655,7 +669,7 @@ func authComplete(ctx context.Context, w io.Writer, words []string) {
 // authToolDescs say what each tool of settings.AuthTools hands on.
 var authToolDescs = map[string]string{
 	"claude": "Claude Code gets the login of vmchamp auth claude",
-	"ssh":    "ssh forwards your ssh agent into the machine",
+	"ssh":    "chosen keys of vmchamp's ssh agent (vmchamp auth ssh add)",
 }
 
 // authToolCands are the tools p lacks (add) or has (rm), but those typed.
@@ -680,9 +694,9 @@ func authToolCands(p *project.Project, add bool, typed []string) []cand {
 	return cs
 }
 
-func authFlags() (*flag.FlagSet, *string) {
+func authFlags() (*flag.FlagSet, *string, sshFlags) {
 	fl := newFlags("auth")
-	return fl, machineFlag(fl)
+	return fl, machineFlag(fl), addSSHFlags(fl)
 }
 
 // authChange is vmchamp auth add|rm [-m NAME|DIR] TOOL...: the setting
@@ -711,7 +725,7 @@ func authChange(ctx context.Context, w io.Writer, add bool, machine string, tool
 		claudeAddHints(w, p, s)
 	}
 	if add && slices.Contains(tools, "ssh") {
-		sshAddHints(w, s)
+		sshAddHints(w, p, s)
 	}
 	return nil
 }
@@ -804,8 +818,14 @@ func hasClaudeRule(p *project.Project) bool {
 
 // authCmd is vmchamp auth [claude login|refresh|logout].
 func authCmd(ctx context.Context, args []string) error {
-	fl, machine := authFlags()
+	fl, machine, sf := authFlags()
 	pos := parseInterspersed(fl, args)
+	if len(pos) > 0 && pos[0] == "ssh" {
+		return sshCmd(ctx, os.Stdout, fl, *machine, sf, pos[1:])
+	}
+	if *sf.confirm || *sf.name != "" {
+		commandError(fl.Name(), "--confirm and --name are auth ssh add's: vmchamp auth ssh add --confirm ~/.ssh/KEY")
+	}
 	if len(pos) > 0 && (pos[0] == "add" || pos[0] == "rm") {
 		if len(pos) < 2 {
 			commandError(fl.Name(), "which tool? As in: vmchamp auth %s claude", pos[0])
@@ -818,8 +838,6 @@ func authCmd(ctx context.Context, args []string) error {
 	switch {
 	case len(pos) == 0:
 		return authStatus(ctx, os.Stdout, authProject(), time.Now())
-	case pos[0] == "ssh":
-		commandError(fl.Name(), "%s", sshNoLogin)
 	case pos[0] != "claude":
 		commandError(fl.Name(), "unknown %q: one of %s", pos[0], strings.Join(authCommands, ", "))
 	case len(pos) != 2 || !slices.Contains(claudeCommands, pos[1]):

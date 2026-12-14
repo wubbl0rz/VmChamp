@@ -1,7 +1,8 @@
 # vmchamp auth
 
 Logins your machines share: one Claude Code login for your machines
-(experimental), and your ssh agent ([ssh](#ssh-your-ssh-agent)).
+(experimental), and chosen keys of vmchamp's own ssh agent
+([ssh](#ssh-vmchamps-own-ssh-agent)).
 
 > Claude Code's part is experimental. May break with a Claude Code update. I'm no lawyer, but as I
 > read Anthropic's terms this is OK: your own login, your own machines, the
@@ -10,10 +11,9 @@ Logins your machines share: one Claude Code login for your machines
 ## Usage
 
 ```text
-Usage: vmchamp auth [claude COMMAND]
+Usage: vmchamp auth [claude|ssh COMMAND]
 
-Show the logins your machines share: Claude Code's and your ssh
-agent's (ssh has no login machine and no login command).
+Show the logins your machines share: claude, ssh (vmchamp's agent).
 
 EXPERIMENTAL:
   May break with a Claude Code update. I'm no lawyer, but as I read
@@ -22,24 +22,27 @@ EXPERIMENTAL:
 
 Commands:
   claude  share one Claude Code login with your machines (experimental)
+  ssh     vmchamp's own ssh agent: chosen keys for machines, asks if you want
   add     give the project's machine a tool's login: claude, ssh
   rm      take a tool's login out of the project's machine
 
 Options:
   -m, --machine NAME|DIR  add, rm: the machine, not this directory's
+  --confirm               ssh add: ask before each use of the key
+  --name NAME             ssh add: the key's name
   -h, --help              show this help
 
 Examples:
   vmchamp auth
-  vmchamp auth claude login
-  vmchamp auth add -m api ssh
+  vmchamp auth ssh add -m api ~/.ssh/github
 ```
 
 `vmchamp auth` shows each tool's status. Claude Code's, as
 `vmchamp auth claude status` shows it: the login machine, until when the
 token holds, when the sign-in ends and the machines with `auth = claude`
-(never the token). Then ssh's: the host's ssh agent and the machines with
-`auth = ssh`. Problems come last, each with the command that fixes it:
+(never the token). Then ssh's, as `vmchamp auth ssh` shows it: vmchamp's
+agent, its keys and the machines with `auth = ssh`. Problems come last, each
+with the command that fixes it:
 
 ```text
 claude  logged in · experimental
@@ -52,11 +55,17 @@ machines
   api   running  up to date
   web   stopped  at its next start
 
-ssh  agent ready · 2 keys
+ssh  agent ready · 2 keys loaded · vmchamp's own agent, chosen keys
+    agent    /run/user/1000/vmchamp/auth/ssh/agent.sock
+
+keys
+  name     type     fingerprint          state   file
+  github   ed25519  SHA256:Xk3fA1b2c9Qe…  loaded  /home/me/.ssh/github
+  signing  ed25519  SHA256:b7LmT0aZ4kPw…  loaded  /home/me/.ssh/signing
 
 machines
-  name  state    agent
-  api   running  forwarded
+  name  state    keys                     agent
+  api   running  github, signing:confirm  forwarded
 ```
 
 Without a login yet:
@@ -69,14 +78,12 @@ machines
   name  state    login
   api   running  none yet
 
-ssh  no agent
+ssh  no keys yet · vmchamp's own agent, chosen keys
 
 warning: no shared Claude Code login yet
   vmchamp auth claude login
-warning: no ssh agent on the host · SSH_AUTH_SOCK is not set
-  eval "$(ssh-agent)" && ssh-add
-hint: no machine has auth = ssh yet
-  vmchamp auth add -m NAME ssh
+hint: no machine has a key of vmchamp's agent yet
+  vmchamp auth ssh add -m NAME ~/.ssh/KEY
 ```
 
 The header says `logged in` (green), `not logged in` (yellow) or
@@ -171,27 +178,64 @@ machine's own that vmchamp then leaves alone.
 The bridge's log (`vmchamp logs --bridge`) names a token by a short
 fingerprint and its expiry, never the token itself.
 
-### ssh: your ssh agent
+### ssh: vmchamp's own ssh agent
 
-`vmchamp auth add -m NAME ssh` (or the tick `ssh` in setup's row `logins`,
-or `vmchamp setup auth=ssh`) makes ssh forward the host's ssh agent into the
-machine: git over ssh and ssh to other hosts in it use your keys, which stay
-on the host. vmchamp writes `ForwardAgent yes` into the machine's ssh entry
-(`NAME.vmchamp`) at its next `vmchamp start`; a running machine needs no
-restart, only that start, and a session opened after it gets the agent.
-Never the alias editors use (`vmchamp-open`), nor root's.
+A machine with `auth = ssh` gets only the keys you give it, and asks you
+before each use of those you add with `--confirm`:
 
-ssh has no login machine and no login of vmchamp's: the host's agent is the
-login. Without one (`SSH_AUTH_SOCK` unset or not a socket), the setup form,
-`vmchamp auth add ssh` and `vmchamp auth` warn
-`ssh: no ssh agent on the host (SSH_AUTH_SOCK)`; the setting is saved
-anyway. `vmchamp auth` counts the agent's keys (`ssh-add -l`) and shows only
-the number. For each machine with `auth = ssh` it says whether its ssh
-entry forwards the agent yet (`forwarded`) or does from its next start.
+```sh
+vmchamp auth ssh add -m api ~/.ssh/github            # api may use it
+vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
+```
 
-Whatever runs in the machine as its user can use the agent while a session
-is open: sign with your keys, not read them. Turn it on only for machines
-you trust that far.
+- **vmchamp's agent.** An OpenSSH `ssh-agent` of vmchamp's own, one per
+  setup, its socket in the runtime dir
+  (`$XDG_RUNTIME_DIR/vmchamp/auth/ssh/agent.sock`). `ssh-add` loads a key
+  into it and asks for the passphrase itself; vmchamp never reads a private
+  key. The agent holds the keys in memory only: after a reboot they are
+  gone, and the next `vmchamp start` of a machine that has them loads them
+  again, first thing (`ssh-add` asks for passphrases then). A key that does
+  not load stops the start with an error naming `vmchamp auth ssh load`;
+  so does one with a passphrase without a terminal to ask on. No lifetime: a key stays until a reboot,
+  `vmchamp auth ssh unload`, or until no machine has it any more.
+- **What vmchamp records** of a key, in `~/.config/vmchamp/ssh-keys/NAME.toml`:
+  its name, the path of the private key and the SHA256 fingerprint of its
+  `.pub` (no secret). A key file whose key is not that one any more is not
+  loaded (`refused` in the status). Keys in a folder a machine has (a
+  project dir, a mount, vmchamp's data) or with a dir on their way others
+  may write to are refused: a machine could swap them.
+- **What the machine sees.** Each machine gets its own socket
+  (`…/auth/ssh/m-NAME.sock`), served by its bridge on the host: a filter
+  in front of vmchamp's agent. It lists only the machine's keys (setting
+  `ssh_keys`, by their names), signs only with them and refuses all else
+  (adding, removing, locking keys). The machine's ssh entry forwards it
+  (`ForwardAgent "<socket>"`), from its next start; editors'
+  (`vmchamp-open`) and root's never. Agent forwarding needs OpenSSH 8.2 on
+  the host.
+- **Confirm.** For a key with `:confirm` (`ssh_keys = ["signing:confirm"]`)
+  each use waits for you, at most a minute, then it is denied. The host
+  shows a notification: `api wants to sign a git commit or tag with
+  signing`, or `log in as git@github.com` (the host named by the machine's
+  checked session binding and your `known_hosts`), with two code words:
+  `vmchamp-confirm crazy-fox` typed in the machine allows that one use,
+  `vmchamp-confirm 10m crazy-fox` that key in that machine for 10 minutes;
+  two wrong tries deny it. Without a desktop (over ssh) the notice comes
+  as OSC 777 in your terminal. Where neither reaches you, the use is
+  denied at once (a line in the bridge's log says so).
+  The machine never sees the words before you type them. Never through
+  the terminal alone: whatever runs in the machine writes to it too.
+- **git signing** works through it: `git config gpg.format ssh`,
+  `git config user.signingkey "key::$(cat ~/.ssh/signing.pub)"` and
+  `git config commit.gpgsign true` in the machine (vmchamp writes no git
+  config); git asks the agent, and a `:confirm` key asks you per commit.
+
+The bridge's log (`vmchamp logs --bridge`) has a line per use:
+`ssh agent: sign a git commit or tag with signing · signed` (never data).
+While a machine may use a key, whatever runs in it as its user can sign
+with it: log in where the key may, push where it may push. It cannot read
+or copy the key. For machines you trust less, use `--confirm`, and keys
+that may do little (a deploy key, a signing key). Keys that are no files
+(a password manager's agent, a hardware key) are not supported yet.
 
 ### Codex and Antigravity
 
@@ -219,8 +263,8 @@ so it is not in the group: allow it only while you install or update.
 ```text
 Usage: vmchamp auth add [-m NAME|DIR] TOOL...
 
-Give the project's machine a login: claude within seconds, ssh
-(your ssh agent) from the next vmchamp start. No restart.
+Give the project's machine a login: claude within seconds; ssh
+(keys of vmchamp's agent) from the next vmchamp start.
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -234,8 +278,8 @@ Examples:
 It adds the tools to the machine's setting `auth`. `claude`: its bridge
 hands the login on within seconds, no restart. `ssh`: the next
 `vmchamp start` writes the agent into the machine's ssh entry, no restart
-([ssh](#ssh-your-ssh-agent)); without an ssh agent on the host it warns
-`ssh: no ssh agent on the host (SSH_AUTH_SOCK)`. In network mode `filtered` without a rule for
+([ssh](#ssh-vmchamps-own-ssh-agent)); without keys it hints at
+`vmchamp auth ssh add`. In network mode `filtered` without a rule for
 `@claude-code` it shows the command that adds one (it never adds it itself):
 `vmchamp filter add -m NAME allow name/https @claude-code:@https`. Without a
 shared login on the host it warns
@@ -262,8 +306,122 @@ Examples:
 
 It takes the tools out of the setting `auth`. `claude`: within seconds the
 bridge takes the login out of the machine; a login of the machine's own
-stays. `ssh`: the next `vmchamp start` writes the ssh entry without the
-agent.
+stays. `ssh`: the next `vmchamp start` writes the ssh entry
+without the agent.
+
+## vmchamp auth ssh
+
+```text
+Usage: vmchamp auth ssh [COMMAND]
+
+vmchamp's own ssh agent: a machine with auth = ssh sees and uses only
+the keys you gave it, and asks you first for those with --confirm.
+
+Commands:
+  status  show vmchamp's ssh agent, its keys and the machines that use them
+  add     give the project's machine a key: auth ssh add ~/.ssh/KEY
+  rm      take a key from the project's machine
+  load    load every key into vmchamp's agent (after a reboot)
+  unload  take every key out of vmchamp's agent now
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp auth ssh add -m api ~/.ssh/github
+  vmchamp auth ssh
+```
+
+Without a command, `status`. `vmchamp auth ssh --help` and each command's
+help say the rest; [ssh](#ssh-vmchamps-own-ssh-agent) how it works.
+
+## vmchamp auth ssh status
+
+```text
+Usage: vmchamp auth ssh status
+
+Show vmchamp's agent, its keys (name, fingerprint, loaded or not) and
+the machines with auth = ssh with their keys.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp auth ssh status
+```
+
+## vmchamp auth ssh add
+
+```text
+Usage: vmchamp auth ssh add [-m NAME|DIR] [--confirm] [--name NAME] FILE
+
+Give the project's machine the private key FILE (.pub beside it):
+ssh-add loads it into vmchamp's agent; vmchamp keeps no secret.
+
+Options:
+  -m, --machine NAME|DIR  the machine, not this directory's
+  --confirm               ask before each use (notification, code words)
+  --name NAME             the key's name (default: its file name)
+  -h, --help              show this help
+
+Examples:
+  vmchamp auth ssh add ~/.ssh/github
+  vmchamp auth ssh add -m api --confirm ~/.ssh/id_ed25519
+```
+
+```text
+added key github to api · fingerprint SHA256:Xk3fA1b2c9QeR7uVwYz0aBcDeFgHiJkLmNoPqRsTuVw
+  the next vmchamp start -m api writes the agent into its ssh entry, no restart
+```
+
+A key of that name with another file or fingerprint is refused (take
+another `--name`); the same key under another name too.
+
+## vmchamp auth ssh rm
+
+```text
+Usage: vmchamp auth ssh rm [-m NAME|DIR] KEY
+
+Take the key KEY from the project's machine, at once. A key no
+machine has any more is forgotten and taken out of vmchamp's agent.
+
+Options:
+  -m, --machine NAME|DIR  the machine, not this directory's
+  -h, --help              show this help
+
+Examples:
+  vmchamp auth ssh rm github
+```
+
+## vmchamp auth ssh load
+
+```text
+Usage: vmchamp auth ssh load
+
+Load every recorded key into vmchamp's agent, after a reboot say;
+ssh-add asks for passphrases. A start loads its machine's itself.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp auth ssh load
+```
+
+## vmchamp auth ssh unload
+
+```text
+Usage: vmchamp auth ssh unload
+
+Take every key out of vmchamp's agent now; what machines have stays
+recorded. The next start or auth ssh load loads them again.
+
+Options:
+  -h, --help  show this help
+
+Examples:
+  vmchamp auth ssh unload
+```
 
 ## vmchamp auth claude
 

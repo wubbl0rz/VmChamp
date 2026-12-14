@@ -161,6 +161,9 @@ type Info struct {
 	// Sudo: the user has sudo (no password). Without it there is no way
 	// to root in the machine; the host's ssh root.NAME.vmchamp (InfoSSH) is root.
 	Sudo bool `json:"sudo"`
+	// SSHKeys are the names of the keys this session's ssh agent offers
+	// (vmchamp auth ssh on the host); nil without an agent.
+	SSHKeys []string `json:"ssh_keys,omitempty"`
 	// Nested: a vm that runs VMs itself (setting nested), the user in
 	// group kvm; then KVM says whether /dev/kvm is usable (KVMUsable...).
 	Nested bool   `json:"nested,omitempty"`
@@ -304,6 +307,9 @@ func GatherInfo() (*Info, error) {
 	}
 	in.Persist = persistence(in.Mounts)
 	in.Sudo = rec[InfoSudo] != "no"
+	if ks, ok := sshAgentKeys(); ok {
+		in.SSHKeys = ks
+	}
 	if rec[InfoNested] == "yes" {
 		in.Nested = true
 		in.KVM = kvmState(rec[InfoUser])
@@ -567,6 +573,15 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		line("sudo", "no · root only from the host (ssh root.%s)", cmp.Or(in.SSH, cmp.Or(in.Name, "NAME")+".vmchamp"))
 		explain("no root in here: packages come from the features (vmchamp features add NAME on the host)")
 		explain("setuid helpers such as sudo, su and pkexec are disabled (no setuid bit)")
+	}
+
+	if in.SSHKeys != nil {
+		keys := strings.Join(in.SSHKeys, ", ")
+		if keys == "" {
+			keys = "none"
+		}
+		line("ssh keys", "%s", keys)
+		explain("this session's ssh agent; the host gives keys: vmchamp auth ssh add -m NAME ~/.ssh/KEY")
 	}
 
 	if in.Nested {

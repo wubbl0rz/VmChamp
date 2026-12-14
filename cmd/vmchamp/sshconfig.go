@@ -35,10 +35,10 @@ func sshConfig(ctx context.Context, p *project.Project, home string) error {
 	if err != nil {
 		return err
 	}
-	agent := false
+	var agent agentFwd
 	if path, err := p.SettingsFile(); err == nil {
 		if s, err := settings.Load(path); err == nil && s != nil {
-			agent = s.AuthSSH()
+			agent = agentFor(p, s)
 		}
 	}
 	// Point at the root key without creating it: status writes no key.
@@ -63,8 +63,8 @@ func sshConfig(ctx context.Context, p *project.Project, home string) error {
 // sshHost is the ssh config entry of p's machine m. The ProxyCommand is
 // always vmchamp internal ssh-stdio, whatever the route (engine.DialSSH), so
 // ssh to a stopped machine says so the same way everywhere.
-func sshHost(p *project.Project, m *engine.Machine, key string, agent bool) runcfg.SSHHost {
-	h := runcfg.SSHHost{Name: p.Name, User: userOf(p, m), Port: m.SSHPort(), IdentityFile: key, ForwardAgent: agent}
+func sshHost(p *project.Project, m *engine.Machine, key string, agent agentFwd) runcfg.SSHHost {
+	h := runcfg.SSHHost{Name: p.Name, User: userOf(p, m), Port: m.SSHPort(), IdentityFile: key, AgentSocket: agent.sock}
 	if m.HasSSH() {
 		h.ProxyCommand = sshStdioCommand(m)
 	}
@@ -107,7 +107,7 @@ func knownHostsPath(home, name string) string {
 // writeSSHConfig writes this setup's <name>.conf (sshSetup). Of the
 // user's own ~/.ssh/config, start touches only the Include line
 // (ensureInclude).
-func writeSSHConfig(p *project.Project, home string, m *engine.Machine, key string, agent bool) (string, error) {
+func writeSSHConfig(p *project.Project, home string, m *engine.Machine, key string, agent agentFwd) (string, error) {
 	if err := mkSSHSetup(home); err != nil {
 		return "", err
 	}
