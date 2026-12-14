@@ -41,6 +41,10 @@ sandbox on vm, the engine on container, free disk space on both.
 
   `--verbose` then lists only the files there are; the project's own are
   made at its first start.
+- Asks for network rules from the machine show as one warning (`the
+  machine asks for a rule: …`, or `3 asks open: …`), with `vmchamp filter`
+  to decide them. A login in `auth` that the host has no shared one for
+  warns too (`claude: no shared login yet: vmchamp auth claude login`).
 - It changes nothing and exits 1 if something fails.
 
 For the whole host use [`vmchamp self status`](self.md); for JSON

@@ -235,7 +235,7 @@ func localeStep(d *Distro, h Host) string {
 // machines are replaced (MachineHash). Bump it when existing machines lack
 // something vmchamp needs, not for what only new machines need.
 // TestMachineRev fails on every base change until someone has looked.
-const MachineRev = 30 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 33 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash covers everything that needs a new machine: MachineRev, the
 // base choices and the features (with manifest hashes). Not the base
@@ -729,6 +729,10 @@ func CloneRepo() []string { return slices.Clone(cloneRepo) }
 // Hostname is the project name with "_" (invalid in hostnames) as "-".
 func Hostname(p *project.Project) string { return strings.ReplaceAll(p.Name, "_", "-") }
 
+// gitOptionalLocks is the environment every ssh session of a machine gets
+// (sshd's SetEnv, see bootStep): git status does not rewrite the index.
+const gitOptionalLocks = "GIT_OPTIONAL_LOCKS=0"
+
 // bootStep restricts sshd to key logins of u and root, installs the host-key,
 // hostname and shutdown units, and makes systemd the main process.
 func bootStep(d *Distro, u string) string {
@@ -744,7 +748,16 @@ func bootStep(d *Distro, u string) string {
 		`mkdir -p /etc/ssh/sshd_config.d /opt/vmchamp`,
 		// AddressFamily inet: the machine has no ::1, so X11 forwarding's
 		// localhost bind would fail. AcceptEnv: the theme for the prompt.
-		`printf '%s\n' 'PasswordAuthentication no' '` + kbd + ` no' 'PermitRootLogin prohibit-password' "AllowUsers $u root" 'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' 'AcceptEnv ` + ui.ThemeEnv + `' > /etc/ssh/sshd_config.d/10-vmchamp.conf`,
+		// SetEnv GIT_OPTIONAL_LOCKS=0: git status in the machine never
+		// rewrites .git/index on its own. On a vm's virtiofs share the
+		// guest sees a host rename (git's index.lock -> index) up to 1 s
+		// late, so a status right after a host commit wrote the old index
+		// back over the host's new one: the commit's files showed as
+		// staged and changed on both sides (a commit without -a then
+		// reverted them). Writes git needs (add, commit) still happen.
+		// SetEnv is OpenSSH 8.7+; AlmaLinux 8's 8.0p1-35.el8_10 has it
+		// backported (sshd -t passes, sessions get the variable).
+		`printf '%s\n' 'PasswordAuthentication no' '` + kbd + ` no' 'PermitRootLogin prohibit-password' "AllowUsers $u root" 'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' 'X11Forwarding yes' 'AddressFamily inet' 'AcceptEnv ` + ui.ThemeEnv + `' 'SetEnv ` + gitOptionalLocks + `' > /etc/ssh/sshd_config.d/10-vmchamp.conf`,
 		// A locked password ("!") can make sshd refuse key logins; "*" is
 		// no password but unlocked. Same for root; empty becomes "*".
 		`sed -i "s/^$u:![^:]*:/$u:*:/; s/^$u::/$u:*:/; s/^root:![^:]*:/root:*:/; s/^root::/root:*:/" /etc/shadow`,

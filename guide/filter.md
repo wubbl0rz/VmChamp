@@ -14,7 +14,7 @@ scripts.
 ## Usage
 
 ```text
-Usage: vmchamp filter [--verbose] [-m NAME|DIR]
+Usage: vmchamp filter [options]
        vmchamp filter COMMAND [options] ...
 
 Open the filter view: the rules of mode filtered and what they
@@ -260,7 +260,7 @@ Without an argument, in a terminal, it opens the filter view on the rules.
 ## vmchamp filter test
 
 ```text
-Usage: vmchamp filter test [--udp] [-m NAME|DIR] TARGET
+Usage: vmchamp filter test [options] TARGET
 
 Show which rule decides a connection to TARGET: a URL, NAME:PORT or
 ADDRESS:PORT. Exit 0 if allowed, 1 if denied, 2 on errors.
@@ -296,7 +296,7 @@ allowed (any answer), 1 denied, 2 target, project or rules unreadable.
 
 ```text
 Usage: vmchamp filter groups
-       vmchamp filter groups show [--verbose] [-m NAME|DIR] @GROUP
+       vmchamp filter groups show [options] @GROUP
 
 List the groups network rules can use, shared by all projects.
 In a terminal, open the filter view to add or edit your own.
@@ -361,7 +361,7 @@ makes a new group.
 ## vmchamp filter groups show
 
 ```text
-Usage: vmchamp filter groups show [--verbose] [-m NAME|DIR] @GROUP
+Usage: vmchamp filter groups show [options] @GROUP
 
 Show a group: its entries, content, origin and the rules that use it.
 A name group also shows the addresses the machine's DNS gave lately.

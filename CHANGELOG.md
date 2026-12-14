@@ -45,6 +45,20 @@ section after the version it tags).
   login of its own is left alone. May break with a Claude Code update.
   Guide page `auth`.
 
+- `vmchamp auth claude status` (experimental): the login machine, the
+  token, the sign-in end, and now also the machines with
+  `auth = ["claude"]`: running or stopped, and whether each has the
+  current token, an older one (until or since when), none, or a login of
+  its own, with when it got it. Never the token. `vmchamp auth` shows the
+  same for Claude Code.
+
+- setup has a row `logins` of its own for the setting `auth` (it was
+  under advanced): a tick per tool, so far `claude`. A ticked tool
+  without a shared login on the host warns in yellow
+  (`claude: no shared login yet: vmchamp auth claude login`), but saves;
+  `vmchamp auth add claude`, the machine's start and the settings in
+  `vmchamp status` warn the same.
+
 - Filter groups `@codex` (OpenAI's Codex CLI: sign-in, the model, its
   installer) and `@antigravity` (Google's Antigravity CLI: sign-in, the
   model, its install script), without their telemetry.
@@ -56,6 +70,24 @@ section after the version it tags).
   in the help and the guide use absolute machine paths too.
 
 ### Changed
+
+- The ssh agent is a login of `vmchamp auth` now: `auth = ["ssh"]`, the
+  tick `ssh` in setup's row `logins` next to `claude`,
+  `vmchamp auth add|rm ssh [-m NAME]`, `vmchamp setup auth=ssh,claude`.
+  The setting `ssh_agent` is gone: a settings file with it reads as
+  without it (ssh off; tick it again), and the next save drops the line.
+  Without an ssh agent on the
+  host (`SSH_AUTH_SOCK`), setup, `auth add ssh` and `vmchamp auth` warn,
+  and save anyway. `vmchamp auth` shows the host's agent (its number of
+  keys, never the keys) and the machines with `auth = ssh`: whether their
+  ssh entry forwards it yet or does from the next `vmchamp start`.
+
+- `vmchamp auth` and `vmchamp auth claude status` read like the other
+  reports: a header with the login's state (`logged in`,
+  `not logged in`, `sign-in ended`), the login machine, token and
+  sign-in, a table of the machines (`up to date`, `update pending`,
+  `at its next start`, `none yet`, `own login`), problems last with the
+  command that fixes them.
 
 - setup's engine row (backend container) always has docker and podman
   on ←→. One that is missing is grey with a short why (`podman not
@@ -74,6 +106,9 @@ section after the version it tags).
 
 ### Fixed
 
+- `vmchamp auth`: each setup keeps its own token dir; another setup (its
+  own `VMCHAMP_DIR`, a test's) no longer shares or overwrites the default
+  setup's token.
 - The desktop's wallpaper shows the current mascot (it had an old drawing).
 - `vmchamp filter`: the groups editor crashed on `e` after Esc out of a
   new entry at the end of a group.
@@ -90,11 +125,37 @@ section after the version it tags).
   found "no open sshfs mount". zsh now inserts `~/dir` (also for
   `mounts rm`'s entries), and `mounts close` and `mounts open` take a
   literal `~/` host dir as one in the home.
+- Feature nix: a shell in a fresh home printed `.hooks.sh: No such file
+  or directory` until devbox global was first used; devbox's global
+  init hook now runs only once devbox made it.
+- A setup of its own whose `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) was
+  deleted left its `Include` line in `~/.ssh/config` and its
+  `~/.ssh/vmchamp/setup-<hash>/` for good. `vmchamp self status` lists
+  them under leftovers ("1 ssh setup"), and `vmchamp self repair`
+  removes them after asking: that line (and the comment above it) and
+  that dir, no other line of the file. `vmchamp self repair` in such a
+  setup now makes its `setup-<hash>/` together with the `Include` line.
+- `vmchamp self status` said "2 ssh entrys".
+- vm machines: a `git status` in the machine right after a commit on
+  the host could write the old index back over the new one: the
+  commit's files then showed as staged and changed on both sides, and
+  a `git commit` without `-a` would have reverted them. The machine's
+  ssh sessions now run git with `GIT_OPTIONAL_LOCKS=0` (status no
+  longer rewrites the index; add and commit work as before).
+  Machines are made anew once (new MachineRev).
+- Help, guide and skills brought up to date: `self repair --help` (it
+  removes the builder vm after asking), `setup --help` (what applies at
+  once), KEY=VALUE on a first start, `vmchamp auth` in the host skill,
+  open asks in status and ls, the mounts completion.
 
 ### Internal
 
 - `engine.ExecOptions` has `Stdin` for every backend (it was the vm's
   ssh only).
+- The live suite's build tag is `e2e` (was `vmlive`; it runs containers
+  too): `go test -tags e2e ./e2e/`.
+- `TestForkInProcess` checks for an `engine =` line, not the word
+  "engine" anywhere (it failed with "engine" in TMPDIR).
 
 ## v0.1.0-beta.2 — 2026-12-12
 

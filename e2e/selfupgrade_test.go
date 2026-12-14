@@ -1,4 +1,4 @@
-//go:build vmlive
+//go:build e2e
 
 package e2e
 

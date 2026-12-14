@@ -1,4 +1,4 @@
-//go:build vmlive
+//go:build e2e
 
 package e2e
 
@@ -31,7 +31,7 @@ import (
 //   - HF-5: a ":" in a project dir errors before a build; a HOME with a
 //     space and "%d" gets a working ssh entry (key path quoted, % doubled);
 //   - LV-2: a user "Host * ForwardAgent yes" after vmchamp's Include gets
-//     no agent while ssh_agent=false;
+//     no agent without auth = ssh;
 //   - HF-4: a config dir vmchamp makes is 0700, its config file 0600;
 //   - HF-3 (clone): hooks and core.fsmonitor planted in .git never run on
 //     the host; a filter driver in the repo config stops pull.
@@ -229,18 +229,18 @@ func TestHostFiles(t *testing.T) {
 			return strings.TrimSpace(clean(out.String()))
 		}
 		if got := agentIn(); !strings.Contains(got, "agent=none") {
-			t.Errorf("ssh_agent=false: the agent reached the machine: %q", got)
+			t.Errorf("without auth = ssh: the agent reached the machine: %q", got)
 		}
-		m.setSetting(t, "ssh_agent", "true")
-		defer m.setSetting(t, "ssh_agent", "false")
+		m.setSetting(t, "auth", "ssh")
+		defer m.setSetting(t, "auth", "none")
 		m.start(t, startTimeout)
 		if got := agentIn(); strings.Contains(got, "agent=none") || !strings.Contains(got, "agent=/") {
-			t.Errorf("ssh_agent=true: no agent in the machine: %q", got)
+			t.Errorf("auth = ssh: no agent in the machine: %q", got)
 		}
-		m.setSetting(t, "ssh_agent", "false")
+		m.setSetting(t, "auth", "none")
 		m.start(t, startTimeout)
 		if got := agentIn(); !strings.Contains(got, "agent=none") {
-			t.Errorf("ssh_agent=false again: the agent reached the machine: %q", got)
+			t.Errorf("without auth = ssh again: the agent reached the machine: %q", got)
 		}
 	})
 

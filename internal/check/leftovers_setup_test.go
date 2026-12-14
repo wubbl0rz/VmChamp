@@ -52,3 +52,52 @@ func TestLeftoversOtherSetupsSSH(t *testing.T) {
 		t.Errorf("this setup's own stale entry not found: %q", labels)
 	}
 }
+
+// Another setup that is gone (its config dir deleted) shows in the
+// report as a leftover for self repair, but never in FindLeftovers: rm
+// --leftovers would remove its subdir and leave its Include line.
+func TestLeftoversStaleSetup(t *testing.T) {
+	home := t.TempDir()
+	root := t.TempDir()
+	t.Setenv("VMCHAMP_DIR", root)
+	// Its VMCHAMP_DIR is gone; the dir above has more in it (an empty
+	// one may be a mount point without its drive: not gone for sure).
+	parent := t.TempDir()
+	writeSized(t, filepath.Join(parent, "other"), 1)
+	goneCfg := filepath.Join(parent, "vmchamp", "config")
+	s := runcfg.SetupOf(home, goneCfg)
+	if err := s.MkDir(goneCfg); err != nil {
+		t.Fatal(err)
+	}
+	writeSized(t, filepath.Join(s.Dir, "a.conf"), 10)
+	writeSized(t, filepath.Join(s.Dir, "b.conf"), 10)
+	if _, err := runcfg.EnsureInclude(home, s.Include); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range FindLeftovers(&Env{Home: home}, false) {
+		if l.Kind == "ssh setup" {
+			t.Errorf("rm --leftovers would take %+v", l)
+		}
+	}
+	sec := Leftovers(&Env{Home: home})
+	if len(sec.Items) != 1 || sec.Items[0].Detail != "1 ssh setup" || !sec.Items[0].Show || sec.Items[0].Hint != "vmchamp self repair · removes them" {
+		t.Errorf("items %+v", sec.Items)
+	}
+	st := StaleSSHSetups(home)
+	if len(st) != 1 {
+		t.Fatalf("stale %+v", st)
+	}
+	// Its VMCHAMP_DIR back with only the config dir missing: its vm
+	// machines' disks may be there, it is no leftover.
+	if err := os.MkdirAll(filepath.Join(parent, "vmchamp", "cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if st := StaleSSHSetups(home); len(st) != 0 {
+		t.Errorf("config dir gone, VMCHAMP_DIR there: stale %+v", st)
+	}
+	os.RemoveAll(filepath.Join(parent, "vmchamp"))
+	want := "its setup " + goneCfg + " is gone: 2 ssh entries, its Include line in ~/.ssh/config"
+	if got := StaleSetupText(home, st[0]); got != want {
+		t.Errorf("text %q, want %q", got, want)
+	}
+}

@@ -74,7 +74,7 @@ echo "main start $(date +%T), $machines machines at once, -timeout $timeout" >>"
 VMCHAMP_LIVE_MODE=$suite_mode VMCHAMP_LIVE_DISTROS=${VMCHAMP_LIVE_DISTROS:-all} \
 	VMCHAMP_LIVE_BACKENDS=vm,docker,podman \
 	VMCHAMP_LIVE_PARALLEL=${VMCHAMP_LIVE_PARALLEL:-3} VMCHAMP_LIVE_MACHINES=$machines \
-	go test -tags vmlive -count=1 -v -parallel 100 -timeout "$timeout" ./e2e/ </dev/null >"$run/logs/main.log" 2>&1
+	go test -tags e2e -count=1 -v -parallel 100 -timeout "$timeout" ./e2e/ </dev/null >"$run/logs/main.log" 2>&1
 rc=$?
 echo "main end $(date +%T) exit $rc" >>"$times"
 

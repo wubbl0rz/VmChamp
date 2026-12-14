@@ -370,7 +370,7 @@ func (r *statusReport) facts(out io.Writer) {
 			switch {
 			case slices.Contains([]string{"backend", "linux", "cpus", "memory", "disk", "network", "features", "mounts", "devices"}, l.key):
 				// In the header and the lines above.
-			case r.verbose, l.key == "sudo" && s.NoSudo, l.key == "clone" && s.Clone:
+			case r.verbose, l.key == "sudo" && s.NoSudo, l.key == "clone" && s.Clone, l.key == "logins":
 				kv(l.key, l.value)
 			}
 		}

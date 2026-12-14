@@ -55,6 +55,11 @@ type Host struct {
 	// user may open, by port.
 	USB       []usb.Device
 	USBUsable map[string]bool
+	// LoginWarns are the tools of AuthTools without a login on the host,
+	// each with its warning: "claude: no shared login yet: vmchamp auth
+	// claude login", "ssh: no ssh agent on the host (SSH_AUTH_SOCK)". Set
+	// by the caller, not DetectHost.
+	LoginWarns map[string]string
 }
 
 // SetEngineCaps asks this run's engine what it is (EngineCaps), if h has

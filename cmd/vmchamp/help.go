@@ -35,7 +35,7 @@ var docs = []doc{
 	{"features", "list features; make, edit, remove and test your own"},
 	{"filter", "show or change the network rules of mode filtered"},
 	{"mounts", "share host dirs with the machine, machine dirs with the host"},
-	{"auth", "logins your machines share: Claude Code (experimental)"},
+	{"auth", "logins your machines share: Claude Code (experimental), ssh agent"},
 	{"skill", "print the skill that teaches AI agents to use vmchamp"},
 	{"completion", "install or print shell completion (bash, zsh or fish)"},
 	{"help", "this overview; --guide: the whole guide in a pager"},
@@ -145,7 +145,7 @@ func wrapWords(s string, n int) []string {
 // shortFlags are the short option names, "command short": long.
 var shortFlags = map[string]string{
 	"rm y": "yes", "move y": "yes", "fork y": "yes", "self repair y": "yes", "self uninstall y": "yes",
-	"start y": "yes", "start d": "detach", "scratch y": "yes", "scratch d": "detach", "filter y": "yes",
+	"start y": "yes", "start d": "detach", "scratch y": "yes", "scratch d": "detach",
 }
 
 // newFlags returns command name's flag set; its usage is the help page.

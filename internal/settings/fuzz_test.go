@@ -16,7 +16,7 @@ func FuzzParse(f *testing.F) {
 		"backend = \"docker\"\nnetwork = \"filtered\"\nfeatures = [\"node\", \"go\"]\nclipboard = \"quiet\"\n",
 		"backend = \"podman\"\ngit_name = \"A \\\"B\\\"\"\ngit_email = \"a@b\"\nsudo = false\nnotify = \"no\"\n",
 		"backend = \"vm\"\ncpus = 1\nmemory = 512\ndisk = 20\nnested = true\nballoon = false\nclone = true\nclone_id = \"abcd1234\"\n",
-		"backend = \"docker\"\nengine = \"podman\"\nengine_host = \"unix:///run/podman.sock\"\nssh_agent = true\n",
+		"backend = \"docker\"\nengine = \"podman\"\nengine_host = \"unix:///run/podman.sock\"\nauth = [\"ssh\"]\n",
 	} {
 		f.Add([]byte(s), "/work/p")
 	}

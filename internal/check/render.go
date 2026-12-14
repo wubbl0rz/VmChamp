@@ -75,6 +75,9 @@ func plural(n int, s string) string {
 	if n == 1 {
 		return "1 " + s
 	}
+	if stem, ok := strings.CutSuffix(s, "y"); ok && !strings.ContainsAny(stem[len(stem)-1:], "aeiou") {
+		return fmt.Sprintf("%d %sies", n, stem) // 2 ssh entries
+	}
 	return fmt.Sprintf("%d %ss", n, s)
 }
 

@@ -55,9 +55,10 @@ loginctl enable-linger $USER
 
 The first start asks the settings ([setup](setup.md)); its form's buttons are
 `[ Save and start ]` and `[ Save ]`, which saves without starting.
-`KEY=VALUE` (setup's [keys](setup.md#keyvalue)) gives them without the form,
-`--yes` takes the proposed ones for what is not given:
+`KEY=VALUE` (setup's [keys](setup.md#keyvalue)) gives them without the form
+and takes the proposal for the rest; `--yes` alone takes the whole proposal:
 `vmchamp start -d network=filtered features=docker`, `vmchamp start -d -y`.
+`network=…-until-stop` is for a running machine only.
 Without a terminal one of the two is needed, else start fails naming both.
 Once a machine has settings, `KEY=VALUE` on start is an error: `vmchamp setup
 KEY=VALUE` changes them. It then builds the base image, shared by

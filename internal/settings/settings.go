@@ -52,7 +52,6 @@ type Settings struct {
 	// until it stops (setup network=internet-until-stop, the form's
 	// "internet (until stop)"): neither saved nor read; Network stays.
 	NetworkUntilStop string
-	SSHAgent         bool // ssh forwards the host's agent into the VM
 	// Clone: /work is the machine's own git repo in its home, not the project
 	// directory (git push vmchamp / vmchamp pull carry commits), so the
 	// machine cannot write the project's .git (hooks, config) that host git runs.
@@ -76,10 +75,11 @@ type Settings struct {
 	// (notify = "no"; the default is yes). The bridge reads it at each
 	// notice: no new machine.
 	NoNotify bool
-	// Auth are the tools whose login of vmchamp auth the bridge hands to
-	// the machine (auth = ["claude"]: Claude Code gets the access token
-	// of vmchamp auth claude; experimental, the default is none;
-	// AuthTools). The bridge reads it live: no new machine.
+	// Auth are the tools whose login of vmchamp auth the machine gets
+	// (AuthTools; the default is none). claude: Claude Code gets the
+	// access token of vmchamp auth claude (experimental; the bridge reads
+	// it live: no new machine). ssh: ssh forwards the host's agent into
+	// the machine (AuthSSH; the ssh entry start writes).
 	Auth []string
 	// DiskGiB is the size of the VM's storage disk: the image, changes to
 	// its root (packages) and guest-only volumes such as Docker's data.
@@ -292,6 +292,11 @@ func Rekeyed(b []byte, dir, name string) []byte {
 	return []byte(out + text)
 }
 
+// droppedKeys are keys of older settings files that Parse skips without a
+// word: ssh_agent is auth = ["ssh"] now, and an old file reads as without
+// it. The next save leaves the line out.
+var droppedKeys = map[string]bool{"ssh_agent": true}
+
 // unknownKey is Parse's error for a key it does not know.
 func unknownKey() error {
 	var known []string
@@ -321,7 +326,7 @@ var keyKinds = map[string]tomlkv.Kind{
 	"engine": tomlkv.String, "engine_host": tomlkv.String,
 	"cpus": tomlkv.Int, "memory": tomlkv.Int, "disk": tomlkv.Int,
 	"nested": tomlkv.Bool, "balloon": tomlkv.Bool, "network": tomlkv.String,
-	"features": tomlkv.List, "mounts": tomlkv.List, "devices": tomlkv.List, "ssh_agent": tomlkv.Bool, "clone": tomlkv.Bool,
+	"features": tomlkv.List, "mounts": tomlkv.List, "devices": tomlkv.List, "clone": tomlkv.Bool,
 	"clone_id": tomlkv.String, "sudo": tomlkv.Bool, "clipboard": tomlkv.String, "notify": tomlkv.String,
 	"auth":     tomlkv.List,
 	"git_name": tomlkv.String, "git_email": tomlkv.String,
@@ -343,7 +348,6 @@ func (s *Settings) pairs() [][2]string {
 		{"features", s.Features},
 		{"mounts", s.Mounts},
 		{"devices", s.Devices},
-		{"ssh_agent", strconv.FormatBool(s.SSHAgent)},
 		{"clone", strconv.FormatBool(s.Clone)},
 		{"clone_id", s.CloneID},
 		{"sudo", strconv.FormatBool(!s.NoSudo)},
@@ -382,6 +386,9 @@ func Parse(b []byte) (*Settings, error) {
 	slices.SortFunc(keys, func(a, c string) int { return cmp.Compare(tomlkv.Line(b, a), tomlkv.Line(b, c)) })
 	for _, k := range keys {
 		var err error
+		if droppedKeys[k] {
+			continue
+		}
 		if kind, ok := keyKinds[k]; !ok {
 			err = unknownKey()
 		} else {
@@ -547,8 +554,6 @@ func (s *Settings) setText(k, v string) (err error) {
 		s.NoNotify = !on
 	case "auth":
 		s.Auth, err = ParseAuth(v)
-	case "ssh_agent":
-		s.SSHAgent, err = parseBool(v)
 	case "git_name":
 		s.GitName = v
 	case "git_email":
@@ -611,8 +616,8 @@ func ParseClipboard(v string) (Clipboard, error) {
 }
 
 // AuthTools are the values of the setting auth: the tools vmchamp auth
-// logs in.
-var AuthTools = []string{"claude"}
+// hands on: claude its login, ssh the host's ssh agent.
+var AuthTools = []string{"claude", "ssh"}
 
 // ParseAuth reads a value of the setting auth: tools of AuthTools by
 // commas, none for none; sorted, each once.
@@ -644,6 +649,10 @@ func (s Settings) Equal(o Settings) bool {
 // AuthClaude tells whether the machine gets the login of vmchamp auth
 // claude (auth = claude).
 func (s *Settings) AuthClaude() bool { return slices.Contains(s.Auth, "claude") }
+
+// AuthSSH tells whether ssh forwards the host's ssh agent into the
+// machine (auth = ssh).
+func (s *Settings) AuthSSH() bool { return slices.Contains(s.Auth, "ssh") }
 
 // ParseNotify reads a value of the setting notify: yes or no.
 func ParseNotify(v string) (bool, error) {

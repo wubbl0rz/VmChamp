@@ -48,7 +48,7 @@ func subDescs(names []string, descs map[string]string) []string {
 var pages = map[string]page{
 	"filter": {
 		usage: []string{
-			"filter [--verbose] [-m NAME|DIR]",
+			"filter [options]",
 			"filter COMMAND [options] ...",
 		},
 		about: `Open the filter view: the rules of mode filtered and what they
@@ -94,7 +94,7 @@ Without an argument, in a terminal, pick one in the filter view.`,
 		},
 	},
 	"filter test": {
-		usage: []string{"filter test [--udp] [-m NAME|DIR] TARGET"},
+		usage: []string{"filter test [options] TARGET"},
 		about: `Show which rule decides a connection to TARGET: a URL, NAME:PORT or
 ADDRESS:PORT. Exit 0 if allowed, 1 if denied, 2 on errors.`,
 		opts: [][2]string{
@@ -110,7 +110,7 @@ ADDRESS:PORT. Exit 0 if allowed, 1 if denied, 2 on errors.`,
 	"filter groups": {
 		usage: []string{
 			"filter groups",
-			"filter groups show [--verbose] [-m NAME|DIR] @GROUP",
+			"filter groups show [options] @GROUP",
 		},
 		about: `List the groups network rules can use, shared by all projects.
 In a terminal, open the filter view to add or edit your own.`,
@@ -122,7 +122,7 @@ In a terminal, open the filter view to add or edit your own.`,
 		},
 	},
 	"filter groups show": {
-		usage: []string{"filter groups show [--verbose] [-m NAME|DIR] @GROUP"},
+		usage: []string{"filter groups show [options] @GROUP"},
 		about: `Show a group: its entries, content, origin and the rules that use it.
 A name group also shows the addresses the machine's DNS gave lately.`,
 		opts: [][2]string{
@@ -289,14 +289,14 @@ of DISTRO. Machines stay; their next start asks to update.`,
 	},
 	"self repair": {
 		usage: []string{"self repair [--yes]"},
-		about: `Set up vmchamp's own parts again: vm tools, ssh Include, builder vm.
-After asking, remove leftovers (aborted builds, unused USB rules); not machines.`,
+		about: `Set up vmchamp's own parts again: vm tools, ssh Include. After asking,
+remove the builder vm and leftovers (builds, ssh entries, USB rules).`,
 		examples: []string{
 			"vmchamp self repair",
 		},
 	},
 	"self uninstall": {
-		usage: []string{"self uninstall [--stop] [--keep-homes] [--yes]"},
+		usage: []string{"self uninstall [options]"},
 		about: `Remove everything vmchamp keeps on this host: machines, images, caches,
 settings, homes and ssh files. Show what goes and ask first.`,
 		examples: []string{
@@ -328,7 +328,7 @@ settings, homes and ssh files. Show what goes and ask first.`,
 	"setup": {
 		usage: []string{"setup [-m NAME|DIR] [KEY=VALUE...]"},
 		about: `Ask the project settings again, the saved ones as defaults. KEY=VALUE
-sets keys without asking: network at once, the rest at the next start.`,
+sets keys without asking; network, auth and a few more apply at once.`,
 		// extra: the keys (setupkv.go)
 		examples: []string{
 			"vmchamp setup",
@@ -409,7 +409,7 @@ fail to start until vmchamp features rm takes it out.`,
 		},
 	},
 	"features test": {
-		usage: []string{"features test NAME [options]"},
+		usage: []string{"features test [options] NAME"},
 		about: `Install a feature in throwaway layers on each Linux, as a start
 would, and show a table of the results.`,
 		opts: [][2]string{
@@ -453,8 +453,8 @@ editor closes, report errors and what a change means.`,
 	},
 	"auth": {
 		usage: []string{"auth [claude COMMAND]"},
-		about: `Show the logins your machines share: the login machine auth, until
-when its token holds and when its sign-in ends.`,
+		about: `Show the logins your machines share: Claude Code's and your ssh
+agent's (ssh has no login machine and no login command).`,
 		extra: [2]string{"EXPERIMENTAL:", authExtra},
 		cmds:  authCommands,
 		descs: subDescs(authCommands, authSubDescs),
@@ -464,6 +464,7 @@ when its token holds and when its sign-in ends.`,
 		examples: []string{
 			"vmchamp auth",
 			"vmchamp auth claude login",
+			"vmchamp auth add -m api ssh",
 		},
 	},
 	"auth claude": {
@@ -476,32 +477,39 @@ auth = claude get its access token, never its refresh token.`,
 		opts:  [][2]string{},
 		examples: []string{
 			"vmchamp auth claude login",
-			"vmchamp auth add claude -m api",
+			"vmchamp auth add -m api claude",
 		},
 	},
 	"auth add": {
 		usage: []string{"auth add [-m NAME|DIR] TOOL..."},
-		about: `Give the project's machine the login of vmchamp auth TOOL (claude).
-Its bridge hands it on within seconds, no restart.`,
+		about: `Give the project's machine a login: claude within seconds, ssh
+(your ssh agent) from the next vmchamp start. No restart.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
 		examples: []string{
 			"vmchamp auth add claude",
-			"vmchamp auth add claude -m api",
+			"vmchamp auth add -m api claude ssh",
 		},
 	},
 	"auth rm": {
 		usage: []string{"auth rm [-m NAME|DIR] TOOL..."},
-		about: `Take the login of vmchamp auth TOOL (claude) out of the project's
-machine. Its bridge does it within seconds; a login of its own stays.`,
+		about: `Take a login out of the project's machine: claude within seconds
+(one of its own stays), ssh from the next vmchamp start.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
 		},
 		examples: []string{
 			"vmchamp auth rm claude",
-			"vmchamp auth rm claude -m api",
+			"vmchamp auth rm -m api ssh",
 		},
+	},
+	"auth claude status": {
+		usage: []string{"auth claude status"},
+		about: `Show the login machine auth, its token and sign-in end, and the
+machines with auth = claude: whether each has the current token.`,
+		opts:     [][2]string{},
+		examples: []string{"vmchamp auth claude status"},
 	},
 	"auth claude login": {
 		usage: []string{"auth claude login"},
@@ -611,7 +619,7 @@ and warnings. Read-only.`,
 		},
 	},
 	"unattended desktop": {
-		usage: []string{"unattended desktop [-m NAME|DIR] [--stop]"},
+		usage: []string{"unattended desktop [options]"},
 		about: `Start the running machine's desktop, forward it to a VNC socket on
 the host until killed, and print it as one JSON line. Opens no viewer.`,
 		opts: [][2]string{
@@ -670,7 +678,7 @@ Remove the dir if mounts open made it.`,
 		},
 	},
 	"mounts add": {
-		usage: []string{"mounts add [-m NAME|DIR | --global] [--rw [--yes]] DIR..."},
+		usage: []string{"mounts add [options] DIR..."},
 		about: `Mount host dirs in the machine, read-only unless --rw. The next start
 applies it; /work and the home stay.`,
 		opts: [][2]string{

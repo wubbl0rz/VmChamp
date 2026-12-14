@@ -17,7 +17,7 @@ func TestSaveLoad(t *testing.T) {
 	if s, err := Load(path); s != nil || err != nil {
 		t.Fatalf("missing file: %v %v", s, err)
 	}
-	want := Settings{Name: "my-app", Distro: "fedora", Backend: engine.BackendVM, CPUs: 7, MemMiB: 21504, DiskGiB: 50, Network: engine.NetAll, SSHAgent: true, GitName: "Max = Mustermann", GitEmail: "m@x"}
+	want := Settings{Name: "my-app", Distro: "fedora", Backend: engine.BackendVM, CPUs: 7, MemMiB: 21504, DiskGiB: 50, Network: engine.NetAll, Auth: []string{"ssh"}, GitName: "Max = Mustermann", GitEmail: "m@x"}
 	saved := want
 	saved.TakeHost(Host{Timezone: "Europe/Berlin", Locale: "de_DE.UTF-8"})
 	if err := saved.Save(path, "/p"); err != nil {
@@ -99,7 +99,7 @@ func TestFit(t *testing.T) {
 
 func TestDefaults(t *testing.T) {
 	s := Defaults(Host{CPUs: 8, MemMiB: 32000, GitName: "M", GitEmail: "m@x", Timezone: "UTC", Locale: "C.UTF-8"})
-	if s.CPUs != 4 || s.MemMiB != 8192 || s.GitName != "M" || s.Timezone != "UTC" || s.SSHAgent || s.Nested || s.Network != engine.DefaultNetwork(s.Backend) {
+	if s.CPUs != 4 || s.MemMiB != 8192 || s.GitName != "M" || s.Timezone != "UTC" || s.Auth != nil || s.Nested || s.Network != engine.DefaultNetwork(s.Backend) {
 		t.Errorf("Defaults = %+v", s)
 	}
 	if s := Defaults(Host{CPUs: 8, MemMiB: 32000, VMs: true}); s.Backend != engine.BackendVM || s.Network != engine.NetInternet {
@@ -369,7 +369,6 @@ func TestParseErrors(t *testing.T) {
 		"backend = \"vm\"\n":                                             `cpus and memory are missing`,
 		"backend = \"vm\"\ncpus = 1\nmemory = 512\nnested = \"maybe\"\n": `line 4: nested: want true or false, not a string`,
 		"backend = \"vm\"\nclone = \"true\"\n":                           `line 2: clone: want true or false, not a string`,
-		"backend = \"vm\"\nssh_agent = 1\n":                              `line 2: ssh_agent: want true or false, not a number`,
 		"backend = \"qemu\"\n":                                           `line 1: backend: "qemu" is not a backend: `,
 		"backend = [\"vm\"]\n":                                           `line 1: backend: want a string in quotes, as "x", not a list`,
 		"distro = \"plan9\"\nbackend = \"vm\"\n":                         `line 1: distro: "plan9" is not a known Linux`,

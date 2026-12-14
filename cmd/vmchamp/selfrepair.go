@@ -48,6 +48,10 @@ type repairEnv struct {
 	orphans  func(ctx context.Context) ([]orphanSet, error)
 	leftover func(ctx context.Context) []check.Leftover
 	remove   func(ctx context.Context, path string) error
+	// setups are the ssh entries and Include lines of other setups that
+	// are gone; dropSetup removes one (runcfg.RemoveStaleSetup).
+	setups    func() []runcfg.StaleSetup
+	dropSetup func(runcfg.StaleSetup) error
 	// usbRules are the USB access rules no project uses and the rule
 	// file without them ("": none left); writeRules writes it with sudo.
 	usbRules   func() (unused []usb.Spec, rest string, err error)
@@ -64,8 +68,18 @@ type orphanSet struct {
 
 func hostRepairEnv(home string) repairEnv {
 	return repairEnv{
-		assets:  engine.RepairVMAssets,
-		include: func() (runcfg.IncludeState, error) { return runcfg.FixInclude(home, sshSetup(home).Include) },
+		assets: engine.RepairVMAssets,
+		include: func() (runcfg.IncludeState, error) {
+			// Another setup's Include comes with its subdir and mark, as
+			// at start: an Include without its subdir is one whose setup
+			// is gone (runcfg.StaleSetups).
+			if s := sshSetup(home); s.Own {
+				if err := mkSSHSetup(home); err != nil {
+					return runcfg.IncludeMissing, err
+				}
+			}
+			return runcfg.FixInclude(home, sshSetup(home).Include)
+		},
 		builder: func() (bool, int64) {
 			if !engine.HasQBuilder() {
 				return false, 0
@@ -93,7 +107,12 @@ func hostRepairEnv(home string) repairEnv {
 			}
 			return ls
 		},
-		remove:   removeHome,
+		remove: removeHome,
+		setups: func() []runcfg.StaleSetup { return check.StaleSSHSetups(home) },
+		dropSetup: func(s runcfg.StaleSetup) error {
+			_, err := runcfg.RemoveStaleSetup(home, s, check.SetupGone)
+			return err
+		},
 		usbRules: unusedRules,
 		writeRules: func(ctx context.Context, content string) error {
 			return writeSystemFile(ctx, usb.RuleFile, content)
@@ -135,7 +154,8 @@ func hostOrphans(ctx context.Context) ([]orphanSet, error) {
 // projects. At once: the vm tools are extracted anew and checked (only checked
 // while a vm machine runs from them), and the ssh Include is fixed. After
 // asking: the builder vm, build containers a killed build left, ssh
-// entries of gone machines (check.RepairKinds) and USB access rules no
+// entries of gone machines, the ssh entries and Include lines of other
+// setups that are gone (check.RepairKinds) and USB access rules no
 // project uses (with sudo) are removed.
 func selfRepair(ctx context.Context, args []string) error {
 	fl, yes := selfRepairFlags()
@@ -227,6 +247,20 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 				},
 			})
 		}
+	}
+	for _, s := range env.setups() {
+		what := "the ssh entries of the removed setup " + tildeHome(s.ConfigDir, home)
+		if s.ConfigDir == "" {
+			what = "the Include line for " + tildeHome(s.Dir, home)
+		}
+		parts = append(parts, repairPart{
+			label:  "ssh setups",
+			detail: check.StaleSetupText(home, s),
+			remove: what,
+			do: func(ctx context.Context) (string, error) {
+				return "removed " + what, env.dropSetup(s)
+			},
+		})
 	}
 	switch un, rest, err := env.usbRules(); {
 	case err != nil:

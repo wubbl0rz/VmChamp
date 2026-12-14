@@ -23,6 +23,9 @@ under `VMCHAMP_DIR` NAME.ID.vmchamp, see [start](start.md)), its state and
 its project directory, or `scratch`. A running machine also shows its CPU and
 memory use, and a vm its disk use: what its own layer on the shared base disk
 takes. A machine of a project you cannot read is marked as another user's.
+Below the list, a note per machine that waits for your decision on network
+rules (`myapp: 3 asks open for network rules`, decided in `vmchamp filter -m
+myapp`).
 
 ls covers every engine vmchamp knows: the host's Docker and rootless Podman
 sockets, `DOCKER_HOST`, and engines recorded in project settings. It changes

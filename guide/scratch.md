@@ -36,7 +36,8 @@ Other commands take its name with `-m`: `vmchamp stop -m try`,
   lowercase letters, digits, `-` and `_`, at most 32.
 - A new one runs setup first, proposing the smallest size (2 CPUs, 4 GiB).
   `KEY=VALUE` (setup's [keys](setup.md#keyvalue)) gives its settings without
-  the form, `--yes` takes the proposed ones for what is not given:
+  the form and takes the proposal for the rest; `--yes` alone takes the
+  whole proposal:
   `vmchamp scratch -m try -d network=internet distro=fedora`. Without a
   terminal one of the two is needed. Later `vmchamp setup -m try KEY=VALUE`
   changes them; scratch refuses `KEY=VALUE` then.

@@ -1,4 +1,4 @@
-//go:build vmlive
+//go:build e2e
 
 package e2e
 
@@ -15,6 +15,13 @@ import (
 )
 
 var helloRe = regexp.MustCompile(`Hello (from Docker!|Podman World)`)
+
+// hubMirror is where tests pull Docker Hub's official images from:
+// Google's public mirror of Docker Hub, without Docker Hub's anonymous
+// pull limit (100 an hour, hit by the weekly from an empty cache), and
+// without a login. Only mirror.gcr.io serves a pull (its layers too).
+// vmchamp itself still pulls from Docker Hub.
+const hubMirror = "mirror.gcr.io/library/"
 
 // podmanRefused is the keyword of why start refuses feature podman on b/d
 // ("rootless" engine, "alma8" container), "" if allowed. Wording:
@@ -83,7 +90,7 @@ func podmanChecks(t *testing.T, m *machine, withDocker bool) (vol string) {
 	}
 	t.Logf("podman info: %s", strings.TrimSpace(out))
 	t1 := time.Now()
-	out, err = m.ssh(t, 5*time.Minute, "podman run --rm hello-world 2>&1")
+	out, err = m.ssh(t, 5*time.Minute, "podman run --rm "+hubMirror+"hello-world 2>&1")
 	if err != nil || !helloRe.MatchString(out) {
 		t.Errorf("podman run --rm hello-world: %v\n%s", err, indent(out))
 	}
@@ -93,7 +100,7 @@ func podmanChecks(t *testing.T, m *machine, withDocker bool) (vol string) {
 			t.Errorf("a docker command with podman alone: %s", out)
 		}
 	}
-	out, err = m.ssh(t, 5*time.Minute, "podman run --rm -v /work:/w:ro docker.io/library/alpine:latest sh -c 'id -u; ls /w; wget -q -O /dev/null https://deb.debian.org/ && echo reached' 2>&1")
+	out, err = m.ssh(t, 5*time.Minute, "podman run --rm -v /work:/w:ro "+hubMirror+"alpine:latest sh -c 'id -u; ls /w; wget -q -O /dev/null https://deb.debian.org/ && echo reached' 2>&1")
 	if err != nil || !regexp.MustCompile(`(?m)^0$`).MatchString(out) || !regexp.MustCompile(`(?m)^probe$`).MatchString(out) || !strings.Contains(out, "reached") {
 		t.Errorf("a container with /work and the internet: %v\n%s", err, indent(out))
 	}
@@ -150,7 +157,7 @@ func dockerChecks(t *testing.T, m *machine) {
 		t.Errorf("docker version: %v\n%s", err, indent(out))
 	}
 	t1 := time.Now()
-	out, err := m.ssh(t, 5*time.Minute, "docker run --rm hello-world 2>&1")
+	out, err := m.ssh(t, 5*time.Minute, "docker run --rm "+hubMirror+"hello-world 2>&1")
 	if err != nil || !helloRe.MatchString(out) {
 		t.Errorf("docker run --rm hello-world: %v\n%s", err, indent(out))
 	}
@@ -174,9 +181,9 @@ func dockerChecks(t *testing.T, m *machine) {
 	}
 	t.Logf("Docker's firewall backend nftables: %v", nft)
 	// A published port reaches the container via the machine's address (DNAT).
-	out, err = m.ssh(t, 5*time.Minute, `docker run --rm alpine:latest wget -q -O /dev/null https://deb.debian.org/ && echo reached; `+
-		`docker run -d --name vmchamptest-web -p 18080:80 busybox:latest sh -c 'echo served > /i.html; exec httpd -f -p 80 -h /' >/dev/null && `+
-		`ip=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p') && sleep 1 && docker run --rm alpine:latest wget -q -O - http://$ip:18080/i.html; `+
+	out, err = m.ssh(t, 5*time.Minute, `docker run --rm `+hubMirror+`alpine:latest wget -q -O /dev/null https://deb.debian.org/ && echo reached; `+
+		`docker run -d --name vmchamptest-web -p 18080:80 `+hubMirror+`busybox:latest sh -c 'echo served > /i.html; exec httpd -f -p 80 -h /' >/dev/null && `+
+		`ip=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p') && sleep 1 && docker run --rm `+hubMirror+`alpine:latest wget -q -O - http://$ip:18080/i.html; `+
 		`docker rm -f vmchamptest-web >/dev/null 2>&1`)
 	if err != nil || !strings.Contains(out, "reached") || !strings.Contains(out, "served") {
 		t.Errorf("a container with the internet, a published port: %v\n%s", err, indent(out))

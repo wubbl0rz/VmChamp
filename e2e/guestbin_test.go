@@ -1,4 +1,4 @@
-//go:build vmlive
+//go:build e2e
 
 package e2e
 
@@ -29,7 +29,7 @@ func guestBinCheck(t *testing.T, m *machine) {
 		`sudo mount -o remount,rw /.vmchamp 2>/dev/null; `+
 		`if sudo sh -c 'echo x >> /.vmchamp/vmchamp' 2>/dev/null; then echo writable; else echo read-only; fi; `+
 		`sudo mount -o remount,ro /.vmchamp 2>/dev/null; `+
-		`systemctl show -P ConditionResult vmchamp-hostname; `+
+		`systemctl show -p ConditionResult --value vmchamp-hostname; `+
 		`systemctl is-active vmchamp-reclaimd; `+
 		`if test -e /sys/fs/cgroup/memory.reclaim; then echo reclaim; else echo no-reclaim; fi`)
 	lines := strings.Split(strings.TrimSpace(out), "\n")

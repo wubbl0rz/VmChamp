@@ -376,7 +376,7 @@ be deleted; `features rm` takes it out of a project.
 ## vmchamp features test
 
 ```text
-Usage: vmchamp features test NAME [options]
+Usage: vmchamp features test [options] NAME
 
 Install a feature in throwaway layers on each Linux, as a start
 would, and show a table of the results.

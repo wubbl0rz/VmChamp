@@ -264,6 +264,8 @@ Common needs (suggest only what the task needs, the narrowest rule):
   check, so this goes by the name's addresses: suggest it only for hosts
   whose addresses are their own)
 - Go modules: `allow name/https @go:@https`; Rust: `@crates`, `@rustup`
+- mise (feature mise): `allow name/https @mise:@https` (mise itself; the
+  tools it installs come from their own hosts, often `@github`)
 - Nix and devbox (feature nix): `allow name/https @nix:@https` (flake
   inputs from GitHub: `@github`)
 - docker/podman pulls from Docker Hub: `allow name/https @docker-hub:@https`
@@ -308,8 +310,16 @@ In both, tell the user what you need; do not work around it.
 - Packages: with sudo, the distro's package manager (`sudo apt-get
   install ...`, `sudo dnf install ...`, `sudo pacman -S ...`); without
   network access to its mirrors, ask for a rule (above). Tools for
-  your account alone: mise (if the feature is on), pip/npm/cargo in the home or
-  the project. Installs outside the home and `/work` are lost when the
+  your account alone: mise (if the feature is on), with the feature nix
+  `devbox global add PKG` (the Nix store is in the home and stays; the
+  package is on the PATH in the same shell), pip/npm/cargo in the home or
+  the project.
+- Claude Code's login may come from the host (`vmchamp auth` there):
+  vmchamp then keeps `~/.claude/.credentials.json` current. Do not run
+  `/login` or `claude auth logout` here, nor edit that file: a login of
+  the machine's own makes vmchamp leave it alone. When Claude Code says
+  its login expired, ask the user to run `vmchamp auth claude refresh` on
+  the host (`vmchamp auth claude login` once the sign-in ended). Installs outside the home and `/work` are lost when the
   machine is replaced: say so if it matters, or suggest the feature or
   the project's custom setup (the user's script, `run_layer` in
   `vmchamp setup`; `vmchamp-info --json`: `custom`, `custom_user`).

@@ -111,7 +111,7 @@ A read-only mount has neither problem: the machine can only read it.
 ## vmchamp mounts add
 
 ```text
-Usage: vmchamp mounts add [-m NAME|DIR | --global] [--rw [--yes]] DIR...
+Usage: vmchamp mounts add [options] DIR...
 
 Mount host dirs in the machine, read-only unless --rw. The next start
 applies it; /work and the home stay.
@@ -172,9 +172,12 @@ outside `/work` with the host's tools.
 - **MACHINE_PATH** is absolute in the machine (`/var/log`,
   `/home/champ/build`). A relative one (`build`) is in the machine user's
   home. Tab completion offers the machine user's home and `/work`, and
-  when the machine runs the dirs in it.
+  when the machine runs the dirs in it (over its ssh entry; it never starts
+  the machine and gives up after 2 seconds). The shell turns an unquoted
+  `~/x` into the host's home: quote it (`'~/x'`) for the machine user's.
 - **HOST_DIR** must be empty, or not there yet: then it is made (its parent
-  must exist) and `close` removes it again. Refused: a dir that is a mount
+  must exist) and `close` removes it again. A literal `~/…` (as zsh
+  completes it) is taken as in your home. Refused: a dir that is a mount
   point already, and one in the project directory, the machine's home on
   the host or its mounts (the machine has those, so its files would show
   inside themselves).
