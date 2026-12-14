@@ -76,11 +76,13 @@ func testOwnSSHAgent(t *testing.T, backend string) {
 		t.Fatalf("ssh-add decoy: %v %s", err, out)
 	}
 	// vmchamp's agent goes at the end, as a reboot would take it.
+	// Key names are the host's (one setup for the run): one pair per backend.
+	gh, sg := "github-"+backend, "signing-"+backend
 	defer killOwnAgent(t, m)
 
 	if !st.step("auth ssh add", func(t *testing.T) {
-		m.must(t, startTimeout, "auth", "ssh", "add", filepath.Join(keys, "github"))
-		m.must(t, startTimeout, "auth", "ssh", "add", "--confirm", filepath.Join(keys, "signing"))
+		m.must(t, startTimeout, "auth", "ssh", "add", "--name", gh, filepath.Join(keys, "github"))
+		m.must(t, startTimeout, "auth", "ssh", "add", "--confirm", "--name", sg, filepath.Join(keys, "signing"))
 		m.start(t, startTimeout)
 	}) {
 		return
@@ -89,17 +91,17 @@ func testOwnSSHAgent(t *testing.T, backend string) {
 	st.check("only its keys, by name", func(t *testing.T) {
 		for _, env := range [][]string{nil, {"SSH_AUTH_SOCK=" + decoy}} {
 			out := sshWith(t, m, env, "ssh-add -l")
-			if !strings.Contains(out, " github (ED25519)") || !strings.Contains(out, " signing (ED25519)") || strings.Contains(out, "decoy") {
+			if !strings.Contains(out, " "+gh+" (ED25519)") || !strings.Contains(out, " "+sg+" (ED25519)") || strings.Contains(out, "decoy") {
 				t.Errorf("host env %q: ssh-add -l:\n%s", env, indent(out))
 			}
 		}
-		if in := m.infoJSON(t); !slices.Equal(in.SSHKeys, []string{"github", "signing"}) {
+		if in := m.infoJSON(t); !slices.Equal(in.SSHKeys, []string{gh, sg}) {
 			t.Errorf("vmchamp-info ssh_keys: %q", in.SSHKeys)
 		}
 	})
 
 	st.check("git signing without confirm", func(t *testing.T) {
-		if out := m.sh(t, signWith("github")); !strings.Contains(out, "sign=0") {
+		if out := m.sh(t, signWith(gh)); !strings.Contains(out, "sign=0") {
 			t.Errorf("sign:\n%s", indent(out))
 		}
 	})
@@ -112,7 +114,7 @@ func testOwnSSHAgent(t *testing.T, backend string) {
 			before := len(code.FindAllStringSubmatch(notifications(), -1))
 			done := make(chan string, 1)
 			go func() {
-				out, _ := m.ssh(t, sshTimeout, signWith("signing"))
+				out, _ := m.ssh(t, sshTimeout, signWith(sg))
 				done <- out
 			}()
 			var c string
@@ -150,35 +152,35 @@ func testOwnSSHAgent(t *testing.T, backend string) {
 			t.Errorf("not signed after 10m:\n%s", indent(out))
 		}
 		n := len(code.FindAllString(notifications(), -1))
-		if out := m.sh(t, signWith("signing")); !strings.Contains(out, "sign=0") || len(code.FindAllString(notifications(), -1)) != n {
+		if out := m.sh(t, signWith(sg)); !strings.Contains(out, "sign=0") || len(code.FindAllString(notifications(), -1)) != n {
 			t.Errorf("within 10m: asked again or not signed:\n%s", indent(out))
 		}
 	})
 
 	st.check("the machine cannot add or remove keys", func(t *testing.T) {
 		out, _ := m.ssh(t, sshTimeout, `ssh-keygen -q -t ed25519 -N "" -f /tmp/x >/dev/null 2>&1; ssh-add /tmp/x; ssh-add -D; ssh-add -l`)
-		if !strings.Contains(out, "agent refused operation") || !strings.Contains(out, " github (ED25519)") || strings.Count(out, "(ED25519)") != 2 {
+		if !strings.Contains(out, "agent refused operation") || !strings.Contains(out, " "+gh+" (ED25519)") || strings.Count(out, "(ED25519)") != 2 {
 			t.Errorf("add/remove:\n%s", indent(out))
 		}
 	})
 
 	st.check("rm, unload, start loads", func(t *testing.T) {
-		m.must(t, startTimeout, "auth", "ssh", "rm", "github")
-		if out := m.sh(t, "ssh-add -l"); strings.Contains(out, "github") || !strings.Contains(out, "signing") {
+		m.must(t, startTimeout, "auth", "ssh", "rm", gh)
+		if out := m.sh(t, "ssh-add -l"); strings.Contains(out, gh) || !strings.Contains(out, sg) {
 			t.Errorf("after rm:\n%s", indent(out))
 		}
 		m.must(t, startTimeout, "auth", "ssh", "unload")
-		if out := m.start(t, startTimeout); !strings.Contains(out, "loaded key signing") {
+		if out := m.start(t, startTimeout); !strings.Contains(out, "loaded key "+sg) {
 			t.Errorf("start did not load:\n%s", indent(out))
 		}
-		if out := m.sh(t, "ssh-add -l"); !strings.Contains(out, " signing (ED25519)") {
+		if out := m.sh(t, "ssh-add -l"); !strings.Contains(out, " "+sg+" (ED25519)") {
 			t.Errorf("after start:\n%s", indent(out))
 		}
 	})
 
 	st.check("a line per use in the bridge's log", func(t *testing.T) {
 		b, _ := os.ReadFile(m.bridgeLogPath())
-		for _, want := range []string{"sign a git commit or tag with github · signed", "with signing · denied", "with signing · signed"} {
+		for _, want := range []string{"sign a git commit or tag with " + gh + " · signed", "with " + sg + " · denied", "with " + sg + " · signed"} {
 			if !strings.Contains(string(b), want) {
 				t.Errorf("bridge log lacks %q:\n%s", want, indent(string(b)))
 			}

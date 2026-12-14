@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -123,6 +124,10 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 		say("ssh agent: %v", err)
 		return nil
 	}
+	// x/crypto's agent server logs each refusal ("agent 17: refused by
+	// vmchamp") with the standard logger; the proxy says them itself.
+	log.SetFlags(0)
+	log.SetOutput(agentLogFilter{say})
 	sock, err := sshMachineSock(p.Name)
 	if err != nil {
 		say("ssh agent: %v", err)
@@ -561,4 +566,18 @@ func under(path, dir string) bool {
 	}
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+}
+
+// agentLogFilter is the bridge's standard logger: the agent server's
+// lines go (the proxy logs them in its words), any other line to say.
+type agentLogFilter struct{ say func(string, ...any) }
+
+var agentServerLine = regexp.MustCompile(`^agent \d+: `)
+
+func (f agentLogFilter) Write(b []byte) (int, error) {
+	line := strings.TrimSpace(string(b))
+	if !agentServerLine.MatchString(line) {
+		f.say("%s", line)
+	}
+	return len(b), nil
 }

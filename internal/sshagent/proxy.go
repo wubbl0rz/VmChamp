@@ -320,11 +320,17 @@ func shortFP(fp string) string {
 	return fp
 }
 
-func (c *conn) Add(agent.AddedKey) error   { return errRefused }
-func (c *conn) Remove(ssh.PublicKey) error { return errRefused }
-func (c *conn) RemoveAll() error           { return errRefused }
-func (c *conn) Lock([]byte) error          { return errRefused }
-func (c *conn) Unlock([]byte) error        { return errRefused }
+// refuse logs what the machine asked for and is errRefused.
+func (c *conn) refuse(what string) error {
+	c.p.logf("ssh agent: %s · refused", what)
+	return errRefused
+}
+
+func (c *conn) Add(agent.AddedKey) error   { return c.refuse("adding a key") }
+func (c *conn) Remove(ssh.PublicKey) error { return c.refuse("removing a key") }
+func (c *conn) RemoveAll() error           { return c.refuse("removing all keys") }
+func (c *conn) Lock([]byte) error          { return c.refuse("locking the agent") }
+func (c *conn) Unlock([]byte) error        { return c.refuse("unlocking the agent") }
 func (c *conn) Signers() ([]ssh.Signer, error) {
 	return nil, fmt.Errorf("signers: %w", errRefused)
 }

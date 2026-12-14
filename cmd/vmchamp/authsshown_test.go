@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -202,5 +203,17 @@ func TestStartSSHKeysNoTerminal(t *testing.T) {
 	}
 	if !strings.Contains(b.String(), "key unknown is not known to vmchamp") {
 		t.Errorf("said:\n%s", b.String())
+	}
+}
+
+// The agent server's own lines leave the bridge's log; other lines of the
+// standard logger stay.
+func TestAgentLogFilter(t *testing.T) {
+	var got []string
+	f := agentLogFilter{func(format string, a ...any) { got = append(got, fmt.Sprintf(format, a...)) }}
+	f.Write([]byte("agent 17: refused by vmchamp\n"))
+	f.Write([]byte("something else\n"))
+	if !slices.Equal(got, []string{"something else"}) {
+		t.Errorf("%q", got)
 	}
 }
