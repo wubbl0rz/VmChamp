@@ -36,7 +36,7 @@ one), the blocked record or logs.
 Mounts and USB devices (settings `mounts` and `devices`) stay here: they are
 this host's paths and devices. Set them up on the target again
 (`vmchamp mounts add`, `vmchamp setup devices=...`). Global mounts and open
-sshfs mounts (`vmchamp mounts open`) do not go either. The ssh agent and
+sshfs mounts (`vmchamp mounts open`) do not go either. The ssh agent (`auth = ssh`) and
 clipboard settings go and use the target's.
 
 The target directory is written as scp takes it: `~/src/app` and `src/app` are

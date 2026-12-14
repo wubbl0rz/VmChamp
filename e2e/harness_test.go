@@ -134,7 +134,7 @@ func (m *machine) settings() string {
 	if m.network != "" {
 		fmt.Fprintf(&b, "network = %q\n", m.network)
 	}
-	fmt.Fprintf(&b, "ssh_agent = false\nclone = %t\ngit_name = \"vmchamp live\"\ngit_email = \"live@vmchamp.invalid\"\n", m.clone)
+	fmt.Fprintf(&b, "clone = %t\ngit_name = \"vmchamp live\"\ngit_email = \"live@vmchamp.invalid\"\n", m.clone)
 	return b.String()
 }
 
@@ -173,9 +173,9 @@ func (m *machine) setSetting(t testing.TB, key, value string) {
 	switch key {
 	case "cpus", "memory", "disk":
 		kind = tomlkv.Int
-	case "nested", "balloon", "ssh_agent", "clone", "sudo":
+	case "nested", "balloon", "clone", "sudo":
 		kind = tomlkv.Bool
-	case "features":
+	case "features", "auth":
 		kind = tomlkv.List
 	}
 	if err := os.WriteFile(m.settingsFile(), tomlkv.Set(b, key, tomlkv.Format(kind, value)), 0o644); err != nil {

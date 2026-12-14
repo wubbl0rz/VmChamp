@@ -17,7 +17,7 @@ func TestFormatTOML(t *testing.T) {
 	s := Settings{
 		Name: "app", Distro: "debian", Backend: engine.BackendContainer,
 		Engine: engine.KindDocker, EngineHost: "unix:///run/docker.sock",
-		Network: engine.NetFiltered, Features: "docker,mise", SSHAgent: true,
+		Network: engine.NetFiltered, Features: "docker,mise", Auth: []string{"claude", "ssh"},
 		Clone: true, CloneID: "0123abcd", NoSudo: true, Clipboard: ClipboardQuiet,
 		GitName: `Ann "A" O'Neil`, GitEmail: "ann@example.org",
 	}
@@ -27,10 +27,10 @@ distro = "debian"
 backend = "container"
 network = "filtered"
 features = ["docker", "mise"]
-ssh_agent = true
 clone = true
 sudo = false
 clipboard = "quiet"
+auth = ["claude", "ssh"]
 git_name = "Ann \"A\" O'Neil"
 git_email = "ann@example.org"
 
@@ -114,7 +114,7 @@ func TestSet(t *testing.T) {
 		{[][2]string{{"features", "mise,docker"}}, func(s Settings) bool { return s.Features == "docker,mise" }},
 		{[][2]string{{"features", "docker"}, {"features", "none"}}, func(s Settings) bool { return s.Features == "" }},
 		{[][2]string{{"sudo", "no"}}, func(s Settings) bool { return s.NoSudo }},
-		{[][2]string{{"nested", "true"}, {"ssh_agent", "yes"}, {"clone", "on"}}, func(s Settings) bool { return s.Nested && s.SSHAgent && s.Clone }},
+		{[][2]string{{"nested", "true"}, {"auth", "ssh,claude"}, {"clone", "on"}}, func(s Settings) bool { return s.Nested && s.AuthSSH() && s.AuthClaude() && s.Clone }},
 		{[][2]string{{"clipboard", "quiet"}}, func(s Settings) bool { return s.Clipboard == ClipboardQuiet }},
 		{[][2]string{{"name", "other"}}, func(s Settings) bool { return s.Name == "other" }},
 		{[][2]string{{"distro", "fedora"}}, func(s Settings) bool { return s.Distro != "debian" && strings.HasPrefix(s.Distro, "fedora") }},

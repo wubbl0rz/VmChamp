@@ -276,7 +276,6 @@ func advancedRows(s *Settings, h Host) []ui.Row {
 		clone.Locked = func() string { return noGitNote }
 	}
 	return append(rows,
-		yesNoRow("ssh agent", &s.SSHAgent, "your keys, via your ssh agent", "no keys from the host"),
 		ui.Row{
 			Label: "nested", Value: func() string { return yesNo(s.Nested) }, Values: yesNoValues, Hidden: lacks(s, engine.SizeNested),
 			Note: func() string { return pick(s.Nested, "VMs inside, group kvm", "no VMs inside") },
@@ -328,7 +327,6 @@ func advancedChanges(s *Settings, h Host) []string {
 	if h.GitName != "" && h.GitEmail != "" {
 		add((s.GitName != "") != (d.GitName != ""), "git", yesNo(s.GitName != ""))
 	}
-	add(s.SSHAgent != d.SSHAgent, "ssh agent", yesNo(s.SSHAgent))
 	add(sz.Has(engine.SizeNested) && s.Nested != d.Nested, "nested", yesNo(s.Nested))
 	add(s.Clone != d.Clone, "clone", yesNo(s.Clone))
 	add(s.Clipboard != d.Clipboard, "clipboard", s.Clipboard.String())
@@ -643,13 +641,17 @@ func authValue(s *Settings) string {
 }
 
 // loginDescs say what each tool of AuthTools gets from vmchamp auth.
-var loginDescs = map[string]string{"claude": "Claude Code gets the login of vmchamp auth claude"}
+var loginDescs = map[string]string{
+	"claude": "Claude Code gets the login of vmchamp auth claude",
+	"ssh":    "your keys, via your ssh agent",
+}
 
 // loginsRow is the form's logins row, the setting auth: a Sub with a tick
-// per tool of AuthTools, as the features. Runtime, not a feature: the
-// machine's bridge hands the login on, live, no rebuild. A ticked tool
-// without a shared login on the host (Host.LoginWarns) warns in yellow,
-// but saves: the machine gets the login once there is one.
+// per tool of AuthTools, as the features. Runtime, not a feature: no
+// rebuild (claude: the machine's bridge hands the login on, live; ssh: the
+// ssh entry start writes). A ticked tool without a login on the host
+// (Host.LoginWarns: no shared login, no ssh agent) warns in yellow, but
+// saves: the machine gets the login once there is one.
 func loginsRow(s *Settings, h Host) ui.Row {
 	var sub []ui.Row
 	for _, t := range AuthTools {
@@ -678,7 +680,7 @@ func loginsRow(s *Settings, h Host) ui.Row {
 	return ui.Row{
 		Label: "logins",
 		Value: func() string { return authValue(s) },
-		Note:  func() string { return "experimental: shared logins of vmchamp auth" },
+		Note:  func() string { return "shared logins of vmchamp auth: claude, ssh" },
 		Warn: func() string {
 			var ws []string
 			for _, t := range s.Auth {

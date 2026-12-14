@@ -2,6 +2,7 @@ package settings
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
@@ -36,6 +37,26 @@ func TestLoginsRow(t *testing.T) {
 	claude.Move(-1)
 	if s.Auth != nil || row.Warn() != "" {
 		t.Errorf("unticked: %q, warn %q", s.Auth, row.Warn())
+	}
+
+	// ssh is a tool of the row too: ticked without an ssh agent on the
+	// host it warns, but saves; KEY=VALUE auth=ssh,claude sets both.
+	s.Auth = nil
+	warn := "ssh: no ssh agent on the host (SSH_AUTH_SOCK)"
+	rows = Rows(&s, Host{Engine: true, LoginWarns: map[string]string{"ssh": warn}})
+	row, ssh := rowNamed(rows, "logins"), rowNamed(rows, "ssh")
+	if ssh.Move == nil || ssh.Note() != "your keys, via your ssh agent" {
+		t.Fatalf("no ssh in the logins row: %+v", row)
+	}
+	ssh.Move(1)
+	if !s.AuthSSH() || s.AuthClaude() || row.Value() != "ssh" || row.Warn() != warn || ssh.Warn() != warn {
+		t.Errorf("ssh ticked: %q %q, warn %q %q", s.Auth, row.Value(), row.Warn(), ssh.Warn())
+	}
+	if err := s.Set(Host{}, "auth", "ssh,claude"); err != nil || !slices.Equal(s.Auth, []string{"claude", "ssh"}) {
+		t.Errorf("auth=ssh,claude: %v %q", err, s.Auth)
+	}
+	if err := s.Set(Host{}, "ssh_agent", "true"); err == nil || !strings.Contains(err.Error(), `unknown key "ssh_agent"`) {
+		t.Errorf("ssh_agent=true: %v", err)
 	}
 
 	// With a login: no warning.

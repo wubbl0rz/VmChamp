@@ -337,7 +337,7 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.WriteString("mounts = [\"~/data:rw\", \"/srv/shared\"]\ndevices = [\"1050:0407\"]\nssh_agent = true\nclipboard = \"quiet\"\n")
+	f.WriteString("mounts = [\"~/data:rw\", \"/srv/shared\"]\ndevices = [\"1050:0407\"]\nauth = [\"ssh\"]\nclipboard = \"quiet\"\n")
 	f.Close()
 	src, err := forkSource(p, "src/app", false)
 	if err != nil {
@@ -357,7 +357,7 @@ func TestForkShowNamesHostAccess(t *testing.T) {
 	if l := src.leftOut(); l != "mounts and usb devices" {
 		t.Errorf("leftOut %q", l)
 	}
-	if strings.Contains(src.m.Settings, "mounts =") || strings.Contains(src.m.Settings, "devices =") || !strings.Contains(src.m.Settings, "ssh_agent = true") {
+	if strings.Contains(src.m.Settings, "mounts =") || strings.Contains(src.m.Settings, "devices =") || !strings.Contains(src.m.Settings, "auth = [\"ssh\"]") {
 		t.Errorf("sent settings:\n%s", src.m.Settings)
 	}
 	if _, _, err := forkRun(t, src, te, nil); err != nil {

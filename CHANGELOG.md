@@ -71,6 +71,23 @@ section after the version it tags).
 
 ### Changed
 
+- The ssh agent is a login of `vmchamp auth` now: `auth = ["ssh"]`, the
+  tick `ssh` in setup's row `logins` next to `claude`,
+  `vmchamp auth add|rm ssh [-m NAME]`, `vmchamp setup auth=ssh,claude`.
+  The setting `ssh_agent` is gone: a settings file with it is refused:
+  remove the line. Without an ssh agent on the
+  host (`SSH_AUTH_SOCK`), setup, `auth add ssh` and `vmchamp auth` warn,
+  and save anyway. `vmchamp auth` shows the host's agent (its number of
+  keys, never the keys) and the machines with `auth = ssh`: whether their
+  ssh entry forwards it yet or does from the next `vmchamp start`.
+
+- `vmchamp auth` and `vmchamp auth claude status` read like the other
+  reports: a header with the login's state (`logged in`,
+  `not logged in`, `sign-in ended`), the login machine, token and
+  sign-in, a table of the machines (`up to date`, `update pending`,
+  `at its next start`, `none yet`, `own login`), problems last with the
+  command that fixes them.
+
 - setup's engine row (backend container) always has docker and podman
   on ←→. One that is missing is grey with a short why (`podman not
   installed`, `docker not running`); the line below the form says what

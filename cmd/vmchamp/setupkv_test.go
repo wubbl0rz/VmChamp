@@ -48,19 +48,19 @@ func TestSetupPairs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := e.run(t, setup, "-m", e.p.Dir, "ssh_agent=true", "network="+engine.NetFiltered, "clipboard=no")
+	out := e.run(t, setup, "-m", e.p.Dir, "auth=ssh", "network="+engine.NetFiltered, "clipboard=no")
 	wantSaid(t, "setup pairs", out, "network all → filtered, applied now", e.p.Name+"  settings saved")
 	s, err := settings.Load(e.conf)
-	if err != nil || !s.SSHAgent || s.Network != engine.NetFiltered || s.Clipboard != settings.ClipboardNo || s.Backend != before.Backend {
+	if err != nil || !s.AuthSSH() || s.Network != engine.NetFiltered || s.Clipboard != settings.ClipboardNo || s.Backend != before.Backend {
 		t.Errorf("saved: %+v, %v", s, err)
 	}
 	b, _ := os.ReadFile(e.conf)
-	if !strings.HasPrefix(string(b), "# vmchamp setup for "+e.p.Dir+"; change it with: vmchamp setup\n") || !strings.Contains(string(b), "\nssh_agent = true\n") {
+	if !strings.HasPrefix(string(b), "# vmchamp setup for "+e.p.Dir+"; change it with: vmchamp setup\n") || !strings.Contains(string(b), "\nauth = [\"ssh\"]\n") {
 		t.Errorf("file:\n%s", b)
 	}
 
 	// A bad value saves nothing.
-	_, err = plainOut(t, func() error { return setup(e.ctx, []string{"-m", e.p.Dir, "ssh_agent=false", "network=wifi"}) })
+	_, err = plainOut(t, func() error { return setup(e.ctx, []string{"-m", e.p.Dir, "auth=none", "network=wifi"}) })
 	if err == nil || !strings.Contains(err.Error(), `network: "wifi" is not a network: all, internet, filtered`) {
 		t.Errorf("network=wifi: %v", err)
 	}
