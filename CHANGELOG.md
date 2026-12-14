@@ -128,10 +128,6 @@ section after the version it tags).
 - Feature nix: a shell in a fresh home printed `.hooks.sh: No such file
   or directory` until devbox global was first used; devbox's global
   init hook now runs only once devbox made it.
-- Feature nix: `devbox global add`, `rm`, `update`, `install` and
-  `pull` bring the shell up to date themselves (as `refresh-global`
-  does): no "Your devbox environment may be out of date" warning, and
-  the packages are there in the same shell.
 - A setup of its own whose `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) was
   deleted left its `Include` line in `~/.ssh/config` and its
   `~/.ssh/vmchamp/setup-<hash>/` for good. `vmchamp self status` lists
