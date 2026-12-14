@@ -78,7 +78,10 @@ type SSHHost struct {
 	User         string
 	Port         int    // on 127.0.0.1, unless ProxyCommand
 	IdentityFile string // optional
-	ForwardAgent bool   // forward the host's ssh agent (vmchamp setup)
+	// AgentSocket, if set, is the agent ssh forwards: the socket of the
+	// machine's proxy of vmchamp's own agent (auth = ssh, package
+	// sshagent). Never the host's own agent.
+	AgentSocket string
 	// RootIdentityFile is the root key (EnsureRootKey): with it, the
 	// entry has RootAlias too, root's login with that key alone.
 	RootIdentityFile string
@@ -108,7 +111,7 @@ func Alias(id, name string) string {
 }
 
 // OpenAlias is the alias editors started by vmchamp-open use: never with
-// the host's ssh agent, even with SSHHost.ForwardAgent, since the guest
+// an ssh agent, even with SSHHost.AgentSocket, since the guest
 // decides when such a connection happens; only sessions the user starts
 // get the agent. Project names have no dot, so it never names another
 // machine.
@@ -144,8 +147,8 @@ func SSHConfig(h SSHHost) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# managed by vmchamp: %s\n", h.Name)
 	agent := "no"
-	if h.ForwardAgent {
-		agent = "yes"
+	if h.AgentSocket != "" {
+		agent = configPath(h.AgentSocket)
 	}
 	hostBlock(&b, Alias(h.Setup, h.Name), h, agent, "")
 	b.WriteString("\n# for editors vmchamp-open starts: never the ssh agent\n")
@@ -234,7 +237,7 @@ func (h SSHHost) Check() error {
 	if strings.ContainsFunc(h.ProxyCommand, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return fmt.Errorf("the ssh ProxyCommand %q has a control char: ssh's config cannot hold it (a newline in vmchamp's path, an XDG_* dir or the engine's host?)", h.ProxyCommand)
 	}
-	for _, p := range []string{h.IdentityFile, h.RootIdentityFile, h.KnownHostsFile} {
+	for _, p := range []string{h.IdentityFile, h.RootIdentityFile, h.KnownHostsFile, h.AgentSocket} {
 		bad := strings.ContainsAny(p, "\"\\") || strings.Contains(p, "${")
 		for _, r := range p {
 			if r < 0x20 || r == 0x7f {

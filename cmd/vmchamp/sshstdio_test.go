@@ -74,22 +74,22 @@ func TestSSHHost(t *testing.T) {
 	exe, _ := os.Executable()
 	want := runcfg.ProxyCommand(exe, "internal", "ssh-stdio", "--engine", "unix:///run/my engine.sock", "vmchamp-app")
 	// Even a port route goes through ssh-stdio, which reports a stopped machine.
-	h := sshHost(p, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer, PortMappings: port}, "/k", true)
-	if h.Port != 47022 || h.ProxyCommand != want || !h.ForwardAgent || h.IdentityFile != "/k" {
+	h := sshHost(p, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer, PortMappings: port}, "/k", agentFwd{sock: "/run/a/m-app.sock"})
+	if h.Port != 47022 || h.ProxyCommand != want || h.AgentSocket != "/run/a/m-app.sock" || h.IdentityFile != "/k" {
 		t.Errorf("with a port: %+v", h)
 	}
-	h = sshHost(p, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendVM, PortMappings: port, Labels: filtered}, "/k", false)
+	h = sshHost(p, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendVM, PortMappings: port, Labels: filtered}, "/k", agentFwd{})
 	if h.Port != 47022 || h.ProxyCommand != runcfg.ProxyCommand(exe, "internal", "ssh-stdio", "vmchamp-app") {
 		t.Errorf("port, filtered: %+v", h)
 	}
 	if c := runcfg.SSHConfig(h); strings.Contains(c, "HostName") || strings.Contains(c, "Port ") {
 		t.Errorf("entry with a port:\n%s", c)
 	}
-	if h := sshHost(p, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer}, "/k", false); h.ProxyCommand != "" {
+	if h := sshHost(p, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer}, "/k", agentFwd{}); h.ProxyCommand != "" {
 		t.Errorf("no route: %+v", h)
 	}
 
-	h = sshHost(p, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer, Labels: closed}, "/k", false)
+	h = sshHost(p, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer, Labels: closed}, "/k", agentFwd{})
 	if h.Port != 0 || h.ProxyCommand != want {
 		t.Errorf("closed: %+v\nwant ProxyCommand %s", h, want)
 	}
@@ -102,11 +102,11 @@ func TestSSHHost(t *testing.T) {
 	}
 	// vm in closed: vsock, no engine.
 	vm := &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendVM, Vsock: true, Labels: closed}
-	if h := sshHost(p, vm, "/k", false); h.Port != 0 || h.ProxyCommand != runcfg.ProxyCommand(exe, "internal", "ssh-stdio", "vmchamp-app") {
+	if h := sshHost(p, vm, "/k", agentFwd{}); h.Port != 0 || h.ProxyCommand != runcfg.ProxyCommand(exe, "internal", "ssh-stdio", "vmchamp-app") {
 		t.Errorf("vm closed: %+v", h)
 	}
 	vm = &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendVM, PortMappings: port}
-	if h := sshHost(p, vm, "/k", false); h.Port != 47022 || h.ProxyCommand != runcfg.ProxyCommand(exe, "internal", "ssh-stdio", "vmchamp-app") {
+	if h := sshHost(p, vm, "/k", agentFwd{}); h.Port != 47022 || h.ProxyCommand != runcfg.ProxyCommand(exe, "internal", "ssh-stdio", "vmchamp-app") {
 		t.Errorf("vm internet: %+v", h)
 	}
 }
@@ -186,7 +186,7 @@ func TestWriteSSHConfigRoot(t *testing.T) {
 		{Name: "vmchamp-app", Backend: engine.BackendVM, Vsock: true, Labels: closed},
 		{Name: "vmchamp-app", Backend: engine.BackendVM, PortMappings: []engine.PortMapping{{Guest: 22, Host: 47022}}, Labels: map[string]string{engine.HostKeyLabel: hostKey}},
 	} {
-		path, err := writeSSHConfig(p, home, m, "/k", true)
+		path, err := writeSSHConfig(p, home, m, "/k", agentFwd{sock: "/run/a/m-app.sock"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -231,7 +231,7 @@ func TestWriteSSHConfigRoot(t *testing.T) {
 		}
 	}
 	// A machine without a pinned key: no entry.
-	if _, err := writeSSHConfig(p, home, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer}, "/k", true); err == nil || !strings.Contains(err.Error(), "no pinned ssh host key") {
+	if _, err := writeSSHConfig(p, home, &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer}, "/k", agentFwd{sock: "/run/a/m-app.sock"}); err == nil || !strings.Contains(err.Error(), "no pinned ssh host key") {
 		t.Errorf("no host key: %v", err)
 	}
 }

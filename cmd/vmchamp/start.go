@@ -189,6 +189,10 @@ func startMachine(ctx context.Context, p *project.Project, home string, replace 
 	if err != nil {
 		return err
 	}
+	// First: ssh-add may ask for passphrases, ahead of the progress line.
+	if err := startSSHKeys(ctx, os.Stderr, s); err != nil {
+		return err
+	}
 
 	st.task = ui.NewTask(p.Name, started)
 	defer st.task.Stop()
@@ -686,7 +690,7 @@ func (st *starter) connect() error {
 	if err := engine.WaitSSH(ctx, m, 60*time.Second); err != nil {
 		return err
 	}
-	conf, err := writeSSHConfig(p, st.home, m, st.key, st.s.AuthSSH())
+	conf, err := writeSSHConfig(p, st.home, m, st.key, agentFor(p, st.s))
 	if err != nil {
 		return err
 	}

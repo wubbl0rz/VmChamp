@@ -12,7 +12,8 @@ sets keys without asking; network, auth and a few more apply at once.
 
 KEYS:
   name distro backend cpus memory disk nested balloon network features
-  mounts devices clone sudo clipboard notify auth git_name git_email
+  mounts devices clone sudo clipboard notify auth ssh_keys git_name
+  git_email
 
 Options:
   -m, --machine NAME|DIR  the machine, not this directory's
@@ -99,7 +100,7 @@ show.
 | `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. While the machine runs, also `internet (until stop)` and `all (until stop)`: only until it stops, the saved mode stays; each only when it is not the saved mode, neither from `closed`. See [network modes](network.md) |
 | `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
 | `features` | software to install; see [features](features.md) |
-| `logins` | the setting `auth`: a tick per tool whose login the machine gets ([vmchamp auth](auth.md)); none by default; no new machine. `claude` (experimental): the shared login of `vmchamp auth claude`, at once. `ssh`: ssh forwards your ssh agent into the machine, your keys without copying them; the next `vmchamp start` writes it into the machine's ssh entry. A ticked tool without a login on the host warns in yellow (`claude: no shared login yet: vmchamp auth claude login`, `ssh: no ssh agent on the host (SSH_AUTH_SOCK)`), and the form saves it: the machine gets the login once there is one |
+| `logins` | the setting `auth`: a tick per tool whose login the machine gets ([vmchamp auth](auth.md)); none by default; no new machine. `claude` (experimental): the shared login of `vmchamp auth claude`, at once. `ssh`: the keys of `ssh_keys`, through vmchamp's own ssh agent (`vmchamp auth ssh add`); the next `vmchamp start` writes it into the machine's ssh entry. A ticked tool without a login on the host warns in yellow (`claude: no shared login yet: vmchamp auth claude login`), and the form saves it: the machine gets the login once there is one |
 | `mounts` | more host dirs, live, read-only unless `:rw`; shown only, changed with [mounts](mounts.md) or `mounts=` |
 | `devices` | host USB devices the machine gets, live (below); Enter opens the list of the host's devices, typing searches it |
 
@@ -142,7 +143,8 @@ names it). An error names the file, the line and the key.
 | `sudo` | boolean | sudo in the machine; written only when `false` |
 | `clipboard` | string | `yes`, `quiet` or `no`; written only when not `yes` |
 | `notify` | string | `yes` or `no`; written only when `no` |
-| `auth` | list of strings | the logins of `vmchamp auth` the machine gets: `"claude"`, `"ssh"` (forward the host's ssh agent), as `["claude", "ssh"]`; written only when set; see [auth](auth.md) |
+| `auth` | list of strings | the logins of `vmchamp auth` the machine gets: `"claude"`, `"ssh"` (chosen keys of vmchamp's ssh agent), as `["claude", "ssh"]`; written only when set; see [auth](auth.md) |
+| `ssh_keys` | list of strings | with `auth = ["ssh"]`: the keys of `vmchamp auth ssh add` the machine may use, `"NAME"` or `"NAME:confirm"` (asks before each use); written only when set; read at each use, no new machine |
 | `devices` | list of strings | host USB devices, as `["0fcf:1009:A1B2"]` (vendor:product:serial); see [devices](#devices) |
 | `git_name`, `git_email` | string | the git identity taken over; `""`: none |
 

@@ -31,7 +31,7 @@ import (
 //   - HF-5: a ":" in a project dir errors before a build; a HOME with a
 //     space and "%d" gets a working ssh entry (key path quoted, % doubled);
 //   - LV-2: a user "Host * ForwardAgent yes" after vmchamp's Include gets
-//     no agent without auth = ssh;
+//     no agent without auth = ssh, and with it vmchamp's, never theirs;
 //   - HF-4: a config dir vmchamp makes is 0700, its config file 0600;
 //   - HF-3 (clone): hooks and core.fsmonitor planted in .git never run on
 //     the host; a filter driver in the repo config stops pull.
@@ -219,7 +219,7 @@ func TestHostFiles(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), sshTimeout)
 			defer cancel()
 			c := exec.CommandContext(ctx, "ssh", "-F", user, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.alias(),
-				`echo "agent=${SSH_AUTH_SOCK:-none}"`)
+				`echo "agent=${SSH_AUTH_SOCK:-none}"; ssh-add -L 2>&1 || true`)
 			c.Env = append(append([]string{}, m.env...), "SSH_AUTH_SOCK="+sock)
 			var out bytes.Buffer
 			c.Stdout, c.Stderr = &out, &out
@@ -236,6 +236,8 @@ func TestHostFiles(t *testing.T) {
 		m.start(t, startTimeout)
 		if got := agentIn(); strings.Contains(got, "agent=none") || !strings.Contains(got, "agent=/") {
 			t.Errorf("auth = ssh: no agent in the machine: %q", got)
+		} else if strings.Contains(got, "hf-throwaway") {
+			t.Errorf("auth = ssh: the host's own agent reached the machine, not vmchamp's: %q", got)
 		}
 		m.setSetting(t, "auth", "none")
 		m.start(t, startTimeout)

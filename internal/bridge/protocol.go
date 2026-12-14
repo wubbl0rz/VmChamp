@@ -47,6 +47,9 @@
 //	vmchamp1 notify <base64> <label> <id> popup\n  the same in the
 //	                                 host's own window (Popup), else
 //	                                 as a notice
+//	vmchamp1 confirm <base64> <id>\n  vmchamp-confirm: the code words
+//	                                 of the open question of the
+//	                                 machine's ssh agent (Config.Confirm)
 //
 // <boot> is the machine's boot id (/proc/sys/kernel/random/boot_id, see
 // ValidBoot). The bridge runs the first session as `--serve`, every later
@@ -92,6 +95,10 @@
 // NotifyRate) or NoticeOff (setting notify); "err" only for a text that
 // is empty once filtered (NoticeText). Its text is at most MaxNotifyIn
 // bytes before the encoding, its label MaxLabelIn.
+//
+// A confirm request is answered "ok <base64>" with what became of the
+// code (Config.Confirm: sshagent's CodeOK, CodeWrong, CodeDenied,
+// CodeNone); its code is at most MaxConfirmIn bytes.
 //
 // A net request (vmchamp-info filter) is answered "ok <base64>" with
 // JSON (package guest's NetRules, NetBlocked, NetTest), at most

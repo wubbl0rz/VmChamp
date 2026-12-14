@@ -369,7 +369,7 @@ func TestParseErrors(t *testing.T) {
 		"backend = \"vm\"\n":                                             `cpus and memory are missing`,
 		"backend = \"vm\"\ncpus = 1\nmemory = 512\nnested = \"maybe\"\n": `line 4: nested: want true or false, not a string`,
 		"backend = \"vm\"\nclone = \"true\"\n":                           `line 2: clone: want true or false, not a string`,
-		"backend = \"vm\"\nssh_agent = true\n":                           `line 2: ssh_agent: unknown key`,
+		"backend = \"vm\"\nssh_agents = true\n":                          `line 2: ssh_agents: unknown key`,
 		"backend = \"qemu\"\n":                                           `line 1: backend: "qemu" is not a backend: `,
 		"backend = [\"vm\"]\n":                                           `line 1: backend: want a string in quotes, as "x", not a list`,
 		"distro = \"plan9\"\nbackend = \"vm\"\n":                         `line 1: distro: "plan9" is not a known Linux`,

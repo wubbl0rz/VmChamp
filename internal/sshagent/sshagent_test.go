@@ -1,0 +1,495 @@
+package sshagent
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+)
+
+// shortDir is a temp dir with a short path: unix sockets take 108 bytes.
+func shortDir(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp("", "sa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
+}
+
+// testAgent starts a real ssh-agent for the test (killed at its end).
+func testAgent(t *testing.T) Upstream {
+	t.Helper()
+	if _, err := exec.LookPath("ssh-agent"); err != nil {
+		t.Skip("no ssh-agent")
+	}
+	u := Upstream{Dir: filepath.Join(shortDir(t), "a")}
+	if err := u.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if pid := u.Pid(); pid != "" {
+			exec.Command("kill", pid).Run()
+		}
+	})
+	return u
+}
+
+// newKey makes an ed25519 key: its file (no passphrase) and .pub in dir.
+func newKey(t *testing.T, dir, name string) (path string, signer ssh.Signer, priv ed25519.PrivateKey) {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk, err := ssh.MarshalPrivateKey(priv, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path = filepath.Join(dir, name)
+	if err := os.WriteFile(path, pem.EncodeToMemory(blk), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	signer, err = ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".pub", ssh.MarshalAuthorizedKey(signer.PublicKey()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path, signer, priv
+}
+
+func TestRecords(t *testing.T) {
+	r := Records{Dir: filepath.Join(t.TempDir(), "keys")}
+	if all, err := r.All(); err != nil || len(all) != 0 {
+		t.Fatalf("empty: %v %v", all, err)
+	}
+	rec := Record{Name: "github", Path: "/home/me/.ssh/github", Fingerprint: "SHA256:abc"}
+	if err := r.Put(rec); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.Get("github"); err != nil || got != rec {
+		t.Errorf("get: %v %v", got, err)
+	}
+	if fi, _ := os.Stat(r.file("github")); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+	if _, err := r.Get("other"); !errors.Is(err, ErrNoRecord) {
+		t.Errorf("missing: %v", err)
+	}
+	for _, bad := range []string{"../x", "", "A", "-x"} {
+		if err := r.Put(Record{Name: bad, Path: "/x", Fingerprint: "SHA256:x"}); err == nil {
+			t.Errorf("name %q taken", bad)
+		}
+	}
+	// A record with a relative path does not read.
+	os.WriteFile(r.file("bad"), []byte("path = \"x\"\nfingerprint = \"SHA256:x\"\n"), 0o600)
+	if _, err := r.Get("bad"); err == nil {
+		t.Error("relative path read")
+	}
+	if all, _ := r.All(); len(all) != 1 || all[0].Name != "github" {
+		t.Errorf("all: %v", all)
+	}
+	if err := r.Drop("github"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Drop("github"); err != nil {
+		t.Errorf("drop twice: %v", err)
+	}
+}
+
+func TestPublicKeyNeedsPub(t *testing.T) {
+	dir := t.TempDir()
+	path, signer, _ := newKey(t, dir, "k")
+	pk, err := PublicKey(path)
+	if err != nil || Fingerprint(pk) != Fingerprint(signer.PublicKey()) || KeyType(pk) != "ed25519" {
+		t.Fatalf("%v %v", pk, err)
+	}
+	os.Remove(path + ".pub")
+	if _, err := PublicKey(path); err == nil || !strings.Contains(err.Error(), "ssh-keygen -y -f") {
+		t.Errorf("without .pub: %v", err)
+	}
+}
+
+func sshStr(b []byte) []byte {
+	out := binary.BigEndian.AppendUint32(nil, uint32(len(b)))
+	return append(out, b...)
+}
+
+func TestWhat(t *testing.T) {
+	sig := slices.Concat([]byte("SSHSIG"), sshStr([]byte("git")), sshStr(nil), sshStr([]byte("sha512")), sshStr(make([]byte, 64)))
+	if u := What(sig, nil, ""); u.Kind != UseSig || u.Namespace != "git" || u.String() != "sign a git commit or tag" {
+		t.Errorf("sig: %+v %q", u, u)
+	}
+	file := slices.Concat([]byte("SSHSIG"), sshStr([]byte("file")), sshStr(nil), sshStr([]byte("sha512")), sshStr(make([]byte, 64)))
+	if u := What(file, nil, ""); u.String() != "sign data (file)" {
+		t.Errorf("file: %q", u)
+	}
+	sid := []byte("session-id-0123456789")
+	login := slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte("git")), sshStr([]byte("ssh-connection")), sshStr([]byte("publickey")), []byte{1}, sshStr([]byte("ssh-ed25519")), sshStr([]byte("k")))
+	if u := What(login, nil, ""); u.Kind != UseLogin || u.User != "git" || u.String() != "log in as git at an unknown host" {
+		t.Errorf("login: %+v %q", u, u)
+	}
+	if u := What(login, sid, "github.com"); u.String() != "log in as git@github.com" {
+		t.Errorf("bound login: %q", u)
+	}
+	// Another session's binding names no host.
+	if u := What(login, []byte("other"), "github.com"); u.Host != "" {
+		t.Errorf("other session: %+v", u)
+	}
+	// A user name with control chars and spaces is made printable.
+	evil := slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte("a\x1b[31m b")), sshStr([]byte("ssh-connection")), sshStr([]byte("publickey")), []byte{1})
+	if u := What(evil, nil, ""); u.User != "a?[31m?b" {
+		t.Errorf("evil user: %q", u.User)
+	}
+	for _, junk := range [][]byte{nil, []byte("SSHSIG"), {0, 0, 0, 9}, []byte("SSHSIG\x00\x00\x00\x03git")} {
+		if u := What(junk, nil, ""); u.Kind != UseOther {
+			t.Errorf("%q: %+v", junk, u)
+		}
+	}
+}
+
+// bindFor is a session-bind's contents for host key signer over sid.
+func bindFor(t *testing.T, signer ssh.Signer, sid []byte) []byte {
+	sig, err := signer.Sign(rand.Reader, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.Concat(sshStr(signer.PublicKey().Marshal()), sshStr(sid), sshStr(ssh.Marshal(sig)), []byte{0})
+}
+
+func TestParseBind(t *testing.T) {
+	_, host, _ := newKey(t, t.TempDir(), "host")
+	sid := []byte("0123456789abcdef0123456789abcdef")
+	b, err := ParseBind(bindFor(t, host, sid))
+	if err != nil || string(b.SessionID) != string(sid) || b.Forwarded {
+		t.Fatalf("%+v %v", b, err)
+	}
+	// Another key's signature, or another session id: refused.
+	_, other, _ := newKey(t, t.TempDir(), "other")
+	forged := bindFor(t, other, sid)
+	copy(forged[4:], host.PublicKey().Marshal()) // the host's key, other's signature
+	if _, err := ParseBind(forged); err == nil {
+		t.Error("forged binding taken")
+	}
+	if _, err := ParseBind([]byte{0, 0}); err == nil {
+		t.Error("junk taken")
+	}
+}
+
+func TestCodes(t *testing.T) {
+	seen := map[string]bool{}
+	for _, w := range words {
+		if seen[w] {
+			t.Errorf("word %q twice", w)
+		}
+		seen[w] = true
+		for _, o := range words {
+			if o != w && strings.HasPrefix(o, w) {
+				t.Errorf("%q is a prefix of %q", w, o)
+			}
+		}
+	}
+	if len(words) != 256 {
+		t.Errorf("%d words, want 256", len(words))
+	}
+	c := NewCode()
+	if p := strings.Split(c, "-"); len(p) != 2 || !seen[p[0]] || !seen[p[1]] {
+		t.Errorf("code %q", c)
+	}
+	if NormCode("  Crazy  FOX ") != "crazy-fox" || NormCode("crazy_fox") != "crazy-fox" {
+		t.Error("NormCode")
+	}
+
+	var cs Codes
+	if cs.Try("crazy-fox") != CodeNone {
+		t.Error("no question: not none")
+	}
+	ch, end := cs.Open("crazy-fox")
+	if cs.Try("crazy fox") != CodeOK || <-ch != Allow {
+		t.Error("right code")
+	}
+	end()
+	// One wrong try is fine, the second denies.
+	ch, end = cs.Open("blue-lamp")
+	if cs.Try("blue-lmap") != CodeWrong || cs.Try("x") != CodeDenied || <-ch != Deny {
+		t.Error("wrong codes")
+	}
+	if cs.Try("blue-lamp") != CodeNone {
+		t.Error("after deny: still open")
+	}
+	end()
+	// Ended: the code does nothing.
+	_, end = cs.Open("red-fox")
+	end()
+	if cs.Try("red-fox") != CodeNone {
+		t.Error("ended question answered")
+	}
+}
+
+func TestAsker(t *testing.T) {
+	q := Question{Machine: "app", Key: "github", Use: Use{Kind: UseSig, Namespace: "git"}}
+	title, body := QuestionText(q, "crazy-fox")
+	if title != "app · ssh key github" || body != "app wants to sign a git commit or tag with github.\nTo allow, in app: vmchamp-confirm crazy-fox" {
+		t.Errorf("text: %q %q", title, body)
+	}
+	for _, c := range []struct {
+		key  string
+		err  error
+		want Answer
+	}{
+		{BtnAllow, nil, Allow}, {BtnAllowFor, nil, AllowFor}, {BtnDeny, nil, Deny}, {Dismissed, nil, Deny},
+	} {
+		a := &Asker{Codes: &Codes{}, NewCode: func() string { return "crazy-fox" },
+			Buttons: func(ctx context.Context, title, body string, b [][2]string) (string, error) { return c.key, c.err },
+			Notice:  func(string, string) { t.Error("notice with buttons") }}
+		if got := a.Confirm(context.Background(), q); got != c.want {
+			t.Errorf("%q: %v, want %v", c.key, got, c.want)
+		}
+	}
+	// No buttons: a notice with the words, and the code answers.
+	codes := &Codes{}
+	noticed := make(chan string, 1)
+	a := &Asker{Codes: codes, NewCode: func() string { return "crazy-fox" },
+		Buttons: func(ctx context.Context, title, body string, b [][2]string) (string, error) { return "", ErrNoButtons },
+		Notice:  func(title, body string) { noticed <- body }}
+	done := make(chan Answer, 1)
+	go func() { done <- a.Confirm(context.Background(), q) }()
+	if b := <-noticed; !strings.Contains(b, "vmchamp-confirm crazy-fox") {
+		t.Errorf("notice: %q", b)
+	}
+	for codes.Try("crazy-fox") == CodeNone {
+		time.Sleep(time.Millisecond)
+	}
+	if got := <-done; got != Allow {
+		t.Errorf("by code: %v", got)
+	}
+	// Expired notification: the code still answers; no answer at all
+	// until ctx ends: deny.
+	a.Buttons = func(ctx context.Context, title, body string, b [][2]string) (string, error) { return "", nil }
+	a.Notice = func(string, string) {}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if got := a.Confirm(ctx, q); got != Deny {
+		t.Errorf("timeout: %v", got)
+	}
+}
+
+// proxyFor serves a Proxy for machine app on a socket, its keys al.
+func proxyFor(t *testing.T, up Upstream, al func() []Allowed, confirm func(context.Context, Question) Answer) (agent.ExtendedAgent, *Proxy, *[]string) {
+	t.Helper()
+	sock := filepath.Join(shortDir(t), "m.sock")
+	l, err := Listen(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(sock); fi.Mode().Perm() != 0o600 {
+		t.Errorf("socket mode %v", fi.Mode())
+	}
+	var mu sync.Mutex
+	var logs []string
+	px := &Proxy{Machine: "app", Upstream: up,
+		Keys:    func() ([]Allowed, error) { return al(), nil },
+		Confirm: confirm,
+		HostName: func(pk ssh.PublicKey) string {
+			return "github.com"
+		},
+		Log: func(f string, a ...any) {
+			mu.Lock()
+			defer mu.Unlock()
+			logs = append(logs, strings.TrimSpace(strings.ReplaceAll(fmt.Sprintf(f, a...), "\n", " ")))
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go px.Serve(ctx, l)
+	t.Cleanup(cancel)
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return agent.NewClient(c), px, &logs
+}
+
+// The proxy lists and signs only the machine's keys, asks for those with
+// Confirm and refuses everything else; the upstream agent keeps all keys.
+func TestProxy(t *testing.T) {
+	up := testAgent(t)
+	dir := t.TempDir()
+	_, mine, minePriv := newKey(t, dir, "mine")
+	_, other, otherPriv := newKey(t, dir, "other")
+	a, c, _ := up.Client()
+	a.Add(agent.AddedKey{PrivateKey: minePriv, Comment: "/home/me/.ssh/mine (secret path)"})
+	a.Add(agent.AddedKey{PrivateKey: otherPriv, Comment: "other"})
+	c.Close()
+
+	confirmMine := false
+	var asked []Question
+	answer := Allow
+	al := func() []Allowed {
+		return []Allowed{{Record: Record{Name: "mine", Fingerprint: Fingerprint(mine.PublicKey())}, Confirm: confirmMine}}
+	}
+	cl, px, logs := proxyFor(t, up, al, func(ctx context.Context, q Question) Answer {
+		asked = append(asked, q)
+		return answer
+	})
+
+	keys, err := cl.List()
+	if err != nil || len(keys) != 1 || keys[0].Comment != "mine" || Fingerprint(keys[0]) != Fingerprint(mine.PublicKey()) {
+		t.Fatalf("list: %v %v", keys, err)
+	}
+	data := []byte("data")
+	sig, err := cl.Sign(mine.PublicKey(), data)
+	if err != nil || mine.PublicKey().Verify(data, sig) != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	if _, err := cl.Sign(other.PublicKey(), data); err == nil {
+		t.Error("signed with another machine's key")
+	}
+	// Nothing changes the agent through the proxy.
+	if err := cl.Remove(mine.PublicKey()); err == nil {
+		t.Error("remove")
+	}
+	if err := cl.RemoveAll(); err == nil {
+		t.Error("remove all")
+	}
+	if err := cl.Lock([]byte("x")); err == nil {
+		t.Error("lock")
+	}
+	_, _, extra := newKey(t, dir, "extra")
+	if err := cl.Add(agent.AddedKey{PrivateKey: extra}); err == nil {
+		t.Error("add")
+	}
+	if _, err := cl.Extension("other@example.com", nil); err == nil {
+		t.Error("extension")
+	}
+	if ks, _ := up.Keys(); len(ks) != 2 {
+		t.Errorf("upstream has %d keys", len(ks))
+	}
+
+	// Confirm: asked with the machine, the key and what for.
+	confirmMine = true
+	sshsig := slices.Concat([]byte("SSHSIG"), sshStr([]byte("git")), sshStr(nil), sshStr([]byte("sha512")), sshStr(make([]byte, 64)))
+	if _, err := cl.Sign(mine.PublicKey(), sshsig); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || asked[0] != (Question{Machine: "app", Key: "mine", Use: Use{Kind: UseSig, Namespace: "git"}}) {
+		t.Errorf("asked %+v", asked)
+	}
+	answer = Deny
+	if _, err := cl.Sign(mine.PublicKey(), sshsig); err == nil {
+		t.Error("denied, but signed")
+	}
+	// Allow 10 min: no question for that key until the window ends.
+	answer = AllowFor
+	asked = nil
+	cl.Sign(mine.PublicKey(), data)
+	answer = Deny
+	if _, err := cl.Sign(mine.PublicKey(), data); err != nil || len(asked) != 1 {
+		t.Errorf("within the window: %v, asked %d", err, len(asked))
+	}
+	now := time.Now().Add(AllowWindow + time.Second)
+	px.now = func() time.Time { return now }
+	if _, err := cl.Sign(mine.PublicKey(), data); err == nil {
+		t.Error("after the window: not asked")
+	}
+	for _, l := range *logs {
+		if strings.Contains(l, "data") || strings.Contains(l, "secret path") {
+			t.Errorf("log has data: %q", l)
+		}
+	}
+}
+
+// A checked session binding names the login's host in the question.
+func TestProxyBind(t *testing.T) {
+	up := testAgent(t)
+	dir := t.TempDir()
+	_, mine, minePriv := newKey(t, dir, "mine")
+	_, host, _ := newKey(t, dir, "host")
+	a, c, _ := up.Client()
+	a.Add(agent.AddedKey{PrivateKey: minePriv})
+	c.Close()
+	var asked []Question
+	al := func() []Allowed {
+		return []Allowed{{Record: Record{Name: "mine", Fingerprint: Fingerprint(mine.PublicKey())}, Confirm: true}}
+	}
+	cl, _, _ := proxyFor(t, up, al, func(ctx context.Context, q Question) Answer { asked = append(asked, q); return Allow })
+	sid := []byte("0123456789abcdef0123456789abcdef")
+	if _, err := cl.Extension("session-bind@openssh.com", bindFor(t, host, sid)); err != nil {
+		t.Fatal(err)
+	}
+	login := slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte("git")), sshStr([]byte("ssh-connection")), sshStr([]byte("publickey")), []byte{1}, sshStr([]byte("ssh-ed25519")), sshStr(mine.PublicKey().Marshal()))
+	if _, err := cl.Sign(mine.PublicKey(), login); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || asked[0].Use.String() != "log in as git@github.com" {
+		t.Errorf("asked %+v", asked)
+	}
+	// A forged binding is refused.
+	_, other, _ := newKey(t, dir, "other")
+	forged := bindFor(t, other, sid)
+	copy(forged[4:], host.PublicKey().Marshal())
+	if _, err := cl.Extension("session-bind@openssh.com", forged); err == nil {
+		t.Error("forged binding taken")
+	}
+}
+
+// Load puts a key in with ssh-add, refuses a swapped .pub, and takes a
+// private key swapped under its old .pub out again.
+func TestLoad(t *testing.T) {
+	if _, err := exec.LookPath("ssh-add"); err != nil {
+		t.Skip("no ssh-add")
+	}
+	up := testAgent(t)
+	dir := t.TempDir()
+	path, signer, _ := newKey(t, dir, "k")
+	rec := Record{Name: "k", Path: path, Fingerprint: Fingerprint(signer.PublicKey())}
+	ctx := context.Background()
+	if err := up.Load(ctx, rec, []Record{rec}, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !up.Loaded()[rec.Fingerprint] {
+		t.Fatal("not loaded")
+	}
+	if err := up.Unload(rec.Fingerprint); err != nil || up.Loaded()[rec.Fingerprint] {
+		t.Fatalf("unload: %v", err)
+	}
+	// A refused path is not loaded.
+	if err := up.Load(ctx, rec, []Record{rec}, func(string) error { return errors.New("in a mount") }, nil, nil, nil); err == nil {
+		t.Error("refused path loaded")
+	}
+	// Another .pub: refused before ssh-add.
+	other := filepath.Join(t.TempDir(), "o")
+	_, osigner, _ := newKey(t, filepath.Dir(other), "o")
+	os.WriteFile(path+".pub", ssh.MarshalAuthorizedKey(osigner.PublicKey()), 0o644)
+	if err := up.Load(ctx, rec, []Record{rec}, nil, nil, nil, nil); !errors.Is(err, ErrReplaced) {
+		t.Errorf("swapped .pub: %v", err)
+	}
+	// The private key swapped, the old .pub kept: taken out again.
+	os.WriteFile(path+".pub", ssh.MarshalAuthorizedKey(signer.PublicKey()), 0o644)
+	ob, _ := os.ReadFile(filepath.Join(filepath.Dir(other), "o"))
+	os.WriteFile(path, ob, 0o600)
+	if err := up.Load(ctx, rec, []Record{rec}, nil, nil, nil, nil); !errors.Is(err, ErrReplaced) {
+		t.Errorf("swapped key: %v", err)
+	}
+	if ks, _ := up.Keys(); len(ks) != 0 {
+		t.Errorf("the swapped key stayed: %d keys", len(ks))
+	}
+}

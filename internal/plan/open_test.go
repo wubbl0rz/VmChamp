@@ -35,11 +35,11 @@ func TestOpenStep(t *testing.T) {
 	p := &project.Project{Dir: "/p", Name: "p", User: "max", UID: 1000, GID: 1000}
 	re := regexp.MustCompile(`(?m)^RUN set -e; umask 022; echo '::vmchamp::step vmchamp-open'; printf '%s' '([A-Za-z0-9+/=]+)' \| base64 -d > ` +
 		regexp.QuoteMeta(OpenCommand) + `; chown root:root ` + regexp.QuoteMeta(OpenCommand) + `; chmod 755 ` + regexp.QuoteMeta(OpenCommand) +
-		`; ln -sf vmchamp-open /usr/local/bin/vmchamp-zed; ln -sf vmchamp-open /usr/local/bin/vmchamp-code; ln -sf vmchamp-open /usr/local/bin/vmchamp-cursor; ln -sf vmchamp-open /usr/local/bin/vmchamp-jetbrains; ln -sf vmchamp-open /usr/local/bin/vmchamp-forward; ln -sf vmchamp-open /usr/local/bin/vmchamp-copy; ln -sf vmchamp-open /usr/local/bin/vmchamp-notify` +
+		`; ln -sf vmchamp-open /usr/local/bin/vmchamp-zed; ln -sf vmchamp-open /usr/local/bin/vmchamp-code; ln -sf vmchamp-open /usr/local/bin/vmchamp-cursor; ln -sf vmchamp-open /usr/local/bin/vmchamp-jetbrains; ln -sf vmchamp-open /usr/local/bin/vmchamp-forward; ln -sf vmchamp-open /usr/local/bin/vmchamp-copy; ln -sf vmchamp-open /usr/local/bin/vmchamp-notify; ln -sf vmchamp-open /usr/local/bin/vmchamp-confirm` +
 		`; mkdir -p /usr/share/bash-completion/completions; printf '%s' '([A-Za-z0-9+/=]+)' \| base64 -d > ` + regexp.QuoteMeta(ForwardCompletion) +
 		`; chmod 644 ` + regexp.QuoteMeta(ForwardCompletion) +
 		`; printf '%s' '([A-Za-z0-9+/=]+)' \| base64 -d > ` + regexp.QuoteMeta(OpenCompletion) + `; chmod 644 ` + regexp.QuoteMeta(OpenCompletion) +
-		`; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-zed; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-code; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-cursor; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-jetbrains; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-copy; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-notify$`)
+		`; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-zed; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-code; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-cursor; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-jetbrains; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-copy; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-notify; ln -sf vmchamp-open /usr/share/bash-completion/completions/vmchamp-confirm$`)
 	for _, d := range slices.Concat(Distros, MoreDistros) {
 		df, _ := BaseDockerfile(p, d, Host{}, false)
 		m := re.FindAllStringSubmatch(df, -1)

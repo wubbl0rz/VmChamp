@@ -165,10 +165,11 @@ exact command, and let the user run them.
   `vmchamp setup KEY=VALUE...` sets keys without it (`vmchamp setup
   cpus=4 memory=8G`; keys: `name distro
   backend cpus memory disk nested balloon network features mounts
-  devices clone sudo clipboard notify auth git_name
-  git_email`; `auth` is the user's opt-in, never set it for them:
-  `claude` the experimental shared login of `vmchamp auth claude login`,
-  `ssh` forwarding their ssh agent into the machine).
+  devices clone sudo clipboard notify auth ssh_keys git_name
+  git_email`; `auth` and `ssh_keys` are the user's opt-in, never set
+  them for them: `claude` the experimental shared login of
+  `vmchamp auth claude login`, `ssh` chosen keys of vmchamp's own ssh
+  agent, `vmchamp auth ssh add`).
   `devices` are host USB devices (`vendor:product[:serial]`): the user
   picks them in the form, which lists them; never add one they did not
   name. Changing features,

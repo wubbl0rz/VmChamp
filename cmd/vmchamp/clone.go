@@ -249,7 +249,7 @@ func pullClone(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 	if err != nil {
 		return "", nil, booted, err
 	}
-	conf, err := writeSSHConfig(p, home, m, key, s.AuthSSH())
+	conf, err := writeSSHConfig(p, home, m, key, agentFor(p, s))
 	if err != nil {
 		return "", nil, booted, err
 	}

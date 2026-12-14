@@ -14,7 +14,8 @@ import (
 // Request is a checked request from the machine.
 type Request struct {
 	// Op is what it asks: "open", "forward", "unforward", "forwards",
-	// "copy", "net"; or what --serve says: "ready", "rebooted".
+	// "copy", "net", "notify", "confirm"; or what --serve says: "ready",
+	// "rebooted".
 	Op   string
 	Boot string // ready, rebooted: the machine's boot id (ValidBoot)
 	Path string // open: absolute, clean, checked by CheckPath
@@ -33,7 +34,8 @@ type Request struct {
 	Net, Proto, Target, Rule string
 	// Text and Label are what a notify request wants shown, as the
 	// machine sent them (at most MaxNotifyIn and MaxLabelIn bytes,
-	// unfiltered: NoticeText, NoticeLabel); Label "" for none.
+	// unfiltered: NoticeText, NoticeLabel); Label "" for none. Text is
+	// also a confirm request's code, as typed (at most MaxConfirmIn).
 	Text, Label string
 	// Popup: the notify request asks for the host's own window
 	// (Config.Popup) rather than a notice.
@@ -75,6 +77,8 @@ func Parse(line string) (Request, error) {
 		return parseNet(args)
 	case "notify":
 		return parseNotify(args)
+	case "confirm":
+		return parseConfirm(args)
 	}
 	enc, ok := strings.CutPrefix(rest, "open ")
 	if !ok {
@@ -262,6 +266,23 @@ func parseNotify(args string) (Request, error) {
 		}
 	}
 	return Request{Op: "notify", ID: f[2], Text: text, Label: label, Popup: pop}, nil
+}
+
+// MaxConfirmIn is the most bytes of a confirm request's code.
+const MaxConfirmIn = 64
+
+// parseConfirm parses the arguments of a confirm request: "<base64 code>
+// <id>".
+func parseConfirm(args string) (Request, error) {
+	f := strings.Split(args, " ")
+	if len(f) != 2 || !validID(f[1]) {
+		return Request{}, errors.New("bad confirm request")
+	}
+	code, err := decode64(f[0], MaxConfirmIn)
+	if err != nil {
+		return Request{ID: f[1]}, err
+	}
+	return Request{Op: "confirm", ID: f[1], Text: code}, nil
 }
 
 // decode64 decodes the standard base64 (with padding) enc, which must

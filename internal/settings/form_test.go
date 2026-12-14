@@ -179,7 +179,7 @@ func TestRowNotes(t *testing.T) {
 		{"nested", -1, "no VMs inside"},
 		{"clone", 1, "own repo, vmchamp pull"},
 		{"clone", -1, "/work is this directory"},
-		{"ssh", 1, "your keys, via your ssh agent"},
+		{"ssh", 1, "chosen keys of vmchamp's agent"},
 		{"clipboard", 1, "vmchamp-copy, with a notice"},
 		{"clipboard", -1, "vmchamp-copy, no notice"},
 		{"clipboard", -1, "vmchamp-copy refused"},
