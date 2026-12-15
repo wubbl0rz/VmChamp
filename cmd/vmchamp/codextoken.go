@@ -252,17 +252,31 @@ func codexServerAsk(ctx context.Context, codex string, env []string, dir string,
 // failures that only a new login mends (its source: the refresh token
 // expired, was already used or was revoked; "... sign in again.").
 //
-// The 401 counts as a status of its own only (codexEnded401): inside
-// another number or an id it says nothing.
-var codexEndedWords = []string{"refresh token has expired", "refresh token was already used", "refresh token was revoked", "sign in again"}
+// The 401 counts only where it is said as an HTTP status (codexEnded401):
+// "401 Unauthorized", "status 401", "HTTP 401", "(401)" as in "workspace
+// routing discovery unauthorized (401)". A 401 that stands alone, or in
+// another number, an id, a duration or a port says nothing. "sign in again"
+// counts only in a message about the refresh. All else is no answer
+// (unclear): a login that is wrongly called ended is taken out of every
+// machine.
+var codexEndedWords = []string{"refresh token has expired", "refresh token was already used", "refresh token was revoked", codexSignInAgain}
+
+const codexSignInAgain = "sign in again"
 
 // codexEndedSaid tells whether an error message of Codex says the login
 // was ended.
 func codexEndedSaid(message string) bool {
-	return codexEnded401.MatchString(message) || slices.ContainsFunc(codexEndedWords, func(s string) bool { return strings.Contains(message, s) })
+	if codexEnded401.MatchString(message) {
+		return true
+	}
+	return slices.ContainsFunc(codexEndedWords, func(s string) bool {
+		return strings.Contains(message, s) && (s != codexSignInAgain || strings.Contains(message, "refresh"))
+	})
 }
 
-var codexEnded401 = regexp.MustCompile(`(^|[^0-9A-Za-z_.-])401([^0-9A-Za-z_.-]|[.]?$|[.] )`)
+var codexEnded401 = regexp.MustCompile(`(?i)(^|[^0-9a-z_.-])401 unauthorized\b` +
+	`|(^|[^0-9a-z_-])(status( code)?|http(/[0-9.]+)?)[ :=]{1,3}401([^0-9a-z_.-]|[.]?$|[.] )` +
+	`|\(401\)`)
 
 var codexStatusRE = regexp.MustCompile(`\b[45][0-9][0-9]\b`)
 
