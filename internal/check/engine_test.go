@@ -92,6 +92,9 @@ func TestImageItems(t *testing.T) {
 // (a machine still on one, an earlier build, another setup's) neither warn
 // about their age nor count as this setup's current bases.
 func TestImageItemsAfterRebuild(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // the default setup: its bases carry no setup label
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("VMCHAMP_DIR", "")
 	now := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
 	day := int64(24 * 3600)
 	imgs := []docker.APIImages{
@@ -99,7 +102,7 @@ func TestImageItemsAfterRebuild(t *testing.T) {
 		{ID: "new-ct", RepoTags: []string{plan.BaseRepo + ":ct"}, Size: 1 << 30, Created: now.Unix() - 60},
 		{ID: "old-used", RepoTags: []string{plan.BaseRepo + ":old1"}, Size: 1 << 30, Created: now.Unix() - 16*day},
 		{ID: "old", RepoTags: []string{plan.BaseRepo + ":old2"}, Size: 1 << 30, Created: now.Unix() - 12*day},
-		{ID: "other-setup", RepoTags: []string{plan.BaseRepo + ":other"}, Size: 1 << 30, Created: now.Unix() - 20*day},
+		{ID: "other-setup", RepoTags: []string{plan.BaseRepo + ":other"}, Size: 1 << 30, Created: now.Unix() - 20*day, Labels: map[string]string{engine.SetupLabel: "setup-0123456789ab"}},
 	}
 	refs := map[string]engine.Base{
 		"vmchamp-base:vm": {ID: "new-vm"}, "vmchamp-base:ct": {ID: "new-ct"},
@@ -124,8 +127,9 @@ func TestImageItemsAfterRebuild(t *testing.T) {
 	if its := imageItems(imgs, basesOf(refs, ms), now.Add(8*24*time.Hour)); its[0].Status != Warn || its[0].Detail != "2 (2.0 GiB) · oldest built 8d ago" {
 		t.Errorf("8 days later: %+v", its[0])
 	}
-	// No machine: nothing is current, nothing warns.
-	if its := imageItems(imgs, basesOf(refs, nil), now); len(its) != 1 || its[0].Status != Info || its[0].Hint != "" {
+	// No machine: nothing is current, nothing warns; self repair removes
+	// old-used, neither recorded nor another setup's.
+	if its := imageItems(imgs, basesOf(refs, nil), now); len(its) != 1 || its[0].Status != Info || its[0].Hint != "vmchamp self repair · removes 1 of this setup no machine uses" {
 		t.Errorf("no machines: %+v", its)
 	}
 }

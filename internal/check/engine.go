@@ -240,12 +240,12 @@ func (c imageCount) String() string { return fmt.Sprintf("%d (%s)", c.n, ui.Byte
 // baseIDs are the base images of this setup on an engine, by ID: current,
 // those its next start or vmchamp self rebuild uses (recorded, a ref one of
 // its machines is of), and inUse, those its machines are on.
-type baseIDs struct{ current, inUse map[string]bool }
+type baseIDs struct{ current, inUse, recorded map[string]bool }
 
 // ownBases are the base images of this setup (its record, machines ms) on
 // cli's engine.
 func ownBases(cli *docker.Client, ms []engine.Machine) baseIDs {
-	ids := baseIDs{current: map[string]bool{}, inUse: map[string]bool{}}
+	ids := baseIDs{current: map[string]bool{}, inUse: map[string]bool{}, recorded: map[string]bool{}}
 	eid, err := engine.BaseEngine(cli)
 	if err != nil {
 		return ids
@@ -257,7 +257,10 @@ func ownBases(cli *docker.Client, ms []engine.Machine) baseIDs {
 // basesOf are the base images of a setup with the records refs of one
 // engine and machines ms.
 func basesOf(refs map[string]engine.Base, ms []engine.Machine) baseIDs {
-	ids := baseIDs{current: map[string]bool{}, inUse: map[string]bool{}}
+	ids := baseIDs{current: map[string]bool{}, inUse: map[string]bool{}, recorded: map[string]bool{}}
+	for _, b := range refs {
+		ids.recorded[b.ID] = true
+	}
 	for _, m := range ms {
 		if b, ok := refs[m.Labels[engine.BaseRefLabel]]; ok && b.ID != "" {
 			ids.current[b.ID] = true
@@ -277,7 +280,7 @@ func basesOf(refs map[string]engine.Base, ms []engine.Machine) baseIDs {
 func imageItems(imgs []docker.APIImages, own baseIDs, now time.Time) []Item {
 	var cur, older, dangling imageCount
 	var oldest int64
-	inUse := 0
+	inUse, unused := 0, 0
 	for _, img := range imgs {
 		switch tags := realTags(img.RepoTags); {
 		case len(tags) == 0:
@@ -295,6 +298,8 @@ func imageItems(imgs []docker.APIImages, own baseIDs, now time.Time) []Item {
 			older.size += img.Size
 			if own.inUse[img.ID] {
 				inUse++
+			} else if engine.OwnSetup(img.Labels) && !own.recorded[img.ID] {
+				unused++
 			}
 		}
 	}
@@ -315,7 +320,10 @@ func imageItems(imgs []docker.APIImages, own baseIDs, now time.Time) []Item {
 		}
 		d += " · of earlier builds or other setups"
 		it := Item{Status: Info, Label: "older base images", Brief: plural(older.n, "older base image"), Detail: d}
-		if inUse > 0 {
+		switch {
+		case unused > 0:
+			it.Hint = fmt.Sprintf("vmchamp self repair · removes %d of this setup no machine uses", unused)
+		case inUse > 0:
 			it.Hint = "vmchamp start · offers a machine on an older base the current one"
 		}
 		items = append(items, it)

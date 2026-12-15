@@ -334,11 +334,12 @@ func buildBase(ctx context.Context, t *ui.Task, c *engineConn, p *project.Projec
 	if old != nil && old.ID != img.ID {
 		engine.RemoveIfUntagged(ctx, cli, old.ID, log)
 	}
-	// The user's bases of older vmchamp versions of the same variant: a
+	// The user's bases of older vmchamp versions of the same variant, of
+	// this setup only (another setup's current base may be one): a
 	// machine's image may still sit on one, which then only loses its tag.
 	// Other timezones or locales are other projects' (baseOwner).
 	variant := plan.BaseVariantLabel + "=" + plan.BaseVariant(s.Image())
-	engine.RemoveTags(ctx, cli, plan.BaseRepo, ref, []string{plan.BaseUserLabel + "=" + plan.BaseUser(p), plan.BaseDistroLabel + "=" + d.Name, kind, variant}, log)
+	engine.RemoveBaseTags(ctx, cli, ref, []string{plan.BaseUserLabel + "=" + plan.BaseUser(p), plan.BaseDistroLabel + "=" + d.Name, kind, variant}, log)
 	// Layers of the removed bases (those a container uses stay).
 	engine.PruneLayerImages(ctx, cli, log)
 	// The distro image the pull replaced; last, after the bases built on it.

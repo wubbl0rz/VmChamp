@@ -197,6 +197,13 @@ func BaseDockerfile(p *project.Project, d *Distro, h Host, vm bool) (df, hash st
 		kind = " " + BaseKindLabel + "=" + BaseKindVM
 	}
 	hash = Hash(b.String())
+	// Another setup's bases are its own (SetupLabel), under a tag of their
+	// own: a build in one setup never re-tags another's. The default
+	// setup's hash is the plain one.
+	if v := SetupValue(); v != "" {
+		hash = Hash(b.String() + SetupLabel + "=" + v + "\n")
+		kind += " " + SetupLabel + "=" + v
+	}
 	b.WriteString("LABEL " + BaseUserLabel + "=" + BaseUser(p) + " " + BaseDistroLabel + "=" + d.Name + kind +
 		" " + BaseVariantLabel + "=" + BaseVariant(h) + " " + HashLabel + "=" + hash + "\n")
 	return b.String(), hash

@@ -72,6 +72,9 @@ section after the version it tags).
 
 ### Fixed
 
+- A base build in one setup (VMCHAMP_DIR) no longer untags another setup's
+  base; `vmchamp self repair` removes old bases no machine uses.
+
 - `vmchamp self status` no longer warns about old base images right after
   `self rebuild`: only the current bases count; older ones show apart.
 

@@ -65,14 +65,7 @@ func OwnImages(ctx context.Context, cli *docker.Client, recorded map[string]Base
 		if !ids[img.ID] || !ownRun(img.Labels) {
 			continue
 		}
-		what := "base"
-		if d := img.Labels[plan.BaseDistroLabel]; d != "" {
-			what += " " + d
-		}
-		if img.Labels[plan.BaseKindLabel] == plan.BaseKindVM {
-			what += " (vm)"
-		}
-		out = append(out, OwnImage{ID: img.ID, Tags: repoTags(img.RepoTags, plan.BaseRepo), Size: img.Size, What: what})
+		out = append(out, OwnImage{ID: img.ID, Tags: repoTags(img.RepoTags, plan.BaseRepo), Size: img.Size, What: baseWhat(img.Labels)})
 	}
 	layers, err := cli.ListImages(docker.ListImagesOptions{Filters: map[string][]string{"label": {plan.LayerBaseLabel}}, Context: ctx})
 	if err != nil {

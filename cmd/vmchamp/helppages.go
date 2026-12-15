@@ -289,8 +289,8 @@ of DISTRO. Machines stay; their next start asks to update.`,
 	},
 	"self repair": {
 		usage: []string{"self repair [--yes]"},
-		about: `Set up the parts of vmchamp again: vm tools, ssh Include. After asking,
-remove the builder vm, the login machine and leftovers (builds, ssh, USB).`,
+		about: `Set up the parts of vmchamp again: vm tools, ssh Include. After asking, remove
+the builder vm, the login machine and leftovers (old bases, builds, ssh, USB).`,
 		examples: []string{
 			"vmchamp self repair",
 		},

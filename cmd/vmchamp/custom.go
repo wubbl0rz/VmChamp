@@ -179,7 +179,7 @@ func customLayerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn,
 	}
 	// This project's older ones: no cache any more (a container on one
 	// keeps its image, untagged).
-	engine.RemoveTags(ctx, c.cli, plan.LayerRepo, built, []string{plan.CustomOwnerLabel + "=" + p.Key()}, t.Log())
+	engine.RemoveTags(ctx, c.cli, plan.LayerRepo, built, []string{plan.CustomOwnerLabel + "=" + p.Key(), engine.SetupFilter()}, t.Log())
 	ui.Sub(t.Log(), "ran the run_layer of the custom setup in %s, cached for this project", ui.Dur(time.Since(t0)))
 	out.image, out.layer = built, strings.TrimPrefix(built, plan.LayerRepo+":")
 	return &out, nil
@@ -240,7 +240,7 @@ func removeCustomImages(ctx context.Context, t *ui.Task, p *project.Project) {
 		ui.Sub(t.Log(), "the layer images of the custom setup stay: %v", err)
 		return
 	}
-	engine.RemoveTags(ctx, cli, plan.LayerRepo, "", []string{plan.CustomOwnerLabel + "=" + p.Key()}, t.Log())
+	engine.RemoveTags(ctx, cli, plan.LayerRepo, "", []string{plan.CustomOwnerLabel + "=" + p.Key(), engine.SetupFilter()}, t.Log())
 }
 
 // indentTail is the last n lines of s, indented, after a newline; ""
