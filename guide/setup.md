@@ -100,7 +100,7 @@ show.
 | `network` | `all`: everything; `internet`: the internet only, no LAN or host; `filtered`: only what you allow (`vmchamp filter`); `closed`: no network. While the machine runs, also `internet (until stop)` and `all (until stop)`: only until it stops, the saved mode stays; each only when it is not the saved mode, neither from `closed`. See [network modes](network.md) |
 | `sudo` | `yes`: sudo without a password (default); `no`: no sudo, no root at all (below) |
 | `features` | software to install; see [features](features.md) |
-| `logins` | the setting `auth`: a tick per tool whose login the machine gets ([vmchamp auth](auth.md)); none by default; no new machine. `claude` (experimental): the login of `vmchamp auth claude`, at once. `ssh`: the keys of `ssh_keys`, through the vmchamp ssh agent (`vmchamp auth ssh add`); the next `vmchamp start` writes it into the ssh entry of the machine. A ticked `claude` without a login on the host warns in yellow (`claude: no login yet: vmchamp auth claude login`), and the form saves it: the machine gets the login once there is one |
+| `logins` | the setting `auth`: a tick per tool whose login the machine gets ([vmchamp auth](auth.md)); none by default; no new machine. `claude` and `codex` (both experimental): the login of `vmchamp auth claude` or `vmchamp auth codex`, at once. `ssh`: the keys of `ssh_keys`, through the vmchamp ssh agent (`vmchamp auth ssh add`); the next `vmchamp start` writes it into the ssh entry of the machine. A ticked `claude` or `codex` without a login on the host warns in yellow (`claude: no login yet: vmchamp auth claude login`), and the form saves it: the machine gets the login once there is one |
 | `mounts` | more host dirs, live, read-only unless `:rw`; shown only, changed with [mounts](mounts.md) or `mounts=` |
 | `devices` | host USB devices the machine gets, live (below); Enter opens the list of the host's devices, typing searches it |
 
@@ -143,7 +143,7 @@ names it). An error names the file, the line and the key.
 | `sudo` | boolean | sudo in the machine; written only when `false` |
 | `clipboard` | string | `yes`, `quiet` or `no`; written only when not `yes` |
 | `notify` | string | `yes` or `no`; written only when `no` |
-| `auth` | list of strings | the logins of `vmchamp auth` the machine gets: `"claude"`, `"ssh"` (chosen keys of the vmchamp ssh agent), as `["claude", "ssh"]`; written only when set; see [auth](auth.md) |
+| `auth` | list of strings | the logins of `vmchamp auth` the machine gets: `"claude"`, `"codex"` (both experimental), `"ssh"` (chosen keys of the vmchamp ssh agent), as `["claude", "ssh"]`; written only when set; see [auth](auth.md) |
 | `ssh_keys` | list of strings | with `auth = ["ssh"]`: the keys of `vmchamp auth ssh add` the machine may use, `"NAME"` or `"NAME:confirm"` (asks before each use); written only when set; read at each use, no new machine |
 | `devices` | list of strings | host USB devices, as `["0fcf:1009:A1B2"]` (vendor:product:serial); see [devices](#devices) |
 | `git_name`, `git_email` | string | the git identity taken over; `""`: none |
