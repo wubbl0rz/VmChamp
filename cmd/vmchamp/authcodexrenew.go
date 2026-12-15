@@ -20,8 +20,9 @@ package main
 //   - With less than codexRenewLeft of the token left, it is due whatever
 //     its age.
 //
-// A renewal that fails is noted for the status and tried again at Claude's
-// pace (claudeFailWait). A login that Codex calls ended is noted
+// A renewal that fails is noted for the status and tried again at a slow
+// pace (codexFailWait): each try by a bridge is a start of the login
+// machine, and the token holds for days. A login that Codex calls ended is noted
 // (codexNotes.endNote): only a new login helps, and the bridges take the
 // login out of the machines.
 
@@ -55,11 +56,23 @@ func codexDue(l codexauth.Login, now time.Time, age time.Duration) bool {
 func codexRideDue(l codexauth.Login, now time.Time) bool { return codexDue(l, now, codexRideAge) }
 func codexOwnDue(l codexauth.Login, now time.Time) bool  { return codexDue(l, now, codexOwnAge) }
 
+// How long after a failed renewal the next try comes, and from when
+// (codexFailSlowAfter of failing) at which slower pace.
+var codexFailGap, codexFailSlowAfter, codexFailSlowGap = 15 * time.Minute, time.Hour, time.Hour
+
+// codexFailWait is how long after f's last try the next one comes.
+func codexFailWait(f claudeFail) time.Duration {
+	if f.Last.Sub(f.Since) >= codexFailSlowAfter {
+		return codexFailSlowGap
+	}
+	return codexFailGap
+}
+
 // codexBackoff tells whether a renewal failed so lately that the next try
-// has to wait (claudeFailWait).
+// has to wait (codexFailWait).
 func codexBackoff(now time.Time) bool {
 	f, ok := codexNotes.failLoad()
-	return ok && now.Sub(f.Last) < claudeFailWait(f)
+	return ok && now.Sub(f.Last) < codexFailWait(f)
 }
 
 // codexNews is what codexRide did.

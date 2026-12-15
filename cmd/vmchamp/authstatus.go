@@ -487,6 +487,12 @@ func (n loginNotes) markText(vm string, running bool, cur claudeauth.Stamp) stri
 // everyText is "every minute" or "every 5 minutes": how often a failing
 // renewal is tried again.
 func everyText(d time.Duration) string {
+	if d >= time.Hour && d%time.Hour == 0 {
+		if n := int(d / time.Hour); n > 1 {
+			return fmt.Sprintf("every %d hours", n)
+		}
+		return "every hour"
+	}
 	if n := int(d.Round(time.Minute) / time.Minute); n > 1 {
 		return fmt.Sprintf("every %d minutes", n)
 	}

@@ -937,7 +937,7 @@ func codexPart(ctx context.Context, w io.Writer, r *authReport, p *project.Proje
 			kind, what = ui.KindError, what+", it expired "+ui.AgoAt(l.Expires(), now)
 		}
 		if renewing {
-			what += " · tried again " + everyText(claudeFailWait(fail))
+			what += " · tried again " + everyText(codexFailWait(fail))
 		}
 		r.add(kind, what+" · "+fail.What, refresh)
 	case !l.Valid(now, 0):

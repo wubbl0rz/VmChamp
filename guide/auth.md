@@ -328,8 +328,10 @@ How it works:
   than 26 hours, and only while a machine with `auth = codex` runs (its
   bridge does it) or when one starts; and whatever its age when less than
   2 days of it are left. `vmchamp auth codex refresh` renews it now. A
-  renewal that fails is tried again as Claude Code's is, and
-  `vmchamp auth` says what fails and since when.
+  renewal that fails is tried again after 15 minutes, from an hour of
+  failing on every hour (each try is a start of the login machine, and
+  the token holds for days), and `vmchamp auth` says what fails and since
+  when.
 - Codex in the login machine is updated as Claude Code is: when the login
   machine is up anyway and the last update is a day or more ago.
 - Whether the login is still active, only Codex in the login machine is

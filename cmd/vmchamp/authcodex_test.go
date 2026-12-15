@@ -531,9 +531,9 @@ func TestCodexRidesWithClaude(t *testing.T) {
 	if _, ok := claudeFailLoad(); ok {
 		t.Error("noted as a failure of Claude's renewal")
 	}
-	oldGap := claudeRenewGap
-	claudeRenewGap = time.Hour
-	t.Cleanup(func() { claudeRenewGap = oldGap })
+	oldGap := codexFailGap
+	codexFailGap = time.Hour
+	t.Cleanup(func() { codexFailGap = oldGap })
 	if err := claudeUse(); err != nil || refreshes.Load() != 1 {
 		t.Errorf("right after a failure: %v, %d renewals", err, refreshes.Load())
 	}
@@ -633,7 +633,7 @@ func TestCodexRenewRetries(t *testing.T) {
 		fakeCodexLogin(t, loginPath, renewed, fakeCodexRefresh+"-rotated")
 		return nil
 	})
-	claudeRenewGap = 30 * time.Millisecond
+	codexFailGap = 30 * time.Millisecond
 	machinePath := watchCodexTest(t, "", always, log)
 	eventually(t, "two tries", func() bool { return refreshes.Load() >= 2 })
 	f, ok := codexNotes.failLoad()
@@ -671,7 +671,7 @@ func TestCodexEnded(t *testing.T) {
 		}
 		return errors.New("offline")
 	})
-	claudeRenewGap = 20 * time.Millisecond
+	codexFailGap = 20 * time.Millisecond
 	machinePath := watchCodexTest(t, "vmchamp-api", always, log)
 	eventually(t, "handed on, a renewal failed", func() bool { return codexHas(machinePath, tok)() && refreshes.Load() >= 1 })
 	ended.Store(true)
@@ -907,7 +907,7 @@ func TestCodexStart(t *testing.T) {
 	}
 	// Right after a failure: no start for it again.
 	o = &fakeStartOut{}
-	claudeRenewGap = time.Hour
+	codexFailGap = time.Hour
 	codexStart(context.Background(), o, counted, "vmchamp-api")
 	if lm.starts.Load() != 2 || len(o.warns) != 0 {
 		t.Errorf("after a failure: %d starts, warns %q", lm.starts.Load(), o.warns)
@@ -978,5 +978,27 @@ func TestCodexAddHints(t *testing.T) {
 	}
 	if ws := authLogins(); ws["codex"] != "" || ws["claude"] == "" {
 		t.Errorf("the logins row's warnings: %q", ws)
+	}
+}
+
+// A failing renewal of Codex is tried again slowly: each try by a bridge
+// is a start of the login machine, and the token holds for days.
+func TestCodexFailWait(t *testing.T) {
+	since := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	for failing, want := range map[time.Duration]time.Duration{
+		0:                                codexFailGap,
+		codexFailSlowAfter - time.Minute: codexFailGap,
+		codexFailSlowAfter:               codexFailSlowGap,
+		5 * codexFailSlowAfter:           codexFailSlowGap,
+	} {
+		if got := codexFailWait(claudeFail{Since: since, Last: since.Add(failing)}); got != want {
+			t.Errorf("failing for %v: the next try after %v, want %v", failing, got, want)
+		}
+	}
+	if codexFailGap < 10*time.Minute || codexFailSlowGap < time.Hour {
+		t.Errorf("tries every %v, then every %v: each is a start of the login machine", codexFailGap, codexFailSlowGap)
+	}
+	if got := everyText(codexFailSlowGap); got != "every hour" {
+		t.Errorf("everyText: %q", got)
 	}
 }

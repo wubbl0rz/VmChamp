@@ -164,13 +164,21 @@ func (n loginNotes) failNote(err error, now time.Time) {
 		return
 	}
 	f, ok := n.failLoad()
-	if !ok || now.Sub(f.Last) > 2*claudeRenewSlowGap {
+	if !ok || now.Sub(f.Last) > 2*n.slowGap() {
 		f.Since = now.UTC()
 	}
 	f.Last = now.UTC()
 	f.What = fmt.Sprintf("%.300s", err.Error())
 	b, _ := json.Marshal(f)
 	fsutil.WriteFile(path, append(b, '\n'), 0o600)
+}
+
+// slowGap is the slowest pace of the tries of n's renewal.
+func (n loginNotes) slowGap() time.Duration {
+	if n == codexNotes {
+		return codexFailSlowGap
+	}
+	return claudeRenewSlowGap
 }
 
 // failClear: the renewal works again.

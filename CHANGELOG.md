@@ -8,8 +8,12 @@ section after the version it tags).
 
 ### New
 
-- `vmchamp auth codex` (experimental): one ChatGPT login of OpenAI's Codex CLI in the login machine, reused in every machine with `auth = codex`; the refresh token never leaves the login machine.
-- vmchamp has Codex renew the token about once a day; machines in network mode filtered need only the new group `@codex-run`. More: vmchamp auth --help
+- `vmchamp auth codex` (experimental): one ChatGPT login of OpenAI's
+  Codex CLI in the login machine, reused in every machine with
+  `auth = codex`; the refresh token never leaves the login machine.
+- vmchamp has Codex renew the token about once a day; machines in network
+  mode filtered need only the new group `@codex-run`.
+  More: vmchamp auth --help
 
 - A machine may have up to 10 asks for network rules open at once
   (`vmchamp-info filter ask`), no longer one: an agent that needs rules
