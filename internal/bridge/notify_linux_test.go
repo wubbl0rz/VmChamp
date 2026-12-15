@@ -28,23 +28,32 @@ type fakeBus struct {
 	shown    []fakeNote
 	next     uint32
 	closed   int
+	ended    []uint32 // CloseNote's ids
 }
 
 type fakeNote struct {
 	replaces    uint32
 	title, body string
+	urgent      bool
+}
+
+func (b *fakeBus) CloseNote(_ context.Context, id uint32) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.ended = append(b.ended, id)
+	return nil
 }
 
 func (b *fakeBus) HasOwner(context.Context) (bool, error)    { return b.has, nil }
 func (b *fakeBus) Activatable(context.Context) (bool, error) { return b.act, nil }
 func (b *fakeBus) Caps(context.Context) ([]string, error)    { return b.caps, nil }
-func (b *fakeBus) Notify(_ context.Context, replaces uint32, title, body string) (uint32, error) {
+func (b *fakeBus) Notify(_ context.Context, replaces uint32, title, body string, urgent bool) (uint32, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.err != nil {
 		return 0, b.err
 	}
-	b.shown = append(b.shown, fakeNote{replaces, title, body})
+	b.shown = append(b.shown, fakeNote{replaces, title, body, urgent})
 	b.next += 7
 	return b.next, nil
 }
@@ -77,7 +86,7 @@ func TestDesktopBus(t *testing.T) {
 			t.Fatalf("owned: %s %s", way, why)
 		}
 	}
-	if len(bus.shown) != 2 || bus.shown[0] != (fakeNote{0, "vmchamp · p", "<b>x</b> & y"}) || bus.shown[1].replaces != 7 || bus.closed != 2 {
+	if len(bus.shown) != 2 || bus.shown[0] != (fakeNote{0, "vmchamp · p", "<b>x</b> & y", false}) || bus.shown[1].replaces != 7 || bus.closed != 2 {
 		t.Errorf("shown %+v, closed %d", bus.shown, bus.closed)
 	}
 	bus.caps = []string{"body", "body-markup"}
@@ -105,6 +114,49 @@ func TestDesktopBus(t *testing.T) {
 	}
 	if way, why := testDesktop(t, nil, addr).Notice("t", "b"); way != NoticeNone || !strings.Contains(why, "the session bus does not answer: connection refused") {
 		t.Errorf("no bus: %s %q", way, why)
+	}
+}
+
+// A question is a notification of its own each time: it replaces none
+// (a server may change a replaced one in place without showing it
+// again: the user's second question was never seen, 2026-12-14), no
+// later notice replaces it, it is urgent (stands out, does not expire),
+// and its end takes it away. Other notices stay as they were.
+func TestDesktopQuestion(t *testing.T) {
+	addr := map[string]string{"DBUS_SESSION_BUS_ADDRESS": "unix:path=/x/bus"}
+	bus := &fakeBus{has: true}
+	d := testDesktop(t, bus, addr)
+	d.Notice("vmchamp · p", "a notice") // id 7
+	end1, way, why := d.Question("p · sign with k", "allow with: vmchamp-confirm crazy-fox")
+	if way != NoticeDBus {
+		t.Fatalf("%s %s", way, why)
+	}
+	end2, _, _ := d.Question("p · sign with k", "allow with: vmchamp-confirm blue-lamp")
+	d.Notice("vmchamp · p", "another notice")
+	if len(bus.shown) != 4 {
+		t.Fatalf("shown %+v", bus.shown)
+	}
+	if q := bus.shown[1]; q.replaces != 0 || !q.urgent || q.body != "allow with: vmchamp-confirm crazy-fox" {
+		t.Errorf("first question: %+v", q)
+	}
+	if q := bus.shown[2]; q.replaces != 0 || !q.urgent {
+		t.Errorf("second question replaces one or is not urgent: %+v", q)
+	}
+	if bus.shown[0].urgent || bus.shown[3].urgent {
+		t.Errorf("a plain notice is urgent: %+v", bus.shown)
+	}
+	if n := bus.shown[3]; n.replaces != 7 {
+		t.Errorf("the notice after replaces %d, want the notice before (7), not a question", n.replaces)
+	}
+	end1()
+	end2()
+	if len(bus.ended) != 2 || bus.ended[0] != 14 || bus.ended[1] != 21 {
+		t.Errorf("ended %v, want the questions (14, 21)", bus.ended)
+	}
+	// Nobody to tell: said so, and an end that does nothing.
+	end, way, why := testDesktop(t, nil, map[string]string{}).Question("t", "b")
+	if end(); way != NoticeNone || why == "" {
+		t.Errorf("nobody: %s %q", way, why)
 	}
 }
 
@@ -374,9 +426,16 @@ func TestDesktopRealBus(t *testing.T) {
 			t.Fatalf("%s %s", way, why)
 		}
 	}
+	end, way, why := d.Question("p · sign with k", "allow with: vmchamp-confirm crazy-fox")
+	if way != NoticeDBus {
+		t.Fatalf("question: %s %s", way, why)
+	}
+	end()
 	b, _ := os.ReadFile(out)
 	want := "app=vmchamp replaces=0 icon= title=\"vmchamp · p\" body=\"first &lt;b&gt;\" actions=0 hints=urgency:1 timeout=-1\n" +
-		"app=vmchamp replaces=1 icon= title=\"vmchamp · p\" body=\"second\" actions=0 hints=urgency:1 timeout=-1\n"
+		"app=vmchamp replaces=1 icon= title=\"vmchamp · p\" body=\"second\" actions=0 hints=urgency:1 timeout=-1\n" +
+		"app=vmchamp replaces=0 icon=dialog-password title=\"p · sign with k\" body=\"allow with: vmchamp-confirm crazy-fox\" actions=0 hints=urgency:2 timeout=0\n" +
+		"closed=3\n"
 	if string(b) != want {
 		t.Errorf("server got:\n%s\nwant:\n%s", b, want)
 	}
@@ -442,6 +501,16 @@ type testServer struct {
 }
 
 func (s *testServer) GetCapabilities() ([]string, *dbus.Error) { return s.caps, nil }
+
+func (s *testServer) CloseNotification(id uint32) *dbus.Error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f, err := os.OpenFile(s.out, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644); err == nil {
+		fmt.Fprintf(f, "closed=%d\n", id)
+		f.Close()
+	}
+	return nil
+}
 
 func (s *testServer) Notify(app string, replaces uint32, icon, title, body string, actions []string, hints map[string]dbus.Variant, timeout int32) (uint32, *dbus.Error) {
 	s.mu.Lock()

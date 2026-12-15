@@ -31,14 +31,15 @@ const (
 )
 
 // String says the use in a few words for the question and the log:
-// "sign a git commit", "log in as git@github.com", ...
+// "sign a git commit or tag", "log in as git@github.com", "sign file
+// data" (another namespace), "sign data" (neither: ssh-add -T, say).
 func (u Use) String() string {
 	switch u.Kind {
 	case UseSig:
 		if u.Namespace == "git" {
 			return "sign a git commit or tag"
 		}
-		return "sign data (" + u.Namespace + ")"
+		return "sign " + u.Namespace + " data"
 	case UseLogin:
 		who := u.User
 		if u.Host != "" {
@@ -48,7 +49,17 @@ func (u Use) String() string {
 		}
 		return "log in as " + who
 	}
-	return "sign something unknown"
+	return "sign data"
+}
+
+// With is the use with the key named, for the question's title: "sign
+// with github" (not "sign data with github": shorter, says the same),
+// "log in as git@github.com with github".
+func (u Use) With(key string) string {
+	if u.Kind != UseSig && u.Kind != UseLogin {
+		return "sign with " + key
+	}
+	return u.String() + " with " + key
 }
 
 // maxField bounds a name read from sign data for the question.

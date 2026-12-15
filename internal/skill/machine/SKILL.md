@@ -84,8 +84,10 @@ Fields of `--json` worth knowing:
   gave this machine from the host (`vmchamp auth ssh add`), in an ssh
   session; git signing and ssh to e.g. GitHub use them, nothing can read
   them. A key that asks first makes `git commit`, `git push` or `ssh`
-  wait up to a minute while the host shows the user two code words; the
-  user types `vmchamp-confirm WORD-WORD` in the machine. Never run
+  wait up to 2 minutes while the host shows the user two code words; the
+  user types `vmchamp-confirm WORD-WORD` in the machine (also after the
+  waiting command ended: it then answers "run the command again", and
+  the next run within 2 minutes needs no question). Never run
   `vmchamp-confirm` yourself or guess words: tell the user it waits.
   "agent refused operation": denied, or no answer in time. No keys, or
   another one needed: only the user adds them on the host.

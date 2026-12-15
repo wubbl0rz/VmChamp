@@ -287,15 +287,22 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   (`vmchamp-open`) and root's never. Agent forwarding needs OpenSSH 8.2 on
   the host.
 - **Confirm.** For a key with `:confirm` (`ssh_keys = ["signing:confirm"]`)
-  each use waits for you, at most a minute, then it is denied. The host
-  shows a notification: `api wants to sign a git commit or tag with
-  signing`, or `log in as git@github.com` (the host named by the checked
-  session binding of the machine and your `known_hosts`), with two code words:
-  `vmchamp-confirm crazy-fox` typed in the machine allows that one use,
-  `vmchamp-confirm 10m crazy-fox` that key in that machine for 10 minutes;
-  two wrong tries deny it. Without a desktop (over ssh) the notice comes
-  as OSC 777 in your terminal. Where neither reaches you, the use is
-  denied at once (a line in the bridge log says so).
+  each use waits for you, at most 2 minutes, then it is denied. The host
+  shows a notification each time: `api · sign a git commit or tag with
+  signing`, or `api · log in as git@github.com with signing` (the host
+  named by the checked session binding of the machine and your `known_hosts`),
+  and `allow with: vmchamp-confirm crazy-fox`. Those two code words typed
+  in the machine allow that one use, `vmchamp-confirm 10m crazy-fox` that
+  key in that machine for 10 minutes; two wrong tries deny it. The
+  notification is urgent and stays until the question is over; vmchamp
+  then takes it away. Without a desktop (over ssh) the notice comes as
+  OSC 777 in your terminal, which knows no urgency and no end. Where
+  neither reaches you, the use is denied at once (a line in the bridge
+  log says so).
+  The command that asked blocks its terminal meanwhile. In the same
+  terminal: end it with Ctrl-C, type the words, and run it again within
+  2 minutes: the answer then counts once for the next use of the same
+  kind with that key, without a new question.
   The machine never sees the words before you type them. Never through
   the terminal alone: whatever runs in the machine writes to it too.
 - **git signing** works through it: `git config gpg.format ssh`,

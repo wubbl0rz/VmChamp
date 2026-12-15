@@ -552,8 +552,12 @@ Answers the host's question about a key of vmchamp's ssh agent. Before
 this machine may use a key with confirm, the host asks in a
 notification, which shows two code words: vmchamp-confirm crazy-fox,
 say. Typing them here allows that one use; with 10m before them, that
-key for 10 minutes. Two wrong tries deny it. The question ends after a
-minute.
+key for 10 minutes. Two wrong tries deny it. The question ends after
+2 minutes.
+
+The command that asked waits meanwhile. In the same terminal: end it
+with Ctrl-C, type the words, and run it again within 2 minutes; it then
+needs no new question.
 
 Options:
   -h, --help  show this help
@@ -590,13 +594,17 @@ confirm() {
 		printf 'allowed\n'
 		exit 0
 		;;
+	ok-later)
+		printf 'allowed · run the command again within 2 min\n'
+		exit 0
+		;;
 	ok-10m)
 		printf 'allowed for 10 minutes\n'
 		exit 0
 		;;
 	wrong) die "wrong code: one more try" ;;
 	denied) die "wrong code again: denied" ;;
-	none) die "no question is open (a minute is over, or it was answered)" ;;
+	none) die "no question is open (2 minutes are over, or it was answered)" ;;
 	*) die "the host says: $a" ;;
 	esac
 }

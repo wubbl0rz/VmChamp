@@ -141,12 +141,13 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 	}
 	codes := &sshagent.Codes{}
 	ask := &sshagent.Asker{
-		Notice: func(title, body string) bool {
-			if way, why := desk.Notice(title, body); way == bridge.NoticeNone {
+		Notice: func(title, body string) (func(), bool) {
+			end, way, why := desk.Question(title, body)
+			if way == bridge.NoticeNone {
 				say("ssh agent: the question reached nobody: %s", why)
-				return false
+				return nil, false
 			}
-			return true
+			return end, true
 		},
 		Codes: codes,
 		Log:   say,
@@ -159,6 +160,7 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 		HostName: knownHostName,
 		Log:      say,
 	}
+	ask.Late = px.Late
 	go func() {
 		defer os.Remove(sock)
 		if err := px.Serve(ctx, l); err != nil {

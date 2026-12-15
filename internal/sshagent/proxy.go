@@ -42,6 +42,25 @@ const (
 // asking again (also until the bridge ends: the machine stopped).
 const AllowWindow = 10 * time.Minute
 
+// ConfirmWait is how long a question waits for its answer: time to read
+// the notice, end the asking command and type the words.
+const ConfirmWait = 2 * time.Minute
+
+// CarryWindow is how long an answer that came after its asker left
+// (Proxy.Late) allows the next use of the same kind with that key, once:
+// run, read the notice, ^C, vmchamp-confirm WORDS, run again.
+const CarryWindow = 2 * time.Minute
+
+// ErrAskerGone is the cause a connection's context ends with when the
+// machine's program closed it: nobody waits for the signature.
+var ErrAskerGone = errors.New("the asking program is gone")
+
+// carry is an answer kept for the next use (CarryWindow).
+type carry struct {
+	use   Use
+	until time.Time
+}
+
 // Proxy is the ssh agent a machine sees: its bridge serves it on a socket
 // the machine's ssh entry forwards. It lists only the machine's keys
 // (Keys), signs only with them, asks first for those with Confirm, and
@@ -55,19 +74,22 @@ type Proxy struct {
 	// read at each connection: a change needs no new machine).
 	Keys func() ([]Allowed, error)
 	// Confirm asks the user; it must give up (Deny) when ctx ends. One
-	// question at a time per Proxy (Ask serializes them).
+	// question at a time per Proxy (Ask serializes them). When ctx ends
+	// with ErrAskerGone it may keep the question open and give a later
+	// answer to Late.
 	Confirm func(ctx context.Context, q Question) Answer
 	// HostName names a destination's host key for the question
 	// ("github.com"), "" if unknown.
 	HostName func(ssh.PublicKey) string
 	// Log says what happened, one line per use; never data.
 	Log func(format string, a ...any)
-	// ConfirmWait bounds a question (0: 60 s).
+	// ConfirmWait bounds a question (0: ConfirmWait).
 	ConfirmWait time.Duration
 
 	ask     sync.Mutex
 	mu      sync.Mutex
 	allowed map[string]time.Time // key name → AllowFor until
+	carried map[string]carry     // key name → the answer kept for its next use
 	now     func() time.Time
 }
 
@@ -105,11 +127,30 @@ func (p *Proxy) Serve(ctx context.Context, l net.Listener) error {
 	}
 }
 
-// ServeConn serves one connection of the machine's.
+// ServeConn serves one connection of the machine's. The caller closes c
+// after it (that ends ServeConn's reader). While a request is served (a
+// question waits for the user), the connection is still read: when the
+// machine's program closes it (^C), the request's context ends with
+// ErrAskerGone, so its question does not hold up the next one.
 func (p *Proxy) ServeConn(ctx context.Context, c io.ReadWriter) {
-	cctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	_ = agent.ServeAgent(&conn{p: p, ctx: cctx}, c)
+	cctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	go func() {
+		// The agent protocol is request, then answer: between them the
+		// machine sends nothing, so a read that ends means it left.
+		_, err := io.Copy(pw, c)
+		cancel(ErrAskerGone)
+		if err == nil {
+			err = io.EOF
+		}
+		pw.CloseWithError(err)
+	}()
+	_ = agent.ServeAgent(&conn{p: p, ctx: cctx}, struct {
+		io.Reader
+		io.Writer
+	}{pr, c})
 }
 
 // Listen makes the machine's socket at path (its dir 0700, made if
@@ -218,11 +259,15 @@ func (c *conn) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Signatu
 		p.logf("ssh agent: refused to %s with a key not of this machine (%s)", use, fp)
 		return nil, errRefused
 	}
-	if a.Confirm && !p.allowedNow(a.Name) {
+	if a.Confirm && !p.allowedNow(a.Name) && !p.takeCarry(a.Name, use) {
 		ans := p.question(c.ctx, Question{Machine: p.Machine, Key: a.Name, Use: use})
 		switch ans {
 		case Deny:
-			p.logf("ssh agent: %s with %s · denied", use, a.Name)
+			if errors.Is(context.Cause(c.ctx), ErrAskerGone) {
+				p.logf("ssh agent: %s with %s · not signed: the asking program left before an answer", use, a.Name)
+			} else {
+				p.logf("ssh agent: %s with %s · denied", use, a.Name)
+			}
 			return nil, errRefused
 		case AllowFor:
 			p.allowFor(a.Name)
@@ -256,7 +301,7 @@ func (p *Proxy) question(ctx context.Context, q Question) Answer {
 	}
 	wait := p.ConfirmWait
 	if wait == 0 {
-		wait = 60 * time.Second
+		wait = ConfirmWait
 	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -283,6 +328,46 @@ func (p *Proxy) allowFor(key string) {
 		p.allowed = map[string]time.Time{}
 	}
 	p.allowed[key] = p.clock().Add(AllowWindow)
+}
+
+// Late takes the answer to a question whose asker had left (Confirm
+// kept it open): AllowFor counts as ever, Allow is kept for the next use
+// of the same kind with that key within CarryWindow, once.
+func (p *Proxy) Late(q Question, ans Answer) {
+	switch ans {
+	case AllowFor:
+		p.allowFor(q.Key)
+		p.logf("ssh agent: %s with %s · allowed for %s after the asking program left", q.Use, q.Key, AllowWindow)
+	case Allow:
+		p.mu.Lock()
+		if p.carried == nil {
+			p.carried = map[string]carry{}
+		}
+		p.carried[q.Key] = carry{use: q.Use, until: p.clock().Add(CarryWindow)}
+		p.mu.Unlock()
+		p.logf("ssh agent: %s with %s · allowed after the asking program left: the next one within %s needs no question", q.Use, q.Key, CarryWindow)
+	default:
+		p.logf("ssh agent: %s with %s · denied after the asking program left", q.Use, q.Key)
+	}
+}
+
+// takeCarry uses up the answer Late kept for key, if it is for use and
+// not too old.
+func (p *Proxy) takeCarry(key string, use Use) bool {
+	p.mu.Lock()
+	c, ok := p.carried[key]
+	if ok && !p.clock().Before(c.until) {
+		delete(p.carried, key)
+		ok = false
+	}
+	if ok = ok && c.use == use; ok {
+		delete(p.carried, key)
+	}
+	p.mu.Unlock()
+	if ok {
+		p.logf("ssh agent: %s with %s · no question: allowed by the answer after the last try", use, key)
+	}
+	return ok
 }
 
 func (c *conn) Extension(typ string, contents []byte) ([]byte, error) {

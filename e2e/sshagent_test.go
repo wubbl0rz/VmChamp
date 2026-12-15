@@ -107,7 +107,7 @@ func testOwnSSHAgent(t *testing.T, backend string) {
 	})
 
 	st.check("confirm with code words", func(t *testing.T) {
-		code := regexp.MustCompile(`vmchamp-confirm ([a-z]+-[a-z]+) ·`)
+		code := regexp.MustCompile(`allow with: vmchamp-confirm ([a-z]+-[a-z]+)`)
 		// ask signs with signing in the background and is its code, from
 		// the notice the fake server got after the ones before.
 		ask := func() (string, <-chan string) {
@@ -142,6 +142,21 @@ func testOwnSSHAgent(t *testing.T, backend string) {
 		}
 		if out := <-done; !strings.Contains(out, "sign=0") {
 			t.Errorf("not signed after allow:\n%s", indent(out))
+		}
+
+		// One terminal: the asking command ended (^C) before the words;
+		// they count for the next run, once, without a new question.
+		before := len(code.FindAllString(notifications(), -1))
+		m.ssh(t, sshTimeout, "timeout -s INT 10 sh -c "+shellQuote(signWith(sg)))
+		all := code.FindAllStringSubmatch(notifications(), -1)
+		if len(all) != before+1 {
+			t.Fatalf("the command that was ended: %d questions, want one more than %d\n%s", len(all), before, indent(notifications()))
+		}
+		if out := m.sh(t, "vmchamp-confirm "+all[len(all)-1][1]); !strings.Contains(out, "run the command again") {
+			t.Errorf("the words after the command ended:\n%s", indent(out))
+		}
+		if out := m.sh(t, signWith(sg)); !strings.Contains(out, "sign=0") || len(code.FindAllString(notifications(), -1)) != before+1 {
+			t.Errorf("run again: asked again or not signed:\n%s", indent(out))
 		}
 
 		c, done = ask()

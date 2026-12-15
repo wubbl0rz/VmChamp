@@ -139,7 +139,7 @@ func TestWhat(t *testing.T) {
 		t.Errorf("sig: %+v %q", u, u)
 	}
 	file := slices.Concat([]byte("SSHSIG"), sshStr([]byte("file")), sshStr(nil), sshStr([]byte("sha512")), sshStr(make([]byte, 64)))
-	if u := What(file, nil, ""); u.String() != "sign data (file)" {
+	if u := What(file, nil, ""); u.String() != "sign file data" || u.With("k") != "sign file data with k" {
 		t.Errorf("file: %q", u)
 	}
 	sid := []byte("session-id-0123456789")
@@ -160,7 +160,7 @@ func TestWhat(t *testing.T) {
 		t.Errorf("evil user: %q", u.User)
 	}
 	for _, junk := range [][]byte{nil, []byte("SSHSIG"), {0, 0, 0, 9}, []byte("SSHSIG\x00\x00\x00\x03git")} {
-		if u := What(junk, nil, ""); u.Kind != UseOther {
+		if u := What(junk, nil, ""); u.Kind != UseOther || u.String() != "sign data" || u.With("k") != "sign with k" {
 			t.Errorf("%q: %+v", junk, u)
 		}
 	}
@@ -253,14 +253,19 @@ func TestCodes(t *testing.T) {
 func TestAsker(t *testing.T) {
 	q := Question{Machine: "app", Key: "github", Use: Use{Kind: UseSig, Namespace: "git"}}
 	title, body := QuestionText(q, "crazy-fox")
-	if title != "app · ssh key github" || body != "app wants to sign a git commit or tag with github.\nIn app, to allow: vmchamp-confirm crazy-fox · for 10 min: vmchamp-confirm 10m crazy-fox" {
+	if title != "app · sign a git commit or tag with github" || body != "allow with: vmchamp-confirm crazy-fox" {
 		t.Errorf("text: %q %q", title, body)
+	}
+	if title, _ := QuestionText(Question{Machine: "kekwl", Key: "id_ed25519_aur", Use: Use{Kind: UseOther}}, "x"); title != "kekwl · sign with id_ed25519_aur" {
+		t.Errorf("title: %q", title)
 	}
 	// A notice with the words; the code answers.
 	codes := &Codes{}
 	noticed := make(chan string, 1)
+	ended := make(chan bool, 4)
+	shown := func() { ended <- true }
 	a := &Asker{Codes: codes, NewCode: func() string { return "crazy-fox" },
-		Notice: func(title, body string) bool { noticed <- body; return true }}
+		Notice: func(title, body string) (func(), bool) { noticed <- body; return shown, true }}
 	done := make(chan Answer, 1)
 	go func() { done <- a.Confirm(context.Background(), q) }()
 	if b := <-noticed; !strings.Contains(b, "vmchamp-confirm crazy-fox") {
@@ -272,19 +277,120 @@ func TestAsker(t *testing.T) {
 	if got := <-done; got != AllowFor {
 		t.Errorf("by code: %v", got)
 	}
-	// No answer until ctx ends: deny.
-	a.Notice = func(string, string) bool { return true }
+	<-ended // answered: the notice is taken away
+	// No answer until ctx ends: deny, and the notice goes.
+	a.Notice = func(string, string) (func(), bool) { return shown, true }
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	if got := a.Confirm(ctx, q); got != Deny {
 		t.Errorf("timeout: %v", got)
 	}
+	<-ended
+	if codes.Try("crazy-fox") != CodeNone {
+		t.Error("timed out, but its code is still taken")
+	}
 	// The notice reached nobody (no notification server, no terminal):
 	// denied at once, not after the minute.
-	a.Notice = func(string, string) bool { return false }
+	a.Notice = func(string, string) (func(), bool) { return nil, false }
 	start := time.Now()
 	if got := a.Confirm(context.Background(), q); got != Deny || time.Since(start) > 5*time.Second {
 		t.Errorf("nobody: %v after %v", got, time.Since(start))
+	}
+}
+
+// The asker left (^C) before the answer: Confirm returns at once, the
+// question stays open for the rest of its time, and its answer goes to
+// Late; a newer question takes its place; without an answer it ends.
+func TestAskerLeft(t *testing.T) {
+	q := Question{Machine: "app", Key: "github", Use: Use{Kind: UseOther}}
+	codes := &Codes{}
+	type late struct {
+		q   Question
+		ans Answer
+	}
+	lates := make(chan late, 4)
+	ended := make(chan bool, 4)
+	var mu sync.Mutex
+	var logs []string
+	code := "crazy-fox"
+	a := &Asker{Codes: codes, NewCode: func() string { return code },
+		Notice: func(string, string) (func(), bool) { return func() { ended <- true }, true },
+		Late:   func(q Question, ans Answer) { lates <- late{q, ans} },
+		Log: func(f string, args ...any) {
+			mu.Lock()
+			defer mu.Unlock()
+			logs = append(logs, fmt.Sprintf(f, args...))
+		}}
+	// gone is a question's context whose asker left right away.
+	gone := func(wait time.Duration) context.Context {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		t.Cleanup(cancel)
+		ctx, leave := context.WithCancelCause(ctx)
+		leave(ErrAskerGone)
+		return ctx
+	}
+	start := time.Now()
+	if got := a.Confirm(gone(time.Minute), q); got != Deny || time.Since(start) > 5*time.Second {
+		t.Fatalf("left: %v after %v, want Deny at once", got, time.Since(start))
+	}
+	select {
+	case <-ended:
+		t.Fatal("the notice of a question that is still open was taken away")
+	default:
+	}
+	if got := codes.Try("crazy fox"); got != CodeOKLater {
+		t.Fatalf("the code after the asker left: %q, want %q", got, CodeOKLater)
+	}
+	if l := <-lates; l.q != q || l.ans != Allow {
+		t.Errorf("late answer: %+v", l)
+	}
+	<-ended
+	// 10m after the asker left is still for the window.
+	a.Confirm(gone(time.Minute), q)
+	if got := codes.Try("10m crazy-fox"); got != CodeOKFor {
+		t.Errorf("10m: %q", got)
+	}
+	if l := <-lates; l.ans != AllowFor {
+		t.Errorf("late 10m: %+v", l)
+	}
+	<-ended
+	// A newer question takes the place of the open one: the old code
+	// answers nothing.
+	a.Confirm(gone(time.Minute), q)
+	code = "blue-lamp"
+	done := make(chan Answer, 1)
+	go func() { done <- a.Confirm(context.Background(), q) }()
+	<-ended // the old question's notice
+	for codes.Try("blue-lamp") == CodeNone {
+		time.Sleep(time.Millisecond)
+	}
+	if got := <-done; got != Allow {
+		t.Errorf("the newer question: %v", got)
+	}
+	<-ended
+	// No answer in the rest of its time: over, nothing kept.
+	a.Confirm(gone(30*time.Millisecond), q)
+	<-ended
+	if got := codes.Try("blue-lamp"); got != CodeNone {
+		t.Errorf("after its time: %q", got)
+	}
+	// Not a left asker (the bridge ends, a plain cancel): no open question.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	cancel()
+	a.Confirm(ctx, q)
+	<-ended
+	if got := codes.Try("blue-lamp"); got != CodeNone {
+		t.Errorf("cancelled, not left: %q", got)
+	}
+	select {
+	case l := <-lates:
+		t.Errorf("a late answer nobody gave: %+v", l)
+	default:
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if all := strings.Join(logs, "\n"); !strings.Contains(all, "left · its question stays open until ") || !strings.Contains(all, "a new one took its place") {
+		t.Errorf("log:\n%s", all)
 	}
 }
 
@@ -351,7 +457,7 @@ func TestProxy(t *testing.T) {
 	if err != nil || len(keys) != 1 || keys[0].Comment != "mine" || Fingerprint(keys[0]) != Fingerprint(mine.PublicKey()) {
 		t.Fatalf("list: %v %v", keys, err)
 	}
-	data := []byte("data")
+	data := []byte("signed-bytes")
 	sig, err := cl.Sign(mine.PublicKey(), data)
 	if err != nil || mine.PublicKey().Verify(data, sig) != nil {
 		t.Fatalf("sign: %v", err)
@@ -407,7 +513,189 @@ func TestProxy(t *testing.T) {
 		t.Error("after the window: not asked")
 	}
 	for _, l := range *logs {
-		if strings.Contains(l, "data") || strings.Contains(l, "secret path") {
+		if strings.Contains(l, "signed-bytes") || strings.Contains(l, "secret path") {
+			t.Errorf("log has data: %q", l)
+		}
+	}
+}
+
+// The user's case of 2026-12-14: a program asks, the user reads the
+// notice, ends the program with ^C to type the words in the same shell,
+// and runs it again. The proxy sees the program leave (the question no
+// longer blocks the next for ConfirmWait), the answer is kept for the next
+// use of the same kind with that key, once, for CarryWindow.
+func TestProxyCarry(t *testing.T) {
+	up := testAgent(t)
+	dir := t.TempDir()
+	_, mine, minePriv := newKey(t, dir, "mine")
+	_, two, twoPriv := newKey(t, dir, "two")
+	a, c, _ := up.Client()
+	a.Add(agent.AddedKey{PrivateKey: minePriv})
+	a.Add(agent.AddedKey{PrivateKey: twoPriv})
+	c.Close()
+	al := func() []Allowed {
+		return []Allowed{
+			{Record: Record{Name: "mine", Fingerprint: Fingerprint(mine.PublicKey())}, Confirm: true},
+			{Record: Record{Name: "two", Fingerprint: Fingerprint(two.PublicKey())}, Confirm: true},
+		}
+	}
+	codes := &Codes{}
+	asked := make(chan string, 8)
+	n := 0
+	ask := &Asker{Codes: codes,
+		NewCode: func() string { n++; return fmt.Sprintf("code-%d", n) },
+		Notice:  func(title, body string) (func(), bool) { asked <- body; return nil, true }}
+	sock := filepath.Join(shortDir(t), "m.sock")
+	l, err := Listen(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var logs []string
+	px := &Proxy{Machine: "app", Upstream: up, Confirm: ask.Confirm, ConfirmWait: 30 * time.Second,
+		Keys: func() ([]Allowed, error) { return al(), nil },
+		Log: func(f string, a ...any) {
+			mu.Lock()
+			defer mu.Unlock()
+			logs = append(logs, fmt.Sprintf(f, a...))
+		}}
+	ask.Late, ask.Log = px.Late, px.Log
+	now := time.Now()
+	var clock sync.Mutex
+	px.now = func() time.Time { clock.Lock(); defer clock.Unlock(); return now }
+	later := func(d time.Duration) { clock.Lock(); now = now.Add(d); clock.Unlock() }
+	ctx, cancel := context.WithCancel(context.Background())
+	go px.Serve(ctx, l)
+	t.Cleanup(cancel)
+	dial := func() (agent.ExtendedAgent, net.Conn) {
+		t.Helper()
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return agent.NewClient(c), c
+	}
+	data := []byte("signed-bytes")
+	// askAndLeave signs with key until the question is out, then ^C.
+	askAndLeave := func(key ssh.PublicKey, data []byte) string {
+		t.Helper()
+		cl, c := dial()
+		go cl.Sign(key, data)
+		var body string
+		select {
+		case body = <-asked:
+		case <-time.After(10 * time.Second):
+			t.Fatal("no question (the one before still blocks?)")
+		}
+		c.Close()
+		return strings.TrimPrefix(body, "allow with: vmchamp-confirm ")
+	}
+	// try answers the open question once the proxy saw its asker leave.
+	try := func(code, want string) {
+		t.Helper()
+		var got string
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+			codes.mu.Lock()
+			left := codes.cur != nil && codes.cur.code == code && codes.cur.left
+			codes.mu.Unlock()
+			if left {
+				got = codes.Try(code)
+				break
+			}
+		}
+		if got != want {
+			t.Fatalf("code %s: %q, want %q", code, got, want)
+		}
+	}
+	// sign is a full try: whether it signed, within the test's patience.
+	sign := func(key ssh.PublicKey, data []byte) bool {
+		t.Helper()
+		cl, c := dial()
+		defer c.Close()
+		done := make(chan error, 1)
+		go func() { _, err := cl.Sign(key, data); done <- err }()
+		select {
+		case err := <-done:
+			return err == nil
+		case <-asked:
+			return false // a new question: not carried
+		case <-time.After(10 * time.Second):
+			t.Fatal("sign hangs without a question")
+			return false
+		}
+	}
+	// waitLog waits until the bridge log has part n times.
+	waitLog := func(part string, n int) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+			mu.Lock()
+			all := strings.Join(logs, "\n")
+			mu.Unlock()
+			if strings.Count(all, part) >= n {
+				return
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		t.Fatalf("no %d %q in the log:\n%s", n, part, strings.Join(logs, "\n"))
+	}
+
+	// Run, ^C, the words, run again: signed without a new question. Once.
+	code := askAndLeave(mine.PublicKey(), data)
+	try(code, CodeOKLater)
+	waitLog("the next one within 2m0s needs no question", 1)
+	if !sign(mine.PublicKey(), data) {
+		t.Fatal("the answer after ^C did not carry over to the next try")
+	}
+	waitLog("no question: allowed by the answer after the last try", 1)
+	if sign(mine.PublicKey(), data) {
+		t.Fatal("the carried answer allowed a second use")
+	}
+	// (That second try left a question open: the next one replaces it.)
+
+	// Another key, another kind of use: not carried.
+	code = askAndLeave(mine.PublicKey(), data)
+	try(code, CodeOKLater)
+	waitLog("the next one within 2m0s needs no question", 2)
+	if sign(two.PublicKey(), data) {
+		t.Fatal("carried over to another key")
+	}
+	sshsig := slices.Concat([]byte("SSHSIG"), sshStr([]byte("git")), sshStr(nil), sshStr([]byte("sha512")), sshStr(make([]byte, 64)))
+	if sign(mine.PublicKey(), sshsig) {
+		t.Fatal("an answer for one use carried over to another (a git signature)")
+	}
+	if !sign(mine.PublicKey(), data) {
+		t.Fatal("the answer is gone though nothing used it")
+	}
+
+	// It expires.
+	code = askAndLeave(mine.PublicKey(), data)
+	try(code, CodeOKLater)
+	waitLog("the next one within 2m0s needs no question", 3)
+	later(CarryWindow + time.Second)
+	if sign(mine.PublicKey(), data) {
+		t.Fatal("carried over after its time")
+	}
+
+	// A question whose asker left does not hold up the next one (it
+	// did, for ConfirmWait), and another machine's proxy has no part in
+	// it: the answer is in this Proxy only.
+	askAndLeave(mine.PublicKey(), data)
+	start := time.Now()
+	askAndLeave(mine.PublicKey(), data)
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("the next question came after %v", d)
+	}
+	other := &Proxy{Machine: "other"}
+	if other.takeCarry("mine", Use{Kind: UseOther}) {
+		t.Error("another machine has the answer")
+	}
+	waitLog("not signed: the asking program left before an answer", 1)
+	mu.Lock()
+	defer mu.Unlock()
+	for _, l := range logs {
+		if strings.Contains(l, "signed-bytes") {
 			t.Errorf("log has data: %q", l)
 		}
 	}

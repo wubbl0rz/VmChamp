@@ -40,6 +40,8 @@ func TestConfirmScript(t *testing.T) {
 					return "ok"
 				case "10m crazy-fox":
 					return "ok-10m"
+				case "blue-lamp":
+					return "ok-later"
 				case "no":
 					return "none"
 				}
@@ -54,16 +56,17 @@ func TestConfirmScript(t *testing.T) {
 				code int
 			}{
 				{[]string{"lazy-cat"}, "error: wrong code: one more try\n", 1},
-				{[]string{"no"}, "error: no question is open (a minute is over, or it was answered)\n", 1},
+				{[]string{"no"}, "error: no question is open (2 minutes are over, or it was answered)\n", 1},
 				{[]string{"crazy-fox"}, "allowed\n", 0},
 				{[]string{"10m", "crazy-fox"}, "allowed for 10 minutes\n", 0},
+				{[]string{"blue-lamp"}, "allowed · run the command again within 2 min\n", 0},
 				{[]string{"crazy", "fox"}, "error: wrong code: one more try\n", 1},
 			} {
 				if out, code := run(tc.args...); code != tc.code || out != tc.out {
 					t.Errorf("%q: %d %q, want %d %q", tc.args, code, out, tc.code, tc.out)
 				}
 			}
-			if strings.Join(got, "|") != "lazy-cat|no|crazy-fox|10m crazy-fox|crazy fox" {
+			if strings.Join(got, "|") != "lazy-cat|no|crazy-fox|10m crazy-fox|blue-lamp|crazy fox" {
 				t.Errorf("the host got %q", got)
 			}
 		})

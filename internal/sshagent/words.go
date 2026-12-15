@@ -69,8 +69,13 @@ type Codes struct {
 type pending struct {
 	code  string
 	tries int
+	left  bool        // its asker left (Left): an answer is for the next try
 	done  chan Answer // gets one answer, buffered
 }
+
+// replaced is what a question's channel gets when a newer one took its
+// place (only one whose asker left can still be open then).
+const replaced Answer = -1
 
 // Open makes code the open question's; its answer comes on the channel
 // (Allow for the code, Deny after MaxTries wrong ones). The func ends the
@@ -78,6 +83,9 @@ type pending struct {
 func (c *Codes) Open(code string) (<-chan Answer, func()) {
 	p := &pending{code: code, done: make(chan Answer, 1)}
 	c.mu.Lock()
+	if c.cur != nil {
+		c.cur.done <- replaced
+	}
 	c.cur = p
 	c.mu.Unlock()
 	return p.done, func() {
@@ -89,16 +97,28 @@ func (c *Codes) Open(code string) (<-chan Answer, func()) {
 	}
 }
 
+// Left marks the open question of code as one whose asker left: Try
+// answers its code with CodeOKLater.
+func (c *Codes) Left(code string) {
+	c.mu.Lock()
+	if c.cur != nil && c.cur.code == code {
+		c.cur.left = true
+	}
+	c.mu.Unlock()
+}
+
 // The results of Try.
 const (
-	CodeOK     = "ok"
-	CodeOKFor  = "ok-10m"
-	CodeWrong  = "wrong"
-	CodeNone   = "none"
-	CodeDenied = "denied"
+	CodeOK      = "ok"
+	CodeOKLater = "ok-later"
+	CodeOKFor   = "ok-10m"
+	CodeWrong   = "wrong"
+	CodeNone    = "none"
+	CodeDenied  = "denied"
 )
 
-// Try answers the open question with typed: CodeOK (allowed), CodeOKFor
+// Try answers the open question with typed: CodeOK (allowed),
+// CodeOKLater (allowed, but its asker left: for the next try), CodeOKFor
 // (ForWindow, then the code: allowed for AllowWindow), CodeWrong (tries
 // left), CodeDenied (the last try was wrong: denied) or CodeNone (no
 // question is open).
@@ -117,6 +137,9 @@ func (c *Codes) Try(typed string) string {
 			return CodeOKFor
 		}
 		p.done <- Allow
+		if p.left {
+			return CodeOKLater
+		}
 		return CodeOK
 	}
 	p.tries++

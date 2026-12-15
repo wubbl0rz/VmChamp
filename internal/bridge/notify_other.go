@@ -14,6 +14,11 @@ func (d *Desktop) Notice(title, body string) (way, why string) {
 	return NoticeNone, "notices need a Linux host so far"
 }
 
+// Question shows nothing here.
+func (d *Desktop) Question(title, body string) (end func(), way, why string) {
+	return func() {}, NoticeNone, "notices need a Linux host so far"
+}
+
 // Popup shows nothing here.
 func (d *Desktop) Popup(machine, label, body string, done func(result string)) (way, why string) {
 	return NoticeNone, "the popup needs a Linux host so far"
