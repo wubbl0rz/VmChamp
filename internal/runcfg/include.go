@@ -31,13 +31,13 @@ func (s IncludeState) String() string {
 	return "at the top"
 }
 
-// includeMatch tells which lines of an ssh config are the Include line
-// want (a Setup's): those that include the same setup's entries
+// includeMatch tells which lines of home's ssh config are the Include
+// line want (a Setup's): those that include the same setup's entries
 // (includeSetup), however the user spelled the path.
-func includeMatch(want string) func(line string) bool {
-	wantSub, _ := includeSetup(want)
+func includeMatch(home, want string) func(line string) bool {
+	wantSub, _ := includeSetup(home, want)
 	return func(line string) bool {
-		sub, ok := includeSetup(line)
+		sub, ok := includeSetup(home, line)
 		return ok && sub == wantSub
 	}
 }
@@ -46,9 +46,10 @@ func includeMatch(want string) func(line string) bool {
 // the default setup's, setup-<hash> for another setup's; ok is false for
 // a line that is no vmchamp Include. It is one only when its single
 // path is ~/.ssh/vmchamp/*.conf or ~/.ssh/vmchamp/setup-<hash>/*.conf
-// (~/ written out, or relative: ssh takes that in ~/.ssh); any other
-// Include is the user's, even of a dir named vmchamp.
-func includeSetup(line string) (sub string, ok bool) {
+// (~/ written out as home, or relative: ssh takes that in ~/.ssh); any
+// other Include is the user's, even of a dir named vmchamp, and so is the
+// same path below another home (a backup, another user).
+func includeSetup(home, line string) (sub string, ok bool) {
 	f := strings.Fields(line)
 	if len(f) != 2 || !strings.EqualFold(f[0], "Include") {
 		return "", false
@@ -61,11 +62,11 @@ func includeSetup(line string) (sub string, ok bool) {
 	case strings.HasPrefix(p, "~/.ssh/"):
 		p = strings.TrimPrefix(p, "~/.ssh/")
 	case strings.HasPrefix(p, "/"):
-		i := strings.LastIndex(p, "/.ssh/vmchamp/")
-		if i < 0 || strings.Contains(p[:i], "/.ssh/") {
+		rest, here := strings.CutPrefix(p, filepath.Join(home, ".ssh")+"/")
+		if home == "" || !here {
 			return "", false
 		}
-		p = p[i+len("/.ssh/"):]
+		p = rest
 	case strings.HasPrefix(p, "~"), strings.HasPrefix(p, "$"), strings.HasPrefix(p, "%"):
 		return "", false
 	}
@@ -86,11 +87,11 @@ func blockStart(line string) bool {
 	return len(f) >= 1 && (strings.EqualFold(f[0], "Host") || strings.EqualFold(f[0], "Match"))
 }
 
-// IncludeOf is where config has the Include line want (a Setup's): one
-// before the first Host or Match line is at the top, whatever else there
-// is.
-func IncludeOf(config, want string) IncludeState {
-	vmchampInclude := includeMatch(want)
+// IncludeOf is where config, home's ssh config, has the Include line want
+// (a Setup's): one before the first Host or Match line is at the top,
+// whatever else there is.
+func IncludeOf(home, config, want string) IncludeState {
+	vmchampInclude := includeMatch(home, want)
 	state := IncludeMissing
 	inBlock := false
 	for line := range strings.Lines(config) {
@@ -107,11 +108,11 @@ func IncludeOf(config, want string) IncludeState {
 	return state
 }
 
-// withoutInclude is config without the Include line want (a Setup's) and
-// the comment and blank line EnsureInclude added with it; other setups'
-// lines stay.
-func withoutInclude(config, want string) string {
-	vmchampInclude := includeMatch(want)
+// withoutInclude is config, home's ssh config, without the Include line
+// want (a Setup's) and the comment and blank line EnsureInclude added with
+// it; other setups' lines stay.
+func withoutInclude(home, config, want string) string {
+	vmchampInclude := includeMatch(home, want)
 	lines := strings.SplitAfter(config, "\n")
 	var out []string
 	for i := 0; i < len(lines); i++ {
@@ -146,7 +147,7 @@ func CheckInclude(home, want string) (IncludeState, error) {
 	if err != nil {
 		return IncludeMissing, err
 	}
-	return IncludeOf(string(b), want), nil
+	return IncludeOf(home, string(b), want), nil
 }
 
 // FixInclude puts the Include line want (a Setup's) at the top of home's
@@ -155,12 +156,12 @@ func CheckInclude(home, want string) (IncludeState, error) {
 func FixInclude(home, want string) (IncludeState, error) {
 	var state IncludeState
 	err := updateSSHConfig(home, true, func(config string, _ bool) (string, error) {
-		state = IncludeOf(config, want)
+		state = IncludeOf(home, config, want)
 		switch state {
 		case IncludeMissing:
 			config = withInclude(config, want)
 		case IncludeLate:
-			config = withInclude(withoutInclude(config, want), want)
+			config = withInclude(withoutInclude(home, config, want), want)
 		}
 		return config, nil
 	})
@@ -183,7 +184,7 @@ func removeIncludeIf(home, want string, ok func() bool) (bool, error) {
 			removed = false
 			return config, nil
 		}
-		out := withoutInclude(config, want)
+		out := withoutInclude(home, config, want)
 		removed = exists && out != config
 		if !removed {
 			return config, nil

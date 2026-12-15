@@ -33,7 +33,7 @@ func TestEnsureIncludeConcurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, l := range lines {
-		if !HasInclude(string(b), l) {
+		if !HasInclude("", string(b), l) {
 			t.Errorf("lost %q:\n%s", l, b)
 		}
 	}
@@ -59,7 +59,7 @@ func TestUpdateSSHConfigRereads(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(path)
-	if n != 2 || !strings.Contains(string(b), "Host b\n") || !HasInclude(string(b), IncludeLine) {
+	if n != 2 || !strings.Contains(string(b), "Host b\n") || !HasInclude("", string(b), IncludeLine) {
 		t.Errorf("%d rounds:\n%s", n, b)
 	}
 }
@@ -77,7 +77,7 @@ func TestIncludeOf(t *testing.T) {
 		{"Match all\n" + IncludeLine + "\n", IncludeLate},
 		{"  include ~/.ssh/vmchamp/*.conf\nHost x\n", IncludeTop},
 	} {
-		if got := IncludeOf(c.config, IncludeLine); got != c.want {
+		if got := IncludeOf("", c.config, IncludeLine); got != c.want {
 			t.Errorf("%q: %v, want %v", c.config, got, c.want)
 		}
 	}
@@ -203,8 +203,13 @@ func TestIncludeUsersVmchampDirKept(t *testing.T) {
 		"Include ~/.ssh/vmchamp/evil/*.conf":               false,
 		"Include ~/.ssh/vmchamp/setup-0123456789ab/x.conf": false,
 		"Include /etc/vmchamp/*.conf":                      false,
+		// The same path below another home is not this home's.
+		"Include /mnt/backup/olduser/.ssh/vmchamp/*.conf":                    false,
+		"Include /mnt/backup/olduser/.ssh/vmchamp/setup-0123456789ab/*.conf": false,
+		"Include " + home + "x/.ssh/vmchamp/*.conf":                          false,
+		"Include " + home + "/.ssh/vmchamp/setup-0123456789ab/*.conf":        true,
 	} {
-		if _, ok := includeSetup(line); ok != want {
+		if _, ok := includeSetup(home, line); ok != want {
 			t.Errorf("%q: vmchamp's %v, want %v", line, ok, want)
 		}
 	}
