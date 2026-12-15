@@ -74,6 +74,8 @@ func TestUntilText(t *testing.T) {
 		2 * time.Hour:                "until 16:34 (2h left)",
 		7 * time.Minute:              "until 14:41 (7 min left)",
 		28 * 24 * time.Hour:          "until Mon 11.01. (28 days left)",
+		10*24*time.Hour - time.Hour:  "until Thu 24.12. (10 days left)",
+		9*24*time.Hour + time.Hour:   "until Wed 23.12. (9 days left)",
 	} {
 		if got := untilText(now.Add(d), now); got != want {
 			t.Errorf("%v: %q, want %q", d, got, want)

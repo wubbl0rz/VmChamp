@@ -154,6 +154,12 @@ grep -q auth.openai.com oidc.json
 for u in https://api.openai.com/v1/models https://chatgpt.com/backend-api/codex/models; do
   c=$(curl -sS -o /dev/null -w '%{http_code}' $u); test "$c" != 000
 done`},
+	// A machine that got its Codex login from vmchamp auth codex: the model
+	// hosts answer (any HTTP status); no sign-in host in the group.
+	{"codex-run", []string{"@codex-run"}, "chatgpt.com", `
+for u in https://api.openai.com/v1/models https://chatgpt.com/backend-api/codex/models; do
+  c=$(curl -sS -o /dev/null -w '%{http_code}' $u); test "$c" != 000
+done`},
 	// Antigravity CLI: its install script and update manifest (whose
 	// binaries are on storage.googleapis.com, not in the group); Google's
 	// token and model hosts answer. Nothing downloaded runs.

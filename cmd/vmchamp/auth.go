@@ -63,12 +63,13 @@ const authNote = "Experimental. May break with a Claude Code update. " +
 	"I'm no lawyer: vmchamp hands your own login to your own machines, and only the unmodified Claude Code uses it. " +
 	"Anthropic has not explicitly said whether this is allowed or not. Use at your own risk."
 
-var authCommands = []string{"claude", "ssh", "add", "rm"}
+var authCommands = []string{"claude", "codex", "ssh", "add", "rm"}
 
 var authSubDescs = map[string]string{
 	"claude": "reuse one Claude Code login in your machines (experimental)",
+	"codex":  "reuse one Codex login in your machines (experimental)",
 	"ssh":    "the vmchamp ssh agent: chosen keys for machines, asks if you want",
-	"add":    "give a machine the login of a tool: claude, ssh",
+	"add":    "give a machine the login of a tool: claude, codex, ssh",
 	"rm":     "take the login of a tool out of a machine",
 }
 
@@ -156,21 +157,31 @@ type claudeRun func(ctx context.Context, args []string, in io.Reader, out io.Wri
 var claudeTimeout = 30 * time.Second
 
 func claudeRunner(b engine.Backend, p *project.Project) claudeRun {
-	return func(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
-		wait := claudeTimeout
-		switch {
-		case len(args) == 0:
-		case args[0] == "refresh":
-			wait = claudeRefreshWait + 15*time.Second
-		case args[0] == "check":
-			wait = claudeAskWait + 15*time.Second
-		case args[0] == "setup" || args[0] == "update":
-			wait = claudeMiseWait + 30*time.Second
+	return guestAuthRunner(b, p, "claudeauth", func(what string) time.Duration {
+		switch what {
+		case "refresh":
+			return claudeRefreshWait + 15*time.Second
+		case "check":
+			return claudeAskWait + 15*time.Second
+		case "setup", "update":
+			return claudeMiseWait + 30*time.Second
 		}
-		ctx, cancel := context.WithTimeout(ctx, wait)
+		return claudeTimeout
+	})
+}
+
+// guestAuthRunner is the claudeRun of the guest tool (claudeauth,
+// codexauth) in p's machine; wait bounds what it is asked to do.
+func guestAuthRunner(b engine.Backend, p *project.Project, tool string, wait func(what string) time.Duration) claudeRun {
+	return func(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+		bound := claudeTimeout
+		if len(args) > 0 {
+			bound = wait(args[0])
+		}
+		ctx, cancel := context.WithTimeout(ctx, bound)
 		defer cancel()
 		errOut := engine.HeadBuffer{Max: 4 << 10} // the machine's: may not end
-		argv := append([]string{plan.GuestBin, "internal", "guest", "claudeauth"}, args...)
+		argv := append([]string{plan.GuestBin, "internal", "guest", tool}, args...)
 		err := b.Exec(ctx, io.Discard, p.VM(), engine.ExecOptions{User: p.User, Command: argv, Stdin: in, Stdout: out, Stderr: &errOut})
 		if err != nil {
 			if e := strings.TrimSpace(errOut.String()); e != "" {
@@ -257,7 +268,22 @@ type claudeHanded struct {
 // bridge hands it on at its next round (claudeWatch), a stopped one's
 // start does. err is the listing's.
 func claudeSpread(ctx context.Context, t claudeauth.Token, except string) (res []claudeHanded, err error) {
-	ams, err, _ := authMachines(ctx, "claude")
+	return authSpread(ctx, "claude", except, func(ctx context.Context, p *project.Project) (changed, running bool, err error) {
+		run, running, err := claudeMachineRun(ctx, p)
+		if err != nil || !running {
+			return false, running, err
+		}
+		changed, err = claudeHand(ctx, run, p.VM(), t)
+		return changed, true, err
+	})
+}
+
+// authSpread has hand put a login into every running machine with auth =
+// tool but the one named except, all at once, and returns what happened to
+// each (hand says running false for one that does not run after all: its
+// next start). err is the listing's.
+func authSpread(ctx context.Context, tool, except string, hand func(ctx context.Context, p *project.Project) (changed, running bool, err error)) (res []claudeHanded, err error) {
+	ams, err, _ := authMachines(ctx, tool)
 	if err != nil {
 		return nil, fmt.Errorf("listing the machines: %w", err)
 	}
@@ -269,15 +295,11 @@ func claudeSpread(ctx context.Context, t claudeauth.Token, except string) (res [
 		}
 		wg.Go(func() {
 			h := claudeHanded{name: a.name}
-			run, running, err := claudeMachineRun(ctx, a.p)
-			switch {
-			case err != nil:
-				h.err = err
-			case !running:
+			changed, running, err := hand(ctx, a.p)
+			if err == nil && !running {
 				return // its next start
-			default:
-				h.changed, h.err = claudeHand(ctx, run, a.p.VM(), t)
 			}
+			h.changed, h.err = changed, err
 			mu.Lock()
 			res = append(res, h)
 			mu.Unlock()
@@ -385,8 +407,10 @@ func projectAuth(p *project.Project, tool string) (bool, error) {
 type sayOnce struct {
 	say  func(string, ...any)
 	last string
+	tool string
 }
 
+// tool is whose problems these are, as said: "claude" unless set.
 func (o *sayOnce) err(what string, err error) {
 	if err == nil {
 		// what works again: another problem stays said.
@@ -396,7 +420,7 @@ func (o *sayOnce) err(what string, err error) {
 		return
 	}
 	if msg := what + ": " + err.Error(); msg != o.last {
-		o.say("auth claude: %s", msg)
+		o.say("auth %s: %s", cmp.Or(o.tool, "claude"), msg)
 		o.last = msg
 	}
 }
@@ -638,6 +662,10 @@ func authComplete(ctx context.Context, w io.Writer, words []string) {
 		for _, c := range claudeCommands {
 			cs = append(cs, cand{c, claudeSubDescs[c]})
 		}
+	case len(pos) == 1 && pos[0] == "codex":
+		for _, c := range codexCommands {
+			cs = append(cs, cand{c, codexSubDescs[c]})
+		}
 	case pos[0] == "add" || pos[0] == "rm":
 		cs = authToolCands(completeProject(ctx, machine), pos[0] == "add", pos[1:])
 	}
@@ -647,6 +675,7 @@ func authComplete(ctx context.Context, w io.Writer, words []string) {
 // authToolDescs say what each tool of settings.AuthTools hands on.
 var authToolDescs = map[string]string{
 	"claude": "Claude Code gets the login of vmchamp auth claude",
+	"codex":  "Codex gets the login of vmchamp auth codex",
 	"ssh":    "chosen keys of the vmchamp ssh agent (vmchamp auth ssh add)",
 }
 
@@ -704,6 +733,9 @@ func authChange(ctx context.Context, w io.Writer, add bool, machine string, tool
 	defer r.list(w)
 	if add && s.AuthClaude() && slices.Contains(tools, "claude") {
 		claudeAddHints(&r, p, s)
+	}
+	if add && s.AuthCodex() && slices.Contains(tools, "codex") {
+		codexAddHints(&r, p, s)
 	}
 	if add && slices.Contains(tools, "ssh") {
 		sshAddHints(&r, p, s)
@@ -788,13 +820,16 @@ func claudeAddHints(r *authReport, p *project.Project, s *settings.Settings) {
 }
 
 // hasClaudeRule tells whether p's rules allow the group @claude-code.
-func hasClaudeRule(p *project.Project) bool {
+func hasClaudeRule(p *project.Project) bool { return hasGroupRule(p, "@claude-code") }
+
+// hasGroupRule tells whether p's rules allow the group (with its @).
+func hasGroupRule(p *project.Project, group string) bool {
 	_, b, err := readRulesFile(p)
 	if err != nil || b == nil {
 		return false
 	}
 	rs, _ := egress.Parse(b, ruleSources(p))
-	return slices.ContainsFunc(rs.List(), func(r egress.Rule) bool { return r.Allow && r.Target == "@claude-code" })
+	return slices.ContainsFunc(rs.List(), func(r egress.Rule) bool { return r.Allow && r.Target == group })
 }
 
 // authCmd is vmchamp auth [claude|ssh COMMAND], auth add|rm TOOL.
@@ -819,12 +854,15 @@ func authCmd(ctx context.Context, args []string) error {
 	switch {
 	case len(pos) == 0:
 		return authStatus(ctx, os.Stdout, authProject(), time.Now())
-	case pos[0] != "claude":
+	case pos[0] != "claude" && pos[0] != "codex":
 		commandError(fl.Name(), "unknown %q: one of %s", pos[0], strings.Join(authCommands, ", "))
 	case len(pos) != 2 || !slices.Contains(claudeCommands, pos[1]):
-		commandError(fl.Name()+" claude", "want one of %s", strings.Join(claudeCommands, ", "))
+		commandError(fl.Name()+" "+pos[0], "want one of %s", strings.Join(claudeCommands, ", "))
 	}
 	p := authProject()
+	if pos[0] == "codex" {
+		return codexCmd(ctx, os.Stdout, p, pos[1])
+	}
 	switch pos[1] {
 	case "status":
 		return claudeStatus(ctx, os.Stdout, p, time.Now())
@@ -932,6 +970,12 @@ var claudeTempRules = []string{"allow name/https @mise:@https", "allow name/http
 // machine's), each with claudeTempNote unless p has it already; they go
 // again after f, also when it fails.
 func claudeWithTempRules(p *project.Project, f func() error) (err error) {
+	return authWithTempRules(p, claudeTempNote, f)
+}
+
+// authWithTempRules is claudeWithTempRules with note at the rules (a note
+// of authTempNotes).
+func authWithTempRules(p *project.Project, note string, f func() error) (err error) {
 	defer func() {
 		if _, rerr := claudeTempRulesRemove(p); rerr != nil && err == nil {
 			err = fmt.Errorf("taking out the temporary rules: %w", rerr)
@@ -941,7 +985,7 @@ func claudeWithTempRules(p *project.Project, f func() error) (err error) {
 		if hasRule(p, r) {
 			continue // the user's: stays, as it is
 		}
-		if err := rulesAdd(p, io.Discard, r, claudeTempNote, 0, false); err != nil {
+		if err := rulesAdd(p, io.Discard, r, note, 0, false); err != nil {
 			return fmt.Errorf("adding the temporary rule %s: %w", r, err)
 		}
 	}
@@ -959,7 +1003,11 @@ func hasRule(p *project.Project, rule string) bool {
 	return err == nil && slices.ContainsFunc(rs.List(), func(o egress.Rule) bool { return o.Text == r.Text })
 }
 
-// claudeTempRulesRemove takes the rules with the note claudeTempNote out
+// authTempNotes mark the login machine's temporary rules: Claude Code's
+// and Codex's install and update.
+var authTempNotes = []string{claudeTempNote, codexTempNote}
+
+// claudeTempRulesRemove takes the rules with a note of authTempNotes out
 // of p's rules, and no other; n is how many.
 func claudeTempRulesRemove(p *project.Project) (n int, err error) {
 	path, b, err := readRulesFile(p)
@@ -974,7 +1022,7 @@ func claudeTempRulesRemove(p *project.Project) (n int, err error) {
 		if r.Line < 1 || r.Line > len(lines) {
 			continue
 		}
-		if _, note, ok := strings.Cut(lines[r.Line-1], "#"); ok && strings.TrimSpace(note) == claudeTempNote {
+		if _, note, ok := strings.Cut(lines[r.Line-1], "#"); ok && slices.Contains(authTempNotes, strings.TrimSpace(note)) {
 			nums = append(nums, r.Num)
 		}
 	}
@@ -1026,7 +1074,19 @@ var claudeUpdate = func(ctx context.Context, run claudeRun) (string, error) {
 	if err := run(ctx, []string{"update"}, nil, &out); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out.String()), nil
+	return updateLine(out.String())
+}
+
+// updateLine is the line of an update as the login machine's tool said it
+// ("2.1.346 → 2.1.350", "0.175.0 up to date"), for the terminal and the
+// log: one line of plain characters, else an error that quotes it. The
+// login machine is not trusted with the host's terminal.
+func updateLine(said string) (string, error) {
+	line := strings.TrimSpace(said)
+	if strings.ContainsFunc(line, func(r rune) bool { return (r < ' ' || r > '~') && r != '→' }) {
+		return "", fmt.Errorf("the update said %.200q", line)
+	}
+	return line, nil
 }
 
 // claudeUpdateNow runs claudeUpdate with the temporary rules and, when it
@@ -1050,17 +1110,9 @@ func claudeUpdateNow(ctx context.Context, p *project.Project, run claudeRun) (st
 // claudeGetsIt says how a machine gets the login.
 const claudeGetsIt = "next: turn it on for a machine with  vmchamp auth add -m NAME claude"
 
-// claudeSayDone ends a command's use of the login machine (claudeDone) and
-// says on stderr what its update did and what failed.
-func claudeSayDone(ctx context.Context, run claudeRun) {
-	updated, err := claudeDone(ctx, run)
-	if updated != "" {
-		fmt.Fprintf(os.Stderr, "Claude Code %s%s\n", updated, ui.Aside("in the login machine"))
-	}
-	if err != nil {
-		ui.Warn(os.Stderr, "auth claude: %v", err)
-	}
-}
+// claudeSayDone ends a command's use of the login machine (loginDone) and
+// says on stderr what its updates did and what failed.
+func claudeSayDone(ctx context.Context, run claudeRun) { sayLoginDone(ctx, run, true) }
 
 // loginStart is vmchamp internal login-start: start -m auth --detach as
 // vmchamp runs it for a login or a renewal (startLogin: no question).

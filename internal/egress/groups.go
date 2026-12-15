@@ -164,6 +164,17 @@ var codexHosts = []string{
 	"releases.openai.com",
 }
 
+// codexRunHosts are what a machine needs to run Codex with a login that
+// vmchamp auth codex handed to it: the model in ChatGPT-plan mode
+// (chatgpt.com) and api.openai.com. Not auth.openai.com: such a machine
+// neither signs in nor refreshes (seen with Codex 0.174.0: requests
+// answered, rate limits read, auth.openai.com never tried), and without
+// it nothing in the machine reaches the endpoint that revokes a login.
+var codexRunHosts = []string{
+	"chatgpt.com",
+	"api.openai.com",
+}
+
 // antigravityHosts are what Google's Antigravity CLI (agy) needs with a
 // Google account (antigravity.google/docs/enterprise, its issues
 // 2026-12): token refresh (oauth2.googleapis.com), sign-in and account
@@ -259,6 +270,7 @@ var shippedGroups = []Group{
 	{Name: "@host", Kind: GroupAddr, Dynamic: true, Note: "the host's 127.0.0.1, at the address vmchamp-info shows"},
 	{Name: "@claude-code", Kind: GroupName, Include: claudeCodeHosts, Note: "what Claude Code requires (no telemetry)"},
 	{Name: "@codex", Kind: GroupName, Include: codexHosts, Note: "what OpenAI's Codex CLI needs: sign-in, the model, its installer (no telemetry; its fallback downloads need @github)"},
+	{Name: "@codex-run", Kind: GroupName, Include: codexRunHosts, Note: "what a machine needs to run OpenAI's Codex CLI with a login handed to it (vmchamp auth codex): the model, no sign-in"},
 	{Name: "@antigravity", Kind: GroupName, Include: antigravityHosts, Note: "what Google's Antigravity CLI (agy) needs: sign-in, the model, its install script (no telemetry; its downloads need storage.googleapis.com, anyone's buckets: add it yourself only to install or update)"},
 	{Name: "@docker-hub", Kind: GroupName, Include: dockerHubHosts, Note: "pulls from Docker Hub (docker, podman, buildah, skopeo)"},
 	{Name: "@ghcr", Kind: GroupName, Include: ghcrHosts, Note: "pulls from GitHub's ghcr.io (docker, podman, buildah, skopeo)"},

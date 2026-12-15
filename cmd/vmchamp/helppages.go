@@ -452,7 +452,7 @@ editor closes, report errors and what a change means.`,
 		},
 	},
 	"auth": {
-		usage: []string{"auth [claude|ssh COMMAND]"},
+		usage: []string{"auth [claude|codex|ssh COMMAND]"},
 		about: `Log in once and reuse the login in your machines. Shows the status.`,
 		extra: [2]string{"EXPERIMENTAL:", authTopExtra},
 		cmds:  authCommands,
@@ -538,20 +538,20 @@ auth = claude get its access token, never its refresh token.`,
 	},
 	"auth add": {
 		usage: []string{"auth add [-m NAME|DIR] TOOL..."},
-		about: `Give a machine the login of a tool: claude within seconds, ssh from the
-next vmchamp start.`,
+		about: `Give a machine the login of a tool: claude and codex within seconds, ssh
+from the next vmchamp start.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "that machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp auth add claude",
-			"vmchamp auth add -m api claude ssh",
+			"vmchamp auth add -m api codex ssh",
 		},
 	},
 	"auth rm": {
 		usage: []string{"auth rm [-m NAME|DIR] TOOL..."},
-		about: `Take the login of a tool out of a machine: claude within seconds (a login
-of its own stays), the ssh keys at once.`,
+		about: `Take the login of a tool out of a machine: claude and codex within seconds
+(a login of its own stays), the ssh keys at once.`,
 		opts: [][2]string{
 			{"-m, --machine NAME|DIR", "that machine, not the one of this directory"},
 		},
@@ -587,6 +587,47 @@ the running machines and stop it. It renews only in the last minutes.`,
 the login out of them; the login machine stays, stopped (vmchamp rm -m auth).`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth claude logout"},
+	},
+	"auth codex": {
+		usage: []string{"auth codex COMMAND"},
+		about: `Log Codex in once, in the login machine auth; machines with auth = codex
+get its access token, never its refresh token.`,
+		extra: [2]string{"EXPERIMENTAL:", codexExtra},
+		cmds:  codexCommands,
+		descs: subDescs(codexCommands, codexSubDescs),
+		opts:  [][2]string{},
+		examples: []string{
+			"vmchamp auth codex login",
+			"vmchamp auth add -m api codex",
+		},
+	},
+	"auth codex status": {
+		usage: []string{"auth codex status"},
+		about: `Show the login, its token and the machines with auth = codex. Asks Codex
+whether the login is active: no model request, nothing of your plan.`,
+		opts:     [][2]string{},
+		examples: []string{"vmchamp auth codex status"},
+	},
+	"auth codex login": {
+		usage: []string{"auth codex login"},
+		about: `Log Codex in with a device code, in the login machine auth (made at
+first, stopped after). From then on it starts only to renew the token.`,
+		opts:     [][2]string{},
+		examples: []string{"vmchamp auth codex login"},
+	},
+	"auth codex refresh": {
+		usage: []string{"auth codex refresh"},
+		about: `Start the login machine, have Codex renew the token now, hand it to the
+running machines and stop it. vmchamp does so about once a day by itself.`,
+		opts:     [][2]string{},
+		examples: []string{"vmchamp auth codex refresh"},
+	},
+	"auth codex logout": {
+		usage: []string{"auth codex logout"},
+		about: `Log Codex out in the login machine: OpenAI then refuses the tokens of all
+machines at once, and their bridges take the login out of them.`,
+		opts:     [][2]string{},
+		examples: []string{"vmchamp auth codex logout"},
 	},
 	"skill": {
 		usage: []string{"skill [--machine]"},
@@ -868,6 +909,12 @@ const authExtra = `  May break with a Claude Code update. I'm no lawyer: vmchamp
   login to your own machines, and only the unmodified Claude Code uses it.
   Anthropic has not explicitly said whether this is allowed or not. Use at
   your own risk.`
+
+// codexExtra is codexNote as auth codex's page shows it, and codexEndsAll.
+const codexExtra = `  May break with a Codex update. I'm no lawyer: vmchamp hands your own login
+  to your own machines, and only the unmodified Codex uses it. OpenAI has not
+  explicitly said whether this is allowed or not. Use at your own risk.
+  A logout or revoke anywhere ends the login in all machines.`
 
 // experimental prefixes the description of an unfinished command.
 const experimental = "EXPERIMENTAL:"

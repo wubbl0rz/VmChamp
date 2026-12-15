@@ -11,20 +11,16 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
-	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
@@ -37,72 +33,17 @@ type claudeMark struct {
 	Own     bool      `json:"own,omitempty"`     // a login of its own: left alone
 }
 
-// claudeMarksDir holds a claudeMark per machine, by its machine name.
-func claudeMarksDir() (string, error) { return claudeNoteFile("claude-machines") }
-
-func claudeMarkFile(vm string) (string, error) {
-	if vm == "" || vm != filepath.Base(vm) || strings.HasPrefix(vm, ".") {
-		return "", fmt.Errorf("no machine name: %q", vm)
-	}
-	dir, err := claudeMarksDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, vm), nil
-}
-
-// claudeMarkSave notes that vm got t (own: has a login of its own).
-// Nothing for vm "" (tests).
+// The notes of Claude's login (loginNotes, authnotes.go).
+func claudeMarkFile(vm string) (string, error) { return claudeNotes.markFile(vm) }
 func claudeMarkSave(vm string, t claudeauth.Stamp, own bool) error {
-	if vm == "" {
-		return nil
-	}
-	path, err := claudeMarkFile(vm)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	m := claudeMark{Got: time.Now().UTC().Truncate(time.Second), Own: own}
-	if !own {
-		m.ID, m.Expires = t.ID, t.ExpiresAt
-	}
-	b, _ := json.Marshal(m)
-	return fsutil.WriteFile(path, append(b, '\n'), 0o600)
+	return claudeNotes.markSave(vm, t, own)
 }
-
-// claudeMarkRemove notes that vm has none of ours.
-func claudeMarkRemove(vm string) error {
-	if vm == "" {
-		return nil
-	}
-	path, err := claudeMarkFile(vm)
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-// claudeMarkLoad is vm's claudeMark; ok is false without one.
-func claudeMarkLoad(vm string) (m claudeMark, ok bool) {
-	path, err := claudeMarkFile(vm)
-	if err != nil {
-		return m, false
-	}
-	fi, err := os.Lstat(path)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > 4<<10 {
-		return m, false
-	}
-	b, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(b, &m) != nil {
-		return claudeMark{}, false
-	}
-	return m, true
-}
+func claudeMarkRemove(vm string) error             { return claudeNotes.markRemove(vm) }
+func claudeMarkLoad(vm string) (claudeMark, bool)  { return claudeNotes.markLoad(vm) }
+func claudeEndFile() (string, error)               { return claudeNotes.endFile() }
+func claudeEndLoad() (claudeEnd, bool)             { return claudeNotes.endLoad() }
+func claudeEndNote(id string, now time.Time) error { return claudeNotes.endNote(id, now) }
+func claudeEndClear() error                        { return claudeNotes.endClear() }
 
 // claudeNoLogin says why there is no login to hand on, "" when there is one
 // (also one whose token has expired: the login machine renews it): none in
@@ -143,6 +84,9 @@ func authLogins() map[string]string {
 	ws := map[string]string{}
 	if w := claudeLoginWarning(time.Now()); w != "" {
 		ws["claude"] = w
+	}
+	if w := codexLoginWarning(time.Now()); w != "" {
+		ws["codex"] = w
 	}
 	return ws
 }
@@ -229,10 +173,15 @@ func (r *authReport) list(w io.Writer) {
 	}
 }
 
-// authStatus is vmchamp auth: claude's part, ssh's, then their problems.
+// authStatus is vmchamp auth: claude's part, codex's, ssh's, then their
+// problems.
 func authStatus(ctx context.Context, w io.Writer, p *project.Project, now time.Time) error {
 	var r authReport
 	if err := claudePart(ctx, w, &r, p, now); err != nil {
+		return err
+	}
+	fmt.Fprintln(w)
+	if err := codexPart(ctx, w, &r, p, now); err != nil {
 		return err
 	}
 	fmt.Fprintln(w)
@@ -262,54 +211,6 @@ func claudeStatus(ctx context.Context, w io.Writer, p *project.Project, now time
 type claudeEnd struct {
 	Found time.Time `json:"found"`
 	ID    string    `json:"id"`
-}
-
-func claudeEndFile() (string, error) { return claudeNoteFile("claude-ended") }
-
-// claudeEndLoad is the noted end; ok is false without one.
-func claudeEndLoad() (e claudeEnd, ok bool) {
-	path, err := claudeEndFile()
-	if err != nil {
-		return e, false
-	}
-	fi, err := os.Lstat(path)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > 4<<10 {
-		return e, false
-	}
-	b, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(b, &e) != nil || e.Found.IsZero() || e.ID == "" {
-		return claudeEnd{}, false
-	}
-	return e, true
-}
-
-// claudeEndNote notes at now that the sign-in of the login with the token
-// id has ended; one noted already keeps its time.
-func claudeEndNote(id string, now time.Time) error {
-	if e, ok := claudeEndLoad(); ok && e.ID == id {
-		return nil
-	}
-	path, err := claudeEndFile()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	b, _ := json.Marshal(claudeEnd{Found: now.UTC().Truncate(time.Second), ID: id})
-	return fsutil.WriteFile(path, append(b, '\n'), 0o600)
-}
-
-// claudeEndClear: the login is active, or another, or gone by a logout.
-func claudeEndClear() error {
-	path, err := claudeEndFile()
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
 }
 
 // claudeEndNoted tells whether the login as the host reads it (l, lerr of
@@ -398,6 +299,10 @@ func claudeAsk(ctx context.Context, w io.Writer, r *authReport, now time.Time) {
 	}
 	t.Phase("asking Claude Code whether the login is active")
 	err = claudeCheck(ctx, run)
+	// Up with the lock held: a Codex login that is due is renewed too.
+	if _, cerr := codexRide(ctx, false); cerr != nil {
+		r.add(ui.KindWarning, "auth codex: "+cerr.Error(), "")
+	}
 	if started {
 		// Only its stop: a bridge that has it up to renew keeps it.
 		t.Phase("stopping the machine")
@@ -522,11 +427,16 @@ func claudePart(ctx context.Context, w io.Writer, r *authReport, p *project.Proj
 // whether it has the login machine's token (cur; have: there is a login),
 // from its claudeMark.
 func claudeMachinesTable(w io.Writer, r *authReport, ams []authToolMachine, cerr error, cur claudeauth.Stamp, have bool) {
+	claudeNotes.machinesTable(w, r, ams, cerr, cur, have)
+}
+
+// machinesTable is claudeMachinesTable for the tool of n.
+func (n loginNotes) machinesTable(w io.Writer, r *authReport, ams []authToolMachine, cerr error, cur claudeauth.Stamp, have bool) {
 	if cerr != nil {
 		r.add(ui.KindWarning, "containers not listed: "+cerr.Error(), "")
 	}
 	if len(ams) == 0 {
-		r.add(ui.KindHint, "no machine has auth = claude yet", "vmchamp auth add -m NAME claude")
+		r.add(ui.KindHint, "no machine has auth = "+string(n)+" yet", "vmchamp auth add -m NAME "+string(n))
 		return
 	}
 	if !have {
@@ -535,7 +445,7 @@ func claudeMachinesTable(w io.Writer, r *authReport, ams []authToolMachine, cerr
 	ui.Section(w, "machines")
 	var rows [][]string
 	for _, a := range ams {
-		rows = append(rows, []string{a.name, stateCell(a.state), claudeMarkText(project.Scratch(a.name).VM(), a.state == "running", cur)})
+		rows = append(rows, []string{a.name, stateCell(a.state), n.markText(project.Scratch(a.name).VM(), a.state == "running", cur)})
 	}
 	ui.Table(w, []string{"name", "state", "login"}, rows)
 }
@@ -553,7 +463,12 @@ func stateCell(state string) string {
 // (running with another: its bridge hands cur on), at its next start
 // (stopped), none yet, own login (left alone).
 func claudeMarkText(vm string, running bool, cur claudeauth.Stamp) string {
-	m, ok := claudeMarkLoad(vm)
+	return claudeNotes.markText(vm, running, cur)
+}
+
+// markText is claudeMarkText for the tool of n.
+func (n loginNotes) markText(vm string, running bool, cur claudeauth.Stamp) string {
+	m, ok := n.markLoad(vm)
 	switch {
 	case ok && m.Own:
 		return ui.Dim("own login")
@@ -572,6 +487,12 @@ func claudeMarkText(vm string, running bool, cur claudeauth.Stamp) string {
 // everyText is "every minute" or "every 5 minutes": how often a failing
 // renewal is tried again.
 func everyText(d time.Duration) string {
+	if d >= time.Hour && d%time.Hour == 0 {
+		if n := int(d / time.Hour); n > 1 {
+			return fmt.Sprintf("every %d hours", n)
+		}
+		return "every hour"
+	}
 	if n := int(d.Round(time.Minute) / time.Minute); n > 1 {
 		return fmt.Sprintf("every %d minutes", n)
 	}
@@ -579,7 +500,7 @@ func everyText(d time.Duration) string {
 }
 
 // untilText is "until 21:46 (7h12m left)", a day or more ahead "until
-// Mon 11.01. (28 days left)".
+// Mon 11.01. (28 days left)", the days to the nearest one.
 func untilText(t, now time.Time) string {
 	d := t.Sub(now).Round(time.Minute)
 	when := t.Format("15:04")
@@ -589,7 +510,8 @@ func untilText(t, now time.Time) string {
 	var left string
 	switch {
 	case d >= 48*time.Hour:
-		left = fmt.Sprintf("%d days", int(d.Hours()/24))
+		// To the nearest day: 10 days are not 9 a minute later.
+		left = fmt.Sprintf("%d days", int(d.Round(24*time.Hour).Hours()/24))
 	case d >= time.Hour && d%time.Hour == 0:
 		left = fmt.Sprintf("%dh", int(d.Hours()))
 	case d >= time.Hour:

@@ -750,6 +750,7 @@ func (st *starter) connect() error {
 	runCustomUser(ctx, task, p, st.s, m, st.custom)
 	// Before the session: Claude Code must start with a valid login.
 	startClaudeAuth(ctx, task, p, st.s, m)
+	startCodexAuth(ctx, task, p, st.s, m)
 
 	task.Stop()
 	// While the machine runs, the bridge watches .git (gitwatch).

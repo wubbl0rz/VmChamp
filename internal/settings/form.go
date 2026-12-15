@@ -643,12 +643,13 @@ func authValue(s *Settings) string {
 // loginDescs say what each tool of AuthTools gets from vmchamp auth.
 var loginDescs = map[string]string{
 	"claude": "Claude Code gets the login of vmchamp auth claude",
+	"codex":  "Codex gets the login of vmchamp auth codex",
 	"ssh":    "keys of the vmchamp ssh agent",
 }
 
 // loginsRow is the form's logins row, the setting auth: a Sub with a tick
 // per tool of AuthTools, as the features. Runtime, not a feature: no
-// rebuild (claude: the bridge of the machine hands the login on, live;
+// rebuild (claude, codex: the bridge of the machine hands the login on, live;
 // ssh: the ssh entry start writes). A ticked claude without a login on the
 // host (Host.LoginWarns) warns in yellow, but saves: the machine gets the
 // login once there is one.

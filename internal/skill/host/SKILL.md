@@ -168,7 +168,8 @@ exact command, and let the user run them.
   devices clone sudo clipboard notify auth ssh_keys git_name
   git_email`; `auth` and `ssh_keys` are the user's opt-in, never set
   them for them: `claude` the experimental login of
-  `vmchamp auth claude login`, `ssh` chosen keys of the vmchamp ssh
+  `vmchamp auth claude login`, `codex` the same for OpenAI's Codex
+  (`vmchamp auth codex login`), `ssh` chosen keys of the vmchamp ssh
   agent, `vmchamp auth ssh add`).
   `devices` are host USB devices (`vendor:product[:serial]`): the user
   picks them in the form, which lists them; never add one they did not
@@ -262,6 +263,18 @@ exact command, and let the user run them.
   token. Nothing is to redo after a host reboot.
   Claude Code in a machine says its login expired: suggest `vmchamp auth
   claude refresh`; the sign-in ended: `vmchamp auth claude login`.
+- The Codex login reused in machines (experimental, `auth = ["codex"]`):
+  the same login machine and the same rules for you. `vmchamp auth`
+  shows it too and only reads. `vmchamp auth codex
+  status|login|refresh|logout` and `vmchamp auth add|rm -m NAME codex`
+  are the user's: `status` starts the login machine and asks Codex there
+  (no model request), `logout` or a revoke anywhere ends the login in all
+  machines. vmchamp renews the token about once a day by itself. Never
+  read, copy or print `.codex/auth.json` in the home of the login machine
+  (it holds the refresh token) or in a machine. A machine in network mode
+  `filtered` needs `allow name/https @codex-run:@https` for it (the
+  user's rule). Codex in a machine says it is logged out: suggest
+  `vmchamp auth`, then `vmchamp auth codex login` if the login ended.
 - The vmchamp ssh agent (`auth = ["ssh"]`, `ssh_keys`): `vmchamp auth ssh`
   (its status) only reads: the keys by name and fingerprint, loaded or
   not, and the machines that have them. `vmchamp auth ssh

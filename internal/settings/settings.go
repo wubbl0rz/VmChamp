@@ -78,7 +78,8 @@ type Settings struct {
 	// Auth are the tools whose login of vmchamp auth the machine gets
 	// (AuthTools; the default is none). claude: Claude Code gets the
 	// access token of vmchamp auth claude (experimental; the bridge reads
-	// it live: no new machine). ssh: vmchamp's own ssh agent with the keys
+	// it live: no new machine). codex: the same for OpenAI's Codex CLI
+	// (vmchamp auth codex). ssh: vmchamp's own ssh agent with the keys
 	// of SSHKeys only, through the machine's bridge (AuthSSH; package
 	// sshagent; the ssh entry start writes).
 	Auth []string
@@ -624,8 +625,9 @@ func ParseClipboard(v string) (Clipboard, error) {
 }
 
 // AuthTools are the values of the setting auth: the tools vmchamp auth
-// hands on: claude its login, ssh chosen keys of vmchamp's own ssh agent.
-var AuthTools = []string{"claude", "ssh"}
+// hands on: claude and codex their login, ssh chosen keys of vmchamp's own
+// ssh agent.
+var AuthTools = []string{"claude", "codex", "ssh"}
 
 // ParseAuth reads a value of the setting auth: tools of AuthTools by
 // commas, none for none; sorted, each once.
@@ -757,6 +759,10 @@ func (s Settings) Equal(o Settings) bool {
 // AuthClaude tells whether the machine gets the login of vmchamp auth
 // claude (auth = claude).
 func (s *Settings) AuthClaude() bool { return slices.Contains(s.Auth, "claude") }
+
+// AuthCodex tells whether the machine gets the login of vmchamp auth codex
+// (auth = codex).
+func (s *Settings) AuthCodex() bool { return slices.Contains(s.Auth, "codex") }
 
 // AuthSSH tells whether the machine gets its keys of vmchamp's own ssh
 // agent (auth = ssh, SSHKeys).

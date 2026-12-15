@@ -135,6 +135,12 @@ func runBridge(ctx context.Context, args []string) error {
 		adone := make(chan struct{})
 		go func() { defer close(adone); watchClaude(actx, b, p, say) }()
 		defer func() { acancel(); <-adone }()
+		// auth codex (experimental): the same for Codex's login
+		// (authcodexrenew.go).
+		xctx, xcancel := context.WithCancel(ctx)
+		xdone := make(chan struct{})
+		go func() { defer close(xdone); watchCodex(xctx, b, p, say) }()
+		defer func() { xcancel(); <-xdone }()
 	}
 	// auth ssh: the machine's proxy of vmchamp's ssh agent.
 	sctx, scancel := context.WithCancel(ctx)

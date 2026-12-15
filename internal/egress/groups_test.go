@@ -224,6 +224,20 @@ func TestShippedGroups(t *testing.T) {
 	if c := names["@claude-code"]; !slices.Contains(c.Include, "api.anthropic.com") || slices.ContainsFunc(c.Include, func(h string) bool { return strings.Contains(h, "datadog") }) {
 		t.Errorf("@claude-code %+v", c)
 	}
+	// @codex-run is @codex without the sign-in and the installer: a machine
+	// that got its login from vmchamp auth codex reaches the model only.
+	run, full := names["@codex-run"], names["@codex"]
+	if !slices.Equal(run.Include, []string{"chatgpt.com", "api.openai.com"}) || !strings.Contains(run.Note, "vmchamp auth codex") || run.Kind != GroupName {
+		t.Errorf("@codex-run %+v", run)
+	}
+	for _, h := range run.Include {
+		if !slices.Contains(full.Include, h) {
+			t.Errorf("@codex-run has %s, @codex has not", h)
+		}
+	}
+	if !slices.Contains(full.Include, "auth.openai.com") || slices.Contains(run.Include, "auth.openai.com") {
+		t.Errorf("the sign-in host: @codex %q, @codex-run %q", full.Include, run.Include)
+	}
 	// Every shipped group reads without an error, and the levels give
 	// them all.
 	rs, errs := Parse(nil, []GroupSource{Shipped(map[string][]string{"debian": {"deb.debian.org"}}, "debian")})

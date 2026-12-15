@@ -43,12 +43,12 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 		os.Setenv(engine.TestUserRunEnv, dir)
-		code := m.Run()
+		code := newUserConfigGuard().run(m)
 		os.RemoveAll(dir)
 		os.RemoveAll(cloneTemplate.dir)
 		os.Exit(code)
 	}
-	code := m.Run()
+	code := newUserConfigGuard().run(m)
 	os.RemoveAll(cloneTemplate.dir)
 	os.Exit(code)
 }
