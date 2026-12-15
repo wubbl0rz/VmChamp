@@ -87,6 +87,10 @@ type Proxy struct {
 	Log func(format string, a ...any)
 	// ConfirmWait bounds a question (0: ConfirmWait).
 	ConfirmWait time.Duration
+	// Guard limits the questions (lockout, gap): the one of the
+	// machine's Codes, which counts the wrong codes (nil: one of its
+	// own, in memory, which only knows the gap).
+	Guard *Guard
 
 	ask     sync.Mutex
 	mu      sync.Mutex
@@ -261,8 +265,16 @@ func (c *conn) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Signatu
 		p.logf("ssh agent: refused to %s with a key not of this machine (%s)", use, fp)
 		return nil, errRefused
 	}
+	// In a lockout no key with confirm signs, allowed before or not; the
+	// guard logs, not each request.
+	if a.Confirm && p.guard().refuseLocked() {
+		return nil, errRefused
+	}
 	if a.Confirm && !p.allowedNow(a.Name) && !p.takeCarry(a.Name, use) {
-		ans := p.question(c.ctx, Question{Machine: p.Machine, Key: a.Name, Use: use})
+		ans, asked := p.question(c.ctx, Question{Machine: p.Machine, Key: a.Name, Use: use})
+		if !asked {
+			return nil, errRefused
+		}
 		switch ans {
 		case Deny:
 			if errors.Is(context.Cause(c.ctx), ErrAskerGone) {
@@ -290,16 +302,23 @@ func (c *conn) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Signatu
 	return sig, nil
 }
 
-// question asks Confirm, one question at a time, within ConfirmWait.
-func (p *Proxy) question(ctx context.Context, q Question) Answer {
+// question asks Confirm, one question at a time, within ConfirmWait. Not
+// asked: the guard lets no question open now (a lockout, or the gap
+// after one that was not allowed); the answer is Deny, without a notice.
+func (p *Proxy) question(ctx context.Context, q Question) (ans Answer, asked bool) {
 	p.ask.Lock()
 	defer p.ask.Unlock()
 	// Allowed for a while by the question before, while this one waited.
 	if p.allowedNow(q.Key) {
-		return Allow
+		return Allow, true
 	}
 	if p.Confirm == nil {
-		return Deny
+		return Deny, true
+	}
+	g := p.guard()
+	id, ok := g.open()
+	if !ok {
+		return Deny, false
 	}
 	wait := p.ConfirmWait
 	if wait == 0 {
@@ -307,7 +326,22 @@ func (p *Proxy) question(ctx context.Context, q Question) Answer {
 	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	return p.Confirm(ctx, q)
+	ans = p.Confirm(ctx, q)
+	// Also one whose asker left and that stays open: its answer, if it
+	// comes, ends the gap again (Late). So run, ^C, the words, run again
+	// meets no gap.
+	g.ended(id, ans != Deny)
+	return ans, true
+}
+
+// guard is p.Guard, made if nil.
+func (p *Proxy) guard() *Guard {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Guard == nil {
+		p.Guard = &Guard{Machine: p.Machine, Log: p.Log, now: p.clock}
+	}
+	return p.Guard
 }
 
 func (p *Proxy) clock() time.Time {
@@ -336,6 +370,9 @@ func (p *Proxy) allowFor(key string) {
 // kept it open): AllowFor counts as ever, Allow is kept for the next use
 // of the same kind with that key within CarryWindow, once.
 func (p *Proxy) Late(q Question, ans Answer) {
+	if ans != Deny {
+		p.guard().allowed()
+	}
 	switch ans {
 	case AllowFor:
 		p.allowFor(q.Key)

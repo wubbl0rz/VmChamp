@@ -146,6 +146,11 @@ var ErrNoAnswer = errors.New("the machine runs but does not answer")
 // reboot).
 var ErrNoState = errors.New("the machine state is not known")
 
+// Codes of vmchamp-confirm taken per second, after a burst of
+// ConfirmBurst: six a minute, more than a user types, far fewer than
+// guessing a code needs (sshagent.Guard limits the guesses themselves).
+const ConfirmBurst, ConfirmRate = 6, 0.1
+
 // Editors started per second, after a burst of openBurst.
 const openBurst, openRate = 3, 1
 
@@ -177,7 +182,7 @@ func Run(ctx context.Context, c Config) error {
 		c.Log = io.Discard
 	}
 	s := &server{c: c, log: &logger{w: c.Log}, opens: newLimiter(openBurst, openRate), copies: newLimiter(CopyBurst, CopyRate),
-		notices: newLimiter(NotifyBurst, NotifyRate), nets: newLimiter(netBurst, netRate), bootChecks: newLimiter(bootBurst, bootRate), fwds: map[int]*forward{}, served: newGate()}
+		notices: newLimiter(NotifyBurst, NotifyRate), confirms: newLimiter(ConfirmBurst, ConfirmRate), nets: newLimiter(netBurst, netRate), bootChecks: newLimiter(bootBurst, bootRate), fwds: map[int]*forward{}, served: newGate()}
 	defer s.log.close() // last: after the forwards ended
 	if c.Notice != nil {
 		// The clipboard's notices, in order, without holding up the copy.
@@ -318,6 +323,7 @@ type server struct {
 	// (one log line for all of them).
 	noticesDropping bool
 	clipNotes       chan [2]string // the clipboard's notices, title and body, to show
+	confirms        *limiter       // the codes of vmchamp-confirm taken
 	nets            *limiter       // the net requests answered
 	bootChecks      *limiter       // the boot ids read for a "rebooted" (confirmReboot)
 	hostBoot        string         // the boot id BootID read at the first session's ready
@@ -477,13 +483,12 @@ func (s *server) serve(r io.Reader, w io.Writer) (ready bool, rebooted string) {
 				continue
 			}
 		case req.Op == "confirm":
-			text := "none"
-			if s.c.Confirm != nil {
-				text = s.c.Confirm(req.Text)
+			var text string
+			text, err = s.confirm(req)
+			if err == nil {
+				w.Write([]byte(AnswerText(req.ID, text)))
+				continue
 			}
-			s.log.requestf("confirm: %s", text)
-			w.Write([]byte(AnswerText(req.ID, text)))
-			continue
 		case req.Op == "net":
 			var text string
 			text, err = s.net(req)
@@ -647,6 +652,23 @@ func (s *server) open(req Request) (choices []string, err error) {
 	s.log.requestf("opened %q in %s: %q", path, ed.Name, argv)
 	go cmd.Wait() // reaps it
 	return nil, nil
+}
+
+// confirm answers a confirm request with what became of its code
+// (Config.Confirm): at most ConfirmBurst, then ConfirmRate a second. One
+// over that is refused before its code is looked at.
+func (s *server) confirm(req Request) (string, error) {
+	if !s.confirms.allow(s.now()) {
+		err := errors.New("too many requests, try again in a moment")
+		s.log.requestf("dropped confirm request %s: %v", req.ID, err)
+		return "", err
+	}
+	text := "none"
+	if s.c.Confirm != nil {
+		text = s.c.Confirm(req.Text)
+	}
+	s.log.requestf("confirm: %s", text)
+	return text, nil
 }
 
 // net answers a net request with c.Net's JSON: at most netBurst, then

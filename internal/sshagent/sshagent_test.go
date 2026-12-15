@@ -500,6 +500,9 @@ func TestProxy(t *testing.T) {
 		t.Error("denied, but signed")
 	}
 	// Allow 10 min: no question for that key until the window ends.
+	// (After the gap that the denied question started.)
+	now := time.Now().Add(GapMax)
+	px.now = func() time.Time { return now }
 	answer = AllowFor
 	asked = nil
 	cl.Sign(mine.PublicKey(), data)
@@ -507,8 +510,7 @@ func TestProxy(t *testing.T) {
 	if _, err := cl.Sign(mine.PublicKey(), data); err != nil || len(asked) != 1 {
 		t.Errorf("within the window: %v, asked %d", err, len(asked))
 	}
-	now := time.Now().Add(AllowWindow + time.Second)
-	px.now = func() time.Time { return now }
+	now = now.Add(AllowWindow + time.Second)
 	if _, err := cl.Sign(mine.PublicKey(), data); err == nil {
 		t.Error("after the window: not asked")
 	}
@@ -564,6 +566,9 @@ func TestProxyCarry(t *testing.T) {
 	var clock sync.Mutex
 	px.now = func() time.Time { clock.Lock(); defer clock.Unlock(); return now }
 	later := func(d time.Duration) { clock.Lock(); now = now.Add(d); clock.Unlock() }
+	// gap lets the gap pass that the last question, not allowed, started
+	// once the proxy saw its asker leave.
+	gap := func(d time.Duration) { px.ask.Lock(); px.ask.Unlock(); later(d) }
 	ctx, cancel := context.WithCancel(context.Background())
 	go px.Serve(ctx, l)
 	t.Cleanup(cancel)
@@ -653,6 +658,7 @@ func TestProxyCarry(t *testing.T) {
 		t.Fatal("the carried answer allowed a second use")
 	}
 	// (That second try left a question open: the next one replaces it.)
+	gap(GapMax)
 
 	// Another key, another kind of use: not carried.
 	code = askAndLeave(mine.PublicKey(), data)
@@ -661,6 +667,7 @@ func TestProxyCarry(t *testing.T) {
 	if sign(two.PublicKey(), data) {
 		t.Fatal("carried over to another key")
 	}
+	gap(GapMin) // not past the carried answer's time
 	sshsig := slices.Concat([]byte("SSHSIG"), sshStr([]byte("git")), sshStr(nil), sshStr([]byte("sha512")), sshStr(make([]byte, 64)))
 	if sign(mine.PublicKey(), sshsig) {
 		t.Fatal("an answer for one use carried over to another (a git signature)")
@@ -670,6 +677,7 @@ func TestProxyCarry(t *testing.T) {
 	}
 
 	// It expires.
+	gap(GapMax)
 	code = askAndLeave(mine.PublicKey(), data)
 	try(code, CodeOKLater)
 	waitLog("the next one within 2m needs no question", 3)
@@ -677,11 +685,13 @@ func TestProxyCarry(t *testing.T) {
 	if sign(mine.PublicKey(), data) {
 		t.Fatal("carried over after its time")
 	}
+	gap(GapMax)
 
 	// A question whose asker left does not hold up the next one (it
 	// did, for ConfirmWait), and another machine's proxy has no part in
 	// it: the answer is in this Proxy only.
 	askAndLeave(mine.PublicKey(), data)
+	gap(GapMax)
 	start := time.Now()
 	askAndLeave(mine.PublicKey(), data)
 	if d := time.Since(start); d > 10*time.Second {

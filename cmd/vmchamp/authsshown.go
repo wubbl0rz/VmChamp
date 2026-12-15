@@ -139,7 +139,11 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 		say("ssh agent: %v", err)
 		return nil
 	}
-	codes := &sshagent.Codes{}
+	// In the runtime dir, as the socket: a reboot inside the machine ends
+	// this bridge and starts a new one, which must not start the limits
+	// over.
+	guard := &sshagent.Guard{Machine: p.Name, File: strings.TrimSuffix(sock, ".sock") + ".confirm", Log: say}
+	codes := &sshagent.Codes{Guard: guard}
 	ask := &sshagent.Asker{
 		Notice: func(title, body string) (func(), bool) {
 			end, way, why := desk.Question(title, body)
@@ -159,6 +163,7 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 		Confirm:  ask.Confirm,
 		HostName: knownHostName,
 		Log:      say,
+		Guard:    guard,
 	}
 	ask.Late = px.Late
 	go func() {
