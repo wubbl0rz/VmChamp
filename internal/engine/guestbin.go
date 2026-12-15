@@ -72,6 +72,27 @@ func ensureGuestBin(ctx context.Context, run string) (string, error) {
 	return dir, nil
 }
 
+// guestBinID names the guest binary b: the start of its SHA-256.
+func guestBinID(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// GuestBinID names this vmchamp's guest binary, as its dir is named: a
+// running vm whose MachinePaths.GuestBin has another name booted with
+// the guest binary of another vmchamp, and keeps it until its next start.
+func GuestBinID() (string, error) {
+	exe, err := guestBinExe()
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		return "", err
+	}
+	return guestBinID(b), nil
+}
+
 // fillGuestBin copies exe (0555) into root/<sha256[:16]> unless there. The
 // dir stays writable so rm -rf of the cache can remove it.
 func fillGuestBin(root, exe string) (string, error) {
@@ -79,8 +100,7 @@ func fillGuestBin(root, exe string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(b)
-	dir := filepath.Join(root, hex.EncodeToString(sum[:])[:16])
+	dir := filepath.Join(root, guestBinID(b))
 	bin := filepath.Join(dir, plan.GuestBinName)
 	if fi, err := os.Stat(bin); err == nil && fi.Mode().IsRegular() && fi.Size() == int64(len(b)) {
 		return dir, nil

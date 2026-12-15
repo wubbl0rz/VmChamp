@@ -426,6 +426,12 @@ func (r *statusReport) sections() []check.Section {
 			Status: check.Warn, Label: p.Name, Detail: r.rs.String() + " (" + appliedWhen(m, r.rs) + ")", Hint: appliesBy(m, r.why, r.rs, hereOpt(p)),
 		}}})
 	}
+	if tools := authWaitsRestart(p, s, m); len(tools) > 0 {
+		sections = append(sections, check.Section{Title: "auth", Items: []check.Item{{
+			Status: check.Warn, Label: p.Name,
+			Detail: "started by another vmchamp version: it gets the login of " + strings.Join(tools, ", ") + " after a restart", Hint: restartCmd(hereOpt(p)),
+		}}})
+	}
 	if len(r.netItems) > 0 {
 		sections = append(sections, check.Section{Title: r.netTitle, Items: r.netItems})
 	}

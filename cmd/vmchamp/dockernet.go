@@ -76,7 +76,9 @@ func applyNetPools(ctx context.Context, t *ui.Task, p *project.Project, features
 	argv := netPoolsArgv(netPoolsTaken(m, lan), booted)
 	ectx, cancel := context.WithTimeout(ctx, netPoolsWait)
 	defer cancel()
-	if err := engine.BackendOf(m).Exec(ectx, io.Discard, m.Name, engine.ExecOptions{Command: argv, Stdout: &out, Stderr: t.Log()}); err != nil {
+	said := engine.HeadBuffer{Max: 4 << 10}
+	if err := engine.BackendOf(m).Exec(ectx, io.Discard, m.Name, engine.ExecOptions{Command: argv, Stdout: &out, Stderr: io.MultiWriter(t.Log(), &said)}); err != nil {
+		err = helperError(ctx, p, err, said.String()) // a kept machine of an older vmchamp
 		t.Warn("Docker's and Podman's networks in the machine: %s", ui.Clean(ui.Cut(err.Error(), 300)))
 		return
 	}

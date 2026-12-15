@@ -102,6 +102,7 @@ func loginMachineStart(ctx context.Context) (m *engine.Machine, started bool, er
 		return nil, false, err
 	}
 	if m.State != "running" {
+		halted := m.Halted()
 		if err := loginMachineBoot(ctx); err != nil {
 			return nil, false, err
 		}
@@ -111,9 +112,14 @@ func loginMachineStart(ctx context.Context) (m *engine.Machine, started bool, er
 		if m == nil {
 			return nil, false, fmt.Errorf("the login machine %s is not there after its start", authName)
 		}
-		started = true
+		if halted {
+			// Continued, not booted: it has the helper it was started with.
+			m, err = loginCurrent(ctx, p, m)
+		}
+		return m, true, err
 	}
-	return m, started, nil
+	m, err = loginCurrent(ctx, p, m)
+	return m, false, err
 }
 
 // claudeStopWait bounds the login machine's stop.
@@ -213,6 +219,7 @@ type claudeWatch struct {
 	on  func() (bool, error) // its setting auth has claude
 	say func(string, ...any)
 	o   sayOnce
+	old authWatchOld // its helper is another vmchamp's: left alone
 
 	first bool
 	// checked: the machine was asked what it holds, or a file of ours
@@ -293,6 +300,7 @@ func (w *claudeWatch) look(ctx context.Context) bool {
 	have, err := claudeLook(ctx, w.run)
 	if err != nil {
 		if ctx.Err() == nil {
+			w.old.note(err)
 			w.o.err("looking for the login in the machine", err)
 		}
 		return false
@@ -332,6 +340,7 @@ func (w *claudeWatch) takeOut(ctx context.Context) {
 	removed, err := claudeRemove(ctx, w.run)
 	if err != nil {
 		if ctx.Err() == nil {
+			w.old.note(err)
 			w.o.err("taking the login out", err)
 		}
 		return
@@ -351,6 +360,9 @@ func (w *claudeWatch) takeOut(ctx context.Context) {
 // round is one look at the setting, the login machine's login and, when
 // due, the machine.
 func (w *claudeWatch) round(ctx context.Context) {
+	if w.old {
+		return // until the restart, which ends this bridge
+	}
 	want, err := w.on()
 	if err != nil {
 		w.o.err("reading the setting", err)
@@ -404,6 +416,7 @@ func (w *claudeWatch) hand(ctx context.Context, t claudeauth.Token) {
 		w.have = claudeauth.Held{Own: true} // said by the next round
 	case err != nil:
 		if ctx.Err() == nil {
+			w.old.note(err)
 			w.o.err("handing on the login", err)
 		}
 	default:
@@ -506,7 +519,7 @@ func (w *claudeWatch) renew(ctx context.Context, l claudeauth.Login) {
 			switch {
 			case errors.Is(h.err, errOwnLogin):
 			case h.err != nil:
-				w.say("auth claude: handing the login to %s: %v: its bridge tries again", h.name, h.err)
+				w.say("auth claude: handing the login to %s: %v%s", h.name, h.err, triesAgain(h.err, ": "))
 			case h.changed:
 				w.say("auth claude: %s handed on to %s", nl.Token, h.name)
 			}
