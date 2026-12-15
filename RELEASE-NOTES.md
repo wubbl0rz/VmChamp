@@ -5,6 +5,83 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
+Everything new since v0.1.0-beta.2: what you need to do, then what you
+can try.
+
+### ⚠️ Before you update
+
+- **Your machines rebuild once.** The first `vmchamp start` asks
+  `app has updates (…). Rebuild it?` – `/work` and your home stay,
+  everything else is rebuilt (Docker data too).
+- **A machine that is still running** keeps working; stop and start it
+  once to get the new parts.
+- **The setting `ssh_agent` is gone.** A machine no longer gets your
+  whole ssh agent: give it the keys it needs with `vmchamp auth ssh add`
+  (below).
+- **Scripts that match vmchamp messages:** some wording changed (no
+  `'s` on thing words), the meaning is the same.
+
+### 🔑 One login for all your machines (experimental)
+
+```bash
+vmchamp auth claude login                      # log Claude Code in, once
+vmchamp auth codex login                       # the same for OpenAI's Codex CLI
+vmchamp auth add claude codex                  # this machine gets them, within seconds
+vmchamp auth                                   # who is logged in, which machine has what
+```
+
+- The login lives in a small login machine named `auth`. Your machines
+  get a short-lived token, never the one that renews it; vmchamp renews
+  it for them.
+- In network mode `filtered`, `auth add` names the rule a machine needs.
+- Experimental: it may break with an update of the tool, and neither
+  Anthropic nor OpenAI has said whether it is allowed. Read
+  `vmchamp auth --help` first.
+
+### 🔏 ssh keys per machine
+
+```bash
+vmchamp auth ssh add ~/.ssh/github             # this machine may use this key
+vmchamp auth ssh add --confirm ~/.ssh/id_ed25519   # … and asks before each use
+```
+
+- A machine sees and uses only the keys you gave it. It can sign with
+  them, it cannot read or copy them.
+- With `--confirm` you get a notification with two code words; type
+  `vmchamp-confirm WORD-WORD` to allow that one use.
+
+### 🌐 Network and filter
+
+- An agent in the machine can ask for up to 10 rules at once
+  (`vmchamp-info filter ask`). You decide them together in
+  `vmchamp filter`; `status` and `ls` say how many are open.
+- New groups for rules: `@codex`, `@codex-run`, `@antigravity`.
+
+### 🚀 Start
+
+```bash
+vmchamp scratch -m try -d network=internet distro=fedora   # no form, no terminal needed
+vmchamp start -d -y                            # a new project with the proposed settings
+```
+
+- A vm starts faster (ssh is up about 0.8 s sooner).
+- setup has a row `logins`, and its engine row always shows docker and
+  podman, with a short why when one cannot be used.
+- `vmchamp mounts open <Tab>` completes the path in the machine.
+
+### 🩹 Fixed
+
+- A vm that QEMU paused because the disk of the host was full could be
+  neither stopped nor started: `stop` ends it, `start` continues it once
+  there is space again.
+- Container machines of two setups (`VMCHAMP_DIR`) on one Docker or
+  Podman no longer take each other for their own.
+- `podman run` in a container machine no longer fails now and then with
+  "controller pids is not available".
+- vm: a `git status` in the machine right after a commit on the host
+  could write an old index back.
+- More in [CHANGELOG.md](CHANGELOG.md).
+
 ### 📦 Which file?
 
 - **Most people need none:** install from the apt or dnf repo or the AUR
