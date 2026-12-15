@@ -70,7 +70,7 @@ var initArgs = []string{"systemd.getty_auto=0"}
 const ContainerRevLabel = "vmchamp.container-rev"
 
 // ContainerRev is ContainerRevLabel's value.
-const ContainerRev = "7"
+const ContainerRev = "8"
 
 // DockerBackend is the backend of containers. The zero value uses the run's
 // engine; BackendOf a listed container uses the engine it was listed on.
