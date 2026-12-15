@@ -166,6 +166,34 @@ func loginCurrent(ctx context.Context, p *project.Project, m *engine.Machine) (*
 	return m, nil
 }
 
+// triesAgain is what follows a hand-over that failed with err, after sep:
+// the bridge of the machine tries again, but not with a helper of another
+// vmchamp (the error names the restart).
+func triesAgain(err error, sep string) string {
+	if isOtherHelper(err) {
+		return ""
+	}
+	return sep + "its bridge tries again"
+}
+
+// authAddOld tells whether p's running machine gets the login of tool
+// (claude, codex), just turned on, only after a restart: its helper is
+// asked what it holds and does not know the tool. Tests replace it.
+var authAddOld = func(ctx context.Context, p *project.Project, tool string) bool {
+	var err error
+	switch tool {
+	case "claude":
+		if run, running, rerr := claudeMachineRun(ctx, p); rerr == nil && running {
+			_, err = claudeLook(ctx, run)
+		}
+	case "codex":
+		if run, running, rerr := codexMachineRun(ctx, p); rerr == nil && running {
+			_, err = codexLook(ctx, run)
+		}
+	}
+	return isOtherHelper(err)
+}
+
 // authWatchOld is what a bridge does in a round once the helper of its
 // machine turned out to be another vmchamp's (otherHelperError, said once
 // by sayOnce): nothing in the machine, until the restart ends this bridge.

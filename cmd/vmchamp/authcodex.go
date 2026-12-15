@@ -505,7 +505,7 @@ func (c *codexToldCmd) spread(ctx context.Context, t codexauth.Token) {
 		switch {
 		case errors.Is(h.err, errCodexOwnLogin):
 		case h.err != nil:
-			c.warns = append(c.warns, fmt.Sprintf("auth codex: handing the login to %s: %v · its bridge tries again", h.name, h.err))
+			c.warns = append(c.warns, fmt.Sprintf("auth codex: handing the login to %s: %v%s", h.name, h.err, triesAgain(h.err, " · ")))
 		case h.changed:
 			c.got = append(c.got, h.name)
 		}

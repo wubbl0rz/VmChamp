@@ -93,6 +93,12 @@ func TestOldHelperError(t *testing.T) {
 		!strings.HasSuffix(msg, restartCmd(hereOpt(p))) {
 		t.Errorf("message: %s", msg)
 	}
+	if triesAgain(err, " · ") != "" || triesAgain(errors.New("timeout"), " · ") != " · its bridge tries again" {
+		t.Error("triesAgain")
+	}
+	if a := ui.Plain(authApplies(p, "codex", true, true)); !strings.Contains(a, "after "+restartCmd(hereOpt(p))) || strings.Contains(a, "no restart") {
+		t.Errorf("auth add, an older helper: %s", a)
+	}
 	other = false
 	if err = run(context.Background(), []string{"look"}, nil, io.Discard); isOtherHelper(err) || !strings.Contains(err.Error(), "unknown tool") {
 		t.Errorf("this vmchamp's helper said it: %v", err)

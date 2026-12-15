@@ -178,7 +178,7 @@ func (n *codexNews) spread(ctx context.Context, t codexauth.Token) {
 		switch {
 		case errors.Is(h.err, errCodexOwnLogin):
 		case h.err != nil:
-			n.warns = append(n.warns, fmt.Sprintf("handing the login to %s: %v · its bridge tries again", h.name, h.err))
+			n.warns = append(n.warns, fmt.Sprintf("handing the login to %s: %v%s", h.name, h.err, triesAgain(h.err, " · ")))
 		case h.changed:
 			n.got = append(n.got, h.name)
 		}

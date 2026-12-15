@@ -425,8 +425,8 @@ func (r *statusReport) sections() []check.Section {
 	}
 	if tools := authWaitsRestart(p, s, m); len(tools) > 0 {
 		sections = append(sections, check.Section{Title: "auth", Items: []check.Item{{
-			Status: check.Warn, Label: strings.Join(tools, ", "),
-			Detail: "started by another vmchamp version: it gets the login after a restart", Hint: restartCmd(hereOpt(p)),
+			Status: check.Warn, Label: p.Name,
+			Detail: "started by another vmchamp version: it gets the login of " + strings.Join(tools, ", ") + " after a restart", Hint: restartCmd(hereOpt(p)),
 		}}})
 	}
 	if len(r.netItems) > 0 {

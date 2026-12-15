@@ -514,7 +514,7 @@ func (w *claudeWatch) renew(ctx context.Context, l claudeauth.Login) {
 			switch {
 			case errors.Is(h.err, errOwnLogin):
 			case h.err != nil:
-				w.say("auth claude: handing the login to %s: %v: its bridge tries again", h.name, h.err)
+				w.say("auth claude: handing the login to %s: %v%s", h.name, h.err, triesAgain(h.err, ": "))
 			case h.changed:
 				w.say("auth claude: %s handed on to %s", nl.Token, h.name)
 			}
