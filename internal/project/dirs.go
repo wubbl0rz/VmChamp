@@ -1,6 +1,8 @@
 package project
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +15,29 @@ import (
 // Only this file reads the XDG variables or Go's user dirs (dirs_test
 // checks): every path comes from ConfigDir, CacheDir or DataDir.
 const DirEnv = "VMCHAMP_DIR"
+
+// SetupHash names the setup with the config dir configDir for home: ""
+// for the default one (no config dir given, or ~/.config/vmchamp), else
+// 12 hex digits of the config dir's hash. Whatever one user's setups
+// share (~/.ssh/vmchamp, the runtime dir, a container engine) is kept
+// apart by it.
+func SetupHash(home, configDir string) string {
+	if configDir == "" || filepath.Clean(configDir) == filepath.Join(home, ".config", "vmchamp") {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(configDir)))
+	return hex.EncodeToString(sum[:6])
+}
+
+// SetupID is the SetupHash of this run's setup (ConfigDir).
+func SetupID() string {
+	cfg, err := ConfigDir()
+	if err != nil {
+		return "" // main refuses such a VMCHAMP_DIR before anything runs
+	}
+	home, _ := os.UserHomeDir()
+	return SetupHash(home, cfg)
+}
 
 // Root is $VMCHAMP_DIR, "" if unset; an error if it is not absolute.
 func Root() (string, error) {

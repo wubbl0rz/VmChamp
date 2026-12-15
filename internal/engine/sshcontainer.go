@@ -91,9 +91,10 @@ func onEngine(m Machine, eng string) Machine {
 }
 
 // inspectedMachine is c as a Machine, ok only if it is vmchamp's machine
-// named exactly name (inspect also matches ID prefixes).
+// named exactly name (inspect also matches ID prefixes) and of this
+// run's setup.
 func inspectedMachine(c *docker.Container, name string) (m Machine, ok bool) {
-	if c == nil || c.Config == nil || c.Config.Labels[DockerLabel] != "true" || strings.TrimPrefix(c.Name, "/") != name {
+	if c == nil || c.Config == nil || c.Config.Labels[DockerLabel] != "true" || strings.TrimPrefix(c.Name, "/") != name || !OwnSetup(c.Config.Labels) {
 		return m, false
 	}
 	m = Machine{Name: name, Image: c.Config.Image, Labels: c.Config.Labels, Backend: BackendContainer, State: containerState(c.State.Status)}

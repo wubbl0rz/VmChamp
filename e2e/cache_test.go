@@ -69,7 +69,7 @@ func openCache(dir string, maxGiB int) error {
 	// Hold f, else its finalizer closes it at the next GC and drops the lock.
 	cacheLock = f
 	vm := filepath.Join(dir, "vmchamp", "vm")
-	machines, _ := filepath.Glob(filepath.Join(vm, "machines", "vmchamp-l*-*")) // vmName
+	machines, _ := filepath.Glob(filepath.Join(vm, "machines", "vmchamp-*l*-*")) // vmName, with or without a setup ID
 	projects := filepath.Join(dir, "vmchamp", "projects")
 	if n := killUnder(append(slicesOf(machines, "/"), projects+"/")...); n > 0 {
 		fmt.Printf("e2e: cache: killed %d processes of earlier runs\n", n)

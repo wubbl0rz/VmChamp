@@ -1,13 +1,12 @@
 package runcfg
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 )
 
 // A Setup is where one vmchamp setup (its config dir: the default one, or
@@ -52,11 +51,10 @@ const setupMark = "setup"
 // SetupOf is the Setup of the config dir configDir (project.ConfigDir)
 // for home. "" is the default one.
 func SetupOf(home, configDir string) Setup {
-	if configDir == "" || filepath.Clean(configDir) == filepath.Join(home, ".config", "vmchamp") {
+	hash := project.SetupHash(home, configDir)
+	if hash == "" {
 		return Setup{Dir: SSHDir(home), Include: IncludeLine}
 	}
-	sum := sha256.Sum256([]byte(filepath.Clean(configDir)))
-	hash := hex.EncodeToString(sum[:6])
 	sub := setupPrefix + hash
 	return Setup{
 		Dir:     filepath.Join(SSHDir(home), sub),

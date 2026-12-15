@@ -54,7 +54,8 @@ func TestFind(t *testing.T) {
 	if err != nil || p.Dir != root || p.Name != "my-app" {
 		t.Errorf("root: got %+v, %v", p, err)
 	}
-	if p.VM() != "vmchamp-my-app" {
+	// The test's XDG_CONFIG_HOME is a setup of its own (SetupID).
+	if p.VM() != "vmchamp-"+SetupID()+"-my-app" || SetupID() == "" {
 		t.Errorf("name: %s", p.VM())
 	}
 }

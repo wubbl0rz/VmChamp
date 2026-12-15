@@ -125,6 +125,7 @@ func TestNameTakenWayOut(t *testing.T) {
 	saveAs(t, a)
 	saveAs(t, b)
 	ms := []engine.Machine{{Name: a.VM(), Labels: map[string]string{engine.ProjectLabel: a.Dir}}}
+	engine.MarkSetup(ms[0].Labels) // of this setup, as the backends label it
 	if nameFixed(b, true, ms) {
 		t.Error("b's name fixed without a machine")
 	}

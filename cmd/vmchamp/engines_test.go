@@ -32,6 +32,7 @@ func fakeUnixEngineLog(t *testing.T, dir, sub, id string, podman bool, ctrs map[
 	if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	setup := engine.SetupValue()
 	sock := filepath.Join(dir, sub, "e.sock")
 	l, err := net.Listen("unix", sock)
 	if err != nil {
@@ -56,7 +57,8 @@ func fakeUnixEngineLog(t *testing.T, dir, sub, id string, podman bool, ctrs map[
 		case strings.HasSuffix(p, "/containers/json"):
 			var cs []string
 			for n, dir := range ctrs {
-				cs = append(cs, fmt.Sprintf(`{"Id":"x","Names":["/%s"],"Image":"img","State":"exited","Labels":{"vmchamp.machine":"true","vmchamp.persist":"true","vmchamp.project":%q}}`, n, dir))
+				// This run's setup's, as the backend labels them.
+				cs = append(cs, fmt.Sprintf(`{"Id":"x","Names":["/%s"],"Image":"img","State":"exited","Labels":{"vmchamp.machine":"true","vmchamp.persist":"true","vmchamp.project":%q,%q:%q}}`, n, dir, engine.SetupLabel, setup))
 			}
 			fmt.Fprint(w, "["+strings.Join(cs, ",")+"]")
 		default:

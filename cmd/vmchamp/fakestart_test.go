@@ -97,6 +97,7 @@ func (f *cmdBackend) Up(_ context.Context, _ io.Writer, o engine.UpOptions) erro
 		engine.SettingLabel("disk"):    strconv.Itoa(o.DiskGiB),
 	}
 	maps.Copy(l, o.Labels)
+	engine.MarkSetup(l) // as both real backends
 	pk, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return err

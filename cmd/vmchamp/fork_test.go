@@ -223,7 +223,9 @@ func TestForkPlaceMachines(t *testing.T) {
 		{"another's", map[string]string{engine.ProjectLabel: "/srv/other"}, nil, "/srv/other"},
 		{"scratch", map[string]string{engine.ScratchLabel: "true"}, nil, "scratch"},
 	} {
-		ms := []engine.Machine{{Name: "vmchamp-app", State: "exited", Labels: c.labels}}
+		// The target's machine of that name, in the target's setup.
+		engine.MarkSetup(c.labels)
+		ms := []engine.Machine{{Name: (&project.Project{Name: "app"}).VM(), State: "exited", Labels: c.labels}}
 		pl, err := forkPlace(src.m, te.home, func() ([]engine.Machine, error) { return ms, nil })
 		if err != nil {
 			t.Fatal(err)

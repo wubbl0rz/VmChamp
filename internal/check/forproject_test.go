@@ -21,9 +21,9 @@ func TestForProject(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "gone.sock"))
 	dir := t.TempDir()
 	p := &project.Project{Name: "app", Dir: dir}
-	other := engine.Machine{Name: "vmchamp-other", Backend: engine.BackendContainer, State: "running", NetdDown: true,
+	other := engine.Machine{Name: (&project.Project{Name: "other"}).VM(), Backend: engine.BackendContainer, State: "running", NetdDown: true,
 		Labels: map[string]string{engine.ProjectLabel: "/gone"}}
-	m := &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendContainer, State: "stopped", NetdDown: true,
+	m := &engine.Machine{Name: p.VM(), Backend: engine.BackendContainer, State: "stopped", NetdDown: true,
 		Labels: map[string]string{engine.ProjectLabel: dir}}
 	e := &Env{Ctx: context.Background(), Project: p, Backend: engine.BackendContainer, Machine: m, Machines: []engine.Machine{other}}
 	s := ForProject(e)

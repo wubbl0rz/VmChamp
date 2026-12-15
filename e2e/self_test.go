@@ -41,6 +41,9 @@ func isolate(t *testing.T, m *machine, user string) *selfSetup {
 		os.WriteFile(filepath.Join(su.home, ".gitconfig"), b, 0o644)
 	}
 	m.env = append(m.env, "VMCHAMP_DIR="+su.dir, "HOME="+su.home)
+	// Its setup is another one: its container's name and its ssh entries
+	// carry that setup's ID (m.vmName, m.sshSetup).
+	m.confDir, m.home = filepath.Join(su.dir, "config"), su.home
 	conf := su.settingsFile(m)
 	if err := os.MkdirAll(filepath.Dir(conf), 0o755); err != nil {
 		t.Fatal(err)
@@ -133,7 +136,9 @@ func TestSelfCommands(t *testing.T) {
 	var c1 string
 	st.check("no newer base", func(t *testing.T) {
 		b1 = su.baseIDs(t)
-		c1, _ = containerOf(m)
+		if c1, _ = containerOf(m); c1 == "" {
+			t.Fatalf("the engine has no container %s", m.vmName())
+		}
 		if st := m.statusJSON(t); st.NewerBase {
 			t.Errorf("unattended status before a rebuild: newer_base")
 		}

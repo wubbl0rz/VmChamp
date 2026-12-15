@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -58,10 +59,12 @@ type machine struct {
 	// confDir: vmchamp's config dir when a test moved it (moveSettings:
 	// VMCHAMP_DIR, another XDG_CONFIG_HOME); "": config's vmchamp.
 	confDir string
-	key     string // what names its files on the host
-	env     []string
-	slotMu  sync.Mutex
-	slot    bool
+	// home: its HOME when a test moved it (isolate); "": the run's.
+	home   string
+	key    string // what names its files on the host
+	env    []string
+	slotMu sync.Mutex
+	slot   bool
 
 	mu        sync.Mutex
 	outputs   []string // of each vmchamp command, for the diagnosis
@@ -211,10 +214,26 @@ func (m *machine) sshSetup() runcfg.Setup {
 	if dir == "" {
 		dir = filepath.Join(m.config, "vmchamp")
 	}
-	return runcfg.SetupOf(live.home, dir)
+	return runcfg.SetupOf(cmp.Or(m.home, live.home), dir)
 }
 func (m *machine) sshConf() string { return filepath.Join(m.sshSetup().Dir, m.name+".conf") }
-func (m *machine) vmName() string  { return "vmchamp-" + m.name }
+
+// setupID is the long ID of m's setup (project.SetupHash), in its
+// machine's name and label (engine.SetupLabel); "" in the default setup.
+func (m *machine) setupID() string {
+	if s := m.sshSetup(); s.Own {
+		return strings.TrimPrefix(filepath.Base(s.Dir), "setup-")
+	}
+	return ""
+}
+
+// vmName is m's machine name (project.Project.VM): vmchamp-ID-NAME.
+func (m *machine) vmName() string {
+	if id := m.setupID(); id != "" {
+		return "vmchamp-" + id + "-" + m.name
+	}
+	return "vmchamp-" + m.name
+}
 
 // alias is m's ssh alias (NAME.ID.vmchamp), rootAlias root's
 // (root.NAME.ID.vmchamp), openAlias the editors' (open.NAME.ID.vmchamp).

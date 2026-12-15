@@ -182,7 +182,7 @@ func dockerMachinesOn(ctx context.Context) ([]Machine, error) {
 	}
 	ep, _ := endpointFor(ctx)
 	cs, err := cli.ListContainers(docker.ListContainersOptions{
-		All: true, Filters: map[string][]string{"label": {DockerLabel + "=true"}}, Context: ctx,
+		All: true, Filters: setupFilter(), Context: ctx,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("listing the containers: %w", err)
@@ -197,12 +197,26 @@ func dockerMachinesOn(ctx context.Context) ([]Machine, error) {
 	ms := make([]Machine, 0, len(cs))
 	for _, c := range cs {
 		m := containerMachine(c)
+		if !OwnSetup(m.Labels) {
+			continue // another setup's on the same engine
+		}
 		m.Labels = containerNetwork(eng, m.Name, m.Labels)
 		netdPorts(&m, eng)
 		m.Engine = ep
 		ms = append(ms, m)
 	}
 	return ms, nil
+}
+
+// setupFilter are the engine's list filters for the machines of this
+// run's setup. No engine filters for "no such label" (the default
+// setup's), so dockerMachinesOn checks each one itself too (OwnSetup).
+func setupFilter() map[string][]string {
+	labels := []string{DockerLabel + "=true"}
+	if v := SetupValue(); v != "" {
+		labels = append(labels, SetupLabel+"="+v)
+	}
+	return map[string][]string{"label": labels}
 }
 
 // containerMachine has no engine ports: its ssh port is netd's (netdPorts).
@@ -415,6 +429,7 @@ func dockerConfig(o UpOptions, k engineKind) (docker.CreateContainerOptions, err
 	for k, v := range o.Labels {
 		labels[k] = v
 	}
+	MarkSetup(labels)
 	conf := &docker.Config{
 		Image: o.Image, Hostname: o.Hostname, Labels: labels,
 		// systemd tells a container by it (systemd-detect-virt).

@@ -148,5 +148,6 @@ func vmLabels(o UpOptions) map[string]string {
 	for k, v := range o.Labels {
 		labels[k] = v
 	}
+	MarkSetup(labels)
 	return labels
 }

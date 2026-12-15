@@ -160,7 +160,7 @@ func TestStatusPathsContainer(t *testing.T) {
 	m := &engine.Machine{Name: p.VM(), State: "running", Backend: engine.BackendContainer, Image: "vmchamp-base:abc",
 		Labels: map[string]string{engineLabel: "docker:XYZ", imageLabel: "sha256:0123456789abcdef0123"}}
 	_, l := pathsOut(t, p, &settings.Settings{Backend: engine.BackendContainer}, m, "vmchamp-base:abc")
-	if l["machine"] != "container vmchamp-app · engine unix:///run/test-docker.sock ($DOCKER_HOST), docker:XYZ\n" {
+	if l["machine"] != "container "+p.VM()+" · engine unix:///run/test-docker.sock ($DOCKER_HOST), docker:XYZ\n" {
 		t.Errorf("machine: %q", l["machine"])
 	}
 	if l["runtime"] != "none · no netd\n" {
@@ -183,7 +183,7 @@ func TestStatusPathsContainer(t *testing.T) {
 	if l["base"] != "vmchamp-base:abc (id 0123456789ab)\n" {
 		t.Errorf("base: %q", l["base"])
 	}
-	if w := logNameWidth(); !strings.Contains(l["logs"], fmt.Sprintf("%-*s no file · docker logs vmchamp-app\n", w, "console")) || l["guest bin"] != "" {
+	if w := logNameWidth(); !strings.Contains(l["logs"], fmt.Sprintf("%-*s no file · docker logs %s\n", w, "console", p.VM())) || l["guest bin"] != "" {
 		t.Errorf("a container's console or guest bin: %q %q", l["logs"], l["guest bin"])
 	}
 

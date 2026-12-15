@@ -79,6 +79,17 @@ section after the version it tags).
 
 ### Fixed
 
+- Container machines belong to one setup. On a Docker or Podman that
+  several setups of one user share (another `VMCHAMP_DIR` or
+  `XDG_CONFIG_HOME`, a test's), every setup listed all of them and took
+  a scratch machine of the same name for its own: a second setup
+  could start and remove the first one's. Now another setup's containers
+  are named `vmchamp-ID-NAME` and labelled `vmchamp.setup`, and `ls`,
+  `start`, `stop`, `rm`, `auth`, `status`, `self status`, `self
+  uninstall` and the rest see only their own setup's machines. Nothing
+  changes for the default setup (no new name, no rebuild). A container
+  another setup made before this is no longer that setup's: remove it
+  with `docker rm -f vmchamp-NAME` and start again.
 - The desktop's wallpaper shows the current mascot (it had an old drawing).
 - `vmchamp filter`: the groups editor crashed on `e` after Esc out of a
   new entry at the end of a group.

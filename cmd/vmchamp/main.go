@@ -617,7 +617,13 @@ func installedMachines(ctx context.Context) (ms []engine.Machine, err, cerr erro
 	}
 	wg.Wait()
 	for i, b := range bs {
-		ms = append(ms, got[i]...)
+		for _, m := range got[i] {
+			// The backends list only this setup's; checked here again,
+			// since rm and self uninstall act on this list.
+			if engine.OwnSetup(m.Labels) {
+				ms = append(ms, m)
+			}
+		}
 		if b.Caps().HostEngine {
 			cerr = cmp.Or(cerr, errs[i])
 		} else {
@@ -654,6 +660,11 @@ func (e *takenError) Error() string {
 
 // takenBy is owner(m) if m is not p's, else "".
 func takenBy(p *project.Project, m *engine.Machine) string {
+	if !engine.OwnSetup(m.Labels) {
+		// The backends list and find only this setup's machines; whatever
+		// got here is still never started, logged in to or removed.
+		return "a machine of another vmchamp setup"
+	}
 	if p.Dir == "" && m.Labels[engine.ScratchLabel] == "true" || p.Dir != "" && m.Labels[engine.ProjectLabel] == p.Dir {
 		return ""
 	}

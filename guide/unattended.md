@@ -64,7 +64,8 @@ Examples:
 
 The project's machine, seen from the host.
 
-- `name`, `machine` (`vmchamp-NAME`), `dir` (none for a scratch machine),
+- `name`, `machine` (`vmchamp-NAME`; another setup's `vmchamp-ID-NAME`,
+  see [start](start.md)), `dir` (none for a scratch machine),
   `scratch`, `settings` (whether it has settings), `backend`, `distro`
 - `state`: `none`, `running` or `stopped`; `unknown` if a container machine's
   engine does not answer
@@ -114,7 +115,7 @@ Examples:
 
 - `name`: the project's name; its ssh host is `NAME.vmchamp` (another
   setup's `NAME.ID.vmchamp`)
-- `machine`: `vmchamp-NAME`
+- `machine`: `vmchamp-NAME` (another setup's `vmchamp-ID-NAME`)
 - `scratch`: true for a scratch machine
 - `dir`: the project directory (none for scratch machines)
 - `state`: `running` or `stopped`

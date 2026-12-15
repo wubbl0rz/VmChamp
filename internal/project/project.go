@@ -67,13 +67,25 @@ func RandomName() string {
 // ValidName tells whether s can name a machine (as Sanitize makes them).
 func ValidName(s string) bool { return nameRe.MatchString(s) }
 
-// VM is the name of the project's machine (a VM or a container).
-func (p *Project) VM() string { return vmPrefix + p.Name }
+// VM is the name of the project's machine (a VM or a container):
+// vmchamp-NAME in the default setup, vmchamp-ID-NAME in another one
+// (SetupID), so the setups of one user never share a machine on one
+// engine or in one runtime dir.
+func (p *Project) VM() string { return machinePrefix() + p.Name }
 
-// NameOf is the project name in the machine name vm (the inverse of VM).
-func NameOf(vm string) string { return strings.TrimPrefix(vm, vmPrefix) }
+// NameOf is the project name in the machine name vm (the inverse of VM);
+// vm itself if it is not named like a machine of this setup.
+func NameOf(vm string) string { return strings.TrimPrefix(vm, machinePrefix()) }
 
 const vmPrefix = "vmchamp-"
+
+// machinePrefix starts the names of this setup's machines.
+func machinePrefix() string {
+	if id := SetupID(); id != "" {
+		return vmPrefix + id + "-"
+	}
+	return vmPrefix
+}
 
 // DefaultUser is the machine user's name unless the config's user= names
 // another. Not the host's, so a user@machine prompt never looks like the

@@ -255,7 +255,8 @@ func vmMachine(ctx context.Context, name string) (*Machine, *vmState, error) {
 	return &m, s, nil
 }
 
-// VMMachines skips machines whose state cannot be read.
+// VMMachines skips machines whose state cannot be read, and those of
+// another setup (one that shares this one's cache dir).
 func VMMachines(ctx context.Context) ([]Machine, error) {
 	dir, err := VMMachinesDir()
 	if err != nil {
@@ -274,7 +275,7 @@ func VMMachines(ctx context.Context) ([]Machine, error) {
 			continue
 		}
 		m, _, err := vmMachine(ctx, e.Name())
-		if err == nil && m != nil {
+		if err == nil && m != nil && OwnSetup(m.Labels) {
 			ms = append(ms, *m)
 		}
 	}

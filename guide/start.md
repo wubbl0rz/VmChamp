@@ -164,6 +164,14 @@ name in two setups is two hosts, and `ssh NAME<Tab>` still completes. Start,
 setups never touch each other's entries. All setups share one ssh key
 (`~/.ssh/vmchamp/id_ed25519`).
 
+Such a setup's machines are its own on a shared Docker or Podman too: a
+container is named `vmchamp-ID-NAME` there (ID: the 12 characters after
+`setup-`; the default setup's stays `vmchamp-NAME`) and carries the label
+`vmchamp.setup=setup-ID`. Every command (`ls`, `start`, `stop`, `rm`,
+`auth`, `self status`, …) lists and takes only the machines of its own
+setup, so each setup can have a machine of the same name, e.g. its own
+login machine `auth`.
+
 `poweroff` in the machine stops it; `reboot` restarts it.
 
 `ssh -X NAME.vmchamp` forwards X11 untrusted; `ssh -Y NAME.vmchamp` trusted
