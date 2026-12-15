@@ -19,6 +19,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/sshagent"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // sshOwnTest isolates vmchamp auth ssh: its AuthDir short (sockets), a
@@ -210,6 +211,57 @@ func TestStartSSHKeysNoTerminal(t *testing.T) {
 	}
 	if !strings.Contains(b.String(), "key unknown is not known to vmchamp") {
 		t.Errorf("said:\n%s", b.String())
+	}
+}
+
+// self uninstall stops the vmchamp ssh agent, so no key stays loaded
+// after it (weekly4-F4), and says so in its list and its report.
+func TestUninstallStopsAgent(t *testing.T) {
+	sshOwnTest(t)
+	ctx := context.Background()
+	up, err := sshUpstream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := testKeyFile(t, filepath.Join(t.TempDir(), "ssh"), "plain")
+	pk, _ := sshagent.PublicKey(key)
+	rec := sshagent.Record{Name: "plain", Path: key, Fingerprint: sshagent.Fingerprint(pk)}
+	var b strings.Builder
+	if err := up.Load(ctx, rec, []sshagent.Record{rec}, nil, nil, &b, &b); err != nil {
+		t.Fatalf("load: %v\n%s", err, b.String())
+	}
+	pid := up.Pid()
+	pl := &uninstallPlan{home: t.TempDir()}
+	pl.planAgent()
+	if pl.agent == nil || pl.agentKeys != 1 {
+		t.Fatalf("the plan: agent %v, %d keys", pl.agent, pl.agentKeys)
+	}
+	if l := ui.Plain(strings.Join(pl.lines(), "\n")); !strings.Contains(l, "    the vmchamp ssh agent · 1 key loaded") {
+		t.Errorf("the list:\n%s", l)
+	}
+	var out strings.Builder
+	if err := runUninstall(ctx, pl, false, true, false, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if s := ui.Plain(out.String()); !strings.Contains(s, "stopped the vmchamp ssh agent · 1 key loaded") {
+		t.Errorf("the report:\n%s", s)
+	}
+	if up.Alive() {
+		t.Error("the agent still answers")
+	}
+	if err := exec.Command("kill", "-0", pid).Run(); err == nil {
+		t.Errorf("ssh-agent %s still runs", pid)
+	}
+	for _, f := range []string{up.Sock(), filepath.Join(up.Dir, "agent.pid")} {
+		if _, err := os.Stat(f); err == nil {
+			t.Errorf("%s is still there", f)
+		}
+	}
+	// None running: nothing in the list, no error.
+	pl = &uninstallPlan{home: t.TempDir()}
+	pl.planAgent()
+	if pl.agent != nil {
+		t.Error("a stopped agent is in the plan")
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -225,6 +226,39 @@ func (u Upstream) UnloadAll() error {
 	}
 	defer c.Close()
 	return a.RemoveAll()
+}
+
+// Stop ends the agent: its keys go out first (they do not outlive a kill
+// that fails), then the process, its socket and its pid file. An agent
+// that does not answer is left alone, as its pid file may name another
+// process by now; one whose pid is unknown stays, without keys, and is an
+// error.
+func (u Upstream) Stop() error {
+	defer func() {
+		if !u.Alive() {
+			os.Remove(u.Sock())
+			os.Remove(u.pidFile())
+		}
+	}()
+	if !u.Alive() {
+		return nil
+	}
+	if err := u.UnloadAll(); err != nil {
+		return err
+	}
+	pid, _ := strconv.Atoi(u.Pid())
+	if pid <= 1 {
+		return errors.New("its pid is not known: it runs on without keys")
+	}
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		return err
+	}
+	for end := time.Now().Add(3 * time.Second); u.Alive(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			return fmt.Errorf("ssh-agent %d does not end: it runs on without keys", pid)
+		}
+	}
+	return nil
 }
 
 // Loaded are the fingerprints the agent holds (none if it does not run).

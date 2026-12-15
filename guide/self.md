@@ -306,6 +306,8 @@ setup's ssh entries always stay.
 - It lists everything with sizes, then asks you to type `uninstall`. `--yes`
   skips the question.
 - It refuses while a machine runs; `--stop` stops and removes them too.
+- It stops the vmchamp ssh agent of this setup: no key of `vmchamp auth ssh`
+  stays loaded.
 - `--keep-homes` keeps the machines' homes. Push a cloned repo first.
 - It leaves the vmchamp binary, other setups' containers and images, an
   AppArmor profile in `/etc` and the USB devices' udev rule (other users

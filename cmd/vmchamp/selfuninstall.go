@@ -26,6 +26,7 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
+	"github.com/wubbl0rz/VmChamp/internal/sshagent"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 	"github.com/wubbl0rz/VmChamp/internal/upgrade"
 	"github.com/wubbl0rz/VmChamp/internal/usb"
@@ -65,20 +66,22 @@ type uninstallPlan struct {
 	unreached []string // engines of recorded bases that do not answer: their images stay
 	builder   bool
 	builderSz int64
-	dirs      []pathItem      // vmchamp's own dirs (or what of them goes)
-	kept      []pathItem      // the homes, with --keep-homes
-	clones    []string        // homes that hold a cloned repo
-	ssh       runcfg.Setup    // this setup's entries dir and Include line (zero: the default setup's)
-	sshFiles  []string        // entries of this setup's machines in its entries dir
-	sshDir    bool            // the entries dir goes whole (nothing of another setup in it), and its Include
-	sshExists bool            // there is an entries dir
-	sshKey    bool            // another setup's whose subdir goes: ~/.ssh/vmchamp (the key) goes too, nothing else uses it
-	sshOthers []string        // entries kept, of another setup
-	sshNames  map[string]bool // this setup's machines, for scanSSH
-	include   bool            // ~/.ssh/config has this setup's Include
-	bridges   []string        // bridge lock files of this setup (stopped first)
-	comps     []compItem      // what vmchamp completion --install made
-	notes     []string        // what it does not remove, and how to
+	dirs      []pathItem         // vmchamp's own dirs (or what of them goes)
+	kept      []pathItem         // the homes, with --keep-homes
+	clones    []string           // homes that hold a cloned repo
+	ssh       runcfg.Setup       // this setup's entries dir and Include line (zero: the default setup's)
+	sshFiles  []string           // entries of this setup's machines in its entries dir
+	sshDir    bool               // the entries dir goes whole (nothing of another setup in it), and its Include
+	sshExists bool               // there is an entries dir
+	sshKey    bool               // another setup's whose subdir goes: ~/.ssh/vmchamp (the key) goes too, nothing else uses it
+	sshOthers []string           // entries kept, of another setup
+	sshNames  map[string]bool    // this setup's machines, for scanSSH
+	include   bool               // ~/.ssh/config has this setup's Include
+	bridges   []string           // bridge lock files of this setup (stopped first)
+	comps     []compItem         // what vmchamp completion --install made
+	agent     *sshagent.Upstream // the vmchamp ssh agent of this setup, if it runs (stopped)
+	agentKeys int                // the keys it holds
+	notes     []string           // what it does not remove, and how to
 }
 
 // ownDirs returns this setup's dirs, each checked to be vmchamp's own
@@ -214,6 +217,7 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 		pl.bridges, _ = filepath.Glob(filepath.Join(cache, "*.bridge.lock"))
 	}
 
+	pl.planAgent()
 	pl.planSSH(settingsDir)
 	if state, err := runcfg.CheckInclude(home, pl.sshSetup().Include); err == nil && state != runcfg.IncludeMissing {
 		pl.include = true
@@ -358,6 +362,23 @@ func binaryNote(ctx context.Context) string {
 	return "this vmchamp itself: rm " + path
 }
 
+// planAgent finds the vmchamp ssh agent of this setup, if it answers.
+func (pl *uninstallPlan) planAgent() {
+	if up, err := sshUpstream(); err == nil {
+		if keys, err := up.Keys(); err == nil {
+			pl.agent, pl.agentKeys = &up, len(keys)
+		}
+	}
+}
+
+// agentLoaded says how many keys the vmchamp ssh agent held.
+func (pl *uninstallPlan) agentLoaded() string {
+	if pl.agentKeys == 0 {
+		return "no key loaded"
+	}
+	return fmt.Sprintf("%d %s loaded", pl.agentKeys, plural(pl.agentKeys, "key"))
+}
+
 func (pl *uninstallPlan) total() int64 {
 	var n int64
 	for _, d := range pl.dirs {
@@ -418,6 +439,9 @@ func (pl *uninstallPlan) lines() []string {
 	}
 	for _, c := range pl.comps {
 		add("the %s completion: %s", c.shell, c.describe(pl.home))
+	}
+	if pl.agent != nil {
+		add("the vmchamp ssh agent%s", ui.Aside(pl.agentLoaded()))
 	}
 	out = append(out, fmt.Sprintf("    %s", ui.Bold("in all about "+ui.Bytes(pl.total()))))
 	var kept []string
@@ -512,6 +536,12 @@ func (pl *uninstallPlan) remove(ctx context.Context, out io.Writer) error {
 			fail("bridge "+filepath.Base(l), err)
 		}
 	}
+	if pl.agent != nil {
+		task.Phase("stopping the vmchamp ssh agent")
+		if err := pl.agent.Stop(); err != nil {
+			fail("the vmchamp ssh agent", err)
+		}
+	}
 	task.Phase("removing the machines")
 	for _, m := range pl.machines {
 		if err := engine.BackendOf(&m).Down(ctx, task.Log(), m.Name); err != nil {
@@ -584,6 +614,9 @@ func (pl *uninstallPlan) remove(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("not removed: %s", strings.Join(failed, ", "))
 	}
 	fmt.Fprintf(out, "removed vmchamp's files%s\n", ui.Aside(ui.Bytes(pl.total())))
+	if pl.agent != nil {
+		fmt.Fprintf(out, "stopped the vmchamp ssh agent%s\n", ui.Aside(pl.agentLoaded()))
+	}
 	for _, n := range pl.notes {
 		fmt.Fprintln(out, ui.Dim("left: "+n))
 	}
