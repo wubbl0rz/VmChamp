@@ -190,7 +190,7 @@ func (u Upstream) prune(all []Record) (int, map[string]bool, error) {
 		}
 		n++
 		if err := a.Remove(k); err != nil {
-			return n, has, fmt.Errorf("taking %s out of vmchamp's agent: %w", fp, err)
+			return n, has, fmt.Errorf("taking %s out of the vmchamp ssh agent: %w", fp, err)
 		}
 	}
 	return n, has, nil

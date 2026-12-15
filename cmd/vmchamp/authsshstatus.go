@@ -87,7 +87,7 @@ func sshOwnStatus(ctx context.Context, w io.Writer, r *authReport) error {
 	default:
 		state = ui.Yellow("agent ready") + ui.Aside(fmt.Sprintf("%d of %d keys loaded", n, len(ks)))
 	}
-	fmt.Fprintf(w, "%s  %s%s\n", ui.Bold("ssh"), state, ui.Aside("vmchamp's own agent, chosen keys"))
+	fmt.Fprintf(w, "%s  %s%s\n", ui.Bold("ssh"), state, ui.Aside("the vmchamp ssh agent, chosen keys"))
 	var kv ui.KVList
 	if alive {
 		kv.Add("agent", "%s", up.Sock())
@@ -110,7 +110,7 @@ func sshOwnStatus(ctx context.Context, w io.Writer, r *authReport) error {
 		}
 		ui.Table(w, []string{"name", "type", "fingerprint", "state", "file"}, rows)
 		if n < len(ks) {
-			r.add(ui.KindHint, fmt.Sprintf("%d of %d keys not loaded · a start loads its machine's", len(ks)-n, len(ks)), "vmchamp auth ssh load")
+			r.add(ui.KindHint, fmt.Sprintf("%d of %d keys not loaded · a start loads the keys of its machine", len(ks)-n, len(ks)), "vmchamp auth ssh load")
 		}
 	}
 	ams, err, cerr := authMachines(ctx, "ssh")
@@ -122,7 +122,7 @@ func sshOwnStatus(ctx context.Context, w io.Writer, r *authReport) error {
 	}
 	if len(ams) == 0 {
 		if len(ks) == 0 {
-			r.add(ui.KindHint, "no machine has a key of vmchamp's agent yet", "vmchamp auth ssh add -m NAME ~/.ssh/KEY")
+			r.add(ui.KindHint, "no machine has a key of the vmchamp ssh agent yet", "vmchamp auth ssh add -m NAME ~/.ssh/KEY")
 		}
 		return nil
 	}
@@ -227,7 +227,7 @@ func sshLoad(ctx context.Context, w io.Writer, ks []sshKeyState, want func(sshKe
 func sshLoadFrom(ctx context.Context, w io.Writer, stdin io.Reader, ks []sshKeyState, want func(sshKeyState) bool) (n, failed int) {
 	up, err := sshUpstream()
 	if err != nil {
-		ui.Warn(w, "vmchamp's ssh agent: %v", err)
+		ui.Warn(w, "the vmchamp ssh agent: %v", err)
 		return 0, 1
 	}
 	var all []sshagent.Record
@@ -261,13 +261,13 @@ func sshUnload(w io.Writer) error {
 		return err
 	}
 	if !up.Alive() {
-		fmt.Fprintln(w, "nothing unloaded · vmchamp's agent does not run")
+		fmt.Fprintln(w, "nothing unloaded · the vmchamp ssh agent does not run")
 		return nil
 	}
 	if err := up.UnloadAll(); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "unloaded every key%s\n", ui.Aside("vmchamp's agent · the next start or vmchamp auth ssh load loads them again"))
+	fmt.Fprintf(w, "unloaded every key%s\n", ui.Aside("the vmchamp ssh agent · the next start or vmchamp auth ssh load loads them again"))
 	return nil
 }
 

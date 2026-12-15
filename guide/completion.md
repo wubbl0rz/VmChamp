@@ -51,4 +51,6 @@ another one, an absolute path: the .deb and .rpm packages carry scripts
 printed with `--path /usr/bin/vmchamp`.
 
 It completes commands, options, machine names, directories, `self config` keys
-and values, feature names, and network rules word by word with their numbers.
+and values, feature names, the KEY=VALUE keys of setup, start and scratch,
+mount paths, the tools and keys of `vmchamp auth` (for `auth ssh add` the key
+file, no `*.pub`), and network rules word by word with their numbers.

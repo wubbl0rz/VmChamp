@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/fsutil"
 )
 
 // Fake credentials only: no real token is ever in a test.
@@ -51,6 +53,10 @@ func TestFromLoginDropsRefresh(t *testing.T) {
 	}
 	if !got.Same(tok()) {
 		t.Fatalf("got %s", got)
+	}
+	// As Claude Code leaves it after a sign-in ended at Anthropic.
+	if _, err := FromLogin([]byte(`{"claudeAiOauth":{"accessToken":"","expiresAt":1,"scopes":["a"]}}`)); !errors.Is(err, ErrNoLogin) {
+		t.Errorf("emptied login: %v, want ErrNoLogin", err)
 	}
 	if _, err := FromLogin([]byte(`{"mcpOAuth":{}}`)); !errors.Is(err, ErrNoLogin) {
 		t.Errorf("no login: %v", err)
@@ -184,21 +190,75 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-func TestSaveLoad(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "d", "token")
-	if err := Save(path, tok()); err != nil {
+// Look says what a credentials file holds without a secret: none, a token
+// of ours (fingerprint and expiry), a login of its own; a token Claude
+// Code wrote over (expiresAt 0) is a token that is not valid. What it
+// says passes Format and ParseHeld, and never shows a token.
+func TestLook(t *testing.T) {
+	path := filepath.Join(t.TempDir(), CredFile)
+	now := time.UnixMilli(1_800_000_000_000)
+	look := func() Held {
+		t.Helper()
+		h, err := Look(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(h.Format(), "FAKE") {
+			t.Fatalf("%q shows a token", h.Format())
+		}
+		back, err := ParseHeld(h.Format() + "\n")
+		if err != nil || back != h {
+			t.Fatalf("%q read back as %+v: %v", h.Format(), back, err)
+		}
+		return h
+	}
+	if h := look(); h != (Held{}) || h.Format() != "none" || h.Valid(now, 0) {
+		t.Errorf("no file: %+v", h)
+	}
+	write(t, path, `{"mcpOAuth":{}}`, 0o600)
+	if h := look(); h != (Held{}) {
+		t.Errorf("no login: %+v", h)
+	}
+	if _, err := Install(path, tok()); err != nil {
 		t.Fatal(err)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
-		t.Errorf("mode %v", fi.Mode())
+	if h := look(); h.Own || h.Stamp != tok().Stamp() || !h.Valid(now, time.Hour) || h.Valid(tok().Expires(), 0) {
+		t.Errorf("ours: %+v", h)
 	}
-	got, err := Load(path)
-	if err != nil || !got.Same(tok()) {
-		t.Fatal(got, err)
+	gutted := tok()
+	gutted.ExpiresAt = 0
+	write(t, path, `{"claudeAiOauth":`+string(gutted.Marshal())+`}`, 0o600)
+	if h := look(); h.Own || h.ID != tok().ID() || h.Valid(now, 0) {
+		t.Errorf("written over: %+v", h)
 	}
-	write(t, path, string(tok().Marshal())[:20], 0o600)
-	if _, err := Load(path); err == nil {
-		t.Error("cut file taken")
+	write(t, path, loginFile(fakeRefresh), 0o600)
+	if h := look(); !h.Own || h.Stamp != tok().Stamp() {
+		t.Errorf("own: %+v", h)
+	}
+	write(t, path, `{"claudeAiOauth":"what"}`, 0o600)
+	if h := look(); !h.Own {
+		t.Errorf("not ours to judge: %+v", h)
+	}
+	write(t, path, "{", 0o600)
+	if _, err := Look(path); err == nil {
+		t.Error("a cut file taken")
+	}
+	os.Remove(path)
+	if err := os.Symlink("/etc/passwd", path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Look(path); err == nil {
+		t.Error("a symlink followed")
+	}
+}
+
+// What a machine says to the host is a fingerprint and an expiry, nothing
+// else gets through: no token, no other words.
+func TestParseHeld(t *testing.T) {
+	for _, s := range []string{"", "token", "token " + fakeAccess + " 1", "token 0123abcd", "own 0123abcd x", "none 0123abcd 1", "none more", "token 0123abcd 1\nmore"} {
+		if _, err := ParseHeld(s); err == nil {
+			t.Errorf("ParseHeld took %q", s)
+		}
 	}
 }
 
@@ -213,8 +273,7 @@ func TestStringHidesToken(t *testing.T) {
 	}
 }
 
-// The sign-in end comes out of the login machine's file alone, as a
-// number; the host keeps it as that number, 0600, and nothing else.
+// The sign-in end comes out of the login machine's file alone.
 func TestSignInEnds(t *testing.T) {
 	got, err := SignInEnds([]byte(loginFile(fakeRefresh)))
 	if err != nil || got.UnixMilli() != 1_950_000_000_000 {
@@ -226,30 +285,81 @@ func TestSignInEnds(t *testing.T) {
 	if _, err := SignInEnds([]byte(`{"mcpOAuth":{}}`)); !errors.Is(err, ErrNoLogin) {
 		t.Errorf("no login: %v", err)
 	}
-	path := filepath.Join(t.TempDir(), "d", "claude-ends")
-	os.MkdirAll(filepath.Dir(path), 0o700)
-	if err := SaveEnds(path, got); err != nil {
-		t.Fatal(err)
+}
+
+// hostHome is a login machine home with the credentials file data.
+func hostHome(t *testing.T, data string) string {
+	t.Helper()
+	home := t.TempDir()
+	write(t, filepath.Join(home, CredFile), data, 0o600)
+	return home
+}
+
+// The host reads the login machine's login from its home: the token, the
+// sign-in end, and never the refresh token, in what it returns or in an
+// error. Without a file or a login: ErrNoLogin.
+func TestHostLogin(t *testing.T) {
+	l, err := HostLogin(hostHome(t, loginFile(fakeRefresh)))
+	if err != nil || !l.Token.Same(tok()) || l.Ends.UnixMilli() != 1_950_000_000_000 || l.Written.IsZero() {
+		t.Fatalf("%+v %v", l.Stamp(), err)
 	}
-	b, _ := os.ReadFile(path)
-	if string(b) != "1950000000000\n" {
-		t.Errorf("saved %q", b)
+	b, _ := json.Marshal(l)
+	if strings.Contains(string(b), "refresh") || strings.Contains(string(b), fakeRefresh) {
+		t.Errorf("the refresh token came out: %s", b)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
-		t.Errorf("mode %v", fi.Mode())
+	if _, err := HostLogin(t.TempDir()); !errors.Is(err, ErrNoLogin) {
+		t.Errorf("no file: %v", err)
 	}
-	if back, err := LoadEnds(path); err != nil || !back.Equal(got) {
-		t.Error(back, err)
+	if _, err := HostLogin(filepath.Join(t.TempDir(), "none")); !errors.Is(err, ErrNoLogin) {
+		t.Errorf("no home: %v", err)
 	}
-	// Anything but the number is refused: a token can never pass as one.
-	for _, s := range []string{"", fakeRefresh, "1950000000000 " + fakeRefresh, "-1", "0", "12345678901234567"} {
-		if _, err := ParseEnds(s); err == nil {
-			t.Errorf("ParseEnds(%q) taken", s)
+	if _, err := HostLogin(hostHome(t, `{"mcpOAuth":{}}`)); !errors.Is(err, ErrNoLogin) {
+		t.Errorf("no login: %v", err)
+	}
+	// A file that is cut, or whose login is not one: an error without
+	// what is in it.
+	for _, data := range []string{loginFile(fakeRefresh)[:60], strings.Replace(loginFile(fakeRefresh), `"scopes":[`, `"scopes":["`+fakeRefresh+` x",`, 1)} {
+		l, err := HostLogin(hostHome(t, data))
+		if err == nil || l.AccessToken != "" {
+			t.Fatalf("taken: %v", err)
+		}
+		if strings.Contains(err.Error(), "FAKE-refresh-0001") || strings.Contains(err.Error(), fakeAccess) {
+			t.Errorf("the error shows a token: %v", err)
 		}
 	}
-	link := path + ".link"
-	os.Symlink(path, link)
-	if err := SaveEnds(link, got); err == nil {
-		t.Error("symlink written")
+}
+
+// The home is the machine's to write: a symlinked ~/.claude or credentials
+// file is refused (it could point at any file of the user), as is what is
+// no regular file or too big.
+func TestHostLoginHostile(t *testing.T) {
+	real := hostHome(t, loginFile(fakeRefresh))
+	// ~/.claude is a symlink to a dir with a login.
+	home := t.TempDir()
+	if err := os.Symlink(filepath.Join(real, ".claude"), filepath.Join(home, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := HostLogin(home); !errors.Is(err, fsutil.ErrSymlinkOnPath) || l.AccessToken != "" {
+		t.Errorf("a symlinked ~/.claude: %v", err)
+	}
+	// The credentials file is a symlink.
+	home = t.TempDir()
+	os.MkdirAll(filepath.Join(home, ".claude"), 0o700)
+	if err := os.Symlink(filepath.Join(real, CredFile), filepath.Join(home, CredFile)); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := HostLogin(home); !errors.Is(err, fsutil.ErrSymlinkOnPath) || l.AccessToken != "" {
+		t.Errorf("a symlinked credentials file: %v", err)
+	}
+	// A dir in its place.
+	home = t.TempDir()
+	os.MkdirAll(filepath.Join(home, CredFile), 0o700)
+	if _, err := HostLogin(home); !errors.Is(err, fsutil.ErrNotPlainFile) {
+		t.Errorf("a dir: %v", err)
+	}
+	// Too big, with a login at its start.
+	big := loginFile(fakeRefresh) + strings.Repeat(" ", MaxFile)
+	if l, err := HostLogin(hostHome(t, big)); !errors.Is(err, fsutil.ErrNotPlainFile) || l.AccessToken != "" {
+		t.Errorf("too big: %v", err)
 	}
 }

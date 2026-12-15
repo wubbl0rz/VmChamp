@@ -312,6 +312,12 @@ func ForkDir() (string, error) { return dataPath("fork") }
 // often publish.
 func KeysDir() (string, error) { return dataPath("keys") }
 
+// AuthDir holds what vmchamp auth notes for good (no secrets: the account
+// of a login, which machine got a login and when). In the data dir: it
+// outlives a reboot, which the runtime dir (engine.AuthDir: locks,
+// sockets) does not, and ~/.config is what dotfiles repos publish.
+func AuthDir() (string, error) { return dataPath("auth") }
+
 // SettingsDir holds the SettingsFile of every project.
 func SettingsDir() (string, error) { return configPath("projects") }
 

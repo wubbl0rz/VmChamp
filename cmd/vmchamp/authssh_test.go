@@ -23,19 +23,20 @@ func fakeAuthMachines(t *testing.T, ms map[string][]authToolMachine) {
 // update pending, at its next start, none yet, own login).
 func TestClaudeMachinesStatus(t *testing.T) {
 	authTest(t)
-	now := time.Now()
 	cur, old := fakeClaudeToken(2, 8*time.Hour), fakeClaudeToken(1, -time.Hour)
-	claudeMarkSave("vmchamp-api", cur, false)
-	claudeMarkSave("vmchamp-web", old, false)
-	claudeMarkSave("vmchamp-db", old, false)
-	claudeMarkSave("vmchamp-own", cur, true)
+	claudeMarkSave("vmchamp-api", cur.Stamp(), false)
+	claudeMarkSave("vmchamp-web", old.Stamp(), false)
+	claudeMarkSave("vmchamp-db", old.Stamp(), false)
+	claudeMarkSave("vmchamp-own", cur.Stamp(), true)
 	fakeAuthMachines(t, map[string][]authToolMachine{"claude": {{name: "api", state: "running"}, {name: "db", state: "running"}, {name: "empty", state: "running"}, {name: "own", state: "running"}, {name: "web", state: "stopped"}}})
 
 	var b strings.Builder
 	var r authReport
-	if err := claudeMachinesStatus(context.Background(), &b, &r, cur, now); err != nil {
-		t.Fatal(err)
+	table := func() {
+		ams, _, _ := authMachines(context.Background(), "claude")
+		claudeMachinesTable(&b, &r, ams, nil, cur.Stamp(), true)
 	}
+	table()
 	out := b.String()
 	noTokens(t, "the status", out)
 	want := "\nmachines\n" +
@@ -49,16 +50,16 @@ func TestClaudeMachinesStatus(t *testing.T) {
 		t.Errorf("status:\n%s\nwant:\n%s\nproblems %v", out, want, r.problems)
 	}
 
-	// No host token: none is up to date or pending.
-	if s := claudeMarkText("vmchamp-db", true, claudeauth.Token{}); s != "old token" {
-		t.Errorf("without a host token: %q", s)
+	// No login: none is up to date or pending.
+	if s := claudeMarkText("vmchamp-db", true, claudeauth.Stamp{}); s != "old token" {
+		t.Errorf("without a login: %q", s)
 	}
 
 	// None: no block, a hint with the command.
 	fakeAuthMachines(t, nil)
 	b.Reset()
 	r = authReport{}
-	claudeMachinesStatus(context.Background(), &b, &r, cur, now)
+	table()
 	r.write(&b)
 	if s := b.String(); s != "\nhint: no machine has auth = claude yet\n  vmchamp auth add -m NAME claude\n" {
 		t.Errorf("no machines:\n%s", s)
@@ -107,15 +108,17 @@ func TestAuthChangeSSH(t *testing.T) {
 		t.Errorf("add said:\n%s", out)
 	}
 	b.Reset()
-	sshAddHints(&b, p, s)
-	if out := b.String(); out != "hint: it has no key of vmchamp's agent yet: vmchamp auth ssh add -m api ~/.ssh/KEY\n" {
+	var r authReport
+	sshAddHints(&r, p, s)
+	r.list(&b)
+	if out := b.String(); out != "hint: it has no key of the vmchamp ssh agent yet: vmchamp auth ssh add -m api ~/.ssh/KEY\n" {
 		t.Errorf("hint:\n%s", out)
 	}
 	b.Reset()
 	if changed, err = changeAuth(&b, p, s, false, []string{"ssh"}); err != nil || !changed || !slices.Equal(s.Auth, []string{"claude"}) {
 		t.Errorf("rm: %v %v %q", changed, err, s.Auth)
 	}
-	if out := b.String(); !strings.Contains(out, "api  auth: ssh removed · the next vmchamp start") || !strings.Contains(out, "takes it out of its ssh entry") {
+	if out := b.String(); !strings.Contains(out, "api  auth: ssh removed · it has no keys any more · the next vmchamp start") || !strings.Contains(out, "takes the agent out of its ssh entry") {
 		t.Errorf("rm said:\n%s", out)
 	}
 }

@@ -6,14 +6,29 @@ package main
 //
 // The login machine is the scratch machine auth (network filtered,
 // @claude-code only, no sudo). Claude Code in it is the only one that logs
-// in and refreshes. It runs only while it is needed (authrenew.go): the
-// bridges of the machines with auth = claude start it shortly before the
-// token's end, have Claude Code refresh there (claudeRefresh), read its
-// token without the refresh token into the host's AuthDir, and stop it
-// again. The bridge of each such machine puts the token into the machine's
-// ~/.claude/.credentials.json (watchClaudePush), a start once before the
-// session (startClaudeAuth), renewed first when near its end. vmchamp never
-// talks to Anthropic itself.
+// in and refreshes, and it alone keeps the login: in its home, which is a
+// dir on the host as every machine's home is. vmchamp reads the access
+// token from there (claudeHostLogin: never the refresh token, the file
+// read as a hostile one) and has vmchamp in each machine with auth =
+// claude write it into ~/.claude/.credentials.json (claudeInstall). The
+// token is on the host only where Claude Code put it, and in this process'
+// memory for a hand-over: vmchamp keeps no copy in a file.
+//
+// The login machine runs only while it is needed (authrenew.go): to renew
+// (the bridge of a machine with auth = claude starts it shortly before the
+// token's end, has Claude Code refresh there, puts the new token into
+// every running machine with auth = claude and stops it; a start does so
+// when the token has expired meanwhile), to install or update Claude
+// Code, to log in and to log out. Handing a token that still holds to a
+// machine needs no login machine. vmchamp never talks to Anthropic itself.
+//
+// The host notes only what the login machine's file cannot tell, without a
+// secret: per machine what it has (claudeMark), the version of the login
+// machine's Claude Code and its last update, a sign-in that Claude Code
+// there called expired or revoked (claudeEnd; only vmchamp auth claude
+// status asks: claudeAsk) (claudeDir: kept over a reboot, as the machines
+// are), and a renewal that fails (authDir: the runtime dir, as the lock; a
+// reboot ends that story).
 
 import (
 	"cmp"
@@ -22,12 +37,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
@@ -45,15 +60,16 @@ const authName = "auth"
 
 // authNote is what the user reads before they use it (help, guide, login).
 const authNote = "Experimental. May break with a Claude Code update. " +
-	"I'm no lawyer, but as I read Anthropic's terms this is OK: your own login, your own machines, the unmodified Claude Code."
+	"I'm no lawyer: vmchamp hands your own login to your own machines, and only the unmodified Claude Code uses it. " +
+	"Anthropic has not explicitly said whether this is allowed or not. Use at your own risk."
 
 var authCommands = []string{"claude", "ssh", "add", "rm"}
 
 var authSubDescs = map[string]string{
-	"claude": "share one Claude Code login with your machines (experimental)",
-	"ssh":    "vmchamp's own ssh agent: chosen keys for machines, asks if you want",
-	"add":    "give the project's machine a tool's login: claude, ssh",
-	"rm":     "take a tool's login out of the project's machine",
+	"claude": "reuse one Claude Code login in your machines (experimental)",
+	"ssh":    "the vmchamp ssh agent: chosen keys for machines, asks if you want",
+	"add":    "give a machine the login of a tool: claude, ssh",
+	"rm":     "take the login of a tool out of a machine",
 }
 
 var claudeCommands = []string{"status", "login", "refresh", "logout"}
@@ -71,16 +87,10 @@ func authProject() *project.Project { return project.Scratch(authName) }
 // that name is not).
 func isAuthMachine(p *project.Project) bool { return p.Dir == "" && p.Name == authName }
 
-// authDir is the host's dir of the login's files, 0700.
+// authDir is the host's runtime dir of vmchamp auth, 0700, gone with a
+// reboot: the login machine's lock, a renewal that fails, the ssh agent's
+// sockets. No token of a login is ever in it.
 var authDir = engine.AuthDir
-
-// claudeTokenFile is the host's copy of the login's token (access token
-// only), 0600.
-func claudeTokenFile() (string, error) { return authFile("claude-token") }
-
-// claudeEndsFile is when the login's sign-in ends (the refresh token's
-// expiry, Unix milliseconds), 0600: no secret, never in a machine.
-func claudeEndsFile() (string, error) { return authFile("claude-ends") }
 
 func authFile(name string) (string, error) {
 	dir, err := authDir()
@@ -88,6 +98,53 @@ func authFile(name string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, name), nil
+}
+
+// claudeDir is the host's dir of claude's notes: no secrets, kept over a
+// reboot, as the machines they describe are.
+var claudeDir = project.AuthDir
+
+func claudeNoteFile(name string) (string, error) {
+	dir, err := claudeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, name), nil
+}
+
+// claudeLoginHome is the login machine's home on the host (a bind mount
+// in a container, virtiofs in a vm): where Claude Code there keeps its
+// login.
+var claudeLoginHome = func() (string, error) { return authProject().HomeDir() }
+
+// claudeHostLogin reads the login machine's login from its home on the
+// host, also while it is stopped: its token without the refresh token,
+// its sign-in end (claudeauth.HostLogin). The token is in this process'
+// memory for a hand-over and nowhere else on the host. errNoLogin when the
+// login machine has no login, or there is none.
+func claudeHostLogin() (claudeauth.Login, error) {
+	home, err := claudeLoginHome()
+	if err != nil {
+		return claudeauth.Login{}, err
+	}
+	l, err := claudeauth.HostLogin(home)
+	if errors.Is(err, claudeauth.ErrNoLogin) {
+		return claudeauth.Login{}, errNoLogin
+	}
+	if err != nil {
+		return claudeauth.Login{}, fmt.Errorf("the login of the login machine: %w", err)
+	}
+	return l, nil
+}
+
+// claudeShared is claudeHostLogin for handing the login on: errNoLogin
+// also for a login that was found ended (claudeEndNoted).
+func claudeShared() (claudeauth.Login, error) {
+	l, err := claudeHostLogin()
+	if _, ended := claudeEndNoted(l, err); ended {
+		return claudeauth.Login{}, errNoLogin
+	}
+	return l, err
 }
 
 // claudeRun runs `vmchamp internal guest claudeauth args...` in a machine
@@ -105,6 +162,8 @@ func claudeRunner(b engine.Backend, p *project.Project) claudeRun {
 		case len(args) == 0:
 		case args[0] == "refresh":
 			wait = claudeRefreshWait + 15*time.Second
+		case args[0] == "check":
+			wait = claudeAskWait + 15*time.Second
 		case args[0] == "setup" || args[0] == "update":
 			wait = claudeMiseWait + 30*time.Second
 		}
@@ -129,65 +188,30 @@ func exitCode(err error) int {
 	return -1
 }
 
-// errNoLogin: the login machine has no login (logged out, or not yet).
+// errNoLogin: the login machine has no login (logged out, or not yet), or
+// there is no login machine.
 var errNoLogin = errors.New("Claude Code in the login machine is not logged in")
 
 // errNotLoggedIn is what the commands say for it.
 var errNotLoggedIn = errors.New("not logged in: vmchamp auth claude login")
 
-// claudeRead reads the login machine's token (without its refresh token).
-func claudeRead(ctx context.Context, run claudeRun) (claudeauth.Token, error) {
-	out := engine.HeadBuffer{Max: claudeauth.MaxFile}
-	if err := run(ctx, []string{"read"}, nil, &out); err != nil {
-		if exitCode(err) == claudeAuthNoLogin {
-			return claudeauth.Token{}, errNoLogin
-		}
-		return claudeauth.Token{}, err
-	}
-	return claudeauth.ParseForward([]byte(out.String()))
-}
-
-// errNoEnds: the login machine's login has no sign-in end, or there is
-// no login.
-var errNoEnds = errors.New("no sign-in end in the login machine")
-
-// claudeReadEnds reads when the login machine's sign-in ends.
-func claudeReadEnds(ctx context.Context, run claudeRun) (time.Time, error) {
+// claudeLook asks the machine run reaches what its credentials file holds:
+// no token, one of ours (its fingerprint and expiry), or a login of its
+// own. No secret comes back.
+func claudeLook(ctx context.Context, run claudeRun) (claudeauth.Held, error) {
 	out := engine.HeadBuffer{Max: 64}
-	if err := run(ctx, []string{"ends"}, nil, &out); err != nil {
-		if exitCode(err) == claudeAuthNoLogin {
-			return time.Time{}, errNoEnds
-		}
-		return time.Time{}, err
+	if err := run(ctx, []string{"look"}, nil, &out); err != nil {
+		return claudeauth.Held{}, err
 	}
-	return claudeauth.ParseEnds(out.String())
-}
-
-// claudeSaveEnds saves the login machine's sign-in end on the host; none
-// known removes the host's.
-func claudeSaveEnds(ctx context.Context, run claudeRun) error {
-	path, err := claudeEndsFile()
-	if err != nil {
-		return err
-	}
-	ends, err := claudeReadEnds(ctx, run)
-	if errors.Is(err, errNoEnds) {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return claudeauth.SaveEnds(path, ends)
+	return claudeauth.ParseHeld(out.String())
 }
 
 // errOwnLogin: the machine has a Claude login of its own; left alone.
 var errOwnLogin = errors.New("Claude Code in it has a login of its own: left alone")
 
-// claudeInstall puts t into the machine run reaches.
-// changed is false when the machine had it already.
+// claudeInstall puts t into the machine run reaches: vmchamp there writes
+// it, as the machine's user. changed is false when the machine had it
+// already.
 func claudeInstall(ctx context.Context, run claudeRun, t claudeauth.Token) (changed bool, err error) {
 	out := engine.HeadBuffer{Max: 64}
 	err = run(ctx, []string{"install"}, strings.NewReader(string(t.Marshal())), &out)
@@ -197,13 +221,82 @@ func claudeInstall(ctx context.Context, run claudeRun, t claudeauth.Token) (chan
 	return strings.TrimSpace(out.String()) == "installed", err
 }
 
-// claudeRemove takes the login claudeInstall put there out again.
-func claudeRemove(ctx context.Context, run claudeRun) error {
-	err := run(ctx, []string{"remove"}, nil, io.Discard)
-	if exitCode(err) == claudeAuthOwnLogin {
-		return nil // never ours
+// claudeHand is claudeInstall into the machine vm, noted for the status
+// (claudeMark): what it has now, or that it has a login of its own.
+func claudeHand(ctx context.Context, target claudeRun, vm string, t claudeauth.Token) (changed bool, err error) {
+	changed, err = claudeInstall(ctx, target, t)
+	switch {
+	case errors.Is(err, errOwnLogin):
+		claudeMarkSave(vm, claudeauth.Stamp{}, true)
+	case err == nil:
+		claudeMarkSave(vm, t.Stamp(), false)
 	}
-	return err
+	return changed, err
+}
+
+// claudeMachineRun is the claudeRun of p's machine; running is false when
+// it does not run or is not there.
+var claudeMachineRun = func(ctx context.Context, p *project.Project) (run claudeRun, running bool, err error) {
+	m, err := findVM(ctx, p, savedBackend(p), io.Discard)
+	if err != nil || m == nil || !m.Running() {
+		return nil, false, err
+	}
+	return claudeRunner(engine.BackendOf(m), p), true, nil
+}
+
+// claudeHanded is what claudeSpread did with one machine.
+type claudeHanded struct {
+	name    string
+	changed bool  // it had another token, or none
+	err     error // errOwnLogin: left alone
+}
+
+// claudeSpread puts t into every running machine with auth = claude but
+// the one named except (a machine name, "" for none), all at once, and
+// returns what happened to each. One it does not reach is not lost: its
+// bridge hands it on at its next round (claudeWatch), a stopped one's
+// start does. err is the listing's.
+func claudeSpread(ctx context.Context, t claudeauth.Token, except string) (res []claudeHanded, err error) {
+	ams, err, _ := authMachines(ctx, "claude")
+	if err != nil {
+		return nil, fmt.Errorf("listing the machines: %w", err)
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for _, a := range ams {
+		if a.state != "running" || a.p == nil || a.p.VM() == except {
+			continue
+		}
+		wg.Go(func() {
+			h := claudeHanded{name: a.name}
+			run, running, err := claudeMachineRun(ctx, a.p)
+			switch {
+			case err != nil:
+				h.err = err
+			case !running:
+				return // its next start
+			default:
+				h.changed, h.err = claudeHand(ctx, run, a.p.VM(), t)
+			}
+			mu.Lock()
+			res = append(res, h)
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	slices.SortFunc(res, func(a, b claudeHanded) int { return strings.Compare(a.name, b.name) })
+	return res, nil
+}
+
+// claudeRemove takes the login claudeInstall put there out again; removed
+// is false when there was none of ours.
+func claudeRemove(ctx context.Context, run claudeRun) (removed bool, err error) {
+	out := engine.HeadBuffer{Max: 16}
+	err = run(ctx, []string{"remove"}, nil, &out)
+	if exitCode(err) == claudeAuthOwnLogin {
+		return false, nil // never ours
+	}
+	return err == nil && strings.TrimSpace(out.String()) == "removed", err
 }
 
 // claudeRefresh is the refresh trigger: run in the token's last minutes
@@ -214,76 +307,60 @@ var claudeRefresh = func(ctx context.Context, run claudeRun) error {
 	return run(ctx, []string{"refresh"}, nil, io.Discard)
 }
 
-// claudeRenewTry has the login machine (run) renew its login, then saves
-// its token and sign-in end on the host. errNoLogin when it has none. rerr
-// is what the refresh trigger said, if it failed: the token may be renewed
-// all the same, or as it was.
-func claudeRenewTry(ctx context.Context, run claudeRun) (t claudeauth.Token, rerr, err error) {
-	if _, err := claudeRead(ctx, run); err != nil {
-		return claudeauth.Token{}, nil, err
+// claudeRenewTry has the login machine (run, running) renew its login and
+// returns the login as the host reads it then. errNoLogin when it has
+// none. rerr is what the refresh trigger said, if it failed: the token may
+// be renewed all the same, or as it was.
+func claudeRenewTry(ctx context.Context, run claudeRun) (l claudeauth.Login, rerr, err error) {
+	if _, err := claudeHostLogin(); err != nil {
+		return l, nil, err
 	}
 	if rerr = claudeRefresh(ctx, run); rerr != nil {
 		rerr = fmt.Errorf("claude %s in the login machine: %w", strings.Join(claudeRefreshArgs, " "), rerr)
 	}
-	t, err = claudeRead(ctx, run)
-	if err != nil {
-		return claudeauth.Token{}, rerr, err
-	}
-	path, err := claudeTokenFile()
-	if err != nil {
-		return claudeauth.Token{}, rerr, err
-	}
-	if err := claudeauth.Save(path, t); err != nil {
-		return claudeauth.Token{}, rerr, err
-	}
-	if err := claudeSaveEnds(ctx, run); err != nil {
-		return t, rerr, fmt.Errorf("reading the sign-in end: %w", err)
-	}
-	return t, rerr, nil
+	l, err = claudeHostLogin()
+	return l, rerr, err
 }
 
-// claudeRenew is claudeRenewTry for a command: a failed refresh is an
-// error only when the token it leaves has expired.
-func claudeRenew(ctx context.Context, run claudeRun) (claudeauth.Token, error) {
-	t, rerr, err := claudeRenewTry(ctx, run)
-	if err == nil && rerr != nil && !t.Valid(time.Now(), 0) {
+// claudeRenew is claudeRenewTry for a command or a start: a failed refresh
+// is an error only when the token it leaves has expired.
+func claudeRenew(ctx context.Context, run claudeRun) (claudeauth.Login, error) {
+	l, rerr, err := claudeRenewTry(ctx, run)
+	if err == nil && rerr != nil && !l.Valid(time.Now(), 0) {
 		err = rerr
 	}
-	return t, err
+	return l, err
 }
 
 // Within how much of the token's end a refresh is triggered (claude doctor
 // renews it at 5 minutes or less).
 var claudeRefreshBefore = 4 * time.Minute
 
-// How often a machine's bridge looks for a new token or a changed setting;
-// how often it puts the same token there again: Claude Code may write
-// over it after a 401 (expiresAt 0, seen in anthropics/claude-code#76561),
-// and it would stay so until the next token.
+// How often a machine's bridge reads the setting and the host's notes (a
+// changed setting, a new login, a logout); how often it looks into the
+// machine at what its credentials file holds: the token ends, or Claude
+// Code wrote over it after a 401 (expiresAt 0, seen in
+// anthropics/claude-code#76561).
 var claudePushEvery, claudeRecheckEvery = 10 * time.Second, time.Minute
 
-// watchClaude runs a machine's watchClaudePush and watchClaudeRenew until
-// ctx ends. The login machine's own bridge only takes out temporary rules
-// a crash left in its rules.
+// watchClaude keeps the login in p's machine as its setting auth says
+// (claudeWatch, authrenew.go) until ctx ends. The login machine's own
+// bridge only takes out temporary rules a crash left in its rules.
 func watchClaude(ctx context.Context, b engine.Backend, p *project.Project, say func(string, ...any)) {
 	if isAuthMachine(p) {
 		claudeLeftovers(p, say)
 		return
 	}
-	on := func() (bool, error) { return projectAuthClaude(p) }
-	done := make(chan struct{})
-	go func() { defer close(done); watchClaudeRenew(ctx, on, say) }()
-	watchClaudePush(ctx, claudeRunner(b, p), p.VM(), on, say)
-	<-done
+	watchClaudeMachine(ctx, claudeRunner(b, p), p.VM(), func() (bool, error) { return projectAuthClaude(p) }, say)
 }
 
 // claudeLeftovers takes temporary rules a crash left out of p's rules (the
 // login machine's), by their note only.
 func claudeLeftovers(p *project.Project, say func(string, ...any)) {
 	if n, err := claudeTempRulesRemove(p); err != nil {
-		say("auth claude: taking out temporary rules: %v", err)
+		say("auth: taking out temporary rules: %v", err)
 	} else if n > 0 {
-		say("auth claude: took out %d temporary rules left from an install or update", n)
+		say("auth: took out %d temporary rules left from an install or update", n)
 	}
 }
 
@@ -312,78 +389,15 @@ type sayOnce struct {
 
 func (o *sayOnce) err(what string, err error) {
 	if err == nil {
-		o.last = ""
+		// what works again: another problem stays said.
+		if strings.HasPrefix(o.last, what+": ") {
+			o.last = ""
+		}
 		return
 	}
 	if msg := what + ": " + err.Error(); msg != o.last {
 		o.say("auth claude: %s", msg)
 		o.last = msg
-	}
-}
-
-// watchClaudePush puts the host's token into the machine while on() and
-// takes it out when on() turns false or the login is gone. A machine with
-// its own login is left alone. At its start, it takes out a stale one:
-// with the setting off while a token is around, or on without a login. It
-// notes what the machine vm has (claudeMark) for the status.
-func watchClaudePush(ctx context.Context, run claudeRun, vm string, on func() (bool, error), say func(string, ...any)) {
-	path, err := claudeTokenFile()
-	if err != nil {
-		say("auth claude: no place for the token: %v", err)
-		return
-	}
-	var pushed claudeauth.Token // zero: none of ours known in the machine
-	var checked time.Time       // when pushed was last put there
-	own := false                // the machine has a login of its own (for pushed)
-	first := true
-	o := &sayOnce{say: say}
-	for {
-		want, serr := on()
-		t, terr := claudeauth.Load(path)
-		gone := errors.Is(terr, fs.ErrNotExist)
-		switch {
-		case serr != nil:
-			o.err("reading the setting", serr)
-		case want && terr == nil && t.Valid(time.Now(), 0) && (!t.Same(pushed) || !own && time.Since(checked) >= claudeRecheckEvery):
-			changed, err := claudeInstall(ctx, run, t)
-			switch {
-			case errors.Is(err, errOwnLogin):
-				if !own {
-					say("auth claude: %v", err)
-					o.err("noting it", claudeMarkSave(vm, t, true))
-				}
-				pushed, own = t, true // not again until the next token
-			case err != nil:
-				o.err("handing on the login", err)
-			default:
-				o.err("handing on the login", nil)
-				switch {
-				case !t.Same(pushed):
-					say("auth claude: %s handed on", t)
-				case changed:
-					say("auth claude: %s put back: the machine's copy had changed", t)
-				}
-				pushed, own, checked = t, false, time.Now()
-				o.err("noting it", claudeMarkSave(vm, t, false))
-			}
-		case want && gone && (first || pushed.AccessToken != ""), !want && (pushed.AccessToken != "" || first && !gone):
-			if err := claudeRemove(ctx, run); err != nil {
-				o.err("taking the login out", err)
-				break
-			}
-			o.err("taking the login out", nil)
-			if pushed.AccessToken != "" {
-				say("auth claude: taken out of the machine")
-			}
-			o.err("noting it", claudeMarkRemove(vm))
-			pushed, own = claudeauth.Token{}, false
-		}
-		first = false
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(claudePushEvery):
-		}
 	}
 }
 
@@ -394,65 +408,127 @@ type startOut interface {
 	Pause() (resume func())
 }
 
-// startClaudeAuth hands the login to p's machine before the session, so
-// Claude Code starts with a valid token (one that starts with an invalid
-// one exits). Problems are warnings: the machine works without it.
+// startClaudeAuth sees before the session that p's machine has a login
+// that holds, so Claude Code starts with a valid token (one that starts
+// with an invalid one exits): claudeStart. Problems are warnings: the
+// machine works without it.
 func startClaudeAuth(ctx context.Context, t *ui.Task, p *project.Project, s *settings.Settings, m *engine.Machine) {
 	if !s.AuthClaude() || isAuthMachine(p) {
 		return
 	}
-	tok, ok := claudeStartToken(ctx, t)
-	if !ok {
-		return
-	}
-	_, err := claudeInstall(ctx, claudeRunner(engine.BackendOf(m), p), tok)
-	switch {
-	case errors.Is(err, errOwnLogin):
-		t.Warn("auth claude: %v (~/%s)", err, claudeauth.CredFile)
-		claudeMarkSave(p.VM(), tok, true)
-	case err != nil:
-		t.Warn("auth claude: handing on the login: %v", err)
-	default:
-		claudeMarkSave(p.VM(), tok, false) // the status; its bridge notes it again
-	}
+	claudeStart(ctx, t, claudeRunner(engine.BackendOf(m), p), p.VM())
 }
 
 // claudeStartWait bounds what a machine's start does in the login machine
 // (start it, renew the login, stop it: claudeStartRenew).
 var claudeStartWait = 3 * time.Minute
 
-// claudeStartToken is the token a machine's start hands on: the host's,
-// renewed first in the login machine when it is within claudeRefreshBefore
-// of its end or expired. It says when the sign-in ends soon (claudeEndsSay).
-// ok is false when there is none to hand on (said).
-func claudeStartToken(ctx context.Context, out startOut) (tok claudeauth.Token, ok bool) {
-	path, err := claudeTokenFile()
-	if err != nil {
-		out.Warn("auth claude: %v", err)
-		return tok, false
-	}
-	tok, err = claudeauth.Load(path)
+// claudeStart is startClaudeAuth for the machine vm that run reaches. It
+// looks in the machine: a token there that holds for more than
+// claudeRefreshBefore stays as it is. Else the machine gets the login
+// machine's, read from its home on the host; only when that one is within
+// claudeRefreshBefore of its end or expired, the login machine is started
+// to renew it first (claudeStartRenew). It says when the sign-in ends soon
+// (claudeEndsSay).
+func claudeStart(ctx context.Context, out startOut, run claudeRun, vm string) {
+	now := time.Now()
+	l, err := claudeShared()
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		out.Warn("auth %s", cmp.Or(claudeLoginWarning(time.Now()), "claude: no shared login yet: vmchamp auth claude login"))
-		return tok, false
+	case errors.Is(err, errNoLogin):
+		out.Warn("auth %s", cmp.Or(claudeLoginWarning(now), "claude: no login yet: vmchamp auth claude login"))
+		return
 	case err != nil:
 		out.Warn("auth claude: %v", err)
-		return tok, false
+		return
 	}
-	if !tok.Valid(time.Now(), claudeRefreshBefore) {
-		if t, err := claudeStartRenew(ctx, out); err != nil {
-			out.Warn("auth claude: renewing the login: %v", err)
-		} else {
-			tok = t
+	have, err := claudeLook(ctx, run)
+	switch {
+	case err != nil:
+		out.Warn("auth claude: looking for the login in the machine: %v", err)
+		return
+	case have.Own:
+		out.Warn("auth claude: %v (~/%s)", errOwnLogin, claudeauth.CredFile)
+		claudeMarkSave(vm, claudeauth.Stamp{}, true)
+		return
+	}
+	if !have.Valid(now, claudeRefreshBefore) {
+		// After the sign-in's end no renewal helps.
+		if !l.Valid(now, claudeRefreshBefore) && !claudeEnded(l, now) {
+			if nl, err := claudeStartRenew(ctx, out, vm); err != nil {
+				out.Warn("auth claude: renewing the login: %v", err)
+			} else {
+				l = nl
+			}
+		}
+		if l.Valid(time.Now(), time.Minute) {
+			_, err := claudeHand(ctx, run, vm, l.Token)
+			switch {
+			case errors.Is(err, errOwnLogin):
+				out.Warn("auth claude: %v (~/%s)", errOwnLogin, claudeauth.CredFile)
+				return
+			case err != nil:
+				out.Warn("auth claude: handing on the login: %v", err)
+			default:
+				have.Stamp = l.Stamp()
+			}
 		}
 	}
-	claudeEndsSay(out, time.Now())
-	if !tok.Valid(time.Now(), time.Minute) {
-		out.Warn("auth = claude, but the login expired %s: vmchamp auth claude refresh", tok.Expires().Format("15:04"))
-		return tok, false
+	claudeEndsSay(out, l, time.Now())
+	switch {
+	case have.Valid(time.Now(), time.Minute):
+		claudeMarkSave(vm, have.Stamp, false) // the status; its bridge notes it again
+	case !l.Valid(time.Now(), time.Minute):
+		out.Warn("auth = claude, but the login expired %s: vmchamp auth claude refresh", l.Expires().Format("15:04"))
 	}
-	return tok, true
+}
+
+// claudeStartRenew renews the login for the start of the machine vm, in
+// claudeStartWait: the login machine is started, renews, its new token
+// goes into the other running machines with auth = claude (the caller
+// hands it to vm), and it stops again. Another's renewal meanwhile (a
+// bridge's) is waited for and taken.
+func claudeStartRenew(ctx context.Context, out startOut, vm string) (claudeauth.Login, error) {
+	wctx, cancel := context.WithTimeout(ctx, claudeStartWait)
+	defer cancel()
+	resume := out.Pause() // the login machine's start shows its own lines
+	defer resume()
+	unlock, err := claudeLock(wctx, claudeStartWait)
+	if err != nil {
+		return claudeauth.Login{}, err
+	}
+	defer unlock()
+	if l, err := claudeHostLogin(); err == nil && l.Valid(time.Now(), claudeRefreshBefore) {
+		return l, nil
+	}
+	run, _, err := claudeLoginRun(wctx)
+	if err != nil {
+		return claudeauth.Login{}, err
+	}
+	if run == nil {
+		return claudeauth.Login{}, errNoLoginMachine
+	}
+	defer func() {
+		// What an update changed is the status's; a failure is said.
+		if _, err := claudeDone(ctx, run); err != nil {
+			out.Warn("auth claude: %v", err)
+		}
+	}()
+	l, err := claudeRenew(wctx, run)
+	switch {
+	case errors.Is(err, errNoLogin):
+		return l, errNotLoggedIn
+	case err != nil:
+		claudeFailNote(err, time.Now())
+		return l, err
+	}
+	claudeFailClear()
+	if l.Valid(time.Now(), claudeRenewBefore) {
+		// New: the other running machines get it now, before the stop.
+		if _, err := claudeSpread(wctx, l.Token, vm); err != nil {
+			out.Warn("auth claude: %v", err)
+		}
+	}
+	return l, nil
 }
 
 // claudeEndsSoon: within this of the sign-in's end, a machine's start
@@ -462,13 +538,9 @@ const claudeEndsSoon = 3 * 24 * time.Hour
 // claudeEndsSay says at a machine's start when the sign-in ends within
 // claudeEndsSoon (a hint) or has ended (a warning): only a new login on the
 // host renews it; a /login in a machine makes a login of its own.
-func claudeEndsSay(out startOut, now time.Time) {
-	path, err := claudeEndsFile()
-	if err != nil {
-		return
-	}
-	ends, err := claudeauth.LoadEnds(path)
-	if err != nil {
+func claudeEndsSay(out startOut, l claudeauth.Login, now time.Time) {
+	ends := l.Ends
+	if ends.IsZero() {
 		return
 	}
 	const fix = "vmchamp auth claude login on the host (not /login in the machine)"
@@ -506,13 +578,11 @@ func relTime(t, now time.Time) string {
 }
 
 // claudeSummary is "token until 21:46 · sign-in ends Mon 11.01. 13:10",
-// with the host's sign-in end if known.
-func claudeSummary(t claudeauth.Token) string {
-	s := "token until " + t.Expires().Format("15:04")
-	if path, err := claudeEndsFile(); err == nil {
-		if ends, err := claudeauth.LoadEnds(path); err == nil {
-			s += " · sign-in ends " + whenLong(ends)
-		}
+// the sign-in end if the login has one.
+func claudeSummary(l claudeauth.Login) string {
+	s := "token until " + l.Expires().Format("15:04")
+	if !l.Ends.IsZero() {
+		s += " · sign-in ends " + whenLong(l.Ends)
 	}
 	return s
 }
@@ -539,7 +609,7 @@ func authComplete(ctx context.Context, w io.Writer, words []string) {
 			cs = append(cs, machineOptCand)
 		}
 		if len(pos) > 1 && pos[0] == "ssh" && pos[1] == "add" {
-			cs = append(cs, cand{"--confirm", "ask before each use of the key"}, cand{"--name", "the key's name"})
+			cs = append(cs, cand{"--confirm", "ask before each use of the key"}, cand{"--name", "the name of the key"})
 		}
 		cs = append(cs, cand{"--help", "show help"})
 	case len(pos) == 0:
@@ -569,7 +639,7 @@ func authComplete(ctx context.Context, w io.Writer, words []string) {
 // authToolDescs say what each tool of settings.AuthTools hands on.
 var authToolDescs = map[string]string{
 	"claude": "Claude Code gets the login of vmchamp auth claude",
-	"ssh":    "chosen keys of vmchamp's ssh agent (vmchamp auth ssh add)",
+	"ssh":    "chosen keys of the vmchamp ssh agent (vmchamp auth ssh add)",
 }
 
 // authToolCands are the tools p lacks (add) or has (rm), but those typed.
@@ -621,11 +691,14 @@ func authChange(ctx context.Context, w io.Writer, add bool, machine string, tool
 	if err := saveSettings(p, s); err != nil {
 		return err
 	}
+	// The problems of all tools come last: warnings, then hints.
+	var r authReport
+	defer r.list(w)
 	if add && s.AuthClaude() && slices.Contains(tools, "claude") {
-		claudeAddHints(w, p, s)
+		claudeAddHints(&r, p, s)
 	}
 	if add && slices.Contains(tools, "ssh") {
-		sshAddHints(w, p, s)
+		sshAddHints(&r, p, s)
 	}
 	return nil
 }
@@ -679,14 +752,14 @@ func changeAuth(w io.Writer, p *project.Project, s *settings.Settings, add bool,
 }
 
 // authApplies says when tool t's change (add or rm) reaches p's machine:
-// claude's bridge, live; ssh's entry, written by the next start (a
-// running machine needs no restart).
+// claude's bridge, live; ssh's entry, written by the next start (a running
+// machine needs no restart).
 func authApplies(p *project.Project, t string, add bool) string {
 	switch {
 	case t == "ssh" && add:
 		return "the next " + ui.Cyan("vmchamp start"+hereOpt(p)) + " writes it into its ssh entry, no restart"
 	case t == "ssh":
-		return "the next " + ui.Cyan("vmchamp start"+hereOpt(p)) + " takes it out of its ssh entry, no restart"
+		return "it has no keys any more · the next " + ui.Cyan("vmchamp start"+hereOpt(p)) + " takes the agent out of its ssh entry"
 	case add:
 		return "its bridge hands the login on within seconds, no restart"
 	}
@@ -695,14 +768,14 @@ func authApplies(p *project.Project, t string, add bool) string {
 
 // claudeAddHints are the hints after auth add claude: the rule Claude Code
 // needs in network mode filtered (never added here), and the login when
-// the host has none yet.
-func claudeAddHints(w io.Writer, p *project.Project, s *settings.Settings) {
+// the host has none yet. They go to r.
+func claudeAddHints(r *authReport, p *project.Project, s *settings.Settings) {
 	if s.Network == engine.NetFiltered && !hasClaudeRule(p) {
-		ui.Hint(w, "Claude Code in it reaches Anthropic only with a rule (network filtered): %s",
-			ui.Cyan("vmchamp filter add"+machineOpt(p.Name)+" "+claudeRule))
+		r.add(ui.KindHint, "Claude Code in it reaches Anthropic only with a rule (network filtered): "+
+			ui.Cyan("vmchamp filter add"+machineOpt(p.Name)+" "+claudeRule), "")
 	}
 	if warn := claudeLoginWarning(time.Now()); warn != "" {
-		ui.Warn(w, "%s", warn)
+		r.add(ui.KindWarning, warn, "")
 	}
 }
 
@@ -716,7 +789,7 @@ func hasClaudeRule(p *project.Project) bool {
 	return slices.ContainsFunc(rs.List(), func(r egress.Rule) bool { return r.Allow && r.Target == "@claude-code" })
 }
 
-// authCmd is vmchamp auth [claude login|refresh|logout].
+// authCmd is vmchamp auth [claude|ssh COMMAND], auth add|rm TOOL.
 func authCmd(ctx context.Context, args []string) error {
 	fl, machine, sf := authFlags()
 	pos := parseInterspersed(fl, args)
@@ -724,7 +797,7 @@ func authCmd(ctx context.Context, args []string) error {
 		return sshCmd(ctx, os.Stdout, fl, *machine, sf, pos[1:])
 	}
 	if *sf.confirm || *sf.name != "" {
-		commandError(fl.Name(), "--confirm and --name are auth ssh add's: vmchamp auth ssh add --confirm ~/.ssh/KEY")
+		commandError(fl.Name(), "--confirm and --name are options of auth ssh add: vmchamp auth ssh add --confirm ~/.ssh/KEY")
 	}
 	if len(pos) > 0 && (pos[0] == "add" || pos[0] == "rm") {
 		if len(pos) < 2 {
@@ -733,7 +806,7 @@ func authCmd(ctx context.Context, args []string) error {
 		return authChange(ctx, os.Stdout, pos[0] == "add", *machine, pos[1:])
 	}
 	if *machine != "" {
-		commandError(fl.Name(), "-m is add's and rm's: vmchamp auth add -m NAME claude")
+		commandError(fl.Name(), "-m is an option of add and rm: vmchamp auth add -m NAME claude")
 	}
 	switch {
 	case len(pos) == 0:
@@ -748,11 +821,11 @@ func authCmd(ctx context.Context, args []string) error {
 	case "status":
 		return claudeStatus(ctx, os.Stdout, p, time.Now())
 	case "login":
-		return claudeLogin(ctx, p)
+		return claudeLogin(ctx, os.Stdout, p)
 	case "refresh":
-		return claudeRefreshCmd(ctx)
+		return claudeRefreshCmd(ctx, os.Stdout)
 	}
-	return claudeLogout(ctx, p)
+	return claudeLogout(ctx, os.Stdout, p)
 }
 
 // authMachine is the login machine and its backend; nil if there is none.
@@ -816,18 +889,22 @@ const claudeRule = "allow name/https @claude-code:@https"
 
 // claudeEnsureRule adds claudeRule to the login machine's rules unless it
 // is there: also after a first login that stopped half way.
-func claudeEnsureRule(p *project.Project) error {
+func claudeEnsureRule(p *project.Project) error { return authEnsureRule(p, claudeRule) }
+
+// authEnsureRule adds rule to p's rules (the login machine's) unless it is
+// there.
+func authEnsureRule(p *project.Project, rule string) error {
 	_, b, err := readRulesFile(p)
 	if err != nil {
 		return err
 	}
 	if b != nil {
 		rs, _ := egress.Parse(b, ruleSources(p))
-		if r, err := rs.ParseLine(claudeRule); err == nil && slices.ContainsFunc(rs.List(), func(o egress.Rule) bool { return o.Text == r.Text }) {
+		if r, err := rs.ParseLine(rule); err == nil && slices.ContainsFunc(rs.List(), func(o egress.Rule) bool { return o.Text == r.Text }) {
 			return nil
 		}
 	}
-	return rulesAdd(p, os.Stderr, claudeRule, "", 0, false)
+	return rulesAdd(p, os.Stderr, rule, "", 0, false)
 }
 
 // claudeLoginCommand is the browser login, over ssh with a terminal: with
@@ -901,7 +978,7 @@ func claudeTempRulesRemove(p *project.Project) (n int, err error) {
 
 // claudeUpdatedFile is when Claude Code in the login machine was last
 // updated (RFC 3339), 0600.
-func claudeUpdatedFile() (string, error) { return authFile("claude-updated") }
+func claudeUpdatedFile() (string, error) { return claudeNoteFile("claude-updated") }
 
 // How often Claude Code in the login machine is updated (at a start of
 // it that falls due: claudeUpdateIfDue), and how soon after a failed
@@ -977,100 +1054,182 @@ func claudeSayDone(ctx context.Context, run claudeRun) {
 	}
 }
 
+// loginStart is vmchamp internal login-start: start -m auth --detach as
+// vmchamp runs it for a login or a renewal (startLogin: no question).
+func loginStart(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		return errors.New("usage: vmchamp internal login-start")
+	}
+	startLogin = true
+	return startArgs(ctx, []string{"-m", authName, "--detach"}, false)
+}
+
+// loginMachineBoot starts the stopped login machine (loginStart); the
+// user's own vmchamp start -m auth asks as for any machine.
+func loginMachineBoot(ctx context.Context) error {
+	return vmchampSelf(ctx, "internal", "login-start")
+}
+
+// loginMachineUp makes the login machine p at first, or starts it when it
+// is stopped, and returns it running; started is false when it ran already.
+func loginMachineUp(ctx context.Context, p *project.Project) (m *engine.Machine, started bool, err error) {
+	if m, err = authMachine(ctx, p); err != nil {
+		return nil, false, err
+	}
+	switch {
+	case m == nil:
+		path, err := p.SettingsFile()
+		if err != nil {
+			return nil, false, err
+		}
+		if _, err := os.Stat(path); err == nil {
+			// Settings, no machine (removed, or the first try stopped): start makes it.
+			if err := loginMachineBoot(ctx); err != nil {
+				return nil, false, err
+			}
+			break
+		}
+		fmt.Fprintf(os.Stderr, "first time: making the login machine %s (an image build the first time: a few minutes)\n", authName)
+		if err := vmchampSelf(ctx, authMachineArgs(engine.HasEngine())...); err != nil {
+			return nil, false, err
+		}
+	case m.State != "running":
+		if err := loginMachineBoot(ctx); err != nil {
+			return nil, false, err
+		}
+	default:
+		return m, false, nil
+	}
+	if m, err = authMachine(ctx, p); err != nil {
+		return nil, false, err
+	}
+	if m == nil {
+		return nil, false, fmt.Errorf("the login machine %s is not there after its start", authName)
+	}
+	return m, true, nil
+}
+
+// claudeLoginUp is the login machine p's claudeRun for vmchamp auth claude
+// login: the machine is made at first, or started when it is stopped.
+var claudeLoginUp = func(ctx context.Context, p *project.Project) (claudeRun, error) {
+	m, _, err := loginMachineUp(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return claudeRunner(engine.BackendOf(m), p), nil
+}
+
+// claudeLoginTerminal runs Claude Code's browser login in the login
+// machine p on the user's terminal.
+var claudeLoginTerminal = func(ctx context.Context, p *project.Project) error {
+	if !ui.Interactive() {
+		return errors.New("no terminal for the browser login: run vmchamp auth claude login in a terminal")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Log in with your browser: open the URL Claude Code shows, then paste the code here.")
+	cmd := exec.CommandContext(ctx, ssh, "-F", sshConfigPath(home, p.Name), "-t", thisSetup().Alias(p.Name), claudeLoginCommand)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("claude auth login in the login machine: %w", err)
+	}
+	return nil
+}
+
+// claudeToldCmd is claudeSpread for a command: the machines that got the
+// token, and the warnings for those it did not reach.
+type claudeToldCmd struct {
+	got   []string
+	warns []string
+}
+
+func (c *claudeToldCmd) spread(ctx context.Context, t claudeauth.Token) {
+	res, err := claudeSpread(ctx, t, "")
+	if err != nil {
+		c.warns = append(c.warns, "auth claude: "+err.Error())
+	}
+	for _, h := range res {
+		switch {
+		case errors.Is(h.err, errOwnLogin):
+		case h.err != nil:
+			c.warns = append(c.warns, fmt.Sprintf("auth claude: handing the login to %s: %v · its bridge tries again", h.name, h.err))
+		case h.changed:
+			c.got = append(c.got, h.name)
+		}
+	}
+}
+
+// aside is " · handed on to api, web", "" when no machine got it.
+func (c *claudeToldCmd) aside() string {
+	if len(c.got) == 0 {
+		return ""
+	}
+	return ui.Aside("handed on to " + strings.Join(c.got, ", "))
+}
+
 // claudeLogin is vmchamp auth claude login: the login machine is made or
-// started, Claude Code installed and logged in there, its token read, and
-// the login machine stopped again.
-func claudeLogin(ctx context.Context, p *project.Project) error {
+// started, Claude Code installed and logged in there, its token put into
+// the running machines with auth = claude, and the login machine stopped
+// again.
+func claudeLogin(ctx context.Context, w io.Writer, p *project.Project) error {
 	fmt.Fprintln(os.Stderr, ui.Dim(authNote))
 	unlock, err := claudeLock(ctx, claudeLockWait)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	m, err := authMachine(ctx, p)
+	run, err := claudeLoginUp(ctx, p)
 	if err != nil {
 		return err
 	}
-	switch {
-	case m == nil:
-		path, err := p.SettingsFile()
-		if err != nil {
-			return err
-		}
-		if _, err := os.Stat(path); err == nil {
-			// Settings, no machine (removed, or the first try stopped): start makes it.
-			if err := vmchampSelf(ctx, "start", "-m", authName, "--detach"); err != nil {
-				return err
-			}
-			break
-		}
-		fmt.Fprintf(os.Stderr, "first time: making the login machine %s (an image build the first time: a few minutes)\n", authName)
-		if err := vmchampSelf(ctx, authMachineArgs(engine.HasEngine())...); err != nil {
-			return err
-		}
-	case m.State != "running":
-		if err := vmchampSelf(ctx, "start", "-m", authName, "--detach"); err != nil {
-			return err
-		}
-	}
-	if m, err = authMachine(ctx, p); err != nil {
-		return err
-	}
-	if m == nil {
-		return fmt.Errorf("the login machine %s is not there after its start", authName)
-	}
-	run := claudeRunner(engine.BackendOf(m), p)
+	var c claudeToldCmd
 	// Stopped again whatever happens: it runs only while it is needed.
-	defer claudeSayDone(ctx, run)
+	defer func() {
+		claudeSayDone(ctx, run)
+		for _, warn := range c.warns {
+			ui.Warn(os.Stderr, "%s", warn)
+		}
+	}()
 	if err := claudeEnsureRule(p); err != nil {
-		return fmt.Errorf("the login machine's rule %s: %w", claudeRule, err)
+		return fmt.Errorf("the rule %s of the login machine: %w", claudeRule, err)
 	}
 	if err := claudeWithTempRules(p, func() error { return run(ctx, []string{"setup"}, nil, os.Stderr) }); err != nil {
 		return fmt.Errorf("installing Claude Code in the login machine: %w", err)
 	}
-	t, err := claudeRead(ctx, run)
+	// A login that was found ended is none, also while its file is there.
+	l, err := claudeShared()
 	if errors.Is(err, errNoLogin) {
-		if !ui.Interactive() {
-			return errors.New("no terminal for the browser login: run vmchamp auth claude login in a terminal")
+		if err := claudeLoginTerminal(ctx, p); err != nil {
+			return err
 		}
-		home, herr := os.UserHomeDir()
-		if herr != nil {
-			return herr
-		}
-		ssh, herr := exec.LookPath("ssh")
-		if herr != nil {
-			return herr
-		}
-		fmt.Fprintln(os.Stderr, "Log in with your browser: open the URL Claude Code shows, then paste the code here.")
-		cmd := exec.CommandContext(ctx, ssh, "-F", sshConfigPath(home, p.Name), "-t", thisSetup().Alias(p.Name), claudeLoginCommand)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("claude auth login in the login machine: %w", err)
-		}
-		t, err = claudeRead(ctx, run)
+		l, err = claudeHostLogin()
 	}
 	if err != nil {
 		return fmt.Errorf("reading the login: %w", err)
 	}
-	path, err := claudeTokenFile()
-	if err != nil {
-		return err
+	if _, ended := claudeEndNoted(l, nil); ended {
+		return errors.New("Claude Code in the login machine still has the login that ended")
 	}
-	if err := claudeauth.Save(path, t); err != nil {
-		return err
-	}
+	claudeEndClear()
 	claudeFailClear()
-	if err := claudeSaveEnds(ctx, run); err != nil {
-		ui.Warn(os.Stderr, "auth claude: reading the sign-in end: %v", err)
+	if l.Valid(time.Now(), time.Minute) {
+		c.spread(ctx, l.Token)
 	}
-	fmt.Printf("%s  logged in · %s%s\n", ui.Bold(authName), claudeSummary(t), ui.Aside("the login machine stops now and starts to renew it"))
-	fmt.Println(ui.Dim(claudeGetsIt))
+	fmt.Fprintf(w, "%s  logged in · %s%s%s\n", ui.Bold(authName), claudeSummary(l), c.aside(), ui.Aside("the login machine stops now and starts to renew"))
+	fmt.Fprintln(w, ui.Dim(claudeGetsIt))
 	return nil
 }
 
 // claudeRefreshCmd is vmchamp auth claude refresh: the login machine is
-// started, renews its login, the host reads it, and it stops again.
-func claudeRefreshCmd(ctx context.Context) error {
+// started, renews its login, the token goes into the running machines with
+// auth = claude, and it stops again.
+func claudeRefreshCmd(ctx context.Context, w io.Writer) error {
 	unlock, err := claudeLock(ctx, claudeLockWait)
 	if err != nil {
 		return err
@@ -1083,10 +1242,15 @@ func claudeRefreshCmd(ctx context.Context) error {
 	if run == nil {
 		return errNotLoggedIn
 	}
-	defer claudeSayDone(ctx, run)
-	t, err := claudeRenew(ctx, run)
+	var c claudeToldCmd
+	defer func() {
+		claudeSayDone(ctx, run)
+		for _, warn := range c.warns {
+			ui.Warn(os.Stderr, "%s", warn)
+		}
+	}()
+	l, err := claudeRenew(ctx, run)
 	if errors.Is(err, errNoLogin) {
-		claudeTakeBack()
 		return errNotLoggedIn
 	}
 	if err != nil {
@@ -1094,7 +1258,8 @@ func claudeRefreshCmd(ctx context.Context) error {
 		return err
 	}
 	claudeFailClear()
-	fmt.Printf("%s  %s\n", ui.Bold(authName), claudeSummary(t))
+	c.spread(ctx, l.Token)
+	fmt.Fprintf(w, "%s  %s%s\n", ui.Bold(authName), claudeSummary(l), c.aside())
 	return nil
 }
 
@@ -1130,9 +1295,17 @@ const claudeRevokeURL = "https://claude.ai/settings/claude-code"
 // with mise's shims on PATH (claudeEnv).
 const claudeLogoutScript = `h="$(getent passwd "$(id -un)" | cut -d: -f6)"; PATH="$h/` + claudeShims + `:$h/.local/bin:$PATH" HOME="$h" DISABLE_AUTOUPDATER=1 exec claude auth logout`
 
+// claudeLogoutIn runs Claude Code's logout in the running login machine m
+// of p, its words on the user's terminal.
+var claudeLogoutIn = func(ctx context.Context, p *project.Project, m *engine.Machine) error {
+	return engine.BackendOf(m).Exec(ctx, io.Discard, p.VM(), engine.ExecOptions{User: p.User, Command: []string{"sh", "-c", claudeLogoutScript}, Stdout: os.Stderr, Stderr: os.Stderr})
+}
+
 // claudeLogout is vmchamp auth claude logout: Claude Code's logout in the
-// login machine (started for it, stopped after), then the host's token goes.
-func claudeLogout(ctx context.Context, p *project.Project) error {
+// login machine (started for it, stopped after), which removes the login
+// from its home: the bridges of the running machines then take the login
+// out of them, a stopped one's bridge at its next start.
+func claudeLogout(ctx context.Context, w io.Writer, p *project.Project) error {
 	unlock, err := claudeLock(ctx, claudeLockWait)
 	if err != nil {
 		return err
@@ -1147,27 +1320,25 @@ func claudeLogout(ctx context.Context, p *project.Project) error {
 		if _, _, err := claudeLoginRun(ctx); err != nil {
 			return err
 		}
-		err := engine.BackendOf(m).Exec(ctx, io.Discard, p.VM(), engine.ExecOptions{User: p.User, Command: []string{"sh", "-c", claudeLogoutScript}, Stdout: os.Stderr, Stderr: os.Stderr})
+		err := claudeLogoutIn(ctx, p, m)
 		if serr := claudeLoginStop(ctx); serr != nil {
 			ui.Warn(os.Stderr, "auth claude: stopping the login machine: %v", serr)
 		}
 		if err != nil {
 			return fmt.Errorf("claude auth logout in the login machine: %w", err)
 		}
-	}
-	for _, f := range []func() (string, error){claudeTokenFile, claudeEndsFile, claudeFailFile} {
-		path, err := f()
-		if err != nil {
-			return err
-		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+		// Claude Code removes its login; if it is still there, so is the
+		// login in the machines.
+		if _, err := claudeHostLogin(); err == nil {
+			return errors.New("Claude Code in the login machine is still logged in after its logout")
 		}
 	}
-	fmt.Println("logged out · the machines' bridges take the login out of them")
-	fmt.Println(ui.Dim("unless Claude Code said the login is revoked, or a token got out: revoke it at " + claudeRevokeURL))
+	claudeEndClear()
+	claudeFailClear()
+	fmt.Fprintln(w, "logged out · the bridges of the machines take the login out of them")
+	fmt.Fprintln(w, ui.Dim("unless Claude Code said the login is revoked, or a token got out: revoke it at "+claudeRevokeURL))
 	if m != nil {
-		fmt.Println(ui.Dim("the login machine stays, stopped: vmchamp rm -m " + authName))
+		fmt.Fprintln(w, ui.Dim("the login machine stays, stopped: vmchamp rm -m "+authName))
 	}
 	return nil
 }

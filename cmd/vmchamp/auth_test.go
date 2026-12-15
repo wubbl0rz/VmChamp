@@ -36,6 +36,11 @@ func fakeClaudeToken(n int, until time.Duration) claudeauth.Token {
 func fakeClaudeMachine(t *testing.T) (claudeRun, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), claudeauth.CredFile)
+	return fakeClaudeRun(path), path
+}
+
+// fakeClaudeRun is claudeRun on the credentials file at path.
+func fakeClaudeRun(path string) claudeRun {
 	return func(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 		if in == nil {
 			in = strings.NewReader("")
@@ -45,7 +50,51 @@ func fakeClaudeMachine(t *testing.T) (claudeRun, string) {
 			return &engine.ExecError{Command: args, Code: e.code, Output: e.Error()}
 		}
 		return err
-	}, path
+	}
+}
+
+// countRun counts run's calls of what ("install", "look", ...).
+func countRun(run claudeRun, what string) (claudeRun, *atomic.Int32) {
+	var n atomic.Int32
+	return func(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+		if args[0] == what {
+			n.Add(1)
+		}
+		return run(ctx, args, in, out)
+	}, &n
+}
+
+// farEnds is a sign-in end weeks ahead.
+func farEnds() time.Time { return time.UnixMilli(time.Now().Add(28 * 24 * time.Hour).UnixMilli()) }
+
+// watchMachine runs a machine's bridge part (watchClaudeMachine) on a new
+// fake machine until the test ends, and returns its credentials file.
+func watchMachine(t *testing.T, vm string, on func() (bool, error), log *authLog) string {
+	t.Helper()
+	machine, path := fakeClaudeMachine(t)
+	runWatcher(t, func(ctx context.Context) { watchClaudeMachine(ctx, machine, vm, on, log.say) })
+	return path
+}
+
+// fakeClaudeMachines makes ms (by name) the running machines with auth =
+// claude: authMachines lists them, claudeMachineRun reaches them (nil: it
+// fails).
+func fakeClaudeMachines(t *testing.T, ms map[string]claudeRun) {
+	t.Helper()
+	oldList, oldRun := authMachines, claudeMachineRun
+	var ams []authToolMachine
+	for name := range ms {
+		ams = append(ams, authToolMachine{name: name, state: "running", p: project.Scratch(name)})
+	}
+	slices.SortFunc(ams, func(a, b authToolMachine) int { return strings.Compare(a.name, b.name) })
+	authMachines = func(context.Context, string) ([]authToolMachine, error, error) { return ams, nil, nil }
+	claudeMachineRun = func(_ context.Context, p *project.Project) (claudeRun, bool, error) {
+		if run := ms[p.Name]; run != nil {
+			return run, true, nil
+		}
+		return nil, false, errors.New("the machine does not answer")
+	}
+	t.Cleanup(func() { authMachines, claudeMachineRun = oldList, oldRun })
 }
 
 type authLog struct {
@@ -100,40 +149,32 @@ func runWatcher(t *testing.T, f func(ctx context.Context)) {
 	t.Cleanup(func() { cancel(); <-done })
 }
 
-// A new token reaches the machine; auth = none and a logout take it
-// out again.
+// The login machine's token reaches the machine, a new one too; auth =
+// none and a logout take it out again.
 func TestClaudePushAfterChange(t *testing.T) {
-	tokenFile, log := authTest(t)
-	machine, machinePath := fakeClaudeMachine(t)
+	loginPath, log := authTest(t)
 	var on atomic.Bool
 	on.Store(true)
 	t1, t2 := fakeClaudeToken(1, 8*time.Hour), fakeClaudeToken(2, 8*time.Hour)
-	if err := claudeauth.Save(tokenFile, t1); err != nil {
-		t.Fatal(err)
-	}
-	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, "", func() (bool, error) { return on.Load(), nil }, log.say)
-	})
+	fakeLogin(t, loginPath, t1, farEnds())
+	machinePath := watchMachine(t, "", func() (bool, error) { return on.Load(), nil }, log)
 	eventually(t, "first token", func() bool { return machineToken(machinePath).Same(t1) })
-	claudeauth.Save(tokenFile, t2)
+	fakeLogin(t, loginPath, t2, farEnds())
 	eventually(t, "the new token", func() bool { return machineToken(machinePath).Same(t2) })
 	on.Store(false)
 	eventually(t, "setting off: taken out", func() bool { _, err := os.Stat(machinePath); return os.IsNotExist(err) })
 	on.Store(true)
 	eventually(t, "on again", func() bool { return machineToken(machinePath).Same(t2) })
-	os.Remove(tokenFile) // vmchamp auth claude logout
+	os.Remove(loginPath) // vmchamp auth claude logout
 	eventually(t, "logout: taken out", func() bool { _, err := os.Stat(machinePath); return os.IsNotExist(err) })
 	noTokens(t, "the log", log.String())
 }
 
 // An expired token is not handed on.
 func TestClaudePushNotExpired(t *testing.T) {
-	tokenFile, log := authTest(t)
-	machine, machinePath := fakeClaudeMachine(t)
-	claudeauth.Save(tokenFile, fakeClaudeToken(1, -time.Minute))
-	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, "", func() (bool, error) { return true, nil }, log.say)
-	})
+	loginPath, log := authTest(t)
+	fakeLogin(t, loginPath, fakeClaudeToken(1, -time.Minute), farEnds())
+	machinePath := watchMachine(t, "", always, log)
 	time.Sleep(50 * time.Millisecond)
 	if _, err := os.Stat(machinePath); !os.IsNotExist(err) {
 		t.Errorf("expired token handed on: %v", err)
@@ -143,16 +184,16 @@ func TestClaudePushNotExpired(t *testing.T) {
 // A machine whose Claude Code logged in itself keeps its login, whatever
 // the setting says; the log says so once.
 func TestClaudePushKeepsOwnLogin(t *testing.T) {
-	tokenFile, log := authTest(t)
+	loginPath, log := authTest(t)
 	machine, machinePath := fakeClaudeMachine(t)
 	own := `{"claudeAiOauth":{"accessToken":"own-FAKE","refreshToken":"own-refresh-FAKE","expiresAt":1,"scopes":["a"]}}`
 	os.MkdirAll(filepath.Dir(machinePath), 0o700)
 	os.WriteFile(machinePath, []byte(own), 0o600)
-	claudeauth.Save(tokenFile, fakeClaudeToken(1, 8*time.Hour))
+	fakeLogin(t, loginPath, fakeClaudeToken(1, 8*time.Hour), farEnds())
 	var on atomic.Bool
 	on.Store(true)
 	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, "", func() (bool, error) { return on.Load(), nil }, log.say)
+		watchClaudeMachine(ctx, machine, "", func() (bool, error) { return on.Load(), nil }, log.say)
 	})
 	eventually(t, "said once", func() bool { return strings.Contains(log.String(), "login of its own") })
 	time.Sleep(30 * time.Millisecond)
@@ -163,6 +204,16 @@ func TestClaudePushKeepsOwnLogin(t *testing.T) {
 	}
 	if n := strings.Count(log.String(), "login of its own"); n != 1 {
 		t.Errorf("said %d times:\n%s", n, log)
+	}
+	// A start leaves it alone too, and a hand-over to all machines.
+	fakeClaudeMachines(t, map[string]claudeRun{"own": machine})
+	o := &fakeStartOut{}
+	claudeStart(context.Background(), o, machine, "")
+	if _, err := claudeSpread(context.Background(), fakeClaudeToken(2, 8*time.Hour), ""); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(machinePath); string(b) != own || !strings.Contains(strings.Join(o.warns, "\n"), "login of its own") {
+		t.Errorf("own login after a start and a hand-over: %s, warns %q", b, o.warns)
 	}
 }
 
@@ -208,7 +259,6 @@ func (o *fakeStartOut) Pause() func()           { o.paused++; return func() {} }
 // or has ended (a warning), naming the login on the host; not before.
 func TestClaudeEndsSay(t *testing.T) {
 	authTest(t)
-	endsFile, _ := claudeEndsFile()
 	now := time.Now()
 	for _, c := range []struct {
 		in           time.Duration
@@ -220,11 +270,8 @@ func TestClaudeEndsSay(t *testing.T) {
 		{2 * 24 * time.Hour, 0, 1, "ends " + whenLong(now.Add(2*24*time.Hour)) + " (in 2 days)"},
 		{-time.Hour, 1, 0, "ended " + whenLong(now.Add(-time.Hour)) + " (1 h ago)"},
 	} {
-		if err := claudeauth.SaveEnds(endsFile, now.Add(c.in)); err != nil {
-			t.Fatal(err)
-		}
 		o := &fakeStartOut{}
-		claudeEndsSay(o, now)
+		claudeEndsSay(o, claudeauth.Login{Ends: now.Add(c.in)}, now)
 		if len(o.warns) != c.warns || len(o.hints) != c.hints {
 			t.Errorf("%v: warns %q hints %q", c.in, o.warns, o.hints)
 			continue
@@ -235,73 +282,94 @@ func TestClaudeEndsSay(t *testing.T) {
 	}
 }
 
-// A machine starting while the host's token is within 4 minutes of its
-// end has the login machine renew it first and hands on the new one (a
-// claude that starts with an invalid token exits); a token with time left
-// does not wake the login machine. It is stopped again after.
+// A machine's start looks in the machine. A token there that holds stays:
+// nothing is installed and the login machine is not started. One that does
+// not hold is replaced by the login machine's, read from its home, without
+// a start of the login machine while that one holds. Only when that one is
+// within 4 minutes of its end too, the login machine renews it first (a
+// claude that starts with an invalid token exits), the other running
+// machines get the new one as well, and it is stopped again.
 func TestClaudeStartRenews(t *testing.T) {
-	tokenFile, _ := authTest(t)
-	endsFile, _ := claudeEndsFile()
-	login, loginPath := fakeClaudeMachine(t)
+	loginPath, _ := authTest(t)
+	login := fakeClaudeRun(loginPath)
 	lm := loginMachine(t, login)
 	old, renewed := fakeClaudeToken(1, 2*time.Minute), fakeClaudeToken(2, 8*time.Hour)
-	ends := time.UnixMilli(time.Now().Add(28 * 24 * time.Hour).UnixMilli())
+	ends := farEnds()
 	fakeLogin(t, loginPath, old, ends)
-	claudeauth.Save(tokenFile, old)
 	refreshes := countRefresh(t, func() { fakeLogin(t, loginPath, renewed, ends) })
+	other, otherPath := fakeClaudeMachine(t)
+	fakeClaudeMachines(t, map[string]claudeRun{"other": other})
 
+	machine, machinePath := fakeClaudeMachine(t)
+	machine, installs := countRun(machine, "install")
 	o := &fakeStartOut{}
-	got, ok := claudeStartToken(context.Background(), o)
-	if !ok || !got.Same(renewed) {
-		t.Fatalf("got %v %v, want the renewed token; warns %q", got, ok, o.warns)
+	claudeStart(context.Background(), o, machine, "vmchamp-api")
+	if got := machineToken(machinePath); !got.Same(renewed) || len(o.warns) != 0 {
+		t.Fatalf("the machine has %v, want the renewed token; warns %q", got, o.warns)
 	}
 	if lm.starts.Load() != 1 || refreshes.Load() != 1 || lm.stops.Load() != 1 || lm.running.Load() {
 		t.Errorf("login machine started %d times, stopped %d, refreshes %d", lm.starts.Load(), lm.stops.Load(), refreshes.Load())
 	}
-	if host, _ := claudeauth.Load(tokenFile); !host.Same(renewed) {
-		t.Errorf("host token %v", host)
+	if got := machineToken(otherPath); !got.Same(renewed) {
+		t.Errorf("the other running machine has %v after the renewal", got)
 	}
-	if e, err := claudeauth.LoadEnds(endsFile); err != nil || !e.Equal(ends) {
-		t.Errorf("host ends %v %v", e, err)
-	}
-	if len(o.warns) != 0 {
-		t.Errorf("warned %q", o.warns)
+	if m, ok := claudeMarkLoad("vmchamp-api"); !ok || m.ID != renewed.ID() {
+		t.Errorf("mark %+v %v", m, ok)
 	}
 
-	// Time left: neither the login machine nor a refresh.
-	got, ok = claudeStartToken(context.Background(), &fakeStartOut{})
-	if !ok || !got.Same(renewed) || lm.starts.Load() != 1 || refreshes.Load() != 1 {
-		t.Errorf("valid token: %v %v, login machine %d, refreshes %d", got, ok, lm.starts.Load(), refreshes.Load())
+	// It holds: neither an install nor the login machine.
+	claudeStart(context.Background(), o, machine, "vmchamp-api")
+	if installs.Load() != 1 || lm.calls.Load() != 1 || len(o.warns) != 0 {
+		t.Errorf("a token that holds: %d installs, login machine used %d times, warns %q", installs.Load(), lm.calls.Load(), o.warns)
+	}
+
+	// A machine without a token, the login machine's holds: handed on
+	// without a start of the login machine.
+	fresh, freshPath := fakeClaudeMachine(t)
+	claudeStart(context.Background(), o, fresh, "vmchamp-new")
+	if got := machineToken(freshPath); !got.Same(renewed) || lm.calls.Load() != 1 || refreshes.Load() != 1 || len(o.warns) != 0 {
+		t.Errorf("a new machine: %v, login machine used %d times, warns %q", got, lm.calls.Load(), o.warns)
+	}
+
+	// Its token expired while it was stopped: the same.
+	os.WriteFile(freshPath, []byte(`{"claudeAiOauth":`+string(fakeClaudeToken(7, -time.Hour).Marshal())+`}`), 0o600)
+	claudeStart(context.Background(), o, fresh, "vmchamp-new")
+	if got := machineToken(freshPath); !got.Same(renewed) || lm.calls.Load() != 1 || len(o.warns) != 0 {
+		t.Errorf("an expired token in the machine: %v, login machine used %d times, warns %q", got, lm.calls.Load(), o.warns)
 	}
 }
 
-// Without a login machine an expired token is not handed on, and the
-// start says why; without a login at all it names the login command.
+// Without a login the start names the login command and hands on nothing;
+// with an expired one and no login machine to renew it, it says why and
+// hands on nothing either.
 func TestClaudeStartNoLoginMachine(t *testing.T) {
-	tokenFile, _ := authTest(t)
+	loginPath, _ := authTest(t)
 	loginMachine(t, nil)
+	machine, machinePath := fakeClaudeMachine(t)
 	o := &fakeStartOut{}
-	if _, ok := claudeStartToken(context.Background(), o); ok || !strings.Contains(strings.Join(o.warns, "\n"), "vmchamp auth claude login") {
-		t.Errorf("no login: ok %v, warns %q", ok, o.warns)
+	claudeStart(context.Background(), o, machine, "")
+	if len(o.warns) != 1 || !strings.Contains(o.warns[0], "no login yet: vmchamp auth claude login") {
+		t.Errorf("no login: warns %q", o.warns)
 	}
-	claudeauth.Save(tokenFile, fakeClaudeToken(1, -time.Minute))
+	fakeLogin(t, loginPath, fakeClaudeToken(1, -time.Minute), farEnds())
 	o = &fakeStartOut{}
-	if _, ok := claudeStartToken(context.Background(), o); ok || len(o.warns) != 2 {
-		t.Errorf("expired, no login machine: ok %v, warns %q", ok, o.warns)
+	claudeStart(context.Background(), o, machine, "")
+	if len(o.warns) != 2 || !strings.Contains(o.warns[1], "vmchamp auth claude refresh") {
+		t.Errorf("expired, no login machine: warns %q", o.warns)
+	}
+	if _, err := os.Stat(machinePath); !os.IsNotExist(err) {
+		t.Errorf("something was handed on: %v", err)
 	}
 }
 
 // Claude Code may write over the machine's copy after a 401 (expiresAt 0,
-// anthropics/claude-code issue 76561): the bridge puts the token back
-// without waiting for the next one, and says so.
+// anthropics/claude-code issue 76561): the bridge sees it in the machine
+// and puts the token back without waiting for the next one, and says so.
 func TestClaudePushPutsBack(t *testing.T) {
-	tokenFile, log := authTest(t)
-	machine, machinePath := fakeClaudeMachine(t)
+	loginPath, log := authTest(t)
 	tok := fakeClaudeToken(1, 8*time.Hour)
-	claudeauth.Save(tokenFile, tok)
-	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, "", func() (bool, error) { return true, nil }, log.say)
-	})
+	fakeLogin(t, loginPath, tok, farEnds())
+	machinePath := watchMachine(t, "", always, log)
 	eventually(t, "handed on", func() bool { return machineToken(machinePath).Same(tok) })
 	gutted := tok
 	gutted.ExpiresAt = 0
@@ -362,7 +430,7 @@ func TestAuthUsage(t *testing.T) {
 	for args, want := range map[string]string{
 		"auth other":        "one of claude, ssh, add, rm",
 		"auth add":          "which tool? As in: vmchamp auth add claude",
-		"auth claude -m x":  "-m is add's and rm's",
+		"auth claude -m x":  "-m is an option of add and rm",
 		"auth claude":       "want one of status, login, refresh, logout",
 		"auth claude other": "want one of status, login, refresh, logout",
 	} {
@@ -379,7 +447,7 @@ func TestAuthUsage(t *testing.T) {
 // @claude-code (never the rule itself), the login hint only without a login.
 func TestAuthAddRm(t *testing.T) {
 	p := isolatedProject(t)
-	tokenFile, _ := authTest(t)
+	loginPath, _ := authTest(t)
 	mustSave(t, p, &settings.Settings{Name: p.Name, Backend: engine.BackendContainer, Network: engine.NetFiltered})
 	load := func() *settings.Settings {
 		path, _ := p.SettingsFile()
@@ -400,10 +468,14 @@ func TestAuthAddRm(t *testing.T) {
 	if err != nil || !slices.Equal(load().Auth, []string{"claude"}) {
 		t.Fatalf("add: %v %q", err, load().Auth)
 	}
-	for _, want := range []string{"auth: claude added", "within seconds, no restart", ruleCmd, "claude: no shared login yet: vmchamp auth claude login"} {
+	for _, want := range []string{"auth: claude added", "within seconds, no restart", ruleCmd, "claude: no login yet: vmchamp auth claude login"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("add: no %q in\n%s", want, out)
 		}
+	}
+	// The warning before the hint (output style).
+	if wi, hi := strings.Index(out, "warning: claude: no login yet"), strings.Index(out, "hint: Claude Code in it reaches Anthropic only with a rule"); wi < 0 || hi < wi {
+		t.Errorf("add: warning at %d, hint at %d in\n%s", wi, hi, out)
 	}
 	if hasClaudeRule(p) {
 		t.Error("add claude added the rule")
@@ -430,20 +502,47 @@ func TestAuthAddRm(t *testing.T) {
 	if err := claudeEnsureRule(p); err != nil {
 		t.Fatal(err)
 	}
-	claudeauth.Save(tokenFile, fakeClaudeToken(1, 8*time.Hour))
+	fakeLogin(t, loginPath, fakeClaudeToken(1, 8*time.Hour), farEnds())
 	if out, _ = change(true, "claude"); strings.Contains(out, "hint") || strings.Contains(out, "warning") {
 		t.Errorf("hints with the rule and a login:\n%s", out)
 	}
 	// Network internet: no rule hint either.
 	change(false, "claude")
-	os.Remove(tokenFile)
+	os.Remove(loginPath)
 	s := load()
 	s.Network = engine.NetInternet
 	mustSave(t, p, s)
 	path, _ := p.RulesFile()
 	os.Remove(path)
-	if out, _ = change(true, "claude"); strings.Contains(out, "filter add") || !strings.Contains(out, "no shared login yet") {
+	if out, _ = change(true, "claude"); strings.Contains(out, "filter add") || !strings.Contains(out, "no login yet") {
 		t.Errorf("network internet:\n%s", out)
+	}
+}
+
+// auth add with several tools: the results first, then every tool's
+// warnings, then every tool's hints (output style).
+func TestAuthAddProblemsLast(t *testing.T) {
+	authTest(t)
+	p := isolatedProject(t)
+	mustSave(t, p, &settings.Settings{Name: p.Name, Backend: engine.BackendContainer, Network: engine.NetFiltered})
+	var b strings.Builder
+	if err := authChange(context.Background(), &b, true, p.Dir, []string{"claude", "ssh"}); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	var kinds []string
+	for _, l := range strings.Split(out, "\n") {
+		switch {
+		case strings.HasPrefix(l, "warning: "):
+			kinds = append(kinds, "warning")
+		case strings.HasPrefix(l, "hint: "):
+			kinds = append(kinds, "hint")
+		case strings.Contains(l, "auth: "):
+			kinds = append(kinds, "result")
+		}
+	}
+	if want := []string{"result", "result", "warning", "hint", "hint"}; !slices.Equal(kinds, want) {
+		t.Errorf("order %q, want %q in\n%s", kinds, want, out)
 	}
 }
 
@@ -544,21 +643,36 @@ func TestClaudeTempRules(t *testing.T) {
 
 // fakeClaudeHome is a login machine's home with a fake claude in mise's
 // shims and a fake mise in ~/.local/bin, which record their environment
-// and arguments; mise "updates" claude to 2.1.350.
+// and arguments; mise "updates" claude to 2.1.350. A request (claude -p)
+// is answered, unless ~/says is there: then the fake claude prints that
+// and fails, after ~/slow's seconds if that is there.
 func fakeClaudeHome(t *testing.T) (home, record string) {
 	t.Helper()
 	home = t.TempDir()
+	return home, fakeClaudeIn(home)
+}
+
+// fakeClaudeIn makes home a fakeClaudeHome.
+func fakeClaudeIn(home string) (record string) {
 	record = filepath.Join(home, "record")
 	shims, bin := filepath.Join(home, claudeShims), filepath.Join(home, ".local", "bin")
 	os.MkdirAll(shims, 0o755)
 	os.MkdirAll(bin, 0o755)
 	claude := func(v string) string {
-		return "#!/bin/sh\n{ echo \"claude $*\"; env; } >> " + record + "\necho '" + v + " (Claude Code)'\n"
+		return "#!/bin/sh\n{ echo \"claude $*\"; echo \"cwd $(pwd)\"; env; } >> " + record + `
+if [ "$1" = -p ]; then
+	if [ -e "$HOME/slow" ]; then exec sleep "$(cat "$HOME/slow")"; fi
+	if [ -e "$HOME/says" ]; then cat "$HOME/says"; exit 1; fi
+	echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"OK"}'
+	exit 0
+fi
+echo '` + v + ` (Claude Code)'
+`
 	}
 	os.WriteFile(filepath.Join(shims, "claude"), []byte(claude("2.1.346")), 0o755)
 	mise := "#!/bin/sh\n{ echo \"mise $*\"; env; } >> " + record + "\ncat > " + filepath.Join(shims, "claude") + " <<'EOF'\n" + claude("2.1.350") + "EOF\n"
 	os.WriteFile(filepath.Join(bin, "mise"), []byte(mise), 0o755)
-	return home, record
+	return record
 }
 
 // claude runs in the login machine with its auto-updater off and mise's

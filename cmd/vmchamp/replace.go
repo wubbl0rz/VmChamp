@@ -29,9 +29,8 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 		// A new backend means a new machine; nothing else matters.
 		return []string{"backend changed to " + s.Backend}, resize{}
 	}
-	if c := m.Caps(); c.RevLabel != "" && m.Labels[c.RevLabel] != c.Rev {
-		// The backend's revision (engine.ContainerRev) went up.
-		why = append(why, c.Noun+" of an older vmchamp")
+	if olderMachine(m) {
+		why = append(why, m.Caps().Noun+" of an older vmchamp")
 	}
 	userChanged := m.Labels[userLabel] != "" && m.Labels[userLabel] != user
 	if userChanged {
@@ -113,6 +112,14 @@ func replaceReasons(m *engine.Machine, s *settings.Settings, user, hash, fresh s
 		}
 	}
 	return why, rs
+}
+
+// olderMachine tells whether m is of an older vmchamp: the revision of its
+// backend (engine.ContainerRev) went up since it was made. Until start
+// replaces it, it has what it was made with, the guest binary too.
+func olderMachine(m *engine.Machine) bool {
+	c := m.Caps()
+	return c.RevLabel != "" && m.Labels[c.RevLabel] != c.Rev
 }
 
 // usbNodesNow is usableNodes, stubbed in tests.

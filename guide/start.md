@@ -171,7 +171,7 @@ setups never touch each other's entries. All setups share one ssh key
 
 ### Helpers in the machine
 
-Each has `--help` in the machine; `vmchamp-info` lists them.
+Each has `--help` in the machine; `vmchamp-info` lists the first four.
 
 | helper | does | needs on the host |
 |---|---|---|
@@ -179,6 +179,7 @@ Each has `--help` in the machine; `vmchamp-info` lists them.
 | `vmchamp-copy` | copy its input to the host's clipboard | wl-copy, xclip, xsel or pbcopy; setting `clipboard` |
 | `vmchamp-forward` | forward ports to the host's 127.0.0.1 | `vmchamp status` lists the forwards |
 | `vmchamp-notify` | show a notice: "build done", an agent's hook; `-` reads it from stdin | a notification server on the desktop, else your ssh login terminal (OSC 777); setting `notify` |
+| `vmchamp-confirm` | answer the question before a use of an ssh key added with `--confirm`: the two code words of the notification | a key from `vmchamp auth ssh add --confirm` ([auth](auth.md#ssh-the-vmchamp-ssh-agent)) |
 | `vmchamp-info filter ask` | ask you for a network rule (mode filtered), as an agent does; [you decide](filter.md#asks-from-the-machine) | you answer in `vmchamp filter`; no notice, the agent tells you |
 
 `vmchamp-notify -` reads the text from stdin (the first 4 KiB, what comes in

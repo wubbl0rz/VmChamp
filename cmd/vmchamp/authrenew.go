@@ -3,16 +3,19 @@ package main
 // The login machine runs only while it is needed (vmchamp auth claude,
 // auth.go): a renewal, the daily update of its Claude Code, a login, a
 // logout. Nothing else starts it, and whoever used it stops it again.
+// Handing its token to a machine does not need it: the host reads the
+// token from the login machine's home (claudeHostLogin).
 //
 // One user at a time (claudeLock). The bridge of each running machine with
-// auth = claude runs watchClaudeRenew: claudeRenewBefore the host's token
-// expires, one of them starts the login machine, so it is up when Claude
-// Code can renew (claude doctor: in the token's last 5 minutes), and has it
-// renew from claudeRefreshBefore on. A try that fails is noted for the
-// status (claudeFail) and tried again, the login machine left up, until one
-// works: the sign-in holds for weeks, only the token expires. Without such
-// a machine running nothing happens; the next start of one renews
-// (claudeStartRenew).
+// auth = claude runs watchClaudeMachine: claudeRenewBefore the login
+// machine's token expires, one of them starts the login machine, so it is
+// up when Claude Code can renew (claude doctor: in the token's last 5
+// minutes), has it renew from claudeRefreshBefore on, and puts the new
+// token into every running machine with auth = claude before it stops the
+// login machine. A try that fails is noted for the status (claudeFail) and
+// tried again, the login machine left up, until one works: the sign-in
+// holds for weeks, only the token expires. Without such a machine running
+// nothing happens; the next start of one renews (claudeStartRenew).
 
 import (
 	"cmp"
@@ -42,13 +45,13 @@ var claudeRenewGap, claudeRenewSlowAfter, claudeRenewSlowGap = time.Minute, 30 *
 var claudeLockWait = 3 * time.Minute
 
 // errClaudeBusy: another process uses the login machine.
-var errClaudeBusy = errors.New("the login machine is in use (a renewal, or another vmchamp auth claude command): try again in a minute")
+var errClaudeBusy = errors.New("the login machine is in use (a renewal, or another vmchamp auth command): try again in a minute")
 
 // errNoLoginMachine: there is no login machine to renew in.
 var errNoLoginMachine = fmt.Errorf("no login machine %s: vmchamp auth claude login", authName)
 
 // claudeLock makes this process the one user of the login machine: an
-// flock in the host's AuthDir, gone with the process. It waits up to wait
+// flock in the host's runtime dir (authDir), gone with the process. It waits up to wait
 // for another's; errClaudeBusy after it.
 func claudeLock(ctx context.Context, wait time.Duration) (unlock func(), err error) {
 	path, err := authFile("claude-login.lock")
@@ -84,13 +87,23 @@ func claudeLock(ctx context.Context, wait time.Duration) (unlock func(), err err
 // claudeLoginRun is the login machine's claudeRun, started first when it
 // is stopped (started); nil when there is no login machine.
 var claudeLoginRun = func(ctx context.Context) (run claudeRun, started bool, err error) {
+	m, started, err := loginMachineStart(ctx)
+	if err != nil || m == nil {
+		return nil, false, err
+	}
+	return claudeRunner(engine.BackendOf(m), authProject()), started, nil
+}
+
+// loginMachineStart is the login machine running, started first when it is
+// stopped (started); nil when there is none.
+func loginMachineStart(ctx context.Context) (m *engine.Machine, started bool, err error) {
 	p := authProject()
-	m, err := authMachine(ctx, p)
+	m, err = authMachine(ctx, p)
 	if err != nil || m == nil {
 		return nil, false, err
 	}
 	if m.State != "running" {
-		if err := vmchampSelf(ctx, "start", "-m", authName, "--detach"); err != nil {
+		if err := loginMachineBoot(ctx); err != nil {
 			return nil, false, err
 		}
 		if m, err = authMachine(ctx, p); err != nil {
@@ -101,7 +114,7 @@ var claudeLoginRun = func(ctx context.Context) (run claudeRun, started bool, err
 		}
 		started = true
 	}
-	return claudeRunner(engine.BackendOf(m), p), started, nil
+	return m, started, nil
 }
 
 // claudeStopWait bounds the login machine's stop.
@@ -115,27 +128,10 @@ var claudeLoginStop = func(ctx context.Context) error {
 	return vmchampSelfQuiet(ctx, "stop", "-m", authName)
 }
 
-// claudeEnded tells whether the sign-in has ended (claudeEndsFile): only a
+// claudeEnded tells whether the sign-in of the login l has ended: only a
 // new login helps then, no renewal.
-func claudeEnded(now time.Time) bool {
-	path, err := claudeEndsFile()
-	if err != nil {
-		return false
-	}
-	ends, err := claudeauth.LoadEnds(path)
-	return err == nil && !ends.After(now)
-}
-
-// claudeTakeBack removes the host's token and sign-in end: the login
-// machine has no login any more, the machines' bridges take theirs out.
-func claudeTakeBack() (had bool) {
-	if path, err := claudeTokenFile(); err == nil {
-		had = os.Remove(path) == nil
-	}
-	if path, err := claudeEndsFile(); err == nil {
-		os.Remove(path)
-	}
-	return had
+func claudeEnded(l claudeauth.Login, now time.Time) bool {
+	return !l.Ends.IsZero() && !l.Ends.After(now)
 }
 
 // claudeFail is a renewal that does not work, for the status: since when,
@@ -200,7 +196,7 @@ func claudeFailWait(f claudeFail) time.Duration {
 
 // claudeVersionFile is the version of the login machine's Claude Code as
 // last seen (the status reads it: the login machine is stopped), 0600.
-func claudeVersionFile() (string, error) { return authFile("claude-version") }
+func claudeVersionFile() (string, error) { return claudeNoteFile("claude-version") }
 
 // claudeVersionNote reads the version of the login machine's Claude Code
 // and notes it on the host.
@@ -251,38 +247,69 @@ func claudeDone(ctx context.Context, run claudeRun) (updated string, err error) 
 	return updated, err
 }
 
-// claudeRenewer is a machine's bridge's part in renewing the host's token
-// (watchClaudeRenew).
-type claudeRenewer struct {
-	on  func() (bool, error) // the machine's setting auth has claude
+// claudeWatch is the part of a machine's bridge in vmchamp auth claude
+// (watchClaudeMachine): it keeps the login in its machine as the setting
+// auth says, and gets the login machine to renew it.
+type claudeWatch struct {
+	run claudeRun            // the machine's
+	vm  string               // its machine name ("" in tests: no marks)
+	on  func() (bool, error) // its setting auth has claude
 	say func(string, ...any)
+	o   sayOnce
+
+	first bool
+	// have is what the machine holds, as looked at when the login
+	// machine's token was seen.
+	have    claudeauth.Held
+	looked  time.Time
+	seen    claudeauth.Stamp
+	ownSaid bool
 	// mine: this bridge started the login machine and it was not stopped
 	// since, as far as it knows; it stops it when it goes.
 	mine bool
 	// ready is the token the login machine was last got ready for.
-	ready claudeauth.Token
-	o     sayOnce
+	ready claudeauth.Stamp
 }
 
-// watchClaudeRenew has the login machine renew the host's token while a
-// machine with auth = claude runs (on), until ctx ends.
-func watchClaudeRenew(ctx context.Context, on func() (bool, error), say func(string, ...any)) {
-	r := &claudeRenewer{on: on, say: say, o: sayOnce{say: say}}
+// watchClaudeMachine keeps the login in the machine vm (run) as its
+// setting says (on), until ctx ends. Every claudePushEvery it reads the
+// setting and the login machine's login from its home on the host
+// (claudeHostLogin: a file read, no machine needed):
+//
+//   - Setting off, or no login there any more (a logout, a sign-in found
+//     ended: claudeShared): a login of ours goes out of the machine.
+//   - Setting on: it looks in the machine at what it holds, every
+//     claudeRecheckEvery and at once when the login machine's token
+//     changed, and puts that token there when the machine has another, or
+//     none. A machine with a login of its own is left alone.
+//   - The login machine's token ends within claudeRenewBefore: it takes
+//     the login machine's lock if it is free (another bridge or a command
+//     has it: that one serves every machine), starts the login machine,
+//     has it renew from claudeRefreshBefore on, puts the new token into
+//     every running machine with auth = claude and stops the login
+//     machine.
+//
+// A renewal that fails is noted for the status (claudeFail) and tried
+// again, the login machine left up, until one works: the sign-in holds for
+// weeks, only the token expires.
+func watchClaudeMachine(ctx context.Context, run claudeRun, vm string, on func() (bool, error), say func(string, ...any)) {
+	w := &claudeWatch{run: run, vm: vm, on: on, say: say, o: sayOnce{say: say}, first: true}
 	for {
-		r.round(ctx)
+		w.round(ctx)
+		w.first = false
 		select {
 		case <-ctx.Done():
-			r.end(ctx)
+			w.end(ctx)
 			return
-		case <-time.After(claudeRenewEvery):
+		case <-time.After(claudePushEvery):
 		}
 	}
 }
 
 // end stops the login machine if this bridge started it and it may still
 // run: no other may be left to do it.
-func (r *claudeRenewer) end(ctx context.Context) {
-	if !r.mine {
+func (w *claudeWatch) end(ctx context.Context) {
+	if !w.mine {
 		return
 	}
 	unlock, err := claudeLock(context.WithoutCancel(ctx), 10*time.Second)
@@ -291,37 +318,160 @@ func (r *claudeRenewer) end(ctx context.Context) {
 	}
 	defer unlock()
 	if err := claudeLoginStop(ctx); err != nil {
-		r.say("auth claude: stopping the login machine: %v", err)
+		w.say("auth claude: stopping the login machine: %v", err)
 	}
 }
 
 // failed notes a try that did not work, for the status and the log.
-func (r *claudeRenewer) failed(err error) {
+func (w *claudeWatch) failed(err error) {
 	claudeFailNote(err, time.Now())
-	r.o.err("renewing the login", err)
+	w.o.err("renewing the login", err)
 }
 
-// round is one look: nothing while the token has more than
-// claudeRenewBefore left, the login machine started (and its Claude Code
-// updated, if due) from then on, a renewal from claudeRefreshBefore on.
-func (r *claudeRenewer) round(ctx context.Context) {
-	if want, err := r.on(); err != nil || !want {
-		return
-	}
-	path, err := claudeTokenFile()
+// look asks the machine what it holds and notes it for the status.
+func (w *claudeWatch) look(ctx context.Context) bool {
+	have, err := claudeLook(ctx, w.run)
 	if err != nil {
+		if ctx.Err() == nil {
+			w.o.err("looking for the login in the machine", err)
+		}
+		return false
+	}
+	w.o.err("looking for the login in the machine", nil)
+	w.have, w.looked = have, time.Now()
+	w.mark()
+	return true
+}
+
+// mark brings the machine's claudeMark in line with what it holds.
+func (w *claudeWatch) mark() {
+	if w.vm == "" {
 		return
 	}
-	t, err := claudeauth.Load(path)
+	m, ok := claudeMarkLoad(w.vm)
+	var err error
+	switch {
+	case w.have.Own:
+		if !ok || !m.Own {
+			err = claudeMarkSave(w.vm, claudeauth.Stamp{}, true)
+		}
+	case w.have.ID == "":
+		if ok {
+			err = claudeMarkRemove(w.vm)
+		}
+	case !ok || m.Own || m.ID != w.have.ID || m.Expires != w.have.ExpiresAt:
+		err = claudeMarkSave(w.vm, w.have.Stamp, false)
+	}
+	if err != nil {
+		w.say("auth claude: noting it: %v", err)
+	}
+}
+
+// takeOut takes a login of ours out of the machine.
+func (w *claudeWatch) takeOut(ctx context.Context) {
+	removed, err := claudeRemove(ctx, w.run)
+	if err != nil {
+		if ctx.Err() == nil {
+			w.o.err("taking the login out", err)
+		}
+		return
+	}
+	w.o.err("taking the login out", nil)
+	if removed {
+		w.say("auth claude: taken out of the machine")
+	}
+	if w.vm != "" {
+		if err := claudeMarkRemove(w.vm); err != nil {
+			w.say("auth claude: noting it: %v", err)
+		}
+	}
+	w.have, w.ownSaid, w.seen = claudeauth.Held{}, false, claudeauth.Stamp{}
+}
+
+// round is one look at the setting, the login machine's login and, when
+// due, the machine.
+func (w *claudeWatch) round(ctx context.Context) {
+	want, err := w.on()
+	if err != nil {
+		w.o.err("reading the setting", err)
+		return
+	}
+	w.o.err("reading the setting", nil)
+	l, err := claudeShared()
+	logged := err == nil
+	if err != nil && !errors.Is(err, errNoLogin) {
+		// Not readable is not logged out: nothing is taken out for it.
+		w.o.err("reading the login", err)
+		return
+	}
+	w.o.err("reading the login", nil)
+	if !want || !logged {
+		// At its start a stale one too: the setting went off, or the login
+		// was logged out, while the machine was stopped.
+		if w.have.ID != "" && !w.have.Own || w.first && want != logged {
+			w.takeOut(ctx)
+		}
+		return
+	}
 	now := time.Now()
-	if err != nil || claudeEnded(now) {
-		return // no login to renew: vmchamp auth claude login
+	if w.first || w.seen != l.Stamp() || now.Sub(w.looked) >= claudeRecheckEvery {
+		if !w.look(ctx) {
+			return
+		}
+		w.seen = l.Stamp()
 	}
-	if t.Valid(now, claudeRenewBefore) {
-		r.mine = false // renewed: who did it stopped the login machine
+	switch {
+	case w.have.Own:
+		if !w.ownSaid {
+			w.say("auth claude: %v", errOwnLogin)
+			w.ownSaid = true
+		}
+		return // nor a renewal for the others: their bridges do
+	case l.Valid(now, 0) && w.have.Stamp != l.Stamp():
+		w.hand(ctx, l.Token)
+	}
+	w.ownSaid = false
+	w.renew(ctx, l)
+}
+
+// hand puts t, the login machine's token, into this machine.
+func (w *claudeWatch) hand(ctx context.Context, t claudeauth.Token) {
+	had := w.have
+	changed, err := claudeHand(ctx, w.run, w.vm, t)
+	switch {
+	case errors.Is(err, errOwnLogin):
+		w.have = claudeauth.Held{Own: true} // said by the next round
+	case err != nil:
+		if ctx.Err() == nil {
+			w.o.err("handing on the login", err)
+		}
+	default:
+		w.o.err("handing on the login", nil)
+		switch {
+		case had.ID != t.ID():
+			w.say("auth claude: %s handed on", t)
+		case changed:
+			w.say("auth claude: %s put back: the copy in the machine had changed", t)
+		}
+		w.have, w.looked = claudeauth.Held{Stamp: t.Stamp()}, time.Now()
+	}
+}
+
+// renew is the renewal's part of a round, l being the login machine's
+// login: nothing while its token has more than claudeRenewBefore left, the
+// login machine started (and its Claude Code updated, if due) from then
+// on, a renewal from claudeRefreshBefore on, and the new token into every
+// running machine before the login machine stops.
+func (w *claudeWatch) renew(ctx context.Context, l claudeauth.Login) {
+	now := time.Now()
+	if l.Valid(now, claudeRenewBefore) {
+		w.mine = false // renewed: who did it stopped the login machine
 		return
 	}
-	if t.Valid(now, claudeRefreshBefore) && r.ready.Same(t) {
+	if claudeEnded(l, now) {
+		return // only a new login helps: vmchamp auth claude login
+	}
+	if l.Valid(now, claudeRefreshBefore) && w.ready == l.Stamp() {
 		return // up, too early to renew
 	}
 	if f, ok := claudeFailLoad(); ok && now.Sub(f.Last) < claudeFailWait(f) {
@@ -329,14 +479,15 @@ func (r *claudeRenewer) round(ctx context.Context) {
 	}
 	unlock, err := claudeLock(ctx, 0)
 	if err != nil {
+		// Busy: who has it renews for every machine.
 		if !errors.Is(err, errClaudeBusy) && ctx.Err() == nil {
-			r.o.err("the login machine's lock", err)
+			w.o.err("the lock of the login machine", err)
 		}
 		return
 	}
 	defer unlock()
 	// Another bridge or a command may have renewed it meanwhile.
-	if t, err = claudeauth.Load(path); err != nil || t.Valid(time.Now(), claudeRenewBefore) {
+	if l, err = claudeHostLogin(); err != nil || l.Valid(time.Now(), claudeRenewBefore) {
 		return
 	}
 	run, started, err := claudeLoginRun(ctx)
@@ -345,102 +496,72 @@ func (r *claudeRenewer) round(ctx context.Context) {
 	}
 	if err != nil {
 		if ctx.Err() == nil {
-			r.failed(fmt.Errorf("starting the login machine: %w", err))
+			w.failed(fmt.Errorf("starting the login machine: %w", err))
 		}
 		return
 	}
 	if started {
-		r.mine = true
-		r.say("auth claude: %s, near its end: login machine started", t)
+		w.mine = true
+		w.say("auth claude: %s, near its end: login machine started", l.Token)
 	}
-	if t.Valid(time.Now(), claudeRefreshBefore) {
+	if l.Valid(time.Now(), claudeRefreshBefore) {
 		// Up before Claude Code can renew; the time is the update's.
-		r.ready = t
+		w.ready = l.Stamp()
 		claudeFailClear() // a start that failed before works now
-		r.o.err("renewing the login", nil)
+		w.o.err("renewing the login", nil)
 		switch line, err := claudeUpdateIfDue(ctx, run); {
 		case err != nil:
-			r.say("auth claude: updating Claude Code: %v", err)
+			w.say("auth claude: updating Claude Code: %v", err)
 		case line != "":
-			r.say("auth claude: Claude Code %s", line)
+			w.say("auth claude: Claude Code %s", line)
 		}
 		return
 	}
-	tok, rerr, err := claudeRenewTry(ctx, run)
+	nl, rerr, err := claudeRenewTry(ctx, run)
 	switch {
 	case errors.Is(err, errNoLogin):
+		// Logged out there: every bridge takes its machine's out.
 		claudeFailClear()
-		if claudeTakeBack() {
-			r.say("auth claude: %v: token taken back from the machines", errNoLogin)
-		}
-		r.stop(ctx, run)
+		w.say("auth claude: %v: login taken back from the machines", errNoLogin)
+		w.stop(ctx, run)
 	case err != nil:
 		if ctx.Err() == nil {
-			r.failed(err)
+			w.failed(err)
 		}
-	case !tok.Valid(time.Now(), claudeRenewBefore):
+	case !nl.Valid(time.Now(), claudeRenewBefore):
 		// The login machine stays up: the next try needs no start.
-		r.failed(cmp.Or(rerr, fmt.Errorf("claude %s in the login machine left the token as it was", strings.Join(claudeRefreshArgs, " "))))
+		w.failed(cmp.Or(rerr, fmt.Errorf("claude %s in the login machine left the token as it was", strings.Join(claudeRefreshArgs, " "))))
 	default:
 		claudeFailClear()
-		r.o.err("renewing the login", nil)
-		r.say("auth claude: new %s", tok)
-		r.stop(ctx, run)
+		w.o.err("renewing the login", nil)
+		w.say("auth claude: new %s", nl.Token)
+		w.seen = nl.Stamp()
+		w.hand(ctx, nl.Token)
+		res, err := claudeSpread(ctx, nl.Token, w.vm)
+		if err != nil && ctx.Err() == nil {
+			w.say("auth claude: %v: their bridges hand it on", err)
+		}
+		for _, h := range res {
+			switch {
+			case errors.Is(h.err, errOwnLogin):
+			case h.err != nil:
+				w.say("auth claude: handing the login to %s: %v: its bridge tries again", h.name, h.err)
+			case h.changed:
+				w.say("auth claude: %s handed on to %s", nl.Token, h.name)
+			}
+		}
+		w.stop(ctx, run)
 	}
 }
 
-// stop ends this renewal's use of the login machine (claudeDone).
-func (r *claudeRenewer) stop(ctx context.Context, run claudeRun) {
+// stop ends this bridge's use of the login machine (claudeDone).
+func (w *claudeWatch) stop(ctx context.Context, run claudeRun) {
 	updated, err := claudeDone(ctx, run)
 	if updated != "" {
-		r.say("auth claude: Claude Code %s", updated)
+		w.say("auth claude: Claude Code %s", updated)
 	}
 	if err != nil {
-		r.say("auth claude: %v", err)
+		w.say("auth claude: %v", err)
 	}
-	r.mine = false
-}
-
-// claudeStartRenew renews the login for a machine's start, in
-// claudeStartWait: the login machine is started, renews, and stops again.
-// Another's renewal meanwhile (a bridge's) is waited for and taken.
-func claudeStartRenew(ctx context.Context, out startOut) (claudeauth.Token, error) {
-	wctx, cancel := context.WithTimeout(ctx, claudeStartWait)
-	defer cancel()
-	resume := out.Pause() // the login machine's start shows its own lines
-	defer resume()
-	unlock, err := claudeLock(wctx, claudeStartWait)
-	if err != nil {
-		return claudeauth.Token{}, err
-	}
-	defer unlock()
-	if path, err := claudeTokenFile(); err == nil {
-		if t, err := claudeauth.Load(path); err == nil && t.Valid(time.Now(), claudeRefreshBefore) {
-			return t, nil
-		}
-	}
-	run, _, err := claudeLoginRun(wctx)
-	if err != nil {
-		return claudeauth.Token{}, err
-	}
-	if run == nil {
-		return claudeauth.Token{}, errNoLoginMachine
-	}
-	defer func() {
-		// What an update changed is the status's; a failure is said.
-		if _, err := claudeDone(ctx, run); err != nil {
-			out.Warn("auth claude: %v", err)
-		}
-	}()
-	t, err := claudeRenew(wctx, run)
-	switch {
-	case errors.Is(err, errNoLogin):
-		claudeTakeBack()
-		return t, errNotLoggedIn
-	case err != nil:
-		claudeFailNote(err, time.Now())
-	default:
-		claudeFailClear()
-	}
-	return t, err
+	w.mine = false
 }

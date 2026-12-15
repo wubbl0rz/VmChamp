@@ -167,8 +167,8 @@ exact command, and let the user run them.
   backend cpus memory disk nested balloon network features mounts
   devices clone sudo clipboard notify auth ssh_keys git_name
   git_email`; `auth` and `ssh_keys` are the user's opt-in, never set
-  them for them: `claude` the experimental shared login of
-  `vmchamp auth claude login`, `ssh` chosen keys of vmchamp's own ssh
+  them for them: `claude` the experimental login of
+  `vmchamp auth claude login`, `ssh` chosen keys of the vmchamp ssh
   agent, `vmchamp auth ssh add`).
   `devices` are host USB devices (`vendor:product[:serial]`): the user
   picks them in the form, which lists them; never add one they did not
@@ -242,17 +242,34 @@ exact command, and let the user run them.
   allows all after a confirmation listing each; one Ctrl+S saves all.
   Never decide an ask for the user, and never add its rule yourself
   without their explicit OK.
-- Claude Code's shared login (experimental): `vmchamp auth` and
-  `vmchamp auth claude status` only read (you may run them; they never
-  show the token): the login machine, until when the token holds, when
-  the sign-in ends, and per machine with `auth = ["claude"]` whether it
-  has the current token. `vmchamp auth claude login|refresh|logout` and
-  `vmchamp auth add|rm -m NAME claude` are the user's. The login machine
+- The Claude Code login reused in machines (experimental): `vmchamp auth`
+  only reads (you may run it; it never shows the token): the login
+  machine, until when the token holds, when the sign-in ends, and per
+  machine with `auth = ["claude"]` whether it has the current token.
+  `vmchamp auth claude status` is the user's: it starts the login machine
+  and makes one small real request (about 600 tokens of their plan), and
+  a login it finds ended is taken out of the machines. `vmchamp auth
+  claude login|refresh|logout` and `vmchamp auth add|rm -m NAME claude`
+  are the user's too. The login machine
   is the scratch machine `auth`: never ssh into it, start, stop, rm or
   reuse it. It is stopped most of the time and starts by itself for a few
   minutes to renew the token: `stopped` is no problem to fix.
+  The login is kept only by Claude Code, in the home of the login machine
+  (a dir on the host, below `~/.local/share/vmchamp/home/`); vmchamp reads
+  the access token there and keeps no copy. Never read, copy or print
+  `.claude/.credentials.json` there or in a machine: it holds the refresh
+  token. Nothing is to redo after a host reboot.
   Claude Code in a machine says its login expired: suggest `vmchamp auth
   claude refresh`; the sign-in ended: `vmchamp auth claude login`.
+- The vmchamp ssh agent (`auth = ["ssh"]`, `ssh_keys`): `vmchamp auth ssh`
+  (its status) only reads: the keys by name and fingerprint, loaded or
+  not, and the machines that have them. `vmchamp auth ssh
+  add|rm|load|unload` are the user's: they decide which machine may use
+  which key. A key with `:confirm` asks the user on the host's desktop
+  before each use; they answer in the machine with `vmchamp-confirm` and
+  the two code words of the notification. Never type `vmchamp-confirm`
+  into a machine yourself (`ssh NAME.vmchamp vmchamp-confirm ...`), and
+  never pass the words on: tell the user a command waits for them.
 - `vmchamp self config`: vmchamp's own settings for every project
   (`~/.config/vmchamp/config.toml`: `user`, the machine user's name,
   `theme`, `virtiofsd_sandbox`, `mounts`). `vmchamp self config` lists them and

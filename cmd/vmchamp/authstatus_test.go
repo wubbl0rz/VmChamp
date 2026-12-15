@@ -1,30 +1,24 @@
 package main
 
 import (
-	"context"
 	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
 )
 
-// A machine's bridge notes what it handed on (the token's fingerprint,
-// never the token), that the machine has a login of its own, and takes
-// the note back with the login.
+// A machine's bridge notes what the machine holds (the token's
+// fingerprint, never the token), that the machine has a login of its own,
+// and takes the note back with the login.
 func TestClaudePushMarks(t *testing.T) {
-	tokenFile, log := authTest(t)
-	machine, machinePath := fakeClaudeMachine(t)
+	loginPath, log := authTest(t)
 	tok := fakeClaudeToken(1, 8*time.Hour)
-	claudeauth.Save(tokenFile, tok)
+	fakeLogin(t, loginPath, tok, farEnds())
 	var on atomic.Bool
 	on.Store(true)
 	const vm = "vmchamp-api"
-	runWatcher(t, func(ctx context.Context) {
-		watchClaudePush(ctx, machine, vm, func() (bool, error) { return on.Load(), nil }, log.say)
-	})
+	machinePath := watchMachine(t, vm, func() (bool, error) { return on.Load(), nil }, log)
 	eventually(t, "noted", func() bool { m, ok := claudeMarkLoad(vm); return ok && m.ID == tok.ID() && m.Expires == tok.ExpiresAt })
 	path, _ := claudeMarkFile(vm)
 	b, _ := os.ReadFile(path)
@@ -32,7 +26,11 @@ func TestClaudePushMarks(t *testing.T) {
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("the note: %v %v", fi.Mode(), err)
 	}
-	if text := claudeMarkText(vm, true, tok); !strings.Contains(text, "up to date") {
+	// In the dir that outlives a reboot: not the runtime dir.
+	if notes, _ := claudeDir(); !strings.HasPrefix(path, notes+"/") {
+		t.Errorf("the note is at %s, not in %s", path, notes)
+	}
+	if text := claudeMarkText(vm, true, tok.Stamp()); !strings.Contains(text, "up to date") {
 		t.Errorf("status of the machine: %q", text)
 	}
 	on.Store(false)
@@ -55,25 +53,47 @@ func TestClaudeMarkFile(t *testing.T) {
 	}
 }
 
-// Without a shared login on the host (none yet, or its sign-in ended) the
-// warning names the login command; an expired token is no reason: the
-// login machine renews it.
+// Without a login in the login machine (none yet, or its sign-in ended)
+// the warning names the login command; an expired token is no reason: the
+// login machine renews it. It is told from the login machine's home, so a
+// reboot of the host changes nothing.
 func TestClaudeLoginWarning(t *testing.T) {
-	tokenFile, _ := authTest(t)
-	endsFile, _ := claudeEndsFile()
+	loginPath, _ := authTest(t)
 	now := time.Now()
-	if w := claudeLoginWarning(now); w != "claude: no shared login yet: vmchamp auth claude login" {
+	if w := claudeLoginWarning(now); w != "claude: no login yet: vmchamp auth claude login" {
 		t.Errorf("none: %q", w)
 	}
 	if ws := authLogins(); ws["claude"] == "" {
 		t.Errorf("setup's warnings: %q", ws)
 	}
-	claudeauth.Save(tokenFile, fakeClaudeToken(1, -time.Hour))
+	fakeLogin(t, loginPath, fakeClaudeToken(1, -time.Hour), farEnds())
 	if w := claudeLoginWarning(now); w != "" {
 		t.Errorf("expired token: %q", w)
 	}
-	claudeauth.SaveEnds(endsFile, now.Add(-time.Hour))
+	if ws := authLogins(); ws["claude"] != "" {
+		t.Errorf("setup's warnings with a login: %q", ws)
+	}
+	// The host's runtime dir gone (a reboot): still logged in.
+	dir, _ := authDir()
+	os.RemoveAll(dir)
+	if w := claudeLoginWarning(now); w != "" {
+		t.Errorf("after a reboot: %q", w)
+	}
+	fakeLogin(t, loginPath, fakeClaudeToken(1, -time.Hour), now.Add(-time.Hour))
 	if w := claudeLoginWarning(now); !strings.Contains(w, "the sign-in ended") || !strings.HasSuffix(w, ": vmchamp auth claude login") {
 		t.Errorf("sign-in ended: %q", w)
+	}
+}
+
+// The pace of a failing renewal reads as words, not as Go's "1m0s".
+func TestEveryText(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		claudeRenewGap:     "every minute",
+		claudeRenewSlowGap: "every 5 minutes",
+		30 * time.Second:   "every minute",
+	} {
+		if got := everyText(d); got != want {
+			t.Errorf("everyText(%v) = %q, want %q", d, got, want)
+		}
 	}
 }

@@ -28,6 +28,7 @@ func internalCommands() map[string]func(context.Context, []string) error {
 		"manpages":         runManpages,     // the packages' man pages, from the guide
 		"popup":            runPopup,        // the bridge's question window (X11)
 		"desktop-view":     runDesktopView,  // start --desktop's viewer and its forward
+		"login-start":      loginStart,      // auth's start of the login machine
 	}
 }
 

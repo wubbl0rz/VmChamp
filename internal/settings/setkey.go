@@ -48,8 +48,8 @@ var keyHelp = map[string]string{
 	"sudo":      "the machine's user has sudo",
 	"clipboard": "vmchamp-copy may set the host's clipboard: yes, quiet or no",
 	"notify":    "vmchamp-notify may show notices on the host: yes or no",
-	"auth":      "logins the machine gets from vmchamp auth: claude (experimental), ssh (chosen keys of vmchamp's ssh agent), by commas",
-	"ssh_keys":  "keys of vmchamp's ssh agent the machine may use (auth = ssh), NAME or NAME:confirm, by commas (vmchamp auth ssh add)",
+	"auth":      "logins the machine gets from vmchamp auth: claude (experimental), ssh (chosen keys of the vmchamp ssh agent), by commas",
+	"ssh_keys":  "keys of the vmchamp ssh agent the machine may use (auth = ssh), NAME or NAME:confirm, by commas (vmchamp auth ssh add)",
 	"git_name":  "the git user.name the machine takes over",
 	"git_email": "the git user.email the machine takes over",
 }

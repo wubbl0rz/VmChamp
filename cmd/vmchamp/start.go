@@ -48,6 +48,28 @@ func startAnswer() answer {
 	return answerAsk
 }
 
+// startLogin is vmchamp's own start of its login machine (vmchamp internal
+// login-start), for a login or a renewal, with or without a terminal: no
+// question. The machine is replaced when it has updates or a newer base is
+// ready (its home, where the logins are, stays); an old image stays as it
+// is, with its hint.
+var startLogin bool
+
+// imageAnswer answers offerRebuild's question, newerAnswer offerNewerBase's.
+func imageAnswer() answer {
+	if startLogin {
+		return answerNo
+	}
+	return startAnswer()
+}
+
+func newerAnswer() answer {
+	if startLogin {
+		return answerYes
+	}
+	return startAnswer()
+}
+
 func checkAnswer(cmd string) {
 	if startYes && startNo {
 		commandError(cmd, "--yes and --no: give one of them")
@@ -418,12 +440,12 @@ func (st *starter) findMachine() error {
 			return err
 		}
 	}
-	if st.fresh, err = offerRebuild(ctx, task, st.engineCli, p, s, st.ref, m, startAnswer()); err != nil {
+	if st.fresh, err = offerRebuild(ctx, task, st.engineCli, p, s, st.ref, m, imageAnswer()); err != nil {
 		return err
 	}
 	// A newer base from self rebuild: yes replaces m without asking again.
 	if st.fresh == "" && m != nil && !recreate {
-		if st.fresh, st.newerAgreed, err = offerNewerBase(ctx, task, p, m, startAnswer()); err != nil {
+		if st.fresh, st.newerAgreed, err = offerNewerBase(ctx, task, p, m, newerAnswer()); err != nil {
 			return err
 		}
 	}
@@ -463,31 +485,44 @@ func (st *starter) replaceOld() error {
 // replaceOutdated brings an existing machine in line with its settings:
 // changed in place where possible, else replaced (after asking).
 func (st *starter) replaceOutdated() error {
+	if ok, err := st.outdated(); err != nil || !ok {
+		return err
+	}
+	return st.replaceOld()
+}
+
+// outdated is replaceOutdated's decision: whether the machine is replaced.
+func (st *starter) outdated() (bool, error) {
 	ctx, task, p, m := st.ctx, st.task, st.p, st.m
 	if m == nil {
-		return nil
+		return false, nil
 	}
-	ok := st.rp.replace // --recreate: asked for, no question
-	if !ok {
-		why, rs := replaceReasons(m, st.s, p.User, st.hash, st.fresh)
-		why = append(why, customChanged(m, custom.Hash(st.custom.LayerBody))...)
-		var err error
-		if rs, err = networkNow(ctx, task, p, m, rs); err != nil {
-			return err
-		}
-		if ok, err = settle(p, m, why, rs, st.replace || st.newerAgreed, settleActions{
-			warn:    func(msg string) { task.Warn("%s", msg) },
-			resize:  func(r resize) error { return r.apply(ctx, task, m) },
-			confirm: func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why, startAnswer()) },
-			keep:    startAnswer() == answerNo,
-		}); err != nil {
-			return err
-		}
+	if st.rp.replace {
+		return true, nil // --recreate: asked for, no question
 	}
-	if ok {
-		return st.replaceOld()
+	why, rs := replaceReasons(m, st.s, p.User, st.hash, st.fresh)
+	why = append(why, customChanged(m, custom.Hash(st.custom.LayerBody))...)
+	rs, err := networkNow(ctx, task, p, m, rs)
+	if err != nil {
+		return false, err
 	}
-	return nil
+	return settle(p, m, why, rs, st.replace || st.newerAgreed, settleActions{
+		warn:    func(msg string) { task.Warn("%s", msg) },
+		resize:  func(r resize) error { return r.apply(ctx, task, m) },
+		confirm: st.confirm,
+		keep:    startAnswer() == answerNo,
+	})
+}
+
+// confirm asks before the machine is replaced (confirmReplace). The login
+// machine as vmchamp starts it (startLogin) is not asked about: its phase
+// says why it is replaced.
+func (st *starter) confirm(why []string) (bool, error) {
+	if startLogin {
+		st.task.Phase("replacing the machine (%s)", strings.Join(why, ", "))
+		return true, nil
+	}
+	return confirmReplace(st.ctx, st.task, st.p, st.m, why, startAnswer())
 }
 
 // wake boots a stopped machine, restarts a dead netd, and replaces a
@@ -528,7 +563,7 @@ func (st *starter) wake() error {
 		}
 	}
 	if m := st.m; m != nil {
-		ok, err := replaceNoSSH(p, m, func(why []string) (bool, error) { return confirmReplace(ctx, task, p, m, why, startAnswer()) })
+		ok, err := replaceNoSSH(p, m, st.confirm)
 		if err != nil {
 			return err
 		}

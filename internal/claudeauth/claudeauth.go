@@ -1,20 +1,26 @@
-// Package claudeauth shares one Claude Code login with the user's machines
+// Package claudeauth reuses one Claude Code login in the user machines
 // (experimental, vmchamp auth claude): Claude Code in the login machine
-// logs in and refreshes; vmchamp hands the machines that opt in (setting
-// auth = claude) its access token only, never the refresh token.
+// logs in and refreshes, and it alone keeps the login, in the home of the
+// login machine. That home is a dir on the host: vmchamp reads the access
+// token there (HostLogin) and hands it to the machines that opt in
+// (setting auth = claude), never the refresh token. The host has no copy
+// of the token in a file of its own, only its Stamp.
 //
 // Rules (docs: guide/auth.md):
 //   - vmchamp never calls Anthropic's token endpoint and never imitates
 //     Claude Code's requests: only Claude Code logs in and refreshes.
-//   - A Token has no field for the refresh token: FromLogin drops it in the
-//     login machine, ParseForward refuses any other field, Install refuses
-//     a file that holds one (a machine's own login).
+//   - A Token has no field for the refresh token: FromLogin drops it as
+//     the file is read, ParseForward refuses any other field, Install
+//     refuses a file that holds one (a machine's own login).
+//   - The host only reads the login machine's file, as a hostile one (no
+//     symlink followed, a regular file of the user, a size cap), and never
+//     writes into a home: Install and Remove run in the machine, as its
+//     user.
 //   - Files are written whole (temp file, rename), mode 0600; symlinks are
 //     refused.
 //   - No token in output or logs: Token.String says only when it expires.
-//   - The sign-in's end (SignInEnds, the refresh token's expiry) is no
-//     secret; the host keeps it as a number (SaveEnds) and never hands it
-//     to a machine.
+//   - The sign-in end (SignInEnds, the expiry of the refresh token) is no
+//     secret; it never goes into a machine.
 package claudeauth
 
 import (
@@ -87,11 +93,132 @@ func (t Token) ID() string {
 }
 
 // String never shows the token.
-func (t Token) String() string {
-	return fmt.Sprintf("token %s, expires %s", t.ID(), t.Expires().Format(time.RFC3339))
+func (t Token) String() string { return t.Stamp().String() }
+
+// Stamp names a token without showing it: its fingerprint (Token.ID) and
+// its expiry. It is all the host ever keeps of one.
+type Stamp struct {
+	ID        string `json:"id,omitempty"`
+	ExpiresAt int64  `json:"expires,omitempty"` // Unix milliseconds
 }
 
-// check refuses what no credentials file should get.
+// Stamp is t's Stamp.
+func (t Token) Stamp() Stamp { return Stamp{ID: t.ID(), ExpiresAt: t.ExpiresAt} }
+
+// Expires is when the token of s expires.
+func (s Stamp) Expires() time.Time { return time.UnixMilli(s.ExpiresAt) }
+
+// Valid tells whether the token of s is usable for at least margin after
+// now; never for no token.
+func (s Stamp) Valid(now time.Time, margin time.Duration) bool {
+	return s.ID != "" && s.Expires().After(now.Add(margin))
+}
+
+func (s Stamp) String() string {
+	return fmt.Sprintf("token %s, expires %s", s.ID, s.Expires().Format(time.RFC3339))
+}
+
+// stampID: a fingerprint as Token.ID makes it.
+func stampID(s string) bool {
+	return len(s) == 8 && !strings.ContainsFunc(s, func(r rune) bool { return (r < '0' || r > '9') && (r < 'a' || r > 'f') })
+}
+
+// stampWords is s as two words, "ID EXPIRES".
+func stampWords(s Stamp) string {
+	return s.ID + " " + strconv.FormatInt(max(s.ExpiresAt, 0), 10)
+}
+
+// parseStampWords reads stampWords: nothing else gets through.
+func parseStampWords(id, expires string) (Stamp, error) {
+	if !stampID(id) || expires == "" || len(expires) > 16 || strings.ContainsFunc(expires, func(r rune) bool { return r < '0' || r > '9' }) {
+		return Stamp{}, fmt.Errorf("%.40q is not the fingerprint and expiry of a token", id+" "+expires)
+	}
+	n, err := strconv.ParseInt(expires, 10, 64)
+	if err != nil {
+		return Stamp{}, err
+	}
+	return Stamp{ID: id, ExpiresAt: n}, nil
+}
+
+// Held is what a credentials file holds, without a secret: the Stamp of
+// its login's access token (zero: none), and whether the login is one of
+// its own (a refresh token: the login machine's, or a machine's own login).
+type Held struct {
+	Stamp
+	Own bool
+}
+
+// Look tells what the credentials file at path holds. It reads leniently:
+// a login Claude Code wrote over (expiresAt 0 after a 401) is a token that
+// is not valid, not an error.
+func Look(path string) (Held, error) {
+	fi, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Held{}, nil
+	}
+	if err != nil {
+		return Held{}, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > MaxFile {
+		return Held{}, fmt.Errorf("%s is not a credentials file", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Held{}, err
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return Held{}, nil
+	}
+	keys := map[string]json.RawMessage{}
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return Held{}, fmt.Errorf("%s is not a credentials file", path)
+	}
+	raw, ok := keys[oauthKey]
+	if !ok {
+		return Held{}, nil
+	}
+	h := Held{Own: hasRefresh(keys)}
+	var o struct {
+		AccessToken string `json:"accessToken"`
+		ExpiresAt   int64  `json:"expiresAt"`
+	}
+	if json.Unmarshal(raw, &o) == nil && o.AccessToken != "" {
+		h.Stamp = Token{AccessToken: o.AccessToken, ExpiresAt: o.ExpiresAt}.Stamp()
+	}
+	return h, nil
+}
+
+// Format is h as ParseHeld reads it: "none", "own", "own ID EXPIRES" or
+// "token ID EXPIRES".
+func (h Held) Format() string {
+	switch {
+	case h.ID == "" && h.Own:
+		return "own"
+	case h.ID == "":
+		return "none"
+	case h.Own:
+		return "own " + stampWords(h.Stamp)
+	}
+	return "token " + stampWords(h.Stamp)
+}
+
+// ParseHeld reads what a machine says its credentials file holds (Format).
+func ParseHeld(s string) (Held, error) {
+	f := strings.Split(strings.TrimSuffix(s, "\n"), " ")
+	switch {
+	case len(f) == 1 && f[0] == "none":
+		return Held{}, nil
+	case len(f) == 1 && f[0] == "own":
+		return Held{Own: true}, nil
+	case len(f) == 3 && (f[0] == "own" || f[0] == "token"):
+		st, err := parseStampWords(f[1], f[2])
+		return Held{Stamp: st, Own: f[0] == "own"}, err
+	}
+	return Held{}, fmt.Errorf("%.40q does not say what a credentials file holds", s)
+}
+
+// check refuses what no credentials file should get. Its errors never
+// quote what is in the token: they are logged.
 func (t Token) check() error {
 	switch {
 	case t.AccessToken == "":
@@ -105,12 +232,12 @@ func (t Token) check() error {
 	}
 	for _, s := range t.Scopes {
 		if s == "" || !word(s) {
-			return fmt.Errorf("scope %.40q is not a scope", s)
+			return errors.New("a scope is not a scope")
 		}
 	}
 	for _, s := range []string{t.SubscriptionType, t.SubscriptionTypeSource, t.RateLimitTier, t.AccountUUID, t.OrganizationUUID} {
 		if !word(s) {
-			return fmt.Errorf("%.40q is not a word", s)
+			return errors.New("a field is not a word")
 		}
 	}
 	return nil
@@ -132,6 +259,43 @@ func (t Token) Same(o Token) bool {
 	return bytes.Equal(t.Marshal(), o.Marshal())
 }
 
+// Login is the login machine's login as the host reads it (HostLogin):
+// its token without the refresh token, when the sign-in ends (zero: the
+// file does not say) and when Claude Code last wrote the file.
+type Login struct {
+	Token
+	Ends    time.Time
+	Written time.Time
+}
+
+// HostLogin reads the login of the login machine from its home on the
+// host (home: the machine's home is a dir there), where Claude Code keeps
+// it. Only the token leaves this function: the refresh token is dropped
+// at once (FromLogin), never returned, never in an error, and what was
+// read is wiped. Nothing is written. The machine writes that home, so the
+// file is read as hostile (fsutil.ReadBeneath): no symlink below the home
+// is followed, and only a regular file of the user within MaxFile is
+// read. ErrNoLogin when there is no file or no login in it.
+func HostLogin(home string) (Login, error) {
+	data, written, err := fsutil.ReadBeneath(home, CredFile, MaxFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Login{}, ErrNoLogin
+	}
+	if err != nil {
+		return Login{}, err
+	}
+	defer clear(data)
+	t, err := FromLogin(data)
+	if err != nil {
+		return Login{}, err
+	}
+	l := Login{Token: t, Written: written}
+	if ends, err := SignInEnds(data); err == nil {
+		l.Ends = ends
+	}
+	return l, nil
+}
+
 // FromLogin reads the login of the login machine's credentials file (data)
 // and returns its token: the refresh token stays behind.
 func FromLogin(data []byte) (Token, error) {
@@ -141,7 +305,9 @@ func FromLogin(data []byte) (Token, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return Token{}, fmt.Errorf("not a credentials file: %w", err)
 	}
-	if f.OAuth == nil {
+	// Claude Code empties the access token when its sign-in was ended at
+	// Anthropic (seen with 2.1.346): no login, as without the entry.
+	if f.OAuth == nil || f.OAuth.AccessToken == "" {
 		return Token{}, ErrNoLogin
 	}
 	t := *f.OAuth
@@ -151,7 +317,8 @@ func FromLogin(data []byte) (Token, error) {
 	return t, nil
 }
 
-// ParseForward reads a token as the host passes it (Marshal). Any field
+// ParseForward reads a token as the host passes it (Marshal), in the
+// machine that gets it. Any field
 // but Token's is refused, so a refresh token can never pass.
 func ParseForward(data []byte) (Token, error) {
 	if len(data) > MaxFile {
@@ -282,34 +449,6 @@ func writeCred(path string, keys map[string]json.RawMessage) error {
 	return fsutil.WriteFile(path, data, 0o600)
 }
 
-// Save writes t to the host's file at path (the login's current token),
-// whole, mode 0600.
-func Save(path string, t Token) error {
-	if err := t.check(); err != nil {
-		return err
-	}
-	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file: left alone", path)
-	}
-	return fsutil.WriteFile(path, t.Marshal(), 0o600)
-}
-
-// Load reads what Save wrote. fs.ErrNotExist: no login.
-func Load(path string) (Token, error) {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return Token{}, err
-	}
-	if !fi.Mode().IsRegular() || fi.Size() > MaxFile {
-		return Token{}, fmt.Errorf("%s is not a token file", path)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return Token{}, err
-	}
-	return ParseForward(data)
-}
-
 // ErrNoEnds: the login has no sign-in end.
 var ErrNoEnds = errors.New("no sign-in end in it")
 
@@ -334,49 +473,4 @@ func SignInEnds(data []byte) (time.Time, error) {
 		return time.Time{}, ErrNoEnds
 	}
 	return time.UnixMilli(f.OAuth.Ends), nil
-}
-
-// FormatEnds is t as ParseEnds reads it: Unix milliseconds.
-func FormatEnds(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 10) }
-
-// ParseEnds reads a sign-in end as the login machine prints it and the
-// host keeps it (FormatEnds): digits only, nothing else gets through.
-func ParseEnds(s string) (time.Time, error) {
-	s = strings.TrimSuffix(s, "\n")
-	if s == "" || len(s) > 16 || strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' }) {
-		return time.Time{}, fmt.Errorf("%.40q is not a sign-in end", s)
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n <= 0 {
-		return time.Time{}, fmt.Errorf("%.40q is not a sign-in end", s)
-	}
-	return time.UnixMilli(n), nil
-}
-
-// SaveEnds writes the sign-in end t to the host's file at path, whole,
-// mode 0600.
-func SaveEnds(path string, t time.Time) error {
-	if t.UnixMilli() <= 0 {
-		return errors.New("no sign-in end")
-	}
-	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file: left alone", path)
-	}
-	return fsutil.WriteFile(path, []byte(FormatEnds(t)+"\n"), 0o600)
-}
-
-// LoadEnds reads what SaveEnds wrote. fs.ErrNotExist: none known.
-func LoadEnds(path string) (time.Time, error) {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return time.Time{}, err
-	}
-	if !fi.Mode().IsRegular() || fi.Size() > 64 {
-		return time.Time{}, fmt.Errorf("%s is not a sign-in end file", path)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return ParseEnds(string(data))
 }

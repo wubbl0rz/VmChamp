@@ -453,14 +453,14 @@ editor closes, report errors and what a change means.`,
 	},
 	"auth": {
 		usage: []string{"auth [claude|ssh COMMAND]"},
-		about: `Show the logins your machines share: claude, ssh (vmchamp's agent).`,
-		extra: [2]string{"EXPERIMENTAL:", authExtra},
+		about: `Log in once and reuse the login in your machines. Shows the status.`,
+		extra: [2]string{"EXPERIMENTAL:", authTopExtra},
 		cmds:  authCommands,
 		descs: subDescs(authCommands, authSubDescs),
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "add, rm: the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "add, rm: that machine, not the one of this directory"},
 			{"--confirm", "ssh add: ask before each use of the key"},
-			{"--name NAME", "ssh add: the key's name"},
+			{"--name NAME", "ssh add: a name for the key"},
 		},
 		examples: []string{
 			"vmchamp auth",
@@ -469,7 +469,7 @@ editor closes, report errors and what a change means.`,
 	},
 	"auth ssh": {
 		usage: []string{"auth ssh [COMMAND]"},
-		about: `vmchamp's own ssh agent: a machine with auth = ssh sees and uses only
+		about: `The vmchamp ssh agent: a machine with auth = ssh sees and uses only
 the keys you gave it, and asks you first for those with --confirm.`,
 		cmds:  sshCommands,
 		descs: subDescs(sshCommands, sshSubDescs),
@@ -481,19 +481,19 @@ the keys you gave it, and asks you first for those with --confirm.`,
 	},
 	"auth ssh status": {
 		usage: []string{"auth ssh status"},
-		about: `Show vmchamp's agent, its keys (name, fingerprint, loaded or not) and
-the machines with auth = ssh with their keys.`,
+		about: `Show the vmchamp ssh agent, its keys (name, fingerprint, loaded or not)
+and the machines with auth = ssh with their keys.`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth ssh status"},
 	},
 	"auth ssh add": {
 		usage: []string{"auth ssh add [-m NAME|DIR] [--confirm] [--name NAME] FILE"},
-		about: `Give the project's machine the private key FILE (.pub beside it):
-ssh-add loads it into vmchamp's agent; vmchamp keeps no secret.`,
+		about: `Give the project machine the private key FILE (.pub beside it):
+ssh-add loads it into the vmchamp ssh agent; vmchamp keeps no secret.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "that machine, not the one of this directory"},
 			{"--confirm", "ask before each use (notification, code words)"},
-			{"--name NAME", "the key's name (default: its file name)"},
+			{"--name NAME", "the name of the key (default: its file name)"},
 		},
 		examples: []string{
 			"vmchamp auth ssh add ~/.ssh/github",
@@ -502,24 +502,24 @@ ssh-add loads it into vmchamp's agent; vmchamp keeps no secret.`,
 	},
 	"auth ssh rm": {
 		usage: []string{"auth ssh rm [-m NAME|DIR] KEY"},
-		about: `Take the key KEY from the project's machine, at once. A key no
-machine has any more is forgotten and taken out of vmchamp's agent.`,
+		about: `Take the key KEY from the project machine, at once. A key no machine
+has any more is forgotten and taken out of the vmchamp ssh agent.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "that machine, not the one of this directory"},
 		},
 		examples: []string{"vmchamp auth ssh rm github"},
 	},
 	"auth ssh load": {
 		usage: []string{"auth ssh load"},
-		about: `Load every recorded key into vmchamp's agent, after a reboot say;
-ssh-add asks for passphrases. A start loads its machine's itself.`,
+		about: `Load every recorded key into the vmchamp ssh agent, after a reboot say;
+ssh-add asks for passphrases. A start loads the keys of its machine itself.`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth ssh load"},
 	},
 	"auth ssh unload": {
 		usage: []string{"auth ssh unload"},
-		about: `Take every key out of vmchamp's agent now; what machines have stays
-recorded. The next start or auth ssh load loads them again.`,
+		about: `Take every key out of the vmchamp ssh agent now; what machines have
+stays recorded. The next start or auth ssh load loads them again.`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth ssh unload"},
 	},
@@ -538,10 +538,10 @@ auth = claude get its access token, never its refresh token.`,
 	},
 	"auth add": {
 		usage: []string{"auth add [-m NAME|DIR] TOOL..."},
-		about: `Give the project's machine a login: claude within seconds; ssh
-(keys of vmchamp's agent) from the next vmchamp start.`,
+		about: `Give a machine the login of a tool: claude within seconds, ssh from the
+next vmchamp start.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "that machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp auth add claude",
@@ -550,10 +550,10 @@ auth = claude get its access token, never its refresh token.`,
 	},
 	"auth rm": {
 		usage: []string{"auth rm [-m NAME|DIR] TOOL..."},
-		about: `Take a login out of the project's machine: claude within seconds
-(one of its own stays), ssh from the next vmchamp start.`,
+		about: `Take the login of a tool out of a machine: claude within seconds (a login
+of its own stays), the ssh keys at once.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "that machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp auth rm claude",
@@ -562,8 +562,8 @@ auth = claude get its access token, never its refresh token.`,
 	},
 	"auth claude status": {
 		usage: []string{"auth claude status"},
-		about: `Show the login machine auth (stopped but to renew), its token and sign-in
-end, and the machines with auth = claude: whether each has the token.`,
+		about: `Show the login, its token, sign-in end and the machines with auth = claude.
+Sends one tiny request (about 600 tokens) that counts against your plan.`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth claude status"},
 	},
@@ -576,15 +576,15 @@ at first, stopped after). From then on it starts only to renew the token.`,
 	},
 	"auth claude refresh": {
 		usage: []string{"auth claude refresh"},
-		about: `Start the login machine, have Claude Code renew the token, read it
-and stop it again. It renews only in the last minutes: mostly a re-read.`,
+		about: `Start the login machine, have Claude Code renew the token, hand it to
+the running machines and stop it. It renews only in the last minutes.`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth claude refresh"},
 	},
 	"auth claude logout": {
 		usage: []string{"auth claude logout"},
-		about: `Log Claude Code out in the login machine. The machines' bridges take the
-login out of them; the login machine stays, stopped (vmchamp rm -m auth).`,
+		about: `Log Claude Code out in the login machine. The bridges of the machines take
+the login out of them; the login machine stays, stopped (vmchamp rm -m auth).`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth claude logout"},
 	},
@@ -858,10 +858,16 @@ func filterHelp(args []string) {
 	}
 }
 
-// authExtra is authNote as the auth pages show it.
-const authExtra = `  May break with a Claude Code update. I'm no lawyer, but as I read
-  Anthropic's terms this is OK: your own login, your own machines, the
-  unmodified Claude Code.`
+// authTopExtra is what vmchamp auth --help says of its experimental
+// commands; each has its own note.
+const authTopExtra = `  Some commands are marked as experimental. Please read their --help
+  carefully before you use them.`
+
+// authExtra is authNote as auth claude's page shows it.
+const authExtra = `  May break with a Claude Code update. I'm no lawyer: vmchamp hands your own
+  login to your own machines, and only the unmodified Claude Code uses it.
+  Anthropic has not explicitly said whether this is allowed or not. Use at
+  your own risk.`
 
 // experimental prefixes the description of an unfinished command.
 const experimental = "EXPERIMENTAL:"

@@ -110,7 +110,7 @@ func (r Records) Put(rec Record) error {
 	if err := os.Chmod(r.Dir, 0o700); err != nil {
 		return err
 	}
-	b := "# vmchamp auth ssh: a key of vmchamp's ssh agent (no secret: its path and fingerprint)\n" +
+	b := "# vmchamp auth ssh: a key of the vmchamp ssh agent (no secret: its path and fingerprint)\n" +
 		"path = " + tomlkv.Quote(rec.Path) + "\n" +
 		"fingerprint = " + tomlkv.Quote(rec.Fingerprint) + "\n"
 	return fsutil.WriteFile(r.file(rec.Name), []byte(b), 0o600)

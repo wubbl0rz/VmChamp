@@ -118,7 +118,7 @@ func TestSSHAddRm(t *testing.T) {
 	if err := sshOwnStatus(ctx, &b, &r); err != nil {
 		t.Fatal(err)
 	}
-	if out := b.String(); !strings.HasPrefix(out, "ssh  agent ready · 1 key loaded · vmchamp's own agent, chosen keys\n") ||
+	if out := b.String(); !strings.HasPrefix(out, "ssh  agent ready · 1 key loaded · the vmchamp ssh agent, chosen keys\n") ||
 		!strings.Contains(out, "github  ed25519  "+fp[:19]+"…  loaded  "+key) {
 		t.Errorf("status:\n%s", out)
 	}

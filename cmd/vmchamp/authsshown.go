@@ -35,11 +35,11 @@ import (
 var sshCommands = []string{"status", "add", "rm", "load", "unload"}
 
 var sshSubDescs = map[string]string{
-	"status": "show vmchamp's ssh agent, its keys and the machines that use them",
-	"add":    "give the project's machine a key: auth ssh add ~/.ssh/KEY",
-	"rm":     "take a key from the project's machine",
-	"load":   "load every key into vmchamp's agent (after a reboot)",
-	"unload": "take every key out of vmchamp's agent now",
+	"status": "show the vmchamp ssh agent, its keys and the machines that use them",
+	"add":    "give the project machine a key: auth ssh add ~/.ssh/KEY",
+	"rm":     "take a key from the project machine",
+	"load":   "load every key into the vmchamp ssh agent (after a reboot)",
+	"unload": "take every key out of the vmchamp ssh agent now",
 }
 
 // sshAgentDir is the dir of vmchamp's agent and the machines' proxy
@@ -83,9 +83,10 @@ func agentFor(p *project.Project, s *settings.Settings) agentFwd {
 }
 
 // sshAddHints are the hints after auth add ssh: a machine without keys.
-func sshAddHints(w io.Writer, p *project.Project, s *settings.Settings) {
+// They go to r.
+func sshAddHints(r *authReport, p *project.Project, s *settings.Settings) {
 	if s.AuthSSH() && len(s.SSHKeys) == 0 {
-		ui.Hint(w, "it has no key of vmchamp's agent yet: %s", ui.Cyan("vmchamp auth ssh add"+machineOpt(p.Name)+" ~/.ssh/KEY"))
+		r.add(ui.KindHint, "it has no key of the vmchamp ssh agent yet: "+ui.Cyan("vmchamp auth ssh add"+machineOpt(p.Name)+" ~/.ssh/KEY"), "")
 	}
 }
 
@@ -220,7 +221,7 @@ type sshFlags struct {
 func addSSHFlags(fl *flag.FlagSet) sshFlags {
 	return sshFlags{
 		confirm: fl.Bool("confirm", false, "ssh add: ask before each use of the key"),
-		name:    fl.String("name", "", "ssh add: the key's name (default: its file name)"),
+		name:    fl.String("name", "", "ssh add: the name of the key (default: its file name)"),
 	}
 }
 
@@ -234,10 +235,10 @@ func sshCmd(ctx context.Context, w io.Writer, fl *flag.FlagSet, machine string, 
 		commandError(fl.Name()+" ssh", "want one of %s", strings.Join(sshCommands, ", "))
 	}
 	if sub != "add" && (*f.confirm || *f.name != "") {
-		commandError(fl.Name()+" ssh", "--confirm and --name are add's: vmchamp auth ssh add --confirm ~/.ssh/KEY")
+		commandError(fl.Name()+" ssh", "--confirm and --name are options of add: vmchamp auth ssh add --confirm ~/.ssh/KEY")
 	}
 	if machine != "" && sub != "add" && sub != "rm" {
-		commandError(fl.Name()+" ssh", "-m is add's and rm's: vmchamp auth ssh add -m NAME ~/.ssh/KEY")
+		commandError(fl.Name()+" ssh", "-m is an option of add and rm: vmchamp auth ssh add -m NAME ~/.ssh/KEY")
 	}
 	switch sub {
 	case "add":
@@ -247,7 +248,7 @@ func sshCmd(ctx context.Context, w io.Writer, fl *flag.FlagSet, machine string, 
 		return sshAdd(ctx, w, machine, pos[0], *f.name, *f.confirm)
 	case "rm":
 		if len(pos) != 1 {
-			commandError(fl.Name()+" ssh", "rm takes a key's name, as in: vmchamp auth ssh rm id_ed25519")
+			commandError(fl.Name()+" ssh", "rm takes the name of a key, as in: vmchamp auth ssh rm id_ed25519")
 		}
 		return sshRm(ctx, w, machine, pos[0])
 	}
@@ -380,7 +381,7 @@ func sshAdd(ctx context.Context, w io.Writer, machine, file, name string, confir
 	fmt.Fprintf(w, "added key %s to %s%s\n", ui.Bold(name), ui.Bold(p.Name), ui.Aside(aside))
 	fmt.Fprintf(w, "%s\n", ui.Dim("  the next "+ui.Cyan("vmchamp start"+hereOpt(p))+" writes the agent into its ssh entry, no restart"))
 	if loadErr != nil {
-		ui.Warn(w, "not loaded into vmchamp's agent: %v", loadErr)
+		ui.Warn(w, "not loaded into the vmchamp ssh agent: %v", loadErr)
 		fmt.Fprintf(w, "  %s\n", ui.Cyan("vmchamp auth ssh load"))
 	}
 	return nil
@@ -429,7 +430,7 @@ func sshRm(ctx context.Context, w io.Writer, machine, name string) error {
 		if err := recs.Drop(name); err != nil {
 			return err
 		}
-		aside += " · no machine has it now: forgotten and out of vmchamp's agent"
+		aside += " · no machine has it now: forgotten and out of the vmchamp ssh agent"
 	}
 	fmt.Fprintf(w, "removed key %s from %s%s\n", ui.Bold(name), ui.Bold(p.Name), ui.Aside(aside))
 	return nil
@@ -542,7 +543,7 @@ func sshKeyPathOK(path string) error {
 			rd = filepath.Clean(d)
 		}
 		if under(real, rd) {
-			return fmt.Errorf("%s is in %s, which a machine has: it could swap the key file · keep keys outside of machines' folders (as in ~/.ssh)", path, d)
+			return fmt.Errorf("%s is in %s, which a machine has: it could swap the key file · keep keys outside of the folders of machines (as in ~/.ssh)", path, d)
 		}
 	}
 	return nil

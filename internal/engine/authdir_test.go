@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,5 +46,30 @@ func TestAuthDirPerSetup(t *testing.T) {
 	}
 	if def == other || !strings.Contains(other, "setup-") {
 		t.Fatalf("default %s, other %s", def, other)
+	}
+}
+
+// The copy of Claude Code's access token that an earlier vmchamp kept in
+// the runtime dir goes when the dir is next used; nothing else there does.
+func TestAuthDirRemovesOldToken(t *testing.T) {
+	t.Setenv(TestUserRunEnv, t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("VMCHAMP_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	dir, err := AuthDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, other := filepath.Join(dir, "claude-token"), filepath.Join(dir, "claude-renew-failed")
+	os.WriteFile(old, []byte(`{"accessToken":"sk-ant-oat01-FAKE"}`), 0o600)
+	os.WriteFile(other, []byte("{}"), 0o600)
+	if _, err := AuthDir(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the old token file is still there: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("another file went: %v", err)
 	}
 }

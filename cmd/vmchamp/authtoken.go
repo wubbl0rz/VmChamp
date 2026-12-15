@@ -1,17 +1,23 @@
 package main
 
-// vmchamp internal guest claudeauth: the machine's side of vmchamp auth
-// claude (package claudeauth), run by the host's bridge as the machine's
-// user, never as root (a root write into the user's ~/.claude could follow
-// their symlinks). read, ends, refresh, setup, update and version run in
-// the login machine: read prints its token without the refresh token, ends
-// only when its sign-in ends; setup installs Claude Code with mise, update
-// updates it (both only while the host opened the temporary rules); install
-// (the token on stdin) and remove run in the machines with auth = claude.
+// vmchamp internal guest claudeauth: the machine side of vmchamp auth
+// claude (package claudeauth), run by the host as the user of the machine,
+// never as root (a root write into the user's ~/.claude could follow their
+// symlinks). It does what needs a program in a machine or a write into a
+// home, which the host never does itself. refresh, check, setup, update
+// and version run in the login machine: refresh has Claude Code renew its
+// login, check asks it whether the login is active (its exit code says
+// it), setup installs Claude Code with mise, update updates it (both
+// only while the host opened the temporary rules). look, install (the
+// token on stdin) and remove run in the machines with auth = claude: look
+// says what the credentials file holds, without a secret. The login
+// machine's own login the host reads from its home (claudeauth.HostLogin).
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,17 +25,23 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
+	"github.com/wubbl0rz/VmChamp/internal/engine"
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
-// Exit codes the host tells from a failure without parsing text:
-// install's and remove's for a file with a login of its own, read's and
-// ends' for no login (ends' also for a login without an end).
-const claudeAuthOwnLogin, claudeAuthNoLogin = 3, 4
+// claudeAuthOwnLogin is the exit code the host tells from a failure without
+// parsing text: install's and remove's for a file with a login of its own.
+const claudeAuthOwnLogin = 3
+
+// check's exit codes: Claude Code calls its login expired or revoked
+// (claudeAuthEnded), or says neither that nor an answer (claudeAuthUnknown;
+// why, one word of claudeCheckWhy, on stdout).
+const claudeAuthEnded, claudeAuthUnknown = 6, 7
 
 // claudeRefreshArgs are what refresh runs: the refresh trigger of the
 // login machine (experimental; cmd claudeRefresh). Tried live on
@@ -72,7 +84,7 @@ func (e *claudeExit) Error() string { return e.err.Error() }
 
 func runGuestClaudeAuth(args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: vmchamp internal guest claudeauth read|ends|install|remove|refresh|setup|update|version")
+		return errors.New("usage: vmchamp internal guest claudeauth look|install|remove|refresh|check|setup|update|version")
 	}
 	path, err := guestCredFile()
 	if err != nil {
@@ -86,52 +98,15 @@ func runGuestClaudeAuth(args []string) error {
 	return err
 }
 
-// readLoginFile reads the login machine's credentials file at path;
-// claudeExit claudeAuthNoLogin when there is none.
-func readLoginFile(path string) ([]byte, error) {
-	fi, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, &claudeExit{claudeAuthNoLogin, claudeauth.ErrNoLogin}
-	}
-	if err != nil {
-		return nil, err
-	}
-	if !fi.Mode().IsRegular() || fi.Size() > claudeauth.MaxFile {
-		return nil, fmt.Errorf("%s is not a credentials file", path)
-	}
-	return os.ReadFile(path)
-}
-
 // guestClaudeAuth does what of claudeauth on the credentials file at path.
 func guestClaudeAuth(path, what string, in io.Reader, out io.Writer) error {
 	switch what {
-	case "read":
-		data, err := readLoginFile(path)
+	case "look":
+		h, err := claudeauth.Look(path)
 		if err != nil {
 			return err
 		}
-		t, err := claudeauth.FromLogin(data)
-		if errors.Is(err, claudeauth.ErrNoLogin) {
-			return &claudeExit{claudeAuthNoLogin, err}
-		}
-		if err != nil {
-			return err
-		}
-		_, err = out.Write(t.Marshal())
-		return err
-	case "ends":
-		data, err := readLoginFile(path)
-		if err != nil {
-			return err
-		}
-		ends, err := claudeauth.SignInEnds(data)
-		if errors.Is(err, claudeauth.ErrNoLogin) || errors.Is(err, claudeauth.ErrNoEnds) {
-			return &claudeExit{claudeAuthNoLogin, err}
-		}
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(out, claudeauth.FormatEnds(ends))
+		_, err = fmt.Fprintln(out, h.Format())
 		return err
 	case "install":
 		data, err := io.ReadAll(io.LimitReader(in, claudeauth.MaxFile+1))
@@ -161,6 +136,12 @@ func guestClaudeAuth(path, what string, in io.Reader, out io.Writer) error {
 		return err
 	case "refresh":
 		return claudeRefreshRun(filepath.Dir(filepath.Dir(path)))
+	case "check":
+		err := claudeCheckRun(filepath.Dir(filepath.Dir(path)))
+		if e, ok := errors.AsType[*claudeExit](err); ok && e.code == claudeAuthUnknown {
+			fmt.Fprintln(out, e.err)
+		}
+		return err
 	case "setup":
 		return claudeSetup(filepath.Dir(filepath.Dir(path)), out)
 	case "update":
@@ -172,7 +153,7 @@ func guestClaudeAuth(path, what string, in io.Reader, out io.Writer) error {
 		}
 		return err
 	}
-	return fmt.Errorf("claudeauth: unknown %q: read, ends, install, remove, refresh, setup, update or version", what)
+	return fmt.Errorf("claudeauth: unknown %q: look, install, remove, refresh, check, setup, update or version", what)
 }
 
 // claudeShims is where mise puts its shims (claude among them), relative
@@ -228,6 +209,90 @@ func claudeRefreshRun(home string) error {
 	cmd := exec.CommandContext(ctx, claude, claudeRefreshArgs...)
 	cmd.Dir, cmd.Env, cmd.Stdout = home, env, io.Discard
 	return cmd.Run()
+}
+
+// claudeCheckDir is where check runs claude, relative to the home: an
+// empty dir of its own, so Claude Code reads no project there.
+const claudeCheckDir = ".cache/vmchamp/check"
+
+// claudeAskArgs are the smallest real request, to the smallest model
+// (about 600 tokens in, 4 out; tried with Claude Code 2.1.346): it fails
+// at once when the sign-in was ended at Anthropic. Nothing cheaper says
+// it: claude auth status, claude doctor and claude -p /usage all went on
+// as before, a minute after the end.
+var claudeAskArgs = []string{"-p", "Reply with exactly: OK", "--model", "haiku", "--system-prompt", "Answer briefly.",
+	"--tools", "", "--no-session-persistence", "--output-format", "json"}
+
+// claudeAskWait bounds check's request.
+var claudeAskWait = time.Minute
+
+// claudeCheckWhy are check's words for no answer (claudeAuthUnknown) and
+// what the host says for each.
+var claudeCheckWhy = map[string]string{
+	"timeout": "no answer in time",
+	"unclear": "an answer vmchamp does not know",
+}
+
+// claudeEndedSaid are Claude Code 2.1.346's words for a sign-in ended at
+// Anthropic: "Failed to authenticate: OAuth session expired and could not
+// be refreshed" in the login machine, "OAuth token revoked" for a token
+// alone.
+var claudeEndedSaid = []string{"OAuth token revoked", "OAuth session expired", "could not be refreshed"}
+
+// claudeAnswered tells whether out, of claudeAskArgs, is a result that is
+// no error: Claude Code's result object, or a list that ends with it.
+func claudeAnswered(out string) bool {
+	type result struct {
+		Type    string `json:"type"`
+		IsError *bool  `json:"is_error"`
+	}
+	var r result
+	var rs []result
+	b := bytes.TrimSpace([]byte(out))
+	if json.Unmarshal(b, &r) != nil {
+		if r = (result{}); json.Unmarshal(b, &rs) == nil && len(rs) > 0 {
+			r = rs[len(rs)-1]
+		}
+	}
+	return r.Type == "result" && r.IsError != nil && !*r.IsError
+}
+
+// claudeCheckRun asks the login machine's Claude Code whether its login is
+// active: claudeAskArgs in claudeCheckDir of home. An answer says it is.
+// Else a claudeExit: claudeAuthEnded when Claude Code calls the login
+// expired or revoked (claudeEndedSaid), claudeAuthUnknown with a word of
+// claudeCheckWhy for all else (no network, a limit reached, a new
+// wording): that is no answer. Nothing else of what Claude Code prints
+// leaves this func.
+func claudeCheckRun(home string) error {
+	claude, env, err := claudeFind(home)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(home, claudeCheckDir)
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), claudeAskWait)
+	defer cancel()
+	out, errOut := engine.HeadBuffer{Max: 1 << 20}, engine.HeadBuffer{Max: 64 << 10}
+	cmd := exec.CommandContext(ctx, claude, claudeAskArgs...)
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, &out, &errOut
+	cmd.WaitDelay = 2 * time.Second // a child of it may keep the pipes
+	cmd.Run()
+	all := out.String() + "\n" + errOut.String()
+	switch {
+	case claudeAnswered(out.String()):
+		return nil
+	case slices.ContainsFunc(claudeEndedSaid, func(s string) bool { return strings.Contains(all, s) }):
+		return &claudeExit{claudeAuthEnded, errors.New("Claude Code says its login is expired or revoked")}
+	case ctx.Err() != nil:
+		return &claudeExit{claudeAuthUnknown, errors.New("timeout")}
+	}
+	return &claudeExit{claudeAuthUnknown, errors.New("unclear")}
 }
 
 // claudeVersion is the version of the login machine's claude ("2.1.346").

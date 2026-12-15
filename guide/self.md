@@ -32,9 +32,10 @@ Examples:
 
 | directory | holds |
 |---|---|
-| `~/.config/vmchamp` | config, project settings, network rules, custom setups, groups, features |
+| `~/.config/vmchamp` | config, project settings, network rules, custom setups, groups, features, the records of ssh keys (`ssh-keys/`, no secret) |
 | `~/.cache/vmchamp` | base disks, downloads, logs, the vm tools |
-| `~/.local/share/vmchamp` | the machines' homes, the root key |
+| `~/.local/share/vmchamp` | the machines' homes, the root key, the notes of `vmchamp auth` (`auth/`, no secret) |
+| `/run/user/UID/vmchamp` | sockets and locks while machines run, the vmchamp ssh agent; gone after a reboot |
 
 `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` move them when set.
 `VMCHAMP_DIR` (an absolute path) puts all three under one directory instead.

@@ -13,7 +13,7 @@ import (
 // an unticked one does not. The setting changes all the same.
 func TestLoginsRow(t *testing.T) {
 	s := Settings{Backend: engine.BackendContainer}
-	h := Host{Engine: true, LoginWarns: map[string]string{"claude": "claude: no shared login yet: vmchamp auth claude login"}}
+	h := Host{Engine: true, LoginWarns: map[string]string{"claude": "claude: no login yet: vmchamp auth claude login"}}
 	rows := Rows(&s, h)
 	row, claude := rowNamed(rows, "logins"), rowNamed(rows, "claude")
 	if row.Sub == nil || claude.Move == nil {
@@ -44,7 +44,7 @@ func TestLoginsRow(t *testing.T) {
 	s.Auth = nil
 	rows = Rows(&s, Host{Engine: true})
 	row, ssh := rowNamed(rows, "logins"), rowNamed(rows, "ssh")
-	if ssh.Move == nil || ssh.Note() != "chosen keys of vmchamp's agent" {
+	if ssh.Move == nil || ssh.Note() != "keys of the vmchamp ssh agent" {
 		t.Fatalf("no ssh in the logins row: %+v", row)
 	}
 	ssh.Move(1)

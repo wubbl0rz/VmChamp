@@ -230,7 +230,7 @@ func (c *conn) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Signatu
 	}
 	up, uc, err := p.Upstream.Client()
 	if err != nil {
-		p.logf("ssh agent: vmchamp's agent does not answer: %v", err)
+		p.logf("ssh agent: the vmchamp agent does not answer: %v", err)
 		return nil, errRefused
 	}
 	defer uc.Close()

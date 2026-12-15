@@ -147,11 +147,14 @@ func PortsDir() (string, error) {
 	return dir, ownDir(dir)
 }
 
-// AuthDir makes the 0700 dir of vmchamp auth's files (claude-token: the
-// access token only, package claudeauth; claude-ends): in the user's
-// runtime dir, so it is gone after a reboot, like the login machine's run.
-// Each setup has its own (authSub): another setup (VMCHAMP_DIR, a test's)
-// never reads or overwrites the default setup's token.
+// AuthDir makes the 0700 dir of what vmchamp auth keeps only while the
+// host is up (the login machine's lock, a renewal that fails, the ssh
+// agent's sockets): in the user's runtime dir, so it is gone after a
+// reboot. No token of a login is in it: an earlier vmchamp kept a copy of
+// Claude Code's access token here (claude-token), which goes when this
+// finds it. Each setup has its own (authSub): another setup (VMCHAMP_DIR,
+// a test's) never shares the default setup's. What vmchamp auth notes for
+// good is no secret and outlives a reboot: project.AuthDir.
 func AuthDir() (string, error) {
 	base := userBase()
 	if err := ownDir(base); err != nil {
@@ -168,8 +171,16 @@ func AuthDir() (string, error) {
 		}
 	}
 	dir := filepath.Join(base, "auth")
-	return dir, ownDir(dir)
+	if err := ownDir(dir); err != nil {
+		return "", err
+	}
+	os.Remove(filepath.Join(dir, oldClaudeToken))
+	return dir, nil
 }
+
+// oldClaudeToken is the file in AuthDir in which an earlier vmchamp kept a
+// copy of Claude Code's access token.
+const oldClaudeToken = "claude-token"
 
 // authSub is "" for the default setup, else its subdir name, the one its
 // ssh entries have (setup-<12 hex digits of its config dir's hash>: the

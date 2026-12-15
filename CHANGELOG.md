@@ -30,32 +30,17 @@ section after the version it tags).
   machine that has settings refuses KEY=VALUE on start and names
   `vmchamp setup KEY=VALUE`.
 
-- `vmchamp auth`, `vmchamp auth claude login|refresh|logout` and
-  `vmchamp auth add|rm claude [-m NAME]` (experimental): log Claude Code
-  in once, in a login machine of its own (`auth`, network filtered to
-  Claude Code's hosts), and hand its access token, never its refresh
-  token, to the machines with the new setting `auth = ["claude"]`
-  (`vmchamp auth add claude`; none by default; applies at once). The
-  login machine has Claude Code renew the token in its last minutes; a
-  machine's start brings it up and renews first when needed. mise
-  installs Claude Code there (releases at least 24 h old) and updates it
-  once a day, with `@mise` and `@github` open only meanwhile.
-  `vmchamp auth` shows until when the token holds and when the sign-in
-  ends; starts warn 3 days before. A machine whose Claude Code has a
-  login of its own is left alone. May break with a Claude Code update.
-  Guide page `auth`.
+- `vmchamp auth claude` (experimental): log Claude Code in once and reuse
+  the login in your machines. More: `vmchamp auth --help`.
 
-- `vmchamp auth claude status` (experimental): the login machine, the
-  token, the sign-in end, and now also the machines with
-  `auth = ["claude"]`: running or stopped, and whether each has the
-  current token, an older one (until or since when), none, or a login of
-  its own, with when it got it. Never the token. `vmchamp auth` shows the
-  same for Claude Code.
+- `vmchamp auth ssh`: the vmchamp ssh agent gives a machine only the keys
+  you chose, and asks before a key is used if you want. More:
+  `vmchamp auth ssh --help`.
 
 - setup has a row `logins` of its own for the setting `auth` (it was
-  under advanced): a tick per tool, so far `claude`. A ticked tool
-  without a shared login on the host warns in yellow
-  (`claude: no shared login yet: vmchamp auth claude login`), but saves;
+  under advanced): a tick per tool (`claude`, `ssh`). A ticked `claude`
+  without a login on the host warns in yellow
+  (`claude: no login yet: vmchamp auth claude login`), but saves;
   `vmchamp auth add claude`, the machine's start and the settings in
   `vmchamp status` warn the same.
 
@@ -71,59 +56,11 @@ section after the version it tags).
 
 ### Changed
 
-- `vmchamp auth claude` (experimental): the login machine `auth` no
-  longer runs all the time. It starts only to renew the token: 10 minutes
-  before the token expires, the bridge of a running machine with
-  `auth = ["claude"]` starts it, Claude Code renews there in the token's
-  last minutes, the new token goes to the machines and the login machine
-  stops again. A start or renewal that fails is tried again every minute,
-  the login machine left up, also after the token expired, until one
-  works; `vmchamp auth` says meanwhile what fails and names `vmchamp auth
-  claude refresh`. While no such machine runs nothing happens; the next
-  start of one renews first. `vmchamp auth claude login`, `refresh` and
-  `logout` start the login machine and stop it after; the status starts
-  nothing and shows `login machine  auth · stopped · starts to renew`,
-  with Claude Code's version on a line of its own. The daily update of
-  Claude Code there runs at such a start when it is due, no longer on a
-  timer. A new login machine has no sudo (`sudo=no`) and, as a vm, 1 CPU
-  and 1 GiB instead of 4 and 8. One made before works on; for the new
-  one: `vmchamp rm -m auth`, then `vmchamp auth claude login`.
-
-- vmchamp's own ssh agent, `vmchamp auth ssh`: a machine gets only the
-  keys you give it. `vmchamp auth ssh add -m api ~/.ssh/github` loads
-  the key into an OpenSSH ssh-agent of vmchamp's (ssh-add asks for the
-  passphrase; vmchamp records only the key's name, path and fingerprint)
-  and sets `auth = ["ssh"]`, `ssh_keys = ["github"]`. The machine's ssh
-  entry forwards a socket of its own, served by its bridge: it lists and
-  signs with that machine's keys only and refuses all else. With
-  `--confirm` (`"github:confirm"`) each use waits for you: a desktop
-  notification names the machine, the key and what for (a git commit, a
-  login to `git@github.com`) and two code words:
-  `vmchamp-confirm crazy-fox` in the machine allows that use,
-  `vmchamp-confirm 10m crazy-fox` that key for 10 minutes; no answer in
-  a minute, or a notice that reached nobody, denies; the shells
-  complete `10m`.
-  A key file whose key changed is not loaded; one in a folder a machine
-  has is refused. The keys are gone after a reboot; the next
-  `vmchamp start` loads its machine's again first (a key that does not
-  load, or needs a passphrase without a terminal, stops it, naming
-  `vmchamp auth ssh load`), `vmchamp auth ssh load` all;
-  `rm`, `unload`. A line per use in the bridge's log. The machine gets
-  `vmchamp-confirm`, and `vmchamp-info` shows the keys of the session's
-  agent by name (machines are made new).
-
 - The setting `ssh_agent` (forward the host's whole ssh agent) is gone,
   for `auth = ["ssh"]` with chosen keys: the line in older settings files
   is skipped and left out at the next save; add your keys with
   `vmchamp auth ssh add`. Keys that are no files (a password manager's
   agent, a hardware key) do not work yet.
-
-- `vmchamp auth` and `vmchamp auth claude status` read like the other
-  reports: a header with the login's state (`logged in`,
-  `not logged in`, `sign-in ended`), the login machine, token and
-  sign-in, a table of the machines (`up to date`, `update pending`,
-  `at its next start`, `none yet`, `own login`), problems last with the
-  command that fixes them.
 
 - setup's engine row (backend container) always has docker and podman
   on ←→. One that is missing is grey with a short why (`podman not
@@ -142,9 +79,6 @@ section after the version it tags).
 
 ### Fixed
 
-- `vmchamp auth`: each setup keeps its own token dir; another setup (its
-  own `VMCHAMP_DIR`, a test's) no longer shares or overwrites the default
-  setup's token.
 - The desktop's wallpaper shows the current mascot (it had an old drawing).
 - `vmchamp filter`: the groups editor crashed on `e` after Esc out of a
   new entry at the end of a group.

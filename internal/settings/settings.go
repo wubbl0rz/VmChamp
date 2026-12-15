@@ -78,8 +78,8 @@ type Settings struct {
 	// Auth are the tools whose login of vmchamp auth the machine gets
 	// (AuthTools; the default is none). claude: Claude Code gets the
 	// access token of vmchamp auth claude (experimental; the bridge reads
-	// it live: no new machine). ssh: vmchamp's own ssh agent with the
-	// keys of SSHKeys only, through the machine's bridge (AuthSSH; package
+	// it live: no new machine). ssh: vmchamp's own ssh agent with the keys
+	// of SSHKeys only, through the machine's bridge (AuthSSH; package
 	// sshagent; the ssh entry start writes).
 	Auth []string
 	// SSHKeys are the keys of vmchamp's ssh agent the machine may use
