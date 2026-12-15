@@ -237,3 +237,68 @@ func TestTmpSize(t *testing.T) {
 		}
 	}
 }
+
+// Before systemd runs, every process of the root cgroup goes into
+// init.scope and pids and memory are on below the root; a process that
+// arrives meanwhile (EBUSY) is moved too. Without that an exec landing
+// in the root after systemd's start kept every controller off ("crun:
+// controller pids is not available", podpids 2026-12-15).
+func TestCgroupHandOver(t *testing.T) {
+	dir := t.TempDir()
+	for f, s := range map[string]string{"cgroup.controllers": "cpuset cpu io memory hugetlb pids rdma misc\n", "cgroup.procs": "1\n7\n"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := cgroupWrite
+	defer func() { cgroupWrite = old }()
+	var moved, on []string
+	procs := filepath.Join(dir, "cgroup.procs")
+	late := true
+	cgroupWrite = func(path, s string) error {
+		switch rel, _ := filepath.Rel(dir, path); rel {
+		case "init.scope/cgroup.procs":
+			moved = append(moved, s)
+			b, _ := os.ReadFile(procs)
+			os.WriteFile(procs, []byte(strings.ReplaceAll("\n"+string(b), "\n"+s+"\n", "\n")[1:]), 0o644)
+		case "cgroup.subtree_control":
+			if late {
+				// An exec arrived after the first pass.
+				late = false
+				os.WriteFile(procs, []byte("42\n"), 0o644)
+			}
+			if b, _ := os.ReadFile(procs); len(b) > 0 {
+				return &os.PathError{Op: "write", Path: path, Err: unix.EBUSY}
+			}
+			on = append(on, s)
+		default:
+			t.Errorf("wrote %q to %s", s, rel)
+		}
+		return nil
+	}
+	cgroupHandOver(dir)
+	if fi, err := os.Stat(filepath.Join(dir, "init.scope")); err != nil || !fi.IsDir() {
+		t.Errorf("no init.scope: %v", err)
+	}
+	if got := strings.Join(moved, " "); got != "1 7 42" {
+		t.Errorf("moved %q, want 1 7 42", got)
+	}
+	if got := strings.Join(on, " "); got != "+pids +memory" {
+		t.Errorf("turned on %q, want pids and memory", got)
+	}
+	// An engine that gives no pids or memory: nothing to turn on, no loop.
+	dir2 := t.TempDir()
+	os.WriteFile(filepath.Join(dir2, "cgroup.controllers"), []byte("cpu\n"), 0o644)
+	os.WriteFile(filepath.Join(dir2, "cgroup.procs"), []byte("1\n"), 0o644)
+	moved, on = nil, nil
+	cgroupWrite = func(path, s string) error {
+		if strings.HasSuffix(path, "subtree_control") {
+			on = append(on, s)
+		}
+		return nil
+	}
+	cgroupHandOver(dir2)
+	if len(on) != 0 {
+		t.Errorf("turned on %q with neither pids nor memory there", on)
+	}
+}

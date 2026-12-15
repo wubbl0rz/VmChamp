@@ -37,7 +37,9 @@ func TestUserPidsCheck(t *testing.T) {
 
 // The pids check with stand-ins for systemd: it restarts the user's
 // manager only when PID 1 gives user@ pids and a delegated scope lacks
-// it, warns if that did not help, and does nothing without linger.
+// it, warns if that did not help or when PID 1 gives none (Podman sets
+// its pids limit all the same: the start said nothing, podpids
+// 2026-12-15), and does nothing without linger.
 func TestUserPidsCheckRuns(t *testing.T) {
 	sh, err := exec.LookPath("dash")
 	if err != nil {
@@ -47,13 +49,15 @@ func TestUserPidsCheckRuns(t *testing.T) {
 		name                 string
 		linger               bool
 		scope, after, userAt string
-		restart, warn        bool
+		restart              bool
+		warn                 string
 	}{
-		{"fine", true, "cpu memory pids", "", "cpu memory pids", false, false},
-		{"stale manager", true, "cpu memory", "cpu memory pids", "cpu memory pids", true, false},
-		{"restart does not help", true, "cpu memory", "cpu memory", "cpu memory pids", true, true},
-		{"no pids from PID 1", true, "cpu memory", "", "cpu memory", false, false},
-		{"no linger", false, "cpu memory", "", "cpu memory pids", false, false},
+		{"fine", true, "cpu memory pids", "", "cpu memory pids", false, ""},
+		{"stale manager", true, "cpu memory", "cpu memory pids", "cpu memory pids", true, ""},
+		{"restart does not help", true, "cpu memory", "cpu memory", "cpu memory pids", true, "does not delegate the pids controller"},
+		{"no pids from PID 1", true, "cpu memory", "", "cpu memory", false, "has no pids controller for the user"},
+		{"no controllers at all", true, "", "", "", false, "has no pids controller for the user"},
+		{"no linger", false, "cpu memory", "", "cpu memory pids", false, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -97,8 +101,8 @@ func TestUserPidsCheckRuns(t *testing.T) {
 			if restarted := strings.Contains(string(log), "restart"); restarted != c.restart {
 				t.Errorf("restarted %v, want %v", restarted, c.restart)
 			}
-			if warned := strings.Contains(string(out), "does not delegate the pids controller"); warned != c.warn {
-				t.Errorf("warned %v, want %v: %q", warned, c.warn, out)
+			if c.warn == "" && strings.Contains(string(out), WarnMarker) || !strings.Contains(string(out), c.warn) {
+				t.Errorf("warning %q, want %q", out, c.warn)
 			}
 		})
 	}

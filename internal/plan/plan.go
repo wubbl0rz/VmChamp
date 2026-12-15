@@ -519,12 +519,14 @@ const LingerDir = "/var/lib/systemd/linger"
 
 // userPidsCheck (a container with the podman feature, which sets linger)
 // waits, bounded, for the user's systemd and checks that a delegated scope
-// of it gets the pids controller, as each rootless Podman container needs
-// ("crun: controller pids is not available under …/user@UID.service/…").
-// A user manager that came up early in the boot can lack it for its whole
-// life: it is restarted once, only then (PID 1 gives user@ pids, the
-// user's manager does not pass it on). A failure is a warning, start
-// goes on.
+// of it gets the pids controller, as each rootless Podman container needs:
+// Podman sets a pids limit on cgroup v2 whether the controller is there
+// or not ("crun: controller pids is not available under
+// …/user@UID.service/…"). A user manager that came up without it lacks it
+// for its whole life: it is restarted once when PID 1 gives user@ pids.
+// When PID 1 gives none, a restart cannot help (the cause found: a
+// process in the machine's root cgroup, engine.cgroupHandOver). Either
+// failure is a warning, start goes on.
 const userPidsCheck = `if command -v podman >/dev/null && command -v systemd-run >/dev/null && [ -e ` + LingerDir + `/"$u" ]; then
   uid=$(id -u "$u")
   pidsok() {
@@ -537,10 +539,13 @@ const userPidsCheck = `if command -v podman >/dev/null && command -v systemd-run
     case " $c " in *" pids "*) return 0 ;; esac
     return 1
   }
-  # Only when PID 1 gives user@ pids (else podman leaves the limit out).
-  if ! pidsok && grep -qw pids "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers" 2>/dev/null; then
-    systemctl restart "user@$uid.service" || true
-    pidsok || echo "` + WarnMarker + `the user's systemd in the machine does not delegate the pids controller: rootless podman run may fail until the next start" >&2
+  if ! pidsok; then
+    if grep -qw pids "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers" 2>/dev/null; then
+      systemctl restart "user@$uid.service" || true
+      pidsok || echo "` + WarnMarker + `the user's systemd in the machine does not delegate the pids controller: rootless podman run may fail until the next start" >&2
+    else
+      echo "` + WarnMarker + `systemd in the machine has no pids controller for the user: rootless podman run fails until the next start" >&2
+    fi
   fi
 fi`
 

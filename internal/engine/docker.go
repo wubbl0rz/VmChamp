@@ -70,7 +70,7 @@ var initArgs = []string{"systemd.getty_auto=0"}
 const ContainerRevLabel = "vmchamp.container-rev"
 
 // ContainerRev is ContainerRevLabel's value.
-const ContainerRev = "6"
+const ContainerRev = "7"
 
 // DockerBackend is the backend of containers. The zero value uses the run's
 // engine; BackendOf a listed container uses the engine it was listed on.
@@ -798,6 +798,9 @@ func startContainer(ctx context.Context, cli *docker.Client, name string, b boot
 		return exitedError(name, c.State, lastLog(ctx, cli, name))
 	}
 	if b.podman {
+		if err := bootExec(ctx, cli, name, cgroupHandOverCmd, "moving the processes of the container %s out of its root cgroup"); err != nil {
+			return err
+		}
 		if err := takeCgroup(ctx, cli, name); err != nil {
 			return err
 		}
@@ -830,6 +833,35 @@ func runUserLimits(ctx context.Context, cli *docker.Client, name string, limits 
 	}
 	if in.ExitCode != 0 {
 		return fmt.Errorf("lowering the per-user limits in %s failed (exit %d): %s", name, in.ExitCode, strings.TrimSpace(out.String()))
+	}
+	return nil
+}
+
+// cgroupHandOverCmd runs ContainerHandOver on Podman, which starts systemd
+// itself (on Docker bootMounts does it before systemd): the first process
+// start runs in the machine.
+var cgroupHandOverCmd = []string{bootVolumeDir + "/" + bootVolumeBin, "internal", "container-boot", "--cgroup"}
+
+// bootExec runs cmd as uid 0 in the container; what is "doing X in the
+// container %s".
+func bootExec(ctx context.Context, cli *docker.Client, name string, cmd []string, what string) error {
+	what = fmt.Sprintf(what, name)
+	x, err := cli.CreateExec(docker.CreateExecOptions{
+		Container: name, Cmd: cmd, User: "0:0", AttachStdout: true, AttachStderr: true, Context: ctx,
+	})
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	var out HeadBuffer
+	if err := cli.StartExec(x.ID, docker.StartExecOptions{OutputStream: &out, ErrorStream: &out, Context: ctx}); err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	in, err := cli.InspectExec(x.ID)
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	if in.ExitCode != 0 {
+		return fmt.Errorf("%s failed (exit %d): %s", what, in.ExitCode, strings.TrimSpace(out.String()))
 	}
 	return nil
 }

@@ -11,10 +11,15 @@ import (
 )
 
 // containerBoot makes the given bind-mounted dirs (/work, the home)
-// nosuid,nodev.
+// nosuid,nodev. --cgroup: only the root cgroup's hand-over, on an engine
+// that starts systemd itself (engine.ContainerHandOver).
 func containerBoot(_ context.Context, args []string) error {
 	fl := newFlags("internal container-boot")
+	cgroup := fl.Bool("cgroup", false, "")
 	parseFlags(fl, args)
+	if *cgroup {
+		return engine.ContainerHandOver()
+	}
 	return engine.ContainerBoot(fl.Args())
 }
 

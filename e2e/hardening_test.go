@@ -31,7 +31,9 @@ import (
 //   - limits: pids.max 16384, memory.max the host's minus a reserve, /tmp
 //     at most a quarter of that;
 //   - the cgroup root and its files are root's, not user-writable (rootless
-//     Podman's keep-id would give them to the user);
+//     Podman's keep-id would give them to the user); no process is in it
+//     and systemd hands pids down to the user's manager (a process there
+//     kept every controller off: "crun: controller pids is not available");
 //   - status warns that root in the machine is root on /work on a rootful
 //     engine, and (--verbose) that Docker machines run without AppArmor
 //     where the host has it.
@@ -155,6 +157,12 @@ func hardeningStory(t *testing.T, b string, d *plan.Distro) {
 			if strings.Contains(out, bad) {
 				t.Errorf("the user: %s\n%s", bad, indent(out))
 			}
+		}
+		// No process in the root, so systemd could turn the controllers on.
+		u := "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service"
+		got := m.sh(t, "echo \"procs [$(cat /sys/fs/cgroup/cgroup.procs | tr '\\n' ' ')] root [$(cat /sys/fs/cgroup/cgroup.subtree_control)] user [$(cat "+u+"/cgroup.controllers)]\"")
+		if !strings.Contains(got, "procs []") || !regexp.MustCompile(`root \[[^]]*\bpids\b[^]]*\] user \[[^]]*\bpids\b`).MatchString(got) {
+			t.Errorf("the root cgroup, want no process in it and pids handed down to the user's systemd: %s", got)
 		}
 		// systemd still manages it: the user's manager runs.
 		if got := m.sh(t, "systemctl --user is-system-running 2>&1 || true"); !strings.Contains(got, "running") && !strings.Contains(got, "degraded") {

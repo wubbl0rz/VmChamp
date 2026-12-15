@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,6 +50,7 @@ func containerBoot(root string, binds []string) error {
 		if err != nil {
 			return err
 		}
+		cgroupHandOver("/sys/fs/cgroup")
 		for _, b := range binds {
 			if err := remountNosuid(b); err != nil {
 				return err
@@ -90,6 +93,71 @@ func openCgroup(lock, writable func() error) error {
 		return err
 	}
 	return writable()
+}
+
+// ContainerHandOver (`vmchamp internal container-boot --cgroup`) is
+// cgroupHandOver where the engine starts systemd itself (Podman): the
+// first process start runs in the machine, before the tap client and any
+// login. systemd may be anywhere in its start: moved into init.scope
+// before it looks, it takes the parent as its root; after, the scope is
+// its own.
+func ContainerHandOver() error {
+	cgroupHandOver("/sys/fs/cgroup")
+	return nil
+}
+
+// cgroupInitScope is where systemd puts itself; started in it, it takes
+// the parent as its root (manager_setup_cgroup chops the suffix off).
+const cgroupInitScope = "init.scope"
+
+// cgroupWrite writes s into a cgroup file (tests replace it).
+var cgroupWrite = func(path, s string) error {
+	return os.WriteFile(path, []byte(s), 0)
+}
+
+// cgroupHandOver moves every process of the machine's root cgroup (PID 1,
+// this one) into init.scope and turns pids and memory on for the cgroups
+// below, before systemd runs. An engine's exec joins the root cgroup as
+// long as no controller is on there, and systemd moves the root's
+// processes out only once, at its start: a process that arrives after
+// that sits in the root, and the kernel then refuses systemd every
+// controller (EBUSY, no processes in a cgroup that hands controllers
+// down) for as long as it lives; the tap client lives as long as the
+// machine. No unit has a limit then, and rootless Podman runs nothing
+// ("crun: controller pids is not available"). With a controller on, the
+// engine cannot put a process into the root and takes PID 1's cgroup.
+// Best effort: left undone, the machine boots as before.
+func cgroupHandOver(dir string) {
+	scope := filepath.Join(dir, cgroupInitScope)
+	if err := os.Mkdir(scope, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return
+	}
+	has, _ := os.ReadFile(filepath.Join(dir, "cgroup.controllers"))
+	var on []string
+	for _, c := range []string{"pids", "memory"} {
+		if slices.Contains(strings.Fields(string(has)), c) {
+			on = append(on, "+"+c)
+		}
+	}
+	// Again while a process arrived meanwhile (an exec, a child of PID 1).
+	for range 100 {
+		procs, err := os.ReadFile(filepath.Join(dir, "cgroup.procs"))
+		if err != nil {
+			return
+		}
+		for _, pid := range strings.Fields(string(procs)) {
+			cgroupWrite(filepath.Join(scope, "cgroup.procs"), pid) // gone meanwhile: fine
+		}
+		busy := false
+		for _, c := range on {
+			if err := cgroupWrite(filepath.Join(dir, "cgroup.subtree_control"), c); errors.Is(err, unix.EBUSY) {
+				busy = true
+			}
+		}
+		if !busy {
+			return
+		}
+	}
 }
 
 // cgroupTypeErr: systemd needs a domain cgroup. A dockerd without delegated

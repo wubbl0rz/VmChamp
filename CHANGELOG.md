@@ -84,6 +84,9 @@ section after the version it tags).
 
 ### Fixed
 
+- Container machines: `podman run` in the machine no longer fails now
+  and then with "crun: controller pids is not available".
+
 - Container machines belong to one setup. On a Docker or Podman that
   several setups of one user share (another `VMCHAMP_DIR` or
   `XDG_CONFIG_HOME`, a test's), every setup listed all of them and took
