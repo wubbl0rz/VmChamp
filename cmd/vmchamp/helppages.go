@@ -200,7 +200,7 @@ NAME-ID/BRANCH, uncommitted work as NAME-ID/wip. Nothing is merged.`,
 	"rm": {
 		usage: []string{"rm [options]"},
 		about: `Remove the machine, settings, network rules, home, logs and ssh entry.
-Ask first. The shared image stays.`,
+Forget ssh keys only it had. Ask first. The shared image stays.`,
 		opts: [][2]string{
 			{"--all", "remove every project that has no machine left"},
 			{"--leftovers", "remove only what is left of projects that are gone"},

@@ -8,7 +8,7 @@ Remove the machine and what vmchamp keeps of the project.
 Usage: vmchamp rm [options]
 
 Remove the machine, settings, network rules, home, logs and ssh entry.
-Ask first. The shared image stays.
+Forget ssh keys only it had. Ask first. The shared image stays.
 
 Options:
   --all                   remove every project that has no machine left
@@ -27,9 +27,12 @@ Examples:
 ### What goes
 
 The machine, its settings, custom setup and network rules, its home on the
-host, its logs and its ssh entry. Directories opened with `vmchamp mounts
-open` are closed first. The base image stays: other projects share it. With several
-names, rm first checks them all; if one is unknown, it removes nothing.
+host, its logs and its ssh entry. The ssh keys of `vmchamp auth ssh add`
+that no other machine has are forgotten and leave the vmchamp ssh agent (the
+key files stay; `--all` and `--leftovers` do so too). Directories opened
+with `vmchamp mounts open` are closed first. The base image stays: other
+projects share it. With several names, rm first checks them all; if one is
+unknown, it removes nothing.
 
 ### When it asks
 

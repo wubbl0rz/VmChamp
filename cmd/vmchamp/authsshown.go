@@ -417,7 +417,8 @@ func sshAdd(ctx context.Context, w io.Writer, machine, file, name string, confir
 }
 
 // sshRm is vmchamp auth ssh rm [-m NAME] KEY: takes key from the project's
-// machine; a key no machine has any more is forgotten and unloaded.
+// machine; a key no machine has any more is forgotten and unloaded
+// (sshForget), also one that no machine had before.
 func sshRm(ctx context.Context, w io.Writer, machine, name string) error {
 	if err := settings.CheckSSHKeyName(name); err != nil {
 		return err
@@ -434,7 +435,24 @@ func sshRm(ctx context.Context, w io.Writer, machine, name string) error {
 	if err != nil {
 		return err
 	}
+	// What became of the key itself, once no machine has it.
+	forgot := func(none string) string {
+		forgotten, warns := sshForget([]string{name})
+		defer printSSHWarnings(w, warns)
+		switch {
+		case len(forgotten) == 0:
+			return ""
+		case len(warns) > 0:
+			return none + ": forgotten"
+		}
+		return none + ": forgotten and out of the vmchamp ssh agent"
+	}
 	if s == nil || !s.DropSSHKey(name) {
+		// A key left behind by a machine that is gone.
+		if aside := forgot("no machine had it"); aside != "" {
+			fmt.Fprintf(w, "removed key %s%s\n", ui.Bold(name), ui.Aside(aside))
+			return nil
+		}
 		fmt.Fprintf(w, "%s has no key %s\n", p.Name, name)
 		return nil
 	}
@@ -442,24 +460,8 @@ func sshRm(ctx context.Context, w io.Writer, machine, name string) error {
 		return err
 	}
 	aside := "at once"
-	used, err := sshKeyUsers(name)
-	if err != nil {
-		return err
-	}
-	if len(used) == 0 {
-		recs, err := sshRecords()
-		if err != nil {
-			return err
-		}
-		if rec, err := recs.Get(name); err == nil {
-			if up, err := sshUpstream(); err == nil {
-				_ = up.Unload(rec.Fingerprint)
-			}
-		}
-		if err := recs.Drop(name); err != nil {
-			return err
-		}
-		aside += " · no machine has it now: forgotten and out of the vmchamp ssh agent"
+	if a := forgot("no machine has it now"); a != "" {
+		aside += " · " + a
 	}
 	fmt.Fprintf(w, "removed key %s from %s%s\n", ui.Bold(name), ui.Bold(p.Name), ui.Aside(aside))
 	return nil

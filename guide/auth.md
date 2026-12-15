@@ -419,9 +419,10 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   not load stops the start with an error naming `vmchamp auth ssh load`;
   so does one with a passphrase without a terminal to ask on. No lifetime: a key stays until a reboot,
   `vmchamp auth ssh unload`, or until `vmchamp auth ssh rm` takes it from
-  the last machine that has it. `vmchamp rm` of a machine neither unloads
-  its keys nor forgets them: take them from the machine first with
-  `vmchamp auth ssh rm KEY`.
+  the last machine that has it. `vmchamp rm` of a machine does the same
+  for the keys that no other machine has: it forgets and unloads them (the
+  key files stay). `vmchamp auth ssh rm KEY` also forgets a key that no
+  machine has.
 - **What vmchamp records** of a key, in `~/.config/vmchamp/ssh-keys/NAME.toml`:
   its name, the path of the private key and the SHA256 fingerprint of its
   `.pub` (no secret). A key file whose key is not that one any more is not
