@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os/exec"
 	"strings"
@@ -12,6 +13,32 @@ import (
 
 // machineSubdirsTimeout bounds machineSubdirs: a shell waits for completion.
 const machineSubdirsTimeout = 2 * time.Second
+
+// machineSubdirsMax bounds what machineSubdirs reads of the machine: a
+// listing is small, and a machine must not make a Tab cost memory.
+const machineSubdirsMax = 1 << 20
+
+// limitedOutput runs c and returns its stdout, at most max bytes: a
+// command that prints more is killed and gives an error.
+func limitedOutput(c *exec.Cmd, max int64) ([]byte, error) {
+	out, err := c.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Start(); err != nil {
+		return nil, err
+	}
+	b, rerr := io.ReadAll(io.LimitReader(out, max+1))
+	if int64(len(b)) > max {
+		c.Process.Kill()
+		c.Wait()
+		return nil, errors.New("more output than a listing has")
+	}
+	if err := c.Wait(); err != nil {
+		return nil, err
+	}
+	return b, rerr
+}
 
 // machineSubdirs lists the dirs in dir (absolute, ending in /) in the
 // running machine over its ssh entry (conf, alias): their names, hidden
@@ -32,7 +59,7 @@ exit 0`
 	c := exec.CommandContext(ctx, ssh, "-F", conf, "-o", "BatchMode=yes", "-o", "ConnectTimeout=2", alias, "sh -c "+shq.Quote(script))
 	c.Stdin, c.Stderr = nil, io.Discard
 	c.WaitDelay = 200 * time.Millisecond
-	out, err := c.Output()
+	out, err := limitedOutput(c, machineSubdirsMax)
 	if err != nil || len(out) == 0 {
 		return nil
 	}
