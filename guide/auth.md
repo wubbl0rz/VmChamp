@@ -134,6 +134,9 @@ browser login per machine. With it you log in once:
    `filtered` with one rule: `allow name/https @claude-code:@https`. It
    installs Claude Code there with mise (below) and runs `claude auth
    login`: open the URL it shows in your browser and paste the code back.
+   A project machine that already has the name `auth` is never taken for
+   it: the auth commands then refuse and name the command that frees
+   the name.
    Then it stops the login machine.
 2. `vmchamp auth add -m NAME claude` for each machine that should use it
    (none by default; it sets the setting `auth`, the row `logins` of
@@ -443,7 +446,13 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   key in that machine for 10 minutes; two wrong tries deny it. A machine
   has one question open at a time: a second use waits for the first, and a
   new question replaces one whose command you ended. The 10 minutes end
-  early when the machine stops. The notification is urgent and stays until the
+  early when the machine stops. Four wrong codes within an hour lock the
+  machine out of its keys with confirm for an hour, twice as long each
+  time it happens again, up to 24 hours: every use is then refused
+  without a question, and no code is taken (`vmchamp logs --bridge` says
+  until when). After a question that was not allowed the next one comes
+  not before 5 seconds, later each time, up to 5 minutes; an allowed one
+  ends that. The notification is urgent and stays until the
   question is over; vmchamp then takes it away. Without a desktop (over ssh)
   the notice comes as OSC 777 in your terminal, which knows no urgency and
   no end. Where neither reaches you, the use is denied at once (a line in
