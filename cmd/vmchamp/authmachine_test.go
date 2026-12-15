@@ -35,7 +35,7 @@ func loginMachineMade(t *testing.T) *fakeEnv {
 	if err := os.MkdirAll(filepath.Dir(conf), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(conf, []byte("backend = \"vm\"\ndistro = \"debian\"\ncpus = 1\nmemory = 1024\nnetwork = \"all\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(conf, []byte("name = \"vmchamp-auth\"\nbackend = \"vm\"\ndistro = \"debian\"\ncpus = 1\nmemory = 1024\nnetwork = \"all\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s, err := settings.Load(conf)
@@ -134,6 +134,9 @@ func TestLoginMachineHidden(t *testing.T) {
 		}
 	}
 
+	if got := ui.Plain(logsCommand(p, "build")); got != "vmchamp logs --build --auth" {
+		t.Errorf("logs hint: %q", got)
+	}
 	out, err := plainOut(t, func() error { return ls(e.ctx, nil) })
 	if err != nil || strings.Contains(out, project.LoginName) {
 		t.Errorf("ls: %v\n%s", err, out)
@@ -161,8 +164,13 @@ func TestLoginMachineHidden(t *testing.T) {
 	// self status shows it as vmchamp's own, not as a machine of the user.
 	m := engine.Machine{Name: p.VM(), State: "exited", Backend: engine.BackendVM, Labels: map[string]string{engine.ScratchLabel: "true"}}
 	s := check.Machines(&check.Env{Machines: []engine.Machine{m}})
-	if len(s.Items) != 2 || s.Items[0].Brief != "no machines" || s.Items[1].Label != "login machine" || s.Items[1].Detail != project.LoginName+" · exited" {
-		t.Errorf("self status: %+v", s.Items)
+	if len(s.Items) != 1 || s.Items[0].Brief != "no machines" {
+		t.Errorf("self status, stopped: %+v", s.Items)
+	}
+	m.State, m.NetdDown = "running", true
+	s = check.Machines(&check.Env{Machines: []engine.Machine{m}})
+	if len(s.Items) != 2 || s.Items[1].Label != "login machine" || s.Items[1].Status != check.Warn || ui.Plain(s.Items[1].Hint) != "vmchamp self repair · removes it and its logins" {
+		t.Errorf("self status, a helper down: %+v", s.Items)
 	}
 }
 

@@ -1274,7 +1274,11 @@ func copyFrom(w io.Writer, path string, off int64) (int64, error) {
 // project unless it is the current directory's.
 func logsCommand(p *project.Project, source string) string {
 	c := "vmchamp logs --" + optionOf(source)
-	if !slices.ContainsFunc(logSources, func(s logSource) bool { return s.name == source && s.builder }) && otherProject(p) != "" {
+	switch {
+	case slices.ContainsFunc(logSources, func(s logSource) bool { return s.name == source && s.builder }):
+	case p.IsLogin():
+		c += " --auth" // no -m reaches it
+	case otherProject(p) != "":
 		c += projectOpt(p)
 	}
 	return ui.Cyan(c)

@@ -491,8 +491,6 @@ func (s *Settings) setText(k, v string) (err error) {
 	case "name":
 		if v != "" && !project.ValidName(v) {
 			err = fmt.Errorf("%q is not a valid name", v)
-		} else if project.Reserved(v) {
-			err = fmt.Errorf("%s is the login machine of vmchamp auth", v)
 		}
 		s.Name = v
 	case "distro":

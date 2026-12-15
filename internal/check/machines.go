@@ -81,8 +81,11 @@ func machinesSection(ms []engine.Machine, msErr error, pr probes) Section {
 	for i := range ms {
 		m := &ms[i]
 		if m.Name == project.Login().VM() {
-			// vmchamp's own, not the user's: an item of its own.
-			login = append(login, loginItem(m, pr))
+			// vmchamp's own, not the user's: an item of its own when
+			// something is wrong (the verbose table lists it).
+			if it := loginItem(m, pr); it.Status != Info {
+				login = append(login, it)
+			}
 			continue
 		}
 		n++
