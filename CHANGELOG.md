@@ -72,6 +72,9 @@ section after the version it tags).
 
 ### Fixed
 
+- `vmchamp self status` no longer warns about old base images right after
+  `self rebuild`: only the current bases count; older ones show apart.
+
 - `vmchamp auth` with a machine that still runs from before an upgrade: no
   "unknown tool" any more. It says that the machine needs one restart.
 

@@ -45,13 +45,14 @@ func TestImageItems(t *testing.T) {
 	day := int64(24 * 3600)
 	imgs := []docker.APIImages{
 		{RepoTags: []string{plan.LayerRepo + ":abc"}, Size: 1 << 30}, // a feature layer: not counted
-		{RepoTags: []string{plan.BaseRepo + ":abc"}, Size: 512 << 20, Created: now.Unix() - 9*day},
-		{RepoTags: []string{plan.BaseRepo + ":def"}, Size: 512 << 20, Created: now.Unix() - 1*day},
+		{ID: "a", RepoTags: []string{plan.BaseRepo + ":abc"}, Size: 512 << 20, Created: now.Unix() - 9*day},
+		{ID: "d", RepoTags: []string{plan.BaseRepo + ":def"}, Size: 512 << 20, Created: now.Unix() - 1*day},
 		{RepoTags: []string{"<none>:<none>"}, Size: 100 << 20},
 		{Size: 100 << 20},
 		{RepoTags: []string{"postgres:16"}, Size: 400 << 20},
 	}
-	its := imageItems(imgs, now)
+	own := baseIDs{current: map[string]bool{"a": true, "d": true}}
+	its := imageItems(imgs, own, now)
 	want := []struct {
 		label, detail string
 		status        Status
@@ -70,20 +71,62 @@ func TestImageItems(t *testing.T) {
 		}
 	}
 	// A fresh base, nothing dangling: just the count.
-	if its := imageItems(imgs[2:3], now); len(its) != 1 || its[0].Status != Info || its[0].Hint != "" || its[0].Brief != "1 base image" {
+	if its := imageItems(imgs[2:3], own, now); len(its) != 1 || its[0].Status != Info || its[0].Hint != "" || its[0].Brief != "1 base image" {
 		t.Errorf("fresh: %+v", its)
 	}
-	if its := imageItems(nil, now); len(its) != 0 {
+	if its := imageItems(nil, own, now); len(its) != 0 {
 		t.Errorf("none: %+v", its)
 	}
 	// Podman's names: localhost/ (built), docker.io/library/ (tagged).
 	podman := []docker.APIImages{
-		{RepoTags: []string{"localhost/" + plan.BaseRepo + ":abc"}, Created: now.Unix()},
-		{RepoTags: []string{"docker.io/library/" + plan.BaseRepo + ":def"}, Created: now.Unix()},
+		{ID: "a", RepoTags: []string{"localhost/" + plan.BaseRepo + ":abc"}, Created: now.Unix()},
+		{ID: "d", RepoTags: []string{"docker.io/library/" + plan.BaseRepo + ":def"}, Created: now.Unix()},
 		{RepoTags: []string{"docker.io/library/debian:stable-slim"}, Created: now.Unix()},
 	}
-	if its := imageItems(podman, now); len(its) != 1 || its[0].Brief != "2 base images" {
+	if its := imageItems(podman, own, now); len(its) != 1 || its[0].Brief != "2 base images" {
 		t.Errorf("podman: %+v", its)
+	}
+}
+
+// Right after vmchamp self rebuild the current bases are fresh: older ones
+// (a machine still on one, an earlier build, another setup's) neither warn
+// about their age nor count as this setup's current bases.
+func TestImageItemsAfterRebuild(t *testing.T) {
+	now := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
+	day := int64(24 * 3600)
+	imgs := []docker.APIImages{
+		{ID: "new-vm", RepoTags: []string{plan.BaseRepo + ":vm"}, Size: 1 << 30, Created: now.Unix() - 60},
+		{ID: "new-ct", RepoTags: []string{plan.BaseRepo + ":ct"}, Size: 1 << 30, Created: now.Unix() - 60},
+		{ID: "old-used", RepoTags: []string{plan.BaseRepo + ":old1"}, Size: 1 << 30, Created: now.Unix() - 16*day},
+		{ID: "old", RepoTags: []string{plan.BaseRepo + ":old2"}, Size: 1 << 30, Created: now.Unix() - 12*day},
+		{ID: "other-setup", RepoTags: []string{plan.BaseRepo + ":other"}, Size: 1 << 30, Created: now.Unix() - 20*day},
+	}
+	refs := map[string]engine.Base{
+		"vmchamp-base:vm": {ID: "new-vm"}, "vmchamp-base:ct": {ID: "new-ct"},
+		"vmchamp-base:gone": {ID: "old"}, // recorded, but no machine of this setup is of it
+	}
+	ms := []engine.Machine{
+		{Labels: map[string]string{engine.BaseRefLabel: "vmchamp-base:vm", engine.BaseIDLabel: "old-used"}},
+		{Labels: map[string]string{engine.BaseRefLabel: "vmchamp-base:ct", engine.BaseIDLabel: "new-ct"}},
+	}
+	its := imageItems(imgs, basesOf(refs, ms), now)
+	if len(its) != 2 {
+		t.Fatalf("got %+v", its)
+	}
+	if b := its[0]; b.Label != "base images" || b.Status != Info || b.Hint != "" || b.Brief != "2 base images" {
+		t.Errorf("current: %+v", b)
+	}
+	if o := its[1]; o.Label != "older base images" || o.Status != Info || o.Brief != "3 older base images" ||
+		o.Detail != "3 (3.0 GiB) · 1 with machines on them · of earlier builds or other setups" || !strings.HasPrefix(o.Hint, "vmchamp start") {
+		t.Errorf("older: %+v", o)
+	}
+	// The same, 8 days later: now the current ones warn.
+	if its := imageItems(imgs, basesOf(refs, ms), now.Add(8*24*time.Hour)); its[0].Status != Warn || its[0].Detail != "2 (2.0 GiB) · oldest built 8d ago" {
+		t.Errorf("8 days later: %+v", its[0])
+	}
+	// No machine: nothing is current, nothing warns.
+	if its := imageItems(imgs, basesOf(refs, nil), now); len(its) != 1 || its[0].Status != Info || its[0].Hint != "" {
+		t.Errorf("no machines: %+v", its)
 	}
 }
 

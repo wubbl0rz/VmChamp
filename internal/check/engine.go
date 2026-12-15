@@ -182,7 +182,7 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 	if err != nil {
 		items = append(items, Item{Status: Warn, Label: "images", Detail: "cannot list them: " + oneLine(err.Error())})
 	} else {
-		items = append(items, imageItems(imgs, time.Now())...)
+		items = append(items, imageItems(imgs, ownBases(cli, e.Machines), time.Now())...)
 	}
 	return items, false
 }
@@ -237,33 +237,88 @@ type imageCount struct {
 
 func (c imageCount) String() string { return fmt.Sprintf("%d (%s)", c.n, ui.Bytes(c.size)) }
 
-// imageItems sums up vmchamp's images, and the dangling ones, at now.
-// Sizes count shared layers once per image: an upper bound.
-func imageItems(imgs []docker.APIImages, now time.Time) []Item {
-	var base, dangling imageCount
+// baseIDs are the base images of this setup on an engine, by ID: current,
+// those its next start or vmchamp self rebuild uses (recorded, a ref one of
+// its machines is of), and inUse, those its machines are on.
+type baseIDs struct{ current, inUse map[string]bool }
+
+// ownBases are the base images of this setup (its record, machines ms) on
+// cli's engine.
+func ownBases(cli *docker.Client, ms []engine.Machine) baseIDs {
+	ids := baseIDs{current: map[string]bool{}, inUse: map[string]bool{}}
+	eid, err := engine.BaseEngine(cli)
+	if err != nil {
+		return ids
+	}
+	recorded, _ := engine.Bases()
+	return basesOf(recorded[eid], ms)
+}
+
+// basesOf are the base images of a setup with the records refs of one
+// engine and machines ms.
+func basesOf(refs map[string]engine.Base, ms []engine.Machine) baseIDs {
+	ids := baseIDs{current: map[string]bool{}, inUse: map[string]bool{}}
+	for _, m := range ms {
+		if b, ok := refs[m.Labels[engine.BaseRefLabel]]; ok && b.ID != "" {
+			ids.current[b.ID] = true
+		}
+		if id := m.Labels[engine.BaseIDLabel]; id != "" {
+			ids.inUse[id] = true
+		}
+	}
+	return ids
+}
+
+// imageItems sums up vmchamp's images, and the dangling ones, at now. Only
+// the current bases of own count for their age: older ones (a machine
+// still on one, other setups', earlier vmchamp builds') stay until removed,
+// and self rebuild does not touch them. Sizes count shared layers once per
+// image: an upper bound.
+func imageItems(imgs []docker.APIImages, own baseIDs, now time.Time) []Item {
+	var cur, older, dangling imageCount
 	var oldest int64
+	inUse := 0
 	for _, img := range imgs {
 		switch tags := realTags(img.RepoTags); {
 		case len(tags) == 0:
 			dangling.n++
 			dangling.size += img.Size
-		case hasTagPrefix(tags, plan.BaseRepo+":"):
-			base.n++
-			base.size += img.Size
+		case !hasTagPrefix(tags, plan.BaseRepo+":"):
+		case own.current[img.ID]:
+			cur.n++
+			cur.size += img.Size
 			if oldest == 0 || img.Created < oldest {
 				oldest = img.Created
+			}
+		default:
+			older.n++
+			older.size += img.Size
+			if own.inUse[img.ID] {
+				inUse++
 			}
 		}
 	}
 	var items []Item
-	if base.n > 0 {
+	if cur.n > 0 {
 		built := time.Unix(oldest, 0)
-		b := Item{Status: Info, Label: "base images", Brief: plural(base.n, "base image")}
+		b := Item{Status: Info, Label: "base images", Brief: plural(cur.n, "base image")}
 		if now.Sub(built) > baseMaxAge {
-			b.Status, b.Detail = Warn, base.String()+" · oldest built "+ui.AgoAt(built, now)
+			b.Status, b.Detail = Warn, cur.String()+" · oldest built "+ui.AgoAt(built, now)
 			b.Hint = "vmchamp self rebuild · rebuilds them with fresh packages"
 		}
 		items = append(items, b)
+	}
+	if older.n > 0 {
+		d := older.String()
+		if inUse > 0 {
+			d += fmt.Sprintf(" · %d with machines on them", inUse)
+		}
+		d += " · of earlier builds or other setups"
+		it := Item{Status: Info, Label: "older base images", Brief: plural(older.n, "older base image"), Detail: d}
+		if inUse > 0 {
+			it.Hint = "vmchamp start · offers a machine on an older base the current one"
+		}
+		items = append(items, it)
 	}
 	if dangling.n > 0 {
 		items = append(items, Item{Status: Info, Label: "dangling images", Detail: dangling.String(),

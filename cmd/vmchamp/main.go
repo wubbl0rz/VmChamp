@@ -399,7 +399,7 @@ func parseFlags(fl *flag.FlagSet, args []string) {
 
 // imageLabel records the ID of the base image a VM was made from, so start
 // can tell when a newer base exists (7-day question, self rebuild).
-const imageLabel = "vmchamp.image"
+const imageLabel = engine.BaseIDLabel
 
 // builtLabel records when a VM's base image was built (RFC 3339), for the
 // rebuild hint.
@@ -422,7 +422,7 @@ func machineBase(m *engine.Machine, ref string) (eng string, b engine.Base, ok b
 
 // refLabel records the base image ref a machine was made of. A new ref
 // alone does not outdate the machine (plan.MachineRev does).
-const refLabel = "vmchamp.ref"
+const refLabel = engine.BaseRefLabel
 
 // userLabel records the machine user's name: a different name in the
 // config means a new machine (replaceReasons).
