@@ -124,6 +124,10 @@ const claudeStopWait = 2 * time.Minute
 var claudeLoginStop = func(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), claudeStopWait)
 	defer cancel()
+	// Not a project machine that has its name (authMachine).
+	if _, err := authMachine(ctx, authProject()); err != nil {
+		return err
+	}
 	return vmchampSelfQuiet(ctx, "stop", "-m", authName)
 }
 

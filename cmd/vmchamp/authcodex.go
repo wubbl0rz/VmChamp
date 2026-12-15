@@ -898,7 +898,7 @@ func codexAsk(ctx context.Context, w io.Writer, r *authReport, now time.Time) {
 // problems go to r. It asks no machine.
 func codexPart(ctx context.Context, w io.Writer, r *authReport, p *project.Project, now time.Time) error {
 	m, err := authMachine(ctx, p)
-	if err != nil {
+	if err != nil && !loginTaken(r, err) {
 		return err
 	}
 	l, lerr := codexHostLogin()

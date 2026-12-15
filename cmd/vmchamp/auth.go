@@ -875,8 +875,52 @@ func authCmd(ctx context.Context, args []string) error {
 }
 
 // authMachine is the login machine and its backend; nil if there is none.
+// A machine of its name that is not the scratch machine of this setup (a
+// project in a directory named auth, made before the first login) is a
+// loginTakenError: no login is run, read or ended in a project machine.
 var authMachine = func(ctx context.Context, p *project.Project) (*engine.Machine, error) {
-	return findVM(ctx, p, savedBackend(p), io.Discard)
+	m, err := findVM(ctx, p, savedBackend(p), io.Discard)
+	if err != nil || m == nil {
+		return nil, err
+	}
+	if who := takenBy(p, m); who != "" {
+		return nil, &loginTakenError{who: who, dir: m.Labels[engine.ProjectLabel]}
+	}
+	return m, nil
+}
+
+// loginTakenError: the machine with the name of the login machine belongs
+// to who (dir: its project directory, "" when it has none).
+type loginTakenError struct{ who, dir string }
+
+// what is the problem, fix the command that solves it ("" when vmchamp
+// has none).
+func (e *loginTakenError) what() string {
+	return fmt.Sprintf("the login machine needs the name %s, taken by %s", authName, e.who)
+}
+
+func (e *loginTakenError) fix() string {
+	if e.dir == "" {
+		return ""
+	}
+	return "vmchamp rm" + machineOpt(e.dir)
+}
+
+func (e *loginTakenError) Error() string {
+	if e.fix() == "" {
+		return e.what() + ": remove that machine, then run this again"
+	}
+	return e.what() + ": " + ui.Cyan(e.fix()) + " · removes that machine, then run this again"
+}
+
+// loginTaken adds the loginTakenError in err to r, once, and tells whether
+// err is one: the status goes on as without a login machine.
+func loginTaken(r *authReport, err error) bool {
+	e, ok := errors.AsType[*loginTakenError](err)
+	if ok && !slices.ContainsFunc(r.problems, func(p authProblem) bool { return p.what == e.what() }) {
+		r.add(ui.KindError, e.what(), e.fix())
+	}
+	return ok
 }
 
 // vmchampSelf runs this vmchamp with args, on the user's terminal.
@@ -1120,8 +1164,25 @@ func loginStart(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		return errors.New("usage: vmchamp internal login-start")
 	}
-	startLogin = true
-	return startArgs(ctx, []string{"-m", authName, "--detach"}, false)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	// The scratch machine itself: -m auth is also a directory ./auth.
+	p := authProject()
+	path, err := p.SettingsFile()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); err != nil {
+		if m, err := authMachine(ctx, p); err != nil || m == nil {
+			return cmp.Or(err, errNoLoginMachine)
+		}
+	}
+	useSavedEngine(p)
+	engine.SetLockOwner("start " + p.Name)
+	startLogin, detach, startPairs = true, true, nil
+	return startProject(ctx, p, home, false)
 }
 
 // loginMachineBoot starts the stopped login machine (loginStart); the
