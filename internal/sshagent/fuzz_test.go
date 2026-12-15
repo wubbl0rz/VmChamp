@@ -119,7 +119,8 @@ func FuzzWhat(f *testing.F) {
 		fuzzText(t, "With", u.With("github"), 400)
 		title, body := QuestionText(Question{Machine: "m1", Key: "github", Use: u}, "able-acid")
 		fuzzText(t, "title", title, 400)
-		fuzzText(t, "body", body, 100)
+		// The command has a line of its own: one line end is the body's own.
+		fuzzText(t, "body", strings.Replace(body, "\n", " ", 1), 100)
 
 		var sig struct{ Namespace, Reserved, Hash, H string }
 		isSig := bytes.HasPrefix(data, []byte("SSHSIG")) && ssh.Unmarshal(data[6:], &sig) == nil
@@ -535,7 +536,8 @@ func FuzzServeConn(f *testing.F) {
 			}
 			title, body := QuestionText(q, "able-acid")
 			fuzzText(t, "title", title, 400)
-			fuzzText(t, "body", body, 100)
+			// The command has a line of its own: one line end is the body's own.
+			fuzzText(t, "body", strings.Replace(body, "\n", " ", 1), 100)
 		}
 		for _, l := range logs {
 			fuzzText(t, "log line", l, 1000)
