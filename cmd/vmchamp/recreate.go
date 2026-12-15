@@ -24,9 +24,9 @@ type recreatePlan struct {
 // planRecreate plans for p's machine m (nil: none); a running m is an
 // error saying how to stop it first.
 func planRecreate(p *project.Project, m *engine.Machine, features []string) (recreatePlan, error) {
-	if m != nil && m.Running() {
+	if m != nil && m.Alive() {
 		stop, start := recreateCommands(p)
-		return recreatePlan{}, fmt.Errorf("%s is running: --recreate replaces only a stopped machine\n  %s", p.Name, ui.Cyan(stop+" && "+start))
+		return recreatePlan{}, fmt.Errorf("%s is %s: --recreate replaces only a stopped machine\n  %s", p.Name, m.State, ui.Cyan(stop+" && "+start))
 	}
 	r := recreatePlan{replace: m != nil, layer: len(features) > 0}
 	if p.Dir != "" {

@@ -139,6 +139,9 @@ func qemuArgs(s VMSpec, vendor string) []string {
 		if d.NoFlush {
 			cache = "unsafe"
 		}
+		// No werror/rerror: QEMU's default pauses the guest when the host has
+		// no space for a write (io-error) and tries it again when continued
+		// (vmResume), which keeps the guest's file system whole.
 		drive := "file=" + qemuOpt(d.Path) + ",format=" + cmp.Or(d.Format, FormatRaw) + ",if=none,id=" + id +
 			",cache=" + cache + ",aio=threads,discard=unmap,detect-zeroes=unmap"
 		if d.ReadOnly {

@@ -102,7 +102,7 @@ func TestAuthChangeSSH(t *testing.T) {
 	p := &project.Project{Name: "api", Dir: "/src/api"}
 	s := &settings.Settings{Auth: []string{"claude"}}
 	var b strings.Builder
-	changed, err := changeAuth(&b, p, s, true, []string{"ssh"})
+	changed, err := changeAuth(&b, p, s, true, []string{"ssh"}, nil)
 	if err != nil || !changed || !slices.Equal(s.Auth, []string{"claude", "ssh"}) {
 		t.Fatalf("add: %v %v %q", changed, err, s.Auth)
 	}
@@ -117,7 +117,7 @@ func TestAuthChangeSSH(t *testing.T) {
 		t.Errorf("hint:\n%s", out)
 	}
 	b.Reset()
-	if changed, err = changeAuth(&b, p, s, false, []string{"ssh"}); err != nil || !changed || !slices.Equal(s.Auth, []string{"claude"}) {
+	if changed, err = changeAuth(&b, p, s, false, []string{"ssh"}, nil); err != nil || !changed || !slices.Equal(s.Auth, []string{"claude"}) {
 		t.Errorf("rm: %v %v %q", changed, err, s.Auth)
 	}
 	if out := b.String(); !strings.Contains(out, "api  auth: ssh removed · it has no keys any more · the next vmchamp start") || !strings.Contains(out, "takes the agent out of its ssh entry") {

@@ -212,8 +212,8 @@ func moveProject(ctx context.Context, env moveEnv, p *project.Project, newDir st
 	if err != nil {
 		return nil, fmt.Errorf("cannot tell whether %s has a machine (%v); move removes a stopped one, so it needs the engine to answer", p.Name, err)
 	}
-	if m != nil && m.Running() {
-		return nil, fmt.Errorf("%s is running: %s first", p.Name, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
+	if m != nil && m.Alive() {
+		return nil, fmt.Errorf("%s is %s: %s first", p.Name, m.State, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
 	}
 	if len(plan) == 0 && m == nil && !moveDir {
 		return nil, fmt.Errorf("%s is no vmchamp project: no settings, rules, home or machine", tildePath(p.Dir))

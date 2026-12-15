@@ -256,6 +256,9 @@ func (r *statusReport) header(out io.Writer) {
 		r.stateHint = check.Item{Label: "no machine yet", Hint: "vmchamp start" + r.target}
 	case r.running:
 		state = ui.Green("running")
+	case m.Halted():
+		state = ui.Yellow(m.State)
+		// What halts it and what to run: the machines check says (check.Machines).
 	default:
 		state = ui.Yellow(m.State)
 		r.stateHint = check.Item{Label: "the machine does not run", Hint: "vmchamp start" + r.target}
@@ -421,6 +424,12 @@ func (r *statusReport) sections() []check.Section {
 		// The next start resizes it. A warning, since an Info shows only with --verbose.
 		sections = append(sections, check.Section{Title: "machine", Items: []check.Item{{
 			Status: check.Warn, Label: p.Name, Detail: r.rs.String() + " (" + appliedWhen(m, r.rs) + ")", Hint: appliesBy(m, r.why, r.rs, hereOpt(p)),
+		}}})
+	}
+	if tools := authWaitsRestart(p, s, m); len(tools) > 0 {
+		sections = append(sections, check.Section{Title: "auth", Items: []check.Item{{
+			Status: check.Warn, Label: p.Name,
+			Detail: "started by another vmchamp version: it gets the login of " + strings.Join(tools, ", ") + " after a restart", Hint: restartCmd(hereOpt(p)),
 		}}})
 	}
 	if len(r.netItems) > 0 {

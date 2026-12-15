@@ -980,6 +980,10 @@ func (b DockerBackend) Boot(ctx context.Context, log io.Writer, m *Machine) erro
 	if c.Config == nil {
 		return fmt.Errorf("the engine tells nothing of the container %s's config", m.Name)
 	}
+	if c.State.Paused {
+		// Paused by hand (docker pause): the engine refuses to start it.
+		return cli.UnpauseContainer(m.Name)
+	}
 	// Only Docker containers made with containerInit wait for bootMounts.
 	mounts := slices.Equal(c.Config.Entrypoint, containerInit)
 	var binds []string
@@ -1024,6 +1028,13 @@ func (b DockerBackend) Stop(ctx context.Context, log io.Writer, name string) err
 	}
 	if eng, err := EngineID(cli); err == nil {
 		stopContainerNetd(eng, name)
+	}
+	// A paused container gets no signal: the engine would wait the whole
+	// timeout and kill it. Continued, its systemd shuts down as usual.
+	if c, err := cli.InspectContainerWithOptions(docker.InspectContainerOptions{ID: name, Context: ctx}); err == nil && c.State.Paused {
+		if err := cli.UnpauseContainer(name); err != nil {
+			fmt.Fprintf(log, "warning: continuing the paused container %s to stop it: %v\n", name, err)
+		}
 	}
 	err = cli.StopContainerWithContext(name, dockerStopTimeout, ctx)
 	var notRunning *docker.ContainerNotRunning

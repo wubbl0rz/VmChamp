@@ -98,9 +98,14 @@ func escapeMarkup(t string) string {
 // osc777 is the terminal sequence of a notice: OSC 777 ; notify ;
 // title ; body ST. The texts are NoticeText's, without a control
 // character, so nothing ends it early; ";" becomes "," for terminals
-// that split all of it at ";".
+// that split all of it at ";". A line break (a question's body has one,
+// for the desktop) becomes a space: it would be a control character in
+// the sequence.
 func osc777(title, body string) string {
-	return "\x1b]777;notify;" + strings.ReplaceAll(title, ";", ",") + ";" + strings.ReplaceAll(body, ";", ",") + "\x1b\\"
+	f := func(t string) string {
+		return strings.NewReplacer(";", ",", "\r\n", " ", "\n", " ", "\r", " ").Replace(t)
+	}
+	return "\x1b]777;notify;" + f(title) + ";" + f(body) + "\x1b\\"
 }
 
 // notifyEvery is the time between two notices past the burst.

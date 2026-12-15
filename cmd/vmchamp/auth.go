@@ -195,7 +195,11 @@ func guestAuthRunner(b engine.Backend, p *project.Project, tool string, wait fun
 			return &engine.ExecError{Command: argv, Code: xe.Code}
 		}
 		if err != nil {
-			if e := strings.TrimSpace(errOut.String()); e != "" {
+			e := strings.TrimSpace(errOut.String())
+			if herr := helperError(ctx, p, err, e); herr != err {
+				return herr // a helper of another vmchamp (oldhelper.go)
+			}
+			if e != "" {
 				err = fmt.Errorf("%w: %.200q", err, e)
 			}
 		}
@@ -744,7 +748,7 @@ func authChange(ctx context.Context, w io.Writer, add bool, machine string, tool
 	if err != nil {
 		return err
 	}
-	changed, err := changeAuth(w, p, s, add, tools)
+	changed, err := changeAuth(w, p, s, add, tools, func(tool string) bool { return add && authAddOld(ctx, p, tool) })
 	if err != nil || !changed {
 		return err
 	}
@@ -769,7 +773,7 @@ func authChange(ctx context.Context, w io.Writer, add bool, machine string, tool
 // changeAuth adds tools to s's setting auth (add) or removes them,
 // reporting on w; s is nil without settings. An unknown tool is an error;
 // one already there, or not there to remove, is only reported.
-func changeAuth(w io.Writer, p *project.Project, s *settings.Settings, add bool, tools []string) (changed bool, err error) {
+func changeAuth(w io.Writer, p *project.Project, s *settings.Settings, add bool, tools []string, old func(tool string) bool) (changed bool, err error) {
 	if s == nil {
 		return false, fmt.Errorf("%s has no settings yet: %s first", p.Name, ui.Cyan(setupCommand(p)))
 	}
@@ -809,7 +813,7 @@ func changeAuth(w io.Writer, p *project.Project, s *settings.Settings, add bool,
 	}
 	verb := map[bool]string{true: "added", false: "removed"}[add]
 	for _, t := range done {
-		fmt.Fprintf(w, "%s  auth: %s %s%s\n", ui.Bold(p.Name), t, verb, ui.Aside(authApplies(p, t, add)))
+		fmt.Fprintf(w, "%s  auth: %s %s%s\n", ui.Bold(p.Name), t, verb, ui.Aside(authApplies(p, t, add, old != nil && old(t))))
 	}
 	return true, nil
 }
@@ -817,8 +821,11 @@ func changeAuth(w io.Writer, p *project.Project, s *settings.Settings, add bool,
 // authApplies says when tool t's change (add or rm) reaches p's machine:
 // claude's bridge, live; ssh's entry, written by the next start (a running
 // machine needs no restart).
-func authApplies(p *project.Project, t string, add bool) string {
+func authApplies(p *project.Project, t string, add, old bool) string {
 	switch {
+	case old:
+		// authAddOld: the helper in the running machine does not know t.
+		return "it was started by another vmchamp version and gets the login after " + ui.Cyan(restartCmd(hereOpt(p)))
 	case t == "ssh" && add:
 		return "the next " + ui.Cyan("vmchamp start"+hereOpt(p)) + " writes it into its ssh entry, no restart"
 	case t == "ssh":
@@ -1220,6 +1227,7 @@ func loginMachineUp(ctx context.Context, p *project.Project) (m *engine.Machine,
 	if m, err = authMachine(ctx, p); err != nil {
 		return nil, false, err
 	}
+	halted := m != nil && m.Halted()
 	switch {
 	case m == nil:
 		path, err := p.SettingsFile()
@@ -1242,7 +1250,8 @@ func loginMachineUp(ctx context.Context, p *project.Project) (m *engine.Machine,
 			return nil, false, err
 		}
 	default:
-		return m, false, nil
+		m, err = loginCurrent(ctx, p, m)
+		return m, false, err
 	}
 	if m, err = authMachine(ctx, p); err != nil {
 		return nil, false, err
@@ -1250,7 +1259,11 @@ func loginMachineUp(ctx context.Context, p *project.Project) (m *engine.Machine,
 	if m == nil {
 		return nil, false, fmt.Errorf("the login machine %s is not there after its start", authName)
 	}
-	return m, true, nil
+	if halted {
+		// Continued, not booted: it has the helper it was started with.
+		m, err = loginCurrent(ctx, p, m)
+	}
+	return m, true, err
 }
 
 // claudeLoginUp is the login machine p's claudeRun for vmchamp auth claude
@@ -1302,7 +1315,7 @@ func (c *claudeToldCmd) spread(ctx context.Context, t claudeauth.Token) {
 		switch {
 		case errors.Is(h.err, errOwnLogin):
 		case h.err != nil:
-			c.warns = append(c.warns, fmt.Sprintf("auth claude: handing the login to %s: %v · its bridge tries again", h.name, h.err))
+			c.warns = append(c.warns, fmt.Sprintf("auth claude: handing the login to %s: %v%s", h.name, h.err, triesAgain(h.err, " · ")))
 		case h.changed:
 			c.got = append(c.got, h.name)
 		}

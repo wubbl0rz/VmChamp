@@ -232,8 +232,8 @@ func forkStopped(w io.Writer, p *project.Project, m *engine.Machine, err error) 
 	if err != nil && !errors.As(err, &taken) {
 		ui.Warn(w, "cannot tell whether %s runs (%v): stop it first if it does", p.Name, err)
 	}
-	if m != nil && m.Running() {
-		return fmt.Errorf("%s is running, its home must not change while it is sent: %s", p.Name, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
+	if m != nil && m.Alive() {
+		return fmt.Errorf("%s is %s, its home must not change while it is sent: %s", p.Name, m.State, ui.Cyan("vmchamp stop"+machineOpt(p.Name)))
 	}
 	return nil
 }

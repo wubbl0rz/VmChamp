@@ -357,7 +357,7 @@ func TestCodes(t *testing.T) {
 func TestAsker(t *testing.T) {
 	q := Question{Machine: "app", Key: "github", Use: Use{Kind: UseSig, Namespace: "git"}}
 	title, body := QuestionText(q, "cloud-fox")
-	if title != "app · sign a git commit or tag with github" || body != "allow with: vmchamp-confirm cloud-fox" {
+	if title != "app · sign a git commit or tag with github" || body != "allow with:\nvmchamp-confirm cloud-fox" {
 		t.Errorf("text: %q %q", title, body)
 	}
 	if title, _ := QuestionText(Question{Machine: "kekwl", Key: "id_ed25519_aur", Use: Use{Kind: UseOther}}, "x"); title != "kekwl · sign with id_ed25519_aur" {
@@ -698,7 +698,7 @@ func TestProxyCarry(t *testing.T) {
 			t.Fatal("no question (the one before still blocks?)")
 		}
 		c.Close()
-		return strings.TrimPrefix(body, "allow with: vmchamp-confirm ")
+		return strings.TrimPrefix(body, "allow with:\nvmchamp-confirm ")
 	}
 	// try answers the open question once the proxy saw its asker leave.
 	try := func(code, want string) {

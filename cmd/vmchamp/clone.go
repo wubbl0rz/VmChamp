@@ -213,6 +213,9 @@ func pullClone(ctx context.Context, t *ui.Task, p *project.Project, m *engine.Ma
 		return "", nil, false, errors.New("no machine to pull the commits of /work from (vmchamp start first)")
 	}
 	t.Phase("pulling /work")
+	if m.Halted() {
+		return "", nil, false, haltedError(p, m)
+	}
 	if !m.Running() {
 		// As start does before a boot: refuse a machine of a newer vmchamp.
 		if err := madeByNewer(p.Name, m); err != nil {

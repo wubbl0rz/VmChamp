@@ -63,6 +63,12 @@ section after the version it tags).
 
 ### Fixed
 
+- `vmchamp auth` with a machine that still runs from before an upgrade: no
+  "unknown tool" any more. It says that the machine needs one restart.
+
+- A machine that was paused, also a vm QEMU paused on a full host disk,
+  could be neither stopped nor started: `stop` ends it, `start` continues it.
+
 - Container machines: `podman run` in the machine no longer fails now
   and then with "crun: controller pids is not available".
 

@@ -152,6 +152,13 @@ func fakeHelper(t *testing.T, dir, exe, pidfile string) *exec.Cmd {
 	}
 	go cmd.Wait()
 	t.Cleanup(func() { cmd.Process.Kill() })
+	// Start can come back before the child's execve is through: until then
+	// its exe is the test binary, no helper to vmAlive (about 1 start in 60).
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if p, err := os.Readlink("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/exe"); err == nil && p == bin {
+			break
+		}
+	}
 	if err := os.WriteFile(filepath.Join(dir, pidfile), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
 		t.Fatal(err)
 	}

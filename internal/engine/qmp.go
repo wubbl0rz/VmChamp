@@ -182,6 +182,17 @@ func (q *qmpClient) SystemPowerdown(ctx context.Context) error {
 	return q.Execute(ctx, "system_powerdown", nil, nil)
 }
 
+// Cont continues a guest that is paused, also one QEMU paused after a
+// failed disk write (io-error): the write is tried again.
+func (q *qmpClient) Cont(ctx context.Context) error {
+	return q.Execute(ctx, "cont", nil, nil)
+}
+
+// SystemWakeup wakes a guest that sleeps (suspended).
+func (q *qmpClient) SystemWakeup(ctx context.Context) error {
+	return q.Execute(ctx, "system_wakeup", nil, nil)
+}
+
 // Quit ends qemu at once. qemu closing the socket first is success.
 func (q *qmpClient) Quit(ctx context.Context) error {
 	err := q.Execute(ctx, "quit", nil, nil)

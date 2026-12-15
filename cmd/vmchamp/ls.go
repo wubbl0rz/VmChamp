@@ -86,8 +86,11 @@ func ls(ctx context.Context, args []string) error {
 	home := homeDir()
 	for _, m := range ms {
 		state := m.State
-		if m.Running() {
+		switch {
+		case m.Running():
 			state = ui.Green(state)
+		case m.Halted():
+			state = ui.Yellow(state)
 		}
 		row := []string{ui.Bold(project.NameOf(m.Name)), state}
 		if anyUsage {
@@ -101,6 +104,7 @@ func ls(ctx context.Context, args []string) error {
 		head, right = append(head, "cpu", "memory"), []int{2}
 	}
 	ui.Table(os.Stdout, append(head, "where"), rows, right...)
+	lsHalted(os.Stdout, ms)
 	lsAsks(os.Stdout, ms)
 	return nil
 }

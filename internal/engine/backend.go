@@ -74,8 +74,11 @@ type Backend interface {
 	// Up creates and starts a machine; the name must be free.
 	Up(ctx context.Context, log io.Writer, o UpOptions) error
 	// Boot starts the stopped machine m, on a free ssh port if it has one.
+	// A halted m (Machine.Halted) it continues if that is Resumable, else
+	// it fails with a HaltedError.
 	Boot(ctx context.Context, log io.Writer, m *Machine) error
-	// Stop stops a running machine; it keeps everything, Boot starts it again.
+	// Stop stops a machine that is alive (Machine.Alive), running or not;
+	// it keeps everything, Boot starts it again.
 	Stop(ctx context.Context, log io.Writer, name string) error
 	// Down stops and deletes a machine. A missing one is not an error.
 	Down(ctx context.Context, log io.Writer, name string) error

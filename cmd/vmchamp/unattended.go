@@ -49,7 +49,8 @@ type unattendedState struct {
 	Settings bool   `json:"settings"`
 	Backend  string `json:"backend,omitempty"` // vm or container: the machine's, else the settings'
 	Distro   string `json:"distro,omitempty"`  // the settings' Linux
-	// State is none, running or stopped; unknown when the container engine does
+	// State is none, running or stopped, or what halts a machine that is
+	// alive (paused, io-error, …); unknown when the container engine does
 	// not answer (see Error).
 	State string `json:"state"`
 	// Error says why State is unknown.
@@ -168,8 +169,9 @@ func stateOf(p *project.Project, home string, s *settings.Settings, m *engine.Ma
 	if m != nil {
 		st.Backend = m.Backend
 		st.State = "stopped"
-		if m.Running() {
-			st.State = "running"
+		if m.Alive() {
+			// "running", or what halts it: "io-error", "paused", …
+			st.State = m.State
 		}
 		if n := m.Labels[engine.SettingLabel("network")]; n != "" {
 			st.Network = n

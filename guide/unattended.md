@@ -67,8 +67,9 @@ The project machine, seen from the host.
 - `name`, `machine` (`vmchamp-NAME`; in another setup `vmchamp-ID-NAME`,
   see [start](start.md)), `dir` (none for a scratch machine),
   `scratch`, `settings` (whether it has settings), `backend`, `distro`
-- `state`: `none`, `running` or `stopped`; `unknown` if the engine of a container
-  machine does not answer
+- `state`: `none`, `running` or `stopped`; what halts a machine that is
+  neither (`paused`, `io-error`: the disk of the host is full, …);
+  `unknown` if the engine of a container machine does not answer
 - `error` (only with state `unknown`): `engine`, `message`, `hint`
 - `outdated`: what makes it outdated, empty if current
 - `resize`: what the next start resizes
@@ -118,7 +119,7 @@ Examples:
 - `machine`: `vmchamp-NAME` (in another setup `vmchamp-ID-NAME`)
 - `scratch`: true for a scratch machine
 - `dir`: the project directory (none for scratch machines)
-- `state`: `running` or `stopped`
+- `state`: `running` or `stopped`, or what halts it (`paused`, `io-error`, …)
 - `backend`: `vm` or `container`
 - `other_user`: true for a project you cannot read
 

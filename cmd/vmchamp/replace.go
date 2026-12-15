@@ -233,11 +233,11 @@ type settleActions struct {
 // becomes a replace reason, asked like any other.
 func settle(p *project.Project, m *engine.Machine, why []string, rs resize, replace bool, a settleActions) (bool, error) {
 	switch {
-	case m.Running() && len(why) > 0:
+	case m.Alive() && len(why) > 0:
 		// Never replace a machine someone may be working in.
 		a.warn(outdated(p, changedKeys(why, rs)))
 		return false, nil
-	case m.Running():
+	case m.Alive():
 		if rs.any() {
 			a.warn(resized(p, rs))
 		}
@@ -377,7 +377,7 @@ func changedKeys(why []string, rs resize) []string {
 // must stop first (start never changes one in use), unless only a live
 // network switch is needed. opt: hereOpt.
 func appliesBy(m *engine.Machine, why []string, rs resize, opt string) string {
-	if m != nil && m.Running() && (len(why) > 0 || rs.restarts(m).any()) {
+	if m != nil && m.Alive() && (len(why) > 0 || rs.restarts(m).any()) {
 		return restartCmd(opt)
 	}
 	return "vmchamp start" + opt
@@ -396,7 +396,7 @@ func confirmReplace(ctx context.Context, t *ui.Task, p *project.Project, m *engi
 	case answerYes:
 		return true, nil
 	case answerNo:
-		t.Warn("%s has updates (%s) · %s", p.Name, strings.Join(why, ", "), recreateHint(p, m.Running()))
+		t.Warn("%s has updates (%s) · %s", p.Name, strings.Join(why, ", "), recreateHint(p, m.Alive()))
 		return false, nil
 	}
 	q := fmt.Sprintf("%s has updates (%s). Rebuild it? %s", p.Name, strings.Join(why, ", "), replaceLoss(p, m))
