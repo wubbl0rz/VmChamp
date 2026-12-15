@@ -552,7 +552,8 @@ Answers the host's question about a key of the vmchamp ssh agent. Before
 this machine may use a key with confirm, the host asks in a
 notification, which shows two code words: vmchamp-confirm cloud-fox,
 say. Typing them here allows that one use. Two wrong tries deny it. The
-question ends after 2 minutes.
+question ends after 2 minutes. Four wrong codes lock the keys with
+confirm for a minute, longer each time.
 
 The command that asked waits meanwhile. In the same terminal: end it
 with Ctrl-C, type the words, and run it again within 2 minutes; it then
@@ -605,6 +606,7 @@ confirm() {
 		;;
 	wrong) die "wrong code: one more try" ;;
 	denied) die "wrong code again: denied" ;;
+	locked) die "too many wrong codes: locked · the notification on the host says until when" ;;
 	none) die "no question is open (2 minutes are over, or it was answered)" ;;
 	*) die "the host says: $a" ;;
 	esac

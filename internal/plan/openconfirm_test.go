@@ -41,6 +41,8 @@ func TestConfirmScript(t *testing.T) {
 					return "ok"
 				case "blue-lamp":
 					return "ok-later"
+				case "lock-me":
+					return "locked"
 				case "no-one":
 					return "none"
 				}
@@ -59,6 +61,7 @@ func TestConfirmScript(t *testing.T) {
 				{[]string{"cloud-fox"}, "allowed\n", 0},
 				{[]string{"blue-lamp"}, "allowed · run the command again within 2 min\n", 0},
 				{[]string{"cloud", "fox"}, "error: wrong code: one more try\n", 1},
+				{[]string{"lock-me"}, "error: too many wrong codes: locked · the notification on the host says until when\n", 1},
 				// Not two words of letters: a usage error, the host is
 				// not asked and no try is spent.
 				{[]string{"5m", "cloud-fox"}, notCode, 1},
@@ -71,7 +74,7 @@ func TestConfirmScript(t *testing.T) {
 					t.Errorf("%q: %d %q, want %d %q", tc.args, code, out, tc.code, tc.out)
 				}
 			}
-			if strings.Join(got, "|") != "lazy-cat|no-one|cloud-fox|blue-lamp|cloud fox" {
+			if strings.Join(got, "|") != "lazy-cat|no-one|cloud-fox|blue-lamp|cloud fox|lock-me" {
 				t.Errorf("the host got %q", got)
 			}
 		})

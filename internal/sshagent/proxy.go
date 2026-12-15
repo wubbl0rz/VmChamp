@@ -295,7 +295,7 @@ func (c *conn) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Signatu
 
 // question asks Confirm, one question at a time, within ConfirmWait. Not
 // asked: the guard lets no question open now (a lockout, or the gap
-// after one that was not allowed); the answer is Deny, without a notice.
+// after two that were not allowed); the answer is Deny, without a notice.
 func (p *Proxy) question(ctx context.Context, q Question) (ans Answer, asked bool) {
 	p.ask.Lock()
 	defer p.ask.Unlock()
@@ -303,8 +303,7 @@ func (p *Proxy) question(ctx context.Context, q Question) (ans Answer, asked boo
 		return Deny, true
 	}
 	g := p.guard()
-	id, ok := g.open()
-	if !ok {
+	if !g.open() {
 		return Deny, false
 	}
 	wait := p.ConfirmWait
@@ -314,10 +313,11 @@ func (p *Proxy) question(ctx context.Context, q Question) (ans Answer, asked boo
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	ans = p.Confirm(ctx, q)
-	// Also one whose asker left and that stays open: its answer, if it
-	// comes, ends the gap again (Late). So run, ^C, the words, run again
-	// meets no gap.
-	g.ended(id, ans != Deny)
+	// One whose asker left and that stays open counts as not allowed
+	// until its answer comes (Late).
+	if ans != Deny {
+		g.allowed()
+	}
 	return ans, true
 }
 

@@ -444,13 +444,19 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   and `allow with: vmchamp-confirm cloud-fox`. Those two code words typed
   in the machine allow that one use; two wrong tries deny it. A machine
   has one question open at a time: a second use waits for the first, and a
-  new question replaces one whose command you ended. Four wrong codes within an hour lock the
-  machine out of its keys with confirm for an hour, twice as long each
-  time it happens again, up to 24 hours: every use is then refused
-  without a question, and no code is taken (`vmchamp logs --bridge` says
-  until when). After a question that was not allowed the next one comes
-  not before 5 seconds, later each time, up to 5 minutes; an allowed one
-  ends that. The notification is urgent and stays until the
+  new question replaces one whose command you ended. Four wrong codes
+  within an hour lock the machine out of its keys with confirm for a
+  minute, twice as long each time it happens again, up to an hour: every
+  use is then refused without a question, and no code is taken (in the
+  machine: `too many wrong codes: locked`). The host says so once per
+  lockout, in a notification that is not urgent (`api · keys with confirm
+  locked`, `4 wrong codes · locked for 1m until 14:32:10`) and in
+  `vmchamp logs --bridge`. A code that allows a use starts the count
+  over, and so does a day without a lockout. A command you run again
+  after a denied question is asked about at once; after two questions in
+  a row that were not allowed the next one comes not before 5 seconds
+  after the last, later each time, up to 2 minutes, and an allowed one
+  ends that. The notification of a question is urgent and stays until the
   question is over; vmchamp then takes it away. Without a desktop (over ssh)
   the notice comes as OSC 777 in your terminal, which knows no urgency and
   no end. Where neither reaches you, the use is denied at once (a line in

@@ -2,6 +2,7 @@ package sshagent
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"sync"
 	"time"
@@ -17,24 +18,31 @@ const (
 	// WrongBudget wrong codes within BudgetWindow start a lockout.
 	WrongBudget  = 4
 	BudgetWindow = time.Hour
-	// A lockout lasts LockoutMin, each further one twice as long as the
-	// one before, up to LockoutMax. The count starts over once
-	// LockoutMax passed since the last one ended.
-	LockoutMin = time.Hour
-	LockoutMax = 24 * time.Hour
-	// After a question that was not allowed the next one opens not
-	// before GapMin, twice as long after each further one, up to GapMax.
-	GapMin = 5 * time.Second
-	GapMax = 5 * time.Minute
+	// A lockout lasts LockoutMin (a typo costs little), each further one
+	// twice as long as the one before, up to LockoutMax. The count
+	// starts over with an allowed question, and once LockoutQuiet
+	// passed since the last lockout ended.
+	LockoutMin   = time.Minute
+	LockoutMax   = time.Hour
+	LockoutQuiet = 24 * time.Hour
+	// After a second question in a row that was not allowed the next
+	// one opens not before GapMin after it opened, twice as long after
+	// each further one, up to GapMax: a question that waited its whole
+	// time (ConfirmWait) meets no gap. The count starts over with an
+	// allowed question, and once GapQuiet passed since the last gap.
+	GapMin   = 5 * time.Second
+	GapMax   = ConfirmWait
+	GapQuiet = 10 * time.Minute
 )
 
 // Guard limits what a machine gets out of its questions by guessing: a
 // budget of wrong codes across questions, then a lockout (no key with
 // confirm for that machine), and a growing gap between questions that
-// were not allowed. One Guard per machine, the same for its Proxy and its
-// Codes. Nothing the machine does shortens a lockout: not a right code,
-// and with File not a reboot inside either (that ends the bridge and
-// starts a new one).
+// were not allowed. A user who mistypes meets a short lockout and no
+// gap; a machine that keeps guessing meets LockoutMax. One Guard per
+// machine, the same for its Proxy and its Codes. Nothing the machine
+// does shortens a lockout: not a right code, and with File not a reboot
+// inside either (that ends the bridge and starts a new one).
 type Guard struct {
 	Machine string
 	// File, if set, keeps the state: read once, written at each change
@@ -44,6 +52,9 @@ type Guard struct {
 	// at most two per gap, and none per refused request: the machine
 	// sends as many as it likes.
 	Log func(format string, a ...any)
+	// Notice, if set, tells the user that a lockout began (LockText):
+	// once per lockout, never per refused request. It must not block.
+	Notice func(title, body string)
 
 	mu     sync.Mutex
 	now    func() time.Time
@@ -56,17 +67,14 @@ type Guard struct {
 	lockRefused int
 	gapNoted    bool
 	gapRefused  int
-	// The last question opened and its gap; allowed makes asking move on.
-	asking     int
-	gap        time.Duration
-	saveFailed bool
+	saveFailed  bool
 }
 
 // guardState is what File keeps.
 type guardState struct {
 	Wrong       []time.Time `json:"wrong"`         // the wrong codes within BudgetWindow
 	LockedUntil time.Time   `json:"locked_until"`  // the end of the last lockout
-	Lockouts    int         `json:"lockouts"`      // how many in a row (LockoutMax apart at most)
+	Lockouts    int         `json:"lockouts"`      // how many since an allowed question or LockoutQuiet
 	NotAllowed  int         `json:"not_allowed"`   // questions in a row that were not allowed
 	NextAsk     time.Time   `json:"next_question"` // no question opens before
 }
@@ -120,7 +128,7 @@ func (g *Guard) load(now time.Time) {
 	g.st = st
 	if now.Before(st.LockedUntil) {
 		g.inLockout = true
-		g.logf("ssh agent: keys with confirm are still refused for %s until %s (%s left)", g.Machine, st.LockedUntil.Format("15:04"), ui.Dur(st.LockedUntil.Sub(now).Round(time.Minute)))
+		g.logf("ssh agent: the keys with confirm of %s are still locked until %s (%s left)", g.Machine, st.LockedUntil.Format("15:04:05"), ui.Dur(st.LockedUntil.Sub(now).Round(time.Second)))
 	}
 }
 
@@ -196,7 +204,7 @@ func (g *Guard) wrongCode() bool {
 	if len(g.st.Wrong) < WrongBudget {
 		return false
 	}
-	if !g.st.LockedUntil.IsZero() && now.Sub(g.st.LockedUntil) >= LockoutMax {
+	if !g.st.LockedUntil.IsZero() && now.Sub(g.st.LockedUntil) >= LockoutQuiet {
 		g.st.Lockouts = 0
 	}
 	d := min(LockoutMin<<g.st.Lockouts, LockoutMax)
@@ -204,39 +212,63 @@ func (g *Guard) wrongCode() bool {
 	g.st.LockedUntil = now.Add(d)
 	g.st.Wrong = nil
 	g.inLockout, g.lockRefused = true, 0
-	g.logf("ssh agent: %d wrong codes from %s within %s · its keys with confirm are refused until %s (%s left)", WrongBudget, g.Machine, ui.Dur(BudgetWindow), g.st.LockedUntil.Format("15:04"), ui.Dur(d))
+	g.logf("ssh agent: %d wrong codes from %s within %s · its keys with confirm are locked for %s until %s", WrongBudget, g.Machine, ui.Dur(BudgetWindow), ui.Dur(d), g.st.LockedUntil.Format("15:04:05"))
+	if g.Notice != nil {
+		g.Notice(LockText(g.Machine, d, g.st.LockedUntil))
+	}
 	return true
 }
 
+// LockText is the notice of a lockout of machine that lasts d, until
+// until: its title and body. The lockout is for all keys with confirm of
+// the machine, and the title says so. Nothing in it is the machine's to
+// choose: its name is the host's.
+func LockText(machine string, d time.Duration, until time.Time) (title, body string) {
+	return fmt.Sprintf("%s · keys with confirm locked", machine),
+		fmt.Sprintf("%d wrong codes · locked for %s until %s", WrongBudget, ui.Dur(d), until.Format("15:04:05"))
+}
+
+// gapAfter is the gap after the nth question in a row that was not
+// allowed: none after the first.
+func gapAfter(n int) time.Duration {
+	if n < 2 {
+		return 0
+	}
+	return min(GapMin<<(n-2), GapMax)
+}
+
 // open tells whether a question may open now: not in a lockout and not
-// in the gap after one that was not allowed. If so it counts the
-// question as not allowed from now on, until ended or allowed say
-// otherwise: so one that the end of the bridge cuts short counts, and an
-// answer that comes while it ends is not lost. id is for ended.
-func (g *Guard) open() (id int, ok bool) {
+// in the gap after those that were not allowed. If so it counts the
+// question as not allowed from now on, until allowed says otherwise: so
+// one that the end of the bridge cuts short counts. Its gap runs from
+// now, not from its end: a user who took that long over a question (to
+// read, to mistype twice) and runs the command again at once is asked
+// again; a machine that answers itself in no time waits.
+func (g *Guard) open() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.clock()
 	if g.locked(now) {
 		g.lockRefused++
-		return 0, false
+		return false
 	}
 	if now.Before(g.st.NextAsk) {
 		if g.gapNoted {
 			g.gapRefused++
 		} else {
 			g.gapNoted = true
-			g.logf("ssh agent: no new question for %s before %s · the last one was not allowed", g.Machine, g.st.NextAsk.Format("15:04:05"))
+			g.logf("ssh agent: no new question for %s before %s · its last %d were not allowed", g.Machine, g.st.NextAsk.Format("15:04:05"), g.st.NotAllowed)
 		}
-		return 0, false
+		return false
 	}
 	g.gapOver()
-	g.gap = min(GapMin<<g.st.NotAllowed, GapMax)
+	if g.st.NotAllowed > 0 && now.Sub(g.st.NextAsk) >= GapQuiet {
+		g.st.NotAllowed = 0
+	}
 	g.st.NotAllowed = min(g.st.NotAllowed+1, maxDoublings)
-	g.st.NextAsk = now.Add(g.gap)
-	g.asking++
+	g.st.NextAsk = now.Add(gapAfter(g.st.NotAllowed))
 	g.save()
-	return g.asking, true
+	return true
 }
 
 // gapOver says how many more requests the gap before refused, if any.
@@ -247,34 +279,18 @@ func (g *Guard) gapOver() {
 	g.gapNoted, g.gapRefused = false, 0
 }
 
-// ended notes how the question id went for its asker: allowed ends the
-// gaps; else (wrong codes, no answer, the asker left) its gap starts
-// now, unless an answer allowed it meanwhile (allowed).
-func (g *Guard) ended(id int, allowed bool) {
-	if allowed {
-		g.allowed()
-		return
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if id != g.asking {
-		return
-	}
-	g.st.NextAsk = g.clock().Add(g.gap)
-	g.save()
-}
-
-// allowed ends the gaps: the user allowed a question, also one whose
-// asker had left. It ends no lockout.
+// allowed starts the counts over: the user allowed a question (only the
+// right code does that, and none is taken in a lockout), also one whose
+// asker had left. No gap, no wrong codes counted, and the next lockout
+// is the short one again. It ends no lockout.
 func (g *Guard) allowed() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.load(g.clock())
-	g.asking++
-	if g.st.NotAllowed == 0 && g.st.NextAsk.IsZero() {
+	if g.st.NotAllowed == 0 && g.st.NextAsk.IsZero() && g.st.Lockouts == 0 && len(g.st.Wrong) == 0 {
 		return
 	}
 	g.gapOver()
-	g.st.NotAllowed, g.st.NextAsk = 0, time.Time{}
+	g.st.NotAllowed, g.st.NextAsk, g.st.Lockouts, g.st.Wrong = 0, time.Time{}, 0, nil
 	g.save()
 }

@@ -143,7 +143,7 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 	// In the runtime dir, as the socket: a reboot inside the machine ends
 	// this bridge and starts a new one, which must not start the limits
 	// over.
-	guard := &sshagent.Guard{Machine: p.Name, File: strings.TrimSuffix(sock, ".sock") + ".confirm", Log: say}
+	guard := &sshagent.Guard{Machine: p.Name, File: strings.TrimSuffix(sock, ".sock") + ".confirm", Log: say, Notice: sshLockNotice(say)}
 	codes := &sshagent.Codes{Guard: guard}
 	ask := &sshagent.Asker{
 		Notice: func(title, body string) (func(), bool) {
@@ -175,6 +175,22 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 	}()
 	say("ssh agent: serving %s", sock)
 	return codes
+}
+
+// sshLockNotice is how the bridge tells the user that a lockout began
+// (sshagent.Guard.Notice): a notice that is not urgent, on a Desktop of
+// its own, so each replaces the one of the lockout before and no notice
+// of the machine (vmchamp-notify) takes its place. It does not wait for
+// the desktop. Tests replace it.
+var sshLockNotice = func(say func(string, ...any)) func(title, body string) {
+	desk := bridge.NewDesktop()
+	return func(title, body string) {
+		go func() {
+			if way, why := desk.Notice(title, body); way == bridge.NoticeNone {
+				say("ssh agent: the notice of the lockout reached nobody: %s", why)
+			}
+		}()
+	}
 }
 
 // knownHostName names a host key by the user's known_hosts (and the

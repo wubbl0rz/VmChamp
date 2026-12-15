@@ -126,19 +126,21 @@ const (
 	CodeWrong   = "wrong"
 	CodeNone    = "none"
 	CodeDenied  = "denied"
+	CodeLocked  = "locked"
 )
 
 // Try answers the open question with typed: CodeOK (allowed),
 // CodeOKLater (allowed, but its asker left: for the next try), CodeWrong
 // (tries left), CodeDenied (the last try was wrong: denied) or CodeNone (no
-// question is open). In a lockout (Guard) it is CodeDenied whatever is
-// typed, the right code too: nothing is compared.
+// question is open). In a lockout (Guard) it is CodeLocked whatever is
+// typed, the right code too: nothing is compared. The wrong code that
+// starts a lockout is CodeLocked as well.
 func (c *Codes) Try(typed string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	g := c.guard()
 	if g.Locked() {
-		return CodeDenied
+		return CodeLocked
 	}
 	p := c.cur
 	if p == nil {
@@ -146,6 +148,7 @@ func (c *Codes) Try(typed string) string {
 	}
 	if NormCode(typed) == p.code {
 		c.cur = nil
+		g.allowed()
 		p.done <- Allow
 		if p.left {
 			return CodeOKLater
@@ -154,9 +157,13 @@ func (c *Codes) Try(typed string) string {
 	}
 	p.tries++
 	// A wrong code that starts a lockout ends the question too.
-	if g.wrongCode() || p.tries >= MaxTries {
+	locked := g.wrongCode()
+	if locked || p.tries >= MaxTries {
 		c.cur = nil
 		p.done <- Deny
+		if locked {
+			return CodeLocked
+		}
 		return CodeDenied
 	}
 	return CodeWrong
