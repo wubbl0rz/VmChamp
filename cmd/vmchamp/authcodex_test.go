@@ -124,6 +124,14 @@ func gone(path string) func() bool {
 // seen there and no update of it is due.
 func codexTest(t *testing.T) (loginPath string, log *authLog) {
 	t.Helper()
+	// The login machine's rules and settings too (authProject): never the
+	// user's config dir (go test ./... wrote its projects/auth-*.rules).
+	for _, env := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(env, t.TempDir())
+	}
+	if rules, err := authProject().RulesFile(); err != nil || !strings.HasPrefix(rules, os.Getenv("XDG_CONFIG_HOME")+"/") {
+		t.Fatalf("the login machine's rules are in %s (%v), not in the test's dir", rules, err)
+	}
 	claudePath, log := authTest(t)
 	home := filepath.Dir(filepath.Dir(claudePath))
 	fakeCodexIn(home)

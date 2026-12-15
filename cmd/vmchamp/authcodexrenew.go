@@ -68,6 +68,22 @@ func codexFailWait(f claudeFail) time.Duration {
 	return codexFailGap
 }
 
+// codexOwnGap is the least time between two starts of the login machine
+// for a renewal, however the first went: a renewal that works and leaves
+// a token that is due again (a shorter life than codexRenewLeft), or one
+// that ends before Codex was asked, starts no login machine every round.
+var codexOwnGap = 15 * time.Minute
+
+// codexOwnPaced tells whether the login machine was started for a renewal
+// less than codexOwnGap ago (codexOwnTry notes it).
+func codexOwnPaced(now time.Time) bool {
+	t, ok := codexNotes.tried()
+	return ok && now.Sub(t) < codexOwnGap && !t.After(now)
+}
+
+// codexOwnTry notes a start of the login machine for a renewal.
+func codexOwnTry() { codexNotes.triedNote(time.Now()) }
+
 // codexBackoff tells whether a renewal failed so lately that the next try
 // has to wait (codexFailWait).
 func codexBackoff(now time.Time) bool {
@@ -273,6 +289,9 @@ type codexWatch struct {
 	o   sayOnce
 
 	first bool
+	// checked: the machine was asked what it holds, or a file of ours
+	// was taken out of it, since this bridge started.
+	checked bool
 	// have is what the machine holds, as looked at when the login
 	// machine's token was seen.
 	have    codexauth.Held
@@ -323,7 +342,7 @@ func (w *codexWatch) look(ctx context.Context) bool {
 		return false
 	}
 	w.o.err("looking for the login in the machine", nil)
-	w.have, w.looked = have, time.Now()
+	w.have, w.looked, w.checked = have, time.Now(), true
 	w.mark()
 	return true
 }
@@ -371,7 +390,7 @@ func (w *codexWatch) takeOut(ctx context.Context) {
 			w.say("auth codex: noting it: %v", err)
 		}
 	}
-	w.have, w.ownSaid, w.seen = codexauth.Held{}, false, codexauth.Stamp{}
+	w.have, w.ownSaid, w.seen, w.checked = codexauth.Held{}, false, codexauth.Stamp{}, true
 }
 
 // round is one look at the setting, the login machine's login and, when
@@ -392,9 +411,10 @@ func (w *codexWatch) round(ctx context.Context) {
 	}
 	w.o.err("reading the login", nil)
 	if !want || !logged {
-		// At its start a stale one too: the setting went off, or the login
-		// was logged out, while the machine was stopped.
-		if w.have.ID != "" && !w.have.Own || w.first && want != logged {
+		// A stale one too, whatever the setting and the login say now:
+		// both may have gone while the machine was stopped, or before
+		// the first look at it worked.
+		if w.have.ID != "" && !w.have.Own || !w.checked {
 			w.takeOut(ctx)
 		}
 		return
@@ -452,7 +472,7 @@ func (w *codexWatch) hand(ctx context.Context, t codexauth.Token) {
 // machine that ran already is not stopped (codexRide alone).
 func (w *codexWatch) renew(ctx context.Context, l codexauth.Login) {
 	now := time.Now()
-	if !codexOwnDue(l, now) || codexBackoff(now) {
+	if !codexOwnDue(l, now) || codexBackoff(now) || codexOwnPaced(now) {
 		return
 	}
 	unlock, err := claudeLock(ctx, 0)
@@ -465,9 +485,10 @@ func (w *codexWatch) renew(ctx context.Context, l codexauth.Login) {
 	}
 	defer unlock()
 	// Another bridge or a command may have renewed it meanwhile.
-	if l, err = codexHostLogin(); err != nil || !codexOwnDue(l, time.Now()) || codexBackoff(time.Now()) {
+	if l, err = codexHostLogin(); err != nil || !codexOwnDue(l, time.Now()) || codexBackoff(time.Now()) || codexOwnPaced(time.Now()) {
 		return
 	}
+	codexOwnTry()
 	run, started, err := claudeLoginRun(ctx)
 	if err == nil && run == nil {
 		err = errNoCodexLoginMachine

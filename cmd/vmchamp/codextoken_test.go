@@ -158,6 +158,10 @@ func TestCodexServerAsk(t *testing.T) {
 			codexSaysOther: "unclear\n",
 			`{"id":2}`:     "unclear\n",
 			`{"id":2,"error":{"message":"rate limited: 429"}}`: "http 429\n",
+			// A 401 inside an id or another number is no ended login.
+			`{"id":2,"error":{"message":"request req_8401f2 failed: 503 Service Unavailable"}}`: "http 503\n",
+			`{"id":2,"error":{"message":"request 14013 failed, try again"}}`:                    "unclear\n",
+			`{"id":2,"error":{"message":"failed after 2401 ms (trace x401-77a)"}}`:              "unclear\n",
 		} {
 			os.WriteFile(says, []byte(said+"\n"), 0o600)
 			if code, out := ask(what); code != claudeAuthUnknown || out != word {

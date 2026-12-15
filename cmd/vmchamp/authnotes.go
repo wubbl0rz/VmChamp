@@ -173,6 +173,33 @@ func (n loginNotes) failNote(err error, now time.Time) {
 	fsutil.WriteFile(path, append(b, '\n'), 0o600)
 }
 
+func (n loginNotes) triedFile() (string, error) { return authFile(string(n) + "-renew-tried") }
+
+// triedNote notes at now a start of the login machine for a renewal,
+// however it ends; tried is when the last one was.
+func (n loginNotes) triedNote(now time.Time) {
+	if path, err := n.triedFile(); err == nil {
+		fsutil.WriteFile(path, []byte(now.UTC().Format(time.RFC3339Nano)+"\n"), 0o600)
+	}
+}
+
+func (n loginNotes) tried() (time.Time, bool) {
+	path, err := n.triedFile()
+	if err != nil {
+		return time.Time{}, false
+	}
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > 64 {
+		return time.Time{}, false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(string(b)))
+	return t, err == nil
+}
+
 // slowGap is the slowest pace of the tries of n's renewal.
 func (n loginNotes) slowGap() time.Duration {
 	if n == codexNotes {

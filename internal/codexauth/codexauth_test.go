@@ -416,3 +416,32 @@ func TestHostLoginHostile(t *testing.T) {
 		t.Errorf("too big: %v", err)
 	}
 }
+
+// A ~/.codex that is a symlink (into a host directory, say) is not
+// followed: nothing is read, written or removed behind it.
+func TestSymlinkedDir(t *testing.T) {
+	dir := t.TempDir()
+	elsewhere := filepath.Join(dir, "elsewhere")
+	os.MkdirAll(elsewhere, 0o700)
+	if err := os.Symlink(elsewhere, filepath.Join(dir, ".codex")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, ".codex", "auth.json")
+	if _, err := Install(path, tok()); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Errorf("install into a symlinked dir: %v", err)
+	}
+	if es, _ := os.ReadDir(elsewhere); len(es) != 0 {
+		t.Errorf("written behind the symlink: %v", es)
+	}
+	ours, _ := machineFile(tok())
+	write(t, filepath.Join(elsewhere, "auth.json"), string(ours), 0o600)
+	if _, err := Look(path); err == nil {
+		t.Error("look into a symlinked dir")
+	}
+	if _, err := Remove(path); err == nil {
+		t.Error("remove in a symlinked dir")
+	}
+	if b, _ := os.ReadFile(filepath.Join(elsewhere, "auth.json")); !bytes.Equal(b, ours) {
+		t.Errorf("the file behind the symlink changed: %s", b)
+	}
+}

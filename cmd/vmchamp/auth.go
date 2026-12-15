@@ -1074,7 +1074,19 @@ var claudeUpdate = func(ctx context.Context, run claudeRun) (string, error) {
 	if err := run(ctx, []string{"update"}, nil, &out); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out.String()), nil
+	return updateLine(out.String())
+}
+
+// updateLine is the line of an update as the login machine's tool said it
+// ("2.1.346 → 2.1.350", "0.175.0 up to date"), for the terminal and the
+// log: one line of plain characters, else an error that quotes it. The
+// login machine is not trusted with the host's terminal.
+func updateLine(said string) (string, error) {
+	line := strings.TrimSpace(said)
+	if strings.ContainsFunc(line, func(r rune) bool { return (r < ' ' || r > '~') && r != '→' }) {
+		return "", fmt.Errorf("the update said %.200q", line)
+	}
+	return line, nil
 }
 
 // claudeUpdateNow runs claudeUpdate with the temporary rules and, when it

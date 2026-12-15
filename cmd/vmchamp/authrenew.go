@@ -215,6 +215,9 @@ type claudeWatch struct {
 	o   sayOnce
 
 	first bool
+	// checked: the machine was asked what it holds, or a file of ours
+	// was taken out of it, since this bridge started.
+	checked bool
 	// have is what the machine holds, as looked at when the login
 	// machine's token was seen.
 	have    claudeauth.Held
@@ -295,7 +298,7 @@ func (w *claudeWatch) look(ctx context.Context) bool {
 		return false
 	}
 	w.o.err("looking for the login in the machine", nil)
-	w.have, w.looked = have, time.Now()
+	w.have, w.looked, w.checked = have, time.Now(), true
 	w.mark()
 	return true
 }
@@ -342,7 +345,7 @@ func (w *claudeWatch) takeOut(ctx context.Context) {
 			w.say("auth claude: noting it: %v", err)
 		}
 	}
-	w.have, w.ownSaid, w.seen = claudeauth.Held{}, false, claudeauth.Stamp{}
+	w.have, w.ownSaid, w.seen, w.checked = claudeauth.Held{}, false, claudeauth.Stamp{}, true
 }
 
 // round is one look at the setting, the login machine's login and, when
@@ -363,9 +366,10 @@ func (w *claudeWatch) round(ctx context.Context) {
 	}
 	w.o.err("reading the login", nil)
 	if !want || !logged {
-		// At its start a stale one too: the setting went off, or the login
-		// was logged out, while the machine was stopped.
-		if w.have.ID != "" && !w.have.Own || w.first && want != logged {
+		// A stale one too, whatever the setting and the login say now:
+		// both may have gone while the machine was stopped, or before
+		// the first look at it worked.
+		if w.have.ID != "" && !w.have.Own || !w.checked {
 			w.takeOut(ctx)
 		}
 		return

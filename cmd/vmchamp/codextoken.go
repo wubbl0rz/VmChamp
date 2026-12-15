@@ -251,13 +251,18 @@ func codexServerAsk(ctx context.Context, codex string, env []string, dir string,
 // codex rate limits: GET ... failed: 401 Unauthorized"), and its refresh
 // failures that only a new login mends (its source: the refresh token
 // expired, was already used or was revoked; "... sign in again.").
-var codexEndedWords = []string{"401", "refresh token has expired", "refresh token was already used", "refresh token was revoked", "sign in again"}
+//
+// The 401 counts as a status of its own only (codexEnded401): inside
+// another number or an id it says nothing.
+var codexEndedWords = []string{"refresh token has expired", "refresh token was already used", "refresh token was revoked", "sign in again"}
 
 // codexEndedSaid tells whether an error message of Codex says the login
 // was ended.
 func codexEndedSaid(message string) bool {
-	return slices.ContainsFunc(codexEndedWords, func(s string) bool { return strings.Contains(message, s) })
+	return codexEnded401.MatchString(message) || slices.ContainsFunc(codexEndedWords, func(s string) bool { return strings.Contains(message, s) })
 }
+
+var codexEnded401 = regexp.MustCompile(`(^|[^0-9A-Za-z_.-])401([^0-9A-Za-z_.-]|[.]?$|[.] )`)
 
 var codexStatusRE = regexp.MustCompile(`\b[45][0-9][0-9]\b`)
 

@@ -32,10 +32,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
@@ -364,6 +366,10 @@ type held struct {
 }
 
 func look(path string) (held, error) {
+	// Its directory too: a ~/.codex that is a symlink leads elsewhere.
+	if di, err := os.Lstat(filepath.Dir(path)); err == nil && di.Mode()&fs.ModeSymlink != 0 {
+		return held{}, fmt.Errorf("%s is a symlink: left alone", filepath.Dir(path))
+	}
 	fi, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return held{none: true}, nil
@@ -377,11 +383,23 @@ func look(path string) (held, error) {
 	if fi.Size() > MaxFile {
 		return held{}, nil // not ours to judge: its own
 	}
-	data, err := os.ReadFile(path)
+	// Swapped since the Lstat: no symlink is followed, nothing blocks.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return held{}, err
+	}
+	defer f.Close()
+	if fi, err = f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return held{}, fmt.Errorf("%s is not a regular file: left alone", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxFile+1))
 	if err != nil {
 		return held{}, err
 	}
 	defer clear(data)
+	if len(data) > MaxFile {
+		return held{}, nil // grew meanwhile: its own
+	}
 	if len(bytes.TrimSpace(data)) == 0 {
 		return held{none: true}, nil
 	}
@@ -469,7 +487,8 @@ func Install(path string, t Token) (changed bool, err error) {
 }
 
 // Remove deletes the login file at path when it is the one Install put
-// there. A login of its own stays (ErrOwnLogin). removed is false when
+// there. (Between the look and the change, here and in Install, a codex
+// login that ends in just those milliseconds would lose its file.) A login of its own stays (ErrOwnLogin). removed is false when
 // there was none.
 func Remove(path string) (removed bool, err error) {
 	h, err := look(path)

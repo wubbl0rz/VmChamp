@@ -33,7 +33,7 @@ func authTest(t *testing.T) (loginPath string, log *authLog) {
 	home := t.TempDir()
 	oldDir, oldNotes, oldHome, oldPush, oldRecheck := authDir, claudeDir, claudeLoginHome, claudePushEvery, claudeRecheckEvery
 	oldGap, oldWait := claudeRenewGap, claudeLockWait
-	oldCodexGap := codexFailGap
+	oldCodexGap, oldCodexOwn := codexFailGap, codexOwnGap
 	oldUpdate, oldRun, oldStop := claudeUpdate, claudeLoginRun, claudeLoginStop
 	oldList, oldMachine := authMachines, claudeMachineRun
 	oldCodexMachine, oldCodexLogin, oldCodexUpdate := codexMachineRun, codexLoginRunner, codexUpdate
@@ -47,7 +47,7 @@ func authTest(t *testing.T) (loginPath string, log *authLog) {
 	claudeLoginHome = func() (string, error) { return home, nil }
 	claudePushEvery, claudeRecheckEvery = 5*time.Millisecond, 20*time.Millisecond
 	claudeRenewGap, claudeLockWait = 5*time.Millisecond, time.Second
-	codexFailGap = 5 * time.Millisecond
+	codexFailGap, codexOwnGap = 5*time.Millisecond, 5*time.Millisecond
 	claudeUpdateTried = time.Time{}
 	claudeUpdate = func(context.Context, claudeRun) (string, error) { return "", errors.New("no update in this test") }
 	// Never the real vmchamp start and stop, nor the real machines.
@@ -58,7 +58,7 @@ func authTest(t *testing.T) (loginPath string, log *authLog) {
 	t.Cleanup(func() {
 		authDir, claudeDir, claudeLoginHome, claudePushEvery, claudeRecheckEvery = oldDir, oldNotes, oldHome, oldPush, oldRecheck
 		claudeRenewGap, claudeLockWait = oldGap, oldWait
-		codexFailGap = oldCodexGap
+		codexFailGap, codexOwnGap = oldCodexGap, oldCodexOwn
 		claudeUpdate, claudeLoginRun, claudeLoginStop = oldUpdate, oldRun, oldStop
 		authMachines, claudeMachineRun = oldList, oldMachine
 		codexMachineRun, codexLoginRunner, codexUpdate = oldCodexMachine, oldCodexLogin, oldCodexUpdate

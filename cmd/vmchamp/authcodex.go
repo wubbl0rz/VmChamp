@@ -382,7 +382,7 @@ func codexStart(ctx context.Context, out startOut, run claudeRun, vm string) {
 		codexNotes.markSave(vm, codexauth.Stamp{}, true)
 		return
 	}
-	if now := time.Now(); codexOwnDue(l, now) && !codexBackoff(now) {
+	if now := time.Now(); codexOwnDue(l, now) && !codexBackoff(now) && (!codexOwnPaced(now) || !l.Valid(now, time.Minute)) {
 		if nl, err := codexStartRenew(ctx, out, l); err != nil {
 			out.Warn("auth codex: renewing the login: %v", err)
 		} else {
@@ -429,6 +429,7 @@ func codexStartRenew(ctx context.Context, out startOut, l codexauth.Login) (code
 	if nl, err := codexHostLogin(); err != nil || !codexOwnDue(nl, time.Now()) {
 		return nl, err
 	}
+	codexOwnTry()
 	resume := out.Pause() // the login machine's start shows its own lines
 	defer resume()
 	run, started, err := claudeLoginRun(wctx)
@@ -777,7 +778,7 @@ var codexUpdate = func(ctx context.Context, run claudeRun) (string, error) {
 	if err := run(ctx, []string{"update"}, nil, &out); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out.String()), nil
+	return updateLine(out.String())
 }
 
 // codexUpdateNow runs codexUpdate with the temporary rules and, when it
