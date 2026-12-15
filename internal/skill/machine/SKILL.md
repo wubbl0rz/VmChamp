@@ -254,7 +254,8 @@ Rule format: `allow|deny <kind>/<proto> <target>:<ports>`
   `@claude-code` `@codex` `@antigravity` (coding agents' sign-in and
   model), one per distro family (`@debian`, ...) and `@distro`
   (that of this machine). Prefer the group when a tool needs several of its
-  names.
+  names. `@codex-run` is for a Codex that got its login from the host
+  (`auth = codex`): the model only, no sign-in.
 - The first rule that matches decides; nothing matched is denied.
   `vmchamp filter add --top <rule>` (or `--at N`) puts a rule first, e.g.
   a deny above a broader allow. A reason goes in `--note "why"` (it
@@ -334,6 +335,14 @@ In both, tell the user what you need; do not work around it.
   the machine itself makes vmchamp leave it alone. When Claude Code says
   its login expired, ask the user to run `vmchamp auth claude refresh` on
   the host (`vmchamp auth claude login` once the sign-in ended).
+- Codex's login may come from the host too (`vmchamp auth codex` there):
+  vmchamp then writes `~/.codex/auth.json` (an access token, no refresh
+  token; Codex here cannot renew it, the host does, about once a day). Do
+  not run `codex login` or `codex logout` here, nor edit that file: a
+  login of the machine itself makes vmchamp leave it alone. When Codex
+  says it is not logged in or its token expired, ask the user to run
+  `vmchamp auth` on the host (`vmchamp auth codex login` once the login
+  ended).
 
 ## sudo
 

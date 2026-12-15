@@ -35,6 +35,12 @@ func authTest(t *testing.T) (loginPath string, log *authLog) {
 	oldGap, oldWait := claudeRenewGap, claudeLockWait
 	oldUpdate, oldRun, oldStop := claudeUpdate, claudeLoginRun, claudeLoginStop
 	oldList, oldMachine := authMachines, claudeMachineRun
+	oldCodexMachine, oldCodexLogin, oldCodexUpdate := codexMachineRun, codexLoginRunner, codexUpdate
+	// Codex's part reads the same home and notes; never the real machines.
+	codexMachineRun = func(context.Context, *project.Project) (claudeRun, bool, error) { return nil, false, nil }
+	codexLoginRunner = func(context.Context) (claudeRun, bool, error) { return nil, false, nil }
+	codexUpdate = func(context.Context, claudeRun) (string, error) { return "", errors.New("no update in this test") }
+	codexUpdateTried = time.Time{}
 	authDir = func() (string, error) { return dir, nil }
 	claudeDir = func() (string, error) { return notes, nil }
 	claudeLoginHome = func() (string, error) { return home, nil }
@@ -52,7 +58,8 @@ func authTest(t *testing.T) (loginPath string, log *authLog) {
 		claudeRenewGap, claudeLockWait = oldGap, oldWait
 		claudeUpdate, claudeLoginRun, claudeLoginStop = oldUpdate, oldRun, oldStop
 		authMachines, claudeMachineRun = oldList, oldMachine
-		claudeUpdateTried = time.Time{}
+		codexMachineRun, codexLoginRunner, codexUpdate = oldCodexMachine, oldCodexLogin, oldCodexUpdate
+		claudeUpdateTried, codexUpdateTried = time.Time{}, time.Time{}
 	})
 	updated, _ := claudeUpdatedFile()
 	os.MkdirAll(notes, 0o700)

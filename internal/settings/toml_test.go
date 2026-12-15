@@ -185,7 +185,7 @@ func TestSet(t *testing.T) {
 	}
 }
 
-// auth takes only the tools of vmchamp auth (claude), from setup and from
+// auth takes only the tools of vmchamp auth (claude, codex, ssh), from setup and from
 // the file; the file has it only when some are set.
 func TestAuthSetting(t *testing.T) {
 	h := Host{CPUs: 8, MemMiB: 16384, VMs: true, Engine: true}
@@ -193,13 +193,20 @@ func TestAuthSetting(t *testing.T) {
 	if strings.Contains(string(s.Format("/p")), "auth") {
 		t.Errorf("auth written while none:\n%s", s.Format("/p"))
 	}
-	for _, v := range []string{"codex", "claude,codex", "agent", "yes"} {
+	for _, v := range []string{"gemini", "claude,gemini", "agent", "yes"} {
 		if err := s.Set(h, "auth", v); err == nil || !strings.Contains(err.Error(), "claude") {
 			t.Errorf("auth=%s: %v, want refused naming claude", v, err)
 		}
 	}
-	if _, err := Parse([]byte(`auth = ["codex"]` + "\n")); err == nil {
-		t.Error("auth = [codex] read")
+	if _, err := Parse([]byte(`auth = ["gemini"]` + "\n")); err == nil {
+		t.Error("auth = [gemini] read")
+	}
+	cs := s
+	if err := cs.Set(h, "auth", "codex, claude"); err != nil || !cs.AuthCodex() || !slices.Equal(cs.Auth, []string{"claude", "codex"}) {
+		t.Errorf("auth=codex,claude: %v %q", err, cs.Auth)
+	}
+	if c, err := Parse(cs.Format("/p")); err != nil || !c.AuthCodex() || !c.AuthClaude() {
+		t.Errorf("auth = [claude, codex] read back: %v", err)
 	}
 	if err := s.Set(h, "auth", "Claude, claude"); err != nil || !s.AuthClaude() || !slices.Equal(s.Auth, []string{"claude"}) {
 		t.Fatalf("auth=claude: %v %q", err, s.Auth)

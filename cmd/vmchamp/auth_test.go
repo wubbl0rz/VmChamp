@@ -396,13 +396,16 @@ func TestClaudeEnsureRule(t *testing.T) {
 	}
 }
 
-// vmchamp auth completes claude, then claude's commands.
+// vmchamp auth completes claude and codex, then their commands.
 func TestAuthComplete(t *testing.T) {
 	for _, c := range []struct {
 		words []string
 		want  string
 	}{
-		{[]string{""}, "claude ssh add rm"},
+		{[]string{""}, "claude codex ssh add rm"},
+		{[]string{"codex", ""}, "status login refresh logout"},
+		{[]string{"codex", "lo"}, "login logout"},
+		{[]string{"codex", "login", ""}, ""},
 		{[]string{"claude", ""}, "status login refresh logout"},
 		{[]string{"claude", "re"}, "refresh"},
 		{[]string{"claude", "login", ""}, ""},
@@ -474,7 +477,10 @@ func TestAuthSSHComplete(t *testing.T) {
 // Usage errors name the valid words.
 func TestAuthUsage(t *testing.T) {
 	for args, want := range map[string]string{
-		"auth other":        "one of claude, ssh, add, rm",
+		"auth other":        "one of claude, codex, ssh, add, rm",
+		"auth codex":        "want one of status, login, refresh, logout",
+		"auth codex other":  "want one of status, login, refresh, logout",
+		"auth codex -m x":   "-m is an option of add and rm",
 		"auth add":          "which tool? As in: vmchamp auth add claude",
 		"auth claude -m x":  "-m is an option of add and rm",
 		"auth claude":       "want one of status, login, refresh, logout",
@@ -529,10 +535,10 @@ func TestAuthAddRm(t *testing.T) {
 	if out, err = change(true, "claude"); err != nil || !strings.Contains(out, "has auth claude already") || strings.Contains(out, "added") {
 		t.Errorf("add again: %v\n%s", err, out)
 	}
-	if _, err = change(true, "codex"); err == nil || !strings.Contains(err.Error(), "claude") {
+	if _, err = change(true, "gemini"); err == nil || !strings.Contains(err.Error(), "claude") {
 		t.Errorf("unknown tool: %v", err)
 	}
-	if _, err = change(false, "claude", "codex"); err == nil || !slices.Equal(load().Auth, []string{"claude"}) {
+	if _, err = change(false, "claude", "gemini"); err == nil || !slices.Equal(load().Auth, []string{"claude"}) {
 		t.Errorf("rm with an unknown tool: %v %q", err, load().Auth)
 	}
 
@@ -609,7 +615,7 @@ func TestAuthCompleteTools(t *testing.T) {
 		}
 		return strings.Join(got, " ")
 	}
-	if got := words("add", ""); got != "claude ssh" {
+	if got := words("add", ""); got != "claude codex ssh" {
 		t.Errorf("add, without: %q", got)
 	}
 	if got := words("rm", ""); got != "" {
@@ -619,7 +625,7 @@ func TestAuthCompleteTools(t *testing.T) {
 		t.Errorf("add --: %q", got)
 	}
 	mustSave(t, p, &settings.Settings{Name: p.Name, Backend: engine.BackendContainer, Auth: []string{"claude"}})
-	if got := words("add", ""); got != "ssh" {
+	if got := words("add", ""); got != "codex ssh" {
 		t.Errorf("add, with: %q", got)
 	}
 	if got := words("rm", ""); got != "claude" {

@@ -20,7 +20,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -142,49 +141,16 @@ type claudeFail struct {
 	What  string    `json:"what"`
 }
 
-func claudeFailFile() (string, error) { return authFile("claude-renew-failed") }
-
-// claudeFailLoad is the noted failure; ok is false without one.
-func claudeFailLoad() (f claudeFail, ok bool) {
-	path, err := claudeFailFile()
-	if err != nil {
-		return f, false
-	}
-	fi, err := os.Lstat(path)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > 4<<10 {
-		return f, false
-	}
-	b, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(b, &f) != nil || f.Last.IsZero() {
-		return claudeFail{}, false
-	}
-	return f, true
-}
+func claudeFailFile() (string, error)    { return claudeNotes.failFile() }
+func claudeFailLoad() (claudeFail, bool) { return claudeNotes.failLoad() }
 
 // claudeFailNote notes that a renewal failed with err at now. A failure
 // noted long ago (no try since twice the slow pace) is another story: this
 // one starts anew.
-func claudeFailNote(err error, now time.Time) {
-	path, perr := claudeFailFile()
-	if perr != nil {
-		return
-	}
-	f, ok := claudeFailLoad()
-	if !ok || now.Sub(f.Last) > 2*claudeRenewSlowGap {
-		f.Since = now.UTC()
-	}
-	f.Last = now.UTC()
-	f.What = fmt.Sprintf("%.300s", err.Error())
-	b, _ := json.Marshal(f)
-	fsutil.WriteFile(path, append(b, '\n'), 0o600)
-}
+func claudeFailNote(err error, now time.Time) { claudeNotes.failNote(err, now) }
 
 // claudeFailClear: the renewal works again.
-func claudeFailClear() {
-	if path, err := claudeFailFile(); err == nil {
-		os.Remove(path)
-	}
-}
+func claudeFailClear() { claudeNotes.failClear() }
 
 // claudeFailWait is how long after f's last try the next one comes.
 func claudeFailWait(f claudeFail) time.Duration {
@@ -231,20 +197,11 @@ func claudeUpdateIfDue(ctx context.Context, run claudeRun) (line string, err err
 
 // claudeDone ends a use of the running login machine, the lock held: the
 // daily update of its Claude Code if due (updated: what it changed), its
-// version noted, then it stops. err is what failed of it.
+// version noted, then it stops. err is what failed of it. It is loginDone
+// (authcodexrenew.go), which also does what is due for a Codex login.
 func claudeDone(ctx context.Context, run claudeRun) (updated string, err error) {
-	if ctx.Err() == nil {
-		line, uerr := claudeUpdateIfDue(ctx, run)
-		if uerr != nil {
-			err = fmt.Errorf("updating Claude Code in the login machine: %w", uerr)
-		}
-		updated = line
-		claudeVersionNote(ctx, run)
-	}
-	if serr := claudeLoginStop(ctx); serr != nil {
-		err = errors.Join(err, fmt.Errorf("stopping the login machine: %w", serr))
-	}
-	return updated, err
+	n, err := loginDone(ctx, run, true)
+	return n.claude, err
 }
 
 // claudeWatch is the part of a machine's bridge in vmchamp auth claude
@@ -554,11 +511,14 @@ func (w *claudeWatch) renew(ctx context.Context, l claudeauth.Login) {
 	}
 }
 
-// stop ends this bridge's use of the login machine (claudeDone).
+// stop ends this bridge's use of the login machine (loginDone).
 func (w *claudeWatch) stop(ctx context.Context, run claudeRun) {
-	updated, err := claudeDone(ctx, run)
-	if updated != "" {
-		w.say("auth claude: Claude Code %s", updated)
+	n, err := loginDone(ctx, run, true)
+	if n.claude != "" {
+		w.say("auth claude: Claude Code %s", n.claude)
+	}
+	for _, line := range n.codex.lines() {
+		w.say("auth codex: %s", line)
 	}
 	if err != nil {
 		w.say("auth claude: %v", err)

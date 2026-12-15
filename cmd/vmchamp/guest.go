@@ -40,6 +40,8 @@ var guestCmds = map[string]struct {
 	"desktop": {-1, false, runGuestDesktop},
 	// From the bridge, as the machine's user: vmchamp auth claude (authtoken.go).
 	"claudeauth": {1, false, runGuestClaudeAuth},
+	// The same for vmchamp auth codex (codextoken.go).
+	"codexauth": {1, false, runGuestCodexAuth},
 }
 
 func checkVM(cmd string) error {
@@ -64,7 +66,7 @@ func runGuest(_ context.Context, args []string) error {
 	fl := newFlags("internal guest")
 	parseFlags(fl, args)
 	if fl.NArg() < 1 {
-		commandError(fl.Name(), "want a tool: settime, info, install, netpools, desktop, claudeauth")
+		commandError(fl.Name(), "want a tool: settime, info, install, netpools, desktop, claudeauth, codexauth")
 	}
 	c, ok := guestCmds[fl.Arg(0)]
 	if !ok {

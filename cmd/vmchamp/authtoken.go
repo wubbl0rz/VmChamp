@@ -56,7 +56,11 @@ const claudeRefreshWait = time.Minute
 
 // guestCredFile is the machine user's credentials file. The home is the
 // passwd one: runuser keeps root's $HOME.
-func guestCredFile() (string, error) {
+func guestCredFile() (string, error) { return guestHomeFile(claudeauth.CredFile) }
+
+// guestHomeFile is rel in the machine user's home (the passwd one). Never
+// for root.
+func guestHomeFile(rel string) (string, error) {
 	if os.Geteuid() == 0 {
 		return "", errors.New("runs as the user of the machine, not as root")
 	}
@@ -70,7 +74,7 @@ func guestCredFile() (string, error) {
 	if u.HomeDir == "" || !filepath.IsAbs(u.HomeDir) {
 		return "", fmt.Errorf("no home for %s", u.Username)
 	}
-	return filepath.Join(u.HomeDir, claudeauth.CredFile), nil
+	return filepath.Join(u.HomeDir, rel), nil
 }
 
 // claudeExit is an error with an exit code of its own (claudeAuthOwnLogin,
@@ -186,14 +190,20 @@ func claudeEnv(home string) (env []string, path string) {
 // claudeFind finds the login machine's claude: in mise's shims,
 // ~/.local/bin or on PATH (claudeEnv).
 func claudeFind(home string) (claude string, env []string, err error) {
+	return loginToolFind(home, "claude")
+}
+
+// loginToolFind finds the program name of the login machine: in mise's
+// shims, ~/.local/bin or on PATH (claudeEnv).
+func loginToolFind(home, name string) (prog string, env []string, err error) {
 	env, path := claudeEnv(home)
 	for _, dir := range filepath.SplitList(path) {
-		c := filepath.Join(dir, "claude")
+		c := filepath.Join(dir, name)
 		if fi, err := os.Stat(c); dir != "" && err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
 			return c, env, nil
 		}
 	}
-	return "", env, errors.New("no claude in the login machine")
+	return "", env, fmt.Errorf("no %s in the login machine", name)
 }
 
 // claudeRefreshRun runs the login machine's claude with claudeRefreshArgs,
@@ -323,26 +333,23 @@ func versionWord(s string) bool {
 
 // claudeMise runs mise with claudeMiseArgs in home, its output to out.
 func claudeMise(home string, out io.Writer) error {
-	env, path := claudeEnv(home)
-	mise := ""
-	for _, dir := range filepath.SplitList(path) {
-		if c := filepath.Join(dir, "mise"); dir != "" {
-			if fi, err := os.Stat(c); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
-				mise = c
-				break
-			}
-		}
-	}
-	if mise == "" {
+	return loginMise(home, out, claudeMiseArgs, claudeMinAge, claudeMiseWait)
+}
+
+// loginMise runs mise with args in home (the login machine's), its output
+// to out, in wait: no release younger than minAge is installed.
+func loginMise(home string, out io.Writer, args []string, minAge string, wait time.Duration) error {
+	mise, env, err := loginToolFind(home, "mise")
+	if err != nil {
 		return errors.New("no mise in the login machine (its feature mise)")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), claudeMiseWait)
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, mise, claudeMiseArgs...)
+	cmd := exec.CommandContext(ctx, mise, args...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = home, out, out
-	cmd.Env = append(env, "MISE_MINIMUM_RELEASE_AGE="+claudeMinAge)
+	cmd.Env = append(env, "MISE_MINIMUM_RELEASE_AGE="+minAge)
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("mise %s: %w", strings.Join(claudeMiseArgs, " "), err)
+		return fmt.Errorf("mise %s: %w", strings.Join(args, " "), err)
 	}
 	return nil
 }
