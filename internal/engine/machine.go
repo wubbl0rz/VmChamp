@@ -19,6 +19,13 @@ const ProjectRealLabel = "vmchamp.project-real"
 // ScratchLabel ("true") marks a scratch machine (no project directory).
 const ScratchLabel = "vmchamp.scratch"
 
+// BaseIDLabel and BaseRefLabel record the ID and the ref of the base image
+// a machine was made of (cmd/vmchamp imageLabel, refLabel).
+const (
+	BaseIDLabel  = "vmchamp.image"
+	BaseRefLabel = "vmchamp.ref"
+)
+
 // SettingLabel records a setting at creation, named and valued like
 // settings.Settings.VM (memory in MiB), for later starts to compare.
 func SettingLabel(flag string) string { return "vmchamp." + flag }
