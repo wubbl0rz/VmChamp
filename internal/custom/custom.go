@@ -30,8 +30,8 @@ const (
 // they get and examples commented out. A file that is not there is the
 // same as this.
 const Template = `#!/bin/sh
-# Custom setup of this project's machines. Readable in the machine: no secrets.
-# Variables and rules: vmchamp's guide, setup.md (Custom setup).
+# Custom setup of the project machines. Readable in the machine: no secrets.
+# Variables and rules: the vmchamp guide, setup.md (Custom setup).
 
 # As root, once, cached: packages, /etc, services.
 run_layer() {
@@ -43,7 +43,7 @@ run_layer() {
 	# esac
 }
 
-# As the user, in the home, at a new machine's first start.
+# As the user, in the home, at the first start of a new machine.
 run_user() {
 	:
 	# cd /work && mise install

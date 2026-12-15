@@ -44,7 +44,7 @@ Features name Linuxes by family: `debian`, `ubuntu`, `fedora`, `rhel`
   nc, ip and net-tools, and fastfetch for the login greeting (not on
   `debian-oldstable`, `ubuntu24` and `ubuntu22`, which have none).
 - The host's timezone and locale where the distro has them, else UTC and C.UTF-8.
-- vmchamp's helpers: `vmchamp-info`, `vmchamp-open`, `vmchamp-copy`,
+- The helpers of vmchamp: `vmchamp-info`, `vmchamp-open`, `vmchamp-copy`,
   `vmchamp-forward` and `vmchamp-notify`; see
   [start](start.md#helpers-in-the-machine).
 

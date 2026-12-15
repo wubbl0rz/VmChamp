@@ -235,7 +235,7 @@ func localeStep(d *Distro, h Host) string {
 // machines are replaced (MachineHash). Bump it when existing machines lack
 // something vmchamp needs, not for what only new machines need.
 // TestMachineRev fails on every base change until someone has looked.
-const MachineRev = 35 // bump when what a machine gets from vmchamp changes (its bases rebuild)
+const MachineRev = 36 // bump when what a machine gets from vmchamp changes (its bases rebuild)
 
 // MachineHash covers everything that needs a new machine: MachineRev, the
 // base choices and the features (with manifest hashes). Not the base
@@ -550,7 +550,7 @@ const pinReposFile = "/opt/vmchamp/pin-repos"
 // pinSetup runs pinReposFile every start, as the mode changes in place. Pins
 // stay in other modes: their hosts serve there too.
 const pinSetup = `if [ -x ` + pinReposFile + ` ]; then ` + pinReposFile + ` || echo "` + WarnMarker + `pinning the package manager's repositories in the machine failed" >&2; ` +
-	`else echo "` + WarnMarker + `the machine's base has no ` + pinReposFile + `: the package manager's repositories are not pinned" >&2; fi`
+	`else echo "` + WarnMarker + `the machine base has no ` + pinReposFile + `: the package manager's repositories are not pinned" >&2; fi`
 
 // EgressProbe (root, sh -c) checks a machine has no network of its own: TCP
 // to 1.1.1.1/2606:4700:4700::1111 :443, DNS to 8.8.8.8 (TCP and UDP) and a

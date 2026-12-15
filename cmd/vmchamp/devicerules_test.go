@@ -15,7 +15,7 @@ import (
 // vmchamp writes no system file but its own.
 func TestInstallSystemFileOwnOnly(t *testing.T) {
 	for _, p := range []string{"/etc/passwd", "/etc/udev/rules.d/99-other.rules", usb.RuleFile + ".d", "/etc/udev/rules.d/../rules.d/70-vmchamp-usb.rules"} {
-		if err := installSystemFile(context.Background(), p, "x"); err == nil || !strings.Contains(err.Error(), "not vmchamp's own") {
+		if err := installSystemFile(context.Background(), p, "x"); err == nil || !strings.Contains(err.Error(), "does not belong to vmchamp") {
 			t.Errorf("%s: %v", p, err)
 		}
 	}

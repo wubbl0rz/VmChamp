@@ -176,7 +176,7 @@ func (m Model) askKey(k string) (tea.Model, tea.Cmd) {
 		m.achoice = askChoice{}
 		a := m.shownAsk(c.rule, c.asked)
 		if a == nil {
-			m.warnText = "the machine's ask changed: look at it again"
+			m.warnText = "the ask of the machine changed: look at it again"
 			break
 		}
 		m.answerAsk(*a, c.sel < 2, c.sel == 0)
@@ -221,7 +221,7 @@ func (m Model) allKey(k string) (tea.Model, tea.Cmd) {
 		if !slices.EqualFunc(c.asks, m.shownAsks(), func(a, b asks.Ask) bool {
 			return a.Rule == b.Rule && a.Asked.Equal(b.Asked) && a.Why == b.Why
 		}) {
-			m.warnText = "the machine's asks changed: look at them again"
+			m.warnText = "the asks of the machine changed: look at them again"
 			break
 		}
 		n, skip := 0, 0

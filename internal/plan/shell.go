@@ -75,14 +75,14 @@ func repairScript(d *Distro) string {
 			`if [ -n "$pre" ]; then`,
 			`	if [ -f "$f" ] && grep -qxF "$l" "$f"; then`,
 			`		grep -vxF "$l" "$f" > "$f.vmchamp-tmp"`,
-			`		if [ $? -le 1 ] && cat "$f.vmchamp-tmp" > "$f"; then :; else echo "vmchamp repair: $f: cannot take vmchamp's line out" >&2; fi`,
+			`		if [ $? -le 1 ] && cat "$f.vmchamp-tmp" > "$f"; then :; else echo "vmchamp repair: $f: cannot take the vmchamp line out" >&2; fi`,
 			`		rm -f "$f.vmchamp-tmp"`,
 			`	fi`,
 			`	exit 0`,
 			`fi`,
 			`if ! grep -qxsF "$l" "$f"; then`,
 			`	if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then echo >> "$f"; fi`,
-			`	printf '%s\n' "$l" >> "$f" || echo "vmchamp repair: $f: cannot add vmchamp's line" >&2`,
+			`	printf '%s\n' "$l" >> "$f" || echo "vmchamp repair: $f: cannot add the vmchamp line" >&2`,
 			`fi`,
 		)
 	} else {

@@ -15,9 +15,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/guest"
 )
 
-// takeWarning: vmchamp's @github would take github.com in rule n.
+// takeWarning: the vmchamp @github would take github.com in rule n.
 func takeWarning(n string) string {
-	return "@github: vmchamp's @github would take github.com in rule " + n + ", but yours (the global groups) hides it; rename yours to use vmchamp's"
+	return "@github: the vmchamp @github would take github.com in rule " + n + ", but yours (the global groups) hides it; rename yours to use the vmchamp one"
 }
 
 // filter test (host and bridge) warns when a user group hides one of

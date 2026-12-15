@@ -117,7 +117,7 @@ func machineComplete(ctx context.Context, w io.Writer, words []string) (rest []s
 }
 
 // machineOptCand is the candidate for --machine among a command's options.
-var machineOptCand = cand{"--machine", "the machine by name or directory, not this directory's"}
+var machineOptCand = cand{"--machine", "the machine by name or directory, not the one of this directory"}
 
 // runComplete is the hidden "vmchamp internal complete <command> WORD...".
 func runComplete(ctx context.Context, args []string) error {

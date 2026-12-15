@@ -172,10 +172,10 @@ func TestRunSetClock(t *testing.T) {
 		stop()
 		l := log.String()
 		for _, want := range []string{
-			"machine's clock was 3m0.6s behind the host: set it to the host's",
-			"the host slept 10m0s: checking the machine's clock",
-			"the host's clock jumped 1h0m0s back: checking the machine's clock",
-			"machine's clock is right (12ms ahead of the host)",
+			"machine clock was 3m0.6s behind the host: set it to the host's",
+			"the host slept 10m0s: checking the machine clock",
+			"the host's clock jumped 1h0m0s back: checking the machine clock",
+			"machine clock is right (12ms ahead of the host)",
 		} {
 			if !strings.Contains(l, want) {
 				t.Errorf("log lacks %q:\n%s", want, l)
@@ -223,7 +223,7 @@ func TestRunSetClockShortPause(t *testing.T) {
 		waitLogged(t, log, "set it", 1)
 		stop()
 		l := log.String()
-		for _, want := range []string{"machine was paused: checking its clock", "machine's clock was 20s behind the host: set it"} {
+		for _, want := range []string{"machine was paused: checking its clock", "machine clock was 20s behind the host: set it"} {
 			if !strings.Contains(l, want) {
 				t.Errorf("log lacks %q:\n%s", want, l)
 			}
@@ -379,7 +379,7 @@ func TestRunSetClockPeriodic(t *testing.T) {
 		if strings.Contains(l, "is right") {
 			t.Errorf("a check that found the clock right logged:\n%s", l)
 		}
-		if !strings.Contains(l, "machine's clock was 1m30s behind the host: set it") || strings.Count(l, "(trying again)") != 2 {
+		if !strings.Contains(l, "machine clock was 1m30s behind the host: set it") || strings.Count(l, "(trying again)") != 2 {
 			t.Errorf("log:\n%s", l)
 		}
 	})

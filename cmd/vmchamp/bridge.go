@@ -350,7 +350,7 @@ func watchNetd(ctx context.Context, b engine.Backend, p *project.Project, every 
 // by someone else, whose bridge serves it. Unknown states are left alone.
 func shutDown(ctx context.Context, b engine.Backend, p *project.Project, say func(string, ...any)) (again bool) {
 	state := func(ctx context.Context) (string, error) { return machineState(ctx, b, p) }
-	s, err := engineAsk(ctx, "the machine's state", state, say)
+	s, err := engineAsk(ctx, "the machine state", state, say)
 	if err != nil {
 		say("machine state not known: %v: left alone", err)
 		return false
@@ -370,7 +370,7 @@ func shutDown(ctx context.Context, b engine.Backend, p *project.Project, say fun
 			return false
 		case <-time.After(settlePoll):
 		}
-		s, err := engineAsk(ctx, "the machine's state", state, say)
+		s, err := engineAsk(ctx, "the machine state", state, say)
 		switch {
 		case err != nil:
 			say("machine state not known: %v: left alone", err)
@@ -489,7 +489,7 @@ func projectClipboard(p *project.Project, clip func() ([]string, error)) (argv [
 	s, err := settings.Load(path)
 	switch {
 	case err != nil:
-		return nil, false, fmt.Errorf("cannot read the project's settings on the host: %w", err)
+		return nil, false, fmt.Errorf("cannot read the project settings on the host: %w", err)
 	case s != nil && s.Clipboard == settings.ClipboardNo:
 		return nil, false, errCopyOff
 	}
@@ -507,7 +507,7 @@ func projectNotify(p *project.Project) (bool, error) {
 	}
 	s, err := settings.Load(path)
 	if err != nil {
-		return false, fmt.Errorf("cannot read the project's settings on the host: %w", err)
+		return false, fmt.Errorf("cannot read the project settings on the host: %w", err)
 	}
 	return s == nil || !s.NoNotify, nil
 }

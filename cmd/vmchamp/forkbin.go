@@ -172,11 +172,11 @@ func forkInstall(ctx context.Context, w io.Writer, host string, yes bool, ask fu
 	}
 	exe, err := forkSelf()
 	if err != nil {
-		return "", fmt.Errorf("this vmchamp's file: %w", err)
+		return "", fmt.Errorf("the file of this vmchamp: %w", err)
 	}
 	f, err := os.Open(exe)
 	if err != nil {
-		return "", fmt.Errorf("this vmchamp's file: %w", err)
+		return "", fmt.Errorf("the file of this vmchamp: %w", err)
 	}
 	defer f.Close()
 	st, err := f.Stat()

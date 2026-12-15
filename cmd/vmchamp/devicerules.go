@@ -37,7 +37,7 @@ var (
 // sudo, "" removes it, and has the system take it up.
 func installSystemFile(ctx context.Context, path, content string) error {
 	if !slices.Contains(ownSystemFiles, path) {
-		return fmt.Errorf("%s is not vmchamp's own: vmchamp writes no other system file", path)
+		return fmt.Errorf("%s does not belong to vmchamp: vmchamp writes no other system file", path)
 	}
 	return runSudoWrite(ctx, path, content)
 }

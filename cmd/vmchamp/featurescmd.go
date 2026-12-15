@@ -58,7 +58,7 @@ func features(ctx context.Context, args []string) error {
 			commandError(fl.Name(), "--from is new's: vmchamp features new <name> --from <feature>")
 		}
 		if *o.machine != "" {
-			commandError(fl.Name(), "-m is add's and rm's: the list marks this directory's features")
+			commandError(fl.Name(), "-m is add's and rm's: the list marks the features of this directory")
 		}
 		return listFeatures(os.Stdout, *o.names)
 	}

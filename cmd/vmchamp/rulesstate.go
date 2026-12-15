@@ -75,7 +75,7 @@ func keepsWords(what string, got map[string]time.Time) string {
 // current project's (nil: its machine does not run).
 func globalKeepsWords(got map[string]time.Time) string {
 	if got != nil {
-		return keepsWords("groups", got) + " (in this project's machine; each running machine keeps the last version it read without errors)"
+		return keepsWords("groups", got) + " (in the machine of this project; each running machine keeps the last version it read without errors)"
 	}
 	return "a running machine keeps the last version without errors until the file is fixed; one started now counts its groups as broken until then"
 }

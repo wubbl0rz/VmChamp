@@ -37,21 +37,21 @@ func secureDir(dir string, uid int) error {
 		return err
 	}
 	if !fi.IsDir() {
-		return fmt.Errorf("vmchamp's cache dir %s is not a directory", dir)
+		return fmt.Errorf("the vmchamp cache dir %s is not a directory", dir)
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
-		return fmt.Errorf("vmchamp's cache dir %s: no owner known", dir)
+		return fmt.Errorf("the vmchamp cache dir %s: no owner known", dir)
 	}
 	if int(st.Uid) != uid {
-		return fmt.Errorf("vmchamp's cache dir %s belongs to uid %d, not to you (uid %d): not using it (remove it, or set VMCHAMP_DIR or XDG_CACHE_HOME to a dir of yours)", dir, st.Uid, uid)
+		return fmt.Errorf("the vmchamp cache dir %s belongs to uid %d, not to you (uid %d): not using it (remove it, or set VMCHAMP_DIR or XDG_CACHE_HOME to a dir of yours)", dir, st.Uid, uid)
 	}
 	if fi.Mode().Perm() == 0o700 {
 		return nil
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
 		if fi.Mode().Perm()&0o022 != 0 {
-			return fmt.Errorf("vmchamp's cache dir %s is writable by others (%o) and cannot be made private: %w", dir, fi.Mode().Perm(), err)
+			return fmt.Errorf("the vmchamp cache dir %s is writable by others (%o) and cannot be made private: %w", dir, fi.Mode().Perm(), err)
 		}
 		return nil // readable by others only: no worse than before
 	}

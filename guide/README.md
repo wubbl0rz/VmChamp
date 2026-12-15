@@ -5,13 +5,13 @@ One page per command: its `--help` output, then the details.
 - [start](start.md): start the machine, building it if needed, and connect
 - [scratch](scratch.md): start a scratch machine without a project and connect
 - [stop](stop.md): stop the machine; its disk stays
-- [pull](pull.md): fetch a cloned machine's branches into the project
+- [pull](pull.md): fetch the branches of a cloned machine into the project
 - [rm](rm.md): remove the machine and what vmchamp keeps of the project
 - [move](move.md) (experimental): move a project directory and its data
 - [ls](ls.md): list all machines
 - [status](status.md): show the machine, its settings and its problems
 - [self](self.md): check the host, change settings, upgrade vmchamp
-- [logs](logs.md): show the machine's logs on the host
+- [logs](logs.md): show the machine logs on the host
 - [setup](setup.md): ask the project settings again
 - [features](features.md): list features; make, edit, remove and test your own
 - [filter](filter.md): show or change the network rules of mode filtered

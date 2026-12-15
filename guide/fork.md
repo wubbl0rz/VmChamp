@@ -14,7 +14,7 @@ EXPERIMENTAL: copy the project with its home, settings and rules to
 another host over ssh. Ask first; the project here stays.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   --no-dir                do not send the directory; it is on the target already
   --vmchamp PATH          run vmchamp at PATH on the target
   -y, --yes               do not ask

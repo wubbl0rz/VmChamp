@@ -58,7 +58,7 @@ const claudeRefreshWait = time.Minute
 // passwd one: runuser keeps root's $HOME.
 func guestCredFile() (string, error) {
 	if os.Geteuid() == 0 {
-		return "", errors.New("runs as the machine's user, not as root")
+		return "", errors.New("runs as the user of the machine, not as root")
 	}
 	if _, err := guest.GatherInfo(); err != nil {
 		return "", err

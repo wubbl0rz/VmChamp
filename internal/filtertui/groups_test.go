@@ -108,7 +108,7 @@ func TestGroupsPane(t *testing.T) {
 		}
 	}
 	m = cursorOn(t, m, "global", "@npm")
-	if k, h := m.hint(); k != warnHint || !strings.Contains(h, "hides vmchamp's @npm") {
+	if k, h := m.hint(); k != warnHint || !strings.Contains(h, "hides the vmchamp @npm") {
 		t.Errorf("hint %v %q", k, h)
 	}
 	m = cursorOn(t, m, "vmchamp", "@npm")
@@ -117,7 +117,7 @@ func TestGroupsPane(t *testing.T) {
 	}
 	// vmchamp's cannot be changed: e shows it, d says c copies it.
 	m, _ = press(m, "d")
-	if m.flash != "vmchamp's group: c makes a copy you can change" || len(m.groups) != 3 {
+	if m.flash != "a vmchamp group: c makes a copy you can change" || len(m.groups) != 3 {
 		t.Errorf("d on vmchamp's: %q", m.flash)
 	}
 }

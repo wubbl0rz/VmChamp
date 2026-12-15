@@ -1,6 +1,6 @@
 # vmchamp logs
 
-Show the machine's logs on the host.
+Show the machine logs on the host.
 
 ## Usage
 
@@ -11,15 +11,15 @@ Show the end of each project log on the host; inside the machine, journalctl.
 
 Options:
   --build                 the last image build
-  --custom                the custom setup's run_layer and run_user
+  --custom                run_layer and run_user of the custom setup
   --bridge                host requests and network refusals
-  --console               the machine's console (vm) or output (container)
+  --console               the machine console (vm) or output (container)
   --builder               the vm builder's console and network helper
   --bootstrap             the last builder bootstrap and its network helper
   -f, --follow            keep printing new lines
   --path                  print the log paths only
   --raw                   print the log unchanged, with escape codes
-  -m, --machine NAME|DIR  a machine, not this directory's; repeatable
+  -m, --machine NAME|DIR  a machine, not the one of this directory; repeatable
   --all                   every machine; with -f also those started later
   -h, --help              show this help
 
@@ -33,15 +33,15 @@ Examples:
 | log | holds |
 |---|---|
 | `build` | the last image build |
-| `custom` | the custom setup's output: its `run_layer` build and `run_user`'s runs ([setup](setup.md#custom-setup)) |
-| `bridge` | the machine's requests to the host (`vmchamp-open`, `-copy`, `-forward`), network refusals, in filtered also refused DNS names and rule reloads, and clock corrections |
+| `custom` | the output of the custom setup: its `run_layer` build and the runs of `run_user` ([setup](setup.md#custom-setup)) |
+| `bridge` | the requests of the machine to the host (`vmchamp-open`, `-copy`, `-forward`), network refusals, in filtered also refused DNS names and rule reloads, and clock corrections |
 | `console` | vm: the serial console, with kernel and boot messages and the last words of a crash; container: its output, what `docker logs` shows, no file: systemd's boot status (`[  OK  ] Started …`, failed units) and its early messages |
 | `builder` | the builder vm's console, last boot (shared by all projects) |
 | `builder-net` | the builder's network helper, all boots (`--builder` shows it too) |
 | `bootstrap` | the console of the last builder bootstrap |
 | `bootstrap-net` | the network helper of the last bootstrap (`--bootstrap` shows it too) |
 
-The machine's own logs (journalctl) are in the machine.
+The logs of the machine itself (journalctl) are in the machine.
 
 ### Output
 
@@ -67,7 +67,7 @@ every machine `vmchamp ls` lists, stopped ones too.
 - Without `-f`: one machine after another, each under a heading with its
   name and directory.
 - With `-f`: the lines of all of them interleaved as they are written, each
-  prefixed with the machine's name (each machine in its own colour; plain
+  prefixed with the machine name (each machine in its own colour; plain
   with `NO_COLOR` or in a pipe), then the log's name:
 
   ```text

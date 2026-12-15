@@ -16,7 +16,7 @@ KEYS:
   git_email
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -25,7 +25,7 @@ Examples:
   vmchamp setup network=internet-until-stop
 ```
 
-setup shows one form and saves the answers in the project's settings file on
+setup shows one form and saves the answers in the project settings file on
 the host (`~/.config/vmchamp/projects/`), never in the project. It needs a
 terminal; without one, give the settings as
 [KEY=VALUE](#keyvalue). Timezone and locale are always the
@@ -92,7 +92,7 @@ show.
 
 | setting | meaning |
 |---|---|
-| `name` | machine name (ssh host NAME.vmchamp, another setup's NAME.ID.vmchamp); default: the directory's name. Unique; fixed once the machine exists |
+| `name` | machine name (ssh host NAME.vmchamp, in another setup NAME.ID.vmchamp); default: the directory name. Unique; fixed once the machine exists |
 | `backend` | `vm`: a VM of its own (QEMU, built into vmchamp) that boots the distro's own kernel; `container`: a container of the host's engine (Docker or Podman), for hosts without VMs; it shares the host's kernel |
 | `engine` | container only: which engine; ←→ goes through docker's and podman's. One that answers here shows its version and socket. If docker or podman has none that takes container machines, it is grey with why (`not installed`, `not running`, `no access`, or one that cannot: `in its own VM`, `rootful only`, `rootless only`); the line below the form says what to do, and the form does not save it. Another engine makes the machine anew there |
 | `linux` | the Linux and its version; see [distros](distros.md) |
@@ -112,7 +112,7 @@ Under advanced (Enter opens it):
 | `disk` | vm only: 10 to 2048 GiB, default 100, for the image, packages and Docker's data; the host holds only what is written. A disk only grows: a smaller one is a new machine |
 | `git` | take over the host's git identity; default yes |
 | `nested` | vm only: VMs inside the machine (nested KVM); the user joins group `kvm` |
-| `clone` | `/work` is a git repo of the machine's own (below) |
+| `clone` | `/work` is a git repo of the machine itself (below) |
 | `clipboard` | `yes`: `vmchamp-copy` sets the host clipboard with a notification; `quiet`: without; `no`: refused; applies at once |
 | `notify` | `yes` (default): `vmchamp-notify` shows its notices on this host's desktop, or in your ssh terminal; `no`: nothing; applies at once |
 
@@ -136,10 +136,10 @@ names it). An error names the file, the line and the key.
 | `disk` | number | vm only: disk in GiB |
 | `nested` | boolean | vm only: VMs inside the machine |
 | `balloon` | boolean | vm only: freed memory goes back to the host; written only when `false` |
-| `network` | string | `all`, `internet`, `filtered` or `closed` (`internet-until-stop` and `all-until-stop` are setup's values only, never saved) |
+| `network` | string | `all`, `internet`, `filtered` or `closed` (`internet-until-stop` and `all-until-stop` are values of setup only, never saved) |
 | `features` | list of strings | the features, as `["docker", "mise"]` |
 | `mounts` | list of strings | extra host dirs, as `["~/dotfiles", "~/ai/skills:rw"]`; see [mounts](mounts.md) |
-| `clone` | boolean | `/work` is a git repo of the machine's own |
+| `clone` | boolean | `/work` is a git repo of the machine itself |
 | `sudo` | boolean | sudo in the machine; written only when `false` |
 | `clipboard` | string | `yes`, `quiet` or `no`; written only when not `yes` |
 | `notify` | string | `yes` or `no`; written only when `no` |
@@ -195,7 +195,7 @@ The next start applies most of them.
 
 A mount with `:rw` lets the machine write in a host directory: files the host
 runs later (a `.bashrc`, a skill or hook an agent follows, a repo's
-`.git/hooks`) may then be the machine's. Read-only ones are safe to read;
+`.git/hooks`) may then come from the machine. Read-only ones are safe to read;
 see [mounts](mounts.md).
 
 ### Linux
@@ -252,7 +252,7 @@ of its kind is plugged in.
   host. Most are root's (`/dev/bus/usb/*` is 0664): setup then asks
   `you have no access to the selected USB device yet: let sudo add a
   rule and activate it?`, and with yes writes a USB access rule with
-  sudo (`/etc/udev/rules.d/70-vmchamp-usb.rules`, vmchamp's own file)
+  sudo (`/etc/udev/rules.d/70-vmchamp-usb.rules`, a vmchamp file)
   and has udev apply it. Your user keeps access, also after a replug or
   reboot, and you can use the device on the host too while no machine
   has it. A device without a serial number gets a rule by its model:
@@ -270,7 +270,7 @@ of its kind is plugged in.
   device by an open file vmchamp hands to QEMU; QEMU sees no other
   device. In the machine the device is the user's, also with sudo no.
 - **container on rootful Docker:** vmchamp makes the picked devices'
-  nodes in the machine's `/dev/bus/usb`, the user's, live; the machine
+  nodes in `/dev/bus/usb` of the machine, the user's, live; the machine
   cannot make others.
 - **container on rootless Podman:** not live. The machine gets the
   devices that are plugged in (with access) when it is made. One plugged
@@ -292,10 +292,10 @@ machine.
 
 ### clone
 
-For git repos only. `/work` becomes a repo of the machine's own, kept in its
+For git repos only. `/work` becomes a repo of the machine itself, kept in its
 home, so the machine cannot plant git hooks that the host would run. start
-adds the remote `vmchamp` and pushes the current branch's commits. Get the
-machine's work with [`vmchamp pull`](pull.md); send yours with
+adds the remote `vmchamp` and pushes the current branch's commits. Get the work
+of the machine with [`vmchamp pull`](pull.md); send yours with
 `git push vmchamp`. `vmchamp rm` pulls first.
 
 Without clone the machine can write the whole project, `.git` too: hooks
@@ -345,7 +345,7 @@ template. To turn the custom setup off, empty the functions;
   days), so `apt-get update` first, as the template's example does. A
   changed `run_layer` makes a new machine: start asks first.
 - **`run_user`** runs as the user without sudo, in the machine after the
-  mounts, in the home, with `/work` and the project's network mode. It runs
+  mounts, in the home, with `/work` and the project network mode. It runs
   at the first start of a new machine and again after it changed. If it
   fails, start warns and runs it again at the next start.
 
@@ -367,5 +367,5 @@ functions.
 
 ### Mirrors
 
-In mode filtered, packages need the mirror group of the machine's Linux.
+In mode filtered, packages need the mirror group for the Linux of the machine.
 `vmchamp filter groups show @debian` lists its hosts; see [filter](filter.md).

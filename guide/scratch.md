@@ -8,7 +8,7 @@ Start a scratch machine without a project and connect.
 Usage: vmchamp scratch [options] [KEY=VALUE...]
 
 Start a scratch machine (no project, no /work; until vmchamp rm) and
-ssh into its home. A new one takes setup's KEY=VALUE as its settings.
+ssh into its home. A new one takes the KEY=VALUE of setup as its settings.
 
 Options:
   -d, --detach        start it, no ssh session (needed without a terminal)
@@ -28,14 +28,14 @@ Examples:
 ```
 
 A scratch machine has no project directory and no `/work`: ssh lands in its
-home. Its home, settings and network rules live on the host, like a project's.
-Other commands take its name with `-m`: `vmchamp stop -m try`,
+home. Its home, settings and network rules live on the host, like those of a
+project. Other commands take its name with `-m`: `vmchamp stop -m try`,
 `vmchamp setup -m try network=internet`. List them with `vmchamp ls --scratch`.
 
 - Without a name, scratch makes one: `scratch-` and 4 hex digits. A name is
   lowercase letters, digits, `-` and `_`, at most 32.
 - A new one runs setup first, proposing the smallest size (2 CPUs, 4 GiB).
-  `KEY=VALUE` (setup's [keys](setup.md#keyvalue)) gives its settings without
+  `KEY=VALUE` (the [keys](setup.md#keyvalue) of setup) gives its settings without
   the form and takes the proposal for the rest; `--yes` alone takes the
   whole proposal:
   `vmchamp scratch -m try -d network=internet distro=fedora`. Without a

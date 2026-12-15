@@ -45,7 +45,7 @@ func TestStatusEmpty(t *testing.T) {
 	if !strings.HasPrefix(out, p.Name+"  no machine yet\n\nfiles\n    dir ") {
 		t.Errorf("no files block right after the header:\n%s", out)
 	}
-	if !strings.HasSuffix(strings.TrimSpace(out)+"\n", "    the project's files are made at its first start\n\n"+want[len(p.Name+"  no machine yet\n\n"):]) {
+	if !strings.HasSuffix(strings.TrimSpace(out)+"\n", "    the project files are made at its first start\n\n"+want[len(p.Name+"  no machine yet\n\n"):]) {
 		t.Errorf("not the files note and one hint at the end:\n%s", out)
 	}
 	for _, bad := range []string{"(none yet)", "no settings", "ssh ", "forwards", "usage", "image", "settings ", "home ", "lock ", "build.log"} {

@@ -25,7 +25,7 @@ type TemplateInfo struct {
 }
 
 // templateHead is the start of every new rules file.
-const templateHead = `# What this project's machine may reach in network mode filtered.
+const templateHead = `# What the machine of this project may reach in network mode filtered.
 # One rule per line, the first that matches decides, nothing matched is
 # denied: empty, nothing is reachable. Changes apply at once, to new
 # connections. # starts a comment, also after a rule.
@@ -41,7 +41,7 @@ const templateHead = `# What this project's machine may reach in network mode fi
 # HTTP Host. Target: a name, *.name (its subdomains, not the name), *
 # (any name) or a name group.
 # Ports: 443, 8000-8100 or a port group; ip/icmp has none. Every name a
-# rule allows resolves through the machine's DNS (netd's), others not.
+# rule allows resolves through the machine DNS (netd's), others not.
 #
 # A group is used left of the : (addresses, names) or right of it
 # (ports). Your own go in the global groups file (vmchamp filter groups),
@@ -65,7 +65,7 @@ func Template(t TemplateInfo) string {
 		gs = ShippedGroups(nil, "")
 	}
 	var b strings.Builder
-	b.WriteString(templateHead + "\n# vmchamp's groups (vmchamp filter groups shows them):\n")
+	b.WriteString(templateHead + "\n# The vmchamp groups (vmchamp filter groups shows them):\n")
 	for _, k := range []GroupKind{GroupPort, GroupAddr, GroupName} {
 		for _, g := range gs {
 			if g.Kind != k {

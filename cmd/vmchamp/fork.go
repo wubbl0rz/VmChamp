@@ -98,7 +98,7 @@ func forkCmd(ctx context.Context, args []string) error {
 		commandError("fork", "%s is a scratch machine: leave the directory out (%s)", p.Name, host+":")
 	}
 	if p.Dir != "" && dirRaw == "" {
-		commandError("fork", "name the project's directory on %s, after the colon: %s", host, host+":~/src/"+filepath.Base(p.Dir))
+		commandError("fork", "name the project directory on %s, after the colon: %s", host, host+":~/src/"+filepath.Base(p.Dir))
 	}
 	if p.Dir == "" && o.noDir {
 		commandError("fork", "--no-dir: a scratch machine has no directory")

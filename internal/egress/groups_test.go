@@ -76,7 +76,7 @@ allow name/https @shared:@https
 		t.Errorf("@registry %+v", g)
 	}
 	// The global @ssh hides vmchamp's.
-	if hs := rs.Hidden(); len(hs) != 1 || hs[0].String() != "@ssh: yours (the global groups) hides vmchamp's @ssh; rename yours to use vmchamp's" {
+	if hs := rs.Hidden(); len(hs) != 1 || hs[0].String() != "@ssh: yours (the global groups) hides the vmchamp @ssh; rename yours to use the vmchamp one" {
 		t.Errorf("hidden %v", hs)
 	}
 	// A level's group with an error says which level.
@@ -116,13 +116,13 @@ func TestHidden(t *testing.T) {
 	}{
 		{what: "global vs shipped", levels: []Group{global("@debian", "mirror.example")},
 			rules:  "allow name/https @debian:@https\n",
-			hidden: []string{"@debian: yours (the global groups) hides vmchamp's @debian; rename yours to use vmchamp's"},
+			hidden: []string{"@debian: yours (the global groups) hides the vmchamp @debian; rename yours to use the vmchamp one"},
 			takes:  "mirror.example", leaves: "deb.debian.org"},
 		{what: "global port group vs shipped", levels: []Group{global("@ssh", "2222")}, rules: "allow ip/tcp 10.0.0.0/8:@ssh\n",
-			hidden: []string{"@ssh: yours (the global groups) hides vmchamp's @ssh; rename yours to use vmchamp's"}},
+			hidden: []string{"@ssh: yours (the global groups) hides the vmchamp @ssh; rename yours to use the vmchamp one"}},
 		{what: "user feature vs shipped", levels: []Group{userFeat("mine", "@ghcr", "g.example")},
 			rules:  "allow name/https @ghcr:@https\n",
-			hidden: []string{"@ghcr: yours (feature mine) hides vmchamp's @ghcr; rename yours to use vmchamp's"},
+			hidden: []string{"@ghcr: yours (feature mine) hides the vmchamp @ghcr; rename yours to use the vmchamp one"},
 			takes:  "g.example", leaves: "ghcr.io"},
 		{what: "global vs built-in feature", levels: []Group{builtin("docker", "@docker-ce", "download.docker.com"), global("@docker-ce", "d.example")},
 			rules:  "allow name/https @docker-ce:@https\n",
@@ -140,7 +140,7 @@ func TestHidden(t *testing.T) {
 			errs:  []string{"@t is defined twice, in feature a and feature b: a name means the same everywhere, name one differently"}},
 		{what: "shipped vs built-in feature", levels: []Group{builtin("x", "@quay", "x.example")},
 			rules: "allow name/https @quay:@https\n",
-			errs:  []string{"@quay is defined twice, in vmchamp's groups and feature x: a name means the same everywhere, name one differently"},
+			errs:  []string{"@quay is defined twice, in the vmchamp groups and feature x: a name means the same everywhere, name one differently"},
 			takes: "quay.io", leaves: "x.example"},
 		{what: "built-in vs built-in", levels: []Group{builtin("a", "@t", "a.example"), builtin("b", "@t", "b.example")},
 			rules: "allow name/https @t:@https\n",

@@ -46,7 +46,7 @@ type mountsOpts struct {
 func mountsFlags() (*flag.FlagSet, mountsOpts) {
 	fl := newFlags("mounts")
 	var o mountsOpts
-	o.global = fl.Bool("global", false, "every machine's mounts (vmchamp's config), not the project's")
+	o.global = fl.Bool("global", false, "the mounts of every machine (the vmchamp config), not those of the project")
 	o.rw = fl.Bool("rw", false, "add: the machine may write in it (asks first)")
 	o.yes = fl.Bool("yes", false, "add: do not ask (--rw, a sensitive dir)")
 	fl.BoolVar(o.yes, "y", false, "") // -y: hidden, help shows it by --yes
@@ -318,7 +318,7 @@ func rwWord(rw bool) string {
 // rwWarning is what a rw mount of e means, before add asks.
 func rwWarning(e mounts.Entry) string {
 	return fmt.Sprintf("%s rw: the machine may change every file in it, and the host sees it at once.\n"+
-		"  · files the host runs later may then be the machine's: a .bashrc, an agent's skills and\n"+
+		"  · files the host runs later may then come from the machine: a .bashrc, an agent's skills and\n"+
 		"    hooks, a repo's .git/hooks and .git/config, which git on the host runs\n"+
 		"  · machines writing the same dir get in each other's way", e.Path)
 }
@@ -604,7 +604,7 @@ func mountsComplete(ctx context.Context, w io.Writer, words []string) {
 	}
 	if strings.HasPrefix(cur, "-") {
 		if sub != "open" && sub != "close" {
-			cs = append(cs, cand{"--global", "every machine's mounts, not the project's"})
+			cs = append(cs, cand{"--global", "the mounts of every machine, not those of the project"})
 		}
 		if sub == "add" {
 			cs = append(cs, cand{"--rw", "the machine may write in it (asks first)"}, cand{"--yes", "do not ask (--rw, a sensitive dir)"})

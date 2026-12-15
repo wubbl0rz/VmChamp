@@ -165,7 +165,7 @@ func emptyPaths(ctx context.Context, w io.Writer, p *project.Project) {
 	if cache, err := project.CacheDir(); err == nil && there(cache) {
 		kv("cache", "%s", cacheText(ctx, cache))
 	}
-	fmt.Fprintln(w, "    "+ui.Dim("the project's files are made at its first start"))
+	fmt.Fprintln(w, "    "+ui.Dim("the project files are made at its first start"))
 }
 
 // pathText is path with note if it exists, else marked as missing.

@@ -336,7 +336,7 @@ func (m Model) groupsKey(k string) (tea.Model, tea.Cmd) {
 		if has {
 			m.gview.open, m.gview.ecur, m.gview.etop = keyOf(cur), 0, 0
 			if !cur.own() && k == "e" {
-				m.say(whose(cur) + " group: c makes a copy you can change")
+				m.say(whoseGroup(cur) + ": c makes a copy you can change")
 			}
 		}
 	case "a":
@@ -370,7 +370,7 @@ func (m Model) groupsKey(k string) (tea.Model, tea.Cmd) {
 			break
 		}
 		if !cur.own() {
-			m.say(whose(cur) + " group: c makes a copy you can change")
+			m.say(whoseGroup(cur) + ": c makes a copy you can change")
 			break
 		}
 		if m.gview.armed != keyOf(cur) && m.usedBy(cur) != "" {
@@ -399,12 +399,29 @@ func (m Model) toRules() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// whose is "vmchamp's", "feature docker's": who g is of.
+// whose is "the vmchamp", "feature docker's": who g is of, before its
+// name.
 func whose(g GroupRow) string {
 	if g.Origin == egress.OriginShipped {
-		return "vmchamp's"
+		return "the vmchamp"
 	}
 	return g.Origin + "'s"
+}
+
+// theirs is "the vmchamp one", "feature docker's": g, by who it is of.
+func theirs(g GroupRow) string {
+	if g.Origin == egress.OriginShipped {
+		return "the vmchamp one"
+	}
+	return g.Origin + "'s"
+}
+
+// whoseGroup is "a vmchamp group", "feature docker's group".
+func whoseGroup(g GroupRow) string {
+	if g.Origin == egress.OriginShipped {
+		return "a vmchamp group"
+	}
+	return g.Origin + "'s group"
 }
 
 // usedBy says which rules use own group g: "rule 2, rule 5 and 3 other
@@ -519,7 +536,7 @@ func (m Model) entriesKey(k string, g GroupRow) (tea.Model, tea.Cmd) {
 		*c = max(0, n-1)
 	case "e", "enter", "a", "d", "delete":
 		if !g.own() {
-			m.say(whose(g) + " group: c makes a copy you can change")
+			m.say(whoseGroup(g) + ": c makes a copy you can change")
 			break
 		}
 		switch {

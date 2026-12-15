@@ -218,10 +218,10 @@ func openReach(home string, s runcfg.Setup, name string) error {
 		return fmt.Errorf("~/.ssh/config: %v", err)
 	}
 	if state == runcfg.IncludeMissing || state == runcfg.IncludeLate {
-		return fmt.Errorf("~/.ssh/config does not include this machine's entry (%s): vmchamp self repair on the host puts it right", state)
+		return fmt.Errorf("~/.ssh/config does not include the entry of this machine (%s): vmchamp self repair on the host puts it right", state)
 	}
 	if r := runcfg.ReachedBy(home, s, name); r.Other {
-		return fmt.Errorf("%s reaches another setup's (%s) machine %s, not this one: editors cannot open files here (rename one of the two machines)", s.OpenAlias(name), tildeHome(r.ConfigDir, home), name)
+		return fmt.Errorf("%s reaches the machine %[3]s of another setup (%[2]s), not this one: editors cannot open files here (rename one of the two machines)", s.OpenAlias(name), tildeHome(r.ConfigDir, home), name)
 	}
 	return nil
 }

@@ -100,7 +100,7 @@ func ownDirs(keepHomes bool) (remove, keep []string, err error) {
 		}
 		d = filepath.Clean(d)
 		if filepath.Base(d) != "vmchamp" && (root == "" || filepath.Dir(d) != root) {
-			return nil, nil, fmt.Errorf("%s does not look like vmchamp's own dir: not removing it", d)
+			return nil, nil, fmt.Errorf("%s does not look like a dir of vmchamp: not removing it", d)
 		}
 		dirs = append(dirs, d)
 	}
@@ -426,11 +426,11 @@ func (pl *uninstallPlan) lines() []string {
 	}
 	switch {
 	case pl.sshDir && pl.sshExists && pl.sshKey:
-		add("%s (this setup's ssh entries, and vmchamp's ssh key in %s: nothing else uses it)", tildeHome(pl.sshSetup().Dir, pl.home), tildeHome(runcfg.SSHDir(pl.home), pl.home))
+		add("%s (the ssh entries of this setup, and the vmchamp ssh key in %s: nothing else uses it)", tildeHome(pl.sshSetup().Dir, pl.home), tildeHome(runcfg.SSHDir(pl.home), pl.home))
 	case pl.sshDir && pl.sshExists && pl.sshSetup().Own:
-		add("%s (this setup's ssh entries)", tildeHome(pl.sshSetup().Dir, pl.home))
+		add("%s (the ssh entries of this setup)", tildeHome(pl.sshSetup().Dir, pl.home))
 	case pl.sshDir && pl.sshExists:
-		add("%s (vmchamp's ssh key and entries)", tildeHome(pl.sshSetup().Dir, pl.home))
+		add("%s (the vmchamp ssh key and entries)", tildeHome(pl.sshSetup().Dir, pl.home))
 	case len(pl.sshFiles) > 0:
 		add("%d %s in %s", len(pl.sshFiles), plural(len(pl.sshFiles), "ssh file"), tildeHome(pl.sshSetup().Dir, pl.home))
 	}
@@ -613,7 +613,7 @@ func (pl *uninstallPlan) remove(ctx context.Context, out io.Writer) error {
 	if len(failed) > 0 {
 		return fmt.Errorf("not removed: %s", strings.Join(failed, ", "))
 	}
-	fmt.Fprintf(out, "removed vmchamp's files%s\n", ui.Aside(ui.Bytes(pl.total())))
+	fmt.Fprintf(out, "removed the vmchamp files%s\n", ui.Aside(ui.Bytes(pl.total())))
 	if pl.agent != nil {
 		fmt.Fprintf(out, "stopped the vmchamp ssh agent%s\n", ui.Aside(pl.agentLoaded()))
 	}

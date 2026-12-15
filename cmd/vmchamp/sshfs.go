@@ -379,7 +379,7 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 		return fmt.Errorf("%s is in %s, which the machine has from the host: mounting its files there makes a loop · pick a dir outside it", tildePath(abs), t)
 	}
 	if _, ok := mountedAt(dir); ok {
-		return fmt.Errorf("%s is a mount point already · pick another dir, or %s if it is vmchamp's", tildePath(abs), ui.Cyan("vmchamp mounts close "+shellWord(tildePath(abs))))
+		return fmt.Errorf("%s is a mount point already · pick another dir, or %s if it is a mount of vmchamp", tildePath(abs), ui.Cyan("vmchamp mounts close "+shellWord(tildePath(abs))))
 	}
 	made := false
 	switch fi, err := os.Stat(dir); {
@@ -451,7 +451,7 @@ func openSSHFS(w io.Writer, r sshfsOpenReq) error {
 		ui.Warn(w, "this sshfs has no contain_symlinks: a symlink of the machine there can name a file of the host (~/.bashrc); "+
 			"look before you edit a link, copy with cp -P, not -L")
 	}
-	ui.Warn(w, "git there runs the machine's repo config (core.fsmonitor, hooks) as you, a git-aware prompt too: "+
+	ui.Warn(w, "git there runs the repo config of the machine (core.fsmonitor, hooks) as you, a git-aware prompt too: "+
 		"use git -c core.fsmonitor=false -c core.hooksPath=/dev/null there, or no git")
 	return nil
 }

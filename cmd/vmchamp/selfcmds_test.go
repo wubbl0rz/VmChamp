@@ -411,7 +411,7 @@ func TestUninstallList(t *testing.T) {
     ~/.cache/vmchamp, 3.0 GiB
     ~/.config/vmchamp, 4.0 KiB
     cloned repos in the homes: web-12345678 · push them first, or use --keep-homes
-    ~/.ssh/vmchamp (vmchamp's ssh key and entries)
+    ~/.ssh/vmchamp (the vmchamp ssh key and entries)
     the Include line in ~/.ssh/config (the file too if nothing else is in it)
     in all about 3.6 GiB
 this keeps:
@@ -460,7 +460,7 @@ func TestRunUninstall(t *testing.T) {
 		t.Fatal("wrong word removed the cache")
 	}
 	out, err = run(pl, false, false, true, "uninstall\n")
-	if err != nil || !strings.Contains(out, "removed vmchamp's files") {
+	if err != nil || !strings.Contains(out, "removed the vmchamp files") {
 		t.Fatalf("uninstall: %v\n%s", err, out)
 	}
 	for _, p := range []string{cache, runcfg.SSHDir(home), root} {

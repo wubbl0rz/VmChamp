@@ -33,7 +33,7 @@ func notAsRoot(cmd string, args []string) error {
 	if geteuid() != 0 || rootOK[cmd] || selfUpgradeArgs(cmd, args) || slices.ContainsFunc(args, isHelp) {
 		return nil
 	}
-	msg := "not as root: the machine's files in /work and its home would belong to root; run vmchamp as your own user (in group kvm for vm machines, docker for containers)"
+	msg := "not as root: the files of the machine in /work and its home would belong to root; run vmchamp as your own user (in group kvm for vm machines, docker for containers)"
 	if os.Getenv("SUDO_USER") != "" {
 		msg += ", without sudo"
 	}

@@ -92,7 +92,7 @@ func customStory(t *testing.T, b string) {
 	t0 := time.Now()
 	out := m.start(t, buildTimeout)
 	t.Logf("%s: first start with a custom setup %v", b, time.Since(t0).Round(100*time.Millisecond))
-	for _, want := range []string{"running the custom setup's run_layer", "running the custom setup's run_user"} {
+	for _, want := range []string{"running the run_layer of the custom setup", "running the run_user of the custom setup"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("first start: no %q in\n%s", want, indent(out))
 		}
@@ -134,7 +134,7 @@ func customStory(t *testing.T, b string) {
 	m.sh(t, "sudo touch /opt/kept")
 	m.must(t, cmdTimeout, "stop")
 	out = m.start(t, buildTimeout)
-	if strings.Contains(out, "custom setup's run") {
+	if strings.Contains(out, "of the custom setup") {
 		t.Errorf("second start ran the custom setup:\n%s", indent(out))
 	}
 	if n := runs(); n != 1 {
@@ -144,7 +144,7 @@ func customStory(t *testing.T, b string) {
 	// run_user failing: a warning, the same machine, it runs again.
 	write(customScript("one", "3"))
 	out = m.start(t, buildTimeout)
-	if !strings.Contains(out, "run_user failed") || !strings.Contains(out, "vmchamp logs --custom") {
+	if !strings.Contains(out, "the run_user of the custom setup failed") || !strings.Contains(out, "vmchamp logs --custom") {
 		t.Errorf("failing run_user: no warning in\n%s", indent(out))
 	}
 	if got := m.sh(t, "test -e /opt/kept && echo kept || echo gone"); !strings.Contains(got, "kept") {

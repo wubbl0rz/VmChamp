@@ -81,7 +81,7 @@ func sharesFiles(ctx context.Context, cli *docker.Client, k engineKind, dirs []s
 		return nil
 	}
 	notSeen := func(dir string, why error) error {
-		return fmt.Errorf("the engine runs outside this host or container (it is %q, this is %q) and does not see %s as it is here (%v): container machines bind-mount the project and vmchamp's data from the engine's host; mount those into this container at the same paths as on the engine's host, or use an engine of this container", k.elsewhere, thisHostName(), dir, why)
+		return fmt.Errorf("the engine runs outside this host or container (it is %q, this is %q) and does not see %s as it is here (%v): container machines bind-mount the project and the vmchamp data from the engine's host; mount those into this container at the same paths as on the engine's host, or use an engine of this container", k.elsewhere, thisHostName(), dir, why)
 	}
 	imgs, err := cli.ListImages(docker.ListImagesOptions{Context: ctx})
 	if err != nil {
@@ -202,7 +202,7 @@ func EngineRefusal(cli *docker.Client) (refusal, elsewhere string) {
 		return err.Error(), ""
 	}
 	if k.elsewhere != "" {
-		return "", fmt.Sprintf("the engine runs outside this container (it is %q, this is %q): start checks that it sees the project and vmchamp's data at the same paths", k.elsewhere, thisHostName())
+		return "", fmt.Sprintf("the engine runs outside this container (it is %q, this is %q): start checks that it sees the project and the vmchamp data at the same paths", k.elsewhere, thisHostName())
 	}
 	return "", ""
 }

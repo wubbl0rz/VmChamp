@@ -145,7 +145,7 @@ func New(cfg Config) (*Net, error) {
 	}
 	n.icmp = newPinger(n)
 	n.link = newLink(uint32(cfg.MTU), tcpip.LinkAddress(mac), addr(w.Guest()), ours, n.icmp.handle, func(src tcpip.Address, what string) {
-		n.deny.DenyOnce("source "+what+" "+src.String(), "deny %s from %s: not the machine's address %s, dropped", what, src, w.Guest())
+		n.deny.DenyOnce("source "+what+" "+src.String(), "deny %s from %s: not the machine address %s, dropped", what, src, w.Guest())
 	})
 
 	s := stack.New(stack.Options{

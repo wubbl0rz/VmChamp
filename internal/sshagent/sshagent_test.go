@@ -214,22 +214,22 @@ func TestCodes(t *testing.T) {
 	if p := strings.Split(c, "-"); len(p) != 2 || !seen[p[0]] || !seen[p[1]] {
 		t.Errorf("code %q", c)
 	}
-	if NormCode("  Crazy  FOX ") != "crazy-fox" || NormCode("crazy_fox") != "crazy-fox" {
+	if NormCode("  Cloud  FOX ") != "cloud-fox" || NormCode("cloud_fox") != "cloud-fox" {
 		t.Error("NormCode")
 	}
 
 	var cs Codes
-	if cs.Try("crazy-fox") != CodeNone {
+	if cs.Try("cloud-fox") != CodeNone {
 		t.Error("no question: not none")
 	}
-	ch, end := cs.Open("crazy-fox")
-	if cs.Try("crazy fox") != CodeOK || <-ch != Allow {
+	ch, end := cs.Open("cloud-fox")
+	if cs.Try("cloud fox") != CodeOK || <-ch != Allow {
 		t.Error("right code")
 	}
 	end()
 	// 10m, then the code: allowed for the window.
-	ch, end = cs.Open("crazy-fox")
-	if cs.Try("10m Crazy fox") != CodeOKFor || <-ch != AllowFor {
+	ch, end = cs.Open("cloud-fox")
+	if cs.Try("10m Cloud fox") != CodeOKFor || <-ch != AllowFor {
 		t.Error("code 10m")
 	}
 	end()
@@ -252,8 +252,8 @@ func TestCodes(t *testing.T) {
 
 func TestAsker(t *testing.T) {
 	q := Question{Machine: "app", Key: "github", Use: Use{Kind: UseSig, Namespace: "git"}}
-	title, body := QuestionText(q, "crazy-fox")
-	if title != "app · sign a git commit or tag with github" || body != "allow with: vmchamp-confirm crazy-fox" {
+	title, body := QuestionText(q, "cloud-fox")
+	if title != "app · sign a git commit or tag with github" || body != "allow with: vmchamp-confirm cloud-fox" {
 		t.Errorf("text: %q %q", title, body)
 	}
 	if title, _ := QuestionText(Question{Machine: "kekwl", Key: "id_ed25519_aur", Use: Use{Kind: UseOther}}, "x"); title != "kekwl · sign with id_ed25519_aur" {
@@ -264,14 +264,14 @@ func TestAsker(t *testing.T) {
 	noticed := make(chan string, 1)
 	ended := make(chan bool, 4)
 	shown := func() { ended <- true }
-	a := &Asker{Codes: codes, NewCode: func() string { return "crazy-fox" },
+	a := &Asker{Codes: codes, NewCode: func() string { return "cloud-fox" },
 		Notice: func(title, body string) (func(), bool) { noticed <- body; return shown, true }}
 	done := make(chan Answer, 1)
 	go func() { done <- a.Confirm(context.Background(), q) }()
-	if b := <-noticed; !strings.Contains(b, "vmchamp-confirm crazy-fox") {
+	if b := <-noticed; !strings.Contains(b, "vmchamp-confirm cloud-fox") {
 		t.Errorf("notice: %q", b)
 	}
-	if codes.Try("10m crazy-fox") != CodeOKFor {
+	if codes.Try("10m cloud-fox") != CodeOKFor {
 		t.Error("code not taken")
 	}
 	if got := <-done; got != AllowFor {
@@ -286,7 +286,7 @@ func TestAsker(t *testing.T) {
 		t.Errorf("timeout: %v", got)
 	}
 	<-ended
-	if codes.Try("crazy-fox") != CodeNone {
+	if codes.Try("cloud-fox") != CodeNone {
 		t.Error("timed out, but its code is still taken")
 	}
 	// The notice reached nobody (no notification server, no terminal):
@@ -312,7 +312,7 @@ func TestAskerLeft(t *testing.T) {
 	ended := make(chan bool, 4)
 	var mu sync.Mutex
 	var logs []string
-	code := "crazy-fox"
+	code := "cloud-fox"
 	a := &Asker{Codes: codes, NewCode: func() string { return code },
 		Notice: func(string, string) (func(), bool) { return func() { ended <- true }, true },
 		Late:   func(q Question, ans Answer) { lates <- late{q, ans} },
@@ -338,7 +338,7 @@ func TestAskerLeft(t *testing.T) {
 		t.Fatal("the notice of a question that is still open was taken away")
 	default:
 	}
-	if got := codes.Try("crazy fox"); got != CodeOKLater {
+	if got := codes.Try("cloud fox"); got != CodeOKLater {
 		t.Fatalf("the code after the asker left: %q, want %q", got, CodeOKLater)
 	}
 	if l := <-lates; l.q != q || l.ans != Allow {
@@ -347,7 +347,7 @@ func TestAskerLeft(t *testing.T) {
 	<-ended
 	// 10m after the asker left is still for the window.
 	a.Confirm(gone(time.Minute), q)
-	if got := codes.Try("10m crazy-fox"); got != CodeOKFor {
+	if got := codes.Try("10m cloud-fox"); got != CodeOKFor {
 		t.Errorf("10m: %q", got)
 	}
 	if l := <-lates; l.ans != AllowFor {

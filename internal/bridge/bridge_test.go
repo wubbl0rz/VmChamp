@@ -461,12 +461,12 @@ func TestPick(t *testing.T) {
 // vmchamp-confirm's request: the code (base64, at most MaxConfirmIn
 // bytes) and an id; anything else is refused.
 func TestParseConfirm(t *testing.T) {
-	r, err := Parse(Prefix + "confirm " + b64("crazy-fox") + " 42")
-	if err != nil || r.Op != "confirm" || r.Text != "crazy-fox" || r.ID != "42" {
+	r, err := Parse(Prefix + "confirm " + b64("cloud-fox") + " 42")
+	if err != nil || r.Op != "confirm" || r.Text != "cloud-fox" || r.ID != "42" {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for _, bad := range []string{
-		Prefix + "confirm " + b64("crazy-fox"),
+		Prefix + "confirm " + b64("cloud-fox"),
 		Prefix + "confirm " + b64(strings.Repeat("a", MaxConfirmIn+1)) + " 1",
 		Prefix + "confirm !!! 1",
 		Prefix + "confirm " + b64("x") + " 1 2",

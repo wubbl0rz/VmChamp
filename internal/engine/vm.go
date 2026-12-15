@@ -126,7 +126,7 @@ func parseVMMount(name, v string) (vmMount, error) {
 		return vmMount{}, fmt.Errorf("vm %s: volume %q: want /host:/guest[:ro]", name, v)
 	}
 	if guest == plan.GuestBinDir || strings.HasPrefix(guest, plan.GuestBinDir+"/") {
-		return vmMount{}, fmt.Errorf("vm %s: volume %q: %s is vmchamp's", name, v, plan.GuestBinDir)
+		return vmMount{}, fmt.Errorf("vm %s: volume %q: %s belongs to vmchamp", name, v, plan.GuestBinDir)
 	}
 	return vmMount{Host: host, Guest: guest, ReadOnly: ro}, nil
 }

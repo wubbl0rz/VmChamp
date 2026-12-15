@@ -143,7 +143,7 @@ func (s *server) startForwards(fwds []Fwd) error {
 			r, err := s.c.Claim(fw.HostPort)
 			if err != nil {
 				s.log.requestf("not forwarding %d to localhost:%d: %v", fw.Port, fw.HostPort, err)
-				bad = append(bad, fmt.Sprintf("localhost:%d is taken by another vmchamp machine's forward", fw.HostPort))
+				bad = append(bad, fmt.Sprintf("localhost:%d is taken by a forward of another vmchamp machine", fw.HostPort))
 				continue
 			}
 			releases[i] = r

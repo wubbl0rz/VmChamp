@@ -161,7 +161,7 @@ func TestCheckFeatureFilter(t *testing.T) {
 	// no error, only reported.
 	for in, want := range map[string]string{
 		`docker-ce = ["x.example"]`: "@docker-ce: yours (feature t) hides feature docker's @docker-ce; rename yours to use feature docker's",
-		`debian = ["x.example"]`:    "@debian: yours (feature t) hides vmchamp's @debian; rename yours to use vmchamp's",
+		`debian = ["x.example"]`:    "@debian: yours (feature t) hides the vmchamp @debian; rename yours to use the vmchamp one",
 	} {
 		if hides, err := checkFeatureFilter("t", feature(in, ``), b, dir, gf); err != nil || !slices.Equal(hides, []string{want}) {
 			t.Errorf("%s: %v %q, want %q", in, err, hides, want)

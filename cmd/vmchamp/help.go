@@ -24,13 +24,13 @@ var docs = []doc{
 	{"start", "start the machine, building it if needed, and connect"},
 	{"scratch", "start a scratch machine without a project and connect"},
 	{"stop", "stop the machine; its disk stays"},
-	{"pull", "fetch a cloned machine's branches into the project"},
+	{"pull", "fetch the branches of a cloned machine into the project"},
 	{"rm", "remove the machine and what vmchamp keeps of the project"},
 	{"move", "move a project directory and its data (experimental)"},
 	{"ls", "list all machines"},
 	{"status", "show the machine, its settings and its problems"},
 	{"self", "check the host, change settings, upgrade vmchamp"},
-	{"logs", "show the machine's logs on the host"},
+	{"logs", "show the machine logs on the host"},
 	{"setup", "ask the project settings again"},
 	{"features", "list features; make, edit, remove and test your own"},
 	{"filter", "show or change the network rules of mode filtered"},
@@ -95,7 +95,7 @@ func overview(w io.Writer) {
 		cmds = append(cmds, [2]string{d.name, d.summary})
 	}
 	column("Commands:", cmds)
-	column("Options:", [][2]string{{"-h, --help", "show this help"}, {"--version", "print vmchamp's version"}})
+	column("Options:", [][2]string{{"-h, --help", "show this help"}, {"--version", "print the vmchamp version"}})
 	fmt.Fprint(w, `
 vmchamp unattended COMMAND prints JSON for scripts and agents and
 never asks.

@@ -375,7 +375,7 @@ func TestPullRepoKeptInTheWay(t *testing.T) {
 	run(t, work, "git", "branch", "-D", "feat")
 	run(t, work, "git", "branch", "feat/x")
 	_, _, err := pullRepo(ctx, p, conf, "proj-0123abcd")
-	if err == nil || !strings.Contains(err.Error(), "proj-0123abcd/feat, kept from before, is in the way of the machine's branch feat/x") {
+	if err == nil || !strings.Contains(err.Error(), "proj-0123abcd/feat, kept from before, is in the way of the machine branch feat/x") {
 		t.Fatalf("err %v", err)
 	}
 	if out := run(t, p.Dir, "git", "branch", "--list", "proj-0123abcd/feat/x"); out != "" {

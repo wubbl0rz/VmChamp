@@ -110,4 +110,4 @@ func netPoolsDetail(features []string, lan []netip.Prefix) string {
 		", Docker's and Podman's pools in the machine: the machine reaches some of the host's addresses in Docker or Podman, not on the host's network"
 }
 
-const netPoolsHint = "set bip and default-address-pools in the machine's " + guest.DockerConfig + " (Podman: default_subnet_pools)"
+const netPoolsHint = "set bip and default-address-pools in " + guest.DockerConfig + " of the machine (Podman: default_subnet_pools)"

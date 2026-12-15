@@ -379,7 +379,7 @@ func writeLoader(path, content string) (string, error) {
 		return "", err
 	}
 	if exists && !ours {
-		return "", fmt.Errorf("%s exists and is not vmchamp's: remove it first", path)
+		return "", fmt.Errorf("%s exists and does not belong to vmchamp: remove it first", path)
 	}
 	if exists {
 		if b, _ := os.ReadFile(path); string(b) == content {

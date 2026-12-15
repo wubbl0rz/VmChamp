@@ -1,17 +1,17 @@
 # vmchamp pull
 
-Fetch a cloned machine's branches into the project.
+Fetch the branches of a cloned machine into the project.
 
 ## Usage
 
 ```text
 Usage: vmchamp pull [-m NAME|DIR]
 
-Fetch a cloned machine's branches into the project's repo as
+Fetch the branches of a cloned machine into the project repo as
 NAME-ID/BRANCH, uncommitted work as NAME-ID/wip. Nothing is merged.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -20,7 +20,7 @@ Examples:
 ```
 
 pull is for projects with the setting `clone` ([setup](setup.md)): their
-`/work` is a git repo of the machine's own. For other projects it fails and says so: there is nothing to pull.
+`/work` is a git repo of the machine itself. For other projects it fails and says so: there is nothing to pull.
 
 - Every branch of the machine arrives as `NAME-ID/BRANCH`, e.g.
   `app-3f9a01c2/main`. Later pulls update the same branches.

@@ -100,7 +100,7 @@ func cgroupTypeErr(typ string) error {
 	case "domain", "":
 		return nil
 	default:
-		return fmt.Errorf("the machine's cgroup is %q, systemd needs a domain cgroup: %s", t, cgroupHint)
+		return fmt.Errorf("the machine cgroup is %q, systemd needs a domain cgroup: %s", t, cgroupHint)
 	}
 }
 

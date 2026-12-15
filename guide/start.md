@@ -1,14 +1,14 @@
 # vmchamp start
 
-Start the project's machine, building it if needed, and connect with ssh.
+Start the project machine, building it if needed, and connect with ssh.
 
 ## Usage
 
 ```text
 Usage: vmchamp start [options] [KEY=VALUE...]
 
-Start the project's machine and connect with ssh, in /work. A new
-one asks its settings, or takes them as setup's KEY=VALUE.
+Start the project machine and connect with ssh, in /work. A new
+one asks its settings, or takes them as the KEY=VALUE of setup.
 
 Options:
   -d, --detach            start it, no ssh session (needed without a terminal)
@@ -18,7 +18,7 @@ Options:
   --desktop               open its desktop in a viewer too (feature desktop)
   --no-viewer             with --desktop: only forward it, until Ctrl+C
   --verbose               show the full build output
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -34,7 +34,7 @@ A project is a directory: the current one, or the one `-m` names (also
 start -m app`, `vmchamp stop -m ~/src/app`. vmchamp does not search parent
 directories. A word with `/` or `.` is a directory. Any other word is first a
 machine name (`vmchamp ls`), then a directory, then a scratch machine. Write
-`./name` for a directory that has a machine's name. Other words never name
+`./name` for a directory that has the name of a machine. Other words never name
 the machine: `vmchamp start app` is refused with the `-m` line to use.
 
 ### Your user
@@ -55,7 +55,7 @@ loginctl enable-linger $USER
 
 The first start asks the settings ([setup](setup.md)); its form's buttons are
 `[ Save and start ]` and `[ Save ]`, which saves without starting.
-`KEY=VALUE` (setup's [keys](setup.md#keyvalue)) gives them without the form
+`KEY=VALUE` (the [keys](setup.md#keyvalue) of setup) gives them without the form
 and takes the proposal for the rest; `--yes` alone takes the whole proposal:
 `vmchamp start -d network=filtered features=docker`, `vmchamp start -d -y`.
 `network=…-until-stop` is for a running machine only.
@@ -63,12 +63,12 @@ Without a terminal one of the two is needed, else start fails naming both.
 Once a machine has settings, `KEY=VALUE` on start is an error: `vmchamp setup
 KEY=VALUE` changes them. It then builds the base image, shared by
 all projects with the same Linux, timezone and locale, plus a cached layer for
-the features and one for the project's custom setup. A mirror slower than 200 KB/s for 20 seconds gets a warning.
+the features and one for the custom setup of the project. A mirror slower than 200 KB/s for 20 seconds gets a warning.
 
 ### Outdated machines
 
-A machine is outdated when its settings, its features, a feature file or its
-custom setup's `run_layer` changed, or a new vmchamp changes what goes into machines.
+A machine is outdated when its settings, its features, a feature file or the
+`run_layer` of its custom setup changed, or a new vmchamp changes what goes into machines.
 
 - A running outdated machine is used as it is. Stop and start it to replace it.
 - A stopped one is replaced after asking. Without a terminal start fails,
@@ -100,7 +100,7 @@ outdated machine), and start prints the command that would change it.
 ### The desktop
 
 With the feature [desktop](features.md#built-in-features)
-(`vmchamp features add desktop`), `start --desktop` opens the machine's
+(`vmchamp features add desktop`), `start --desktop` opens the machine
 desktop in a VNC viewer window too, beside the ssh session. Plain `start`
 never opens one.
 
@@ -121,7 +121,7 @@ never opens one.
   ssh forwards it to a new socket in `$XDG_RUNTIME_DIR/vmchamp/desktop` (0700)
   on the host, and the viewer opens that socket. The desktop asks no password:
   only you can open either socket.
-- The viewer: `VMCHAMP_VNCVIEWER`, else vmchamp's own, else the host's
+- The viewer: `VMCHAMP_VNCVIEWER`, else the vmchamp one, else the host's
   `vncviewer` (TigerVNC). It runs on X11 and, through XWayland, on Wayland.
   Without a display (`DISPLAY` and `WAYLAND_DISPLAY` unset, as over ssh)
   `--desktop` fails and names `--no-viewer`.
@@ -136,7 +136,7 @@ modes `internet` and `filtered`, and nothing at all in `closed`. A machine that
 does is stopped. Then it checks the host helper and the clone of `/work`.
 
 Without [clone](setup.md#clone), before the session, start warns of entries in
-the project's `.git` that would make git on the host run a program (hooks,
+the `.git` of the project that would make git on the host run a program (hooks,
 `core.pager`, filters, ...) and are new or changed since the last check: the
 machine could have written them. While the machine runs, its host helper
 watches `.git` and shows a desktop notice (`vmchamp · NAME`) within a second
@@ -148,25 +148,25 @@ still waiting, or no desktop to show it).
 
 `ssh NAME.vmchamp` logs in as start does and runs commands:
 `ssh NAME.vmchamp 'cd /work && make'`. `ssh root.NAME.vmchamp` logs in as root,
-from the host only, with vmchamp's own root key in
+from the host only, with the vmchamp root key in
 `~/.local/share/vmchamp/keys` (never the ssh agent). The entries are in a file
-of vmchamp's that `~/.ssh/config` includes. Every alias ends in `.vmchamp`, so
+of vmchamp that `~/.ssh/config` includes. Every alias ends in `.vmchamp`, so
 a project never takes the name of a real host. In the machine, the hostname is
 the plain NAME.
 
 With `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) set, the entries go to a folder of
-that setup's own in `~/.ssh/vmchamp` (`setup-…`, its file `setup` names the
-config dir), with an `Include` line of its own. Its machines' aliases carry
-the setup's ID, the first 4 characters after `setup-`: `ssh NAME.ID.vmchamp`
+that setup in `~/.ssh/vmchamp` (`setup-…`, its file `setup` names the
+config dir), with an `Include` line of its own. The aliases of its machines carry
+the setup ID, the first 4 characters after `setup-`: `ssh NAME.ID.vmchamp`
 (`root.NAME.ID.vmchamp`, `open.NAME.ID.vmchamp`), so a project of the same
 name in two setups is two hosts, and `ssh NAME<Tab>` still completes. Start,
 `vmchamp status` and `vmchamp-info` in the machine show the alias. Two
 setups never touch each other's entries. All setups share one ssh key
 (`~/.ssh/vmchamp/id_ed25519`).
 
-Such a setup's machines are its own on a shared Docker or Podman too: a
+The machines of such a setup are its own on a shared Docker or Podman too: a
 container is named `vmchamp-ID-NAME` there (ID: the 12 characters after
-`setup-`; the default setup's stays `vmchamp-NAME`) and carries the label
+`setup-`; that of the default setup stays `vmchamp-NAME`) and carries the label
 `vmchamp.setup=setup-ID`. Every command (`ls`, `start`, `stop`, `rm`,
 `auth`, `self status`, …) lists and takes only the machines of its own
 setup, so each setup can have a machine of the same name, e.g. its own
@@ -193,7 +193,7 @@ Each has `--help` in the machine; `vmchamp-info` lists the first four.
 `vmchamp-notify -` reads the text from stdin (the first 4 KiB, what comes in
 5 s): `make 2>&1 | tail -1 | vmchamp-notify -`. Without `-` it never reads stdin.
 
-`vmchamp-notify --popup TEXT` (experimental) shows the text in vmchamp's own
+`vmchamp-notify --popup TEXT` (experimental) shows the text in a vmchamp
 window with an OK button instead: on the X display of your ssh login to the
 host that you used last, else on that of `vmchamp start`. Over ssh it needs
 trusted X11 forwarding: `ssh -Y`, or `ForwardX11Trusted yes` in

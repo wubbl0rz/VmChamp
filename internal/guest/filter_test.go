@@ -164,7 +164,7 @@ func TestFilterGroups(t *testing.T) {
 	}
 	wantHides := []string{
 		"@docker-ce: yours (feature x) hides feature docker's @docker-ce; rename yours to use feature docker's",
-		"@docker-hub: yours (feature x) hides vmchamp's @docker-hub; rename yours to use vmchamp's",
+		"@docker-hub: yours (feature x) hides the vmchamp @docker-hub; rename yours to use the vmchamp one",
 	}
 	if !slices.Equal(hides, wantHides) {
 		t.Errorf("hidden\n%s\nwant\n%s", strings.Join(hides, "\n"), strings.Join(wantHides, "\n"))

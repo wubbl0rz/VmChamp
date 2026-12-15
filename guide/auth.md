@@ -291,8 +291,8 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   shows a notification each time: `api · sign a git commit or tag with
   signing`, or `api · log in as git@github.com with signing` (the host
   named by the checked session binding of the machine and your `known_hosts`),
-  and `allow with: vmchamp-confirm crazy-fox`. Those two code words typed
-  in the machine allow that one use, `vmchamp-confirm 10m crazy-fox` that
+  and `allow with: vmchamp-confirm cloud-fox`. Those two code words typed
+  in the machine allow that one use, `vmchamp-confirm 10m cloud-fox` that
   key in that machine for 10 minutes; two wrong tries deny it. The
   notification is urgent and stays until the question is over; vmchamp
   then takes it away. Without a desktop (over ssh) the notice comes as

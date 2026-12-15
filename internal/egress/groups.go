@@ -95,19 +95,28 @@ type Hidden struct {
 	By    Group // the user's
 }
 
-// whose is "vmchamp's" or "feature docker's": g's owner.
+// whose is "the vmchamp" or "feature docker's": g's owner, before the
+// name of g.
 func whose(g Group) string {
 	if g.Origin == OriginShipped {
-		return "vmchamp's"
+		return "the vmchamp"
+	}
+	return g.Origin + "'s"
+}
+
+// theirs is "the vmchamp one" or "feature docker's": g, by its owner.
+func theirs(g Group) string {
+	if g.Origin == OriginShipped {
+		return "the vmchamp one"
 	}
 	return g.Origin + "'s"
 }
 
 // String is the info line: "@npm: yours (the global groups) hides
-// vmchamp's @npm; rename yours to use vmchamp's".
+// the vmchamp @npm; rename yours to use the vmchamp one".
 func (h Hidden) String() string {
 	return fmt.Sprintf("%s: yours (%s) hides %s %s; rename yours to use %s",
-		h.By.Name, originText(h.By.Origin, h.By.Line), whose(h.Group), h.Group.Name, whose(h.Group))
+		h.By.Name, originText(h.By.Origin, h.By.Line), whose(h.Group), h.Group.Name, theirs(h.Group))
 }
 
 // GroupSource is a level of groups: vmchamp's own (Shipped), the
@@ -278,11 +287,11 @@ func ShippedGroups(distros map[string][]string, own string) []Group {
 	gs := slices.Clone(shippedGroups)
 	for _, name := range slices.Sorted(maps.Keys(distros)) {
 		gs = append(gs, Group{Name: "@" + name, Kind: GroupName, Include: slices.Clone(distros[name]),
-			Note: "the package mirrors of vmchamp's " + name + " bases"})
+			Note: "the package mirrors of the vmchamp " + name + " bases"})
 	}
 	if hosts, ok := distros[own]; ok {
 		gs = append(gs, Group{Name: "@distro", Kind: GroupName, Include: slices.Clone(hosts),
-			Note: "this machine's Linux: @" + own})
+			Note: "the Linux of this machine: @" + own})
 	}
 	for i := range gs {
 		gs[i].Origin = OriginShipped
@@ -516,7 +525,7 @@ func originText(origin string, line int) string {
 	case OriginGlobal:
 		return "the global groups"
 	case OriginShipped:
-		return "vmchamp's groups"
+		return "the vmchamp groups"
 	}
 	return origin
 }

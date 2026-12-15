@@ -57,7 +57,7 @@ func ParseGroups(b []byte, origin string) ([]Group, []error) {
 		t, _, _ := strings.Cut(l, "#")
 		t = strings.TrimSpace(t)
 		if f := strings.Fields(t); len(f) > 0 && (f[0] == "allow" || f[0] == "deny") {
-			ruleErrs = append(ruleErrs, &LineError{Line: i + 1, Text: t, Msg: "a rule: this file has only groups (group @name and its include and exclude lines); rules go in a project's rules file (vmchamp filter)"})
+			ruleErrs = append(ruleErrs, &LineError{Line: i + 1, Text: t, Msg: "a rule: this file has only groups (group @name and its include and exclude lines); rules go in the rules file of a project (vmchamp filter)"})
 			lines[i] = ""
 		}
 	}

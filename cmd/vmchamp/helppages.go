@@ -57,7 +57,7 @@ blocked. Without a terminal, print the rules (blocks: unattended blocked).`,
 		descs: subDescs(filterSubOrder, filterSubDescs),
 		opts: [][2]string{
 			{"--verbose", "list rules with each shared host, also in a terminal"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp filter add allow name/https github.com:@https",
@@ -74,7 +74,7 @@ blocked: vmchamp filter.`,
 			{"--at N", "insert as rule N"},
 			{"--note TEXT", "add TEXT as a comment"},
 			{"--verbose", "list the shared hosts the rule opens"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp filter add allow name/https registry.npmjs.org:@https",
@@ -86,7 +86,7 @@ blocked: vmchamp filter.`,
 		about: `Remove rule N or every rule with the text RULE.
 Without an argument, in a terminal, pick one in the filter view.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp filter rm 2",
@@ -99,7 +99,7 @@ Without an argument, in a terminal, pick one in the filter view.`,
 ADDRESS:PORT. Exit 0 if allowed, 1 if denied, 2 on errors.`,
 		opts: [][2]string{
 			{"--udp", "test a udp connection, not tcp"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp filter test https://pypi.org/simple",
@@ -124,10 +124,10 @@ In a terminal, open the filter view to add or edit your own.`,
 	"filter groups show": {
 		usage: []string{"filter groups show [options] @GROUP"},
 		about: `Show a group: its entries, content, origin and the rules that use it.
-A name group also shows the addresses the machine's DNS gave lately.`,
+A name group also shows the addresses the DNS of the machine gave lately.`,
 		opts: [][2]string{
 			{"--verbose", "list every network, address and name, with times"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp filter groups show @debian",
@@ -136,8 +136,8 @@ A name group also shows the addresses the machine's DNS gave lately.`,
 	},
 	"start": {
 		usage: []string{"start [options] [KEY=VALUE...]"},
-		about: `Start the project's machine and connect with ssh, in /work. A new
-one asks its settings, or takes them as setup's KEY=VALUE.`,
+		about: `Start the project machine and connect with ssh, in /work. A new
+one asks its settings, or takes them as the KEY=VALUE of setup.`,
 		opts: [][2]string{
 			{"-d, --detach", "start it, no ssh session (needed without a terminal)"},
 			{"-y, --yes", "do not ask; a new machine takes the proposed settings"},
@@ -146,7 +146,7 @@ one asks its settings, or takes them as setup's KEY=VALUE.`,
 			{"--desktop", "open its desktop in a viewer too (feature desktop)"},
 			{"--no-viewer", "with --desktop: only forward it, until Ctrl+C"},
 			{"--verbose", "show the full build output"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp start -m ~/src/app",
@@ -157,7 +157,7 @@ one asks its settings, or takes them as setup's KEY=VALUE.`,
 	"scratch": {
 		usage: []string{"scratch [options] [KEY=VALUE...]"},
 		about: `Start a scratch machine (no project, no /work; until vmchamp rm) and
-ssh into its home. A new one takes setup's KEY=VALUE as its settings.`,
+ssh into its home. A new one takes the KEY=VALUE of setup as its settings.`,
 		opts: [][2]string{
 			{"-d, --detach", "start it, no ssh session (needed without a terminal)"},
 			{"-y, --yes", "do not ask; a new machine takes the proposed settings"},
@@ -176,9 +176,9 @@ ssh into its home. A new one takes setup's KEY=VALUE as its settings.`,
 	},
 	"stop": {
 		usage: []string{"stop [-m NAME|DIR]"},
-		about: `Stop the project's machine. Its programs end; its disk stays.`,
+		about: `Stop the project machine. Its programs end; its disk stays.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp stop",
@@ -187,10 +187,10 @@ ssh into its home. A new one takes setup's KEY=VALUE as its settings.`,
 	},
 	"pull": {
 		usage: []string{"pull [-m NAME|DIR]"},
-		about: `Fetch a cloned machine's branches into the project's repo as
+		about: `Fetch the branches of a cloned machine into the project repo as
 NAME-ID/BRANCH, uncommitted work as NAME-ID/wip. Nothing is merged.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp pull",
@@ -204,9 +204,9 @@ Ask first. The shared image stays.`,
 		opts: [][2]string{
 			{"--all", "remove every project that has no machine left"},
 			{"--leftovers", "remove only what is left of projects that are gone"},
-			{"--force", "do not pull a cloned project's work first"},
+			{"--force", "do not pull the work of a cloned project first"},
 			{"-y, --yes", "do not ask"},
-			{"-m, --machine NAME|DIR", "a machine, not this directory's; repeatable"},
+			{"-m, --machine NAME|DIR", "a machine, not the one of this directory; repeatable"},
 		},
 		examples: []string{
 			"vmchamp rm",
@@ -237,12 +237,12 @@ and logs. Stop the machine first; the next start rebuilds it.`,
 	},
 	"status": {
 		usage: []string{"status [options]"},
-		about: `Show the machine's state, settings and problems with fixes. Read-only.
+		about: `Show the state, settings and problems of the machine, with fixes. Read-only.
 Exit 1 if a check fails.`,
 		opts: [][2]string{
 			{"--verbose", "also show empty settings and where the files are"},
-			{"--ssh-config", "print the running machine's ssh config entry"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"--ssh-config", "print the ssh config entry of the running machine"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp status",
@@ -263,7 +263,7 @@ Exit 1 if a check fails.`,
 	"self upgrade": {
 		usage: []string{"self upgrade [--check]"},
 		about: `Replace this vmchamp with the newest release. Only a newer release
-signed with vmchamp's built-in key is installed.`,
+signed with the built-in vmchamp key is installed.`,
 		examples: []string{
 			"vmchamp self upgrade --check",
 			"vmchamp self upgrade",
@@ -289,7 +289,7 @@ of DISTRO. Machines stay; their next start asks to update.`,
 	},
 	"self repair": {
 		usage: []string{"self repair [--yes]"},
-		about: `Set up vmchamp's own parts again: vm tools, ssh Include. After asking,
+		about: `Set up the parts of vmchamp again: vm tools, ssh Include. After asking,
 remove the builder vm and leftovers (builds, ssh entries, USB rules).`,
 		examples: []string{
 			"vmchamp self repair",
@@ -309,15 +309,15 @@ settings, homes and ssh files. Show what goes and ask first.`,
 		about: `Show the end of each project log on the host; inside the machine, journalctl.`,
 		opts: [][2]string{
 			{"--build", "the last image build"},
-			{"--custom", "the custom setup's run_layer and run_user"},
+			{"--custom", "run_layer and run_user of the custom setup"},
 			{"--bridge", "host requests and network refusals"},
-			{"--console", "the machine's console (vm) or output (container)"},
+			{"--console", "the machine console (vm) or output (container)"},
 			{"--builder", "the vm builder's console and network helper"},
 			{"--bootstrap", "the last builder bootstrap and its network helper"},
 			{"-f, --follow", "keep printing new lines"},
 			{"--path", "print the log paths only"},
 			{"--raw", "print the log unchanged, with escape codes"},
-			{"-m, --machine NAME|DIR", "a machine, not this directory's; repeatable"},
+			{"-m, --machine NAME|DIR", "a machine, not the one of this directory; repeatable"},
 			{"--all", "every machine; with -f also those started later"},
 		},
 		examples: []string{
@@ -341,7 +341,7 @@ sets keys without asking; network, auth and a few more apply at once.`,
 			"features [--names]",
 			"features COMMAND [options] ...",
 		},
-		about: `List the features, built-in and yours, the project's marked.`,
+		about: `List the features, built-in and yours, those of the project marked.`,
 		cmds:  featuresCommands,
 		descs: subDescs(featuresCommands, featuresSubDescs),
 		opts: [][2]string{
@@ -357,7 +357,7 @@ sets keys without asking; network, auth and a few more apply at once.`,
 		about: `Add features to the project. The next start applies them: a new
 machine, the files in /work and the home stay.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp features add docker",
@@ -369,7 +369,7 @@ machine, the files in /work and the home stay.`,
 		about: `Remove features from the project. The next start applies it: a new
 machine, the files in /work and the home stay.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp features rm docker",
@@ -429,7 +429,7 @@ would, and show a table of the results.`,
 			"self config [KEY=VALUE... | KEY | --unset KEY]",
 			"self config edit",
 		},
-		about: `Show or change vmchamp's settings in ~/.config/vmchamp/config.toml.
+		about: `Show or change the vmchamp settings in ~/.config/vmchamp/config.toml.
 Without arguments, list every key with its value; KEY alone prints it.`,
 		cmds:  []string{"edit"},
 		descs: []string{"open the file in the editor"},
@@ -444,7 +444,7 @@ Without arguments, list every key with its value; KEY alone prints it.`,
 	},
 	"self config edit": {
 		usage: []string{"self config edit"},
-		about: `Open vmchamp's config file in $VISUAL or $EDITOR, else vi. When the
+		about: `Open the vmchamp config file in $VISUAL or $EDITOR, else vi. When the
 editor closes, report errors and what a change means.`,
 		opts: [][2]string{},
 		examples: []string{
@@ -615,16 +615,16 @@ host to use vmchamp. It matches this vmchamp.`,
 	"unattended": {
 		usage: []string{"unattended COMMAND [options]"},
 		about: `Print JSON for agents, scripts and CI. These never ask; only desktop
-changes something (it starts the machine's desktop).`,
+changes something (it starts the machine desktop).`,
 		cmds: []string{"status", "ls", "blocked", "groups", "filter", "self status", "desktop"},
 		descs: []string{
-			"print the project's machine",
+			"print the project machine",
 			"print all machines",
 			"print what mode filtered refused",
 			"print the groups network rules can use",
 			"print the network rules",
 			"print vmchamp self status",
-			"forward the machine's desktop, print its socket",
+			"forward the machine desktop, print its socket",
 		},
 		examples: []string{
 			"vmchamp unattended status",
@@ -634,7 +634,7 @@ changes something (it starts the machine's desktop).`,
 	},
 	"unattended status": {
 		usage: []string{"unattended status [-m NAME|DIR]"},
-		about: `Print the project's machine as JSON, as seen from the host.
+		about: `Print the project machine as JSON, as seen from the host.
 Read-only; takes no lock.`,
 		examples: []string{
 			"vmchamp unattended status",
@@ -659,7 +659,7 @@ allow each target. Read-only.`,
 	},
 	"unattended groups": {
 		usage: []string{"unattended groups [-m NAME|DIR] [@GROUP ...]"},
-		about: `Print the groups the project's rules can use as JSON, or only @GROUP.
+		about: `Print the groups the project rules can use as JSON, or only @GROUP.
 A name group given as @GROUP also lists its DNS addresses. Read-only.`,
 		examples: []string{
 			"vmchamp unattended groups",
@@ -668,7 +668,7 @@ A name group given as @GROUP also lists its DNS addresses. Read-only.`,
 	},
 	"unattended filter": {
 		usage: []string{"unattended filter [-m NAME|DIR]"},
-		about: `Print the project's network rules as JSON: rules, comments, errors
+		about: `Print the project network rules as JSON: rules, comments, errors
 and warnings. Read-only.`,
 		examples: []string{
 			"vmchamp unattended filter",
@@ -676,11 +676,11 @@ and warnings. Read-only.`,
 	},
 	"unattended desktop": {
 		usage: []string{"unattended desktop [options]"},
-		about: `Start the running machine's desktop, forward it to a VNC socket on
+		about: `Start the desktop of the running machine, forward it to a VNC socket on
 the host until killed, and print it as one JSON line. Opens no viewer.`,
 		opts: [][2]string{
-			{"--stop", "stop the machine's desktop"},
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"--stop", "stop the machine desktop"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp unattended desktop",
@@ -704,8 +704,8 @@ machine dirs open on the host.`,
 		cmds:  mountsCommands,
 		descs: subDescs(mountsCommands, mountsSubDescs),
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
-			{"--global", "every machine's mounts, not the project's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
+			{"--global", "the mounts of every machine, not those of the project"},
 		},
 		examples: []string{
 			"vmchamp mounts add ~/dotfiles",
@@ -717,7 +717,7 @@ machine dirs open on the host.`,
 		about: `Mount MACHINE_PATH of the running machine at HOST_DIR on the host
 (sshfs). HOST_DIR must be empty and outside the project.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
 		},
 		examples: []string{
 			"vmchamp mounts open /home/champ/build ~/mnt/build",
@@ -738,8 +738,8 @@ Remove the dir if mounts open made it.`,
 		about: `Mount host dirs in the machine, read-only unless --rw. The next start
 applies it; /work and the home stay.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
-			{"--global", "every machine (vmchamp's config)"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
+			{"--global", "every machine (the vmchamp config)"},
 			{"--rw", "the machine may write in it (asks first)"},
 			{"-y, --yes", "do not ask (--rw, a sensitive dir)"},
 		},
@@ -752,8 +752,8 @@ applies it; /work and the home stay.`,
 		usage: []string{"mounts rm [-m NAME|DIR | --global] DIR..."},
 		about: `Take dirs off the mounts. The next start applies it.`,
 		opts: [][2]string{
-			{"-m, --machine NAME|DIR", "the machine, not this directory's"},
-			{"--global", "every machine's (vmchamp's config)"},
+			{"-m, --machine NAME|DIR", "the machine, not the one of this directory"},
+			{"--global", "those of every machine (the vmchamp config)"},
 		},
 		examples: []string{
 			"vmchamp mounts rm ~/notes ~/dotfiles",
@@ -761,7 +761,7 @@ applies it; /work and the home stay.`,
 	},
 	"help": {
 		usage: []string{"help [--guide]"},
-		about: `Show vmchamp's overview, or the whole guide.`,
+		about: `Show the vmchamp overview, or the whole guide.`,
 		examples: []string{
 			"vmchamp help",
 			"vmchamp help --guide",

@@ -7,10 +7,10 @@ Stop the machine; its disk stays.
 ```text
 Usage: vmchamp stop [-m NAME|DIR]
 
-Stop the project's machine. Its programs end; its disk stays.
+Stop the project machine. Its programs end; its disk stays.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:

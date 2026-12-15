@@ -71,6 +71,10 @@ section after the version it tags).
   on (Docker Desktop and others in a VM of their own, rootful Podman,
   rootless Docker) are no longer listed as "not offered"; their kind is
   grey with why (`in its own VM`, `rootful only`).
+- Wording of help pages, guide, skills and messages: no 's on thing
+  words any more ("the project machine", "the machine, not the one of
+  this directory", "the vmchamp settings"); the meaning is the same.
+  Scripts that match vmchamp's messages may need the new text.
 - A denied ask may be asked again after 5 minutes (was an hour). The
   agent is still told not to ask again in other words.
 - A vm machine starts faster: its network no longer waits for a second,

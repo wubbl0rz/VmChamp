@@ -70,7 +70,7 @@ func customChanged(m *engine.Machine, layerHash string) []string {
 	if m.Labels[plan.CustomLabel] == layerHash {
 		return nil
 	}
-	return []string{"the custom setup's run_layer changed"}
+	return []string{"the run_layer of the custom setup changed"}
 }
 
 // customLog opens p's custom log (vmchamp logs --custom), appended to,
@@ -112,7 +112,7 @@ func customLayerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn,
 	defer unlock()
 	out := *src
 	script := plan.CustomLayerScript(custom.Function(custom.Layer, sc.LayerBody), customEnv(p, p.User, s, "layer"))
-	const title = "running the custom setup's run_layer"
+	const title = "running the run_layer of the custom setup"
 	if vmBase(s) {
 		if have := engine.VMLayersOf(prekey); len(have) > 0 && !fresh {
 			out.disk, out.layer = have[0].Files, have[0].Layer.Key
@@ -133,13 +133,13 @@ func customLayerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn,
 		l, err := engine.BuildVMLayer(ctx, engine.VMLayerOptions{
 			Base: src.disk, BaseName: filepath.Base(src.disk.Dir), Prekey: prekey, Features: []string{"custom"},
 			User: p.User, Script: script, CPUs: s.CPUs, MemMiB: s.MemMiB, Log: w, Spinner: sp,
-			Fresh: fresh, What: "the custom setup's run_layer", Owner: owner,
+			Fresh: fresh, What: "the run_layer of the custom setup", Owner: owner,
 		})
 		resume()
 		if err != nil {
 			return nil, fmt.Errorf("%w\n(the whole output: vmchamp logs --custom; vmchamp setup edits the custom setup)", err)
 		}
-		ui.Sub(t.Log(), "ran the custom setup's run_layer in %s, cached for this project", ui.Dur(time.Since(t0)))
+		ui.Sub(t.Log(), "ran the run_layer of the custom setup in %s, cached for this project", ui.Dur(time.Since(t0)))
 		out.disk, out.layer = l.Files, l.Layer.Key
 		return &out, nil
 	}
@@ -175,12 +175,12 @@ func customLayerSource(ctx context.Context, t *ui.Task, cli func() (*engineConn,
 		Context: cmp.Or(p.Dir, os.TempDir()), Log: log, LogPath: "vmchamp logs --custom", Verbose: verbose, Spinner: sp,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("the custom setup's run_layer: %w\n(vmchamp setup edits the custom setup)", err)
+		return nil, fmt.Errorf("the run_layer of the custom setup: %w\n(vmchamp setup edits the custom setup)", err)
 	}
 	// This project's older ones: no cache any more (a container on one
 	// keeps its image, untagged).
 	engine.RemoveTags(ctx, c.cli, plan.LayerRepo, built, []string{plan.CustomOwnerLabel + "=" + p.Key()}, t.Log())
-	ui.Sub(t.Log(), "ran the custom setup's run_layer in %s, cached for this project", ui.Dur(time.Since(t0)))
+	ui.Sub(t.Log(), "ran the run_layer of the custom setup in %s, cached for this project", ui.Dur(time.Since(t0)))
 	out.image, out.layer = built, strings.TrimPrefix(built, plan.LayerRepo+":")
 	return &out, nil
 }
@@ -205,7 +205,7 @@ func runCustomUser(ctx context.Context, t *ui.Task, p *project.Project, s *setti
 		recordCustomState(p, hash, "done")
 		return
 	}
-	t.Phase("running the custom setup's run_user")
+	t.Phase("running the run_user of the custom setup")
 	log, done, err := customLog(p, "run_user")
 	if err != nil {
 		t.Warn("custom setup: %v", err)
@@ -222,11 +222,11 @@ func runCustomUser(ctx context.Context, t *ui.Task, p *project.Project, s *setti
 	err = engine.BackendOf(m).Exec(ctx, t.Log(), m.Name, engine.ExecOptions{Command: []string{"sh", "-c", script}, Stdout: w, Stderr: w})
 	if err != nil {
 		recordCustomState(p, hash, "failed")
-		t.Warn("the custom setup's run_user failed: %v%s\n(vmchamp logs --custom has all of it; it runs again at the next start)", err, indentTail(tail.String(), 5))
+		t.Warn("the run_user of the custom setup failed: %v%s\n(vmchamp logs --custom has all of it; it runs again at the next start)", err, indentTail(tail.String(), 5))
 		return
 	}
 	recordCustomState(p, hash, "done")
-	ui.Sub(t.Log(), "ran the custom setup's run_user in %s", ui.Dur(time.Since(t0)))
+	ui.Sub(t.Log(), "ran the run_user of the custom setup in %s", ui.Dur(time.Since(t0)))
 }
 
 // removeCustomImages removes p's custom layer images (a container's) of
@@ -237,7 +237,7 @@ func runCustomUser(ctx context.Context, t *ui.Task, p *project.Project, s *setti
 func removeCustomImages(ctx context.Context, t *ui.Task, p *project.Project) {
 	cli, err := engine.Open(ctx)
 	if err != nil {
-		ui.Sub(t.Log(), "the custom setup's layer images stay: %v", err)
+		ui.Sub(t.Log(), "the layer images of the custom setup stay: %v", err)
 		return
 	}
 	engine.RemoveTags(ctx, cli, plan.LayerRepo, "", []string{plan.CustomOwnerLabel + "=" + p.Key()}, t.Log())

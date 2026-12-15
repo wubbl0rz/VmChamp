@@ -294,7 +294,7 @@ func TestHelpOverview(t *testing.T) {
 	if got := strings.Join(strings.Fields(strings.SplitN(out, "\n\n", 2)[0]), " "); got != head {
 		t.Errorf("overview starts with %q, want %q", got, head)
 	}
-	for _, s := range []string{"\nOptions:\n  -h, --help  show this help\n  --version   print vmchamp's version\n",
+	for _, s := range []string{"\nOptions:\n  -h, --help  show this help\n  --version   print the vmchamp version\n",
 		"\n  help        this overview; --guide: the whole guide in a pager\n",
 		"vmchamp help --guide for the\nwhole guide. Online: " + guideURL + "\n"} {
 		if !strings.Contains(out, s) {

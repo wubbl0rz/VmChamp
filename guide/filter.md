@@ -28,7 +28,7 @@ Commands:
 
 Options:
   --verbose               list rules with each shared host, also in a terminal
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -37,7 +37,7 @@ Examples:
 
 ### How it works
 
-A helper on the host (netd) lets through only what the project's rules allow.
+A helper on the host (netd) lets through only what the project rules allow.
 Nothing in the machine is set up, no proxy: apt, pip, npm, git, docker and curl
 work as usual. The rules count only in mode `filtered`; see
 [network](network.md).
@@ -153,8 +153,8 @@ Quote a rule with `*` on the command line: `'*.example.com:@https'`.
 
 - a network with prefix: `8.8.8.8/32`, `10.1.0.0/16`, `0.0.0.0/0`
 - an address group: `@internet`, `@private`, `@lan` (the host's networks),
-  `@host` (the host's localhost, at the machine's host alias)
-- a name: the addresses the machine's DNS handed out for it. A CDN address
+  `@host` (the host's localhost, at the host alias of the machine)
+- a name: the addresses the machine DNS handed out for it. A CDN address
   serves many names.
 
 `@internet` is every address except private, loopback, link-local, CGNAT,
@@ -176,7 +176,7 @@ Ports are required, except for `ip/icmp`: `22`, `8000-8100`, or a port group:
 
 ### DNS and leaks
 
-- The machine's DNS answers only names that an allow rule mentions. Other names
+- The machine DNS answers only names that an allow rule mentions. Other names
   do not exist (NXDOMAIN). Answers are IPv4 only; machines have no IPv6.
 - An address handed out for a name stays open for it 15 minutes after the last
   answer. Open connections stay.
@@ -192,7 +192,7 @@ Ports are required, except for `ip/icmp`: `22`, `8000-8100`, or a port group:
 ### Files and errors
 
 The rules live on the host in `~/.config/vmchamp/projects/`, beside the
-project's settings, where no machine writes. A rules file reached through a
+project settings, where no machine writes. A rules file reached through a
 symlink into the project or its home is refused. A new rules file starts with
 suggestions, commented out: the Linux's mirrors and the features' hosts.
 
@@ -218,7 +218,7 @@ Options:
   --at N                  insert as rule N
   --note TEXT             add TEXT as a comment
   --verbose               list the shared hosts the rule opens
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -244,7 +244,7 @@ Remove rule N or every rule with the text RULE.
 Without an argument, in a terminal, pick one in the filter view.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -267,7 +267,7 @@ ADDRESS:PORT. Exit 0 if allowed, 1 if denied, 2 on errors.
 
 Options:
   --udp                   test a udp connection, not tcp
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -313,14 +313,14 @@ Examples:
 ```
 
 vmchamp ships groups for package mirrors (`@debian`, `@ubuntu`, `@fedora`,
-`@alma`, `@arch`, `@cachyos`, and `@distro` for the machine's own Linux),
+`@alma`, `@arch`, `@cachyos`, and `@distro` for the Linux of the machine),
 registries (`@docker-hub`, `@ghcr`, `@quay`, `@gcr`, `@mcr`), forges and
 package sites (`@github`, `@gitlab`, `@codeberg`, `@pypi`, `@npm`, `@nodejs`,
 `@go`, `@crates`, `@rustup`, `@rubygems`, `@maven`, `@gradle`). Features add
 their own. List them with `vmchamp filter groups`; show one, e.g. a Linux's
 mirror hosts, with `vmchamp filter groups show @debian`.
 
-Allow packages with the mirror group of the machine's Linux:
+Allow packages with the mirror group for the Linux of the machine:
 
 ```
 allow name/http @distro:@http
@@ -351,7 +351,7 @@ running machines at once. Otherwise it lists each group's kind, origin and
 content.
 
 In the filter view of a project (`@` from the rules), `a` on a group allows it
-in this project's rules: a name group as `allow name/https @GROUP:@https`, an
+in the rules of this project: a name group as `allow name/https @GROUP:@https`, an
 address group as `allow ip/tcp @GROUP:@allports` (narrow it after, if you
 want). The rule goes last and the rules show with it chosen; a suggestion of
 the template that is still commented out is turned on instead. `n` makes a new
@@ -364,11 +364,11 @@ makes a new group.
 Usage: vmchamp filter groups show [options] @GROUP
 
 Show a group: its entries, content, origin and the rules that use it.
-A name group also shows the addresses the machine's DNS gave lately.
+A name group also shows the addresses the DNS of the machine gave lately.
 
 Options:
   --verbose               list every network, address and name, with times
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -377,7 +377,7 @@ Examples:
 ```
 
 Show a group as written, what it holds, where it comes from and the rules that
-use it. `@lan` is shown as it is now, `@host` at the running machine's address.
-A name group also shows, from the running machine in mode filtered, the
-addresses its DNS gave for the group's names in the last 15 minutes: up to 3
+use it. `@lan` is shown as it is now, `@host` at the address of the running
+machine. A name group also shows, from the running machine in mode filtered,
+the addresses its DNS gave for the group's names in the last 15 minutes: up to 3
 per name and 5 names per `*.name`; `--verbose` shows all, with times.

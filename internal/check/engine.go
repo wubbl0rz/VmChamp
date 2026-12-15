@@ -253,7 +253,7 @@ func imageItems(imgs []docker.APIImages, now time.Time) []Item {
 	}
 	if dangling.n > 0 {
 		items = append(items, Item{Status: Info, Label: "dangling images", Detail: dangling.String(),
-			Hint: "docker image prune · frees " + ui.Bytes(dangling.size) + ", of all untagged images, not only vmchamp's"})
+			Hint: "docker image prune · frees " + ui.Bytes(dangling.size) + ", of all untagged images, not only those of vmchamp"})
 	}
 	return items
 }

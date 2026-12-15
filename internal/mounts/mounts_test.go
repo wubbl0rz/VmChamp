@@ -123,7 +123,7 @@ func TestResolveSensitive(t *testing.T) {
 		"~/.minisign":                   "minisign",
 		"~/.claude":                     "Claude's",
 		"~/.config":                     "all your programs",
-		"~/.config/vmchamp":             "vmchamp's own",
+		"~/.config/vmchamp":             "a vmchamp directory",
 		"~/.cache":                      "holds ~/.cache/vmchamp",
 		"~/.local/share/vmchamp/home/m": "lies in ~/.local/share/vmchamp",
 	} {

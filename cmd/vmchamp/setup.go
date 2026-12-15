@@ -528,7 +528,7 @@ func settingsSavedError(p *project.Project, pairs []string) error {
 		}
 		line += " " + a
 	}
-	return fmt.Errorf("%s has settings already, KEY=VALUE sets only a new machine's: %s changes them", p.Name, ui.Cyan(line))
+	return fmt.Errorf("%s has settings already, KEY=VALUE sets only those of a new machine: %s changes them", p.Name, ui.Cyan(line))
 }
 
 // firstSetupOffer is the offer of the first setup from start or scratch:
@@ -561,7 +561,7 @@ func setupNeedsTerminal(p *project.Project) string {
 	if otherProject(p) != "" {
 		cmd += machineOpt(p.Dir)
 	}
-	return "setup's form needs a terminal, or give settings: " + cmd + " KEY=VALUE…"
+	return "the setup form needs a terminal, or give settings: " + cmd + " KEY=VALUE…"
 }
 
 // noSettingsError is start's (and scratch's) error without the form when

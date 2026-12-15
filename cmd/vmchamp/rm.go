@@ -154,7 +154,7 @@ func rmFlags() (fl *flag.FlagSet, all, leftovers, force, yes *bool, machines *ma
 	machines = machinesFlag(fl)
 	all = fl.Bool("all", false, "remove every project that has no machine left")
 	leftovers = fl.Bool("leftovers", false, "remove only what is left of projects that are gone")
-	force = fl.Bool("force", false, "do not pull a cloned project's work first")
+	force = fl.Bool("force", false, "do not pull the work of a cloned project first")
 	yes = fl.Bool("yes", false, "do not ask")
 	fl.BoolVar(yes, "y", false, "") // -y: hidden, help shows it by --yes
 	return fl, all, leftovers, force, yes, machines

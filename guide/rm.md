@@ -13,9 +13,9 @@ Ask first. The shared image stays.
 Options:
   --all                   remove every project that has no machine left
   --leftovers             remove only what is left of projects that are gone
-  --force                 do not pull a cloned project's work first
+  --force                 do not pull the work of a cloned project first
   -y, --yes               do not ask
-  -m, --machine NAME|DIR  a machine, not this directory's; repeatable
+  -m, --machine NAME|DIR  a machine, not the one of this directory; repeatable
   -h, --help              show this help
 
 Examples:
@@ -33,8 +33,8 @@ names, rm first checks them all; if one is unknown, it removes nothing.
 
 ### When it asks
 
-rm asks when there is a machine or a home, when the name is not the current
-directory's project, and for scratch machines. Everything in the machine
+rm asks when there is a machine or a home, when the name is not the project
+of the current directory, and for scratch machines. Everything in the machine
 outside `/work` is lost; for a scratch machine, everything.
 
 Without a terminal it cannot ask: rm then fails and names `--yes`. `--yes`
@@ -59,6 +59,6 @@ fails without a terminal, unless `--yes`.
 
 ### Cloned projects
 
-Before a cloned project's home goes, rm pulls its work as `vmchamp pull` does.
-If it cannot pull, it removes nothing. `--all` and `--leftovers` keep the home
-of a cloned project that has no machine. `--force` removes without pulling.
+Before the home of a cloned project goes, rm pulls its work as `vmchamp pull`
+does. If it cannot pull, it removes nothing. `--all` and `--leftovers` keep the
+home of a cloned project that has no machine. `--force` removes without pulling.

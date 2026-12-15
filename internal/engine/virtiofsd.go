@@ -233,7 +233,7 @@ const sysctlNote = "not recommended: sudo sysctl " + usernsSysctl + "=0 lifts th
 // UsernsFix lists the fixes for UsernsBlocked: the profile, the weaker
 // sandbox, and (not recommended) the sysctl.
 func UsernsFix() string {
-	return "allow it to vmchamp's virtiofsd only, with an AppArmor profile (once; sudo asks for your password):\n" +
+	return "allow it to the vmchamp virtiofsd only, with an AppArmor profile (once; sudo asks for your password):\n" +
 		"  " + ui.Cyan(appArmorHint()) + "\n" +
 		"or, without root, a weaker sandbox for virtiofsd (Landlock and seccomp, no namespaces):\n" +
 		"  " + ui.Cyan(ConfineCommand) + "\n" +
@@ -242,7 +242,7 @@ func UsernsFix() string {
 
 // UsernsFixLine is UsernsFix in one line, for status: it writes nothing.
 func UsernsFixLine() string {
-	return "allow it to vmchamp's virtiofsd only, with an AppArmor profile (once, with sudo): " + appArmorStatusHint() +
+	return "allow it to the vmchamp virtiofsd only, with an AppArmor profile (once, with sudo): " + appArmorStatusHint() +
 		"; or, without root, a weaker sandbox for virtiofsd (Landlock and seccomp, no namespaces): " + ConfineCommand +
 		"; " + sysctlNote
 }

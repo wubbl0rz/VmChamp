@@ -212,7 +212,7 @@ func (m Model) groupsPaneHint() (hintKind, string) {
 		}
 	}
 	if h, ok := m.hides(g); ok {
-		return warnHint, fmt.Sprintf("hides %s %s: the rules use yours; rename yours to use %s", whose(h), h.Name, whose(h))
+		return warnHint, fmt.Sprintf("hides %s %s: the rules use yours; rename yours to use %s", whose(h), h.Name, theirs(h))
 	}
 	if o, ok := m.hiddenBy(g); ok {
 		return infoHint, fmt.Sprintf("hidden: the rules use yours (%s)", o.Origin)

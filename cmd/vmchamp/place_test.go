@@ -29,7 +29,7 @@ func TestCheckMountable(t *testing.T) {
 		}
 	}
 	t.Setenv("XDG_DATA_HOME", t.TempDir()+"/x:y")
-	if err := checkMountable(&project.Project{Dir: "/src/app", Name: "app"}, false); err == nil || !strings.Contains(err.Error(), "the machine's home") {
+	if err := checkMountable(&project.Project{Dir: "/src/app", Name: "app"}, false); err == nil || !strings.Contains(err.Error(), "the machine home") {
 		t.Errorf("home with a colon: %v", err)
 	}
 }

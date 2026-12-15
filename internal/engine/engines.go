@@ -22,7 +22,7 @@ const (
 )
 
 // SettingsSource is the Endpoint.Source of RecordedEndpoint.
-const SettingsSource = "the project's settings"
+const SettingsSource = "the project settings"
 
 // otherEngineTimeout bounds each other engine DockerMachines asks; a var for tests.
 var otherEngineTimeout = 3 * time.Second

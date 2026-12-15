@@ -39,7 +39,7 @@ func internalCommand(args []string) (func(context.Context, []string) error, []st
 			return cmd, args
 		}
 	}
-	fmt.Fprintln(os.Stderr, "vmchamp internal: for vmchamp's own use")
+	fmt.Fprintln(os.Stderr, "vmchamp internal: only vmchamp itself uses it")
 	os.Exit(2)
 	return nil, nil
 }

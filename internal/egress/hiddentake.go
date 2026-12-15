@@ -20,12 +20,12 @@ type HiddenTake struct {
 	Target string // the target in words: its name, else its address
 }
 
-// String is the warning: "@github: vmchamp's @github would take
+// String is the warning: "@github: the vmchamp @github would take
 // github.com in rule 3, but yours (the global groups) hides it; rename
-// yours to use vmchamp's".
+// yours to use the vmchamp one".
 func (t HiddenTake) String() string {
 	return fmt.Sprintf("%s: %s %s would take %s in %s, but yours (%s) hides it; rename yours to use %s",
-		t.By.Name, whose(t.Group), t.Group.Name, t.Target, t.Rule.Label(), originText(t.By.Origin, t.By.Line), whose(t.Group))
+		t.By.Name, whose(t.Group), t.Group.Name, t.Target, t.Rule.Label(), originText(t.By.Origin, t.By.Line), theirs(t.Group))
 }
 
 // HiddenTakes are the rules that would decide q with a hidden group of

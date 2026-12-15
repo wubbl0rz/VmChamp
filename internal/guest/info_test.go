@@ -314,7 +314,7 @@ a vmchamp machine; vmchamp-info --json says all of this for programs
     network     all · host at 10.0.3.254
                 reaches the internet, the LAN and the host's 127.0.0.1 at 10.0.3.254
     gateway     10.0.3.1
-                vmchamp's network helper: default route and DNS
+                the vmchamp network helper: default route and DNS
     mounts      none
                 kept when the machine is replaced; the rest of the disk is not
     sudo        yes
@@ -322,7 +322,7 @@ a vmchamp machine; vmchamp-info --json says all of this for programs
     cpus        2
     memory      212/512 MiB
     features    none
-                the project's features (vmchamp features add or rm NAME on the host), from a cached layer
+                the project features (vmchamp features add or rm NAME on the host), from a cached layer
 `
 	if got := text("vm", "all", true); got != want {
 		t.Errorf("vm all -v: got:\n%s\nwant:\n%s", got, want)

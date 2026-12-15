@@ -46,7 +46,7 @@ func TestUnattendedGroups(t *testing.T) {
 			t.Errorf("%s has live without @group", g.Name)
 		}
 	}
-	if mine == nil || mine.Source != "global" || mine.Kind != "names" || !strings.Contains(mine.Hides, "hides vmchamp's @github") ||
+	if mine == nil || mine.Source != "global" || mine.Kind != "names" || !strings.Contains(mine.Hides, "hides the vmchamp @github") ||
 		len(mine.UsedBy) != 1 || mine.UsedBy[0].Num != 1 {
 		t.Errorf("@github (global): %+v", mine)
 	}
@@ -93,7 +93,7 @@ func TestUnattendedFilter(t *testing.T) {
 	if len(v.Errors) != 1 || v.Errors[0].File != "rules" || v.Errors[0].Line != 3 || len(v.GoesBy) != 1 || v.LastGood["rules"] == "" {
 		t.Errorf("errors: %+v, goes by %q, last good %v", v.Errors, v.GoesBy, v.LastGood)
 	}
-	if !strings.Contains(strings.Join(v.Warnings, "\n"), "hides vmchamp's @github") {
+	if !strings.Contains(strings.Join(v.Warnings, "\n"), "hides the vmchamp @github") {
 		t.Errorf("warnings: %q", v.Warnings)
 	}
 	if !strings.Contains(strings.Join(v.GroupsUsed, " "), "@github") || v.SharedHosts == nil {
@@ -112,7 +112,7 @@ func TestNetViewHidden(t *testing.T) {
 	}
 	var tv guest.NetTest
 	json.Unmarshal([]byte(got), &tv)
-	if !strings.Contains(strings.Join(tv.Warnings, "\n"), "hides vmchamp's @github") {
+	if !strings.Contains(strings.Join(tv.Warnings, "\n"), "hides the vmchamp @github") {
 		t.Errorf("test git.example: %s", got)
 	}
 	// Decided by another rule: no warning.
@@ -121,7 +121,7 @@ func TestNetViewHidden(t *testing.T) {
 		t.Errorf("test example.com: %s", got)
 	}
 	got, _ = netAnswer(context.Background(), p, bridge.Request{Op: "net", Net: bridge.NetRules})
-	if !strings.Contains(got, "hides vmchamp's @github") {
+	if !strings.Contains(got, "hides the vmchamp @github") {
 		t.Errorf("rules: %s", got)
 	}
 }

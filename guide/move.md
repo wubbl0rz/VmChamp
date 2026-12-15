@@ -15,7 +15,7 @@ EXPERIMENTAL: move a project directory with its settings, rules, home
 and logs. Stop the machine first; the next start rebuilds it.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   --relink                take over a project whose directory is gone, here
   -y, --yes               do not ask
   -h, --help              show this help
@@ -26,14 +26,14 @@ Examples:
   vmchamp move --relink -m myapp
 ```
 
-vmchamp keeps a project's settings, custom setup, network rules, blocked record, home and
-logs on the host under a key made from the directory's path. A plain `mv`
-leaves them behind. move takes them along with the directory. The machine keeps
-its name.
+vmchamp keeps the settings, custom setup, network rules, blocked record, home and
+logs of a project on the host under a key made from the directory path. A plain
+`mv` leaves them behind. move takes them along with the directory. The machine
+keeps its name.
 
 - The directory moves with a rename: the new path must not exist, its parent
   must, and both must be on one filesystem. For another filesystem, `mv` it
-  yourself first; move then takes over only vmchamp's files.
+  yourself first; move then takes over only the vmchamp files.
 - A stopped machine is removed after asking (`--yes` skips the question); the
   next start makes a new one. `/work` and the home stay; other installed
   software is lost. A running machine is refused: stop it first.
@@ -45,9 +45,9 @@ its name.
 
 A project whose directory is gone (moved or renamed with a plain `mv`, or
 deleted) still has its settings, rules, home and logs under its old path.
-`vmchamp move --relink`, run in the project's new directory, takes them over
+`vmchamp move --relink`, run in the new directory of the project, takes them over
 for the current directory, as `vmchamp move -m NAME NEWDIR` would: settings,
-custom setup, network rules, home, logs and the machine's name.
+custom setup, network rules, home, logs and the machine name.
 
 ```text
 $ cd ~/src/shop && vmchamp move --relink

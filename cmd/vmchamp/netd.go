@@ -37,7 +37,7 @@ func runNetd(ctx context.Context, args []string) error {
 	mode := fl.String("mode", "internet", "all (the host's 127.0.0.1 at the network's .254), internet (public addresses only) or filtered (by the rules; the host's 127.0.0.1 at .254 for rules for host)")
 	ctl := fl.String("control", "", "a unix socket for adding and removing forwards")
 	logPath := fl.String("log", "", "the log file, appended to (default stderr)")
-	denyPath := fl.String("deny-log", "", "the log of refusals, appended to (default the log), as the project's bridge log")
+	denyPath := fl.String("deny-log", "", "the log of refusals, appended to (default the log), as the project bridge log")
 	rulesPath := fl.String("rules", "", "the rules file of network filtered (--mode, or a switch to it later), read again when it changes")
 	mtu := fl.Int("mtu", netd.MTU, "the guest's MTU (with QEMU's virtio-net host_mtu)")
 	var forwardArgs []string

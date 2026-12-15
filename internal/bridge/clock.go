@@ -105,7 +105,7 @@ func (s *server) clockWatch(ctx context.Context) {
 		case <-t.C:
 			var w string
 			if w, slept, real = hostJumped(slept, real); w != "" {
-				s.log.printf("%s: checking the machine's clock", w)
+				s.log.printf("%s: checking the machine clock", w)
 				why, tries = w, 0
 			}
 			// A pause too short for the session to end over it.
@@ -137,19 +137,19 @@ func (s *server) clockWatch(ctx context.Context) {
 			// The host's time it sent may be that old: the machine
 			// (paused meanwhile, say) seemed right against it.
 			tries++
-			s.log.printf("setting the machine's clock took %s: checking again", took.Round(time.Second))
+			s.log.printf("setting the machine clock took %s: checking again", took.Round(time.Second))
 			continue
 		case err != nil:
 			tries++
 			if tries < clockTries {
-				s.log.printf("setting the machine's clock: %v (trying again)", err)
+				s.log.printf("setting the machine clock: %v (trying again)", err)
 				continue
 			}
-			s.log.printf("setting the machine's clock: %v (gave up)", err)
+			s.log.printf("setting the machine clock: %v (gave up)", err)
 		case set:
-			s.log.printf("machine's clock was %s: set it to the host's", offText(off))
+			s.log.printf("machine clock was %s: set it to the host's", offText(off))
 		case why != "session" && why != "periodic":
-			s.log.printf("machine's clock is right (%s)", offText(off))
+			s.log.printf("machine clock is right (%s)", offText(off))
 		}
 		why, last = "", started
 	}

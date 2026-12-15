@@ -8,16 +8,16 @@ Get JSON for scripts, CI and AI agents: these commands never ask and change noth
 Usage: vmchamp unattended COMMAND [options]
 
 Print JSON for agents, scripts and CI. These never ask; only desktop
-changes something (it starts the machine's desktop).
+changes something (it starts the machine desktop).
 
 Commands:
-  status       print the project's machine
+  status       print the project machine
   ls           print all machines
   blocked      print what mode filtered refused
   groups       print the groups network rules can use
   filter       print the network rules
   self status  print vmchamp self status
-  desktop      forward the machine's desktop, print its socket
+  desktop      forward the machine desktop, print its socket
 
 Options:
   -h, --help  show this help
@@ -43,18 +43,18 @@ vmchamp unattended filter
 vmchamp unattended self status
 ```
 
-Inside a machine, `vmchamp-info --json` is the machine's own view.
+Inside a machine, `vmchamp-info --json` is the view of the machine itself.
 
 ## vmchamp unattended status
 
 ```text
 Usage: vmchamp unattended status [-m NAME|DIR]
 
-Print the project's machine as JSON, as seen from the host.
+Print the project machine as JSON, as seen from the host.
 Read-only; takes no lock.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -62,13 +62,13 @@ Examples:
   vmchamp unattended status -m myapp
 ```
 
-The project's machine, seen from the host.
+The project machine, seen from the host.
 
-- `name`, `machine` (`vmchamp-NAME`; another setup's `vmchamp-ID-NAME`,
+- `name`, `machine` (`vmchamp-NAME`; in another setup `vmchamp-ID-NAME`,
   see [start](start.md)), `dir` (none for a scratch machine),
   `scratch`, `settings` (whether it has settings), `backend`, `distro`
-- `state`: `none`, `running` or `stopped`; `unknown` if a container machine's
-  engine does not answer
+- `state`: `none`, `running` or `stopped`; `unknown` if the engine of a container
+  machine does not answer
 - `error` (only with state `unknown`): `engine`, `message`, `hint`
 - `outdated`: what makes it outdated, empty if current
 - `resize`: what the next start resizes
@@ -76,14 +76,14 @@ The project's machine, seen from the host.
 - `network`: the mode; `network_until_stop` while a switch until the machine
   stops is in force (`vmchamp setup network=internet-until-stop`): `mode` now,
   `then` at its next start
-- `ssh`: `aliases` (`NAME.vmchamp`, `open.NAME.vmchamp`; another setup's
+- `ssh`: `aliases` (`NAME.vmchamp`, `open.NAME.vmchamp`; in another setup
   `NAME.ID.vmchamp`, `open.NAME.ID.vmchamp`), `user`, `port` (the
   forward on 127.0.0.1, if any), `config` (the entry)
 - `paths`: its files on the host
 - `made_by_newer`: only for a machine made by a newer vmchamp: `by`, `kind`
   (`machine` or `container`), `rev`, `this_rev`, `fix`. This vmchamp neither
   starts nor replaces it: run `vmchamp self upgrade` first.
-- `git_risky`: the entries in the project's `.git` that make git on the host
+- `git_risky`: the entries in the `.git` of the project that make git on the host
   run a program, names only: `FILE KEY` for a config key (`.git/config
   core.pager`), `FILE` for a hook or `info/attributes`. Without
   [clone](setup.md#clone) the machine can write them; start, stop and a
@@ -113,9 +113,9 @@ Examples:
 
 `machines`, sorted by name, each with:
 
-- `name`: the project's name; its ssh host is `NAME.vmchamp` (another
-  setup's `NAME.ID.vmchamp`)
-- `machine`: `vmchamp-NAME` (another setup's `vmchamp-ID-NAME`)
+- `name`: the project name; its ssh host is `NAME.vmchamp` (in another
+  setup `NAME.ID.vmchamp`)
+- `machine`: `vmchamp-NAME` (in another setup `vmchamp-ID-NAME`)
 - `scratch`: true for a scratch machine
 - `dir`: the project directory (none for scratch machines)
 - `state`: `running` or `stopped`
@@ -137,7 +137,7 @@ allow each target. Read-only.
 Options:
   --events                also list single refusals (the last 10000)
   --kind KIND             show only refusals of KIND: dns, tcp, udp or icmp
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   --recent                sort by last seen, not by count
   --since DURATION        show only targets seen in the last DURATION
   -h, --help              show this help
@@ -165,11 +165,11 @@ Suggest a rule to the person; `vmchamp filter add` is theirs to run.
 ```text
 Usage: vmchamp unattended groups [-m NAME|DIR] [@GROUP ...]
 
-Print the groups the project's rules can use as JSON, or only @GROUP.
+Print the groups the project rules can use as JSON, or only @GROUP.
 A name group given as @GROUP also lists its DNS addresses. Read-only.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -177,7 +177,7 @@ Examples:
   vmchamp unattended groups @debian @github
 ```
 
-The groups the project's rules may use: `name`, `rules_file`, `global_file`,
+The groups the project rules may use: `name`, `rules_file`, `global_file`,
 `groups`. Each group has:
 
 - `name`, `kind` (`addresses`, `names`, `ports`), `dynamic` (`@lan`, `@host`)
@@ -197,23 +197,23 @@ each with `answered` and `open_until`) and `not_asked`.
 ```text
 Usage: vmchamp unattended filter [-m NAME|DIR]
 
-Print the project's network rules as JSON: rules, comments, errors
+Print the project network rules as JSON: rules, comments, errors
 and warnings. Read-only.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
   vmchamp unattended filter
 ```
 
-The project's network rules, as `vmchamp filter` shows them.
+The project network rules, as `vmchamp filter` shows them.
 
 - `name`, `network`, `file`
 - `rules`: `num`, `line`, `text`, `words`, `comment`, `broken`
 - `groups_used`
-- `errors`: `file`, `line`, `error`; `goes_by` (what the machine's netd uses
+- `errors`: `file`, `line`, `error`; `goes_by` (what the netd of the machine uses
   meanwhile) and `last_good`
 - `warnings`: rules that never match, broken groups, outside resolvers,
   duplicate entries, hidden groups
@@ -249,12 +249,12 @@ Exit status: 1 if any item is an error, else 0.
 ```text
 Usage: vmchamp unattended desktop [options]
 
-Start the running machine's desktop, forward it to a VNC socket on
+Start the desktop of the running machine, forward it to a VNC socket on
 the host until killed, and print it as one JSON line. Opens no viewer.
 
 Options:
-  --stop                  stop the machine's desktop
-  -m, --machine NAME|DIR  the machine, not this directory's
+  --stop                  stop the machine desktop
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -269,7 +269,7 @@ is up. It then holds the forward until it gets SIGTERM or SIGINT, and removes
 the socket. It never opens a viewer and never asks. The desktop keeps running
 in the machine after it ends; `--stop` stops it.
 
-- `machine`: the machine's name
+- `machine`: the machine name
 - `running`: the desktop runs (false after `--stop`)
 - `socket`: the VNC socket on the host (0600, in a 0700 dir), while the
   command runs: `vncviewer SOCKET` opens it

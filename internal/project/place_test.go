@@ -48,10 +48,10 @@ func TestCheckPlace(t *testing.T) {
 		{"root dir", "/", nil, "is the root directory"},
 		{"home", home, nil, "holds your home"},
 		{"above home", r, nil, "holds your home"},
-		{"config dir", filepath.Join(home, ".config/vmchamp/projects"), nil, "vmchamp's or ssh's own"},
-		{"in a machine's home", filepath.Join(home, ".local/share/vmchamp/home/k"), nil, "vmchamp's or ssh's own"},
+		{"config dir", filepath.Join(home, ".config/vmchamp/projects"), nil, "a directory of vmchamp or ssh"},
+		{"in a machine's home", filepath.Join(home, ".local/share/vmchamp/home/k"), nil, "a directory of vmchamp or ssh"},
 		{"cache", filepath.Join(home, ".cache"), nil, "where a machine writes"},
-		{"ssh", filepath.Join(home, ".ssh"), nil, "vmchamp's or ssh's own"},
+		{"ssh", filepath.Join(home, ".ssh"), nil, "a directory of vmchamp or ssh"},
 		{"holds the config", filepath.Join(home, ".config"), nil, "where a machine writes"},
 		{"in another project", app, []Other{{src, "outer", false}}, "lies in " + src + ", the project directory of the machine outer: nested projects are not allowed: remove that machine (vmchamp rm -m outer)"},
 		// Settings, no machine yet: nested all the same.
@@ -108,7 +108,7 @@ func TestCheckPlaceHostFiles(t *testing.T) {
 		}, nil, "is reached through "},
 		{"groups in a machine's home", func() {
 			os.Symlink(filepath.Join(home, ".local/share/vmchamp/home/k/g"), filepath.Join(home, ".config", "vmchamp", "groups"))
-		}, nil, "a machine's home on the host"},
+		}, nil, "the home of a machine on the host"},
 		{"ssh config in the project", func() {
 			os.Symlink(filepath.Join(app, "sshconf"), filepath.Join(home, ".ssh", "config"))
 		}, nil, "lies in the project directory"},

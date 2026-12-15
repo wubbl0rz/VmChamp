@@ -87,7 +87,7 @@ func TestFirstSettingsNoTerminal(t *testing.T) {
 
 	// KEY=VALUE for a machine that has settings: setup changes them.
 	_, err = plainOut(t, func() error { return start(e.ctx, []string{"-d", "-m", e.p.Dir, "network=internet"}) })
-	if err == nil || !strings.Contains(err.Error(), e.p.Name+" has settings already, KEY=VALUE sets only a new machine's: vmchamp setup -m "+e.p.Dir+" network=internet changes them") {
+	if err == nil || !strings.Contains(err.Error(), e.p.Name+" has settings already, KEY=VALUE sets only those of a new machine: vmchamp setup -m "+e.p.Dir+" network=internet changes them") {
 		t.Errorf("start, saved: %v", err)
 	}
 	if s := savedSettingsOf(t, e.p); s == nil || s.Network != "all" {

@@ -214,7 +214,7 @@ func Resolve(e Entry, env Env) (Mount, error) {
 		for _, p := range []string{abs, real} {
 			for _, d := range dirForms(env.Project) {
 				if p == d || project.Within(p, d) {
-					return Mount{}, &Refusal{"refused: it is the project directory or in it, the machine's /work already"}
+					return Mount{}, &Refusal{"refused: it is the project directory or in it, /work of the machine already"}
 				}
 			}
 		}
@@ -273,7 +273,7 @@ func sensitive(p string, env Env) string {
 		{filepath.Join(h, ".config", "gcloud"), true, "Google Cloud's credentials"},
 	}
 	for _, o := range env.Own {
-		rules = append(rules, rule{o, true, "vmchamp's own (the machines' disks and homes, the root key)"})
+		rules = append(rules, rule{o, true, "a vmchamp directory (the machines' disks and homes, the root key)"})
 	}
 	if p == "/" {
 		return "it is the root directory: a machine sees all of the host"

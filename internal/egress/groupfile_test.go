@@ -30,7 +30,7 @@ group @names
 	}
 	want := []string{
 		"line 9: include example.com: example.com is a name, 10.0.0.0/8 an address: a group holds one kind (addresses, names or ports)",
-		"line 10: allow name/https example.com:@https: a rule: this file has only groups (group @name and its include and exclude lines); rules go in a project's rules file (vmchamp filter)",
+		"line 10: allow name/https example.com:@https: a rule: this file has only groups (group @name and its include and exclude lines); rules go in the rules file of a project (vmchamp filter)",
 	}
 	if !slices.Equal(msgs, want) {
 		t.Errorf("errors\n%s\nwant\n%s", strings.Join(msgs, "\n"), strings.Join(want, "\n"))

@@ -16,7 +16,7 @@ import (
 // machine's QEMU ends.
 func runVsockd(ctx context.Context, args []string) error {
 	fl := newFlags("internal vsockd")
-	run := fl.String("run", "", "the machine's runtime dir")
+	run := fl.String("run", "", "the runtime dir of the machine")
 	bin := fl.String("bin", "", "the vhost-device-vsock to run")
 	parseFlags(fl, args)
 	if *run == "" || *bin == "" || fl.NArg() != 0 {

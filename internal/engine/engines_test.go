@@ -254,7 +254,7 @@ func TestRecordedEngineDown(t *testing.T) {
 		t.Fatal("no error")
 	}
 	msg := err.Error()
-	for _, want := range []string{gone + " (the project's settings) does not answer", "the machine is on podman at " + gone, "systemctl --user enable --now podman.socket"} {
+	for _, want := range []string{gone + " (the project settings) does not answer", "the machine is on podman at " + gone, "systemctl --user enable --now podman.socket"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("%q lacks %q", msg, want)
 		}

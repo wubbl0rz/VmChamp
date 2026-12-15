@@ -815,14 +815,14 @@ var ErrHelp = errors.New("help")
 // InstallUsage is vmchamp internal guest install --help.
 const InstallUsage = `usage: vmchamp internal guest install [--dry-run] [--user=name] [--kind=vm|container] [--] feature…
 Installs features as root, with the distro's package manager: vmchamp
-runs it when it builds a machine's feature layer (the project's
+runs it when it builds the feature layer of a machine (the project
 features: vmchamp features add NAME on the host). Running it again changes only what is
 missing. --dry-run says what it would do. A service that does not start
 is a warning, not an error.`
 
 // ErrNotRoot is Install's refusal when not run as root: only vmchamp's
 // layer build runs it.
-var ErrNotRoot = errors.New("installs as root only, in vmchamp's layer build: add features on the host: vmchamp features add NAME")
+var ErrNotRoot = errors.New("installs as root only, in the vmchamp layer build: add features on the host: vmchamp features add NAME")
 
 // Install is vmchamp internal guest install.
 func Install(out io.Writer, args []string) error {

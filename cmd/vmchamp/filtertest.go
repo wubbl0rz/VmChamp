@@ -107,7 +107,7 @@ func testQuery(s string, udp bool) (egress.Query, error) {
 	}
 	if a, err := netip.ParseAddr(host); err == nil {
 		if !a.Is4() {
-			return q, fmt.Errorf("%s: IPv4 only, the machine's network has no IPv6", s)
+			return q, fmt.Errorf("%s: IPv4 only, the machine network has no IPv6", s)
 		}
 		q.Addr, q.Carries = a, ""
 		return q, nil

@@ -32,7 +32,7 @@ func SetupKeys() []string {
 func KeyHelp(key string) string { return keyHelp[key] }
 
 var keyHelp = map[string]string{
-	"name":      "the machine's name: its VM or container and ssh alias",
+	"name":      "the machine name: its VM or container and ssh alias",
 	"distro":    "the Linux the machine runs",
 	"backend":   "vm (a VM of its own) or container (of the host's engine)",
 	"cpus":      "the VM's CPUs",
@@ -44,8 +44,8 @@ var keyHelp = map[string]string{
 	"features":  "what is installed into the machine, by commas",
 	"mounts":    "host dirs the machine gets, read-only unless :rw, by commas (vmchamp mounts add)",
 	"devices":   "host USB devices the machine gets, as vendor:product[:serial], by commas",
-	"clone":     "/work is a git repo of the machine's own",
-	"sudo":      "the machine's user has sudo",
+	"clone":     "/work is a git repo of the machine itself",
+	"sudo":      "the machine user has sudo",
 	"clipboard": "vmchamp-copy may set the host's clipboard: yes, quiet or no",
 	"notify":    "vmchamp-notify may show notices on the host: yes or no",
 	"auth":      "logins the machine gets from vmchamp auth: claude (experimental), ssh (chosen keys of the vmchamp ssh agent), by commas",

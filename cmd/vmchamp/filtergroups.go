@@ -255,7 +255,7 @@ func hostAliasWords(ctx context.Context, p *project.Project) string {
 	if m, err := ownVM(ctx, p, io.Discard); err == nil && m != nil && m.Running() && m.Net.Valid() {
 		return "at " + m.Net.HostAlias().String() + " in " + p.Name + "'s machine"
 	}
-	return "at the machine's host address (vmchamp-info shows it while the machine runs)"
+	return "at the host address of the machine (vmchamp-info shows it while the machine runs)"
 }
 
 // groupHolds resolves g where its entries alone do not say what it holds:

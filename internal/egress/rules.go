@@ -638,7 +638,7 @@ func parseRule(f []string, gs *groupSet) (Rule, error) {
 	r.Target, r.Ports = t, ports
 	switch {
 	case strings.Contains(ports, ":") || strings.HasPrefix(t, "["):
-		return Rule{}, errors.New("IPv4 only: the machine's network has no IPv6")
+		return Rule{}, errors.New("IPv4 only: the machine network has no IPv6")
 	case strings.Contains(t, ",") || strings.Contains(ports, ",") || strings.Count(ports, "@") > 1:
 		return Rule{}, errors.New("one target and one port per rule: write a rule for each")
 	case t == "":
@@ -750,7 +750,7 @@ func parseNet(s string) (netip.Prefix, error) {
 			}
 			return netip.Prefix{}, fmt.Errorf("%s: not a network", s)
 		case !p.Addr().Is4():
-			return netip.Prefix{}, errors.New("IPv4 only: the machine's network has no IPv6")
+			return netip.Prefix{}, errors.New("IPv4 only: the machine network has no IPv6")
 		case p.Masked() != p:
 			return netip.Prefix{}, fmt.Errorf("%s: not a network address, did you mean %s?", s, p.Masked())
 		}
@@ -758,7 +758,7 @@ func parseNet(s string) (netip.Prefix, error) {
 	}
 	if a, err := netip.ParseAddr(s); err == nil {
 		if !a.Is4() {
-			return netip.Prefix{}, errors.New("IPv4 only: the machine's network has no IPv6")
+			return netip.Prefix{}, errors.New("IPv4 only: the machine network has no IPv6")
 		}
 		return netip.Prefix{}, fmt.Errorf("%s: an address needs its prefix: %s/32 for the address, or a network as 10.0.0.0/8", s, s)
 	}

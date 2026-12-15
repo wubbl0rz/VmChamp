@@ -118,7 +118,7 @@ func TestWriteNetTest(t *testing.T) {
 	}}, false)
 	want := `https://pypi.org: tcp to pypi.org:443, HTTPS (TLS server name pypi.org)
   denied: no rule allows it
-    the machine's DNS does not resolve that name either: no allow rule mentions it
+    the machine DNS does not resolve that name either: no allow rule mentions it
     ask for: allow name/https pypi.org:@https (or the group @pypi: allow name/https @pypi:@https)
 `
 	if b.String() != want {

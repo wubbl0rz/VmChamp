@@ -72,7 +72,7 @@ func orList(xs []string) string {
 }
 
 // machineFlagUsage is the help text of -m, --machine.
-const machineFlagUsage = "the machine, not this directory's"
+const machineFlagUsage = "the machine, not the one of this directory"
 
 // machineFlag adds -m, --machine NAME|DIR to fl: the machine a command
 // works on ("": the current directory's project). Given twice, it is an
@@ -119,7 +119,7 @@ func (l *machineList) Set(s string) error { *l = append(*l, s); return nil }
 // machinesFlag adds a repeatable -m, --machine to fl.
 func machinesFlag(fl *flag.FlagSet) *machineList {
 	l := new(machineList)
-	fl.Var(l, "machine", "a machine, not this directory's; repeatable")
+	fl.Var(l, "machine", "a machine, not the one of this directory; repeatable")
 	fl.Var(l, "m", "")
 	return l
 }

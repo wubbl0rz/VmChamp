@@ -373,7 +373,7 @@ func writeNetAnswer(b *strings.Builder, a NetAnswer, in string) {
 		fmt.Fprintf(b, "%sby %s\n", in, a.Entry)
 	}
 	if a.NoDNS {
-		fmt.Fprintf(b, "%sthe machine's DNS does not resolve that name either: no allow rule mentions it\n", in)
+		fmt.Fprintf(b, "%sthe machine DNS does not resolve that name either: no allow rule mentions it\n", in)
 	}
 	if a.Ask != "" {
 		fmt.Fprintf(b, "%sask for: %s%s\n", in, a.Ask, askNotes(a.Group, a.AskGroup, a.Above))

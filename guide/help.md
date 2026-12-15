@@ -1,13 +1,13 @@
 # vmchamp help
 
-Show vmchamp's overview, or the whole guide.
+Show the vmchamp overview, or the whole guide.
 
 ## Usage
 
 ```text
 Usage: vmchamp help [--guide]
 
-Show vmchamp's overview, or the whole guide.
+Show the vmchamp overview, or the whole guide.
 
 Options:
   --guide     the whole guide in a pager, with contents

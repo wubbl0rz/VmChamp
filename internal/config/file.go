@@ -38,7 +38,7 @@ func Unset(b []byte, key string) (out []byte, removed int) { return tomlkv.Unset
 // out, with its description and default.
 func Template() []byte {
 	var b strings.Builder
-	b.WriteString("# vmchamp's own settings, for every project: TOML.\n")
+	b.WriteString("# The vmchamp settings, for every project: TOML.\n")
 	b.WriteString("# Each line is key = \"value\". # starts a comment.\n")
 	b.WriteString("# A key left out has its default. vmchamp self config lists the keys.\n")
 	for _, k := range Keys {

@@ -91,7 +91,7 @@ func CheckPlace(p *Project, others []Other) error {
 		if entry == "" {
 			continue
 		}
-		where := "a machine's home on the host"
+		where := "the home of a machine on the host"
 		switch {
 		case root == p.Dir:
 			where = "the project directory " + p.Dir
@@ -146,7 +146,7 @@ func checkDir(dir, home, ssh string, others []Other) error {
 			return err
 		}
 		if within(dir, o) || within(real, ro) {
-			return refuse("%s lies in %s, vmchamp's or ssh's own: no project there", dir, o)
+			return refuse("%s lies in %s, a directory of vmchamp or ssh: no project there", dir, o)
 		}
 	}
 	for _, o := range others {

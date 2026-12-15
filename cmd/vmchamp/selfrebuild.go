@@ -190,7 +190,7 @@ func selfRebuild(ctx context.Context, args []string) error {
 	if failed > 0 {
 		return fmt.Errorf("%d of %d %s not rebuilt", failed, len(ts), plural(len(ts), "base"))
 	}
-	fmt.Println(ui.Dim("each project's next vmchamp start offers its machine the new base"))
+	fmt.Println(ui.Dim("the next vmchamp start of each project offers its machine the new base"))
 	return nil
 }
 

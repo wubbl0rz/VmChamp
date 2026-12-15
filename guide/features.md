@@ -8,7 +8,7 @@ Install software into machines with features, and write your own.
 Usage: vmchamp features [--names]
        vmchamp features COMMAND [options] ...
 
-List the features, built-in and yours, the project's marked.
+List the features, built-in and yours, those of the project marked.
 
 Commands:
   add     add features to the project
@@ -29,12 +29,12 @@ Examples:
 
 ### How features work
 
-- A project's features are a setting: add and remove them with
+- The features of a project are a setting: add and remove them with
   `vmchamp features add` and `rm`, or pick them in `vmchamp setup`.
 - `start` installs them once per Linux, base and set of features into a cached
   layer. Every project with the same set starts from it. On vm the layer is a
   qcow2 overlay of the base disk; on container it is an image.
-- Layers are built on network `internet`, not under the project's network mode.
+- Layers are built on network `internet`, not under the project network mode.
 - A changed set of features, or a changed feature file, makes the machine
   outdated: the next start replaces it. Changes to comments or layout do not.
 - A feature must not write into `/home` or `/root`: the home in a machine is the
@@ -83,7 +83,7 @@ Quote a key with a dot: `"ubuntu-22.04" = [...]`.
 | `script` | Linux → string | shell script, run as root with `sh -eu` after the packages; a key without one takes a less specific key's script |
 | `hosts` | list | hosts the script downloads from, for network mode filtered |
 | `services` | list | systemd services to enable and start |
-| `groups` | list | groups the machine's user joins; refused with sudo no |
+| `groups` | list | groups the machine user joins; refused with sudo no |
 | `repos` | Linux → list of tables | extra package repositories |
 | `enableRepos` | Linux → list | the distro's own dnf repos: `epel` installs epel-release, others (`crb`, `powertools`) are enabled |
 | `sources` | Linux → list of tables | alternative ways to get the feature |
@@ -125,7 +125,7 @@ Not part of the layer: changing it builds nothing.
 
 | key | type | meaning |
 |---|---|---|
-| `groups` | name → list | name groups (without `@`) every project's rules may use; the name must be unique |
+| `groups` | name → list | name groups (without `@`) the rules of every project may use; the name must be unique |
 | `suggest` | list | rules a new rules file suggests, commented out |
 
 #### `requires`
@@ -207,7 +207,7 @@ hint = "take podman"
 ### Built-in features
 
 - `desktop`: a desktop to look at, on vm and container: Xvnc (TigerVNC) with
-  IceWM, an xterm and vmchamp's wallpaper. `vmchamp start --desktop` opens it
+  IceWM, an xterm and the vmchamp wallpaper. `vmchamp start --desktop` opens it
   in a VNC viewer on the host ([start](start.md#the-desktop)). In the machine,
   `vmchamp-desktop start|stop|status` runs it as your user on display `:20`
   (`DISPLAY=:20` puts a program on it); it runs until stopped or the machine
@@ -220,9 +220,9 @@ hint = "take podman"
   for a move; networks made before keep their addresses until made again). A
   `bip` and `default-address-pools` of your own in `/etc/docker/daemon.json`
   stay as they are.
-- `nix`: Nix and devbox for the machine's user, on vm and container.
+- `nix`: Nix and devbox for the machine user, on vm and container.
   Single-user: no root daemon, root never runs Nix. The store lives in the
-  machine's home (`~/.nix`, mounted on `/nix`), so packages, `nix profile` and
+  machine home (`~/.nix`, mounted on `/nix`), so packages, `nix profile` and
   `devbox global` survive a new machine; `vmchamp rm` deletes it with the home.
   Nix is pinned and checked (version and sha256); packages come from
   `cache.nixos.org`, signatures required. devbox is nixpkgs' build (no
@@ -248,7 +248,7 @@ Add features to the project. The next start applies them: a new
 machine, the files in /work and the home stay.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -256,7 +256,7 @@ Examples:
   vmchamp features add -m myapp podman mise
 ```
 
-Add features to the project's settings, as setup's form would: each must be
+Add features to the project settings, as the setup form would: each must be
 a feature there is, and the set must fit the machine (backend, Linux, sudo,
 the engine). A feature that does not fit is refused with the reason, and
 nothing changes; one the project has already is only said. Add what a feature
@@ -279,7 +279,7 @@ Remove features from the project. The next start applies it: a new
 machine, the files in /work and the home stay.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -287,7 +287,7 @@ Examples:
   vmchamp features rm -m myapp podman mise
 ```
 
-Remove features from the project's settings. A feature another one needs is
+Remove features from the project settings. A feature another one needs is
 refused while that one stays: remove both. One the project does not have is
 only said. As add, the next `vmchamp start` applies it in a new machine.
 
@@ -341,7 +341,7 @@ be edited: copy one with `features new --from`.
 When the editor closes, vmchamp checks the file. Errors: a line that does not
 parse, an unknown key, a value not allowed, a network group name used
 elsewhere. Warnings: a family without an entry, no summary, nothing to install,
-a group that hides one of vmchamp's. On an error it offers the editor again.
+a group that hides a vmchamp group. On an error it offers the editor again.
 Projects with a broken feature fail to start until it parses. An emptied
 file gets the template of `features new` back: the editor opens again with
 it, a comment at the top and a line in the terminal say so, and closing it

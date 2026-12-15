@@ -108,9 +108,9 @@ wait:
 	}
 	mu.Unlock()
 	for _, want := range []string{
-		"deny ipv4 from 192.168.7.7: not the machine's address " + GuestIP.String() + ", dropped",
-		"deny ipv4 from " + testNet.Gateway().String() + ": not the machine's address",
-		"deny arp from " + testNet.host(99).String() + ": not the machine's address",
+		"deny ipv4 from 192.168.7.7: not the machine address " + GuestIP.String() + ", dropped",
+		"deny ipv4 from " + testNet.Gateway().String() + ": not the machine address",
+		"deny arp from " + testNet.host(99).String() + ": not the machine address",
 	} {
 		if !slices.ContainsFunc(l.all(), func(s string) bool { return strings.Contains(s, want) }) {
 			t.Errorf("no log %q in %q", want, l.all())

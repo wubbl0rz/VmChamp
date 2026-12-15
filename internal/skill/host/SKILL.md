@@ -1,13 +1,13 @@
 ---
 name: vmchamp
-description: On the host - drive vmchamp, the CLI that runs a per-project dev machine (a QEMU VM or a Docker/Podman container) for the project in the current directory. Use it to start or stop the project's machine, run commands in it over ssh (ssh NAME.vmchamp, ssh root.NAME.vmchamp), read its state, logs and blocked connections as JSON (vmchamp unattended status), and to suggest network rules (vmchamp filter add) or features (vmchamp features add) to the user, and to open or forward a machine's desktop (vmchamp start --desktop, vmchamp unattended desktop). Not for an agent inside a vmchamp machine about that machine - that is the skill vmchamp-machine. Trigger words - vmchamp, vmchamp start, machine, dev VM, scratch machine, network mode filtered, network rules, blocked download in the machine, vmchamp features.
+description: On the host - drive vmchamp, the CLI that runs a per-project dev machine (a QEMU VM or a Docker/Podman container) for the project in the current directory. Use it to start or stop the project machine, run commands in it over ssh (ssh NAME.vmchamp, ssh root.NAME.vmchamp), read its state, logs and blocked connections as JSON (vmchamp unattended status), and to suggest network rules (vmchamp filter add) or features (vmchamp features add) to the user, and to open or forward the desktop of a machine (vmchamp start --desktop, vmchamp unattended desktop). Not for an agent inside a vmchamp machine about that machine - that is the skill vmchamp-machine. Trigger words - vmchamp, vmchamp start, machine, dev VM, scratch machine, network mode filtered, network rules, blocked download in the machine, vmchamp features.
 ---
 
 # vmchamp on the host
 
 `vmchamp` runs one dev machine per project directory (a VM, or a
 container of Docker or Podman). The project dir is `/work` in the
-machine; the machine's home lives on the host too. `vmchamp --help` and
+machine; the machine home lives on the host too. `vmchamp --help` and
 `vmchamp COMMAND --help` are the reference; the long one is the guide:
 `vmchamp help --guide` (every page at once, offline; piped it just
 prints) or https://github.com/wubbl0rz/VmChamp/tree/master/guide (a page
@@ -15,7 +15,7 @@ per command).
 
 The other skill: inside a machine, an agent uses `vmchamp-machine` (what
 the machine has and may do). This one is for driving vmchamp; in a
-machine with the feature vmchamp it drives that machine's own machines.
+machine with the feature vmchamp it drives the machines of that machine.
 
 A machine is named after the project (`vmchamp ls` lists all). Commands
 take it only as `-m NAME|DIR` (`--machine`), default: the project of the
@@ -24,7 +24,7 @@ app`, not `vmchamp status app`).
 Its ssh alias is `NAME.vmchamp` (root's `root.NAME.vmchamp`, the
 editors' `open.NAME.vmchamp`), never the bare name; in a setup under
 `VMCHAMP_DIR` or another `XDG_CONFIG_HOME` it is `NAME.ID.vmchamp` (ID: 4
-characters of that setup's; `unattended status` lists it in `ssh.aliases`).
+characters of that setup; `unattended status` lists it in `ssh.aliases`).
 Inside the machine the hostname is the plain NAME. Run vmchamp as the
 user, never with sudo or as root: it refuses.
 
@@ -32,7 +32,7 @@ user, never with sudo or as root: it refuses.
 
     vmchamp start --detach                    # start (build if needed), no session
     ssh NAME.vmchamp 'cd /work && make test'  # run a command as the user
-    ssh root.NAME.vmchamp 'cmd'               # as root (host only; a root key of vmchamp's)
+    ssh root.NAME.vmchamp 'cmd'               # as root (host only; a vmchamp root key)
     vmchamp stop                              # stop; everything stays
 
 - `vmchamp start` ends in an interactive ssh session; `--detach` (`-d`)
@@ -44,7 +44,7 @@ user, never with sudo or as root: it refuses.
 - Without saved settings start and scratch fail (`NAME has no settings
   yet and no terminal to ask them: vmchamp start -d -y, or KEY=VALUE`):
   the settings are the user's. Ask the user for them (network mode,
-  Linux, features), then give them as setup's keys:
+  Linux, features), then give them as keys of setup:
   `vmchamp start -d network=filtered features=docker`,
   `vmchamp scratch -m NAME -d network=internet distro=fedora`. `-y`
   takes the proposal for every key not given: only when the user says
@@ -61,7 +61,7 @@ user, never with sudo or as root: it refuses.
   and replaces nothing); tell the user the hints it printed.
 - `ssh NAME.vmchamp` needs the machine running; otherwise it fails with
   `NAME is not running · vmchamp start -m NAME`.
-- Inside the machine, `vmchamp-info --json` is the machine's own view,
+- Inside the machine, `vmchamp-info --json` is the view of the machine itself,
   and the system log is `journalctl` there.
 - `vmchamp scratch [-m NAME] --detach`: a scratch machine, no project
   and no `/work`, only its home; it stays until `vmchamp rm -m NAME`.
@@ -79,7 +79,7 @@ user, never with sudo or as root: it refuses.
   can read the host's keystrokes and take screenshots. Never use `-Y`
   on your own; only the user chooses it, deliberately.
 - The desktop (feature desktop; not on alma10): `vmchamp start
-  --desktop` opens the machine's desktop (Xvnc + IceWM, display `:20`
+  --desktop` opens the machine desktop (Xvnc + IceWM, display `:20`
   in the machine) in a VNC viewer window on the host, beside the ssh
   session; `vmchamp start -d --desktop` only the window (no terminal
   needed); `--desktop --no-viewer` only forwards it to a socket on the
@@ -115,7 +115,7 @@ next start would replace it; empty: current), `resize`, `newer_base`,
 `made_by_newer` (a newer vmchamp made the machine: `fix` says what to
 install), `asks_open` (how many asks for network rules from the machine
 wait for the user in `vmchamp filter`), `git_risky` (entries in the
-project's `.git`, config keys or hooks, that make git on the host run a
+project `.git`, config keys or hooks, that make git on the host run a
 program and that the machine could write: show them to the user).
 The unattended commands never ask; all but `unattended desktop` only
 look and never lock or change anything. All fields:
@@ -124,7 +124,7 @@ https://github.com/wubbl0rz/VmChamp/blob/master/guide/unattended.md.
 `vmchamp status` is the same as text, with problems and their fixes
 (exit 1 if a check fails); `vmchamp self status` checks the host.
 `vmchamp logs` shows the end of each log on the host: `--console` the
-machine's console (a VM's serial console; a container's output, with
+machine console (a VM's serial console; a container's output, with
 systemd's boot status and failed units), `--build` the last image
 build, `--bridge` host requests and what network mode filtered refused
 (and by which rule); `-f` follows. `-m` more than once (or `--all`, every
@@ -151,7 +151,7 @@ the rule, picking from what was blocked is `vmchamp filter`).
 `errors`, `warnings` and `shared_hosts`;
 `groups` each group's `kind`, `source`, `include`/`exclude`, `holds`,
 `hidden`/`hides`, `used_by`, and with `@GROUP` the addresses the
-running machine's DNS gave for its names (`live`).
+DNS of the running machine gave for its names (`live`).
 
 ## For the user only
 
@@ -188,20 +188,21 @@ exact command, and let the user run them.
 - Features (docker, podman, build, mise, chrome, nix, desktop, vmchamp, the user's
   own) come only from the settings: `vmchamp features` lists them (only
   reads), `vmchamp features add docker` and `vmchamp features rm docker`
-  change the project's. Nothing installs a feature inside a running
-  machine: the next start replaces the machine. `vmchamp features new`,
-  `edit`, `delete` and `test` are for the user's own features.
+  change those of the project. Nothing installs a feature inside a
+  running machine: the next start replaces the machine. `vmchamp
+  features new`, `edit`, `delete` and `test` are for the user's own
+  features.
 - Extra host dirs (a dotfiles repo, skills): `vmchamp mounts` lists
   them (only reads); `vmchamp mounts add ~/dotfiles` and `vmchamp mounts
-  rm ~/dotfiles` change the project's, `--global` every machine's
-  (`mounts` in vmchamp's config). Live and read-only, enforced on the
-  host (root in the machine cannot write); each lands under
+  rm ~/dotfiles` change those of the project, `--global` those of every
+  machine (`mounts` in the vmchamp config). Live and read-only, enforced
+  on the host (root in the machine cannot write); each lands under
   `/vmchamp/host` at its host path. Directories only (no single files).
   `--rw` lets the machine write there: it can then change files the
   host runs later (a `.bashrc`, a skill or hook, `.git/hooks`); never
   suggest `--rw` without saying so. Dirs with keys or tokens (the home
   itself, `~/.ssh`, `~/.gnupg`, `~/.minisign`, all of `~/.claude` or
-  `~/.config`, vmchamp's own dirs) warn and ask: never suggest one,
+  `~/.config`, the vmchamp dirs) warn and ask: never suggest one,
   nor `--yes` for one; that is the user's call. The next start applies
   a change (a container is replaced).
 - The other way: `vmchamp mounts open /home/champ/build ~/mnt/build` mounts a dir of
@@ -270,31 +271,31 @@ exact command, and let the user run them.
   the two code words of the notification. Never type `vmchamp-confirm`
   into a machine yourself (`ssh NAME.vmchamp vmchamp-confirm ...`), and
   never pass the words on: tell the user a command waits for them.
-- `vmchamp self config`: vmchamp's own settings for every project
+- `vmchamp self config`: the vmchamp settings for every project
   (`~/.config/vmchamp/config.toml`: `user`, the machine user's name,
   `theme`, `virtiofsd_sandbox`, `mounts`). `vmchamp self config` lists them and
   `vmchamp self config user` prints one: both only read. Setting
   (`vmchamp self config user=champ`, `--unset`, `edit`) is the user's:
   another user makes every machine outdated.
-- Fresh packages: `vmchamp start --recreate` makes this project's
-  stopped machine anew on the newest base, its features installed anew
-  (`/work`, the home and the settings stay; everything else on its disk,
-  Docker's data too, is lost); it refuses a running machine (`vmchamp
-  stop` first). `vmchamp self rebuild [DISTRO ...]` builds the shared
-  bases anew (`vmchamp self rebuild debian`; no distro: all in use);
-  each project's next start then asks.
+- Fresh packages: `vmchamp start --recreate` makes the stopped
+  machine of this project anew on the newest base, its features
+  installed anew (`/work`, the home and the settings stay; everything
+  else on its disk, Docker's data too, is lost); it refuses a running
+  machine (`vmchamp stop` first). `vmchamp self rebuild [DISTRO ...]`
+  builds the shared bases anew (`vmchamp self rebuild debian`; no
+  distro: all in use); the next start of each project then asks.
 - `vmchamp self upgrade --check` only reads (you may run it);
   `vmchamp self upgrade` replaces vmchamp with the newest signed release
   and is the user's. A vmchamp from a package (apt, dnf, the AUR) it
   leaves alone and names the package manager's command instead.
 - Projects with the setting clone: `/work` is a git repo of the
-  machine's own; `vmchamp pull` fetches its branches into the project as
+  machine itself; `vmchamp pull` fetches its branches into the project as
   `NAME-ID/BRANCH` (uncommitted work as `NAME-ID/wip`), merging nothing.
 - `vmchamp rm`: removes the machine, its settings, rules and home.
-  `vmchamp move` (a project's directory; `move --relink` after a plain
+  `vmchamp move` (the directory of a project; `move --relink` after a plain
   `mv`) and `vmchamp fork` (to another host) are experimental.
   `vmchamp self uninstall` removes everything vmchamp keeps on the host,
-  `vmchamp self repair` sets up vmchamp's own parts again. Never run
+  `vmchamp self repair` sets up the vmchamp parts again. Never run
   these without the user's explicit OK.
 
 ## The skill in the machine

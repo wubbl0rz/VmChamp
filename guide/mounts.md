@@ -20,8 +20,8 @@ Commands:
   close  unmount a dir that open mounted
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
-  --global                every machine's mounts, not the project's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
+  --global                the mounts of every machine, not those of the project
   -h, --help              show this help
 
 Examples:
@@ -32,8 +32,8 @@ Examples:
 ### How it works
 
 - A machine sees `/work` (the project) and its own home. `vmchamp mounts add
-  DIR` gives the project's machine one more host directory; `--global` gives
-  it to every machine (`mounts` in vmchamp's config, [self](self.md)). A path
+  DIR` gives the project machine one more host directory; `--global` gives
+  it to every machine (`mounts` in the vmchamp config, [self](self.md)). A path
   in both counts once, as the project has it.
 - **Live:** the machine sees the directory as it is on the host. A change on
   the host shows at once, nothing is copied.
@@ -42,8 +42,8 @@ Examples:
   read-only bind mount. Root in the machine cannot write either, nor remount it.
 - **Where:** every mount lands under `/vmchamp/host`, at its path on the host
   (`~/dotfiles` → `/vmchamp/host/home/<you>/dotfiles`, `/srv/data` →
-  `/vmchamp/host/srv/data`), apart from the machine's own directories.
-  Nothing is mounted into the machine's home. `vmchamp-info` in the machine
+  `/vmchamp/host/srv/data`), apart from the directories of the machine itself.
+  Nothing is mounted into the machine home. `vmchamp-info` in the machine
   lists them; a link in the machine makes one handy
   (`ln -s /vmchamp/host/home/<you>/dotfiles ~/dotfiles`).
 - **Directories only.** For a single file, mount the directory it is in and
@@ -60,7 +60,7 @@ Examples:
   and `/work` stay). A running machine keeps its mounts until it stops;
   `vmchamp start` says so.
 - `vmchamp setup` shows the mounts on its form; `vmchamp setup mounts=…` sets
-  the project's list at once (`~/a,~/b:rw`).
+  the project list at once (`~/a,~/b:rw`).
 - A directory that is missing at start is an error that names it: make it, or
   `vmchamp mounts rm` it.
 
@@ -78,7 +78,7 @@ terminal); you decide:
 - `~/.claude` and `~/.config` as a whole (credentials, hooks, every program's
   settings); a directory in them, such as `~/.claude/skills` or
   `~/.config/nvim`, is fine;
-- vmchamp's own directories (config, cache, data: the machines' disks and
+- the directories of vmchamp itself (config, cache, data: the machine disks and
   homes, the root key), what lies in them, what holds them.
 
 Each is checked by the path you give and by its real path, all symlinks
@@ -99,7 +99,7 @@ take the new place. `add` warns and asks when a machine writes on the way.
 `--rw` warns and asks first (`--yes` answers it without a terminal). With it:
 
 - the machine may change every file there, and the host sees the change at
-  once. Files the host runs later may then be the machine's: a `.bashrc` in
+  once. Files the host runs later may then come from the machine: a `.bashrc` in
   dotfiles, a skill or hook an agent on the host follows, a repo's
   `.git/hooks` and `.git/config` (git on the host runs them; see
   [start](start.md) on git and [setup](setup.md) on `clone`);
@@ -117,8 +117,8 @@ Mount host dirs in the machine, read-only unless --rw. The next start
 applies it; /work and the home stay.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
-  --global                every machine (vmchamp's config)
+  -m, --machine NAME|DIR  the machine, not the one of this directory
+  --global                every machine (the vmchamp config)
   --rw                    the machine may write in it (asks first)
   -y, --yes               do not ask (--rw, a sensitive dir)
   -h, --help              show this help
@@ -136,8 +136,8 @@ Usage: vmchamp mounts rm [-m NAME|DIR | --global] DIR...
 Take dirs off the mounts. The next start applies it.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
-  --global                every machine's (vmchamp's config)
+  -m, --machine NAME|DIR  the machine, not the one of this directory
+  --global                those of every machine (the vmchamp config)
   -h, --help              show this help
 
 Examples:
@@ -153,7 +153,7 @@ Mount MACHINE_PATH of the running machine at HOST_DIR on the host
 (sshfs). HOST_DIR must be empty and outside the project.
 
 Options:
-  -m, --machine NAME|DIR  the machine, not this directory's
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -161,13 +161,13 @@ Examples:
   vmchamp mounts open -m api /var/log ~/mnt/api-logs
 ```
 
-### The other way: a machine's dir on the host
+### The other way: a machine dir on the host
 
 `vmchamp mounts open MACHINE_PATH HOST_DIR` mounts a directory of the
 running machine on the host, with the host's `sshfs` (install it:
 `sshfs` on Debian, Ubuntu, Arch and openSUSE, `fuse-sshfs` on Fedora and
-RHEL). Handy to look at a machine's build output, logs or a checkout
-outside `/work` with the host's tools.
+RHEL). Handy to look at the build output or logs of a machine, or a checkout
+outside `/work`, with the host's tools.
 
 - **MACHINE_PATH** is absolute in the machine (`/var/log`,
   `/home/champ/build`). A relative one (`build`) is in the machine user's
@@ -178,11 +178,11 @@ outside `/work` with the host's tools.
 - **HOST_DIR** must be empty, or not there yet: then it is made (its parent
   must exist) and `close` removes it again. A literal `~/…` (as zsh
   completes it) is taken as in your home. Refused: a dir that is a mount
-  point already, and one in the project directory, the machine's home on
+  point already, and one in the project directory, the machine home on
   the host or its mounts (the machine has those, so its files would show
   inside themselves).
-- It goes over vmchamp's own ssh entry (`-F`, the alias that never forwards
-  your ssh agent): the machine's pinned host key, vmchamp's key, no
+- It goes over the vmchamp ssh entry (`-F`, the alias that never forwards
+  your ssh agent): the pinned host key of the machine, the vmchamp key, no
   questions.
 - `vmchamp mounts` lists the open ones under "from the machine",
   `vmchamp status` has a line `sshfs`. `vmchamp stop` and `vmchamp rm`
@@ -211,7 +211,7 @@ shows. vmchamp mounts it so that the usual traps do not work:
   that keeps the connection but answers no file request hangs what touches
   the mount; `vmchamp mounts close` (or `fusermount3 -uz HOST_DIR`) ends it.
 
-What stays: the files are the machine's. `noexec` stops a hook file git
+What stays: the files come from the machine. `noexec` stops a hook file git
 would run, but not an interpreter (`sh build.sh`), nor commands a repo's
 `.git/config` names (`core.fsmonitor`, `core.pager`, `!` aliases), an
 `.envrc` or an editor's tasks: read them before you use them there. Git in

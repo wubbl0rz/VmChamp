@@ -139,7 +139,7 @@ func machineSocket(out string) (string, error) {
 	s := strings.TrimSuffix(out, "\n")
 	if !machineSocketRE.MatchString(s) || len(s) > 100 || filepath.Base(s) != guest.DesktopSocketName ||
 		slices.Contains(strings.Split(s, "/"), "..") {
-		return "", fmt.Errorf("the machine's desktop socket %q is no path", s)
+		return "", fmt.Errorf("the desktop socket %q of the machine is no path", s)
 	}
 	return s, nil
 }
@@ -433,7 +433,7 @@ type unattendedDesktopOut struct {
 // the desktop. Never opens a viewer, never asks.
 func unattendedDesktop(ctx context.Context, args []string) error {
 	fl := newFlags("unattended desktop")
-	stop := fl.Bool("stop", false, "stop the machine's desktop")
+	stop := fl.Bool("stop", false, "stop the machine desktop")
 	p, home, err := load(ctx, fl, args)
 	if err != nil {
 		return err

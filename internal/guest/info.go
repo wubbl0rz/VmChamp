@@ -421,7 +421,7 @@ func setNetwork(in *Info, mode, alias, gw string) {
 		}
 	case "filtered":
 		n.Rules, n.Gateway, n.HostAlias = true, gw, alias
-		n.Summary = "only what the project's network rules allow (no proxy: the DNS answers only the names they allow, " +
+		n.Summary = "only what the project network rules allow (no proxy: the DNS answers only the names they allow, " +
 			"HTTP and HTTPS must carry such a name)"
 		if alias != "" {
 			n.Summary += "; the host's localhost (127.0.0.1) is at " + alias + " for rules for host"
@@ -527,7 +527,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 		if in.FilterError != "" {
 			line("rules", "%s", in.FilterError)
 		}
-		explain("only what the project's rules allow; DNS answers only allowed names, no proxy needed")
+		explain("only what the project rules allow; DNS answers only allowed names, no proxy needed")
 		explain("vmchamp-info filter shows them, filter test <target> which one decides, filter blocked what was refused")
 		if n.HostAlias != "" {
 			line("host", "%s", n.HostAlias)
@@ -544,7 +544,7 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	}
 	if n.Gateway != "" && n.Mode != "closed" {
 		line("gateway", "%s", n.Gateway)
-		explain("vmchamp's network helper: default route and DNS")
+		explain("the vmchamp network helper: default route and DNS")
 	}
 
 	if len(in.Mounts) == 0 {
@@ -647,14 +647,14 @@ func WriteInfo(w io.Writer, in *Info, asJSON, verbose, color bool) error {
 	} else {
 		line("features", "none")
 	}
-	explain("the project's features (vmchamp features add or rm NAME on the host), from a cached layer")
+	explain("the project features (vmchamp features add or rm NAME on the host), from a cached layer")
 	if in.Custom != "" {
 		c := in.Custom
 		if in.CustomUser != "" {
 			c += " · run_user " + in.CustomUser
 		}
 		line("custom", "%s", c)
-		explain("the project's custom setup: vmchamp setup on the host edits it, vmchamp logs --custom shows its output")
+		explain("the project custom setup: vmchamp setup on the host edits it, vmchamp logs --custom shows its output")
 	}
 	if len(in.Available) > 0 {
 		names := make([]string, len(in.Available))

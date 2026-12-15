@@ -140,7 +140,7 @@ func TestCompInstallForeign(t *testing.T) {
 		os.MkdirAll(filepath.Dir(path), 0o755)
 		os.WriteFile(path, []byte("mine\n"), 0o644)
 		_, err := compRun(t, true, home, shell)
-		if err == nil || !strings.Contains(err.Error(), path+" exists and is not vmchamp's: remove it first") {
+		if err == nil || !strings.Contains(err.Error(), path+" exists and does not belong to vmchamp: remove it first") {
 			t.Errorf("%s: %v", shell, err)
 		}
 		if out, err := compRun(t, false, home, shell); err != nil || out != "not installed: the "+shell+" completion\n" {

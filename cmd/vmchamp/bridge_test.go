@@ -336,9 +336,9 @@ func TestShutDownSlowEngine(t *testing.T) {
 		said             []string
 	}{
 		{"times out, then stopped to reboot", []string{"timeout", "err", "stopped"}, []string{"timeout", "true"},
-			true, []string{"asking for the machine's state: context deadline exceeded: asking again", "asked again for the machine's state", "asked again for whether the machine rebooted", "starting it again"}},
+			true, []string{"asking for the machine state: context deadline exceeded: asking again", "asked again for the machine state", "asked again for whether the machine rebooted", "starting it again"}},
 		{"errs, then stopped not to reboot", []string{"err", "stopped"}, []string{"err", "false"},
-			false, []string{"asking for the machine's state: engine: broken pipe", "machine stopped or gone"}},
+			false, []string{"asking for the machine state: engine: broken pipe", "machine stopped or gone"}},
 		// The race seen: Run ended while the container was still shutting
 		// down for the reboot.
 		{"still stopping, then stopped to reboot", []string{"running", "timeout", "running", "stopping", "stopped"}, []string{"true"},
@@ -367,7 +367,7 @@ func TestShutDownSlowEngine(t *testing.T) {
 					t.Errorf("said:\n%s\nwant %q", s, want)
 				}
 			}
-			if strings.Count(s, "asking for the machine's state:") > 2 {
+			if strings.Count(s, "asking for the machine state:") > 2 {
 				t.Errorf("says every ask:\n%s", s)
 			}
 			if took := time.Since(start); took > engineWait+settleWait+time.Second {

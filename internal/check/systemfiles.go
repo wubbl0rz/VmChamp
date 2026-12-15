@@ -25,10 +25,10 @@ func systemFileItems(read func(string) ([]byte, error), user string, named []usb
 	}
 	d := fmt.Sprintf("%s · %s, %d for your user", usb.RuleFile, plural(len(gs), "USB access rule"), mine)
 	if len(other) > 0 {
-		d += fmt.Sprintf(", %s not vmchamp's", plural(len(other), "line"))
+		d += fmt.Sprintf(", %s not from vmchamp", plural(len(other), "line"))
 	}
 	items := []Item{{Status: Info, Label: "system files", Detail: d, Brief: usb.RuleFile, Show: true,
-		Hint: "vmchamp's own, written with sudo after asking · vmchamp self repair removes the rules no project uses"}}
+		Hint: "a vmchamp file, written with sudo after asking · vmchamp self repair removes the rules no project uses"}}
 	if n := len(usb.UnusedRules(string(b), user, named)); n > 0 {
 		it := "it"
 		if n > 1 {

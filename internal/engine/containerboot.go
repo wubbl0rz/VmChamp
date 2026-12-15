@@ -73,12 +73,12 @@ func ensureBootVolume(ctx context.Context, cli *docker.Client, image string) (na
 		return "", nil, fmt.Errorf("asking the engine about itself: %w", err)
 	}
 	if info.OSType != "" && info.OSType != "linux" || info.Architecture != "" && info.Architecture != engineArch[runtime.GOARCH] && info.Architecture != runtime.GOARCH {
-		return "", nil, fmt.Errorf("the engine runs %s/%s, this vmchamp is linux/%s: its machines boot with this vmchamp's own binary (see vmchamp internal container-boot)", info.OSType, info.Architecture, runtime.GOARCH)
+		return "", nil, fmt.Errorf("the engine runs %s/%s, this vmchamp is linux/%s: its machines boot with the binary of this vmchamp (see vmchamp internal container-boot)", info.OSType, info.Architecture, runtime.GOARCH)
 	}
 	// Static: the machine has another libc.
 	path, err := initBinary()
 	if err != nil {
-		return "", nil, fmt.Errorf("a machine on Docker boots with this vmchamp's own binary: %w", err)
+		return "", nil, fmt.Errorf("a machine on Docker boots with the binary of this vmchamp: %w", err)
 	}
 	bin, err := os.ReadFile(path)
 	if err != nil {

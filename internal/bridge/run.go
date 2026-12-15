@@ -142,7 +142,7 @@ var ErrNoAnswer = errors.New("the machine runs but does not answer")
 // ErrNoState is how Run ends when it could not learn whether the machine
 // runs for StateWait: the caller looks again (it may have stopped to
 // reboot).
-var ErrNoState = errors.New("the machine's state is not known")
+var ErrNoState = errors.New("the machine state is not known")
 
 // Editors started per second, after a burst of openBurst.
 const openBurst, openRate = 3, 1
@@ -530,7 +530,7 @@ func (s *server) readBoot() string {
 		err = fmt.Errorf("not a boot id: %s", quote(id))
 	}
 	if err != nil {
-		s.log.printf("reading the machine's boot id: %v", err)
+		s.log.printf("reading the boot id of the machine: %v", err)
 		return ""
 	}
 	return id

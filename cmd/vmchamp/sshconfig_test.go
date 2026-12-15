@@ -53,7 +53,7 @@ func TestOpenReachOtherSetup(t *testing.T) {
 			t.Errorf("%s: %v", s.Dir, err)
 		}
 	}
-	if err := openReach(home, b, "foo"); err == nil || !strings.Contains(err.Error(), "open.foo."+b.ID+".vmchamp reaches another setup's (~/twin") {
+	if err := openReach(home, b, "foo"); err == nil || !strings.Contains(err.Error(), "open.foo."+b.ID+".vmchamp reaches the machine foo of another setup (~/twin") {
 		t.Errorf("setup B: %v", err)
 	}
 	if err := openReach(home, b, "bar"); err != nil {

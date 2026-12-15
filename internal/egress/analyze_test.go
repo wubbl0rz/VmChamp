@@ -266,8 +266,8 @@ allow name/https @gh:@https
 		0: `release-assets.githubusercontent.com  anyone's release files
 objects.githubusercontent.com         anyone's older release files, LFS
 raw.githubusercontent.com             anyone's files
-github.com                            anyone's repositories; pushes with the machine's ssh key or token (also to someone else's)
-api.github.com                        anyone's repositories, issues, releases, gists; changes with the machine's token
+github.com                            anyone's repositories; pushes with the ssh key or token of the machine (also to someone else's)
+api.github.com                        anyone's repositories, issues, releases, gists; changes with the token of the machine
 codeload.github.com                   anyone's repositories as archives`,
 		2: "",
 		3: `s3.<region>.amazonaws.com            anyone's S3 buckets, uploads too

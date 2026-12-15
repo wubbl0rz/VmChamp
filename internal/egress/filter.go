@@ -515,7 +515,7 @@ func (f *Filter) flowOf(ap netip.AddrPort, proto string) (flow, error) {
 	}
 	if !a.IsLoopback() {
 		if r := f.host.hostAddr(a); r != "" {
-			return fl, Denied(r + " (the host is reached as @host, at the machine's host address)")
+			return fl, Denied(r + " (the host is reached as @host, at the host address of the machine)")
 		}
 		fl.names = f.names(a)
 	}

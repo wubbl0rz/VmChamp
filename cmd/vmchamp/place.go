@@ -112,7 +112,7 @@ func checkMountable(p *project.Project, clone bool) error {
 		return err
 	}
 	if strings.Contains(home, ":") {
-		return fmt.Errorf("the machine's home %s has a \":\" in its path, which no machine can mount: move vmchamp's data dir (XDG_DATA_HOME or VMCHAMP_DIR) to a path without one", home)
+		return fmt.Errorf("the machine home %s has a \":\" in its path, which no machine can mount: move the vmchamp data dir (XDG_DATA_HOME or VMCHAMP_DIR) to a path without one", home)
 	}
 	if p.Dir != "" && !clone && strings.Contains(p.Dir, ":") {
 		return fmt.Errorf("the project directory %s has a \":\" in its path, which no machine can mount at /work: rename it (or turn clone on in vmchamp setup: then it is not mounted)", p.Dir)

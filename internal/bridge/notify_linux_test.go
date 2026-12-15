@@ -127,7 +127,7 @@ func TestDesktopQuestion(t *testing.T) {
 	bus := &fakeBus{has: true}
 	d := testDesktop(t, bus, addr)
 	d.Notice("vmchamp · p", "a notice") // id 7
-	end1, way, why := d.Question("p · sign with k", "allow with: vmchamp-confirm crazy-fox")
+	end1, way, why := d.Question("p · sign with k", "allow with: vmchamp-confirm cloud-fox")
 	if way != NoticeDBus {
 		t.Fatalf("%s %s", way, why)
 	}
@@ -136,7 +136,7 @@ func TestDesktopQuestion(t *testing.T) {
 	if len(bus.shown) != 4 {
 		t.Fatalf("shown %+v", bus.shown)
 	}
-	if q := bus.shown[1]; q.replaces != 0 || !q.urgent || q.body != "allow with: vmchamp-confirm crazy-fox" {
+	if q := bus.shown[1]; q.replaces != 0 || !q.urgent || q.body != "allow with: vmchamp-confirm cloud-fox" {
 		t.Errorf("first question: %+v", q)
 	}
 	if q := bus.shown[2]; q.replaces != 0 || !q.urgent {
@@ -426,7 +426,7 @@ func TestDesktopRealBus(t *testing.T) {
 			t.Fatalf("%s %s", way, why)
 		}
 	}
-	end, way, why := d.Question("p · sign with k", "allow with: vmchamp-confirm crazy-fox")
+	end, way, why := d.Question("p · sign with k", "allow with: vmchamp-confirm cloud-fox")
 	if way != NoticeDBus {
 		t.Fatalf("question: %s %s", way, why)
 	}
@@ -434,7 +434,7 @@ func TestDesktopRealBus(t *testing.T) {
 	b, _ := os.ReadFile(out)
 	want := "app=vmchamp replaces=0 icon= title=\"vmchamp · p\" body=\"first &lt;b&gt;\" actions=0 hints=urgency:1 timeout=-1\n" +
 		"app=vmchamp replaces=1 icon= title=\"vmchamp · p\" body=\"second\" actions=0 hints=urgency:1 timeout=-1\n" +
-		"app=vmchamp replaces=0 icon=dialog-password title=\"p · sign with k\" body=\"allow with: vmchamp-confirm crazy-fox\" actions=0 hints=urgency:2 timeout=0\n" +
+		"app=vmchamp replaces=0 icon=dialog-password title=\"p · sign with k\" body=\"allow with: vmchamp-confirm cloud-fox\" actions=0 hints=urgency:2 timeout=0\n" +
 		"closed=3\n"
 	if string(b) != want {
 		t.Errorf("server got:\n%s\nwant:\n%s", b, want)

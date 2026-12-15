@@ -15,7 +15,7 @@ import (
 // the console socket of DIR's qemu to FILE, capped, until that qemu ends.
 func runConsoled(ctx context.Context, args []string) error {
 	fl := newFlags("internal consoled")
-	run := fl.String("run", "", "the machine's runtime dir")
+	run := fl.String("run", "", "the runtime dir of the machine")
 	log := fl.String("log", "", "the console log")
 	parseFlags(fl, args)
 	if *run == "" || *log == "" || fl.NArg() != 0 {

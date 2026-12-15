@@ -216,7 +216,7 @@ func testNotifyScript(t *testing.T, shell []string) {
 	ts(b.path, now)
 	host, _ := os.Hostname()
 	out, code := e.notify("", "--test", "--title", "lab;el", "hi\x1b]0;x\x07", "you")
-	if code != 0 || out != "shown in this machine's terminal "+b.path+"\n" {
+	if code != 0 || out != "shown in the terminal "+b.path+" of this machine\n" {
 		t.Errorf("own terminal: %d %q", code, out)
 	}
 	if got, want := b.read(t), "\x1b]777;notify;vmchamp · "+host+" · lab,el;hi]0,x you\x1b\\"; got != want {
@@ -260,7 +260,7 @@ func testNotifyScript(t *testing.T, shell []string) {
 		{bridge.NoticeDBus, true, 0, "shown on the host's desktop\n", false},
 		{bridge.NoticePty + " /dev/pts/9", true, 0, "shown in the host terminal /dev/pts/9\n", false},
 		{bridge.NoticePopup, true, 0, "shown in a popup on the host\n", false},
-		{bridge.NoticeNone, true, 0, "shown in this machine's terminal " + a.path + "\n", true},
+		{bridge.NoticeNone, true, 0, "shown in the terminal " + a.path + " of this machine\n", true},
 		{bridge.NoticeDBus, false, 1, "not shown: notices are off; on the host: vmchamp setup notify=yes\n", false},
 	} {
 		set(tc.way, tc.on)

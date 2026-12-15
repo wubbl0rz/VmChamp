@@ -41,7 +41,7 @@ func TestInternalDispatch(t *testing.T) {
 	}
 	for _, args := range [][]string{{"internal"}, {"internal", "nope"}, {"internal", "--help"}, {"internal", "apparmor-profile"}} {
 		out, stderr, code := runMain(t, args...)
-		if code != 2 || out != "" || stderr != "vmchamp internal: for vmchamp's own use\n" {
+		if code != 2 || out != "" || stderr != "vmchamp internal: only vmchamp itself uses it\n" {
 			t.Errorf("%q: exit %d, %q %q", args, code, out, stderr)
 		}
 	}

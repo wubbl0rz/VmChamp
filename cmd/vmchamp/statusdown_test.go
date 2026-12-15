@@ -28,7 +28,7 @@ func TestStatusEngineDown(t *testing.T) {
 	if code != 1 {
 		t.Errorf("exit %d, want 1", code)
 	}
-	for _, want := range []string{p.Name + "  unknown · engine " + sock + " does not answer · container", "machine     container", "error: container engine: " + sock + " (the project's settings) does not answer"} {
+	for _, want := range []string{p.Name + "  unknown · engine " + sock + " does not answer · container", "machine     container", "error: container engine: " + sock + " (the project settings) does not answer"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("no %q in:\n%s\nstderr:\n%s", want, stdout, stderr)
 		}
@@ -67,7 +67,7 @@ func TestUnattendedStatusEngineDown(t *testing.T) {
 	if st.Error == nil {
 		t.Fatalf("no error in:\n%s", stdout)
 	}
-	if st.Error.Engine != sock || !strings.Contains(st.Error.Message, sock+" (the project's settings) does not answer") || !strings.Contains(st.Error.Hint, "start it") {
+	if st.Error.Engine != sock || !strings.Contains(st.Error.Message, sock+" (the project settings) does not answer") || !strings.Contains(st.Error.Hint, "start it") {
 		t.Errorf("error %+v", *st.Error)
 	}
 	if stderr != "" {

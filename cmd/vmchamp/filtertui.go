@@ -101,7 +101,7 @@ func (e *tuiEnv) DecideAsk(rule string, asked time.Time, allow, untilStop bool) 
 	}
 	return asks.Update(path, func(f *asks.File) error {
 		if !f.Decide(rule, asked, allow, untilStop, time.Now()) {
-			return errors.New("the machine's ask is no longer open: " + rule)
+			return errors.New("the ask of the machine is no longer open: " + rule)
 		}
 		return nil
 	})

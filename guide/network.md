@@ -9,7 +9,7 @@ with [`vmchamp setup`](setup.md); `vmchamp status` shows it.
 |---|---|
 | `all` | the internet, the LAN and the host's localhost (at the host alias) |
 | `internet` | public addresses only, not the LAN or the host. The default |
-| `filtered` | only what the project's [network rules](filter.md) allow |
+| `filtered` | only what the project [network rules](filter.md) allow |
 | `closed` | nothing: no network card, no DNS |
 
 ### Switch the mode
@@ -52,7 +52,7 @@ host can switch the mode.
 
 ## How it works
 
-In `all`, `internet` and `filtered` the machine is on vmchamp's own network. A
+In `all`, `internet` and `filtered` the machine is on the vmchamp network. A
 helper on the host, `vmchamp netd`, lets through what the mode allows and logs
 refusals to the bridge log (`vmchamp logs --bridge`). `start` checks that the
 machine cannot reach the LAN.
@@ -99,7 +99,7 @@ embeds.
 
 ### Colors
 
-Each mode has a color in vmchamp's output, the machine's prompt and
+Each mode has a color in the vmchamp output, the machine prompt and
 `vmchamp-info`, with a set for dark and one for light terminals. vmchamp asks
 the terminal for its background; no answer means dark.
 `vmchamp self config theme=dark` (or `light`) fixes it. The machine uses the

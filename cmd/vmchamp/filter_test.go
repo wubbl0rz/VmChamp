@@ -264,7 +264,7 @@ func TestRulesSharedVerbose(t *testing.T) {
 	if err := rulesList(context.Background(), p, &out, true); err != nil {
 		t.Fatal(err)
 	}
-	if s := out.String(); !strings.Contains(s, "\n      github.com                            anyone's repositories; pushes with the machine's ssh key or token (also to someone else's)\n") ||
+	if s := out.String(); !strings.Contains(s, "\n      github.com                            anyone's repositories; pushes with the ssh key or token of the machine (also to someone else's)\n") ||
 		!strings.Contains(s, "\n      objects.githubusercontent.com         anyone's older release files, LFS\n") {
 		t.Errorf("output:\n%s", s)
 	}

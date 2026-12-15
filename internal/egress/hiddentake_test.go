@@ -21,15 +21,15 @@ func TestHiddenTakes(t *testing.T) {
 		{what: "denied", levels: mine,
 			rules: "allow name/https example.com:@https\nallow name/https pypi.org:@https\nallow name/https @github:@https\n",
 			q:     https("github.com"),
-			want:  []string{"@github: vmchamp's @github would take github.com in rule 3, but yours (the global groups) hides it; rename yours to use vmchamp's"}},
+			want:  []string{"@github: the vmchamp @github would take github.com in rule 3, but yours (the global groups) hides it; rename yours to use the vmchamp one"}},
 		{what: "a later rule decides", levels: mine,
 			rules: "allow name/https @github:@https\ndeny name/https *:@https\n",
 			q:     https("github.com"),
-			want:  []string{"@github: vmchamp's @github would take github.com in rule 1, but yours (the global groups) hides it; rename yours to use vmchamp's"}},
+			want:  []string{"@github: the vmchamp @github would take github.com in rule 1, but yours (the global groups) hides it; rename yours to use the vmchamp one"}},
 		{what: "a deny of the group", levels: mine,
 			rules: "deny name/https @github:@https\nallow name/https *:@https\n",
 			q:     https("github.com"),
-			want:  []string{"@github: vmchamp's @github would take github.com in rule 1, but yours (the global groups) hides it; rename yours to use vmchamp's"}},
+			want:  []string{"@github: the vmchamp @github would take github.com in rule 1, but yours (the global groups) hides it; rename yours to use the vmchamp one"}},
 		{what: "vmchamp's would not take it either", levels: mine,
 			rules: "allow name/https @github:@https\n",
 			q:     https("nothing.example")},
@@ -47,7 +47,7 @@ func TestHiddenTakes(t *testing.T) {
 			q:     https("github.com")},
 		{what: "a port group", rules: "allow ip/tcp 10.0.0.0/8:@ssh\n\ngroup @ssh\n  include 2222\n",
 			q:    Query{Proto: "tcp", Addr: mustAddr("10.1.2.3"), Port: 22},
-			want: []string{"@ssh: vmchamp's @ssh would take 10.1.2.3 in rule 1, but yours (the global groups) hides it; rename yours to use vmchamp's"}},
+			want: []string{"@ssh: the vmchamp @ssh would take 10.1.2.3 in rule 1, but yours (the global groups) hides it; rename yours to use the vmchamp one"}},
 	} {
 		rs, errs := parseG([]byte(c.rules), []GroupSource{Shipped(nil, ""), StaticSource(c.levels...)})
 		if errs != nil {

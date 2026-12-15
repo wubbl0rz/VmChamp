@@ -106,7 +106,7 @@ func CustomLayerScript(fn string, env []string) string {
 	lines = append(lines, customRun("run_layer", fn, file, `"$d"`, "/", false, env)...)
 	lines = append(lines,
 		`w=$(find /home /root -xdev -cnewer "$m" 2>/dev/null | head -n 20)`,
-		`if [ -n "$w" ]; then echo "`+CustomHomeWrite+` (a machine's home is the host's, mounted over it):" >&2; printf '  %s\n' $w >&2; exit 1; fi`,
+		`if [ -n "$w" ]; then echo "`+CustomHomeWrite+` (the home of a machine is the host's, mounted over it):" >&2; printf '  %s\n' $w >&2; exit 1; fi`,
 		`echo "`+layerMark+`os-release $(base64 -w0 /etc/os-release 2>/dev/null || base64 -w0 /usr/lib/os-release)"`,
 		// No features: an empty record of them.
 		`echo "`+layerMark+`applied `+base64.StdEncoding.EncodeToString([]byte("{}"))+`"`,

@@ -92,7 +92,7 @@ func startFlags(name string) *flag.FlagSet {
 	fl.BoolVar(&startYes, "yes", false, "do not ask; a new machine takes the proposed settings")
 	fl.BoolVar(&startYes, "y", false, "")
 	fl.BoolVar(&startNo, "no", false, "answer no to each question: keep the machine as it is")
-	fl.BoolVar(&startDesktop, "desktop", false, "open the machine's desktop in a viewer too (feature desktop)")
+	fl.BoolVar(&startDesktop, "desktop", false, "open the machine desktop in a viewer too (feature desktop)")
 	fl.BoolVar(&startNoViewer, "no-viewer", false, "with --desktop: no viewer, only forward the desktop until Ctrl+C")
 	if name == "scratch" {
 		m := fl.String("machine", "", "the scratch machine, else a new one")
@@ -743,7 +743,7 @@ func (st *starter) connect() error {
 	if p.Dir != "" && m.Labels[engine.SettingLabel("clone")] == "true" {
 		// As the machine was made, not as the settings say now.
 		if err := cloneRepo(ctx, task, p, conf); err != nil {
-			return fmt.Errorf("could not push the project into the machine's /work: %w", err)
+			return fmt.Errorf("could not push the project into /work of the machine: %w", err)
 		}
 	}
 	// With the network and /work: as the user would have them.

@@ -678,7 +678,7 @@ func TestRunForwards(t *testing.T) {
 		{"forward 3000 6010 20", "20 err localhost:6010 is reserved for X11 displays (ssh -X) on the host; give another as HOSTPORT:3000"},
 		// Claimed by another machine's forward (audit LV-1): refused,
 		// the other one of the request not left behind.
-		{fmt.Sprintf("forward 3000 %d 3001 %d 21", h4, hc), fmt.Sprintf("21 err localhost:%d is taken by another vmchamp machine's forward · nothing changed", hc)},
+		{fmt.Sprintf("forward 3000 %d 3001 %d 21", h4, hc), fmt.Sprintf("21 err localhost:%d is taken by a forward of another vmchamp machine · nothing changed", hc)},
 		{"forwards 22", "22 ok"},
 	}
 	// A service on [::1] alone keeps its port: 127.0.0.1's is free, but

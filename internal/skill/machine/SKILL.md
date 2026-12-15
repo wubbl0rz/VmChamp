@@ -1,6 +1,6 @@
 ---
 name: vmchamp-machine
-description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for (vmchamp-info filter ask), missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), telling the user something is done or needs input (vmchamp-notify, agent hooks), opening files in the user's editor (vmchamp-open), showing GUI programs to the user on the machine's desktop (vmchamp-desktop, DISPLAY=:20). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
+description: Inside a vmchamp machine - you are in a per-project dev VM or container that vmchamp runs (/work is the project). Use this skill for anything about this machine itself - vmchamp-info (what this machine is, its network mode, features, sudo), a blocked or failing download (pip, npm, git, curl, apt, dnf, docker pull; "Could not resolve host", NXDOMAIN, connection refused or timed out) in network mode filtered, which network rules to ask the user for (vmchamp-info filter ask), missing tools or features, no sudo, docker or podman in a container machine, port forwarding to the host (vmchamp-forward), copying to the host's clipboard (vmchamp-copy), telling the user something is done or needs input (vmchamp-notify, agent hooks), opening files in the user's editor (vmchamp-open), showing GUI programs to the user on the machine desktop (vmchamp-desktop, DISPLAY=:20). Says what you can do in the machine and what only the user can do on the host. Not for running the vmchamp command itself - that is the skill vmchamp.
 ---
 
 # vmchamp: working inside a vmchamp machine
@@ -11,7 +11,7 @@ project is at `/work`. You cannot run `vmchamp` host commands from here:
 when the host must act, tell the user the exact command to run there.
 
 The other skill, `vmchamp`, is for driving the `vmchamp` command (on the
-host, or here for machines of this machine's own with the feature
+host, or here for the machines of this machine with the feature
 vmchamp); this one is about this machine.
 
 ## First: vmchamp-info
@@ -29,12 +29,12 @@ Fields of `--json` worth knowing:
   (`rules`: `num`, `text`, `words`; `groups`; `warnings`), `blocked`:
   what was refused lately with the rule to ask for (`ask`);
   `filter_error`: why they are missing (not connected to the host).
-- `sudo`: whether you (the machine's user) have sudo (no password).
+- `sudo`: whether you (the machine user) have sudo (no password).
 - `features`: features installed; `features_available`: those the user
   could add on the host (`vmchamp features add NAME`).
 - `mounts`, `persistence`: which dirs live on the host (`/work`, the
   home, and the extra dirs the user mounted: under `/vmchamp/host`, at
-  their host path). Everything else on the machine's disk is lost when
+  their host path). Everything else on the machine disk is lost when
   the machine is replaced (new features, a new Linux, ...). An extra
   dir with `read_only` (text: "read-only") is the host's, live: read
   it, but every write fails (EROFS), also as root, and that is on
@@ -63,7 +63,7 @@ Fields of `--json` worth knowing:
   after it. 5 at once, then one every 5 s; more are dropped. Always
   exits 0 once handed over (safe in hooks), 1 only for a usage error;
   `--test` prints the way it went and exits 1 if it reached nobody.
-  `--popup` (experimental) shows it in a window of vmchamp's own with
+  `--popup` (experimental) shows it in a vmchamp window with
   an OK button on the host's X display, else as a notice; use it only
   when the user asks for it.
   `-` as the only word reads the text from stdin (first 4 KiB, what
@@ -93,7 +93,7 @@ Fields of `--json` worth knowing:
   another one needed: only the user adds them on the host.
 - `vmchamp-forward [hostport:]port...`: makes port of the machine
   reachable on the host at the URL it prints,
-  `http://NAME.localhost:hostport` (NAME: this machine's; tell the
+  `http://NAME.localhost:hostport` (NAME: that of this machine; tell the
   user that URL, not `localhost:hostport`: a host name of its own
   keeps the host's localhost cookies away from the page). Default host
   port: the same; docker's -p order: `vmchamp-forward 5000:8080` is
@@ -139,7 +139,7 @@ xterm in /work, X display `:20`, run as your user.
 |---|---|
 | `all` | internet, LAN, the host's 127.0.0.1 at `network.host_alias` |
 | `internet` | the internet only; not the LAN, not the host |
-| `filtered` | only what the project's network rules allow |
+| `filtered` | only what the project network rules allow |
 | `closed` | nothing: no network card, no DNS |
 
 No mode has IPv6. The mode is the user's choice
@@ -253,7 +253,7 @@ Rule format: `allow|deny <kind>/<proto> <target>:<ports>`
   `@docker-hub` `@ghcr` `@quay` `@gcr` `@mcr` (container registries),
   `@claude-code` `@codex` `@antigravity` (coding agents' sign-in and
   model), one per distro family (`@debian`, ...) and `@distro`
-  (this machine's). Prefer the group when a tool needs several of its
+  (that of this machine). Prefer the group when a tool needs several of its
   names.
 - The first rule that matches decides; nothing matched is denied.
   `vmchamp filter add --top <rule>` (or `--at N`) puts a rule first, e.g.
@@ -284,7 +284,7 @@ Common needs (suggest only what the task needs, the narrowest rule):
   updates: `@docker-ce`)
 - distro packages (apt, dnf, pacman): the distro's group, as
   `allow name/http @debian:@http` and `allow name/https @debian:@https`
-  (or `@distro`, this machine's Linux)
+  (or `@distro`, the Linux of this machine)
 - a service on the host's localhost: `allow ip/tcp @host:5432`
 
 Name the host the error shows; do not guess wide rules like
@@ -300,7 +300,7 @@ In both, tell the user what you need; do not work around it.
 ## Software
 
 - Features (docker, podman, build, mise, chrome, nix, desktop, vmchamp, the user's
-  own) are installed only when the machine is made, from the project's
+  own) are installed only when the machine is made, from the project
   settings. You cannot install a feature in the machine. To get one,
   ask the user to run `vmchamp features add NAME` on the host; the next
   `vmchamp start` replaces the machine (only `/work` and the home
@@ -309,8 +309,8 @@ In both, tell the user what you need; do not work around it.
 - Machines of your own in this one: the feature vmchamp puts `vmchamp`
   on the PATH. It is vm only and needs the feature docker or podman,
   or nested (the user turns those on: `vmchamp features add docker`,
-  `vmchamp setup nested=true`). An inner machine's first
-  start builds a base inside: minutes and GBs of disk. Inner machines
+  `vmchamp setup nested=true`). The first start of an inner
+  machine builds a base inside: minutes and GBs of disk. Inner machines
   get no more network than this one, and have no vmchamp-open, copy or
   forward to the host.
 - `sudo reboot` in the machine: the host starts it again (it rebuilds
@@ -326,12 +326,12 @@ In both, tell the user what you need; do not work around it.
   package is on the PATH in the same shell), pip/npm/cargo in the home or
   the project. Installs outside the home and `/work` are lost when the
   machine is replaced: say so if it matters, or suggest the feature or
-  the project's custom setup (the user's script, `run_layer` in
+  the project custom setup (the user's script, `run_layer` in
   `vmchamp setup`; `vmchamp-info --json`: `custom`, `custom_user`).
 - Claude Code's login may come from the host (`vmchamp auth` there):
   vmchamp then keeps `~/.claude/.credentials.json` current. Do not run
   `/login` or `claude auth logout` here, nor edit that file: a login of
-  the machine's own makes vmchamp leave it alone. When Claude Code says
+  the machine itself makes vmchamp leave it alone. When Claude Code says
   its login expired, ask the user to run `vmchamp auth claude refresh` on
   the host (`vmchamp auth claude login` once the sign-in ended).
 

@@ -36,9 +36,9 @@ func TestConfirmScript(t *testing.T) {
 			e.confirm = func(code string) string {
 				got = append(got, code)
 				switch code {
-				case "crazy-fox":
+				case "cloud-fox":
 					return "ok"
-				case "10m crazy-fox":
+				case "10m cloud-fox":
 					return "ok-10m"
 				case "blue-lamp":
 					return "ok-later"
@@ -57,16 +57,16 @@ func TestConfirmScript(t *testing.T) {
 			}{
 				{[]string{"lazy-cat"}, "error: wrong code: one more try\n", 1},
 				{[]string{"no"}, "error: no question is open (2 minutes are over, or it was answered)\n", 1},
-				{[]string{"crazy-fox"}, "allowed\n", 0},
-				{[]string{"10m", "crazy-fox"}, "allowed for 10 minutes\n", 0},
+				{[]string{"cloud-fox"}, "allowed\n", 0},
+				{[]string{"10m", "cloud-fox"}, "allowed for 10 minutes\n", 0},
 				{[]string{"blue-lamp"}, "allowed · run the command again within 2 min\n", 0},
-				{[]string{"crazy", "fox"}, "error: wrong code: one more try\n", 1},
+				{[]string{"cloud", "fox"}, "error: wrong code: one more try\n", 1},
 			} {
 				if out, code := run(tc.args...); code != tc.code || out != tc.out {
 					t.Errorf("%q: %d %q, want %d %q", tc.args, code, out, tc.code, tc.out)
 				}
 			}
-			if strings.Join(got, "|") != "lazy-cat|no|crazy-fox|10m crazy-fox|blue-lamp|crazy fox" {
+			if strings.Join(got, "|") != "lazy-cat|no|cloud-fox|10m cloud-fox|blue-lamp|cloud fox" {
 				t.Errorf("the host got %q", got)
 			}
 		})

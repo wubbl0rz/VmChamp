@@ -58,7 +58,7 @@ func TestImageItems(t *testing.T) {
 		hint          string
 	}{
 		{"base images", "2 (1.0 GiB) · oldest built 9d ago", Warn, "vmchamp self rebuild"},
-		{"dangling images", "2 (200 MiB)", Info, "docker image prune · frees 200 MiB, of all untagged images, not only vmchamp's"},
+		{"dangling images", "2 (200 MiB)", Info, "docker image prune · frees 200 MiB, of all untagged images, not only those of vmchamp"},
 	}
 	if len(its) != len(want) {
 		t.Fatalf("got %+v", its)

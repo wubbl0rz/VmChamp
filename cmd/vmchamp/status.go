@@ -23,7 +23,7 @@ import (
 
 func statusFlags() (fl *flag.FlagSet, verbose, sshConf *bool) {
 	fl = newFlags("status")
-	sshConf = fl.Bool("ssh-config", false, "print the running machine's ssh config entry")
+	sshConf = fl.Bool("ssh-config", false, "print the ssh config entry of the running machine")
 	verbose = fl.Bool("verbose", false, "also show empty settings and where the files are")
 	return fl, verbose, sshConf
 }

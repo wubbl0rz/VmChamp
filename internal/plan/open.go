@@ -151,7 +151,7 @@ Examples:
 
 Open a forward at the URL it prints, http://NAME.localhost:hostport.
 Browsers take *.localhost to the host's loopback, but as a site of
-its own. So the machine's pages get no cookies of your other
+its own. So the pages of the machine get no cookies of your other
 localhost apps. Services that trust the origin localhost, as Ollama
 or dev APIs, do not trust them either.
 
@@ -223,7 +223,7 @@ vmchamp-notify -- -
 Options:
   --title LABEL
               show LABEL in the title: vmchamp · NAME · LABEL
-  --popup     experimental: show it in vmchamp's own window with an OK
+  --popup     experimental: show it in a vmchamp window with an OK
               button, on the X display of your ssh login to the host
               used last (ssh -Y: trusted X11 forwarding), else of
               vmchamp start; if that fails, as a notice
@@ -239,10 +239,10 @@ Examples:
   git log -1 --format=%s | vmchamp-notify -
   make 2>&1 | tail -1 | vmchamp-notify -
 
-The title always starts with vmchamp and the machine's name. The text
-is plain text on one line, at most @MAXNOTIFY@ characters: control and
-invisible characters are taken out. Notices: @NOTIFYBURST@ at once, then
-one every @NOTIFYEVERY@ seconds; more are dropped.
+The title always starts with vmchamp and the name of the machine. The
+text is plain text on one line, at most @MAXNOTIFY@ characters: control
+and invisible characters are taken out. Notices: @NOTIFYBURST@ at once,
+then one every @NOTIFYEVERY@ seconds; more are dropped.
 
 The way, the first that works: the notification server of the host's
 desktop (D-Bus); the terminal of your ssh login to the host that you
@@ -548,9 +548,9 @@ kusage() {
 	cat <<'EOF'
 usage: vmchamp-confirm [10m] WORD-WORD
 
-Answers the host's question about a key of vmchamp's ssh agent. Before
+Answers the host's question about a key of the vmchamp ssh agent. Before
 this machine may use a key with confirm, the host asks in a
-notification, which shows two code words: vmchamp-confirm crazy-fox,
+notification, which shows two code words: vmchamp-confirm cloud-fox,
 say. Typing them here allows that one use; with 10m before them, that
 key for 10 minutes. Two wrong tries deny it. The question ends after
 2 minutes.
@@ -576,7 +576,7 @@ confirm() {
 		exit 0
 		;;
 	esac
-	[ $# -ge 1 ] || uerr "no code: the words in the host's notification, as in: vmchamp-confirm crazy-fox"
+	[ $# -ge 1 ] || uerr "no code: the words in the host's notification, as in: vmchamp-confirm cloud-fox"
 	IFS=' '
 	code="$*"
 	unset IFS
@@ -704,10 +704,10 @@ notify() {
 	"ok dropped") nothing "too many notices (@NOTIFYBURST@ at once, then one every @NOTIFYEVERY@ s)" ;;
 	"ok off") nothing "notices are off; on the host: vmchamp setup notify=yes" ;;
 	esac
-	# Nobody on the host, or no host: this machine's terminal.
+	# Nobody on the host, or no host: the terminal of this machine.
 	t=$(gpty)
 	if [ -n "$t" ] && gwrite "$t"; then
-		shown "shown in this machine's terminal $t"
+		shown "shown in the terminal $t of this machine"
 	fi
 	case $ans in
 	"ok none") nothing "no notification server on the host's desktop, and no ssh login terminal on the host or here" ;;

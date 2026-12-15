@@ -114,7 +114,7 @@ func TestFilterGroupsHidden(t *testing.T) {
 	if err := rulesAdd(p, &out, "allow name/https @quay:@https", "", 0, false); err != nil {
 		t.Fatal(err)
 	}
-	const info = "@quay: yours (the global groups) hides vmchamp's @quay; rename yours to use vmchamp's"
+	const info = "@quay: yours (the global groups) hides the vmchamp @quay; rename yours to use the vmchamp one"
 	if !strings.Contains(out.String(), info) {
 		t.Errorf("add:\n%s", out.String())
 	}

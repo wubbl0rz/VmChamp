@@ -47,7 +47,7 @@ var guestBinExe = func() (string, error) {
 func ensureGuestBin(ctx context.Context, run string) (string, error) {
 	exe, err := guestBinExe()
 	if err != nil {
-		return "", fmt.Errorf("a vm machine gets this vmchamp's own binary: %w", err)
+		return "", fmt.Errorf("a vm machine gets the binary of this vmchamp: %w", err)
 	}
 	root, err := guestBinRoot()
 	if err != nil {
