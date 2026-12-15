@@ -5,6 +5,16 @@ then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Unreleased
 
+### 📦 Which file?
+
+- **Most people need none:** install from the apt or dnf repo or the AUR
+  (see the README), and upgrade with `vmchamp self upgrade`.
+- **By hand:** `vmchamp-linux-amd64` is the program, one static file; or
+  take the `.deb` or `.rpm`.
+- `SHA256SUMS` and `SHA256SUMS.minisig2` check a download.
+- The rest (`vmassets`, `viewer`, sources, `THIRD-PARTY-GO.txt`,
+  `vmchamp-repo`) is for builds, licences and the package repos.
+
 ## v0.1.0-beta.2 — 2026-12-12
 
 Everything new since the first beta (v0.1.0-beta), in one place: what you
