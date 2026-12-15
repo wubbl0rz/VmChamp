@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // Reclaimd is `vmchamp internal reclaimd`: proactive reclaim of the
@@ -118,7 +120,7 @@ func (r Reclaimd) Run(ctx context.Context, out io.Writer) error {
 	if _, err := os.Stat(path(memReclaimFile)); err != nil {
 		return fmt.Errorf("no cgroup v2 memory.reclaim: %w", err)
 	}
-	fmt.Fprintf(out, "reclaimd: every %s up to %d%% of the memory, keeping %d%% as cache\n", r.Interval, r.StepPct, r.FloorPct)
+	fmt.Fprintf(out, "reclaimd: every %s up to %d%% of the memory, keeping %d%% as cache\n", ui.Dur(r.Interval), r.StepPct, r.FloorPct)
 	var st reclaimState
 	st.refaults, _ = vmstatValue("workingset_refault_file")
 	fails := 0
@@ -143,7 +145,7 @@ func (r Reclaimd) Run(ctx context.Context, out io.Writer) error {
 			fmt.Fprintf(out, "reclaimd: %s\n", res.why)
 		}
 		if time.Since(lastLog) >= logEvery && st.reclaimed != lastLogged {
-			fmt.Fprintf(out, "reclaimd: %d MiB reclaimed in the last %s\n", (st.reclaimed-lastLogged)>>10, time.Since(lastLog).Round(time.Minute))
+			fmt.Fprintf(out, "reclaimd: %d MiB reclaimed in the last %s\n", (st.reclaimed-lastLogged)>>10, ui.Dur(time.Since(lastLog).Round(time.Minute)))
 			lastLog, lastLogged = time.Now(), st.reclaimed
 		}
 		if w := res.wait - r.Interval; w > 0 {

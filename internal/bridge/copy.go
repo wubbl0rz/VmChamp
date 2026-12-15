@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // How long a copy may take: CopyFetchWait to read what to copy (an ssh of
@@ -73,7 +75,7 @@ func (s *server) copy(id string) error {
 	// Only what would go into the clipboard counts: a refused text
 	// changed nothing.
 	if !s.copies.allow(s.now()) {
-		err := fmt.Errorf("too many copies, one every %s at most: try again in a moment", time.Duration(float64(time.Second)/CopyRate))
+		err := fmt.Errorf("too many copies, one every %s at most: try again in a moment", ui.Dur(time.Duration(float64(time.Second)/CopyRate)))
 		s.log.requestf("dropped copy request %s: %v", id, err)
 		return err
 	}

@@ -644,7 +644,7 @@ func TestProxyCarry(t *testing.T) {
 	// Run, ^C, the words, run again: signed without a new question. Once.
 	code := askAndLeave(mine.PublicKey(), data)
 	try(code, CodeOKLater)
-	waitLog("the next one within 2m0s needs no question", 1)
+	waitLog("the next one within 2m needs no question", 1)
 	if !sign(mine.PublicKey(), data) {
 		t.Fatal("the answer after ^C did not carry over to the next try")
 	}
@@ -657,7 +657,7 @@ func TestProxyCarry(t *testing.T) {
 	// Another key, another kind of use: not carried.
 	code = askAndLeave(mine.PublicKey(), data)
 	try(code, CodeOKLater)
-	waitLog("the next one within 2m0s needs no question", 2)
+	waitLog("the next one within 2m needs no question", 2)
 	if sign(two.PublicKey(), data) {
 		t.Fatal("carried over to another key")
 	}
@@ -672,7 +672,7 @@ func TestProxyCarry(t *testing.T) {
 	// It expires.
 	code = askAndLeave(mine.PublicKey(), data)
 	try(code, CodeOKLater)
-	waitLog("the next one within 2m0s needs no question", 3)
+	waitLog("the next one within 2m needs no question", 3)
 	later(CarryWindow + time.Second)
 	if sign(mine.PublicKey(), data) {
 		t.Fatal("carried over after its time")

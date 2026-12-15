@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // Config is what Run needs.
@@ -273,7 +275,7 @@ func (s *server) waitAnswer(ctx context.Context) (down bool, err error) {
 			return down, errGone
 		default:
 			if !unknown.IsZero() {
-				s.log.printf("machine state known again after %s: it runs", time.Since(unknown).Round(time.Millisecond))
+				s.log.printf("machine state known again after %s: it runs", ui.Dur(time.Since(unknown)))
 				deadline = deadline.Add(time.Since(unknown))
 				unknown = time.Time{}
 			}

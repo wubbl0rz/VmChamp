@@ -379,7 +379,7 @@ func bootstrapBuilder(ctx context.Context, log io.Writer, cache, dir, rev string
 	if err := os.Rename(work, final); err != nil {
 		return err
 	}
-	ui.Sub(log, "builder %s: done in %s", rev, time.Since(t0).Round(time.Second))
+	ui.Sub(log, "builder %s: done in %s", rev, ui.Dur(time.Since(t0).Round(time.Second)))
 	return nil
 }
 
@@ -604,7 +604,7 @@ func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, ou
 				return ctx.Err()
 			}
 			if time.Now().After(end) {
-				return fmt.Errorf("the bootstrap VM still runs after %s (its log: %s)", bootstrapTimeout, BootstrapLogCommand)
+				return fmt.Errorf("the bootstrap VM still runs after %s (its log: %s)", ui.Dur(bootstrapTimeout), BootstrapLogCommand)
 			}
 		}
 		tail.progress(log)

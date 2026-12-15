@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // The machine's clock (Config.SetClock). A vm's kvm-clock stands still
@@ -61,11 +63,11 @@ func hostJumped(slept, real time.Duration) (why string, nslept, nreal time.Durat
 	nslept, nreal = hostClocks()
 	switch d := nreal - real; {
 	case nslept-slept > HostJump:
-		why = "the host slept " + (nslept - slept).Round(time.Second).String()
+		why = "the host slept " + ui.Dur((nslept - slept).Round(time.Second))
 	case d > HostJump:
-		why = "the host's clock jumped " + d.Round(time.Second).String() + " ahead"
+		why = "the host's clock jumped " + ui.Dur(d.Round(time.Second)) + " ahead"
 	case d < -HostJump:
-		why = "the host's clock jumped " + (-d).Round(time.Second).String() + " back"
+		why = "the host's clock jumped " + ui.Dur((-d).Round(time.Second)) + " back"
 	}
 	return why, nslept, nreal
 }
@@ -137,7 +139,7 @@ func (s *server) clockWatch(ctx context.Context) {
 			// The host's time it sent may be that old: the machine
 			// (paused meanwhile, say) seemed right against it.
 			tries++
-			s.log.printf("setting the machine clock took %s: checking again", took.Round(time.Second))
+			s.log.printf("setting the machine clock took %s: checking again", ui.Dur(took.Round(time.Second)))
 			continue
 		case err != nil:
 			tries++

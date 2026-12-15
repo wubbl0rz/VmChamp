@@ -112,16 +112,24 @@ func Sub(w io.Writer, f string, a ...any) {
 	fmt.Fprintln(w, fmt.Sprintf(f, a...))
 }
 
-// Dur formats d: 850ms, 3.4s, 1m12s.
+// Dur formats d: 850ms, 3.4s, 1m12s; whole minutes and hours as 2m and
+// 1h, not Go's 2m0s and 1h0m0s.
 func Dur(d time.Duration) string {
+	unit := time.Second
 	switch {
 	case d < time.Second:
-		return d.Round(time.Millisecond).String()
+		unit = time.Millisecond
 	case d < time.Minute:
-		return d.Round(100 * time.Millisecond).String()
-	default:
-		return d.Round(time.Second).String()
+		unit = 100 * time.Millisecond
 	}
+	s := d.Round(unit).String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }
 
 // Ago formats the age of t: "just now", "5m ago", "3h ago", "2d ago".

@@ -13,6 +13,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
+
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // Allowed is a key a machine may use: its record and whether each use
@@ -337,7 +339,7 @@ func (p *Proxy) Late(q Question, ans Answer) {
 	switch ans {
 	case AllowFor:
 		p.allowFor(q.Key)
-		p.logf("ssh agent: %s with %s · allowed for %s after the asking program left", q.Use, q.Key, AllowWindow)
+		p.logf("ssh agent: %s with %s · allowed for %s after the asking program left", q.Use, q.Key, ui.Dur(AllowWindow))
 	case Allow:
 		p.mu.Lock()
 		if p.carried == nil {
@@ -345,7 +347,7 @@ func (p *Proxy) Late(q Question, ans Answer) {
 		}
 		p.carried[q.Key] = carry{use: q.Use, until: p.clock().Add(CarryWindow)}
 		p.mu.Unlock()
-		p.logf("ssh agent: %s with %s · allowed after the asking program left: the next one within %s needs no question", q.Use, q.Key, CarryWindow)
+		p.logf("ssh agent: %s with %s · allowed after the asking program left: the next one within %s needs no question", q.Use, q.Key, ui.Dur(CarryWindow))
 	default:
 		p.logf("ssh agent: %s with %s · denied after the asking program left", q.Use, q.Key)
 	}

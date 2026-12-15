@@ -36,10 +36,10 @@ func TestHostJumped(t *testing.T) {
 		{"a short nap", HostJump, 0, ""},
 		// Suspend moves the real clock along with the boot one: only
 		// "slept".
-		{"suspend", 3 * time.Minute, 0, "the host slept 3m0s"},
+		{"suspend", 3 * time.Minute, 0, "the host slept 3m"},
 		{"NTP slews", 0, 500 * time.Millisecond, ""},
 		{"stepped ahead", 0, 5 * time.Second, "the host's clock jumped 5s ahead"},
-		{"stepped back", 0, -time.Hour, "the host's clock jumped 1h0m0s back"},
+		{"stepped back", 0, -time.Hour, "the host's clock jumped 1h back"},
 	} {
 		slept.Add(int64(c.dslept))
 		real.Add(int64(c.real))
@@ -173,8 +173,8 @@ func TestRunSetClock(t *testing.T) {
 		l := log.String()
 		for _, want := range []string{
 			"machine clock was 3m0.6s behind the host: set it to the host's",
-			"the host slept 10m0s: checking the machine clock",
-			"the host's clock jumped 1h0m0s back: checking the machine clock",
+			"the host slept 10m: checking the machine clock",
+			"the host's clock jumped 1h back: checking the machine clock",
 			"machine clock is right (12ms ahead of the host)",
 		} {
 			if !strings.Contains(l, want) {

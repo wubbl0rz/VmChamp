@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // LogFile has the output of the last run's commands.
@@ -265,7 +266,7 @@ func apply(out io.Writer, p *Plan, o InstallOptions) (err error) {
 	if b, err := json.MarshalIndent(a, "", "  "); err == nil {
 		_ = writeIfChanged(path(AppliedFile), append(b, '\n'), 0o644)
 	}
-	fmt.Fprintf(out, "features: done in %s\n", time.Since(start).Round(100*time.Millisecond))
+	fmt.Fprintf(out, "features: done in %s\n", ui.Dur(time.Since(start)))
 	for _, w := range warnings {
 		fmt.Fprintf(out, "features: warning: %s\n", w)
 	}
