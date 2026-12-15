@@ -43,13 +43,15 @@ _vmchamp_lines() {
 }
 
 # A command whose candidates vmchamp gives (vmchamp internal complete), given
-# the words typed after vmchamp. An empty word, a tab and dirs
-# (vmchamp's pathCands) leaves the paths to zsh, which knows ~ and quoting.
+# the words typed after vmchamp. An empty word, a tab and dirs or keyfiles
+# (vmchamp's pathCands) leaves the paths to zsh, which knows ~ and quoting;
+# keyfiles are files and directories, but no *.pub (a private key file).
 _vmchamp_dynamic() {
   local out
   out=$("$@" "${(@)words[2,CURRENT]}" 2>/dev/null)
   case $out in
     ($'\tdirs') _directories ;;
+    ($'\tkeyfiles') _files -F '(*.pub)' ;;
     (*) _vmchamp_lines "$out" ;;
   esac
 }

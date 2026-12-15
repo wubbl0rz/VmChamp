@@ -141,11 +141,16 @@ type cand struct{ word, desc string }
 // Path directives: instead of candidates, a single line of an empty word,
 // a tab and "dirs" tells the script to let the shell complete
 // directories itself, as only the shell gets ~, quoting, hidden
-// directories and the / after a directory right. No candidate is ever
-// empty, so the line is never one.
-const compDirs = "dirs"
+// directories and the / after a directory right; "keyfiles" the same for
+// files and directories, but no *.pub (auth ssh add's private key file).
+// No candidate is ever empty, so the line is never one.
+const (
+	compDirs     = "dirs"
+	compKeyFiles = "keyfiles"
+)
 
-// pathCands are the candidates for a path directive (compDirs).
+// pathCands are the candidates for a path directive (compDirs,
+// compKeyFiles).
 func pathCands(kind string) []cand { return []cand{{"", kind}} }
 
 // writeCands writes the candidates starting with cur, one "word<TAB>desc"

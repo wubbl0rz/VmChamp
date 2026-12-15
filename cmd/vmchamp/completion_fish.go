@@ -21,12 +21,15 @@ func fishCompletion(w io.Writer, cmds []compCommand) error {
 		"    return 1\n" +
 		"end\n")
 	// The candidates vmchamp gives (vmchamp internal complete); an empty
-	// word, a tab and dirs (pathCands) leaves the paths to fish.
+	// word, a tab and dirs or keyfiles (pathCands) leaves the paths to
+	// fish; keyfiles are files and directories, but no *.pub.
 	b.WriteString("function __vmchamp_dynamic\n" +
 		"    set -l out ($argv (commandline -opc)[3..-1] (commandline -ct) 2>/dev/null)\n" +
 		"    switch \"$out\"\n" +
 		"        case \\tdirs\n" +
 		"            __fish_complete_directories (commandline -ct)\n" +
+		"        case \\tkeyfiles\n" +
+		"            __fish_complete_path (commandline -ct) | string match -rv '\\.pub(\\t|$)'\n" +
 		"        case '*'\n" +
 		"            string join \\n -- $out\n" +
 		"    end\n" +

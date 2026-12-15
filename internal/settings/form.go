@@ -680,7 +680,7 @@ func loginsRow(s *Settings, h Host) ui.Row {
 	return ui.Row{
 		Label: "logins",
 		Value: func() string { return authValue(s) },
-		Note:  func() string { return "shared logins of vmchamp auth: claude, ssh" },
+		Note:  func() string { return fmt.Sprintf("%d of %d", len(s.Auth), len(AuthTools)) },
 		Warn: func() string {
 			var ws []string
 			for _, t := range s.Auth {

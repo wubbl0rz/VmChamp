@@ -159,8 +159,8 @@ _vmchamp() {
 			fi
 		done
 		# Options are shown bare, as those of the other commands. A line
-		# of an empty word, a tab and dirs (vmchamp's pathCands)
-		# leaves the paths to bash.
+		# of an empty word, a tab and dirs or keyfiles (vmchamp's
+		# pathCands) leaves the paths to bash.
 		while IFS= read -r c; do
 			w=${c%%$'\t'*}
 			if [[ -z $w ]]; then
@@ -176,7 +176,12 @@ _vmchamp() {
 			# -o filenames quotes what readline inserts and puts / and no
 			# space after a directory.
 			local -a ps=()
-			mapfile -t ps < <(compgen -d -- "$word")
+			if [[ $path == dirs ]]; then
+				mapfile -t ps < <(compgen -d -- "$word")
+			else
+				# keyfiles, a private key file: no *.pub.
+				mapfile -t ps < <(compgen -f -X '*.pub' -- "$word")
+			fi
 			((${#ps[@]})) && compopt -o filenames 2>/dev/null
 			for c in "${ps[@]}"; do
 				# After a : or = readline cannot tell a directory: the / here.

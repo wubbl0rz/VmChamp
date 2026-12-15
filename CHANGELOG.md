@@ -38,7 +38,8 @@ section after the version it tags).
   `vmchamp auth ssh --help`.
 
 - setup has a row `logins` of its own for the setting `auth` (it was
-  under advanced): a tick per tool (`claude`, `ssh`). A ticked `claude`
+  under advanced): a tick per tool (`claude`, `ssh`) and how many are
+  ticked beside it (`0 of 2`), as the features row. A ticked `claude`
   without a login on the host warns in yellow
   (`claude: no login yet: vmchamp auth claude login`), but saves;
   `vmchamp auth add claude`, the machine's start and the settings in
@@ -90,6 +91,8 @@ section after the version it tags).
   changes for the default setup (no new name, no rebuild). A container
   another setup made before this is no longer that setup's: remove it
   with `docker rm -f vmchamp-NAME` and start again.
+- setup: the count beside `features …` (`1 of 8`) stands in the column of
+  the other rows' notes; it stood right after the value.
 - The desktop's wallpaper shows the current mascot (it had an old drawing).
 - `vmchamp filter`: the groups editor crashed on `e` after Esc out of a
   new entry at the end of a group.

@@ -925,10 +925,10 @@ func settingsLines(s *settings.Settings, p *project.Project, all bool, gnet netd
 }
 
 // loginsText is the setting auth for settingsLines: the tools, or none,
-// with the warning of one without a shared login on the host.
+// and after it the warning of one without a login on the host.
 func loginsText(s *settings.Settings) string {
 	if len(s.Auth) == 0 {
-		return "none" + ui.Aside("shared logins of vmchamp auth: claude, ssh")
+		return "none"
 	}
 	v := strings.Join(s.Auth, " ")
 	ws := authLogins()
@@ -941,5 +941,5 @@ func loginsText(s *settings.Settings) string {
 	if len(warns) > 0 {
 		return v + " " + ui.Dim("·") + " " + ui.Yellow(strings.Join(warns, " · "))
 	}
-	return v + ui.Aside("shared logins of vmchamp auth")
+	return v
 }

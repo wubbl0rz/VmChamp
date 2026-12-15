@@ -34,7 +34,7 @@ zpty -d s
 `
 
 // Paths are left to the shell (pathCands): ~ stays as typed, a directory
-// gets / and no space, a name with a space is quoted by the shell, also
+// gets / and no space, a file a space, a name with a space is quoted by the shell, also
 // after = (a bash word break). In real interactive shells, with the real
 // vmchamp (this test binary) answering internal complete.
 func TestPathCompletionReal(t *testing.T) {
@@ -47,6 +47,9 @@ func TestPathCompletionReal(t *testing.T) {
 	home := filepath.Join(base, "home")
 	for _, d := range []string{".ssh", "dir with space", "a=bdir"} {
 		os.MkdirAll(filepath.Join(home, d), 0o755)
+	}
+	for _, f := range []string{".ssh/id_ed25519", ".ssh/id_ed25519.pub", ".ssh/known_hosts", "dir with space/file"} {
+		os.WriteFile(filepath.Join(home, f), nil, 0o600)
 	}
 	old := compExe
 	t.Cleanup(func() { compExe = old })
@@ -66,6 +69,16 @@ func TestPathCompletionReal(t *testing.T) {
 		{"vmchamp rm -m ~/.ss", "vmchamp rm -m ~/.ssh/"},
 		{"vmchamp filter add -m ~/a=", "vmchamp filter add -m ~/a=bdir/"},
 		{"vmchamp mounts -m ./di", `vmchamp mounts -m ./dir\ with\ space/`},
+		// auth ssh add's key file: files and dirs, no *.pub (so id is
+		// unique), ~ as typed, also after its options.
+		{"vmchamp auth ssh add ~/.ss", "vmchamp auth ssh add ~/.ssh/"},
+		{"vmchamp auth ssh add -m app ~/.ssh/id", "vmchamp auth ssh add -m app ~/.ssh/id_ed25519 "},
+		{"vmchamp auth ssh add --confirm ~/.ssh/kn", "vmchamp auth ssh add --confirm ~/.ssh/known_hosts "},
+		{"vmchamp auth ssh add --name gh ~/di", `vmchamp auth ssh add --name gh ~/dir\ with\ space/`},
+		{`vmchamp auth ssh add ~/dir\ with\ space/f`, `vmchamp auth ssh add ~/dir\ with\ space/file `},
+		{"vmchamp auth ssh add 'dir with space/f", "vmchamp auth ssh add 'dir with space/file' "},
+		{"vmchamp auth ssh add .ssh/id", "vmchamp auth ssh add .ssh/id_ed25519 "},
+		{"vmchamp auth ssh ad", "vmchamp auth ssh add "},
 		// help takes only --guide, no command.
 		{"vmchamp help --g", "vmchamp help --guide "},
 		{"vmchamp help sta", "vmchamp help sta"},

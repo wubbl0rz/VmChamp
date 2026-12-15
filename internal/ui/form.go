@@ -575,10 +575,9 @@ func (f *form) frame(final bool) []string {
 				}
 			}
 		}
-		pad := ""
-		if r.Sub == nil {
-			pad = strings.Repeat(" ", max(vw-utf8.RuneCountInString(v), 0))
-		}
+		// A Sub's value (a list, of any length) is not of the column, but
+		// its note stands in the notes' column too while the value fits.
+		pad := strings.Repeat(" ", max(vw-utf8.RuneCountInString(v), 0))
 		room := wd - lw - 5 - gap - utf8.RuneCountInString(v+pad) - 2
 		if why != "" || r.unusable() != "" {
 			// The value only: an unusable one's › stays as any.

@@ -22,7 +22,14 @@ func TestLoginsRow(t *testing.T) {
 	if row.Value() != "none" || claude.Value() != "no" || row.Warn() != "" || claude.Warn() != "" {
 		t.Errorf("off: %q %q, warns %q %q", row.Value(), claude.Value(), row.Warn(), claude.Warn())
 	}
+	// The note counts the ticked tools, as the features row.
+	if n := row.Note(); n != "0 of 2" {
+		t.Errorf("off: note %q", n)
+	}
 	claude.Move(0)
+	if n := row.Note(); n != "1 of 2" {
+		t.Errorf("ticked: note %q", n)
+	}
 	if !slices.Equal(s.Auth, []string{"claude"}) || row.Value() != "claude" || claude.Value() != "yes" {
 		t.Fatalf("ticked: %q %q %q", s.Auth, row.Value(), claude.Value())
 	}

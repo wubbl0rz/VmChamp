@@ -587,9 +587,10 @@ func claudeSummary(l claudeauth.Login) string {
 	return s
 }
 
-// authComplete completes vmchamp auth's words: claude, add, rm, then
-// claude's commands, or the tools the project lacks (add) or has (rm); -m
-// as features add's.
+// authComplete completes vmchamp auth's words: claude, ssh, add, rm, then
+// claude's and ssh's commands, or the tools the project lacks (add) or has
+// (rm); ssh add's key file (the shell's, pathCands), ssh rm's key names;
+// -m as features add's.
 func authComplete(ctx context.Context, w io.Writer, words []string) {
 	words, machine, done := machineComplete(ctx, w, words)
 	if done {
@@ -597,13 +598,18 @@ func authComplete(ctx context.Context, w io.Writer, words []string) {
 	}
 	cur, prev := words[len(words)-1], words[:len(words)-1]
 	var pos []string
-	for _, a := range prev {
-		if !strings.HasPrefix(a, "-") {
+	for i := 0; i < len(prev); i++ {
+		switch a := prev[i]; {
+		case a == "--name" || a == "-name":
+			i++ // its value is no positional
+		case !strings.HasPrefix(a, "-"):
 			pos = append(pos, a)
 		}
 	}
 	var cs []cand
 	switch {
+	case len(prev) > 0 && (prev[len(prev)-1] == "--name" || prev[len(prev)-1] == "-name"):
+		// --name's value: a name of the user's own.
 	case strings.HasPrefix(cur, "-"):
 		if len(pos) > 0 && (pos[0] == "add" || pos[0] == "rm") || len(pos) > 1 && pos[0] == "ssh" && (pos[1] == "add" || pos[1] == "rm") {
 			cs = append(cs, machineOptCand)
@@ -620,6 +626,8 @@ func authComplete(ctx context.Context, w io.Writer, words []string) {
 		for _, c := range sshCommands {
 			cs = append(cs, cand{c, sshSubDescs[c]})
 		}
+	case len(pos) == 2 && pos[0] == "ssh" && pos[1] == "add":
+		cs = pathCands(compKeyFiles)
 	case len(pos) == 2 && pos[0] == "ssh" && pos[1] == "rm":
 		if s := machineSettings(completeProject(ctx, machine)); s != nil {
 			for _, k := range s.Keys() {

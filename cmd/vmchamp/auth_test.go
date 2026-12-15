@@ -425,6 +425,52 @@ func TestAuthComplete(t *testing.T) {
 	}
 }
 
+// vmchamp auth ssh completes its commands; add's key file is the shell's
+// (the path directive keyfiles), once, and nothing as --name's value; rm
+// the machine's key names.
+func TestAuthSSHComplete(t *testing.T) {
+	p := isolatedProject(t)
+	t.Chdir(p.Dir)
+	mustSave(t, p, &settings.Settings{Name: p.Name, Backend: engine.BackendContainer,
+		Auth: []string{"ssh"}, SSHKeys: []string{"deploy", "github:confirm"}})
+	for _, c := range []struct {
+		words []string
+		want  string
+	}{
+		{[]string{"ssh", ""}, "status\nadd\nrm\nload\nunload"},
+		{[]string{"ssh", "add", ""}, "\tkeyfiles"},
+		{[]string{"ssh", "add", "~/.ssh/gi"}, "\tkeyfiles"},
+		{[]string{"ssh", "add", "--confirm", ""}, "\tkeyfiles"},
+		{[]string{"ssh", "add", "--name", "gh", ""}, "\tkeyfiles"},
+		{[]string{"ssh", "--name", "gh", "add", ""}, "\tkeyfiles"},
+		{[]string{"ssh", "add", "--name", ""}, ""},
+		{[]string{"ssh", "add", "~/.ssh/github", ""}, ""},
+		{[]string{"ssh", "add", "--"}, "--machine\n--confirm\n--name\n--help"},
+		{[]string{"ssh", "rm", ""}, "deploy\ngithub"},
+		{[]string{"ssh", "rm", "g"}, "github"},
+		{[]string{"ssh", "rm", "github", ""}, ""},
+		{[]string{"ssh", "rm", "--"}, "--machine\n--help"},
+		{[]string{"ssh", "load", ""}, ""},
+		{[]string{"ssh", "unload", ""}, ""},
+		{[]string{"ssh", "status", ""}, ""},
+		{[]string{"ssh", "load", "--"}, "--help"},
+	} {
+		var b strings.Builder
+		authComplete(context.Background(), &b, c.words)
+		var got []string
+		for _, l := range strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n") {
+			if w, d, _ := strings.Cut(l, "\t"); w != "" {
+				got = append(got, w)
+			} else if d != "" {
+				got = append(got, "\t"+d)
+			}
+		}
+		if strings.Join(got, "\n") != c.want {
+			t.Errorf("%q: %q, want %q", c.words, got, c.want)
+		}
+	}
+}
+
 // Usage errors name the valid words.
 func TestAuthUsage(t *testing.T) {
 	for args, want := range map[string]string{

@@ -390,6 +390,30 @@ func TestCutWords(t *testing.T) {
 	}
 }
 
+// The note of a row with a Sub (features, logins) stands in the notes'
+// column as the other rows' (it stood right after the value); after a
+// value longer than the column, two spaces on.
+func TestSubNoteColumn(t *testing.T) {
+	v := "none"
+	str := func(s string) func() string { return func() string { return s } }
+	sub := []Row{{Label: "x", Value: str("")}}
+	f := newForm([]Row{
+		{Label: "network", Value: str("internet"), Note: str("internet only")},
+		{Label: "logins", Value: func() string { return v }, Note: str("0 of 2"), Sub: sub},
+	})
+	f.width = 80
+	col := func(l, note string) int { return utf8.RuneCountInString(l[:strings.Index(l, note)]) }
+	fr := f.frame(false)
+	want := col(noColor(fr[0]), "internet only")
+	if got := col(noColor(fr[1]), "0 of 2"); got != want {
+		t.Errorf("note at column %d, want %d:\n%s", got, want, noColor(strings.Join(fr[:2], "\n")))
+	}
+	v = "claude ssh more"
+	if l := noColor(f.frame(false)[1]); !strings.Contains(l, v+"  0 of 2") {
+		t.Errorf("after a long value: %q", l)
+	}
+}
+
 // noColor is s without its colours.
 func noColor(s string) string { return regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(s, "") }
 
