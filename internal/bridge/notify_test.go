@@ -120,6 +120,10 @@ func TestNoticeTitle(t *testing.T) {
 	if got := osc777("vmchamp · p", "a;b"); got != "\x1b]777;notify;vmchamp · p;a,b\x1b\\" {
 		t.Errorf("osc777: %q", got)
 	}
+	// A line break of the body is a space in the sequence, never a control character.
+	if got := osc777("p · sign with k", "allow with:\nvmchamp-confirm cloud-fox"); got != "\x1b]777;notify;p · sign with k;allow with: vmchamp-confirm cloud-fox\x1b\\" {
+		t.Errorf("osc777 with a line break = %q", got)
+	}
 	if got := escapeMarkup("<a href=\"x\">&amp;</a>"); got != "&lt;a href=\"x\"&gt;&amp;amp;&lt;/a&gt;" {
 		t.Errorf("escapeMarkup: %q", got)
 	}

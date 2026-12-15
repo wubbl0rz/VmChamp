@@ -34,10 +34,12 @@ const ConfirmCommand = "vmchamp-confirm"
 const ForWindow = "10m"
 
 // QuestionText is q's notice: its title and body, code included. Short:
-// a notification shows little, and the words must be in it.
+// a notification shows little, and the words must be in it. The command
+// has a line of its own: a desktop that wraps the body (KDE) would break
+// it in the middle; a terminal notice (OSC 777) gets a space instead.
 func QuestionText(q Question, code string) (title, body string) {
 	return fmt.Sprintf("%s · %s", q.Machine, q.Use.With(q.Key)),
-		fmt.Sprintf("allow with: %s %s", ConfirmCommand, code)
+		fmt.Sprintf("allow with:\n%s %s", ConfirmCommand, code)
 }
 
 // Confirm asks q until ctx ends (then Deny). Proxy.Confirm.
