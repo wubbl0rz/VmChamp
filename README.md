@@ -21,34 +21,21 @@
   <b><a href="DEMO.md">View the demo: 13 things VmChamp can do</a></b>
 </p>
 
-## ✨ Features
+## ✨ Why VmChamp?
+
+Setting up a VM by hand is slow: download an ISO, run the installer,
+configure the network, reboot, log in via ssh. That takes 5–15 minutes,
+and some environments (e.g. a cloud VM without nested virtualization)
+can't run VMs at all. I wanted one tool that gives me a machine within seconds (VM or container) and makes both behave alike.
 
 - Linux VMs and containers with all major [distros](guide/distros.md). Ready in seconds.
-- All included: one binary, QEMU built in. No libvirt. 
-- Network under control: closed, filtered, internet or all.
-- Easy port forwarding to your host.
+- All included: one binary, QEMU built in. No libvirt.
+- One machine per project, or a scratch machine to try something and throw it away.
+- Network under control: closed, filtered, internet or all. Easy port forwarding to your host.
 - Extra tools one keypress away: Docker, Podman, mise, Nix, Chrome, a desktop, ...
-- Mount host folders into the machine. Readonly by default.
-- Passtrough USB devices that can be attached/removed live.
-- Scratch machines: try anything and then throw it away.
-- AI agent support: full permissions inside but sandboxed
-
-## 🤔 Why?
-
-I wanted one tool that can cover (among other things):
-
-- Fast dev environments. One per project.
-- Tests on the major distros with their own kernel if needed.
-- A sandbox for agents.
-- Trying out low-level stuff: network, firewall, systemd.
-- An isolated place for third-party code.
-- VMs and Containers all in one.
-
-VMs are especially slow to set up from scratch: download an ISO, create
-the VM, run the installer, configure the network, reboot, log in via
-ssh. This usually takes at least 5–15 minutes. And sometimes I work in
-environments that don't support virtualization (e.g. cloud VM without
-nested virtualization). So I wanted a tool that manages VMs and containers and makes both behave as much alike as possible. VmChamp creates an environment within seconds and connects you to it. Simple by default, powerful when you need it.
+- Mount host folders into the machine. Readonly by default. Passtrough USB devices.
+- Sandbox for AI agents (skill included) and third party code.
+- Good for low level experiments too: own kernel, network, firewall, systemd.
 
 ## 🔧 Prerequisites
 
