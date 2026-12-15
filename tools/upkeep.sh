@@ -389,7 +389,7 @@ package egress
 func UpkeepSharedHosts() [][2]string {
 	var out [][2]string
 	for _, s := range sharedHosts {
-		out = append(out, [2]string{s.pat.String(), s.what})
+		out = append(out, [2]string{s.pat, s.what})
 	}
 	return out
 }
