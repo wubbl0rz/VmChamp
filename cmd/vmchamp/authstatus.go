@@ -500,7 +500,7 @@ func everyText(d time.Duration) string {
 }
 
 // untilText is "until 21:46 (7h12m left)", a day or more ahead "until
-// Mon 11.01. (28 days left)".
+// Mon 11.01. (28 days left)", the days to the nearest one.
 func untilText(t, now time.Time) string {
 	d := t.Sub(now).Round(time.Minute)
 	when := t.Format("15:04")
@@ -510,7 +510,8 @@ func untilText(t, now time.Time) string {
 	var left string
 	switch {
 	case d >= 48*time.Hour:
-		left = fmt.Sprintf("%d days", int(d.Hours()/24))
+		// To the nearest day: 10 days are not 9 a minute later.
+		left = fmt.Sprintf("%d days", int(d.Round(24*time.Hour).Hours()/24))
 	case d >= time.Hour && d%time.Hour == 0:
 		left = fmt.Sprintf("%dh", int(d.Hours()))
 	case d >= time.Hour:

@@ -72,7 +72,7 @@ machines
 codex  logged in · experimental
     login machine  auth · stopped · starts to renew
     codex          0.174.0 · updated 5h ago
-    token          until Fri 25.12. (9 days left) · renewed 5h ago
+    token          until Fri 25.12. (10 days left) · renewed 5h ago
 
 machines
   name  state    login

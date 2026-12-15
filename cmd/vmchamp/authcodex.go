@@ -967,7 +967,8 @@ func codexPart(ctx context.Context, w io.Writer, r *authReport, p *project.Proje
 			v = ui.Yellow("expired " + whenLong(l.Expires()))
 		}
 		v += ui.Aside("renewed " + ui.AgoAt(codexIssued(l), now))
-		if !renewing {
+		// Only when it is due and no running machine has it renewed.
+		if !renewing && codexOwnDue(l, now) {
 			v += ui.Aside("renewed again when a machine with auth = codex starts")
 		}
 		kv.Add("token", "%s", v)

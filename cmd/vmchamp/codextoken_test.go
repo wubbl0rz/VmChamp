@@ -328,7 +328,7 @@ func TestCodexStatusAsks(t *testing.T) {
 	fakeCodexLogin(t, loginPath, tok, fakeCodexRefresh)
 	codexNotes.markSave(project.Scratch("api").VM(), tok.Stamp(), false)
 	out = status()
-	for _, want := range []string{"codex  logged in · experimental", "login machine  auth · stopped · starts to renew", "codex          0.174.0", "token          until ", "(9 days left) · renewed 3h ago",
+	for _, want := range []string{"codex  logged in · experimental", "login machine  auth · stopped · starts to renew", "codex          0.174.0", "token          until ", "(10 days left) · renewed 3h ago",
 		"\nmachines\n  name  state    login\n  api   running  up to date\n  web   stopped  at its next start\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("active: no %q in\n%s", want, out)
