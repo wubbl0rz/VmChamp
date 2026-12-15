@@ -658,7 +658,13 @@ func codexLogout(ctx context.Context, w io.Writer, p *project.Project) error {
 	if err != nil {
 		return err
 	}
-	if _, lerr := codexHostLogin(); m == nil || errors.Is(lerr, errCodexNoLogin) && !errors.Is(lerr, errCodexOtherLogin) {
+	_, lerr := codexHostLogin()
+	if m == nil && lerr == nil {
+		// Removed outside vmchamp: its home still holds the login, which
+		// the bridges hand on.
+		return loginLeftError("codex")
+	}
+	if m == nil || errors.Is(lerr, errCodexNoLogin) && !errors.Is(lerr, errCodexOtherLogin) {
 		// Nothing for Codex to log out of; a note of an ended login goes.
 		codexNotes.endClear()
 		codexNotes.failClear()

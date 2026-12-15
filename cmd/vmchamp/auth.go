@@ -1445,6 +1445,18 @@ var claudeLogoutIn = func(ctx context.Context, p *project.Project, m *engine.Mac
 	return engine.BackendOf(m).Exec(ctx, io.Discard, p.VM(), engine.ExecOptions{User: p.User, Command: []string{"sh", "-c", claudeLogoutScript}, Stdout: os.Stderr, Stderr: os.Stderr})
 }
 
+// loginLeftError: there is no login machine, but its home on the host
+// still holds the login of tool (claude, codex). Only the tool in the
+// login machine can end it.
+func loginLeftError(tool string) error {
+	home, err := claudeLoginHome()
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("the login in %s is still there but the login machine %s is gone: %s · makes it again, then log out",
+		tildePath(home), authName, ui.Cyan("vmchamp auth "+tool+" login"))
+}
+
 // claudeLogout is vmchamp auth claude logout: Claude Code's logout in the
 // login machine (started for it, stopped after), which removes the login
 // from its home: the bridges of the running machines then take the login
@@ -1458,6 +1470,13 @@ func claudeLogout(ctx context.Context, w io.Writer, p *project.Project) error {
 	m, err := authMachine(ctx, p)
 	if err != nil {
 		return err
+	}
+	if m == nil {
+		// Removed outside vmchamp: its home may still hold the login, which
+		// the bridges hand on.
+		if _, err := claudeHostLogin(); err == nil {
+			return loginLeftError("claude")
+		}
 	}
 	if m != nil {
 		// Claude Code's logout revokes the login at Anthropic: only in it.
