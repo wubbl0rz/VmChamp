@@ -43,13 +43,11 @@ section after the version it tags).
 - `vmchamp rm --all` removes only projects and scratch machines: the
   builder vm, base disks and base images stay (`vmchamp self uninstall`).
 
-- The login machine of `vmchamp auth` is `vmchamp-auth`, run by vmchamp
-  alone: your commands refuse it, `vmchamp logs --auth` shows its logs,
-  `vmchamp self repair` removes it. A machine `auth` from before is yours.
+- The login machine is `vmchamp-auth`, run by vmchamp alone; `vmchamp
+  self repair` removes it. More: `vmchamp auth --help`.
 
-- The builder vm is `vmchamp-builder`, set up anew at the next vm build;
-  `vmchamp self repair` removes the old `vmchamp-builder-vm`. No project
-  may be named `vmchamp-builder`, nor `builder` in the default setup.
+- The builder vm is `vmchamp-builder` (set up anew once); `vmchamp self
+  repair` removes the old `vmchamp-builder-vm`.
 
 - The setting `ssh_agent` is gone: give a machine chosen keys with
   `vmchamp auth ssh add`. More: `vmchamp auth ssh --help`.
