@@ -40,6 +40,13 @@ section after the version it tags).
 
 ### Changed
 
+- `vmchamp rm --all` removes only projects and scratch machines: the
+  builder vm, base disks and base images stay (`vmchamp self uninstall`).
+
+- The login machine of `vmchamp auth` is `vmchamp-auth`, run by vmchamp
+  alone: your commands refuse it, `vmchamp logs --auth` shows its logs,
+  `vmchamp self repair` removes it. A machine `auth` from before is yours.
+
 - The setting `ssh_agent` is gone: give a machine chosen keys with
   `vmchamp auth ssh add`. More: `vmchamp auth ssh --help`.
 

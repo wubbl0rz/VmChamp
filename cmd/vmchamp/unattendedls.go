@@ -65,7 +65,7 @@ func unattendedLs(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	out := unattendedLsOut{Machines: lsMachines(ms, *scratch)}
+	out := unattendedLsOut{Machines: lsMachines(userMachines(ms), *scratch)}
 	if cErr != nil {
 		out.Error = lsEngineError(cErr)
 	}

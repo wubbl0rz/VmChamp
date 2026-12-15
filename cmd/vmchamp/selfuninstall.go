@@ -146,7 +146,7 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 		return nil, fmt.Errorf("cannot list the container machines: %w", cErr)
 	}
 	for _, m := range ms {
-		if !engine.OwnMachine(&m, settingsDir) {
+		if !engine.OwnMachine(&m, rulesDirs()...) {
 			continue // another setup's, another user's
 		}
 		if project.NameOf(m.Name) == m.Name {
@@ -402,6 +402,9 @@ func (pl *uninstallPlan) lines() []string {
 			n := project.NameOf(m.Name) + " (" + m.Backend
 			if m.Alive() {
 				n += ", " + m.State
+			}
+			if isLoginMachine(&m) {
+				n += ", the logins of vmchamp auth"
 			}
 			names = append(names, n+")")
 		}

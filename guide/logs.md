@@ -21,6 +21,7 @@ Options:
   --raw                   print the log unchanged, with escape codes
   -m, --machine NAME|DIR  a machine, not the one of this directory; repeatable
   --all                   every machine; with -f also those started later
+  --auth                  the login machine of vmchamp auth, not a project
   -h, --help              show this help
 
 Examples:
@@ -42,6 +43,8 @@ Examples:
 | `bootstrap-net` | the network helper of the last bootstrap (`--bootstrap` shows it too) |
 
 The logs of the machine itself (journalctl) are in the machine.
+`--auth` shows the logs above of the login machine of `vmchamp auth`
+(`vmchamp-auth`), which no `-m` reaches.
 
 ### Output
 

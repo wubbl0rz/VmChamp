@@ -95,7 +95,7 @@ func room(n int64) int64 { return n + n/20 + 64<<20 }
 // unknown). An error is a *RemoteError.
 func Check(m *Manifest, pl *Place, free func(dir string) int64) (*Plan, error) {
 	p := &Plan{Notes: slices.Clone(pl.Notes)}
-	if !project.ValidName(m.Name) {
+	if !project.ValidName(m.Name) || project.Reserved(m.Name) {
 		return nil, &RemoteError{Msg: fmt.Sprintf("%q is not a machine name", m.Name)}
 	}
 	where := m.Name

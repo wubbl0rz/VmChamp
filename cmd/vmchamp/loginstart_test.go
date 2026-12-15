@@ -38,7 +38,7 @@ func TestStartLogin(t *testing.T) {
 
 	startLogin = false
 	ok, err := st.outdated()
-	if ok || err == nil || !strings.Contains(err.Error(), "no terminal to answer: auth has updates (container of an older vmchamp). Rebuild it?") {
+	if ok || err == nil || !strings.Contains(err.Error(), "no terminal to answer: vmchamp-auth has updates (container of an older vmchamp). Rebuild it?") {
 		t.Errorf("the user's start: %v %v", ok, err)
 	}
 	if _, err := replaceNoSSH(p, m, st.confirm); err == nil || !strings.Contains(err.Error(), "no terminal to answer") {
@@ -52,11 +52,11 @@ func TestStartLogin(t *testing.T) {
 	if ok, err = st.outdated(); !ok || err != nil {
 		t.Errorf("vmchamp's start: %v %v", ok, err)
 	}
-	if got, want := phases.String(), "auth: replacing the machine (container of an older vmchamp)\n"; got != want {
+	if got, want := phases.String(), "vmchamp-auth: replacing the machine (container of an older vmchamp)\n"; got != want {
 		t.Errorf("phases %q, want %q", got, want)
 	}
 	phases.Reset()
-	if ok, err = replaceNoSSH(p, m, st.confirm); !ok || err != nil || phases.String() != "auth: replacing the machine (it has no ssh port)\n" {
+	if ok, err = replaceNoSSH(p, m, st.confirm); !ok || err != nil || phases.String() != "vmchamp-auth: replacing the machine (it has no ssh port)\n" {
 		t.Errorf("vmchamp's start, no ssh port: %v %v, phases %q", ok, err, phases.String())
 	}
 	if imageAnswer() != answerNo || newerAnswer() != answerYes {

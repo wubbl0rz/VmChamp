@@ -528,6 +528,9 @@ func machineWrites(ctx context.Context) func(abs string) string {
 	if homes, err := project.HomesDir(); err == nil {
 		trees = append(trees, mountTree{homes, "the machines' homes"})
 	}
+	if home, err := project.Login().HomeDir(); err == nil {
+		trees = append(trees, mountTree{home, "the home of the login machine"})
+	}
 	ms, _, _ := installedMachines(ctx)
 	for _, m := range ms {
 		name := project.NameOf(m.Name)

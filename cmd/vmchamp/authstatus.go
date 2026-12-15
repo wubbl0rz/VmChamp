@@ -310,7 +310,7 @@ func claudeAsk(ctx context.Context, w io.Writer, r *authReport, now time.Time) {
 		// Only its stop: a bridge that has it up to renew keeps it.
 		t.Phase("stopping the machine")
 		if err := claudeLoginStop(ctx); err != nil {
-			r.add(ui.KindWarning, "auth claude: stopping the login machine: "+err.Error(), "vmchamp stop -m "+authName)
+			r.add(ui.KindWarning, "auth claude: stopping the login machine: "+err.Error(), "")
 		}
 	}
 	switch {

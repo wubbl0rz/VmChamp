@@ -136,11 +136,12 @@ type Preflighter interface {
 	Preflight(ctx context.Context) error
 }
 
-// OwnMachine tells whether m belongs to the setup at settingsDir; only a
+// OwnMachine tells whether m belongs to the setup at settingsDirs (the
+// dirs of its rules files: the projects', the login machine's); only a
 // shared container engine can hold other setups' or users' machines.
-func OwnMachine(m *Machine, settingsDir string) bool {
+func OwnMachine(m *Machine, settingsDirs ...string) bool {
 	if m.Caps().HostEngine {
-		return OwnContainer(m, settingsDir)
+		return OwnContainer(m, settingsDirs...)
 	}
 	return true
 }

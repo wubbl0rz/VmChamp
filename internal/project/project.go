@@ -51,6 +51,24 @@ func Scratch(name string) *Project {
 	return p
 }
 
+// LoginName is the login machine's name (vmchamp auth): vmchamp's own
+// machine, which no project or scratch machine may have. Its machine is
+// VM() as any: vmchamp-vmchamp-auth, so a scratch machine auth made before
+// stays the user's.
+const LoginName = "vmchamp-auth"
+
+// Login is the login machine: a scratch machine whose files are vmchamp's
+// own (paths.go: loginDir).
+func Login() *Project { return Scratch(LoginName) }
+
+// IsLogin tells whether p is the login machine (a project directory of
+// that name is not: Reserved).
+func (p *Project) IsLogin() bool { return p.Dir == "" && p.Name == LoginName }
+
+// Reserved tells whether name is vmchamp's own, never a project's or a
+// scratch machine's.
+func Reserved(name string) bool { return name == LoginName }
+
 // IsFile tells whether path is a regular file, after symlinks.
 func IsFile(path string) bool {
 	fi, err := os.Stat(path)

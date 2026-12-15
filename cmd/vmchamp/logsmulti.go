@@ -61,7 +61,7 @@ var logsAll = func(ctx context.Context, list machineLister) ([]string, error) {
 	}
 	var names []string
 	for _, m := range ms {
-		if project.NameOf(m.Name) != m.Name { // else of no project
+		if project.NameOf(m.Name) != m.Name && !isLoginMachine(&m) { // else of no project, or vmchamp's (logs --auth)
 			names = append(names, project.NameOf(m.Name))
 		}
 	}

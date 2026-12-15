@@ -58,6 +58,9 @@ func Storage(e *Env) Section {
 	if homes != "" {
 		total = total.add(diskUsage(ctx, homes))
 	}
+	if login, err := project.Login().HomeDir(); err == nil {
+		total = total.add(diskUsage(ctx, login))
+	}
 	if e.Home != "" {
 		total = total.add(diskUsage(ctx, runcfg.SSHDir(e.Home)))
 	}

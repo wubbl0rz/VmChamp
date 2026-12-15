@@ -55,8 +55,9 @@ import (
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// authName is the login machine, a scratch machine.
-const authName = "auth"
+// authName is the login machine (project.Login): vmchamp's own, refused
+// to the user's commands (target).
+const authName = project.LoginName
 
 // authNote is what the user reads before they use it (help, guide, login).
 const authNote = "Experimental. May break with a Claude Code update. " +
@@ -82,11 +83,11 @@ var claudeSubDescs = map[string]string{
 	"logout":  "log Claude Code out there; machines lose the login",
 }
 
-func authProject() *project.Project { return project.Scratch(authName) }
+func authProject() *project.Project { return project.Login() }
 
 // isAuthMachine tells whether p is the login machine (a project dir of
 // that name is not).
-func isAuthMachine(p *project.Project) bool { return p.Dir == "" && p.Name == authName }
+func isAuthMachine(p *project.Project) bool { return p.IsLogin() }
 
 // authDir is the host's runtime dir of vmchamp auth, 0700, gone with a
 // reboot: the login machine's lock, a renewal that fails, the ssh agent's
@@ -995,7 +996,7 @@ const authCPUs, authMemory = "1", "1G"
 // opens; mise, which installs and updates Claude Code (claudeauth setup,
 // update); no sudo: it holds the refresh token and needs root for nothing.
 func authMachineArgs(engineHere bool) []string {
-	args := []string{"scratch", "-m", authName, "--detach", "--yes"}
+	args := []string{"internal", "login-make"}
 	if engineHere {
 		args = append(args, "backend="+engine.BackendContainer)
 	} else {
@@ -1188,8 +1189,39 @@ const claudeGetsIt = "next: turn it on for a machine with  vmchamp auth add -m N
 // says on stderr what its updates did and what failed.
 func claudeSayDone(ctx context.Context, run claudeRun) { sayLoginDone(ctx, run, true) }
 
-// loginStart is vmchamp internal login-start: start -m auth --detach as
-// vmchamp runs it for a login or a renewal (startLogin: no question).
+// loginMake is vmchamp internal login-make KEY=VALUE...: the login
+// machine's first start, with the settings authMachineArgs give (scratch
+// --detach --yes as for any machine; the user's scratch refuses its name).
+func loginMake(ctx context.Context, args []string) error {
+	_, pairs := splitPairs(args)
+	if len(pairs) != len(args) || len(pairs) == 0 {
+		return errors.New("usage: vmchamp internal login-make KEY=VALUE...")
+	}
+	checkPairs("internal login-make", pairs)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	p := authProject()
+	engine.SetLockOwner("start " + p.Name)
+	startPairs, startYes, detach = pairs, true, true
+	return startProject(ctx, p, home, false)
+}
+
+// loginStop is vmchamp internal login-stop: the stop of the login machine
+// as vmchamp runs it after a login or a renewal.
+func loginStop(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		return errors.New("usage: vmchamp internal login-stop")
+	}
+	p := authProject()
+	engine.SetLockOwner("stop " + p.Name)
+	return stopProject(ctx, p)
+}
+
+// loginStart is vmchamp internal login-start: the start --detach of the
+// login machine as vmchamp runs it for a login or a renewal (startLogin:
+// no question).
 func loginStart(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		return errors.New("usage: vmchamp internal login-start")
@@ -1198,7 +1230,6 @@ func loginStart(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	// The scratch machine itself: -m auth is also a directory ./auth.
 	p := authProject()
 	path, err := p.SettingsFile()
 	if err != nil {
@@ -1215,8 +1246,7 @@ func loginStart(ctx context.Context, args []string) error {
 	return startProject(ctx, p, home, false)
 }
 
-// loginMachineBoot starts the stopped login machine (loginStart); the
-// user's own vmchamp start -m auth asks as for any machine.
+// loginMachineBoot starts the stopped login machine (loginStart).
 func loginMachineBoot(ctx context.Context) error {
 	return vmchampSelf(ctx, "internal", "login-start")
 }
@@ -1514,7 +1544,7 @@ func claudeLogout(ctx context.Context, w io.Writer, p *project.Project) error {
 	fmt.Fprintln(w, "logged out · the bridges of the machines take the login out of them")
 	fmt.Fprintln(w, ui.Dim("unless Claude Code said the login is revoked, or a token got out: revoke it at "+claudeRevokeURL))
 	if m != nil {
-		fmt.Fprintln(w, ui.Dim("the login machine stays, stopped: vmchamp rm -m "+authName))
+		fmt.Fprintln(w, ui.Dim("the login machine stays, stopped · vmchamp self repair removes it"))
 	}
 	return nil
 }

@@ -31,7 +31,7 @@ func takenAuth(t *testing.T) (vm *cmdBackend, dir string, ran *[]string) {
 	fakeCodexLogin(t, codexPath, freshCodex(1), fakeCodexRefresh)
 
 	vm, _ = fakeBackends(t, 0)
-	dir = filepath.Join(t.TempDir(), "auth")
+	dir = filepath.Join(t.TempDir(), authName)
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestAuthNameTaken(t *testing.T) {
 	vm, dir, ran := takenAuth(t)
 	ctx := context.Background()
 	p := authProject()
-	const what = "the login machine needs the name auth, taken by "
+	const what = "the login machine needs the name vmchamp-auth, taken by "
 	fix := "vmchamp rm -m " + dir
 
 	m, err := authMachine(ctx, p)
@@ -110,7 +110,7 @@ func TestAuthNameTaken(t *testing.T) {
 		if n := strings.Count(out, "error: "+what+dir+"\n  "+fix+"\n"); n != 1 {
 			t.Errorf("%s: the reason %d times in:\n%s", name, n, out)
 		}
-		if name == "auth" && (!strings.Contains(out, "claude  ") || !strings.Contains(out, "codex  ") || !strings.Contains(out, "login machine  auth · not made yet")) {
+		if name == "auth" && (!strings.Contains(out, "claude  ") || !strings.Contains(out, "codex  ") || !strings.Contains(out, "login machine  vmchamp-auth · not made yet")) {
 			t.Errorf("%s: parts missing in:\n%s", name, out)
 		}
 	}
@@ -138,6 +138,9 @@ func TestLoginStartNotADir(t *testing.T) {
 	p := authProject()
 	conf, err := p.SettingsFile()
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(conf), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(conf, []byte("backend = \"vm\"\ndistro = \"debian\"\ncpus = 1\nmemory = 1024\nnetwork = \"all\"\n"), 0o644); err != nil {

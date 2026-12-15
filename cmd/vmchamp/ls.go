@@ -46,8 +46,8 @@ func ls(ctx context.Context, args []string) error {
 			ui.Warn(os.Stdout, "could not list the containers: %v", cErr)
 		}
 	}()
-	// Drop machines that belong to no project.
-	ms = slices.DeleteFunc(ms, func(m engine.Machine) bool {
+	// Drop machines that belong to no project, and vmchamp's own.
+	ms = slices.DeleteFunc(userMachines(ms), func(m engine.Machine) bool {
 		return project.NameOf(m.Name) == m.Name ||
 			*scratch && m.Labels[engine.ScratchLabel] != "true"
 	})

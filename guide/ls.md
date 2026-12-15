@@ -27,6 +27,9 @@ Below the list, a note per machine that waits for your decision on network
 rules (`myapp: 3 asks open for network rules`, decided in `vmchamp filter -m
 myapp`).
 
+The login machine of `vmchamp auth` (`vmchamp-auth`) belongs to vmchamp and is
+not listed: `vmchamp auth` and `vmchamp self status --verbose` show it.
+
 ls covers every engine vmchamp knows: the host's Docker and rootless Podman
 sockets, `DOCKER_HOST`, and engines recorded in project settings. It changes
 nothing. `ps` and `list` are other names for ls. For JSON use

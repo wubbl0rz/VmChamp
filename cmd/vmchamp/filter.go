@@ -375,6 +375,9 @@ func resolverWarning(r egress.Rule) string {
 // modeHint warns that p's rules are unused unless its network mode is
 // filtered.
 func modeHint(p *project.Project, w io.Writer) {
+	if p.IsLogin() {
+		return // vmchamp sets it up: nothing for the user to do
+	}
 	if !hasSettings(p) {
 		ui.Problem(w, ui.KindHint, "the rules count only in network mode filtered; "+p.Name+" has no settings yet", setupCommand(p))
 		return

@@ -17,7 +17,6 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/check"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
-	"github.com/wubbl0rz/VmChamp/internal/plan"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/shq"
@@ -287,7 +286,7 @@ func rm(ctx context.Context, args []string) error {
 	}
 	var ps []*project.Project
 	for _, arg := range args {
-		p, err := target(ctx, arg)
+		p, err := targetOf(ctx, arg, targetOpts{reserved: true})
 		if err != nil {
 			return err
 		}
@@ -433,40 +432,51 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	return nil
 }
 
+// rmAllMachines lists the machines for rm --all; noContainers: the host
+// engine does not answer. Tests replace it.
+var rmAllMachines = func(ctx context.Context, task *ui.Task) (ms []engine.Machine, noContainers bool, err error) {
+	// A container left out would count as no machine and lose its home, so
+	// without the host's engine projects on the container backend are kept.
+	cs, err := engine.DockerMachines(ctx)
+	noContainers = errors.Is(err, engine.ErrDefaultEngineDown)
+	if noContainers {
+		task.Warn("the host's engine does not answer (%s): projects on the container backend are kept", engine.DownReason(err))
+	} else if err != nil {
+		return nil, false, err
+	}
+	vs, err := engine.VMMachines(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	return append(cs, vs...), noContainers, nil
+}
+
 // rmAll is rm --all: it removes every project and scratch machine without a
 // machine (a stopped one counts as a machine). Projects whose directory still
 // exists, or that may only look gone, are asked for once; without a terminal
-// or yes that is an error before anything goes. Shared state (builder, base
-// disks, base images) goes only if no machine is left.
+// or yes that is an error before anything goes. Only projects: the login
+// machine, the builder vm, base disks and images stay (self status shows
+// them; self repair removes the first two, self uninstall all).
 func rmAll(ctx context.Context, home string, force, yes bool) error {
 	task := ui.NewTask("rm --all", time.Now())
 	defer task.Stop()
 	engine.SetLockOwner("rm --all")
-	// Not while another vmchamp builds: it may need the builder or bases,
-	// which go here.
+	// Not while another vmchamp builds or starts: a project without a
+	// machine may be getting one.
 	unlock, err := engine.LockAll(ctx, task.Log())
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	// A container left out would count as no machine and lose its home, so
-	// without the host's engine projects on the container backend are kept.
-	cs, err := engine.DockerMachines(ctx)
-	noContainers := errors.Is(err, engine.ErrDefaultEngineDown)
-	if noContainers {
-		task.Warn("the host's engine does not answer (%s): projects on the container backend are kept", engine.DownReason(err))
-	} else if err != nil {
-		return err
-	}
-	vs, err := engine.VMMachines(ctx)
+	ms, noContainers, err := rmAllMachines(ctx, task)
 	if err != nil {
 		return err
 	}
-	ms := append(cs, vs...)
 	var kept []string
 	for _, m := range ms {
-		// Machines that are not a project's are kept.
-		if project.NameOf(m.Name) != m.Name {
+		// Machines that are not a project's are kept; vmchamp's own
+		// (the login machine) unnamed.
+		if project.NameOf(m.Name) != m.Name && !isLoginMachine(&m) {
 			kept = append(kept, project.NameOf(m.Name))
 		}
 	}
@@ -542,48 +552,6 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 		removed = append(removed, f)
 	}
 
-	if len(kept) == 0 {
-		// Directly, not via connect, which would start or create the builder
-		// just to delete it.
-		if engine.HasQBuilder() {
-			size := engine.QBuilderUsage()
-			if err := engine.DeleteQBuilder(ctx); err != nil {
-				return err
-			}
-			removed = append(removed, engine.QBuilderName+sizeOf(size, nil))
-		}
-		nl, lsize := engine.VMLayerDisks()
-		n, size := engine.VMBaseDisks()
-		if err := engine.RemoveVMBases(); err != nil {
-			return err
-		}
-		if n > nl {
-			removed = append(removed, counted(n-nl, "unused vm base disk")+sizeOf(size-lsize, nil))
-		}
-		if nl > 0 {
-			removed = append(removed, counted(nl, "vm features layer")+sizeOf(lsize, nil))
-		}
-		if size, err = engine.RemoveVMDownloads(); err != nil {
-			return err
-		}
-		if size > 0 {
-			removed = append(removed, "vm downloads"+sizeOf(size, nil))
-		}
-		cli, err := engine.NewClient(ctx)
-		switch {
-		case errors.Is(err, engine.ErrDefaultEngineDown):
-			task.Warn("the host's engine does not answer (%s): its base images stay", engine.DownReason(err))
-		case err != nil && !errors.Is(err, engine.ErrNoEngine):
-			return err
-		}
-		if cli != nil {
-			task.Phase("removing the base images")
-			// The features' layers first: they are built on the bases.
-			engine.RemoveTags(ctx, cli, plan.LayerRepo, "", nil, io.Discard)
-			engine.RemoveTags(ctx, cli, plan.BaseRepo, "", nil, io.Discard)
-			removed = append(removed, "base images")
-		}
-	}
 	task.Stop()
 	line := "nothing removed"
 	if len(removed) > 0 {

@@ -27,13 +27,34 @@ func (p *Project) key() string {
 // HomeDir is the persistent home on the host: home/<key> in DataDir, not
 // the cache dir, as it holds the user's files.
 func (p *Project) HomeDir() (string, error) {
+	if p.IsLogin() {
+		return dataPath(loginDir, "home")
+	}
 	return dataPath("home", p.key())
 }
+
+// loginDir holds the login machine's files (IsLogin) in DataDir: in
+// AuthDir, not among the projects', so nothing that lists projects,
+// homes or leftovers sees it. Its cache files go to CacheDir/auth.
+var loginDir = filepath.Join("auth", "machine")
+
+// configFile is the project's file with suffix ext beside SettingsFile:
+// in ConfigDir/projects, the login machine's in loginDir.
+func (p *Project) configFile(ext string) (string, error) {
+	if p.IsLogin() {
+		return dataPath(loginDir, p.key()+ext)
+	}
+	return configPath("projects", p.key()+ext)
+}
+
+// LoginFile is the login machine's file name in its own dir (loginDir):
+// its ssh entry and known hosts.
+func LoginFile(name string) (string, error) { return dataPath(loginDir, name) }
 
 // SettingsFile holds what vmchamp setup asked: projects/<key>.toml in
 // ConfigDir. Not in the project: the answers fit this host and user.
 func (p *Project) SettingsFile() (string, error) {
-	return configPath("projects", p.key()+SettingsExt)
+	return p.configFile(SettingsExt)
 }
 
 // SettingsExt is the extension of a SettingsFile.
@@ -70,14 +91,14 @@ func FeaturesDirOfRules(rulesPath string) string {
 // RulesFile is the network rules of network mode filtered: <key>.rules
 // next to SettingsFile. What reads or writes it takes SafeRulesFile.
 func (p *Project) RulesFile() (string, error) {
-	return configPath("projects", p.key()+".rules")
+	return p.configFile(".rules")
 }
 
 // CustomFile is the project's custom setup (package custom):
 // <key>.custom.sh beside SettingsFile, scratch machines' too; vmchamp
 // setup writes it. What reads it takes SafeCustomFile.
 func (p *Project) CustomFile() (string, error) {
-	return configPath("projects", p.key()+".custom.sh")
+	return p.configFile(".custom.sh")
 }
 
 // SafeCustomFile is CustomFile, an error if it is looked up through the
@@ -111,26 +132,26 @@ func SettingsOfRules(rulesPath string) string {
 // BlockedFile is netd's record of what network mode filtered refused
 // (blocks.Path of RulesFile).
 func (p *Project) BlockedFile() (string, error) {
-	return configPath("projects", p.key()+".blocked")
+	return p.configFile(".blocked")
 }
 
 // AskFile is what the machine asked for (vmchamp-info filter ask) and
 // what the user decided (asks.File).
 func (p *Project) AskFile() (string, error) {
-	return configPath("projects", p.key()+".ask")
+	return p.configFile(".ask")
 }
 
 // GitSeenFile records what in the project's .git runs programs on the
 // host (hostgit.Seen) as start last saw it, so start and status warn of
 // what is new.
 func (p *Project) GitSeenFile() (string, error) {
-	return configPath("projects", p.key()+".githooks")
+	return p.configFile(".githooks")
 }
 
 // MountsFile records the real path of each of the project's extra
 // mounts as it was added or first mounted (mounts.Reals).
 func (p *Project) MountsFile() (string, error) {
-	return configPath("projects", p.key()+".mounts.json")
+	return p.configFile(".mounts.json")
 }
 
 // GlobalMountsFile is MountsFile of every machine's mounts (vmchamp's
@@ -241,6 +262,9 @@ func (p *Project) BridgeLogFile() (string, error) { return p.cacheFile(".bridge.
 
 // cacheFile is the project's file with suffix ext in the cache dir.
 func (p *Project) cacheFile(ext string) (string, error) {
+	if p.IsLogin() {
+		return under(CacheDir, []string{"auth", p.key() + ext})
+	}
 	dir, err := ProjectsCacheDir()
 	if err != nil {
 		return "", err

@@ -290,7 +290,7 @@ of DISTRO. Machines stay; their next start asks to update.`,
 	"self repair": {
 		usage: []string{"self repair [--yes]"},
 		about: `Set up the parts of vmchamp again: vm tools, ssh Include. After asking,
-remove the builder vm and leftovers (builds, ssh entries, USB rules).`,
+remove the builder vm, the login machine and leftovers (builds, ssh, USB).`,
 		examples: []string{
 			"vmchamp self repair",
 		},
@@ -319,6 +319,7 @@ settings, homes and ssh files. Show what goes and ask first.`,
 			{"--raw", "print the log unchanged, with escape codes"},
 			{"-m, --machine NAME|DIR", "a machine, not the one of this directory; repeatable"},
 			{"--all", "every machine; with -f also those started later"},
+			{"--auth", "the login machine of vmchamp auth, not a project"},
 		},
 		examples: []string{
 			"vmchamp logs -f -m web -m api",
@@ -525,8 +526,8 @@ stays recorded. The next start or auth ssh load loads them again.`,
 	},
 	"auth claude": {
 		usage: []string{"auth claude COMMAND"},
-		about: `Log Claude Code in once, in the login machine auth; machines with
-auth = claude get its access token, never its refresh token.`,
+		about: `Log Claude Code in once, in the login machine vmchamp-auth; machines
+with auth = claude get its access token, never its refresh token.`,
 		extra: [2]string{"EXPERIMENTAL:", authExtra},
 		cmds:  claudeCommands,
 		descs: subDescs(claudeCommands, claudeSubDescs),
@@ -569,8 +570,8 @@ Sends one tiny request (about 600 tokens) that counts against your plan.`,
 	},
 	"auth claude login": {
 		usage: []string{"auth claude login"},
-		about: `Log Claude Code in with your browser, in the login machine auth. vmchamp
-makes it the first time, stops it after and starts it only to renew the token.`,
+		about: `Log Claude Code in with your browser, in the login machine vmchamp-auth.
+vmchamp makes it the first time, stops it after, starts it only to renew.`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth claude login"},
 	},
@@ -584,14 +585,14 @@ it to the running machines. Claude Code renews only in the last minutes.`,
 	"auth claude logout": {
 		usage: []string{"auth claude logout"},
 		about: `Log Claude Code out in the login machine. The bridges of the machines take
-the login out of them; the login machine stays, stopped (vmchamp rm -m auth).`,
+the login out of them; the login machine stays, stopped (self repair).`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth claude logout"},
 	},
 	"auth codex": {
 		usage: []string{"auth codex COMMAND"},
-		about: `Log Codex in once, in the login machine auth; machines with auth = codex
-get its access token, never its refresh token.`,
+		about: `Log Codex in once, in the login machine vmchamp-auth; machines with
+auth = codex get its access token, never its refresh token.`,
 		extra: [2]string{"EXPERIMENTAL:", codexExtra},
 		cmds:  codexCommands,
 		descs: subDescs(codexCommands, codexSubDescs),
@@ -610,8 +611,8 @@ whether the login is active: no model request, nothing of your plan.`,
 	},
 	"auth codex login": {
 		usage: []string{"auth codex login"},
-		about: `Log Codex in with a device code, in the login machine auth. vmchamp makes
-it the first time, stops it after and starts it only to renew the token.`,
+		about: `Log Codex in with a device code, in the login machine vmchamp-auth.
+vmchamp makes it the first time, stops it after, starts it only to renew.`,
 		opts:     [][2]string{},
 		examples: []string{"vmchamp auth codex login"},
 	},

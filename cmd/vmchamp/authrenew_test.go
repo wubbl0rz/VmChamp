@@ -650,7 +650,7 @@ func TestClaudeStatusOnDemand(t *testing.T) {
 
 	fakeLogin(t, loginPath, fakeClaudeToken(1, 5*time.Hour), farEnds())
 	got := status()
-	for _, want := range []string{"claude  logged in · experimental\n", "login machine  auth · stopped · starts to renew\n", "claude code    2.1.346 · updated just now\n",
+	for _, want := range []string{"claude  logged in · experimental\n", "login machine  vmchamp-auth · stopped · starts to renew\n", "claude code    2.1.346 · updated just now\n",
 		"token          until " + now.Add(5*time.Hour).Format("15:04"), "· renewed just now\n", "sign-in        until "} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)

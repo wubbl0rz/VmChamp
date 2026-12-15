@@ -34,7 +34,8 @@ vmchamp auth add claude codex                  # this machine gets them, within 
 vmchamp auth                                   # who is logged in, which machine has what
 ```
 
-- The login lives in a small login machine named `auth`. Your machines
+- The login lives in a small login machine, `vmchamp-auth`, that only
+  vmchamp starts, stops and changes. Your machines
   get a short-lived token, never the one that renews it; vmchamp renews
   it for them.
 - In network mode `filtered`, `auth add` names the rule a machine needs.
