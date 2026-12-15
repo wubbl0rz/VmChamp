@@ -87,9 +87,8 @@ section after the version it tags).
 
 ### Fixed
 
-- A machine that still runs from before an upgrade: `vmchamp auth` no
-  longer fails with "unknown tool". The login machine is restarted by
-  vmchamp itself; any other machine says that it needs one restart.
+- `vmchamp auth` with a machine that still runs from before an upgrade: no
+  "unknown tool" any more. It says that the machine needs one restart.
 
 - A machine that was paused, also a vm QEMU paused on a full host disk,
   could be neither stopped nor started: `stop` ends it, `start` continues it.
