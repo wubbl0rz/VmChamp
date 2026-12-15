@@ -171,7 +171,9 @@ func claudeRunner(b engine.Backend, p *project.Project) claudeRun {
 }
 
 // guestAuthRunner is the claudeRun of the guest tool (claudeauth,
-// codexauth) in p's machine; wait bounds what it is asked to do.
+// codexauth) in p's machine; wait bounds what it is asked to do. An error
+// holds what the tool said on stderr, but only its exit code when it was
+// given something on stdin (a token).
 func guestAuthRunner(b engine.Backend, p *project.Project, tool string, wait func(what string) time.Duration) claudeRun {
 	return func(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 		bound := claudeTimeout
@@ -182,7 +184,16 @@ func guestAuthRunner(b engine.Backend, p *project.Project, tool string, wait fun
 		defer cancel()
 		errOut := engine.HeadBuffer{Max: 4 << 10} // the machine's: may not end
 		argv := append([]string{plan.GuestBin, "internal", "guest", tool}, args...)
-		err := b.Exec(ctx, io.Discard, p.VM(), engine.ExecOptions{User: p.User, Command: argv, Stdin: in, Stdout: out, Stderr: &errOut})
+		o := engine.ExecOptions{User: p.User, Command: argv, Stdin: in, Stdout: out, Stderr: &errOut}
+		if in != nil {
+			// A token is on its stdin, and the machine may print it back:
+			// nothing it says gets into the error, which a bridge logs.
+			o.Stderr = io.Discard
+		}
+		err := b.Exec(ctx, io.Discard, p.VM(), o)
+		if xe, ok := errors.AsType[*engine.ExecError](err); ok && in != nil {
+			return &engine.ExecError{Command: argv, Code: xe.Code}
+		}
 		if err != nil {
 			if e := strings.TrimSpace(errOut.String()); e != "" {
 				err = fmt.Errorf("%w: %.200q", err, e)
