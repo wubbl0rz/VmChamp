@@ -606,6 +606,11 @@ func TestRunAnswers(t *testing.T) {
 			}
 		}
 	}
+	// The editors of the three ok answers still write into out after Run
+	// has ended: wait for them, or the TempDir cleanup meets a new file.
+	if urls := editorURLs(t, out, 3); len(urls) != 3 {
+		t.Errorf("editors started: %q, want 3", urls)
+	}
 }
 
 // freePorts are n free, not kept localhost ports (hostPortFree), below

@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/sshagent"
 )
@@ -30,6 +31,12 @@ func sshOwnTest(t *testing.T) {
 	dir, err := os.MkdirTemp("", "oa")
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The keys' records too: a setup of the test's own, never the user's
+	// config dir (go test ./... wrote ~/.config/vmchamp/ssh-keys).
+	t.Setenv(project.DirEnv, filepath.Join(dir, "v"))
+	if recs, err := sshRecords(); err != nil || !strings.HasPrefix(recs.Dir, dir+"/") {
+		t.Fatalf("the keys' records are in %s (%v), not in the test's dir %s", recs.Dir, err, dir)
 	}
 	old := authDir
 	authDir = func() (string, error) {

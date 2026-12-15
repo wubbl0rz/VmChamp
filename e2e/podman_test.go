@@ -58,6 +58,19 @@ func podmanRefusal(t *testing.T, m *machine, want string) {
 // setuid; API socket enabled. No podman-docker (clashes with feature
 // docker). On container backends it returns the storage volume's name
 // for the check after rm.
+// podmanCgroupDiag prints which controllers the user's systemd has and
+// passes on, for a podman run that failed ("crun: controller pids is not
+// available").
+const podmanCgroupDiag = `u=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service
+echo "own: $(cat /proc/self/cgroup)"
+echo "user@: has [$(cat $u/cgroup.controllers)] passes on [$(cat $u/cgroup.subtree_control)]"
+for d in $u/*/ $u/*/*/; do echo "  ${d#$u/}: has [$(cat $d/cgroup.controllers 2>/dev/null)] passes on [$(cat $d/cgroup.subtree_control 2>/dev/null)]"; done
+systemctl show -p ActiveEnterTimestamp "user@$(id -u).service"; date
+echo "a scope in app.slice: $(systemd-run --user --scope -q -p Delegate=yes sh -c 'cat "/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)/cgroup.controllers"' 2>&1)"
+echo "a scope in user.slice: $(systemd-run --user --scope -q --slice=user.slice -p Delegate=yes sh -c 'cat "/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)/cgroup.controllers"' 2>&1)"
+journalctl -b --no-pager 2>&1 | tail -n 60
+podman run --rm ` + hubMirror + `hello-world >/dev/null 2>&1; echo "again: $?"`
+
 func podmanChecks(t *testing.T, m *machine, withDocker bool) (vol string) {
 	u := strings.TrimSpace(m.sh(t, "id -un"))
 	conf := m.sh(t, `grep -h '^rootless_storage_path' /etc/containers/storage.conf; grep -c "^`+u+`:" /etc/subuid /etc/subgid; stat -c '%A %U %n' /usr/bin/newuidmap /usr/bin/newgidmap `+plan.PodmanStorageDir+`/`+u)
@@ -93,6 +106,8 @@ func podmanChecks(t *testing.T, m *machine, withDocker bool) (vol string) {
 	out, err = m.ssh(t, 5*time.Minute, "podman run --rm "+hubMirror+"hello-world 2>&1")
 	if err != nil || !helloRe.MatchString(out) {
 		t.Errorf("podman run --rm hello-world: %v\n%s", err, indent(out))
+		diag, _ := m.ssh(t, time.Minute, podmanCgroupDiag)
+		t.Logf("the user's control groups:\n%s", indent(diag))
 	}
 	t.Logf("podman run --rm hello-world: %v", time.Since(t1).Round(100*time.Millisecond))
 	if !withDocker {

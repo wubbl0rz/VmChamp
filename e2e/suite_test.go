@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
+	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
 // The suite's settings, all from the environment (docs/dev/testing.md).
@@ -496,8 +498,18 @@ func (s *suite) cleanup() {
 		for b := range s.engines {
 			s.cleanEngine(b)
 		}
-		if n := killUnder(s.markers()...); n > 0 {
+		setups := s.setupRunDirs()
+		marks := s.markers()
+		for _, d := range setups {
+			marks = append(marks, d+"/") // a setup's ssh agent (-a its socket)
+		}
+		if n := killUnder(marks...); n > 0 {
 			fmt.Fprintf(os.Stderr, "e2e: killed %d processes left over\n", n)
+		}
+		for _, d := range setups {
+			if err := os.RemoveAll(d); err != nil {
+				fmt.Fprintf(os.Stderr, "e2e: the setup's runtime dir %s stays: %v\n", d, err)
+			}
 		}
 		if cfg.keep {
 			fmt.Printf("e2e: kept %s (%s=1)\n", s.root, envKeep)
@@ -506,6 +518,41 @@ func (s *suite) cleanup() {
 		}
 		os.RemoveAll(s.run)
 	})
+}
+
+// setupRunRe is the name of a setup's runtime dir (engine.AuthDir).
+var setupRunRe = regexp.MustCompile(`^setup-[0-9a-f]{12}$`)
+
+// setupRunDirs are the runtime dirs of this run's own setups: vmchamp
+// keeps a setup's auth dir (the login machine's lock, the ssh agent's
+// sockets) in the user's vmchamp dir whatever XDG_RUNTIME_DIR says
+// (engine.AuthDir: /run/user/UID/vmchamp/setup-<12 hex>, else /tmp's), so
+// it is not under the run's root or runtime dir. The run's setup and each
+// that a test moved a machine into (isolate, its own config dir); about
+// 90 of them were left by the runs up to 2026-12-15 (weekly4-F7).
+func (s *suite) setupRunDirs() []string {
+	subs := map[string]bool{}
+	add := func(su runcfg.Setup) {
+		if sub := filepath.Base(su.Dir); su.Own && setupRunRe.MatchString(sub) {
+			subs[sub] = true
+		}
+	}
+	add(runcfg.SetupOf(s.home, filepath.Join(s.config, "vmchamp")))
+	s.mu.Lock()
+	for _, m := range s.machines {
+		add(m.sshSetup())
+	}
+	s.mu.Unlock()
+	var dirs []string
+	for _, base := range []string{fmt.Sprintf("/run/user/%d/vmchamp", os.Getuid()), fmt.Sprintf("/tmp/vmchamp-%d", os.Getuid())} {
+		for sub := range subs {
+			if d := filepath.Join(base, sub); isDir(d) {
+				dirs = append(dirs, d)
+			}
+		}
+	}
+	slices.Sort(dirs)
+	return dirs
 }
 
 // markers are the paths that a process of this run has in its argv or

@@ -4,20 +4,48 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
-// Tests never touch the real /run/user/<uid>/vmchamp: they set $XDG_RUNTIME_DIR to their
-// own dir (or a missing one: the os.TempDir fallback); userBase's own tests set userRunDir
-// and portsTmp.
+// Tests never touch the real /run/user/<uid>/vmchamp: they set
+// TestUserRunEnv or $XDG_RUNTIME_DIR to their own dir (or a missing one:
+// the os.TempDir fallback); userBase's own tests set userRunDir and
+// portsTmp. The session's own $XDG_RUNTIME_DIR, which go test hands on,
+// is never taken.
 func init() {
-	userRunDir = func() string {
-		if x := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(x) {
-			return x
-		}
-		return filepath.Join(os.TempDir(), "no-user-run-dir")
-	}
+	userRunDir = testUserRunDir
 	portsTmp = os.TempDir()
+}
+
+func testUserRunDir() string {
+	if d := os.Getenv(TestUserRunEnv); d != "" {
+		return d
+	}
+	if x := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(x) && filepath.Clean(x) != "/run/user/"+strconv.Itoa(os.Getuid()) {
+		return x
+	}
+	return filepath.Join(os.TempDir(), "no-user-run-dir")
+}
+
+// go test ./... of 2026-12-15 wrote /run/user/<uid>/vmchamp/auth (and took
+// a claude-token there): the AuthDir tests set TestUserRunEnv, which this
+// package's tests did not read, and the session's $XDG_RUNTIME_DIR won.
+func TestTestsKeepOutOfUserRunDir(t *testing.T) {
+	real := "/run/user/" + strconv.Itoa(os.Getuid())
+	t.Setenv(TestUserRunEnv, "")
+	t.Setenv("XDG_RUNTIME_DIR", real)
+	if got := userRunDir(); got == real {
+		t.Errorf("the session's runtime dir %s is the tests'", got)
+	}
+	own := t.TempDir()
+	t.Setenv(TestUserRunEnv, own)
+	if got := userRunDir(); got != own {
+		t.Errorf("with %s=%s: %s", TestUserRunEnv, own, got)
+	}
+	if dir, err := AuthDir(); err != nil || !strings.HasPrefix(dir, own+"/") {
+		t.Errorf("AuthDir %s, %v: not in %s", dir, err, own)
+	}
 }
 
 // VF-2: a container's netd is found whatever $XDG_RUNTIME_DIR says: one
