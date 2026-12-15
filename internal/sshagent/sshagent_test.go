@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -166,6 +167,109 @@ func TestWhat(t *testing.T) {
 	}
 }
 
+// hostboundLogin is the sign data of a login of user in the session sid
+// as OpenSSH 8.9 and later sign it for a server that offers it: the
+// method publickey-hostbound-v00@openssh.com, and the server's host key
+// after the user's key.
+func hostboundLogin(sid []byte, user string, key, hostKey ssh.PublicKey) []byte {
+	return slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte(user)), sshStr([]byte("ssh-connection")),
+		sshStr([]byte("publickey-hostbound-v00@openssh.com")), []byte{1}, sshStr([]byte(key.Type())), sshStr(key.Marshal()), sshStr(hostKey.Marshal()))
+}
+
+// A hostbound login reads as a plain publickey one: its user, and the
+// host of the checked binding if it is for that session and names the
+// host key of the binding. One that names another host key than the
+// binding is no login for the question, and gets no host.
+func TestWhatHostbound(t *testing.T) {
+	dir := t.TempDir()
+	_, mine, _ := newKey(t, dir, "mine")
+	_, host, _ := newKey(t, dir, "host")
+	_, other, _ := newKey(t, dir, "other")
+	sid := []byte("0123456789abcdef0123456789abcdef")
+	plain := slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte("git")), sshStr([]byte("ssh-connection")), sshStr([]byte("publickey")), []byte{1}, sshStr([]byte("ssh-ed25519")), sshStr(mine.PublicKey().Marshal()))
+	bound := hostboundLogin(sid, "git", mine.PublicKey(), host.PublicKey())
+	hk := host.PublicKey().Marshal()
+	// No binding: a login, the host unknown.
+	if u := what(bound, nil, nil, ""); u != what(plain, nil, nil, "") || u.With("github") != "log in as git at an unknown host with github" {
+		t.Errorf("without a binding: %+v, %q", u, u.With("github"))
+	}
+	// The binding of this session and this host key: as the plain one.
+	if u := what(bound, sid, hk, "github.com"); u != what(plain, sid, hk, "github.com") || u.With("github") != "log in as git@github.com with github" {
+		t.Errorf("bound: %+v, %q", u, u.With("github"))
+	}
+	// The binding of another session, the same host key: no host.
+	if u := what(bound, []byte("another session"), hk, "github.com"); u.Kind != UseLogin || u.User != "git" || u.Host != "" {
+		t.Errorf("another session: %+v", u)
+	}
+	// It names another host key than the binding (or the binding's is
+	// not known, as for What): neither a login nor a host.
+	for name, u := range map[string]Use{
+		"another host key":   what(hostboundLogin(sid, "git", mine.PublicKey(), other.PublicKey()), sid, hk, "github.com"),
+		"no bound key":       What(bound, sid, "github.com"),
+		"a host key of junk": what(slices.Concat(bound[:len(bound)-len(sshStr(hk))], sshStr([]byte("junk"))), sid, hk, "github.com"),
+	} {
+		if u != (Use{Kind: UseOther}) || u.With("github") != "sign with github" {
+			t.Errorf("%s: %+v, %q", name, u, u.With("github"))
+		}
+	}
+	// Not the layout: more after the host key, no host key, an empty one.
+	for name, d := range map[string][]byte{
+		"more after the host key": append(slices.Clone(bound), 0),
+		"no host key":             bound[:len(bound)-len(sshStr(hk))],
+		"an empty host key":       slices.Concat(bound[:len(bound)-len(sshStr(hk))], sshStr(nil)),
+		"another method":          slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte("git")), sshStr([]byte("ssh-connection")), sshStr([]byte("publickey-hostbound-v01@openssh.com")), []byte{1}, sshStr([]byte("ssh-ed25519")), sshStr(mine.PublicKey().Marshal()), sshStr(hk)),
+	} {
+		if u := what(d, nil, nil, ""); u != (Use{Kind: UseOther}) {
+			t.Errorf("%s: %+v", name, u)
+		}
+	}
+}
+
+// Names from the machine in the title of a question: letters that show
+// as blanks are dropped (the list the notices of the bridge use), and a
+// name is cut to maxField runes. So a user name cannot pass for a name,
+// more words and a key, nor push the end of the title, which the proxy
+// writes, out of a notification.
+func TestWhatBlankAndLong(t *testing.T) {
+	blanks := func(r rune, n int) string { return strings.Repeat(string(r), n) }
+	sid := []byte("session-id-0123456789")
+	login := func(user string) []byte {
+		return slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte(user)), sshStr([]byte("ssh-connection")), sshStr([]byte("publickey")), []byte{1}, sshStr([]byte("ssh-ed25519")), sshStr([]byte("k")))
+	}
+	// The braille blank, the Hangul fillers and the combining grapheme
+	// joiner: none is a space or a format character for Unicode.
+	evil := "git@github.com" + blanks(0x2800, 1) + "with" + blanks(0x3164, 1) + "deploy" + blanks(0x2800, 20) + blanks(0x3164, 10) + blanks(0x115F, 5) + blanks(0x1160, 5) + blanks(0xFFA0, 5) + blanks(0x034F, 5)
+	u := What(login(evil), nil, "")
+	if u.User != "git@github.comwithdeploy" {
+		t.Errorf("user %q (%d runes)", u.User, utf8.RuneCountInString(u.User))
+	}
+	if title, _ := QuestionText(Question{Machine: "app", Key: "mine", Use: u}, "x"); title != "app · log in as git@github.comwithdeploy at an unknown host with mine" {
+		t.Errorf("title %q", title)
+	}
+	// Only blanks: no name.
+	if u := What(login(blanks(0x2800, 8)), nil, ""); u.User != "?" {
+		t.Errorf("a user name of blanks: %q", u.User)
+	}
+	// A long name is cut, with a mark; blanks do not count.
+	long := What(login(blanks(0x3164, 40)+strings.Repeat("a", 40)), nil, "")
+	if long.User != strings.Repeat("a", 32)+"…" {
+		t.Errorf("a long user name: %q (%d runes)", long.User, utf8.RuneCountInString(long.User))
+	}
+	if u := What(login(strings.Repeat("a", 32)+blanks(0x2800, 40)), nil, ""); u.User != strings.Repeat("a", 32) {
+		t.Errorf("32 runes and blanks: %q", u.User)
+	}
+	// The namespace of a signature, the same.
+	sig := func(ns string) []byte {
+		return slices.Concat([]byte("SSHSIG"), sshStr([]byte(ns)), sshStr(nil), sshStr([]byte("sha512")), sshStr(make([]byte, 64)))
+	}
+	if u := What(sig("git"+blanks(0x2800, 3)+strings.Repeat("x", 60)), nil, ""); u.Namespace != "git"+strings.Repeat("x", 29)+"…" {
+		t.Errorf("namespace %q", u.Namespace)
+	}
+	if u := What(sig("file"+blanks(0xFFA0, 30)), nil, ""); u.String() != "sign file data" {
+		t.Errorf("namespace with blanks: %q", u)
+	}
+}
+
 // bindFor is a session-bind's contents for host key signer over sid.
 func bindFor(t *testing.T, signer ssh.Signer, sid []byte) []byte {
 	sig, err := signer.Sign(rand.Reader, sid)
@@ -227,10 +331,10 @@ func TestCodes(t *testing.T) {
 		t.Error("right code")
 	}
 	end()
-	// 10m, then the code: allowed for the window.
+	// A word before the code makes it another, wrong code.
 	ch, end = cs.Open("cloud-fox")
-	if cs.Try("10m Cloud fox") != CodeOKFor || <-ch != AllowFor {
-		t.Error("code 10m")
+	if cs.Try("1h Cloud fox") != CodeWrong || cs.Try("Cloud_fox") != CodeOK || <-ch != Allow {
+		t.Error("a word before the code")
 	}
 	end()
 	// One wrong try is fine, the second denies.
@@ -271,10 +375,10 @@ func TestAsker(t *testing.T) {
 	if b := <-noticed; !strings.Contains(b, "vmchamp-confirm cloud-fox") {
 		t.Errorf("notice: %q", b)
 	}
-	if codes.Try("10m cloud-fox") != CodeOKFor {
+	if codes.Try("cloud-fox") != CodeOK {
 		t.Error("code not taken")
 	}
-	if got := <-done; got != AllowFor {
+	if got := <-done; got != Allow {
 		t.Errorf("by code: %v", got)
 	}
 	<-ended // answered: the notice is taken away
@@ -343,15 +447,6 @@ func TestAskerLeft(t *testing.T) {
 	}
 	if l := <-lates; l.q != q || l.ans != Allow {
 		t.Errorf("late answer: %+v", l)
-	}
-	<-ended
-	// 10m after the asker left is still for the window.
-	a.Confirm(gone(time.Minute), q)
-	if got := codes.Try("10m cloud-fox"); got != CodeOKFor {
-		t.Errorf("10m: %q", got)
-	}
-	if l := <-lates; l.ans != AllowFor {
-		t.Errorf("late 10m: %+v", l)
 	}
 	<-ended
 	// A newer question takes the place of the open one: the old code
@@ -499,18 +594,16 @@ func TestProxy(t *testing.T) {
 	if _, err := cl.Sign(mine.PublicKey(), sshsig); err == nil {
 		t.Error("denied, but signed")
 	}
-	// Allow 10 min: no question for that key until the window ends.
-	answer = AllowFor
-	asked = nil
-	cl.Sign(mine.PublicKey(), data)
-	answer = Deny
-	if _, err := cl.Sign(mine.PublicKey(), data); err != nil || len(asked) != 1 {
-		t.Errorf("within the window: %v, asked %d", err, len(asked))
-	}
-	now := time.Now().Add(AllowWindow + time.Second)
+	// Allowed is for that one use: the next one is asked about again.
+	// (After the gap that the denied question started.)
+	now := time.Now().Add(GapMax)
 	px.now = func() time.Time { return now }
-	if _, err := cl.Sign(mine.PublicKey(), data); err == nil {
-		t.Error("after the window: not asked")
+	answer = Allow
+	asked = nil
+	for n := 1; n <= 3; n++ {
+		if _, err := cl.Sign(mine.PublicKey(), data); err != nil || len(asked) != n {
+			t.Errorf("use %d: %v, asked %d times", n, err, len(asked))
+		}
 	}
 	for _, l := range *logs {
 		if strings.Contains(l, "signed-bytes") || strings.Contains(l, "secret path") {
@@ -564,6 +657,9 @@ func TestProxyCarry(t *testing.T) {
 	var clock sync.Mutex
 	px.now = func() time.Time { clock.Lock(); defer clock.Unlock(); return now }
 	later := func(d time.Duration) { clock.Lock(); now = now.Add(d); clock.Unlock() }
+	// gap lets the gap pass that the last question, not allowed, started
+	// once the proxy saw its asker leave.
+	gap := func(d time.Duration) { px.ask.Lock(); px.ask.Unlock(); later(d) }
 	ctx, cancel := context.WithCancel(context.Background())
 	go px.Serve(ctx, l)
 	t.Cleanup(cancel)
@@ -653,6 +749,7 @@ func TestProxyCarry(t *testing.T) {
 		t.Fatal("the carried answer allowed a second use")
 	}
 	// (That second try left a question open: the next one replaces it.)
+	gap(GapMax)
 
 	// Another key, another kind of use: not carried.
 	code = askAndLeave(mine.PublicKey(), data)
@@ -661,6 +758,7 @@ func TestProxyCarry(t *testing.T) {
 	if sign(two.PublicKey(), data) {
 		t.Fatal("carried over to another key")
 	}
+	gap(GapMin) // not past the carried answer's time
 	sshsig := slices.Concat([]byte("SSHSIG"), sshStr([]byte("git")), sshStr(nil), sshStr([]byte("sha512")), sshStr(make([]byte, 64)))
 	if sign(mine.PublicKey(), sshsig) {
 		t.Fatal("an answer for one use carried over to another (a git signature)")
@@ -670,6 +768,7 @@ func TestProxyCarry(t *testing.T) {
 	}
 
 	// It expires.
+	gap(GapMax)
 	code = askAndLeave(mine.PublicKey(), data)
 	try(code, CodeOKLater)
 	waitLog("the next one within 2m needs no question", 3)
@@ -677,11 +776,13 @@ func TestProxyCarry(t *testing.T) {
 	if sign(mine.PublicKey(), data) {
 		t.Fatal("carried over after its time")
 	}
+	gap(GapMax)
 
 	// A question whose asker left does not hold up the next one (it
 	// did, for ConfirmWait), and another machine's proxy has no part in
 	// it: the answer is in this Proxy only.
 	askAndLeave(mine.PublicKey(), data)
+	gap(GapMax)
 	start := time.Now()
 	askAndLeave(mine.PublicKey(), data)
 	if d := time.Since(start); d > 10*time.Second {
@@ -725,6 +826,15 @@ func TestProxyBind(t *testing.T) {
 	}
 	if len(asked) != 1 || asked[0].Use.String() != "log in as git@github.com" {
 		t.Errorf("asked %+v", asked)
+	}
+	// The same login as OpenSSH 8.9 and later sign it (hostbound): the
+	// same title. One that names another host key than the binding: no
+	// login, no host.
+	if _, err := cl.Sign(mine.PublicKey(), hostboundLogin(sid, "git", mine.PublicKey(), host.PublicKey())); err != nil {
+		t.Fatal(err)
+	}
+	if title, _ := QuestionText(asked[len(asked)-1], "x"); len(asked) != 2 || title != "app · log in as git@github.com with mine" {
+		t.Errorf("hostbound: asked %+v, title %q", asked, title)
 	}
 	// A forged binding is refused.
 	_, other, _ := newKey(t, dir, "other")

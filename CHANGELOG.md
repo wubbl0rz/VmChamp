@@ -8,82 +8,58 @@ section after the version it tags).
 
 ### New
 
-- `vmchamp auth codex` (experimental): log OpenAI's Codex CLI in once and
-  reuse the login in your machines. More: `vmchamp auth --help`.
+- `vmchamp auth codex` (experimental): log OpenAI's Codex CLI in once
+  and reuse the login in your machines. More: `vmchamp auth --help`.
 
-- A machine may have up to 10 asks for network rules open at once
-  (`vmchamp-info filter ask`), no longer one: an agent that needs rules
-  for crates, PyPI and Docker Hub asks for all of them, and you decide
-  them together in `vmchamp filter` and save once. Each ask is on top of
-  the blocked pane with its own reason; `A` allows all of them after a
-  confirmation that lists every rule again. `vmchamp status` and
-  `vmchamp ls` say how many are open ("3 asks open"). Each agent's
-  `--wait` returns once you saved.
+- A machine may have up to 10 asks for network rules open at once; you
+  decide them together in `vmchamp filter`. More: guide/filter.md.
 
 - `vmchamp unattended status` has `asks_open`: how many asks from the
   machine wait for you.
 
-- guide/install.md (man vmchamp-install, in `vmchamp help --guide`): the binary, the apt and dnf repos, the AUR, all on one page.
+- guide/install.md (`man vmchamp-install`): the binary, the apt and dnf
+  repos and the AUR on one page.
 
-- `vmchamp start` and `vmchamp scratch` take setup's KEY=VALUE for a
-  machine that has no settings yet, also without a terminal:
-  `vmchamp scratch -m try -d network=internet distro=fedora`,
-  `vmchamp start -d network=filtered`. `-y` takes the proposed settings
-  for every key not given. The shells complete the keys for both. A
-  machine that has settings refuses KEY=VALUE on start and names
-  `vmchamp setup KEY=VALUE`.
+- `vmchamp start` and `vmchamp scratch` take KEY=VALUE and `-y` for a
+  new machine, also without a terminal. More: `vmchamp start --help`.
 
-- `vmchamp auth claude` (experimental): log Claude Code in once and reuse
-  the login in your machines. More: `vmchamp auth --help`.
+- `vmchamp auth claude` (experimental): log Claude Code in once and
+  reuse the login in your machines. More: `vmchamp auth --help`.
 
-- `vmchamp auth ssh`: the vmchamp ssh agent gives a machine only the keys
-  you chose, and asks before a key is used if you want. More:
-  `vmchamp auth ssh --help`.
+- `vmchamp auth ssh`: the vmchamp ssh agent gives a machine only the
+  keys you chose, and asks first if you want. More: guide/auth.md.
 
-- setup has a row `logins` of its own for the setting `auth` (it was
-  under advanced): a tick per tool (`claude`, `ssh`) and how many are
-  ticked beside it (`0 of 2`), as the features row. A ticked `claude`
-  without a login on the host warns in yellow
-  (`claude: no login yet: vmchamp auth claude login`), but saves;
-  `vmchamp auth add claude`, the machine's start and the settings in
-  `vmchamp status` warn the same.
+- setup has a row `logins` for the setting `auth`: a tick per tool, and
+  a warning for a tool without a login. More: guide/setup.md.
 
-- Filter groups `@codex` (OpenAI's Codex CLI: sign-in, the model, its
-  installer) and `@antigravity` (Google's Antigravity CLI: sign-in, the
-  model, its install script), without their telemetry.
+- Filter groups `@codex`, `@codex-run` (the model only) and
+  `@antigravity`: what the CLIs of OpenAI and Google need, no telemetry.
 
-- `vmchamp mounts open <Tab>` completes the machine path: the machine
-  user's home and `/work`, and when the machine runs the directories in
-  it (over its ssh entry, given up after 2 seconds; it never starts the
-  machine). Always absolute: a `~` stays the host's home. The examples
-  in the help and the guide use absolute machine paths too.
+- `vmchamp mounts open <Tab>` completes the machine path, always
+  absolute. More: guide/mounts.md.
 
 ### Changed
 
-- The setting `ssh_agent` (forward the host's whole ssh agent) is gone,
-  for `auth = ["ssh"]` with chosen keys: the line in older settings files
-  is skipped and left out at the next save; add your keys with
-  `vmchamp auth ssh add`. Keys that are no files (a password manager's
-  agent, a hardware key) do not work yet.
+- The setting `ssh_agent` is gone: give a machine chosen keys with
+  `vmchamp auth ssh add`. More: `vmchamp auth ssh --help`.
 
-- setup's engine row (backend container) always has docker and podman
-  on ←→. One that is missing is grey with a short why (`podman not
-  installed`, `docker not running`); the line below the form says what
-  to do (`start it with systemctl --user enable --now podman.socket`),
-  and the form does not save it. Engines container machines cannot run
-  on (Docker Desktop and others in a VM of their own, rootful Podman,
-  rootless Docker) are no longer listed as "not offered"; their kind is
-  grey with why (`in its own VM`, `rootful only`).
-- Wording of help pages, guide, skills and messages: no 's on thing
-  words any more ("the project machine", "the machine, not the one of
-  this directory", "the vmchamp settings"); the meaning is the same.
-  Scripts that match vmchamp's messages may need the new text.
+- setup: the engine row always has docker and podman; one that cannot
+  be used is grey and says why. More: guide/setup.md.
+
+- Messages, help and guide have no 's on thing words any more ("the
+  project machine"): scripts that match messages may need the new text.
+
 - A denied ask may be asked again after 5 minutes (was an hour). The
   agent is still told not to ask again in other words.
-- A vm machine starts faster: its network no longer waits for a second,
-  slower setting of the hostname at boot (sshd is up ~0.8 s sooner), and
-  start notices sooner when the machine answers ssh. Every vm machine is
-  made anew once (new MachineRev).
+
+- A vm machine starts faster: sshd is up about 0.8 s sooner, and start
+  notices sooner that the machine answers.
+
+- Every machine is made anew once at its next start; `/work` and the
+  home stay.
+
+- Help, guide and skills brought up to date (`self repair --help`,
+  `setup --help`, the host skill).
 
 ### Fixed
 
@@ -96,71 +72,60 @@ section after the version it tags).
 - Container machines: `podman run` in the machine no longer fails now
   and then with "crun: controller pids is not available".
 
-- Container machines belong to one setup. On a Docker or Podman that
-  several setups of one user share (another `VMCHAMP_DIR` or
-  `XDG_CONFIG_HOME`, a test's), every setup listed all of them and took
-  a scratch machine of the same name for its own: a second setup
-  could start and remove the first one's. Now another setup's containers
-  are named `vmchamp-ID-NAME` and labelled `vmchamp.setup`, and `ls`,
-  `start`, `stop`, `rm`, `auth`, `status`, `self status`, `self
-  uninstall` and the rest see only their own setup's machines. Nothing
-  changes for the default setup (no new name, no rebuild). A container
-  another setup made before this is no longer that setup's: remove it
-  with `docker rm -f vmchamp-NAME` and start again.
-- setup: the count beside `features …` (`1 of 8`) stands in the column of
-  the other rows' notes; it stood right after the value.
-- The desktop's wallpaper shows the current mascot (it had an old drawing).
+- Container machines belong to one setup: setups that share a Docker or
+  Podman see only their own machines. More: guide/start.md.
+
+- setup: the count beside `features …` (`1 of 8`) stands in the column
+  of the notes of the other rows; it stood right after the value.
+
+- The desktop wallpaper shows the current mascot (it had an old
+  drawing).
+
 - `vmchamp filter`: the groups editor crashed on `e` after Esc out of a
   new entry at the end of a group.
-- `vmchamp filter`: Tab (and →) after a word with ü, 日 or another
-  non-ASCII letter mangled the rule or entry being typed (a stray
-  letter after the pick).
+
+- `vmchamp filter`: Tab (and →) after a word with a non-ASCII letter
+  (ü, 日) mangled the rule or entry being typed.
+
 - `vmchamp filter`: a view ended from outside no longer reports
   "program was killed: context canceled".
-- Without a terminal there was no way to make a new scratch machine:
-  scratch failed with "no terminal to ask them; in a terminal: …".
-  Without a terminal, start and scratch of a machine without settings
-  now fail naming `-y` and KEY=VALUE.
-- `vmchamp mounts close <Tab>` in zsh inserted `\~/dir`, and close then
-  found "no open sshfs mount". zsh now inserts `~/dir` (also for
-  `mounts rm`'s entries), and `mounts close` and `mounts open` take a
-  literal `~/` host dir as one in the home.
-- Feature nix: a shell in a fresh home printed `.hooks.sh: No such file
-  or directory` until devbox global was first used; devbox's global
-  init hook now runs only once devbox made it.
-- A setup of its own whose `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) was
-  deleted left its `Include` line in `~/.ssh/config` and its
-  `~/.ssh/vmchamp/setup-<hash>/` for good. `vmchamp self status` lists
-  them under leftovers ("1 ssh setup"), and `vmchamp self repair`
-  removes them after asking: that line (and the comment above it) and
-  that dir, no other line of the file. `vmchamp self repair` in such a
-  setup now makes its `setup-<hash>/` together with the `Include` line.
+
+- `vmchamp mounts close <Tab>` in zsh inserted `\~/dir`, which close did
+  not find; `mounts close` and `mounts open` now take a literal `~/`.
+
+- Feature nix: a shell in a fresh home no longer prints `.hooks.sh: No
+  such file or directory` before devbox global is first used.
+
+- A setup whose `VMCHAMP_DIR` was deleted left its `Include` line and
+  dir in `~/.ssh`: `vmchamp self repair` removes them after asking.
+
 - `vmchamp self status` said "2 ssh entrys".
+
 - vm machines: a `git status` in the machine right after a commit on
-  the host could write the old index back over the new one: the
-  commit's files then showed as staged and changed on both sides, and
-  a `git commit` without `-a` would have reverted them. The machine's
-  ssh sessions now run git with `GIT_OPTIONAL_LOCKS=0` (status no
-  longer rewrites the index; add and commit work as before).
-  Machines are made anew once (new MachineRev).
-- Two setups with their own cache dirs (`VMCHAMP_DIR`) and one
-  `XDG_RUNTIME_DIR` took each other's running builder vm for their own:
-  the second build failed and stopped the first one's builder.
-- `ssh NAME.vmchamp` to a vm machine started with an `XDG_RUNTIME_DIR`
-  of its own said "is not running" from any other environment (an editor).
-- Help, guide and skills brought up to date: `self repair --help` (it
-  removes the builder vm after asking), `setup --help` (what applies at
-  once), KEY=VALUE on a first start, `vmchamp auth` in the host skill,
-  open asks in status and ls, the mounts completion.
+  the host no longer writes the old git index back over the new one.
+
+- Two setups with their own `VMCHAMP_DIR` and one `XDG_RUNTIME_DIR` no
+  longer take the running builder vm of the other for their own.
+
+- `ssh NAME.vmchamp` to a vm machine started with its own
+  `XDG_RUNTIME_DIR` said "is not running" from any other environment.
+
+- Durations read `2m` and `1h`, no longer `2m0s` and `1h0m0s` ("ready
+  in 2m").
 
 ### Internal
 
-- `engine.ExecOptions` has `Stdin` for every backend (it was the vm's
-  ssh only).
-- The live suite's build tag is `e2e` (was `vmlive`; it runs containers
-  too): `go test -tags e2e ./e2e/`.
+- `engine.ExecOptions` has `Stdin` for every backend (it was for the
+  ssh of a vm only).
+
+- The build tag of the live suite is `e2e` (was `vmlive`; it runs
+  containers too): `go test -tags e2e ./e2e/`.
+
 - `TestForkInProcess` checks for an `engine =` line, not the word
   "engine" anywhere (it failed with "engine" in TMPDIR).
+
+- `go test ./...` keeps out of the user dirs; the e2e run removes its
+  runtime dirs and pulls its test images from mirror.gcr.io.
 
 ## v0.1.0-beta.2 — 2026-12-12
 

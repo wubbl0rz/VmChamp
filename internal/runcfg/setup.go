@@ -134,7 +134,7 @@ func ReachedBy(home string, s Setup, name string) Reached {
 		return Reached{}
 	}
 	for line := range strings.Lines(string(b)) {
-		sub, ok := includeSetup(line)
+		sub, ok := includeSetup(home, line)
 		if !ok || idOf(sub) != s.ID {
 			continue
 		}

@@ -275,10 +275,10 @@ func ProxyCommand(argv ...string) string {
 // default setup's entries; another setup has a line of its own (Setup).
 const IncludeLine = "Include ~/.ssh/vmchamp/*.conf"
 
-// HasInclude reports whether an ssh config already has the Include line
-// want (a Setup's).
-func HasInclude(config, want string) bool {
-	is := includeMatch(want)
+// HasInclude reports whether config, home's ssh config, already has the
+// Include line want (a Setup's).
+func HasInclude(home, config, want string) bool {
+	is := includeMatch(home, want)
 	for _, line := range strings.Split(config, "\n") {
 		if is(line) {
 			return true
@@ -293,7 +293,7 @@ func HasInclude(config, want string) bool {
 func EnsureInclude(home, want string) (bool, error) {
 	added := false
 	err := updateSSHConfig(home, true, func(config string, _ bool) (string, error) {
-		added = !HasInclude(config, want)
+		added = !HasInclude(home, config, want)
 		if !added {
 			return config, nil
 		}

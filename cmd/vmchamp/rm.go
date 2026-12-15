@@ -221,7 +221,9 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 		}
 	}
 	gone := append(sure, ask...)
+	var keys []string
 	for _, l := range gone {
+		keys = append(keys, sshKeysIn(l.Paths)...)
 		for _, path := range l.Paths {
 			// Homes hold read-only dirs os.RemoveAll cannot empty, and files of
 			// other users.
@@ -234,7 +236,14 @@ func removeLeftovers(ctx context.Context, ls []check.Leftover, yes, interactive 
 		fmt.Fprintln(out, "nothing removed")
 		return nil
 	}
-	fmt.Fprintf(out, "removed %d %s\n", len(gone), plural(len(gone), "leftover"))
+	// The ssh keys only they had.
+	forgotten, warns := sshForget(keys)
+	line := fmt.Sprintf("removed %d %s", len(gone), plural(len(gone), "leftover"))
+	if f := sshForgotten(forgotten); f != "" {
+		line += ", " + f
+	}
+	fmt.Fprintln(out, line)
+	printSSHWarnings(out, warns)
 	return nil
 }
 
@@ -380,7 +389,7 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 			return err
 		}
 	}
-	var old *settings.Settings // for its devices' access rules
+	var old *settings.Settings // for its devices' access rules and its ssh keys
 	if path, err := p.SettingsFile(); err == nil {
 		old, _ = settings.Load(path)
 	}
@@ -388,6 +397,12 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 		return err
 	} else if gone {
 		removed = append(removed, "settings")
+	}
+	// The ssh keys only this machine had: no other one could use them,
+	// and auth ssh load would load them on.
+	forgotten, sshWarns := sshForget(sshKeysOf(old))
+	if f := sshForgotten(forgotten); f != "" {
+		removed = append(removed, f)
 	}
 	var pruned []string
 	// A vm's custom layer goes here: its owner (CustomFile) is gone.
@@ -413,6 +428,7 @@ func rmOne(ctx context.Context, p *project.Project, home string, force, yes bool
 	for _, note := range notes {
 		ui.Warn(os.Stdout, "%s", note)
 	}
+	printSSHWarnings(os.Stdout, sshWarns)
 	unusedHint(old, pluggedUSB)
 	return nil
 }
@@ -498,8 +514,9 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 	task.Phase("removing")
 	var removed []string
 	count := map[string]int{}
-	var kinds []string
+	var kinds, keys []string
 	for _, l := range append(sure, ask...) {
+		keys = append(keys, sshKeysIn(l.Paths)...)
 		for _, path := range l.Paths {
 			// Homes hold read-only dirs os.RemoveAll cannot empty, and files of
 			// other users.
@@ -518,6 +535,11 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 	}
 	for _, k := range kinds {
 		removed = append(removed, fmt.Sprintf("%d %s", count[k], plural(count[k], k)))
+	}
+	// The ssh keys only they had.
+	forgotten, sshWarns := sshForget(keys)
+	if f := sshForgotten(forgotten); f != "" {
+		removed = append(removed, f)
 	}
 
 	if len(kept) == 0 {
@@ -574,6 +596,7 @@ func rmAll(ctx context.Context, home string, force, yes bool) error {
 	if len(repos) > 0 {
 		fmt.Println(keptRepos(repos, "vmchamp rm --all --force"))
 	}
+	printSSHWarnings(os.Stdout, sshWarns)
 	return nil
 }
 

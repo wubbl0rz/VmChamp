@@ -9,6 +9,8 @@ import (
 	"unicode"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // Use is what a sign request of a machine is for, as far as its data
@@ -62,17 +64,32 @@ func (u Use) With(key string) string {
 	return u.String() + " with " + key
 }
 
-// maxField bounds a name read from sign data for the question.
-const maxField = 64
+// maxField bounds a name read from sign data for the question: the
+// title is short, and what follows the name (the host, the key) must
+// stay in sight.
+const maxField = 32
 
 // What reads a sign request's data. sid, if not nil, is the session id
 // a checked session binding of the connection named, with host its
-// destination: a login whose data has that session id gets host.
+// destination: a login whose data has that session id gets host. A
+// login that names the server's host key itself (hostboundMethod) is
+// UseOther with a binding: What does not know the bound key (what does).
 func What(data []byte, sid []byte, host string) Use {
+	return what(data, sid, nil, host)
+}
+
+// what is What with boundKey, the host key (as on the wire) of the
+// checked session binding that named sid. A login that names the
+// server's host key must name that one: else its data and the binding
+// disagree about the destination, and the question says neither.
+func what(data, sid, boundKey []byte, host string) Use {
 	if ns, ok := sigNamespace(data); ok {
 		return Use{Kind: UseSig, Namespace: ns}
 	}
-	if s, user, ok := loginUser(data); ok {
+	if s, user, hostKey, ok := loginUser(data); ok {
+		if hostKey != nil && sid != nil && !sameKey(hostKey, boundKey) {
+			return Use{Kind: UseOther}
+		}
 		u := Use{Kind: UseLogin, User: user}
 		if sid != nil && bytes.Equal(s, sid) {
 			u.Host = host
@@ -105,26 +122,59 @@ func sigNamespace(data []byte) (string, bool) {
 	return printable(ns), true
 }
 
+// hostboundMethod is the userauth method OpenSSH (8.9 and later) signs
+// instead of "publickey" when the server offers it (OpenSSH's PROTOCOL,
+// "publickey-hostbound-v00@openssh.com"): the same request with one
+// more field at its end, string server host key.
+const hostboundMethod = "publickey-hostbound-v00@openssh.com"
+
 // loginUser reads RFC 4252's publickey request: string session id, byte
 // SSH_MSG_USERAUTH_REQUEST (50), string user, string service, string
-// "publickey", bool true, string algorithm, string key.
-func loginUser(data []byte) (sid []byte, user string, ok bool) {
+// "publickey", bool true, string algorithm, string key. Or the same with
+// hostboundMethod and, last, string server host key: hostKey, else nil.
+func loginUser(data []byte) (sid []byte, user string, hostKey []byte, ok bool) {
 	sid, rest, ok := sshString(data)
 	if !ok || len(rest) < 1 || rest[0] != 50 {
-		return nil, "", false
+		return nil, "", nil, false
 	}
 	u, rest, ok := sshString(rest[1:])
 	if !ok {
-		return nil, "", false
+		return nil, "", nil, false
 	}
 	if _, rest, ok = sshString(rest); !ok {
-		return nil, "", false
+		return nil, "", nil, false
 	}
 	m, rest, ok := sshString(rest)
-	if !ok || string(m) != "publickey" || len(rest) < 1 || rest[0] != 1 {
-		return nil, "", false
+	if !ok || len(rest) < 1 || rest[0] != 1 {
+		return nil, "", nil, false
 	}
-	return sid, printable(u), true
+	switch string(m) {
+	case "publickey":
+	case hostboundMethod:
+		rest = rest[1:]
+		for range 2 { // algorithm, key
+			if _, rest, ok = sshString(rest); !ok {
+				return nil, "", nil, false
+			}
+		}
+		if hostKey, rest, ok = sshString(rest); !ok || len(hostKey) == 0 || len(rest) != 0 {
+			return nil, "", nil, false
+		}
+	default:
+		return nil, "", nil, false
+	}
+	return sid, printable(u), hostKey, true
+}
+
+// sameKey tells whether the public keys a and b (as on the wire) are one
+// key. Not if either does not parse.
+func sameKey(a, b []byte) bool {
+	ka, err := ssh.ParsePublicKey(a)
+	if err != nil {
+		return false
+	}
+	kb, err := ssh.ParsePublicKey(b)
+	return err == nil && bytes.Equal(ka.Marshal(), kb.Marshal())
 }
 
 // sshString cuts an SSH string (uint32 length, bytes) off b.
@@ -139,12 +189,17 @@ func sshString(b []byte) (s, rest []byte, ok bool) {
 	return b[4 : 4+n], b[4+n:], true
 }
 
-// printable is b as text for the question: printable runes only, at most
-// maxField of them, else "?".
+// printable is b as text for the question: printable runes only ("?"
+// for others), none that shows as a blank (ui.Blank, as in the notices
+// of the bridge: a name padded with them looks like a name and more
+// words), at most maxField of them and then "…"; "?" if nothing is left.
 func printable(b []byte) string {
 	var sb strings.Builder
 	n := 0
 	for _, r := range string(b) {
+		if ui.Blank(r) {
+			continue
+		}
 		if n == maxField {
 			sb.WriteString("…")
 			break

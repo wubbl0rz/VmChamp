@@ -43,7 +43,7 @@ func TestSSHConfig(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, c)
 		}
 	}
-	if !HasInclude("Host *\nInclude ~/.ssh/vmchamp/*.conf\n", IncludeLine) || HasInclude("Include ~/.ssh/other/*\n", IncludeLine) {
+	if !HasInclude("", "Host *\nInclude ~/.ssh/vmchamp/*.conf\n", IncludeLine) || HasInclude("", "Include ~/.ssh/other/*\n", IncludeLine) {
 		t.Error("HasInclude wrong")
 	}
 }

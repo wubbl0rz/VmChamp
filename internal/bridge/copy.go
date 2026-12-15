@@ -147,15 +147,7 @@ func isFormat(r rune) bool {
 	return unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029
 }
 
-// blankRunes are letters and marks outside Cf (format) that show as
-// nothing, or as a blank, in a terminal and most fonts: the Hangul
-// fillers U+3164, U+115F, U+1160 and U+FFA0, the braille blank U+2800
-// and the combining grapheme joiner U+034F. A command with one looks
-// like another (audit VV-3); no text needs them. Variation selectors
-// stay (emoji).
-var blankRunes = map[rune]bool{0x3164: true, 0x115F: true, 0x1160: true, 0xFFA0: true, 0x2800: true, 0x034F: true}
-
-// blank is the first blank character (blankRunes) in the UTF-8 b, or a
+// blank is the first blank character (ui.Blank) in the UTF-8 b, or a
 // combining mark (Unicode M) at the start of b or of a line, with
 // nothing to combine with: one there combines with what the terminal
 // shows before the paste (the prompt), or with nothing. Its byte offset;
@@ -164,7 +156,7 @@ var blankRunes = map[rune]bool{0x3164: true, 0x115F: true, 0x1160: true, 0xFFA0:
 func blank(b []byte) (rune, int) {
 	lineStart := true
 	for i, r := range string(b) {
-		if blankRunes[r] || lineStart && unicode.Is(unicode.M, r) {
+		if ui.Blank(r) || lineStart && unicode.Is(unicode.M, r) {
 			return r, i
 		}
 		lineStart = r == '\n' || r == '\r'

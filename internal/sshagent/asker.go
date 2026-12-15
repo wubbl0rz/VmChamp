@@ -30,9 +30,6 @@ type Asker struct {
 // ConfirmCommand is the command in the machine that answers with a code.
 const ConfirmCommand = "vmchamp-confirm"
 
-// ForWindow is the word before the code that allows for AllowWindow.
-const ForWindow = "10m"
-
 // QuestionText is q's notice: its title and body, code included. Short:
 // a notification shows little, and the words must be in it. The command
 // has a line of its own: a desktop that wraps the body (KDE) would break

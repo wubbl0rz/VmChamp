@@ -437,6 +437,10 @@ func codexStartRenew(ctx context.Context, out startOut, l codexauth.Login) (code
 		err = errNoCodexLoginMachine
 	}
 	if err != nil {
+		// Noted as a bridge does: the next start waits (codexBackoff).
+		if wctx.Err() == nil {
+			codexNotes.failNote(fmt.Errorf("starting the login machine: %w", err), time.Now())
+		}
 		return l, err
 	}
 	var rerr error
@@ -654,7 +658,13 @@ func codexLogout(ctx context.Context, w io.Writer, p *project.Project) error {
 	if err != nil {
 		return err
 	}
-	if _, lerr := codexHostLogin(); m == nil || errors.Is(lerr, errCodexNoLogin) && !errors.Is(lerr, errCodexOtherLogin) {
+	_, lerr := codexHostLogin()
+	if m == nil && lerr == nil {
+		// Removed outside vmchamp: its home still holds the login, which
+		// the bridges hand on.
+		return loginLeftError("codex")
+	}
+	if m == nil || errors.Is(lerr, errCodexNoLogin) && !errors.Is(lerr, errCodexOtherLogin) {
 		// Nothing for Codex to log out of; a note of an ended login goes.
 		codexNotes.endClear()
 		codexNotes.failClear()
@@ -898,7 +908,7 @@ func codexAsk(ctx context.Context, w io.Writer, r *authReport, now time.Time) {
 // problems go to r. It asks no machine.
 func codexPart(ctx context.Context, w io.Writer, r *authReport, p *project.Project, now time.Time) error {
 	m, err := authMachine(ctx, p)
-	if err != nil {
+	if err != nil && !loginTaken(r, err) {
 		return err
 	}
 	l, lerr := codexHostLogin()

@@ -32,17 +32,18 @@ func TestConfirmScript(t *testing.T) {
 				out, _ := c.CombinedOutput()
 				return string(out), c.ProcessState.ExitCode()
 			}
+			const notCode = "error: a code is two words, as in: vmchamp-confirm cloud-fox\n  vmchamp-confirm --help\n"
 			var got []string
 			e.confirm = func(code string) string {
 				got = append(got, code)
 				switch code {
 				case "cloud-fox":
 					return "ok"
-				case "10m cloud-fox":
-					return "ok-10m"
 				case "blue-lamp":
 					return "ok-later"
-				case "no":
+				case "lock-me":
+					return "locked"
+				case "no-one":
 					return "none"
 				}
 				return "wrong"
@@ -56,17 +57,24 @@ func TestConfirmScript(t *testing.T) {
 				code int
 			}{
 				{[]string{"lazy-cat"}, "error: wrong code: one more try\n", 1},
-				{[]string{"no"}, "error: no question is open (2 minutes are over, or it was answered)\n", 1},
+				{[]string{"no-one"}, "error: no question is open (2 minutes are over, or it was answered)\n", 1},
 				{[]string{"cloud-fox"}, "allowed\n", 0},
-				{[]string{"10m", "cloud-fox"}, "allowed for 10 minutes\n", 0},
 				{[]string{"blue-lamp"}, "allowed · run the command again within 2 min\n", 0},
 				{[]string{"cloud", "fox"}, "error: wrong code: one more try\n", 1},
+				{[]string{"lock-me"}, "error: too many wrong codes: locked · the notification on the host says until when\n", 1},
+				// Not two words of letters: a usage error, the host is
+				// not asked and no try is spent.
+				{[]string{"5m", "cloud-fox"}, notCode, 1},
+				{[]string{"cloud"}, notCode, 1},
+				{[]string{"cloud-fox-x"}, notCode, 1},
+				{[]string{"cloud-fox;id"}, notCode, 1},
+				{[]string{"*", "fox"}, notCode, 1},
 			} {
 				if out, code := run(tc.args...); code != tc.code || out != tc.out {
 					t.Errorf("%q: %d %q, want %d %q", tc.args, code, out, tc.code, tc.out)
 				}
 			}
-			if strings.Join(got, "|") != "lazy-cat|no|cloud-fox|10m cloud-fox|blue-lamp|cloud fox" {
+			if strings.Join(got, "|") != "lazy-cat|no-one|cloud-fox|blue-lamp|cloud fox|lock-me" {
 				t.Errorf("the host got %q", got)
 			}
 		})

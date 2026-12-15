@@ -1003,3 +1003,47 @@ func TestRunCopySlow(t *testing.T) {
 		}
 	}
 }
+
+// vmchamp-confirm's requests are rate limited as the others: ConfirmBurst
+// at once, then ConfirmRate a second. One over that is refused before its
+// code is looked at, so no machine guesses codes at its own pace.
+func TestServeConfirmLimit(t *testing.T) {
+	now := time.Now()
+	var typed []string
+	var log syncBuf
+	s := &server{c: Config{Now: func() time.Time { return now }, Confirm: func(code string) string { typed = append(typed, code); return "wrong" }},
+		log: &logger{w: &log}, confirms: newLimiter(ConfirmBurst, ConfirmRate), fwds: map[int]*forward{}, served: newGate(), fwdCtx: context.Background()}
+	line := func(id int) string {
+		return fmt.Sprintf("%sconfirm %s %d\n", Prefix, base64.StdEncoding.EncodeToString([]byte("cloud-fox")), id)
+	}
+	in := readyLine + "\n"
+	for i := range ConfirmBurst + 3 {
+		in += line(i + 1)
+	}
+	var out bytes.Buffer
+	s.serve(strings.NewReader(in), &out)
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) != ConfirmBurst+3 || len(typed) != ConfirmBurst {
+		t.Fatalf("%d answers, %d codes looked at, want %d and %d:\n%s", len(lines), len(typed), ConfirmBurst+3, ConfirmBurst, out.String())
+	}
+	for i, l := range lines {
+		id := fmt.Sprint(i + 1)
+		want := AnswerText(id, "wrong")
+		if i >= ConfirmBurst {
+			want = Answer(id, errors.New("too many requests, try again in a moment"))
+		}
+		if l+"\n" != want {
+			t.Errorf("answer %d: %q, want %q", i+1, l, want)
+		}
+	}
+	if n := strings.Count(log.String(), "dropped confirm request"); n != 3 {
+		t.Errorf("%d dropped in the log, want 3:\n%s", n, log.String())
+	}
+	// One more every ten seconds.
+	now = now.Add(time.Duration(float64(time.Second) / ConfirmRate))
+	out.Reset()
+	s.serve(strings.NewReader(readyLine+"\n"+line(20)+line(21)), &out)
+	if len(typed) != ConfirmBurst+1 {
+		t.Errorf("ten seconds later: %d codes looked at, want %d", len(typed), ConfirmBurst+1)
+	}
+}

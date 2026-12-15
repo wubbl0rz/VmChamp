@@ -42,7 +42,7 @@ func StaleSetups(home string, current Setup, gone func(configDir string) bool) [
 	}
 	if b, err := os.ReadFile(sshConfigPath(home)); err == nil {
 		for line := range strings.Lines(string(b)) {
-			if sub, ok := includeSetup(line); ok && sub != "" {
+			if sub, ok := includeSetup(home, line); ok && sub != "" {
 				subs[sub] = true
 			}
 		}

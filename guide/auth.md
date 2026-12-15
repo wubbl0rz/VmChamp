@@ -19,9 +19,9 @@ chosen keys of the vmchamp ssh agent ([ssh](#ssh-the-vmchamp-ssh-agent)).
 ## Usage
 
 ```text
-Usage: vmchamp auth [claude|codex|ssh COMMAND]
+Usage: vmchamp auth [COMMAND]
 
-Log in once and reuse the login in your machines. Shows the status.
+Log in once, reuse it in your machines. Without a command, show the status.
 
 EXPERIMENTAL:
   Some commands are marked as experimental. Please read their --help
@@ -35,9 +35,9 @@ Commands:
   rm      take the login of a tool out of a machine
 
 Options:
-  -m, --machine NAME|DIR  add, rm: that machine, not the one of this directory
+  -m, --machine NAME|DIR  add, rm: the machine, not the one of this directory
   --confirm               ssh add: ask before each use of the key
-  --name NAME             ssh add: a name for the key
+  --name NAME             ssh add: name the key; default: its file name
   -h, --help              show this help
 
 Examples:
@@ -49,7 +49,7 @@ Examples:
 `vmchamp auth claude status` shows it: the login machine, until when the
 token holds, when the sign-in ends and the machines with `auth = claude`
 (never the token). Then Codex's, as `vmchamp auth codex status` shows it.
-Then ssh's, as
+Then the ssh part, as
 `vmchamp auth ssh` shows it: the vmchamp ssh agent, its keys and the machines
 with `auth = ssh`. Problems come last, each with the command that fixes
 it. `vmchamp auth` starts no machine: it shows what the host read and
@@ -134,6 +134,9 @@ browser login per machine. With it you log in once:
    `filtered` with one rule: `allow name/https @claude-code:@https`. It
    installs Claude Code there with mise (below) and runs `claude auth
    login`: open the URL it shows in your browser and paste the code back.
+   A project machine that already has the name `auth` is never taken for
+   it: the auth commands then refuse and name the command that frees
+   the name.
    Then it stops the login machine.
 2. `vmchamp auth add -m NAME claude` for each machine that should use it
    (none by default; it sets the setting `auth`, the row `logins` of
@@ -144,8 +147,11 @@ the login, and the only one that keeps it; vmchamp never talks to Anthropic
 itself. The login machine runs only while it is needed: a few minutes
 around each renewal of the token (below), for `vmchamp auth claude
 login`, `status`, `refresh` and `logout`. It is stopped the rest of the time;
-`vmchamp auth` says so (`auth · stopped · starts to renew`). It has no
-sudo: it holds the refresh token and needs root for nothing.
+`vmchamp auth` says so (`auth · stopped · starts to renew`). It has no sudo:
+it holds the refresh token and needs root for nothing. Only one command or
+renewal uses the login machine at a time: `login`, `refresh`, `status` and
+`logout` wait up to 3 minutes for another, then say
+`the login machine is in use`.
 
 ### Install and updates
 
@@ -176,15 +182,17 @@ takes uploads. Rules of your own are never touched.
   is a directory on your disk (below `~/.local/share/vmchamp/home/`), so
   the file is there also while the login machine is stopped.
 - vmchamp reads the access token from that file to hand it to your
-  machines: the access token, when it expires and its scopes, never the
-  refresh token. It keeps no copy: not in a file of its own, and in memory
-  only for the hand-over. A machine writes its own home, so vmchamp reads
-  the file with care: no symlink below the home is followed, and only a
-  regular file of yours of at most 1 MiB is read.
+  machines: the access token, when it expires and its scopes, and what the
+  login is, no secret (the plan, the rate limit tier, the IDs of the account
+  and the organisation), never the refresh token. It keeps no copy: not in a
+  file of its own, and in memory only for the hand-over. A machine writes
+  its own home, so vmchamp reads the file with care: no symlink below the
+  home is followed, and only a regular file of yours of at most 1 MiB is
+  read.
 - vmchamp in each machine with `auth = claude` writes the token into
   `~/.claude/.credentials.json` of the machine as the machine user: a new file
-  of mode 0600, renamed over the old one, other entries kept (connectors'
-  logins). The host never writes into a home.
+  of mode 0600, renamed over the old one, other entries kept (the logins
+  of connectors). The host never writes into a home.
 - `vmchamp start` looks in the machine before the session: a token there
   that still holds stays as it is. One that has expired while the machine
   was stopped is replaced by the one of the login machine, so Claude Code starts
@@ -224,10 +232,11 @@ hours ahead, and the login machine need not run in between:
 - The bridges of the running machines with `auth = claude` watch the
   expiry of the token in the login machine. 10 minutes before it, one of them
   (a lock picks one) starts the login machine, so it is up in time, and
-  updates Claude Code there if that is due. In the token's last 4 minutes
-  it runs `claude doctor` there, puts the new token into every running
-  machine with `auth = claude` and stops the login machine again. A machine
-  it did not reach gets the token from its own bridge within seconds.
+  updates Claude Code there if that is due. In the last 4 minutes of the
+  token it runs `claude doctor` there, puts the new token into every
+  running machine with `auth = claude` and stops the login machine again. A
+  machine it did not reach gets the token from its own bridge within
+  seconds.
 - A start or a renewal that fails is tried again every minute, the login
   machine left up, also after the token has expired (after 30 minutes of
   failing, every 5 minutes): the sign-in holds for weeks, so the first try
@@ -310,9 +319,10 @@ How it works:
   `codex logout` there only deletes the file (the bridge puts it back).
   `CODEX_HOME` is not set by vmchamp.
 - A machine whose Codex has a login of its own is left alone: vmchamp never
-  overwrites nor removes it. A file is vmchamp's only with that mode, an
-  empty refresh token and no API key; anything else (a ChatGPT login of the
-  machine, an API key, a file vmchamp cannot read) is a login of its own.
+  overwrites nor removes it. A file counts as written by vmchamp only with
+  that mode, an empty refresh token and no API key; anything else (a
+  ChatGPT login of the machine, an API key, a file vmchamp cannot read) is
+  a login of its own.
 - `vmchamp start` hands the login on before the session; while a machine
   runs, its bridge looks every 10 seconds at the file of the login machine
   and every minute into the machine, and hands a new token on within
@@ -328,10 +338,16 @@ How it works:
   than 26 hours, and only while a machine with `auth = codex` runs (its
   bridge does it) or when one starts; and whatever its age when less than
   2 days of it are left. `vmchamp auth codex refresh` renews it now. A
-  renewal that fails is tried again after 15 minutes, from an hour of
-  failing on every hour (each try is a start of the login machine, and
-  the token holds for days), and `vmchamp auth` says what fails and since
-  when.
+  renewal that fails is tried again after 15 minutes; after an hour of
+  failing, once an hour. Each try by a bridge is a start of the login
+  machine, and the token holds for days. Between two starts of the login
+  machine for a renewal there are at least 15 minutes, also after one that
+  worked. Only the start of a machine whose token has expired does not wait
+  for that. During the wait after a failure nothing tries: not a start, not
+  a renewal in the same start. A start with an expired token then warns and
+  names `vmchamp auth codex refresh`, which always tries at once. A reboot
+  of the host ends the wait. `vmchamp auth` says what fails, since when and
+  how often it is tried again.
 - Codex in the login machine is updated as Claude Code is: when the login
   machine is up anyway and the last update is a day or more ago.
 - Whether the login is still active, only Codex in the login machine is
@@ -371,6 +387,17 @@ What to know:
   experimental in Codex (tried with Codex 0.174.0): the part most likely to
   break with a Codex update.
 
+### Codex and Antigravity
+
+In network mode `filtered`, the groups `@codex` and `@antigravity` allow
+what each needs (`vmchamp filter groups`):
+`vmchamp filter add allow name/https @codex:@https`. Neither has its
+telemetry. Codex's installer falls back to GitHub (`@github`); Antigravity's
+downloads come from `storage.googleapis.com`, which serves anyone's buckets,
+so it is not in the group: allow it only while you install or update.
+A machine that gets its Codex login from `vmchamp auth codex` needs only
+`@codex-run`.
+
 ### ssh: the vmchamp ssh agent
 
 A machine with `auth = ssh` gets only the keys you give it, and asks you
@@ -392,8 +419,10 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   not load stops the start with an error naming `vmchamp auth ssh load`;
   so does one with a passphrase without a terminal to ask on. No lifetime: a key stays until a reboot,
   `vmchamp auth ssh unload`, or until `vmchamp auth ssh rm` takes it from
-  the last machine that has it. `vmchamp rm` of a machine does not unload
-  its keys.
+  the last machine that has it. `vmchamp rm` of a machine does the same
+  for the keys that no other machine has: it forgets and unloads them (the
+  key files stay). `vmchamp auth ssh rm KEY` also forgets a key that no
+  machine has.
 - **What vmchamp records** of a key, in `~/.config/vmchamp/ssh-keys/NAME.toml`:
   its name, the path of the private key and the SHA256 fingerprint of its
   `.pub` (no secret). A key file whose key is not that one any more is not
@@ -405,22 +434,34 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   in front of the vmchamp ssh agent. It lists only the keys of the machine (setting
   `ssh_keys`, by their names), signs only with them and refuses all else
   (adding, removing, locking keys). The ssh entry of the machine forwards it
-  (`ForwardAgent "<socket>"`), from its next start; editors'
-  (`vmchamp-open`) and root's never. Agent forwarding needs OpenSSH 8.2 on
-  the host.
+  (`ForwardAgent "<socket>"`), from its next start; the entries for
+  editors (`vmchamp-open`) and for root never. Agent forwarding needs
+  OpenSSH 8.2 on the host.
 - **Confirm.** For a key with `:confirm` (`ssh_keys = ["signing:confirm"]`)
   each use waits for you, at most 2 minutes, then it is denied. The host
   shows a notification each time: `api · sign a git commit or tag with
   signing`, or `api · log in as git@github.com with signing` (the host
   named by the checked session binding of the machine and your `known_hosts`),
   and `allow with: vmchamp-confirm cloud-fox`. Those two code words typed
-  in the machine allow that one use, `vmchamp-confirm 10m cloud-fox` that
-  key in that machine for 10 minutes; two wrong tries deny it. The
-  notification is urgent and stays until the question is over; vmchamp
-  then takes it away. Without a desktop (over ssh) the notice comes as
-  OSC 777 in your terminal, which knows no urgency and no end. Where
-  neither reaches you, the use is denied at once (a line in the bridge
-  log says so).
+  in the machine allow that one use; two wrong tries deny it. A machine
+  has one question open at a time: a second use waits for the first, and a
+  new question replaces one whose command you ended. Four wrong codes
+  within an hour lock the machine out of its keys with confirm for a
+  minute, twice as long each time it happens again, up to an hour: every
+  use is then refused without a question, and no code is taken (in the
+  machine: `too many wrong codes: locked`). The host says so once per
+  lockout, in a notification that is not urgent (`api · keys with confirm
+  locked`, `4 wrong codes · locked for 1m until 14:32:10`) and in
+  `vmchamp logs --bridge`. A code that allows a use starts the count
+  over, and so does a day without a lockout. A command you run again
+  after a denied question is asked about at once; after two questions in
+  a row that were not allowed the next one comes not before 5 seconds
+  after the last, later each time, up to 2 minutes, and an allowed one
+  ends that. The notification of a question is urgent and stays until the
+  question is over; vmchamp then takes it away. Without a desktop (over ssh)
+  the notice comes as OSC 777 in your terminal, which knows no urgency and
+  no end. Where neither reaches you, the use is denied at once (a line in
+  the bridge log says so).
   The command that asked blocks its terminal meanwhile. In the same
   terminal: end it with Ctrl-C, type the words, and run it again within
   2 minutes: the answer then counts once for the next use of the same
@@ -439,18 +480,7 @@ While a machine may use a key, whatever runs in it as its user can sign
 with it: log in where the key may, push where it may push. It cannot read
 or copy the key. For machines you trust less, use `--confirm`, and keys
 that may do little (a deploy key, a signing key). Keys that are no files
-(a password manager's agent, a hardware key) are not supported yet.
-
-### Codex and Antigravity
-
-In network mode `filtered`, the groups `@codex` and `@antigravity` allow
-what each needs (`vmchamp filter groups`):
-`vmchamp filter add allow name/https @codex:@https`. Neither has its
-telemetry. Codex's installer falls back to GitHub (`@github`); Antigravity's
-downloads come from `storage.googleapis.com`, which serves anyone's buckets,
-so it is not in the group: allow it only while you install or update.
-A machine that gets its Codex login from `vmchamp auth codex` needs only
-`@codex-run`.
+(the agent of a password manager, a hardware key) are not supported yet.
 
 ## vmchamp auth add
 
@@ -461,7 +491,7 @@ Give a machine the login of a tool: claude and codex within seconds, ssh
 from the next vmchamp start.
 
 Options:
-  -m, --machine NAME|DIR  that machine, not the one of this directory
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -493,7 +523,7 @@ Take the login of a tool out of a machine: claude and codex within seconds
 (a login of its own stays), the ssh keys at once.
 
 Options:
-  -m, --machine NAME|DIR  that machine, not the one of this directory
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -504,17 +534,18 @@ Examples:
 It takes the tools out of the setting `auth`. `claude` and `codex`: within
 seconds the
 bridge takes the login out of the machine; a login of its own
-stays. `ssh`: the
-machine loses its keys at once; the next `vmchamp start` writes the ssh
-entry without the agent.
+stays. `ssh`: the machine loses its keys at once; the next `vmchamp start`
+writes the ssh entry without the agent. Its list of keys (setting
+`ssh_keys`) stays, and the keys stay loaded: `vmchamp auth add ssh` gives
+them back as they were. `vmchamp auth ssh rm KEY` takes one away for good.
 
 ## vmchamp auth ssh
 
 ```text
 Usage: vmchamp auth ssh [COMMAND]
 
-The vmchamp ssh agent: a machine with auth = ssh sees and uses only
-the keys you gave it, and asks you first for those with --confirm.
+Give machines chosen ssh keys through the vmchamp ssh agent. Keys added
+with --confirm ask you before each use. Without a command, show the status.
 
 Commands:
   status  show the vmchamp ssh agent, its keys and the machines that use them
@@ -539,8 +570,8 @@ command say the rest; [ssh](#ssh-the-vmchamp-ssh-agent) how it works.
 ```text
 Usage: vmchamp auth ssh status
 
-Show the vmchamp ssh agent, its keys (name, fingerprint, loaded or not)
-and the machines with auth = ssh with their keys.
+Show the vmchamp ssh agent, its keys and whether they are loaded.
+List the machines with auth = ssh and their keys.
 
 Options:
   -h, --help  show this help
@@ -558,9 +589,9 @@ Give the project machine the private key FILE (.pub beside it):
 ssh-add loads it into the vmchamp ssh agent; vmchamp keeps no secret.
 
 Options:
-  -m, --machine NAME|DIR  that machine, not the one of this directory
-  --confirm               ask before each use (notification, code words)
-  --name NAME             the name of the key (default: its file name)
+  -m, --machine NAME|DIR  the machine, not the one of this directory
+  --confirm               ask before each use of the key
+  --name NAME             name the key; default: its file name
   -h, --help              show this help
 
 Examples:
@@ -577,18 +608,19 @@ A key of that name with another file or fingerprint is refused (take
 another `--name`); the same key under another name too. The machine needs
 settings (start it once); `auth ssh add` sets `auth = ssh` for it. Adding
 the same key again with or without `--confirm` switches the question on or
-off, at once.
+off, at once. A key that does not load (a wrong passphrase, no terminal) is
+added anyway, with a warning that names `vmchamp auth ssh load`.
 
 ## vmchamp auth ssh rm
 
 ```text
 Usage: vmchamp auth ssh rm [-m NAME|DIR] KEY
 
-Take the key KEY from the project machine, at once. A key no machine
-has any more is forgotten and taken out of the vmchamp ssh agent.
+Take the key KEY from the project machine, at once. vmchamp forgets and
+unloads a key that no machine has any more.
 
 Options:
-  -m, --machine NAME|DIR  that machine, not the one of this directory
+  -m, --machine NAME|DIR  the machine, not the one of this directory
   -h, --help              show this help
 
 Examples:
@@ -600,7 +632,7 @@ Examples:
 ```text
 Usage: vmchamp auth ssh load
 
-Load every recorded key into the vmchamp ssh agent, after a reboot say;
+Load every recorded key into the vmchamp ssh agent, e.g. after a reboot.
 ssh-add asks for passphrases. A start loads the keys of its machine itself.
 
 Options:
@@ -677,8 +709,8 @@ current one on), `at its next start` (stopped), `none yet`, `old token`
 (it has a token, but there is no login any more), or `own login`
 (a login of its own, left alone). vmchamp notes that when a machine gets a
 token, and its bridge when it looks into the machine
-(`~/.local/share/vmchamp/auth/claude-machines/`: the token's fingerprint
-and expiry, never the token), so the status asks none of your machines. A
+(`~/.local/share/vmchamp/auth/claude-machines/`: the fingerprint of the token
+and its expiry, never the token), so the status asks none of your machines. A
 stopped machine keeps the last token it got; its start replaces one that
 does not hold any more.
 
@@ -714,8 +746,8 @@ Claude Code has emptied its login file. When Claude Code gives no answer
 ```text
 Usage: vmchamp auth claude login
 
-Log Claude Code in with your browser, in the login machine auth (made
-at first, stopped after). From then on it starts only to renew the token.
+Log Claude Code in with your browser, in the login machine auth. vmchamp
+makes it the first time, stops it after and starts it only to renew the token.
 
 Options:
   -h, --help  show this help
@@ -724,9 +756,12 @@ Examples:
   vmchamp auth claude login
 ```
 
-Run it in a terminal: the browser login needs one. The running machines
-with `auth = claude` get the token at once. Run again when already logged
-in, it starts the login machine, sees that it is logged in and stops it.
+Run it in a terminal: the browser login needs one. Without a terminal it
+makes the login machine and installs Claude Code, then stops with
+`no terminal for the browser login`. The running machines with
+`auth = claude` get the token at once. Run again when already logged in, it
+starts the login machine, sees that it is logged in and stops it; it needs
+no terminal then.
 A login machine made by an older vmchamp is stopped after its next use and
 replaced without a question at its next start when it is outdated; its
 home, with the login, stays. It keeps its setting `sudo`: for one without
@@ -737,8 +772,8 @@ sudo, `vmchamp rm -m auth` and log in again.
 ```text
 Usage: vmchamp auth claude refresh
 
-Start the login machine, have Claude Code renew the token, hand it to
-the running machines and stop it. It renews only in the last minutes.
+Renew the token: start the login machine, have Claude Code renew it, hand
+it to the running machines. Claude Code renews only in the last minutes.
 
 Options:
   -h, --help  show this help
@@ -844,8 +879,9 @@ as for [claude](#vmchamp-auth-claude-status).
 First it starts the login machine (stopped again after, unless it ran
 already) and asks Codex there whether the login is still active: Codex
 reads the rate limits of your plan, which is no model request and uses
-nothing of your plan. While the login machine is up, a renewal that is due
-is done too. When OpenAI refuses the login:
+nothing of your plan. Without a login it asks nothing and starts nothing.
+While the login machine is up, a renewal that is due is done too. When
+OpenAI refuses the login:
 
 ```text
 codex  login ended · experimental
@@ -865,8 +901,8 @@ gives no answer (no network), nothing changes and a warning says so.
 ```text
 Usage: vmchamp auth codex login
 
-Log Codex in with a device code, in the login machine auth (made at
-first, stopped after). From then on it starts only to renew the token.
+Log Codex in with a device code, in the login machine auth. vmchamp makes
+it the first time, stops it after and starts it only to renew the token.
 
 Options:
   -h, --help  show this help
@@ -875,11 +911,14 @@ Examples:
   vmchamp auth codex login
 ```
 
-Run it in a terminal: the login needs one. Codex shows a URL and a code:
-open the URL in your browser and enter the code there (ChatGPT may need
-"device code login" allowed in its security settings). The running machines
-with `auth = codex` get the token at once. Run again when already logged
-in, it starts the login machine, sees that it is logged in and stops it.
+Run it in a terminal: the login needs one. Without a terminal it makes the
+login machine and installs Codex, then stops with
+`no terminal for the login`. Codex shows a URL and a code: open the URL in
+your browser and enter the code there (ChatGPT may need "device code login"
+allowed in its security settings). The running machines with
+`auth = codex` get the token at once. Run again when already logged in, it
+starts the login machine, sees that it is logged in and stops it; it needs
+no terminal then.
 It works with a ChatGPT login only: an API key in the login machine is
 nothing vmchamp hands on.
 
@@ -888,8 +927,8 @@ nothing vmchamp hands on.
 ```text
 Usage: vmchamp auth codex refresh
 
-Start the login machine, have Codex renew the token now, hand it to the
-running machines and stop it. vmchamp does so about once a day by itself.
+Renew the token now in the login machine and hand it to the running
+machines. vmchamp does so about once a day by itself.
 
 Options:
   -h, --help  show this help
@@ -913,8 +952,8 @@ Without a login there it says `not logged in: vmchamp auth codex login`.
 ```text
 Usage: vmchamp auth codex logout
 
-Log Codex out in the login machine: OpenAI then refuses the tokens of all
-machines at once, and their bridges take the login out of them.
+Log Codex out in the login machine. OpenAI then refuses the tokens of all
+machines at once; their bridges take the login out.
 
 Options:
   -h, --help  show this help

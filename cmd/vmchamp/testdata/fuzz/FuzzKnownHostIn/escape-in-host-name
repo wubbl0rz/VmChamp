@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("\x1bx ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP0XJDhaoMdbZPt4zWAvodmR/ev3axPFjtcC6sg16fYY\n")

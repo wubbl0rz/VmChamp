@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/claudeauth"
@@ -143,26 +144,35 @@ func (n loginNotes) endClear() error {
 
 func (n loginNotes) failFile() (string, error) { return authFile(string(n) + "-renew-failed") }
 
+// noteMem holds, for this process, the failure and the try of a renewal
+// whose note could not be written (the runtime dir full or read-only): the
+// pacing of the tries holds without the files, so a bridge does not start
+// the login machine at every round.
+var noteMem = struct {
+	sync.Mutex
+	fail  map[loginNotes]claudeFail
+	tried map[loginNotes]time.Time
+}{fail: map[loginNotes]claudeFail{}, tried: map[loginNotes]time.Time{}}
+
 // failLoad is the noted failure; ok is false without one.
 func (n loginNotes) failLoad() (f claudeFail, ok bool) {
-	path, err := n.failFile()
-	if err != nil {
-		return f, false
+	if path, err := n.failFile(); err == nil && readNote(path, &f) && !f.Last.IsZero() {
+		ok = true
+	} else {
+		f = claudeFail{}
 	}
-	if !readNote(path, &f) || f.Last.IsZero() {
-		return claudeFail{}, false
+	noteMem.Lock()
+	defer noteMem.Unlock()
+	if m, held := noteMem.fail[n]; held && (!ok || m.Last.After(f.Last)) {
+		return m, true
 	}
-	return f, true
+	return f, ok
 }
 
 // failNote notes that a renewal failed with err at now. A failure noted
 // long ago (no try since twice the slow pace) is another story: this one
 // starts anew.
 func (n loginNotes) failNote(err error, now time.Time) {
-	path, perr := n.failFile()
-	if perr != nil {
-		return
-	}
 	f, ok := n.failLoad()
 	if !ok || now.Sub(f.Last) > 2*n.slowGap() {
 		f.Since = now.UTC()
@@ -170,7 +180,17 @@ func (n loginNotes) failNote(err error, now time.Time) {
 	f.Last = now.UTC()
 	f.What = fmt.Sprintf("%.300s", err.Error())
 	b, _ := json.Marshal(f)
-	fsutil.WriteFile(path, append(b, '\n'), 0o600)
+	path, werr := n.failFile()
+	if werr == nil {
+		werr = fsutil.WriteFile(path, append(b, '\n'), 0o600)
+	}
+	noteMem.Lock()
+	defer noteMem.Unlock()
+	if werr != nil {
+		noteMem.fail[n] = f
+	} else {
+		delete(noteMem.fail, n)
+	}
 }
 
 func (n loginNotes) triedFile() (string, error) { return authFile(string(n) + "-renew-tried") }
@@ -178,12 +198,31 @@ func (n loginNotes) triedFile() (string, error) { return authFile(string(n) + "-
 // triedNote notes at now a start of the login machine for a renewal,
 // however it ends; tried is when the last one was.
 func (n loginNotes) triedNote(now time.Time) {
-	if path, err := n.triedFile(); err == nil {
-		fsutil.WriteFile(path, []byte(now.UTC().Format(time.RFC3339Nano)+"\n"), 0o600)
+	path, err := n.triedFile()
+	if err == nil {
+		err = fsutil.WriteFile(path, []byte(now.UTC().Format(time.RFC3339Nano)+"\n"), 0o600)
+	}
+	noteMem.Lock()
+	defer noteMem.Unlock()
+	if err != nil {
+		noteMem.tried[n] = now
+	} else {
+		delete(noteMem.tried, n)
 	}
 }
 
 func (n loginNotes) tried() (time.Time, bool) {
+	t, ok := n.triedRead()
+	noteMem.Lock()
+	defer noteMem.Unlock()
+	if m, held := noteMem.tried[n]; held && (!ok || m.After(t)) {
+		return m, true
+	}
+	return t, ok
+}
+
+// triedRead is tried as its file says.
+func (n loginNotes) triedRead() (time.Time, bool) {
 	path, err := n.triedFile()
 	if err != nil {
 		return time.Time{}, false
@@ -210,6 +249,9 @@ func (n loginNotes) slowGap() time.Duration {
 
 // failClear: the renewal works again.
 func (n loginNotes) failClear() {
+	noteMem.Lock()
+	delete(noteMem.fail, n)
+	noteMem.Unlock()
 	if path, err := n.failFile(); err == nil {
 		os.Remove(path)
 	}

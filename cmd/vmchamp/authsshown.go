@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"golang.org/x/crypto/ssh"
 
@@ -139,7 +140,11 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 		say("ssh agent: %v", err)
 		return nil
 	}
-	codes := &sshagent.Codes{}
+	// In the runtime dir, as the socket: a reboot inside the machine ends
+	// this bridge and starts a new one, which must not start the limits
+	// over.
+	guard := &sshagent.Guard{Machine: p.Name, File: strings.TrimSuffix(sock, ".sock") + ".confirm", Log: say, Notice: sshLockNotice(say)}
+	codes := &sshagent.Codes{Guard: guard}
 	ask := &sshagent.Asker{
 		Notice: func(title, body string) (func(), bool) {
 			end, way, why := desk.Question(title, body)
@@ -159,6 +164,7 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 		Confirm:  ask.Confirm,
 		HostName: knownHostName,
 		Log:      say,
+		Guard:    guard,
 	}
 	ask.Late = px.Late
 	go func() {
@@ -169,6 +175,22 @@ func serveSSHAgent(ctx context.Context, p *project.Project, desk *bridge.Desktop
 	}()
 	say("ssh agent: serving %s", sock)
 	return codes
+}
+
+// sshLockNotice is how the bridge tells the user that a lockout began
+// (sshagent.Guard.Notice): a notice that is not urgent, on a Desktop of
+// its own, so each replaces the one of the lockout before and no notice
+// of the machine (vmchamp-notify) takes its place. It does not wait for
+// the desktop. Tests replace it.
+var sshLockNotice = func(say func(string, ...any)) func(title, body string) {
+	desk := bridge.NewDesktop()
+	return func(title, body string) {
+		go func() {
+			if way, why := desk.Notice(title, body); way == bridge.NoticeNone {
+				say("ssh agent: the notice of the lockout reached nobody: %s", why)
+			}
+		}()
+	}
 }
 
 // knownHostName names a host key by the user's known_hosts (and the
@@ -206,6 +228,11 @@ func knownHostIn(path string, key []byte) string {
 		}
 		for _, h := range hosts {
 			if strings.HasPrefix(h, "|") || strings.ContainsAny(h, "*?!") {
+				continue
+			}
+			// The name goes into a notice: a line with control or blank
+			// characters names no host.
+			if strings.ContainsFunc(h, func(r rune) bool { return !unicode.IsPrint(r) || ui.Blank(r) }) {
 				continue
 			}
 			return strings.Trim(strings.SplitN(h, "]:", 2)[0], "[")
@@ -390,7 +417,8 @@ func sshAdd(ctx context.Context, w io.Writer, machine, file, name string, confir
 }
 
 // sshRm is vmchamp auth ssh rm [-m NAME] KEY: takes key from the project's
-// machine; a key no machine has any more is forgotten and unloaded.
+// machine; a key no machine has any more is forgotten and unloaded
+// (sshForget), also one that no machine had before.
 func sshRm(ctx context.Context, w io.Writer, machine, name string) error {
 	if err := settings.CheckSSHKeyName(name); err != nil {
 		return err
@@ -407,7 +435,24 @@ func sshRm(ctx context.Context, w io.Writer, machine, name string) error {
 	if err != nil {
 		return err
 	}
+	// What became of the key itself, once no machine has it.
+	forgot := func(none string) string {
+		forgotten, warns := sshForget([]string{name})
+		defer printSSHWarnings(w, warns)
+		switch {
+		case len(forgotten) == 0:
+			return ""
+		case len(warns) > 0:
+			return none + ": forgotten"
+		}
+		return none + ": forgotten and out of the vmchamp ssh agent"
+	}
 	if s == nil || !s.DropSSHKey(name) {
+		// A key left behind by a machine that is gone.
+		if aside := forgot("no machine had it"); aside != "" {
+			fmt.Fprintf(w, "removed key %s%s\n", ui.Bold(name), ui.Aside(aside))
+			return nil
+		}
 		fmt.Fprintf(w, "%s has no key %s\n", p.Name, name)
 		return nil
 	}
@@ -415,24 +460,8 @@ func sshRm(ctx context.Context, w io.Writer, machine, name string) error {
 		return err
 	}
 	aside := "at once"
-	used, err := sshKeyUsers(name)
-	if err != nil {
-		return err
-	}
-	if len(used) == 0 {
-		recs, err := sshRecords()
-		if err != nil {
-			return err
-		}
-		if rec, err := recs.Get(name); err == nil {
-			if up, err := sshUpstream(); err == nil {
-				_ = up.Unload(rec.Fingerprint)
-			}
-		}
-		if err := recs.Drop(name); err != nil {
-			return err
-		}
-		aside += " · no machine has it now: forgotten and out of the vmchamp ssh agent"
+	if a := forgot("no machine has it now"); a != "" {
+		aside += " · " + a
 	}
 	fmt.Fprintf(w, "removed key %s from %s%s\n", ui.Bold(name), ui.Bold(p.Name), ui.Aside(aside))
 	return nil

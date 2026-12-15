@@ -26,7 +26,7 @@ func TestIncludeSetups(t *testing.T) {
 		}
 	}
 	for _, w := range []string{IncludeLine, a.Include, b.Include} {
-		if IncludeOf(read(), w) != IncludeTop {
+		if IncludeOf("", read(), w) != IncludeTop {
 			t.Errorf("%s not at the top:\n%s", w, read())
 		}
 	}

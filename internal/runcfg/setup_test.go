@@ -39,23 +39,23 @@ func TestIncludeTwoSetups(t *testing.T) {
 	}
 	cfg := filepath.Join(home, ".ssh", "config")
 	only := func() string { b, _ := os.ReadFile(cfg); return string(b) }
-	if IncludeOf(only(), other.Include) != IncludeMissing {
+	if IncludeOf("", only(), other.Include) != IncludeMissing {
 		t.Errorf("another setup's line seen in:\n%s", only())
 	}
 	if added, err := EnsureInclude(home, other.Include); err != nil || !added {
 		t.Fatalf("other: %v %v", added, err)
 	}
-	if IncludeOf(only(), IncludeLine) != IncludeTop || IncludeOf(only(), other.Include) != IncludeTop {
+	if IncludeOf("", only(), IncludeLine) != IncludeTop || IncludeOf("", only(), other.Include) != IncludeTop {
 		t.Errorf("both at the top:\n%s", only())
 	}
 	if ok, err := RemoveInclude(home, IncludeLine); err != nil || !ok {
 		t.Fatalf("remove default: %v %v", ok, err)
 	}
-	if got := only(); HasInclude(got, IncludeLine) || !HasInclude(got, other.Include) {
+	if got := only(); HasInclude("", got, IncludeLine) || !HasInclude("", got, other.Include) {
 		t.Errorf("removing the default's took the other's:\n%s", got)
 	}
 	// A default line left alone is not another setup's.
-	if HasInclude("Include ~/.ssh/vmchamp/*.conf\n", other.Include) {
+	if HasInclude("", "Include ~/.ssh/vmchamp/*.conf\n", other.Include) {
 		t.Error("the default line counts as another setup's")
 	}
 	if ok, err := RemoveInclude(home, other.Include); err != nil || !ok {

@@ -171,7 +171,9 @@ func claudeRunner(b engine.Backend, p *project.Project) claudeRun {
 }
 
 // guestAuthRunner is the claudeRun of the guest tool (claudeauth,
-// codexauth) in p's machine; wait bounds what it is asked to do.
+// codexauth) in p's machine; wait bounds what it is asked to do. An error
+// holds what the tool said on stderr, but only its exit code when it was
+// given something on stdin (a token).
 func guestAuthRunner(b engine.Backend, p *project.Project, tool string, wait func(what string) time.Duration) claudeRun {
 	return func(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 		bound := claudeTimeout
@@ -182,7 +184,16 @@ func guestAuthRunner(b engine.Backend, p *project.Project, tool string, wait fun
 		defer cancel()
 		errOut := engine.HeadBuffer{Max: 4 << 10} // the machine's: may not end
 		argv := append([]string{plan.GuestBin, "internal", "guest", tool}, args...)
-		err := b.Exec(ctx, io.Discard, p.VM(), engine.ExecOptions{User: p.User, Command: argv, Stdin: in, Stdout: out, Stderr: &errOut})
+		o := engine.ExecOptions{User: p.User, Command: argv, Stdin: in, Stdout: out, Stderr: &errOut}
+		if in != nil {
+			// A token is on its stdin, and the machine may print it back:
+			// nothing it says gets into the error, which a bridge logs.
+			o.Stderr = io.Discard
+		}
+		err := b.Exec(ctx, io.Discard, p.VM(), o)
+		if xe, ok := errors.AsType[*engine.ExecError](err); ok && in != nil {
+			return &engine.ExecError{Command: argv, Code: xe.Code}
+		}
 		if err != nil {
 			e := strings.TrimSpace(errOut.String())
 			if herr := helperError(ctx, p, err, e); herr != err {
@@ -482,7 +493,11 @@ func claudeStart(ctx context.Context, out startOut, run claudeRun, vm string) {
 	if !have.Valid(now, claudeRefreshBefore) {
 		// After the sign-in's end no renewal helps.
 		if !l.Valid(now, claudeRefreshBefore) && !claudeEnded(l, now) {
-			if nl, err := claudeStartRenew(ctx, out, vm); err != nil {
+			if f, ok := claudeFailLoad(); ok && now.Sub(f.Last) < claudeFailWait(f) {
+				// It failed just now (a start, a bridge): paced as a bridge
+				// does, the login machine is not started at every start.
+				out.Warn("auth claude: renewing the login fails since %s · not tried again at this start · %s", f.Since.Local().Format("15:04"), f.What)
+			} else if nl, err := claudeStartRenew(ctx, out, vm); err != nil {
 				out.Warn("auth claude: renewing the login: %v", err)
 			} else {
 				l = nl
@@ -529,11 +544,14 @@ func claudeStartRenew(ctx context.Context, out startOut, vm string) (claudeauth.
 		return l, nil
 	}
 	run, _, err := claudeLoginRun(wctx)
-	if err != nil {
-		return claudeauth.Login{}, err
+	if err == nil && run == nil {
+		err = errNoLoginMachine
 	}
-	if run == nil {
-		return claudeauth.Login{}, errNoLoginMachine
+	if err != nil {
+		if wctx.Err() == nil {
+			claudeFailNote(fmt.Errorf("starting the login machine: %w", err), time.Now())
+		}
+		return claudeauth.Login{}, err
 	}
 	defer func() {
 		// What an update changed is the status's; a failure is said.
@@ -548,6 +566,11 @@ func claudeStartRenew(ctx context.Context, out startOut, vm string) (claudeauth.
 	case err != nil:
 		claudeFailNote(err, time.Now())
 		return l, err
+	}
+	if !l.Valid(time.Now(), claudeRefreshBefore) {
+		// Not renewed: noted as a bridge does, the next start waits.
+		claudeFailNote(fmt.Errorf("claude %s in the login machine left the token as it was", strings.Join(claudeRefreshArgs, " ")), time.Now())
+		return l, nil
 	}
 	claudeFailClear()
 	if l.Valid(time.Now(), claudeRenewBefore) {
@@ -882,8 +905,52 @@ func authCmd(ctx context.Context, args []string) error {
 }
 
 // authMachine is the login machine and its backend; nil if there is none.
+// A machine of its name that is not the scratch machine of this setup (a
+// project in a directory named auth, made before the first login) is a
+// loginTakenError: no login is run, read or ended in a project machine.
 var authMachine = func(ctx context.Context, p *project.Project) (*engine.Machine, error) {
-	return findVM(ctx, p, savedBackend(p), io.Discard)
+	m, err := findVM(ctx, p, savedBackend(p), io.Discard)
+	if err != nil || m == nil {
+		return nil, err
+	}
+	if who := takenBy(p, m); who != "" {
+		return nil, &loginTakenError{who: who, dir: m.Labels[engine.ProjectLabel]}
+	}
+	return m, nil
+}
+
+// loginTakenError: the machine with the name of the login machine belongs
+// to who (dir: its project directory, "" when it has none).
+type loginTakenError struct{ who, dir string }
+
+// what is the problem, fix the command that solves it ("" when vmchamp
+// has none).
+func (e *loginTakenError) what() string {
+	return fmt.Sprintf("the login machine needs the name %s, taken by %s", authName, e.who)
+}
+
+func (e *loginTakenError) fix() string {
+	if e.dir == "" {
+		return ""
+	}
+	return "vmchamp rm" + machineOpt(e.dir)
+}
+
+func (e *loginTakenError) Error() string {
+	if e.fix() == "" {
+		return e.what() + ": remove that machine, then run this again"
+	}
+	return e.what() + ": " + ui.Cyan(e.fix()) + " · removes that machine, then run this again"
+}
+
+// loginTaken adds the loginTakenError in err to r, once, and tells whether
+// err is one: the status goes on as without a login machine.
+func loginTaken(r *authReport, err error) bool {
+	e, ok := errors.AsType[*loginTakenError](err)
+	if ok && !slices.ContainsFunc(r.problems, func(p authProblem) bool { return p.what == e.what() }) {
+		r.add(ui.KindError, e.what(), e.fix())
+	}
+	return ok
 }
 
 // vmchampSelf runs this vmchamp with args, on the user's terminal.
@@ -1127,8 +1194,25 @@ func loginStart(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		return errors.New("usage: vmchamp internal login-start")
 	}
-	startLogin = true
-	return startArgs(ctx, []string{"-m", authName, "--detach"}, false)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	// The scratch machine itself: -m auth is also a directory ./auth.
+	p := authProject()
+	path, err := p.SettingsFile()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); err != nil {
+		if m, err := authMachine(ctx, p); err != nil || m == nil {
+			return cmp.Or(err, errNoLoginMachine)
+		}
+	}
+	useSavedEngine(p)
+	engine.SetLockOwner("start " + p.Name)
+	startLogin, detach, startPairs = true, true, nil
+	return startProject(ctx, p, home, false)
 }
 
 // loginMachineBoot starts the stopped login machine (loginStart); the
@@ -1374,6 +1458,18 @@ var claudeLogoutIn = func(ctx context.Context, p *project.Project, m *engine.Mac
 	return engine.BackendOf(m).Exec(ctx, io.Discard, p.VM(), engine.ExecOptions{User: p.User, Command: []string{"sh", "-c", claudeLogoutScript}, Stdout: os.Stderr, Stderr: os.Stderr})
 }
 
+// loginLeftError: there is no login machine, but its home on the host
+// still holds the login of tool (claude, codex). Only the tool in the
+// login machine can end it.
+func loginLeftError(tool string) error {
+	home, err := claudeLoginHome()
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("the login in %s is still there but the login machine %s is gone: %s · makes it again, then log out",
+		tildePath(home), authName, ui.Cyan("vmchamp auth "+tool+" login"))
+}
+
 // claudeLogout is vmchamp auth claude logout: Claude Code's logout in the
 // login machine (started for it, stopped after), which removes the login
 // from its home: the bridges of the running machines then take the login
@@ -1387,6 +1483,13 @@ func claudeLogout(ctx context.Context, w io.Writer, p *project.Project) error {
 	m, err := authMachine(ctx, p)
 	if err != nil {
 		return err
+	}
+	if m == nil {
+		// Removed outside vmchamp: its home may still hold the login, which
+		// the bridges hand on.
+		if _, err := claudeHostLogin(); err == nil {
+			return loginLeftError("claude")
+		}
 	}
 	if m != nil {
 		// Claude Code's logout revokes the login at Anthropic: only in it.
