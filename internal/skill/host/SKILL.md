@@ -283,7 +283,11 @@ exact command, and let the user run them.
   before each use; they answer in the machine with `vmchamp-confirm` and
   the two code words of the notification. Never type `vmchamp-confirm`
   into a machine yourself (`ssh NAME.vmchamp vmchamp-confirm ...`), and
-  never pass the words on: tell the user a command waits for them.
+  never pass the words on: tell the user a command waits for them. After
+  a host reboot the keys are not loaded: `vmchamp start` of a machine
+  that has them asks for passphrases, and without a terminal it stops
+  with an error naming `vmchamp auth ssh load`. That command is the
+  user's.
 - `vmchamp self config`: the vmchamp settings for every project
   (`~/.config/vmchamp/config.toml`: `user`, the machine user's name,
   `theme`, `virtiofsd_sandbox`, `mounts`). `vmchamp self config` lists them and
