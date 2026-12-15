@@ -59,7 +59,7 @@ asks Codex):
 
 ```text
 claude  logged in · experimental
-    login machine  auth · stopped · starts to renew
+    login machine  vmchamp-auth · stopped · starts to renew
     claude code    2.1.346 · updated 5h ago
     token          until 21:46 (7h12m left) · renewed 5h ago
     sign-in        until Mon 11.01. (28 days left)
@@ -70,7 +70,7 @@ machines
   web   stopped  at its next start
 
 codex  logged in · experimental
-    login machine  auth · stopped · starts to renew
+    login machine  vmchamp-auth · stopped · starts to renew
     codex          0.174.0 · updated 5h ago
     token          until Fri 25.12. (10 days left) · renewed 5h ago
 
@@ -95,14 +95,14 @@ Without a login yet:
 
 ```text
 claude  not logged in · experimental
-    login machine  auth · not made yet
+    login machine  vmchamp-auth · not made yet
 
 machines
   name  state    login
   api   running  none yet
 
 codex  not logged in · experimental
-    login machine  auth · not made yet
+    login machine  vmchamp-auth · not made yet
 
 ssh  no keys yet · the vmchamp ssh agent, chosen keys
 
@@ -128,15 +128,18 @@ handed on.
 Without it, Claude Code in each machine logs in by itself (`/login`), one
 browser login per machine. With it you log in once:
 
-1. `vmchamp auth claude login` makes the login machine `auth`, a scratch
-   machine (a container when Docker or Podman is there, else a small vm: 1
+1. `vmchamp auth claude login` makes the login machine `vmchamp-auth`
+   (a container when Docker or Podman is there, else a small vm: 1
    CPU, 1 GiB) with the feature `mise`, without sudo, in network mode
    `filtered` with one rule: `allow name/https @claude-code:@https`. It
    installs Claude Code there with mise (below) and runs `claude auth
    login`: open the URL it shows in your browser and paste the code back.
-   A project machine that already has the name `auth` is never taken for
-   it: the auth commands then refuse and name the command that frees
-   the name.
+   The login machine belongs to vmchamp: no project or scratch machine
+   can have its name, and your commands refuse it (`start`, `stop`,
+   `setup`, `filter`, `mounts`, `features`, `auth add`, `fork`, `move`,
+   `rm`); it has no ssh entry and `vmchamp ls` does not list it.
+   `vmchamp auth` and `vmchamp self status --verbose` show it, `vmchamp
+   logs --auth` its logs. Only vmchamp starts and stops it.
    Then it stops the login machine.
 2. `vmchamp auth add -m NAME claude` for each machine that should use it
    (none by default; it sets the setting `auth`, the row `logins` of
@@ -272,8 +275,8 @@ authenticate, and `vmchamp auth claude status` asks and says so.
   expires, and the next start of such a machine renews it first.
 - Do not work in the login machine: whoever used it last stops it, also
   while you are in it.
-- `vmchamp rm -m auth` removes the login machine with its home and the
-  login in it, but logs nothing out: run `vmchamp auth claude logout`
+- `vmchamp self repair` removes the login machine with its home and the
+  login in it (after a question, no by default), but logs nothing out: run `vmchamp auth claude logout`
   first, which also takes the login out of your machines. After it
   `vmchamp auth` shows `not logged in`.
 - The access token in a machine can be read by whatever runs there as its
@@ -287,7 +290,7 @@ fingerprint and its expiry, never the token itself.
 ### Codex: one login for your machines
 
 The same for OpenAI's Codex CLI, with a ChatGPT login, in the same login
-machine `auth`:
+machine `vmchamp-auth`:
 
 1. `vmchamp auth codex login` makes or starts the login machine, adds the
    rule `allow name/https @codex:@https` to it, installs Codex there with
@@ -380,8 +383,8 @@ What to know:
 - Never copy the home of the login machine, nor restore it from a backup:
   Codex's refresh tokens are used once and replaced, and an old one ends
   the login.
-- `vmchamp rm -m auth` removes the login machine with its home and both
-  logins in it, but logs nothing out: run `vmchamp auth codex logout`
+- `vmchamp self repair` removes the login machine with its home and both
+  logins in it (after a question), but logs nothing out: run `vmchamp auth codex logout`
   first.
 - The file mode `chatgptAuthTokens` and `codex app-server` are
   experimental in Codex (tried with Codex 0.174.0): the part most likely to
@@ -662,8 +665,8 @@ Examples:
 ```text
 Usage: vmchamp auth claude COMMAND
 
-Log Claude Code in once, in the login machine auth; machines with
-auth = claude get its access token, never its refresh token.
+Log Claude Code in once, in the login machine vmchamp-auth; machines
+with auth = claude get its access token, never its refresh token.
 
 EXPERIMENTAL:
   May break with a Claude Code update. I'm no lawyer: vmchamp hands your own
@@ -724,7 +727,7 @@ machines:
 
 ```text
 claude  sign-in ended · experimental
-    login machine  auth · stopped
+    login machine  vmchamp-auth · stopped
     claude code    2.1.346 · updated 5h ago
     sign-in        ended · found Mon 14.12. 18:02
 
@@ -746,8 +749,8 @@ Claude Code has emptied its login file. When Claude Code gives no answer
 ```text
 Usage: vmchamp auth claude login
 
-Log Claude Code in with your browser, in the login machine auth. vmchamp
-makes it the first time, stops it after and starts it only to renew the token.
+Log Claude Code in with your browser, in the login machine vmchamp-auth.
+vmchamp makes it the first time, stops it after, starts it only to renew.
 
 Options:
   -h, --help  show this help
@@ -764,8 +767,7 @@ starts the login machine, sees that it is logged in and stops it; it needs
 no terminal then.
 A login machine made by an older vmchamp is stopped after its next use and
 replaced without a question at its next start when it is outdated; its
-home, with the login, stays. It keeps its setting `sudo`: for one without
-sudo, `vmchamp rm -m auth` and log in again.
+home, with the login, stays.
 
 ## vmchamp auth claude refresh
 
@@ -800,7 +802,7 @@ token stays as it is. Without a login there it says
 Usage: vmchamp auth claude logout
 
 Log Claude Code out in the login machine. The bridges of the machines take
-the login out of them; the login machine stays, stopped (vmchamp rm -m auth).
+the login out of them; the login machine stays, stopped (self repair).
 
 Options:
   -h, --help  show this help
@@ -812,7 +814,7 @@ Examples:
 Runs `claude auth logout` in the login machine (started for it, stopped
 after), which removes the login from its home; within seconds the bridges
 take the login out of the running machines with `auth = claude`, the bridge of a stopped
-one at its next start. `vmchamp rm -m auth` removes the login
+one at its next start. `vmchamp self repair` removes the login
 machine itself.
 
 Claude Code's logout also asks Anthropic to revoke the login (Claude Code
@@ -830,8 +832,8 @@ all devices"; `vmchamp auth claude status` then says `sign-in ended`). Then
 ```text
 Usage: vmchamp auth codex COMMAND
 
-Log Codex in once, in the login machine auth; machines with auth = codex
-get its access token, never its refresh token.
+Log Codex in once, in the login machine vmchamp-auth; machines with
+auth = codex get its access token, never its refresh token.
 
 EXPERIMENTAL:
   May break with a Codex update. I'm no lawyer: vmchamp hands your own login
@@ -885,7 +887,7 @@ OpenAI refuses the login:
 
 ```text
 codex  login ended · experimental
-    login machine  auth · stopped
+    login machine  vmchamp-auth · stopped
     codex          0.174.0 · updated 5h ago
     login          ended · found Tue 15.12. 14:02
 
@@ -901,8 +903,8 @@ gives no answer (no network), nothing changes and a warning says so.
 ```text
 Usage: vmchamp auth codex login
 
-Log Codex in with a device code, in the login machine auth. vmchamp makes
-it the first time, stops it after and starts it only to renew the token.
+Log Codex in with a device code, in the login machine vmchamp-auth.
+vmchamp makes it the first time, stops it after, starts it only to renew.
 
 Options:
   -h, --help  show this help
@@ -966,7 +968,7 @@ Runs `codex logout` in the login machine (started for it, stopped after),
 which revokes the login at OpenAI and deletes it from its home. OpenAI then
 refuses the tokens the machines have at once; within seconds the bridges
 take the login files out of the running machines with `auth = codex`, the
-bridge of a stopped one at its next start. `vmchamp rm -m auth` removes
+bridge of a stopped one at its next start. `vmchamp self repair` removes
 the login machine itself.
 
 **If a token got out:** a machine only ever has the access token, never

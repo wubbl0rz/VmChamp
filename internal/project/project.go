@@ -51,6 +51,51 @@ func Scratch(name string) *Project {
 	return p
 }
 
+// LoginName is the login machine's name (vmchamp auth): vmchamp's own
+// machine, which no project or scratch machine may have. Its machine is
+// VM() as any: vmchamp-vmchamp-auth, so a scratch machine auth made before
+// stays the user's.
+const LoginName = "vmchamp-auth"
+
+// Login is the login machine: a scratch machine whose files are vmchamp's
+// own (paths.go: loginDir).
+func Login() *Project { return Scratch(LoginName) }
+
+// IsLogin tells whether p is the login machine (a project directory of
+// that name is not: Reserved).
+func (p *Project) IsLogin() bool { return p.Dir == "" && p.Name == LoginName }
+
+// BuilderName is the builder vm's name (engine.QBuilderName), and
+// BootstrapName the name of the VM that makes its disk: vmchamp's own.
+// Their runtime dirs are keyed by these names, as a vm machine's by VM().
+const (
+	BuilderName   = "vmchamp-builder"
+	BootstrapName = BuilderName + "-bootstrap"
+)
+
+// Reserved tells whether name is vmchamp's own, never a project's or a
+// scratch machine's (ReservedWhy).
+func Reserved(name string) bool { return ReservedWhy(name) != "" }
+
+// ReservedWhy says why name is vmchamp's own, "" if it is not: it is
+// the login machine's or the builder vm's name, or the machine it would
+// give (VM) is a VM of vmchamp: builder in the default setup.
+func ReservedWhy(name string) string {
+	switch name {
+	case LoginName:
+		return name + " is the login machine of vmchamp auth"
+	case BuilderName:
+		return name + " is the builder vm"
+	}
+	switch vm := machinePrefix() + name; vm {
+	case BuilderName:
+		return "the name " + name + " gives the machine " + vm + ", the name of the builder vm"
+	case BootstrapName:
+		return "the name " + name + " gives the machine " + vm + ", the VM that makes the builder"
+	}
+	return ""
+}
+
 // IsFile tells whether path is a regular file, after symlinks.
 func IsFile(path string) bool {
 	fi, err := os.Stat(path)

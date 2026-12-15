@@ -14,13 +14,14 @@ Options:
   --custom                run_layer and run_user of the custom setup
   --bridge                host requests and network refusals
   --console               the machine console (vm) or output (container)
-  --builder               the vm builder's console and network helper
+  --builder               the builder vm's console and network helper
   --bootstrap             the last builder bootstrap and its network helper
   -f, --follow            keep printing new lines
   --path                  print the log paths only
   --raw                   print the log unchanged, with escape codes
   -m, --machine NAME|DIR  a machine, not the one of this directory; repeatable
   --all                   every machine; with -f also those started later
+  --auth                  the login machine of vmchamp auth, not a project
   -h, --help              show this help
 
 Examples:
@@ -36,12 +37,14 @@ Examples:
 | `custom` | the output of the custom setup: its `run_layer` build and the runs of `run_user` ([setup](setup.md#custom-setup)) |
 | `bridge` | the requests of the machine to the host (`vmchamp-open`, `-copy`, `-forward`), network refusals, in filtered also refused DNS names and rule reloads, and clock corrections |
 | `console` | vm: the serial console, with kernel and boot messages and the last words of a crash; container: its output, what `docker logs` shows, no file: systemd's boot status (`[  OK  ] Started …`, failed units) and its early messages |
-| `builder` | the builder vm's console, last boot (shared by all projects) |
+| `builder` | the console of the builder vm `vmchamp-builder`, last boot (shared by all projects) |
 | `builder-net` | the builder's network helper, all boots (`--builder` shows it too) |
 | `bootstrap` | the console of the last builder bootstrap |
 | `bootstrap-net` | the network helper of the last bootstrap (`--bootstrap` shows it too) |
 
 The logs of the machine itself (journalctl) are in the machine.
+`--auth` shows the logs above of the login machine of `vmchamp auth`
+(`vmchamp-auth`), which no `-m` reaches.
 
 ### Output
 

@@ -332,7 +332,7 @@ func TestCodexStatusAsks(t *testing.T) {
 	fakeCodexLogin(t, loginPath, tok, fakeCodexRefresh)
 	codexNotes.markSave(project.Scratch("api").VM(), tok.Stamp(), false)
 	out = status()
-	for _, want := range []string{"codex  logged in · experimental", "login machine  auth · stopped · starts to renew", "codex          0.174.0", "token          until ", "(10 days left) · renewed 3h ago",
+	for _, want := range []string{"codex  logged in · experimental", "login machine  vmchamp-auth · stopped · starts to renew", "codex          0.174.0", "token          until ", "(10 days left) · renewed 3h ago",
 		"\nmachines\n  name  state    login\n  api   running  up to date\n  web   stopped  at its next start\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("active: no %q in\n%s", want, out)
@@ -362,7 +362,7 @@ func TestCodexStatusAsks(t *testing.T) {
 	// A 401: ended.
 	os.WriteFile(says, []byte(codexSays401+"\n"), 0o600)
 	out = status()
-	for _, want := range []string{"codex  login ended · experimental", "login machine  auth · stopped\n", "login          ended · found ", "error: the Codex login was ended · Codex says OpenAI refuses it · found just now\n  vmchamp auth codex login",
+	for _, want := range []string{"codex  login ended · experimental", "login machine  vmchamp-auth · stopped\n", "login          ended · found ", "error: the Codex login was ended · Codex says OpenAI refuses it · found just now\n  vmchamp auth codex login",
 		"api   running  old token"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("ended: no %q in\n%s", want, out)
@@ -475,7 +475,7 @@ func TestCodexStatusAndRefreshRenew(t *testing.T) {
 	if got, _ := codexHostLogin(); renewals() != 3 || !got.Token.Same(want) || !codexHas(apiPath, want)() || lm.running.Load() {
 		t.Errorf("refresh: %d renewals, renewed %v", renewals(), got.Token.Same(want))
 	}
-	if out := b.String(); !strings.HasPrefix(out, "auth  renewed · token until ") || !strings.Contains(out, "handed on to api") {
+	if out := b.String(); !strings.HasPrefix(out, "vmchamp-auth  renewed · token until ") || !strings.Contains(out, "handed on to api") {
 		t.Errorf("refresh said %q", out)
 	}
 	noTokens(t, "refresh", b.String())

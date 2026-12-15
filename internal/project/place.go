@@ -74,6 +74,12 @@ func CheckPlace(p *Project, others []Other) error {
 		return err
 	}
 	roots = append(roots, homes)
+	// The login machine writes in its home too (outside homes).
+	loginHome, err := Login().HomeDir()
+	if err != nil {
+		return err
+	}
+	roots = append(roots, loginHome)
 	for _, o := range others {
 		if o.Dir != "" && o.Dir != p.Dir && !o.Saved {
 			roots = append(roots, o.Dir)
@@ -95,6 +101,8 @@ func CheckPlace(p *Project, others []Other) error {
 		switch {
 		case root == p.Dir:
 			where = "the project directory " + p.Dir
+		case root == loginHome:
+			where = "the home of the login machine on the host"
 		case root != homes:
 			where = "the project directory " + root + " of " + otherName(others, root)
 		}

@@ -36,7 +36,7 @@ func TestStatusEmpty(t *testing.T) {
 
 	// The cache and a builder log exist, nothing of the project.
 	cache, _ := project.CacheDir()
-	builder := filepath.Join(cache, "vm", "builder", "console.log")
+	builder := filepath.Join(cache, "vm", "vmchamp-builder", "console.log")
 	os.MkdirAll(filepath.Dir(builder), 0o755)
 	if err := os.WriteFile(builder, []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)

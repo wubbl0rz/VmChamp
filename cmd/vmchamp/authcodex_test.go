@@ -129,7 +129,7 @@ func codexTest(t *testing.T) (loginPath string, log *authLog) {
 	for _, env := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"} {
 		t.Setenv(env, t.TempDir())
 	}
-	if rules, err := authProject().RulesFile(); err != nil || !strings.HasPrefix(rules, os.Getenv("XDG_CONFIG_HOME")+"/") {
+	if rules, err := authProject().RulesFile(); err != nil || !strings.HasPrefix(rules, os.Getenv("XDG_DATA_HOME")+"/") {
 		t.Fatalf("the login machine's rules are in %s (%v), not in the test's dir", rules, err)
 	}
 	claudePath, log := authTest(t)
@@ -804,7 +804,7 @@ func TestCodexLogout(t *testing.T) {
 	if ran.Load() != 2 || lm.stops.Load() != 2 || lm.running.Load() {
 		t.Errorf("logout ran %d times, %d stops", ran.Load(), lm.stops.Load())
 	}
-	for _, want := range []string{"logged out", "refuses the tokens of the machines at once", "vmchamp rm -m auth"} {
+	for _, want := range []string{"logged out", "refuses the tokens of the machines at once", "vmchamp self repair removes it"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("no %q in %q", want, b.String())
 		}

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 	"io"
 	"io/fs"
 	"net/netip"
@@ -55,7 +56,7 @@ var bootstrapModules = []string{"virtio_pci", "virtio_blk", "virtio_net", "ext4"
 
 // The bootstrap VM.
 const (
-	bootstrapName    = "vmchamp-builder-bootstrap"
+	bootstrapName    = project.BootstrapName
 	bootstrapMemMiB  = 3072 // the rootfs is in RAM
 	bootstrapRootGiB = 16
 	bootstrapOutMiB  = 64
@@ -101,13 +102,13 @@ func (in builderInputs) rev() string {
 // BuilderRev is a short hash of the builder's recipe (builderInputs).
 func BuilderRev() string { return currentBuilderInputs().rev() }
 
-// builderDir is vm/builder in CacheRoot, holding a dir per rev.
+// builderDir is vm/vmchamp-builder in CacheRoot, holding a dir per rev.
 func builderDir() (cache, dir string, err error) {
 	cache, err = CacheRoot()
 	if err != nil {
 		return "", "", err
 	}
-	return cache, filepath.Join(cache, "vm", "builder"), nil
+	return cache, filepath.Join(cache, "vm", QBuilderName), nil
 }
 
 // BootstrapLog is the last bootstrap's console log, kept beside the image

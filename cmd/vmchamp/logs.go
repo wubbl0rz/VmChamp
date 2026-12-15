@@ -242,6 +242,7 @@ var logsMachinePoll = 2 * time.Second
 type logsOpts struct {
 	sources                map[string]*bool // one per logSources
 	follow, path, raw, all *bool
+	auth                   *bool // the login machine of vmchamp auth
 	machines               *machineList
 }
 
@@ -256,6 +257,7 @@ func logsFlags() (*flag.FlagSet, *logsOpts) {
 	}
 	o.follow = fl.Bool("follow", false, "keep printing new lines")
 	o.all = fl.Bool("all", false, "every machine; with -f also those started later")
+	o.auth = fl.Bool("auth", false, "the logs of the login machine of vmchamp auth")
 	o.path = fl.Bool("path", false, "print the log paths only")
 	o.raw = fl.Bool("raw", false, "print the log unchanged, with escape codes")
 	return fl, o
@@ -298,6 +300,9 @@ func logs(ctx context.Context, args []string) error {
 	if *o.all && len(*o.machines) > 0 {
 		commandError("logs", "--all and -m do not go together")
 	}
+	if *o.auth && (*o.all || len(*o.machines) > 0) {
+		commandError("logs", "--auth takes no -m and no --all")
+	}
 	if *o.all || len(*o.machines) > 1 {
 		if raw {
 			commandError("logs", "--raw takes one machine")
@@ -327,7 +332,14 @@ func logs(ctx context.Context, args []string) error {
 		}
 		return showMachines(ctx, os.Stdout, ts, len(picked) > 0)
 	}
-	p, err := target(ctx, strings.Join(*o.machines, ""))
+	var p *project.Project
+	var err error
+	if *o.auth {
+		// Only to read: vmchamp itself reaches the login machine.
+		p, err = targetOf(ctx, project.LoginName, targetOpts{login: true})
+	} else {
+		p, err = target(ctx, strings.Join(*o.machines, ""))
+	}
 	if err != nil {
 		return err
 	}
@@ -1262,7 +1274,11 @@ func copyFrom(w io.Writer, path string, off int64) (int64, error) {
 // project unless it is the current directory's.
 func logsCommand(p *project.Project, source string) string {
 	c := "vmchamp logs --" + optionOf(source)
-	if !slices.ContainsFunc(logSources, func(s logSource) bool { return s.name == source && s.builder }) && otherProject(p) != "" {
+	switch {
+	case slices.ContainsFunc(logSources, func(s logSource) bool { return s.name == source && s.builder }):
+	case p.IsLogin():
+		c += " --auth" // no -m reaches it
+	case otherProject(p) != "":
 		c += projectOpt(p)
 	}
 	return ui.Cyan(c)

@@ -136,7 +136,7 @@ func TestStorageReadOnly(t *testing.T) {
 func TestStorageVM(t *testing.T) {
 	h := fakeXDG(t)
 	ours := filepath.Join(h, ".cache", "vmchamp")
-	writeSized(t, filepath.Join(ours, "vm", "builder", "abc", "root.raw"), 1<<20)
+	writeSized(t, filepath.Join(ours, "vm", "vmchamp-builder", "abc", "root.raw"), 1<<20)
 	writeSized(t, filepath.Join(ours, "vm", "bases", "d1", "root.raw"), 1<<20)
 	writeSized(t, filepath.Join(ours, "vm", "machines", "app-0123abcd", "root.raw"), 1<<20)
 	writeSized(t, filepath.Join(ours, "vmassets", "x", "qemu"), 1<<20)

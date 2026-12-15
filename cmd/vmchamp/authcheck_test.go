@@ -145,7 +145,7 @@ func TestClaudeStatusAsks(t *testing.T) {
 		noTokens(t, "the status", b.String())
 		return b.String()
 	}
-	const asking = "auth: asking Claude Code whether the login is active\n"
+	const asking = "vmchamp-auth: asking Claude Code whether the login is active\n"
 
 	// Without a login nothing is asked.
 	if got := status(); lm.calls.Load() != 0 || !strings.HasPrefix(got, "claude  not logged in · experimental\n") {
@@ -158,7 +158,7 @@ func TestClaudeStatusAsks(t *testing.T) {
 
 	// Active.
 	got := status()
-	if !strings.HasPrefix(got, asking+"auth: stopping the machine\nclaude  logged in · experimental\n") || strings.Contains(got, "warning:") || strings.Contains(got, "ended") || !strings.Contains(got, "up to date") {
+	if !strings.HasPrefix(got, asking+"vmchamp-auth: stopping the machine\nclaude  logged in · experimental\n") || strings.Contains(got, "warning:") || strings.Contains(got, "ended") || !strings.Contains(got, "up to date") {
 		t.Errorf("active:\n%s", got)
 	}
 	if lm.starts.Load() != 1 || lm.stops.Load() != 1 || lm.running.Load() {
@@ -180,9 +180,9 @@ func TestClaudeStatusAsks(t *testing.T) {
 	os.WriteFile(says, []byte(claudeSaysExpired), 0o600)
 	got = status()
 	e, _ := claudeEndLoad()
-	want := asking + `auth: stopping the machine
+	want := asking + `vmchamp-auth: stopping the machine
 claude  sign-in ended · experimental
-    login machine  auth · stopped
+    login machine  vmchamp-auth · stopped
     sign-in        ended · found ` + e.Found.Local().Format("Mon 02.01. 15:04") + `
 
 machines
@@ -283,7 +283,7 @@ func TestClaudeStatusNotAsked(t *testing.T) {
 	}
 	got := status()
 	unlock()
-	if !strings.HasPrefix(got, "auth: waiting for the login machine\nclaude  logged in · experimental\n") || lm.calls.Load() != 0 ||
+	if !strings.HasPrefix(got, "vmchamp-auth: waiting for the login machine\nclaude  logged in · experimental\n") || lm.calls.Load() != 0 ||
 		!strings.HasSuffix(got, "\n\nwarning: auth claude: the login machine was not asked whether the login is active: "+errClaudeBusy.Error()+"\n") {
 		t.Errorf("the login machine in use:\n%s", got)
 	}

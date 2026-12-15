@@ -252,12 +252,17 @@ exact command, and let the user run them.
   and makes one small real request (about 600 tokens of their plan), and
   a login it finds ended is taken out of the machines. `vmchamp auth
   claude login|refresh|logout` and `vmchamp auth add|rm -m NAME claude`
-  are the user's too. The login machine
-  is the scratch machine `auth`: never ssh into it, start, stop, rm or
-  reuse it. It is stopped most of the time and starts by itself for a few
-  minutes to renew the token: `stopped` is no problem to fix.
+  are the user's too. The login machine `vmchamp-auth` belongs to
+  vmchamp: no command reaches it (start, stop, setup, rm and the others
+  refuse it), it has no ssh entry and `vmchamp ls` does not list it;
+  `vmchamp logs --auth` shows its logs. It is stopped most of the time and
+  starts by itself for a few minutes to renew the token: `stopped` is no
+  problem to fix. Only `vmchamp self repair` (the user's) removes it.
+  The builder vm `vmchamp-builder` is vmchamp's too (`vmchamp logs
+  --builder`); no project may be named `vmchamp-builder`, `vmchamp-auth`
+  or, in the default setup, `builder`.
   The login is kept only by Claude Code, in the home of the login machine
-  (a dir on the host, below `~/.local/share/vmchamp/home/`); vmchamp reads
+  (a dir on the host, `~/.local/share/vmchamp/auth/machine/home/`); vmchamp reads
   the access token there and keeps no copy. Never read, copy or print
   `.claude/.credentials.json` there or in a machine: it holds the refresh
   token. Nothing is to redo after a host reboot.

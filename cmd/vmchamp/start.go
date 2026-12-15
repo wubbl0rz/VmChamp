@@ -152,6 +152,9 @@ func scratch(ctx context.Context, args []string) error {
 	if !project.ValidName(name) {
 		commandError(fl.Name(), "%q is no machine name: lowercase letters, digits, - and _, at most 32", name)
 	}
+	if project.Reserved(name) {
+		return reservedScratch(name)
+	}
 	checkPairs(fl.Name(), pairs)
 	startPairs = pairs
 	checkAnswer("scratch")
@@ -799,7 +802,12 @@ func (st *starter) connect() error {
 	if recreate {
 		fmt.Println(st.rp.result(p.Name))
 	}
-	fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+thisSetup().Alias(p.Name)))
+	if p.IsLogin() {
+		// No ssh entry the user could use: vmchamp alone reaches it.
+		fmt.Printf("%s  ready in %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()))
+	} else {
+		fmt.Printf("%s  ready in %s %s %s\n", ui.Bold(p.Name), ui.Dur(task.Elapsed()), ui.Dim("·"), ui.Cyan("ssh "+thisSetup().Alias(p.Name)))
+	}
 	if startDesktop {
 		// With --no-viewer it sets desktopHold, and there is no session.
 		if err := desktopOpen(ctx, conf, p); err != nil || startNoViewer {

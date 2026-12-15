@@ -33,18 +33,28 @@ type repairPart struct {
 	detail string
 	// remove, if set, names what do removes after asking.
 	remove string
-	// ask, if set, is the part's own question (yes by default) instead
-	// of the one for all removals.
-	ask string
-	do  func(ctx context.Context) (string, error)
+	// ask, if set, is the part's own question (yes by default, no with
+	// askNo) instead of the one for all removals.
+	ask   string
+	askNo bool
+	// do does it and says so ("": do said it itself).
+	do func(ctx context.Context) (string, error)
 }
 
 // repairEnv is what repair looks at and changes; tests replace it.
 type repairEnv struct {
-	assets   func(ctx context.Context) (engine.VMAssetsRepair, error)
-	include  func() (runcfg.IncludeState, error)
-	builder  func() (ok bool, size int64)
-	unbuild  func(ctx context.Context) error // removes the builder vm
+	assets  func(ctx context.Context) (engine.VMAssetsRepair, error)
+	include func() (runcfg.IncludeState, error)
+	builder func() (ok bool, size int64)
+	unbuild func(ctx context.Context) error // removes the builder vm
+	// oldBuilder is the builder vm of an earlier vmchamp (a leftover),
+	// unbuildOld removes it.
+	oldBuilder func() (engine.OldQBuilder, bool)
+	unbuildOld func(ctx context.Context) error
+	// login is the login machine of vmchamp auth (ok: it or its files are
+	// there; logins: the tools logged in there); unlogin removes it.
+	login    func(ctx context.Context) (ok bool, detail string, logins []string)
+	unlogin  func(ctx context.Context) error
 	orphans  func(ctx context.Context) ([]orphanSet, error)
 	leftover func(ctx context.Context) []check.Leftover
 	remove   func(ctx context.Context, path string) error
@@ -93,6 +103,24 @@ func hostRepairEnv(home string) repairEnv {
 			}
 			defer unlock()
 			return engine.DeleteQBuilder(ctx)
+		},
+		oldBuilder: engine.FindOldQBuilder,
+		unbuildOld: func(ctx context.Context) error {
+			unlock, err := engine.Lock(ctx, io.Discard, engine.EngineQBuilder)
+			if err != nil {
+				return err
+			}
+			defer unlock()
+			return engine.DeleteOldQBuilder(ctx)
+		},
+		login: loginRepairState,
+		unlogin: func(ctx context.Context) error {
+			unlock, err := claudeLock(ctx, claudeLockWait)
+			if err != nil {
+				return err
+			}
+			defer unlock()
+			return rmOne(ctx, authProject(), home, true, true)
 		},
 		orphans: hostOrphans,
 		leftover: func(ctx context.Context) []check.Leftover {
@@ -150,8 +178,9 @@ func hostOrphans(ctx context.Context) ([]orphanSet, error) {
 	return sets, nil
 }
 
-// selfRepair is vmchamp self repair [--yes]. It never touches machines or
-// projects. At once: the vm tools are extracted anew and checked (only checked
+// selfRepair is vmchamp self repair [--yes]. It never touches projects,
+// nor machines but the login machine of vmchamp auth, after its own
+// question (no by default: the logins go with it). At once: the vm tools are extracted anew and checked (only checked
 // while a vm machine runs from them), and the ssh Include is fixed. After
 // asking: the builder vm, build containers a killed build left, ssh
 // entries of gone machines, the ssh entries and Include lines of other
@@ -200,6 +229,40 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 		})
 	} else {
 		parts = append(parts, repairPart{label: "builder vm", detail: ui.Dim("none · the next vm build sets it up")})
+	}
+	if env.oldBuilder == nil {
+		// A test without one.
+	} else if o, ok := env.oldBuilder(); ok {
+		d := o.Name + " (" + ui.Bytes(o.Size) + ")"
+		if o.Running {
+			d += ", running"
+		}
+		parts = append(parts, repairPart{
+			label:  "old builder vm",
+			detail: d + ui.Aside("of an earlier vmchamp"),
+			remove: "the old builder vm " + o.Name + " (" + ui.Bytes(o.Size) + ")",
+			// A question of its own: the builder vm of today may stay.
+			ask: "remove the old builder vm " + o.Name + " (" + ui.Bytes(o.Size) + ")?",
+			do: func(ctx context.Context) (string, error) {
+				return "removed the old builder vm", env.unbuildOld(ctx)
+			},
+		})
+	}
+	if env.login == nil {
+		// A test without one.
+	} else if ok, detail, logins := env.login(ctx); ok {
+		what := "the login machine " + authName
+		q := "remove " + what + "?"
+		if len(logins) > 0 {
+			what += " and the logins in it"
+			q = "remove " + what + " (" + strings.Join(logins, ", ") + ")?"
+		}
+		parts = append(parts, repairPart{
+			label: "login machine", detail: detail, remove: what, ask: q, askNo: true,
+			do: func(ctx context.Context) (string, error) { return "", env.unlogin(ctx) },
+		})
+	} else {
+		parts = append(parts, repairPart{label: "login machine", detail: ui.Dim("none · vmchamp auth makes it at the first login")})
 	}
 	sets, err := env.orphans(ctx)
 	switch {
@@ -310,7 +373,9 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 			errs = append(errs, p.label)
 			return
 		}
-		fmt.Fprintln(out, done)
+		if done != "" {
+			fmt.Fprintln(out, done)
+		}
 	}
 	if len(removals) > 0 {
 		var what []string
@@ -333,12 +398,13 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 			}
 		}
 	}
-	// Parts with their own question (sudo: it says so), yes by default.
+	// Parts with their own question (sudo, the logins: it says so), yes by
+	// default unless askNo.
 	for _, p := range own {
 		ok := yes
 		if !yes {
 			var err error
-			if ok, err = ui.Confirm(ctx, in, out, p.ask, true); err != nil {
+			if ok, err = ui.Confirm(ctx, in, out, p.ask, !p.askNo); err != nil {
 				return err
 			}
 			if !ok {
@@ -353,6 +419,36 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 		return fmt.Errorf("not repaired: %s", strings.Join(errs, ", "))
 	}
 	return nil
+}
+
+// loginRepairState is the login machine for self repair: there when its
+// machine or its files are; detail its state, logins the tools logged in.
+func loginRepairState(ctx context.Context) (ok bool, detail string, logins []string) {
+	p := authProject()
+	m, err := authMachine(ctx, p)
+	home, _ := p.HomeDir()
+	_, herr := os.Stat(home)
+	if m == nil && herr != nil && !hasSettings(p) {
+		return false, "", nil
+	}
+	if _, err := claudeHostLogin(); err == nil {
+		logins = append(logins, "claude")
+	}
+	if _, err := codexHostLogin(); err == nil {
+		logins = append(logins, "codex")
+	}
+	state := "no machine"
+	switch {
+	case err != nil:
+		state = err.Error()
+	case m != nil:
+		state = m.State
+	}
+	in := "no login"
+	if len(logins) > 0 {
+		in = "logged in: " + strings.Join(logins, ", ")
+	}
+	return true, authName + ui.Aside(state) + ui.Aside(in), logins
 }
 
 func assetsText(r engine.VMAssetsRepair, home string) string {

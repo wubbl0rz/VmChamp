@@ -30,6 +30,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -202,7 +203,14 @@ func loadTarget(ctx context.Context, fl *flag.FlagSet) (*project.Project, string
 	if err != nil {
 		return nil, "", err
 	}
-	p, err := target(ctx, fl.Lookup("machine").Value.String())
+	arg := fl.Lookup("machine").Value.String()
+	var p *project.Project
+	if strings.HasPrefix(fl.Name(), "internal ") {
+		// vmchamp itself: the login machine's bridge too.
+		p, err = targetOf(ctx, arg, targetOpts{login: true})
+	} else {
+		p, err = target(ctx, arg)
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -213,13 +221,94 @@ func loadTarget(ctx context.Context, fl *flag.FlagSet) (*project.Project, string
 // target is the project arg (-m) names. An invalid machine name (with /
 // or ., or "") is a directory; else the machine of that name, else a directory
 // of that name, else a scratch machine with settings but no machine yet.
+//
+// The login machine and the builder vm are vmchamp's own: target refuses
+// them, and a project with a reserved name (project.Reserved,
+// reservedName, reservedScratch).
 func target(ctx context.Context, arg string) (*project.Project, error) {
-	p, err := findTarget(ctx, arg)
-	if err == nil {
-		// Use the machine's engine from here on, whatever DOCKER_HOST says.
-		useSavedEngine(p)
+	return targetOf(ctx, arg, targetOpts{})
+}
+
+// targetOpts loosen target's refusals.
+type targetOpts struct {
+	// rename is the name setup gives the project (name=): it takes a
+	// reserved name off a project.
+	rename string
+	// reserved lets rm reach a project with a reserved name: its own
+	// files go, the login machine stays (ownVM: taken).
+	reserved bool
+	// login lets vmchamp itself reach the login machine (internal
+	// commands, logs --auth).
+	login bool
+}
+
+// targetOf is target with o.
+func targetOf(ctx context.Context, arg string, o targetOpts) (*project.Project, error) {
+	login, rename := o.login, o.rename
+	if arg == project.LoginName && !login {
+		return nil, errLoginManaged
 	}
-	return p, err
+	if arg == project.BuilderName {
+		return nil, errBuilderManaged
+	}
+	p, err := findTarget(ctx, arg)
+	if err != nil && arg == project.LoginName {
+		return nil, fmt.Errorf("no login machine yet: %s · makes it", ui.Cyan("vmchamp auth claude login"))
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case p.IsLogin() && !login:
+		return nil, errLoginManaged
+	case p.Dir != "" && project.Reserved(p.Name) && !o.reserved && (rename == "" || project.Reserved(rename)):
+		return nil, reservedName(p)
+	case p.Dir == "" && !p.IsLogin() && project.Reserved(p.Name) && !o.reserved:
+		// A scratch machine whose machine name is vmchamp's (builder in
+		// the default setup); rm still reaches one made before.
+		return nil, reservedScratch(p.Name)
+	}
+	// Use the machine's engine from here on, whatever DOCKER_HOST says.
+	useSavedEngine(p)
+	return p, nil
+}
+
+// errLoginManaged refuses the user's command on the login machine.
+var errLoginManaged error = loginManagedError{}
+
+type loginManagedError struct{}
+
+func (loginManagedError) Error() string {
+	return project.LoginName + " is the login machine of vmchamp auth, vmchamp manages it: " +
+		ui.Cyan("vmchamp self repair") + " · removes it, " + ui.Cyan("vmchamp auth") + " shows it"
+}
+
+// errBuilderManaged refuses the user's command on the builder vm.
+var errBuilderManaged error = builderManagedError{}
+
+type builderManagedError struct{}
+
+func (builderManagedError) Error() string {
+	return project.BuilderName + " is the builder vm, vmchamp manages it: " +
+		ui.Cyan("vmchamp self repair") + " · removes it, " + ui.Cyan("vmchamp self status") + " shows it"
+}
+
+// reservedName refuses the project p, whose name is vmchamp's own
+// (project.ReservedWhy).
+func reservedName(p *project.Project) error {
+	return fmt.Errorf("%s: %s · gives this project another one",
+		project.ReservedWhy(p.Name), ui.Cyan("vmchamp setup"+hereOpt(p)+" name=NAME"))
+}
+
+// reservedScratch refuses the scratch machine name, vmchamp's own.
+func reservedScratch(name string) error {
+	switch name {
+	case project.LoginName:
+		return errLoginManaged
+	case project.BuilderName:
+		return errBuilderManaged
+	}
+	return fmt.Errorf("%s: %s · another name", project.ReservedWhy(name), ui.Cyan("vmchamp scratch -m NAME"))
 }
 
 func findTarget(ctx context.Context, arg string) (*project.Project, error) {
@@ -380,6 +469,11 @@ func stop(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	return stopProject(ctx, p)
+}
+
+// stopProject is stop of p.
+func stopProject(ctx context.Context, p *project.Project) error {
 	task := ui.NewTask(p.Name, time.Now())
 	defer task.Stop()
 	unlock, err := lockMachine(ctx, task, p)
@@ -635,6 +729,26 @@ func installedMachines(ctx context.Context) (ms []engine.Machine, err, cerr erro
 		}
 	}
 	return ms, err, cerr
+}
+
+// isLoginMachine tells whether m is this setup's login machine (vmchamp
+// auth), vmchamp's own: no list of the user's machines shows it.
+func isLoginMachine(m *engine.Machine) bool { return m.Name == project.Login().VM() }
+
+// rulesDirs are the dirs of this setup's rules files (engine.OwnMachine):
+// the projects' and the login machine's.
+func rulesDirs() []string {
+	dir, _ := project.SettingsDir()
+	dirs := []string{dir}
+	if r, err := project.Login().RulesFile(); err == nil {
+		dirs = append(dirs, filepath.Dir(r))
+	}
+	return dirs
+}
+
+// userMachines is ms without the login machine.
+func userMachines(ms []engine.Machine) []engine.Machine {
+	return slices.DeleteFunc(slices.Clone(ms), func(m engine.Machine) bool { return isLoginMachine(&m) })
 }
 
 // own returns m (may be nil) unless it is another project's.

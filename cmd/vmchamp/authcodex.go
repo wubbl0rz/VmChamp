@@ -690,7 +690,7 @@ func codexLogout(ctx context.Context, w io.Writer, p *project.Project) error {
 	codexNotes.endClear()
 	codexNotes.failClear()
 	fmt.Fprintln(w, "logged out · OpenAI refuses the tokens of the machines at once · their bridges take the login out of them")
-	fmt.Fprintln(w, ui.Dim("the login machine stays, stopped: vmchamp rm -m "+authName))
+	fmt.Fprintln(w, ui.Dim("the login machine stays, stopped · vmchamp self repair removes it"))
 	return nil
 }
 

@@ -176,7 +176,7 @@ func machineCands(ctx context.Context, scratch bool) []cand {
 	var cs []cand
 	for _, m := range ms {
 		name := project.NameOf(m.Name)
-		if name == m.Name || scratch && m.Labels[engine.ScratchLabel] != "true" {
+		if name == m.Name || isLoginMachine(&m) || scratch && m.Labels[engine.ScratchLabel] != "true" {
 			continue
 		}
 		cs = append(cs, cand{name, m.State + " · " + tildeHome(owner(&m), home) + " · " + m.Caps().Noun})

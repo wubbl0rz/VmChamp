@@ -166,8 +166,8 @@ func builderOnlyStory(t *testing.T, img string) {
 	defer tm.wait(time.Second)
 	defer b.remove()
 	// Keywords only; the wording is cmd/vmchamp's.
-	tm.expect(t, time.Minute, `vmchamp-builder-vm`)
-	tm.expect(t, 8*time.Minute, `vmchamp-builder-vm\s+started\b`)
+	tm.expect(t, time.Minute, `vmchamp-builder`)
+	tm.expect(t, 8*time.Minute, `vmchamp-builder\s+started\b`)
 	t.Logf("the builder runs after %v", time.Since(t0).Round(time.Second))
 	tm.expect(t, 3*time.Minute, `\bbuilding\b`)
 	t.Logf("the base build began after %v: stopping", time.Since(t0).Round(time.Second))

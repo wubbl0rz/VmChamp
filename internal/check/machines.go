@@ -76,9 +76,18 @@ func machinesSection(ms []engine.Machine, msErr error, pr probes) Section {
 	ms = slices.Clone(ms)
 	slices.SortFunc(ms, func(a, b engine.Machine) int { return strings.Compare(a.Name, b.Name) })
 	var items []Item
+	var login []Item
 	n, running := 0, 0
 	for i := range ms {
 		m := &ms[i]
+		if m.Name == project.Login().VM() {
+			// vmchamp's own, not the user's: an item of its own when
+			// something is wrong (the verbose table lists it).
+			if it := loginItem(m, pr); it.Status != Info {
+				login = append(login, it)
+			}
+			continue
+		}
 		n++
 		if m.Running() {
 			running++
@@ -92,7 +101,26 @@ func machinesSection(ms []engine.Machine, msErr error, pr probes) Section {
 		count = plural(n, "machine") + ", " + strconv.Itoa(running) + " running"
 	}
 	s.Items = append([]Item{{Status: Info, Label: "machines", Brief: count}}, items...)
+	s.Items = append(s.Items, login...)
 	return s
+}
+
+// loginItem is the login machine m of vmchamp auth: vmchamp starts and
+// stops it, so the only fix offered is self repair, which removes it.
+func loginItem(m *engine.Machine, pr probes) Item {
+	it := Item{Status: Info, Label: "login machine", Detail: project.LoginName + " · " + m.State, Brief: project.LoginName + " · " + m.State}
+	switch {
+	case m.VsockDown, m.NetdDown:
+		it.Detail = project.LoginName + " · a helper stopped"
+	case m.Halted():
+		it.Detail = project.LoginName + " · does not run · " + m.HaltedWhy()
+	case m.Running() && m.HasSSH() && !pr.sshUp[m.Name]:
+		it.Detail = project.LoginName + " · ssh does not answer · it may still be booting"
+	default:
+		return it
+	}
+	it.Status, it.Hint = Warn, "vmchamp self repair · removes it and its logins"
+	return it
 }
 
 // machineProblem is what is wrong with a project's machine m, ok false if

@@ -208,6 +208,9 @@ func registerSavedEngines() {
 			return
 		}
 		confs, _ := filepath.Glob(filepath.Join(dir, "*"+project.SettingsExt))
+		if login, err := project.Login().SettingsFile(); err == nil {
+			confs = append(confs, login)
+		}
 		var eps []engine.Endpoint
 		for _, c := range confs {
 			if ep, ok := savedEngine(c); ok && !slices.Contains(eps, ep) {

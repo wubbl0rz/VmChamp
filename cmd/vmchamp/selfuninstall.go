@@ -66,22 +66,25 @@ type uninstallPlan struct {
 	unreached []string // engines of recorded bases that do not answer: their images stay
 	builder   bool
 	builderSz int64
-	dirs      []pathItem         // vmchamp's own dirs (or what of them goes)
-	kept      []pathItem         // the homes, with --keep-homes
-	clones    []string           // homes that hold a cloned repo
-	ssh       runcfg.Setup       // this setup's entries dir and Include line (zero: the default setup's)
-	sshFiles  []string           // entries of this setup's machines in its entries dir
-	sshDir    bool               // the entries dir goes whole (nothing of another setup in it), and its Include
-	sshExists bool               // there is an entries dir
-	sshKey    bool               // another setup's whose subdir goes: ~/.ssh/vmchamp (the key) goes too, nothing else uses it
-	sshOthers []string           // entries kept, of another setup
-	sshNames  map[string]bool    // this setup's machines, for scanSSH
-	include   bool               // ~/.ssh/config has this setup's Include
-	bridges   []string           // bridge lock files of this setup (stopped first)
-	comps     []compItem         // what vmchamp completion --install made
-	agent     *sshagent.Upstream // the vmchamp ssh agent of this setup, if it runs (stopped)
-	agentKeys int                // the keys it holds
-	notes     []string           // what it does not remove, and how to
+	// oldBuilder is the builder vm of an earlier vmchamp, if there.
+	oldBuilder engine.OldQBuilder
+	hasOld     bool
+	dirs       []pathItem         // vmchamp's own dirs (or what of them goes)
+	kept       []pathItem         // the homes, with --keep-homes
+	clones     []string           // homes that hold a cloned repo
+	ssh        runcfg.Setup       // this setup's entries dir and Include line (zero: the default setup's)
+	sshFiles   []string           // entries of this setup's machines in its entries dir
+	sshDir     bool               // the entries dir goes whole (nothing of another setup in it), and its Include
+	sshExists  bool               // there is an entries dir
+	sshKey     bool               // another setup's whose subdir goes: ~/.ssh/vmchamp (the key) goes too, nothing else uses it
+	sshOthers  []string           // entries kept, of another setup
+	sshNames   map[string]bool    // this setup's machines, for scanSSH
+	include    bool               // ~/.ssh/config has this setup's Include
+	bridges    []string           // bridge lock files of this setup (stopped first)
+	comps      []compItem         // what vmchamp completion --install made
+	agent      *sshagent.Upstream // the vmchamp ssh agent of this setup, if it runs (stopped)
+	agentKeys  int                // the keys it holds
+	notes      []string           // what it does not remove, and how to
 }
 
 // ownDirs returns this setup's dirs, each checked to be vmchamp's own
@@ -146,7 +149,7 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 		return nil, fmt.Errorf("cannot list the container machines: %w", cErr)
 	}
 	for _, m := range ms {
-		if !engine.OwnMachine(&m, settingsDir) {
+		if !engine.OwnMachine(&m, rulesDirs()...) {
 			continue // another setup's, another user's
 		}
 		if project.NameOf(m.Name) == m.Name {
@@ -192,6 +195,7 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 	if pl.builder = engine.HasQBuilder(); pl.builder {
 		pl.builderSz = engine.QBuilderUsage()
 	}
+	pl.oldBuilder, pl.hasOld = engine.FindOldQBuilder()
 
 	remove, keep, err := ownDirs(keepHomes)
 	if err != nil {
@@ -403,6 +407,9 @@ func (pl *uninstallPlan) lines() []string {
 			if m.Alive() {
 				n += ", " + m.State
 			}
+			if isLoginMachine(&m) {
+				n += ", the logins of vmchamp auth"
+			}
 			names = append(names, n+")")
 		}
 		add("%d %s: %s", len(pl.machines), plural(len(pl.machines), "machine"), strings.Join(names, ", "))
@@ -417,6 +424,9 @@ func (pl *uninstallPlan) lines() []string {
 	}
 	if pl.builder {
 		add("the builder vm %s, %s", engine.QBuilderName, ui.Bytes(pl.builderSz))
+	}
+	if pl.hasOld {
+		add("the old builder vm %s, %s", pl.oldBuilder.Name, ui.Bytes(pl.oldBuilder.Size))
 	}
 	for _, d := range pl.dirs {
 		add("%s, %s", tildeHome(d.path, pl.home), ui.Bytes(d.size))
@@ -570,6 +580,12 @@ func (pl *uninstallPlan) remove(ctx context.Context, out io.Writer) error {
 		task.Phase("removing the builder vm")
 		if err := engine.DeleteQBuilder(ctx); err != nil {
 			fail("the builder vm", err)
+		}
+	}
+	if pl.hasOld {
+		task.Phase("removing the old builder vm")
+		if err := engine.DeleteOldQBuilder(ctx); err != nil {
+			fail("the old builder vm", err)
 		}
 	}
 	task.Phase("removing the files")

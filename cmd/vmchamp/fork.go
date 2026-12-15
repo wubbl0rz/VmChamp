@@ -485,7 +485,7 @@ func forkReceive(ctx context.Context, args []string) error {
 // fork.TargetMark, which the source replaces with the name the user gave.
 func forkPlace(m *fork.Manifest, home string, machines func() ([]engine.Machine, error)) (*fork.Place, error) {
 	host := fork.TargetMark
-	if !project.ValidName(m.Name) {
+	if !project.ValidName(m.Name) || project.Reserved(m.Name) {
 		return nil, fmt.Errorf("%q is not a machine name", m.Name)
 	}
 	var p *project.Project

@@ -33,7 +33,7 @@ func setup(ctx context.Context, args []string) error {
 		commandError("setup", "unexpected arguments %q: settings go as KEY=VALUE", rest)
 	}
 	checkPairs("setup", pairs)
-	p, err := target(ctx, *machine)
+	p, err := targetOf(ctx, *machine, targetOpts{rename: pairValue(pairs, "name")})
 	if err != nil {
 		return err
 	}

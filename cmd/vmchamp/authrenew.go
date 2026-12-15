@@ -134,7 +134,7 @@ var claudeLoginStop = func(ctx context.Context) error {
 	if _, err := authMachine(ctx, authProject()); err != nil {
 		return err
 	}
-	return vmchampSelfQuiet(ctx, "stop", "-m", authName)
+	return vmchampSelfQuiet(ctx, "internal", "login-stop")
 }
 
 // claudeEnded tells whether the sign-in of the login l has ended: only a

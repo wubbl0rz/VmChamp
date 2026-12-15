@@ -189,7 +189,7 @@ func TestRunRepair(t *testing.T) {
 	f := &fakeRepair{builder: true}
 	out := run(f, false, true, "n\n")
 	for _, w := range []string{"vm tools", "extracted again into ~/.cache/vmchamp/vmassets/abc and checked · it was missing",
-		"moved to the top of ~/.ssh/config", "vmchamp-builder-vm", "3.0 GiB", "1 left by a killed build", "0123456789ab",
+		"moved to the top of ~/.ssh/config", "vmchamp-builder", "3.0 GiB", "1 left by a killed build", "0123456789ab",
 		"remove the builder vm (3.0 GiB), 1 build container, ssh entry gone?", "nothing removed"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("no %q in:\n%s", w, out)
@@ -407,7 +407,7 @@ func TestUninstallList(t *testing.T) {
     image aaaaaaaaaaaa base debian, 500 MiB on unix:///var/run/docker.sock
     image bbbbbbbbbbbb features layer, 100 MiB on unix:///var/run/docker.sock
     1 boot volume on unix:///var/run/docker.sock
-    the builder vm vmchamp-builder-vm, 2.0 GiB
+    the builder vm vmchamp-builder, 2.0 GiB
     ~/.cache/vmchamp, 3.0 GiB
     ~/.config/vmchamp, 4.0 KiB
     cloned repos in the homes: web-12345678 · push them first, or use --keep-homes

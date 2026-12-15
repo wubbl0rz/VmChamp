@@ -17,13 +17,15 @@ import (
 )
 
 // OwnContainer tells whether container machine m belongs to the setup with
-// settingsDir: its rules file (rulesLabel) lies there.
-func OwnContainer(m *Machine, settingsDir string) bool {
+// settingsDirs: its rules file (rulesLabel) lies in one of them.
+func OwnContainer(m *Machine, settingsDirs ...string) bool {
 	r := m.Labels[rulesLabel]
-	if r == "" || settingsDir == "" {
+	if r == "" {
 		return false
 	}
-	return filepath.Dir(filepath.Clean(r)) == filepath.Clean(settingsDir)
+	return slices.ContainsFunc(settingsDirs, func(d string) bool {
+		return d != "" && filepath.Dir(filepath.Clean(r)) == filepath.Clean(d)
+	})
 }
 
 // OwnImage is a base image this setup recorded (Bases) or a features layer on one.

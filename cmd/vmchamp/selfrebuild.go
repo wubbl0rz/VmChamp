@@ -98,14 +98,13 @@ func rebuildTargets(es []rebuildEntry, distros []string, recorded func(ref strin
 // start would (host timezone and locale); containers only of this setup.
 func rebuildEntries(ms []engine.Machine) (es []rebuildEntry, skipped []string) {
 	h := settings.DetectHost()
-	settingsDir, _ := project.SettingsDir()
 	seen := map[string]bool{}
 	for i := range ms {
 		m := &ms[i]
 		if project.NameOf(m.Name) == m.Name {
 			continue // not a project's
 		}
-		if !engine.OwnMachine(m, settingsDir) {
+		if !engine.OwnMachine(m, rulesDirs()...) {
 			continue // another setup's (VMCHAMP_DIR), another user's
 		}
 		var p *project.Project

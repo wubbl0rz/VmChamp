@@ -244,7 +244,7 @@ the host, is lost), `n` asks again next time, `w` waits 7 days.
 Usage: vmchamp self repair [--yes]
 
 Set up the parts of vmchamp again: vm tools, ssh Include. After asking,
-remove the builder vm and leftovers (builds, ssh entries, USB rules).
+remove the builder vm, the login machine and leftovers (builds, ssh, USB).
 
 Options:
   -y, --yes   do not ask
@@ -259,6 +259,14 @@ Set up the parts of vmchamp itself again.
 - At once: re-extracts and checks the built-in vm tools (QEMU, virtiofsd,
   vhost-device-vsock), and fixes the `Include` line in `~/.ssh/config`
   (at the top).
+- The login machine of `vmchamp auth` (`vmchamp-auth`): a question of
+  its own, no by default, that names the logins in it (`remove the login
+  machine vmchamp-auth and the logins in it (claude, codex)?`); with yes
+  its machine, home and settings go. `vmchamp auth claude login` (or
+  `codex login`) makes it anew.
+- The builder vm of an earlier vmchamp (`vmchamp-builder-vm`, now
+  `vmchamp-builder`), which `vmchamp self status` warns about: listed
+  with its size and removed after asking, with the rest below.
 - After asking (`--yes` skips the question): removes the builder vm, build
   containers left by killed builds, ssh entries of removed machines, and
   what a removed setup left in `~/.ssh`: another setup whose
@@ -296,7 +304,7 @@ Examples:
 ```
 
 Remove everything vmchamp keeps on this host: the
-machines, images and feature layers, the builder vm, the cache, the config
+machines, images and feature layers, the builder vm (an old one too), the cache, the config
 (settings, rules, custom setups, features, groups), the data (homes, the root key),
 `~/.ssh/vmchamp` and its `Include` line. With `VMCHAMP_DIR` set, those of that
 directory, its ssh folder `~/.ssh/vmchamp/setup-…` and its `Include` line

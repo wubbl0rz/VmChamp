@@ -76,6 +76,16 @@ func untilStopPair(pairs []string) (string, bool) {
 	return "", false
 }
 
+// pairValue is the value of key among pairs, "" when it is not there.
+func pairValue(pairs []string, key string) string {
+	for _, a := range pairs {
+		if v, ok := strings.CutPrefix(a, key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
 func onlyNetworkPair(pairs []string) (string, bool) {
 	if len(pairs) != 1 {
 		return "", false

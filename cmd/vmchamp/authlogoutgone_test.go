@@ -23,7 +23,7 @@ func TestLogoutLoginMachineGone(t *testing.T) {
 	fakeAuthMachine(t, "")
 	ctx := context.Background()
 	want := func(tool string) string {
-		return "the login in " + tildePath(home) + " is still there but the login machine auth is gone: vmchamp auth " + tool + " login · makes it again, then log out"
+		return "the login in " + tildePath(home) + " is still there but the login machine vmchamp-auth is gone: vmchamp auth " + tool + " login · makes it again, then log out"
 	}
 
 	fakeLogin(t, claudePath, fakeClaudeToken(1, time.Hour), farEnds())

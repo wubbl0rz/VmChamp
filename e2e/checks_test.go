@@ -762,7 +762,7 @@ func buildingElsewhere(m *machine, othersBusy bool) func(string) bool {
 	shared := []string{
 		filepath.Join(ours, "vm", "vmchamp-bases.json"),
 		filepath.Join(ours, "containers"),
-		filepath.Join(ours, "vm", "builder"),
+		filepath.Join(ours, "vm", "vmchamp-builder"),
 		filepath.Join(ours, "vm", "kernel"),
 		filepath.Join(ours, "oci"),
 		// The vm tools a start extracts, and their locks.

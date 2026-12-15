@@ -94,13 +94,30 @@ func mkSSHSetup(home string) error {
 }
 
 func sshConfigPath(home, name string) string {
+	if name == project.LoginName {
+		return loginSSHFile("ssh.conf")
+	}
 	return filepath.Join(sshSetup(home).Dir, name+".conf")
+}
+
+// loginSSHFile is the login machine's ssh entry or known hosts: in its own
+// dir, which no Include reads, so the user has no ssh entry for it; only
+// vmchamp's own ssh (-F) reaches it.
+func loginSSHFile(name string) string {
+	path, err := project.LoginFile(name)
+	if err != nil {
+		return filepath.Join(os.DevNull, name) // no data dir: start fails before
+	}
+	return path
 }
 
 // knownHostsPath holds the machine's host key, the only one ssh accepts
 // (runcfg.SSHConfig). It sits beside the entry; the Include matches *.conf
 // only.
 func knownHostsPath(home, name string) string {
+	if name == project.LoginName {
+		return loginSSHFile("known_hosts")
+	}
 	return filepath.Join(sshSetup(home).Dir, name+".known_hosts")
 }
 
