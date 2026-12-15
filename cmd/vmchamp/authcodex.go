@@ -437,6 +437,10 @@ func codexStartRenew(ctx context.Context, out startOut, l codexauth.Login) (code
 		err = errNoCodexLoginMachine
 	}
 	if err != nil {
+		// Noted as a bridge does: the next start waits (codexBackoff).
+		if wctx.Err() == nil {
+			codexNotes.failNote(fmt.Errorf("starting the login machine: %w", err), time.Now())
+		}
 		return l, err
 	}
 	var rerr error
