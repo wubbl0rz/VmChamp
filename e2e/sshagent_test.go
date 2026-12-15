@@ -107,7 +107,7 @@ func testOwnSSHAgent(t *testing.T, backend string) {
 	})
 
 	st.check("confirm with code words", func(t *testing.T) {
-		code := regexp.MustCompile(`allow with: vmchamp-confirm ([a-z]+-[a-z]+)`)
+		code := regexp.MustCompile(`allow with:(?:\s|\\n)vmchamp-confirm ([a-z]+-[a-z]+)`)
 		// ask signs with signing in the background and is its code, from
 		// the notice the fake server got after the ones before.
 		ask := func() (string, <-chan string) {

@@ -256,6 +256,9 @@ func (r *statusReport) header(out io.Writer) {
 		r.stateHint = check.Item{Label: "no machine yet", Hint: "vmchamp start" + r.target}
 	case r.running:
 		state = ui.Green("running")
+	case m.Halted():
+		state = ui.Yellow(m.State)
+		// What halts it and what to run: the machines check says (check.Machines).
 	default:
 		state = ui.Yellow(m.State)
 		r.stateHint = check.Item{Label: "the machine does not run", Hint: "vmchamp start" + r.target}

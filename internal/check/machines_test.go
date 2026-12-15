@@ -33,7 +33,11 @@ func TestMachinesSection(t *testing.T) {
 		machine("vmchamp-tmp", "running", "", 2204, engine.ScratchLabel, "true"),
 		machine("vmchamp-shut", "running", "/src/shut", 0),
 		machine("vmchamp-inet", "running", "/src/inet", 0, engine.SettingLabel("network"), engine.NetInternet),
+		machine("vmchamp-full", "io-error", "/src/full", 2205),
+		machine("vmchamp-crash", "internal-error", "/src/crash", 2206),
 	}
+	// vm machines QEMU halted: the disk of the host was full, an error of its own.
+	ms[7].Backend, ms[8].Backend = engine.BackendVM, engine.BackendVM
 	// A vm machine in network closed whose vsock device is gone.
 	ms[5].Backend, ms[5].Vsock, ms[5].VsockDown = engine.BackendVM, true, true
 	// A container in network internet whose netd is gone.
@@ -49,8 +53,10 @@ func TestMachinesSection(t *testing.T) {
 		text   string // Brief for Info, else Detail
 		hint   string
 	}{
-		{"machines", Info, "7 machines, 5 running", ""},
+		{"machines", Info, "9 machines, 5 running", ""},
 		{"api", Warn, "ssh does not answer · it may still be booting", "vmchamp stop -m /src/api && vmchamp start -m /src/api"},
+		{"crash", Warn, "does not run · it is internal-error", "vmchamp stop -m /src/crash && vmchamp start -m /src/crash"},
+		{"full", Warn, "does not run · QEMU paused it, a disk could not be written (is the disk of the host full?)", "vmchamp start -m /src/full · continues it once the host has space again; vmchamp stop -m /src/full ends it"},
 		{"gone", Warn, "project directory gone · /src/my gone", "vmchamp move --relink -m gone · in its new directory takes it over; vmchamp rm -m gone removes it"},
 		{"inet", Warn, "its network helper stopped · it has no network, ssh cannot reach it", "vmchamp start -m /src/inet · starts it again"},
 		{"odd", Warn, "not made by this vmchamp", "vmchamp rm -m odd · removes it"},

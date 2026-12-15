@@ -111,12 +111,13 @@ func sandboxItem(mode string, c engine.UsernsCheck, landlock, vm bool) Item {
 	return it
 }
 
-// runningVMs counts the vm machines that run; a var for tests.
+// runningVMs counts the vm machines that are alive (their helpers run
+// from the tools); a var for tests.
 var runningVMs = func() int {
 	ms, _ := engine.VMMachines(context.Background())
 	n := 0
 	for _, m := range ms {
-		if m.Running() {
+		if m.Alive() {
 			n++
 		}
 	}

@@ -63,7 +63,7 @@ const consoleTailLines = 15
 // crashTail is the end of m's console if it stopped without powering off
 // (crash, kill); nil otherwise.
 func crashTail(m *engine.Machine) []string {
-	if !m.Caps().Console || m.Running() {
+	if !m.Caps().Console || m.Alive() {
 		return nil
 	}
 	path := engine.PathsOf(m, "").Console

@@ -153,7 +153,7 @@ func planUninstall(ctx context.Context, home string, keepHomes bool) (*uninstall
 			continue // not a project's
 		}
 		pl.machines = append(pl.machines, m)
-		if m.Running() {
+		if m.Alive() {
 			pl.running = append(pl.running, project.NameOf(m.Name))
 		}
 	}
@@ -400,8 +400,8 @@ func (pl *uninstallPlan) lines() []string {
 		var names []string
 		for _, m := range pl.machines {
 			n := project.NameOf(m.Name) + " (" + m.Backend
-			if m.Running() {
-				n += ", running"
+			if m.Alive() {
+				n += ", " + m.State
 			}
 			names = append(names, n+")")
 		}
