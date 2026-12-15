@@ -102,6 +102,7 @@ func loginMachineStart(ctx context.Context) (m *engine.Machine, started bool, er
 		return nil, false, err
 	}
 	if m.State != "running" {
+		halted := m.Halted()
 		if err := loginMachineBoot(ctx); err != nil {
 			return nil, false, err
 		}
@@ -111,7 +112,11 @@ func loginMachineStart(ctx context.Context) (m *engine.Machine, started bool, er
 		if m == nil {
 			return nil, false, fmt.Errorf("the login machine %s is not there after its start", authName)
 		}
-		return m, true, nil
+		if halted {
+			// Continued, not booted: it has the helper it was started with.
+			m, err = loginCurrent(ctx, p, m)
+		}
+		return m, true, err
 	}
 	m, err = loginCurrent(ctx, p, m)
 	return m, false, err

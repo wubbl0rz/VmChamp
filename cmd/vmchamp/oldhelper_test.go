@@ -165,6 +165,32 @@ func TestLoginMachineRestartsStale(t *testing.T) {
 			}
 		}
 	}
+	// A halted one that the start continues keeps its helper: restarted too.
+	for use, up := range map[string]func() (*engine.Machine, bool, error){
+		"a renewal": func() (*engine.Machine, bool, error) { return loginMachineStart(context.Background()) },
+		"a login":   func() (*engine.Machine, bool, error) { return loginMachineUp(context.Background(), p) },
+	} {
+		m, did = &engine.Machine{State: "paused", Backend: engine.BackendContainer}, nil
+		n := 0
+		vmchampSelf = func(_ context.Context, args ...string) error {
+			did = append(did, strings.Join(args, " "))
+			if n++; n == 1 { // continued as it was
+				m = &engine.Machine{State: "running", Backend: engine.BackendContainer, Labels: map[string]string{engine.ContainerRevLabel: "1"}}
+			} else {
+				m = fresh()
+			}
+			return nil
+		}
+		got, started, err := up()
+		if err != nil || !started || !slices.Equal(did, []string{"internal login-start", "stop", "internal login-start"}) || loginStale(got) != "" {
+			t.Errorf("halted, %s: %v, started %v, did %q", use, err, started, did)
+		}
+	}
+	vmchampSelf = func(_ context.Context, args ...string) error {
+		did = append(did, strings.Join(args, " "))
+		m = fresh()
+		return nil
+	}
 	m, did = fresh(), nil
 	if _, started, err := loginMachineStart(context.Background()); err != nil || started || len(did) != 0 {
 		t.Errorf("current, a renewal: %v, started %v, did %q", err, started, did)

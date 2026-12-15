@@ -1143,6 +1143,7 @@ func loginMachineUp(ctx context.Context, p *project.Project) (m *engine.Machine,
 	if m, err = authMachine(ctx, p); err != nil {
 		return nil, false, err
 	}
+	halted := m != nil && m.Halted()
 	switch {
 	case m == nil:
 		path, err := p.SettingsFile()
@@ -1174,7 +1175,11 @@ func loginMachineUp(ctx context.Context, p *project.Project) (m *engine.Machine,
 	if m == nil {
 		return nil, false, fmt.Errorf("the login machine %s is not there after its start", authName)
 	}
-	return m, true, nil
+	if halted {
+		// Continued, not booted: it has the helper it was started with.
+		m, err = loginCurrent(ctx, p, m)
+	}
+	return m, true, err
 }
 
 // claudeLoginUp is the login machine p's claudeRun for vmchamp auth claude
