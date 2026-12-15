@@ -97,8 +97,8 @@
 // bytes before the encoding, its label MaxLabelIn.
 //
 // A confirm request is answered "ok <base64>" with what became of the
-// code (Config.Confirm: sshagent's CodeOK, CodeOKLater, CodeOKFor,
-// CodeWrong, CodeDenied, CodeNone); its code is at most MaxConfirmIn bytes.
+// code (Config.Confirm: sshagent's CodeOK, CodeOKLater, CodeWrong,
+// CodeDenied, CodeNone); its code is at most MaxConfirmIn bytes.
 //
 // A net request (vmchamp-info filter) is answered "ok <base64>" with
 // JSON (package guest's NetRules, NetBlocked, NetTest), at most

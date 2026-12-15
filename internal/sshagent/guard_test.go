@@ -238,8 +238,8 @@ func TestGuardLockoutDoubles(t *testing.T) {
 }
 
 // In a lockout the proxy refuses the key that asks first at once: no
-// question, no notice, also not by an answer that allowed it for a
-// while, and no log line per request. Other keys sign.
+// question, no notice, also not by an answer kept for the next use, and
+// no log line per request. Other keys sign.
 func TestGuardLockedProxy(t *testing.T) {
 	up, key, keys := guardKey(t)
 	_, free, freePriv := newKey(t, t.TempDir(), "free")
@@ -255,13 +255,16 @@ func TestGuardLockedProxy(t *testing.T) {
 	g := &Guard{Machine: "app", Log: log.logf, now: clock.Now}
 	cs := &Codes{Guard: g}
 	asked := 0
+	var last Question
 	px := &Proxy{Machine: "app", Upstream: up, Keys: both, Log: log.logf, Guard: g, now: clock.Now,
-		Confirm: func(context.Context, Question) Answer { asked++; return AllowFor }}
+		Confirm: func(_ context.Context, q Question) Answer { asked++; last = q; return Allow }}
 	c := &conn{p: px, ctx: context.Background()}
 	data := []byte("data")
 	if _, err := c.Sign(key, data); err != nil || asked != 1 {
 		t.Fatalf("before: %v, asked %d", err, asked)
 	}
+	// An answer that came after its asker left waits for the next use.
+	px.Late(last, Allow)
 	for i := range WrongBudget {
 		if i%2 == 0 {
 			cs.Open("cloud-fox")
@@ -271,10 +274,10 @@ func TestGuardLockedProxy(t *testing.T) {
 	lines := len(log.lines)
 	for range 100 {
 		if _, err := c.Sign(key, data); err == nil {
-			t.Fatal("signed in a lockout (allowed for 10 minutes before it)")
+			t.Fatal("signed in a lockout (by the answer kept for the next use)")
 		}
 	}
-	clock.later(AllowWindow)
+	clock.later(time.Minute)
 	if _, err := c.Sign(key, data); err == nil || asked != 1 {
 		t.Fatalf("in the lockout: err %v, asked %d times", err, asked)
 	}

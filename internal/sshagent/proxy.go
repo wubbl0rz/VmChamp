@@ -37,12 +37,7 @@ type Answer int
 const (
 	Deny Answer = iota
 	Allow
-	AllowFor // allow, and the same key for AllowWindow without asking
 )
-
-// AllowWindow is how long AllowFor lets a machine use a key without
-// asking again (also until the bridge ends: the machine stopped).
-const AllowWindow = 10 * time.Minute
 
 // ConfirmWait is how long a question waits for its answer: time to read
 // the notice, end the asking command and type the words.
@@ -94,8 +89,7 @@ type Proxy struct {
 
 	ask     sync.Mutex
 	mu      sync.Mutex
-	allowed map[string]time.Time // key name → AllowFor until
-	carried map[string]carry     // key name → the answer kept for its next use
+	carried map[string]carry // key name → the answer kept for its next use
 	now     func() time.Time
 }
 
@@ -265,26 +259,23 @@ func (c *conn) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Signatu
 		p.logf("ssh agent: refused to %s with a key not of this machine (%s)", use, fp)
 		return nil, errRefused
 	}
-	// In a lockout no key with confirm signs, allowed before or not; the
-	// guard logs, not each request.
+	// In a lockout no key with confirm signs, also not by an answer kept
+	// for the next use; the guard logs, not each request.
 	if a.Confirm && p.guard().refuseLocked() {
 		return nil, errRefused
 	}
-	if a.Confirm && !p.allowedNow(a.Name) && !p.takeCarry(a.Name, use) {
+	if a.Confirm && !p.takeCarry(a.Name, use) {
 		ans, asked := p.question(c.ctx, Question{Machine: p.Machine, Key: a.Name, Use: use})
 		if !asked {
 			return nil, errRefused
 		}
-		switch ans {
-		case Deny:
+		if ans == Deny {
 			if errors.Is(context.Cause(c.ctx), ErrAskerGone) {
 				p.logf("ssh agent: %s with %s · not signed: the asking program left before an answer", use, a.Name)
 			} else {
 				p.logf("ssh agent: %s with %s · denied", use, a.Name)
 			}
 			return nil, errRefused
-		case AllowFor:
-			p.allowFor(a.Name)
 		}
 	}
 	up, uc, err := p.Upstream.Client()
@@ -308,10 +299,6 @@ func (c *conn) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Signatu
 func (p *Proxy) question(ctx context.Context, q Question) (ans Answer, asked bool) {
 	p.ask.Lock()
 	defer p.ask.Unlock()
-	// Allowed for a while by the question before, while this one waited.
-	if p.allowedNow(q.Key) {
-		return Allow, true
-	}
 	if p.Confirm == nil {
 		return Deny, true
 	}
@@ -351,43 +338,22 @@ func (p *Proxy) clock() time.Time {
 	return time.Now()
 }
 
-func (p *Proxy) allowedNow(key string) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.clock().Before(p.allowed[key])
-}
-
-func (p *Proxy) allowFor(key string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.allowed == nil {
-		p.allowed = map[string]time.Time{}
-	}
-	p.allowed[key] = p.clock().Add(AllowWindow)
-}
-
 // Late takes the answer to a question whose asker had left (Confirm
-// kept it open): AllowFor counts as ever, Allow is kept for the next use
-// of the same kind with that key within CarryWindow, once.
+// kept it open): Allow is kept for the next use of the same kind with
+// that key within CarryWindow, once.
 func (p *Proxy) Late(q Question, ans Answer) {
-	if ans != Deny {
-		p.guard().allowed()
-	}
-	switch ans {
-	case AllowFor:
-		p.allowFor(q.Key)
-		p.logf("ssh agent: %s with %s · allowed for %s after the asking program left", q.Use, q.Key, ui.Dur(AllowWindow))
-	case Allow:
-		p.mu.Lock()
-		if p.carried == nil {
-			p.carried = map[string]carry{}
-		}
-		p.carried[q.Key] = carry{use: q.Use, until: p.clock().Add(CarryWindow)}
-		p.mu.Unlock()
-		p.logf("ssh agent: %s with %s · allowed after the asking program left: the next one within %s needs no question", q.Use, q.Key, ui.Dur(CarryWindow))
-	default:
+	if ans != Allow {
 		p.logf("ssh agent: %s with %s · denied after the asking program left", q.Use, q.Key)
+		return
 	}
+	p.guard().allowed()
+	p.mu.Lock()
+	if p.carried == nil {
+		p.carried = map[string]carry{}
+	}
+	p.carried[q.Key] = carry{use: q.Use, until: p.clock().Add(CarryWindow)}
+	p.mu.Unlock()
+	p.logf("ssh agent: %s with %s · allowed after the asking program left: the next one within %s needs no question", q.Use, q.Key, ui.Dur(CarryWindow))
 }
 
 // takeCarry uses up the answer Late kept for key, if it is for use and

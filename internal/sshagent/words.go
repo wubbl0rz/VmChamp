@@ -123,16 +123,14 @@ func (c *Codes) Left(code string) {
 const (
 	CodeOK      = "ok"
 	CodeOKLater = "ok-later"
-	CodeOKFor   = "ok-10m"
 	CodeWrong   = "wrong"
 	CodeNone    = "none"
 	CodeDenied  = "denied"
 )
 
 // Try answers the open question with typed: CodeOK (allowed),
-// CodeOKLater (allowed, but its asker left: for the next try), CodeOKFor
-// (ForWindow, then the code: allowed for AllowWindow), CodeWrong (tries
-// left), CodeDenied (the last try was wrong: denied) or CodeNone (no
+// CodeOKLater (allowed, but its asker left: for the next try), CodeWrong
+// (tries left), CodeDenied (the last try was wrong: denied) or CodeNone (no
 // question is open). In a lockout (Guard) it is CodeDenied whatever is
 // typed, the right code too: nothing is compared.
 func (c *Codes) Try(typed string) string {
@@ -146,13 +144,8 @@ func (c *Codes) Try(typed string) string {
 	if p == nil {
 		return CodeNone
 	}
-	code, window := strings.CutPrefix(NormCode(typed), ForWindow+"-")
-	if code == p.code {
+	if NormCode(typed) == p.code {
 		c.cur = nil
-		if window {
-			p.done <- AllowFor
-			return CodeOKFor
-		}
 		p.done <- Allow
 		if p.left {
 			return CodeOKLater

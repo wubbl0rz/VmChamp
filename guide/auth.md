@@ -442,11 +442,9 @@ vmchamp auth ssh add -m api --confirm ~/.ssh/signing # asks each time
   signing`, or `api · log in as git@github.com with signing` (the host
   named by the checked session binding of the machine and your `known_hosts`),
   and `allow with: vmchamp-confirm cloud-fox`. Those two code words typed
-  in the machine allow that one use, `vmchamp-confirm 10m cloud-fox` that
-  key in that machine for 10 minutes; two wrong tries deny it. A machine
+  in the machine allow that one use; two wrong tries deny it. A machine
   has one question open at a time: a second use waits for the first, and a
-  new question replaces one whose command you ended. The 10 minutes end
-  early when the machine stops. Four wrong codes within an hour lock the
+  new question replaces one whose command you ended. Four wrong codes within an hour lock the
   machine out of its keys with confirm for an hour, twice as long each
   time it happens again, up to 24 hours: every use is then refused
   without a question, and no code is taken (`vmchamp logs --bridge` says

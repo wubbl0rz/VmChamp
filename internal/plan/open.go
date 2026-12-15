@@ -546,14 +546,13 @@ forward() {
 # kusage is vmchamp-confirm's help.
 kusage() {
 	cat <<'EOF'
-usage: vmchamp-confirm [10m] WORD-WORD
+usage: vmchamp-confirm WORD-WORD
 
 Answers the host's question about a key of the vmchamp ssh agent. Before
 this machine may use a key with confirm, the host asks in a
 notification, which shows two code words: vmchamp-confirm cloud-fox,
-say. Typing them here allows that one use; with 10m before them, that
-key for 10 minutes. Two wrong tries deny it. The question ends after
-2 minutes.
+say. Typing them here allows that one use. Two wrong tries deny it. The
+question ends after 2 minutes.
 
 The command that asked waits meanwhile. In the same terminal: end it
 with Ctrl-C, type the words, and run it again within 2 minutes; it then
@@ -580,6 +579,12 @@ confirm() {
 	IFS=' '
 	code="$*"
 	unset IFS
+	# Two words of letters, or it is a slip that costs no try.
+	case $code in
+	*[!A-Za-z\ _-]*) n=0 ;;
+	*) n=$(printf '%s' "$code" | tr '_-' '  ' | wc -w) ;;
+	esac
+	[ "$((n))" -eq 2 ] || uerr "a code is two words, as in: vmchamp-confirm cloud-fox"
 	e=$(printf '%s' "$code" | head -c @MAXCONFIRMIN@ | base64 | tr -d '\n')
 	[ -n "$e" ] || die "base64 failed"
 	connect
@@ -596,10 +601,6 @@ confirm() {
 		;;
 	ok-later)
 		printf 'allowed · run the command again within 2 min\n'
-		exit 0
-		;;
-	ok-10m)
-		printf 'allowed for 10 minutes\n'
 		exit 0
 		;;
 	wrong) die "wrong code: one more try" ;;
@@ -1137,7 +1138,7 @@ _vmchamp_confirm() {
 	COMPREPLY=()
 	# The words are only in the host's notice: nothing to offer for them.
 	if [[ $COMP_CWORD == 1 ]]; then
-		COMPREPLY=($(compgen -W '10m --help' -- "$cur"))
+		COMPREPLY=($(compgen -W '--help' -- "$cur"))
 	fi
 	return 0
 }

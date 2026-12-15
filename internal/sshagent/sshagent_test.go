@@ -331,10 +331,10 @@ func TestCodes(t *testing.T) {
 		t.Error("right code")
 	}
 	end()
-	// 10m, then the code: allowed for the window.
+	// A word before the code makes it another, wrong code.
 	ch, end = cs.Open("cloud-fox")
-	if cs.Try("10m Cloud fox") != CodeOKFor || <-ch != AllowFor {
-		t.Error("code 10m")
+	if cs.Try("1h Cloud fox") != CodeWrong || cs.Try("Cloud_fox") != CodeOK || <-ch != Allow {
+		t.Error("a word before the code")
 	}
 	end()
 	// One wrong try is fine, the second denies.
@@ -375,10 +375,10 @@ func TestAsker(t *testing.T) {
 	if b := <-noticed; !strings.Contains(b, "vmchamp-confirm cloud-fox") {
 		t.Errorf("notice: %q", b)
 	}
-	if codes.Try("10m cloud-fox") != CodeOKFor {
+	if codes.Try("cloud-fox") != CodeOK {
 		t.Error("code not taken")
 	}
-	if got := <-done; got != AllowFor {
+	if got := <-done; got != Allow {
 		t.Errorf("by code: %v", got)
 	}
 	<-ended // answered: the notice is taken away
@@ -447,15 +447,6 @@ func TestAskerLeft(t *testing.T) {
 	}
 	if l := <-lates; l.q != q || l.ans != Allow {
 		t.Errorf("late answer: %+v", l)
-	}
-	<-ended
-	// 10m after the asker left is still for the window.
-	a.Confirm(gone(time.Minute), q)
-	if got := codes.Try("10m cloud-fox"); got != CodeOKFor {
-		t.Errorf("10m: %q", got)
-	}
-	if l := <-lates; l.ans != AllowFor {
-		t.Errorf("late 10m: %+v", l)
 	}
 	<-ended
 	// A newer question takes the place of the open one: the old code
@@ -603,20 +594,16 @@ func TestProxy(t *testing.T) {
 	if _, err := cl.Sign(mine.PublicKey(), sshsig); err == nil {
 		t.Error("denied, but signed")
 	}
-	// Allow 10 min: no question for that key until the window ends.
+	// Allowed is for that one use: the next one is asked about again.
 	// (After the gap that the denied question started.)
 	now := time.Now().Add(GapMax)
 	px.now = func() time.Time { return now }
-	answer = AllowFor
+	answer = Allow
 	asked = nil
-	cl.Sign(mine.PublicKey(), data)
-	answer = Deny
-	if _, err := cl.Sign(mine.PublicKey(), data); err != nil || len(asked) != 1 {
-		t.Errorf("within the window: %v, asked %d", err, len(asked))
-	}
-	now = now.Add(AllowWindow + time.Second)
-	if _, err := cl.Sign(mine.PublicKey(), data); err == nil {
-		t.Error("after the window: not asked")
+	for n := 1; n <= 3; n++ {
+		if _, err := cl.Sign(mine.PublicKey(), data); err != nil || len(asked) != n {
+			t.Errorf("use %d: %v, asked %d times", n, err, len(asked))
+		}
 	}
 	for _, l := range *logs {
 		if strings.Contains(l, "signed-bytes") || strings.Contains(l, "secret path") {

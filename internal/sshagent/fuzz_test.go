@@ -546,14 +546,14 @@ func FuzzServeConn(f *testing.F) {
 }
 
 // FuzzCodes: whatever a machine types as code words, a question is
-// allowed only by its own two words (in that order), allowed for the
-// window only with the window's word, denied after MaxTries wrong tries,
+// allowed only by its own two words (in that order) and nothing else
+// typed with them, denied after MaxTries wrong tries,
 // answered once, and over after its answer.
 func FuzzCodes(f *testing.F) {
 	for _, s := range []string{
-		"able-acid", "Able Acid", "able_acid", "10m able acid", "10m-able-acid\n", "able\tacid", "acid-able", "able", "",
-		"x\nable-acid", "x\ny\nable-acid", "able-acid\nable-acid", "ableacid", "able--acid", " able - acid ", "10m\nable-acid",
-		"able-acid-10m", "\x1b[31mable-acid", "able-acid\x00", "ABLE-ACİD", "10m-10m-able-acid", "able-acid-x",
+		"able-acid", "Able Acid", "able_acid", "x able acid", "x-able-acid\n", "able\tacid", "acid-able", "able", "",
+		"x\nable-acid", "x\ny\nable-acid", "able-acid\nable-acid", "ableacid", "able--acid", " able - acid ", "x\table-acid",
+		"able-acid-1h", "\x1b[31mable-acid", "able-acid\x00", "ABLE-ACİD", "able-able-acid", "able-acid-x",
 	} {
 		f.Add(s)
 	}
@@ -584,12 +584,7 @@ func FuzzCodes(f *testing.F) {
 			switch got {
 			case CodeOK:
 				want = Allow
-				if j := strings.Index(low, ForWindow); !words || j >= 0 && j < i {
-					t.Fatalf("Try(%q) = %q", line, got)
-				}
-			case CodeOKFor:
-				want = AllowFor
-				if j := strings.Index(low, ForWindow); !words || j < 0 || j > i {
+				if !words || NormCode(line) != code {
 					t.Fatalf("Try(%q) = %q", line, got)
 				}
 			case CodeDenied:
@@ -601,7 +596,7 @@ func FuzzCodes(f *testing.F) {
 				if wrong++; wrong >= MaxTries {
 					t.Fatalf("%d wrong tries and not denied", wrong)
 				}
-				if line == code || line == ForWindow+"-"+code || line == "Able Acid" {
+				if line == code || line == "Able Acid" {
 					t.Fatalf("Try(%q) = %q", line, got)
 				}
 				continue
