@@ -321,18 +321,6 @@ that may do little (a deploy key, a signing key). Keys that are no files
 
 ### Codex and Antigravity
 
-`vmchamp auth` has no login for the others. Log in once in each machine;
-the login stays in the home of the machine:
-
-- OpenAI's Codex CLI: `codex login --device-auth` in the machine (open the
-  URL on the host, enter the code). Its refresh tokens are used once and
-  replaced, so one `~/.codex/auth.json` copied into several machines logs
-  them out in turn: never copy it between machines.
-- Google's Antigravity CLI: run `agy` over ssh; it shows a URL to open on
-  the host and takes the code back. A running `agy` does not read a new
-  login from its file, and Google's terms forbid using its tokens outside
-  its own runtime: there is no shared login for it.
-
 In network mode `filtered`, the groups `@codex` and `@antigravity` allow
 what each needs (`vmchamp filter groups`):
 `vmchamp filter add allow name/https @codex:@https`. Neither has its
