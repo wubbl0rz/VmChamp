@@ -53,9 +53,12 @@ type repairEnv struct {
 	unbuildOld func(ctx context.Context) error
 	// login is the login machine of vmchamp auth (ok: it or its files are
 	// there; logins: the tools logged in there); unlogin removes it.
-	login    func(ctx context.Context) (ok bool, detail string, logins []string)
-	unlogin  func(ctx context.Context) error
-	orphans  func(ctx context.Context) ([]orphanSet, error)
+	login   func(ctx context.Context) (ok bool, detail string, logins []string)
+	unlogin func(ctx context.Context) error
+	orphans func(ctx context.Context) ([]orphanSet, error)
+	// oldBases are this setup's older base images no machine uses, per
+	// engine (engine.OldBases); nil in a test without them.
+	oldBases func(ctx context.Context) ([]oldBaseSet, error)
 	leftover func(ctx context.Context) []check.Leftover
 	remove   func(ctx context.Context, path string) error
 	// setups are the ssh entries and Include lines of other setups that
@@ -67,6 +70,14 @@ type repairEnv struct {
 	usbRules   func() (unused []usb.Spec, rest string, err error)
 	writeRules func(ctx context.Context, content string) error
 	usbDevices func() []usb.Device // for the devices' names
+}
+
+// oldBaseSet are the older base images (and their layers) OldBases found
+// on one engine.
+type oldBaseSet struct {
+	engine string // for the line: its endpoint
+	imgs   []engine.OwnImage
+	rm     func(engine.OwnImage) error
 }
 
 // orphanSet are the build containers OrphanBuilds found on one engine.
@@ -122,7 +133,8 @@ func hostRepairEnv(home string) repairEnv {
 			defer unlock()
 			return rmOne(ctx, authProject(), home, true, true)
 		},
-		orphans: hostOrphans,
+		orphans:  hostOrphans,
+		oldBases: hostOldBases,
 		leftover: func(ctx context.Context) []check.Leftover {
 			mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
 			ms, msErr, _ := installedMachines(mctx)
@@ -178,11 +190,64 @@ func hostOrphans(ctx context.Context) ([]orphanSet, error) {
 	return sets, nil
 }
 
+// hostOldBases finds this setup's older base images no machine uses on
+// each engine vmchamp knows, each engine once: neither recorded (start
+// and self rebuild use those) nor under one of its machines.
+func hostOldBases(ctx context.Context) ([]oldBaseSet, error) {
+	mctx, cancel := context.WithTimeout(ctx, machinesTimeout)
+	ms, msErr, _ := installedMachines(mctx)
+	cancel()
+	if msErr != nil {
+		return nil, msErr // not knowing the machines, nothing is unused
+	}
+	recorded, err := engine.Bases()
+	if err != nil {
+		return nil, err
+	}
+	var sets []oldBaseSet
+	seen := map[string]bool{}
+	for _, ep := range engine.KnownEndpoints() {
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		cli, err := engine.NewClientAt(cctx, ep)
+		if err != nil {
+			cancel()
+			continue // not there, not answering: nothing of it to remove now
+		}
+		id, err := engine.BaseEngine(cli)
+		if err != nil || seen[id] {
+			cancel()
+			continue
+		}
+		seen[id] = true
+		keep := map[string]bool{}
+		for _, b := range recorded[id] {
+			keep[b.ID] = true
+		}
+		for _, m := range ms {
+			if bid := m.Labels[engine.BaseIDLabel]; bid != "" {
+				keep[bid] = true
+			}
+		}
+		imgs, err := engine.OldBases(cctx, cli, keep)
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+		if len(imgs) > 0 {
+			sets = append(sets, oldBaseSet{engine: ep.Host, imgs: imgs, rm: func(img engine.OwnImage) error {
+				return engine.RemoveOwnImage(context.WithoutCancel(ctx), cli, img)
+			}})
+		}
+	}
+	return sets, nil
+}
+
 // selfRepair is vmchamp self repair [--yes]. It never touches projects,
 // nor machines but the login machine of vmchamp auth, after its own
 // question (no by default: the logins go with it). At once: the vm tools are extracted anew and checked (only checked
 // while a vm machine runs from them), and the ssh Include is fixed. After
-// asking: the builder vm, build containers a killed build left, ssh
+// asking: the builder vm, build containers a killed build left, this
+// setup's older base images no machine uses (hostOldBases), ssh
 // entries of gone machines, the ssh entries and Include lines of other
 // setups that are gone (check.RepairKinds) and USB access rules no
 // project uses (with sudo) are removed.
@@ -291,6 +356,9 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 				},
 			})
 		}
+	}
+	if env.oldBases != nil {
+		parts = append(parts, oldBaseParts(ctx, env, fail)...)
 	}
 	if ls := env.leftover(ctx); len(ls) == 0 {
 		parts = append(parts, repairPart{label: "leftovers", detail: ui.Dim("no ssh entries of gone machines")})
@@ -419,6 +487,45 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 		return fmt.Errorf("not repaired: %s", strings.Join(errs, ", "))
 	}
 	return nil
+}
+
+// oldBaseParts are the lines of this setup's older base images, one per
+// engine with some; their removal goes with the other removals.
+func oldBaseParts(ctx context.Context, env repairEnv, fail func(string, error)) []repairPart {
+	const label = "older bases"
+	sets, err := env.oldBases(ctx)
+	if err != nil {
+		fail(label, err)
+		return nil
+	}
+	if len(sets) == 0 {
+		return []repairPart{{label: label, detail: ui.Dim("none no machine uses")}}
+	}
+	var parts []repairPart
+	for _, s := range sets {
+		n, size := 0, int64(0)
+		for _, img := range s.imgs {
+			size += img.Size
+			if img.What != "features layer" {
+				n++
+			}
+		}
+		what := fmt.Sprintf("%d older %s (%s)", n, plural(n, "base image"), ui.Bytes(size))
+		parts = append(parts, repairPart{
+			label:  label,
+			detail: fmt.Sprintf("%d (%s) no machine uses", n, ui.Bytes(size)) + ui.Aside(s.engine+", of earlier builds of this setup"),
+			remove: what,
+			do: func(ctx context.Context) (string, error) {
+				for _, img := range s.imgs {
+					if err := s.rm(img); err != nil {
+						return "", err
+					}
+				}
+				return "removed " + what, nil
+			},
+		})
+	}
+	return parts
 }
 
 // loginRepairState is the login machine for self repair: there when its

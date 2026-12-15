@@ -243,8 +243,8 @@ the host, is lost), `n` asks again next time, `w` waits 7 days.
 ```text
 Usage: vmchamp self repair [--yes]
 
-Set up the parts of vmchamp again: vm tools, ssh Include. After asking,
-remove the builder vm, the login machine and leftovers (builds, ssh, USB).
+Set up the parts of vmchamp again: vm tools, ssh Include. After asking, remove
+the builder vm, the login machine and leftovers (old bases, builds, ssh, USB).
 
 Options:
   -y, --yes   do not ask
@@ -268,7 +268,10 @@ Set up the parts of vmchamp itself again.
   `vmchamp-builder`), which `vmchamp self status` warns about: listed
   with its size and removed after asking, with the rest below.
 - After asking (`--yes` skips the question): removes the builder vm, build
-  containers left by killed builds, ssh entries of removed machines, and
+  containers left by killed builds, older base images of this setup that
+  no machine or container is on (with their features layers; the bases
+  `start` and `self rebuild` use stay, and another setup's are never
+  touched), ssh entries of removed machines, and
   what a removed setup left in `~/.ssh`: another setup whose
   `VMCHAMP_DIR` (or `XDG_CONFIG_HOME`) was deleted keeps its
   `~/.ssh/vmchamp/setup-<hash>/` and its `Include` line in

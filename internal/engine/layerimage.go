@@ -139,9 +139,9 @@ func LayerImagesOf(ctx context.Context, cli *docker.Client, prekey string) ([]La
 	return ls, nil
 }
 
-// PruneLayerImages untags layer images whose base is no longer a tagged
-// base (a rebuild replaced it); layers of current bases stay as cache.
-// Errors go to log.
+// PruneLayerImages untags this setup's layer images (OwnSetup) whose base
+// is no longer a tagged base (a rebuild replaced it); layers of current
+// bases stay as cache. Errors go to log.
 func PruneLayerImages(ctx context.Context, cli *docker.Client, log io.Writer) {
 	bases, err := cli.ListImages(docker.ListImagesOptions{Filters: map[string][]string{"reference": {plan.BaseRepo}}, Context: ctx})
 	if err != nil {
@@ -158,7 +158,7 @@ func PruneLayerImages(ctx context.Context, cli *docker.Client, log io.Writer) {
 		return
 	}
 	for _, l := range layers {
-		if current[l.Labels[plan.LayerBaseLabel]] {
+		if current[l.Labels[plan.LayerBaseLabel]] || !OwnSetup(l.Labels) {
 			continue
 		}
 		for _, t := range l.RepoTags {

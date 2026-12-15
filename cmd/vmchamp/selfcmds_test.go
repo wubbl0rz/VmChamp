@@ -487,3 +487,40 @@ func TestSettingsName(t *testing.T) {
 		t.Errorf("%q %q", settingsName(a), settingsName(b))
 	}
 }
+
+// self repair lists this setup's older base images no machine uses and
+// removes them, layers first, with the other removals after the one
+// question; none: a line that says so.
+func TestRunRepairOldBases(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeRepair{}
+	env := f.env()
+	env.oldBases = func(context.Context) ([]oldBaseSet, error) {
+		return []oldBaseSet{{engine: "unix:///var/run/docker.sock", imgs: []engine.OwnImage{
+			{ID: "l", Tags: []string{"vmchamp-layer:l"}, Size: 1 << 30, What: "features layer"},
+			{ID: "b", Tags: []string{"vmchamp-base:b"}, Size: 2 << 30, What: "base debian"},
+		}, rm: func(img engine.OwnImage) error { f.removed = append(f.removed, img.Tags...); return nil }}}, nil
+	}
+	var o strings.Builder
+	if err := runRepair(ctx, env, "/home/u", false, true, bufio.NewReader(strings.NewReader("y\n")), &o); err != nil {
+		t.Fatal(err)
+	}
+	out := strings.Join(strings.Fields(ui.Plain(o.String())), " ")
+	for _, w := range []string{"older bases 1 (3.0 GiB) no machine uses · unix:///var/run/docker.sock, of earlier builds of this setup",
+		"1 older base image (3.0 GiB)", "removed 1 older base image (3.0 GiB)"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("no %q in:\n%s", w, out)
+		}
+	}
+	if want := []string{"build 0123456789abcdef", "vmchamp-layer:l", "vmchamp-base:b", "/x/gone.conf"}; !slices.Equal(f.removed, want) {
+		t.Errorf("removed %q, want %q", f.removed, want)
+	}
+	env.oldBases = func(context.Context) ([]oldBaseSet, error) { return nil, nil }
+	o.Reset()
+	if err := runRepair(ctx, env, "/home/u", false, true, bufio.NewReader(strings.NewReader("n\n")), &o); err != nil {
+		t.Fatal(err)
+	}
+	if out := strings.Join(strings.Fields(ui.Plain(o.String())), " "); !strings.Contains(out, "older bases none no machine uses") {
+		t.Errorf("none:\n%s", out)
+	}
+}

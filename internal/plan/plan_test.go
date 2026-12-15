@@ -1054,3 +1054,35 @@ func TestBaseDockerfileLines(t *testing.T) {
 		}
 	}
 }
+
+// Another setup's base is its own: the label, and a hash of its own so a
+// build there never re-tags another setup's base. The default setup
+// keeps the plain hash and no label.
+func TestBaseDockerfileSetup(t *testing.T) {
+	p := &project.Project{Dir: "/p", Name: "p", User: "champ", UID: 1000, GID: 1000}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv(project.DirEnv, "")
+	def, defHash := BaseDockerfile(p, Debian, Host{}, false)
+	if strings.Contains(def, SetupLabel) {
+		t.Errorf("default setup labelled:\n%s", def)
+	}
+	if want := Hash(strings.Split(def, "LABEL ")[0]); defHash != want {
+		t.Errorf("default setup hash %s, want the plain %s", defHash, want)
+	}
+	hashes := map[string]bool{defHash: true}
+	for _, dir := range []string{"/var/tmp/a", "/var/tmp/b"} {
+		t.Setenv(project.DirEnv, dir)
+		df, hash := BaseDockerfile(p, Debian, Host{}, false)
+		if !strings.Contains(df, " "+SetupLabel+"="+SetupValue()+" ") || SetupValue() == "" {
+			t.Errorf("%s: no %s=%s in:\n%s", dir, SetupLabel, SetupValue(), df)
+		}
+		if hashes[hash] {
+			t.Errorf("%s: hash %s not its own", dir, hash)
+		}
+		hashes[hash] = true
+		if !strings.HasSuffix(df, HashLabel+"="+hash+"\n") {
+			t.Errorf("%s: hash label not %s", dir, hash)
+		}
+	}
+}
