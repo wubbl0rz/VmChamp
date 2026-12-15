@@ -207,14 +207,14 @@ func sourceNamed(t *testing.T, name string) logSource {
 func TestBuilderSources(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := project.Scratch("toy")
-	dir := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "vmchamp", "vm", "builder")
+	dir := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "vmchamp", "vm", "vmchamp-builder")
 	for _, c := range []struct {
 		name, file string
 		rotates    bool
 		none       string
 	}{
-		{"builder", "console.log", true, "no builder log yet: the builder (vmchamp-builder-vm) runs only when vmchamp builds a vm image"},
-		{"builder-net", "netd.log", false, "no builder-net log yet: the builder (vmchamp-builder-vm) runs only when vmchamp builds a vm image"},
+		{"builder", "console.log", true, "no builder log yet: the builder (vmchamp-builder) runs only when vmchamp builds a vm image"},
+		{"builder-net", "netd.log", false, "no builder-net log yet: the builder (vmchamp-builder) runs only when vmchamp builds a vm image"},
 		{"bootstrap", "bootstrap.log", false, "no bootstrap log yet: vmchamp sets up the builder at the first vm image build, and again when it is old"},
 		{"bootstrap-net", "bootstrap-netd.log", false, "no bootstrap-net log yet: vmchamp sets up the builder at the first vm image build, and again when it is old"},
 	} {

@@ -141,7 +141,7 @@ func pruneBuilderData(cache string) bool {
 		return false
 	}
 	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	b := filepath.Join(cache, "vmchamp", "vm", "builder")
+	b := filepath.Join(cache, "vmchamp", "vm", "vmchamp-builder")
 	if pids := procsUnder([]string{b + "/"}, ancestors()); len(pids) > 0 {
 		return false
 	}

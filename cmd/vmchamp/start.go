@@ -153,7 +153,7 @@ func scratch(ctx context.Context, args []string) error {
 		commandError(fl.Name(), "%q is no machine name: lowercase letters, digits, - and _, at most 32", name)
 	}
 	if project.Reserved(name) {
-		return errLoginManaged
+		return reservedScratch(name)
 	}
 	checkPairs(fl.Name(), pairs)
 	startPairs = pairs

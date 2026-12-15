@@ -87,7 +87,7 @@ func (s *Settings) set(h Host, key, v string) error {
 			return fmt.Errorf("%q is not a name: lowercase letters, digits, - and _, at most 32", v)
 		}
 		if project.Reserved(v) {
-			return fmt.Errorf("%s is the login machine of vmchamp auth: give another name", v)
+			return fmt.Errorf("%s: give another name", project.ReservedWhy(v))
 		}
 		s.Name = v
 	case "distro":

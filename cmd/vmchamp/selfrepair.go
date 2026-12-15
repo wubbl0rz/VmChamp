@@ -47,6 +47,10 @@ type repairEnv struct {
 	include func() (runcfg.IncludeState, error)
 	builder func() (ok bool, size int64)
 	unbuild func(ctx context.Context) error // removes the builder vm
+	// oldBuilder is the builder vm of an earlier vmchamp (a leftover),
+	// unbuildOld removes it.
+	oldBuilder func() (engine.OldQBuilder, bool)
+	unbuildOld func(ctx context.Context) error
 	// login is the login machine of vmchamp auth (ok: it or its files are
 	// there; logins: the tools logged in there); unlogin removes it.
 	login    func(ctx context.Context) (ok bool, detail string, logins []string)
@@ -99,6 +103,15 @@ func hostRepairEnv(home string) repairEnv {
 			}
 			defer unlock()
 			return engine.DeleteQBuilder(ctx)
+		},
+		oldBuilder: engine.FindOldQBuilder,
+		unbuildOld: func(ctx context.Context) error {
+			unlock, err := engine.Lock(ctx, io.Discard, engine.EngineQBuilder)
+			if err != nil {
+				return err
+			}
+			defer unlock()
+			return engine.DeleteOldQBuilder(ctx)
 		},
 		login: loginRepairState,
 		unlogin: func(ctx context.Context) error {
@@ -216,6 +229,24 @@ func runRepair(ctx context.Context, env repairEnv, home string, yes, interactive
 		})
 	} else {
 		parts = append(parts, repairPart{label: "builder vm", detail: ui.Dim("none · the next vm build sets it up")})
+	}
+	if env.oldBuilder == nil {
+		// A test without one.
+	} else if o, ok := env.oldBuilder(); ok {
+		d := o.Name + " (" + ui.Bytes(o.Size) + ")"
+		if o.Running {
+			d += ", running"
+		}
+		parts = append(parts, repairPart{
+			label:  "old builder vm",
+			detail: d + ui.Aside("of an earlier vmchamp"),
+			remove: "the old builder vm " + o.Name + " (" + ui.Bytes(o.Size) + ")",
+			// A question of its own: the builder vm of today may stay.
+			ask: "remove the old builder vm " + o.Name + " (" + ui.Bytes(o.Size) + ")?",
+			do: func(ctx context.Context) (string, error) {
+				return "removed the old builder vm", env.unbuildOld(ctx)
+			},
+		})
 	}
 	if env.login == nil {
 		// A test without one.

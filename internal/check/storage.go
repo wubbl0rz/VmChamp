@@ -83,7 +83,8 @@ func Storage(e *Env) Section {
 // vmParts are the dirs of the vm backend in ours (<cache>/vmchamp).
 func vmParts(ours string) []place {
 	return []place{
-		{"builder", filepath.Join(ours, "vm", "builder")},
+		{"builder", filepath.Join(ours, "vm", project.BuilderName)},
+		{"old builder", filepath.Join(ours, "vm", "builder")},
 		{"base disks", filepath.Join(ours, "vm", "bases")},
 		{"machines", filepath.Join(ours, "vm", "machines")},
 		{"kernels", filepath.Join(ours, "vm", "kernel")},

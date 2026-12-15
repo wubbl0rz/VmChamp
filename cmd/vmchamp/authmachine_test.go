@@ -184,7 +184,7 @@ func TestLoginNameReserved(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := target(e.ctx, dir); err == nil || !strings.Contains(ui.Plain(err.Error()), "the machine name vmchamp-auth is the login machine of vmchamp auth: vmchamp setup -m "+dir+" name=NAME") {
+	if _, err := target(e.ctx, dir); err == nil || !strings.Contains(ui.Plain(err.Error()), "vmchamp-auth is the login machine of vmchamp auth: vmchamp setup -m "+dir+" name=NAME") {
 		t.Errorf("a directory vmchamp-auth: %v", err)
 	}
 	if _, err := targetOf(e.ctx, dir, targetOpts{rename: project.LoginName}); err == nil {

@@ -39,7 +39,21 @@ func Engine(e *Env) Section {
 	if !built && (vm || e.Verbose) {
 		s.Items = append(s.Items, qb("")...)
 	}
+	if o, ok := engine.FindOldQBuilder(); ok {
+		s.Items = append(s.Items, oldBuilderItem(o))
+	}
 	return s
+}
+
+// oldBuilderItem is the builder vm of an earlier vmchamp: a leftover.
+func oldBuilderItem(o engine.OldQBuilder) Item {
+	d := o.Name + " (" + ui.Bytes(o.Size) + ")"
+	if o.Running {
+		d += " · running"
+	}
+	d += " · of an earlier vmchamp"
+	return Item{Status: Warn, Label: "old builder vm", Detail: d, Brief: d,
+		Hint: "vmchamp self repair · removes it; the next vm build sets up " + engine.QBuilderName}
 }
 
 // builder is the VM that builds where the host's engine does not: its

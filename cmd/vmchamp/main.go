@@ -222,9 +222,9 @@ func loadTarget(ctx context.Context, fl *flag.FlagSet) (*project.Project, string
 // or ., or "") is a directory; else the machine of that name, else a directory
 // of that name, else a scratch machine with settings but no machine yet.
 //
-// The login machine (project.LoginName) is vmchamp's own: target refuses
-// it, and a project whose machine would have its name (loginManaged,
-// reservedName).
+// The login machine and the builder vm are vmchamp's own: target refuses
+// them, and a project with a reserved name (project.Reserved,
+// reservedName, reservedScratch).
 func target(ctx context.Context, arg string) (*project.Project, error) {
 	return targetOf(ctx, arg, targetOpts{})
 }
@@ -248,6 +248,9 @@ func targetOf(ctx context.Context, arg string, o targetOpts) (*project.Project, 
 	if arg == project.LoginName && !login {
 		return nil, errLoginManaged
 	}
+	if arg == project.BuilderName {
+		return nil, errBuilderManaged
+	}
 	p, err := findTarget(ctx, arg)
 	if err != nil && arg == project.LoginName {
 		return nil, fmt.Errorf("no login machine yet: %s · makes it", ui.Cyan("vmchamp auth claude login"))
@@ -260,6 +263,10 @@ func targetOf(ctx context.Context, arg string, o targetOpts) (*project.Project, 
 		return nil, errLoginManaged
 	case p.Dir != "" && project.Reserved(p.Name) && !o.reserved && (rename == "" || project.Reserved(rename)):
 		return nil, reservedName(p)
+	case p.Dir == "" && !p.IsLogin() && project.Reserved(p.Name) && !o.reserved:
+		// A scratch machine whose machine name is vmchamp's (builder in
+		// the default setup); rm still reaches one made before.
+		return nil, reservedScratch(p.Name)
 	}
 	// Use the machine's engine from here on, whatever DOCKER_HOST says.
 	useSavedEngine(p)
@@ -276,11 +283,32 @@ func (loginManagedError) Error() string {
 		ui.Cyan("vmchamp self repair") + " · removes it, " + ui.Cyan("vmchamp auth") + " shows it"
 }
 
-// reservedName refuses the project p, whose machine would have the login
-// machine's name.
+// errBuilderManaged refuses the user's command on the builder vm.
+var errBuilderManaged error = builderManagedError{}
+
+type builderManagedError struct{}
+
+func (builderManagedError) Error() string {
+	return project.BuilderName + " is the builder vm, vmchamp manages it: " +
+		ui.Cyan("vmchamp self repair") + " · removes it, " + ui.Cyan("vmchamp self status") + " shows it"
+}
+
+// reservedName refuses the project p, whose name is vmchamp's own
+// (project.ReservedWhy).
 func reservedName(p *project.Project) error {
-	return fmt.Errorf("the machine name %s is the login machine of vmchamp auth: %s · gives this project another one",
-		p.Name, ui.Cyan("vmchamp setup"+hereOpt(p)+" name=NAME"))
+	return fmt.Errorf("%s: %s · gives this project another one",
+		project.ReservedWhy(p.Name), ui.Cyan("vmchamp setup"+hereOpt(p)+" name=NAME"))
+}
+
+// reservedScratch refuses the scratch machine name, vmchamp's own.
+func reservedScratch(name string) error {
+	switch name {
+	case project.LoginName:
+		return errLoginManaged
+	case project.BuilderName:
+		return errBuilderManaged
+	}
+	return fmt.Errorf("%s: %s · another name", project.ReservedWhy(name), ui.Cyan("vmchamp scratch -m NAME"))
 }
 
 func findTarget(ctx context.Context, arg string) (*project.Project, error) {

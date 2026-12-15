@@ -37,7 +37,7 @@ func TestMachineNameBySetup(t *testing.T) {
 	if b := SetupID(); b == a || p.VM() == vmA {
 		t.Errorf("setup b: ID %q, machine %s (a's: %q, %s)", b, p.VM(), a, vmA)
 	}
-	for _, other := range []string{vmA, "vmchamp-auth", "vmchamp-builder-vm"} {
+	for _, other := range []string{vmA, "vmchamp-auth", "vmchamp-builder"} {
 		if got := NameOf(other); got != other {
 			t.Errorf("as b: NameOf(%s) = %s, want it unchanged", other, got)
 		}

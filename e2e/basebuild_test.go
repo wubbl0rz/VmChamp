@@ -164,7 +164,7 @@ func selfRebuildVM(t *testing.T, m *machine) {
 	}
 	st.check("repair checks", func(t *testing.T) {
 		builders := func() []string {
-			r, _ := filepath.Glob(filepath.Join(live.cache, "vmchamp", "vm", "builder", "*", "root.raw"))
+			r, _ := filepath.Glob(filepath.Join(live.cache, "vmchamp", "vm", "vmchamp-builder", "*", "root.raw"))
 			return r
 		}
 		before := builders()
@@ -197,7 +197,7 @@ func selfRebuildVM(t *testing.T, m *machine) {
 
 // builderImageSealed checks the builder image is read-only and has its sum.
 func builderImageSealed(t *testing.T) {
-	roots, _ := filepath.Glob(filepath.Join(live.cache, "vmchamp", "vm", "builder", "*", "root.raw"))
+	roots, _ := filepath.Glob(filepath.Join(live.cache, "vmchamp", "vm", "vmchamp-builder", "*", "root.raw"))
 	if len(roots) == 0 {
 		t.Fatal("no builder image")
 	}
@@ -273,7 +273,7 @@ wait:
 	builderOverlays = append(builderOverlays, overlay)
 	// m was the builder's last user: it must stop and drop its overlay.
 	waitUntil(t, 90*time.Second, "the builder to stop and its overlay to go", func() (bool, string) {
-		left, _ := filepath.Glob(filepath.Join(live.cache, "vmchamp", "vm", "builder", "root-*.qcow2*"))
+		left, _ := filepath.Glob(filepath.Join(live.cache, "vmchamp", "vm", "vmchamp-builder", "root-*.qcow2*"))
 		return !builderRunning() && len(left) == 0, fmt.Sprintf("running %t, overlays %q", builderRunning(), left)
 	})
 	return r.out

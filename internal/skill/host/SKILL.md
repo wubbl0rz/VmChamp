@@ -258,6 +258,9 @@ exact command, and let the user run them.
   `vmchamp logs --auth` shows its logs. It is stopped most of the time and
   starts by itself for a few minutes to renew the token: `stopped` is no
   problem to fix. Only `vmchamp self repair` (the user's) removes it.
+  The builder vm `vmchamp-builder` is vmchamp's too (`vmchamp logs
+  --builder`); no project may be named `vmchamp-builder`, `vmchamp-auth`
+  or, in the default setup, `builder`.
   The login is kept only by Claude Code, in the home of the login machine
   (a dir on the host, `~/.local/share/vmchamp/auth/machine/home/`); vmchamp reads
   the access token there and keeps no copy. Never read, copy or print

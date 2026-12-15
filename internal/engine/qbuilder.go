@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 	"io"
 	"net"
 	"net/netip"
@@ -32,8 +33,8 @@ import (
 // cache; its netd outlives the starting run so others can use it. Each run
 // reaches dockerd via its own docker.sock in $XDG_RUNTIME_DIR/vmchamp/builder.
 
-// QBuilderName is the builder VM's name.
-const QBuilderName = "vmchamp-builder-vm"
+// QBuilderName is the builder VM's name: vmchamp's own (project.Reserved).
+const QBuilderName = project.BuilderName
 
 // qbuilderHost is the builder's hostname.
 const qbuilderHost = "vmchamp-builder"
@@ -89,13 +90,10 @@ func (b *QBuilder) Client() *docker.Client { return b.cli }
 // Socket is this run's docker.sock for the builder.
 func (b *QBuilder) Socket() string { return b.sock }
 
-// qbuilderDir is <cache>/vmchamp/vm/builder: the data disk, the logs.
+// qbuilderDir is <cache>/vmchamp/vm/vmchamp-builder: the data disk, the logs.
 func qbuilderDir() (string, error) {
-	cache, err := CacheRoot()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(cache, "vm", "builder"), nil
+	_, dir, err := builderDir()
+	return dir, err
 }
 
 // The builder's logs. The console log holds the last boot only (rotated at

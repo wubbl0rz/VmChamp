@@ -128,6 +128,7 @@ var places = map[string]string{
 	"qemu builder":       "vm/builder",
 	"builder data disk":  "vm/builder",
 	"vm base disks":      "vm/builder",
+	"old builder vm":     "vm/builder",
 	"container engine":   "engine/engine",
 	"container machines": "engine/machines",
 	"base images":        Skip, // the bases table
