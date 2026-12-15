@@ -392,7 +392,83 @@ func (VMBackend) Boot(ctx context.Context, log io.Writer, m *Machine) error {
 	if s == nil {
 		return fmt.Errorf("vm %s: there is no such machine", m.Name)
 	}
+	run, err := vmRuntimeDirRead(s.Name)
+	if err != nil {
+		return err
+	}
+	st := vmRunState(ctx, run)
+	if st == "shutdown" && vmGone(run, vmShutdownWait) {
+		// The guest powered off a moment ago and qemu has ended by now.
+		st = "stopped"
+	}
+	if st != "stopped" && st != "running" {
+		return vmResume(ctx, s.Name, run, st)
+	}
 	return vmBoot(ctx, dir, s)
+}
+
+// vmShutdownWait is how long Boot waits for a qemu whose guest has powered
+// off to end; vmResumeSettle how long a continued guest gets to stop again
+// (a write that fails again does at once); vmWakeWait how long a guest
+// that sleeps gets to wake.
+var vmShutdownWait, vmResumeSettle, vmWakeWait = 5 * time.Second, 500 * time.Millisecond, 5 * time.Second
+
+// vmGone waits up to wait for the qemu of run to end.
+func vmGone(run string, wait time.Duration) bool {
+	for end := time.Now().Add(wait); ; time.Sleep(50 * time.Millisecond) {
+		if _, alive := vmAlive(run); !alive {
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+	}
+}
+
+// vmResume continues the vm name, whose qemu lives in state st without its
+// guest running: cont for a paused one and one QEMU paused after a failed
+// disk write (the write is tried again; if it fails again the guest is
+// paused again), a wakeup for one that sleeps. Any other state, and a
+// guest that does not run after it, is a HaltedError.
+func vmResume(ctx context.Context, name, run, st string) error {
+	var do func(*qmpClient, context.Context) error
+	wait := vmResumeSettle
+	switch st {
+	case "paused", "io-error":
+		do = (*qmpClient).Cont
+	case "suspended":
+		do, wait = (*qmpClient).SystemWakeup, vmWakeWait
+	default:
+		return &HaltedError{Name: name, State: st}
+	}
+	c, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	q, err := dialQMP(c, filepath.Join(run, qmpSockFile))
+	if err != nil {
+		return fmt.Errorf("vm %s: %w", name, err)
+	}
+	err = do(q, c)
+	q.Close()
+	if err != nil {
+		return fmt.Errorf("vm %s: %w", name, err)
+	}
+	now := st
+	for end := time.Now().Add(wait); ; {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(min(wait, 100*time.Millisecond)):
+		}
+		now = vmRunState(ctx, run)
+		// A continued guest counts as running only after the settle time.
+		if !time.Now().Before(end) || (st == "suspended" && now == "running") {
+			break
+		}
+	}
+	if now != "running" {
+		return &HaltedError{Name: name, State: now}
+	}
+	return nil
 }
 
 // vmBoot starts netd (with a NIC; ssh forward on a fresh port), the

@@ -87,6 +87,12 @@ section after the version it tags).
 
 ### Fixed
 
+- A vm that QEMU paused because the disk of the host was full (state
+  `io-error`) could be neither stopped nor started. `vmchamp stop` and
+  `rm` now end it, `vmchamp start` continues it once there is space
+  again; `status` and `ls` say what is the matter. The same for a
+  paused machine (`docker pause`).
+
 - Container machines: `podman run` in the machine no longer fails now
   and then with "crun: controller pids is not available".
 

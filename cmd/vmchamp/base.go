@@ -185,7 +185,7 @@ func offerRebuild(ctx context.Context, t *ui.Task, cli func() (*engineConn, erro
 	if !stale {
 		return "", nil
 	}
-	if !ok || (m != nil && m.Running()) || ans == answerNo {
+	if !ok || (m != nil && m.Alive()) || ans == answerNo {
 		t.Hint("the image was built %s · %s for fresh packages", ui.Ago(built), ui.Cyan(rebuildCommand(s)))
 		return "", nil
 	}

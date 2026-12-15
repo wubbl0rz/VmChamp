@@ -25,7 +25,7 @@ type lsMachine struct {
 	Machine   string `json:"machine"`       // the machine's own name (vmchamp-<name>)
 	Scratch   bool   `json:"scratch"`       // a scratch machine
 	Dir       string `json:"dir,omitempty"` // the project dir; none for a scratch machine
-	State     string `json:"state"`         // running or stopped
+	State     string `json:"state"`         // running or stopped, or what halts it (paused, io-error, …)
 	Backend   string `json:"backend"`       // vm or container
 	OtherUser bool   `json:"other_user,omitempty"`
 }
@@ -40,8 +40,8 @@ func lsMachines(ms []engine.Machine, scratch bool) []lsMachine {
 			continue
 		}
 		state := "stopped"
-		if m.Running() {
-			state = "running"
+		if m.Alive() {
+			state = m.State
 		}
 		dir := m.Labels[engine.ProjectLabel]
 		out = append(out, lsMachine{Name: name, Machine: m.Name, Scratch: sc, Dir: dir, State: state,

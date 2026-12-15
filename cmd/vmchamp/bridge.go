@@ -170,9 +170,11 @@ func runBridge(ctx context.Context, args []string) error {
 		// "stopped": Run asks again.
 		Running: func() (bool, error) {
 			s, err := machineState(ctx, b, p)
-			return s == "running" || s == "paused", err
+			return engine.StateAlive(s), err
 		},
-		Paused: func() bool { s, _ := machineState(ctx, b, p); return s == "paused" },
+		// Halted in any way (paused, QEMU paused it for a full disk): it
+		// cannot answer, and stop ends it.
+		Paused: func() bool { s, _ := machineState(ctx, b, p); return engine.StateAlive(s) && s != "running" },
 		Answers: func() bool {
 			return sshAlive(ctx, func(ctx context.Context) (*engine.Machine, error) { return b.VM(ctx, io.Discard, p.VM()) })
 		},
@@ -228,7 +230,7 @@ func runBridge(ctx context.Context, args []string) error {
 	if !again && ctx.Err() == nil && (err == nil || errors.Is(err, bridge.ErrNoState)) {
 		// The machine stopped by itself: what was allowed until it stops
 		// ends now, as at vmchamp stop.
-		if s, serr := machineState(ctx, b, p); serr == nil && s != "running" && s != "paused" {
+		if s, serr := machineState(ctx, b, p); serr == nil && !engine.StateAlive(s) {
 			gone, aerr := endAsks(p)
 			for _, l := range gone {
 				say("rule allowed until stop taken out: %s", l)

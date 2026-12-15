@@ -39,6 +39,9 @@ type cmdBackend struct {
 	mu      sync.Mutex
 	ms      map[string]*engine.Machine
 	execs   int
+	// bootErr fails Boot; boots and stops count the calls.
+	bootErr      error
+	boots, stops int
 }
 
 // fakeBackends swaps both backends for cmdBackends until the test ends.
@@ -112,11 +115,16 @@ func (f *cmdBackend) Up(_ context.Context, _ io.Writer, o engine.UpOptions) erro
 }
 
 func (f *cmdBackend) Boot(_ context.Context, _ io.Writer, m *engine.Machine) error {
+	f.boots++
+	if f.bootErr != nil {
+		return f.bootErr
+	}
 	f.set(m.Name, func(m *engine.Machine) { m.State, m.PortMappings = "running", f.ports() })
 	return nil
 }
 
 func (f *cmdBackend) Stop(_ context.Context, _ io.Writer, name string) error {
+	f.stops++
 	f.set(name, func(m *engine.Machine) { m.State, m.PortMappings = "exited", nil })
 	return nil
 }

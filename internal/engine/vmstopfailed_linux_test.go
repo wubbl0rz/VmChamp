@@ -39,7 +39,7 @@ func guestInBootQMP(t *testing.T, dir string, quit func()) func() []string {
 						ID      any    `json:"id"`
 					}
 					json.Unmarshal(r.Bytes(), &req)
-					if req.Execute != "qmp_capabilities" {
+					if req.Execute != "qmp_capabilities" && req.Execute != "query-status" { // vmStop asks the state first
 						mu.Lock()
 						cmds = append(cmds, req.Execute)
 						mu.Unlock()

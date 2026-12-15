@@ -243,6 +243,9 @@ func startMachine(ctx context.Context, p *project.Project, home string, replace 
 	if err := st.findMachine(); err != nil {
 		return err
 	}
+	if err := st.resume(); err != nil {
+		return err
+	}
 	if err := st.replaceOutdated(); err != nil {
 		return err
 	}
@@ -523,6 +526,44 @@ func (st *starter) confirm(why []string) (bool, error) {
 		return true, nil
 	}
 	return confirmReplace(st.ctx, st.task, st.p, st.m, why, startAnswer())
+}
+
+// resume continues a halted machine (engine.Machine.Halted: alive, its
+// guest does not run) before anything takes it for a stopped one, and
+// says so when QEMU had paused it for a disk it could not write. One
+// that cannot continue is an error saying what to run.
+func (st *starter) resume() error {
+	ctx, task, p, m := st.ctx, st.task, st.p, st.m
+	if m == nil || !m.Halted() {
+		return nil
+	}
+	if !m.Resumable() {
+		return haltedError(p, m)
+	}
+	task.Phase("continuing the machine")
+	mb := engine.BackendOf(m)
+	err := mb.Boot(ctx, task.Log(), m)
+	if he, ok := errors.AsType[*engine.HaltedError](err); ok {
+		return stillHaltedError(p, m, he.State)
+	}
+	if err != nil {
+		return err
+	}
+	now, err := mb.VM(ctx, task.Log(), p.VM())
+	if err != nil {
+		return err
+	}
+	if now == nil {
+		return fmt.Errorf("%s vanished right after start", p.VM())
+	}
+	if now.Halted() {
+		return stillHaltedError(p, m, now.State)
+	}
+	if m.State == "io-error" {
+		task.Warn("%s was paused by QEMU, a disk could not be written (was the disk of the host full?) · continued now", p.Name)
+	}
+	st.m = now
+	return nil
 }
 
 // wake boots a stopped machine, restarts a dead netd, and replaces a
