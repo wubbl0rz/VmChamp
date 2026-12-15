@@ -34,9 +34,9 @@ vmchamp auth                                   # who is logged in, which machine
   get a short-lived token, never the one that renews it; vmchamp renews
   it for them.
 - In network mode `filtered`, `auth add` names the rule a machine needs.
-- Experimental: it may break with an update of the tool, and neither
-  Anthropic nor OpenAI has said whether it is allowed. Read
-  `vmchamp auth --help` first.
+- Experimental: it may break with an update of the tool. Anthropic and
+  OpenAI have not explicitly said whether this is allowed or not. Use
+  at your own risk, and read `vmchamp auth --help` first.
 
 ### 🔏 ssh keys per machine
 
