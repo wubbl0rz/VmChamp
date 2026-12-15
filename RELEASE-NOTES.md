@@ -20,6 +20,10 @@ can try.
   (below).
 - **Scripts that match vmchamp messages:** some wording changed (no
   `'s` on thing words), the meaning is the same.
+- **A second setup** (`VMCHAMP_DIR`): its container machines made before
+  this release are no longer its own; remove them with
+  `docker rm -f vmchamp-NAME` and start again. Its vm machines made
+  before are not listed any more.
 
 ### 🔑 One login for all your machines (experimental)
 
@@ -50,7 +54,8 @@ vmchamp auth ssh add --confirm ~/.ssh/id_ed25519   # … and asks before each us
 - A machine sees and uses only the keys you gave it. It can sign with
   them, it cannot read or copy them.
 - With `--confirm` you get a notification with two code words; type
-  `vmchamp-confirm WORD-WORD` to allow that one use.
+  `vmchamp-confirm WORD-WORD` to allow that one use. Four wrong codes
+  lock the keys of that machine for a minute, then longer.
 
 ### 🌐 Network and filter
 
