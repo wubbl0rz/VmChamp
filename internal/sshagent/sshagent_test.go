@@ -166,6 +166,64 @@ func TestWhat(t *testing.T) {
 	}
 }
 
+// hostboundLogin is the sign data of a login of user in the session sid
+// as OpenSSH 8.9 and later sign it for a server that offers it: the
+// method publickey-hostbound-v00@openssh.com, and the server's host key
+// after the user's key.
+func hostboundLogin(sid []byte, user string, key, hostKey ssh.PublicKey) []byte {
+	return slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte(user)), sshStr([]byte("ssh-connection")),
+		sshStr([]byte("publickey-hostbound-v00@openssh.com")), []byte{1}, sshStr([]byte(key.Type())), sshStr(key.Marshal()), sshStr(hostKey.Marshal()))
+}
+
+// A hostbound login reads as a plain publickey one: its user, and the
+// host of the checked binding if it is for that session and names the
+// host key of the binding. One that names another host key than the
+// binding is no login for the question, and gets no host.
+func TestWhatHostbound(t *testing.T) {
+	dir := t.TempDir()
+	_, mine, _ := newKey(t, dir, "mine")
+	_, host, _ := newKey(t, dir, "host")
+	_, other, _ := newKey(t, dir, "other")
+	sid := []byte("0123456789abcdef0123456789abcdef")
+	plain := slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte("git")), sshStr([]byte("ssh-connection")), sshStr([]byte("publickey")), []byte{1}, sshStr([]byte("ssh-ed25519")), sshStr(mine.PublicKey().Marshal()))
+	bound := hostboundLogin(sid, "git", mine.PublicKey(), host.PublicKey())
+	hk := host.PublicKey().Marshal()
+	// No binding: a login, the host unknown.
+	if u := what(bound, nil, nil, ""); u != what(plain, nil, nil, "") || u.With("github") != "log in as git at an unknown host with github" {
+		t.Errorf("without a binding: %+v, %q", u, u.With("github"))
+	}
+	// The binding of this session and this host key: as the plain one.
+	if u := what(bound, sid, hk, "github.com"); u != what(plain, sid, hk, "github.com") || u.With("github") != "log in as git@github.com with github" {
+		t.Errorf("bound: %+v, %q", u, u.With("github"))
+	}
+	// The binding of another session, the same host key: no host.
+	if u := what(bound, []byte("another session"), hk, "github.com"); u.Kind != UseLogin || u.User != "git" || u.Host != "" {
+		t.Errorf("another session: %+v", u)
+	}
+	// It names another host key than the binding (or the binding's is
+	// not known, as for What): neither a login nor a host.
+	for name, u := range map[string]Use{
+		"another host key":   what(hostboundLogin(sid, "git", mine.PublicKey(), other.PublicKey()), sid, hk, "github.com"),
+		"no bound key":       What(bound, sid, "github.com"),
+		"a host key of junk": what(slices.Concat(bound[:len(bound)-len(sshStr(hk))], sshStr([]byte("junk"))), sid, hk, "github.com"),
+	} {
+		if u != (Use{Kind: UseOther}) || u.With("github") != "sign with github" {
+			t.Errorf("%s: %+v, %q", name, u, u.With("github"))
+		}
+	}
+	// Not the layout: more after the host key, no host key, an empty one.
+	for name, d := range map[string][]byte{
+		"more after the host key": append(slices.Clone(bound), 0),
+		"no host key":             bound[:len(bound)-len(sshStr(hk))],
+		"an empty host key":       slices.Concat(bound[:len(bound)-len(sshStr(hk))], sshStr(nil)),
+		"another method":          slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte("git")), sshStr([]byte("ssh-connection")), sshStr([]byte("publickey-hostbound-v01@openssh.com")), []byte{1}, sshStr([]byte("ssh-ed25519")), sshStr(mine.PublicKey().Marshal()), sshStr(hk)),
+	} {
+		if u := what(d, nil, nil, ""); u != (Use{Kind: UseOther}) {
+			t.Errorf("%s: %+v", name, u)
+		}
+	}
+}
+
 // bindFor is a session-bind's contents for host key signer over sid.
 func bindFor(t *testing.T, signer ssh.Signer, sid []byte) []byte {
 	sig, err := signer.Sign(rand.Reader, sid)
@@ -735,6 +793,15 @@ func TestProxyBind(t *testing.T) {
 	}
 	if len(asked) != 1 || asked[0].Use.String() != "log in as git@github.com" {
 		t.Errorf("asked %+v", asked)
+	}
+	// The same login as OpenSSH 8.9 and later sign it (hostbound): the
+	// same title. One that names another host key than the binding: no
+	// login, no host.
+	if _, err := cl.Sign(mine.PublicKey(), hostboundLogin(sid, "git", mine.PublicKey(), host.PublicKey())); err != nil {
+		t.Fatal(err)
+	}
+	if title, _ := QuestionText(asked[len(asked)-1], "x"); len(asked) != 2 || title != "app · log in as git@github.com with mine" {
+		t.Errorf("hostbound: asked %+v, title %q", asked, title)
 	}
 	// A forged binding is refused.
 	_, other, _ := newKey(t, dir, "other")

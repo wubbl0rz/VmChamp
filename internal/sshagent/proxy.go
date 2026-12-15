@@ -256,11 +256,11 @@ func (c *conn) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Signatu
 			a = &al[i]
 		}
 	}
-	var sid []byte
+	var sid, boundKey []byte
 	if c.bind != nil {
-		sid = c.bind.SessionID
+		sid, boundKey = c.bind.SessionID, c.bind.HostKey.Marshal()
 	}
-	use := What(data, sid, c.host)
+	use := what(data, sid, boundKey, c.host)
 	if a == nil {
 		p.logf("ssh agent: refused to %s with a key not of this machine (%s)", use, fp)
 		return nil, errRefused
