@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"golang.org/x/crypto/ssh"
 
@@ -211,6 +212,11 @@ func knownHostIn(path string, key []byte) string {
 		}
 		for _, h := range hosts {
 			if strings.HasPrefix(h, "|") || strings.ContainsAny(h, "*?!") {
+				continue
+			}
+			// The name goes into a notice: a line with control or blank
+			// characters names no host.
+			if strings.ContainsFunc(h, func(r rune) bool { return !unicode.IsPrint(r) || ui.Blank(r) }) {
 				continue
 			}
 			return strings.Trim(strings.SplitN(h, "]:", 2)[0], "[")
