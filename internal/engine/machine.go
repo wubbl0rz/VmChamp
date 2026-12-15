@@ -105,7 +105,60 @@ type PortMapping struct {
 	Protocol string `json:"protocol"`
 }
 
+// Running: the guest runs, so it can be reached (ssh, exec, its netd).
 func (m *Machine) Running() bool { return m.State == "running" }
+
+// Alive: the machine's process lives (QEMU, the container), whatever its
+// guest does. It holds the disk, the name and the helpers, and Stop ends
+// it. A machine can be alive and not run: QEMU pauses a guest whose disk
+// cannot be written (io-error), an engine pauses a container.
+func (m *Machine) Alive() bool { return StateAlive(m.State) }
+
+// StateAlive is Machine.Alive for a state alone.
+func StateAlive(state string) bool {
+	switch state {
+	case "", "stopped", "exited", "created", "dead":
+		return false
+	}
+	return true
+}
+
+// Halted: alive, but the guest does not run.
+func (m *Machine) Halted() bool { return m.Alive() && !m.Running() }
+
+// Resumable: Boot continues the halted m where it stopped (a paused one,
+// a vm after a failed disk write, a vm whose guest sleeps); any other
+// halted machine only Stop ends.
+func (m *Machine) Resumable() bool {
+	switch m.State {
+	case "paused":
+		return true
+	case "io-error", "suspended":
+		return m.Backend == BackendVM
+	}
+	return false
+}
+
+// HaltedWhy says in a few words why the halted m does not run.
+func (m *Machine) HaltedWhy() string {
+	switch {
+	case m.State == "io-error" && m.Backend == BackendVM:
+		return "QEMU paused it, a disk could not be written (is the disk of the host full?)"
+	case m.State == "paused":
+		return "it is paused"
+	case m.State == "suspended":
+		return "its guest sleeps (suspended)"
+	}
+	return "it is " + m.State
+}
+
+// HaltedError: Boot could not continue a halted machine; State is what
+// it is in now.
+type HaltedError struct{ Name, State string }
+
+func (e *HaltedError) Error() string {
+	return fmt.Sprintf("%s does not continue, it is %s", e.Name, e.State)
+}
 
 // SSHPort returns the host port mapped to the VM's port 22, 0 if none.
 func (m *Machine) SSHPort() int {

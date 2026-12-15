@@ -399,7 +399,7 @@ func stop(ctx context.Context, args []string) error {
 		task.Stop()
 		fmt.Println(p.Name + " has no machine")
 		return nil
-	case !m.Running():
+	case !m.Alive():
 		task.Stop()
 		fmt.Printf("%s is %s already\n", p.Name, m.State)
 		sayEndAsks(os.Stdout, p)
@@ -412,7 +412,11 @@ func stop(ctx context.Context, args []string) error {
 		return err
 	}
 	task.Stop()
-	fmt.Println("stopped " + p.Name)
+	if m.Halted() {
+		fmt.Println("stopped " + p.Name + ui.Aside(haltedAside(m)))
+	} else {
+		fmt.Println("stopped " + p.Name)
+	}
 	sayEndAsks(os.Stdout, p)
 	// What it wrote to .git until now (gitwarn.go).
 	gitCheck(ctx, os.Stderr, p, gitMounts(p, m))

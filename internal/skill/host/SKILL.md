@@ -105,8 +105,8 @@ user, never with sudo or as root: it refuses.
     vmchamp unattended self status           # JSON: the host's problems
 
 `unattended status` fields: `name` (its ssh alias is in `ssh.aliases`),
-`state` (`none`, `running`, `stopped`; `unknown` with `error` when the
-engine does not answer), `settings` (false: setup never ran),
+`state` (`none`, `running`, `stopped`, or what halts it: `paused`,
+`io-error`; `unknown` with `error` when the engine does not answer), `settings` (false: setup never ran),
 `backend` (`vm` or `container`), `distro`, `network`,
 `network_until_stop` (a switch until the machine stops: `mode` now,
 `then` at its next start), `outdated` (why the

@@ -737,8 +737,8 @@ func logTail(path string) string {
 	return ": " + s
 }
 
-// vmStop powers the guest down via QMP (repeated every 5 s) up to timeout,
-// then quit, SIGTERM, SIGKILL; then ends the helpers and removes the runtime dir.
+// vmStop powers the guest down via QMP (repeated every 5 s) up to timeout
+// (not at all a guest that does not run), then quit, SIGTERM, SIGKILL; then ends the helpers and removes the runtime dir.
 func vmStop(ctx context.Context, runtimeDir string, timeout time.Duration) error {
 	defer vmCleanup(runtimeDir)
 	pid, ok := vmAlive(runtimeDir)
@@ -759,6 +759,18 @@ func vmStop(ctx context.Context, runtimeDir string, timeout time.Duration) error
 		}
 		defer q.Close()
 		return f(q, c)
+	}
+	// A guest that does not run (QEMU paused it after a failed disk write,
+	// it is paused, it crashed) cannot answer the power button: no grace
+	// time for it. One that sleeps is woken for it.
+	var st string
+	qmpCall(func(q *qmpClient, c context.Context) (err error) { st, err = q.QueryStatus(c); return })
+	switch st {
+	case "", "running":
+	case "suspended":
+		qmpCall((*qmpClient).SystemWakeup)
+	default:
+		timeout = 0
 	}
 	// A press before the guest's logind is up gets lost, so press again.
 	pressed := false

@@ -53,7 +53,7 @@ func newerBaseAction(m *engine.Machine, b engine.Base, ok bool, ans answer, inte
 	switch {
 	case !ok || snoozed(b, now):
 		return newerNothing
-	case m.Running():
+	case m.Alive():
 		return newerHint
 	case ans == answerYes:
 		return newerTake
@@ -107,7 +107,7 @@ var canAsk = ui.Interactive
 // newerBaseHint is for when start does not ask: m runs, or start --no.
 func newerBaseHint(p *project.Project, m *engine.Machine) string {
 	stop, start := recreateCommands(p)
-	if m.Running() {
+	if m.Alive() {
 		start = stop + " && " + start
 	}
 	return fmt.Sprintf("a newer base is ready · %s rebuilds %s on it", ui.Cyan(start), p.Name)

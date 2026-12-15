@@ -122,6 +122,19 @@ func machineProblem(m *engine.Machine, pr probes) (it Item, ok bool) {
 	case m.NetdDown:
 		it.Detail = "its network helper stopped · it has no network, ssh cannot reach it"
 		it.Hint = "vmchamp start -m " + target + " · starts it again"
+	case m.Halted():
+		// Alive without its guest running: QEMU paused it for a disk it
+		// could not write, it is paused, it crashed.
+		it.Detail = "does not run · " + m.HaltedWhy()
+		start, stop := "vmchamp start -m "+target, "vmchamp stop -m "+target
+		switch {
+		case m.Resumable() && m.State == "io-error":
+			it.Hint = start + " · continues it once the host has space again; " + stop + " ends it"
+		case m.Resumable():
+			it.Hint = start + " · continues it"
+		default:
+			it.Hint = stop + " && " + start
+		}
 	case m.Running() && m.HasSSH() && !pr.sshUp[m.Name]:
 		it.Detail = "ssh does not answer · it may still be booting"
 		it.Hint = "vmchamp stop -m " + target + " && vmchamp start -m " + target

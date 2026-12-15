@@ -65,6 +65,8 @@ func rmQuestion(p *project.Project, m *engine.Machine, home, other bool) string 
 	case m == nil:
 	case m.Running():
 		how = append(how, "running: sessions end")
+	case m.Halted():
+		how = append(how, m.State)
 	default:
 		how = append(how, "stopped")
 	}

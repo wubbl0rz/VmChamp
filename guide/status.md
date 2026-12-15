@@ -22,7 +22,7 @@ Examples:
   vmchamp status --ssh-config
 ```
 
-status shows the machine state (running, stopped or none) and whether it is
+status shows the machine state (running, stopped, none, or what halts it) and whether it is
 outdated, its settings and ssh command, what it uses while running, its image's
 Linux and age, and its network rules or isolation. Then each problem of the
 machine, or of the host for it, with a fix: `/dev/kvm` and the virtiofsd

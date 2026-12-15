@@ -144,8 +144,11 @@ func selfTablesOf(ms []engine.Machine, now time.Time) selfTables {
 	}
 	for _, m := range ms {
 		state := m.State
-		if m.Running() {
+		switch {
+		case m.Running():
 			state = ui.Green(state)
+		case m.Halted():
+			state = ui.Yellow(state)
 		}
 		linux := ui.Dim("-")
 		if b, ok := newest[m.Labels[refLabel]]; ok {
