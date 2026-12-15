@@ -138,7 +138,7 @@ var sockSeq atomic.Int64
 
 // qbuilderSocket is a new per-run docker.sock in the 0700 vmchamp runtime dir.
 func qbuilderSocket() (string, error) {
-	run, err := vmRuntimeDir(QBuilderName)
+	run, err := vmRuntimeDir(builderRunName(QBuilderName))
 	if err != nil {
 		return "", err
 	}
@@ -216,7 +216,7 @@ func ensureData(path string) error {
 
 // qbuilderAlive returns a running builder's rev; it creates no dir.
 func qbuilderAlive() (rev string, running bool) {
-	_, run := vmRuntimePath(QBuilderName)
+	_, run := vmRuntimePath(builderRunName(QBuilderName))
 	if _, ok := vmAlive(run); !ok {
 		return "", false
 	}
@@ -241,7 +241,7 @@ func qbuilderUsable(runDir, want string) bool {
 // needed) when none runs, it is half started or of another rev; it returns
 // once dockerd answers. Stop releases it; the last user stops the VM.
 func StartQBuilder(ctx context.Context, log io.Writer) (*QBuilder, error) {
-	run, err := vmRuntimeDir(QBuilderName)
+	run, err := vmRuntimeDir(builderRunName(QBuilderName))
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +320,7 @@ func bootQBuilder(ctx context.Context, log io.Writer, run, dir, pub string, t *S
 	if err := dropBuilderOverlays(dir); err != nil {
 		return err
 	}
-	run, err := vmRuntimeDir(QBuilderName)
+	run, err := vmRuntimeDir(builderRunName(QBuilderName))
 	if err != nil {
 		return err
 	}
@@ -534,7 +534,7 @@ func (b *QBuilder) Stop() {
 // DeleteQBuilder stops the builder and removes its data disk (the layer
 // cache) and logs. Call it holding EngineQBuilder's lock exclusively.
 func DeleteQBuilder(ctx context.Context) error {
-	if run, err := vmRuntimeDir(QBuilderName); err == nil {
+	if run, err := vmRuntimeDir(builderRunName(QBuilderName)); err == nil {
 		if err := vmStop(ctx, run, 30*time.Second); err != nil {
 			return err
 		}

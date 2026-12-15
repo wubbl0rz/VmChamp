@@ -546,12 +546,12 @@ func bootstrapCmdline(w netd.Network) (string, error) {
 // runBootstrapVM boots the bootstrap with an in-process netd (internet
 // only), waits for poweroff and checks the script's rc.
 func runBootstrapVM(ctx context.Context, log io.Writer, kernel, initrd, root, out, console, netdLog string) error {
-	rdir, err := vmRuntimeDir(bootstrapName)
+	rdir, err := vmRuntimeDir(builderRunName(bootstrapName))
 	if err != nil {
 		return err
 	}
 	vmCleanup(rdir)
-	if rdir, err = vmRuntimeDir(bootstrapName); err != nil {
+	if rdir, err = vmRuntimeDir(builderRunName(bootstrapName)); err != nil {
 		return err
 	}
 	defer vmCleanup(rdir)

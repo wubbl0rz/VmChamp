@@ -103,10 +103,17 @@ func pipeSSH(ctx context.Context, c io.ReadWriteCloser, in io.Reader, out io.Wri
 
 // dirsEnv is the VAR=value environment ssh-stdio needs to find the machines
 // from an editor's or shell's environment: VMCHAMP_DIR if set, else the
-// XDG_*_HOME dirs that differ from their default.
+// XDG_*_HOME dirs that differ from their default; and XDG_RUNTIME_DIR when
+// it is not logind's dir of the user (VMCHAMP_DIR does not move it): a vm
+// machine's pidfiles and sockets are in it, and without it ssh from
+// another environment says the running machine is not running.
 func dirsEnv() []string {
+	var run []string
+	if x := engine.RuntimeDirEnv(); x != "" {
+		run = []string{"XDG_RUNTIME_DIR=" + x}
+	}
 	if root, err := project.Root(); err == nil && root != "" {
-		return []string{project.DirEnv + "=" + root}
+		return append([]string{project.DirEnv + "=" + root}, run...)
 	}
 	home, _ := os.UserHomeDir()
 	var env []string
@@ -117,7 +124,7 @@ func dirsEnv() []string {
 		}
 		env = append(env, d[0]+"="+v)
 	}
-	return env
+	return append(env, run...)
 }
 
 // sshStdioCommand is m's ProxyCommand; containers pin this run's engine

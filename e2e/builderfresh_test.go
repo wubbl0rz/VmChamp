@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
+	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
 
@@ -23,9 +24,11 @@ import (
 // the next builder boot must not have it (security audit VM-F6).
 const builderTaintFile = "/etc/vmchamp-e2e-taint"
 
-// builderRunDir is the builder's runtime dir (engine.vmRuntimePath).
+// builderRunDir is the builder's runtime dir (engine.vmRuntimePath): the
+// run's cache dir's, whatever config dir a machine has.
 func builderRunDir() string {
-	sum := sha256.Sum256([]byte(engine.QBuilderName))
+	id := project.CacheHash(live.home, filepath.Join(live.cache, "vmchamp"))
+	sum := sha256.Sum256([]byte(engine.BuilderRunName(engine.QBuilderName, id)))
 	return filepath.Join(live.run, "vmchamp", hex.EncodeToString(sum[:])[:12])
 }
 

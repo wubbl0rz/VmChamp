@@ -134,6 +134,11 @@ section after the version it tags).
   ssh sessions now run git with `GIT_OPTIONAL_LOCKS=0` (status no
   longer rewrites the index; add and commit work as before).
   Machines are made anew once (new MachineRev).
+- Two setups with their own cache dirs (`VMCHAMP_DIR`) and one
+  `XDG_RUNTIME_DIR` took each other's running builder vm for their own:
+  the second build failed and stopped the first one's builder.
+- `ssh NAME.vmchamp` to a vm machine started with an `XDG_RUNTIME_DIR`
+  of its own said "is not running" from any other environment (an editor).
 - Help, guide and skills brought up to date: `self repair --help` (it
   removes the builder vm after asking), `setup --help` (what applies at
   once), KEY=VALUE on a first start, `vmchamp auth` in the host skill,

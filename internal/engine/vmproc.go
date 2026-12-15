@@ -274,6 +274,39 @@ func vmRuntimePath(name string) (base, dir string) {
 	return base, runDirIn(base, name)
 }
 
+// builderRunName is the runtime dir's key (vmRuntimeDir's name) of name,
+// a VM that belongs to the cache dir, not to a setup: the builder and its
+// bootstrap, whose disks and locks are in the cache dir. The default cache
+// dir's is name; another's carries the cache dir's ID, so two cache dirs
+// with one $XDG_RUNTIME_DIR (VMCHAMP_DIR only) never take each other's
+// running builder for their own.
+func builderRunName(name string) string { return BuilderRunName(name, project.CacheID()) }
+
+// BuilderRunName is builderRunName for the cache dir with the ID cacheID
+// (project.CacheHash).
+func BuilderRunName(name, cacheID string) string {
+	if cacheID == "" {
+		return name
+	}
+	return name + "@" + cacheID
+}
+
+// RuntimeDirEnv is the $XDG_RUNTIME_DIR this run's vm machines have their
+// runtime dirs in, when that is not logind's dir of the user: what a
+// vmchamp started from another environment (ssh's ProxyCommand in an
+// editor) needs to find them. "" when the variable is not used or names
+// logind's dir, which every vmchamp finds without it.
+func RuntimeDirEnv() string {
+	x := os.Getenv("XDG_RUNTIME_DIR")
+	if !filepath.IsAbs(x) || filepath.Clean(x) == filepath.Clean(userRunDir()) {
+		return ""
+	}
+	if base, _ := vmRuntimePath(""); base != filepath.Join(x, "vmchamp") {
+		return "" // not a dir of the user's: not used
+	}
+	return x
+}
+
 // runDirIn is the runtime dir of name in base.
 func runDirIn(base, name string) string {
 	sum := sha256.Sum256([]byte(name))

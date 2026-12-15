@@ -74,7 +74,7 @@ func TestQBuilderLive(t *testing.T) {
 	ctx := context.Background()
 	log := testLog{t}
 	t.Cleanup(func() {
-		if run, err := vmRuntimeDir(QBuilderName); err == nil {
+		if run, err := vmRuntimeDir(builderRunName(QBuilderName)); err == nil {
 			vmCleanup(run)
 		}
 	})

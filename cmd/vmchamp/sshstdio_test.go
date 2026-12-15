@@ -24,6 +24,7 @@ func TestSSHStdioDirs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("VMCHAMP_DIR", "")
+	t.Setenv("XDG_RUNTIME_DIR", "") // TestSSHStdioRuntimeDir
 	t.Setenv("XDG_CONFIG_HOME", "/x/my config")
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache")) // the default
 	t.Setenv("XDG_DATA_HOME", "rel/data")                     // relative: not used
@@ -55,11 +56,56 @@ func TestSSHStdioDirs(t *testing.T) {
 	}
 }
 
+// A vm machine's pidfiles and sockets are in $XDG_RUNTIME_DIR: when start's
+// is not logind's dir of the user, the ProxyCommand carries it (also beside
+// VMCHAMP_DIR, which does not move it), and ssh-stdio run from another
+// environment finds the machine's runtime dir with it.
+func TestSSHStdioRuntimeDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, k := range []string{"VMCHAMP_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"} {
+		t.Setenv(k, "")
+	}
+	logind := t.TempDir()
+	t.Setenv(engine.TestUserRunEnv, logind)
+	exe, _ := os.Executable()
+	m := &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendVM}
+
+	// logind's dir, unset, relative, or not a dir: every vmchamp finds
+	// the machines without it.
+	for _, x := range []string{logind, logind + "/", "", "rel", filepath.Join(home, "none")} {
+		t.Setenv("XDG_RUNTIME_DIR", x)
+		if got, want := sshStdioCommand(m), runcfg.ProxyCommand(exe, "internal", "ssh-stdio", "vmchamp-app"); got != want {
+			t.Errorf("XDG_RUNTIME_DIR=%q: %s\nwant %s", x, got, want)
+		}
+	}
+	own := filepath.Join(t.TempDir(), "my run")
+	if err := os.Mkdir(own, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", own)
+	want := runcfg.ProxyCommand("env", "XDG_RUNTIME_DIR="+own, exe, "internal", "ssh-stdio", "vmchamp-app")
+	if got := sshStdioCommand(m); got != want {
+		t.Errorf("own runtime dir: %s\nwant %s", got, want)
+	}
+	t.Setenv("XDG_CONFIG_HOME", "/x/cfg")
+	want = runcfg.ProxyCommand("env", "XDG_CONFIG_HOME=/x/cfg", "XDG_RUNTIME_DIR="+own, exe, "internal", "ssh-stdio", "vmchamp-app")
+	if got := sshStdioCommand(m); got != want {
+		t.Errorf("with a config dir: %s\nwant %s", got, want)
+	}
+	t.Setenv("VMCHAMP_DIR", "/v")
+	want = runcfg.ProxyCommand("env", "VMCHAMP_DIR=/v", "XDG_RUNTIME_DIR="+own, exe, "internal", "ssh-stdio", "vmchamp-app")
+	if got := sshStdioCommand(m); got != want {
+		t.Errorf("with VMCHAMP_DIR: %s\nwant %s", got, want)
+	}
+}
+
 func TestSSHHost(t *testing.T) {
 	// XDG dirs at their defaults: none carried.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("VMCHAMP_DIR", "")
+	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local/share"))

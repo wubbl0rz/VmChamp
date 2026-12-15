@@ -83,6 +83,40 @@ func CacheDir() (string, error) {
 	return filepath.Join(cache, "vmchamp"), nil
 }
 
+// CacheHash names the cache dir cacheDir for home: "" for the default one
+// (~/.cache/vmchamp, by whatever path leads to it), else 12 hex digits of
+// its hash. What one user's cache dirs share (the runtime dir) and what
+// belongs to one cache dir (the builder vm: its disk and lock are in it)
+// is kept apart by it. The config dir is not in it: setups with their own
+// config and one cache share the builder.
+func CacheHash(home, cacheDir string) string {
+	dir := resolved(cacheDir)
+	if cacheDir == "" || home != "" && dir == resolved(filepath.Join(home, ".cache", "vmchamp")) {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(dir))
+	return hex.EncodeToString(sum[:6])
+}
+
+// CacheID is the CacheHash of this run's cache dir (CacheDir).
+func CacheID() string {
+	cache, err := CacheDir()
+	if err != nil {
+		return "" // main refuses such a VMCHAMP_DIR before anything runs
+	}
+	home, _ := os.UserHomeDir()
+	return CacheHash(home, cache)
+}
+
+// resolved is dir without symlinks, or cleaned if it (or a parent) is
+// not there yet.
+func resolved(dir string) string {
+	if r, err := filepath.EvalSymlinks(dir); err == nil {
+		return r
+	}
+	return filepath.Clean(dir)
+}
+
 // ownDir is $VMCHAMP_DIR/sub, else $env/vmchamp, else ~/fallback/vmchamp.
 func ownDir(sub, env, fallback string) (string, error) {
 	root, err := Root()
