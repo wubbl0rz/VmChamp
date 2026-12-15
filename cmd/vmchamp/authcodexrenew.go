@@ -287,6 +287,7 @@ type codexWatch struct {
 	on  func() (bool, error) // its setting auth has codex
 	say func(string, ...any)
 	o   sayOnce
+	old authWatchOld // its helper is another vmchamp's: left alone
 
 	first bool
 	// checked: the machine was asked what it holds, or a file of ours
@@ -337,6 +338,7 @@ func (w *codexWatch) look(ctx context.Context) bool {
 	have, err := codexLook(ctx, w.run)
 	if err != nil {
 		if ctx.Err() == nil {
+			w.old.note(err)
 			w.o.err("looking for the login in the machine", err)
 		}
 		return false
@@ -377,6 +379,7 @@ func (w *codexWatch) takeOut(ctx context.Context) {
 	removed, err := codexRemove(ctx, w.run)
 	if err != nil {
 		if ctx.Err() == nil {
+			w.old.note(err)
 			w.o.err("taking the login out", err)
 		}
 		return
@@ -396,6 +399,9 @@ func (w *codexWatch) takeOut(ctx context.Context) {
 // round is one look at the setting, the login machine's login and, when
 // due, the machine.
 func (w *codexWatch) round(ctx context.Context) {
+	if w.old {
+		return // until the restart, which ends this bridge
+	}
 	want, err := w.on()
 	if err != nil {
 		w.o.err("reading the setting", err)
@@ -449,6 +455,7 @@ func (w *codexWatch) hand(ctx context.Context, t codexauth.Token) {
 		w.have = codexauth.Held{Own: true} // said by the next round
 	case err != nil:
 		if ctx.Err() == nil {
+			w.old.note(err)
 			w.o.err("handing on the login", err)
 		}
 	default:

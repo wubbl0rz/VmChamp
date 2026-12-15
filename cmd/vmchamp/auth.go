@@ -184,7 +184,11 @@ func guestAuthRunner(b engine.Backend, p *project.Project, tool string, wait fun
 		argv := append([]string{plan.GuestBin, "internal", "guest", tool}, args...)
 		err := b.Exec(ctx, io.Discard, p.VM(), engine.ExecOptions{User: p.User, Command: argv, Stdin: in, Stdout: out, Stderr: &errOut})
 		if err != nil {
-			if e := strings.TrimSpace(errOut.String()); e != "" {
+			e := strings.TrimSpace(errOut.String())
+			if herr := helperError(ctx, p, err, e); herr != err {
+				return herr // a helper of another vmchamp (oldhelper.go)
+			}
+			if e != "" {
 				err = fmt.Errorf("%w: %.200q", err, e)
 			}
 		}
@@ -1158,7 +1162,8 @@ func loginMachineUp(ctx context.Context, p *project.Project) (m *engine.Machine,
 			return nil, false, err
 		}
 	default:
-		return m, false, nil
+		m, err = loginCurrent(ctx, p, m)
+		return m, false, err
 	}
 	if m, err = authMachine(ctx, p); err != nil {
 		return nil, false, err

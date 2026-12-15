@@ -87,6 +87,10 @@ section after the version it tags).
 
 ### Fixed
 
+- A machine that still runs from before an upgrade: `vmchamp auth` no
+  longer fails with "unknown tool". The login machine is restarted by
+  vmchamp itself; any other machine says that it needs one restart.
+
 - Container machines: `podman run` in the machine no longer fails now
   and then with "crun: controller pids is not available".
 

@@ -95,6 +95,7 @@ func authLogins() map[string]string {
 type authToolMachine struct {
 	name, state string
 	p           *project.Project
+	other       bool // otherHelper: it runs with the helper of another vmchamp
 }
 
 // authMachines are the machines with auth = tool, by name, but the login
@@ -135,7 +136,7 @@ func machinesWhere(ctx context.Context, keep func(*project.Project) bool) (ams [
 		if !keep(p) {
 			continue
 		}
-		ams = append(ams, authToolMachine{name: name, state: m.State, p: p})
+		ams = append(ams, authToolMachine{name: name, state: m.State, p: p, other: otherHelper(&m)})
 	}
 	slices.SortFunc(ams, func(a, b authToolMachine) int { return strings.Compare(a.name, b.name) })
 	return ams, nil, cerr
@@ -149,7 +150,9 @@ type authProblem struct{ kind, what, fix string }
 type authReport struct{ problems []authProblem }
 
 func (r *authReport) add(kind, what, fix string) {
-	r.problems = append(r.problems, authProblem{kind, what, fix})
+	if p := (authProblem{kind, what, fix}); !slices.Contains(r.problems, p) {
+		r.problems = append(r.problems, p) // one machine, two tools: said once
+	}
 }
 
 // write prints r's problems after a blank line, if it has any.
@@ -445,7 +448,13 @@ func (n loginNotes) machinesTable(w io.Writer, r *authReport, ams []authToolMach
 	ui.Section(w, "machines")
 	var rows [][]string
 	for _, a := range ams {
-		rows = append(rows, []string{a.name, stateCell(a.state), n.markText(project.Scratch(a.name).VM(), a.state == "running", cur)})
+		vm := project.Scratch(a.name).VM()
+		login := n.markText(vm, a.state == "running", cur)
+		if n.authBehind(vm, a.other, cur) {
+			login = ui.Yellow("after a restart")
+			r.add(ui.KindWarning, a.name+" was started by another vmchamp version: it gets the login after a restart", restartCmd(hereOpt(a.p)))
+		}
+		rows = append(rows, []string{a.name, stateCell(a.state), login})
 	}
 	ui.Table(w, []string{"name", "state", "login"}, rows)
 }
