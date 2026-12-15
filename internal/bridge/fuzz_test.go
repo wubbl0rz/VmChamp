@@ -8,6 +8,8 @@ import (
 	"testing"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // FuzzParseOps: every request Parse accepts is within the protocol's
@@ -124,7 +126,7 @@ func FuzzNotice(f *testing.F) {
 				t.Fatalf("%q", s)
 			}
 			for i, r := range s {
-				if unicode.IsControl(r) || isFormat(r) || blankRunes[r] || i == 0 && unicode.Is(unicode.M, r) {
+				if unicode.IsControl(r) || isFormat(r) || ui.Blank(r) || i == 0 && unicode.Is(unicode.M, r) {
 					t.Fatalf("%q: %U at %d", s, r, i)
 				}
 			}
@@ -183,7 +185,7 @@ func FuzzCopyText(f *testing.F) {
 			if r == '\r' && !strings.HasPrefix(s[i:], "\r\n") {
 				t.Fatalf("%q: lone CR at %d", s, i)
 			}
-			if r != '\t' && r != '\n' && r != '\r' && unicode.IsControl(r) || isFormat(r) || blankRunes[r] {
+			if r != '\t' && r != '\n' && r != '\r' && unicode.IsControl(r) || isFormat(r) || ui.Blank(r) {
 				t.Fatalf("%q: %U at %d", s, r, i)
 			}
 		}

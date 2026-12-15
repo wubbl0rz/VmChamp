@@ -9,6 +9,8 @@ import (
 	"unicode"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // Use is what a sign request of a machine is for, as far as its data
@@ -62,8 +64,10 @@ func (u Use) With(key string) string {
 	return u.String() + " with " + key
 }
 
-// maxField bounds a name read from sign data for the question.
-const maxField = 64
+// maxField bounds a name read from sign data for the question: the
+// title is short, and what follows the name (the host, the key) must
+// stay in sight.
+const maxField = 32
 
 // What reads a sign request's data. sid, if not nil, is the session id
 // a checked session binding of the connection named, with host its
@@ -185,12 +189,17 @@ func sshString(b []byte) (s, rest []byte, ok bool) {
 	return b[4 : 4+n], b[4+n:], true
 }
 
-// printable is b as text for the question: printable runes only, at most
-// maxField of them, else "?".
+// printable is b as text for the question: printable runes only ("?"
+// for others), none that shows as a blank (ui.Blank, as in the notices
+// of the bridge: a name padded with them looks like a name and more
+// words), at most maxField of them and then "…"; "?" if nothing is left.
 func printable(b []byte) string {
 	var sb strings.Builder
 	n := 0
 	for _, r := range string(b) {
+		if ui.Blank(r) {
+			continue
+		}
 		if n == maxField {
 			sb.WriteString("…")
 			break

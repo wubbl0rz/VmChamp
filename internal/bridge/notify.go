@@ -6,6 +6,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
 // NoticeText is what of the text t a notice shows: plain text of one
@@ -14,7 +16,7 @@ import (
 // hook must not fail. Bytes that are not UTF-8 become U+FFFD; control
 // characters (C0, DEL, C1, ESC) go, while tab, CR and LF and the line
 // and paragraph separators become a space; format characters
-// (isFormat) and blank letters (blankRunes) go, and combining marks at
+// (isFormat) and blank letters (ui.Blank) go, and combining marks at
 // the start; runs of white space become one space. So no terminal
 // sequence can end early or start in it (OSC 777), and no text hides or
 // reorders another.
@@ -60,7 +62,7 @@ func cleanLine(t string) string {
 			}
 			space = true
 			continue
-		case unicode.IsControl(r), isFormat(r), blankRunes[r]:
+		case unicode.IsControl(r), isFormat(r), ui.Blank(r):
 			continue
 		case b.Len() == 0 && unicode.Is(unicode.M, r):
 			// Nothing to combine with.

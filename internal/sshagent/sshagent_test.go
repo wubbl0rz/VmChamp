@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -221,6 +222,51 @@ func TestWhatHostbound(t *testing.T) {
 		if u := what(d, nil, nil, ""); u != (Use{Kind: UseOther}) {
 			t.Errorf("%s: %+v", name, u)
 		}
+	}
+}
+
+// Names from the machine in the title of a question: letters that show
+// as blanks are dropped (the list the notices of the bridge use), and a
+// name is cut to maxField runes. So a user name cannot pass for a name,
+// more words and a key, nor push the end of the title, which the proxy
+// writes, out of a notification.
+func TestWhatBlankAndLong(t *testing.T) {
+	blanks := func(r rune, n int) string { return strings.Repeat(string(r), n) }
+	sid := []byte("session-id-0123456789")
+	login := func(user string) []byte {
+		return slices.Concat(sshStr(sid), []byte{50}, sshStr([]byte(user)), sshStr([]byte("ssh-connection")), sshStr([]byte("publickey")), []byte{1}, sshStr([]byte("ssh-ed25519")), sshStr([]byte("k")))
+	}
+	// The braille blank, the Hangul fillers and the combining grapheme
+	// joiner: none is a space or a format character for Unicode.
+	evil := "git@github.com" + blanks(0x2800, 1) + "with" + blanks(0x3164, 1) + "deploy" + blanks(0x2800, 20) + blanks(0x3164, 10) + blanks(0x115F, 5) + blanks(0x1160, 5) + blanks(0xFFA0, 5) + blanks(0x034F, 5)
+	u := What(login(evil), nil, "")
+	if u.User != "git@github.comwithdeploy" {
+		t.Errorf("user %q (%d runes)", u.User, utf8.RuneCountInString(u.User))
+	}
+	if title, _ := QuestionText(Question{Machine: "app", Key: "mine", Use: u}, "x"); title != "app · log in as git@github.comwithdeploy at an unknown host with mine" {
+		t.Errorf("title %q", title)
+	}
+	// Only blanks: no name.
+	if u := What(login(blanks(0x2800, 8)), nil, ""); u.User != "?" {
+		t.Errorf("a user name of blanks: %q", u.User)
+	}
+	// A long name is cut, with a mark; blanks do not count.
+	long := What(login(blanks(0x3164, 40)+strings.Repeat("a", 40)), nil, "")
+	if long.User != strings.Repeat("a", 32)+"…" {
+		t.Errorf("a long user name: %q (%d runes)", long.User, utf8.RuneCountInString(long.User))
+	}
+	if u := What(login(strings.Repeat("a", 32)+blanks(0x2800, 40)), nil, ""); u.User != strings.Repeat("a", 32) {
+		t.Errorf("32 runes and blanks: %q", u.User)
+	}
+	// The namespace of a signature, the same.
+	sig := func(ns string) []byte {
+		return slices.Concat([]byte("SSHSIG"), sshStr([]byte(ns)), sshStr(nil), sshStr([]byte("sha512")), sshStr(make([]byte, 64)))
+	}
+	if u := What(sig("git"+blanks(0x2800, 3)+strings.Repeat("x", 60)), nil, ""); u.Namespace != "git"+strings.Repeat("x", 29)+"…" {
+		t.Errorf("namespace %q", u.Namespace)
+	}
+	if u := What(sig("file"+blanks(0xFFA0, 30)), nil, ""); u.String() != "sign file data" {
+		t.Errorf("namespace with blanks: %q", u)
 	}
 }
 
