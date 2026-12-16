@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/engine"
@@ -72,18 +73,23 @@ func crashTail(m *engine.Machine) []string {
 	}
 	// Include the rotated part in case the crash came right after rotation.
 	lines, _, err := tailParts(logParts(path, true), consoleTailLines)
-	if err != nil || len(lines) == 0 || poweredOff(lines) {
+	if err != nil || len(lines) == 0 || poweredOff(runtime.GOOS, lines) {
 		return nil
 	}
 	return lines
 }
 
-// poweredOff tells whether the console ends cleanly; the kernel prints
-// "reboot: Power down" even with quiet. On macOS a vm ends on a reboot too
-// (the bridge starts it again).
-func poweredOff(lines []string) bool {
+// poweredOff tells whether the console ends cleanly on goos; the kernel
+// prints "reboot: Power down" even with quiet. On macOS a vm ends on a
+// reboot too (the bridge starts it again); on Linux QEMU boots it again, so
+// a vm that ended after "Restarting system" crashed there.
+func poweredOff(goos string, lines []string) bool {
+	ends := []string{"Power down", "System halted"}
+	if goos == "darwin" {
+		ends = append(ends, "Restarting system")
+	}
 	for _, l := range lines[max(len(lines)-3, 0):] {
-		for _, end := range []string{"Power down", "System halted", "Restarting system"} {
+		for _, end := range ends {
 			if strings.Contains(l, "reboot: "+end) {
 				return true
 			}
