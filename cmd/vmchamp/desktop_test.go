@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -131,7 +132,8 @@ func TestCheckDesktop(t *testing.T) {
 		t.Errorf("no viewer: %v", err)
 	}
 	t.Setenv("DISPLAY", "")
-	if err := checkDesktop(p, with, ""); err == nil || !strings.Contains(err.Error(), "--no-viewer") {
+	// A macOS viewer needs no DISPLAY (hostHasDisplay).
+	if err := checkDesktop(p, with, ""); runtime.GOOS == "linux" && (err == nil || !strings.Contains(err.Error(), "--no-viewer")) {
 		t.Errorf("no display: %v", err)
 	}
 	startNoViewer = true
