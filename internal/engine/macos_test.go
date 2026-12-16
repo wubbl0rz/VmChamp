@@ -71,7 +71,8 @@ func TestMacProduct(t *testing.T) {
 		{"unix:///Users/u/.colima/work/docker.sock", "Colima", "start it: colima start -p work"},
 		{"unix:///Users/u/.orbstack/run/docker.sock", "OrbStack", "start it: orbctl start"},
 		{"unix:///Users/u/.docker/run/docker.sock", "Docker Desktop", "start it: open -a Docker"},
-		{"unix:///var/run/docker.sock", "", "start it"},
+		{"unix:///var/run/docker.sock", "", "start it: colima start, orbctl start or open -a Docker"},
+		{"unix:///Users/u/.local/share/containers/podman/machine/podman.sock", "", "start it: podman machine start"},
 	} {
 		ep := Endpoint{Host: c.host}
 		if p := Product(c.host); p != c.product {

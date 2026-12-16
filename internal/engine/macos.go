@@ -105,7 +105,10 @@ func macStartHint(ep Endpoint) string {
 	case "Docker Desktop":
 		return "start it: open -a Docker"
 	}
-	return "start it"
+	if KindOf(ep) == KindPodman {
+		return "start it: podman machine start"
+	}
+	return "start it: colima start, orbctl start or open -a Docker"
 }
 
 // macPermissionHint: on macOS an engine socket of the user's home is the

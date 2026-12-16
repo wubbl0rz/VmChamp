@@ -175,7 +175,7 @@ func TestKrunCaps(t *testing.T) {
 
 func TestStartHintDarwin(t *testing.T) {
 	for host, want := range map[string]string{
-		"unix:///var/run/docker.sock":                                        "Docker Desktop",
+		"unix:///var/run/docker.sock":                                        "colima start, orbctl start or open -a Docker",
 		"unix:///Users/u/.colima/default/docker.sock":                        "colima start",
 		"unix:///Users/u/.local/share/containers/podman/machine/podman.sock": "podman machine start",
 	} {
