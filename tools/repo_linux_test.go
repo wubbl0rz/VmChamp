@@ -558,6 +558,12 @@ func TestRepoBadSignatures(t *testing.T) {
 	write(t, filepath.Join(b.dir, "Release"), "Origin: someone\n", 0o644)
 	runIn(t, s2, uenv, "gpg", "--batch", "--yes", "--clearsign", "--output", filepath.Join(s2, "InRelease"), filepath.Join(b.dir, "Release"))
 	r.waitFor(t, "InRelease: its text is not this Release (an old one?); moved to InRelease.bad3")
+	rel, err := os.ReadFile(filepath.Join(s2, "Release"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(s2, "InRelease"), clearsignTail(t, b.dir, uenv, string(rel), 2), 0o644)
+	r.waitFor(t, "InRelease: its text is not this Release (an old one?); moved to InRelease.bad4")
 	runIn(t, s2, uenv, "gpg", "--batch", "--yes", "--digest-algo", "SHA1", "--armor", "--output", "repomd.xml.asc", "--detach-sign", "repomd.xml")
 	r.waitFor(t, "repomd.xml.asc: not over SHA-256 or stronger by the key "+b.fpr)
 	b.userRun(t, userCmd(t, r.out.String(), 2))
@@ -566,6 +572,62 @@ func TestRepoBadSignatures(t *testing.T) {
 	}
 	there(t, filepath.Join(b.repo, "build/pages/deb/InRelease"))
 	gone(t, filepath.Join(b.repo, "build/repo-sign"))
+}
+
+// clearsignTail: Release clear signed by the key in env's home, with
+// exactly extra empty lines between its text and the signature (GnuPG
+// 2.4.9 puts one there, 2.4.7 none); made from Release plus newlines,
+// as many as this gpg needs for it.
+func clearsignTail(t *testing.T, dir string, env []string, rel string, extra int) string {
+	t.Helper()
+	want := "\n\n" + rel + strings.Repeat("\n", extra) + "-----BEGIN PGP SIGNATURE-----"
+	in, out := filepath.Join(dir, "Release.tail"), filepath.Join(dir, "InRelease.tail")
+	for pad := 0; pad <= extra; pad++ {
+		write(t, in, rel+strings.Repeat("\n", pad), 0o644)
+		runIn(t, dir, env, "gpg", "--batch", "--yes", "--digest-algo", "SHA512", "--clearsign", "--output", out, in)
+		s, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(s), want) {
+			return string(s)
+		}
+	}
+	t.Fatalf("gpg gives no InRelease with %d empty lines before the signature", extra)
+	return ""
+}
+
+// GnuPG 2.4.9's InRelease (an empty line before the signature: gpgv
+// gives Release and one more "\n") is good, and the site serves it as
+// signed.
+func TestRepoInReleaseExtraNewline(t *testing.T) {
+	b := newRepoBox(t)
+	b.release(t, "1.0.0", true, nil, "")
+	b.fetch(t)
+	uenv := append(b.userEnv(), "GNUPGHOME="+filepath.Join(b.user, ".vmchamp-repo-gnupg"))
+	r := b.start(t, nil, "--sign")
+	r.waitFor(t, waiting(1))
+	b.userRun(t, userCmd(t, r.out.String(), 1))
+	r.waitFor(t, waiting(2))
+	s2 := filepath.Join(b.repo, "build/repo-sign/2")
+	rel, err := os.ReadFile(filepath.Join(s2, "Release"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := clearsignTail(t, b.dir, uenv, string(rel), 1)
+	write(t, filepath.Join(s2, "InRelease"), in, 0o644)
+	r.waitFor(t, "  InRelease: good")
+	runIn(t, s2, uenv, "gpg", "--batch", "--yes", "--digest-algo", "SHA512", "--armor", "--output", "repomd.xml.asc", "--detach-sign", "repomd.xml")
+	if err := r.wait(t); err != nil {
+		t.Fatalf("repo.sh --sign: %v\n%s", err, r.out)
+	}
+	got, err := os.ReadFile(filepath.Join(b.repo, "build/pages/deb/InRelease"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != in {
+		t.Errorf("the site's InRelease is not the one signed:\n%s", got)
+	}
 }
 
 // No signature in time: it stops, nothing built, nothing left.
