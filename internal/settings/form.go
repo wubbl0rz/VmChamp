@@ -813,7 +813,7 @@ func sudoNote(s *Settings, h Host) string {
 // rootfulContainer tells whether backend runs on h's engine rootful
 // (Docker, rootful Podman; one setup did not ask counts as Docker).
 func rootfulContainer(backend string, h Host) bool {
-	return engine.CapsOf(backend).HostEngine && !h.EngineCaps.Rootless
+	return engine.CapsOf(backend).HostEngine && !h.EngineCaps.Rootless && engine.RootIsHostRoot()
 }
 
 // at is a Row's Ends for the value at i of n: the first, the last.

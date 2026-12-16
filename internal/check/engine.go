@@ -36,7 +36,7 @@ func Engine(e *Env) Section {
 	b := builder{name: "qemu builder", can: engine.DetectVMHost().OK(), items: qb}
 	items, built := engineItems(e, b)
 	s.Items = append(s.Items, items...)
-	if !built && (vm || e.Verbose) {
+	if !built && (vm || e.Verbose) && engine.VMBackendHere() {
 		s.Items = append(s.Items, qb("")...)
 	}
 	if o, ok := engine.FindOldQBuilder(); ok {
@@ -71,6 +71,12 @@ func (b builder) builds(env bool, why string) []Item {
 		hint := engine.NoMachinesHint
 		if env {
 			hint = "unset VMCHAMP_ENGINE to use the host's engine, or make /dev/kvm usable (see host)"
+		}
+		if !engine.VMBackendHere() {
+			if env {
+				hint = "unset VMCHAMP_ENGINE: macOS has no builder VM"
+			}
+			return []Item{{Status: Fail, Label: "machines", Detail: "none can run here: " + why, Hint: hint}}
 		}
 		return []Item{{Status: Fail, Label: "machines", Detail: "none can run here: " + why + " and no VMs (no usable /dev/kvm)",
 			Hint: hint}}
@@ -148,6 +154,9 @@ func engineItems(e *Env, b builder) (items []Item, built bool) {
 	if brief == "" {
 		brief = "engine"
 	}
+	if p := engine.Product(ep.Host); p != "" {
+		brief += " in " + p
+	}
 	items = append(items, Item{Status: OK, Label: "container engine", Brief: brief})
 	if r, elsewhere := engine.EngineRefusal(cli); e.Backend == "" || engine.CapsOf(e.Backend).HostEngine {
 		// It may still build the vm backend's bases.
@@ -220,6 +229,8 @@ func startHint(ep engine.Endpoint) string {
 		return engine.StartHint(ep) + "; the machine stays on " + engine.Describe(ep) + " (vmchamp rm, then vmchamp setup, to make it on another engine)"
 	case ep.Source == "default socket" && engine.KindOf(ep) == engine.KindPodman:
 		return engine.StartHint(ep) + ", or set VMCHAMP_ENGINE=vm to build in a VM"
+	case ep.Source == "default socket" && engine.OnMac():
+		return engine.StartHint(ep)
 	case ep.Source == "default socket":
 		return "sudo systemctl start docker · or set VMCHAMP_ENGINE=vm to build in a VM"
 	case strings.HasPrefix(ep.Source, "$"):
@@ -368,7 +379,11 @@ func hostNoteItems(backend, apparmor, rootful string) []Item {
 	}
 	var items []Item
 	if apparmor != "" {
-		items = append(items, Item{Status: Info, Label: "AppArmor", Detail: apparmor, Hint: "vmchamp setup · pick the vm backend, which AppArmor confines"})
+		it := Item{Status: Info, Label: "AppArmor", Detail: apparmor, Hint: "vmchamp setup · pick the vm backend, which AppArmor confines"}
+		if !engine.VMBackendHere() {
+			it.Hint = ""
+		}
+		items = append(items, it)
 	}
 	if rootful != "" && onEngine {
 		items = append(items, Item{Status: Warn, Label: "rootful engine", Detail: rootful,

@@ -61,7 +61,7 @@ func CheckEngine(ctx context.Context, dirs ...string) error {
 	if err := engineRefusal(k); err != nil {
 		return fmt.Errorf("engine %s: %w", cli.Endpoint(), err)
 	}
-	if k.elsewhere != "" {
+	if k.elsewhere != "" || OnMac() {
 		if err := sharesFiles(ctx, cli, k, dirs); err != nil {
 			return fmt.Errorf("engine %s: %w", cli.Endpoint(), err)
 		}
@@ -81,6 +81,9 @@ func sharesFiles(ctx context.Context, cli *docker.Client, k engineKind, dirs []s
 		return nil
 	}
 	notSeen := func(dir string, why error) error {
+		if k.elsewhere == "" && OnMac() {
+			return fmt.Errorf("the engine's VM does not see %s as it is on this Mac (%v): container machines bind-mount the project and the vmchamp data; share that folder with the engine (Colima: mounts in ~/.colima/default/colima.yaml, then colima restart; OrbStack and Docker Desktop: their file sharing settings)", dir, why)
+		}
 		return fmt.Errorf("the engine runs outside this host or container (it is %q, this is %q) and does not see %s as it is here (%v): container machines bind-mount the project and the vmchamp data from the engine's host; mount those into this container at the same paths as on the engine's host, or use an engine of this container", k.elsewhere, thisHostName(), dir, why)
 	}
 	imgs, err := cli.ListImages(docker.ListImagesOptions{Context: ctx})
@@ -88,6 +91,10 @@ func sharesFiles(ctx context.Context, cli *docker.Client, k engineKind, dirs []s
 		return fmt.Errorf("listing the images: %w", err)
 	}
 	if len(imgs) == 0 {
+		if k.elsewhere == "" && OnMac() {
+			// A new engine: the first base build pulls one, the next start looks.
+			return nil
+		}
 		return notSeen(dirs[0], errors.New("the engine has no image to look with"))
 	}
 	if err := os.MkdirAll(dirs[0], 0o700); err != nil {

@@ -90,8 +90,11 @@ func engineNoteItems(e *Env) []Item {
 	defer cancel()
 	ep, err := engine.HostEndpoint()
 	if err != nil {
-		return []Item{{Status: Fail, Label: "container engine", Detail: oneLine(err.Error()),
-			Hint: "vmchamp setup · pick the vm backend, or start the container engine"}}
+		hint := "vmchamp setup · pick the vm backend, or start the container engine"
+		if !engine.VMBackendHere() {
+			hint = "start the container engine"
+		}
+		return []Item{{Status: Fail, Label: "container engine", Detail: oneLine(err.Error()), Hint: hint}}
 	}
 	cli, err := engine.NewClient(ctx)
 	if err != nil {

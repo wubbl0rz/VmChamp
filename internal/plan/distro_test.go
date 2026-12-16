@@ -83,7 +83,7 @@ func TestArchError(t *testing.T) {
 	if err := arch.ArchError("amd64"); err != nil {
 		t.Errorf("arch on amd64: %v", err)
 	}
-	if err := arch.ArchError("arm64"); err == nil || !strings.Contains(err.Error(), "arch has no image for arm64 (only amd64)") || !strings.Contains(err.Error(), "vmchamp setup") {
+	if err := arch.ArchError("arm64"); err == nil || !strings.Contains(err.Error(), "arch has no image for arm64 (only amd64)") || !strings.Contains(err.Error(), "take debian, ubuntu, fedora in vmchamp setup") {
 		t.Errorf("arch on arm64: %v", err)
 	}
 	if err := DistroByName("debian").ArchError("arm64"); err != nil {

@@ -34,13 +34,21 @@ func Registered() []Backend { return slices.Clone(allBackends) }
 
 // vmReady: amd64 only, as q35 and the builder's kernel have no arm64 port yet
 // (docs/dev/variants.md); else CanQEMU is false.
-var vmReady = runtime.GOARCH == "amd64"
+var vmReady = runtime.GOARCH == "amd64" && runtime.GOOS != "darwin"
 
 // NoMachinesHint tells a host with no engine and no usable KVM how to get one.
-const NoMachinesHint = "install Docker or Podman, or make /dev/kvm usable (VT-x/AMD-V on in the firmware, sudo modprobe kvm_intel or kvm_amd, your user in group kvm)"
+var NoMachinesHint = noMachinesHintFor(hostOS)
 
 // ErrNoMachines: neither a container engine nor CanQEMU, so nothing can run or build.
-var ErrNoMachines = errors.New("this host can run no machines: no container engine found and no usable /dev/kvm; " + NoMachinesHint)
+var ErrNoMachines = errors.New(noMachinesText(hostOS))
+
+// noMachinesText is ErrNoMachines' text on goos.
+func noMachinesText(goos string) string {
+	if goos == "darwin" {
+		return "this host can run no machines: no container engine found; " + noMachinesHintFor(goos)
+	}
+	return "this host can run no machines: no container engine found and no usable /dev/kvm; " + noMachinesHintFor(goos)
+}
 
 // EngineEnv=EngineEnvVM builds vm bases in the builder VM even if the host has an engine.
 const EngineEnv, EngineEnvVM = "VMCHAMP_ENGINE", "vm"

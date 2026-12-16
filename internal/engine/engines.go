@@ -61,6 +61,9 @@ const PodmanSocketUnit = "systemctl --user enable --now podman.socket"
 // PermissionHint is what to do about permission denied on ep's socket.
 // Rootful Podman's socket is root's alone (no group helps), hence rootless Podman.
 func PermissionHint(ep Endpoint) string {
+	if OnMac() {
+		return macPermissionHint
+	}
 	switch KindOf(ep) {
 	case KindPodman:
 		if userSocket(ep.Host) {
@@ -81,6 +84,9 @@ func permissionHint(err error) string {
 
 // StartHint is how to start the engine at ep that does not answer.
 func StartHint(ep Endpoint) string {
+	if OnMac() {
+		return macStartHint(ep)
+	}
 	user := userSocket(ep.Host)
 	switch {
 	case KindOf(ep) == KindPodman && user:
@@ -271,6 +277,9 @@ func (c Candidate) Name() string {
 	if c.Rootless {
 		s += " (rootless)"
 	}
+	if p := Product(c.Host); p != "" {
+		s += " in " + p
+	}
 	return s
 }
 
@@ -345,6 +354,10 @@ func engineChoices(cs []Candidate, fails []probeFail, look func(string) (string,
 			}
 		}
 		if len(out) == n {
+			if kind == KindPodman && OnMac() {
+				// Podman on a Mac is not one vmchamp names (yet).
+				continue
+			}
 			why, hint := missingWhy(kind, cs, fails, look)
 			out = append(out, Candidate{Endpoint: Endpoint{Kind: kind}, Missing: why, Hint: hint})
 		}
@@ -368,6 +381,9 @@ func missingWhy(kind string, cs []Candidate, fails []probeFail, look func(string
 		if KindOf(f.ep) == kind && (down == nil || machineSocket(f.ep) && !machineSocket(down.ep)) {
 			down = &fails[i]
 		}
+	}
+	if OnMac() {
+		return macMissing(down, look)
 	}
 	start := "sudo systemctl start docker"
 	if kind == KindPodman {

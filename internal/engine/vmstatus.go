@@ -147,6 +147,9 @@ func kvmLack(path string) string {
 
 // noVMsReason is NoVMsReason with its inputs injected for tests.
 func noVMsReason(kvm string, ready bool, host func() VMHost) string {
+	if !ready && OnMac() {
+		return macNoVMs
+	}
 	if !ready {
 		return "the vm backend runs on amd64 only so far, this is " + runtime.GOARCH + ": machines are containers here"
 	}

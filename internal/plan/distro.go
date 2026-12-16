@@ -93,7 +93,13 @@ func (d *Distro) ArchError(arch string) error {
 	if d.SupportedOn(arch) {
 		return nil
 	}
-	return fmt.Errorf("%s has no image for %s (only %s): take another Linux in vmchamp setup", d.Name, arch, strings.Join(d.Arches, ", "))
+	var ok []string
+	for _, o := range Distros {
+		if o.SupportedOn(arch) {
+			ok = append(ok, o.Name)
+		}
+	}
+	return fmt.Errorf("%s has no image for %s (only %s): take %s in vmchamp setup", d.Name, arch, strings.Join(d.Arches, ", "), strings.Join(ok, ", "))
 }
 
 // Distros are the Linuxes setup offers, the first the default.

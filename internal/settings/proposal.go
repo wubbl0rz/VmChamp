@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -111,6 +112,8 @@ func parseBackend(h Host, a string) (string, error) {
 	switch {
 	case slices.Contains(bs, a):
 		return a, nil
+	case slices.Contains(engine.Backends, a) && engine.OnMac() && h.NoVMs != "":
+		return "", fmt.Errorf("%s is not available on this host: %s", a, h.NoVMs)
 	case slices.Contains(engine.Backends, a):
 		return "", fmt.Errorf("%s is not available on this host: %s", a, strings.Join(bs, " or "))
 	}
@@ -137,9 +140,16 @@ func supported(all []*plan.Distro) []*plan.Distro {
 }
 
 // distroNamed is the Linux this host can run named a, of either list.
-func distroNamed(a string) (*plan.Distro, error) {
-	if d := plan.DistroByName(a); d != nil && d.Supported() {
+func distroNamed(a string) (*plan.Distro, error) { return distroNamedOn(a, runtime.GOARCH) }
+
+// distroNamedOn is distroNamed on a host of the GOARCH arch.
+func distroNamedOn(a, arch string) (*plan.Distro, error) {
+	d := plan.DistroByName(a)
+	switch {
+	case d != nil && d.SupportedOn(arch):
 		return d, nil
+	case d != nil:
+		return nil, fmt.Errorf("%s has no image for %s (only %s); the Linuxes here are", d.Name, arch, strings.Join(d.Arches, ", "))
 	}
 	return nil, fmt.Errorf("%q is not one of the Linuxes", a)
 }

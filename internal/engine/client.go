@@ -160,17 +160,11 @@ func DownReason(err error) string {
 	return strings.Join(strings.Fields(err.Error()), " ")
 }
 
-// defaultSockets are tried in order when nothing is configured: Docker
-// (rootful, Desktop, rootless), then Podman (rootless, rootful).
-var defaultSockets = []string{
-	"/var/run/docker.sock",
-	"~/.docker/run/docker.sock",
-	"$XDG_RUNTIME_DIR/docker.sock",
-	"$XDG_RUNTIME_DIR/podman/podman.sock",
-	"/run/podman/podman.sock",
-}
+// defaultSockets are tried in order when nothing is configured
+// (socketsFor: Linux's or the Mac's).
+var defaultSockets = socketsFor(hostOS)
 
-var ErrNoEngine = errors.New("no container engine found: install Docker (or run Podman's `podman system service`), or point DOCKER_HOST at one")
+var ErrNoEngine = errors.New(noEngineText(hostOS))
 
 // errTLSEngine refuses a TLS engine: it is on another host (supported.go).
 func errTLSEngine(src string) error {
