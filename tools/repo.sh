@@ -467,14 +467,15 @@ strict() {
 		"something on this workvm writes there: find out what before you sign anything (build/pages unchanged)"
 }
 
-# say <round> <what> <gpg commands> <back> <name>...: the command line
-# for your machine: the named files (okname) by name into a fresh temp
-# folder, their sha256 checked against this side's copies (exactly
-# these files, exactly these bytes), gpg in the repo key's own home
-# (docs/dev/release.md) asking its password, the files <back> (names
-# apart by spaces) back; scp from and to this workvm. No glob, no
+# say <round> <what> <gpg lines> <back> <name>...: the block for your
+# machine (one step a line, set -e: it stops at the first failure; the
+# temp folder goes on every exit): the named files (okname) by name into
+# a fresh temp folder, their sha256 checked against this side's copies
+# (exactly these files, exactly these bytes), gpg in the repo key's own
+# home (docs/dev/release.md) asking its password, the files <back>
+# (names apart by spaces) back; scp from and to this workvm. No glob, no
 # folder copied: a name planted on this workvm never reaches your
-# machine, and gpg gets each file after --.
+# machine, and gpg gets each file after --. <gpg lines>: one a line.
 say() {
 	s_round=$1 s_what=$2 s_gpg=$3 s_back=
 	for s_n in $4; do
@@ -483,18 +484,39 @@ say() {
 	done
 	shift 4
 	s_dir=$sign/$s_round
-	s_from= s_sums=
 	for s_n; do
 		okname "$s_n" || die "an odd name to sign: $s_n"
-		s_from="$s_from $(q "$via:$dir/$s_dir/$s_n")"
-		s_sums="$s_sums $(q "$(cd "$work/orig/$s_round" && sha256sum -- "$s_n")")"
 	done
 	echo
-	echo "sign $s_what on your machine with the repo key $fpr (gpg, asks its password; scp from and to $via, VMCHAMP_RELEASE_VIA):"
-	printf '%s\n' "    d=\$(mktemp -d) && (cd \"\$d\" && scp --$s_from . && printf '%s\\n'$s_sums | sha256sum -c --quiet --strict - && $s_gpg && scp --$s_back $(q "$via:$dir/$s_dir/")) && rm -r \"\$d\""
+	s_pw="gpg, asks its password"
+	[ "$s_round" = 1 ] || s_pw="gpg; asks its password again only when gpg-agent forgot it, by default after 10 min"
+	echo "sign $s_what on your machine with the repo key $fpr ($s_pw; scp from and to $via, VMCHAMP_RELEASE_VIA):"
+	echo
+	echo "    ( set -e"
+	echo "      d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; cd \"\$d\""
+	printf '      scp -- \\\n'
+	for s_n; do
+		printf '        %s \\\n' "$(q "$via:$dir/$s_dir/$s_n")"
+	done
+	echo "        ."
+	printf "      printf '%%s\\\\n' \\\\\n"
+	s_i=0
+	for s_n; do
+		s_i=$((s_i + 1))
+		s_end=' \'
+		[ "$s_i" -lt $# ] || s_end=' |'
+		printf '        %s%s\n' "$(q "$(cd "$work/orig/$s_round" && sha256sum -- "$s_n")")" "$s_end"
+	done
+	echo "        sha256sum -c --quiet --strict -"
+	echo "      export GNUPGHOME=\"\$HOME/.vmchamp-repo-gnupg\""
+	printf '%s\n' "$s_gpg" | sed 's/^/      /'
+	printf '      scp --%s \\\n' "$s_back"
+	echo "        $(q "$via:$dir/$s_dir/")"
+	echo "    )"
+	echo
 	echo "waiting for the signatures in $s_dir (at most $sig_wait s; Ctrl+C stops) …"
 }
-g="GNUPGHOME=\"\$HOME/.vmchamp-repo-gnupg\" gpg --local-user $fpr --digest-algo SHA512"
+g="gpg --local-user $fpr --digest-algo SHA512"
 
 # --- round 1: the rpm headers ---
 # rpmsign signs an rpm's header through %__gpg: here this script as a
@@ -521,7 +543,9 @@ done
 # The names: okname, quoted in the loop.
 # shellcheck disable=SC2086
 say 1 "the rpm headers ($(echo $r1 | wc -w))" \
-	"for f in$(for h in $hdrs; do printf ' %s' "$(q "$h")"; done); do $g --no-armor --output \"\$f.sig\" --detach-sign -- \"\$f\" || exit 1; done" \
+	"$(printf 'for f in'
+		for h in $hdrs; do printf ' \\\n  %s' "$(q "$h")"; done
+		printf '\ndo\n  %s \\\n    --no-armor --output "$f.sig" --detach-sign -- "$f"\ndone' "$g")" \
 	"$(for h in $hdrs; do printf ' %s' "$h.sig"; done)" $hdrs
 await 1 $r1
 for f in "$work"/site/rpm/*.rpm; do
@@ -554,7 +578,10 @@ createrepo_c --quiet --no-database --general-compress-type=gz "$work/site/rpm" >
 # --- round 2: InRelease (apt reads only it) and repomd.xml.asc ---
 cp "$work/site/deb/Release" "$work/site/rpm/repodata/repomd.xml" "$work/orig/2/"
 cp "$work/orig/2/Release" "$work/orig/2/repomd.xml" "$sign/2/"
-say 2 "Release and repomd.xml" "$g --clearsign --output InRelease -- Release && $g --armor --output repomd.xml.asc --detach-sign -- repomd.xml" \
+say 2 "Release and repomd.xml" "$g \\
+  --clearsign --output InRelease -- Release
+$g \\
+  --armor --output repomd.xml.asc --detach-sign -- repomd.xml" \
 	"InRelease repomd.xml.asc" Release repomd.xml
 await 2 InRelease:Release:clear repomd.xml.asc:repomd.xml:det
 cp "$work/good/InRelease" "$work/site/deb/InRelease"

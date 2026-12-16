@@ -545,8 +545,9 @@ for f in $assets aur/vmchamp-bin/PKGBUILD aur/vmchamp-bin/.SRCINFO; do
 done
 
 # --- the signature, on your machine ---
-# The command line for your machine: SHA256SUMS by name into a fresh
-# temp folder there (scp over ssh: your machine never reads or writes
+# The block for your machine (one step a line, set -e: it stops at the
+# first failure; the temp folder goes on every exit): SHA256SUMS by name
+# into a fresh temp folder there (scp over ssh: your machine never reads or writes
 # this folder itself, even where it shares it), checked a plain file
 # with exactly the sha256 printed here (sha256sum, or shasum -a 256 on
 # macOS), signed there, the signature back by name, the temp folder
@@ -558,7 +559,21 @@ case $sum in *[!0-9a-f]* | '') die "no sha256 of $out/SHA256SUMS" ;; esac
 [ ${#sum} -eq 64 ] || die "no sha256 of $out/SHA256SUMS"
 echo
 echo "sign SHA256SUMS on your machine with the release key $pubid (minisign 2, asks its password; scp from and to $via, VMCHAMP_RELEASE_VIA):"
-printf '%s\n' "    d=\$(mktemp -d) && { (cd \"\$d\" && scp -- $(q "$via:$abs/SHA256SUMS") ./SHA256SUMS && [ -f SHA256SUMS ] && [ ! -L SHA256SUMS ] && h=\$( (sha256sum -- SHA256SUMS 2>/dev/null || shasum -a 256 -- SHA256SUMS) | cut -c1-64) && { [ \"\$h\" = $sum ] || { echo 'SHA256SUMS is not the one release.sh built: not signed' >&2; false; }; } && minisign -S -s ~/.minisign/minisign2.key -m SHA256SUMS -t \"vmchamp $version\" && scp -- SHA256SUMS.minisig2 $(q "$via:$abs/")); e=\$?; rm -r \"\$d\"; [ \$e = 0 ]; }"
+echo
+cat <<EOF
+    ( set -e
+      d=\$(mktemp -d); trap 'rm -rf "\$d"' EXIT; cd "\$d"
+      scp -- $(q "$via:$abs/SHA256SUMS") ./SHA256SUMS
+      [ -f SHA256SUMS ]
+      [ ! -L SHA256SUMS ]
+      h=\$( (sha256sum -- SHA256SUMS 2>/dev/null || shasum -a 256 -- SHA256SUMS) | cut -c1-64)
+      [ "\$h" = $sum ] ||
+        { echo 'SHA256SUMS is not the one release.sh built: not signed' >&2; exit 1; }
+      minisign -S -s ~/.minisign/minisign2.key -m SHA256SUMS -t "vmchamp $version"
+      scp -- SHA256SUMS.minisig2 $(q "$via:$abs/")
+    )
+EOF
+echo
 echo "waiting for $out/SHA256SUMS.minisig2 (at most $sig_wait s; Ctrl+C stops) …"
 waited=0
 last=
@@ -625,14 +640,44 @@ echo "nothing is pushed. To publish$pre, on your machine (your GitHub login and 
 head=$(git rev-parse HEAD)
 bq=BRANCH
 [ -z "$branch" ] || bq=$(q "$branch")
-echo "  in the project folder (with the setting clone: vmchamp pull, git merge --ff-only <NAME-ID>/$bq, git tag -a $tag $head -m \"vmchamp $version\" first):"
+echo
+echo "1. the tag, in the project folder (with the setting clone: vmchamp pull, git merge --ff-only <NAME-ID>/$bq, git tag -a $tag $head -m \"vmchamp $version\" first):"
+echo
 echo "    git push $(q "${remote:-origin}") ${branch:+$bq }$tag"
-echo "  then the release files (scp from $via):"
-echo "    d=\$(mktemp -d) && scp -r $(q "$via:$abs") \"\$d/\" && (cd \"\$d/$tag\" && gh release create $tag --repo wubbl0rz/VmChamp --verify-tag --title \"vmchamp $version\" --notes-file NOTES.md$(for f in $assets; do printf ' %s' "$f"; done)) && rm -rf \"\$d\""
+echo
+echo "2. the release files on GitHub (scp from $via):"
+echo
+cat <<EOF
+    ( set -e
+      d=\$(mktemp -d); trap 'rm -rf "\$d"' EXIT
+      scp -r $(q "$via:$abs") "\$d/"
+      cd "\$d/$tag"
+      gh release create $tag --repo wubbl0rz/VmChamp --verify-tag \\
+        --title "vmchamp $version" --notes-file NOTES.md \\
+EOF
+last=${assets##* }
+for f in $assets; do
+	if [ "$f" = "$last" ]; then echo "        $f"; else echo "        $f \\"; fi
+done
+echo "    )"
+echo
 if [ -z "$no_repo" ]; then
 	echo "the apt and dnf repos: GitHub Pages publishes vmchamp-repo-$tag.tar.gz itself on \"release published\" (.github/workflows/pages.yml; once: Settings, Pages, Source: GitHub Actions)"
+	echo
 fi
-echo "the AUR, after gh release create, on your machine (your AUR ssh key stays there; scp from $via; makepkg, pacman -U and namcap: TestAurInstall):"
 for p in vmchamp-bin; do
-	echo "  d=\$(mktemp -d) && git clone ssh://aur@aur.archlinux.org/$p.git \"\$d\" && scp $(q "$via:$abs/aur/$p/PKGBUILD") $(q "$via:$abs/aur/$p/.SRCINFO") \"\$d/\" && git -C \"\$d\" add PKGBUILD .SRCINFO && git -C \"\$d\" commit -m 'vmchamp $version' && git -C \"\$d\" push && rm -rf \"\$d\""
+	echo "3. the AUR package $p, after step 2 (your AUR ssh key stays there; scp from $via; makepkg, pacman -U and namcap: TestAurInstall):"
+	echo
+	cat <<EOF
+    ( set -e
+      d=\$(mktemp -d); trap 'rm -rf "\$d"' EXIT
+      git clone ssh://aur@aur.archlinux.org/$p.git "\$d"
+      scp $(q "$via:$abs/aur/$p/PKGBUILD") \\
+        $(q "$via:$abs/aur/$p/.SRCINFO") "\$d/"
+      cd "\$d"
+      git add PKGBUILD .SRCINFO
+      git commit -m 'vmchamp $version'
+      git push
+    )
+EOF
 done

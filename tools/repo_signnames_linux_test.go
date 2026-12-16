@@ -139,20 +139,29 @@ printf 'header of %s\n' "$last" | "$g" -sbo "$TMPDIR/out.sig"
 
 	// Your machine: the line as printed, scp a fake that copies.
 	out := r.out.String()
-	line := ""
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "    d=") && strings.Contains(l, "--detach-sign") {
-			line = strings.TrimSpace(l)
-		}
-	}
-	if line == "" {
-		t.Fatalf("no round 1 line:\n%s", out)
-	}
+	line := userCmd(t, out, 1)
 	t.Log(line)
 	ubin := filepath.Join(d, "ubin")
 	write(t, filepath.Join(ubin, "scp"), fakeScp, 0o755)
 	write(t, filepath.Join(ubin, "gpg"), fakeUserGpg, 0o755)
 	gpgLog := filepath.Join(d, "gpg.log")
+
+	// Other bytes than repo.sh built: the block stops before gpg.
+	hp := filepath.Join(snap1, rpm+".hdr")
+	hb, rerr := os.ReadFile(hp)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	write(t, hp, string(hb)+"x", 0o644)
+	bad := exec.Command("bash", "-c", line)
+	bad.Dir = d
+	bad.Env = append(os.Environ(), "PATH="+ubin+":"+os.Getenv("PATH"), "HOME="+filepath.Join(d, "user"), "GPGLOG="+gpgLog, "TMPDIR="+tmp)
+	if o, err := bad.CombinedOutput(); err == nil {
+		t.Errorf("the block went on with other bytes: %s", o)
+	}
+	gone(t, gpgLog)
+	gone(t, filepath.Join(snap1, rpm+".hdr.sig"))
+	write(t, hp, string(hb), 0o644)
 	user := exec.Command("bash", "-c", line)
 	user.Dir = d
 	user.Env = append(os.Environ(), "PATH="+ubin+":"+os.Getenv("PATH"), "HOME="+filepath.Join(d, "user"), "GPGLOG="+gpgLog, "TMPDIR="+tmp)
