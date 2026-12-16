@@ -703,7 +703,6 @@ notify() {
 	"err "*) die "${ans#err }" ;;
 	"ok popup") shown "shown in a popup on the host" ;;
 	"ok dbus") shown "shown on the host's desktop" ;;
-	"ok osascript") shown "sent to the host's Notification Center" ;;
 	"ok pty /dev/pts/"*) shown "shown in the host terminal ${ans#ok pty }" ;;
 	"ok dropped") nothing "too many notices (@NOTIFYBURST@ at once, then one every @NOTIFYEVERY@ s)" ;;
 	"ok off") nothing "notices are off; on the host: vmchamp setup notify=yes" ;;
