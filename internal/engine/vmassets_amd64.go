@@ -1,4 +1,4 @@
-//go:build vmassets && amd64
+//go:build vmassets && amd64 && linux
 
 package engine
 

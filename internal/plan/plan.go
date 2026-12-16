@@ -67,9 +67,21 @@ const BaseDistroLabel = "vmchamp.base-distro"
 // the same variant, so projects with another timezone or locale keep theirs.
 const BaseVariantLabel = "vmchamp.base-variant"
 
-// BaseVariant is a short hash of h's timezone and locale.
+// BaseVariant is a short hash of h's timezone and locale, and of the
+// machine's arch unless it is amd64 (archLine).
 func BaseVariant(h Host) string {
-	return Hash("timezone " + h.Timezone + "\nlocale " + h.Locale)[:8]
+	return Hash("timezone " + h.Timezone + "\nlocale " + h.Locale + archLine("\n", h.Arch))[:8]
+}
+
+// archLine is sep+"arch "+arch for a machine arch other than amd64, else "":
+// amd64 hashes stay what they were before arches entered them (no new
+// MachineRev), and an arm64 one is the same whether made on an arm64 host
+// or elsewhere.
+func archLine(sep, arch string) string {
+	if arch == "" || arch == "amd64" {
+		return ""
+	}
+	return sep + "arch " + arch
 }
 
 // vimPlugin holds vmchamp's vim settings where the system vimrc sources no
@@ -182,8 +194,9 @@ func BaseDockerfile(p *project.Project, d *Distro, h Host, vm bool) (df, hash st
 	// No sudo here: Setup grants it (sudoSetup).
 	// Primary group = host gid (may differ from uid, e.g. users 100): virtiofsd
 	// maps only the host uid and gid (others are EINVAL), so files in /work and
-	// the home keep the user's host group. An existing group with that gid is reused.
-	b.WriteString("RUN " + stepMark("user "+u) + " && { getent group " + gid + " >/dev/null || groupadd -g " + gid + " " + u + "; }" +
+	// the home keep the user's host group. An existing group with that gid is reused
+	// (below 1000 only the user's own or users: freeGIDStep).
+	b.WriteString("RUN " + stepMark("user "+u) + " && " + freeGIDStep(p.GID, u) + "{ getent group " + gid + " >/dev/null || groupadd -g " + gid + " " + u + "; }" +
 		" && useradd -m -u " + uid + " -g " + gid + " -N -s /bin/bash " + u +
 		" && mkdir -p /work && chown " + u + ":" + gid + " /work\n")
 	b.WriteString(localeStep(d, h))
@@ -214,6 +227,9 @@ type Host struct {
 	GitName, GitEmail string // git config --system, by Setup
 	Timezone          string // e.g. Europe/Berlin: /etc/localtime
 	Locale            string // e.g. de_DE.UTF-8, generated and the default LANG
+	// Arch is the machine's GOARCH ("" = amd64); in the hashes only when
+	// not amd64 (archLine).
+	Arch string
 }
 
 // localeStep applies h's timezone and locale, or "" for neither. An unknown
@@ -257,6 +273,9 @@ func MachineHash(p *project.Project, d *Distro, h Host, vm bool, fs FeatureSet) 
 		"distro " + d.Name, "from " + d.From, "kind " + kind,
 		"user " + BaseUser(p),
 		"timezone " + h.Timezone, "locale " + h.Locale,
+	}
+	if a := archLine("", h.Arch); a != "" {
+		recipe = append(recipe, a)
 	}
 	if vm && d.SELinux {
 		// Older machines have no policy and an unlabeled disk; no start fixes that.

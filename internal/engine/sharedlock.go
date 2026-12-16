@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // A shared lock lets many runs use one thing at once (the QEMU builder),
@@ -179,28 +181,8 @@ func sharedUsers(dir string) []sharedUser {
 	return us
 }
 
-// procStart is pid's start time (stat field 22); with the PID it names a process despite PID reuse.
-func procStart(pid int) (uint64, bool) {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return 0, false
-	}
-	return parseProcStart(string(b))
-}
-
-func parseProcStart(s string) (uint64, bool) {
-	i := strings.LastIndexByte(s, ')')
-	if i < 0 {
-		return 0, false
-	}
-	f := strings.Fields(s[i+1:])
-	// f[0] is field 3 (state): the start time, field 22, is f[19].
-	if len(f) < 20 {
-		return 0, false
-	}
-	n, err := strconv.ParseUint(f[19], 10, 64)
-	return n, err == nil
-}
+// procStart is pid's start time; with the PID it names a process despite PID reuse.
+func procStart(pid int) (uint64, bool) { return hostproc.StartTime(pid) }
 
 // cleanText strips control characters, for display.
 func cleanText(s string) string {

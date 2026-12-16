@@ -1,15 +1,10 @@
 package netd
 
 import (
-	"bufio"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
-	"os"
 	"slices"
-	"strconv"
-	"strings"
 )
 
 // Network is the guest network of one machine: an IPv4 /24 whose .1 is
@@ -101,8 +96,8 @@ func Choose(prev Network, taken []netip.Prefix) (_ Network, ok bool) {
 }
 
 // HostNetworks are the host's IPv4 networks: those of its interfaces'
-// addresses but loopback, and the destinations of its routes
-// (/proc/net/route, main table) but the default route.
+// addresses but loopback, and the destinations of its routes (HostRoutes)
+// but the default route.
 func HostNetworks() []netip.Prefix {
 	var ps []netip.Prefix
 	ifas, _ := net.InterfaceAddrs()
@@ -113,10 +108,7 @@ func HostNetworks() []netip.Prefix {
 			}
 		}
 	}
-	if f, err := os.Open("/proc/net/route"); err == nil {
-		defer f.Close()
-		ps = append(ps, parseRoutes(f)...)
-	}
+	ps = append(ps, routeNetworks(HostRoutes())...)
 	slices.SortFunc(ps, func(a, b netip.Prefix) int {
 		if c := a.Addr().Compare(b.Addr()); c != 0 {
 			return c
@@ -124,31 +116,4 @@ func HostNetworks() []netip.Prefix {
 		return a.Bits() - b.Bits()
 	})
 	return slices.Compact(ps)
-}
-
-// parseRoutes is the destinations of a /proc/net/route but the default
-// route.
-func parseRoutes(r io.Reader) []netip.Prefix {
-	var ps []netip.Prefix
-	sc := bufio.NewScanner(r)
-	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if len(f) < 8 {
-			continue
-		}
-		d, err1 := strconv.ParseUint(f[1], 16, 32)
-		m, err2 := strconv.ParseUint(f[7], 16, 32)
-		if err1 != nil || err2 != nil || m == 0 {
-			continue // the header, the default route
-		}
-		// Little-endian: the kernel's u32 as printed with %08X.
-		le := func(v uint64) [4]byte { return [4]byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)} }
-		mask := le(m)
-		bits, size := net.IPMask(mask[:]).Size()
-		if size == 0 {
-			continue // not a prefix mask
-		}
-		ps = append(ps, netip.PrefixFrom(netip.AddrFrom4(le(d)), bits).Masked())
-	}
-	return ps
 }

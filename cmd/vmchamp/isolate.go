@@ -6,7 +6,6 @@ package main
 // host (checkNoLAN); filtered also allows only the project's rules.
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -127,33 +126,7 @@ func hostLAN() (own, gateways []netip.Addr) {
 			}
 		}
 	}
-	if f, err := os.Open("/proc/net/route"); err == nil {
-		defer f.Close()
-		gateways = parseGateways(f)
-	}
-	return own, gateways
-}
-
-// parseGateways returns the default routes' gateways of /proc/net/route, deduplicated.
-func parseGateways(r io.Reader) []netip.Addr {
-	var gws []netip.Addr
-	sc := bufio.NewScanner(r)
-	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if len(f) < 8 || f[1] != "00000000" || f[7] != "00000000" {
-			continue
-		}
-		g, err := strconv.ParseUint(f[2], 16, 32)
-		if err != nil || g == 0 {
-			continue
-		}
-		// Little-endian: the kernel's u32 as printed with %08X.
-		a := netip.AddrFrom4([4]byte{byte(g), byte(g >> 8), byte(g >> 16), byte(g >> 24)})
-		if !slices.Contains(gws, a) {
-			gws = append(gws, a)
-		}
-	}
-	return gws
+	return own, netd.DefaultGateways()
 }
 
 // noLANProbe is a script that tries TCP to each of tries in parallel (3s

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 )
 
 // The lock file of a bridge says who holds it, as Lock and SetReady write
@@ -326,21 +328,8 @@ func Ready(path string) bool {
 	return err == nil && h.Ready && Running(path) && !procStopped(h.PID)
 }
 
-// procStopped tells whether process pid is stopped (state T or t in
-// /proc/<pid>/stat); not knowing is no.
-func procStopped(pid int) bool {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return false
-	}
-	// pid (comm) state …: comm may hold anything, the state follows its
-	// last ')'.
-	i := strings.LastIndexByte(string(b), ')')
-	if i < 0 || i+2 >= len(b) {
-		return false
-	}
-	return b[i+2] == 'T' || b[i+2] == 't'
-}
+// procStopped tells whether process pid is stopped; not knowing is no.
+func procStopped(pid int) bool { return hostproc.Stopped(pid) }
 
 // ErrGone is how WaitReady ends when the bridge it waits for is gone
 // before it was ready.

@@ -20,12 +20,10 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/wubbl0rz/VmChamp/internal/fsutil"
+	"github.com/wubbl0rz/VmChamp/internal/hostproc"
 	"github.com/wubbl0rz/VmChamp/internal/project"
 	"github.com/wubbl0rz/VmChamp/internal/runcfg"
 )
-
-// sunPathMax is sockaddr_un's sun_path size, the NUL included.
-const sunPathMax = 108
 
 // sockNameMax fits the longest socket name in a runtime dir (vsock/vsock-vu.sock).
 const sockNameMax = 24
@@ -54,16 +52,14 @@ var supervisors = []string{"vsockwatch"}
 // (or a path in it) among its arguments. A reused pid fails that (dir is a
 // private 0700 dir), and so does a zombie (no argv).
 func selfIs(pid int, sub, dir string) bool {
-	proc := "/proc/" + strconv.Itoa(pid)
-	var st unix.Stat_t
-	if unix.Stat(proc, &st) != nil || int(st.Uid) != os.Getuid() {
+	if uid, ok := hostproc.UID(pid); !ok || uid != os.Getuid() {
 		return false
 	}
-	b, err := procCmdline(pid)
+	b, err := hostproc.Cmdline(pid)
 	if err != nil {
 		return false
 	}
-	s, args := internalSub(strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00"))
+	s, args := internalSub(hostproc.Args(b))
 	if s != sub {
 		return false
 	}
@@ -71,54 +67,6 @@ func selfIs(pid int, sub, dir string) bool {
 	return slices.ContainsFunc(args, func(a string) bool {
 		return a == dir || strings.HasPrefix(a, dir+"/")
 	})
-}
-
-// cmdlineWait bounds procCmdline's wait for a process in execve.
-const cmdlineWait = time.Second
-
-// procCmdline is /proc/<pid>/cmdline once the process is past execve. Right
-// after cmd.Start the child may still show its parent's argv (PF_FORKNOEXEC
-// set) and then briefly none, so a live user process is waited for up to
-// cmdlineWait; a zombie or kernel thread never gets one.
-func procCmdline(pid int) ([]byte, error) {
-	proc := "/proc/" + strconv.Itoa(pid)
-	end := time.Now().Add(cmdlineWait)
-	for wait := 100 * time.Microsecond; ; wait = min(2*wait, 10*time.Millisecond) {
-		// stat first: once it shows the exec done, cmdline is the new one.
-		st, err := os.ReadFile(proc + "/stat")
-		if err != nil {
-			return nil, err
-		}
-		b, err := os.ReadFile(proc + "/cmdline")
-		if err != nil || time.Now().After(end) {
-			return b, err
-		}
-		live, forked := procState(string(st))
-		if !live || len(b) > 0 && !forked {
-			return b, nil
-		}
-		time.Sleep(wait)
-	}
-}
-
-// procState parses a /proc/<pid>/stat line: live means it has or will have an
-// argv (not dead, zombie or kernel thread), forked that it has not exec'd since fork.
-func procState(stat string) (live, forked bool) {
-	i := strings.LastIndexByte(stat, ')')
-	if i < 0 {
-		return false, false
-	}
-	// f[0] is field 3 (state), f[6] field 9 (flags).
-	f := strings.Fields(stat[i+1:])
-	if len(f) < 7 || strings.ContainsAny(f[0], "ZXx") {
-		return false, false
-	}
-	flags, err := strconv.ParseUint(f[6], 10, 64)
-	const pfForkNoExec, pfKthread = 0x40, 0x00200000
-	if err != nil || flags&pfKthread != 0 {
-		return false, false
-	}
-	return true, flags&pfForkNoExec != 0
 }
 
 // helperIs tells whether pid is the helper of pidfile name in dir.
@@ -239,12 +187,13 @@ func userRunOK() bool {
 	return unix.Stat(x, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && int(st.Uid) == os.Getuid()
 }
 
-// userRunDir is logind's runtime dir of the user; tests override it.
+// userRunDir is the user's runtime dir (osUserRunDir: logind's on
+// Linux); tests override it.
 var userRunDir = func() string {
 	if d := os.Getenv(TestUserRunEnv); d != "" {
 		return d
 	}
-	return "/run/user/" + strconv.Itoa(os.Getuid())
+	return osUserRunDir()
 }
 
 // TestUserRunEnv (tests only) replaces logind's runtime dir so other
@@ -376,16 +325,14 @@ func readPid(path string) (int, error) {
 
 // exeIs tells whether pid runs one of exes (base names); not a reused pid or zombie.
 func exeIs(pid int, exes []string) bool {
-	proc := "/proc/" + strconv.Itoa(pid)
-	p, err := os.Readlink(proc + "/exe")
+	p, err := hostproc.Exe(pid)
 	if err != nil {
 		// /proc/<pid>/exe is denied under another gid (sg docker, newgrp) by the
 		// kernel's ptrace check; argv[0] of our own process is readable.
-		var st unix.Stat_t
-		if unix.Stat(proc, &st) != nil || int(st.Uid) != os.Getuid() {
+		if uid, ok := hostproc.UID(pid); !ok || uid != os.Getuid() {
 			return false
 		}
-		b, err := procCmdline(pid)
+		b, err := hostproc.Cmdline(pid)
 		if err != nil || len(b) == 0 {
 			return false
 		}
@@ -414,11 +361,31 @@ func vmAlive(runtimeDir string) (int, bool) {
 	return helperPid(filepath.Join(runtimeDir, qemuPidFile))
 }
 
-// vmProc waits by pidfd, so there are no pid reuse races.
-type vmProc struct {
-	pid int
-	fd  int
+// vmProc is an open helper process (hostproc.Proc: a pidfd on Linux, so
+// no pid reuse races).
+type vmProc struct{ p *hostproc.Proc }
+
+// openProc opens pid if it still is the helper of pidfile name in the
+// runtime dir dir (helperIs).
+func openProc(pid int, name, dir string) (*vmProc, bool) {
+	p, err := hostproc.Open(pid)
+	if err != nil {
+		return nil, false
+	}
+	if !helperIs(pid, name, dir) { // checked after the open: p is this process
+		p.Close()
+		return nil, false
+	}
+	return &vmProc{p}, true
 }
+
+func (p *vmProc) close() { p.p.Close() }
+
+func (p *vmProc) signal(sig unix.Signal) { p.p.Signal(sig) }
+
+// wait tells whether the process ended within d. For a child, ended means
+// a zombie: the caller reaps it.
+func (p *vmProc) wait(d time.Duration) bool { return p.p.Wait(d) }
 
 // kill ends p: SIGTERM, then SIGKILL after grace.
 func (p *vmProc) kill(grace time.Duration) {

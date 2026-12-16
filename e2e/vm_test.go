@@ -145,7 +145,7 @@ func baseStamp(disk string) string {
 	if err := syscall.Stat(filepath.Join(live.cache, "vmchamp", "vm", "bases", disk, "root.raw"), &st); err != nil {
 		return b.Built + " (no root.raw)"
 	}
-	return fmt.Sprintf("%s · root.raw inode %d ctime %d", b.Built, st.Ino, st.Ctim.Nano())
+	return fmt.Sprintf("%s · root.raw inode %d ctime %d", b.Built, st.Ino, statCtime(&st))
 }
 
 // baseRecord is disk's entry in vmchamp-bases.json, of any engine.

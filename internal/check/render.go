@@ -116,6 +116,8 @@ var places = map[string]string{
 	"kernel":             "host/system",
 	"cpus":               "host/system",
 	"memory":             "host/system",
+	"macos":              "host/system",
+	"chip":               "host/system",
 	"/dev/kvm":           "vm/kvm",
 	"nested virt":        "vm/kvm",
 	"virtiofsd sandbox":  "vm/sandbox",

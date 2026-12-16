@@ -257,6 +257,8 @@ func TestDockerConfigSELinux(t *testing.T) {
 // host), and that root in a machine is root on /work and the home on a
 // rootful engine.
 func TestHostNotes(t *testing.T) {
+	defer func(os string) { hostOS = os }(hostOS)
+	hostOS = "linux"
 	if n := apparmorNote(engineKind{apparmor: true}); !strings.Contains(n, "without AppArmor") {
 		t.Errorf("apparmor note: %q", n)
 	}

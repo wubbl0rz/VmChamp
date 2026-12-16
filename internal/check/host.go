@@ -17,36 +17,24 @@ import (
 
 	"github.com/wubbl0rz/VmChamp/internal/config"
 	"github.com/wubbl0rz/VmChamp/internal/engine"
-	"github.com/wubbl0rz/VmChamp/internal/runcfg"
-	"github.com/wubbl0rz/VmChamp/internal/settings"
 	"github.com/wubbl0rz/VmChamp/internal/ui"
 )
 
-// Host checks the host itself: architecture, CPUs and memory, /dev/kvm,
-// nested virtualization, the kernel and what the vm backend needs.
+// Host checks the host itself: architecture, CPUs and memory, and per
+// OS what machines need of it (hostItems: on Linux /dev/kvm, nested
+// virtualization, the kernel and what the vm backend needs).
 func Host(e *Env) Section {
-	s := Section{Title: "host"}
-	s.Items = append(s.Items, Item{Status: OK, Label: "os", Brief: runtime.GOOS + "/" + runtime.GOARCH})
-	s.Items = append(s.Items, Item{Status: Info, Label: "cpus", Brief: strconv.Itoa(runtime.NumCPU()) + " cpus"})
-	s.Items = append(s.Items, memItem(runcfg.HostMemory()))
-	kvm := statKVM("/dev/kvm")
-	kvm.container = inContainer("/")
-	s.Items = append(s.Items, kvmItem(kvm))
-	s.Items = append(s.Items, nestedItem(readNested("/sys/module")))
-	s.Items = append(s.Items, kernelItem(kernelRelease()), landlockItem(engine.LandlockABI()))
-	name := os.Getenv("USER")
-	if u, err := user.Current(); err == nil {
-		name = u.Username
-	}
-	s.Items = append(s.Items, systemFileItems(readFile, name, settings.SavedDeviceSpecs())...)
-	s.Items = append(s.Items, viewerItem(engine.LookViewerTool()))
-	// For a vm project, as Info without a project (vm is the default),
-	// else only verbose: qemu -version takes time.
-	if vm := e != nil && e.Backend == engine.BackendVM; vm || e == nil || e.Backend == "" || e.Verbose {
-		s.Items = append(s.Items, vmItems(engine.DetectVMHost(), vm)...)
-		s.Items = append(s.Items, sandboxItem(engine.VirtiofsdSandbox, engine.CheckUserns(ctxOf(e), false), engine.HasLandlock(), vm))
-	}
-	return s
+	return Section{Title: "host", Items: hostItems(e)}
+}
+
+// osItem is the host OS and arch.
+func osItem() Item {
+	return Item{Status: OK, Label: "os", Brief: runtime.GOOS + "/" + runtime.GOARCH}
+}
+
+// cpusItem is the number of CPUs of the host.
+func cpusItem() Item {
+	return Item{Status: Info, Label: "cpus", Brief: strconv.Itoa(runtime.NumCPU()) + " cpus"}
 }
 
 // viewerItem is the VNC viewer start --desktop runs (engine.ViewerTool):

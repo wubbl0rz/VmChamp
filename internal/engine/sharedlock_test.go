@@ -313,14 +313,7 @@ func TestSharedLockKilled(t *testing.T) {
 	}
 }
 
-func TestParseProcStart(t *testing.T) {
-	line := "4711 (a b) c) S 1 4711 4711 0 -1 4194560 100 0 0 0 5 6 0 0 20 0 1 0 987654 1000 10 18446744073709551615"
-	if n, ok := parseProcStart(line); !ok || n != 987654 {
-		t.Errorf("%d %v", n, ok)
-	}
-	if _, ok := parseProcStart("4711 (x) S 1"); ok {
-		t.Error("short line parsed")
-	}
+func TestProcStart(t *testing.T) {
 	if n, ok := procStart(os.Getpid()); !ok || n == 0 {
 		t.Errorf("own start time %d %v", n, ok)
 	}

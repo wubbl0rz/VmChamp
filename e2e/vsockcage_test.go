@@ -62,7 +62,7 @@ func cageProbe(run string) int {
 		os.Remove(f.Name())
 	}
 	fmt.Printf("write vsock/cage-probe: %v\n", bare(err))
-	fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_DGRAM|testCloexec, 0)
 	if err == nil {
 		err = unix.Sendto(fd, []byte("cage"), 0, &unix.SockaddrUnix{Name: os.Getenv(cageDgramEnv)})
 		unix.Close(fd)

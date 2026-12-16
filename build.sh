@@ -22,16 +22,31 @@
 #                         backend (but for a developer's VMCHAMP_QEMU and
 #                         VMCHAMP_VIRTIOFSD)
 #   VMCHAMP_NO_VIEWER=1   no viewer bundle (the host's vncviewer)
+#
+# For another OS than Linux (GOOS=darwin GOARCH=arm64 ./build.sh) there
+# are no bundles: machines there run a linux build of vmchamp of the same
+# arch, which is built first and embedded (internal/engine/guestbin/,
+# tag guestbin; not in git).
 set -eu
 cd "$(dirname "$0")"
 
 tags=
+goos=$(go env GOOS)
+goarch=$(go env GOARCH)
+if [ "$goos" != linux ]; then
+	VMCHAMP_NO_VMASSETS=1 VMCHAMP_NO_VIEWER=1
+	mkdir -p internal/engine/guestbin
+	g=internal/engine/guestbin/vmchamp-linux-$goarch
+	CGO_ENABLED=0 GOOS=linux GOARCH=$goarch go build -trimpath -o "$g" ./cmd/vmchamp
+	xz -9 -T0 -f "$g"
+	tags=guestbin
+fi
 if [ "${VMCHAMP_NO_VMASSETS:-}" != 1 ]; then
-	tools/vmassets.sh get "$(go env GOARCH)"
+	tools/vmassets.sh get "$goarch"
 	tags=vmassets
 fi
 if [ "${VMCHAMP_NO_VIEWER:-}" != 1 ]; then
-	if tools/vmassets.sh --viewer get "$(go env GOARCH)"; then
+	if tools/vmassets.sh --viewer get "$goarch"; then
 		tags="$tags viewer"
 	else
 		echo "warning: built without the viewer bundle: start --desktop runs the host's vncviewer" >&2

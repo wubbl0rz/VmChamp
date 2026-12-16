@@ -147,7 +147,7 @@ func (s *Settings) Linux() *plan.Distro {
 // Distro: the timezone and locale go into the base image, and changing
 // them means another one; the git identity plan.Setup puts in at every start.
 func (s *Settings) Image() plan.Host {
-	return plan.Host{GitName: s.GitName, GitEmail: s.GitEmail, Timezone: s.Timezone, Locale: s.Locale}
+	return plan.Host{GitName: s.GitName, GitEmail: s.GitEmail, Timezone: s.Timezone, Locale: s.Locale, Arch: runtime.GOARCH}
 }
 
 // Sizes are the size settings s's backend takes (Caps.Sizes): a vm's

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/wubbl0rz/VmChamp/internal/plan"
@@ -31,16 +32,7 @@ func guestBinRoot() (string, error) {
 }
 
 // guestBinExe is the binary the guest gets, checked static; a var for tests.
-var guestBinExe = func() (string, error) {
-	p, err := helperExe()
-	if err != nil {
-		return "", err
-	}
-	if err := staticELF(p); err != nil {
-		return "", err
-	}
-	return p, nil
-}
+var guestBinExe = func() (string, error) { return GuestBinary(runtime.GOARCH) }
 
 // ensureGuestBin fills this vmchamp's guest binary dir, records it in run and
 // prunes unused dirs.

@@ -366,9 +366,10 @@ func apparmorNote(k engineKind) string {
 
 // rootfulNote: on a rootful engine root in a machine is root on the host's
 // /work and home files (setuid files included), and an escape lands as host
-// root. A machine without sudo has no root.
+// root. A machine without sudo has no root. Not where root is no host
+// root (rootIsHostRoot: macOS).
 func rootfulNote(k engineKind) string {
-	if k.rootless {
+	if k.rootless || !rootIsHostRoot(hostOS) {
 		return ""
 	}
 	// status labels it "rootful engine" (check.hostNoteItems).

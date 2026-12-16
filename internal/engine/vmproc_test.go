@@ -293,23 +293,6 @@ func TestSelfIsJustStarted(t *testing.T) {
 	}
 }
 
-func TestProcState(t *testing.T) {
-	type state struct{ live, forked bool }
-	for stat, want := range map[string]state{
-		"7 (a b) c) R 1 7 7 0 -1 4194304 4 0":      {true, false},
-		"7 (sleep) D 1 7 7 0 -1 4194560 4 0":       {true, false},
-		"7 (engine.test) R 1 7 7 0 -1 4194368 2 0": {true, true}, // forked, before execve
-		"7 (sleep) Z 1 7 7 0 -1 4194564 4 0":       {false, false},
-		"2 (kthreadd) S 0 0 0 0 -1 2129984 0 0":    {false, false},
-		"7 (sleep) R":                              {false, false},
-		"garbage":                                  {false, false},
-	} {
-		if live, forked := procState(stat); (state{live, forked}) != want {
-			t.Errorf("procState(%q) = %v, %v", stat, live, forked)
-		}
-	}
-}
-
 // vmchamp's own helpers are told by their argv, whatever the file name of
 // the vmchamp that started them: stop ends them all the same, and leaves
 // those of another machine or subcommand alone.

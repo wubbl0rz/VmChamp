@@ -5,6 +5,7 @@ build/
 /tools/qemu-static/dl/
 /tools/qemu-static/out/
 /internal/engine/viewer/*.tar.xz
+/internal/engine/guestbin/
 /tools/viewer-static/dl/
 /tools/viewer-static/out/
 /cmd/vmchamp/vmchamp

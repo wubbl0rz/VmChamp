@@ -6,6 +6,11 @@ section after the version it tags).
 
 ## Unreleased
 
+### Internal
+
+- Groundwork for macOS hosts: process checks, runtime dir and the
+  machines' vmchamp per arch behind per-OS code; Linux unchanged.
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New
