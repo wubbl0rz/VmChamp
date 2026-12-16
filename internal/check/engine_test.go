@@ -244,9 +244,6 @@ func TestEngineRefused(t *testing.T) {
 // The vm backend: the host's engine builds, the QEMU builder makes the
 // disks; for a container's project the builder only verbose.
 func TestEngineVM(t *testing.T) {
-	if engine.OnMac() {
-		t.Skip("macOS has no vm backend yet: no builder items")
-	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir()) // not the host's running builder
 	t.Setenv("DOCKER_HOST", fakeEngine(t, nil))
@@ -279,7 +276,7 @@ func TestEngineVM(t *testing.T) {
 		t.Errorf("docker: %s", got)
 	}
 	s = Engine(&Env{Ctx: context.Background(), Backend: engine.BackendContainer, Verbose: true})
-	if got := labels(s); got != "container engine"+rootful+", qemu builder, builder data disk, vm base disks" {
+	if got := labels(s); got != "container engine"+rootful+", "+builderLabel+", builder data disk, vm base disks" {
 		t.Errorf("docker verbose: %s", got)
 	}
 }
