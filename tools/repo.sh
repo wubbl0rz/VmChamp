@@ -25,7 +25,8 @@
 #       write stops it. It waits for each round (bounded), checks
 #       every signature with
 #       tools/repo-key.pub.asc alone (gpgv: that key, SHA-256 or
-#       stronger, InRelease's text exactly Release); a bad one is moved
+#       stronger, InRelease's text exactly Release, or Release and one
+#       more newline as GnuPG 2.4.9 gives it); a bad one is moved
 #       aside and it waits on.
 #   tools/repo.sh --pack vX
 #       on the workvm (tar, gzip, git): build/pages as
@@ -370,7 +371,10 @@ GNUPGHOME=$pubhome gpg --batch --quiet --dearmor -o "$keyring" "$pubkey" || die 
 # good <kind> <sig> <data>: the signature verifies with the repo key
 # alone (gpgv), by the key of $pubkey, over SHA-256 or stronger. kind
 # bin: not armored (rpm takes the bytes as they are); clear: a clear
-# signed <data>, its text exactly <data>; det: detached. Says why not.
+# signed <data>, its text exactly <data> (or <data> and one more "\n":
+# GnuPG 2.4.9 puts an empty line before the signature, which gpgv
+# --output gives as text; apt reads the text without that last line
+# break, so it gets <data>); det: detached. Says why not.
 good() {
 	g_kind=$1 g_sig=$2 g_data=$3
 	if [ "$g_kind" = bin ] && [ "$(head -c 5 "$g_sig")" = ----- ]; then
@@ -391,7 +395,8 @@ good() {
 		echo "not over SHA-256 or stronger by the key $fpr (gpg --digest-algo SHA512 -u $fpr)"
 		return 1
 	}
-	if [ "$g_kind" = clear ] && ! cmp -s "$work/clear.txt" "$g_data"; then
+	if [ "$g_kind" = clear ] && ! cmp -s "$work/clear.txt" "$g_data" &&
+		! { cat "$g_data" && echo; } | cmp -s "$work/clear.txt" -; then
 		echo "its text is not this $(basename "$g_data") (an old one?)"
 		return 1
 	fi

@@ -133,6 +133,9 @@ section after the version it tags).
 - Release tooling: the commands to paste (minisign, gpg, publish) are
   readable blocks, one step a line, that stop at the first failure.
 
+- Release tooling: repo.sh takes an InRelease from GnuPG 2.4.9 (an
+  empty line before the signature).
+
 - `engine.ExecOptions` has `Stdin` for every backend (it was for the
   ssh of a vm only).
 
