@@ -105,15 +105,26 @@ func TestNewClientDown(t *testing.T) {
 		t.Errorf("DOCKER_HOST, denied: %v", err)
 	}
 
-	// Named, but its socket is not there (Docker Desktop quit, its context
-	// still the current one): no engine, so vm bases build in the builder.
+	// Named, but its socket is not there. On Linux still the user's to
+	// fix: an error, no builder VM (review R2).
 	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "docker.sock"))
+	onHost(t, "linux")
+	_, err = NewClient(ctx)
+	if err == nil || errors.Is(err, ErrDefaultEngineDown) {
+		t.Errorf("linux, DOCKER_HOST, no socket: %v", err)
+	}
+	if use, uerr := useBuilder(err, true); use || uerr == nil {
+		t.Errorf("linux, DOCKER_HOST, no socket: builder %v, %v", use, uerr)
+	}
+	// On a Mac (Docker Desktop quit, its context still the current one): no
+	// engine, so vm bases build in the builder.
+	onHost(t, "darwin")
 	_, err = NewClient(ctx)
 	if !errors.Is(err, ErrDefaultEngineDown) {
-		t.Errorf("DOCKER_HOST, no socket: %v", err)
+		t.Errorf("mac, DOCKER_HOST, no socket: %v", err)
 	}
 	if use, uerr := useBuilder(err, true); !use || uerr != nil {
-		t.Errorf("DOCKER_HOST, no socket: builder %v, %v", use, uerr)
+		t.Errorf("mac, DOCKER_HOST, no socket: builder %v, %v", use, uerr)
 	}
 }
 

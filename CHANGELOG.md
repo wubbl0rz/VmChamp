@@ -28,10 +28,8 @@ section after the version it tags).
 - `start --desktop`: a viewer that ends at once is an error with what it
   said; before, no window came up and start said nothing.
 
-- A docker context whose engine is not running at all (Docker Desktop
-  quit, its context still the current one) no longer stops vm builds:
-  they use the builder VM, and `ls` lists the vms without a warning. An
-  engine that is there but fails is still an error.
+- On a Mac, a docker context whose engine is not running at all (Docker
+  Desktop quit, its context still current) no longer stops vm builds.
 
 ### Internal
 

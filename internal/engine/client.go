@@ -95,23 +95,24 @@ func NewClientAt(ctx context.Context, ep Endpoint) (*docker.Client, error) {
 		return nil, fmt.Errorf("engine %s (%s): %w", ep.Host, ep.Source, err)
 	}
 	if err := cli.PingWithContext(ctx); err != nil {
-		return nil, &downError{ep: ep, err: err, gone: ep.Named() && socketGone(ep.Host)}
+		return nil, &downError{ep: ep, err: err, gone: ep.Named() && OnMac() && socketGone(ep.Host)}
 	}
 	return cli, nil
 }
 
 // ErrDefaultEngineDown: an unconfigured default socket does not answer (e.g.
-// not in group docker), or a named engine's socket is not there at all
-// (Docker Desktop quit: its context stays the current one). Unlike a named
-// engine that is there but fails, it may count as none, so builds go to the
-// builder VM (useBuilder).
+// not in group docker), or on a Mac a named engine's socket is not there at
+// all (Docker Desktop or Colima quit: its context stays the current one).
+// Unlike a named engine that is there but fails, it may count as none, so
+// builds go to the builder VM (useBuilder). On Linux a named engine is the
+// user's to fix, gone or not.
 var ErrDefaultEngineDown = errors.New("the host's default engine does not answer")
 
 // GroupHint is what to do about permission denied on the engine's socket.
 const GroupHint = "add yourself to group docker (sudo usermod -aG docker $USER) and log in again, or use sg docker"
 
 // downError is a failed ping of ep; it also matches ErrDefaultEngineDown for
-// a default socket, and for a named one whose socket file is gone.
+// a default socket, and on a Mac for a named one whose socket file is gone.
 type downError struct {
 	ep   Endpoint
 	err  error

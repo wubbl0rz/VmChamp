@@ -63,9 +63,9 @@ func (noMachinesError) Unwrap() []error { return []error{ErrNoMachines, ErrNoEng
 
 // useBuilder tells whether ConnectVM falls back to the builder VM after
 // NewClient failed, else the error to return. It stands in for no engine,
-// a silent default socket or a named one whose socket is gone (Docker
-// Desktop quit), not for an engine the user named ($DOCKER_HOST, a docker
-// context) that is there and fails: that error is theirs to fix.
+// a silent default socket or, on a Mac, a named one whose socket is gone
+// (Docker Desktop quit), not for an engine the user named ($DOCKER_HOST, a
+// docker context) otherwise: that error is theirs to fix.
 func useBuilder(err error, canVM bool) (bool, error) {
 	switch {
 	case errors.Is(err, ErrNoEngine) && !canVM:
