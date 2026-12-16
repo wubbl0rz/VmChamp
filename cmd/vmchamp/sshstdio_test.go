@@ -26,8 +26,8 @@ func TestSSHStdioDirs(t *testing.T) {
 	t.Setenv("VMCHAMP_DIR", "")
 	t.Setenv("XDG_RUNTIME_DIR", "") // TestSSHStdioRuntimeDir
 	t.Setenv("XDG_CONFIG_HOME", "/x/my config")
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache")) // the default
-	t.Setenv("XDG_DATA_HOME", "rel/data")                     // relative: not used
+	t.Setenv("XDG_CACHE_HOME", project.CacheHome(home)) // the default
+	t.Setenv("XDG_DATA_HOME", "rel/data")               // relative: not used
 	exe, _ := os.Executable()
 	m := &engine.Machine{Name: "vmchamp-app", Backend: engine.BackendVM}
 	want := runcfg.ProxyCommand("env", "XDG_CONFIG_HOME=/x/my config", exe, "internal", "ssh-stdio", "vmchamp-app")
@@ -107,7 +107,7 @@ func TestSSHHost(t *testing.T) {
 	t.Setenv("VMCHAMP_DIR", "")
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("XDG_CACHE_HOME", project.CacheHome(home))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local/share"))
 	t.Setenv("VMCHAMP_ENGINE", "")
 	t.Setenv("DOCKER_HOST", "unix:///run/my engine.sock")
