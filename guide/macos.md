@@ -6,7 +6,7 @@ have. To install it: [install](install.md#macos).
 ## How a vm runs
 
 Machines are VMs on Apple's Hypervisor.framework, through
-[libkrun](https://github.com/containers/libkrun) 1.19.8. vmchamp itself stays
+[libkrun](https://github.com/libkrun/libkrun) 1.19.8. vmchamp itself stays
 a static Go program without cgo; each vm runs in a helper of its own,
 `vmchamp-krun`, with libkrun linked in. `./build.sh` embeds the helper, as it
 embeds QEMU on Linux.

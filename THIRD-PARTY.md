@@ -141,7 +141,7 @@ is in the bundle's `VERSIONS`
 
 | Part | Version | License | Upstream |
 |---|---|---|---|
-| libkrun, patched, without its guest init and without libkrunfw | v1.19.8 (commit c4d283c233bc0ae1993c289ec2a1b4da2242f1f8) | Apache-2.0 | https://github.com/containers/libkrun |
+| libkrun, patched, without its guest init and without libkrunfw | v1.19.8 (commit c4d283c233bc0ae1993c289ec2a1b4da2242f1f8) | Apache-2.0 | https://github.com/libkrun/libkrun |
 | The Rust crates it is built with (`Cargo.lock`) | as locked | each crate's own (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0) | https://crates.io |
 | The Rust standard library | Rust 1.100.1 | MIT OR Apache-2.0 | https://www.rust-lang.org |
 

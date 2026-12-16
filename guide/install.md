@@ -66,7 +66,7 @@ The package checks the release's sums.
 
 For Macs with Apple Silicon (M1 and later) and macOS 14 or newer. Machines
 are VMs on Apple's Hypervisor.framework, through
-[libkrun](https://github.com/containers/libkrun), which is built in: no
+[libkrun](https://github.com/libkrun/libkrun), which is built in: no
 Docker, no Homebrew (only the viewer for `start --desktop` comes from
 there). Tested so far on an M4 with macOS 15.6. How it works and what a Mac
 lacks: [macOS](macos.md).

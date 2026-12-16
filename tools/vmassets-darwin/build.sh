@@ -53,7 +53,7 @@ mkdir -p "$dl"
 if [ "$(git -C "$src" rev-parse HEAD 2>/dev/null)" != "$LIBKRUN_COMMIT" ] || [ ! -d "$src/.git" ]; then
 	rm -rf "$src"
 	git init -q --template= "$src"
-	git -C "$src" fetch -q --depth 1 "${LIBKRUN_GIT:-https://github.com/containers/libkrun.git}" "$LIBKRUN_COMMIT"
+	git -C "$src" fetch -q --depth 1 "${LIBKRUN_GIT:-https://github.com/libkrun/libkrun.git}" "$LIBKRUN_COMMIT"
 	git -C "$src" checkout -q FETCH_HEAD
 	[ "$(git -C "$src" rev-parse HEAD)" = "$LIBKRUN_COMMIT" ] || die "libkrun: not $LIBKRUN_COMMIT"
 fi
