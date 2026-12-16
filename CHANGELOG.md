@@ -37,6 +37,11 @@ section after the version it tags).
 - `start --desktop` on a Mac: a machine with a long name got a socket path
   longer than macOS allows, so the desktop could not be forwarded.
 
+- A docker context whose engine is not running at all (Docker Desktop
+  quit, its context still the current one) no longer stops vm builds:
+  they use the builder VM, and `ls` lists the vms without a warning. An
+  engine that is there but fails is still an error.
+
 ## v0.1.0-beta.3 — 2026-12-16
 
 ### New
